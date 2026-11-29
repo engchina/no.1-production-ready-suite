@@ -15,7 +15,9 @@
   塗りつぶし・太字（またはコロンで終わる）のラベルが横に並び、その下に同じ位置の値の行があるときは、
   上のラベルと下の値を組にする（値の行が 2 行以上なら表の行にする）。1 つのセルの
   「ラベル：値」はそれだけで項目にし、下に値の無い結合セル（押印欄の枠など）のあるラベルは
-  空欄として数える（#2529）。
+  空欄として数える（#2529）。空欄のラベルも文字は落とさず、値の無い記録にする（#4232）。
+  記号だけの単位（「□」「）」）と長い文（``NOTE_MIN_CHARS`` 以上）は見出し・ラベルにせず、
+  文の記録にする（#4232）。
 - 値の選択の記号（「■A □B」）は選ばれた選択肢を値にし、原文を ``value_original`` に残す
   （`choices`。#2526）。図形・テキストボックスの文字の単位は ``shape_cells`` に残す。
 """
@@ -534,6 +536,12 @@ def _inline_block(unit: Unit, label: str, value: str, section: list[str]) -> She
     )
 
 
+def _text_only(unit: Unit) -> bool:
+    """見出し・ラベルにしない単位（記号だけか、長い文。#4232）。形の判定で、語の意味は見ない。"""
+    text = unit.text.strip()
+    return len(text) >= NOTE_MIN_CHARS or not any(char.isalnum() for char in text)
+
+
 def form_blocks(grid: Grid) -> tuple[list[SheetBlock], list[SheetDiagnostic]]:
     """帳票のシートを「ラベル: 値」の記録にする（左上の順）。"""
     units, blanks = grid_units(grid)
@@ -643,17 +651,27 @@ def form_blocks(grid: Grid) -> tuple[list[SheetBlock], list[SheetDiagnostic]]:
             blocks.append(_inline_block(unit, *inline, path))
             heading_unused = None
             continue
+        if _text_only(unit):
+            # 記号だけ・長い文: 見出しにも、右・下の単位のラベルにもしない（#4232）。
+            unpaired += 1
+            blocks.append(_field(None, [unit], path))
+            heading_unused = None
+            continue
         value = index.right_of(unit, unit.top, consumed)
         blank = blank_index.right_of(unit, unit.top)
         if blank is not None and (value is None or blank.left < value.left):
-            # 値の無い結合セルが右にある: 記入されていない項目（記録にしない）。
+            # 値の無い結合セルが右にある: 記入されていない項目。文字は落とさない（#4232）。
             empty_fields += 1
+            blocks.append(_field(None, [unit], path))
+            heading_unused = None
             continue
         if value is not None and value.hinted and not unit.hinted:
             value = None
         elif value is not None and value.hinted:
-            # 手がかりのあるラベルが続く: このラベルの値は空。
+            # 手がかりのあるラベルが続く: このラベルの値は空。文字は落とさない（#4232）。
             empty_fields += 1
+            blocks.append(_field(None, [unit], path))
+            heading_unused = None
             continue
         if value is None:
             candidates = [
@@ -665,7 +683,10 @@ def form_blocks(grid: Grid) -> tuple[list[SheetBlock], list[SheetDiagnostic]]:
                 value = candidates[0]
         if value is None and any(blank.left == unit.left for blank in blank_index.below(unit)):
             # すぐ下に値の無い結合セル（押印欄の枠など）: 記入されていない項目（#2529）。
+            # 文字は落とさない（#4232）。
             empty_fields += 1
+            blocks.append(_field(None, [unit], path))
+            heading_unused = None
             continue
         if value is None:
             if all(other in consumed for other in index.by_row[unit.top]):
