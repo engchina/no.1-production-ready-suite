@@ -736,6 +736,19 @@ def test_invalid_full_code_does_not_leak_error_details() -> None:
     assert "private-detail" not in json.dumps(fields)
 
 
+def test_saved_failure_messages_keep_only_oracle_codes() -> None:
+    """job・レシピ・文書に保存する失敗の文は、下位のコードだけを添えて原文を出さない（#2672）。"""
+    from app.api.routes.documents import _safe_ingestion_job_error_message
+    from app.rag.ingestion import _safe_persistent_error_message
+
+    note = "（Oracle のエラー: ORA-30600, DRG-50857, ORA-20000）"
+    error = _text_commit_error()
+    assert _safe_ingestion_job_error_message(error) == "取込処理に失敗しました。" + note
+    assert _safe_persistent_error_message(error).endswith(note)
+    assert "private-detail" not in _safe_ingestion_job_error_message(error)
+    assert _safe_ingestion_job_error_message(ValueError("x")) == "取込処理に失敗しました。"
+
+
 async def test_embedding_save_commit_failure_keeps_original_and_does_not_return_success(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
