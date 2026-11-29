@@ -1007,7 +1007,14 @@ def _openai_parsed[StructuredOutputT: BaseModel](
                     response = client.responses.parse(**wire_request)
                 if capture is None or not capture.has_terminal:
                     observation.response(response)
-                observation_attributes(observation, {"pr.call.transport_status": "returned"})
+                observation_attributes(
+                    observation,
+                    {
+                        "pr.call.transport_status": "returned",
+                        # provider が応答で返したモデル（#5699。実行の利用量はこの値をモデルとして数える）。
+                        **({"gen_ai.response.model": model} if (model := _response_model(response)) else {}),
+                    },
+                )
                 usage = _value(response, "usage")
                 if measured is not None:
                     observation_attributes(observation, {"pr.input.usage_status": measured.usage_status(reported_input_tokens(usage))})
@@ -1564,6 +1571,7 @@ def _record_usage(
         seconds,
         provider,
         text_format,
+        response_model=_response_model(response),
         reported_input=reported_input_tokens(_value(response, "usage")),
         status="failed" if invalid is not None else status,
         reason=type(invalid).__name__ if invalid is not None else reason,
@@ -1573,6 +1581,11 @@ def _record_usage(
         deadline_capped=deadline_capped,
         timing=timing,
     )
+
+
+def _response_model(response: Any) -> str:
+    """応答に provider が書いたモデルの ID（#5699）。無ければ空文字（要求したモデルで補わない）。"""
+    return str(_value(response, "model") or "").strip()
 
 
 def _failed_usage_body(exc: Exception) -> Any:
@@ -1650,7 +1663,9 @@ def _log_call(
     deadline_capped: bool = False,
     timing: _StreamTiming | None = None,
     failure_details: dict[str, Any] | None = None,
+    response_model: str | None = None,
 ) -> None:
+    """``response_model`` は応答が返った呼び出しの応答のモデル（無ければ空文字）。応答が返らなければ None。"""
     stream = _timing_fields(timing)
     reported_output = None if usage.get("unreported_output_calls") else usage["output_tokens"]
     record_llm_usage(
@@ -1660,6 +1675,7 @@ def _log_call(
             "seconds": seconds,
             **({"incomplete_reason": reason} if reason else {}),
             **({"streamed": True, **stream} if timing is not None else {}),
+            **({"response_model": response_model} if response_model is not None else {}),
         }
     )
     # backend の構造化 log は、外部の logger の本文を出さず extra の項目だけを残すので、値は extra で渡す。
@@ -1685,6 +1701,7 @@ def _log_call(
         extra={
             "event": "llm_call_usage",
             "llm_model": str(provider.model),
+            **({"llm_response_model": response_model} if response_model is not None else {}),
             "llm_schema": getattr(text_format, "__name__", str(text_format)),
             "llm_seconds": round(seconds, 1),
             "llm_status": status,

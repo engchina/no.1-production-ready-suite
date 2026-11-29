@@ -14,7 +14,7 @@ from typing import Any
 from rag_engine.dependencies import llm_call_count
 from rag_engine.generation.answer_models import QUESTION_DISPLAY_METADATA_SEPARATOR, extract_original_question
 from rag_engine.resources.deadline import check_cancelled
-from rag_engine.resources.llm_usage import LlmUsage, usage_delta, usage_snapshot
+from rag_engine.resources.llm_usage import RESPONSE_MODELS_KEY, LlmUsage, usage_delta, usage_snapshot
 from rag_engine.resources.llm_usage import llm_usage as _llm_usage
 from rag_engine.resources.tracing import CallObservation, observe_call
 
@@ -518,13 +518,15 @@ def _record_answer_execution(function):
         step_token = _structured_steps.set(steps)
         token = _execution_lines.set(lines)
         llm_token = llm_call_count.set(0)
-        usage_token = _llm_usage.set(LlmUsage())
+        usage = LlmUsage()
+        usage_token = _llm_usage.set(usage)
         try:
             result = function(question, *args, **kwargs)
             return replace(
                 result,
                 question_display=format_question_display(result.original_question, _structured_execution_lines(steps)),
                 execution_steps=tuple(steps),
+                llm_response_models=dict(usage.snapshot().get(RESPONSE_MODELS_KEY) or {}),
             )
         except Exception as exc:
             if not lines:

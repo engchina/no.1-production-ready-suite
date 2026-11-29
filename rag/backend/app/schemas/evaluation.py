@@ -494,6 +494,10 @@ class EvaluationJudgeDiagnostics(BaseModel):
     retry_reasons: list[str] = Field(default_factory=list)
     # 判定に使ったモデルの ID（#3574。共通のモデル設定の既定の判定モデルで解決した ID）。
     judge_model_id: str | None = None
+    # provider が判定の応答で返したモデルの ID と、応答にモデルが無かった呼び出しの数（#5699。
+    # ``judge_model_id`` は要求したモデル。None は記録の無い旧い結果）。
+    judge_response_model_ids: list[str] | None = None
+    judge_unreported_response_model_calls: int = Field(default=0, ge=0)
     judge_calls: int = Field(default=0, ge=0)
 
 

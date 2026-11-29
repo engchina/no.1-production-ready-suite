@@ -4,6 +4,9 @@ import {
   answerAttachedImages,
   answerCitationMissing,
   answerFromApprovedFaq,
+  answerModelHeading,
+  answerOtherResponseModels,
+  responseModelsText,
   unreadSectionLinks,
   confidenceVariant,
   outcomeBadge,
@@ -91,7 +94,7 @@ describe("parseAnswerDiagnostics", () => {
     expect(parsed?.externalDataItems).toEqual(["対象の受注の登録状態"]);
     expect(parsed?.questionType).toEqual(["操作方法"]);
     expect(parsed?.models).toEqual({
-      llm: { modelId: "model-a", label: "Model A" },
+      llm: { modelId: "model-a", label: "Model A", responseModelIds: null, unreportedResponseModelCalls: 0 },
       attachedImages: 2,
       embedding: "cohere.embed-v4.0",
       rerank: "",
@@ -334,6 +337,32 @@ describe("answerAttachedImages", () => {
     expect(answerAttachedImages(null, { answer_attached_images: -1 })).toBe(0);
     expect(answerAttachedImages(null, null)).toBe(0);
     expect(answerAttachedImages(undefined, { content: "回答" })).toBe(0);
+  });
+});
+
+describe("応答のモデル（issue 5699）", () => {
+  const llm = (extra: Record<string, unknown>) => parseAnswerDiagnostics({ models: { llm: { model_id: "model-a", label: "A", ...extra } } })?.models.llm;
+
+  it("要求したモデルと違う応答のモデルを見出しに添え、同じなら添えない", () => {
+    const diagnostics = { models: { llm: { model_id: "model-a", response_model_ids: ["model-b"] } } };
+    expect(answerOtherResponseModels(diagnostics, null)).toEqual(["model-b"]);
+    expect(answerModelHeading("A", 0, ["model-b"])).toBe("回答モデル: A（応答のモデル: model-b）");
+    expect(answerOtherResponseModels({ models: { llm: { model_id: "model-a", response_model_ids: ["model-a"] } } }, null)).toEqual([]);
+    expect(answerModelHeading("A", 0, [])).toBe("回答モデル: A");
+  });
+
+  it("保存した回答は会話のメッセージから読む", () => {
+    expect(answerOtherResponseModels(null, { answer_other_response_models: ["model-b"] })).toEqual(["model-b"]);
+    expect(answerOtherResponseModels(null, { content: "回答" })).toEqual([]);
+  });
+
+  it("処理の詳細は、応答のモデル・応答に無い呼び出し・記録の無い旧い回答を書き分ける", () => {
+    expect(responseModelsText(llm({ response_model_ids: ["model-b"] })!)).toBe("model-b");
+    expect(responseModelsText(llm({ response_model_ids: ["model-b"], unreported_response_model_calls: 2 })!)).toBe(
+      "model-b（ほか 2 回は応答に記載なし）"
+    );
+    expect(responseModelsText(llm({ response_model_ids: [], unreported_response_model_calls: 1 })!)).toBe("応答に記載なし");
+    expect(responseModelsText(llm({})!)).toBe("記録なし");
   });
 });
 

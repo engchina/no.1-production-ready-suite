@@ -58,7 +58,7 @@ import {
 import { isNullableString, useWorkspaceState } from "@/lib/workspace-state";
 import { AnswerNotices } from "./AnswerDetailsPanel";
 import { AnswerProcess } from "./AnswerProcess";
-import { answerAttachedImages, answerModelHeading, parseAnswerDiagnostics, unreadSectionLinks } from "@/lib/answer-diagnostics";
+import { answerAttachedImages, answerModelHeading, answerOtherResponseModels, parseAnswerDiagnostics, unreadSectionLinks } from "@/lib/answer-diagnostics";
 import { canOpenDocumentDetail } from "@/lib/route-permissions";
 import { useAuth } from "@/components/security/AuthProvider";
 import { AnswerText } from "./AnswerText";
@@ -397,7 +397,8 @@ export function SearchClient() {
     phase === "done"
       ? answerModelHeading(
           parseAnswerDiagnostics(meta?.diagnostics?.answer)?.models.llm?.label,
-          answerAttachedImages(meta?.diagnostics?.answer, null)
+          answerAttachedImages(meta?.diagnostics?.answer, null),
+          answerOtherResponseModels(meta?.diagnostics?.answer, null)
         )
       : null;
   const awaitingClarification = answerOutcome === "needs_clarification";

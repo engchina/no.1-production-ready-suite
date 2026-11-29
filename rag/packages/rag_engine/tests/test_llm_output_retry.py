@@ -129,6 +129,19 @@ class OutputRetryRecordTest(unittest.TestCase):
             self.assertNotIn(marker, record.getMessage())
             self.assertNotIn(marker, repr(vars(record)))
 
+    def test_response_model_is_recorded_apart_from_the_requested_model(self):
+        """要求したモデル（stub-model）と違うモデルを応答が返したら、応答のモデルとして数える（#5699）。"""
+        responded = SimpleNamespace(**vars(_completed()), model="other-model")
+        usage, records = self.call(_Client([responded]))
+        self.assertEqual(usage["response_models"], {"other-model": 1})
+        logged = next(r for r in records if getattr(r, "event", "") == "llm_call_usage")
+        self.assertEqual((logged.llm_model, logged.llm_response_model), ("stub-model", "other-model"))
+
+    def test_missing_response_model_is_not_filled_with_the_requested_model(self):
+        """応答に model が無い呼び出しは空文字で数え、要求したモデルで補わない（#5699）。"""
+        usage, _records = self.call(_Client([_completed()]))
+        self.assertEqual(usage["response_models"], {"": 1})
+
     def test_other_incomplete_reasons_are_recorded_without_retry(self):
         client = _Client([_incomplete("content_filter")])
         usage, _records = self.call(client)
@@ -319,7 +332,9 @@ class OutputRetryRecordTest(unittest.TestCase):
 
     def test_completed_call_keeps_the_usage_shape(self):
         usage, _records = self.call(_Client([_completed()]))
-        self.assertEqual(set(usage), {"calls", "input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens", "seconds"})
+        self.assertEqual(
+            set(usage), {"calls", "input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens", "seconds", "response_models"}
+        )
 
 
 class DeadlineOutputBudgetTest(unittest.TestCase):

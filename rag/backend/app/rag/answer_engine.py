@@ -864,6 +864,7 @@ class AnswerEngine:
         outcome.diagnostics["models"] = self._models_used(
             attached_images=_attached_image_count(result),
             rerank_failed=state.degraded.failed("rerank"),
+            response_models=getattr(result, "llm_response_models", None),
         )
         # 回答を作ったプロンプトの版（編集した内容とコードのプロンプト。#1276）。
         outcome.diagnostics.setdefault("provenance", {})["prompt_version"] = answer_prompt_version(
@@ -932,7 +933,11 @@ class AnswerEngine:
         return outcome
 
     def _models_used(
-        self, *, attached_images: int = 0, rerank_failed: bool = False
+        self,
+        *,
+        attached_images: int = 0,
+        rerank_failed: bool = False,
+        response_models: Mapping[str, int] | None = None,
     ) -> dict[str, Any]:
         """回答フローで使ったモデル(画面に出す。#649)。
 
@@ -943,6 +948,11 @@ class AnswerEngine:
         rag_engine はこのとき rerank を実行しない)なら空。rerank が失敗して取得の順で続けたとき
         (``rerank_failed``)も空にし、rerank で並べたように見せない(失敗は degraded_steps の
         ``rerank`` に出る。#3286)。
+        ``llm.model_id`` は要求したモデル(登録名)。provider が応答で返したモデルは
+        ``llm.response_model_ids``、応答にモデルが無かった呼び出しの数は
+        ``llm.unreported_response_model_calls`` に分けて残す(#5699。版の別名の解決・経路の差し替えで
+        登録名と違うモデルが答えても、要求したモデルの実績に見せない)。応答が 1 つも無ければ
+        両方とも出さない。
         """
         settings = self._settings
         labels = {
@@ -954,8 +964,12 @@ class AnswerEngine:
             return {"model_id": model_id, "label": labels.get(model_id, model_id)}
 
         answer_model = self._answer_model_id or enterprise_ai_default_model_id(settings)
+        llm: dict[str, Any] = model(answer_model)
+        if response_models:
+            llm["response_model_ids"] = sorted(name for name in response_models if name)
+            llm["unreported_response_model_calls"] = int(response_models.get("", 0))
         return {
-            "llm": model(answer_model),
+            "llm": llm,
             "attached_images": attached_images,
             "embedding": settings.oci_genai_embedding_model,
             "rerank": (
@@ -5760,23 +5774,37 @@ def evaluate_answer_record(
     解決する。
     判定の LLM はそのモデルの接続・入力の上限・推論の量で呼び(回答のモデルの切り替えと同じ
     ``build_engine_settings``)、使ったモデルを ``judge_diagnostics.judge_model_id`` に残す。
+    provider が判定の応答で返したモデルは ``judge_response_model_ids``、応答にモデルが
+    無かった呼び出しの数は ``judge_unreported_response_model_calls`` に分けて残す(#5699。
+    応答が無ければ出さない)。
     """
     from rag_engine.evaluation.answer_eval import evaluate_answer_payload
+    from rag_engine.resources.llm_usage import RESPONSE_MODELS_KEY, bind_llm_usage
 
     judge_model = (judge_model_id or "").strip() or enterprise_ai_judge_model_id(settings)
     with tempfile.TemporaryDirectory(prefix="rag-engine-eval-") as work:
         engine_settings = build_engine_settings(
             settings, output_dir=Path(work), answer_model_id=judge_model
         )
-        evaluation = evaluate_answer_payload(
-            {**evaluation_input, "standard_answer": standard_answer}, engine_settings
-        )
+        with bind_llm_usage() as usage:
+            evaluation = evaluate_answer_payload(
+                {**evaluation_input, "standard_answer": standard_answer}, engine_settings
+            )
     diagnostics = evaluation.get("judge_diagnostics")
+    responded = usage.snapshot().get(RESPONSE_MODELS_KEY) or {}
     evaluation = {
         **evaluation,
         "judge_diagnostics": {
             **(diagnostics if isinstance(diagnostics, Mapping) else {}),
             "judge_model_id": judge_model,
+            **(
+                {
+                    "judge_response_model_ids": sorted(name for name in responded if name),
+                    "judge_unreported_response_model_calls": int(responded.get("", 0)),
+                }
+                if responded
+                else {}
+            ),
         },
     }
     return score_answer_evaluation(evaluation, settings=settings)
