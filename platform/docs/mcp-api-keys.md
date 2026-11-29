@@ -19,6 +19,21 @@ RAG（非構造化データ）・NL2SQL（構造化データ）・Agent（業務
 - 公開の URL は `platform/.env` の `PLATFORM_PUBLIC_BASE_URL`（例 `https://203.0.113.10` / `https://203.0.113.10:8443`）+ `/<製品>/api/mcp`。OCI の配備では `platform/deploy/suite-init.sh` が、証明書と同じ決め方の公開 IP（無ければ private IP）と公開の port から書く（[terraform/README.md](../../terraform/README.md)「HTTPS」）。backend は自分のキーの一覧（`GET /api/account/api-keys`）の `public_base_url` で返す（`scheme://host[:port]` 以外の値は空として扱う）。空なら画面はこの画面の URL だけを出す。
 - https の URL のとき、画面は自作の CA の証明書（`https://<host>/platform/ca.crt`）と、MCP クライアントに信頼させる設定（Claude Code は `NODE_EXTRA_CA_CERTS`）を添える。画面の「Claude Code の登録の例」は下の例と同じ形で、公開の URL があればその URL で書く。
 
+### CA を足せないクライアント（Oracle AI Data Platform の Remote MCP server など。#6023）
+
+マネージド・サービスの中で動く MCP クライアントは、自作の CA を信頼させられず、`CERTIFICATE_VERIFY_FAILED`（`unable to get local issuer certificate`）で接続できない。Oracle AI Data Platform（AIDP）の Agent の **Remote MCP server** は、URL が IP アドレスだと通信を出さずに時間切れになるため、**ホスト名** も要る。正規の証明書に替えられないときは、OCI API Gateway を Suite の前に置く（Gateway の既定のホスト名には、OCI が管理する公開の CA の証明書が付く）。
+
+```text
+MCP クライアント ─ https://<gateway のホスト名>/suite/<製品>/api/mcp（公開の CA の証明書）
+  → OCI API Gateway（PUBLIC。Suite の Compute と同じ VCN のサブネット）
+  → https://<Suite の private IP>/<製品>/api/mcp（自作の CA。この区間だけ証明書の確認を外す）
+```
+
+- deployment の route は MCP の入口だけにする（`/rag/api/mcp`・`/nl2sql/api/mcp`、必要なら `/agent/api/mcp`。method は `GET`・`POST`・`DELETE`）。backend は `HTTP_BACKEND`、`isSslVerifyDisabled: true`、RAG の回答を待つので `readTimeoutInSeconds` を長め（例 300）にする。`Authorization` ヘッダーはそのまま Suite へ渡る。
+- Gateway に届く送信元は、Gateway のサブネットのセキュリティ・リスト / NSG で絞る（AIDP は、AIDP のプライベート・ネットワークの NAT Gateway の IP から来る）。Suite の Compute の側は、Gateway のサブネットからの 443 を許す。
+- キーは用途を絞って発行する（製品と有効期限）。AIDP の Remote MCP server は Bearer トークンを Agent の定義に平文で持ち（Workbench の REST API で読める）、Playground・Deploy では `sessionvariables.cred.mcp.<ツール名>.bearer` のセッション変数でも受け取る。使い終わったら Suite の側でキーを消す。
+- 確認: キーなしで Gateway の URL に `initialize` を送ると Suite の 401（`SECURITY_AUTHENTICATION_REQUIRED`）が返り、キーを付けると `tools/list` が返る（2026-11 に OCI の大阪リージョンの AIDP の Remote MCP server から RAG のツールの読み込み・呼び出しを確認）。
+
 ## API キー
 
 - **各利用者が自分で発行する**: 画面の左下のアカウントの欄（名前・ロール）を押して開くメニューの「アカウント」から移る、アカウントの画面の「API キー」のタブ（`/account?tab=api-keys`。#1873）。名前（用途。例「会社の PC の Claude Code」）・使える製品（RAG / NL2SQL / Agent。既定は 3 つとも）・有効期限（30 / 90 / 365 日・無期限）を選ぶ。メニュー権限は要らない。1 人 10 件まで。
