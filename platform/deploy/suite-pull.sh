@@ -80,6 +80,8 @@ suite_pull() {
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  # checkout するファイルの権限を呼び出し元の umask に任せない（#5641）。
+  umask 022
   case "${1:-}" in
     -h | --help) pull_usage; exit 0 ;;
     "") suite_pull ;;

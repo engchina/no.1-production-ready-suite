@@ -663,6 +663,10 @@ report_urls() {
 }
 
 main() {
+  # 作るファイルの権限を呼び出し元の umask に任せない（#5641）。umask 077 のセッションから配備すると、
+  # 作り直した frontend の dist が 0600 / 0700 になり、nginx ユーザーが読めず 3 製品の画面が 403 になった。
+  # 秘密のファイル（.env・Wallet・鍵）は install -m / chmod / umask 077 の subshell で個別に絞っている。
+  umask 022
   log "Starting single-Compute deployment."
   load_products
   validate_ports

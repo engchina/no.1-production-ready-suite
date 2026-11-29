@@ -268,6 +268,9 @@ prepare_case() {
   [ ! -s "${calls}" ] || fail "SELinux が無効なのに設定した: $(cat "${calls}")"
   # main の順: package → firewall → SELinux → 製品の配備（venv・unit の前に context の規則を置く）。
   main_body="$(sed -n '/^main() {$/,/^}$/p' "${repo}/platform/deploy/suite-init.sh")"
+  # 呼び出し元の umask に任せず、何かを作る前に 022 にする（#5641。dist が 0600 になり画面が 403 になった）。
+  printf '%s\n' "${main_body}" | grep -vE '^\s*(#|main\(\) \{$)' | head -n 1 | grep -qx '  umask 022' \
+    || fail "main の最初が umask 022 ではない"
   # アプリ用の DB ユーザー（#1668）は、製品の配備（system schema の初期化）の前に作る。
   # provision_db_app_user は失敗しても続ける（#1756）ため、`if ! provision_db_app_user; then` の形。
   # 公開の URL（#1870）は backend が起動する前（製品の配備の前）に platform/.env へ書く。
