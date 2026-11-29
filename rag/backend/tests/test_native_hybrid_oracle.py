@@ -1054,12 +1054,24 @@ async def test_separate_text_scores_match_direct_contains_across_query_shapes() 
         "{syntheticthird} ACCUM {syntheticfourth}*0.5",
         "{syntheticthird} ACCUM {syntheticsecond} ACCUM {syntheticfirst}*0.5",
     ):
-        direct = await oracle._fetch_all(
-            """SELECT chunk_id, SCORE(1) / 100 AS score FROM rag_chunks
-               WHERE CONTAINS(search_text, :query, 1) > 0 AND document_id = :document_id
-               ORDER BY score DESC, chunk_index ASC, chunk_id ASC""",
-            {"query": expression, "document_id": document_id},
+        # 正解は 1 行ずつの SCORE(#5029。複数行の CONTAINS の SQL は、計画により SCORE が行と
+        # 対応しない値を返すことがあり、比べる側の正解に使えない)。
+        chunk_rows = await oracle._fetch_all(
+            "SELECT chunk_id, chunk_index FROM rag_chunks WHERE document_id = :document_id",
+            {"document_id": document_id},
         )
+        direct = []
+        for chunk in chunk_rows:
+            score = await oracle._fetch_all(
+                """SELECT SCORE(1) / 100 AS score FROM rag_chunks
+                   WHERE chunk_id = :chunk_id AND CONTAINS(search_text, :query, 1) > 0""",
+                {"chunk_id": chunk["chunk_id"], "query": expression},
+            )
+            if score:
+                direct.append(
+                    {"chunk_id": chunk["chunk_id"], "index": chunk["chunk_index"], **score[0]}
+                )
+        direct.sort(key=lambda row: (-float(row["score"]), int(row["index"])))
         assert direct
         for filters in (
             {"document_id": document_id},

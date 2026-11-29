@@ -131,7 +131,7 @@ async def test_channel_failure_is_explicit_without_old_sql_fallback() -> None:
     assert isinstance(many[1], SearchHits)
     assert many[1].status == "failed"
     assert isinstance(many[1].failure, NativeHybridUnavailable)
-    assert not any("CONTAINS(c.search_text" in sql for sql, _ in client.calls)
+    assert not any("CONTAINS(search_text" in sql for sql, _ in client.calls)
 
 
 @pytest.mark.asyncio
