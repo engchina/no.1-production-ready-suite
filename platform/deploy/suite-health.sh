@@ -8,8 +8,8 @@
 #   suite_check_deployment <nginx_base_url> <product>...
 #     suite-init.sh の最後と suite-restart.sh（--status を含む）が使う配備全体の確認。有効な production-ready-* の
 #     service（証明書の更新の oneshot を除く）がすべて active か、各製品の backend の health、Nginx が active か、
-#     Nginx を通した各製品の health を確かめ、製品ごとに 1 行の要約を出す。NG なら NG の service の journal の
-#     末尾を出して失敗を返す。backend の port は suite-nginx.sh の suite_backend_port（呼び出し元が source する）。
+#     Nginx を通した各製品の health と画面の入口（/<製品>/。#5641）を確かめ、製品ごとに 1 行の要約を出す。NG なら
+#     NG の service の journal の末尾を出して失敗を返す。backend の port は suite-nginx.sh の suite_backend_port（呼び出し元が source する）。
 #     各製品の system schema が ready かも、製品の schema の CLI の check（DDL を実行しない）で 1 回だけ確かめる
 #     （#1648）。init_script.sh は表の初期化に失敗しても backend を起動する（画面から直せる）ため、health だけでは
 #     OK に見える。NG なら CLI の要約（状態・不足・前回の失敗の ORA コード）と、権限の不足の手がかりを出す。
@@ -132,7 +132,7 @@ suite_local_nginx_base_url() {
 _suite_check_poll() {
   local base="$1"
   shift
-  local product unit state restarts port total active backend nginx_health detail
+  local product unit state restarts port total active backend nginx_health ui detail
   local units=()
   mapfile -t units < <(suite_enabled_units)
   _SUITE_CHECK_OK=true
@@ -174,11 +174,18 @@ _suite_check_poll() {
       nginx_health=NG
       _SUITE_CHECK_OK=false
     fi
+    # 画面（SPA の入口）は Nginx が frontend/dist を直接返し、backend の health では分からない。dist を nginx
+    # ユーザーが読めないと API は OK のまま画面だけが 403 になる（#5641）。
+    ui=OK
+    if ! suite_health_ok "${base}/${product}/"; then
+      ui=NG
+      _SUITE_CHECK_OK=false
+    fi
     if [ "${total}" -eq 0 ]; then
       _SUITE_CHECK_OK=false
       detail="有効な production-ready-${product}-* の service がありません"
     fi
-    _SUITE_CHECK_LINES+=("check: ${product} backend ${backend} / services ${active}/${total} active${detail:+（NG: ${detail}）} / nginx ${nginx_health}")
+    _SUITE_CHECK_LINES+=("check: ${product} backend ${backend} / services ${active}/${total} active${detail:+（NG: ${detail}）} / nginx ${nginx_health} / ui ${ui}")
   done
   state="$(suite_unit_state nginx.service)"
   if [ "${state}" = "active" ]; then
@@ -289,13 +296,13 @@ suite_check_deployment() {
     _suite_health_log "${line}"
   done
   if [ "${_SUITE_CHECK_OK}" = "true" ]; then
-    _suite_health_log "check: OK（すべての service が active で、各製品の health が backend と Nginx の両方で応答し、${schema_note}）。"
+    _suite_health_log "check: OK（すべての service が active で、各製品の health が backend と Nginx の両方で応答し、画面の入口を Nginx が返し、${schema_note}）。"
     return 0
   fi
   for unit in "${_SUITE_CHECK_BAD_UNITS[@]}"; do
     _suite_health_log "check: ${unit} の journal の末尾（${SUITE_CHECK_JOURNAL_LINES} 行）:"
     journalctl -u "${unit}" -n "${SUITE_CHECK_JOURNAL_LINES}" --no-pager 2>&1 || true
   done
-  _suite_health_log "check: NG（上の check の行と journal を確認してください。backend が NG なら sudo journalctl -u production-ready-<製品>-backend -n 200 --no-pager、schema が NG なら /var/log/<製品>-init.log）。"
+  _suite_health_log "check: NG（上の check の行と journal を確認してください。backend が NG なら sudo journalctl -u production-ready-<製品>-backend -n 200 --no-pager、schema が NG なら /var/log/<製品>-init.log、ui が NG なら Nginx の error log と <製品>/frontend/dist の権限・context（nginx ユーザーが読めるか））。"
   return 1
 }

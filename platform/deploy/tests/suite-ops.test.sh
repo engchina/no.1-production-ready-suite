@@ -57,6 +57,15 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   suite_pull >/dev/null || fail "履歴をすべて持つ clone で取得に失敗した"
   [ "$(git -C "${SUITE_REPO_DIR}" rev-parse HEAD)" = "$(git -C "${work}" rev-parse HEAD)" ] || fail "履歴をすべて持つ clone が最新になっていない"
   [ "$(git -C "${SUITE_REPO_DIR}" rev-parse --is-shallow-repository)" = "false" ] || fail "履歴をすべて持つ clone を shallow にした"
+
+  # 呼び出し元の umask が 077 でも、取得したファイルは他のユーザーが読める権限になる（#5641）。
+  printf 'new\n' > "${work}/new.txt"
+  git -C "${work}" add new.txt
+  git -C "${work}" commit -q -m new
+  git -C "${work}" push -q origin main
+  (umask 077 && bash "${repo}/platform/deploy/suite-pull.sh" >/dev/null) || fail "umask 077 で取得に失敗した"
+  [ "$(stat -c '%a' "${SUITE_REPO_DIR}/new.txt")" = "644" ] \
+    || fail "umask 077 の呼び出しで取得したファイルの権限: $(stat -c '%a' "${SUITE_REPO_DIR}/new.txt")"
 )
 
 # 2. suite-restart.sh --no-build: 有効な production-ready-* の service（証明書の更新の oneshot を除く）と Nginx を
@@ -107,7 +116,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   curl() { printf '%s\n' "$*" >> "${calls}"; }
   : > "${calls}"
   check_out="$(suite_check_deployed)" || fail "すべて応答するのに失敗した"
-  printf '%s\n' "${check_out}" | grep -qxF '[suite-restart] check: agent backend OK / services 1/1 active / nginx OK' \
+  printf '%s\n' "${check_out}" | grep -qxF '[suite-restart] check: agent backend OK / services 1/1 active / nginx OK / ui OK' \
     || fail "確認の要約: ${check_out}"
   grep -qF "https://127.0.0.1:443/agent/api/health" "${calls}" || fail "Nginx を通した health を確かめない: $(cat "${calls}")"
   printf 'false\n' > "${PROPS_DIR}/https_enabled.txt"
@@ -176,7 +185,10 @@ grep -qxF '  export SUITE_OPS_RERUN_COMMAND="${SUITE_DEPLOY_DIR}/suite-update.sh
   suite_check_deployed() { printf 'check\n' >> "${calls}"; }
 
   : > "${calls}"
+  # 呼び出し元の umask が 077 でも、build の前に 022 にする（#5641）。
+  umask 077
   suite_restart_main >/dev/null || fail "ADB が使えるのに build が失敗した"
+  [ "$(umask)" = "0022" ] || fail "suite_restart_main が umask を 022 にしない: $(umask)"
   [ "$(cut -d' ' -f1-2 "${calls}" | tr '\n' ' ')" = "adb ensure rebuild check " ] || fail "build の順: $(cat "${calls}")"
   grep -qF -- "--timeout-seconds 600 --interval-seconds 15 --script-name ${repo}/platform/deploy/suite-restart.sh" "${calls}" \
     || fail "ensure の引数: $(cat "${calls}")"

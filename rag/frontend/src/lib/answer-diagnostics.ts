@@ -313,12 +313,39 @@ function parseGuide(value: unknown): AnswerGuide | null {
   };
 }
 
-type ModelRef = { modelId: string; label: string };
+/**
+ * 回答のモデル。``modelId`` は要求したモデル（登録名）。``responseModelIds`` は provider が応答で返したモデル
+ * （#5699。null は記録の無い回答）、``unreportedResponseModelCalls`` は応答にモデルが無かった呼び出しの数。
+ */
+type ModelRef = { modelId: string; label: string; responseModelIds: string[] | null; unreportedResponseModelCalls: number };
 
 function parseModelRef(value: unknown): ModelRef | null {
   const raw = record(value);
   const modelId = String(raw.model_id ?? "");
-  return modelId ? { modelId, label: String(raw.label ?? "") || modelId } : null;
+  if (!modelId) return null;
+  const responded = Array.isArray(raw.response_model_ids)
+    ? raw.response_model_ids.filter((id): id is string => typeof id === "string" && id.trim() !== "")
+    : null;
+  return {
+    modelId,
+    label: String(raw.label ?? "") || modelId,
+    responseModelIds: responded,
+    unreportedResponseModelCalls: imageCount(raw.unreported_response_model_calls),
+  };
+}
+
+/** 要求したモデルと違う、応答で返ったモデル（#5699）。無ければ空。 */
+export function differentResponseModels(llm: ModelRef | null | undefined): string[] {
+  return llm?.responseModelIds?.filter(id => id !== llm.modelId) ?? [];
+}
+
+/** 処理の詳細の「応答のモデル」の値（#5699）。応答のモデル・応答に無い呼び出し・記録の無い旧い回答を書き分ける。 */
+export function responseModelsText(llm: ModelRef): string {
+  if (llm.responseModelIds === null) return t("search.answerDetails.model.respondedUnrecorded");
+  const missing = llm.unreportedResponseModelCalls;
+  if (!llm.responseModelIds.length) return t("search.answerDetails.model.respondedUnreported");
+  const ids = llm.responseModelIds.join(", ");
+  return missing ? t("search.answerDetails.model.respondedPartly", { models: ids, count: missing }) : ids;
 }
 
 function imageCount(value: unknown): number {
@@ -357,9 +384,19 @@ export function answerCitationMissing(diagnostics: unknown, savedMessage: unknow
  * 回答の見出し（「回答モデル: {名前}」。根拠の画像を添付した回答は「（画像も参照）」を添える。#3439・#3444）。
  * チャットの列と RAG 検索の回答で同じ文言にする（#3488）。名前が無ければ null。
  */
-export function answerModelHeading(label: string | null | undefined, attachedImages: number): string | null {
+export function answerModelHeading(label: string | null | undefined, attachedImages: number, otherResponseModels: readonly string[] = []): string | null {
   if (!label) return null;
-  return attachedImages > 0 ? t("chat.column.modelWithImages", { name: label }) : t("chat.column.model", { name: label });
+  const heading = attachedImages > 0 ? t("chat.column.modelWithImages", { name: label }) : t("chat.column.model", { name: label });
+  // 要求したモデルと違うモデルが応答した回答は、見出しに応答のモデルを添える（要求したモデルの回答に見せない。#5699）。
+  return otherResponseModels.length ? heading + t("chat.column.respondedModels", { models: otherResponseModels.join(", ") }) : heading;
+}
+
+/** 回答の見出しに添える、要求したモデルと違う応答のモデル（#5699）。作った直後は診断、保存した回答はメッセージから読む。 */
+export function answerOtherResponseModels(diagnostics: unknown, savedMessage: unknown): string[] {
+  const live = differentResponseModels(parseAnswerDiagnostics(diagnostics)?.models.llm);
+  if (live.length) return live;
+  const saved = record(savedMessage).answer_other_response_models;
+  return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string" && id !== "") : [];
 }
 
 function parseModels(value: unknown): AnswerDiagnostics["models"] {

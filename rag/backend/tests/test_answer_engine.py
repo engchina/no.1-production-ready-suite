@@ -2805,3 +2805,67 @@ def test_build_engine_settings_passes_online_budget_without_changing_fixed_budge
     assert configured.online_max_output_tokens == 24576
     assert configured.answer_max_tokens == default.answer_max_tokens == 32768
     assert configured.llm_providers == default.llm_providers
+
+
+async def test_response_model_is_kept_apart_from_the_requested_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """要求 A／応答 B のとき、診断は A を要求したモデル、B を応答のモデルとして分ける（#5699）。"""
+    import rag_engine.adapters.oci as engine_oci
+    from rag_engine.resources.llm_usage import record_llm_usage
+
+    from app.rag.answer_engine import evaluate_answer_record
+    from app.rag.stored_answer import other_response_models
+
+    def responded_by(model: str, fake: Any) -> Any:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            record_llm_usage({"response_model": model})
+            return fake(*args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(engine_oci, "parse_text_response", responded_by("model-b", _fake_llm))
+    engine = AnswerEngine(
+        Settings(),
+        oracle=FakeOracle(),  # type: ignore[arg-type]
+        genai=FakeGenAi(),  # type: ignore[arg-type]
+    )
+    outcome = await engine.run(SearchRequest(query="受注の登録方法は？"))
+
+    llm = outcome.diagnostics["models"]["llm"]
+    assert llm["model_id"] != "model-b"
+    assert llm["response_model_ids"] == ["model-b"]
+    assert llm["unreported_response_model_calls"] == 0
+    assert other_response_models(llm) == ["model-b"]
+    assert other_response_models({**llm, "response_model_ids": [llm["model_id"]]}) == []
+    # 記録の無い旧い回答は、違うモデルが応答したとは扱わない。
+    assert other_response_models({"model_id": llm["model_id"]}) == []
+
+    assert outcome.evaluation_input is not None
+    monkeypatch.setattr(engine_oci, "parse_text_response", responded_by("", _fake_evaluation_llm))
+    evaluation = evaluate_answer_record(
+        outcome.evaluation_input, "受注番号を入力し、登録ボタンを押します。", Settings()
+    )
+    diagnostics = evaluation["judge_diagnostics"]
+    # 判定の応答にモデルが無ければ、要求した判定のモデルで補わずに数だけ残す。
+    assert diagnostics["judge_response_model_ids"] == []
+    assert diagnostics["judge_unreported_response_model_calls"] >= 1
+
+
+def test_models_used_omits_response_models_without_responses() -> None:
+    """応答が 1 つも無い回答（モデルを呼ばない回答）は応答のモデルの項目を出さない（#5699）。"""
+    engine = AnswerEngine(
+        Settings(),
+        oracle=FakeOracle(),  # type: ignore[arg-type]
+        genai=FakeGenAi(),  # type: ignore[arg-type]
+    )
+    assert "response_model_ids" not in engine._models_used()["llm"]
+    assert engine._models_used(response_models={"": 2, "model-b": 1})["llm"] | {
+        "model_id": "",
+        "label": "",
+    } == {
+        "model_id": "",
+        "label": "",
+        "response_model_ids": ["model-b"],
+        "unreported_response_model_calls": 2,
+    }

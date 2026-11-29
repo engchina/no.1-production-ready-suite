@@ -247,6 +247,8 @@ suite_restart_services() {
 
 suite_restart_main() {
   local action="build" status=0
+  # 呼び出し元の umask に任せない（#5641。理由は suite-init.sh の main）。
+  umask 022
   case "${1:-}" in
     -h | --help) restart_usage; return 0 ;;
     --no-build) action="restart" ;;

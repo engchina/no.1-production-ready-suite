@@ -736,15 +736,19 @@ def test_vector_search_decides_the_document_set_before_the_nearest_neighbors() -
 
 
 def test_keyword_search_reads_scoped_scores_directly() -> None:
-    """元スコアを直接取得する SQL に範囲を含め、本文と ROWNUM の投影を持ち込まない。"""
+    """SCORE は全文の索引だけの query block で確定し、範囲・結合・件数は外で掛ける(#5029)。"""
     where_sql, _ = oracle_module._oracle_retrieval_where({"knowledge_base_id": "kb-1"})
     statement = oracle_module._keyword_search_sql(query_bind="query", where_sql=where_sql, top_k=10)
     assert statement.count("CONTAINS(") == 1
-    assert "SCORE(1) / 100 AS score" in statement
-    assert "ROWNUM" not in statement and "WITH text_hits" not in statement
+    inner = statement[statement.index("FROM (") : statement.index(") t")]
+    # SCORE と同じ query block では表の列・結合・範囲を読まない（ROWID と SCORE だけ）。
+    assert "SELECT ROWID AS text_rowid, SCORE(1) AS text_score, ROWNUM AS text_position" in inner
+    assert "JOIN" not in inner and "rag_document_knowledge_bases" not in inner
+    assert "JOIN rag_chunks c ON c.ROWID = t.text_rowid" in statement
+    assert "t.text_score / 100 AS score" in statement
+    assert "WITH text_hits" not in statement and "/*+" not in statement
     assert "chunk_text" not in statement and "embedding" not in statement
     assert "rag_document_knowledge_bases" in statement
-    assert "DOMAIN_INDEX_SORT LEADING(c)" in statement
     assert "FETCH FIRST 10 ROWS ONLY" in statement
     assert "FETCH FIRST" not in oracle_module._keyword_search_sql(
         query_bind="query", where_sql=where_sql

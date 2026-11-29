@@ -961,10 +961,30 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await page.getByTestId("run-history-timeline-summary").click();
     await page.getByTestId("run-history-process-details").click();
     const models = page.getByTestId("answer-models");
-    await expect(models.locator("dd")).toHaveText(["合成モデル", "synthetic-embedding", "synthetic-rerank", "provider.other"]);
+    // 応答のモデルの記録が無い旧い回答は「記録なし」（LLM の行は要求したモデル。#5699）。
+    await expect(models.locator("dd")).toHaveText(["合成モデル", "記録なし", "synthetic-embedding", "synthetic-rerank", "provider.other"]);
     await expect(models.locator("dd").first()).toHaveAttribute("title", "provider.synthetic");
     await expectNoPageOverflow(page);
     await models.screenshot({ path: testInfo.outputPath("recorded-model-display.png") });
+  });
+
+  test("詳細: provider が応答で返したモデルを要求したモデルと分けて出す (#5699)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+    await mockLocalAuth(page);
+    await mockRuns(page, [run(1, {
+      question: "合成の質問", answer: "合成の回答", citations: [], model_id: "provider.synthetic",
+      usage: { models: ["provider.other"], requests: 2, input_tokens: 10, output_tokens: 5, total_tokens: 15, cached_input_tokens: null, reasoning_output_tokens: null, measurement: "complete", measured_requests: 2 },
+      answer_diagnostics: { models: { llm: { model_id: "provider.synthetic", label: "合成モデル", response_model_ids: ["provider.other"], unreported_response_model_calls: 0 }, embedding: "synthetic-embedding", rerank: "" } },
+    })]);
+    await page.goto("/history/run-1");
+    await page.getByTestId("run-history-timeline-summary").click();
+    await page.getByTestId("run-history-process-details").click();
+    const models = page.getByTestId("answer-models");
+    // 応答のモデルは 1 度だけ出す（実行の利用量の同じモデルを重ねない）。
+    await expect(models.locator("dd")).toHaveText(["合成モデル", "provider.other", "synthetic-embedding"]);
+    await expect(models.locator("dt")).toHaveText(["LLM", "応答のモデル", "Embedding"]);
+    await expectNoPageOverflow(page);
+    await models.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("response-model-display.png") });
   });
 
   test("詳細: 2 つのモデルを呼んだ実行はモデルごとの token を出す (#4599)", async ({ page }, testInfo) => {

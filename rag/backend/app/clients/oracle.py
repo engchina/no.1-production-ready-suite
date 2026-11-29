@@ -95,7 +95,7 @@ from app.rag.search_answer_profile_config import (
 )
 from app.rag.section_revisions import SectionExtractionBase
 from app.rag.source_profile import build_source_profile
-from app.rag.stored_answer import answer_format_record
+from app.rag.stored_answer import answer_format_record, other_response_models
 from app.rag.support_guide_runtime import GUIDE_PREVIEW_TRACE_PREFIX
 from app.rag.trace_bodies import (
     confirm_trace_body_saved,
@@ -407,6 +407,9 @@ class StoredMessage:
     # 回答のモデルへ添付した根拠の画像の件数（ASSISTANT の回答だけ。回答の記録の診断の
     # ``models.attached_images``。#3444）。画像を添付しなかった回答・記録の無い回答は 0。
     answer_attached_images: int = 0
+    # 要求したモデルと違う、provider が応答で返したモデル（ASSISTANT の回答だけ。回答の記録の診断の
+    # ``models.llm``。#5699）。同じ・記録の無い回答は空。
+    answer_other_response_models: list[str] = field(default_factory=list)
     # 利用者が選んだ登録済みQ&Aの回答をそのまま返した回答か（ASSISTANT の回答だけ。回答の記録の
     # 診断の ``answer_source`` が ``approved_faq``。#5107）。
     approved_faq_answer: bool = False
@@ -5309,6 +5312,7 @@ class OracleClient:
                     AS answer_format_json,
                 JSON_VALUE(r.diagnostics_json, '$.models.attached_images' RETURNING NUMBER)
                     AS answer_attached_images,
+                JSON_QUERY(r.diagnostics_json, '$.models.llm' RETURNING CLOB) AS answer_llm_json,
                 JSON_VALUE(r.diagnostics_json, '$.answer_source') AS answer_source,
                 JSON_VALUE(r.diagnostics_json, '$.citation_missing') AS answer_citation_missing,
                 CASE WHEN JSON_EXISTS(r.review_state, '$.versions[1]') THEN
@@ -15971,20 +15975,33 @@ def _vector_search_sql(
 
 
 def _keyword_search_sql(*, query_bind: str, where_sql: str, top_k: int = 0) -> str:
-    """範囲内の ID と SCORE を直接取得する。本文は結果を読み終えた後の別 SQL で読む(#4946)。"""
+    """範囲内の ID と SCORE を取得する。本文は結果を読み終えた後の別 SQL で読む(#4946)。
+
+    SCORE は全文の条件だけの query block(``t``。ROWID と SCORE だけを投影する)の列として確定し、
+    範囲・権限の条件と結合・並び・件数の制限はその外で、確定した値に掛ける(#5029)。SCORE を
+    並べ替えと同じ query block で参照すると、件数の制限の無い並べ替え(``SORT ORDER BY``)の計画で、
+    全行が同じ値(ある 1 行の SCORE)になることがあった(索引の走査・表の全走査のどちらの計画でも
+    観測)。
+    ``ROWNUM`` の投影は ``t`` を外の query block に併合させない(ADB はヒントを無視するので、併合の
+    禁止をヒントに頼らない)。
+    """
     if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 0:
         raise ValueError("top_k は 0 以上の整数で指定してください。")
     fetch_clause = f"FETCH FIRST {top_k} ROWS ONLY" if top_k else ""
     return _render_sql(
         """
-        SELECT /*+ DOMAIN_INDEX_SORT LEADING(c) USE_HASH(d cs r) */
-            c.chunk_id, SCORE(1) / 100 AS score
-        FROM rag_chunks c
+        SELECT c.chunk_id, t.text_score / 100 AS score
+        FROM (
+            SELECT ROWID AS text_rowid, SCORE(1) AS text_score, ROWNUM AS text_position
+            FROM rag_chunks
+            WHERE CONTAINS(search_text, :{query_bind}, 1) > 0
+        ) t
+        JOIN rag_chunks c ON c.ROWID = t.text_rowid
         JOIN rag_documents d ON d.document_id = c.document_id
         LEFT JOIN rag_chunk_sets cs ON cs.chunk_set_id = c.chunk_set_id
         LEFT JOIN rag_document_recipes r ON r.recipe_id = cs.recipe_id
-        WHERE CONTAINS(c.search_text, :{query_bind}, 1) > 0 AND {where_sql}
-        ORDER BY score DESC, c.document_id ASC, c.chunk_index ASC, c.chunk_id ASC
+        WHERE {where_sql}
+        ORDER BY t.text_score DESC, c.document_id ASC, c.chunk_index ASC, c.chunk_id ASC
         {fetch_clause}
         """,
         query_bind=query_bind,
@@ -16621,6 +16638,7 @@ def _stored_message_from_row(row: Mapping[str, object]) -> StoredMessage:
         ),
         answer_format=answer_format_record(_json_loads(row.get("answer_format_json"))),
         answer_attached_images=max(0, _optional_int(row.get("answer_attached_images")) or 0),
+        answer_other_response_models=other_response_models(_json_loads(row.get("answer_llm_json"))),
         approved_faq_answer=row.get("answer_source") == "approved_faq",
         # JSON の真偽値は JSON_VALUE で文字列の 'true' になる。
         answer_citation_missing=str(row.get("answer_citation_missing") or "").lower() == "true",

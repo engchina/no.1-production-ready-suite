@@ -2037,6 +2037,9 @@ def test_summarize_answer_judgement_keeps_judge_diagnostics() -> None:
         "judge_retries": 1,
         # 判定に使ったモデル（#3574）。
         "judge_model_id": "model-judge",
+        # provider が判定の応答で返したモデル（#5699。要求した判定のモデルとは分ける）。
+        "judge_response_model_ids": ["model-judge-b"],
+        "judge_unreported_response_model_calls": 1,
         "retry_reasons": ["correctness:InvalidStructuredOutput"],
         "judge_calls": 2,
     }

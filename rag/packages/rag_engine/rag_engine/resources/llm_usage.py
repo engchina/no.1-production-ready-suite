@@ -31,6 +31,9 @@ INCOMPLETE_REASONS_KEY = "incomplete_reasons"
 # 呼び出しごとに残し、工程の記録には最大の待ち（``first_event_seconds_max``）と最も遅い速さ（``delta_rate_min``）を出す。
 # 遅い呼び出しが、最初の event までの待ち（待ち行列）か、出力の途中の停滞かを記録から見分けるため。
 STREAM_TIMINGS_KEY = "_stream_timings"
+# 応答が返った呼び出しの、応答に書かれたモデルの ID ごとの数（#5699。要求したモデルの登録名ではなく、provider が
+# 応答の ``model`` で返した値）。応答に ``model`` が無い呼び出しは空文字で数える。
+RESPONSE_MODELS_KEY = "response_models"
 
 
 class LlmUsage:
@@ -40,6 +43,7 @@ class LlmUsage:
         self._lock = threading.Lock()
         self._values: dict[str, float] = dict.fromkeys(USAGE_KEYS, 0)
         self._reasons: dict[str, int] = {}
+        self._models: dict[str, int] = {}
         self._stream: list[tuple[float | None, float | None]] = []
 
     def add(self, values: Mapping[str, Any]) -> None:
@@ -49,6 +53,9 @@ class LlmUsage:
                     self._values[key] = self._values.get(key, 0) + float(values.get(key, 0) or 0)
             if reason := values.get("incomplete_reason"):
                 self._reasons[str(reason)] = self._reasons.get(str(reason), 0) + 1
+            if "response_model" in values:
+                model = str(values.get("response_model") or "").strip()
+                self._models[model] = self._models.get(model, 0) + 1
             if values.get("streamed"):
                 self._stream.append((_optional_float(values.get("first_event_seconds")), _optional_float(values.get("delta_rate"))))
 
@@ -57,6 +64,8 @@ class LlmUsage:
             result: dict[str, Any] = dict(self._values)
             if self._reasons:
                 result[INCOMPLETE_REASONS_KEY] = dict(self._reasons)
+            if self._models:
+                result[RESPONSE_MODELS_KEY] = dict(self._models)
             if self._stream:
                 result[STREAM_TIMINGS_KEY] = list(self._stream)
             return result
@@ -107,6 +116,7 @@ def record_llm_usage(values: Mapping[str, Any]) -> None:
 
     応答が未完了なら ``incomplete_reason``（`incomplete_details.reason`）を渡す（未完了の数と理由を数える）。
     streaming で受けた呼び出しは ``streamed`` と ``first_event_seconds``・``delta_rate`` を渡す（#1926）。
+    応答が返った呼び出しは、応答の ``model``（無ければ空文字）を ``response_model`` で渡す（#5699）。
     """
     usage = llm_usage.get()
     if usage is not None:
@@ -155,14 +165,12 @@ def usage_delta(before: Mapping[str, Any]) -> dict[str, Any]:
     for key in OPTIONAL_COUNTS:
         if diff := int(after.get(key, 0) - before.get(key, 0)):
             delta[key] = diff
-    before_reasons = before.get(INCOMPLETE_REASONS_KEY) or {}
-    reasons = {
-        reason: count - before_reasons.get(reason, 0)
-        for reason, count in (after.get(INCOMPLETE_REASONS_KEY) or {}).items()
-        if count - before_reasons.get(reason, 0) > 0
-    }
-    if reasons:
-        delta[INCOMPLETE_REASONS_KEY] = reasons
+    for key in (INCOMPLETE_REASONS_KEY, RESPONSE_MODELS_KEY):
+        earlier = before.get(key) or {}
+        if counts := {
+            name: count - earlier.get(name, 0) for name, count in (after.get(key) or {}).items() if count - earlier.get(name, 0) > 0
+        }:
+            delta[key] = counts
     timings = (after.get(STREAM_TIMINGS_KEY) or [])[len(before.get(STREAM_TIMINGS_KEY) or []) :]
     if waits := [first for first, _rate in timings if first is not None]:
         delta["first_event_seconds_max"] = round(max(waits), 1)

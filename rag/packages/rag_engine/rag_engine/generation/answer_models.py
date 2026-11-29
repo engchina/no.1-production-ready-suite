@@ -260,6 +260,8 @@ class AnswerQuestionResult:
     rerank_scores: tuple[dict[str, Any], ...] = ()
     retrieval_query_plan: dict[str, Any] = field(default_factory=dict)
     execution_steps: tuple[dict[str, Any], ...] = ()
+    # 回答の流れの LLM の応答に provider が書いたモデルの ID ごとの呼び出しの数（#5699。空文字は応答に無い）。
+    llm_response_models: dict[str, int] = field(default_factory=dict)
     question_plan: QuestionPlan | None = None
     runtime_knowledge: RuntimeKnowledgeContext | None = None
 
