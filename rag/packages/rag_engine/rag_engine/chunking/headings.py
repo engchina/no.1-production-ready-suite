@@ -217,6 +217,48 @@ def _record_raw(record: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+Box = tuple[float, float, float, float]
+
+
+def _image_box(record: dict[str, Any]) -> Box | None:
+    """ページ左上を原点にした bbox（x0, y0, x1, y1）。無ければ None。"""
+    bbox = record.get("bbox")
+    if str(record.get("coord_system") or "") != "image_top_left" or not isinstance(bbox, list | tuple) or len(bbox) < 4:
+        return None
+    try:
+        x0, y0, x1, y1 = (float(value) for value in bbox[:4])
+    except (TypeError, ValueError):
+        return None
+    return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+
+
+def _table_boxes(records: Sequence[dict[str, Any]]) -> dict[int, list[Box]]:
+    tables: dict[int, list[Box]] = {}
+    for record in records:
+        if str(record.get("category") or "") == "Table" and (box := _image_box(record)) is not None:
+            tables.setdefault(_int_value(record.get("page")), []).append(box)
+    return tables
+
+
+def _part_of_table(record: dict[str, Any], tables: dict[int, list[Box]]) -> bool:
+    """表の中か、表の右肩（表のすぐ上で、表の横幅の右半分に寄った行）にある record か（#4230）。
+
+    表の中の単位のセル（「（単位：円）」）や右肩の単位の表示は表の一部で、章節の見出しではない。
+    形（位置）だけで決め、文字の意味は見ない。表のすぐ上でも左に寄った行（表の題名・節の見出し）は対象外。
+    """
+    box = _image_box(record)
+    if box is None:
+        return False
+    x0, y0, x1, y1 = box
+    height = y1 - y0
+    for left, top, right, bottom in tables.get(_int_value(record.get("page")), []):
+        inside = left <= x0 and x1 <= right and top <= y0 and y1 <= bottom and height < bottom - top
+        shoulder = x0 >= (left + right) / 2 and x1 <= right + height and 0 <= top - y1 <= height
+        if inside or shoulder:
+            return True
+    return False
+
+
 def _promote_headings(records: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """Docling の category だけでは決まらない見出し／非見出しを正規化する。
 
@@ -229,9 +271,12 @@ def _promote_headings(records: Sequence[dict[str, Any]]) -> list[dict[str, Any]]
       別機能の手順が同じ機能として扱われる。
     - 画面経路の形をした caption も見出しに寄せる。図の外の行だが、図の caption として返ると section_path に
       載らず、経路が Vision 説明にしか残らない。
+    - 表の中・表の右肩の Section-header（単位の表示など）は本文（`Text`）へ戻す（#4230）。見出しのままだと
+      次の見出しまでのすべての record の section_path がその文字になり、ページをまたいで続く。
     入力は変更せず、category を差し替えた写しを返す。
     """
     running = _running_heading_keys(records)
+    tables = _table_boxes(records)
     seen_running: set[str] = set()
 
     def demoted_category(record: dict[str, Any], text: str) -> str | None:
@@ -246,6 +291,8 @@ def _promote_headings(records: Sequence[dict[str, Any]]) -> list[dict[str, Any]]
             # メニュー表や、章ごとに文字列が変わる柱の切り替わりを path の根にする。
             seen_running.add(key)
             return ""
+        if _part_of_table(record, tables):
+            return "Text"
         if _heading_patterns().sentence_heading.search(text):
             return "List-item" if _step_marker_pattern().match(text) else "Text"
         if _marker_only_pattern().match(text):
