@@ -281,7 +281,7 @@ INIT_SCRIPT_CONTRACTS = {
         "python -m app.rag.system_schema_cli initialize",
         "openssl rand -hex 32",
         'sync_uv_venv "${BACKEND_DIR}" "sync --locked --no-dev --python ${RAG_PYTHON_VERSION}"',
-        'if retry_command 1 run_as_app_user_in_dir "${dir}" "uv $* --offline"; then',
+        'if run_as_app_user_in_dir "${dir}" "uv $* --offline" >/dev/null 2>&1; then',
         "--bind ${BACKEND_HOST}:${BACKEND_PORT}",
         "python -m app.rag.ingestion_worker",
         "Environment=RAG_INGESTION_QUEUE_INPROCESS_WORKER_ENABLED=false",
