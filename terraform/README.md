@@ -509,6 +509,17 @@ MCP クライアント ──HTTPS（公開の CA）──▶ API Gateway ──
 
 4. MCP クライアントに URL とキーを設定します。Oracle AI Data Platform の Agent では、Agent Flow の **Remote MCP server** に URL を入れ、Authentication を **Bearer Token** にします（設定と注意は [platform/docs/mcp-api-keys.md](../platform/docs/mcp-api-keys.md)「CA を足せないクライアント」）。
 
+### 実環境で確かめたこと（2026-11-29、Osaka）
+
+| 確かめたこと | 結果 |
+|---|---|
+| 配備済みの stack に `deploy_mcp_gateway = true` を足した plan | `Plan: 2 to add, 0 to change, 0 to destroy`（Gateway と deployment だけ。Compute に差分なし） |
+| 作成の時間・output | 約 5 分。`mcp_gateway_urls` に製品ごとの URL |
+| Gateway 経由の呼び出し | 3 製品ともキーなしは 401、キーありは `tools/list`（RAG 9・NL2SQL 7・Agent 7）。MCP 以外の path は 404。証明書は公開の CA（DigiCert） |
+| Oracle AI Data Platform の Agent の Remote MCP server | 3 製品とも読み込め、`agent_chat`・`nl2sql_query` → `nl2sql_get_job` の答えが返った。AIDP はツールの呼び出しを約 30 秒で打ち切る（[platform/docs/mcp-api-keys.md](../platform/docs/mcp-api-keys.md)） |
+
+確かめていないこと: `mcp_gateway_subnet_id`・`mcp_gateway_nsg_ids` の指定、HTTPS がオフの配備、Tokyo・Chicago。
+
 ## 製品ごとの入力と instance 上の構成
 
 AI の設定（OCI 認証、OCI Enterprise AI、埋め込み / リランクなど）は stack では受け取りません。起動後に各アプリのシステム設定で行います。

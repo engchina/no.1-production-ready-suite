@@ -31,16 +31,17 @@ MCP クライアント ─ https://<gateway のホスト名>/suite/<製品>/api/
 
 - Terraform の stack で作る（`deploy_mcp_gateway = true`。route は配備した製品の `/<製品>/api/mcp` だけ）。要る IAM policy・セキュリティ・リストの規則（送信元 → Gateway の 443、Gateway のサブネット → Compute の公開の port）・入力は [terraform/README.md](../../terraform/README.md)「MCP の入口の API Gateway」。stack を使わずに作るときも同じ形にする（backend は `HTTP_BACKEND`・`isSslVerifyDisabled: true`・`readTimeoutInSeconds` 300。`Authorization` ヘッダーはそのまま Suite へ渡る）。
 - URL は output の `mcp_gateway_urls`（`https://<gateway のホスト名>/suite/<製品>/api/mcp`）。
-- 応答の待ちは 300 秒まで（API Gateway の上限）。`agent_chat` は既定 50 秒で返る（終わらなければ `run_id` を返し、`agent_get_run` で続きを読む）。
+- 応答の待ちは 300 秒まで（API Gateway の上限）。ただし **AIDP の Remote MCP server はツールの呼び出しを約 30 秒で打ち切る**（2026-11 に確認。`nl2sql_query` が 38 秒かかった呼び出しは AIDP の側で時間切れになり、PR の側では完了していた）。長くかかるツールは `wait_seconds` を 20 前後にし、続きを読むツールで受ける（`nl2sql_query` → `nl2sql_get_job`、`agent_chat` → `agent_get_run`）。AIDP の Agent の指示に書いておくとよい。
 - キーは用途を絞って発行する（使える製品と有効期限。1 つのキーで RAG・NL2SQL・Agent を呼ぶなら、使える製品に 3 つとも入れる。発行の後に使える製品は変えられない）。AIDP の Remote MCP server は Bearer トークンを Agent の定義に平文で持ち（Workbench の REST API で読める）、Playground・Deploy では `sessionvariables.cred.mcp.<ツール名>.bearer` のセッション変数でも受け取る。使い終わったら Suite の側でキーを消す。
 
 AIDP の Agent での設定（Agent Flow の画面）:
 
 1. Agent の **Tools** に **Remote MCP server** を置き、URL に `mcp_gateway_urls` の製品の URL、Authentication に **Bearer Token**（API キー）を入れて **Connect** する。送り先のホスト名の確認が出たら、Gateway のホスト名であることを確かめて続ける。
 2. 読み込まれたツールを選び（**Add all** など）、Agent から線でつなぐ。製品ごとに 1 つずつ置く（RAG・NL2SQL・Agent）。
-3. Playground を開くと、ツールごとに `sessionvariables.cred.mcp.<ツール名>.bearer` を求められる。同じキーを入れる。
+3. Playground を開くと、ツールごとに `sessionvariables.cred.mcp.<ツール名>.bearer` を求められる。同じキーを入れる（入力欄から Credential store の項目も選べる。新しいセッションのたびに求められる）。
+4. Connect が「Could not connect to MCP server」で失敗したら、ブラウザーの開発者ツールで AIDP の `tools/actions/test` の応答を見る（PR の 401 ならキーの誤り、`CERTIFICATE_VERIFY_FAILED` なら証明書）。
 
-確認: キーなしで Gateway の URL に `initialize` を送ると Suite の 401（`SECURITY_AUTHENTICATION_REQUIRED`）が返り、キーを付けると `tools/list` が返る（2026-11 に OCI の大阪リージョンの AIDP の Remote MCP server から RAG のツールの読み込み・呼び出しを確認）。
+確認: キーなしで Gateway の URL に `initialize` を送ると Suite の 401（`SECURITY_AUTHENTICATION_REQUIRED`）が返り、キーを付けると `tools/list` が返る（2026-11 に OCI の大阪リージョンで、stack で作った Gateway を通して、AIDP の 1 つの Agent から RAG・NL2SQL・Agent の 3 つの Remote MCP server を読み込み、`agent_chat`〔業務 Agent が RAG を使う〕と `nl2sql_query` → `nl2sql_get_job` の答えが返ることを確認）。
 
 ## API キー
 
