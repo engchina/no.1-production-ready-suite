@@ -511,6 +511,14 @@ export function ModelSettingsPage({
     target: Omit<ModelSettingsTestRequest, "settings">,
   ) => {
     if (!draft || operationBusy) return;
+    // テストも草稿全体を送り、backend は保存と同じ範囲で検証する（#6025）。範囲外の欄があれば
+    // 送らずに保存と同じ欄のエラーを出す（backend の生の 422 を出さない）。
+    const invalidTokenField = firstInvalidTokenFieldId(draft.enterprise_ai.models);
+    if (invalidTokenField) {
+      setShowMaxInputTokensErrors(true);
+      document.getElementById(invalidTokenField)?.focus();
+      return;
+    }
     setTestResults((current) => ({ ...current, [key]: undefined }));
     setTestingKey(key);
     try {
@@ -1759,6 +1767,22 @@ function validateImageInputTokens(
     }
   });
   return errors;
+}
+
+/**
+ * 行ごとの token の欄（入力の上限 → 出力の上限 → 画像 1 枚の入力）で最初に不正な欄の id。無ければ null。
+ * backend の `EnterpriseAiConfiguredModel` が草稿の検証で 422 にする欄と同じ（#6025）。
+ */
+function firstInvalidTokenFieldId(
+  models: readonly EnterpriseAiConfiguredModel[],
+): string | null {
+  const input = validateMaxInputTokens(models);
+  const output = validateMaxOutputTokens(models);
+  const image = validateImageInputTokens(models);
+  const row = models.findIndex((_, index) => input[index] || output[index] || image[index]);
+  if (row < 0) return null;
+  if (input[row]) return modelMaxInputTokensFieldId(row);
+  return output[row] ? modelMaxOutputTokensFieldId(row) : modelImageInputTokensFieldId(row);
 }
 
 /** 推論の量の説明の要素の id（#1425）。 */

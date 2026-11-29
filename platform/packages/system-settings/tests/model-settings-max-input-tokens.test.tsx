@@ -208,6 +208,60 @@ describe("ModelSettingsPage の登録モデルの入力の上限（#1437）", ()
   });
 });
 
+// #6025: テストも草稿全体を backend が保存と同じ範囲で検証する。範囲外は送らずに欄のエラーで止める。
+describe("ModelSettingsPage の登録モデルのテストの前の入力の上限の検証（#6025）", () => {
+  async function pressModelTest() {
+    const form = input("enterprise-model-0-model-id")?.closest("form");
+    const button = [...(form?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (candidate) => candidate.textContent?.trim() === "テスト",
+    );
+    if (!button) throw new Error("model test button not found");
+    await act(async () => button.click());
+    await flush();
+  }
+
+  it.each(["1000000", "2000000"])("%s はテストで送る", async (value) => {
+    const testModelSettings = vi.fn(pending);
+    await renderPage({
+      getModelSettings: async () => data(),
+      updateModelSettings: pending,
+      testModelSettings,
+    });
+
+    await setInputValue("enterprise-model-max-input-tokens-0", value);
+    await pressModelTest();
+
+    expect(testModelSettings).toHaveBeenCalledTimes(1);
+    expect(testModelSettings.mock.calls[0]?.[0].settings.enterprise_ai.models[0].max_input_tokens).toBe(
+      Number(value),
+    );
+    expect(fieldError("enterprise-model-max-input-tokens-0")).toBeUndefined();
+  });
+
+  it("上限より大きい値（2000001）はテストを送らず、欄の直下にエラーを出してフォーカスする", async () => {
+    const testModelSettings = vi.fn(pending);
+    await renderPage({
+      getModelSettings: async () => data(["llm", "llm-2"]),
+      updateModelSettings: pending,
+      testModelSettings,
+    });
+
+    await setInputValue("enterprise-model-max-input-tokens-1", "2000001");
+    // 別の行のテストでも、草稿全体を送るので止める。
+    await pressModelTest();
+
+    expect(testModelSettings).not.toHaveBeenCalled();
+    expect(fieldError("enterprise-model-max-input-tokens-1")).toBe(
+      "入力の上限は 4096〜2000000 の整数で入力してください。",
+    );
+    expect(document.activeElement?.id).toBe("enterprise-model-max-input-tokens-1");
+
+    await setInputValue("enterprise-model-max-input-tokens-1", "2000000");
+    await pressModelTest();
+    expect(testModelSettings).toHaveBeenCalledTimes(1);
+  });
+});
+
 // #5316: 登録モデルごとの画像 1 枚の入力（tokens）。値の無いモデルは空欄で、使う値（backend の既定。#5334）を
 // placeholder と説明に API の値で出す。範囲外は入力の上限と同じく保存の前に欄のエラーで止める。
 describe("ModelSettingsPage の登録モデルの画像 1 枚の入力（#5316）", () => {
