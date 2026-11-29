@@ -476,7 +476,7 @@ MCP クライアント ──HTTPS（公開の CA）──▶ API Gateway ──
 | 入力 | 既定 | 説明 |
 |---|---|---|
 | `deploy_mcp_gateway` | `false` | Gateway を作る |
-| `mcp_gateway_products` | `["rag", "nl2sql", "agent"]` | 転送する製品（配備しない製品は除く） |
+| `mcp_gateway_products` | `rag,nl2sql,agent` | 転送する製品をカンマ区切りで書く（配備しない製品は除く）。Resource Manager は配列の入力を文字列で渡すため、文字列にしている（#6034） |
 | `mcp_gateway_subnet_id` | 空 | Gateway を置く public のサブネット。空なら Compute のサブネット（private のサブネットなら plan で止まる） |
 | `mcp_gateway_nsg_ids` | `[]` | Gateway に付ける既存の NSG（任意。stack は NSG を作らない） |
 
