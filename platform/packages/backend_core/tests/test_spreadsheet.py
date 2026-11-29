@@ -279,6 +279,11 @@ def test_inline_label_value_cells_and_stamp_boxes() -> None:
         ("項目A", "2026/04/15", "B2:L2"),
         ("項目B", "値B", "M2:X2"),
         ("項目C", "値C", "B4:X4"),
+        # 下に値の無い結合セル（押印欄の枠）のラベルは空欄として数え、
+        # 文字は値の無い記録に残す（#4232）。
+        (None, "枠A", "P6:R6"),
+        (None, "枠B", "S6:U6"),
+        (None, "枠C", "V6:X6"),
     ]
     # 時刻のコロンでは分けない（行に 1 つだけの単位なので、以降の項目の見出しになる）。
     assert sheet.blocks[2].section_path == ["時刻 10:30"]
@@ -553,3 +558,55 @@ def test_formula_without_cached_value_is_not_a_cell_value() -> None:
     assert "excel_formula_without_cached_value:S:7:C2,C3,C4,C5,C6" in result.warnings
     cells = [item.cell for item in sheet.diagnostics if item.code == "formula_without_cached_value"]
     assert cells == [f"C{row}" for row in range(2, 9)]
+
+
+def test_form_keeps_lone_texts_and_does_not_make_symbols_headings() -> None:
+    """帳票の 1 セルだけの行の文字を落とさず、記号だけ・長い文は見出しにしない（#4232）。"""
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "様式"
+    _grid_form(worksheet)
+    _put(worksheet, "B1:X1", "様式A")
+    _put(worksheet, "B3:E3", "項目A")
+    _put(worksheet, "F3:N3", "値A")
+    # 右に値の無い結合セル（記入欄の枠）がある 1 セルの行。
+    _put(worksheet, "B5:E5", "説明A")
+    worksheet.merge_cells("F5:N5")
+    _put(worksheet, "B6:E6", "項目B")
+    _put(worksheet, "F6:N6", "値B")
+    # すぐ下に値の無い結合セルがある 1 セルの行。
+    _put(worksheet, "B8", "説明B")
+    worksheet.merge_cells("B9:N10")
+    _put(worksheet, "B11:E11", "項目C")
+    _put(worksheet, "F11:N11", "値C")
+    # 記号だけの行（見出しにしない）。
+    _put(worksheet, "B13", "□")
+    _put(worksheet, "B14:E14", "項目D")
+    _put(worksheet, "F14:N14", "値D")
+    _put(worksheet, "B16", "）")
+    _put(worksheet, "B17:E17", "項目E")
+    _put(worksheet, "F17:N17", "値E")
+    # 長い文の行（見出しにも、下の行のラベルにもしない）。
+    long_text = "あ" * 40
+    _put(worksheet, "B19", long_text)
+    _put(worksheet, "B20", "説明C")
+    _put(worksheet, "B21:E21", "項目F")
+    _put(worksheet, "F21:N21", "値F")
+    (sheet,) = _sheets(_bytes(workbook))
+    assert sheet.mode == "form"
+    assert [(block.label, block.value, block.section_path) for block in sheet.blocks] == [
+        ("項目A", "値A", ["様式A"]),
+        (None, "説明A", ["様式A"]),
+        ("項目B", "値B", ["様式A"]),
+        (None, "説明B", ["様式A"]),
+        ("項目C", "値C", ["様式A"]),
+        (None, "□", ["様式A"]),
+        ("項目D", "値D", ["様式A"]),
+        (None, "）", ["様式A"]),
+        ("項目E", "値E", ["様式A"]),
+        (None, long_text, ["様式A"]),
+        ("項目F", "値F", ["説明C"]),
+    ]
+    empty = {item.code: item.detail for item in sheet.diagnostics}
+    assert empty["form_empty_fields"] == "2"

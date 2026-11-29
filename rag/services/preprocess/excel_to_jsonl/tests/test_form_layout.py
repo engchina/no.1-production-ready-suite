@@ -138,6 +138,8 @@ def test_form_fields_keep_label_value_and_cell_ranges() -> None:
         ("項目C", "値C1 値C2", "B4:E5", "F4:AC5", "B4:AC5", ["様式A"]),
         # 表示の書式と、右の単位のセル。
         ("項目D", "1,200 円", "B6:E6", "F6:L6", "B6:L6", ["様式A"]),
+        # 記入されていない欄（右に値の無い結合セル）のラベルは、文字を値の無い記録に残す（#4232）。
+        (None, "項目E", None, "B7:E7", "B7:E7", ["様式A"]),
         # 右に値の無いラベルは、すぐ下の値と組にする。
         ("項目F", "値F の文", "B9:E9", "B10:AC11", "B9:AC11", ["様式A"]),
         # 縦に結合し、右に複数の項目を持つ単位は、項目のまとまりの見出し。
@@ -147,7 +149,7 @@ def test_form_fields_keep_label_value_and_cell_ranges() -> None:
     first = _fields(document)[0]
     assert first.location.row_start == 3 and first.location.row_end == 3
     (sheet,) = _sheets(document)
-    # 記入されていない欄（値の無い結合セル）は記録にせず、数だけを診断に残す。
+    # 記入されていない欄（値の無い結合セル）の数を診断に残す。
     assert ("form_empty_fields", "1") in {(item.code, item.detail) for item in sheet.diagnostics}
     # 1 行に複数の項目があっても記録の ID は重ならない（列を付ける）。
     ids = [line.record_id for line in document.lines]
@@ -363,7 +365,7 @@ def test_form_records_become_elements_with_cell_metadata() -> None:
     assert first.metadata["form_label_cell"] == "B3:E3"
     assert first.metadata["form_value_cell"] == "F3:N3"
     assert first.metadata["structured_record_id"] == first.element_id
-    assert extraction.parser_artifacts["form_field_count"] == 7
+    assert extraction.parser_artifacts["form_field_count"] == 8
 
 
 def test_read_excel_can_be_called_without_the_service() -> None:
