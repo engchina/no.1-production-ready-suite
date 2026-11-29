@@ -1061,22 +1061,16 @@ variables:
     description: "既定はオフ。オンにすると、OCI API Gateway（PUBLIC）を Compute のコンパートメントに作り、配備した製品の MCP の入口（/<製品>/api/mcp）だけを Compute の private IP へ転送します。自作の CA を信頼に足せない MCP クライアント（Oracle AI Data Platform の Agent の Remote MCP server など）向けです。Gateway のホスト名には OCI が管理する公開の CA の証明書が付きます。stack はセキュリティ・リスト・NSG の規則を作りません（要る規則と IAM policy は terraform/README.md「MCP の入口の API Gateway」）。後から切り替えても主 Compute は作り直されません。"
     default: false
 
+  # Resource Manager は array の入力を「rag,nl2sql,agent」の文字列で Terraform に渡すため、
+  # list(string) では解析できない（#6034）。カンマ区切りの文字列にして Terraform の中で分ける。
   mcp_gateway_products:
-    type: array
-    items:
-      type: enum
-      enum:
-        - rag
-        - nl2sql
-        - agent
+    type: string
     required: true
     visible: deploy_mcp_gateway
     title: "転送する製品"
-    description: "MCP の入口を Gateway で転送する製品です。配備しない製品は転送しません。"
-    default:
-      - rag
-      - nl2sql
-      - agent
+    description: "MCP の入口を Gateway で転送する製品を、カンマ区切りで書きます（rag・nl2sql・agent）。配備しない製品は転送しません。"
+    default: "rag,nl2sql,agent"
+    pattern: "^ *(rag|nl2sql|agent)( *, *(rag|nl2sql|agent))* *$"
 
   mcp_gateway_subnet_id:
     type: oci:core:subnet:id

@@ -1707,6 +1707,14 @@ def _verify_mcp_gateway(schema: str, variables: str, gateway: str, cloud_init_so
     for name in MCP_GATEWAY_VARIABLES[1:]:
         _terraform_variable(variables, name)
         _require_all(_schema_variable(schema, name), ["visible: deploy_mcp_gateway"], context=f"{name} schema")
+    # Resource Manager は array の入力を「rag,nl2sql,agent」の文字列で渡すため、フォームも Terraform も文字列にする（#6034）。
+    _require_all(_schema_variable(schema, "mcp_gateway_products"), ["type: string", 'default: "rag,nl2sql,agent"'], context="mcp_gateway_products schema")
+    _require_all(
+        re.sub(r"[ \t]+", " ", _terraform_variable(variables, "mcp_gateway_products")),
+        ["type = string", 'default = "rag,nl2sql,agent"'],
+        context="mcp_gateway_products variable",
+    )
+    _require_all(gateway, ['split(",", var.mcp_gateway_products)'], context="mcp_gateway.tf")
     normalized = re.sub(r"[ \t]+", " ", gateway)
     _require_all(
         normalized,

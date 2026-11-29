@@ -15,8 +15,10 @@ locals {
     nl2sql = var.deploy_nl2sql
     agent  = var.deploy_agent
   }
-  mcp_gateway_products  = var.deploy_mcp_gateway ? [for p in distinct(var.mcp_gateway_products) : p if local.mcp_gateway_deployed_products[p]] : []
-  mcp_gateway_subnet_id = trimspace(var.mcp_gateway_subnet_id) != "" ? trimspace(var.mcp_gateway_subnet_id) : var.subnet_ai_subnet_id
+  # カンマ区切りの入力（#6034）を分け、配備した製品だけを残す。
+  mcp_gateway_requested_products = distinct([for p in split(",", var.mcp_gateway_products) : trimspace(p) if trimspace(p) != ""])
+  mcp_gateway_products           = var.deploy_mcp_gateway ? [for p in local.mcp_gateway_requested_products : p if local.mcp_gateway_deployed_products[p]] : []
+  mcp_gateway_subnet_id          = trimspace(var.mcp_gateway_subnet_id) != "" ? trimspace(var.mcp_gateway_subnet_id) : var.subnet_ai_subnet_id
   # 転送先は Compute の private IP の Nginx（3 製品を 1 台に置く。#1316）。
   mcp_gateway_backend_base = var.https_enabled ? (
     "https://${oci_core_instance.suite.private_ip}${var.https_port != 443 ? ":${var.https_port}" : ""}"

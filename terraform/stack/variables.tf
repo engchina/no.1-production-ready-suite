@@ -888,13 +888,15 @@ variable "deploy_mcp_gateway" {
 }
 
 variable "mcp_gateway_products" {
-  description = "Products whose MCP endpoint is forwarded by the API Gateway (rag, nl2sql, agent). Products that are not deployed are skipped."
-  type        = list(string)
-  default     = ["rag", "nl2sql", "agent"]
+  description = "Comma-separated products whose MCP endpoint is forwarded by the API Gateway (rag, nl2sql, agent). Products that are not deployed are skipped. A string because Resource Manager passes array inputs as comma-separated text (#6034)."
+  type        = string
+  default     = "rag,nl2sql,agent"
 
   validation {
-    condition     = alltrue([for p in var.mcp_gateway_products : contains(["rag", "nl2sql", "agent"], p)])
-    error_message = "mcp_gateway_products may contain only rag, nl2sql and agent."
+    condition = length([for p in split(",", var.mcp_gateway_products) : trimspace(p) if trimspace(p) != ""]) > 0 && alltrue([
+      for p in split(",", var.mcp_gateway_products) : contains(["rag", "nl2sql", "agent"], trimspace(p)) if trimspace(p) != ""
+    ])
+    error_message = "mcp_gateway_products must be a comma-separated list of rag, nl2sql and agent."
   }
 }
 
