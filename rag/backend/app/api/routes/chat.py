@@ -291,6 +291,9 @@ def _to_chat_message(
         answer_attached_images=(
             message.answer_attached_images if message.status == "COMPLETE" else 0
         ),
+        answer_other_response_models=(
+            message.answer_other_response_models if message.status == "COMPLETE" else []
+        ),
         answer_format=(message.answer_format if message.status == "COMPLETE" else None),
         approved_faq_answer=message.approved_faq_answer and message.status == "COMPLETE",
         answer_citation_missing=message.answer_citation_missing and message.status == "COMPLETE",

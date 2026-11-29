@@ -176,7 +176,16 @@ class LlmUsageTest(unittest.TestCase):
             llm_usage.reset(usage_token)
         self.assertEqual(
             snapshot,
-            {"calls": 1, "input_tokens": 5000, "cached_tokens": 1000, "output_tokens": 800, "reasoning_tokens": 600, "seconds": 42.0},
+            {
+                "calls": 1,
+                "input_tokens": 5000,
+                "cached_tokens": 1000,
+                "output_tokens": 800,
+                "reasoning_tokens": 600,
+                "seconds": 42.0,
+                # 応答に model が無いので空文字で数える（#5699）。
+                "response_models": {"": 1},
+            },
         )
         self.assertIn("schema=GroundedDraft seconds=42.0 input_tokens=5000", logs.output[0])
         # backend の構造化 log は外部の logger の本文を出さないので、値は extra の項目でも渡す。

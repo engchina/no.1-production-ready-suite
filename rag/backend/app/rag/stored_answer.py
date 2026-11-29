@@ -208,6 +208,18 @@ def answer_format_record(value: object) -> dict[str, str] | None:
     return entries or None
 
 
+def other_response_models(llm: object) -> list[str]:
+    """回答の診断の ``models.llm`` から、要求したモデルと違う、応答で返ったモデル（#5699）。"""
+    if not isinstance(llm, Mapping) or not isinstance(llm.get("response_model_ids"), list):
+        return []
+    requested = llm.get("model_id")
+    return [
+        model
+        for model in llm["response_model_ids"]
+        if isinstance(model, str) and model and model != requested
+    ]
+
+
 def stored_citation_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     """引用の metadata から保存する項目だけを残す（要素の表示領域は ``display_regions``）。"""
     stored = {

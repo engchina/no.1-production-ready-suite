@@ -95,7 +95,7 @@ from app.rag.search_answer_profile_config import (
 )
 from app.rag.section_revisions import SectionExtractionBase
 from app.rag.source_profile import build_source_profile
-from app.rag.stored_answer import answer_format_record
+from app.rag.stored_answer import answer_format_record, other_response_models
 from app.rag.support_guide_runtime import GUIDE_PREVIEW_TRACE_PREFIX
 from app.rag.trace_bodies import (
     confirm_trace_body_saved,
@@ -407,6 +407,9 @@ class StoredMessage:
     # 回答のモデルへ添付した根拠の画像の件数（ASSISTANT の回答だけ。回答の記録の診断の
     # ``models.attached_images``。#3444）。画像を添付しなかった回答・記録の無い回答は 0。
     answer_attached_images: int = 0
+    # 要求したモデルと違う、provider が応答で返したモデル（ASSISTANT の回答だけ。回答の記録の診断の
+    # ``models.llm``。#5699）。同じ・記録の無い回答は空。
+    answer_other_response_models: list[str] = field(default_factory=list)
     # 利用者が選んだ登録済みQ&Aの回答をそのまま返した回答か（ASSISTANT の回答だけ。回答の記録の
     # 診断の ``answer_source`` が ``approved_faq``。#5107）。
     approved_faq_answer: bool = False
@@ -5309,6 +5312,7 @@ class OracleClient:
                     AS answer_format_json,
                 JSON_VALUE(r.diagnostics_json, '$.models.attached_images' RETURNING NUMBER)
                     AS answer_attached_images,
+                JSON_QUERY(r.diagnostics_json, '$.models.llm' RETURNING CLOB) AS answer_llm_json,
                 JSON_VALUE(r.diagnostics_json, '$.answer_source') AS answer_source,
                 JSON_VALUE(r.diagnostics_json, '$.citation_missing') AS answer_citation_missing,
                 CASE WHEN JSON_EXISTS(r.review_state, '$.versions[1]') THEN
@@ -16621,6 +16625,7 @@ def _stored_message_from_row(row: Mapping[str, object]) -> StoredMessage:
         ),
         answer_format=answer_format_record(_json_loads(row.get("answer_format_json"))),
         answer_attached_images=max(0, _optional_int(row.get("answer_attached_images")) or 0),
+        answer_other_response_models=other_response_models(_json_loads(row.get("answer_llm_json"))),
         approved_faq_answer=row.get("answer_source") == "approved_faq",
         # JSON の真偽値は JSON_VALUE で文字列の 'true' になる。
         answer_citation_missing=str(row.get("answer_citation_missing") or "").lower() == "true",

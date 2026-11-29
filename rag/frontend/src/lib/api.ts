@@ -1605,6 +1605,8 @@ export interface ChatMessage {
    * #3444）。画像を添付しなかった回答・記録の無い回答は 0 / 未指定。
    */
   answer_attached_images?: number;
+  /** 要求したモデルと違う、provider が応答で返したモデル（#5699）。 */
+  answer_other_response_models?: string[];
   /** 利用者が選んだ登録済みQ&Aの回答をそのまま返した ASSISTANT の回答か（#5107）。 */
   approved_faq_answer?: boolean;
   /** 資料で答えた本文に引用を対応付けられなかった ASSISTANT の回答か（#5391）。 */

@@ -104,6 +104,10 @@ class ChatMessage(BaseModel):
     # 出す。
     # 画像を添付しなかった回答・記録の無い回答は 0。
     answer_attached_images: int = 0
+    # 要求したモデルと違う、provider が応答で返したモデル（ASSISTANT の終わった回答だけ。
+    # 回答の記録の診断の ``models.llm``。#5699）。あれば回答の見出しに添える。同じ・記録の無い
+    # 回答は空。
+    answer_other_response_models: list[str] = Field(default_factory=list)
     # 利用者が選んだ登録済みQ&Aの回答をそのまま返した回答か（ASSISTANT の終わった回答だけ。
     # #5107）。true なら、回答の見出しと案内に、検索と回答の生成をしていないことを出す。
     approved_faq_answer: bool = False

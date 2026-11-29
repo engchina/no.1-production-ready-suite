@@ -1,5 +1,5 @@
 import { Banner, CombinedBanner, RunUsedModels, type CombinedBannerItem } from "@production-ready/ui";
-import { answerCitationMissing, answerFromApprovedFaq, parseAnswerDiagnostics } from "@/lib/answer-diagnostics";
+import { answerCitationMissing, answerFromApprovedFaq, parseAnswerDiagnostics, responseModelsText } from "@/lib/answer-diagnostics";
 import { t } from "@/lib/i18n";
 
 /**
@@ -9,6 +9,8 @@ export function AnswerDetailsPanel({ diagnostics, recordedModels = [] }: { diagn
   const data = parseAnswerDiagnostics(diagnostics);
   const models = [
     ...(data?.models.llm ? [{ label: t("search.answerDetails.model.llm"), value: data.models.llm.label, title: data.models.llm.modelId, modelId: data.models.llm.modelId }] : []),
+    // provider が応答で返したモデル（#5699）。上の LLM は要求したモデル（登録名）。
+    ...(data?.models.llm ? [{ label: t("search.answerDetails.model.responded"), value: responseModelsText(data.models.llm), valueKind: data.models.llm.responseModelIds?.length ? "identifier" as const : "displayName" as const }] : []),
     ...(data?.models.embedding ? [{ label: t("search.answerDetails.model.embedding"), value: data.models.embedding, valueKind: "identifier" as const }] : []),
     ...(data?.models.rerank ? [{ label: t("search.answerDetails.model.rerank"), value: data.models.rerank, valueKind: "identifier" as const }] : []),
   ];

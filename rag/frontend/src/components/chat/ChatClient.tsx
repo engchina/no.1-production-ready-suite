@@ -90,7 +90,7 @@ import {
   type ChatStreamHandlers,
 } from "@/lib/chat-stream";
 import { formatDateTime } from "@/lib/format";
-import { answerAttachedImages, answerFromApprovedFaq, answerModelHeading, unreadSectionLinks } from "@/lib/answer-diagnostics";
+import { answerAttachedImages, answerFromApprovedFaq, answerModelHeading, answerOtherResponseModels, unreadSectionLinks } from "@/lib/answer-diagnostics";
 import { canOpenDocumentDetail } from "@/lib/route-permissions";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
@@ -392,7 +392,7 @@ function AssistantColumn({
     ? null
     : faqDirect
       ? t("chat.column.faqDirect")
-      : answerModelHeading(label, attachedImages);
+      : answerModelHeading(label, attachedImages, finished ? answerOtherResponseModels(answerDiagnostics, passageSource) : []);
   const listId = useId();
   const answerBody = (
     <AnswerText
