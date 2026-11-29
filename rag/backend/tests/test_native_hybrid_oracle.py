@@ -1060,7 +1060,7 @@ async def test_separate_text_scores_match_direct_contains_across_query_shapes() 
             "SELECT chunk_id, chunk_index FROM rag_chunks WHERE document_id = :document_id",
             {"document_id": document_id},
         )
-        direct = []
+        scored: list[tuple[float, int, object]] = []
         for chunk in chunk_rows:
             score = await oracle._fetch_all(
                 """SELECT SCORE(1) / 100 AS score FROM rag_chunks
@@ -1068,10 +1068,15 @@ async def test_separate_text_scores_match_direct_contains_across_query_shapes() 
                 {"chunk_id": chunk["chunk_id"], "query": expression},
             )
             if score:
-                direct.append(
-                    {"chunk_id": chunk["chunk_id"], "index": chunk["chunk_index"], **score[0]}
+                scored.append(
+                    (
+                        float(str(score[0]["score"])),
+                        int(str(chunk["chunk_index"])),
+                        chunk["chunk_id"],
+                    )
                 )
-        direct.sort(key=lambda row: (-float(row["score"]), int(row["index"])))
+        scored.sort(key=lambda row: (-row[0], row[1]))
+        direct = [{"chunk_id": chunk_id, "score": value} for value, _index, chunk_id in scored]
         assert direct
         for filters in (
             {"document_id": document_id},
