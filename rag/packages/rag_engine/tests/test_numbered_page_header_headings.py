@@ -73,3 +73,36 @@ def test_numbers_and_sentences_are_not_promoted_without_matching_section_series(
         _record(2, 2, "Page-header", "2 / 3"),
     ]
     assert _promote_headings(records) == records
+
+
+def _boxed(seq, category, text, bbox, page=1):
+    return {**_record(page, seq, category, text), "bbox": bbox}
+
+
+def test_section_headers_inside_or_on_the_shoulder_of_a_table_do_not_start_sections():
+    """表の中・表の右肩の短い Section-header（単位の表示）は章節にしない（#4230）。"""
+    table = [100.0, 300.0, 900.0, 700.0]
+    for unit_box in ([850.0, 305.0, 895.0, 330.0], [820.0, 270.0, 900.0, 295.0]):
+        records = [
+            _boxed(1, "Section-header", "1. 小節 A", [100.0, 150.0, 400.0, 190.0]),
+            _boxed(2, "Table", "<table><tr><td>列 1</td><td>列 2</td></tr></table>", table),
+            _boxed(3, "Section-header", "（単位：u）", unit_box),
+            _boxed(4, "Text", "表の後の本文。", [100.0, 720.0, 900.0, 760.0]),
+            _boxed(1, "Text", "次のページの本文。", [100.0, 200.0, 900.0, 240.0], page=2),
+        ]
+        promoted = _promote_headings(records)
+        assert promoted[2]["category"] == "Text", unit_box
+        paths = layout_section_paths(records)
+        assert paths["r-1-4"] == ["1. 小節 A"], unit_box
+        assert paths["r-2-1"] == ["1. 小節 A"], unit_box
+
+
+def test_left_aligned_heading_just_above_a_table_stays_a_heading():
+    """表のすぐ上でも、左に寄った見出し（節の題名）は見出しのまま（#4230 の対象外）。"""
+    records = [
+        _boxed(1, "Section-header", "1. 小節 A", [100.0, 150.0, 400.0, 190.0]),
+        _boxed(2, "Section-header", "測定の結果", [100.0, 265.0, 400.0, 295.0]),
+        _boxed(3, "Table", "<table><tr><td>値</td><td>42</td></tr></table>", [100.0, 300.0, 900.0, 700.0]),
+    ]
+    assert _promote_headings(records)[1]["category"] == "Section-header"
+    assert layout_section_paths(records)["r-1-3"] == ["1. 小節 A", "測定の結果"]
