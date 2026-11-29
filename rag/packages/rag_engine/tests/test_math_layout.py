@@ -953,3 +953,79 @@ def test_adapter_restores_unit_lines_from_a_real_pdf(tmp_path: Path) -> None:
     restored = _restore_math_layout(records, pdf, {1: _PAGE})
 
     assert [record.text for record in restored] == ["P (u) = Q (v) * R * 1/S"]
+
+
+def _continued_first_line(axis: float) -> list[PdfGlyph]:
+    """分数の無い 1 行目「= AAA/BBB/CCC - DDD/EEE/FFF」（項は 3 行の折り返し）。"""
+    return [
+        *_axis_run("=", 60.0, axis),
+        *_wrapped_label(("AAA", "BBB", "CCC"), 74.0, axis, 12.0),
+        *_axis_run("-", 100.0, axis),
+        *_wrapped_label(("DDD", "EEE", "FFF"), 114.0, axis, 12.0),
+    ]
+
+
+def test_expression_continued_from_the_previous_line_keeps_its_terms_in_order() -> None:
+    """1 行目（分数なし）から行頭の演算子で 2 行目（線のある分数）へ続く式は、1 行目の折り返した項も戻す（#4225）。"""
+    parts, rule = _fraction("X", "Y", 74.0, 500.0)
+    glyphs = [*_continued_first_line(560.0), *_axis_run("×", 60.0), *parts]
+
+    one_block = _text_of([_block("= - AAA DDD BBB EEE CCC FFF × X Y")], glyphs, rule)
+    per_line = _text_of(
+        [
+            MathBlock("l1", (50.0, 530.0, 300.0, 590.0), "= - AAA DDD BBB EEE CCC FFF", is_formula=True),
+            MathBlock("l2", (50.0, 470.0, 300.0, 520.0), "× X Y", is_formula=True),
+        ],
+        glyphs,
+        rule,
+    )
+
+    assert one_block == ["= AAA BBB CCC - DDD EEE FFF × X/Y"]
+    assert per_line == ["= AAA BBB CCC - DDD EEE FFF × X/Y"]
+
+
+def test_previous_line_is_not_joined_without_a_leading_operator_or_from_body_text() -> None:
+    """分数の行が演算子で始まらないとき、前の行が式の塊でない本文のときは、前の行をまとめない（#4225）。"""
+    parts, rule = _fraction("X", "Y", 74.0, 500.0)
+    no_operator = [*_continued_first_line(560.0), *parts]
+    body_above = [*_continued_first_line(560.0), *_axis_run("×", 60.0), *parts]
+
+    assert not any("= AAA BBB CCC" in text for text in _text_of([_block("= - AAA DDD BBB EEE CCC FFF X Y")], no_operator, rule))
+    restored = restore_math_text(
+        [
+            MathBlock("body", (50.0, 530.0, 300.0, 590.0), "= - AAA DDD BBB EEE CCC FFF"),
+            MathBlock("formula", (50.0, 470.0, 300.0, 520.0), "× X Y", is_formula=True),
+        ],
+        body_above,
+        [rule],
+    )
+    assert [(item.text, item.merged_keys) for item in restored] == [("× X/Y", ("formula",))]
+
+
+def test_adapter_restores_an_expression_continued_on_the_next_line_from_a_real_pdf(tmp_path: Path) -> None:
+    """text layer のある合成の PDF で、行頭の演算子で次の行へ続く式の 1 行目の項の順序を戻す（#4225）。"""
+    first_line = [
+        b"BT /F1 10 Tf 60 700 Td (=) Tj ET",
+        b"BT /F1 10 Tf 75 712 Td (AAA) Tj ET",
+        b"BT /F1 10 Tf 75 700 Td (BBB) Tj ET",
+        b"BT /F1 10 Tf 75 688 Td (CCC) Tj ET",
+        b"BT /F1 10 Tf 105 700 Td (-) Tj ET",
+        b"BT /F1 10 Tf 118 712 Td (DDD) Tj ET",
+        b"BT /F1 10 Tf 118 700 Td (EEE) Tj ET",
+        b"BT /F1 10 Tf 118 688 Td (FFF) Tj ET",
+    ]
+    second_line = [
+        b"BT /F1 10 Tf 60 640 Td (*) Tj ET",
+        b"BT /F1 10 Tf 78 646 Td (X) Tj ET",
+        b"BT /F1 10 Tf 78 632 Td (Y) Tj ET",
+        b"76 643.7 12 0.6 re f",
+    ]
+    pdf = _pdf_with_stream(tmp_path / "continued.pdf", *first_line, *second_line)
+    one_record = [_record("1", "= - AAA DDD BBB EEE CCC FFF * X Y", [100.0, 150.0, 300.0, 350.0], label="formula")]
+    two_records = [
+        _record("1", "= - AAA DDD BBB EEE CCC FFF", [100.0, 150.0, 300.0, 240.0], label="formula"),
+        _record("2", "* X Y", [100.0, 280.0, 300.0, 350.0], label="formula"),
+    ]
+
+    assert [record.text for record in _restore_math_layout(one_record, pdf, {1: _PAGE})] == ["= AAA BBB CCC - DDD EEE FFF * X/Y"]
+    assert [record.text for record in _restore_math_layout(two_records, pdf, {1: _PAGE})] == ["= AAA BBB CCC - DDD EEE FFF * X/Y"]

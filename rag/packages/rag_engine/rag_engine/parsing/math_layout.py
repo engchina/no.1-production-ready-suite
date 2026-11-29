@@ -54,6 +54,8 @@ _TERM_REACH_RATIO = 2.5
 # 折り返した項の行間の下限（上付き・下付きを除く）と、行の真ん中と線の高さの差の許容（字の大きさに対する割合）。
 _TERM_MIN_PITCH_RATIO = 0.8
 _TERM_AXIS_RATIO = 0.5
+# 行頭の演算子で続く式の前の行（#4225）: 前の行の軸と、分数の軸の離れの上限（字の大きさの倍）。
+_CONTINUED_LINE_REACH_RATIO = 8.0
 # 項の下の小さな字の行（単位など。#4225）。線の高さの字の真ん中から行の真ん中までの距離の上限（字の大きさに
 # 対する割合）。字の大きさは上付き・下付きと同じ上限（_SCRIPT_MAX_SIZE_RATIO）より小さいものだけ。
 _ANNOTATION_MAX_DROP_RATIO = 1.6
@@ -244,8 +246,9 @@ def restore_math_text(
         groups.append(set(composite.keys) | _main_line_keys(rule, composite, _plain_tokens(tokens), heights))
         _align_to_operator(composite, tokens)
         tokens.append(composite)
+    formula_keys = frozenset(block.key for block in blocks if block.is_formula)
     for fraction in [token for token in tokens if token.fractions]:
-        tokens, expression_keys = _absorb_expression(fraction, tokens, other_paths, heights)
+        tokens, expression_keys = _absorb_expression(fraction, tokens, other_paths, heights, formula_keys)
         groups.append(set(fraction.keys) | expression_keys)
     # 線を描く文書の線の無い積み重ねは、分数でなく項目名の折り返しとみる（字の配置では区別できない）。
     if not has_ruled_fraction:
@@ -591,20 +594,25 @@ def _absorb_expression(
     tokens: Sequence[_Token],
     other_paths: Sequence[tuple[float, float, float, float]],
     heights: dict[str, float],
+    formula_keys: frozenset[str] = frozenset(),
 ) -> tuple[list[_Token], set[str]]:
     """線のある分数と演算子でつながる項を 1 つの式にまとめる（字の並びと、まとめる塊の key を返す）。
 
     折り返した項は 1 つの項にし、左右で対になる曲線の括弧は本文に戻す。項の真下の小さな字の行（単位など）は、
-    その項が式に入るときだけ項の直後に置く（#4225）。
+    その項が式に入るときだけ項の直後に置く（#4225）。分数の行が演算子で始まるときは、前の行の項も同じ式として
+    まとめる（`_continued_line`。#4225）。
     """
     annotations = _annotations(fraction, tokens)
     annotated = {id(token) for _, line in annotations for token in line}
-    elements = _expression_elements(fraction, [token for token in tokens if id(token) not in annotated], other_paths)
+    candidates = [token for token in tokens if id(token) not in annotated]
+    elements = _expression_elements(fraction, candidates, other_paths)
     accepted = [
         *_walk_expression(fraction, elements, heights, rightward=False),
         *_walk_expression(fraction, elements, heights, rightward=True),
     ]
+    previous, previous_axis = _continued_line(fraction, accepted, candidates, other_paths, heights, fraction.keys | formula_keys)
     replaced = {id(token) for element in accepted if element.kind == "term" for token in element.tokens}
+    replaced.update(id(token) for element in previous if element.kind == "term" for token in element.tokens)
     in_atoms = {id(token) for element in accepted if element.kind == "atom" for token in element.tokens}
     attached = [(head, line) for head, line in annotations if all(id(token) in in_atoms for token in head)]
     replaced.update(id(token) for _, line in attached for token in line)
@@ -614,11 +622,67 @@ def _absorb_expression(
         keys.update(key for token in element.tokens for key in token.keys)
         if element.kind == "term":
             result.append(_term_token(element.tokens, fraction.center))
+    for element in previous:
+        keys.update(key for token in element.tokens for key in token.keys)
+        if element.kind == "term":
+            result.append(_term_token(element.tokens, previous_axis))
     for head, line in attached:
         keys.update(key for token in line for key in token.keys)
         result.append(_annotation_token(head, line))
     result.extend(_bracket_tokens(fraction, accepted, tokens))
     return result, keys
+
+
+def _continued_line(
+    fraction: _Token,
+    accepted: Sequence[_Element],
+    tokens: Sequence[_Token],
+    other_paths: Sequence[tuple[float, float, float, float]],
+    heights: dict[str, float],
+    allowed_keys: frozenset[str],
+) -> tuple[list[_Element], float]:
+    """分数の行が演算子で始まるとき、同じ式の前の行のまとまりと、その行の軸の高さを返す（#4225）。
+
+    1 行に収まらない式は、前の行（分数なし）から行頭の演算子で次の行へ続く。前の行は分数の行より上で、演算子を含む
+    本文の大きさの字の並びのうち最も近いもの。その行の右端から左へ、行頭の演算子でつながっている前提で同じ規則で
+    たどる（折り返した項は 1 つの項にする）。字は分数と同じ塊か、式の塊（``allowed_keys``）のものに限る（隣の段落を
+    混ぜない）。曲線の括弧は本文に戻さない（対を確かめる分数が前の行に無い）。
+    """
+    size = fraction.size
+    leftward = [element for element in accepted if element.kind == "atom" and element.right <= fraction.left + _RULE_END_TOLERANCE_POINTS]
+    if not leftward:
+        return [], 0.0
+    first = sorted(min(leftward, key=lambda element: element.left).tokens, key=lambda token: token.left)
+    if not first or first[0].text not in _STACK_OPERATORS:
+        return [], 0.0
+    plain = [token for token in tokens if not token.is_composite and token.keys <= allowed_keys]
+    lines = [
+        run
+        for run in _baseline_runs(plain)
+        if run[0].low > fraction.high
+        and run[0].center - fraction.center <= _CONTINUED_LINE_REACH_RATIO * size
+        and abs(run[0].size - size) <= _STACK_SIZE_RATIO * size
+        and any(token.text in _STACK_OPERATORS for token in run)
+    ]
+    if not lines:
+        return [], 0.0
+    baseline = min(lines, key=lambda run: run[0].center)[0].baseline
+    low, high = baseline - _DESCENT_RATIO * size, baseline + _ASCENT_RATIO * size
+    band = [token for token in plain if low - size <= token.center <= high + size]
+    edge = max(token.right for token in band)
+    anchor = _Token(
+        text="",
+        left=edge,
+        right=edge,
+        baseline=baseline,
+        size=size,
+        low=low,
+        high=high,
+        keys=frozenset(key for token in band for key in token.keys),
+    )
+    elements = _expression_elements(anchor, band, other_paths)
+    previous = _walk_expression(anchor, elements, heights, rightward=False, after_operator=True)
+    return [element for element in previous if element.kind != "bracket"], anchor.center
 
 
 def _annotations(fraction: _Token, tokens: Sequence[_Token]) -> list[tuple[list[_Token], list[_Token]]]:
@@ -749,14 +813,18 @@ def _cluster_element(cluster: Sequence[Sequence[_Token]], axis: float, size: flo
     return _Element("term" if is_term else "other", left, right, tokens)
 
 
-def _walk_expression(fraction: _Token, elements: Sequence[_Element], heights: dict[str, float], *, rightward: bool) -> list[_Element]:
-    """分数から外へ、演算子でつながるまとまりをたどる。つながらないものの手前で止める。"""
+def _walk_expression(
+    fraction: _Token, elements: Sequence[_Element], heights: dict[str, float], *, rightward: bool, after_operator: bool = False
+) -> list[_Element]:
+    """分数から外へ、演算子でつながるまとまりをたどる。つながらないものの手前で止める。
+
+    ``after_operator`` は、たどり始めの側がすでに演算子でつながっているか（次の行の行頭の演算子。#4225）。
+    """
     direction = 1.0 if rightward else -1.0
     reach = _TERM_REACH_RATIO * fraction.size
     max_height = _MAX_MERGED_BLOCK_HEIGHT_RATIO * (fraction.high - fraction.low)
     ordered = sorted(elements, key=lambda item: item.left if rightward else -item.right)
     edge = fraction.right if rightward else fraction.left
-    after_operator = False
     accepted: list[_Element] = []
     for element in ordered:
         near, far = (element.left, element.right) if rightward else (element.right, element.left)
