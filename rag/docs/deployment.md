@@ -79,6 +79,9 @@ health の確認）への HTTP は、`HTTP_PROXY` を設定していてもプロ
 配備（`init_script.sh`）は各 venv を先に uv の cache だけで同期し（`--offline`）、cache に足りない依存があるときだけ
 配布元から取得する。直接の URL の依存（parser-unstructured の spaCy のモデルの wheel）は、cache にあっても uv が配布元に
 確かめ直すため、配布元が応答しない間も依存の変わらない再配備が失敗しないようにしている（#4647）。
+新しい Compute では cache が空なので `--offline` の同期は必ず失敗するが、これは想定どおりなので、`suite-init.log` には
+「The uv cache does not have every dependency for ... (expected on a new Compute). Fetching them from the package index.」
+の 1 行だけを出す（`Command failed` の行と uv のエラーは出さない。#6036）。配布元からの取得は 3 回まで再試行し、その失敗は今までどおり log に出す。
 
 | サービス | ディレクトリ | port |
 |---|---|---|
