@@ -122,6 +122,7 @@ from app.rag.ingestion import (
     IngestionTimeoutError,
     IngestionUserError,
     document_artifact_prefixes,
+    oracle_error_codes_note,
     record_boundary_failure_message,
 )
 from app.rag.ingestion_attempt_receipts import AttemptReceipt, attempt_receipt_scope
@@ -6233,7 +6234,7 @@ def _safe_ingestion_job_error_message(error: Exception) -> str:
         message = str(error).replace("\n", " ").strip()
         if message:
             return message[:2000]
-    return "取込処理に失敗しました。"
+    return "取込処理に失敗しました。" + oracle_error_codes_note(error)
 
 
 async def _finish_ingestion_job_unless_cancelled(

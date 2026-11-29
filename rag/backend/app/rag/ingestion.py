@@ -27,6 +27,7 @@ from pr_backend_core.bounded_calls import (
 )
 from pr_backend_core.logging import safe_exception_fields
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
+from pr_backend_core.oracle_errors import oracle_error_codes
 from pydantic import ValidationError
 from rag_engine.parsing.slide_shapes import (
     PresentationShapes,
@@ -3982,7 +3983,22 @@ def _safe_persistent_error_message(error: Exception) -> str:
     """document table に保存してよい短いエラーメッセージを返す。"""
     if getattr(error, "safe_for_user", False):
         return str(error)[:200]
-    return INGESTION_INTERNAL_ERROR_MESSAGE
+    return INGESTION_INTERNAL_ERROR_MESSAGE + oracle_error_codes_note(error)
+
+
+# 保存する失敗の文に添える Oracle のエラーコードの数の上限（文の長さを抑える）。
+_ORACLE_CODES_NOTE_MAX = 6
+
+
+def oracle_error_codes_note(error: BaseException) -> str:
+    """保存する失敗の文に添える Oracle のエラーコード（下位の DRG などを含む。本文は含めない）。
+
+    詳細のログは journal の保持期間（約 2 週間）を過ぎると消えるため、job・レシピ・文書の
+    失敗の記録にコードだけを残し、後から原因の層を区別できるようにする（#2672）。
+    Oracle の例外でなければ空。
+    """
+    codes = oracle_error_codes(error)[:_ORACLE_CODES_NOTE_MAX]
+    return f"（Oracle のエラー: {', '.join(codes)}）" if codes else ""
 
 
 def _segment_error_code(error: Exception | None) -> str:
