@@ -130,3 +130,11 @@ output "oac_ocid" {
   description = "Oracle Analytics Cloud instance OCID."
   value       = var.deploy_oac ? oci_analytics_analytics_instance.suite[0].id : null
 }
+
+# MCP の入口の API Gateway（#6023）。MCP クライアント（AIDP の Remote MCP server など）に入れる URL。作らないときは null。
+output "mcp_gateway_urls" {
+  description = "MCP endpoint URLs through the API Gateway (public CA certificate), one per forwarded product. Call them with Authorization: Bearer <API key issued on the account page>."
+  value = var.deploy_mcp_gateway ? join(", ", [
+    for p in local.mcp_gateway_products : "${p}: https://${oci_apigateway_gateway.mcp[0].hostname}${local.mcp_gateway_path_prefix}/${p}/api/mcp"
+  ]) : null
+}

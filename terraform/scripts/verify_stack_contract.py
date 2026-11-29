@@ -45,6 +45,8 @@ REQUIRED_ENTRIES = {
     "aidp.tf",
     # 任意の Oracle Analytics Cloud（#5933）。
     "oac.tf",
+    # 任意の MCP の入口の API Gateway（#6023）。
+    "mcp_gateway.tf",
     "cloud_init/bastion.sh",
 }
 FORBIDDEN_NAMES = {".terraform.lock.hcl", "wallet_full.zip", "wallet_small.zip"}
@@ -593,7 +595,8 @@ def _verify_schema(schema: str, variables: str) -> None:
         "New Autonomous AI Database", "ADB のネットワーク",
         "主 Compute の構成", "主 Compute のネットワークと SSH", "HTTPS", "Bastion", "bastion の構成",
         "bastion のネットワークと接続", "アプリケーション管理者",
-        "NL2SQL Deep Data Security", "AI Data Platform", "Oracle Analytics Cloud", "配備する製品", "Hidden",
+        "NL2SQL Deep Data Security", "AI Data Platform", "MCP の入口の API Gateway", "Oracle Analytics Cloud",
+        "配備する製品", "Hidden",
     ]
     if list(groups) != expected_groups:
         raise AssertionError(f"Resource Manager groups must follow the deployment flow: {list(groups)}")
@@ -1558,6 +1561,7 @@ def verify(package_path: Path) -> None:
                 "bastion.tf",
                 "aidp.tf",
                 "oac.tf",
+                "mcp_gateway.tf",
             )
         }
         bootstrap = archive.read("cloud_init/bootstrap.template.yaml").decode()
@@ -1588,6 +1592,7 @@ def verify(package_path: Path) -> None:
         bootstrap,
     )
     _verify_oac(sources["schema.yaml"], sources["variables.tf"], sources["oac.tf"], sources["output.tf"], "\n".join([sources["locals.tf"], sources["compute.tf"], bootstrap]))
+    _verify_mcp_gateway(sources["schema.yaml"], sources["variables.tf"], sources["mcp_gateway.tf"], "\n".join([sources["locals.tf"], sources["compute.tf"], bootstrap]))
     stack_sources = "\n".join([*sources.values(), bootstrap, bastion_script])
     # ADB には Compute からしか接続できない（プライベート・エンドポイント・ACL）。アプリ用の DB ユーザーの作成などの
     # DB の操作は Compute の suite-init.sh が行い、Terraform の provisioner（local-exec など）では行わない（#1668）。
@@ -1686,6 +1691,40 @@ def _verify_oac(schema: str, variables: str, oac: str, outputs: str, cloud_init_
     for name in ("oac_url", "oac_ocid"):
         if not re.search(rf"(?m)^  {name}:\n(?:    [^\n]*\n)*?    visible: deploy_oac", schema):
             raise AssertionError(f"{name} output must be shown only when deploy_oac is true")
+
+
+# 任意の MCP の入口の API Gateway（#6023）の入力（フォームの group の並び）。
+MCP_GATEWAY_GROUP = "MCP の入口の API Gateway"
+MCP_GATEWAY_VARIABLES = ["deploy_mcp_gateway", "mcp_gateway_products", "mcp_gateway_subnet_id", "mcp_gateway_nsg_ids"]
+
+
+def _verify_mcp_gateway(schema: str, variables: str, gateway: str, cloud_init_sources: str) -> None:
+    """任意の MCP の入口の API Gateway（#6023）: MCP の入口だけを転送し、ネットワークの規則は作らない。"""
+    visible, group = _schema_groups(schema)[MCP_GATEWAY_GROUP]
+    if visible != "true" or group != MCP_GATEWAY_VARIABLES:
+        raise AssertionError(f"{MCP_GATEWAY_GROUP} group: visible={visible}, variables={group}")
+    _require_all(_terraform_variable(variables, "deploy_mcp_gateway"), ["default     = false"], context="deploy_mcp_gateway")
+    for name in MCP_GATEWAY_VARIABLES[1:]:
+        _terraform_variable(variables, name)
+        _require_all(_schema_variable(schema, name), ["visible: deploy_mcp_gateway"], context=f"{name} schema")
+    normalized = re.sub(r"[ \t]+", " ", gateway)
+    _require_all(
+        normalized,
+        [
+            'endpoint_type = "PUBLIC"',
+            'path = "/${routes.value}/api/mcp"',
+            'url = "${local.mcp_gateway_backend_base}/${routes.value}/api/mcp"',
+            "is_ssl_verify_disabled = var.https_enabled",
+        ],
+        context="mcp_gateway.tf",
+    )
+    code = re.sub(r"(?m)^\s*#.*$", "", gateway)
+    # stack はセキュリティ・リスト・NSG・IAM policy を作らない（#259）。
+    for forbidden in ("oci_core_security_list", "oci_core_network_security_group", "oci_identity_policy"):
+        if forbidden in code:
+            raise AssertionError(f"mcp_gateway.tf must not create {forbidden}")
+    if "deploy_mcp_gateway" in cloud_init_sources or "oci_apigateway" in cloud_init_sources:
+        raise AssertionError("the MCP gateway must not be written to cloud-init or platform/.env")
 
 
 # 任意の Oracle AI Data Platform（#5917）の入力（フォームの group の並び）と既定値（利用者の決定。2026-11-27）。

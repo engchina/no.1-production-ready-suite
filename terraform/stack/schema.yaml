@@ -150,6 +150,14 @@ variableGroups:
       - aidp_db_user_password
       - aidp_db_user_write_enabled
 
+  - title: "MCP の入口の API Gateway"
+    visible: true
+    variables:
+      - deploy_mcp_gateway
+      - mcp_gateway_products
+      - mcp_gateway_subnet_id
+      - mcp_gateway_nsg_ids
+
   - title: "Oracle Analytics Cloud"
     visible: true
     variables:
@@ -1045,6 +1053,50 @@ variables:
     description: "既定で有効。AI Data Platform で加工した結果を、このユーザーの schema に表として書けます（DWROLE と表領域の quota）。ほかの schema には書けません。オフにすると読み取りだけになります。"
     default: true
 
+  deploy_mcp_gateway:
+    type: boolean
+    required: true
+    visible: true
+    title: "MCP の入口の API Gateway を作る"
+    description: "既定はオフ。オンにすると、OCI API Gateway（PUBLIC）を Compute のコンパートメントに作り、配備した製品の MCP の入口（/<製品>/api/mcp）だけを Compute の private IP へ転送します。自作の CA を信頼に足せない MCP クライアント（Oracle AI Data Platform の Agent の Remote MCP server など）向けです。Gateway のホスト名には OCI が管理する公開の CA の証明書が付きます。stack はセキュリティ・リスト・NSG の規則を作りません（要る規則と IAM policy は terraform/README.md「MCP の入口の API Gateway」）。後から切り替えても主 Compute は作り直されません。"
+    default: false
+
+  mcp_gateway_products:
+    type: array
+    items:
+      type: enum
+      enum:
+        - rag
+        - nl2sql
+        - agent
+    required: true
+    visible: deploy_mcp_gateway
+    title: "転送する製品"
+    description: "MCP の入口を Gateway で転送する製品です。配備しない製品は転送しません。"
+    default:
+      - rag
+      - nl2sql
+      - agent
+
+  mcp_gateway_subnet_id:
+    type: oci:core:subnet:id
+    required: false
+    visible: deploy_mcp_gateway
+    title: "Gateway のサブネット（public）"
+    description: "空なら Compute のサブネットに置きます（その場合は public のサブネットにしてください）。Compute のサブネットのセキュリティ・リストで、このサブネットの CIDR からの公開の port（https_port。既定 443）を許可してください。"
+    dependsOn:
+      compartmentId: ${compartment_ocid}
+      vcnId: ${vcn_ai_vcn_id}
+
+  mcp_gateway_nsg_ids:
+    type: array
+    items:
+      type: string
+    required: false
+    visible: deploy_mcp_gateway
+    title: "Gateway に付ける既存の NSG（任意）"
+    description: "送信元を NSG で絞るときに、既存の NSG の OCID を指定します。stack は NSG を作りません。"
+
   deploy_oac:
     type: boolean
     required: true
@@ -1143,6 +1195,12 @@ outputs:
     displayText: "Oracle Analytics Cloud URL"
     type: copyableString
     visible: deploy_oac
+
+  mcp_gateway_urls:
+    title: "MCP の入口（API Gateway）"
+    displayText: "MCP endpoint URLs through the API Gateway (Authorization: Bearer <API key>)"
+    type: copyableString
+    visible: deploy_mcp_gateway
 
   ca_certificate_url:
     title: "CA certificate URL"
