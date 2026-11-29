@@ -165,9 +165,9 @@ fake_sleep() {
   suite_check_deployment https://127.0.0.1:443 rag nl2sql agent || fail "すべて OK なのに失敗した: $(cat "${out}")"
   [ $((SECONDS - start)) -ge 10 ] || fail "service が続くことを確かめずに終わった"
   for expected in \
-    '[suite-init] check: rag backend OK / services 2/2 active / nginx OK' \
-    '[suite-init] check: nl2sql backend OK / services 2/2 active / nginx OK' \
-    '[suite-init] check: agent backend OK / services 1/1 active / nginx OK' \
+    '[suite-init] check: rag backend OK / services 2/2 active / nginx OK / ui OK' \
+    '[suite-init] check: nl2sql backend OK / services 2/2 active / nginx OK / ui OK' \
+    '[suite-init] check: agent backend OK / services 1/1 active / nginx OK / ui OK' \
     '[suite-init] check: nginx.service active（https://127.0.0.1:443）' \
     '[suite-init] check: rag schema OK（status=ready）' \
     '[suite-init] check: nl2sql schema OK（status=ready）' \
@@ -190,7 +190,7 @@ fake_sleep() {
   start="${SECONDS}"
   if suite_check_deployment https://127.0.0.1:443 rag nl2sql agent; then fail "NG があるのに成功した"; fi
   [ $((SECONDS - start)) -ge 30 ] || fail "上限まで待たずに NG にした"
-  grep -qxF '[suite-init] check: rag backend OK / services 2/2 active / nginx OK' "${out}" || fail "RAG の要約: $(cat "${out}")"
+  grep -qxF '[suite-init] check: rag backend OK / services 2/2 active / nginx OK / ui OK' "${out}" || fail "RAG の要約: $(cat "${out}")"
   grep -qF '[suite-init] check: nl2sql backend NG / services 1/2 active（NG: production-ready-nl2sql-backend.service activating（再起動 0 回）） / nginx NG' "${out}" \
     || fail "NL2SQL の要約: $(cat "${out}")"
   grep -qF '[suite-init] check: agent backend OK / services 0/1 active（NG: production-ready-agent-backend.service active（再起動' "${out}" \
@@ -211,9 +211,19 @@ fake_sleep() {
     fail "Nginx が止まっているのに成功した"
   fi
   [ $((SECONDS - start)) -le 1 ] || fail "1 回だけの確認で待った（$((SECONDS - start)) 秒）"
-  grep -qxF '[suite-init] check: rag backend OK / services 2/2 active / nginx NG' "${out}" || fail "Nginx の NG: $(cat "${out}")"
+  grep -qxF '[suite-init] check: rag backend OK / services 2/2 active / nginx NG / ui NG' "${out}" || fail "Nginx の NG: $(cat "${out}")"
   grep -qxF '[suite-init] check: nginx.service NG（inactive）' "${out}" || fail "Nginx の状態: $(cat "${out}")"
   grep -qxF "journalctl -u nginx.service -n 80 --no-pager" "${journal}" || fail "Nginx の journal: $(cat "${journal}")"
+
+  # API と health は応答するが、画面（Nginx が返す SPA の入口）だけが 403（dist を nginx ユーザーが読めない。#5641）。
+  curl() { case "$*" in *"127.0.0.1:443/rag/") return 22 ;; *) return 0 ;; esac; }
+  printf 'nginx.service active\n' > "${states_file}"
+  : > "${out}"
+  if SUITE_CHECK_TIMEOUT_SECONDS=0 SUITE_CHECK_SETTLE_SECONDS=0 suite_check_deployment https://127.0.0.1:443 rag; then
+    fail "画面が 403 なのに成功した"
+  fi
+  grep -qxF '[suite-init] check: rag backend OK / services 2/2 active / nginx OK / ui NG' "${out}" || fail "画面の NG: $(cat "${out}")"
+  tail -n 1 "${out}" | grep -q "ui が NG なら" || fail "画面の NG の手がかりが無い: $(tail -n 1 "${out}")"
 )
 
 # 2b. system schema の確認（#1648）: init_script.sh は表の初期化に失敗しても backend を起動する（health は OK）。
@@ -268,8 +278,8 @@ fake_sleep() {
   [ $((SECONDS - start)) -le 1 ] || fail "service が OK なのに schema の NG で待った（$((SECONDS - start)) 秒）"
   [ "$(cat "${calls}")" = "$(printf 'schema-check rag\nschema-check nl2sql')" ] || fail "schema の確認は製品ごとに 1 回: $(cat "${calls}")"
   for expected in \
-    '[suite-init] check: rag backend OK / services 1/1 active / nginx OK' \
-    '[suite-init] check: nl2sql backend OK / services 1/1 active / nginx OK' \
+    '[suite-init] check: rag backend OK / services 1/1 active / nginx OK / ui OK' \
+    '[suite-init] check: nl2sql backend OK / services 1/1 active / nginx OK / ui OK' \
     '[suite-init] check: rag schema OK（status=ready）' \
     '[suite-init] check: nl2sql schema NG（status=missing・操作 failed・前回の操作の失敗 ORA-01031）' \
     "[suite-init] check: nl2sql の初期化の log（${SUITE_PRODUCT_LOG_DIR}/nl2sql-init.log）の最後のエラー: ORA-01031"; do

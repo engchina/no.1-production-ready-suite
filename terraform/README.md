@@ -848,9 +848,9 @@ SELinux の設定（`semanage` は `policycoreutils-python-utils`）:
 結果は製品ごとに 1 行で出す。1 つでも NG なら、NG の service の journal の末尾を出し、0 以外で終わる。
 
 ```
-[suite-init] check: rag backend OK / services 4/4 active / nginx OK
-[suite-init] check: nl2sql backend OK / services 5/5 active / nginx OK
-[suite-init] check: agent backend OK / services 1/1 active / nginx OK
+[suite-init] check: rag backend OK / services 4/4 active / nginx OK / ui OK
+[suite-init] check: nl2sql backend OK / services 5/5 active / nginx OK / ui OK
+[suite-init] check: agent backend OK / services 1/1 active / nginx OK / ui OK
 [suite-init] check: nginx.service active（https://127.0.0.1:443）
 [suite-init] check: rag schema OK（status=ready）
 [suite-init] check: nl2sql schema OK（status=ready）

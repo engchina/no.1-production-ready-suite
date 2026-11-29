@@ -26,6 +26,8 @@ EOF
 }
 
 suite_update_main() {
+  # 取得（git）と build の権限を呼び出し元の umask に任せない（#5641。理由は suite-init.sh の main）。
+  umask 022
   case "${1:-}" in
     -h | --help) update_usage; return 0 ;;
     "") ;;
