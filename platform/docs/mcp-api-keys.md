@@ -19,6 +19,30 @@ RAG（非構造化データ）・NL2SQL（構造化データ）・Agent（業務
 - 公開の URL は `platform/.env` の `PLATFORM_PUBLIC_BASE_URL`（例 `https://203.0.113.10` / `https://203.0.113.10:8443`）+ `/<製品>/api/mcp`。OCI の配備では `platform/deploy/suite-init.sh` が、証明書と同じ決め方の公開 IP（無ければ private IP）と公開の port から書く（[terraform/README.md](../../terraform/README.md)「HTTPS」）。backend は自分のキーの一覧（`GET /api/account/api-keys`）の `public_base_url` で返す（`scheme://host[:port]` 以外の値は空として扱う）。空なら画面はこの画面の URL だけを出す。
 - https の URL のとき、画面は自作の CA の証明書（`https://<host>/platform/ca.crt`）と、MCP クライアントに信頼させる設定（Claude Code は `NODE_EXTRA_CA_CERTS`）を添える。画面の「Claude Code の登録の例」は下の例と同じ形で、公開の URL があればその URL で書く。
 
+### CA を足せないクライアント（Oracle AI Data Platform の Remote MCP server など。#6023）
+
+マネージド・サービスの中で動く MCP クライアントは、自作の CA を信頼させられず、`CERTIFICATE_VERIFY_FAILED`（`unable to get local issuer certificate`）で接続できない。Oracle AI Data Platform（AIDP）の Agent の **Remote MCP server** は、URL が IP アドレスだと通信を出さずに時間切れになるため、**ホスト名** も要る。正規の証明書に替えられないときは、OCI API Gateway を Suite の前に置く（Gateway の既定のホスト名には、OCI が管理する公開の CA の証明書が付く）。
+
+```text
+MCP クライアント ─ https://<gateway のホスト名>/suite/<製品>/api/mcp（公開の CA の証明書）
+  → OCI API Gateway（PUBLIC。Suite の Compute と同じ VCN のサブネット）
+  → https://<Suite の private IP>/<製品>/api/mcp（自作の CA。この区間だけ証明書の確認を外す）
+```
+
+- Terraform の stack で作る（`deploy_mcp_gateway = true`。route は配備した製品の `/<製品>/api/mcp` だけ）。要る IAM policy・セキュリティ・リストの規則（送信元 → Gateway の 443、Gateway のサブネット → Compute の公開の port）・入力は [terraform/README.md](../../terraform/README.md)「MCP の入口の API Gateway」。stack を使わずに作るときも同じ形にする（backend は `HTTP_BACKEND`・`isSslVerifyDisabled: true`・`readTimeoutInSeconds` 300。`Authorization` ヘッダーはそのまま Suite へ渡る）。
+- URL は output の `mcp_gateway_urls`（`https://<gateway のホスト名>/suite/<製品>/api/mcp`）。
+- 応答の待ちは 300 秒まで（API Gateway の上限）。ただし **AIDP の Remote MCP server はツールの呼び出しを約 30 秒で打ち切る**（2026-11 に確認。`nl2sql_query` が 38 秒かかった呼び出しは AIDP の側で時間切れになり、PR の側では完了していた）。長くかかるツールは `wait_seconds` を 20 前後にし、続きを読むツールで受ける（`nl2sql_query` → `nl2sql_get_job`、`agent_chat` → `agent_get_run`）。AIDP の Agent の指示に書いておくとよい。
+- キーは用途を絞って発行する（使える製品と有効期限。1 つのキーで RAG・NL2SQL・Agent を呼ぶなら、使える製品に 3 つとも入れる。発行の後に使える製品は変えられない）。AIDP の Remote MCP server は Bearer トークンを Agent の定義に平文で持ち（Workbench の REST API で読める）、Playground・Deploy では `sessionvariables.cred.mcp.<ツール名>.bearer` のセッション変数でも受け取る。使い終わったら Suite の側でキーを消す。
+
+AIDP の Agent での設定（Agent Flow の画面）:
+
+1. Agent の **Tools** に **Remote MCP server** を置き、URL に `mcp_gateway_urls` の製品の URL、Authentication に **Bearer Token**（API キー）を入れて **Connect** する。送り先のホスト名の確認が出たら、Gateway のホスト名であることを確かめて続ける。
+2. 読み込まれたツールを選び（**Add all** など）、Agent から線でつなぐ。製品ごとに 1 つずつ置く（RAG・NL2SQL・Agent）。
+3. Playground を開くと、ツールごとに `sessionvariables.cred.mcp.<ツール名>.bearer` を求められる。同じキーを入れる（入力欄から Credential store の項目も選べる。新しいセッションのたびに求められる）。
+4. Connect が「Could not connect to MCP server」で失敗したら、ブラウザーの開発者ツールで AIDP の `tools/actions/test` の応答を見る（PR の 401 ならキーの誤り、`CERTIFICATE_VERIFY_FAILED` なら証明書）。
+
+確認: キーなしで Gateway の URL に `initialize` を送ると Suite の 401（`SECURITY_AUTHENTICATION_REQUIRED`）が返り、キーを付けると `tools/list` が返る（2026-11 に OCI の大阪リージョンで、stack で作った Gateway を通して、AIDP の 1 つの Agent から RAG・NL2SQL・Agent の 3 つの Remote MCP server を読み込み、`agent_chat`〔業務 Agent が RAG を使う〕と `nl2sql_query` → `nl2sql_get_job` の答えが返ることを確認）。
+
 ## API キー
 
 - **各利用者が自分で発行する**: 画面の左下のアカウントの欄（名前・ロール）を押して開くメニューの「アカウント」から移る、アカウントの画面の「API キー」のタブ（`/account?tab=api-keys`。#1873）。名前（用途。例「会社の PC の Claude Code」）・使える製品（RAG / NL2SQL / Agent。既定は 3 つとも）・有効期限（30 / 90 / 365 日・無期限）を選ぶ。メニュー権限は要らない。1 人 10 件まで。

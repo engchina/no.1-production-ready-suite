@@ -52,10 +52,11 @@
 4. bastion の作成、専用の構成、ネットワークと接続（コンパートメントは 1 の配備先を継承）
 5. アプリケーション管理者、NL2SQL Deep Data Security
 6. Oracle AI Data Platform（配備するか、IAM policy の確認、表示名、既定の workspace、AI 機能、AIDP 用の DB ユーザー）
-7. Oracle Analytics Cloud（配備するか、名前、Identity Domain、管理者のユーザー名、エディション、ライセンス、OCPU の数）
+7. MCP の入口の API Gateway（作るか、転送する製品、サブネット、既存の NSG）
+8. Oracle Analytics Cloud（配備するか、名前、Identity Domain、管理者のユーザー名、エディション、ライセンス、OCPU の数）
 
 非表示の内部設定と製品の選択は表示しません。主 Compute と bastion の image 候補は大阪・東京・Chicago の順で、既定はどちらも大阪です。
-配備後の output は、アプリケーションの入口（Oracle AI Data Platform・Oracle Analytics Cloud の URL を含む）、接続、ADB 情報、Oracle AI Data Platform の接続の情報、Oracle Analytics Cloud の OCID の順に表示します。
+配備後の output は、アプリケーションの入口（Oracle AI Data Platform・Oracle Analytics Cloud の URL・MCP の入口の API Gateway の URL を含む）、接続、ADB 情報、Oracle AI Data Platform の接続の情報、Oracle Analytics Cloud の OCID の順に表示します。
 
 ## 配備する製品
 
@@ -454,6 +455,70 @@ output の `oac_url` を開き、`oac_admin_user` でサインインします。
 | 作成の後の plan | OAC に差分なし |
 
 確かめていないこと: 画面でのサインイン、ADB との接続（Private Access Channel を含む）、Professional Edition、`BRING_YOUR_OWN_LICENSE`、Tokyo・Chicago。
+
+## MCP の入口の API Gateway（任意。#6023）
+
+`deploy_mcp_gateway` をオンにすると、OCI API Gateway（PUBLIC）を Compute のコンパートメントに作り、配備した製品の MCP の入口（`/<製品>/api/mcp`）だけを Compute の private IP へ転送します（既定はオフ）。
+Compute の HTTPS の証明書は自作の CA なので、CA を信頼に足せない MCP クライアント（**Oracle AI Data Platform の Agent の Remote MCP server** など）は、Compute へ直接つなげません。Gateway の既定のホスト名には、OCI が管理する公開の CA の証明書が付くため、そのまま TLS が通ります。Claude Code・Codex のように CA を足せるクライアントには要りません（[platform/docs/mcp-api-keys.md](../platform/docs/mcp-api-keys.md)）。
+
+```text
+MCP クライアント ──HTTPS（公開の CA）──▶ API Gateway ──HTTPS（証明書の確認なし。同じ VCN の中）──▶ Compute の Nginx
+  https://<gateway のホスト名>/suite/<製品>/api/mcp            https://<Compute の private IP>[:<https_port>]/<製品>/api/mcp
+```
+
+- **stack が作るもの**: API Gateway（PUBLIC）と deployment（path の prefix は `/suite`）。route は `mcp_gateway_products`（既定 `rag`・`nl2sql`・`agent`）のうち配備した製品の `/<製品>/api/mcp` だけ（`GET`・`POST`・`DELETE`）。画面やほかの API は Gateway から見えません。
+- **stack が作らないもの**: IAM policy、セキュリティ・リスト・NSG の規則（#259。下の「配備の前に」）、独自のドメイン・証明書。
+- **認証は製品の API キー**（`Authorization: Bearer <API キー>`）。Gateway では認証しません（キーの確かめは製品が行う）。キーなしで呼ぶと製品の 401 が返ります。
+- Gateway → Compute の区間だけ、Compute の自作の証明書の確認を外します（`https_enabled = false` のときは HTTP で転送）。
+- 応答の待ちは 300 秒（API Gateway の上限）。応答の間が 300 秒を超えると切れます。長くかかる `rag_chat` は、client が進み具合の通知（`_meta.progressToken`）を求めるか、Agent の `agent_chat` のように `wait_seconds` で区切ります。
+- 3 製品と Compute は Gateway を使いません（cloud-init に何も書かないため、後から切り替えても Compute は作り直されません）。
+
+| 入力 | 既定 | 説明 |
+|---|---|---|
+| `deploy_mcp_gateway` | `false` | Gateway を作る |
+| `mcp_gateway_products` | `["rag", "nl2sql", "agent"]` | 転送する製品（配備しない製品は除く） |
+| `mcp_gateway_subnet_id` | 空 | Gateway を置く public のサブネット。空なら Compute のサブネット（private のサブネットなら plan で止まる） |
+| `mcp_gateway_nsg_ids` | `[]` | Gateway に付ける既存の NSG（任意。stack は NSG を作らない） |
+
+### 配備の前に
+
+1. **IAM policy**（stack を apply する利用者。stack は policy を作りません）。PUBLIC の Gateway は、ネットワークのコンパートメントで公開 IP を扱う権限も要ります（[API Gateway の policy](https://docs.oracle.com/en-us/iaas/Content/APIGateway/Tasks/apigatewaycreatingpolicies.htm)）。
+
+   ```text
+   Allow group <group> to manage api-gateway-family in compartment <Compute のコンパートメント>
+   Allow group <group> to manage virtual-network-family in compartment <VCN のコンパートメント>
+   ```
+
+   転送先が HTTP の back end だけなので、Gateway のサービス側の policy（Functions・Vault を使うときの dynamic group）は要りません。
+2. **Gateway のサブネット**は public のサブネットにします（`mcp_gateway_subnet_id`。空なら Compute のサブネット）。
+3. **送信元 → Gateway の 443**: Gateway のサブネットのセキュリティ・リスト（または `mcp_gateway_nsg_ids` の NSG）で、MCP クライアントの送信元だけに TCP 443 を許します。0.0.0.0/0 には開けないでください。
+   - Oracle AI Data Platform の Agent から呼ぶときの送信元は、AIDP の通信が出てくる IP です（AIDP の private network を使うときは、その VCN の NAT Gateway の公開 IP。使わないときは、AIDP の Agent から Gateway を呼んで、Gateway のサブネットの VCN Flow Logs で送信元を確かめます）。
+4. **Gateway → Compute の公開の port**: Compute のサブネットのセキュリティ・リストで、Gateway のサブネットの CIDR から `https_port`（既定 443。HTTPS がオフなら `http_port`）を許します。Gateway を Compute と同じサブネットに置き、そのサブネットの中の通信をすでに許しているなら不要です。
+
+### 配備の後
+
+1. output の `mcp_gateway_urls` に、製品ごとの URL（`https://<gateway のホスト名>/suite/<製品>/api/mcp`）が出ます。
+2. 製品の画面の「アカウント › API キー」で、MCP 用の API キーを発行します（使える製品を絞り、期限を短くする。[platform/docs/mcp-api-keys.md](../platform/docs/mcp-api-keys.md)）。
+3. 手元で確かめます（キーなしは 401、キーありは `tools/list` の一覧）。
+
+   ```bash
+   curl -s https://<gateway のホスト名>/suite/rag/api/mcp -H 'Content-Type: application/json' \
+     -H 'Accept: application/json, text/event-stream' -H "Authorization: Bearer ${PR_API_KEY}" \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+   ```
+
+4. MCP クライアントに URL とキーを設定します。Oracle AI Data Platform の Agent では、Agent Flow の **Remote MCP server** に URL を入れ、Authentication を **Bearer Token** にします（設定と注意は [platform/docs/mcp-api-keys.md](../platform/docs/mcp-api-keys.md)「CA を足せないクライアント」）。
+
+### 実環境で確かめたこと（2026-11-29、Osaka）
+
+| 確かめたこと | 結果 |
+|---|---|
+| 配備済みの stack に `deploy_mcp_gateway = true` を足した plan | `Plan: 2 to add, 0 to change, 0 to destroy`（Gateway と deployment だけ。Compute に差分なし） |
+| 作成の時間・output | 約 5 分。`mcp_gateway_urls` に製品ごとの URL |
+| Gateway 経由の呼び出し | 3 製品ともキーなしは 401、キーありは `tools/list`（RAG 9・NL2SQL 7・Agent 7）。MCP 以外の path は 404。証明書は公開の CA（DigiCert） |
+| Oracle AI Data Platform の Agent の Remote MCP server | 3 製品とも読み込め、`agent_chat`・`nl2sql_query` → `nl2sql_get_job` の答えが返った。AIDP はツールの呼び出しを約 30 秒で打ち切る（[platform/docs/mcp-api-keys.md](../platform/docs/mcp-api-keys.md)） |
+
+確かめていないこと: `mcp_gateway_subnet_id`・`mcp_gateway_nsg_ids` の指定、HTTPS がオフの配備、Tokyo・Chicago。
 
 ## 製品ごとの入力と instance 上の構成
 

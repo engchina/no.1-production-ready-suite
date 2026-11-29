@@ -879,6 +879,37 @@ variable "aidp_db_user_write_enabled" {
   default     = true
 }
 
+# ---------------------------------------------------------------- MCP の入口の API Gateway（任意。#6023）
+
+variable "deploy_mcp_gateway" {
+  description = "Create an OCI API Gateway (PUBLIC) in front of the MCP endpoints (/<product>/api/mcp) of the deployed products, for MCP clients that cannot trust the private root CA, such as the Remote MCP server tool of Oracle AI Data Platform agents. The gateway hostname has a certificate from a public CA managed by OCI. The stack does not create security rules (see terraform/README.md)."
+  type        = bool
+  default     = false
+}
+
+variable "mcp_gateway_products" {
+  description = "Products whose MCP endpoint is forwarded by the API Gateway (rag, nl2sql, agent). Products that are not deployed are skipped."
+  type        = list(string)
+  default     = ["rag", "nl2sql", "agent"]
+
+  validation {
+    condition     = alltrue([for p in var.mcp_gateway_products : contains(["rag", "nl2sql", "agent"], p)])
+    error_message = "mcp_gateway_products may contain only rag, nl2sql and agent."
+  }
+}
+
+variable "mcp_gateway_subnet_id" {
+  description = "Public subnet OCID of the API Gateway. Empty uses the Compute subnet (it must then be a public subnet)."
+  type        = string
+  default     = ""
+}
+
+variable "mcp_gateway_nsg_ids" {
+  description = "Existing network security group OCIDs attached to the API Gateway (optional). The stack does not create network security groups."
+  type        = list(string)
+  default     = []
+}
+
 # ---------------------------------------------------------------- Oracle Analytics Cloud（任意。#5933）
 
 variable "deploy_oac" {
