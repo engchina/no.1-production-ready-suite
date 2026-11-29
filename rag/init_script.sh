@@ -651,13 +651,15 @@ install_wallet() {
 # uv の venv を lock どおりに同期する。先に uv の cache だけで同期し（--offline）、cache に足りない依存があるときだけ
 # 配布元から取得する。uv は直接の URL の依存（spaCy のモデルの wheel など）を、cache にあっても配布元に確かめ直すため、
 # 配布元が応答しないと、依存の変わらない再配備でも失敗する（#4647）。
+# 新しい Compute では cache が空なので、--offline の同期は必ず失敗する。この失敗は想定どおりなので、
+# retry_command の「Command failed」の log と uv のエラーの出力は出さず、取得に切り替えることだけを書く（#6036）。
 sync_uv_venv() {
   local dir="$1"
   shift
-  if retry_command 1 run_as_app_user_in_dir "${dir}" "uv $* --offline"; then
+  if run_as_app_user_in_dir "${dir}" "uv $* --offline" >/dev/null 2>&1; then
     return 0
   fi
-  log "Some dependencies are not in the uv cache. Fetching them for ${dir}."
+  log "The uv cache does not have every dependency for ${dir} (expected on a new Compute). Fetching them from the package index."
   retry_command 3 run_as_app_user_in_dir "${dir}" "uv $*"
 }
 

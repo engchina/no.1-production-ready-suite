@@ -121,14 +121,21 @@ run_venv_case() (
   source "${REPO_DIR}/init_script.sh"
   RAG_SERVICES=(preprocess-office-to-pdf parser-docling parser-unstructured)
 
-  retry_command() {
-    local attempts="$1"
-    shift
-    printf '%s | attempts=%s\n' "$*" "${attempts}" >> "${case_dir}/commands.log"
+  # --offline の同期は retry_command を通さずに呼ぶ（想定どおりの失敗を「Command failed」の log にしない。#6036）。
+  run_as_app_user_in_dir() {
+    printf 'run_as_app_user_in_dir %s | direct\n' "$*" >> "${case_dir}/commands.log"
+    echo "uv error output that must not reach the deployment log"
     # parser-unstructured だけ uv の cache に足りない依存がある（--offline が失敗する）ことにし、そのときだけ取得することを確かめる。
     if printf '%s\n' "$*" | grep -q 'services/parsers/unstructured uv sync .* --offline$'; then
       return 1
     fi
+    return 0
+  }
+
+  retry_command() {
+    local attempts="$1"
+    shift
+    printf '%s | attempts=%s\n' "$*" "${attempts}" >> "${case_dir}/commands.log"
     # docling のモデル取得は失敗させ、配備が止まらないことを確かめる。
     if printf '%s\n' "$*" | grep -q '.venv/bin/python -m rag_engine.resources.docling_models'; then
       return 1
@@ -362,20 +369,24 @@ venv_commands="${TEST_TMP_DIR}/venvs/commands.log"
 rag_dir="${TEST_TMP_DIR}/venvs/app/no.1-production-ready-suite/rag"
 # 先に uv の cache だけで同期し（--offline。1 回）、cache に足りないときだけ配布元から取得する（3 回まで。#4647）。
 sync_cmd="uv sync --locked --no-dev --python 3.12"
-grep -Fq "run_as_app_user_in_dir ${rag_dir}/backend ${sync_cmd} --offline | attempts=1" "${venv_commands}" \
+grep -Fq "run_as_app_user_in_dir ${rag_dir}/backend ${sync_cmd} --offline | direct" "${venv_commands}" \
   || fail "backend の venv を先に uv の cache だけで（--offline）同期していない"
-grep -Fq "run_as_app_user_in_dir ${rag_dir}/services/parsers/docling ${sync_cmd} --offline | attempts=1" "${venv_commands}" \
+grep -Fq "run_as_app_user_in_dir ${rag_dir}/services/parsers/docling ${sync_cmd} --offline | direct" "${venv_commands}" \
   || fail "parser-docling の venv をサービスのディレクトリで作っていない"
-grep -Fq "run_as_app_user_in_dir ${rag_dir}/services/preprocess/office_to_pdf ${sync_cmd} --offline | attempts=1" "${venv_commands}" \
+grep -Fq "run_as_app_user_in_dir ${rag_dir}/services/preprocess/office_to_pdf ${sync_cmd} --offline | direct" "${venv_commands}" \
   || fail "preprocess-office-to-pdf の venv をサービスのディレクトリで作っていない"
 grep -Fq "run_as_app_user_in_dir ${rag_dir}/backend ${sync_cmd} | attempts=3" "${venv_commands}" \
   && fail "uv の cache で同期できた backend の venv でも配布元から取得している"
-grep -Fq "run_as_app_user_in_dir ${rag_dir}/services/parsers/unstructured ${sync_cmd} --offline | attempts=1" "${venv_commands}" \
+grep -Fq "run_as_app_user_in_dir ${rag_dir}/services/parsers/unstructured ${sync_cmd} --offline | direct" "${venv_commands}" \
   || fail "parser-unstructured の venv を先に uv の cache だけで同期していない"
 grep -Fq "run_as_app_user_in_dir ${rag_dir}/services/parsers/unstructured ${sync_cmd} | attempts=3" "${venv_commands}" \
   || fail "uv の cache に足りない parser-unstructured の依存を配布元から取得していない"
-grep -Fq "Some dependencies are not in the uv cache. Fetching them for ${rag_dir}/services/parsers/unstructured." "${TEST_TMP_DIR}/venvs/venvs.log" \
+grep -Fq "The uv cache does not have every dependency for ${rag_dir}/services/parsers/unstructured (expected on a new Compute). Fetching them from the package index." "${TEST_TMP_DIR}/venvs/venvs.log" \
   || fail "uv の cache に足りず取得することを log に出していない"
+# 想定どおりの --offline の失敗を、エラーの log（retry_command の「Command failed」・uv の出力）にしない（#6036）。
+grep -Fq -- "--offline | attempts=" "${venv_commands}" && fail "--offline の同期を retry_command に通している"
+grep -Fq "uv error output that must not reach the deployment log" "${TEST_TMP_DIR}/venvs/venvs.log" \
+  && fail "--offline の同期の uv の出力を配備の log に出している"
 # 取込時の PIIマスクと spaCy の日本語モデルは削除した（#3358）。venv は lock どおりで、追加の取得をしない。
 grep -Eq -- "--inexact|spacy download" "${venv_commands}" && fail "削除した PIIマスクの venv の例外（--inexact・spaCy のモデル）が残っている"
 grep -Fq "run_as_service_user_in_dir ${rag_dir}/services/parsers/docling .venv/bin/python -m rag_engine.resources.docling_models" "${venv_commands}" \
