@@ -3198,6 +3198,26 @@ def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _ordered_chat_turns(jobs: Sequence[StoredJob]) -> list[StoredJob]:
+    """会話のターンを、前のターン（`previous_job_id`）の連なりの順に並べる（#6045）。
+
+    時計（`created_at`）は戻ることがある（NTP の補正・WSL の時刻の同期）ので、並びの正本にしない。
+    同じ深さのターン（同時に送った枝）と、前のターンが読めない（壊れた）記録の中だけ時刻で並べる。
+    """
+    by_id = {job.job_id: job for job in jobs}
+    depth: dict[str, int] = {}
+    for job in jobs:
+        path: list[str] = []
+        current: StoredJob | None = job
+        while current is not None and current.job_id not in depth and current.job_id not in path:
+            path.append(current.job_id)
+            current = by_id.get(current.request.previous_job_id or "")
+        base = depth.get(current.job_id, -1) if current is not None else -1
+        for offset, job_id in enumerate(reversed(path), start=1):
+            depth[job_id] = base + offset
+    return sorted(jobs, key=lambda job: (depth[job.job_id], job.created_at, job.job_id))
+
+
 def _elapsed_ms(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
 
@@ -9787,8 +9807,7 @@ class Nl2SqlService:
             return [turn.job_id for turn in conversation.turns], by_id
         if not root.request.is_chat_turn or root.request.previous_job_id:
             return None, by_id
-        jobs.sort(key=lambda job: (job.created_at, job.job_id))
-        return [job.job_id for job in jobs], by_id
+        return [job.job_id for job in _ordered_chat_turns(jobs)], by_id
 
     def _chat_conversation_jobs(self, conversation_id: str) -> list[StoredJob]:
         """会話のジョブを 1 回の問い合わせで読む（`get_sql_chat` と同じ上限 100 件）。
@@ -10218,7 +10237,7 @@ class Nl2SqlService:
                 jobs = [
                     job for job in self._jobs.values() if job.conversation_id == conversation_id
                 ]
-        jobs.sort(key=lambda job: (job.created_at, job.job_id))
+        jobs = _ordered_chat_turns(jobs)
         # 会話を扱えるかは `_sql_chat_root` で確かめた（ターンごとに判定し直さない）。
         turns = [
             self._job_data_for_actor(job, actor_user_uuid=owner, actor_can_manage=True).model_copy(
