@@ -584,8 +584,23 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     // 要素の増減は、反映の effect の終わりで出す（追加の batch の中で範囲を測ると、名前の大きさが決まる前の
     // 範囲が cache に残り、最初の配置が名前を含まない大きさで計算される）。
     cy.on("viewport layoutstop", report);
+    // Cytoscape は画布の枠の画面の中の位置を控えて、ポインターの座標を図の座標に直す。控えを捨てるのは、枠の大きさの
+    // 変化・ウィンドウの大きさの変化・祖先のスクロールと transition / animation の終わりだけ。枠の大きさを変えずに
+    // 位置だけが動くと（図の上の読み込みの表示が消えるなど）控えが古いまま残り、つかむ・選ぶ・hover の当たりの位置が
+    // 動いた分だけずれて、ノードを押したつもりが背景をつかむ（#6056）。ポインターが画布に入る・動く・押すときに枠の
+    // 位置を見て、変わっていたら取り直させる（Cytoscape の mousedown / mousemove より先に動く capture の段で見る）。
+    let placed = { left: Number.NaN, top: Number.NaN };
+    const syncPlacement = () => {
+      const { left, top } = container.getBoundingClientRect();
+      if (left === placed.left && top === placed.top) return;
+      placed = { left, top };
+      cy.resize();
+    };
+    const pointerEvents = ["pointerenter", "pointermove", "pointerdown"] as const;
+    for (const type of pointerEvents) container.addEventListener(type, syncPlacement, { capture: true, passive: true });
     return () => {
       alive = false;
+      for (const type of pointerEvents) container.removeEventListener(type, syncPlacement, { capture: true });
       cy.destroy();
       cyRef.current = null;
     };
