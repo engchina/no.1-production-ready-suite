@@ -123,6 +123,11 @@ export interface GraphExplorerLabels {
 export interface GraphExplorerHandle {
   /** ノードを選び、画面に入っていなければ中心へ動かす（縮尺は読める大きさ以上）。 */
   focusNode: (id: string) => void;
+  /**
+   * ノードを選び、見えているかに関わらず中心に置いて、読める縮尺にする（#6055）。ツールバーの「選択を中心に表示」と
+   * 同じ動き。詳細の「選択を中心に表示」のように、利用者が中心へ寄せることを求めた操作に使う。
+   */
+  centerNode: (id: string) => void;
   /** 図の全体を画布に収める。 */
   fit: () => void;
 }
@@ -506,8 +511,9 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
 
   useImperativeHandle(ref, () => ({
     focusNode: (id: string) => { selectOnly(id); centerOn(id); },
+    centerNode: (id: string) => { selectOnly(id); remember(); fitTo([id]); },
     fit: () => { remember(); fitAll(true); },
-  }), [centerOn, fitAll, remember, selectOnly]);
+  }), [centerOn, fitAll, fitTo, remember, selectOnly]);
 
   // 画布を作る（1 度だけ）。
   useEffect(() => {

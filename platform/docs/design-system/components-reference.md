@@ -466,6 +466,11 @@ export type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & Button
   tooltipPlacement?: "top" | "bottom";
   /** マウス環境でも 44px にする。製品では使わない（adherence の lint が検出する。#613）。packages/ui の閉じる・メニューのボタンだけ。 */
   touchTarget?: boolean;
+  /**
+   * 長いラベルを切らずに、置いた枠の幅で折り返す（#6054）。高さは内容に合わせて伸び、1 行のときは size の高さのまま。左寄せ。
+   * 押すと移る先の名前（文書・条の名前など）のように、切ると残りを読む手段が無いラベルに使う。操作の名前には使わない。
+   */
+  wrap?: boolean;
   /** true で先頭アイコンがスピナーに置き換わる。ラベルは変えない。aria-disabled でフォーカスを保つ。 */
   loading?: boolean;
   pressed?: boolean;
