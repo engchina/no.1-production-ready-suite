@@ -942,7 +942,7 @@ def test_resend_checks_the_selection_before_searching(monkeypatch: MonkeyPatch) 
     filters, _requireds = _scopes_sent(monkeypatch)
     url = "/api/chat/conversations/conv-limit/messages/stream"
 
-    def resend(scope: dict[str, object]) -> Any:
+    def resend(scope: Mapping[str, object]) -> Any:
         return client.post(url, json={"content": "合成の質問", "file_scope": scope})
 
     six = [_doc(key) for key in "ABCDEF"]
