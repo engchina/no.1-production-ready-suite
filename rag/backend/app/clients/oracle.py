@@ -4366,6 +4366,39 @@ class OracleClient:
                 "citations_json", "diagnostics_json", "evaluation_input_json"
             ),
         )
+        if record.get("resend_of_trace_id"):
+            # 資料を選んで送り直した質問の回答を、元の質問の回答へ結び付ける（#6058）。同じ持ち主の
+            # 回答だけ。元の回答が送り直しの回答なら、その元（最初の回答）へ結び付け、版を
+            # 1 つ進める。
+            # フィードバックの集計が、質問ごとの最新の評価と、送り直した質問の数に使う。
+            _execute(
+                connection,
+                """
+                UPDATE rag_answer_records target
+                SET (review_root_id, review_version) = (
+                    SELECT COALESCE(source.review_root_id, source.trace_id),
+                           NVL(source.review_version, 1) + 1
+                    FROM rag_answer_records source
+                    WHERE source.trace_id = :resend_of_trace_id
+                      AND source.user_id_hash = :user_id_hash
+                )
+                WHERE target.trace_id = :trace_id
+                  AND target.user_id_hash = :user_id_hash
+                  AND target.review_root_id IS NULL
+                  AND target.trace_id <> :resend_of_trace_id
+                  AND EXISTS (
+                      SELECT 1
+                      FROM rag_answer_records source
+                      WHERE source.trace_id = :resend_of_trace_id
+                        AND source.user_id_hash = :user_id_hash
+                  )
+                """,
+                {
+                    "trace_id": record["trace_id"],
+                    "resend_of_trace_id": record["resend_of_trace_id"],
+                    "user_id_hash": binds["user_id_hash"],
+                },
+            )
         faults = register_trace_body_owner(
             connection, "answer_record", str(record["trace_id"]), saved_trace
         )
@@ -7211,15 +7244,15 @@ class OracleClient:
                             COALESCE(a.review_root_id, f.trace_id)
                             ORDER BY NVL(a.review_version, 1) DESC, f.created_at DESC)
                                 AS question_rank,
-                        CASE WHEN JSON_EXISTS(root.review_state,'$.versions[1]')
+                        CASE WHEN EXISTS (
+                                 SELECT 1 FROM rag_answer_records resent
+                                 WHERE resent.review_root_id=COALESCE(a.review_root_id,f.trace_id)
+                                   AND resent.user_id_hash=f.user_id_hash)
                              THEN 1 ELSE 0 END AS retried
                     FROM latest_feedback f
                     LEFT JOIN rag_feedback_details fd ON fd.feedback_id=f.feedback_id
                     LEFT JOIN rag_answer_records a ON a.trace_id=f.trace_id
                         AND a.user_id_hash=f.user_id_hash
-                    LEFT JOIN rag_answer_records root
-                        ON root.trace_id=COALESCE(a.review_root_id,f.trace_id)
-                        AND root.user_id_hash=f.user_id_hash
                     WHERE {where}
                 )
                 SELECT target_type, rating, reason, COUNT(*) AS item_count,
@@ -17551,8 +17584,6 @@ CREATE TABLE {table_name} (
     evaluation_input_json JSON,
     evaluation_json     JSON,
     answer_notice       CLOB,
-    review_state        JSON,
-    review_request      JSON,
     review_root_id      VARCHAR2(64),
     review_version      NUMBER,
     user_id_hash        CHAR(64),
@@ -17565,6 +17596,9 @@ CREATE INDEX {table_name}_profile_idx
 
 CREATE INDEX {table_name}_owner_idx
     ON {table_name} (user_id_hash, search_answer_profile_id, created_at DESC);
+
+CREATE INDEX {table_name}_review_root_idx
+    ON {table_name} (review_root_id);
 """.strip()
 
 

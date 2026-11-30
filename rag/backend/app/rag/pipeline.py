@@ -1205,6 +1205,8 @@ class RagPipeline:
             },
             "evaluation_input": evaluation_input,
             "answer_notice": answer_notice,
+            # 資料を選んで送り直した質問の、元の回答（#6058）。回答の記録を元の質問へ結び付ける。
+            "resend_of_trace_id": request.resend_of_trace_id,
         }
         await self._oracle.save_answer_record(record)
         if self._settings.rag_answer_record_retention_days > 0:

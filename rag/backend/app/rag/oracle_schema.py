@@ -1341,6 +1341,21 @@ END;
             sql=chat_file_scope_migration_sql(),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261130_6058_drop_answer_review_state",
+            table_name="rag_answer_records",
+            sql=drop_answer_review_state_migration_sql(),
+            destructive_note=(
+                "回答の記録（rag_answer_records）の列 review_state・review_request を削除します。"
+                "資料を選び直した再回答の版の状態（#6053 より前に作った「回答 2」以降の本文と根拠の"
+                "写し）と、再回答に使った検索の要求が消えます。回答の記録そのもの・評価・"
+                "質問ごとの結び付き（review_root_id・review_version）は残ります。"
+                "以前の版の内容が要るなら、適用前に 2 つの列を書き出してください。"
+                "削除後は復元できません。"
+            ),
+        )
+    )
     return sections
 
 
@@ -2103,6 +2118,33 @@ BEGIN
     WHERE table_name = 'RAG_MESSAGES' AND column_name = 'FILE_SCOPE_JSON';
     IF v_count = 0 THEN
         EXECUTE IMMEDIATE 'ALTER TABLE rag_messages ADD (file_scope_json CLOB)';
+    END IF;
+END;
+/"""
+
+
+def drop_answer_review_state_migration_sql() -> str:
+    """回答の記録の、資料を選び直した版の状態の列を消す（#6058）。
+
+    資料の再検索は同じ質問の送り直しになり（#6053）、review_state（回答ごとの版の状態）と
+    review_request（再回答に使う検索の要求）は読まれなくなった。質問ごとの結び付き
+    （review_root_id・review_version）は、フィードバックの集計が使うので残す。
+    列があるときだけ実行し、何度当てても同じ結果になる（冪等）。
+    """
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_ANSWER_RECORDS' AND column_name = 'REVIEW_STATE';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_answer_records DROP COLUMN review_state';
+    END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_ANSWER_RECORDS' AND column_name = 'REVIEW_REQUEST';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_answer_records DROP COLUMN review_request';
     END IF;
 END;
 /"""

@@ -130,6 +130,8 @@ interface SearchFileScope {
   /** この検索し直しで新しく外した数（結果に出す印）。 */
   excludedCount: number;
   selectedCount: number;
+  /** 資料を選んだ元の回答の trace_id（回答の記録を元の質問へ結び付ける。#6058）。 */
+  resendOf?: string;
 }
 
 /**
@@ -460,6 +462,7 @@ export function SearchClient() {
           exclude: Object.keys(next),
           excludedCount: body.excluded.length,
           selectedCount: selected.length,
+          resendOf: body.source_trace_id,
         },
       });
     },
@@ -968,6 +971,7 @@ function searchScopeBody({ filters, scope }: SearchRequestSnapshot) {
   return {
     ...(Object.keys(merged).length ? { filters: merged } : {}),
     ...(scope?.required.length ? { required_document_ids: scope.required } : {}),
+    ...(scope?.resendOf ? { resend_of_trace_id: scope.resendOf } : {}),
   };
 }
 

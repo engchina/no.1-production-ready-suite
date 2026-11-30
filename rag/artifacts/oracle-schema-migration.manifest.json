@@ -911,10 +911,17 @@
       "sha256": "80c3009681d429021ba5f8e6f7a2f3cfecdca8a528fcf49f73a94a2427a160cf",
       "statement_count": 1,
       "table_name": "rag_conversations"
+    },
+    {
+      "destructive": true,
+      "name": "20261130_6058_drop_answer_review_state",
+      "sha256": "470f8dc4125ed14ba13b8b10bf3835c6f0fc7549a743de3412592179ae5f4796",
+      "statement_count": 1,
+      "table_name": "rag_answer_records"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "3f489ab23ef6c1df0b3b69c7cb1db2f733d247b2da49a5aa0f2aa618634496d0",
-  "statement_count": 194
+  "sha256": "9b3a02475612619298929ef2d83f836036e5853cc40aa83280dc4ffad5ab258e",
+  "statement_count": 195
 }

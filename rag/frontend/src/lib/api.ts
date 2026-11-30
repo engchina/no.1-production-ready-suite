@@ -1554,6 +1554,8 @@ export interface SearchRequestBody {
   approved_faq_id?: string;
   /** 検索の範囲は絞らずに、必ず根拠に渡す文書（資料を選んで検索し直す「ほかの資料も探して回答」。#6053）。 */
   required_document_ids?: string[];
+  /** 資料を選んで検索し直したときの、元の回答の trace_id（回答の記録を元の質問へ結び付ける。#6058）。 */
+  resend_of_trace_id?: string;
 }
 
 /** 検索の範囲に出てくる資料（文書 ID と、画面に出すファイル名。#6053）。 */
@@ -1570,6 +1572,8 @@ export interface FileScopeBody {
   method: "only" | "mix";
   selected: FileScopeDocument[];
   excluded: FileScopeDocument[];
+  /** 資料を選んだ元の回答の trace_id（送り直しの回答の記録を、元の質問の回答へ結び付ける。#6058）。 */
+  source_trace_id?: string;
 }
 
 /** 送り直した質問に付く検索の範囲の印（送った時点の写し。#6053）。 */

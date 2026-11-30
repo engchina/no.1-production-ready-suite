@@ -5053,3 +5053,22 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261130_6058_drop_answer_review_state
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_ANSWER_RECORDS' AND column_name = 'REVIEW_STATE';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_answer_records DROP COLUMN review_state';
+    END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_ANSWER_RECORDS' AND column_name = 'REVIEW_REQUEST';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_answer_records DROP COLUMN review_request';
+    END IF;
+END;
+/

@@ -121,6 +121,7 @@ export function FeedbackControls({
               action.method === "mix" ? "mix" : "only",
               action.selected,
               shownDocuments(citations, fileScope.excluded),
+              traceId,
             ),
           );
           return reviewState(fileScope.excluded, await selectionLimit());
