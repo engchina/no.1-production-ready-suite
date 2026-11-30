@@ -768,3 +768,51 @@ test("関係の詳細の長い名前は欄の幅で折り返し、画面に横�
   await expectNoPageOverflow(page);
   await shot(page, info, "wiki-node-long-names");
 });
+
+test("詳細の「選択を中心に表示」は、見えているノードも中心に置き、ツールバーの同じ名前のボタンと同じ位置にする", async ({ page }, info) => {
+  test.skip(info.project.name === "mobile", "詳細と図を並べて出す幅で確かめる");
+  await data(page);
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  await expect.poll(() => graphCount(canvasOf(page), "nodes")).toBeGreaterThan(5);
+  type Cy = { width(): number; height(): number; zoom(v?: number): number; elements(s: string): { unselect(): void }; nodes(s?: string): { filter(f: (n: Node) => boolean): Node[]; length: number; [index: number]: Node } };
+  type Node = { id(): string; renderedPosition(): { x: number; y: number }; select(): void };
+  const host = page.locator("[data-graph-explorer] > div").first();
+  // 画布の中に見えていて、中心から最も遠い原文のノードを選ぶ（画布の線・点は DOM に無いので、図の選択で起こす）。
+  const pickFar = () => host.evaluate((el) => {
+    const cy = (el as unknown as { _cyreg: { cy: Cy } })._cyreg.cy;
+    const [cx, cyy] = [cy.width() / 2, cy.height() / 2];
+    const away = (n: Node) => Math.hypot(n.renderedPosition().x - cx, n.renderedPosition().y - cyy);
+    const visible = cy.nodes().filter((n) => { const p = n.renderedPosition(); return !n.id().startsWith("more:") && p.x > 40 && p.y > 40 && p.x < cy.width() - 40 && p.y < cy.height() - 40; });
+    const far = [...visible].sort((a, b) => away(b) - away(a))[0];
+    cy.elements(":selected").unselect();
+    far.select();
+    return far.id();
+  });
+  const where = () => host.evaluate((el) => {
+    const cy = (el as unknown as { _cyreg: { cy: Cy } })._cyreg.cy;
+    const p = cy.nodes(":selected")[0].renderedPosition();
+    return { x: p.x, y: p.y, cx: cy.width() / 2, cy: cy.height() / 2, zoom: cy.zoom() };
+  });
+  const buttons = page.getByRole("button", { name: "選択を中心に表示", exact: true });
+  await pickFar();
+  await expect(buttons).toHaveCount(2);
+  const before = await where();
+  expect(Math.hypot(before.x - before.cx, before.y - before.cy)).toBeGreaterThan(80);
+  await shot(page, info, "wiki-center-before");
+  // 詳細のボタン（後ろ）。見えているノードでも中心へ動く。
+  await buttons.last().click();
+  await expect.poll(async () => Math.abs((await where()).x - before.cx)).toBeLessThan(2);
+  const byDetail = await where();
+  await shot(page, info, "wiki-center-after");
+  // 縦は、図の上のツールバーを避けた範囲の中心（画布の中心から 40px 以内）。
+  expect(Math.abs(byDetail.y - byDetail.cy)).toBeLessThan(40);
+  // 図を動かしてから、ツールバーのボタン（前）を押すと同じ位置・同じ縮尺になる。
+  await host.evaluate((el) => { const cy = (el as unknown as { _cyreg: { cy: { panBy(p: { x: number; y: number }): void; zoom(v: number): void } } })._cyreg.cy; cy.zoom(0.6); cy.panBy({ x: 150, y: 90 }); });
+  await buttons.first().click();
+  await expect.poll(async () => Math.abs((await where()).x - byDetail.x)).toBeLessThan(2);
+  const byToolbar = await where();
+  expect(Math.abs(byToolbar.y - byDetail.y)).toBeLessThan(2);
+  expect(byToolbar.zoom).toBeCloseTo(byDetail.zoom, 2);
+});
