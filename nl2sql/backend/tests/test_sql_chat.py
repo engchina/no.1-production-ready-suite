@@ -216,6 +216,37 @@ def test_chat_uses_recent_turns_within_shared_budget(chat: ChatFixture) -> None:
     assert "条件-011" in client.prompts[-1]
 
 
+def test_chat_turn_order_follows_previous_turns_when_clock_goes_back(
+    chat: ChatFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """時計が戻っても（NTP の補正など）、ターンの順は前のターンの連なりで決まる（#6045）。"""
+    service, repository, _ = chat
+
+    def backdate(job_id: str, created_at: str) -> None:
+        # ジョブの作成の間に時計が戻った記録（後のターンほど作成の時刻が古い）。
+        repository.patch_document("jobs", job_id, {"created_at": created_at})
+        with service._lock:  # noqa: SLF001 - このプロセスの記録も同じにする
+            service._jobs[job_id].created_at = created_at  # noqa: SLF001
+
+    first = run(service, request("条件-A"))
+    backdate(first.job_id, "2026-01-01T00:00:30+00:00")
+    second = run(service, request("条件-B", first.job_id))
+    backdate(second.job_id, "2026-01-01T00:00:20+00:00")
+    third = run(service, request("条件-C", second.job_id))
+    backdate(third.job_id, "2026-01-01T00:00:10+00:00")
+    assert third.status == JobStatus.DONE
+    conversation = service.get_sql_chat(first.job_id, actor="user-1")
+    assert conversation is not None
+    assert [turn.job_id for turn in conversation.turns] == [
+        first.job_id,
+        second.job_id,
+        third.job_id,
+    ]
+    # 古い画面からの送信（最後でないターンの続き）は今までどおり止める。
+    with pytest.raises(ValueError, match="更新されています"):
+        service.start_job(request("古い画面から送信", second.job_id), actor_user_uuid="user-1")
+
+
 def test_conversation_input_limits() -> None:
     with pytest.raises(ValidationError):
         JobCreateRequest(question="続き", previous_job_id="job", generation_only=False)
