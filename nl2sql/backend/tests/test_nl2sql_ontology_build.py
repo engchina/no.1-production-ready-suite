@@ -822,14 +822,16 @@ def test_build_job_creates_markdown_draft_and_drops_outside_candidates(
         OntologyBuildStepName.PROPOSAL_REGISTRATION,
     ]
     assert all(step.status == OntologyBuildStepStatus.SUCCEEDED for step in finished.steps)
-    # 各ステップに開始・終了時刻が入り、アクティビティタイムラインが時系列で積まれる
+    # 各ステップに開始・終了時刻が入り、アクティビティタイムラインが起きた順に積まれる。
+    # 壁時計は戻ることがある（時刻の同期）ため、順は時刻ではなく記録の並びで確かめる（#6047）。
     assert all(
         step.started_at is not None and step.finished_at is not None for step in finished.steps
     )
     assert finished.started_at is not None
     assert len(finished.events) >= 5
-    event_times = [event.at for event in finished.events]
-    assert event_times == sorted(event_times)
+    assert "構築リクエストを受け付けました" in finished.events[0].message_ja
+    assert finished.events[-2].code == "MARKDOWN_DRAFT_UPDATED"
+    assert "構築が完了しました" in finished.events[-1].message_ja
     assert any("スキーマ情報を準備しました" in event.message_ja for event in finished.events)
     assert any("Markdown 下書き" in event.message_ja for event in finished.events)
     # スコープ外(APP.SECRET)は draft graph 化せず、利用者向け warning ではなく採用外候補に残す
