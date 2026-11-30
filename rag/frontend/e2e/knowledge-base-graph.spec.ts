@@ -816,3 +816,58 @@ test("詳細の「選択を中心に表示」は、見えているノードも�
   expect(Math.abs(byToolbar.y - byDetail.y)).toBeLessThan(2);
   expect(byToolbar.zoom).toBeCloseTo(byDetail.zoom, 2);
 });
+
+test("関係の読み込みの表示が消えて図が上へ動いた後も、ノードを見えている位置でつかんで動かせる", async ({ page }, info) => {
+  test.skip(info.project.name === "mobile", "マウスのドラッグで確かめる");
+  // 図の全体をスクロールなしで出す（スクロールすると Cytoscape が図の枠の位置を取り直すので、ずれが隠れる。#6056）。
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await data(page);
+  // 関係の照会を遅くして、図の上に読み込みの表示が出ている間を作る。
+  await page.route(/\/relations(?:\?.*)?$/, async (r) => { await new Promise((done) => setTimeout(done, 1200)); await r.fallback(); });
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const canvas = canvasOf(page);
+  const waiting = page.getByTestId("wiki-wait-results");
+  await expect(waiting).toBeVisible();
+  const host = page.locator("[data-graph-explorer] > div").first();
+  const loading = (await host.boundingBox())!;
+  // 読み込みの表示が消えるまで、図の上でポインターを動かし続ける（タブを押してから図へポインターを移して待つ動き）。
+  // Cytoscape はポインターが動いたときに図の枠の位置を控え、タブなどの切り替えの動き（transition）の終わりで
+  // 控えを捨てる。読み込みの表示が消える直前まで動かして、控えを持ったまま図が上へ動く状態にする。
+  for (let step = 0; (await waiting.count()) > 0; step += 1) {
+    await page.mouse.move(loading.x + 200 + (step % 2) * 4, loading.y + 150);
+    await page.waitForTimeout(60);
+  }
+  await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThan(5);
+  type Point = { x: number; y: number };
+  type Node = { id(): string; renderedPosition(): Point; position(): Point; selected(): boolean };
+  type Cy = { width(): number; height(): number; zoom(): number; pan(): Point; nodes(): { filter(f: (n: Node) => boolean): Node[] }; getElementById(id: string): Node };
+  const nodeAt = (id?: string) => host.evaluate((el, wanted) => {
+    const cy = (el as unknown as { _cyreg: { cy: Cy } })._cyreg.cy;
+    // 図の操作の欄（右上）と端を避けた、動かす余地のある原文のノード。
+    const node = wanted ? cy.getElementById(wanted) : cy.nodes().filter((n) => { const p = n.renderedPosition(); return !n.id().startsWith("more:") && p.x > 80 && p.y > 120 && p.x < cy.width() - 200 && p.y < cy.height() - 140; })[0];
+    // x・y は画面の上の位置（図の枠の左上から）、model は図の中の位置（図の全体を動かしても変わらない）。
+    return { id: node.id(), ...node.renderedPosition(), model: { ...node.position() }, pan: { ...cy.pan() }, zoom: cy.zoom(), selected: node.selected() };
+  }, id);
+  // 配置が落ち着くまで待つ（同じ位置が続く）。
+  let settled = await nodeAt();
+  await expect.poll(async () => { const next = await nodeAt(settled.id); const same = Math.hypot(next.x - settled.x, next.y - settled.y) < 0.5; settled = next; return same; }).toBe(true);
+  const frame = (await host.boundingBox())!;
+  // 読み込みの表示が消えた分だけ、図は上へ動いている。
+  expect(loading.y - frame.y).toBeGreaterThan(20);
+  await shot(page, info, "wiki-drag-before");
+  await page.mouse.move(frame.x + settled.x, frame.y + settled.y);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + settled.x + 90, frame.y + settled.y + 60, { steps: 8 });
+  await page.mouse.up();
+  const moved = await nodeAt(settled.id);
+  await shot(page, info, "wiki-drag-after");
+  // 図の全体は動かず（背景をつかんでいない）、つかんだノードだけが、ポインターを動かした分だけ動く。
+  expect(moved.pan).toEqual(settled.pan);
+  expect(Math.abs(moved.model.x - settled.model.x - 90 / settled.zoom)).toBeLessThan(3);
+  expect(Math.abs(moved.model.y - settled.model.y - 60 / settled.zoom)).toBeLessThan(3);
+  // 見えている位置のクリックは、そのノードを選ぶ。
+  await page.mouse.click(frame.x + moved.x, frame.y + moved.y);
+  await expect.poll(async () => (await nodeAt(settled.id)).selected).toBe(true);
+});
