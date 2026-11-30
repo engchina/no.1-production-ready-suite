@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, NoReturn, cast
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
 from charset_normalizer import from_bytes
 from dotenv import dotenv_values
@@ -332,10 +332,12 @@ from .models import (
     FeedbackVectorEntry,
     HistoryData,
     HistoryItem,
+    HistoryRunStatus,
     JobCreateData,
     JobCreateRequest,
     JobData,
     JobOrigin,
+    JobRequirementOutcome,
     JobStatus,
     JobStepData,
     JobStepStatus,
@@ -520,6 +522,9 @@ from .trace_spans import (
     trace_span_dropped,
     trace_span_listener,
 )
+
+if TYPE_CHECKING:
+    from .job_requirement import RequirementDecision
 
 logger = logging.getLogger(__name__)
 
@@ -4058,6 +4063,10 @@ class StoredJob:
     trace_id: str = ""
     trace_dropped_spans: int = 0
     span_details: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # ジョブの中の SQL の生成前の確認（MCP の nl2sql_query。#6030）。SQL を作らずに終えた理由と、
+    # MCP に返す確認の状態（`RequirementOutput` の形）。
+    requirement_outcome: JobRequirementOutcome = ""
+    requirement_result: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -4153,8 +4162,9 @@ def _with_requirement_usage(
 ) -> RunModelUsage | None:
     """ジョブの利用量に、回答前の確認の LLM の呼び出しの利用量を足す（#3552）。
 
-    確認の要求はジョブの trace の外なので、確認の session が集めた利用量を反映した要件
-    （`sql_requirement.usage`）で受け取る。確認を経ないジョブと、確認の利用量の記録が無いジョブ
+    画面の確認の要求はジョブの trace の外なので、確認の session が集めた利用量を反映した要件
+    （`sql_requirement.usage`）で受け取る（MCP の確認はジョブの中で数えるので要件に載せない。
+    #6030）。確認を経ないジョブと、確認の利用量の記録が無いジョブ
     （この機能より前の session）は、ジョブの利用量のまま。ジョブの記録が無い（trace の始まる前に
     止まった）ときは、確認の分だけを一部計測として残す（ジョブの呼び出しは数えていない）。
     """
@@ -4411,6 +4421,16 @@ def _normalize_terminal_step_order(steps: list[JobStepData]) -> list[JobStepData
     return normalized
 
 
+def _requirement_outcome_of(value: object) -> JobRequirementOutcome:
+    """保存したジョブの確認の結果（知らない値は空）。"""
+
+    if value == "needs_clarification":
+        return "needs_clarification"
+    if value == "unanswerable":
+        return "unanswerable"
+    return ""
+
+
 def _restore_job_status(status: JobStatus, result: Nl2SqlResult | None) -> JobStatus:
     """result 済み snapshot が in-flight のまま残った場合は終端状態へ復元する。"""
 
@@ -4494,6 +4514,9 @@ class HistoryNotRatableError(ValueError):
 def _raise_if_history_not_ratable(item: HistoryItem) -> None:
     if item.run_status == HISTORY_RUN_STATUS_CANCELLED:
         raise HistoryNotRatableError("停止した実行は SQL と実行結果が無いため評価できません。")
+    if item.run_status:
+        # SQL の生成前の確認で SQL を作らずに終えた行（#6030）。
+        raise HistoryNotRatableError("SQL を生成していない実行は評価できません。")
 
 
 def _history_item_matches_payload_filters(
@@ -4531,6 +4554,8 @@ HISTORY_STATUS_FILTERS = ("all", "succeeded", "blocked", HISTORY_RUN_STATUS_CANC
 # 停止の行（#3348）。安全性の判定・評価を持たないので、完了・ブロック・フィードバックの一覧から
 # 除く。
 _HISTORY_CANCELLED_FILTER = {"run_status": HISTORY_RUN_STATUS_CANCELLED}
+# SQL を実行した行だけ（停止の行と、SQL の生成前の確認で SQL を作らずに終えた行を除く。#6030）。
+_HISTORY_EXECUTED_FILTER = {"run_status": False}
 _HISTORY_EVALUATION_FILTER = {"run_source": RUN_SOURCE_EVALUATION}
 
 
@@ -5846,13 +5871,87 @@ class Nl2SqlService:
         with self._lock:
             current = self._jobs[job_id]
             job = replace(current, span_details=dict(current.span_details))
-        history = self._cancelled_job_history_item(job)
+        history = self._unexecuted_job_history_item(job, HISTORY_RUN_STATUS_CANCELLED)
         try:
             self._persist_job_snapshot(job, history)
         finally:
             with self._lock:
                 self._history.append(history)
                 self._prune_history_locked()
+
+    def _finish_job_without_sql(self, job_id: str, decision: RequirementDecision) -> None:
+        """SQL の生成前の確認で SQL を作らずにジョブを終える（#6030）。
+
+        ジョブは done（結果なし）で、理由（`requirement_outcome`）と確認の状態を残す。実行履歴の
+        行も同じ往復で保存する（停止の行と同じ）。
+        """
+        finish_operation_trace(job_id, status="done")
+        finished = _utc_now()
+        with self._lock:
+            job = self._execution_job_locked(job_id)
+            job.status = JobStatus.DONE
+            job.requirement_outcome = decision.outcome
+            job.requirement_result = decision.requirement.model_dump(mode="json")
+            job.error_code = decision.error_code
+            job.error_message = decision.error_message
+            job.steps = [
+                step.model_copy(update={"status": JobStepStatus.SKIPPED, "finished_at": finished})
+                for step in job.steps
+            ]
+            job.finished_at = finished
+            started = _parse_job_time(job.started_at or job.created_at)
+            ended = _parse_job_time(finished)
+            if started is not None and ended is not None:
+                job.elapsed_ms = max(0, int((ended - started).total_seconds() * 1000))
+            job.trace_dropped_spans = _job_trace_dropped(job)
+            self._clear_job_worker_state_locked(job)
+            current = replace(job, span_details=dict(job.span_details))
+        history = self._unexecuted_job_history_item(current, decision.outcome)
+        try:
+            self._persist_job_snapshot(current, history)
+        finally:
+            with self._lock:
+                self._history.append(history)
+                self._prune_history_locked()
+
+    def _run_job_requirement(self, job_id: str, cancelled: Callable[[], bool]) -> bool:
+        """ジョブの中の SQL の生成前の確認（MCP の nl2sql_query。#6030）。
+
+        確認の無いジョブ・確認を終えたジョブ（引き継いだ実行）は何もしない。SQL を作らずに
+        ジョブを終えたら True、SQL の生成に進むなら確認で決めた要求に置き換えて False。
+        """
+        with self._lock:
+            job = self._execution_job_locked(job_id)
+            if job.request.requirement_step is None:
+                return False
+            job.status = JobStatus.RUNNING
+            self._renew_job_lease_locked(job)
+            request = job.request
+            actor_user_uuid = job.actor_user_uuid
+            actor_is_system_admin = job.actor_is_system_admin
+            attempt = job.attempt
+        self._persist_job(job_id)
+        from .job_requirement import confirm_in_job
+
+        decision = confirm_in_job(
+            request,
+            actor_user_uuid=actor_user_uuid,
+            actor_is_system_admin=actor_is_system_admin,
+            profile_assumes=self.get_profile(request.profile_id).clarification_policy == "assume",
+            # 引き継いだ実行は答えを反映し直さない（同じ答えで次の項目に答えない）。
+            apply_answer=attempt <= 1,
+            cancellation_check=cancelled,
+        )
+        self._raise_if_job_cancelled(job_id)
+        if decision.job_request is None:
+            self._finish_job_without_sql(job_id, decision)
+            return True
+        with self._lock:
+            job = self._execution_job_locked(job_id)
+            job.request = decision.job_request
+            job.requirement_result = decision.requirement.model_dump(mode="json")
+        self._persist_job(job_id)
+        return False
 
     def _job_cancel_record(self, job: StoredJob) -> dict[str, str]:
         """最初の取消の要求の記録（このプロセスで受けた要求か、取消の要求のドキュメント）。"""
@@ -5869,8 +5968,14 @@ class Nl2SqlService:
             if key in {"actor_user_uuid", *_JOB_CANCEL_VIA_KEYS} and isinstance(value, str)
         }
 
-    def _cancelled_job_history_item(self, job: StoredJob) -> HistoryItem:
-        """停止で終わったジョブの実行履歴の行（#3348）。SQL・実行結果・評価は持たない。"""
+    def _unexecuted_job_history_item(
+        self, job: StoredJob, run_status: HistoryRunStatus
+    ) -> HistoryItem:
+        """SQL を実行せずに終わったジョブの実行履歴の行。SQL・実行結果・評価は持たない。
+
+        停止（`cancelled`。#3348）と、SQL の生成前の確認で SQL を作らずに終えたジョブ
+        （`needs_clarification` / `unanswerable`。#6030）。取り消した人と入口は停止の行だけ。
+        """
         request = job.request
         try:
             profile: Nl2SqlProfile | None = self.get_profile(request.profile_id)
@@ -5879,7 +5984,7 @@ class Nl2SqlService:
         finished = job.finished_at or _utc_now()
         started = _parse_job_time(job.started_at or job.created_at)
         ended = _parse_job_time(finished)
-        record = self._job_cancel_record(job)
+        record = self._job_cancel_record(job) if run_status == HISTORY_RUN_STATUS_CANCELLED else {}
         return HistoryItem(
             job_id=job.job_id,
             trace_id=job.trace_id,
@@ -5907,7 +6012,7 @@ class Nl2SqlService:
             session_id=job.conversation_id,
             conversation_owner_user_uuid=self._history_conversation_owner(job),
             **job.origin.history_fields(),
-            run_status=HISTORY_RUN_STATUS_CANCELLED,
+            run_status=run_status,
             cancelled_by_user_uuid=record.get("actor_user_uuid", ""),
             cancel_via=record.get("via", ""),
             cancel_api_key_id=record.get("api_key_id", ""),
@@ -5985,6 +6090,8 @@ class Nl2SqlService:
             "heartbeat_at": job.heartbeat_at,
             "lease_expires_at": job.lease_expires_at,
             "attempt": job.attempt,
+            "requirement_outcome": job.requirement_outcome,
+            "requirement_result": job.requirement_result,
             # 他 worker / 再起動後の読込側が「更新が途絶えた in-flight job」を判定する基準。
             "updated_at": _utc_now(),
         }
@@ -6149,6 +6256,12 @@ class Nl2SqlService:
             chat_deleted=_coerce_bool(data.get("chat_deleted", False)),
             conversation_owner_user_uuid=str(data.get("conversation_owner_user_uuid") or ""),
             origin=JobOrigin.from_snapshot(data),
+            requirement_outcome=_requirement_outcome_of(data.get("requirement_outcome")),
+            requirement_result=(
+                dict(data["requirement_result"])
+                if isinstance(data.get("requirement_result"), Mapping)
+                else None
+            ),
         )
 
     def get_catalog(self) -> SchemaCatalog:
@@ -9631,6 +9744,8 @@ class Nl2SqlService:
                 requirement_skipped=(
                     job.request.requirement_skipped and job.request.sql_requirement is None
                 ),
+                requirement_outcome=job.requirement_outcome,
+                requirement_result=job.requirement_result,
                 conversation_id=job.conversation_id,
                 previous_job_id=job.request.previous_job_id,
                 generation_only=job.request.generation_only,
@@ -10930,6 +11045,7 @@ class Nl2SqlService:
         payload_filters: Mapping[str, str] | None = None,
         payload_any_filters: Mapping[str, str] | None = None,
         payload_exclude_filters: Mapping[str, str] | None = None,
+        payload_present_filters: Mapping[str, bool] | None = None,
         allowed_profile_ids: set[str] | None = None,
     ) -> int:
         """利用者が見られる範囲の実行履歴の件数（一覧の絞り込みを掛けない「全 M 件」。#1891）。
@@ -10947,6 +11063,7 @@ class Nl2SqlService:
                     filters=payload_filters,
                     any_filters=payload_any_filters,
                     exclude_filters=payload_exclude_filters,
+                    present_filters=payload_present_filters,
                     allowed_profile_ids=allowed_profile_ids,
                 )
             )
@@ -10954,6 +11071,8 @@ class Nl2SqlService:
         optional: dict[str, Any] = {}
         if payload_exclude_filters:
             optional["payload_exclude_filters"] = payload_exclude_filters
+        if payload_present_filters:
+            optional["payload_present_filters"] = payload_present_filters
         if payload_filters:
             optional["payload_filters"] = payload_filters
         try:
@@ -11209,9 +11328,10 @@ class Nl2SqlService:
             payload_filters["safety_is_safe"] = "none"
         elif safety != "all":
             payload_filters["safety_is_safe"] = "true" if safety == "safe" else "false"
-            # 安全性の判定で絞るときは、判定を持たない停止の行を除く。
-            exclude_filters.update(_HISTORY_CANCELLED_FILTER)
         kind_filters, kind_exclude, present_filters = history_kind_filters(kind)
+        if safety not in {"all", "none"}:
+            # 安全性の判定で絞るときは、判定を持たない行（停止・SQL を作らずに終えた行）を除く。
+            present_filters = {**present_filters, **_HISTORY_EXECUTED_FILTER}
         payload_filters.update(kind_filters)
         exclude_filters.update(kind_exclude)
         # 「全 M 件」の範囲（品質評価を含まない種類なら品質評価を除く。#1986）。
@@ -11653,7 +11773,7 @@ class Nl2SqlService:
             profile_id=profile_id,
             status=status,
             query=query,
-            payload_exclude_filters=_HISTORY_CANCELLED_FILTER,
+            payload_present_filters=_HISTORY_EXECUTED_FILTER,
             allowed_profile_ids=allowed_profile_ids,
         )
         records: list[FeedbackRecord] = []
@@ -11677,7 +11797,7 @@ class Nl2SqlService:
         filtered = bool(status or profile_id or query.strip())
         unfiltered_total = (
             self._history_count(
-                payload_exclude_filters=_HISTORY_CANCELLED_FILTER,
+                payload_present_filters=_HISTORY_EXECUTED_FILTER,
                 allowed_profile_ids=allowed_profile_ids,
             )
             if filtered
@@ -24251,6 +24371,8 @@ class Nl2SqlService:
         # 一緒に出す（#3226。保存の往復を増やさない。#904）。停止は段の span の中で確かめ、
         # 止めた段は停止にする。
         cancelled = partial(self._job_cancel_requested, job_id)
+        if self._run_job_requirement(job_id, cancelled):
+            return
         with observed_span(
             "nl2sql.prepare_context",
             attributes={"pr.stage": "prepare_context"},

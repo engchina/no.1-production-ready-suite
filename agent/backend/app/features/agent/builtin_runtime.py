@@ -287,6 +287,7 @@ from app.features.agent.support_task import (
     APPROVED_FAQ_ARGUMENTS,
     BUDGET_EXCEEDED_CODE,
     DATA_LOOKUP_HINT,
+    NL2SQL_GET_JOB,
     NL2SQL_NEEDS_CLARIFICATION,
     NL2SQL_QUERY,
     RAG_ANSWER_TOOLS,
@@ -310,6 +311,7 @@ from app.features.agent.support_task import (
     is_environment_tool,
     missing_data_lookup,
     nl2sql_next_step,
+    nl2sql_query_of_job,
     nl2sql_skip_step,
     rag_next_step,
     record_codes,
@@ -2193,18 +2195,30 @@ class _ToolRecorder:
                 next_step = self._without_asking(rag_next_step(output, self.environment_tools))
                 if next_step is not None:
                     output = {**output, "next_step": next_step}
-            if base == NL2SQL_QUERY and isinstance(output, dict):
+            # 確認の項目は、待ちを超えると続きの取得（nl2sql_get_job）で返る。元の nl2sql_query の
+            # 引数で読む（#6030）。
+            nl2sql_query = (
+                (name, call.arguments)
+                if base == NL2SQL_QUERY
+                else nl2sql_query_of_job(
+                    list(runtime_repository.get_run(self.run_id).steps), call.arguments
+                )
+                if base == NL2SQL_GET_JOB
+                else None
+            )
+            if nl2sql_query is not None and isinstance(output, dict):
+                query_name, query_arguments = nl2sql_query
                 # SQL の生成前の確認の項目（#1441）: SQL を作る前に、利用者に 1 問ずつ聞かせる。
                 # 利用者が「確認せずに回答」を選んだ Run（#1903）は、聞かずに skip_clarification で
                 # 呼び直させる。
                 if self.confirmation is not None and self.confirmation.skipped:
-                    next_step = nl2sql_skip_step(output, call.arguments, tool_name=name)
+                    next_step = nl2sql_skip_step(output, query_arguments, tool_name=query_name)
                 else:
                     # 利用者がこの Run で既に答えた内容で答えられるなら、聞き直させない（#2223）。
                     next_step = nl2sql_next_step(
                         output,
-                        call.arguments,
-                        tool_name=name,
+                        query_arguments,
+                        tool_name=query_name,
                         user_answers=agent_confirmation_answers(
                             list(runtime_repository.get_run(self.run_id).steps)
                         )
@@ -2224,7 +2238,7 @@ class _ToolRecorder:
                     call, output, step_id=step_id, adjusted_limits=adjusted_limits
                 )
                 output = self.with_loop_notice(output, step_id)
-            if base in {NL2SQL_QUERY, "nl2sql_get_job"} and isinstance(output, dict):
+            if base in {NL2SQL_QUERY, NL2SQL_GET_JOB} and isinstance(output, dict):
                 references = model_data_references(
                     step_id, output, metadata=runtime_repository.get_run(self.run_id).metadata
                 )

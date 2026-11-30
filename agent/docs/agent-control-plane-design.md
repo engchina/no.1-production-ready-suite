@@ -423,7 +423,9 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
   SDK の function tool の timeout は待つ分を足した値にする。外部の MCP 接続のツールは対象外。
 - **NL2SQL の SQL の生成前の確認（#1441）**: `nl2sql_query` は SQL の生成前の確認（NL2SQL の SQL 生成の画面の回答前の確認と同じ session）で
   要件を確かめ、足りない・明確でない情報があれば SQL を作らずに `status=needs_clarification` と `requirement.question`
-  （質問・候補・理由。表・列は物理名）を 1 つだけ返す。Agent はモデルへの結果に `next_step`（`ask_clarification`。RAG の確認と
+  （質問・候補・理由。表・列は物理名）を 1 つだけ返す。確認はジョブの中で行う（#6030）ので、ツールの中の待ちを超えたときは
+  モデルが呼んだ `nl2sql_get_job` の結果で返る。Agent はその結果を、ジョブを作った `nl2sql_query` の引数（`question`・
+  `profile_id`）で読む（`support_task.nl2sql_query_calls`）。Agent はモデルへの結果に `next_step`（`ask_clarification`。RAG の確認と
   同じ形）を足し、確かめ中の問い（`kind=nl2sql`・`requirement_session_id`・候補）を支援タスクの状態に残す。利用者が答えた次の Run は、
   指示の「データベース（NL2SQL）の確かめ中の問い」に従い `requirement_session_id` と `answer` を付けて呼び直す。確認の要るものが
   無くなり SELECT・FROM が明確になると、NL2SQL が要件を反映してジョブで SQL を作る（確認が要らなければ聞かずに進む）。
@@ -488,10 +490,9 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
   `AGENT_EXTERNAL_RAG_TIMEOUT_SECONDS`（既定 1500 秒。RAG の回答のツール〔`rag_chat`・`rag_search`〕は処理の全体を RAG の回答の上限
   （`RAG_ANSWER_TIMEOUT_SECONDS`、既定 1200 秒・画面で選べる最大も 1200 秒。#5280・#5862）の 1 つの期限で終える〔#5339〕ので、その外側の
   タイムアウト秒の上限と同じ値にする。#1425・#5352）/ `AGENT_EXTERNAL_NL2SQL_TIMEOUT_SECONDS`（既定 600 秒。NL2SQL の
-  `nl2sql_query` / `nl2sql_get_job` は SQL の生成・実行をジョブにし、1 回の呼び出しでは結果を最大 45 秒（`wait_seconds`）だけ待って
-  job_id を返す。`nl2sql_query` は SQL の生成前の確認〔LLM。下書きと回答の後の再検査で最大 2 回。#1441〕を呼び、その分だけ
-  ジョブを待つ秒数を減らす。45 秒と SQL の生成前の確認の 480 秒〔NL2SQL の LLM 1 回 240 秒 × 試行 2 回。#2240〕に、HTTP の往復・
-  ジョブの登録・DB の負荷の余裕 75 秒を足した 600 秒にする〔#1432・#2240〕。続きの `nl2sql_get_job` は 1 回 20 秒まで待つ。
+  `nl2sql_query` / `nl2sql_get_job` は SQL の生成前の確認〔LLM。#1441〕と SQL の生成・実行をジョブにし、1 回の呼び出しでは結果を
+  最大 45 秒（`wait_seconds`）だけ待って job_id を返す〔#6030〕。600 秒は確認を呼び出しの中で行っていたとき〔確認の 480 秒 +
+  45 秒 + 余裕。#1432・#2240〕の値のまま。続きの `nl2sql_get_job` は 1 回 20 秒まで待つ。
   ジョブの完了は `AGENT_NL2SQL_JOB_WAIT_SECONDS` まで待つ。SQL の生成の方式は業務プロファイルの既定の生成方式〔#1524〕で、既定の SQL の生成〔Select AI の 1 回〕と実行は NL2SQL の DB の呼び出しの
   上限〔120 秒〕で打ち切られる。#1430）は接続 `rag` / `nl2sql` の初期値（タイムアウト秒の上限は 1500 秒。SDK の function tool の
   timeout は、接続の timeout〔`nl2sql` はジョブを待つ分を足した値〕の 2 倍）。`backend/.env.example` は両方の値を明示する（#1430）。画面で保存済みの接続はその値のまま（#1425 より前に保存した `rag` の 60 秒は、

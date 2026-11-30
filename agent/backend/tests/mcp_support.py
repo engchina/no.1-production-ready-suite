@@ -206,7 +206,7 @@ class Nl2SqlRecommendProfileIn(_ContractInput):
 
 
 # NL2SQL の MCP の出力の形の版（nl2sql-tools.json の schema_version。#3240）。
-NL2SQL_OUTPUT_SCHEMA_VERSION = 4
+NL2SQL_OUTPUT_SCHEMA_VERSION = 5
 
 
 def nl2sql_requirement(status: str = "applied", **extra: Any) -> dict[str, Any]:
@@ -233,11 +233,12 @@ def nl2sql_needs_clarification(
     item_id: str = "item-period",
     question: str = "SALES のどの日付の列で期間を絞りますか？",
     candidates: list[dict[str, str]] | None = None,
+    job_id: str = "job-clarify",
 ) -> dict[str, Any]:
-    """`nl2sql_query` が SQL を作らずに確認の項目を 1 つ返した結果（#1441）。"""
+    """`nl2sql_query` のジョブが SQL を作らずに確認の項目を返して終わった結果（#1441・#6030）。"""
     return {
         "schema_version": NL2SQL_OUTPUT_SCHEMA_VERSION,
-        "job_id": None,
+        "job_id": job_id,
         "status": "needs_clarification",
         "profile_id": "profile-sales",
         "generated_sql": None,

@@ -218,11 +218,12 @@ function historyPage(url: URL, items: readonly HistoryRecord[], othersVisible: b
   const since = mockSince(url.searchParams.get("since"));
   const executor = url.searchParams.get("executor") ?? "all";
   const filtered = items.filter((item) => {
-    // 停止の行（#3348）は安全性の判定を持たず、完了・ブロックに数えない。
-    const cancelled = item.run_status === "cancelled";
-    if (status === "cancelled" && !cancelled) return false;
-    if (status === "succeeded" && (cancelled || item.safety_is_safe !== true)) return false;
-    if (status === "blocked" && (cancelled || item.safety_is_safe !== false)) return false;
+    // SQL を実行せずに終わった行（停止 #3348・確認待ち・回答不可 #6030）は安全性の判定を持たず、完了・ブロックに
+    // 数えない。
+    const unexecuted = Boolean(item.run_status);
+    if (status === "cancelled" && item.run_status !== "cancelled") return false;
+    if (status === "succeeded" && (unexecuted || item.safety_is_safe !== true)) return false;
+    if (status === "blocked" && (unexecuted || item.safety_is_safe !== false)) return false;
     if (!kindMatches(item, kind)) return false;
     if (since && String(item.created_at) < since) return false;
     if (executor === "mine" && item.executed_by_me === false) return false;
@@ -1105,6 +1106,58 @@ for (const [id, text] of [
     }
   });
 }
+
+/** MCP の SQL の生成前の確認で SQL を作らずに終えた行（#6030。SQL・実行結果・評価を持たない）。 */
+function unexecutedItem(id: string, runStatus: "needs_clarification" | "unanswerable"): HistoryRecord {
+  return {
+    ...cancelledItem(id, {}),
+    question: `合成の質問 ${id}`,
+    created_at: "2026-06-23T11:00:00.000Z",
+    run_status: runStatus,
+    cancellation: null,
+  };
+}
+
+const UNEXECUTED_ITEMS = [
+  unexecutedItem("history-needs-clarification", "needs_clarification"),
+  unexecutedItem("history-unanswerable", "unanswerable"),
+];
+
+test("確認待ち・回答不可の行は一覧と詳細でその状態を出し、評価と SQL を持たない (#6030)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockHistory(page, { items: [...UNEXECUTED_ITEMS, ...historyItems] });
+  await page.goto("/history");
+  await expect(table(page).locator("[data-run-id]")).toHaveCount(5);
+  for (const [id, status, label] of [
+    ["history-needs-clarification", "waiting", "確認待ち"],
+    ["history-unanswerable", "failed", "回答不可"],
+  ] as const) {
+    const item = row(page, id);
+    const badge = item.locator("[data-run-status]:visible");
+    await expect(badge).toHaveAttribute("data-run-status", status);
+    await expect(badge).toHaveText(label);
+    await expect(item).toContainText("未実行");
+    await expect(item).not.toContainText("未評価");
+  }
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath(`history-unexecuted-list-${testInfo.project.name}.png`) });
+  if (process.env.E2E_SCREENSHOT_DIR) {
+    await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/nl2sql-history-unexecuted-list-${testInfo.project.name}.png` });
+  }
+
+  await page.goto("/history?id=history-needs-clarification");
+  const summary = page.getByTestId("history-detail-summary");
+  await expect(summary.locator('[data-run-fact="rows"] dd')).toHaveText("未実行");
+  await expect(summary.locator('[data-run-fact="cancellation"]')).toHaveCount(0);
+  // SQL と結果の節は、SQL を作らなかった理由だけを出す（SQL・実行結果・評価は無い）。
+  const sqlSection = page.getByTestId("history-detail-sql");
+  await expect(sqlSection).toContainText("利用者に確かめる項目が残ったため");
+  await expect(page.getByTestId("history-detail-sql-code")).toHaveCount(0);
+  await expect(page.getByTestId("history-detail-feedback")).toHaveCount(0);
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+  if (process.env.E2E_SCREENSHOT_DIR) {
+    await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/nl2sql-history-unexecuted-detail-${testInfo.project.name}.png`, fullPage: true });
+  }
+});
 
 test("全工程の詳細を五つのタブで確認できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const id = "synthetic-call";

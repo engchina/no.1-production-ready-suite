@@ -53,7 +53,7 @@ metadata:
 - `rag_chat` の結果の `status` が `approved_faq_candidates`（登録済みQ&Aの候補）か、`outcome` が `needs_clarification`（業務ガイドの条件の確認）なら、利用者に選んでもらうか答えてもらってから、同じ `query` と `search_answer_profile_id` で呼び直す（渡す引数は `approved_faq_id`・`skip_approved_faq`・`conditions`・`skip_clarification` の説明のとおり）。候補・選択肢を自分で選ばない。
 - 資料の回答だけでは確定できない現場の値・記録（件数・状態・設定値）は、`nl2sql_query` で確かめてから答える。
 - `nl2sql_query` が `pending` / `running` を返した: `nl2sql_get_job` で続きを取る。
-- `nl2sql_query` が `needs_clarification` を返した: SQL はまだ作っていない。
+- `nl2sql_query` か `nl2sql_get_job` が `needs_clarification` を返した: SQL はまだ作っていない。
   - 利用者がこの質問の中で既に答えている内容（前の確認への答え・質問の言葉）で `requirement.question` に答えられるなら、利用者に聞き直さず、その答えを `answer`（候補に無い答えは `free_text` に利用者の言葉のまま）、`requirement.session_id` を `requirement_session_id` に入れて呼び直す。例: 利用者が「その列が無ければ、無いと伝えて残りだけ出して」と答えていて、問いがその列を尋ねている → `free_text` に「該当の列は無い。その条件を外して集計する」と入れて呼び直す。
   - 答えられないときだけ、`requirement.question` の問いを 1 つだけ利用者に聞き、答えを `answer` に入れて同じく呼び直す。問いを回答の本文だけにして終えない（確認として聞く）。利用者が確認せずに進めると選んだら、`answer` の代わりに `skip_clarification: true` を渡す。
   - 確認の答えを待たずに、別の業務プロファイルや言い換えた `question` で `nl2sql_query` を呼び直して問いを避けない。

@@ -214,19 +214,19 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # host。private IP のことがある）のまま使う。1 台の Compute（#1316）では同じ origin の `/rag`。
     agent_external_rag_public_url: str | None = None
     agent_external_nl2sql_mcp_url: str | None = None
-    # NL2SQL の `nl2sql_query` / `nl2sql_get_job` は SQL の生成・実行をジョブにし、1 回の
-    # 呼び出しでは結果を最大 45 秒（`wait_seconds`）だけ待って、終わらなければ job_id を返す。
-    # `nl2sql_query` は SQL の生成前の確認（OCI Enterprise AI の LLM。下書きと回答の後の
-    # 再検査で最大 2 回。#1441）を呼び、その分だけジョブを待つ秒数を減らす。待ちの上限 45 秒と
-    # SQL の生成前の確認の 480 秒（NL2SQL の LLM 1 回 240 秒 × 試行 2 回。#2240）に、HTTP の往復・
-    # ジョブの登録・DB の負荷の余裕 75 秒を足した 600 秒にする（#1432・#2240）。続きの取得
-    # （`nl2sql_get_job`）は 1 回 20 秒（`tools._JOB_POLL_WAIT_SECONDS`）で、ジョブの完了は
-    # `agent_nl2sql_job_wait_seconds` まで続きを取って待つ（#848 / #1430）。
+    # NL2SQL の `nl2sql_query` / `nl2sql_get_job` は SQL の生成前の確認（OCI Enterprise AI の
+    # LLM。#1441）と SQL の生成・実行をジョブにし、1 回の呼び出しでは結果を最大 45 秒
+    # （`wait_seconds`）だけ待って、終わらなければ job_id を返す（#6030）。600 秒は確認を呼び出しの
+    # 中で行っていたとき（確認の 480 秒 + 待ち 45 秒 + 余裕。#1432・#2240）の値のままで、今の
+    # 呼び出しは待ちの 45 秒と入口の安全チェック・業務プロファイルの選択・ジョブの登録で終わる。
+    # 続きの取得（`nl2sql_get_job`）は 1 回 20 秒（`tools._JOB_POLL_WAIT_SECONDS`）で、ジョブの
+    # 完了は `agent_nl2sql_job_wait_seconds` まで続きを取って待つ（#848 / #1430）。
     agent_external_nl2sql_timeout_seconds: float = 600.0
     # NL2SQL のジョブが pending / running のまま返ったとき、ツールの中で完了を待つ合計の上限
     # （秒。#848）。既定の SQL の生成（Select AI の 1 回）と実行は、それぞれ NL2SQL の DB の
-    # 呼び出しの上限（`NL2SQL_ORACLE_CALL_TIMEOUT_SECONDS`、既定 120 秒）で打ち切られるため、
-    # 300 秒で足りる。
+    # 呼び出しの上限（`NL2SQL_ORACLE_CALL_TIMEOUT_SECONDS`、既定 120 秒）で打ち切られる。ジョブの
+    # 中の確認（#6030）が長いと超えることがあり、そのときは running と job_id をモデルに返し、
+    # モデルが nl2sql_get_job で続きを取る。
     # nl2sql_get_job を wait_seconds 付きで繰り返し呼ぶ。0 なら待たずにそのまま返す。
     agent_nl2sql_job_wait_seconds: float = 300.0
     # MCP の 1 メッセージの再試行の回数（#854）。送信前の失敗（接続できない・接続の timeout）と

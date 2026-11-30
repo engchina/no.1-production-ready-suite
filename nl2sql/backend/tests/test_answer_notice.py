@@ -113,6 +113,8 @@ def _job(status: JobStatus, notice: str | None) -> Any:
         error_code=None,
         error_message=None,
         error_detail=None,
+        requirement_outcome="",
+        requirement_result=None,
         result=result,
     )
 

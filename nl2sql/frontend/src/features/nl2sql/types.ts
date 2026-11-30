@@ -795,8 +795,11 @@ export interface HistoryItem {
   kind?: "chat" | "query" | "mcp" | "evaluation" | null;
   /** チャットの往復の会話の ID（実行の詳細の「会話を開く」に使う。チャットでない実行は意味を持たない。#2343）。 */
   session_id?: string;
-  /** 停止で終わった実行の行（#3348）。空・無しは SQL を実行した行。停止の行は SQL・実行結果・評価を持たない。 */
-  run_status?: "" | "cancelled";
+  /**
+   * SQL を実行せずに終わった行の理由。空・無しは SQL を実行した行。停止（#3348）と、MCP の SQL の生成前の確認で
+   * SQL を作らずに終えた行（確認待ち・回答不可。#6030）は SQL・実行結果・評価を持たない。
+   */
+  run_status?: "" | "cancelled" | "needs_clarification" | "unanswerable";
   /** 取り消した人と入口（停止の行だけ。backend の `HistoryCancellation`。#3348）。 */
   cancellation?: HistoryCancellation | null;
   /**

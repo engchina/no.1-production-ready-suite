@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
+from mcp_job_requirement_support import run_job_requirement
 
 import app.features.nl2sql.ontology_router as ontology_router_module
 from app.features.mcp.tools import MCP_OUTPUT_SCHEMA_VERSION
@@ -2158,7 +2159,10 @@ class _McpJobs:
     """MCP の nl2sql_query が作るジョブを記録し、すぐ完了させる fake の service。"""
 
     def __init__(self) -> None:
+        # SQL を作るジョブ（確認の後の要求）。
         self.started: list[Any] = []
+        # すべてのジョブ（job_id → (SQL を作る要求か None, 確認の結果)。#6030）。
+        self.jobs: dict[str, tuple[Any, Any]] = {}
         # 業務プロファイルの「曖昧な質問の扱い」（#1839）。
         self.clarification_policy = "confirm"
 
@@ -2175,9 +2179,21 @@ class _McpJobs:
     def start_job(self, request: Any, **_kwargs: Any) -> Any:
         from app.features.nl2sql.models import JobCreateData, JobStatus
 
-        self.started.append(request)
+        # worker と同じく、ジョブの中で SQL の生成前の確認を行う（#6030）。
+        decision = run_job_requirement(
+            request,
+            actor_user_uuid=_kwargs.get("actor_user_uuid", ""),
+            actor_is_system_admin=_kwargs.get("actor_is_system_admin", False),
+            profile_assumes=self.clarification_policy == "assume",
+        )
+        if decision is not None:
+            request = decision.job_request
+        if request is not None:
+            self.started.append(request)
+        job_id = f"job-{len(self.jobs) + 1}"
+        self.jobs[job_id] = (request, decision)
         return JobCreateData(
-            job_id=f"job-{len(self.started)}",
+            job_id=job_id,
             status=JobStatus.PENDING,
             created_at="2026-10-11T00:00:00+00:00",
         )
@@ -2193,12 +2209,26 @@ class _McpJobs:
             TimingEnvelope,
         )
 
-        request = self.started[int(job_id.removeprefix("job-")) - 1]
+        request, decision = self.jobs[job_id]
+        requirement = decision.requirement.model_dump(mode="json") if decision is not None else None
+        if request is None:
+            # SQL を作らずに終えたジョブ（確認待ち・回答不可）。
+            return JobData(
+                job_id=job_id,
+                status=JobStatus.DONE,
+                profile_id="sales",
+                created_at="2026-10-11T00:00:00+00:00",
+                requirement_outcome=decision.outcome,
+                requirement_result=requirement,
+                error_code=decision.error_code,
+                error_message=decision.error_message,
+            )
         return JobData(
             job_id=job_id,
             status=JobStatus.DONE,
             profile_id=request.profile_id,
             created_at="2026-10-11T00:00:00+00:00",
+            requirement_result=requirement,
             result=Nl2SqlResult(
                 history_id="history-1",
                 engine=Nl2SqlEngine.SELECT_AI,
@@ -2271,9 +2301,10 @@ def test_mcp_query_asks_one_question_then_generates_after_answer(
 
     is_error, first = _mcp("nl2sql_query", question)
     assert is_error is False, first
-    # 確かめる項目がある間は SQL を作らない（ジョブを作らない）。
+    # 確かめる項目がある間は SQL を作らない（確認はジョブの中で行い、ジョブは確認待ちで終わる。
+    # #6030）。
     assert first["status"] == "needs_clarification"
-    assert first["job_id"] is None
+    assert first["job_id"] == "job-1"
     assert jobs.started == []
     requirement = first["requirement"]
     assert requirement["status"] == "needs_answer"

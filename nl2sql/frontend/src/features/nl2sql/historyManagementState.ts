@@ -122,10 +122,32 @@ export function historyRequestUrl(
   return `/api/nl2sql/history?${params.toString()}`;
 }
 
-/** 行の状態（共通の 7 つのうち NL2SQL が写せる 2 つ）。 */
+/** 行の状態（共通の 7 つのうち NL2SQL が写せるもの）。 */
 export function historyRunStatus(item: HistoryItem): RunStatus {
   if (isCancelledHistory(item)) return "cancelled";
+  // MCP の SQL の生成前の確認で SQL を作らずに終えた行（#6030）。文言は `historyRunStatusLabel`。
+  if (item.run_status === "needs_clarification") return "waiting";
+  if (item.run_status === "unanswerable") return "failed";
   return item.safety_is_safe ? "succeeded" : "blocked";
+}
+
+/** 共通の文言と違う、NL2SQL に固有の状態の文言（確認待ち・回答不可。#6030）。無ければ共通の文言。 */
+export function historyRunStatusLabel(item: Pick<HistoryItem, "run_status">): string | undefined {
+  if (item.run_status === "needs_clarification") return t("history.status.needsClarification");
+  if (item.run_status === "unanswerable") return t("history.status.unanswerable");
+  return undefined;
+}
+
+/** 確認待ち・回答不可の行の詳細に出す、SQL を作らなかった理由（#6030）。ほかの行は null。 */
+export function historyUnexecutedReason(item: Pick<HistoryItem, "run_status">): string | null {
+  if (item.run_status === "needs_clarification") return t("history.detail.needsClarification");
+  if (item.run_status === "unanswerable") return t("history.detail.unanswerable");
+  return null;
+}
+
+/** SQL を実行せずに終わった行か（停止・確認待ち・回答不可。SQL・実行結果・評価を持たない）。 */
+export function isUnexecutedHistory(item: Pick<HistoryItem, "run_status">): boolean {
+  return Boolean(item.run_status);
 }
 
 /** 停止で終わった実行の行か（SQL・実行結果・評価を持たない。#3348）。 */

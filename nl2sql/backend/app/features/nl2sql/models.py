@@ -66,6 +66,10 @@ class JobStatus(StrEnum):
     ERROR = "error"
 
 
+# ジョブの中の SQL の生成前の確認で SQL を作らずに終えた理由（#6030）。空は SQL の生成に進んだ。
+JobRequirementOutcome = Literal["", "needs_clarification", "unanswerable"]
+
+
 class JobStepStatus(StrEnum):
     """非同期ジョブ内の処理段階。"""
 
@@ -1823,6 +1827,28 @@ class JobOrigin:
         )
 
 
+class JobRequirementAnswer(BaseModel):
+    """SQL の生成前の確認の項目への利用者の答え（MCP の `nl2sql_query` の `answer`。#6030）。"""
+
+    item_id: str = Field(min_length=1, max_length=128)
+    selected_candidate_ids: list[str] = Field(default_factory=list, max_length=20)
+    free_text: str = Field(default="", max_length=2000)
+
+
+class JobRequirementStep(BaseModel):
+    """ジョブの中で行う SQL の生成前の確認（MCP の `nl2sql_query`。#1441・#6030）。
+
+    確認（LLM の要件の下書き・答えの反映）は呼び出しの待ち時間（`wait_seconds`）を超えることが
+    あるので、入口はジョブを作ってすぐ待ちに入り、worker が確認してから SQL を作る。確認を終えた
+    ジョブ（`requirement_session_id` を入れた後）はこれを消し、引き継いだ実行は確認し直さない。
+    """
+
+    # 続ける確認の session（空は新しく確かめ始める）。持ち主・範囲は入口が確かめた。
+    session_id: str = Field(default="", max_length=128)
+    answer: JobRequirementAnswer | None = None
+    skip_clarification: bool = False
+
+
 class JobCreateRequest(BaseModel):
     """非同期 NL2SQL job create request."""
 
@@ -1868,6 +1894,8 @@ class JobCreateRequest(BaseModel):
     # 回答前の確認を「確認せずに SQL を生成」で飛ばしたチャットのターン（#1839）。
     # 会話の利用者の側に「確認せずに SQL を生成しました」を残すためだけに使い、生成は変えない。
     requirement_skipped: bool = False
+    # ジョブの中で行う SQL の生成前の確認（MCP の入口だけが入れる。画面の API は消す。#6030）。
+    requirement_step: JobRequirementStep | None = None
     # チャットの質問に添付するファイル（#2517。`POST /api/chat-attachments` の `attachment_id`）。
     # 送信で会話に結び付け、会話の続きの SQL の生成も添付の表・文書を使う。
     attachment_ids: list[str] = Field(default_factory=list, max_length=50)
@@ -2031,6 +2059,10 @@ class JobData(BaseModel):
     requirement_answers: list[RequirementAnswerRecord] = Field(default_factory=list)
     # 回答前の確認を飛ばしたチャットのターン（#1839）。
     requirement_skipped: bool = False
+    # ジョブの中の SQL の生成前の確認で SQL を作らずに終えたときの理由（#6030）。空は SQL の生成に
+    # 進んだジョブ。`requirement_result` は MCP に返す確認の状態（`RequirementOutput` の形）。
+    requirement_outcome: JobRequirementOutcome = ""
+    requirement_result: dict[str, Any] | None = None
     conversation_id: str = ""
     previous_job_id: str | None = None
     generation_only: bool = False
@@ -2118,7 +2150,9 @@ class TraceProgressData(BaseModel):
 
 
 # 実行履歴の行の状態（#3348）。空は SQL を実行した行、`cancelled` は停止で終わったジョブの行。
-HistoryRunStatus = Literal["", "cancelled"]
+# `needs_clarification` / `unanswerable` は SQL の生成前の確認で SQL を作らずに終えたジョブの行
+# （MCP の nl2sql_query。#6030）。どれも SQL・実行結果・安全性の判定を持たない。
+HistoryRunStatus = Literal["", "cancelled", "needs_clarification", "unanswerable"]
 HISTORY_RUN_STATUS_CANCELLED: HistoryRunStatus = "cancelled"
 
 
