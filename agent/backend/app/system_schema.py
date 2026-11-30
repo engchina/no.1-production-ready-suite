@@ -473,7 +473,8 @@ _RUN_FACTS_STATEMENTS_007: tuple[str, ...] = (
     "CREATE INDEX AGENT_RUN_FACTS_RATED_IX ON AGENT_RUN_FACTS (RATED_AT)",
 )
 
-# 未初期化の DB と全再作成で作る、Agent の管理対象の DDL の全体。
+# 資料の選び直しの版の状態（migration 020 が作った表）。#6057 で使わなくなり、migration 021 が消す。
+# 適用済みの migration の文は変えないので、定義だけ残す（正本の DDL には入れない）。
 ANSWER_REVIEW_STATEMENTS: tuple[str, ...] = (
     """CREATE TABLE AGENT_ANSWER_REVIEWS (
             NAMESPACE VARCHAR2(128) NOT NULL, RUN_ID VARCHAR2(128) NOT NULL,
@@ -482,8 +483,8 @@ ANSWER_REVIEW_STATEMENTS: tuple[str, ...] = (
         )""",
 )
 
+# 未初期化の DB と全再作成で作る、Agent の管理対象の DDL の全体。
 DOMAIN_STATEMENTS: tuple[str, ...] = (
-    *ANSWER_REVIEW_STATEMENTS,
     *BASE_STATEMENTS,
     *RUNTIME_STATEMENTS,
     *RUNTIME_ARTIFACT_FILE_STATEMENTS,
@@ -765,6 +766,17 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
             "ALTER TABLE AGENT_RUN_FACTS ADD (FILE_REVIEW_OUTCOME VARCHAR2(32))",
         ),
     ),
+    MigrationArtifact(
+        "20261130_021_retire_answer_reviews",
+        "retire stored document selections and answer revisions",
+        ("DROP TABLE AGENT_ANSWER_REVIEWS CASCADE CONSTRAINTS PURGE",),
+        destructive_note=(
+            "資料を選び直して回答し直した版の状態（AGENT_ANSWER_REVIEWS）を削除します。"
+            "#6057 から、資料を選んだ質問は同じ会話の新しい実行として送り直すので、この表は"
+            "使いません。以前の回答し直した版（回答 2 以降）は画面に出なくなります。実行・評価・"
+            "フィードバックの集計は残ります。版の内容が要るなら、先にテーブルを書き出してください。"
+        ),
+    ),
 )
 
 # ---- manifest -----------------------------------------------------------------
@@ -783,7 +795,6 @@ MANAGED_TABLES: tuple[str, ...] = (
     "AGENT_RUNTIME_APPROVALS",
     "AGENT_RUNTIME_ARTIFACTS",
     "AGENT_RUNTIME_ARTIFACT_FILES",
-    "AGENT_ANSWER_REVIEWS",
     "AGENT_CONTROL_PLANE_ITEMS",
     "AGENT_RUN_FACTS",
 )
@@ -809,6 +820,8 @@ RETIRED_MANAGED_OBJECTS: tuple[tuple[str, str], ...] = (
     # 権限管理の業務ビュー（#750 で使わなくなった）。更新では migration 003 が消す。
     # 全再作成は migration を実行せず記録だけするため、ここにも載せて残さない。
     ("AGENT_ROLE_BUSINESS_VIEWS", "TABLE"),
+    # 資料の選び直しの版の状態（#6057 で使わなくなった）。更新では migration 021 が消す。
+    ("AGENT_ANSWER_REVIEWS", "TABLE"),
 )
 DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}
 # 3 製品共通の認証テーブルと会話の添付の表（#2517）。先に作るが管理対象ではないため、

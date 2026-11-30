@@ -16,7 +16,7 @@ async function useTheme(page: Page, theme: "light" | "dark") {
   }, theme);
 }
 
-import { firstAnswer, limitFileNames, limitSnapshot, nextAnswer, originalHits, reviewQuestion, reviewSnapshots } from "../../../platform/packages/ui/e2e/file-review-scenario";
+import { firstAnswer, limitFileNames, limitSnapshot, originalHits, reviewQuestion } from "../../../platform/packages/ui/e2e/file-review-scenario";
 
 const THREAD_ID = `thread_${"a".repeat(32)}`;
 
@@ -927,76 +927,98 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
-for (const tool of ["rag_chat","rag_search"]) {
-  test(`Agent の ${tool} の回答で資料を選び直す`, {tag:"@responsive"}, async ({page,mockApi},testInfo) => {
-    const name="rag__"+tool, id="run-chat-seed", task="task-a";
-    seedThread(mockApi,{steps:[{id:task,run_id:id,kind:"tool",status:"completed",
-      tool_call:{name,arguments:{query:reviewQuestion}},
-      tool_result:{name,success:true,output:{trace_id:"first",answer:firstAnswer,evidence:originalHits}}}],
-      artifacts:[{id:"first",kind:"answer",name:"回答",content:{text:firstAnswer}}]});
-    const states=reviewSnapshots(id,task);
-    let state=states.initial;
-    await page.route("**/api/runs/"+id+"/feedback**",route=>{
-      const body=route.request().postDataJSON();
-      expect(body.rating).toBe("not_helpful");
-      state=states.unresolved;
-      const run=mockApi.state.runs.find(r=>r.id===id);
-      return route.fulfill({json:{data:{...run,feedback:{...body,user_uuid:"local"}},error_messages:[],warning_messages:[]}});
-    });
-    await page.route("**/api/runs/"+id+"/review",route=>{
-      if(route.request().method()==="POST"){
-        const command=route.request().postDataJSON();
-        expect(command.task).toBe(task);
-        // 「選んだ資料に追加して探す」は、候補の確認を挟まずに回答し直す（#6051）。
-        expect(command).toMatchObject({action:"answer",method:"mix",selected:["doc-a"]});
-        state=states.next;
-      }
-      return route.fulfill({json:{data:state,error_messages:[],warning_messages:[]}});
-    });
-    await page.goto("/chat");
-    await openSeedThread(page);
-    await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
-    await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
-    const sheet=page.getByRole("dialog");
-    // 既定は「選んだ資料だけで回答」（#6051）。
-    await expect(sheet.getByRole("radio",{name:"選んだ資料だけで回答"})).toBeChecked();
-    await sheet.getByRole("radio",{name:"選んだ資料に追加して探す"}).check();
-    const answer=sheet.getByRole("button",{name:"資料を追加して再回答",exact:true});
-    await expect(answer).toBeDisabled();
-    await sheet.getByRole("checkbox",{name:"操作ガイド A.pdf"}).check();
-    const selected=sheet.getByRole("list",{name:"選択した資料"});
-    await expect(selected.getByRole("listitem")).toHaveCount(1);
-    if(process.env.AGENT_E2E_SCREENSHOT_DIR) await page.screenshot({path:process.env.AGENT_E2E_SCREENSHOT_DIR+"/"+tool+"-files-"+testInfo.project.name+".png"});
-    await answer.click();
-    await expect(page.getByText(nextAnswer,{exact:true})).toBeVisible();
-    if(process.env.AGENT_E2E_SCREENSHOT_DIR) await page.screenshot({path:process.env.AGENT_E2E_SCREENSHOT_DIR+"/"+tool+"-answer-"+testInfo.project.name+".png"});
+/** `seedThread` の実行の質問（会話の履歴の名前にもなる）。 */
+const SEED_QUESTION = "契約の更新条件は？";
+
+/** 資料を選ぶ面の状態の応答（backend が、その実行の RAG の検索で AI に渡した資料と RAG の上限を返す）。 */
+async function mockReviewSheet(page: Page, runId: string, citations: unknown[], selectionLimit: number | null = 5) {
+  await page.route("**/api/runs/" + runId + "/review", (route) =>
+    route.fulfill({ json: { data: { citations, selection_limit: selectionLimit }, error_messages: [], warning_messages: [] } }),
+  );
+}
+
+/** RAG を使って答えた実行（回答の下に、評価と「資料を選んで再検索」が出る）。 */
+function seedRagThread(mockApi: MockApi, tools: string[], evidence: unknown[]) {
+  seedThread(mockApi, {
+    steps: tools.map((name, index) => ({
+      id: "task-" + index, run_id: "run-chat-seed", kind: "tool", status: "completed",
+      tool_call: { name, arguments: { query: reviewQuestion } },
+      tool_result: { name, success: true, output: { trace_id: "trace-" + index, answer: firstAnswer, evidence } },
+    })),
+    artifacts: [{ id: "first", kind: "answer", name: "回答", content: { text: firstAnswer } }],
+    feedback: { rating: "not_helpful", reason: null, comment: "", user_uuid: "local" },
   });
 }
 
-test("Agent の RAG の回答の資料の選び直しは、RAG が返した上限まで選べる", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
-  // 上限は RAG の設定の値を backend が状態の応答（selection_limit）で渡す（#5981）。
-  const name = "rag__rag_chat", id = "run-chat-seed", task = "task-a";
-  const { state, citations } = limitSnapshot(id, task, 7);
+for (const tool of ["rag_chat", "rag_search"]) {
+  test(`Agent の ${tool} の回答で資料を選ぶと、同じ質問を送り直す`, { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+    // 送り直しは同じ質問の新しい実行で、検索と回答は通常の実行と同じ。違いは RAG の資料の範囲だけ（#6057）。
+    const id = "run-chat-seed";
+    seedRagThread(mockApi, ["rag__" + tool], originalHits);
+    await mockReviewSheet(page, id, originalHits);
+    const shot = async (label: string) => {
+      if (process.env.AGENT_E2E_SCREENSHOT_DIR) await page.screenshot({ animations: "disabled", path: process.env.AGENT_E2E_SCREENSHOT_DIR + "/agent-chat-file-resend-" + tool + "-" + label + "-" + testInfo.project.name + ".png" });
+    };
+    if (process.env.AGENT_E2E_SCREENSHOT_DIR && testInfo.project.name === "desktop") await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/chat");
+    await openSeedThread(page);
+    await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    // 方法は 2 つで、既定は「選んだ資料だけで回答」。資料を選ぶまで主ボタンは押せない。
+    await expect(sheet.getByRole("radio")).toHaveCount(2);
+    await expect(sheet.getByRole("radio", { name: "選んだ資料だけで回答" })).toBeChecked();
+    await expect(sheet.getByRole("radio", { name: "ほかの資料も探して回答" })).toBeVisible();
+    const answer = sheet.getByRole("button", { name: "選んだ資料で再回答", exact: true });
+    await expect(answer).toBeDisabled();
+    await sheet.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
+    await expect(sheet.getByRole("list", { name: "選択した資料" }).getByRole("listitem")).toHaveCount(1);
+    await expectNoPageHorizontalOverflow(page);
+    await shot("sheet");
+
+    // 押すと面が閉じ、同じ質問が会話の末尾に送り直される。
+    await answer.click();
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => mockApi.lastRequest("POST", "/api/runs")?.body).toMatchObject({
+      goal: SEED_QUESTION,
+      thread_id: THREAD_ID,
+      file_scope: {
+        method: "only",
+        source_run_id: id,
+        selected: [{ document_id: "doc-a", file_name: "操作ガイド A.pdf" }],
+        excluded: [{ document_id: "doc-b", file_name: "一覧 B.txt" }],
+      },
+    });
+    const turns = page.locator('[data-testid^="chat-turn-"]');
+    await expect(turns).toHaveCount(2);
+    await expect(turns.nth(1)).toContainText(SEED_QUESTION);
+    await expect(turns.nth(1).getByTestId("chat-file-scope")).toHaveText("選んだ資料 1 件だけで再検索");
+    // 元の回答はそのまま残る（回答の版にしない）。
+    await expect(turns.nth(0)).toContainText(firstAnswer);
+    await expect(turns.nth(0).getByTestId("chat-file-scope")).toHaveCount(0);
+
+    // 外した資料は会話の全体に効く。入力欄の上の案内から戻せる。
+    const notice = page.getByTestId("chat-excluded-sources");
+    await expect(notice).toContainText("この会話では 1 件の資料を外しています");
+    await expectNoPageHorizontalOverflow(page);
+    await shot("resent");
+    await notice.getByRole("button", { name: "一覧を開く", exact: true }).click();
+    const list = page.getByRole("dialog");
+    await expect(list).toContainText("一覧 B.txt");
+    await list.getByRole("button", { name: "戻す", exact: true }).click();
+    await expect.poll(() => mockApi.lastRequest("POST", `/api/threads/${THREAD_ID}/excluded-documents/restore`)?.body).toEqual({
+      document_ids: ["doc-b"],
+    });
+    await expect(notice).toHaveCount(0);
+  });
+}
+
+test("Agent の RAG の回答の資料は、RAG が返した上限まで選べる", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  // 上限は RAG の設定の値を backend が面の状態（selection_limit）で渡す（#5981）。
+  const id = "run-chat-seed";
+  const { citations } = limitSnapshot(7);
   const names = limitFileNames(7);
-  seedThread(mockApi, {
-    steps: [{ id: task, run_id: id, kind: "tool", status: "completed",
-      tool_call: { name, arguments: { query: reviewQuestion } },
-      tool_result: { name, success: true, output: { trace_id: "first", answer: firstAnswer, evidence: citations } } }],
-    artifacts: [{ id: "first", kind: "answer", name: "回答", content: { text: firstAnswer } }],
-  });
-  await page.route("**/api/runs/" + id + "/feedback**", (route) => {
-    const run = mockApi.state.runs.find((r) => r.id === id);
-    return route.fulfill({ json: { data: { ...run, feedback: { ...route.request().postDataJSON(), user_uuid: "local" } }, error_messages: [], warning_messages: [] } });
-  });
-  const commands: Record<string, unknown>[] = [];
-  await page.route("**/api/runs/" + id + "/review", (route) => {
-    if (route.request().method() === "POST") {
-      commands.push(route.request().postDataJSON());
-      // backend の検証の失敗（422）。
-      return route.fulfill({ status: 422, json: { data: null, error_messages: ["一度に選べる資料は 3 件までです。"], warning_messages: [] } });
-    }
-    return route.fulfill({ json: { data: state, error_messages: [], warning_messages: [] } });
-  });
+  seedRagThread(mockApi, ["rag__rag_chat"], citations);
+  await mockReviewSheet(page, id, citations);
   const shot = async (label: string) => {
     if (process.env.AGENT_E2E_SCREENSHOT_DIR) await page.screenshot({ animations: "disabled", path: process.env.AGENT_E2E_SCREENSHOT_DIR + "/agent-chat-file-review-" + label + "-" + testInfo.project.name + ".png" });
   };
@@ -1004,15 +1026,16 @@ test("Agent の RAG の回答の資料の選び直しは、RAG が返した上�
   if (process.env.AGENT_E2E_SCREENSHOT_DIR && testInfo.project.name === "desktop") await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chat");
   await openSeedThread(page);
-  await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
   await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
   const sheet = page.getByRole("dialog");
   const status = sheet.getByRole("status");
   const notice = sheet.getByTestId("file-review-limit");
   const box = (index: number) => sheet.getByRole("checkbox", { name: names[index], exact: true });
 
-  // 「選んだ資料に追加して探す」も上限まで。達したら選んでいない資料は選べず、理由が見える。
-  await sheet.getByRole("radio", { name: "選んだ資料に追加して探す" }).check();
+  // 「ほかの資料も探して回答」は 0 件でも押せ、選ぶ資料は上限まで。達したら選んでいない資料は選べず、理由が見える。
+  await sheet.getByRole("radio", { name: "ほかの資料も探して回答" }).check();
+  const answer = sheet.getByRole("button", { name: "資料を探して再回答", exact: true });
+  await expect(answer).toBeEnabled();
   for (const index of [0, 1, 2, 3, 4]) await box(index).check();
   await expect(status).toContainText("全 7 件・選択 5 / 5 件");
   await expect(notice).toHaveText("一度に選べる資料は 5 件までです。");
@@ -1022,57 +1045,34 @@ test("Agent の RAG の回答の資料の選び直しは、RAG が返した上�
   await box(5).scrollIntoViewIfNeeded();
   await shot("at-limit");
 
-  // 「別の資料を探す」には掛けない。
-  await sheet.getByRole("radio", { name: "別の資料を探す" }).check();
-  for (const index of [0, 1, 2, 3, 4, 5]) await box(index).check();
-  await expect(status).toContainText("全 7 件・選択 6 件");
-  await expect(notice).toHaveCount(0);
-  await expect(box(6)).toBeEnabled();
-
-  // 方法を戻すと、超えた選択は外さずに主ボタンを止める。
-  const answer = sheet.getByRole("button", { name: "資料を追加して再回答", exact: true });
-  await sheet.getByRole("radio", { name: "選んだ資料に追加して探す" }).check();
-  await expect(notice).toHaveText("一度に選べる資料は 5 件までです。1 件外してください。");
-  await expect(answer).toBeDisabled();
-  await sheet.getByRole("button", { name: names[5] + "を外す", exact: true }).click();
-  await expect(answer).toBeEnabled();
-
-  // backend が 422 を返したら、面を閉じずに理由を出す。
+  // backend が上限の超過（422）を返したら、送った質問を会話に残して理由と「再送信」を出す。
+  await page.route("**/api/runs", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 422, json: { data: null, error_messages: ["一度に選べる資料は 3 件までです。"], warning_messages: [] } })
+      : route.fallback(),
+  );
   await answer.click();
-  await expect(sheet.getByText("一度に選べる資料は 3 件までです。", { exact: true })).toBeVisible();
-  expect(commands).toEqual([
-    { task, action: "answer", revision: 0, method: "mix", selected: ["doc-1", "doc-2", "doc-3", "doc-4", "doc-5"] },
-  ]);
-  await expect(status).toContainText("選択 5 / 5 件");
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByText("一度に選べる資料は 3 件までです。", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "再送信", exact: true })).toBeVisible();
 });
 
-test("同じ質問を使った二つの RAG タスクを選び分ける", async ({ page, mockApi }) => {
+test("複数の RAG の検索を使った回答も、資料は 1 つの一覧で選ぶ", async ({ page, mockApi }) => {
+  // 範囲は新しい実行の RAG の呼び出しのすべてに掛かるので、検索ごとに選び分けない（#6057）。
   const id = "run-chat-seed";
-  const tools = ["rag__rag_chat", "rag__rag_search"];
-  seedThread(mockApi, {
-    steps: tools.map((name, i) => ({
-      id: "task-" + i, run_id: id, kind: "tool", status: "completed",
-      tool_call: { name, arguments: { query: reviewQuestion } },
-      tool_result: { name, success: true, output: { trace_id: "trace-" + i, answer: firstAnswer, evidence: originalHits } },
-    })),
-    artifacts: [{ id: "first", kind: "answer", name: "回答", content: { text: firstAnswer } }],
-  });
-  const { unresolved, pending } = reviewSnapshots(id, "task-1");
-  const second = unresolved.versions[0].sources["task-1"];
-  unresolved.versions[0].sources = { "task-0": { ...second, trace_id: "trace-0" }, "task-1": second };
-  await page.route("**/api/runs/" + id + "/review", (route) => {
-    const submitted = route.request().method() === "POST";
-    if (submitted) expect(route.request().postDataJSON()).toMatchObject({ task: "task-1", action: "discover" });
-    return route.fulfill({ json: { data: submitted ? pending : unresolved, error_messages: [], warning_messages: [] } });
-  });
+  seedRagThread(mockApi, ["rag__rag_chat", "rag__rag_search"], originalHits);
+  await mockReviewSheet(page, id, originalHits);
   await page.goto("/chat");
   await openSeedThread(page);
-  await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
   await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("button", { name: "検索 1（RAG チャット）· " + reviewQuestion })).toBeVisible();
-  await sheet.getByRole("button", { name: "検索 2（RAG 検索）· " + reviewQuestion }).click();
-  await sheet.getByRole("radio", { name: "別の資料を探す" }).check();
-  await sheet.getByRole("button", { name: "候補を探す", exact: true }).click();
-  await expect(sheet.getByRole("checkbox", { name: "確認手順 C.pdf" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "AI に渡した資料" })).toBeVisible();
+  await expect(sheet.getByRole("checkbox")).toHaveCount(2);
+  await sheet.getByRole("radio", { name: "ほかの資料も探して回答" }).check();
+  await sheet.getByRole("checkbox", { name: "一覧 B.txt" }).check();
+  await sheet.getByRole("button", { name: "資料を探して再回答", exact: true }).click();
+  await expect.poll(() => mockApi.lastRequest("POST", "/api/runs")?.body).toMatchObject({
+    file_scope: { method: "mix", selected: [{ document_id: "doc-b" }], excluded: [{ document_id: "doc-a" }] },
+  });
+  await expect(page.getByTestId("chat-file-scope")).toHaveText("1 件を使い、1 件を外して再検索");
 });

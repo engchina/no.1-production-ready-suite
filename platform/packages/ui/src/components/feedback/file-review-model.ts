@@ -13,43 +13,25 @@ export interface ReviewCitation {
   used_in_answer?: boolean;
   cited?: boolean;
 }
-export interface ReviewSource {
-  title: string;
-  trace_id: string;
-  citations: ReviewCitation[];
-  answer: string;
-  notice?: string | null;
-}
-export interface ReviewVersion {
-  id: string;
-  answer: string;
-  notice?: string | null;
-  sources: Record<string, ReviewSource>;
-  rating: AnswerRating | null;
-}
+/** 資料を選ぶ面の状態（#6053・#6057）。 */
 export interface FileReviewState {
-  revision: number;
-  versions: ReviewVersion[];
-  kept: Record<string, string[]>;
-  seen: string[];
+  /** 回答で AI に渡した資料の根拠。 */
+  citations: ReviewCitation[];
+  /** 外している資料（文書 ID → ファイル名）。一覧に出さず、明示的に戻すまで検索に使わない。 */
   excluded: Record<string, string>;
-  pending: Record<string, ReviewSource>;
-  method_tasks?: string[];
   /** 一度に選べる資料の数の上限（RAG の設定。Agent は RAG から読めなかったとき null）。 */
   selection_limit: number | null;
 }
 /**
- * 再検索の方法。only: 選んだ資料だけで回答（既定）/ mix: 選んだ資料に追加して探す（選んだ資料を必ず使い、
- * 範囲を絞らずに探して回答し直す。#6051）/ replace: 別の資料を探す（候補を探して確認する）。
+ * 送り直しの方法。only: 選んだ資料だけで回答（既定。選んだ資料の中だけを探す）/ mix: ほかの資料も探して回答
+ * （選んだ資料を必ず使い、外していない残りからも探す。#6051）。
  */
-export type FileReviewMethod = "only" | "mix" | "replace";
+export type FileReviewMethod = "only" | "mix";
 export interface FileReviewAction {
-  revision: number;
-  task: string;
-  action: "answer" | "discover" | "reset" | "restore" | "back";
+  /** answer: 同じ質問を送り直す / restore: 外した資料（selected）を戻す。 */
+  action: "answer" | "restore";
   selected: string[];
-  /** 方法を選んで行う操作だけに付ける（候補の確認の面からの操作には付けない）。 */
-  method?: FileReviewMethod;
+  method: FileReviewMethod;
 }
 /** 状態が上限を持たないとき（RAG から読めなかった Agent の応答）に使う予備の値。 */
 export const FILE_REVIEW_DEFAULT_SELECTION_LIMIT = 5;
@@ -58,18 +40,10 @@ export function selectionLimit(state: Pick<FileReviewState, "selection_limit"> |
   const limit = state?.selection_limit;
   return typeof limit === "number" && Number.isInteger(limit) && limit >= 1 ? limit : FILE_REVIEW_DEFAULT_SELECTION_LIMIT;
 }
-/**
- * 選んだ資料の数に上限を掛けるか。選んだ資料を回答・次の検索へ持ち越す操作（選んだ資料だけで回答・
- * 選んだ資料に追加して探す・候補の確認）に掛け、「別の資料を探す」には掛けない。
- */
-export function selectionLimited(method: FileReviewMethod | null, pending: boolean) {
-  return pending || method !== "replace";
-}
 export const FILE_REVIEW_JA = {
   "fileReview.question": "この回答で質問は解決しましたか？",
   "fileReview.helpful": "解決した",
   "fileReview.notHelpful": "解決しなかった",
-  "fileReview.unrated": "未評価",
   "fileReview.details": "理由を記録",
   "fileReview.detailsWithAnswer": "理由と修正した回答を記録",
   "fileReview.detailsSaved": "記録済み・変更できます",
@@ -77,17 +51,12 @@ export const FILE_REVIEW_JA = {
   "fileReview.clearDetailsDescription": "この回答に記録した理由・コメント・修正した回答は削除されます。",
   "fileReview.clearDetailsConfirm": "変更する",
   "fileReview.title": "資料を選んで再検索",
-  "fileReview.task": "見直す検索を選ぶ",
   "fileReview.candidates": "回答に使う資料を選ぶ",
   "fileReview.method": "再検索の方法",
   "fileReview.only": "選んだ資料だけで回答",
-  "fileReview.mix": "選んだ資料に追加して探す",
-  "fileReview.replace": "別の資料を探す",
-  "fileReview.replaceNew": "選んだ資料以外を探し直す",
   "fileReview.given": "AI に渡した資料",
   "fileReview.selected": "選択した資料",
   "fileReview.remove": "{name}を外す",
-  "fileReview.found": "候補の資料",
   "fileReview.filename": "資料の名前で絞り込み",
   "fileReview.placeholder": "資料の名前の一部を入力",
   "fileReview.clear": "絞り込みを解除",
@@ -103,32 +72,16 @@ export const FILE_REVIEW_JA = {
   "fileReview.back": "戻る",
   "fileReview.close": "閉じる",
   "fileReview.confirm": "選んだ資料で再回答",
-  "fileReview.confirmMix": "資料を追加して再回答",
-  "fileReview.find": "候補を探す",
-  "fileReview.more": "さらに候補を探す",
-  "fileReview.reset": "この質問を最初から探す",
   "fileReview.manage": "除外した資料（{count} 件）",
   "fileReview.showManage": "除外した資料を表示（{count} 件）",
-  "fileReview.restore": "候補に戻す",
-  "fileReview.selectionCount": "{scope}・選択 {keep} 件",
   "fileReview.selectionCountLimited": "{scope}・選択 {keep} / {limit} 件",
   "fileReview.selectionLimit": "一度に選べる資料は {limit} 件までです。",
-  "fileReview.selectionOver": "一度に選べる資料は {limit} 件までです。{over} 件外してください。",
   "fileReview.exclusionCount": "今回外す {remove} 件・除外の合計 {total} 件",
   "fileReview.exclusionWithHidden": "今回外す {remove} 件（うち非表示 {hidden} 件）・除外の合計 {total} 件",
-  "fileReview.none": "新しい候補はありません。",
+  "fileReview.none": "選べる資料はありません。",
   "fileReview.noMatch": "一致する資料はありません。",
-  "fileReview.version": "回答 {version}",
   "fileReview.loading": "評価と資料の選択を読み込んでいます",
-  "fileReview.discovering": "ほかの候補を検索しています",
-  "fileReview.answering": "選んだ資料で回答を作成しています",
-  "fileReview.answeringMix": "資料を追加で探して回答を作成しています",
   "fileReview.reading": "原文を読み込んでいます",
-  "fileReview.restoring": "除外した資料を候補に戻しています",
-  "fileReview.restarting": "この質問の資料を最初から検索しています",
-  "fileReview.returning": "検索前の選択に戻しています",
-  "fileReview.resetDescription": "この質問の資料の選択と除外をすべて解除し、もう一度検索します。",
-  // 送り直しの形（#6053）。面を閉じて同じ質問を送り直すので、候補を確認する段の言葉を使わない。
   "fileReview.mixOpen": "ほかの資料も探して回答",
   "fileReview.confirmOpen": "資料を探して再回答",
   "fileReview.restoreOne": "戻す",
@@ -156,6 +109,32 @@ export interface FileScopeSummary {
   selected: number;
   /** この送り直しで新しく外した資料の数。 */
   excluded: number;
+}
+/** 検索の範囲に出てくる資料（文書 ID と、画面に出すファイル名）。 */
+export interface FileScopeDocument {
+  document_id: string;
+  file_name: string;
+}
+/**
+ * 面で選んだ資料から、送り直しの検索の範囲を作る: 選んだ資料と、一覧に出ていて選ばなかった資料（外す資料）。
+ * 一覧は回答で AI に渡した資料から、もう外している資料を除いたもの（出た順。同じ資料は 1 つ）。
+ */
+export function fileScopeDocuments(
+  citations: readonly Pick<ReviewCitation, "document_id" | "file_name">[],
+  excluded: Record<string, string>,
+  selected: readonly string[],
+): { selected: FileScopeDocument[]; excluded: FileScopeDocument[] } {
+  const shown = new Map<string, string>();
+  for (const hit of citations) {
+    if (!hit.document_id || Object.hasOwn(excluded, hit.document_id) || shown.has(hit.document_id)) continue;
+    shown.set(hit.document_id, hit.file_name || hit.document_id);
+  }
+  const chosen = new Set(selected);
+  const documents = [...shown].map(([document_id, file_name]) => ({ document_id, file_name }));
+  return {
+    selected: documents.filter((item) => chosen.has(item.document_id)),
+    excluded: documents.filter((item) => !chosen.has(item.document_id)),
+  };
 }
 /** 送り直した質問に付ける検索の範囲の印（「選んだ資料 2 件だけで再検索」など）。 */
 export function fileScopeLabel(t: ReviewText, { method, selected, excluded }: FileScopeSummary) {

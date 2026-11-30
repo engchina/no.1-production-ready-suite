@@ -23,33 +23,3 @@ export const FileScopeContext = createContext<FileScopeActions | null>(null);
 export function useFileScope() {
   return useContext(FileScopeContext);
 }
-
-/** 一覧に出ている資料（文書 ID → ファイル名。出た順）。外している資料は除く。 */
-export function shownDocuments(
-  citations: readonly { document_id: string; file_name?: string | null }[],
-  excluded: Record<string, string>,
-) {
-  const shown = new Map<string, string>();
-  for (const hit of citations) {
-    if (!hit.document_id || Object.hasOwn(excluded, hit.document_id) || shown.has(hit.document_id)) continue;
-    shown.set(hit.document_id, hit.file_name || hit.document_id);
-  }
-  return shown;
-}
-
-/** 面で選んだ資料から、送り直しの検索の範囲を作る（選ばなかった資料は外す）。 */
-export function fileScopeBody(
-  method: "only" | "mix",
-  selected: readonly string[],
-  shown: ReadonlyMap<string, string>,
-  sourceTraceId: string,
-): FileScopeBody {
-  const chosen = new Set(selected);
-  const documents = [...shown].map(([document_id, file_name]) => ({ document_id, file_name }));
-  return {
-    method,
-    selected: documents.filter((item) => chosen.has(item.document_id)),
-    excluded: documents.filter((item) => !chosen.has(item.document_id)),
-    source_trace_id: sourceTraceId,
-  };
-}

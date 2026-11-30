@@ -95,6 +95,16 @@ from app.features.agent.confirmation import (
 )
 from app.features.agent.confirmation import METADATA_KEYS as CONFIRMATION_METADATA_KEYS
 from app.features.agent.data_scope import AgentDataScopes, normalize_data_scopes
+from app.features.agent.file_scope import (
+    FILE_SCOPE_METADATA_KEY,
+    THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY,
+    RunFileScope,
+    RunFileScopeRecord,
+    ScopedDocument,
+    run_file_scope,
+    thread_excluded_documents,
+)
+from app.features.agent.file_scope import documents as scope_documents
 from app.features.agent.guardrails import checked_confirmation_answers, checked_input
 from app.features.agent.output_fields import AgentOutputField, validate_output_fields
 from app.features.agent.report_contract import AnswerPlan, ReportOutputContract
@@ -607,6 +617,8 @@ class RunCreateRequest(BaseModel):
     # 質問に添付するファイル（#2517。`POST /api/chat-attachments` の `attachment_id`）。送信で会話に
     # 結び付け、会話の続きの Run も読める。件数の上限は共通の設定（API が確かめる）。
     attachment_ids: list[str] = Field(default_factory=list, max_length=50)
+    # 資料を選んで送り直す質問の範囲（#6057。同じ会話の回答から選ぶ）。通常の質問は None。
+    file_scope: RunFileScope | None = None
 
     @field_validator("goal")
     @classmethod
@@ -760,6 +772,9 @@ RESERVED_RUN_METADATA_KEYS = frozenset(
         *CONFIRMATION_METADATA_KEYS,
         # Run 全体の実行予算の消費（#2599）。利用者が少ない消費を書いて予算を増やせないようにする。
         RUN_BUDGET_METADATA_KEY,
+        # 資料の範囲（#6057）。`RunCreateRequest.file_scope` と会話で外した資料から作る。
+        FILE_SCOPE_METADATA_KEY,
+        THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY,
     }
 )
 
@@ -850,9 +865,11 @@ class RunState(BaseModel):
     thread_owner_user_uuid: str | None = None
     # 質問に添付したファイル（#2517。名前と種類。添付が期限で消えても発話の表示に残す）。
     attachments: list[ChatAttachmentReference] = Field(default_factory=list)
-    # 回答への評価（#774）。評価していない Run は None。
-    file_review_revision: int = 0
+    # 質問ごとの、資料の送り直しの結果（フィードバックの集計。#6057）。RAG を使った回答の質問の
+    # 最初の実行だけに付く: unrated / resolved / unresolved と、送り直した質問は retried_ を前に
+    # 付けたもの（判定は送り直しを含めた最新の評価）。送り直した実行そのものは None。
     file_review_outcome: str | None = None
+    # 回答への評価（#774）。評価していない Run は None。
     feedback: RunFeedback | None = None
     # 管理者の評価（Agent 管理の権限。だれの回答にも付けられ、本人の評価とは別に残す。#774）。
     admin_review: RunFeedback | None = None
@@ -922,6 +939,10 @@ class ConfirmationOutcome(BaseModel):
 
 class ThreadNotFoundError(LookupError):
     """会話が無い・別の利用者や別の Agent の会話（#768）。"""
+
+
+class FileScopeError(ValueError):
+    """資料を選んで送り直す質問の範囲を、会話に当てられない（#6057）。"""
 
 
 class ThreadKindMismatchError(ThreadNotFoundError):
@@ -1108,6 +1129,8 @@ class ThreadData(BaseModel):
     # 他の利用者の会話を続けた Run だけに付き、画面は質問の吹き出しに送った人を添える。引けない
     # 利用者は空の文字列（画面は「削除済みのユーザー」と出す）。
     sender_display_names: dict[str, str] = Field(default_factory=dict)
+    # 会話で外している資料（#6057。明示的に戻すまで、この会話の実行の RAG の検索に使わない）。
+    excluded_documents: list[ScopedDocument] = Field(default_factory=list)
 
 
 class ThreadView(ThreadData):
@@ -1653,11 +1676,14 @@ class AgentRuntimeRepositoryContract(Protocol):
     def list_runs(self) -> list[RunState]: ...
     def list_run_summaries(self) -> list[RunSummary]: ...
     def list_approval_summaries(self) -> list[ApprovalSummary]: ...
-    def record_review_outcome(
-        self, run_id: str, revision: int, outcome: str, vote: RunFeedback | None
-    ) -> RunState: ...
-    def read_file_review(self, run_id: str) -> str | None: ...
-    def write_file_review(self, run_id: str, revision: int, content: str) -> None: ...
+    def restore_thread_documents(
+        self,
+        thread_id: str,
+        *,
+        user_uuid: str | None,
+        document_ids: Collection[str],
+        all_users: bool = False,
+    ) -> list[ScopedDocument]: ...
     def get_run_for_approval(self, approval_id: str) -> RunState: ...
     def get_run(self, run_id: str) -> RunState: ...
     def list_artifacts(self, run_id: str) -> list[Artifact]: ...
@@ -1860,7 +1886,6 @@ class AgentRuntimeRepository:
         # 成果物のファイルの中身（#5837。(Run, 成果物) → バイト列）。Run の JSON と分けて持ち、
         # snapshot に書かない（memory / file は再起動で消える。Oracle は表に持ち、ここは使わない）。
         self._artifact_files: dict[tuple[str, str], bytes] = {}
-        self._file_reviews: dict[str, str] = {}
         self._approvals: dict[str, ApprovalRequest] = {}
         self._agents: dict[str, AgentProfile] = {
             agent.id: _ensure_versioned(agent) for agent in _builtin_agents()
@@ -2133,44 +2158,6 @@ class AgentRuntimeRepository:
                 for approval in run.approvals
             ]
         return sorted(rows, key=lambda row: row.created_at, reverse=True)
-
-    def _review_path(self, run_id: str) -> Path | None:
-        if self._snapshot_path is None:
-            return None
-        # Run の ID はサーバーが払い出す。保存先のパスに利用者入力を使わない。
-        digest = hashlib.sha256(run_id.encode()).hexdigest()
-        return self._snapshot_path.with_name(self._snapshot_path.name + ".reviews") / digest
-
-    def read_file_review(self, run_id: str) -> str | None:
-        path = self._review_path(run_id)
-        if path is not None:
-            return path.read_text(encoding="utf-8") if path.exists() else None
-        with self._lock:
-            return self._file_reviews.get(run_id)
-
-    def write_file_review(self, run_id: str, revision: int, content: str) -> None:
-        from pr_backend_core.file_review import StaleReview
-
-        def check(current: str | None) -> None:
-            if (json.loads(current)["revision"] if current else 0) != revision:
-                raise StaleReview("資料の選択が更新されました。開き直してください。")
-
-        path = self._review_path(run_id)
-        if path is None:
-            with self._lock:
-                check(self._file_reviews.get(run_id))
-                self._file_reviews[run_id] = content
-            return
-        # ファイル保存でもプロセス間で比較と置換をまとめ、読取には完成した版だけを見せる。
-        import fcntl
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.with_suffix(".lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            check(self.read_file_review(run_id))
-            temporary = path.with_suffix(".new")
-            temporary.write_text(content, encoding="utf-8")
-            temporary.replace(path)
 
     def get_run_for_approval(self, approval_id: str) -> RunState:
         """承認の ID から、その承認を持つ Run を 1 件読む（全 Run を複製しない。#1897）。"""
@@ -2841,6 +2828,7 @@ class AgentRuntimeRepository:
             if _is_draft_thread(thread_runs) != request.draft:
                 raise ThreadKindMismatchError(request.thread_id)
             thread_seq = max(item.thread_seq or 0 for item in thread_runs) + 1
+        file_scope = self._file_scope_locked(request)
         run = RunState(
             id=f"run_{uuid4().hex}",
             goal=request.goal,
@@ -2871,6 +2859,11 @@ class AgentRuntimeRepository:
                     for key, value in deepcopy(extra_metadata or {}).items()
                     if key not in {REPORT_PREVIEWS_METADATA_KEY, REPORT_FIELDS_KEY}
                 },
+                **(
+                    {FILE_SCOPE_METADATA_KEY: file_scope.model_dump(mode="json")}
+                    if file_scope is not None
+                    else {}
+                ),
             },
         )
         if request.thread_id is not None:
@@ -2889,7 +2882,63 @@ class AgentRuntimeRepository:
             "実行を作成しました。",
             {"agent_id": request.agent_id, "runtime_id": BUILTIN_RUNTIME_ID},
         )
+        if file_scope is not None and file_scope.root_run_id is not None:
+            # 送り直した質問として、質問ごとの結果を最初の実行に写す。
+            self._refresh_review_outcome_locked(run)
         return run
+
+    def _file_scope_locked(self, request: RunCreateRequest) -> RunFileScopeRecord | None:
+        """この実行に掛ける資料の範囲（#6057。会話で外した資料と、送り直しの選択）。
+
+        送り直しは、一覧で選ばなかった資料を会話の除外（会話の最初の Run の metadata）に足し、その
+        1 回だけ選んだ資料の範囲を掛ける。通常の質問は、会話で外している資料だけを除く。範囲は
+        送った時点の写しとして Run に残す（後から戻した資料は、次に送る質問から使う）。
+        """
+        scope = request.file_scope
+        if request.thread_id is None:
+            if scope is not None:
+                raise FileScopeError("資料を選んだ回答が見つかりません。")
+            return None
+        thread_runs = self._thread_runs_locked(request.thread_id)
+        excluded = thread_excluded_documents(thread_runs[0].metadata)
+        if scope is None:
+            if not excluded:
+                return None
+            return RunFileScopeRecord.model_validate({"excluded": scope_documents(excluded)})
+        source = next((item for item in thread_runs if item.id == scope.source_run_id), None)
+        if source is None:
+            raise FileScopeError("資料を選んだ回答が見つかりません。")
+        added = {
+            item.document_id: item.file_name or item.document_id
+            for item in scope.excluded
+            if item.document_id not in excluded
+        }
+        chosen = [item for item in scope.selected if item.document_id not in excluded]
+        if scope.method == "only" and not chosen:
+            raise FileScopeError("回答に使う資料を選んでください。")
+        if added:
+            excluded = {**excluded, **added}
+            thread_runs[0].metadata[THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY] = scope_documents(
+                excluded
+            )
+            self._mark_run_changed(thread_runs[0])
+        source_scope = run_file_scope(source.metadata)
+        return RunFileScopeRecord.model_validate(
+            {
+                "method": scope.method,
+                "selected": [
+                    {
+                        "document_id": item.document_id,
+                        "file_name": item.file_name or item.document_id,
+                    }
+                    for item in chosen
+                ],
+                "excluded": scope_documents(excluded),
+                "excluded_count": len(added),
+                "source_run_id": source.id,
+                "root_run_id": (source_scope.root_run_id if source_scope else None) or source.id,
+            }
+        )
 
     def _thread_runs_locked(self, thread_id: str) -> list[RunState]:
         """会話の Run（会話の中の順。#5150）。"""
@@ -3188,6 +3237,10 @@ class AgentRuntimeRepository:
                 owner_user_uuid=_thread_owner(runs),
                 # 「確認をやめる」で外した Run（#1839）は会話に出さない。
                 runs=[run.model_copy(deep=True) for run in runs if not is_withdrawn_run(run)],
+                excluded_documents=[
+                    ScopedDocument.model_validate(item)
+                    for item in scope_documents(thread_excluded_documents(runs[0].metadata))
+                ],
             )
 
     def rename_thread(
@@ -3203,6 +3256,31 @@ class AgentRuntimeRepository:
             self._mark_run_changed(runs[0])
             self._persist_locked()
             return _thread_summary(thread_id, runs, owner_user_uuid=_thread_owner(runs))
+
+    def restore_thread_documents(
+        self,
+        thread_id: str,
+        *,
+        user_uuid: str | None,
+        document_ids: Collection[str],
+        all_users: bool = False,
+    ) -> list[ScopedDocument]:
+        """会話で外した資料を戻し、残りを返す（#6057。会話の名前と同じ持ち主の確かめ）。
+
+        戻した資料は、次に送る質問から検索に使う（送った実行の範囲は変えない）。
+        """
+        with self._lock:
+            runs = self._require_thread_locked(thread_id, user_uuid=user_uuid, all_users=all_users)
+            current = thread_excluded_documents(runs[0].metadata)
+            kept = {key: name for key, name in current.items() if key not in set(document_ids)}
+            if len(kept) != len(current):
+                if kept:
+                    runs[0].metadata[THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY] = scope_documents(kept)
+                else:
+                    runs[0].metadata.pop(THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY, None)
+                self._mark_run_changed(runs[0])
+                self._persist_locked()
+            return [ScopedDocument.model_validate(item) for item in scope_documents(kept)]
 
     def delete_thread(
         self, thread_id: str, *, user_uuid: str | None, all_users: bool = False
@@ -3751,26 +3829,48 @@ class AgentRuntimeRepository:
                 run.admin_review = feedback
             else:
                 run.feedback = feedback
+                self._refresh_review_outcome_locked(run)
             self._mark_run_changed(run)
             self._persist_locked()
             self._record_fact_locked(run)
             return run.model_copy(deep=True)
 
-    def record_review_outcome(
-        self, run_id: str, revision: int, outcome: str, vote: RunFeedback | None
-    ) -> RunState:
-        """最新の判定を Run と集計へ反映する。古い非同期処理からの上書きを防ぐ。"""
-        with self._lock:
-            run = self._require_run(run_id)
-            if revision > run.file_review_revision:
-                run.file_review_revision = revision
-                run.file_review_outcome = outcome
-                if vote and (run.feedback is None or run.feedback.rating != vote.rating):
-                    run.feedback = vote
-                self._mark_run_changed(run)
-                self._persist_locked()
-                self._record_fact_locked(run)
-            return run.model_copy(deep=True)
+    def _refresh_review_outcome_locked(self, run: RunState) -> None:
+        """質問ごとの、資料の送り直しの結果を、質問の最初の実行に写す（#6057）。
+
+        質問は、最初の実行と、その回答から資料を選んで送り直した実行のまとまり。結果は送り直しを
+        含めた最新の評価で決め、送り直した質問は ``retried_`` を前に付ける。RAG を使っていない
+        回答の質問（送り直しの無いもの）には付けない。
+        """
+        from app.features.agent.file_review import source_tasks
+
+        scope = run_file_scope(run.metadata)
+        root = self._runs.get((scope.root_run_id if scope else None) or run.id)
+        if root is None:
+            return
+        resent = [
+            item
+            for item in (self._thread_runs_locked(root.thread_id) if root.thread_id else [])
+            if (item_scope := run_file_scope(item.metadata)) is not None
+            and item_scope.root_run_id == root.id
+        ]
+        if not resent and not source_tasks(root):
+            return
+        rated = next((item.feedback for item in reversed([root, *resent]) if item.feedback), None)
+        outcome = (
+            "unrated"
+            if rated is None
+            else "resolved"
+            if rated.rating == FeedbackRating.HELPFUL
+            else "unresolved"
+        )
+        if resent:
+            outcome = "retried_" + outcome
+        if root.file_review_outcome != outcome:
+            root.file_review_outcome = outcome
+            self._mark_run_changed(root)
+            if root.id != run.id:
+                self._record_fact_locked(root)
 
     def record_builtin_dry_run_steps(self, run_id: str, calls: Sequence[ToolCall]) -> None:
         """評価の Run で実行しなかった（承認が要る）ツールの呼び出しを step に残す（#776）。
@@ -4788,44 +4888,6 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
     # 成果物のファイルの中身（#5837）は `AGENT_RUNTIME_ARTIFACT_FILES` に持つ（書いたらすぐ commit。
     # 別のプロセス（API・dispatcher）も Run・成果物の ID で読む）。Run の行を消すときに一緒に消す
     # （`runtime_checkpoint_store.write_entities`）。
-
-    def read_file_review(self, run_id: str) -> str | None:
-        with self._connect_oracle() as conn, conn.cursor() as cur:
-            cur.execute(
-                "SELECT content FROM agent_answer_reviews WHERE namespace=:ns AND run_id=:id",
-                {"ns": self._oracle_checkpoint_key, "id": run_id},
-            )
-            row = cur.fetchone()
-            return (row[0].read() if hasattr(row[0], "read") else str(row[0])) if row else None
-
-    def write_file_review(self, run_id: str, revision: int, content: str) -> None:
-        import oracledb
-        from pr_backend_core.file_review import StaleReview
-
-        with self._connect_oracle() as conn, conn.cursor() as cur:
-            cur.setinputsizes(content=oracledb.DB_TYPE_CLOB)
-            try:
-                cur.execute(
-                    """
-                    MERGE INTO agent_answer_reviews t USING (SELECT :ns ns, :id id FROM dual) s
-                    ON (t.namespace=s.ns AND t.run_id=s.id)
-                    WHEN MATCHED THEN UPDATE SET t.content=:content, t.revision=:rev+1
-                      WHERE t.revision=:rev
-                    WHEN NOT MATCHED THEN INSERT (namespace,run_id,content,revision)
-                      VALUES (:ns,:id,:content,1) WHERE :rev=0
-                    """,
-                    {
-                        "ns": self._oracle_checkpoint_key,
-                        "id": run_id,
-                        "rev": revision,
-                        "content": content,
-                    },
-                )
-            except oracledb.IntegrityError as exc:
-                raise StaleReview("資料の選択が更新されました。開き直してください。") from exc
-            if cur.rowcount != 1:
-                raise StaleReview("資料の選択が更新されました。開き直してください。")
-            conn.commit()
 
     def _store_artifact_file(self, run_id: str, artifact_id: str, file: ArtifactFile) -> None:
         with self._connect_oracle() as connection, connection.cursor() as cursor:

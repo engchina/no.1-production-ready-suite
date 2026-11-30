@@ -53,7 +53,7 @@ from pr_backend_core.chat_history_window import (
     within_chat_history,
 )
 from pr_backend_core.chat_progress import CHAT_PROGRESS_SSE_HEADERS
-from pr_backend_core.file_review import FileReviewView, ReviewAction
+from pr_backend_core.file_review import FileReviewView, selection_limit_message
 from pr_backend_core.llm_request_params_httpx import asend_dropping_parameters
 from pr_backend_core.logging import safe_exception_fields
 from pr_backend_core.observability.trace_bodies import BodyPage
@@ -234,6 +234,7 @@ from app.features.agent.feedback import (
     FeedbackReport,
     build_feedback_report,
 )
+from app.features.agent.file_scope import ScopedDocument
 from app.features.agent.guardrails import GuardrailBlockedError, checked_input
 from app.features.agent.mcp_url import (
     mask_url_credentials,
@@ -280,6 +281,7 @@ from app.features.agent.runtime import (
     ConfirmationOutcome,
     FeedbackRating,
     FeedbackReason,
+    FileScopeError,
     RunCancellationView,
     RunCreateRequest,
     RunEvent,
@@ -2073,6 +2075,8 @@ async def create_run(
             _may_continue_thread, request, run_request.thread_id
         ):
             _raise_others_content_forbidden()
+        if run_request.file_scope is not None:
+            await _check_file_scope(request, run_request)
         # 添付（#2517）は Run を作る前に確かめ（見えない添付は 404・別の会話の添付は 409）、会話が
         # 決まった後に会話へ結び付ける（新しい会話の ID は Run を作るときに決まる）。
         attachments: list[ChatAttachmentReference] = []
@@ -2131,6 +2135,8 @@ async def create_run(
         ) from exc
     except ThreadNotFoundError as exc:
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
+    except FileScopeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=AGENT_NOT_FOUND_MESSAGE) from exc
     except ValidationError:
@@ -2154,6 +2160,27 @@ async def create_run(
                 "reason": str(exc),
             },
         ) from exc
+
+
+async def _check_file_scope(request: Request, run_request: RunCreateRequest) -> None:
+    """資料を選んで送り直す質問（#6057）の、選んだ資料の数を RAG の上限で確かめる。
+
+    上限は RAG の設定 1 つ（Agent は自分の設定を持たない）。資料を選んだ元の回答を読める利用者として
+    RAG から読み、読めないまま選んだ資料を検索へ持ち越さない（RAG に届かないので、検索も失敗する）。
+    元の回答が同じ会話のものかは、Run を作るときに保存先が確かめる。
+    """
+    from app.features.agent.file_review import selection_limit
+
+    scope = run_request.file_scope
+    if scope is None or not scope.selected:
+        return
+    source = _readable_run(request, scope.source_run_id)
+    viewer = _run_creator_user_uuid(request) or ""
+    limit = await run_in_threadpool(selection_limit, source, viewer)
+    if limit is None:
+        raise HTTPException(status_code=502, detail="資料の再検索に失敗しました。")
+    if len(scope.selected) > limit:
+        raise HTTPException(status_code=422, detail=selection_limit_message(limit))
 
 
 _threads_paging = offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100)
@@ -2253,6 +2280,7 @@ async def get_thread(thread_id: str, request: Request) -> ApiResponse[ThreadView
             thread_id=thread.thread_id,
             agent_id=thread.agent_id,
             runs=views,
+            excluded_documents=thread.excluded_documents,
             owner_user_uuid=owner,
             owned=owner == viewer,
             actor_display_name=names.get(owner or "", "") if all_users else "",
@@ -2362,7 +2390,6 @@ async def get_file_review(
 async def get_file_review_original(
     run_id: str,
     request: Request,
-    task: str = Query(min_length=1, max_length=128),
     document_id: str = Query(min_length=1, max_length=128),
     _: None = Depends(require_viewer),
 ) -> ApiResponse[dict[str, str]]:
@@ -2372,24 +2399,46 @@ async def get_file_review_original(
     viewer = _run_creator_user_uuid(request)
     if not viewer:
         raise HTTPException(401, "ログインしてください。")
-    return ApiResponse(data=await original_passages(run, viewer, task, document_id))
+    return ApiResponse(data=await original_passages(run, viewer, document_id))
 
 
-@router.post("/runs/{run_id}/review", response_model=ApiResponse[FileReviewView])
-async def update_file_review(
-    run_id: str, request: Request, action: ReviewAction, _: None = Depends(require_operator)
-) -> ApiResponse[FileReviewView]:
-    from app.features.agent.file_review import change_review
+class ThreadDocumentsRestoreRequest(BaseModel):
+    """会話で外した資料のうち、戻すもの（#6057）。"""
 
-    run = _readable_run(request, run_id)
-    if not _run_content_addable_by(request, run):
-        _raise_others_content_forbidden()
-    if run.status != RunStatus.COMPLETED:
-        raise HTTPException(409, "回答の生成が完了していません。")
-    viewer = _run_creator_user_uuid(request)
-    if not viewer:
-        raise HTTPException(401, "ログインしてください。")
-    return ApiResponse(data=await change_review(run, viewer, action))
+    document_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
+        min_length=1, max_length=10000
+    )
+
+
+@router.post(
+    "/threads/{thread_id}/excluded-documents/restore",
+    response_model=ApiResponse[list[ScopedDocument]],
+)
+async def restore_thread_documents(
+    thread_id: str, restore: ThreadDocumentsRestoreRequest, request: Request
+) -> ApiResponse[list[ScopedDocument]]:
+    """会話で外した資料を戻し、残りを返す（#6057）。会話の持ち主だけ（名前の変更と同じ）。
+
+    戻した資料は、次に送る質問から RAG の検索に使う。
+    """
+    user_uuid = _run_creator_user_uuid(request)
+    all_users = _sees_all_users(request)
+    try:
+        thread = await run_in_threadpool(
+            runtime_repository.get_thread, thread_id, user_uuid=user_uuid, all_users=all_users
+        )
+        _require_agent_access(request, thread.agent_id)
+        if not can_add_user_content(_request_principal(request), thread.owner_user_uuid):
+            _raise_others_content_forbidden()
+        remaining = await run_in_threadpool(
+            runtime_repository.restore_thread_documents,
+            thread_id,
+            user_uuid=user_uuid,
+            document_ids=restore.document_ids,
+        )
+    except ThreadNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
+    return ApiResponse(data=remaining)
 
 
 @router.put("/runs/{run_id}/feedback", response_model=ApiResponse[RunState])
@@ -2397,14 +2446,14 @@ async def put_run_feedback(
     run_id: str,
     feedback: RunFeedbackRequest,
     request: Request,
-    version_id: str | None = Query(default=None, max_length=128),
     _: None = Depends(require_operator),
 ) -> ApiResponse[RunState]:
     """チャットの回答への評価（#774）。
 
     Run の持ち主（会話の持ち主。会話の無い Run は実行した利用者）が付け、付け直すと上書きする。
     評価した利用者を `feedback.user_uuid` に残す。system_admin は他の利用者の Run を読めるが、評価は
-    付けられない（403。#3244）。ほかの利用者の Run は 404。
+    付けられない（403。#3244）。ほかの利用者の Run は 404。RAG を使った回答は、評価だけを先に
+    保存し、理由は後から足せる（資料を選んで送り直す面と同じ場所で評価する。#6057）。
     """
     run = _readable_run(request, run_id)
     if not _run_content_addable_by(request, run):
@@ -2412,19 +2461,9 @@ async def put_run_feedback(
     user_uuid = _run_creator_user_uuid(request)
     if user_uuid is None:
         raise HTTPException(status_code=401, detail="ログインしてください。")
-    from app.features.agent.file_review import rate_version, source_tasks
+    from app.features.agent.file_review import source_tasks
 
-    if source_tasks(run) and run.status == RunStatus.COMPLETED:
-        updated = await rate_version(
-            run,
-            user_uuid,
-            version_id or run.id,
-            RunFeedback(rating=feedback.rating, user_uuid=user_uuid),
-        )
-        return ApiResponse(data=delivered_run(updated))
-    elif version_id:
-        raise HTTPException(404, "回答の版が見つかりません。")
-    elif feedback.rating == "not_helpful" and feedback.reason is None:
+    if feedback.rating == "not_helpful" and feedback.reason is None and not source_tasks(run):
         raise HTTPException(422, "解決しなかった理由を選んでください。")
     try:
         updated = await run_in_threadpool(

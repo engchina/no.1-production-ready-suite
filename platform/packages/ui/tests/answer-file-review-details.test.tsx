@@ -14,15 +14,7 @@ import {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const t = (key: keyof typeof FILE_REVIEW_JA) => FILE_REVIEW_JA[key];
-const state = (rating: "helpful" | "not_helpful"): FileReviewState => ({
-  revision: 0,
-  versions: [{ id: "answer-1", answer: "合成の回答", sources: {}, rating }],
-  kept: {},
-  seen: [],
-  excluded: {},
-  pending: {},
-  selection_limit: 5,
-});
+const state: FileReviewState = { citations: [], excluded: {}, selection_limit: 5 };
 
 let host: HTMLDivElement;
 let root: Root;
@@ -39,13 +31,9 @@ afterEach(() => {
 });
 
 const vote = vi.fn(async () => undefined);
-const load = vi.fn(async (rating: "helpful" | "not_helpful") => state(rating));
+const load = vi.fn(async () => state);
 
-async function render(
-  rating: "helpful" | "not_helpful",
-  save = vi.fn(async () => undefined),
-  loadOnMount?: boolean,
-) {
+async function render(rating: "helpful" | "not_helpful", save = vi.fn(async () => undefined)) {
   vote.mockClear();
   load.mockClear();
   const details: AnswerFileReviewDetails = {
@@ -67,13 +55,10 @@ async function render(
           rootId="answer-1"
           t={t}
           initialRating={rating}
-          load={() => load(rating)}
-          loadOnMount={loadOnMount}
-          change={async () => state(rating)}
+          load={load}
+          change={async () => state}
           vote={vote}
           details={details}
-          onHistory={() => undefined}
-          renderVersion={() => null}
         />
       </ConfirmProvider>,
     ),
@@ -116,13 +101,8 @@ describe("AnswerFileReview の評価と、その後の操作（#5906）", () => 
     expect(vote).not.toHaveBeenCalled();
   });
 
-  it("mount のときに以前の版を読む（既定）", async () => {
+  it("資料を選ぶ面を開くまで、面の状態を読まない（#5938）", async () => {
     await render("not_helpful");
-    expect(load).toHaveBeenCalledTimes(1);
-  });
-
-  it("loadOnMount が false なら、資料を選び直す面を開くまで読まない（#5938）", async () => {
-    await render("not_helpful", undefined, false);
     expect(load).not.toHaveBeenCalled();
     // 読み込み中の骨組みではなく、評価のボタンをすぐ出す。
     expect(button(FILE_REVIEW_JA["fileReview.notHelpful"])).toBeDefined();
@@ -130,7 +110,7 @@ describe("AnswerFileReview の評価と、その後の操作（#5906）", () => 
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it("理由と修正した回答を、その版の ID で保存し、記録済みを出す", async () => {
+  it("理由と修正した回答を、その回答の ID で保存し、記録済みを出す", async () => {
     const save = await render("not_helpful");
     await click(DETAILS);
     expect(button("フィードバックを保存")?.disabled).toBe(true);

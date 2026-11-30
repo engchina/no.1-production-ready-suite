@@ -1,4 +1,4 @@
-import { AnswerFileReview, type FileReviewState, type ReviewCitation } from "@production-ready/ui";
+import { AnswerFileReview, fileScopeDocuments, type FileReviewState, type ReviewCitation } from "@production-ready/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -12,7 +12,7 @@ import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadState
 import { useCurrentFeedback, useSubmitFeedback } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 import { FEEDBACK_ANSWER_REASONS, FEEDBACK_REASON_LABEL_KEYS } from "./FeedbackClient.logic";
-import { fileScopeBody, shownDocuments, useFileScope } from "./file-scope";
+import { useFileScope } from "./file-scope";
 
 /** 面で一度に選べる資料の数の上限（RAG の設定。#5981）。回答ごとに読まず、画面で 1 回だけ読む。 */
 const FILE_SCOPE_LIMITS = ["file-scope-limits"] as const;
@@ -59,21 +59,8 @@ export function FeedbackControls({
   // 面の状態は画面で組み立てる（#6053）: 一覧はこの回答で AI に渡した資料、外している資料は画面（会話・検索）の
   // もの。検索と回答は面の中で行わず、同じ質問の送り直しとして画面に任せる。
   const reviewState = (excluded: Record<string, string>, selectionLimit: number): FileReviewState => ({
-    revision: 0,
-    versions: [
-      {
-        id: traceId,
-        answer: "",
-        sources: {
-          question: { title: question, trace_id: traceId, answer: "", citations: citations as ReviewCitation[] },
-        },
-        rating: current.data?.find((item) => item.target_type === "answer")?.rating ?? null,
-      },
-    ],
-    kept: {},
-    seen: [],
+    citations: citations as ReviewCitation[],
     excluded,
-    pending: {},
     selection_limit: selectionLimit,
   });
   const selectionLimit = async () =>
@@ -98,16 +85,11 @@ export function FeedbackControls({
       <AnswerFileReview
         key={traceId}
         rootId={traceId}
-        // 回答の版は持たない（送り直した回答は、会話の末尾の新しい回答になる）。
-        onHistory={noHistory}
-        renderVersion={noVersion}
-        resend
         t={t}
         readOnly={readOnly}
         disabled={current.isError}
         loadingRating={!readOnly && current.isLoading}
         load={load}
-        loadOnMount={false}
         initialRating={current.data?.find((item) => item.target_type === "answer")?.rating}
         change={async (action) => {
           if (!fileScope) throw new Error(t("fileReview.error"));
@@ -115,15 +97,12 @@ export function FeedbackControls({
             return reviewState(await fileScope.restore(action.selected), await selectionLimit());
           }
           // 面は閉じている。同じ質問を、選んだ資料の範囲で送り直す（選ばなかった資料は外す）。
-          fileScope.resend(
-            question,
-            fileScopeBody(
-              action.method === "mix" ? "mix" : "only",
-              action.selected,
-              shownDocuments(citations, fileScope.excluded),
-              traceId,
-            ),
-          );
+          fileScope.resend(question, {
+            method: action.method,
+            ...fileScopeDocuments(citations, fileScope.excluded, action.selected),
+            // 資料を選んだ元の回答。送り直しの回答の記録を、元の質問の回答へ結び付ける（#6058）。
+            source_trace_id: traceId,
+          });
           return reviewState(fileScope.excluded, await selectionLimit());
         }}
         vote={async (id, rating) => {
@@ -191,9 +170,6 @@ export function FeedbackControls({
     </>
   );
 }
-
-const noHistory = () => undefined;
-const noVersion = () => null;
 
 export function buildFeedbackContentSnapshot(
   question: string,
