@@ -5138,6 +5138,9 @@ class OracleClient:
             clarification=message.clarification,
             answer_notice=message.answer_notice,
             attachments=message.attachments,
+            # 送り直した質問の検索の範囲の印（#6053）。渡し忘れると file_scope_json が
+            # 常に NULL になる。
+            file_scope=message.file_scope,
         )
 
         def operation(connection: OracleConnectionProtocol) -> StoredMessage:
