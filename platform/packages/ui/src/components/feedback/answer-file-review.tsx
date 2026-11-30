@@ -108,7 +108,8 @@ export function AnswerFileReview({
   const busy = activity !== null;
   const [open, setOpen] = useState(false);
   const [task, setTask] = useState("");
-  const [mode, setMode] = useState<Mode | null>(null);
+  // 既定の方法は「選んだ資料に追加して探す」（#6051）。面を開くたびに既定へ戻す。
+  const [mode, setMode] = useState<Mode>("mix");
   const [checked, setChecked] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [preview, setPreview] = useState("");
@@ -183,7 +184,7 @@ export function AnswerFileReview({
     setPreview("");
     setManage(false);
     setReset(false);
-    setMode(null);
+    setMode("mix");
     const available = files((s.pending[key] ?? s.versions.at(-1)?.sources[key])?.citations ?? []);
     setChecked(
       (s.kept[key] ?? []).filter((id) => !Object.hasOwn(s.excluded, id) && available.some((f) => f.id === id)),
@@ -282,7 +283,7 @@ export function AnswerFileReview({
     if (!state) return;
     void operation(kind, async () => {
       // 方法を選んで行う操作だけに方法を付ける（候補の確認の面は方法を選ばない）。
-      const method = (action === "answer" || action === "discover") && !pending && mode ? mode : undefined;
+      const method = (action === "answer" || action === "discover") && !pending ? mode : undefined;
       const s = await change({ task, action, selected, revision: state.revision, ...(method ? { method } : {}) });
       if (!active.current) return;
       setState(s);
@@ -352,9 +353,14 @@ export function AnswerFileReview({
             ? t("fileReview.candidates")
             : t("fileReview.title");
   // 主ボタンは、行う操作（回答し直す / 候補を探す）だけで名前とアイコンを決める（チェックの有無で変えない。#5921）。
-  const answering = pending || mode === "only";
-  const actionTitle = t(answering ? "fileReview.confirm" : "fileReview.find");
-  const processing = activity && activity !== "vote" && activity !== "details" ? t(progressLabels[activity]) : null;
+  // 候補を探すのは「別の資料を探す」だけ。「選んだ資料に追加して探す」は、選んだ資料を必ず使い、範囲を
+  // 絞らずに探して、候補の確認を挟まずに回答し直す（#6051）。
+  const answering = pending || mode !== "replace";
+  const mixing = !pending && mode === "mix";
+  const actionTitle = t(mixing ? "fileReview.confirmMix" : answering ? "fileReview.confirm" : "fileReview.find");
+  const processing = activity && activity !== "vote" && activity !== "details"
+    ? t(activity === "answer" && mixing ? "fileReview.answeringMix" : progressLabels[activity])
+    : null;
   const replaceBody = activity === "open" || activity === "reset" || activity === "answer" ||
     activity === "discover" || activity === "original" || (activity === "more" && !groups.length) || (activity === "reload" && !state);
   const initialLoading = !open && (loadingRating || (loadingHistory && !state?.versions.length));
@@ -527,11 +533,9 @@ export function AnswerFileReview({
                     <Button
                       icon={answering ? MessageSquareText : Search}
                       loading={activity === "discover" || activity === "answer"}
-                      disabled={
-                        busy || overLimit || (!pending && !mode) || (!checked.length && (pending || mode !== "replace"))
-                      }
+                      disabled={busy || overLimit || (!checked.length && answering)}
                       aria-describedby={overLimit ? selectionId + "-limit" : undefined}
-                      onClick={() => submit(pending || mode === "only" ? "answer" : "discover")}
+                      onClick={() => submit(answering ? "answer" : "discover")}
                     >
                       {actionTitle}
                     </Button>
@@ -645,10 +649,9 @@ export function AnswerFileReview({
                             checked={selected}
                             disabled={busy || blocked}
                             aria-describedby={blocked ? selectionId + "-limit" : undefined}
-                            onChange={() => {
-                              setChecked((old) => (selected ? old.filter((id) => id !== f.id) : [...old, f.id]));
-                              if (!mode && !pending) setMode("mix");
-                            }}
+                            onChange={() =>
+                              setChecked((old) => (selected ? old.filter((id) => id !== f.id) : [...old, f.id]))
+                            }
                           />
                           <span className="break-all">{f.name}</span>
                         </label>

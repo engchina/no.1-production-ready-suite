@@ -1971,6 +1971,7 @@ async def _run_with_progress(
     materialize_images: bool = True,
     flow: AnswerFlow = BASIC_FLOW,
     wiki_handoff: Any = None,
+    oracle: SavingOracle | None = None,
 ) -> tuple[Any, list[tuple[str, str]], list[str], SavingOracle]:
     """同じ stub の依存で pipeline を 1 回実行し、工程の開始・終了の列と LLM の schema を返す。"""
     import rag_engine.adapters.oci as engine_oci
@@ -1984,7 +1985,7 @@ async def _run_with_progress(
         return _fake_llm(system, prompt, settings, schema, **options)
 
     monkeypatch.setattr(engine_oci, "parse_text_response", record_llm)
-    oracle = SavingOracle()
+    oracle = oracle or SavingOracle()
     pipeline = pipeline_module.RagPipeline(
         settings=Settings(),
         oracle=oracle,  # type: ignore[arg-type]

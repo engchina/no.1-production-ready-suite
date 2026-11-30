@@ -284,6 +284,14 @@ class SearchRequest(BaseModel):
             "回答を作る検索だけ。"
         ),
     )
+    required_document_ids: list[str] = Field(
+        default_factory=list,
+        max_length=50,
+        description=(
+            "必ず根拠に渡す文書(資料の再検索の「選んだ資料に追加して探す」。#6051)。検索の範囲は"
+            "絞らない。この文書に絞った同じ検索の根拠を、通常の検索の根拠に足す。"
+        ),
+    )
     model_id: str | None = Field(
         default=None,
         max_length=256,

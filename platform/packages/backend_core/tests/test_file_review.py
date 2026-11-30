@@ -34,8 +34,14 @@ async def compose(sources: dict[str, ReviewSource]) -> str:
 
 
 async def retrieve(
-    task: str, include: list[str], exclude: list[str], generate: bool
+    task: str, include: list[str], exclude: list[str], generate: bool, required: list[str]
 ) -> ReviewSource:
+    if required:
+        # 範囲は絞らない検索: 必ず渡す資料と、除外していない新しい資料。
+        assert generate and not include
+        assert not (set(required) & set(exclude))
+        fresh = [key for key in "ABCDE" if key not in exclude and key not in required]
+        return source([*required, *fresh[:1]])
     if generate:
         assert include
         assert not (set(include) & set(exclude))
@@ -138,7 +144,7 @@ async def test_back_undoes_only_last_discovery_and_can_answer_from_previous_file
 @pytest.mark.anyio
 async def test_back_with_no_new_candidates_uses_no_retrieval_and_preserves_other_task() -> None:
     async def empty(
-        task: str, include: list[str], exclude: list[str], generate: bool
+        task: str, include: list[str], exclude: list[str], generate: bool, required: list[str]
     ) -> ReviewSource:
         return source([])
 
@@ -172,7 +178,7 @@ def limited(state: FileReview, action: str, selected: str, method: str | None) -
 
 @pytest.mark.parametrize(
     ("action", "method"),
-    [("answer", "only"), ("discover", "mix"), ("answer", None), ("discover", None)],
+    [("answer", "only"), ("answer", "mix"), ("answer", None), ("discover", None)],
     ids=["only", "mix", "candidates-answer", "candidates-more"],
 )
 @pytest.mark.anyio
@@ -198,6 +204,34 @@ async def test_selection_over_the_limit_is_rejected(action: str, method: str | N
         selection_limit=3,
     )
     assert accepted.kept["a"] == ["A", "B", "C"]
+
+
+@pytest.mark.anyio
+async def test_mix_answers_at_once_with_selected_and_new_documents() -> None:
+    """「選んだ資料に追加して探す」は候補の確認を挟まずに回答する（#6051）。
+
+    選んだ資料は必ず根拠に渡し、選ばなかった資料は除外し、範囲は絞らないので新しい資料も使う。
+    """
+    first = initial(a="AB")
+    answered = await advance_review(
+        first, limited(first, "answer", "A", "mix"), first.document_ids(), retrieve, compose
+    )
+    assert len(answered.versions) == 2 and not answered.pending
+    assert list(answered.versions[-1].sources["a"].documents()) == ["A", "C"]
+    assert answered.excluded == {"B": "B"}
+    assert answered.kept == {"a": ["A"]}
+    assert "C" in answered.seen
+    assert first.excluded == {} and len(first.versions) == 1
+
+    async def leaking(
+        task: str, include: list[str], exclude: list[str], generate: bool, required: list[str]
+    ) -> ReviewSource:
+        return source("AB")
+
+    with pytest.raises(ValueError, match="除外した資料の根拠が返されました。"):
+        await advance_review(
+            first, limited(first, "answer", "A", "mix"), first.document_ids(), leaking, compose
+        )
 
 
 @pytest.mark.anyio

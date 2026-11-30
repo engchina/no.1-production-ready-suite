@@ -42,6 +42,7 @@ class _ContractInput(BaseModel):
 class _FileSelection(_ContractInput):
     include: list[str] = Field(default_factory=list)
     exclude: list[str] = Field(default_factory=list)
+    required: list[str] = Field(default_factory=list)
     candidates_only: bool = False
 
 

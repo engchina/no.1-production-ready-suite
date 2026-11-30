@@ -836,19 +836,50 @@ class RagPipeline:
         handoff: WikiHandoffOptions = (
             {"wiki_handoff": self._wiki_handoff} if self._wiki_handoff else {}
         )
-        engine = AnswerEngine(
-            self._settings,
-            oracle=self._oracle,
-            genai=self._genai,
-            runtime_knowledge_payload=self._settings.rag_runtime_knowledge or None,
-            answer_model_id=self._answer_model_id,
-            scope=effective_scope,
-            attachment_chunks=attachment_chunks,
-            **handoff,
-            degraded=degraded,
-            materialize_images=self._materialize_images,
-            expand=self._flow == EXPANDED_FLOW,
-        )
+
+        def answer_engine(
+            attachments: Sequence[RetrievedChunk], selected: Sequence[RetrievedChunk] = ()
+        ) -> AnswerEngine:
+            return AnswerEngine(
+                self._settings,
+                oracle=self._oracle,
+                genai=self._genai,
+                runtime_knowledge_payload=self._settings.rag_runtime_knowledge or None,
+                answer_model_id=self._answer_model_id,
+                scope=effective_scope,
+                attachment_chunks=attachments,
+                selected_chunks=selected,
+                **handoff,
+                degraded=degraded,
+                materialize_images=self._materialize_images,
+                expand=self._flow == EXPANDED_FLOW,
+            )
+
+        async def answer() -> AnswerOutcome:
+            selected: Sequence[RetrievedChunk] = ()
+            if required := set(request.required_document_ids):
+                # 必ず根拠に渡す文書（資料の再検索の「選んだ資料に追加して探す」。#6051）。
+                # その文書に絞った同じ検索（回答は作らない）を先に流し、根拠を本体の検索の根拠に
+                # 足す（足す場所は Wiki の選んだ原文と同じ）。工程の知らせは本体の検索だけが出す。
+                # ponytail: 直列に流す。遅ければ Wiki の経路と同じく本体の検索と並行にする。
+                found = await answer_engine(
+                    [chunk for chunk in attachment_chunks if chunk.document_id in required]
+                ).run(
+                    request.model_copy(
+                        update={
+                            "filters": {
+                                **request.filters,
+                                "include_document_ids": json.dumps(sorted(required)),
+                            },
+                            "required_document_ids": [],
+                            "generate_answer": False,
+                        }
+                    )
+                )
+                selected = found.citations
+            return await answer_engine(attachment_chunks, selected).run(
+                request, step_callback=emit_step if progress_callback is not None else None
+            )
 
         async def emit_step(
             name: str, outcome: str, elapsed: float, record: Mapping[str, Any]
@@ -880,9 +911,7 @@ class RagPipeline:
             outcome = await _observe_stage(
                 trace_id,
                 "answer" if request.generate_answer else EVIDENCE_STAGE,
-                engine.run(
-                    request, step_callback=emit_step if progress_callback is not None else None
-                ),
+                answer(),
                 progress_callback=stage_callback,
                 request_snapshot=lambda: {
                     "検索要求": request.model_dump(mode="json"),

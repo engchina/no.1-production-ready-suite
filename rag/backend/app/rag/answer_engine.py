@@ -302,7 +302,7 @@ class _SearchState:
     # chunk(#5831)。Wiki の検索は通常検索と並んで進み、同じ原文を先に入れた方が ``chunks`` に
     # 残る。印を chunk と別に持ち、どちらが先でも引用に両方の経路の順位を出す。
     wiki_marks: dict[str, dict[str, Any]] = field(default_factory=dict)
-    wiki_only_chunks: set[str] = field(default_factory=set)
+    independent_only_chunks: set[str] = field(default_factory=set)
     # 検索拡張(``entity_expansion``・``outline_selection``・``reference_expansion``)の秒の累計
     # (1 回の回答の中で何度呼んでも足す)。回答の診断の各項目の ``elapsed_seconds``(#5518)。
     expansion_seconds: dict[str, float] = field(default_factory=dict)
@@ -392,11 +392,11 @@ class _SearchState:
     def add_search_hit(self, hit: RetrievedChunk) -> None:
         """通常検索で当たった chunk を入れる(#5831)。
 
-        Wiki の経路だけが先に入れていた chunk は、通常検索の結果(ベクトル・全文の順位を持つ)に
-        置き換える。それ以外は先に入れたものを残す。
+        独立の経路(Wiki・必ず根拠に渡す chunk)だけが先に入れていた chunk は、通常検索の結果
+        (ベクトル・全文の順位を持つ)に置き換える。それ以外は先に入れたものを残す。
         """
-        if hit.chunk_id in self.wiki_only_chunks:
-            self.wiki_only_chunks.discard(hit.chunk_id)
+        if hit.chunk_id in self.independent_only_chunks:
+            self.independent_only_chunks.discard(hit.chunk_id)
             self.chunks[hit.chunk_id] = hit
         else:
             self.chunks.setdefault(hit.chunk_id, hit)
@@ -411,7 +411,7 @@ class _SearchState:
         }
         if chunk.chunk_id not in self.chunks:
             self.chunks[chunk.chunk_id] = chunk
-            self.wiki_only_chunks.add(chunk.chunk_id)
+            self.independent_only_chunks.add(chunk.chunk_id)
 
     def degraded_steps(self) -> list[dict[str, object]]:
         """失敗した補助の処理の記録(最初に失敗した順)。"""
@@ -753,6 +753,7 @@ class AnswerEngine:
         scope: AnswerScope | None = None,
         entity_store: EntityExpansionStore | None = None,
         attachment_chunks: Sequence[RetrievedChunk] = (),
+        selected_chunks: Sequence[RetrievedChunk] = (),
         wiki_handoff: WikiHandoff | None = None,
         degraded: DegradedSteps | None = None,
         materialize_images: bool = True,
@@ -768,6 +769,9 @@ class AnswerEngine:
         # 結果の先頭に足し、rerank・文脈・引用は検索の chunk と同じに扱う。
         self._wiki_handoff = wiki_handoff
         self._attachment_chunks = list(attachment_chunks)
+        # 必ず根拠に渡す chunk（資料の再検索で選んだ資料に絞った検索の根拠。#6051）。検索の結果に
+        # 関わらず、Wiki の選んだ原文と同じ場所で根拠に足す。
+        self._selected_chunks = [_without_answer_marks(chunk) for chunk in selected_chunks]
         # 実体の表を読む SQL(#1362)。None は Oracle(``EntityStore``)。テストは同じ規則の表を渡す。
         self._entity_store = entity_store
         self._genai = genai
@@ -921,6 +925,12 @@ class AnswerEngine:
                 citation.metadata["wiki_handoff_origin"] = (
                     "selected" if citation.chunk_id in selected_ids else "additional"
                 )
+        if self._selected_chunks:
+            # 必ず根拠に渡した chunk の数と、その文書の数（#6051）。
+            outcome.diagnostics["selected_documents"] = {
+                "document_count": len({chunk.document_id for chunk in self._selected_chunks}),
+                "chunk_count": len(self._selected_chunks),
+            }
         if state.wiki_trace:
             outcome.diagnostics["wiki"] = state.wiki_trace
         if degraded := state.degraded_steps():
@@ -1055,6 +1065,13 @@ class AnswerEngine:
                 selected_sources.append(
                     _stored_child(chunk, rrf_score=0.0, retrieval_channels={"wiki"})
                 )
+        for chunk in self._selected_chunks:
+            if chunk.chunk_id not in state.chunks:
+                state.chunks[chunk.chunk_id] = chunk
+                state.independent_only_chunks.add(chunk.chunk_id)
+            selected_sources.append(
+                _stored_child(chunk, rrf_score=0.0, retrieval_channels={"selected_document"})
+            )
 
         def additional_sources() -> list[Any]:
             automatic = _wait_on_loop(wiki) if wiki is not None else []
@@ -4643,6 +4660,26 @@ def _require_projected_vision_chunks(chunks: Iterable[RetrievedChunk]) -> None:
     ]
     if names:
         raise UnprojectedVisionSourceError(names)
+
+
+def _without_answer_marks(chunk: RetrievedChunk) -> RetrievedChunk:
+    """別の回答の結果(``_outcome_from_result``)が根拠の chunk に足した印を外した chunk(#6051)。
+
+    必ず根拠に渡す chunk は、選んだ資料に絞った検索の結果の根拠。その検索の中での役割・順位を、
+    本体の回答の根拠に持ち込まない。関連度の点数(同じ質問で測った値)は残す。
+    """
+    marks = {
+        "evidence_role",
+        "evidence_model_used",
+        "evidence_answer_use",
+        "evidence_retrieval_rank",
+        "rerank_rank",
+        EVIDENCE_PARENT_USED_KEY,
+        EVIDENCE_EXPANSION_KEY,
+    }
+    return chunk.model_copy(
+        update={"metadata": {k: v for k, v in chunk.metadata.items() if k not in marks}}
+    )
 
 
 def _stored_child(

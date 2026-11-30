@@ -75,6 +75,9 @@ async def test_rag_run_keeps_versions_and_does_not_rerun_other_actions(
             assert key == tool
             selection = args["file_selection"]
             calls.append(selection)
+            if selection["required"]:
+                # 範囲を絞らない検索: 必ず渡す資料と、新しく見つかった資料。
+                return output("".join(selection["required"]) + "D", "mixed")
             return output(
                 "C" if selection["candidates_only"] else "".join(selection["include"]), "next"
             )
@@ -94,11 +97,21 @@ async def test_rag_run_keeps_versions_and_does_not_rerun_other_actions(
     assert [version.notice for version in state.versions] == ["初回の注意書き", "新版の注意書き"]
     assert state.versions[-1].sources["task"].documents() == {"C": "C.txt"}
     assert calls[1]["include"] == ["C"] and set(calls[1]["exclude"]) == {"A", "B"}
+    # 「選んだ資料に追加して探す」は候補の確認を挟まず、範囲を絞らずに回答し直す（#6051）。
+    state = await file_review.change_review(
+        run,
+        "owner",
+        ReviewAction(revision=3, task="task", action="answer", selected=["C"], method="mix"),
+    )
+    assert len(state.versions) == 3 and not state.pending
+    assert calls[2]["required"] == ["C"] and calls[2]["include"] == []
+    assert set(calls[2]["exclude"]) == {"A", "B"} and not calls[2]["candidates_only"]
+    assert state.versions[-1].sources["task"].documents() == {"C": "C.txt", "D": "D.txt"}
     await file_review.rate_version(
         run, "owner", state.versions[-1].id, RunFeedback(rating="helpful")
     )
     assert repo.record_review_outcome.call_args.args[2] == "retried_resolved"
-    assert len(calls) == 2
+    assert len(calls) == 3
 
 
 def _evidence_output(documents: str, trace: str = "first") -> dict[str, Any]:

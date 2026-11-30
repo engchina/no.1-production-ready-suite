@@ -558,6 +558,11 @@ class FileSelection(BaseModel):
 
     include: list[str] = Field(default_factory=list, description="この資料の中で根拠を探す。")
     exclude: list[str] = Field(default_factory=list, description="今回の検索から除く文書 ID。")
+    required: list[str] = Field(
+        default_factory=list,
+        max_length=50,
+        description="検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
+    )
     candidates_only: bool = Field(default=False, description="回答を作らず資料の候補を返す。")
 
 
@@ -3816,6 +3821,7 @@ def _selected_request(payload: dict[str, Any], selection: FileSelection | None) 
         payload["filters"] = scoped_filters(
             payload.get("filters", {}), selection.include, selection.exclude
         )
+        payload["required_document_ids"] = selection.required
         payload["generate_answer"] = not selection.candidates_only
         payload.pop("approved_faq_id", None)
     return _validated_request(payload)

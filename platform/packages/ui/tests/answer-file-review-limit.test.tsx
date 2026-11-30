@@ -86,6 +86,7 @@ const ONLY = FILE_REVIEW_JA["fileReview.only"];
 const MIX = FILE_REVIEW_JA["fileReview.mix"];
 const REPLACE = FILE_REVIEW_JA["fileReview.replace"];
 const ANSWER = FILE_REVIEW_JA["fileReview.confirm"];
+const ANSWER_MIX = FILE_REVIEW_JA["fileReview.confirmMix"];
 const FIND = FILE_REVIEW_JA["fileReview.find"];
 
 describe("資料を選び直す面の上限の値", () => {
@@ -122,7 +123,7 @@ describe("AnswerFileReview の選べる資料の上限（#5981）", () => {
     }
     // 選んだ資料は外せて、外すとまた選べる。上限ちょうどでは主ボタンを押せる。
     expect(checkbox(names[0]).disabled).toBe(false);
-    expect(button(FIND)!.disabled).toBe(false);
+    expect(button(ANSWER_MIX)!.disabled).toBe(false);
     await check(names[0]);
     expect(notice()).toBeNull();
     expect(checkbox(names[6]).disabled).toBe(false);
@@ -140,8 +141,8 @@ describe("AnswerFileReview の選べる資料の上限（#5981）", () => {
     await choose(MIX);
     expect(status()).toContain("選択 7 / 5 件");
     expect(notice()!.textContent).toBe("一度に選べる資料は 5 件までです。2 件外してください。");
-    expect(button(FIND)!.disabled).toBe(true);
-    expect(button(FIND)!.getAttribute("aria-describedby")).toBe(notice()!.id);
+    expect(button(ANSWER_MIX)!.disabled).toBe(true);
+    expect(button(ANSWER_MIX)!.getAttribute("aria-describedby")).toBe(notice()!.id);
     await choose(ONLY);
     expect(button(ANSWER)!.disabled).toBe(true);
 
@@ -168,12 +169,19 @@ describe("AnswerFileReview の選べる資料の上限（#5981）", () => {
     expect(checkbox(names[5]).disabled).toBe(true);
   });
 
+  it("既定は「選んだ資料に追加して探す」で、候補の確認を挟まずに回答し直す（#6051）", async () => {
+    await open(limitSnapshot("answer-1", TASK, 7).state);
+    expect(radio(MIX).checked).toBe(true);
+    // 候補を探す操作は「別の資料を探す」だけ。資料を選ぶまで主ボタンは押せない。
+    expect(button(FIND)).toBeUndefined();
+    expect(button(ANSWER_MIX)!.disabled).toBe(true);
+    await check(names[0]);
+    await act(async () => button(ANSWER_MIX)!.click());
+    expect(change).toHaveBeenLastCalledWith({ task: TASK, action: "answer", selected: ["doc-1"], revision: 0, method: "mix" });
+  });
+
   it("要求に選んだ方法を付ける", async () => {
     await open(limitSnapshot("answer-1", TASK, 7).state);
-    await check(names[0]);
-    await act(async () => button(FIND)!.click());
-    expect(change).toHaveBeenLastCalledWith({ task: TASK, action: "discover", selected: ["doc-1"], revision: 0, method: "mix" });
-
     await choose(REPLACE);
     await act(async () => button(FIND)!.click());
     expect(change).toHaveBeenLastCalledWith({ task: TASK, action: "discover", selected: [], revision: 0, method: "replace" });

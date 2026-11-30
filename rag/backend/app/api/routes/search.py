@@ -408,7 +408,11 @@ async def _resolve_query_context(
         ensure_search_answer_profile_not_archived(view, search_answer_profile_id)
         effective_request = request
         kb_ids = view.config.normalized_knowledge_base_ids()
-        if "exclude_document_ids" in request.filters or "include_document_ids" in request.filters:
+        if (
+            "exclude_document_ids" in request.filters
+            or "include_document_ids" in request.filters
+            or request.required_document_ids
+        ):
             ensure_search_answer_profile_has_knowledge_bases(kb_ids)
             if request.knowledge_base_ids:
                 retained = [kb for kb in request.knowledge_base_ids if kb in kb_ids]
@@ -465,6 +469,7 @@ async def _resolve_query_context(
             if (
                 "exclude_document_ids" in effective_request.filters
                 or "include_document_ids" in effective_request.filters
+                or effective_request.required_document_ids
             ):
                 # 資料の再検索・再回答にも、元のプロファイルの用語と同義語を渡す。
                 settings = settings.model_copy(

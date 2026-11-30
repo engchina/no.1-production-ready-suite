@@ -24,7 +24,7 @@ from app.rag.pipeline import BASIC_FLOW, EXPANDED_FLOW, AnswerFlow
 from app.schemas.evaluation import EvaluationCase, EvaluationTurn
 from app.schemas.search import SearchRequest, SearchResponse
 from tests.support import AsgiTestClient
-from tests.test_answer_engine import _run_with_progress
+from tests.test_answer_engine import SavingOracle, _doc_chunk, _run_with_progress
 from tests.test_entry_order import _install
 
 pytestmark = pytest.mark.usefixtures("system_access")
@@ -339,3 +339,61 @@ async def test_selected_wiki_sources_alone_or_with_search(
         assert wiki.await_count == 0 and not [name for name in calls if name]
     else:
         assert "additional" in origins.values() and wiki.await_count == 1
+
+
+@pytest.mark.parametrize("flow", [BASIC_FLOW, EXPANDED_FLOW])
+async def test_required_documents_are_searched_alone_and_added_to_the_evidence(
+    monkeypatch: MonkeyPatch, flow: AnswerFlow
+) -> None:
+    """必ず根拠に渡す文書（#6051）は、その文書に絞った同じ検索の根拠を本体の検索の根拠に足す。
+
+    本体の検索は範囲を絞らず、選んだ文書の chunk を返さなくても、その chunk が根拠に入る。
+    """
+    import json
+
+    from app.clients.oracle import SearchMode
+    from app.schemas.search import RetrievedChunk
+
+    selected = _doc_chunk("doc-selected", "合成の選んだ資料の本文。", file_name="selected.md")
+
+    class ScopedOracle(SavingOracle):
+        async def hybrid_search(
+            self,
+            query: str,
+            embedding: list[float],
+            top_k: int,
+            mode: SearchMode = SearchMode.HYBRID,
+            filters: dict[str, str] | None = None,
+        ) -> list[RetrievedChunk]:
+            self.filters.append(dict(filters or {}))
+            if "include_document_ids" in (filters or {}):
+                return [selected]
+            return self.chunks[:1]
+
+    oracle = ScopedOracle()
+    response, steps, _, _ = await _run_with_progress(
+        monkeypatch,
+        SearchRequest(
+            query=QUESTION,
+            filters={"exclude_document_ids": '["doc-excluded"]'},
+            required_document_ids=["doc-selected"],
+        ),
+        flow=flow,
+        oracle=oracle,
+    )
+
+    assert {c.document_id for c in response.citations} == {"doc-1", "doc-selected"}
+    assert response.answer
+    included = [f for f in oracle.filters if "include_document_ids" in f]
+    assert included and all(
+        json.loads(f["include_document_ids"]) == ["doc-selected"] for f in included
+    )
+    # 本体の検索も、選んだ文書に絞った検索も、除外した資料を除く。
+    assert all(json.loads(f["exclude_document_ids"]) == ["doc-excluded"] for f in oracle.filters)
+    assert [f for f in oracle.filters if "include_document_ids" not in f]
+    assert response.diagnostics.answer["selected_documents"] == {
+        "document_count": 1,
+        "chunk_count": 1,
+    }
+    # 工程の知らせは本体の検索の 1 回分だけ（選んだ文書に絞った検索は知らせない）。
+    assert steps.count(("answer", "started")) == 1

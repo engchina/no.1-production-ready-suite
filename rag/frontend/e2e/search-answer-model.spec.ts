@@ -172,17 +172,18 @@ test("検索の回答で資料を選び、新候補を確認してから再回�
   await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
   await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
   const dialog=page.getByRole("dialog");
-  await dialog.getByRole("radio",{name:"選んだ資料に追加して探す"}).check();
+  // 候補を探して確認するのは「別の資料を探す」（#6051）。選んだ資料は候補へ持ち越す。
+  await dialog.getByRole("radio",{name:"別の資料を探す"}).check();
   await dialog.getByRole("checkbox",{name:"操作ガイド A.pdf"}).check();
   const list = dialog.getByRole("region", { name: "回答に使う資料を選ぶ" });
   const listHeight = await list.evaluate(element => element.clientHeight);
   const search = dialog.getByRole("searchbox");
   await expect(search).toHaveAccessibleName("資料の名前で絞り込み");
   await expect(dialog.getByRole("heading", { name: "AI に渡した資料", exact: true })).toBeVisible();
-  await expect(dialog.getByRole("status")).toHaveText("全 2 件・選択 1 / 5 件 今回外す 1 件・除外の合計 1 件");
+  await expect(dialog.getByRole("status")).toHaveText("全 2 件・選択 1 件 今回外す 1 件・除外の合計 1 件");
   await search.fill("ガイド");
   await expect(dialog.getByRole("checkbox")).toHaveCount(1);
-  await expect(dialog.getByRole("status")).toHaveText("1 件（全 2 件）・選択 1 / 5 件 今回外す 1 件（うち非表示 1 件）・除外の合計 1 件");
+  await expect(dialog.getByRole("status")).toHaveText("1 件（全 2 件）・選択 1 件 今回外す 1 件（うち非表示 1 件）・除外の合計 1 件");
   // 絞り込みの解除は検索欄の「絞り込みを解除」だけ（重複の「全件表示」は持たない。#5921）。
   await expect(dialog.getByRole("button", { name: "全件表示", exact: true })).toHaveCount(0);
   expect(await list.evaluate(element => element.clientHeight)).toBe(listHeight);
@@ -212,6 +213,41 @@ test("検索の回答で資料を選び、新候補を確認してから再回�
   await page.getByRole("button",{name:"解決した",exact:true}).click();
   expect(votes).toEqual(["not_helpful","helpful"]);
   if(process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({path:process.env.RAG_E2E_SCREENSHOT_DIR+"/rag-search-answer-"+testInfo.project.name+".png"});
+});
+
+test("検索の回答の資料の再検索は、既定の「選んだ資料に追加して探す」で候補の確認を挟まずに再回答する", {tag:"@responsive"}, async ({page}, testInfo) => {
+  await mockApi(page,0,true);
+  const states=reviewSnapshots("trace-model","question");
+  let state=states.initial;
+  const commands:Record<string,unknown>[]=[];
+  await page.route("**/api/feedback", route=>{
+    state=states.unresolved;
+    return route.fulfill({json:envelope(route.request().postDataJSON())});
+  });
+  await page.route("**/api/search/answers/trace-model/review", route=>{
+    if(route.request().method()==="POST"){
+      commands.push(route.request().postDataJSON());
+      state=states.next;
+    }
+    return route.fulfill({json:envelope(state)});
+  });
+  await ask(page);
+  await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
+  await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
+  const dialog=page.getByRole("dialog");
+  await expect(dialog.getByRole("radio",{name:"選んだ資料に追加して探す"})).toBeChecked();
+  // 候補を探す操作は「別の資料を探す」だけ。資料を選ぶまで主ボタンは押せない。
+  await expect(dialog.getByRole("button",{name:"候補を探す",exact:true})).toHaveCount(0);
+  const answer=dialog.getByRole("button",{name:"資料を追加して再回答",exact:true});
+  await expect(answer).toBeDisabled();
+  await dialog.getByRole("checkbox",{name:"操作ガイド A.pdf"}).check();
+  await expect(dialog.getByRole("status")).toHaveText("全 2 件・選択 1 / 5 件 今回外す 1 件・除外の合計 1 件");
+  await expectNoPageOverflow(page);
+  if(process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({animations:"disabled",path:process.env.RAG_E2E_SCREENSHOT_DIR+"/rag-search-mix-"+testInfo.project.name+".png"});
+  await answer.click();
+  await expect(page.getByText(nextAnswer,{exact:true})).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(commands).toEqual([{task:"question",action:"answer",revision:0,method:"mix",selected:["doc-a"]}]);
 });
 
 test(
@@ -274,7 +310,7 @@ test(
     await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
     const panel = page.getByRole("dialog"),
       selected = panel.getByRole("list", { name: "選択した資料" });
-    await panel.getByRole("radio", { name: "選んだ資料に追加して探す" }).check();
+    await panel.getByRole("radio", { name: "別の資料を探す" }).check();
     for (const name of names.slice(0, 40)) await panel.getByRole("checkbox", { name, exact: true }).check();
     await expect(selected.getByRole("listitem")).toHaveCount(40);
     const size = await selected.evaluate((el) => ({
