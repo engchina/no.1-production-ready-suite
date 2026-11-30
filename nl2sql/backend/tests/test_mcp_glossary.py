@@ -18,7 +18,7 @@ from test_mcp import (  # noqa: F401
     users,
 )
 
-from app.features.mcp import tools as module
+from app.features.nl2sql import job_requirement as module
 from app.features.nl2sql import ontology_router
 from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiDirectClient
 from app.features.nl2sql.models import (

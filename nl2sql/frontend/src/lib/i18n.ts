@@ -125,6 +125,12 @@ const nl2sqlJa = {
   "chat.sqlCopied": "SQL をコピーしました。",
   "chat.copyFailed": "SQL をコピーできませんでした。",
   "history.notExecuted": "未実行",
+  "history.status.needsClarification": "確認待ち",
+  "history.status.unanswerable": "回答不可",
+  "history.detail.needsClarification":
+    "SQL の生成前の確認で利用者に確かめる項目が残ったため、SQL を作らずに終わりました。",
+  "history.detail.unanswerable":
+    "SQL の生成前の確認で、この業務プロファイルの範囲では SQL を作れないと判断したため、SQL を作らずに終わりました。",
   "chat.safe": "安全検査済み・未実行",
   "chat.blocked": "安全検査でブロック",
   "chat.cancelled": "SQL の生成を停止しました。もう一度送ると、新しく SQL を生成します。",

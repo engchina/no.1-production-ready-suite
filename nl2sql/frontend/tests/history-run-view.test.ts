@@ -21,6 +21,9 @@ import {
   historyOwner,
   historyRequestUrl,
   historyRunStatus,
+  historyRunStatusLabel,
+  isUnexecutedHistory,
+  historyUnexecutedReason,
   historySqlGenerationHref,
   historyUsageView,
   isHistoryListNarrowed,
@@ -244,6 +247,29 @@ test("停止の行は状態「停止」と、取り消した人と入口の「�
   // 停止でない行・記録の無い行は「取消」を出さない。
   assert.equal(view({ ...base, cancellation: { ...recorded, via: "screen" } }), null);
   assert.equal(view(cancelled(null)), null);
+});
+
+test("SQL を作らずに終えた行は確認待ち・回答不可の文言で、評価・SQL の対象にしない（#6030）", () => {
+  const row = (run_status: HistoryItem["run_status"]): HistoryItem => ({
+    ...base,
+    generated_sql: "",
+    executable_sql: "",
+    run_status,
+  });
+  assert.equal(historyRunStatus(row("needs_clarification")), "waiting");
+  assert.equal(historyRunStatusLabel(row("needs_clarification")), "確認待ち");
+  assert.equal(historyRunStatus(row("unanswerable")), "failed");
+  assert.equal(historyRunStatusLabel(row("unanswerable")), "回答不可");
+  assert.equal(isUnexecutedHistory(row("needs_clarification")), true);
+  assert.equal(isUnexecutedHistory(row("cancelled")), true);
+  // 停止・実行した行は共通の文言のまま。
+  assert.equal(historyRunStatusLabel(row("cancelled")), undefined);
+  assert.equal(historyRunStatusLabel(base), undefined);
+  assert.equal(isUnexecutedHistory(base), false);
+  assert.match(historyUnexecutedReason(row("unanswerable")) ?? "", /SQL を作れない/);
+  assert.equal(historyUnexecutedReason(row("cancelled")), null);
+  // 状態の絞り込みの選択肢は増やさない（「すべて」で見る）。
+  assert.deepEqual(HISTORY_RUN_STATUSES, ["succeeded", "blocked", "cancelled"]);
 });
 
 test("model usage: Enterprise AI は記録した数、Select AI は数を作らず未計測、記録の無い行は未計測（#3543）", () => {

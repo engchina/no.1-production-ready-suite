@@ -1,8 +1,9 @@
 """回答前の確認の LLM の呼び出しを実行履歴の利用量に合算する（#3552）。
 
-確認の要求（画面の session の作成・回答、MCP の `nl2sql_query` の確認の工程）はジョブの trace の
-外で LLM を呼ぶ。確認の session が利用量を集めて反映した要件（`sql_requirement.usage`）でジョブへ
-渡し、実行履歴の行でジョブの利用量と合算することを確かめる。
+画面の確認の要求（session の作成・回答）はジョブの trace の外で LLM を呼ぶ。確認の session が
+利用量を集めて反映した要件（`sql_requirement.usage`）でジョブへ渡し、実行履歴の行でジョブの利用量と
+合算することを確かめる。MCP の `nl2sql_query` の確認はジョブの中で行い、ジョブの trace で数える
+（#6030）。
 
 - 確認の LLM は決定論のスタブで、`gen_ai.chat` の span と合成の usage を出す。
 - ジョブは Enterprise AI Direct の実の client を httpx の mock で動かす（usage は合成）。
@@ -46,8 +47,10 @@ from app.features.nl2sql.models import (
     AllowedObjects,
     HistoryItem,
     JobCreateRequest,
+    JobRequirementStep,
     JobStatus,
     Nl2SqlEngine,
+    Nl2SqlProfile,
     SqlRequirementSpec,
 )
 from app.features.nl2sql.ontology_models import QuerySession
@@ -221,9 +224,12 @@ def test_screen_requirement_usage_is_added_to_the_job_usage(
 # --- MCP: 確認の工程の呼び出しも同じく足す --------------------------------------------------
 
 
-def test_mcp_requirement_usage_is_added_to_the_job_usage(
-    monkeypatch: pytest.MonkeyPatch, mcp_requirement: Callable[[_ScriptedLlm], _McpJobs]
+def test_mcp_requirement_usage_is_counted_once_by_each_turn_job(
+    mcp_requirement: Callable[[_ScriptedLlm], _McpJobs],
 ) -> None:
+    """MCP の確認はジョブの中で行う（#6030）。各ターンのジョブが確認の呼び出しを自分の trace で
+    数えるので、session が集めた利用量は SQL を作るジョブへ写さない（写すと前のターンの分と二重に
+    数える）。"""
     llm = _MeteredLlm(
         _ambiguous_status_output(),
         _output(_from_orders(), _select_total(), clarified="出荷済みの合計"),
@@ -247,31 +253,51 @@ def test_mcp_requirement_usage_is_added_to_the_job_usage(
     )
     assert is_error is False, done
     [started] = jobs.started
-    spec = started.sql_requirement
-    assert spec is not None and spec.usage is not None
-    # 再検査の応答が出力の token を返さなかったので一部計測（#3543 の規則のまま）。
-    assert (spec.usage.requests, spec.usage.measured_requests) == (2, 1)
-    assert (spec.usage.total_tokens, spec.usage.measurement) == (540, "partial")
-
-    item = _run_job(monkeypatch, _job_with(spec), {"input_tokens": 1000, "output_tokens": 50})
-    assert item.usage is not None
-    assert (item.usage.requests, item.usage.measured_requests) == (3, 2)
-    assert (item.usage.total_tokens, item.usage.measurement) == (1590, "partial")
+    assert started.sql_requirement is not None and started.sql_requirement.usage is None
 
 
-def test_mcp_requirement_without_questions_counts_the_draft_call(
-    mcp_requirement: Callable[[_ScriptedLlm], _McpJobs],
+def test_mcp_requirement_in_job_counts_the_draft_call_in_the_job_usage(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    jobs = mcp_requirement(
-        _MeteredLlm(_clear_output(), usages=[{"input_tokens": 10, "output_tokens": 2}])
+    """実の worker: 確認の LLM の呼び出しはジョブの trace の中なので、実行履歴の利用量に入る。"""
+    llm = _MeteredLlm(_clear_output(), usages=[{"input_tokens": 10, "output_tokens": 2}])
+    monkeypatch.setattr(ontology_router_module, "ontology_runtime", _runtime(llm))
+    monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
+    pending = [
+        httpx.Response(
+            200,
+            json={"output_text": _GENERATED, "usage": {"input_tokens": 1000, "output_tokens": 50}},
+        )
+    ]
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return pending.pop(0)
+
+    _mock_http(monkeypatch, handler)
+    client = enterprise_ai_client.OciEnterpriseAiDirectClient(_direct_settings())
+    repository = _repository()
+    repository.save_profile(
+        Nl2SqlProfile(id="sales", name="合成の業務", allowed_tables=["APP.ORDERS"]),
+        expected_etag=None,
     )
-    is_error, content = _mcp(
-        "nl2sql_query", {"question": "出荷済みの受注金額の合計", "profile_id": "sales"}
+    service = _worker(repository, client)  # type: ignore[arg-type]
+    request = _job_request().model_copy(
+        update={
+            "question": "出荷済みの受注金額の合計",
+            "profile_id": "sales",
+            "requirement_step": JobRequirementStep(),
+        }
     )
-    assert is_error is False, content
-    [started] = jobs.started
-    assert started.sql_requirement is not None and started.sql_requirement.usage is not None
-    assert started.sql_requirement.usage.total_tokens == 12
+    created = service.start_job(request, actor_user_uuid="user-1", actor_is_system_admin=True)
+    assert service.run_next_nl2sql_job(worker_id="requirement-usage", job_id=created.job_id)
+    job = service.get_job(created.job_id, actor_user_uuid="user-1")
+    assert job is not None and job.status == JobStatus.DONE, job
+    assert job.requirement_result is not None and job.requirement_result["status"] == "applied"
+    [item] = service.list_history().items
+    assert not pending
+    assert item.usage is not None
+    # 確認の下書き（12）と SQL の生成（1050）を 1 回ずつ数える。
+    assert (item.usage.requests, item.usage.total_tokens) == (2, 1062)
 
 
 # --- 確認を経ない実行・記録の無い確認は今のまま -----------------------------------------------

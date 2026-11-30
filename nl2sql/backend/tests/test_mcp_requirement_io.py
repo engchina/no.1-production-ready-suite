@@ -1,4 +1,4 @@
-"""MCPの既存「回答前の確認」親工程の実入出力。SQL/DB/LLMはfakeだけを使う。"""
+"""MCP のジョブの中の「回答前の確認」の工程の実入出力（#6030）。SQL/DB/LLM は fake だけを使う。"""
 
 import json
 from contextlib import contextmanager
@@ -19,7 +19,7 @@ from test_mcp import (
     users,  # noqa: F401 - fixtures
 )
 
-from app.features.mcp import tools as module
+from app.features.nl2sql import job_requirement as module
 from app.features.nl2sql import ontology_router
 from app.features.nl2sql.ontology_models import RequirementPhase, RequirementState
 from app.features.nl2sql.sql_requirement import RequirementAiUnavailableError
@@ -90,7 +90,9 @@ def test_requirement_parent_records_decision_before_job_execution(
                     token=_token(user.user_uuid),
                 )
             )
-            assert is_error is (outcome == "error")
+            # 確認はジョブの中で行う（#6030）。確認の失敗はツールのエラーでなく失敗したジョブ。
+            assert is_error is False
+            assert (result["status"] == "error") is (outcome == "error")
         assert len(records) == 1
         call = records[0].details.call
         assert call is not None

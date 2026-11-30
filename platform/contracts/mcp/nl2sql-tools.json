@@ -46,7 +46,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 4,
+            "default": 5,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -111,7 +111,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 4,
+            "default": 5,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -137,7 +137,7 @@
     {
       "name": "nl2sql_get_job",
       "title": "照会の結果の取得",
-      "description": "nl2sql_query で作ったジョブの状態と結果を返します（本人のジョブだけ。利用者が system_admin なら全員のジョブ）。wait_seconds の間、完了を待ってから返します。",
+      "description": "nl2sql_query で作ったジョブの状態と結果を nl2sql_query と同じ形で返します（本人のジョブだけ。利用者が system_admin なら全員のジョブ）。wait_seconds の間、完了を待ってから返します。",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -741,22 +741,14 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 4,
+            "default": 5,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
           },
           "job_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Job Id"
+            "title": "Job Id",
+            "type": "string"
           },
           "status": {
             "$ref": "#/$defs/QueryStatus"
@@ -980,6 +972,7 @@
           }
         },
         "required": [
+          "job_id",
           "status"
         ],
         "title": "Nl2SqlJobResult",
@@ -1253,7 +1246,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": 4,
+            "default": 5,
             "title": "Schema Version",
             "type": "integer"
           }
@@ -1334,7 +1327,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 4,
+            "default": 5,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1357,7 +1350,7 @@
     {
       "name": "nl2sql_query",
       "title": "業務データの照会",
-      "description": "質問から SELECT SQL を生成して実行し、結果の行を返します。SQL を作る前に、足りない情報・明確でない情報を確かめます（SQL の生成前の確認）。確かめる項目があれば SQL を作らずに status=needs_clarification と requirement.question（質問・候補・理由。表・列は物理名）を 1 つだけ返すので、利用者に聞いてから requirement_session_id と answer を付けて呼び直します。wait_seconds 内に終わらなければ job_id を返すので、nl2sql_get_job で続きを取ります。",
+      "description": "質問から SELECT SQL を生成して実行し、結果の行を返します。SQL を作る前に、足りない情報・明確でない情報を確かめます（SQL の生成前の確認）。確かめる項目があれば SQL を作らずに status=needs_clarification と requirement.question（質問・候補・理由。表・列は物理名）を 1 つだけ返すので、利用者に聞いてから requirement_session_id と answer を付けて呼び直します。確認と SQL の生成・実行が wait_seconds 内に終わらなければ job_id を返すので、nl2sql_get_job で続きを取ります。",
       "inputSchema": {
         "$defs": {
           "RequirementAnswerInput": {
@@ -1452,7 +1445,7 @@
               }
             ],
             "default": null,
-            "description": "前の nl2sql_query が needs_clarification で返した requirement.session_id。確認の続き（answer を付ける）と SQL の生成に使う。省略すると新しく確かめ始める",
+            "description": "前の nl2sql_query・nl2sql_get_job が needs_clarification で返した requirement.session_id。確認の続き（answer を付ける）と SQL の生成に使う。省略すると新しく確かめ始める",
             "title": "Requirement Session Id"
           },
           "answer": {
@@ -2059,22 +2052,14 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 4,
+            "default": 5,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
           },
           "job_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Job Id"
+            "title": "Job Id",
+            "type": "string"
           },
           "status": {
             "$ref": "#/$defs/QueryStatus"
@@ -2298,6 +2283,7 @@
           }
         },
         "required": [
+          "job_id",
           "status"
         ],
         "title": "Nl2SqlJobResult",
@@ -2393,7 +2379,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 4,
+            "default": 5,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"

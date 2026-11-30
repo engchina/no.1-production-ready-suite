@@ -25,7 +25,7 @@ metadata:
 
 - `done`: 結果の行で答える。
 - `pending` / `running`: `job_id` を `nl2sql_get_job` に渡して続きを取る。結果が出ないまま答えるときは、実行中であることと `job_id` を伝え、結果を推測で補わない。
-- `needs_clarification`: SQL はまだ作っていない。
+- `needs_clarification`（`nl2sql_query` か `nl2sql_get_job` の結果）: SQL はまだ作っていない。
   1. 利用者がこの質問の中で既に答えている内容（前の確認への答え・質問の言葉）で `requirement.question` に答えられるなら、聞き直さずに 3. の形で呼び直す。
   2. 答えられなければ、`requirement.question` の問いを 1 つだけ、候補があれば候補の名前を添えて利用者にそのまま聞き、その回答では問いだけを返す（推測で選ばない・SQL や結果を作らない）。
   3. 呼び直すときは、同じ `question` と `profile_id` に、`requirement.session_id` を `requirement_session_id`、利用者の答えを `answer` に入れる。利用者が確認せずに進めると選んだら、`answer` の代わりに `skip_clarification: true` を渡す。

@@ -24,8 +24,10 @@ Agent は Run の利用者のサービストークンで `POST /api/mcp` を呼�
 SQL の生成前の確認（#1439・#1441）: `nl2sql_query` は SQL を作る前に、画面の回答前の確認と同じ流れ
 （`POST /nl2sql/query-sessions` の guided・回答・`apply`・`POST /nl2sql/jobs` の
 `requirement_session_id`）で、Schema・業務プロファイル・オントロジーから SQL の要件を確かめる。
-足りない情報・明確でない情報があれば SQL を作らずに `status=needs_clarification` と確認の項目
-（`requirement.question`。質問・候補・理由。表・列は物理名）を 1 つだけ返す。呼び出し元が利用者に
+確認（LLM）はジョブの中で行い（#6030。`app.features.nl2sql.job_requirement`）、呼び出しは確認を
+含めて `wait_seconds` で job_id を返す。足りない情報・明確でない情報があれば SQL を作らずにジョブを
+`status=needs_clarification` で終え、確認の項目（`requirement.question`。質問・候補・理由。表・列は
+物理名）を 1 つだけ返す（`nl2sql_query` か、待ちを超えたら `nl2sql_get_job`）。呼び出し元が利用者に
 聞き、`requirement_session_id` と `answer` を付けて呼び直すと要件を更新し、確認の要るものが無くなり
 SELECT と FROM が明確になってから SQL を生成・実行する。確認が要らなければ聞かずに進む。
 
@@ -47,7 +49,6 @@ from typing import Any, Literal
 
 from fastapi import HTTPException, Request
 from pr_backend_core.mcp import McpServer, McpTool, McpToolError
-from pr_backend_core.observability.tracing import ObservedSpan, SpanDisplay, observed_span
 from pr_system_settings.auth.dependencies import service_token_profile_scope
 from pr_system_settings.auth.errors import SecurityApiError
 from pr_system_settings.auth.service_token import (
@@ -72,25 +73,22 @@ from app.features.nl2sql.generation_diagnostics import (
     recorded_generation_diagnostics,
 )
 from app.features.nl2sql.guardrails import checked_fields
+from app.features.nl2sql.job_requirement import CLOSED_SESSION_STATUSES, RequirementOutput
 from app.features.nl2sql.models import (
     JobCreateRequest,
     JobData,
     JobOrigin,
+    JobRequirementAnswer,
+    JobRequirementStep,
     JobStatus,
-    Nl2SqlProfile,
     ProfileRecommendationRequest,
     ResultColumnMetadata,
 )
 from app.features.nl2sql.ontology_models import (
     ClarificationMode,
-    QuerySessionStatus,
-    RequirementPhase,
 )
 from app.features.nl2sql.ontology_router import (
-    ClarificationAnswerRequest,
-    QuerySessionApiCreate,
     QuerySessionData,
-    RequirementApplyRequest,
 )
 from app.features.nl2sql.ontology_service import OntologyNotFoundError, OntologyServiceError
 from app.features.nl2sql.oracle_adapter import SelectAiCredentialMissingError
@@ -101,7 +99,6 @@ from app.features.nl2sql.profile_access import (
     profile_access_denied,
 )
 from app.features.nl2sql.profile_schema import ProfileSchemaInput, ProfileSchemaPage
-from app.features.nl2sql.router import _with_requirement
 from app.features.nl2sql.select_ai_readiness import select_ai_credential_missing_message
 from app.features.nl2sql.service import (
     JOB_CANCELLED_ERROR_CODE,
@@ -113,8 +110,6 @@ from app.features.nl2sql.service import (
     SchemaCatalogEmptyError,
     nl2sql_service,
 )
-from app.features.nl2sql.sql_requirement import RequirementAiUnavailableError
-from app.features.nl2sql.trace_spans import REQUIREMENT_SPAN, REQUIREMENT_STAGE
 from app.security.permissions import (
     PROFILE_READ_PERMISSION,
     QUERY_GENERATE_PERMISSION,
@@ -128,7 +123,9 @@ SERVER_NAME = "production-ready-nl2sql"
 # 2: ジョブを取り消すツール（nl2sql_cancel_job）を足した（#3318）。
 # 3: 実際の修正の候補と形式的な投影変化を generation_diagnostics に追加。
 # 4: 許可済みキャッシュ schema を読み取るツールを追加。
-MCP_OUTPUT_SCHEMA_VERSION = 4
+# 5: SQL の生成前の確認をジョブの中で行う（#6030）。nl2sql_query は必ず job_id を返し、
+#    nl2sql_get_job も needs_clarification / unanswerable と requirement を返す。
+MCP_OUTPUT_SCHEMA_VERSION = 5
 # 業務プロファイルを自動で 1 つに決められなかった nl2sql_query のエラー（#2355）。
 PROFILE_NOT_SELECTED_CODE = "NL2SQL_PROFILE_NOT_SELECTED"
 # そのエラーの message に示す推薦の候補の数。
@@ -149,33 +146,6 @@ _REQUIREMENT_CLOSED_MESSAGE = (
     "この回答前の確認は終了しています（取り消し・期限切れ）。requirement_session_id を付けずに "
     "nl2sql_query を呼び直してください。"
 )
-_REQUIREMENT_SKIPPED_MESSAGE = (
-    "OCI Enterprise AI が設定されていないため、回答前の確認をせずに SQL を生成しました。"
-)
-# 業務プロファイルの「曖昧な質問の扱い」が「前提を示して SQL を生成する」（#1839）で、
-# 確認せずに作った。
-_REQUIREMENT_ASSUMED_MESSAGE = (
-    "業務プロファイルの方針（前提を示して SQL を生成する）により、確認せずに SQL を生成しました。"
-    "回答では、確かめていない前提（AI の推測）を利用者に示してください。"
-)
-# 利用者が「確認せずに SQL を生成」を選んだ（`skip_clarification`。#1839）。
-_REQUIREMENT_USER_SKIPPED_MESSAGE = (
-    "利用者が確認せずに SQL を生成するよう選んだため、確認事項を聞かずに SQL を生成しました。"
-    "回答では、確かめていない前提（AI の推測）を利用者に示してください。"
-)
-REQUIREMENT_AI_NOT_CONFIGURED_CODE = "REQUIREMENT_AI_NOT_CONFIGURED"
-# この業務プロファイルの範囲では SQL を作れない（SQL の生成前の確認。#1441）。
-REQUIREMENT_UNANSWERABLE_CODE = "REQUIREMENT_UNANSWERABLE"
-# 変更できない（終了した・実行中の） SQL の生成前の確認の session。
-_CLOSED_SESSION_STATUSES = frozenset(
-    {
-        QuerySessionStatus.EXECUTING,
-        QuerySessionStatus.DONE,
-        QuerySessionStatus.ERROR,
-        QuerySessionStatus.CANCELLED,
-    }
-)
-
 # 処理順の Step 形式（docs/agents/prompts.md。#3830）。
 _INSTRUCTIONS = (
     "Production Ready NL2SQL のツールです。利用者が使える業務プロファイルの範囲で、"
@@ -187,10 +157,10 @@ _INSTRUCTIONS = (
     # 待つ秒数の上限は wait_seconds の schema（MAX_WAIT_SECONDS）にある。
     "## Step 2: 実行中の結果を取得する\n"
     "nl2sql_query が pending / running を返したら、job_id を nl2sql_get_job に渡し、"
-    "done / error になるまで続きを取得します。\n\n"
+    "pending / running でなくなるまで続きを取得します。\n\n"
     # 呼び直しの引数の組み立ては requirement_session_id・answer・skip_clarification の説明にある。
     "## Step 3: SQL の生成前の確認に答える\n"
-    "nl2sql_query が needs_clarification を返したら SQL はまだ作っていません。\n"
+    "nl2sql_query・nl2sql_get_job が needs_clarification を返したら SQL はまだ作っていません。\n"
     "- requirement.question の問いを利用者に 1 つだけ確かめてから、答えを付けて nl2sql_query を"
     "呼び直します。\n"
     "- 利用者が確認せずに進めると選んだら skip_clarification を使います。"
@@ -326,7 +296,8 @@ class QueryInput(_Input):
         min_length=1,
         max_length=128,
         description=(
-            "前の nl2sql_query が needs_clarification で返した requirement.session_id。"
+            "前の nl2sql_query・nl2sql_get_job が needs_clarification で返した "
+            "requirement.session_id。"
             "確認の続き（answer を付ける）と SQL の生成に使う。省略すると新しく確かめ始める"
         ),
     )
@@ -426,57 +397,6 @@ class QueryStatus(StrEnum):
     UNANSWERABLE = "unanswerable"
 
 
-class RequirementCandidateOutput(BaseModel):
-    id: str
-    label: str
-    description: str = ""
-    # 表・列の物理名（論理名を括弧で添える）。
-    refs: str = ""
-
-
-class RequirementQuestionOutput(BaseModel):
-    """利用者に確かめる 1 つの項目（表・列は物理名）。"""
-
-    item_id: str
-    section: str = Field(
-        description=(
-            "SQL のどの部分か（select / from / join / where / period / group_by / order_by / "
-            "limit / subquery / other）"
-        )
-    )
-    label: str
-    question: str
-    reason: str = ""
-    answer_kind: str = Field(description="single_select / multi_select / free_text")
-    candidates: list[RequirementCandidateOutput] = Field(default_factory=list)
-    # AI の今の理解（あれば）。
-    value: str = ""
-    refs: str = ""
-
-
-class RequirementOutput(BaseModel):
-    """SQL の生成前の確認の状態（#1441。画面の回答前の確認と同じ session）。"""
-
-    session_id: str
-    status: str = Field(
-        description=(
-            "needs_answer / ready / unanswerable / applied / cancelled / skipped"
-            "（OCI Enterprise AI が無い構成・業務プロファイルの方針が"
-            "「前提を示して SQL を生成する」・skip_clarification で確かめなかった）"
-        )
-    )
-    question: RequirementQuestionOutput | None = None
-    remaining_count: int = 0
-    answered_count: int = 0
-    select_from_clear: bool = False
-    minimum_missing: list[str] = Field(default_factory=list)
-    # 確かめた要件のまとめと、それを書き直した質問の文（表・列は物理名）。
-    summary: str = ""
-    clarified_question: str = ""
-    sql_skeleton: str = ""
-    message: str = ""
-
-
 class CancelRequirementOutput(VersionedOutput):
     requirement_session_id: str
     status: str = Field(description="cancelled（閉じた）/ closed（もう閉じていた）")
@@ -522,9 +442,7 @@ class AutoSelectedProfile(BaseModel):
 class Nl2SqlJobResult(VersionedOutput):
     """契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。"""
 
-    # SQL の生成前の確認で止めた（needs_clarification / unanswerable）ときはジョブを作らない
-    # ので null。
-    job_id: str | None = None
+    job_id: str
     status: QueryStatus
     profile_id: str | None = None
     generated_sql: str | None = None
@@ -564,7 +482,7 @@ class Nl2SqlJobResult(VersionedOutput):
         ),
     )
     error_message: str | None = None
-    # SQL の生成前の確認の状態（nl2sql_query だけ。#1441）。
+    # SQL の生成前の確認の状態（#1441。確認はジョブの中で行う。#6030）。
     requirement: RequirementOutput | None = None
     auto_selected_profile: AutoSelectedProfile | None = Field(
         default=None,
@@ -701,12 +619,16 @@ def _job_result(job: JobData, *, include_notice: bool = False) -> Nl2SqlJobResul
     result = job.result
     output = Nl2SqlJobResult(
         job_id=job.job_id,
-        status=QueryStatus(job.status.value),
+        # SQL の生成前の確認で SQL を作らずに終えたジョブ（#6030）は、その理由を状態にする。
+        status=QueryStatus(job.requirement_outcome or job.status.value),
         profile_id=job.profile_id or None,
         # 旧い snapshot など、error_code を持たない失敗も分類できるようにする（#847）。
         error_code=job.error_code
         or (JOB_FAILED_ERROR_CODE if job.status == JobStatus.ERROR else None),
         error_message=_job_error_message(job),
+        requirement=RequirementOutput.model_validate(job.requirement_result)
+        if job.requirement_result
+        else None,
     )
     if result is None:
         return output
@@ -732,85 +654,6 @@ def _job_result(job: JobData, *, include_notice: bool = False) -> Nl2SqlJobResul
     if include_notice and job.status == JobStatus.DONE:
         output.notice = result.notice
     return output
-
-
-def _requirement_output(data: QuerySessionData) -> RequirementOutput:
-    """SQL の生成前の確認の session を、呼び出し元（Agent）に返す形にする（表・列は物理名）。"""
-
-    session = data.session
-    state = data.requirement_state
-    draft = session.requirement
-    if session.status == QuerySessionStatus.CANCELLED:
-        status = "cancelled"
-    elif session.requirement_applied_at is not None:
-        status = "applied"
-    elif state is not None:
-        status = state.status.value
-    else:
-        status = RequirementPhase.UNANSWERABLE.value
-    item = state.current_item if state is not None else None
-    question = None
-    if item is not None and status == RequirementPhase.NEEDS_ANSWER.value:
-        question = RequirementQuestionOutput(
-            item_id=item.id,
-            section=item.section.value,
-            label=item.label_ja,
-            question=item.question_ja or item.label_ja,
-            reason=item.reason_ja,
-            answer_kind=item.answer_kind.value,
-            candidates=[
-                RequirementCandidateOutput(
-                    id=candidate.id,
-                    label=candidate.label_ja,
-                    description=candidate.description_ja,
-                    refs=candidate.refs_ja,
-                )
-                for candidate in item.candidates
-            ],
-            value=item.value_ja,
-            refs=item.refs_ja,
-        )
-    return RequirementOutput(
-        session_id=session.id,
-        status=status,
-        question=question,
-        remaining_count=len(state.unresolved_items) if state is not None else 0,
-        answered_count=state.answered_count if state is not None else 0,
-        select_from_clear=state.select_from_clear if state is not None else False,
-        minimum_missing=list(state.minimum_missing_ja) if state is not None else [],
-        summary=state.summary_ja if state is not None else "",
-        clarified_question=draft.clarified_question_ja if draft is not None else "",
-        sql_skeleton=(state.sql_skeleton if state is not None else "")
-        or (draft.sql_skeleton if draft is not None else ""),
-        message=state.message_ja if state is not None else "",
-    )
-
-
-def _profile_assumes(profile_id: str) -> bool:
-    """業務プロファイルの「曖昧な質問の扱い」が「前提を示して SQL を生成する」か（#1839）。"""
-
-    try:
-        profile = Nl2SqlProfile.model_validate(nl2sql_service.get_profile(profile_id))
-    except (KeyError, ValueError):
-        return False
-    return profile.clarification_policy == "assume"
-
-
-def _requirement_ready(data: QuerySessionData) -> bool:
-    """SQL の生成に進める（確認の要る項目が無く、SELECT と FROM が明確）か。
-
-    画面は再検査の回数の上限に達したら残った項目を AI に任せて進められるが、MCP（Agent）は
-    確認の要るものが無くなるまで 1 問ずつ聞く（#1441）。
-    """
-
-    state = data.requirement_state
-    return (
-        state is not None
-        and state.status == RequirementPhase.READY
-        and state.select_from_clear
-        and not state.unresolved_items
-        and state.can_apply
-    )
 
 
 def _profile_scope_forbidden(profile_id: str) -> SecurityApiError:
@@ -1110,237 +953,47 @@ def build_mcp_server(request: Request) -> McpServer:
         if scoped is not None and profile_id not in scoped:
             raise _profile_scope_forbidden(profile_id)
         assert_profile_access(request, profile_id)
-        actor_user_uuid, actor_is_system_admin = _actor(request)
-        runtime = ontology_router.ontology_runtime
-
-        def requirement_step() -> QuerySessionData:
-            """SQL の生成前の確認を始める・続ける（#1441。SQL はまだ作らない）。"""
-            if arguments.requirement_session_id is None:
-                # 業務プロファイルは呼び出し元が profile_id で明示して選んだ（推薦の確認を省く）。
-                return runtime.create_session(
-                    QuerySessionApiCreate(
-                        question=arguments.question,
-                        profile_id=profile_id,
-                        row_limit=arguments.row_limit,
-                        clarification_mode=ClarificationMode.GUIDED,
-                    ),
-                    actor_user_uuid=actor_user_uuid,
-                    actor_is_system_admin=actor_is_system_admin,
-                    profile_confirmed=True,
-                    input_checked=True,
-                )
-            data = own_session(arguments.requirement_session_id, adding=True)
-            if data.session.profile_id != profile_id:
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        "requirement_session_id の業務プロファイルと profile_id が違います。"
-                        "同じ profile_id で呼び直してください。"
-                    ),
-                )
-            if data.session.requirement_applied_at is not None:
-                return data
-            if data.session.status in _CLOSED_SESSION_STATUSES:
-                raise HTTPException(status_code=409, detail=_REQUIREMENT_CLOSED_MESSAGE)
-            if arguments.answer is None:
-                return data
-            answer = arguments.answer
-            return runtime.answer_clarification(
-                data.session.id,
-                ClarificationAnswerRequest(
-                    # 会話は 1 問ずつ進むので、今の版に答える（古い版の上書きは session が防ぐ）。
-                    base_version=data.session.current_intent_version,
-                    item_id=answer.item_id,
-                    selected_candidate_ids=list(dict.fromkeys(answer.selected_candidate_ids)),
-                    free_text=answer.free_text.strip(),
-                ),
-                input_checked=True,
+        if arguments.requirement_session_id is not None:
+            # 確認の続きは持ち主だけ・同じ業務プロファイル・終わっていない確認（LLM を呼ばない
+            # 検査なので、ジョブを作る前に呼び出しのエラーで返す）。
+            await run_sync_io(
+                check_requirement_session, arguments.requirement_session_id, profile_id
             )
-
-        async def confirm_requirement(
-            requirement_trace: ObservedSpan,
-        ) -> Nl2SqlJobResult | tuple[JobCreateRequest, RequirementOutput]:
-            """回答前の確認の工程（#1441）。SQL を作らずに返す結果か、作るジョブと確認の結果を返す。
-
-            ジョブは呼び出し元が確認の span の外で作る（確認の工程とジョブの工程を兄弟にする。
-            #3477）。
-            """
-            fresh = arguments.requirement_session_id is None and arguments.answer is None
-            if fresh and (
-                arguments.skip_clarification or await run_sync_io(_profile_assumes, profile_id)
-            ):
-                # 自動の下書きを利用者の確認済み条件へ昇格させない。
-                # 原質問と Profile の許可範囲で作る。
-                requirement_trace.set_status("skipped")
-                return (
-                    JobCreateRequest(
-                        question=arguments.question,
-                        profile_id=profile_id,
-                        row_limit=arguments.row_limit,
-                        use_glossary=arguments.use_glossary,
-                    ),
-                    RequirementOutput(
-                        session_id="",
-                        status="skipped",
-                        message=(
-                            _REQUIREMENT_USER_SKIPPED_MESSAGE
-                            if arguments.skip_clarification
-                            else _REQUIREMENT_ASSUMED_MESSAGE
-                        ),
-                    ),
-                )
-            try:
-                data = await run_sync_io(requirement_step)
-            except RequirementAiUnavailableError as exc:
-                if (
-                    exc.code != REQUIREMENT_AI_NOT_CONFIGURED_CODE
-                    or arguments.requirement_session_id
-                ):
-                    raise
-                # OCI Enterprise AI を設定していない構成（Select AI だけ・ローカルの決定論）は、
-                # SQL の生成前の確認をせずに SQL を作る。確かめていないことを requirement で返す。
-                requirement_trace.set_status("skipped")
-                return (
-                    JobCreateRequest(
-                        question=arguments.question,
-                        profile_id=profile_id,
-                        row_limit=arguments.row_limit,
-                        use_glossary=arguments.use_glossary,
-                    ),
-                    RequirementOutput(
-                        session_id="", status="skipped", message=_REQUIREMENT_SKIPPED_MESSAGE
-                    ),
-                )
-            if data.session.requirement_applied_at is None:
-                # 業務プロファイルの方針が「前提を示して SQL を生成する」か、利用者が「確認せずに
-                # SQL を生成」を選んだ（skip_clarification）なら聞かない（#1839）。要件を反映できる
-                # （確認事項が無い・再検査の上限で残りを AI に任せられる）なら反映し、できないなら
-                # 確認を使わずに作る（画面の「確認せずに SQL を生成」と同じ）。
-                assume = arguments.skip_clarification or await run_sync_io(
-                    _profile_assumes, profile_id
-                )
-                state = data.requirement_state
-                if (
-                    assume
-                    and not _requirement_ready(data)
-                    and not (state is not None and state.can_apply)
-                ):
-                    if data.session.status not in _CLOSED_SESSION_STATUSES:
-                        await run_sync_io(runtime.cancel_session, data.session.id)
-                    return (
-                        JobCreateRequest(
-                            question=arguments.question,
-                            profile_id=profile_id,
-                            row_limit=arguments.row_limit,
-                            use_glossary=arguments.use_glossary,
-                        ),
-                        RequirementOutput(
-                            session_id="",
-                            status="skipped",
-                            message=(
-                                _REQUIREMENT_USER_SKIPPED_MESSAGE
-                                if arguments.skip_clarification
-                                else _REQUIREMENT_ASSUMED_MESSAGE
-                            ),
-                        ),
-                    )
-                if not _requirement_ready(data) and not assume:
-                    requirement = _requirement_output(data)
-                    if requirement.question is not None:
-                        # 確認の要る項目がある: SQL を作らずに 1 問だけ返す。
-                        return Nl2SqlJobResult(
-                            status=QueryStatus.NEEDS_CLARIFICATION,
-                            profile_id=profile_id,
-                            requirement=requirement,
-                        )
-                    # 聞く項目が無いのに SELECT / FROM が決まらない・範囲で答えられない: 閉じて
-                    # 返す。
-                    if data.session.status not in _CLOSED_SESSION_STATUSES:
-                        await run_sync_io(runtime.cancel_session, data.session.id)
-                    return Nl2SqlJobResult(
-                        status=QueryStatus.UNANSWERABLE,
-                        profile_id=profile_id,
-                        error_code=REQUIREMENT_UNANSWERABLE_CODE,
-                        error_message=requirement.message or None,
-                        requirement=requirement.model_copy(update={"status": "unanswerable"}),
-                    )
-                data = await run_sync_io(
-                    runtime.apply_requirement,
-                    data.session.id,
-                    RequirementApplyRequest(base_version=data.session.current_intent_version),
-                )
-            draft = data.session.requirement
-            if draft is None:  # pragma: no cover - guided の session は必ず下書きを持つ
-                raise HTTPException(status_code=409, detail="回答前の確認の要件がありません。")
-            # 画面と同じく、確かめた要件（構造化した要件と書き直した質問の文）で job を作る。質問の
-            # 文は利用者の質問のままにし、書き直した文は生成にだけ使う（`generation_question`。
-            # #1727）。生成の方式は指定せず、ジョブの作成が業務プロファイルの既定の生成方式にする
-            # （#1524）。use_ontology_context 等は画面と同じく JobCreateRequest の既定で作る。
-            # row_limit は必ず渡す（None だと全件を取得する）。
-            job_request = _with_requirement(
-                JobCreateRequest(
-                    question=data.session.original_question,
-                    profile_id=profile_id,
-                    row_limit=arguments.row_limit,
-                    use_glossary=arguments.use_glossary,
-                    requirement_session_id=data.session.id,
-                ),
-                getattr(request.state, "principal", None),
-            )
-            return job_request, _requirement_output(data)
-
-        started = time.monotonic()
-        # 回答前の確認（LLM の要件の下書き・見直し）は工程の span の中で行う。呼び出し元（Agent）の
-        # 処理の経過で、確認の LLM の呼び出しがこの工程の子になる（#3477）。
-        with observed_span(
-            REQUIREMENT_SPAN,
-            attributes={"pr.stage": REQUIREMENT_STAGE},
-            display=SpanDisplay(kind=REQUIREMENT_STAGE),
-        ) as requirement_trace:
-            requirement_trace.set_call_input(
-                lambda: {
-                    "question": arguments.question,
-                    "profile_id": profile_id,
-                    "row_limit": arguments.row_limit,
-                    "requirement_session_id": arguments.requirement_session_id,
-                    "clarification_answer": arguments.answer.model_dump(mode="json")
-                    if arguments.answer is not None
+        # SQL の生成前の確認（LLM）はジョブの中で行う（#6030）。確認が wait_seconds を超えても、
+        # 呼び出しは wait_seconds で job_id を返し、続きは nl2sql_get_job で取る。
+        answer = arguments.answer
+        return await start_and_wait(
+            JobCreateRequest(
+                question=arguments.question,
+                profile_id=profile_id,
+                row_limit=arguments.row_limit,
+                use_glossary=arguments.use_glossary,
+                requirement_step=JobRequirementStep(
+                    session_id=arguments.requirement_session_id or "",
+                    answer=JobRequirementAnswer.model_validate(answer.model_dump())
+                    if answer is not None
                     else None,
-                    "skip_clarification": arguments.skip_clarification,
-                }
+                    skip_clarification=arguments.skip_clarification,
+                ),
+            ),
+            arguments.wait_seconds,
+        )
+
+    def check_requirement_session(session_id: str, profile_id: str) -> None:
+        data = own_session(session_id, adding=True)
+        if data.session.profile_id != profile_id:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "requirement_session_id の業務プロファイルと profile_id が違います。"
+                    "同じ profile_id で呼び直してください。"
+                ),
             )
-            try:
-                decided = await confirm_requirement(requirement_trace)
-            except BaseException as exc:
-                error_type = type(exc).__name__
-                requirement_trace.set_call_output(
-                    lambda: {"returned": False, "error_type": error_type}
-                )
-                raise
-            requirement_trace.set_call_output(
-                lambda: (
-                    {
-                        "next_step": "return_confirmation_result",
-                        "result": decided.model_dump(mode="json"),
-                    }
-                    if isinstance(decided, Nl2SqlJobResult)
-                    else {
-                        "next_step": "create_generation_job",
-                        "job_request": decided[0].model_dump(mode="json"),
-                        "requirement": decided[1].model_dump(mode="json"),
-                    }
-                )
-            )
-        if isinstance(decided, Nl2SqlJobResult):
-            return decided
-        job_request, requirement = decided
-        # SQL の生成前の確認（LLM）にかかった分だけ、ジョブを待つ秒数を減らす（1 回の呼び出しの
-        # 長さを「SQL の生成前の確認 + wait_seconds」にしない。終わらなければ job_id を返し、
-        # 続きは nl2sql_get_job）。
-        remaining = max(0, arguments.wait_seconds - int(time.monotonic() - started))
-        result = await start_and_wait(job_request, remaining)
-        result.requirement = requirement
-        return result
+        if (
+            data.session.requirement_applied_at is None
+            and data.session.status in CLOSED_SESSION_STATUSES
+        ):
+            raise HTTPException(status_code=409, detail=_REQUIREMENT_CLOSED_MESSAGE)
 
     @_translate_domain_errors
     async def get_job(arguments: GetJobInput) -> Nl2SqlJobResult:
@@ -1378,7 +1031,7 @@ def build_mcp_server(request: Request) -> McpServer:
         def run() -> CancelRequirementOutput:
             runtime = ontology_router.ontology_runtime
             data = own_session(arguments.requirement_session_id)
-            if data.session.status in _CLOSED_SESSION_STATUSES:
+            if data.session.status in CLOSED_SESSION_STATUSES:
                 return CancelRequirementOutput(
                     requirement_session_id=data.session.id, status="closed"
                 )
@@ -1440,7 +1093,7 @@ def build_mcp_server(request: Request) -> McpServer:
                 "確かめる項目があれば SQL を作らずに status=needs_clarification と "
                 "requirement.question（質問・候補・理由。表・列は物理名）を 1 つだけ返すので、"
                 "利用者に聞いてから requirement_session_id と answer を付けて呼び直します。"
-                "wait_seconds 内に終わらなければ job_id を返すので、"
+                "確認と SQL の生成・実行が wait_seconds 内に終わらなければ job_id を返すので、"
                 "nl2sql_get_job で続きを取ります。"
             ),
             input_model=QueryInput,
@@ -1456,7 +1109,7 @@ def build_mcp_server(request: Request) -> McpServer:
             name="nl2sql_get_job",
             title="照会の結果の取得",
             description=(
-                "nl2sql_query で作ったジョブの状態と結果を返します"
+                "nl2sql_query で作ったジョブの状態と結果を nl2sql_query と同じ形で返します"
                 "（本人のジョブだけ。利用者が system_admin なら全員のジョブ）。"
                 "wait_seconds の間、完了を待ってから返します。"
             ),

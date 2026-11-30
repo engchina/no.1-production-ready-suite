@@ -101,6 +101,9 @@ _EVIDENCE_TOOLS = RAG_ANSWER_TOOLS
 # NL2SQL の SQL の生成・実行。SQL を作る前に確認の項目（SQL の生成前の確認）を返すことが
 # ある（#1441）。
 NL2SQL_QUERY = "nl2sql_query"
+# 確認と SQL の生成はジョブの中なので、nl2sql_query の待ちを超えると確認の項目・結果は続きの取得
+# （nl2sql_get_job）で返る（#6030）。その結果は元の nl2sql_query の引数で読む。
+NL2SQL_GET_JOB = "nl2sql_get_job"
 NL2SQL_NEEDS_CLARIFICATION = "needs_clarification"
 # Run ごとの上限に数えるツール（予算の種類 → ツールの素の名前）。1 回が重い呼び出しだけを数える。
 # NL2SQL は SQL の生成・実行のジョブを始める nl2sql_query だけで、結果の取得（nl2sql_get_job）・
@@ -538,8 +541,9 @@ def nl2sql_skip_step(output: object, arguments: object, *, tool_name: str) -> Js
     }
 
 
-# SQL を作った（ジョブを始めた・結果を返した）`nl2sql_query` の状態。
-_NL2SQL_SQL_STATUSES = frozenset({"pending", "running", "done"})
+# SQL を作った（結果を返した）`nl2sql_query` の状態。pending / running は確認の途中のことがある
+# ので片付けない（続きの取得の結果で決まる。#6030）。
+_NL2SQL_SQL_STATUSES = frozenset({"done"})
 
 
 def nl2sql_settles(pending: JsonObject, arguments: object, result: object) -> bool:
@@ -558,18 +562,75 @@ def nl2sql_settles(pending: JsonObject, arguments: object, result: object) -> bo
     return isinstance(output, dict) and output.get("status") in _NL2SQL_SQL_STATUSES
 
 
-def nl2sql_pending_in_run(steps: list[RunStep]) -> JsonObject | None:
-    """この Run で `nl2sql_query` が返し、まだ片付いていない確認の項目（無ければ None）。"""
-    pending: JsonObject | None = None
+def nl2sql_query_calls(steps: Sequence[RunStep]) -> dict[str, tuple[str, JsonObject]]:
+    """この Run の `nl2sql_query` と、そのジョブの続きの取得（`nl2sql_get_job`）の step の、元の
+    `nl2sql_query` のツール名と引数（step の id → (名前, 引数)。#6030）。
+
+    続きの取得の引数は job_id だけなので、確認の項目（question・profile_id・session）は元の
+    呼び出しの引数で読む。元の呼び出しが無い（別の Run の job_id）続きの取得は含めない。
+    """
+    by_job: dict[str, tuple[str, JsonObject]] = {}
+    calls: dict[str, tuple[str, JsonObject]] = {}
     for step in steps:
         call, result = step.tool_call, step.tool_result
-        if call is None or result is None or mcp_base_tool_name(call.name) != NL2SQL_QUERY:
+        if call is None:
             continue
+        base = mcp_base_tool_name(call.name)
+        if base == NL2SQL_QUERY:
+            found = (call.name, call.arguments if isinstance(call.arguments, dict) else {})
+            output = result.output if result is not None and result.success else None
+            job_id = _text(output.get("job_id"), 128) if isinstance(output, dict) else ""
+            if job_id:
+                by_job[job_id] = found
+        elif base == NL2SQL_GET_JOB and isinstance(call.arguments, dict):
+            query = by_job.get(_text(call.arguments.get("job_id"), 128))
+            if query is None:
+                continue
+            found = query
+        else:
+            continue
+        calls[step.id] = found
+    return calls
+
+
+def nl2sql_query_of_job(
+    steps: Sequence[RunStep], arguments: object
+) -> tuple[str, JsonObject] | None:
+    """続きの取得（`nl2sql_get_job` の引数）のジョブを作った、この Run の `nl2sql_query` の
+    ツール名と引数（無ければ None。#6030）。"""
+    job_id = _text(arguments.get("job_id"), 128) if isinstance(arguments, dict) else ""
+    if not job_id:
+        return None
+    for step in reversed(steps):
+        call, result = step.tool_call, step.tool_result
+        if call is None or result is None or not result.success:
+            continue
+        output = result.output
+        if (
+            mcp_base_tool_name(call.name) == NL2SQL_QUERY
+            and isinstance(output, dict)
+            and _text(output.get("job_id"), 128) == job_id
+        ):
+            return call.name, call.arguments if isinstance(call.arguments, dict) else {}
+    return None
+
+
+def nl2sql_pending_in_run(steps: list[RunStep]) -> JsonObject | None:
+    """この Run で `nl2sql_query`（とそのジョブの続きの取得）が返し、まだ片付いていない確認の
+    項目（無ければ None）。"""
+    pending: JsonObject | None = None
+    calls = nl2sql_query_calls(steps)
+    for step in steps:
+        call, result = step.tool_call, step.tool_result
+        query = calls.get(step.id)
+        if call is None or result is None or query is None:
+            continue
+        name, arguments = query
         output = result.output if result.success else None
-        found = nl2sql_clarification(output, call.arguments, tool_name=call.name)
+        found = nl2sql_clarification(output, arguments, tool_name=name)
         if found is not None:
             pending = found
-        elif pending is not None and nl2sql_settles(pending, call.arguments, result):
+        elif pending is not None and nl2sql_settles(pending, arguments, result):
             pending = None
     return pending
 
@@ -2099,6 +2160,7 @@ def build_support_task(
         start = (now or _now()).isoformat()
         for condition_id, value in answered_conditions.items():
             builder.set_condition(condition_id, value, source=SOURCE_USER_ANSWER, at=start)
+    nl2sql_calls = nl2sql_query_calls(steps)
     for step in steps:
         call = step.tool_call
         if call is None or step.status not in {"completed", "failed"}:
@@ -2111,8 +2173,8 @@ def build_support_task(
             builder.apply_search(call.arguments, output, at=at)
         if base in _EVIDENCE_TOOLS:
             builder.apply_evidence(output)
-        if base == NL2SQL_QUERY:
-            builder.apply_nl2sql(call.name, call.arguments, result)
+        if (query := nl2sql_calls.get(step.id)) is not None:
+            builder.apply_nl2sql(query[0], query[1], result)
         if base in _PROFILE_ARGUMENTS and output is not None:
             builder.apply_profile(call.name, call.arguments)
     if not ask_rag:

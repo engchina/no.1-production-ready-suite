@@ -46,7 +46,7 @@ import {
   HISTORY_KIND_FILTERS,
   HISTORY_KINDS,
   HISTORY_RUN_STATUSES,
-  isCancelledHistory,
+  isUnexecutedHistory,
   hasActiveHistoryFilters,
   hasActiveNonPeriodHistoryFilters,
   isHistoryListNarrowed,
@@ -57,6 +57,7 @@ import {
   historyListUsage,
   historyRequestUrl,
   historyRunStatus,
+  historyRunStatusLabel,
   normalizeHistoryFilters,
   type HistoryFilters,
   type HistoryKindFilter,
@@ -86,6 +87,7 @@ function toRunItem(item: HistoryItem): RunHistoryItem {
     target: profileRecordDisplayLabel(item) || null,
     href: appPath(historyDetailPath(APP_ROUTES.history, item.id)),
     status: historyRunStatus(item),
+    statusLabel: historyRunStatusLabel(item),
     kind: historyKindDisplay(item),
     executor: historyExecutor(item),
     startedAt: item.created_at,
@@ -435,8 +437,8 @@ function HistoryList({
                         header: t("history.column.rating"),
                         className: "whitespace-nowrap",
                         render: (item) =>
-                          // 停止の行（#3348）は評価できない。
-                          isCancelledHistory(item) ? (
+                          // SQL を実行せずに終わった行（停止 #3348・確認待ち・回答不可 #6030）は評価できない。
+                          isUnexecutedHistory(item) ? (
                             <span className="text-fg-muted">—</span>
                           ) : item.feedback_rating ? (
                             <StatusBadge
@@ -453,7 +455,7 @@ function HistoryList({
                         align: "right",
                         className: "whitespace-nowrap tnum text-fg-muted",
                         render: (item) =>
-                          item.generation_only || !item.safety_is_safe || isCancelledHistory(item)
+                          item.generation_only || !item.safety_is_safe || isUnexecutedHistory(item)
                             ? t("history.notExecuted")
                             : formatNumber(item.result_row_count),
                       },

@@ -42,9 +42,10 @@ import {
   historyKindDisplay,
   historyOwner,
   historyRunStatus,
+  historyUnexecutedReason,
   historySqlGenerationHref,
   historyUsageView,
-  isCancelledHistory,
+  isUnexecutedHistory,
 } from "../historyManagementState";
 import { engineLabel } from "../labels";
 import { profileRecordDisplayLabel } from "../profileDisplay";
@@ -90,9 +91,11 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
   // span の表にあり、行の処理の経過の API で 1 回読む（行は終わった実行）。span の無い古い形式の記録は案内の文を出す。
   const progress = useNl2SqlTraceProgress({ targetId: item.id, path: historyTracePath(item.id), active: false });
   const timelineSteps = useMemo(() => progress.steps.map(chatProgressTimelineStep), [progress.steps]);
-  // 停止の行（#3348）は SQL・実行結果・評価を持たない（「SQL と結果」の節を出さない）。
-  const cancelled = isCancelledHistory(item);
-  const executed = !item.generation_only && item.safety_is_safe && !cancelled;
+  // SQL を実行せずに終わった行（停止 #3348・確認待ち・回答不可 #6030）は SQL・実行結果・評価を持たない
+  // （「SQL と結果」の節を出さない）。
+  const unexecuted = isUnexecutedHistory(item);
+  const unexecutedReason = historyUnexecutedReason(item);
+  const executed = !item.generation_only && item.safety_is_safe && !unexecuted;
 
   // モデル・token・モデルの呼び出し（ジョブの中の LLM の呼び出し。RAG の実行の詳細と同じ形・文言。#3543）。Select AI は
   // DB の中でモデルを呼ぶので数を作らず、「未計測の呼び出し」に出どころを出す。
@@ -211,7 +214,11 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
           ) : null
         }
         evidence={
-          cancelled ? null : (
+          unexecutedReason ? (
+            <RunDetailSection title={t("history.detail.sqlSection")} testId="history-detail-sql">
+              <p className="text-sm text-fg-muted">{unexecutedReason}</p>
+            </RunDetailSection>
+          ) : unexecuted ? null : (
           <RunDetailSection
             title={t("history.detail.sqlSection")}
             testId="history-detail-sql"

@@ -71,6 +71,7 @@ from app.features.agent.runtime import (
     RunCreateRequest,
     RunState,
     RunStatus,
+    RunStep,
     reserved_run_metadata_keys,
     run_answer_text,
     run_support_task,
@@ -80,10 +81,12 @@ from app.features.agent.skills import AgentSkillDefinition, SkillMcpRequirement,
 from app.features.agent.support_task import (
     NL2SQL_ANSWER_FROM_USER_INSTRUCTION,
     assume_step,
+    nl2sql_pending_in_run,
+    nl2sql_query_of_job,
     nl2sql_settles,
     nl2sql_skip_step,
 )
-from app.features.agent.tools import ToolPolicy, ToolResult
+from app.features.agent.tools import ToolCall, ToolPolicy, ToolResult
 from app.main import app
 from app.settings import get_settings
 
@@ -1205,12 +1208,42 @@ def test_nl2sql_settles_only_the_same_session_or_a_generated_sql() -> None:
     assert nl2sql_settles(pending, retry, result("unanswerable"))
     assert nl2sql_settles(pending, retry, result("error", success=False))
     assert nl2sql_settles(pending, {"question": "別の問い"}, result("done"))
-    assert nl2sql_settles(pending, {"question": "別の問い"}, result("running"))
+    # 実行中のジョブは確認の途中のことがある（確認はジョブの中。#6030）ので、まだ片付けない。
+    assert not nl2sql_settles(pending, {"question": "別の問い"}, result("running"))
     # 別の session で SQL を作らずに終わった呼び出しは、確かめ中の問いを片付けない。
     other = {"question": "別の問い", "requirement_session_id": "qs-other"}
     assert not nl2sql_settles(pending, other, result("unanswerable"))
     assert not nl2sql_settles(pending, {"question": "別の問い"}, result("error"))
     assert not nl2sql_settles(pending, {"question": "別の問い"}, result("done", success=False))
+
+
+def test_clarification_returned_by_get_job_reads_the_query_arguments() -> None:
+    """確認の項目が続きの取得（nl2sql_get_job）で返っても、元の nl2sql_query の question・
+    profile_id で確かめ中の問いにする（#6030）。"""
+
+    def step(name: str, output: dict[str, Any], **arguments: Any) -> RunStep:
+        return RunStep(
+            run_id="run-x",
+            tool_call=ToolCall(name=name, arguments=arguments),
+            tool_result=ToolResult(name=name, success=True, output=output),
+        )
+
+    running = {"job_id": "job-1", "status": "running"}
+    query = step("nl2sql__nl2sql_query", running, question=GOAL, profile_id=PROFILE)
+    asked = step(
+        "nl2sql__nl2sql_get_job", nl2sql_needs_clarification(job_id="job-1"), job_id="job-1"
+    )
+    pending = nl2sql_pending_in_run([query, asked])
+    assert pending is not None
+    assert (pending["nl2sql_question"], pending["profile_id"]) == (GOAL, PROFILE)
+    assert pending["requirement_session_id"] == "qs-1"
+    assert pending["connection"] == "nl2sql"
+    assert nl2sql_query_of_job([query, asked], {"job_id": "job-1"}) == (
+        "nl2sql__nl2sql_query",
+        {"question": GOAL, "profile_id": PROFILE},
+    )
+    # 別の Run のジョブの続きの取得は読まない（元の呼び出しが無い）。
+    assert nl2sql_pending_in_run([asked]) is None
 
 
 def test_unrelated_nl2sql_query_keeps_the_nl2sql_card(

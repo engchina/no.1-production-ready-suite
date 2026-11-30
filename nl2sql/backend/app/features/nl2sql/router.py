@@ -722,6 +722,8 @@ def create_job(req: JobCreateRequest, request: Request) -> ApiResponse[JobCreate
     業務プロファイル・SQL の実行の接続（#904）もその人で決める。
     """
     principal = getattr(request.state, "principal", None)
+    # ジョブの中の SQL の生成前の確認は MCP の入口だけが使う（入口が範囲を確かめる。#6030）。
+    req = req.model_copy(update={"requirement_step": None})
     # job は生成に加えて SQL を実行する。manifest（生成）に加えて実行の権限も要求する（#242）。
     if (
         not req.generation_only

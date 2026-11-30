@@ -287,8 +287,8 @@ def test_in_flight_jobs_follow_the_latest_status_of_each_job() -> None:
         _step(CANCEL, {"job_id": "job-c", "result": "cancelled"}, job_id="job-c"),
         # 失敗した続きの取得は状態を変えない（最後に見た状態のまま）。
         _step("nl2sql__nl2sql_get_job", None, job_id="job-b"),
-        # 確認で止めた（ジョブの無い）結果・ほかの接続のツールは対象外。
-        _step(QUERY, {"job_id": None, "status": "needs_clarification"}),
+        # 確認待ちで終わったジョブ（#6030）・ほかの接続のツールは対象外。
+        _step(QUERY, {"job_id": "job-e", "status": "needs_clarification"}),
         _step("crm__nl2sql_query", {"job_id": "job-d", "status": "running"}),
     ]
     assert in_flight_nl2sql_jobs(steps) == ["job-b"]

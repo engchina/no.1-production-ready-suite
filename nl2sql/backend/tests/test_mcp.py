@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
+from mcp_job_requirement_support import run_job_requirement
 from pr_system_settings.auth.service_token import issue_service_token
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_CODE,
@@ -162,11 +163,33 @@ class _FakeNl2SqlService:
             item for item in self.profiles if item.id == (request.profile_id or "default")
         )
         request = request.with_profile_default_engine(profile.default_engine)
+        job = StoredJob(job_id=job_id, request=request, actor_user_uuid=actor_user_uuid)
+        self.jobs[job_id] = job
+        # worker と同じく、ジョブの中で SQL の生成前の確認を行う（#6030）。SQL を作るジョブだけを
+        # `started` に記録する。
+        try:
+            decision = run_job_requirement(
+                request,
+                actor_user_uuid=actor_user_uuid,
+                actor_is_system_admin=actor_is_system_admin,
+                profile_assumes=profile.clarification_policy == "assume",
+            )
+        except Exception:  # noqa: BLE001 - worker と同じく失敗したジョブにする
+            job.status = JobStatus.ERROR
+            job.error_code = "NL2SQL_JOB_FAILED"
+            job.error_message = "SQL の生成に失敗しました。"
+            return JobCreateData(job_id=job_id, status=JobStatus.PENDING, created_at=CREATED_AT)
+        if decision is not None:
+            job.requirement_result = decision.requirement.model_dump(mode="json")
+            if decision.job_request is None:
+                job.status = JobStatus.DONE
+                job.requirement_outcome = decision.outcome
+                job.error_code = decision.error_code
+                job.error_message = decision.error_message
+                return JobCreateData(job_id=job_id, status=JobStatus.PENDING, created_at=CREATED_AT)
+            job.request = request = decision.job_request
         self.started.append((request, actor_user_uuid, actor_is_system_admin))
         self.origins.append(origin)
-        self.jobs[job_id] = StoredJob(
-            job_id=job_id, request=request, actor_user_uuid=actor_user_uuid
-        )
         return JobCreateData(job_id=job_id, status=JobStatus.PENDING, created_at=CREATED_AT)
 
     def get_job(
@@ -184,7 +207,8 @@ class _FakeNl2SqlService:
         )
         polls = self.polls.get(job_id, 0) + 1
         self.polls[job_id] = polls
-        if self.finish_after_polls is not None and polls > self.finish_after_polls:
+        in_flight = job.status in {JobStatus.PENDING, JobStatus.RUNNING}
+        if in_flight and self.finish_after_polls is not None and polls > self.finish_after_polls:
             job.status = JobStatus.DONE
             job.result = _result(job.request)
         return JobData(
@@ -196,6 +220,8 @@ class _FakeNl2SqlService:
             error_code=job.error_code,
             error_message=job.error_message,
             error_detail=job.error_detail,
+            requirement_outcome=job.requirement_outcome,
+            requirement_result=job.requirement_result,
         )
 
     def cancel_job(

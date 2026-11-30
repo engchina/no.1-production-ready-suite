@@ -213,7 +213,9 @@ platform の `docs/backend-standard.md`「製品間の連携（MCP とサービ�
 | `nl2sql_cancel_requirement` | `nl2sql.query.generate` | `POST /api/nl2sql/query-sessions/{session_id}/cancel`。本人の回答前の確認の session だけ（管理権限があっても他人・不明は 404）。claim の範囲外の業務プロファイルの session は 403 |
 
 `nl2sql_query` は SQL を作る前に回答前の確認（`POST /api/nl2sql/query-sessions` の guided と同じ。#1441）を行い、確認の要る項目があれば
-`status=needs_clarification` と `requirement.question` を返す（ジョブは作らない）。続きの `requirement_session_id` は本人の session だけで、
+`status=needs_clarification` と `requirement.question` を返す。確認はジョブの中で行い（#6030）、ジョブは SQL を作らずに確認待ち
+（`needs_clarification`）か回答不可（`unanswerable`）で終わる。確認が `wait_seconds` を超えたときは `nl2sql_get_job` が同じ形で返す。
+持ち主・業務プロファイルの範囲・終わった確認の続きは、ジョブを作る前に入口で確かめる（ジョブの作成の画面の API は確認の指定を受け付けない）。続きの `requirement_session_id` は本人の session だけで、
 業務プロファイルは同じ `profile_id` に限る。業務プロファイルは呼び出し元が `profile_id` で明示して選ぶため、画面の推薦の確認（確認の token）は
 求めない。OCI Enterprise AI を設定していない構成（`REQUIREMENT_AI_NOT_CONFIGURED`）の
 ときは確かめずにジョブを作り、`requirement.status=skipped` を返す（質問が SQL の文でも飛ばさずに同じに確かめる。#1727）。
