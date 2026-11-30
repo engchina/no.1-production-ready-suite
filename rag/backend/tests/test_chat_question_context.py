@@ -49,6 +49,9 @@ class ContextOracle:
     async def list_messages(self, _id: str) -> list[StoredMessage]:
         return self.messages
 
+    async def conversation_excluded_documents(self, _id: str) -> dict[str, str]:
+        return {}
+
     async def get_search_answer_profile(self, _id: str) -> SearchAnswerProfileDetail:
         return self.view
 

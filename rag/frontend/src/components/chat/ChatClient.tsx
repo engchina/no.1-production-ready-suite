@@ -35,6 +35,7 @@ import {
   operationTimestampMs,
 } from "@production-ready/ui";
 import {
+  FileSearch,
   RotateCcw,
   Square,
 } from "lucide-react";
@@ -50,7 +51,8 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
-import { MessageText, RadioOptionGroup, SelectedSources } from "@production-ready/ui";
+import { FileScopeContext, type FileScopeActions } from "@/components/feedback/file-scope";
+import { ExcludedSources, MessageText, RadioOptionGroup, SelectedSources, fileScopeLabel } from "@production-ready/ui";
 import { isWikiDraft, wikiSelectionLimit, type WikiDraft, type WikiSourceMode } from "@/components/wiki-search/wiki-api";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations } from "@/components/search/CitationList";
@@ -66,6 +68,7 @@ import type {
   ChatMessage,
   CompareModel,
   ConversationDetail,
+  FileScopeBody,
   RetrievedChunk,
   StorageFailure,
 } from "@/lib/api";
@@ -203,6 +206,8 @@ interface DeliverRequest {
   clarification?: GuideConditionAnswer;
   /** 回答前の確認を「確認せずに回答」で飛ばした確認の id（会話に残すだけ。#1839）。 */
   skippedGuideConditionId?: string;
+  /** 資料を選んで送り直す質問の検索の範囲（#6053）。通常の質問は付けない。 */
+  fileScope?: FileScopeBody;
 }
 
 /**
@@ -328,7 +333,7 @@ function AssistantColumn({
   passageSource = null,
   notice = null,
   savedAnswer = false,
-  hasFileReview = false,
+  question,
   progressSource = null,
   stoppedMessage = null,
   onRetry,
@@ -370,8 +375,8 @@ function AssistantColumn({
   onRetry?: () => void;
   /** 他の利用者の会話（system_admin が見る）。回答と根拠の評価を出さない（持ち主だけ。#3244）。 */
   readOnly?: boolean;
-  /** 資料を選び直して回答し直した版があるか（保存した回答だけ。#5938）。 */
-  hasFileReview?: boolean;
+  /** この回答の質問（資料を選んで送り直すときに、同じ質問を送る。#6053）。 */
+  question: string;
   className?: string;
 }) {
   // 「回答に未反映の関連章節」の行から章節の原文を開くリンクは、文書の詳細を開ける利用者だけ（#2040・#303）。
@@ -379,8 +384,6 @@ function AssistantColumn({
   const progress = useColumnProgress(progressSource);
   const waitingForAnswer = streaming && !answer && !errorMessage && progress !== null;
   const finished = !streaming && !errorMessage && !stoppedMessage;
-  const [historyId, setHistoryId] = useState<string | null>(null);
-  const originalVisible = !historyId || historyId !== traceId;
   const storageNotice = storageFailureNotice(storageFailures, traceId);
   // 回答は列のモデルだけで作る（#3444）。そのモデルへ根拠の画像を添付した回答は、見出しにそのことを添える。
   const attachedImages = finished ? answerAttachedImages(answerDiagnostics, passageSource) : 0;
@@ -527,7 +530,7 @@ function AssistantColumn({
         </p>
       ) : null}
       {noticesBeforeAnswer ? notices : null}
-      {originalVisible && showsAnswerNotices ? (
+      {showsAnswerNotices ? (
         <>
           {/*
             回答の本文が届いたら、本文の前に見出し「回答」を出す（本文の中の節の見出しと同じ書式。3 製品共通の
@@ -545,9 +548,9 @@ function AssistantColumn({
         // そろえるため、回答の枠の下端にそろえる。
         <AnswerFooter
           className="mt-auto"
-          notice={originalVisible && finished && !faqDirect ? notice : null}
+          notice={finished && !faqDirect ? notice : null}
           noticeLabel={t("answer.notice.label")}
-          evidence={originalVisible &&
+          evidence={
             <AnswerCitations
               citations={citations}
               withheldCount={withheldCount}
@@ -563,9 +566,8 @@ function AssistantColumn({
                 traceId={traceId}
                 searchAnswerProfileId={searchAnswerProfileId}
                 readOnly={readOnly}
-                // 回答し直した版がある回答だけ、開いたときに以前の版を読む（回答の数だけ読まない。#5938）。
-                hasFileReview={hasFileReview}
-                onHistory={setHistoryId}
+                question={question}
+                citations={citations}
                 sourceSurface="chat"
                 messageId={messageId}
               />
@@ -590,7 +592,7 @@ function MessageTurn({
   testId,
 }: {
   user: Pick<ChatMessage, "content" | "guardrail_warnings" | "clarification"> &
-    Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments">>;
+    Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments" | "file_scope">>;
   /** 送る前（`start` の前）の質問の添付（#2517）。保存した質問は `user.attachments`。 */
   liveAttachments?: ChatAttachmentItem[];
   /** 質問の状態（送信中・失敗・停止。#907）。保存済みの質問は `sent`。 */
@@ -620,7 +622,6 @@ function MessageTurn({
     passageSource?: unknown;
     notice?: string | null;
     savedAnswer?: boolean;
-    hasFileReview?: boolean;
     progressSource?: ColumnProgressSource | null;
     stoppedMessage?: string | null;
   }[];
@@ -644,6 +645,23 @@ function MessageTurn({
       attachmentsLabel={t("chat.attachments.list")}
       testId={testId}
     >
+      {/* 資料を選んで送り直した質問の検索の範囲（#6053）。同じ質問が並ぶ理由と、どの範囲で答えたかを残す。 */}
+      {user.file_scope ? (
+        <p
+          className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted"
+          title={user.file_scope.selected.join("\n") || undefined}
+          data-testid="chat-file-scope"
+        >
+          <FileSearch size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            {fileScopeLabel(t, {
+              method: user.file_scope.method,
+              selected: user.file_scope.selected.length,
+              excluded: user.file_scope.excluded_count,
+            })}
+          </span>
+        </p>
+      ) : null}
       {/* 回答前に確認した内容（#1839）。利用者の答え・飛ばしたことを、利用者の発言として質問の下に残す。 */}
       {user.clarification ? (
         <ClarificationRecord
@@ -694,7 +712,7 @@ function MessageTurn({
               passageSource={column.passageSource}
               notice={column.notice}
               savedAnswer={column.savedAnswer}
-              hasFileReview={column.hasFileReview}
+              question={user.content}
               progressSource={column.progressSource}
               stoppedMessage={column.stoppedMessage}
               onRetry={column.errorMessage ? onRetry : undefined}
@@ -1305,6 +1323,45 @@ export function ChatClient() {
     );
   }
 
+  /**
+   * 資料を選んで、同じ質問を送り直す（#6053）。通常の送信と同じ経路で会話の末尾に出し、検索の範囲だけを変える。
+   * 類似問・確認は聞き直さない。送れないときは理由を throw する（面の外に出る）。
+   */
+  function resendWithScope(question: string, fileScope: FileScopeBody) {
+    const content = question.trim();
+    if (
+      !content ||
+      !searchAnswerProfileId ||
+      answerInProgress ||
+      createConversation.isPending ||
+      pendingChoice ||
+      searchAnswerProfileWithoutKnowledgeBases ||
+      prerequisitesLoading ||
+      conversationFailed
+    ) {
+      throw new Error(t("chat.fileScope.unavailable"));
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setSending(true);
+    setErrorText("");
+    outgoingAttachmentsRef.current = { ids: [], items: [] };
+    const request: DeliverRequest = { content, fileScope };
+    setLiveTurn(newLiveTurn(request));
+    autoScroll.scrollToLatest();
+    void deliver(request, controller);
+  }
+
+  /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */
+  async function restoreExcluded(documentIds: string[]) {
+    if (!activeId) return {};
+    const remaining = await api.restoreExcludedDocuments(activeId, documentIds);
+    queryClient.setQueryData<ConversationDetail>(queryKeys.conversation(activeId), (current) =>
+      current ? { ...current, excluded_documents: remaining } : current
+    );
+    return Object.fromEntries(remaining.map((item) => [item.document_id, item.file_name]));
+  }
+
   /** 送信できなかった質問を、同じ条件でもう一度送る（類似問・確認は聞き直さない。#907）。 */
   function resend() {
     if (!liveTurn || sending || pendingChoice) return;
@@ -1330,6 +1387,7 @@ export function ChatClient() {
       clarification,
       skippedGuideConditionId,
       questionContextToken,
+      fileScope,
     } = request;
     const controller = existingController ?? new AbortController();
     abortRef.current = controller;
@@ -1453,7 +1511,9 @@ export function ChatClient() {
         ...(questionContextToken ? { question_context_token: questionContextToken } : {}),
         model_ids: [],
         client_message_id: clientMessageId,
-        ...(wikiItems.length ? { wiki_sources: wikiItems.map(item => item.source), wiki_source_mode: wikiMode } : {}),
+        // 資料を選んだ送り直しは、Wiki で選んだ原文を付けない（検索の範囲はその資料で決まる）。
+        ...(wikiItems.length && !fileScope ? { wiki_sources: wikiItems.map(item => item.source), wiki_source_mode: wikiMode } : {}),
+        ...(fileScope ? { file_scope: fileScope } : {}),
         ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
         ...(approvedFaqId ? { approved_faq_id: approvedFaqId } : {}),
         ...(clarification ? { clarification } : {}),
@@ -1663,6 +1723,7 @@ export function ChatClient() {
   // system_admin が開いた他の利用者の会話は閲覧と停止・削除だけ（#3244）。続きの質問・再実行・確認への回答・
   // 評価は持ち主だけなので、入力欄の代わりに閲覧だけの案内を出し、続きの操作を出さない。
   const readOnly = Boolean(activeId) && activeConversation?.owned === false;
+  const excludedDocuments = conversationQuery.data?.excluded_documents ?? [];
 
   const targetSelector = (<>
 
@@ -1724,7 +1785,17 @@ export function ChatClient() {
 
   </>);
 
+  // 資料を選んで送り直す操作（#6053）。外した資料は会話が持ち、会話の全体に効く。他の利用者の会話では出さない。
+  const fileScopeActions: FileScopeActions | null = readOnly
+    ? null
+    : {
+        excluded: Object.fromEntries(excludedDocuments.map((item) => [item.document_id, item.file_name])),
+        resend: resendWithScope,
+        restore: restoreExcluded,
+      };
+
   return (
+    <FileScopeContext.Provider value={fileScopeActions}>
     <div className="flex min-h-full shrink-0 flex-col lg:h-full lg:min-h-0">
       <PageHeader wide title={t("chat.title")} subtitle={t("chat.subtitle")} />
 
@@ -1785,6 +1856,30 @@ export function ChatClient() {
                     会話の内容の読み込み中は書けて、送信だけを止める（#1188）。 */}
                 <ChatComposer
                   id="chat-composer"
+                  // 会話で外している資料（#6053）。新しく打つ質問にも使わないので、送る前に分かる場所に出す。
+                  notices={
+                    <ExcludedSources
+                      items={excludedDocuments.map((item) => ({ id: item.document_id, name: item.file_name }))}
+                      labels={{
+                        notice: t("fileReview.excludedNotice", { count: excludedDocuments.length }),
+                        open: t("fileReview.excludedOpen"),
+                        title: t("fileReview.excludedTitle", { count: excludedDocuments.length }),
+                        help: t("fileReview.excludedHelp"),
+                        restore: t("fileReview.restoreOne"),
+                        restoreAll: t("fileReview.restoreAll"),
+                        close: t("fileReview.close"),
+                        error: t("fileReview.error"),
+                      }}
+                      onRestore={async (ids) => {
+                        try {
+                          await restoreExcluded(ids);
+                        } catch (error) {
+                          throw new Error(error instanceof ApiError ? error.message : t("fileReview.error"), { cause: error });
+                        }
+                      }}
+                      testId="chat-excluded-sources"
+                    />
+                  }
                   options={wikiItems.length ? (
                     <div className="grid min-w-0 flex-1 gap-2" data-testid="chat-wiki-sources">
                       <SelectedSources items={wikiItems} label={t("wiki.search.selected")} count={t("wiki.search.selectedCount", { count: wikiItems.length, limit: wikiLimit })}
@@ -1927,7 +2022,6 @@ export function ChatClient() {
                         notice: reply.status === "COMPLETE" ? (reply.notice ?? null) : null,
                         // 診断の無い保存した回答は、会話のメッセージから読む。
                         passageSource: reply.status === "COMPLETE" ? reply : null,
-                        hasFileReview: reply.has_file_review === true,
                         savedAnswer: Boolean(
                           reply.trace_id && answerTraceIds.has(reply.trace_id)
                         ),
@@ -1947,7 +2041,18 @@ export function ChatClient() {
                 {liveTurn ? (
                   // 送った質問はサーバーの応答を待たずに出し、失敗・停止のときも残す（#907）。
                   <MessageTurn
-                    user={liveTurn.user ?? { content: liveTurn.pending.content, guardrail_warnings: [] }}
+                    user={liveTurn.user ?? {
+                      content: liveTurn.pending.content,
+                      guardrail_warnings: [],
+                      // 送り直した質問は、保存の前から検索の範囲の印を出す（保存の後は保存した印に置き換わる）。
+                      file_scope: liveTurn.request.fileScope
+                        ? {
+                            method: liveTurn.request.fileScope.method,
+                            selected: liveTurn.request.fileScope.selected.map((item) => item.file_name),
+                            excluded_count: liveTurn.request.fileScope.excluded.length,
+                          }
+                        : null,
+                    }}
                     userStatus={
                       liveTurn.pending.status === "sending"
                         ? liveTurn.user
@@ -2021,6 +2126,7 @@ export function ChatClient() {
         )}
       </PageBody>
     </div>
+    </FileScopeContext.Provider>
   );
 }
 

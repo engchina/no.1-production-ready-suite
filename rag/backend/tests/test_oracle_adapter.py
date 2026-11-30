@@ -437,6 +437,40 @@ async def test_append_message_binds_clarification_json(
     assert json.loads(cast(str, insert.parameters["clarification_json"])) == clarification
 
 
+@pytest.mark.anyio
+async def test_append_message_binds_file_scope_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    """送り直した質問の検索の範囲の印を file_scope_json に保存する（#6053）。通常の質問は NULL。"""
+    client = OracleClient(settings=Settings.model_construct())
+    connection = FakeOracleConnection([])
+
+    async def run_transaction(operation: Callable[[object], object]) -> object:
+        return operation(connection)
+
+    monkeypatch.setattr(client, "_run_transaction", run_transaction)
+    monkeypatch.setattr(oracle_module, "_select_conversation", lambda *_: object())
+    scope = {"method": "only", "selected": ["合成 A.md"], "excluded_count": 2}
+
+    def message(
+        message_id: str, file_scope: dict[str, object] | None
+    ) -> oracle_module.StoredMessage:
+        return oracle_module.StoredMessage(
+            id=message_id,
+            conversation_id="c-1",
+            role="USER",
+            content="合成の質問",
+            created_at=datetime.now(UTC),
+            file_scope=file_scope,
+        )
+
+    assert (await client.append_message(message("m-resent", scope))).file_scope == scope
+    assert (await client.append_message(message("m-plain", None))).file_scope is None
+    resent, plain = (
+        call for call in connection.calls if "INSERT INTO rag_messages" in call.statement
+    )
+    assert json.loads(cast(str, resent.parameters["file_scope_json"])) == scope
+    assert plain.parameters["file_scope_json"] is None
+
+
 def test_oracle_connection_refuses_password_wallet_without_prompt(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2256,7 +2290,7 @@ async def test_save_answer_record_binds_large_citations_as_clob_json_text() -> N
     assert json.loads(cast(str, call.parameters["diagnostics_json"])) == {"elapsed_ms": 10}
     assert call.parameters["evaluation_input_json"] is None
     assert call.input_sizes == oracle_module._json_input_sizes(
-        "citations_json", "diagnostics_json", "evaluation_input_json", "review_request"
+        "citations_json", "diagnostics_json", "evaluation_input_json"
     )
 
 

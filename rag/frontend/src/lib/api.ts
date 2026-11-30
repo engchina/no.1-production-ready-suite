@@ -1552,6 +1552,33 @@ export interface SearchRequestBody {
   model_id?: string;
   /** 利用者が選んだ登録済みQ&Aの id。付けると検索も回答の生成もせず、Q&A の回答を原文のまま返す（#5107）。 */
   approved_faq_id?: string;
+  /** 検索の範囲は絞らずに、必ず根拠に渡す文書（資料を選んで検索し直す「ほかの資料も探して回答」。#6053）。 */
+  required_document_ids?: string[];
+}
+
+/** 検索の範囲に出てくる資料（文書 ID と、画面に出すファイル名。#6053）。 */
+export interface FileScopeDocument {
+  document_id: string;
+  file_name: string;
+}
+
+/**
+ * 資料を選んで送り直す質問の検索の範囲（#6053）。`only` は選んだ資料の中だけを探し、`mix` は選んだ資料を必ず使い、
+ * 外していない残りからも探す。`excluded`（一覧に出ていて選ばなかった資料）は、戻すまで検索に使わない。
+ */
+export interface FileScopeBody {
+  method: "only" | "mix";
+  selected: FileScopeDocument[];
+  excluded: FileScopeDocument[];
+}
+
+/** 送り直した質問に付く検索の範囲の印（送った時点の写し。#6053）。 */
+export interface ChatFileScopeRecord {
+  method: "only" | "mix";
+  /** 選んだ資料のファイル名。 */
+  selected: string[];
+  /** この送り直しで新しく外した資料の数。 */
+  excluded_count: number;
 }
 
 export interface RetrievedChunk {
@@ -1611,8 +1638,8 @@ export interface ChatMessage {
   approved_faq_answer?: boolean;
   /** 資料で答えた本文に引用を対応付けられなかった ASSISTANT の回答か（#5391）。 */
   answer_citation_missing?: boolean;
-  /** 資料を選び直して回答し直した版があるか（#5938）。true の回答だけ、開いたときに以前の版を読む。 */
-  has_file_review?: boolean;
+  /** 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。通常の質問は null / 未指定。#6053）。 */
+  file_scope?: ChatFileScopeRecord | null;
 }
 
 export interface ConversationSummary {
@@ -1631,6 +1658,8 @@ export interface ConversationSummary {
 
 export interface ConversationDetail extends ConversationSummary {
   messages: ChatMessage[];
+  /** この会話で検索から外している資料（#6053）。送り直しにも新しい質問にも使わない。 */
+  excluded_documents?: FileScopeDocument[];
 }
 
 export interface ConversationCreateBody {
@@ -4274,6 +4303,14 @@ export const api = {
     request<null>(`/api/chat/conversations/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
+  /** 会話で外している資料を戻し、残りを返す（#6053）。 */
+  restoreExcludedDocuments: (id: string, documentIds: string[]) =>
+    request<FileScopeDocument[]>(
+      `/api/chat/conversations/${encodeURIComponent(id)}/excluded-documents/restore`,
+      jsonBody({ document_ids: documentIds }),
+    ),
+  /** 資料を選んで検索し直す面で、一度に選べる資料の数の上限（#5981・#6053）。 */
+  getFileScopeLimits: () => request<{ selection_limit: number }>("/api/search/file-scope"),
   /**
    * 質問（`messageId`）への回答の作成を止める（#1175）。接続を切っても作成は止まらないので、「停止」はこの API で
    * 取り消す。作成中の回答は `CANCELLED` で保存される。

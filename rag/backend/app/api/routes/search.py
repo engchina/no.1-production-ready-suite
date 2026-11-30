@@ -11,7 +11,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pr_backend_core.api import DEFAULT_PAGE_LIMIT, OffsetParams, offset_params, paginate
-from pr_backend_core.file_review import FileReviewView, ReviewAction
 from pr_backend_core.mcp import report_tool_progress
 from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
@@ -303,11 +302,30 @@ async def search(
     Cohere Rerank -> 回答の生成)で作る。
     """
     enforce_rate_limit("search", http_request)
+    _ensure_file_scope_within_limit(request)
     # 画面の RAG 検索は基本の RAG（登録済みQ&A・業務ガイド・根拠の拡張をしない。#5332）。
     result = await _run_search_with_timeout(
         request, flow=BASIC_FLOW, run_recorder=_search_run_recorder(request)
     )
     return ApiResponse(data=result)
+
+
+def _ensure_file_scope_within_limit(request: SearchRequest) -> None:
+    """資料を選んで検索し直す要求の、選んだ資料の数を確かめる（#5981・#6053）。
+
+    画面は、選んだ資料の中だけを探すときに ``include_document_ids``、選んだ資料を必ず根拠に渡す
+    ときに ``required_document_ids`` で送る。
+    """
+    from app.rag.file_review import ensure_selection_within_limit
+
+    included = json.loads(request.filters.get("include_document_ids", "[]"))
+    ensure_selection_within_limit(max(len(included), len(request.required_document_ids)))
+
+
+@router.get("/file-scope", response_model=ApiResponse[dict[str, int]])
+async def get_file_scope_limits() -> ApiResponse[dict[str, int]]:
+    """資料を選んで検索し直す面の、一度に選べる資料の数の上限（#5981・#6053）。"""
+    return ApiResponse(data={"selection_limit": get_settings().rag_file_review_max_files})
 
 
 def _search_run_recorder(request: SearchRequest) -> RunRecorder | None:
@@ -329,6 +347,7 @@ async def stream_search(
 ) -> StreamingResponse:
     """RAG 検索結果を SSE 形式でストリーミングする。"""
     enforce_rate_limit("search", http_request)
+    _ensure_file_scope_within_limit(request)
     # 検索・回答プロファイル・KB の解決（404 / 403）は s
     # tream を始める前に行い、HTTP の status で返す。
     #
@@ -883,7 +902,6 @@ async def _run_search_with_timeout(
     scope: AnswerScope | None = None,
     deadline: float | None = None,
     attachment_conversation_id: str | None = None,
-    staged_answer: dict[str, object] | None = None,
 ) -> SearchResponse:
     """検索・回答の pipeline を回答生成の上限（`rag_answer_timeout_seconds`。#375）付きで実行する。
 
@@ -931,7 +949,6 @@ async def _run_search_with_timeout(
                 run_recorder=run_recorder,
                 scope=scope,
                 attachment_conversation_id=attachment_conversation_id,
-                staged_answer=staged_answer,
                 answer_notice=current_answer_notice,
                 flow=flow,
             ).run(
@@ -1410,23 +1427,6 @@ async def get_saved_answer(trace_id: str) -> ApiResponse[AnswerRecordDetail]:
             }
         )
     )
-
-
-@router.get("/answers/{trace_id}/review", response_model=ApiResponse[FileReviewView])
-async def get_answer_review(trace_id: str, request: Request) -> ApiResponse[FileReviewView]:
-    from app.rag.file_review import review_answer
-
-    return ApiResponse(data=await review_answer(request, trace_id))
-
-
-@router.post("/answers/{trace_id}/review", response_model=ApiResponse[FileReviewView])
-async def change_answer_review(
-    trace_id: str, request: Request, action: ReviewAction
-) -> ApiResponse[FileReviewView]:
-    from app.rag.file_review import review_answer
-
-    enforce_rate_limit("search", request)
-    return ApiResponse(data=await review_answer(request, trace_id, action))
 
 
 @router.get("/answers/{trace_id}/trace", response_model=ApiResponse[TraceSnapshot])

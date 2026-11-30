@@ -402,6 +402,9 @@ class StoredMessage:
     # 質問に添付したファイル（USER のメッセージだけ。名前・種類・大きさ。#2517）。添付が期限で
     # 消えても発話の表示に残す。添付の無い質問は None。
     attachments: list[dict[str, Any]] | None = None
+    # 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。``ChatFileScopeRecord`` の
+    # JSON。#6053）。通常の質問は None。
+    file_scope: dict[str, Any] | None = None
     # 生成時の節・引用の表示形式。回答の記録から読む（メッセージの列は増やさない）。
     answer_format: dict[str, str] | None = None
     # 回答のモデルへ添付した根拠の画像の件数（ASSISTANT の回答だけ。回答の記録の診断の
@@ -416,10 +419,6 @@ class StoredMessage:
     # 資料で答えた本文に引用を対応付けられなかった回答か（ASSISTANT の回答だけ。回答の記録の診断の
     # ``citation_missing``。#5391）。
     answer_citation_missing: bool = False
-    # 資料を選び直して回答し直した最新の版の回答（ASSISTANT の回答だけ。回答の記録の
-    # ``review_state``。#5914）。会話の履歴には ``content``（元の回答）の代わりにこれを使う。
-    # 回答し直していない回答は None。
-    reviewed_answer: str | None = None
 
 
 _SHARED_ORACLE_POOL: OraclePoolProtocol | None = None
@@ -4330,7 +4329,6 @@ class OracleClient:
             "evaluation_input_json": _json_bind(record.get("evaluation_input")),
             # 回答に付けた注意書き（#2405）。
             "answer_notice": record.get("answer_notice") or None,
-            "review_request": _json_bind(record.get("review_request")),
             # 持ち主（回答を生成した利用者）。一覧・詳細・評価・削除を持ち主へ絞る（#304）。
             "user_id_hash": current_audit_request_context().user_id_hash,
         }
@@ -4352,21 +4350,20 @@ class OracleClient:
                 target.diagnostics_json = :diagnostics_json,
                 target.evaluation_input_json = :evaluation_input_json,
                 target.answer_notice = :answer_notice,
-                target.review_request = :review_request,
                 target.evaluation_json = NULL
             WHEN NOT MATCHED THEN INSERT (
                 trace_id, search_answer_profile_id, surface, answer_engine, question,
                 rewritten_question, answer, citations_json, diagnostics_json,
-                evaluation_input_json, answer_notice, user_id_hash, review_request
+                evaluation_input_json, answer_notice, user_id_hash
             ) VALUES (
                 :trace_id, :search_answer_profile_id, :surface, :answer_engine, :question,
                 :rewritten_question, :answer, :citations_json, :diagnostics_json,
-                :evaluation_input_json, :answer_notice, :user_id_hash, :review_request
+                :evaluation_input_json, :answer_notice, :user_id_hash
             )
             """,
             binds,
             input_sizes=_json_input_sizes(
-                "citations_json", "diagnostics_json", "evaluation_input_json", "review_request"
+                "citations_json", "diagnostics_json", "evaluation_input_json"
             ),
         )
         faults = register_trace_body_owner(
@@ -4527,76 +4524,6 @@ class OracleClient:
             "SELECT user_id_hash, surface FROM rag_answer_records WHERE trace_id=:id",
             {"id": trace_id},
         )
-
-    async def file_review_ratings(self, ids: list[str], owner: str) -> dict[str, str]:
-        """閲覧を許可した質問の各版について、回答者本人の最新の判定を一度に読む。"""
-        rows = await self._fetch_all(
-            _render_sql(
-                """
-                SELECT trace_id, MAX(rating) KEEP
-                    (DENSE_RANK LAST ORDER BY created_at, feedback_id) rating
-                FROM rag_citation_feedback f
-                WHERE target_type='answer' AND user_id_hash=:owner AND {tenant_sql}
-                  AND trace_id IN (SELECT id FROM JSON_TABLE(
-                        :ids,'$[*]' COLUMNS(id VARCHAR2(64) PATH '$')))
-                GROUP BY trace_id
-            """,
-                tenant_sql=_oracle_tenant_predicate(alias="f"),
-            ),
-            _with_tenant_bind({"ids": json.dumps(ids), "owner": owner}),
-        )
-        return {str(row["trace_id"]): str(row["rating"]) for row in rows}
-
-    async def get_file_review(self, trace_id: str) -> dict[str, object] | None:
-        return await self._fetch_one(
-            f"""SELECT review_state, review_request, user_id_hash FROM rag_answer_records
-                WHERE trace_id = :trace_id AND {_answer_record_scope_sql()}""",
-            _with_answer_record_scope_bind({"trace_id": trace_id}),
-        )
-
-    async def save_file_review(
-        self, trace_id: str, revision: int, state: dict[str, Any], record: dict[str, object]
-    ) -> None:
-        from pr_backend_core.file_review import StaleReview
-
-        def operation(connection: OracleConnectionProtocol) -> None:
-            count = _execute_count_with_input_sizes(
-                connection,
-                """
-                UPDATE rag_answer_records SET review_state = :state
-                WHERE trace_id = :id AND user_id_hash = :owner
-                  AND NVL(JSON_VALUE(review_state, '$.revision' RETURNING NUMBER), 0) = :rev
-                """,
-                {
-                    "state": _json_bind(state),
-                    "id": trace_id,
-                    "rev": revision,
-                    "owner": current_audit_request_context().user_id_hash,
-                },
-                input_sizes=_json_input_sizes("state"),
-            )
-            if count != 1:
-                raise StaleReview("資料の選択が更新されました。開き直してください。")
-            versions = state["versions"]
-            if record:
-                self._write_answer_record(connection, record)
-                _execute(
-                    connection,
-                    """
-                    UPDATE rag_answer_records SET review_root_id=:root_id, review_version=:version
-                    WHERE trace_id=:id AND user_id_hash=:owner AND review_root_id IS NULL""",
-                    {
-                        "id": versions[-1]["id"],
-                        "root_id": trace_id,
-                        "version": len(versions),
-                        "owner": current_audit_request_context().user_id_hash,
-                    },
-                )
-
-        await self._run_transaction(operation)
-        diagnostics = record.get("diagnostics")
-        if isinstance(diagnostics, Mapping):
-            confirm_trace_body_saved(diagnostics.get("trace"))
 
     async def list_answer_prompts(self) -> dict[str, dict[str, object]]:
         """編集した回答生成のプロンプトを {key: {content, updated_at}} で返す(未編集は含めない)。"""
@@ -5085,6 +5012,52 @@ class OracleClient:
             return None
         return _stored_conversation_from_row(rows[0])
 
+    async def conversation_excluded_documents(self, conversation_id: str) -> dict[str, str]:
+        """会話で検索から外している資料（文書 ID → ファイル名。#6053）。見られない会話は空。"""
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT c.excluded_documents_json
+            FROM rag_conversations c
+            WHERE c.conversation_id = :conversation_id
+              AND {access_sql}
+            """,
+                access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
+            ),
+            _with_conversation_access_bind({"conversation_id": conversation_id}),
+        )
+        saved = _json_object_or_none(rows[0].get("excluded_documents_json")) if rows else None
+        return {str(key): str(value) for key, value in (saved or {}).items()}
+
+    async def set_conversation_excluded_documents(
+        self, conversation_id: str, documents: Mapping[str, str]
+    ) -> None:
+        """会話で検索から外す資料を置き換える（#6053）。会話の更新時刻は変えない。"""
+
+        def operation(connection: OracleConnectionProtocol) -> None:
+            _execute(
+                connection,
+                _render_sql(
+                    """
+                UPDATE rag_conversations
+                SET excluded_documents_json = :excluded_documents_json
+                WHERE conversation_id = :conversation_id
+                  AND {access_sql}
+                """,
+                    access_sql=_oracle_conversation_access_predicate_sql(),
+                ),
+                _with_conversation_access_bind(
+                    {
+                        "conversation_id": conversation_id,
+                        "excluded_documents_json": (
+                            _json_dumps(dict(documents)) if documents else None
+                        ),
+                    }
+                ),
+            )
+
+        await self._run_transaction(operation)
+
     async def delete_conversation(self, conversation_id: str) -> None:
         """会話を削除する。メッセージは FK の ON DELETE CASCADE で消える。"""
 
@@ -5165,6 +5138,9 @@ class OracleClient:
             clarification=message.clarification,
             answer_notice=message.answer_notice,
             attachments=message.attachments,
+            # 送り直した質問の検索の範囲の印（#6053）。渡し忘れると file_scope_json が
+            # 常に NULL になる。
+            file_scope=message.file_scope,
         )
 
         def operation(connection: OracleConnectionProtocol) -> StoredMessage:
@@ -5193,6 +5169,7 @@ class OracleClient:
                     clarification_json,
                     answer_notice,
                     attachments_json,
+                    file_scope_json,
                     created_at
                 ) VALUES (
                     :message_id,
@@ -5214,6 +5191,7 @@ class OracleClient:
                     :clarification_json,
                     :answer_notice,
                     :attachments_json,
+                    :file_scope_json,
                     :created_at
                 )
                 """,
@@ -5280,8 +5258,6 @@ class OracleClient:
             paging_sql = ""
         # SQL の中に行コメント（`--`）を書かない。実行の前に改行を消すので、コメントの後ろの句
         # （ORDER BY など）まで無効になる（#5923）。
-        # - reviewed_answer: 資料を選び直した再回答があれば、最新の版の回答（会話の履歴に使う。
-        #   #5914）。
         # - 並び: 同じ往復の問いと回答は同じ時刻で作るので、問いを先に並べる（#5787）。回答が先に
         #   来ると、履歴の組み立てがその回答を捨てる。
         rows = await self._fetch_all(
@@ -5307,6 +5283,7 @@ class OracleClient:
                 m.clarification_json,
                 m.answer_notice,
                 m.attachments_json,
+                m.file_scope_json,
                 m.created_at,
                 JSON_QUERY(r.diagnostics_json, '$.answer_format' RETURNING CLOB)
                     AS answer_format_json,
@@ -5314,10 +5291,7 @@ class OracleClient:
                     AS answer_attached_images,
                 JSON_QUERY(r.diagnostics_json, '$.models.llm' RETURNING CLOB) AS answer_llm_json,
                 JSON_VALUE(r.diagnostics_json, '$.answer_source') AS answer_source,
-                JSON_VALUE(r.diagnostics_json, '$.citation_missing') AS answer_citation_missing,
-                CASE WHEN JSON_EXISTS(r.review_state, '$.versions[1]') THEN
-                    JSON_VALUE(r.review_state, '$.versions[last].answer' RETURNING CLOB)
-                END AS reviewed_answer
+                JSON_VALUE(r.diagnostics_json, '$.citation_missing') AS answer_citation_missing
             FROM rag_messages m
             JOIN rag_conversations c
               ON c.conversation_id = m.conversation_id
@@ -7116,32 +7090,6 @@ class OracleClient:
         # 持ち主の分からない古い会話は空（誰も評価を足せない。会話に無い trace の None と分ける）。
         owner = row.get("user_id_hash")
         return owner if isinstance(owner, str) and owner else ""
-
-    async def get_chat_answer_message_id(self, conversation_id: str, trace_id: str) -> str | None:
-        """会話の中で trace の回答を持つメッセージの ID。見える会話に無ければ None。
-
-        資料を選び直した再回答の実行を、元の回答のメッセージに結び付けるために使う（#5913）。
-        """
-        row = await self._fetch_one(
-            _render_sql(
-                """
-                SELECT m.message_id
-                FROM rag_messages m
-                JOIN rag_conversations c
-                  ON c.conversation_id = m.conversation_id
-                WHERE m.conversation_id = :conversation_id
-                  AND m.trace_id = :trace_id
-                  AND m.role = 'ASSISTANT'
-                  AND {access_sql}
-                FETCH FIRST 1 ROWS ONLY
-                """,
-                access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
-            ),
-            _with_conversation_access_bind(
-                {"conversation_id": conversation_id, "trace_id": trace_id}
-            ),
-        )
-        return _optional_str(row.get("message_id")) if row is not None else None
 
     async def list_feedback_dashboard_rows(
         self,
@@ -16444,6 +16392,9 @@ def _message_binds(message: StoredMessage) -> dict[str, object]:
         "attachments_json": (
             None if message.attachments is None else _json_dumps(message.attachments)
         ),
+        "file_scope_json": (
+            None if message.file_scope is None else _json_dumps(message.file_scope)
+        ),
         "created_at": message.created_at,
     }
 
@@ -16631,6 +16582,7 @@ def _stored_message_from_row(row: Mapping[str, object]) -> StoredMessage:
             if row.get("attachments_json") is not None
             else None
         ),
+        file_scope=_json_object_or_none(row.get("file_scope_json")),
         heartbeat_at=(
             _datetime_value(row.get("heartbeat_at"))
             if row.get("heartbeat_at") is not None
@@ -16642,7 +16594,6 @@ def _stored_message_from_row(row: Mapping[str, object]) -> StoredMessage:
         approved_faq_answer=row.get("answer_source") == "approved_faq",
         # JSON の真偽値は JSON_VALUE で文字列の 'true' になる。
         answer_citation_missing=str(row.get("answer_citation_missing") or "").lower() == "true",
-        reviewed_answer=_optional_str(row.get("reviewed_answer")) or None,
     )
 
 
@@ -17789,6 +17740,7 @@ CREATE TABLE {table_name} (
     title              VARCHAR2(400),
     status             VARCHAR2(16) DEFAULT 'ACTIVE' NOT NULL,
     message_count      NUMBER(10) DEFAULT 0 NOT NULL,
+    excluded_documents_json CLOB,
     created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     updated_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_status_ck
@@ -17838,6 +17790,7 @@ CREATE TABLE {table_name} (
     clarification_json   CLOB,
     answer_notice        CLOB,
     attachments_json     CLOB,
+    file_scope_json      CLOB,
     created_at           TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_role_ck
         CHECK (role IN ('USER', 'ASSISTANT', 'SYSTEM')),

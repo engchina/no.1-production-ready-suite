@@ -79,6 +79,13 @@ interface Props {
   onHistory: (rootId: string) => void;
   taskLabel?: (task: string, question: string, number: number) => string;
   renderVersion: (version: ReviewVersion) => ReactNode;
+  /**
+   * 送り直しの形（#6053）。回答し直す操作は、面を閉じてから `change` に渡す（製品が同じ質問を送り直し、経過は
+   * 主画面に出る）。方法は「選んだ資料だけで回答」と「ほかの資料も探して回答」（0 件でも押せる）の 2 つで、
+   * 候補の確認・回答の版・「最初から探す」を持たず、除外した資料の一覧に「すべて戻す」を出す。
+   * 付けないときは今までの形（Agent。同じ形にそろえたら、この切り替えと古い形を消す: #6057）。
+   */
+  resend?: boolean;
 }
 
 export function AnswerFileReview({
@@ -97,6 +104,7 @@ export function AnswerFileReview({
   onHistory,
   taskLabel,
   renderVersion,
+  resend = false,
 }: Props) {
   const [state, setState] = useState<FileReviewState | null>(null);
   const [rating, setRating] = useState<AnswerRating | null>(initialRating ?? null);
@@ -281,6 +289,20 @@ export function AnswerFileReview({
   }
   function submit(action: FileReviewAction["action"], selected = checked, kind: Activity = action) {
     if (!state) return;
+    if (resend && action === "answer") {
+      // 送り直しは面を閉じてから渡す。検索と回答の経過は、通常の送信と同じ場所（主画面）に出る（#6053）。
+      setOpen(false);
+      setError("");
+      change({ task, action, selected, revision: state.revision, method: mode }).then(
+        (s) => {
+          if (active.current) setState(s);
+        },
+        (e) => {
+          if (active.current) setError(e instanceof Error ? e.message : t("fileReview.error"));
+        },
+      );
+      return;
+    }
     void operation(kind, async () => {
       // 方法を選んで行う操作だけに方法を付ける（候補の確認の面は方法を選ばない）。
       const method = (action === "answer" || action === "discover") && !pending ? mode : undefined;
@@ -292,7 +314,8 @@ export function AnswerFileReview({
         setRating(null);
         setOpen(false);
       }
-      if (action === "restore") setManage(true);
+      // 送り直しの形では、すべて戻したら資料の一覧へ戻る。
+      if (action === "restore") setManage(!resend || Object.keys(s.excluded).length > 0);
     });
   }
   const close = () => {
@@ -355,11 +378,19 @@ export function AnswerFileReview({
   // 主ボタンは、行う操作（回答し直す / 候補を探す）だけで名前とアイコンを決める（チェックの有無で変えない。#5921）。
   // 候補を探すのは「別の資料を探す」だけ。「選んだ資料に追加して探す」は、選んだ資料を必ず使い、範囲を
   // 絞らずに探して、候補の確認を挟まずに回答し直す（#6051）。
-  const answering = pending || mode !== "replace";
+  const answering = resend || pending || mode !== "replace";
   const mixing = !pending && mode === "mix";
-  const actionTitle = t(mixing ? "fileReview.confirmMix" : answering ? "fileReview.confirm" : "fileReview.find");
+  const actionTitle = t(
+    mixing ? (resend ? "fileReview.confirmOpen" : "fileReview.confirmMix") : answering ? "fileReview.confirm" : "fileReview.find",
+  );
   const processing = activity && activity !== "vote" && activity !== "details"
-    ? t(activity === "answer" && mixing ? "fileReview.answeringMix" : progressLabels[activity])
+    ? t(
+        activity === "answer" && mixing
+          ? "fileReview.answeringMix"
+          : activity === "restore" && resend
+            ? "fileReview.restoringOpen"
+            : progressLabels[activity],
+      )
     : null;
   const replaceBody = activity === "open" || activity === "reset" || activity === "answer" ||
     activity === "discover" || activity === "original" || (activity === "more" && !groups.length) || (activity === "reload" && !state);
@@ -533,7 +564,8 @@ export function AnswerFileReview({
                     <Button
                       icon={answering ? MessageSquareText : Search}
                       loading={activity === "discover" || activity === "answer"}
-                      disabled={busy || overLimit || (!checked.length && answering)}
+                      // 送り直しの「ほかの資料も探して回答」は 0 件でも押せる（出ている資料をすべて外して探し直す）。
+                      disabled={busy || overLimit || (!checked.length && answering && !(resend && mixing))}
                       aria-describedby={overLimit ? selectionId + "-limit" : undefined}
                       onClick={() => submit(answering ? "answer" : "discover")}
                     >
@@ -585,15 +617,25 @@ export function AnswerFileReview({
               {!pending && (
                 <RadioOptionGroup<Mode>
                   legend={t("fileReview.method")}
-                  className="[&_[data-field-width-exempt]]:grid-cols-1 sm:[&_[data-field-width-exempt]]:grid-cols-3"
-                  options={[
-                    { value: "only", label: t("fileReview.only") },
-                    { value: "mix", label: t("fileReview.mix") },
-                    {
-                      value: "replace",
-                      label: t(carried.length ? "fileReview.replaceNew" : "fileReview.replace"),
-                    },
-                  ]}
+                  className={
+                    "[&_[data-field-width-exempt]]:grid-cols-1 " +
+                    (resend ? "sm:[&_[data-field-width-exempt]]:grid-cols-2" : "sm:[&_[data-field-width-exempt]]:grid-cols-3")
+                  }
+                  options={
+                    resend
+                      ? [
+                          { value: "only", label: t("fileReview.only") },
+                          { value: "mix", label: t("fileReview.mixOpen") },
+                        ]
+                      : [
+                          { value: "only", label: t("fileReview.only") },
+                          { value: "mix", label: t("fileReview.mix") },
+                          {
+                            value: "replace",
+                            label: t(carried.length ? "fileReview.replaceNew" : "fileReview.replace"),
+                          },
+                        ]
+                  }
                   value={mode}
                   disabled={busy}
                   onValueChange={(v) => {
@@ -686,16 +728,18 @@ export function AnswerFileReview({
                   );
                 })}
               </div>
-              {(state.revision > 0 || Object.keys(excluded).length > 0) && (
+              {((!resend && state.revision > 0) || Object.keys(excluded).length > 0) && (
                 <div className="flex shrink-0 flex-wrap gap-2">
                   {Object.keys(excluded).length > 0 && (
                     <Button variant="ghost" size="sm" disabled={busy} onClick={() => setManage(true)}>
                       {t("fileReview.showManage", { count: Object.keys(excluded).length })}
                     </Button>
                   )}
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => setReset(true)}>
-                    {t("fileReview.reset")}
-                  </Button>
+                  {!resend && (
+                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => setReset(true)}>
+                      {t("fileReview.reset")}
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -726,12 +770,19 @@ export function AnswerFileReview({
           {!replaceBody && manage &&
             Object.entries(excluded).map(([id, name]) => (
               <div className="flex items-center justify-between gap-2" key={id}>
-                <span>{name}</span>
+                <span className="min-w-0 break-all">{name}</span>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => submit("restore", [id])}>
-                  {t("fileReview.restore")}
+                  {t(resend ? "fileReview.restoreOne" : "fileReview.restore")}
                 </Button>
               </div>
             ))}
+          {!replaceBody && manage && resend && Object.keys(excluded).length > 0 && (
+            <div className="flex shrink-0 justify-end">
+              <Button variant="ghost" size="sm" icon={RotateCcw} disabled={busy} onClick={() => submit("restore", Object.keys(excluded))}>
+                {t("fileReview.restoreAll")}
+              </Button>
+            </div>
+          )}
         </SideSheet>
       )}
     </div>

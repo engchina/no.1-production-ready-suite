@@ -26,7 +26,7 @@ const summary = {
   archived_at: null,
 };
 
-import { firstAnswer, nextAnswer, originalHits, reviewSnapshots } from "../../../platform/packages/ui/e2e/file-review-scenario";
+import { firstAnswer, nextAnswer, originalHits } from "../../../platform/packages/ui/e2e/file-review-scenario";
 
 const ANSWER = "合成の画面 A の下に保存のボタンがあります。";
 
@@ -144,112 +144,119 @@ test("多数の根拠は画面の近くのカードだけを描き、最後の�
   await expect(list.locator('[aria-posinset="1"]')).toBeInViewport();
 });
 
-test("検索の回答で資料を選び、新候補を確認してから再回答する", {tag:"@responsive"}, async ({page}, testInfo) => {
-  await mockApi(page,0,true);
-  const states=reviewSnapshots("trace-model","question");
-  let state=states.initial;
-  const votes:string[]=[];
-  await page.route("**/api/feedback", route=>{
-    const vote=route.request().postDataJSON();
-    votes.push(vote.rating);
-    if(vote.trace_id==="trace-model") state=states.unresolved;
-    return route.fulfill({json:envelope(vote)});
+/** 資料を選んで検索し直す test の代役（#6053）: 上限と、検索の要求の本文の記録（2 回目からは次の回答を返す）。 */
+async function mockFileScope(page: Page, limit = 5) {
+  const searches: Record<string, unknown>[] = [];
+  await page.route("**/api/search/file-scope", (route) => route.fulfill({ json: envelope({ selection_limit: limit }) }));
+  await page.route("**/api/feedback", (route) => route.fulfill({ json: envelope(route.request().postDataJSON()) }));
+  await page.route("**/api/search/stream", (route) => {
+    searches.push(route.request().postDataJSON() as Record<string, unknown>);
+    if (searches.length === 1) return route.fallback();
+    return route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: [
+        `event: metadata\ndata: ${JSON.stringify({ trace_id: "trace-next", elapsed_ms: 20, guardrail_warnings: [], diagnostics: null })}\n\n`,
+        `event: delta\ndata: ${JSON.stringify({ text: nextAnswer })}\n\n`,
+        `event: citations\ndata: ${JSON.stringify(originalHits.slice(0, 3))}\n\n`,
+        `event: done\ndata: ${JSON.stringify({ trace_id: "trace-next" })}\n\n`,
+      ].join(""),
+    });
   });
-  await page.route("**/api/search/answers/trace-model/review", route=>{
-    if(route.request().method()==="POST"){
-      expect(route.request().headers()["content-type"]).toContain("application/json");
-      const command=route.request().postDataJSON();
-      if(command.action==="discover"){
-        expect(command.selected).toEqual(["doc-a"]); state=states.pending;
-      }else{
-        expect(command.action).toBe("answer");
-        expect(command.selected).toEqual(["doc-a","doc-c"]);state=states.next;
-      }
-    }
-    return route.fulfill({json:envelope(state)});
+  return searches;
+}
+
+test("検索の回答で資料を選ぶと、面を閉じて同じ質問を範囲つきで検索し直し、結果を置き換える", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockApi(page, 0, true);
+  const searches = await mockFileScope(page);
+  let legacyReads = 0;
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.includes("/api/search/answers/") && path.endsWith("/review")) legacyReads += 1;
   });
+  const shot = async (name: string) => {
+    if (process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({ animations: "disabled", path: process.env.RAG_E2E_SCREENSHOT_DIR + "/rag-search-resend-" + name + "-" + testInfo.project.name + ".png" });
+  };
   await ask(page);
   await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
   await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
-  const dialog=page.getByRole("dialog");
-  // 候補を探して確認するのは「別の資料を探す」（#6051）。選んだ資料は候補へ持ち越す。
-  await dialog.getByRole("radio",{name:"別の資料を探す"}).check();
-  await dialog.getByRole("checkbox",{name:"操作ガイド A.pdf"}).check();
+  const dialog = page.getByRole("dialog", { name: "資料を選んで再検索" });
+  // 方法は 2 つで、既定は「選んだ資料だけで回答」。候補を探す段と「最初から探す」は無い（#6053）。
+  await expect(dialog.getByRole("radio")).toHaveCount(2);
+  await expect(dialog.getByRole("radio", { name: "選んだ資料だけで回答" })).toBeChecked();
+  await expect(dialog.getByRole("button", { name: "候補を探す", exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "この質問を最初から探す" })).toHaveCount(0);
+  const answer = dialog.getByRole("button", { name: "選んだ資料で再回答", exact: true });
+  await expect(answer).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
   const list = dialog.getByRole("region", { name: "回答に使う資料を選ぶ" });
-  const listHeight = await list.evaluate(element => element.clientHeight);
+  const listHeight = await list.evaluate((element) => element.clientHeight);
   const search = dialog.getByRole("searchbox");
   await expect(search).toHaveAccessibleName("資料の名前で絞り込み");
   await expect(dialog.getByRole("heading", { name: "AI に渡した資料", exact: true })).toBeVisible();
-  await expect(dialog.getByRole("status")).toHaveText("全 2 件・選択 1 件 今回外す 1 件・除外の合計 1 件");
+  await expect(dialog.getByRole("status")).toHaveText("全 2 件・選択 1 / 5 件 今回外す 1 件・除外の合計 1 件");
   await search.fill("ガイド");
   await expect(dialog.getByRole("checkbox")).toHaveCount(1);
-  await expect(dialog.getByRole("status")).toHaveText("1 件（全 2 件）・選択 1 件 今回外す 1 件（うち非表示 1 件）・除外の合計 1 件");
+  await expect(dialog.getByRole("status")).toHaveText("1 件（全 2 件）・選択 1 / 5 件 今回外す 1 件（うち非表示 1 件）・除外の合計 1 件");
   // 絞り込みの解除は検索欄の「絞り込みを解除」だけ（重複の「全件表示」は持たない。#5921）。
   await expect(dialog.getByRole("button", { name: "全件表示", exact: true })).toHaveCount(0);
-  expect(await list.evaluate(element => element.clientHeight)).toBe(listHeight);
-  await dialog.getByRole("button", { name: "絞り込みを解除", exact: true }).click();
-  await expect(dialog.getByRole("checkbox")).toHaveCount(2);
-  expect(await list.evaluate(element => element.clientHeight)).toBe(listHeight);
-  await search.fill("ガイド");
-  await dialog.getByRole("button",{name:"原文を表示",exact:true}).click();
-  await expect(dialog.getByText("設定画面を開きます。",{exact:true})).toBeVisible();
-  if(process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({path:process.env.RAG_E2E_SCREENSHOT_DIR+"/rag-source-"+testInfo.project.name+".png"});
-  await dialog.getByRole("button",{name:"戻る",exact:true}).click();
-  await dialog.getByRole("button",{ name: "候補を探す", exact: true }).click();
-  const selected=dialog.getByRole("list",{name:"選択した資料"});
-  await expect(selected.getByRole("listitem")).toHaveCount(1);
-  await expect(dialog.getByRole("checkbox",{name:"確認手順 C.pdf"})).not.toBeChecked();
-  await expect(page.getByText(nextAnswer,{exact:true})).toHaveCount(0);
-  await dialog.getByRole("checkbox",{name:"確認手順 C.pdf"}).check();
-  await selected.getByRole("button",{name:"確認手順 C.pdfを外す"}).click();
-  await expect(dialog.getByRole("checkbox",{name:"確認手順 C.pdf"})).not.toBeChecked();
-  await dialog.getByRole("checkbox",{name:"確認手順 C.pdf"}).check();
-  if(process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({path:process.env.RAG_E2E_SCREENSHOT_DIR+"/rag-search-candidates-"+testInfo.project.name+".png"});
+  expect(await list.evaluate((element) => element.clientHeight)).toBe(listHeight);
+  await dialog.getByRole("button", { name: "原文を表示", exact: true }).click();
+  // 原文を読む間は、面の見出しが「原文」に変わる。
+  const original = page.getByRole("dialog", { name: "原文" });
+  await expect(original.getByText("設定画面を開きます。", { exact: true })).toBeVisible();
+  await original.getByRole("button", { name: "戻る", exact: true }).click();
+  await shot("sheet");
   await expect(page.getByTestId("answer-citation-missing")).toBeVisible();
-  await dialog.getByRole("button",{name:"選んだ資料で再回答"}).click();
-  await expect(page.getByText(nextAnswer,{exact:true})).toBeVisible();
-  // 元の回答の案内は、元の回答の本文・根拠と一緒に隠す（#5930）。
+  await answer.click();
+  // 面は閉じ、同じ質問を、選んだ資料の中だけ・選ばなかった資料を外して検索し直す。結果は置き換わる。
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(nextAnswer, { exact: true })).toBeVisible();
+  await expect(page.getByText(firstAnswer, { exact: true })).toHaveCount(0);
+  // 元の回答の案内は、置き換えた結果に残さない（#5930）。
   await expect(page.getByTestId("answer-citation-missing")).toHaveCount(0);
-  await page.getByRole("button",{name:"解決した",exact:true}).click();
-  expect(votes).toEqual(["not_helpful","helpful"]);
-  if(process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({path:process.env.RAG_E2E_SCREENSHOT_DIR+"/rag-search-answer-"+testInfo.project.name+".png"});
-});
+  expect(searches).toHaveLength(2);
+  expect(searches[1]).toMatchObject({
+    query: searches[0].query,
+    generate_answer: true,
+    filters: { include_document_ids: '["doc-a"]', exclude_document_ids: '["doc-b"]' },
+  });
+  expect(searches[1].required_document_ids).toBeUndefined();
+  expect(legacyReads).toBe(0);
+  await expect(page.getByTestId("search-file-scope")).toHaveText("選んだ資料 1 件だけで再検索");
+  const notice = page.getByTestId("search-excluded-sources");
+  await expect(notice).toContainText("この質問では 1 件の資料を外しています");
+  await expectNoPageOverflow(page);
+  await shot("answer");
 
-test("検索の回答の資料の再検索は既定が「選んだ資料だけで回答」で、「選んだ資料に追加して探す」は候補の確認を挟まずに再回答する", {tag:"@responsive"}, async ({page}, testInfo) => {
-  await mockApi(page,0,true);
-  const states=reviewSnapshots("trace-model","question");
-  let state=states.initial;
-  const commands:Record<string,unknown>[]=[];
-  await page.route("**/api/feedback", route=>{
-    state=states.unresolved;
-    return route.fulfill({json:envelope(route.request().postDataJSON())});
-  });
-  await page.route("**/api/search/answers/trace-model/review", route=>{
-    if(route.request().method()==="POST"){
-      commands.push(route.request().postDataJSON());
-      state=states.next;
-    }
-    return route.fulfill({json:envelope(state)});
-  });
-  await ask(page);
+  // 「ほかの資料も探して回答」は絞らずに探し、選んだ資料を必ず根拠に渡す。外した資料は持ち越す。
   await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
   await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
-  const dialog=page.getByRole("dialog");
-  await expect(dialog.getByRole("radio",{name:"選んだ資料だけで回答"})).toBeChecked();
-  await expect(dialog.getByRole("button",{name:"選んだ資料で再回答",exact:true})).toBeDisabled();
-  await dialog.getByRole("radio",{name:"選んだ資料に追加して探す"}).check();
-  // 候補を探す操作は「別の資料を探す」だけ。資料を選ぶまで主ボタンは押せない。
-  await expect(dialog.getByRole("button",{name:"候補を探す",exact:true})).toHaveCount(0);
-  const answer=dialog.getByRole("button",{name:"資料を追加して再回答",exact:true});
-  await expect(answer).toBeDisabled();
-  await dialog.getByRole("checkbox",{name:"操作ガイド A.pdf"}).check();
-  await expect(dialog.getByRole("status")).toHaveText("全 2 件・選択 1 / 5 件 今回外す 1 件・除外の合計 1 件");
-  await expectNoPageOverflow(page);
-  if(process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({animations:"disabled",path:process.env.RAG_E2E_SCREENSHOT_DIR+"/rag-search-mix-"+testInfo.project.name+".png"});
-  await answer.click();
-  await expect(page.getByText(nextAnswer,{exact:true})).toBeVisible();
+  await dialog.getByRole("radio", { name: "ほかの資料も探して回答" }).check();
+  await dialog.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
+  await dialog.getByRole("button", { name: "資料を探して再回答", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect(commands).toEqual([{task:"question",action:"answer",revision:0,method:"mix",selected:["doc-a"]}]);
+  await expect.poll(() => searches.length).toBe(3);
+  expect(searches[2]).toMatchObject({
+    filters: { exclude_document_ids: '["doc-b"]' },
+    required_document_ids: ["doc-a"],
+  });
+  expect((searches[2].filters as Record<string, string>).include_document_ids).toBeUndefined();
+  await expect(page.getByTestId("search-file-scope")).toHaveText("1 件を使って再検索");
+
+  // 外した資料は一覧から戻せる。戻した後の検索し直しには外す資料を付けない。
+  await notice.getByRole("button", { name: "一覧を開く", exact: true }).click();
+  const excluded = page.getByRole("dialog", { name: "外している資料（1 件）" });
+  await expect(excluded.getByText("一覧 B.txt", { exact: true })).toBeVisible();
+  await excluded.getByRole("button", { name: "すべて戻す", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+
+  // 質問を打ち直して「検索」を押すと、範囲の無い新しい検索になる。
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect.poll(() => searches.length).toBe(4);
+  expect(searches[3].filters).toBeUndefined();
+  expect(searches[3].required_document_ids).toBeUndefined();
+  await expect(page.getByTestId("search-file-scope")).toHaveCount(0);
 });
 
 test(
@@ -257,7 +264,7 @@ test(
   { tag: "@responsive" },
   async ({ page }, info) => {
     const names = Array.from(
-      { length: 60 },
+      { length: 55 },
       (_, i) =>
         "合成資料 " + String(i + 1).padStart(2, "0") + "." + ["md", "txt", "docx", "pptx", "json"][i % 5],
     );
@@ -273,46 +280,15 @@ test(
         metadata: { ...originalHits[0].metadata, page_start: n, page_end: n, evidence_model_used: n === 1 },
       };
     });
-    const fresh = names
-      .slice(55)
-      .map((name, i) => ({
-        ...hits[0],
-        document_id: "f-" + (55 + i),
-        chunk_id: "new-" + i,
-        file_name: name,
-      }));
-    const base = reviewSnapshots("trace-model", "question").unresolved;
-    const source = { ...base.versions[0].sources.question, citations: hits };
-    // 選べる資料の上限は設定で変えられる（#5981。既定 5）。タグを 2 行以内に保つ確認のため、多い値にする。
-    let state = { ...base, selection_limit: 50, versions: [{ ...base.versions[0], sources: { question: source } }] };
-    const commands: string[] = [];
     await mockApi(page, 0, true, hits);
-    await page.route("**/api/feedback", (r) => r.fulfill({ json: envelope(r.request().postDataJSON()) }));
-    await page.route("**/api/search/answers/trace-model/review", (r) => {
-      if (r.request().method() === "POST") {
-        const command = r.request().postDataJSON();
-        commands.push(command.action);
-        expect(command.selected).toHaveLength(39);
-        state = {
-          ...state,
-          revision: 1,
-          kept: { question: command.selected },
-          pending: {
-            question: {
-              ...source,
-              citations: [...hits.filter((h) => command.selected.includes(h.document_id)), ...fresh],
-            },
-          },
-        };
-      }
-      return r.fulfill({ json: envelope(state) });
-    });
+    // 選べる資料の上限は設定で変えられる（#5981。既定 5）。タグを 2 行以内に保つ確認のため、多い値にする。
+    const searches = await mockFileScope(page, 50);
     await ask(page);
     await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
     await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
-    const panel = page.getByRole("dialog"),
+    const panel = page.getByRole("dialog", { name: "資料を選んで再検索" }),
       selected = panel.getByRole("list", { name: "選択した資料" });
-    await panel.getByRole("radio", { name: "別の資料を探す" }).check();
+    await panel.getByRole("radio", { name: "ほかの資料も探して回答" }).check();
     for (const name of names.slice(0, 40)) await panel.getByRole("checkbox", { name, exact: true }).check();
     await expect(selected.getByRole("listitem")).toHaveCount(40);
     const size = await selected.evaluate((el) => ({
@@ -329,83 +305,22 @@ test(
     await expect(panel.locator('[role="tooltip"][data-tooltip-reason="press"]')).toHaveText(names[0]);
     await page.keyboard.press("Escape");
     await selected.locator("button[data-source-id]").first().click();
-    expect(commands).toHaveLength(0);
     await expect(selected.getByRole("listitem")).toHaveCount(39);
     await panel.getByPlaceholder("資料の名前の一部を入力").fill("");
     await expect(panel.getByRole("checkbox", { name: names[0] })).not.toBeChecked();
+    await expectNoPageOverflow(page);
     if (process.env.RAG_E2E_SCREENSHOT_DIR)
       await page.screenshot({
         path: process.env.RAG_E2E_SCREENSHOT_DIR + "/" + info.project.name + "-review.png",
       });
-    await panel.getByRole("button", { name: "候補を探す", exact: true }).click();
-    await expect(panel.getByRole("checkbox", { name: names[55] })).not.toBeChecked();
-    await panel.getByRole("checkbox", { name: names[55] }).check();
-    await expect(selected.getByRole("listitem")).toHaveCount(40);
+    // 検索し直しは 1 回だけで、選んだ 39 件を必ず使い、残りの 16 件を外す。
+    expect(searches).toHaveLength(1);
+    await panel.getByRole("button", { name: "資料を探して再回答", exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    await expect.poll(() => searches.length).toBe(2);
+    expect(searches[1].required_document_ids).toHaveLength(39);
+    expect(JSON.parse((searches[1].filters as Record<string, string>).exclude_document_ids)).toHaveLength(16);
+    await expect(page.getByTestId("search-excluded-sources")).toContainText("この質問では 16 件の資料を外しています");
     await expectNoPageOverflow(page);
-    if (process.env.RAG_E2E_SCREENSHOT_DIR)
-      await page.screenshot({
-        path: process.env.RAG_E2E_SCREENSHOT_DIR + "/" + info.project.name + "-candidates.png",
-      });
   },
 );
-
-test("候補がなくても経過時間を示し、今回の選択に戻れる", { tag: "@responsive" }, async ({ page }, info) => {
-  await mockApi(page, 0, true);
-  const states = reviewSnapshots("trace-model", "question");
-  const prior = { ...states.unresolved, excluded: { "doc-b": "一覧 B.txt" } };
-  let current: typeof states.initial = prior;
-  let voted = false;
-  let release: (() => void) | undefined;
-  const gate = () => new Promise<void>((done) => { release = done; });
-  await page.route("**/api/feedback", r => {
-    voted = true;
-    return r.fulfill({ json: envelope(r.request().postDataJSON()) });
-  });
-  await page.route("**/api/search/answers/trace-model/review", async r => {
-    if (r.request().method() === "POST") {
-      const action = r.request().postDataJSON();
-      if (action.action === "discover") {
-        await gate();
-        current = { ...prior, revision: 2, excluded: { ...prior.excluded, "doc-a": "操作ガイド A.pdf" },
-          pending: { question: { ...prior.versions[0].sources.question, citations: [] } } };
-      } else if (action.action === "back") {
-        current = { ...prior, revision: 3 };
-      } else {
-        expect(action.action).toBe("reset");
-        await gate();
-        current = { ...states.unresolved, revision: 4 };
-      }
-    } else if (voted) {
-      await gate();
-    }
-    return r.fulfill({ json: envelope(!voted ? { ...prior, versions: states.initial.versions } : current) });
-  });
-  const dialog = page.getByRole("dialog");
-  async function waitForProgress(label: string, shotName: string) {
-    const progress = dialog.getByTestId("file-review-progress");
-    await expect(progress.locator("[data-processing-label]")).toHaveText(label);
-    await expect(progress.getByRole("timer")).toHaveText(/00:0[1-9]/);
-    await expect(progress.locator(".animate-pulse").first()).toBeVisible();
-    await expect(dialog.getByText("新しい候補はありません。")).toHaveCount(0);
-    if (process.env.RAG_E2E_SCREENSHOT_DIR) {
-      await page.screenshot({ path: process.env.RAG_E2E_SCREENSHOT_DIR + "/review-" + shotName + "-" + info.project.name + ".png" });
-    }
-    release!();
-  }
-  await ask(page);
-  await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
-  await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
-  await waitForProgress("評価と資料の選択を読み込んでいます", "open");
-  await dialog.getByRole("radio", { name: "別の資料を探す" }).check();
-  await dialog.getByRole("button", { name: "候補を探す", exact: true }).click();
-  await waitForProgress("ほかの候補を検索しています", "discover");
-  await expect(dialog.getByText("新しい候補はありません。")).toBeVisible();
-  await dialog.getByRole("button", { name: "戻る", exact: true }).click();
-  await expect(dialog.getByRole("radio")).toHaveCount(3);
-  await expect(dialog.getByRole("checkbox", { name: "操作ガイド A.pdf" })).toBeVisible();
-  await expect(dialog.getByRole("checkbox", { name: "一覧 B.txt" })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "この質問を最初から探す" }).click();
-  await dialog.getByRole("button", { name: "この質問を最初から探す" }).click();
-  await waitForProgress("この質問の資料を最初から検索しています", "restart");
-  await expect(dialog.getByRole("radio")).toHaveCount(3);
-});

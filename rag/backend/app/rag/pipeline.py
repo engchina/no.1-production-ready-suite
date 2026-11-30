@@ -444,7 +444,6 @@ class RagPipeline:
         answer_notice: AnswerNoticeSource | None = None,
         attachment_conversation_id: str | None = None,
         wiki_handoff: "WikiHandoff | None" = None,
-        staged_answer: dict[str, object] | None = None,
         history_question_prepared: bool = False,
         prepared_history_rewrite: PreparedHistoryRewrite | None = None,
         materialize_images: bool = True,
@@ -472,7 +471,6 @@ class RagPipeline:
         # （品質評価・確かめのスクリプトは渡さない）。
         self._answer_notice = answer_notice
         # チャットの会話（#2517）。会話の添付の節・行を、質問の根拠の候補として検索の結果に足す。
-        self._staged_answer = staged_answer
         self._wiki_handoff = wiki_handoff
         self._attachment_conversation_id = attachment_conversation_id
         self._history_question_prepared = history_question_prepared
@@ -1200,11 +1198,6 @@ class RagPipeline:
             "rewritten_question": rewritten_question,
             "answer": answer,
             "citations": stored,
-            "review_request": {
-                "request": request.model_dump(mode="json"),
-                "flow": self._flow,
-                "conversation_id": self._attachment_conversation_id,
-            },
             "diagnostics": {
                 **dict(diagnostics),
                 # 処理の経過の記録(共通の span の表の trace id と工程の詳細。#3226)。
@@ -1213,10 +1206,6 @@ class RagPipeline:
             "evaluation_input": evaluation_input,
             "answer_notice": answer_notice,
         }
-        if self._staged_answer is not None:
-            # 再回答の記録と親の版・除外の確定は同じ transaction に含める。
-            self._staged_answer.update(record)
-            return
         await self._oracle.save_answer_record(record)
         if self._settings.rag_answer_record_retention_days > 0:
             try:

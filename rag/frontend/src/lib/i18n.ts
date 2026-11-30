@@ -3604,6 +3604,7 @@ export const ja = {
   "chat.send.failed": "送信できませんでした",
   "chat.send.failedHint": "サーバーに届きませんでした。通信の状態を確かめて、再送信してください。",
   "chat.send.retry": "再送信",
+  "chat.fileScope.unavailable": "いまは送り直せません。回答の作成が終わってから、もう一度お試しください。",
   "chat.stream.lost": "回答を受け取る途中で接続が切れ、回答を確かめられませんでした。回答の作成は続いているので、通信が戻ったら会話を開き直して確かめてください。回答が無ければ再送信してください。",
   "chat.stream.resumeUnavailable": "回答の配信を再開できません。保存済みの会話から回答を取り直します。",
   "chat.send.stopped": "回答の作成を停止しました。もう一度送ると、新しく回答を作成します。",
@@ -3682,6 +3683,8 @@ export const ja = {
   "search.filters.fields.applied.lte": "{name} ≤ {value}",
   "search.filters.knowledgeBaseHelper": "回答生成に使う検索対象をナレッジベース単位で絞り込みます。",
   "search.filters.clear": "クリア",
+  "search.fileScope.unavailable": "いまは検索し直せません。検索が終わってから、もう一度お試しください。",
+  "search.fileScope.restoreHelp": "戻した資料は、次に資料を選んで検索し直すときから使います。",
   "search.answer": "回答",
   // 回答の末尾の窓口の案内（#2400）
   "searchAnswerProfiles.contact.title": "回答の末尾の窓口の案内",
