@@ -9,7 +9,7 @@ from typing import Literal
 
 from pr_backend_core.timezones import UtcDatetime
 from pr_system_settings.chat_attachments import ChatAttachmentReference
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.search import SEARCH_TOP_K_MAX, RetrievedChunk
 from app.schemas.search_answer_profile_knowledge import GuideConditionAnswer
@@ -66,6 +66,44 @@ class ChatClarificationRecord(BaseModel):
     entries: list[ChatClarificationRecordEntry] = Field(default_factory=list)
 
 
+class ChatFileScopeDocument(BaseModel):
+    """検索の範囲に出てくる資料（文書 ID と、画面に出すファイル名。#6053）。"""
+
+    document_id: str = Field(min_length=1, max_length=128)
+    file_name: str = Field(default="", max_length=1000)
+
+
+class ChatFileScope(BaseModel):
+    """資料を選んで送り直す質問の検索の範囲（#6053）。処理は通常の送信と同じで、範囲だけが変わる。"""
+
+    # only = 選んだ資料の中だけを探す / mix = 選んだ資料は必ず使い、外していない残りからも探す。
+    method: Literal["only", "mix"]
+    # 数の上限は設定（`RAG_FILE_REVIEW_MAX_FILES`）で、route が検証する。
+    selected: list[ChatFileScopeDocument] = Field(default_factory=list, max_length=50)
+    # 一覧に出ていて選ばなかった資料。会話で外している資料に足す（明示的に戻すまで使わない）。
+    excluded: list[ChatFileScopeDocument] = Field(default_factory=list, max_length=10000)
+
+    @model_validator(mode="after")
+    def check_selection(self) -> "ChatFileScope":
+        if self.method == "only" and not self.selected:
+            raise ValueError("回答に使う資料を選んでください。")
+        if {item.document_id for item in self.selected} & {
+            item.document_id for item in self.excluded
+        }:
+            raise ValueError("選んだ資料と外す資料が重なっています。")
+        return self
+
+
+class ChatFileScopeRecord(BaseModel):
+    """送り直した質問に付ける検索の範囲の印（USER のメッセージだけ。送った時点の写し。#6053）。"""
+
+    method: Literal["only", "mix"]
+    # 選んだ資料のファイル名。
+    selected: list[str] = Field(default_factory=list)
+    # この送り直しで新しく外した資料の数。
+    excluded_count: int = 0
+
+
 class ChatMessage(BaseModel):
     """会話中の 1 メッセージ。ASSISTANT は引用・モデル・trace を含む。"""
 
@@ -85,6 +123,8 @@ class ChatMessage(BaseModel):
     # 回答に付けた注意書き（ASSISTANT の回答だけ。#2405）。確認の質問・失敗・停止・この機能より前の
     # 回答は None。会話の履歴としてモデルに渡す本文（content）には含めない。
     notice: str | None = None
+    # 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。通常の質問は None。#6053）。
+    file_scope: ChatFileScopeRecord | None = None
     # 回答前に確認した内容（USER のメッセージだけ。確認しなかった質問は None。#1839）。
     clarification: ChatClarificationRecord | None = None
     # 会話の持ち主が送った質問か。#3244 より前に system_admin が他の利用者の会話で送った質問は
@@ -144,6 +184,8 @@ class ConversationDetail(ConversationSummary):
     """会話詳細。メッセージ列を同梱する。"""
 
     messages: list[ChatMessage] = Field(default_factory=list)
+    # この会話で検索から外している資料（#6053）。送り直しにも新しい質問にも使わない。
+    excluded_documents: list[ChatFileScopeDocument] = Field(default_factory=list)
 
 
 class ConversationCreateRequest(BaseModel):
@@ -188,6 +230,12 @@ class ConversationUpdateRequest(BaseModel):
         return cleaned
 
 
+class ExcludedDocumentsRestoreRequest(BaseModel):
+    """会話で外している資料を戻す要求（#6053）。``document_ids`` が無ければすべて戻す。"""
+
+    document_ids: list[str] | None = Field(default=None, max_length=10000)
+
+
 class ChatMessageRequest(BaseModel):
     """会話へのメッセージ送信リクエスト。"""
 
@@ -198,6 +246,8 @@ class ChatMessageRequest(BaseModel):
     # 選んだ原文の使い方（#5981）。`only` = 選んだ原文だけを根拠にする（検索しない）、`mix` = 選んだ
     # 原文に検索の結果を足す。`wiki_sources` が無いときは使わない。
     wiki_source_mode: Literal["only", "mix"] = "only"
+    # 資料を選んで送り直すときの検索の範囲（#6053）。通常の質問は付けない。
+    file_scope: ChatFileScope | None = None
     question_context_token: str | None = Field(default=None, min_length=1, max_length=300000)
     # 複数指定でマルチモデル比較(設定済み OCI モデル間)。空なら既定モデル 1 系統。未登録のモデルが
     # あれば 422(落として既定のモデルで答えない。#4582)。

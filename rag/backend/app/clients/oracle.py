@@ -402,6 +402,9 @@ class StoredMessage:
     # 質問に添付したファイル（USER のメッセージだけ。名前・種類・大きさ。#2517）。添付が期限で
     # 消えても発話の表示に残す。添付の無い質問は None。
     attachments: list[dict[str, Any]] | None = None
+    # 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。``ChatFileScopeRecord`` の
+    # JSON。#6053）。通常の質問は None。
+    file_scope: dict[str, Any] | None = None
     # 生成時の節・引用の表示形式。回答の記録から読む（メッセージの列は増やさない）。
     answer_format: dict[str, str] | None = None
     # 回答のモデルへ添付した根拠の画像の件数（ASSISTANT の回答だけ。回答の記録の診断の
@@ -5085,6 +5088,52 @@ class OracleClient:
             return None
         return _stored_conversation_from_row(rows[0])
 
+    async def conversation_excluded_documents(self, conversation_id: str) -> dict[str, str]:
+        """会話で検索から外している資料（文書 ID → ファイル名。#6053）。見られない会話は空。"""
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT c.excluded_documents_json
+            FROM rag_conversations c
+            WHERE c.conversation_id = :conversation_id
+              AND {access_sql}
+            """,
+                access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
+            ),
+            _with_conversation_access_bind({"conversation_id": conversation_id}),
+        )
+        saved = _json_object_or_none(rows[0].get("excluded_documents_json")) if rows else None
+        return {str(key): str(value) for key, value in (saved or {}).items()}
+
+    async def set_conversation_excluded_documents(
+        self, conversation_id: str, documents: Mapping[str, str]
+    ) -> None:
+        """会話で検索から外す資料を置き換える（#6053）。会話の更新時刻は変えない。"""
+
+        def operation(connection: OracleConnectionProtocol) -> None:
+            _execute(
+                connection,
+                _render_sql(
+                    """
+                UPDATE rag_conversations
+                SET excluded_documents_json = :excluded_documents_json
+                WHERE conversation_id = :conversation_id
+                  AND {access_sql}
+                """,
+                    access_sql=_oracle_conversation_access_predicate_sql(),
+                ),
+                _with_conversation_access_bind(
+                    {
+                        "conversation_id": conversation_id,
+                        "excluded_documents_json": (
+                            _json_dumps(dict(documents)) if documents else None
+                        ),
+                    }
+                ),
+            )
+
+        await self._run_transaction(operation)
+
     async def delete_conversation(self, conversation_id: str) -> None:
         """会話を削除する。メッセージは FK の ON DELETE CASCADE で消える。"""
 
@@ -5193,6 +5242,7 @@ class OracleClient:
                     clarification_json,
                     answer_notice,
                     attachments_json,
+                    file_scope_json,
                     created_at
                 ) VALUES (
                     :message_id,
@@ -5214,6 +5264,7 @@ class OracleClient:
                     :clarification_json,
                     :answer_notice,
                     :attachments_json,
+                    :file_scope_json,
                     :created_at
                 )
                 """,
@@ -5307,6 +5358,7 @@ class OracleClient:
                 m.clarification_json,
                 m.answer_notice,
                 m.attachments_json,
+                m.file_scope_json,
                 m.created_at,
                 JSON_QUERY(r.diagnostics_json, '$.answer_format' RETURNING CLOB)
                     AS answer_format_json,
@@ -16444,6 +16496,9 @@ def _message_binds(message: StoredMessage) -> dict[str, object]:
         "attachments_json": (
             None if message.attachments is None else _json_dumps(message.attachments)
         ),
+        "file_scope_json": (
+            None if message.file_scope is None else _json_dumps(message.file_scope)
+        ),
         "created_at": message.created_at,
     }
 
@@ -16631,6 +16686,7 @@ def _stored_message_from_row(row: Mapping[str, object]) -> StoredMessage:
             if row.get("attachments_json") is not None
             else None
         ),
+        file_scope=_json_object_or_none(row.get("file_scope_json")),
         heartbeat_at=(
             _datetime_value(row.get("heartbeat_at"))
             if row.get("heartbeat_at") is not None
@@ -17789,6 +17845,7 @@ CREATE TABLE {table_name} (
     title              VARCHAR2(400),
     status             VARCHAR2(16) DEFAULT 'ACTIVE' NOT NULL,
     message_count      NUMBER(10) DEFAULT 0 NOT NULL,
+    excluded_documents_json CLOB,
     created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     updated_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_status_ck
@@ -17838,6 +17895,7 @@ CREATE TABLE {table_name} (
     clarification_json   CLOB,
     answer_notice        CLOB,
     attachments_json     CLOB,
+    file_scope_json      CLOB,
     created_at           TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_role_ck
         CHECK (role IN ('USER', 'ASSISTANT', 'SYSTEM')),

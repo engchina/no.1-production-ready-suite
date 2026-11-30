@@ -303,11 +303,30 @@ async def search(
     Cohere Rerank -> 回答の生成)で作る。
     """
     enforce_rate_limit("search", http_request)
+    _ensure_file_scope_within_limit(request)
     # 画面の RAG 検索は基本の RAG（登録済みQ&A・業務ガイド・根拠の拡張をしない。#5332）。
     result = await _run_search_with_timeout(
         request, flow=BASIC_FLOW, run_recorder=_search_run_recorder(request)
     )
     return ApiResponse(data=result)
+
+
+def _ensure_file_scope_within_limit(request: SearchRequest) -> None:
+    """資料を選んで検索し直す要求の、選んだ資料の数を確かめる（#5981・#6053）。
+
+    画面は、選んだ資料の中だけを探すときに ``include_document_ids``、選んだ資料を必ず根拠に渡す
+    ときに ``required_document_ids`` で送る。
+    """
+    from app.rag.file_review import ensure_selection_within_limit
+
+    included = json.loads(request.filters.get("include_document_ids", "[]"))
+    ensure_selection_within_limit(max(len(included), len(request.required_document_ids)))
+
+
+@router.get("/file-scope", response_model=ApiResponse[dict[str, int]])
+async def get_file_scope_limits() -> ApiResponse[dict[str, int]]:
+    """資料を選んで検索し直す面の、一度に選べる資料の数の上限（#5981・#6053）。"""
+    return ApiResponse(data={"selection_limit": get_settings().rag_file_review_max_files})
 
 
 def _search_run_recorder(request: SearchRequest) -> RunRecorder | None:
@@ -329,6 +348,7 @@ async def stream_search(
 ) -> StreamingResponse:
     """RAG 検索結果を SSE 形式でストリーミングする。"""
     enforce_rate_limit("search", http_request)
+    _ensure_file_scope_within_limit(request)
     # 検索・回答プロファイル・KB の解決（404 / 403）は s
     # tream を始める前に行い、HTTP の status で返す。
     #

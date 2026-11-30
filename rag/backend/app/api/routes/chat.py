@@ -9,7 +9,7 @@ file)配下に置く。メッセージ送信は既存 RAG パイプラインを
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
@@ -82,6 +82,7 @@ from app.rag.chat_question_token import (
     read_prepared_stages,
     read_question_context,
 )
+from app.rag.file_review import ensure_selection_within_limit, scoped_filters
 from app.rag.history_question import HistoryConfirmation, HistoryIntent
 from app.rag.input_guardrail import combine_question_results
 from app.rag.model_call_record import (
@@ -132,6 +133,8 @@ from app.rag.wiki_explorer import (
 from app.schemas.chat import (
     ChatAnswerCancelResult,
     ChatClarificationRecord,
+    ChatFileScopeDocument,
+    ChatFileScopeRecord,
     ChatMessage,
     ChatMessageRequest,
     ConversationCreateRequest,
@@ -139,6 +142,7 @@ from app.schemas.chat import (
     ConversationStatus,
     ConversationSummary,
     ConversationUpdateRequest,
+    ExcludedDocumentsRestoreRequest,
     MessageRole,
     MessageStatus,
 )
@@ -280,6 +284,11 @@ def _to_chat_message(
         reply_to_message_id=message.reply_to_message_id,
         created_at=message.created_at,
         clarification=_saved_clarification(message),
+        file_scope=(
+            ChatFileScopeRecord.model_validate(message.file_scope)
+            if message.file_scope is not None
+            else None
+        ),
         # 回答に付けた注意書き（終わった回答だけ。#2405）。
         notice=message.answer_notice if message.status == "COMPLETE" else None,
         sent_by_owner=sent_by_owner,
@@ -465,8 +474,44 @@ async def get_conversation(conversation_id: str) -> ApiResponse[ConversationDeta
         messages=[
             _to_chat_message(message, conversation, sender_names, readable) for message in messages
         ],
+        excluded_documents=_excluded_documents(
+            await oracle.conversation_excluded_documents(conversation_id)
+        ),
     )
     return ApiResponse(data=detail)
+
+
+def _excluded_documents(documents: Mapping[str, str]) -> list[ChatFileScopeDocument]:
+    """会話で外している資料の応答の形（ファイル名の順）。"""
+    return [
+        ChatFileScopeDocument(document_id=document_id, file_name=file_name)
+        for document_id, file_name in sorted(documents.items(), key=lambda item: item[1])
+    ]
+
+
+@router.post(
+    "/conversations/{conversation_id}/excluded-documents/restore",
+    response_model=ApiResponse[list[ChatFileScopeDocument]],
+)
+async def restore_excluded_documents(
+    conversation_id: str, payload: ExcludedDocumentsRestoreRequest
+) -> ApiResponse[list[ChatFileScopeDocument]]:
+    """会話で外している資料を戻し、残りを返す（#6053）。戻せるのは会話の持ち主だけ。
+
+    戻した資料は、次に送る質問から検索に使う（送った質問の回答は変えない）。
+    """
+    _require_chat_enabled(get_settings())
+    oracle = OracleClient()
+    conversation = await oracle.get_conversation(conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail=CONVERSATION_NOT_FOUND_MESSAGE)
+    _ensure_caller_owns(conversation)
+    excluded = await oracle.conversation_excluded_documents(conversation_id)
+    restored = set(excluded) if payload.document_ids is None else set(payload.document_ids)
+    remaining = {key: value for key, value in excluded.items() if key not in restored}
+    if remaining != excluded:
+        await oracle.set_conversation_excluded_documents(conversation_id, remaining)
+    return ApiResponse(data=_excluded_documents(remaining))
 
 
 @router.patch("/conversations/{conversation_id}", response_model=ApiResponse[ConversationSummary])
@@ -1028,6 +1073,37 @@ async def _prepare_chat_turn(
             update={"query": query_guardrail.sanitized_text, "original_question": content}
         )
 
+    # 会話で外している資料は、送り直しにも新しい質問にも使わない（#6053）。送り直し
+    # （``file_scope``）は、一覧で選ばなかった資料を会話の除外に足し、その 1 回だけ「選んだ資料の
+    # 中だけを探す」か「選んだ資料を必ず根拠に渡す」を掛ける。ほかは通常の送信と同じ。
+    excluded = await oracle.conversation_excluded_documents(conversation_id)
+    file_scope = request.file_scope
+    scope_filters: dict[str, str] = {}
+    required_documents: list[str] = []
+    file_scope_record: dict[str, object] | None = None
+    if file_scope is not None:
+        ensure_selection_within_limit(len(file_scope.selected))
+        added = {
+            item.document_id: item.file_name or item.document_id
+            for item in file_scope.excluded
+            if item.document_id not in excluded
+        }
+        if added:
+            excluded = {**excluded, **added}
+            await oracle.set_conversation_excluded_documents(conversation_id, excluded)
+        chosen = [item for item in file_scope.selected if item.document_id not in excluded]
+        if file_scope.method == "only" and not chosen:
+            raise HTTPException(status_code=422, detail="回答に使う資料を選んでください。")
+        selected_ids = [item.document_id for item in chosen]
+        scope_filters = scoped_filters(
+            {}, selected_ids if file_scope.method == "only" else [], sorted(excluded)
+        )
+        required_documents = selected_ids if file_scope.method == "mix" else []
+        file_scope_record = ChatFileScopeRecord(
+            method=file_scope.method,
+            selected=[item.file_name or item.document_id for item in chosen],
+            excluded_count=len(added),
+        ).model_dump(mode="json")
     (
         effective_request,
         effective_settings,
@@ -1036,6 +1112,8 @@ async def _prepare_chat_turn(
     ) = await _resolve_query_context(
         SearchRequest(
             query=request.content,
+            filters=scope_filters,
+            required_document_ids=required_documents,
             model_id=request.model_ids[0] if request.model_ids else None,
             top_k=request.top_k,
             search_answer_profile_id=search_answer_profile_id,
@@ -1054,6 +1132,12 @@ async def _prepare_chat_turn(
         interactive=True,
         question_gate=gate,
     )
+    if file_scope is None and excluded:
+        # 新しく打った質問は通常の入口（登録済みQ&A・業務ガイドを含む）を通し、検索の範囲から
+        # 会話で外している資料だけを除く。
+        effective_request = effective_request.model_copy(
+            update={"filters": scoped_filters(effective_request.filters, [], sorted(excluded))}
+        )
     reset_questions: set[str] = set()
     if clarification_log is not None and clarification_log.get("outcome") == "skipped":
         reset_questions = {
@@ -1109,6 +1193,7 @@ async def _prepare_chat_turn(
                 if attachments
                 else None
             ),
+            file_scope=file_scope_record,
         )
     )
     return PreparedChatTurn(

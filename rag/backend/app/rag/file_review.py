@@ -13,6 +13,7 @@ from pr_backend_core.file_review import (
     ReviewVersion,
     StaleReview,
     advance_review,
+    selection_limit_message,
 )
 from starlette.concurrency import run_in_threadpool
 
@@ -39,6 +40,13 @@ def scoped_filters(
     blocked = set(exclude) | set(json.loads(filters.get("exclude_document_ids", "[]")))
     filters["exclude_document_ids"] = json.dumps(sorted(blocked))
     return filters
+
+
+def ensure_selection_within_limit(count: int) -> None:
+    """選んだ資料の数が設定の上限（`RAG_FILE_REVIEW_MAX_FILES`）を超えていれば 422（#5981）。"""
+    limit = get_settings().rag_file_review_max_files
+    if count > limit:
+        raise HTTPException(422, selection_limit_message(limit))
 
 
 def _json_object(value: object) -> dict[str, Any]:

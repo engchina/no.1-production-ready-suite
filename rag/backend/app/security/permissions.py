@@ -533,6 +533,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
     ("DELETE", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/messages/stream"): _any(MENU_CHAT),
+    ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"): _any(MENU_CHAT),
     # 作成中の回答の再購読と停止（#1175）。
     ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/messages/{message_id}/cancel"): _any(MENU_CHAT),
@@ -564,6 +565,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/history/runs/{run_id}/trace/spans/{span_id}/{slot}/body"): _any(MENU_HISTORY),
     ("GET", "/search/answers"): _ANSWER_USE,
     ("GET", "/search/answers/{trace_id}"): _ANSWER_USE,
+    ("GET", "/search/file-scope"): _any(MENU_CHAT, MENU_SEARCH),
     ("GET", "/search/answers/{trace_id}/review"): _any(MENU_CHAT, MENU_SEARCH),
     ("POST", "/search/answers/{trace_id}/review"): _any(MENU_CHAT, MENU_SEARCH),
     ("GET", "/search/answers/{trace_id}/trace"): _ANSWER_USE,

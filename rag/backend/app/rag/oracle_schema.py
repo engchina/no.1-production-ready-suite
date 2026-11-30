@@ -1334,6 +1334,13 @@ END;
 """.strip(),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261130_6053_chat_file_scope",
+            table_name="rag_conversations",
+            sql=chat_file_scope_migration_sql(),
+        )
+    )
     return sections
 
 
@@ -2069,6 +2076,33 @@ BEGIN
     WHERE table_name = 'RAG_MESSAGES' AND column_name = 'ATTACHMENTS_JSON';
     IF v_count = 0 THEN
         EXECUTE IMMEDIATE 'ALTER TABLE rag_messages ADD (attachments_json CLOB)';
+    END IF;
+END;
+/"""
+
+
+def chat_file_scope_migration_sql() -> str:
+    """資料を選んで送り直す検索の範囲の列を無ければ足す（#6053）。
+
+    会話に外している資料の一覧（rag_conversations.excluded_documents_json）、質問のメッセージに
+    送り直しの範囲（rag_messages.file_scope_json）。列を足すだけでデータは変えない。この機能より
+    前の会話・質問は NULL（外している資料なし・通常の質問）。JSON の文字列を CLOB で持つ
+    （JSON 型の列は既存の index の隠し列と ORA-54015 になる。#1193）。
+    """
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CONVERSATIONS' AND column_name = 'EXCLUDED_DOCUMENTS_JSON';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_conversations ADD (excluded_documents_json CLOB)';
+    END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_MESSAGES' AND column_name = 'FILE_SCOPE_JSON';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_messages ADD (file_scope_json CLOB)';
     END IF;
 END;
 /"""
