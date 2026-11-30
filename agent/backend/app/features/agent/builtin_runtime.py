@@ -126,6 +126,7 @@ from app.features.agent import (
     call_abort,
     data_scope,
     external_writes,
+    file_scope,
     report_fields,
     report_runtime,
     run_budget,
@@ -1686,6 +1687,9 @@ class _ToolRecorder:
         self.approved_faq_choice: dict[str, Any] | None = None
         # モデルに渡したツール（名前 → 定義・handler・モデルに見せた schema。#2630）。
         self.entries: dict[str, _ToolEntry] = {}
+        # この Run の資料の範囲（#6057。最初の RAG のツールの呼び出しで Run から読む）。
+        self._document_scope: file_scope.DocumentScope | None = None
+        self._document_scope_loaded = False
         # 進展の無い呼び出しが上限に達した（#2580。以降の呼び出しは実行しない）。
         self.loop_stop: tool_loop_guard.LoopFinding | None = None
         # モデルが画像の入力に対応するか（#2650。対応しなければ結果の画像を添付しない）。
@@ -1765,6 +1769,35 @@ class _ToolRecorder:
         if not isinstance(properties, dict) or "original_question" not in properties:
             return None
         return self.goal.strip()[:_ORIGINAL_QUESTION_MAX_CHARS]
+
+    def document_scope(self, definition: ToolDefinition | None) -> file_scope.DocumentScope | None:
+        """このツールに掛ける資料の範囲（#6057。RAG の接続のツールだけ）。
+
+        範囲は Run を作ったときの写し（Run の metadata）で、Run の途中では変わらない。
+        """
+        from app.features.agent.runtime import runtime_repository
+
+        if definition is None or definition.mcp_server_id != data_scope.RAG_CONNECTION_ID:
+            return None
+        if not self._document_scope_loaded:
+            self._document_scope = file_scope.DocumentScope.of(
+                file_scope.run_file_scope(runtime_repository.get_run(self.run_id).metadata)
+            )
+            self._document_scope_loaded = True
+        return self._document_scope
+
+    def _file_scope_arguments(
+        self, definition: ToolDefinition | None, arguments: dict[str, Any]
+    ) -> tuple[dict[str, Any], bool]:
+        """RAG のツールの引数に資料の範囲を掛ける（送る引数と、範囲の外で送らないか）。
+
+        範囲の引数（`file_selection`）はモデルに見せず、モデルが渡した値も使わない。
+        """
+        if definition is None or definition.mcp_server_id != data_scope.RAG_CONNECTION_ID:
+            return arguments, False
+        return file_scope.scoped_arguments(
+            definition.input_schema, arguments, self.document_scope(definition)
+        )
 
     def _approved_faq_arguments(
         self, name: str, definition: ToolDefinition | None, arguments: dict[str, Any]
@@ -2090,6 +2123,17 @@ class _ToolRecorder:
         # 回答プロファイルも範囲で確かめる）。
         call_arguments = self._approved_faq_arguments(name, definition, call_arguments)
         call_arguments = self._clarification_arguments(name, definition, call_arguments)
+        # 資料の範囲（#6057）: 会話で外した資料と、送り直しで選んだ資料を、RAG のツールの呼び出しに
+        # 掛ける。範囲の外の文書を指した呼び出しは呼び先へ送らない。
+        call_arguments, out_of_scope = self._file_scope_arguments(definition, call_arguments)
+        if out_of_scope:
+            return self.reject_call(
+                ToolCall(name=name, arguments=call_arguments, trace_id=call_id),
+                {
+                    "error": file_scope.FILE_SCOPE_BLOCKED_MESSAGE,
+                    "error_code": file_scope.FILE_SCOPE_BLOCKED_CODE,
+                },
+            )
         # データの範囲（#1378）: プロファイルを埋める・上書きする・範囲外を拒否する。MCP 接続の
         # ツールだけ（Control Plane のツールは範囲の対象ではない）。
         scoped = (
@@ -2579,6 +2623,23 @@ class _ToolRecorder:
                         },
                     }
                 )
+        documents = self.document_scope(definition)
+        if documents is not None and result.success and isinstance(result.output, dict):
+            # 文書を指定しない呼び出しの結果は、範囲の外の文書の項目を外してから記録し、モデルへ
+            # 返す（#6057）。
+            output, removed = file_scope.scoped_output(
+                definition.input_schema if definition else None, result.output, documents
+            )
+            if removed:
+                result = result.model_copy(
+                    update={
+                        "output": output,
+                        "audit_metadata": {
+                            **result.audit_metadata,
+                            "file_scope": {"filtered_out": removed},
+                        },
+                    }
+                )
         result = self.deliver_images(call, result)
         if self.report_enabled:
             trusted = False
@@ -2932,6 +2993,9 @@ def build_function_tools(
         schema = search_limit_schema(definition.name, schema)
         # 登録済みQ&Aの選択の引数は実行環境が付ける（#5134。モデルに見せない）。
         schema = approved_faq_schema(definition.name, schema)
+        # 資料の範囲は利用者が選び、実行環境が付ける（#6057。モデルに見せない）。
+        if definition.mcp_server_id == data_scope.RAG_CONNECTION_ID:
+            schema = file_scope.visible_schema(schema)
         tool = FunctionTool(
             name=definition.name,
             description=definition.description,

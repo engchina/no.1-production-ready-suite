@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useSearchParams } from "react-router-dom";
 import {
   Check,
+  FileSearch,
   RotateCcw,
   SearchX,
   Square,
@@ -13,6 +14,8 @@ import {
   AnswerFooter,
   Banner,
   CombinedBanner,
+  ExcludedSources,
+  fileScopeLabel,
   ProcessFailureNotice,
   Button,
   ChatComposer,
@@ -66,7 +69,9 @@ import {
   type ConfirmationAction,
   type ConfirmationAnswer,
   type ConfirmationRequest,
+  type RunFileScopeBody,
   type RunState,
+  runFileScope,
   type ThreadData,
   type ThreadSummary,
 } from "@/lib/api";
@@ -79,7 +84,7 @@ import {
 import { runAnswerEvidence } from "@/lib/answer-evidence";
 import { answerStructureTitles, structureAnswer, withoutFrameHeading } from "@/lib/answer-structure";
 import { chatSubmitProgressSteps } from "@/lib/chat-progress";
-import { RagAnswerReview, hasRagAnswer } from "@/components/chat/RagAnswerReview";
+import { RagAnswerReview, hasRagAnswer, type FileScopeActions } from "@/components/chat/RagAnswerReview";
 import { AnswerFeedback } from "@/components/chat/AnswerFeedback";
 import { useAgentChatAttachments } from "@/components/chat/useAgentChatAttachments";
 import { AnswerEvidenceBlock, StructuredAnswer } from "@/components/chat/AnswerEvidenceView";
@@ -118,6 +123,7 @@ const POLL_INTERVAL_MS = 1500;
 /** 処理の段階の記録が無い Run（同じ参照を渡し、描画ごとに積み直さない）。 */
 // 持ち主以外が送った往復の無い会話（#1928）。
 const NO_SENDER_NAMES: Record<string, string> = {};
+const NO_EXCLUDED_DOCUMENTS: NonNullable<ThreadData["excluded_documents"]> = [];
 /** 会話の 1 回の取得の上限（応答が返らない取得で取り直しを止めない。#1160）。 */
 const THREAD_FETCH_TIMEOUT_MS = 30_000;
 
@@ -206,6 +212,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     items: [],
   });
   const attachments = useAgentChatAttachments();
+  // 資料を選んで送り直した質問の範囲（#6057）。作れなかったときの「再送信」で、同じ範囲を送る。
+  const pendingScopeRef = useRef<{ localId: string; scope: RunFileScopeBody } | null>(null);
   // この画面で送った（答えで作った）Run。回答前の確認のカードが送信の続きで出たら、確認事項の文へフォーカスを移す
   // （UX 契約 confirm-before-answer.md §7。履歴から開いた会話のカードでは移さない。#1839）。
   const [sentRunIds, setSentRunIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -294,6 +302,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 持ち主以外（system_admin）が送った往復の、送った人の表示名（#1928）。#3244 より前に system_admin が他の利用者の
   // 会話で送った往復は消さずに、送った人を添えて出す。
   const senderNames = thread.data?.sender_display_names ?? NO_SENDER_NAMES;
+  // 会話で外している資料（#6057）。明示的に戻すまで、この会話の実行の RAG の検索に使わない。
+  const excludedDocuments = thread.data?.excluded_documents ?? NO_EXCLUDED_DOCUMENTS;
   const viewingOwnThread = thread.data?.owned !== false;
   // 処理の段階の終端が届いたら、回答・成果物を待たずに取り直す（#1359）。応答しない取得（取得中は interval が
   // 次を始めない）は打ち切って取り直す（#1160）。
@@ -354,11 +364,14 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       goal,
       clarificationCancel,
       attachmentIds,
+      fileScope,
     }: {
       goal: string;
       generation: number;
       clarificationCancel?: ClarificationKind;
       attachmentIds?: string[];
+      /** 資料を選んで送り直す質問の範囲（#6057）。 */
+      fileScope?: RunFileScopeBody;
     }) =>
       agentApi.createRun({
         goal,
@@ -367,8 +380,9 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         ...(tryTarget ? { draft: true } : {}),
         ...(clarificationCancel ? { clarification_cancel: clarificationCancel } : {}),
         ...(attachmentIds?.length ? { attachment_ids: attachmentIds } : {}),
+        ...(fileScope ? { file_scope: fileScope } : {}),
       }),
-    onSuccess: (run, { generation }) => {
+    onSuccess: (run, { generation, fileScope }) => {
       const stopRequested = stopAfterCreateRef.current === generation;
       if (stopRequested) stopAfterCreateRef.current = null;
       if (generation !== viewGenerationRef.current) {
@@ -385,6 +399,13 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
           thread_id: createdThreadId,
           agent_id: current?.agent_id ?? run.agent_id,
           runs: [...(current?.runs ?? []).filter((item) => item.id !== run.id), run],
+          // 送り直しで外した資料は、取り直しを待たずに入力欄の上の案内へ出す（#6057）。
+          excluded_documents: [
+            ...(current?.excluded_documents ?? []),
+            ...(fileScope?.excluded ?? []).filter(
+              (item) => !current?.excluded_documents?.some((kept) => kept.document_id === item.document_id),
+            ),
+          ],
         }));
         setThreadId(createdThreadId);
       }
@@ -549,16 +570,51 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     send.mutate({ goal, generation: viewGenerationRef.current, clarificationCancel: kind });
   }
 
-  /** 送れなかった質問を、そのままもう一度送る（#907）。 */
+  /** 送れなかった質問を、そのままもう一度送る（#907）。資料を選んで送り直した質問は、同じ範囲で送る。 */
   function resend() {
     if (!pending || !selectedAgentId || tryBlocked || running || waitingApproval || send.isPending) return;
     setPending(withOptimisticChatStatus(pending, "sending"));
     cancel.reset();
+    const scoped = pendingScopeRef.current?.localId === pending.localId ? pendingScopeRef.current.scope : undefined;
     send.mutate({
       goal: pending.content,
       generation: viewGenerationRef.current,
-      attachmentIds: pendingAttachments.ids,
+      ...(scoped ? { fileScope: scoped } : { attachmentIds: pendingAttachments.ids }),
     });
+  }
+
+  /**
+   * 資料を選んで、同じ質問を送り直す（#6057）。通常の送信と同じ経路で会話の末尾に新しい実行を足し、RAG の資料の
+   * 範囲だけを変える。送れないときは理由を throw する（面の外に出る）。
+   */
+  function resendWithScope(goal: string, scope: RunFileScopeBody) {
+    if (
+      !goal.trim() ||
+      !selectedAgentId ||
+      !threadId ||
+      composerBlocked ||
+      send.isPending ||
+      prerequisitesLoading ||
+      threadFailed
+    ) {
+      throw new Error(t("chat.fileScope.unavailable"));
+    }
+    const message = createOptimisticChatMessage(goal);
+    pendingScopeRef.current = { localId: message.localId, scope };
+    setPending(message);
+    autoScroll.scrollToLatest();
+    cancel.reset();
+    send.mutate({ goal, generation: viewGenerationRef.current, fileScope: scope });
+  }
+
+  /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */
+  async function restoreExcluded(documentIds: string[]) {
+    if (!threadId) return [];
+    const remaining = await agentApi.restoreThreadDocuments(threadId, documentIds);
+    queryClient.setQueryData<ThreadData>(["thread", threadId], (current) =>
+      current ? { ...current, excluded_documents: remaining } : current,
+    );
+    return remaining;
   }
 
   function stop() {
@@ -692,6 +748,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     conversationAgentUnavailable ||
     (Boolean(currentThreadId) && (thread.data?.owned ?? listedOwned) === false);
   const composerBlocked = running || waitingApproval || tryBlocked;
+  const fileScope: FileScopeActions = {
+    excluded: excludedDocuments,
+    resend: resendWithScope,
+    restore: restoreExcluded,
+  };
   // 送信と停止は同じボタン。送信の要求中・回答の作成中・承認待ちは同じ位置で「停止」になる（buttons.md §3.1、#805）。
   const stoppable = send.isPending || Boolean(stoppableRun);
 
@@ -816,6 +877,29 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 // 選んだ業務 Agent が削除されたスキルを選んでいる（#5342）。送信は止めず、実行が失敗しうることを
                 // 送信の前に入力欄の上で示す（業務 Agent の一覧の unavailable_skill_ids。#5412）。
                 notices={
+                  <>
+                  {/* 会話で外している資料（#6057）。新しく打つ質問にも使わないので、送る前に分かる場所に出す。 */}
+                  <ExcludedSources
+                    items={excludedDocuments.map((item) => ({ id: item.document_id, name: item.file_name }))}
+                    labels={{
+                      notice: t("fileReview.excludedNotice", { count: excludedDocuments.length }),
+                      open: t("fileReview.excludedOpen"),
+                      title: t("fileReview.excludedTitle", { count: excludedDocuments.length }),
+                      help: t("fileReview.excludedHelp"),
+                      restore: t("fileReview.restoreOne"),
+                      restoreAll: t("fileReview.restoreAll"),
+                      close: t("fileReview.close"),
+                      error: t("fileReview.error"),
+                    }}
+                    onRestore={async (ids) => {
+                      try {
+                        await restoreExcluded(ids);
+                      } catch (error) {
+                        throw new Error(apiErrorMessage(error, t("fileReview.error")), { cause: error });
+                      }
+                    }}
+                    testId="chat-excluded-sources"
+                  />
                   <CombinedBanner
                     items={[
                       selectedAgent?.unavailable_skill_ids?.length
@@ -831,6 +915,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                         : null,
                     ]}
                   />
+                  </>
                 }
                 footer={
                   <>
@@ -928,6 +1013,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               deciding={decide.isPending}
               onDecide={(approval, approved) => decide.mutate({ approval, approved })}
               onFeedbackSaved={replaceRun}
+              fileScope={fileScope}
               onProgressTerminal={refreshThread}
             />
           ))
@@ -974,6 +1060,7 @@ function RunChatTurn({
   deciding,
   onDecide,
   onFeedbackSaved,
+  fileScope,
   onProgressTerminal,
   sender,
   waitingFor,
@@ -1019,12 +1106,13 @@ function RunChatTurn({
   deciding: boolean;
   onDecide: (approval: ApprovalRequest, approved: boolean) => void;
   onFeedbackSaved: (run: RunState) => void;
+  /** 資料を選んで送り直す操作（#6057）。 */
+  fileScope: FileScopeActions;
   /** 処理の段階の終端が届いた（回答・成果物を待たずに取り直す）。 */
   onProgressTerminal: () => void;
 }) {
-  const [historyId,setHistoryId] = useState<string|null>(null);
-  const originalVisible=historyId!==run.id;
   const answer = answerText(run.artifacts);
+  const scopeSummary = runFileScope(run);
   // 回答の根拠（AI に渡した根拠・回答で引用した根拠。RAG のチャットと同じ塊。#2328）。
   const evidence = useMemo(() => runAnswerEvidence(run.artifacts), [run.artifacts]);
   const toolTables = runToolResultTables(run);
@@ -1109,6 +1197,16 @@ function RunChatTurn({
       }
       testId={`chat-turn-${run.id}`}
     >
+      {/* 資料を選んで送り直した質問の資料の範囲（#6057）。同じ質問が並ぶ理由と、どの範囲で答えたかを残す。 */}
+      {scopeSummary ? (
+        <p
+          className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted"
+          data-testid="chat-file-scope"
+        >
+          <FileSearch size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{fileScopeLabel(t, scopeSummary)}</span>
+        </p>
+      ) : null}
       {agentRecords.map((record) => (
         // Agent 自身の確認に答えた内容は、同じ往復の利用者の側に残す（回答の枠の上）。
         <ConfirmationRecordBubble key={record.key} record={record} testId={`chat-confirmation-record-${record.key}`} />
@@ -1164,7 +1262,7 @@ function RunChatTurn({
         {cancelledKinds.length > 0 ? (
           <ClarificationCancelNote kinds={cancelledKinds} testId={`chat-clarification-cancelled-${run.id}`} />
         ) : null}
-        {originalVisible && originalBody}
+        {originalBody}
         <RunFileArtifacts runId={run.id} files={files} testId={`chat-files-${run.id}`} />
         {outputTable ? (
           <OutputResultTable data={outputTable} testId={`chat-output-${run.id}`} />
@@ -1313,10 +1411,10 @@ function RunChatTurn({
           （「AI に渡した N 件 ／ 回答で引用 M 件」。#2328）→ 回答の評価。
         */}
         <AnswerFooter
-          notice={originalVisible && run.status === "completed" ? answerNoticeText(run.artifacts) : null}
+          notice={run.status === "completed" ? answerNoticeText(run.artifacts) : null}
           noticeLabel={t("answer.notice.label")}
           evidence={
-            originalVisible && (evidence || (run.withheld_evidence_count ?? 0) > 0) ? (
+            evidence || (run.withheld_evidence_count ?? 0) > 0 ? (
               <AnswerEvidenceBlock
                 runId={run.id}
                 evidence={evidence}
@@ -1328,7 +1426,7 @@ function RunChatTurn({
           }
           feedback={
             run.status === "completed" && answer && hasRagAnswer(run) ? (
-              <RagAnswerReview key={run.id} run={run} readOnly={!canRate} onSaved={onFeedbackSaved} onHistory={setHistoryId} originalBody={originalBody}/>
+              <RagAnswerReview key={run.id} run={run} readOnly={!canRate} onSaved={onFeedbackSaved} fileScope={canRate ? fileScope : null} />
             ) : canRate && run.status === "completed" && answer ? (
               <AnswerFeedback runId={run.id} current={run.feedback ?? null} onSaved={onFeedbackSaved} />
             ) : null

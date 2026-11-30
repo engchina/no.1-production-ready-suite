@@ -1,4 +1,4 @@
-import { callBodyPath, type CallBodyRequest } from "@production-ready/ui";
+import { callBodyPath, type CallBodyRequest, type FileScopeDocument, type FileScopeSummary } from "@production-ready/ui";
 import type {
   GuardrailSettingsData,
   GuardrailSettingsUpdate,
@@ -1435,6 +1435,32 @@ export interface CreateRunPayload {
   clarification_cancel?: ClarificationKind;
   /** 質問に添付するファイル（`uploadChatAttachment` の `attachment_id`。#2517）。 */
   attachment_ids?: string[];
+  /** 資料を選んで送り直す質問の範囲（#6057。同じ会話の回答から選ぶ）。 */
+  file_scope?: RunFileScopeBody;
+}
+
+/** 資料を選んで送り直す質問の、RAG の資料の範囲（#6057）。処理は通常の送信と同じで、範囲だけが変わる。 */
+export interface RunFileScopeBody {
+  /** only = 選んだ資料の中だけを探す / mix = 選んだ資料は必ず使い、外していない残りからも探す。 */
+  method: "only" | "mix";
+  selected: FileScopeDocument[];
+  /** 一覧に出ていて選ばなかった資料。会話で外している資料に足す（明示的に戻すまで使わない）。 */
+  excluded: FileScopeDocument[];
+  /** 資料を選んだ元の回答の実行。 */
+  source_run_id: string;
+}
+
+/** 送り直した実行に付く範囲の写し（Run の metadata `file_scope`。通常の質問は method が無い）。 */
+export function runFileScope(run: Pick<RunState, "metadata">): FileScopeSummary | null {
+  const scope = run.metadata?.file_scope as
+    | { method?: unknown; selected?: unknown; excluded_count?: unknown }
+    | undefined;
+  if (!scope || (scope.method !== "only" && scope.method !== "mix")) return null;
+  return {
+    method: scope.method,
+    selected: Array.isArray(scope.selected) ? scope.selected.length : 0,
+    excluded: typeof scope.excluded_count === "number" ? scope.excluded_count : 0,
+  };
 }
 
 /** 会話の添付の一覧と上限（#2517）。 */
@@ -1740,6 +1766,8 @@ export interface ThreadData {
    * 引けない利用者は空の文字列。
    */
   sender_display_names?: Record<string, string>;
+  /** 会話で外している資料（#6057。明示的に戻すまで、この会話の RAG の検索に使わない）。 */
+  excluded_documents?: FileScopeDocument[];
 }
 
 /** 組み込み Runtime で選べるモデル（システム設定 > モデル の登録モデル。#754）。 */
@@ -2155,12 +2183,18 @@ export const agentApi = {
       method: "PATCH",
       body: JSON.stringify({ title }),
     }),
+  /** 会話で外した資料を戻し、残りを返す（#6057。次に送る質問から検索に使う）。 */
+  restoreThreadDocuments: (threadId: string, documentIds: string[]) =>
+    request<FileScopeDocument[]>(`/api/threads/${encodeURIComponent(threadId)}/excluded-documents/restore`, {
+      method: "POST",
+      body: JSON.stringify({ document_ids: documentIds }),
+    }),
   /** 会話の削除（#1817。Run は残し、会話からだけ外す。回答の作成中・承認待ちは 409）。 */
   deleteThread: (threadId: string) =>
     request<null>(`/api/threads/${encodeURIComponent(threadId)}`, { method: "DELETE" }),
   /** チャットの回答への評価（#774）。会話をした利用者だけ。付け直すと上書きする。 */
-  putRunFeedback: (runId: string, payload: RunFeedbackPayload, versionId?: string) =>
-    requestRun(`/api/runs/${encodeURIComponent(runId)}/feedback${versionId ? "?version_id="+encodeURIComponent(versionId) : ""}`, {
+  putRunFeedback: (runId: string, payload: RunFeedbackPayload) =>
+    requestRun(`/api/runs/${encodeURIComponent(runId)}/feedback`, {
       method: "PUT",
       body: JSON.stringify(payload),
     }),

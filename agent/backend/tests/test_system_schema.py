@@ -400,7 +400,6 @@ def test_manifest_matches_ddl_and_excludes_shared_auth_tables() -> None:
         "AGENT_RUNTIME_ARTIFACTS",
         # Run の成果物のファイルの中身（#5837）。
         "AGENT_RUNTIME_ARTIFACT_FILES",
-        "AGENT_ANSWER_REVIEWS",
         "AGENT_CONTROL_PLANE_ITEMS",
         # 利用状況・フィードバックの集計に使う Run の事実（#794）。
         "AGENT_RUN_FACTS",
@@ -448,7 +447,7 @@ def test_manifest_matches_ddl_and_excludes_shared_auth_tables() -> None:
     # ない）。006 の checksum を変えないよう RUNTIME_STATEMENTS とは別に持ち、未初期化の DB は
     # 正本の DDL の同じ CREATE TABLE で作る。
     migration_018 = next(item for item in MIGRATIONS if item.name.startswith("20261125_018"))
-    assert migration_018 is MIGRATIONS[-3]
+    assert migration_018 is MIGRATIONS[-4]
     assert migration_018.statements == RUNTIME_ARTIFACT_FILE_STATEMENTS
     assert not migration_018.destructive and not migration_018.rewrites
     [artifact_files] = migration_018.statements
@@ -495,8 +494,17 @@ def test_manifest_matches_ddl_and_excludes_shared_auth_tables() -> None:
     # 回答の対応の手がかり（#5859。「根拠を使わずに答えた」のシグナル）も列を足すだけで、最新の
     # 形の CREATE TABLE にもある。
     migration_019 = next(item for item in MIGRATIONS if item.name.startswith("20261126_019"))
-    assert migration_019 is MIGRATIONS[-2]
-    assert MIGRATIONS[-1].name.endswith("answer_file_review")
+    assert migration_019 is MIGRATIONS[-3]
+    assert MIGRATIONS[-2].name.endswith("answer_file_review")
+    # 資料の選び直しの版の状態の表（020 が作った）は #6057 で使わなくなり、021 が消す（承認を
+    # 求める）。正本の DDL と管理対象から外し、台帳の無い schema に残った表は廃止した表として扱う。
+    migration_021 = MIGRATIONS[-1]
+    assert migration_021.name == "20261130_021_retire_answer_reviews" and migration_021.destructive
+    assert migration_021.statements == (
+        "DROP TABLE AGENT_ANSWER_REVIEWS CASCADE CONSTRAINTS PURGE",
+    )
+    assert "AGENT_ANSWER_REVIEWS" not in DOMAIN_TABLES
+    assert ("AGENT_ANSWER_REVIEWS", "TABLE") in RETIRED_MANAGED_OBJECTS
     assert migration_019.statements == RUN_FACTS_ANSWER_BASIS_STATEMENTS
     assert not migration_019.destructive and not migration_019.rewrites
     assert "ADD (ANSWER_BASIS VARCHAR2(32))" in migration_019.statements[0]
@@ -586,6 +594,7 @@ def test_legacy_database_requires_approval_then_migrates() -> None:
     assert [item["name"] for item in status["pending_destructive_migrations"]] == [
         "20261002_003_retire_role_business_views",
         "20261014_010_remove_plugins",
+        "20261130_021_retire_answer_reviews",
         RETIRED_TABLES_APPROVAL,
     ]
     assert status["retired_objects"] == [

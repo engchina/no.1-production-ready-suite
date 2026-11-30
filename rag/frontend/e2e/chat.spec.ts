@@ -952,7 +952,7 @@ test("解決しなかったを直ちに保存し、資料を選んで同じ質�
 
 test("資料を選ぶ面は選べる資料を上限までにし、「ほかの資料も探して回答」は 0 件でも送れる", { tag: "@responsive" }, async ({ page }, testInfo) => {
   // 上限は GET /api/search/file-scope の値。7 件の資料から 5 件まで選べる（#5981）。
-  const { citations } = limitSnapshot("t1", "question", 7);
+  const { citations } = limitSnapshot(7);
   const names = limitFileNames(7);
   const first = [
     { ...userMessage, content: reviewQuestion },

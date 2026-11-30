@@ -1867,6 +1867,32 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
         "thread_kind_mismatch"
       );
     }
+    // 資料を選んで送り直す質問（#6057）。backend と同じく、選ばなかった資料を会話の除外（会話の最初の Run の
+    // metadata）に足し、範囲の写しを Run に残す。通常の質問は、会話で外している資料だけを写す。
+    const scope = body.file_scope as
+      | { method: string; selected: Json[]; excluded: Json[]; source_run_id: string }
+      | undefined;
+    const firstRun = threadRuns[0] as (Json & { metadata?: Json }) | undefined;
+    const excludedBefore = ((firstRun?.metadata?.thread_excluded_documents as Json[] | undefined) ?? []).slice();
+    const added = (scope?.excluded ?? []).filter(
+      (item) => !excludedBefore.some((kept) => kept.document_id === item.document_id)
+    );
+    const excludedNow = [...excludedBefore, ...added];
+    if (firstRun && added.length) {
+      firstRun.metadata = { ...(firstRun.metadata ?? {}), thread_excluded_documents: excludedNow };
+    }
+    const fileScope = scope
+      ? {
+          method: scope.method,
+          selected: scope.selected,
+          excluded: excludedNow,
+          excluded_count: added.length,
+          source_run_id: scope.source_run_id,
+          root_run_id: scope.source_run_id,
+        }
+      : excludedNow.length
+        ? { excluded: excludedNow }
+        : null;
     const id = `run-chat-${state.runs.length + 1}`;
     const run: Json = {
       id,
@@ -1891,6 +1917,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
           : {}),
         // 使った版（backend の metadata.agent_version。下書きは "draft"）。
         ...(body.draft ? { agent_version: "draft" } : {}),
+        ...(fileScope ? { file_scope: fileScope } : {}),
       },
       created_by_user_uuid: "local",
       thread_id: threadId ?? `thread_${String(state.runs.length + 1).padStart(32, "0")}`,
@@ -2025,6 +2052,18 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     }
     return null;
   }
+  // 会話で外した資料を戻し、残りを返す（#6057）。
+  if (method === "POST" && at("threads", "*", "excluded-documents", "restore")) {
+    const runs = state.runs.filter((run) => run.thread_id === second);
+    if (runs.length === 0) throw new HttpError(404, "会話が見つかりません。");
+    const metadata = (runs[0].metadata as Json | undefined) ?? {};
+    const restored = (body.document_ids as string[] | undefined) ?? [];
+    const remaining = ((metadata.thread_excluded_documents as Json[] | undefined) ?? []).filter(
+      (item) => !restored.includes(String(item.document_id))
+    );
+    runs[0].metadata = { ...metadata, thread_excluded_documents: remaining };
+    return remaining;
+  }
   if (method === "GET" && at("threads", "*")) {
     const runs = state.runs.filter((run) => run.thread_id === second);
     if (runs.length === 0) throw new HttpError(404, "会話が見つかりません。");
@@ -2039,6 +2078,8 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       runs: visible.map((run) => ({ ...deliveredRun(run), ...runViewerOf(state, run) })),
       owned: ["", "local", viewer?.user_uuid].includes(owner),
       actor_display_name: viewer?.is_system_admin ? (state.creatorDisplayNames[owner] ?? "") : "",
+      // 会話で外している資料（#6057。会話の最初の Run の metadata）。
+      excluded_documents: ((runs[0].metadata as Json | undefined)?.thread_excluded_documents as Json[] | undefined) ?? [],
       // 持ち主以外（system_admin）が送った往復の、送った人の表示名（Run の ID → 表示名。#1928）。
       sender_display_names: Object.fromEntries(
         visible
