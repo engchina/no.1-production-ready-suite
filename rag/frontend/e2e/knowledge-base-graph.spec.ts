@@ -704,3 +704,67 @@ test("検索中の回転は 1 つだけで、検索の条件の行のボタン�
   await expect(page.getByRole("heading", { name: "検索結果と関係" })).toBeVisible();
   await expect(page.getByRole("button", { name: "新しい検索を開始" })).toHaveCount(0);
 });
+
+test("関係の詳細の長い名前は欄の幅で折り返し、画面に横のあふれを作らない", { tag: "@responsive" }, async ({ page }, info) => {
+  await data(page);
+  // 関係の先の原文の見出しとファイル名を長くする（合わせて 100 字を超える。#6054）。
+  const long = { label: "第三条（" + "合成の長い見出し".repeat(8) + "）", document_name: "A".repeat(24) + "_" + "合成の長い資料名".repeat(8) + ".json" };
+  await page.route(/\/relations(?:\?.*)?$/, (r) =>
+    r.fulfill({ json: ok({ items: related.slice(0, 3).map((item) => ({ ...item, unit: { ...item.unit, ...long } })), total: 3, offset: 0, counts: {}, preview: [], has_more: false }) }),
+  );
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const canvas = canvasOf(page);
+  await expect.poll(() => graphCount(canvas, "edges")).toBeGreaterThan(0);
+  // 線は画布（canvas）に描くので DOM に無い。線を選ぶ操作は、図の選択（Cytoscape）で起こす。
+  await page.locator("[data-graph-explorer] > div").first().evaluate((host) => {
+    const cy = (host as HTMLElement & { _cyreg: { cy: { elements(selector: string): { unselect(): void }; edges(): { first(): { select(): void } } } } })._cyreg.cy;
+    cy.elements(":selected").unselect();
+    cy.edges().first().select();
+  });
+  // 狭い画面は、選んだ関係の詳細を下のシートに出す。
+  if (info.project.name === "mobile") await page.getByRole("button", { name: "詳細を開く", exact: true }).click();
+  const edgeDetail = page.getByTestId("wiki-edge-detail");
+  await expect(edgeDetail).toBeVisible();
+  const name = long.label + "（" + long.document_name + "）";
+  const end = edgeDetail.getByRole("button", { name, exact: true });
+  await expect(end).toBeVisible();
+  await end.scrollIntoViewIfNeeded();
+  // 名前は切らずに全部を出し、詳細の幅の中で複数行に折り返す（1 行の高さは 32px）。
+  const [box, frame] = [await end.boundingBox(), await edgeDetail.boundingBox()];
+  expect(box!.x).toBeGreaterThanOrEqual(frame!.x);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(frame!.x + frame!.width + 0.5);
+  expect(box!.height).toBeGreaterThan(40);
+  expect(await end.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  expect(await edgeDetail.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expectNoPageOverflow(page);
+  await shot(page, info, "wiki-edge-long-names");
+  // 短い名前の端は 1 行の高さのまま。
+  const short = edgeDetail.getByRole("button", { name: /^合成の原文 1（/ });
+  expect((await short.boundingBox())!.height).toBeLessThanOrEqual(info.project.name === "mobile" ? 44 : 32);
+  // 複数のノードを選んだときの一覧も、長い名前を折り返して欄に収める。
+  const phone = info.project.name === "mobile";
+  if (phone) { await page.keyboard.press("Escape"); await expect(page.getByRole("dialog", { name: "詳細" })).toHaveCount(0); }
+  await page.locator("[data-graph-explorer] > div").first().evaluate((host) => {
+    const cy = (host as HTMLElement & { _cyreg: { cy: { elements(selector: string): { unselect(): void }; nodes(): { select(): void } } } })._cyreg.cy;
+    cy.elements(":selected").unselect();
+    cy.nodes().select();
+  });
+  if (phone) await page.getByRole("button", { name: "詳細を開く", exact: true }).click();
+  const panel = detail(page, phone);
+  const rows = panel.getByRole("button", { name: /合成の長い見出し/ });
+  await expect(rows).toHaveCount(3);
+  for (const row of await rows.all()) {
+    expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  }
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expectNoPageOverflow(page);
+  await shot(page, info, "wiki-multi-long-names");
+  // 一覧から長い名前のノードを開いた詳細も、欄と画面からはみ出さない。
+  await rows.first().click();
+  await expect(panel.getByRole("heading", { name: /合成の長い見出し/ }).first()).toBeVisible();
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expectNoPageOverflow(page);
+  await shot(page, info, "wiki-node-long-names");
+});

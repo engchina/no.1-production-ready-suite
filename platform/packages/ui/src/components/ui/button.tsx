@@ -45,6 +45,14 @@ export const buttonVariants = cva(
       },
       iconOnly: { true: "aspect-square min-w-0 px-0", false: "" },
       touchTarget: { true: "h-[var(--control-height-touch)] min-h-[var(--control-height-touch)]", false: "" },
+      /**
+       * 長いラベルを切らずに、置いた枠の幅で折り返す（#6054）。高さは内容に合わせ、1 行のときは `size` の高さのまま。
+       * 押すと移る先の名前（文書・条の名前など）のように、切ると残りを読む手段が無いラベルに使う。
+       */
+      wrap: {
+        true: "h-auto justify-start whitespace-normal py-1.5 text-left [overflow-wrap:anywhere] [&>span]:overflow-visible! [&>span]:whitespace-normal!",
+        false: "",
+      },
       /** secondary / ghost を破壊的な操作に使うときの文字色（塗りの danger より控えめ）。 */
       tone: {
         default: "",
@@ -52,7 +60,7 @@ export const buttonVariants = cva(
       },
     },
     compoundVariants: [{ variant: "secondary", tone: "danger", className: "border-danger-fg" }],
-    defaultVariants: { variant: "primary", size: "md", iconOnly: false, touchTarget: false, tone: "default" },
+    defaultVariants: { variant: "primary", size: "md", iconOnly: false, touchTarget: false, wrap: false, tone: "default" },
   }
 );
 
@@ -96,6 +104,12 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
      * 閉じる・メニューのボタン（Toast・Banner・AppShell の上端のバー）だけが使う。同じ行の入力欄とは `size` でそろえる。
      */
     touchTarget?: boolean;
+    /**
+     * 長いラベルを切らずに、置いた枠の幅で折り返す（#6054）。高さは内容に合わせて伸び、1 行のときは `size` の
+     * 高さのまま。左寄せになる。押すと移る先の名前（文書・条の名前など）のように、切ると残りを読む手段が無い
+     * ラベルに使う。操作の名前（「保存」「検索」など）には使わない。
+     */
+    wrap?: boolean;
     /**
      * true で先頭アイコンがスピナーに置き換わる（ラベル・幅は変わらない）。`icon` と一緒に使う。
      * ネイティブの `disabled` は付けず、`aria-disabled="true"` と `aria-busy="true"` を付けてクリック・submit を止める。
@@ -151,6 +165,7 @@ export function Button({
   tooltip,
   tooltipPlacement,
   touchTarget = false,
+  wrap = false,
   loading,
   pressed,
   disabled,
@@ -173,7 +188,7 @@ export function Button({
     <button
       ref={ref}
       className={cn(
-        buttonVariants({ variant, size, tone, iconOnly, touchTarget }),
+        buttonVariants({ variant, size, tone, iconOnly, touchTarget, wrap }),
         // 旧スタイル（子に直接アイコンを書く）互換: loading 中は子の svg を隠してスピナーと二重にしない
         loading && "[&>svg:not(.animate-spin)]:hidden",
         className
