@@ -220,6 +220,8 @@ test("検索の回答で資料を選ぶと、面を閉じて同じ質問を範�
     query: searches[0].query,
     generate_answer: true,
     filters: { include_document_ids: '["doc-a"]', exclude_document_ids: '["doc-b"]' },
+    // 資料を選んだ元の回答。検索し直した回答の記録を、元の質問の回答へ結び付ける（#6058）。
+    resend_of_trace_id: "trace-model",
   });
   expect(searches[1].required_document_ids).toBeUndefined();
   expect(legacyReads).toBe(0);
@@ -240,6 +242,7 @@ test("検索の回答で資料を選ぶと、面を閉じて同じ質問を範�
   expect(searches[2]).toMatchObject({
     filters: { exclude_document_ids: '["doc-b"]' },
     required_document_ids: ["doc-a"],
+    resend_of_trace_id: "trace-next",
   });
   expect((searches[2].filters as Record<string, string>).include_document_ids).toBeUndefined();
   await expect(page.getByTestId("search-file-scope")).toHaveText("1 件を使って再検索");
@@ -256,6 +259,7 @@ test("検索の回答で資料を選ぶと、面を閉じて同じ質問を範�
   await expect.poll(() => searches.length).toBe(4);
   expect(searches[3].filters).toBeUndefined();
   expect(searches[3].required_document_ids).toBeUndefined();
+  expect(searches[3].resend_of_trace_id).toBeUndefined();
   await expect(page.getByTestId("search-file-scope")).toHaveCount(0);
 });
 

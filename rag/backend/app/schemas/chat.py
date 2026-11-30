@@ -82,6 +82,8 @@ class ChatFileScope(BaseModel):
     selected: list[ChatFileScopeDocument] = Field(default_factory=list, max_length=50)
     # 一覧に出ていて選ばなかった資料。会話で外している資料に足す（明示的に戻すまで使わない）。
     excluded: list[ChatFileScopeDocument] = Field(default_factory=list, max_length=10000)
+    # 資料を選んだ元の回答の trace_id（#6058）。送り直しの回答の記録を、元の質問の回答へ結び付ける。
+    source_trace_id: str | None = Field(default=None, min_length=1, max_length=64)
 
     @model_validator(mode="after")
     def check_selection(self) -> "ChatFileScope":

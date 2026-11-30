@@ -647,6 +647,8 @@ class _FakePipeline:
     filters: list[dict[str, str]] = []
     # 作られた pipeline に渡した、必ず根拠に渡す文書(#6053)。
     requireds: list[list[str]] = []
+    # 作られた pipeline に渡した、送り直しの元の回答の trace(#6058)。
+    resend_ofs: list[str | None] = []
     # 作られた pipeline に渡した検索する件数(#3512)。
     top_ks: list[int] = []
     # 作られた pipeline と入口の解決に渡した回答の経路(#5332)。
@@ -677,6 +679,7 @@ class _FakePipeline:
         assert token_callback is None
         _FakePipeline.filters.append(dict(request.filters))
         _FakePipeline.requireds.append(list(request.required_document_ids))
+        _FakePipeline.resend_ofs.append(request.resend_of_trace_id)
         _FakePipeline.top_ks.append(request.top_k)
         # 本物の pipeline と同じく、実行の全体の span を処理の経過に流す（#3226）。
         with answer_trace(trace, trace_id=trace_id or "trace"):
@@ -887,12 +890,21 @@ def test_resend_changes_only_the_search_scope_and_exclusions_last_for_the_conver
     def send(**body: object) -> int:
         return client.post(url, json={"content": "合成の質問", **body}).status_code
 
+    resend_ofs: list[str | None] = []
+    monkeypatch.setattr(_FakePipeline, "resend_ofs", resend_ofs)
     assert send() == 200
     assert _scope(filters[-1]) == (None, []) and requireds[-1] == []
     # 選んだ資料だけで回答: 選んだ資料の中だけを探し、選ばなかった資料を会話の除外に足す。
-    only = {"method": "only", "selected": [_doc("A")], "excluded": [_doc("B"), _doc("C")]}
+    only = {
+        "method": "only",
+        "selected": [_doc("A")],
+        "excluded": [_doc("B"), _doc("C")],
+        "source_trace_id": "trace-first",
+    }
     assert send(file_scope=only) == 200
     assert _scope(filters[-1]) == (["A"], ["B", "C"]) and requireds[-1] == []
+    # 送り直しだけが、元の回答の trace を回答の記録の結び付けへ渡す（#6058）。
+    assert resend_ofs == [None, "trace-first"]
     # 新しく打った質問は絞らないが、外した資料は使わない。
     assert send(content="合成の別の質問") == 200
     assert _scope(filters[-1]) == (None, ["B", "C"]) and requireds[-1] == []

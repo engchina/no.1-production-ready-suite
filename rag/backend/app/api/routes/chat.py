@@ -1110,6 +1110,7 @@ async def _prepare_chat_turn(
             query=request.content,
             filters=scope_filters,
             required_document_ids=required_documents,
+            resend_of_trace_id=file_scope.source_trace_id if file_scope is not None else None,
             model_id=request.model_ids[0] if request.model_ids else None,
             top_k=request.top_k,
             search_answer_profile_id=search_answer_profile_id,

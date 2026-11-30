@@ -2294,6 +2294,38 @@ async def test_save_answer_record_binds_large_citations_as_clob_json_text() -> N
     )
 
 
+@pytest.mark.anyio
+async def test_save_answer_record_links_a_resent_answer_to_its_question() -> None:
+    """送り直した質問の回答だけ、元の質問の回答へ結び付ける文を足す（#6058）。"""
+    record = {
+        "trace_id": "trace-next",
+        "surface": "chat",
+        "answer_engine": "grounded",
+        "question": "合成の質問",
+        "answer": "回答",
+    }
+    plain = FakeOraclePool(execute_results=[[]])
+    await OracleClient(
+        settings=_oci_settings(), pool=plain, db_call_runner=_run_inline
+    ).save_answer_record(record)
+    assert len(plain.connection.calls) == 1
+
+    resent = FakeOraclePool(execute_results=[[], []])
+    await OracleClient(
+        settings=_oci_settings(), pool=resent, db_call_runner=_run_inline
+    ).save_answer_record({**record, "resend_of_trace_id": "trace-first"})
+    merge, link = resent.connection.calls
+    assert "MERGE INTO rag_answer_records" in merge.statement
+    statement = " ".join(link.statement.split())
+    assert statement.startswith("UPDATE rag_answer_records target SET (review_root_id")
+    # 同じ持ち主の回答だけへ結び付け、すでに結び付いた記録と自分自身は変えない。
+    assert "source.user_id_hash = :user_id_hash" in statement
+    assert "target.review_root_id IS NULL" in statement
+    assert "target.trace_id <> :resend_of_trace_id" in statement
+    assert link.parameters["trace_id"] == "trace-next"
+    assert link.parameters["resend_of_trace_id"] == "trace-first"
+
+
 async def test_update_recipe_status_coalesces_preprocess_artifact_as_json() -> None:
     """CLOB の bind は JSON 型の列と COALESCE できないため、JSON(:x) で型をそろえる(#1363)。"""
     pool = FakeOraclePool(execute_results=[])

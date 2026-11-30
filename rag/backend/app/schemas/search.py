@@ -292,6 +292,16 @@ class SearchRequest(BaseModel):
             "絞らない。この文書に絞った同じ検索の根拠を、通常の検索の根拠に足す。"
         ),
     )
+    resend_of_trace_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description=(
+            "資料を選んで送り直した質問の、元の回答の trace_id(#6058)。回答の記録を元の質問の回答へ"
+            "結び付け、フィードバックの集計が質問ごとの最新の評価と送り直した質問の数に使う。"
+            "検索と回答には使わない。"
+        ),
+    )
     model_id: str | None = Field(
         default=None,
         max_length=256,

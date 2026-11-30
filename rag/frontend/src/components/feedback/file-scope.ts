@@ -42,6 +42,7 @@ export function fileScopeBody(
   method: "only" | "mix",
   selected: readonly string[],
   shown: ReadonlyMap<string, string>,
+  sourceTraceId: string,
 ): FileScopeBody {
   const chosen = new Set(selected);
   const documents = [...shown].map(([document_id, file_name]) => ({ document_id, file_name }));
@@ -49,5 +50,6 @@ export function fileScopeBody(
     method,
     selected: documents.filter((item) => chosen.has(item.document_id)),
     excluded: documents.filter((item) => !chosen.has(item.document_id)),
+    source_trace_id: sourceTraceId,
   };
 }

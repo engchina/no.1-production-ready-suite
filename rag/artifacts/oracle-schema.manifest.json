@@ -40,8 +40,8 @@
     },
     {
       "name": "answer_records",
-      "sha256": "8056046b1101e3ad530a0903141ba3d524b363f4b736ca2a3bd30a16521916d4",
-      "statement_count": 3,
+      "sha256": "b0adeb36fc8616a980dd6777f18dbe28002deac00f74b1bc76b547967e42866c",
+      "statement_count": 4,
       "table_name": "rag_answer_records"
     },
     {
@@ -106,13 +106,13 @@
     },
     {
       "name": "conversations",
-      "sha256": "978c23b808df77fc6749d885046d95cf6d03de35c5b2e1db4232719a42d97921",
+      "sha256": "69fdc4525c9ccab67ffc3b538e0ff53bd600c615cdef7d9730933b20f7deb5fb",
       "statement_count": 3,
       "table_name": "rag_conversations"
     },
     {
       "name": "messages",
-      "sha256": "b8f6f7dfb32aa2812a699fc0b96db240c73b7156c3c495a2b21cb4b91a98a505",
+      "sha256": "820830b76335409b7001442c0225b99be60922660ab0213ea2b5058deb249dcc",
       "statement_count": 5,
       "table_name": "rag_messages"
     },
@@ -273,8 +273,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "974f201a84d13dad2bbd8cb74d1288606d649426cf183b398e796141bd25e878",
-  "statement_count": 162,
+  "sha256": "1ac3a6348340264af678b58fbd79ed1f3daf7dd19298d09fb4a1ee2782b9ac57",
+  "statement_count": 163,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",

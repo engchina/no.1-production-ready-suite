@@ -928,6 +928,8 @@ test("解決しなかったを直ちに保存し、資料を選んで同じ質�
       method: "only",
       selected: [{ document_id: "doc-a", file_name: "操作ガイド A.pdf" }],
       excluded: [{ document_id: "doc-b", file_name: "一覧 B.txt" }],
+      // 資料を選んだ元の回答。送り直しの回答の記録を、元の質問の回答へ結び付ける（#6058）。
+      source_trace_id: "t1",
     },
   });
   // 元の回答は残り、送り直した質問には検索の範囲の印が付く。

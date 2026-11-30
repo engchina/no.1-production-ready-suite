@@ -396,3 +396,12 @@ async def test_required_documents_are_searched_alone_and_added_to_the_evidence(
     }
     # 工程の知らせは本体の検索の 1 回分だけ（選んだ文書に絞った検索は知らせない）。
     assert steps.count(("answer", "started")) == 1
+
+
+async def test_resend_source_reaches_the_saved_answer_record(monkeypatch: MonkeyPatch) -> None:
+    """送り直しの元の回答の trace は、回答の記録の保存まで届く（結び付けに使う。#6058）。"""
+    for source in (None, "trace-first"):
+        _, _, _, oracle = await _run_with_progress(
+            monkeypatch, SearchRequest(query=QUESTION, resend_of_trace_id=source)
+        )
+        assert oracle.saved[-1]["resend_of_trace_id"] == source
