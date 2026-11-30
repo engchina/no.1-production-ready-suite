@@ -125,7 +125,10 @@ async def test_same_original_keeps_the_search_ranks_and_the_wiki_marks(wiki_firs
     hit = search_hit()
     if wiki_first:
         await engine(Retriever())._wiki_sources(request(), state)
-        assert state.independent_only_chunks == {"c1"} and "vector_rank" not in state.chunks["c1"].metadata
+        assert (
+            state.independent_only_chunks == {"c1"}
+            and "vector_rank" not in state.chunks["c1"].metadata
+        )
         state.add_search_hit(hit)
     else:
         state.add_search_hit(hit)

@@ -351,8 +351,7 @@ async def test_required_documents_are_searched_alone_and_added_to_the_evidence(
     """
     import json
 
-    from app.clients.oracle import SearchMode
-    from app.schemas.search import RetrievedChunk
+    from app.schemas.search import RetrievedChunk, SearchMode
 
     selected = _doc_chunk("doc-selected", "合成の選んだ資料の本文。", file_name="selected.md")
 
