@@ -136,12 +136,13 @@ async def review_answer(
     answer_runs: list[RunRecorder] = []
 
     async def retrieve(
-        task: str, include: list[str], exclude: list[str], generate: bool
+        task: str, include: list[str], exclude: list[str], generate: bool, required: list[str]
     ) -> ReviewSource:
         del task
         req = base.model_copy(
             update={
                 "filters": scoped_filters(base.filters, include, exclude),
+                "required_document_ids": required,
                 "generate_answer": generate,
                 "approved_faq_id": None,
                 "retrieval_only": False,

@@ -118,6 +118,68 @@ async def test_owner_confirms_candidates_before_creating_answer(
 
 
 @pytest.mark.anyio
+async def test_mix_answers_at_once_without_narrowing_the_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """「選んだ資料に追加して探す」は候補の確認を挟まず、範囲を絞らずに回答し直す（#6051）。
+
+    選んだ資料は必ず根拠に渡す文書として渡し、選ばなかった資料は除く。
+    """
+    row: dict[str, object] = {
+        "user_id_hash": "owner",
+        "review_state": None,
+        "review_request": {"flow": "expanded", "request": {"query": "元の質問"}},
+    }
+    db = AsyncMock()
+    db.get_chat_answer_message_id.return_value = None
+    db.get_file_review.return_value = row
+    db.get_answer_record.return_value = {
+        "trace_id": "first",
+        "question": "元の質問",
+        "answer": "初回の回答",
+        "answer_engine": "grounded",
+        "surface": "search",
+        "created_at": datetime.now(UTC),
+        "citations_json": [hit(d).model_dump() for d in "AB"],
+    }
+    db.file_review_ratings.return_value = {}
+    db.accessible_document_ids.side_effect = lambda ids: set(ids)
+    monkeypatch.setattr(file_review, "OracleClient", lambda: db)
+    monkeypatch.setattr(file_review, "caller_owns", lambda owner: owner == "owner")
+    request = Request({"type": "http"})
+    request.state.principal = Mock()
+    request.state.principal.has_permission.return_value = True
+    calls: list[SearchRequest] = []
+
+    async def search_again(req: SearchRequest, **kwargs: object) -> Mock:
+        calls.append(req)
+        staged = kwargs["staged_answer"]
+        assert isinstance(staged, dict)
+        staged.update(trace_id="second")
+        return Mock(
+            trace_id="second",
+            citations=[hit("A"), hit("C")],
+            answer="再回答",
+            notice=None,
+            storage_failures=[],
+        )
+
+    monkeypatch.setattr(search, "_run_search_with_timeout", search_again)
+    done = await file_review.review_answer(
+        request,
+        "first",
+        ReviewAction(revision=0, task="question", action="answer", selected=["A"], method="mix"),
+    )
+    (req,) = calls
+    assert req.generate_answer and req.required_document_ids == ["A"]
+    assert "include_document_ids" not in req.filters
+    assert json.loads(req.filters["exclude_document_ids"]) == ["B"]
+    assert done.versions[-1].id == "second" and not done.pending
+    assert list(done.versions[-1].sources["question"].documents()) == ["A", "C"]
+    assert set(done.excluded) == {"B"}
+
+
+@pytest.mark.anyio
 async def test_unsaved_review_answer_is_marked_on_its_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -390,12 +452,15 @@ async def test_list_messages_statement_keeps_order_by_after_normalization(
 
 
 def test_both_mcp_tools_share_retrieval_constraints() -> None:
-    selection = FileSelection(include=["doc-a"], exclude=["doc-b"], candidates_only=True)
+    selection = FileSelection(
+        include=["doc-a"], exclude=["doc-b"], required=["doc-d"], candidates_only=True
+    )
     for request in (
         _chat_request(ChatInput(query="質問", file_selection=selection)),
         _search_request(SearchInput(query="質問", file_selection=selection)),
     ):
         assert not request.generate_answer
+        assert request.required_document_ids == ["doc-d"]
         assert json.loads(request.filters["include_document_ids"]) == ["doc-a"]
         assert json.loads(request.filters["exclude_document_ids"]) == ["doc-b"]
     filters = file_review.scoped_filters({"include_document_ids": '["doc-c"]'}, ["doc-a"], [])

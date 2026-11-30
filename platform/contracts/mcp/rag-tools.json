@@ -26,6 +26,15 @@
                 "title": "Exclude",
                 "type": "array"
               },
+              "required": {
+                "description": "検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "title": "Required",
+                "type": "array"
+              },
               "candidates_only": {
                 "default": false,
                 "description": "回答を作らず資料の候補を返す。",
@@ -4235,6 +4244,15 @@
                   "type": "string"
                 },
                 "title": "Exclude",
+                "type": "array"
+              },
+              "required": {
+                "description": "検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "title": "Required",
                 "type": "array"
               },
               "candidates_only": {

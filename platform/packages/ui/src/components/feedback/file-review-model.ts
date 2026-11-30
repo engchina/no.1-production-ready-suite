@@ -38,7 +38,10 @@ export interface FileReviewState {
   /** 一度に選べる資料の数の上限（RAG の設定。Agent は RAG から読めなかったとき null）。 */
   selection_limit: number | null;
 }
-/** 再検索の方法。only: 選んだ資料だけで回答 / mix: 選んだ資料に追加して探す / replace: 別の資料を探す。 */
+/**
+ * 再検索の方法。only: 選んだ資料だけで回答（既定）/ mix: 選んだ資料に追加して探す（選んだ資料を必ず使い、
+ * 範囲を絞らずに探して回答し直す。#6051）/ replace: 別の資料を探す（候補を探して確認する）。
+ */
 export type FileReviewMethod = "only" | "mix" | "replace";
 export interface FileReviewAction {
   revision: number;
@@ -100,6 +103,7 @@ export const FILE_REVIEW_JA = {
   "fileReview.back": "戻る",
   "fileReview.close": "閉じる",
   "fileReview.confirm": "選んだ資料で再回答",
+  "fileReview.confirmMix": "資料を追加して再回答",
   "fileReview.find": "候補を探す",
   "fileReview.more": "さらに候補を探す",
   "fileReview.reset": "この質問を最初から探す",
@@ -118,6 +122,7 @@ export const FILE_REVIEW_JA = {
   "fileReview.loading": "評価と資料の選択を読み込んでいます",
   "fileReview.discovering": "ほかの候補を検索しています",
   "fileReview.answering": "選んだ資料で回答を作成しています",
+  "fileReview.answeringMix": "資料を追加で探して回答を作成しています",
   "fileReview.reading": "原文を読み込んでいます",
   "fileReview.restoring": "除外した資料を候補に戻しています",
   "fileReview.restarting": "この質問の資料を最初から検索しています",

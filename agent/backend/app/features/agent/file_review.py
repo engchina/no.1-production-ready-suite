@@ -212,7 +212,7 @@ async def change_review(run: RunState, viewer: str, command: ReviewAction) -> Fi
     agent = agent_for_run(profile, run)
 
     async def retrieve(
-        key: str, include: list[str], exclude: list[str], generate: bool
+        key: str, include: list[str], exclude: list[str], generate: bool, required: list[str]
     ) -> ReviewSource:
         step = tasks[key]
         call = step.tool_call
@@ -235,6 +235,7 @@ async def change_review(run: RunState, viewer: str, command: ReviewAction) -> Fi
         arguments["file_selection"] = {
             "include": include,
             "exclude": exclude,
+            "required": required,
             "candidates_only": not generate,
         }
         trace = uuid4().hex

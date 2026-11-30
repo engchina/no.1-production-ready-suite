@@ -947,11 +947,9 @@ for (const tool of ["rag_chat","rag_search"]) {
       if(route.request().method()==="POST"){
         const command=route.request().postDataJSON();
         expect(command.task).toBe(task);
-        if(command.action==="discover"){
-          expect(command.selected).toEqual(["doc-a"]);state=states.pending;
-        }else{
-          expect(command.selected).toEqual(["doc-a","doc-c"]); state=states.next;
-        }
+        // 「選んだ資料に追加して探す」は、候補の確認を挟まずに回答し直す（#6051）。
+        expect(command).toMatchObject({action:"answer",method:"mix",selected:["doc-a"]});
+        state=states.next;
       }
       return route.fulfill({json:{data:state,error_messages:[],warning_messages:[]}});
     });
@@ -960,16 +958,16 @@ for (const tool of ["rag_chat","rag_search"]) {
     await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
     await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
     const sheet=page.getByRole("dialog");
+    // 既定は「選んだ資料だけで回答」（#6051）。
+    await expect(sheet.getByRole("radio",{name:"選んだ資料だけで回答"})).toBeChecked();
     await sheet.getByRole("radio",{name:"選んだ資料に追加して探す"}).check();
+    const answer=sheet.getByRole("button",{name:"資料を追加して再回答",exact:true});
+    await expect(answer).toBeDisabled();
     await sheet.getByRole("checkbox",{name:"操作ガイド A.pdf"}).check();
     const selected=sheet.getByRole("list",{name:"選択した資料"});
     await expect(selected.getByRole("listitem")).toHaveCount(1);
     if(process.env.AGENT_E2E_SCREENSHOT_DIR) await page.screenshot({path:process.env.AGENT_E2E_SCREENSHOT_DIR+"/"+tool+"-files-"+testInfo.project.name+".png"});
-    await sheet.getByRole("button",{ name: "候補を探す", exact: true }).click();
-    await expect(sheet.getByRole("checkbox",{name:"確認手順 C.pdf"})).not.toBeChecked();
-    await sheet.getByRole("checkbox",{name:"確認手順 C.pdf"}).check();
-    await expect(selected.getByRole("listitem")).toHaveCount(2);
-    await sheet.getByRole("button",{name:"選んだ資料で再回答"}).click();
+    await answer.click();
     await expect(page.getByText(nextAnswer,{exact:true})).toBeVisible();
     if(process.env.AGENT_E2E_SCREENSHOT_DIR) await page.screenshot({path:process.env.AGENT_E2E_SCREENSHOT_DIR+"/"+tool+"-answer-"+testInfo.project.name+".png"});
   });
@@ -1032,18 +1030,18 @@ test("Agent の RAG の回答の資料の選び直しは、RAG が返した上�
   await expect(box(6)).toBeEnabled();
 
   // 方法を戻すと、超えた選択は外さずに主ボタンを止める。
-  const find = sheet.getByRole("button", { name: "候補を探す", exact: true });
+  const answer = sheet.getByRole("button", { name: "資料を追加して再回答", exact: true });
   await sheet.getByRole("radio", { name: "選んだ資料に追加して探す" }).check();
   await expect(notice).toHaveText("一度に選べる資料は 5 件までです。1 件外してください。");
-  await expect(find).toBeDisabled();
+  await expect(answer).toBeDisabled();
   await sheet.getByRole("button", { name: names[5] + "を外す", exact: true }).click();
-  await expect(find).toBeEnabled();
+  await expect(answer).toBeEnabled();
 
   // backend が 422 を返したら、面を閉じずに理由を出す。
-  await find.click();
+  await answer.click();
   await expect(sheet.getByText("一度に選べる資料は 3 件までです。", { exact: true })).toBeVisible();
   expect(commands).toEqual([
-    { task, action: "discover", revision: 0, method: "mix", selected: ["doc-1", "doc-2", "doc-3", "doc-4", "doc-5"] },
+    { task, action: "answer", revision: 0, method: "mix", selected: ["doc-1", "doc-2", "doc-3", "doc-4", "doc-5"] },
   ]);
   await expect(status).toContainText("選択 5 / 5 件");
 });

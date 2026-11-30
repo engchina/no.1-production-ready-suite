@@ -107,6 +107,7 @@ class ReviewAction(BaseModel):
     selected: list[str] = Field(default_factory=list, max_length=10000)
     # 画面で選んだ再検索の方法（only: 選んだ資料だけで回答 / mix: 選んだ資料に追加して探す /
     # replace: 別の資料を探す）。候補の確認の面からの操作は方法を選ばないので None。
+    # mix は回答し直す操作（answer）で、範囲を絞らずに検索し、選んだ資料を必ず根拠に渡す（#6051）。
     method: Literal["only", "mix", "replace"] | None = None
 
     def selection_limited(self) -> bool:
@@ -122,7 +123,8 @@ class StaleReview(ValueError):
     """別の操作が先に保存された。"""
 
 
-Retrieve = Callable[[str, list[str], list[str], bool], Awaitable[ReviewSource]]
+# (検索タスク, 範囲を絞る資料, 除く資料, 回答を作るか, 範囲は絞らずに必ず根拠に渡す資料)。
+Retrieve = Callable[[str, list[str], list[str], bool, list[str]], Awaitable[ReviewSource]]
 Compose = Callable[[dict[str, ReviewSource]], Awaitable[str]]
 
 
@@ -204,7 +206,7 @@ async def advance_review(
         state.previous_discovery.clear()
         state.method_tasks = set(latest.sources)
         for task in latest.sources:
-            found = await retrieve(task, [], [], False)
+            found = await retrieve(task, [], [], False, [])
             state.pending[task] = found
             state.seen.update(found.documents())
         return state
@@ -236,7 +238,7 @@ async def advance_review(
     state.kept[key] = [doc for doc in shown if doc in selected]
     if command.action == "discover":
         skip = state.seen | state.excluded.keys()
-        found = await retrieve(key, [], sorted(skip), False)
+        found = await retrieve(key, [], sorted(skip), False, [])
         fresh = found.restrict(set(found.documents()) - skip)
         retained = current.restrict(selected)
         state.pending[key] = fresh.model_copy(
@@ -260,8 +262,18 @@ async def advance_review(
                 sources[task] = source
                 continue
             ids = sorted(usable)
-        if ids:
-            result = await retrieve(task, ids, sorted(state.excluded), True)
+        if ids and task == key and command.method == "mix":
+            # 選んだ資料に追加して探す（#6051）。元の回答と同じ検索を、除外した資料だけを除いて
+            # 行い、選んだ資料は必ず根拠に渡す。新しく見つかった資料もそのまま回答に使う。
+            result = await retrieve(task, [], sorted(state.excluded), True, ids)
+            if result.documents().keys() & state.excluded.keys():
+                raise ValueError("除外した資料の根拠が返されました。")
+            if not result.citations:
+                raise ValueError("選んだ資料で根拠が見つかりませんでした。")
+            state.seen.update(result.documents())
+            sources[task] = result
+        elif ids:
+            result = await retrieve(task, ids, sorted(state.excluded), True, [])
             if set(result.documents()) - set(ids):
                 raise ValueError("選んだ資料の外にある根拠が返されました。")
             if not result.citations and task == key:
