@@ -276,7 +276,8 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
       node={node}
       remaining={remainingNeighbors(graph.state, node.kind === "more" ? node.owner! : node.id)}
       expanded={[...graph.state.owners.values()].includes(node.id)}
-      focus={view === "graph" && nodes.has(node.id) ? () => { camera.current?.focusNode(node.id); if (narrow) setSheet(false); } : undefined}
+      // 「選択を中心に表示」は、見えているノードも中心に置く（ツールバーの同じ名前のボタンと同じ動き。#6055）。
+      focus={view === "graph" && nodes.has(node.id) ? () => { camera.current?.centerNode(node.id); if (narrow) setSheet(false); } : undefined}
       select={pick}
       // Wiki 検索の図は選んだ原文とその次の段だけなので、図に無い原文からは展開しない（選ぶと図に入る）。
       expand={searchMode && node.kind !== "more" && !nodes.has(node.id) ? undefined

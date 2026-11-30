@@ -31,15 +31,16 @@ export function RelationInspector({ edge, nodes, onPick }: { edge: WikiGraphEdge
     <div className="grid gap-3 p-3" data-testid="wiki-edge-detail">
       <p className="text-xs text-fg-muted">{t("wiki.graph.relation")}</p>
       <h3 className="text-base font-semibold">{edgeName(edge)}</h3>
-      <dl className="grid gap-2 text-sm">
+      <dl className="grid min-w-0 gap-2 text-sm">
         {edge.scope && <div className="grid gap-1"><dt className="text-fg-muted">{t("wiki.graph.scope")}</dt><dd>{t(`wiki.graph.scope.${edge.scope}`)}</dd></div>}
         {edge.count !== undefined && <div className="grid gap-1"><dt className="text-fg-muted">{t("wiki.graph.relation")}</dt><dd>{t("wiki.graph.linkCount", { count: edge.count })}</dd></div>}
         {ends.map(([label, id]) => {
           const node = nodes.get(id);
           return node ? (
-            <div key={label} className="grid gap-1">
+            <div key={label} className="grid min-w-0 gap-1">
               <dt className="text-fg-muted">{label}</dt>
-              <dd><Button variant="secondary" size="sm" className="max-w-full justify-start" onClick={() => onPick(node)}>{wikiNodeTitle(node)}</Button></dd>
+              {/* 長い名前（見出しとファイル名）は切らずに、詳細の幅で折り返す（#6054）。 */}
+              <dd className="min-w-0"><Button variant="secondary" size="sm" wrap onClick={() => onPick(node)}>{wikiNodeTitle(node)}</Button></dd>
             </div>
           ) : null;
         })}
@@ -57,7 +58,7 @@ export function SelectionSummary({ nodes, onPick }: { nodes: WikiGraphNode[]; on
         <ul className="divide-y divide-border">
           {nodes.map((node) => (
             <li key={node.id}>
-              <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => onPick(node)}>
+              <Button variant="ghost" size="sm" wrap className="w-full" onClick={() => onPick(node)}>
                 {t(`wiki.graph.kind.${node.kind}`)} · {node.label}
               </Button>
             </li>
