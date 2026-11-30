@@ -23,7 +23,7 @@ dependencies = [
   "production-ready-evaluation-scoring",
   # クォータナリ接続（Anthropic Claude の Messages API）のモデルを公式の SDK で呼ぶ共通の部品（#5546）。
   "production-ready-anthropic-messages",
-  "openai-agents==0.24.0",
+  "openai-agents==0.26.0",
   # 品質評価の評価セットの Excel の取り込み・書き出し（NL2SQL と同じ。#776）。
   "openpyxl>=3.1",
   # 業務 Agent のツール `docx_create` が Word のファイルを作る（#5837。NL2SQL と同じ package）。
