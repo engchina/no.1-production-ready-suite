@@ -39,7 +39,7 @@ export interface FileReviewState {
   selection_limit: number | null;
 }
 /**
- * 再検索の方法。only: 選んだ資料だけで回答 / mix: 選んだ資料に追加して探す（既定。選んだ資料を必ず使い、
+ * 再検索の方法。only: 選んだ資料だけで回答（既定）/ mix: 選んだ資料に追加して探す（選んだ資料を必ず使い、
  * 範囲を絞らずに探して回答し直す。#6051）/ replace: 別の資料を探す（候補を探して確認する）。
  */
 export type FileReviewMethod = "only" | "mix" | "replace";

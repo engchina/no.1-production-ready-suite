@@ -123,7 +123,7 @@ describe("AnswerFileReview の選べる資料の上限（#5981）", () => {
     }
     // 選んだ資料は外せて、外すとまた選べる。上限ちょうどでは主ボタンを押せる。
     expect(checkbox(names[0]).disabled).toBe(false);
-    expect(button(ANSWER_MIX)!.disabled).toBe(false);
+    expect(button(ANSWER)!.disabled).toBe(false);
     await check(names[0]);
     expect(notice()).toBeNull();
     expect(checkbox(names[6]).disabled).toBe(false);
@@ -169,9 +169,18 @@ describe("AnswerFileReview の選べる資料の上限（#5981）", () => {
     expect(checkbox(names[5]).disabled).toBe(true);
   });
 
-  it("既定は「選んだ資料に追加して探す」で、候補の確認を挟まずに回答し直す（#6051）", async () => {
+  it("既定は「選んだ資料だけで回答」で、資料を選ぶまで主ボタンは押せない（#6051）", async () => {
     await open(limitSnapshot("answer-1", TASK, 7).state);
-    expect(radio(MIX).checked).toBe(true);
+    expect(radio(ONLY).checked).toBe(true);
+    expect(button(ANSWER)!.disabled).toBe(true);
+    await check(names[0]);
+    await act(async () => button(ANSWER)!.click());
+    expect(change).toHaveBeenLastCalledWith({ task: TASK, action: "answer", selected: ["doc-1"], revision: 0, method: "only" });
+  });
+
+  it("「選んだ資料に追加して探す」は候補の確認を挟まずに回答し直す（#6051）", async () => {
+    await open(limitSnapshot("answer-1", TASK, 7).state);
+    await choose(MIX);
     // 候補を探す操作は「別の資料を探す」だけ。資料を選ぶまで主ボタンは押せない。
     expect(button(FIND)).toBeUndefined();
     expect(button(ANSWER_MIX)!.disabled).toBe(true);

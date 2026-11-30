@@ -947,7 +947,7 @@ for (const tool of ["rag_chat","rag_search"]) {
       if(route.request().method()==="POST"){
         const command=route.request().postDataJSON();
         expect(command.task).toBe(task);
-        // 既定の「選んだ資料に追加して探す」は、候補の確認を挟まずに回答し直す（#6051）。
+        // 「選んだ資料に追加して探す」は、候補の確認を挟まずに回答し直す（#6051）。
         expect(command).toMatchObject({action:"answer",method:"mix",selected:["doc-a"]});
         state=states.next;
       }
@@ -958,7 +958,9 @@ for (const tool of ["rag_chat","rag_search"]) {
     await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
     await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
     const sheet=page.getByRole("dialog");
-    await expect(sheet.getByRole("radio",{name:"選んだ資料に追加して探す"})).toBeChecked();
+    // 既定は「選んだ資料だけで回答」（#6051）。
+    await expect(sheet.getByRole("radio",{name:"選んだ資料だけで回答"})).toBeChecked();
+    await sheet.getByRole("radio",{name:"選んだ資料に追加して探す"}).check();
     const answer=sheet.getByRole("button",{name:"資料を追加して再回答",exact:true});
     await expect(answer).toBeDisabled();
     await sheet.getByRole("checkbox",{name:"操作ガイド A.pdf"}).check();

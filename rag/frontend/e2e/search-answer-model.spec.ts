@@ -215,7 +215,7 @@ test("検索の回答で資料を選び、新候補を確認してから再回�
   if(process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({path:process.env.RAG_E2E_SCREENSHOT_DIR+"/rag-search-answer-"+testInfo.project.name+".png"});
 });
 
-test("検索の回答の資料の再検索は、既定の「選んだ資料に追加して探す」で候補の確認を挟まずに再回答する", {tag:"@responsive"}, async ({page}, testInfo) => {
+test("検索の回答の資料の再検索は既定が「選んだ資料だけで回答」で、「選んだ資料に追加して探す」は候補の確認を挟まずに再回答する", {tag:"@responsive"}, async ({page}, testInfo) => {
   await mockApi(page,0,true);
   const states=reviewSnapshots("trace-model","question");
   let state=states.initial;
@@ -235,7 +235,9 @@ test("検索の回答の資料の再検索は、既定の「選んだ資料に�
   await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
   await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
   const dialog=page.getByRole("dialog");
-  await expect(dialog.getByRole("radio",{name:"選んだ資料に追加して探す"})).toBeChecked();
+  await expect(dialog.getByRole("radio",{name:"選んだ資料だけで回答"})).toBeChecked();
+  await expect(dialog.getByRole("button",{name:"選んだ資料で再回答",exact:true})).toBeDisabled();
+  await dialog.getByRole("radio",{name:"選んだ資料に追加して探す"}).check();
   // 候補を探す操作は「別の資料を探す」だけ。資料を選ぶまで主ボタンは押せない。
   await expect(dialog.getByRole("button",{name:"候補を探す",exact:true})).toHaveCount(0);
   const answer=dialog.getByRole("button",{name:"資料を追加して再回答",exact:true});

@@ -108,8 +108,8 @@ export function AnswerFileReview({
   const busy = activity !== null;
   const [open, setOpen] = useState(false);
   const [task, setTask] = useState("");
-  // 既定の方法は「選んだ資料に追加して探す」（#6051）。面を開くたびに既定へ戻す。
-  const [mode, setMode] = useState<Mode>("mix");
+  // 既定の方法は「選んだ資料だけで回答」（#6051）。面を開くたびに既定へ戻す。
+  const [mode, setMode] = useState<Mode>("only");
   const [checked, setChecked] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [preview, setPreview] = useState("");
@@ -184,7 +184,7 @@ export function AnswerFileReview({
     setPreview("");
     setManage(false);
     setReset(false);
-    setMode("mix");
+    setMode("only");
     const available = files((s.pending[key] ?? s.versions.at(-1)?.sources[key])?.citations ?? []);
     setChecked(
       (s.kept[key] ?? []).filter((id) => !Object.hasOwn(s.excluded, id) && available.some((f) => f.id === id)),
