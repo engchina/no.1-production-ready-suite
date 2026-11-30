@@ -26,7 +26,7 @@ import {
   selectSearchAnswerProfile,
 } from "./_helpers";
 
-import { firstAnswer, limitFileNames, limitSnapshot, nextAnswer, originalHits, reviewQuestion, reviewSnapshots } from "../../../platform/packages/ui/e2e/file-review-scenario";
+import { firstAnswer, limitFileNames, limitSnapshot, nextAnswer, originalHits, reviewQuestion } from "../../../platform/packages/ui/e2e/file-review-scenario";
 
 const searchAnswerProfile = {
   id: "bv-1",
@@ -813,160 +813,197 @@ test("2モデルは広い画面で空き列なく横並びになる", async ({ p
   await expectNoPageOverflow(page);
 });
 
-test("解決しなかったを直ちに保存し、戻った後に選んだ資料で再回答する", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const states = reviewSnapshots("t1", "question");
-  let state = states.initial;
-  let feedbackPayload: Record<string, unknown> | null = null;
-  page.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/feedback") {
-      feedbackPayload = request.postDataJSON() as Record<string, unknown>;
-      if (feedbackPayload.trace_id === "t1") state = states.unresolved;
-    }
+/** 資料を選んで送り直す test の API の代役（#6053）: 上限、送信の本文の記録、送信の後の会話（質問と回答が末尾に足される）。 */
+async function mockFileScope(page: Page, first: object[], options: { limit?: number; status?: number } = {}) {
+  const sent: Record<string, unknown>[] = [];
+  let excluded: { document_id: string; file_name: string }[] = [];
+  const restored: string[][] = [];
+  await page.route("**/api/search/file-scope", (route) =>
+    route.fulfill({ json: { data: { selection_limit: options.limit ?? 5 }, error_messages: [], warning_messages: [] } })
+  );
+  const resentUser = (scope: { method: string; selected: { file_name: string }[]; excluded: unknown[] }) => ({
+    ...userMessage,
+    message_id: "u2",
+    content: reviewQuestion,
+    created_at: "2026-01-01T00:01:00Z",
+    file_scope: { method: scope.method, selected: scope.selected.map((item) => item.file_name), excluded_count: scope.excluded.length },
   });
-  await openPersistedConversation(page, page.viewportSize()!.width, [
+  const resentAnswer = {
+    ...assistantMessage,
+    message_id: "a2",
+    trace_id: "t2",
+    reply_to_message_id: "u2",
+    content: nextAnswer,
+    citations: originalHits.slice(0, 3),
+    created_at: "2026-01-01T00:01:01Z",
+  };
+  await page.route(/\/api\/chat\/conversations\/conv-1(\/.*)?$/, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/excluded-documents/restore")) {
+      const ids = (request.postDataJSON() as { document_ids: string[] }).document_ids;
+      restored.push(ids);
+      excluded = excluded.filter((item) => !ids.includes(item.document_id));
+      return route.fulfill({ json: { data: excluded, error_messages: [], warning_messages: [] } });
+    }
+    if (path.endsWith("/messages/stream")) {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      sent.push(body);
+      if (options.status) {
+        return route.fulfill({ status: options.status, json: { data: null, error_messages: ["一度に選べる資料は 3 件までです。"], warning_messages: [] } });
+      }
+      const scope = body.file_scope as Parameters<typeof resentUser>[0];
+      excluded = [...excluded, ...(scope.excluded as typeof excluded)];
+      return route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: [
+          `event: start\ndata: ${JSON.stringify({ conversation_id: "conv-1", user_message: resentUser(scope), columns: [{ model_id: "m1", label: "MODEL 1", message_id: "a2" }] })}\n\n`,
+          `event: delta\ndata: ${JSON.stringify({ model_id: "m1", text: nextAnswer })}\n\n`,
+          `event: metadata\ndata: ${JSON.stringify({ model_id: "m1", message_id: "a2", trace_id: "t2", elapsed_ms: 5, guardrail_warnings: [] })}\n\n`,
+          `event: citations\ndata: ${JSON.stringify({ model_id: "m1", citations: originalHits.slice(0, 3) })}\n\n`,
+          `event: done\ndata: ${JSON.stringify({ model_id: "m1", message_id: "a2" })}\n\n`,
+          `event: all_done\ndata: ${JSON.stringify({ conversation_id: "conv-1" })}\n\n`,
+        ].join(""),
+      });
+    }
+    if (request.method() !== "GET" || path !== "/api/chat/conversations/conv-1") return route.fallback();
+    const last = sent.at(-1)?.file_scope as Parameters<typeof resentUser>[0] | undefined;
+    const messages = last && !options.status ? [...first, resentUser(last), resentAnswer] : first;
+    return route.fulfill({
+      json: { data: { ...conversationDetail(messages, reviewQuestion), excluded_documents: excluded }, error_messages: [], warning_messages: [] },
+    });
+  });
+  return { sent, restored };
+}
+
+test("解決しなかったを直ちに保存し、資料を選んで同じ質問を送り直す", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  let feedbackPayload: Record<string, unknown> | null = null;
+  let legacyReads = 0;
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path === "/api/feedback") feedbackPayload = request.postDataJSON() as Record<string, unknown>;
+    if (path.includes("/api/search/answers/") && path.endsWith("/review")) legacyReads += 1;
+  });
+  const first = [
     { ...userMessage, content: reviewQuestion },
     { ...assistantMessage, content: firstAnswer, citations: originalHits },
-  ]);
-  let reviewReads = 0;
-  await page.route("**/api/search/answers/t1/review", (route) => {
-    if (route.request().method() === "GET") reviewReads += 1;
-    if (route.request().method() === "POST") {
-      const command = route.request().postDataJSON();
-      expect(command.action).toBe("answer");
-      expect(command.selected).toEqual(["doc-a"]);
-      state = {
-        ...states.next,
-        versions: [states.unresolved.versions[0], {
-          ...states.next.versions[1], answer: nextAnswer, sources: {
-            question: { ...states.next.versions[1].sources.question, citations: originalHits.slice(0, 3) },
-          },
-        }],
-      };
-    }
-    return route.fulfill({json:{data:state,error_messages:[],warning_messages:[]}});
-  });
-  const bad = page.getByRole("button", { name: "解決しなかった", exact:true });
-  const review = page.getByRole("button", { name: "資料を選んで再検索", exact:true });
-  // 回答し直した版の無い回答は、会話を開いただけでは資料の選び直しの状態を読まない（#5938）。
-  await expect(bad).toBeVisible();
-  expect(reviewReads).toBe(0);
+  ];
+  await openPersistedConversation(page, page.viewportSize()!.width, first);
+  const { sent, restored } = await mockFileScope(page, first);
+  const shot = async (name: string) => {
+    if (process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({ animations: "disabled", path: process.env.RAG_E2E_SCREENSHOT_DIR + "/rag-chat-resend-" + name + "-" + testInfo.project.name + ".png" });
+  };
+  const bad = page.getByRole("button", { name: "解決しなかった", exact: true });
+  const review = page.getByRole("button", { name: "資料を選んで再検索", exact: true });
   await bad.click();
   await expect.poll(() => feedbackPayload).toMatchObject({
-    trace_id:"t1", search_answer_profile_id:"bv-1", source_surface:"chat",
-    message_id:"a1", target_type:"answer", rating:"not_helpful",
+    trace_id: "t1", search_answer_profile_id: "bv-1", source_surface: "chat",
+    message_id: "a1", target_type: "answer", rating: "not_helpful",
   });
-  // 評価だけを保存し、資料を選び直す面は別のボタンで開く（#5906）。
-  const drawer = page.getByRole("dialog");
+  // 評価だけを保存し、資料を選ぶ面は別のボタンで開く（#5906）。
+  const drawer = page.getByRole("dialog", { name: "資料を選んで再検索" });
   await expect(drawer).toHaveCount(0);
   await review.click();
-  await drawer.getByRole("button", { name:"戻る", exact:true }).click();
+  await drawer.getByRole("button", { name: "戻る", exact: true }).click();
   await expect(drawer).toHaveCount(0);
   await expect(bad).toHaveAttribute("aria-pressed", "true");
-  if (process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({ animations: "disabled", path:process.env.RAG_E2E_SCREENSHOT_DIR+"/rag-chat-vote-"+testInfo.project.name+".png" });
   await review.click();
-  await drawer.getByRole("radio", { name:"選んだ資料だけで回答" }).check();
-  await drawer.getByRole("checkbox", { name:"操作ガイド A.pdf" }).check();
-  await drawer.getByRole("button", { name:"選んだ資料で再回答" }).click();
-  await expect(page.getByText(nextAnswer, {exact:true})).toBeVisible();
-  await page.getByText("回答 1・解決しなかった", {exact:true}).click();
-  await expect(page.getByText(firstAnswer, {exact:true})).toBeVisible();
+  // 方法は 2 つで、既定は「選んだ資料だけで回答」。候補を探す段は無い（#6053）。
+  await expect(drawer.getByRole("radio")).toHaveCount(2);
+  await expect(drawer.getByRole("radio", { name: "選んだ資料だけで回答" })).toBeChecked();
+  const answer = drawer.getByRole("button", { name: "選んだ資料で再回答", exact: true });
+  await expect(answer).toBeDisabled();
+  await drawer.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
+  await expect(drawer.getByRole("status")).toHaveText("全 2 件・選択 1 / 5 件 今回外す 1 件・除外の合計 1 件");
+  await shot("sheet");
+  await answer.click();
+  // 面は閉じ、同じ質問が会話の末尾に送られる。検索と回答は通常の送信と同じ場所に出る。
   await expect(drawer).toHaveCount(0);
-  if (process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({ animations: "disabled", path:process.env.RAG_E2E_SCREENSHOT_DIR+"/rag-chat-history-"+testInfo.project.name+".png" });
+  await expect(page.getByText(nextAnswer, { exact: true })).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({
+    content: reviewQuestion,
+    file_scope: {
+      method: "only",
+      selected: [{ document_id: "doc-a", file_name: "操作ガイド A.pdf" }],
+      excluded: [{ document_id: "doc-b", file_name: "一覧 B.txt" }],
+    },
+  });
+  // 元の回答は残り、送り直した質問には検索の範囲の印が付く。
+  await expect(page.getByText(firstAnswer, { exact: true })).toBeVisible();
+  await expect(page.getByTestId("chat-file-scope")).toHaveText("選んだ資料 1 件だけで再検索");
+  expect(legacyReads).toBe(0);
+  // 外した資料は会話の全体に効くので、入力欄の上に出し、そこから戻せる。
+  const notice = page.getByTestId("chat-excluded-sources");
+  await expect(notice).toContainText("この会話では 1 件の資料を外しています");
+  await expectNoPageOverflow(page);
+  await shot("answer");
+  await notice.getByRole("button", { name: "一覧を開く", exact: true }).click();
+  const list = page.getByRole("dialog", { name: "外している資料（1 件）" });
+  await expect(list.getByText("一覧 B.txt", { exact: true })).toBeVisible();
+  await shot("excluded");
+  await list.getByRole("button", { name: "戻す", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  expect(restored).toEqual([["doc-b"]]);
 });
 
-test("資料を選び直す面は選べる資料を上限までにし、別の資料を探すには掛けない", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  // 上限は状態の応答（selection_limit）の値。7 件の資料から 5 件まで選べる（#5981）。
-  const { state: opened, citations } = limitSnapshot("t1", "question", 7);
-  let state = opened;
+test("資料を選ぶ面は選べる資料を上限までにし、「ほかの資料も探して回答」は 0 件でも送れる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  // 上限は GET /api/search/file-scope の値。7 件の資料から 5 件まで選べる（#5981）。
+  const { citations } = limitSnapshot("t1", "question", 7);
   const names = limitFileNames(7);
-  await openPersistedConversation(page, page.viewportSize()!.width, [
+  const first = [
     { ...userMessage, content: reviewQuestion },
     { ...assistantMessage, content: firstAnswer, citations },
-  ]);
-  const commands: Record<string, unknown>[] = [];
-  await page.route("**/api/search/answers/t1/review", (route) => {
-    if (route.request().method() === "POST") {
-      commands.push(route.request().postDataJSON());
-      // 画面を開いた後に設定の上限が下がったときの、backend の検証の失敗（422）。読み直すと今の上限が返る。
-      state = { ...opened, selection_limit: 3 };
-      return route.fulfill({ status: 422, json: {
-        data: null, error_messages: ["一度に選べる資料は 3 件までです。"], warning_messages: [],
-      } });
-    }
-    return route.fulfill({ json: { data: state, error_messages: [], warning_messages: [] } });
-  });
+  ];
+  await openPersistedConversation(page, page.viewportSize()!.width, first);
+  // 画面を開いた後に設定の上限が下がったときの、backend の検証の失敗（422）。
+  const { sent } = await mockFileScope(page, first, { status: 422 });
   const shot = async (name: string) => {
     if (process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({ animations: "disabled", path: process.env.RAG_E2E_SCREENSHOT_DIR + "/rag-chat-file-review-" + name + "-" + testInfo.project.name + ".png" });
   };
   await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
-  await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
-  const drawer = page.getByRole("dialog");
+  const review = page.getByRole("button", { name: "資料を選んで再検索", exact: true });
+  await review.click();
+  const drawer = page.getByRole("dialog", { name: "資料を選んで再検索" });
   const status = drawer.getByRole("status");
   const notice = drawer.getByTestId("file-review-limit");
   const box = (index: number) => drawer.getByRole("checkbox", { name: names[index], exact: true });
-  const answer = drawer.getByRole("button", { name: "選んだ資料で再回答", exact: true });
+  const only = drawer.getByRole("button", { name: "選んだ資料で再回答", exact: true });
+  const mix = drawer.getByRole("button", { name: "資料を探して再回答", exact: true });
 
-  await drawer.getByRole("radio", { name: "選んだ資料だけで回答" }).check();
   for (const index of [0, 1, 2]) await box(index).check();
   await expect(status).toContainText("全 7 件・選択 3 / 5 件");
   await expect(notice).toHaveCount(0);
-  await shot("3-selected");
-
   // 上限に達したら、選んでいない資料は選べず、理由が見える。選んだ資料は外せる。
   for (const index of [3, 4]) await box(index).check();
   await expect(status).toContainText("全 7 件・選択 5 / 5 件");
   await expect(notice).toHaveText("一度に選べる資料は 5 件までです。");
-  await expect(notice).toBeInViewport();
   for (const index of [5, 6]) {
     await expect(box(index)).toBeDisabled();
     await expect(box(index)).toHaveAccessibleDescription("一度に選べる資料は 5 件までです。");
   }
-  await expect(box(0)).toBeEnabled();
-  await expect(answer).toBeEnabled();
+  await expect(only).toBeEnabled();
   await expectNoPageOverflow(page);
   await box(5).scrollIntoViewIfNeeded();
   await shot("at-limit");
-
-  // 「別の資料を探す」には上限を掛けない。
-  await drawer.getByRole("radio", { name: "別の資料を探す" }).check();
-  for (const index of [0, 1, 2, 3, 4, 5]) await box(index).check();
-  await expect(status).toContainText("全 7 件・選択 6 件");
-  await expect(notice).toHaveCount(0);
-  await expect(box(6)).toBeEnabled();
-  await expect(drawer.getByRole("button", { name: "候補を探す", exact: true })).toBeEnabled();
-  await shot("replace");
-
-  // 方法を戻したときに超えていたら、勝手に外さずに主ボタンを止めて理由を出す。
-  await drawer.getByRole("radio", { name: "選んだ資料だけで回答" }).check();
-  await expect(status).toContainText("選択 6 / 5 件");
-  await expect(notice).toHaveText("一度に選べる資料は 5 件までです。1 件外してください。");
-  await expect(answer).toBeDisabled();
-  await expect(answer).toHaveAccessibleDescription("一度に選べる資料は 5 件までです。1 件外してください。");
-  await shot("over-limit");
-  if (process.env.RAG_E2E_SCREENSHOT_DIR) {
-    // 写しのときだけ、ダークの見え方も残す。
-    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
-    await shot("over-limit-dark");
-    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
-  }
-  await drawer.getByRole("button", { name: names[5] + "を外す", exact: true }).click();
+  // 「ほかの資料も探して回答」にも同じ上限が掛かり、0 件でも押せる。
+  await drawer.getByRole("radio", { name: "ほかの資料も探して回答" }).check();
   await expect(status).toContainText("選択 5 / 5 件");
-  await expect(answer).toBeEnabled();
-
-  // backend が 422 を返したら、面を閉じずに理由を出し、選択を残す。
-  await answer.click();
-  await expect(drawer.getByText("一度に選べる資料は 3 件までです。", { exact: true })).toBeVisible();
-  expect(commands).toEqual([
-    { task: "question", action: "answer", revision: 0, method: "only", selected: ["doc-1", "doc-2", "doc-3", "doc-4", "doc-5"] },
-  ]);
-  await expect(status).toContainText("選択 5 / 5 件");
-  await expectNoPageOverflow(page);
-  await shot("rejected");
-  // 「再試行」は状態を読み直し、今の上限で選択を数え直す（選択は外さない）。
-  await drawer.getByRole("button", { name: "再試行", exact: true }).click();
-  await expect(status).toContainText("選択 5 / 3 件");
-  await expect(notice).toHaveText("一度に選べる資料は 3 件までです。2 件外してください。");
-  await expect(answer).toBeDisabled();
+  await expect(box(5)).toBeDisabled();
+  for (const index of [0, 1, 2, 3, 4]) await box(index).uncheck();
+  await expect(status).toContainText("全 7 件・選択 0 / 5 件 今回外す 7 件");
+  await expect(mix).toBeEnabled();
+  await shot("mix-none");
+  await box(0).check();
+  // backend が 422 を返したら、閉じた面の外に理由を出す（会話は元のまま）。
+  await mix.click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByText("一度に選べる資料は 3 件までです。", { exact: true }).first()).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ content: reviewQuestion, file_scope: { method: "mix", selected: [{ document_id: "doc-1" }] } });
+  expect((sent[0].file_scope as { excluded: unknown[] }).excluded).toHaveLength(6);
+  await expect(page.getByText(firstAnswer, { exact: true })).toBeVisible();
 });
 
 test("3モデルはカード幅を維持して次の行へ折り返す", async ({ page }) => {

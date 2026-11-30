@@ -648,7 +648,7 @@ function MessageTurn({
       {/* 資料を選んで送り直した質問の検索の範囲（#6053）。同じ質問が並ぶ理由と、どの範囲で答えたかを残す。 */}
       {user.file_scope ? (
         <p
-          className="ml-auto flex max-w-[85%] items-start gap-1 text-xs text-fg-muted"
+          className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted"
           title={user.file_scope.selected.join("\n") || undefined}
           data-testid="chat-file-scope"
         >
