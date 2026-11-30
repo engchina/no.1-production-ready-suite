@@ -1080,3 +1080,4 @@ export { TracePartialNotice } from "./components/feedback/trace-partial-notice";
 
 export * from "./components/feedback/file-review-model";
 export { AnswerFileReview, type AnswerFileReviewDetails } from "./components/feedback/answer-file-review";
+export { ExcludedSources, type ExcludedSource, type ExcludedSourcesLabels } from "./components/feedback/excluded-sources";

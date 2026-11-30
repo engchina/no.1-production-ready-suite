@@ -11,7 +11,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pr_backend_core.api import DEFAULT_PAGE_LIMIT, OffsetParams, offset_params, paginate
-from pr_backend_core.file_review import FileReviewView, ReviewAction
 from pr_backend_core.mcp import report_tool_progress
 from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
@@ -903,7 +902,6 @@ async def _run_search_with_timeout(
     scope: AnswerScope | None = None,
     deadline: float | None = None,
     attachment_conversation_id: str | None = None,
-    staged_answer: dict[str, object] | None = None,
 ) -> SearchResponse:
     """検索・回答の pipeline を回答生成の上限（`rag_answer_timeout_seconds`。#375）付きで実行する。
 
@@ -951,7 +949,6 @@ async def _run_search_with_timeout(
                 run_recorder=run_recorder,
                 scope=scope,
                 attachment_conversation_id=attachment_conversation_id,
-                staged_answer=staged_answer,
                 answer_notice=current_answer_notice,
                 flow=flow,
             ).run(
@@ -1430,23 +1427,6 @@ async def get_saved_answer(trace_id: str) -> ApiResponse[AnswerRecordDetail]:
             }
         )
     )
-
-
-@router.get("/answers/{trace_id}/review", response_model=ApiResponse[FileReviewView])
-async def get_answer_review(trace_id: str, request: Request) -> ApiResponse[FileReviewView]:
-    from app.rag.file_review import review_answer
-
-    return ApiResponse(data=await review_answer(request, trace_id))
-
-
-@router.post("/answers/{trace_id}/review", response_model=ApiResponse[FileReviewView])
-async def change_answer_review(
-    trace_id: str, request: Request, action: ReviewAction
-) -> ApiResponse[FileReviewView]:
-    from app.rag.file_review import review_answer
-
-    enforce_rate_limit("search", request)
-    return ApiResponse(data=await review_answer(request, trace_id, action))
 
 
 @router.get("/answers/{trace_id}/trace", response_model=ApiResponse[TraceSnapshot])

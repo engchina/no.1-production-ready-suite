@@ -16,6 +16,8 @@ import {
   Card,
   CardContent,
   ChatAnswerBody,
+  ExcludedSources,
+  fileScopeLabel,
   Switch,
   TextField,
   TimedLoadingState,
@@ -25,6 +27,7 @@ import {
   type ChatProgressStep,
 } from "@production-ready/ui";
 import {
+  FileSearch,
   Plus,
   Search as SearchIcon,
   SlidersHorizontal,
@@ -40,6 +43,7 @@ import {
   buildFeedbackContentSnapshot,
   FeedbackControls,
 } from "@/components/feedback/FeedbackControls";
+import { FileScopeContext, type FileScopeActions } from "@/components/feedback/file-scope";
 import { ApiErrorState, EmptyState, ErrorState } from "@/components/StateViews";
 import {
   api,
@@ -113,6 +117,19 @@ interface SearchRequestSnapshot {
   searchAnswerProfileId: string;
   generateAnswer: boolean;
   filters: Record<string, string>;
+  /** 資料を選んで検索し直したときの検索の範囲（#6053）。入力欄からの検索は持たない。 */
+  scope?: SearchFileScope;
+}
+
+/** 資料を選んで検索し直す範囲。`include` は絞る資料、`required` は必ず根拠に渡す資料、`exclude` は外す資料。 */
+interface SearchFileScope {
+  method: "only" | "mix";
+  include: string[];
+  required: string[];
+  exclude: string[];
+  /** この検索し直しで新しく外した数（結果に出す印）。 */
+  excludedCount: number;
+  selectedCount: number;
 }
 
 /**
@@ -121,7 +138,9 @@ interface SearchRequestSnapshot {
  * 根拠の拡張は RAG チャットだけが行う（#5332）。
  */
 export function SearchClient() {
-  const [historyId,setHistoryId] = useState<string|null>(null);
+  // 資料を選んで検索し直すときに外している資料（文書 ID → ファイル名。#6053）。この画面は会話を持たないので
+  // 画面の状態で持ち、質問を打ち直して「検索」を押したら無くす。
+  const [excluded, setExcluded] = useState<Record<string, string>>({});
   // 「回答に未反映の関連章節」の行から章節の原文を開くリンクは、文書の詳細を開ける利用者だけ（#2040・#303）。
   const canOpenSections = canOpenDocumentDetail(useAuth().hasPermission);
   // span の段の名前（段の名前・技術の span の名前）は root の文言で付ける（#3226）。
@@ -263,6 +282,8 @@ export function SearchClient() {
       return;
     }
     setScopeError("");
+    // 入力欄からの検索は新しい質問。前の質問で外した資料は持ち越さない。
+    setExcluded({});
     await runRequest({
       query: trimmed,
       searchAnswerProfileId,
@@ -306,7 +327,7 @@ export function SearchClient() {
           query: request.query,
           search_answer_profile_id: request.searchAnswerProfileId,
           generate_answer: request.generateAnswer,
-          ...(Object.keys(request.filters).length ? { filters: request.filters } : {}),
+          ...searchScopeBody(request),
         },
         {
           onRun: ({ trace_id }) =>
@@ -419,7 +440,36 @@ export function SearchClient() {
       }
     : null;
   const isStreaming = phase === "streaming";
-  const originalVisible = !historyId || historyId !== meta?.trace_id;
+  // 資料を選んで検索し直す操作（#6053）。面を閉じて同じ質問を範囲つきで検索し直し、この画面の結果を置き換える。
+  const fileScopeActions: FileScopeActions = {
+    excluded,
+    resend: (_question, body) => {
+      if (!lastRequest || phase === "streaming") throw new Error(t("search.fileScope.unavailable"));
+      const next = {
+        ...excluded,
+        ...Object.fromEntries(body.excluded.map((item) => [item.document_id, item.file_name])),
+      };
+      const selected = body.selected.map((item) => item.document_id);
+      setExcluded(next);
+      void runRequest({
+        ...lastRequest,
+        scope: {
+          method: body.method,
+          include: body.method === "only" ? selected : [],
+          required: body.method === "mix" ? selected : [],
+          exclude: Object.keys(next),
+          excludedCount: body.excluded.length,
+          selectedCount: selected.length,
+        },
+      });
+    },
+    restore: async (documentIds) => {
+      const next = Object.fromEntries(Object.entries(excluded).filter(([id]) => !documentIds.includes(id)));
+      setExcluded(next);
+      return next;
+    },
+  };
+  const excludedItems = Object.entries(excluded).map(([id, name]) => ({ id, name }));
   const feedbackSnapshot = buildFeedbackContentSnapshot(submittedQuery, answer, citations);
   // 処理の経過の行（共通の span の表の snapshot を実行の trace の API で読む。チャットと同じ共通の組み立て。#3226）。
   // 実行中は読み直し、終わったら 1 回だけ読む。画面で止めた・失敗した実行は記録の終端が無いことがあるので、実行中の
@@ -773,19 +823,48 @@ export function SearchClient() {
                       </h3>
                     ) : null}
                     {conditionChips}
-                    {originalVisible && (answer.trim() ? <ChatAnswerBody testId="search-answer-body">{answerBody}</ChatAnswerBody> : answerBody)}
+                    {/* 資料を選んで検索し直した結果には、検索の範囲の印を出す（#6053）。 */}
+                    {lastRequest?.scope ? (
+                      <p className="flex items-start gap-1 text-xs text-fg-muted" data-testid="search-file-scope">
+                        <FileSearch size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {fileScopeLabel(t, {
+                            method: lastRequest.scope.method,
+                            selected: lastRequest.scope.selectedCount,
+                            excluded: lastRequest.scope.excludedCount,
+                          })}
+                        </span>
+                      </p>
+                    ) : null}
+                    {/* 外している資料は、質問を打ち直して検索するまで使わない。ここから戻せる（#6053）。 */}
+                    <ExcludedSources
+                      items={excludedItems}
+                      labels={{
+                        notice: t("fileReview.excludedNoticeSearch", { count: excludedItems.length }),
+                        open: t("fileReview.excludedOpen"),
+                        title: t("fileReview.excludedTitle", { count: excludedItems.length }),
+                        help: t("search.fileScope.restoreHelp"),
+                        restore: t("fileReview.restoreOne"),
+                        restoreAll: t("fileReview.restoreAll"),
+                        close: t("fileReview.close"),
+                        error: t("fileReview.error"),
+                      }}
+                      onRestore={async (ids) => void (await fileScopeActions.restore(ids))}
+                      disabled={isStreaming}
+                      testId="search-excluded-sources"
+                    />
+                    {answer.trim() ? <ChatAnswerBody testId="search-answer-body">{answerBody}</ChatAnswerBody> : answerBody}
                     {/* 回答を読むときに要る案内（資料では決まらない値など）は回答の本文の直下（「詳細」に畳まない。#2096）。 */}
-                    {/* 回答し直した後は、元の回答の本文・根拠と同じく隠す（残すと新しい回答の案内に見える。#5930）。 */}
-                    {originalVisible && meta && phase === "done" ? <AnswerNotices diagnostics={meta.diagnostics?.answer} extra={[guardrailItem]} /> : null}
+                    {meta && phase === "done" ? <AnswerNotices diagnostics={meta.diagnostics?.answer} extra={[guardrailItem]} /> : null}
                     {/*
                       回答の下は 3 製品のチャットと同じ共通の並び（#2707）: 回答の注意書き（#2405）→ 根拠の一覧 → 評価
                       （評価は回答の枠の最後。根拠を確かめてから評価できるよう、その後に置く。#1202 / #1420。
                       page-archetypes.md §6.1）。
                     */}
                     <AnswerFooter
-                      notice={originalVisible && meta && phase === "done" ? meta.notice : null}
+                      notice={meta && phase === "done" ? meta.notice : null}
                       noticeLabel={t("answer.notice.label")}
-                      evidence={originalVisible &&
+                      evidence={
                         <AnswerCitations
                           citations={citations}
                           idPrefix="search"
@@ -794,13 +873,16 @@ export function SearchClient() {
                       }
                       feedback={
                         meta && phase === "done" ? (
-                          <FeedbackControls
-                            traceId={meta.trace_id}
-                            searchAnswerProfileId={answerSearchAnswerProfileId}
-                            sourceSurface="search"
-                            onHistory={setHistoryId}
-                            contentSnapshot={feedbackSnapshot}
-                          />
+                          <FileScopeContext.Provider value={fileScopeActions}>
+                            <FeedbackControls
+                              traceId={meta.trace_id}
+                              searchAnswerProfileId={answerSearchAnswerProfileId}
+                              sourceSurface="search"
+                              question={submittedQuery}
+                              citations={citations}
+                              contentSnapshot={feedbackSnapshot}
+                            />
+                          </FileScopeContext.Provider>
                         ) : null
                       }
                     />
@@ -874,6 +956,19 @@ function searchProcessSteps(steps: ChatProgressStep[], phase: string): ChatProgr
 
 function runStartedAtMs(): number {
   return Date.now();
+}
+
+/** 検索の要求に載せる絞り込みと検索の範囲。範囲は、利用者が画面で入れた条件に足す（#6053）。 */
+function searchScopeBody({ filters, scope }: SearchRequestSnapshot) {
+  const merged = {
+    ...filters,
+    ...(scope?.include.length ? { include_document_ids: JSON.stringify(scope.include) } : {}),
+    ...(scope?.exclude.length ? { exclude_document_ids: JSON.stringify(scope.exclude) } : {}),
+  };
+  return {
+    ...(Object.keys(merged).length ? { filters: merged } : {}),
+    ...(scope?.required.length ? { required_document_ids: scope.required } : {}),
+  };
 }
 
 function ActiveFilterChips({ filters }: { filters: Record<string, string> }) {

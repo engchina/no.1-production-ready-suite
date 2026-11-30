@@ -5034,3 +5034,22 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261130_6053_chat_file_scope
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CONVERSATIONS' AND column_name = 'EXCLUDED_DOCUMENTS_JSON';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_conversations ADD (excluded_documents_json CLOB)';
+    END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_MESSAGES' AND column_name = 'FILE_SCOPE_JSON';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_messages ADD (file_scope_json CLOB)';
+    END IF;
+END;
+/

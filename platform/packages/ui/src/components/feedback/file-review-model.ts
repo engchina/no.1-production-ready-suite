@@ -128,10 +128,43 @@ export const FILE_REVIEW_JA = {
   "fileReview.restarting": "この質問の資料を最初から検索しています",
   "fileReview.returning": "検索前の選択に戻しています",
   "fileReview.resetDescription": "この質問の資料の選択と除外をすべて解除し、もう一度検索します。",
+  // 送り直しの形（#6053）。面を閉じて同じ質問を送り直すので、候補を確認する段の言葉を使わない。
+  "fileReview.mixOpen": "ほかの資料も探して回答",
+  "fileReview.confirmOpen": "資料を探して再回答",
+  "fileReview.restoreOne": "戻す",
+  "fileReview.restoreAll": "すべて戻す",
+  "fileReview.restoringOpen": "外した資料を戻しています",
+  "fileReview.excludedNotice": "この会話では {count} 件の資料を外しています",
+  "fileReview.excludedNoticeSearch": "この質問では {count} 件の資料を外しています",
+  "fileReview.excludedOpen": "一覧を開く",
+  "fileReview.excludedTitle": "外している資料（{count} 件）",
+  "fileReview.excludedHelp": "戻した資料は、次に送る質問から検索に使います。",
+  "fileReview.scopeOnly": "選んだ資料 {count} 件だけで再検索",
+  "fileReview.scopeMix": "{count} 件を使い、{excluded} 件を外して再検索",
+  "fileReview.scopeMixSelected": "{count} 件を使って再検索",
+  "fileReview.scopeMixExcluded": "{excluded} 件を外して再検索",
+  "fileReview.scopeMixNone": "同じ範囲で再検索",
   "fileReview.error": "操作を完了できませんでした。時間をおいて再試行してください。",
   "fileReview.retry": "再試行",
 } as const;
 export type ReviewText = (key: keyof typeof FILE_REVIEW_JA, params?: Record<string, string | number>) => string;
+
+/** 送り直した質問の検索の範囲（#6053）。送った時点の写し。 */
+export interface FileScopeSummary {
+  method: "only" | "mix";
+  /** 選んだ資料の数。 */
+  selected: number;
+  /** この送り直しで新しく外した資料の数。 */
+  excluded: number;
+}
+/** 送り直した質問に付ける検索の範囲の印（「選んだ資料 2 件だけで再検索」など）。 */
+export function fileScopeLabel(t: ReviewText, { method, selected, excluded }: FileScopeSummary) {
+  const params = { count: selected, excluded };
+  if (method === "only") return t("fileReview.scopeOnly", params);
+  if (selected && excluded) return t("fileReview.scopeMix", params);
+  if (selected) return t("fileReview.scopeMixSelected", params);
+  return t(excluded ? "fileReview.scopeMixExcluded" : "fileReview.scopeMixNone", params);
+}
 
 export function cited(hit: ReviewCitation) {
   return hit.cited ?? hit.used_in_answer ?? hit.metadata?.evidence_model_used === true;

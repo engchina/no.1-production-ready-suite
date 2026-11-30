@@ -6,7 +6,7 @@ SSE は pipeline を stub して event 列と永続化を検証する。実 SQL 
 
 import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -103,6 +103,7 @@ class FakeChatOracle:
 
     def __init__(self) -> None:
         self.conversations: dict[str, StoredConversation] = {}
+        self.excluded_documents: dict[str, dict[str, str]] = {}
         self.messages: dict[str, list[StoredMessage]] = {}
         self.search_answer_profiles: dict[str, str] = {"bv-1": "経理アシスタント"}
         # 1 つのメッセージを読んだ回数（処理の段階の SSE が読み直すこと。#1359）。
@@ -212,6 +213,7 @@ class FakeChatOracle:
             lease_owner=message.lease_owner,
             heartbeat_at=datetime.now(UTC) if message.lease_owner else None,
             clarification=message.clarification,
+            file_scope=message.file_scope,
         )
         self.messages.setdefault(stored.conversation_id, []).append(stored)
         if stored.conversation_id in self.conversations:
@@ -231,6 +233,15 @@ class FakeChatOracle:
         self, conversation_id: str, *, limit: int | None = None
     ) -> list[StoredMessage]:
         return list(self.messages.get(conversation_id, []))
+
+    # 会話で検索から外している資料（#6053）。
+    async def conversation_excluded_documents(self, conversation_id: str) -> dict[str, str]:
+        return dict(self.excluded_documents.get(conversation_id, {}))
+
+    async def set_conversation_excluded_documents(
+        self, conversation_id: str, documents: Mapping[str, str]
+    ) -> None:
+        self.excluded_documents[conversation_id] = dict(documents)
 
     async def get_chat_message(self, conversation_id: str, message_id: str) -> StoredMessage | None:
         self.message_reads += 1
@@ -634,6 +645,8 @@ class _FakePipeline:
     # 作られた pipeline に渡した確認の条件と、検索の絞り込み(#717)。
     scopes: list[object] = []
     filters: list[dict[str, str]] = []
+    # 作られた pipeline に渡した、必ず根拠に渡す文書(#6053)。
+    requireds: list[list[str]] = []
     # 作られた pipeline に渡した検索する件数(#3512)。
     top_ks: list[int] = []
     # 作られた pipeline と入口の解決に渡した回答の経路(#5332)。
@@ -663,6 +676,7 @@ class _FakePipeline:
     ):
         assert token_callback is None
         _FakePipeline.filters.append(dict(request.filters))
+        _FakePipeline.requireds.append(list(request.required_document_ids))
         _FakePipeline.top_ks.append(request.top_k)
         # 本物の pipeline と同じく、実行の全体の span を処理の経過に流す（#3226）。
         with answer_trace(trace, trace_id=trace_id or "trace"):
@@ -835,21 +849,116 @@ def test_citation_missing_mark_reaches_saved_chat_response(monkeypatch: MonkeyPa
     assert [m["answer_citation_missing"] for m in answers] == [False, True]
 
 
-def test_file_review_mark_reaches_saved_chat_response(monkeypatch: MonkeyPatch) -> None:
-    """回答し直した版がある回答だけに印を付ける（画面はその回答だけ以前の版を読む。#5938）。"""
-    fake = FakeChatOracle()
-    _chat_conversation(fake, "conv-review")
-    _stub_stream(monkeypatch, fake, ["m1"])
-    url = "/api/chat/conversations/conv-review/messages/stream"
-    assert client.post(url, json={"content": "合成の質問 A"}).status_code == 200
-    assert client.post(url, json={"content": "合成の質問 B"}).status_code == 200
-    # 2 つ目の回答だけ、資料を選び直して回答し直した（保存先は最新の版の回答を持つ）。
-    answers = [m for m in fake.messages["conv-review"] if m.role == "ASSISTANT"]
-    answers[1].reviewed_answer = "合成の回答し直した本文"
+def _doc(document_id: str) -> dict[str, str]:
+    return {"document_id": document_id, "file_name": f"合成 {document_id}.md"}
 
-    detail = client.get("/api/chat/conversations/conv-review").json()["data"]
-    saved = [m for m in detail["messages"] if m["role"] == "ASSISTANT"]
-    assert [m["has_file_review"] for m in saved] == [False, True]
+
+def _scopes_sent(monkeypatch: MonkeyPatch) -> tuple[list[dict[str, str]], list[list[str]]]:
+    filters: list[dict[str, str]] = []
+    requireds: list[list[str]] = []
+    monkeypatch.setattr(_FakePipeline, "filters", filters)
+    monkeypatch.setattr(_FakePipeline, "requireds", requireds)
+    return filters, requireds
+
+
+def _scope(filters: dict[str, str]) -> tuple[list[str] | None, list[str]]:
+    """検索に渡した（絞る資料, 外す資料）。絞らない検索は None。"""
+    include = filters.get("include_document_ids")
+    return (
+        json.loads(include) if include is not None else None,
+        json.loads(filters.get("exclude_document_ids", "[]")),
+    )
+
+
+def test_resend_changes_only_the_search_scope_and_exclusions_last_for_the_conversation(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """資料を選んで送り直す質問は通常の送信で、違うのは検索の範囲だけ（#6053）。
+
+    選ばなかった資料は会話の除外に入り、送り直しにも新しく打った質問にも使わない。「選んだ資料の
+    中だけを探す」「選んだ資料を必ず使う」は、その送り直しの 1 回だけ。
+    """
+    fake = FakeChatOracle()
+    _chat_conversation(fake, "conv-scope")
+    _stub_stream(monkeypatch, fake, ["m1"])
+    filters, requireds = _scopes_sent(monkeypatch)
+    url = "/api/chat/conversations/conv-scope/messages/stream"
+
+    def send(**body: object) -> int:
+        return client.post(url, json={"content": "合成の質問", **body}).status_code
+
+    assert send() == 200
+    assert _scope(filters[-1]) == (None, []) and requireds[-1] == []
+    # 選んだ資料だけで回答: 選んだ資料の中だけを探し、選ばなかった資料を会話の除外に足す。
+    only = {"method": "only", "selected": [_doc("A")], "excluded": [_doc("B"), _doc("C")]}
+    assert send(file_scope=only) == 200
+    assert _scope(filters[-1]) == (["A"], ["B", "C"]) and requireds[-1] == []
+    # 新しく打った質問は絞らないが、外した資料は使わない。
+    assert send(content="合成の別の質問") == 200
+    assert _scope(filters[-1]) == (None, ["B", "C"]) and requireds[-1] == []
+    # ほかの資料も探して回答: 絞らずに探し、選んだ資料を必ず根拠に渡す。除外は累積する。
+    mix = {"method": "mix", "selected": [_doc("D")], "excluded": [_doc("E"), _doc("B")]}
+    assert send(file_scope=mix) == 200
+    assert _scope(filters[-1]) == (None, ["B", "C", "E"]) and requireds[-1] == ["D"]
+    # 0 件でも送れる（出ている資料をすべて外して探し直す）。
+    assert send(file_scope={"method": "mix", "selected": [], "excluded": [_doc("F")]}) == 200
+    assert _scope(filters[-1]) == (None, ["B", "C", "E", "F"]) and requireds[-1] == []
+
+    detail = client.get("/api/chat/conversations/conv-scope").json()["data"]
+    assert detail["excluded_documents"] == [_doc(key) for key in "BCEF"]
+    # 送り直した質問だけに、検索の範囲の印が付く（送った時点の写し。新しく外した数）。
+    assert [m["file_scope"] for m in detail["messages"] if m["role"] == "USER"] == [
+        None,
+        {"method": "only", "selected": ["合成 A.md"], "excluded_count": 2},
+        None,
+        {"method": "mix", "selected": ["合成 D.md"], "excluded_count": 1},
+        {"method": "mix", "selected": [], "excluded_count": 1},
+    ]
+
+    # 戻した資料は、次に送る質問から使う。
+    restore = "/api/chat/conversations/conv-scope/excluded-documents/restore"
+    remaining = client.post(restore, json={"document_ids": ["B", "unknown"]})
+    assert remaining.status_code == 200
+    assert remaining.json()["data"] == [_doc(key) for key in "CEF"]
+    assert send(content="合成の別の質問 2") == 200
+    assert _scope(filters[-1]) == (None, ["C", "E", "F"])
+    # すべて戻す。
+    assert client.post(restore, json={}).json()["data"] == []
+    assert send(content="合成の別の質問 3") == 200
+    assert _scope(filters[-1]) == (None, [])
+    assert (
+        client.post(
+            "/api/chat/conversations/missing/excluded-documents/restore", json={}
+        ).status_code
+        == 404
+    )
+
+
+def test_resend_checks_the_selection_before_searching(monkeypatch: MonkeyPatch) -> None:
+    """選べる資料の数の上限と、絞る資料が無い送り直しは 422（検索も保存もしない。#5981・#6053）。"""
+    fake = FakeChatOracle()
+    _chat_conversation(fake, "conv-limit")
+    _stub_stream(monkeypatch, fake, ["m1"])
+    filters, _requireds = _scopes_sent(monkeypatch)
+    url = "/api/chat/conversations/conv-limit/messages/stream"
+
+    def resend(scope: dict[str, object]) -> Any:
+        return client.post(url, json={"content": "合成の質問", "file_scope": scope})
+
+    six = [_doc(key) for key in "ABCDEF"]
+    over = resend({"method": "mix", "selected": six, "excluded": [_doc("Z")]})
+    assert over.status_code == 422
+    assert "一度に選べる資料は 5 件までです。" in over.text
+    assert resend({"method": "only", "selected": [], "excluded": []}).status_code == 422
+    overlap = {"method": "only", "selected": [_doc("A")], "excluded": [_doc("A")]}
+    assert resend(overlap).status_code == 422
+    # すでに会話で外している資料だけを選んだ「選んだ資料だけで回答」は、絞る資料が無い。
+    fake.excluded_documents["conv-limit"] = {"A": "合成 A.md"}
+    stale = resend({"method": "only", "selected": [_doc("A")], "excluded": []})
+    assert stale.status_code == 422 and "回答に使う資料を選んでください。" in stale.text
+    assert filters == [] and fake.messages["conv-limit"] == []
+    # 上限を超えた要求は、外す資料も会話に足さない。
+    assert fake.excluded_documents["conv-limit"] == {"A": "合成 A.md"}
 
 
 def test_stream_message_searches_with_the_search_top_k_default(monkeypatch: MonkeyPatch) -> None:
