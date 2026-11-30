@@ -86,7 +86,7 @@ async def test_wiki_sources_keep_the_version_attributes_and_mark_the_channel() -
     assert metadata["rerank"]["relevance_score"] == 0.8 and "rank" not in metadata["rerank"]
     assert state.wiki_pages == ("page",) and "c1" in state.chunks
     # Wiki だけが見つけた原文は chunk をそのまま入れ、印は別にも持つ（#5831）。
-    assert state.wiki_only_chunks == {"c1"} and state.wiki_marks == {"c1": WIKI_MARKS}
+    assert state.independent_only_chunks == {"c1"} and state.wiki_marks == {"c1": WIKI_MARKS}
     # 検索の経路の記録に、全体の秒と段ごとの秒を足す（#5518）。
     elapsed = state.wiki_trace.pop("elapsed_seconds")
     assert isinstance(elapsed, float) and elapsed >= 0
@@ -125,13 +125,13 @@ async def test_same_original_keeps_the_search_ranks_and_the_wiki_marks(wiki_firs
     hit = search_hit()
     if wiki_first:
         await engine(Retriever())._wiki_sources(request(), state)
-        assert state.wiki_only_chunks == {"c1"} and "vector_rank" not in state.chunks["c1"].metadata
+        assert state.independent_only_chunks == {"c1"} and "vector_rank" not in state.chunks["c1"].metadata
         state.add_search_hit(hit)
     else:
         state.add_search_hit(hit)
         await engine(Retriever())._wiki_sources(request(), state)
     # chunk は通常検索の結果（Wiki の印を持たない）。Wiki の印は別に持つ。
-    assert state.chunks["c1"] is hit and state.wiki_only_chunks == set()
+    assert state.chunks["c1"] is hit and state.independent_only_chunks == set()
     assert state.wiki_marks == {"c1": WIKI_MARKS}
     # 通常検索の結果に置き換えた後は、先に入れたものを残す（他の検索と同じ）。
     state.add_search_hit(search_hit())
