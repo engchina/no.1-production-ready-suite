@@ -616,205 +616,207 @@ export function QuestionClassifierModelsPage() {
             フォーカスが外れ、続けて打った文字が入らない（#984）。その間、候補の一覧は Skeleton に置き換わる。 */}
         <fieldset
           disabled={Boolean(loading) && !(loading === "candidates-load" && activeView === "candidates")}
-          className="m-0 grid min-w-0 gap-4 border-0 p-0"
+          className="m-0 min-w-0 border-0 p-0"
         >
-        {loadFailed && message ? (
-          loadUpdatedAt > 0 ? (
-            <DataLoadStaleNotice
-              error={message}
-              dataUpdatedAt={loadUpdatedAt}
-              onRetry={() => void load(true, "notice")}
-              retrying={loading === "load"}
-            />
-          ) : (
-            <DataLoadFailure
-              error={message}
-              fallback={t("qcm.error.load")}
-              onRetry={() => void load(true, "notice")}
-              retrying={loading === "load"}
-              testId="page-data-load-failed"
-            />
-          )
-        ) : null}
-        <PageNotice
-          notice={message && !loadFailed ? { tone: "danger", message } : null}
-          action={
-            message ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={loading === "load" && loadOrigin === "notice"}
-                disabled={Boolean(loading) && !(loading === "load" && loadOrigin === "notice")}
-                onClick={() => void load(true, "notice")}
-                icon={RefreshCw}
-              >
-                <span>{t("common.retry")}</span>
-              </Button>
-            ) : undefined
-          }
-          progress={
-            message && loading === "load" && loadOrigin === "notice" ? (
-              <ProcessingIndicator
-                active
-                label={t("common.processing.refreshing")}
-                operationKey="question-learning-retry"
-                placement="action"
-                testId="question-learning-retry-processing"
-                activityIcon="none"
+          <div data-fieldset-body className="grid gap-4">
+          {loadFailed && message ? (
+            loadUpdatedAt > 0 ? (
+              <DataLoadStaleNotice
+                error={message}
+                dataUpdatedAt={loadUpdatedAt}
+                onRetry={() => void load(true, "notice")}
+                retrying={loading === "load"}
               />
-            ) : null
-          }
-        />
-        {loading === "load" && !(message && loadOrigin === "notice") ? (
-          <ProcessingIndicator
-            active
-            label={t("common.processing.refreshing")}
-            operationKey="question-learning-refresh"
-            placement="workspace"
-            testId="question-learning-workspace-processing"
-            activityIcon="none"
+            ) : (
+              <DataLoadFailure
+                error={message}
+                fallback={t("qcm.error.load")}
+                onRetry={() => void load(true, "notice")}
+                retrying={loading === "load"}
+                testId="page-data-load-failed"
+              />
+            )
+          ) : null}
+          <PageNotice
+            notice={message && !loadFailed ? { tone: "danger", message } : null}
+            action={
+              message ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={loading === "load" && loadOrigin === "notice"}
+                  disabled={Boolean(loading) && !(loading === "load" && loadOrigin === "notice")}
+                  onClick={() => void load(true, "notice")}
+                  icon={RefreshCw}
+                >
+                  <span>{t("common.retry")}</span>
+                </Button>
+              ) : undefined
+            }
+            progress={
+              message && loading === "load" && loadOrigin === "notice" ? (
+                <ProcessingIndicator
+                  active
+                  label={t("common.processing.refreshing")}
+                  operationKey="question-learning-retry"
+                  placement="action"
+                  testId="question-learning-retry-processing"
+                  activityIcon="none"
+                />
+              ) : null
+            }
           />
-        ) : null}
-
-        <DbObjectManagementTabs
-          activeView={activeView}
-          tabs={[
-            { id: "trainingData", label: t("qcm.tabs.trainingData"), icon: FileSpreadsheet },
-            { id: "train", label: t("qcm.tabs.train"), icon: Play },
-            { id: "test", label: t("qcm.tabs.test"), icon: Search },
-            { id: "candidates", label: t("qcm.tabs.candidates"), icon: ListChecks },
-          ]}
-          idPrefix="question-classifier-models"
-          ariaLabel={t("qcm.tabs.label")}
-          onViewChange={setActiveView}
-        />
-
-        {activeView === "trainingData" && (
-          <DbObjectManagementPanelShell
-            id="question-classifier-models-panel-trainingData"
-            labelledBy="question-classifier-models-tab-trainingData"
-            idPrefix="question-classifier-models"
-            ariaLabel={t("qcm.training.workspace")}
-          >
-            <TrainingDataPanel
-              loadFailed={loadFailed}
-              examples={filteredExamples}
-              totalExamples={classifierTrainingData?.total_examples ?? 0}
-              categories={classifierTrainingData?.categories ?? []}
-              warnings={classifierTrainingData?.warnings ?? []}
-              search={trainingSearch}
-              paging={trainingPaging}
-              filename={trainingFilename}
-              replace={classifierReplace}
-              loading={loading}
-              importError={actionErrorFor("import")}
-              listError={actionErrorFor("trainingData")}
-              onSearchChange={setTrainingSearch}
-              onReplaceChange={setClassifierReplace}
-              onRefresh={() => void refreshTrainingData(true)}
-              onImport={(file) => void importClassifierTraining(file)}
-              onClearFile={() => setTrainingFilename("")}
-              profiles={profiles}
-              editingExampleId={editingExampleId}
-              editingText={editingText}
-              editingProfileId={editingProfileId}
-              onStartEdit={startEditingExample}
-              onEditTextChange={setEditingText}
-              onEditProfileChange={setEditingProfileId}
-              onCancelEdit={() => void cancelEditing()}
-              onSaveEdit={() => void saveTrainingExample()}
-              onDelete={(example) => void deleteTrainingExample(example)}
+          {loading === "load" && !(message && loadOrigin === "notice") ? (
+            <ProcessingIndicator
+              active
+              label={t("common.processing.refreshing")}
+              operationKey="question-learning-refresh"
+              placement="workspace"
+              testId="question-learning-workspace-processing"
+              activityIcon="none"
             />
-          </DbObjectManagementPanelShell>
-        )}
+          ) : null}
 
-        {activeView === "train" && (
-          <DbObjectManagementPanelShell
-            id="question-classifier-models-panel-train"
-            labelledBy="question-classifier-models-tab-train"
+          <DbObjectManagementTabs
+            activeView={activeView}
+            tabs={[
+              { id: "trainingData", label: t("qcm.tabs.trainingData"), icon: FileSpreadsheet },
+              { id: "train", label: t("qcm.tabs.train"), icon: Play },
+              { id: "test", label: t("qcm.tabs.test"), icon: Search },
+              { id: "candidates", label: t("qcm.tabs.candidates"), icon: ListChecks },
+            ]}
             idPrefix="question-classifier-models"
-            ariaLabel={t("qcm.train.workspace")}
-          >
-            <ModelTrainPanel
-              status={classifierStatus}
-              trainingData={classifierTrainingData}
-              loading={loading === "classifier-train"}
-              error={actionErrorFor("train")}
-              onTrain={() => void trainClassifier()}
-            />
-          </DbObjectManagementPanelShell>
-        )}
+            ariaLabel={t("qcm.tabs.label")}
+            onViewChange={setActiveView}
+          />
 
-        {activeView === "test" && (
-          <DbObjectManagementPanelShell
-            id="question-classifier-models-panel-test"
-            labelledBy="question-classifier-models-tab-test"
-            idPrefix="question-classifier-models"
-            ariaLabel={t("qcm.test.workspace")}
-          >
-            <ModelTestPanel
-              question={question}
-              prediction={classifierPrediction}
-              modelVersion={classifierStatus?.classifier_version ?? ""}
-              loading={loading === "classifier-predict"}
-              error={actionErrorFor("predict")}
-              ready={Boolean(classifierStatus?.ready)}
-              onQuestionChange={setQuestion}
-              onPredict={() => void predictClassifier()}
-            />
-          </DbObjectManagementPanelShell>
-        )}
+          {activeView === "trainingData" && (
+            <DbObjectManagementPanelShell
+              id="question-classifier-models-panel-trainingData"
+              labelledBy="question-classifier-models-tab-trainingData"
+              idPrefix="question-classifier-models"
+              ariaLabel={t("qcm.training.workspace")}
+            >
+              <TrainingDataPanel
+                loadFailed={loadFailed}
+                examples={filteredExamples}
+                totalExamples={classifierTrainingData?.total_examples ?? 0}
+                categories={classifierTrainingData?.categories ?? []}
+                warnings={classifierTrainingData?.warnings ?? []}
+                search={trainingSearch}
+                paging={trainingPaging}
+                filename={trainingFilename}
+                replace={classifierReplace}
+                loading={loading}
+                importError={actionErrorFor("import")}
+                listError={actionErrorFor("trainingData")}
+                onSearchChange={setTrainingSearch}
+                onReplaceChange={setClassifierReplace}
+                onRefresh={() => void refreshTrainingData(true)}
+                onImport={(file) => void importClassifierTraining(file)}
+                onClearFile={() => setTrainingFilename("")}
+                profiles={profiles}
+                editingExampleId={editingExampleId}
+                editingText={editingText}
+                editingProfileId={editingProfileId}
+                onStartEdit={startEditingExample}
+                onEditTextChange={setEditingText}
+                onEditProfileChange={setEditingProfileId}
+                onCancelEdit={() => void cancelEditing()}
+                onSaveEdit={() => void saveTrainingExample()}
+                onDelete={(example) => void deleteTrainingExample(example)}
+              />
+            </DbObjectManagementPanelShell>
+          )}
 
-        {activeView === "candidates" && (
-          <DbObjectManagementPanelShell
-            id="question-classifier-models-panel-candidates"
-            labelledBy="question-classifier-models-tab-candidates"
-            idPrefix="question-classifier-models"
-            ariaLabel={t("qcm.candidates.workspace")}
-          >
-            <TrainingCandidatesPanel
-              profiles={profiles}
-              data={candidates}
-              search={candidateSearch}
-              status={candidateStatus}
-              profileId={candidateProfileId}
-              selected={selectedCandidates}
-              profileOverrides={candidateProfileOverrides}
-              offset={candidatePaging.offset}
-              pageSize={candidatePaging.pageSize}
-              loading={loading}
-              error={candidateError || (loadFailed ? t("qcm.candidates.error.load") : "")}
-              actionError={candidateActionError}
-              hasActiveFilters={candidateHasActiveFilters}
-              // 一覧の絞り込みは条件を変えたらすぐ適用する（検索語は SearchField の debounce・IME 対応。#535）。
-              onSearchChange={(value) => {
-                setCandidateSearch(value);
-                applyCandidateFilters({ search: value, status: candidateStatus, profileId: candidateProfileId });
-              }}
-              onStatusChange={(value) => {
-                setCandidateStatus(value);
-                applyCandidateFilters({ search: candidateSearch, status: value, profileId: candidateProfileId });
-              }}
-              onProfileFilterChange={(value) => {
-                setCandidateProfileId(value);
-                applyCandidateFilters({ search: candidateSearch, status: candidateStatus, profileId: value });
-              }}
-              // 失敗した取得（絞り込み・ページ送り・表示件数の変更）を同じ条件でやり直す。
-              onRetry={() => retryCandidates.current?.()}
-              onResetFilters={resetCandidateFilters}
-              onSelectionChange={setSelectedCandidates}
-              onProfileOverrideChange={(historyId, value) =>
-                setCandidateProfileOverrides((current) => ({ ...current, [historyId]: value }))
-              }
-              onAddSelected={() => void importSelectedCandidates()}
-              onPageChange={(offset) =>
-                void loadCandidates({ offset, limit: candidatePaging.pageSize }, candidateAppliedFilters)
-              }
-              onPageSizeChange={(limit) => void loadCandidates({ offset: 0, limit }, candidateAppliedFilters)}
-            />
-          </DbObjectManagementPanelShell>
-        )}
+          {activeView === "train" && (
+            <DbObjectManagementPanelShell
+              id="question-classifier-models-panel-train"
+              labelledBy="question-classifier-models-tab-train"
+              idPrefix="question-classifier-models"
+              ariaLabel={t("qcm.train.workspace")}
+            >
+              <ModelTrainPanel
+                status={classifierStatus}
+                trainingData={classifierTrainingData}
+                loading={loading === "classifier-train"}
+                error={actionErrorFor("train")}
+                onTrain={() => void trainClassifier()}
+              />
+            </DbObjectManagementPanelShell>
+          )}
+
+          {activeView === "test" && (
+            <DbObjectManagementPanelShell
+              id="question-classifier-models-panel-test"
+              labelledBy="question-classifier-models-tab-test"
+              idPrefix="question-classifier-models"
+              ariaLabel={t("qcm.test.workspace")}
+            >
+              <ModelTestPanel
+                question={question}
+                prediction={classifierPrediction}
+                modelVersion={classifierStatus?.classifier_version ?? ""}
+                loading={loading === "classifier-predict"}
+                error={actionErrorFor("predict")}
+                ready={Boolean(classifierStatus?.ready)}
+                onQuestionChange={setQuestion}
+                onPredict={() => void predictClassifier()}
+              />
+            </DbObjectManagementPanelShell>
+          )}
+
+          {activeView === "candidates" && (
+            <DbObjectManagementPanelShell
+              id="question-classifier-models-panel-candidates"
+              labelledBy="question-classifier-models-tab-candidates"
+              idPrefix="question-classifier-models"
+              ariaLabel={t("qcm.candidates.workspace")}
+            >
+              <TrainingCandidatesPanel
+                profiles={profiles}
+                data={candidates}
+                search={candidateSearch}
+                status={candidateStatus}
+                profileId={candidateProfileId}
+                selected={selectedCandidates}
+                profileOverrides={candidateProfileOverrides}
+                offset={candidatePaging.offset}
+                pageSize={candidatePaging.pageSize}
+                loading={loading}
+                error={candidateError || (loadFailed ? t("qcm.candidates.error.load") : "")}
+                actionError={candidateActionError}
+                hasActiveFilters={candidateHasActiveFilters}
+                // 一覧の絞り込みは条件を変えたらすぐ適用する（検索語は SearchField の debounce・IME 対応。#535）。
+                onSearchChange={(value) => {
+                  setCandidateSearch(value);
+                  applyCandidateFilters({ search: value, status: candidateStatus, profileId: candidateProfileId });
+                }}
+                onStatusChange={(value) => {
+                  setCandidateStatus(value);
+                  applyCandidateFilters({ search: candidateSearch, status: value, profileId: candidateProfileId });
+                }}
+                onProfileFilterChange={(value) => {
+                  setCandidateProfileId(value);
+                  applyCandidateFilters({ search: candidateSearch, status: candidateStatus, profileId: value });
+                }}
+                // 失敗した取得（絞り込み・ページ送り・表示件数の変更）を同じ条件でやり直す。
+                onRetry={() => retryCandidates.current?.()}
+                onResetFilters={resetCandidateFilters}
+                onSelectionChange={setSelectedCandidates}
+                onProfileOverrideChange={(historyId, value) =>
+                  setCandidateProfileOverrides((current) => ({ ...current, [historyId]: value }))
+                }
+                onAddSelected={() => void importSelectedCandidates()}
+                onPageChange={(offset) =>
+                  void loadCandidates({ offset, limit: candidatePaging.pageSize }, candidateAppliedFilters)
+                }
+                onPageSizeChange={(limit) => void loadCandidates({ offset: 0, limit }, candidateAppliedFilters)}
+              />
+            </DbObjectManagementPanelShell>
+          )}
+          </div>
         </fieldset>
       </PageBody>
 

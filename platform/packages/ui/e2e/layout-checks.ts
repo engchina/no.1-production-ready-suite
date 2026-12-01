@@ -17,7 +17,8 @@
  *   ずれたもの（px。#2371）
  * - `findFloatingFormActionBars`: 本文を上から下へスクロールして、画面に貼り付く・`PageHeader` の上に描かれる
  *   フォームの確定の行（`FormActionBar`。#2715）
- * - `findSizeContainersInFieldsetBox`: `<fieldset>` の箱の中に置いた container query の入れ物（`FormGrid` など。#6065）
+ * - `findSizeContainersInFieldsetBox`: 中に container query の入れ物（`FormGrid` など）があり、直下が常設の入れ物 1 つに
+ *   なっていない `<fieldset>`（#6065・#6083）
  *
  * 製品の spec は相対パスで import し（RAG・Agent `../../platform/packages/ui/e2e/layout-checks`、NL2SQL
  * `../../../../platform/packages/ui/e2e/layout-checks`）、結果を製品の `expect` で確かめる:
@@ -1000,7 +1001,7 @@ export async function findFloatingFormActionBars(page: EvaluatePage): Promise<Fl
   }, undefined);
 }
 
-/** `<fieldset>` の箱の中にある container query の入れ物（#6065）。 */
+/** 中に container query の入れ物があり、直下が常設の入れ物 1 つになっていない `<fieldset>`（#6065・#6083）。 */
 export interface SizeContainerInFieldsetBox {
   /** fieldset の目印（`data-testid` → `aria-labelledby` → `id` → class の先頭）。 */
   fieldset: string;
@@ -1009,13 +1010,18 @@ export interface SizeContainerInFieldsetBox {
 }
 
 /**
- * 箱を作る `<fieldset>`（`display: contents` 以外）の中の、container query の入れ物（`container-type` が `normal`
- * 以外。`FormGrid` など）を探す（fieldset ごとに最初の 1 つ。#6065）。
+ * 箱を作る `<fieldset>`（`display: contents` 以外）のうち、中に container query の入れ物（`container-type` が `normal`
+ * 以外。`FormGrid` など）があり、直下が「`<legend>` と、箱を作る常設の入れ物（`data-fieldset-body`）1 つ」に
+ * なっていないものを探す（fieldset ごとに最初の入れ物 1 つ。#6065・#6083）。
  *
- * Chromium は、fieldset の直下に要素が足される・外れると fieldset の中のレイアウトを作り直す。それがフォントの読み込み
- * （初回の表示・新しい字の subset の読み込み）によるスタイルの再計算と重なると、中の入れ物の中身が作り直されず、欄が
- * 画面から消える（DOM にはあり、何かが描き直すまで戻らない）。フォームの無効化のための fieldset は
- * `className="contents"` にして箱を作らず、並びのクラスは中の `div` に置く。
+ * Chromium は、fieldset の箱の直下にレイアウトの箱が足される・外れると、fieldset の中のレイアウトを作り直す。それが
+ * フォントの読み込み（初回の表示・新しい字の subset の読み込み）によるスタイルの再計算と重なると、中の入れ物の中身が
+ * 作り直されず、欄が画面から消える（DOM にはあり、何かが描き直すまで戻らない）。直し方は次のどちらか:
+ *
+ * - fieldset の直下を `<legend>` と `<div data-fieldset-body>` 1 つだけにし、並びのクラス（`grid`・`space-y-*`）と
+ *   中身はその `div` に置く（条件つきの要素の出し入れが `div` の中で起きる）。`div` は常に描き、`display: contents`
+ *   にしない（箱が無いと、中の要素が fieldset の箱の直下に足される）。共有の `Fieldset` はこの形。
+ * - 枠も `legend` も持たない無効化の fieldset は `className="contents"` にして箱を作らない。
  */
 export async function findSizeContainersInFieldsetBox(page: EvaluatePage): Promise<SizeContainerInFieldsetBox[]> {
   return page.evaluate(() => {
@@ -1023,6 +1029,10 @@ export async function findSizeContainersInFieldsetBox(page: EvaluatePage): Promi
     const results: { fieldset: string; container: string }[] = [];
     for (const fieldset of Array.from(document.querySelectorAll("fieldset"))) {
       if (getComputedStyle(fieldset).display === "contents") continue;
+      const children = Array.from(fieldset.children).filter((el) => el.tagName !== "LEGEND");
+      const body = children.length === 1 && children[0].hasAttribute("data-fieldset-body") ? children[0] : null;
+      const bodyDisplay = body ? getComputedStyle(body).display : "";
+      if (body && bodyDisplay !== "contents" && bodyDisplay !== "none") continue;
       const container = Array.from(fieldset.querySelectorAll("*")).find(
         (el) => getComputedStyle(el).containerType !== "normal"
       );

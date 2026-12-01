@@ -274,161 +274,163 @@ export function UploadStorageSettingsPage({
         <fieldset
           disabled={save.isPending}
           aria-busy={save.isPending}
-          className="min-w-0 space-y-5"
+          className="min-w-0"
         >
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                {form.backend === "oci" ? (
-                  <Cloud size={16} className="text-accent-fg" aria-hidden />
-                ) : (
-                  <HardDrive size={16} className="text-accent-fg" aria-hidden />
-                )}
-                {m.destinationTitle}
-              </CardTitle>
-              <CardDescription>{m.destinationDescription}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <RadioOptionGroup<UploadStorageBackend>
-                id="upload-storage"
-                name="upload-storage-backend"
-                legend={m.fieldBackend}
-                options={[
-                  { value: "local", label: m.backendLocal, description: m.backendLocalDescription, icon: HardDrive },
-                  { value: "oci", label: m.backendOci, description: m.backendOciDescription, icon: Cloud },
-                ]}
-                value={form.backend}
-                onValueChange={(backend) => updateForm({ backend })}
-              />
+          <div data-fieldset-body className="space-y-5">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  {form.backend === "oci" ? (
+                    <Cloud size={16} className="text-accent-fg" aria-hidden />
+                  ) : (
+                    <HardDrive size={16} className="text-accent-fg" aria-hidden />
+                  )}
+                  {m.destinationTitle}
+                </CardTitle>
+                <CardDescription>{m.destinationDescription}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <RadioOptionGroup<UploadStorageBackend>
+                  id="upload-storage"
+                  name="upload-storage-backend"
+                  legend={m.fieldBackend}
+                  options={[
+                    { value: "local", label: m.backendLocal, description: m.backendLocalDescription, icon: HardDrive },
+                    { value: "oci", label: m.backendOci, description: m.backendOciDescription, icon: Cloud },
+                  ]}
+                  value={form.backend}
+                  onValueChange={(backend) => updateForm({ backend })}
+                />
 
-              {form.backend === "local" ? (
-                // パスは全幅（FormGrid の最大 60rem まで。#1891）。
-                <FormGrid columns={1}>
-                  <TextField
-                    id="upload-storage-local-dir"
-                    label={m.fieldLocalStorageDir}
-                    value={form.localStorageDir}
-                    onValueChange={(value) => updateForm({ localStorageDir: value })}
-                    helper={m.helperLocalStorageDir}
-                    placeholder={placeholders?.localStorageDir}
-                    error={errors.localStorageDir}
-                    width="full"
-                    required
-                    requiredLabel={m.required}
-                  />
-                </FormGrid>
-              ) : (
-                <div className="space-y-4">
-                  {/* リージョン・ネームスペース・バケットは短い値なので、値の長さの段（sm / md）にする（#1891）。 */}
-                  <FormGrid>
-                    <SelectField
-                      id="upload-storage-object-storage-region"
-                      label={m.fieldObjectStorageRegion}
-                      value={form.objectStorageRegion}
-                      options={regionOptions}
-                      onValueChange={(value) => updateForm({ objectStorageRegion: value })}
-                      helper={m.helperObjectStorageRegion}
-                      placeholder={m.regionPlaceholder}
-                      error={errors.objectStorageRegion}
-                      width="sm"
-                      required
-                      requiredLabel={m.required}
-                    />
+                {form.backend === "local" ? (
+                  // パスは全幅（FormGrid の最大 60rem まで。#1891）。
+                  <FormGrid columns={1}>
                     <TextField
-                      id="upload-storage-object-storage-namespace"
-                      label={m.fieldObjectStorageNamespace}
-                      value={form.objectStorageNamespace}
-                      onValueChange={() => undefined}
-                      helper={m.helperObjectStorageNamespace}
-                      placeholder="mytenancynamespace"
-                      error={errors.objectStorageNamespace}
-                      width="md"
-                      readOnly
-                      required
-                      requiredLabel={m.required}
-                    />
-                    <TextField
-                      id="upload-storage-bucket"
-                      label={m.fieldObjectStorageBucket}
-                      value={form.objectStorageBucket}
-                      onValueChange={(value) => updateForm({ objectStorageBucket: value })}
-                      helper={m.helperObjectStorageBucket}
-                      placeholder={placeholders?.objectStorageBucket}
-                      error={errors.objectStorageBucket}
-                      width="md"
+                      id="upload-storage-local-dir"
+                      label={m.fieldLocalStorageDir}
+                      value={form.localStorageDir}
+                      onValueChange={(value) => updateForm({ localStorageDir: value })}
+                      helper={m.helperLocalStorageDir}
+                      placeholder={placeholders?.localStorageDir}
+                      error={errors.localStorageDir}
+                      width="full"
                       required
                       requiredLabel={m.required}
                     />
                   </FormGrid>
-                  {ociSettingsMissing ? (
-                    // 状況の警告は Banner 1 枚にし、対処の操作は Banner の action に置く（面を二重にしない。messaging.md §10。#722）。
-                    <Banner
-                      severity="warning"
-                      action={
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={async () => {
-                            if (await confirmLeave()) onOpenOciSettings();
-                          }}
-                          icon={Settings2}
-                        >
-                          {m.openOciSettings}
-                        </Button>
-                      }
-                    >
-                      {m.ociSettingsIncomplete}
-                    </Banner>
-                  ) : null}
-                </div>
-              )}
+                ) : (
+                  <div className="space-y-4">
+                    {/* リージョン・ネームスペース・バケットは短い値なので、値の長さの段（sm / md）にする（#1891）。 */}
+                    <FormGrid>
+                      <SelectField
+                        id="upload-storage-object-storage-region"
+                        label={m.fieldObjectStorageRegion}
+                        value={form.objectStorageRegion}
+                        options={regionOptions}
+                        onValueChange={(value) => updateForm({ objectStorageRegion: value })}
+                        helper={m.helperObjectStorageRegion}
+                        placeholder={m.regionPlaceholder}
+                        error={errors.objectStorageRegion}
+                        width="sm"
+                        required
+                        requiredLabel={m.required}
+                      />
+                      <TextField
+                        id="upload-storage-object-storage-namespace"
+                        label={m.fieldObjectStorageNamespace}
+                        value={form.objectStorageNamespace}
+                        onValueChange={() => undefined}
+                        helper={m.helperObjectStorageNamespace}
+                        placeholder="mytenancynamespace"
+                        error={errors.objectStorageNamespace}
+                        width="md"
+                        readOnly
+                        required
+                        requiredLabel={m.required}
+                      />
+                      <TextField
+                        id="upload-storage-bucket"
+                        label={m.fieldObjectStorageBucket}
+                        value={form.objectStorageBucket}
+                        onValueChange={(value) => updateForm({ objectStorageBucket: value })}
+                        helper={m.helperObjectStorageBucket}
+                        placeholder={placeholders?.objectStorageBucket}
+                        error={errors.objectStorageBucket}
+                        width="md"
+                        required
+                        requiredLabel={m.required}
+                      />
+                    </FormGrid>
+                    {ociSettingsMissing ? (
+                      // 状況の警告は Banner 1 枚にし、対処の操作は Banner の action に置く（面を二重にしない。messaging.md §10。#722）。
+                      <Banner
+                        severity="warning"
+                        action={
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={async () => {
+                              if (await confirmLeave()) onOpenOciSettings();
+                            }}
+                            icon={Settings2}
+                          >
+                            {m.openOciSettings}
+                          </Button>
+                        }
+                      >
+                        {m.ociSettingsIncomplete}
+                      </Banner>
+                    ) : null}
+                  </div>
+                )}
 
-              <FormActionBar
-                ariaLabel={m.actionsLabel}
-                primaryActions={[
-                  {
-                    id: "save",
-                    type: "submit",
-                    label: m.save,
-                    icon: Save,
-                    loading: save.isPending,
-                    // 押したボタンはネイティブの disabled にせず loading でフォーカスを保つ（#355）。
-                    disabled: check.isPending,
-                  },
-                ]}
-                secondaryActions={
-                  form.backend === "oci"
-                    ? [
-                        {
-                          id: "test",
-                          label: m.test,
-                          icon: ShieldCheck,
-                          loading: check.isPending,
-                          disabled: save.isPending,
-                          onClick: runCheck,
-                        },
-                      ]
-                    : []
-                }
-                status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
-              />
-              {form.backend === "oci" ? (
-                <UploadStorageCheckContent
-                  m={m}
-                  pending={check.isPending}
-                  result={check.data ?? unverifiedCheck}
-                  unverifiedSave={!check.data && unverifiedCheck !== null}
-                  error={
-                    check.isError ? (errorMessage?.(check.error) ?? m.testError) : null
+                <FormActionBar
+                  ariaLabel={m.actionsLabel}
+                  primaryActions={[
+                    {
+                      id: "save",
+                      type: "submit",
+                      label: m.save,
+                      icon: Save,
+                      loading: save.isPending,
+                      // 押したボタンはネイティブの disabled にせず loading でフォーカスを保つ（#355）。
+                      disabled: check.isPending,
+                    },
+                  ]}
+                  secondaryActions={
+                    form.backend === "oci"
+                      ? [
+                          {
+                            id: "test",
+                            label: m.test,
+                            icon: ShieldCheck,
+                            loading: check.isPending,
+                            disabled: save.isPending,
+                            onClick: runCheck,
+                          },
+                        ]
+                      : []
                   }
+                  status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
                 />
-              ) : null}
-              {form.backend === "oci" ? (
-                <p className="text-xs leading-relaxed text-fg-muted">{m.testHint}</p>
-              ) : null}
-            </CardContent>
-          </Card>
+                {form.backend === "oci" ? (
+                  <UploadStorageCheckContent
+                    m={m}
+                    pending={check.isPending}
+                    result={check.data ?? unverifiedCheck}
+                    unverifiedSave={!check.data && unverifiedCheck !== null}
+                    error={
+                      check.isError ? (errorMessage?.(check.error) ?? m.testError) : null
+                    }
+                  />
+                ) : null}
+                {form.backend === "oci" ? (
+                  <p className="text-xs leading-relaxed text-fg-muted">{m.testHint}</p>
+                ) : null}
+              </CardContent>
+            </Card>
+          </div>
         </fieldset>
       </form>
     </PageBody>

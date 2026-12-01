@@ -254,83 +254,85 @@ export function AnswerNoticeSettingsPage({
           }}
         >
           <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <MessageSquareWarning size={16} className="text-accent-fg" aria-hidden />
-                  {m.settingsTitle}
-                </CardTitle>
-                <CardDescription>{m.settingsDescription}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 space-y-1">
-                    <p id={enabledLabelId} className="text-sm font-medium text-fg">
-                      {m.enabledLabel}
-                    </p>
-                    <p id={enabledHintId} className="text-xs leading-relaxed text-fg-muted">
-                      {m.enabledHint}
-                    </p>
+            <div data-fieldset-body>
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <MessageSquareWarning size={16} className="text-accent-fg" aria-hidden />
+                    {m.settingsTitle}
+                  </CardTitle>
+                  <CardDescription>{m.settingsDescription}</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <p id={enabledLabelId} className="text-sm font-medium text-fg">
+                        {m.enabledLabel}
+                      </p>
+                      <p id={enabledHintId} className="text-xs leading-relaxed text-fg-muted">
+                        {m.enabledHint}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={form.enabled}
+                      aria-labelledby={enabledLabelId}
+                      aria-describedby={enabledHintId}
+                      onCheckedChange={(enabled) => updateForm({ enabled })}
+                      data-testid="answer-notice-enabled"
+                    />
                   </div>
-                  <Switch
-                    checked={form.enabled}
-                    aria-labelledby={enabledLabelId}
-                    aria-describedby={enabledHintId}
-                    onCheckedChange={(enabled) => updateForm({ enabled })}
-                    data-testid="answer-notice-enabled"
+                  {/* 本文と窓口は普通の欄なので、フォームの最大幅（60rem）で止める（#1891・#5851）。 */}
+                  <FormGrid columns={1}>
+                    <TextareaField
+                      ref={textareaRef}
+                      id="answer-notice-text"
+                      label={m.fieldText}
+                      value={form.text}
+                      onValueChange={(text) => updateForm({ text })}
+                      helper={
+                        <>
+                          {m.helperText}
+                          <span className="mt-1 block" data-testid="answer-notice-source">
+                            {isDefaultText ? m.usingDefault : m.usingCustom}
+                          </span>
+                        </>
+                      }
+                      error={error}
+                      rows={4}
+                      maxLength={data.max_chars}
+                      showCount
+                      width="full"
+                      required
+                    />
+                    <TextField
+                      id="answer-notice-contact"
+                      label={m.fieldContact}
+                      value={form.contact}
+                      onValueChange={(contact) => updateForm({ contact })}
+                      helper={formatMessage(m.helperContact, {
+                        line: contactTemplate.replace("{contact}", `〈${m.fieldContact}〉`),
+                      })}
+                      placeholder={defaultContact}
+                      error={contactError}
+                      maxLength={data.contact_max_chars ?? 200}
+                      width="full"
+                    />
+                  </FormGrid>
+                  <FormActionBar
+                    ariaLabel={m.actionsLabel}
+                    primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending }]}
+                    restoreDefaultsAction={{
+                      id: "reset",
+                      label: m.resetToDefault,
+                      icon: History,
+                      disabled: isDefaultText || save.isPending,
+                      onClick: () => updateForm({ text: data.default_text, contact: defaultContact }),
+                    }}
+                    status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
                   />
-                </div>
-                {/* 本文と窓口は普通の欄なので、フォームの最大幅（60rem）で止める（#1891・#5851）。 */}
-                <FormGrid columns={1}>
-                  <TextareaField
-                    ref={textareaRef}
-                    id="answer-notice-text"
-                    label={m.fieldText}
-                    value={form.text}
-                    onValueChange={(text) => updateForm({ text })}
-                    helper={
-                      <>
-                        {m.helperText}
-                        <span className="mt-1 block" data-testid="answer-notice-source">
-                          {isDefaultText ? m.usingDefault : m.usingCustom}
-                        </span>
-                      </>
-                    }
-                    error={error}
-                    rows={4}
-                    maxLength={data.max_chars}
-                    showCount
-                    width="full"
-                    required
-                  />
-                  <TextField
-                    id="answer-notice-contact"
-                    label={m.fieldContact}
-                    value={form.contact}
-                    onValueChange={(contact) => updateForm({ contact })}
-                    helper={formatMessage(m.helperContact, {
-                      line: contactTemplate.replace("{contact}", `〈${m.fieldContact}〉`),
-                    })}
-                    placeholder={defaultContact}
-                    error={contactError}
-                    maxLength={data.contact_max_chars ?? 200}
-                    width="full"
-                  />
-                </FormGrid>
-                <FormActionBar
-                  ariaLabel={m.actionsLabel}
-                  primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending }]}
-                  restoreDefaultsAction={{
-                    id: "reset",
-                    label: m.resetToDefault,
-                    icon: History,
-                    disabled: isDefaultText || save.isPending,
-                    onClick: () => updateForm({ text: data.default_text, contact: defaultContact }),
-                  }}
-                  status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
-                />
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </div>
           </fieldset>
         </form>
         <Card>

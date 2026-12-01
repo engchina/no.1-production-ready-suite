@@ -6,15 +6,18 @@
  * skip する（platform/scripts/e2e-impact/viewport-project.ts。#1488）。
  * 処理の経過の API（`.../trace`。#3226 の案 A）は、mock の span の表（`job-progress.ts`）から答える route を
  * context ごとに入れる（spec の mock が記録の応答を作るときに span の表へ書く）。
+ * テストの終わりに、箱を作る `<fieldset>` の中に container query の入れ物が無いことを確かめる
+ * （platform/packages/ui/e2e/fieldset-box-fixture.ts。#6083）。
  */
 import { test as base } from "@playwright/test";
 
+import { withFieldsetBoxCheck } from "../../../../../platform/packages/ui/e2e/fieldset-box-fixture";
 import { withImpactCoverage } from "../../../../../platform/scripts/e2e-impact/fixture";
 import { withViewportProject } from "../../../../../platform/scripts/e2e-impact/viewport-project";
 import { isTraceRequest, resetMockTraces, routeMockTraces } from "./job-progress";
 
 export * from "@playwright/test";
-export const test = withViewportProject(withImpactCoverage(base)).extend<{ mockTraces: void }>({
+export const test = withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base))).extend<{ mockTraces: void }>({
   mockTraces: [
     async ({ context, page }, use) => {
       resetMockTraces();

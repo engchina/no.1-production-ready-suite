@@ -4,11 +4,14 @@
  * 記録は `E2E_IMPACT_DIR` があるときだけで、それ以外は `@playwright/test` と同じ。
  * 名前の末尾で画面幅を決めるテスト（`(desktop)` / `(mobile)` / `(375px)` など）は、合わない project で
  * skip する（platform/scripts/e2e-impact/viewport-project.ts。#1488）。
+ * テストの終わりに、箱を作る `<fieldset>` の中に container query の入れ物が無いことを確かめる
+ * （platform/packages/ui/e2e/fieldset-box-fixture.ts。#6083）。
  */
 import { test as base } from "@playwright/test";
 
+import { withFieldsetBoxCheck } from "../../../../platform/packages/ui/e2e/fieldset-box-fixture";
 import { withImpactCoverage } from "../../../../platform/scripts/e2e-impact/fixture";
 import { withViewportProject } from "../../../../platform/scripts/e2e-impact/viewport-project";
 
 export * from "@playwright/test";
-export const test = withViewportProject(withImpactCoverage(base));
+export const test = withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base)));

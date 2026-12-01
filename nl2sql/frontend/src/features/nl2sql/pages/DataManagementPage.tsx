@@ -1685,251 +1685,255 @@ function CsvUploadWorkspace({
   const activeIndex = step === "execute" ? 1 : 0;
   const hasTableFilter = Boolean(tableSearch.trim());
   return (
-    <fieldset disabled={loading} className="grid min-w-0 gap-4">
-      <DbObjectPanelHeader
-        icon={Upload}
-        title={t("dataMgmt.csv.title")}
-        description={t("dataMgmt.section.csvHint")}
-      />
-
-      <DbObjectStepIndicator
-        steps={[t("dataMgmt.csv.stepFile"), t("dataMgmt.csv.stepExecute")]}
-        activeIndex={activeIndex}
-        ariaLabel={t("dataMgmt.csv.steps")}
-        dataTestId="data-csv-steps"
-      />
-
-      {/* アップロード先の選択は検索・一覧・選択を束ねた複合入力なので fieldset にし、legend の「必須」を群の名前として読み上げる（#531）。 */}
-      <fieldset
-        className="grid min-w-0 gap-3"
-        aria-describedby="data-csv-table-hint"
-        data-testid="data-csv-table-section"
-      >
-        <FieldLegend id="data-csv-table-heading" required>
-          {t("dataMgmt.csv.table")}
-        </FieldLegend>
-        <p id="data-csv-table-hint" className="mt-1 text-sm text-fg-muted">
-          {t("dataMgmt.csv.tableHint")}
-        </p>
-        <DbObjectSelectionSummary label={t("objectSelector.selected")} value={table} />
-        <DbObjectSelectorToolbar
-          searchLabel={t("objectSelector.search")}
-          searchPlaceholder={t("dataMgmt.csv.tableSearchPlaceholder")}
-          searchValue={tableSearch}
-          onSearchChange={onTableSearchChange}
-          dataTestId="data-csv-table-toolbar"
-          count={dbObjectListCount({
-            matched: tableTotalCount,
-            unfilteredTotal: tableUnfilteredTotalCount,
-            filtered: hasTableFilter,
-            ready: !tablesLoading && !tablesError,
-          })}
+    <fieldset disabled={loading} className="min-w-0">
+      <div data-fieldset-body className="grid gap-4">
+        <DbObjectPanelHeader
+          icon={Upload}
+          title={t("dataMgmt.csv.title")}
+          description={t("dataMgmt.section.csvHint")}
         />
-        {tablesLoading ? (
-          <DbManagementLoadingSkeleton
-            idPrefix="data-csv-table"
-            ariaLabel={t("dataMgmt.objectList.loading")}
-            variant="list"
-            rows={5}
-          />
-        ) : tablesError ? (
-          // 対象の表の候補を読み取れなかった。候補の位置に、欄ごとの文と再試行を出す（#4817）。
-          <DataLoadFailure
-            error={tablesError}
-            fallback={t("dataMgmt.csv.tablesLoadError")}
-            onRetry={onTablesRetry}
-            layout="field"
-            testId="data-csv-table-load-failed"
-          />
-        ) : (
-          <>
-            <DbSingleObjectPickerList
-              items={tablePickerItems}
-              selectedKey={table}
-              hasActiveFilter={hasTableFilter}
-              listLabel={t("dataMgmt.csv.table")}
-              emptyTitle={t("dataMgmt.csv.emptyTablesTitle")}
-              emptyHint={t("dataMgmt.csv.emptyTablesHint")}
-              noResultsTitle={t("dataMgmt.csv.noTablesTitle")}
-              noResultsHint={t("dataMgmt.csv.noTablesHint")}
-              dataTestId="data-csv-table-list"
-              visibleRows={INFORMATION_TABLE_FIXED_VISIBLE_ROWS}
-              sort={tableSort}
-              onSortChange={onTableSortChange}
-              onSelect={(item) => onTableChange(item.key)}
-            />
-            <DbObjectSelectorFooter
-              visibleCount={tablePickerItems.length}
-              totalCount={tableTotalCount}
-              hasNextPage={hasNextPage}
-              loadingNextPage={loadingNextPage}
-              loadMoreError={loadMoreError}
-              loadMoreLabel={t("dataMgmt.objectList.loadMore")}
-              dataTestId="data-csv-table-footer"
-              onLoadMore={onLoadMore}
-              onRetryLoadMore={onLoadMore}
-            />
-          </>
-        )}
-      </fieldset>
 
-      {error && <ErrorState message={error} onRetry={onRetry} />}
-
-      {/* ファイル選択とアップロードモードは FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
-      {/* モードの列は欄の幅（md）だけにし、残りをファイルの選択に使う（半分の幅ではファイル名が読めない）。 */}
-      <FormGrid className="@2xl:grid-cols-[minmax(0,1fr)_auto]">
-      <FileDropzone
-        label={t("dataMgmt.csv.file")}
-        accept={CORE_TABULAR_FILE_FORMATS.accept}
-        selectedText={filename ? t("tableMgmt.importWizard.selectedFile", { filename }) : ""}
-        formatLabel={CORE_TABULAR_FILE_FORMATS.formatLabel}
-        resetSignal={fileResetSignal}
-        actionText={t("common.fileDropzone.action")}
-        replaceText={t("dataMgmt.csv.fileReplace")}
-        clearAriaLabel={t("dataMgmt.csv.clearFile")}
-        icon="spreadsheet"
-        required
-        dataTestId="data-csv-file-field"
-        disabled={loading}
-        onFiles={([file]) => onFilePick(file)}
-        onClear={onFileClear}
-      />
-
-      <div className="min-w-0" data-testid="data-csv-mode-field">
-        <SelectField<CsvMode>
-          id="data-csv-mode"
-          label={t("dataMgmt.csv.mode")}
-          value={mode}
-          options={[
-            { value: "insert", label: t("dataMgmt.csv.mode.insert") },
-            { value: "truncate_insert", label: t("dataMgmt.csv.mode.truncateInsert") },
-          ]}
-          // 「DELETE & INSERT(全置換)」が sm に収まらないので md（#1891）。
-          width="md"
-          onValueChange={onModeChange}
+        <DbObjectStepIndicator
+          steps={[t("dataMgmt.csv.stepFile"), t("dataMgmt.csv.stepExecute")]}
+          activeIndex={activeIndex}
+          ariaLabel={t("dataMgmt.csv.steps")}
+          dataTestId="data-csv-steps"
         />
-      </div>
-      </FormGrid>
 
-      <fieldset
-        className="grid gap-3 rounded-md border border-border bg-surface p-3"
-        data-testid="data-csv-execution-fieldset"
-      >
-        <legend className="px-1 text-sm font-semibold text-fg">{t("dataMgmt.csv.executeTitle")}</legend>
-        <ExecutionConfirmationField
-          value={confirmation}
-          onChange={onConfirmationChange}
-          confirmed={confirmed}
-          placeholder={table}
-          expectedLabel={table || "-"}
-          helper={t(
-            mode === "truncate_insert"
-              ? "dbAdmin.confirmation.helper.danger"
-              : "dbAdmin.confirmation.helper.execute",
-            { phrase: table || "-" }
-          )}
-          actions={
-            <>
-              <Button
-                type="button"
-                variant={mode === "truncate_insert" ? "danger" : "primary"}
-                size="lg"
-                className="w-full sm:w-auto"
-                loading={loading}
-                disabled={!canUpload}
-                onClick={onUpload} icon={Upload}>
-                <span>{t("dataMgmt.csv.upload")}</span>
-              </Button>
-              <ClearActionButton size="lg"
-                label={t("dbAdmin.import.actions.clear")}
-                className="w-full sm:w-auto"
-                disabled={!canClearUpload || loading}
-                onClick={onClearUpload}
+        {/* アップロード先の選択は検索・一覧・選択を束ねた複合入力なので fieldset にし、legend の「必須」を群の名前として読み上げる（#531）。 */}
+        <fieldset
+          className="min-w-0"
+          aria-describedby="data-csv-table-hint"
+          data-testid="data-csv-table-section"
+        >
+          <FieldLegend id="data-csv-table-heading" required>
+            {t("dataMgmt.csv.table")}
+          </FieldLegend>
+          <div data-fieldset-body className="grid gap-3">
+            <p id="data-csv-table-hint" className="mt-1 text-sm text-fg-muted">
+              {t("dataMgmt.csv.tableHint")}
+            </p>
+            <DbObjectSelectionSummary label={t("objectSelector.selected")} value={table} />
+            <DbObjectSelectorToolbar
+              searchLabel={t("objectSelector.search")}
+              searchPlaceholder={t("dataMgmt.csv.tableSearchPlaceholder")}
+              searchValue={tableSearch}
+              onSearchChange={onTableSearchChange}
+              dataTestId="data-csv-table-toolbar"
+              count={dbObjectListCount({
+                matched: tableTotalCount,
+                unfilteredTotal: tableUnfilteredTotalCount,
+                filtered: hasTableFilter,
+                ready: !tablesLoading && !tablesError,
+              })}
+            />
+            {tablesLoading ? (
+              <DbManagementLoadingSkeleton
+                idPrefix="data-csv-table"
+                ariaLabel={t("dataMgmt.objectList.loading")}
+                variant="list"
+                rows={5}
               />
-            </>
-          }
-        />
-        {loading ? (
-          // 行数が多い CSV は投入に数十秒かかる（messaging.md §3.7）。
-          <ProcessingIndicator
-            active
-            label={t("dataMgmt.csv.progress.uploading")}
-            operationKey="data-csv-upload"
-            placement="action"
-            activityIcon="none"
-            testId="data-csv-upload-processing"
-          />
-        ) : null}
-      </fieldset>
-
-      {result && (
-        <section className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3 text-sm" aria-label={t("dataMgmt.csv.result")}>
-          <div className="flex flex-wrap gap-2">
-            {/* 実行の状態・runtime・モードは API の内部値を出さず、文言で出す（#936）。 */}
-            <StatusBadge
-              variant={result.executed ? "success" : "warning"}
-              label={t(result.executed ? "dbAdmin.result.summary.executed" : "dbAdmin.result.summary.notExecuted")}
-            />
-            <StatusBadge icon={false} variant="neutral" label={runtimeLabel(result.runtime)} />
-            <StatusBadge icon={false} variant="neutral" label={csvModeLabel(result.mode)} />
-            <StatusBadge icon={false} variant="info" label={t("tableMgmt.importWizard.rows", { count: result.row_count })} />
-            {result.executed && (
+            ) : tablesError ? (
+              // 対象の表の候補を読み取れなかった。候補の位置に、欄ごとの文と再試行を出す（#4817）。
+              <DataLoadFailure
+                error={tablesError}
+                fallback={t("dataMgmt.csv.tablesLoadError")}
+                onRetry={onTablesRetry}
+                layout="field"
+                testId="data-csv-table-load-failed"
+              />
+            ) : (
               <>
-                <StatusBadge variant="success" label={`${t("dataMgmt.csv.success")} ${result.success_count}`} />
-                <StatusBadge
-                  variant={result.error_count > 0 ? "danger" : "neutral"}
-                  label={`${t("dataMgmt.csv.failed")} ${result.error_count}`}
+                <DbSingleObjectPickerList
+                  items={tablePickerItems}
+                  selectedKey={table}
+                  hasActiveFilter={hasTableFilter}
+                  listLabel={t("dataMgmt.csv.table")}
+                  emptyTitle={t("dataMgmt.csv.emptyTablesTitle")}
+                  emptyHint={t("dataMgmt.csv.emptyTablesHint")}
+                  noResultsTitle={t("dataMgmt.csv.noTablesTitle")}
+                  noResultsHint={t("dataMgmt.csv.noTablesHint")}
+                  dataTestId="data-csv-table-list"
+                  visibleRows={INFORMATION_TABLE_FIXED_VISIBLE_ROWS}
+                  sort={tableSort}
+                  onSortChange={onTableSortChange}
+                  onSelect={(item) => onTableChange(item.key)}
+                />
+                <DbObjectSelectorFooter
+                  visibleCount={tablePickerItems.length}
+                  totalCount={tableTotalCount}
+                  hasNextPage={hasNextPage}
+                  loadingNextPage={loadingNextPage}
+                  loadMoreError={loadMoreError}
+                  loadMoreLabel={t("dataMgmt.objectList.loadMore")}
+                  dataTestId="data-csv-table-footer"
+                  onLoadMore={onLoadMore}
+                  onRetryLoadMore={onLoadMore}
                 />
               </>
             )}
           </div>
-          {!result.executed && result.warnings.some((warning) => warning.trim()) ? (
-            // 実行されなかった（Oracle のエラー・実行環境）ときは失敗として出す。ORA のコード・Help は
-            // 「詳細ログ」に畳む（messaging.md §10、#936）。
-            <DbAdminErrorNotice
-              error={new Error(`${t("dataMgmt.csv.failedSummary")}${result.warnings.filter((warning) => warning.trim()).join(" ")}`)}
+        </fieldset>
+
+        {error && <ErrorState message={error} onRetry={onRetry} />}
+
+        {/* ファイル選択とアップロードモードは FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
+        {/* モードの列は欄の幅（md）だけにし、残りをファイルの選択に使う（半分の幅ではファイル名が読めない）。 */}
+        <FormGrid className="@2xl:grid-cols-[minmax(0,1fr)_auto]">
+        <FileDropzone
+          label={t("dataMgmt.csv.file")}
+          accept={CORE_TABULAR_FILE_FORMATS.accept}
+          selectedText={filename ? t("tableMgmt.importWizard.selectedFile", { filename }) : ""}
+          formatLabel={CORE_TABULAR_FILE_FORMATS.formatLabel}
+          resetSignal={fileResetSignal}
+          actionText={t("common.fileDropzone.action")}
+          replaceText={t("dataMgmt.csv.fileReplace")}
+          clearAriaLabel={t("dataMgmt.csv.clearFile")}
+          icon="spreadsheet"
+          required
+          dataTestId="data-csv-file-field"
+          disabled={loading}
+          onFiles={([file]) => onFilePick(file)}
+          onClear={onFileClear}
+        />
+
+        <div className="min-w-0" data-testid="data-csv-mode-field">
+          <SelectField<CsvMode>
+            id="data-csv-mode"
+            label={t("dataMgmt.csv.mode")}
+            value={mode}
+            options={[
+              { value: "insert", label: t("dataMgmt.csv.mode.insert") },
+              { value: "truncate_insert", label: t("dataMgmt.csv.mode.truncateInsert") },
+            ]}
+            // 「DELETE & INSERT(全置換)」が sm に収まらないので md（#1891）。
+            width="md"
+            onValueChange={onModeChange}
+          />
+        </div>
+        </FormGrid>
+
+        <fieldset
+          className="grid gap-3 rounded-md border border-border bg-surface p-3"
+          data-testid="data-csv-execution-fieldset"
+        >
+          <legend className="px-1 text-sm font-semibold text-fg">{t("dataMgmt.csv.executeTitle")}</legend>
+          <ExecutionConfirmationField
+            value={confirmation}
+            onChange={onConfirmationChange}
+            confirmed={confirmed}
+            placeholder={table}
+            expectedLabel={table || "-"}
+            helper={t(
+              mode === "truncate_insert"
+                ? "dbAdmin.confirmation.helper.danger"
+                : "dbAdmin.confirmation.helper.execute",
+              { phrase: table || "-" }
+            )}
+            actions={
+              <>
+                <Button
+                  type="button"
+                  variant={mode === "truncate_insert" ? "danger" : "primary"}
+                  size="lg"
+                  className="w-full sm:w-auto"
+                  loading={loading}
+                  disabled={!canUpload}
+                  onClick={onUpload} icon={Upload}>
+                  <span>{t("dataMgmt.csv.upload")}</span>
+                </Button>
+                <ClearActionButton size="lg"
+                  label={t("dbAdmin.import.actions.clear")}
+                  className="w-full sm:w-auto"
+                  disabled={!canClearUpload || loading}
+                  onClick={onClearUpload}
+                />
+              </>
+            }
+          />
+          {loading ? (
+            // 行数が多い CSV は投入に数十秒かかる（messaging.md §3.7）。
+            <ProcessingIndicator
+              active
+              label={t("dataMgmt.csv.progress.uploading")}
+              operationKey="data-csv-upload"
+              placement="action"
+              activityIcon="none"
+              testId="data-csv-upload-processing"
             />
-          ) : (
-            <WarningsBanner warnings={result.warnings} />
-          )}
-          <p className="text-fg">
-            {t("dataMgmt.csv.matched")}: <span className="font-mono text-xs">{result.matched_columns.join(", ") || "-"}</span>
-          </p>
-          {result.unmatched_csv_columns.length > 0 && (
-            <p className="text-fg">
-              {t("dataMgmt.csv.unmatched")}: <span className="font-mono text-xs">{result.unmatched_csv_columns.join(", ")}</span>
-            </p>
-          )}
-          {result.row_errors.length > 0 && (
-            <div className="grid gap-1">
-              <p className="font-semibold text-fg">{t("dataMgmt.csv.rowErrors")}</p>
-              {result.row_errors.map((error) => (
-                <p key={error} data-surface-tint="danger" className="rounded-md border border-danger-border bg-danger-subtle px-3 py-2 text-danger-fg">
-                  {error}
-                </p>
-              ))}
-            </div>
-          )}
-          {result.hint && (
-            <p data-surface-tint="accent" className="rounded-md border border-accent-emphasis bg-accent-subtle px-3 py-2 text-accent-fg">{result.hint}</p>
-          )}
-          {result.sample_rows.length > 0 && (
-            <div className="grid gap-1">
-              <p className="font-semibold text-fg">{t("dataMgmt.csv.preview")}</p>
-              <QueryResultTable
-                results={{
-                  columns: Object.keys(result.sample_rows[0] ?? {}),
-                  rows: result.sample_rows,
-                  total: result.sample_rows.length,
-                }}
-                name={t("queryResults.name.importPreview")}
-                csvFilePrefix="nl2sql-csv-import-preview"
-                testId="csv-import-preview"
+          ) : null}
+        </fieldset>
+
+        {result && (
+          <section className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3 text-sm" aria-label={t("dataMgmt.csv.result")}>
+            <div className="flex flex-wrap gap-2">
+              {/* 実行の状態・runtime・モードは API の内部値を出さず、文言で出す（#936）。 */}
+              <StatusBadge
+                variant={result.executed ? "success" : "warning"}
+                label={t(result.executed ? "dbAdmin.result.summary.executed" : "dbAdmin.result.summary.notExecuted")}
               />
+              <StatusBadge icon={false} variant="neutral" label={runtimeLabel(result.runtime)} />
+              <StatusBadge icon={false} variant="neutral" label={csvModeLabel(result.mode)} />
+              <StatusBadge icon={false} variant="info" label={t("tableMgmt.importWizard.rows", { count: result.row_count })} />
+              {result.executed && (
+                <>
+                  <StatusBadge variant="success" label={`${t("dataMgmt.csv.success")} ${result.success_count}`} />
+                  <StatusBadge
+                    variant={result.error_count > 0 ? "danger" : "neutral"}
+                    label={`${t("dataMgmt.csv.failed")} ${result.error_count}`}
+                  />
+                </>
+              )}
             </div>
-          )}
-        </section>
-      )}
+            {!result.executed && result.warnings.some((warning) => warning.trim()) ? (
+              // 実行されなかった（Oracle のエラー・実行環境）ときは失敗として出す。ORA のコード・Help は
+              // 「詳細ログ」に畳む（messaging.md §10、#936）。
+              <DbAdminErrorNotice
+                error={new Error(`${t("dataMgmt.csv.failedSummary")}${result.warnings.filter((warning) => warning.trim()).join(" ")}`)}
+              />
+            ) : (
+              <WarningsBanner warnings={result.warnings} />
+            )}
+            <p className="text-fg">
+              {t("dataMgmt.csv.matched")}: <span className="font-mono text-xs">{result.matched_columns.join(", ") || "-"}</span>
+            </p>
+            {result.unmatched_csv_columns.length > 0 && (
+              <p className="text-fg">
+                {t("dataMgmt.csv.unmatched")}: <span className="font-mono text-xs">{result.unmatched_csv_columns.join(", ")}</span>
+              </p>
+            )}
+            {result.row_errors.length > 0 && (
+              <div className="grid gap-1">
+                <p className="font-semibold text-fg">{t("dataMgmt.csv.rowErrors")}</p>
+                {result.row_errors.map((error) => (
+                  <p key={error} data-surface-tint="danger" className="rounded-md border border-danger-border bg-danger-subtle px-3 py-2 text-danger-fg">
+                    {error}
+                  </p>
+                ))}
+              </div>
+            )}
+            {result.hint && (
+              <p data-surface-tint="accent" className="rounded-md border border-accent-emphasis bg-accent-subtle px-3 py-2 text-accent-fg">{result.hint}</p>
+            )}
+            {result.sample_rows.length > 0 && (
+              <div className="grid gap-1">
+                <p className="font-semibold text-fg">{t("dataMgmt.csv.preview")}</p>
+                <QueryResultTable
+                  results={{
+                    columns: Object.keys(result.sample_rows[0] ?? {}),
+                    rows: result.sample_rows,
+                    total: result.sample_rows.length,
+                  }}
+                  name={t("queryResults.name.importPreview")}
+                  csvFilePrefix="nl2sql-csv-import-preview"
+                  testId="csv-import-preview"
+                />
+              </div>
+            )}
+          </section>
+        )}
+      </div>
     </fieldset>
   );
 }
@@ -2092,224 +2096,226 @@ function SyntheticWorkspace({
         dataTestId="data-synthetic-steps"
       />
 
-      <fieldset disabled={loading === "generate"} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-md border border-border bg-surface-sunken p-3" aria-labelledby="synthetic-target-heading">
-        <DbObjectPanelHeader
-          headingId="synthetic-target-heading"
-          icon={Database}
-          title={t("dataTools.syntheticData.stepTarget")}
-          description={t("dataTools.syntheticData.targetHint")}
-        />
-
-        {dbProfileRefreshRequired || dbProfileListSync.view ? (
-          <DbProfileListSyncNotice
-            sync={dbProfileListSync}
-            testId="data-synthetic-db-profile-refresh-notice"
-            actionTestId="data-synthetic-db-profile-refresh"
-            processingTestId="data-synthetic-db-profile-refresh-processing"
-            actions={
-              <ButtonLink
-                to={APP_ROUTES.profiles}
-                linkComponent={Link}
-                variant="secondary"
-                size="sm"
-                trailingIcon={ArrowRight}
-                className="w-full sm:w-auto"
-              >
-                {t("dataTools.syntheticData.openProfileManagement")}
-              </ButtonLink>
-            }
+      <fieldset disabled={loading === "generate"} className="min-w-0 rounded-md border border-border bg-surface-sunken p-3" aria-labelledby="synthetic-target-heading">
+        <div data-fieldset-body className="grid grid-cols-[minmax(0,1fr)] gap-3">
+          <DbObjectPanelHeader
+            headingId="synthetic-target-heading"
+            icon={Database}
+            title={t("dataTools.syntheticData.stepTarget")}
+            description={t("dataTools.syntheticData.targetHint")}
           />
-        ) : null}
 
-        {/* Select AI のプロファイルは対象の選択なので lg、1 表あたりの行数は数値なので xs（#1891）。 */}
-        <FormGrid>
-          {/* 生成とテーブル取得は DB Profile の選択が前提（canGenerateSyntheticData）なので必須として示す（#531）。 */}
-          <SearchableSelectField
-            labels={searchableSelectLabels()}
-            id="data-synthetic-profile"
-            label={t("dataTools.syntheticData.profile")}
-            required
-            value={syntheticProfileName}
-            placeholder={(selectAiDbProfiles?.profiles ?? []).length === 0 ? t("dataTools.syntheticData.noProfiles") : ""}
-            options={(selectAiDbProfiles?.profiles ?? []).map((profile) => ({ value: profile.name, label: profile.name }))}
-            onValueChange={onSyntheticProfileNameChange}
-            disabled={dbProfileRefreshRequired || dbProfileRefreshing}
-            width="lg"
-            className="min-w-0"
-          />
-          <TextField
-            id="data-synthetic-rows-per-table"
-            label={t("dataTools.syntheticData.rowsPerTable")}
-            type="number"
-            min={1}
-            max={100}
-            {...syntheticRowsDraft}
-            width="xs"
-            className="min-w-0"
-          />
-        </FormGrid>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge
-            icon={false}
-            variant={syntheticSelectedTables.length > 0 ? "info" : "neutral"}
-            label={t("dataTools.syntheticData.selectedCount", { count: syntheticSelectedTables.length })}
-          />
-          {selectedSyntheticProfile?.owner && <StatusBadge icon={false} variant="neutral" label={selectedSyntheticProfile.owner} />}
-          {selectedSyntheticProfile?.status && <StatusBadge icon={false} variant="neutral" label={selectedSyntheticProfile.status} />}
-        </div>
-        <WarningsBanner warnings={visibleWarnings} />
-
-        <ContentActionBar
-          ariaLabel={t("dataTools.syntheticData.refreshTablesActions")}
-          title={t("dataTools.syntheticData.refreshTablesActionTitle")}
-          description={
-            syntheticProfileName
-              ? t("dataTools.syntheticData.refreshTablesActionReady")
-              : t("dataTools.syntheticData.refreshTablesActionDisabled")
-          }
-          actionsClassName="w-full sm:w-auto"
-          testId="data-synthetic-refresh-tables-actions"
-        >
-          <Button
-            type="button"
-            variant="primary"
-            size="lg"
-            className="w-full sm:w-auto"
-            // 押した取得の間だけ回す。失敗の「再試行」からの取得では無効にするだけ（候補の一覧の読込表示が出す。#819）。
-            loading={tablesButtonLoading}
-            disabled={
-              !syntheticProfileName ||
-              dbProfileRefreshRequired ||
-              dbProfileRefreshing ||
-              (loading === "tables" && !tablesButtonLoading)
-            }
-            onClick={onRefreshTables} icon={RefreshCw}>
-            <span>{t("dataTools.syntheticData.refreshTables")}</span>
-          </Button>
-        </ContentActionBar>
-
-        {/* 対象の表は業務プロファイルの許可する表（数百件になりうる）。複数を選ぶので、大量の候補から選ぶ共通の
-            ListPicker にする（#608）。候補はプロファイルから全件を読んでいるので、検索は画面側で絞る。 */}
-        <ListPicker
-          id="data-synthetic-table-picker"
-          label={t("dataTools.syntheticData.tables")}
-          items={filteredSyntheticTables.map(syntheticTablePickerItem)}
-          selectedKeys={selectedSyntheticTableSet}
-          selectedItems={syntheticSelectedTables.map(syntheticTablePickerItem)}
-          onToggle={(item, selected) => onSyntheticTableToggle(item.key, selected)}
-          onSelectMany={(visible) => onSyntheticTablesBulkChange(visible.map((item) => item.key), true)}
-          onClearSelection={() => onSyntheticTablesBulkChange(syntheticSelectedTables, false)}
-          total={filteredSyntheticTables.length}
-          search={{
-            id: "data-synthetic-table-search",
-            label: t("dataTools.syntheticData.tables"),
-            placeholder: t("dataTools.syntheticData.tableSearchPlaceholder"),
-            value: syntheticTableSearch,
-            onSearch: setSyntheticTableSearch,
-            clearLabel: t("common.clearSearch"),
-          }}
-          loading={loading === "tables"}
-          fixedHeight
-          labels={{
-            resultCount: ({ visible, selected }) =>
-              t("objectSelector.resultCountWithSelected", {
-                visible,
-                total: syntheticAvailableTables.length,
-                selected,
-              }),
-            loading: t("dataTools.syntheticData.tablesLoading"),
-            emptyTitle: t("dataTools.syntheticData.noTablesTitle"),
-            emptyHint: t("dataTools.syntheticData.noTablesHint"),
-            noResultsTitle: t("dataTools.syntheticData.noTableResultsTitle"),
-            noResultsHint: t("dataTools.syntheticData.noTableResultsHint"),
-            clearSearch: t("common.clearSearch"),
-            keyboardHint: t("objectSelector.keyboardHint"),
-          }}
-          testId="data-synthetic-table"
-        />
-
-        {/* 指示は所属区画の全幅、通常オプションは既定のフォーム幅にする。placeholder は短い例、説明は helper。 */}
-        <FormGrid columns={1} width="full">
-          <TextareaField
-            id="data-synthetic-prompt"
-            label={t("dataTools.syntheticData.prompt")}
-            className="col-span-full min-w-0"
-            value={syntheticPrompt}
-            onChange={(event) => onSyntheticPromptChange(event.currentTarget.value)}
-            rows={5}
-            width="full"
-            placeholder={t("dataTools.syntheticData.promptPlaceholder")}
-            helper={t("dataTools.syntheticData.promptHelper")}
-          />
-        </FormGrid>
-        <FormGrid>
-          <fieldset className="grid content-start gap-3 rounded-md border border-border bg-surface p-3">
-            <legend className="px-1 text-sm font-semibold text-fg">{t("dataTools.syntheticData.options")}</legend>
-            <TextField
-              id="data-synthetic-sample-rows"
-              label={t("dataTools.syntheticData.sampleRows")}
-              type="number"
-              min={0}
-              max={100}
-              {...syntheticSampleRowsDraft}
-              width="xs"
+          {dbProfileRefreshRequired || dbProfileListSync.view ? (
+            <DbProfileListSyncNotice
+              sync={dbProfileListSync}
+              testId="data-synthetic-db-profile-refresh-notice"
+              actionTestId="data-synthetic-db-profile-refresh"
+              processingTestId="data-synthetic-db-profile-refresh-processing"
+              actions={
+                <ButtonLink
+                  to={APP_ROUTES.profiles}
+                  linkComponent={Link}
+                  variant="secondary"
+                  size="sm"
+                  trailingIcon={ArrowRight}
+                  className="w-full sm:w-auto"
+                >
+                  {t("dataTools.syntheticData.openProfileManagement")}
+                </ButtonLink>
+              }
             />
-            <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2 text-sm font-medium text-fg">
-              <input
-                type="checkbox"
-                checked={syntheticUseComments}
-                onChange={(event) => onSyntheticUseCommentsChange(event.currentTarget.checked)}
-                className="h-4 w-4 rounded border-border text-accent-fg"
-              />
-              <span>{t("dataTools.syntheticData.useComments")}</span>
-            </label>
-          </fieldset>
-        </FormGrid>
+          ) : null}
 
-        <fieldset className="grid gap-3 rounded-md border border-border bg-surface p-3">
-          <legend className="px-1 text-sm font-semibold text-fg">{t("dataTools.syntheticData.executeTitle")}</legend>
-          {syntheticCredentialPrecondition}
-          <ExecutionConfirmationField
-            value={syntheticConfirmation}
-            onChange={onSyntheticConfirmationChange}
-            confirmed={syntheticDataConfirmed}
-            placeholder={syntheticExpectedConfirmation}
-            expectedLabel={syntheticExpectedConfirmation}
-            helper={t("dbAdmin.confirmation.helper.danger", {
-              phrase: syntheticExpectedConfirmation,
-            })}
-            actions={
-              <>
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="lg"
-                  className="w-full sm:w-auto"
-                  loading={submitting}
-                  disabled={!canGenerateSyntheticData || dbProfileRefreshRequired || dbProfileRefreshing}
-                  aria-describedby={
-                    syntheticCredentialPrecondition ? SYNTHETIC_CREDENTIAL_PRECONDITION_ID : undefined
-                  }
-                  onClick={onGenerateSyntheticData} icon={Database}>
-                  <span>{t("dataTools.syntheticData.generate")}</span>
-                </Button>
-                <ClearActionButton size="lg"
-                  label={t("dataTools.syntheticData.actions.clear")}
-                  className="w-full sm:w-auto"
-                  disabled={
-                    !canClearSyntheticGeneration ||
-                    Boolean(loading) ||
-                    dbProfileRefreshRequired ||
-                    dbProfileRefreshing
-                  }
-                  onClick={onClearSyntheticGeneration}
-                />
-              </>
+          {/* Select AI のプロファイルは対象の選択なので lg、1 表あたりの行数は数値なので xs（#1891）。 */}
+          <FormGrid>
+            {/* 生成とテーブル取得は DB Profile の選択が前提（canGenerateSyntheticData）なので必須として示す（#531）。 */}
+            <SearchableSelectField
+              labels={searchableSelectLabels()}
+              id="data-synthetic-profile"
+              label={t("dataTools.syntheticData.profile")}
+              required
+              value={syntheticProfileName}
+              placeholder={(selectAiDbProfiles?.profiles ?? []).length === 0 ? t("dataTools.syntheticData.noProfiles") : ""}
+              options={(selectAiDbProfiles?.profiles ?? []).map((profile) => ({ value: profile.name, label: profile.name }))}
+              onValueChange={onSyntheticProfileNameChange}
+              disabled={dbProfileRefreshRequired || dbProfileRefreshing}
+              width="lg"
+              className="min-w-0"
+            />
+            <TextField
+              id="data-synthetic-rows-per-table"
+              label={t("dataTools.syntheticData.rowsPerTable")}
+              type="number"
+              min={1}
+              max={100}
+              {...syntheticRowsDraft}
+              width="xs"
+              className="min-w-0"
+            />
+          </FormGrid>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge
+              icon={false}
+              variant={syntheticSelectedTables.length > 0 ? "info" : "neutral"}
+              label={t("dataTools.syntheticData.selectedCount", { count: syntheticSelectedTables.length })}
+            />
+            {selectedSyntheticProfile?.owner && <StatusBadge icon={false} variant="neutral" label={selectedSyntheticProfile.owner} />}
+            {selectedSyntheticProfile?.status && <StatusBadge icon={false} variant="neutral" label={selectedSyntheticProfile.status} />}
+          </div>
+          <WarningsBanner warnings={visibleWarnings} />
+
+          <ContentActionBar
+            ariaLabel={t("dataTools.syntheticData.refreshTablesActions")}
+            title={t("dataTools.syntheticData.refreshTablesActionTitle")}
+            description={
+              syntheticProfileName
+                ? t("dataTools.syntheticData.refreshTablesActionReady")
+                : t("dataTools.syntheticData.refreshTablesActionDisabled")
             }
-          />
-        </fieldset>
+            actionsClassName="w-full sm:w-auto"
+            testId="data-synthetic-refresh-tables-actions"
+          >
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
+              className="w-full sm:w-auto"
+              // 押した取得の間だけ回す。失敗の「再試行」からの取得では無効にするだけ（候補の一覧の読込表示が出す。#819）。
+              loading={tablesButtonLoading}
+              disabled={
+                !syntheticProfileName ||
+                dbProfileRefreshRequired ||
+                dbProfileRefreshing ||
+                (loading === "tables" && !tablesButtonLoading)
+              }
+              onClick={onRefreshTables} icon={RefreshCw}>
+              <span>{t("dataTools.syntheticData.refreshTables")}</span>
+            </Button>
+          </ContentActionBar>
 
+          {/* 対象の表は業務プロファイルの許可する表（数百件になりうる）。複数を選ぶので、大量の候補から選ぶ共通の
+              ListPicker にする（#608）。候補はプロファイルから全件を読んでいるので、検索は画面側で絞る。 */}
+          <ListPicker
+            id="data-synthetic-table-picker"
+            label={t("dataTools.syntheticData.tables")}
+            items={filteredSyntheticTables.map(syntheticTablePickerItem)}
+            selectedKeys={selectedSyntheticTableSet}
+            selectedItems={syntheticSelectedTables.map(syntheticTablePickerItem)}
+            onToggle={(item, selected) => onSyntheticTableToggle(item.key, selected)}
+            onSelectMany={(visible) => onSyntheticTablesBulkChange(visible.map((item) => item.key), true)}
+            onClearSelection={() => onSyntheticTablesBulkChange(syntheticSelectedTables, false)}
+            total={filteredSyntheticTables.length}
+            search={{
+              id: "data-synthetic-table-search",
+              label: t("dataTools.syntheticData.tables"),
+              placeholder: t("dataTools.syntheticData.tableSearchPlaceholder"),
+              value: syntheticTableSearch,
+              onSearch: setSyntheticTableSearch,
+              clearLabel: t("common.clearSearch"),
+            }}
+            loading={loading === "tables"}
+            fixedHeight
+            labels={{
+              resultCount: ({ visible, selected }) =>
+                t("objectSelector.resultCountWithSelected", {
+                  visible,
+                  total: syntheticAvailableTables.length,
+                  selected,
+                }),
+              loading: t("dataTools.syntheticData.tablesLoading"),
+              emptyTitle: t("dataTools.syntheticData.noTablesTitle"),
+              emptyHint: t("dataTools.syntheticData.noTablesHint"),
+              noResultsTitle: t("dataTools.syntheticData.noTableResultsTitle"),
+              noResultsHint: t("dataTools.syntheticData.noTableResultsHint"),
+              clearSearch: t("common.clearSearch"),
+              keyboardHint: t("objectSelector.keyboardHint"),
+            }}
+            testId="data-synthetic-table"
+          />
+
+          {/* 指示は所属区画の全幅、通常オプションは既定のフォーム幅にする。placeholder は短い例、説明は helper。 */}
+          <FormGrid columns={1} width="full">
+            <TextareaField
+              id="data-synthetic-prompt"
+              label={t("dataTools.syntheticData.prompt")}
+              className="col-span-full min-w-0"
+              value={syntheticPrompt}
+              onChange={(event) => onSyntheticPromptChange(event.currentTarget.value)}
+              rows={5}
+              width="full"
+              placeholder={t("dataTools.syntheticData.promptPlaceholder")}
+              helper={t("dataTools.syntheticData.promptHelper")}
+            />
+          </FormGrid>
+          <FormGrid>
+            <fieldset className="grid content-start gap-3 rounded-md border border-border bg-surface p-3">
+              <legend className="px-1 text-sm font-semibold text-fg">{t("dataTools.syntheticData.options")}</legend>
+              <TextField
+                id="data-synthetic-sample-rows"
+                label={t("dataTools.syntheticData.sampleRows")}
+                type="number"
+                min={0}
+                max={100}
+                {...syntheticSampleRowsDraft}
+                width="xs"
+              />
+              <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2 text-sm font-medium text-fg">
+                <input
+                  type="checkbox"
+                  checked={syntheticUseComments}
+                  onChange={(event) => onSyntheticUseCommentsChange(event.currentTarget.checked)}
+                  className="h-4 w-4 rounded border-border text-accent-fg"
+                />
+                <span>{t("dataTools.syntheticData.useComments")}</span>
+              </label>
+            </fieldset>
+          </FormGrid>
+
+          <fieldset className="grid gap-3 rounded-md border border-border bg-surface p-3">
+            <legend className="px-1 text-sm font-semibold text-fg">{t("dataTools.syntheticData.executeTitle")}</legend>
+            {syntheticCredentialPrecondition}
+            <ExecutionConfirmationField
+              value={syntheticConfirmation}
+              onChange={onSyntheticConfirmationChange}
+              confirmed={syntheticDataConfirmed}
+              placeholder={syntheticExpectedConfirmation}
+              expectedLabel={syntheticExpectedConfirmation}
+              helper={t("dbAdmin.confirmation.helper.danger", {
+                phrase: syntheticExpectedConfirmation,
+              })}
+              actions={
+                <>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="lg"
+                    className="w-full sm:w-auto"
+                    loading={submitting}
+                    disabled={!canGenerateSyntheticData || dbProfileRefreshRequired || dbProfileRefreshing}
+                    aria-describedby={
+                      syntheticCredentialPrecondition ? SYNTHETIC_CREDENTIAL_PRECONDITION_ID : undefined
+                    }
+                    onClick={onGenerateSyntheticData} icon={Database}>
+                    <span>{t("dataTools.syntheticData.generate")}</span>
+                  </Button>
+                  <ClearActionButton size="lg"
+                    label={t("dataTools.syntheticData.actions.clear")}
+                    className="w-full sm:w-auto"
+                    disabled={
+                      !canClearSyntheticGeneration ||
+                      Boolean(loading) ||
+                      dbProfileRefreshRequired ||
+                      dbProfileRefreshing
+                    }
+                    onClick={onClearSyntheticGeneration}
+                  />
+                </>
+              }
+            />
+          </fieldset>
+
+        </div>
       </fieldset>
 
       {generationProgress}

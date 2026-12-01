@@ -136,83 +136,85 @@ export function HuggingFaceSettingsClient() {
         <fieldset
           disabled={save.isPending}
           aria-busy={save.isPending}
-          className="min-w-0 space-y-6"
+          className="min-w-0"
         >
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <HardDriveDownload size={16} className="text-accent-fg" aria-hidden />
-                {t("settings.huggingface.cardTitle")}
-              </CardTitle>
-              <CardDescription>{t("settings.huggingface.cardDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              {/* ミラー endpoint は URL なので全幅（full）、token は長い値の段（lg）で次の行に置く（#1891）。 */}
-              <FormGrid>
-                <TextField
-                  id="hf-endpoint"
-                  className="col-span-full"
-                  width="full"
-                  label={t("settings.huggingface.field.endpoint")}
-                  value={form.endpoint}
-                  onValueChange={(value) => updateForm({ endpoint: value })}
-                  placeholder={t("settings.huggingface.placeholder.endpoint")}
-                  helper={t("settings.huggingface.helper.endpoint")}
-                  autoComplete="off"
-                />
-                <SecretField
-                  id="hf-token"
-                  width="lg"
-                  label={t("settings.huggingface.field.token")}
-                  value={form.token}
-                  onValueChange={(value) => updateForm({ token: value })}
-                  visible={tokenVisible}
-                  onVisibleChange={setTokenVisible}
-                  hasSavedSecret={settings.token_configured}
-                  savedLabel={t("settings.huggingface.secrets.saved")}
-                  notSetLabel={t("settings.huggingface.secrets.notSet")}
-                  showLabel={t("settings.huggingface.secrets.show")}
-                  hideLabel={t("settings.huggingface.secrets.hide")}
-                  placeholder={
-                    settings.token_configured
-                      ? t("settings.huggingface.placeholder.tokenSaved")
-                      : t("settings.huggingface.placeholder.token")
-                  }
-                  helper={
-                    settings.token_configured
-                      ? t("settings.huggingface.helper.tokenSaved")
-                      : t("settings.huggingface.helper.token")
-                  }
-                  clearOption={{
-                    label: t("settings.huggingface.secrets.clearToken"),
-                    checked: form.clearToken,
-                    onCheckedChange: (checked) =>
-                      updateForm({ clearToken: checked, token: checked ? "" : form.token }),
-                  }}
-                />
-              </FormGrid>
+          <div data-fieldset-body className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <HardDriveDownload size={16} className="text-accent-fg" aria-hidden />
+                  {t("settings.huggingface.cardTitle")}
+                </CardTitle>
+                <CardDescription>{t("settings.huggingface.cardDescription")}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                {/* ミラー endpoint は URL なので全幅（full）、token は長い値の段（lg）で次の行に置く（#1891）。 */}
+                <FormGrid>
+                  <TextField
+                    id="hf-endpoint"
+                    className="col-span-full"
+                    width="full"
+                    label={t("settings.huggingface.field.endpoint")}
+                    value={form.endpoint}
+                    onValueChange={(value) => updateForm({ endpoint: value })}
+                    placeholder={t("settings.huggingface.placeholder.endpoint")}
+                    helper={t("settings.huggingface.helper.endpoint")}
+                    autoComplete="off"
+                  />
+                  <SecretField
+                    id="hf-token"
+                    width="lg"
+                    label={t("settings.huggingface.field.token")}
+                    value={form.token}
+                    onValueChange={(value) => updateForm({ token: value })}
+                    visible={tokenVisible}
+                    onVisibleChange={setTokenVisible}
+                    hasSavedSecret={settings.token_configured}
+                    savedLabel={t("settings.huggingface.secrets.saved")}
+                    notSetLabel={t("settings.huggingface.secrets.notSet")}
+                    showLabel={t("settings.huggingface.secrets.show")}
+                    hideLabel={t("settings.huggingface.secrets.hide")}
+                    placeholder={
+                      settings.token_configured
+                        ? t("settings.huggingface.placeholder.tokenSaved")
+                        : t("settings.huggingface.placeholder.token")
+                    }
+                    helper={
+                      settings.token_configured
+                        ? t("settings.huggingface.helper.tokenSaved")
+                        : t("settings.huggingface.helper.token")
+                    }
+                    clearOption={{
+                      label: t("settings.huggingface.secrets.clearToken"),
+                      checked: form.clearToken,
+                      onCheckedChange: (checked) =>
+                        updateForm({ clearToken: checked, token: checked ? "" : form.token }),
+                    }}
+                  />
+                </FormGrid>
 
-              <FormActionBar
-                ariaLabel={t("settings.huggingface.actions.label")}
-                primaryActions={[
-                  {
-                    id: "save",
-                    label: t("settings.huggingface.actions.save"),
-                    icon: Save,
-                    loading: save.isPending,
-                    testId: "settings-huggingface-save",
-                    type: "submit",
-                  },
-                ]}
-                status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
-              />
+                <FormActionBar
+                  ariaLabel={t("settings.huggingface.actions.label")}
+                  primaryActions={[
+                    {
+                      id: "save",
+                      label: t("settings.huggingface.actions.save"),
+                      icon: Save,
+                      loading: save.isPending,
+                      testId: "settings-huggingface-save",
+                      type: "submit",
+                    },
+                  ]}
+                  status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
+                />
 
-              <div className="space-y-1 text-xs leading-relaxed text-fg-muted">
-                <p>{t("settings.huggingface.hint")}</p>
-                <p>{t("settings.huggingface.hintCache")}</p>
-              </div>
-            </CardContent>
-          </Card>
+                <div className="space-y-1 text-xs leading-relaxed text-fg-muted">
+                  <p>{t("settings.huggingface.hint")}</p>
+                  <p>{t("settings.huggingface.hintCache")}</p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         </fieldset>
       </form>
     </PageBody>

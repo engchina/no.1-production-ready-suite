@@ -798,264 +798,266 @@ export function ModelSettingsPage({
       <fieldset
         disabled={operationBusy}
         aria-busy={operationBusy}
-        className="min-w-0 space-y-6"
+        className="min-w-0"
       >
-        <form
-          // セカンダリ接続の API key（SecretField の required）でブラウザの既定の検証を出さない。
-          // 未入力は保存の操作で欄の直下に出し、最初のエラーの欄へフォーカスする（messaging.md §3.2.1）。
-          noValidate
-          onSubmit={(event) =>
-            void handleSubmit(event, "enterprise_connection")
-          }
-        >
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Cpu size={16} className="text-accent-fg" aria-hidden />
-                {t("settings.model.enterprise.title")}
-              </CardTitle>
-              <CardDescription>
-                {t("settings.model.enterprise.description")}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              {/* プライマリ接続・セカンダリ接続・ターシャリ接続・クォータナリ接続は同じ設定（接続）の別の枠なので、
-                  共有の Tabs でこの順に切り替える（#542 / #786 / #5546。README §4「Tabs」）。エラーのあるタブは
-                  invalid、保存していない入力は「未保存」で示す。 */}
-              <Tabs
-                idPrefix={CONNECTION_TABS_ID_PREFIX}
-                ariaLabel={t("settings.model.connection.tabs")}
-                value={connectionTab}
-                onChange={(value) =>
-                  setConnectionTab(value as EnterpriseAiConnectionId)
-                }
-                items={ENTERPRISE_AI_CONNECTION_IDS.map((id) => ({
-                  id,
-                  label: connectionLabel(id),
-                  badge: unsavedConnections.has(id)
-                    ? t("settings.model.connection.unsaved")
-                    : undefined,
-                  badgeTestId: `enterprise-connection-tab-${id}-unsaved`,
-                  invalid: Boolean(connectionErrors[id]),
-                }))}
-              />
-              <TabPanel
-                id={connectionTab}
-                value={connectionTab}
-                idPrefix={CONNECTION_TABS_ID_PREFIX}
-              >
-                <ConnectionTabContent
-                  connectionId={connectionTab}
-                  connection={draft.enterprise_ai.connections.find(
-                    (connection) => connection.connection_id === connectionTab,
-                  )}
-                  errors={connectionErrors[connectionTab]}
-                  defaultAnthropicEndpoint={baselineData?.default_anthropic_endpoint}
-                  apiKeyVisible={Boolean(apiKeyVisible[connectionTab])}
-                  onApiKeyVisibleChange={(visible) =>
-                    setApiKeyVisible((current) => ({
-                      ...current,
-                      [connectionTab]: visible,
-                    }))
-                  }
-                  onChange={(patch) => updateConnection(connectionTab, patch)}
-                  onAdd={() => addOptionalConnection(connectionTab)}
-                  onRemove={() =>
-                    void removeOptionalConnectionWithConfirm(connectionTab)
-                  }
-                />
-              </TabPanel>
-              <ModelFormActions
-                sectionLabel={t("settings.model.enterprise.title")}
-                canSubmit={canSubmit}
-                saving={activeSaveSection === "enterprise_connection"}
-                disabled={saveInProgress}
-                errorText={saveErrors.enterprise_connection}
-                onReload={
-                  conflictSection === "enterprise_connection"
-                    ? () => void reloadLatest("enterprise_connection")
-                    : undefined
-                }
-                reloading={reloading}
-              />
-            </CardContent>
-          </Card>
-        </form>
-
-        <form
-          // 入力の上限の範囲外（number の min / max）でブラウザの既定の検証を出さない（#1437）。
-          // 保存の操作で欄の直下にエラーを出し、最初のエラーの欄へフォーカスする（messaging.md §3.2.1）。
-          noValidate
-          onSubmit={(event) => void handleSubmit(event, "enterprise_models")}
-        >
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <ListChecks size={16} className="text-accent-fg" aria-hidden />
-                {t("settings.model.enterprise.models")}
-              </CardTitle>
-              <CardDescription>
-                {t("settings.model.enterprise.modelsDescription")}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <ModelCatalogEditor
-                models={draft.enterprise_ai.models}
-                connections={draft.enterprise_ai.connections}
-                connectionErrors={modelConnectionErrors}
-                modelIdErrors={modelIdErrors}
-                maxInputTokensErrors={maxInputTokensErrors}
-                maxOutputTokensErrors={maxOutputTokensErrors}
-                imageInputTokensErrors={imageInputTokensErrors}
-                defaultImageInputTokens={baselineData?.default_image_input_tokens}
-                defaultImageInputTokensSourceUrl={
-                  baselineData?.default_image_input_tokens_source_url
-                }
-                testingKey={testingKey}
-                testResults={testResults}
-                onModelChange={updateEnterpriseModel}
-                onAdd={addEnterpriseModel}
-                onRemove={removeEnterpriseModel}
-                onTest={(key, target) => void handleTestModel(key, target)}
-                displayNamePlaceholder={displayNamePlaceholder}
-              />
-              <DefaultModelFields
-                enterprise={draft.enterprise_ai}
-                errors={showDefaultErrors ? defaultModelErrors : {}}
-                onChange={(field, value) => updateEnterprise(field, value)}
-              />
-              <ModelFormActions
-                sectionLabel={t("settings.model.enterprise.models")}
-                canSubmit={canSubmit}
-                saving={activeSaveSection === "enterprise_models"}
-                disabled={saveInProgress}
-                errorText={saveErrors.enterprise_models}
-                onReload={
-                  conflictSection === "enterprise_models"
-                    ? () => void reloadLatest("enterprise_models")
-                    : undefined
-                }
-                reloading={reloading}
-              />
-            </CardContent>
-          </Card>
-        </form>
-
-        <form onSubmit={(event) => void handleSubmit(event, "generative_ai")}>
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Database size={16} className="text-accent-fg" aria-hidden />
-                {t("settings.model.genai.title")}
-              </CardTitle>
-              <CardDescription>
-                {t("settings.model.genai.description")}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              {/* 値の長さの段（モデル ID は md、次元数は xs）で FormGrid に並べる（#1891）。テストの結果は、操作した欄の
-                  行のすぐ下にカードの全幅で出す（messaging.md §10。#705）。Embedding の結果を Rerank の欄の下に出さない。 */}
-              <FormGrid>
-                <SelectField
-                  id="genai-embedding-region"
-                  label={t("settings.model.genai.embeddingRegion")}
-                  value={draft.generative_ai.embedding_region}
-                  error={!isSelectableGenerativeAiRegion(draft.generative_ai.embedding_region) ? t("settings.model.genai.regionReselect") : undefined}
-                  options={GENERATIVE_AI_REGION_OPTIONS}
-                  width="md"
-                  disabled={operationBusy}
-                  onValueChange={(value) => updateGenerative("embedding_region", value)}
-                />
-                <TestableTextField
-                  id="genai-embedding-model"
-                  label={t("settings.model.genai.embeddingModel")}
-                  value={draft.generative_ai.embedding_model}
-                  placeholder={t("settings.model.placeholder.embeddingModel")}
-                  width="md"
+        <div data-fieldset-body className="space-y-6">
+          <form
+            // セカンダリ接続の API key（SecretField の required）でブラウザの既定の検証を出さない。
+            // 未入力は保存の操作で欄の直下に出し、最初のエラーの欄へフォーカスする（messaging.md §3.2.1）。
+            noValidate
+            onSubmit={(event) =>
+              void handleSubmit(event, "enterprise_connection")
+            }
+          >
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Cpu size={16} className="text-accent-fg" aria-hidden />
+                  {t("settings.model.enterprise.title")}
+                </CardTitle>
+                <CardDescription>
+                  {t("settings.model.enterprise.description")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                {/* プライマリ接続・セカンダリ接続・ターシャリ接続・クォータナリ接続は同じ設定（接続）の別の枠なので、
+                    共有の Tabs でこの順に切り替える（#542 / #786 / #5546。README §4「Tabs」）。エラーのあるタブは
+                    invalid、保存していない入力は「未保存」で示す。 */}
+                <Tabs
+                  idPrefix={CONNECTION_TABS_ID_PREFIX}
+                  ariaLabel={t("settings.model.connection.tabs")}
+                  value={connectionTab}
                   onChange={(value) =>
-                    updateGenerative("embedding_model", value)
+                    setConnectionTab(value as EnterpriseAiConnectionId)
                   }
+                  items={ENTERPRISE_AI_CONNECTION_IDS.map((id) => ({
+                    id,
+                    label: connectionLabel(id),
+                    badge: unsavedConnections.has(id)
+                      ? t("settings.model.connection.unsaved")
+                      : undefined,
+                    badgeTestId: `enterprise-connection-tab-${id}-unsaved`,
+                    invalid: Boolean(connectionErrors[id]),
+                  }))}
+                />
+                <TabPanel
+                  id={connectionTab}
+                  value={connectionTab}
+                  idPrefix={CONNECTION_TABS_ID_PREFIX}
+                >
+                  <ConnectionTabContent
+                    connectionId={connectionTab}
+                    connection={draft.enterprise_ai.connections.find(
+                      (connection) => connection.connection_id === connectionTab,
+                    )}
+                    errors={connectionErrors[connectionTab]}
+                    defaultAnthropicEndpoint={baselineData?.default_anthropic_endpoint}
+                    apiKeyVisible={Boolean(apiKeyVisible[connectionTab])}
+                    onApiKeyVisibleChange={(visible) =>
+                      setApiKeyVisible((current) => ({
+                        ...current,
+                        [connectionTab]: visible,
+                      }))
+                    }
+                    onChange={(patch) => updateConnection(connectionTab, patch)}
+                    onAdd={() => addOptionalConnection(connectionTab)}
+                    onRemove={() =>
+                      void removeOptionalConnectionWithConfirm(connectionTab)
+                    }
+                  />
+                </TabPanel>
+                <ModelFormActions
+                  sectionLabel={t("settings.model.enterprise.title")}
+                  canSubmit={canSubmit}
+                  saving={activeSaveSection === "enterprise_connection"}
+                  disabled={saveInProgress}
+                  errorText={saveErrors.enterprise_connection}
+                  onReload={
+                    conflictSection === "enterprise_connection"
+                      ? () => void reloadLatest("enterprise_connection")
+                      : undefined
+                  }
+                  reloading={reloading}
+                />
+              </CardContent>
+            </Card>
+          </form>
+
+          <form
+            // 入力の上限の範囲外（number の min / max）でブラウザの既定の検証を出さない（#1437）。
+            // 保存の操作で欄の直下にエラーを出し、最初のエラーの欄へフォーカスする（messaging.md §3.2.1）。
+            noValidate
+            onSubmit={(event) => void handleSubmit(event, "enterprise_models")}
+          >
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <ListChecks size={16} className="text-accent-fg" aria-hidden />
+                  {t("settings.model.enterprise.models")}
+                </CardTitle>
+                <CardDescription>
+                  {t("settings.model.enterprise.modelsDescription")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <ModelCatalogEditor
+                  models={draft.enterprise_ai.models}
+                  connections={draft.enterprise_ai.connections}
+                  connectionErrors={modelConnectionErrors}
+                  modelIdErrors={modelIdErrors}
+                  maxInputTokensErrors={maxInputTokensErrors}
+                  maxOutputTokensErrors={maxOutputTokensErrors}
+                  imageInputTokensErrors={imageInputTokensErrors}
+                  defaultImageInputTokens={baselineData?.default_image_input_tokens}
+                  defaultImageInputTokensSourceUrl={
+                    baselineData?.default_image_input_tokens_source_url
+                  }
+                  testingKey={testingKey}
+                  testResults={testResults}
+                  onModelChange={updateEnterpriseModel}
+                  onAdd={addEnterpriseModel}
+                  onRemove={removeEnterpriseModel}
+                  onTest={(key, target) => void handleTestModel(key, target)}
+                  displayNamePlaceholder={displayNamePlaceholder}
+                />
+                <DefaultModelFields
+                  enterprise={draft.enterprise_ai}
+                  errors={showDefaultErrors ? defaultModelErrors : {}}
+                  onChange={(field, value) => updateEnterprise(field, value)}
+                />
+                <ModelFormActions
+                  sectionLabel={t("settings.model.enterprise.models")}
+                  canSubmit={canSubmit}
+                  saving={activeSaveSection === "enterprise_models"}
+                  disabled={saveInProgress}
+                  errorText={saveErrors.enterprise_models}
+                  onReload={
+                    conflictSection === "enterprise_models"
+                      ? () => void reloadLatest("enterprise_models")
+                      : undefined
+                  }
+                  reloading={reloading}
+                />
+              </CardContent>
+            </Card>
+          </form>
+
+          <form onSubmit={(event) => void handleSubmit(event, "generative_ai")}>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Database size={16} className="text-accent-fg" aria-hidden />
+                  {t("settings.model.genai.title")}
+                </CardTitle>
+                <CardDescription>
+                  {t("settings.model.genai.description")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                {/* 値の長さの段（モデル ID は md、次元数は xs）で FormGrid に並べる（#1891）。テストの結果は、操作した欄の
+                    行のすぐ下にカードの全幅で出す（messaging.md §10。#705）。Embedding の結果を Rerank の欄の下に出さない。 */}
+                <FormGrid>
+                  <SelectField
+                    id="genai-embedding-region"
+                    label={t("settings.model.genai.embeddingRegion")}
+                    value={draft.generative_ai.embedding_region}
+                    error={!isSelectableGenerativeAiRegion(draft.generative_ai.embedding_region) ? t("settings.model.genai.regionReselect") : undefined}
+                    options={GENERATIVE_AI_REGION_OPTIONS}
+                    width="md"
+                    disabled={operationBusy}
+                    onValueChange={(value) => updateGenerative("embedding_region", value)}
+                  />
+                  <TestableTextField
+                    id="genai-embedding-model"
+                    label={t("settings.model.genai.embeddingModel")}
+                    value={draft.generative_ai.embedding_model}
+                    placeholder={t("settings.model.placeholder.embeddingModel")}
+                    width="md"
+                    onChange={(value) =>
+                      updateGenerative("embedding_model", value)
+                    }
+                    testing={testingKey === "embedding"}
+                    onTest={() =>
+                      void handleTestModel("embedding", {
+                        target_type: "embedding",
+                        model_id: draft.generative_ai.embedding_model,
+                        vision_enabled: false,
+                      })
+                    }
+                  />
+                  <NumberField
+                    id="genai-embedding-dim"
+                    label={t("settings.model.genai.embeddingDim")}
+                    value={draft.generative_ai.embedding_dim}
+                    min={1536}
+                    max={1536}
+                    step={1}
+                    readOnly
+                    helper={t("settings.model.genai.embeddingDimHelp")}
+                    onChange={(value) => updateGenerative("embedding_dim", value)}
+                  />
+                </FormGrid>
+                <ModelTestResultPanel
+                  result={testResults.embedding}
                   testing={testingKey === "embedding"}
-                  onTest={() =>
-                    void handleTestModel("embedding", {
-                      target_type: "embedding",
-                      model_id: draft.generative_ai.embedding_model,
-                      vision_enabled: false,
-                    })
+                  model={
+                    draft.generative_ai.embedding_model.trim() ||
+                    t("settings.model.genai.embeddingModel")
                   }
                 />
-                <NumberField
-                  id="genai-embedding-dim"
-                  label={t("settings.model.genai.embeddingDim")}
-                  value={draft.generative_ai.embedding_dim}
-                  min={1536}
-                  max={1536}
-                  step={1}
-                  readOnly
-                  helper={t("settings.model.genai.embeddingDimHelp")}
-                  onChange={(value) => updateGenerative("embedding_dim", value)}
-                />
-              </FormGrid>
-              <ModelTestResultPanel
-                result={testResults.embedding}
-                testing={testingKey === "embedding"}
-                model={
-                  draft.generative_ai.embedding_model.trim() ||
-                  t("settings.model.genai.embeddingModel")
-                }
-              />
-              <FormGrid>
-                <SelectField
-                  id="genai-rerank-region"
-                  label={t("settings.model.genai.rerankRegion")}
-                  value={draft.generative_ai.rerank_region}
-                  error={!isSelectableGenerativeAiRegion(draft.generative_ai.rerank_region) ? t("settings.model.genai.regionReselect") : undefined}
-                  options={GENERATIVE_AI_REGION_OPTIONS}
-                  width="md"
-                  disabled={operationBusy}
-                  onValueChange={(value) => updateGenerative("rerank_region", value)}
-                />
-                <TestableTextField
-                  id="genai-rerank-model"
-                  label={t("settings.model.genai.rerankModel")}
-                  value={draft.generative_ai.rerank_model}
-                  placeholder={t("settings.model.placeholder.rerankModel")}
-                  width="md"
-                  onChange={(value) => updateGenerative("rerank_model", value)}
+                <FormGrid>
+                  <SelectField
+                    id="genai-rerank-region"
+                    label={t("settings.model.genai.rerankRegion")}
+                    value={draft.generative_ai.rerank_region}
+                    error={!isSelectableGenerativeAiRegion(draft.generative_ai.rerank_region) ? t("settings.model.genai.regionReselect") : undefined}
+                    options={GENERATIVE_AI_REGION_OPTIONS}
+                    width="md"
+                    disabled={operationBusy}
+                    onValueChange={(value) => updateGenerative("rerank_region", value)}
+                  />
+                  <TestableTextField
+                    id="genai-rerank-model"
+                    label={t("settings.model.genai.rerankModel")}
+                    value={draft.generative_ai.rerank_model}
+                    placeholder={t("settings.model.placeholder.rerankModel")}
+                    width="md"
+                    onChange={(value) => updateGenerative("rerank_model", value)}
+                    testing={testingKey === "rerank"}
+                    onTest={() =>
+                      void handleTestModel("rerank", {
+                        target_type: "rerank",
+                        model_id: draft.generative_ai.rerank_model,
+                        vision_enabled: false,
+                      })
+                    }
+                  />
+                </FormGrid>
+                <ModelTestResultPanel
+                  result={testResults.rerank}
                   testing={testingKey === "rerank"}
-                  onTest={() =>
-                    void handleTestModel("rerank", {
-                      target_type: "rerank",
-                      model_id: draft.generative_ai.rerank_model,
-                      vision_enabled: false,
-                    })
+                  model={
+                    draft.generative_ai.rerank_model.trim() ||
+                    t("settings.model.genai.rerankModel")
                   }
                 />
-              </FormGrid>
-              <ModelTestResultPanel
-                result={testResults.rerank}
-                testing={testingKey === "rerank"}
-                model={
-                  draft.generative_ai.rerank_model.trim() ||
-                  t("settings.model.genai.rerankModel")
-                }
-              />
-              <ModelFormActions
-                sectionLabel={t("settings.model.genai.title")}
-                canSubmit={canSubmit}
-                saving={activeSaveSection === "generative_ai"}
-                disabled={saveInProgress}
-                errorText={saveErrors.generative_ai}
-                onReload={
-                  conflictSection === "generative_ai"
-                    ? () => void reloadLatest("generative_ai")
-                    : undefined
-                }
-                reloading={reloading}
-              />
-            </CardContent>
-          </Card>
-        </form>
+                <ModelFormActions
+                  sectionLabel={t("settings.model.genai.title")}
+                  canSubmit={canSubmit}
+                  saving={activeSaveSection === "generative_ai"}
+                  disabled={saveInProgress}
+                  errorText={saveErrors.generative_ai}
+                  onReload={
+                    conflictSection === "generative_ai"
+                      ? () => void reloadLatest("generative_ai")
+                      : undefined
+                  }
+                  reloading={reloading}
+                />
+              </CardContent>
+            </Card>
+          </form>
+        </div>
       </fieldset>
     </PageBody>
   );

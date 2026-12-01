@@ -785,104 +785,106 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
                 ) : null}
               </CardHeader>
               <CardContent>
-                <fieldset className="grid gap-3" disabled={inputReadOnly} aria-labelledby="security-permissions-heading">
-                  {permissions.length > 0 && !readOnly ? (
-                    <BulkSelectionActions
-                      selectLabel={m.selectAll}
-                      clearLabel={m.clearAll}
-                      selectDisabled={readOnly || selectedPermissionCount === permissionCodes.length}
-                      clearDisabled={readOnly || selectedPermissionCount === 0}
-                      dataTestId="security-roles-permission-selection-actions"
-                      onSelectAll={() => selectPermissions(permissionCodes)}
-                      onClearAll={() => clearPermissions(permissionCodes)}
-                    />
-                  ) : null}
-                  {permissionGroups.length === 0 ? (
-                    <p className="rounded-md border border-dashed border-border p-4 text-sm text-fg-muted">
-                      {m.empty}
-                    </p>
-                  ) : (
-                    <div className="grid gap-3 lg:grid-cols-2">
-                      {permissionGroups.map(([group, groupPermissions]) => {
-                        const groupCodes = groupPermissions.map((permission) => permission.code);
-                        const selectedGroupCount = groupCodes.filter((code) =>
-                          draftEffectivePermissionCodes.has(code),
-                        ).length;
-                        return (
-                          <div key={group} className="rounded-md border border-border p-3">
-                            <div className="mb-2 grid gap-2">
-                              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                <h3 className="text-sm font-semibold text-fg">{group}</h3>
-                                {/* 群の中の有効な権限の件数（継承を含む）。見出しの名前には含めない。 */}
-                                <span className="text-xs tabular-nums text-fg-muted">
-                                  {formatMessage(m.permissionCountOfTotal, {
-                                    count: selectedGroupCount,
-                                    total: groupCodes.length,
-                                  })}
-                                </span>
+                <fieldset disabled={inputReadOnly} aria-labelledby="security-permissions-heading">
+                  <div data-fieldset-body className="grid gap-3">
+                    {permissions.length > 0 && !readOnly ? (
+                      <BulkSelectionActions
+                        selectLabel={m.selectAll}
+                        clearLabel={m.clearAll}
+                        selectDisabled={readOnly || selectedPermissionCount === permissionCodes.length}
+                        clearDisabled={readOnly || selectedPermissionCount === 0}
+                        dataTestId="security-roles-permission-selection-actions"
+                        onSelectAll={() => selectPermissions(permissionCodes)}
+                        onClearAll={() => clearPermissions(permissionCodes)}
+                      />
+                    ) : null}
+                    {permissionGroups.length === 0 ? (
+                      <p className="rounded-md border border-dashed border-border p-4 text-sm text-fg-muted">
+                        {m.empty}
+                      </p>
+                    ) : (
+                      <div className="grid gap-3 lg:grid-cols-2">
+                        {permissionGroups.map(([group, groupPermissions]) => {
+                          const groupCodes = groupPermissions.map((permission) => permission.code);
+                          const selectedGroupCount = groupCodes.filter((code) =>
+                            draftEffectivePermissionCodes.has(code),
+                          ).length;
+                          return (
+                            <div key={group} className="rounded-md border border-border p-3">
+                              <div className="mb-2 grid gap-2">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                  <h3 className="text-sm font-semibold text-fg">{group}</h3>
+                                  {/* 群の中の有効な権限の件数（継承を含む）。見出しの名前には含めない。 */}
+                                  <span className="text-xs tabular-nums text-fg-muted">
+                                    {formatMessage(m.permissionCountOfTotal, {
+                                      count: selectedGroupCount,
+                                      total: groupCodes.length,
+                                    })}
+                                  </span>
+                                </div>
+                                {!readOnly ? (
+                                  <BulkSelectionActions
+                                    selectLabel={m.selectAll}
+                                    clearLabel={m.clearAll}
+                                    selectAriaLabel={formatMessage(m.selectGroup, { name: group })}
+                                    clearAriaLabel={formatMessage(m.clearGroup, { name: group })}
+                                    selectDisabled={readOnly || groupCodes.every((code) => draft.permissions.includes(code))}
+                                    clearDisabled={readOnly || !groupCodes.some((code) => draft.permissions.includes(code))}
+                                    dataTestId={`security-roles-${group}-permission-selection-actions`}
+                                    onSelectAll={() => selectPermissions(groupCodes)}
+                                    onClearAll={() => clearPermissions(groupCodes)}
+                                  />
+                                ) : null}
                               </div>
-                              {!readOnly ? (
-                                <BulkSelectionActions
-                                  selectLabel={m.selectAll}
-                                  clearLabel={m.clearAll}
-                                  selectAriaLabel={formatMessage(m.selectGroup, { name: group })}
-                                  clearAriaLabel={formatMessage(m.clearGroup, { name: group })}
-                                  selectDisabled={readOnly || groupCodes.every((code) => draft.permissions.includes(code))}
-                                  clearDisabled={readOnly || !groupCodes.some((code) => draft.permissions.includes(code))}
-                                  dataTestId={`security-roles-${group}-permission-selection-actions`}
-                                  onSelectAll={() => selectPermissions(groupCodes)}
-                                  onClearAll={() => clearPermissions(groupCodes)}
-                                />
-                              ) : null}
-                            </div>
-                            <div className="grid gap-2">
-                              {groupPermissions.map((permission) => {
-                                const checkedDirect = draft.permissions.includes(permission.code);
-                                const inheritedSources = draftInheritedPermissionSources.get(permission.code) ?? [];
-                                const inherited = !checkedDirect && inheritedSources.length > 0;
-                                return (
-                                  <label
-                                    key={permission.code}
-                                    className={`flex min-h-11 items-start gap-2 text-sm ${
+                              <div className="grid gap-2">
+                                {groupPermissions.map((permission) => {
+                                  const checkedDirect = draft.permissions.includes(permission.code);
+                                  const inheritedSources = draftInheritedPermissionSources.get(permission.code) ?? [];
+                                  const inherited = !checkedDirect && inheritedSources.length > 0;
+                                  return (
+                                    <label
+                                      key={permission.code}
+                                      className={`flex min-h-11 items-start gap-2 text-sm ${
                                       readOnly || inherited ? "cursor-not-allowed opacity-80" : "cursor-pointer"
                                     }`}
-                                  >
-                                    <input
-                                      className="mt-0.5 h-4 w-4 accent-accent-emphasis disabled:cursor-not-allowed"
-                                      type="checkbox"
-                                      checked={systemAdmin || checkedDirect || inherited}
-                                      disabled={inputReadOnly || inherited}
-                                      onChange={() => {
-                                        if (!inherited) togglePermission(permission.code);
-                                      }}
-                                    />
-                                    <span className="min-w-0">
-                                      <span className="flex flex-wrap items-center gap-1.5 font-medium">
-                                        <span>{permission.label}</span>
-                                        {inherited ? (
-                                          <StatusBadge
-                                            icon={false}
-                                            variant="neutral"
-                                            label={formatMessage(m.permissionInherited, {
-                                              source: inheritedSources[0],
-                                            })}
-                                          />
-                                        ) : null}
+                                    >
+                                      <input
+                                        className="mt-0.5 h-4 w-4 accent-accent-emphasis disabled:cursor-not-allowed"
+                                        type="checkbox"
+                                        checked={systemAdmin || checkedDirect || inherited}
+                                        disabled={inputReadOnly || inherited}
+                                        onChange={() => {
+                                          if (!inherited) togglePermission(permission.code);
+                                        }}
+                                      />
+                                      <span className="min-w-0">
+                                        <span className="flex flex-wrap items-center gap-1.5 font-medium">
+                                          <span>{permission.label}</span>
+                                          {inherited ? (
+                                            <StatusBadge
+                                              icon={false}
+                                              variant="neutral"
+                                              label={formatMessage(m.permissionInherited, {
+                                                source: inheritedSources[0],
+                                              })}
+                                            />
+                                          ) : null}
+                                        </span>
+                                        <span className="block text-xs leading-5 text-fg-muted">
+                                          {permission.description}
+                                        </span>
+                                        <code className="block break-all font-mono text-xs text-fg-muted">{permission.code}</code>
                                       </span>
-                                      <span className="block text-xs leading-5 text-fg-muted">
-                                        {permission.description}
-                                      </span>
-                                      <code className="block break-all font-mono text-xs text-fg-muted">{permission.code}</code>
-                                    </span>
-                                  </label>
-                                );
-                              })}
+                                    </label>
+                                  );
+                                })}
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </fieldset>
               </CardContent>
             </Card>
@@ -1083,44 +1085,46 @@ function TargetFieldset<R extends PermissionRole>({
   const [addedIds, setAddedIds] = useState<string[]>([]);
 
   return (
-    <fieldset className="grid gap-3" disabled={targetReadOnly}>
+    <fieldset disabled={targetReadOnly}>
       <legend id={`${idPrefix}-label`} className="text-base font-semibold">
         {tm.title}
       </legend>
-      {tm.hint ? <p className="text-sm text-fg-muted">{tm.hint}</p> : null}
-      {grantsAll ? (
-        <Banner severity="info">{systemAdmin ? tm.grantsAllSystemAdmin : tm.grantsAllByPermission}</Banner>
-      ) : (
-        <>
-          {custom ? (
-            <CustomTargetIdField
+      <div data-fieldset-body className="grid gap-3">
+        {tm.hint ? <p className="text-sm text-fg-muted">{tm.hint}</p> : null}
+        {grantsAll ? (
+          <Banner severity="info">{systemAdmin ? tm.grantsAllSystemAdmin : tm.grantsAllByPermission}</Banner>
+        ) : (
+          <>
+            {custom ? (
+              <CustomTargetIdField
+                idPrefix={idPrefix}
+                options={custom}
+                disabled={targetReadOnly}
+                onAdd={(id) => {
+                  setAddedIds((current) => (current.includes(id) ? current : [...current, id]));
+                  onChange((ids) => (ids.includes(id) ? ids : [...ids, id]));
+                  // 追加した ID が検索で隠れないよう、検索語を消す。
+                  if (search) onSearchChange("");
+                }}
+              />
+            ) : null}
+            <TargetPicker
+              target={target}
               idPrefix={idPrefix}
-              options={custom}
-              disabled={targetReadOnly}
-              onAdd={(id) => {
-                setAddedIds((current) => (current.includes(id) ? current : [...current, id]));
-                onChange((ids) => (ids.includes(id) ? ids : [...ids, id]));
-                // 追加した ID が検索で隠れないよう、検索語を消す。
-                if (search) onSearchChange("");
-              }}
+              knownItems={knownItems}
+              selectedIds={selectedIds}
+              addedIds={addedIds}
+              search={search}
+              targetReadOnly={targetReadOnly}
+              messages={m}
+              onSearchChange={onSearchChange}
+              onChange={onChange}
+              onItemsLoaded={onItemsLoaded}
+              onWarning={onWarning}
             />
-          ) : null}
-          <TargetPicker
-            target={target}
-            idPrefix={idPrefix}
-            knownItems={knownItems}
-            selectedIds={selectedIds}
-            addedIds={addedIds}
-            search={search}
-            targetReadOnly={targetReadOnly}
-            messages={m}
-            onSearchChange={onSearchChange}
-            onChange={onChange}
-            onItemsLoaded={onItemsLoaded}
-            onWarning={onWarning}
-          />
-        </>
-      )}
+          </>
+        )}
+      </div>
     </fieldset>
   );
 }
