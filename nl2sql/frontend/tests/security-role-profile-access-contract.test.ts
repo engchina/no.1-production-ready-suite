@@ -141,8 +141,9 @@ test("built-in and archived roles cannot be edited from the permission editor", 
     /const readOnly = Boolean\(!canManage \|\| \(editingRole && !permissionsEditable\(editingRole\)\)\)/u
   );
   // 読み取り専用のロールも同じエディタで開き、欄を無効にする（A 型。#4635）。
-  assert.match(permissionsPageSource, /<fieldset className="grid gap-3" disabled=\{inputReadOnly\}[^>]*>/u);
-  assert.match(permissionsPageSource, /<fieldset className="grid gap-3" disabled=\{targetReadOnly\}>/u);
+  // fieldset の直下は legend と常設の入れ物 1 つ（並びは入れ物が持つ。#6083）。
+  assert.match(permissionsPageSource, /<fieldset disabled=\{inputReadOnly\}[^>]*>\s*<div data-fieldset-body className="grid gap-3">/u);
+  assert.match(permissionsPageSource, /<fieldset disabled=\{targetReadOnly\}>/u);
   assert.match(permissionsPageSource, /disabled=\{inputReadOnly \|\| inherited\}/u);
   assert.match(
     permissionsPageSource,
