@@ -23,11 +23,11 @@ import {
 import {
   ViewportPortal,
   useReactFlow,
-  useStore,
+  useViewportStore,
   type Viewport,
   type Edge,
   type Node,
-  type NodeChange,
+  type NodeChangeset,
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -398,7 +398,7 @@ function OntologyFlow({
     positions: Map<string, GraphPoint>;
   }>());
   const switchingView = useRef(false);
-  const overview = useStore((store) => store.transform[2] < 0.5);
+  const overview = useViewportStore((store) => store.transform[2] < 0.5);
   const changeViewMode = (nextMode: OntologyGraphViewMode) => {
     if (nextMode === currentViewMode) return;
     cameras.current.set(currentViewMode, {
@@ -515,7 +515,9 @@ function OntologyFlow({
   }, [semanticLayout.positions, positionOverrides]);
   const statsByObject = useMemo(() => objectNodeStats(graph), [graph]);
 
-  const onNodesChange = useCallback((changes: NodeChange<Node<OntologyNodeData>>[]) => {
+  const onNodesChange = useCallback((changeset: NodeChangeset<Node<OntologyNodeData>>) => {
+    // React Flow 13 は変更を束（NodeChangeset）で渡す。下の更新は後で実行されるので、先に配列へ写しておく。
+    const changes = changeset.toArray();
     setPositionOverrides((current) => applyGraphNodePositionChanges(current, changes));
     setMeasuredById((current) => applyGraphNodeDimensionChanges(current, changes));
   }, []);

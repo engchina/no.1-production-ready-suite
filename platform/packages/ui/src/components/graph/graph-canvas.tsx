@@ -11,7 +11,7 @@ import {
   ReactFlowProvider,
   useNodesInitialized,
   useReactFlow,
-  useStoreApi,
+  useReactFlowStoreApi,
   useUpdateNodeInternals,
   type Viewport,
   type Edge,
@@ -51,7 +51,8 @@ export function GraphCanvasFrame({
 /** 縮尺による描画の変更を画布で一度だけ購読する。pan ではノードを再描画しない。 */
 function OverviewScale() {
   const marker = useRef<HTMLSpanElement>(null);
-  const store = useStoreApi();
+  // React Flow 13 は store を分けている（縮尺と画布の大きさは viewport、ノードは nodes）。
+  const { viewportStore, nodesStore } = useReactFlowStoreApi();
   const updateNodes = useUpdateNodeInternals();
   useEffect(() => {
     const canvas = marker.current?.closest<HTMLElement>(".react-flow");
@@ -62,12 +63,11 @@ function OverviewScale() {
       if (pending || !canvas?.hasAttribute("data-graph-overview")) return;
       pending = requestAnimationFrame(() => {
         pending = 0;
-        if (canvas.hasAttribute("data-graph-overview")) arrangeOverviewLabels(canvas, store.getState());
+        if (canvas.hasAttribute("data-graph-overview")) arrangeOverviewLabels(canvas, { nodeLookup: nodesStore.getState().nodeLookup, transform: viewportStore.getState().transform });
       });
     }
     const update = () => {
-      const state = store.getState();
-      const zoom = state.transform[2];
+      const zoom = viewportStore.getState().transform[2];
       if (zoom <= 0) return;
       const overview = zoom < 0.5;
       if (overview) canvas.style.setProperty("--graph-inverse-zoom", String(1 / zoom));
@@ -75,30 +75,34 @@ function OverviewScale() {
         canvas.toggleAttribute("data-graph-overview", overview);
         // ズームの通知中に store を再更新すると、同じ倍率を購読する欄へ旧値が届く。
         cancelAnimationFrame(measure);
-        measure = requestAnimationFrame(() => updateNodes(Array.from(store.getState().nodeLookup.keys())));
+        measure = requestAnimationFrame(() => updateNodes(Array.from(nodesStore.getState().nodeLookup.keys())));
       }
       scheduleLabels();
     };
     update();
-    const unsubscribe = store.subscribe((state, previous) => {
+    // 縮尺が変わったら総覧の切り替えと名称の配置、ノードが変わったら名称の配置だけをやり直す。
+    const unsubscribeViewport = viewportStore.subscribe((state, previous) => {
       if (state.transform !== previous.transform) update();
-      else if (state.nodes !== previous.nodes) scheduleLabels();
+    });
+    const unsubscribeNodes = nodesStore.subscribe((state, previous) => {
+      if (state.nodes !== previous.nodes) scheduleLabels();
     });
     const content = new MutationObserver(scheduleLabels);
     content.observe(canvas, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-selected"] });
     const size = new ResizeObserver(scheduleLabels);
     size.observe(canvas);
     return () => {
-      unsubscribe();
+      unsubscribeViewport();
+      unsubscribeNodes();
       content.disconnect();
       size.disconnect();
       cancelAnimationFrame(pending);
       cancelAnimationFrame(measure);
       canvas.removeAttribute("data-graph-overview");
       canvas.style.removeProperty("--graph-inverse-zoom");
-      updateNodes(Array.from(store.getState().nodeLookup.keys()));
+      updateNodes(Array.from(nodesStore.getState().nodeLookup.keys()));
     };
-  }, [store, updateNodes]);
+  }, [viewportStore, nodesStore, updateNodes]);
   return <span hidden ref={marker} />;
 }
 
@@ -119,9 +123,9 @@ export interface GraphReadableFitOptions {
  */
 export function useGraphReadableFit() {
   const flow = useReactFlow();
-  const store = useStoreApi();
+  const { viewportStore } = useReactFlowStoreApi();
   return useCallback((options: GraphReadableFitOptions = {}) => {
-    const { width, height } = store.getState();
+    const { width, height } = viewportStore.getState();
     if (!width || !height) return false;
     const ids = options.nodes ? options.nodes.filter((id) => flow.getNode(id)) : flow.getNodes().map((node) => node.id);
     const bounds = options.bounds ?? (ids.length ? flow.getNodesBounds([...ids]) : null);
@@ -130,7 +134,7 @@ export function useGraphReadableFit() {
       bounds, frame: { width, height }, padding: options.padding ?? 24, maxZoom: options.maxZoom ?? 1, align: options.align,
     }), { duration: options.duration ?? 0 });
     return true;
-  }, [flow, store]);
+  }, [flow, viewportStore]);
 }
 
 /** 最初にノードを測り終えたときに一度だけ、読める縮尺で範囲を合わせる。 */
@@ -169,6 +173,8 @@ export function GraphCanvas<NodeType extends Node = Node, EdgeType extends Edge 
       nodesConnectable={false}
       nodesFocusable
       edgesFocusable
+      // 選んだ辺を手前へ持ち上げない（React Flow 13 で既定が true になった。重なりの順を 12 までと同じに保つ。#6075）。
+      elevateEdgesOnSelect={false}
       {...props}
       fitView={false}
       proOptions={{ ...proOptions, hideAttribution: true }}

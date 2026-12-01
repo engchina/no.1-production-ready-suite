@@ -1,20 +1,23 @@
 /* ─────────────────────────────────────────────────────────────────────────
    外部ライブラリの配色 — React Flow（@xyflow/react）
 
-   React Flow の既定の配色（@xyflow/react/dist/style.css）は生の色で、ダークは `.react-flow.dark`
-   （`colorMode="dark"`）のときだけ切り替わる。製品は colorMode を渡していないため、ダークテーマでも
-   Controls（＋ − 全体表示）・帰属表示・辺のラベルの地が白いまま出ていた（#1137）。
+   React Flow の既定の配色（@xyflow/react/dist/style.css）は生の色で、画面の外観の設定に追従しない
+   （Controls（＋ − 全体表示）・帰属表示・辺のラベルの地が、ダークテーマでも白いまま出ていた。#1137）。
 
    React Flow の各色は `var(--xy-<名前>, var(--xy-<名前>-default))` で読まれる。ここでは `-default`
    ではない方の変数を意味トークンに結び付ける。トークンは light-dark() で解決済みなので、
-   light / dark / auto のどれでも `<html>` のテーマに追従し、製品は colorMode を渡さなくてよい
-   （colorMode="system" は OS の設定に従い、画面の外観の設定と食い違う）。
+   light / dark / auto のどれでも `<html>` のテーマに追従し、製品は `forceColorMode` を渡さなくてよい。
    製品が props で渡した色（`<Background color>`・`<MiniMap bgColor>` など。`--xy-*-props`）は
    これより優先される。
 
-   製品の CSS にこの対応をコピーしないこと。React Flow を使う製品（RAG・NL2SQL）は共通でここを使う。
+   製品の CSS にこの対応をコピーしないこと。React Flow を使う製品（NL2SQL）は共通でここを使う。
    ───────────────────────────────────────────────────────────────────────── */
 .react-flow {
+  /* React Flow 13 の CSS は `.react-flow` に `color-scheme: light dark`（OS の設定に従う）を付ける。
+     そのままだと、画面がライトで OS がダークのときに、図の中だけ light-dark() のトークンがダークの値になる。
+     `<html>` の color-scheme（画面の外観の設定）を継ぐ。React Flow の CSS は `@layer xyflow` の中なので、
+     layer の外のこの指定が、`.dark .react-flow` などの詳細度の高い規則にも勝つ（#6075）。 */
+  color-scheme: inherit;
   /* 地は置き場所（製品の枠の bg-surface-sunken など）に任せる。 */
   --xy-background-color: transparent;
   /* 背景の点・線（dots / lines / cross で同じ変数）。装飾なのでコントラストの要件は無い。 */
@@ -55,7 +58,7 @@
 }
 
 /* 帰属表示のリンクの色は React Flow の CSS に生の色で書かれ、変数が無い。
-   React Flow の CSS は製品の画面の chunk で後から読まれるため、詳細度を 1 段上げて上書きする。 */
+   React Flow の CSS は `@layer xyflow` の中にあり（13 から）、layer の外のここが勝つ。詳細度も 1 段上げてある。 */
 .react-flow .react-flow__attribution a {
   color: var(--color-fg-muted);
 }

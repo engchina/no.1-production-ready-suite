@@ -819,6 +819,32 @@ test("グラフはカード表示 + 検索 + 詳細ノードの折畳ができ�
   await page.screenshot({ path: testInfo.outputPath(`ontology-graph-dark-${testInfo.project.name}.png`) });
 });
 
+test("画面がライトで OS がダークでも、接地パスの図は画面の外観の設定の色で描く (#6075)", async ({ page }) => {
+  // React Flow 13 の CSS は `.react-flow` に `color-scheme: light dark`（OS の設定に従う）を付ける。共有の CSS が
+  // `<html>` の値を継がせないと、図の中だけ light-dark() のトークンがダークの値になる。
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "production-ready-nl2sql.ui",
+      JSON.stringify({ state: { sidebarCollapsed: false, collapsedSections: {}, theme: "light" }, version: 0 })
+    );
+  });
+  await mockApi(page);
+  await page.goto("/ontology-build?profile=default");
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+  await playground.scrollIntoViewIfNeeded();
+  await openCardGraph(page, playground);
+  await expect(playground.locator(".react-flow").first()).toHaveCSS("color-scheme", "light");
+  // ノードの面の色は、OS の設定をライトに変えても同じ（画面の外観の設定だけで決まる）。
+  const card = playground.getByTestId("ontology-node-card-e1");
+  await expect(card).toBeVisible();
+  const whileOsDark = await card.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(card).toHaveCSS("background-color", whileOsDark);
+});
+
 test("同じ物理名の業務概念と物理表をカード上で区別できる", async ({ page }) => {
   await mockApi(page, { ontologyGraph: employeeOntologyGraph });
   await page.goto("/ontology-build?profile=default");

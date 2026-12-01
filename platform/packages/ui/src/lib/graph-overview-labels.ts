@@ -1,4 +1,4 @@
-import type { ReactFlowState } from "@xyflow/react";
+import type { NodesStore, ViewportStore } from "@xyflow/react";
 
 interface Box {
   left: number;
@@ -59,7 +59,7 @@ export function placeOverviewLabels(anchors: readonly Anchor[], viewport: Box): 
   });
 }
 
-export function arrangeOverviewLabels(canvas: HTMLElement, state: Pick<ReactFlowState, "nodeLookup" | "transform">) {
+export function arrangeOverviewLabels(canvas: HTMLElement, state: Pick<NodesStore, "nodeLookup"> & Pick<ViewportStore, "transform">) {
   const bounds = { left: 0, top: 0, right: canvas.clientWidth, bottom: canvas.clientHeight };
   const [panX, panY, zoom] = state.transform;
   const items = Array.from(canvas.querySelectorAll<HTMLElement>(".graph-overview-label")).flatMap(label => {
