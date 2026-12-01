@@ -193,6 +193,13 @@ describe("操作部品の角丸（--radius-control）", () => {
     expect(cn("rounded-control", "rounded-none")).toBe("rounded-none");
     expect(cn("rounded-md", "rounded-control")).toBe("rounded-control");
   });
+
+  it("後ろに足した文字サイズは前の行の高さも置き換え、文字サイズの後ろの行の高さは残す（#6074）", () => {
+    expect(cn("leading-5", "text-xs")).toBe("text-xs");
+    expect(cn("text-sm leading-relaxed", "text-xs")).toBe("text-xs");
+    expect(cn("text-xs", "leading-5")).toBe("text-xs leading-5");
+    expect(cn("text-sm/6 leading-5")).toBe("text-sm/6 leading-5");
+  });
 });
 
 describe("Tabs の強制カラーモード（#374）", () => {
