@@ -239,18 +239,20 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
         {(["rrf_method_ratio"] as const).map((key) => (
           <fieldset key={key} className="space-y-2">
             <legend className="text-sm font-medium text-fg">{t(`settings.answering.${key}`)}</legend>
-            <FormGrid>
-              {([0, 1] as const).map((index) => <TextField
-                key={index} id={`${key}-${index}`} width="xs" type="number" min={0} step="any"
-                label={t(`settings.answering.${key}.${index}`)}
-                value={String(form[key]?.[index] ?? [7,3][index])}
-                disabled={disabled} onChange={(event) => {
-                  const ratio: [number, number] = [...(form[key] ?? [0,0])];
-                  ratio[index] = Number(event.target.value);
-                  update({ [key]: ratio });
-                }}
-              />)}
-            </FormGrid>
+            <div data-fieldset-body>
+              <FormGrid>
+                {([0, 1] as const).map((index) => <TextField
+                  key={index} id={`${key}-${index}`} width="xs" type="number" min={0} step="any"
+                  label={t(`settings.answering.${key}.${index}`)}
+                  value={String(form[key]?.[index] ?? [7,3][index])}
+                  disabled={disabled} onChange={(event) => {
+                    const ratio: [number, number] = [...(form[key] ?? [0,0])];
+                    ratio[index] = Number(event.target.value);
+                    update({ [key]: ratio });
+                  }}
+                />)}
+              </FormGrid>
+            </div>
           </fieldset>
         ))}
         {invalidRatio ? <p role="alert" className="text-sm text-danger-fg">{t("settings.answering.rrfInvalid")}</p> : null}

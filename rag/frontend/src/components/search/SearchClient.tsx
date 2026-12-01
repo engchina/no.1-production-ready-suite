@@ -613,107 +613,109 @@ export function SearchClient() {
                 {advancedOpen ? (
                 <fieldset id="search-advanced-conditions" className="space-y-4">
                   <legend className="sr-only">{t("search.filters.title")}</legend>
-                  <Disclosure
-                    data-testid="search-classification"
-                    summaryProps={{ "data-testid": "search-classification-toggle" }}
-                    size="sm"
-                    summary={t("search.filters.classificationGroup")}
-                    meta={
-                      !classificationVisible && hasClassificationFilters ? (
-                        <StatusBadge variant="info" label={t("search.filters.active")} />
-                      ) : undefined
-                    }
-                    open={classificationVisible}
-                    onOpenChange={setClassificationOpen}
-                    contentClassName="p-0"
-                  >
-                    {classificationVisible ? (
-                      <div id="search-classification-filters" className="space-y-3 p-3">
-                        <p className="text-xs leading-relaxed text-fg-muted">
-                          {t("search.filters.classificationHelper")}
-                        </p>
-                        {/* 分類は「文書の分類」の一覧から選ぶ（どれも任意。#2131）。名前の段（md）、基準日は日付の段
-                            （sm。#1891）。 */}
-                        <FormGrid>
-                          <CategorySelectFields
-                            idPrefix="search"
-                            labels={{
-                              large_category: t("search.filters.large_category"),
-                              middle_category: t("search.filters.middle_category"),
-                              small_category: t("search.filters.small_category"),
-                            }}
-                            values={classification}
-                            onChange={(values) => setClassification((current) => ({ ...current, ...values }))}
-                          />
-                          <TextField
-                            id="search-as_of"
-                            width="sm"
-                            type="date"
-                            label={t("search.filters.as_of")}
-                            value={classification.as_of}
-                            onValueChange={(value) =>
-                              setClassification((current) => ({ ...current, as_of: value }))
-                            }
-                          />
-                        </FormGrid>
-                      </div>
-                    ) : null}
-                  </Disclosure>
+                  <div data-fieldset-body className="space-y-4">
+                    <Disclosure
+                      data-testid="search-classification"
+                      summaryProps={{ "data-testid": "search-classification-toggle" }}
+                      size="sm"
+                      summary={t("search.filters.classificationGroup")}
+                      meta={
+                        !classificationVisible && hasClassificationFilters ? (
+                          <StatusBadge variant="info" label={t("search.filters.active")} />
+                        ) : undefined
+                      }
+                      open={classificationVisible}
+                      onOpenChange={setClassificationOpen}
+                      contentClassName="p-0"
+                    >
+                      {classificationVisible ? (
+                        <div id="search-classification-filters" className="space-y-3 p-3">
+                          <p className="text-xs leading-relaxed text-fg-muted">
+                            {t("search.filters.classificationHelper")}
+                          </p>
+                          {/* 分類は「文書の分類」の一覧から選ぶ（どれも任意。#2131）。名前の段（md）、基準日は日付の段
+                              （sm。#1891）。 */}
+                          <FormGrid>
+                            <CategorySelectFields
+                              idPrefix="search"
+                              labels={{
+                                large_category: t("search.filters.large_category"),
+                                middle_category: t("search.filters.middle_category"),
+                                small_category: t("search.filters.small_category"),
+                              }}
+                              values={classification}
+                              onChange={(values) => setClassification((current) => ({ ...current, ...values }))}
+                            />
+                            <TextField
+                              id="search-as_of"
+                              width="sm"
+                              type="date"
+                              label={t("search.filters.as_of")}
+                              value={classification.as_of}
+                              onValueChange={(value) =>
+                                setClassification((current) => ({ ...current, as_of: value }))
+                              }
+                            />
+                          </FormGrid>
+                        </div>
+                      ) : null}
+                    </Disclosure>
 
-                  <Disclosure
-                    data-testid="search-extraction"
-                    summaryProps={{ "data-testid": "search-extraction-toggle" }}
-                    size="sm"
-                    summary={t("search.filters.fields.group")}
-                    meta={
-                      !extractionOpen && hasExtractionFieldFilters ? (
-                        <StatusBadge variant="info" label={t("search.filters.active")} />
-                      ) : undefined
-                    }
-                    open={extractionOpen}
-                    onOpenChange={setExtractionOpen}
-                    contentClassName="p-0"
-                  >
-                    {extractionOpen ? (
-                      <div id="search-extraction-field-filters" className="space-y-3 p-3">
-                        <p className="text-xs leading-relaxed text-fg-muted">
-                          {t("search.filters.fields.helper")}
-                        </p>
-                        {!searchAnswerProfileId ? (
-                          <p className="text-sm text-fg-muted">{t("search.filters.fields.chooseScope")}</p>
-                        ) : (
-                          <ExtractionFieldFilters
-                            fieldsState={
-                              extractionFieldsQuery.isPending
-                                ? { status: "pending" }
-                                : extractionFieldsQuery.isError
-                                  ? {
-                                      status: "error",
-                                      error: extractionFieldsQuery.error,
-                                      retry: () => void extractionFieldsQuery.refetch(),
-                                    }
-                                  : { status: "ready", fields: extractionFieldsQuery.data.fields }
-                            }
-                            rows={extractionRows}
-                            onRowsChange={setExtractionRows}
-                            errors={fieldFilter.errors}
-                            disabled={isStreaming}
-                          />
-                        )}
-                      </div>
-                    ) : null}
-                  </Disclosure>
+                    <Disclosure
+                      data-testid="search-extraction"
+                      summaryProps={{ "data-testid": "search-extraction-toggle" }}
+                      size="sm"
+                      summary={t("search.filters.fields.group")}
+                      meta={
+                        !extractionOpen && hasExtractionFieldFilters ? (
+                          <StatusBadge variant="info" label={t("search.filters.active")} />
+                        ) : undefined
+                      }
+                      open={extractionOpen}
+                      onOpenChange={setExtractionOpen}
+                      contentClassName="p-0"
+                    >
+                      {extractionOpen ? (
+                        <div id="search-extraction-field-filters" className="space-y-3 p-3">
+                          <p className="text-xs leading-relaxed text-fg-muted">
+                            {t("search.filters.fields.helper")}
+                          </p>
+                          {!searchAnswerProfileId ? (
+                            <p className="text-sm text-fg-muted">{t("search.filters.fields.chooseScope")}</p>
+                          ) : (
+                            <ExtractionFieldFilters
+                              fieldsState={
+                                extractionFieldsQuery.isPending
+                                  ? { status: "pending" }
+                                  : extractionFieldsQuery.isError
+                                    ? {
+                                        status: "error",
+                                        error: extractionFieldsQuery.error,
+                                        retry: () => void extractionFieldsQuery.refetch(),
+                                      }
+                                    : { status: "ready", fields: extractionFieldsQuery.data.fields }
+                              }
+                              rows={extractionRows}
+                              onRowsChange={setExtractionRows}
+                              errors={fieldFilter.errors}
+                              disabled={isStreaming}
+                            />
+                          )}
+                        </div>
+                      ) : null}
+                    </Disclosure>
 
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="md"
-                      onClick={clearFilters}
-                      disabled={!hasAdvancedSettings || isStreaming}
-                      className="w-full sm:w-auto" icon={X}>
-                      {t("search.filters.clear")}
-                    </Button>
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="md"
+                        onClick={clearFilters}
+                        disabled={!hasAdvancedSettings || isStreaming}
+                        className="w-full sm:w-auto" icon={X}>
+                        {t("search.filters.clear")}
+                      </Button>
+                    </div>
                   </div>
                 </fieldset>
                 ) : null}

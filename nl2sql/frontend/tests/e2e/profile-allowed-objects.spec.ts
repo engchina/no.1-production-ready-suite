@@ -3836,6 +3836,26 @@ test("編集のフォームは fieldset の箱の中に container query の入�
   expect(await findSizeContainersInFieldsetBox(page)).toEqual([]);
 });
 
+test("fieldset の検査は、直下が legend と常設の入れ物 1 つでない fieldset だけを拾う (#6083)", async ({ page }) => {
+  const container = '<div style="container-type: inline-size"></div>';
+  await page.setContent(`
+    <fieldset id="direct">${container}</fieldset>
+    <fieldset id="body"><legend>組</legend><div data-fieldset-body>${container}</div></fieldset>
+    <fieldset id="body-and-sibling"><div data-fieldset-body>${container}</div><p>後から足す案内</p></fieldset>
+    <fieldset id="body-without-box"><div data-fieldset-body style="display: contents">${container}</div></fieldset>
+    <fieldset id="no-box" style="display: contents">${container}</fieldset>
+    <fieldset id="no-container"><p>入れ物なし</p></fieldset>
+  `);
+
+  expect(await findSizeContainersInFieldsetBox(page)).toEqual([
+    { fieldset: "direct", container: "div." },
+    { fieldset: "body-and-sibling", container: "div." },
+    { fieldset: "body-without-box", container: "div." },
+  ]);
+  // テストの終わりの自動の検査（fixture）に掛からないよう、確かめた後に画面を空にする。
+  await page.setContent("");
+});
+
 test("Select AI Credential が無いときは新規作成でも保存を止める (#1683)", async ({ page }) => {
   await mockProfileApi(page);
   await mockOracleSyncReadiness(page, { exists: false });

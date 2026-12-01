@@ -940,269 +940,271 @@ function McpConnectionEditor({
         ) : null}
         {/* 保存の対象（接続・認証）を包み、その末尾に確定の行を置く（#1786）。 */}
         <div className="min-w-0 space-y-6">
-          <fieldset disabled={readOnly} className="min-w-0 space-y-6">
-            <Section title={t("mcpServers.connection")}>
-              <Card className="min-w-0">
-                <CardContent className="pt-5">
-                  <FormGrid>
-                    {/* 追加の画面の既定値（AIDP を配備した構成だけ。選ぶとプロトコル・認証・URL の雛形が入る。#5932）。 */}
-                    {!editingId && presets.length ? (
-                      <div className="col-span-full min-w-0">
-                        <SelectField<string>
-                          id="mcp-server-preset"
-                          width="md"
-                          label={t("settings.mcpConnections.preset")}
-                          helper={t("settings.mcpConnections.presetHint")}
-                          value={form.presetId}
-                          options={presetOptions}
-                          onValueChange={changePreset}
-                        />
-                      </div>
-                    ) : null}
-                    {/* 接続 ID は作成時だけ入力でき、必須。モデルに渡すツール名（<接続>__<ツール>）の先頭になる。 */}
-                    <TextField
-                      id="mcp-server-id"
-                      width="md"
-                      label={t("settings.mcpConnections.serverId")}
-                      className="min-w-0"
-                      required={!editingId}
-                      error={serverIdError ?? undefined}
-                      helper={t("settings.mcpConnections.serverIdHint")}
-                      value={form.serverId}
-                      disabled={Boolean(editingId)}
-                      onValueChange={(value) => {
-                        setForm({ ...form, serverId: value });
-                        setServerIdError(null);
-                      }}
-                    />
-                    <TextField
-                      id="mcp-server-label"
-                      width="md"
-                      label={t("settings.mcpServers.label")}
-                      className="min-w-0"
-                      helper={builtin ? t("settings.mcpConnections.labelHintBuiltin") : undefined}
-                      disabled={builtin}
-                      value={form.label}
-                      onValueChange={(value) => setForm({ ...form, label: value })}
-                    />
-                    {/* プロトコル（#5932）。標準の接続は変えられない。A2A は外部の Agent を 1 つのツールにする。 */}
-                    <div className="col-span-full min-w-0">
-                      <SelectField<McpConnectionProtocol>
-                        id="mcp-server-protocol"
-                        width="md"
-                        label={t("settings.mcpConnections.protocol")}
-                        helper={t(
-                          builtin ? "settings.mcpConnections.protocolHintBuiltin" : "settings.mcpConnections.protocolHint"
-                        )}
-                        value={form.protocol}
-                        options={protocolOptions}
-                        disabled={builtin}
-                        onValueChange={changeProtocol}
-                      />
-                    </div>
-                    <div className="col-span-full min-w-0">
+          <fieldset disabled={readOnly} className="min-w-0">
+            <div data-fieldset-body className="space-y-6">
+              <Section title={t("mcpServers.connection")}>
+                <Card className="min-w-0">
+                  <CardContent className="pt-5">
+                    <FormGrid>
+                      {/* 追加の画面の既定値（AIDP を配備した構成だけ。選ぶとプロトコル・認証・URL の雛形が入る。#5932）。 */}
+                      {!editingId && presets.length ? (
+                        <div className="col-span-full min-w-0">
+                          <SelectField<string>
+                            id="mcp-server-preset"
+                            width="md"
+                            label={t("settings.mcpConnections.preset")}
+                            helper={t("settings.mcpConnections.presetHint")}
+                            value={form.presetId}
+                            options={presetOptions}
+                            onValueChange={changePreset}
+                          />
+                        </div>
+                      ) : null}
+                      {/* 接続 ID は作成時だけ入力でき、必須。モデルに渡すツール名（<接続>__<ツール>）の先頭になる。 */}
                       <TextField
-                        id="mcp-server-base-url"
-                        width="full"
-                        label={t(a2a ? "settings.mcpConnections.urlA2a" : "settings.mcpConnections.url")}
-                        helper={[urlHelper, connection?.base_url_masked ? t("settings.mcpConnections.urlMaskedHint") : null]
-                          .filter(Boolean)
-                          .join("")}
-                        error={baseUrlError ?? undefined}
-                        disabled={urlLocked}
-                        value={form.baseUrl}
+                        id="mcp-server-id"
+                        width="md"
+                        label={t("settings.mcpConnections.serverId")}
+                        className="min-w-0"
+                        required={!editingId}
+                        error={serverIdError ?? undefined}
+                        helper={t("settings.mcpConnections.serverIdHint")}
+                        value={form.serverId}
+                        disabled={Boolean(editingId)}
                         onValueChange={(value) => {
-                          setForm({ ...form, baseUrl: value });
-                          setBaseUrlError(null);
+                          setForm({ ...form, serverId: value });
+                          setServerIdError(null);
                         }}
                       />
-                    </div>
-                    {/* Agent card の URL は任意（空なら endpoint から決まる）。標準の接続では endpoint から決まる。 */}
-                    {a2a && !builtin ? (
+                      <TextField
+                        id="mcp-server-label"
+                        width="md"
+                        label={t("settings.mcpServers.label")}
+                        className="min-w-0"
+                        helper={builtin ? t("settings.mcpConnections.labelHintBuiltin") : undefined}
+                        disabled={builtin}
+                        value={form.label}
+                        onValueChange={(value) => setForm({ ...form, label: value })}
+                      />
+                      {/* プロトコル（#5932）。標準の接続は変えられない。A2A は外部の Agent を 1 つのツールにする。 */}
+                      <div className="col-span-full min-w-0">
+                        <SelectField<McpConnectionProtocol>
+                          id="mcp-server-protocol"
+                          width="md"
+                          label={t("settings.mcpConnections.protocol")}
+                          helper={t(
+                            builtin ? "settings.mcpConnections.protocolHintBuiltin" : "settings.mcpConnections.protocolHint"
+                          )}
+                          value={form.protocol}
+                          options={protocolOptions}
+                          disabled={builtin}
+                          onValueChange={changeProtocol}
+                        />
+                      </div>
                       <div className="col-span-full min-w-0">
                         <TextField
-                          id="mcp-server-agent-card-url"
+                          id="mcp-server-base-url"
                           width="full"
-                          label={t("settings.mcpConnections.agentCardUrl")}
-                          helper={t("settings.mcpConnections.agentCardUrlHint")}
-                          error={agentCardUrlError ?? undefined}
-                          value={form.agentCardUrl}
+                          label={t(a2a ? "settings.mcpConnections.urlA2a" : "settings.mcpConnections.url")}
+                          helper={[urlHelper, connection?.base_url_masked ? t("settings.mcpConnections.urlMaskedHint") : null]
+                            .filter(Boolean)
+                            .join("")}
+                          error={baseUrlError ?? undefined}
+                          disabled={urlLocked}
+                          value={form.baseUrl}
                           onValueChange={(value) => {
-                            setForm({ ...form, agentCardUrl: value });
-                            setAgentCardUrlError(null);
+                            setForm({ ...form, baseUrl: value });
+                            setBaseUrlError(null);
                           }}
                         />
                       </div>
-                    ) : null}
-                    <TextField
-                      id="mcp-server-timeout"
-                      width="xs"
-                      label={t("settings.timeout")}
-                      className="min-w-0"
-                      required
-                      error={timeoutError ?? undefined}
-                      type="number"
-                      min="1"
-                      value={form.timeoutSeconds}
-                      onValueChange={(value) => {
-                        setForm({ ...form, timeoutSeconds: value });
-                        setTimeoutError(null);
-                      }}
-                    />
-                    {/* セッション ID は MCP（streamable HTTP の gateway）だけ。 */}
-                    {a2a ? null : (
+                      {/* Agent card の URL は任意（空なら endpoint から決まる）。標準の接続では endpoint から決まる。 */}
+                      {a2a && !builtin ? (
+                        <div className="col-span-full min-w-0">
+                          <TextField
+                            id="mcp-server-agent-card-url"
+                            width="full"
+                            label={t("settings.mcpConnections.agentCardUrl")}
+                            helper={t("settings.mcpConnections.agentCardUrlHint")}
+                            error={agentCardUrlError ?? undefined}
+                            value={form.agentCardUrl}
+                            onValueChange={(value) => {
+                              setForm({ ...form, agentCardUrl: value });
+                              setAgentCardUrlError(null);
+                            }}
+                          />
+                        </div>
+                      ) : null}
                       <TextField
-                        id="mcp-server-session"
-                        width="md"
-                        label={t("settings.mcpSessionId")}
+                        id="mcp-server-timeout"
+                        width="xs"
+                        label={t("settings.timeout")}
                         className="min-w-0"
-                        helper={t("settings.mcpSessionHint")}
-                        value={form.sessionId}
-                        autoComplete="off"
-                        onValueChange={(value) => setForm({ ...form, sessionId: value })}
+                        required
+                        error={timeoutError ?? undefined}
+                        type="number"
+                        min="1"
+                        value={form.timeoutSeconds}
+                        onValueChange={(value) => {
+                          setForm({ ...form, timeoutSeconds: value });
+                          setTimeoutError(null);
+                        }}
                       />
-                    )}
-                    {/* MCP: ツールの注釈（readOnlyHint）の信頼（#1832）。A2A: この接続の Agent を承認なしで呼ぶ（#5932）。
-                        標準の接続は常にオン（変えられない）。 */}
-                    <div className="col-span-full space-y-1" data-testid="mcp-trust-annotations">
-                      <label className="inline-flex items-center gap-2 text-sm text-fg">
-                        <Switch
-                          checked={builtin || form.trustToolAnnotations}
-                          disabled={builtin}
-                          aria-label={t(a2a ? "settings.mcpConnections.trustA2a" : "settings.mcpConnections.trustAnnotations")}
-                          aria-describedby="mcp-trust-annotations-helper"
-                          onCheckedChange={(checked) => void changeTrustToolAnnotations(checked)}
-                        />
-                        {t(a2a ? "settings.mcpConnections.trustA2a" : "settings.mcpConnections.trustAnnotations")}
-                      </label>
-                      <p id="mcp-trust-annotations-helper" className="text-xs leading-5 text-fg-muted">
-                        {t(
-                          a2a
-                            ? builtin
-                              ? "settings.mcpConnections.trustA2aBuiltin"
-                              : "settings.mcpConnections.trustA2aHelper"
-                            : builtin
-                              ? "settings.mcpConnections.trustAnnotationsBuiltin"
-                              : "settings.mcpConnections.trustAnnotationsHelper"
-                        )}
-                      </p>
-                    </div>
-                  </FormGrid>
-                </CardContent>
-              </Card>
-            </Section>
-            <Section title={t("settings.mcpConnections.authSection")}>
-              <Card className="min-w-0">
-                <CardContent className="pt-5">
-                  <FormGrid>
-                    <SelectField<McpAuthMode>
-                      id="mcp-server-auth-mode"
-                      width="md"
-                      label={t("settings.mcpServers.auth")}
-                      value={form.authMode}
-                      options={authOptions}
-                      disabled={builtin}
-                      helper={
-                        builtinA2a
-                          ? t("settings.mcpConnections.authBuiltinHintA2a")
-                          : builtin
-                            ? t("settings.mcpConnections.authBuiltinHint")
-                            : undefined
-                      }
-                      onValueChange={(value) => setForm({ ...form, authMode: value })}
-                    />
-                    {form.authMode === "service_token" ? (
-                      <TextField
-                        id="mcp-server-audience"
-                        width="md"
-                        label={t("settings.mcpConnections.audience")}
-                        className="min-w-0"
-                        helper={t("settings.mcpConnections.audienceHint")}
-                        value={form.serviceAudience}
-                        disabled={builtin}
-                        onValueChange={(value) => setForm({ ...form, serviceAudience: value })}
-                      />
-                    ) : null}
-                    {form.authMode === "api_key" ? (
-                      // 秘密は共有の SecretField（保存済み / 未設定の表示・表示の切り替え。#631）。API は保存済みの有無だけを返す。
-                      <SecretField
-                        id="mcp-server-api-key"
-                        width="lg"
-                        label={t("settings.mcpServers.authApiKey")}
-                        value={form.apiKey}
-                        onValueChange={(value) => setForm({ ...form, apiKey: value })}
-                        hasSavedSecret={Boolean(connection?.api_key_configured)}
-                        savedLabel={t("settings.mcpConnections.secretSaved")}
-                        notSetLabel={t("settings.mcpConnections.secretNotSet")}
-                        showLabel={t("settings.mcpConnections.apiKeyShow")}
-                        hideLabel={t("settings.mcpConnections.apiKeyHide")}
-                        helper={
-                          connection?.api_key_configured
-                            ? `${t("settings.mcpConnections.apiKeyHint")}${t("settings.mcpConnections.secretKeepHint")}`
-                            : t("settings.mcpConnections.apiKeyHint")
-                        }
-                      />
-                    ) : null}
-                    {form.authMode === "oauth_client_credentials" ? (
-                      <>
+                      {/* セッション ID は MCP（streamable HTTP の gateway）だけ。 */}
+                      {a2a ? null : (
                         <TextField
-                          id="mcp-server-oauth-token"
-                          width="full"
-                          label={t("settings.mcpServers.oauthTokenUrl")}
-                          className="col-span-full min-w-0"
-                          value={form.oauthTokenUrl}
-                          onValueChange={(value) => setForm({ ...form, oauthTokenUrl: value })}
-                        />
-                        <TextField
-                          id="mcp-server-oauth-scope"
+                          id="mcp-server-session"
                           width="md"
-                          label={t("settings.mcpServers.oauthScope")}
+                          label={t("settings.mcpSessionId")}
                           className="min-w-0"
-                          value={form.oauthScope}
-                          onValueChange={(value) => setForm({ ...form, oauthScope: value })}
-                        />
-                        <TextField
-                          id="mcp-server-oauth-client"
-                          width="md"
-                          label={t("settings.mcpServers.oauthClientId")}
-                          className="min-w-0"
-                          value={form.oauthClientId}
+                          helper={t("settings.mcpSessionHint")}
+                          value={form.sessionId}
                           autoComplete="off"
-                          onValueChange={(value) => setForm({ ...form, oauthClientId: value })}
+                          onValueChange={(value) => setForm({ ...form, sessionId: value })}
                         />
+                      )}
+                      {/* MCP: ツールの注釈（readOnlyHint）の信頼（#1832）。A2A: この接続の Agent を承認なしで呼ぶ（#5932）。
+                          標準の接続は常にオン（変えられない）。 */}
+                      <div className="col-span-full space-y-1" data-testid="mcp-trust-annotations">
+                        <label className="inline-flex items-center gap-2 text-sm text-fg">
+                          <Switch
+                            checked={builtin || form.trustToolAnnotations}
+                            disabled={builtin}
+                            aria-label={t(a2a ? "settings.mcpConnections.trustA2a" : "settings.mcpConnections.trustAnnotations")}
+                            aria-describedby="mcp-trust-annotations-helper"
+                            onCheckedChange={(checked) => void changeTrustToolAnnotations(checked)}
+                          />
+                          {t(a2a ? "settings.mcpConnections.trustA2a" : "settings.mcpConnections.trustAnnotations")}
+                        </label>
+                        <p id="mcp-trust-annotations-helper" className="text-xs leading-5 text-fg-muted">
+                          {t(
+                            a2a
+                              ? builtin
+                                ? "settings.mcpConnections.trustA2aBuiltin"
+                                : "settings.mcpConnections.trustA2aHelper"
+                              : builtin
+                                ? "settings.mcpConnections.trustAnnotationsBuiltin"
+                                : "settings.mcpConnections.trustAnnotationsHelper"
+                          )}
+                        </p>
+                      </div>
+                    </FormGrid>
+                  </CardContent>
+                </Card>
+              </Section>
+              <Section title={t("settings.mcpConnections.authSection")}>
+                <Card className="min-w-0">
+                  <CardContent className="pt-5">
+                    <FormGrid>
+                      <SelectField<McpAuthMode>
+                        id="mcp-server-auth-mode"
+                        width="md"
+                        label={t("settings.mcpServers.auth")}
+                        value={form.authMode}
+                        options={authOptions}
+                        disabled={builtin}
+                        helper={
+                          builtinA2a
+                            ? t("settings.mcpConnections.authBuiltinHintA2a")
+                            : builtin
+                              ? t("settings.mcpConnections.authBuiltinHint")
+                              : undefined
+                        }
+                        onValueChange={(value) => setForm({ ...form, authMode: value })}
+                      />
+                      {form.authMode === "service_token" ? (
+                        <TextField
+                          id="mcp-server-audience"
+                          width="md"
+                          label={t("settings.mcpConnections.audience")}
+                          className="min-w-0"
+                          helper={t("settings.mcpConnections.audienceHint")}
+                          value={form.serviceAudience}
+                          disabled={builtin}
+                          onValueChange={(value) => setForm({ ...form, serviceAudience: value })}
+                        />
+                      ) : null}
+                      {form.authMode === "api_key" ? (
+                        // 秘密は共有の SecretField（保存済み / 未設定の表示・表示の切り替え。#631）。API は保存済みの有無だけを返す。
                         <SecretField
-                          id="mcp-server-oauth-secret"
+                          id="mcp-server-api-key"
                           width="lg"
-                          label={t("settings.mcpServers.oauthClientSecret")}
-                          value={form.oauthClientSecret}
-                          onValueChange={(value) => setForm({ ...form, oauthClientSecret: value })}
-                          hasSavedSecret={Boolean(connection?.oauth_configured)}
+                          label={t("settings.mcpServers.authApiKey")}
+                          value={form.apiKey}
+                          onValueChange={(value) => setForm({ ...form, apiKey: value })}
+                          hasSavedSecret={Boolean(connection?.api_key_configured)}
                           savedLabel={t("settings.mcpConnections.secretSaved")}
                           notSetLabel={t("settings.mcpConnections.secretNotSet")}
-                          showLabel={t("settings.mcpConnections.oauthSecretShow")}
-                          hideLabel={t("settings.mcpConnections.oauthSecretHide")}
-                          helper={connection?.oauth_configured ? t("settings.mcpConnections.secretKeepHint") : undefined}
+                          showLabel={t("settings.mcpConnections.apiKeyShow")}
+                          hideLabel={t("settings.mcpConnections.apiKeyHide")}
+                          helper={
+                            connection?.api_key_configured
+                              ? `${t("settings.mcpConnections.apiKeyHint")}${t("settings.mcpConnections.secretKeepHint")}`
+                              : t("settings.mcpConnections.apiKeyHint")
+                          }
                         />
-                      </>
-                    ) : null}
-                    {/* OCI 署名は接続ごとの資格情報を持たない（「システム設定 › OCI 認証」の API キーで署名する。#5932）。 */}
-                    {form.authMode === "oci_signature" ? (
-                      <p className="col-span-full text-sm leading-6 text-fg-muted" data-testid="mcp-oci-signature-hint">
-                        {t("settings.mcpConnections.ociSignatureHint")}
-                      </p>
-                    ) : null}
-                    {/* 保存済みの認証方式の準備の状態（入力中の認証方式が保存済みと同じときだけ）。 */}
-                    {connection &&
-                    form.authMode === connection.auth_mode &&
-                    (form.authMode === "service_token" || form.authMode === "oci_signature") ? (
-                      <div className="col-span-full min-w-0">
-                        <McpSharedCredentialStatus connection={connection} />
-                      </div>
-                    ) : null}
-                  </FormGrid>
-                </CardContent>
-              </Card>
-            </Section>
+                      ) : null}
+                      {form.authMode === "oauth_client_credentials" ? (
+                        <>
+                          <TextField
+                            id="mcp-server-oauth-token"
+                            width="full"
+                            label={t("settings.mcpServers.oauthTokenUrl")}
+                            className="col-span-full min-w-0"
+                            value={form.oauthTokenUrl}
+                            onValueChange={(value) => setForm({ ...form, oauthTokenUrl: value })}
+                          />
+                          <TextField
+                            id="mcp-server-oauth-scope"
+                            width="md"
+                            label={t("settings.mcpServers.oauthScope")}
+                            className="min-w-0"
+                            value={form.oauthScope}
+                            onValueChange={(value) => setForm({ ...form, oauthScope: value })}
+                          />
+                          <TextField
+                            id="mcp-server-oauth-client"
+                            width="md"
+                            label={t("settings.mcpServers.oauthClientId")}
+                            className="min-w-0"
+                            value={form.oauthClientId}
+                            autoComplete="off"
+                            onValueChange={(value) => setForm({ ...form, oauthClientId: value })}
+                          />
+                          <SecretField
+                            id="mcp-server-oauth-secret"
+                            width="lg"
+                            label={t("settings.mcpServers.oauthClientSecret")}
+                            value={form.oauthClientSecret}
+                            onValueChange={(value) => setForm({ ...form, oauthClientSecret: value })}
+                            hasSavedSecret={Boolean(connection?.oauth_configured)}
+                            savedLabel={t("settings.mcpConnections.secretSaved")}
+                            notSetLabel={t("settings.mcpConnections.secretNotSet")}
+                            showLabel={t("settings.mcpConnections.oauthSecretShow")}
+                            hideLabel={t("settings.mcpConnections.oauthSecretHide")}
+                            helper={connection?.oauth_configured ? t("settings.mcpConnections.secretKeepHint") : undefined}
+                          />
+                        </>
+                      ) : null}
+                      {/* OCI 署名は接続ごとの資格情報を持たない（「システム設定 › OCI 認証」の API キーで署名する。#5932）。 */}
+                      {form.authMode === "oci_signature" ? (
+                        <p className="col-span-full text-sm leading-6 text-fg-muted" data-testid="mcp-oci-signature-hint">
+                          {t("settings.mcpConnections.ociSignatureHint")}
+                        </p>
+                      ) : null}
+                      {/* 保存済みの認証方式の準備の状態（入力中の認証方式が保存済みと同じときだけ）。 */}
+                      {connection &&
+                      form.authMode === connection.auth_mode &&
+                      (form.authMode === "service_token" || form.authMode === "oci_signature") ? (
+                        <div className="col-span-full min-w-0">
+                          <McpSharedCredentialStatus connection={connection} />
+                        </div>
+                      ) : null}
+                    </FormGrid>
+                  </CardContent>
+                </Card>
+              </Section>
+            </div>
           </fieldset>
           {/* 保存の失敗は確定の行の直上の 1 か所だけ（messaging.md §3.3.1。#585 / #1786）。 */}
           <SaveErrorBanner

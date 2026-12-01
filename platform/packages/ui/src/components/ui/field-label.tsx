@@ -156,13 +156,17 @@ export function Fieldset({
       >
         {legend}
       </FieldLegend>
-      {helper ? (
-        <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
-          {helper}
-        </p>
-      ) : null}
-      {children}
-      <FieldError id={errorId} message={error} />
+      {/* fieldset の直下は legend と、この常設の入れ物だけにする。直下の要素（補足・エラー）が出し入れされると、
+          Chromium が中の container query の入れ物（FormGrid など）の中身を描かないことがある（#6065・#6083）。 */}
+      <div data-fieldset-body className="space-y-2">
+        {helper ? (
+          <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
+            {helper}
+          </p>
+        ) : null}
+        {children}
+        <FieldError id={errorId} message={error} />
+      </div>
     </fieldset>
   );
 }

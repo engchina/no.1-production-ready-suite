@@ -856,806 +856,812 @@ export function FeedbackManagementPage() {
             編集欄だけを内側の fieldset で無効にする。 */}
         <fieldset
           disabled={Boolean(loading) && !(loading === "app-feedback-load" && activeView === "appFeedback")}
-          className="m-0 grid min-w-0 gap-4 border-0 p-0"
+          className="m-0 min-w-0 border-0 p-0"
         >
-        {loadFailed && message ? (
-          loadUpdatedAt > 0 ? (
-            <DataLoadStaleNotice
-              error={message}
-              dataUpdatedAt={loadUpdatedAt}
-              onRetry={() => void load(false, "notice")}
-              retrying={loading === "load"}
-            />
-          ) : (
-            <DataLoadFailure
-              error={message}
-              fallback={t("feedbackManagement.error.load")}
-              onRetry={() => void load(false, "notice")}
-              retrying={loading === "load"}
-              testId="page-data-load-failed"
-            />
-          )
-        ) : null}
-        <PageNotice
-          notice={message && !loadFailed ? { tone: "danger", message } : null}
-          action={
-            message && activeView === "entries" ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={loading === "load" && refreshOrigin === "notice"}
-                disabled={Boolean(loading) && !(loading === "load" && refreshOrigin === "notice")}
-                onClick={() => void load(false, "notice")} icon={RefreshCw}>
-                <span>{t("common.retry")}</span>
-              </Button>
-            ) : undefined
-          }
-          progress={
-            noticeRefreshing ? (
-              <ProcessingIndicator
-                active
-                label={t("common.processing.refreshing")}
-                operationKey="feedback-management-retry"
-                placement="action"
-                testId="feedback-management-retry-processing"
-                activityIcon="none"
-              />
-            ) : null
-          }
-        />
-
-        <DbObjectManagementTabs
-          idPrefix="feedback-management"
-          tabs={FEEDBACK_MANAGEMENT_TABS}
-          activeView={activeView}
-          ariaLabel={t("feedbackManagement.tabs.label")}
-          onViewChange={setActiveView}
-        />
-
-        {activeView === "entries" && (
-          <DbObjectManagementPanelShell
-            id="feedback-management-panel-entries"
-            labelledBy="feedback-management-tab-entries"
-            ariaLabel={t("feedbackManagement.workspace.entries")}
-            idPrefix="feedback-management-entries"
-            processing={refreshProcessing}
-          >
-            <section className="grid min-w-0 gap-4" data-testid="feedback-management-entries-workspace">
-              <DbObjectPanelHeader
-                title={t("feedbackManagement.entries.title")}
-                description={t("feedbackManagement.entries.hint")}
-                icon={MessageSquareText}
-              />
-
-              {/* profile の選択（1）と実行環境の情報（2）を、広い画面では同じ行に置く。 */}
-              <section
-                className="grid min-w-0 gap-3 rounded-md border border-border bg-surface-sunken p-3 2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] 2xl:items-end 2xl:gap-x-6"
-                aria-label={t("feedbackManagement.entries.context")}
-                data-testid="feedback-management-entries-toolbar"
-              >
-                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-                  {entriesProfileSelect}
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    // 隣の業務プロファイルの選択（md）と同じ高さ（#613）。
-                    size="md"
-                    className="w-full whitespace-nowrap sm:w-auto"
-                    // 押したときの取り直しだけ回す。業務プロファイルの切り替え・保存の後は下の領域の表示だけ（#819）。
-                    loading={loading === "feedback" && refreshOrigin === "entries"}
-                    disabled={
-                      !profileName.trim() ||
-                      (Boolean(loading) && !(loading === "feedback" && refreshOrigin === "entries"))
-                    }
-                    onClick={() => void refreshSelectAiFeedback(profileName, true, "entries")} icon={RefreshCw}>
-                    <span>{t("feedbackManagement.action.refresh")}</span>
-                  </Button>
-                </div>
-
-                <dl
-                  className="grid min-w-0 gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
-                  aria-label={t("feedbackManagement.entries.runtimeInfo")}
-                  data-testid="feedback-management-entries-runtime-info"
-                >
-                  <div className="min-w-0 self-start">
-                    <dt className="sr-only">{t("feedbackManagement.entries.runtime")}</dt>
-                    <dd>
-                      <StatusBadge
-                        icon={false}
-                        variant={feedback?.runtime === "oracle" ? "success" : "neutral"}
-                        label={t("feedbackManagement.entries.runtimeBadge", {
-                          value: feedback?.runtime || dbProfiles?.runtime || "-",
-                        })}
-                      />
-                    </dd>
-                  </div>
-                  <TechnicalRuntimeFact
-                    label={t("feedbackManagement.entries.vectorIndex")}
-                    value={feedback?.index_name || "-"}
-                  />
-                  <TechnicalRuntimeFact
-                    label={t("feedbackManagement.entries.vectorTable")}
-                    value={feedback?.table_name || "-"}
-                    objectName={
-                      feedback?.table_name
-                        ? {
-                            owner: feedback.table_owner,
-                            name: feedback.table_name,
-                            qualified_name: feedback.table_qualified_name,
-                          }
-                        : undefined
-                    }
-                  />
-                </dl>
-              </section>
-
-              <FeedbackWarnings result={actionResultFor("entries")} warnings={feedback?.warnings ?? dbProfiles?.warnings ?? []} />
-              {loading === "feedback" ? (
-                <ProcessingIndicator
-                  active
-                  label={t(feedback ? "feedbackManagement.entries.refreshing" : "feedbackManagement.entries.loading")}
-                  operationKey={profileName}
-                  placement="workspace"
-                  testId="feedback-management-entries-processing"
-                  // ボタンが回っていないとき（業務プロファイルの切り替えなど）は、この表示がスピナーを出す（#819）。
-                  activityIcon={refreshOrigin === "entries" ? "none" : "spinner"}
-                />
-              ) : initialLoading ? (
-                // 最初の読み込みも業務プロファイルの切り替えと同じく、分割の上に全幅で経過時間を 1 か所だけ出し、
-                // 一覧と詳細の両方を形の Skeleton で覆う。押したボタンが無いので、この表示がスピナーを出す（#1777・#4649）。
-                <ProcessingIndicator
-                  active
-                  label={t("feedbackManagement.entries.loading")}
-                  operationKey="feedback-management-initial-load"
-                  placement="workspace"
-                  testId="feedback-management-entries-loading"
-                />
-              ) : null}
-
-              <FixedSplitPane
-                storagePrefix={FIXED_SPLIT_STORAGE_PREFIX}
-                splitId="feedback-management-entries-split"
-                minLeftPaneWidthPx={560}
-                minRightPaneWidthPx={400}
-                left={
-                  initialEntriesLoading ? (
-                    <FeedbackEntriesListSkeleton />
-                  ) : feedback?.read_failed || (loadFailed && !feedback) ? (
-                    // 読み取れなかった（理由はページの先頭）。「Select AI feedback はありません」と出さない（#4217）。
-                    <p className="p-3 text-sm text-fg-muted" data-testid="feedback-entries-load-failed">{t("common.list.loadUnavailable")}</p>
-                  ) : (
-                    <FeedbackEntriesList
-                      entries={selectAiFeedbackItems}
-                      total={feedback?.total ?? selectAiFeedbackItems.length}
-                      offset={feedback?.offset ?? entriesPaging.offset}
-                      limit={feedback?.limit || entriesPaging.pageSize}
-                      // 取り直しの間（ページ送り・削除の後など）は、ページ送りを押せない。
-                      pagingDisabled={Boolean(loading)}
-                      onPageChange={(offset) =>
-                        void refreshSelectAiFeedback(profileName, false, null, {
-                          offset,
-                          limit: feedback?.limit || entriesPaging.pageSize,
-                        })
-                      }
-                      onPageSizeChange={(limit) =>
-                        void refreshSelectAiFeedback(profileName, false, null, { offset: 0, limit })
-                      }
-                      selectedIndex={selectedSelectAiFeedback ? selectedIndex : null}
-                      onSelect={setSelectedIndex}
-                    />
-                  )
-                }
-                right={
-                  initialEntriesLoading ? (
-                    <FeedbackEntryDetailSkeleton />
-                  ) : (
-                    <FeedbackEntryDetail
-                      entry={selectedSelectAiFeedback}
-                      profileName={feedback?.profile_name || profileName}
-                      deleting={loading === "delete"}
-                      result={actionResultFor("entryDetail")}
-                      onDelete={() => void deleteSelectedFeedback()}
-                    />
-                  )
-                }
-              />
-            </section>
-          </DbObjectManagementPanelShell>
-        )}
-
-        {activeView === "vectorIndex" && (
-          <DbObjectManagementPanelShell
-            id="feedback-management-panel-vectorIndex"
-            labelledBy="feedback-management-tab-vectorIndex"
-            ariaLabel={t("feedbackManagement.workspace.vectorIndex")}
-            idPrefix="feedback-management-vector-index"
-            processing={refreshProcessing}
-          >
-            <DbObjectPanelHeader
-              title={t("feedbackManagement.index.title")}
-              description={t("feedbackManagement.index.hint")}
-              icon={DatabaseZap}
-              action={profileSelect}
-            />
-            {initialLoading ? (
-              <SettingsFormSkeleton
-                label={t("feedbackManagement.index.loading")}
-                testId="feedback-vector-index-loading"
+          <div data-fieldset-body className="grid gap-4">
+          {loadFailed && message ? (
+            loadUpdatedAt > 0 ? (
+              <DataLoadStaleNotice
+                error={message}
+                dataUpdatedAt={loadUpdatedAt}
+                onRetry={() => void load(false, "notice")}
+                retrying={loading === "load"}
               />
             ) : (
-            <>
-            <FeedbackWarnings warnings={feedback?.warnings ?? dbProfiles?.warnings ?? []} />
-            {/* 設定の欄の並びは共通の FormGrid（最大 60rem・2 列。#1891）。 */}
-            <FormGrid>
-              <SliderNumberField
-                label={t("feedbackManagement.index.threshold")}
-                min={0.1}
-                max={0.95}
-                step={0.05}
-                value={similarityThreshold}
-                onChange={(value) => setSimilarityThreshold(roundThreshold(value))}
+              <DataLoadFailure
+                error={message}
+                fallback={t("feedbackManagement.error.load")}
+                onRetry={() => void load(false, "notice")}
+                retrying={loading === "load"}
+                testId="page-data-load-failed"
               />
-              <SliderNumberField
-                label={t("feedbackManagement.index.matchLimit")}
-                min={1}
-                max={5}
-                step={1}
-                value={matchLimit}
-                onChange={(value) => setMatchLimit(Math.round(clamp(value, 1, 5)))}
-              />
-            </FormGrid>
-            <div className="flex flex-wrap gap-2">
-              <StatusBadge icon={false} variant="neutral" label={feedback?.runtime ?? dbProfiles?.runtime ?? "-"} />
-              {feedback?.index_name && <StatusBadge icon={false} variant="info" label={feedback.index_name} />}
-              {feedback?.table_name && (
-                <DbObjectName
-                  object={{
-                    owner: feedback.table_owner,
-                    name: feedback.table_name,
-                    qualified_name: feedback.table_qualified_name,
-                  }}
-                  size="xs"
-                  className="self-center"
-                  data-testid="feedback-vector-index-table-name"
+            )
+          ) : null}
+          <PageNotice
+            notice={message && !loadFailed ? { tone: "danger", message } : null}
+            action={
+              message && activeView === "entries" ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={loading === "load" && refreshOrigin === "notice"}
+                  disabled={Boolean(loading) && !(loading === "load" && refreshOrigin === "notice")}
+                  onClick={() => void load(false, "notice")} icon={RefreshCw}>
+                  <span>{t("common.retry")}</span>
+                </Button>
+              ) : undefined
+            }
+            progress={
+              noticeRefreshing ? (
+                <ProcessingIndicator
+                  active
+                  label={t("common.processing.refreshing")}
+                  operationKey="feedback-management-retry"
+                  placement="action"
+                  testId="feedback-management-retry-processing"
+                  activityIcon="none"
                 />
-              )}
-            </div>
-            <FormActionBar
-              ariaLabel={t("feedbackManagement.index.actions")}
-              testId="feedback-vector-index-actions"
-              status={<ActionResultStatus result={actionResultFor("vectorIndex")} />}
-              primaryActions={[
-                {
-                  id: "update",
-                  label: t("feedbackManagement.index.update"),
-                  icon: Save,
-                  loading: loading === "vector-index",
-                  disabled: !profileName.trim(),
-                  onClick: () => void updateVectorIndex(),
-                },
-              ]}
-            />
-            {loading === "vector-index" ? (
-              // ベクトル索引の再作成は件数に比例して数十秒かかる（messaging.md §3.7）。
-              <ProcessingIndicator
-                active
-                label={t("feedbackManagement.index.progress")}
-                operationKey="feedback-vector-index"
-                placement="action"
-                activityIcon="none"
-                testId="feedback-vector-index-processing"
-              />
-            ) : null}
-            </>
-            )}
-          </DbObjectManagementPanelShell>
-        )}
+              ) : null
+            }
+          />
 
-        {activeView === "appFeedback" && (
-          <DbObjectManagementPanelShell
-            id="feedback-management-panel-appFeedback"
-            labelledBy="feedback-management-tab-appFeedback"
-            ariaLabel={t("feedbackManagement.workspace.appFeedback")}
-            idPrefix="feedback-management-app-feedback"
-            // 読み込み中の文言と経過時間は、一覧と編集欄の両方を覆う作業領域の先頭に全幅で 1 か所だけ出す（375px の
-            // 1 ペインでも見える。#4649）。最初の読み込みは一覧と編集欄を形の Skeleton で覆い、押したボタンが無いので
-            // この表示がスピナーを出す（messaging.md §3.7）。絞り込み・ページ送りは前の一覧を出したまま示す（#535）。
-            processing={
-              initialLoading ? (
-                <ProcessingIndicator
-                  active
-                  label={t("feedbackManagement.appFeedback.loading")}
-                  operationKey="feedback-management-initial-load"
-                  placement="workspace"
-                  testId="app-feedback-list-loading"
+          <DbObjectManagementTabs
+            idPrefix="feedback-management"
+            tabs={FEEDBACK_MANAGEMENT_TABS}
+            activeView={activeView}
+            ariaLabel={t("feedbackManagement.tabs.label")}
+            onViewChange={setActiveView}
+          />
+
+          {activeView === "entries" && (
+            <DbObjectManagementPanelShell
+              id="feedback-management-panel-entries"
+              labelledBy="feedback-management-tab-entries"
+              ariaLabel={t("feedbackManagement.workspace.entries")}
+              idPrefix="feedback-management-entries"
+              processing={refreshProcessing}
+            >
+              <section className="grid min-w-0 gap-4" data-testid="feedback-management-entries-workspace">
+                <DbObjectPanelHeader
+                  title={t("feedbackManagement.entries.title")}
+                  description={t("feedbackManagement.entries.hint")}
+                  icon={MessageSquareText}
                 />
-              ) : loading === "app-feedback-load" ? (
-                <ProcessingIndicator
-                  active
-                  label={t("feedbackManagement.appFeedback.loading")}
-                  operationKey="app-feedback-load"
-                  placement="workspace"
-                  testId="app-feedback-load-processing"
+
+                {/* profile の選択（1）と実行環境の情報（2）を、広い画面では同じ行に置く。 */}
+                <section
+                  className="grid min-w-0 gap-3 rounded-md border border-border bg-surface-sunken p-3 2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] 2xl:items-end 2xl:gap-x-6"
+                  aria-label={t("feedbackManagement.entries.context")}
+                  data-testid="feedback-management-entries-toolbar"
+                >
+                  <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                    {entriesProfileSelect}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      // 隣の業務プロファイルの選択（md）と同じ高さ（#613）。
+                      size="md"
+                      className="w-full whitespace-nowrap sm:w-auto"
+                      // 押したときの取り直しだけ回す。業務プロファイルの切り替え・保存の後は下の領域の表示だけ（#819）。
+                      loading={loading === "feedback" && refreshOrigin === "entries"}
+                      disabled={
+                        !profileName.trim() ||
+                        (Boolean(loading) && !(loading === "feedback" && refreshOrigin === "entries"))
+                      }
+                      onClick={() => void refreshSelectAiFeedback(profileName, true, "entries")} icon={RefreshCw}>
+                      <span>{t("feedbackManagement.action.refresh")}</span>
+                    </Button>
+                  </div>
+
+                  <dl
+                    className="grid min-w-0 gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
+                    aria-label={t("feedbackManagement.entries.runtimeInfo")}
+                    data-testid="feedback-management-entries-runtime-info"
+                  >
+                    <div className="min-w-0 self-start">
+                      <dt className="sr-only">{t("feedbackManagement.entries.runtime")}</dt>
+                      <dd>
+                        <StatusBadge
+                          icon={false}
+                          variant={feedback?.runtime === "oracle" ? "success" : "neutral"}
+                          label={t("feedbackManagement.entries.runtimeBadge", {
+                            value: feedback?.runtime || dbProfiles?.runtime || "-",
+                          })}
+                        />
+                      </dd>
+                    </div>
+                    <TechnicalRuntimeFact
+                      label={t("feedbackManagement.entries.vectorIndex")}
+                      value={feedback?.index_name || "-"}
+                    />
+                    <TechnicalRuntimeFact
+                      label={t("feedbackManagement.entries.vectorTable")}
+                      value={feedback?.table_name || "-"}
+                      objectName={
+                        feedback?.table_name
+                          ? {
+                              owner: feedback.table_owner,
+                              name: feedback.table_name,
+                              qualified_name: feedback.table_qualified_name,
+                            }
+                          : undefined
+                      }
+                    />
+                  </dl>
+                </section>
+
+                <FeedbackWarnings result={actionResultFor("entries")} warnings={feedback?.warnings ?? dbProfiles?.warnings ?? []} />
+                {loading === "feedback" ? (
+                  <ProcessingIndicator
+                    active
+                    label={t(feedback ? "feedbackManagement.entries.refreshing" : "feedbackManagement.entries.loading")}
+                    operationKey={profileName}
+                    placement="workspace"
+                    testId="feedback-management-entries-processing"
+                    // ボタンが回っていないとき（業務プロファイルの切り替えなど）は、この表示がスピナーを出す（#819）。
+                    activityIcon={refreshOrigin === "entries" ? "none" : "spinner"}
+                  />
+                ) : initialLoading ? (
+                  // 最初の読み込みも業務プロファイルの切り替えと同じく、分割の上に全幅で経過時間を 1 か所だけ出し、
+                  // 一覧と詳細の両方を形の Skeleton で覆う。押したボタンが無いので、この表示がスピナーを出す（#1777・#4649）。
+                  <ProcessingIndicator
+                    active
+                    label={t("feedbackManagement.entries.loading")}
+                    operationKey="feedback-management-initial-load"
+                    placement="workspace"
+                    testId="feedback-management-entries-loading"
+                  />
+                ) : null}
+
+                <FixedSplitPane
+                  storagePrefix={FIXED_SPLIT_STORAGE_PREFIX}
+                  splitId="feedback-management-entries-split"
+                  minLeftPaneWidthPx={560}
+                  minRightPaneWidthPx={400}
+                  left={
+                    initialEntriesLoading ? (
+                      <FeedbackEntriesListSkeleton />
+                    ) : feedback?.read_failed || (loadFailed && !feedback) ? (
+                      // 読み取れなかった（理由はページの先頭）。「Select AI feedback はありません」と出さない（#4217）。
+                      <p className="p-3 text-sm text-fg-muted" data-testid="feedback-entries-load-failed">{t("common.list.loadUnavailable")}</p>
+                    ) : (
+                      <FeedbackEntriesList
+                        entries={selectAiFeedbackItems}
+                        total={feedback?.total ?? selectAiFeedbackItems.length}
+                        offset={feedback?.offset ?? entriesPaging.offset}
+                        limit={feedback?.limit || entriesPaging.pageSize}
+                        // 取り直しの間（ページ送り・削除の後など）は、ページ送りを押せない。
+                        pagingDisabled={Boolean(loading)}
+                        onPageChange={(offset) =>
+                          void refreshSelectAiFeedback(profileName, false, null, {
+                            offset,
+                            limit: feedback?.limit || entriesPaging.pageSize,
+                          })
+                        }
+                        onPageSizeChange={(limit) =>
+                          void refreshSelectAiFeedback(profileName, false, null, { offset: 0, limit })
+                        }
+                        selectedIndex={selectedSelectAiFeedback ? selectedIndex : null}
+                        onSelect={setSelectedIndex}
+                      />
+                    )
+                  }
+                  right={
+                    initialEntriesLoading ? (
+                      <FeedbackEntryDetailSkeleton />
+                    ) : (
+                      <FeedbackEntryDetail
+                        entry={selectedSelectAiFeedback}
+                        profileName={feedback?.profile_name || profileName}
+                        deleting={loading === "delete"}
+                        result={actionResultFor("entryDetail")}
+                        onDelete={() => void deleteSelectedFeedback()}
+                      />
+                    )
+                  }
+                />
+              </section>
+            </DbObjectManagementPanelShell>
+          )}
+
+          {activeView === "vectorIndex" && (
+            <DbObjectManagementPanelShell
+              id="feedback-management-panel-vectorIndex"
+              labelledBy="feedback-management-tab-vectorIndex"
+              ariaLabel={t("feedbackManagement.workspace.vectorIndex")}
+              idPrefix="feedback-management-vector-index"
+              processing={refreshProcessing}
+            >
+              <DbObjectPanelHeader
+                title={t("feedbackManagement.index.title")}
+                description={t("feedbackManagement.index.hint")}
+                icon={DatabaseZap}
+                action={profileSelect}
+              />
+              {initialLoading ? (
+                <SettingsFormSkeleton
+                  label={t("feedbackManagement.index.loading")}
+                  testId="feedback-vector-index-loading"
                 />
               ) : (
-                refreshProcessing
-              )
-            }
-            // 一覧と詳細の列がそれぞれ枠を持つので、外側の枠を付けない（#2281・#2283）。
-            framed={false}
-          >
-            {/* フィードバック履歴の全幅の一覧 → 全幅の管理者レビュー（共有 ListDetailLayout の single。#5071）。
-                一覧 → 詳細 → 「一覧へ戻る」をすべての幅で同じにする。 */}
-            <ListDetailLayout
-              id={APP_FEEDBACK_LIST_DETAIL_ID}
-              layout="single"
-              listVariant="table"
-              listLabel={t("feedbackManagement.appFeedback.historyList")}
-              detailLabel={t("feedbackManagement.appFeedback.detailLabel")}
-              storagePrefix={LIST_DETAIL_STORAGE_PREFIX}
-              listHeader={
-                <div className="grid gap-3" data-testid="feedback-history-pane">
-                  <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
-                    <MessageSquareText size={16} aria-hidden="true" />
-                    {t("feedbackManagement.appFeedback.historyList")}
-                  </h2>
-                  {/* 一覧の絞り込みは条件を変えたらすぐ適用する（検索語は SearchField の debounce・IME 対応。
-                      「絞り込み」ボタンを置かない。#535）。検索・絞り込み・件数は共通の ListToolbar（#1891）。
-                      絞り込みは「絞り込み（N）」のシート（#1933）。 */}
-                  <ListToolbar
-                    testId="feedback-app-filters"
-                    count={
-                      initialLoading
-                        ? undefined
-                        : {
-                            total: feedbackUnfilteredTotal,
-                            matched: appFeedbackFiltersActive ? feedbackTotal : undefined,
-                            labels: listCountLabels(),
-                            testId: "app-feedback-list-count",
-                          }
-                    }
-                    search={
-                      <DbManagementSearchField
-                        label={t("feedbackManagement.appFeedback.search")}
-                        placeholder={t("feedbackManagement.appFeedback.searchPlaceholder")}
-                        value={feedbackSearch}
-                        onChange={(value) => {
-                          setFeedbackSearch(value);
-                          applyAppFeedbackFilters({ query: value });
-                        }}
-                      />
-                    }
-                    filters={
-                      <>
-                        <FilterSelect<AppFeedbackFilter>
-                          id="app-feedback-rating-filter"
-                          label={t("feedbackManagement.appFeedback.filter")}
-                          value={feedbackFilter}
-                          options={[
-                            { value: "all", label: t("feedbackManagement.appFeedback.filterAll") },
-                            { value: "good", label: t("nl2sql.feedback.good") },
-                            { value: "bad", label: t("nl2sql.feedback.bad") },
-                            { value: "unrated", label: t("feedbackManagement.appFeedback.unrated") },
-                          ]}
-                          onValueChange={(rating) => applyAppFeedbackFilters({ rating })}
-                        />
-                        <FilterSelect
-                          id="app-feedback-profile-filter"
-                          // 選択肢はデータから来るので検索して選ぶ（#5266）。
-                          searchable
-                          searchLabels={searchableSelectLabels()}
-                          label={t("feedbackManagement.appFeedback.profileFilter")}
-                          value={appProfileFilter}
-                          options={[
-                            { value: "", label: t("feedbackManagement.appFeedback.profileAll") },
-                            ...appProfiles
-                              .filter((profile) => !profile.archived)
-                              .map((profile) => ({ value: profile.id, label: profileDisplayLabel(profile) })),
-                          ]}
-                          onValueChange={(profileId) => applyAppFeedbackFilters({ profileId })}
-                          // 業務プロファイル（対象の選択）は lg（#1891 の幅の段）。
-                          width="lg"
-                        />
-                      </>
-                    }
-                    activeFilterCount={
-                      (isFilterActive(feedbackFilter, "all") ? 1 : 0) + (isFilterActive(appProfileFilter, "") ? 1 : 0)
-                    }
-                    searchActive={Boolean(feedbackSearch.trim())}
-                    onClearFilters={() => {
-                      setFeedbackSearch("");
-                      applyAppFeedbackFilters({ query: "", rating: "all", profileId: "" });
+              <>
+              <FeedbackWarnings warnings={feedback?.warnings ?? dbProfiles?.warnings ?? []} />
+              {/* 設定の欄の並びは共通の FormGrid（最大 60rem・2 列。#1891）。 */}
+              <FormGrid>
+                <SliderNumberField
+                  label={t("feedbackManagement.index.threshold")}
+                  min={0.1}
+                  max={0.95}
+                  step={0.05}
+                  value={similarityThreshold}
+                  onChange={(value) => setSimilarityThreshold(roundThreshold(value))}
+                />
+                <SliderNumberField
+                  label={t("feedbackManagement.index.matchLimit")}
+                  min={1}
+                  max={5}
+                  step={1}
+                  value={matchLimit}
+                  onChange={(value) => setMatchLimit(Math.round(clamp(value, 1, 5)))}
+                />
+              </FormGrid>
+              <div className="flex flex-wrap gap-2">
+                <StatusBadge icon={false} variant="neutral" label={feedback?.runtime ?? dbProfiles?.runtime ?? "-"} />
+                {feedback?.index_name && <StatusBadge icon={false} variant="info" label={feedback.index_name} />}
+                {feedback?.table_name && (
+                  <DbObjectName
+                    object={{
+                      owner: feedback.table_owner,
+                      name: feedback.table_name,
+                      qualified_name: feedback.table_qualified_name,
                     }}
-                    filtersLayout="sheet"
-                    labels={listToolbarLabels()}
+                    size="xs"
+                    className="self-center"
+                    data-testid="feedback-vector-index-table-name"
                   />
-                  <ActionResultBanner result={actionResultFor("appFeedbackList")} />
-                </div>
-              }
-              list={
-                <fieldset
-                  disabled={loading === "app-feedback-load"}
-                  aria-busy={loading === "app-feedback-load"}
-                  className="m-0 flex min-h-0 min-w-0 flex-col border-0 p-0"
-                >
-                  {initialLoading ? (
-                    // 最初の読み込みは一覧の領域を一覧の形の Skeleton で覆う（文言と経過時間は作業領域の先頭）。
-                    <div className="p-3">
-                      <HistoryRowListSkeleton testId="app-feedback-list-skeleton" />
-                    </div>
-                  ) : appFeedbackItems.length > 0 ? (
-                    <FeedbackHistoryList
-                      items={appFeedbackItems}
-                      selectedId={selectedFeedbackId}
-                      onSelect={(id) => void selectReview(id)}
-                    />
-                  ) : loadFailed ? (
-                    <p className="p-3 text-sm text-fg-muted" data-testid="app-feedback-load-failed">{t("common.list.loadUnavailable")}</p>
-                  ) : (
-                    <div className="p-3">
-                      {appFeedbackFiltersActive ? (
-                        <EmptyState
-                          title={t("feedbackManagement.appFeedback.noMatchesTitle")}
-                          hint={t("feedbackManagement.appFeedback.noMatchesHint")}
-                        />
-                      ) : (
-                        <EmptyState
-                          title={t("feedbackManagement.appFeedback.emptyTitle")}
-                          hint={t("feedbackManagement.appFeedback.emptyHint")}
-                        />
-                      )}
-                    </div>
-                  )}
-                </fieldset>
-              }
-              listFooter={
-                initialLoading ? undefined : (
-                  <OffsetPagination
-                    offset={feedbackPaging.offset}
-                    limit={feedbackPaging.pageSize}
-                    total={feedbackTotal}
-                    count={history.length}
-                    onPageChange={(_page, offset) => void goToAppFeedbackPage(offset)}
-                    onPageSizeChange={(limit) => void changeAppFeedbackPageSize(limit)}
-                    disabled={loading === "app-feedback-load"}
-                    labels={paginationLabels()}
-                    ariaLabel={t("feedbackManagement.appFeedback.pagination.label")}
-                    testId="app-feedback-pagination"
+                )}
+              </div>
+              <FormActionBar
+                ariaLabel={t("feedbackManagement.index.actions")}
+                testId="feedback-vector-index-actions"
+                status={<ActionResultStatus result={actionResultFor("vectorIndex")} />}
+                primaryActions={[
+                  {
+                    id: "update",
+                    label: t("feedbackManagement.index.update"),
+                    icon: Save,
+                    loading: loading === "vector-index",
+                    disabled: !profileName.trim(),
+                    onClick: () => void updateVectorIndex(),
+                  },
+                ]}
+              />
+              {loading === "vector-index" ? (
+                // ベクトル索引の再作成は件数に比例して数十秒かかる（messaging.md §3.7）。
+                <ProcessingIndicator
+                  active
+                  label={t("feedbackManagement.index.progress")}
+                  operationKey="feedback-vector-index"
+                  placement="action"
+                  activityIcon="none"
+                  testId="feedback-vector-index-processing"
+                />
+              ) : null}
+              </>
+              )}
+            </DbObjectManagementPanelShell>
+          )}
+
+          {activeView === "appFeedback" && (
+            <DbObjectManagementPanelShell
+              id="feedback-management-panel-appFeedback"
+              labelledBy="feedback-management-tab-appFeedback"
+              ariaLabel={t("feedbackManagement.workspace.appFeedback")}
+              idPrefix="feedback-management-app-feedback"
+              // 読み込み中の文言と経過時間は、一覧と編集欄の両方を覆う作業領域の先頭に全幅で 1 か所だけ出す（375px の
+              // 1 ペインでも見える。#4649）。最初の読み込みは一覧と編集欄を形の Skeleton で覆い、押したボタンが無いので
+              // この表示がスピナーを出す（messaging.md §3.7）。絞り込み・ページ送りは前の一覧を出したまま示す（#535）。
+              processing={
+                initialLoading ? (
+                  <ProcessingIndicator
+                    active
+                    label={t("feedbackManagement.appFeedback.loading")}
+                    operationKey="feedback-management-initial-load"
+                    placement="workspace"
+                    testId="app-feedback-list-loading"
                   />
+                ) : loading === "app-feedback-load" ? (
+                  <ProcessingIndicator
+                    active
+                    label={t("feedbackManagement.appFeedback.loading")}
+                    operationKey="app-feedback-load"
+                    placement="workspace"
+                    testId="app-feedback-load-processing"
+                  />
+                ) : (
+                  refreshProcessing
                 )
               }
-              hasSelection={Boolean(selectedFeedbackId)}
-              detail={
-                <section className="grid min-w-0 content-start gap-4" data-testid="app-feedback-editor-pane">
-                  <DbObjectPanelHeader
-                    title={t("feedbackManagement.appFeedback.title")}
-                    description={t("feedbackManagement.appFeedback.hint")}
-                    icon={MessageSquareText}
-                  />
-                  {/* 一覧の読み込み中は編集欄も無効にする（読み込みの後に対象の履歴が変わることがあるため）。 */}
+              // 一覧と詳細の列がそれぞれ枠を持つので、外側の枠を付けない（#2281・#2283）。
+              framed={false}
+            >
+              {/* フィードバック履歴の全幅の一覧 → 全幅の管理者レビュー（共有 ListDetailLayout の single。#5071）。
+                  一覧 → 詳細 → 「一覧へ戻る」をすべての幅で同じにする。 */}
+              <ListDetailLayout
+                id={APP_FEEDBACK_LIST_DETAIL_ID}
+                layout="single"
+                listVariant="table"
+                listLabel={t("feedbackManagement.appFeedback.historyList")}
+                detailLabel={t("feedbackManagement.appFeedback.detailLabel")}
+                storagePrefix={LIST_DETAIL_STORAGE_PREFIX}
+                listHeader={
+                  <div className="grid gap-3" data-testid="feedback-history-pane">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
+                      <MessageSquareText size={16} aria-hidden="true" />
+                      {t("feedbackManagement.appFeedback.historyList")}
+                    </h2>
+                    {/* 一覧の絞り込みは条件を変えたらすぐ適用する（検索語は SearchField の debounce・IME 対応。
+                        「絞り込み」ボタンを置かない。#535）。検索・絞り込み・件数は共通の ListToolbar（#1891）。
+                        絞り込みは「絞り込み（N）」のシート（#1933）。 */}
+                    <ListToolbar
+                      testId="feedback-app-filters"
+                      count={
+                        initialLoading
+                          ? undefined
+                          : {
+                              total: feedbackUnfilteredTotal,
+                              matched: appFeedbackFiltersActive ? feedbackTotal : undefined,
+                              labels: listCountLabels(),
+                              testId: "app-feedback-list-count",
+                            }
+                      }
+                      search={
+                        <DbManagementSearchField
+                          label={t("feedbackManagement.appFeedback.search")}
+                          placeholder={t("feedbackManagement.appFeedback.searchPlaceholder")}
+                          value={feedbackSearch}
+                          onChange={(value) => {
+                            setFeedbackSearch(value);
+                            applyAppFeedbackFilters({ query: value });
+                          }}
+                        />
+                      }
+                      filters={
+                        <>
+                          <FilterSelect<AppFeedbackFilter>
+                            id="app-feedback-rating-filter"
+                            label={t("feedbackManagement.appFeedback.filter")}
+                            value={feedbackFilter}
+                            options={[
+                              { value: "all", label: t("feedbackManagement.appFeedback.filterAll") },
+                              { value: "good", label: t("nl2sql.feedback.good") },
+                              { value: "bad", label: t("nl2sql.feedback.bad") },
+                              { value: "unrated", label: t("feedbackManagement.appFeedback.unrated") },
+                            ]}
+                            onValueChange={(rating) => applyAppFeedbackFilters({ rating })}
+                          />
+                          <FilterSelect
+                            id="app-feedback-profile-filter"
+                            // 選択肢はデータから来るので検索して選ぶ（#5266）。
+                            searchable
+                            searchLabels={searchableSelectLabels()}
+                            label={t("feedbackManagement.appFeedback.profileFilter")}
+                            value={appProfileFilter}
+                            options={[
+                              { value: "", label: t("feedbackManagement.appFeedback.profileAll") },
+                              ...appProfiles
+                                .filter((profile) => !profile.archived)
+                                .map((profile) => ({ value: profile.id, label: profileDisplayLabel(profile) })),
+                            ]}
+                            onValueChange={(profileId) => applyAppFeedbackFilters({ profileId })}
+                            // 業務プロファイル（対象の選択）は lg（#1891 の幅の段）。
+                            width="lg"
+                          />
+                        </>
+                      }
+                      activeFilterCount={
+                        (isFilterActive(feedbackFilter, "all") ? 1 : 0) + (isFilterActive(appProfileFilter, "") ? 1 : 0)
+                      }
+                      searchActive={Boolean(feedbackSearch.trim())}
+                      onClearFilters={() => {
+                        setFeedbackSearch("");
+                        applyAppFeedbackFilters({ query: "", rating: "all", profileId: "" });
+                      }}
+                      filtersLayout="sheet"
+                      labels={listToolbarLabels()}
+                    />
+                    <ActionResultBanner result={actionResultFor("appFeedbackList")} />
+                  </div>
+                }
+                list={
                   <fieldset
                     disabled={loading === "app-feedback-load"}
-                    className="m-0 grid min-w-0 content-start gap-4 border-0 p-0"
+                    aria-busy={loading === "app-feedback-load"}
+                    className="m-0 flex min-h-0 min-w-0 flex-col border-0 p-0"
                   >
-                  {initialLoading ? (
-                    <AppFeedbackEditorSkeleton />
-                  ) : selectedAppFeedback ? (
-                    <>
-                  {/* 欄の並びは共通の FormGrid（1 列。最大 60rem。#1891）。確定の行（FormActionBar）はその外。 */}
-                  <FormGrid columns={1}>
-                  <section className="rounded-md border border-border bg-surface p-3">
-                    <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.history")}</p>
-                    <QuestionText
-                      value={selectedAppFeedback.question}
-                      variant="detail"
-                      maxLines={3}
-                      expandable
-                      className="mt-1"
-                      testId="app-feedback-selected-question"
-                    />
-                  </section>
-                  <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-                    <div className="rounded-md border border-border bg-surface p-3">
-                      <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.profile")}</p>
-                      <p className="mt-1 break-words text-sm font-semibold text-fg">
-                        {profileRecordDisplayLabel(selectedAppFeedback)}
-                      </p>
-                    </div>
-                    <div className="rounded-md border border-border bg-surface p-3">
-                      <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.createdAt")}</p>
-                      <p className="mt-1 text-sm font-semibold text-fg">{formatDateTime(selectedAppFeedback.feedback_updated_at || selectedAppFeedback.created_at)}</p>
-                      {/* 実行エンジンと処理時間（一覧の行には出さない。#2283）。 */}
-                      <p className="mt-1 text-xs text-fg-muted" data-testid="app-feedback-selected-engine">
-                        {engineLabel(selectedAppFeedback.engine)} · {formatElapsed(selectedAppFeedback.elapsed_ms)}
-                      </p>
-                      {selectedAppFeedback.training_status && (
-                        <div className="mt-2"><StatusBadge variant="info" label={t(`qcm.candidates.status.${selectedAppFeedback.training_status}`)} /></div>
+                    <div data-fieldset-body className="flex min-h-0 min-w-0 flex-1 flex-col">
+                      {initialLoading ? (
+                        // 最初の読み込みは一覧の領域を一覧の形の Skeleton で覆う（文言と経過時間は作業領域の先頭）。
+                        <div className="p-3">
+                          <HistoryRowListSkeleton testId="app-feedback-list-skeleton" />
+                        </div>
+                      ) : appFeedbackItems.length > 0 ? (
+                        <FeedbackHistoryList
+                          items={appFeedbackItems}
+                          selectedId={selectedFeedbackId}
+                          onSelect={(id) => void selectReview(id)}
+                        />
+                      ) : loadFailed ? (
+                        <p className="p-3 text-sm text-fg-muted" data-testid="app-feedback-load-failed">{t("common.list.loadUnavailable")}</p>
+                      ) : (
+                        <div className="p-3">
+                          {appFeedbackFiltersActive ? (
+                            <EmptyState
+                              title={t("feedbackManagement.appFeedback.noMatchesTitle")}
+                              hint={t("feedbackManagement.appFeedback.noMatchesHint")}
+                            />
+                          ) : (
+                            <EmptyState
+                              title={t("feedbackManagement.appFeedback.emptyTitle")}
+                              hint={t("feedbackManagement.appFeedback.emptyHint")}
+                            />
+                          )}
+                        </div>
                       )}
                     </div>
-                  </div>
-                  <TextareaField
-                    id="app-feedback-generated-sql"
-                    label={t("feedbackManagement.appFeedback.generatedSql")}
-                    surface="code"
-                    width="full"
-                    value={selectedAppFeedback.executable_sql || selectedAppFeedback.generated_sql}
-                    readOnly
-                    rows={5}
-                    textareaClassName="min-w-0 max-w-full"
-                  />
-                  <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-                    <div className="rounded-md border border-border bg-surface p-3">
-                      <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.userRating")}</p>
-                      <div className="mt-2">
-                        <StatusBadge
-                          variant={selectedAppFeedback.feedback_rating ? "success" : "neutral"}
-                          label={feedbackRatingLabel(selectedAppFeedback.feedback_rating)}
+                  </fieldset>
+                }
+                listFooter={
+                  initialLoading ? undefined : (
+                    <OffsetPagination
+                      offset={feedbackPaging.offset}
+                      limit={feedbackPaging.pageSize}
+                      total={feedbackTotal}
+                      count={history.length}
+                      onPageChange={(_page, offset) => void goToAppFeedbackPage(offset)}
+                      onPageSizeChange={(limit) => void changeAppFeedbackPageSize(limit)}
+                      disabled={loading === "app-feedback-load"}
+                      labels={paginationLabels()}
+                      ariaLabel={t("feedbackManagement.appFeedback.pagination.label")}
+                      testId="app-feedback-pagination"
+                    />
+                  )
+                }
+                hasSelection={Boolean(selectedFeedbackId)}
+                detail={
+                  <section className="grid min-w-0 content-start gap-4" data-testid="app-feedback-editor-pane">
+                    <DbObjectPanelHeader
+                      title={t("feedbackManagement.appFeedback.title")}
+                      description={t("feedbackManagement.appFeedback.hint")}
+                      icon={MessageSquareText}
+                    />
+                    {/* 一覧の読み込み中は編集欄も無効にする（読み込みの後に対象の履歴が変わることがあるため）。 */}
+                    <fieldset
+                      disabled={loading === "app-feedback-load"}
+                      className="m-0 min-w-0 border-0 p-0"
+                    >
+                      <div data-fieldset-body className="grid content-start gap-4">
+                      {initialLoading ? (
+                        <AppFeedbackEditorSkeleton />
+                      ) : selectedAppFeedback ? (
+                        <>
+                      {/* 欄の並びは共通の FormGrid（1 列。最大 60rem。#1891）。確定の行（FormActionBar）はその外。 */}
+                      <FormGrid columns={1}>
+                      <section className="rounded-md border border-border bg-surface p-3">
+                        <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.history")}</p>
+                        <QuestionText
+                          value={selectedAppFeedback.question}
+                          variant="detail"
+                          maxLines={3}
+                          expandable
+                          className="mt-1"
+                          testId="app-feedback-selected-question"
                         />
+                      </section>
+                      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                        <div className="rounded-md border border-border bg-surface p-3">
+                          <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.profile")}</p>
+                          <p className="mt-1 break-words text-sm font-semibold text-fg">
+                            {profileRecordDisplayLabel(selectedAppFeedback)}
+                          </p>
+                        </div>
+                        <div className="rounded-md border border-border bg-surface p-3">
+                          <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.createdAt")}</p>
+                          <p className="mt-1 text-sm font-semibold text-fg">{formatDateTime(selectedAppFeedback.feedback_updated_at || selectedAppFeedback.created_at)}</p>
+                          {/* 実行エンジンと処理時間（一覧の行には出さない。#2283）。 */}
+                          <p className="mt-1 text-xs text-fg-muted" data-testid="app-feedback-selected-engine">
+                            {engineLabel(selectedAppFeedback.engine)} · {formatElapsed(selectedAppFeedback.elapsed_ms)}
+                          </p>
+                          {selectedAppFeedback.training_status && (
+                            <div className="mt-2"><StatusBadge variant="info" label={t(`qcm.candidates.status.${selectedAppFeedback.training_status}`)} /></div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                    <div className="rounded-md border border-border bg-surface p-3">
-                      <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.adminRatingStatus")}</p>
-                      <div className="mt-2">
-                        <StatusBadge
-                          variant={selectedAppFeedback.admin_feedback_rating === "good" ? "success" : "neutral"}
-                          label={feedbackRatingLabel(selectedAppFeedback.admin_feedback_rating)}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <TextareaField
-                    id="app-feedback-user-content"
-                    label={t("feedbackManagement.appFeedback.userFeedbackContent")}
-                    width="full"
-                    value={selectedAppFeedback.feedback_comment}
-                    readOnly
-                    rows={3}
-                    textareaClassName="min-w-0 max-w-full"
-                    placeholder={t("feedbackManagement.appFeedback.userFeedbackEmpty")}
-                  />
-                  <SelectField<FeedbackRating>
-                    id="app-feedback-admin-rating"
-                    label={t("feedbackManagement.appFeedback.adminRating")}
-                    value={adminFeedbackRating}
-                    options={[
-                      { value: "good", label: t("nl2sql.feedback.good") },
-                      { value: "bad", label: t("nl2sql.feedback.bad") },
-                    ]}
-                    onValueChange={(rating) => {
-                      setAdminFeedbackRating(rating);
-                      setReviewErrors((current) => ({ ...current, adminContent: undefined }));
-                    }}
-                    // 「合っている / 違う」の短い選択（#1891 の幅の段）。
-                    width="sm"
-                  />
-                  <div className="grid min-w-0 gap-1 text-sm font-medium text-fg">
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                      {/* 管理者評価が「違う」のときだけ必須（saveAppFeedback のガード）。 */}
-                      <FieldLabel
-                        htmlFor="app-feedback-admin-content"
-                        label={t("feedbackManagement.appFeedback.adminFeedbackContent")}
-                        required={adminFeedbackContentRequired}
+                      <TextareaField
+                        id="app-feedback-generated-sql"
+                        label={t("feedbackManagement.appFeedback.generatedSql")}
+                        surface="code"
+                        width="full"
+                        value={selectedAppFeedback.executable_sql || selectedAppFeedback.generated_sql}
+                        readOnly
+                        rows={5}
+                        textareaClassName="min-w-0 max-w-full"
                       />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={!selectedAppFeedback.feedback_comment.trim()}
-                        onClick={() => setAdminFeedbackContent(selectedAppFeedback.feedback_comment)} icon={Copy}>
-                        <span>{t("feedbackManagement.appFeedback.copyUserContent")}</span>
-                      </Button>
-                    </div>
-                    {/* oxlint-disable-next-line design-system/restricted-syntax -- ラベルの行に「利用者コメントを反映」ボタンを並べるため、ラベルと入力を分けて置く（TextareaField のラベルには要素を並べられない） */}
-                    <textarea
-                      ref={adminFeedbackContentRef}
-                      id="app-feedback-admin-content"
-                      aria-label={t("feedbackManagement.appFeedback.adminFeedbackContent")}
-                      aria-required={adminFeedbackContentRequired}
-                      aria-invalid={reviewErrors.adminContent ? "true" : undefined}
-                      aria-describedby={reviewErrors.adminContent ? "app-feedback-admin-content-error" : undefined}
-                      value={adminFeedbackContent}
-                      onChange={(event) => {
-                        setAdminFeedbackContent(event.currentTarget.value);
-                        setReviewErrors((current) => ({ ...current, adminContent: undefined }));
-                      }}
-                      required={adminFeedbackContentRequired}
-                      rows={4}
-                      className={`min-h-28 w-full min-w-0 max-w-full rounded-md border bg-surface px-3 py-2 text-sm leading-6 focus:border-focus-ring ${
+                      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                        <div className="rounded-md border border-border bg-surface p-3">
+                          <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.userRating")}</p>
+                          <div className="mt-2">
+                            <StatusBadge
+                              variant={selectedAppFeedback.feedback_rating ? "success" : "neutral"}
+                              label={feedbackRatingLabel(selectedAppFeedback.feedback_rating)}
+                            />
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-border bg-surface p-3">
+                          <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.adminRatingStatus")}</p>
+                          <div className="mt-2">
+                            <StatusBadge
+                              variant={selectedAppFeedback.admin_feedback_rating === "good" ? "success" : "neutral"}
+                              label={feedbackRatingLabel(selectedAppFeedback.admin_feedback_rating)}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <TextareaField
+                        id="app-feedback-user-content"
+                        label={t("feedbackManagement.appFeedback.userFeedbackContent")}
+                        width="full"
+                        value={selectedAppFeedback.feedback_comment}
+                        readOnly
+                        rows={3}
+                        textareaClassName="min-w-0 max-w-full"
+                        placeholder={t("feedbackManagement.appFeedback.userFeedbackEmpty")}
+                      />
+                      <SelectField<FeedbackRating>
+                        id="app-feedback-admin-rating"
+                        label={t("feedbackManagement.appFeedback.adminRating")}
+                        value={adminFeedbackRating}
+                        options={[
+                          { value: "good", label: t("nl2sql.feedback.good") },
+                          { value: "bad", label: t("nl2sql.feedback.bad") },
+                        ]}
+                        onValueChange={(rating) => {
+                          setAdminFeedbackRating(rating);
+                          setReviewErrors((current) => ({ ...current, adminContent: undefined }));
+                        }}
+                        // 「合っている / 違う」の短い選択（#1891 の幅の段）。
+                        width="sm"
+                      />
+                      <div className="grid min-w-0 gap-1 text-sm font-medium text-fg">
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                          {/* 管理者評価が「違う」のときだけ必須（saveAppFeedback のガード）。 */}
+                          <FieldLabel
+                            htmlFor="app-feedback-admin-content"
+                            label={t("feedbackManagement.appFeedback.adminFeedbackContent")}
+                            required={adminFeedbackContentRequired}
+                          />
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={!selectedAppFeedback.feedback_comment.trim()}
+                            onClick={() => setAdminFeedbackContent(selectedAppFeedback.feedback_comment)} icon={Copy}>
+                            <span>{t("feedbackManagement.appFeedback.copyUserContent")}</span>
+                          </Button>
+                        </div>
+                        {/* oxlint-disable-next-line design-system/restricted-syntax -- ラベルの行に「利用者コメントを反映」ボタンを並べるため、ラベルと入力を分けて置く（TextareaField のラベルには要素を並べられない） */}
+                        <textarea
+                          ref={adminFeedbackContentRef}
+                          id="app-feedback-admin-content"
+                          aria-label={t("feedbackManagement.appFeedback.adminFeedbackContent")}
+                          aria-required={adminFeedbackContentRequired}
+                          aria-invalid={reviewErrors.adminContent ? "true" : undefined}
+                          aria-describedby={reviewErrors.adminContent ? "app-feedback-admin-content-error" : undefined}
+                          value={adminFeedbackContent}
+                          onChange={(event) => {
+                            setAdminFeedbackContent(event.currentTarget.value);
+                            setReviewErrors((current) => ({ ...current, adminContent: undefined }));
+                          }}
+                          required={adminFeedbackContentRequired}
+                          rows={4}
+                          className={`min-h-28 w-full min-w-0 max-w-full rounded-md border bg-surface px-3 py-2 text-sm leading-6 focus:border-focus-ring ${
                         reviewErrors.adminContent ? "border-danger-fg" : "border-border-control"
                       }`}
-                      placeholder={t("feedbackManagement.appFeedback.adminFeedbackPlaceholder")}
-                    />
-                    <FieldError id="app-feedback-admin-content-error" message={reviewErrors.adminContent} />
-                  </div>
-                  <label className="flex min-h-11 min-w-0 items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-fg">
-                    <input
-                      type="checkbox"
-                      checked={registerSelectAiFeedback}
-                      onChange={(event) => setRegisterSelectAiFeedback(event.currentTarget.checked)}
-                      aria-describedby="app-feedback-register-select-ai-hint"
-                      className="h-4 w-4 shrink-0 accent-accent-emphasis"
-                    />
-                    <span className="grid min-w-0 gap-0.5">
-                      <span>{t("feedbackManagement.appFeedback.registerSelectAi")}</span>
-                      {/* 登録先を明示する（「Select AI feedback」タブの profile の選択とは関係しない。#968）。 */}
-                      <span
-                        id="app-feedback-register-select-ai-hint"
-                        className="text-xs font-normal leading-5 text-fg-muted"
-                      >
-                        {t("feedbackManagement.appFeedback.registerSelectAiHint")}
-                      </span>
-                    </span>
-                  </label>
-                  {registerSelectAiFeedback && (
-                    // Select AI feedback に登録するときは response SQL が必須（saveAppFeedback のガード）。
-                    <TextareaField
-                      id="app-feedback-select-ai-response"
-                      label={t("feedbackManagement.appFeedback.selectAiResponse")}
-                      required
-                      error={reviewErrors.selectAiResponse}
-                      surface="code"
-                      width="full"
-                      value={selectAiResponse}
-                      onChange={(event) => {
-                        setSelectAiResponse(event.currentTarget.value);
-                        setReviewErrors((current) => ({ ...current, selectAiResponse: undefined }));
-                      }}
-                      rows={5}
-                      textareaClassName="min-w-0 max-w-full"
-                      placeholder={t("feedbackManagement.appFeedback.selectAiResponsePlaceholder")}
-                    />
-                  )}
-                  </FormGrid>
-                  <FormActionBar
-                    ariaLabel={t("feedbackManagement.appFeedback.actions")}
-                    testId="feedback-app-actions"
-                    status={<ActionResultStatus result={actionResultFor("appFeedback")} />}
-                    primaryActions={[
-                      {
-                        id: "save",
-                        label: t("feedbackManagement.appFeedback.save"),
-                        icon: Save,
-                        loading: loading === "app-feedback",
-                        disabled: loading === "app-feedback",
-                        onClick: () => void saveAppFeedback(),
-                      },
-                    ]}
-                    secondaryActions={
-                      selectedAppFeedback.admin_feedback_rating === "good"
-                        ? [
-                            {
-                              id: "open-candidate",
-                              label: t("feedbackManagement.appFeedback.openCandidate"),
-                              icon: Link2,
-                              // FormActionBar の href は `<a>` のまま描く（router を通らない）ため、配信の前置きを付ける（#1316）。
-                              href: appPath(`${APP_ROUTES.questionClassifierModels}?tab=candidates&history_id=${encodeURIComponent(selectedAppFeedback.id)}`),
-                            },
-                          ]
-                        : []
-                    }
-                    dangerActions={[
-                      {
-                        id: "clear",
-                        label: t("feedbackManagement.appFeedback.clear"),
-                        icon: Trash2,
-                        loading: loading === "app-feedback-clear",
-                        onClick: () => void clearAppFeedback(),
-                      },
-                    ]}
+                          placeholder={t("feedbackManagement.appFeedback.adminFeedbackPlaceholder")}
+                        />
+                        <FieldError id="app-feedback-admin-content-error" message={reviewErrors.adminContent} />
+                      </div>
+                      <label className="flex min-h-11 min-w-0 items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-fg">
+                        <input
+                          type="checkbox"
+                          checked={registerSelectAiFeedback}
+                          onChange={(event) => setRegisterSelectAiFeedback(event.currentTarget.checked)}
+                          aria-describedby="app-feedback-register-select-ai-hint"
+                          className="h-4 w-4 shrink-0 accent-accent-emphasis"
+                        />
+                        <span className="grid min-w-0 gap-0.5">
+                          <span>{t("feedbackManagement.appFeedback.registerSelectAi")}</span>
+                          {/* 登録先を明示する（「Select AI feedback」タブの profile の選択とは関係しない。#968）。 */}
+                          <span
+                            id="app-feedback-register-select-ai-hint"
+                            className="text-xs font-normal leading-5 text-fg-muted"
+                          >
+                            {t("feedbackManagement.appFeedback.registerSelectAiHint")}
+                          </span>
+                        </span>
+                      </label>
+                      {registerSelectAiFeedback && (
+                        // Select AI feedback に登録するときは response SQL が必須（saveAppFeedback のガード）。
+                        <TextareaField
+                          id="app-feedback-select-ai-response"
+                          label={t("feedbackManagement.appFeedback.selectAiResponse")}
+                          required
+                          error={reviewErrors.selectAiResponse}
+                          surface="code"
+                          width="full"
+                          value={selectAiResponse}
+                          onChange={(event) => {
+                            setSelectAiResponse(event.currentTarget.value);
+                            setReviewErrors((current) => ({ ...current, selectAiResponse: undefined }));
+                          }}
+                          rows={5}
+                          textareaClassName="min-w-0 max-w-full"
+                          placeholder={t("feedbackManagement.appFeedback.selectAiResponsePlaceholder")}
+                        />
+                      )}
+                      </FormGrid>
+                      <FormActionBar
+                        ariaLabel={t("feedbackManagement.appFeedback.actions")}
+                        testId="feedback-app-actions"
+                        status={<ActionResultStatus result={actionResultFor("appFeedback")} />}
+                        primaryActions={[
+                          {
+                            id: "save",
+                            label: t("feedbackManagement.appFeedback.save"),
+                            icon: Save,
+                            loading: loading === "app-feedback",
+                            disabled: loading === "app-feedback",
+                            onClick: () => void saveAppFeedback(),
+                          },
+                        ]}
+                        secondaryActions={
+                          selectedAppFeedback.admin_feedback_rating === "good"
+                            ? [
+                                {
+                                  id: "open-candidate",
+                                  label: t("feedbackManagement.appFeedback.openCandidate"),
+                                  icon: Link2,
+                                  // FormActionBar の href は `<a>` のまま描く（router を通らない）ため、配信の前置きを付ける（#1316）。
+                                  href: appPath(`${APP_ROUTES.questionClassifierModels}?tab=candidates&history_id=${encodeURIComponent(selectedAppFeedback.id)}`),
+                                },
+                              ]
+                            : []
+                        }
+                        dangerActions={[
+                          {
+                            id: "clear",
+                            label: t("feedbackManagement.appFeedback.clear"),
+                            icon: Trash2,
+                            loading: loading === "app-feedback-clear",
+                            onClick: () => void clearAppFeedback(),
+                          },
+                        ]}
+                      />
+                        </>
+                      ) : (
+                        <EmptyState
+                          title={t("feedbackManagement.appFeedback.notInListTitle")}
+                          hint={t("feedbackManagement.appFeedback.notInListHint")}
+                        />
+                      )}
+                      </div>
+                    </fieldset>
+                  </section>
+                }
+                emptyDetail={
+                  <EmptyState
+                    title={t("feedbackManagement.appFeedback.detailEmptyTitle")}
+                    hint={t("feedbackManagement.appFeedback.detailEmptyHint")}
                   />
-                    </>
-                  ) : (
-                    <EmptyState
-                      title={t("feedbackManagement.appFeedback.notInListTitle")}
-                      hint={t("feedbackManagement.appFeedback.notInListHint")}
+                }
+                detailToolbar={
+                  selectedFeedbackId ? (
+                    <ListDetailPager
+                      onPrevious={previousAppFeedback ? () => void selectReview(previousAppFeedback.id) : null}
+                      onNext={nextAppFeedback ? () => void selectReview(nextAppFeedback.id) : null}
+                      disabled={Boolean(loading)}
+                      labels={{ previous: t("listDetail.previous"), next: t("listDetail.next") }}
+                      testId="app-feedback-detail-pager"
                     />
-                  )}
-                  </fieldset>
-                </section>
-              }
-              emptyDetail={
-                <EmptyState
-                  title={t("feedbackManagement.appFeedback.detailEmptyTitle")}
-                  hint={t("feedbackManagement.appFeedback.detailEmptyHint")}
-                />
-              }
-              detailToolbar={
-                selectedFeedbackId ? (
-                  <ListDetailPager
-                    onPrevious={previousAppFeedback ? () => void selectReview(previousAppFeedback.id) : null}
-                    onNext={nextAppFeedback ? () => void selectReview(nextAppFeedback.id) : null}
-                    disabled={Boolean(loading)}
-                    labels={{ previous: t("listDetail.previous"), next: t("listDetail.next") }}
-                    testId="app-feedback-detail-pager"
-                  />
-                ) : undefined
-              }
-              labels={{ resize: t("listDetail.resize"), resizeHint: t("listDetail.resizeHint") }}
-            />
-          </DbObjectManagementPanelShell>
-        )}
+                  ) : undefined
+                }
+                labels={{ resize: t("listDetail.resize"), resizeHint: t("listDetail.resizeHint") }}
+              />
+            </DbObjectManagementPanelShell>
+          )}
 
-        {activeView === "similarityIndex" && (
-          <DbObjectManagementPanelShell
-            id="feedback-management-panel-similarityIndex"
-            labelledBy="feedback-management-tab-similarityIndex"
-            ariaLabel={t("feedbackManagement.workspace.similarityIndex")}
-            idPrefix="feedback-management-similarity-index"
-            processing={refreshProcessing}
-          >
-            <DbObjectPanelHeader
-              title={t("feedbackManagement.similarityIndex.title")}
-              description={t("feedbackManagement.similarityIndex.hint")}
-              icon={DatabaseZap}
-            />
-            {initialLoading ? (
-              <SettingsFormSkeleton
-                label={t("feedbackManagement.similarityIndex.loading")}
-                testId="feedback-similarity-index-loading"
+          {activeView === "similarityIndex" && (
+            <DbObjectManagementPanelShell
+              id="feedback-management-panel-similarityIndex"
+              labelledBy="feedback-management-tab-similarityIndex"
+              ariaLabel={t("feedbackManagement.workspace.similarityIndex")}
+              idPrefix="feedback-management-similarity-index"
+              processing={refreshProcessing}
+            >
+              <DbObjectPanelHeader
+                title={t("feedbackManagement.similarityIndex.title")}
+                description={t("feedbackManagement.similarityIndex.hint")}
+                icon={DatabaseZap}
               />
-            ) : (
-            <>
-            {/* 設定の欄の並びは共通の FormGrid（最大 60rem・2 列。#1891）。 */}
-            <FormGrid>
-              <SimilarityConfigField
-                id="feedback-similarity-threshold"
-                label={t("feedbackManagement.similarityIndex.threshold")}
-                hint={t("feedbackManagement.similarityIndex.thresholdHint")}
-                min={0}
-                max={1}
-                step={0.05}
-                value={feedbackSearchConfigOrDefault(feedbackConfig).similarity_threshold}
-                onChange={(value) => {
-                  setFeedbackConfig((current) => ({
-                    similarity_threshold: clamp(value, 0, 1),
-                    match_limit: feedbackSearchConfigOrDefault(current).match_limit,
-                  }));
-                }}
+              {initialLoading ? (
+                <SettingsFormSkeleton
+                  label={t("feedbackManagement.similarityIndex.loading")}
+                  testId="feedback-similarity-index-loading"
+                />
+              ) : (
+              <>
+              {/* 設定の欄の並びは共通の FormGrid（最大 60rem・2 列。#1891）。 */}
+              <FormGrid>
+                <SimilarityConfigField
+                  id="feedback-similarity-threshold"
+                  label={t("feedbackManagement.similarityIndex.threshold")}
+                  hint={t("feedbackManagement.similarityIndex.thresholdHint")}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={feedbackSearchConfigOrDefault(feedbackConfig).similarity_threshold}
+                  onChange={(value) => {
+                    setFeedbackConfig((current) => ({
+                      similarity_threshold: clamp(value, 0, 1),
+                      match_limit: feedbackSearchConfigOrDefault(current).match_limit,
+                    }));
+                  }}
+                />
+                <SimilarityConfigField
+                  id="feedback-similarity-match-limit"
+                  label={t("feedbackManagement.similarityIndex.matchLimit")}
+                  hint={t("feedbackManagement.similarityIndex.matchLimitHint")}
+                  min={1}
+                  max={20}
+                  step={1}
+                  value={feedbackSearchConfigOrDefault(feedbackConfig).match_limit}
+                  onChange={(value) => {
+                    setFeedbackConfig((current) => ({
+                      similarity_threshold: feedbackSearchConfigOrDefault(current).similarity_threshold,
+                      match_limit: Math.round(clamp(value, 1, 20)),
+                    }));
+                  }}
+                />
+              </FormGrid>
+              <FormActionBar
+                ariaLabel={t("feedbackManagement.similarityIndex.configActions")}
+                testId="feedback-similarity-index-actions"
+                status={
+                  actionResultFor("similarityIndex") ? (
+                    <ActionResultStatus result={actionResultFor("similarityIndex")} />
+                  ) : feedbackConfigDirty ? (
+                    <p className="text-sm text-fg-muted">
+                      {t("feedbackManagement.similarityIndex.configDirty")}
+                    </p>
+                  ) : null
+                }
+                primaryActions={[
+                  {
+                    id: "save-config",
+                    label: t("feedbackManagement.similarityIndex.saveConfig"),
+                    icon: Save,
+                    loading: loading === "feedback-config",
+                    disabled: !feedbackConfig || !feedbackConfigDirty,
+                    onClick: () => void saveFeedbackConfig(),
+                  },
+                ]}
               />
-              <SimilarityConfigField
-                id="feedback-similarity-match-limit"
-                label={t("feedbackManagement.similarityIndex.matchLimit")}
-                hint={t("feedbackManagement.similarityIndex.matchLimitHint")}
-                min={1}
-                max={20}
-                step={1}
-                value={feedbackSearchConfigOrDefault(feedbackConfig).match_limit}
-                onChange={(value) => {
-                  setFeedbackConfig((current) => ({
-                    similarity_threshold: feedbackSearchConfigOrDefault(current).similarity_threshold,
-                    match_limit: Math.round(clamp(value, 1, 20)),
-                  }));
-                }}
-              />
-            </FormGrid>
-            <FormActionBar
-              ariaLabel={t("feedbackManagement.similarityIndex.configActions")}
-              testId="feedback-similarity-index-actions"
-              status={
-                actionResultFor("similarityIndex") ? (
-                  <ActionResultStatus result={actionResultFor("similarityIndex")} />
-                ) : feedbackConfigDirty ? (
-                  <p className="text-sm text-fg-muted">
-                    {t("feedbackManagement.similarityIndex.configDirty")}
-                  </p>
-                ) : null
-              }
-              primaryActions={[
-                {
-                  id: "save-config",
-                  label: t("feedbackManagement.similarityIndex.saveConfig"),
-                  icon: Save,
-                  loading: loading === "feedback-config",
-                  disabled: !feedbackConfig || !feedbackConfigDirty,
-                  onClick: () => void saveFeedbackConfig(),
-                },
-              ]}
-            />
-            </>
-            )}
-          </DbObjectManagementPanelShell>
-        )}
+              </>
+              )}
+            </DbObjectManagementPanelShell>
+          )}
+          </div>
         </fieldset>
       </PageBody>
     </>

@@ -29,35 +29,37 @@ export function EmptyEvidenceResponseSettings({
   return (
     <fieldset className="space-y-3 rounded-lg border border-border p-4" data-testid="empty-evidence-response-settings">
       <legend className="px-1 text-sm font-semibold text-fg">{t("settings.language.emptyEvidence.title")}</legend>
-      <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.helper")}</p>
-      <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.profileSave")}</p>
-      <div className="space-y-4 rounded-lg border border-border bg-surface-sunken p-3">
-        <FormGrid>
-          {fields.filter(isEmptyEvidenceResponseField).sort((left, right) =>
-            EMPTY_EVIDENCE_RESPONSE_KEYS.findIndex((key) => key === left.key) - EMPTY_EVIDENCE_RESPONSE_KEYS.findIndex((key) => key === right.key),
-          ).map((field) => {
-            const key = `${field.section}.${field.key}`;
-            return <LanguageField
-              key={key}
-              id={languagePackFieldId(idPrefix, field)}
-              field={field}
-              baseline={baseline}
-              texts={texts}
-              error={errors[key]}
-              disabled={disabled}
-              overridden={Object.hasOwn(profileOverrides[field.section] ?? {}, field.key)}
-              changedLabel={t("settings.language.emptyEvidence.overridden")}
-              unchangedLabel={t("settings.language.emptyEvidence.builtin")}
-              resetLabel={t("settings.language.emptyEvidence.reset")}
-              onChange={(value) => onChange(key, value)}
-              onReset={() => onReset(key)}
-            />;
-          })}
-        </FormGrid>
-        <div className="space-y-2" role="region" aria-labelledby={`${id}-preview-title`}>
-          <h4 id={`${id}-preview-title`} className="text-sm font-semibold text-fg">{t("settings.language.emptyEvidence.preview")}</h4>
-          <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.previewHelp")}</p>
-          <p lang={resolveContentLang(undefined, preview)} className="whitespace-pre-wrap break-words text-sm text-fg" data-testid="empty-evidence-response-preview">{preview}</p>
+      <div data-fieldset-body className="space-y-3">
+        <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.helper")}</p>
+        <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.profileSave")}</p>
+        <div className="space-y-4 rounded-lg border border-border bg-surface-sunken p-3">
+          <FormGrid>
+            {fields.filter(isEmptyEvidenceResponseField).sort((left, right) =>
+              EMPTY_EVIDENCE_RESPONSE_KEYS.findIndex((key) => key === left.key) - EMPTY_EVIDENCE_RESPONSE_KEYS.findIndex((key) => key === right.key),
+            ).map((field) => {
+              const key = `${field.section}.${field.key}`;
+              return <LanguageField
+                key={key}
+                id={languagePackFieldId(idPrefix, field)}
+                field={field}
+                baseline={baseline}
+                texts={texts}
+                error={errors[key]}
+                disabled={disabled}
+                overridden={Object.hasOwn(profileOverrides[field.section] ?? {}, field.key)}
+                changedLabel={t("settings.language.emptyEvidence.overridden")}
+                unchangedLabel={t("settings.language.emptyEvidence.builtin")}
+                resetLabel={t("settings.language.emptyEvidence.reset")}
+                onChange={(value) => onChange(key, value)}
+                onReset={() => onReset(key)}
+              />;
+            })}
+          </FormGrid>
+          <div className="space-y-2" role="region" aria-labelledby={`${id}-preview-title`}>
+            <h4 id={`${id}-preview-title`} className="text-sm font-semibold text-fg">{t("settings.language.emptyEvidence.preview")}</h4>
+            <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.previewHelp")}</p>
+            <p lang={resolveContentLang(undefined, preview)} className="whitespace-pre-wrap break-words text-sm text-fg" data-testid="empty-evidence-response-preview">{preview}</p>
+          </div>
         </div>
       </div>
     </fieldset>

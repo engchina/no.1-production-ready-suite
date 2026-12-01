@@ -648,192 +648,194 @@ function AutomationEditor({
       <PageBody wide className="space-y-6">
         {/* 保存の対象（基本・起動の条件）を包み、その末尾に確定の行を置く（#1786）。 */}
         <div className="min-w-0 space-y-6">
-          <fieldset disabled={readOnly} className="min-w-0 space-y-6">
-            <Section
-              title={t("automation.basic")}
-              actions={
-                automation && objectActions.length ? (
-                  <ObjectActionBar
-                    actions={objectActions}
-                    ariaLabel={t("common.entityActions", { name: automation.name })}
-                    moreLabel={t("common.moreActions")}
-                    testId="automation-actions"
-                  />
-                ) : undefined
-              }
-            >
-              <Card>
-                <CardContent className="space-y-4 pt-5">
-                  {automation && lastView ? (
-                    // 前回の Run の今の状態と、その Run の詳細への導線（#1812）。
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="automation-last">
-                      <StatusBadge variant={lastView.variant} label={lastView.label} />
-                      <span className="text-xs tabular-nums text-fg-muted">{lastResultMessage(automation, lastView)}</span>
-                      {lastView.runId && capabilities.viewRuns ? (
-                        <ButtonLink
-                          to={`${APP_ROUTES.runs}?id=${encodeURIComponent(lastView.runId)}`}
-                          linkComponent={Link}
-                          variant="secondary"
-                          size="sm"
-                          icon={History}
-                          testId="automation-last-run-link"
-                        >
-                          {t("automation.openLastRun")}
-                        </ButtonLink>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {/* 欄の並びは FormGrid（最大 60rem・2 列）、欄は値の種類の幅（#1891）。 */}
-                  <FormGrid>
-                    <TextField
-                      id="automation-name"
-                      label={t("automation.name")}
-                      width="md"
-                      required
-                      maxLength={100}
-                      value={draft.name}
-                      error={nameError}
-                      onValueChange={(value) => setField("name", value)}
+          <fieldset disabled={readOnly} className="min-w-0">
+            <div data-fieldset-body className="space-y-6">
+              <Section
+                title={t("automation.basic")}
+                actions={
+                  automation && objectActions.length ? (
+                    <ObjectActionBar
+                      actions={objectActions}
+                      ariaLabel={t("common.entityActions", { name: automation.name })}
+                      moreLabel={t("common.moreActions")}
+                      testId="automation-actions"
                     />
-                    {/* 業務 Agent の読み込み中は、無効の空の欄ではなく欄の形で場所を確保する（#4649）。 */}
-                    {agentsLoading ? (
-                      <FieldSkeleton
-                        width="lg"
-                        fieldLabel={t("automation.agent")}
-                        label={t("loading.agents")}
-                        testId="automation-agent-loading"
-                      />
-                    ) : (
-                      <SearchableSelectField
-                        labels={searchableSelectLabels()}
-                        id="automation-agent"
-                        label={t("automation.agent")}
-                        width="lg"
-                        required
-                        placeholder={t("automation.agentPlaceholder")}
-                        value={draft.agentId}
-                        options={agentOptions}
-                        error={agentError}
-                        helper={agentHelper}
-                        onValueChange={(value) => setField("agentId", value)}
-                      />
-                    )}
-                    {agentCandidatesFailed ? (
-                      // 候補を読み取れないまま「使える業務 Agent がありません」と見せず、欄の直下に出す（#4817）。
-                      <div className="col-span-full min-w-0">
-                        <DataLoadFailure
-                          error={agentsError}
-                          fallback={t("automation.agentLoadError")}
-                          onRetry={onRetryAgents}
-                          layout="field"
-                          testId="automation-agent-load-failed"
-                        />
+                  ) : undefined
+                }
+              >
+                <Card>
+                  <CardContent className="space-y-4 pt-5">
+                    {automation && lastView ? (
+                      // 前回の Run の今の状態と、その Run の詳細への導線（#1812）。
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="automation-last">
+                        <StatusBadge variant={lastView.variant} label={lastView.label} />
+                        <span className="text-xs tabular-nums text-fg-muted">{lastResultMessage(automation, lastView)}</span>
+                        {lastView.runId && capabilities.viewRuns ? (
+                          <ButtonLink
+                            to={`${APP_ROUTES.runs}?id=${encodeURIComponent(lastView.runId)}`}
+                            linkComponent={Link}
+                            variant="secondary"
+                            size="sm"
+                            icon={History}
+                            testId="automation-last-run-link"
+                          >
+                            {t("automation.openLastRun")}
+                          </ButtonLink>
+                        ) : null}
                       </div>
                     ) : null}
-                  </FormGrid>
-                  <ApprovalToolsNotice data={approvalTools.data} canOpenToolPolicy={canOpenToolPolicy} />
-                  {/* 業務 Agent への指示の文なので、普通の欄とは別の区画で全幅を使う（#4847・#5851）。 */}
-                  <FormGrid columns={1} width="full">
-                    <TextareaField
-                      id="automation-goal"
-                      label={t("automation.goal")}
-                      helper={t("automation.goalHelper")}
-                      width="full"
-                      required
-                      rows={4}
-                      maxLength={4000}
-                      value={draft.goal}
-                      error={goalError}
-                      onValueChange={(value) => setField("goal", value)}
-                    />
-                  </FormGrid>
-                  <label className="inline-flex items-center gap-2 text-sm text-fg">
-                    <Switch
-                      checked={draft.enabled}
-                      aria-label={t("automation.enabledLabel")}
-                      onCheckedChange={(checked) => setField("enabled", checked)}
-                    />
-                    {t("automation.enabledLabel")}
-                  </label>
-                </CardContent>
-              </Card>
-            </Section>
+                    {/* 欄の並びは FormGrid（最大 60rem・2 列）、欄は値の種類の幅（#1891）。 */}
+                    <FormGrid>
+                      <TextField
+                        id="automation-name"
+                        label={t("automation.name")}
+                        width="md"
+                        required
+                        maxLength={100}
+                        value={draft.name}
+                        error={nameError}
+                        onValueChange={(value) => setField("name", value)}
+                      />
+                      {/* 業務 Agent の読み込み中は、無効の空の欄ではなく欄の形で場所を確保する（#4649）。 */}
+                      {agentsLoading ? (
+                        <FieldSkeleton
+                          width="lg"
+                          fieldLabel={t("automation.agent")}
+                          label={t("loading.agents")}
+                          testId="automation-agent-loading"
+                        />
+                      ) : (
+                        <SearchableSelectField
+                          labels={searchableSelectLabels()}
+                          id="automation-agent"
+                          label={t("automation.agent")}
+                          width="lg"
+                          required
+                          placeholder={t("automation.agentPlaceholder")}
+                          value={draft.agentId}
+                          options={agentOptions}
+                          error={agentError}
+                          helper={agentHelper}
+                          onValueChange={(value) => setField("agentId", value)}
+                        />
+                      )}
+                      {agentCandidatesFailed ? (
+                        // 候補を読み取れないまま「使える業務 Agent がありません」と見せず、欄の直下に出す（#4817）。
+                        <div className="col-span-full min-w-0">
+                          <DataLoadFailure
+                            error={agentsError}
+                            fallback={t("automation.agentLoadError")}
+                            onRetry={onRetryAgents}
+                            layout="field"
+                            testId="automation-agent-load-failed"
+                          />
+                        </div>
+                      ) : null}
+                    </FormGrid>
+                    <ApprovalToolsNotice data={approvalTools.data} canOpenToolPolicy={canOpenToolPolicy} />
+                    {/* 業務 Agent への指示の文なので、普通の欄とは別の区画で全幅を使う（#4847・#5851）。 */}
+                    <FormGrid columns={1} width="full">
+                      <TextareaField
+                        id="automation-goal"
+                        label={t("automation.goal")}
+                        helper={t("automation.goalHelper")}
+                        width="full"
+                        required
+                        rows={4}
+                        maxLength={4000}
+                        value={draft.goal}
+                        error={goalError}
+                        onValueChange={(value) => setField("goal", value)}
+                      />
+                    </FormGrid>
+                    <label className="inline-flex items-center gap-2 text-sm text-fg">
+                      <Switch
+                        checked={draft.enabled}
+                        aria-label={t("automation.enabledLabel")}
+                        onCheckedChange={(checked) => setField("enabled", checked)}
+                      />
+                      {t("automation.enabledLabel")}
+                    </label>
+                  </CardContent>
+                </Card>
+              </Section>
 
-            {/* 自動実行はスケジュールで起動する（#1799）。中身に合わせて見出しも「スケジュール」にする。 */}
-            <Section title={t("automation.schedule")}>
-              <Card>
-                <CardContent className="space-y-4 pt-5" data-testid="automation-schedule">
-                  {/* 頻度・時刻・タイムゾーンは短い値。値の幅で横に並べる（#1891）。 */}
-                  <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-                    <SelectField<ScheduleFrequency>
-                      id="automation-frequency"
-                      label={t("automation.frequency")}
-                      width="sm"
-                      value={draft.schedule.frequency}
-                      options={FREQUENCIES.map((item) => ({ value: item, label: t(`automation.frequency.${item}` as I18nKey) }))}
-                      onValueChange={(value) => setSchedule({ frequency: value })}
-                    />
-                    {draft.schedule.frequency === "hourly" ? (
-                      <TextField
-                        id="automation-minute"
-                        label={t("automation.minute")}
-                        width="xs"
-                        type="number"
-                        min="0"
-                        max="59"
-                        value={String(draft.schedule.minute)}
-                        onValueChange={(value) => setSchedule({ minute: Math.min(59, Math.max(0, Number(value) || 0)) })}
-                      />
-                    ) : (
-                      <TextField
-                        id="automation-time"
-                        label={t("automation.time")}
+              {/* 自動実行はスケジュールで起動する（#1799）。中身に合わせて見出しも「スケジュール」にする。 */}
+              <Section title={t("automation.schedule")}>
+                <Card>
+                  <CardContent className="space-y-4 pt-5" data-testid="automation-schedule">
+                    {/* 頻度・時刻・タイムゾーンは短い値。値の幅で横に並べる（#1891）。 */}
+                    <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+                      <SelectField<ScheduleFrequency>
+                        id="automation-frequency"
+                        label={t("automation.frequency")}
                         width="sm"
-                        type="time"
-                        value={draft.schedule.time}
-                        onValueChange={(value) => setSchedule({ time: value })}
+                        value={draft.schedule.frequency}
+                        options={FREQUENCIES.map((item) => ({ value: item, label: t(`automation.frequency.${item}` as I18nKey) }))}
+                        onValueChange={(value) => setSchedule({ frequency: value })}
                       />
-                    )}
-                    <TextField
-                      id="automation-timezone"
-                      label={t("automation.timezone")}
-                      helper={t("automation.timezoneHelper")}
-                      width="md"
-                      error={timezoneError}
-                      value={draft.schedule.timezone}
-                      onValueChange={(value) => setSchedule({ timezone: value })}
-                    />
-                  </div>
-                  {draft.schedule.frequency === "weekly" ? (
-                    <Fieldset legend={t("automation.weekdays")} error={weekdaysError} className="space-y-2">
-                      <div className="flex flex-wrap gap-2">
-                        {WEEKDAYS.map((day) => (
-                          <label
-                            key={day}
-                            // 淡い面を塗るのは選んだときだけ（未選択は bg-surface）。#5522
-                            data-surface-tint={draft.schedule.weekdays.includes(day) ? "accent" : undefined}
-                            className="flex cursor-pointer items-center gap-2 rounded-md border border-border-control bg-surface px-3 py-2 text-sm text-fg has-[:checked]:border-accent-emphasis has-[:checked]:bg-accent-subtle"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={draft.schedule.weekdays.includes(day)}
-                              onChange={() => toggleWeekday(day)}
-                              className="h-4 w-4 shrink-0 accent-accent-emphasis"
-                            />
-                            {t(`automation.weekday.${day}` as I18nKey)}
-                          </label>
-                        ))}
-                      </div>
-                    </Fieldset>
-                  ) : null}
-                  {automation?.next_run_at && !dirty ? (
-                    <p className="text-sm text-fg" data-testid="automation-next">
-                      {t("automation.nextRun", { time: formatDateTime(automation.next_run_at) })}
-                    </p>
-                  ) : null}
-                </CardContent>
-              </Card>
-            </Section>
+                      {draft.schedule.frequency === "hourly" ? (
+                        <TextField
+                          id="automation-minute"
+                          label={t("automation.minute")}
+                          width="xs"
+                          type="number"
+                          min="0"
+                          max="59"
+                          value={String(draft.schedule.minute)}
+                          onValueChange={(value) => setSchedule({ minute: Math.min(59, Math.max(0, Number(value) || 0)) })}
+                        />
+                      ) : (
+                        <TextField
+                          id="automation-time"
+                          label={t("automation.time")}
+                          width="sm"
+                          type="time"
+                          value={draft.schedule.time}
+                          onValueChange={(value) => setSchedule({ time: value })}
+                        />
+                      )}
+                      <TextField
+                        id="automation-timezone"
+                        label={t("automation.timezone")}
+                        helper={t("automation.timezoneHelper")}
+                        width="md"
+                        error={timezoneError}
+                        value={draft.schedule.timezone}
+                        onValueChange={(value) => setSchedule({ timezone: value })}
+                      />
+                    </div>
+                    {draft.schedule.frequency === "weekly" ? (
+                      <Fieldset legend={t("automation.weekdays")} error={weekdaysError} className="space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          {WEEKDAYS.map((day) => (
+                            <label
+                              key={day}
+                              // 淡い面を塗るのは選んだときだけ（未選択は bg-surface）。#5522
+                              data-surface-tint={draft.schedule.weekdays.includes(day) ? "accent" : undefined}
+                              className="flex cursor-pointer items-center gap-2 rounded-md border border-border-control bg-surface px-3 py-2 text-sm text-fg has-[:checked]:border-accent-emphasis has-[:checked]:bg-accent-subtle"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={draft.schedule.weekdays.includes(day)}
+                                onChange={() => toggleWeekday(day)}
+                                className="h-4 w-4 shrink-0 accent-accent-emphasis"
+                              />
+                              {t(`automation.weekday.${day}` as I18nKey)}
+                            </label>
+                          ))}
+                        </div>
+                      </Fieldset>
+                    ) : null}
+                    {automation?.next_run_at && !dirty ? (
+                      <p className="text-sm text-fg" data-testid="automation-next">
+                        {t("automation.nextRun", { time: formatDateTime(automation.next_run_at) })}
+                      </p>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              </Section>
+            </div>
           </fieldset>
           {/* 保存の失敗は確定の行の直上の 1 か所だけ（messaging.md §3.3.1。#585 / #1786）。 */}
           <SaveErrorBanner message={save.error ? apiErrorMessage(save.error, t("common.error.save")) : null} attemptKey={save.submittedAt} testId="automation-save-error" />

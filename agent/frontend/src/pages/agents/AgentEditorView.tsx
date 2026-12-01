@@ -718,284 +718,286 @@ export function AgentEditorView({
         {sharing}
         {/* 保存の対象（基本・スキル・データの範囲）を包み、その末尾に確定の行を置く（#1786）。 */}
         <div className="min-w-0 space-y-6">
-          <fieldset disabled={readOnly} className="min-w-0 space-y-6">
-            <Section title={t("agent.basic")}>
-              <Card className="min-w-0">
-                {/* 欄の並びは FormGrid（最大 60rem・2 列）。欄は値の種類の幅（名前 md・説明 full・モデル lg。指示は別の全幅区画。#1891）。 */}
-                <CardContent className="space-y-4 pt-5">
-                  <FormGrid>
-                    <TextField
-                      id={`${fieldId}-agent-name`}
-                      label={t("agent.name")}
-                      width="md"
-                      required
-                      error={nameError ?? undefined}
-                      value={name}
-                      onValueChange={(value) => {
-                        setName(value);
-                        setNameError(null);
-                      }}
-                    />
-                    <TextareaField
-                      id={`${fieldId}-agent-description`}
-                      rows={3}
-                      label={t("agent.description")}
-                      width="full"
-                      className="col-span-full"
-                      value={agentDescription}
-                      onValueChange={setAgentDescription}
-                    />
-                  </FormGrid>
-                  <FormGrid columns={1} width="full">
-                    <TextareaField
-                      id={`${fieldId}-agent-instructions`}
-                      label={t("agent.instructions")}
-                      width="full"
-                      className="col-span-full"
-                      value={instructions}
-                      onValueChange={setInstructions}
-                      rows={8}
-                    />
-                  </FormGrid>
-                  <FormGrid>
-                    {/* 実行は組み込み Runtime（#754）。空は「既定のテキストモデル」（システム設定 > モデル）。
-                        候補の読み込み中は、無効の空の欄ではなく欄の形で場所を確保する（#4649）。 */}
-                    {modelsLoading ? (
-                      <FieldSkeleton
-                        width="lg"
-                        fieldLabel={t("agent.model")}
-                        helperText={t("agent.modelHint")}
-                        label={t("loading.models")}
-                        testId="agent-model-loading"
+          <fieldset disabled={readOnly} className="min-w-0">
+            <div data-fieldset-body className="space-y-6">
+              <Section title={t("agent.basic")}>
+                <Card className="min-w-0">
+                  {/* 欄の並びは FormGrid（最大 60rem・2 列）。欄は値の種類の幅（名前 md・説明 full・モデル lg。指示は別の全幅区画。#1891）。 */}
+                  <CardContent className="space-y-4 pt-5">
+                    <FormGrid>
+                      <TextField
+                        id={`${fieldId}-agent-name`}
+                        label={t("agent.name")}
+                        width="md"
+                        required
+                        error={nameError ?? undefined}
+                        value={name}
+                        onValueChange={(value) => {
+                          setName(value);
+                          setNameError(null);
+                        }}
                       />
-                    ) : (
-                      <SearchableSelectField
-                        labels={searchableSelectLabels()}
-                        id={`${fieldId}-agent-model`}
-                        label={t("agent.model")}
-                        helper={t("agent.modelHint")}
-                        width="lg"
-                        value={modelId}
-                        // 業務 Agent のモデルは任意。「既定のモデル」（空の値）を先頭の選択肢にする。
-                        options={[
-                          {
-                            value: "",
-                            label: defaultModelId
-                              ? t("agent.modelDefaultWith", { model: defaultModelId })
-                              : t("agent.modelDefault"),
-                          },
-                          ...agentModelOptions(models, modelId),
-                        ]}
-                        onValueChange={setModelId}
+                      <TextareaField
+                        id={`${fieldId}-agent-description`}
+                        rows={3}
+                        label={t("agent.description")}
+                        width="full"
+                        className="col-span-full"
+                        value={agentDescription}
+                        onValueChange={setAgentDescription}
                       />
-                    )}
-                    {modelsError ? (
-                      // 既定のモデルだけを候補なしと見せず、欄の直下に失敗と再試行を出す（#4222）。保存は既定か今の値のまま。
-                      <div className="col-span-full min-w-0">
-                        <DataLoadFailure
-                          error={modelsError}
-                          fallback={t("agent.modelLoadError")}
-                          onRetry={onRetryModels}
-                          layout="field"
-                          testId="agent-model-load-failed"
-                        />
-                      </div>
-                    ) : null}
-                    {!agent ? (
-                      // 有効は Switch（スキルのエディタと同じ形）。作成した後は対象の操作（有効にする / 無効にする）で切り替える。
-                      <label className="flex items-center gap-2 self-end text-sm text-fg">
-                        <Switch
-                          checked={newEnabled}
-                          aria-label={t("agent.enabled")}
-                          onCheckedChange={setNewEnabled}
-                          data-testid="agent-new-enabled"
-                        />
-                        {t("agent.enabled")}
-                      </label>
-                    ) : null}
-                  </FormGrid>
-                </CardContent>
-              </Card>
-            </Section>
-            <Section title={t("agent.skills")}>
-              {skillsError ? (
-                // 候補を読み取れなかったことを、再試行と一緒に出す（#4222）。
-                <DataLoadFailure
-                  error={skillsError}
-                  fallback={t("agent.skillsLoadError")}
-                  onRetry={onRetrySkills}
-                  layout="field"
-                  testId="agent-skills-load-failed"
-                />
-              ) : null}
-              {/* スキルの区画の案内は 1 つの枠（messaging.md §3.4.3。#5183）。 */}
-              <CombinedBanner
-                testId="agent-skill-notices"
-                items={[
-                  // 候補が 1 つも無い（読み取りの失敗は上の欄の失敗の表示）。
-                  !skillsLoading && !skillsError && !availableSkills.length && !missingSkillIds.length
-                    ? { id: "no-skills", severity: "warning", children: t("agent.skillsUnavailable") }
-                    : null,
-                  unavailableSkillIds.length
-                    ? {
-                        id: "unavailable",
-                        severity: "warning",
-                        title: t("agent.skillUnavailable.title"),
-                        testId: "agent-skills-unavailable",
-                        children: t("agent.skillUnavailable.message", {
-                          skills: unavailableSkillIds.join("、"),
-                        }),
-                      }
-                    : null,
-                  finalAnswerSkillNames.length
-                    ? {
-                        id: "final-answer",
-                        severity: "info",
-                        testId: "agent-final-answer-notice",
-                        children: t("agent.finalAnswer.notice", { skills: finalAnswerSkillNames.join("、") }),
-                      }
-                    : null,
-                ]}
-              />
-              {skillsLoading ? (
-                <TimedLoadingState label={t("loading.skills")} testId="agent-skills-loading">
-                  <ListSkeleton rows={4} />
-                </TimedLoadingState>
-              ) : availableSkills.length || missingSkillIds.length ? (
-                <ListPicker
-                  id={`${fieldId}-agent-skills`}
-                  label={t("agent.skillPicker.label")}
-                  items={skillItems}
-                  selectedKeys={new Set(skillIds)}
-                  selectedItems={selectedSkillItems}
-                  onToggle={(item, selected) => setSkillSelected(item.key, selected)}
-                  onSelectMany={(items) =>
-                    setSkillIds((current) => [...new Set([...current, ...items.map((item) => item.key)])].sort())
-                  }
-                  onClearSelection={() => setSkillIds([])}
-                  search={{
-                    id: `${fieldId}-agent-skill-search`,
-                    label: t("agent.skillPicker.search"),
-                    placeholder: t("agent.skillPicker.search"),
-                    value: skillSearch,
-                    onSearch: setSkillSearch,
-                  }}
-                  disabled={readOnly || pending}
-                  labels={{
-                    resultCount: ({ visible, total, selected }) =>
-                      t("agent.skillPicker.count", {
-                        visible: formatNumber(visible),
-                        total: formatNumber(total),
-                        selected: formatNumber(selected),
-                      }),
-                    emptyTitle: t("agent.skillPicker.empty"),
-                    noResultsTitle: t("agent.skillPicker.noMatch"),
-                    selectedEmpty: t("agent.skillPicker.selectedEmpty"),
-                    clearSearch: t("common.clearSearch"),
-                  }}
-                  testId="agent-skill-picker"
-                />
-              ) : null}
-              {/* スキルの更新の扱い（#1867。版の項目なので、変えたら公開で反映する）。 */}
-              <SelectField<SkillPolicy>
-                id={`${fieldId}-agent-skill-policy`}
-                label={t("agent.skillPolicy.label")}
-                helper={t("agent.skillPolicy.helper")}
-                width="lg"
-                value={skillPolicy}
-                options={[
-                  { value: "pinned", label: t("agent.skillPolicy.pinned") },
-                  { value: "latest", label: t("agent.skillPolicy.latest") },
-                ]}
-                onValueChange={(value) => setSkillPolicy(value === "latest" ? "latest" : "pinned")}
-                data-testid="agent-skill-policy"
-              />
-            </Section>
-            <AgentDataScopeSection
-              fieldId={fieldId}
-              value={dataScopes}
-              onChange={setDataScopes}
-              readOnly={readOnly}
-              disabled={pending}
-            />
-            <AgentOutputFieldsSection
-              fieldId={fieldId}
-              value={outputFields}
-              onChange={(fields) => {
-                setOutputFields(fields);
-                setOutputErrors({});
-              }}
-              errors={outputErrors}
-              readOnly={readOnly}
-            />
-            {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定。用語は UX 契約 confirm-before-answer.md）。 */}
-            <Section title={t("agent.clarification.title")} description={t("agent.clarification.description")}>
-              <Card className="min-w-0">
-                <CardContent className="pt-5">
-                  <FormGrid data-testid="agent-clarification">
-                    <SelectField
-                      id={`${fieldId}-agent-clarification-policy`}
-                      label={t("agent.clarification.policy")}
-                      helper={t("agent.clarification.policyHint")}
-                      width="md"
-                      value={clarificationPolicy}
-                      options={[
-                        { value: "confirm", label: t("agent.clarification.policy.confirm") },
-                        { value: "assume", label: t("agent.clarification.policy.assume") },
-                      ]}
-                      onValueChange={(value) => setClarificationPolicy(value === "assume" ? "assume" : "confirm")}
-                    />
-                    <SelectField
-                      id={`${fieldId}-agent-clarification-max-rounds`}
-                      label={t("agent.clarification.maxRounds")}
-                      helper={t("agent.clarification.maxRoundsHint")}
-                      width="sm"
-                      // 前提を示して回答するときは確認しないので、上限は使わない。
-                      disabled={clarificationPolicy === "assume"}
-                      value={String(clarificationMaxRounds)}
-                      options={CLARIFICATION_MAX_ROUNDS_OPTIONS.map((rounds) => ({
-                        value: String(rounds),
-                        label:
-                          rounds === 0
-                            ? t("agent.clarification.maxRounds.default")
-                            : t("agent.clarification.maxRounds.value", { count: rounds }),
-                      }))}
-                      onValueChange={(value) => setClarificationMaxRounds(Number(value))}
-                    />
-                  </FormGrid>
-                </CardContent>
-              </Card>
-            </Section>
-            {/* 資料・データで確かめていない回答（#5859）。資料・業務データのツールを宣言したスキルを選んだときだけ出す。 */}
-            {/* 区画の出し入れは、fieldset の子を増減させずにこの枠の中で行う（Chromium で fieldset の子を足し引きすると、
-                同時に中身が変わった先頭の FormGrid の箱が消えることがある。#5910）。空のときは space-y の間隔を打ち消す。 */}
-            <div className={usesGroundingSkills ? "min-w-0" : "-mt-6"}>
-              {usesGroundingSkills ? (
-                <Section
-                  title={t("agent.ungroundedAnswer.title")}
-                  description={t("agent.ungroundedAnswer.description")}
-                >
-                  <Card className="min-w-0">
-                    <CardContent className="pt-5">
-                      <FormGrid data-testid="agent-ungrounded-answer">
-                        <SelectField
-                          id={`${fieldId}-agent-ungrounded-answer-policy`}
-                          // フォームの欄なので見えるラベルを置く（区画の見出しの語は繰り返さない。#5948）。
-                          label={t("agent.ungroundedAnswer.policy")}
-                          helper={ungroundedNotice ? t("agent.ungroundedAnswer.policyHint", { notice: ungroundedNotice }) : undefined}
+                    </FormGrid>
+                    <FormGrid columns={1} width="full">
+                      <TextareaField
+                        id={`${fieldId}-agent-instructions`}
+                        label={t("agent.instructions")}
+                        width="full"
+                        className="col-span-full"
+                        value={instructions}
+                        onValueChange={setInstructions}
+                        rows={8}
+                      />
+                    </FormGrid>
+                    <FormGrid>
+                      {/* 実行は組み込み Runtime（#754）。空は「既定のテキストモデル」（システム設定 > モデル）。
+                          候補の読み込み中は、無効の空の欄ではなく欄の形で場所を確保する（#4649）。 */}
+                      {modelsLoading ? (
+                        <FieldSkeleton
                           width="lg"
-                          value={ungroundedAnswerPolicy}
-                          options={[
-                            { value: "annotate", label: t("agent.ungroundedAnswer.policy.annotate") },
-                            { value: "refuse", label: t("agent.ungroundedAnswer.policy.refuse") },
-                          ]}
-                          onValueChange={(value) => setUngroundedAnswerPolicy(value === "refuse" ? "refuse" : "annotate")}
+                          fieldLabel={t("agent.model")}
+                          helperText={t("agent.modelHint")}
+                          label={t("loading.models")}
+                          testId="agent-model-loading"
                         />
-                      </FormGrid>
-                    </CardContent>
-                  </Card>
-                </Section>
-              ) : null}
+                      ) : (
+                        <SearchableSelectField
+                          labels={searchableSelectLabels()}
+                          id={`${fieldId}-agent-model`}
+                          label={t("agent.model")}
+                          helper={t("agent.modelHint")}
+                          width="lg"
+                          value={modelId}
+                          // 業務 Agent のモデルは任意。「既定のモデル」（空の値）を先頭の選択肢にする。
+                          options={[
+                            {
+                              value: "",
+                              label: defaultModelId
+                                ? t("agent.modelDefaultWith", { model: defaultModelId })
+                                : t("agent.modelDefault"),
+                            },
+                            ...agentModelOptions(models, modelId),
+                          ]}
+                          onValueChange={setModelId}
+                        />
+                      )}
+                      {modelsError ? (
+                        // 既定のモデルだけを候補なしと見せず、欄の直下に失敗と再試行を出す（#4222）。保存は既定か今の値のまま。
+                        <div className="col-span-full min-w-0">
+                          <DataLoadFailure
+                            error={modelsError}
+                            fallback={t("agent.modelLoadError")}
+                            onRetry={onRetryModels}
+                            layout="field"
+                            testId="agent-model-load-failed"
+                          />
+                        </div>
+                      ) : null}
+                      {!agent ? (
+                        // 有効は Switch（スキルのエディタと同じ形）。作成した後は対象の操作（有効にする / 無効にする）で切り替える。
+                        <label className="flex items-center gap-2 self-end text-sm text-fg">
+                          <Switch
+                            checked={newEnabled}
+                            aria-label={t("agent.enabled")}
+                            onCheckedChange={setNewEnabled}
+                            data-testid="agent-new-enabled"
+                          />
+                          {t("agent.enabled")}
+                        </label>
+                      ) : null}
+                    </FormGrid>
+                  </CardContent>
+                </Card>
+              </Section>
+              <Section title={t("agent.skills")}>
+                {skillsError ? (
+                  // 候補を読み取れなかったことを、再試行と一緒に出す（#4222）。
+                  <DataLoadFailure
+                    error={skillsError}
+                    fallback={t("agent.skillsLoadError")}
+                    onRetry={onRetrySkills}
+                    layout="field"
+                    testId="agent-skills-load-failed"
+                  />
+                ) : null}
+                {/* スキルの区画の案内は 1 つの枠（messaging.md §3.4.3。#5183）。 */}
+                <CombinedBanner
+                  testId="agent-skill-notices"
+                  items={[
+                    // 候補が 1 つも無い（読み取りの失敗は上の欄の失敗の表示）。
+                    !skillsLoading && !skillsError && !availableSkills.length && !missingSkillIds.length
+                      ? { id: "no-skills", severity: "warning", children: t("agent.skillsUnavailable") }
+                      : null,
+                    unavailableSkillIds.length
+                      ? {
+                          id: "unavailable",
+                          severity: "warning",
+                          title: t("agent.skillUnavailable.title"),
+                          testId: "agent-skills-unavailable",
+                          children: t("agent.skillUnavailable.message", {
+                            skills: unavailableSkillIds.join("、"),
+                          }),
+                        }
+                      : null,
+                    finalAnswerSkillNames.length
+                      ? {
+                          id: "final-answer",
+                          severity: "info",
+                          testId: "agent-final-answer-notice",
+                          children: t("agent.finalAnswer.notice", { skills: finalAnswerSkillNames.join("、") }),
+                        }
+                      : null,
+                  ]}
+                />
+                {skillsLoading ? (
+                  <TimedLoadingState label={t("loading.skills")} testId="agent-skills-loading">
+                    <ListSkeleton rows={4} />
+                  </TimedLoadingState>
+                ) : availableSkills.length || missingSkillIds.length ? (
+                  <ListPicker
+                    id={`${fieldId}-agent-skills`}
+                    label={t("agent.skillPicker.label")}
+                    items={skillItems}
+                    selectedKeys={new Set(skillIds)}
+                    selectedItems={selectedSkillItems}
+                    onToggle={(item, selected) => setSkillSelected(item.key, selected)}
+                    onSelectMany={(items) =>
+                      setSkillIds((current) => [...new Set([...current, ...items.map((item) => item.key)])].sort())
+                    }
+                    onClearSelection={() => setSkillIds([])}
+                    search={{
+                      id: `${fieldId}-agent-skill-search`,
+                      label: t("agent.skillPicker.search"),
+                      placeholder: t("agent.skillPicker.search"),
+                      value: skillSearch,
+                      onSearch: setSkillSearch,
+                    }}
+                    disabled={readOnly || pending}
+                    labels={{
+                      resultCount: ({ visible, total, selected }) =>
+                        t("agent.skillPicker.count", {
+                          visible: formatNumber(visible),
+                          total: formatNumber(total),
+                          selected: formatNumber(selected),
+                        }),
+                      emptyTitle: t("agent.skillPicker.empty"),
+                      noResultsTitle: t("agent.skillPicker.noMatch"),
+                      selectedEmpty: t("agent.skillPicker.selectedEmpty"),
+                      clearSearch: t("common.clearSearch"),
+                    }}
+                    testId="agent-skill-picker"
+                  />
+                ) : null}
+                {/* スキルの更新の扱い（#1867。版の項目なので、変えたら公開で反映する）。 */}
+                <SelectField<SkillPolicy>
+                  id={`${fieldId}-agent-skill-policy`}
+                  label={t("agent.skillPolicy.label")}
+                  helper={t("agent.skillPolicy.helper")}
+                  width="lg"
+                  value={skillPolicy}
+                  options={[
+                    { value: "pinned", label: t("agent.skillPolicy.pinned") },
+                    { value: "latest", label: t("agent.skillPolicy.latest") },
+                  ]}
+                  onValueChange={(value) => setSkillPolicy(value === "latest" ? "latest" : "pinned")}
+                  data-testid="agent-skill-policy"
+                />
+              </Section>
+              <AgentDataScopeSection
+                fieldId={fieldId}
+                value={dataScopes}
+                onChange={setDataScopes}
+                readOnly={readOnly}
+                disabled={pending}
+              />
+              <AgentOutputFieldsSection
+                fieldId={fieldId}
+                value={outputFields}
+                onChange={(fields) => {
+                  setOutputFields(fields);
+                  setOutputErrors({});
+                }}
+                errors={outputErrors}
+                readOnly={readOnly}
+              />
+              {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定。用語は UX 契約 confirm-before-answer.md）。 */}
+              <Section title={t("agent.clarification.title")} description={t("agent.clarification.description")}>
+                <Card className="min-w-0">
+                  <CardContent className="pt-5">
+                    <FormGrid data-testid="agent-clarification">
+                      <SelectField
+                        id={`${fieldId}-agent-clarification-policy`}
+                        label={t("agent.clarification.policy")}
+                        helper={t("agent.clarification.policyHint")}
+                        width="md"
+                        value={clarificationPolicy}
+                        options={[
+                          { value: "confirm", label: t("agent.clarification.policy.confirm") },
+                          { value: "assume", label: t("agent.clarification.policy.assume") },
+                        ]}
+                        onValueChange={(value) => setClarificationPolicy(value === "assume" ? "assume" : "confirm")}
+                      />
+                      <SelectField
+                        id={`${fieldId}-agent-clarification-max-rounds`}
+                        label={t("agent.clarification.maxRounds")}
+                        helper={t("agent.clarification.maxRoundsHint")}
+                        width="sm"
+                        // 前提を示して回答するときは確認しないので、上限は使わない。
+                        disabled={clarificationPolicy === "assume"}
+                        value={String(clarificationMaxRounds)}
+                        options={CLARIFICATION_MAX_ROUNDS_OPTIONS.map((rounds) => ({
+                          value: String(rounds),
+                          label:
+                            rounds === 0
+                              ? t("agent.clarification.maxRounds.default")
+                              : t("agent.clarification.maxRounds.value", { count: rounds }),
+                        }))}
+                        onValueChange={(value) => setClarificationMaxRounds(Number(value))}
+                      />
+                    </FormGrid>
+                  </CardContent>
+                </Card>
+              </Section>
+              {/* 資料・データで確かめていない回答（#5859）。資料・業務データのツールを宣言したスキルを選んだときだけ出す。 */}
+              {/* 区画の出し入れは、fieldset の子を増減させずにこの枠の中で行う（Chromium で fieldset の子を足し引きすると、
+                  同時に中身が変わった先頭の FormGrid の箱が消えることがある。#5910）。空のときは space-y の間隔を打ち消す。 */}
+              <div className={usesGroundingSkills ? "min-w-0" : "-mt-6"}>
+                {usesGroundingSkills ? (
+                  <Section
+                    title={t("agent.ungroundedAnswer.title")}
+                    description={t("agent.ungroundedAnswer.description")}
+                  >
+                    <Card className="min-w-0">
+                      <CardContent className="pt-5">
+                        <FormGrid data-testid="agent-ungrounded-answer">
+                          <SelectField
+                            id={`${fieldId}-agent-ungrounded-answer-policy`}
+                            // フォームの欄なので見えるラベルを置く（区画の見出しの語は繰り返さない。#5948）。
+                            label={t("agent.ungroundedAnswer.policy")}
+                            helper={ungroundedNotice ? t("agent.ungroundedAnswer.policyHint", { notice: ungroundedNotice }) : undefined}
+                            width="lg"
+                            value={ungroundedAnswerPolicy}
+                            options={[
+                              { value: "annotate", label: t("agent.ungroundedAnswer.policy.annotate") },
+                              { value: "refuse", label: t("agent.ungroundedAnswer.policy.refuse") },
+                            ]}
+                            onValueChange={(value) => setUngroundedAnswerPolicy(value === "refuse" ? "refuse" : "annotate")}
+                          />
+                        </FormGrid>
+                      </CardContent>
+                    </Card>
+                  </Section>
+                ) : null}
+              </div>
             </div>
           </fieldset>
           {/* 保存の失敗は確定の行の直上の 1 か所だけ（messaging.md §3.3.1。#585 / #1786）。 */}
