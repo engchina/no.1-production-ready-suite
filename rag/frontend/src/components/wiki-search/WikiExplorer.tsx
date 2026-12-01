@@ -524,13 +524,14 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
             <aside aria-label={t("wiki.search.detail")} className="flex min-h-0 min-w-0 flex-col rounded-md border border-border max-lg:max-h-[40rem] lg:max-h-[46rem]">
               <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-1">
                 <strong className="text-sm font-semibold">{t("wiki.search.detail")}</strong>
-                <Button iconOnly icon={X} size="sm" variant="ghost" aria-label={t("wiki.graph.clearSelection")} onClick={() => setInspector(false)} />
+                <Button iconOnly icon={X} size="sm" variant="ghost" aria-label={t("wiki.search.closeDetail")} onClick={() => setInspector(false)} />
               </div>
               {detail}
             </aside>
           )}
         </div>
-        {narrow && (node || selectedEdge || selectedNodes.length > 1) && !sheet && (
+        {/* シートを開いている間も描いたままにする（消すと、閉じたときにフォーカスを戻す先の「詳細を開く」が無い。#6066）。 */}
+        {narrow && (node || selectedEdge || selectedNodes.length > 1) && (
           <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
             <span className="min-w-0 truncate text-sm">{node ? node.label : selectedEdge ? t("wiki.graph.selectedEdge") : t("wiki.graph.multiSelected", { count: selectedNodes.length })}</span>
             <Button size="sm" variant="secondary" icon={Search} onClick={() => setSheet(true)}>{t("wiki.graph.openDetail")}</Button>
@@ -538,7 +539,7 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
         )}
         {narrow && (
           <SideSheet side="bottom" open={sheet} onClose={() => setSheet(false)} initialFocus="dialog" title={t("wiki.search.detail")}
-            closeLabel={t("wiki.graph.clearSelection")} bodyClassName="p-0">
+            closeLabel={t("wiki.search.closeDetail")} bodyClassName="p-0">
             {sheet && detail}
           </SideSheet>
         )}
