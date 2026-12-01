@@ -17,6 +17,7 @@
  *   ずれたもの（px。#2371）
  * - `findFloatingFormActionBars`: 本文を上から下へスクロールして、画面に貼り付く・`PageHeader` の上に描かれる
  *   フォームの確定の行（`FormActionBar`。#2715）
+ * - `findSizeContainersInFieldsetBox`: `<fieldset>` の箱の中に置いた container query の入れ物（`FormGrid` など。#6065）
  *
  * 製品の spec は相対パスで import し（RAG・Agent `../../platform/packages/ui/e2e/layout-checks`、NL2SQL
  * `../../../../platform/packages/ui/e2e/layout-checks`）、結果を製品の `expect` で確かめる:
@@ -995,6 +996,45 @@ export async function findFloatingFormActionBars(page: EvaluatePage): Promise<Fl
       if (top >= max) break;
     }
     main.scrollTop = original;
+    return results;
+  }, undefined);
+}
+
+/** `<fieldset>` の箱の中にある container query の入れ物（#6065）。 */
+export interface SizeContainerInFieldsetBox {
+  /** fieldset の目印（`data-testid` → `aria-labelledby` → `id` → class の先頭）。 */
+  fieldset: string;
+  /** 中にある最初の入れ物の目印（`data-form-grid` なら `FormGrid`、それ以外は class の先頭）。 */
+  container: string;
+}
+
+/**
+ * 箱を作る `<fieldset>`（`display: contents` 以外）の中の、container query の入れ物（`container-type` が `normal`
+ * 以外。`FormGrid` など）を探す（fieldset ごとに最初の 1 つ。#6065）。
+ *
+ * Chromium は、fieldset の直下に要素が足される・外れると fieldset の中のレイアウトを作り直す。それがフォントの読み込み
+ * （初回の表示・新しい字の subset の読み込み）によるスタイルの再計算と重なると、中の入れ物の中身が作り直されず、欄が
+ * 画面から消える（DOM にはあり、何かが描き直すまで戻らない）。フォームの無効化のための fieldset は
+ * `className="contents"` にして箱を作らず、並びのクラスは中の `div` に置く。
+ */
+export async function findSizeContainersInFieldsetBox(page: EvaluatePage): Promise<SizeContainerInFieldsetBox[]> {
+  return page.evaluate(() => {
+    const classHead = (el: Element) => `${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").split(/\s+/)[0]}`;
+    const results: { fieldset: string; container: string }[] = [];
+    for (const fieldset of Array.from(document.querySelectorAll("fieldset"))) {
+      if (getComputedStyle(fieldset).display === "contents") continue;
+      const container = Array.from(fieldset.querySelectorAll("*")).find(
+        (el) => getComputedStyle(el).containerType !== "normal"
+      );
+      if (!container) continue;
+      results.push({
+        fieldset:
+          fieldset.getAttribute("data-testid") ??
+          fieldset.getAttribute("aria-labelledby") ??
+          (fieldset.id || classHead(fieldset)),
+        container: container.hasAttribute("data-form-grid") ? "FormGrid" : classHead(container),
+      });
+    }
     return results;
   }, undefined);
 }
