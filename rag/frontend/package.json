@@ -19,7 +19,6 @@
     "@production-ready/system-settings": "file:../../platform/packages/system-settings",
     "@production-ready/ui": "file:../../platform/packages/ui",
     "@tanstack/react-query": "^5.107.1",
-    "@xyflow/react": "^12.12.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cytoscape": "^3.35.0",
