@@ -1953,6 +1953,39 @@ test("会話の履歴は既定で閉じ、開くとチャットの左に並び�
   await expectNoPageOverflow(page);
 });
 
+for (const change of ["disabled", "inert", "hidden", "display-none"] as const) {
+  test(`会話の履歴のシートは、フォーカスを持つ要素が押せなくなっても（${change}）、フォーカスを保って Escape で閉じられる (#6078)`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await mockChat(page, "ready", [userMessage, assistantMessage]);
+    await page.goto("/chat");
+    await selectSearchAnswerProfile(page, "経理アシスタント");
+    const toggle = page.getByTestId("chat-history-toggle");
+    const sheet = page.getByRole("dialog", { name: "会話の履歴" });
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(sheet).toBeVisible();
+    const row = sheet.getByRole("button", { name: /^経費の上限は？ 2件/ });
+    await row.focus();
+    await expect(row).toBeFocused();
+    // 製品の状態の変化（端に着いた「次へ」の無効化・区画の折りたたみ・非表示）に当たる変化を、フォーカスを持つ要素に起こす。
+    await row.evaluate((element, how) => {
+      const button = element as HTMLButtonElement;
+      if (how === "disabled") button.disabled = true;
+      if (how === "inert") button.inert = true;
+      if (how === "hidden") button.hidden = true;
+      if (how === "display-none") button.style.display = "none";
+    }, change);
+    // フォーカスは画面の外（body）へ落ちたままにならず、シートへ戻る。
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("dialog");
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+    await sheet.focus();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(toggle).toBeFocused();
+  });
+}
+
 test("375px では会話の履歴をシートで開き、Esc・外側・会話の選択で閉じてフォーカスを開閉ボタンへ戻す（#664）", { tag: "@responsive" }, async ({
   page,
 }) => {

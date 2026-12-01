@@ -88,33 +88,48 @@ export function focusableIn(root: HTMLElement): HTMLElement[] {
 }
 
 /**
- * 開いているドロワー・シートの中にフォーカスを保つ（#6066）。
+ * 開いているドロワー・シートの中にフォーカスを保つ（#6066・#6078）。
  *
- * フォーカスを持つ要素が中から消える（中身の差し替え・行の削除など）と、ブラウザはフォーカスを `body` へ落とす。
- * そのままではキーの event がパネルの `onKeyDown` に届かず、Escape で閉じられず Tab も閉じ込められないので、
- * パネルへ戻す（次の Tab で先頭の操作へ移る）。Portal の中（`SelectField` の一覧・Tooltip・確認ダイアログ）に
- * フォーカスがあるときは `body` ではないので触らない。
+ * フォーカスを持つ要素が中から消える・押せなくなる（中身の差し替え・行の削除、端に着いた「次へ」の `disabled`、
+ * `inert`・非表示）と、ブラウザはフォーカスを `body` へ落とす。そのままではキーの event がパネルの `onKeyDown` に
+ * 届かず、Escape で閉じられず Tab も閉じ込められないので、パネルへ戻す（次の Tab で先頭の操作へ移る）。
  *
- * 確かめるのは、中のノードが消えた次のタスク。Tab でフォーカスが移る途中（blur と focus の間）も
- * `document.activeElement` は `body` になり、その間に Tooltip や編集中の欄が消えるので、その場で戻すと
- * 移動先のフォーカスを横取りする。
+ * 合図は 2 つで、原因ごとには見ない。
+ * - パネルの `focusout` で行き先が無い（`relatedTarget` が null）。`disabled` はその場で、`inert`・非表示は描画の後に届く。
+ * - 中のノードの削除（`focusout` を出さないブラウザのため）。
+ *
+ * 確かめるのは次のタスク。Tab でフォーカスが移る途中（blur と focus の間）も `document.activeElement` は `body` に
+ * なり、その間に Tooltip や編集中の欄が消えるので、その場で戻すと移動先のフォーカスを横取りする。
+ * フォーカスが `body` に無ければ動かさない（Portal の中の一覧・Tooltip・確認ダイアログ、ウィンドウがフォーカスを
+ * 失っただけのとき）。
  */
 export function useKeepFocusInPanel(panelRef: RefObject<HTMLElement | null>, open: boolean): void {
   useEffect(() => {
     const panel = panelRef.current;
-    if (!open || !panel || typeof MutationObserver === "undefined") return;
+    if (!open || !panel) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const restore = () => {
       timer = undefined;
       const active = document.activeElement;
       if ((!active || active === document.body) && panel.isConnected) panel.focus({ preventScroll: true });
     };
-    const observer = new MutationObserver((records) => {
-      if (timer === undefined && records.some((record) => record.removedNodes.length > 0)) timer = setTimeout(restore, 0);
-    });
-    observer.observe(panel, { childList: true, subtree: true });
+    const check = () => {
+      if (timer === undefined) timer = setTimeout(restore, 0);
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget === null) check();
+    };
+    panel.addEventListener("focusout", onFocusOut);
+    const observer =
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver((records) => {
+            if (records.some((record) => record.removedNodes.length > 0)) check();
+          });
+    observer?.observe(panel, { childList: true, subtree: true });
     return () => {
-      observer.disconnect();
+      panel.removeEventListener("focusout", onFocusOut);
+      observer?.disconnect();
       if (timer !== undefined) clearTimeout(timer);
     };
   }, [panelRef, open]);

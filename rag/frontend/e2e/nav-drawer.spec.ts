@@ -91,6 +91,27 @@ test.describe("md 未満のナビのドロワー", { tag: "@responsive" }, () =>
     await expect(trigger).toBeFocused();
   });
 
+  for (const change of ["remove", "inert"] as const) {
+    test(`フォーカスを持つナビの項目が消える・押せなくなっても（${change}）、フォーカスをドロワーへ戻し、Escape で閉じられる (#6078)`, async ({ page }) => {
+      const trigger = page.getByRole("button", { name: "メニュー", exact: true });
+      await trigger.click();
+      const dialog = page.getByRole("dialog", { name: "メニュー" });
+      await expect(dialog).toBeVisible();
+      const link = dialog.getByRole("link").last();
+      await link.focus();
+      await expect(link).toBeFocused();
+      // ナビの項目の変化（権限の読み直しで項目が減る・区画が押せなくなる）に当たる変化を、フォーカスを持つ項目に起こす。
+      await link.evaluate((element, how) => {
+        if (how === "remove") element.remove();
+        else (element as HTMLElement).inert = true;
+      }, change);
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("dialog");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+    });
+  }
+
   test("scrim のタップで閉じる", async ({ page }) => {
     await page.getByRole("button", { name: "メニュー", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "メニュー" })).toBeVisible();

@@ -76,7 +76,7 @@ export function AppShell({
     }
     wasOpen.current = open;
   }, [open, drawer]);
-  // ナビの項目が消えてフォーカスが外へ落ちても、Escape と Tab が効くようにする（#6066）。
+  // ナビの項目が消える・押せなくなってフォーカスが外へ落ちても、Escape と Tab が効くようにする（#6066・#6078）。
   useKeepFocusInPanel(panelRef, open);
 
   const onPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
