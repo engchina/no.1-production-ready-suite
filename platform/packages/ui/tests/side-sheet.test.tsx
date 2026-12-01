@@ -157,10 +157,10 @@ describe("SideSheet（#664）", () => {
     const row = $<HTMLButtonElement>('[data-testid="row"]');
     row.focus();
     expect(document.activeElement).toBe(row);
-    // 中身の差し替えの通知（MutationObserver）は microtask で届く。
+    // 中身の差し替えの通知（MutationObserver）の次のタスクで、フォーカスを確かめて戻す。
     await act(async () => {
       row.click();
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect($('[data-testid="detail"]')).not.toBeNull();
     expect(document.activeElement).toBe(sheet());

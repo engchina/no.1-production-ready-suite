@@ -94,18 +94,29 @@ export function focusableIn(root: HTMLElement): HTMLElement[] {
  * そのままではキーの event がパネルの `onKeyDown` に届かず、Escape で閉じられず Tab も閉じ込められないので、
  * パネルへ戻す（次の Tab で先頭の操作へ移る）。Portal の中（`SelectField` の一覧・Tooltip・確認ダイアログ）に
  * フォーカスがあるときは `body` ではないので触らない。
+ *
+ * 確かめるのは、中のノードが消えた次のタスク。Tab でフォーカスが移る途中（blur と focus の間）も
+ * `document.activeElement` は `body` になり、その間に Tooltip や編集中の欄が消えるので、その場で戻すと
+ * 移動先のフォーカスを横取りする。
  */
 export function useKeepFocusInPanel(panelRef: RefObject<HTMLElement | null>, open: boolean): void {
   useEffect(() => {
     const panel = panelRef.current;
     if (!open || !panel || typeof MutationObserver === "undefined") return;
-    const observer = new MutationObserver((records) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const restore = () => {
+      timer = undefined;
       const active = document.activeElement;
-      if (active && active !== document.body) return;
-      if (records.some((record) => record.removedNodes.length > 0)) panel.focus({ preventScroll: true });
+      if ((!active || active === document.body) && panel.isConnected) panel.focus({ preventScroll: true });
+    };
+    const observer = new MutationObserver((records) => {
+      if (timer === undefined && records.some((record) => record.removedNodes.length > 0)) timer = setTimeout(restore, 0);
     });
     observer.observe(panel, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [panelRef, open]);
 }
 
