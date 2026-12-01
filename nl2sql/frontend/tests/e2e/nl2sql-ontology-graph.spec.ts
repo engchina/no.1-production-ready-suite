@@ -845,6 +845,70 @@ test("画面がライトで OS がダークでも、接地パスの図は画面�
   await expect(card).toHaveCSS("background-color", whileOsDark);
 });
 
+test("縮めた総覧の表示で、関係の件数のラベルは互いにも点にも重ならず、選んだ線のラベルは出る (#6081)", { tag: "@responsive" }, async ({ page }) => {
+  // 1 つの業務概念とほかの 6 つの業務概念を、両方の向きの関係でつなぐ。総覧では向きごとに「関係 1 件」のラベルが
+  // 12 個でき、画面上の大きさを保つので、間引かないと点の周りで重なる。
+  const others = Array.from({ length: 6 }, (_, index) => `e${index + 1}`);
+  await mockApi(page, {
+    ontologyGraph: {
+      nodes: ["e0", ...others].map((id, index) => ({
+        id,
+        kind: "business_entity",
+        business_name_ja: `合成の概念 ${index}`,
+        technical_name: `APP.SYNTHETIC_${index}`,
+        review_status: "approved",
+      })),
+      edges: others.flatMap((id) => [
+        { id: `to-${id}`, kind: "business_relationship", source_node_id: "e0", target_node_id: id, relationship_name_ja: "参照する", review_status: "approved" },
+        { id: `from-${id}`, kind: "business_relationship", source_node_id: id, target_node_id: "e0", relationship_name_ja: "参照される", review_status: "approved" },
+      ]),
+    },
+  });
+  await page.goto("/ontology-build?profile=default");
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+  await playground.scrollIntoViewIfNeeded();
+  await openCardGraph(page, playground);
+  const flow = playground.locator(".react-flow").first();
+  const zoomOut = playground.getByRole("button", { name: "グラフを縮小", exact: true });
+  const labels = flow.locator(".react-flow__edge.graph-edge-count .react-flow__edge-textwrapper");
+  const layout = () => flow.evaluate((canvas) => {
+    const shown = (element: Element) => getComputedStyle(element).visibility !== "hidden";
+    const hit = (a: DOMRect, b: DOMRect) => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+    const all = [...canvas.querySelectorAll(".react-flow__edge.graph-edge-count .react-flow__edge-textwrapper")];
+    const boxes = all.filter(shown).map((element) => element.getBoundingClientRect());
+    const dots = [...canvas.querySelectorAll(".graph-overview-node")].filter(shown).map((element) => element.getBoundingClientRect());
+    return {
+      hidden: all.length - boxes.length,
+      overlapping: boxes.filter((box, index) => boxes.some((other, at) => at > index && hit(box, other))).length,
+      onDot: boxes.filter((box) => dots.some((dot) => hit(box, dot))).length,
+    };
+  });
+  for (let step = 0; step < 12 && (await zoomOut.isEnabled()); step += 1) {
+    await zoomOut.click();
+    if (!(await flow.evaluate((canvas) => canvas.hasAttribute("data-graph-overview")))) continue;
+    await expect(labels).toHaveCount(12);
+    // 文字の大きさが決まった後の配置を待つ（重なるラベルが 1 つ以上ある密度の図）。
+    await expect.poll(async () => (await layout()).hidden).toBeGreaterThan(0);
+    await expect.poll(layout).toMatchObject({ overlapping: 0, onDot: 0 });
+  }
+  await expect(flow).toHaveAttribute("data-graph-overview", "");
+
+  // 隠したラベルも、線にフォーカスすれば出る。線を選ぶと、そのラベルが場所を取り、重なるほかのラベルは出ない。
+  // 選ぶと印（`data-graph-crowded`）が外れるので、線は id で指す。
+  const crowdedId = await flow.locator(".react-flow__edge.graph-edge-count:has(.react-flow__edge-textwrapper[data-graph-crowded])").first().getAttribute("data-id");
+  const crowded = flow.locator(`.react-flow__edge[data-id="${crowdedId}"]`);
+  const crowdedLabel = crowded.locator(".react-flow__edge-textwrapper");
+  await expect(crowdedLabel).toHaveCSS("visibility", "hidden");
+  await crowded.focus();
+  await expect(crowdedLabel).toHaveCSS("visibility", "visible");
+  await crowded.press("Enter");
+  await expect(crowded).toHaveClass(/selected/);
+  await expect(crowdedLabel).toHaveCSS("visibility", "visible");
+  await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect.poll(async () => (await layout()).overlapping).toBe(0);
+});
+
 test("同じ物理名の業務概念と物理表をカード上で区別できる", async ({ page }) => {
   await mockApi(page, { ontologyGraph: employeeOntologyGraph });
   await page.goto("/ontology-build?profile=default");

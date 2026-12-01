@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { directedGraphBundles, expandedGraphNeighborhood, graphNeighborGroups, reachableGraphBranches } from "../src/lib/graph-exploration";
-import { placeOverviewLabels } from "../src/lib/graph-overview-labels";
+import { keepClearLabels, placeOverviewLabels } from "../src/lib/graph-overview-labels";
 
 describe("関係の探索", () => {
   it("逆方向の矢印と同方向の三つの内訳を保持する", () => {
@@ -44,5 +44,14 @@ describe("関係の探索", () => {
       expect(labels.slice(0, index).every(other => box.right <= other.left || other.right <= box.left ||
         box.bottom <= other.top || other.bottom <= box.top)).toBe(true);
     }
+  });
+
+  it("件数のラベルは、点・名称・先に残したラベルに重なるものを残さない（#6081）", () => {
+    const box = (left: number, top: number) => ({ left, top, right: left + 60, bottom: top + 20 });
+    const dot = { left: 300, top: 100, right: 310, bottom: 110 };
+    // 1 つ目は空いている。2 つ目は 1 つ目に、3 つ目は点に重なる。4 つ目は 2 つ目（残さない）にだけ重なるので残す。
+    expect(keepClearLabels([box(0, 0), box(40, 10), box(280, 95), box(95, 25)], [dot])).toEqual([true, false, false, true]);
+    // 辺が接するだけなら重なりではない。
+    expect(keepClearLabels([box(0, 0), box(60, 0), box(0, 20)], [])).toEqual([true, true, true]);
   });
 });
