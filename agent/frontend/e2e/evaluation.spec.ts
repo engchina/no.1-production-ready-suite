@@ -255,6 +255,32 @@ for (const viewport of VIEWPORTS) {
   }
 }
 
+test("ケースの詳細の「次へ」で端のケースに着いて押したボタンが無効になっても、Escape でシートを閉じられる (#6078)", async ({ page, mockApi }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  seedFinishedJobs(mockApi);
+  await page.goto("/evaluation");
+  const results = page.getByRole("table", { name: "ケース別結果" });
+  const row = results.getByRole("button", { name: /今月の売上の合計はいくらですか？/ });
+  await row.click();
+  const detail = page.getByRole("dialog", { name: "ケースの詳細" });
+  await expect(detail).toBeVisible();
+  // 端に着くまで進む。着くと、押したボタン（フォーカスを持つ要素）が無効（disabled）になる。
+  const previousCase = page.getByTestId("evaluation-case-pager-previous");
+  const nextCase = page.getByTestId("evaluation-case-pager-next");
+  const forward = (await nextCase.isEnabled()) ? nextCase : previousCase;
+  for (let step = 0; step < 10 && (await forward.isEnabled()); step += 1) await forward.click();
+  await expect(forward).toBeDisabled();
+  // フォーカスは画面の外（body）へ落ちず、シートへ戻る。Tab はシートの中の操作へ移り、Escape で閉じる。
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("dialog");
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+  await detail.focus();
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
+});
+
 for (const viewport of VIEWPORTS) {
   test(`期待するツールの順を指定でき、順の違い・判定できなかったケースを誤りと分けて出す (${viewport.name})`, async ({
     page,

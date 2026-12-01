@@ -37,12 +37,12 @@ const labels = {
   sectionToggleCollapse: (section: string) => `${section}を折りたたむ`,
 };
 
-function Shell({ path = "/documents", collapsed = true }: { path?: string; collapsed?: boolean }) {
+function Shell({ path = "/documents", collapsed = true, navSections = sections }: { path?: string; collapsed?: boolean; navSections?: NavSection[] }) {
   return (
     <AppShell
       sidebar={
         <Sidebar
-          sections={sections}
+          sections={navSections}
           currentPath={path}
           title={{ line1: "Production Ready", line2: "RAG", full: "Production Ready RAG" }}
           collapsed={collapsed}
@@ -218,6 +218,28 @@ describe("AppShell のナビのドロワー（md 未満、#367）", () => {
     expect(drawer().contains(last)).toBe(true);
     key(last, { key: "Tab" });
     expect(document.activeElement).toBe(close);
+  });
+
+  it("フォーカスを持つナビの項目が消えたら、フォーカスをドロワーへ戻し、Escape で閉じられる（#6078）", async () => {
+    render(<Shell />);
+    click(trigger());
+    const link = drawer().querySelector<HTMLAnchorElement>('a[href="/settings"]')!;
+    link.focus();
+    expect(document.activeElement).toBe(link);
+    // ナビの項目が減る（権限の読み直しなど）。画面（path）は変わらないので、ドロワーは開いたまま。
+    render(<Shell navSections={[{ ...sections[0], items: [sections[0].items[0]] }]} />);
+    // 項目の削除の通知（MutationObserver）の次のタスクで、フォーカスを確かめて戻す。
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(drawer().querySelector('a[href="/settings"]')).toBeNull();
+    expect(drawer().hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(drawer());
+    key(drawer(), { key: "Tab" });
+    expect(document.activeElement).toBe($('[data-testid="nav-drawer-close"]'));
+    key(document.activeElement!, { key: "Escape" });
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger());
   });
 });
 

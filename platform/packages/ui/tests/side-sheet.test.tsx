@@ -172,6 +172,37 @@ describe("SideSheet（#664）", () => {
     expect(document.activeElement).toBe(opener());
   });
 
+  it("中の要素がフォーカスを失って行き先が無いとき（押せなくなった要素）、フォーカスをシートへ戻す（#6078）", async () => {
+    act(() => root.render(<Harness />));
+    opener().focus();
+    click(opener());
+    const item = $<HTMLButtonElement>('[data-testid="item"]');
+    item.focus();
+    // ブラウザは、フォーカスを持つ要素が disabled・inert・非表示になると、行き先なし（relatedTarget が null）の
+    // focusout を出してフォーカスを body へ落とす。その状態を作る。
+    await act(async () => {
+      item.blur();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(document.activeElement).toBe(sheet());
+    key(sheet(), { key: "Escape" });
+    expect(sheet().hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(opener());
+  });
+
+  it("中の別の要素へフォーカスが移るときは、シートへ戻さない（#6078）", async () => {
+    act(() => root.render(<Harness />));
+    click(opener());
+    const item = $<HTMLButtonElement>('[data-testid="item"]');
+    const input = $<HTMLInputElement>('[data-testid="rename"]');
+    item.focus();
+    await act(async () => {
+      input.focus();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(document.activeElement).toBe(input);
+  });
+
   it("size の既定は 22rem、wide は sm 以上 64rem・sm 未満は全画面の幅のクラスを持つ（#1154）", () => {
     act(() =>
       root.render(
