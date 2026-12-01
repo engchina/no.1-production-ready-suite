@@ -64,18 +64,18 @@
     "@tanstack/react-virtual": "3.14.28",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "tailwind-merge": "^2.6.0"
+    "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "@xyflow/react": "13.0.3",
     "cytoscape": "3.34.4",
     "cytoscape-fcose": "2.2.0",
     "happy-dom": "^21.0.4",
-    "lucide-react": "^1.73.0",
+    "lucide-react": "^1.80.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "typescript": "^6.0.3",

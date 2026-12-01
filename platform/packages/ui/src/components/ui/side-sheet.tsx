@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 
 import { cn } from "../../lib/utils";
 import { ListDetailPager, type ListDetailPagerProps } from "../app-shell/list-detail-layout";
-import { focusableIn, navDrawerKeyAction } from "../app-shell/nav-drawer";
+import { focusableIn, navDrawerKeyAction, useKeepFocusInPanel } from "../app-shell/nav-drawer";
 
 import { Button } from "./button";
 
@@ -17,6 +17,7 @@ import { Button } from "./button";
  *
  * ナビのドロワー（`AppShell`、#367）と同じ型: 画面の端から滑り出し、scrim・`role="dialog"` + `aria-modal`、
  * 開いたら閉じるボタンへフォーカスし、Tab / Shift+Tab を中で回す。閉じ方は閉じるボタン・Escape・scrim のタップ。
+ * 開いている間に、フォーカスを持つ要素が中から消えたら、フォーカスをシートへ戻す（#6066）。
  * 閉じたら開く前にフォーカスがあった要素（または `returnFocusRef`）へ戻す。
  * 閉じている間も描いたままにし（`inert`・`visibility: hidden`）、開閉を transform で動かす。
  * 中の SelectField の一覧・Tooltip は `aria-modal` の中へ Portal で描かれる。
@@ -118,6 +119,8 @@ export function SideSheet({
     }
     wasOpen.current = open;
   }, [open, returnFocusRef, initialFocus, initialFocusRef]);
+  // 中身の差し替えでフォーカスを持つ要素が消えても、Escape と Tab が効くようにする（#6066）。
+  useKeepFocusInPanel(panelRef, open);
 
   const onPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // 中の部品が自分で処理した Escape（名前の編集の取消・一覧を閉じるなど）では閉じない。
