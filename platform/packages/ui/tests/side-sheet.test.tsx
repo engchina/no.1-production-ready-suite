@@ -129,6 +129,49 @@ describe("SideSheet（#664）", () => {
     expect(sheet().hasAttribute("inert")).toBe(false);
   });
 
+  it("フォーカスを持つ要素が中から消えたら、フォーカスをシートへ戻し、Escape と Tab が効く（#6066）", async () => {
+    // 一覧の行を押すと、シートの中身がその行の詳細へ替わり、押した行（フォーカスを持つ要素）は消える。
+    function SwapHarness() {
+      const [open, setOpen] = useState(false);
+      const [detail, setDetail] = useState(false);
+      return (
+        <>
+          <button type="button" data-testid="opener" aria-expanded={open} onClick={() => setOpen(true)}>
+            詳細を開く
+          </button>
+          <SideSheet open={open} onClose={() => setOpen(false)} title="詳細" closeLabel="会話の履歴を閉じる" initialFocus="dialog" data-testid="sheet">
+            {detail ? (
+              <p data-testid="detail">行の詳細</p>
+            ) : (
+              <button type="button" data-testid="row" onClick={() => setDetail(true)}>
+                一覧の行
+              </button>
+            )}
+          </SideSheet>
+        </>
+      );
+    }
+    act(() => root.render(<SwapHarness />));
+    opener().focus();
+    click(opener());
+    const row = $<HTMLButtonElement>('[data-testid="row"]');
+    row.focus();
+    expect(document.activeElement).toBe(row);
+    // 中身の差し替えの通知（MutationObserver）は microtask で届く。
+    await act(async () => {
+      row.click();
+      await Promise.resolve();
+    });
+    expect($('[data-testid="detail"]')).not.toBeNull();
+    expect(document.activeElement).toBe(sheet());
+    // シートから Tab で先頭の操作（閉じるボタン）へ移り、Escape で閉じて開く前の要素へ戻る。
+    key(sheet(), { key: "Tab" });
+    expect(document.activeElement).toBe(closeButton());
+    key(document.activeElement!, { key: "Escape" });
+    expect(sheet().hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(opener());
+  });
+
   it("size の既定は 22rem、wide は sm 以上 64rem・sm 未満は全画面の幅のクラスを持つ（#1154）", () => {
     act(() =>
       root.render(

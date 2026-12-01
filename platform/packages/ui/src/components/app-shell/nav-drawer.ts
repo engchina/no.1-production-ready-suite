@@ -1,4 +1,4 @@
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore, type RefObject } from "react";
 
 /**
  * md 未満（767px 以下）のナビのドロワー（#367。案 A に決定）。
@@ -85,6 +85,28 @@ export function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (element) => !element.closest("[inert]") && !hiddenInClosedDetails(element)
   );
+}
+
+/**
+ * 開いているドロワー・シートの中にフォーカスを保つ（#6066）。
+ *
+ * フォーカスを持つ要素が中から消える（中身の差し替え・行の削除など）と、ブラウザはフォーカスを `body` へ落とす。
+ * そのままではキーの event がパネルの `onKeyDown` に届かず、Escape で閉じられず Tab も閉じ込められないので、
+ * パネルへ戻す（次の Tab で先頭の操作へ移る）。Portal の中（`SelectField` の一覧・Tooltip・確認ダイアログ）に
+ * フォーカスがあるときは `body` ではないので触らない。
+ */
+export function useKeepFocusInPanel(panelRef: RefObject<HTMLElement | null>, open: boolean): void {
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !panel || typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver((records) => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      if (records.some((record) => record.removedNodes.length > 0)) panel.focus({ preventScroll: true });
+    });
+    observer.observe(panel, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [panelRef, open]);
 }
 
 export type NavDrawerKeyAction = { type: "close" } | { type: "focus"; index: number } | null;

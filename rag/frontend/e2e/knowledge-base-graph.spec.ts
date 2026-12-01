@@ -333,7 +333,7 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expect(panel.getByText("照合済みの合成原文 3。")).toBeVisible();
   await panel.getByRole("button", { name: "質問に追加" }).click();
   await expect(panel.getByRole("button", { name: "質問から外す" })).toBeVisible();
-  if (phone) await panel.getByRole("button", { name: "選択を解除" }).click();
+  if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   await expect(page.getByTestId("selected-sources-count")).toHaveText("4 / 10 件");
   await expect(nodeList(page).getByRole("row", { name: /合成の原文 3(?!\d)/ })).toContainText("選んだ原文");
   // タグの × で 1 件外す。原文 1 を外すと、その次の段も図から外れる（選んだ原文でもある原文 2・3・26 は残る）。
@@ -382,7 +382,7 @@ test("上限に達すると、選んでいない行のチェックボックス�
   await expect(panel.getByRole("button", { name: "質問に追加" })).toBeDisabled();
   await expect(panel.getByText("一度に選べる原文は 3 件までです。")).toBeVisible();
   await shot(page, info, "wiki-limit-detail");
-  if (phone) await panel.getByRole("button", { name: "選択を解除" }).click();
+  if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   // 1 件外すと、また選べる。
   await rowCheckbox(page, 2).uncheck();
   await expect(page.getByTestId("selected-sources-count")).toHaveText("2 / 3 件");
@@ -488,7 +488,7 @@ test("ナレッジベース詳細の図から選ぶ原文にも、上限と件�
   if (phone) await page.getByRole("button", { name: "詳細を開く" }).click();
   await expect(panel.getByText("照合済みの合成原文 1。")).toBeVisible();
   await panel.getByRole("button", { name: "質問に追加" }).click();
-  if (phone) await panel.getByRole("button", { name: "選択を解除" }).click();
+  if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   await expect(area.getByTestId("selected-sources-count")).toHaveText("1 / 1 件");
   // 上限に達したら、ほかの原文の「質問に追加」は押せず、理由を出す。
   await area.getByRole("button", { name: "次の一致へ" }).click();
@@ -555,7 +555,7 @@ test("ナレッジベース詳細は参照の多い文書の見本で開き、�
   const panel = detail(page, phone);
   if (phone) await page.getByRole("button", { name: "詳細を開く" }).click();
   await expect(panel.getByText("照合済みの合成原文 1。")).toBeVisible();
-  if (phone) await panel.getByRole("button", { name: "選択を解除" }).click();
+  if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   await shot(page, info, "kb-find");
   // 「一覧」はいま図にあるノード（文書の見本・展開で足したノード・当たりの原文）で、種類・所属の文書・関係の数を出す。
   await page.getByRole("tab", { name: "一覧" }).click();
@@ -623,7 +623,7 @@ test("原文の関係は 1 回で取り切り、選んだ原文の次の段は 1
   // 関係の一覧は詳細の中でも共通のページング（25 件）。
   await expect(panel.getByRole("region", { name: "関係の一覧" }).getByRole("listitem")).toHaveCount(25);
   await panel.getByRole("button", { name: "質問に追加" }).click();
-  if (phone) await panel.getByRole("button", { name: "選択を解除" }).click();
+  if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
   await page.getByRole("tab", { name: "関係図" }).click();
   const canvas = canvasOf(page);
   // 選んだ原文 1 件と、次の段の最初の 10 件と、残り（20 件）の「さらに展開」の点。
@@ -767,6 +767,33 @@ test("関係の詳細の長い名前は欄の幅で折り返し、画面に横�
   expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expectNoPageOverflow(page);
   await shot(page, info, "wiki-node-long-names");
+});
+
+test("狭い画面の詳細のシートは、一覧からノードを開いて押した行が消えた後も、Escape で閉じて開くボタンへフォーカスを戻す (#6066)", { tag: "@responsive" }, async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile", "詳細を下のシートに出す幅で確かめる");
+  await data(page);
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  await expect.poll(() => graphCount(canvasOf(page), "nodes")).toBeGreaterThan(1);
+  // 画布の点は DOM に無いので、複数のノードの選択は図の選択（Cytoscape）で起こす。
+  await page.locator("[data-graph-explorer] > div").first().evaluate((host) => {
+    const cy = (host as HTMLElement & { _cyreg: { cy: { elements(selector: string): { unselect(): void }; nodes(): { select(): void } } } })._cyreg.cy;
+    cy.elements(":selected").unselect();
+    cy.nodes().select();
+  });
+  await page.getByRole("button", { name: "詳細を開く", exact: true }).click();
+  const sheet = detail(page, true);
+  await expect(sheet).toBeVisible();
+  // 一覧の行を押すと、シートの中身がそのノードの詳細へ替わり、押した行（フォーカスを持つ要素）は消える。
+  await sheet.getByRole("button", { name: /合成の原文/ }).first().click();
+  await expect(sheet.getByRole("heading", { name: /合成の原文/ }).first()).toBeVisible();
+  // フォーカスは画面の外（body）へ落ちず、シートへ戻る。
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("dialog");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "詳細" })).toHaveCount(0);
+  // 閉じたら、開く前にフォーカスがあった「詳細を開く」へ戻る（シートを開いている間もボタンを描いたままにする）。
+  await expect(page.getByRole("button", { name: "詳細を開く", exact: true })).toBeFocused();
 });
 
 test("詳細の「選択を中心に表示」は、見えているノードも中心に置き、ツールバーの同じ名前のボタンと同じ位置にする", async ({ page }, info) => {
