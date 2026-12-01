@@ -172,6 +172,11 @@
 [data-graph-overview] .react-flow__edge:not(.graph-edge-count, .selected):not(:hover) .react-flow__edge-textwrapper {
   visibility: hidden;
 }
+/* 点・名称・ほかの件数のラベルに重なる件数のラベル（`arrangeOverviewLabels` が印を付ける）は出さない。
+   選んだ線・フォーカスした線・ポインタを載せた線のラベルは出す（#6081）。 */
+[data-graph-overview] .react-flow__edge.graph-edge-count:not(.selected, :focus, :hover) .react-flow__edge-textwrapper[data-graph-crowded] {
+  visibility: hidden;
+}
 [data-graph-overview] .react-flow__edge-path {
   vector-effect: non-scaling-stroke;
   stroke-width: 1px;

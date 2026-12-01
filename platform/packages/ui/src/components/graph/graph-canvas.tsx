@@ -52,7 +52,7 @@ export function GraphCanvasFrame({
 function OverviewScale() {
   const marker = useRef<HTMLSpanElement>(null);
   // React Flow 13 は store を分けている（縮尺と画布の大きさは viewport、ノードは nodes）。
-  const { viewportStore, nodesStore } = useReactFlowStoreApi();
+  const { viewportStore, nodesStore, edgesStore } = useReactFlowStoreApi();
   const updateNodes = useUpdateNodeInternals();
   useEffect(() => {
     const canvas = marker.current?.closest<HTMLElement>(".react-flow");
@@ -80,20 +80,26 @@ function OverviewScale() {
       scheduleLabels();
     };
     update();
-    // 縮尺が変わったら総覧の切り替えと名称の配置、ノードが変わったら名称の配置だけをやり直す。
+    // 縮尺が変わったら総覧の切り替えと名称の配置、ノード・線が変わったら名称の配置だけをやり直す。
     const unsubscribeViewport = viewportStore.subscribe((state, previous) => {
       if (state.transform !== previous.transform) update();
     });
     const unsubscribeNodes = nodesStore.subscribe((state, previous) => {
       if (state.nodes !== previous.nodes) scheduleLabels();
     });
+    // 線の選択が変わると、出す件数のラベルが変わる（選んだ線のラベルを優先する。#6081）。
+    const unsubscribeEdges = edgesStore.subscribe((state, previous) => {
+      if (state.edges !== previous.edges) scheduleLabels();
+    });
     const content = new MutationObserver(scheduleLabels);
-    content.observe(canvas, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-selected"] });
+    // 線のラベルは、文字の大きさを測った後に属性（位置の `transform`・`visibility`）だけが変わる（#6081）。
+    content.observe(canvas, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-selected", "transform", "visibility"] });
     const size = new ResizeObserver(scheduleLabels);
     size.observe(canvas);
     return () => {
       unsubscribeViewport();
       unsubscribeNodes();
+      unsubscribeEdges();
       content.disconnect();
       size.disconnect();
       cancelAnimationFrame(pending);
@@ -102,7 +108,7 @@ function OverviewScale() {
       canvas.style.removeProperty("--graph-inverse-zoom");
       updateNodes(Array.from(nodesStore.getState().nodeLookup.keys()));
     };
-  }, [viewportStore, nodesStore, updateNodes]);
+  }, [viewportStore, nodesStore, edgesStore, updateNodes]);
   return <span hidden ref={marker} />;
 }
 

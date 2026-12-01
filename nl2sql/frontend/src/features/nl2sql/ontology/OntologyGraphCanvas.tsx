@@ -869,6 +869,9 @@ function OntologyFlow({
         ...(edgeType ? { type: edgeType } : {}),
         ...(pathOptions ? { pathOptions } : {}),
         ...(edgeData ? { data: edgeData } : {}),
+        // 選択は画面の状態で持つ（`elementsSelectable={false}`）。ノードと同じく React Flow へ伝え、選んだ線の印
+        // （`.selected`）で、総覧でもその線のラベルを出す（#6081）。
+        selected,
         members: bundleCount ? members.map((item) => item.id) : undefined,
         className: bundleCount ? "graph-edge-count" : undefined,
         label: bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? edge.relationship_name_ja : persistentLabel || undefined,
