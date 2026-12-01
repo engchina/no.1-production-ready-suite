@@ -7,6 +7,7 @@ import { chooseSelectFieldOption, expectSelectFieldValue } from "./_helpers/sele
 import {
   findClippedPlaceholders,
   findFieldsOffWidthScale,
+  findSizeContainersInFieldsetBox,
   measureHorizontalOverflow,
 } from "../../../../platform/packages/ui/e2e/layout-checks";
 
@@ -3817,6 +3818,22 @@ test("Select AI Credential が無いと保存の前に事前条件を示して�
   await page.screenshot({
     path: testInfo.outputPath("credential-ready-saved.png"),
   });
+});
+
+// fieldset の箱の中に container query の入れ物（FormGrid）があると、fieldset の直下の案内の出し入れがフォントの
+// 読み込みと重なったときに、Chromium が入れ物の中身を描かない（「基本情報」の欄が消え、上のテストが 375px で時間切れに
+// なった。#6065）。起きるかは読み込みの時機しだいなので、原因の構造（fieldset の箱の中の入れ物）が無いことを確かめる。
+test("編集のフォームは fieldset の箱の中に container query の入れ物を置かない (#6065)", async ({ page }) => {
+  await mockProfileApi(page);
+  await mockOracleSyncReadiness(page, { exists: false });
+
+  await page.goto("/profiles?profile=default");
+
+  await expect(page.getByTestId("profile-save-credential-precondition")).toBeVisible();
+  await expect(page.getByLabel("名称")).toBeVisible();
+  // 無効化の fieldset は箱を作らないが、読み上げの組（名前つき）としては残る。
+  await expect(page.getByRole("group", { name: "プロファイル編集: 既定プロファイル" })).toHaveCount(1);
+  expect(await findSizeContainersInFieldsetBox(page)).toEqual([]);
 });
 
 test("Select AI Credential が無いときは新規作成でも保存を止める (#1683)", async ({ page }) => {
