@@ -191,6 +191,50 @@ async def test_engine_judge_429_is_retried_and_recorded(
     assert diagnostics.retry_reasons == ["correctness:_HttpError"]
 
 
+def _stream_rate_limit() -> Exception:
+    """stream の中の流量の制限。SDK が HTTP status の無い ``APIError`` で送出し、判定の LLM の層が
+    ``LlmStreamFailed``（``ConnectionError`` の子）で包む（検証環境で実際に起きた形。#6050）。"""
+    import httpx
+    import openai
+    import rag_engine.adapters.oci as engine_oci
+
+    provider = openai.APIError(
+        "合成の流量の制限",
+        request=httpx.Request("POST", "https://synthetic.invalid/v1/responses"),
+        body={"code": "rate_limit_exceeded", "message": "合成の流量の制限"},
+    )
+    try:
+        raise engine_oci.LlmStreamFailed(
+            "LLM の応答が失敗の event で終わりました: 合成の流量の制限", engine_oci._StreamTiming()
+        ) from provider
+    except engine_oci.LlmStreamFailed as wrapped:
+        return wrapped
+
+
+async def test_engine_judge_stream_rate_limit_is_retried_and_recorded(
+    concurrency: list[int], monkeypatch: MonkeyPatch
+) -> None:
+    """stream の中の流量の制限も、接続の失敗と取り違えずに待って送り直す（#6050）。"""
+    concurrency[0] = 1
+    calls = _engine_judge(monkeypatch, [_stream_rate_limit()])
+    runner = EvaluationRunner(
+        pipeline=_ThrottledPipeline(), answer_judge=evaluation._settings_judge(Settings())
+    )
+
+    metrics = await runner.run(
+        cases=_cases(1, standard_answer="承認条件は 120000 円です。"), top_k=5
+    )
+
+    judgement = metrics.case_results[0].answer_evaluation
+    assert judgement is not None and judgement.status == "completed", judgement
+    assert len(calls) == 2
+    assert judgement.error_type is None
+    diagnostics = judgement.judge_diagnostics
+    assert diagnostics is not None
+    assert (diagnostics.judge_calls, diagnostics.judge_retries) == (2, 1)
+    assert diagnostics.retry_reasons == ["correctness:LlmStreamFailed"]
+
+
 async def test_engine_judge_failure_keeps_the_error_type_and_is_not_scored(
     concurrency: list[int], monkeypatch: MonkeyPatch
 ) -> None:
