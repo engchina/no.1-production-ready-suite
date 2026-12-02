@@ -485,9 +485,10 @@ class EvaluationCase(EvaluationHandlingExpectation):
 class EvaluationJudgeDiagnostics(BaseModel):
     """標準回答による評価の判定の診断（rag_engine の ``judge_diagnostics``）。
 
-    ``judge_calls`` は正確性の判定の LLM の呼び出しの数（再試行を含む）、``judge_retries`` は出力の
-    誤りを指摘して出し直させた回数、``retry_reasons`` はその原因の例外の型
-    （「correctness:InvalidStructuredOutput」）。
+    ``judge_calls`` は正確性の判定の呼び出しの数（評価の実行器の送り直しを含む）、
+    ``judge_retries`` は実行器が送り直した回数（流量の制限の後など。#6050）、``retry_reasons`` は
+    その原因の例外の型（「correctness:RateLimitError」）。判定の 1 回の呼び出しの中の再試行
+    （LLM の client の枠）は数えない。
     """
 
     judge_retries: int = Field(default=0, ge=0)
@@ -539,6 +540,9 @@ class EvaluationAnswerJudgement(BaseModel):
     claims: list[EvaluationJudgedClaim] = Field(default_factory=list)
     points: list[EvaluationCoveredPoint] = Field(default_factory=list)
     message: str | None = None
+    # 判定を完了できなかった原因の例外の型（「RateLimitError」など。#6050）。例外の文は接続情報を
+    # 含み得るので残さない。完了した判定と、原因の記録の無い旧い結果は None。
+    error_type: str | None = Field(default=None, max_length=200)
     # 判定の診断（呼び出しの数・出力の誤りで再試行した回数）。
     # 評価を完了できなかったケースでも残す。判定が記録を返さなかった（時間切れなど）ときは None。
     judge_diagnostics: EvaluationJudgeDiagnostics | None = None

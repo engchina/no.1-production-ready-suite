@@ -82,6 +82,7 @@ CASE_VERDICTS = {True: "合格", False: "不合格"}
 LEGACY_JUDGEMENT_LABEL = "旧方式"
 NOT_RUN_LABEL = "未実行"
 UNASSESSED_LABEL = "未評価"
+JUDGE_ERROR_TYPE_LABEL = "失敗の種類"
 ANSWER_RECORD_MISSING_LABEL = "（回答の記録がありません）"
 _RESULT_COLUMN_WIDTHS = {"answer": 60, "status": 12, "reason": 60, "failure": 36, "trace": 36}
 _ERROR_COLUMN_WIDTH = 48
@@ -109,7 +110,11 @@ def _judgement_values(item: EvaluationCaseResult) -> list[CellValue]:
     """「この問の合否」と「判定の理由」。"""
     judgement = item.answer_evaluation
     if judgement is None or judgement.status != "completed":
-        return [UNASSESSED_LABEL, judgement.message if judgement else None]
+        message = judgement.message if judgement else None
+        if judgement is not None and judgement.error_type:
+            # 判定できなかった原因の例外の型（#6050。未評価のままで、点には数えない）。
+            message = f"{message or ''}（{JUDGE_ERROR_TYPE_LABEL}: {judgement.error_type}）"
+        return [UNASSESSED_LABEL, message]
     verdict = (
         CASE_VERDICTS.get(judgement.passed, UNASSESSED_LABEL)
         if judgement.passed is not None

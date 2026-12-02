@@ -2058,6 +2058,10 @@ def test_summarize_answer_judgement_keeps_judge_diagnostics() -> None:
     )
     assert failed.status == "error" and failed.judge_diagnostics is not None
     assert failed.judge_diagnostics.judge_retries == 0
+    # 失敗の原因の例外の型は結果に残す（#6050）。完了した判定には付けない。
+    assert failed.error_type is None and completed.error_type is None
+    typed = summarize_answer_judgement({"status": "error", "error_type": "InvalidJudgeReference"})
+    assert typed.error_type == "InvalidJudgeReference"
 
     assert summarize_answer_judgement({"status": "timeout"}).judge_diagnostics is None
     broken = summarize_answer_judgement({"status": "error", "judge_diagnostics": "壊れた値"})

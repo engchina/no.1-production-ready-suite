@@ -5805,6 +5805,8 @@ def evaluate_answer_record(
 
     LLM(rag_engine の evaluate_answer_payload)が標準回答に照らした正確性を 1 回で判定し、
     評価の基準の閾値で合否を付ける(#680)。同期関数で、呼び出し側は worker thread で動かす。
+    判定の失敗(モデルの呼び出しの失敗・入力に無い id を指した出力)は元の例外のまま送出する
+    (評価の実行器が種類を読んで、流量の制限を待って送り直す。#6050)。
 
     ``judge_model_id`` は判定のモデル(#3574。呼び出し側が回答を作ったモデルから
     `enterprise_ai_judge_model_id` で解決した ID)。省略時は回答のモデルが分からないものとして
@@ -5825,7 +5827,9 @@ def evaluate_answer_record(
         )
         with bind_llm_usage() as usage:
             evaluation = evaluate_answer_payload(
-                {**evaluation_input, "standard_answer": standard_answer}, engine_settings
+                {**evaluation_input, "standard_answer": standard_answer},
+                engine_settings,
+                raise_errors=True,
             )
     diagnostics = evaluation.get("judge_diagnostics")
     responded = usage.snapshot().get(RESPONSE_MODELS_KEY) or {}

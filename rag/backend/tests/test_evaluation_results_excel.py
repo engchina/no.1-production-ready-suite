@@ -109,6 +109,23 @@ def _judged_case(**judgement: Any) -> EvaluationCaseResult:
     )
 
 
+def test_export_writes_the_judge_failure_type_without_a_score() -> None:
+    """判定できなかった問は「未評価」のままにし、理由に失敗の種類を添える（#6050）。"""
+    failed = _judged_case(
+        status="error",
+        message="標準回答による評価を完了できませんでした。",
+        error_type="RateLimitError",
+    )
+    result = EvaluationMetrics(case_count=1, case_results=[failed])
+    sheet = load_workbook(BytesIO(evaluation_results_xlsx(result, inputs())))["主条件の結果"]
+    headers = [cell.value for cell in sheet[1]]
+    row = {name: sheet.cell(row=2, column=headers.index(name) + 1).value for name in headers}
+    assert row["回答の正確性"] == "未評価" and row["この問の合否"] == "未評価"
+    assert row["判定の理由"] == (
+        "標準回答による評価を完了できませんでした。（失敗の種類: RateLimitError）"
+    )
+
+
 def test_export_writes_case_verdict_reason_and_coverage() -> None:
     """この問の合否・判定の理由・網羅の列（#5262）。旧方式の結果は網羅を出さず「旧方式」と書く。"""
     new = _judged_case(

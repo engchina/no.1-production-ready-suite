@@ -151,7 +151,8 @@ class AnswerJudge(Protocol):
     """標準回答で回答を評価する(正確性の判定の LLM を 1 回呼ぶ)。
 
     戻り値は `evaluate_answer_record` の結果(status / passed / metrics / answer_correctness /
-    correctness_reason など。#680)。時間切れは TimeoutError を送出する。
+    correctness_reason など。#680)。時間切れは TimeoutError を送出する。判定のモデルの呼び出しの
+    失敗は握らずに元の例外を送出する(runner の実行器が失敗の種類を読む。#6050)。
     ``judge_model_id`` は判定に使うモデル(#3574。runner が回答を作ったモデルから解決した ID)。
     """
 
@@ -810,13 +811,29 @@ class EvaluationRunner:
                 judge_model_id=judge_model_id,
             )
         judge = self._answer_judge
+        # 失敗した試行の例外の型（送り直した理由。判定の診断に残す）。
+        failed_attempts: list[str] = []
 
         async def judge_once(_attempt: Attempt) -> Mapping[str, object]:
-            return await judge(
-                trace_id=response.trace_id,
-                evaluation_input=evaluation_input,
-                standard_answer=standard_answer,
-                timeout_seconds=timeout,
+            try:
+                return await judge(
+                    trace_id=response.trace_id,
+                    evaluation_input=evaluation_input,
+                    standard_answer=standard_answer,
+                    timeout_seconds=timeout,
+                    judge_model_id=judge_model_id,
+                )
+            except Exception as exc:
+                failed_attempts.append(type(exc).__name__)
+                raise
+
+        def attempts_diagnostics(*, failed: bool) -> EvaluationJudgeDiagnostics:
+            """試行の数と送り直した理由（最後の失敗は理由に数えない）。"""
+            retried = failed_attempts[:-1] if failed else failed_attempts
+            return EvaluationJudgeDiagnostics(
+                judge_calls=len(failed_attempts) + (0 if failed else 1),
+                judge_retries=len(retried),
+                retry_reasons=[f"correctness:{name}" for name in retried],
                 judge_model_id=judge_model_id,
             )
 
@@ -833,13 +850,37 @@ class EvaluationRunner:
                 message=ANSWER_JUDGE_TIMEOUT_MESSAGE,
                 judge_model_id=judge_model_id,
             )
-        except Exception:  # noqa: BLE001 - 評価の失敗はケースの結果に残して続ける。
+        except Exception as exc:  # noqa: BLE001 - 評価の失敗はケースの結果に残して続ける。
+            # 結果には例外の型だけを残す（接続情報を含み得る文は残さない）。
+            # 詳細はログの stack で追う。
+            logger.warning(
+                "evaluation_answer_judge_failed",
+                extra={"error_type": type(exc).__name__},
+                exc_info=True,
+            )
             return EvaluationAnswerJudgement(
                 status="error",
                 message=ANSWER_JUDGE_ERROR_MESSAGE,
+                error_type=type(exc).__name__,
+                judge_diagnostics=attempts_diagnostics(failed=True),
                 judge_model_id=judge_model_id,
             )
-        return summarize_answer_judgement(evaluation).model_copy(
+        judgement = summarize_answer_judgement(evaluation)
+        if failed_attempts:
+            retried = attempts_diagnostics(failed=False)
+            reported = judgement.judge_diagnostics or retried
+            judgement = judgement.model_copy(
+                update={
+                    "judge_diagnostics": reported.model_copy(
+                        update={
+                            "judge_calls": retried.judge_calls,
+                            "judge_retries": retried.judge_retries,
+                            "retry_reasons": retried.retry_reasons,
+                        }
+                    )
+                }
+            )
+        return judgement.model_copy(
             update={
                 "judge_model_id": judge_model_id,
                 **({"answer_correctness": None} if not standard_answer else {}),
@@ -938,9 +979,11 @@ def summarize_answer_judgement(evaluation: Mapping[str, object]) -> EvaluationAn
     rubric = evaluation.get("rubric_version")
     rubric_version = rubric if isinstance(rubric, int) and not isinstance(rubric, bool) else None
     if status != "completed":
+        error_type = evaluation.get("error_type")
         return EvaluationAnswerJudgement(
             status=status,
             message=str(message) if message else ANSWER_JUDGE_ERROR_MESSAGE,
+            error_type=error_type if isinstance(error_type, str) and error_type else None,
             judge_diagnostics=diagnostics,
             rubric_version=rubric_version,
         )

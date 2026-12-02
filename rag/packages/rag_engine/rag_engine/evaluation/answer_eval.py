@@ -367,7 +367,9 @@ def score_judgement(inputs: dict[str, Any], output: AnswerCorrectnessOutput) -> 
     )
 
 
-def evaluate_answer_payload(payload: dict[str, Any], settings: Any, *, provider_id: str | None = None) -> dict[str, Any]:
+def evaluate_answer_payload(
+    payload: dict[str, Any], settings: Any, *, provider_id: str | None = None, raise_errors: bool = False
+) -> dict[str, Any]:
     """標準回答に照らした正確性と網羅を判定して返す（LLM-as-judge。呼び出しは 1 回）。
 
     渡すのは質問・標準回答の文・網羅の要点（``answer_points``。無ければ標準回答の文）・出典の行を除いた回答の
@@ -376,6 +378,9 @@ def evaluate_answer_payload(payload: dict[str, Any], settings: Any, *, provider_
     入力の上限の超過は input_too_large、判定の失敗（入力に無い id を指した出力を含む）は error。payload は変更せず、
     接続情報を含み得る例外の詳細も保存しない。1 回の入力の上限は判定のモデルの入力の上限から決める
     （``evaluation_input_budget``）。judge_diagnostics には判定の呼び出しの数を残す。
+
+    ``raise_errors`` が真なら、判定の失敗を error の結果にせず元の例外のまま送出する（呼び出し側の実行器が失敗の種類を
+    読み、流量の制限は待って送り直し、認証・設定の誤りは全体を止めるため）。
     """
     diagnostics: dict[str, Any] = dict(judge_calls=0, judge_retries=0, retry_reasons=[])
     base: dict[str, Any] = dict(
@@ -407,6 +412,8 @@ def evaluate_answer_payload(payload: dict[str, Any], settings: Any, *, provider_
             message="質問・標準回答・生成回答が入力上限を超えています。質問や比較対象の範囲を絞ってください。回答は保存されています。",
         )
     except Exception as exc:
+        if raise_errors:
+            raise
         # 画面には固定の文言だけを返すので、原因はログで追えるようにする（#678）。
         logger.warning("answer evaluation failed", exc_info=True)
         return dict(
