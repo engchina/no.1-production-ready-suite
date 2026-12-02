@@ -76,7 +76,6 @@ CREATE TABLE rag_wiki_pages (
     source_fingerprint CHAR(64) NOT NULL,
     page_json CLOB CHECK (page_json IS JSON),
     search_text CLOB,
-    embedding VECTOR(1536, FLOAT32),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT rag_wiki_page_doc_fk FOREIGN KEY (document_id)
         REFERENCES rag_documents(document_id) ON DELETE CASCADE,
@@ -85,6 +84,12 @@ CREATE TABLE rag_wiki_pages (
     CONSTRAINT rag_wiki_page_chunk_fk FOREIGN KEY (source_chunk_id)
         REFERENCES rag_chunks(chunk_id) ON DELETE CASCADE
 );
+CREATE TABLE rag_wiki_page_embeddings (
+    page_id VARCHAR2(64) PRIMARY KEY,
+    embedding VECTOR(1536, FLOAT32) NOT NULL,
+    CONSTRAINT rag_wiki_page_emb_fk FOREIGN KEY (page_id)
+        REFERENCES rag_wiki_pages(page_id) ON DELETE CASCADE
+) NOCOMPRESS;
 CREATE INDEX rag_wiki_page_doc_idx ON rag_wiki_pages(document_id,source_fingerprint);
 CREATE INDEX rag_wiki_page_set_idx ON rag_wiki_pages(chunk_set_id);
 CREATE INDEX rag_wiki_page_chunk_idx ON rag_wiki_pages(source_chunk_id);
@@ -210,6 +215,10 @@ class WikiScope:
 WIKI_SCOPED_FROM = """FROM rag_wiki_pages p
 JOIN rag_chunks c ON c.chunk_id=p.source_chunk_id AND c.chunk_set_id=p.chunk_set_id
 JOIN rag_documents d ON d.document_id=c.document_id"""
+# 案内の埋め込みは、埋め込みだけの細い表（1 行が 1 block に収まる。NOCOMPRESS）に置く（#6093）。
+# 案内の行（JSON・検索用の文）と同じ行に置くと 1 行が複数の block にまたがり、近い順の読取の
+# 全表走査が行の続きをたどる。chunk の埋め込み（rag_chunk_embeddings。#5241）と同じ形。
+_HAS_EMBEDDING_SQL = "EXISTS (SELECT 1 FROM rag_wiki_page_embeddings e WHERE e.page_id=p.page_id)"
 # Oracle の IN の値の並びの上限。
 _IN_LIST_LIMIT = 1000
 
@@ -697,7 +706,7 @@ class WikiStore:
                     connection,
                     """MERGE INTO rag_wiki_pages target USING (SELECT :id page_id FROM dual) source
                     ON (target.page_id=source.page_id) WHEN MATCHED THEN UPDATE SET page_json=:page,
-                    search_text=:text,embedding=NULL,updated_at=SYSTIMESTAMP
+                    search_text=:text,updated_at=SYSTIMESTAMP
                     WHEN NOT MATCHED THEN INSERT
                     (page_id,document_id,chunk_set_id,source_chunk_id,unit_id,
                      source_fingerprint,page_json,search_text)
@@ -706,12 +715,18 @@ class WikiStore:
                     values,
                     input_sizes=_json_input_sizes("page", "text"),
                 )
-                # 案内を保存し直した行は上で埋め込みを消す。前の案内から作ったベクトルを、
+                # 案内を保存し直したら埋め込みの行を消す。前の案内から作ったベクトルを、
                 # 再開の時に今の案内のものとして使い直さないため（#5734）。
+                _execute(
+                    connection,
+                    "DELETE FROM rag_wiki_page_embeddings WHERE page_id=:id",
+                    {"id": key},
+                )
                 if vectors:
                     _execute(
                         connection,
-                        "UPDATE rag_wiki_pages SET embedding=:vector WHERE page_id=:id",
+                        """INSERT INTO rag_wiki_page_embeddings (page_id,embedding)
+                        VALUES (:id,:vector)""",
                         {"id": key, "vector": array("f", vectors[index])},
                     )
 
@@ -744,9 +759,9 @@ class WikiStore:
     async def embedded_texts(self, snapshot: WikiSnapshot) -> dict[str, str]:
         """この原文の版でベクトルを保存済みの単位と、その埋め込みの入力（#5734）。"""
         rows = await self.oracle._fetch_all(
-            """SELECT unit_id,search_text FROM rag_wiki_pages
+            f"""SELECT unit_id,search_text FROM rag_wiki_pages p
             WHERE document_id=:id AND source_fingerprint=:fingerprint
-              AND embedding IS NOT NULL""",
+              AND {_HAS_EMBEDDING_SQL}""",
             {"id": snapshot.document_id, "fingerprint": snapshot.source_fingerprint},
         )
         return {str(row["unit_id"]): str(row["search_text"]) for row in rows}
@@ -759,9 +774,9 @@ class WikiStore:
             if failure_code is None:
                 count = _fetch_one(
                     connection,
-                    """SELECT COUNT(*) AS total FROM rag_wiki_pages
+                    f"""SELECT COUNT(*) AS total FROM rag_wiki_pages p
                     WHERE document_id=:id AND source_fingerprint=:fingerprint
-                    AND embedding IS NOT NULL""",
+                    AND {_HAS_EMBEDDING_SQL}""",
                     {"id": snapshot.document_id, "fingerprint": snapshot.source_fingerprint},
                 )
                 if not count or _int_value(count["total"]) != len(snapshot.units):
@@ -902,9 +917,10 @@ class WikiStore:
             binds.update(added)
         if query_vector is not None and limit is not None:
             nearest = f"""SELECT p.unit_id,p.document_id,
-                VECTOR_DISTANCE(p.embedding,:wiki_vector,COSINE) AS wiki_distance
-                {WIKI_SCOPED_FROM} WHERE {where}
-                ORDER BY VECTOR_DISTANCE(p.embedding,:wiki_vector,COSINE),p.document_id,p.unit_id
+                VECTOR_DISTANCE(e.embedding,:wiki_vector,COSINE) AS wiki_distance
+                {WIKI_SCOPED_FROM}
+                JOIN rag_wiki_page_embeddings e ON e.page_id=p.page_id WHERE {where}
+                ORDER BY VECTOR_DISTANCE(e.embedding,:wiki_vector,COSINE),p.document_id,p.unit_id
                 FETCH FIRST :wiki_limit ROWS ONLY"""
             binds = {**binds, "wiki_vector": array("f", query_vector), "wiki_limit": limit}
             if min_similarity is not None:

@@ -1255,7 +1255,6 @@ CREATE TABLE rag_wiki_pages (
     source_fingerprint CHAR(64) NOT NULL,
     page_json CLOB CHECK (page_json IS JSON),
     search_text CLOB,
-    embedding VECTOR(1536, FLOAT32),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT rag_wiki_page_doc_fk FOREIGN KEY (document_id)
         REFERENCES rag_documents(document_id) ON DELETE CASCADE,
@@ -1264,6 +1263,12 @@ CREATE TABLE rag_wiki_pages (
     CONSTRAINT rag_wiki_page_chunk_fk FOREIGN KEY (source_chunk_id)
         REFERENCES rag_chunks(chunk_id) ON DELETE CASCADE
 );
+CREATE TABLE rag_wiki_page_embeddings (
+    page_id VARCHAR2(64) PRIMARY KEY,
+    embedding VECTOR(1536, FLOAT32) NOT NULL,
+    CONSTRAINT rag_wiki_page_emb_fk FOREIGN KEY (page_id)
+        REFERENCES rag_wiki_pages(page_id) ON DELETE CASCADE
+) NOCOMPRESS;
 CREATE INDEX rag_wiki_page_doc_idx ON rag_wiki_pages(document_id,source_fingerprint);
 CREATE INDEX rag_wiki_page_set_idx ON rag_wiki_pages(chunk_set_id);
 CREATE INDEX rag_wiki_page_chunk_idx ON rag_wiki_pages(source_chunk_id);

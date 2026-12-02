@@ -821,6 +821,7 @@ def test_migrations_that_drop_or_delete_data_are_marked_destructive() -> None:
         "20261124_5784_retire_wiki_links",
         "20261124_5784_wiki_references",
         "20261130_6058_drop_answer_review_state",
+        "20261202_6093_wiki_page_embeddings",
     } == marked
     assert all(migration.destructive_note for migration in MIGRATIONS if migration.destructive)
     # 印は checksum（SQL だけ）に影響しない（適用済みの DB を outdated にしない）。

@@ -4747,7 +4747,6 @@ BEGIN
             || 'source_fingerprint CHAR(64) NOT NULL, '
             || 'page_json CLOB CHECK (page_json IS JSON), '
             || 'search_text CLOB, '
-            || 'embedding VECTOR(1536, FLOAT32), '
             || 'updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, '
             || 'CONSTRAINT rag_wiki_page_doc_fk FOREIGN KEY (document_id) '
             || 'REFERENCES rag_documents(document_id) ON DELETE CASCADE, '
@@ -4756,6 +4755,16 @@ BEGIN
             || 'CONSTRAINT rag_wiki_page_chunk_fk FOREIGN KEY (source_chunk_id) '
             || 'REFERENCES rag_chunks(chunk_id) ON DELETE CASCADE '
             || ')';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_WIKI_PAGE_EMBEDDINGS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_wiki_page_embeddings ( '
+            || 'page_id VARCHAR2(64) PRIMARY KEY, '
+            || 'embedding VECTOR(1536, FLOAT32) NOT NULL, '
+            || 'CONSTRAINT rag_wiki_page_emb_fk FOREIGN KEY (page_id) '
+            || 'REFERENCES rag_wiki_pages(page_id) ON DELETE CASCADE '
+            || ') NOCOMPRESS';
     END IF;
     SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'RAG_WIKI_PAGE_DOC_IDX';
     IF v_count = 0 THEN
@@ -5069,6 +5078,43 @@ BEGIN
     WHERE table_name = 'RAG_ANSWER_RECORDS' AND column_name = 'REVIEW_REQUEST';
     IF v_count > 0 THEN
         EXECUTE IMMEDIATE 'ALTER TABLE rag_answer_records DROP COLUMN review_request';
+    END IF;
+END;
+/
+
+-- migration: 20261202_6093_wiki_page_embeddings
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_WIKI_PAGE_EMBEDDINGS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_wiki_page_embeddings ( '
+            || 'page_id VARCHAR2(64) PRIMARY KEY, '
+            || 'embedding VECTOR(1536, FLOAT32) NOT NULL, '
+            || 'CONSTRAINT rag_wiki_page_emb_fk FOREIGN KEY (page_id) '
+            || 'REFERENCES rag_wiki_pages(page_id) ON DELETE CASCADE '
+            || ') NOCOMPRESS';
+    END IF;
+END;
+/
+
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tab_columns
+    WHERE table_name = 'RAG_WIKI_PAGES' AND column_name = 'EMBEDDING';
+    IF v_count = 1 THEN
+        EXECUTE IMMEDIATE q'~BEGIN
+            FOR page IN (SELECT p.page_id FROM rag_wiki_pages p WHERE NOT EXISTS (
+                SELECT 1 FROM rag_wiki_page_embeddings e WHERE e.page_id = p.page_id)) LOOP
+                INSERT INTO rag_wiki_page_embeddings (page_id, embedding)
+                    SELECT p.page_id, p.embedding FROM rag_wiki_pages p
+                    WHERE p.page_id = page.page_id AND p.embedding IS NOT NULL;
+            END LOOP;
+            COMMIT;
+        END;~';
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_wiki_pages DROP COLUMN embedding';
     END IF;
 END;
 /

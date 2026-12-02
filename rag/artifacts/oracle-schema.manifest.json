@@ -202,8 +202,8 @@
     },
     {
       "name": "document_wiki",
-      "sha256": "64cbb77cfbbd5bec13ba27156ba558b7ff24520b53036c10b0868188d5126fb6",
-      "statement_count": 6,
+      "sha256": "557fbe087fce87df203d382d610933bc91b7fbc2c598aab5087fb4647f290c1c",
+      "statement_count": 7,
       "table_name": "rag_wiki_documents"
     },
     {
@@ -273,8 +273,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "1ac3a6348340264af678b58fbd79ed1f3daf7dd19298d09fb4a1ee2782b9ac57",
-  "statement_count": 163,
+  "sha256": "a33adbe44ad7261f0c56f88aaddea5db6e8cccbd1e50970272eb06d46785a2fc",
+  "statement_count": 164,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",
