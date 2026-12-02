@@ -9,6 +9,11 @@ from pydantic import BaseModel, TypeAdapter, model_validator
 
 Environment = Literal["local", "staging", "production"]
 AuthMode = Literal["local", "authenticated"]
+# 検証で起動を止めたときに、原因（既定が staging）とローカルの開発での直し方を伝える（#6094）。
+_LOCAL_HINT = (
+    "PLATFORM_ENVIRONMENT を指定しないと staging になります。ローカルの開発では、"
+    "共通の .env（platform/.env）に PLATFORM_ENVIRONMENT=local を指定してください。"
+)
 
 
 def load_runtime_environment() -> Environment:
@@ -31,11 +36,13 @@ class RuntimeSettings(BaseModel):
         if self.is_deployed:
             if self.auth_mode != "authenticated":
                 raise ValueError(
-                    "staging / production では PLATFORM_AUTH_MODE=authenticated が必要です。"
+                    f"実行環境が {self.environment} のときは PLATFORM_AUTH_MODE=authenticated が"
+                    f"必要です。{_LOCAL_HINT}"
                 )
             if not self.app_auth_cookie_secure:
                 raise ValueError(
-                    "staging / production では PLATFORM_AUTH_COOKIE_SECURE=true が必要です。"
+                    f"実行環境が {self.environment} のときは PLATFORM_AUTH_COOKIE_SECURE=true が"
+                    f"必要です。{_LOCAL_HINT}"
                 )
         return self
 

@@ -2,7 +2,8 @@
 # バックエンド(FastAPI / Uvicorn)を開発モードで起動する。
 # - 依存は uv sync で解決する(外部 parser は services/parsers/<name> の独立サービスで動くため、
 #   backend には docling/unstructured 等の重い parser 依存を入れない)。
-# - .env が無い場合でも、デフォルトの local アダプタ・local 認証で起動できる。
+# - 共通の .env（platform/.env）に PLATFORM_ENVIRONMENT が無いと、実行環境は staging になる（認証あり・
+#   Secure Cookie が必要）。ローカルの開発では PLATFORM_ENVIRONMENT=local を指定する。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

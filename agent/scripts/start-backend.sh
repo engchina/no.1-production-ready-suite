@@ -2,7 +2,8 @@
 # バックエンド(FastAPI / Uvicorn)を開発モードで起動する。
 # - 依存は uv sync で解決する。共有 platform パッケージ(pr_backend_core 等)も
 #   uv のワークスペース解決でまとめて取り込まれる。
-# - .env が無い場合でも、デフォルト設定(local 環境)で起動できる。
+# - 共通の .env（platform/.env）に PLATFORM_ENVIRONMENT が無いと、実行環境は staging になる（認証あり・
+#   Secure Cookie が必要）。ローカルの開発では PLATFORM_ENVIRONMENT=local を指定する。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
