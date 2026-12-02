@@ -194,9 +194,10 @@ def test_answer_instruction_goes_after_the_role_and_before_the_fixed_part() -> N
     assert steps[len(role_steps)][1] == "追加の指示に従う"
     assert [title for _number, title in steps[len(role_steps) + 1 :]] == fixed_titles
     # 役割の文と固定の部分の文は変わらない（固定の部分は Step の番号だけが続きになる）。
-    role, rest = added.split("\n## Step 5: 追加の指示に従う\n", 1)
-    block, fixed = rest.split("\n## Step 6:", 1)
-    default_role, default_fixed = default.split("\n## Step 5:", 1)
+    added_step = len(role_steps) + 1
+    role, rest = added.split(f"\n## Step {added_step}: 追加の指示に従う\n", 1)
+    block, fixed = rest.split(f"\n## Step {added_step + 1}:", 1)
+    default_role, default_fixed = default.split(f"\n## Step {added_step}:", 1)
     assert role == default_role
     assert block.rstrip().endswith(INSTRUCTION) and block.count(INSTRUCTION) == 1
     unnumbered = re.compile(r"^## Step \d+:", re.M)

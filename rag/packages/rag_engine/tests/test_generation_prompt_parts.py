@@ -155,12 +155,30 @@ def test_stated_case_conclusion_and_unstated_exception_share_one_rule() -> None:
     for part in (
         "質問が述べた事実で要件がそろう規則があれば",
         "今の事例の結論の前提にせず、その事実があった場合の結論として添える",
-        "どの規則の要件も質問の事実だけではそろわないときは、結論を分ける事実と確かめる対象を示す",
+        "どの規則の要件も質問の事実だけではそろわないときは、結論を分ける事実を示す",
         "例: ",
     ):
         assert part in rule, part
-    # 事実が足りないときの留保は、この項目の外に重ねない（1 つの規則は 1 つの層）。
-    assert grounded.generation_system_prompt().count("確かめる対象を示す") == 1
+    # 事実が足りないときの留保は、この項目の外に重ねない（1 つの規則は 1 つの層）。確かめる先の書き方は、固定の部分の
+    # 「先に確かめること」の 1 か所に置く（#6099）。
+    system = grounded.generation_system_prompt()
+    assert system.count("結論を分ける事実を示す") == 1
+    assert "確かめる対象を示す" not in system and "確認対象を示す" not in system
+    assert system.count("先に確かめること") == 1
+
+
+def test_answer_lead_and_stated_facts_are_each_stated_once() -> None:
+    """問いごとの答えを先頭に書く Step は 1 つで、質問が述べた事実を未確認に戻す逆向きの指示は無い（#6099）。"""
+    system = grounded.generation_system_prompt()
+    assert [title for title in re.findall(r"^## Step \d+: (.+)$", system, re.M) if "答えを先に書" in title] == [
+        "答えを先に書き、理由を絞る"
+    ]
+    assert system.count("本文の最初に、質問の問いごとの答えを") == 1
+    # 「先に答える / 先に述べる」を、ほかの Step に重ねない。
+    assert "先に答える" not in system and "先に述べる" not in system
+    # 質問が述べた事実は結論に使う。申告だけでは分岐を決めない、という逆向きの文を置かない。
+    assert "既知情報として結論に使い" in system
+    assert "申告状態だけで" not in system
 
 
 def test_rules_moved_to_the_schema_reach_the_model() -> None:
