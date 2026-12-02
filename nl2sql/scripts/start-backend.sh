@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # バックエンド(FastAPI / Uvicorn)を開発モードで起動する。
 # - 依存は uv sync で解決する。
-# - .env が無い場合でも、デフォルト設定(local)で起動できる。OCI/Oracle 等の
-#   サービス固有設定は backend/.env に追加する。
+# - 共通の .env（platform/.env）に PLATFORM_ENVIRONMENT が無いと、実行環境は staging になる（認証あり・
+#   Secure Cookie が必要）。ローカルの開発では PLATFORM_ENVIRONMENT=local を指定する。
+# - OCI/Oracle 等のサービス固有設定は backend/.env に追加する。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

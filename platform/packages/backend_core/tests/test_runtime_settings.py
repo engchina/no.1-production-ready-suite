@@ -20,9 +20,17 @@ def test_defaults_require_authenticated_staging() -> None:
 
 @pytest.mark.parametrize("environment", ["staging", "production"])
 def test_deployed_environments_require_auth_and_secure_cookies(environment: str) -> None:
-    for overrides in ({"auth_mode": "local"}, {"app_auth_cookie_secure": False}):
-        with pytest.raises(ValidationError):
+    for overrides, name in (
+        ({"auth_mode": "local"}, "PLATFORM_AUTH_MODE=authenticated"),
+        ({"app_auth_cookie_secure": False}, "PLATFORM_AUTH_COOKIE_SECURE=true"),
+    ):
+        with pytest.raises(ValidationError) as error:
             RuntimeSettings(environment=environment, **overrides)
+        # 今の実行環境・既定が staging であること・ローカルでの指定が文に入る（#6094）。
+        message = str(error.value)
+        assert f"実行環境が {environment} のときは {name}" in message
+        assert "指定しないと staging" in message
+        assert "PLATFORM_ENVIRONMENT=local" in message
 
 
 @pytest.mark.parametrize("environment", ["dev", "development", "prod", "", "PRODUCTION"])
