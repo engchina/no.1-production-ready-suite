@@ -15,6 +15,7 @@ from rag_engine.config import get_settings
 from rag_engine.evaluation.answer_eval import (
     CORRECTNESS_PROMPT,
     MAX_EVALUATION_INPUT_BYTES,
+    REASON_QUOTE_MAX_CHARS,
     AnswerCorrectnessOutput,
     InvalidJudgeReference,
     evaluate_answer_payload,
@@ -115,6 +116,64 @@ def test_one_call_judges_claims_from_question_standard_and_answer_body(value, sc
         "status": "completed",
         "message": "",
     }
+
+
+@pytest.mark.parametrize(
+    ("standard_answer", "answer_points"),
+    [
+        # 必須の回答要点の列を句点で改行したときに、閉じ括弧だけの行が残った入力。
+        ("手順 A を行う。（補足は別紙 1。）", ["手順 A を行う。", "（補足は別紙 1。", "）", "**", "―"]),
+        # 要点の指定が無く、標準回答の行に閉じ括弧だけの行がある入力。
+        ("手順 A を行う。\n（補足は別紙 1。\n）", []),
+    ],
+    ids=["given_points", "standard_lines"],
+)
+def test_lines_without_letters_or_digits_are_not_coverage_points(standard_answer, answer_points):
+    seen = {}
+
+    def fake(system, prompt, settings, schema, **options):
+        seen.update(json.loads(prompt))
+        points = [{"point_id": point["id"], "covered": point["id"] == "P1"} for point in seen["points"]]
+        return AnswerCorrectnessOutput.model_validate({"claims": [], "points": points})
+
+    with patch(PARSE, side_effect=fake):
+        result = evaluate_answer_payload(
+            {"question": "手順は？", "standard_answer": standard_answer, "answer_points": answer_points, "answer_text": "手順 A を行う。"},
+            object(),
+        )
+    assert seen["points"] == [{"id": "P1", "text": "手順 A を行う。"}, {"id": "P2", "text": "（補足は別紙 1。"}]
+    assert result["status"] == "completed" and result["answer_coverage"] == 0.5
+    assert [row["point"] for row in result["coverage_points"]] == ["手順 A を行う。", "（補足は別紙 1。"]
+
+
+def test_contradiction_reason_quotes_each_cited_standard_sentence():
+    # 引いた標準回答の文が複数あるとき、つなげて 1 つの引用にしない（先頭の文の後ろが切れて、どの文か読めなくなる）。
+    long_item = "①手順 A の説明" + "を続ける" * 40 + "。"
+
+    def fake(system, prompt, settings, schema, **options):
+        claim = {"claim": "書かれているのは手順 B だけである。", "answer_ids": ["A1"], "states_source_gap": False}
+        return AnswerCorrectnessOutput.model_validate(
+            {
+                "claims": [{**claim, "standard_ids": ["S2", "S1"], "relation": "conflict"}],
+                "points": [{"point_id": point["id"], "covered": False} for point in json.loads(prompt)["points"]],
+            }
+        )
+
+    with patch(PARSE, side_effect=fake):
+        result = evaluate_answer_payload(
+            {
+                "question": "何が書かれていますか。",
+                "standard_answer": f"記載は次の手順のみです。{long_item}",
+                "answer_text": "書かれているのは手順 B だけです。",
+            },
+            object(),
+        )
+    quoted = long_item[: REASON_QUOTE_MAX_CHARS - 1] + "…"
+    assert (
+        result["correctness_reason"]
+        == f"回答の「書かれているのは手順 B だけである。」と標準回答の「記載は次の手順のみです。」「{quoted}」が食い違う。"
+    )
+    assert result["answer_correctness"] == 0.0
 
 
 @pytest.mark.parametrize("answer_points", [[], ["合成の必須要点"]])
