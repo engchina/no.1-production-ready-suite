@@ -846,7 +846,7 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   const base=evaluationMetrics("standard");
   const [row]=base.case_results;
   const judged={...row,answer_correctness:0,answer_coverage:0.5,answer_evaluation:{status:"completed",passed:false,answer_correctness:0,answer_coverage:0.5,message:null,rubric_version:33,
-   reason:"回答の「合成の値は3です。」と標準回答の「合成の値は5。」が食い違う。",
+   reason:"標準回答と食い違う主張が 1 件あります。\n1. 回答: 「合成の値は3です。」\n   標準回答: 「合成の値は5。」",
    claims:[{verdict:"contradicted",answer:"合成の値は3です。",standard:"合成の値は5。"}],
    points:[{point:"合成の要点 A",covered:true},{point:"合成の要点 B",covered:false}]}};
   const legacy={...row,case_id:"row-3",trace_id:"trace-legacy",answer_correctness:1,answer_evaluation:{status:"completed",passed:true,answer_correctness:1,message:null,reason:"一致している。"}};
@@ -860,7 +860,8 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   await expect(first).toContainText("不合格");
   await expect(first.getByTestId("evaluation-case-judgement-reason")).toBeHidden();
   await first.getByTestId("evaluation-case-judgement-toggle").click();
-  await expect(first.getByTestId("evaluation-case-judgement-reason")).toHaveText("回答の「合成の値は3です。」と標準回答の「合成の値は5。」が食い違う。");
+  // 件数の行、番号つきの「回答」、字下げした「標準回答」の 3 行に分かれる（#6100）。
+  await expect(first.getByTestId("evaluation-case-judgement-reason").getByRole("listitem")).toHaveText(["標準回答と食い違う主張が 1 件あります。","1. 回答: 「合成の値は3です。」","標準回答: 「合成の値は5。」"]);
   const points=first.getByTestId("evaluation-case-judgement-points").getByRole("listitem");
   await expect(points).toHaveText(["述べた: 合成の要点 A","述べていない: 合成の要点 B"]);
   await expect(second).toContainText("合格");await expect(second).toContainText("旧方式");

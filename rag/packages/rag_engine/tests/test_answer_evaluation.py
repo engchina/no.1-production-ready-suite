@@ -99,7 +99,7 @@ def test_one_call_judges_claims_from_question_standard_and_answer_body(value, sc
         "answer_coverage": 1.0,
         "correctness_reason": {
             "supported": "標準回答と矛盾する主張はありません。",
-            "contradicted": "回答の「ログを確認して原因を特定します。」と標準回答の「ログを確認して原因を特定する。」が食い違う。",
+            "contradicted": "標準回答と食い違う主張が 1 件あります。\n1. 回答: 「ログを確認して原因を特定します。」\n   標準回答: 「ログを確認して原因を特定する。」",
             "not_in_standard": "標準回答と合う主張がありません（標準回答に具体的な答えが無いか、回答が質問に答えていません）。",
         }[value],
         "correctness_claims": [
@@ -171,7 +171,7 @@ def test_contradiction_reason_quotes_each_cited_standard_sentence():
     quoted = long_item[: REASON_QUOTE_MAX_CHARS - 1] + "…"
     assert (
         result["correctness_reason"]
-        == f"回答の「書かれているのは手順 B だけである。」と標準回答の「記載は次の手順のみです。」「{quoted}」が食い違う。"
+        == f"標準回答と食い違う主張が 1 件あります。\n1. 回答: 「書かれているのは手順 B だけである。」\n   標準回答: 「記載は次の手順のみです。」「{quoted}」"
     )
     assert result["answer_correctness"] == 0.0
 
