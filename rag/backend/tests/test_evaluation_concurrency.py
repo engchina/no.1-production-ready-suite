@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import json
 from collections.abc import Mapping
 from time import perf_counter
 
@@ -13,6 +14,8 @@ from pytest import MonkeyPatch
 
 import app.rag.evaluation as evaluation
 from app.clients import ai_calls
+from app.clients.oracle import OracleClient
+from app.config import Settings
 from app.rag.evaluation import EvaluationRunner
 from app.rag.evaluation_jobs import evaluation_job_failed_message
 from app.rag.pipeline import SearchStageProgressCallback
@@ -124,6 +127,110 @@ async def test_cases_run_with_bounded_concurrency_and_429_is_retried(
     assert len(pipeline.queries) == 6
     assert len(set(pipeline.trace_ids)) == 6
     assert {result.trace_id for result in metrics.case_results} <= set(pipeline.trace_ids[2:])
+
+
+def _engine_judge(monkeypatch: MonkeyPatch, errors: list[Exception]) -> list[str]:
+    """実際の判定の経路（``_settings_judge`` → rag_engine の判定）で、判定の LLM だけを差し替える。
+
+    最初の ``errors`` を順に出し、その後は入力のすべての要点を覆う出力を返す。呼び出しの記録を返す。
+    """
+    import rag_engine.adapters.oci as engine_oci
+    from rag_engine.evaluation.answer_eval import AnswerCorrectnessOutput
+
+    calls: list[str] = []
+
+    def fake(system: str, prompt: str, settings: object, schema: type, **options: object) -> object:
+        calls.append(prompt)
+        if errors:
+            raise errors.pop(0)
+        inputs = json.loads(prompt)
+        return AnswerCorrectnessOutput.model_validate(
+            {
+                "claims": [
+                    {
+                        "claim": "合成の主張",
+                        "answer_ids": ["A1"],
+                        "states_source_gap": False,
+                        "relation": "same",
+                        "standard_ids": ["S1"],
+                    }
+                ],
+                "points": [{"point_id": p["id"], "covered": True} for p in inputs["points"]],
+            }
+        )
+
+    async def saved(self: object, trace_id: str, evaluation: Mapping[str, object]) -> None:
+        del self, trace_id, evaluation
+
+    monkeypatch.setattr(engine_oci, "parse_text_response", fake)
+    monkeypatch.setattr(OracleClient, "save_answer_evaluation", saved)
+    return calls
+
+
+async def test_engine_judge_429_is_retried_and_recorded(
+    concurrency: list[int], monkeypatch: MonkeyPatch
+) -> None:
+    """判定のモデルの 429 は実行器へ届き、待って送り直す。送り直しは診断に残る（#6050）。"""
+    concurrency[0] = 1
+    calls = _engine_judge(monkeypatch, [_HttpError(429)])
+    runner = EvaluationRunner(
+        pipeline=_ThrottledPipeline(), answer_judge=evaluation._settings_judge(Settings())
+    )
+
+    metrics = await runner.run(
+        cases=_cases(1, standard_answer="承認条件は 120000 円です。"), top_k=5
+    )
+
+    judgement = metrics.case_results[0].answer_evaluation
+    assert judgement is not None and judgement.status == "completed", judgement
+    assert len(calls) == 2
+    assert judgement.error_type is None
+    diagnostics = judgement.judge_diagnostics
+    assert diagnostics is not None
+    assert (diagnostics.judge_calls, diagnostics.judge_retries) == (2, 1)
+    assert diagnostics.retry_reasons == ["correctness:_HttpError"]
+
+
+async def test_engine_judge_failure_keeps_the_error_type_and_is_not_scored(
+    concurrency: list[int], monkeypatch: MonkeyPatch
+) -> None:
+    """送り直さない失敗は、例外の型だけを結果に残して未評価にする（0 点にも数えない。#6050）。"""
+    concurrency[0] = 1
+    calls = _engine_judge(monkeypatch, [ConnectionError("secret-host.example に接続できません")])
+    runner = EvaluationRunner(
+        pipeline=_ThrottledPipeline(), answer_judge=evaluation._settings_judge(Settings())
+    )
+
+    metrics = await runner.run(
+        cases=_cases(1, standard_answer="承認条件は 120000 円です。"), top_k=5
+    )
+
+    result = metrics.case_results[0]
+    judgement = result.answer_evaluation
+    assert judgement is not None and judgement.status == "error"
+    assert len(calls) == 1
+    assert judgement.error_type == "ConnectionError"
+    assert "secret-host" not in judgement.model_dump_json()
+    diagnostics = judgement.judge_diagnostics
+    assert diagnostics is not None
+    assert (diagnostics.judge_calls, diagnostics.judge_retries) == (1, 0)
+    assert result.answer_correctness is None and judgement.passed is None
+    assert "answer_evaluation_error" in result.failure_reasons
+    assert metrics.metric_case_counts.get("answer_correctness", 0) == 0
+
+
+async def test_engine_judge_authentication_failure_stops_the_evaluation(
+    concurrency: list[int], monkeypatch: MonkeyPatch
+) -> None:
+    """判定のモデルの認証の失敗は、ケースごとの「評価できなかった」にせず評価の全体を止める（#6050）。"""
+    concurrency[0] = 1
+    _engine_judge(monkeypatch, [_HttpError(401), _HttpError(401)])
+    runner = EvaluationRunner(
+        pipeline=_ThrottledPipeline(), answer_judge=evaluation._settings_judge(Settings())
+    )
+
+    with pytest.raises(BoundedCallAborted):
+        await runner.run(cases=_cases(2, standard_answer="承認条件は 120000 円です。"), top_k=5)
 
 
 async def test_judge_429_is_retried_with_the_same_caller(concurrency: list[int]) -> None:

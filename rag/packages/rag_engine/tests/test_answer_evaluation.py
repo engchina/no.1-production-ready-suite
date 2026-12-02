@@ -16,6 +16,7 @@ from rag_engine.evaluation.answer_eval import (
     CORRECTNESS_PROMPT,
     MAX_EVALUATION_INPUT_BYTES,
     AnswerCorrectnessOutput,
+    InvalidJudgeReference,
     evaluate_answer_payload,
     evaluation_input_budget,
     scored_answer_text,
@@ -150,11 +151,31 @@ def test_invalid_output_is_not_retried_by_the_judge_layer(error):
 
 
 def test_transport_error_is_not_retried_by_the_judge():
-    # 通信・時間切れの再試行は adapter が持つ。判定の層は出力の誤りだけを出し直させる。
+    # 1 回の呼び出しの中の再試行は adapter が持つ。判定の層は送り直さず、失敗の型だけを結果に残す。
     with patch(PARSE, side_effect=TimeoutError("timeout")) as parse:
         result = evaluate_answer_payload(payload(), object())
     assert parse.call_count == 1 and result["status"] == "error"
+    assert result["error_type"] == "TimeoutError"
     assert result["judge_diagnostics"]["judge_retries"] == 0
+
+
+def test_raise_errors_hands_the_judge_failure_to_the_caller():
+    # 評価の実行器が失敗の種類（流量の制限・認証など）を読めるよう、error の結果にせず元の例外を出す。
+    first = ConnectionError("合成の接続の失敗")
+    with patch(PARSE, side_effect=first) as parse, pytest.raises(ConnectionError) as raised:
+        evaluate_answer_payload(payload(), object(), raise_errors=True)
+    assert parse.call_count == 1 and raised.value is first
+    # 入力に無い id を指した出力も同じ（型が結果に残る）。
+    bad = AnswerCorrectnessOutput.model_validate(
+        {
+            "claims": [{"claim": "主張", "answer_ids": ["A9"], "states_source_gap": False, "standard_ids": [], "relation": "same"}],
+            "points": [{"point_id": "P1", "covered": True}],
+        }
+    )
+    with patch(PARSE, return_value=bad), pytest.raises(InvalidJudgeReference):
+        evaluate_answer_payload(payload(), object(), raise_errors=True)
+    # 入力の上限の超過と標準回答の未入力は、呼び出しの失敗ではないので結果のまま返す。
+    assert evaluate_answer_payload({**payload(), "standard_answer": " "}, object(), raise_errors=True)["status"] == "no_standard_answer"
 
 
 def test_expired_deadline_stops_the_judge_call():
