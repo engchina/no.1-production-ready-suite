@@ -415,8 +415,8 @@ class GroundedAnswerTest(unittest.TestCase):
         ctx = context(record(0, "帳票の一覧です。", "その他"))
         refusal = draft({"kind": "gap", "text": "削除の手順は資料から確認できません。"}, summary="", confidence="low")
         result = run(FakeModel([refusal], [audit()]), ctx).response
-        # prompt は「根拠が無ければ summary は空、不足は gap に書く」と指示する。公開される本文もその形になる。
-        self.assertIn("答えられる範囲を先に述べる", grounded.generation_system_prompt())
+        # prompt は「資料に無いことは無いと書く」と指示する。公開される本文もその形になる。
+        self.assertIn("資料に無いことは無いと書き", grounded.generation_system_prompt())
         self.assertTrue(result.answer_text.startswith("検索された資料に回答を裏付ける十分な根拠がない"))
         self.assertIn("削除の手順は資料から確認できません。", result.answer_text)
 
