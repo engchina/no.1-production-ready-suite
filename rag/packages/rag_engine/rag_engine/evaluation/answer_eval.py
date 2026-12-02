@@ -286,17 +286,22 @@ def _quote(text: str) -> str:
     return value if len(value) <= REASON_QUOTE_MAX_CHARS else value[: REASON_QUOTE_MAX_CHARS - 1] + "…"
 
 
+def _has_content(text: str) -> bool:
+    """文字か数字を含むか（閉じ括弧・句読点・装飾の印だけの行は内容が無い。語の意味は見ない）。"""
+    return any(char.isalnum() for char in text)
+
+
 def judge_inputs(payload: dict[str, Any]) -> dict[str, Any]:
     """判定に渡す入力。標準回答・要点・回答の本文を番号つきの単位にする（出典の行は本文から除き、段落の sources に添える）。
 
-    要点は ``answer_points``（必須の回答要点など）。無ければ標準回答の文を要点にする。回答の段落の番号は
-    複数往復を通して振る。
+    要点は ``answer_points``（必須の回答要点など）。無ければ標準回答の文を要点にする。どちらも、文字も数字も無い行
+    （文を句点で分けたときに残った閉じ括弧だけの行など）は要点にしない（覆えない要点で網羅を下げない）。回答の段落の
+    番号は複数往復を通して振る。
     """
     standard = _numbered(str(payload.get("standard_answer") or "").strip(), "S")
-    given = [str(point).strip() for point in payload.get("answer_points") or () if str(point).strip()]
-    points = [{"id": f"P{index}", "text": text} for index, text in enumerate(given, 1)] or [
-        {"id": f"P{index}", "text": row["text"]} for index, row in enumerate(standard, 1)
-    ]
+    given = [str(point).strip() for point in payload.get("answer_points") or ()]
+    texts = [text for text in given if _has_content(text)] or [row["text"] for row in standard if _has_content(row["text"])]
+    points = [{"id": f"P{index}", "text": text} for index, text in enumerate(texts, 1)]
     rows = payload.get("actual_responses") or [
         {"question": str(payload.get("question") or ""), "answer_text": str(payload.get("answer_text") or "")}
     ]
@@ -328,6 +333,8 @@ def score_judgement(inputs: dict[str, Any], output: AnswerCorrectnessOutput) -> 
     standard = {row["id"]: row["text"] for row in inputs["standard_answer"]}
     points = {row["id"]: row["text"] for row in inputs["points"]}
     claims: list[dict[str, Any]] = []
+    # 矛盾の理由。判定が引いた標準回答の文を 1 文ずつ分けて引用する（どの文と食い違うとされたかを、長い文に埋もれさせない）。
+    conflicts: list[str] = []
     for claim in output.claims:
         unknown = [i for i in claim.answer_ids if i not in answer] + [i for i in claim.standard_ids if i not in standard]
         if not claim.answer_ids or unknown:
@@ -343,23 +350,22 @@ def score_judgement(inputs: dict[str, Any], output: AnswerCorrectnessOutput) -> 
                 relation=claim.relation,
             )
         )
+        if verdict == "contradicted":
+            cited = "".join(f"「{_quote(text)}」" for ref, text in standard.items() if ref in claim.standard_ids)
+            conflicts.append(f"回答の「{_quote(claims[-1]['claim'] or claims[-1]['answer'])}」と標準回答の{cited}が食い違う。")
     returned = [point.point_id for point in output.points]
     if sorted(returned) != sorted(points):
         raise InvalidJudgeReference
     covered = {point.point_id: point.covered for point in output.points}
-    contradicted = [claim for claim in claims if claim["verdict"] == "contradicted"]
     supported = any(claim["verdict"] == "supported" for claim in claims)
-    if contradicted:
-        reason = "\n".join(
-            f"回答の「{_quote(claim['claim'] or claim['answer'])}」と標準回答の「{_quote(claim['standard'])}」が食い違う。"
-            for claim in contradicted
-        )
+    if conflicts:
+        reason = "\n".join(conflicts)
     elif not supported:
         reason = "標準回答と合う主張がありません（標準回答に具体的な答えが無いか、回答が質問に答えていません）。"
     else:
         reason = "標準回答と矛盾する主張はありません。"
     return dict(
-        answer_correctness=1.0 if supported and not contradicted else 0.0,
+        answer_correctness=1.0 if supported and not conflicts else 0.0,
         answer_coverage=sum(covered.values()) / len(points) if points else None,
         correctness_reason=reason,
         correctness_claims=claims,
