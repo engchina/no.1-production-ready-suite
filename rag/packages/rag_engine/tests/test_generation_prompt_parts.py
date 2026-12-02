@@ -145,6 +145,24 @@ def test_required_rules_stay_in_the_system_prompt() -> None:
         assert rule in prompt, rule
 
 
+def test_stated_case_conclusion_and_unstated_exception_share_one_rule() -> None:
+    """質問の事実で決まる結論・質問に無い事実で変わる例外・事実が足りないときの留保は、同じ項目に置く。
+
+    留保だけが別の項目にあると、質問に無い例外の条件が、今の事例の結論を決める前提として読まれる（#6088）。
+    """
+    rule = next(line for line in grounded.GENERATION_ROLE_PROMPT.splitlines() if "今の事例の結論として答える" in line)
+    assert rule.startswith("- ")
+    for part in (
+        "質問が述べた事実で要件がそろう規則があれば",
+        "今の事例の結論の前提にせず、その事実があった場合の結論として添える",
+        "どの規則の要件も質問の事実だけではそろわないときは、結論を分ける事実と確かめる対象を示す",
+        "例: ",
+    ):
+        assert part in rule, part
+    # 事実が足りないときの留保は、この項目の外に重ねない（1 つの規則は 1 つの層）。
+    assert grounded.generation_system_prompt().count("確かめる対象を示す") == 1
+
+
 def test_rules_moved_to_the_schema_reach_the_model() -> None:
     """応答 schema へ移した規則が、実際に送る schema（text.format）に残る。"""
     model = grounded.generation_language_schema(grounded.generation_output_model(QUESTION), QUESTION)
