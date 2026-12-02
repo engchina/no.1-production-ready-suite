@@ -1486,8 +1486,9 @@ function CaseJudgement({
             {legacy ? <p>{t("evaluation.case.judgement.legacyNote")}</p> : null}
             {reasons.length ? (
               <ul className="grid gap-1" data-testid="evaluation-case-judgement-reason">
+                {/* 食い違いの項目は「N. 回答: …」の次の行に字下げした「標準回答: …」が続く。字下げを保つ（#6100）。 */}
                 {reasons.map((line, index) => (
-                  <li key={`${index}:${line}`} className="break-words">{line}</li>
+                  <li key={`${index}:${line}`} className="whitespace-pre-wrap break-words">{line}</li>
                 ))}
               </ul>
             ) : null}

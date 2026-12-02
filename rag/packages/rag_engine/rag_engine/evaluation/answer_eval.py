@@ -333,7 +333,8 @@ def score_judgement(inputs: dict[str, Any], output: AnswerCorrectnessOutput) -> 
     standard = {row["id"]: row["text"] for row in inputs["standard_answer"]}
     points = {row["id"]: row["text"] for row in inputs["points"]}
     claims: list[dict[str, Any]] = []
-    # 矛盾の理由。判定が引いた標準回答の文を 1 文ずつ分けて引用する（どの文と食い違うとされたかを、長い文に埋もれさせない）。
+    # 矛盾の理由。先頭の行に件数、続けて番号つきで、回答の主張と標準回答の文を別の行に書く（#6100）。判定が引いた
+    # 標準回答の文は 1 文ずつ分けて引用する（どの文と食い違うとされたかを、長い文に埋もれさせない）。
     conflicts: list[str] = []
     for claim in output.claims:
         unknown = [i for i in claim.answer_ids if i not in answer] + [i for i in claim.standard_ids if i not in standard]
@@ -352,14 +353,15 @@ def score_judgement(inputs: dict[str, Any], output: AnswerCorrectnessOutput) -> 
         )
         if verdict == "contradicted":
             cited = "".join(f"「{_quote(text)}」" for ref, text in standard.items() if ref in claim.standard_ids)
-            conflicts.append(f"回答の「{_quote(claims[-1]['claim'] or claims[-1]['answer'])}」と標準回答の{cited}が食い違う。")
+            stated = _quote(claims[-1]["claim"] or claims[-1]["answer"])
+            conflicts.append(f"{len(conflicts) + 1}. 回答: 「{stated}」\n   標準回答: {cited}")
     returned = [point.point_id for point in output.points]
     if sorted(returned) != sorted(points):
         raise InvalidJudgeReference
     covered = {point.point_id: point.covered for point in output.points}
     supported = any(claim["verdict"] == "supported" for claim in claims)
     if conflicts:
-        reason = "\n".join(conflicts)
+        reason = "\n".join([f"標準回答と食い違う主張が {len(conflicts)} 件あります。", *conflicts])
     elif not supported:
         reason = "標準回答と合う主張がありません（標準回答に具体的な答えが無いか、回答が質問に答えていません）。"
     else:
