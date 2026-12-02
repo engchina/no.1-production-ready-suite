@@ -1356,7 +1356,62 @@ END;
             ),
         )
     )
+    # Wiki の案内の埋め込みを、埋め込みだけの細い表へ移す（#6093）。
+    sections.append(
+        OracleSchemaSection(
+            name="20261202_6093_wiki_page_embeddings",
+            table_name="rag_wiki_page_embeddings",
+            sql=wiki_page_embeddings_migration_sql(),
+            destructive_note=(
+                "Wiki の案内の埋め込みを RAG_WIKI_PAGES.EMBEDDING から新しい表 "
+                "RAG_WIKI_PAGE_EMBEDDINGS へ写し、RAG_WIKI_PAGES の EMBEDDING 列を削除します。"
+                "埋め込みの値は新しい表に残り、Wiki の作り直し・再埋め込みは要りません。"
+                "案内・同じ文書の依存・別の文書への参照・文書・chunk は変えません。"
+                "列の削除は RAG_WIKI_PAGES の全行を書き換えるため、Wiki の構築を止めてから"
+                "適用してください。適用前に RAG_WIKI_PAGES を export してください。"
+                "列の削除は元に戻せません。"
+            ),
+        )
+    )
     return sections
+
+
+def wiki_page_embeddings_migration_sql() -> str:
+    """Wiki の案内の埋め込みを案内の行から細い表へ移す（#6093）。途中で止まっても流し直せる。
+
+    案内の行（JSON・検索用の文・約 6KB の埋め込み）は複数の block にまたがり、近い順の読取の
+    全表走査がその続きをたどる。検証環境で、その読取が ``ORA-01410`` になった。埋め込みだけの
+    細い表（1 行が 1 block に収まる。chunk の埋め込み #5241 と同じ形）へ移す。
+    写すときも全表走査で埋め込みを読まないよう、主キーで 1 行ずつ読む。
+    """
+    table_sql = next(
+        statement
+        for statement in split_sql_statements(wiki_schema_sql())
+        if statement.startswith("CREATE TABLE rag_wiki_page_embeddings")
+    )
+    return f"""
+{_create_missing_objects_sql(table_sql + ";", "Wiki の案内の埋め込み")}
+
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tab_columns
+    WHERE table_name = 'RAG_WIKI_PAGES' AND column_name = 'EMBEDDING';
+    IF v_count = 1 THEN
+        EXECUTE IMMEDIATE q'~BEGIN
+            FOR page IN (SELECT p.page_id FROM rag_wiki_pages p WHERE NOT EXISTS (
+                SELECT 1 FROM rag_wiki_page_embeddings e WHERE e.page_id = p.page_id)) LOOP
+                INSERT INTO rag_wiki_page_embeddings (page_id, embedding)
+                    SELECT p.page_id, p.embedding FROM rag_wiki_pages p
+                    WHERE p.page_id = page.page_id AND p.embedding IS NOT NULL;
+            END LOOP;
+            COMMIT;
+        END;~';
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_wiki_pages DROP COLUMN embedding';
+    END IF;
+END;
+/
+""".strip()
 
 
 def drop_wiki_page_text_index_sql() -> str:

@@ -191,6 +191,8 @@ MANAGED_TABLES: tuple[str, ...] = (
     # Wiki の構築（#4941）。RAG_DOCUMENTS・RAG_CHUNK_SETS・RAG_CHUNKS を参照する。
     "RAG_WIKI_DOCUMENTS",
     "RAG_WIKI_PAGES",
+    # 案内の埋め込み（#6093）。RAG_WIKI_PAGES を参照する。
+    "RAG_WIKI_PAGE_EMBEDDINGS",
     "RAG_WIKI_GRAPH_NODES",
     "RAG_WIKI_GRAPH_DEPS",
     # 案内の、別の文書への参照（#5784）。RAG_WIKI_PAGES を参照する。

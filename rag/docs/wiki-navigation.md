@@ -62,7 +62,8 @@
 | 表 | 内容 |
 |---|---|
 | `RAG_WIKI_DOCUMENTS` | 文書ごとの状態（`QUEUED` / `RUNNING` / `READY` / `FAILED`）・lease・原文と構築の条件の指紋・構築に使った chunk_set・公開した指紋・失敗の理由・実際の開始の時刻 |
-| `RAG_WIKI_PAGES` | 原文単位ごとの案内（原文の参照と各子の hash を含む JSON）・検索用の文・埋め込み |
+| `RAG_WIKI_PAGES` | 原文単位ごとの案内（原文の参照と各子の hash を含む JSON）・検索用の文 |
+| `RAG_WIKI_PAGE_EMBEDDINGS` | 案内の埋め込み（案内の主キーと `VECTOR`。`NOCOMPRESS`。1 行が 1 block に収まるよう、案内の行と分ける。#6093） |
 | `RAG_WIKI_REFERENCES` | 案内の別の文書への参照（参照元の案内・原文の表記の文書名と章節・名前の比較形・関係） |
 
 - lease（`RAG_WIKI_LEASE_SECONDS`）を持つ実行だけが保存・公開できる。全単位の案内と埋め込みが揃ったときだけ `READY` にする。

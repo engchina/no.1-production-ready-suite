@@ -831,7 +831,7 @@
     {
       "destructive": false,
       "name": "20261118_4941_document_wiki",
-      "sha256": "eca3bab9d894f5c968c2729d8092c43652de4612577000d58d275d805e094e8f",
+      "sha256": "1645faf84946977df533b88595c9d2085490761be09818f88cdab527ce4ff25a",
       "statement_count": 2,
       "table_name": "rag_wiki_documents"
     },
@@ -918,10 +918,17 @@
       "sha256": "470f8dc4125ed14ba13b8b10bf3835c6f0fc7549a743de3412592179ae5f4796",
       "statement_count": 1,
       "table_name": "rag_answer_records"
+    },
+    {
+      "destructive": true,
+      "name": "20261202_6093_wiki_page_embeddings",
+      "sha256": "1c02fe88ac10a99f02ddc03b78fa009024623854f1e82f20c0cd9bdb5cbcf71e",
+      "statement_count": 2,
+      "table_name": "rag_wiki_page_embeddings"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "9b3a02475612619298929ef2d83f836036e5853cc40aa83280dc4ffad5ab258e",
-  "statement_count": 195
+  "sha256": "c67a7eaebf127588660eaaf27dfdc7f6ecbe50a246266ae6c36c879b648c997c",
+  "statement_count": 197
 }
