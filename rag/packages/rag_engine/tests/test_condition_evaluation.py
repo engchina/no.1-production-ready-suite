@@ -403,7 +403,9 @@ def test_contradiction_reason_quotes_the_claim_with_its_condition():
     scores = score_judgement(inputs, output)
     assert scores["answer_correctness"] == 0.0
     assert scores["correctness_reason"] == (
-        "標準回答と食い違う主張が 1 件あります。\n1. 回答: 「全体を再起動する場合、サービスAの確認は不要。」\n   標準回答: 「全体を再起動したときは、サービスAの起動を確かめる。」"
+        "標準回答と食い違う主張が 1 件あります。\n"
+        "1. 回答: 「全体を再起動する場合、サービスAの確認は不要。」\n"
+        "   標準回答: 「全体を再起動したときは、サービスAの起動を確かめる。」"
     )
     assert scores["correctness_claims"][0]["answer"] == "全体を再起動する場合について説明します。 サービスAの確認は不要です。"
 
