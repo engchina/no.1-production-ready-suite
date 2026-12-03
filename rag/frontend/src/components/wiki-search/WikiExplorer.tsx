@@ -610,8 +610,8 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
         {/* シートを開いている間も描いたままにする（消すと、閉じたときにフォーカスを戻す先の「詳細を開く」が無い。#6066）。 */}
         {narrow && (node || selectedEdge || selectedNodes.length > 1) && (
           <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2">
-            <span className="min-w-0 truncate text-sm">{node ? node.label : selectedEdge ? t("wiki.graph.selectedEdge") : t("wiki.graph.multiSelected", { count: selectedNodes.length })}</span>
-            <Button size="sm" variant="secondary" icon={Search} onClick={() => setSheet(true)}>{t("wiki.graph.openDetail")}</Button>
+            <span className="min-w-0 flex-1 truncate text-sm">{node ? node.label : selectedEdge ? t("wiki.graph.selectedEdge") : t("wiki.graph.multiSelected", { count: selectedNodes.length })}</span>
+            <Button size="sm" variant="secondary" icon={Search} className="shrink-0" onClick={() => setSheet(true)}>{t("wiki.graph.openDetail")}</Button>
           </div>
         )}
         {footer && (

@@ -49,10 +49,10 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
       {loadNotice}
       <div className="grid gap-2 rounded-lg border border-border bg-surface px-4 py-2.5" data-testid="testset-toolbar">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0">
+          <div className="w-full min-w-0 sm:w-auto">
             <TextField width="md" id="testset-draft-name" required label={t("evaluation.testsets.name")} value={draft.name} maxLength={200} disabled={save.isPending} onChange={event => setDraft({ ...draft, name: event.target.value })} />
           </div>
-          <div className="flex min-w-0 flex-wrap items-end gap-2">
+          <div className="flex w-full min-w-0 flex-wrap items-end gap-2 sm:w-auto">
             <SearchableMultiSelect width="md" id="testset-batch-picker" label={t("evaluation.testsets.select")} value={checked} disabled={save.isPending} options={draft.items.map((value, i) => ({ value: value.item_id, label: `${i + 1}. ${value.question || t("evaluation.testsets.missingQuestion")}` }))} onValueChange={setChecked} />
             <Button variant="secondary" icon={Check} disabled={!checked.length || save.isPending} onClick={() => void batch()}>{t("evaluation.testsets.batch")}</Button>
             <span className="pb-2 text-xs tabular-nums text-fg-muted">{t("evaluation.testsets.selected", { count: checked.length })}</span>

@@ -217,6 +217,10 @@ test("携帯の編集と参考の読み取り位置を戻し、入力を保持�
   await mockTestSetPage(page);
   await createFromResults(page);
   await expect(page.getByRole("tabpanel", { name: "編集", exact: true })).toBeVisible();
+  // 携帯幅のツールバーでは「テストセット名」と「選択」が同じ全幅にそろう（#6123）。
+  const nameBox = await page.locator("#testset-draft-name").boundingBox();
+  const pickerBox = await page.locator("#testset-batch-picker").boundingBox();
+  expect(nameBox && pickerBox ? Math.abs(nameBox.width - pickerBox.width) : 999).toBeLessThanOrEqual(2);
   await page.locator("#testset-standard").fill("未保存の合成回答");
   await page.getByRole("main").evaluate(element => element.scrollTo(0, 300));
   const position = await page.getByRole("main").evaluate(element => element.scrollTop);
