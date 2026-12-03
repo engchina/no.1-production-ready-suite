@@ -275,8 +275,9 @@ test(
     await expect(bulkActions).toContainText("新しい条件の一覧を読み込んでいます。");
     await expect(bulkActions).not.toContainText("60 件");
     await expect(bulkActions.getByTestId("file-list-select-all-matching")).toHaveCount(0);
-    await expect(bulkActions.getByRole("button", { name: /一括投入/ })).toBeDisabled();
-    await expect(bulkActions.getByRole("button", { name: /一括削除/ })).toBeDisabled();
+    // 未選択・読込中は Contextual Bulk Bar の一括操作ボタンを出さない（#6116）。
+    await expect(bulkActions.getByRole("button", { name: /一括投入/ })).toHaveCount(0);
+    await expect(bulkActions.getByRole("button", { name: /一括削除/ })).toHaveCount(0);
     await expect(selectAll).toBeDisabled();
     await expect(page.getByTestId("file-list-toolbar")).not.toContainText("60 件");
     await expectNoPageOverflow(page);
@@ -891,6 +892,8 @@ for (const admin of [true, false]) {
     await page.goto("/file-list");
     await expect(page.getByRole("link", { name: "sample-a.txt" })).toBeVisible();
     const bulkActions = page.getByTestId("file-list-bulk-actions");
+    // 1 件選択すると Contextual Bulk Bar が展開され、権限に応じて一括再処理ボタンが出し分けられる（#4566・#6116）。
+    await page.getByRole("row").filter({ hasText: "sample-a.txt" }).getByRole("checkbox").check();
     await expect(bulkActions.getByRole("button", { name: /一括投入/ })).toBeVisible();
     // 権限の無い利用者にも、列のバッジと絞り込みは同じに出す。
     await expect(page.getByRole("row").filter({ hasText: "sample-a.txt" }).getByText("再処理を推奨", { exact: true })).toBeVisible();

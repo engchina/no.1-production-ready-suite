@@ -340,7 +340,7 @@ test.describe("一覧の絞り込みの部品と条件のクリア (#1933)", { t
     const status = page.getByRole("combobox", { name: "状態" });
     await expect(status).toContainText("状態:すべて");
     // 数百件から選ぶナレッジベースは検索できる選択のまま、ラベルをボタンの中に出す。
-    await expect(page.locator("#file-list-knowledge-base")).toContainText("ナレッジベース:利用できるすべてのナレッジベース");
+    await expect(page.locator("#file-list-knowledge-base")).toContainText("ナレッジベース:すべて");
     // 条件が無いあいだは「条件をクリア」を出さない。
     await expect(toolbar.getByRole("button", { name: "条件をクリア" })).toHaveCount(0);
 

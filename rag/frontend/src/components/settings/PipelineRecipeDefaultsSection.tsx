@@ -1,12 +1,11 @@
 import {
-  ButtonLink,
   FormActionBar,
   FormStatus,
   Skeleton,
   Switch,
   TimedLoadingState,
 } from "@production-ready/ui";
-import { ArrowDown, RotateCcw, Save } from "lucide-react";
+import { ArrowDown, ChevronRight, RotateCcw, Save } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -195,7 +194,7 @@ function RecipeDefaultsFlow({ data }: { data: PipelineSettingsData }) {
   );
 }
 
-/** 1 工程の項目（ゲートを除く）。値は全体の既定、リンクは変える画面（権限のある画面だけ）。 */
+/** 1 工程の項目（ゲートを除く）。値は全体の既定、権限のある項目はカード全体を設定画面へのリンクにする（#6116）。 */
 function PhaseCard({
   group,
   items,
@@ -207,6 +206,14 @@ function PhaseCard({
 }) {
   const { hasPermission } = useAuth();
   const headingId = `pipeline-phase-${group.phase.toLowerCase()}`;
+  const cardCount = items.length + (group.phase === "INDEX" ? 1 : 0);
+  const gridClass =
+    cardCount <= 2
+      ? "mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:max-w-3xl"
+      : "mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+  const vectorHref = canOpenNavRoute(APP_ROUTES.settingsVectorIndex, hasPermission)
+    ? APP_ROUTES.settingsVectorIndex
+    : null;
   return (
     <section
       aria-labelledby={headingId}
@@ -215,19 +222,14 @@ function PhaseCard({
       <h3 id={headingId} className="text-sm font-semibold text-fg">
         {t("documents.processingConfig.phaseHeading", { index: group.index, phase: t(group.label) })}
       </h3>
-      <dl className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <dl className={gridClass}>
         {group.phase === "INDEX" ? (
-          <div data-config-field="vector_index" className="min-w-0 rounded-md border border-border bg-surface-sunken px-3 py-2">
-            <dt className="text-xs text-fg-muted">{t("nav.settingsVectorIndex")}</dt>
-            <dd className="mt-0.5 text-sm font-medium text-fg">{t(`settings.vectorIndex.profile.${data.vector_index_profile}`)}</dd>
-            {canOpenNavRoute(APP_ROUTES.settingsVectorIndex, hasPermission) ? (
-              <dd className="mt-1">
-                <ButtonLink linkComponent={Link} to={APP_ROUTES.settingsVectorIndex} variant="ghost" size="sm" className="text-accent-fg underline underline-offset-2" aria-label={t("settings.pipeline.flow.openSettingsAria", { name: t("nav.settingsVectorIndex") })}>
-                  {t("settings.pipeline.flow.openSettings")}
-                </ButtonLink>
-              </dd>
-            ) : null}
-          </div>
+          <SettingDefaultCard
+            field="vector_index"
+            name={t("nav.settingsVectorIndex")}
+            value={t(`settings.vectorIndex.profile.${data.vector_index_profile}`)}
+            href={vectorHref}
+          />
         ) : null}
         {items.map((item) => {
           const name = t(item.label);
@@ -237,34 +239,66 @@ function PhaseCard({
               ? globalSettingsHref(item)
               : null;
           return (
-            <div
+            <SettingDefaultCard
               key={item.field}
-              data-config-field={item.field}
-              className="min-w-0 rounded-md border border-border bg-surface-sunken px-3 py-2"
-            >
-              <dt className="text-xs text-fg-muted">{name}</dt>
-              <dd className="mt-0.5 break-words text-sm font-medium text-fg">
-                {recipeConfigValueLabel(item, data.recipe_defaults)}
-              </dd>
-              {href ? (
-                <dd className="mt-1">
-                  <ButtonLink
-                    linkComponent={Link}
-                    to={href}
-                    aria-label={t("settings.pipeline.flow.openSettingsAria", { name })}
-                    variant="ghost"
-                    className="text-accent-fg underline underline-offset-2"
-                    size="sm"
-                  >
-                    {t("settings.pipeline.flow.openSettings")}
-                  </ButtonLink>
-                </dd>
-              ) : null}
-            </div>
+              field={item.field}
+              name={name}
+              value={recipeConfigValueLabel(item, data.recipe_defaults)}
+              href={href}
+            />
           );
         })}
       </dl>
     </section>
+  );
+}
+
+function SettingDefaultCard({
+  field,
+  name,
+  value,
+  href,
+}: {
+  field: string;
+  name: string;
+  value: string;
+  href: string | null;
+}) {
+  const content = (
+    <>
+      <div className="min-w-0 flex-1">
+        <dt className="text-xs text-fg-muted">{name}</dt>
+        <dd className="mt-0.5 break-words text-sm font-medium text-fg">{value}</dd>
+      </div>
+      {href ? (
+        <ChevronRight
+          size={16}
+          className="mt-0.5 shrink-0 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent-fg"
+          aria-hidden
+        />
+      ) : null}
+    </>
+  );
+  if (!href) {
+    return (
+      <div
+        data-config-field={field}
+        className="flex min-w-0 items-start justify-between gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2"
+      >
+        {content}
+      </div>
+    );
+  }
+  return (
+    <div data-config-field={field} className="min-w-0">
+      <Link
+        to={href}
+        title={t("settings.pipeline.openStage", { name })}
+        className="group flex h-full min-w-0 items-start justify-between gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2 transition-colors hover:border-accent-emphasis hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+      >
+        {content}
+      </Link>
+    </div>
   );
 }
 
@@ -296,7 +330,7 @@ function GateConnector({
         <ArrowDown size={16} className="shrink-0 text-fg-muted" />
         <span className="w-px flex-1 bg-border-control" />
       </div>
-      <div className="my-1 flex min-w-0 flex-1 items-start justify-between gap-4 rounded-md border border-dashed border-border-control bg-surface px-3 py-2">
+      <div className="my-1 flex min-w-0 max-w-3xl flex-1 items-start justify-between gap-4 rounded-md border border-dashed border-border-control bg-surface px-3 py-2">
         <div className="min-w-0">
           <p id={labelId} className="text-sm font-medium text-fg">
             {t(item.label)}

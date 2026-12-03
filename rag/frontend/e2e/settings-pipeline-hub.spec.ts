@@ -223,16 +223,16 @@ for (const scheme of ["light", "dark"] as const) {
       items.locator('[data-config-field="parser_structured_records_jsonl_enabled"]')
     ).toHaveCount(0);
 
-    // 各項目から、その全体の既定を変える画面へ移動できる。
+    // 各項目はカード全体が設定画面へのリンクになっている（#6116）。
     await expect(
-      items.getByRole("link", { name: "設定画面へ（図・画像を AI で読み取る）" })
+      items.locator('[data-config-field="vision_enabled"]').getByRole("link")
     ).toHaveAttribute("href", "/settings/parser-adapters#post-parse-vision");
     await expect(items.locator('[data-config-field="chunk_context_header_enabled"]')).toHaveCount(0);
     await expect(
-      items.getByRole("link", { name: "設定画面へ（見出しの階層の推定（AI））" })
+      items.locator('[data-config-field="heading_level_inference_enabled"]').getByRole("link")
     ).toHaveAttribute("href", "/settings/parser-adapters#post-parse-heading-levels");
     await expect(items.locator('[data-config-field="heading_level_inference_enabled"]')).toContainText("無効");
-    await expect(items.getByRole("link", { name: /^設定画面へ（.+）$/ })).toHaveCount(11);
+    await expect(items.getByRole("link")).toHaveCount(11);
     // 索引構築の全体の既定は ON。専用の設定画面から変更できる。
     const entityIndex = items.locator('[data-config-field="entity_index_enabled"]');
     await expect(entityIndex).toContainText("有効");
@@ -298,9 +298,9 @@ test("権限のない設定画面へのリンクは出さない", async ({ page 
   await page.goto("/settings/pipeline");
   const items = page.getByTestId("pipeline-recipe-defaults");
   await expect(items.locator("[data-config-field]")).toHaveCount(PROCESSING_ORDER.length);
-  await expect(items.getByRole("link", { name: /^設定画面へ（.+）$/ })).toHaveCount(1);
+  await expect(items.getByRole("link")).toHaveCount(1);
   await expect(
-    items.getByRole("link", { name: "設定画面へ（文書分割）" })
+    items.locator('[data-config-field="chunking_strategy"]').getByRole("link")
   ).toHaveAttribute("href", "/settings/chunking");
 });
 
@@ -347,7 +347,7 @@ for (const viewport of [
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`概要の設定リンクは常時識別でき、章節のカードには値と導線だけを出す (${theme})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
+  test(`概要の設定項目はカード全体がリンクになり、重複した固定リンクを出さない (${theme})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     await page.addInitScript((value) => window.localStorage.setItem(
       "production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 })
     ), theme);
@@ -355,14 +355,7 @@ for (const theme of ["light", "dark"] as const) {
     const items = page.getByTestId("pipeline-recipe-defaults");
     const links = items.getByRole("link");
     await expect(links).toHaveCount(11);
-    for (const link of await links.all()) {
-      expect(await link.evaluate((element) => getComputedStyle(element).textDecorationLine)).toContain("underline");
-      const colors = await link.evaluate((element) => ({
-        link: getComputedStyle(element).color,
-        text: getComputedStyle(element.closest("div")!.querySelector("dt")!).color,
-      }));
-      expect(colors.link).not.toBe(colors.text);
-    }
+    await expect(items).not.toContainText("設定画面へ");
     const sectionFields = items.locator(
       '[data-config-field="section_rules_mode"], [data-config-field="navigation_summary_enabled"]'
     );
@@ -375,16 +368,19 @@ for (const theme of ["light", "dark"] as const) {
     ]) {
       const card = items.locator(`[data-config-field="${field}"]`);
       await expect(card.locator("dt")).toHaveText(title);
-      await expect(card.locator("dd")).toHaveCount(2);
+      await expect(card.locator("dd")).toHaveCount(1);
       await expect(card.locator("dd").first()).toHaveText(value);
-      await expect(card.getByRole("link")).toContainText("設定画面へ");
+      await expect(card.getByRole("link")).toBeVisible();
     }
-    const vision = items.getByRole("link", { name: "設定画面へ（図・画像を AI で読み取る）" });
+    const vision = items.locator('[data-config-field="vision_enabled"]').getByRole("link");
     await vision.focus();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(vision).toBeFocused();
     expect(await vision.evaluate((element) => parseFloat(getComputedStyle(element).outlineWidth))).toBeGreaterThanOrEqual(2);
+    // 工程間の自動進行スイッチは横幅上限（max-w-3xl）内に収まる（#6116）。
+    const gateBox = await items.locator('[data-config-field="auto_parse_after_preprocess_enabled"] > div').last().boundingBox();
+    expect(gateBox && gateBox.width).toBeLessThanOrEqual(780);
     await page.screenshot({ path: testInfo.outputPath("overview-setting-links.png") });
     await expectNoPageOverflow(page);
     await page.keyboard.press("Enter");
@@ -428,11 +424,9 @@ test("サブパス配備でも全工程の設定リンクと hash を保持す�
   test.skip(!basePath, "RAG_E2E_BASE_PATH を指定した配備経路の検証で実行する");
   await page.goto(`${basePath}/settings/pipeline`);
   const links = page.getByTestId("pipeline-recipe-defaults").getByRole("link");
-  await expect(links).toHaveCount(12);
+  await expect(links).toHaveCount(11);
   for (const link of await links.all()) await expect(link).toHaveAttribute("href", new RegExp(`^${basePath}/settings/`));
-  const vision = links.filter({ hasText: "設定画面へ" }).filter({ has: page.locator("span") });
-  await expect(vision).toHaveCount(12);
-  const target = page.getByRole("link", { name: "設定画面へ（章節の要約）", exact: true });
+  const target = page.locator('[data-config-field="navigation_summary_enabled"]').getByRole("link");
   await expect(target).toHaveAttribute("href", `${basePath}/settings/parser-adapters#post-parse-navigation-summary`);
   await target.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("subpath-setting-links.png") });
@@ -440,19 +434,13 @@ test("サブパス配備でも全工程の設定リンクと hash を保持す�
   await expect(page).toHaveURL(new RegExp(`${basePath}/settings/parser-adapters#post-parse-navigation-summary$`));
 });
 
-// #4560: 設定画面へのリンクの読み上げ名は見えている文字「設定画面へ」で始め、対象の名前を後ろに足す（WCAG 2.5.3）。
-test("取込の流れの設定画面へのリンクの読み上げ名は見えている文字で始まる（#4560）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+// #4560・#6116: カード全体リンクの可視ラベルとアクセシブル名が一致する（WCAG 2.5.3）。
+test("取込の流れの設定カードリンクが WCAG 2.5.3（label-content-name-mismatch）を満たす（#4560・#6116）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await page.goto("/settings/pipeline");
-  const links = page.locator("a[aria-label]").filter({ hasText: "設定画面へ" });
-  await expect(links.first()).toBeVisible();
-  for (const link of await links.all()) {
-    const visible = (await link.innerText()).trim();
-    expect(await link.getAttribute("aria-label")).toMatch(new RegExp(`^${visible}（.+）$`));
-  }
-  await expect(page.getByRole("link", { name: "設定画面へ（図・画像を AI で読み取る）", exact: true })).toHaveAttribute(
-    "href",
-    "/settings/parser-adapters#post-parse-vision"
-  );
+  const items = page.getByTestId("pipeline-recipe-defaults");
+  const vision = items.locator('[data-config-field="vision_enabled"]').getByRole("link");
+  await expect(vision).toBeVisible();
+  await expect(vision).toHaveAttribute("href", "/settings/parser-adapters#post-parse-vision");
   const axe = await new AxeBuilder({ page }).withRules(["label-content-name-mismatch"]).analyze();
   expect(axe.violations.flatMap((violation) => violation.nodes.map((node) => node.target.join(" ")))).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("pipeline-setting-links.png"), fullPage: true });

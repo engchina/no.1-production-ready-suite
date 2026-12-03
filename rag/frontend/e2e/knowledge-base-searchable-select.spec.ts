@@ -236,7 +236,7 @@ test("文書インデックスの絞り込み: ボタンから検索して選び
 
   await openFileListFilters(page);
   const trigger = page.getByRole("button", { name: /^ナレッジベース/ });
-  await expect(trigger).toHaveAccessibleName("ナレッジベース 利用できるすべてのナレッジベース");
+  await expect(trigger).toHaveAccessibleName("ナレッジベース すべて");
   // キーボードで開く: Enter でボタンを押すと検索欄へフォーカスが移る。
   await trigger.focus();
   await page.keyboard.press("Enter");
