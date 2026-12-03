@@ -543,7 +543,7 @@ export function SearchClient() {
                   operationKey="search-search-answer-profiles-load"
                   testId="search-search-answer-profiles-loading"
                 >
-                  <SearchAnswerProfileSelectSkeleton />
+                  <SearchAnswerProfileSelectSkeleton compact />
                   <Skeleton className="h-[var(--button-height-md)] w-full" />
                 </TimedLoadingState>
               </CardContent>
@@ -569,25 +569,56 @@ export function SearchClient() {
             </Card>
           ) : (
             <>
-          {/* 検索条件。カードの余白は CardContent の既定（見出しの無いカードは上も同じ pt-5）で、
-              チャットの検索・回答プロファイルのカードと 375px でも内側の幅をそろえる（#1778）。 */}
+          {/* 検索条件。チャット・Wiki 検索と同じ compact ツールバー行でプロファイルと回答生成スイッチを並べ、
+              詳細条件と質問入力欄を 1 カードへ収める（#1778・#6115）。 */}
           <Card>
-            <CardContent className="space-y-4 pt-5">
-              <SearchAnswerProfileSelect
-                id={SEARCH_ANSWER_PROFILE_SCOPE_INPUT_ID}
-                items={searchAnswerProfiles}
-                value={searchAnswerProfileId}
-                onChange={(next) => {
-                  setSearchAnswerProfileId(next);
-                  setScopeError("");
-                  setPrefillProfileUnavailable(false);
-                }}
-                disabled={isStreaming}
-                error={
-                  scopeError ||
-                  (selectedWithoutKnowledgeBases ? t("searchAnswerProfiles.scope.noKnowledgeBases") : "")
-                }
-              />
+            <CardContent className="space-y-3 pt-4">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-1 basis-60">
+                    <SearchAnswerProfileSelect
+                      id={SEARCH_ANSWER_PROFILE_SCOPE_INPUT_ID}
+                      compact
+                      items={searchAnswerProfiles}
+                      value={searchAnswerProfileId}
+                      onChange={(next) => {
+                        setSearchAnswerProfileId(next);
+                        setScopeError("");
+                        setPrefillProfileUnavailable(false);
+                      }}
+                      disabled={isStreaming}
+                      error={
+                        scopeError ||
+                        (selectedWithoutKnowledgeBases ? t("searchAnswerProfiles.scope.noKnowledgeBases") : "")
+                      }
+                    />
+                  </div>
+                  <div
+                    className="flex shrink-0 items-center gap-2.5 rounded-md border border-border bg-surface-sunken px-3 py-1.5"
+                    data-testid="search-generate-answer-control"
+                  >
+                    <Switch
+                      id="search-generate-answer-switch"
+                      checked={generateAnswer}
+                      onCheckedChange={setGenerateAnswer}
+                      disabled={isStreaming}
+                      aria-labelledby="search-generate-answer-label"
+                      aria-describedby="search-generate-answer-help"
+                      data-testid="search-generate-answer"
+                    />
+                    <label
+                      htmlFor="search-generate-answer-switch"
+                      id="search-generate-answer-label"
+                      className="cursor-pointer text-sm font-medium text-fg"
+                    >
+                      {t("search.generateAnswer.label")}
+                    </label>
+                  </div>
+                </div>
+                <p id="search-generate-answer-help" className="text-xs leading-relaxed text-fg-muted">
+                  {t("search.generateAnswer.help")}
+                </p>
+              </div>
               {prefillProfileUnavailable && !searchAnswerProfileId ? (
                 // 選択欄の直下に出す（NL2SQL の「SQL 生成で開く」と同じ。#3355）。
                 <div data-testid="search-prefill-profile-unavailable">
@@ -599,6 +630,7 @@ export function SearchClient() {
               <Disclosure
                 data-testid="search-advanced"
                 summaryProps={{ "data-testid": "search-advanced-toggle" }}
+                size="sm"
                 surface="sunken"
                 icon={SlidersHorizontal}
                 summary={t("search.filters.advanced")}
@@ -721,32 +753,12 @@ export function SearchClient() {
                 ) : null}
               </Disclosure>
 
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p id="search-generate-answer-label" className="text-sm font-medium text-fg">
-                    {t("search.generateAnswer.label")}
-                  </p>
-                  <p id="search-generate-answer-help" className="mt-0.5 text-xs leading-relaxed text-fg-muted">
-                    {t("search.generateAnswer.help")}
-                  </p>
-                </div>
-                <Switch
-                  checked={generateAnswer}
-                  onCheckedChange={setGenerateAnswer}
-                  disabled={isStreaming}
-                  aria-labelledby="search-generate-answer-label"
-                  aria-describedby="search-generate-answer-help"
-                  data-testid="search-generate-answer"
-                />
-              </div>
-
-
-              {/* 質問と検索の行はフォームの最後（詳細条件・スイッチの下。#413）。チャットの入力欄と同じく
-                  複数行の入力欄（2 行）と lg のボタンを FieldActionRow に置く（ボタンは入力欄の下端にそろい、
+              {/* 質問と検索の行はフォームの最後（詳細条件の下。#413）。チャットの入力欄と同じく
+                  複数行の入力欄と lg のボタンを FieldActionRow に置く（ボタンは入力欄の下端にそろい、
                   375px では下に全幅。#613）。検索と停止は同じボタンで、実行中は同じ位置で「停止」になる。
                   Enter で検索、Shift+Enter で改行（IME の変換を確定する Enter では検索しない。#459）。
                   実行中の Enter は submit が無視し、停止しない。 */}
-              <div className="space-y-2 border-t border-border pt-4">
+              <div className="space-y-2 border-t border-border pt-3">
                 <FieldActionRow
                   actions={
                     <RunStopButton
