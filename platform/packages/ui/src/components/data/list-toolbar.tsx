@@ -192,6 +192,9 @@ export function ListToolbar({
           <div
             className={cn(
               "flex min-w-0 flex-col gap-2 @md:flex-row @md:flex-wrap @md:gap-x-3",
+              // 絞り込みが 2 行に折り返しても、右の群れ（件数・操作）を 1 行目の右端に残す（#6122）。
+              // 検索欄があるときは検索欄の段の幅（lg）を下限にし、狭い枠で検索欄が縮まないようにする。
+              search ? "@2xl:flex-1 @2xl:basis-[var(--field-width-lg)]" : "@2xl:flex-1",
               // 同じ高さの部品の縦の中心をそろえる（#1933）。上のラベルの欄があるあいだは入力欄の下端でそろえる。
               "@md:items-center @md:has-[[data-field-label=top]]:items-end"
             )}
@@ -238,7 +241,7 @@ export function ListToolbar({
         ) : null}
         {hasEnd ? (
           <div
-            className="flex min-w-0 flex-wrap items-center gap-2 @2xl:ml-auto @2xl:min-h-[var(--control-height-md)] @2xl:justify-end"
+            className="flex min-w-0 flex-wrap items-center gap-2 @2xl:ml-auto @2xl:min-h-[var(--control-height-md)] @2xl:shrink-0 @2xl:justify-end"
             data-list-toolbar-end=""
           >
             {count ? <ListCount {...count} /> : null}

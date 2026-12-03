@@ -551,7 +551,7 @@ export function FileListClient() {
                 // 最も長い状態（「状態: Embedding / 索引の順番待ち」）が切れない幅（#613・#2677）。
                 width="md"
               />
-              <FilterSelect id="file-list-language-relation" label={t("settings.language.release.relationFilter")} value={languageRelation ?? "ALL"} options={[{ value: "ALL", label: t("fileList.filterAll") }, ...LANGUAGE_PACK_DOCUMENT_STATUSES.map((value) => ({ value, label: t(`settings.language.release.status.${value}`) }))]} onValueChange={setLanguageRelation} width="lg" />
+              <FilterSelect id="file-list-language-relation" label={t("settings.language.release.relationFilter")} value={languageRelation ?? "ALL"} options={[{ value: "ALL", label: t("fileList.filterAll") }, ...LANGUAGE_PACK_DOCUMENT_STATUSES.map((value) => ({ value, label: t(`settings.language.release.status.${value}`) }))]} onValueChange={setLanguageRelation} width="md" />
               <SearchableSelectField
                 id="file-list-knowledge-base"
                 label={t("fileList.knowledgeBaseFilter.label")}
