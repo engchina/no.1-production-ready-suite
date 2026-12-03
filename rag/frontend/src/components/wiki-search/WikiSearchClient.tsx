@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { MessagesSquare, Search, SlidersHorizontal, X } from "lucide-react";
+import { MessagesSquare, Search, X } from "lucide-react";
 import {
   Button,
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
-  Disclosure,
   FieldActionRow,
-  FormGrid,
   FieldSkeleton,
+  FilterSelect,
   Skeleton,
   TimedLoadingState,
   PageBody,
@@ -94,7 +91,6 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
   const canChat =
     auth.hasPermission(MENU_PERMISSIONS.chat) && auth.hasPermission(MENU_PERMISSIONS.wikiSearch);
   const [state, setState] = useState(() => readWorkspace("wiki.search", initial, isSearch, knowledgeBaseId));
-  const [criteria, setCriteria] = useState(false);
   const [run, setRun] = useState(0);
   const resultsRef = useRef<HTMLDivElement>(null);
   const profiles = useAllSearchAnswerProfiles({ status: "ACTIVE" }, manual);
@@ -178,105 +174,176 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
     navigate(`${APP_ROUTES.chat}?search_answer_profile_id=${encodeURIComponent(chatProfile)}`);
   }
   const noKbs = manual && !!profileId && available.isSuccess && !available.data.knowledge_bases.length;
-  const inputs = (
-    <div className="space-y-4">
-      {manual &&
-        (profiles.isPending ? (
-          <SearchAnswerProfileSelectSkeleton />
-        ) : profiles.isError ? (
-          <ApiErrorState
-            error={profiles.error}
-            fallback={t("search.searchAnswerProfileError")}
-            onRetry={() => void profiles.refetch()}
-          />
-        ) : (
-          <SearchAnswerProfileSelect
-            id="wiki-search-profile"
-            items={profiles.data?.items ?? []}
-            value={profileId || null}
-            onChange={(id) =>
-              setState({ ...initial, profileId: id, query: state.query, method: state.method })
-            }
-          />
-        ))}
-      <Disclosure
-        surface="sunken"
-        icon={SlidersHorizontal}
-        summary={t("search.filters.advanced")}
-        open={criteria}
-        onOpenChange={setCriteria}
-      >
-        {criteria && (
-          <FormGrid>
-            <SelectField
-              id="wiki-search-method"
-              label={t("wiki.search.method")}
-              value={state.method}
-              options={(["hybrid", "vector", "keyword"] as const).map((value) => ({
-                value,
-                label: t(`wiki.search.${value}`),
-              }))}
-              onValueChange={(method) => patch({ method })}
-            />
-            {manual && (scopePending ? <FieldSkeleton /> : (
-              <SelectField
-                id="wiki-search-kb"
-                label={t("wiki.search.kb")}
-                value={state.kb}
-                options={[
-                  { value: "", label: t("wiki.search.allKb") },
-                  ...(available.data?.knowledge_bases ?? []).map((k) => ({ value: k.id, label: k.name })),
-                ]}
-                onValueChange={(kb) => patch({ kb })}
-              />
-            ))}
-          </FormGrid>
+  const availableKbs = available.data?.knowledge_bases ?? [];
+  const showResults = Boolean(scope.id && (!manual || (available.isSuccess && !!state.submitted)));
+  const displayItems = useMemo(
+    () =>
+      items.map((item) => ({
+        ...item,
+        location:
+          item.label && item.label !== item.location
+            ? [item.label, item.location].filter(Boolean).join(" · ")
+            : item.location,
+      })),
+    [items],
+  );
+  const selectedFooter =
+    (manual || canChat) && items.length > 0 ? (
+      <div className="space-y-2" data-testid="wiki-selected">
+        {!manual && chatProfiles.isPending && (
+          <TimedLoadingState label={t("wiki.search.loadingProfiles")} operationKey={knowledgeBaseId}>
+            <FieldSkeleton />
+          </TimedLoadingState>
         )}
-      </Disclosure>
-      <div className="border-t border-border pt-4">
-        <FieldActionRow
-          actions={
-            <Button
-              size="lg"
-              icon={Search}
-              loading={isSearching}
-              disabled={!scope.id || noKbs || (manual && (!state.query.trim() || !available.isSuccess))}
-              onClick={search}
-            >
-              {t("search.button")}
-            </Button>
-          }
-        >
-          <TextareaField
-            id="wiki-question"
-            label={t("nav.wikiSearch")}
-            labelHidden
-            width="full"
-            rows={manual ? 3.5 : 2}
-            value={state.query}
-            placeholder={t("search.placeholder")}
-            maxLength={8000}
-            onChange={(e) => patch({ query: e.target.value })}
-            onKeyDown={(e) => {
-              if (isSubmitEnter(e) && !e.shiftKey) {
-                e.preventDefault();
-                if (!manual || state.query.trim()) search();
-              }
-            }}
+        {!manual && kbProfiles.length > 1 && (
+          <SelectField
+            id="wiki-chat-profile"
+            label={t("searchAnswerProfiles.scope.label")}
+            placeholder={t("searchAnswerProfileSelect.placeholder")}
+            value={chatProfile}
+            required
+            options={kbProfiles.map((k) => ({ value: k.id, label: k.name }))}
+            onValueChange={(id) => patch({ profileId: id })}
           />
-        </FieldActionRow>
+        )}
+        {!manual && chatProfiles.isError && (
+          <ApiErrorState
+            error={chatProfiles.error}
+            fallback={t("search.searchAnswerProfileError")}
+            onRetry={() => void chatProfiles.refetch()}
+          />
+        )}
+        {!manual && chatProfiles.isSuccess && kbProfiles.length === 0 && (
+          <p className="text-sm text-fg-muted">{t("wiki.search.noChatProfile")}</p>
+        )}
+        <SelectedSources
+          items={displayItems}
+          label={t("wiki.search.selected")}
+          count={t("wiki.search.selectedCount", { count: items.length, limit: selectionLimit })}
+          removeLabel={(name) => t("fileReview.remove", { name })}
+          focusAfterLast={() => document.getElementById("wiki-question")?.focus()}
+          onRemove={(id) => unpick([id])}
+          action={
+            // 狭い画面では操作を 1 行にまとめてタグの下へ回す（タグの欄を全幅に使う）。
+            <div className="flex flex-wrap items-center justify-end gap-2 max-sm:w-full">
+              {/* 「すべて外す」は Wiki 検索だけ（ナレッジベース詳細の欄は、件数と上限のほかは変えない）。 */}
+              {manual && (
+                <Button
+                  variant="ghost"
+                  icon={X}
+                  onClick={() => {
+                    patch({ items: [] });
+                    document.getElementById("wiki-question")?.focus();
+                  }}
+                >
+                  {t("wiki.search.removeAll")}
+                </Button>
+              )}
+              {canChat && (
+                <Button icon={MessagesSquare} disabled={!chatProfile} onClick={chat}>
+                  {t("wiki.search.ask")}
+                </Button>
+              )}
+            </div>
+          }
+        />
       </div>
+    ) : undefined;
+  const inputs = (
+    <div className="space-y-3">
+      {manual && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1 basis-60">
+            {profiles.isPending ? (
+              <SearchAnswerProfileSelectSkeleton compact />
+            ) : profiles.isError ? (
+              <ApiErrorState
+                error={profiles.error}
+                fallback={t("search.searchAnswerProfileError")}
+                onRetry={() => void profiles.refetch()}
+              />
+            ) : (
+              <SearchAnswerProfileSelect
+                id="wiki-search-profile"
+                compact
+                items={profiles.data?.items ?? []}
+                value={profileId || null}
+                onChange={(id) =>
+                  setState({ ...initial, profileId: id, query: state.query, method: state.method })
+                }
+              />
+            )}
+          </div>
+          <FilterSelect
+            id="wiki-search-method"
+            label={t("wiki.search.method")}
+            value={state.method}
+            defaultValue="hybrid"
+            size="sm"
+            width="md"
+            options={(["hybrid", "vector", "keyword"] as const).map((value) => ({
+              value,
+              label: t(`wiki.search.${value}`),
+            }))}
+            onValueChange={(method) => patch({ method })}
+          />
+          {availableKbs.length > 1 && (
+            <FilterSelect
+              id="wiki-search-kb"
+              label={t("wiki.search.kb")}
+              value={state.kb}
+              defaultValue=""
+              size="sm"
+              width="md"
+              options={[
+                { value: "", label: t("wiki.search.allKb") },
+                ...availableKbs.map((k) => ({ value: k.id, label: k.name })),
+              ]}
+              onValueChange={(kb) => patch({ kb })}
+            />
+          )}
+        </div>
+      )}
+      <FieldActionRow
+        actions={
+          <Button
+            size="lg"
+            icon={Search}
+            loading={isSearching}
+            disabled={!scope.id || noKbs || (manual && (!state.query.trim() || !available.isSuccess))}
+            onClick={search}
+          >
+            {t("search.button")}
+          </Button>
+        }
+      >
+        <TextareaField
+          id="wiki-question"
+          label={t("nav.wikiSearch")}
+          labelHidden
+          width="full"
+          rows={manual ? (showResults ? 2 : 3.5) : 2}
+          value={state.query}
+          placeholder={t("search.placeholder")}
+          maxLength={8000}
+          className="space-y-0"
+          onChange={(e) => patch({ query: e.target.value })}
+          onKeyDown={(e) => {
+            if (isSubmitEnter(e) && !e.shiftKey) {
+              e.preventDefault();
+              if (!manual || state.query.trim()) search();
+            }
+          }}
+        />
+      </FieldActionRow>
     </div>
   );
   return (
-    <section className="space-y-4">
+    <section className="space-y-3">
       {/* ナレッジベース詳細は図の上の欄でナレッジベースの中を検索する（#5922）。質問の欄は Wiki 検索だけ。 */}
       {manual && (
         <Card>
-          <CardHeader>
-            <CardTitle>{t("wiki.search.conditions")}</CardTitle>
-          </CardHeader>
-          <CardContent>{inputs}</CardContent>
+          <CardContent className="pt-3">{inputs}</CardContent>
         </Card>
       )}
       {manual && (profiles.isPending || scopePending) && (
@@ -293,12 +360,12 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
       )}
       {noKbs ? (
         <EmptyState title={t("wiki.search.noScope")} />
-      ) : scope.id && (!manual || (available.isSuccess && !!state.submitted)) ? (
-        <div ref={resultsRef} className="space-y-4 scroll-mt-24">
+      ) : showResults ? (
+        <div ref={resultsRef} className="scroll-mt-24">
           <WikiExplorer
             key={JSON.stringify([scope, run, state.submitted, appliedMethod])}
             scope={scope}
-            kbs={available.data?.knowledge_bases ?? []}
+            kbs={availableKbs}
             question={manual ? state.submitted : ""}
             method={appliedMethod}
             initialOffset={state.offset ?? 0}
@@ -312,66 +379,8 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
             initialSelection={state.selectedUnit}
             onSelectUnit={(selectedUnit) => patch({ selectedUnit })}
             searchButtonBusy={isSearching}
+            footer={selectedFooter}
           />
-          {(manual || canChat) && items.length > 0 && (
-            <div className="space-y-2 rounded-md border border-border bg-surface p-3" data-testid="wiki-selected">
-              {!manual && chatProfiles.isPending && (
-                <TimedLoadingState label={t("wiki.search.loadingProfiles")} operationKey={knowledgeBaseId}><FieldSkeleton /></TimedLoadingState>
-              )}
-              {!manual && kbProfiles.length > 1 && (
-                <SelectField
-                  id="wiki-chat-profile"
-                  label={t("searchAnswerProfiles.scope.label")}
-                  placeholder={t("searchAnswerProfileSelect.placeholder")}
-                  value={chatProfile}
-                  required
-                  options={kbProfiles.map((k) => ({ value: k.id, label: k.name }))}
-                  onValueChange={(id) => patch({ profileId: id })}
-                />
-              )}
-              {!manual && chatProfiles.isError && (
-                <ApiErrorState
-                  error={chatProfiles.error}
-                  fallback={t("search.searchAnswerProfileError")}
-                  onRetry={() => void chatProfiles.refetch()}
-                />
-              )}
-              {!manual && chatProfiles.isSuccess && kbProfiles.length === 0 && (
-                <p className="text-sm text-fg-muted">{t("wiki.search.noChatProfile")}</p>
-              )}
-              <SelectedSources
-                items={items}
-                label={t("wiki.search.selected")}
-                count={t("wiki.search.selectedCount", { count: items.length, limit: selectionLimit })}
-                removeLabel={(name) => t("fileReview.remove", { name })}
-                focusAfterLast={() => document.getElementById("wiki-question")?.focus()}
-                onRemove={(id) => unpick([id])}
-                action={
-                  // 狭い画面では操作を 1 行にまとめてタグの下へ回す（タグの欄を全幅に使う）。
-                  <div className="flex flex-wrap items-center justify-end gap-2 max-sm:w-full">
-                    {/* 「すべて外す」は Wiki 検索だけ（ナレッジベース詳細の欄は、件数と上限のほかは変えない）。 */}
-                    {manual && (
-                      <Button
-                        variant="ghost"
-                        icon={X}
-                        onClick={() => {
-                          patch({ items: [] });
-                          document.getElementById("wiki-question")?.focus();
-                        }}
-                      >
-                        {t("wiki.search.removeAll")}
-                      </Button>
-                    )}
-                    {canChat && (
-                      <Button icon={MessagesSquare} disabled={!chatProfile} onClick={chat}>
-                        {t("wiki.search.ask")}
-                      </Button>
-                    )}
-                  </div>
-                }
-              />
-            </div>
-          )}
         </div>
       ) : (
         manual && !profiles.isPending && !profiles.isError && !scopePending && !available.isError && (

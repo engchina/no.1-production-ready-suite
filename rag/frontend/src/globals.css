@@ -26,3 +26,82 @@
   .testset-mobile-active { display: block; }
   .testset-review-workspace > * { max-height: none; overflow: visible; }
 }
+
+/* Wiki 検索・KB 詳細の探索パネル: ビューに応じた 2 列比と左右ペインの高さ揃え（#6110）。 */
+.wiki-explorer-shell {
+  container-type: inline-size;
+}
+.wiki-explorer-split {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.wiki-explorer-main {
+  min-width: 0;
+}
+.wiki-explorer-detail {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.wiki-source-prose {
+  max-width: 65ch;
+}
+@container (min-width: 54rem) {
+  .wiki-explorer-split[data-inspector="open"][data-view="results"] {
+    grid-template-columns: minmax(20rem, 27rem) minmax(0, 1fr);
+    height: max(28rem, calc(100dvh - 19rem));
+  }
+  .wiki-explorer-split[data-inspector="open"][data-view="results"][data-full="true"] {
+    height: auto;
+    flex: 1 1 0%;
+    min-height: 0;
+  }
+  .wiki-explorer-split[data-inspector="open"][data-view="results"] > .wiki-explorer-main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .wiki-explorer-split[data-inspector="open"][data-view="results"] .wiki-explorer-results-tabpanel {
+    display: flex;
+    flex: 1 1 0%;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .wiki-explorer-split[data-inspector="open"][data-view="results"] .wiki-explorer-results-panel {
+    display: flex;
+    flex: 1 1 0%;
+    min-height: 0;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .wiki-explorer-split[data-inspector="open"][data-view="results"] .wiki-explorer-results-scroll {
+    flex: 1 1 0%;
+    min-height: 0;
+    max-height: none;
+  }
+  .wiki-explorer-split[data-inspector="open"][data-view="results"] > .wiki-explorer-detail {
+    height: 100%;
+    max-height: none;
+  }
+  .wiki-explorer-split[data-inspector="open"][data-view="graph"],
+  .wiki-explorer-split[data-inspector="open"][data-view="list"] {
+    grid-template-columns: minmax(0, 1fr) minmax(19rem, 22rem);
+    align-items: start;
+  }
+  .wiki-explorer-split[data-inspector="open"][data-view="graph"] > .wiki-explorer-detail,
+  .wiki-explorer-split[data-inspector="open"][data-view="list"] > .wiki-explorer-detail {
+    max-height: 46rem;
+  }
+  .wiki-explorer-split[data-inspector="open"] > .wiki-explorer-detail {
+    border-left: 1px solid var(--color-border);
+  }
+}
+@container (min-width: 78rem) {
+  .wiki-explorer-split[data-inspector="open"][data-view="graph"],
+  .wiki-explorer-split[data-inspector="open"][data-view="list"] {
+    grid-template-columns: minmax(0, 1fr) minmax(22rem, 26rem);
+  }
+}
