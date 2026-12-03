@@ -1638,7 +1638,7 @@ export const ja = {
   "fileList.statusFilter.label": "状態",
   "fileList.knowledgeBaseFilter.label": "ナレッジベース",
   "fileList.knowledgeBaseFilter.loadError": "絞り込みに使うナレッジベースを読み込めませんでした。",
-  "fileList.knowledgeBaseFilter.all": "利用できるすべてのナレッジベース",
+  "fileList.knowledgeBaseFilter.all": "すべて",
   "fileList.selected": "{count} 件選択中",
   "fileList.selectionHint": "行を選ぶと、まとめて取込・削除できます。",
   // 絞り込みを変えて、新しい条件の一覧を読み込んでいる間（#2696）。前の条件の件数・行では選ばせない。

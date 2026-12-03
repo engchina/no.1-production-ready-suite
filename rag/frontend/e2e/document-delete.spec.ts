@@ -153,20 +153,15 @@ test("選択したドキュメントを一括削除できる", { tag: "@responsi
 
   await page.goto("/file-list");
 
-  // 一括操作のバーは選択の前から出し、選択が無いときは操作を無効にする（#699）。
+  // 未選択時は控えめな案内だけを表示し、行を選ぶと一括操作バーが展開される（#6116）。
   const bulkActions = page.getByTestId("file-list-bulk-actions");
   await expect(bulkActions).toContainText("行を選ぶと、まとめて取込・削除できます。");
-  await expect(bulkActions.getByRole("button", { name: "一括削除 (0)" })).toBeDisabled();
-  await expect(bulkActions.getByRole("button", { name: "一括投入 (0)" })).toBeDisabled();
-  await expect(bulkActions.getByRole("button", { name: "選択解除" })).toBeDisabled();
-  const tableTop = async () => (await page.locator("table").first().boundingBox())?.y;
-  const topBefore = await tableTop();
+  await expect(bulkActions.getByRole("button", { name: /一括削除/ })).toHaveCount(0);
+  await expect(bulkActions.getByRole("button", { name: /一括投入/ })).toHaveCount(0);
 
   await page.locator("tbody tr").filter({ hasText: "policy.txt" }).getByRole("checkbox").check();
   await page.locator("tbody tr").filter({ hasText: "guide.txt" }).getByRole("checkbox").check();
   await expect(page.getByText("2 件選択中")).toBeVisible();
-  // 選んでも表の位置は動かない。
-  expect(await tableTop()).toBe(topBefore);
   await page.getByRole("button", { name: "一括削除 (2)" }).click();
 
   const dialog = page.getByRole("alertdialog", { name: "選択した 2 件を削除しますか？" });

@@ -585,9 +585,9 @@ export function FileListClient() {
                   // 絞り込みは選ぶだけ（「追加」ではない）。
                   searchPlaceholder: t("knowledgeBasePicker.searchPlaceholder"),
                 }}
-                // 「ナレッジベース: 利用できるすべてのナレッジベース」が 1 行に収まる幅。
-                // 長い名前は 1 行で切り、全文はボタンの title で読む（ツールバーの行の高さをそろえる。#1933）。
-                width="lg"
+                // 「ナレッジベース: すべて」など短いラベルに合わせ、ツールバーを 1 行へ収める（#1933・#6116）。
+                // 長い名前は 1 行で切り、全文はボタンの title で読む。
+                width="md"
               />
             </>
           }
@@ -631,17 +631,18 @@ export function FileListClient() {
           />
         ) : null}
 
-        {/* 一括操作バー。選択で出し入れせず常に出し、選択が無いときは操作を無効にする（表の位置を
-            動かさず、一括操作があることを先に見せる。buttons.md §5.1・#699）。 */}
+        {/* Contextual Bulk Bar（#6116）。未選択時は 1 行の控えめな案内だけにとどめ、1 件以上選択時・処理中のみ
+            一括操作のボタン群を展開して一覧の可視行数を広げる。 */}
         {items.length > 0 || bulkBusy ? (
+          selectedCount > 0 || bulkBusy ? (
           <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface-sunken px-4 py-2.5"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface-sunken px-4 py-2"
             data-testid="file-list-bulk-actions"
           >
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {/* 進み具合はボタンのラベルではなくここに出す（loading 中にラベルを差し替えない）。 */}
               <span
-                className={`text-sm ${selectedCount > 0 || bulkBusy ? "font-medium text-fg" : "text-fg-muted"}`}
+                className="text-sm font-medium text-fg"
                 role="status"
                 data-testid="file-list-bulk-status"
               >
@@ -654,11 +655,7 @@ export function FileListClient() {
                       })
                     : matchingActive
                       ? t("fileList.selectedAllMatching", { count: formatNumber(matchingTotal) })
-                      : selectedCount > 0
-                        ? t("fileList.selected", { count: selectedCount })
-                        : listStale
-                          ? t("fileList.selectionLoading")
-                          : t("fileList.selectionHint")}
+                      : t("fileList.selected", { count: selectedCount })}
               </span>
               {/* 表示中のページをすべて選んだら、全ページの条件に一致する文書を選べる（一括投入の上限まで）。 */}
               {canSelectAllMatching && !bulkBusy ? (
@@ -721,6 +718,17 @@ export function FileListClient() {
               </Button>
             </div>
           </div>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2" data-testid="file-list-bulk-actions">
+              <span
+                className="text-xs text-fg-muted"
+                role="status"
+                data-testid="file-list-bulk-status"
+              >
+                {listStale ? t("fileList.selectionLoading") : t("fileList.selectionHint")}
+              </span>
+            </div>
+          )
         ) : null}
 
         {/* 一括投入の結果は一括操作のバーの直下に残す（次の実行・閉じるまで。messaging.md §10）。 */}
