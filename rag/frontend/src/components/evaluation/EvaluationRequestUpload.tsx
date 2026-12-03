@@ -2,6 +2,7 @@ import {
   Banner,
   Button,
   DataTable,
+  Disclosure,
   FieldError,
   FieldLabel,
   FormStatus,
@@ -85,21 +86,34 @@ export function EvaluationRequestUpload({
   };
 
   return (
-    <div className="grid min-w-0 gap-3" data-testid="evaluation-request-upload">
+    <div className="grid min-w-0 gap-2.5" data-testid="evaluation-request-upload">
       <div className="grid min-w-0 gap-1">
         {/* 選ぶ部品は role="button" の領域で、ネイティブの file 入力は隠す（ラベルは aria-labelledby で結び、
             ラベルを押しても選べるよう htmlFor は file 入力に向ける）。
             aria-required を持てないので、必須のタグは読み上げ対象に残す（README §4「必須の表示」）。 */}
-        <FieldLabel
-          id={labelId}
-          htmlFor={`${EVALUATION_UPLOAD_ID}-input`}
-          label={t("evaluation.import.label")}
-          required
-          requiredAnnouncedByControl={false}
-        />
-        <p id={hintId} className="text-xs text-fg-muted">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <FieldLabel
+            id={labelId}
+            htmlFor={`${EVALUATION_UPLOAD_ID}-input`}
+            label={t("evaluation.import.label")}
+            required
+            requiredAnnouncedByControl={false}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            icon={Download}
+            loading={templateDownloading}
+            onClick={onDownloadTemplate}
+          >
+            {t("evaluation.import.template")}
+          </Button>
+        </div>
+        <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
           {t("evaluation.input.description")}
         </p>
+        {templateError ? <FormStatus tone="danger" message={templateError} /> : null}
       </div>
       <div
         id={EVALUATION_UPLOAD_ID}
@@ -125,7 +139,7 @@ export function EvaluationRequestUpload({
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
         className={cn(
-          "flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed bg-surface px-4 py-5 text-center transition-colors",
+          "flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-surface px-4 py-3.5 text-center transition-colors",
           error
             ? "border-danger-border"
             : dragOver
@@ -134,7 +148,7 @@ export function EvaluationRequestUpload({
           disabled && "cursor-not-allowed opacity-60"
         )}
       >
-        <FileSpreadsheet size={24} className="text-accent-fg" aria-hidden />
+        <FileSpreadsheet size={20} className="text-accent-fg" aria-hidden />
         <p id={`${EVALUATION_UPLOAD_ID}-text`} className="break-all text-sm font-medium text-fg">
           {fileName
             ? t("evaluation.import.dropzoneReplace", { name: fileName })
@@ -162,20 +176,14 @@ export function EvaluationRequestUpload({
       </div>
       <FieldError id={EVALUATION_UPLOAD_ERROR_ID} message={error} />
 
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          icon={Download}
-          loading={templateDownloading}
-          onClick={onDownloadTemplate}
-        >
-          {t("evaluation.import.template")}
-        </Button>
-        <span className="text-xs text-fg-muted">{t("evaluation.import.templateHint")}</span>
-      </div>
-      {templateError ? <FormStatus tone="danger" message={templateError} /> : null}
+      <Disclosure
+        size="sm"
+        surface="sunken"
+        summary={t("evaluation.import.guideSummary")}
+        data-testid="evaluation-excel-guide"
+      >
+        <p className="text-xs leading-relaxed text-fg-muted">{t("evaluation.import.templateHint")}</p>
+      </Disclosure>
 
       {notice ? <Banner severity="info">{notice}</Banner> : null}
       {validating ? (

@@ -86,6 +86,16 @@ for (const viewport of [
       await expect(conditions).toContainText("所要時間は設定や処理状況によって変わります。");
       await expect(conditions).not.toContainText("約 2 倍");
       await expect(conditions.getByRole("switch", { name: "別の検索・回答プロファイルでも評価して比較する" })).toBeVisible();
+      // 詳細な 5 列の記入ルールは Disclosure で開閉でき、デスクトップでは基準カードがコンパクトに収まる（#6114）。
+      const guide = page.getByTestId("evaluation-excel-guide");
+      await expect(guide).toHaveAttribute("data-state", "closed");
+      await guide.locator("summary").click();
+      await expect(guide).toHaveAttribute("data-state", "open");
+      await expect(guide).toContainText("標準回答には期待する答えの結論・数値・手順を書きます");
+      if (viewport.name === "desktop") {
+        const suiteBox = await suite.boundingBox();
+        expect(suiteBox && suiteBox.height).toBeLessThan(120);
+      }
       await conditions.screenshot({ path: testInfo.outputPath("evaluation-guidance.png") });
       // 結果の空の案内は、条件の欄と同じ入力（検索・回答プロファイル）を選ぶように案内する（#3597）。
       await expect(page.getByText("まだ評価結果がありません。")).toBeVisible();
