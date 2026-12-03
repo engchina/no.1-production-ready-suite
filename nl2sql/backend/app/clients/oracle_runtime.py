@@ -48,6 +48,30 @@ DATA_USER_LOGIN_FAILURE_BACKOFF_SECONDS = 60.0
 _monotonic = time.monotonic
 # pool が埋まっているときに待つ上限（ミリ秒）。無期限に待たない（`SharedOraclePool` と同じ）。
 _POOL_WAIT_TIMEOUT_MS = 30_000
+# 貸し出し中で閉じられなかった共有の pool（次に閉じるときに閉じ直す。#6104）。設定の保存で
+# manager ごと捨てる（`close_oracle_pools`）ため、module に持つ。
+_RETIRED_POOLS: list[Any] = []
+_RETIRED_POOLS_LOCK = threading.Lock()
+
+
+def _close_shared_pools(*pools: Any) -> None:
+    """共有の pool を閉じる（None は飛ばす）。貸し出し中で閉じられなければ残し、次に閉じるときに
+    閉じ直す。
+
+    `force=True` では閉じない（別のスレッドがその接続で SQL を実行中だと python-oracledb が
+    プロセスごと落ちる。#6104）。
+    """
+    with _RETIRED_POOLS_LOCK:
+        targets = [*_RETIRED_POOLS, *(pool for pool in pools if pool is not None)]
+        _RETIRED_POOLS.clear()
+    busy: list[Any] = []
+    for candidate in targets:
+        try:
+            candidate.close()
+        except Exception:  # noqa: BLE001 - 貸し出し中
+            busy.append(candidate)
+    with _RETIRED_POOLS_LOCK:
+        _RETIRED_POOLS.extend(busy)
 
 
 class OraclePoolManager:
@@ -171,10 +195,7 @@ class OraclePoolManager:
 
     def close(self) -> None:
         with self._lock:
-            for pool in (self._data_pool, self._control_pool):
-                if pool is not None:
-                    with suppress(Exception):
-                        pool.close(force=True)
+            _close_shared_pools(self._data_pool, self._control_pool)
             self._data_pool = None
             self._data_pool_identity = None
             self._control_pool = None
@@ -203,9 +224,7 @@ class OraclePoolManager:
                 self._data_pool = None
             else:
                 pool = None
-        if pool is not None:
-            with suppress(Exception):
-                pool.close(force=True)
+        _close_shared_pools(pool)
         logger.warning(
             "oracle_deepsec_data_user_login_failed",
             extra={
@@ -254,8 +273,7 @@ class OraclePoolManager:
                 else:
                     self._control_pool = None
                     self._control_pool_identity = None
-                with suppress(Exception):
-                    current.close(force=True)
+                _close_shared_pools(current)
                 logger.info(
                     "oracle_pool_settings_changed",
                     extra={"pool": "nl2sql-deepsec-data" if data_plane else "nl2sql-control"},

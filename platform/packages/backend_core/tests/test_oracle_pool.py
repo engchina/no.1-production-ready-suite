@@ -113,14 +113,17 @@ def test_busy_pool_is_closed_later_and_on_shutdown() -> None:
         pass
     assert fake.pools[0].closed == []
 
+    # 終了時・DB 設定の保存時も force では閉じない（実行中の接続ごとプロセスが落ちる。#6104）。
     pool.close()
-    assert fake.pools[0].closed == [True]
-    assert fake.pools[1].closed == [True]
+    assert fake.pools[0].closed == []
+    assert fake.pools[1].closed == [False]
 
-    # 閉じた後は次に借りるときに作り直す。
+    # 貸し出しが終われば、次に作るときに閉じる。
+    fake.pools[0].busy = False
     with pool.connection(KWARGS):
         pass
     assert len(fake.pools) == 3
+    assert fake.pools[0].closed == [False]
 
 
 def test_exception_rolls_back_and_releases() -> None:

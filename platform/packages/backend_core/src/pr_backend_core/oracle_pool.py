@@ -196,15 +196,15 @@ class SharedOraclePool:
             raise
 
     def close(self) -> None:
-        """pool を閉じる（終了時・DB の設定の保存時）。次に借りるときに作り直す。"""
+        """pool を閉じる（終了時・DB の設定の保存時）。次に借りるときに作り直す。
+
+        貸し出し中の接続がある pool は閉じずに残し、次に作るときに閉じ直す。`force=True` では
+        閉じない（別のスレッドがその接続で SQL を実行中だと python-oracledb がプロセスごと
+        落ちる。#6104）。
+        """
         with self._lock:
-            pools = [*self._retired, *([self._pool] if self._pool is not None else [])]
-            self._retired = []
-            self._pool = None
-            self._fingerprint = None
-        for pool in pools:
-            with suppress(Exception):
-                pool.close(force=True)
+            self._retire_current_locked()
+            self._close_retired_locked()
 
     def _discard(self, pool: Any, *, reason: str, exc: BaseException) -> None:
         """今の pool が `pool` なら捨てる（別のスレッドが作り直していれば何もしない）。

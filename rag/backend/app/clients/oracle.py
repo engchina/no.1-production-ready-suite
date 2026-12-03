@@ -17258,19 +17258,28 @@ def warm_oracle_pool(settings: Settings | None = None) -> bool:
 
 
 def close_oracle_pool() -> None:
-    """共有 Oracle pool を閉じる。アプリ終了時・DB 設定の保存時に呼び出す。"""
+    """共有 Oracle pool を閉じる。アプリ終了時・DB 設定の保存時に呼び出す。
+
+    貸し出し中の接続がある pool は閉じずに残し、次に呼ばれたときに閉じ直す。`force=True` では
+    閉じない（別のスレッドがその接続で SQL を実行中だと python-oracledb がプロセスごと
+    落ちる。#6104）。
+    """
     global _SHARED_ORACLE_POOL, _SHARED_ORACLE_POOL_KEY
     with _SHARED_ORACLE_POOL_LOCK:
         pools = [*_RETIRED_ORACLE_POOLS]
         _RETIRED_ORACLE_POOLS.clear()
-        pool = _SHARED_ORACLE_POOL
+        if _SHARED_ORACLE_POOL is not None:
+            pools.append(_SHARED_ORACLE_POOL)
         _SHARED_ORACLE_POOL = None
         _SHARED_ORACLE_POOL_KEY = None
-    for retired in pools:
-        with suppress(Exception):
-            retired.close(force=True)
-    if pool is not None:
-        pool.close(force=True)
+    busy: list[OraclePoolProtocol] = []
+    for pool in pools:
+        try:
+            pool.close()
+        except Exception:  # noqa: BLE001 - 貸し出し中。次に呼ばれたときに閉じ直す
+            busy.append(pool)
+    with _SHARED_ORACLE_POOL_LOCK:
+        _RETIRED_ORACLE_POOLS.extend(busy)
 
 
 def _shared_pool_settings_key(settings: Settings) -> str:

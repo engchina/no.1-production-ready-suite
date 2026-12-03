@@ -65,15 +65,29 @@ from app.schemas.search_answer_profile import (
 )
 
 
-def test_close_oracle_pool_force_closes_busy_shared_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    """設定保存時の pool 切り替えは busy connection があっても 500 にしない。"""
-    pool = ForceCloseOnlyPool()
+def test_close_oracle_pool_keeps_busy_shared_pool_without_force(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """設定保存時の pool 切り替えは busy connection があっても 500 にせず、force でも閉じない。
+
+    force で閉じると、その接続で SQL を実行中の別スレッドごとプロセスが落ちる（#6104）。
+    閉じられなかった pool は残し、次に呼ばれたときに閉じ直す。
+    """
+    pool = BusyPool()
     monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", pool)
+    monkeypatch.setattr(oracle_module, "_RETIRED_ORACLE_POOLS", [])
 
     oracle_module.close_oracle_pool()
 
-    assert pool.close_forces == [True]
+    assert pool.close_forces == [False]
     assert oracle_module._SHARED_ORACLE_POOL is None
+    assert [pool] == oracle_module._RETIRED_ORACLE_POOLS
+
+    pool.busy = False
+    oracle_module.close_oracle_pool()
+
+    assert pool.close_forces == [False, False]
+    assert oracle_module._RETIRED_ORACLE_POOLS == []
 
 
 class _RecoveringDb:
@@ -3481,18 +3495,19 @@ class FakeOraclePool:
         self.close_calls += 1
 
 
-class ForceCloseOnlyPool:
-    """busy pool の fake。force=True でしか閉じられない。"""
+class BusyPool:
+    """busy pool の fake。貸し出し中は force=False で閉じられない。"""
 
     def __init__(self) -> None:
         self.close_forces: list[bool] = []
+        self.busy = True
 
     def acquire(self) -> "FakeOracleConnection":
         raise AssertionError("close_oracle_pool は acquire しない")
 
     def close(self, force: bool = False) -> None:
         self.close_forces.append(force)
-        if not force:
+        if self.busy and not force:
             raise RuntimeError(
                 "DPY-1005: connection pool cannot be closed because connections are busy"
             )

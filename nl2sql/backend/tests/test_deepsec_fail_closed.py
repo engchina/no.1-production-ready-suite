@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+import app.clients.oracle_runtime as oracle_runtime
 import app.settings as app_settings
 from app.clients.oracle_runtime import OraclePoolManager
 from app.clients.oracle_statement_executor import OracleStatementExecutor
@@ -669,6 +670,38 @@ def test_control_pool_is_recreated_when_database_settings_change(
     assert [item["dsn"] for item in created] == ["test", "test", "other_high"]
     # DATA USER の pool も、接続先が変わったら作り直す
     assert manager._get_pool(data_plane=True) is not data
+
+
+def test_busy_pool_is_kept_without_force_and_closed_later(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """貸し出し中の pool は force で閉じず残し、次に閉じるときに閉じ直す（#6104）。
+
+    force で閉じると、その接続で SQL を実行中の別スレッドごとプロセスが落ちる。
+    """
+    monkeypatch.setattr(oracle_runtime, "_RETIRED_POOLS", [])
+    forces: list[bool] = []
+
+    class Pool:
+        busy = True
+
+        def close(self, *, force: bool = False) -> None:
+            forces.append(force)
+            if self.busy and not force:
+                raise RuntimeError("DPY-1005: connection pool cannot be closed")
+
+    manager = OraclePoolManager(_settings())
+    pool = Pool()
+    manager._control_pool = pool
+
+    manager.close()
+    assert forces == [False]
+    assert [pool] == oracle_runtime._RETIRED_POOLS
+
+    pool.busy = False
+    OraclePoolManager(_settings()).close()
+    assert forces == [False, False]
+    assert oracle_runtime._RETIRED_POOLS == []
 
 
 def test_deepsec_is_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
