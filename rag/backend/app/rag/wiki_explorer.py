@@ -1,5 +1,6 @@
 """公開済みの Wiki をプロファイルまたは KB の範囲で手動検索し、原文と照合する。"""
 
+import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, TypedDict
@@ -154,12 +155,20 @@ class WikiExplorer:
             ordered = sorted(
                 ordered, key=lambda hit: (-score(hit), hit.vector_rank or depth + 1, hit.id)
             )[offset : offset + limit]
-        memberships = await self.oracle.knowledge_base_ids_by_retrieved_document(
-            list(dict.fromkeys(hit.document_id for hit in ordered)),
-            [kb.id for kb in self.knowledge_bases],
-        )
-        for hit in ordered:
-            hit.knowledge_base_ids = sorted(memberships.get(hit.document_id, set()))
+        if ordered:
+            memberships, summaries = await asyncio.gather(
+                self.oracle.knowledge_base_ids_by_retrieved_document(
+                    list(dict.fromkeys(hit.document_id for hit in ordered)),
+                    [kb.id for kb in self.knowledge_bases],
+                ),
+                self.graph.hit_summaries(ids, [hit.id for hit in ordered]),
+            )
+            for hit in ordered:
+                hit.knowledge_base_ids = sorted(memberships.get(hit.document_id, set()))
+                summary = summaries.get(hit.id)
+                if summary is not None:
+                    hit.excerpt = str(summary.get("excerpt") or "")
+                    hit.relation_count = int(summary.get("relation_count") or 0)
         return WikiSearchHits(items=ordered, total=total, offset=offset)
 
     async def original(self, unit_id: str) -> WikiOriginal:

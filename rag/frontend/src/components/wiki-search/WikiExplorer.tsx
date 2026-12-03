@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, BookOpen, Eraser, Info, List, Maximize, Minimize, Network, PanelRight, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Maximize, Minimize, Network, PanelRight, Search, X } from "lucide-react";
 import type { GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import {
   Button,
@@ -14,6 +14,7 @@ import {
   OffsetPagination,
   Pagination,
   ProcessingIndicator,
+  resolveContentLang,
   RowTitleButton,
   SearchField,
   SideSheet,
@@ -517,9 +518,20 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
                         <span className="shrink-0 text-xs font-medium text-accent-fg">{t("wiki.search.pickedBadge")}</span>
                       )}
                     </span>
+                    {hit.excerpt && (
+                      <span lang={resolveContentLang(undefined, hit.excerpt)} className="line-clamp-2 text-xs font-normal leading-relaxed text-fg-muted">
+                        {hit.excerpt}
+                      </span>
+                    )}
                     <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-fg-muted">
                       <BookOpen size={14} className="shrink-0" aria-hidden />
                       <span className="min-w-0 flex-1 truncate">{row.document_name}</span>
+                      {typeof hit.relation_count === "number" && hit.relation_count > 0 && (
+                        <span className="inline-flex shrink-0 items-center gap-1 tabular-nums text-fg-muted">
+                          <GitFork size={14} aria-hidden />
+                          {t("wiki.search.edgeCount", { count: hit.relation_count })}
+                        </span>
+                      )}
                       {matchLabel && <span className="shrink-0 text-xs text-fg-muted">{matchLabel}</span>}
                     </span>
                     {kbNames.map((id) => (

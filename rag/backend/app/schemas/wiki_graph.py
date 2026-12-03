@@ -88,6 +88,8 @@ class WikiSearchHit(WikiGraphSearchItem):
     knowledge_base_ids: list[str] = Field(default_factory=list)
     vector_rank: int | None = None
     keyword_rank: int | None = None
+    excerpt: str = ""
+    relation_count: int = 0
 
 
 class WikiSearchHits(BaseModel):
