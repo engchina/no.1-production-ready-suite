@@ -139,6 +139,53 @@ class FakeOracle:
                 {"page_id": uid, "unit_id": uid, "document_id": page.unit.document_id}
                 for uid, page in by_id.items()
             ]
+        if any(key.startswith("graph_hit_ex") for key in binds):
+            wanted = {v for k, v in binds.items() if k.startswith("graph_hit_ex")}
+            return [
+                {"unit_id": uid, "excerpt": f"  {page.unit.title}\n\n{page.unit.text}  "}
+                for uid, page in by_id.items()
+                if uid in wanted
+            ]
+        if any(key.startswith("graph_hit_do") for key in binds):
+            out_pages = {v for k, v in binds.items() if k.startswith("graph_hit_do")}
+            in_units = {v for k, v in binds.items() if k.startswith("graph_hit_di")}
+            result = []
+            for page in stored.values():
+                for dep in page.navigation.dependencies:
+                    src, dst = page.unit.unit_id, dep.unit_id
+                    if src == dst:
+                        continue
+                    if src in out_pages:
+                        result.append(
+                            {"direction": "outgoing", "page_id": src, "target_unit_id": dst}
+                        )
+                    if dst in in_units:
+                        result.append(
+                            {"direction": "incoming", "page_id": src, "target_unit_id": dst}
+                        )
+            return result
+        if any(key.startswith("graph_hit_ro") for key in binds):
+            wanted = {v for k, v in binds.items() if k.startswith("graph_hit_ro")}
+            return [
+                {"page_id": source, "target_name": name}
+                for source, name, _, _ in REFERENCES
+                if source in wanted
+            ]
+        if any(key.startswith(("graph_hit_rk", "graph_hit_ra")) for key in binds):
+            keys = {v for k, v in binds.items() if k.startswith("graph_hit_rk")}
+            aliases = [v for k, v in binds.items() if k.startswith("graph_hit_ra")]
+            return [
+                {
+                    "page_id": source,
+                    "target_key": reference_name_key(name),
+                    "target_section": section,
+                }
+                for source, name, section, _ in REFERENCES
+                if (
+                    reference_name_key(name) in keys
+                    or any(str(reference_name_key(name)) in alias for alias in aliases)
+                )
+            ]
         if any(key.startswith("graph_conn_p") for key in binds):
             wanted_pages = {v for k, v in binds.items() if k.startswith("graph_conn_p")}
             # 依存は確かめた案内の ID で引く（相手が範囲にあるかは照合しない。#5966）。
@@ -657,3 +704,19 @@ async def test_explore_routes_serve_document_graph_connections_and_locate() -> N
         assert everything.status_code == 200 and len(everything.json()["data"]["items"]) == 3
         too_many = await client.get(f"/explore/units/{U['a1']}/relations", params={"limit": 501})
         assert too_many.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_hit_summaries_match_relations_total_and_normalize_excerpt() -> None:
+    oracle: Any = FakeOracle()
+    store = WikiGraphStore(oracle)
+    target_units = [U["a1"], U["a2"], U["a3"], U["a4"], U["b1"], U["c1"]]
+    summaries = await store.hit_summaries(KB, target_units)
+    # 範囲外の c1 は含めない。
+    assert set(summaries) == {U["a1"], U["a2"], U["a3"], U["a4"], U["b1"]}
+    for uid, summary in summaries.items():
+        relations = await store.relations(KB, uid, 0, 500, grouped=True)
+        assert summary["relation_count"] == relations["total"]
+        assert "\n" not in summary["excerpt"]
+        assert summary["excerpt"].endswith("合成の原文。")
+    assert await store.hit_summaries(KB, []) == {}

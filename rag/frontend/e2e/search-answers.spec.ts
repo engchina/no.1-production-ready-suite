@@ -92,9 +92,9 @@ test("対象の検索・回答プロファイルは 1 つを選ぶ欄で、検�
 
   const trigger = page.getByRole("button", { name: /検索・回答プロファイル/ });
   await expect(trigger).toContainText("未選択");
-  // 必須はラベルの「必須」のタグで読み上げる（ボタンは aria-required を持てない。#1595）。
+  // 必須はラベルの「必須」のタグで読み上げる（ボタンは aria-required を持てない。#1595。compact は値の後ろに必須を置く。#6115）。
   await expect(trigger).not.toHaveAttribute("aria-required");
-  await expect(trigger).toHaveAccessibleName(/検索・回答プロファイル\s*必須/);
+  await expect(trigger).toHaveAccessibleName(/検索・回答プロファイル.*必須/);
   // 欄の下に説明文（helper）は出さない（#664）。
   await expect(page.getByText("選んだ検索・回答プロファイルが参照するナレッジベースを検索し")).toHaveCount(0);
   // 閉じたボタンに虫眼鏡は無く、値と開閉の印だけ（#1771）。

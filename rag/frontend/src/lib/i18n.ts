@@ -3801,7 +3801,7 @@ export const ja = {
   "search.answerDetails.model.embedding": "Embedding",
   "search.answerDetails.model.rerank": "Rerank",
   "search.generateAnswer.label": "LLM で回答を生成する",
-  "search.generateAnswer.help": "オフでもオンでも、同じ方法（検索・Rerank・親と前後の文脈の読取）で根拠を集めます。オフのときは集めた根拠までを表示し、オンにすると LLM が根拠付きの回答も作ります（時間がかかります）。登録済みQ&A・業務ガイド・根拠の拡張（章節・参照・実体など）は RAG チャットだけで使います。",
+  "search.generateAnswer.help": "オフは検索結果（根拠）まで表示、オンは LLM で根拠付きの回答も生成します（登録済みQ&A・業務ガイド・根拠の拡張は RAG チャット専用）。",
   "search.results": "検索結果",
   "search.results.hint": "チャットと同じ工程（質問の理解・拡張、ハイブリッド検索、Rerank、前後の文脈の展開）で見つけた文書の箇所です。",
   "answerModel.text": "{name}（テキスト）",
@@ -4421,7 +4421,7 @@ export const ja = {
   "evaluation.suite.settingsLink": "設定で既定の基準を変更",
   "evaluation.suite.applied": "評価の基準",
   "evaluation.input.description":
-    "1 行に 1 つの質問を書いた Excel をアップロードします。列は「質問」「期待する根拠」「標準回答」「必須の回答要点」「回答の過程」で、質問だけが必須です。「回答の過程」は担当者の記録用で、評価には使いません。保留・確認を期待する質問は、標準回答に期待する返し方を文で書きます。書き方はテンプレートの「記入の説明」、形式ごとの例は「記入例」のシートにあります。",
+    "1 行に 1 つの質問を書いた Excel をアップロードします（必須列は「質問」のみ）。評価に必要な入力や根拠が不足する指標は「未評価」となり、合格を意味しません。検索・回答プロファイルを選んでからダウンロードすると、参照する文書の一覧（ファイル名・文書 ID）が入ります。",
   "evaluation.knowledgeBaseScope.required": "評価する検索・回答プロファイルを 1 つ選んでください。",
   "evaluation.knowledgeBaseScope.emptySelection": "未選択です。評価するナレッジベースを選んでください。",
   "evaluation.conditions.title": "評価の条件",
@@ -4432,8 +4432,9 @@ export const ja = {
   "evaluation.import.dropzoneReplace": "{name} を選択中。別のファイルをドロップかクリックで置き換えます",
   "evaluation.import.dropzoneHint": ".xlsx・{rows} 行・{size}MB まで",
   "evaluation.import.template": "テンプレートをダウンロード",
+  "evaluation.import.guideSummary": "Excel の列構成と記入ルール",
   "evaluation.import.templateHint":
-    "列は「質問」「期待する根拠」「標準回答」「必須の回答要点」「回答の過程」の 5 つで、質問だけが必須です。「回答の過程」は担当者の記録用で、評価には使いません。標準回答には期待する答えの結論・数値・手順を書きます。「〜を提案できる」のような能力の説明は、回答と照らし合わせられません。保留・確認を期待する質問は、標準回答に期待する返し方を文で書きます（例：資料に記載がないため答えられないと示す）。標準回答が空欄の行は、回答の正確性が未評価になります。評価に必要な入力や根拠が不足する指標は「未評価」となり、合格を意味しません。検索・回答プロファイルを選んでからダウンロードすると、参照する文書の一覧（ファイル名・文書 ID）が入ります。",
+    "列は「質問」「期待する根拠」「標準回答」「必須の回答要点」「回答の過程」の 5 つで、質問だけが必須です。「回答の過程」は担当者の記録用で、評価には使いません。標準回答には期待する答えの結論・数値・手順を書きます（「〜を提案できる」のような能力の説明は照合できません）。保留・確認を期待する質問は、標準回答に期待する返し方を文で書きます（例：資料に記載がないため答えられないと示す）。標準回答が空欄の行は、回答の正確性が未評価になります。詳しい記入例はテンプレートの「記入の説明」「記入例」シートにあります。",
   "evaluation.import.templateDone": "テンプレートをダウンロードしました。",
   "evaluation.import.storedNotice": "検証した Excel は、結果を足してダウンロードするために保存します（見られるのはアップロードした本人だけ）。",
   "evaluation.import.templateError":
