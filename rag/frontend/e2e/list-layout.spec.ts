@@ -274,6 +274,15 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
           // 表示件数（10 / 25 / 50 / 100）はページ送りの左。
           await expect(pagination.getByRole("combobox", { name: "表示件数" }), screen.name).toBeVisible();
           await expectListLayout(page, desktop, screen.filtersMigrated ? screen.toolbar : undefined);
+          if (desktop) {
+            // 絞り込みが 2 行に折り返しても、件数（右の群れ）は 1 行目と同じ高さ帯に留まる（#6122）。
+            const toolbarBox = page.getByTestId(screen.toolbar);
+            const startBox = await toolbarBox.locator("[data-list-toolbar-start]").boundingBox();
+            const endBox = await toolbarBox.locator("[data-list-toolbar-end]").boundingBox();
+            if (startBox && endBox) {
+              expect(Math.abs(endBox.y - startBox.y), `${screen.name} (${width}px)`).toBeLessThanOrEqual(4);
+            }
+          }
         }
         await page.goto("/feedback?period=all&sort=newest&size=25&page=1");
         await expect(page.getByTestId("feedback-filters-toolbar")).toContainText("全 120 件");
