@@ -697,3 +697,28 @@ test("旧取得件数の URL・保存値を無視し、検索・再試行に top
   expect(await page.evaluate(() => sessionStorage.getItem("production-ready-rag.workspace.v1:search.topK"))).toBeNull();
   await expectNoPageOverflow(page);
 });
+
+test("プロファイル選択と回答生成スイッチがコンパクトな 1 行ツールバーにまとまり、ラベルとスイッチが近接する (#6115)", { tag: "@responsive" }, async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  await page.goto("/search");
+  const profileButton = page.locator("#search-search-answer-profile-scope");
+  const control = page.getByTestId("search-generate-answer-control");
+  const toggle = page.getByTestId("search-generate-answer");
+  const label = page.locator("#search-generate-answer-label");
+  await expect(profileButton).toBeVisible();
+  await expect(control).toBeVisible();
+  const [profileBox, controlBox, toggleBox, labelBox] = await Promise.all([
+    profileButton.boundingBox(),
+    control.boundingBox(),
+    toggle.boundingBox(),
+    label.boundingBox(),
+  ]);
+  expect(profileBox && controlBox && toggleBox && labelBox).toBeTruthy();
+  // スイッチとラベルは画面幅によらず近接して並ぶ（跨屏分離しない）。
+  expect(Math.abs(labelBox!.x - (toggleBox!.x + toggleBox!.width))).toBeLessThan(24);
+  if (!phone) {
+    // デスクトップではプロファイル選択と回答生成スイッチが同じ行に並ぶ。
+    expect(Math.abs(profileBox!.y - controlBox!.y)).toBeLessThan(12);
+  }
+  await expectNoPageOverflow(page);
+});

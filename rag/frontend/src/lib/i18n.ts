@@ -3801,7 +3801,7 @@ export const ja = {
   "search.answerDetails.model.embedding": "Embedding",
   "search.answerDetails.model.rerank": "Rerank",
   "search.generateAnswer.label": "LLM で回答を生成する",
-  "search.generateAnswer.help": "オフでもオンでも、同じ方法（検索・Rerank・親と前後の文脈の読取）で根拠を集めます。オフのときは集めた根拠までを表示し、オンにすると LLM が根拠付きの回答も作ります（時間がかかります）。登録済みQ&A・業務ガイド・根拠の拡張（章節・参照・実体など）は RAG チャットだけで使います。",
+  "search.generateAnswer.help": "オフは検索結果（根拠）まで表示、オンは LLM で根拠付きの回答も生成します（登録済みQ&A・業務ガイド・根拠の拡張は RAG チャット専用）。",
   "search.results": "検索結果",
   "search.results.hint": "チャットと同じ工程（質問の理解・拡張、ハイブリッド検索、Rerank、前後の文脈の展開）で見つけた文書の箇所です。",
   "answerModel.text": "{name}（テキスト）",
