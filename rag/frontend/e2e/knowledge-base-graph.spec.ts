@@ -769,6 +769,14 @@ test("関係の詳細の長い名前は欄の幅で折り返し、画面に横�
   expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expectNoPageOverflow(page);
   await shot(page, info, "wiki-node-long-names");
+  if (phone) {
+    // 長い見出しの原文を選んだ狭い画面でも、下端バーの「詳細を開く」ボタンが潰れて切れない（#6123）。
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "詳細" })).toHaveCount(0);
+    const openBtn = page.getByRole("button", { name: "詳細を開く", exact: true });
+    await expect(openBtn).toBeVisible();
+    expect(await openBtn.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
 });
 
 test("狭い画面の詳細のシートは、一覧からノードを開いて押した行が消えた後も、Escape で閉じて開くボタンへフォーカスを戻す (#6066)", { tag: "@responsive" }, async ({ page }, info) => {
