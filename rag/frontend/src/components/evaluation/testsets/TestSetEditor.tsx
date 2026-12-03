@@ -47,7 +47,19 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
     ]} />
     <PageBody wide>
       {loadNotice}
-      <Section><FormGrid columns={1}><TextField width="md" id="testset-draft-name" required label={t("evaluation.testsets.name")} value={draft.name} maxLength={200} disabled={save.isPending} onChange={event => setDraft({ ...draft, name: event.target.value })} /></FormGrid><p className="mt-3 text-sm text-fg-muted">{t("evaluation.testsets.pendingHelp")}</p></Section>
+      <div className="grid gap-2 rounded-lg border border-border bg-surface px-4 py-2.5" data-testid="testset-toolbar">
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <TextField width="md" id="testset-draft-name" required label={t("evaluation.testsets.name")} value={draft.name} maxLength={200} disabled={save.isPending} onChange={event => setDraft({ ...draft, name: event.target.value })} />
+          </div>
+          <div className="flex min-w-0 flex-wrap items-end gap-2">
+            <SearchableMultiSelect width="md" id="testset-batch-picker" label={t("evaluation.testsets.select")} value={checked} disabled={save.isPending} options={draft.items.map((value, i) => ({ value: value.item_id, label: `${i + 1}. ${value.question || t("evaluation.testsets.missingQuestion")}` }))} onValueChange={setChecked} />
+            <Button variant="secondary" icon={Check} disabled={!checked.length || save.isPending} onClick={() => void batch()}>{t("evaluation.testsets.batch")}</Button>
+            <span className="pb-2 text-xs tabular-nums text-fg-muted">{t("evaluation.testsets.selected", { count: checked.length })}</span>
+          </div>
+        </div>
+        <p className="text-xs text-fg-muted">{t("evaluation.testsets.pendingHelp")}</p>
+      </div>
       <div className="testset-mobile-tools"><SearchableSelectField labels={searchableSelectLabels()} width="full" id="testset-item-picker" label={t("evaluation.testsets.itemSelector")} value={selected} onValueChange={choose} options={draft.items.map((value, i) => ({ value: value.item_id, label: `${i + 1}. ${value.question || t("evaluation.testsets.missingQuestion")} · ${t(value.confirmed ? "evaluation.testsets.isConfirmed" : "evaluation.testsets.unconfirmed")}` }))} /><Tabs idPrefix="testset-mobile" ariaLabel={t("evaluation.testsets.itemSelector")} value={tab} onChange={value => { remember(); setTab(value); }} items={[{ id: "edit", label: t("evaluation.testsets.editTab") }, { id: "reference", label: t("evaluation.testsets.referenceTab") }]} /></div>
       <div className="testset-review-workspace" data-testid="testset-editor">
         <aside className="testset-item-nav"><Section title={t("evaluation.testsets.items")}><div className="grid grid-cols-1 gap-3">
@@ -96,7 +108,6 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
           {item ? <Disclosure summary={t("evaluation.testsets.original")}><AnswerPlainText text={[item.original.question, item.original.standard_answer, ...item.original.evidence].join("\n")} /></Disclosure> : null}</div>
         </Section></aside>
       </div>
-      <Section><div className="flex flex-wrap items-center gap-3"><SearchableMultiSelect width="md" id="testset-batch-picker" label={t("evaluation.testsets.select")} value={checked} disabled={save.isPending} options={draft.items.map((value, i) => ({ value: value.item_id, label: `${i + 1}. ${value.question || t("evaluation.testsets.missingQuestion")}` }))} onValueChange={setChecked} /><Button variant="secondary" icon={Check} disabled={!checked.length || save.isPending} onClick={() => void batch()}>{t("evaluation.testsets.batch")}</Button><span className="text-sm text-fg-muted">{t("evaluation.testsets.selected", { count: checked.length })}</span></div></Section>
     </PageBody>
   </>;
 }
