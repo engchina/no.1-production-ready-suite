@@ -10,6 +10,7 @@ import {
   CardTitle,
   DataTable,
   Disclosure,
+  FormGrid,
   ProcessingIndicator,
   Skeleton,
   StatusBadge,
@@ -407,8 +408,8 @@ export function EvaluationClient() {
         }
       />
       <PageBody wide>
-        <TabPanel id="run" value={pageTab} idPrefix={PAGE_TABS_PREFIX} className="grid min-w-0 gap-6">
-        {/* 評価の基準を先に読み、条件を選んで実行する順に、縦に全幅で並べる（#3295。間隔は PageBody の gap）。 */}
+        <TabPanel id="run" value={pageTab} idPrefix={PAGE_TABS_PREFIX} className="grid min-w-0 gap-4">
+        {/* 評価の基準をコンパクトな 1 行帯で示し、条件フォームと過去の評価へすぐ到達できる順にする（#3295・#6114）。 */}
         <SuiteSummary query={settingsQuery} />
         <Card className="min-w-0" data-testid="evaluation-conditions">
           <CardHeader>
@@ -420,43 +421,45 @@ export function EvaluationClient() {
           </CardHeader>
           <CardContent>
             <form
-              className="grid min-w-0 gap-5"
+              className="grid min-w-0 gap-4"
               aria-label={t("evaluation.conditions.title")}
               noValidate
               onSubmit={(event) => void runEvaluation(event)}
             >
-              <div className="min-w-0" data-testid="evaluation-profile">
-                {profilesQuery.isPending ? (
-                  <TimedLoadingState
-                    label={t("searchAnswerProfiles.loading")}
-                    operationKey="evaluation-profiles-load"
-                  >
-                    <SearchAnswerProfileSelectSkeleton />
-                  </TimedLoadingState>
-                ) : <>
-                  {(!profilesQuery.isError || profilesQuery.data) ? <SearchAnswerProfileSelect
-                    id="evaluation-profile"
-                    items={profiles}
-                    value={profileId}
-                    onChange={changeProfile}
-                    disabled={runActive}
-                    error={profileError ?? undefined}
-                  /> : null}
-                  {profilesQuery.isError ? (
-                  // 候補を読み取れなかったことを、候補なしと分けて再試行と一緒に出す（#4222）。
-                  <DataLoadFailure
-                    error={profilesQuery.error}
-                    fallback={t("evaluation.compare.profilesLoadError")}
-                    onRetry={() => void profilesQuery.refetch()}
-                    layout="field"
-                    testId="evaluation-profiles-load-failed"
-                  />
-                  ) : null}
-                </>}
-                <p className="mt-1 text-xs text-fg-muted">{t("evaluation.knowledgeBaseScope.helper")}</p>
-              </div>
+              <FormGrid>
+                <div className="min-w-0" data-testid="evaluation-profile">
+                  {profilesQuery.isPending ? (
+                    <TimedLoadingState
+                      label={t("searchAnswerProfiles.loading")}
+                      operationKey="evaluation-profiles-load"
+                    >
+                      <SearchAnswerProfileSelectSkeleton />
+                    </TimedLoadingState>
+                  ) : <>
+                    {(!profilesQuery.isError || profilesQuery.data) ? <SearchAnswerProfileSelect
+                      id="evaluation-profile"
+                      items={profiles}
+                      value={profileId}
+                      onChange={changeProfile}
+                      disabled={runActive}
+                      error={profileError ?? undefined}
+                    /> : null}
+                    {profilesQuery.isError ? (
+                    // 候補を読み取れなかったことを、候補なしと分けて再試行と一緒に出す（#4222）。
+                    <DataLoadFailure
+                      error={profilesQuery.error}
+                      fallback={t("evaluation.compare.profilesLoadError")}
+                      onRetry={() => void profilesQuery.refetch()}
+                      layout="field"
+                      testId="evaluation-profiles-load-failed"
+                    />
+                    ) : null}
+                  </>}
+                  <p className="mt-1 text-xs text-fg-muted">{t("evaluation.knowledgeBaseScope.helper")}</p>
+                </div>
 
-              <SelectField width="lg" id="evaluation-input-source" label={t("evaluation.testsets.runData")} value={savedTestsetId ? "saved" : "excel"} disabled={runActive} options={[{ value: "excel", label: t("evaluation.testsets.inputExcel") }, { value: "saved", label: t("evaluation.testsets.inputSaved") }]} onValueChange={value => { const next = new URLSearchParams(searchParams); if (value === "excel") next.delete("testset"); else next.set("testset", "choose"); setSearchParams(next); }} />
+                <SelectField width="lg" id="evaluation-input-source" label={t("evaluation.testsets.runData")} value={savedTestsetId ? "saved" : "excel"} disabled={runActive} options={[{ value: "excel", label: t("evaluation.testsets.inputExcel") }, { value: "saved", label: t("evaluation.testsets.inputSaved") }]} onValueChange={value => { const next = new URLSearchParams(searchParams); if (value === "excel") next.delete("testset"); else next.set("testset", "choose"); setSearchParams(next); }} />
+              </FormGrid>
               {savedTestsetId ? <>
                 {testsets.isError ? <DataLoadFailure layout="field" error={testsets.error} fallback={t("evaluation.testsets.loadError")} onRetry={() => void testsets.refetch()} /> : <SearchableSelectField labels={searchableSelectLabels()} width="lg" id="evaluation-testset" label={t("evaluation.testsets.choose")} value={savedTestsetId === "choose" ? "" : savedTestsetId} disabled={runActive || testsets.isPending} options={[{ value: "", label: t("evaluation.testsets.choose") }, ...(testsets.data ?? []).map(value => ({ value: value.draft_id, label: value.name }))]} onValueChange={value => { const next = new URLSearchParams(searchParams); next.set("testset", value); setSearchParams(next); }} />}
                 {selectedSet.data ? <Banner severity="info">{t("evaluation.testsets.runHelp", { confirmed: selectedSet.data.items.filter(value => value.confirmed).length, pending: selectedSet.data.items.filter(value => !value.confirmed).length })}</Banner> : null}
@@ -490,24 +493,25 @@ export function EvaluationClient() {
                 disabled={runActive}
                 testId="evaluation-answer-mode"
               />
-              {models.isError ? <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.testsets.modelLoadError")} onRetry={() => void models.refetch()} /> : <SearchableSelectField labels={searchableSelectLabels()} width="lg" id="evaluation-answer-model" label={t("evaluation.testsets.model")} value={answerModelId} disabled={runActive || models.isPending} options={[{ value: "", label: t("evaluation.testsets.modelDefault") }, ...(models.data ?? []).map(value => ({ value: value.model_id, label: value.display_name }))]} onValueChange={setAnswerModelId} />}
-
-              <CompareOption
-                enabled={compareEnabled}
-                onEnabledChange={(enabled) => {
-                  setCompareEnabled(enabled);
-                  setCompareError(null);
-                }}
-                profileId={compareProfileId}
-                onProfileChange={(id) => {
-                  setCompareProfileId(id);
-                  setCompareError(null);
-                }}
-                query={profilesQuery}
-                baseProfileId={profileId}
-                error={compareError}
-                disabled={runMutation.isPending}
-              />
+              <FormGrid>
+                {models.isError ? <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.testsets.modelLoadError")} onRetry={() => void models.refetch()} /> : <SearchableSelectField labels={searchableSelectLabels()} width="lg" id="evaluation-answer-model" label={t("evaluation.testsets.model")} value={answerModelId} disabled={runActive || models.isPending} options={[{ value: "", label: t("evaluation.testsets.modelDefault") }, ...(models.data ?? []).map(value => ({ value: value.model_id, label: value.display_name }))]} onValueChange={setAnswerModelId} />}
+                <CompareOption
+                  enabled={compareEnabled}
+                  onEnabledChange={(enabled) => {
+                    setCompareEnabled(enabled);
+                    setCompareError(null);
+                  }}
+                  profileId={compareProfileId}
+                  onProfileChange={(id) => {
+                    setCompareProfileId(id);
+                    setCompareError(null);
+                  }}
+                  query={profilesQuery}
+                  baseProfileId={profileId}
+                  error={compareError}
+                  disabled={runMutation.isPending}
+                />
+              </FormGrid>
               <div className="grid min-w-0 gap-3">
                 <div>
                   <Button
@@ -778,47 +782,46 @@ function SuiteSummary({ query }: { query: ReturnType<typeof useEvaluationSetting
   const thresholdEntries = orderedThresholdEntries(status?.thresholds ?? query.data?.thresholds);
   return (
     <Card className="min-w-0" data-testid="evaluation-suite">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ClipboardCheck size={16} className="text-accent-fg" aria-hidden />
-          {t("evaluation.suite.title")}
-        </CardTitle>
-        <CardDescription>{t("evaluation.suite.description")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-2 py-3">
         {query.isPending ? (
           <TimedLoadingState
             label={t("settings.loading")}
             operationKey="evaluation-suite-load"
             testId="evaluation-suite-loading"
           >
-            <Skeleton className="h-5 w-32" aria-hidden="true" />
-            <Skeleton className="h-16 w-full" aria-hidden="true" />
+            <Skeleton className="h-6 w-full" aria-hidden="true" />
           </TimedLoadingState>
         ) : query.isError ? (
-          <Banner severity="warning">
-            {query.error instanceof ApiError ? query.error.message : t("evaluation.error.run")}
-          </Banner>
-        ) : (
-          <>
-            {suite ? (
-              <p className="text-sm font-medium text-fg" data-testid="evaluation-suite-current">
-                {t("evaluation.suite.current", { suite: suiteLabel(suite) })}
-              </p>
-            ) : null}
-            <div
-              data-surface-tint="neutral"
-              className="rounded-md border border-border bg-surface-hover p-3"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Banner severity="warning" className="min-w-0 flex-1">
+              {query.error instanceof ApiError ? query.error.message : t("evaluation.error.run")}
+            </Banner>
+            <Link
+              to={APP_ROUTES.settingsEvaluation}
+              className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-accent-fg hover:underline"
             >
-              <p className="text-xs font-medium text-fg-muted">
-                {t("evaluation.suite.thresholdsPreview")}
-              </p>
+              <Settings2 size={14} aria-hidden />
+              {t("evaluation.suite.settingsLink")}
+            </Link>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h2 className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-fg">
+                <ClipboardCheck size={16} className="text-accent-fg" aria-hidden />
+                {t("evaluation.suite.title")}
+              </h2>
+              {suite ? (
+                <span className="shrink-0 text-sm font-medium text-fg" data-testid="evaluation-suite-current">
+                  {t("evaluation.suite.current", { suite: suiteLabel(suite) })}
+                </span>
+              ) : null}
               {thresholdEntries.length ? (
-                <ul className="mt-2 flex flex-wrap gap-1.5" data-testid="evaluation-suite-thresholds">
+                <ul className="flex flex-wrap items-center gap-1.5" aria-label={t("evaluation.suite.thresholdsPreview")} data-testid="evaluation-suite-thresholds">
                   {thresholdEntries.map(([metric, value]) => (
                     <li
                       key={metric}
-                      className="inline-flex min-h-6 items-center rounded-md bg-surface px-2 text-xs font-medium text-fg ring-1 ring-border"
+                      className="inline-flex min-h-6 items-center rounded-md border border-border bg-surface-sunken px-2 text-xs font-medium text-fg"
                     >
                       {metricLabel(metric)}
                       <span className="tnum ml-1 font-semibold text-accent-fg">
@@ -828,18 +831,18 @@ function SuiteSummary({ query }: { query: ReturnType<typeof useEvaluationSetting
                   ))}
                 </ul>
               ) : (
-                <p className="mt-2 text-sm text-fg">{t("evaluation.suite.noThresholds")}</p>
+                <p className="text-xs text-fg-muted">{t("evaluation.suite.noThresholds")}</p>
               )}
             </div>
-          </>
+            <Link
+              to={APP_ROUTES.settingsEvaluation}
+              className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-accent-fg hover:underline"
+            >
+              <Settings2 size={14} aria-hidden />
+              {t("evaluation.suite.settingsLink")}
+            </Link>
+          </div>
         )}
-        <Link
-          to={APP_ROUTES.settingsEvaluation}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-fg hover:underline"
-        >
-          <Settings2 size={14} aria-hidden />
-          {t("evaluation.suite.settingsLink")}
-        </Link>
       </CardContent>
     </Card>
   );

@@ -75,6 +75,8 @@ function unit(index: number) {
     document_name: file.name,
     path: ["第 1 章"],
     knowledge_base_ids: [kbs[Math.floor(index / UNITS_PER_DOC) % 2].id],
+    excerpt: "合成の原文抜粋 " + String(index + 1) + "。一覧で確認できる要点。",
+    relation_count: index === 0 ? 30 : 0,
   };
 }
 const hitCount = 60;
@@ -935,5 +937,40 @@ test("Wiki 検索はビューに応じて 2 列比を切り替え、前後移動
     const [graphBox, detailBox] = [await canvasOf(page).boundingBox(), await panel.boundingBox()];
     expect(graphBox!.width).toBeGreaterThan(detailBox!.width);
   }
+  await expectNoPageOverflow(page);
+});
+
+test("Wiki 検索結果に抜粋と関係件数を表示し、詳細の関係タブで長い関連対象名を折り返す (#6112)", { tag: "@responsive" }, async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  await data(page);
+  const longLabel = "長い合成の関連対象見出し・複数条件が重なる場合の例外手順と確認事項一覧（詳細仕様テスト）";
+  await page.route(/\/units\/[^/]+\/relations(?:\?.*)?$/, (r) =>
+    r.fulfill({
+      json: ok({
+        items: [{ unit: { ...unit(1), label: longLabel }, direction: "outgoing", scope: "same_document", relation: "exception" }],
+        total: 1,
+        offset: 0,
+        counts: { exception: 1 },
+        preview: [],
+        has_more: false,
+      }),
+    }),
+  );
+  await begin(page);
+  const firstRow = results(page).getByRole("button", { name: /合成の原文 1 / });
+  await expect(firstRow).toContainText("合成の原文抜粋 1。一覧で確認できる要点。");
+  await expect(firstRow.locator("[lang='ja']")).toContainText("合成の原文抜粋 1。");
+  await expect(firstRow).toContainText("関係 30 件");
+  // 関係が 0 件の行には関係件数を出さない。
+  const secondRow = results(page).getByRole("button", { name: /合成の原文 2 / });
+  await expect(secondRow).not.toContainText("関係 0 件");
+  // 詳細の「関係」タブで長い関連対象名が折り返され、ボタンが横にあふれない。
+  await firstRow.click();
+  const panel = detail(page, phone);
+  await panel.getByRole("tab", { name: "関係" }).click();
+  const relButton = panel.getByRole("button", { name: longLabel });
+  await expect(relButton).toBeVisible();
+  const fits = await relButton.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+  expect(fits).toBe(true);
   await expectNoPageOverflow(page);
 });

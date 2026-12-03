@@ -150,11 +150,11 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
           <WikiRelationLabel relation={row.relation} />
         </span>
         {row.unit ? (
-          <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => select(unitNode(row.unit!))}>{row.unit.label}</Button>
+          <Button variant="ghost" size="sm" wrap className="w-full justify-start" onClick={() => select(unitNode(row.unit!))}>{row.unit.label}</Button>
         ) : (
           <p className="text-sm">{[row.target_name, row.target_section].filter(Boolean).join(" · ")} · {outside}</p>
         )}
-        {row.unit && <p className="truncate text-xs text-fg-muted">{row.unit.document_name}</p>}
+        {row.unit && <p title={row.unit.document_name} className="truncate text-xs text-fg-muted">{row.unit.document_name}</p>}
       </li>
     );
   }
