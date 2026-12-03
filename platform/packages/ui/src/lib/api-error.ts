@@ -31,8 +31,8 @@ export interface ApiTransportMessages {
 export const DEFAULT_API_TRANSPORT_MESSAGES: ApiTransportMessages = {
   timeout: (seconds) => `サーバーの応答が ${seconds} 秒以内に返りませんでした。`,
   timeoutUnknownLimit: "サーバーの応答が規定の時間内に返りませんでした。",
-  timeoutAction:
-    "サーバーでは処理が続いている可能性があります。少し待ってから画面を更新して結果を確かめ、反映されていなければもう一度実行してください。",
+  // 1 文にする（サーバーで処理が続いていることがあるため、確かめてから再実行する。#6106）。
+  timeoutAction: "画面を更新して結果を確かめてから、もう一度実行してください。",
   network: "サーバーに接続できませんでした。",
   networkAction: "ネットワークの接続とサーバーの起動状態を確かめてから、もう一度実行してください。",
 };

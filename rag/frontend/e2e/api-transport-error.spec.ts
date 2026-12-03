@@ -56,7 +56,7 @@ test("ナレッジベースの一覧の取得が画面の待ち時間の上限�
 
   const failure = page.getByRole("alert").filter({ hasText: "サーバーの応答が 1 秒以内に返りませんでした。" });
   await expect(failure).toBeVisible(AFTER_RETRIES);
-  await expect(failure).toContainText("少し待ってから画面を更新して結果を確かめ");
+  await expect(failure).toContainText("画面を更新して結果を確かめてから、もう一度実行してください。");
   await expectEnglishOnlyInDetails(failure, "GET /api/knowledge-bases");
   await expect(failure.locator("details")).toContainText("1 秒");
   await expectNoPageOverflow(page);
