@@ -158,6 +158,15 @@ async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links() -> N
     assert original.chunks and await explorer.selected([original.source])
     groups = await graph.relations(explorer.ids, first_a, 0, 1, grouped=True)
     assert len(groups["items"]) == 1 and sum(groups["counts"].values()) == groups["total"]
+    # 検索結果の抜粋と直接関係件数が relations の total と一致することを実 Oracle で確認する。
+    summaries = await graph.hit_summaries(explorer.ids, [first_a, first_b])
+    assert summaries[first_a]["relation_count"] == groups["total"]
+    assert summaries[first_a]["excerpt"]
+    groups_b = await graph.relations(explorer.ids, first_b, 0, 1, grouped=True)
+    assert summaries[first_b]["relation_count"] == groups_b["total"]
+    by_id = {h.id: h for h in hits.items}
+    assert by_id[first_a].relation_count == groups["total"]
+    assert by_id[first_a].excerpt == summaries[first_a]["excerpt"]
     # 文書を KB から外すと図から消え、その文書への参照は開けない参照になる（#5784）。
     await oracle.remove_document_from_knowledge_base(kb.id, b)
     overview = await graph.overview(kb.id)

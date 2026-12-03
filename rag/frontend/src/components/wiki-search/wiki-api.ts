@@ -19,6 +19,8 @@ export type WikiHit = WikiGraphSearchItem & {
   knowledge_base_ids: string[];
   vector_rank: number | null;
   keyword_rank: number | null;
+  excerpt?: string;
+  relation_count?: number;
 };
 export interface SourceRef {
   unit_id: string;

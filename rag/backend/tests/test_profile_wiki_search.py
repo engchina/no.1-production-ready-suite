@@ -81,8 +81,15 @@ async def test_search_uses_selected_channels_and_scoped_memberships(
             catalog=[{"document_id": p.unit.document_id, "title": p.unit.title} for p in pages],
         )
     )
+    summaries = AsyncMock(
+        return_value={
+            U["a1"]: {"excerpt": "合成の抜粋 a1。", "relation_count": 3},
+            U["b1"]: {"excerpt": "合成の抜粋 b1。", "relation_count": 1},
+        }
+    )
     for obj, name, mock in [
         (WikiGraphStore, "search", keyword),
+        (WikiGraphStore, "hit_summaries", summaries),
         (WikiStore, "resolve", resolve),
         (WikiStore, "pages", vector),
         (OciGenAiClient, "embed", embed),
@@ -101,6 +108,12 @@ async def test_search_uses_selected_channels_and_scoped_memberships(
     assert [u.knowledge_base_ids[0] for u in result.items] == (
         ["b", "a"] if method == "keyword" else ["a", "b"]
     )
+    by_id = {u.id: u for u in result.items}
+    assert by_id[U["a1"]].excerpt == "合成の抜粋 a1。"
+    assert by_id[U["a1"]].relation_count == 3
+    assert by_id[U["b1"]].excerpt == "合成の抜粋 b1。"
+    assert by_id[U["b1"]].relation_count == 1
+    summaries.assert_awaited_once_with("a,b", [u.id for u in result.items])
     if method == "keyword":
         embed.assert_not_awaited()
     else:

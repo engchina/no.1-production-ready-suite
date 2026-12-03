@@ -276,6 +276,139 @@ class WikiGraphStore:
 
     # ---- 検索 ----
 
+    async def hit_summaries(self, kb_id: str, unit_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """検索結果 1 ページ分の各単位の原文抜粋と、範囲内の直接関係件数をまとめて返す。"""
+        ids = list(dict.fromkeys(unit_ids))
+        if not ids:
+            return {}
+        scope = await self._scope(kb_id)
+        in_scope = {uid: scope.units[uid] for uid in ids if uid in scope.units}
+        if not in_scope:
+            return {}
+        page_to_unit = {page_id: uid for uid, (page_id, _) in in_scope.items()}
+        page_ids = list(page_to_unit)
+        scoped_unit_ids = list(in_scope)
+        names = scope.names
+
+        excerpt_clause, excerpt_binds = _oracle_in_predicate("p.page_id", "graph_hit_ex", page_ids)
+        dep_out_clause, dep_out_binds = _oracle_in_predicate("page_id", "graph_hit_do", page_ids)
+        dep_in_clause, dep_in_binds = _oracle_in_predicate(
+            "target_unit_id", "graph_hit_di", scoped_unit_ids
+        )
+        ref_out_clause, ref_out_binds = _oracle_in_predicate("page_id", "graph_hit_ro", page_ids)
+
+        target_docs = sorted({doc_id for _, doc_id in in_scope.values()})
+        all_keys = sorted({key for doc_id in target_docs for key in names.keys(doc_id)})
+        all_aliases = sorted({alias for doc_id in target_docs for alias in names.aliases(doc_id)})
+
+        incoming_query: Awaitable[list[dict[str, Any]]] | None = None
+        if all_keys or all_aliases:
+            clauses: list[str] = []
+            extra: dict[str, object] = {}
+            if all_keys:
+                clause, extra = _oracle_in_predicate("r.target_key", "graph_hit_rk", all_keys)
+                clauses.append(clause)
+            for index, alias in enumerate(all_aliases):
+                clauses.append(f"INSTR(:graph_hit_ra{index},r.target_key)>0")
+                extra[f"graph_hit_ra{index}"] = alias
+            incoming_query = self.oracle._fetch_all(
+                f"""SELECT r.target_key,r.target_section,r.page_id
+                FROM rag_wiki_references r
+                WHERE ({" OR ".join(clauses)})""",
+                extra,
+            )
+
+        excerpt_query = self.oracle._fetch_all(
+            f"""SELECT p.unit_id,DBMS_LOB.SUBSTR(c.chunk_text,200,1) AS excerpt
+            FROM rag_wiki_pages p JOIN rag_chunks c ON c.chunk_id=p.source_chunk_id
+            WHERE {excerpt_clause}""",
+            excerpt_binds,
+        )
+        deps_query = self.oracle._fetch_all(
+            f"""SELECT 'outgoing' AS direction,page_id,target_unit_id
+            FROM rag_wiki_graph_deps WHERE {dep_out_clause}
+            UNION ALL
+            SELECT 'incoming' AS direction,page_id,target_unit_id
+            FROM rag_wiki_graph_deps WHERE {dep_in_clause}""",
+            {**dep_out_binds, **dep_in_binds},
+        )
+        ref_out_query = self.oracle._fetch_all(
+            f"""SELECT page_id,target_name FROM rag_wiki_references WHERE {ref_out_clause}""",
+            ref_out_binds,
+        )
+
+        if incoming_query is None:
+            excerpt_rows, dep_rows, ref_out_rows = await asyncio.gather(
+                excerpt_query, deps_query, ref_out_query
+            )
+            incoming_rows: list[dict[str, Any]] = []
+            paths: ReferenceTargets | None = None
+        else:
+            excerpt_rows, dep_rows, ref_out_rows, incoming_rows, paths = await asyncio.gather(
+                excerpt_query,
+                deps_query,
+                ref_out_query,
+                incoming_query,
+                self._reference_targets(scope, target_docs),
+            )
+
+        excerpts: dict[str, str] = {}
+        for row in excerpt_rows:
+            raw = str(row.get("excerpt") or "")
+            excerpts[str(row["unit_id"])] = " ".join(raw.split())
+
+        counts: Counter[str] = Counter()
+        for row in dep_rows:
+            if row["direction"] == "outgoing":
+                src_page = str(row["page_id"])
+                uid = page_to_unit.get(src_page)
+                if uid is None:
+                    continue
+                _, doc_id = in_scope[uid]
+                target = str(row["target_unit_id"])
+                found = scope.units.get(target)
+                if found is not None and found[1] == doc_id and target != uid:
+                    counts[uid] += 1
+            else:
+                uid = str(row["target_unit_id"])
+                if uid not in in_scope:
+                    continue
+                page_id, doc_id = in_scope[uid]
+                src_page = str(row["page_id"])
+                found = scope.pages.get(src_page)
+                if found is not None and found[1] == doc_id and src_page != page_id:
+                    counts[uid] += 1
+
+        for row in ref_out_rows:
+            src_page = str(row["page_id"])
+            uid = page_to_unit.get(src_page)
+            if uid is None:
+                continue
+            _, doc_id = in_scope[uid]
+            docs = names.resolve(str(row["target_name"]), exclude=doc_id)
+            counts[uid] += len(docs) or 1
+
+        if paths is not None and incoming_rows:
+            target_doc_set = set(target_docs)
+            for row in incoming_rows:
+                src_page = str(row["page_id"])
+                src_info = scope.pages.get(src_page)
+                if src_info is None:
+                    continue
+                src_doc = src_info[1]
+                section = str(row.get("target_section") or "")
+                for target_doc in names.resolve_key(str(row["target_key"]), exclude=src_doc):
+                    if target_doc not in target_doc_set:
+                        continue
+                    resolved_page = paths.resolve(target_doc, section)
+                    if resolved_page and resolved_page in page_to_unit:
+                        counts[page_to_unit[resolved_page]] += 1
+
+        return {
+            uid: {"excerpt": excerpts.get(uid, ""), "relation_count": counts[uid]}
+            for uid in in_scope
+        }
+
     async def search(self, kb_id: str, query: str, *, offset: int, limit: int) -> dict[str, Any]:
         """原文単位の見出し・章節・案内の部分一致（文書の名前と文書の順）。"""
         text = unicodedata.normalize("NFKC", query).strip().casefold()
