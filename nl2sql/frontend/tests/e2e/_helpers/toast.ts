@@ -8,7 +8,8 @@ import { expect, type Locator, type Page } from "@playwright/test";
  * - desktop（md 以上）: 画面の右下。右端から 1rem、下端から `--toast-offset-bottom`（8rem）。下端に固定された入力欄
  *   （チャット）がそれより高い画面では、入力欄の上端から 1rem 上（`--toast-clear-bottom`。#2103）。
  * - 375px（md 未満）: 上端のバーに重ねる。上端から 0.5rem、右端から 1rem、左はメニューのボタンの後ろ（1rem + 44px）。
- * desktop のページの末尾は、通知の表示中だけ `PageBody` が通知の領域の高さを空ける（`--toast-reserve-bottom`。#5354・#5388）。
+ * desktop のページの末尾は、通知の表示中、スクロールしきったときに通知の範囲に入る操作があるときだけ、`PageBody` がその操作を
+ * 通知の上に出す高さを空ける（`--toast-reserve-bottom`。#5354・#5388・#6108）。
  * 通知が無いときは 1.5rem のまま（常に空けない）。
  */
 
@@ -120,8 +121,8 @@ function toastReserveVar(page: Page) {
 
 /**
  * 通知の領域に、最も広く高い通知（幅 `--toast-width-max`・本文と補足の 1 件に余裕を見た 6rem）と同じ大きさの箱を出す。
- * md 以上の `<Toaster/>` は通知の領域の実際の高さを測ってページの末尾に場所を空ける（`useToastBottomReserve`）ので、
- * どの画面でも本物の通知と同じ仕組みで確かめられる。戻り値で取り除く。
+ * md 以上の `<Toaster/>` は通知の領域の実際の位置を測り、覆う操作があるときだけページの末尾に場所を空ける
+ * （`useToastBottomReserve`）ので、どの画面でも本物の通知と同じ仕組みで確かめられる。戻り値で取り除く。
  */
 async function showToastProbe(page: Page) {
   const region = page.getByRole("region", { name: "通知", exact: true });
@@ -134,8 +135,8 @@ async function showToastProbe(page: Page) {
     element.append(probe);
   }, { width: TOAST_WIDTH_MAX_REM, height: TOAST_ZONE_HEIGHT_REM });
   // md 以上は `<Toaster/>` が通知の領域を測ってページの末尾に空ける高さを待つ（md 未満は通知が上端なので空けない）。
-  const desktop = await page.evaluate(() => document.documentElement.clientWidth >= 768);
-  if (desktop) await expect.poll(() => toastReserveVar(page), { message: "通知の表示中にページの末尾に空ける高さ" }).not.toBe("");
+  // `<Toaster/>` が通知の領域を測り終えるのを待つ（ResizeObserver は描画の前に届く。覆う操作が無ければ何も空けない。#6108）。
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   return async () => {
     await region.evaluate((element) => element.querySelector(":scope > [data-e2e-toast-probe]")?.remove());
     await expect.poll(() => toastReserveVar(page), { message: "通知を消した後に残るページの末尾の高さ" }).toBe("");
@@ -151,8 +152,9 @@ async function showToastProbe(page: Page) {
  *      できないので画面の下端に来る）・チャットの入力欄と送信と、画面の下半分にある上の 3 種の操作と表の行メニュー
  *      （`RowActionMenu` の起動のボタン `[data-row-action-menu]`。#5354）。画面の上半分へスクロールで動いた操作は、
  *      スクロールを戻せば通知から離れるので対象にしない（375px の通知は上端）。
- *    desktop は通知の表示中だけページの末尾に通知の領域の高さ（`--toast-reserve-bottom`）が空くので、スクロールしきると
- *    通知の範囲の下に内容が来ない（`PageBody`）。通知を出してもページは自動でスクロールしない。
+ *    desktop は通知の表示中、スクロールしきったときに通知の範囲に入る操作があるときだけページの末尾に高さ
+ *    （`--toast-reserve-bottom`）が空くので、スクロールしきると通知の範囲の下に操作が来ない（`PageBody`。#6108）。
+ *    通知を出してもページは自動でスクロールしない。
  * 3. 通知を消すと、余白が 1.5rem に戻る。
  */
 export async function expectMainActionsClearOfToast(page: Page) {

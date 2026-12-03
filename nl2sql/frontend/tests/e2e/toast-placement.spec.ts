@@ -10,9 +10,10 @@ test.use({ baseURL: FIXTURE_BASE_URL });
 // #1728: 通知は画面幅ごとに決まった 1 か所に出し、ページの内容（PageHeader の操作の有無・スクロール）で動かさない。
 // desktop は画面の右下（右端から 1rem、下端から --toast-offset-bottom = 8rem）、375px は上端のバー。
 // 以前（#411）は PageHeader の操作の位置を測ってその左に置いたため、操作の有無で位置が変わった。
-// desktop のページの末尾は、通知の表示中だけ PageBody が通知の領域の高さ（--toast-reserve-bottom。<Toaster/> が測る）を
-// 空けるので、通知を積んでもスクロールしきった「SQL 生成」は通知の上に来て、ポインタが通知に乗って自動の消去が止まって
-// （#351）も押せる（#5354・#5388）。通知が出てもページは自動でスクロールしない。一時停止はそのまま残す。
+// desktop のページの末尾は、通知の表示中、スクロールしきったときに通知の範囲に入る操作があるときだけ PageBody がその操作を
+// 通知の上に出す高さ（--toast-reserve-bottom。<Toaster/> が測る）を空けるので、通知を積んでもスクロールしきった「SQL 生成」は
+// 通知に覆われず、ポインタが通知に乗って自動の消去が止まって（#351）も押せる（#5354・#5388・#6108）。通知が出てもページは
+// 自動でスクロールしない。一時停止はそのまま残す。
 async function openFixture(page: Page, theme: "light" | "dark") {
   await page.route(/\/__toast-placement(\?.*)?$/, (route) => route.fulfill({ contentType: "text/html", body:
     `<html class="${theme === "dark" ? "dark" : ""}" lang="ja"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module">import RefreshRuntime from "/@react-refresh"; RefreshRuntime.injectIntoGlobalHook(window); window.$RefreshReg$ = () => {}; window.$RefreshSig$ = () => type => type; window.__vite_plugin_react_preamble_installed__ = true;</script><script type="module" src="/tests/fixtures/toast-placement.tsx"></script></body></html>` }));
@@ -94,8 +95,11 @@ for (const theme of ["light", "dark"] as const) {
     const generateBox = (await generate.boundingBox())!;
     expect(viewport.height - (generateBox.y + generateBox.height) - (await pageEndToastReserve(generate))).toBeLessThan(120);
     expect(overlaps((await region.boundingBox())!, generateBox)).toBe(false);
-    // desktop は積んだ通知の領域の高さ（1 件分より高い）だけ空いている。
-    if (!mobile) expect(await pageEndToastReserve(generate)).toBeGreaterThan(8 * 14);
+    // 空ける高さは、末尾の主操作を通知の上に出すのに要る分まで（通知の領域の上端から画面の下端までを超えない。#6108）。
+    if (!mobile) {
+      const regionTop = (await region.boundingBox())!.y;
+      expect(await pageEndToastReserve(generate)).toBeLessThanOrEqual(viewport.height - regionTop + 14);
+    }
 
     await expectHitsItself(generate);
     const scrollBeforeToast = await page.locator("main").evaluate((main) => main.scrollTop);
