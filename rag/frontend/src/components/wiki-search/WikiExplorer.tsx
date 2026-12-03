@@ -1,6 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Eraser, Info, List, Maximize, Minimize, Network, PanelRight, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Eraser, Info, List, Maximize, Minimize, Network, PanelRight, Search, X } from "lucide-react";
 import type { GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import {
   Button,
@@ -53,6 +53,8 @@ interface Props {
   onOffset: (offset: number) => void;
   /** 検索のボタンが同じ読み込みで loading のとき（経過の行の回転を止める。buttons.md §8）。 */
   searchButtonBusy?: boolean;
+  /** カード下端に固定表示するフッター（選んだ原文バーなど）。 */
+  footer?: ReactNode;
 }
 
 // 詳細を図の右に並べても図の操作領域を保てる幅。サイドバーを除いた実寸で判定する。
@@ -61,6 +63,13 @@ const SPLIT_MIN_WIDTH = 768;
 /** 選んだ原文を図の節点にする（名前と文書は選んだときに控えたもの。無い値で図の節点の内容を上書きしない）。 */
 function pickNode(pick: WikiPick): WikiGraphNode {
   return { id: pick.id, kind: "unit", label: pick.label ?? pick.location, document_id: pick.documentId ?? "", document_name: pick.name };
+}
+
+function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: number | null | undefined): string | null {
+  if (vectorRank != null && keywordRank != null) return t("wiki.search.matchHybrid");
+  if (vectorRank != null) return t("wiki.search.matchVector");
+  if (keywordRank != null) return t("wiki.search.matchKeyword");
+  return null;
 }
 
 /**
@@ -72,12 +81,13 @@ function pickNode(pick: WikiPick): WikiGraphNode {
  *   `selection_limit`）、「関係図」と「一覧」は選んだ原文とその次の段だけを出す。関係の照会は、図（関係図・一覧）を
  *   開いている間だけ行う（検索結果のタブにいる間は呼ばない。#5966）。
  */
-export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false }: Props) {
+export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer }: Props) {
   const base = ["wiki-explorer", scope] as const;
   const searchMode = Boolean(question.trim());
   const knowledgeBase = scope.kind === "kb";
   const box = useRef<HTMLDivElement>(null);
   const camera = useRef<GraphExplorerHandle>(null);
+  const resultsListRef = useRef<HTMLUListElement>(null);
   const [narrow, setNarrow] = useState(false);
   const wideScreen = useMediaQuery("(min-width: 768px)", false);
   const [view, setView] = useState(searchMode ? "results" : "graph");
@@ -218,7 +228,11 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
    * 上限に達している間は足さない（自動で入れ替えない）。
    */
   const latestPicked = useRef(picked);
+  const latestSelection = useRef(selection);
+  const latestNarrow = useRef(narrow);
   useEffect(() => { latestPicked.current = picked; }, [picked]);
+  useEffect(() => { latestSelection.current = selection; }, [selection]);
+  useEffect(() => { latestNarrow.current = narrow; }, [narrow]);
   function togglePick(row: WikiGraphNode) {
     if (!toggle) return;
     const chosen = picks?.find((item) => item.id === row.id);
@@ -231,7 +245,14 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
       .then(
         (original) => {
           setPickFailure((old) => (old?.id === row.id ? null : old));
-          if (!latestPicked.current.has(row.id)) toggle(sourcePick(original));
+          if (!latestPicked.current.has(row.id)) {
+            toggle(sourcePick(original));
+            if (!latestNarrow.current && latestSelection.current.length === 0) {
+              setInspected(row);
+              choose([row.id], row);
+              setInspector(true);
+            }
+          }
         },
         (error: unknown) => setPickFailure({ id: row.id, error, retry: () => togglePick(row) }),
       )
@@ -266,6 +287,16 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
     : graph.pending ? t("wiki.graph.expanding") : undefined;
   const title = searchMode ? t("wiki.search.results") : t("wiki.graph.browseTitle");
   const showInspector = !narrow && inspector;
+  const navItems = useMemo(
+    () => (view === "results" ? hitRows : view === "list" ? listPaging.pageItems.map((row) => row.node) : []),
+    [hitRows, listPaging.pageItems, view],
+  );
+  const navIndex = node ? navItems.findIndex((item) => item.id === node.id) : -1;
+  function moveNav(delta: number) {
+    const next = navItems[navIndex + delta];
+    if (next) pick(next);
+  }
+  const outsideGraph = Boolean(searchMode && view !== "results" && node && node.kind === "unit" && !nodes.has(node.id));
 
   const detail = selectedEdge ? (
     <RelationInspector edge={selectedEdge} nodes={nodes} onPick={pick} />
@@ -286,6 +317,7 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
       picks={picks}
       toggle={toggle}
       selectionLimit={selectionLimit}
+      outsideGraph={outsideGraph}
     />
   ) : selectedNodes.length > 1 ? (
     <SelectionSummary nodes={selectedNodes} onPick={pick} />
@@ -425,6 +457,7 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
   );
 
   // 「検索結果」（Wiki 検索だけ）: サーバー側のページングの結果の一覧。行のチェックボックスで原文を選び、行を押すと詳細を開く。
+  const showKbMeta = kbs.length > 1;
   const resultsPanel = hits.isPending ? (
     <ListSkeleton rows={{ base: 6, md: 8 }} />
   ) : hits.isError && !hits.data ? (
@@ -432,7 +465,7 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
   ) : !hitRows.length ? (
     <EmptyState title={t("search.noResults")} />
   ) : (
-    <div className={`grid gap-2 ${staleContentClass(hits.isPlaceholderData)}`} aria-busy={hits.isFetching || undefined}>
+    <div className={`wiki-explorer-results-panel grid gap-2 ${staleContentClass(hits.isPlaceholderData)}`} aria-busy={hits.isFetching || undefined}>
       <ListCount total={hits.data.total} />
       {/* 押せない理由は常に出す（吹き出しに隠さない。messaging.md §3.8）。上限に達しても自動で入れ替えない。 */}
       {toggle && selectionFull && (
@@ -442,13 +475,16 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
         </p>
       )}
       {pickFailure && <DataLoadFailure error={pickFailure.error} fallback={t("wiki.graph.sourceError")} onRetry={pickFailure.retry} retrying={picking.includes(pickFailure.id)} />}
-      <ListScrollRegion label={t("wiki.search.resultsList")} testId="wiki-result-list">
-        <ul className="divide-y divide-border">
+      <ListScrollRegion label={t("wiki.search.resultsList")} testId="wiki-result-list" className="wiki-explorer-results-scroll">
+        <ul ref={resultsListRef} className="divide-y divide-border">
           {hitRows.map((row, index) => {
             const hit = hits.data.items[index];
             const active = selection.includes(row.id);
-            const checked = picked.has(row.id) || picking.includes(row.id);
+            const isPicked = picked.has(row.id);
+            const checked = isPicked || picking.includes(row.id);
             const blocked = !checked && selectionFull;
+            const matchLabel = hitMatchLabel(hit.vector_rank, hit.keyword_rank);
+            const kbNames = showKbMeta || hit.knowledge_base_ids.length > 1 ? hit.knowledge_base_ids : [];
             return (
               <li key={row.id} data-surface-tint={active ? "accent" : undefined}
                 className={`flex min-w-0 items-stretch border-l-2 ${active ? "border-l-accent-fg bg-accent-muted" : "border-l-transparent hover:bg-surface-hover"}`}>
@@ -461,17 +497,32 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
                   </label>
                 )}
                 <button type="button" aria-pressed={active}
-                  className={`grid min-w-0 flex-1 gap-0.5 py-2 pr-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring ${toggle ? "" : "pl-3"}`} onClick={() => pick(row)}>
+                  className={`grid min-w-0 flex-1 gap-0.5 py-2 pr-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring ${toggle ? "" : "pl-3"}`}
+                  onClick={() => pick(row)}
+                  onKeyDown={(event) => {
+                    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+                    if (!step) return;
+                    const buttons = resultsListRef.current?.querySelectorAll<HTMLButtonElement>("button");
+                    const next = buttons?.[index + step];
+                    if (next) {
+                      event.preventDefault();
+                      next.focus();
+                    }
+                  }}>
                   <span className="grid min-w-0 gap-0.5">
-                    <span className="flex min-w-0 gap-2">
-                      <span className="text-xs tabular-nums text-fg-muted">{offset + index + 1}</span>
-                      <strong className="min-w-0 text-sm [overflow-wrap:anywhere]">{row.label}</strong>
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span className="shrink-0 text-xs tabular-nums text-fg-muted">{offset + index + 1}</span>
+                      <strong className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{row.label}</strong>
+                      {isPicked && (
+                        <span className="shrink-0 text-xs font-medium text-accent-fg">{t("wiki.search.pickedBadge")}</span>
+                      )}
                     </span>
-                    <span className="flex min-w-0 items-center gap-1 text-xs font-normal text-fg-muted">
+                    <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-fg-muted">
                       <BookOpen size={14} className="shrink-0" aria-hidden />
-                      <span className="min-w-0 truncate">{row.document_name}</span>
+                      <span className="min-w-0 flex-1 truncate">{row.document_name}</span>
+                      {matchLabel && <span className="shrink-0 text-xs text-fg-muted">{matchLabel}</span>}
                     </span>
-                    {hit.knowledge_base_ids.map((id) => (
+                    {kbNames.map((id) => (
                       <span key={id} className="min-w-0 truncate text-xs font-normal text-fg-muted">{kbs.find((k) => k.id === id)?.name ?? id}</span>
                     ))}
                   </span>
@@ -489,16 +540,16 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
 
   return (
     <Card>
-      <div ref={box} className={`flex min-w-0 flex-col bg-surface ${full ? "h-full overflow-auto" : ""}`}>
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 pt-2">
+      <div ref={box} className={`wiki-explorer-shell flex min-w-0 flex-col bg-surface ${full ? "h-full overflow-auto" : ""}`}>
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 pt-2">
           <h2 className="font-semibold">{title}</h2>
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             <Tabs idPrefix="wiki-view" ariaLabel={title} value={view} onChange={setView}
               // Wiki 検索は一覧から始めるので、「検索結果」を先頭に置く（最初に開くタブ = 先頭。選ぶ → 図を見るの順）。
               items={[
-                ...(searchMode ? [{ id: "results", label: t("wiki.search.hits"), icon: Search }] : []),
-                { id: "graph", label: t("wiki.search.graph"), icon: Network },
-                { id: "list", label: t("wiki.search.list"), icon: List },
+                ...(searchMode ? [{ id: "results", label: t("wiki.search.hits"), icon: Search, count: hits.data?.total }] : []),
+                { id: "graph", label: t("wiki.search.graph"), icon: Network, count: searchMode ? (picks?.length ?? 0) : (nodes.size || undefined) },
+                { id: "list", label: t("wiki.search.list"), icon: List, count: searchMode ? rows.length : (rows.length || undefined) },
               ]} />
             {!narrow && !inspector && (
               <Button variant="ghost" size="sm" iconOnly icon={PanelRight} aria-label={t("wiki.search.openDetail")} onClick={() => setInspector(true)} />
@@ -509,22 +560,36 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
           </div>
         </header>
         {workingLabel && !(narrow && sheet) && (
-          <div className="px-3 pt-3">
+          <div className="shrink-0 px-3 pt-3">
             <ProcessingIndicator active label={workingLabel} testId="wiki-wait-results" reserveSlowLine={false}
               activityIcon={searchButtonBusy && mainQuery.isFetching ? "none" : "spinner"} />
           </div>
         )}
-        <div className={`grid min-w-0 gap-3 p-3 ${showInspector ? "lg:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)]" : ""}`}>
-          <div className="min-w-0">
-            {searchMode && <TabPanel id="results" value={view} idPrefix="wiki-view">{resultsPanel}</TabPanel>}
+        <div
+          className="wiki-explorer-split"
+          data-view={view}
+          data-inspector={showInspector ? "open" : "closed"}
+          data-mode={knowledgeBase ? "embedded" : "standalone"}
+          data-full={full ? "true" : undefined}
+        >
+          <div className="wiki-explorer-main p-3">
+            {searchMode && <TabPanel id="results" value={view} idPrefix="wiki-view" className="wiki-explorer-results-tabpanel">{resultsPanel}</TabPanel>}
             <TabPanel id="graph" value={view} idPrefix="wiki-view">{graphPanel}</TabPanel>
             <TabPanel id="list" value={view} idPrefix="wiki-view">{listPanel}</TabPanel>
           </div>
           {showInspector && (
-            <aside aria-label={t("wiki.search.detail")} className="flex min-h-0 min-w-0 flex-col rounded-md border border-border max-lg:max-h-[40rem] lg:max-h-[46rem]">
-              <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-1">
+            <aside aria-label={t("wiki.search.detail")} className="wiki-explorer-detail bg-surface">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
                 <strong className="text-sm font-semibold">{t("wiki.search.detail")}</strong>
-                <Button iconOnly icon={X} size="sm" variant="ghost" aria-label={t("wiki.search.closeDetail")} onClick={() => setInspector(false)} />
+                <div className="flex items-center gap-0.5">
+                  {navItems.length > 1 && navIndex >= 0 && (
+                    <>
+                      <Button iconOnly icon={ArrowUp} size="sm" variant="ghost" aria-label={t("wiki.search.previousItem")} disabled={navIndex <= 0} onClick={() => moveNav(-1)} />
+                      <Button iconOnly icon={ArrowDown} size="sm" variant="ghost" aria-label={t("wiki.search.nextItem")} disabled={navIndex >= navItems.length - 1} onClick={() => moveNav(1)} />
+                    </>
+                  )}
+                  <Button iconOnly icon={X} size="sm" variant="ghost" aria-label={t("wiki.search.closeDetail")} onClick={() => setInspector(false)} />
+                </div>
               </div>
               {detail}
             </aside>
@@ -532,9 +597,14 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
         </div>
         {/* シートを開いている間も描いたままにする（消すと、閉じたときにフォーカスを戻す先の「詳細を開く」が無い。#6066）。 */}
         {narrow && (node || selectedEdge || selectedNodes.length > 1) && (
-          <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2">
             <span className="min-w-0 truncate text-sm">{node ? node.label : selectedEdge ? t("wiki.graph.selectedEdge") : t("wiki.graph.multiSelected", { count: selectedNodes.length })}</span>
             <Button size="sm" variant="secondary" icon={Search} onClick={() => setSheet(true)}>{t("wiki.graph.openDetail")}</Button>
+          </div>
+        )}
+        {footer && (
+          <div className="shrink-0 border-t border-border bg-surface px-3 py-2.5">
+            {footer}
           </div>
         )}
         {narrow && (

@@ -263,7 +263,7 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await begin(page);
   // 検索の後は「検索結果」のタブ（先頭）を開く。サーバー側のページングの結果（全件数・順位・ナレッジベースの名前）。
   const tabs = page.getByRole("tablist", { name: "検索結果と関係" }).getByRole("tab");
-  await expect(tabs).toHaveText(["検索結果", "関係図", "一覧"]);
+  await expect(tabs).toHaveText([/^検索結果\s*60$/, /^関係図\s*0$/, /^一覧\s*0$/]);
   await expect(page.getByRole("tab", { name: "検索結果" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("全 60 件")).toBeVisible();
   const list = results(page);
@@ -897,4 +897,43 @@ test("関係の読み込みの表示が消えて図が上へ動いた後も、�
   // 見えている位置のクリックは、そのノードを選ぶ。
   await page.mouse.click(frame.x + moved.x, frame.y + moved.y);
   await expect.poll(async () => (await nodeAt(settled.id)).selected).toBe(true);
+});
+
+test("Wiki 検索はビューに応じて 2 列比を切り替え、前後移動・図外案内・単一 KB 時の重複省略が効く (#6110)", { tag: "@responsive" }, async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  await data(page);
+  // 単一 KB のプロファイルを模擬して、検索条件の KB 欄と一覧行の KB 名が省略されることを確かめる。
+  await page.route(/\/api\/wiki-search\/profiles\/[^/]+\/scope(?:\?.*)?$/, (r) =>
+    r.fulfill({ json: ok({ knowledge_bases: [kbs[0]], selection_limit: 10 }) }),
+  );
+  await begin(page);
+  await expect(page.locator("#wiki-search-kb")).toHaveCount(0);
+  await expect(results(page)).not.toContainText("ナレッジベース A");
+
+  // 1 件目を開き、詳細の前後移動ボタンで 2 件目へ移れる（desktop）。原文は ExcerptContent で lang が付く。
+  await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
+  const panel = detail(page, phone);
+  await expect(panel.getByText("照合済みの合成原文 1。")).toBeVisible();
+  await expect(panel.locator("p[lang='ja']").first()).toContainText("照合済みの合成原文 1。");
+  if (!phone) {
+    const [listBox, detailBox] = [await results(page).boundingBox(), await panel.boundingBox()];
+    expect(detailBox!.width).toBeGreaterThan(listBox!.width);
+    await panel.getByRole("button", { name: "次の項目", exact: true }).click();
+    await expect(panel.getByText("照合済みの合成原文 2。")).toBeVisible();
+    await panel.getByRole("button", { name: "前の項目", exact: true }).click();
+    await expect(panel.getByText("照合済みの合成原文 1。")).toBeVisible();
+  } else {
+    await panel.getByRole("button", { name: "詳細を閉じる" }).click();
+  }
+
+  // 1 件目を選ばず 2 件目だけ選んで関係図へ移ると、図に含まれない 1 件目の詳細に図外案内が出て、図側が主幅になる。
+  await rowCheckbox(page, 2).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  if (phone) await page.getByRole("button", { name: "詳細を開く", exact: true }).click();
+  await expect(detail(page, phone).getByTestId("wiki-outside-graph-notice")).toBeVisible();
+  if (!phone) {
+    const [graphBox, detailBox] = [await canvasOf(page).boundingBox(), await panel.boundingBox()];
+    expect(graphBox!.width).toBeGreaterThan(detailBox!.width);
+  }
+  await expectNoPageOverflow(page);
 });

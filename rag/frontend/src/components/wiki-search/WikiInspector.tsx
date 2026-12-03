@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, BookOpen, Focus, GitFork, Minus, Plus } from "lucide-react";
-import { Banner, Button, ListScrollRegion, OffsetPagination, Skeleton, TabPanel, Tabs, useMediaQuery } from "@production-ready/ui";
+import { ArrowLeft, ArrowRight, BookOpen, Focus, GitFork, Info, Minus, Plus } from "lucide-react";
+import { Banner, Button, ExcerptContent, ListScrollRegion, OffsetPagination, Skeleton, TabPanel, Tabs, useMediaQuery } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
 import { type WikiGraphRelation, type WikiGraphRelationItem } from "@/lib/api";
 import { WikiRelationLabel, wikiRelationText } from "@/components/knowledge-bases/wiki-graph-labels";
@@ -83,10 +83,12 @@ interface Props {
   toggle?: (pick: WikiPick) => void;
   /** 一度に選べる原文の上限（backend の `selection_limit`）。 */
   selectionLimit: number;
+  /** 図（関係図・一覧）を開いている間に、図に含まれない検索結果の原文を表示しているか。 */
+  outsideGraph?: boolean;
 }
 
 /** 選んだノードの詳細。単位は原文・関係・案内、文書と章節は構成、「さらに展開」は残りの件数。 */
-export function WikiInspector({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit }: Props) {
+export function WikiInspector({ scope, node, remaining, expanded, focus, select, expand, collapse, picks, toggle, selectionLimit, outsideGraph = false }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)", false);
   const idPrefix = mobile ? "wiki-sheet-tabs" : "wiki-detail-tabs";
   const unit = node.kind === "unit";
@@ -158,21 +160,33 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
   }
 
   const detailTabs = unit
-    ? [{ id: "source", label: t("wiki.graph.source") }, { id: "relations", label: t("wiki.graph.relation") }, { id: "guide", label: t("wiki.search.guide") }]
+    ? [
+        { id: "source", label: t("wiki.graph.source") },
+        { id: "relations", label: t("wiki.graph.relation"), count: relations.data?.total },
+        { id: "guide", label: t("wiki.search.guide") },
+      ]
     : [{ id: "children", label: t("wiki.search.children") }];
   const loading = (rows: number) => <div className="grid gap-2" aria-hidden>{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col [overflow-wrap:anywhere]" data-testid="wiki-node-detail">
-      <div className="space-y-1 p-3">
-        <p className="text-xs text-fg-muted">{t(`wiki.graph.kind.${node.kind}`)}</p>
-        <h3 className="text-base font-semibold">{node.label}</h3>
-        <p className="text-xs text-fg-muted">
+      <div className="shrink-0 space-y-1 px-3 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
+          <span className="font-medium">{t(`wiki.graph.kind.${node.kind}`)}</span>
+          {node.references ? <span>· {t("wiki.graph.references", { count: node.references })}</span> : null}
+        </div>
+        <h3 className="text-base font-semibold leading-snug">{node.label}</h3>
+        <p className="text-xs leading-relaxed text-fg-muted">
           {[node.document_name, ...(original.data?.path ?? node.path ?? [])].filter((v, i, all) => v && (i === 0 || v !== all[i - 1])).join(" › ")}
         </p>
-        {node.references ? <p className="text-xs text-fg-muted">{t("wiki.graph.references", { count: node.references })}</p> : null}
       </div>
-      <Tabs items={detailTabs} idPrefix={idPrefix} value={tab} onChange={setTab} ariaLabel={t("wiki.search.detail")} />
+      <Tabs items={detailTabs} idPrefix={idPrefix} value={tab} onChange={setTab} ariaLabel={t("wiki.search.detail")} className="shrink-0 px-3" />
       <div className="relative min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3">
+        {outsideGraph && (
+          <p role="status" data-testid="wiki-outside-graph-notice" className="flex items-start gap-1.5 rounded-md border border-border bg-surface-sunken px-2.5 py-2 text-xs leading-relaxed text-fg-muted">
+            <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+            <span>{t("wiki.search.outsideGraphNotice")}</span>
+          </p>
+        )}
         {unit && (
           <TabPanel id="source" value={tab} idPrefix={idPrefix}>
             {original.isPending ? loading(3) : original.isError ? (
@@ -181,11 +195,13 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
               <div className="space-y-3">
                 {original.data.chunks.slice(0, more ? undefined : 1).map((chunk) => (
                   <div key={chunk.chunk_id}>
-                    <p className="mb-1 flex items-start gap-1 text-xs text-fg-muted">
-                      <BookOpen size={14} className="shrink-0" aria-hidden />
+                    <p className="mb-1.5 flex items-start gap-1 text-xs text-fg-muted">
+                      <BookOpen size={14} className="mt-0.5 shrink-0" aria-hidden />
                       <span className="min-w-0">{original.data.document_name} · {sourceLocation(chunk, original.data.label)}</span>
                     </p>
-                    <blockquote className="whitespace-pre-wrap break-words border-l-2 border-accent-fg bg-surface-sunken p-3 text-sm">{chunk.text}</blockquote>
+                    <div className="wiki-source-prose rounded-md border-l-2 border-accent-fg bg-surface-sunken p-3 text-sm">
+                      <ExcerptContent text={chunk.text} className="leading-relaxed" />
+                    </div>
                   </div>
                 ))}
                 {original.data.chunks.length > 1 && (
@@ -263,14 +279,14 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
         {unit && (
           <TabPanel id="guide" value={tab} idPrefix={idPrefix}>
             {original.data && (
-              <div className="space-y-3">
+              <div className="wiki-source-prose space-y-3">
                 <Banner severity="info">{t("wiki.graph.generatedNotice")}</Banner>
-                <p className="text-sm">{original.data.context}</p>
+                <p className="text-sm leading-relaxed">{original.data.context}</p>
                 {([["wiki.graph.possibleQuestions", original.data.possible_questions], ["wiki.graph.unresolved", original.data.unresolved]] as const).map(([key, list]) =>
                   list.length > 0 && (
-                    <section key={key}>
-                      <h4 className="font-semibold">{t(key)}</h4>
-                      <ul className="list-disc pl-5">{list.map((s) => <li key={s}>{s}</li>)}</ul>
+                    <section key={key} className="space-y-1">
+                      <h4 className="text-sm font-semibold">{t(key)}</h4>
+                      <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">{list.map((s) => <li key={s}>{s}</li>)}</ul>
                     </section>
                   ))}
               </div>
