@@ -3530,8 +3530,8 @@ def test_data_user_login_failure_fails_fast_without_retrying_login(
         pass
     assert str(first.value) == expected_message
     assert "DeepSecret" not in str(first.value)
-    # 失敗した pool は捨てる（次は新しい pool で試す）。
-    assert fake_oracledb.pools[0].closed_force_values == [True]
+    # 失敗した pool は捨てる（次は新しい pool で試す）。共有の pool は force で閉じない（#6104）。
+    assert fake_oracledb.pools[0].closed_force_values == [False]
     assert manager._data_pool is None
 
     # 期間内の要求は、接続を試さずにすぐ同じ文で失敗する（ログインの失敗の回数を増やさない）。
