@@ -33,7 +33,12 @@ function pageBodyReserve(body: HTMLElement, zone: DOMRect, gap: number): number 
   const resting = pageBodyRestingBottomInset(body);
   // 今書いている余白の分を除いた、本文の高さ。
   const extra = Math.max(0, (Number.parseFloat(getComputedStyle(body).paddingBottom) || 0) - resting);
-  const contentHeight = scroller.scrollHeight - extra;
+  let contentHeight = scroller.scrollHeight - extra;
+  if (scroller.scrollHeight <= scroller.clientHeight) {
+    // 本文が画面より低いと scrollHeight は clientHeight で止まるので、本文の下の空きを差し引く（#6126）。
+    const innerBottom = scroller.getBoundingClientRect().top + scroller.clientTop + scroller.clientHeight;
+    contentHeight -= Math.max(0, innerBottom - body.getBoundingClientRect().bottom);
+  }
   // スクロールしきったとき、操作が今の位置から上へ動く量。
   const shift = Math.max(0, contentHeight - scroller.clientHeight) - scroller.scrollTop;
   let need = 0;
