@@ -1373,6 +1373,14 @@ END;
             ),
         )
     )
+    # 実行履歴の種類に Wiki 検索を足す（#6128）。CHECK 制約の値を足すだけでデータは変えない。
+    sections.append(
+        OracleSchemaSection(
+            name="20261204_6128_run_history_wiki_surface",
+            table_name="rag_run_history",
+            sql=run_history_wiki_surface_migration_sql(),
+        )
+    )
     return sections
 
 
@@ -2315,8 +2323,12 @@ def run_history_migration_sql() -> str:
     """実行履歴の表（rag_run_history）と索引を無ければ作る（#1890）。
 
     表と索引を足すだけでデータは変えない。DDL は正本（``oracle_run_history_schema_sql``）から作る。
+    種類の値は作ったときの 2 つに固定する（適用済みの checksum を変えない。Wiki 検索は #6128 の
+    ``run_history_wiki_surface_migration_sql`` が足す）。
     """
-    return _create_missing_objects_sql(oracle_run_history_schema_sql(), "実行履歴")
+    return _create_missing_objects_sql(
+        oracle_run_history_schema_sql(surfaces=("search", "chat")), "実行履歴"
+    )
 
 
 def run_history_conversation_index_migration_sql() -> str:
@@ -2331,6 +2343,29 @@ def run_history_conversation_index_migration_sql() -> str:
         if "_conversation_idx" in statement
     ]
     return _create_missing_objects_sql("\n".join(f"{item};" for item in statements), "実行履歴")
+
+
+def run_history_wiki_surface_migration_sql() -> str:
+    """実行履歴の種類（surface）の CHECK 制約に Wiki 検索（'wiki'）を足して作り直す（#6128）。
+
+    値を足すだけで、行は変えない。適用済みの checksum を変えないよう、値はここに固定で書く
+    （正本 ``RUN_SURFACES`` を後で変えるときは別の migration を足す）。
+    """
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY'
+      AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_CK';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history DROP CONSTRAINT rag_run_history_surface_ck';
+    END IF;
+    EXECUTE IMMEDIATE
+        'ALTER TABLE rag_run_history ADD CONSTRAINT rag_run_history_surface_ck '
+        || 'CHECK (surface IN (''search'', ''chat'', ''wiki''))';
+END;
+/"""
 
 
 def message_clarification_migration_sql() -> str:

@@ -52,7 +52,7 @@
     },
     {
       "name": "run_history",
-      "sha256": "6cde03cddd47ebb759ebc00fa3a108d7969fd4c950f1f7131d7779407334c674",
+      "sha256": "dfa98fba460c04a21b500dfa216aa251f7ab05135cda1de9ab253dbab6b54e39",
       "statement_count": 4,
       "table_name": "rag_run_history"
     },
@@ -273,7 +273,7 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "a33adbe44ad7261f0c56f88aaddea5db6e8cccbd1e50970272eb06d46785a2fc",
+  "sha256": "87c5974ea7da2106b76a04600f7582e47ce6e4bd32e457cb1e68efe8f5221522",
   "statement_count": 164,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {

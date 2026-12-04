@@ -1,4 +1,4 @@
-"""実行履歴（チャット・RAG 検索の 1 回の実行。#1890）の Oracle の保存。
+"""実行履歴（チャット・RAG 検索・Wiki 検索の 1 回の実行。#1890・#6128）の Oracle の保存。
 
 1 回の実行（trace_id）を `rag_run_history` に 1 行で残す。回答を作った実行の回答・引用・診断は
 回答の記録（`rag_answer_records`）を正本にし、ここには一覧と絞り込みに使う要約（状態・回答の対応・
@@ -50,7 +50,8 @@ RUN_HISTORY_TABLE = "rag_run_history"
 logger = logging.getLogger(__name__)
 # 会話の表（実行の会話の持ち主を引く。#1954）。
 CONVERSATION_TABLE = "rag_conversations"
-RUN_SURFACES = ("search", "chat")
+# wiki = Wiki 検索の検索ボタンの 1 回（#6128）。
+RUN_SURFACES = ("search", "chat", "wiki")
 RUN_STATUSES = ("success", "blocked", "error")
 RUN_VERIFICATIONS = ("verified", "partial", "unverified")
 # 一覧に出す質問の文字数（全文は詳細で読む）。
@@ -59,7 +60,9 @@ QUESTION_PREVIEW_CHARS = 300
 RUN_FEEDBACK_LIMIT = 20
 
 
-def oracle_run_history_schema_sql(table_name: str = RUN_HISTORY_TABLE) -> str:
+def oracle_run_history_schema_sql(
+    table_name: str = RUN_HISTORY_TABLE, surfaces: Sequence[str] = RUN_SURFACES
+) -> str:
     """実行履歴の表の DDL（#1890）。
 
     `question` は安全チェックの後（機微情報をマスクした後）の質問。安全チェックで止めた質問は
@@ -67,7 +70,7 @@ def oracle_run_history_schema_sql(table_name: str = RUN_HISTORY_TABLE) -> str:
     表示名を引く）、`user_id_hash` は見え方の判定に使う。`conversation_id` の索引は、会話の持ち主に
     見せる条件（持ち主の会話の実行。#1954）に使う。
     """
-    surfaces = ", ".join(f"'{item}'" for item in RUN_SURFACES)
+    surface_values = ", ".join(f"'{item}'" for item in surfaces)
     statuses = ", ".join(f"'{item}'" for item in RUN_STATUSES)
     verifications = ", ".join(f"'{item}'" for item in RUN_VERIFICATIONS)
     return f"""
@@ -95,7 +98,7 @@ CREATE TABLE {table_name} (
     stages_json               JSON,
     citations_json            JSON,
     created_at                TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT {table_name}_surface_ck CHECK (surface IN ({surfaces})),
+    CONSTRAINT {table_name}_surface_ck CHECK (surface IN ({surface_values})),
     CONSTRAINT {table_name}_status_ck CHECK (status IN ({statuses})),
     CONSTRAINT {table_name}_verification_ck
         CHECK (verification IS NULL OR verification IN ({verifications}))

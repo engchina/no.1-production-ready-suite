@@ -56,6 +56,12 @@ interface Props {
   searchButtonBusy?: boolean;
   /** カード下端に固定表示するフッター（選んだ原文バーなど）。 */
   footer?: ReactNode;
+  /**
+   * 次の検索の読み出しを実行履歴に残すか（検索ボタンの 1 回だけ true を返す。#6128）。残した実行の id は
+   * `onRecorded` に渡す。ページ送り・図内検索の読み出しでは呼ばない・残さない。
+   */
+  takeRecord?: () => boolean;
+  onRecorded?: (runId: string) => void;
 }
 
 // 詳細を図の右に並べても図の操作領域を保てる幅。サイドバーを除いた実寸で判定する。
@@ -82,7 +88,7 @@ function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: numbe
  *   `selection_limit`）、「関係図」と「一覧」は選んだ原文とその次の段だけを出す。関係の照会は、図（関係図・一覧）を
  *   開いている間だけ行う（検索結果のタブにいる間は呼ばない。#5966）。
  */
-export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer }: Props) {
+export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded }: Props) {
   const base = ["wiki-explorer", scope] as const;
   const searchMode = Boolean(question.trim());
   const knowledgeBase = scope.kind === "kb";
@@ -132,7 +138,13 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
 
   const hits = useQuery({
     queryKey: [...base, "search", question, method, offset, pageSize],
-    queryFn: ({ signal }) => wikiApi.hits(scope, question, method, offset, pageSize, signal),
+    queryFn: async ({ signal }) => {
+      const record = takeRecord?.() ?? false;
+      // 記録する読み出しは取り消さない（直後に表示件数などで key が変わっても、記録した実行の id を受け取る）。
+      const data = await wikiApi.hits(scope, question, method, offset, pageSize, record ? undefined : signal, record);
+      if (record && data.run_id) onRecorded?.(data.run_id);
+      return data;
+    },
     placeholderData: keepPreviousData,
     enabled: searchMode,
     retry: false,

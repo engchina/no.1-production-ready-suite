@@ -53,7 +53,7 @@ function sinceAgeMs(since: string | null | undefined) {
 interface RunRow {
   answer_diagnostics?: unknown;
   run_id: string;
-  surface: "search" | "chat";
+  surface: "search" | "chat" | "wiki";
   search_answer_profile_id: string | null;
   search_answer_profile_name: string | null;
   question: string | null;
@@ -85,6 +85,9 @@ interface RunRow {
   withheld_evidence_count?: number;
   /** 詳細だけの項目（RAG 検索の件数と絞り込み。「RAG 検索で開く」が画面に戻す。#3309）。 */
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
+  /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
+  wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
+  wiki_run_id?: string | null;
   /** 詳細だけの項目（回答の本文。既定は 1 文）。 */
   answer?: string | null;
   /** 詳細だけの項目（モデルの呼び出しの回数と利用量。記録の無い実行は null。#3419）。 */
@@ -896,6 +899,65 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
 
     await page.goto("/history/run-missing");
     await expect(page.getByText("実行が見つかりません。")).toBeVisible();
+  });
+
+  test("Wiki 検索: 種類で絞れ、詳細に範囲・件数・上位の原文を出し、Wiki の原文からのチャットは元の Wiki 検索へ移れる（Issue 6128）", async ({ page }, testInfo) => {
+    await mockLocalAuth(page);
+    const hits = Array.from({ length: 10 }, (_, index) => ({
+      document_id: `doc-${index}`,
+      chunk_id: String(index).padStart(64, "0"),
+      file_name: `合成の文書 ${index + 1}.md`,
+      text: `合成の原文 ${index + 1}`,
+      score: 0,
+      metadata: {},
+    }));
+    const { listRequests } = await mockRuns(page, [
+      run(1, { wiki_run_id: "run-wiki" }),
+      run(2),
+      run(3, {
+        run_id: "run-wiki",
+        surface: "wiki",
+        question: "合成の質問 W",
+        answer_generated: false,
+        answer_outcome: null,
+        confidence: null,
+        needs_human_review: null,
+        conversation_id: null,
+        message_id: null,
+        citation_count: hits.length,
+        citations: hits,
+        wiki_search: { knowledge_bases: [{ id: "kb-a", name: "ナレッジベース A" }], total: 17 },
+      }),
+    ]);
+
+    await page.goto("/history");
+    await expect(page.getByTestId("run-history")).toContainText("合成の質問 W");
+    await chooseFilter(page, "種類", "Wiki 検索");
+    expect(listRequests().at(-1)?.get("surface")).toBe("wiki");
+    await expect(page.getByTestId("run-history").getByRole("link")).toHaveCount(1);
+    await expect(page.getByTestId("run-history").getByRole("link")).toContainText("合成の質問 W");
+    await expectNoPageOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath("wiki-run-list.png"), fullPage: true });
+
+    // Wiki で選んだ原文からのチャットの詳細から、元の Wiki 検索の実行へ移る（一方向）。
+    await page.goto("/history/run-1");
+    await page.getByTestId("run-history-open-wiki-run").click();
+    await expect(page).toHaveURL(/\/history\/run-wiki$/);
+    const summary = page.getByTestId("run-history-summary");
+    await expect(summary.locator('[data-run-fact="kind"] dd')).toHaveText("Wiki 検索");
+    await expect(summary.locator('[data-run-fact="wikiKnowledgeBases"] dd')).toHaveText("ナレッジベース A");
+    await expect(summary.locator('[data-run-fact="wikiTotal"] dd')).toHaveText("17");
+    await expect(summary.locator('[data-run-fact="citations"]')).toHaveCount(0);
+    const table = page.getByTestId("run-history-wiki-hits");
+    await expect(table.locator('tbody tr[data-row-kind="data"]')).toHaveCount(10);
+    await expect(table).toContainText("合成の原文 1");
+    await expect(table).toContainText("合成の文書 1.md");
+    // Wiki 検索の詳細には元の検索・会話・RAG 検索への導線を出さない。
+    await expect(page.getByTestId("run-history-open-wiki-run")).toHaveCount(0);
+    await expect(page.getByTestId("run-history-open-chat")).toHaveCount(0);
+    await expect(page.getByTestId("run-history-open-search")).toHaveCount(0);
+    await expectNoPageOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath("wiki-run-detail.png"), fullPage: true });
   });
 
   test.describe("詳細: 記録された失敗の原因と未記録を区別し、生の例外本文を表示しない", () => {

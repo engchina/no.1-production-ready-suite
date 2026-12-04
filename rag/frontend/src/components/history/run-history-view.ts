@@ -92,12 +92,12 @@ export function runStatusLabels(): Partial<RunStatusLabels> {
   };
 }
 
-/** 種類の絞り込みの値（すべて / チャット / RAG 検索）。 */
-export const RUN_SURFACE_FILTERS = ["all", "chat", "search"] as const;
+/** 種類の絞り込みの値（すべて / チャット / RAG 検索 / Wiki 検索。#6128）。 */
+export const RUN_SURFACE_FILTERS = ["all", "chat", "search", "wiki"] as const;
 export type RunSurfaceFilter = (typeof RUN_SURFACE_FILTERS)[number];
 
 export function runSurfaceLabel(surface: RunSurface): string {
-  return surface === "chat" ? t("history.surface.chat") : t("history.surface.search");
+  return t(`history.surface.${surface}`);
 }
 
 /**

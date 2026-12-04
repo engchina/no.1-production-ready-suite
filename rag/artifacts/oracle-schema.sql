@@ -293,7 +293,7 @@ CREATE TABLE rag_run_history (
     stages_json               JSON,
     citations_json            JSON,
     created_at                TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT rag_run_history_surface_ck CHECK (surface IN ('search', 'chat')),
+    CONSTRAINT rag_run_history_surface_ck CHECK (surface IN ('search', 'chat', 'wiki')),
     CONSTRAINT rag_run_history_status_ck CHECK (status IN ('success', 'blocked', 'error')),
     CONSTRAINT rag_run_history_verification_ck
         CHECK (verification IS NULL OR verification IN ('verified', 'partial', 'unverified'))

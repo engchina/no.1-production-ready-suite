@@ -10,9 +10,10 @@ from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, Field
 
 from app.schemas.common import JsonValue
+from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk, StorageFailure
 
-RunSurface = Literal["search", "chat"]
+RunSurface = Literal["search", "chat", "wiki"]
 RunStatus = Literal["success", "blocked", "error"]
 
 
@@ -77,6 +78,15 @@ class RunSearchConditions(BaseModel):
     filters: dict[str, str] = Field(default_factory=dict)
 
 
+class RunWikiSearch(BaseModel):
+    """Wiki 検索の実行の範囲と件数（#6128）。"""
+
+    # 検索した KB の範囲（実行のときの名前）。
+    knowledge_bases: list[KnowledgeBaseRef] = Field(default_factory=list)
+    # 該当した原文の数（記録した原文は上位の一部だけ）。
+    total: int | None = None
+
+
 class RunDetail(RunSummary):
     """実行の詳細（質問の全文・回答・根拠・回答の診断・処理の段・フィードバック）。"""
 
@@ -104,6 +114,10 @@ class RunDetail(RunSummary):
     feedback: list[RunFeedback] = Field(default_factory=list)
     # RAG 検索の実行の条件（#3309）。チャットの実行と、この機能より前の記録は None。
     search_conditions: RunSearchConditions | None = None
+    # Wiki 検索の実行の範囲と件数（#6128）。ほかの実行は None。
+    wiki_search: RunWikiSearch | None = None
+    # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。
+    wiki_run_id: str | None = None
     # モデルの呼び出しの回数と利用量（#3419）。この機能より前の記録・trace の始まる前に失敗した
     # 実行は None（画面は「未計測」）。LLM を呼ばなかった実行は requests=0 の実測。
     usage: RunModelUsage | None = None

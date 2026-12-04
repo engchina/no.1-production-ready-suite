@@ -1,4 +1,4 @@
-"""実行履歴 API（チャット・RAG 検索の実行の一覧と詳細。#1890）。
+"""実行履歴 API（チャット・RAG 検索・Wiki 検索の実行の一覧と詳細。#1890・#6128）。
 
 見え方は #1889・#1954 の規則（system_admin は全員の実行。それ以外は、自分が実行した実行と、自分の
 会話で他の人〔system_admin〕が実行した実行）。一覧・件数・詳細は Oracle の SQL の条件で同じ範囲に
@@ -39,7 +39,9 @@ from app.schemas.history import (
     RunStatus,
     RunSummary,
     RunSurface,
+    RunWikiSearch,
 )
+from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 from app.security.user_names import display_names_by_user_hash, user_display_names
 
@@ -158,6 +160,10 @@ async def get_run(run_id: str) -> ApiResponse[RunDetail]:
             _search_conditions(stages.get("conditions")) if row.get("surface") == "search" else None
         ),
         "usage": parse_run_usage(stages.get("usage")),
+        "wiki_search": (
+            _wiki_search(stages.get("conditions")) if row.get("surface") == "wiki" else None
+        ),
+        "wiki_run_id": _text_or_none(stages.get("wiki_run_id")),
     }
     # 詳細は利用量の全体を読むので、一覧の 2 つの値もそこから決める（概要と食い違わせない）。
     detail["total_tokens"], detail["usage_measurement"] = run_usage_summary_fields(detail["usage"])
@@ -253,6 +259,21 @@ def _search_conditions(value: object) -> RunSearchConditions | None:
             for key, item in (filters.items() if isinstance(filters, dict) else ())
             if isinstance(item, str) and item
         },
+    )
+
+
+def _wiki_search(value: object) -> RunWikiSearch:
+    """記録の Wiki 検索の範囲と件数（#6128）。無い・壊れた値は空にする。"""
+    conditions = value if isinstance(value, dict) else {}
+    kbs = conditions.get("knowledge_bases")
+    total = conditions.get("total")
+    return RunWikiSearch(
+        knowledge_bases=[
+            KnowledgeBaseRef.model_validate(item)
+            for item in (kbs if isinstance(kbs, list) else [])
+            if isinstance(item, dict) and item.get("id")
+        ],
+        total=total if isinstance(total, int) and not isinstance(total, bool) else None,
     )
 
 
