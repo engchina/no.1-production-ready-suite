@@ -78,6 +78,9 @@ export const WIKI_RELATIONS_LIMIT = 500;
 export const WIKI_CONNECTIONS_LIMIT = 200;
 /** 選んだ原文（とその文書の先頭の chunk）だけを根拠にする（only。既定）か、通常の検索の結果に足す（mix）か（#5981）。 */
 export type WikiSourceMode = "only" | "mix";
+/** チャットの「Wiki 検索に戻る」で戻ったことを示す遷移の state（選んだ原文を戻す。#6132）。 */
+export const WIKI_RETURN_STATE = "wikiReturn";
+
 export interface WikiDraft {
   knowledgeBaseId?: string;
   profileId: string;
