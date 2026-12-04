@@ -348,9 +348,17 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await page.getByRole("button", { name: "チャットで質問" }).click();
   await expect(page.locator("#chat-composer")).toHaveValue("資料の確認方法");
   await expect(selectedList(page).getByRole("listitem")).toHaveCount(3);
+  // 「Wiki 検索に戻る」は選んだ原文を戻すが、検索は送り直さない（「検索」を押すと選んだ状態で結果を出す。#6132）。
+  const searchCalls = () => control.calls.filter((u) => u.pathname.endsWith("/search")).length;
+  const beforeReturn = searchCalls();
   await page.getByRole("button", { name: "Wiki 検索に戻る" }).click();
   await expect(page.locator("#wiki-question")).toHaveValue("資料の確認方法");
   await expect(page.getByTestId("selected-sources-count")).toHaveText("3 / 10 件");
+  await expect(page.getByRole("heading", { name: "検索結果と関係" })).toHaveCount(0);
+  expect(searchCalls()).toBe(beforeReturn);
+  await shot(page, info, "return-from-chat");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(results(page).getByRole("checkbox", { checked: true }).first()).toBeVisible();
   // 「すべて外す」で選択を空にすると、選んだ原文の欄が消え、図は案内に戻る。
   await page.getByRole("button", { name: "すべて外す" }).click();
   await expect(page.getByTestId("wiki-selected")).toHaveCount(0);
@@ -392,11 +400,10 @@ test("上限に達すると、選んでいない行のチェックボックス�
   await expect(list.getByRole("checkbox", { disabled: true })).toHaveCount(0);
   await rowCheckbox(page, 4).check();
   await expect(page.getByTestId("selected-sources-count")).toHaveText("3 / 3 件");
-  // 保存済みの選択が上限を超えていたら、先頭から上限までにする。
-  control.limit = 2;
+  // 再読込では選択を戻さない（入力だけを戻す。#6132）。上限を超えた保存の切り詰めはナレッジベース詳細の図で確かめる。
   await page.reload();
-  await expect(page.getByTestId("selected-sources-count")).toHaveText("2 / 2 件");
-  await expect(selectedList(page).getByRole("listitem")).toHaveCount(2);
+  await expect(page.locator("#wiki-question")).toHaveValue("資料の確認方法");
+  await expect(page.getByTestId("wiki-selected")).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
 
@@ -1020,5 +1027,36 @@ test("同じ 2 点の間の種類の違う関係は 1 本の線にまとめ、�
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(3);
   await expect.poll(() => graphCount(canvas, "edges")).toBe(2);
   await shot(page, info, "merged-edges");
+  await expectNoPageOverflow(page);
+});
+
+test("Wiki 検索に戻ると入力（質問・プロファイル・ナレッジベースの範囲）だけを戻し、検索は送り直さない (#6132)", { tag: "@responsive" }, async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  const control = await data(page);
+  await begin(page);
+  // ナレッジベースの範囲はプロファイルの欄のすぐ右（同じ行）に置く。
+  const profileBox = await page.getByRole("button", { name: /検索・回答プロファイル/ }).boundingBox();
+  const kbBox = await page.locator("#wiki-search-kb").boundingBox();
+  if (!phone) expect(kbBox!.x - (profileBox!.x + profileBox!.width)).toBeLessThan(40);
+  await shot(page, info, "restore-before");
+  await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
+  await detail(page, phone).getByRole("button", { name: "質問に追加" }).click();
+  if (phone) await detail(page, phone).getByRole("button", { name: "詳細を閉じる" }).click();
+  await expect(page.getByTestId("wiki-selected")).toBeVisible();
+  const searches = () => control.calls.filter((u) => u.pathname.endsWith("/search")).length;
+  const before = searches();
+  await page.goto("/history");
+  await page.goto("/wiki-search");
+  await expect(page.locator("#wiki-question")).toHaveValue("資料の確認方法");
+  await expect(page.getByRole("button", { name: /検索・回答プロファイル/ })).toContainText(profiles[0].name);
+  // 結果・選んだ原文は初期化し、「検索」を押すまで検索しない。
+  await expect(page.getByText("検索結果と関係")).toHaveCount(0);
+  await expect(page.getByTestId("wiki-selected")).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(searches()).toBe(before);
+  await shot(page, info, "restore-after");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "検索結果と関係" })).toBeVisible();
+  expect(searches()).toBeGreaterThan(before);
   await expectNoPageOverflow(page);
 });

@@ -53,7 +53,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, type FileScopeActions } from "@/components/feedback/file-scope";
 import { ExcludedSources, MessageText, RadioOptionGroup, SelectedSources, fileScopeLabel } from "@production-ready/ui";
-import { isWikiDraft, wikiSelectionLimit, type WikiDraft, type WikiSourceMode } from "@/components/wiki-search/wiki-api";
+import { isWikiDraft, WIKI_RETURN_STATE, wikiSelectionLimit, type WikiDraft, type WikiSourceMode } from "@/components/wiki-search/wiki-api";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations } from "@/components/search/CitationList";
 import { answerNoticeItems } from "@/components/search/AnswerDetailsPanel";
@@ -1888,7 +1888,7 @@ export function ChatClient() {
                         focusAfterLast={() => composerRef.current?.focus()}
                         onRemove={(id) => setWikiDraft(previous => previous && ({...previous, items:previous.items.filter(item=>item.id!==id)}))}
                         // 狭い画面では戻る操作をタグの下の行へ回す（タグの欄を全幅に使い、名前を切らない）。
-                        action={<div className="flex justify-end max-sm:w-full"><Button variant="ghost" size="sm" onClick={() => navigate(wikiDraft?.knowledgeBaseId ? APP_ROUTES.knowledgeBases + "/" + encodeURIComponent(wikiDraft.knowledgeBaseId) + "#wiki-graph" : APP_ROUTES.wikiSearch)}>{t(wikiDraft?.knowledgeBaseId ? "wiki.search.returnToKnowledgeBase" : "wiki.search.return")}</Button></div>} />
+                        action={<div className="flex justify-end max-sm:w-full"><Button variant="ghost" size="sm" onClick={() => navigate(wikiDraft?.knowledgeBaseId ? APP_ROUTES.knowledgeBases + "/" + encodeURIComponent(wikiDraft.knowledgeBaseId) + "#wiki-graph" : APP_ROUTES.wikiSearch, { state: { [WIKI_RETURN_STATE]: true } })}>{t(wikiDraft?.knowledgeBaseId ? "wiki.search.returnToKnowledgeBase" : "wiki.search.return")}</Button></div>} />
                       <RadioOptionGroup<WikiSourceMode>
                         id="chat-wiki-source-mode"
                         legend={t("wiki.search.sourceMode")}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { MessagesSquare, Search, X } from "lucide-react";
 import {
   Button,
@@ -33,6 +33,7 @@ import { request } from "@/lib/api";
 import { WikiExplorer } from "./WikiExplorer";
 import {
   isWikiDraft,
+  WIKI_RETURN_STATE,
   wikiApi,
   wikiSelectionLimit,
   type WikiDraft,
@@ -79,6 +80,10 @@ function isSearch(value: unknown): value is SearchState {
     typeof value.root === "string"
   );
 }
+/** 保存して戻す Wiki 検索の入力（結果に付く値は持たない。#6132）。 */
+function inputsOnly(state: SearchState): SearchState {
+  return { ...initial, profileId: state.profileId, kb: state.kb, query: state.query };
+}
 export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string }) {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -86,7 +91,18 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
   const manual = !knowledgeBaseId;
   const canChat =
     auth.hasPermission(MENU_PERMISSIONS.chat) && auth.hasPermission(MENU_PERMISSIONS.wikiSearch);
-  const [state, setState] = useState(() => readWorkspace("wiki.search", initial, isSearch, knowledgeBaseId));
+  const location = useLocation();
+  // Wiki 検索は RAG 検索と同じく、戻ったときは入力（質問・プロファイル・ナレッジベースの範囲）だけを戻し、
+  // 検索は送り直さない（結果・選んだ原文・チャットへ渡す選択は初期化。#6132）。ナレッジベース詳細は全部を戻す。
+  // チャットの「Wiki 検索に戻る」で戻ったときだけ、チャットへ渡した原文の選択を戻す（選び直すための操作）。
+  const [state, setState] = useState(() => {
+    const saved = readWorkspace("wiki.search", initial, isSearch, knowledgeBaseId);
+    if (!manual) return saved;
+    const inputs = inputsOnly(saved);
+    const returned = (location.state as Record<string, unknown> | null)?.[WIKI_RETURN_STATE] === true;
+    const draft = returned ? readWorkspace<WikiDraft | null>("chat.wikiSources", null, (v): v is WikiDraft | null => v === null || isWikiDraft(v)) : null;
+    return draft && !draft.knowledgeBaseId && draft.profileId === inputs.profileId ? { ...inputs, items: draft.items } : inputs;
+  });
   const [run, setRun] = useState(0);
   // 検索ボタンの 1 回だけを実行履歴に残す（Wiki 検索の画面だけ。#6128）。ページ送り・図の操作・再読込では残さない。
   const recordNext = useRef(false);
@@ -132,8 +148,8 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
     ? profileId
     : (kbProfiles.find((p) => p.id === profileId)?.id ?? (kbProfiles.length === 1 ? kbProfiles[0].id : ""));
   useEffect(() => {
-    writeWorkspace("wiki.search", { ...state, items }, knowledgeBaseId);
-  }, [state, items, knowledgeBaseId]);
+    writeWorkspace("wiki.search", manual ? inputsOnly(state) : { ...state, items }, knowledgeBaseId);
+  }, [state, items, knowledgeBaseId, manual]);
   useEffect(() => {
     // 検索を実行したときだけ、画面下に隠れた経過時間または結果の見出しへ移動する。
     const region = resultsRef.current;
@@ -251,7 +267,8 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
     <div className="space-y-3">
       {manual && (
         <div className="flex flex-wrap items-center gap-2">
-          <div className="min-w-0 flex-1 basis-60">
+          {/* ナレッジベースの範囲はプロファイルを狭める条件なので、プロファイルの欄のすぐ右に置く（#6132）。 */}
+          <div className="min-w-0 flex-1 basis-60 sm:max-w-[var(--searchable-field-max-width)]">
             {profiles.isPending ? (
               <SearchAnswerProfileSelectSkeleton compact />
             ) : profiles.isError ? (
@@ -374,7 +391,11 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
         </div>
       ) : (
         manual && !profiles.isPending && !profiles.isError && !scopePending && !available.isError && (
-          <EmptyState title={t(profileId ? "wiki.search.start" : "searchAnswerProfileSelect.placeholder")} />
+          <>
+            <EmptyState title={t(profileId ? "wiki.search.start" : "searchAnswerProfileSelect.placeholder")} />
+            {/* チャットから戻ったときの選択は、検索する前でも見て外したりチャットへ渡したりできる（#6132）。 */}
+            {selectedFooter && <Card><CardContent className="pt-3">{selectedFooter}</CardContent></Card>}
+          </>
         )
       )}
     </section>
