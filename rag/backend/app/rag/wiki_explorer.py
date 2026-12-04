@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, TypedDict
+from typing import TypedDict
 
 from fastapi import HTTPException
 
@@ -20,8 +20,6 @@ from app.rag.wiki_models import WikiPage
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 from app.schemas.wiki_graph import WikiOriginal, WikiSearchHit, WikiSearchHits, WikiSourceRef
-
-Method = Literal["hybrid", "vector", "keyword"]
 
 
 @dataclass(frozen=True)
@@ -94,52 +92,40 @@ class WikiExplorer:
     def graph(self) -> WikiGraphStore:
         return WikiGraphStore(self.oracle)
 
-    async def search(
-        self, question: str, method: Method, offset: int, limit: int
-    ) -> WikiSearchHits:
+    async def search(self, question: str, offset: int, limit: int) -> WikiSearchHits:
+        """意味（ベクトル）とキーワードの順位を融合する（検索方法は選ばせない。#6127）。"""
         ids = self.ids
         hits: dict[str, WikiSearchHit] = {}
         depth = self.settings.rag_retrieval_query_limit
-        total = 0
-        if method != "vector":
-            keywords = await self.graph.search(
-                ids,
-                question,
-                offset=offset if method == "keyword" else 0,
-                limit=limit if method == "keyword" else depth,
+        keywords = await self.graph.search(ids, question, offset=0, limit=depth)
+        for rank, item in enumerate(keywords["items"], 1):
+            hits[item["id"]] = WikiSearchHit(**item, keyword_rank=rank)
+        store = WikiStore(self.oracle)
+        scope = await store.resolve({"knowledge_base_id": ids}, require_build_enabled=False)
+        if scope.sources:
+            vector = (
+                await OciGenAiClient(self.settings).embed([question], input_type="SEARCH_QUERY")
+            )[0]
+            pages = await store.pages(
+                scope,
+                query_vector=vector,
+                min_similarity=self.settings.rag_min_similarity,
+                limit=depth,
             )
-            total = keywords["total"]
-            for rank, item in enumerate(
-                keywords["items"], 1 + (offset if method == "keyword" else 0)
-            ):
-                hits[item["id"]] = WikiSearchHit(**item, keyword_rank=rank)
-        if method != "keyword":
-            store = WikiStore(self.oracle)
-            scope = await store.resolve({"knowledge_base_id": ids}, require_build_enabled=False)
-            if scope.sources:
-                vector = (
-                    await OciGenAiClient(self.settings).embed([question], input_type="SEARCH_QUERY")
-                )[0]
-                pages = await store.pages(
-                    scope,
-                    query_vector=vector,
-                    min_similarity=self.settings.rag_min_similarity,
-                    limit=depth,
+            names = {row["document_id"]: row["title"] for row in scope.catalog}
+            for rank, page in enumerate(pages, 1):
+                unit = page.unit
+                hit = hits.setdefault(
+                    unit.unit_id,
+                    WikiSearchHit(
+                        id=unit.unit_id,
+                        label=unit.title,
+                        document_id=unit.document_id,
+                        document_name=names[unit.document_id],
+                    ),
                 )
-                names = {row["document_id"]: row["title"] for row in scope.catalog}
-                for rank, page in enumerate(pages, 1):
-                    unit = page.unit
-                    hit = hits.setdefault(
-                        unit.unit_id,
-                        WikiSearchHit(
-                            id=unit.unit_id,
-                            label=unit.title,
-                            document_id=unit.document_id,
-                            document_name=names[unit.document_id],
-                        ),
-                    )
-                    hit.vector_rank = rank
-            total = len(hits)
+                hit.vector_rank = rank
+        total = len(hits)
         weights = self.settings.rag_rrf_method_ratio
         k = self.settings.rag_rrf_k
 
@@ -150,11 +136,9 @@ class WikiExplorer:
                 if rank is not None
             )
 
-        ordered = list(hits.values())
-        if method != "keyword":
-            ordered = sorted(
-                ordered, key=lambda hit: (-score(hit), hit.vector_rank or depth + 1, hit.id)
-            )[offset : offset + limit]
+        ordered = sorted(
+            hits.values(), key=lambda hit: (-score(hit), hit.vector_rank or depth + 1, hit.id)
+        )[offset : offset + limit]
         if ordered:
             memberships, summaries = await asyncio.gather(
                 self.oracle.knowledge_base_ids_by_retrieved_document(

@@ -604,6 +604,7 @@ class WikiGraphStore:
                         "scope": "cross_document",
                         "relation": row["relation"],
                         "page_id": paths.resolve(target, section) if target else None,
+                        "document_id": target,
                         "target_name": str(row["target_name"]),
                         "target_section": section or None,
                     }
@@ -685,6 +686,11 @@ class WikiGraphStore:
                 "scope": item["scope"],
                 "relation": item["relation"],
                 "unit": units.get(item["page_id"]),
+                "document": (
+                    {"document_id": did, "name": scope.names.files.get(did, "")}
+                    if not item["page_id"] and (did := item.get("document_id"))
+                    else None
+                ),
                 "target_name": item.get("target_name"),
                 "target_section": item.get("target_section"),
             }

@@ -37,7 +37,6 @@ import {
   wikiSelectionLimit,
   type WikiDraft,
   type WikiKb,
-  type WikiMethod,
   type WikiPick,
   type WikiScope,
 } from "./wiki-api";
@@ -47,9 +46,7 @@ interface SearchState {
   kb: string;
   query: string;
   submitted: string;
-  method: WikiMethod;
   root: string;
-  appliedMethod?: WikiMethod;
   appliedKb?: string;
   offset?: number;
   selectedUnit?: string;
@@ -60,7 +57,6 @@ const initial: SearchState = {
   kb: "",
   query: "",
   submitted: "",
-  method: "hybrid",
   root: "",
   items: [],
 };
@@ -69,7 +65,6 @@ function isSearch(value: unknown): value is SearchState {
     isWikiDraft(value) &&
     (!("selectedUnit" in value) || typeof value.selectedUnit === "string") &&
     (!("offset" in value) || (typeof value.offset === "number" && Number.isSafeInteger(value.offset) && value.offset >= 0)) &&
-    (!("appliedMethod" in value) || ["vector", "keyword", "hybrid"].includes(String(value.appliedMethod))) &&
     (!("appliedKb" in value) || typeof value.appliedKb === "string") &&
     "kb" in value &&
     typeof value.kb === "string" &&
@@ -78,9 +73,7 @@ function isSearch(value: unknown): value is SearchState {
     "submitted" in value &&
     typeof value.submitted === "string" &&
     "root" in value &&
-    typeof value.root === "string" &&
-    "method" in value &&
-    ["vector", "keyword", "hybrid"].includes(String(value.method))
+    typeof value.root === "string"
   );
 }
 export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string }) {
@@ -95,7 +88,6 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
   const resultsRef = useRef<HTMLDivElement>(null);
   const profiles = useAllSearchAnswerProfiles({ status: "ACTIVE" }, manual);
   const profileId = state.profileId;
-  const appliedMethod = state.appliedMethod ?? state.method;
   const scope: WikiScope = manual
     ? { kind: "profile", id: profileId, kb: state.appliedKb ?? state.kb }
     : { kind: "kb", id: knowledgeBaseId! };
@@ -150,7 +142,7 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
   const search = () => {
     if (!scope.id || isSearching || (manual && (!available.isSuccess || !state.query.trim()))) return;
     void client.invalidateQueries({ queryKey: ["wiki-explorer", scope, state.query.trim() ? "search" : "docs"], refetchType: "none" });
-    patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb, appliedMethod: state.method,
+    patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
       ...(scope.kind === "profile" && scope.kb !== state.kb ? { items: [] } : {}) });
 
     setRun((r) => r + 1);
@@ -269,24 +261,11 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
                 items={profiles.data?.items ?? []}
                 value={profileId || null}
                 onChange={(id) =>
-                  setState({ ...initial, profileId: id, query: state.query, method: state.method })
+                  setState({ ...initial, profileId: id, query: state.query })
                 }
               />
             )}
           </div>
-          <FilterSelect
-            id="wiki-search-method"
-            label={t("wiki.search.method")}
-            value={state.method}
-            defaultValue="hybrid"
-            size="sm"
-            width="md"
-            options={(["hybrid", "vector", "keyword"] as const).map((value) => ({
-              value,
-              label: t(`wiki.search.${value}`),
-            }))}
-            onValueChange={(method) => patch({ method })}
-          />
           {availableKbs.length > 1 && (
             <FilterSelect
               id="wiki-search-kb"
@@ -363,11 +342,10 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
       ) : showResults ? (
         <div ref={resultsRef} className="scroll-mt-24">
           <WikiExplorer
-            key={JSON.stringify([scope, run, state.submitted, appliedMethod])}
+            key={JSON.stringify([scope, run, state.submitted])}
             scope={scope}
             kbs={availableKbs}
             question={manual ? state.submitted : ""}
-            method={appliedMethod}
             initialOffset={state.offset ?? 0}
             onOffset={(offset) => patch({ offset, root: "", selectedUnit: "" })}
             picks={items}

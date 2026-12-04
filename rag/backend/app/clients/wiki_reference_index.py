@@ -221,7 +221,7 @@ class DocumentNames:
 
 
 class ReferenceTargets:
-    """原文順の参照先候補。図と回答で同じ章節の単位を使う。"""
+    """原文順の参照先候補。章節の表記に当たる単位だけを返す（当たらなければ None）。"""
 
     def __init__(self, rows: Sequence[dict[str, Any]]) -> None:
         self.by_document: dict[str, list[tuple[str, list[str]]]] = {}
@@ -255,7 +255,9 @@ class ReferenceTargets:
             first = min(
                 self.parts[doc], key=lambda item: _parts_rank(item[1], wanted), default=None
             )
-            self.resolved[key] = first[0] if first else None
+            # 章節に当たらない参照は文書の先頭の単位に結ばない（参照先と誤って見えるため。#6127）。
+            # 呼出側は文書そのものを参照先として扱う。
+            self.resolved[key] = first[0] if first and _parts_rank(first[1], wanted) < 2 else None
         return self.resolved[key]
 
 

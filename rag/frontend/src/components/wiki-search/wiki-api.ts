@@ -12,7 +12,6 @@ import {
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
-export type WikiMethod = "hybrid" | "vector" | "keyword";
 export type WikiScope = { kind: "profile" | "kb"; id: string; kb?: string };
 export type WikiKb = { id: string; name: string };
 export type WikiHit = WikiGraphSearchItem & {
@@ -132,11 +131,11 @@ function get<T>(scope: WikiScope, path: string, params: Record<string, string> =
 }
 export const wikiApi = {
   scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; selection_limit?: number }>(s, "scope", {}, signal),
-  hits: (s: WikiScope, q: string, method: WikiMethod, offset: number, limit: number, signal?: AbortSignal) =>
+  hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal) =>
     get<{ items: WikiHit[]; total: number }>(
       s,
       "search",
-      { q, method, offset: String(offset), limit: String(limit) },
+      { q, offset: String(offset), limit: String(limit) },
       signal,
     ),
   tree: (

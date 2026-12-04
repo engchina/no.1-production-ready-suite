@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
-from app.rag.wiki_explorer import Method, WikiExplorer
+from app.rag.wiki_explorer import WikiExplorer
 from app.rag.wiki_models import WikiRelation
 from app.schemas.common import ApiResponse
 from app.schemas.knowledge_base import KnowledgeBaseRef
@@ -92,13 +92,12 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
     async def search(
         q: Annotated[str, Query(min_length=1, max_length=8000)],
         scope: WikiExplorer = resolve_scope,
-        method: Method = "hybrid",
         offset: Offset = 0,
         limit: PageSize = 25,
     ) -> ApiResponse[WikiSearchHits]:
         if not q.strip():
             raise HTTPException(422, "質問を入力してください。")
-        return ApiResponse(data=await scope.search(q.strip(), method, offset, limit))
+        return ApiResponse(data=await scope.search(q.strip(), offset, limit))
 
     @router.get("/documents")
     async def documents(
