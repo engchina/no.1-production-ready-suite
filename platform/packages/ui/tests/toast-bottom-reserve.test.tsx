@@ -113,11 +113,25 @@ it("スクロールしきったときに通知の範囲に入る操作があれ�
   expect(reserve()).toBe("");
 });
 
-it("本文が画面より低いときは、スクロールできるようになるまでの高さも足す", () => {
-  setPage(VIEW_HEIGHT - 100);
+it("本文が画面より低いときは、スクロールできるようになるまでの高さも足す（#6126）", () => {
+  // ブラウザーの scrollHeight は clientHeight で止まる。本文（下の余白を含む）の下端は 700。
+  setPage(VIEW_HEIGHT);
+  rects.set(body, box(0, 0, 1200, 700));
   addButton(box(1150, 640, 32, 32));
   showToast(72);
   // 要る高さ = 672 - 616 + 14 = 70。本文が 100px 低いので 21 + 100 + 70 = 191。
+  expect(reserve()).toBe("191px");
+  // 書いた余白で本文が 870 まで伸びても、同じ高さのまま（書き戻しで揺れない）。
+  body.style.paddingBottom = "191px";
+  rects.set(body, box(0, 0, 1200, 870));
+  setPage(870);
+  act(() => resized());
+  expect(reserve()).toBe("191px");
+  // 余白が足りず本文がまだ画面より低い途中の状態からも、同じ高さに戻る。
+  body.style.paddingBottom = "95px";
+  rects.set(body, box(0, 0, 1200, 774));
+  setPage(VIEW_HEIGHT);
+  act(() => resized());
   expect(reserve()).toBe("191px");
 });
 
