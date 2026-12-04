@@ -5118,3 +5118,20 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261204_6128_run_history_wiki_surface
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY'
+      AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_CK';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history DROP CONSTRAINT rag_run_history_surface_ck';
+    END IF;
+    EXECUTE IMMEDIATE
+        'ALTER TABLE rag_run_history ADD CONSTRAINT rag_run_history_surface_ck '
+        || 'CHECK (surface IN (''search'', ''chat'', ''wiki''))';
+END;
+/

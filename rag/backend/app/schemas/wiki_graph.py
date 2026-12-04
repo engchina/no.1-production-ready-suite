@@ -96,6 +96,8 @@ class WikiSearchHits(BaseModel):
     items: list[WikiSearchHit]
     total: int
     offset: int
+    # 実行履歴に記録した検索の run id（検索ボタンの 1 回だけ。#6128）。
+    run_id: str | None = None
 
 
 class WikiSearchScope(BaseModel):

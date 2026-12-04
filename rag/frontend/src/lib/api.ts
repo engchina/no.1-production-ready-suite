@@ -1684,6 +1684,8 @@ export interface ChatMessageRequestBody {
    * mix = 選んだ原文に通常の検索の結果を足す。`wiki_sources` があるときだけ送る。
    */
   wiki_source_mode?: "only" | "mix";
+  /** 原文を選んだ Wiki 検索の実行（実行履歴の run id。#6128）。`wiki_sources` と送る。 */
+  wiki_run_id?: string;
   content: string;
   question_context_token?: string;
   model_ids?: string[];
@@ -5252,7 +5254,8 @@ export interface SupportGuideProcessPreviewData {
 }
 
 // --- 実行履歴（チャット・RAG 検索の実行。#1890） ---
-export type RunSurface = "search" | "chat";
+/** 実行の種類（wiki = Wiki 検索の検索ボタンの 1 回。#6128）。 */
+export type RunSurface = "search" | "chat" | "wiki";
 export type RunStatus = "success" | "blocked" | "error";
 
 /** 実行履歴の「実行者」の絞り込み（すべて / 自分が実行 / 他の人が実行。#1954）。 */
@@ -5343,6 +5346,10 @@ export interface RunDetail extends RunSummary {
   feedback: RunFeedback[];
   /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。チャット・古い記録は null。 */
   search_conditions?: RunSearchConditions | null;
+  /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */
+  wiki_search?: RunWikiSearch | null;
+  /** Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。 */
+  wiki_run_id?: string | null;
   /**
    * 実行のモデルの呼び出しの回数と利用量（#3419）。この機能より前の記録・trace の始まる前に失敗した実行は null（未計測）。
    * LLM を呼ばなかった実行は `requests` が 0 の実測。
@@ -5352,6 +5359,12 @@ export interface RunDetail extends RunSummary {
 
 /** 1 回の実行のモデルの利用量（#3419）。形は 3 製品で共通（`@production-ready/ui` の `RunModelUsageRecord`）。 */
 export type RunModelUsage = RunModelUsageRecord;
+
+/** Wiki 検索の実行の範囲と件数（#6128）。`total` は該当した原文の数（記録した原文は上位の一部）。 */
+export interface RunWikiSearch {
+  knowledge_bases: { id: string; name: string }[];
+  total: number | null;
+}
 
 /** RAG 検索の実行の条件（#3309）。`filters` は画面が送れる絞り込み（分類・基準日・抽出項目の値）だけ。 */
 export interface RunSearchConditions {

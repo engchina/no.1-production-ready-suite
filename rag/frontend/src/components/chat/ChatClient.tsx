@@ -1512,7 +1512,7 @@ export function ChatClient() {
         model_ids: [],
         client_message_id: clientMessageId,
         // 資料を選んだ送り直しは、Wiki で選んだ原文を付けない（検索の範囲はその資料で決まる）。
-        ...(wikiItems.length && !fileScope ? { wiki_sources: wikiItems.map(item => item.source), wiki_source_mode: wikiMode } : {}),
+        ...(wikiItems.length && !fileScope ? { wiki_sources: wikiItems.map(item => item.source), wiki_source_mode: wikiMode, ...(wikiDraft?.runId ? { wiki_run_id: wikiDraft.runId } : {}) } : {}),
         ...(fileScope ? { file_scope: fileScope } : {}),
         ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
         ...(approvedFaqId ? { approved_faq_id: approvedFaqId } : {}),

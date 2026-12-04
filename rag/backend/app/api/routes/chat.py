@@ -1173,6 +1173,7 @@ async def _prepare_chat_turn(
             tuple(request.wiki_sources),
             tuple(chunks),
             only=request.wiki_source_mode == "only",
+            run_id=request.wiki_run_id,
         )
     user_message = await oracle.append_message(
         StoredMessage(
@@ -1251,6 +1252,8 @@ async def _generate_chat_answer(
         # 実行履歴の詳細の処理の経過（会話の回答と同じ trace。#3226）とモデルの利用量（#3419）。
         trace_source=trace.record if trace is not None else None,
         usage_source=trace.model_usage if trace is not None else None,
+        # 原文を選んだ Wiki 検索（#6128）。
+        wiki_run_id=turn.wiki_handoff.run_id if turn.wiki_handoff else None,
     )
     started_at = perf_counter()
     try:

@@ -50,6 +50,8 @@ interface SearchState {
   appliedKb?: string;
   offset?: number;
   selectedUnit?: string;
+  /** 最後に記録した Wiki 検索の実行（チャットへ渡す。#6128）。 */
+  runId?: string;
   items: WikiPick[];
 }
 const initial: SearchState = {
@@ -66,6 +68,7 @@ function isSearch(value: unknown): value is SearchState {
     (!("selectedUnit" in value) || typeof value.selectedUnit === "string") &&
     (!("offset" in value) || (typeof value.offset === "number" && Number.isSafeInteger(value.offset) && value.offset >= 0)) &&
     (!("appliedKb" in value) || typeof value.appliedKb === "string") &&
+    (!("runId" in value) || value.runId === undefined || typeof value.runId === "string") &&
     "kb" in value &&
     typeof value.kb === "string" &&
     "query" in value &&
@@ -85,6 +88,8 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
     auth.hasPermission(MENU_PERMISSIONS.chat) && auth.hasPermission(MENU_PERMISSIONS.wikiSearch);
   const [state, setState] = useState(() => readWorkspace("wiki.search", initial, isSearch, knowledgeBaseId));
   const [run, setRun] = useState(0);
+  // 検索ボタンの 1 回だけを実行履歴に残す（Wiki 検索の画面だけ。#6128）。ページ送り・図の操作・再読込では残さない。
+  const recordNext = useRef(false);
   const resultsRef = useRef<HTMLDivElement>(null);
   const profiles = useAllSearchAnswerProfiles({ status: "ACTIVE" }, manual);
   const profileId = state.profileId;
@@ -144,6 +149,7 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
     void client.invalidateQueries({ queryKey: ["wiki-explorer", scope, state.query.trim() ? "search" : "docs"], refetchType: "none" });
     patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
       ...(scope.kind === "profile" && scope.kb !== state.kb ? { items: [] } : {}) });
+    recordNext.current = manual;
 
     setRun((r) => r + 1);
   };
@@ -158,7 +164,7 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
     setState((s) => ({ ...s, items: s.items.slice(0, selectionLimit).filter((x) => !ids.includes(x.id)) }));
   function chat() {
     if (!canChat || !chatProfile || !items.length) return;
-    const draft: WikiDraft = { profileId: chatProfile, items, knowledgeBaseId, selectionLimit };
+    const draft: WikiDraft = { profileId: chatProfile, items, knowledgeBaseId, selectionLimit, ...(manual && state.runId ? { runId: state.runId } : {}) };
     writeWorkspace("chat.wikiSources", draft);
     writeWorkspace("chat.composer", state.submitted);
     for (const f of ["chat.conversationId", "chat.faqChoice", "chat.clarifyChoice"] as const)
@@ -358,6 +364,12 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
             onSelectUnit={(selectedUnit) => patch({ selectedUnit })}
             searchButtonBusy={isSearching}
             footer={selectedFooter}
+            takeRecord={() => {
+              const record = recordNext.current;
+              recordNext.current = false;
+              return record;
+            }}
+            onRecorded={(runId) => patch({ runId })}
           />
         </div>
       ) : (

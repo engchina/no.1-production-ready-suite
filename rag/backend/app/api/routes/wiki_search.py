@@ -1,17 +1,26 @@
-"""プロファイルと KB の Wiki から同じ公開済みの索引・原文を読む。"""
+"""プロファイルと KB の Wiki から同じ公開済みの索引・原文を読む。
+
+検索ボタンの 1 回（``record=true``）だけを実行履歴に Wiki 検索として残す（#6128）。ページ送り・図の
+操作・図内検索の読み出しは残さない。
+"""
 
 from collections.abc import Awaitable, Callable
+from time import perf_counter
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.clients.oracle import OracleClient
+from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
+from app.rag.observability import new_trace_id
+from app.rag.run_history import RunRecorder
 from app.rag.wiki_explorer import WikiExplorer
 from app.rag.wiki_models import WikiRelation
 from app.schemas.common import ApiResponse
 from app.schemas.knowledge_base import KnowledgeBaseRef
+from app.schemas.search import RetrievedChunk
 from app.schemas.wiki_graph import (
     WikiDocumentGraph,
     WikiGraphDocumentCount,
@@ -33,6 +42,8 @@ RelationPageSize = Annotated[int, Query(ge=1, le=500)]
 # 単位・章節の ID（sha256 の 16 進）。
 NodeId = Annotated[str, Query(min_length=64, max_length=64, pattern="^[a-f0-9]+$")]
 ScopeDependency = Callable[..., Awaitable[WikiExplorer]]
+# 実行履歴に残す上位の原文の数（#6128）。
+RECORDED_HITS = 10
 
 
 async def _read[T](load: Callable[[], Awaitable[T]]) -> T:
@@ -73,6 +84,61 @@ async def kb_scope(scope_id: str) -> WikiExplorer:
     return WikiExplorer(oracle, [kb], get_settings())
 
 
+async def _recorded_search(
+    scope: WikiExplorer, question: str, offset: int, limit: int
+) -> WikiSearchHits:
+    """検索して、実行履歴に Wiki 検索の 1 件を残す（#6128）。記録の失敗は検索を止めない。
+
+    残すのは質問・プロファイル・KB の範囲・該当件数・所要時間・状態と、上位の原文（unit id・題名・
+    ファイル名）。原文は保存した根拠と同じ形（``chunk_id`` に unit id）で持ち、詳細は見る人の今の
+    権限で文書を確かめ直す。図の状態は残さない。
+    """
+    run_id = new_trace_id()
+    recorder = RunRecorder(
+        surface="wiki",
+        settings=scope.settings,
+        store=RunHistoryStore(scope.oracle),
+        conditions={"knowledge_bases": [kb.model_dump() for kb in scope.knowledge_bases]},
+    )
+    started_at = perf_counter()
+    try:
+        hits = await scope.search(question, offset, limit)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        await recorder.record(
+            run_id=run_id,
+            question=question,
+            search_answer_profile_id=scope.profile_id,
+            answer_generated=False,
+            status="error",
+            elapsed_ms=(perf_counter() - started_at) * 1000,
+            error=exc,
+        )
+        raise
+    recorder.conditions = {**(recorder.conditions or {}), "total": hits.total}
+    await recorder.record(
+        run_id=run_id,
+        question=question,
+        search_answer_profile_id=scope.profile_id,
+        answer_generated=False,
+        status="success",
+        elapsed_ms=(perf_counter() - started_at) * 1000,
+        citations=[
+            # ponytail: 順位は並び順で持つ（score は使わない）。
+            RetrievedChunk(
+                document_id=hit.document_id,
+                chunk_id=hit.id,
+                text=hit.label,
+                score=0.0,
+                file_name=hit.document_name,
+            )
+            for hit in hits.items[:RECORDED_HITS]
+        ],
+    )
+    return hits.model_copy(update={"run_id": run_id})
+
+
 def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
     router = APIRouter()
     resolve_scope = Depends(scope_dependency)
@@ -94,10 +160,14 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         scope: WikiExplorer = resolve_scope,
         offset: Offset = 0,
         limit: PageSize = 25,
+        # 検索ボタンの 1 回（画面が送る）。プロファイルの範囲だけ実行履歴に残す（#6128）。
+        record: bool = False,
     ) -> ApiResponse[WikiSearchHits]:
         if not q.strip():
             raise HTTPException(422, "質問を入力してください。")
-        return ApiResponse(data=await scope.search(q.strip(), offset, limit))
+        if not (record and scope.profile_id):
+            return ApiResponse(data=await scope.search(q.strip(), offset, limit))
+        return ApiResponse(data=await _recorded_search(scope, q.strip(), offset, limit))
 
     @router.get("/documents")
     async def documents(
