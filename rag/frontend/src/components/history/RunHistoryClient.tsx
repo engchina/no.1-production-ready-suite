@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 実行履歴（`/history`・`/history/<run_id>`。#1890・#1955）。チャットと RAG 検索の実行を一覧し、全幅の詳細で
+ * 実行履歴（`/history`・`/history/<run_id>`。#1890・#1955）。チャット・RAG 検索・Wiki 検索（#6128）の実行を一覧し、全幅の詳細で
  * 回答・根拠・処理の経過を確かめる。
  *
  * - 型は 3 製品で共通（UX 契約 run-history.md）。一覧は `RunHistoryToolbar`（検索 → 状態 → 種類 → 期間 → 実行者）
@@ -52,13 +52,14 @@ import {
   ClearActionButton,
   CombinedBanner,
   Card,
+  EvidenceWithheldNote,
   formatRunDateTime,
   useActionPending,
   useTraceDetailsLabels,
   ListToolbar,
   INFORMATION_TABLE_VISIBLE_ROWS,
 } from "@production-ready/ui";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { ExternalLink, Network, RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { useAuth } from "@/components/security/AuthProvider";
@@ -66,7 +67,8 @@ import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { AnswerDetailsPanel, citationMissingNoticeItem } from "@/components/search/AnswerDetailsPanel";
 import { AnswerText } from "@/components/search/AnswerText";
 import { AnswerCitations, CitationList } from "@/components/search/CitationList";
-import { api, type RunDetail, type RunFeedback, type RunSummary } from "@/lib/api";
+import { EVIDENCE_LABELS } from "@/components/search/citation-evidence";
+import { api, type RetrievedChunk, type RunDetail, type RunFeedback, type RunSummary } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { isPageSize, listCountProps } from "@/lib/list-paging";
@@ -470,7 +472,9 @@ function RunDetailView({ run }: { run: RunDetail }) {
   const extraFacts: RunFact[] = [
     { id: "modelCalls", label: t("history.detail.modelCalls"), value: usageView.modelCalls, tabular: Boolean(run.usage && run.usage.measurement !== "unmeasured" && Number.isFinite(run.usage.requests)) },
     ...(modelTokens ? [{ id: "modelTokens", label: t("history.detail.modelTokens"), value: modelTokens, tabular: true }] : []),
-    { id: "citations", label: t("history.detail.citations"), value: formatNumber(run.citation_count), tabular: Number.isFinite(run.citation_count) },
+    ...(run.surface === "wiki"
+      ? wikiFacts(run)
+      : [{ id: "citations", label: t("history.detail.citations"), value: formatNumber(run.citation_count), tabular: Number.isFinite(run.citation_count) }]),
   ];
   if (run.status === "error") {
     extraFacts.push({
@@ -546,6 +550,18 @@ function RunDetailView({ run }: { run: RunDetail }) {
                 labels={{ label: t("history.detail.openSearch"), ariaLabel: t("history.detail.openSearchLabel") }}
                 testId="run-history-open-search"
               />
+              {/* Wiki で選んだ原文からのチャットは、元の Wiki 検索の実行へ移れる（一方向。#6128）。 */}
+              {run.wiki_run_id ? (
+                <ButtonLink
+                  to={runDetailPath(run.wiki_run_id)}
+                  linkComponent={Link}
+                  icon={Network}
+                  aria-label={t("history.detail.openWikiRunLabel")}
+                  testId="run-history-open-wiki-run"
+                >
+                  {t("history.detail.openWikiRun")}
+                </ButtonLink>
+              ) : null}
             </>
           }
         />
@@ -608,7 +624,9 @@ function RunDetailView({ run }: { run: RunDetail }) {
         />
       }
       evidence={
-        succeeded ? (
+        succeeded && run.surface === "wiki" ? (
+          <WikiHitsSection run={run} withheld={withheld} />
+        ) : succeeded ? (
           <RunDetailSection
             title={
               // 回答を作った実行は回答の根拠（件数と内訳はチャットと同じ折りたたみの見出し。#2328）、検索だけの実行は
@@ -647,6 +665,55 @@ function RunDetailView({ run }: { run: RunDetail }) {
         ) : null
       }
     />
+  );
+}
+
+/** Wiki 検索の実行の概要の項目（KB の範囲・該当した原文の数。#6128）。 */
+function wikiFacts(run: RunDetail): RunFact[] {
+  const total = run.wiki_search?.total;
+  return [
+    {
+      id: "wikiKnowledgeBases",
+      label: t("history.detail.wikiKnowledgeBases"),
+      value: run.wiki_search?.knowledge_bases.map((kb) => kb.name).join("、") || t("history.profile.none"),
+    },
+    {
+      id: "wikiTotal",
+      label: t("history.detail.wikiTotal"),
+      value: total == null ? t("history.detail.errorStageNotRecorded") : formatNumber(total),
+      tabular: total != null,
+    },
+  ];
+}
+
+/** Wiki 検索の上位の原文（記録した unit の題名とファイル。#6128）。今の権限で見られない原文は数だけ（#3252）。 */
+function WikiHitsSection({ run, withheld }: { run: RunDetail; withheld: number }) {
+  const rows = run.citations.map((chunk, index) => ({ chunk, rank: index + 1 }));
+  const columns: DataTableColumn<{ chunk: RetrievedChunk; rank: number }>[] = [
+    { key: "rank", header: t("history.wikiHits.col.rank"), className: "tnum w-16 text-fg-muted", render: (row) => formatNumber(row.rank) },
+    { key: "title", header: t("history.wikiHits.col.title"), rowHeader: true, render: (row) => row.chunk.text },
+    { key: "file", header: t("history.wikiHits.col.file"), className: "text-fg-muted", render: (row) => row.chunk.file_name ?? row.chunk.document_id },
+  ];
+  return (
+    <RunDetailSection title={t("history.result.wikiHits")} testId="run-history-wiki-hits">
+      {rows.length || withheld ? (
+        <>
+          <EvidenceWithheldNote count={withheld} labels={EVIDENCE_LABELS} className="mb-2" />
+          <ListToolbar count={listCountProps({ matchedTotal: rows.length, filtered: false })} testId="run-history-wiki-hits-toolbar" />
+          <DataTable
+            visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+            stickyHeader
+            columns={columns}
+            rows={rows}
+            getRowKey={(row) => row.chunk.chunk_id}
+            ariaLabel={t("history.result.wikiHits")}
+            tableClassName="w-full min-w-[32rem] text-sm"
+          />
+        </>
+      ) : (
+        <p className="text-sm text-fg-muted">{t("history.result.wikiHitsEmpty")}</p>
+      )}
+    </RunDetailSection>
   );
 }
 

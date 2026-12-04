@@ -32,6 +32,8 @@ class WikiHandoff:
     # True = 選んだ原文だけを根拠にする（#5981）。検索・自動の Wiki 検索・検索拡張・根拠の拡張を
     # しない。
     only: bool = False
+    # 原文を選んだ Wiki 検索の実行（実行履歴の run id。チャットの実行の詳細から辿る。#6128）。
+    run_id: str | None = None
 
     async def recheck(self, oracle: OracleClient, filters: Mapping[str, str]) -> None:
         current = await WikiExplorer.for_profile(oracle, self.profile_id)
@@ -55,6 +57,8 @@ class WikiExplorer:
     oracle: OracleClient
     knowledge_bases: list[KnowledgeBaseRef]
     settings: Settings
+    # 検索・回答プロファイルの範囲のとき、その ID（実行履歴に残す。#6128）。KB の範囲は None。
+    profile_id: str | None = None
 
     @classmethod
     async def for_profile(
@@ -82,7 +86,7 @@ class WikiExplorer:
         settings, _ = resolve_search_answer_profile_settings(
             get_settings(), profile.config, apply_answer_model=False
         )
-        return cls(oracle, scope, settings)
+        return cls(oracle, scope, settings, profile_id)
 
     @property
     def ids(self) -> str:

@@ -245,6 +245,10 @@ class ChatMessageRequest(BaseModel):
     # 選んだ原文の使い方（#5981）。`only` = 選んだ原文だけを根拠にする（検索しない）、`mix` = 選んだ
     # 原文に検索の結果を足す。`wiki_sources` が無いときは使わない。
     wiki_source_mode: Literal["only", "mix"] = "only"
+    # 原文を選んだ Wiki 検索の実行（実行履歴の run id。#6128）。`wiki_sources` と送る。
+    wiki_run_id: str | None = Field(
+        default=None, min_length=1, max_length=64, pattern="^[A-Za-z0-9_-]+$"
+    )
     # 資料を選んで送り直すときの検索の範囲（#6053）。通常の質問は付けない。
     file_scope: ChatFileScope | None = None
     question_context_token: str | None = Field(default=None, min_length=1, max_length=300000)

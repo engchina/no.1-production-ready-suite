@@ -361,3 +361,46 @@ async def test_failure_cause_survives_recorder_oracle_and_authenticated_get(
                 {"run_id": run_id},
             )
         )
+
+
+@pytest.mark.usefixtures("oracle_db")
+async def test_wiki_search_run_is_saved_and_filtered_on_real_oracle() -> None:
+    """Wiki 検索の実行（surface = 'wiki'。#6128）を CHECK 制約が受け付け、種類で絞れる。"""
+    from app.clients.oracle import _execute_count
+
+    oracle = OracleClient()
+    store = RunHistoryStore(oracle)
+    run_id = "pytest-run-history-wiki"
+
+    async def cleanup() -> None:
+        await oracle._run_transaction(  # noqa: SLF001
+            lambda connection: _execute_count(
+                connection, "DELETE FROM rag_run_history WHERE run_id = :run_id", {"run_id": run_id}
+            )
+        )
+
+    token = set_audit_request_context(
+        AuditRequestContext(request_id="pytest-run-history", user_id_hash="w" * 64)
+    )
+    await cleanup()
+    try:
+        await store.save_run(
+            {
+                "run_id": run_id,
+                "surface": "wiki",
+                "question": "合成の質問",
+                "answer_generated": False,
+                "status": "success",
+                "citation_count": 1,
+                "stages": {"conditions": {"knowledge_bases": [], "total": 1}},
+                "citations": [{"chunk_id": "u1", "document_id": "d1", "text": "t", "score": 0}],
+            }
+        )
+        rows, total = await store.list_runs(
+            query=run_id, surface="wiki", status=None, limit=10, offset=0
+        )
+        assert [row["run_id"] for row in rows] == [run_id] and total == 1
+        assert rows[0]["surface"] == "wiki"
+    finally:
+        await cleanup()
+        reset_audit_request_context(token)

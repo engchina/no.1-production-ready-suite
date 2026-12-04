@@ -86,6 +86,8 @@ export interface WikiDraft {
   /** 一度に選べる原文の上限（backend の `selection_limit`）。 */
   selectionLimit?: number;
   mode?: WikiSourceMode;
+  /** 原文を選んだ Wiki 検索の実行（実行履歴の run id。チャットの実行に残す。#6128）。 */
+  runId?: string;
 }
 export function isWikiDraft(value: unknown): value is WikiDraft {
   if (
@@ -96,6 +98,7 @@ export function isWikiDraft(value: unknown): value is WikiDraft {
     ("knowledgeBaseId" in value && typeof value.knowledgeBaseId !== "string") ||
     ("selectionLimit" in value && value.selectionLimit !== undefined && !validLimit(value.selectionLimit)) ||
     ("mode" in value && value.mode !== undefined && value.mode !== "only" && value.mode !== "mix") ||
+    ("runId" in value && value.runId !== undefined && typeof value.runId !== "string") ||
     !("items" in value) ||
     !Array.isArray(value.items)
   )
@@ -132,11 +135,12 @@ function get<T>(scope: WikiScope, path: string, params: Record<string, string> =
 }
 export const wikiApi = {
   scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; selection_limit?: number }>(s, "scope", {}, signal),
-  hits: (s: WikiScope, q: string, method: WikiMethod, offset: number, limit: number, signal?: AbortSignal) =>
-    get<{ items: WikiHit[]; total: number }>(
+  /** `record` = 検索ボタンの 1 回（実行履歴に残し、`run_id` を返す。#6128）。 */
+  hits: (s: WikiScope, q: string, method: WikiMethod, offset: number, limit: number, signal?: AbortSignal, record = false) =>
+    get<{ items: WikiHit[]; total: number; run_id?: string | null }>(
       s,
       "search",
-      { q, method, offset: String(offset), limit: String(limit) },
+      { q, method, offset: String(offset), limit: String(limit), ...(record ? { record: "true" } : {}) },
       signal,
     ),
   tree: (

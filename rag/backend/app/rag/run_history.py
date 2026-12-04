@@ -1,4 +1,4 @@
-"""実行履歴（チャット・RAG 検索の 1 回の実行。#1890）の記録。
+"""実行履歴（チャット・RAG 検索・Wiki 検索の 1 回の実行。#1890・#6128）の記録。
 
 チャットと RAG 検索の画面の実行（回答を作った・作らなかった・安全チェックで止めた・失敗した）を、
 `RunRecorder` が 1 行の要約として `rag_run_history` に残す。資料を選び直した再回答と新しい候補の
@@ -8,6 +8,7 @@
 trace で、ここには表を引く trace id と工程の詳細（`stages_json.trace`。
 `app.rag.trace_store.TraceRecord`。#3226）だけを持つ。記録は補助なので、失敗しても検索・回答は
 止めない。
+Wiki 検索は検索ボタンの 1 回だけを残す（`app.api.routes.wiki_search`。#6128）。
 
 記録しない実行: 根拠の検索だけ（`retrieval_only`。レシピの検索比較）、
 業務ガイドの下書きで試した回答、品質評価、MCP（Agent が呼ぶ `rag_search`。Agent の実行履歴に残る）。
@@ -40,7 +41,7 @@ from app.schemas.search import (
 
 logger = logging.getLogger(__name__)
 
-RunSurface = Literal["search", "chat"]
+RunSurface = Literal["search", "chat", "wiki"]
 RunStatus = Literal["success", "blocked", "error"]
 
 # RAG 検索の画面が送る絞り込みの条件（文書の分類・基準日・抽出項目の値）。実行の詳細の
@@ -106,8 +107,11 @@ class RunRecorder:
     trace_source: Callable[[], dict[str, Any]] | None = None
     # 実行のモデルの呼び出しの回数と利用量（`AnswerTrace.model_usage`。#3419）。
     usage_source: Callable[..., RunModelUsage | None] | None = None
-    # 実行の条件（RAG 検索の件数・絞り込み。`search_run_conditions`。#3309）。チャットは持たない。
+    # 実行の条件（RAG 検索の件数・絞り込み。`search_run_conditions`。#3309。Wiki 検索は KB の範囲と
+    # 該当件数。#6128）。チャットは持たない。
     conditions: Mapping[str, object] | None = None
+    # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（詳細から辿る。#6128）。
+    wiki_run_id: str | None = None
     # 終わった段（止まった段を決める。保存しない）。
     stages: list[dict[str, object]] = field(default_factory=list)
     # 安全チェックの後の質問（pipeline が受け取った時点で入れる。失敗の記録に使う）。
@@ -189,6 +193,7 @@ class RunRecorder:
                 **({"trace": trace} if (trace := self._trace_record()) is not None else {}),
                 # 実行の条件（詳細の「RAG 検索で開く」が画面に戻す。#3309）。
                 **({"conditions": dict(self.conditions)} if self.conditions else {}),
+                **({"wiki_run_id": self.wiki_run_id} if self.wiki_run_id else {}),
                 # モデルの呼び出しの回数と利用量（概要の「モデル」「token」「モデルの呼び出し」。
                 # #3419）。
                 **({"usage": usage} if usage is not None else {}),
