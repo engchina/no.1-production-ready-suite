@@ -120,12 +120,19 @@ class WikiGraphUnitRef(BaseModel):
     document_name: str
 
 
+class WikiGraphDocumentRef(BaseModel):
+    document_id: str
+    name: str
+
+
 class WikiGraphRelation(BaseModel):
     direction: Literal["outgoing", "incoming"]
     relation: WikiRelation
     scope: WikiGraphScope
     # 開ける相手の単位。別の文書への参照で、参照先がこの KB に無ければ None（開けない。#5784）。
     unit: WikiGraphUnitRef | None = None
+    # 参照先の文書は KB にあるが章節に当たらないとき、その文書（単位でなく文書へ結ぶ。#6127）。
+    document: WikiGraphDocumentRef | None = None
     # 別の文書への参照（出る向き）の、原文の表記（文書名と章節）。
     target_name: str | None = None
     target_section: str | None = None

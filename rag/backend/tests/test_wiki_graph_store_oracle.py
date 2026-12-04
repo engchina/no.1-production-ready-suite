@@ -4,10 +4,12 @@ AI は使わない（合成の案内）。
 """
 
 from dataclasses import replace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
+from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient, _execute
 from app.clients.wiki_graph_index import backfill_graph_index
 from app.clients.wiki_graph_store import WikiGraphStore, section_id
@@ -59,7 +61,9 @@ async def _publish(
     return source, pages
 
 
-async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links() -> None:
+async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     oracle, token = OracleClient(), uuid4().hex[:12]
     store, graph = WikiStore(oracle), WikiGraphStore(oracle)
     kb = await oracle.create_knowledge_base(name=f"synthetic-wiki-graph-{token}")
@@ -112,18 +116,25 @@ async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links() -> N
     )
     relations = (await graph.relations(kb.id, first_a, 0, 25))["items"]
     assert {
-        (r["direction"], r["scope"], r["unit"]["id"] if r["unit"] else None) for r in relations
+        (
+            r["direction"],
+            r["scope"],
+            r["unit"]["id"] if r["unit"] else None,
+            r["document"]["document_id"] if r["document"] else None,
+        )
+        for r in relations
     } == {
-        ("outgoing", "same_document", pages_a[1].unit.unit_id),
-        # 参照先が範囲にある文書は開ける単位（文書の最初の単位）、範囲の外の文書は表記だけ。
-        ("outgoing", "cross_document", first_b),
-        ("outgoing", "cross_document", None),
+        ("outgoing", "same_document", pages_a[1].unit.unit_id, None),
+        # 章節の無い参照は、範囲にある文書なら文書へ結ぶ（先頭の単位にしない。#6127）。
+        # 範囲の外の文書は表記だけ。
+        ("outgoing", "cross_document", None, b),
+        ("outgoing", "cross_document", None, None),
     }
-    # 参照される側（文書 b）からは、入る向きの参照として見える。
-    assert ("incoming", "cross_document", first_a) in {
-        (r["direction"], r["scope"], r["unit"]["id"] if r["unit"] else None)
+    # 文書への参照は、参照先の文書の単位の入る向きには出さない。
+    assert all(
+        r["scope"] != "cross_document"
         for r in (await graph.relations(kb.id, first_b, 0, 25))["items"]
-    }
+    )
     # 参照の多い文書の見本と文書の間の参照、選んだ単位の間の関係（#5916）。
     sample = await graph.document_graph(kb.id, offset=0, limit=25)
     assert {doc["document_id"] for doc in sample["documents"]} == {a, b}
@@ -133,8 +144,9 @@ async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links() -> N
     second_a = pages_a[1].unit.unit_id
     connections = await graph.connections(kb.id, [first_a, second_a, first_b, first_c])
     linked = {(c["source_id"], c["target_id"], c["scope"]) for c in connections}
-    # 文書 a の単位はどれも文書 b を参照する（取込の参照を文書の全体に付けている）。
-    assert {(first_a, second_a, "same_document"), (first_a, first_b, "cross_document")} <= linked
+    # 取込の参照は文書の全体を指すので、文書 b の単位とは結ばない（#6127）。
+    assert (first_a, second_a, "same_document") in linked
+    assert all(scope != "cross_document" for _, _, scope in linked)
     assert all(first_c not in (source, target) for source, target, _ in linked)
     found = await graph.search(kb.id, "SyntheticGraphBeta", offset=0, limit=25)
     assert found["total"] == len(pages_b) and {i["document_id"] for i in found["items"]} == {b}
@@ -151,7 +163,9 @@ async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links() -> N
     explorer = WikiExplorer(
         oracle, [KnowledgeBaseRef(id=k.id, name=k.name) for k in (kb, other)], get_settings()
     )
-    hits = await explorer.search("syntheticgraph", "keyword", 0, 50)
+    # 質問の埋め込みは合成の案内と同じベクトル（OCI を呼ばない）。
+    monkeypatch.setattr(OciGenAiClient, "embed", AsyncMock(return_value=[_EMBEDDING]))
+    hits = await explorer.search("syntheticgraph", 0, 50)
     assert {h.document_id for h in hits.items} == {a, b, c}
     assert [kb.id] in [h.knowledge_base_ids for h in hits.items]
     original = await explorer.original(first_a)

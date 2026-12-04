@@ -84,6 +84,16 @@ export interface GraphExplorerEdge {
   title?: string;
   /** 太い線（文書をまたぐ関連など）。 */
   strong?: boolean;
+  /**
+   * 同じ 2 点の間の複数の関係を 1 本にまとめた線の種類（`kind` を含む）。文字は見えている種類の名前を「・」で並べ、
+   * 種類の絞り込みではすべてを隠したときだけ線を隠す。凡例にはどの種類も出す。
+   */
+  kinds?: readonly string[];
+}
+
+/** 線の上の文字（`labelled` の種類の名前を「・」で並べる。まとめた線は見えている種類だけ）。 */
+function edgeText(kinds: readonly string[], labelled: ReadonlySet<string>, names: ReadonlyMap<string, string>): string {
+  return kinds.filter((kind) => labelled.has(kind)).map((kind) => names.get(kind) ?? "").filter(Boolean).join("・");
 }
 
 export interface GraphExplorerOption {
@@ -647,7 +657,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         else additions.push({ group: "nodes", data, position: seeds.get(node.id) });
       }
       for (const edge of drawn) {
-        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), text: labelledKinds.has(edge.kind) ? edgeLabel.get(edge.kind) ?? "" : "" };
+        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], text: edgeText(edge.kinds ?? [edge.kind], labelledKinds, edgeLabel) };
         const element = cy.getElementById(edge.id);
         if (element.length) element.data(data);
         else additions.push({ group: "edges", data });
@@ -697,12 +707,19 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     const cy = cyRef.current;
     if (!cy) return;
     cy.batch(() => {
-      cy.edges().forEach((edge) => { edge.toggleClass("hidden", hiddenEdgeKinds.has(edge.data("kind"))); });
+      const labelledKinds = new Set(edgeKinds.filter((kind) => kind.labelled).map((kind) => kind.id));
+      const edgeLabel = new Map(edgeKinds.map((kind) => [kind.id, kind.label]));
+      cy.edges().forEach((edge) => {
+        const kinds: string[] = edge.data("kinds") ?? [edge.data("kind")];
+        const shown = kinds.filter((kind) => !hiddenEdgeKinds.has(kind));
+        edge.toggleClass("hidden", !shown.length);
+        if (kinds.length > 1) edge.data("text", edgeText(shown, labelledKinds, edgeLabel));
+      });
     });
     // 見えている辺の数で、辺の文字の出し方（すべて / 選んだ節点の辺だけ）が変わる。
     emphasize();
     report();
-  }, [hiddenEdgeKinds, nodes, edges, emphasize, report]);
+  }, [hiddenEdgeKinds, nodes, edges, edgeKinds, emphasize, report]);
 
   // 選択を外から合わせる（一覧・詳細から選んだとき）。
   useEffect(() => {
@@ -837,7 +854,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const kindCounts = new Map<string, number>();
   for (const node of nodes) kindCounts.set(node.kind, (kindCounts.get(node.kind) ?? 0) + 1);
   const legendKinds = nodeKinds.filter((kind) => !kind.legendHidden && kindCounts.get(kind.id));
-  const presentEdgeKinds = edgeKinds.filter((kind) => edges.some((edge) => edge.kind === kind.id && nodeById.has(edge.source) && nodeById.has(edge.target)));
+  const presentEdgeKinds = edgeKinds.filter((kind) => edges.some((edge) => (edge.kinds ?? [edge.kind]).includes(kind.id) && nodeById.has(edge.source) && nodeById.has(edge.target)));
 
   return (
     <div className={cn("grid min-w-0 gap-2", className)} data-testid={testId}>

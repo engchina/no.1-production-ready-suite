@@ -167,15 +167,15 @@ def test_reference_targets_resolve_sections_with_keys_built_once_per_document() 
         for i in range(1, 31)
     ]
     targets = ReferenceTargets(rows)
-    # 見出しの完全一致 → 見出しが表記を含む → 当たらなければ原文順の先頭。
+    # 見出しの完全一致 → 見出しが表記を含む → 当たらなければ None（先頭の単位にしない。#6127）。
     assert targets.resolve("doc-a", "第 7 条") == "u7"
     built = targets.parts["doc-a"]
     assert [targets.resolve("doc-a", f"第{i}条") for i in range(1, 31)] == [
         f"u{i}" for i in range(1, 31)
     ]
     assert targets.resolve("doc-a", "規程") == "u1"
-    assert targets.resolve("doc-a", "無い章節") == "u1"
-    assert targets.resolve("doc-a", "") == "u1"
+    assert targets.resolve("doc-a", "無い章節") is None
+    assert targets.resolve("doc-a", "") is None
     assert targets.resolve("doc-none", "第 1 条") is None
     assert targets.parts["doc-a"] is built
 

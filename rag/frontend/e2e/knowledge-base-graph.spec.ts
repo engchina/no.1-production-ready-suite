@@ -543,7 +543,7 @@ test("ナレッジベース詳細は参照の多い文書の見本で開き、�
   for (let i = 0; i < 3; i++) await area.getByRole("button", { name: "拡大", exact: true }).click();
   await expect.poll(() => graphContained(canvas)).toBe("false");
   await page.locator("#wiki-graph-find").fill("合成");
-  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("method") === "keyword")).toBe(true);
+  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("q") === "合成" && !u.searchParams.has("method"))).toBe(true);
   await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThanOrEqual(nodesBefore + 25);
   await expect(page.getByTestId("wiki-graph-find-nav")).toContainText("1 / 25");
   // 当たりと図にある原文の間の関係は、1 回の照会で引く（#5953。Neo4j Browser の「Connect result nodes」）。
@@ -583,9 +583,10 @@ test("関係の多い図は全体が画布に収まり、辺の文字は選ん�
   await data(page, { calls: [], dense: true });
   const area = await openKnowledgeBaseGraph(page);
   const canvas = canvasOf(page);
-  // 25 文書と、その間の関係 448 本（配備した環境で測った密度の合成。#5953）。
+  // 25 文書と、その間の関係 448 本（配備した環境で測った密度の合成。#5953）。同じ向きの 2 点の間の
+  // 種類の違う関係は 1 本にまとめるので、線は 409 本（#6127）。
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(25);
-  await expect.poll(() => graphCount(canvas, "edges")).toBe(448);
+  await expect.poll(() => graphCount(canvas, "edges")).toBe(409);
   // 開いた直後に図の全体が画布に収まる（desktop・375px）。
   await expectOpensReadable(page, canvas);
   // 文字つきの辺が多いので、何も選んでいない間は辺の文字を出さない（選んだ・ホバーしたノードの辺だけ）。
@@ -980,5 +981,44 @@ test("Wiki 検索結果に抜粋と関係件数を表示し、詳細の関係タ
   await expect(relButton).toBeVisible();
   const fits = await relButton.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
   expect(fits).toBe(true);
+  await expectNoPageOverflow(page);
+});
+
+test("同じ 2 点の間の種類の違う関係は 1 本の線にまとめ、章節に当たらない参照は文書へ結ぶ。検索方法の選択は無い (#6127)", { tag: "@responsive" }, async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  await data(page);
+  const other = unit(UNITS_PER_DOC + 4);
+  const target = files[2];
+  await page.route(/\/units\/[^/]+\/relations(?:\?.*)?$/, (r) =>
+    r.fulfill({
+      json: ok({
+        items: [
+          { unit: other, direction: "outgoing", scope: "cross_document", relation: "reference" },
+          { unit: other, direction: "outgoing", scope: "cross_document", relation: "prerequisite" },
+          { unit: null, document: { document_id: target.id, name: target.name }, direction: "outgoing", scope: "cross_document", relation: "reference", target_name: "合成の参照先", target_section: "第 9 条" },
+        ],
+        total: 3,
+        offset: 0,
+        counts: { reference: 2, prerequisite: 1 },
+        preview: [],
+        has_more: false,
+      }),
+    }),
+  );
+  await begin(page);
+  await expect(page.locator("#wiki-search-method")).toHaveCount(0);
+  await results(page).getByRole("button", { name: /合成の原文 1 / }).click();
+  const panel = detail(page, phone);
+  await panel.getByRole("tab", { name: "関係", exact: true }).click();
+  // 章節に当たらない参照は、文書（と原文の章節の表記）として開ける。
+  await expect(panel.getByRole("button", { name: `${target.name} · 第 9 条` })).toBeVisible();
+  await panel.getByRole("button", { name: "質問に追加" }).click();
+  if (phone) await panel.getByRole("button", { name: "詳細を閉じる" }).click();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const canvas = canvasOf(page);
+  // 選んだ原文・参照先の原文・参照先の文書の 3 点。参照と前提は 1 本にまとめる。
+  await expect.poll(() => graphCount(canvas, "nodes")).toBe(3);
+  await expect.poll(() => graphCount(canvas, "edges")).toBe(2);
+  await shot(page, info, "merged-edges");
   await expectNoPageOverflow(page);
 });

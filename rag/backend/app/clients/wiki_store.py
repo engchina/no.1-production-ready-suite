@@ -143,6 +143,23 @@ SOURCE_IDENTITY_FIELDS = {
 }
 
 
+_TITLE_EXCERPT_CHARS = 30
+
+
+def _unit_title(heading: list[str], metadata: Mapping[str, Any], text: str) -> str:
+    """原文単位の題名。章節 → 引用の位置 → 原文の冒頭の順で、ファイル名にはしない（#6127）。
+
+    同じ文書の単位がファイル名で並ぶと図・一覧で区別できないため、単位ごとに違う値を使う。
+    """
+    if heading:
+        return heading[-1]
+    label = str(metadata.get("xml_tree_citation_label") or "").strip()
+    if label:
+        return label
+    head = " ".join(text.split())
+    return head if len(head) <= _TITLE_EXCERPT_CHARS else f"{head[:_TITLE_EXCERPT_CHARS]}…"
+
+
 def _document_identity(row: dict[str, Any]) -> dict[str, str]:
     """文書の形式に関わらない版の属性（版の状態・分類の有効期間）。"""
     identity = {"version_status": str(row.get("doc_version_status") or "current")}
@@ -535,7 +552,7 @@ class WikiStore:
                     },
                     section_id=fingerprint([chunk_set, heading]),
                     section_path=heading,
-                    title=heading[-1] if heading else str(members[0][0].get("file_name") or ""),
+                    title=_unit_title(heading, members[0][1], text),
                     text=text,
                     source_hash=fingerprint(text),
                 )

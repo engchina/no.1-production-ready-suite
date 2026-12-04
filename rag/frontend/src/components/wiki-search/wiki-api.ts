@@ -12,7 +12,6 @@ import {
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
-export type WikiMethod = "hybrid" | "vector" | "keyword";
 export type WikiScope = { kind: "profile" | "kb"; id: string; kb?: string };
 export type WikiKb = { id: string; name: string };
 export type WikiHit = WikiGraphSearchItem & {
@@ -136,11 +135,11 @@ function get<T>(scope: WikiScope, path: string, params: Record<string, string> =
 export const wikiApi = {
   scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; selection_limit?: number }>(s, "scope", {}, signal),
   /** `record` = 検索ボタンの 1 回（実行履歴に残し、`run_id` を返す。#6128）。 */
-  hits: (s: WikiScope, q: string, method: WikiMethod, offset: number, limit: number, signal?: AbortSignal, record = false) =>
+  hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal, record = false) =>
     get<{ items: WikiHit[]; total: number; run_id?: string | null }>(
       s,
       "search",
-      { q, method, offset: String(offset), limit: String(limit), ...(record ? { record: "true" } : {}) },
+      { q, offset: String(offset), limit: String(limit), ...(record ? { record: "true" } : {}) },
       signal,
     ),
   tree: (

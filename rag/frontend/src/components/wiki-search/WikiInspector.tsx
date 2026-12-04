@@ -8,7 +8,7 @@ import { WikiRelationLabel, wikiRelationText } from "@/components/knowledge-base
 import { ApiErrorState } from "@/components/StateViews";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { WIKI_GRAPH_SETTINGS, WIKI_PAGE_SIZE_OPTIONS } from "./wiki-graph-settings";
-import { relationsKey, treeNode, unitNode } from "./wiki-graph-loaders";
+import { relationTarget, relationsKey, treeNode } from "./wiki-graph-loaders";
 import type { WikiGraphEdge, WikiGraphNode } from "./wiki-graph-model";
 import { wikiNodeTitle } from "./WikiGraphView";
 import {
@@ -143,14 +143,15 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
   }
 
   function relationRow(row: WikiGraphRelationItem, index: number) {
+    const target = relationTarget(row);
     return (
-      <li key={[row.direction, row.relation, row.unit?.id ?? row.target_name, index].join(":")} className="grid gap-1 py-1.5">
+      <li key={[row.direction, row.relation, row.unit?.id ?? row.document?.document_id ?? row.target_name, index].join(":")} className="grid gap-1 py-1.5">
         <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
           {row.direction === "outgoing" ? <ArrowRight size={14} aria-hidden /> : <ArrowLeft size={14} aria-hidden />}
           <WikiRelationLabel relation={row.relation} />
         </span>
-        {row.unit ? (
-          <Button variant="ghost" size="sm" wrap className="w-full justify-start" onClick={() => select(unitNode(row.unit!))}>{row.unit.label}</Button>
+        {target ? (
+          <Button variant="ghost" size="sm" wrap className="w-full justify-start" onClick={() => select(target)}>{row.unit ? target.label : [target.label, row.target_section].filter(Boolean).join(" · ")}</Button>
         ) : (
           <p className="text-sm">{[row.target_name, row.target_section].filter(Boolean).join(" · ")} · {outside}</p>
         )}

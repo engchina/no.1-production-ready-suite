@@ -17,7 +17,7 @@ from app.rag.request_context import (
     set_audit_request_context,
 )
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
-from app.rag.wiki_explorer import Method, WikiExplorer, WikiHandoff
+from app.rag.wiki_explorer import WikiExplorer, WikiHandoff
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 from app.schemas.wiki_graph import WikiSourceRef
@@ -58,9 +58,8 @@ async def test_profile_access_and_manual_search_ignore_automatic_switches() -> N
     assert ROUTE_PERMISSIONS["GET", "/wiki-search/profiles/{scope_id}/search"] == {MENU_WIKI_SEARCH}
 
 
-@pytest.mark.parametrize("method", ["hybrid", "vector", "keyword"])
-async def test_search_uses_selected_channels_and_scoped_memberships(
-    monkeypatch: pytest.MonkeyPatch, method: Method
+async def test_search_fuses_both_channels_with_scoped_memberships(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pages = [PAGES["a1"], PAGES["b1"]]
     items = [
@@ -101,25 +100,18 @@ async def test_search_uses_selected_channels_and_scoped_memberships(
         )
     )
     explorer = WikiExplorer(oracle, [kb("a"), kb("b")], Settings(rag_rrf_method_ratio=(7, 3)))
-    result = await explorer.search("質問", method, 0, 5)
-    assert [u.id for u in result.items] == (
-        [U["b1"], U["a1"]] if method == "keyword" else [U["a1"], U["b1"]]
-    )
-    assert [u.knowledge_base_ids[0] for u in result.items] == (
-        ["b", "a"] if method == "keyword" else ["a", "b"]
-    )
+    result = await explorer.search("質問", 0, 5)
+    assert [u.id for u in result.items] == [U["a1"], U["b1"]]
+    assert [u.knowledge_base_ids[0] for u in result.items] == ["a", "b"]
     by_id = {u.id: u for u in result.items}
     assert by_id[U["a1"]].excerpt == "合成の抜粋 a1。"
     assert by_id[U["a1"]].relation_count == 3
     assert by_id[U["b1"]].excerpt == "合成の抜粋 b1。"
     assert by_id[U["b1"]].relation_count == 1
     summaries.assert_awaited_once_with("a,b", [u.id for u in result.items])
-    if method == "keyword":
-        embed.assert_not_awaited()
-    else:
-        embed.assert_awaited_once_with(["質問"], input_type="SEARCH_QUERY")
-        resolve.assert_awaited_once_with({"knowledge_base_id": "a,b"}, require_build_enabled=False)
-    assert keyword.await_count == int(method != "vector")
+    embed.assert_awaited_once_with(["質問"], input_type="SEARCH_QUERY")
+    resolve.assert_awaited_once_with({"knowledge_base_id": "a,b"}, require_build_enabled=False)
+    assert keyword.await_count == 1
 
 
 async def test_handoff_rechecks_hash_bytes_and_access_after_selection(

@@ -1335,6 +1335,8 @@ export interface WikiGraphRelationItem {
   scope: WikiGraphScope;
   /** 開ける相手の単位。別の文書への参照で、参照先がこの KB に無ければ null（開けない。#5784）。 */
   unit: WikiGraphUnitRef | null;
+  /** 参照先の文書は KB にあるが章節に当たらないとき、その文書（単位でなく文書へ結ぶ。#6127）。 */
+  document?: { document_id: string; name: string } | null;
   /** 別の文書への参照（出る向き）の、原文の表記（文書名と章節）。 */
   target_name?: string | null;
   target_section?: string | null;

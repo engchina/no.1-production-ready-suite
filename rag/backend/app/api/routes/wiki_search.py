@@ -16,7 +16,7 @@ from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag.observability import new_trace_id
 from app.rag.run_history import RunRecorder
-from app.rag.wiki_explorer import Method, WikiExplorer
+from app.rag.wiki_explorer import WikiExplorer
 from app.rag.wiki_models import WikiRelation
 from app.schemas.common import ApiResponse
 from app.schemas.knowledge_base import KnowledgeBaseRef
@@ -85,7 +85,7 @@ async def kb_scope(scope_id: str) -> WikiExplorer:
 
 
 async def _recorded_search(
-    scope: WikiExplorer, question: str, method: Method, offset: int, limit: int
+    scope: WikiExplorer, question: str, offset: int, limit: int
 ) -> WikiSearchHits:
     """検索して、実行履歴に Wiki 検索の 1 件を残す（#6128）。記録の失敗は検索を止めない。
 
@@ -102,7 +102,7 @@ async def _recorded_search(
     )
     started_at = perf_counter()
     try:
-        hits = await scope.search(question, method, offset, limit)
+        hits = await scope.search(question, offset, limit)
     except HTTPException:
         raise
     except Exception as exc:
@@ -158,7 +158,6 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
     async def search(
         q: Annotated[str, Query(min_length=1, max_length=8000)],
         scope: WikiExplorer = resolve_scope,
-        method: Method = "hybrid",
         offset: Offset = 0,
         limit: PageSize = 25,
         # 検索ボタンの 1 回（画面が送る）。プロファイルの範囲だけ実行履歴に残す（#6128）。
@@ -167,8 +166,8 @@ def explorer_router(scope_dependency: ScopeDependency) -> APIRouter:
         if not q.strip():
             raise HTTPException(422, "質問を入力してください。")
         if not (record and scope.profile_id):
-            return ApiResponse(data=await scope.search(q.strip(), method, offset, limit))
-        return ApiResponse(data=await _recorded_search(scope, q.strip(), method, offset, limit))
+            return ApiResponse(data=await scope.search(q.strip(), offset, limit))
+        return ApiResponse(data=await _recorded_search(scope, q.strip(), offset, limit))
 
     @router.get("/documents")
     async def documents(

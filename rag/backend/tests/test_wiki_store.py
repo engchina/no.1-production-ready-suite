@@ -239,3 +239,31 @@ def test_multiple_originals_require_complete_hashes() -> None:
     unit["source_chunk_hashes"] = {"first": fingerprint("本文")}
     with pytest.raises(ValueError, match="すべてのハッシュ"):
         WikiUnit.model_validate(unit)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("metadata", "text", "expected"),
+    [
+        ({"section_path": ["合成資料", "操作"]}, "本文。", "操作"),
+        ({"xml_tree_citation_label": "合成規程 第三条"}, "本文。", "合成規程 第三条"),
+        ({}, "前提を確認する。\n手順を実行する。", "前提を確認する。 手順を実行する。"),
+        ({}, "あ" * 40, "あ" * 30 + "…"),
+    ],
+)
+async def test_unit_title_never_falls_back_to_file_name(
+    metadata: dict[str, Any], text: str, expected: str
+) -> None:
+    rows = [
+        {
+            "chunk_id": "chunk-1",
+            "chunk_set_id": "version-a",
+            "chunk_index": 0,
+            "chunk_text": text,
+            "file_name": "synthetic.json",
+            "metadata_json": metadata,
+        }
+    ]
+    source = await WikiStore(cast(Any, _OriginalStore(rows))).source_units("document-a")
+    assert source is not None
+    assert source.units[0].title == expected

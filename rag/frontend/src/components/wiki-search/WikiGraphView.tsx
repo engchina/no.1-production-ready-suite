@@ -12,7 +12,7 @@ import {
 import { t } from "@/lib/i18n";
 import { wikiRelationText } from "@/components/knowledge-bases/wiki-graph-labels";
 import { WIKI_GRAPH_SETTINGS } from "./wiki-graph-settings";
-import { drawnWikiGraph, type WikiGraphNode, type WikiGraphState } from "./wiki-graph-model";
+import { drawnWikiGraph, type WikiGraphEdge, type WikiGraphNode, type WikiGraphState } from "./wiki-graph-model";
 import { expandKinds, WIKI_RELATION_KINDS } from "./wiki-graph-loaders";
 import type { WikiScope } from "./wiki-api";
 
@@ -40,7 +40,28 @@ const EDGE_KINDS: GraphExplorerEdgeKind[] = [
 
 export function wikiNodeTitle(node: WikiGraphNode): string {
   if (node.kind === "more") return node.remaining ? t("wiki.graph.moreNode", { count: node.remaining }) : t("wiki.graph.moreNodeUnknown");
-  return node.kind === "unit" && node.document_name ? `${node.label}（${node.document_name}）` : node.label;
+  // 題名がファイル名と同じ（古い構築の単位）なら重ねない（#6127）。
+  return node.kind === "unit" && node.document_name && node.document_name !== node.label ? `${node.label}（${node.document_name}）` : node.label;
+}
+
+/**
+ * 同じ向きの 2 点の間の関係（参照・前提など）を 1 本の線にまとめる（文字は「参照・前提」。#6127）。
+ * 構成・「さらに展開」の線はまとめない。
+ */
+export function mergedWikiEdges(edges: readonly WikiGraphEdge[]): GraphExplorerEdge[] {
+  const merged = new Map<string, { edge: GraphExplorerEdge; kinds: string[] }>();
+  for (const edge of edges) {
+    const relation = edge.kind !== "contains" && edge.kind !== "more";
+    const key = relation ? `${edge.source}→${edge.target}` : edge.id;
+    const found = merged.get(key);
+    if (!found) {
+      merged.set(key, { edge: { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: edge.scope === "cross_document" }, kinds: [edge.kind] });
+      continue;
+    }
+    if (!found.kinds.includes(edge.kind)) found.kinds.push(edge.kind);
+    found.edge.strong ||= edge.scope === "cross_document";
+  }
+  return [...merged.values()].map(({ edge, kinds }) => (kinds.length > 1 ? { ...edge, kinds } : edge));
 }
 
 function explorerLabels(): GraphExplorerLabels {
@@ -109,9 +130,7 @@ export const WikiGraphView = forwardRef<GraphExplorerHandle, Props>(function Wik
       expanded: Boolean(expansion && [...state.owners.values()].includes(node.id)),
     };
   }), [drawn, markPicked, state]);
-  const edges: GraphExplorerEdge[] = useMemo(() => drawn.edges.map((edge) => ({
-    id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: edge.scope === "cross_document",
-  })), [drawn]);
+  const edges = useMemo(() => mergedWikiEdges(drawn.edges), [drawn]);
   return (
     <GraphExplorer
       ref={ref}

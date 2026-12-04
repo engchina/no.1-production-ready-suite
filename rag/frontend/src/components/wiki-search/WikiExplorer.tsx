@@ -35,12 +35,11 @@ import { documentLinks, documentNode, unitNode } from "./wiki-graph-loaders";
 import { useWikiGraph } from "./use-wiki-graph";
 import { WikiGraphView } from "./WikiGraphView";
 import { RelationInspector, SelectionSummary, WikiInspector } from "./WikiInspector";
-import { sourcePick, wikiApi, type WikiKb, type WikiMethod, type WikiPick, type WikiScope } from "./wiki-api";
+import { sourcePick, wikiApi, type WikiKb, type WikiPick, type WikiScope } from "./wiki-api";
 
 interface Props {
   scope: WikiScope;
   question: string;
-  method: WikiMethod;
   kbs: WikiKb[];
   picks?: WikiPick[];
   toggle?: (p: WikiPick) => void;
@@ -88,7 +87,7 @@ function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: numbe
  *   `selection_limit`）、「関係図」と「一覧」は選んだ原文とその次の段だけを出す。関係の照会は、図（関係図・一覧）を
  *   開いている間だけ行う（検索結果のタブにいる間は呼ばない。#5966）。
  */
-export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded }: Props) {
+export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded }: Props) {
   const base = ["wiki-explorer", scope] as const;
   const searchMode = Boolean(question.trim());
   const knowledgeBase = scope.kind === "kb";
@@ -137,11 +136,11 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
   }, []);
 
   const hits = useQuery({
-    queryKey: [...base, "search", question, method, offset, pageSize],
+    queryKey: [...base, "search", question, offset, pageSize],
     queryFn: async ({ signal }) => {
       const record = takeRecord?.() ?? false;
       // 記録する読み出しは取り消さない（直後に表示件数などで key が変わっても、記録した実行の id を受け取る）。
-      const data = await wikiApi.hits(scope, question, method, offset, pageSize, record ? undefined : signal, record);
+      const data = await wikiApi.hits(scope, question, offset, pageSize, record ? undefined : signal, record);
       if (record && data.run_id) onRecorded?.(data.run_id);
       return data;
     },
@@ -157,7 +156,7 @@ export function WikiExplorer({ scope, question, method, kbs, picks, toggle, unpi
   });
   const found = useQuery({
     queryKey: [...base, "find", find],
-    queryFn: ({ signal }) => wikiApi.hits(scope, find, "keyword", 0, WIKI_GRAPH_SETTINGS.resultPage, signal),
+    queryFn: ({ signal }) => wikiApi.hits(scope, find, 0, WIKI_GRAPH_SETTINGS.resultPage, signal),
     enabled: knowledgeBase && !searchMode && Boolean(find.trim()),
     retry: false,
   });

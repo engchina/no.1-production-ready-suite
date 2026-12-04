@@ -28,12 +28,20 @@ export function documentNode(doc: { id: string; document_id: string; name: strin
   return { id: doc.id, kind: "document", label: doc.name, document_id: doc.document_id, document_name: doc.name, references: doc.reference_count };
 }
 
+/** 単位の関係の行の相手（章節に当たらない参照は文書。範囲の外の参照は開けないので無し）。 */
+export function relationTarget(item: WikiGraphRelationItem): WikiGraphNode | null {
+  if (item.unit) return unitNode(item.unit);
+  if (item.document) return documentNode({ id: item.document.document_id, document_id: item.document.document_id, name: item.document.name });
+  return null;
+}
+
 /** 単位の関係の行を隣接にする（相手が範囲の外の参照は開けないので除く）。 */
 export function relationNeighbors(owner: string, items: readonly WikiGraphRelationItem[], kinds?: readonly string[]): WikiNeighbor[] {
   return items.flatMap((item) => {
-    if (!item.unit || item.unit.id === owner || (kinds && !kinds.includes(item.relation))) return [];
-    const [source, target] = item.direction === "outgoing" ? [owner, item.unit.id] : [item.unit.id, owner];
-    return [{ node: unitNode(item.unit), edge: { id: edgeKey(source, item.relation, target), source, target, kind: item.relation, scope: item.scope } }];
+    const node = relationTarget(item);
+    if (!node || node.id === owner || (kinds && !kinds.includes(item.relation))) return [];
+    const [source, target] = item.direction === "outgoing" ? [owner, node.id] : [node.id, owner];
+    return [{ node, edge: { id: edgeKey(source, item.relation, target), source, target, kind: item.relation, scope: item.scope } }];
   });
 }
 
@@ -115,5 +123,5 @@ export function expandKinds(client: QueryClient, scope: WikiScope, node: WikiGra
   if (node.kind === "document") return ["contains", ...WIKI_RELATION_KINDS];
   const cached = client.getQueryData<WikiRelations>(relationsKey(scope, node.id));
   if (!cached) return [...WIKI_RELATION_KINDS];
-  return WIKI_RELATION_KINDS.filter((kind) => cached.items.some((item) => item.relation === kind && item.unit));
+  return WIKI_RELATION_KINDS.filter((kind) => cached.items.some((item) => item.relation === kind && relationTarget(item)));
 }
