@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL on OCI Compute — runtime and operations"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-06-22
-updated: 2026-11-29
+updated: 2026-12-07
 ---
 
 # NL2SQL on OCI Compute — runtime and operations
@@ -50,9 +50,10 @@ TCP `1522`.
 
 The bootstrap applies the core system schema and application security/RBAC
 migrations idempotently. When both commands succeed, it enables and starts the
-schema refresh, quality evaluation, and ontology workers. If either command
+four external workers: schema refresh, synthetic data, quality evaluation, and
+ontology (`worker_units` in `nl2sql/init_script.sh`). If either command
 still fails after retries, the backend and Nginx remain available in degraded
-mode and all three workers stay stopped. The affected settings/security page
+mode and all four workers stay stopped. The affected settings/security page
 shows a recoverable initialization error instead of an unhandled Oracle error.
 
 After completing the manual recovery commands in the troubleshooting section,
@@ -60,9 +61,16 @@ operators can enable the workers with:
 
 ```bash
 sudo systemctl enable --now production-ready-nl2sql-schema-refresh-worker
+sudo systemctl enable --now production-ready-nl2sql-synthetic-worker
 sudo systemctl enable --now production-ready-nl2sql-quality-evaluation-worker
 sudo systemctl enable --now production-ready-nl2sql-ontology-worker
 ```
+
+An instance deployed before the synthetic data worker unit existed has no
+`production-ready-nl2sql-synthetic-worker.service`. There the backend keeps
+generating synthetic data in-process and `update-after-pull.sh` leaves the unit
+out of its service list, so skip that line (see
+[synthetic-data-generation.md](./synthetic-data-generation.md)「配置」).
 
 The configured `SYSTEM_ADMIN` login comes from the application administrator
 values supplied in Resource Manager, written to `platform/.env`:
@@ -229,15 +237,16 @@ available for nondefault ports or health-check timing.
 
 ### Live application logs
 
-`scripts/tail-logs.sh` is a read-only viewer that merges the four
-`production-ready-nl2sql-*` units and the `/var/log` files into one stream and
+`scripts/tail-logs.sh` is a read-only viewer that merges the five
+`production-ready-nl2sql-*` units (the backend and the four workers) and the
+`/var/log` files into one stream and
 renders the backend's JSON log lines in human-readable form. It never restarts
 or otherwise mutates a service. Run it on the Compute instance:
 
 ```bash
 cd /u01/aipoc/no.1-production-ready-suite/nl2sql
 ./scripts/tail-logs.sh --status          # unit state + backend/public health check
-./scripts/tail-logs.sh                   # follow the four application units
+./scripts/tail-logs.sh                   # follow the five application units
 ./scripts/tail-logs.sh --backend         # backend only
 ./scripts/tail-logs.sh --all             # units + Nginx + init/update logs
 ./scripts/tail-logs.sh --level ERROR --since "-15 min" --no-follow
@@ -257,6 +266,7 @@ cd /u01/aipoc/no.1-production-ready-suite/nl2sql
 sudo systemctl status production-ready-nl2sql-backend
 sudo journalctl -u production-ready-nl2sql-backend -f
 sudo journalctl -u production-ready-nl2sql-schema-refresh-worker -f
+sudo journalctl -u production-ready-nl2sql-synthetic-worker -f
 sudo journalctl -u production-ready-nl2sql-quality-evaluation-worker -f
 sudo journalctl -u production-ready-nl2sql-ontology-worker -f
 sudo nginx -t
@@ -275,6 +285,7 @@ converting the browser timestamp manually:
 sudo systemctl --no-pager --full status \
   production-ready-nl2sql-backend.service \
   production-ready-nl2sql-schema-refresh-worker.service \
+  production-ready-nl2sql-synthetic-worker.service \
   production-ready-nl2sql-quality-evaluation-worker.service \
   production-ready-nl2sql-ontology-worker.service
 sudo journalctl \
@@ -346,6 +357,7 @@ sudo -u opc /usr/local/bin/uv run python -m app.cli.nl2sql_system_schema --initi
 sudo -u opc /usr/local/bin/uv run python -m app.cli.app_security_migrate --apply --skip-bootstrap
 sudo systemctl restart production-ready-nl2sql-backend
 sudo systemctl enable --now production-ready-nl2sql-schema-refresh-worker
+sudo systemctl enable --now production-ready-nl2sql-synthetic-worker
 sudo systemctl enable --now production-ready-nl2sql-quality-evaluation-worker
 sudo systemctl enable --now production-ready-nl2sql-ontology-worker
 ```

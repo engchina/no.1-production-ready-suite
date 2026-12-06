@@ -1,26 +1,31 @@
 ---
 title: "NL2SQL AI 活用 全機能テスト仕様・テストデータ"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-10-05
+updated: 2026-12-07
 ---
 
 # NL2SQL AI 活用 全機能テスト仕様・テストデータ
 
 ## 1. 目的
 
-本書は `Production Ready NL2SQL` のサイドナビ **AI 活用** 配下にある全機能を対象に、Markdown 版のテスト仕様、確認観点、テストデータ、入力ファイル fixture をまとめたものです。
+本書は `Production Ready NL2SQL` のサイドナビ **AI 活用** 配下の機能を対象に、Markdown 版のテスト仕様、確認観点、テストデータ、入力ファイル fixture をまとめたものです。
 
-対象メニュー:
+対象メニュー（並びと名前は `frontend/src/components/layout/nav-config.ts` の `nav.section.use` と `frontend/src/lib/i18n.ts` の文言）:
 
 | メニュー | 画面 URL | 主な対象 |
 | --- | --- | --- |
+| チャット | `/chat` | **このテスト仕様の対象外**（サイドナビの導線の AI-COM-001 だけ）。仕様と確かめるテストは [sql-chat.md](./sql-chat.md)「検証」（`backend/tests/test_sql_chat*.py`、`frontend/tests/e2e/sql-chat*.spec.ts`） |
 | SQL 生成 | `/query` | 自然言語から SQL 生成、profile 推薦、schema 参照、rewrite、similar history、preview、job 実行、preview SQL 実行、feedback、業務確認 flow |
 | SELECT SQL を実行 | `/direct-sql` | SELECT / WITH の直接実行、SQL ファイル読込、SELECT-only 安全境界 |
 | SQL から質問を生成 | `/sql-to-question` | SQL 逆生成、deep 逆生成、論理構造解析、profile / schema 参照 |
 | 実行履歴 | `/history` | 履歴一覧、検索、feedback / safety filter、sort、detail、再実行導線 |
+
+チャットを対象外にする理由: チャットは会話・ジョブ・処理の経過の API を使い、専用の仕様（[sql-chat.md](./sql-chat.md)）と自動テストがある。この文書の fixture（`mock-responses/`）はチャットの API の応答を持たないので、同じ確認を 2 か所に書かない。
+
+**確かめた範囲（2026-12-07、#6157）**: 対象メニューの表・画面 URL・権限の名前は、今のコード（`nav-config.ts`・`menu-permissions.ts`・`app/security/permissions.py`）と突き合わせた。各節の「対象 API」は、route があること（`ROUTE_PERMISSIONS` の登録）だけを確かめた。今の画面がその API を呼ぶかは、6 章の `/analyze`・`/reverse` のほかは確かめていない。4 章以降の個々のテスト項目の手順・期待結果（ボタンの名前・部品の名前）は、作成の時点（2026-08）のままで、今の画面とは突き合わせていない。手順の文言が画面と違うときは、画面と各機能の仕様（[sql-structure-roundtrip.md](./sql-structure-roundtrip.md) など）を正とする。
 
 テストデータ配置先:
 
@@ -29,8 +34,9 @@ updated: 2026-10-05
 ## 2. 共通前提
 
 - UI 表示言語は日本語を前提にする。
-- `AI 活用` メニューの閲覧には `search.view` 権限を使う。
-- SQL 実行ボタンは `search.execute` 権限が必要。権限なしでは実行不可 banner を確認する。
+- `AI 活用` のメニューは、メニュー権限（`menu.chat`・`menu.query`・`menu.direct_sql`・`menu.sql_to_question`・`menu.history`）ごとに表示する。権限の無いメニューはサイドナビに出ず、URL を直接開くと権限なしの画面（`/forbidden`）へ移る。
+- SQL の実行（`POST /api/nl2sql/execute`）は `nl2sql.sql.execute` が必要で、`menu.query` と `menu.direct_sql` が継承する（`menu.sql_to_question`・`menu.history` は継承しない）。
+- 旧 action 権限の `search.view`・`search.execute` は、保存済みのロールの権限を読むときに今の `menu.*` へ正規化される（`app/security/permissions.py` の `LEGACY_PERMISSION_ALIASES`）。新しいロールには `menu.*` を付ける。
 - `SELECT SQL を実行` と SQL 生成 preview 実行は `/api/nl2sql/execute` を使う。管理 DDL/DML の `/api/nl2sql/db-admin/execute` とは別の SELECT-only 境界である。
 - 実 OCI / Oracle 接続がない環境では、mock response を使って UI 状態を検証する。
 - fixture の SQL は検証用であり、本番 DB に対して破壊的 SQL を実行しない。
@@ -40,8 +46,8 @@ updated: 2026-10-05
 
 | ID | 観点 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
-| AI-COM-001 | サイドナビ導線 | AI 活用の 4 メニューを順にクリック | ページタイトル、選択状態、URL が一致する | - |
-| AI-COM-002 | 権限制御 | `search.view` のみで表示し、`search.execute` なしで実行系画面を開く | 閲覧は可能、実行ボタンは非表示/disabled または権限 banner | - |
+| AI-COM-001 | サイドナビ導線 | AI 活用の 5 メニュー（チャット・SQL 生成・SELECT SQL を実行・SQL から質問を生成・実行履歴）を順にクリック | ページタイトル、選択状態、URL が一致する | - |
+| AI-COM-002 | 権限制御 | `menu.sql_to_question`・`menu.history` だけのロールでログインし、`/query`・`/direct-sql` を直接開く | サイドナビに SQL 生成・SELECT SQL を実行が出ない。直接開くと権限なしの画面へ移り、SQL を実行できない | - |
 | AI-COM-003 | persistence 未準備 | `/api/nl2sql/persistence` または対象 GET を失敗させる | 画面全体が落ちず、復旧/再試行導線が表示される | `mock-responses/error.persistence-unavailable.json` |
 | AI-COM-004 | loading | API 応答を 1 秒以上遅延 | `TimedLoadingState` / skeleton / processing indicator が表示され、多重実行できない | `mock-responses/*.json` |
 | AI-COM-005 | API エラー | 各 POST を 400/500 にする | `PageNotice` または `FormStatus` に再試行可能なエラーが表示される | `mock-responses/error.validation.json` |
@@ -113,7 +119,7 @@ updated: 2026-10-05
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
 | DIR-001 | 初期表示 | `/direct-sql` を開く | SQL textarea、SQL ファイル読込、実行、クリアが表示される | - |
-| DIR-002 | 権限なし | `search.execute` なしで開く | 実行フォームではなく権限 banner が表示される | - |
+| DIR-002 | 権限なし | `menu.direct_sql` の無いロールで `/direct-sql` を開く | 権限なしの画面へ移る。画面の中でも、実行フォームではなく権限の Banner（「SQL の生成・実行には、このメニューの権限が必要です。」）を出す | - |
 | DIR-003 | SELECT 実行 | SELECT SQL を入力し実行 | `/api/nl2sql/execute` payload に SQL が入り、結果表表示 | `sql/direct-select.sql`、`mock-responses/execute.success.json` |
 | DIR-004 | WITH 実行 | WITH SQL を入力し実行 | SELECT-only として許可される | `sql/direct-with.sql` |
 | DIR-005 | DML ブロック | UPDATE / DELETE を入力し実行 | 400 エラー、結果表は表示されない | `sql/blocked-dml.sql`、`mock-responses/error.select-only.json` |
@@ -129,9 +135,10 @@ updated: 2026-10-05
 - `GET /api/nl2sql/profiles/{profile_id}`
 - `GET /api/schema/objects`
 - `GET /api/schema/objects/{owner}/{object_name}`
-- `POST /api/nl2sql/analyze`
-- `POST /api/nl2sql/reverse`
 - `POST /api/nl2sql/reverse/deep`
+- `POST /api/nl2sql/reverse/sql`
+- `POST /api/nl2sql/reverse/question-sql`
+- `POST /api/nl2sql/analyze`・`POST /api/nl2sql/reverse`（route はあるが、今の画面〔`SqlToQuestionPage.tsx`〕からは呼ばない。画面が呼ぶのは上の 3 つで、流れは [sql-structure-roundtrip.md](./sql-structure-roundtrip.md)。下の REV-003・REV-005 と fixture はこの 2 つの API の形のまま）
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
