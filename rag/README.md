@@ -109,13 +109,13 @@ Marker / Unlimited-OCR / GLM-OCR への対応は削除した(#270)。
 
 `evaluation/golden-set.example.json` は評価 API のテンプレートです。実データ投入後に `evaluation/golden-set.json` へコピーして document id と期待キーワードを調整し、CI / staging gate で使います。
 
-Backend は常に OCI Enterprise AI、OCI Generative AI、Oracle AI Database を前提に動作します。開発・staging・本番のいずれも OCI / Oracle 接続情報を共通 `.env`（リポジトリの `platform/.env`、`PLATFORM_*`）または設定画面から注入してください。RAG 固有の設定は `backend/.env`（`RAG_*`）に置きます（#211。詳細と既存環境の移行は [docs/deployment.md](docs/deployment.md)）。
+Backend は常に OCI Enterprise AI、OCI Generative AI、Oracle AI Database を前提に動作します。開発・staging・本番のいずれも OCI / Oracle 接続情報を共通 `.env`（リポジトリの `platform/.env`、`PLATFORM_*`）または設定画面から注入してください。RAG 固有の設定は `backend/.env`（`RAG_*`）に置きます（#211。詳細は [docs/deployment.md](docs/deployment.md)、既存環境の移行は [docs/deployment/updates/211-shared-env.md](docs/deployment/updates/211-shared-env.md)）。
 
 ## OCI への配備（Resource Manager）
 
 3製品共通の Terraform stack（monorepo root の `terraform/stack/`）で配備します。Oracle Autonomous AI Database は NL2SQL / Agent と共有し、
 RAG は専用の Compute 1 台に NL2SQL / Agent と同じネイティブ配備（uv の venv + systemd + Nginx。Docker は使わない。#286）を作ります
-（CPU の parser だけを配備する）。以前の Docker Compose で配備した環境の移行は [docs/deployment.md](./docs/deployment.md) を参照してください。
+（CPU の parser だけを配備する）。以前の Docker Compose で配備した環境の移行は [docs/deployment/updates/286-docker-compose-to-native.md](./docs/deployment/updates/286-docker-compose-to-native.md) を参照してください。
 「配備する製品」で RAG を選び、入力・配備方式・instance 上の構成・制約は [terraform/README.md](../terraform/README.md) を参照してください。
 
 ## ロードマップ
@@ -147,10 +147,9 @@ MCP サーバーの名前は `rag` にします（組み込みのスキル（[sk
 ## ドキュメント
 
 - [RAG アーキテクチャ](./docs/rag-architecture.md)
-- [AIDB Memory Engineering](./docs/aidb-memory-engineering.md)
 - [評価・観測性・ガードレール](./docs/evaluation-observability-guardrails.md)
 - [検索・回答の能力の一覧（必須 / 任意と縮退）](./docs/answer-capability-inventory.md)
-- [デプロイメント](./docs/deployment.md)
+- [デプロイメント](./docs/deployment.md)（既存環境の更新手順は Issue ごとに [docs/deployment/updates/](./docs/deployment/updates/)）
 - [参考 RAG プロジェクト](./docs/reference-rag-projects.md)
 
 ## シークレット混入防止(gitleaks)

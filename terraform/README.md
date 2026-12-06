@@ -551,7 +551,7 @@ token も出力の上限に数えるため、1200 のような小さい値では
 
 RAG は NL2SQL / Agent と同じく、Docker を使わずネイティブ（uv の venv + systemd + Nginx）で動かします（#286）。
 文書の前処理と解析は、依存が大きく異なるためサービスごとに uv の venv を分け、それぞれを systemd の unit にします。
-詳細と既存環境（Docker Compose で配備した Compute）からの移行は [rag/docs/deployment.md](../rag/docs/deployment.md) を参照してください。
+詳細は [rag/docs/deployment.md](../rag/docs/deployment.md)、既存環境（Docker Compose で配備した Compute）からの移行は [rag/docs/deployment/updates/286-docker-compose-to-native.md](../rag/docs/deployment/updates/286-docker-compose-to-native.md) を参照してください。
 
 - ログイン: 共通認証（`PLATFORM_AUTH_MODE=authenticated`。#214）。最初は構成管理者 `system_admin`（`app_admin_login_user_password`）でログインし、
   「ユーザーとロール」でユーザーとロールを作り、「セキュリティ設定 > 権限管理」でロールごとのメニュー・検索・回答プロファイル・ナレッジベースを設定します。

@@ -1,3 +1,12 @@
+---
+title: "repo の構成と製品間の連携"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-11-20
+updated: 2026-11-20
+---
+
 # repo の構成と製品間の連携
 
 > 扱う範囲: monorepo のディレクトリと package の場所、依存の向きの詳細、製品間・外部の MCP クライアントとの連携の方法、製品から `platform/` を参照する方法。root の [AGENTS.md](../../AGENTS.md) の目次から読み、root の規則と同じ強さで守る（規則を変えるときはこのファイルを直す）。

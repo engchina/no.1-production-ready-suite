@@ -1,8 +1,17 @@
+---
+title: "RAG アーキテクチャ"
+version: 1.1.0
+status: approved
+owner: rag
+created: 2026-06-14
+updated: 2026-12-06
+---
+
 # RAG アーキテクチャ
 
 このリポジトリは、data ingestion、chunking、indexing、hybrid retrieval、reranking、evaluation、observability、guardrails、deployment best practices をカバーする production-ready RAG reference implementation です。Backend は OCI Enterprise AI / OCI Generative AI / Oracle AI Database を直接使い、local / oci の実行モード切り替えは持ちません。
 
-回答は回答フロー（`app/rag/answer_engine.py`・`packages/rag_engine`。#594）だけが行う。旧 standard の回答エンジン（検索モード・根拠確認・回答スタイル・高度な検索・Agent Memory）は #595 で削除した。Oracle Developer Day 2026 の AIDB RAG / Memory Engineering 手法と回答フローの対応は [AIDB Memory Engineering](./aidb-memory-engineering.md) を正とする。回答は `依頼 → 安全チェック → 検索範囲の確定 → 質問の理解と質問拡張 → hybrid 検索（RRF）→ Rerank → 根拠の評価と補正検索（CRAG。選んだときだけ）→ small-to-big → 回答の生成と監査 → 回答側の安全チェック` の順に扱い、単純な vector 類似 chunk 投入に戻さない。
+回答は回答フロー（`app/rag/answer_engine.py`・`packages/rag_engine`。#594）だけが行う。旧 standard の回答エンジン（検索モード・根拠確認・回答スタイル・高度な検索・Agent Memory）は #595 で削除した。Oracle Developer Day 2026 の AIDB RAG / Memory Engineering 手法と回答フローの対応は、下の「[AIDB Memory Engineering の手法と回答フローの対応](#aidb-memory-engineering-の手法と回答フローの対応)」に書く。回答は `依頼 → 安全チェック → 検索範囲の確定 → 質問の理解と質問拡張 → hybrid 検索（RRF）→ Rerank → 根拠の評価と補正検索（CRAG。選んだときだけ）→ small-to-big → 回答の生成と監査 → 回答側の安全チェック` の順に扱い、単純な vector 類似 chunk 投入に戻さない。
 
 ## パイプライン
 
@@ -59,7 +68,7 @@
    - 本番は Oracle AI Vector Search。ベクトル列は `VECTOR(1536, FLOAT32)`。
    - スキーマ成果物は HNSW 索引(`COSINE`、目標精度 `95`、neighbors `32`、efconstruction `500`)を作成する。
    - ベクトル検索は `FETCH APPROX ... WITH TARGET ACCURACY` を使い、問い合わせ側の精度は `RAG_ORACLE_VECTOR_TARGET_ACCURACY` で調整する。
-   - 検索精度は **Vector Index アダプター(`rag_vector_index_profile`)** で手動選択する。`app/rag/vector_index_adapter.py` が profile を解決し、`balanced`(`RAG_ORACLE_VECTOR_TARGET_ACCURACY` をそのまま使用)/ `accurate`(98、既定。#272)/ `fast`(85)で検索時 target accuracy を runtime 即時に切り替える([oracle.py](backend/app/clients/oracle.py) の vector fetch clause へ反映)。推奨 HNSW ビルドパラメータ(neighbors/efconstruction/distance)は `GET/PATCH /api/settings/vector-index` と専用設定画面に参考表示し、適用には索引再作成(`requires_reprovision`)が必要。版管理された schema DDL artifact は自動変更しない。profile は `SearchDiagnostics.config_fingerprint` に反映する（`SearchDiagnostics.vector_index_profile` は #595 で削除した）。
+   - 検索精度は **Vector Index アダプター(`rag_vector_index_profile`)** で手動選択する。`app/rag/vector_index_adapter.py` が profile を解決し、`balanced`(`RAG_ORACLE_VECTOR_TARGET_ACCURACY` をそのまま使用)/ `accurate`(98、既定。#272)/ `fast`(85)で検索時 target accuracy を runtime 即時に切り替える([oracle.py](../backend/app/clients/oracle.py) の vector fetch clause へ反映)。推奨 HNSW ビルドパラメータ(neighbors/efconstruction/distance)は `GET/PATCH /api/settings/vector-index` と専用設定画面に参考表示し、適用には索引再作成(`requires_reprovision`)が必要。版管理された schema DDL artifact は自動変更しない。profile は `SearchDiagnostics.config_fingerprint` に反映する（`SearchDiagnostics.vector_index_profile` は #595 で削除した）。
    - python-oracledb の共有 pool を遅延初期化し、document/chunk の永続化、集計、状態更新を Oracle table に対して実行する。
    - chunk 保存と vector search の入口でも embedding 幅を再検証する。
    - 検索対象の chunk は `INDEXED` の文書に限定する。
@@ -114,6 +123,7 @@
    - 進捗の stage は `history_rewrite`（会話履歴による質問の書き換え）・`answer`（回答フロー）と、その中の入れ子の工程 `answer_step:<工程名>`（「質問の理解」「文書検索（1回目）」など）、検索だけの経路の `retrieval` を通知する（#375 / #593）。この知らせは時間切れの工程・MCP の進み具合に使い、画面の処理の経過は工程の span（下の処理の経過）で出す（#3226）。
    - stage は `rag_search_stage_duration_seconds` で stage 別 latency を記録する。回答フローの工程ごとの時間は `diagnostics.answer.execution_steps` に残る（負荷試験 CLI `search_load_cli` はこれで工程の p95 を集計する）。
    - レスポンスには `trace_id`、`citations`、`guardrail_warnings`、`diagnostics`、`elapsed_ms` を含める。MCP の `rag_search` は `citations` を根拠の `evidence[]`（場所・版・回答で引用したか〔`used_in_answer`〕と使われ方〔`answer_use`。該当を確認 `confirmed` / 参考 `reference`。#2040〕・切り詰めの有無）に写し、本文の続きは `rag_read_source` で読む（#1219。契約は `platform/contracts/mcp/rag-tools.json`）。
+   - `diagnostics`（`SearchDiagnostics`）は、`retrieval_strategy`（常に `hybrid`）・`retrieval_strategy_adapter`（`grounded` = 根拠付き回答 / `retrieval_only` = 検索だけ / `blocked` = 質問の安全チェックで止めた）・`answer`（回答フローの診断。工程の記録 `execution_steps` など）・安全チェックの有効と縮退（`guardrails_input_enabled`・`guardrails_output_enabled`・`guardrail_degraded`）・`filter_keys`・`knowledge_base_count`・`search_answer_profile_applied`・`config_fingerprint` を返す。
    - MCP の回答のツール（#5339・#5352）: `rag_search` は基本の経路（RAG 検索の画面と同じ）で、ナレッジベース・件数・filters を受け、登録済みQ&A・業務ガイド・根拠の拡張を使わない。`rag_chat` は拡張の経路（RAG チャットと同じ）で 1 問に答え（会話の履歴と添付は使わない）、ナレッジベース・filters・件数を受けずに検索・回答プロファイルの設定で答え、プロファイルの省略は自動で選ぶ。登録済みQ&Aの候補・業務ガイドの確認（`needs_clarification`・`clarifications`・`guide`）は `rag_chat` だけが返し、`skip_clarification` は残った条件を分岐で答える。どちらもツールの処理の全体を `rag_answer_timeout_seconds` の 1 つの期限で終える。権限は `rag_search` が `menu.search`、`rag_chat` が `menu.chat`（と `rag_chat_enabled`）、読み取り・推薦はどちらか。
    - MCP の根拠（`rag_search` と `rag_chat` の `evidence[]`）の並びは、同じ経路の回答と同じ `citations` の順のまま（#5173。回答では引用した根拠が先）。`evidence_limit` を超えるときだけ、残す根拠を回答に使った根拠（`used_in_answer`）→ 検索で当たった chunk（`role=retrieved_anchor`。関連度＝rerank の後の順の `evidence_retrieval_rank`）→ 前後の文脈（`neighbor_context` / `same_page_context` / `parent_context` など。`citations` の順）の順で選ぶ（#1348。`app/mcp/tools.py` の `mcp_hit_order`）。`citations` は文書ごとのかたまりの中を文書の順に並べるため、そのまま切ると上位の文書の前置き・前の章で枠が埋まり、当たった chunk が落ちる。`evidence_limit` を超えるときは、上限の内に次の枠をこの順に確保する（上限の内の当たった chunk はその位置のまま、確保した根拠は当たった chunk の後・前後の文脈の前に置き、押し出した当たりは上限の後ろに順位の順で残す）: (1) 検索で当たった上位 5 件の chunk の章の参照の先（当たった chunk が参照する節・当たった chunk の節を参照する文・回答の検索が参照先として足した chunk・当たった chunk が文書名で参照する文書の、回答の検索が参照先として足した chunk のうち参照先 1 つにつき最も関連の高い 1 件（「時間帯は定期保守計画で確かめます」→ 定期保守計画の共通の保守枠。#1400。関連度の順位が上限の外の参照先も含む。当たった chunk 自身が起点の文書名の参照も、参照先の 2 件目以降は確保しない））と、すぐ前・すぐ後の chunk を、上限の 3 割まで（#1390。`LINKED_CONTEXT_LIMIT_SHARE`）。検索拡張・補いの検索で最後の根拠に足した根拠（`evidence_expansion`）は `evidence_limit` に数えず、すべて返す（#5162・#5173。`mcp_evidence`。本文の予算も先に割り当てる）。切った件数は `evidence_omitted`（足した根拠は数えない）。既定の `evidence_limit` は `rag_search`・`rag_chat` とも 12（上限 50）。
    - 根拠の場所（`locator`）には、根拠の先頭の要素の定位子 `element_locator`（`doc:{document_id}/ext:{解析の結果の ID}/page:{頁}/el:{要素の ID}`。`app/rag/element_locator.py`）を入れる（#1330）。解析の結果の ID（`rag_chunk_sets.extraction_recipe_id`）は、文書分割の設定だけを変えて chunk を作り直しても変わらないため、`rag_read_source` に `locator` を渡すと、同じ要素を含む今の chunk を読める（chunk の ID は作り直すたびに変わる）。解析をやり直した後の古い定位子は `source_stale`。要素の ID を持たない分割（文字数・区切り文字・Markdown の見出し）の根拠は `null`。
@@ -122,6 +132,30 @@
    - 文書を順に読む MCP のツール（#1332・#1438）: `rag_outline` は文書の章節の構成（文書の詳細の章節ナビゲーションの章節。`section_id`・階層 `level`・親 `parent_section_id`・頁の範囲・chunk の数・文字数。文書全体は `root_section_id`。`section_id` でその章節の下だけ。`format=compact` は章節を 1 行ずつ字下げした目録 `lines` で、見出しの語の無い章節〔条の番号だけなど〕は本文の書き出し `lead_chars` 字〔省略時は `RAG_OUTLINE_LEAD_CHARS`。既定 60。回答の目次からの章節の選択と共有。#5345〕を添え、40000 字まで。条の多い文書から根拠の条を選び、`rag_read_section` の `citation` で読むため。#2252）を、`rag_read_document` は頁（`page`）・章節の始まり（`section_id`）・根拠の定位子（`locator`）・続き（`cursor`）の位置から本文を chunk の順に `max_chars`（既定 8000・上限 20000）まで返す（章節の終わりで止まらない）。`rag_read_section` は章節（`section_id`、または根拠の `chunk_id` が属する章節。`up` で何段上の親の章節を読むか）の本文を章節の始まりから終わりまで読み、終わりまで読んだら `section_complete=true`、続きは `next_cursor`（章節と chunk_set に縛る）。読んだ章節の頁の範囲・親の id と子の章節を返す。`rag_search` / `rag_chat` の根拠には、属する章節（`section`: `section_id`・名前・階層・頁・文字数・chunk の数・親の id と名前と文字数）を付ける（章節と chunk の対応は [rag-engine.md](./rag-engine.md) の「章節と chunk の対応」）。頁が変わる所に `--- p.N ---` の行を入れ、返した本文に含まれる chunk（`chunk_id`・定位子・本文の中の位置と、根拠の `locator` と同じ場所〔章節の列・頁、表計算は `sheet_name`・`row_start`・`row_end`・`cell_range`。#1471〕）を添え、続きは `next_cursor`（最後まで読んだら `null`）。見え方の条件は検索と同じ。複数レシピの文書は、有効な chunk_set のうちレシピの番号が最も小さいものを読む（同じ本文を別の分け方で持つだけのため）。`cursor` は chunk_set に縛り、作り直された後は `source_stale`。多段の質問は RAG の中で多段に検索せず、Agent がこれらのツールで読み進める（#595 の方針。評価は `evaluation/multi-hop/`、#1335）。
    - 字のとおりの検索の MCP のツール（`rag_grep`。#5293）: 語（`text`。1 行・200 字まで。正規表現・ワイルドカードとしては読まない）を字のとおりに含む行を、文書（`document_ids`。0〜50 件。省略すると見られる文書の全部で、新しい版に置き換えた旧版は除く。指定した文書は旧版も読み、見られない文書を含むと `source_not_found`）から探す。英字の大文字・小文字と全角・半角の違いは同じとみなす（`rag_engine.retrieval.character_forms.fold_width` と `casefold`）。外部のソフト（ripgrep など）は使わず、`SectionMapStore.grep_chunks` の SQL が `rag_read_section` などと同じ見え方の条件（`_oracle_retrieval_where`。tenant・文書 / 分類 / ナレッジベースの範囲・業務 Agent のデータの範囲。有効期間では絞らない）と同じ chunk_set（有効な chunk_set のうちレシピの番号が最も小さいもの）の本文の chunk（派生の chunk を除く）を、所有の章節（`rag_section_chunks`）と一緒に読む。語のうち別の字（全角・半角・大文字）で書かれ得ない字の列があれば `INSTR` で候補の chunk を DB で絞り、無ければ 1 回の呼び出しで 10000 chunk まで読む。一致は行ごとに比べ、結果は文書・本文の順に最大 50 件（文書の `document_id`・`file_name`、章節の `section_id`〔`rag_read_section` に渡す。章節の対応がまだ無い文書は文書全体の章節〕・`section_title`、`chunk_id`、一致した行 `line` と前後 2 行 `before` / `after`。長い行は一致の前後 300 字・前後の行は 160 字に切って `line_truncated`）。上限で打ち切ったら `truncated=true` と次の手 `next_step`（文書・語で絞る）。重なりのある chunk の同じ行は 1 つにする。検索と同じ rate limit。
    - `POST /api/search/stream` は SSE で `stage`、`metadata`、`delta`、`citations`、`done` を返す。`stage` event は工程ごとの `started` / `success` / `error` と低機密 attributes を表す。回答 token は完全生成、PII マスク、groundedness、回答検査の後にだけ `delta` 分割する。
+
+## AIDB Memory Engineering の手法と回答フローの対応
+
+Oracle Developer Day 2026 の「AIDBで進化するRAG / ベクトルを超えるMemory Engineering」で示された手法の各要素が、今の回答フロー（`app/rag/pipeline.py` → `app/rag/answer_engine.py`・`packages/rag_engine`）のどこに当たるかを示す。手法の名前の機能（Memory Router / Retrieval Plan・Resolver / Verifier・Context Builder・Agent Memory）そのものは #595 で削除した（上の「9. AIDB Memory Engineering」）。
+
+| 手法の要素 | 回答フローでの扱い |
+|---|---|
+| Business Context Pack | 検索の前に、誰のどの範囲かを確定する（検索範囲。項目は下の「検索範囲を決める値」） |
+| Memory Router / Retrieval Plan | 質問の理解が質問から条件を読み取り、検索の絞り込み・候補の加点・回答に渡す条件に使う（質問の理解は検索文を作らない。#3496） |
+| evidence（必須根拠） | Oracle AI Vector Search と Oracle Text の hybrid 検索（RRF。[weighted-rrf.md](./weighted-rrf.md)）と Cohere Rerank で選んだ chunk |
+| structure（構造） | 文脈の補完（#5168。根拠ごとに、章節・親子階層の親の本文・前後の chunk のどれか 1 つ。[rag-engine.md の「文脈の補完」](./rag-engine.md#文脈の補完5168)） |
+| history（継続文脈） | チャットの会話履歴による質問の書き換え（`RAG_HISTORY_REWRITE_ENABLED`） |
+| Resolver / Verifier | 回答の生成後の確認（引用の実在と形式だけ。#4714）。根拠が足りないときは、足りない理由（`insufficient_reason`）と人の確認の要否（`needs_human_review`）を回答に付ける |
+| Context Builder | 文脈の補完で復元した文脈を、回答生成のプロンプト（取込・検索・回答設定 > 回答プロンプト）で LLM へ渡す |
+
+### 検索範囲を決める値
+
+検索の前に次を固定する（`app/rag/request_context.py`。HTTP header の名前は大文字と小文字を区別しない）。tenant・対象の文書 / 分類の header と、範囲の表し方（`None` = 制限なし・空の集合 = 拒否全件）は、下の「Oracle AI Database DDL 例」の後の説明にある。
+
+- **user**: production はログイン中の利用者（MCP ではサービストークンの利用者。#232）、local は `X-User-ID` を hash 化し、監査の相関と回答の記録の持ち主に使う。
+- **role / agent / thread**: `X-RAG-Role-ID`・`X-RAG-Agent-ID`・`X-RAG-Thread-ID`（MCP〔`POST /api/mcp`。#232〕では header ではなくサービストークンの `agent_id` / `run_id`）を hash 化して要求の context に持つ。Agent Memory の範囲に使っていたが、Agent Memory は #595 で削除した。
+- **ACL**: production はログイン中の利用者のロールの検索・回答プロファイル / ナレッジベースの対象範囲を使う（#214）。local だけは `X-RAG-Allowed-Document-Ids`・`X-RAG-Allowed-Category-Names`・`X-RAG-Allowed-Knowledge-Base-Ids` を要求の範囲として固定する。
+- **dataset**: `knowledge_base_ids` / `filters.knowledge_base_id` を、ナレッジベースへの所属の条件に固定する。
+- **source ACL / version**: `filters.source_acl`・`filters.document_version` を、chunk の metadata の完全一致の条件に固定する（上の「6. ハイブリッド検索」）。
 
 ## Agent からの呼び出し（MCP）
 

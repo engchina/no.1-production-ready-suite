@@ -1,3 +1,12 @@
+---
+title: "Agent と RAG の連携: 出荷前の点検・障害注入・停止と復帰（#2586）"
+version: 1.0.0
+status: approved
+owner: agent
+created: 2026-11-02
+updated: 2026-11-09
+---
+
 # Agent と RAG の連携: 出荷前の点検・障害注入・停止と復帰（#2586）
 
 Agent は実行・承認・停止を、RAG は検索・根拠・権限の判断を持つ。製品の間は HTTP MCP の契約

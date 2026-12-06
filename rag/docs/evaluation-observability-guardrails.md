@@ -1,3 +1,12 @@
+---
+title: "評価・観測性・ガードレール"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-14
+updated: 2026-12-02
+---
+
 # 評価・観測性・ガードレール
 
 ## 評価

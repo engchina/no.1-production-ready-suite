@@ -1,3 +1,12 @@
+---
+title: "ARCHITECTURE — RAG / NL2SQL / Agent はこのデザインシステムをどう使うか"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-09-13
+updated: 2026-12-01
+---
+
 # ARCHITECTURE — RAG / NL2SQL / Agent はこのデザインシステムをどう使うか
 
 3チームが読む**契約書**です。迷ったらこの文書が優先します。

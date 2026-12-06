@@ -1,3 +1,12 @@
+---
+title: "参考 RAG プロジェクト一覧"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-14
+updated: 2026-11-19
+---
+
 # 参考 RAG プロジェクト一覧
 
 > 本ドキュメントは **Production Ready RAG が参照する外部 OSS / 研究プロジェクトのカタログ** です。

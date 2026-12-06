@@ -1,3 +1,12 @@
+---
+title: "CI とローカルの検証の範囲"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-18
+updated: 2026-12-06
+---
+
 # CI とローカルの検証の範囲
 
 > 扱う範囲: CI の job と workflow・必須 check・テストの書き方（並列・実 Oracle・スタブ）・Python の版と整形・ローカルの検証の範囲・不具合の局所検証からフルフローへ進む順序。root の [AGENTS.md](../../AGENTS.md) の目次から読み、root の規則と同じ強さで守る（規則を変えるときはこのファイルを直す）。
@@ -23,9 +32,11 @@
 - secret 検出は `.gitleaks.toml` / `.gitleaksignore`（書き方は `.gitleaks.toml` の冒頭）。誤検知は fingerprint 単位で `.gitleaksignore` に理由付きで除外する。
 - Dependabot は 3 製品の backend（uv）・frontend（npm）、platform の package（uv・npm。lock だけを上げる）、RAG のサービス、actions を対象にする。公開から 5 日の `cooldown` を置き、npm は monthly（lock の変更は e2e の全件になる）、security updates は entry ごとの group にまとめる。patch / minor は `CI OK` の後に自動 merge される。major・一式の更新・group PR の失敗の扱いは `.github/dependabot.yml` の冒頭。
 - **Python は 3.12 に固定する**（全 `pyproject.toml` の `requires-python = ">=3.12,<3.13"`、直下の `.python-version` は `3.12`。uv は project の中で直下の `.python-version` を読まないため、上限は `requires-python` で掛ける）。版を変えるときは `pyproject.toml`・`uv.lock`・CI の `python-version`・各製品の `init_script.sh` の `uv python install` / `--python` を同じ PR でそろえる。
-- Python の整形は `ruff format`（black は使わない。CI は `uv run ruff format --check .`）。整形だけの commit は `.git-blame-ignore-revs` に載せる。pre-commit（`.pre-commit-config.yaml`）は gitleaks と、commit する backend のファイルへの `ruff format --check` / `ruff check`。
+- Python の整形は `ruff format`（black は使わない。CI は `uv run ruff format --check .`）。整形だけの commit は `.git-blame-ignore-revs` に載せる。pre-commit（`.pre-commit-config.yaml`）は gitleaks、commit する backend のファイルへの `ruff format --check` / `ruff check`、`check-docs.py check`（毎回）、stage した差分の AI のレビュー（`.github/scripts/pre-commit-ai-review.sh`。指示は [review-rules.md](./review-rules.md)。指摘を表示するだけで commit は止めない。`claude` の CLI が無ければ何もしない。差分は外へ送るので、gitleaks が失敗した・無いときは送らない。止めるには `PR_PRECOMMIT_AI_REVIEW=0`。#6139）。
 - root の `scripts/` と `.github/` は `Suite / Scripts` が検査する（shellcheck・`scripts/tests/`・workflow の actionlint・zizmor。zizmor の設定と除外の理由は `.github/zizmor.yml`）。
 - **依存を足す・外すときは [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) も同じ PR でそろえる。** `Suite / Scripts` の `scripts/third-party-notices.py check` が、表の部品が lockfile の依存から外れたときと、npm に permissive でないライセンスの package が増えて表に無いときに失敗する（lockfile の変更でも動く。Python のライセンスは lockfile に無いので、手順は同じ文書の「一覧の更新の手順」。#3392）。
+- **文書は `Docs check` の job の `scripts/check-docs.py check` が確かめる（変更の種類で絞らず毎回動く。Markdown を変えない PR でも、文書がリンクするファイルを消す・改名するとリンクが切れるため。#6139）。** `docs/` の下の文書の先頭の項目（仕様の文書は `title` / `version` / `status` / `owner` / `created` / `updated`、決定・知見・保管した文書はそれぞれの項目）、切れた相対リンク、1,200 行を超える文書、どの Markdown からも参照されない文書、root の `AGENTS.md` の表に入口の無い直下のディレクトリを失敗にする。**`version` と `updated` は、影響度が MEDIUM 以上の変更で上げる**（MEDIUM は minor、HIGH は major。LOW の変更では変えない。並行する PR が同じ行を変えて衝突するのを避けるため）。基準は [knowledge.md](./knowledge.md)。月次の確認（800 行を超えた文書・6 か月更新の無い文書・テストの層の比率・知見の集計）は `docs-health-monthly.yml` が毎月 Issue にする。
+- **テストの層の比率の目標は Unit 70% / Integration 20% / E2E 10%（#6139）。** `Suite / Scripts` の `scripts/test-pyramid.py` が数え（E2E は Playwright の spec、Integration は実 Oracle を使う pytest（`oracle-integration.yml` が実行するものと同じ印: RAG は fixture `oracle_db`、NL2SQL / Agent は `<製品>_RUN_ORACLE_INTEGRATION`）、Unit はそれ以外の pytest と frontend の単体テスト）、目標から 10 ポイントを超えて外れた層を warning で出す（失敗にはしない）。テストを足すときは、足りない層から足す。
 - `AGENTS.md` の大きさは `Suite / Scripts` の `scripts/check-agents-md-size.sh` が確かめる（直下は 20 KiB、直下と各ディレクトリの `AGENTS.md` の合計は 32 KiB まで。`AGENTS.md`・`docs/agents/` の変更でも動く。#2276）。超えたら詳細を `docs/agents/`（製品は `<製品>/docs/agents/`）へ移す。
 
 ## ローカルの検証の範囲
