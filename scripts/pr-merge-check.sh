@@ -165,7 +165,9 @@ if [ "${impact}" != "low" ]; then
   review="$(perl -0pe 's/<!--.*?-->//gs' <<<"${body}" |
     awk '/^## AI レビュー[[:space:]]*$/ { found = 1; next } /^## / { found = 0 } found')"
   first="$(grep -m1 '[^[:space:]]' <<<"${review}" || true)"
-  if [ -z "${first}" ] || [[ "${first}" =~ ^[[:space:]]*未実施 ]]; then
+  # 行頭の Markdown の記号（箇条書き・引用・強調）は読み飛ばして比べる。
+  not_yet='^[[:space:]>*+-]*未実施'
+  if [ -z "${first}" ] || [[ "${first}" =~ ${not_yet} ]]; then
     log "影響度 ${impact} の PR は、本文の「## AI レビュー」に AI のレビューの結果を書いてください"
     echo "needs-ai-review"
     exit 6
