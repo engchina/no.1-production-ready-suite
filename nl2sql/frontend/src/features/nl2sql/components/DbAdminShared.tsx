@@ -145,7 +145,7 @@ export function ManagementPanelShell({
       role="tabpanel"
       aria-labelledby={labelledBy}
       aria-label={ariaLabel}
-      className={`grid gap-4 rounded-md border border-border bg-surface p-4 shadow-sm ${className}`}
+      className={`grid gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)] ${className}`}
       data-testid="management-panel-shell"
     >
       {children}

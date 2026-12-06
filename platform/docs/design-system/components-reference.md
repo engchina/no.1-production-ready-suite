@@ -279,8 +279,9 @@ export function PageHeader({ title, subtitle, status, breadcrumbs, actions = [],
         display: "flex",
         flexDirection: "column",
         gap: tabs ? "var(--space-4)" : 0,
-        padding: tabs ? "var(--page-header-py) 0 0" : "var(--page-header-py) 0",
-        borderBottom: "1px solid var(--color-border)",
+        padding: tabs ? "var(--space-6) 0 0" : "var(--space-6) 0 var(--space-3)",
+        // タブの無い見出しの線は、本文をスクロールしたとき（data-scrolled）だけ出す（#6145）。
+        borderBottom: tabs ? "1px solid var(--color-border)" : "1px solid transparent",
         background: "var(--color-surface)",
       }}
     >
@@ -843,7 +844,7 @@ export function Sidebar({ product, sections = [], currentPath, collapsed = false
                           onClick={onNavigate ? (event) => { event.preventDefault(); onNavigate(item.href); } : undefined}
                           style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: collapsed ? "center" : "flex-start", gap: "var(--space-2-5)", height: "var(--nav-item-height)", padding: collapsed ? 0 : "0 var(--space-3)", overflow: "hidden", borderRadius: "var(--radius-md)", color: "inherit", textDecoration: "none", font: "var(--text-body)" }}
                         >
-                          {active ? <span aria-hidden="true" style={{ position: "absolute", left: 0, top: "50%", width: "0.25rem", height: "1.25rem", transform: "translateY(-50%)", borderRadius: "0 9999px 9999px 0", background: "var(--color-fg)" }} /> : null}
+                          {active ? <span aria-hidden="true" style={{ position: "absolute", left: 0, top: "50%", width: "0.25rem", height: "1.25rem", transform: "translateY(-50%)", borderRadius: "0 9999px 9999px 0", background: "var(--color-accent-emphasis)" }} /> : null}
                           <Icon name={item.icon} size={18} />
                           {collapsed ? null : <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.sidebarLabel || item.label}</span>}
                         </a>
