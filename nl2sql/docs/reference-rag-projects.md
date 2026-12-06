@@ -1,10 +1,10 @@
 ---
 title: "Reference RAG / NL2SQL Project Catalog"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-07-12
-updated: 2026-09-30
+updated: 2026-12-06
 ---
 
 # Reference RAG / NL2SQL Project Catalog

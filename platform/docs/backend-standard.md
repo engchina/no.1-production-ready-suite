@@ -1,10 +1,10 @@
 ---
 title: "Backend standard（RAG を正本）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-06-20
-updated: 2026-11-25
+updated: 2026-12-06
 ---
 
 # Backend standard（RAG を正本）
