@@ -13,7 +13,7 @@ from rag_engine.generation import response_language as response_language_module
 from rag_engine.generation.answer_parts_wire import answer_parts_model
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.citation_wire import canonical_generation_draft, generation_draft_wire_model
-from rag_engine.generation.response_language import default_response_language, generation_language_schema
+from rag_engine.generation.response_language import default_response_language
 from rag_engine.models.llm import GroundedItem
 from rag_engine.resources.runtime import bind_prompt_overrides
 
@@ -53,9 +53,13 @@ def test_unknown_locale_falls_back_to_the_tag(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_language_contract_names_every_generated_text_field() -> None:
-    description = generation_language_schema(generation_draft_wire_model(), PLAIN_QUESTION).model_fields["response_language"].description
+    """回答言語の項目の説明は、実際に送る応答の型の文の欄（文字列の項目）をすべて挙げる。名前は型から差し込む（#6166）。"""
+    model = grounded.final_answer_model(PLAIN_QUESTION, guided=False, unit_catalog=SentUnitCatalog(()))
+    description = model.model_fields["response_language"].description
     assert description is not None
-    for field in ("result", "reasoning", "requirement", "text", "external_data_items", "reference_materials"):
+    text_fields = [name for name, field in model.model_fields.items() if field.annotation is str]
+    assert text_fields == ["answer_body"]
+    for field in text_fields:
         assert field in description
 
 

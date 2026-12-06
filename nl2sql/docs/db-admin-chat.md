@@ -1,3 +1,12 @@
+---
+title: "DB 管理チャット（#2264）"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-10-18
+updated: 2026-10-25
+---
+
 # DB 管理チャット（#2264）
 
 「データ準備」の「管理 SQL を実行」の上の「DB 管理チャット」（`/db-admin-chat`）は、DBA の役割の利用者が自然言語の質問から Oracle の SQL（SELECT・DML・DDL・DCL・PL/SQL のすべて）を作り、確かめてから実行する画面。「チャット」（[sql-chat.md](./sql-chat.md)）は業務プロファイルの範囲の SELECT だけ、「管理 SQL を実行」は SQL を手で書く。DB 管理チャットはその間を埋める。

@@ -1,3 +1,12 @@
+---
+title: "共通の診断ログ契約（#858）"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-03
+updated: 2026-10-15
+---
+
 # 共通の診断ログ契約（#858）
 
 ## 出力と時刻

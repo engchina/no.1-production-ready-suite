@@ -1,3 +1,12 @@
+---
+title: "ページ遷移と作業状態の仕様（RAG）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-09-26
+updated: 2026-11-17
+---
+
 # ページ遷移と作業状態の仕様（RAG）
 
 正本の原則は platform の [UX 契約 workspace-state.md](../../platform/docs/ux-contracts/workspace-state.md)。ここには RAG での割り当て（どの画面・どの field を保存するか、namespace・期限、検証の spec）だけを書く（Issue #132）。

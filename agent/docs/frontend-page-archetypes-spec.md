@@ -1,3 +1,12 @@
+---
+title: "ページの型の割り当て（Agent の差分）"
+version: 1.0.0
+status: approved
+owner: agent
+created: 2026-09-26
+updated: 2026-11-28
+---
+
 # ページの型の割り当て（Agent の差分）
 
 > ページの型（A〜D）と共有プリミティブの共通規約は platform の [UX 契約 page-archetypes.md](../../platform/docs/ux-contracts/page-archetypes.md)、作業状態と離脱ガードは [workspace-state.md](../../platform/docs/ux-contracts/workspace-state.md) が正本。

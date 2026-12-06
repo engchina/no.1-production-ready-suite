@@ -1,3 +1,12 @@
+---
+title: "AIDB Memory Engineering"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-17
+updated: 2026-12-06
+---
+
 # AIDB Memory Engineering
 
 Oracle Developer Day 2026 の「AIDBで進化するRAG / ベクトルを超えるMemory Engineering」で示された RAG 手法を、本プロジェクトの確定スタックへ再マップした実装方針。

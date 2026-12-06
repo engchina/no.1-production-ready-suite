@@ -50,7 +50,9 @@ def test_capture_session_reads_adb_load_operations() -> None:
 @pytest.mark.skipif(
     os.environ.get("NL2SQL_SYNTHETIC_LIVE_TEST") != "1", reason="isolated Oracle opt-in"
 )
-def test_oracle_persistence_roundtrip_and_conflict_rollback() -> None:
+def test_oracle_persistence_roundtrip_and_conflict_rollback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     adapter = _live_adapter()
     prefix = "NL2SQL_T" + uuid4().hex[:8].upper()
 
@@ -133,6 +135,10 @@ def test_oracle_persistence_roundtrip_and_conflict_rollback() -> None:
         assert not store.save(value)  # compare-and-swap fencing
         assert store.get(independent.run_id).status == "pending"
         assert len(store.list("test")) == 2
+        # 利用者向けの一覧の件数の上限は終端の run だけに掛かり、未終了の run は必ず返す（#6156）。
+        with monkeypatch.context() as patch:
+            patch.setattr("app.features.nl2sql.synthetic_store.LIST_TERMINAL_LIMIT", 0)
+            assert [run.run_id for run in store.list("test")] == [independent.run_id]
         with connection() as conn, conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM NL2SQL_SYNTHETIC_LOCKS")
             assert cur.fetchone()[0] == 0

@@ -1,3 +1,12 @@
+---
+title: "フロントエンド メッセージ機構（NL2SQL の差分）"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-11
+updated: 2026-10-26
+---
+
 # フロントエンド メッセージ機構（NL2SQL の差分）
 
 > 通知・成功 / エラー表示・フォーム検証・確認ダイアログ・空 / 読込 / エラー状態の共通規約は platform の [UX 契約 messaging.md](../../platform/docs/ux-contracts/messaging.md) が正本。

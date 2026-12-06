@@ -1,3 +1,12 @@
+---
+title: "no.1-sql-assist Gap Audit"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-06-22
+updated: 2026-09-26
+---
+
 # no.1-sql-assist Gap Audit
 
 基準: `/u01/workspace/No.1-SQL-Assist`

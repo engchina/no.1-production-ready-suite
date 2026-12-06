@@ -1,3 +1,12 @@
+---
+title: "Oracle 原生 hybrid 索引の削除情報の整理"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-11-02
+updated: 2026-11-07
+---
+
 # Oracle 原生 hybrid 索引の削除情報の整理
 
 文書・Chunk の削除や、既存ベクトル／検索本文の更新は、業務と同じ transaction 内で小さな整理要求を記録します。rollback した要求は残りません。検索時の候補上限、検索回数、権限・検索範囲は変更しません。

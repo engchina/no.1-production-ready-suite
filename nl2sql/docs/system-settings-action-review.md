@@ -1,3 +1,12 @@
+---
+title: "システム設定のボタン別レビュー（2026-09-11）"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-09-11
+updated: 2026-10-09
+---
+
 # システム設定のボタン別レビュー（2026-09-11）
 
 対象は OCI 認証、アップロード保存先、モデル、データベース、システムテーブル、外観と証明書の6画面。UI の event handler → API payload → backend の認可・状態更新・永続化を確認し、下表の action を desktop 1280×900 / mobile-375 で検証した。

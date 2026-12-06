@@ -1,3 +1,12 @@
+---
+title: "Agent の API・セキュリティ・技術スタック"
+version: 1.0.0
+status: approved
+owner: agent
+created: 2026-11-02
+updated: 2026-11-02
+---
+
 # Agent の API・セキュリティ・技術スタック
 
 > agent/AGENTS.md の詳細。agent/AGENTS.md の規則と同じ強さで守る。

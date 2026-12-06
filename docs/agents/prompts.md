@@ -1,3 +1,12 @@
+---
+title: "プロンプト（LLM への指示・skill・ツールの説明）の書き方"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-18
+updated: 2026-11-21
+---
+
 # プロンプト（LLM への指示・skill・ツールの説明）の書き方
 
 > 扱う範囲: LLM に渡す文（製品のプロンプト・`skills/`・MCP の instructions とツールの説明・Runtime の指示）の書き方と、LLM の出力の契約・呼び出しの編成・文脈の渡し方。root の [AGENTS.md](../../AGENTS.md) の目次から読み、root の規則と同じ強さで守る（規則を変えるときはこのファイルを直す）。

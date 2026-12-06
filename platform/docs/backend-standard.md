@@ -1,3 +1,12 @@
+---
+title: "Backend standard（RAG を正本）"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-06-20
+updated: 2026-11-25
+---
+
 # Backend standard（RAG を正本）
 
 3 サービス（RAG / NL2SQL / Agent）の backend は同一スタックと同一プラットフォーム挙動を共有する。

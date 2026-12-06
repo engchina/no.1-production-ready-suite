@@ -1,3 +1,12 @@
+---
+title: "Oracle HNSW ベクトル索引 推奨設定"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-14
+updated: 2026-12-06
+---
+
 # Oracle HNSW ベクトル索引 推奨設定
 
 この文書は、本プロジェクトで Oracle AI Vector Search を使う際の HNSW ベクトル索引の推奨設定、採用理由、検証方法、Oracle 公式ドキュメントへのリンクをまとめる。

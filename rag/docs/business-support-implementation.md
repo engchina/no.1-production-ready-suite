@@ -1,3 +1,12 @@
+---
+title: "業務支援の改修の実装の対応表（#1218 / #1254）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-10-07
+updated: 2026-11-10
+---
+
 # 業務支援の改修の実装の対応表（#1218 / #1254）
 
 業務支援の RAG と Agent の改修（引き継ぎ文書 `../rag_poc/handoff.md`。以下 handoff）を、どの Issue / PR で

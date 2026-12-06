@@ -1,3 +1,12 @@
+---
+title: "Reference RAG / NL2SQL Project Catalog"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-12
+updated: 2026-09-30
+---
+
 # Reference RAG / NL2SQL Project Catalog
 
 この catalog は `AGENTS.md` の参照先であり、新機能設計時の比較検討メモを置く。

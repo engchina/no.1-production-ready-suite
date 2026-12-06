@@ -1,3 +1,12 @@
+---
+title: "実行履歴（Run history）の型"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-15
+updated: 2026-11-27
+---
+
 # 実行履歴（Run history）の型
 
 > 3 製品（RAG・NL2SQL・Agent）の「実行履歴」（サイドナビの「AI 活用」の下。アイコン `History`）の一覧と詳細の正本（#1955）。

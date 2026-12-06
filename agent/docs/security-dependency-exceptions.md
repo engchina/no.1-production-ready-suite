@@ -1,3 +1,12 @@
+---
+title: "依存関係セキュリティ例外"
+version: 1.0.0
+status: approved
+owner: agent
+created: 2026-06-28
+updated: 2026-09-28
+---
+
 # 依存関係セキュリティ例外
 
 現在、`pip-audit` で無視している脆弱性はありません。
