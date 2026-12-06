@@ -1081,7 +1081,6 @@ export function DataManagementPage() {
             labelledBy="data-management-tab-preview"
             idPrefix={DATA_MANAGEMENT_ID}
             ariaLabel={t("dataMgmt.workspace.preview")}
-            framed={false}
           >
             <DbObjectListDetail
               showComments
