@@ -1562,7 +1562,8 @@ export function DropDbObjectDialog({
             </Banner>
           )}
           <fieldset className="grid gap-3">
-            <legend className="text-sm font-semibold text-fg">{labels.executeTitle}</legend>
+            {/* legend は fieldset の grid の項目にならず gap が効かないので、下の余白を legend が持つ。 */}
+            <legend className="mb-3 text-sm font-semibold text-fg">{labels.executeTitle}</legend>
             <ExecutionConfirmationField
               value={confirmation}
               onChange={onConfirmationChange}

@@ -967,8 +967,8 @@ export function StatementRunnerCard({
         </div>
         <div className="grid gap-3">
           {executeOnly ? (
-            <fieldset className="grid gap-3 rounded-md border border-border bg-surface p-3">
-              <legend className="px-1 text-sm font-semibold text-fg">
+            <fieldset className="grid gap-3">
+              <legend className="mb-3 text-sm font-semibold text-fg">
                 {confirmationTitle ?? t("dbAdmin.runner.confirmation")}
               </legend>
               {confirmationField}

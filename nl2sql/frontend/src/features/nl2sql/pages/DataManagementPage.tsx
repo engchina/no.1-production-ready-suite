@@ -1814,10 +1814,10 @@ function CsvUploadWorkspace({
         </FormGrid>
 
         <fieldset
-          className="grid gap-3 rounded-md border border-border bg-surface p-3"
+          className="grid gap-3"
           data-testid="data-csv-execution-fieldset"
         >
-          <legend className="px-1 text-sm font-semibold text-fg">{t("dataMgmt.csv.executeTitle")}</legend>
+          <legend className="mb-3 text-sm font-semibold text-fg">{t("dataMgmt.csv.executeTitle")}</legend>
           <ExecutionConfirmationField
             value={confirmation}
             onChange={onConfirmationChange}
@@ -2248,8 +2248,8 @@ function SyntheticWorkspace({
             />
           </FormGrid>
           <FormGrid>
-            <fieldset className="grid content-start gap-3 rounded-md border border-border bg-surface p-3">
-              <legend className="px-1 text-sm font-semibold text-fg">{t("dataTools.syntheticData.options")}</legend>
+            <fieldset className="grid content-start gap-3">
+              <legend className="mb-3 text-sm font-semibold text-fg">{t("dataTools.syntheticData.options")}</legend>
               <TextField
                 id="data-synthetic-sample-rows"
                 label={t("dataTools.syntheticData.sampleRows")}
@@ -2271,8 +2271,8 @@ function SyntheticWorkspace({
             </fieldset>
           </FormGrid>
 
-          <fieldset className="grid gap-3 rounded-md border border-border bg-surface p-3">
-            <legend className="px-1 text-sm font-semibold text-fg">{t("dataTools.syntheticData.executeTitle")}</legend>
+          <fieldset className="grid gap-3">
+            <legend className="mb-3 text-sm font-semibold text-fg">{t("dataTools.syntheticData.executeTitle")}</legend>
             {syntheticCredentialPrecondition}
             <ExecutionConfirmationField
               value={syntheticConfirmation}

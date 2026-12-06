@@ -293,10 +293,10 @@ function ImportWizard({
       </div>
 
       <fieldset
-        className="grid gap-3 rounded-md border border-border bg-surface p-3"
+        className="grid gap-3"
         data-testid="table-import-execution-fieldset"
       >
-        <legend className="px-1 text-sm font-semibold text-fg">{t("tableMgmt.importWizard.executeTitle")}</legend>
+        <legend className="mb-3 text-sm font-semibold text-fg">{t("tableMgmt.importWizard.executeTitle")}</legend>
         <ExecutionConfirmationField
           value={confirmation}
           disabled={loading}
