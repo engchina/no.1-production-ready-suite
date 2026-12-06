@@ -1,6 +1,6 @@
 import { editThreeLineProse } from "./_multiline-prose";
 import { expectGrowingList } from "./_list-viewport";
-import { expect, type Page, test } from "./fixtures/test";
+import { expect, type Page, type Route, test } from "./fixtures/test";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 type KnowledgeBaseStatus = "ACTIVE" | "ARCHIVED";
@@ -237,6 +237,20 @@ test("DEFAULT は先頭表示され、予約名として保護される", async 
   await expectNoPageOverflow(page);
 });
 
+/** 実際の backend と同じく、作成・更新の `retrieval_config` を 422 で拒否する（#6189）。 */
+async function rejectRetrievalConfig(route: Route, payload: object): Promise<boolean> {
+  if (!("retrieval_config" in payload)) return false;
+  await route.fulfill({
+    status: 422,
+    json: {
+      data: null,
+      error_messages: ["retrieval_config は指定できません。"],
+      warning_messages: [],
+    },
+  });
+  return true;
+}
+
 function emptyAdapterConfig() {
   return {
     version: 1,
@@ -315,6 +329,7 @@ async function mockKnowledgeBaseApi(
         return;
       }
       const payload = request.postDataJSON() as { adapter_config?: unknown };
+      if (await rejectRetrievalConfig(route, payload)) return;
       await route.fulfill({
         json: {
           data: {
@@ -335,6 +350,7 @@ async function mockKnowledgeBaseApi(
         description?: string | null;
         default_search_mode?: SearchMode;
       };
+      if (await rejectRetrievalConfig(route, payload)) return;
       if (
         state.knowledgeBases.some(
           (item) => item.name.toLowerCase() === payload.name.toLowerCase()
