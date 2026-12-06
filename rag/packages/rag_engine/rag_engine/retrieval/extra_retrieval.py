@@ -5,8 +5,12 @@
 任意の検索は予約していない残数だけを使う。予約で総枠を増やさない。
 
 - 業務ガイドの必須取得（`guide_required`）と任意の手順検索（`guide_steps`）
-- 小問ごとの検索と根拠の無い要求の再検索（`request_coverage`。#2399・#1279）
+- 全文検索の式が上限に達した質問の、要求ごとの補いの検索（`query_overflow`。種類の名前は
+  `retrieval/query_overflow.py` の `OVERFLOW_KIND`）
 - 補いの検索で当たった文書全体の要約の、その文書の本文に絞った検索し直し（`summary_body`。#5244）
+
+生成の後に不足を探し直す検索は無い（#4714）。`request_coverage`（`REQUEST_COVERAGE_KIND`）は名前だけが残り、
+今この種類で枠を取る検索は無い。
 
 種類ごとの上限は任意の検索に適用する。必須取得も予約数と総枠を超えて実行しない。
 回数を数えるのはこの module の `ExtraRetrievalBudget` だけにし、種類を足すときも同じ枠から取る。

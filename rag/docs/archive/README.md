@@ -11,6 +11,9 @@
 | [answer-evaluation-comparison.md](./answer-evaluation-comparison.md) | 正確性の評価の判定の形（rubric 28 の時点） | 今の判定の形（rubric 47）は evaluation-observability-guardrails.md にある | 2026-12-06 |
 | [answer-prompt-pipeline-review.md](./answer-prompt-pipeline-review.md) | 回答プロンプト画面の段の表示順と、変更履歴との 1 回の照合の結果 | 段の数と名前が今の定義（`app/rag/answer_prompts.py` の `PROMPT_STAGES`）と違う | 2026-12-06 |
 | [retrieval-threshold-validation.md](./retrieval-threshold-validation.md) | 類似度と rerank の関連度の下限を合成データで比べた検証（#4017・#4019） | 採用値が今の既定と違う。原生方式での下限の適用は weighted-rrf.md へ移した | 2026-12-06 |
+| [retrieval-candidate-cap-comparison-4114.md](./retrieval-candidate-cap-comparison-4114.md) | rerank の前の基本候補の上限の比較と、最低点の下の原文の回復の案の比較（#4114） | 当時の既定での 1 回の記録で、基本候補の上限と多様化は #5443 で削除済み。今の段ごとの予算は retrieval-budget-evaluation.md にある | 2026-12-07 |
+| [text-matching-inventory-2026-10.md](./text-matching-inventory-2026-10.md) | rag_engine.matching の導入時の全製品の照合の棚卸しと、合成入力での 1 回の測定（2026-10） | ルールをラベルで照合する経路と測定の module は今のコードに無い。今の契約と利用者は text-matching.md にある | 2026-12-07 |
+| [vector-recall-measurement-2592.md](./vector-recall-measurement-2592.md) | 絞り込みを含む実検索 SQL の再現率と実行計画の 1 回の測定の結果（#2592） | 小さい検証環境での 1 回の値。測り方と、測定で決めた今の検索の条件は oracle-hnsw-vector-index.md にある | 2026-12-07 |
 
 ## 改修・移行の記録
 

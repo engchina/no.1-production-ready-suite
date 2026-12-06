@@ -1,23 +1,27 @@
 ---
 title: "非モデル照合の基礎機能"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: rag
 created: 2026-10-27
-updated: 2026-11-15
+updated: 2026-12-07
 ---
 
 # 非モデル照合の基礎機能
 
-## 責務と導入の判断
+## 責務と今の利用者
 
 `rag_engine.matching` は、解析・条件・順位・理由の四層を持つプロセス内の純粋な部品です。
 LLM・embedding・reranker・DB・外部 API を呼びません。呼出側が先に権限と対象範囲を確かめた候補だけを渡します。
 一致は語の検出であり、規則の適用、条件の確定、同意、承認、事実の裏付けではありません。
 
-利用者は業務ガイドのルール（`pinned`）の照合です。検索・回答プロファイルの知識の層に属し、KB の membership と文書レシピには影響しません（利用者が登録するルールは #4799 で削除）。
-Agent / NL2SQL に同じ入力・出力・最終判断の契約が必要とは確認できなかったため、platform へ抽出しません。
-動的なルールの適用・競合の解決は #3664、確認への自由文の否定・曖昧性の判断は #3657 の責務です。
+製品のコードが今使うのは解析の層の 2 つだけです（検索・回答プロファイルの知識の層。KB の membership と文書レシピには影響しません）。
+
+- `analysis.normalize_text`: 用語・同義語とルールの照合のキー（`rag_engine/knowledge/runtime_knowledge.py` の `_key`）。
+- `analysis.ANALYSIS_VERSION`: 業務ガイドのルールの選択の記録に残す解析版（`rag_engine/knowledge/rule_matching.py`）。
+
+条件（`evaluate`）と順位（`rank_candidates`）の層は、製品の経路からの呼び出しが今はありません。利用者が登録するルールをラベルで照合する経路を #4799 で削除し、業務ガイドのルールは語の照合をせずに選ぶようになったためです（下の「業務ガイドのルールの選択」）。四層の契約は `rag/packages/rag_engine/tests/test_text_matching.py` が確かめます。
+Agent / NL2SQL に同じ入力・出力・最終判断の契約が必要とは確認できなかったため、platform へ抽出しません。同じ契約を必要とする製品が増えた時点で、必要な公開型だけ platform に抽出します（製品同士を import しません）。
 
 ## 四層の契約
 
@@ -48,60 +52,16 @@ Agent / NL2SQL に同じ入力・出力・最終判断の契約が必要とは�
 - コードや ID は `normalization=literal, casefold=False, whitespace=preserve` と exact を呼出側が指定できます。Oracle の引用付き識別子などへ NFKC を一律に適用しません。
 - 一つの条件が返す範囲は既定 8 件までです。原文自体を説明 payload や一般ログへ複製しません。保存と表示は既存の権限・保存期間に従います。
 
-## ルールの照合の契約
+## 業務ガイドのルールの選択
 
-`knowledge.rule_matching.rank_rules` が用途別方針を持ちます。本番の回答で照合に入るのは業務ガイドの `pinned` のルールだけです。以下はラベルで照合するルールの契約です。
+回答で使うルールは、呼び出し元が質問に合うと決めて渡した業務ガイドのルール（`pinned` の印）だけです。質問との語の一致では選びません（`rag_engine/knowledge/rule_matching.py` の `select_guide_rules`）。
 
-- 有効状態、title と triggers の対象、各ラベル 3 点、既にラベルが命中した場合だけ本文の共通語に 1 点を保ちます。本文の語だけでは候補にしません。
-- 英数字・アンダースコアだけのラベルは既存の ASCII 語境界、それ以外は既存の部分一致を明示して使います。新しい基礎機能の term / phrase を既存の日本語ルールへ暗黙に適用しません。
-- 既存の文字列が異なれば意味上の同義語とは推測しません。既存の正規化で同一のラベルだけ重複除去し、意味上のグループを新しく保存値へ付与しません。
-- 上限（通常 6 件）、0 以下の上限を 1 件とする既存の挙動、同点での入力順を保ちます。
-- 呼出側が選んだ `pinned` は既存の別経路です。語が命中したと偽らず `caller_selected` を記録します。タグは認可・同意の根拠ではありません。
-- 既存の `expansion_decisions` に理由を加え、命中したフィールド・範囲・寄与・rank・上限除外を保存します。範囲の元は `offset_source=question_input` です。表示用に正規化した質問の位置と取り違えないでください。
-- OR 条件で不命中のラベルの詳細はルールごとの診断へ複製せず、未充足条件を保持します。基礎層の `evaluate` は全条件の結果を返せます。
+- 対象は、有効（`active`）で `pinned` の印を持つルール。入力の順のまま、上限（`runtime_knowledge.MAX_RULES`）まで選びます。上限が 0 以下でも 1 件は選びます。
+- 選択の記録は `expansion_decisions`（`source=rule`）に残します。`reason` は `caller_selected`（選んだ）か `limit`（上限で外した）で、語が命中したとは記録しません（`matched_labels`・`contributions`・`conditions`・`unmet` は空）。`score_kind=ranking_only`・`rank`・`analysis_version` を添えます。印は認可・同意の根拠ではありません。
+- 選んだルールのうち回答の指示に使うものは、`rule_application.select_rule_applications` が入力の順で決めます（上限は `runtime_knowledge.MAX_MATCHED_RULES`）。本文の無いルール（`no_generation_instruction`）・同じ本文のルール（`duplicate_instruction`）・上限を超えた分（`application_budget`）は使いません。使ったかどうかは選択の記録の `accepted` に入り、選択の段の結果は `matching_eligible`・`match_reason` に残ります。
 
-## 全製品の棚卸しと段階的な移行
+用語・同義語の照合（`runtime_knowledge._matched_terms`）は、条件・順位の層を使いません。同じ正規化のキーで、英数字とアンダースコアだけのラベルは ASCII の語境界、それ以外は部分一致で照合し、正式名の一致 3 点・別名の一致 2 点・説明との共通語 1 点（ラベルが一致したときだけ）で並べて、上限（`runtime_knowledge.MAX_MATCHED_TERMS`）まで採ります。検索語の展開が目的で、ルールの選択とは別の契約です。
 
-調査基点は `7f8649a2b5`。Python の `NFKC` / `casefold` / `match` / `similarity` と既存テストを確認し、検索の候補取得と、照合結果を使う最終判断を分けました。
-UI の検索欄や認可の filter、SQL の文法解析を同じ照合器で置換する調査ではありません。
-
-| 製品・経路 | 入出力・言語・規模 / 上限 | 既存の正規化と最終責務 | 状態・理由 / 主な回帰 |
-| --- | --- | --- | --- |
-| RAG `runtime_knowledge._matched_rules` | 質問と業務ガイドのルール（`pinned`）。各 32 trigger、通常 6 候補 | NFKC・casefold・空白、ASCII 語境界と部分一致。適用・権限は呼出側 | **接続済み**。`test_rule_matching` / `test_runtime_knowledge*` |
-| RAG `_matched_terms` | 最大 1000 用語、各 32 別名、通常 8 候補 | 正式名と別名で重みが異なる。検索語の展開が目的 | **正規化キーだけ共通化**。順位の移行は別評価が必要。`test_runtime_knowledge*` |
-| RAG `domain_keywords._keyword_matches` | 管理語最大 1000、抽出上限 16 | 語境界・長い語優先、包含語の抑制 | **保留**。抽出契約をルールの候補順位へ変えない。`test_domain_keywords` |
-| RAG `approved_faq._similarity_score` | 質問と FAQ の質問、候補数と下限は既存設定（`RAG_APPROVED_FAQ_MIN_SCORE`・`RAG_APPROVED_FAQ_MAX_SUGGESTIONS`） | lower・空白除去・末尾句読点・包含比・n-gram。任意の embedding は別層 | **保留**。候補の下限と意味照合を維持。`test_approved_faq*` |
-| RAG `support_guide_runtime.score_guide` / `support_guide_query` | 許可された公開ガイドの語・別名・質問例と質問。例の類似度・任意の embedding | 空白除去の NFKC・casefold。公開版・条件・分岐・既知条件で最終決定 | **保留**。空白除去と例の類似度を同じ語照合に置換しない。`test_support_guide_matching` |
-| RAG `text_search_tokenizer` / `OracleClient` | 検索文・言語資源から Oracle Text の問い合わせと順位付き chunk | 既存 Sudachi / stemming / 検索文 escaping、ACL・KB・active chunk_set の絞り込み | **変更なし**。DB 索引と検索文は既存基盤。`test_text_search_tokenizer` / Oracle の統合テスト |
-| Agent `evidence_match.matched_features` / `order_weights` | 回答の ID・コード・引用・章節と、今回許可された根拠 | NFKC・空白除去、型別に特徴を集めて出典の順を決める | **対象外**。ルール候補と異なる証拠契約。`test_answer_evidence` / `test_validation_evidence_order` |
-| Agent `guide_steps` / `support_task` | RAG MCP のガイド・手順・確認結果と現在の Run | 条件・版・構造化した選択肢の対応。自由文の取消も専用処理 | **対象外**。MCP の境界・既知条件・承認を維持。`test_guide_steps` / `test_clarification_cancel` |
-| Agent `output_fields.output_value_matches` | 型付きの期待値と実際の出力 | 日付・数値・文字列の型別の正規化 | **対象外**。出力評価を単語の命中に変えない。`test_agent_output_fields` |
-| NL2SQL `object_identity.object_match_key` / `catalog_match_key` | 引用付き owner / object / column の名前とカタログ | 引用符・大文字小文字の区別。権限とは別 | **対象外**。破壊的な正規化は不可。`test_nl2sql_object_identity` |
-| NL2SQL `service._profile_recommendation_tokens` / 類似履歴 | 利用可能なプロファイルと質問、所有者で絞った履歴 | NFKC・n-gram・template 除去と相対スコア。候補提示だけ | **保留**。既存の精度評価が先。`test_recommend_confidence` / `test_nl2sql_similar_history_pool` |
-| 各製品 security router / 一覧 filter | 利用可能な対象の ID・状態・検索欄 | 名前の部分一致は UI の絞込。ACL・所有者・状態の判定は backend | **統合対象外**。候補照合を認可へ昇格させない。各製品の security テスト |
-
-ガイド・FAQ の任意のモデルによる意味照合は残します。この移行で無断停止・非モデルへの fallback の成功扱いをしません。
-今後同じ契約を必要とする製品が増えた時点で、必要な公開型だけ platform に抽出します。製品同士を import しません。
-
-## 基線・評価・性能
-
-再実行: `cd rag/packages/rag_engine && uv run --locked python -m benchmarks.text_matching`。
-基線は benchmark 内の移行前の選択関数です。実行時は import しません。13 組の合成入力で選択と順位を同じ条件で比較します。
-文字幅、別名、語境界、日中英、重複、無効、同点、top-k、多数候補に加え、否定・比較・話題切替は「非モデルの語検出の限界」を期待値にします。
-これらの場面で語の存在は検出しても、意図や対象が確定したとは主張しません。
-
-2026-10-27 の同一ローカルプロセス、warmup 後 9 回、時間計測とは別の 1 回を tracemalloc で測定した結果:
-
-| 合成入力 | 基線 p95 / peak | 理由付き p95 / peak | 選択・順位 |
-| --- | --- | --- | --- |
-| 1000 条・各 1 trigger・同点 | 84.1 ms / 299.7 KiB | 51.5 ms / 2764.4 KiB | 同一 |
-| 1000 条・各 32 trigger | 1883.5 ms / 332.9 KiB | 466.8 ms / 2772.8 KiB | 同一 |
-
-13 組すべて順位が同一、合成の期待値に対する誤命中・漏れは 0 件でした。これは意味上の適用精度の向上を示す測定ではありません。
-初版は後者で p95 2254 ms / 22210 KiB だったため、そのまま採用せず、反復する正規表現のコンパイルと不命中条件の診断の保持を削減して再測定しました。
-理由付きのメモリ増加は残ります。候補数は既存の上限で抑え、原文を一般ログへ出さず、モデルの呼出も増やさない初期移行として採用します。
-速度は実行環境に依存するため CI の絶対時間の合否条件にはしません。多言語の単語区切りの一般的な精度や、実業務の正解率は未評価です。
-
-設計参考: [bool query](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-bool-query) の組合せと最低一致数、
+設計の参考: [bool query](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-bool-query) の組合せと最低一致数、
 [dis_max](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-dis-max-query) の同じ意味の最大寄与。
 検索サービスや新しい DB は導入していません。
