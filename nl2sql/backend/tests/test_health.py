@@ -621,7 +621,7 @@ async def test_nl2sql_starts_with_empty_business_catalog_and_profile() -> None:
         profiles_resp = await client.get("/api/nl2sql/profiles")
 
     assert resp.status_code == 400
-    assert "Schema catalog が空です" in " ".join(resp.json()["error_messages"])
+    assert "スキーマ未取得です" in " ".join(resp.json()["error_messages"])
     # 文言の部分一致に依存しない機械判定用 code(frontend の isSchemaEmptyError が参照)。
     assert resp.json()["error_code"] == "SCHEMA_CATALOG_EMPTY"
     assert resp.json()["problem"]["code"] == "SCHEMA_CATALOG_EMPTY"
@@ -653,7 +653,7 @@ def test_job_on_empty_catalog_sets_schema_empty_error_code() -> None:
     assert job.status == JobStatus.ERROR
     assert job.error_code == "SCHEMA_CATALOG_EMPTY"
     # 例外の文が利用者向けの文と次の操作なので、詳細に分けず 1 文目に出す（#1072）。
-    assert (job.error_message or "").startswith("Schema catalog が空です")
+    assert (job.error_message or "").startswith("スキーマ未取得です")
     assert job.error_detail is None
 
 
@@ -3204,7 +3204,7 @@ async def test_demo_learning_seed_no_longer_creates_fixed_business_history() -> 
         assert seed_data["profile_ids"] == []
         assert seed_data["seeded_history_count"] == 0
         assert seed_data["seeded_feedback_count"] == 0
-        assert "sample data" in seed_data["message"]
+        assert "サンプルデータ管理" in seed_data["message"]
 
         history_resp = await client.get("/api/nl2sql/history")
         assert history_resp.status_code == 200

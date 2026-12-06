@@ -1,0 +1,426 @@
+---
+title: "共有 UI の部品の参照: 一覧"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-12-07
+updated: 2026-12-07
+---
+
+# 共有 UI の部品の参照: 一覧
+
+> [共有 UI の部品の参照（components-reference.md）](./components-reference.md) から、部品の群で分けた文書（#6157）。**節の見出しと本文は分ける前のまま**で、ほかの文書・コードのコメント・lint の文が書く「components-reference「…」」は、この文書の同じ名前の節を指す。正は `platform/packages/ui/src` の型と実装で、決定と理由は [README.md](./README.md) §4。
+
+## Pagination — 変更（#265 / #1891）
+
+> **packages/ui の追加（#265）。** 最初の参照実装（保管した）の props に足したもの。`usePagination(items, pageSize?, options?)` の `options` に
+> `page` / `onPageChange`（制御式。ページ番号を作業状態に保持する。再取得で items が変わってもページを戻さない）と
+> `resetKey`（この値が変わったときだけ 1 ページ目へ戻す）を足した。省略時は従来どおり items が変わると 1 ページ目へ戻る。
+> サーバー側のページング（offset / limit / total）は `offsetPagination({ offset, limit, total, count })` で
+> `page` / `totalPages` / `range` に直し、ページの移動は `offsetForPage(page, limit)` で offset に戻す。既定は `DEFAULT_PAGE_SIZE`（25。#1952 で 10 から変えた）。
+
+> **packages/ui の変更（#1891。advanced pagination）。** 最初の参照実装（前へ・「N / M ページ」・次へ。保管した）は、次の形に置き換えた。
+> 既存の props の `summary` / `prevLabel` / `nextLabel` / `pageIndicator`（翻訳済みの文字列）は**削除**し、文言は `labels`
+> （`Partial<PaginationLabels>`。製品は `paginationLabels()`）と `range` だけで渡す。
+>
+> ```text
+> [1–25 / 123 件] [表示件数 25 件▾]            [«] [‹ 前へ] [ 1 ] / 5 ページ [次へ ›] [»]
+>                                                      1〜5 のページ番号を入力してください（範囲の外のときだけ）
+> ```
+>
+> ```ts
+> <Pagination
+>   page totalPages onPageChange          // 1-based
+>   range?                                 // 左の「1–25 / 123 件」（区切りは en dash、桁区切り）
+>   pageSize? pageSizeOptions? onPageSizeChange?  // 渡したときだけ表示件数の選択（選択肢 10 / 25 / 50 / 100・既定 25）
+>   mode?: "advanced" | "cursor"           // 既定 advanced。cursor は前へ・「N / M ページ」か「N ページ目」・次へ
+>   disabled? labels? ariaLabel? testId? className? />
+> <OffsetPagination offset limit total count onPageChange onPageSizeChange? pageSizeOptions? disabled? … />
+> <CursorPagination depth limit? total? count nextCursor onPrevious onNext disabled? … />  // total を省くと「N ページ目」
+> <PagedDataTable … pageSize? pageSizeOptions? onPageSizeChange? />  // 表示件数を変えると 1 ページ目へ
+> ```
+>
+> - `PaginationLabels` に `pageCount`（「/ N ページ」）・`cursorPage`（「N ページ目」）・`pageInput`（「ページ番号」）・
+>   `pageOutOfRange`・`first`（「最初のページ」）・`last`（「最後のページ」）・`pageSize`（「表示件数」）・`pageSizeOption`
+>   を足した。`pageIndicator`（「N / M ページ」）と `ariaLabel` は必須になった（既定は `DEFAULT_PAGINATION_LABELS`）。
+> - ページ番号の入力: `inputMode="numeric"`（全角の数字も受け付ける。`parsePageInput`）。Enter か欄を離れたときに移る。
+>   範囲の外・数でない値は直前のページに戻し、理由を入力欄の下に出す（`aria-describedby`）。Escape は入力を戻す。
+>   IME の変換を確定する Enter では移らない。
+> - 読み上げ: `nav`（`aria-label`）。今のページ（「2 / 5 ページ」）と範囲の外の理由は、1 つの `role="status"` で読む。
+> - 置き場所の幅（container query）が 28rem 未満では最初へ・最後へを隠す（375px・会話の履歴のパネル）。
+> - 20rem 未満（`ListDetailLayout` の一覧の列の下端）では前へ・次への文字を `sr-only` にしてアイコンだけで出す（#2282）。
+> - 1 ページ以下はページ送りを出さない。表示件数の選択があり、件数が最も少ない段より多いときだけ範囲と選択を出す
+>   （`shouldShowPageSize`）。件数そのものは `ListToolbar` の `count`（`ListCount`）が出す。
+> - `PAGE_SIZE_OPTIONS` は 10 / 25 / 50 / 100（以前は 10 / 50 / 100）。既定の表示件数 `DEFAULT_PAGE_SIZE` は 25（#1952）。`PageSizeSelect` の既定のラベルは「表示件数」、
+>   幅は `xs`（以前は「1 ページの件数」・`sm`）。
+
+---
+
+## DataTable — 変更（一覧用の props。platform #56）
+
+> **packages/ui の追加 props（一覧用、platform #56）。** 最初の参照実装（保管した）に無い、業務一覧の手書き `<table>` を置き換えるための props です。すべて optional で、渡さなければ出力は変わりません。
+>
+> | prop | 役割 |
+> |---|---|
+> | `stickyHeader` | `thead` をスクロール領域の上端に固定する。罫線は th の内側（inset shadow）に持たせ、スクロールしても消えない |
+> | `visibleRows` / `fillVisibleRows` | `number` か `{ base, md }`（md = 48rem 以上）。表頭 + 先頭 N 行の**実測高さ**でスクロール領域の `max-height`（fill では `height`）を決める。2 行セルで行高が変わっても N 行ちょうどが見える |
+> | `scrollAriaLabel` / `scrollTestId` | スクロール領域を `role="region"` + `tabIndex=0` + フォーカスリングにする（WCAG 2.1.1 キーボードでスクロール） |
+> | `selectedRowKey` | master-detail で表示中の行。`aria-current="true"` + `bg-accent-subtle` + 先頭セルの左バー（0.25rem、`--color-accent-fg`。選択を色の差だけで示さない = WCAG 1.4.1）+ `data-surface-tint="accent"`（行内の `fg-muted` / `accent-fg` を淡青面用に深くする = 4.5:1）。全行に `data-selected` |
+> | `isRowSelected` | チェックボックスの複数選択。背景・左バー・`data-surface-tint` だけ付け、状態はチェックボックスが伝える |
+> | `onRowClick` | マウス操作の補助。行内の button / a / input / label 等のクリックでは発火しない。キーボード用に行内の button も置く |
+> | `rowProps` | 行の `className` / `aria-label` / `data-testid` |
+> | `renderRowDetail` | 行の直後に全幅の補足行（分析結果など）。`visibleRows` の計測では直前の行に含める |
+> | `columns[].rowHeader` | `<th scope="row">` で描画する |
+> | `tableClassName` / `loadingRows` | `table-fixed` や `min-w-*`、スケルトン行数 |
+>
+> 並べ替えヘッダーは折り返さず（`white-space: nowrap`）、当たり判定の高さは `--button-height-sm`（タッチ端末では 44px）です。
+
+---
+
+## RowTitleButton — **新規**（#421）
+
+一覧の行の先頭セル（または 375px のカード）に置く対象名のボタンです。仕様と判断の理由は README §4「`RowTitleButton`」。
+
+```tsx
+import { DataTable, RowTitleButton } from "@production-ready/ui";
+
+<DataTable<Feedback>
+  columns={[
+    {
+      key: "question",
+      header: t("feedback.table.question"),
+      rowHeader: true,
+      render: (item) => (
+        <RowTitleButton
+          title={item.question}
+          subtitle={<QuestionMeta item={item} />}
+          current={item.id === selectedId}
+          aria-label={t("feedback.list.selectNamed", { name: item.question })}
+          onClick={() => onSelect(item.id)}
+        />
+      ),
+    },
+    // …
+  ]}
+  rows={items}
+  getRowKey={(item) => item.id}
+  selectedRowKey={selectedId}
+  onRowClick={(item) => onSelect(item.id)}
+/>
+
+// 長い内容は行数で切り詰め、切り詰めたときだけ全文の Tooltip を出す
+<RowTitleButton title={entry.content} maxLines={2} current={entry.id === selectedId} onClick={() => select(entry.id)} />
+
+// 識別子の表示部品を題名に渡す（色は部品の既定の --color-fg にそろえる）
+<RowTitleButton title={<DbObjectName value={name} size="xs" />} subtitle={<DbObjectCommentText id={commentId} comment={comment} />}
+  aria-describedby={commentId} current={name === selectedName} onClick={() => onSelect(name)} />
+```
+
+### RowTitleButton の props
+
+```ts
+export interface RowTitleButtonProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "title" | "children" | "type" | "aria-current"> {
+  /** 対象名。文字列のほか、製品の表示部品も渡せる。 */
+  title: React.ReactNode;
+  /** 対象名の下の補足（12px、--color-fg-muted）。 */
+  subtitle?: React.ReactNode;
+  /** 詳細に表示中の対象か。aria-current="true" を付ける。 */
+  current?: boolean;
+  /** 切り詰める最大行数（1〜3）。既定は切り詰めずに折り返す。 */
+  maxLines?: 1 | 2 | 3;
+  /** 切り詰めたときの Tooltip の全文。title が文字列なら省略できる。 */
+  fullTitle?: string;
+  ref?: React.Ref<HTMLButtonElement>;
+}
+```
+
+| 決めたこと | 理由 |
+|---|---|
+| `type="button"` の文字だけのボタン（共有 `Button` は使わない）。`aria-label`・`aria-describedby`・`data-*`・`disabled`・`ref` はそのまま渡す | 情報一覧の構造コントロールで、アクションボタンの枠・高さを持たせない。詳細を閉じたときのフォーカスの戻り先を `data-*` や `ref` で探せる |
+| 選択の状態は `aria-current="true"` だけ。見た目は行（`DataTable` の `selectedRowKey`）やカードが持つ | 行とボタンの両方が同じ意味の「現在の項目」を持つ（行は背景と左バー、ボタンは Tab で届いたときの読み上げ）。`DataTable` は行の中のボタンのクリックで `onRowClick` を重ねて呼ばない |
+| `maxLines` の切り詰めは `ResizeObserver` で `scrollHeight > clientHeight` を測り、切り詰めているときだけ `Tooltip`（`describe={false}`）を有効にする。文言は `rowTitleTooltipText`（先頭 120 文字 + 「…」） | 切り詰めていない題名に同じ文言の吹き出しを出さない。読み上げ名は全文なので説明として二重に結び付けない。長い全文の吹き出しで一覧を覆わない |
+| class は `pr-touch-target relative`（タッチ端末の当たり判定）と、題名の `group-hover/row-title:underline` | Button の `--button-height-*` と同じく入力方式で判定し、見た目は変えない |
+
+- 製品の置き換え（#421）: RAG（フィードバック・検索・回答プロファイルの管理・検索・回答プロファイルの用語 / ルール）、Agent（エージェント・承認・ツール・メモリ・MCP サーバー・Skill・Plugin・マーケットプレイス・Run）、NL2SQL（プロファイル・DB 管理のオブジェクト一覧・データ管理の対象の選択・フィードバック管理のエントリ）、system-settings（ユーザー・ロール・ロール権限。`SecurityIdentityRowTitleButton`）。
+- 置き換えないもの: 一覧から別ページへ移るリンク（RAG のナレッジベース・ファイル一覧）、カード全体が 1 つのボタンの履歴（NL2SQL のフィードバック履歴）、listbox の選択肢（NL2SQL の DeepSec の対象）、チェックボックスのラベル。
+- 単体テストは `packages/ui/tests/row-title-button.test.tsx`。実ブラウザは RAG `e2e/feedback.spec.ts`・Agent `e2e/entity-archetypes.spec.ts`・NL2SQL `tests/e2e/profile-archive-reset.spec.ts`（desktop / 375px、Tab・Enter・Space・`aria-current`・タッチ端末の当たり判定・切り詰めの Tooltip）。
+
+---
+
+## SearchField — **新規**（#535）
+
+一覧の絞り込み（画面上の一覧・表を名前などで絞る）の検索欄。入力に合わせて絞り込み（debounce 300ms、Enter はすぐ）、IME の変換中は絞り込まず、消去と件数の読み上げを持ちます。検索ボタンは置きません。決めたことの表は README §4「`SearchField`」、どの検索に使うか（重い検索は明示実行）は UX 契約 [page-archetypes.md「一覧の絞り込みの検索」](../ux-contracts/page-archetypes.md#一覧の絞り込みの検索535)。
+
+```tsx
+import { ClearActionButton, EmptyState, SearchField } from "@production-ready/ui";
+
+// サーバー側で絞り込む一覧（RAG の検索・回答プロファイル）。q は作業状態に保存した適用中の検索語。
+const [view, setView] = useWorkspaceState("searchAnswerProfiles.view", INITIAL_VIEW, isView);
+const query = useSearchAnswerProfiles({ q: view.q || undefined, limit, offset: view.offset });
+// ↑ queryKey に q を入れ、placeholderData: keepPreviousData（古い応答で上書きしない・前の一覧を出したまま）
+
+<SearchField
+  id="search-answer-profile-search"
+  label={t("searchAnswerProfiles.search.placeholder")}
+  labelHidden
+  value={view.q}
+  onSearch={(next) => setView((current) => ({ ...current, q: next, offset: 0 }))} // 変わったら 1 ページ目
+  clearLabel={t("common.clearSearch")}
+  resultCountLabel={query.data ? t("common.searchResultCount", { count: query.data.total }) : ""}
+  placeholder={t("searchAnswerProfiles.search.placeholder")}
+  className="w-full sm:w-64"
+/>
+
+// 0 件: 空の状態と「検索語をクリア」
+{view.q ? (
+  <EmptyState
+    title={t("searchAnswerProfiles.search.noResultsTitle")}
+    hint={t("searchAnswerProfiles.search.noResultsHint")}
+    action={<ClearActionButton label={t("common.clearSearch")} onClick={() => applySearch("")} />}
+  />
+) : null}
+
+// 所有者名のように、入力中も大文字で見せ、確定した値も大文字にする（NL2SQL の DbOwnerPrefixFilterField）
+<SearchField id="owner" label="所有者" value={owner} onSearch={setOwner} clearLabel="入力をクリア"
+  formatInput={(v) => v.toUpperCase()} normalize={(v) => v.trim().toUpperCase()} />
+```
+
+### SearchField の props
+
+```ts
+export const SEARCH_FIELD_DEBOUNCE_MS = 300;
+
+export type SearchFieldProps = Omit<
+  TextFieldProps,
+  "type" | "value" | "defaultValue" | "onChange" | "onValueChange" | "onClear" | "leadingIcon" | "required" | "requiredLabel"
+> & {
+  /** 適用中の検索語（作業状態・URL に保存している値）。外から変わったときだけ入力欄を合わせる。 */
+  value: string;
+  /** 確定した検索語（正規化済み）。入力が止まって debounceMs・Enter・消去・入力欄が外れるときに呼ぶ。IME の変換中は呼ばない。前回と同じなら呼ばない。 */
+  onSearch: (value: string) => void;
+  /** 消去ボタンの読み上げ名と Tooltip（翻訳済み）。 */
+  clearLabel: string;
+  /** 既定 300。0 なら確定した入力のたびにすぐ呼ぶ。 */
+  debounceMs?: number;
+  /** onSearch に渡す前の正規化（既定は trim）。 */
+  normalize?: (value: string) => string;
+  /** 入力中の文字の見せ方（例: 大文字）。IME の変換中は適用しない。 */
+  formatInput?: (value: string) => string;
+  /** 件数の文言。検索語があるときだけ role="status"（aria-live="polite"、sr-only）で読み上げる。 */
+  resultCountLabel?: string;
+  /** 入力中の文字（下書き）が変わったとき。絞り込みには onSearch を使う。 */
+  onDraftChange?: (draft: string) => void;
+};
+
+// IME 対応の Enter の判定（重い検索の明示実行・条件フォーム・追加の入力欄で使う）
+export function isImeComposing(event: KeyboardEventLike): boolean; // isComposing または keyCode 229（Safari）
+export function isSubmitEnter(event: KeyboardEventLike): boolean;  // key === "Enter" かつ変換中でない
+```
+
+| 決めたこと | 理由 |
+|---|---|
+| 入力中の文字（下書き）は部品が持ち、`value` は適用中の値だけにする。最後に `onSearch` へ渡した値を覚え、`value` がそれと違う値に変わったときだけ外からの変更として入力欄を合わせる | 親が `trim` した値・大文字にした値を返しても、入力中の空白・文字を書き換えない |
+| debounce のタイマーは部品の中の 1 つ。親で `useDebouncedValue` などを重ねない（NL2SQL の 5 ページの 250ms を外した） | 反映が 550ms に遅れない。debounce と IME の判定を 1 か所にする |
+| `compositionstart` で待っている分を取り消す。`compositionend` で確定した値を予約する（ブラウザにより確定後の `input` が来ないため） | 変換の途中の読みで絞り込まない。確定した値を取りこぼさない |
+| Enter は `preventDefault` して囲む form を送信しない。変換を確定する Enter は既定の動作も止めない | 一覧の絞り込みは form の送信ではない。IME の確定を妨げない |
+| 入力欄が外れるときは待っている分を確定する。部品の外の状態（作業状態）が同じ画面に残るとき、消した・入力した検索語が戻らない。画面ごと外れる（別のページへ移る）ときは親の状態も消えるので、残したい e2e は Enter で確定してから移る | 一覧 ⇄ 作成の切り替えで、消したはずの検索語が一覧に戻っていた |
+
+- 単体テストは `packages/ui/tests/search-field.test.tsx`（debounce・Enter・trim・正規化・`formatInput`・IME の `compositionstart` 〜 `compositionend` と確定の Enter・消去・外からの変更・外れるときの確定・件数の読み上げ。fake timers）。
+- 実ブラウザは RAG `e2e/list-search.spec.ts`（検索・回答プロファイル・ナレッジベース。ボタンなし・入力に合わせた問い合わせ・IME・0 件の「検索語をクリア」、desktop / 375px、ライト / ダーク）、Agent `e2e/list-search.spec.ts`（メモリ）、NL2SQL `tests/e2e/nl2sql-workflows.spec.ts`（学習候補・アプリ内フィードバック）。IME は `compositionstart` → `isComposing` の `input` → `compositionend` の DOM event を出して確かめる（Playwright の keyboard は IME を通さない）。
+- 製品の置き換え: RAG（ナレッジベース・検索・回答プロファイル・文書・フィードバック・ナレッジベース詳細の追加する文書）、NL2SQL（`DbManagementSearchField` / `DbOwnerPrefixFilterField` を使う全一覧・DB 管理のオブジェクト一覧・スキーマ参照・アプリ内フィードバック・学習候補）、Agent（メモリ）、system-settings（`SecuritySearchField`: ユーザー・ロール・権限管理・権限の対象。NL2SQL の Deep Data Security も使う）。
+
+---
+
+## ListToolbar / ListPicker / LoadMoreFooter — **新規**（#600）
+
+一覧の上のツールバー（検索欄の位置）と、数千〜数万件の候補から一覧で複数を選ぶ部品。数十〜数百件を選択欄で選ぶものは `SearchableSelectField` / `SearchableMultiSelect`（#578）。規則は UX 契約 page-archetypes.md「一覧のツールバー」「大量の候補から選ぶ」、見た目の変更は README §7 の 53。
+
+```tsx
+import { FormActionBar, FormStatus, ListPicker, ListPickerSheet, ListToolbar, SearchField } from "@production-ready/ui";
+
+// 一覧のツールバー: 左に検索（先頭・lg 28rem）→ 絞り込み、右に件数 → 一覧への操作。検索欄に幅の class を付けない。
+<ListToolbar
+  search={<SearchField id="kb-docs-search" label="所属文書を検索" labelHidden value={q} onSearch={setQ} clearLabel="検索語をクリア" />}
+  filters={<FilterSelect id="kb-docs-kind" label="種類" … />}   // 絞り込みは FilterSelect / FilterChipGroup（#1933。下の「一覧の絞り込み」）
+  count={{ total: 25 }}                  // 「全 25 件」（#1891。以前は summary="25 件"）
+  actions={<Button ref={openerRef} variant="secondary" icon={FilePlus2} aria-haspopup="dialog" aria-controls="kb-add-documents" onClick={() => setOpen(true)}>文書を追加</Button>}
+/>
+
+// ページの一覧へ追加する操作は、右から出すシートで開く（#5279）。開くボタンは開くだけ（aria-haspopup="dialog"）。
+// 見出しは開くボタンと同じ語だけ。検索は placeholder だけ（label は読み上げの名前）で、開いたらフォーカスする。
+// 下部に「N 件を追加 / キャンセル」を固定し、結果（一部失敗）は status（FormStatus。Toast にしない）。
+<ListPickerSheet
+  open={open}
+  onClose={() => setOpen(false)}
+  id="kb-add-documents"
+  title="文書を追加"
+  closeLabel="閉じる"
+  label="追加する文書の候補"
+  items={items}
+  selectedKeys={selectedKeys}
+  selectedItems={selectedItems}
+  onToggle={(item, selected) => …}
+  search={{ label: "追加する文書を検索", placeholder: "文書名で検索", value: q, onSearch: setQ }}
+  total={total} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore}
+  submitLabel={`${selectedKeys.size} 件を追加`}
+  submitIcon={FilePlus2}
+  onSubmit={submit}                      // 全部成功: 閉じて Toast・一覧を取り直す。一部失敗: 閉じずに status へ
+  submitting={isPending}
+  cancelLabel="キャンセル"
+  actionsLabel="文書の追加"
+  status={<FormStatus tone="danger" message={failure} />}
+  returnFocusRef={openerRef}             // 閉じたら「文書を追加」へ戻す
+  testId="kb-add-documents"              // 一覧は <testId>-list、確定は <testId>-submit / -cancel
+/>
+
+// フォームの値として常に見せる選択は、ページの中に ListPicker を置く（NL2SQL の許可する表・ビュー、権限管理の「利用できる対象」）。
+// サーバーの検索（q）と追加読み込み（total / hasMore / loadingMore / onLoadMore は #578 の remote と同じ名前）
+<ListPicker
+  id="profile-allowed-objects"
+  title="許可する表・ビュー"
+  label="許可する表・ビューの候補"        // listbox の名前
+  items={items}                          // { key, label, textValue, description?, meta?, disabled?, disabledReason?, groupKey? }[]
+                                         // disabledReason（例:「追加済み」）は meta の左の中立の灰色のバッジ。meta は右端に固定（#5279）
+  groups={groups}                        // 任意: { key, label, textValue, countLabel?, onSelectAll?, onClearAll?, … }[]
+  selectedKeys={selectedKeys}            // ReadonlySet<string>
+  onToggle={(item, selected) => …}
+  onSelectMany={(items) => …}            // 任意:「表示中をすべて選択」
+  onClearSelection={() => …}             // 任意:「選択をすべて解除」
+  selectedItems={selectedItems}          // 任意:「選択中だけ表示（K）」
+  search={{ label: "表・ビューを検索", value: q, onSearch: setQ }}
+  total={total} hasMore={hasMore} loadingMore={loadingMore} loadMoreError={error} onLoadMore={loadMore}
+  loading={isPending} refreshing={isPlaceholderData} stale={isPlaceholderData}  // 条件の変わらない取り直しは refreshing だけ
+  disabled={saving}                      // 任意: 保存中は切り替えない（<fieldset disabled> の中も同じ）
+  fixedHeight                            // 任意: 並べた 2 つの一覧の高さをそろえる
+  labels={…}                             // 翻訳済みの文言（既定は日本語。DEFAULT_LIST_PICKER_LABELS）
+  actions={<FormActionBar primaryActions={[{ id: "apply", label: "選択を反映", icon: Check }]} … />}
+/>
+```
+
+| 決めたこと | 理由 |
+|---|---|
+| 候補の一覧は listbox（`aria-multiselectable`・`aria-checked`）。Tab で listbox に入り、↑↓ / Home / End / PageUp / PageDown で移り、Space（Enter。IME の変換中は無視）で切り替える。グループの端の ↑↓ で隣のグループの listbox へフォーカスを移す | APG の multi-select listbox。候補の数だけ Tab を押させない。仮想スクロールで外れたグループにも矢印で届く |
+| グループは見出し（件数・「すべて選択」「選択をすべて解除」。非同期でよく、実行中は同じピッカーの一括操作を止める）と listbox を分ける | listbox の子は選択肢だけ（ボタンを入れない） |
+| 行の名前は `aria-labelledby`、補足・選べない理由は `aria-describedby` | Playwright の `getByLabel` / `getByRole("option", { name })`、読み上げで名前が短く伝わる |
+| 100 行を超えたら見えている行と、キーボードの位置の行だけを描く（行の高さは描いた行から測る。`lib/list-window.ts`） | 数千件でも重くならない。スクロールしてもフォーカスが body に落ちない |
+| 検索語・「選択中だけ表示」を変えたら一覧の先頭へ戻す。「選択中だけ表示」は `selectedItems` を検索語で画面側で絞る | 読み込みの範囲の外にある選択も確かめられる |
+| `LoadMoreFooter` は失敗中は「さらに読み込む」を出さず、Banner の「再試行」だけにする | 同じ処理のスピナー・ボタンを 1 つにする（messaging §3.7） |
+| 選べない理由（`disabledReason`）は中立の灰色の `StatusBadge`（`Link` のアイコン）で `meta` の左に置き、`meta` は右端に固定する。行の位置は変えない（#5279） | 理由の有無で状態の列がずれない。名前の順を保つ |
+| `ListPickerSheet` は `SideSheet`（`side="right"`・`size="md"`・`fullScreenBelowSm`）の中に `ListPicker`（`fill`・枠なし）を置き、`footer` に「N 件を追加 / キャンセル」と `status`、`initialFocusRef` で検索欄へフォーカスする。確定の処理中は閉じない。開くたびに一覧の中の状態を作り直す（選択と検索語は製品が開くときに空にする）（#5279） | 追加の操作をページに差し込まない。確定の操作を常に見せ、結果をモーダルの中に出す |
+
+- 単体テストは `packages/ui/tests/list-picker.test.tsx`（読み上げの属性・↑↓ / Home / End / Space / Enter・IME の確定の Enter・グループ間の移動・3,000 件の仮想スクロール・検索欄の IME と件数の読み上げ・0 件・追加読み込みと再試行・一括選択と「選択中だけ表示」・無効・`list-window` の計算）。
+- 実ブラウザは RAG `e2e/knowledge-bases.spec.ts`（モックで 3,000 件から検索して複数を追加、desktop / 375px、ライト / ダーク、キーボード。所属文書の検索とページング）と NL2SQL `tests/e2e/profile-allowed-objects.spec.ts`（許可する表・ビュー）。
+- 製品の置き換え: RAG（ナレッジベースの「文書を追加」、所属文書・ナレッジベース・検索・回答プロファイル・文書の一覧のツールバー）、NL2SQL（業務プロファイルの許可する表・ビュー、`DbObjectSelectorFooter`）、system-settings（権限管理の「利用できる対象」。`RolePermissionTargetOption` は削除）。
+
+---
+
+## ColumnBrowser — **新規**（#2141）
+
+段の決まった階層の一覧を列で見る（Miller columns）。規則と理由は README §4「`ColumnBrowser`」、見た目の変更は README §7 の 136。
+
+```tsx
+import { ColumnBrowser, RowActionMenu, Button } from "@production-ready/ui";
+
+<ColumnBrowser
+  ariaLabel={t("documentCategories.browser.label")}       // role="group" の名前
+  columns={[
+    {
+      id: "level-1",
+      title: "大分類",                                       // 2 段目からは「10_業務A の中分類」のように上の段の名前を入れる
+      count: "2 件",
+      headerAction: <Button size="sm" variant="secondary" icon={Plus}>大分類を追加</Button>,
+      items: nodes.map((node) => ({ id: node.id, label: node.name, meta: "中分類 1 · 文書 2 件", hasChildren: true,
+        actions: <RowActionMenu actions={…} ariaLabel={`${node.name} の操作`} /> })),
+      selectedId: large?.id ?? null,
+      onSelect: (id) => select({ large: id }),               // 選択は製品が URL などに持つ
+      before: adding ? <NameForm … /> : undefined,           // 任意: 一覧の上の入力行（追加）
+      renderItem: (item) => (renaming === item.id ? <NameForm … /> : undefined), // 任意: 行の代わり（名前の変更）
+      empty: <EmptyState title="大分類がまだありません" />,
+    },
+    { id: "level-2", title: "中分類", items: [], placeholder: "大分類を選ぶと、その下の中分類を表示します。" }, // 上の段が未選択
+    …
+  ]}
+  activeColumnId={opened ? `level-${opened.level}` : undefined} // 任意: 狭い置き場所で出す列（検索から開いた項目の列。#2143）
+  backLabel={(index) => `${levels[index - 1]}に戻る`}          // 狭い置き場所の戻るボタン（index は表示中の列）
+  onBack={(index) => clearSelectionFrom(index - 1)}
+/>
+```
+
+- 列の中の行の一覧は `INFORMATION_LIST_SCROLL_CLASS`（5 / 8 行）・行は `INFORMATION_LIST_ROW_CLASS`。製品で高さを書かない。
+- 狭い置き場所（コンテナ 48rem 未満）は `placeholder` の無い一番右の列だけを出す（`data-active="true"`）。`activeColumnId` を渡すとその列を出す（案内の出ている列・知らない ID は使わず、既定に戻る）。列の行を選んだ・戻ったら、製品は `activeColumnId` を外す。
+- 単体テストは `packages/ui/tests/column-browser.test.tsx`（選択・案内・狭い置き場所の列・↑↓ / → / ←・戻る）。実ブラウザは RAG `e2e/document-categories.spec.ts`（desktop 3 列 / 375px 1 列ずつ、URL の選択、検索、列の中のスクロール、ダーク）。
+
+---
+
+## 一覧の絞り込み: FilterSelect / FilterChipGroup / ListToolbar の条件のクリアとシート — **新規**（#1933）
+
+一覧のツールバーの絞り込みの部品。規則（揃え・選択とチップの使い分け・条件のクリア・狭い画面・期間・作業状態）は UX 契約 page-archetypes.md「一覧の絞り込みの部品」、見た目の変更は README §7 の 103。
+
+```tsx
+import { FilterChipGroup, FilterSelect, isFilterActive, ListToolbar, SearchField } from "@production-ready/ui";
+
+const activeFilterCount = [isFilterActive(kind, "all"), isFilterActive(status, "all")].filter(Boolean).length;
+
+<ListToolbar
+  testId="run-history-toolbar"
+  search={<SearchField id="run-q" label={t("history.search")} labelHidden value={q} onSearch={setQ} clearLabel={t("search.clear")} />}
+  filters={
+    <>
+      {/* ボタンの中に「種類: すべて」。上のラベルは出さない。読み上げ名は「種類」 */}
+      <FilterSelect id="run-kind" label={t("history.kind")} value={kind} options={kindOptions} onValueChange={setKind} />
+      {/* 「すべて」を含めて 5 つまで。件数は任意 */}
+      <FilterChipGroup
+        label={t("history.statusFilter")}           // group の名前（画面には出さない）
+        value={status}
+        options={[{ value: "all", label: t("all"), count: total }, { value: "failed", label: t("failed"), count: failed }]}
+        onValueChange={setStatus}
+      />
+    </>
+  }
+  activeFilterCount={activeFilterCount}            // 既定と違う絞り込みの数（検索語は数えない）
+  searchActive={q !== ""}
+  onClearFilters={resetView}                       // 検索語・絞り込みを既定に戻し、1 ページ目へ
+  filtersLayout="wrap"                             // 絞り込みが 3 つ以上なら "sheet"（28rem 未満で「絞り込み（N）」→ シート）
+  count={activeFilterCount || q ? { total, matched } : { total }}
+  labels={listToolbarLabels()}                     // 製品の i18n（既定は日本語。DEFAULT_LIST_TOOLBAR_LABELS）
+/>
+```
+
+### FilterSelect の props
+
+| prop | 型 | 説明 |
+|---|---|---|
+| `id` / `label` / `value` / `options` / `onValueChange` | `SelectField` と同じ | `label` はボタンの中の「〈label〉: 」と読み上げ名 |
+| `defaultValue` | `T` | 絞り込まない値（「すべて」）。既定は `options` の先頭の値。これ以外で `data-filter-active="true"` |
+| `width` | `"xs" \| "sm" \| "md" \| "lg"` | 既定 `sm`。「ラベル: 値」の長さで選ぶ（`full` は無い） |
+| `size` / `disabled` / `data-testid` / `className` | | `SelectField` と同じ |
+| `searchable` / `searchLabels` | `boolean` / `Partial<SearchableSelectLabels>` | 選択肢がデータから来る絞り込み（プロファイル・業務 Agent など）を検索して選ぶ（#5266）。`SearchableSelectField` の `labelPlacement="inline"` で同じ「ラベル: 値」・強調・幅にする。`searchLabels` は製品の i18n の `searchableSelectLabels()`。選択肢の `disabled` と `data-testid` は使えない（ボタンは `id` で引く） |
+
+- 数百件から選ぶ対象は `SearchableSelectField` に `labelPlacement="inline"` と `active={isFilterActive(value, "ALL")}` を渡す（「ナレッジベース: すべて」。選んだ名前は 1 行で切り、全文は `title`。`data-filter-select-label` / `data-filter-select-value` は `FilterSelect` と同じ。#1933 段 2）。
+
+### FilterChipGroup の props
+
+| prop | 型 | 説明 |
+|---|---|---|
+| `label` | `string` | `role="group"` の `aria-label`（例「状態で絞り込み」） |
+| `value` / `onValueChange` | `T` / `(value: T) => void` | 1 つを選ぶ。選んでいるチップを押しても呼ばない |
+| `options` | `{ value, label, count? }[]` | 5 つまで（`FILTER_CHIP_MAX_OPTIONS`）。`count` は桁区切りの等幅数字で、読み上げは説明（`aria-describedby`） |
+| `size` | `ControlSize` | 既定 md（検索欄と同じ） |
+| `disabled` / `data-testid` / `className` | | |
+
+### ListToolbar の追加の props（#1933）
+
+| prop | 型 | 説明 |
+|---|---|---|
+| `activeFilterCount` | `number` | 既定と違う絞り込みの数。「絞り込み（N）」と「条件をクリア」を出す条件 |
+| `searchActive` | `boolean` | 検索語がある（「条件をクリア」を出す条件） |
+| `onClearFilters` | `() => void` | 渡すと、条件があるあいだ絞り込みの後ろに「条件をクリア」（`data-list-toolbar-clear`） |
+| `filtersLayout` | `"wrap" \| "sheet"` | 既定 `wrap`。`sheet` はツールバーが 28rem（`LIST_TOOLBAR_NARROW_REM`）未満のとき、絞り込みを `SideSheet` に入れる（`data-list-toolbar-filters-layout="sheet"`、シートの `data-testid` は `${testId}-filters-sheet`） |
+| `labels` | `Partial<ListToolbarLabels>` | `clearFilters` / `filtersButton(n)` / `filtersSheetTitle` / `filtersSheetClose` / `showResults(matched)` |
+
+- 単体テストは `packages/ui/tests/list-filters.test.tsx`（inline のラベルと読み上げ名・絞り込み中の強調・`defaultValue`・上のラベルの目印・チップの `aria-pressed` と高さと件数の説明・条件のクリアの出し分けと位置・狭い置き場所のシートと「N 件を表示」・文言の上書き）。
+- ツールバーの中の欄の幅の段は container（ツールバーの幅 28rem）で切り替わる（`ListToolbar` が `FieldWidthScopeProvider scope="container"` で包む）。container query で並べ方を決める自前の区画で同じことをするときは `<FieldWidthScopeProvider scope="container">` で包み、ネイティブの欄は `fieldControlClassName({ width, scope: useFieldWidthScope() })`。
+- e2e は `findToolbarFieldWidthMismatch(page)`（縦に積んだツールバーで、検索欄と幅のそろわない欄）も使う。
+- e2e は `platform/packages/ui/e2e/layout-checks.ts` の `findToolbarMisalignment(page)`（ツールバーの同じ行の部品の高さと縦の中心のずれ。`expect(await findToolbarMisalignment(page)).toEqual([])`）。移行前の画面（上のラベルの欄・`ToggleChip`）では、ずれた行が返る。
+- 製品の置き換え（#1933 の段 2〜4）: `SelectField`（上のラベル）→ `FilterSelect`、`role="group"` の `ToggleChip` の並び（Agent の局所の `FilterChipGroup` を含む）→ 共通の `FilterChipGroup`、空の状態だけにあった条件のクリア → `onClearFilters`、`summary` の件数 → `count`。3 製品に適用済みで、`adherence.oxlintrc.json` の lint が `ListToolbar` の `filters` の中の `SelectField`・`ToggleChip`・`labelPlacement="inline"` の無い `SearchableSelectField` を検出する。

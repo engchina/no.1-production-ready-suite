@@ -7,6 +7,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location(
     "check_docs", Path(__file__).resolve().parent.parent / "check-docs.py"
@@ -128,18 +129,20 @@ class CheckDocsTest(unittest.TestCase):
         self.assertEqual(errors, [])
         errors, _ = self.run_check(self.base(**{"rag/docs/a.md": exact + "x\n"}))
         self.assertEqual(errors, ["rag/docs/a.md: 1201 行（1200 行を超えたら分割する）"])
-        # 分割を別の Issue で扱う文書（LARGE_DOCS）は失敗にしない。
-        large = sorted(check_docs.LARGE_DOCS)[0]
+        # 分割を別の Issue で扱う文書（LARGE_DOCS）は失敗にしない。今は空なので、仕組みは値を差し替えて確かめる。
+        large = "platform/docs/large.md"
         index = INDEX + f"`platform/` [large]({large})\n"
-        errors, _ = self.run_check(
-            self.base(
-                **{
-                    "AGENTS.md": index,
-                    large: exact.replace("owner: rag", "owner: platform") + "x\n",
-                }
-            )
+        files = self.base(
+            **{
+                "AGENTS.md": index,
+                large: exact.replace("owner: rag", "owner: platform") + "x\n",
+            }
         )
+        with mock.patch.object(check_docs, "LARGE_DOCS", {large}):
+            errors, _ = self.run_check(files)
         self.assertEqual(errors, [])
+        errors, _ = self.run_check(files)
+        self.assertEqual(errors, [f"{large}: 1201 行（1200 行を超えたら分割する）"])
 
     def test_impossible_date_is_a_violation(self) -> None:
         errors, notes = self.run_check(

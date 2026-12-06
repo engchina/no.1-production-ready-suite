@@ -1,17 +1,17 @@
 ---
 title: "回答前の確認（Confirm before answer。#1839）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-10-14
-updated: 2026-11-26
+updated: 2026-12-07
 ---
 
 # 回答前の確認（Confirm before answer。#1839）
 
-利用者の質問が曖昧なとき、回答（NL2SQL は SQL の生成）の前にシステムから確かめる仕組みの、3 製品共通の振る舞いの正本。部品は `@production-ready/ui` の `ClarificationCard`（確認のカード）と `ClarificationRecord`（会話に残す表示）で、見た目と props は [design-system README §4「`ClarificationCard` / `ClarificationRecord`」](../design-system/README.md) と [components-reference.md](../design-system/components-reference.md#clarificationcard--clarificationrecord--新規1839) にある。
+利用者の質問が曖昧なとき、回答（NL2SQL は SQL の生成）の前にシステムから確かめる仕組みの、3 製品共通の振る舞いの正本。部品は `@production-ready/ui` の `ClarificationCard`（確認のカード）と `ClarificationRecord`（会話に残す表示）で、見た目と props は [design-system README §4「`ClarificationCard` / `ClarificationRecord`」](../design-system/README.md) と [components-chat.md](../design-system/components-chat.md#clarificationcard--clarificationrecord--新規1839) にある。
 
-> 段 1（#1839）は部品とこの契約だけ。製品の画面は段 2（NL2SQL）・段 3（RAG）・段 4（Agent）で載せ替える。載せ替えるまでの今の実装は NL2SQL `features/nl2sql/components/RequirementClarification.tsx`、RAG `components/chat/ClarificationChoice.tsx`。
+> 3 製品の画面は共通の `ClarificationCard` に載せ替え済み（#1839 の段 2〜4）。製品の側でカードを包む部品は NL2SQL `features/nl2sql/components/RequirementClarification.tsx`、RAG `components/chat/ClarificationChoice.tsx`、Agent `components/chat/RunConfirmation.tsx`。
 
 ## 1. 用語
 
