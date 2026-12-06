@@ -14,7 +14,6 @@ from rag_engine.retrieval.answer_requirements import answer_requirements
 class CoverageBudget:
     """欠けた要求の再検索の予算（handoff §11.3 の「検索の回数・根拠の数・期限」）。"""
 
-    enabled: bool = True
     # 再検索する要求の数（1 要求 1 回）。
     max_queries: int = 2
     # 再検索で回答の材料に足す根拠の数の合計（要求ごとの検索の top_k は、これを要求の数で割った件数。#5173）。

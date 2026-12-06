@@ -2399,7 +2399,6 @@ def draft_structure(draft: Any, settled: Any) -> dict[str, Any]:
 def _request_coverage_budget(settings: Settings) -> CoverageBudget:
     """設定から欠けた要求の再検索の予算を作る (#1279)。"""
     return CoverageBudget(
-        enabled=bool(getattr(settings, "request_coverage_retrieval_enabled", False)),
         max_queries=max(0, int(getattr(settings, "request_coverage_max_queries", 0) or 0)),
         max_chunks=max(0, int(getattr(settings, "request_coverage_max_chunks", 0) or 0)),
         deadline_seconds=max(0.0, float(getattr(settings, "request_coverage_deadline_seconds", 0.0) or 0.0)),
@@ -3793,7 +3792,7 @@ def _expand_evidence(
                 "追加検索予算": extra_budget.to_payload(),
                 "要求別の予算": asdict(_request_coverage_budget(settings)),
                 "使用済みの要求別予算": asdict(coverage_usage),
-                "原質問のみ": bool(getattr(settings, "retrieval_original_query_only", False)),
+                "原質問のみ": settings.original_query_only,
                 "検索範囲": selected_retrieval_scope,
                 "分類条件": asdict(selected_classification_filter) if selected_classification_filter is not None else None,
             }
@@ -3814,7 +3813,7 @@ def _expand_evidence(
             searched_queries=(*retrieval_queries, *text_queries.values()),
             existing_keys=main_keys,
             initial_query_overflowed=any(item.get("truncated") for item in text_search_info.tokenization_traces),
-            allow_split=not getattr(settings, "retrieval_original_query_only", False),
+            allow_split=not settings.original_query_only,
         )
         for result in overflow_results:
             supplement_pool.extend(result.context.expansion_records)
