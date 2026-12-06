@@ -1,3 +1,12 @@
+---
+title: "ページ遷移・再読込のときの作業状態（Workspace state）"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-09-26
+updated: 2026-10-15
+---
+
 # ページ遷移・再読込のときの作業状態（Workspace state）
 
 > 3製品共通の原則。どの画面・どの field を保存するか、保存の namespace・期限、検証の spec は、各製品の文書に書く（例：NL2SQL の `docs/frontend-workspace-state-spec.md`）。

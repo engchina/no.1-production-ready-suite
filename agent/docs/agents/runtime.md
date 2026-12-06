@@ -1,3 +1,12 @@
+---
+title: "Agent のアーキテクチャ不変条件"
+version: 1.0.0
+status: approved
+owner: agent
+created: 2026-10-18
+updated: 2026-11-27
+---
+
 # Agent のアーキテクチャ不変条件
 
 > agent/AGENTS.md から移した詳細（#2276）。agent/AGENTS.md の規則と同じ強さで守る。規則を変えるときはこのファイルを直し、AGENTS.md には規則の要約と案内だけを書く。

@@ -1,3 +1,12 @@
+---
+title: "フロントエンド ボタン設計（NL2SQL の差分）"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-11
+updated: 2026-11-27
+---
+
 # フロントエンド ボタン設計（NL2SQL の差分）
 
 > ボタンの役割・配置・命名の共通規約は platform の [UX 契約 buttons.md](../../platform/docs/ux-contracts/buttons.md)、見た目は [デザインシステム README §4 Button](../../platform/docs/design-system/README.md) が正本。

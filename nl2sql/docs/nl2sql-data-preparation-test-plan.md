@@ -1,3 +1,12 @@
+---
+title: "NL2SQL データ準備 全機能テスト仕様・テストデータ"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-08-12
+updated: 2026-09-30
+---
+
 # NL2SQL データ準備 全機能テスト仕様・テストデータ
 
 この文書は、画面左ナビの **データ準備** セクションにある全機能を手動/E2E/API で検証するための Markdown 版テスト仕様です。テストデータ本体は [docs/test-data/nl2sql-data-preparation/README.md](./test-data/nl2sql-data-preparation/README.md) を起点に配置しています。

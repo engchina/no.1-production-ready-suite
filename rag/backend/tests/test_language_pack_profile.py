@@ -1,4 +1,7 @@
-"""検索・回答プロファイルの言語資源の上書き(検索・回答の項目だけ。#2181 段 6)。"""
+"""検索・回答プロファイルの言語資源の上書き(検索・回答の項目だけ。#2181 段 6)。
+
+決定 D-2181（rag/docs/decisions/D-2181-language-resources.md）を確かめる。
+"""
 
 from __future__ import annotations
 

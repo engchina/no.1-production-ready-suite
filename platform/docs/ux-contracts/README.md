@@ -1,3 +1,12 @@
+---
+title: "UX 契約（3製品共通の画面の振る舞い）"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-09-26
+updated: 2026-10-18
+---
+
 # UX 契約（3製品共通の画面の振る舞い）
 
 RAG / NL2SQL / Agent の3製品に共通する「画面の振る舞い」の規約の正本。見た目（色・型・余白・サイズ・z-index・コンポーネント仕様）は [デザインシステム](../design-system/README.md) が正本で、本ディレクトリはデザインシステムが決めない範囲を扱う。

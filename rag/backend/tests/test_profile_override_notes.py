@@ -7,7 +7,7 @@
 - ``backend/.env.example`` の、その環境変数の直前のコメント
 - ``app/config.py`` の ``Settings`` の項目の ``description``
 - ``rag/docs/rag-engine.md`` の、その環境変数の表の行
-- 画面の文言(``frontend/src/lib/i18n.ts``。全体設定の画面 ``settings.answering.*`` と、
+- 画面の文言(``frontend/src/lib/i18n/`` の module。全体設定の画面 ``settings.answering.*`` と、
   その項目の名前を「」で挙げる文)
 """
 
@@ -21,12 +21,12 @@ from pr_backend_core.config.env import settings_env_name
 
 from app.config import Settings
 from app.rag import kb_adapter_config
+from tests.frontend_i18n_support import frontend_i18n_text
 
 BACKEND = Path(__file__).resolve().parents[1]
 RAG = BACKEND.parent
 ENV_EXAMPLE = BACKEND / ".env.example"
 RAG_ENGINE_DOC = RAG / "docs" / "rag-engine.md"
-I18N = RAG / "frontend" / "src" / "lib" / "i18n.ts"
 
 # 「検索・回答プロファイルで上書きできる / 選ぶ / 変える / 決める」の案内。「上書きしない」
 # 「上書きできない」は案内ではない(全体設定だけで決める、という正しい説明)。
@@ -89,7 +89,7 @@ def _doc_rows() -> dict[str, str]:
 
 
 def _i18n_entries() -> dict[str, str]:
-    text = I18N.read_text(encoding="utf-8")
+    text = frontend_i18n_text()
     pattern = re.compile(r'"([\w.\-]+)":\s*"((?:[^"\\]|\\.)*)"')
     return {key: value for key, value in pattern.findall(text)}
 

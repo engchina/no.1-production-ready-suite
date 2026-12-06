@@ -63,7 +63,10 @@ def test_paginate_slice_and_empty_page() -> None:
 
 
 def test_default_page_limit_is_25() -> None:
-    """一覧の既定の 1 ページは 25 件（frontend の `DEFAULT_PAGE_SIZE` と同じ。#1952）。"""
+    """一覧の既定の 1 ページは 25 件（frontend の `DEFAULT_PAGE_SIZE` と同じ。#1952）。
+
+    決定 D-1952（docs/decisions/D-1952-list-default-page-size-25.md）を確かめる。
+    """
     assert DEFAULT_PAGE_LIMIT == 25
     app = FastAPI()
 

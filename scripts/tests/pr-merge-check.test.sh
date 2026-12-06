@@ -267,6 +267,9 @@ FAKE_RUNS=";11 2026-10-01T01:00:00Z queued ;11 2026-10-01T01:00:00Z completed su
 # --- 影響度・AI のレビュー・利用者の承認・決定の正本（#6139）。
 reviewed=$'## 変更内容\n\n- x\n\n## AI レビュー\n\n指摘なし（完了条件と影響する経路を確かめた）\n\n## 知見\n\n該当なし'
 only_comment=$'## AI レビュー\n\n<!-- MEDIUM 以上は必須。\n     結果を書く -->\n\n## 知見\n\n該当なし'
+not_yet=$'## AI レビュー\n\n<!-- 結果を書く -->\n\n未実施。merge の前に別の文脈でレビューする。\n\n## 知見\n\n該当なし'
+not_yet_bullet=$'## AI レビュー\n\n  - **未実施**（これから受ける）\n\n## 知見\n\n該当なし'
+mentions_not_yet=$'## AI レビュー\n\n指摘なし。実測は未実施（合成の入力で確かめた）。\n\n## 知見\n\n該当なし'
 set_main nl2sql/x.py
 set_pr rag/a.py
 FAKE_LABELS="" run_case "影響度の label が無い" needs-impact-label 5 1
@@ -279,6 +282,12 @@ FAKE_LABELS="platform impact:low" run_case "LOW は AI のレビューが無く�
 FAKE_LABELS="impact:medium" run_case "MEDIUM で AI のレビューの節が無い" needs-ai-review 6 1
 FAKE_LABELS="impact:medium" FAKE_BODY="${only_comment}" \
   run_case "MEDIUM で AI のレビューの節がコメントだけ" needs-ai-review 6 1
+FAKE_LABELS="impact:medium" FAKE_BODY="${not_yet}" \
+  run_case "MEDIUM で AI のレビューの節が「未実施」で始まる" needs-ai-review 6 1
+FAKE_LABELS="impact:medium" FAKE_BODY="${not_yet_bullet}" \
+  run_case "字下げ・箇条書き・強調の後ろの「未実施」も記録なし" needs-ai-review 6 1
+FAKE_LABELS="impact:medium" FAKE_BODY="${mentions_not_yet}" \
+  run_case "結果の文の途中の「未実施」は記録として扱う" ready-to-merge 0 1
 FAKE_LABELS="impact:medium" FAKE_BODY="${reviewed}" \
   run_case "MEDIUM で AI のレビューの記録がある" ready-to-merge 0 1
 FAKE_LABELS="impact:high" FAKE_BODY="${reviewed}" \

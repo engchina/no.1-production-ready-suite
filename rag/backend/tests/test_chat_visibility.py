@@ -5,6 +5,8 @@ system_admin は全員の会話（利用者の表示名つき）を見て、運�
 system_admin でも他の利用者の会話には 403。それ以外の利用者は自分の会話だけ（ほかの利用者の会話は
 404）。#3244 より前に system_admin が送った質問は消さず、送った人の表示名を添えて出す。
 SQL の条件（`_oracle_conversation_where`）と、条件どおりに絞る fake の上の API を確かめる。
+
+決定 D-3244（docs/decisions/D-3244-system-admin-view-and-operate-only.md）を確かめる。
 """
 
 from __future__ import annotations

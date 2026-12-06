@@ -5,6 +5,8 @@ system_admin は全員のデータを見て、運用の操作（停止・削除�
 他の利用者のデータには 403（#3244。#1928 を置き換え）。それ以外の利用者は自分のデータだけを扱い、
 他人のデータの詳細・操作は 404（存在を漏らさない）。#3244 より前に system_admin が他の利用者の
 会話に送ったターン・実行は消さず、送り手の表示名つきで持ち主にも見せる。
+
+決定 D-3244（docs/decisions/D-3244-system-admin-view-and-operate-only.md）を確かめる。
 """
 
 from __future__ import annotations

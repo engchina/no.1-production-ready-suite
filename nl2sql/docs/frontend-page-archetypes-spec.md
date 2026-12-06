@@ -1,3 +1,12 @@
+---
+title: "ページの型の割り当て（NL2SQL の差分）"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-12
+updated: 2026-11-08
+---
+
 # ページの型の割り当て（NL2SQL の差分）
 
 > ページの型（A〜D）と共有プリミティブの共通規約は platform の [UX 契約 page-archetypes.md](../../platform/docs/ux-contracts/page-archetypes.md) が正本。

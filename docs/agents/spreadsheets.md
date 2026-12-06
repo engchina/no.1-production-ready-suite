@@ -1,3 +1,12 @@
+---
+title: "Excel の作成・編集・分析"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-27
+updated: 2026-11-26
+---
+
 # Excel の作成・編集・分析
 
 > 扱う範囲: Excel（.xlsx / .xlsm / .csv / .tsv）の作成・編集・分析の skill の導入と成果物の検証、その他の文書（.docx / .pptx / .pdf）の生成の skill。root の [AGENTS.md](../../AGENTS.md) の目次から読み、root の規則と同じ強さで守る（規則を変えるときはこのファイルを直す）。

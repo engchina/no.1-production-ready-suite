@@ -1,3 +1,12 @@
+---
+title: "技術の分担と製品名の書き方"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-11-20
+updated: 2026-11-20
+---
+
 # 技術の分担と製品名の書き方
 
 > 扱う範囲: AI / DB のサービスの分担（LLM・embedding・ベクトル検索・データの正本）、Oracle の製品名の書き方、backend / frontend の言語と framework、実行の方法。root の [AGENTS.md](../../AGENTS.md) の目次から読み、root の規則と同じ強さで守る（規則を変えるときはこのファイルを直す）。

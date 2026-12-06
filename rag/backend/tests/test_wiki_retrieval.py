@@ -257,7 +257,10 @@ def _root_ids(result: Any) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_roots_are_the_reranked_originals_above_the_relevance_floor() -> None:
-    """起点は、原文の rerank の点数の順で関連度の下限以上のものを、起点数まで（#5831）。"""
+    """起点は、原文の rerank の点数の順で関連度の下限以上のものを、起点数まで（#5831）。
+
+    決定 D-5831（rag/docs/decisions/D-5831-wiki-search-same-thresholds.md）を確かめる。
+    """
     # ベクトルの順は a1, a2, a3, a4, b1。rerank は a3 > b1 > a1 > a2（下限未満）> a4（下限未満）。
     store = Store(PAGES)
     wiki = retriever(

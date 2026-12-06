@@ -13,6 +13,7 @@
 | 技術スタック（モデル・DB・ベクトルの次元・ライブラリ） | [docs/agents/stack.md](./docs/agents/stack.md) |
 | オントロジー（生成・検証・Markdown・画面） | [docs/agents/ontology-standard.md](./docs/agents/ontology-standard.md) |
 | 新機能の設計・比較検討 | [docs/reference-rag-projects.md](./docs/reference-rag-projects.md) の該当カテゴリ |
+| `docs/` の文書を探すとき、文書を足す・移す・保管するとき | [docs/README.md](./docs/README.md)（観点ごとの一覧: 何の文書か・いつ読むか） |
 
 ## プロジェクト概要
 

@@ -18,6 +18,8 @@
 
 組み込み Runtime は呼ばず、Run の実行（画面の API と MCP の両方）を差し替えて回答で完了にする。
 利用者・業務 Agent・Run はテストごとに作る（並列でも直列でも通る）。
+
+決定 D-3244（docs/decisions/D-3244-system-admin-view-and-operate-only.md）を確かめる。
 """
 
 from __future__ import annotations
