@@ -2,6 +2,8 @@
 
 章節の一覧と章節の chunk はスタブ（``SectionStub``）、足りるかの判定（CRAG の評価器）はスタブの関数で、LLM と DB を
 呼ばない。並列でも直列でも通るように、テストごとにスタブを作る（共有の状態を持たない）。
+
+決定 D-1436（rag/docs/decisions/D-1436-section-navigation-canonical.md）を確かめる。
 """
 
 from __future__ import annotations
@@ -599,7 +601,10 @@ def _record_chars(context: AnswerContext) -> int:
 
 
 def test_sections_are_added_in_seed_order_while_the_whole_evidence_fits_one_generation():
-    """章節は起点の順に、足した後の根拠の全体が 1 回の生成の原文の予算に入るものだけを足す（#5820）。"""
+    """章節は起点の順に、足した後の根拠の全体が 1 回の生成の原文の予算に入るものだけを足す（#5820）。
+
+    決定 D-5820（rag/docs/decisions/D-5820-section-expansion-fits-one-generation.md）を確かめる。
+    """
     stub = SectionStub()
     # 当たった根拠 3 件（900 字）＋章節 2 つの残り（300 字ずつ）でちょうど予算。3 つ目の章節は入らない。
     settings = _settings(evidence_budget_chars=1500)

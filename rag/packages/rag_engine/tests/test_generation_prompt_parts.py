@@ -168,7 +168,10 @@ def test_stated_case_conclusion_and_unstated_exception_share_one_rule() -> None:
 
 
 def test_answer_lead_and_stated_facts_are_each_stated_once() -> None:
-    """問いごとの答えを先頭に書く Step は 1 つで、質問が述べた事実を未確認に戻す逆向きの指示は無い（#6099）。"""
+    """問いごとの答えを先頭に書く Step は 1 つで、質問が述べた事実を未確認に戻す逆向きの指示は無い（#6099）。
+
+    決定 D-6099（rag/docs/decisions/D-6099-trust-facts-stated-in-question.md）を確かめる。
+    """
     system = grounded.generation_system_prompt()
     assert [title for title in re.findall(r"^## Step \d+: (.+)$", system, re.M) if "答えを先に書" in title] == [
         "答えを先に書き、理由を絞る"

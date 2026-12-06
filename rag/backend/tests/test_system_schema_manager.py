@@ -830,7 +830,10 @@ def test_migrations_that_drop_or_delete_data_are_marked_destructive() -> None:
 
 
 def test_initialize_stops_before_destructive_migration_without_approval() -> None:
-    """未適用の破壊的な migration は、承認が無ければ DB を変えずに止める（#619）。"""
+    """未適用の破壊的な migration は、承認が無ければ DB を変えずに止める（#619）。
+
+    決定 D-619（docs/decisions/D-619-destructive-migration-needs-approval.md）を確かめる。
+    """
     database = _FakeDatabase()
     manager = SystemSchemaManager(database.connection)
     manager.initialize()
