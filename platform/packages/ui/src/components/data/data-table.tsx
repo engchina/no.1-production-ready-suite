@@ -376,7 +376,8 @@ export function DataTable<T>({
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
-    // 対象は、高さを測って中をスクロールさせる一覧の表（`visibleRows`）。文章の中の表（`scrollAriaLabel` だけ）は動かさない。
+    // 対象は、高さを測って中をスクロールさせる表（`visibleRows`。一覧と、回答の中の結果の表）。
+    // 高さの上限を持たず縦にスクロールしない表（`scrollAriaLabel` だけ）は動かさない。
     if (!scroller || !scrollable || rowLimit == null) {
       setGutterBleed(0);
       return;
