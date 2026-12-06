@@ -1,10 +1,10 @@
 ---
 title: "検索結果の統合（RRF）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: rag
 created: 2026-10-31
-updated: 2026-11-18
+updated: 2026-12-06
 ---
 
 # 検索結果の統合（RRF）
@@ -35,6 +35,15 @@ RRF の順位は rerank の入力の候補を選ぶ順と、rerank が無効・�
 `score(d) = native_WRRF(d) / (100 × (k + 1))`（原生方式）、`score(d) = Σ channel_weight / (k + rank(d))`（個別SQL方式・質問の embedding の失敗時は全文だけ）。
 
 Oracle WRRF は理論上の最大値を100とするため、原始の正規化した順位寄与へ尺度を戻す。融合済み結果の順位に再度RRFを掛けない。空結果・失敗・未使用経路の予算を再配分しない。
+
+### 類似度の下限の適用（原生方式。#4017・#4019）
+
+コサイン類似度の下限（`RAG_MIN_SIMILARITY`。既定 0.20）は、ベクトルの経路の寄与にだけ掛ける。全文検索で当たった候補を、類似度の下限で落とさない。
+
+- Oracle の `vector_score` はコサイン類似度と同じ値ではない。`SEARCH` が返した候補だけを元の表の ROWID に結び付け、実際の `1 − VECTOR_DISTANCE(..., COSINE)` を求めて下限と比べる（検索範囲の全体の距離を前もって計算しない。全文の候補の範囲を類似度で絞らない）。範囲の行を距離順に読むとき（[rag-engine.md の「ベクトルの分岐の読み方」](./rag-engine.md#ベクトルの分岐の読み方41344097)）も、同じ値を下限と比べる。
+- 当たらなかった経路にも Oracle は既定の順位を返すので、順位だけでは命中を決めない。経路の点数（`vector_score` / `text_score`）が 0 より大きい経路だけを命中とし、類似度が下限未満か求められない候補は、ベクトルの経路の寄与を 0 にする（`rag_engine/adapters/oracle/native_hybrid.py` の `native_rank_terms`）。
+- 寄与は元の経路の順位から一度だけ計算する。下限で外した後に順位を詰め直さず、空・外した経路の比重を再配分しない。両方の経路の寄与が 0 の候補は外す。
+- Oracle の WRRF の点数（`native_wrrf_score`）と、下限を掛けた後の経路ごとの寄与（`vector_contribution` / `keyword_contribution`）は分けて記録する。元の順位（`native_original_vector_rank` / `native_original_text_rank`）と類似度（`cosine_similarity`）も根拠に残し、検索の工程の `threshold` に下限・外した件数（`excluded_count`・`rejected_vector_count`）・全文の命中で残した件数（`preserved_text_count`）を残す。
 
 ### 原質問と追加検索文の比重（独立 engine の経路だけ）
 

@@ -1,10 +1,10 @@
 ---
 title: "参考回答の生成と技術再試行"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: rag
 created: 2026-11-10
-updated: 2026-11-24
+updated: 2026-12-06
 ---
 
 # 参考回答の生成と技術再試行
@@ -35,6 +35,23 @@ updated: 2026-11-24
 生成は同じ応答で、本文（`answer_body`）の後に `response_kind` を宣言する。各種別の定義は、本文が質問の要求にどう応じたか（すべてに答えた / 一部に答えた / 答える記載が資料に無い 等）で、応答 schema の項目の説明（`generation/full_answer_wire.py` の `FullAnswerWire`）だけに書き、生成の指示の Step では繰り返さない。資料に記載が無いことを説明する本文や、関連する記載の紹介だけの本文は `insufficient_evidence` と定める（#5229）。全文の回答は宣言をそのまま記録する。過去の形式の要点型の応答（`answer_parts_wire`）は、要点型がすべて `gap` なのに `answered` / `conditional` を宣言した場合は `insufficient_evidence`、回答と `gap` の混在を `answered` と宣言した場合は `conditional` に整合させる。元の宣言と記録した種類は診断に残す。本文の意味・引用数・質問の網羅性で種類を再判定せず、ほかの宣言は維持する。種別は正確性の認証でも、本文を隠す条件でもない。資料不足でも、参考にできる原文・説明を残す。
 
 実行の成功、回答の種類、品質評価は区別する。適切な拒答は完了した返信として扱うが、回答できる質問への拒答は独立の評価で不合格になり得る。技術失敗は拒答の品質成功に置き換えない。宣言の無い過去の記録は従来の構造で読む。
+
+## 回答の経路の記録（#1283）
+
+回答の経路は、利用者が使う画面・呼び出し元で決まる。RAG のチャット・RAG 検索・MCP の回答は固定の回答フローで、質問ごとにモデルで経路を選ぶ振り分けは置かない（モデルの呼び出しと待ち時間が毎回増えるため）。RAG は呼び出し元・ほかの製品を呼ばず、案内もしない（root の [AGENTS.md](../../AGENTS.md)「依存の向き」）。
+
+回答を作った要求では、回答の種別を経路の理由として、モデルを呼ばずに記録する（`app/rag/answer_route.py` の `answer_route`。`app/rag/pipeline.py` が回答の診断へ入れる）。回答を作らない検索（`generate_answer=false`）では記録しない。
+
+| `diagnostics.answer.route` の項目 | 値 |
+| --- | --- |
+| `path` | 固定で `rag` |
+| `reason` | 回答の構造（AnswerEnvelope）の `outcome`。6 種別のどれでもない・記録に無いときは `unknown` |
+| `signals` | `outcome` の手がかり（AnswerEnvelope の `handoff_reasons`） |
+| `requires_environment_data` | `reason` が `needs_environment_data`（資料だけでは確定できず、実環境の値・記録の確認が要る）のとき `true` |
+
+- 記録は回答の診断と一緒に回答の記録へ残る。Prometheus の `rag_answer_routes_total{reason, requires_environment_data}` は理由と要否だけを数える（質問・回答の本文は label に入れない）。
+- 続け方（実環境のデータを読む道具を使うかどうか）は呼び出し元が決める。Agent の側の扱い（`rag_search` の `outcome` が `needs_environment_data` のときにモデルへ渡す `next_step` と、Run に残す経路）は [agent-control-plane-design.md](../../agent/docs/agent-control-plane-design.md) にある。
+- `outcome` は生成が宣言した `response_kind` をそのまま使う（上の「回答種別と品質」）。確認の項目（`external_data_items` の `who_can_answer`・`already_known`・`decides`）を規則で分ける `answer_envelope.settle_confirmation_items`（#1492）はコードに残るが、今の生成の応答 schema（`FullAnswerWire`）は確認の項目を返さないため、今の生成では分ける項目が無い（規則の入力は空）。
 
 ## 技術再試行
 
