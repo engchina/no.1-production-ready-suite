@@ -72,7 +72,7 @@ export function DocumentExtractionExportPanel({
 
   return (
     <section
-      className="mt-4 rounded-lg border border-border bg-surface-sunken p-4"
+      className="mt-4"
       data-testid="document-extraction-export"
     >
       <h4 className="flex items-center gap-2 text-sm font-semibold text-fg">

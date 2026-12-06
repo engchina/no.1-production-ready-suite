@@ -27,12 +27,12 @@ export function EmptyEvidenceResponseSettings({
   const id = `${idPrefix}-empty-evidence-response`;
   const preview = effectiveEmptyEvidenceResponsePreview(baseline, profileOverrides);
   return (
-    <fieldset className="space-y-3 rounded-lg border border-border p-4" data-testid="empty-evidence-response-settings">
-      <legend className="px-1 text-sm font-semibold text-fg">{t("settings.language.emptyEvidence.title")}</legend>
+    <fieldset className="space-y-3" data-testid="empty-evidence-response-settings">
+      <legend className="text-sm font-semibold text-fg">{t("settings.language.emptyEvidence.title")}</legend>
       <div data-fieldset-body className="space-y-3">
         <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.helper")}</p>
         <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.profileSave")}</p>
-        <div className="space-y-4 rounded-lg border border-border bg-surface-sunken p-3">
+        <div className="space-y-4">
           <FormGrid>
             {fields.filter(isEmptyEvidenceResponseField).sort((left, right) =>
               EMPTY_EVIDENCE_RESPONSE_KEYS.findIndex((key) => key === left.key) - EMPTY_EVIDENCE_RESPONSE_KEYS.findIndex((key) => key === right.key),

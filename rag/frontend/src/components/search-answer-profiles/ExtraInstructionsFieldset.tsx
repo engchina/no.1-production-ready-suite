@@ -44,15 +44,15 @@ export function ExtraInstructionsFieldset({
 }) {
   return (
     <fieldset
-      className="space-y-3 rounded-lg border border-border p-4"
+      className="space-y-3"
       data-testid="search-answer-profile-extra-instructions"
     >
-      <legend className="px-1 text-sm font-semibold text-fg">
+      <legend className="text-sm font-semibold text-fg">
         {t("searchAnswerProfiles.extraInstructions.title")}
       </legend>
       <div data-fieldset-body className="space-y-3">
         <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.extraInstructions.helper")}</p>
-        <div className="rounded-lg border border-border bg-surface-sunken p-3">
+        <div>
           {/* 回答の生成に渡す指示の文なので、プロンプトの編集と同じく区画の全幅を使う（#4847）。 */}
           <FormGrid columns={1} width="full">
             <TextareaField

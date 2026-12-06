@@ -313,7 +313,7 @@ function BatchUploadSummary({
           <BatchMetric label={t("upload.batch.duplicates")} value={duplicateCount} />
           <BatchMetric label={t("upload.batch.failed")} value={failedItems.length} />
         </div>
-        <div className="bounded-scroll-area divide-y divide-border rounded-md border border-border bg-surface-sunken">
+        <div className="bounded-scroll-area divide-y divide-border rounded-md border border-border bg-surface">
           {items.map((item) => {
             return (
               <div
@@ -430,7 +430,7 @@ function BatchUploadFailureList({
 
 function BatchMetric({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-md border border-border bg-surface-sunken px-3 py-2">
+    <div className="rounded-md border border-border bg-surface px-3 py-2">
       <p className="text-xs text-fg-muted">{label}</p>
       <p className="tnum mt-1 text-xl font-semibold text-fg">{value}</p>
     </div>
@@ -568,11 +568,11 @@ function UploadKnowledgeBasePicker({
             disabled={disabled}
           />
         ) : required ? (
-          <p className="rounded-md border border-border bg-surface-sunken p-4 text-sm text-fg-muted">
+          <p className="text-sm text-fg-muted">
             {t("upload.knowledgeBases.emptyRestrictedHint")}
           </p>
         ) : (
-          <div className="flex flex-col gap-3 rounded-md border border-border bg-surface-sunken p-4 text-sm text-fg-muted sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 text-sm text-fg-muted sm:flex-row sm:items-center sm:justify-between">
             <span>{t("upload.knowledgeBases.emptyHint")}</span>
             {canManageKnowledgeBases ? (
               <ButtonLink

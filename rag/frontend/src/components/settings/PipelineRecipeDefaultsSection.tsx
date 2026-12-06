@@ -283,7 +283,7 @@ function SettingDefaultCard({
     return (
       <div
         data-config-field={field}
-        className="flex min-w-0 items-start justify-between gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2"
+        className="flex min-w-0 items-start justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2"
       >
         {content}
       </div>
@@ -294,7 +294,7 @@ function SettingDefaultCard({
       <Link
         to={href}
         title={t("settings.pipeline.openStage", { name })}
-        className="group flex h-full min-w-0 items-start justify-between gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2 transition-colors hover:border-accent-emphasis hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+        className="group flex h-full min-w-0 items-start justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 transition-colors hover:border-accent-emphasis hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
       >
         {content}
       </Link>

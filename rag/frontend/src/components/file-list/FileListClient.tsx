@@ -636,7 +636,7 @@ export function FileListClient() {
         {items.length > 0 || bulkBusy ? (
           selectedCount > 0 || bulkBusy ? (
           <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface-sunken px-4 py-2"
+            className="flex flex-wrap items-center justify-between gap-2"
             data-testid="file-list-bulk-actions"
           >
             <div className="flex min-w-0 flex-wrap items-center gap-2">

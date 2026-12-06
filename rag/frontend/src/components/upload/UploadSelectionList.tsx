@@ -77,7 +77,7 @@ export function UploadSelectionList({
       </div>
       {/* 件数はツールバーの ListCount（見出しに件数を入れない）、一覧は共通の行リストの高さ（#4636）。 */}
       <ListToolbar count={listCountProps({ matchedTotal: files.length, filtered: false })} testId="upload-selection-toolbar" />
-      <ListScrollRegion label={listScrollLabel(t("upload.selection.listLabel"))} className="rounded-md border border-border bg-surface-sunken">
+      <ListScrollRegion label={listScrollLabel(t("upload.selection.listLabel"))} className="rounded-md border border-border bg-surface">
       <ul className="divide-y divide-border">
         {rows.map(({ file, problem }, index) => (
           // 同じ名前のファイル（別のフォルダ）も並ぶので、位置を key に含める。

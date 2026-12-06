@@ -69,21 +69,24 @@ export function DocumentRawText({ extraction, emptyMessage }: { extraction: Reco
   }
 
   return (
-    <section className="rounded-lg border border-border bg-surface-sunken p-4">
+    <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold text-fg">
           {t("flow.extraction.rawText")}
         </h4>
         <CopyRawTextButton text={displayText} />
       </div>
-      <div
-        className={cn(INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS)}
-        tabIndex={0}
-        role="region"
-        aria-label={t("flow.extraction.rawText")}
-        data-testid="document-raw-text-scroll"
-      >
-        <ExtractedText text={displayText} />
+      {/* 窪みは本文だけ（見出しと操作は外。#6199）。スクロールの領域は共通の高さのままにし、枠は外側の要素が持つ。 */}
+      <div className="rounded-lg border border-border bg-surface-sunken p-4">
+        <div
+          className={cn(INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS)}
+          tabIndex={0}
+          role="region"
+          aria-label={t("flow.extraction.rawText")}
+          data-testid="document-raw-text-scroll"
+        >
+          <ExtractedText text={displayText} />
+        </div>
       </div>
     </section>
   );
@@ -168,7 +171,7 @@ export function DocumentExtraction({
   }
 
   return (
-    <div className="space-y-4 rounded-lg border border-border bg-surface-sunken p-4">
+    <div className="space-y-4">
       <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
         <MetadataItem
           label={t("flow.extraction.documentType")}
@@ -347,7 +350,7 @@ function AssetSummariesPanel({ assets }: { assets: ExtractionAsset[] }) {
     >
       <ul className="space-y-3">
         {assets.map((asset) => (
-          <li key={asset.asset_id} className="rounded-md border border-border bg-surface-sunken p-3">
+          <li key={asset.asset_id} className="rounded-md border border-border bg-surface p-3">
             <div className="flex flex-wrap items-center gap-2">
               <span data-surface-tint="accent" className="rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-medium text-accent-fg">
                 {elementKindLabel(asset.kind)}
@@ -356,7 +359,7 @@ function AssetSummariesPanel({ assets }: { assets: ExtractionAsset[] }) {
                 {asset.alt_text || asset.asset_id}
               </span>
               {typeof asset.page_number === "number" ? (
-                <span className="tnum rounded-full bg-surface px-2 py-0.5 text-xs text-fg-muted">
+                <span className="tnum rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
                   {t("flow.extraction.page", { page: asset.page_number })}
                 </span>
               ) : null}
@@ -385,13 +388,13 @@ function ExtractionFieldsPanel({ fields }: { fields: ExtractionField[] }) {
           return (
             <div
               key={`${field.name}-${index}`}
-              className="flex flex-wrap items-baseline gap-2 rounded-md border border-border bg-surface-sunken p-2.5"
+              className="flex flex-wrap items-baseline gap-2 rounded-md border border-border bg-surface p-2.5"
             >
               <dt className="text-xs font-medium text-fg-muted">{field.name}</dt>
               <dd className="min-w-0 break-words text-sm font-medium text-fg">
                 {field.value}
               </dd>
-              <span className="rounded-full bg-surface px-2 py-0.5 text-xs text-fg-muted">
+              <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
                 {field.value_type}
               </span>
               {typeof field.confidence === "number" ? (
@@ -588,7 +591,7 @@ function TableCellsPanel({
                         className={`min-h-11 rounded-sm border px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                           selected
                             ? "border-accent-emphasis bg-accent-subtle text-fg"
-                            : "border-border bg-surface-sunken text-fg hover:bg-surface"
+                            : "border-border bg-surface text-fg hover:bg-surface-hover"
                         }`}
                         aria-pressed={selected}
                         aria-label={tableCellAriaLabel(table, cell)}
@@ -596,7 +599,7 @@ function TableCellsPanel({
                         onClick={() => onTableCellSelect?.(table, cell)}
                       >
                         <span className="flex flex-wrap items-center gap-1">
-                          <span className="tnum rounded-sm bg-surface px-1.5 py-0.5 text-xs text-fg-muted">
+                          <span className="tnum rounded-sm bg-surface-sunken px-1.5 py-0.5 text-xs text-fg-muted">
                             {ref || t("flow.extraction.tableCellPosition", {
                               row: cell.row + 1,
                               col: cell.col + 1,

@@ -483,7 +483,7 @@ function CategoryNameForm({
   return (
     <form
       onSubmit={submit}
-      className="space-y-2 rounded-md bg-surface-sunken p-2"
+      className="space-y-2"
       data-testid="document-category-form"
     >
       <TextField

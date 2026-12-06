@@ -348,7 +348,7 @@ export function DocumentProcessingConfigPanel({
   return (
     <section
       aria-label={t("flow.buildConfig.title")}
-      className="rounded-md border border-border bg-surface-sunken p-3"
+      className="border-t border-border pt-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">

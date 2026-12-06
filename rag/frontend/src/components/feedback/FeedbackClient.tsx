@@ -803,7 +803,7 @@ function ExecutionTab({ detail }: { detail: FeedbackDetail }) {
 
 function DetailSummary({ detail }: { detail: FeedbackDetail }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-sunken p-3">
+    <div className="flex flex-wrap items-center gap-2">
       <RatingBadge rating={detail.rating} />
       <span className="text-xs text-fg-muted">{formatDateTime(detail.created_at)}</span>
       <span className="text-xs text-fg-muted">{detail.search_answer_profile_name ?? t("feedback.list.unknownSearchAnswerProfile")}</span>

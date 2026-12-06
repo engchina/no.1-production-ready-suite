@@ -954,8 +954,8 @@ function SearchAnswerProfileEditor({
                 <FieldError id={SCOPE_ERROR_ID} message={scopeError} className="mt-1" />
               </div>
 
-              <fieldset className="space-y-3 rounded-lg border border-border p-4">
-                <legend className="px-1 text-sm font-semibold text-fg">
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-semibold text-fg">
                   {t("searchAnswerProfiles.query.title")}
                 </legend>
                 <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.query.helper")}</p>
@@ -1044,14 +1044,14 @@ function SearchAnswerProfileEditor({
               />
               {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定）。ルールごとの確認は下の「プロファイルの知識」。 */}
               <fieldset
-                className="space-y-3 rounded-lg border border-border p-4"
+                className="space-y-3"
                 data-testid="search-answer-profile-clarification"
               >
-                <legend className="px-1 text-sm font-semibold text-fg">
+                <legend className="text-sm font-semibold text-fg">
                   {t("searchAnswerProfiles.clarification.title")}
                 </legend>
                 <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.clarification.helper")}</p>
-                <div className="grid gap-3 rounded-lg border border-border bg-surface-sunken p-3 md:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
+                <div className="grid gap-3 md:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
                   <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.clarification.policy")}</h3>
                   <SelectField
                     id="search-answer-profile-clarification-policy"
@@ -1231,7 +1231,7 @@ function QuerySelectRow<T extends string>({
 }) {
   const overriding = value !== null;
   return (
-    <div className="grid gap-3 rounded-lg border border-border bg-surface-sunken p-3 md:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
+    <div className="grid gap-3 md:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
       <h3 className="text-sm font-medium text-fg">{label}</h3>
       <div className="min-w-0 space-y-2">
         <div className="flex flex-wrap gap-1" role="group" aria-label={label}>

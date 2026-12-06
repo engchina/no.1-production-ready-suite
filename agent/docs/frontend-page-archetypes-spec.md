@@ -150,6 +150,10 @@ updated: 2026-11-28
 - 実行の目標の一時保存に失敗した場合は警告を出し、離脱ガードを有効にする。
 - #215 で backend は共通認証のログインに対応した（[security-rbac.md](security-rbac.md)）。画面をログインに切り替えるときは、logout とユーザーの切り替えで `clearWorkspaceState()` を呼ぶ。
 
+## 灰色の地の使い分け（#6199）
+
+灰色の地（`bg-surface-sunken`）は中身の窪みだけに使う。使い分けは 3 製品で同じで、正本は platform の [decisions-layout.md](../../platform/docs/design-system/decisions-layout.md)「灰色の地（`bg-surface-sunken`）の使い分け」。Agent の今の箇所（コード・ログ・差分・引用した文・テンプレートの質問の例・処理中の枠）はすべて中身の窪みで、操作をまとめる入れ物と繰り返す項目に灰色の地は無い。
+
 ## 4. 検証
 
 Playwright は `desktop`（Desktop Chrome）と `mobile-375`（Pixel 5、375×812、タッチ）の 2 project（#823。NL2SQL と同じ名前）。spec の中で viewport を回しているテスト（題名に「(desktop」「(mobile-375」など）と、画面幅に関係しない spec（vite の設定・フォント・権限カタログ）は `mobile-375` では実行しない（`playwright.config.ts` の `grepInvert` / `testIgnore`）。PR の CI は smoke の spec だけを両方の project で実行し、全件は `e2e-nightly.yml`。

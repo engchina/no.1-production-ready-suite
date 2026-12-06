@@ -1771,7 +1771,7 @@ export function DocumentWorkspace({
                   </div>
                 ) : null}
                 {status === "REVIEW" && selectedRecipeId ? (
-                  <div className="mb-2 xl:sticky xl:top-0 xl:z-10 xl:bg-surface-sunken xl:pb-2">
+                  <div className="mb-2 xl:sticky xl:top-0 xl:z-10 xl:bg-surface xl:pb-2">
                     {revisionHistory.data?.reparsed_since_last_revision ? (
                       <div className="mb-2">
                         <ReparsedNotice />
@@ -2156,7 +2156,7 @@ function IngestionJobsPanel({
     segmentsWithProgress(segments, stageProgressJob?.progress)
   );
   return (
-    <section className="rounded-md border border-border bg-surface-sunken p-4">
+    <section className="border-t border-border pt-4 first:border-t-0 first:pt-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
           <Clock3 size={16} className="text-accent-fg" aria-hidden />
@@ -2685,7 +2685,7 @@ function IngestionSegmentsPanel({
             return (
               <li
                 key={segment.segment_id}
-                className="rounded-md border border-border bg-surface-sunken p-3 text-sm"
+                className="rounded-md border border-border bg-surface p-3 text-sm"
                 data-testid="document-segment"
                 data-status={segment.status}
               >
@@ -3100,7 +3100,7 @@ function PreviewStat({
   chars?: boolean;
 }) {
   return (
-    <div className="rounded-md border border-border bg-surface-sunken p-2">
+    <div className="rounded-md border border-border bg-surface p-2">
       <dt className="text-xs text-fg-muted">{label}</dt>
       <dd className="tnum mt-0.5 text-sm font-semibold text-fg">
         {chars
@@ -3188,9 +3188,7 @@ function DocumentChunksPanel({
   }
   if (!chunks.length) {
     return (
-      <div className="rounded-md border border-border bg-surface-sunken">
-        <EmptyState title={emptyTitle ?? t("flow.chunks.empty")} />
-      </div>
+      <EmptyState title={emptyTitle ?? t("flow.chunks.empty")} />
     );
   }
 
@@ -3202,7 +3200,7 @@ function DocumentChunksPanel({
       data-testid={testId}
       tabIndex={0}
       className={cn(
-        "space-y-3 rounded-lg border border-border bg-surface-sunken p-3 [scrollbar-gutter:stable]",
+        "space-y-3 rounded-lg border border-border bg-surface p-3 [scrollbar-gutter:stable]",
         INFORMATION_CARD_LIST_SCROLL_CLASS
       )}
     >
@@ -3296,7 +3294,7 @@ function SourceDerivationPanel({
     ? derivation.warnings.filter((warning) => !omitWarning(warning))
     : derivation.warnings;
   return (
-    <section className="rounded-md border border-border bg-surface-sunken p-4">
+    <section className="border-t border-border pt-4 first:border-t-0 first:pt-0">
       <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
         <GitBranch size={16} className="text-accent-fg" aria-hidden />
         {t("provenance.title")}
@@ -3344,7 +3342,7 @@ function SourceDerivationPanel({
 function SourceProfilePanel({ documentId, profile }: { documentId: string; profile: SourceProfile }) {
   const warnings = visibleSourceWarningKeys(profile.quality_warnings ?? [], profile.unsupported_reason);
   return (
-    <section className="rounded-md border border-border bg-surface-sunken p-4">
+    <section className="border-t border-border pt-4 first:border-t-0 first:pt-0">
       <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
         <FileSearch size={16} className="text-accent-fg" aria-hidden />
         {t("sourceProfile.documentWorkspaceTitle")}
