@@ -154,7 +154,7 @@ updated: 2026-12-07
 
 取込の品質の考え方（要素・表・図・章節・bbox を `StructuredExtraction` と chunk の metadata に残し、引用と画面の強調まで届かせる）は取り込み済みで、今の仕様はそれぞれの文書にある。
 
-- 解析エンジン: Docling（既定）・Unstructured・構造化レコード・XML の木・外部の OCR のモデル。parser のサービスへ HTTP で委ね、backend の中の解析と別の解析への切り替えは持たない。Marker の adapter・VLM に文書全体を読ませる解析は持たない（#270・#2042。[rag-architecture.md](./rag-architecture.md) の「2. 解析（本文の抽出）と索引」）。adapter の契約の検査は `app.rag.parser_adapter_contract_cli`（成果物 `rag/artifacts/parser-adapter-compatibility.json`）。
+- 解析エンジン: Docling（既定）・Unstructured・構造化レコード・XML の木（Dots.OCR・OCI Document Understanding は準備中で、まだ選べない。#3374）。parser のサービスへ HTTP で委ね、backend の中の解析と別の解析への切り替えは持たない。Marker の adapter・VLM に文書全体を読ませる解析は持たない（#270・#2042。[rag-architecture.md](./rag-architecture.md) の「2. 解析（本文の抽出）と索引」）。adapter の契約の検査は `app.rag.parser_adapter_contract_cli`（成果物 `rag/artifacts/parser-adapter-compatibility.json`）。
 - 分割: 親子階層（既定）を含む 7 方式（[rag-architecture.md](./rag-architecture.md) の「3. チャンク分割」・[rag-engine.md](./rag-engine.md)）。
 - 検索精度: Vector Index のプロファイル `accurate`（既定）/ `balanced` / `fast`（[oracle-hnsw-vector-index.md](./oracle-hnsw-vector-index.md)）。
 - 評価: 評価の基準 `standard` / `strict`（検索 2・回答 1 の指標。[evaluation-observability-guardrails.md](./evaluation-observability-guardrails.md)）。
@@ -178,7 +178,7 @@ updated: 2026-12-07
 | **engchina/No.1-PdfParser-Free** | シナリオ型(取込後に**削除**) | PDF をページ画像に変換して VLM/OCR で Markdown 化する解析サンプル。「先变换、再 parse」の手法を前処理(Preprocess)ステージの `pdf_to_page_images`(PyMuPDF でラスタライズ→画像 PDF→後段の OCR / VLM)として取り込んだが、#3347 で削除した。スキャンの PDF は既定の解析エンジン Docling が OCR(RapidOCR)で読み、ページの単位で検索したいときは分割方式「ページ単位」(`page_level`)を使う。backend の PDF の描画・文字の層の読み取りも pypdfium2 に置き換え(#3343)、AGPL の PyMuPDF への依存は無くなった。 |
 | **hkuds/rag-anything** | 非常に高 | マルチモーダル RAG の重点プロジェクト。長期トラッキング推奨。 |
 | **FareedKhan-dev/rag-zero-hallucinations** | 非常に高 | **near-zero hallucination RAG の end-to-end 参照(チュートリアル + コード)**。引用付き生成・claim faithfulness 検証・校正済み棄権・CRAG 自己修正を一通り通す。プロダクトではないが、本プロジェクトの引用の検査と棄権の扱いの参考(取り込んだ範囲は §2.1)。確定スタックへの再マップは §2.1(LanceDB / Qwen3+vLLM / bm25s は導入せず Oracle AI Database / OCI Enterprise AI / OCI Cohere へ)。 |
-| **oceanbase/powerrag** | シナリオ型(**取込済**) | RAGFlow ベースの OceanBase 強化版。優点を確定スタックへ再マップ済み: scalar/日付/カテゴリ pre-filter(Oracle AI Database `JSON_VALUE`/`TIMESTAMP`/`IN`)、schema 駆動 field/entity 抽出(`extraction_field_adapter`、LangExtract→OCI Enterprise AI structured output)、Dots.OCR を解析エンジンの候補として登録(`rag_parser_dots_ocr_enabled`。既定は無効)。prompt の版管理は持たず、回答は回答生成のプロンプト(`rag_answer_prompts`)で編集する。 |
+| **oceanbase/powerrag** | シナリオ型(**取込済**) | RAGFlow ベースの OceanBase 強化版。優点を確定スタックへ再マップ済み: scalar/日付/カテゴリ pre-filter(Oracle AI Database `JSON_VALUE`/`TIMESTAMP`/`IN`)、schema 駆動 field/entity 抽出(`extraction_field_adapter`、LangExtract→OCI Enterprise AI structured output)、Dots.OCR は解析エンジンの準備中の候補(まだ選べない。#3374)。prompt の版管理は持たず、回答は回答生成のプロンプト(`rag_answer_prompts`)で編集する。 |
 | **ontos-ai/knowhere** | 高(**取込済**) | 文書解析 API / RAG-ready chunks。優点を再実装済み: 章節 navigation tree + node 要約 + progressive disclosure(`app/rag/navigation.py`。取込時に抽出結果の `navigation` へ保存する)、図表の VLM 要約は #497 で「図・画像を AI で読み取る(Vision)」(`rag_vision_enabled`、`app/rag/vision.py`)へ統合し、図の要素の本文を説明文にして検索可能な chunk に入れる。source traceability は既存 citation lineage を継続活用。外部 API 直接依存ではなく adapter として再マップ。 |
 
 ## 6. 用途別おすすめ短縮リスト

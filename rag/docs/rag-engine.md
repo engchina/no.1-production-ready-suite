@@ -503,7 +503,7 @@ ai-foundations-lab の検証との照合（#512）:
 | 共通 | 左下原点の bbox は `coordinates.py` の `pdf_bottom_left_to_image_top_left`（`top = (page_height - max(y)) * scale`）で左上原点へ直す（`tests/test_coordinates.py` で往復を確認） | #512 まで、座標系の原点を見ていなかった | 取り込んだ。Unstructured の `PointSpace` と `RelativeCoordinateSystem` は `Orientation.CARTESIAN`（左下原点。`unstructured/documents/coordinates.py`）なので、`bbox_coordinate_system` がこの 2 つなら `vision.py` の `_page_px_bbox` が同じ式で y を反転する。unstructured 0.27.8 の PDF はどの戦略でも `PixelSpace`（pdfminer の左下原点は `rect_to_bbox` で左上へ直してある）なので、今の parser サービスでは通らない（防御）。`test_bottom_left_coordinate_system_is_flipped` |
 
 - 取り込んでいないもの: lab の Dots.OCR の応答の寛容な読み取り（`{"elements": [...]}` などの包み・切れた JSON）、Picture の切り出しの再 OCR と Mermaid 化は、座標の変換ではないので #512 の対象外。
-- /Rotate のあるページ: Dots.OCR と Vision の段は pymupdf が回転を反映して描くので、送った画像と bbox は合う。
+- /Rotate のあるページ: Dots.OCR と Vision の段は PDFium（`app/rag/pdf_backend.py`。#3343）が回転を反映して描くので、送った画像と bbox は合う。
 - この確認では Unstructured の parser サービス（127.0.0.1:18022）が起動していなかったので、実サービスでは確かめ直していない（#502 の実サービスの確認と、parser サービスの venv の unstructured 0.27.8 のソースで確認した）。
 
 ### 頁番号のフッターの論理頁（#2289）
