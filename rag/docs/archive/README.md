@@ -26,3 +26,9 @@
 | [pipeline-advanced-strategies.md](./pipeline-advanced-strategies.md) | 未着手の高度な検索・回答方式（章節の木の推論検索・視覚検索・Self-RAG など）の設計メモ | 土台だった検索モードの選択と章節の木の検索は #595 で削除済みで、どの方式も未着手 | 2026-12-06 |
 | [variant-materialization-staging-handoff.md](./variant-materialization-staging-handoff.md) | 1 文書に複数の chunk 構成を持たせる旧設計（KB の取込設定で決める）の staging 引き継ぎ | 今は文書レシピが chunk_set を持つ（agents/settings-responsibility.md） | 2026-12-06 |
 | [variant-parser-axis-reextraction-spike.md](./variant-parser-axis-reextraction-spike.md) | parser・前処理の違いごとに抽出を分ける設計の spike（2026-06。未実装の時点の案） | 抽出の版は別の形（`rag_document_extractions`・`compute_extraction_recipe_id`）で実装済み | 2026-12-06 |
+
+## ほかの文書に取り込んだ文書
+
+| 文書 | 何の記録か | 保管の理由 | 保管した日 |
+|---|---|---|---|
+| [aidb-memory-engineering.md](./aidb-memory-engineering.md) | 外部の講演の RAG 手法（AIDB Memory Engineering）の各要素と回答フローの対応、#595 で削除したものの一覧 | 今も正しい記述は rag-architecture.md「AIDB Memory Engineering の手法と回答フローの対応」へ取り込んだ | 2026-12-06 |
