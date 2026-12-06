@@ -38,6 +38,7 @@ const RAW_HEX = "生の hex 色は使わない";
 const PX_SPACING = "余白（gap / space / p / m）を任意の px";
 const BARE_OUTLINE_NONE = "focus-visible:outline-* の無い outline-none";
 const TEXT_LG = "text-lg を使わない";
+const BARE_ROUNDED_BOLD = "接尾辞なしの rounded と font-bold";
 
 async function lint(code: string) {
   const eslint = new ESLint({
@@ -437,11 +438,11 @@ describe("adherence: 淡い色の面には data-surface-tint（#1671）", () => 
     const messages = await lint(`
 const a = <div className="rounded-md bg-info-subtle p-3 text-fg-muted">x</div>;
 const b = <li className={cn("px-3", selected && "bg-accent-subtle")}>x</li>;
-const c = <span className={\`rounded \${tone} bg-warning-subtle/60\`}>x</span>;
+const c = <span className={\`rounded-sm \${tone} bg-warning-subtle/60\`}>x</span>;
 const d = <label className="border has-[:checked]:bg-accent-muted">x</label>;
 const e = <div className={selected ? "bg-success-subtle" : "bg-surface"}>x</div>;
 const f = <div className="md:bg-danger-subtle aria-selected:bg-accent-subtle">x</div>;
-const g = <span className="rounded bg-surface-hover px-1.5 text-xs text-fg-muted">x</span>;
+const g = <span className="rounded-sm bg-surface-hover px-1.5 text-xs text-fg-muted">x</span>;
 `);
     expect(linesWith(messages, SURFACE_TINT)).toEqual([2, 3, 4, 5, 6, 7, 8]);
   });
@@ -527,6 +528,20 @@ const c = <h2 className="text-base font-semibold" />;
 const d = <h1 className="text-xl text-lg-custom" />;
 `);
     expect(linesWith(messages, TEXT_LG)).toEqual([2, 3]);
+  });
+
+  it("接尾辞なしの rounded と太さ 700 以上を検出し、トークンの角丸と 3 段の太さは許す（#6164）", async () => {
+    const messages = await lint(`
+const a = <span className="rounded bg-surface px-1" />;
+const b = <span className={\`hover:rounded-t \${tone}\`} />;
+const c = <b className="text-sm font-bold" />;
+const d = <b className="md:font-extrabold" />;
+const e = <span className="rounded-sm rounded-t-md rounded-full rounded-none rounded-control font-semibold font-medium" />;
+const f = <span className="data-[state=open]:rounded [&>td]:rounded-l" />;
+const g = <b className="font-[700]" />;
+const h = <span className="rounded-[inherit] group-hover:rounded-md rounded-l-none font-mono font-[450]" />;
+`);
+    expect(linesWith(messages, BARE_ROUNDED_BOLD)).toEqual([2, 3, 4, 5, 7, 8]);
   });
 });
 

@@ -36,7 +36,7 @@ export function Breadcrumbs({
             <Fragment key={`${item.label}-${index}`}>
               <li className="flex items-center">
                 {item.href && !isLast ? (
-                  <Link to={item.href} className="rounded hover:text-fg hover:underline">
+                  <Link to={item.href} className="rounded-sm hover:text-fg hover:underline">
                     {item.label}
                   </Link>
                 ) : (

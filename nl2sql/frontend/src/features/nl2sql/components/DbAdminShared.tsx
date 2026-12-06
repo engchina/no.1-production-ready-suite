@@ -145,7 +145,8 @@ export function ManagementPanelShell({
       role="tabpanel"
       aria-labelledby={labelledBy}
       aria-label={ariaLabel}
-      className={`grid gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)] ${className}`}
+      // 箱（枠・地・余白）は持たない。本文は 1 枚の面で、まとまりはタブ・見出し・線で示す（#6169）。
+      className={`grid gap-4 ${className}`}
       data-testid="management-panel-shell"
     >
       {children}

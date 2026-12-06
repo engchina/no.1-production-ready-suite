@@ -24,12 +24,13 @@ updated: 2026-12-03
 | ファイル / フォルダ | 何か | 扱い |
 |---|---|---|
 | `ARCHITECTURE.md` | **3アプリがこの DS をどう使うかの契約書。3チーム全員が読む** | 最初にこれを読む |
-| `css/` | design system の**実ソース**（プレーン CSS） | `packages/ui/src/styles/` に**ほぼそのまま移植できます** |
 | `adherence.oxlintrc.json` + `design-system-plugin.mjs` | 生の hex / 余白の任意の px / focus-visible の無い outline-none / text-lg / inline style の生の px / 書体 / 型・角丸の任意値 / 旧トークン名 / 内部パス import / loading 中のラベル差し替え / 任意の表示（「(任意)」・placeholder の「任意」）/ 手書きの必須表示 / 淡い色の面の `data-surface-tint` の付け忘れを検出する lint ルール | 各製品の lint 設定から相対パス（`../../platform/…`）で参照する（`platform/AGENTS.md`「lint」節） |
 | `components-reference.md` | 新規・変更されたコンポーネントの**参照実装**（React + インラインスタイル） | **そのまま出荷しない。** `packages/ui` の既存 `.tsx` / Tailwind の書き方に合わせて書き直す |
-| `reference/` | **目視確認用の HTML** | ブラウザで開いて見た目を確認するだけ。製品コードではない |
+| `reference/` | **目視確認用の HTML**（色のトークンと文字の見本） | ブラウザで開いて、今の値（ライト / ダーク）とコントラスト比を確かめる。製品コードではない |
 
-`reference/` をブラウザで開くと、ライト／ダーク並びで全トークンと、ボタン・タブの実物が見えます。
+**トークンの正本は `packages/ui/src/styles/tokens/*.css`（入口は `packages/ui/src/styles/tokens.css`）で、このフォルダに写しは置きません**（#6176。写しは正本を変えても追従せず、古い値で確かめることになったため）。
+
+`reference/*.html` は正本の入口を相対パスで直接読むので、ファイルをブラウザで開けば（`file://` でよい。build は要らない）、ライト／ダーク並びで今の値が見えます。hex・コントラスト比・文字の大きさは `reference/computed-values.js` がブラウザーの計算値で埋めます（HTML に値を書かない）。見本が参照するトークンが正本に無いときは、値の欄に「未定義」と出ます。書体は端末の書体で描きます（正本の `fonts.css` は書体の並びと端末の書体に合わせた代わりの書体だけを持ち、Web の書体の実体は製品が `@fontsource` で同梱するため）。ボタン・タブなどの部品の実物は、製品の画面と `packages/ui` のテストで確かめます（素の CSS で書き直した模型は持たない）。
 
 ---
 
@@ -73,7 +74,7 @@ TIER 2.5 [data-surface="inverted"]  常に暗い面（ツールチップ。サ�
          [data-surface="code"]      常に暗い面（SQL / ログ）
          [data-surface-tint="accent|info|success|warning|danger|neutral"]
                                     淡い色の面の上の文字だけを深くする（DataTable の選択行・StatusBadge・Banner など）
-TIER 3   components/components.css  hover / focus / disabled の状態のみ。TIER 2 のみ参照
+TIER 3   packages/ui の部品         hover / focus / disabled の状態のみ。Tailwind のユーティリティで TIER 2 のみ参照
          tokens/a11y.css            forced-colors / prefers-contrast の応答層（最後に @import）
 ```
 
@@ -127,7 +128,6 @@ TIER 3   components/components.css  hover / focus / disabled の状態のみ。T
 
 | トークン | 値 | 用途 | 旧 |
 |---|---|---|---|
-| `--text-display` | 24px / 700 / 32 | KPI 数値、空状態の見出し | （無し） |
 | `--text-page-title` | 24px / 600 / 32 | ページタイトル（#6145。旧 20px / 700 / 28） | 17.5px |
 | `--text-section-title` | 16px / 600 / 24 | **セクション見出し（実質新設）** | 14px / 700・未使用 |
 | `--text-card-title` | 14px / 600 / 20 | カード見出し | 12.25px |
@@ -135,6 +135,8 @@ TIER 3   components/components.css  hover / focus / disabled の状態のみ。T
 | `--text-label` | 14px / 500 / 20 | ラベル・ボタン | 12.25px |
 | `--text-meta` | 12px / 400 / 16 | 表・メタ・バッジ・パンくず | **10.5px** |
 | `--text-code` | 13px / 400 / 1.6 | SQL・ID・ログ | 13px |
+
+太さは 400 / 500 / 600 の 3 段です。700 以上（`font-bold`）は使いません（#6164。見出しの段より重い太さを混ぜない。lint が検出します）。
 
 **階層が実質2段から4段になりました。** 旧構成はページ副題（12.25px）とカード見出し（12.25px）が同サイズで、「ページ > セクション > カード > 行」の4階層を表現できていませんでした。
 
@@ -769,6 +771,7 @@ import { SearchField } from "@production-ready/ui";
 - 3 つとも同じ値にします。以前は Button が 6px、入力欄・SelectField が `rounded-md`（0.375rem = 5.25px）で、隣に並べると角の形が違いました。高さ（`--button-height-*` / `--field-height`）と同じく px にし、ルートの文字サイズで変わらないようにします。
 - 入力欄の中に置くボタン（クリア・`SecretField` の表示の切り替え）は、内側の角を `rounded-l-none`、外側の角を入力欄と同じ（枠線の内側なら 1px 小さく）にします。
 - カード・バナー（`--radius-lg`）、ダイアログ（`--radius-xl`）、バッジ・チップ（`--radius-pill`）は操作部品ではないので別の値のままです。
+- **角丸のトークンはすべて整数の px**（#6164）: `rounded-sm` 4px・`rounded-md` 6px（`--radius-control` と同じ）・`rounded-lg` 8px・`rounded-xl` 12px。14px ルートの rem（3.5 / 5.25 / 7 / 10.5px）は縁がにじみ、操作部品と隣の面（`rounded-md` のパネル・チップ）の角がそろわなかった。接尾辞なしの `rounded`（Tailwind の固定値 0.25rem）はトークンを通らないので使わず、`rounded-sm` を使う（lint が検出します）。
 - `cn()`（tailwind-merge）に `rounded-control` を角丸として登録しているので、呼び出し側の `rounded-none` / `rounded-full` などで上書きできます。
 
 ### `DataTable`（変更）
@@ -1258,7 +1261,7 @@ body { line-break: strict; word-break: normal; overflow-wrap: normal; }
 - 日本語の字形を優先するため Noto Sans JP を先頭に置き、JP に無い字（簡体字・繁体字・香港の字）だけを Noto Sans SC → Noto Sans TC の順で補う。JP にある字（同じ符号の漢字）は JP の字形のまま。
 - 3 書体とも 3 製品が `@fontsource` で自前ホストする（外部の CDN を使わない）。太さは Noto Sans JP と同じ。3 書体とも unicode-range で分けた CSS を読み、画面に出た字を含む分だけを取得する。preload はせず、`font-display` は `@fontsource` の既定（`swap`）のまま。
 - Noto Sans JP（主の CSS）も可変書体（`@fontsource-variable/noto-sans-jp` の `wght.css`。書体名は `Noto Sans JP Variable`。#3333）にし、`@font-face` を slice の数（124）に抑える。静的な書体は NL2SQL が slice × 4 太さ（496）、RAG・Agent が slice に分けない subset × 3 太さ（9。1 つの太さの日本語の woff2 が約 1.1 MB で、最初の画面で約 3.4 MB を読んだ）だった。可変書体は 1 つの face が太さ 100〜900 を持つので、tokens の 400 / 500 / 600 / 700 はどれも本物の字形で出る（RAG・Agent の 600 は、静的な書体に無く 700 で出ていた。§7 #163）。
-- SC / TC は可変書体（`@fontsource-variable/noto-sans-{sc,tc}` の `wght.css`。1 つの face が太さ 100〜900 を持ち、書体名は `Noto Sans SC Variable` など）にし、`@font-face` を slice の数（2 書体で 209）に抑える。静的な書体の `<weight>.css` は slice × 太さ（4 太さで 836）の `@font-face` になり、Chromium がページの読み込み・離脱のたびに face ごとの処理を main thread に積んで、画面の描画が数秒止まった（#3328）。デザインモック（`css/tokens/`。Google Fonts）の書体名は `Noto Sans SC` などのまま。
+- SC / TC は可変書体（`@fontsource-variable/noto-sans-{sc,tc}` の `wght.css`。1 つの face が太さ 100〜900 を持ち、書体名は `Noto Sans SC Variable` など）にし、`@font-face` を slice の数（2 書体で 209）に抑える。静的な書体の `<weight>.css` は slice × 太さ（4 太さで 836）の `@font-face` になり、Chromium がページの読み込み・離脱のたびに face ごとの処理を main thread に積んで、画面の描画が数秒止まった（#3328）。
 - SC / TC の `@font-face`（各書体を約 100 の slice に分割）は主の CSS（描画を止める）に入れず、製品の `src/fonts-cjk.css` を `main.tsx` が共有の `loadStylesAfterFirstRender`（最初の commit の後の次の frame の後）で `import()` し、Vite が別の CSS の chunk にする（#3305）。読み込む前の中国語の字は JP・端末の書体で出て、読み込んだ後に置き換わる。Noto Sans JP・Roboto・Google Sans Code は主の CSS のまま。
 - e2e は共通の `platform/packages/ui/e2e/font-checks.ts`（JP に無い合成の字で SC / TC の読み込みと、実際に使われた書体を確かめる。最初の描画の時点の CSS と index.html が読む CSS に SC / TC の `@font-face` が無いことも確かめる）。
 
@@ -1563,6 +1566,8 @@ QA に事前共有してください。**190点あります。**
 | 244 | **面を 1 枚にする: ライトの地が白になり、カードの影が無くなり、サイドバーが明るい地になる**（#6145） | ライトの `--color-canvas` は `#f7f8fa` → **`#ffffff`**（ダークは `#101318` のまま）。`--shadow-card` は `--shadow-sm` → **影なし**（枠線は残す。一覧・通知・ダイアログの影は変えない）。サイドバーと md 未満の上端のバーは常時暗い面（`data-surface="inverted"`・`--color-sidebar`）→ **テーマの面（`bg-surface`）と右の細い線**。ナビの行は 38.5px（`h-11`）・アイコン 20px → **`--nav-item-height` 32px（タッチ端末 44px）・アイコン 16px**、行の間は 3.5px → 1.75px、行の文字は `--color-fg`・アイコンとグループ名は `--color-fg-muted`。現在地は濃い塗り（`bg-accent-emphasis`）と白い文字 → **淡い面（`bg-accent-subtle`）・`--color-accent-fg-strong`・太さ 500**、左のバーは `--color-accent-emphasis`（位置でも示す）。ページの題は 20px / 28px・700 → **24px / 32px・600**。タブの無い `PageHeader` の下線は常時 → **本文をスクロールして内容が下に入ったときだけ**（`main#pr-main` の scroll で見出しに `data-scrolled` を付ける。CSS のスクロールに連動する animation は、終わらない animation が `document.getAnimations()` に残るので使わない）。タブのある見出しの下線は変えない。見出しの上下の余白は上下 `--page-header-py` → **上 `pt-6`・下 `pb-3`**（タブありは上だけ）。カードの形の面に直に書いていた `shadow-sm`（`ListDetailLayout`・`ChatLayout`・`BlockedPageNotice`・`system-settings` の `users-roles`・NL2SQL の 7 か所）も `--shadow-card` にそろえる。`main#pr-main` は条件なしの `outline-none`（プログラムでだけフォーカスを移す入れ物。枠は外側の入れ物に切られて左の 1 本だけ残り、明るいサイドバーの端で青い縦線に見えた） | 内容（表・フォーム）を 4 つの面（紺のサイドバー・白い見出しの帯・灰色の地・影つきのカード）で包んでいて、内容より面の境目が目に入った。面を 1 枚にして構造を余白と細い線で示し、影は浮くものだけ、濃い塗りは主操作のボタンだけに使う。ツールチップの反転面・操作部品の高さ・入力欄の枠の濃さ（WCAG 1.4.11）・ダークの面の明度の段は変えない |
 | 245 | **一覧の表が外枠を持たず、行が低くなり、ページ送りと状態のバッジの枠が無くなる**（#6150） | `DataTable` と `TableSkeleton` は外枠（`border`）・角丸・表頭の灰色の地（`bg-surface-sunken`）→ **外枠なし・表頭は面と同じ地（文字は今までどおり `text-fg-muted`・12px / 600）・表（`<table>`）の下に 1 本の線**。行の最小の高さは `INFORMATION_TABLE_ROW_CLASS` の 3.5rem（49px）と上下 7px の余白 → **`--table-row-height` 40px と上下 3.5px**（`<td>` の高さで持つので、`INFORMATION_TABLE_ROW_CLASS` を渡さない表にも付く）。表頭の高さは 2.5rem（35px）→ **`--button-height-sm`**（32px。タッチ端末 44px。並べ替えの列見出しの操作領域と同じ）。`dense` の表は変えない。ページ送り（`Pagination` / `CursorPagination`）の送りのボタンは `secondary` → **`ghost`**、カーソル型の「N / M ページ」の枠と角丸も外す（ページ番号の入力欄・表示件数の選択は枠を残す）。`ghost` のボタンは無効のときも枠と地を持たない。`StatusBadge` は淡い面と枠線 → **淡い面だけ**（neutral は `bg-surface-hover`。強制カラーモードでは枠線を出す。アイコンは残す） | #6145 で面を 1 枚にした後も、一覧の中では枠線・表頭の地・バッジの枠・ページ送りの枠が重なり、値（名前・状態・日時）より枠が目に入った。表は細い線と余白だけで組み、同じ高さに入る行を増やす（表頭 + 8 行で約 430px → 352px）。**高くなる行もある**: `INFORMATION_TABLE_ROW_CLASS` を渡していなかった表（RAG の品質評価・実行履歴・言語資源・ファイル種別の既定、NL2SQL の用語・全体のルール、Agent の自動実行、共有の実行履歴の一部）は、1 行のセルの行が 30px → 40px になり、ほかの表と行の高さがそろう。件数（`ListCount`）の位置・並べ替え・選択・固定表頭・表示行数・ページ送りの操作と読み上げは変えない。表の文字は 12px のまま（14px にすると 1280px で横スクロールが増える）。neutral のバッジは、ホバーの行・選択中の行の上では面の差が無く、文字とアイコンで示す |
 | 246 | **本文の直下のカードが箱ではなく線と見出しになり、ダークの地が面と同じ色になる**（#6158） | `PageBody` / `SideSheet` の本文の直下の `Card` は `rounded-lg border bg-surface` の箱 → **上の 1 本の線・地なし・左右の余白 0**（`variant="plain"`。本文・タブの中身の先頭の `Card` は線なし）。`CardHeader` の余白は `p-5 pb-3` → `pt-4 pb-3`、`CardContent` は `p-5 pt-0` → `pb-1`。`ListDetailLayout` の 1 ペインの主一覧も `plain`。ダークの `--color-canvas` は `#101318` → **`#181c23`**（`--color-surface` と同じ）。`Card` の中の `Card`・`PageBody` の外の `Card`・処理の経過のカード（`variant="outlined"`）・2 ペインの列・チャットの枠は変えない | #6145・#6150 の後も、本文は「見出しの下に枠、その中に入力欄」という箱の入れ子で、入力欄の左端がページの題とそろわず、値より枠が目に入った。本文は 1 枚の面にし、まとまりは線と見出しと余白で示す。ダークは、箱が無くなると見出しの帯・表だけが明るい面として浮くので、地を面にそろえた（浮くものの段 raised / overlay と窪み sunken は残す）。画面の構成（`PageHeader` → `PageBody` → `Section` → `Card`）・節の順・操作の位置は変えない |
+| 247 | **角丸が整数の px になり、製品名の太さが 600 になる**（#6164） | `rounded-sm` 3.5px → **4px**、`rounded-md` 5.25px → **6px**、`rounded-lg` 7px → **8px**、`rounded-xl` 10.5px → **12px**（`radius.css`。`--radius-control` 6px と `--radius-pill` は変えない）。接尾辞なしの `rounded`（31 か所）→ `rounded-sm`。サイドバーとドロワーの製品名・NL2SQL の工程の丸の番号は太さ 700 → **600**。使われていない `--text-display`・`--font-weight-bold` を消した | 角丸だけが 14px ルートの rem のまま残り、小数の px で縁がにじみ、6px の操作部品と隣の `rounded-md` の面の角の形がそろわなかった。太さ 700 は 3 か所だけで、見出しの段（600）より重い太さが理由なく混ざっていた。差は 0.5〜1.5px で、配置・余白・高さは変わらない。書体の並び（#3292・#3335）は変えない |
+| 248 | **NL2SQL の画面の本文を包む手書きの箱が無くなる**（#6169） | 管理のパネルの入れ物（`ManagementPanelShell` / `DbObjectManagementPanelShell`）・SQL 生成の作業領域・オントロジー構築・管理 SQL / SELECT SQL の実行のフォームは `rounded-md border bg-surface p-4`（影つきのものもある）→ **枠・地・余白なし**。用語・共通ルールの本文と、オントロジー構築の設定・確認の区画の灰色の箱（`bg-surface-sunken`）も外す（設定と確認の間は 1 本の線）。SQL生成評価の 5 つの節は手書きの箱 → **共有の `Section` と、その中の `Card`（246 の `plain`。見出しの下の 1 本の線）**。`DbObjectManagementPanelShell` の `framed` は消した。まとまりの中の部品（選択の一覧・絞り込みの帯・コードの表示・結果の区画）の箱は変えない | 246 は共有の `Card` の既定を変えただけなので、同じ箱を手書きした NL2SQL の入れ物には届かず、NL2SQL だけ本文が箱で包まれたまま残った（コメント管理などは箱が 3 段）。内容の左端がページの題とそろい、RAG・Agent の同じ種類の画面と形がそろう。画面の型（#2281・#4645 の全幅の一覧 → 全幅の詳細）・タブ・節の順・操作の位置は変えない |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 
@@ -1665,23 +1670,14 @@ QA に事前共有してください。**190点あります。**
 
 ## 8. 実装手順
 
-### A. 素直な移植（推奨）
+### A. トークンの正本（移植は済み）
 
-1. `css/tokens/palette.css` を `packages/ui/src/styles/palette.css` として新規追加
-2. `css/tokens/colors.css` で既存 `src/styles/tokens.css` の色ブロック（`:root` と `.dark`）を**置換**。`.dark` の40値手書きブロックは**削除**
-3. `css/tokens/colors-graph.css` を追加（グラフを使わない RAG / Agent では `@import` を外してよい）
-4. `css/tokens/{typography,elevation,base,spacing,radius,motion,fonts}.css` を差分適用
-5. `css/tokens/a11y.css` を追加し、`styles.css` の**`components.css` より後**に `@import`
-6. `css/tokens/compat.css` を追加し、`styles.css` の**最後**に `@import`
-7. `css/components/components.css` を `packages/ui` の同等ファイルに適用
-8. `components-reference.md` の `Tabs` / `PageBody` を参照に、`packages/ui` の作法（`.tsx` + Tailwind）で新規実装
-9. 同ファイルの `Button` / `StatusBadge` / `PageHeader` / `Pagination` / `DataTable` / `AppShell` / `Sidebar` を参照に既存コンポーネントを更新
-10. `packages/ui` 内を §5 の表で機械置換 → 文脈判断3件を目視
-11. `pnpm build` → 3アプリで `file:` リンクを更新して起動確認
-12. 3アプリ側も §5 で機械置換
-13. **全アプリの旧名参照が0になったら `compat.css` と その `@import` を削除**
+トークンと部品の `packages/ui` への移植は終わっています。移植の元だった素の CSS（このフォルダの `css/`）と、旧名 → 新名のエイリアス（互換層）は消しました（#6176）。
 
-`compat.css` は旧名 → 新名の `@deprecated` エイリアスです。**これがある間は既存コードが無改造で動く**ので、`packages/ui` と3アプリを別 PR に分割できます。
+- **トークンの正本は `packages/ui/src/styles/tokens/*.css`**（ファイルごとの内容は §10）。値を変えるときはここだけを変えます。写しを別の場所に作りません。
+- 入口は `packages/ui/src/styles/tokens.css`（`tokens/*.css` と構造の CSS を `@import` し、TIER 2 を Tailwind の `@theme inline` に登録する）。製品は `@production-ready/ui/styles.css` だけを読みます（`ARCHITECTURE.md` §2）。
+- 部品（TIER 3）は `packages/ui/src/components/` の `.tsx` が Tailwind のユーティリティで TIER 2 を参照します。`components-reference.md` は移植のときの参照実装で、そのまま出荷しません。
+- 変えた後は、`reference/*.html` をブラウザで開いて今の値とコントラスト比を確かめ（§0）、§9 の検収基準で確かめます。
 
 ### B. `light-dark()` が使えない場合のフォールバック
 
@@ -1708,7 +1704,7 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 **トークン**
 - [ ] `packages/ui` と3アプリに旧トークン名の参照が0件
       （`grep -rn "var(--card)\|var(--muted)\|var(--background)\|var(--control-border)\|var(--button-border)"`）
-- [ ] `compat.css` を外してもビルドと画面が壊れない
+- [ ] 旧名 → 新名のエイリアス（互換層）のファイルが `packages/ui/src/styles/` に無い（`packages/ui/tests/tokens-css.test.ts`）
 - [ ] `.dark` に色値の手書き宣言が1つも残っていない
 - [ ] 入力欄・secondary ボタン・チップの枠線コントラストが **3:1 以上**（light / dark 両方）
 - [ ] ダークで card / popover / dialog の背景色が**それぞれ異なる**
@@ -1762,22 +1758,32 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 
 | パス | 内容 |
 |---|---|
-| `css/styles.css` | エントリポイント。層の順に `@import` |
-| `css/tokens/palette.css` | **TIER 1** 原色 |
-| `css/tokens/colors.css` | **TIER 2** 意味トークン + `[data-surface]` スコープ |
-| `css/tokens/colors-graph.css` | グラフ配色（NL2SQL 固有の語彙） |
-| `css/tokens/typography.css` | タイプスケール（px） |
-| `css/tokens/spacing.css` | 余白 + アイコン寸法 + `--content-max-width` + `--tab-height` / `--tab-fade-width` |
-| `css/tokens/elevation.css` | 影（両テーマ）+ z-index 7段 |
-| `css/tokens/base.css` | 14px ルート、日本語行組版、フォーカス、スキップリンク |
-| `css/tokens/a11y.css` | `forced-colors` / `prefers-contrast` 応答層 |
-| `css/tokens/compat.css` | 旧名 → 新名の `@deprecated` エイリアス。**移行完了後に削除** |
-| `css/components/components.css` | **TIER 3** 状態（button / tab / chip / input / nav / sort header） |
-| `components-reference.md` | 参照実装 9 件。**新規** `Tabs` / `PageBody`（+`Section`）、**変更** `PageHeader` / `Button` / `StatusBadge` / `DataTable` / `Pagination` / `AppShell` / `Sidebar`。props の型も併記 |
-| `reference/*.html` | 目視確認用。ブラウザで開くとライト／ダーク並びで見える |
 | `ARCHITECTURE.md` | 依存の向き、責任の境界、アプリ別の作業、変更を入れたいときの手順 |
+| `README.md` | この文書（トークン・部品の規約、意図的な見た目の変更、検収基準） |
+| `components-reference.md` | 参照実装 9 件。**新規** `Tabs` / `PageBody`（+`Section`）、**変更** `PageHeader` / `Button` / `StatusBadge` / `DataTable` / `Pagination` / `AppShell` / `Sidebar`。props の型も併記 |
+| `reference/colors-*.html` / `reference/type-scale.html` | 目視確認用の見本。正本のトークンを直接読み、ライト／ダーク並びで今の値とコントラスト比を出す（§0） |
+| `reference/reference.css` | 見本のページの配置だけ（トークンは定義しない） |
+| `reference/computed-values.js` | 見本の値（hex・コントラスト比・文字の大きさ）をブラウザーの計算値で埋める |
 | `adherence.oxlintrc.json` | lint ルール（oxlint / ESLint 共通の純粋な JSON） |
 | `design-system-plugin.mjs` | oxlint 用 JS プラグイン（`no-restricted-syntax` 相当） |
+
+トークンの正本（このフォルダの外。`platform/packages/ui/src/styles/`）:
+
+| パス | 内容 |
+|---|---|
+| `tokens.css` | 入口。層の順に `@import` し、TIER 2 を Tailwind の `@theme inline` に登録する（製品には `@production-ready/ui/styles.css` として配る） |
+| `tokens/palette.css` | **TIER 1** 原色 |
+| `tokens/colors.css` | **TIER 2** 意味トークン + `[data-surface]` / `[data-surface-tint]` スコープ |
+| `tokens/colors-graph.css` | 図（文書構造・オントロジー）の配色 |
+| `tokens/fonts.css` | 書体の並びと、端末の書体に寸法を合わせた代わりの書体 |
+| `tokens/typography.css` | タイプスケール（px） |
+| `tokens/spacing.css` | 余白 + アイコン寸法 + `--content-max-width` + `--tab-height` / `--tab-fade-width` |
+| `tokens/radius.css` | 角丸（px） |
+| `tokens/elevation.css` | 影（両テーマ）+ z-index 7段 |
+| `tokens/motion.css` | 動きの長さ |
+| `tokens/base.css` | 14px ルート、日本語行組版、フォーカス、スキップリンク |
+| `tokens/a11y.css` | `forced-colors` / `prefers-contrast` 応答層 |
+| `structure/*.css` / `integrations/*.css` | 部品の構造の CSS（utility で表せない配置）と、外部ライブラリの配色の結び付け |
 
 ---
 

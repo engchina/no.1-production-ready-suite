@@ -3310,7 +3310,7 @@ function SourceDerivationPanel({
         <li className="rounded-md border border-border bg-surface px-3 py-2">
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs text-fg-muted">{t("provenance.canonical")}</div>
-            <span data-surface-tint="info" className="rounded bg-info-subtle px-1.5 py-0.5 text-xs font-medium text-info-fg">
+            <span data-surface-tint="info" className="rounded-sm bg-info-subtle px-1.5 py-0.5 text-xs font-medium text-info-fg">
               {t(`settings.preprocess.profile.${derivation.preprocessProfile}` as I18nKey)}
             </span>
           </div>

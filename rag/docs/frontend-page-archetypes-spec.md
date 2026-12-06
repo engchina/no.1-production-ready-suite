@@ -1,16 +1,16 @@
 ---
 title: "ページの型の割り当て（RAG の差分）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: rag
 created: 2026-09-26
-updated: 2026-12-01
+updated: 2026-12-07
 ---
 
 # ページの型の割り当て（RAG の差分）
 
 > ページの型（A〜D）と共有プリミティブの共通規約は platform の [UX 契約 page-archetypes.md](../../platform/docs/ux-contracts/page-archetypes.md)、対象の操作の置き場所は [buttons.md §5.1](../../platform/docs/ux-contracts/buttons.md#51-オブジェクト操作一覧行--詳細)が正本。RAG の離脱ガードと作業状態の保持の割り当ては [frontend-workspace-state-spec.md](./frontend-workspace-state-spec.md) に書く。
-> 本書には RAG の各ページがどの型に属するかと、RAG 固有の補足・例外だけを書く（Issue #131）。システム設定（OCI 認証 / アップロード保存先 / モデル / データベース / 外観と証明書）は共有パッケージの画面なので対象外。
+> 本書には RAG の各ページがどの型に属するかと、RAG 固有の補足・例外だけを書く（Issue #131）。共有パッケージ（`@production-ready/system-settings`）の画面（OCI 認証 / アップロード保存先 / モデル / データベース / システムテーブル管理 / 外観と証明書 / 安全チェック（#5061）/ 回答の注意書き / チャットの添付 / 軌跡の記録 / ユーザー管理・ロール管理・API キー）は、RAG は包むだけなので対象外（§4 に開き方だけを書く）。
 
 ## 1. 割り当て
 
@@ -20,8 +20,8 @@ updated: 2026-12-01
 |---|---|---|
 | A. 一覧 → 全画面エディタ | 文書インデックス（`/file-list`）→ 文書詳細（`/documents/:id`）/ ナレッジベース（`/knowledge-bases`・作成 `?id=new`）→ ナレッジベース詳細（`/knowledge-bases/:id`）/ 検索・回答プロファイル（`/search-answer-profiles`） | 文書は一覧の名前のリンクから全画面の詳細へ移る（対象はパスの `:id`）。検索・回答プロファイルは同じルートの `?id=` を唯一の情報源にする全画面エディタ（§1.1）。ナレッジベースは検索・回答プロファイルと同じ構成のエディタで、詳細の URL だけ既存のパスの `:id` を保つ（§1.2。#555）。 |
 | B. マスタ詳細の閲覧 | フィードバック（`/feedback`）/ 実行履歴（`/history` → `/history/:runId`。#1890） | フィードバックは共有の `ListDetailLayout layout="single"` で全幅の一覧から全幅の詳細へ切り替える（§4。#3635）。絞り込み・ページ・選んだ行は URL の検索パラメータ（選んだ行は `feedback`。共有の `useUrlSelection`）に持つ。実行履歴は Agent の実行履歴と同じ例外（UX 契約 page-archetypes.md B 型の「一覧 → 全幅の詳細」）で、長い回答・根拠・処理の経過を読むため一覧から全幅の詳細へ移る。詳細はパスの `:runId` を唯一の情報源にし、`一覧へ戻る` は一覧の検索・絞り込み・ページを保つ。一覧と詳細の形は 3 製品で共通（UX 契約 run-history.md。#1955）: 一覧は `RunHistoryToolbar` → `RunHistoryTable` → `OffsetPagination`、詳細はタブを使わず `RunDetailLayout`（概要 → 処理の経過〔タイムラインと処理の詳細。#2325〕→ 回答 → 根拠 → フィードバック）を縦に 1 枚。 |
-| C. ツール / ワークフロー | 文書アップロード（`/upload`）/ RAG 検索（`/search`）/ チャット（`/chat`）/ 品質評価（`/evaluation`） | 入力 → 実行 → 結果。チャットの会話一覧（会話の履歴）は作業の切替のためのサイドバーで、マスタ詳細の一覧としては扱わない。既定で閉じ、チャットの上端の開閉ボタンで開く（lg 以上はチャットの左のパネル、lg 未満は `SideSheet`。#664）。 |
-| D. ダッシュボード / 状態 | 設定の概要（`/settings/pipeline`）/ 取込・検索・回答設定の各ページ（`/settings/preprocess` `/settings/parser-adapters` `/settings/chunking` `/settings/vector-index` `/settings/retrieval` `/settings/prompts` `/settings/guardrail` `/settings/evaluation`）/ 運用設定（`/settings/huggingface` `/settings/services`）/ 文書の分類（`/document-categories`。階層の一覧。`page-archetypes.md` の例外。#2131） | 設定の単一フォームは「状態 + 最小の編集」として D 型に置く。 |
+| C. ツール / ワークフロー | 文書アップロード（`/upload`）/ RAG 検索（`/search`）/ Wiki 検索（`/wiki-search`）/ チャット（`/chat`）/ 品質評価（`/evaluation`） | 入力 → 実行 → 結果。Wiki 検索の仕様は [wiki-navigation.md](./wiki-navigation.md)。チャットの会話一覧（会話の履歴）は作業の切替のためのサイドバーで、マスタ詳細の一覧としては扱わない。既定で閉じ、チャットの上端の開閉ボタンで開く（lg 以上はチャットの左のパネル、lg 未満は `SideSheet`。#664）。 |
+| D. ダッシュボード / 状態 | 設定の概要（`/settings/pipeline`）/ 取込・検索・回答設定の各ページ（`/settings/language-pack` `/settings/preprocess` `/settings/parser-adapters` `/settings/chunking` `/settings/file-type-defaults` `/settings/vector-index` `/settings/entity-index` `/settings/retrieval` `/settings/prompts` `/settings/evaluation`。ナビの「取込・検索・回答設定」の順）/ 運用設定（`/settings/huggingface` `/settings/services`）/ 文書の分類（`/document-categories`。階層の一覧。`page-archetypes.md` の例外。#2131） | 設定の単一フォームは「状態 + 最小の編集」として D 型に置く。 |
 
 - 削除した設定のページ（根拠確認 `/settings/grounding`・回答スタイル `/settings/generation`・高度な検索 `/settings/agentic`。#595）の URL は、回答の設定が移った検索方法（`/settings/retrieval`）へ置き換えで移す（ブックマーク対策。`App.tsx` の `REMOVED_ANSWER_SETTINGS_ROUTES`）。移った先の権限は通常どおり判定し、検索方法の権限が無ければ権限なしの画面になる。
 
@@ -69,7 +69,7 @@ updated: 2026-12-01
 | 検索・回答プロファイル（用語・同義語。#682） | 用語・同義語 | —（行は選択専用。名前のボタンと行のクリックで編集フォームへ読み込む） | フォームの 保存 / 削除（danger。確認ダイアログを通す） | `RuntimeKnowledgeManager.tsx` |
 | 検索・回答プロファイル（業務ガイド。#1237） | 業務ガイド / 公開の履歴 | 業務ガイドは —（行は選択専用。名前のボタンと行のクリックで一覧の下の編集フォームへ読み込む）。公開の履歴は行のメニューに「この版を見る」「この版に戻す」（確認ダイアログを通す） | 編集フォームの見出しの `ObjectActionBar` に アーカイブ（確認ダイアログを通す）/ アーカイブから戻す。フォーム末尾の操作行は 保存（primary）→ 検証 → 公開（確認ダイアログを通す）、反対の端に 閉じる | `SupportGuideManager.tsx` / `SupportGuideEditor.tsx` |
 | フィードバック | 回答のフィードバック | —（行は選択専用） | Approved FAQ に登録（確認ダイアログを通す。同じ質問の FAQ は置き換える）、品質評価のケースを書き出す（評価リクエストの Excel の 1 行をダウンロードする。#2065）。詳細の見出しの下の行に置く。引用のフィードバックには出さない | `FeedbackClient.tsx` の `FeedbackPromotionActions` |
-| サービス管理 | サービス（`deployable` の行） | ログを表示 / 閉じる、起動（一部異常のときだけ）、ビルド、削除（danger。確認ダイアログを通す）。行には別に状態に応じた起動 / 停止を 1 つだけ出す（§3.1） | — | `ServicesManagementClient.tsx` の `ServiceRow`（`servicePrimaryAction`） |
+| サービス管理 | サービス（準備中〔ロードマップ〕の行は操作を出さない。#3374） | ログを表示 / 閉じる、再起動（unit が動いているときだけ。確認なし）。行には別に状態に応じた起動 / 停止を 1 つだけ出す（§3.1） | — | `ServicesManagementClient.tsx` の `ServiceRow`（`servicePrimaryAction`） |
 | 文書詳細（処理レシピ） | 選択中のレシピ | —（レシピのカードは選択専用） | 処理を開始 / 再開 / 再試行 / 再処理、レシピを削除（danger。最後の 1 件と処理中は無効） | `DocumentRecipeManager.tsx` の `recipeActions` |
 
 - **選択の導線**：`編集` / `詳細` のような選ぶだけの操作はメニューに入れない。検索・回答プロファイル・用語 / ルール・フィードバックは、行の操作以外の領域のクリックと先頭セルの名前のボタンで開く / 選ぶ。同じ画面で一覧と選んだ対象を並べる場合（用語 / ルール・フィードバック）は、選んだ行を `aria-current` と背景で示す。
@@ -89,9 +89,9 @@ updated: 2026-12-01
 
 サービス管理は、サービスごとの起動 / 停止をすぐ押せることが要件の運用のパネルなので、行の操作を次の形にそろえる（#158 で決定）。規約（buttons.md §5.1）の例外ではなく、この画面の型として扱う。
 
-- **主操作は 1 つだけ**：行に常に表示するのは、状態から決まる起動 / 停止のどちらか 1 つのボタン（`servicePrimaryAction`）。稼働中・一部異常は「停止」、停止中・未設定・状態の取得中 / 失敗は「起動」。起動と停止を同時に並べない。見た目は `secondary` の `sm`（停止は `tone="danger"`）で、ページの `primary` は使わない。
-- **副操作はメニュー 1 個**：ログ（表示 / 閉じる、journalctl）と再起動は、`EntityAction[]` にして行に 1 個の `RowActionMenu` へ入れる。Docker のイメージのビルド・コンテナの削除は #286 で無くした（systemd の unit を操作する）。
-- **確認と無効**：停止は `useConfirm` の確認ダイアログ（danger）を通し、起動と再起動は確認なしで実行する。制御が無効（prod の可視化のみ）・状態の取得中 / 失敗のときは主操作を無効にし、理由をツールチップで示す。同じサービスの操作中は、そのサービスの他の操作を無効にする。操作中は主操作のボタン、またはメニューのトリガーにスピナーを出す。
+- **主操作は 1 つだけ**：行に常に表示するのは、状態から決まる起動 / 停止のどちらか 1 つのボタン（`servicePrimaryAction`）。稼働中・一部異常・起動中は「停止」、それ以外（停止中・起動失敗・未登録・未設定・状態の取得中 / 失敗）は「起動」。起動と停止を同時に並べない。見た目は `secondary` の `sm`（停止は `tone="danger"`）で、ページの `primary` は使わない。
+- **副操作はメニュー 1 個**：ログ（表示 / 閉じる、journalctl）と再起動（unit が動いているときだけ出す）は、`EntityAction[]` にして行に 1 個の `RowActionMenu` へ入れる。ビルド・削除の操作は無い（systemd の unit を操作する。#286）。
+- **確認と無効**：停止は `useConfirm` の確認ダイアログ（danger）を通し、起動と再起動は確認なしで実行する。制御が無効（prod の可視化のみ）・unit が未登録・状態の取得中 / 失敗のときは主操作を無効にし、理由をツールチップで示す。同じサービスの操作中は、そのサービスの他の操作を無効にする。操作中は主操作のボタン、またはメニューのトリガーにスピナーを出す。
 - **推論サーバー（vLLM / SGLang）**：画面の行として出さない（GPU の解析エンジンは外部運用済みの API を文書解析設定で指定し、このリポジトリでは構築・起動しない。#270 / #286）。独立した行として出さず、この変更でも扱いを変えない。
 - **レスポンシブ**：375px では状態の badge・主操作・メニューを名前の下に折り返し、ページの横スクロールを出さない。
 
@@ -111,7 +111,7 @@ updated: 2026-12-01
 
 NL2SQL のチャットの SQL の実行結果と Agent のツールの結果は、共有の結果の表の部品（#1154。要約の 1 行・表頭固定と表の中のスクロールのプレビュー・打ち切りの明示・「すべての行を見る」・CSV・NULL の区別）で出す。RAG の検索（`/search`）・チャット（`/chat`）の回答には列と行の結果を返す経路が無いが、本文の表はこの部品で出す（#4734。下の「回答の本文」）。
 
-- **回答の本文**：回答エンジン（`rag_engine` の `generation/grounded.py`）が LLM の構造化出力（`summary` と items）から本文をシステムで組み立てる。LLM には「見出し・番号・出典表記・Markdown は書かない」と指示し、本文は要約の段落・節の見出し・「・」/「N. 」の説明・「根拠：」の行だけになる（画面は `components/search/AnswerText.tsx` が節・説明・根拠に分けて出す）。画面説明の「表の行:」「N 行目:」の行は回答の前に除く。モデルが書いた Markdown の表と、回答エンジンが文書の表から切り出した区切りの行の無い行の並び（`table_html_as_rows`）は、画面が共有の `AnswerBody` で共有の結果の表にする（#4734。節に分けない本文・段落・項目・結論の説明のすべて。判定は行の形だけで、1 行だけの行は文のまま）。表の無い本文の描き方は変えない。
+- **回答の本文**：回答の生成は、モデルが完成した本文（`answer_body`。必要に応じて Markdown を使う。`rag_engine` の `generation/full_answer_wire.py` の `FullAnswerWire`）を返す。画面は `components/search/AnswerText.tsx` が、回答エンジンの書式（節の見出し・説明・「根拠：」の行）に合う本文を節・説明・根拠に分けて出し、完成した本文は共有の Markdown の部品で描く（生成中は文字列の表示を保つ。#5631）。モデルが書いた Markdown の表と、回答エンジンが文書の表から切り出した区切りの行の無い行の並び（`table_html_as_rows`）は、画面が共有の `AnswerBody` で共有の結果の表にする（#4734。節に分けない本文・段落・項目・結論の説明のすべて。判定は行の形だけで、1 行だけの行は文のまま）。表の無い本文の描き方は変えない。
 - **API**：検索・チャットの応答（`SearchResponse` / `ChatMessage`）は回答の文字列・根拠のチャンク・診断だけで、列と行を持つ結果を返さない。
 - **根拠**：表のチャンク（`content_kind = table`）も根拠のカード（`CitationCard.tsx`）では本文の 3 行の抜粋にし、表の全体は「引用箇所を表示」（右のサイドパネル `CitationSourceSheet`。#2360）で元の文書の表をその位置（`table_id`・セル）で見せる。根拠を行と列の表に組み直さない（元の文書の体裁と位置が根拠の確認に要るため）。
 - **対象外**：文書の抽出の表を編集するグリッド（`ReviewTextEditor.tsx`）は、元の文書の表を再現して編集する `<table>` の例外（AGENTS.md）で、検索・回答の結果ではない。
@@ -119,7 +119,7 @@ NL2SQL のチャットの SQL の実行結果と Agent のツールの結果は�
 
 ## 6. 検証
 
-- Playwright：`e2e/document-delete.spec.ts`（行のメニューの Enter で開く / Esc で閉じてトリガーへフォーカスを戻す、矢印キー、削除の確認のキャンセルと確定、一括選択中の disabled）、`e2e/knowledge-bases.spec.ts`（「新規作成」→ `?id=new` の作成 → 詳細への `replace`、行のクリック、詳細の `PageHeader`（パンくず・状態・件数・一覧へ戻る・保存する）と 1920 / 1280 / 375px の左端、`?id=<id>` の置き換え・存在しない詳細、作成と詳細の未保存の確認と下書き、空の状態の作成の入口、アーカイブ済みの読み取り専用、行のメニューからのアーカイブ・所属から外す、詳細の `ObjectActionBar` の「その他の操作」とフォーカスの戻り・アーカイブ後の一覧への `replace`、DEFAULT の無効理由）、`e2e/knowledge-base-ops.spec.ts`（名前・説明の編集と同名の理由、DEFAULT・説明が空の KB の保存）、`e2e/search-answer-profiles.spec.ts`（行のクリック / 名前のボタンで `?id=` のエディタを開く、再読込・戻る / 進む、パンくず、未保存の変更の確認と対象ごとの下書き、存在しない `?id=`、作成と アーカイブ の `replace`、DEFAULT の無効理由）、`e2e/feedback.spec.ts`（行のクリック / 名前のボタンでの選択と `aria-current`、全幅の一覧と詳細、desktop / 375px の切替・詳細へのフォーカス・根拠の最大高さ、URL からの復元）、`e2e/answer-knowledge.spec.ts`（用語・同義語の行の選択と削除の確認）、`e2e/search-answers.spec.ts`（チャットの「処理の詳細」の保存された回答に「その他の操作」を出さない。#2325）、`e2e/services-management.spec.ts`（各行が状態に応じた主操作 1 つ + メニューのトリガー 1 つだけ、起動 / 停止で主操作が切り替わる、メニューからのログ・ビルド・削除の確認、制御無効時の無効、Esc でトリガーへフォーカスが戻る、375px で横スクロールなし）。いずれも desktop / mobile-375 の両 project で動く。
+- Playwright：`e2e/document-delete.spec.ts`（行のメニューの Enter で開く / Esc で閉じてトリガーへフォーカスを戻す、矢印キー、削除の確認のキャンセルと確定、一括選択中の disabled）、`e2e/knowledge-bases.spec.ts`（「新規作成」→ `?id=new` の作成 → 詳細への `replace`、行のクリック、詳細の `PageHeader`（パンくず・状態・件数・一覧へ戻る・保存する）と 1920 / 1280 / 375px の左端、`?id=<id>` の置き換え・存在しない詳細、作成と詳細の未保存の確認と下書き、空の状態の作成の入口、アーカイブ済みの読み取り専用、行のメニューからのアーカイブ・所属から外す、詳細の `ObjectActionBar` の「その他の操作」とフォーカスの戻り・アーカイブ後の一覧への `replace`、DEFAULT の無効理由）、`e2e/knowledge-base-ops.spec.ts`（名前・説明の編集と同名の理由、DEFAULT・説明が空の KB の保存）、`e2e/search-answer-profiles.spec.ts`（行のクリック / 名前のボタンで `?id=` のエディタを開く、再読込・戻る / 進む、パンくず、未保存の変更の確認と対象ごとの下書き、存在しない `?id=`、作成と アーカイブ の `replace`、DEFAULT の無効理由）、`e2e/feedback.spec.ts`（行のクリック / 名前のボタンでの選択と `aria-current`、全幅の一覧と詳細、desktop / 375px の切替・詳細へのフォーカス・根拠の最大高さ、URL からの復元）、`e2e/answer-knowledge.spec.ts`（用語・同義語の行の選択と削除の確認）、`e2e/search-answers.spec.ts`（チャットの「処理の詳細」の保存された回答に「その他の操作」を出さない。#2325）、`e2e/services-management.spec.ts`（各行が状態に応じた主操作 1 つ + メニューのトリガー 1 つだけ、起動 / 停止で主操作が切り替わる、メニューからのログと確認なしの再起動、停止の確認、制御無効時の無効、Esc でトリガーへフォーカスが戻る、375px で横スクロールなし）。いずれも desktop / mobile-375 の両 project で動く。
 
 
 ### 文書解析と文書詳細の表示（#3608〜#3614）

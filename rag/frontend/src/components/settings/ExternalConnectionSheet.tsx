@@ -233,7 +233,7 @@ export function ExternalConnectionSheet({
                 checked={form.clear_api_key}
                 disabled={saving || !connection?.api_key_configured}
                 onChange={(event) => update({ clear_api_key: event.target.checked, api_key: "" })}
-                className="h-4 w-4 rounded border-border accent-accent-emphasis"
+                className="h-4 w-4 rounded-sm border-border accent-accent-emphasis"
               />
               {t("settings.parserAdapters.connection.clearApiKey")}
             </label>

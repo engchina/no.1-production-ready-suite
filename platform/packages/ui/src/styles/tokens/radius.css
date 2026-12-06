@@ -1,13 +1,15 @@
-/* Tailwind radii on a 14px root. */
+/* 角丸は整数の px（ルート非依存。#6164）。14px ルートの rem だと 3.5 / 5.25 / 7 / 10.5px になり、
+   縁がにじみ、6px の操作部品（--radius-control）と隣の面の角がそろわない。
+   接尾辞なしの `rounded`（Tailwind の固定値 0.25rem）は使わず、`rounded-sm` を使う。 */
 :root {
-  --radius-sm: 0.25rem;   /* rounded      3.5px  kbd, tiny chips */
-  --radius-md: 0.375rem;  /* rounded-md   5.25px tables, nav items, popovers */
-  --radius-lg: 0.5rem;    /* rounded-lg   7px    cards, banners, toasts */
-  --radius-xl: 0.75rem;   /* rounded-xl   10.5px dialog, command palette */
+  --radius-sm: 4px;       /* rounded-sm   kbd, tiny chips */
+  --radius-md: 6px;       /* rounded-md   panels, nav items, popovers（操作部品と同じ） */
+  --radius-lg: 8px;       /* rounded-lg   cards, banners, toasts */
+  --radius-xl: 12px;      /* rounded-xl   dialog, command palette */
   --radius-pill: 9999px;  /* badges, toggle chips, switch */
 
   /* 操作部品（入力欄・SelectField・Button）の角丸。高さと同じくルート非依存の px（#384）。
-     並べたときに角の形がそろうよう 3 つとも同じ値にする（入力欄は 5.25px → 6px）。
+     並べたときに角の形がそろうよう 3 つとも同じ値にする（--radius-md とも同じ値）。
      入力欄の中の後置のボタン（クリア・表示の切り替え）は、外側の角だけこの値から枠線の 1px を引く。 */
   --radius-control: 6px;  /* rounded-control */
 

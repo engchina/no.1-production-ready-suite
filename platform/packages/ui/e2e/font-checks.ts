@@ -27,7 +27,7 @@
  * `@playwright/test` の型は import しない（`layout-checks.ts` と同じ理由）。
  */
 
-/** 共有 tokens の太さ（`--font-weight-regular` / `medium` / `semibold` / `bold`）。 */
+/** 書体の読み込みを確かめる太さ。共有 tokens の太さは 400 / 500 / 600 の 3 段（#6164）で、700 は自前ホストの書体が太い側も持つことを確かめるために残す。 */
 export const UI_FONT_WEIGHTS = [400, 500, 600, 700] as const;
 
 /**

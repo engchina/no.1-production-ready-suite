@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL データ準備テストデータ"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-09-30
+updated: 2026-12-07
 ---
 
 # NL2SQL データ準備テストデータ
@@ -32,7 +32,7 @@ updated: 2026-09-30
 | `import/td_nl2sql_orders_bad_type.csv` | 行単位エラー検証 |
 | `learning/terms.csv` / `learning/terms.xlsx` | 用語・同義語取込 |
 | `learning/rules.csv` / `learning/rules.xlsx` | 共通ルール取込 |
-| `api/*.json` | API 直叩き用 payload 例 |
+| `api/*.json` | API 直叩き用 payload 例。`api/synthetic_generate_single_table.json` は旧 endpoint `POST /api/nl2sql/synthetic-data/generate`（deprecated）の body。今の `POST /api/nl2sql/synthetic-data/runs` で使うときは `idempotency_key`（16〜128 文字）を足す |
 
 ## 推奨セットアップ順
 
@@ -44,5 +44,7 @@ updated: 2026-09-30
 6. `sql/05_annotations.sql`
 7. schema refresh
 8. `learning/terms.xlsx` と `learning/rules.xlsx` を UI から取込
+
+DB 管理チャット（`/db-admin-chat`）の fixture は持ちません（テスト仕様の対象外。仕様は [db-admin-chat.md](../../db-admin-chat.md)）。サンプルデータ管理は製品に入っているサンプル（`backend/app/features/nl2sql/sample_data/`）を使うので、fixture は要りません。
 
 `00_cleanup.sql` は匿名 PL/SQL なので、画面では **管理 SQL を実行** から `ADMIN_EXECUTE` 付きで使ってください。テーブル/ビュー作成カードの whitelist 用ではありません。

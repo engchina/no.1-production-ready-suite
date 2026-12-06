@@ -1,10 +1,10 @@
 ---
 title: "評価・観測性・ガードレール"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-02
+updated: 2026-12-07
 ---
 
 # 評価・観測性・ガードレール
@@ -169,17 +169,4 @@ OCI 認証と compartment はシステム設定で設定します。検出した
 
 ### 既存環境の更新
 
-backend の更新前に設定ファイルを安全な場所へバックアップし、更新と合わせて実行します。
-
-```bash
-cd rag/backend
-uv run python -m app.rag.guardrail_settings_migration --env-file .env --platform-env-file ../../platform/.env
-```
-
-再配備（`init_script.sh`）でもサービスの起動前に同じ移行を行います。`backend/.env` の
-`RAG_GUARDRAILS_INPUT_ENABLED` / `RAG_GUARDRAILS_OUTPUT_ENABLED` を `platform/.env` の
-`PLATFORM_GUARDRAILS_*` へ移し、`RAG_GUARDRAIL` で始まる旧い行を消します。`platform/.env` に値が
-あればそちらを残します。実行時に旧名は読みません。
-独立した旧ステージのサービス基盤は残しますが、RAG の安全チェックからは呼びません。
-
-冒頭要約は、回答が使う既知の本文見出しより前の段落を対象にします。出典のある本文の段落 ID と、その原文の ID を `judge_diagnostics.summary_citation_candidates` に残します。これは支持の確定ではなく意味判定へ渡す候補です。要約の主張そのものを原文で判断し、本文を事実の出典にしません。通常の本文の無引用段落や、警告・除外の節へこの対応を広げません。候補が入力予算に収まらないときは要約を未評価にし、合格にしません。
+`backend/.env` の `RAG_GUARDRAILS_*` を `platform/.env` の `PLATFORM_GUARDRAILS_*` へ移す手順（#5061。再配備は `init_script.sh` がサービスの起動前に同じ移行を行う）は、[既存環境の更新手順（#5061）](./deployment/updates/5061-guardrail-settings-to-platform-env.md) にある。実行時に旧い名前は読まない。

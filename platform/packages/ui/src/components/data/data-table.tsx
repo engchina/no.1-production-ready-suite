@@ -426,7 +426,7 @@ export function DataTable<T>({
                 <tr key={`skeleton-${rowIndex}`} aria-hidden="true" data-row-kind="skeleton">
                   {columns.map((column) => (
                     <td key={column.key} className={cellPad}>
-                      <span className={cn(SKELETON_CLASS, "block h-4 w-full rounded")} />
+                      <span className={cn(SKELETON_CLASS, "block h-4 w-full rounded-sm")} />
                     </td>
                   ))}
                 </tr>

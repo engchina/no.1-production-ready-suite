@@ -2914,7 +2914,7 @@ test("Excel/CSV 取込フォームは取込方法を表示せずファイル選�
   await expectNoHorizontalScroll(page);
 });
 
-test("テーブル管理は一覧と作成・取込パネルを同じ外枠で表示する", async ({ page }) => {
+test("テーブル管理は一覧と作成・取込パネルを同じ形で、箱で包まずに表示する", async ({ page }) => {
   await mockObjectManagementApi(page, scenarios[0]);
   await page.goto("/table-management");
 
@@ -2942,11 +2942,11 @@ test("テーブル管理は一覧と作成・取込パネルを同じ外枠で�
     await clickPageHeaderAction(page, "table-management-actions", target.buttonName);
     const panel = page.locator(`#table-management-panel-${target.id}`);
     await expect(panel).toBeVisible();
-    // 作業（作成・取込）のパネルは同じ外枠（カード）。
+    // 作業（作成・取込）のパネルは同じ形で、箱（枠・地・余白）を持たない（#6169）。
     const taskStyle = await topLevelPanelStyle(page, target.id);
-    expect(taskStyle.backgroundColor).toBe("rgb(255, 255, 255)");
-    expect(taskStyle.borderTopWidth).toBe("1px");
-    expect(Number.parseFloat(taskStyle.paddingTop)).toBeGreaterThan(0);
+    expect(taskStyle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(taskStyle.borderTopWidth).toBe("0px");
+    expect(Number.parseFloat(taskStyle.paddingTop)).toBe(0);
     if (listStyle) expect(taskStyle).toEqual(listStyle);
     listStyle = taskStyle;
 
@@ -3052,14 +3052,14 @@ test("テーブル管理はアクションボタンで作成・取込を開閉�
 });
 
 for (const scenario of metadataScenarios) {
-  test(`${scenario.title}は共通タブと単一カード枠で工程を切り替える`, async ({ page }) => {
+  test(`${scenario.title}は共通タブと同じ形のパネル（箱なし）で工程を切り替える`, async ({ page }) => {
     await mockMetadataManagementApi(page);
     await page.goto(scenario.path);
 
     const targetsStyle = await topLevelPanelStyle(page, "targets", scenario.idPrefix);
-    expect(targetsStyle.backgroundColor).toBe("rgb(255, 255, 255)");
-    expect(targetsStyle.borderTopWidth).toBe("1px");
-    expect(Number.parseFloat(targetsStyle.paddingTop)).toBeGreaterThan(0);
+    expect(targetsStyle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(targetsStyle.borderTopWidth).toBe("0px");
+    expect(Number.parseFloat(targetsStyle.paddingTop)).toBe(0);
 
     // データ管理系と同じく、工程はタブで切り替えてページ末尾の余分なスクロール余白を防ぐ。
     await expect(page.getByTestId(`${scenario.idPrefix}-steps`)).toBeVisible();
@@ -3135,9 +3135,9 @@ for (const scenario of prepareManagementScenarios) {
     const first = scenario.tabs.find((target) => !isListDetail(target))!;
     await page.getByRole("tab", { name: first.tabName }).click();
     const baseStyle = await topLevelPanelStyle(page, first.id, scenario.idPrefix);
-    expect(baseStyle.backgroundColor).toBe("rgb(255, 255, 255)");
-    expect(baseStyle.borderTopWidth).toBe("1px");
-    expect(Number.parseFloat(baseStyle.paddingTop)).toBeGreaterThan(0);
+    expect(baseStyle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(baseStyle.borderTopWidth).toBe("0px");
+    expect(Number.parseFloat(baseStyle.paddingTop)).toBe(0);
 
     for (const target of scenario.tabs) {
       await page.getByRole("tab", { name: target.tabName }).click();
@@ -3219,7 +3219,7 @@ test("コメント管理の対象選択は空状態を表示する", async ({ pa
   await expect(page.getByText("DB 構造を再取得してから確認してください。")).toBeVisible();
 });
 
-test("ビュー管理は一覧と作成パネルを同じ外枠で表示する", async ({ page }) => {
+test("ビュー管理は一覧と作成パネルを同じ形で、箱で包まずに表示する", async ({ page }) => {
   await mockObjectManagementApi(page, scenarios[1]);
   await page.goto("/view-management");
 
@@ -3245,8 +3245,8 @@ test("ビュー管理は一覧と作成パネルを同じ外枠で表示する",
     const panel = page.locator(`#view-management-panel-${target.id}`);
     await expect(panel).toBeVisible();
     const taskStyle = await topLevelPanelStyle(page, target.id, "view-management");
-    expect(taskStyle.backgroundColor).toBe("rgb(255, 255, 255)");
-    expect(taskStyle.borderTopWidth).toBe("1px");
+    expect(taskStyle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(taskStyle.borderTopWidth).toBe("0px");
     if (listStyle) expect(taskStyle).toEqual(listStyle);
     listStyle = taskStyle;
     await page.getByRole("button", { name: "一覧へ戻る" }).click();

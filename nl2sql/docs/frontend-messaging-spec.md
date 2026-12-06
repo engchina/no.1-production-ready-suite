@@ -1,16 +1,16 @@
 ---
 title: "フロントエンド メッセージ機構（NL2SQL の差分）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-07-11
-updated: 2026-10-26
+updated: 2026-12-07
 ---
 
 # フロントエンド メッセージ機構（NL2SQL の差分）
 
 > 通知・成功 / エラー表示・フォーム検証・確認ダイアログ・空 / 読込 / エラー状態の共通規約は platform の [UX 契約 messaging.md](../../platform/docs/ux-contracts/messaging.md) が正本。
-> 本書には NL2SQL 固有の通知の例・実装の場所・移行記録だけを書く。節番号は共通規約にそろえる。
+> 本書には NL2SQL 固有の通知の例・実装の場所だけを書く。節番号は共通規約にそろえる。
 
 ---
 
@@ -90,40 +90,29 @@ updated: 2026-10-26
 
 ---
 
-## 付録 A: 共通モジュール（実装済み）
+## 付録 A: 実装の場所
+
+通知の部品は共有 UI（`@production-ready/ui`）にあり、NL2SQL の `frontend/src` には、文言（i18n）と NL2SQL の画面の事情を渡す薄い層だけを置く。
 
 ```
-src/components/ui/feedback-tone.ts   FeedbackTone(4 トーン)+ アイコン/色/role マップ
-@production-ready/ui        <Toaster/> / toast / <ConfirmProvider> / useConfirm() / <SelectField/>
-src/components/ui/banner.tsx         <Banner severity title? action? onDismiss? />
-src/components/ui/field-error.tsx    <FieldError id message />
-src/components/ui/form-status.tsx    <FormStatus tone message />
-src/components/StateViews.tsx        LoadingState / ErrorState / EmptyState
-src/main.tsx                         <ConfirmProvider labels navigationKey> + <Toaster/> を配線済み
+@production-ready/ui                 <Toaster/> / toast / <ConfirmProvider> / useConfirm() / <SelectField/>
+                                     <Banner/> / <FieldError/> / <FormStatus/> / <ApiErrorBanner/>
+                                     FeedbackTone（4 トーン）+ toneIcon / toneText / toneSurface / toneRole
+src/components/StateViews.tsx        LoadingState / ErrorState / EmptyState（共有 UI の部品に NL2SQL の文言を渡す）
+src/components/page-notice.tsx       PageNotice / RetryPageNotice / usePageNotice（ページ・セクションの常設の Banner）
+src/components/DataLoadStates.tsx    DataLoadFailure / DataLoadStaleNotice（読み取りの失敗・前回の取得の表示）
+src/components/WarningsBanner.tsx    WarningsBanner（API の応答の warnings を 1 つの Banner にまとめる）
+src/main.tsx                         <ConfirmProvider labels navigationKey> + <Toaster/> を 1 回だけ配線する
 ```
 
-- 4 トーンの視覚定義は **`feedback-tone.ts` を単一の正**とする(各チャネルはこれを参照)。
-- これらは shadcn/ui 流儀(token 駆動・variant は `class-variance-authority`)で実装する。
+- 4 トーンの視覚の定義は、共有 UI の `feedback-tone`（`platform/packages/ui/src/components/ui/feedback-tone.ts`）を単一の正とする（各チャネルはこれを参照する）。NL2SQL の中に同じ定義を持たない。
+- `tests/messaging-source-contract.test.ts` が、業務の TSX が直接 `role="alert"` を書くことと、手書きの danger の面（`border-danger` と `bg-danger` の組）が許可した数を超えて増えることを検知する。
+- 共通規約の 6 チャネルに入れないもの（意図した例外）:
+  - **状態の可視化**（`StatusBadge`・`PageHeaderStatusBadge`、`WorkflowProgressStrip`・`OperationStatusStrip` の進行の表示）: 通知ではなくデータの表示。
+  - **設定の接続テストの結果パネル**（タイトル + 詳細の一覧の複合。3 製品共通の `SettingsTestResultPanel`。`@production-ready/system-settings`）: 専用のパネルとして持つ。
+  - **中立の `role="status"` の軽い表示**（合成データの生成状況〔`syntheticRuns.tsx`〕・実行の経過〔`ExecutionActivityPanel`〕など）。
 
-## 付録 B: 移行状況
-
-- ✅ モデル設定のモデル削除に `useConfirm()` の確認ゲートを導入(`ModelSettingsClient`)。
-- ✅ `ModelSettingsClient` のローカル `Notice` を撤廃し、通知/エラー/検証を共通 `<Banner>` へ統合。
-- ✅ `OciSettingsClient` / `DatabaseSettingsClient` / `UploadStorageSettingsClient` の保存結果インライン表示を `<FormStatus>` へ統一。
-- ✅ `SearchClient`(エラー・ガードレール警告)・`DocumentWorkspace`(重複/エラー/索引完了)の手書き tone ボックスを `<Banner>` へ統一。
-- ✅ spec 準拠監査(全画面)を実施し、手書き tone ボックスを統一:
-  - `<Banner>` 化: ログインエラー、文書抽出の警告、評価の閾値失敗/検証/実行エラー。
-  - `<FieldError>` 化: `SelectField` 本体および OCI/アップロード保存先の各フィールドエラー(`aria-describedby` 連携を維持)。
-  - `<FormStatus>` 化: コピー失敗などのアクション結果。
-- ✅ `problem` 契約と JSON Pointer field binding を導入。ユーザーID/ロールコード競合は FieldError へ結び付け、
-  入力変更時の局所クリア、最初のエラーへのフォーカス、FormStatus との重複抑止を実装。
-- ✅ 業務 TSX の直接 `role="alert"` を撤廃。Job/Workflow はパネル全体を live region にせず、標準 Banner の
-  エラー要約だけを通知する。設定診断は標準 Banner + Badge に統合し、raw backend/Oracle error を表示しない。
-- ✅ `tests/messaging-source-contract.test.ts` で直接 alert と手書き danger surface の増加を検知する。
-- ⏳ 今後の新規画面・機能は本 spec の 6 チャネルに従う。以下は **意図的に対象外**(spec の例外):
-  - **状態可視化**(`StatusBadge` / `StatusPill` / `FlowStepper` のステップ表示)— 通知ではなくデータ表示。
-  - **OCI 構成テストの結果パネル**(タイトル + 詳細リスト + モードチップの複合)— 専用パネルとして維持。
-  - **中立の `role="status"` 軽量テキスト**(SQL の生成と実行のキャンセル通知など)。
+## 付録 B: 機能ごとの通知の規則
 
 ### Markdown オントロジーの公開（Issue #491）
 

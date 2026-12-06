@@ -31,6 +31,8 @@ import {
   INFORMATION_LIST_SCROLL_CLASS,
   INFORMATION_TABLE_FOCUS_CLASS,
   CombinedBanner,
+  Card,
+  CardContent,
 } from "@production-ready/ui";
 import { useEffect, useMemo, useState } from "react";
 import { useValuesChanged } from "@/lib/render-sync";
@@ -89,8 +91,7 @@ const TERMINAL_STATUSES = new Set<QualityEvaluationStatus>([
   "cancelled",
 ]);
 const ACTIVE_STATUSES = new Set<QualityEvaluationStatus>(["pending", "running"]);
-// 節は共有の Section（見出し・説明・右の操作。見出しの横に印を置かない。#4558）を、カードの面にして並べる。
-const sectionClass = "grid min-w-0 gap-5 rounded-lg border border-border bg-surface p-4 shadow-[var(--shadow-card)] lg:p-5";
+// 節は共有の Section（見出し・説明・右の操作。見出しの横に印を置かない。#4558）と、その中の共有の Card（本文の直下では線。#6169）で組む。
 
 /** 「評価を開始」の aria-describedby が指す、Select AI の Credential の事前条件（#1688）。 */
 const EVALUATION_CREDENTIAL_PRECONDITION_ID = "quality-evaluation-credential-precondition";
@@ -431,11 +432,12 @@ export function EvaluationPage() {
         ) : null}
 
         <Section
-          className={sectionClass}
           titleId="quality-evaluation-conditions"
           title={t("qualityEvaluation.conditions.title")}
           description={t("qualityEvaluation.conditions.description")}
         >
+          <Card className="min-w-0">
+            <CardContent className="grid min-w-0 gap-5 pt-4">
           {pageLoading ? (
             // 読み込み中は条件のフォームの形の Skeleton で領域を予約する（messaging.md §3.6）。
             <TimedLoadingState
@@ -740,15 +742,18 @@ export function EvaluationPage() {
               </div>
             </form>
           )}
+            </CardContent>
+          </Card>
         </Section>
 
         <div className="grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start lg:gap-6">
           <Section
-            className={sectionClass}
             titleId="quality-evaluation-progress"
             title={t("qualityEvaluation.progress.title")}
             description={t("qualityEvaluation.progress.description")}
           >
+            <Card className="min-w-0">
+              <CardContent className="grid min-w-0 gap-5 pt-4">
             <div>
               {!currentJobId ? (
                 <EmptyState
@@ -781,10 +786,11 @@ export function EvaluationPage() {
                 />
               )}
             </div>
+              </CardContent>
+            </Card>
           </Section>
 
           <Section
-            className={sectionClass}
             titleId="quality-evaluation-summary"
             title={t("qualityEvaluation.summary.title")}
             description={t("qualityEvaluation.summary.description")}
@@ -810,6 +816,8 @@ export function EvaluationPage() {
               ) : null
             }
           >
+            <Card className="min-w-0">
+              <CardContent className="grid min-w-0 gap-5 pt-4">
             {downloading === "results" ? (
               // 結果の Excel は件数に比例して生成に数秒以上かかる。スピナーはボタンの loading が担う。
               <ProcessingIndicator
@@ -843,15 +851,18 @@ export function EvaluationPage() {
                 </div>
               )}
             </div>
+              </CardContent>
+            </Card>
           </Section>
         </div>
 
         <Section
-          className={sectionClass}
           titleId="quality-evaluation-details"
           title={t("qualityEvaluation.details.title")}
           description={t("qualityEvaluation.details.description")}
         >
+          <Card className="min-w-0">
+            <CardContent className="grid min-w-0 gap-5 pt-4">
           {/* グリッドの子の最小幅を 0 にし、結果表（min-w 74rem）が枠と Pagination を横へ押し出さないようにする。 */}
           <div className="min-w-0">
             {!currentJob || !TERMINAL_STATUSES.has(currentJob.status) ? (
@@ -905,14 +916,17 @@ export function EvaluationPage() {
               </div>
             )}
           </div>
+            </CardContent>
+          </Card>
         </Section>
 
         <Section
-          className={sectionClass}
           titleId="quality-evaluation-recent"
           title={t("qualityEvaluation.recent.title")}
           description={t("qualityEvaluation.recent.description")}
         >
+          <Card className="min-w-0">
+            <CardContent className="grid min-w-0 gap-5 pt-4">
           {jobActionError?.origin === "recent" ? (
             <ApiErrorBanner
               error={jobActionError.error}
@@ -1050,6 +1064,8 @@ export function EvaluationPage() {
               </div>
             )}
           </div>
+            </CardContent>
+          </Card>
         </Section>
       </PageBody>
     </>

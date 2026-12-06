@@ -199,12 +199,13 @@ const FILE_STATUS: Record<FileStatus, StatusBadgeProps["variant"]> = {
 
 `docs/design-system/adherence.oxlintrc.json` を3アプリの lint 設定から参照すると、`src/**/*.{ts,tsx}` の以下がエラーになります。
 取り込み方（oxlint は `extends`、ESLint は同じ JSON を `no-restricted-syntax` に渡す）は、`platform/AGENTS.md`「lint」節を参照してください。
-最初の 4 つ（ルール名 `design-system/ui-tokens`）は、部品を実装する `packages/ui` 自身にも掛かります（`packages/ui/.oxlintrc.json`。ほかの規則は部品を使う側の規則なので掛けない。#5522）。
+最初の 5 つ（ルール名 `design-system/ui-tokens`）は、部品を実装する `packages/ui` 自身にも掛かります（`packages/ui/.oxlintrc.json`。ほかの規則は部品を使う側の規則なので掛けない。#5522）。
 
 - 生の hex（`#1a73c1` など。`color-mix(…, #000)` の混ぜる色も）→ 色トークンを使う（暗くするなら `--color-*-emphasis-hover` 等の専用のトークン）
 - 余白（`gap` / `space` / `p` / `m`）の任意の px（`gap-[8px]`）→ rem のトークン（`gap-2` = `--gap-action`）
 - `focus-visible:outline-*` の無い `outline-none` → 外してグローバルの `:focus-visible` に任せる（同じ className か `cn` の引数に `focus-visible:outline-*` を書くか、`tabIndex={-1}` のプログラムでだけフォーカスを移す容器なら許す）
 - `text-lg`（型のスケールの外）→ `text-sm` / `text-base` / `text-xl`
+- 接尾辞なしの `rounded`（Tailwind の固定値でトークンを通らない）と `font-bold` 以上（太さ 700 以上）→ `rounded-sm` / `-md` / `-lg` / `-xl`、`font-normal` / `font-medium` / `font-semibold`（#6164）
 - inline style の生の px → 余白・寸法トークンか Tailwind のユーティリティを使う（Tailwind のレイアウト寸法 `min-w-[640px]` 等は画面固有のレイアウトとして許容）
 - デザインシステムに無い書体 → `var(--font-sans)` / `var(--font-mono)`
 - 文字サイズ・行間・字間・角丸の任意値（`text-[10px]` / `rounded-[3px]`）→ `text-xs` / `rounded-md` 等のトークン
@@ -295,7 +296,7 @@ prop の妥当性（`Button` に存在しない prop を渡す等）は lint で
 
 - `platform/` を変更した PR では、統合 CI が3アプリすべての job を実行します。必須 check `CI OK` が通るまで merge しません
 - 見た目に関わる変更は、CI に加えて3アプリをローカルで起動して確認します（light / dark、1280px / 1920px）
-- 破壊的変更は、同じ PR で3アプリの利用箇所も直せます。大きな変更で段階移行したい場合だけ、`compat.css` のような
+- 破壊的変更は、同じ PR で3アプリの利用箇所も直せます。大きな変更で段階移行したい場合だけ、旧名 → 新名の
   エイリアス層を用意して `packages/ui` の変更とアプリの変更を別の PR に分けます
 - 将来アプリのリリースサイクルが分かれるなら、`file:` からバージョン付きのレジストリ配布に移す判断が必要です
 
@@ -305,10 +306,10 @@ prop の妥当性（`Button` に存在しない prop を渡す等）は lint で
 
 | 知りたいこと | 見る場所 |
 |---|---|
-| トークン名と値 | `README.md` §5 / §6、`reference/colors-*.html` |
+| トークン名と値 | 正本は `packages/ui/src/styles/tokens/*.css`。今の値とコントラスト比は `reference/colors-*.html`（正本を直接読む）、旧名との対応は `README.md` §5 / §6 |
 | 文字サイズ | `README.md` §3、`reference/type-scale.html` |
-| ボタンのアイコンと loading | `README.md` §4、`reference/buttons-tabs.html` |
-| タブとチップの使い分け | `reference/buttons-tabs.html` |
+| ボタンのアイコンと loading | `README.md` §4「`Button`」 |
+| タブとチップの使い分け | `README.md` §4「`Tabs` / `TabPanel`」 |
 | コンポーネントの実装 | `components-reference.md` |
 | 意図的な見た目の変更（QA 共有用） | `README.md` §7 |
 | 検収基準 | `README.md` §9 |

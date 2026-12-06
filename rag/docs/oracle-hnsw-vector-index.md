@@ -1,10 +1,10 @@
 ---
 title: "Oracle HNSW ベクトル索引 推奨設定"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Oracle HNSW ベクトル索引 推奨設定
@@ -195,14 +195,14 @@ EXEC DBMS_VECTOR.INDEX_VECTOR_MEMORY_ADVISOR(
 PRINT response_json;
 ```
 
-既存テーブルとベクトル列から見積もる例:
+既存テーブルとベクトル列から見積もる例（埋め込みは `rag_chunk_embeddings` の `embedding` にある。#5241）:
 
 ```sql
 VARIABLE response_json CLOB;
 
 EXEC DBMS_VECTOR.INDEX_VECTOR_MEMORY_ADVISOR(
   USER,
-  'RAG_CHUNKS',
+  'RAG_CHUNK_EMBEDDINGS',
   'EMBEDDING',
   'HNSW',
   '{"neighbors":48}',
@@ -275,12 +275,12 @@ ORDER BY task_time DESC;
 # テスト用の DB ユーザーで実行する(索引を作り直し、作った行を消す。共用の DB では実行しない)
 cd rag/backend
 PLATFORM_ENV_FILE=/path/to/test-db.env uv run python -m app.rag.vector_recall_cli \
-    --yes-test-schema --output /tmp/vector-recall.json
+    --yes-test-schema --output ../../tmp/vector-recall/vector-recall.json
 ```
 
 - 比べるのは `vector_search_statement`(回答の検索の `_vector_rows` と同じ SQL)の `FETCH APPROX` と、
   近似の句だけを `FETCH EXACT` にした基準。target accuracy 100 は exact ではないので基準にしない。
-- 合成の 80 文書・5,058 chunk(次元は `OCI_GENAI_EMBEDDING_DIM` の値。話題 40)を製品の書き込みの経路で保存し、9 つの場面
+- 合成の文書と chunk(件数は `--documents`・`--chunks-per-document`。次元は `OCI_GENAI_EMBEDDING_DIM` の値)を製品の書き込みの経路で保存し、9 つの場面
   (絞り込みなし・KB 80% / 5%・文書 1 件・KB+ページ・基準日・候補が k 未満・同距離 15 件・空集合)で、
   Recall@10(同距離の入れ替わりは漏れにしない)・件数・p50/p95・`DBMS_XPLAN.DISPLAY_CURSOR` の vector の
   操作を出す。段は `ingested`(行の無い索引に後から取り込んだ状態)・`rebuilt`(索引の作り直し後)・
@@ -288,26 +288,11 @@ PLATFORM_ENV_FILE=/path/to/test-db.env uv run python -m app.rag.vector_recall_cl
 - 各段を、optimizer の選んだ計画と、`VECTOR_INDEX_TRANSFORM` の hint で索引を使わせた計画
   (行が増えて optimizer が索引を選ぶときの計画の再現)の 2 通りで測る。hint は測定だけに使う。
 
-ADB Free(Oracle Database 23.9、`vector_memory_size` 約 45 MB)での結果(Recall@10 の平均 / 最小):
+回答の検索の今の条件（#2592 の測定で決めた）:
 
-| 段・計画 | 絞り込みなし | 文書 1 件 | ほかの 7 場面 |
-|---|---|---|---|
-| 変更前 `ingested`(optimizer が HNSW PRE-FILTER を選んだ) | 0.975 / 0.700 | 1.000(全件走査) | 1.000 |
-| 変更前 `rebuilt` + 索引を強制 | 0.975 / 0.700 | 0.715 / 0.500 | 1.000 |
-| 変更前 `after_dml`(再取込の途中の chunk_set が無い) | 1.000 | 1.000 | 1.000 |
-| 変更後(全段・両方の計画) | 1.000 | 1.000 | 1.000 |
-
-- 原因: active な chunk_set の条件(相関の `EXISTS` を `OR` で結んだもの)は HNSW の PRE-FILTER に入らず、
-  索引の後の `FILTER` で評価されていた。再取込の途中(active でない chunk_set)の chunk が問に近いと、
-  k 件のうち数件しか残らない。
-- 変更: vector の検索だけ、この条件を 1 つの列の式の `IN` / `NOT IN`(`_ACTIVE_CHUNK_PREFILTER_SQL`)にした。
-  選ぶ行は従来と同じ(実 Oracle のテスト `test_vector_prefilter_oracle.py`)。`OR` や 2 つの列を使う式は
-  PRE-FILTER に入らない(23.9 で確かめた)。keyword の検索・ID で読む入口の条件は変えていない。
-- optimizer の選んだ計画の時間(p50)は 5 千 chunk で約 30 ms → 約 40 ms(全件走査のまま、条件の
-  副問い合わせの分)。
-- target accuracy・HNSW のビルドの値は変えない(索引を使う計画でも Recall@10 が 1.0 のため)。
-- 未確認: この ADB Free コンテナでは Vector Pool が約 45〜60 MB しか割り当てられず（`V$VECTOR_MEMORY_POOL` の実測。ADB Free の公式文書に Vector Pool の上限の記載は無く、Autonomous では HNSW の索引に要る分を自動で確保する）、公式の目安 `1.3 × 件数 × 次元数 × 4 バイト`（[Size the Vector Pool](https://docs.oracle.com/en/database/oracle/oracle-database/23/vecse/size-vector-pool.html)）では 1024 次元の 5 千件で約 27 MB・1536 次元で約 40 MB を使うため、約 5 千 vector までしか測れなかった（下の測定は 1024 次元の環境のもの。1536 次元ではさらに Vector Pool が要る）（公式の上限ではなく、この環境での実測）。10 万件を超える
-  規模の計画と時間は、実際の ADB で同じ CLI を流して確かめる。
+- vector の検索だけ、active な chunk_set の条件を 1 つの列の式の `IN` / `NOT IN`（`app/clients/oracle.py` の `_ACTIVE_CHUNK_PREFILTER_SQL`）にしている。相関の `EXISTS` を `OR` で結んだ条件や 2 つの列を使う式は HNSW の PRE-FILTER に入らず、索引の後の `FILTER` で評価されて、再取込の途中（active でない chunk_set）の chunk が問に近いと k 件に満たなくなるため。選ぶ行は従来と同じ（実 Oracle のテスト `tests/test_vector_prefilter_oracle.py`）。keyword の検索・ID で読む入口の条件は変えていない。
+- target accuracy・HNSW のビルドの値は、この測定を理由には変えていない。
+- 10 万件を超える規模の計画と時間は測っていない。実際の ADB で同じ CLI を流して確かめる。
 
 ## 運用上の注意
 
