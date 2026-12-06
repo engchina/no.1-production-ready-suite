@@ -317,7 +317,7 @@ export function DbObjectManagementPanelShell({
       aria-label={ariaLabel}
       aria-busy={processing ? true : undefined}
       // min-w-0 と minmax(0,1fr): 親の grid（fieldset）の中で、長い値の子が列を押し広げない（#4801）。
-      className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", framed && "rounded-md border border-border bg-surface p-4 shadow-sm", className)}
+      className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", framed && "rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]", className)}
       data-testid="management-panel-shell"
       data-management-id={idPrefix}
     >

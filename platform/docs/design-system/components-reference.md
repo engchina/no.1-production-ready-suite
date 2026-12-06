@@ -168,7 +168,7 @@ export function PageBody({ wide = false, children, style }) {
 /**
  * 見出し付きのひとまとまり。カードを複数含む領域や、カードに入れるほどでもない
  * 領域に使います。見出しは --text-section-title（16px / 600）で、
- * ページタイトル 20px とカード見出し 14px の間の段を埋めます。
+ * ページタイトル 24px とカード見出し 14px の間の段を埋めます。
  */
 export function Section({ title, description, actions, children, style }) {
   return (
@@ -288,8 +288,9 @@ export function PageHeader({ title, subtitle, status, breadcrumbs, actions = [],
         display: "flex",
         flexDirection: "column",
         gap: tabs ? "var(--space-4)" : 0,
-        padding: tabs ? "var(--page-header-py) 0 0" : "var(--page-header-py) 0",
-        borderBottom: "1px solid var(--color-border)",
+        padding: tabs ? "var(--space-6) 0 0" : "var(--space-6) 0 var(--space-3)",
+        // タブの無い見出しの線は、本文をスクロールしたとき（data-scrolled）だけ出す（#6145）。
+        borderBottom: tabs ? "1px solid var(--color-border)" : "1px solid transparent",
         background: "var(--color-surface)",
       }}
     >
@@ -807,7 +808,6 @@ export function Sidebar({ product, sections = [], currentPath, collapsed = false
   return (
     <aside
       aria-label="サイドナビゲーション"
-      data-surface="inverted"
       data-state={collapsed ? "collapsed" : "expanded"}
       style={{ display: "flex", flexDirection: "column", flexShrink: 0, height: "100%", width: collapsed ? "var(--sidebar-width-collapsed)" : "var(--sidebar-width)", overflow: "hidden", background: "var(--color-surface)", color: "var(--color-fg-muted)", fontFamily: "var(--font-sans)", transition: "width var(--duration-enter) var(--ease-out)" }}
     >
@@ -853,7 +853,7 @@ export function Sidebar({ product, sections = [], currentPath, collapsed = false
                           onClick={onNavigate ? (event) => { event.preventDefault(); onNavigate(item.href); } : undefined}
                           style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: collapsed ? "center" : "flex-start", gap: "var(--space-2-5)", height: "var(--nav-item-height)", padding: collapsed ? 0 : "0 var(--space-3)", overflow: "hidden", borderRadius: "var(--radius-md)", color: "inherit", textDecoration: "none", font: "var(--text-body)" }}
                         >
-                          {active ? <span aria-hidden="true" style={{ position: "absolute", left: 0, top: "50%", width: "0.25rem", height: "1.25rem", transform: "translateY(-50%)", borderRadius: "0 9999px 9999px 0", background: "var(--color-fg)" }} /> : null}
+                          {active ? <span aria-hidden="true" style={{ position: "absolute", left: 0, top: "50%", width: "0.25rem", height: "1.25rem", transform: "translateY(-50%)", borderRadius: "0 9999px 9999px 0", background: "var(--color-accent-emphasis)" }} /> : null}
                           <Icon name={item.icon} size={18} />
                           {collapsed ? null : <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.sidebarLabel || item.label}</span>}
                         </a>
@@ -928,7 +928,7 @@ export function AppShell({ sidebar, children, style }) {
 ```tsx
 <div data-nav-mode="drawer" className="flex h-screen flex-col">          {/* md 未満だけ縦並び */}
   <a className="pr-skip-link" href="#pr-main" inert={open}>本文へスキップ</a>
-  <div data-surface="inverted" data-testid="nav-drawer-bar">              {/* 本文のスクロールの外。landmark にしない */}
+  <div data-testid="nav-drawer-bar">              {/* 本文のスクロールの外。landmark にしない */}
     <Button variant="ghost" iconOnly touchTarget icon={Menu}
       aria-label="メニュー" aria-expanded={open} aria-controls={drawerId} />
     {/* 製品名（Sidebar の title を context で受け取る） */}

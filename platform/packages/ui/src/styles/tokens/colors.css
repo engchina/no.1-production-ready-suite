@@ -38,7 +38,9 @@
      ダークで影が見えないのは物理的事実なので、面の明度を段に持たせるのが標準解。
         canvas 950 → surface 900 → raised 850 → overlay 800
      この順序を崩さないこと。 */
-  --color-canvas:           light-dark(var(--neutral-50),  var(--neutral-950));
+  /* ライトは地も面も同じ白の 1 枚にし、区切りは余白と細い線（--color-border）で示す（#6145）。
+     灰色の地にカードを載せると、内容より面の境目が目に入るため。ダークは明度の段のまま。 */
+  --color-canvas:           light-dark(var(--neutral-0),   var(--neutral-950));
   --color-surface:          light-dark(var(--neutral-0),   var(--neutral-900));
   --color-surface-raised:   light-dark(var(--neutral-0),   var(--neutral-850));  /* popover, dropdown, toast */
   --color-surface-overlay:  light-dark(var(--neutral-0),   var(--neutral-800));  /* dialog, command palette */
@@ -131,6 +133,7 @@
 }
 
 /* ── 常時暗いスラブの地の色（テーマで濃さだけ変わる）
+   使うのはツールチップとコードの面だけ。サイドバーはテーマの面（--color-surface）に載る（#6145）。
    [data-surface="inverted"]（color-scheme: dark）の内側で参照されるため light-dark() では書けない
    （常にダーク値になる）。外側のテーマで確定値にし、スコープで宣言し直さないよう :root 系だけに置く。 */
 :root { --color-sidebar: var(--blue-850); --color-code-canvas: var(--blue-900); }

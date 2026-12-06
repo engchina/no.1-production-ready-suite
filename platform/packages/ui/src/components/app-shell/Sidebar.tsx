@@ -86,9 +86,9 @@ export function Sidebar({
 
   return (
     <aside
-      data-surface="inverted"
       className={cn(
-        "sidebar-shell flex shrink-0 flex-col overflow-hidden bg-surface text-fg-muted",
+        // テーマの面に載せ、本文とは右の細い線で区切る（常時暗い面にしない。#6145）。
+        "sidebar-shell flex shrink-0 flex-col overflow-hidden border-r border-border bg-surface text-fg-muted",
         inDrawer
           ? "h-full w-[var(--sidebar-width)] max-w-full"
           : cn(
@@ -166,7 +166,9 @@ export function Sidebar({
               {collapsible ? (
                 <button
                   type="button"
-                  className="sidebar-reveal flex w-full items-center justify-between gap-2 rounded-md px-3 py-1 text-xs font-semibold tracking-wide transition-colors hover:bg-surface-hover [--sidebar-reveal-opacity:0.6]"
+                  className="sidebar-reveal flex w-full items-center justify-between gap-2 rounded-md px-3 py-1 text-xs font-semibold tracking-wide text-fg-muted transition-colors hover:bg-surface-hover"
+                  // ホバーの灰色の面の上でも、グループ名（副次の文字）を 4.5:1 に保つ（tokens/colors.css。#6145）。
+                  data-surface-tint-hover="neutral"
                   aria-expanded={sectionExpanded}
                   aria-controls={regionId}
                   aria-label={
@@ -193,7 +195,7 @@ export function Sidebar({
               ) : (
                 <div
                   className={cn(
-                    "sidebar-reveal px-3 py-1 text-xs font-semibold tracking-wide [--sidebar-reveal-opacity:0.6]",
+                    "sidebar-reveal px-3 py-1 text-xs font-semibold tracking-wide",
                     collapsed && "sr-only"
                   )}
                 >
@@ -210,7 +212,7 @@ export function Sidebar({
               >
                 <ul
                   className={cn(
-                    "min-h-0 space-y-1 overflow-hidden",
+                    "min-h-0 space-y-0.5 overflow-hidden",
                     collapsed ? "pt-0" : "pt-1",
                     !sectionExpanded && "invisible"
                   )}
@@ -228,6 +230,7 @@ export function Sidebar({
                           <Link
                             to={item.href}
                             className={navRowClass(collapsed, active)}
+                            data-surface-tint={navRowTint(active)}
                             aria-current={active ? "page" : undefined}
                             aria-label={ariaLabel}
                             title={collapsed ? undefined : fullLabel}
@@ -253,24 +256,33 @@ export function Sidebar({
   );
 }
 
-/** ナビ行（リンク・フッターの行アクション共通）。現在地は塗り + 左バーで示す。 */
+/**
+ * ナビ行（リンク・フッターの行アクション共通）。高さは `--nav-item-height`（32px。タッチ端末は 44px）。
+ * 現在地は淡い面 + アクセントの文字 + 左バーで示す（濃い塗りは主操作のボタンだけに使う。#6145）。
+ */
 function navRowClass(collapsed: boolean, active: boolean) {
   return cn(
-    "relative flex h-11 min-h-11 w-full items-center overflow-hidden rounded-md text-sm transition-colors",
+    "relative flex h-[var(--nav-item-height)] min-h-[var(--nav-item-height)] w-full items-center overflow-hidden rounded-md text-sm transition-colors",
     // フォーカスリングは base.css の :focus-visible（コントラスト優先設定で太くなる）に任せる
-    collapsed ? "justify-center px-0" : "gap-2.5 px-3 py-2 text-left",
+    collapsed ? "justify-center px-0" : "gap-2 px-3 text-left",
     active
-      ? "bg-accent-emphasis text-fg-on-accent forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none"
-      : "cursor-pointer hover:bg-surface-hover hover:text-fg forced-colors:hover:bg-[Highlight] forced-colors:hover:text-[HighlightText]"
+      ? "bg-accent-subtle font-medium text-accent-fg-strong forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none"
+      : "cursor-pointer text-fg hover:bg-surface-hover forced-colors:hover:bg-[Highlight] forced-colors:hover:text-[HighlightText]"
   );
+}
+
+/** 現在地の行の淡い面の系統（`data-surface-tint`。内側の副次の文字を 4.5:1 に保つ。README §6）。 */
+function navRowTint(active: boolean) {
+  return active ? "accent" : undefined;
 }
 
 function NavRowContent({ icon: Icon, label, collapsed, active }: { icon: LucideIcon; label: string; collapsed: boolean; active: boolean }) {
   return (
     <>
       {/* 左アクセントバー: 現在地を背景色だけに頼らず位置でも示す（color-not-only）。 */}
-      {active ? <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-fg" aria-hidden /> : null}
-      <Icon className="shrink-0" size={20} aria-hidden />
+      {active ? <span className="absolute left-0 top-1/2 h-4 w-1 -translate-y-1/2 rounded-r-full bg-accent-emphasis" aria-hidden /> : null}
+      {/* 強制カラーではホバーの Highlight の地に合わせ、行の文字色（HighlightText）を継ぐ。 */}
+      <Icon className={cn("shrink-0", !active && "text-fg-muted forced-colors:text-current")} size={16} aria-hidden />
       {/* 行の高さは字面より高くする（leading-5 では「HuggingFace」の g の下端が切れた。#658）。 */}
       <span className={cn("sidebar-reveal min-w-0 truncate whitespace-nowrap leading-6", collapsed && "w-0")} aria-hidden={collapsed}>
         {label}
@@ -373,6 +385,7 @@ export function SidebarAccountFooter({
             aria-current={action.active ? "page" : undefined}
             aria-label={collapsed ? action.label : undefined}
             className={navRowClass(collapsed, Boolean(action.active))}
+            data-surface-tint={navRowTint(Boolean(action.active))}
           >
             <NavRowContent icon={action.icon} label={action.label} collapsed={collapsed} active={Boolean(action.active)} />
           </button>
@@ -482,10 +495,12 @@ function SidebarAccountMenu({
           aria-controls={open ? menuId : undefined}
           aria-current={active ? "page" : undefined}
           aria-label={collapsed ? accessibleName : [accessibleName, roles].filter(Boolean).join(" ")}
-          // 展開時は上下の余白で 2 行の欄を 44px 以上にする。現在地は塗り + 左バー。
+          // 展開時は上下の余白で 2 行の欄を 44px 以上にする。現在地は淡い面 + 左バー。
           className={cn(navRowClass(collapsed, active), !collapsed && "h-auto py-1", !active && "aria-expanded:bg-surface-hover")}
           // 開いている間の灰色の面の上でも、ロールの行のコントラストを保つ（README §6）。
-          data-surface-tint={open && !active ? "neutral" : undefined}
+          data-surface-tint={active ? "accent" : open ? "neutral" : undefined}
+          // ホバーの間だけ灰色の面になるときも同じ（#6145）。
+          data-surface-tint-hover={!active && !open ? "neutral" : undefined}
           data-testid="sidebar-account"
           onClick={() => setOpen((current) => !current)}
         >
@@ -493,7 +508,7 @@ function SidebarAccountMenu({
             <NavRowContent icon={UserRound} label={name} collapsed active={active} />
           ) : (
             <>
-              {active ? <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-fg" aria-hidden /> : null}
+              {active ? <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-accent-emphasis" aria-hidden /> : null}
               <SidebarAccountIdentity name={name} roles={roles} rolesLabel={rolesLabel} active={active} />
             </>
           )}
@@ -577,12 +592,13 @@ function SidebarAccountIdentity({
       {/* 利用者のアイコンは名前と役割の 2 行のまとまりの中央に置く（ナビの行のアイコン。文字の 1 行目にそろえる規則の例外。#2371）。 */}
       <UserRound className="shrink-0" size={20} aria-hidden data-icon-align-skip="" />
       <div className="min-w-0 flex-1">
-        <div className={cn("truncate whitespace-nowrap text-sm font-medium leading-6", active ? "text-fg-on-accent" : "text-fg")} title={name}>
+        <div className={cn("truncate whitespace-nowrap text-sm font-medium leading-6", active ? "text-accent-fg-strong forced-colors:text-[HighlightText]" : "text-fg")} title={name}>
           {name}
         </div>
         {roles ? (
           <div
-            className={cn("truncate whitespace-nowrap text-xs leading-5", active ? "text-fg-on-accent" : "text-fg-subtle")}
+            // 強制カラーの現在地は Highlight の地（forced-color-adjust: none が子に継がれる）。文字は HighlightText にする。
+            className={cn("truncate whitespace-nowrap text-xs leading-5", active ? "text-accent-fg-strong forced-colors:text-[HighlightText]" : "text-fg-muted")}
             title={rolesLabel ?? roles}
           >
             {rolesLabel ? (

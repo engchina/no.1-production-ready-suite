@@ -87,7 +87,7 @@ export function ExecutionActivityPanel({
       aria-atomic="true"
       aria-busy={active ? "true" : undefined}
       aria-labelledby={titleId}
-      className="grid min-w-0 gap-3 rounded-md border border-border bg-surface-sunken px-3 py-3 text-sm shadow-sm"
+      className="grid min-w-0 gap-3 rounded-md border border-border bg-surface-sunken px-3 py-3 text-sm shadow-[var(--shadow-card)]"
       data-testid={testId}
       data-execution-activity-status={status}
     >

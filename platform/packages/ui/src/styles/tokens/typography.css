@@ -21,9 +21,9 @@
   --line-height-sm: 20px;
   --font-size-base: 16px; /* セクション見出し・ダイアログ見出し */
   --line-height-base: 24px;
-  --font-size-xl:   20px; /* ページタイトル */
+  --font-size-xl:   20px; /* 閲覧を止める画面の見出し */
   --line-height-xl: 28px;
-  --font-size-2xl:  24px; /* KPI 数値、空状態の見出し */
+  --font-size-2xl:  24px; /* ページタイトル、KPI 数値、空状態の見出し */
   --line-height-2xl: 32px;
 
   --font-size-code: 13px;
@@ -41,7 +41,7 @@
   /* 見出しの階層は 4 段。旧構成はページ副題とカード見出しが同サイズで
      実質 2 段しかありませんでした。 */
   --text-display:       var(--font-weight-bold) var(--font-size-2xl) / var(--line-height-2xl) var(--font-sans);
-  --text-page-title:    var(--font-weight-bold) var(--font-size-xl) / var(--line-height-xl) var(--font-sans);
+  --text-page-title:    var(--font-weight-semibold) var(--font-size-2xl) / var(--line-height-2xl) var(--font-sans);
   --text-section-title: var(--font-weight-semibold) var(--font-size-base) / var(--line-height-base) var(--font-sans);
   --text-card-title:    var(--font-weight-semibold) var(--font-size-sm) / var(--line-height-sm) var(--font-sans);
   --text-body:          var(--font-weight-regular) var(--font-size-sm) / var(--line-height-sm) var(--font-sans);

@@ -119,12 +119,11 @@ export function AppShell({
           {skipLinkLabel}
         </a>
         {drawer ? (
-          // 上端のバー（サイドバーと同じ反転面）。本文のスクロールの外に置き、どこまでスクロールしてもメニューに届く。
+          // 上端のバー（サイドバーと同じテーマの面。#6145）。本文のスクロールの外に置き、どこまでスクロールしてもメニューに届く。
           // <header> にしない（md 以上に無い banner の landmark を増やさず、PageHeader の <header> と取り違えない）。
           <>
             <div
               data-nav-drawer-bar=""
-              data-surface="inverted"
               data-testid="nav-drawer-bar"
               className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-surface px-2 text-fg-muted"
               inert={backgroundInert}
@@ -164,7 +163,10 @@ export function AppShell({
             // main（本文のスクロール領域）にする。無いと包含ブロックが外枠（fixed）になり、main をスクロールしても
             // 動かずに外枠の下端の外に残る。外枠（overflow: hidden）がその分だけ隠れてスクロールでき、要素を見える位置へ
             // 移す操作（scrollIntoView・ページ内検索・支援技術）で外枠ごと上にずれ、本文の下端が画面の外に切れた（#2064。#1116 と同じ型）。
-            "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]",
+            // outline-none: main は操作部品ではなく、「本文へスキップ」と画面の移動でプログラムからフォーカスを移すだけの入れ物。
+            // フォーカスの枠は外枠（overflow: hidden）に上・右・下を切られ、左の 1 本だけがサイドバーの端に重なって残る。
+            // 紺のサイドバーの上では見えなかったが、明るいサイドバーでは青い縦線として見えるので出さない（#6145）。
+            "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto outline-none [scrollbar-gutter:stable]",
             backgroundInert && "overflow-hidden",
             mainClassName
           )}

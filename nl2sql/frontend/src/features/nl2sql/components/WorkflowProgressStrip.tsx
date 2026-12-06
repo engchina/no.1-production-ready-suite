@@ -176,7 +176,7 @@ export function WorkflowProgressStrip({
 
   return (
     <section
-      className={`overflow-hidden rounded-md border border-border border-l-4 bg-surface shadow-sm ${toneBorderClass(tone)}`}
+      className={`overflow-hidden rounded-md border border-border border-l-4 bg-surface shadow-[var(--shadow-card)] ${toneBorderClass(tone)}`}
       role={role}
       aria-labelledby={titleId}
       data-testid={testId}

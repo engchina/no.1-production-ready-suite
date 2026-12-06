@@ -142,7 +142,8 @@ describe("サイドナビ下部の利用者のメニュー（#4724）", () => {
   it("アカウントの画面を開いている間はボタンを現在地にし、メニューの項目にも示す", () => {
     render({ account: { ...account, active: true } });
     expect(trigger().getAttribute("aria-current")).toBe("page");
-    expect(trigger().className).toContain("bg-accent-emphasis");
+    expect(trigger().className).toContain("bg-accent-subtle");
+    expect(trigger().getAttribute("data-surface-tint")).toBe("accent");
     openMenu();
     expect(items()[0].getAttribute("aria-current")).toBe("page");
     expect(items()[1].hasAttribute("aria-current")).toBe(false);
