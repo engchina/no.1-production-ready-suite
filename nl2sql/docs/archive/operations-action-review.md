@@ -1,10 +1,12 @@
 ---
 title: "改善・運用：ボタン別レビュー（2026-09-11）"
 version: 1.0.0
-status: approved
+status: archived
 owner: nl2sql
 created: 2026-09-11
 updated: 2026-10-15
+archived: 2026-12-06
+reason: "2026-09-11 の 1 回きりの確認の記録で、今の仕様の判断に使わない（ほかの文書・コードからの参照が無い）"
 ---
 
 # 改善・運用：ボタン別レビュー（2026-09-11）
@@ -193,7 +195,7 @@ UV_CACHE_DIR=/tmp/nl2sql-uv-cache uv run --no-sync pytest tests/test_nl2sql_lega
 
 ## スクリーンショット
 
-24 枚を `/home/ubuntu/.codex/visualizations/2026/09/10/01a08bc3-bb0c-7dd0-b06f-8312d66eda32/operations-review/` に保存した。Profile の保存失敗・詳細再試行、Ontology の公開回復・graph、feedback の草稿保持、分類の編集・ページ復旧、評価開始失敗を desktop / mobile-375 で記録。各画面の代表画像を目視し、日本語表示・操作領域を確認した。mobile の訓練データ一覧は従来どおり表内スクロールを使用する。
+24 枚を、作業した機械の中の directory（repo の外）の `operations-review/` に保存した。Profile の保存失敗・詳細再試行、Ontology の公開回復・graph、feedback の草稿保持、分類の編集・ページ復旧、評価開始失敗を desktop / mobile-375 で記録。各画面の代表画像を目視し、日本語表示・操作領域を確認した。mobile の訓練データ一覧は従来どおり表内スクロールを使用する。
 
 ## 制約
 

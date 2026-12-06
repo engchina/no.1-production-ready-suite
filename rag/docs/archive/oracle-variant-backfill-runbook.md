@@ -1,7 +1,9 @@
 ---
 title: "RAG 構築 variant migration / backfill runbook"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "2026-06 の V3 の移行の手順。対象の表 rag_kb_chunk_set_bindings は migration で削除済みで、今の runbook は app.rag.variant_backfill_cli が出す"
 owner: rag
 created: 2026-06-22
 updated: 2026-10-03

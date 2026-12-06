@@ -95,7 +95,7 @@ manifest の形:
 
 `version` を省くと内容の sha256 を版にする。`visible: false` は閲覧権限の撤回、`deleted` は tombstone。
 
-### 講義での見せ方(lesson03「知識ベースは育つ」の増分更新・版・失効)
+### 動きを順に確かめる例(増分の更新・版・失効)
 
 1. 上の command を 2 回流す(1 回目 `added: 2`、取込の後の 2 回目 `published: 2`)。もう 1 回流すと
    `unchanged: 2` で文書が増えない(同じ内容の再通知)。

@@ -1,7 +1,9 @@
 ---
 title: "原文の対照による独立した正確性評価"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "rubric 28 の時点の判定の形の記録。今の判定の形（rubric 47）は evaluation-observability-guardrails.md にある"
 owner: rag
 created: 2026-11-11
 updated: 2026-11-24

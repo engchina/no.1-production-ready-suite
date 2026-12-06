@@ -1,7 +1,9 @@
 ---
 title: "検索の下限値の合成検証（#4017・#4019）"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "#4017・#4019 の 1 回の合成検証の記録。採用値は今の既定と違う。原生方式での下限の適用は weighted-rrf.md へ移した"
 owner: rag
 created: 2026-11-01
 updated: 2026-11-01

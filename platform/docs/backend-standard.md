@@ -1,10 +1,10 @@
 ---
 title: "Backend standard（RAG を正本）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-06-20
-updated: 2026-11-25
+updated: 2026-12-06
 ---
 
 # Backend standard（RAG を正本）
@@ -97,6 +97,18 @@ FastAPI の API ドキュメント（Swagger UI `/docs`・ReDoc `/redoc`・`/ope
 - 画面側は `@production-ready/system-settings` の `SystemTablesCard`（と `useSystemTablesStatus` / `useInitializeSystemTables`）を使う（NL2SQL の見た目が基準）。製品は API・権限（`canManage`）・確認語・製品名の入る文言・成功時に捨てる cache を渡す。NL2SQL は所有者付きの object 名の表示（`renderObjectName`）、RAG は確認語に加えた確認ダイアログ（`confirmRecreate`）を差し込む。
 - 外部キー（製品が `managed_foreign_keys` を渡したときだけ。今は RAG）: 正本の `CREATE TABLE` の FK と USER_CONSTRAINTS を定義（表・列・参照先）で比べ、不足（#505）・削除規則の違い・無効化（DISABLED。#511）を `outdated` にして、状態の `missing_foreign_keys` / `mismatched_foreign_keys` / `disabled_foreign_keys` に出す。作成・更新で、追加・DROP と正本の ADD・ENABLE で直す（参照先のない行があれば `NOVALIDATE`。既存の行は消さない）。参照先のない行が残る FK は `orphaned_foreign_keys` に警告として出す。行の削除は利用者の明示操作だけで行う（`SystemSchemaManagerBase.delete_orphaned_rows`。RAG は `POST /api/settings/database/system-tables/orphaned-rows/delete` の `{constraint_name, expected_orphan_rows}` と CLI の `delete-orphans`。権限は作成・更新と同じ）。確認した件数より増えていたら 409 で削除せず、削除の後に FK を `VALIDATE` する。画面は `SystemTablesCard` の `confirmDeleteOrphans`（確認ダイアログ）を渡したときだけ削除の操作を出す。
 - 列（3 製品。#2450・#2458）: 製品は正本の表の列を `managed_columns` で渡す。列は `columns_from_statements` で DDL の正本から作る（`CREATE TABLE` に加えて、後の版の `ALTER TABLE … ADD / DROP / RENAME COLUMN`・`DROP TABLE`・PL/SQL の `EXECUTE IMMEDIATE` の文字列リテラルを順に当てる。RAG / Agent は最新の形の DDL、NL2SQL は版ごとの migration）。製品で別の解析を書かない。`_status_on` は `_missing_columns` で USER_TAB_COLUMNS と比べ、台帳が適用済みでも欠けた列があれば `outdated` にして状態の `missing_columns` に出す（`classify_system_schema_status(columns_current=…)`）。作成・更新の後も欠けていれば `_require_columns_present` が列の名前を出して `SCHEMA_POSTCONDITION_FAILED` で止める（台帳が適用済みなので再試行では直らない。列を補う migration と既存環境の更新手順を足す）。
+
+### Wallet の取得と設置（`/api/settings/database/wallet`・`/wallet/download`）
+
+「システム設定 › データベース」の Wallet の手動アップロード（`POST /api/settings/database/wallet`）と OCI からの自動取得（`POST /api/settings/database/wallet/download`）は、3 製品とも `pr_system_settings.database` の `build_database_router` が持つ（製品が独自に実装しない）。
+
+- 自動取得は、使える Wallet（driver の mode に必要なファイルがそろい、保存済みの password で開ける）が既にあれば取得せず `already_configured` を返す（有効な Wallet を自動で上書きしない）。ADB OCID・OCI の認証の設定が足りなければ 422。
+- OCI の Database API には、Serverless はインスタンス Wallet（`generate_type=SINGLE`）、Dedicated は `generate_type` を付けずに要求する。Wallet の password は保存済みの Wallet の password、無ければ DB の password を使い、設置の後に Wallet の保存先と一緒に共通 `.env` へ保存する。取得した ZIP はブラウザへ返さない。
+- 大きさの上限: ZIP は 20 MB（`ORACLE_WALLET_MAX_BYTES`。自動取得は上限まで読みながら確かめる。超えたら 413）、展開した合計は 100 MB（`ORACLE_WALLET_MAX_EXTRACTED_BYTES`。413）。
+- 展開の検証（`extract_wallet_zip`）: 絶対 path・`..` を含む member（Zip Slip）とシンボリックリンクは 400。必要なファイルは thin が `tnsnames.ora`・`ewallet.pem`、thick が `tnsnames.ora`・`sqlnet.ora`・`cwallet.sso`（`database_wallet_required_files`）。
+- 設置（`install_database_wallet`）: 保存先の隣の一時 directory へ展開し、元の Wallet を退避してから差し替える。失敗したら元の Wallet へ戻す。directory は `0700`、ファイルは `0600`。
+- 排他（`database_wallet_install_lock`）: 保存先の隣の lock ファイルを待たずに取り、別の worker が取得・アップロードの処理中なら 409。
+- OCI からの取得の失敗（OCI の認証・region・ADB OCID・IAM の権限など）は 502 で、OCI の応答は画面へ返さず log に残す。復旧の経路は手動のアップロード。
 
 ## 製品間の連携（MCP とサービストークン、#230）
 
