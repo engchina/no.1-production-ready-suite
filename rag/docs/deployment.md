@@ -1,3 +1,12 @@
+---
+title: "デプロイメント"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-14
+updated: 2026-12-06
+---
+
 # デプロイメント
 
 ## ローカル開発

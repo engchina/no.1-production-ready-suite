@@ -11,6 +11,7 @@
 | 画面・ナビ・権限・「AI 活用」のデータの見え方 | [docs/agents/ui.md](./docs/agents/ui.md) |
 | コードの置き場所 | [docs/agents/structure.md](./docs/agents/structure.md) |
 | 技術スタック・配備・既存環境の更新手順の置き場所・サービス管理画面・実 Oracle のテスト・破壊的な migration・「DocRAG」の置き換え | [docs/agents/development.md](./docs/agents/development.md) |
+| `docs/` の文書を探すとき、文書を足す・移す・保管するとき | [docs/README.md](./docs/README.md)（観点ごとの一覧: 何の文書か・いつ読むか） |
 
 ## プロジェクト概要
 

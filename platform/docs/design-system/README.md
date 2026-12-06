@@ -1,3 +1,12 @@
+---
+title: "Handoff: 基盤トークン再設計 + タイプスケール + 新コンポーネント"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-09-13
+updated: 2026-12-03
+---
+
 # Handoff: 基盤トークン再設計 + タイプスケール + 新コンポーネント
 
 **対象リポジトリ:** `engchina/no.1-production-ready-suite` の `platform/packages/ui` (`@production-ready/ui`)

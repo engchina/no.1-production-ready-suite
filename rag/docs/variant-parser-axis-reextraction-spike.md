@@ -1,3 +1,12 @@
+---
+title: "設計 spike: parser/前処理 軸の再抽出(1 文書 N 抽出)"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-21
+updated: 2026-09-30
+---
+
 # 設計 spike: parser/前処理 軸の再抽出(1 文書 N 抽出)
 
 > ステータス: **設計確定・未実装**(2026-06-21 主要判断確定)。variant 後続 #6。P1 から実装着手可。

@@ -1,3 +1,12 @@
+---
+title: "RAG のディレクトリ構成"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-10-18
+updated: 2026-10-21
+---
+
 # RAG のディレクトリ構成
 
 > rag/AGENTS.md から移した詳細（#2276）。rag/AGENTS.md の規則と同じ強さで守る。規則を変えるときはこのファイルを直し、AGENTS.md には規則の要約と案内だけを書く。

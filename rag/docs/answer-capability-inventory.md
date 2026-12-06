@@ -1,3 +1,12 @@
+---
+title: "検索・回答の能力の一覧（必須 / 任意と縮退）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-10-25
+updated: 2026-11-24
+---
+
 # 検索・回答の能力の一覧（必須 / 任意と縮退）
 
 RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `rag_search` / `rag_chat` が通る `app/rag/pipeline.py` → `app/rag/answer_engine.py` → `rag_engine`）が使う能力ごとに、次の 4 つを記録する（#3262 の最初の段）。

@@ -1,3 +1,12 @@
+---
+title: "合成データの事前確認と適用"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-09-13
+updated: 2026-10-25
+---
+
 # 合成データの事前確認と適用
 
 ## 動作

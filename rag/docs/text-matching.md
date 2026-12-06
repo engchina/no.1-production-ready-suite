@@ -1,3 +1,12 @@
+---
+title: "非モデル照合の基礎機能"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-10-27
+updated: 2026-11-15
+---
+
 # 非モデル照合の基礎機能
 
 ## 責務と導入の判断

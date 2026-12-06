@@ -1,3 +1,12 @@
+---
+title: "Ontology-Playground 学習ノートと本プロジェクトへの複製方針"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-23
+updated: 2026-09-30
+---
+
 # Ontology-Playground 学習ノートと本プロジェクトへの複製方針
 
 > 調査対象: [microsoft/Ontology-Playground](https://github.com/microsoft/Ontology-Playground)(MIT、TypeScript 静的 Web アプリ)

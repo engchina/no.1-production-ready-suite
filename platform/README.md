@@ -17,7 +17,7 @@ docs/
   backend-standard.md  共有 backend の標準
 ```
 
-- フロント標準・使い方: 本ファイル以下 + [`packages/ui/README.md`](packages/ui/README.md)
+- フロント標準・使い方: 本ファイル以下 + [`docs/design-system/README.md`](docs/design-system/README.md)
 - バックエンド標準・使い方: [`docs/backend-standard.md`](docs/backend-standard.md) + [`packages/backend_core/README.md`](packages/backend_core/README.md)
 - 変更運用ルール（前後端共通）: [`CONTRIBUTING.md`](CONTRIBUTING.md)
 

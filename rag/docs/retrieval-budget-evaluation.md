@@ -1,3 +1,12 @@
+---
+title: "検索の段階別予算と比較（#3682）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-10-27
+updated: 2026-11-25
+---
+
 # 検索の段階別予算と比較（#3682）
 
 ## 契約と互換性

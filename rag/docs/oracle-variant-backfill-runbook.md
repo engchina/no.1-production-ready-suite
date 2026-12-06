@@ -1,3 +1,12 @@
+---
+title: "RAG 構築 variant migration / backfill runbook"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-22
+updated: 2026-10-03
+---
+
 # RAG 構築 variant migration / backfill runbook
 
 最終更新: 2026-06-22
