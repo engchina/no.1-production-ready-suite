@@ -90,7 +90,7 @@ updated: 2026-12-07
 7. 構造化・関係検索境界
    - RAG repo では SQL 生成 endpoint を公開しない。SQL 専用の自然言語問い合わせは 同じ monorepo の `nl2sql/` の責務とする。
    - 集計・関係・横断要約のような質問も、回答フローの hybrid retrieval の範囲で扱う（グラフを回答の検索に使う経路は無い。KB の図は Wiki の案内から作る「Wiki の図」。#5502・#5511）。
-   - 追加の層（実体・別名索引など）がまだ作られていない chunk_set は、状態を `planned_only`（作る設定だが未構築）/ `needs_reingest`（取込み直しが要る）で表し、構築済みと見せない。
+   - chunk_set の派生の層（`rag_artifact_layers`）の状態は `not_requested` / `planned_only` / `materialized` / `needs_reingest` / `error`（`DocumentLayerStatusName`）で表し、作られていない層を構築済みと見せない。
 
 8. リランク
    - 本番は OCI Generative AI Cohere Rerank v4 fast。回答フローは融合した検索候補を rerank で並べ替える（`RAG_RERANK_ENABLED`。既定は有効）。
