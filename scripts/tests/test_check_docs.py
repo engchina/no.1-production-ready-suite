@@ -90,23 +90,63 @@ class CheckDocsTest(unittest.TestCase):
         self.assertEqual(len(errors), 2, errors)
 
     def test_directory_link_covers_documents_below(self) -> None:
-        files = self.base(
-            **{
-                "rag/docs/a.md": SPEC.format(updated="2026-11-01")
-                + "[更新手順](./deployment/updates/)\n"
-            }
+        doc = SPEC.format(updated="2026-11-01")
+        unreferenced = "rag/docs/sub/b.md: どの Markdown からも参照されていない"
+        # `rag/docs/sub/` へのリンクは、その下の文書の入口に数える。
+        errors, _ = self.run_check(
+            self.base(**{"rag/docs/a.md": doc + "[下の文書](./sub/)\n", "rag/docs/sub/b.md": doc})
         )
-        files["rag/docs/deployment/updates/1-x.md"] = SPEC.format(updated="2026-11-01")
-        errors, _ = self.run_check(files)
         self.assertEqual(errors, [])
+        # 製品の `docs/` そのものへのリンクは浅すぎるので、入口に数えない。
+        errors, _ = self.run_check(
+            self.base(**{"rag/docs/a.md": doc + "[文書](./)\n", "rag/docs/sub/b.md": doc})
+        )
+        self.assertEqual(sum(unreferenced in e for e in errors), 1, errors)
+
+    def test_self_link_and_archive_link_are_not_entries(self) -> None:
+        doc = SPEC.format(updated="2026-11-01")
+        unreferenced = "rag/docs/b.md: どの Markdown からも参照されていない"
+        errors, _ = self.run_check(self.base(**{"rag/docs/b.md": doc + "[先頭へ](./b.md)\n"}))
+        self.assertEqual(sum(unreferenced in e for e in errors), 1, errors)
+        archived = "---\nstatus: archived\n---\n[b](../b.md) [無い](./none.md)\n"
+        errors, _ = self.run_check(
+            self.base(**{"rag/docs/b.md": doc, "rag/docs/archive/old.md": archived})
+        )
+        # 保管した文書からのリンクは入口に数えず、保管した文書の切れたリンクは失敗にしない。
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn(unreferenced, errors[0])
 
     def test_size_and_stale(self) -> None:
-        long_text = SPEC.format(updated="2026-01-01") + "x\n" * 900
+        head = SPEC.format(updated="2026-01-01")
+        long_text = head + "x\n" * 900
         errors, notes = self.run_check(self.base(**{"rag/docs/a.md": long_text}))
         self.assertEqual(errors, [])
         self.assertEqual(len(notes), 2, notes)
-        errors, _ = self.run_check(self.base(**{"rag/docs/a.md": long_text + "x\n" * 400}))
-        self.assertTrue(any("1200 行を超えたら分割する" in e for e in errors), errors)
+        # 行数は `wc -l` と同じ: ちょうど 1,200 行は通り、1,201 行で失敗する。
+        exact = head + "x\n" * (1200 - len(head.splitlines()))
+        errors, _ = self.run_check(self.base(**{"rag/docs/a.md": exact}))
+        self.assertEqual(errors, [])
+        errors, _ = self.run_check(self.base(**{"rag/docs/a.md": exact + "x\n"}))
+        self.assertEqual(errors, ["rag/docs/a.md: 1201 行（1200 行を超えたら分割する）"])
+        # 分割を別の Issue で扱う文書（LARGE_DOCS）は失敗にしない。
+        large = sorted(check_docs.LARGE_DOCS)[0]
+        index = INDEX + f"`platform/` [large]({large})\n"
+        errors, _ = self.run_check(
+            self.base(
+                **{
+                    "AGENTS.md": index,
+                    large: exact.replace("owner: rag", "owner: platform") + "x\n",
+                }
+            )
+        )
+        self.assertEqual(errors, [])
+
+    def test_impossible_date_is_a_violation(self) -> None:
+        errors, notes = self.run_check(
+            self.base(**{"rag/docs/a.md": SPEC.format(updated="2026-02-30")})
+        )
+        self.assertEqual(errors, ["rag/docs/a.md: updated は YYYY-MM-DD（今: 2026-02-30）"])
+        self.assertEqual(notes, [])
 
     def test_top_level_directory_needs_entry(self) -> None:
         errors, _ = self.run_check(self.base(**{"suite/x.py": "", ".claude-plugin/p.json": "{}"}))

@@ -3,7 +3,7 @@
 
 層の決め方（静的に数える。parametrize の展開はしない）:
   - E2E:         Playwright の spec（*.spec.ts / *.spec.tsx）の test( … )。
-  - Integration: backend の pytest のうち、実 Oracle を使うファイル（oracle の marker / fixture を持つもの）の test 関数。
+  - Integration: backend の pytest のうち、実 Oracle を使うファイル（oracle-integration.yml が実行するものと同じ印を持つもの）の test 関数。
   - Unit:        それ以外の pytest の test 関数と、frontend の単体テスト（*.test.ts / *.test.tsx / *.test.mjs）の it( / test(。
 
 使い方: scripts/test-pyramid.py [--github] [<repo の直下>]
@@ -26,7 +26,10 @@ TS_TEST = re.compile(
     r"^\s*(?:it|test)(?:\.(?!describe|beforeEach|afterEach|beforeAll|afterAll|use|step|extend)\w+)*\(",
     re.M,
 )
-ORACLE = re.compile(r"pytest\.mark\.oracle|oracle_db|RAG_TEST_REQUIRE_ORACLE|requires_oracle")
+# 実 Oracle のテストの印（.github/workflows/oracle-integration.yml が実行するものと同じ定義）:
+# RAG は fixture `oracle_db` と tests/_oracle_test_db、NL2SQL / Agent は <製品>_RUN_ORACLE_INTEGRATION の skipif。
+# 語の境界を付ける（設定の名前 oracle_db_test_timeout_seconds などに当てない）。
+ORACLE = re.compile(r"\boracle_db\b|\b_oracle_test_db\b|_RUN_ORACLE_INTEGRATION\b")
 
 
 def layer_of(path: str, text: str) -> str | None:

@@ -27,6 +27,8 @@ repos:
         entry: gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml
         language: system
         pass_filenames: false
+        # シークレットを見つけたら後ろの hook を動かさない（ai-review が同じ差分を外へ送らないようにする。#6143）。
+        fail_fast: true
 
       - id: ruff-check
         name: ruff format --check / ruff check (backend の変更ファイル)
@@ -36,17 +38,18 @@ repos:
         types: [python]
         files: ^(rag/backend|nl2sql/backend|agent/backend|platform/packages/backend_core|platform/packages/system_settings_backend)/
 
-      # 文書の先頭の項目・リンク・大きさ・目次（#6139。CI の Suite / Scripts と同じ検査）。
+      # 文書の先頭の項目・リンク・大きさ・目次（#6139。CI の Docs check と同じ検査）。
+      # Markdown を変えない commit でも、文書がリンクするファイルを消す・改名するとリンクが切れるので、毎回動かす（約 1 秒）。
       - id: check-docs
         name: check-docs (文書の先頭の項目・リンク・大きさ・目次)
-        description: Markdown を commit するとき、文書の先頭の項目・切れたリンク・行数・目次からの参照を検査する
+        description: 文書の先頭の項目・切れたリンク・行数・目次からの参照を検査する
         entry: python3 scripts/check-docs.py check
         language: system
         pass_filenames: false
-        files: \.md$
+        always_run: true
 
       # commit する差分を AI に読ませ、指摘を表示する（#6139）。commit は止めない。claude の CLI が無ければ何もしない。
-      # 止めるには PR_PRECOMMIT_AI_REVIEW=0。
+      # 止めるには PR_PRECOMMIT_AI_REVIEW=0。送る前に script の中でも gitleaks を実行し、失敗・未導入なら送らない。
       - id: ai-review
         name: ai-review (差分の指摘を表示する。commit は止めない)
         description: stage した差分を docs/agents/review-rules.md の指示で AI に読ませ、確信度 80 以上の指摘を表示する
