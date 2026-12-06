@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   DataTable,
   measureVisibleRowsHeight,
+  resolveGutterBleed,
   resolveVisibleRows,
   shouldRemeasureOnResize,
   stabilizeMeasuredHeight,
@@ -109,6 +110,18 @@ describe("DataTable の一覧向け機能", () => {
   it("読込中は loadingRows 行のスケルトンを出す", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={[]} getRowKey={(row) => row.id} loading loadingRows={5} />);
     expect(html.match(/data-row-kind="skeleton"/g)).toHaveLength(5);
+  });
+});
+
+describe("スクロールバーの溝を右の余白へ出す量（#6175）", () => {
+  it("右の余白が溝より広いときだけ、溝の分だけ出す", () => {
+    expect(resolveGutterBleed(15, 28)).toBe(15);
+    expect(resolveGutterBleed(15, 15)).toBe(15);
+  });
+
+  it("余白が足りないとき・溝が無いとき（overlay のスクロールバー）は出さない", () => {
+    expect(resolveGutterBleed(15, 10)).toBe(0);
+    expect(resolveGutterBleed(0, 28)).toBe(0);
   });
 });
 

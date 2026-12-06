@@ -131,6 +131,42 @@ export function isInteractiveRowTarget(target: EventTarget | null, row: Element)
   return Boolean(interactive && interactive !== row && row.contains(interactive));
 }
 
+/**
+ * スクロールバーの溝（`scrollbar-gutter: stable`。#867）を、スクロール領域の右の余白へ出す量（px）。
+ * 溝を内側に取ると、表の線が本文の右端の手前で止まる（#6175）。右の余白が溝より広いときだけ、溝の分だけ外へ出す。
+ * 足りないとき（本文の余白が狭い幅）は 0 で、溝は内側のまま（スクロールバーを切らない・横スクロールを出さない）。
+ */
+export function resolveGutterBleed(gutter: number, room: number) {
+  return gutter > 0 && room >= gutter ? gutter : 0;
+}
+
+/**
+ * 溝の幅と、右の余白（スクロール領域を切り取る祖先の内側の端まで）を実測する。
+ * 対象は、本文（`PageBody`）の右端に接している表だけ。箱・列の中の表は、出すと箱の余白へはみ出すので動かさない。
+ */
+function measureGutterBleed(scroller: HTMLElement) {
+  const body = scroller.closest("[data-page-body]");
+  if (!body) return 0;
+  const style = getComputedStyle(scroller);
+  const borderRight = Number.parseFloat(style.borderRightWidth) || 0;
+  // 枠を持つ表は、枠の中にスクロールバーが出て右端がそろっているので動かさない。
+  if (borderRight > 0) return 0;
+  const gutter = scroller.offsetWidth - scroller.clientWidth - (Number.parseFloat(style.borderLeftWidth) || 0);
+  if (gutter <= 0) return 0;
+  // 自分で書いた右の margin（負の値）を戻した位置 = 親の中での元の右端から測る（出した後に測り直しても同じ値になる）。
+  const baseRight = scroller.getBoundingClientRect().right + (Number.parseFloat(style.marginRight) || 0);
+  const bodyRight = body.getBoundingClientRect().right - (Number.parseFloat(getComputedStyle(body).paddingRight) || 0);
+  if (Math.abs(bodyRight - baseRight) > 1) return 0;
+  let clipRight = document.documentElement.clientWidth;
+  for (let parent = scroller.parentElement; parent; parent = parent.parentElement) {
+    if (getComputedStyle(parent).overflowX !== "visible") {
+      clipRight = parent.getBoundingClientRect().left + parent.clientLeft + parent.clientWidth;
+      break;
+    }
+  }
+  return resolveGutterBleed(gutter, clipRight - baseRight);
+}
+
 /** 表示行数の設定を現在の幅で解決する。 */
 export function resolveVisibleRows(visibleRows: DataTableVisibleRows | undefined, isMd: boolean) {
   if (visibleRows == null) return undefined;
@@ -259,6 +295,8 @@ export function DataTable<T>({
   const rowLimit = resolveVisibleRows(visibleRows, isMd);
   const skeletonRows = loadingRows ?? rowLimit ?? 3;
   const [measuredHeight, setMeasuredHeight] = useState<number>();
+  const scrollable = !scrollWithinParent && (rowLimit != null || Boolean(scrollAriaLabel));
+  const [gutterBleed, setGutterBleed] = useState(0);
   const selectable = selectedRowKey !== undefined || Boolean(isRowSelected);
 
   const measure = useCallback(() => {
@@ -330,6 +368,22 @@ export function DataTable<T>({
     };
   }, [measure, rowLimit, rows, loading]);
 
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || !scrollable) {
+      setGutterBleed(0);
+      return;
+    }
+    const update = () => setGutterBleed(measureGutterBleed(scroller));
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    // 自分の幅（溝を出すと広がる）と親の幅の変化で測り直す。出した後の測り直しは同じ値になり、状態は変わらない。
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    if (scroller.parentElement) observer.observe(scroller.parentElement);
+    return () => observer.disconnect();
+  }, [scrollable]);
+
   function toggleSort(key: string) {
     if (!onSortChange) return;
     const nextDirection: SortDirection =
@@ -343,13 +397,14 @@ export function DataTable<T>({
   }
 
   const showEmpty = !loading && rows.length === 0;
-  const scrollable = rowLimit != null || Boolean(scrollAriaLabel);
-  const scrollStyle: CSSProperties | undefined =
+  const heightStyle: CSSProperties | undefined =
     measuredHeight == null
       ? undefined
       : fillVisibleRows
         ? { height: measuredHeight, maxHeight: measuredHeight }
         : { maxHeight: measuredHeight };
+  // 溝を右の余白へ出す（#6175）。表の線が本文の右端まで届き、スクロールバーは余白に出る。
+  const scrollStyle: CSSProperties | undefined = gutterBleed > 0 ? { ...heightStyle, marginRight: -gutterBleed } : heightStyle;
   // sticky の表頭はスクロールすると tbody の上罫線が離れるため、罫線を th の内側に持たせる。
   const headerCellSticky = stickyHeader ? "shadow-[inset_0_-1px_0_var(--color-border)]" : undefined;
 
