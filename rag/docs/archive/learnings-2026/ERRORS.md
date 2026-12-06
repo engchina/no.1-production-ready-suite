@@ -1,3 +1,10 @@
+---
+title: "作業中のエラーの記録（2026-06〜2026-07）"
+status: archived
+archived: 2026-12-06
+reason: "monorepo になる前の RAG の repo で、作業中の AI エージェントが残したエラーの記録。どこからも読まれず、path・コマンド・構成が今と違う。実環境の識別子は匿名の名前に置き換えた"
+---
+
 ## [ERR-20260723-THR] sandbox_asyncio_to_thread_hang
 
 **Logged**: 2026-07-23T00:00:00+09:00
@@ -180,7 +187,7 @@ ORA-01017: invalid credential or not authorized; logon denied
 
 ### Context
 - ローカル `oracle-database` へ schema migration artifact を適用しようとした。
-- backend の実 DSN は Wallet alias `aiomladb0121_high` で、ローカル Free DB ではなかった。
+- backend の実 DSN は Wallet alias `<ADB の接続の別名>` で、ローカル Free DB ではなかった。
 - 認証で停止したため、ローカルコンテナへの DDL は実行されていない。
 
 ### Suggested Fix

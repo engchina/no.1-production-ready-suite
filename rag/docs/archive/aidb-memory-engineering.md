@@ -1,7 +1,9 @@
 ---
 title: "AIDB Memory Engineering"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "今も正しい記述（手法と回答フローの対応・検索範囲を決める値・診断の形）を rag-architecture.md へ取り込んだ。残りは #595 で削除したものの記録と、今のコードに無い記述"
 owner: rag
 created: 2026-06-17
 updated: 2026-12-06

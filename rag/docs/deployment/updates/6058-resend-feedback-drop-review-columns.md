@@ -4,7 +4,7 @@
 
 - **更新の手順（データを消す migration がある）**: migration `20261130_6058_drop_answer_review_state` は、`rag_answer_records` の列 `review_state`・`review_request` を消す（#6053 より前に作った再回答の版の状態と、再回答に使った検索の要求。新しい回答では書かれない）。回答の記録そのもの・評価・質問ごとの結び付き（`review_root_id`・`review_version`）は残る。
   1. 再配備（`suite-update.sh`）は、データを消す未適用の migration があると system schema の作成・更新を止める（配備の確認は `rag schema NG`）。承認するまで DB の状態は `setup_required` で、画面は「システムテーブルの作成・更新が必要です」の案内になり、システム設定のページ以外は開けない（API は動く。消す列は読まれない）。再配備に続けて手順 3 まで行う。
-  2. 以前の版の内容が要るなら、適用前に 2 つの列を書き出す（129 は ADB の自動バックアップの保持が短い）。例: `SELECT trace_id, JSON_SERIALIZE(review_state RETURNING CLOB), JSON_SERIALIZE(review_request RETURNING CLOB) FROM rag_answer_records WHERE review_state IS NOT NULL OR review_request IS NOT NULL`。
+  2. 以前の版の内容が要るなら、適用前に 2 つの列を書き出す（配備先によっては ADB の自動バックアップの保持が短く、後から戻せない）。例: `SELECT trace_id, JSON_SERIALIZE(review_state RETURNING CLOB), JSON_SERIALIZE(review_request RETURNING CLOB) FROM rag_answer_records WHERE review_state IS NOT NULL OR review_request IS NOT NULL`。
   3. `rag/backend` で `.venv/bin/python -m app.rag.system_schema_cli initialize --allow-destructive` を実行する（画面は「システム設定 › データベース › RAG システムテーブル」の「作成・更新」で、データを消す migration を承認する）。索引 `RAG_ANSWER_RECORDS_REVIEW_ROOT_IDX` も同じ操作で作られる。
   4. `sudo -n ./platform/deploy/suite-restart.sh --no-build` で再起動と確認を行う（`rag schema OK`）。
 - **結び付け**: 画面は、資料を選んだ元の回答の `trace_id` を送る（チャットは `file_scope.source_trace_id`、RAG 検索は `resend_of_trace_id`）。回答の記録の保存のときに、同じ持ち主の元の回答へ `review_root_id`（最初の回答）と `review_version`（元の版 + 1）を付ける。元の回答が無い・ほかの利用者の回答なら付けない（検索と回答には影響しない）。

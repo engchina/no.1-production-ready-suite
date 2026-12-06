@@ -1,7 +1,9 @@
 ---
 title: "検索・回答の基線（2026-10-07。#1226 / #1218）"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "2026-10 の 1 回の計測と比較の記録。測ったのは生成後の根拠確認と修復の round を持つ旧フロー（#4714 で削除）で、今の回答フローの値ではない"
 owner: rag
 created: 2026-10-07
 updated: 2026-10-26

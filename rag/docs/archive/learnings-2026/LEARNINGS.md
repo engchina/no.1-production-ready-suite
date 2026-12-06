@@ -1,3 +1,10 @@
+---
+title: "作業中の学びの記録（2026-06）"
+status: archived
+archived: 2026-12-06
+reason: "monorepo になる前の RAG の repo で、作業中の AI エージェントが残した学びの記録。どこからも読まれない。今の知見は docs/knowledge/playbook/ に置く"
+---
+
 # Learnings
 
 ## [LRN-20260622-001] correction
