@@ -436,8 +436,8 @@ export function EvaluationPage() {
           title={t("qualityEvaluation.conditions.title")}
           description={t("qualityEvaluation.conditions.description")}
         >
-          <Card>
-            <CardContent className="pt-4">
+          <Card className="min-w-0">
+            <CardContent className="grid min-w-0 gap-5 pt-4">
           {pageLoading ? (
             // 読み込み中は条件のフォームの形の Skeleton で領域を予約する（messaging.md §3.6）。
             <TimedLoadingState
@@ -752,8 +752,8 @@ export function EvaluationPage() {
             title={t("qualityEvaluation.progress.title")}
             description={t("qualityEvaluation.progress.description")}
           >
-            <Card>
-              <CardContent className="pt-4">
+            <Card className="min-w-0">
+              <CardContent className="grid min-w-0 gap-5 pt-4">
             <div>
               {!currentJobId ? (
                 <EmptyState
@@ -816,8 +816,8 @@ export function EvaluationPage() {
               ) : null
             }
           >
-            <Card>
-              <CardContent className="pt-4">
+            <Card className="min-w-0">
+              <CardContent className="grid min-w-0 gap-5 pt-4">
             {downloading === "results" ? (
               // 結果の Excel は件数に比例して生成に数秒以上かかる。スピナーはボタンの loading が担う。
               <ProcessingIndicator
@@ -861,8 +861,8 @@ export function EvaluationPage() {
           title={t("qualityEvaluation.details.title")}
           description={t("qualityEvaluation.details.description")}
         >
-          <Card>
-            <CardContent className="pt-4">
+          <Card className="min-w-0">
+            <CardContent className="grid min-w-0 gap-5 pt-4">
           {/* グリッドの子の最小幅を 0 にし、結果表（min-w 74rem）が枠と Pagination を横へ押し出さないようにする。 */}
           <div className="min-w-0">
             {!currentJob || !TERMINAL_STATUSES.has(currentJob.status) ? (
@@ -925,8 +925,8 @@ export function EvaluationPage() {
           title={t("qualityEvaluation.recent.title")}
           description={t("qualityEvaluation.recent.description")}
         >
-          <Card>
-            <CardContent className="pt-4">
+          <Card className="min-w-0">
+            <CardContent className="grid min-w-0 gap-5 pt-4">
           {jobActionError?.origin === "recent" ? (
             <ApiErrorBanner
               error={jobActionError.error}

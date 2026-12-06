@@ -39,9 +39,9 @@
 ## 3. 一覧 + 詳細と分割ペイン
 
 - `FixedSplitPane`（C 型の入力 | 結果と比較）は共有の `@production-ready/ui` の部品で、`DbObjectManagementPanelShell` の `splitId` に渡すと左右に並べる。保存 key の前置きは `FIXED_SPLIT_STORAGE_PREFIX`（`src/lib/ui-store.ts`）。
-- `ListDetailLayout` は、フィードバック管理（B 型の一覧 + 詳細）と、`DbObjectListDetail`（A 型の全幅の一覧 → 全幅の詳細。#4645）が使う。一覧の幅と開閉の保存 key の前置きは `LIST_DETAIL_STORAGE_PREFIX`（`production-ready-nl2sql.listDetail`。B 型だけが使う）。`ListDetailLayout` を使う画面は `DbObjectManagementPanelShell` に `framed={false}` を渡し、外側の枠を付けない（表と詳細の列がそれぞれ枠を持つ）。
+- `ListDetailLayout` は、フィードバック管理（B 型の一覧 + 詳細）と、`DbObjectListDetail`（A 型の全幅の一覧 → 全幅の詳細。#4645）が使う。一覧の幅と開閉の保存 key の前置きは `LIST_DETAIL_STORAGE_PREFIX`（`production-ready-nl2sql.listDetail`。B 型だけが使う）。入れ物の `DbObjectManagementPanelShell` は枠を持たず（#6169）、枠は詳細の列が持つ。
 - 共通のユーザー管理・ロール管理・権限管理（`@production-ready/system-settings` の `UserManagementPage` / `RoleManagementPage` / `RolePermissionsPage`）は A 型の全幅の一覧 → 全幅のエディタ（#4635）。開いている対象は URL の `?user=` / `?role=`（`new` は新規作成）。ロール管理のエディタの「権限管理で設定」は `?role=` を付けて権限管理の同じロールのエディタを開き、権限管理のエディタの「ロール管理で開く」はその逆（製品のラッパー `features/security/Security*Page.tsx` が、ロール管理を開ける利用者にだけ `roleManagementPath` を渡す）。
-- **画面の本文は 1 枚の面で、外側を箱で包まない**（#6169）。管理のパネルの入れ物（`ManagementPanelShell` / `DbObjectManagementPanelShell`）・SQL 生成の作業領域・オントロジー構築・管理 SQL / SELECT SQL の実行のフォーム・用語と共通ルールの本文は、枠・地・余白を持たない。まとまりはタブ・見出し・線で示す。SQL生成評価の節は共有の `Section` とその中の `Card`（本文の直下では線。platform の design-system README「`PageBody` / `Section`」）。箱を使うのは、まとまりの中の独立した部品（選択の一覧・絞り込みの帯・コードの表示・結果の区画）だけ。
+- **画面の本文は 1 枚の面で、外側を箱で包まない**（#6169）。管理のパネルの入れ物（`ManagementPanelShell` / `DbObjectManagementPanelShell`）・SQL 生成の作業領域・オントロジー構築（設定と確認の区画を含む。2 つの間は 1 本の線）・管理 SQL / SELECT SQL の実行のフォーム・用語と共通ルールの本文は、枠・地・余白を持たない。まとまりはタブ・見出し・線で示す。SQL生成評価の節は共有の `Section` とその中の `Card`（本文の直下では線。platform の design-system README「`PageBody` / `Section`」）。箱を使うのは、まとまりの中の独立した部品（選択の一覧・絞り込みの帯・コードの表示・結果の区画）だけ。
 
 ## 4. 色の移行
 
