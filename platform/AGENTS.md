@@ -18,7 +18,7 @@
 ### `packages/ui` の変更の検証
 
 - ライト / ダーク、1280px / 1920px、キーボード操作（Tab 順・フォーカスリング・`Tabs` の ← → / Home / End）を確かめる。
-- 色・コントラストに関わる変更は、`docs/design-system/reference/*.html` をブラウザで開いて実測値と突き合わせる。
+- 色・コントラストに関わる変更は、`docs/design-system/reference/*.html` をブラウザで開いて確かめる（`file://` でよい。正本の `packages/ui/src/styles/tokens/*.css` を直接読み、ライト / ダークの今の値とコントラスト比を計算して出す。トークンの写しは持たない。#6176）。
 - 状態を表す UI はアイコンでも符号化し、グレースケールでも判別できるか確かめる。
 - `docs/design-system/README.md` §9 の検収基準を PR の `検証結果` に転記する。
 
