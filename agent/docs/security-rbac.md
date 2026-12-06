@@ -1,26 +1,31 @@
 ---
 title: "ログインと権限（#215 / #750）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: agent
 created: 2026-09-27
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # ログインと権限（#215 / #750）
 
 Agent の画面は、RAG / NL2SQL と同じ共通認証（platform の `pr_system_settings.auth`）でログインします。
 ユーザー・ロール・セッションは 3 製品で共有する `PLATFORM_*` テーブル、ロールに付ける Agent の権限と対象範囲（エージェント）は
-`AGENT_ROLE_*` テーブルに保存します。local でも production でも同じ Oracle のテーブルを使います（#750）。
+`AGENT_ROLE_*` テーブルに保存します。ログインを省く構成（`local`）でも、ログインする構成（`authenticated`）でも同じ Oracle のテーブルを使います（#750）。
 Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）は #750 で削除しました。
 
 ## 1. 認証モード（`PLATFORM_AUTH_MODE`）
 
+値は共通 `.env`（`platform/.env`）に書きます（3 製品で同じ値。正本は `platform/packages/backend_core/src/pr_backend_core/config/runtime.py` の `AuthMode`）。
+
 | 値 | 画面と API | ユーザー・ロール | 用途 |
 |---|---|---|---|
-| `local`（既定） | ログインを省略し、全権限のローカル利用者として使う（DB セッションを作らない） | Oracle の `PLATFORM_*` / `AGENT_ROLE_*`（RAG / NL2SQL と同じ） | 開発 |
-| `production` | 共通認証のログインが必要（Cookie のセッション）。Cookie のないリクエストは **401**（`X-Agent-Roles` などの header は使わない） | 同上 | 本番（Resource Manager の stack は常にこちら） |
+| `authenticated`（既定） | 共通認証のログインが必要（Cookie のセッション）。Cookie のないリクエストは **401**（`X-Agent-Roles` などの header は使わない） | Oracle の `PLATFORM_*` / `AGENT_ROLE_*`（RAG / NL2SQL と同じ） | 検証・本番（Resource Manager の stack は常にこちら） |
+| `local` | ログインを省略し、全権限のローカル利用者として使う（DB セッションを作らない）。`PLATFORM_ENVIRONMENT=local` のときだけ使える | 同上 | ローカルの開発 |
 
+- 実行環境（`PLATFORM_ENVIRONMENT`。既定 `staging`）が `staging` / `production` のときは `authenticated` と `PLATFORM_AUTH_COOKIE_SECURE=true` が必須で、
+  違えば backend は起動しません（`RuntimeSettings.validate_runtime_security`）。ログインを省くのは `PLATFORM_ENVIRONMENT=local` かつ
+  `PLATFORM_AUTH_MODE=local` のときだけです（`local_debug_enabled`）。この文書の「local」はこの構成、「authenticated」はログインする構成を指します。
 - local でもユーザー管理・ロール管理・権限管理は共通 DB を読み書きします。共通 `.env` の `PLATFORM_ORACLE_*` が必要です
   （RAG / NL2SQL と同じ。旧版は local だけ InMemory で、画面が 0 件になり再起動で消えていました）。
 - RAG / NL2SQL への呼出しはサービストークンです（§7）。
@@ -45,12 +50,12 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 
 `/api` の全 route は `app.security.dependencies.authorize_api_request` を通ります。
 
-1. local: ローカル利用者（全権限・対象範囲の制限なし）を `request.state.principal` に入れて通す。
-2. production の公開 path: `/health`・`/ready`・`/ready/database`（画面の DB ゲート。#325）・`/auth/login`。
-3. production で session Cookie あり: セッションを検証し、更新系（GET / HEAD / OPTIONS 以外）は `X-CSRF-Token` header と CSRF Cookie を照合し、
+1. local（ログインを省く構成）: ローカル利用者（全権限・対象範囲の制限なし）を `request.state.principal` に入れて通す。
+2. authenticated の公開 path: `/health`・`/ready`・`/ready/database`（画面の DB ゲート。#325）・`/auth/login`。
+3. authenticated で session Cookie あり: セッションを検証し、更新系（GET / HEAD / OPTIONS 以外）は `X-CSRF-Token` header と CSRF Cookie を照合し、
    強制パスワード変更中は `/auth/me`・`/auth/logout`・`/auth/password/change` 以外を 403 にし、権限 manifest の権限を確認します
    （manifest に登録のない API は 403）。Cookie が不正・期限切れなら 401。
-4. production で session Cookie なし: 401（RAG / NL2SQL と同じ。header の自己申告は使わない）。
+4. authenticated で session Cookie なし: 401（RAG / NL2SQL と同じ。header の自己申告は使わない）。
 
 その後、router の判定（`require_viewer` などのロール、エージェントの対象範囲）が同じ利用者で動きます。
 利用者（Cookie のセッションの利用者か、local のローカル利用者）から `ActorPolicy(roles, agent_ids)` を作り、利用者がいなければ何も許可しません。
@@ -68,20 +73,20 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 | 実行権限 | `agent.runs.operate` | 業務 Agent の実行 | operator | チャットと、Run の作成・取消・再開・再実行（閲覧を含む） | 実行履歴・チャット |
 | 実行権限 | `agent.approvals.decide` | 承認の判断 | approver | 自分の Run の承認・却下（閲覧を含む。ほかの利用者の Run の承認は system_admin だけ。#1889・#1928） | 承認 |
 | 管理権限 | `agent.agents.build` | 自分の業務 Agent の作成 | （なし） | 自分の業務 Agent（個人の業務 Agent）の作成・編集・下書きで実行・評価・公開・削除と、共有の申請（#2523）。ほかの業務 Agent・スキル・設定は変えられない。持ち主の判定は router | 業務 Agent・品質評価（と、業務 Agent の実行） |
-| 管理権限 | `agent.admin` | Agent 管理 | admin | 業務 Agent・スキル・運用設定の変更とすべての操作（システム設定のメニューも暗黙に含む）。対象範囲の制限なし | ユーザーとロール・権限管理以外のすべてのメニュー |
+| 管理権限 | `agent.admin` | Agent 管理 | admin | 業務 Agent・スキル・運用設定の変更とすべての操作（システム設定のメニューも暗黙に含む）。対象範囲の制限なし | 権限管理・安全チェック・ユーザー管理・ロール管理以外のすべてのメニュー（API キーは含む。`permissions.py` の `_ADMIN_MENUS`） |
 
 ### メニュー権限（`agent/frontend` のナビと同じ並び）
 
-グループ・名前・並びはサイドナビと同じです（#567。上に一般の利用者の画面、下に管理者の画面。#791）。
+グループ・名前・並びはサイドナビと同じです（#567。上に一般の利用者の画面、下に管理者の画面。#791。カタログ `PERMISSION_CATALOG` とナビの一致は `tests/test_permission_catalog_nav.py` が確かめる）。
 
 | グループ | コード |
 |---|---|
 | AI 活用 | `menu.chat`（チャット。`agent.runs.operate` が含む。#768）/ `menu.runs`（実行履歴）/ `menu.approvals`（承認。画面はナビに出さず URL `/approvals` で開く。#5834） |
 | Agent 構築 | `menu.agents`（業務 Agent）/ `menu.skills`（スキル）/ `menu.automations`（自動実行。#784） |
 | 改善・運用 | `menu.evaluation`（品質評価。#776。評価の Run は始めた利用者の Run なので、業務 Agent の対象範囲も確かめる。下書きの評価は下書きの実行と同じく `agent.admin` だけで、それ以外の利用者の既定は公開中の版。#2522） / `menu.feedback`（フィードバック。#774。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ。チャットの回答の評価は `agent.runs.operate` を持つ会話の本人が付け、管理者の評価（`PUT /api/runs/{id}/admin-review`）は `agent.admin` がだれの回答にも本人の評価とは別に付ける） / `menu.usage`（利用状況。#772。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ）/ `menu.audit`（監査ログ） |
-| セキュリティ設定 | `menu.security_permissions` |
-| ユーザーとロール（3 製品共通） | `menu.security_users` / `menu.security_roles` |
-| 運用設定 | `menu.settings_system_tables` / `menu.runtimes`（実行環境）/ `menu.settings_external_mcp`（MCP 接続） |
+| セキュリティ設定 | `menu.security_permissions`（権限管理）/ `menu.settings_guardrail`（安全チェック。3 製品で共通の設定。#5062） |
+| ユーザーとロール（3 製品共通） | `menu.security_users`（ユーザー管理）/ `menu.security_roles`（ロール管理）/ `menu.security_api_keys`（API キー。全員の API キーの一覧と削除。#1874） |
+| 運用設定 | `menu.settings_system_tables`（システムテーブル）/ `menu.settings_trace_recording`（軌跡の記録）/ `menu.settings_chat_attachments`（チャットの添付。#2517・#2546）/ `menu.settings_answer_notice`（回答の注意書き。#2405・#2449・#2546）/ `menu.runtimes`（実行環境）/ `menu.settings_external_mcp`（外部接続。MCP と A2A の接続。#757・#5932。画面の名前を変えても権限コードは変えない） |
 | システム設定（3 製品共通） | `menu.settings_oci` / `menu.settings_upload_storage` / `menu.settings_model` / `menu.settings_database` / `menu.settings_appearance` |
 
 権限コードは保存値なので、ナビの名前・グループを変えてもコードは変えません（#791 で「Control Plane」グループを分けたときも同じ）。
@@ -118,6 +123,8 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 | `GET /runtime/status` | `menu.runtimes` / `menu.agents` | 組み込み Runtime の状態（API key は出さない） |
 | 業務 Agent・スキル・Agent 固有の設定（MCP 接続）の変更 | `agent.admin` | admin |
 | システム設定（OCI 認証・アップロード保存先・モデル・データベース）の保存・接続テスト・ADB 操作 | 各メニュー（`menu.settings_oci` / `menu.settings_upload_storage` / `menu.settings_model` / `menu.settings_database`。RAG / NL2SQL と同じ割り当て） | 同じメニュー権限（`require_system_settings_write`） |
+| 運用設定の製品ごとの設定（`GET`・`PUT /settings/trace-recording`・`/settings/chat-attachments`・`/settings/answer-notice`）と安全チェック（`GET`・`PATCH /settings/guardrail`） | それぞれのメニュー（`menu.settings_trace_recording` / `menu.settings_chat_attachments` / `menu.settings_answer_notice` / `menu.settings_guardrail`） | — |
+| 全員の API キーの一覧・削除（`GET /security/api-keys`・`DELETE /security/api-keys/{key_id}`） | `menu.security_api_keys` | — |
 | 設定の GET（MCP 接続（Skill の画面からも読む）・ツールの取得、システム設定） | 各メニュー（MCP 接続は `menu.settings_external_mcp`。`menu.settings_external_rag` / `menu.settings_external_nl2sql` は #757 で廃止し、migration 004 が既存ロールから消す） | — |
 | `GET /tools` | `menu.audit` / `agent.admin` | — |
 | `GET /observability/status`・`GET /settings/trace-policy` | `menu.audit`（画面からは使わない。運用スクリプトの確認用） | — |
@@ -202,51 +209,47 @@ Run は RAG から受け取った根拠（ツールの結果・`tool.completed` 
   Run と会話は画面と同じ規則（§4.1）で、自分が実行した Run・自分の会話だけを読み、続け、答えられます（他人の Run は
   `RUN_NOT_FOUND`、他人の会話は `THREAD_NOT_FOUND`）。キーの持ち主が system_admin なら全員の Run を読めますが、他の利用者の
   会話の続きと確認への答えは 403 の `OTHERS_CONTENT_FORBIDDEN` です（#3244。キーの業務 Agent の範囲はそのまま）。MCP の Run は承認の要るツールを呼びません。
-  キーの発行・一覧・削除は `/api/account/api-keys*`（ログインだけ）、全員のキーは `/api/security/api-keys*`（Agent 管理）。
+  キーの発行・一覧・削除は `/api/account/api-keys*`（ログインだけ）、全員のキーは `/api/security/api-keys*`（`menu.security_api_keys`。`agent.admin` が暗黙に含む）。
   Agent 独自の旧 API キー（`/api/settings/api-keys`・`menu.settings_api_keys`・`AGENT_CONTROL_PLANE_ITEMS` の kind
   `api_key`）は #1809 で削除し、使いません（migration `20261014_011_remove_agent_mcp_api_keys`）。
 - Control Plane → RAG / NL2SQL: 呼び先の `POST /api/mcp` を、Run の利用者を `sub` にした短命のサービストークンで呼びます
-  （[agent-control-plane-design.md §4.1](./agent-control-plane-design.md#41-mcp-接続rag--nl2sql--外部-mcp233--757)）。
+  （[agent-mcp-design.md §4.1](./agent-mcp-design.md#41-mcp-接続rag--nl2sql--外部-mcp233--757)）。
 - 旧版の `AGENT_RBAC_*`（`X-Agent-Roles` などの header・HMAC 署名 header・JWT bearer・外部 policy URL・
   `AGENT_RBAC_ACTOR_POLICIES_JSON`）は #750 で削除しました。設定が `.env` に残っていても読みません。
 
 ## 8. 既存環境の更新手順（#215）
 
+配備済みの環境は 1 台の Compute に 3 製品をセットで置き、Nginx の site は `platform/deploy/suite-nginx.sh` が書く 1 つだけです（製品ごとの
+Nginx の site と Basic 認証は持たない。#1316。[docs/agents/deploy.md](../../docs/agents/deploy.md)）。ログインは共通認証だけです。
+
 1. 共通 `.env`（`platform/.env`）に `PLATFORM_ADMIN_LOGIN_USER_ID=system_admin` と `PLATFORM_ADMIN_LOGIN_USER_PASSWORD`
-   （12〜30 文字、大文字・小文字・数字を含み、`admin` と `"` を含まない）があることを確認する（RAG / NL2SQL と共通）。
-   HTTPS で配信している場合は `PLATFORM_AUTH_COOKIE_SECURE=true`。
-2. `agent/backend/.env` に `PLATFORM_AUTH_MODE=authenticated` を書く。
-3. テーブルを作る: `cd agent/backend && uv sync --locked --no-dev && uv run python -m app.cli.agent_system_schema --initialize`（画面の 運用設定 > システムテーブル でもよい）。
-4. Nginx の Basic 認証を廃止する（Resource Manager の stack で配備した instance）。`/etc/nginx/sites-available/production-ready-agent` から
-   `auth_basic` / `auth_basic_user_file` を削除し、`location /api/` の `proxy_set_header Host` を `$http_host` にして
-   `sudo nginx -t && sudo systemctl reload nginx`。`/etc/nginx/production-ready-agent.htpasswd` と
-   `/u01/aipoc/props/basic_auth_*` は削除してよい（`init_script.sh` を再実行しても同じ設定になる）。
-5. `sudo systemctl restart production-ready-agent-backend`（開発は backend の `uv run` を起動し直す）。
-6. `system_admin` でログインし、ロール管理でロールを作り、権限管理で Agent の権限・エージェントを割り当て、ユーザーに付ける。
-7. （#262 以降に更新する環境）手順 3 のシステムテーブルの作成・更新を再実行し、既存ロールに残る廃止した権限コード
-   `menu.dashboard` を削除する（何度実行してもよい。出力の `retired_permission_rows` が削除した行数）。削除しないと、RAG / NL2SQL の
-   ユーザー管理から非 SYSTEM_ADMIN の管理者がそのロールを割り当てるとき、他製品の権限の判定（生のコードで比べる）で 403 になることがあります。
-8. （#750 以降に更新する環境）`backend/.env` の `AGENT_RBAC_*` は読まれないので削除してよい。header / JWT で API を呼んでいた
-   クライアントは 401 になるため、画面のログインに移す。local の開発環境も共通 `.env` の `PLATFORM_ORACLE_*` が必要。
-   権限管理で検索・回答プロファイルを割り当てていたロールは、RAG の権限管理で検索・回答プロファイルを割り当てる。
-9. （#1798 以降に更新する環境）手順 3 のシステムテーブルの作成・更新を再実行する。migration 008 が、プラグインの配布元の
-   画面のメニュー権限を持つロールに `menu.plugins`（プラグイン）を付け直し、使われなくなった配布元の定義の行
-   （`AGENT_CONTROL_PLANE_ITEMS`）を消す。導入済みのプラグインはそのまま残る。
-10. （#1803 以降に更新する環境）手順 3 のシステムテーブルの作成・更新を再実行する。migration 010 は導入済みの
-   プラグイン（`AGENT_CONTROL_PLANE_ITEMS` の `ITEM_KIND = 'plugin'`）とメニュー権限 `menu.plugins` を消す破壊的な
-   migration なので、「運用設定 > システムテーブル」で内容を確認して承認する（CLI は `--allow-destructive`）。
-   プラグインが配っていたスキル・MCP 接続を使い続けるなら、先にスキル（`AGENT_SKILLS_DIR` か画面）と MCP 接続として登録し直す。
-11. （#6057 以降に更新する環境）手順 3 のシステムテーブルの作成・更新を再実行する。migration 021 は、資料を選び直して回答し直した
-   版の状態（`AGENT_ANSWER_REVIEWS`）を消す破壊的な migration なので、「運用設定 > システムテーブル」で内容を確認して承認する
-   （CLI は `--allow-destructive`）。資料を選んだ質問は同じ会話の新しい実行として送り直すので、この表は読まれない。以前の回答し直した
-   版（回答 2 以降）は画面に出なくなり、実行・評価・フィードバックの集計は残る。承認するまで、再配備の最後の確認は `agent schema NG` で、
-   画面は「システムテーブルの作成・更新が必要です」の案内になり、設定のページ以外は開けない（再配備に続けて承認する）。版の内容が要るなら、
-   承認の前に表を書き出す。
+   （12〜30 文字、大文字・小文字・数字を含み、`admin` と `"` を含まない）、`PLATFORM_AUTH_MODE=authenticated`、
+   `PLATFORM_AUTH_COOKIE_SECURE=true` があることを確認する（RAG / NL2SQL と共通。Resource Manager の stack が書く。
+   `agent/backend/.env` には書かない）。
+2. 再配備する: Compute の repo の直下で `sudo -n ./platform/deploy/suite-update.sh`。再配備の中で Agent の `init_script.sh` がシステムテーブルの
+   作成・更新（`uv run python -m app.cli.agent_system_schema --initialize`。冪等）を行い、サービスの再起動と確認まで進む。開発の環境は
+   `cd agent/backend && uv run python -m app.cli.agent_system_schema --initialize`（画面の 運用設定 > システムテーブル でもよい）の後、
+   backend（と dispatcher）の `uv run` を起動し直す。
+3. **データを消す migration は自動では承認しない。** 未承認のあいだ、再配備の最後の確認は `check: agent schema NG` で、画面は
+   「システムテーブルの作成・更新が必要です」の案内になり、設定のページ以外は開けない（再配備に続けて承認する）。
+   「運用設定 > システムテーブル」で内容を確認して承認する（CLI は `--allow-destructive`）。今ある、データを消す migration:
+   - migration 010（#1803）: 導入済みのプラグイン（`AGENT_CONTROL_PLANE_ITEMS` の `ITEM_KIND = 'plugin'`）とメニュー権限 `menu.plugins` を消す。
+     プラグインが配っていたスキル・MCP 接続を使い続けるなら、先にスキル（`AGENT_SKILLS_DIR` か画面）と MCP 接続として登録し直す。
+   - migration 021（#6057）: 資料を選び直して回答し直した版の状態（`AGENT_ANSWER_REVIEWS`）を消す。資料を選んだ質問は同じ会話の
+     新しい実行として送り直すので、この表は読まれない。以前の回答し直した版（回答 2 以降）は画面に出なくなり、実行・評価・
+     フィードバックの集計は残る。版の内容が要るなら、承認の前に表を書き出す。
+4. 廃止した権限コード（`permissions.py` の `RETIRED_PERMISSION_CODES`。`menu.dashboard`〔#262〕など）は、手順 2 のシステムテーブルの
+   作成・更新が既存ロールから消す（何度実行してもよい）。消す前でも、カタログにないコードは実効権限・権限管理の表示から除かれる。
+5. `system_admin` でログインし、ロール管理でロールを作り、権限管理で Agent の権限・エージェントを割り当て、ユーザーに付ける。
+   検索・回答プロファイルは RAG の権限管理で割り当てる（§4）。`backend/.env` に残る `AGENT_RBAC_*` は読まれないので削除してよい（§7）。
+
+#215〜#1798 の時点の手順（製品ごとの Nginx の site の Basic 認証の削除・`menu.dashboard` の削除の出力・プラグインの配布元の migration 008）は、
+[archive/security-rbac-update-steps-2026-10.md](./archive/security-rbac-update-steps-2026-10.md) に保管した（今の手順ではない）。
 
 ## 9. 既知の制約
 
 - 範囲が制限された利用者の `GET /observability/events` は、件数上限（limit）を適用した後に範囲で絞ります。
-- local の Run は Run の利用者が `00000000-0000-0000-0000-000000000000`（ローカル利用者）です。production の RAG / NL2SQL を呼ぶと、
+- local の Run は Run の利用者が `00000000-0000-0000-0000-000000000000`（ローカル利用者）です。authenticated の RAG / NL2SQL を呼ぶと、
   その利用者は呼び先に存在しないため拒否されます（local 同士で使う）。
 
 ## 自動実行（スケジュール。#784）
