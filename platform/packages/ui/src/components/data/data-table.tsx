@@ -146,21 +146,27 @@ export function resolveGutterBleed(gutter: number, room: number) {
  */
 function measureGutterBleed(scroller: HTMLElement) {
   const body = scroller.closest("[data-page-body]");
-  if (!body) return 0;
+  const parent = scroller.parentElement;
+  if (!body || !parent) return 0;
+  const px = (value: string) => Number.parseFloat(value) || 0;
   const style = getComputedStyle(scroller);
-  const borderRight = Number.parseFloat(style.borderRightWidth) || 0;
   // 枠を持つ表は、枠の中にスクロールバーが出て右端がそろっているので動かさない。
-  if (borderRight > 0) return 0;
-  const gutter = scroller.offsetWidth - scroller.clientWidth - (Number.parseFloat(style.borderLeftWidth) || 0);
+  if (px(style.borderRightWidth) > 0) return 0;
+  const gutter = scroller.offsetWidth - scroller.clientWidth - px(style.borderLeftWidth);
   if (gutter <= 0) return 0;
-  // 自分で書いた右の margin（負の値）を戻した位置 = 親の中での元の右端から測る（出した後に測り直しても同じ値になる）。
-  const baseRight = scroller.getBoundingClientRect().right + (Number.parseFloat(style.marginRight) || 0);
-  const bodyRight = body.getBoundingClientRect().right - (Number.parseFloat(getComputedStyle(body).paddingRight) || 0);
+  // 元の右端 = 親の内側（content box）の右端。自分で書いた margin からは求めない
+  // （幅の制約で margin が効かない表でも、出した後の測り直しが同じ値になる）。
+  const parentStyle = getComputedStyle(parent);
+  const baseRight = parent.getBoundingClientRect().right - px(parentStyle.borderRightWidth) - px(parentStyle.paddingRight);
+  const bodyRight = body.getBoundingClientRect().right - px(getComputedStyle(body).paddingRight);
   if (Math.abs(bodyRight - baseRight) > 1) return 0;
+  // 表が親の右端まで届いていない配置（右に別の要素が並ぶ）は動かさない。届いているのは、元の位置か、出した後の位置。
+  const right = scroller.getBoundingClientRect().right;
+  if (Math.abs(right - baseRight) > 1 && Math.abs(right + px(style.marginRight) - baseRight) > 1) return 0;
   let clipRight = document.documentElement.clientWidth;
-  for (let parent = scroller.parentElement; parent; parent = parent.parentElement) {
-    if (getComputedStyle(parent).overflowX !== "visible") {
-      clipRight = parent.getBoundingClientRect().left + parent.clientLeft + parent.clientWidth;
+  for (let ancestor: HTMLElement | null = parent; ancestor; ancestor = ancestor.parentElement) {
+    if (getComputedStyle(ancestor).overflowX !== "visible") {
+      clipRight = ancestor.getBoundingClientRect().left + ancestor.clientLeft + ancestor.clientWidth;
       break;
     }
   }
@@ -370,19 +376,26 @@ export function DataTable<T>({
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
-    if (!scroller || !scrollable) {
+    // 対象は、高さを測って中をスクロールさせる一覧の表（`visibleRows`）。文章の中の表（`scrollAriaLabel` だけ）は動かさない。
+    if (!scroller || !scrollable || rowLimit == null) {
       setGutterBleed(0);
       return;
     }
-    const update = () => setGutterBleed(measureGutterBleed(scroller));
+    // 測った大きさの書き戻しは揺れ止めを通す（#1222。拡大で溝が 1px 違って測れても往復しない）。
+    const update = () => {
+      const next = measureGutterBleed(scroller);
+      setGutterBleed((current) => stabilizeMeasuredSize(current, next, { prefer: "smaller" }) ?? 0);
+    };
     update();
-    if (typeof ResizeObserver === "undefined") return;
-    // 自分の幅（溝を出すと広がる）と親の幅の変化で測り直す。出した後の測り直しは同じ値になり、状態は変わらない。
-    const observer = new ResizeObserver(update);
-    observer.observe(scroller);
-    if (scroller.parentElement) observer.observe(scroller.parentElement);
-    return () => observer.disconnect();
-  }, [scrollable]);
+    // 自分の書き込み（スクロール領域の幅）には反応させず、親の幅と画面の幅の変化で測り直す（#1232）。
+    window.addEventListener("resize", update);
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
+    if (scroller.parentElement) observer?.observe(scroller.parentElement);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [scrollable, rowLimit]);
 
   function toggleSort(key: string) {
     if (!onSortChange) return;

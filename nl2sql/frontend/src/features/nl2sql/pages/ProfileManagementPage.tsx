@@ -516,7 +516,7 @@ function ProfileList({
           tableClassName="w-full min-w-0 table-fixed"
           // 名前・カテゴリの 2 行セルが並ぶ一覧。横スクロールは出さず、縦だけ内部スクロールにする。
           // 高さは md 未満 5 行・md 以上 8 行の実測（#403。以前は手書きの 20rem / 30.5rem）。
-          className="max-w-full overflow-x-hidden"
+          className="overflow-x-hidden"
           scrollAriaLabel={t("profiles.list.scrollLabel")}
           scrollTestId="profile-management-list"
           stickyHeader

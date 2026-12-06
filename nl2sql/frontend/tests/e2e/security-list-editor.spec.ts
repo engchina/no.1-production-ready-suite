@@ -76,12 +76,12 @@ test.describe("ユーザー・ロール・権限管理の一覧 → 全幅のエ
     await expect(page.getByTestId("security-users-back")).toHaveCount(0);
     await expect(page.getByTestId("security-users-editor")).toHaveCount(0);
     await expect(grid.locator('tbody tr[data-selected="true"]')).toHaveCount(0);
-    // 表（のスクロール領域）は一覧の区画の全幅。
-    const [listBox, gridBox] = await Promise.all([
+    // 表（のスクロール領域の内幅）は一覧の区画の全幅。スクロールバーの溝は本文の右の余白へ出す（#6175）。
+    const [listBox, gridWidth] = await Promise.all([
       list.boundingBox(),
-      page.getByTestId("security-users-scroll-region").boundingBox(),
+      page.getByTestId("security-users-scroll-region").evaluate((element) => element.clientWidth),
     ]);
-    expect(Math.abs(listBox!.width - gridBox!.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(listBox!.width - gridWidth)).toBeLessThanOrEqual(1);
     // 行の名前は表示名、2 行目はログイン ID（ID の書体）。名前は ?user= のリンク（新しいタブで開ける）。
     await expect(userLink(page, "03")).toHaveAttribute("href", "?user=list-user-03");
     await expect(userLink(page, "01").locator("code")).toHaveText("list.user.01");

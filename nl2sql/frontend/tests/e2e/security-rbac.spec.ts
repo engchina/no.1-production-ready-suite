@@ -2671,11 +2671,12 @@ test("ユーザー管理は全幅の一覧 → 全幅のエディタで、作成
   const grid = page.getByTestId("security-users-grid");
   await expect(grid).toBeVisible();
   await expect(page.locator('[data-testid^="list-detail-"]')).toHaveCount(0);
-  const [usersListBox, usersGridBox] = await Promise.all([
+  // 表の線が届く幅 = スクロール領域の内幅（スクロールバーの溝は本文の右の余白へ出す。#6175）。
+  const [usersListBox, usersGridWidth] = await Promise.all([
     page.getByTestId("security-users-list").boundingBox(),
-    page.getByTestId("security-users-scroll-region").boundingBox(),
+    page.getByTestId("security-users-scroll-region").evaluate((element) => element.clientWidth),
   ]);
-  expect(Math.abs(usersListBox!.width - usersGridBox!.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(usersListBox!.width - usersGridWidth)).toBeLessThanOrEqual(1);
   await expect(grid.locator("tbody tr")).toHaveCount(2);
   const salesUserRow = grid.locator("tbody tr").filter({ hasText: "営業ユーザー" });
   const adminUserRow = grid.locator("tbody tr").filter({ hasText: "システム管理者" });
