@@ -5242,13 +5242,14 @@ test("履歴更新の失敗は warning に留め、成功した実行結果を�
 test("query workbench keeps schema detail errors inside the schema panel when schema list is populated", async ({ page }) => {
   await mockNl2SqlApi(page);
   const schemaEmptyError =
-    "Schema catalog が空です。Oracle schema を refresh するか、Data Tools から sample data を明示的に import してください。";
+    "スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。";
   await page.unroute("**/api/schema/objects/*/*");
   await page.route("**/api/schema/objects/*/*", (route) =>
     route.fulfill({
       status: 400,
       contentType: "application/json",
-      body: JSON.stringify({ detail: schemaEmptyError }),
+      // 実際の backend は、この文を必ず error_code つきで返す（画面は code で判定する。#6180）。
+      body: JSON.stringify({ detail: schemaEmptyError, error_code: "SCHEMA_CATALOG_EMPTY" }),
     })
   );
 
@@ -5258,7 +5259,7 @@ test("query workbench keeps schema detail errors inside the schema panel when sc
 
   const schemaDetailError = page.getByTestId("nl2sql-schema-detail-error");
   await expect(schemaDetailError).toContainText(schemaEmptyError);
-  await expect(page.getByText("Schema catalog が空です")).toHaveCount(1);
+  await expect(page.getByText("スキーマ未取得です。「スキーマを更新」")).toHaveCount(1);
   await expect(page.getByTestId("nl2sql-schema-reference")).toContainText("請求");
   await expectNoHorizontalScroll(page);
 });
@@ -5276,7 +5277,7 @@ test("Enterprise AI Direct job does not show schema-empty when schema reference 
   await expect(page.getByTestId("nl2sql-job-progress")).toContainText(
     "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES"
   );
-  await expect(page.getByText("Schema catalog が空です")).toHaveCount(0);
+  await expect(page.getByText("スキーマ未取得です。「スキーマを更新」")).toHaveCount(0);
   await expect(page.getByTestId("nl2sql-action-feedback-error")).toHaveCount(0);
   await expectNoHorizontalScroll(page);
 });
@@ -8467,7 +8468,7 @@ test("schema catalog が空のとき、ジョブ失敗からサンプルデー�
       elapsed_ms: 30,
       result: null,
       error_message:
-        "NL2SQL ジョブに失敗しました: Schema catalog が空です。Oracle schema を refresh するか、Data Tools から sample data を明示的に import してください。",
+        "NL2SQL ジョブに失敗しました: スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。",
       timing: null,
       steps: errorSteps,
     })
@@ -8551,7 +8552,7 @@ test("Workbench のサンプルデータ投入は executed=false を成功表示
       elapsed_ms: 30,
       result: null,
       error_message:
-        "NL2SQL ジョブに失敗しました: Schema catalog が空です。Oracle schema を refresh するか、Data Tools から sample data を明示的に import してください。",
+        "NL2SQL ジョブに失敗しました: スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。",
       timing: null,
       steps: [
         { stage: "prepare_context", status: "done", elapsed_ms: 10 },

@@ -102,6 +102,40 @@ def test_overflow_records_actual_returned_and_adopted_evidence(monkeypatch, enab
         assert call["input"] == call["output"] == {}
 
 
+def test_original_query_only_setting_stops_overflow_split(monkeypatch):
+    # 上の検索と同じ入力（元の質問が語数の上限を超える）で、設定だけを変える。呼び出し側が設定を読めていることを確かめる（#6178）。
+    question = "合成Aの合成手順と合成設定"
+    request = "対象は合成A。\n(1) 合成手順を教えてください。\n(2) 合成設定を教えてください。"
+    calls = []
+
+    def search(text, *args, **kwargs):
+        calls.append(text)
+        return context(parent("old", "合成本文"))
+
+    monkeypatch.setattr(
+        a,
+        "tokenize_text_search_query_with_trace",
+        lambda text, **kwargs: TextSearchTokenizationResult(
+            tokens=("合成",), oracle_text_query="{合成}", truncated_count=int(text == request)
+        ),
+    )
+    recorder = Recorder()
+    result = run(
+        monkeypatch,
+        recorder,
+        question=question,
+        request=request,
+        search=search,
+        settings=replace(_rerank_ready_settings(), extra_retrieval_max_queries=1, original_query_only=True),
+    )
+    assert len(calls) == 1
+    call = recorder.stage("検索上限の要求別補完")
+    assert call["input"]["原質問のみ"] is True
+    assert call["output"]["検索結果"]["skipped"] == "original_query_only"
+    step = next(item for item in result.execution_steps if item["name"] == "検索上限の要求別補完")
+    assert step["status"] == "skipped"
+
+
 def test_no_overflow_has_real_skip_and_retains_context(monkeypatch):
     recorder = Recorder()
     result = run(monkeypatch, recorder)

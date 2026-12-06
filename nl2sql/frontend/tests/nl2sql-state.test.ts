@@ -369,19 +369,12 @@ test("cleanup from an idle page or an older job preserves another job snapshot",
   }
 });
 
-test("schema-empty error is detected by error_code first, message fragment as fallback", () => {
-  // code がある場合は code のみで判定する(文言変更に影響されない)。
-  assert.equal(
-    isSchemaEmptyError({ message: "別の文言", code: "SCHEMA_CATALOG_EMPTY" }),
-    true
-  );
-  assert.equal(
-    isSchemaEmptyError({ message: "Schema catalog が空です。", code: "OTHER_CODE" }),
-    false
-  );
-  // 移行期フォールバック: code が無い応答は従来の文言一致で判定する。
-  assert.equal(isSchemaEmptyError({ message: "Schema catalog が空です。refresh してください。" }), true);
-  assert.equal(isSchemaEmptyError({ message: "権限がありません。" }), false);
+test("schema-empty error is detected by error_code only", () => {
+  // code だけで判定する(文言変更に影響されない。#6180)。
+  assert.equal(isSchemaEmptyError({ code: "SCHEMA_CATALOG_EMPTY" }), true);
+  assert.equal(isSchemaEmptyError({ code: "OTHER_CODE" }), false);
+  // code が無い応答は schema 未整備とは扱わない。
+  assert.equal(isSchemaEmptyError({}), false);
 });
 
 test("active job snapshot within TTL is restored", () => {

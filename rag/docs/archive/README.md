@@ -11,13 +11,20 @@
 | [answer-evaluation-comparison.md](./answer-evaluation-comparison.md) | 正確性の評価の判定の形（rubric 28 の時点） | 今の判定の形（rubric 47）は evaluation-observability-guardrails.md にある | 2026-12-06 |
 | [answer-prompt-pipeline-review.md](./answer-prompt-pipeline-review.md) | 回答プロンプト画面の段の表示順と、変更履歴との 1 回の照合の結果 | 段の数と名前が今の定義（`app/rag/answer_prompts.py` の `PROMPT_STAGES`）と違う | 2026-12-06 |
 | [retrieval-threshold-validation.md](./retrieval-threshold-validation.md) | 類似度と rerank の関連度の下限を合成データで比べた検証（#4017・#4019） | 採用値が今の既定と違う。原生方式での下限の適用は weighted-rrf.md へ移した | 2026-12-06 |
+| [retrieval-candidate-cap-comparison-4114.md](./retrieval-candidate-cap-comparison-4114.md) | rerank の前の基本候補の上限の比較と、最低点の下の原文の回復の案の比較（#4114） | 当時の既定での 1 回の記録で、基本候補の上限と多様化は #5443 で削除済み。今の段ごとの予算は retrieval-budget-evaluation.md にある | 2026-12-07 |
+| [text-matching-inventory-2026-10.md](./text-matching-inventory-2026-10.md) | rag_engine.matching の導入時の全製品の照合の棚卸しと、合成入力での 1 回の測定（2026-10） | ルールをラベルで照合する経路と測定の module は今のコードに無い。今の契約と利用者は text-matching.md にある | 2026-12-07 |
+| [vector-recall-measurement-2592.md](./vector-recall-measurement-2592.md) | 絞り込みを含む実検索 SQL の再現率と実行計画の 1 回の測定の結果（#2592） | 小さい検証環境での 1 回の値。測り方と、測定で決めた今の検索の条件は oracle-hnsw-vector-index.md にある | 2026-12-07 |
 
 ## 改修・移行の記録
 
 | 文書 | 何の記録か | 保管の理由 | 保管した日 |
 |---|---|---|---|
 | [business-support-implementation.md](./business-support-implementation.md) | 業務支援の改修（#1218 / #1254）の要求ごとの実装の対応表と 2026-10 の判断 | 2026-10 時点の状態で、今のコードに無い関数・検査を含む。回答の経路の記録は reference-answer-flow.md へ移した | 2026-12-06 |
+| [knowledge-base-management-initial-plan.md](./knowledge-base-management-initial-plan.md) | ナレッジベース管理を導入したとき（2026-06）の設計案・DDL 案・画面案・段階の実装計画・受け入れ基準 | 導入は終わった。KB ごとの構築設定・tab の詳細・KB binding など今の実装に無い案を含む。今の仕様は knowledge-base-management.md | 2026-12-07 |
+| [language-resources-migration-plan.md](./language-resources-migration-plan.md) | 言語の書き方をコードから言語資源へ移す段ごとの計画（「移す順序」の表） | 計画は終わった。後で消した節を含む。今の節の一覧は language-resources.md | 2026-12-07 |
 | [oracle-variant-backfill-runbook.md](./oracle-variant-backfill-runbook.md) | V3 の chunk_set・抽出・layer の migration と回填を検証する手順（2026-06） | 対象の表 `rag_kb_chunk_set_bindings` は migration で削除済み。今の runbook は `app.rag.variant_backfill_cli` が出す | 2026-12-06 |
+| [rag-engine-removed-features.md](./rag-engine-removed-features.md) | rag-engine.md にあった削除の経緯の節（標準の回答フローの設定・#593 の取り込み・旧の分割方式・移植元との差分・外部 DomainProfile・削除した並びと切りの規則） | 削除した機能の経緯で、今の仕様ではない。今も正しい記述は rag-engine.md に残した | 2026-12-07 |
+| [reference-rag-projects-implementation-notes-2026-06.md](./reference-rag-projects-implementation-notes-2026-06.md) | 参考プロジェクトに対する 2026-06 の時点の実装差分の一覧と未完了の点検、KB ごとの構築設定の表示の判断 | その後に削除した解析の adapter・backend の中の解析・補正検索・KB ごとの構築設定を含む。今の対応は reference-rag-projects.md の §1.1・§4.2 | 2026-12-07 |
 
 ## 採らなかった・形を変えて実装した設計の案
 

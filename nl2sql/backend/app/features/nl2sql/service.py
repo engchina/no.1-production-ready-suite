@@ -1223,9 +1223,12 @@ _SYNTHETIC_DATA_UNSUPPORTED_DATA_TYPES = {
     "VECTOR",
     "XMLTYPE",
 }
+# 画面の名前と操作は今のサイドナビ・ボタンの文言に合わせる（#6180。frontend の i18n の
+# `nl2sql.schema.refresh`・`nav.section.prepare`・`nav.sampleData`）。
+# 画面は文ではなく code で判定する。
 _SCHEMA_EMPTY_MESSAGE = (
-    "Schema catalog が空です。Oracle schema を refresh するか、"
-    "Data Tools から sample data を明示的に import してください。"
+    "スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、"
+    "データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。"
 )
 SCHEMA_CATALOG_EMPTY_ERROR_CODE = "SCHEMA_CATALOG_EMPTY"
 JOB_CANCELLED_ERROR_CODE = "JOB_CANCELLED"
@@ -11934,8 +11937,8 @@ class Nl2SqlService:
             history_ids=[],
             profile_ids=[],
             message=(
-                "固定 demo 学習データは投入しません。Data Tools の sample data を"
-                "明示 import してください。"
+                "固定の demo 学習データは投入しません。データ準備 › サンプルデータ管理 で"
+                "サンプルデータを取り込んでください。"
             ),
         )
 

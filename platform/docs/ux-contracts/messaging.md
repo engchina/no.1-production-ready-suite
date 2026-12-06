@@ -1,10 +1,10 @@
 ---
 title: "ユーザーへのメッセージの提示（Messaging）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-12-03
+updated: 2026-12-07
 ---
 
 # ユーザーへのメッセージの提示（Messaging）
@@ -450,9 +450,11 @@ if (!query.data?.length) return <EmptyState title={…} hint={…} />;          
 
 ---
 
-## 7. 既存コードの移行の方向
+## 7. 手書きしない出し方と、代わりに使うチャネル
 
-| 今の実装 | 移行先 |
+既存の画面の移行は、手書きの `role="alert"` の 5 か所（RAG 4・Agent 1。#6183）を除いて終わっている（2026-12-07 に確認: `window.confirm` は 3 製品の `frontend/src` と `platform/packages` に無く、`console.error` を呼ぶのは共通の診断ログ `platform/packages/ui/src/lib/diagnostic-log.ts` だけ）。新しいコードでは左の形を書かず、右のチャネルを使う。
+
+| 書かない形 | 使うチャネル |
 |---|---|
 | 手書きの `role="alert"` のインラインエラー | `FormStatus` / `FieldError` / `Banner` に振り分ける |
 | 画面ごとの tone 付きの手書きの箱 | 共通 `<Banner>` |
@@ -584,7 +586,7 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
 #### 10.3.1 API の失敗（応答が届かなかった失敗を含む。#900 / #906）
 
 - 画面は `error.message` を直接出さない。API の失敗は `packages/ui` の部品と関数で出す。
-  - 処理・操作の失敗の面（Banner）: `ApiErrorBanner`（要約・次の操作・開いた「詳細」）。領域の読み取りの失敗は下の `ApiErrorState` で出す（移行の記録は §10.5）。
+  - 処理・操作の失敗の面（Banner）: `ApiErrorBanner`（要約・次の操作・開いた「詳細」）。領域の読み取りの失敗は下の `ApiErrorState` で出す（部品の割り当ては §10.5）。
   - 領域の取得の失敗（§3.6）: `ApiErrorState`（`ErrorState` に閉じた「詳細」を足したもの。再試行付き。再試行の間は `retrying` でボタンを `loading` にする）。画面全体の失敗は `layout="page"`。
   - 1 つの文しか出せない所（Toast・`FormStatus`・`SaveErrorBanner`）: `apiErrorMessage(error, 既定の文)`。
   - 要約・次の操作・詳細を自分で並べる所: `presentApiError(error, 既定の文)`。
@@ -598,11 +600,11 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
 - 結果は次の実行まで、または**関係する入力を変えるまで**残す（入力を変えたら、その入力の結果を消す）。数秒で自動的に消さない（読み終える前に消えるため）。
 - 失敗は利用者が直して再実行するまで残す。
 
-### 10.5 移行
+### 10.5 適用（移行は終わっている）
 
-既存の画面の棚卸しと残りの移行は #705 に一覧を残し、画面を触るときに直す。新しい画面・部品は最初からこの節に従う。
+既存の画面の棚卸し（#705）で見つかった 15 件の移行は終わっている（#726・#728・#729・#731）。新しい画面・部品は最初からこの節に従う。
 
-読み取りの失敗を `ApiErrorBanner`（「詳細」は開く）や「詳細」の無い `ErrorState` で出していた箇所は、読み取りの失敗の部品（「詳細」は閉じる）へ移した: チャットの対象の一覧（#5929）、3 製品のチャットの会話の履歴の一覧（`ChatHistoryList`）と会話の内容（NL2SQL の DB 管理チャットを含む）・Agent の業務 Agent の画面のスキルの一覧は `ApiErrorState`、NL2SQL の実行履歴の一覧と詳細・Agent の自動実行の一覧は `DataLoadFailureState`（前の内容があれば残して `StaleDataNotice`。§3.6.1）（#5937）。`ApiErrorBanner` は処理・操作の失敗（送信・停止・実行・検査・ダウンロードなど）にだけ使う。
+読み取りの失敗は、読み取りの失敗の部品（「詳細」は閉じる）で出す（`ApiErrorBanner`（「詳細」は開く）や「詳細」の無い `ErrorState` から移した）: チャットの対象の一覧（#5929）、3 製品のチャットの会話の履歴の一覧（`ChatHistoryList`）と会話の内容（NL2SQL の DB 管理チャットを含む）・Agent の業務 Agent の画面のスキルの一覧は `ApiErrorState`、NL2SQL の実行履歴の一覧と詳細・Agent の自動実行の一覧は `DataLoadFailureState`（前の内容があれば残して `StaleDataNotice`。§3.6.1）（#5937）。`ApiErrorBanner` は処理・操作の失敗（送信・停止・実行・検査・ダウンロードなど）にだけ使う。
 
 ---
 

@@ -1,10 +1,10 @@
 ---
 title: "Agent の主要ディレクトリ"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: agent
 created: 2026-10-18
-updated: 2026-10-26
+updated: 2026-12-07
 ---
 
 # Agent の主要ディレクトリ
@@ -30,5 +30,5 @@ frontend/src/
   pages/<領域>/<画面>.tsx    agents / runs / approvals / audit / skills / settings など
   pages/shared/             2 画面以上で使う小さな部品・helper
   lib/api.ts, lib/i18n.ts, lib/routes.ts
-docs/agent-control-plane-design.md
+docs/agent-control-plane-design.md        設計の全体（§4 は agent-mcp-design.md、§5 は agent-persistence-design.md、§6 は agent-chat-answer-flow.md）
 ```

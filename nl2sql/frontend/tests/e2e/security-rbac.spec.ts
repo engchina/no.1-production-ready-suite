@@ -1663,7 +1663,7 @@ test("SQL 生成だけのユーザーは空 schema 失敗時にサンプルデ�
       elapsed_ms: 30,
       result: null,
       error_message:
-        "NL2SQL ジョブに失敗しました: Schema catalog が空です。Oracle schema を refresh するか、Data Tools から sample data を明示的に import してください。",
+        "NL2SQL ジョブに失敗しました: スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。",
       timing: null,
       steps: [
         { stage: "prepare_context", status: "done", elapsed_ms: 10 },
