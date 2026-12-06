@@ -1,0 +1,700 @@
+/**
+ * 日本語文言: `settings.*`（#6140）。
+ * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
+ */
+export const settingsJa = {
+  "settings.preview.copy.copied": "コピーしました",
+  "settings.preview.copy.failed": "コピーできませんでした",
+  "settings.traceRecording.subtitle": "軌跡に入力・結果の本文を残すかを3製品で共通に設定します。",
+  "settings.entityIndex.subtitle": "文書中の対象を名称・ID・別名で識別し、根拠と結び付ける索引を作るかを選びます。",
+  "settings.entityIndex.title": "実体・別名索引の構築",
+  "settings.entityIndex.description": "実体とは、名称・ID・別名で識別する文書中の対象です。表の行や本文の定義から、同じ対象の名称・ID・別名と、根拠となる文書の断片との関連を記録します。Embedding（ベクトル化）とは別の処理で、AI は使いません。検索で利用するかは、検索方法の「実体・別名による検索拡張」で設定します（全体の設定）。",
+  "settings.entityIndex.enabled": "実体・別名索引を構築する",
+  "settings.entityIndex.hint": "既定は有効です。文書レシピで個別に上書きできます。変更は次回の索引構築から適用され、既存の文書へ反映するには索引から再処理します。",
+  "settings.entityIndex.off.description": "実体の名称・ID・別名と、根拠となる文書の断片を結ぶ索引を構築しません。",
+  "settings.entityIndex.on.description": "表の行や本文の定義から、実体の名称・ID・別名と根拠の関連を記録します。AI は使いません。",
+  "settings.entityIndex.saved": "実体・別名索引の設定を保存しました。",
+  "settings.entityIndex.error": "実体・別名索引の設定を取得・保存できませんでした。",
+  "settings.entityIndex.actions": "実体・別名索引の設定の操作",
+  "settings.entityIndex.profile": "取込のときに作るか",
+  "settings.entityIndex.defaultTag": "既定",
+  "settings.entityIndex.profile.off": "構築しない",
+  "settings.entityIndex.profile.on": "構築する",
+  "settings.entityIndex.actions.save": "保存",
+  "settings.entityIndex.actions.reset": "変更を破棄",
+  "settings.entityIndex.actions.unsaved": "未保存の変更があります。",
+
+  "settings.common.currentConfig": "現在の設定",
+
+  "settings.oci.subtitle": "OCI API キー認証情報を設定します。",
+  "settings.parserAdapters.subtitle":
+    "文書解析に使う方式を選び、必要な解析エンジンの現在状態を確認します。",
+  "settings.parserAdapters.overview.title": "文書解析の現在の設定",
+  "settings.parserAdapters.overview.description":
+    "文書解析に使うエンジンを選び、現在の可用性を確認します。対象形式に合うエンジンを選びます。稼働中の表示は、個々のファイルの解析成功を保証するものではありません。保存したエンジンは、文書のレシピで上書きしていない文書に、次の取込と再処理から使います。取込済みの文書は、文書の詳細で再処理するまで今の解析結果のまま検索されます。",
+  "settings.parserAdapters.backend": "使用エンジン",
+  "settings.parserAdapters.backend.local": "Local(廃止)",
+  "settings.parserAdapters.backend.local.description": "旧 in-process 解析。既定の Docling へ正規化",
+  "settings.parserAdapters.backend.docling.description": "既定の解析エンジン。PDF と画像を解析",
+  "settings.parserAdapters.backend.unstructured.description": "テキスト・HTML・Office・メールなども受ける汎用の解析。選んだ場合だけ使用",
+  "settings.parserAdapters.backend.dots_ocr.description": "外部 Dots.OCR API による PDF・画像の文字の読み取りを予定",
+  "settings.parserAdapters.backend.oci_document_understanding": "OCI Document Understanding",
+  "settings.parserAdapters.backend.oci_document_understanding.description":
+    "OCI Document Understanding による OCR・表抽出を予定（未実装）",
+  "settings.parserAdapters.capabilities": "対応形式",
+  "settings.parserAdapters.legacyBackendNotice":
+    "旧『local』設定です。未選択時は既定の Docling で解析します(内蔵フォールバックは廃止)。下から解析方式を選ぶと上書きされます。",
+  "settings.parserAdapters.serviceBackend.unconfigured": "未設定",
+  "settings.parserAdapters.roadmap.badge": "準備中（ロードマップ）",
+  "settings.parserAdapters.roadmap.reason": "準備中（ロードマップ）のため、まだ選べません。",
+  "settings.parserAdapters.backend.structured_records_jsonl": "構造化レコード JSONL",
+  "settings.parserAdapters.backend.structured_records_jsonl.description":
+    "ファイル準備の CSV→JSONL・Excel→JSONL・Word→JSONL が作る構造化レコードの JSONL を、記録の単位で解析。一般の JSONL ではなく、この構造化レコード形式が対象。解析後の分割は「文書分割」の設定で決まります",
+  "settings.parserAdapters.backend.xml_tree_json": "XML ツリー JSON",
+  "settings.parserAdapters.backend.xml_tree_json.description":
+    "XML の要素の木（tag / attr / children）を JSON にした文書を、要素の階層のまま解析。選んだ場合だけ使用",
+  "settings.parserAdapters.connection.settings": "設定",
+  "settings.parserAdapters.connection.settingsLabel": "{backend} の設定",
+  "settings.parserAdapters.connection.actionsLabel": "{backend} の接続設定の操作",
+  "settings.parserAdapters.connection.discardDescription":
+    "保存されていない変更があります。閉じると編集内容は破棄されます。",
+  "settings.parserAdapters.connection.discardConfirm": "破棄して閉じる",
+  "settings.parserAdapters.connection.description":
+    "接続先とモデルを保存してから接続を確認します。API key は再表示されず、空欄のまま保存すると現在値を保持します。",
+  "settings.parserAdapters.connection.endpoint": "Endpoint",
+  "settings.parserAdapters.connection.model": "Model",
+  "settings.parserAdapters.connection.apiKey": "API key",
+  "settings.parserAdapters.connection.apiKeyRetained": "設定済み（空欄なら保持）",
+  "settings.parserAdapters.connection.clearApiKey": "保存済み API key を削除",
+  "settings.parserAdapters.connection.configured": "設定済み",
+  "settings.parserAdapters.connection.test": "接続を確認",
+  "settings.parserAdapters.connection.testing": "{backend} への接続を確認しています",
+  "settings.parserAdapters.connection.saveBeforeTest":
+    "接続確認には保存済み設定を使います。先に変更を保存してください。",
+  "settings.parserAdapters.connection.testFailed": "接続を確認できませんでした。",
+  "settings.parserAdapters.connection.invalidEndpoint":
+    "http または https の Endpoint を入力してください。認証情報、query、fragment は URL に含められません。",
+  "settings.parserAdapters.connection.modelRequired": "Model を入力してください。",
+  "settings.parserAdapters.connection.status.available": "接続できました。",
+  "settings.parserAdapters.connection.status.unconfigured": "接続設定が未完了です。",
+  "settings.parserAdapters.connection.status.unreachable":
+    "接続先へ到達できません。Endpoint、ネットワーク、認証を確認してください。",
+  "settings.parserAdapters.connection.status.model_missing":
+    "設定した Model が接続先にありません。Model 名を確認してください。",
+  "settings.parserAdapters.connection.status.invalid_response":
+    "接続先の応答形式を確認できませんでした。対応プロトコルを確認してください。",
+  "settings.parserAdapters.effectiveOrder": "実行順",
+  "settings.parserAdapters.noEffectiveOrder": "外部解析方式なし",
+  "settings.parserAdapters.source": "設定元",
+  "settings.parserAdapters.loadError": "文書解析の設定を取得できませんでした。",
+  "settings.parserAdapters.saveError": "文書解析の設定を保存できませんでした。",
+  "settings.parserAdapters.actions.label": "文書解析の設定の操作",
+  "settings.parserAdapters.actions.save": "保存",
+  "settings.parserAdapters.actions.reset": "変更を破棄",
+  "settings.parserAdapters.actions.saved": "文書解析の設定を保存しました。",
+  "settings.parserAdapters.actions.unsaved": "未保存の変更があります。",
+  "settings.parserAdapters.postParse.title": "解析後の処理",
+  "settings.parserAdapters.postParse.description":
+    "文書解析の後に、次の順で処理します。ここで選ぶのは全体の既定です。文書のレシピで上書きできます。取込時の処理の変更は次の取込から、章節の抽出規則の変更は次に章節を表示するときから使います。",
+  "settings.parserAdapters.postParse.step": "{index}. {name}",
+  "settings.parserAdapters.postParse.vision.concurrency": "同時に説明する図・表の数",
+  "settings.parserAdapters.postParse.vision.concurrencyHint":
+    "{min}〜{max}。API の制限（429）を受けると自動で減らし、成功が続くとこの数まで戻します。同じページの図・表は順番に説明します。",
+  "settings.parserAdapters.postParse.vision.concurrencyError": "{min} から {max} までの整数を入力してください。",
+  "settings.parserAdapters.postParse.vision.hint":
+    "解析エンジンに関係なく、解析の後に図や画像を含む表を既定の画像対応モデルで説明し、検索できる本文にします。画像 1 枚ごとに画像対応モデルの呼び出しと時間がかかります。",
+  "settings.parserAdapters.postParse.vision.model": "既定の画像対応モデルは、モデル設定で選びます。",
+  "settings.parserAdapters.postParse.vision.openModel": "モデル設定を開く",
+  "settings.parserAdapters.postParse.vision.prompt": "図・画像の読み取りプロンプト",
+  "settings.parserAdapters.postParse.headingLevels.hint":
+    "Docling の解析結果のうち、PDF のしおりの階層を使えず、番号から階層を決められない見出しの割合と見出し数が設定の条件を満たす文書が対象です。見出しの文字列だけ（長さの上限あり）を OCI Enterprise AI にまとめて送り、章・節の深さを推定して章節の木と検索用の分割に反映します。通常は対象の文書ごとに 1 回呼び出しますが、一時的な通信障害や流量制限などで再試行する場合があります。応答が使えないときや呼び出しに失敗したときは、今の階層のまま取り込みます。",
+  "settings.parserAdapters.postParse.fieldExtraction.hint":
+    "解析した本文全体から、下で定義した項目（標準は文書の種類・文書タイトル・発行日・作成日・発行元・作成部署）を OCI Enterprise AI で抽出し、検索の絞り込みに使える項目にします。長い本文は分けて送り、部分ごとにモデルを呼び出します。本文が長いほど入力トークンの総量と処理時間が増えます。",
+  "settings.parserAdapters.postParse.fieldExtraction.definitions": "抽出する項目の定義",
+  "settings.parserAdapters.postParse.fieldExtraction.count": "{count} 件",
+  "settings.parserAdapters.postParse.fieldExtraction.standard": "標準の項目",
+  "settings.parserAdapters.postParse.fieldExtraction.empty":
+    "項目の定義が 0 件で保存されているため、ナレッジベースで項目を定義していない文書からは何も抽出しません。下の項目の定義で項目を追加するか、「標準の項目に戻す」を使ってください。",
+  "settings.parserAdapters.postParse.navigationSummary.hint":
+    "「章節の抽出規則」で作る章節ごとに、要約を OCI Enterprise AI で作り、検索にも使います。章節ごとにモデルを呼び出します。無効でも章節ナビゲーションは作られ、「章節の抽出規則」は独立して適用されます。",
+  "settings.parserAdapters.postParse.navigationSummary.limit": "1 文書の 1 回の取込で、先頭から要約対象の章節を処理し、正常に処理した章節が最大 {count} 件になると止めます。上限を超えた章節もナビゲーションには残ります。失敗や再試行があるため、モデルの呼び出し回数の上限ではありません。",
+  "settings.parserAdapters.postParse.documentSummary.label": "文書の要約",
+  "settings.parserAdapters.postParse.documentSummary.hint":
+    "分割・埋め込み・索引まで終えて検索に出した後に、文書全体の要約を OCI Enterprise AI で作ります。モデルの呼び出しは 1 文書につき 1 回です。要約は文書の詳細に出し、「何の文書か」のような文書全体を問う質問の検索にも使います。失敗しても取込は失敗にせず、文書の詳細から作り直せます。全体の設定だけで、文書のレシピでは上書きしません。",
+  "settings.parserAdapters.postParse.actionsLabel": "解析後の処理の操作",
+  "settings.parserAdapters.postParse.save": "解析後の処理を保存",
+  "settings.parserAdapters.postParse.saved": "解析後の処理を保存しました。",
+  "settings.parserAdapters.postParse.saveError": "解析後の処理を保存できませんでした。",
+  "settings.extractionFields.description":
+    "項目抽出で取り出す項目の全体の既定です。項目名と説明はモデルへの指示に、項目名は抽出結果の名前に使います。ナレッジベースで項目を定義していない文書に、次の取込から使います。",
+  "settings.extractionFields.usingStandard":
+    "標準の項目を使っています（まだ保存していません）。編集して保存すると、保存した項目を使います。",
+  "settings.extractionFields.resetStandard": "標準の項目に戻す",
+  "settings.extractionFields.resetStandard.pending":
+    "標準の項目を入れました。「保存」で保存した定義を消し、標準の項目を使います。",
+  "settings.extractionFields.name": "項目名",
+  "settings.extractionFields.fieldDescription": "説明",
+  "settings.extractionFields.valueType": "値の型",
+  "settings.extractionFields.valueType.string": "文字列",
+  "settings.extractionFields.valueType.number": "数値",
+  "settings.extractionFields.valueType.date": "日付",
+  "settings.extractionFields.valueType.bool": "真偽値",
+  "settings.extractionFields.rowLabel": "項目 {index}",
+  "settings.extractionFields.add": "項目を追加",
+  "settings.extractionFields.remove": "項目 {index} を削除",
+  "settings.extractionFields.none": "項目はまだありません。「項目を追加」から定義します。",
+  "settings.extractionFields.limit": "項目は {max} 件まで定義できます。",
+  "settings.extractionFields.save": "項目の定義を保存",
+  "settings.extractionFields.discard": "変更を破棄",
+  "settings.extractionFields.actionsLabel": "項目の定義の操作",
+  "settings.extractionFields.saved": "項目の定義を保存しました。",
+  "settings.extractionFields.saveError": "項目の定義を保存できませんでした。",
+  "settings.extractionFields.loading": "項目の定義を読み込んでいます",
+  "settings.extractionFields.loadError": "項目の定義を取得できませんでした。",
+  "settings.extractionFields.error.nameRequired": "項目名を入力してください。",
+  "settings.extractionFields.error.nameDuplicate": "同じ項目名がほかの行にあります。",
+  "settings.languagePack.subtitle": "文書と質問を読むときの言語の書き方（数・単位・記号・助詞・参照の書き方）です。既定値は組み込みの値で、変えた項目だけを保存します。",
+  "settings.fileTypeDefaults.subtitle":
+    "PDF・Excel などの文書の種類ごとに、ファイル準備・解析エンジン・分割方式の既定を選びます。文書のレシピの次、全体の既定の前に効きます。",
+  "settings.fileTypeDefaults.tableLabel": "形式別の既定",
+  "settings.fileTypeDefaults.column.fileType": "形式",
+  "settings.fileTypeDefaults.column.preprocess": "ファイル準備",
+  "settings.fileTypeDefaults.column.parser": "解析エンジン",
+  "settings.fileTypeDefaults.column.chunking": "分割方式",
+  "settings.fileTypeDefaults.inherit": "全体の既定に従う",
+  "settings.fileTypeDefaults.summary": "全体の既定: ファイル準備「{preprocess}」・解析エンジン「{parser}」・分割方式「{chunking}」。一覧に無い形式は全体の既定に従います。分割のサイズなどのパラメータはどの種類も全体の既定に従います。「既定に戻す」を押すと製品の既定値が入り、「保存」で確定します。",
+  "settings.fileTypeDefaults.reprocessNote": "保存しても取り込み済みの文書は変わりません。文書の処理レシピに再処理の案内が出たら、再処理すると反映されます。",
+  "settings.fileTypeDefaults.type.pdf": "PDF",
+  "settings.fileTypeDefaults.type.word": "Word",
+  "settings.fileTypeDefaults.type.powerpoint": "PowerPoint",
+  "settings.fileTypeDefaults.type.excel": "Excel",
+  "settings.fileTypeDefaults.type.csv": "CSV",
+  "settings.fileTypeDefaults.type.text": "テキスト（.txt）",
+  "settings.fileTypeDefaults.type.markdown": "Markdown",
+  "settings.fileTypeDefaults.type.json": "JSON",
+  "settings.fileTypeDefaults.type.html": "HTML",
+  "settings.fileTypeDefaults.type.image": "画像",
+  "settings.fileTypeDefaults.actions.label": "形式別の既定の操作",
+  "settings.fileTypeDefaults.actions.save": "保存",
+  "settings.fileTypeDefaults.actions.reset": "変更を破棄",
+  "settings.fileTypeDefaults.actions.restoreDefaults": "既定に戻す",
+  "settings.fileTypeDefaults.actions.saved": "形式別の既定を保存しました。",
+  "settings.fileTypeDefaults.actions.unsaved": "未保存の変更があります。",
+  "settings.fileTypeDefaults.loading": "形式別の既定を読み込んでいます",
+  "settings.fileTypeDefaults.loadError": "形式別の既定を取得できませんでした。",
+  "settings.fileTypeDefaults.saveError": "形式別の既定を保存できませんでした。",
+  "settings.chunking.subtitle":
+    "文書を検索しやすい単位へ分ける方式と分割サイズを設定します。",
+  "settings.chunking.overview.title": "文書分割方式",
+  "settings.chunking.overview.description":
+    "文書を検索の単位（chunk）に分ける方式を選びます。保存した方式とパラメータは、文書のレシピで上書きしていない文書に、次の取込と再処理から使います。取込済みの文書の chunk は、文書の詳細で再処理するまで変わりません。",
+  "settings.chunking.strategy": "分割方式",
+  "settings.chunking.recommendedFor": "推奨用途",
+  "settings.chunking.source": "設定元",
+  "settings.chunking.strategy.structure_aware": "構造認識",
+  "settings.chunking.strategy.structure_aware.description":
+    "element / section / table を認識して分割",
+  "settings.chunking.strategy.recursive_character": "再帰文字分割",
+  "settings.chunking.strategy.recursive_character.description":
+    "章節→文→文字の順に固定長で分割(LangChain 風)",
+  "settings.chunking.strategy.small_to_big": "親子階層（small-to-big）",
+  "settings.chunking.strategy.small_to_big.description":
+    "解析の結果の構造（見出し・節・頁・表）を保ったまま子を切り出して索引し、親の節を回答文脈に使う（どの文書解析の結果でも使えます。既定）",
+  "settings.chunking.strategy.markdown_heading": "見出し単位",
+  "settings.chunking.strategy.markdown_heading.description":
+    "見出しを境界にまとめ、長大な章節だけ見出し内で再分割",
+  "settings.chunking.strategy.page_level": "ページ単位",
+  "settings.chunking.strategy.page_level.description":
+    "ページを境界にまとめ、長大なページだけページ内で再分割",
+  "settings.chunking.strategy.fixed_size": "固定長",
+  "settings.chunking.strategy.fixed_size.description":
+    "章節・文境界を無視し chunk サイズで機械的に固定長分割(RAGFlow General 風)",
+  "settings.chunking.strategy.fixed_delimiter": "固定分割符",
+  "settings.chunking.strategy.fixed_delimiter.description":
+    "指定した分割符を優先度順に試して分割",
+  "settings.chunking.params.title": "戦略別パラメータ",
+  "settings.chunking.params.description":
+    "選択中の分割方式で使うパラメータだけを設定します。",
+  "settings.chunking.params.smallToBigDescription":
+    "親子階層（small-to-big）で使う子 chunk と親 chunk の大きさを設定します。親は節（見出しの区切り）をまたぎません。",
+  "settings.chunking.params.chunkChildTargetChars": "子チャンク目標文字数",
+  "settings.chunking.params.chunkChildTargetCharsHint":
+    "検索に使う子の大きさ（300〜1,600、既定 1,000）。超える本文は文末で分けます。",
+  "settings.chunking.params.chunkTableChildTargetChars": "表の子チャンク目標文字数",
+  "settings.chunking.params.chunkTableChildTargetCharsHint":
+    "この文字数を超える表だけ行グループに分け、列見出しを繰り返し付けます（300〜8,000、既定 3,000）。",
+  "settings.chunking.params.chunkParentTargetChars": "親チャンク目標文字数",
+  "settings.chunking.params.chunkParentTargetCharsHint":
+    "回答文脈に使う親の大きさ（1,200〜10,000、既定 6,000）。",
+  "settings.chunking.params.chunkParentMaxPages": "親チャンク最大ページ数",
+  "settings.chunking.params.chunkParentMaxPagesHint":
+    "1 つの親がまたげるページ数（1〜5、既定 3）。",
+  "settings.chunking.params.chunkParentMaxChildren": "親チャンク最大 child 数",
+  "settings.chunking.params.chunkParentMaxChildrenHint":
+    "1 つの親に入れる子の数（3〜20、既定 12）。",
+  "settings.chunking.params.fixedSizeDescription":
+    "固定長戦略で使う chunk サイズと overlap を設定します。",
+  "settings.chunking.params.delimiterDescription":
+    "固定分割符戦略で使う分割符と chunk サイズを設定します。",
+  "settings.chunking.params.active": "有効パラメータ",
+  "settings.chunking.params.delimiter": "分割符",
+  "settings.chunking.params.delimiterPlaceholder": "分割符を選ぶか入力",
+  "settings.chunking.params.delimiterCreate": "「{value}」を分割符に追加",
+  "settings.chunking.params.delimiterCount": "{count} 個",
+  "settings.chunking.delimiter.recordBoundary": "記録の境界 (<<<JSONL_RECORD_BOUNDARY>>>)",
+  "settings.chunking.delimiter.blankLine": "空行 (\\n\\n)",
+  "settings.chunking.delimiter.newline": "改行 (\\n)",
+  "settings.chunking.delimiter.period": "句点 (。)",
+  "settings.chunking.delimiter.exclamation": "感嘆符 (！)",
+  "settings.chunking.delimiter.question": "疑問符 (？)",
+  "settings.chunking.delimiter.englishPeriod": "英語のピリオド (. )",
+  "settings.chunking.delimiter.englishExclamation": "英語の感嘆符 (! )",
+  "settings.chunking.delimiter.englishQuestion": "英語の疑問符 (? )",
+  "settings.chunking.delimiter.fullwidthSemicolon": "全角セミコロン (；)",
+  "settings.chunking.delimiter.semicolon": "半角セミコロン (;)",
+  "settings.chunking.params.delimiterHint":
+    "分割するときに使う文字や文字列です。既定は記録の境界だけです。複数選ぶと上のものから順に試し、chunk サイズを超えた部分だけ次の分割符で切り直します。一覧に無い文字列も入力して追加でき、\\n, \\t, \\\\ の escape 表現を使用できます。",
+  "settings.chunking.params.chunkSize": "chunk サイズ(文字)",
+  "settings.chunking.params.overlap": "overlap(文字)",
+  "settings.chunking.params.headingSplitLimit": "見出し内の再分割上限(文字)",
+  "settings.chunking.params.pageSplitLimit": "ページ内の再分割上限(文字)",
+  "settings.chunking.params.semanticOverlap": "再分割時の重複文字数",
+  "settings.chunking.params.semanticDetails": "長大な単位の再分割(詳細設定)",
+  "settings.chunking.params.headingDescription":
+    "見出しを第一境界として 1 chunk に保ち、上限を超えた章節だけ見出し内で再分割します。",
+  "settings.chunking.params.pageDescription":
+    "ページを第一境界として 1 chunk に保ち、上限を超えたページだけページ内で再分割します。",
+  "settings.chunking.params.semanticSummary": "{size}文字超のみ再分割 / {overlap}",
+  "settings.chunking.params.noOverlap": "重複なし",
+  "settings.chunking.params.withOverlap": "重複 {overlap}文字",
+  "settings.chunking.params.minChars": "最小 chunk 文字数",
+  "settings.chunking.params.minCharsHint": "0 で微小 chunk の吸収を無効化します。",
+  "settings.chunking.params.contextHeader": "文脈ヘッダを検索対象へ追加",
+  "settings.chunking.params.contextHeaderHint":
+    "既定は無効です。文書名と章節パスを embedding / キーワード索引へ追加します。親子階層の検索用の文脈は維持し、このヘッダの追加だけを切り替えます。表示本文と引用は変わりません。",
+  "settings.chunking.actions.save": "保存",
+  "settings.chunking.actions.label": "文書分割の設定の操作",
+  "settings.chunking.actions.saved": "文書分割の設定を保存しました。",
+  "settings.chunking.actions.reset": "変更を破棄",
+  "settings.chunking.actions.restoreDefaults": "既定に戻す",
+  "settings.chunking.actions.unsaved": "未保存の変更があります。",
+  "settings.chunking.loadError": "文書分割の設定を取得できませんでした。",
+  "settings.chunking.saveError": "文書分割の設定を保存できませんでした。",
+  "settings.pipeline.subtitle":
+    "ファイル準備から回答生成まで、各工程の設定を処理順にまとめて確認・移動できます。",
+  "settings.pipeline.phase.ingestion": "ナレッジ構築",
+  "settings.pipeline.phase.ingestionHint": "文書を取り込み、解析・分割・索引する工程。",
+  "settings.pipeline.phase.query": "検索・回答",
+  "settings.pipeline.phase.queryHint": "問い合わせを検索し、根拠付きで回答する工程。",
+  "settings.pipeline.phase.shared": "全工程で共通",
+  "settings.pipeline.phase.sharedHint": "解析・分割から検索・回答まで、すべての工程が使う設定。",
+  "settings.pipeline.openStage": "{name} の設定を開く",
+  "settings.pipeline.flow.title": "取込の流れと全体の既定",
+  "settings.pipeline.flow.description":
+    "文書のレシピで上書きしていない項目は、ここに出る全体の既定で処理します。工程の間のスイッチで、次の工程へ自動で進むかを選べます。ほかの項目は、それぞれの設定画面で変えます。",
+  "settings.pipeline.flow.loading": "全体の既定を読み込んでいます",
+  "settings.pipeline.flow.loadError": "全体の既定を取得できませんでした。",
+  "settings.pipeline.flow.openSettings": "設定画面へ",
+  "settings.pipeline.flow.openSettingsAria": "設定画面へ（{name}）",
+  "settings.pipeline.flow.gate.auto_parse_after_preprocess_enabled":
+    "オフにすると、ファイル準備の後で止まります。抽出は文書ごとに手動で始めます。",
+  "settings.pipeline.flow.gate.auto_chunk_after_extract_enabled":
+    "オフにすると、抽出の後で確認待ちになります。抽出結果を確認してから Chunk 作成へ進めます。",
+  "settings.pipeline.flow.gate.auto_index_after_chunk_enabled":
+    "オフにすると、Chunk 作成の後で止まります。Embedding / 索引は文書ごとに手動で始めます。",
+  "settings.pipeline.flow.actionsLabel": "工程の自動進行の操作",
+  "settings.pipeline.flow.save": "保存",
+  "settings.pipeline.flow.reset": "変更を破棄",
+  "settings.pipeline.flow.saved": "工程の自動進行を保存しました。",
+  "settings.pipeline.flow.saveError": "工程の自動進行を保存できませんでした。",
+  "settings.pipeline.flow.unsaved": "未保存の変更があります。",
+  "settings.preprocess.subtitle":
+    "文書解析の前にファイルを変換する方式を選択します。",
+  "settings.preprocess.overview.title": "ファイル準備方式",
+  "settings.preprocess.overview.description":
+    "ファイルの種類や状態に合わせて、解析の前に原本を読み取りやすい形へ変換します。原本はそのまま残し、処理後ファイルとの対応を記録します。保存した方式は、文書のレシピで上書きしていない文書に、次の取込と再処理から使います。取込済みの文書は、文書の詳細で再処理するまで今の結果のまま検索されます。",
+  "settings.preprocess.profile": "変換方式",
+  "settings.preprocess.source": "設定元",
+  "settings.preprocess.inProcess": "サービス不要",
+  "settings.preprocess.requiresService": "サービス必須",
+  "settings.preprocess.unavailable": "サービス無効のため利用不可",
+  "settings.preprocess.serviceEnabled": "前処理サービス",
+  "settings.preprocess.serviceEnabled.on": "有効",
+  "settings.preprocess.serviceEnabled.off": "無効(「変換なし」だけ使えます)",
+  "settings.preprocess.canonicalPrefix": "処理後ファイルの保存先",
+  "settings.preprocess.profile.passthrough": "変換なし",
+  "settings.preprocess.profile.passthrough.description":
+    "原本をそのまま解析します。既定の方式です。",
+  "settings.preprocess.profile.office_to_pdf": "Office→PDF",
+  "settings.preprocess.profile.office_to_pdf.description":
+    "Word・PowerPoint の文書(旧形式の .doc・.ppt、マクロ付きの .docm・.pptm、テンプレートの .dotx・.dotm・.potx・.potm を含む)を PDF にしてから解析します。マクロは実行しません。PDF にした文書はブラウザーでプレビューできます。Excel は「Excel→JSONL」を使います。",
+  "settings.preprocess.profile.csv_to_jsonl": "CSV→JSONL",
+  "settings.preprocess.profile.csv_to_jsonl.description":
+    "CSV の表頭を除くデータの 1 記録を、列名と値の組の JSONL に変換します。空行は除き、元の行の位置を保ちます。文書解析は「構造化レコード JSONL」を使います。",
+  "settings.preprocess.profile.excel_to_jsonl": "Excel→JSONL",
+  "settings.preprocess.profile.excel_to_jsonl.description":
+    "Excel ファイル(.xls・.xlsx・マクロ付きの .xlsm、テンプレートの .xltx・.xltm)の表の 1 行(手順は 1 手順)を、見出しの列名と値の組の 1 件の記録(JSONL)にしてから解析します。マクロは実行しません。シート・行・セル範囲を保ちます。既定では表示シート・表示セルを読み、数式は保存済みの計算結果を使います。計算結果がないセルは数式の文字列と警告を残します。文書解析は「構造化レコード JSONL」を使います。",
+  "settings.preprocess.profile.word_to_jsonl": "Word→JSONL",
+  "settings.preprocess.profile.word_to_jsonl.description":
+    "Word ファイル(.doc・.docx・マクロ付きの .docm、テンプレートの .dotx・.dotm)を、見出しの下の段落・リスト・表のまとまりを 1 件の記録(JSONL)にしてから解析します。見出しの階層と本文の順序を保ち、長い節は分割します。画像・ヘッダー・フッターは読み取らず、ページ番号は付けません。.doc は .docx にしてから読み、マクロは実行しません。文書解析は「構造化レコード JSONL」を使います。",
+  "settings.preprocess.actions.save": "保存",
+  "settings.preprocess.actions.label": "ファイル準備の設定の操作",
+  "settings.preprocess.actions.saved": "ファイル準備の設定を保存しました。",
+  "settings.preprocess.actions.reset": "変更を破棄",
+  "settings.preprocess.actions.unsaved": "未保存の変更があります。",
+  "settings.preprocess.loadError": "ファイル準備の設定を取得できませんでした。",
+  "settings.preprocess.saveError": "ファイル準備の設定を保存できませんでした。",
+  "settings.services.subtitle":
+    "ファイル準備・文書解析など各工程のサービスの稼働状態を確認し、起動・停止します。",
+  "settings.services.overview.title": "マイクロサービス",
+  "settings.services.overview.description":
+    "各サービスの systemd の unit と /health を確認して稼働状態を表示します。起動/停止は systemd の unit を操作します。",
+  "settings.services.controlEnabled": "起動/停止",
+  "settings.services.controlEnabled.on": "有効",
+  "settings.services.controlEnabled.off": "無効(可視化のみ)",
+  "settings.services.controlDisabled.hint":
+    "起動/停止は無効です。有効化するには RAG_SERVICE_CONTROL_ENABLED=true を設定してください。",
+  "settings.services.mode.local":
+    "開発 (systemd)",
+  "settings.services.mode.staging": "検証 (systemd)",
+  "settings.services.mode.production":
+    "本番 (systemd)",
+  "settings.services.mode.local.hint":
+    "開発モード(PLATFORM_ENVIRONMENT=local)です。unit と sudoers は rag/scripts/rag-services.sh install で登録します。起動/停止した状態は、PC の再起動後も保たれます。",
+  "settings.services.mode.deployed.hint":
+    "検証・本番環境です。起動は systemctl enable --now、停止は systemctl disable --now で行い、最後に操作した状態をサーバーの再起動・再配備後も保ちます。",
+  "settings.services.commands.title": "実行コマンド",
+  "settings.services.commands.description":
+    "サーバー上で実行します。状態とログの確認は、どの作業ディレクトリでも使えます。",
+  "settings.services.commands.status.label":
+    "ロード済みの RAG サービスの状態を確認",
+  "settings.services.commands.logs.label":
+    "Docling のログを追いかける",
+  "settings.services.commands.install.label":
+    "開発環境で unit と sudoers を登録（CPU サービス、rag/ で実行）",
+  "settings.services.commands.copy": "コピー",
+  "settings.services.commands.copied": "コマンドをコピーしました",
+  "settings.services.commands.copyFailed": "コマンドをコピーできませんでした。欄の文字を選択してコピーしてください。",
+  "settings.services.refresh": "最新情報を取得",
+  "settings.services.lastUpdated": "最終更新: {time}",
+  "settings.services.cpuSuffix": "{stage}(CPU)",
+  "settings.services.gpuSuffix": "{stage}(GPU)",
+  "settings.services.ociSuffix": "{stage}(OCI)",
+  "settings.services.profile.cpu": "CPU",
+  "settings.services.profile.gpu": "GPU",
+  "settings.services.profile.oci": "OCI",
+  "settings.services.cpuNote":
+    "「既定で使用」は文書解析の全体設定で選んだエンジンです。処理レシピでエンジンを指定しない取込で使うため、取込時は起動してください。その他のエンジンは、処理レシピで選んだ場合に使います。",
+  "settings.services.ociNote":
+    "OCI クラウドサービスを呼ぶ軽量プロキシ(OCI 認証はメイン設定を継承・GPU 不要)。OCI Document Understanding は準備中（ロードマップ）のため、まだ配備・起動できません。",
+  "settings.services.status.running": "稼働中",
+  "settings.services.status.degraded": "縮退",
+  "settings.services.status.starting":
+    "起動中",
+  "settings.services.status.failed":
+    "起動失敗",
+  "settings.services.status.stopped": "停止",
+  "settings.services.status.not_installed":
+    "未登録",
+  "settings.services.status.unconfigured": "未設定",
+  "settings.services.status.roadmap": "準備中（ロードマップ）",
+  "settings.services.roadmapHint":
+    "このサービスは準備中（ロードマップ）です。まだ配備・起動できません（実装は今後の版で使えるようにします）。",
+  "settings.services.status.loading": "確認中",
+  "settings.services.status.error": "取得失敗",
+  "settings.services.modelCache.label": "モデルキャッシュ",
+  "settings.services.modelCache.readonly": "変更不可",
+  "settings.services.modelCache.hint":
+    "サービスの実行ユーザーのキャッシュです。モデルは初回の配備・起動時に取得し、再起動しても保持されます。",
+  "settings.services.statusLoadingHint": "状態確認中です。",
+  "settings.services.statusLoadErrorHint": "状態を取得できませんでした。更新してください。",
+  "settings.services.notInstalledHint":
+    "systemd の unit が登録されていません。本番は Terraform の stack で配備を選び、開発は rag/scripts/rag-services.sh install で登録します。",
+  "settings.services.failedHint":
+    "起動に失敗しました。ログで原因を確認してから起動し直してください。",
+  "settings.services.executionPolicy.defaultAdapter": "既定で使用",
+  "settings.services.defaultStoppedHint": "停止中です。このエンジンを処理レシピで指定する取込と、エンジンを指定せず全体設定を継承する取込は、解析が失敗します。取込前に起動してください。",
+  "settings.services.confirm.stop.defaultDescription": "{service} は既定の解析エンジンです。停止すると、このエンジンを指定する取込と、処理レシピでエンジンを指定せず全体設定を継承する取込の解析が失敗します。",
+  "settings.services.executionPolicy.selectedAdapter": "選択時のみ使用",
+  "settings.services.optionalStoppedHint.selectedAdapter":
+    "停止中です。ファイル準備・文書解析の設定か処理レシピでこのサービスを選んだ場合だけ起動してください。",
+  "settings.services.action.start": "起動",
+  "settings.services.processing.start": "{service} を起動しています",
+  "settings.services.processing.stop": "{service} を停止しています",
+  "settings.services.processing.restart": "{service} を再起動しています",
+  "settings.services.action.stop": "停止",
+  "settings.services.action.starting": "起動中",
+  "settings.services.action.stopping": "停止中",
+  "settings.services.action.restart":
+    "再起動",
+  "settings.services.action.logs": "ログ",
+  "settings.services.action.hideLogs": "ログを閉じる",
+  "settings.services.logs.title": "{service} のログ",
+  "settings.services.logs.source.journald":
+    "journalctl -u {unit} / 最新 {lines} 行",
+  "settings.services.logs.loading": "ログを読み込んでいます",
+  "settings.services.logs.refresh": "ログの最新情報を取得",
+  "settings.services.logs.copy": "コピー",
+  "settings.services.logs.copied": "ログをコピーしました。",
+  "settings.services.logs.copyFailed": "ログをコピーできませんでした。",
+  "settings.services.logs.empty": "表示できるログはありません。",
+  "settings.services.logs.loadError": "ログを取得できませんでした。",
+  "settings.services.confirm.stop.title": "サービスを停止しますか?",
+  "settings.services.confirm.stop.description":
+    "{service} を停止します。サーバーを再起動・再配備しても停止したままになります。このサービスを必須とする工程は利用できなくなります。",
+  "settings.services.confirm.stop.confirm": "停止する",
+  "settings.services.confirm.cancel": "キャンセル",
+  "settings.services.toast.started": "{service} を起動しました。",
+  "settings.services.toast.stopped": "{service} を停止しました。",
+  "settings.services.toast.restarted":
+    "{service} を再起動しました。",
+  "settings.services.failure.start": "{service} を起動できませんでした。",
+  "settings.services.failure.stop": "{service} を停止できませんでした。",
+  "settings.services.failure.restart": "{service} を再起動できませんでした。",
+  "settings.services.failure.fallback":
+    "サービスのログと状態を確認してから、もう一度実行してください。",
+  "settings.services.item.preprocessOfficeToPdf": "Office→PDF",
+  "settings.services.item.preprocessCsvToJsonl": "CSV→JSONL",
+  "settings.services.item.preprocessExcelToJsonl": "Excel→JSONL",
+  "settings.services.item.preprocessWordToJsonl": "Word→JSONL",
+  "settings.services.item.parserDocling": "Docling",
+  "settings.services.item.parserUnstructured": "Unstructured",
+  "settings.services.item.parserStructuredRecordsJsonl": "構造化レコード JSONL",
+  "settings.services.item.parserXmlTreeJson": "XML ツリー JSON",
+  "settings.services.item.parserOciDocumentUnderstanding": "OCI Document Understanding",
+  "settings.services.loadError": "サービス一覧を取得できませんでした。",
+  "settings.retrieval.subtitle":
+    "回答の検索方法と生成方式の全体設定、および検索に使うプロンプトを設定します。",
+  "settings.retrieval.actions.unsaved": "未保存の変更があります。",
+  "settings.retrieval.actions.reset": "変更を破棄",
+  "settings.prompts.subtitle":
+    "回答を作るときに使う各工程の指示を編集します。回答生成のプロンプトとその条件も確認できます。検索関連の指示は「検索方法」、品質評価の指示は「評価の基準」、文書解析・文書分割の指示は各設定画面で確認します。",
+  "settings.guardrail.subtitle":
+    "OCI Guardrails による質問と回答の安全チェックを有効・無効にします。",
+  "settings.vectorIndex.subtitle":
+    "検索時の精度とレイテンシのバランスを選択します。",
+  "settings.vectorIndex.overview.title": "検索インデックス",
+  "settings.vectorIndex.overview.description":
+    "Oracle AI Vector Search の検索時 target accuracy を選びます。検索時 accuracy は保存後すぐ反映されます。推奨 HNSW ビルド(NEIGHBORS / EFCONSTRUCTION)は現在の索引の値と比べ、違うときは下に生成される再作成 SQL を DBA が適用すると反映されます。",
+  "settings.vectorIndex.profile": "検索精度",
+  "settings.vectorIndex.targetAccuracy": "検索時 target accuracy",
+  "settings.vectorIndex.neighbors": "NEIGHBORS",
+  "settings.vectorIndex.efconstruction": "EFCONSTRUCTION",
+  "settings.vectorIndex.distance": "距離計量",
+  "settings.vectorIndex.build": "推奨ビルド",
+  "settings.vectorIndex.currentIndex": "現在の索引",
+  "settings.vectorIndex.currentIndex.unknown": "確認できません",
+  "settings.vectorIndex.reprovision":
+    "この検索精度の推奨ビルドパラメータを適用するには索引の再作成が必要です。検索時 accuracy は保存後すぐ反映されます。下の再作成 SQL を DBA が実行すると NEIGHBORS / EFCONSTRUCTION が反映されます。",
+  "settings.vectorIndex.reprovisionUnknown":
+    "現在の索引の NEIGHBORS / EFCONSTRUCTION を確認できないため、再作成が必要かを判断できません。検索時 accuracy は保存後すぐ反映されます。推奨ビルドを適用するときは、下の再作成 SQL を DBA が実行してください。",
+  "settings.vectorIndex.profile.balanced": "バランス",
+  "settings.vectorIndex.profile.balanced.description":
+    "現行設定の target accuracy を使用",
+  "settings.vectorIndex.profile.accurate": "高精度",
+  "settings.vectorIndex.profile.accurate.description": "target accuracy 98。高再現・やや低速(既定)",
+  "settings.vectorIndex.profile.fast": "高速",
+  "settings.vectorIndex.profile.fast.description": "target accuracy 85。低レイテンシ",
+  "settings.vectorIndex.actions.save": "保存",
+  "settings.vectorIndex.actions.label": "検索インデックスの設定の操作",
+  "settings.vectorIndex.actions.saved": "検索インデックスの設定を保存しました。",
+  "settings.vectorIndex.actions.reset": "変更を破棄",
+  "settings.vectorIndex.actions.unsaved": "未保存の変更があります。",
+  "settings.vectorIndex.loadError": "検索インデックスの設定を取得できませんでした。",
+  "settings.vectorIndex.saveError": "検索インデックスの設定を保存できませんでした。",
+  "settings.vectorIndex.reindexSql.title": "索引再作成 SQL",
+  "settings.vectorIndex.reindexSql.description":
+    "保存中の検索精度の推奨ビルド値で HNSW 索引を再作成する DDL です。backend は実行しません。DBA がレビューのうえ実行してください(再作成中は検索が停止します)。",
+  "settings.vectorIndex.reindexSql.copy": "SQL をコピー",
+  "settings.evaluation.subtitle": "品質評価の合否の判定に使う評価の基準(閾値のプリセット)を選び、評価に使うプロンプトを確認します。",
+  "settings.evaluation.overview.title": "評価の基準",
+  "settings.evaluation.overview.description": "検索 2 項目・回答 1 項目の三指標です。正解の根拠と、標準回答や必須要点を用意します。標準回答には期待する答えの結論・数値・手順を書きます。資料に答えがない場合、標準回答に期待する返答を書きます（例：「資料に記載がないため回答できません」）。必要な評価情報がない指標は未評価となり、0 点や合格にはしません。",
+  "settings.evaluation.suite": "評価の基準",
+  "settings.evaluation.thresholds": "閾値",
+  "settings.evaluation.metrics.title": "{suite}の指標と閾値",
+  "settings.evaluation.metrics.description": "各指標の意味と、選んだ基準で合格に必要な最低値です。",
+  "settings.evaluation.suite.standard": "標準",
+  "settings.evaluation.suite.standard.description": "日常の確認と毎晩の回帰の判定に使う既定の閾値です。",
+  "settings.evaluation.suite.strict": "厳格",
+  "settings.evaluation.suite.strict.description": "リリース前の確認に使う高い閾値です。合否に使う指標は、MRR が 80%、それ以外が 100% です。測定できた範囲の合否であり、評価器がすべての誤りを検出できる保証ではありません。",
+  "settings.evaluation.applyHint":
+    "保存した基準は、次に実行する品質評価から使います。実行済みの評価の合否は変わりません。",
+  "settings.evaluation.actions.label": "評価の基準の操作",
+  "settings.evaluation.actions.save": "保存",
+  "settings.evaluation.actions.saved": "評価の基準を保存しました。",
+  "settings.evaluation.actions.reset": "変更を破棄",
+  "settings.evaluation.actions.unsaved": "未保存の変更があります。",
+  "settings.evaluation.loadError": "評価の基準を取得できませんでした。",
+  "settings.evaluation.saveError": "評価の基準を保存できませんでした。",
+  "settings.answerNotice.subtitle":
+    "AI の回答の末尾に毎回出す注意書き（誤りの可能性・確かめ方・連絡先）を設定します。RAG の回答だけに使い、NL2SQL・Agent はそれぞれの画面で設定します。",
+  "settings.answerNotice.description":
+    "チャットと検索の回答の末尾に、毎回同じ文を出します。確認の質問・エラー・停止には出しません。",
+  "settings.answerNotice.helperContact":
+    "本文の後に「{line}」と出します。窓口の名前と連絡の方法（電話・URL など）を 1 行で書きます。検索・回答プロファイルの「窓口の上書き」と、業務ガイドの「引き継ぎ先」で窓口を上書きできます（空ならこの窓口を継承します）。",
+  "settings.chatAttachments.subtitle":
+    "チャットで利用者がファイルを添付して質問できるかを設定します。RAG のチャットだけに使い、NL2SQL・Agent はそれぞれの画面で設定します。",
+  "settings.chatAttachments.description":
+    "RAG のチャットで、利用者が手元のファイルを会話に添付し、ナレッジベースの資料と合わせて根拠にして質問できるようにします。添付は会話の期間だけ保存し、期限を過ぎると自動で消します。",
+  "settings.uploadStorage.subtitle":
+    "ドキュメントアップロード時の原本保存先を local または OCI Object Storage から選択します。",
+  "settings.uploadStorage.backend.local": "ローカルディレクトリ",
+  "settings.uploadStorage.backend.oci": "OCI Object Storage",
+
+  "settings.model.subtitle":
+    "OCI Enterprise AI の LLM カタログと OCI Generative AI（埋め込み/リランク）のモデルを設定します。",
+  "settings.model.displayNamePlaceholder": "業務 RAG 標準",
+
+  "settings.huggingface.subtitle":
+    "parser のモデルダウンロード認証 token・ミラー endpoint を設定します。",
+  "settings.huggingface.loading": "HuggingFace 設定を読み込んでいます",
+  "settings.huggingface.loadError":
+    "HuggingFace 設定を取得できませんでした。backend の状態を確認して再試行してください。",
+  "settings.huggingface.saveError":
+    "HuggingFace 設定の保存に失敗しました。入力値とサーバー側 .env の書き込み権限を確認してください。",
+  "settings.huggingface.cardTitle": "HuggingFace モデルダウンロード",
+  "settings.huggingface.cardDescription":
+    "どちらも空欄のままなら、公式 hub から token なし（匿名）でダウンロードします。",
+  "settings.huggingface.field.endpoint": "ミラー endpoint",
+  "settings.huggingface.placeholder.endpoint": "https://hf-mirror.com",
+  "settings.huggingface.helper.endpoint":
+    "公式 huggingface.co へ到達しづらい環境ではミラーを指定します。空欄なら公式 hub を使います。",
+  "settings.huggingface.field.token": "ダウンロード token",
+  "settings.huggingface.placeholder.token": "hf_********************",
+  "settings.huggingface.placeholder.tokenSaved": "保存済み(変更する場合だけ入力)",
+  "settings.huggingface.helper.token":
+    "gated モデルや rate limit 緩和のための HuggingFace アクセス token。各 parser コンテナへ env で渡します。",
+  "settings.huggingface.helper.tokenSaved": "token は保存済みです。変更する場合だけ入力してください。",
+  "settings.huggingface.secrets.saved": "保存済み",
+  "settings.huggingface.secrets.notSet": "未設定",
+  "settings.huggingface.secrets.clearToken": "保存済み token を削除する",
+  "settings.huggingface.secrets.show": "token を表示",
+  "settings.huggingface.secrets.hide": "token を隠す",
+  "settings.huggingface.actions.label": "HuggingFace 設定の操作",
+  "settings.huggingface.actions.save": "保存",
+  "settings.huggingface.actions.saved": "HuggingFace 設定を保存しました",
+  "settings.huggingface.hint":
+    "保存した値は backend/.env(キー: RAG_HUGGINGFACE_TOKEN / RAG_HUGGINGFACE_ENDPOINT)に書き込まれ、サービス起動時に各 parser へ渡します。起動中のサービスは再起動で反映されます。",
+  "settings.huggingface.hintCache":
+    "モデルは各 parser の実行ユーザーのキャッシュ(~/.cache)へ保存します。本番は配備時にモデルを取得済みのため、この設定は実行時のダウンロードと認証にだけ使います。",
+  "settings.database.subtitle": "Oracle AI Database への接続を設定します。",
+  "settings.systemTables.subtitle":
+    "RAG の内部 schema、migration、索引の状態を確認・初期化します。",
+  // システムテーブルのカードは 3 製品共通（#325）。ここには RAG 固有の文言だけを置き、
+  // それ以外は共通の既定（SYSTEM_TABLES_MESSAGES）を使う。
+  // 見出しは NL2SQL と同じ（#658）。画面の中の境界（RenderErrorBoundary）の名前にも使う。
+  "settings.database.systemTables.title": "システムテーブル",
+  "settings.database.systemTables.description":
+    "RAG が使用する Oracle テーブル、ベクトル索引、Oracle Text 索引、migration の状態を確認し、管理者の明示操作で準備します。",
+  "settings.database.systemTables.readOnly":
+    "システムテーブルの作成・更新と全再作成には「システムテーブル管理」の権限が必要です。状態の確認と再取得はできます。",
+  "settings.database.systemTables.summary.objectsHint": "テーブル・索引・Oracle Text の設定の合計",
+  "settings.database.systemTables.action.recreate": "すべて再作成",
+  "settings.database.systemTables.operation.initialized": "RAG システムテーブルを作成しました。",
+  "settings.database.systemTables.operation.migrated": "RAG システムテーブルを更新しました。",
+  "settings.database.systemTables.operation.recreated": "RAG システムテーブルをすべて再作成しました。",
+  "settings.database.systemTables.previousFailureLockDetail":
+    "Oracle の対象オブジェクトのロックが待機時間内に解放されませんでした。取込処理を停止してから、状態を再取得して再試行してください。",
+  "settings.database.systemTables.error.recovery":
+    "状態を再取得し、取込ジョブや Oracle のロック状態を確認して再試行してください。",
+  "settings.database.systemTables.recreate.sectionDescription":
+    "文書、chunk、ナレッジベース、検索・回答プロファイル、会話、監査、評価など RAG の DB データを削除して再作成します。元に戻せません。同じ Oracle schema の非 RAG オブジェクトと Object Storage の原本は削除しません。",
+  "settings.database.systemTables.confirmation.helper":
+    "この操作は取り消せません。{phrase} と正確に入力し、続く確認ダイアログでも承認してください。",
+  "settings.database.systemTables.confirm.title": "RAG の DB データを削除しますか？",
+  "settings.database.systemTables.confirm.description":
+    "管理対象の RAG テーブルを削除して再作成します。DB 内の文書・chunk・設定・会話・監査・評価データは復元できません。",
+  "settings.loading": "設定を読み込んでいます",
+  "settings.retrieval.prompts.title": "検索に使うプロンプト",
+  "settings.retrieval.prompts.description": "質問の解釈と検索のそれぞれで、使う条件とモデルに渡す指示を確認できます。表示順は処理の目安です。設定や検索結果によって省略される場合があります。指示は読み取り専用です。",
+  "settings.evaluation.prompts.title": "品質評価のプロンプト",
+  "settings.evaluation.prompts.description": "品質評価と保存した回答の評価で使う指示を編集・保存します。",
+  "settings.parserAdapters.postParse.wiki.title": "Wiki の構築",
+  "settings.parserAdapters.postParse.wiki.hint": "すべてのナレッジベースに共通の指示です。保存した内容は次の Wiki 構築から使います。既存の Wiki には、その文書を作り直すときに反映します。",
+  "settings.answerRecords.title": "回答の記録の保存期間",
+  "settings.answerRecords.description":
+    "回答した質問・回答・根拠・実行記録と、チャット・RAG 検索の実行履歴を保存する期間です。既定は無期限で、自動では削除しません。期間を決めたときは、期限を過ぎた記録を次の回答の保存時とこの設定の保存時に削除します。",
+  "settings.answering.retrievalQueryLimit": "検索候補数の上限",
+  "settings.answering.retrievalQueryLimitHint": "既定は 100 件です。5～200 件で指定します。検索経路（ベクトル・全文）ごとに取得する候補の数で、取得した候補は重複を除いてすべて再ランキングに渡します。回答に使う根拠数とは異なります。",
+  "settings.answering.retrievalQueryLimitInvalid": "5～200 の整数を入力してください。",
+  "settings.answering.retrievalMaxCandidatesPerDocument": "1 つの文書から取る検索候補の上限",
+  "settings.answering.retrievalMaxCandidatesPerDocumentHint": "既定は 0（上限なし）です。0～200 件で指定します。検索経路（ベクトル・全文）ごとの候補のうち、1 つの文書が占める数の上限です。超えた分は次の順位の別の文書の候補に置き換え、別の文書で埋めきれないときだけ戻します。細かく分割した文書が候補を占め、ほかの文書の根拠が候補に入らないときに使います。",
+  "settings.answering.retrievalMaxCandidatesPerDocumentInvalid": "0～200 の整数を入力してください。",
+  "settings.answering.title": "回答の検索と生成",
+  "settings.answering.description":
+    "すべての検索・回答プロファイルと、プロファイルを指定しない呼び出しで使う全体設定です。各処理は有効な設定・対象資料・呼び出し方に応じて実行され、省略や繰り返しがあります。",
+  "settings.answering.runtimeTermsAnswerSave": "用語・同義語の使用を保存",
+  "settings.answering.runtimeTermsAnswerReset": "用語・同義語の使用の変更を破棄",
+  "settings.answering.rrfTitle": "検索結果の統合（RRF）",
+  "settings.answering.rrfOfficialDescription": "本システムの既定はベクトル 7・全文 3 です。Oracle 公式 API の既定はベクトル 10・全文 1 です。重み付き RRF も同じ比重を使います。公式の 5:1 は計算例であり、すべての資料に最適な比率を保証するものではありません。",
+  "settings.answering.rrfOfficialDefaults": "Oracle 公式：検索 API の既定値（新しいタブで開きます）",
+  "settings.answering.rrfOfficialScoring": "Oracle 公式：重み付き RRF の計算（新しいタブで開きます）",
+  "settings.answering.rrfHint": "比重はランキング一覧が RRF に与える寄与を調整します。最終結果の件数や回答内容がこの比率になるとは限りません。候補数・rerank の設定は独立です。rerank に渡る候補は変わる場合があります。",
+  "settings.answering.hybridBackend": "検索の実行方式",
+  "settings.answering.hybridBackend.hybridIndex": "Oracle Hybrid Vector Index（既定）",
+  "settings.answering.hybridBackend.separateSql": "ベクトル検索＋Oracle Text個別実行",
+  "settings.answering.hybridBackendHint": "どちらもOracle AI Databaseを使用し、日本語の検索語は共通のSudachi処理で作成します。違いは、使用する索引と検索の実行経路です。個別実行ではベクトル検索とOracle Textを別々に呼び出します。どちらも下の比重で順位を統合します。Hybrid Vector Indexが未準備のときは検索を止め、別方式へ自動変更しません。",
+  "settings.answering.rrf_method_ratio": "ベクトル検索と全文検索の比重",
+  "settings.answering.rrf_method_ratio.0": "ベクトル検索の比重",
+  "settings.answering.rrf_method_ratio.1": "全文検索の比重",
+  "settings.answering.rrfInvalid": "比重は 0 以上で指定し、各組の少なくとも一方を 0 より大きくしてください。",
+  "settings.answering.searchExpressionTitle": "検索文の作成",
+  "settings.answering.searchExecutionTitle": "検索の実行",
+  "settings.answering.answerGenerationTitle": "回答の生成",
+  "settings.answering.rerankTitle": "検索候補の並べ替え（Rerank）",
+  "settings.answering.searchExpansionTitle": "検索拡張",
+  "settings.answering.evidenceContextTitle": "根拠の文脈の補完",
+  "settings.answering.runtimeTermsSearch": "用語・同義語による検索文の追加",
+  "settings.answering.runtimeTermsSearchHint": "原質問に一致する登録済みの用語・同義語を使い、検索文を追加します。",
+  "settings.answering.runtimeTermsAnswer": "回答生成での用語・同義語の使用",
+  "settings.answering.runtimeTermsAnswerHint": "登録した用語・同義語と説明を、回答生成時の補助情報として使用します。回答の根拠となる資料の代わりには使用しません。検索文への追加は別の設定で切り替えます。",
+  "settings.answering.neighborChildCount": "根拠の前後から加える数",
+  "settings.answering.neighborChildCountHint":
+    "親子分割の根拠は親の本文で補い、それ以外の根拠に前と後からそれぞれ最大でこの数のチャンクを文脈として加えます（1〜5）。チャット・品質評価・MCP では、章節の対応がある根拠は章節で補い、前後のチャンクは加えません。",
+  "settings.answering.referenceOutlineSelection": "参照先の文書の目次から章節をモデルが選ぶ",
+  "settings.answering.referenceOutlineSelectionHint":
+    "根拠が文書名・ファイル名だけで別の文書の全体を参照しているとき、参照先の文書の目次を回答のモデルに渡して質問に要る章節を選ばせ、選んだ章節を回答の根拠に加えます（参照先が複数でも AI の呼び出しは 1 回増えます）。番号を示す参照（第 3 章・別紙 1 など）はどちらでも番号で節を探し、節の文字数が回答モデルの入力上限の 1/2 以下なら全体を、超えるときは子の節を読みます。目次は「目次を渡す文書の数」までの文書に渡します。目次は回答モデルの入力上限の 1/2 の字数まで渡し、入らないときは深い階層の章節から省きます。選んだ章節は、文字数（1 文字を 1 token と数えます）が回答モデルの入力上限の 1/2 以下なら全体を読み、超えるときは子の章節に縮めます。合わせて入らない分は分けて読みます。加えた根拠は起点数や根拠の件数には数えません。目次が無い文書や章節を選べなかったときは、参照先を読みません。オフのときは、文書名・ファイル名だけの参照の参照先を読みません。回答の上限時間の残りが足りないときは選ばずに回答します。RAG チャットと品質評価（と MCP）だけに適用し、RAG 検索では使いません。",
+  "settings.answering.outlineSelection": "起点の文書の目次から章節をモデルが選ぶ",
+  "settings.answering.outlineSelectionHint":
+    "Rerank で選んだ起点の文書のうち章節の構成を持つ文書の目次を回答のモデルに渡して質問に要る章節を選ばせ、選んだ章節を回答の根拠に加えます（AI の呼び出しは回答ごとに 1 回増えます）。検索の語では関連が低く見える章節も根拠に入ります。目次は「目次を渡す文書の数」までの文書に渡します。目次は回答モデルの入力上限の 1/2 の字数まで渡し、入らないときは深い階層の章節から省きます。選んだ章節は、文字数（1 文字を 1 token と数えます）が回答モデルの入力上限の 1/2 以下なら全体を読み、超えるときは子の章節に縮めます。合わせて入らない分は分けて読みます。加えた根拠は Rerank にかけず、起点数や根拠の件数には数えません。目次が無い文書や章節を選べなかったときは、何も加えません。オフのときは、AI の呼び出しは増えません。回答の上限時間の残りが足りないときは選ばずに回答します。RAG チャットと品質評価（と MCP）だけに適用し、RAG 検索では使いません。",
+  "settings.answering.outline_selection_max_documents": "目次を渡す文書の数",
+  "settings.answering.reference_outline_selection_max_documents": "目次を渡す文書の数",
+  "settings.answering.answerTimeout": "回答の上限時間",
+  "settings.answering.answerTimeoutHint":
+    "質問から回答を確定するまでの上限です（既定 1200 秒）。超えると、時間切れの工程を示して止めます。最小の 150 秒は生成の 1 回の見積もりと確定の分（既定 150 秒）と同じなので、章節の拡張・参照先の読み足し・根拠の分割読取をせず、入る根拠だけで 1 回生成します。",
+  "settings.answering.answerTimeoutOption": "{seconds} 秒",
+  "settings.answering.entityExpansion": "実体・別名による検索拡張",
+  "settings.answering.entityExpansionHint": "質問と、Rerank で選んだ起点に含まれる実体の名称・ID・別名を手がかりに、同じ対象の定義と、その属性で結び付く対象の根拠を 1 段だけ集めます。Rerank と起点の選択の後に集め、Rerank にはかけずに回答の根拠へ加えます（起点数や根拠の件数には数えません）。実体・別名索引を作った文書だけに効きます。AI の呼び出しは増えません。RAG チャットと品質評価（と MCP）だけに適用し、RAG 検索では使いません。",
+  "settings.answering.sectionExpansion": "章節で広げる根拠",
+  "settings.answering.sectionExpansionHint": "章節の対応がある根拠は、当たった根拠を含む章節の全体を回答の材料に加えます。「広げる段の上限」が 1 なら当たった根拠の章節、2 ならその親の章節、3 ならさらに 1 つ上の章節の全体を読みます（既定 1、最大 3）。読む章節の文字数（1 文字を 1 token と数えます）が回答モデルの入力上限の 1/2 を超えるときは、1 段下の章節に縮めます。当たった根拠の章節も超えるときは、親子分割の親のチャンクで補い、それも超えるか親子分割でなければ、前後のチャンクで補います。文書全体は、入力上限の 1/2 以下のときだけ読みます。章節は検索の順位の順に、加えた後の根拠の全体が 1 回の回答の生成に入る大きさ（入力上限の 1/2）までの分だけ加えます。入らない章節は 1 段下の章節に縮め、当たった根拠の章節も入らなければ、同じく親か前後のチャンクで補います。オフのときは、親子分割の親か前後のチャンクで補います。RAG チャットと品質評価（と MCP）だけに適用し、RAG 検索では使いません。",
+  "settings.answering.entity_expansion_max_chunks": "1 回の検索で加える根拠の上限",
+  "settings.answering.section_expansion_max_levels": "広げる段の上限",
+  "settings.answering.section_expansion_max_levels_hint": "1〜3。1 は当たった根拠を含む章節だけ、2・3 は親の章節まで広げます。",
+  "settings.answering.rerank": "Rerank で検索候補を並べ替える",
+  "settings.answering.minSimilarity": "コサイン類似度の下限",
+  "settings.answering.minSimilarityHint": "0〜1で指定します。ベクトル検索の候補を選ぶ下限です。全文検索で独立して一致した候補は保持します。RRFスコアや回答の正確さを表す値ではありません。",
+  "settings.answering.rerankMinScore": "再ランキングの関連度スコア下限",
+  "settings.answering.rerankMinScoreHint": "0〜1で指定します。原質問と有効な追加質問の最高関連度が下限以上の候補を採用し、関連度の順に並べます。下限以上の候補が無いときは、下限を 1 回だけ下げて（既定は 0.5 倍）判断し直し、それでも無ければ根拠なしとします。0はスコアで除外しません。無効時は適用しません。未採点の候補と明示添付は保持し、採点失敗時は検索結果の順序を保ちます。",
+  "settings.answering.thresholdInvalid": "類似度と関連度の下限は、0から1までの数値で入力してください。",
+  "settings.answering.rerankHint":
+    "OCI Generative AI の Rerank で、検索候補を質問との関連の強さの順に並べ替えます。",
+  "settings.answering.save": "回答の設定を保存",
+  "settings.answering.saved": "回答の検索と生成の設定を保存しました。",
+  "settings.answering.saveError": "回答の検索と生成の設定を保存できませんでした。",
+  "settings.answering.loading": "回答の検索と生成の設定を読み込んでいます",
+  "settings.answering.loadError": "回答の検索と生成の設定を読み込めませんでした。",
+  "settings.answering.actions.label": "回答の検索と生成の設定の操作",
+  "settings.answerRecords.field": "保存期間",
+  "settings.answerRecords.days": "{days} 日",
+  "settings.answerRecords.unlimited": "無期限（手動で削除）",
+  "settings.answerRecords.save": "保存期間を保存",
+  "settings.answerRecords.saved": "保存期間を保存しました。",
+  "settings.answerRecords.saveError": "保存期間を保存できませんでした。",
+  "settings.answerRecords.loading": "保存期間を読み込んでいます",
+  "settings.answerRecords.loadError": "保存期間を読み込めませんでした。",
+  "settings.answerRecords.actions.label": "回答の記録の保存期間の操作",
+  "settings.answerRecords.shortenTitle": "回答の記録の保存期間を短くしますか？",
+  "settings.answerRecords.shortenDescription":
+    "保存すると、{days} 日より前の回答の記録（質問・回答・根拠・実行記録）と実行履歴をすぐに削除します。削除した記録は元に戻せません。",
+  "settings.answerRecords.shortenConfirm": "短くして保存",
+} as const;

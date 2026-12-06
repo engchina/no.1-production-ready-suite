@@ -33,6 +33,7 @@ updated: 2026-12-04
 - 「改善・運用」の品質評価の過去の評価（`/api/evaluation/jobs*`。#4811）は「AI 活用」の規則の外で、NL2SQL の品質評価と同じく、評価に使った検索・回答プロファイルを今使える利用者が見られる（プロファイルの分からない評価は実行した本人と system_admin だけ。見えない評価は 404）。他の利用者の評価は閲覧と結果の Excel だけで、取り消しは実行した本人と system_admin（ほかは 403）。判定は `app/rag/evaluation_jobs.py` の `EvaluationJobViewer` と、同じ規則の SQL（`app/clients/oracle.py` の `evaluation_job_visibility_sql`）。
 
 - RAG 固有の画面の差分: [docs/frontend-messaging-spec.md](../../docs/frontend-messaging-spec.md)（文書詳細の失敗表示）、[docs/frontend-workspace-state-spec.md](../../docs/frontend-workspace-state-spec.md)（離脱ガードと作業状態の対象・保存 key）、[docs/frontend-page-archetypes-spec.md](../../docs/frontend-page-archetypes-spec.md)（ページの型 A〜D と、対象の操作の `RowActionMenu` / `ObjectActionBar` への割り当て・例外）。
+- **文言（i18n）の定義は `frontend/src/lib/i18n/` の下の、名前空間ごとの module に足す（#6140）。** キーの先頭から 1 語以上を camelCase でつないだ名前の module のうち最も長く一致するもの（`settings.language.x` → `i18n/settingsLanguage.ts`、無ければ `i18n/settings.ts`）に足し、どれにも一致しなければ `i18n/common.ts` に足す。`frontend/src/lib/i18n.ts` は module を展開して `ja` を組み立てるだけで、キーを直接書かない（import する側は今までどおり `@/lib/i18n` の `t` / `ja` / `I18nKey`）。module が 800 行を超えたら、次の語の名前空間を別の module に出して `i18n.ts` に展開を足す（置き場所・重複・展開の足し忘れは `frontend/src/lib/i18n.test.ts` が確かめる）。
 - lint は `frontend/eslint.config.mjs` が `../../platform/docs/design-system/adherence.oxlintrc.json` を import する。
 - `ToggleChip` をタブとして使っている箇所（ビューの切替）は `Tabs` に置き換え、絞り込みの箇所だけ `ToggleChip` に残す。
 - `--font-mono`（ID・ログ・SQL の等幅書体）は共有の tokens が定義し、書体ファイルは `frontend/src/fonts.css` で `@fontsource/google-sans-code` を自前ホストする。

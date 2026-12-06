@@ -16,7 +16,8 @@ PR の CI（`.github/workflows/ci.yml` の `e2e-impact`）は `select` で、bas
   - TypeScript の型の宣言（`interface`・`type`・`import type` / `export type`・`declare`）の
     中の行と、コメント・空行だけの変更は選ばない（実行時に影響しない。`enum`・`const` は
     選ぶ。#1488）
-- 文言の辞書（製品の `src/lib/*i18n*.ts` と、共有 UI の `src/**/messages*.ts`）は、変更した
+- 文言の辞書（製品の `src/lib/*i18n*.ts`・名前空間ごとの module の `src/lib/i18n/**/*.ts`
+  （#6140）と、共有 UI の `src/**/messages*.ts`）は、変更した
   キーを参照する source（製品と共有 UI）の行に置き換える。古い文言をそのまま書いている spec も
   選ぶ。共有 UI の辞書で参照元が見つからないキー（組み立てたキーなど）は、辞書の変更した行で選ぶ
   （辞書を読み込んだ spec すべて。#1580）。辞書の外（関数など）の変更は行で選ぶ
@@ -688,6 +689,46 @@ STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 PLATFORM_DICTIONARY = re.compile(r"^platform/packages/[^/]+/src/(?:.+/)?messages[^/]*\.ts$")
 
 
+def is_product_dictionary(product: Product, path: str) -> bool:
+    """製品の文言の辞書か（repo 相対のパス）。
+
+    `src/lib/*i18n*.ts` と、文言を名前空間ごとに分けた module の `src/lib/i18n/**/*.ts`（#6140）。
+    module を辞書として扱わないと、文言を 1 つ変えただけで module の行の変更になり、キーの参照元で
+    選べない。
+    """
+    lib = f"{product.frontend}/src/lib/"
+    if not path.startswith(lib) or not path.endswith(".ts"):
+        return False
+    if UNIT_TEST.search(path) or path.endswith(".d.ts"):
+        return False
+    rest = path[len(lib) :]
+    return rest.startswith("i18n/") or ("/" not in rest and "i18n" in rest)
+
+
+def product_dictionaries(product: Product) -> set[str]:
+    """作業ツリーにある製品の文言の辞書（repo 相対）。"""
+    lib = ROOT / product.frontend / "src" / "lib"
+    paths = (str(p.relative_to(ROOT)).replace(os.sep, "/") for p in lib.rglob("*.ts"))
+    return {path for path in paths if is_product_dictionary(product, path)}
+
+
+def product_entries(product: Product, ref: str | None) -> dict[str, str]:
+    """製品の辞書をすべて重ねた、キー → 値の文字列（`ref` が None なら作業ツリー）。
+
+    キーを辞書の間で移しただけ（値が同じ）かを見分けるのに使う（#6140）。
+    """
+    entries: dict[str, str] = {}
+    if ref is None:
+        for path in sorted(product_dictionaries(product)):
+            entries.update(parse_dictionary((ROOT / path).read_text(encoding="utf-8"))[0])
+        return entries
+    listed = git("ls-tree", "-r", "--name-only", ref, "--", f"{product.frontend}/src/lib")
+    for path in sorted(listed.splitlines()):
+        if is_product_dictionary(product, path):
+            entries.update(parse_dictionary(git_show(ref, path) or "")[0])
+    return entries
+
+
 def is_platform_dictionary(path: str) -> bool:
     return bool(PLATFORM_DICTIONARY.match(path)) and not (
         UNIT_TEST.search(path) or path.endswith(".d.ts")
@@ -846,11 +887,7 @@ def is_relevant_source(product: Product, path: str) -> bool:
 def select(product: Product, impact: ImpactMap | None, base: str, head: str = "HEAD") -> Selection:
     selection = Selection(product)
     all_specs = set(list_specs(product))
-    dictionaries: set[str] = {
-        str(p.relative_to(ROOT)).replace(os.sep, "/")
-        for p in (ROOT / product.frontend / "src" / "lib").glob("*i18n*.ts")
-        if not UNIT_TEST.search(p.name)
-    }
+    dictionaries = product_dictionaries(product)
     # 共有 UI の文言の辞書（#1580）。module の先頭で評価されるため、行で選ぶと全画面の共通の処理に
     # なる（全 spec を選ぶ）。製品の辞書と同じくキー単位で参照元に置き換える。
     for package in PLATFORM_FRONTEND:
@@ -860,6 +897,7 @@ def select(product: Product, impact: ImpactMap | None, base: str, head: str = "H
             if is_platform_dictionary(rel):
                 dictionaries.add(rel)
     texts: dict[str, list[str]] | None = None
+    merged: tuple[dict[str, str], dict[str, str]] | None = None
 
     def source_lines(path: str, lines: set[int], reason: str, ref: str) -> None:
         """`ref` の行番号の `lines` を、記録の commit の行番号に移して spec を選ぶ。"""
@@ -946,6 +984,12 @@ def select(product: Product, impact: ImpactMap | None, base: str, head: str = "H
             after = (ROOT / change.new).read_text(encoding="utf-8")
             shared_dictionary = is_platform_dictionary(old)
             keys, old_values, structural = dictionary_changes(before, after, shared_dictionary)
+            if keys and not shared_dictionary:
+                # 製品の辞書の間で移しただけのキー（重ねた結果の値が同じ）は、文言の変更に数えない
+                # （#6140。辞書を module に分ける・module の間で移す変更で、参照元を選ばない）。
+                if merged is None:
+                    merged = (product_entries(product, base), product_entries(product, None))
+                keys = {key for key in keys if merged[0].get(key) != merged[1].get(key)}
             if structural:
                 source_lines(
                     old, changed_old_lines(base, head, old, change.new), "i18n の処理の変更", base
