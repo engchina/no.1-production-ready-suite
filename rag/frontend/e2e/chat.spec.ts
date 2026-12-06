@@ -150,6 +150,8 @@ async function mockChat(
     streamBody?: string;
     /** 送信の後に会話が返すメッセージ（既定は質問と完了した回答）。 */
     sentMessages?: object[];
+    /** 会話の作成（POST /api/chat/conversations）を失敗させる。 */
+    createFails?: boolean;
   } = {}
 ): Promise<() => void> {
   let sent = false;
@@ -232,6 +234,13 @@ async function mockChat(
     }
     if (path === "/api/chat/conversations") {
       if (request.method() === "POST") {
+        if (options.createFails) {
+          await route.fulfill({
+            status: 500,
+            json: { data: null, error_messages: ["会話を作成できませんでした。"], warning_messages: [] },
+          });
+          return;
+        }
         created = true;
         await route.fulfill({
           json: {
@@ -1167,6 +1176,24 @@ test("会話名変更の失敗を入力欄直下へ表示する", async ({ page 
     sessions.getByRole("alert").filter({ hasText: "会話名を変更できませんでした。" })
   ).toBeVisible();
   await expect(input).toBeFocused();
+});
+
+test("会話を作れなかったら、入力欄の下に共有の ApiErrorBanner で今の文と詳細を出す（#6183）", { tag: "@responsive" }, async ({ page }) => {
+  await mockChat(page, "ready", [], { createFails: true });
+  await page.goto("/chat");
+  await selectSearchAnswerProfile(page, "経理アシスタント");
+
+  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+  const failure = page.getByTestId("chat-action-error");
+  // 要約は今の文のまま。danger の Banner（role="alert"）で、HTTP ステータスなどは「詳細」に出す。
+  await expect(failure.getByRole("alert")).toContainText("メッセージの送信に失敗しました。");
+  await expect(failure.locator("details summary")).toHaveText("詳細");
+  await expect(failure.locator("details")).toContainText("500");
+  // 入力欄（送信のボタン）の下に出す（3 製品で同じ ChatComposer の footer）。
+  const sendBox = await page.getByTestId("chat-run-stop").boundingBox();
+  const failureBox = await failure.boundingBox();
+  expect(sendBox && failureBox && failureBox.y >= sendBox.y + sendBox.height).toBeTruthy();
+  await expectNoPageOverflow(page);
 });
 
 test("未送信の会話があれば新しい会話を増やさず再利用する", async ({ page }) => {

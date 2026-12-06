@@ -464,7 +464,12 @@ for (const theme of ["light", "dark"] as const) {
     }
     await section.getByRole("spinbutton", {name:"ベクトル検索の比重",exact:true}).fill("0");
     await section.getByRole("spinbutton", {name:"全文検索の比重",exact:true}).fill("0");
-    await expect(section.getByRole("alert")).toBeVisible();
+    // 組の検証エラーは群の直下の共有の FieldError（群と各欄の説明に結ぶ。#6183）。
+    const ratioError = section.getByRole("alert");
+    await expect(ratioError).toHaveText("比重は 0 以上で指定し、各組の少なくとも一方を 0 より大きくしてください。");
+    await expect(ratioError).toHaveAttribute("id", "rrf_method_ratio-error");
+    await expect(section.getByRole("group", {name:"ベクトル検索と全文検索の比重"})).toHaveAttribute("aria-describedby", "rrf_method_ratio-error");
+    await expect(section.getByRole("spinbutton", {name:"全文検索の比重",exact:true})).toHaveAttribute("aria-describedby", /rrf_method_ratio-error/);
     await expect(page.getByRole("button", {name:"回答の設定を保存",exact:true})).toBeDisabled();
     await section.getByRole("spinbutton", {name:"全文検索の比重",exact:true}).fill("3");
     await section.screenshot({path:testInfo.outputPath(`rrf-ratios-${theme}.png`)});

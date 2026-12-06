@@ -53,7 +53,6 @@ import {
 import { ApiErrorState } from "@/components/StateViews";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
-  ApiError,
   type DeploymentMode,
   type ServiceCatalogItemData,
   type ServiceExecutionPolicy,
@@ -797,10 +796,16 @@ function ServiceLogPanel({
           <ListSkeleton rows={4} rowClassName="h-4" className="gap-2" />
         </TimedLoadingState>
       ) : logsQuery.isError ? (
-        <div className="px-3 py-4 text-xs text-danger-fg" role="alert">
-          {logsQuery.error instanceof ApiError
-            ? logsQuery.error.message
-            : t("settings.services.logs.loadError")}
+        // ログの読み取りの失敗は、要約・再試行・閉じた「詳細」の共有の ApiErrorState で出す（messaging.md §3.6・
+        // §10.3.1。#6183）。要約は backend の文（無ければ既定の文）、HTTP ステータスなどは「詳細」に出す。
+        <div className="p-3">
+          <ApiErrorState
+            error={logsQuery.error}
+            fallback={t("settings.services.logs.loadError")}
+            onRetry={() => void logsQuery.refetch()}
+            retrying={logsQuery.isFetching}
+            testId="services-logs-error"
+          />
         </div>
       ) : content ? (
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words px-3 py-3 font-mono text-xs leading-relaxed text-fg">
