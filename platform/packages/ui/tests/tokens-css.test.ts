@@ -317,4 +317,10 @@ describe("tokens CSS", () => {
       expect(read(file)).not.toMatch(/\.dark\s*\{[^}]*#[0-9a-f]{3,8}/i);
     }
   });
+
+  it("表の行の最小の高さはトークンで決め、タッチ端末でも変えない（#6150）", () => {
+    const spacing = read("tokens/spacing.css");
+    expect(spacing).toMatch(/--table-row-height:\s*40px;/);
+    expect(spacing.slice(spacing.indexOf("@media (pointer: coarse)"))).not.toMatch(/--table-row-height:/);
+  });
 });

@@ -9,7 +9,8 @@ export async function expectGrowingList(page: Page, testInfo: TestInfo, id: stri
   const area = page.getByTestId(`${id}-scroll-region`);
   await expect(area).toBeVisible();
   const before = await area.evaluate((node) => node.clientHeight);
-  await page.setViewportSize({ width, height: 1400 });
+  // 25 行（行の最小の高さ 40px。#6150）が表の領域に収まりきらない高さにする。1400px では全部の行が入り、中のスクロールが要らない。
+  await page.setViewportSize({ width, height: 1200 });
   if (mobile) {
     await expect.poll(() => area.evaluate((node) => node.clientHeight)).toBe(before);
   } else {
@@ -20,7 +21,7 @@ export async function expectGrowingList(page: Page, testInfo: TestInfo, id: stri
   await area.press("End");
   await expect.poll(() => area.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
   if (!mobile) {
-    await page.setViewportSize({ width: 1920, height: 1400 });
+    await page.setViewportSize({ width: 1920, height: 1200 });
     await expect(area).toBeVisible();
   }
   await expectNoPageOverflow(page);

@@ -26,13 +26,13 @@ describe("DataTable の既定出力", () => {
   it("新しい props を渡さなければ、スクロール領域・選択・sticky の属性を出さない", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} />);
     // relative: 行の中の sr-only（absolute）のラベルを表のスクロール領域の中に閉じ込める（#1116）。
-    expect(html).toMatch(/^<div class="relative rounded-md border border-border bg-surface overflow-x-auto">/);
+    expect(html).toMatch(/^<div class="relative bg-surface overflow-x-auto">/);
     expect(html).not.toContain('role="region"');
     expect(html).not.toContain("data-selected");
     expect(html).not.toContain("aria-current");
     expect(html).not.toContain("sticky");
     expect(html).not.toContain("style=");
-    expect(html).toContain('class="min-w-full text-left text-xs divide-y divide-border"');
+    expect(html).toContain('class="min-w-full border-b border-border text-left text-xs divide-y divide-border"');
   });
 
   it("並べ替え列は th に aria-sort を持ち、ボタンは折り返さず sm ボタン高（タッチ 44px）を当たり判定にする", () => {
@@ -47,9 +47,9 @@ describe("DataTable の既定出力", () => {
 describe("DataTable の一覧向け機能", () => {
   it("stickyHeader は thead を固定し、罫線を th の内側に持たせる", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} stickyHeader />);
-    expect(html).toMatch(/<thead class="bg-surface-sunken text-fg-muted sticky top-0 z-10">/);
+    expect(html).toMatch(/<thead class="bg-surface text-fg-muted sticky top-0 z-10">/);
     expect(html).toContain("shadow-[inset_0_-1px_0_var(--color-border)]");
-    expect(html).toContain('class="min-w-full text-left text-xs"');
+    expect(html).toContain('class="min-w-full border-b border-border text-left text-xs"');
   });
 
   it("scrollAriaLabel はスクロール領域を Tab で到達できる region にする", () => {
@@ -100,8 +100,8 @@ describe("DataTable の一覧向け機能", () => {
         renderRowDetail={(row) => (row.id === "a" ? <p>補足</p> : null)}
       />
     );
-    expect(html).toContain('class="text-left text-xs divide-y divide-border table-fixed min-w-[40rem]"');
-    expect(html).toMatch(/<tr data-row-kind="data" aria-label="ALPHA を表示" data-testid="row-a" class="h-\[3.5rem\]"><th scope="row" class="px-3 py-2 text-left font-normal">ALPHA<\/th>/);
+    expect(html).toContain('class="border-b border-border text-left text-xs divide-y divide-border table-fixed min-w-[40rem]"');
+    expect(html).toMatch(/<tr data-row-kind="data" aria-label="ALPHA を表示" data-testid="row-a" class="h-\[3.5rem\]"><th scope="row" class="h-\[var\(--table-row-height\)\] px-3 py-1 text-left font-normal">ALPHA<\/th>/);
     expect(html).toMatch(/<tr data-row-kind="detail"><td colSpan="2" class="px-3 py-2"><p>補足<\/p><\/td><\/tr>/i);
     expect(html.match(/data-row-kind="detail"/g)).toHaveLength(1);
   });

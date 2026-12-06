@@ -33,8 +33,9 @@ export const buttonVariants = cva(
           "bg-accent-emphasis text-fg-on-accent hover:enabled:not-aria-disabled:bg-accent-emphasis-hover active:enabled:not-aria-disabled:bg-accent-emphasis-active forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none",
         secondary:
           "border-border-control bg-surface text-fg hover:enabled:not-aria-disabled:bg-surface-hover active:enabled:not-aria-disabled:bg-[color-mix(in_srgb,var(--color-fg)_12%,var(--color-surface))]",
+        // 無効のときも枠と地を持たない（枠なしのボタンが、無効のときだけ箱になって目立たないようにする。#6150）。
         ghost:
-          "bg-transparent text-fg hover:enabled:not-aria-disabled:bg-surface-hover active:enabled:not-aria-disabled:bg-[color-mix(in_srgb,var(--color-fg)_12%,var(--color-surface))]",
+          "bg-transparent text-fg hover:enabled:not-aria-disabled:bg-surface-hover active:enabled:not-aria-disabled:bg-[color-mix(in_srgb,var(--color-fg)_12%,var(--color-surface))] disabled:border-transparent disabled:bg-transparent aria-disabled:border-transparent aria-disabled:bg-transparent forced-colors:disabled:border-[GrayText]",
         danger:
           "bg-danger-emphasis text-fg-on-emphasis hover:enabled:not-aria-disabled:bg-danger-emphasis-hover active:enabled:not-aria-disabled:bg-danger-emphasis-active forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none",
       },

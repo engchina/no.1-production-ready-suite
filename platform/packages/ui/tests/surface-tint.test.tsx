@@ -85,10 +85,10 @@ describe("surfaceTintFor（淡い面の class から系統を返す）", () => {
 });
 
 describe("共有の部品は淡い面に data-surface-tint を付ける（#1671）", () => {
-  it("StatusBadge と Banner は面の系統を付け、neutral は付けない", () => {
+  it("StatusBadge と Banner は面の系統を付ける（neutral は灰色の面。#6150）", () => {
     expect(renderToStaticMarkup(<StatusBadge variant="info" label="情報" />)).toContain('data-surface-tint="info"');
     expect(renderToStaticMarkup(<StatusBadge variant="pending" label="待機" />)).toContain('data-surface-tint="warning"');
-    expect(renderToStaticMarkup(<StatusBadge variant="neutral" label="未設定" />)).not.toContain("data-surface-tint");
+    expect(renderToStaticMarkup(<StatusBadge variant="neutral" label="未設定" />)).toContain('data-surface-tint="neutral"');
     for (const severity of ["success", "info", "warning", "danger"] as const) {
       expect(renderToStaticMarkup(<Banner severity={severity}>本文</Banner>)).toContain(`data-surface-tint="${severity}"`);
     }

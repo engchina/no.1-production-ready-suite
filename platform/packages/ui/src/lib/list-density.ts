@@ -2,7 +2,8 @@
  * 一覧の表示密度（3 製品で共通。NL2SQL の基準、#265）。
  *
  * 件数が多い一覧は DataTable の `stickyHeader` + `visibleRows` で表の中を縦スクロールにし、
- * ページ全体を伸ばさない。表示行数は md（48rem）未満 5 行・md 以上 8 行、行の最小高さは 3.5rem。
+ * ページ全体を伸ばさない。表示行数は md（48rem）未満 5 行・md 以上 8 行。行の最小高さは、表が `--table-row-height`（40px。#6150）、
+ * 表ではない行リストが 3.5rem。
  * 製品で行数や高さの数値を書かず、ここの定数を使う。
  */
 export const INFORMATION_LIST_VISIBLE_ROWS = {
@@ -22,7 +23,7 @@ export const INFORMATION_TABLE_VISIBLE_ROWS = {
 export const INFORMATION_TABLE_FIXED_VISIBLE_ROWS = INFORMATION_LIST_VISIBLE_ROWS.mobile;
 
 /** 表の行の最小高さ。1 行セルでも行の高さをそろえる（2 行セルで超えた分は visibleRows の実測が吸収する）。DataTable の `rowProps` の className に渡す。 */
-export const INFORMATION_TABLE_ROW_CLASS = "h-[3.5rem]";
+export const INFORMATION_TABLE_ROW_CLASS = "h-[var(--table-row-height)]";
 
 /** 表ではない行リスト（カードの行）の最小高さ。 */
 export const INFORMATION_LIST_ROW_CLASS = "min-h-[3.5rem]";

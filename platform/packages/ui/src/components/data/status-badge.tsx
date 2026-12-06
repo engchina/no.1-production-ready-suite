@@ -28,12 +28,13 @@ export type StatusVariant =
   | "danger";
 
 const VARIANT_STYLES: Record<StatusVariant, string> = {
-  neutral: "border-border-control bg-surface text-fg-muted",
-  info: "border-info-border bg-info-subtle text-info-fg",
-  pending: "border-warning-border bg-warning-subtle text-warning-fg",
-  success: "border-success-border bg-success-subtle text-success-fg",
-  warning: "border-warning-border bg-warning-subtle text-warning-fg",
-  danger: "border-danger-border bg-danger-subtle text-danger-fg",
+  // 枠線は持たず、淡い面と文字とアイコンで示す（#6150）。neutral は灰色の面（`data-surface-tint="neutral"` が文字を 1 段深くする）。
+  neutral: "bg-surface-hover text-fg-muted",
+  info: "bg-info-subtle text-info-fg",
+  pending: "bg-warning-subtle text-warning-fg",
+  success: "bg-success-subtle text-success-fg",
+  warning: "bg-warning-subtle text-warning-fg",
+  danger: "bg-danger-subtle text-danger-fg",
 };
 
 /*
@@ -72,7 +73,7 @@ export function StatusBadge({
       className={cn(
         // 折り返すバッジでもアイコンは 1 行目の中心にそろえる（items-start + 行の高さの箱。#2371）。
         // max-w-full: 長いラベルで入れ物を押し広げない（#4801）。
-        "inline-flex max-w-full items-start justify-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex max-w-full items-start justify-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium forced-colors:border",
         VARIANT_STYLES[variant],
         className
       )}

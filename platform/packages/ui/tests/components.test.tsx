@@ -287,7 +287,7 @@ describe("StatusBadge", () => {
   });
 
   it("pending は warning と同じ配色（非推奨の別名）", () => {
-    const colors = (html: string) => html.match(/border-warning-border bg-warning-subtle text-warning-fg/)?.[0];
+    const colors = (html: string) => html.match(/bg-warning-subtle text-warning-fg/)?.[0];
     expect(colors(renderToStaticMarkup(<StatusBadge variant="pending" label="待機" />))).toBeTruthy();
     expect(colors(renderToStaticMarkup(<StatusBadge variant="warning" label="注意" />))).toBeTruthy();
   });
