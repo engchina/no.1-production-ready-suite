@@ -15,6 +15,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "./button";
 import { toneIcon, type FeedbackTone } from "./feedback-tone";
 import { MessageText } from "./message-text";
+import { CardDepthContext } from "./card";
 
 /**
  * ConfirmDialog（確認ダイアログ）。
@@ -115,7 +116,8 @@ export function ConfirmProvider({
 
   return (
     <ConfirmContext.Provider value={confirm}>
-      {children}
+      {/* ダイアログは本文の面の外。中の Card は箱のまま描く（#6158）。 */}
+      <CardDepthContext.Provider value={-1}>{children}</CardDepthContext.Provider>
       {state ? (
         <ConfirmDialog
           options={state.options}

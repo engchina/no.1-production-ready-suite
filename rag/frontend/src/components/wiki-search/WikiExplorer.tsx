@@ -562,7 +562,8 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   );
 
   return (
-    <Card>
+    // 中を見出し・一覧・詳細・フッターに線で分けた道具のパネルなので、置かれた場所によらず箱で出す（#6158）。
+    <Card variant="outlined">
       <div ref={box} className={`wiki-explorer-shell flex min-w-0 flex-col bg-surface ${full ? "h-full overflow-auto" : ""}`}>
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 pt-2">
           <h2 className="font-semibold">{title}</h2>

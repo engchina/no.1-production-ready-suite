@@ -204,6 +204,10 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 - `Section` の見出しは 16px / 600（ページタイトル 24px とカード見出し 14px の間の段）
 - 説明は長い識別子も段の幅で折り返し、対象の操作を押し出さない。狭い画面では操作を説明の下へ置き、操作名や説明を省略したりページの横溢れを隠したりして解決しない（#4530）。
 - 読み取り専用の長い本文を高い閲覧領域に収める場合は `INFORMATION_CARD_LIST_SCROLL_CLASS` と `INFORMATION_TABLE_FOCUS_CLASS` を使う。見出しを外に残し、Tabで到達できる名前付き領域にする。短い本文は上限高まで引き伸ばさない（#4530）。
+- **本文の直下の `Card` は箱ではなく、上の細い線と見出しで示す**（`variant="plain"`。#6158）。`PageBody` と `SideSheet` の本文は 1 枚の面なので、その直下の `Card` は外枠・角丸・地・左右の余白を持たず、内容の左端がページの題・`Section` の見出しの左端とそろう。上の線がまとまりを区切る。`PageBody` とタブの中身（`role="tabpanel"`）の直下の先頭の `Card` だけは線を持たない（`PageHeader`・タブの下線が区切る）。
+  - 既定は置かれた場所で決まる。`Card` の中の `Card`・`PageBody` の外の `Card`（ログインなど）は今までどおり箱（`variant="outlined"`）。`PageBody` の中でも、`ConfirmDialog`・`ListDetailLayout` の詳細の列（自分の枠を持つ）・`ChatLayout` の会話の欄は、中の `Card` を箱として描く（深さを数え直す）。製品は原則 `variant` を渡さない。
+  - 箱のまま出すものだけ `variant="outlined"` を明示する: 処理の経過のカードと、それと対で出す回答のカード（RAG 検索）、中を線で分けた道具のパネル（RAG の Wiki の探索）。
+  - 製品で `Card` に枠・地・角丸のクラスを足して箱に戻さない。まとまりを強く分けたいときは `Section` を分ける。
 
 ### wide 画面の 100% 充填（新設）— ★ カードの中身を左に残さない
 
@@ -908,7 +912,7 @@ import { SearchField } from "@production-ready/ui";
 
 ### `ListDetailLayout`（新規）— ★ 一覧は狭く、詳細は広く。xl 未満は 1 ペイン（#2281）
 
-`ListDetailLayout` の `listVariant="table"` は、1 ペインの主一覧を標準の表として出す。見出しと件数は `listHeader` の `Section` / `ListToolbar`、表の枠と高さは `DataTable` の `visibleRows`、ページ送りは `listFooter` が持つ。見出し・件数・表・ページ送りは共有カードの背景・枠・内側の余白にまとめる。固定の高さは外側に付けず、選択・詳細・戻るときのフォーカスの復元は従来どおりとする（#5043）。2 ペインでは従来の一覧列の構成を使う（#3749）。
+`ListDetailLayout` の `listVariant="table"` は、1 ペインの主一覧を標準の表として出す。見出しと件数は `listHeader` の `Section` / `ListToolbar`、表の枠と高さは `DataTable` の `visibleRows`、ページ送りは `listFooter` が持つ。見出し・件数・表・ページ送りは 1 つのまとまり（`Card` の `plain`。箱ではなく本文の面に直接置く。#6158）にまとめる。固定の高さは外側に付けず、選択・詳細・戻るときのフォーカスの復元は従来どおりとする（#5043）。2 ペインでは従来の一覧列の構成を使う（#3749）。
 
 `ListDetailLayout layout="single"` は、幅に関わらず全幅の一覧から全幅の詳細へ切り替える選択肢です。既定の `responsive` は xl 以上で分割します。戻る操作は画面の `PageHeader` が持ち、URL の選択は `useUrlSelection` の `singlePane: true` とそろえます（#3635）。
 
@@ -1117,9 +1121,11 @@ md 未満の上端の通知がナビゲーションのバーより高い場合�
 
 **ライトは影で、ダークは面の明度で段を作ります。** ダークで影がほぼ見えないのは物理的事実です。**この順序を崩さないこと。**
 
+地（canvas）と面（surface）は、ライトもダークも同じ色の 1 枚です（#6145・#6158）。段を持つのは浮くもの（raised / overlay）と窪み（sunken）だけで、本文の中の区切りは余白と細い線（`--color-border`）で示します。
+
 | トークン | light | dark | 用途 |
 |---|---|---|---|
-| `--color-canvas` | `#ffffff` | `#101318` | ページ / シェルの地（ライトは面と同じ白の 1 枚。#6145） |
+| `--color-canvas` | `#ffffff` | `#181c23` | ページ / シェルの地（ライトもダークも面と同じ色の 1 枚。#6145・#6158） |
 | `--color-surface` | `#ffffff` | `#181c23` | カード・パネル |
 | `--color-surface-raised` | `#ffffff` | `#20252e` | popover, dropdown, toast |
 | `--color-surface-overlay` | `#ffffff` | `#272d38` | dialog, command palette |
@@ -1556,6 +1562,7 @@ QA に事前共有してください。**190点あります。**
 | 243 | **通知の表示中のページの末尾の余白を、覆う操作があるときだけ空ける**（#6108。`<Toaster/>` の `useToastBottomReserve`） | 211 の通知の表示中は常に通知の領域の高さ + 1rem → スクロールしきったときに通知の範囲に入る操作（ボタン・リンク・入力欄など）があるときだけ、その操作が通知の上に出る高さ。覆う操作が無い画面（データベース設定の保存など、末尾の操作が左にある画面）は 1.5rem のまま | 通知が何も覆わない画面の末尾に大きな空白を出さず、#5354 の表の行メニュー・末尾の操作を覆わない約束は保つ（§4「Toaster」） |
 | 244 | **面を 1 枚にする: ライトの地が白になり、カードの影が無くなり、サイドバーが明るい地になる**（#6145） | ライトの `--color-canvas` は `#f7f8fa` → **`#ffffff`**（ダークは `#101318` のまま）。`--shadow-card` は `--shadow-sm` → **影なし**（枠線は残す。一覧・通知・ダイアログの影は変えない）。サイドバーと md 未満の上端のバーは常時暗い面（`data-surface="inverted"`・`--color-sidebar`）→ **テーマの面（`bg-surface`）と右の細い線**。ナビの行は 38.5px（`h-11`）・アイコン 20px → **`--nav-item-height` 32px（タッチ端末 44px）・アイコン 16px**、行の間は 3.5px → 1.75px、行の文字は `--color-fg`・アイコンとグループ名は `--color-fg-muted`。現在地は濃い塗り（`bg-accent-emphasis`）と白い文字 → **淡い面（`bg-accent-subtle`）・`--color-accent-fg-strong`・太さ 500**、左のバーは `--color-accent-emphasis`（位置でも示す）。ページの題は 20px / 28px・700 → **24px / 32px・600**。タブの無い `PageHeader` の下線は常時 → **本文をスクロールして内容が下に入ったときだけ**（`main#pr-main` の scroll で見出しに `data-scrolled` を付ける。CSS のスクロールに連動する animation は、終わらない animation が `document.getAnimations()` に残るので使わない）。タブのある見出しの下線は変えない。見出しの上下の余白は上下 `--page-header-py` → **上 `pt-6`・下 `pb-3`**（タブありは上だけ）。カードの形の面に直に書いていた `shadow-sm`（`ListDetailLayout`・`ChatLayout`・`BlockedPageNotice`・`system-settings` の `users-roles`・NL2SQL の 7 か所）も `--shadow-card` にそろえる。`main#pr-main` は条件なしの `outline-none`（プログラムでだけフォーカスを移す入れ物。枠は外側の入れ物に切られて左の 1 本だけ残り、明るいサイドバーの端で青い縦線に見えた） | 内容（表・フォーム）を 4 つの面（紺のサイドバー・白い見出しの帯・灰色の地・影つきのカード）で包んでいて、内容より面の境目が目に入った。面を 1 枚にして構造を余白と細い線で示し、影は浮くものだけ、濃い塗りは主操作のボタンだけに使う。ツールチップの反転面・操作部品の高さ・入力欄の枠の濃さ（WCAG 1.4.11）・ダークの面の明度の段は変えない |
 | 245 | **一覧の表が外枠を持たず、行が低くなり、ページ送りと状態のバッジの枠が無くなる**（#6150） | `DataTable` と `TableSkeleton` は外枠（`border`）・角丸・表頭の灰色の地（`bg-surface-sunken`）→ **外枠なし・表頭は面と同じ地（文字は今までどおり `text-fg-muted`・12px / 600）・表（`<table>`）の下に 1 本の線**。行の最小の高さは `INFORMATION_TABLE_ROW_CLASS` の 3.5rem（49px）と上下 7px の余白 → **`--table-row-height` 40px と上下 3.5px**（`<td>` の高さで持つので、`INFORMATION_TABLE_ROW_CLASS` を渡さない表にも付く）。表頭の高さは 2.5rem（35px）→ **`--button-height-sm`**（32px。タッチ端末 44px。並べ替えの列見出しの操作領域と同じ）。`dense` の表は変えない。ページ送り（`Pagination` / `CursorPagination`）の送りのボタンは `secondary` → **`ghost`**、カーソル型の「N / M ページ」の枠と角丸も外す（ページ番号の入力欄・表示件数の選択は枠を残す）。`ghost` のボタンは無効のときも枠と地を持たない。`StatusBadge` は淡い面と枠線 → **淡い面だけ**（neutral は `bg-surface-hover`。強制カラーモードでは枠線を出す。アイコンは残す） | #6145 で面を 1 枚にした後も、一覧の中では枠線・表頭の地・バッジの枠・ページ送りの枠が重なり、値（名前・状態・日時）より枠が目に入った。表は細い線と余白だけで組み、同じ高さに入る行を増やす（表頭 + 8 行で約 430px → 352px）。**高くなる行もある**: `INFORMATION_TABLE_ROW_CLASS` を渡していなかった表（RAG の品質評価・実行履歴・言語資源・ファイル種別の既定、NL2SQL の用語・全体のルール、Agent の自動実行、共有の実行履歴の一部）は、1 行のセルの行が 30px → 40px になり、ほかの表と行の高さがそろう。件数（`ListCount`）の位置・並べ替え・選択・固定表頭・表示行数・ページ送りの操作と読み上げは変えない。表の文字は 12px のまま（14px にすると 1280px で横スクロールが増える）。neutral のバッジは、ホバーの行・選択中の行の上では面の差が無く、文字とアイコンで示す |
+| 246 | **本文の直下のカードが箱ではなく線と見出しになり、ダークの地が面と同じ色になる**（#6158） | `PageBody` / `SideSheet` の本文の直下の `Card` は `rounded-lg border bg-surface` の箱 → **上の 1 本の線・地なし・左右の余白 0**（`variant="plain"`。本文・タブの中身の先頭の `Card` は線なし）。`CardHeader` の余白は `p-5 pb-3` → `pt-4 pb-3`、`CardContent` は `p-5 pt-0` → `pb-1`。`ListDetailLayout` の 1 ペインの主一覧も `plain`。ダークの `--color-canvas` は `#101318` → **`#181c23`**（`--color-surface` と同じ）。`Card` の中の `Card`・`PageBody` の外の `Card`・処理の経過のカード（`variant="outlined"`）・2 ペインの列・チャットの枠は変えない | #6145・#6150 の後も、本文は「見出しの下に枠、その中に入力欄」という箱の入れ子で、入力欄の左端がページの題とそろわず、値より枠が目に入った。本文は 1 枚の面にし、まとまりは線と見出しと余白で示す。ダークは、箱が無くなると見出しの帯・表だけが明るい面として浮くので、地を面にそろえた（浮くものの段 raised / overlay と窪み sunken は残す）。画面の構成（`PageHeader` → `PageBody` → `Section` → `Card`）・節の順・操作の位置は変えない |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 

@@ -71,9 +71,9 @@ async function topLevelPanelStyle(page: Page, prefix: "security-users" | "securi
   await expect(panel).toBeVisible();
   return panel.evaluate((node) => {
     const style = window.getComputedStyle(node);
+    // 上の線は前のまとまりとの区切りで、前に案内などがあるかで有無が変わるので比べない（#6158）。
     return {
       backgroundColor: style.backgroundColor,
-      borderTopWidth: style.borderTopWidth,
       borderRadius: style.borderRadius,
       paddingTop: style.paddingTop,
       boxShadow: style.boxShadow,
