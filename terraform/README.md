@@ -643,7 +643,7 @@ curl -i http://127.0.0.1:8020/api/health
 cd /u01/aipoc/no.1-production-ready-suite/agent/backend && sudo -u opc /usr/local/bin/uv run python -m app.cli.agent_system_schema --initialize
 ```
 
-既存の Agent の instance（Basic 認証で配備したもの）を更新する手順は [agent/docs/security-rbac.md §8](../agent/docs/security-rbac.md#8-既存環境の更新手順215) を参照してください。
+既存の Agent の環境を更新する手順（共通 `.env` の確認・システムテーブルの作成・更新・データを消す migration の承認）は [agent/docs/security-rbac.md §8](../agent/docs/security-rbac.md#8-既存環境の更新手順215) を参照してください。
 
 ### Agent の sandbox 用 project を手動で用意する（#5132）
 

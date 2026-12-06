@@ -70,7 +70,8 @@ frontend の Vite は `BACKEND_URL` を明示したときだけ `/api` を backe
 `BACKEND_URL` を渡さずに `npm run dev` すると hermetic モードになり、`/api` は proxy されず 404 を返します（起動時に警告を 1 行表示）。
 `scripts/start-all.sh` / `scripts/start-frontend.sh` は `BACKEND_URL` を明示して起動します。
 
-ローカル開発の既定は `PLATFORM_AUTH_MODE=local`（全権限のローカル利用者。ログイン不要）です。ログインを確認するときは
+ローカル開発でログインを省くときは、共通 `.env` に `PLATFORM_ENVIRONMENT=local` と `PLATFORM_AUTH_MODE=local` を書きます（全権限のローカル利用者。
+`PLATFORM_AUTH_MODE` の既定は `authenticated`）。ログインを確認するときは
 `PLATFORM_AUTH_MODE=authenticated` にし、共通 `.env` の `PLATFORM_ORACLE_*` と `PLATFORM_ADMIN_LOGIN_USER_PASSWORD` を設定して
 運用設定 > システムテーブル か `cd backend && uv run python -m app.cli.agent_system_schema --initialize` でテーブルを作ります（[docs/security-rbac.md](docs/security-rbac.md)）。
 
@@ -151,9 +152,9 @@ FULL=1 scripts/check-all.sh                                 # CI と同じく全
 
 ## 既存環境の更新手順（#215）
 
-#215 で Agent も共通認証のログインと権限管理になり、Resource Manager の stack の Nginx Basic 認証を廃止しました。
-共通 `.env` の `PLATFORM_ADMIN_*` の確認、`PLATFORM_AUTH_MODE=authenticated`、システムテーブルの作成・更新、
-Nginx の Basic 認証の削除の手順は [docs/security-rbac.md §8](docs/security-rbac.md#8-既存環境の更新手順215) を参照してください。
+#215 で Agent も共通認証のログインと権限管理になりました（Nginx の Basic 認証と製品ごとの Nginx の site は持ちません）。
+共通 `.env` の `PLATFORM_ADMIN_*` と `PLATFORM_AUTH_MODE=authenticated` の確認、再配備（システムテーブルの作成・更新）、
+データを消す migration の承認の手順は [docs/security-rbac.md §8](docs/security-rbac.md#8-既存環境の更新手順215) を参照してください。
 
 ## OCI への配備（Resource Manager）
 
@@ -186,7 +187,7 @@ Agent Control Plane は専用の Compute 1 台に配備します。ログイン�
 
 ## セキュリティ境界
 
-- production（`PLATFORM_AUTH_MODE=authenticated`）は全 API を既定拒否の権限 manifest で守ります。Cookie のないリクエストは 401 です
+- `PLATFORM_AUTH_MODE=authenticated`（既定。staging / production はこの値が必須）は全 API を既定拒否の権限 manifest で守ります。Cookie のないリクエストは 401 です
   （RAG / NL2SQL と同じ。`X-Agent-Roles` などの header は使いません）（[docs/security-rbac.md](docs/security-rbac.md)）。
 - 承認の決定者はログイン中の利用者です。
 - モデルの API key・外部の token は API/snapshot/log/Artifact に出しません。SDK の tracing は無効です。
