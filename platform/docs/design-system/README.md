@@ -195,9 +195,9 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 - `Section` の見出しは 16px / 600（ページタイトル 24px とカード見出し 14px の間の段）
 - 説明は長い識別子も段の幅で折り返し、対象の操作を押し出さない。狭い画面では操作を説明の下へ置き、操作名や説明を省略したりページの横溢れを隠したりして解決しない（#4530）。
 - 読み取り専用の長い本文を高い閲覧領域に収める場合は `INFORMATION_CARD_LIST_SCROLL_CLASS` と `INFORMATION_TABLE_FOCUS_CLASS` を使う。見出しを外に残し、Tabで到達できる名前付き領域にする。短い本文は上限高まで引き伸ばさない（#4530）。
-- **本文の直下の `Card` は箱ではなく、上の細い線と見出しで示す**（`variant="plain"`。#6158）。`PageBody` と `SideSheet` の本文は 1 枚の面なので、その直下の `Card` は外枠・角丸・地・左右の余白を持たず、内容の左端がページの題・`Section` の見出しの左端とそろう。線は前のまとまりとの区切りで、前に兄弟が無い `Card`（本文・タブの中身・入れ物の先頭）は線も持たない（`PageHeader`・タブの下線が区切る）。
-  - 既定は置かれた場所で決まる。`Card` の中の `Card`・`PageBody` の外の `Card`（ダイアログ・ログイン・2 ペインの列）は今までどおり箱（`variant="outlined"`）。製品は `variant` を渡さない。
-  - 箱のまま出すものだけ `variant="outlined"` を明示する（処理の経過のカード。独立したカードとして出す契約）。
+- **本文の直下の `Card` は箱ではなく、上の細い線と見出しで示す**（`variant="plain"`。#6158）。`PageBody` と `SideSheet` の本文は 1 枚の面なので、その直下の `Card` は外枠・角丸・地・左右の余白を持たず、内容の左端がページの題・`Section` の見出しの左端とそろう。線は前のまとまりとの区切りにだけ引く（前に兄弟がある `Card` と、`Card` だけを包む入れ物（`form` など）の前に兄弟があるとき）。本文・タブの中身・入れ物の先頭の `Card` は線を持たない（`PageHeader`・タブの下線が区切る）。
+  - 既定は置かれた場所で決まる。`Card` の中の `Card`・`PageBody` の外の `Card`（ログインなど）は今までどおり箱（`variant="outlined"`）。`PageBody` の中でも、`ConfirmDialog`・`ListDetailLayout` の詳細の列（自分の枠を持つ）・`ChatLayout` の会話の欄は、中の `Card` を箱として描く（深さを数え直す）。製品は原則 `variant` を渡さない。
+  - 箱のまま出すものだけ `variant="outlined"` を明示する: 処理の経過のカードと、それと対で出す回答のカード（RAG 検索）、中を線で分けた道具のパネル（RAG の Wiki の探索）。
   - 製品で `Card` に枠・地・角丸のクラスを足して箱に戻さない。まとまりを強く分けたいときは `Section` を分ける。
 
 ### wide 画面の 100% 充填（新設）— ★ カードの中身を左に残さない
@@ -903,7 +903,7 @@ import { SearchField } from "@production-ready/ui";
 
 ### `ListDetailLayout`（新規）— ★ 一覧は狭く、詳細は広く。xl 未満は 1 ペイン（#2281）
 
-`ListDetailLayout` の `listVariant="table"` は、1 ペインの主一覧を標準の表として出す。見出しと件数は `listHeader` の `Section` / `ListToolbar`、表の枠と高さは `DataTable` の `visibleRows`、ページ送りは `listFooter` が持つ。見出し・件数・表・ページ送りは共有カードの背景・枠・内側の余白にまとめる。固定の高さは外側に付けず、選択・詳細・戻るときのフォーカスの復元は従来どおりとする（#5043）。2 ペインでは従来の一覧列の構成を使う（#3749）。
+`ListDetailLayout` の `listVariant="table"` は、1 ペインの主一覧を標準の表として出す。見出しと件数は `listHeader` の `Section` / `ListToolbar`、表の枠と高さは `DataTable` の `visibleRows`、ページ送りは `listFooter` が持つ。見出し・件数・表・ページ送りは 1 つのまとまり（`Card` の `plain`。箱ではなく本文の面に直接置く。#6158）にまとめる。固定の高さは外側に付けず、選択・詳細・戻るときのフォーカスの復元は従来どおりとする（#5043）。2 ペインでは従来の一覧列の構成を使う（#3749）。
 
 `ListDetailLayout layout="single"` は、幅に関わらず全幅の一覧から全幅の詳細へ切り替える選択肢です。既定の `responsive` は xl 以上で分割します。戻る操作は画面の `PageHeader` が持ち、URL の選択は `useUrlSelection` の `singlePane: true` とそろえます（#3635）。
 

@@ -37,8 +37,9 @@ export function Card({ className, variant, ...props }: CardProps) {
           className={cn(
             resolved === "plain"
               ? // 本文の先頭のまとまりは、ページの見出しのすぐ下なので線を引かない。
-                // 線は前のまとまりとの区切り。前に兄弟が無い（本文・タブの中身・節の先頭）ときは引かない。
-                "border-t border-border first:border-t-0"
+                // 線は前のまとまりとの区切りにだけ引く: 前に兄弟があるとき、または Card だけを包む入れ物（form など）の前に兄弟があるとき。
+                // 本文・タブの中身・入れ物の先頭の Card には引かない（PageHeader・タブの下線と 2 本重ならない）。
+                "border-border [&:not(:first-child)]:border-t [:not(:first-child)>&:only-child]:border-t"
               : "rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
             className
           )}

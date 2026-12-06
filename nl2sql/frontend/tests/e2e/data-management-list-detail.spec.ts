@@ -107,7 +107,7 @@ test.describe("データの管理のデータの表示の全幅の一覧 → 全
     // 検索・表・ページ送りが共有カードの同じ面に含まれる（#5043）。
     const card = list.locator("[data-list-detail-card]");
     await expect(card).toBeVisible();
-    await expect(card).toHaveCSS("border-top-width", "1px");
+    await expect(card).toHaveCSS("border-top-width", "0px");
     await expect(card.locator("[data-list-detail-body]")).toBeVisible();
     await expect(card.locator("[data-list-detail-footer]")).toBeVisible();
     await expect(detail).toBeHidden();
