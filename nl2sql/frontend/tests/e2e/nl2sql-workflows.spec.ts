@@ -10067,8 +10067,18 @@ test("dark theme keeps the SQL workbench text, controls and active states legibl
   await expect(selectedEngine).toHaveCSS("color", "rgb(242, 244, 247)");
   // 375px ではナビがドロワー（#367）。開いて現在地の色を確かめ、閉じてから本文を操作する。
   await openSidebarNav(page);
-  await expect(activeQueryLink).toHaveCSS("background-color", "rgb(40, 106, 189)");
-  await expect(activeQueryLink).toHaveCSS("color", "rgb(255, 255, 255)");
+  // 現在地は淡い面（--color-accent-subtle。color-mix の結果なので、同じトークンを塗った要素の計算値と比べる）と
+  // アクセントの文字（--color-accent-fg-strong = blue-300 #7cbbff）。濃い塗りは主操作のボタンだけ（#6145）。
+  const accentSubtle = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.backgroundColor = "var(--color-accent-subtle)";
+    document.body.append(probe);
+    const value = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return value;
+  });
+  await expect(activeQueryLink).toHaveCSS("background-color", accentSubtle);
+  await expect(activeQueryLink).toHaveCSS("color", "rgb(124, 187, 255)");
   await closeSidebarNav(page);
   await expect(executeButton).toBeDisabled();
   await expect(executeButton).toHaveCSS("background-color", "rgb(37, 43, 52)");

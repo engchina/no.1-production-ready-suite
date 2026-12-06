@@ -325,7 +325,7 @@ export function SecurityManagementPanelShell({
       role="region"
       aria-labelledby={labelledBy}
       aria-label={ariaLabel}
-      className={cn("grid gap-4 rounded-md border border-border bg-surface p-4 shadow-sm", className)}
+      className={cn("grid gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]", className)}
       data-testid="security-management-panel-shell"
       data-management-id={idPrefix}
     >
@@ -423,7 +423,7 @@ export function SecurityManagementStatusBar({
 }) {
   return (
     <section
-      className="rounded-md border border-border bg-surface px-4 py-3 shadow-sm"
+      className="rounded-md border border-border bg-surface px-4 py-3 shadow-[var(--shadow-card)]"
       aria-label={ariaLabel}
     >
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">

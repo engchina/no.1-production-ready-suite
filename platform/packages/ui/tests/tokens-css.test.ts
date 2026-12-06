@@ -33,10 +33,9 @@ describe("tokens CSS", () => {
     expect(component("Sidebar.tsx").match(/data-surface="inverted"/g)).toHaveLength(1);
     expect(component("Sidebar.tsx")).toMatch(/role="tooltip"[\s\S]{0,80}data-surface="inverted"/);
     expect(component("AppShell.tsx")).not.toContain('data-surface="inverted"');
-    // タブの無い見出しの下線は、スクロールに連動する animation に対応するブラウザでだけ隠す。
-    expect(read("tokens/base.css")).toMatch(
-      /@supports \(animation-timeline: scroll\(\)\) \{\s*\.pr-page-header-edge \{\s*border-bottom-color: transparent;/
-    );
+    // タブの無い見出しの下線は、本文をスクロールしたとき（`data-scrolled`）だけ出す。終わらない animation（スクロール連動）は使わない。
+    expect(component("PageHeader.tsx")).toContain('"border-b border-transparent pb-3 pt-6 data-[scrolled]:border-border"');
+    expect(read("tokens/base.css")).not.toContain("animation-timeline");
   });
 
   it("旧トークン名の互換層（compat.css / 旧名ユーティリティ）を持たない", () => {

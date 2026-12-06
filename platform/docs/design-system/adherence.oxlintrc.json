@@ -213,7 +213,7 @@
           },
           {
             "selector": ":matches(Literal[value=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*!?text-lg(?![\\w-])/], TemplateElement[value.raw=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*!?text-lg(?![\\w-])/])",
-            "message": "text-lg を使わない（型のスケールの外。tokens.css の --text-lg は仕様外）。本文・ラベルは text-sm、セクションの見出しは text-base、ページの見出しは text-xl を使う（docs/design-system/README.md §3、#5522）。"
+            "message": "text-lg を使わない（型のスケールの外。tokens.css の --text-lg は仕様外）。本文・ラベルは text-sm、セクションの見出しは text-base、ページの見出しは text-2xl（PageHeader が持つ）を使う（docs/design-system/README.md §3、#5522）。"
           }
         ],
         "design-system/list-height": [

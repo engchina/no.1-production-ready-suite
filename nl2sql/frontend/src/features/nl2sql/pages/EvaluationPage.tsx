@@ -90,7 +90,7 @@ const TERMINAL_STATUSES = new Set<QualityEvaluationStatus>([
 ]);
 const ACTIVE_STATUSES = new Set<QualityEvaluationStatus>(["pending", "running"]);
 // 節は共有の Section（見出し・説明・右の操作。見出しの横に印を置かない。#4558）を、カードの面にして並べる。
-const sectionClass = "grid min-w-0 gap-5 rounded-lg border border-border bg-surface p-4 shadow-sm lg:p-5";
+const sectionClass = "grid min-w-0 gap-5 rounded-lg border border-border bg-surface p-4 shadow-[var(--shadow-card)] lg:p-5";
 
 /** 「評価を開始」の aria-describedby が指す、Select AI の Credential の事前条件（#1688）。 */
 const EVALUATION_CREDENTIAL_PRECONDITION_ID = "quality-evaluation-credential-precondition";

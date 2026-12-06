@@ -491,7 +491,7 @@ export function ListDetailLayout({
           "min-w-0 outline-none",
           tableList
             ? "grid gap-3"
-            : "sticky flex min-h-0 flex-col self-start overflow-hidden rounded-lg border border-border bg-surface shadow-sm",
+            : "sticky flex min-h-0 flex-col self-start overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
           // 2 ペイン: 測った高さ（見える高さ − 列の上端 − 下の余白）と、貼り付く見出しの下の位置（#2330）。
           // 1 ペイン: 画面の高さ − 2rem（md 未満はナビの上端のバー 3.5rem の分だけ低くする）。
           split
@@ -542,7 +542,7 @@ export function ListDetailLayout({
         aria-label={detailLabel}
         tabIndex={-1}
         className={cn(
-          "min-w-0 rounded-lg border border-border bg-surface shadow-sm outline-none",
+          "min-w-0 rounded-lg border border-border bg-surface shadow-[var(--shadow-card)] outline-none",
           split && !collapsed && "col-start-3",
           !showDetail && "hidden"
         )}
