@@ -1,29 +1,32 @@
 ---
 title: "Agent の文書の一覧"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: agent
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Agent の文書の一覧
 
 > `agent/docs/` の下の文書を、観点ごとに「何の文書か・いつ読むか」で挙げる（観点の定義は [docs/agents/knowledge.md](../../docs/agents/knowledge.md)「7 つの観点と文書の対応」）。どの作業でも守る規則と作業の前に読む文書は [AGENTS.md](../AGENTS.md) の表にある。
-> 文書を足す・移す・保管するときは、この一覧も同じ PR で直す（今の仕様は観点の節へ、1 回きりの調査・比較・移行の記録は「記録」へ）。
+> 文書を足す・移す・保管するときは、この一覧も同じ PR で直す（今の仕様は観点の節へ。古くなった記述・終わった移行の記録は [archive/](./archive/README.md) へ移す。基準と手順は [docs/agents/knowledge.md](../../docs/agents/knowledge.md)「文書の大きさと保管」）。
 
 ## 業務（機能の要求・用語・業務の規則と例外）
 
 | 文書 | 何の文書か | いつ読むか |
 |---|---|---|
 | [report-output-contract.md](./report-output-contract.md) | 参照付きレポート（output_contract）の設定・確認状況・回答案の確定・文字数の数え方の契約 | output_contract・回答案・文字数の予算を変える前 |
-| [security-rbac.md](./security-rbac.md) | Agent のログイン・権限カタログ・API の manifest・対象範囲・Run と会話の見え方・更新手順 | 権限・API の認可・Run の見え方を変える前 |
+| [security-rbac.md](./security-rbac.md) | Agent のログイン（認証の mode）・権限カタログ・API の manifest・対象範囲・Run と会話の見え方・既存環境の更新手順 | 権限・API の認可・Run の見え方を変える前 |
 
 ## 構成（構成・技術の選定・責務の境界）
 
 | 文書 | 何の文書か | いつ読むか |
 |---|---|---|
-| [agent-control-plane-design.md](./agent-control-plane-design.md) | Agent の全体の設計（業務 Agent・Skill・組み込み Runtime・MCP と A2A・保存先・評価） | Agent の構成・保存先・MCP の境界を変える前 |
+| [agent-control-plane-design.md](./agent-control-plane-design.md) | Agent の全体の設計の親の文書（業務 Agent・Skill・組み込み Runtime・ツールとポリシー・画面の構成・認証。§4〜§6 は概要と下の 3 つへのリンク） | Agent の構成・業務 Agent・スキル・Runtime を変える前 |
+| [agent-mcp-design.md](./agent-mcp-design.md) | 設計 §4: MCP 接続（ツール権限・再試行・回答前の確認・回答の根拠）・外部の MCP クライアントへの公開・外部の Agent（A2A） | MCP 接続・ツール権限・回答前の確認・外部への公開・A2A を変える前 |
+| [agent-persistence-design.md](./agent-persistence-design.md) | 設計 §5: dispatcher（claim と実行の世代）・保存先・読み込みと再試行・Run の事実と集計・品質評価の job | 保存先・dispatcher・集計・品質評価の job を変える前 |
+| [agent-chat-answer-flow.md](./agent-chat-answer-flow.md) | 設計 §6: チャットの会話・処理の経過・支援タスクの状態と予算・RAG の結果に足す案内・回答の確定と差し戻し | チャット・支援タスクの状態・実行補助・回答の確定を変える前 |
 | [agents/mcp.md](./agents/mcp.md) | 外部への MCP 公開・MCP 接続・サービストークン・再試行・A2A・書き込みの重複の規則 | MCP の公開・接続・A2A・再試行を変える前 |
 | [agents/runtime.md](./agents/runtime.md) | 組み込み Runtime・ツール実行・版・保存先・スキルの不変条件と五つの不変条件の正本 | Runtime・ツール・版・保存先・スキルを変える前 |
 | [agents/structure.md](./agents/structure.md) | Agent の backend・frontend の主要なディレクトリとファイルの役割の一覧 | Agent のコードの置き場所を探すとき |
@@ -51,3 +54,7 @@ updated: 2026-12-06
 | 文書 | 何の文書か | いつ読むか |
 |---|---|---|
 | [agent-rag-ship-preflight.md](./agent-rag-ship-preflight.md) | Agent と RAG の連携の出荷前点検（ship_preflight）・障害注入のテストの対応表・停止と復帰の手順 | 出荷前の点検と、障害時の停止・復帰のとき |
+
+## 保管した文書
+
+古くなった記述・終わった移行の記録は [archive/README.md](./archive/README.md) に 1 行ずつ挙げる（今の仕様ではない。経緯をたどるときだけ読む）。

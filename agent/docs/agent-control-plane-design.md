@@ -1,13 +1,22 @@
 ---
 title: "Agent Platform 設計"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: agent
 created: 2026-06-28
-updated: 2026-11-30
+updated: 2026-12-07
 ---
 
 # Agent Platform 設計
+
+> Agent の全体の設計の親の文書。§4（MCP）・§5（dispatcher と保存先）・§6（チャットと回答の流れ）の本文は、節番号をそのままにして子の文書へ分けた（#6157）。この文書には各節の概要と子の文書へのリンクを置く。
+>
+> | 節 | 本文のある文書 |
+> |---|---|
+> | §1〜§3・§7〜§9 | この文書 |
+> | §4 製品の MCP（MCP 接続・外部への公開・A2A） | [agent-mcp-design.md](./agent-mcp-design.md) |
+> | §5 Dispatcher and persistence（保存先・読み込み・Run の事実と集計） | [agent-persistence-design.md](./agent-persistence-design.md) |
+> | §6 チャットと回答の流れ（会話・処理の経過・支援タスクの状態・回答の確定） | [agent-chat-answer-flow.md](./agent-chat-answer-flow.md) |
 
 ## 1. Positioning
 
@@ -16,7 +25,6 @@ updated: 2026-11-30
 
 #754 で、外部の Runtime（OpenClaw / Hermes / DeerFlow）への Binding による配置をやめ、Control Plane の中の
 組み込み Runtime（OpenAI Agents SDK + OCI Enterprise AI の Responses API）で実行する形にした。
-今後の作り変えは「Agent Platform 再設計案」（2026-10-02）に沿う。
 
 ```mermaid
 flowchart TD
@@ -78,7 +86,7 @@ flowchart TD
 v1 として公開する。
 公開の版は使うスキルの中身（`AgentVersion.skills` の `PinnedSkill`: 名前・説明・指示・MCP のツール・有効・参照文書の
 索引と本文の hash・中身の hash `content_hash`）を固定する（#1855）。公開中の版の Run（評価の「公開中の版」を含む）は
-固定した中身で動き（`_agent_for_run` が `pinned_skills` を入れ、組み込み Runtime が `use_pinned_skills` /
+固定した中身で動き（`runtime.agent_for_run` が `pinned_skills` を入れ、組み込み Runtime が `use_pinned_skills` /
 `resolve_skill` で指示・ツール・参照文書の索引を引く）、下書きの Run は今のスキルで動く。参照文書の本文は固定せず、
 今の本文を読む。固定した後に中身が変わった・消えたスキルは `skill_updates` に出し（「スキルが更新されています」）、
 公開していない変更に数える（再公開で取り込む）。組み込みのスキル（`skills/<name>/SKILL.md`）も同じく固定する
@@ -155,7 +163,7 @@ Skill は AgentSkills 互換の指示本体であり、次の内部依存を持�
 | `docx-create` | Word 作成 | Control Plane のツール `docx_create`（#5837。Word のファイルを新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
 | `pptx-create` | PowerPoint 作成 | Control Plane のツール `pptx_create`（#5837。PowerPoint のファイルを新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
 | `markdown-create` | Markdown 作成 | Control Plane のツール `markdown_create`（#5867。Markdown のファイル（.md）を新しく作る。MCP 接続を使わないので、外部の Agent では使えない） |
-| `aidp-agent` | AI Data Platform の Agent | 接続 `aidp` の `send_message`（#5932。Oracle AI Data Platform に配備した Agent に依頼を送る。`PLATFORM_AIDP_OCID` がある構成にだけ登録し、組み込みの業務 Agent・業種テンプレートは使わない。§4.3） |
+| `aidp-agent` | AI Data Platform の Agent | 接続 `aidp` の `send_message`（#5932。Oracle AI Data Platform に配備した Agent に依頼を送る。`PLATFORM_AIDP_OCID` がある構成にだけ登録し、組み込みの業務 Agent・業種テンプレートは使わない。[agent-mcp-design.md](./agent-mcp-design.md) §4.3） |
 
 `business-rag-research`・`rag-and-structured-data`・`article-catalog-lookup` は #5342 で消した（互換なし。選んでいた
 業務 Agent は `unavailable_skill_ids` で画面が示し、下書き・常に最新の版の Run は `runtime.skill_unavailable` で失敗する）。
@@ -321,7 +329,7 @@ Agent はプラグインを持たず、スキルだけを持つ（#1798 でマ�
 ### RunState
 
 共通 Run は状態/Event/Artifact/Approval/Audit と `runtime_id`（新しい Run は `builtin`）を持つ。
-`POST /api/runs` は `agent_id` と `goal` だけを受け取り、組み込み Runtime で実行する。モデルの最終回答は
+`POST /api/runs` は `agent_id` と `goal`（会話の続きは `thread_id`）を受け取り、組み込み Runtime で実行する。モデルの最終回答は
 `kind="answer"` の Artifact に残す。
 
 ## 3. ツールとポリシー
@@ -333,544 +341,65 @@ audit metadata、成果物の保存を再利用する（#757）。外部 Runtime
 
 ## 4. 製品の MCP
 
+本文は [agent-mcp-design.md](./agent-mcp-design.md)（節番号は同じ）。守る規則は [agents/mcp.md](./agents/mcp.md)。
+
 ### 4.1 MCP 接続（RAG / NL2SQL / 外部 MCP。#233 / #757）
 
-RAG / NL2SQL / 外部 MCP は「MCP 接続」（`config.McpConnectionConfig`、API `/api/settings/mcp-connections`）で
-管理する。RAG / NL2SQL は標準の接続 `rag` / `nl2sql`（各製品の `POST /api/mcp`。認証はサービストークン、
-aud は製品名。削除できない）。表示名は「ナレッジ検索（RAG）」「データ問い合わせ（NL2SQL）」で変えられない（#1325）。
-URL は `AGENT_EXTERNAL_RAG_MCP_URL` / `AGENT_EXTERNAL_NL2SQL_MCP_URL` で、配備がこれを与えた接続は `base_url_locked`
-になり、画面・API で URL を変えられない（PATCH は 400。保存した URL・名前は起動時の復元でも使わない）。環境変数が空の
-構成（ローカルの開発・その製品を配備しない構成）だけ、画面で URL を設定して保存できる。外部の MCP は画面・`AGENT_EXTERNAL_MCP_SERVERS_JSON` で追加し、
-認証方式は なし / API キー / OAuth client credentials / サービストークン。ツールは呼び先の契約（RAG / NL2SQL は
-`platform/contracts/mcp/`）をそのまま使い、Agent は引数を作り変えない。
-
-| ツール（モデルに渡す名前） | readOnlyHint | 既定の policy |
-|---|---|---|
-| `rag__rag_chat` / `rag__rag_search` / `rag__rag_list_search_answer_profiles` / `rag__rag_read_source` | true | 承認なし（`rag_chat`・`rag_search` は回答生成に LLM を使う） |
-| `nl2sql__nl2sql_list_profiles` / `nl2sql__nl2sql_recommend_profile` / `nl2sql__nl2sql_get_job` | true | 承認なし |
-| `nl2sql__nl2sql_query` | false | 承認なし（#1832。標準の接続の既定。呼び先は SELECT だけを実行し、見える範囲は業務プロファイル・Deep Data Security・利用者の権限で決まる。ツール権限で ask にすれば承認を求める） |
-| `nl2sql__nl2sql_cancel_requirement` | false | 承認が必要 |
-
-RAG の会話のチャットは MCP で提供しない（#787）。RAG の MCP の回答のツールは、基本の検索の `rag_search` と、RAG チャットと
-同じ流れで 1 問に答える `rag_chat`（会話の履歴は使わない。#5339・#5352）で、ほかに根拠の読み取り（`rag_read_source` など）・
-検索・回答プロファイルの一覧と推薦を持つ。回答のツールの根拠は `evidence[]`（場所 `locator` の節・頁、版 `chunk_set_id` /
-`recipe_id`、回答に使ったか `used_in_answer`、切り詰めの有無 `truncated`）で返し、回答に使った根拠を先にして `evidence_limit`
-件まで返す。切り詰めた本文と親の本文は `rag_read_source`（検索と同じ見え方の条件。見えない根拠は `source_not_found`、古い版は
-`source_stale`）で読む（#1219）。
-
-**回答の根拠（#2328）**: 組み込み Runtime は回答を確定するときに成果物 `answer_evidence`（「回答の根拠」。`features/agent/answer_evidence.py`）を作る。ほかに、本文の根拠の ID の印と引き当てた根拠（`markers`）と段落ごとの根拠（`passages`）を持ち、画面は印を根拠の行（「根拠：文書 p.N」）に置き換える。Agent には本文の箇所を開く画面が無い（RAG の画面用の API は呼ばない）ので、根拠の行はその根拠のカード（抜粋・場所・スコア）と原文のプレビュー（#2389）を右のシートで開く。画面は「資料により確認できた事項」を作らず、RAG と同じ「参考情報」の節（説明の文「以下は資料の原文です。本質問の条件への該当は確認できていません。」・根拠の原文（`references`）・「根拠：文書 p.N」）で出し、根拠に結び付いた平文の出典の行（`citation_lines`）は本文に重ねない（#2707）。 段落への根拠の結び付けは、段落が書いた根拠の ID の印と決定的な照合で決める（#4714）。
-
-ツール権限（`/settings/tool-policy`）は `<接続>__<ツール>` の名前で allow / ask / deny を上書きできる。
-画面の一覧は `GET /api/settings/tool-policy/tools`（#1814。`tool_policy_catalog`）で、組み込みのツールに、URL を設定した
-MCP 接続の `tools/list`（ログイン中の利用者として取る）を足し、「既定に従う」の判定（Run と同じ `ToolPolicy.decide`）を
-添える。取れない接続は理由を出し、その接続のツールで保存したポリシーは「一覧にありません」の行として残す（保存し直しても
-消さない）。各行に判定の理由（ツール権限で指定 / 標準の接続の既定 / 信頼した接続の外部の Agent〔§4.3〕/ 読み取り専用 /
-注釈を信頼しない接続 / 既定の動作）を出す。
-
-既定の判定（`ToolPolicy.explain`。#1832）は、ツール権限の個別の指定（deny → ask → allow）→ 標準の接続で Agent が承認なしと
-決めたツール（`STANDARD_AUTO_APPROVED_TOOLS`。今は `nl2sql_query` だけ）→ 読み取り専用（Control Plane のツールの宣言、MCP の
-ツールは注釈を信頼する接続の `readOnlyHint=true`）→ 未指定ツールの既定動作（承認を要求 / 拒否）の順。MCP 接続の
-「ツールの注釈（readOnlyHint）を信頼する」（`trust_tool_annotations`）は、外部の接続（画面・API で追加した接続と
-`AGENT_EXTERNAL_MCP_SERVERS_JSON` の宣言）では既定でオフ（#1875。新しい接続も、保存した値の無い既存の接続もオフ。
-未リリースのため互換は持たない）。MCP の仕様は注釈を呼び先の自己申告とし、信頼しないサーバーの注釈を untrusted として
-判断に使わないよう求めるため、オフの接続の `readOnlyHint=true` のツールは既定の動作（承認を要求 / 拒否）になる。管理者が
-接続先とツールを確かめてから接続の画面でオンにし、オンにするときは確認のダイアログで「注釈を信頼すると、読み取り専用と申告した
-ツールが承認なしで動く」ことを示す（オフに戻すのは確かめない）。標準の接続（RAG / NL2SQL）は Agent がツールの性質を知って
-いるので常に使う（オフにできない）。`nl2sql_query` の `readOnlyHint` は false のまま（ジョブを作るので送信後の失敗では再送しない）。
-既存の環境で `nl2sql__nl2sql_query` をツール権限の ask に入れていれば、その指定が優先する（消さない）。
-
-承認の画面の「承認して今後は自動で実行」（#1832）は、その呼び出しを承認し、ツール権限でそのツールを allow にする（ask
-から外す）。すべての業務 Agent・利用者の実行に効くので、確認のダイアログで示す。押せるのはツール権限を変えられる Agent 管理
-（`agent.admin`）だけ（ほかは 403）。Run のイベント（`approval.decided` の `always_allow=true`）とログ
-`agent_tool_policy_always_allow` に残す。同じ Run の再開から新しいポリシーで実行する。
-NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_returned_as_audit_only` の警告を残す（実行はしない）。
-
-- **利用者**: Run の作成時に、ログイン中の利用者（Cookie のセッション。local mode ではローカル利用者）の
-  `user_uuid` を `RunState.created_by_user_uuid` に記録する（checkpoint の JSON に入る。項目がない既存の Run は
-  None）。Run からのツール呼び出し
-  （承認後の再実行を含む）は `ToolInvocationContext.user_uuid` / `run_id` にこの値を入れるため、承認者ではなく
-  Run を作った利用者として呼ぶ。再実行（replay）の Run は、再実行を指示した利用者になる。単発の
-  `POST /tools/invoke` と画面の「ツールを取得」（`GET /settings/mcp-connections/{id}/tools`）は、ログイン中の利用者として呼ぶ。
-- **token**（サービストークンの接続）: 呼び出しごとに `issue_service_token(PLATFORM_SERVICE_TOKEN_SECRET, subject=<Run の利用者 or
-  ログイン中の利用者>, audience=<接続の audience>, issuer="agent", claims={"run_id", "agent_id", "run_source"})`（HS256、60 秒）を
-  作り、`Authorization: Bearer` で送る。`run_source` は Run のきっかけ（`run_facts.run_source`。品質評価の Run は
-  `evaluation`）で、呼び先（NL2SQL）の実行履歴が品質評価の実行を既定で隠すために使う（見え方だけ。#1986）。署名鍵は 3 製品の共通 `.env` で同じ値にする（32 文字以上。未設定なら
-  `mcp.service_token_not_configured`）。利用者の無い呼び出しは別の主体に置き換えず `mcp.user_required` で失敗する
-  （#3251。confused deputy を防ぐ）。サービスの主体で呼んでよい入口は無く、将来要るなら `sub` を替えず、呼び先に見える
-  別の主体（RFC 8693 の `act` など）として足す。
-- **MCP の手順**: 呼び出しごとに `initialize`（`2025-06-18`）→ `notifications/initialized` → `tools/call`。
-  応答の `Mcp-Session-Id` を以降の request に付け、`Accept: application/json, text/event-stream` と
-  `MCP-Protocol-Version` を送る。結果は `structuredContent`（無ければ text の `content`）、`isError: true` は
-  `mcp.tool_error`（呼び先の `error_code` / `message` / `status` を `error_details` に入れる）。SSE の途中経過と
-  paging は扱わない。すべての接続が同じ client（`McpConnectionClient`）を使う。固定の session id を設定した接続には
-  `initialize` を送らず、`initialize` を持たない接続（`-32601`）はそのまま `tools/*` を呼ぶ。
-- **再試行と期限（#854）**: 1 メッセージを `AGENT_EXTERNAL_MCP_MAX_RETRIES`（既定 3）回まで再試行する。分類は MCP の意味に合わせる。
-
-  | 失敗 | 手順（`initialize`・`notifications/initialized`・`tools/list`） | 読み取り専用（`readOnlyHint=true`。注釈を信頼する接続だけ）の `tools/call` | それ以外の `tools/call` |
-  |---|---|---|---|
-  | 送信前（`ConnectError`・`ConnectTimeout`・`PoolTimeout`）・429・503 | 再試行 | 再試行 | 再試行 |
-  | 502・504・通信の途中の切断 | 再試行 | 再試行 | しない |
-  | 500・読み取りの timeout | 再試行 | しない | しない |
-
-  書き込みのツール（`nl2sql_query` など）は、呼び先に届いた可能性がある失敗では再送しない（SQL の実行・LLM の呼び出しを
-  重複させない）。読み取り専用のツールも、読み取りの timeout は再送しない（`rag_search` のように呼び先で LLM が動いている）。
-  `readOnlyHint` を送信後の失敗の再送の根拠にするのは、注釈を信頼する接続（標準の接続か「注釈を信頼する」にした接続）だけで、
-  承認の既定の判定と同じ境界にする。信頼しない接続のツールは、ツール権限で許可しても・利用者が承認しても「それ以外」として
-  扱う（実行してよいことと、同じ操作を 2 回送ってよいことは別。`tools.retry_after_delivery_allowed`。#2595）。
-  待ちは 0.5 秒から 2 倍ずつ（上限 8 秒、後半を jitter）、429 / 503 の `Retry-After`（秒・HTTP 日付）があればその値（上限 30 秒）。
-  1 回のツールの呼び出し（`initialize` から `tools/call` まで）全体を接続の timeout で区切り、各 POST の timeout は残りの時間
-  （接続の確立は 10 秒以下）、待つと期限まで 1 秒を切るときは再試行しない。待ちは `tools._retry_sleep` で差し替える（テストは
-  待たない）。最後の失敗は利用者の言葉のメッセージ（例:「MCP 接続「RAG」に接続できません（RAG のサービスが起動しているか、
-  接続の URL が正しいかを確認してください）。」）と code（送信前の失敗 `mcp.unreachable`、ほか `mcp.timeout` / `mcp.http_error` /
-  `mcp.request_error`。`error_details` に `attempts`・`retryable`）のツールの失敗としてモデルへ返し、Run は続く（モデルが
-  利用者に伝える）。ツールの一覧が取れない接続は従来どおり飛ばして warning を残す。
-- **NL2SQL のジョブの完了を待つ（#848）**: 組み込みの接続 `nl2sql` の `nl2sql_query` / `nl2sql_get_job` の結果が
-  `pending` / `running`（`job_id` あり）なら、ツールの handler の中で `nl2sql_get_job` を `wait_seconds`（最大 20 秒。
-  接続の timeout から 15 秒引いた値以下）付きで繰り返し呼び、完了した結果をモデルに返す。待つ合計の上限は
-  `AGENT_NL2SQL_JOB_WAIT_SECONDS`（既定 300 秒、0 で待たない）で、1 回の待ちごとに Run がキャンセル・終了していないかを
-  確かめる。上限を超えた・Run が終わった・続きの取得に失敗したときは最後の結果（`running` と `job_id`）を返す。
-  SDK の function tool の timeout は待つ分を足した値にする。外部の MCP 接続のツールは対象外。
-- **NL2SQL の SQL の生成前の確認（#1441）**: `nl2sql_query` は SQL の生成前の確認（NL2SQL の SQL 生成の画面の回答前の確認と同じ session）で
-  要件を確かめ、足りない・明確でない情報があれば SQL を作らずに `status=needs_clarification` と `requirement.question`
-  （質問・候補・理由。表・列は物理名）を 1 つだけ返す。確認はジョブの中で行う（#6030）ので、ツールの中の待ちを超えたときは
-  モデルが呼んだ `nl2sql_get_job` の結果で返る。Agent はその結果を、ジョブを作った `nl2sql_query` の引数（`question`・
-  `profile_id`）で読む（`support_task.nl2sql_query_calls`）。Agent はモデルへの結果に `next_step`（`ask_clarification`。RAG の確認と
-  同じ形）を足し、確かめ中の問い（`kind=nl2sql`・`requirement_session_id`・候補）を支援タスクの状態に残す。利用者が答えた次の Run は、
-  指示の「データベース（NL2SQL）の確かめ中の問い」に従い `requirement_session_id` と `answer` を付けて呼び直す。確認の要るものが
-  無くなり SELECT・FROM が明確になると、NL2SQL が要件を反映してジョブで SQL を作る（確認が要らなければ聞かずに進む）。
-  Agent のチャットに「SQL の生成前の確認」のボタンは置かない。回答の対応は `needs_clarification`（`basis=nl2sql_clarification`）。
-- **確認の取り消し（#1441・#1445）**: 確かめ中の確認（NL2SQL の SQL の生成前の確認・RAG の `needs_clarification` / 業務ガイドの clarify）は、チャットの「データベースの検索は不要」「資料の検索は不要」（`POST /api/runs` の `clarification_cancel`。同じ部品）か、確かめ中の問いへの取り消しの文（「データベースは関係ない」「資料は関係ない」「確認はやめて」など。`clarification_cancel.message_cancel_kinds` の決定的な判定）で取り消せる。取り消した Run は、その種類のツール（`nl2sql_*` / `rag_*`）をモデルに渡さず、ほかの手段で続けるか意図を聞き直す指示を足す。NL2SQL は Control Plane が `nl2sql_cancel_requirement` で session を閉じる（step に残し、予算に数えない）。記録は Run の metadata`clarification_cancel`・イベント・支援タスクの状態の `clarification_cancellations` に同じ形（`{kind, trigger, run_id, at, questions, requirement_sessions}`）で残す。
-- **回答前の確認（#1839）**: 3 製品共通の UX 契約（`platform/docs/ux-contracts/confirm-before-answer.md`）と部品
-  （`ClarificationCard` / `ClarificationRecord`）で、Agent の確認を 2 つの出所から出す（実装は `features/agent/confirmation.py`）。
-  - **ツールの結果の確認**（NL2SQL の SQL の生成前の確認・RAG の `needs_clarification`〔業務ガイドの条件と、検索・回答プロファイルの
-    ルールの確認（`condition_id` が `rule:<id>`。RAG のチャットと同じ判定。#2117）〕/ 業務ガイドの clarify）: 確認事項・選択肢は呼び先が
-    作ったまま受け渡す（Agent で二重に定義しない）。この Run で新しく確かめ中になった問いを、完了した Run の `confirmations`
-    （`source=nl2sql` / `rag`）に出す。答え・スキップ（`POST /api/runs/{run_id}/confirmations/{confirmation_id}`。Run を作った利用者
-    だけ）で同じ会話に次の Run を作り、metadata `clarification_response`（確認事項・選んだ選択肢の名前と ID・自由入力）と
-    `clarification_round` を残す。次の Run の指示に答えを構造化して渡す（NL2SQL は `nl2sql_query` の `requirement_session_id` と
-    `answer` の引数、RAG は `rag_search` の `conditions`。RAG の答えは支援タスクの分かっている条件にも `user_answer` で入れる）。
-    「確認せずに回答」は前提を示して答える指示を渡し、NL2SQL の確認なら `nl2sql_query` を `requirement_session_id` と
-    `skip_clarification: true` で呼び直させる（NL2SQL が確認せずに SQL を作り、`requirement.status=skipped`）。会話に残す記録は
-    `outcome=skipped`。会話が先へ進んだら、答えていない確認は `expired` にする。
-    利用者に確認しない Run（「確認せずに回答」を選んだ Run・方針が `assume`・確認の上限に達した Run・自動実行）は、Control Plane が
-    `rag_search` の引数に `skip_clarification: true` を決定的に付け（入力の schema にあるときだけ。モデルに任せない）、RAG に
-    ルールの確認を出させずに回答させる。品質評価の Run は利用者のチャットと同じく確認を出させ、評価ケースの答えで答える
-    （`ConfirmationBudget.skips_tool_clarification`。#2117）。複数選べる確認（`multiple`）はカードでも複数選べる。
-  - **RAG の登録済みQ&Aの候補**（#5134・#5136）: `rag_search` が候補だけを返したら（`status=approved_faq_candidates`。検索・回答は
-    していない）、結果の次の手（`next_step.action=wait_for_approved_faq_choice`）でモデルに候補を並べさせず・選ばせずに終えさせ、
-    候補の質問と「どれでもない（通常どおり回答）」を 1 件の確認事項にしたカード（出所 `rag`・「確認せずに回答」なし・候補の id は
-    確認の `context` だけに持つ）を出す。回答の対応は `needs_clarification`（basis `approved_faq_candidates`。失敗・根拠不足に
-    しない）。答えで作った次の Run は、Control Plane が `rag_search` に、選んだ Q&A なら最初の 1 回だけ `approved_faq_id` と候補を
-    返した検索・回答プロファイルを、「どれでもない」・自由入力だけの答えと 2 回目以降は `skip_approved_faq: true` を付ける
-    （`confirmation.approved_faq_choice`。2 つの引数はモデルに見せず、モデルが渡した値は使わない）。利用者に確認しない Run も
-    `skip_approved_faq: true` を付け、候補を返させない。Q&A の選択は業務ガイドの条件（支援タスクの分かっている条件）にしない。
-    `rag_search`・`rag_chat`（RAG の回答のツール。#5342）とも同じで、次の Run は候補を返したツール（同じ接続の同じ名前）の
-    最初の呼び出しに `approved_faq_id` を、それ以外の呼び出しには `skip_approved_faq: true` を付ける（入力の schema にあるとき
-    だけ）。RAG の回答をそのまま返すスキルでは、候補（回答は空。カードの問いの文にする）・選んだ Q&A の登録済みの回答で Run が
-    終わる。根拠が登録済みQ&Aだったことは、回答の対応の印 `approved_faq` と、回答の根拠（成果物 `answer_evidence`）の項目
-    （`document_id=approved_faq:<Q&A の ID>`・`approved_faq_id`・資料名「登録済みQ&A」・節は Q&A の質問・抜粋は登録済みの
-    回答・回答で引用。画面は「登録済みQ&A」の印を付け、会話の添付と同じく原文のプレビューを開かない）に残す。
-    利用者に確認しない Run は、RAG の回答のツールに `skip_clarification: true` も付け（モデルに見せない）、業務ガイドの残った
-    条件を RAG が分岐で答える。
-  - **Agent 自身の確認**（Control Plane のツール `ask_user_confirmation`。引数 `question`・`reason`・`options[{label, description}]`（2〜8 個）・`multiple`。「その他（自由入力）」は画面が必ず出す）: SDK の `needs_approval`（呼び出しごとの判定）で中断し、Run を`waiting_confirmation`（確認待ち）にして SDK の状態を保存する（承認待ちと同じ仕組み。承認と同時に中断したら承認待ち）。答え・スキップで `queued` に戻し、同じ Run を再開する（確認のツールは実行され、結果が利用者の答え `status=answered`（`selected`・`other_text`）か `status=skipped`（前提を示して答える指示））。処理の段階は `confirmation_wait`（kind `confirmation`）。**確認は Run の状態を変える中断**（#3352。LangGraph の `interrupt` と同じ考え方）: 利用者に聞ける確認は、どの経路（差し戻しの後を含む）でも Run を確認待ちにし、問いを画面と MCP（`agent_chat` の `confirmation`）に出す。中断の判断はツールを実行する前に応答ごとに 1 回決め（SDK の `on_llm_end`。`_ToolRecorder.hold_for_confirmation`）、確認で中断する応答のほかのツールの呼び出しは実行せず、承認にも回さない（結果は `error_code=tool.confirmation_pending`。答えの後にモデルが必要なら呼び直す）。中断しない呼び出し（下のツールの確認のカード・ツールの失敗の直後・`nl2sql_query` の前の表・列の確認・スキップ・上限）は、確認を出していないことと次にすることを結果で返す。**先に資料・業務データのツールで調べる**（#1917）: 根拠・データのツールを渡した Run で、モデルがまだ MCP 接続のツール（根拠・データのツールとプロファイルの一覧・推薦）を 1 つも呼んでいない確認は、モデルが作った選択肢を外した自由入力の確認にする（選択肢をツールの結果から作れないため。`ConfirmationBudget.tools_consulted`）。先に調べることは指示とツールの説明に置く（中断せずに「先に調べる」を返すと、モデルは確認を出したと取り違え、答えを待つと述べるだけの回答で完了した。#3352）。拒答のガード（`AGENT_TOOL_GROUNDING_REQUIRED`）と同じ設定で切れる。**ツールの確認に任せる**（#1934・#2726）: この Run のツールの結果が確認事項を返して止まっている（NL2SQL・RAG の回答のツールの `needs_clarification` と、最も新しい RAG の回答のツールの `guide` の判断が条件を確かめる `clarify`。答えた条件の問いは数えない）ときは中断せず、`status=tool_confirmation_pending` を返す。
-  - **やめる**（API の `action: "cancel"`。画面は #2311 から出さず、確認を終えるのは「確認せずに回答」だけ。質問を取り消すのは入力欄の「停止」）: 確認を出した Run と、同じ質問の確認の往復の Run に metadata `clarification_withdrawn` を付けて会話・履歴・支援タスクの
-    状態から外し、最初の質問を返す。Agent 自身の確認で待っている Run は取り消し、NL2SQL の session は
-    `nl2sql_cancel_requirement` で閉じる。
-  - **業務 Agent の方針**（`clarification_policy`: `confirm` = 確認してから回答する（既定）/ `assume` = 前提を示して回答する、
-    `clarification_max_rounds`: 確認の上限（往復。0 は既定の 3 回、2〜6。NL2SQL の業務プロファイルと同じ））: 確認できる Run にだけ `ask_user_confirmation` を渡す。前提を示す
-    Run（方針が `assume`・上限に達した・「確認せずに回答」の次の Run・無人の Run（品質評価・自動実行））は、ツールを渡さず、RAG の
-    確認の次の手を `answer_with_assumptions`（聞き返さずに前提を示す）に変え、RAG の確認のカードを出さない。往復は、答えで作った
-    Run の始めの `clarification_round` と、その Run の Agent 自身の確認の数で数える。
-  - **「確認せずに回答」を選んだ Run**（ツールの結果の確認のスキップで作った次の Run と、Agent 自身の確認のスキップで再開した
-    Run。#1903。`ConfirmationBudget.skipped`）: その Run の残りでも確認しない。方針を `assume` 相当にし（新しい
-    `ask_user_confirmation` の呼び出しは中断せず `status=skipped` を返す。再開のためにツールは渡したまま）、NL2SQL が確認事項を
-    返したら結果の次の手を `retry_without_clarification`（`requirement_session_id` と `skip_clarification: true` の引数）にして
-    聞かずに呼び直させ、RAG の確認は `answer_with_assumptions`。完了した Run の `confirmations` には NL2SQL・RAG の確認を出さず、
-    支援タスクの状態にも確かめ中の問いを残さない（モデルが呼び直さなかったときも、カードで聞き直さない）。答えた（スキップ
-    ではない）ときは今どおり。
-- **資料・データで確かめていない回答（#5859）**: 根拠・データのツールを渡した Run で、モデルがどれも呼ばずに答えたときの扱いは、
-  業務 Agent ごとの設定 `ungrounded_answer_policy`（版の項目。画面は「回答前の確認」の次の区画「資料・データで確かめていない
-  回答」）で決める（利用者の決定、2026-11-26。それまでは常に拒答していた）。`annotate`（既定）= 注意を付けて表示する
-  （回答の注意書きの先頭に「この回答は、資料・業務データで確かめていません。」。差し戻さない・本文を置き換えない。回答の対応の
-  basis は `ungrounded_answer`）、`refuse` = 表示せず「お答えできません」と返す（1 回差し戻し、それでも呼ばなければ拒答の文。
-  #1835。その Run でツールが作ったファイルも出さない。#5912）。判定はツールを呼んだかだけで、回答の中身は見ない。例外（確認の質問だけの回答・前の Run が
-  ツールで答えた続きなど）は 2 つの設定で同じ。本文の確認の質問の差し戻し（#1881・#1903）は回答前の確認の方針で決まり、この設定とは別。正本は [agents/runtime.md](./agents/runtime.md) と `tool_grounding.py`。
-- **設定**: `AGENT_EXTERNAL_RAG_MCP_URL` / `AGENT_EXTERNAL_NL2SQL_MCP_URL`（例 `http://rag-host/api/mcp`）、
-  `AGENT_EXTERNAL_RAG_TIMEOUT_SECONDS`（既定 1500 秒。RAG の回答のツール〔`rag_chat`・`rag_search`〕は処理の全体を RAG の回答の上限
-  （`RAG_ANSWER_TIMEOUT_SECONDS`、既定 1200 秒・画面で選べる最大も 1200 秒。#5280・#5862）の 1 つの期限で終える〔#5339〕ので、その外側の
-  タイムアウト秒の上限と同じ値にする。#1425・#5352）/ `AGENT_EXTERNAL_NL2SQL_TIMEOUT_SECONDS`（既定 600 秒。NL2SQL の
-  `nl2sql_query` / `nl2sql_get_job` は SQL の生成前の確認〔LLM。#1441〕と SQL の生成・実行をジョブにし、1 回の呼び出しでは結果を
-  最大 45 秒（`wait_seconds`）だけ待って job_id を返す〔#6030〕。600 秒は確認を呼び出しの中で行っていたとき〔確認の 480 秒 +
-  45 秒 + 余裕。#1432・#2240〕の値のまま。続きの `nl2sql_get_job` は 1 回 20 秒まで待つ。
-  ジョブの完了は `AGENT_NL2SQL_JOB_WAIT_SECONDS` まで待つ。SQL の生成の方式は業務プロファイルの既定の生成方式〔#1524〕で、既定の SQL の生成〔Select AI の 1 回〕と実行は NL2SQL の DB の呼び出しの
-  上限〔120 秒〕で打ち切られる。#1430）は接続 `rag` / `nl2sql` の初期値（タイムアウト秒の上限は 1500 秒。SDK の function tool の
-  timeout は、接続の timeout〔`nl2sql` はジョブを待つ分を足した値〕の 2 倍）。`backend/.env.example` は両方の値を明示する（#1430）。画面で保存済みの接続はその値のまま（#1425 より前に保存した `rag` の 60 秒は、
-  画面の「MCP 接続」で 1500 秒に直す。#5280 より前に保存した `rag` の 630 秒・#5352 より前の 1230 秒も同じ）。画面の「MCP 接続」で URL・タイムアウトを変更でき（保存先に残り、.env の値より優先する。#764）、署名鍵は
-  設定済みかどうかだけを表示する。旧「外部 MCP」の単一の設定（`AGENT_EXTERNAL_MCP_BASE_URL` 等）・
-  既定のサーバー・NL2SQL の既定取得件数（`AGENT_EXTERNAL_NL2SQL_DEFAULT_LIMIT`）は #757 で削除した。
-- **RAG の図の根拠を画面で開く（#1311）**: 画面の「図を開く」は #2462 で削除した（図は原文のプレビューの強調で確かめる）。
-  backend の `GET /api/runs/{run_id}/figure-url`（実行の詳細と同じ権限・対象範囲）が、
-  Run の `rag_evidence` の成果物にその図があることを確かめてから、組み込みの接続 `rag` の `rag_read_source` を
-  `include_image_url=true` で呼ぶ。サービストークンの `sub` は **画面を見ている利用者**（Run を見られる管理者が Run の
-  利用者の権限を借りないように）、claim に `purpose=figure_url` を入れる（RAG はこの印の無い呼び出し、つまり Run の中で
-  モデルが呼んだときは URL を作らない）。画面の操作で Run のツール呼び出しではないので `tool_registry` を通さず、
-  URL（トークンを含む）は保存・ログに残さない（応答も `Cache-Control: private, no-store`）。RAG は利用者・chunk・版に
-  縛った 5 分の HMAC 署名の URL（`GET /api/figures/{token}`）を返し、読むたびに権限・版を確かめ直す。ブラウザから
-  開く起点は `AGENT_EXTERNAL_RAG_PUBLIC_URL`（空なら RAG が返す URL。MCP の URL の host）で、画面は開くたびに
-  URL を取り直し、画像を読めなければ（期限切れ・資料の更新・権限）取り直しの操作を出す。
-- **RAG の根拠の原文のプレビュー（#2389）**: 根拠の右のサイドパネル（共通の `EvidenceSourceSheet`）の下部に、RAG と
-  同じ共通の `DocumentPreview`（ページの画像・ツールバー・bbox の強調）を出す。`GET /api/runs/{run_id}/source-preview`
-  （実行の詳細と同じ権限・対象範囲）が、Run の `rag_evidence` の成果物にその根拠があることを確かめてから、`rag` の
-  `rag_read_source` を `include_preview=true`・`purpose=source_preview`（`sub` は画面を見ている利用者）で呼ぶ。RAG は
-  プレビューの種類・ページの一覧・ページの画像と原文の URL（利用者・chunk・版・ファイルに縛った 5 分の HMAC 署名。
-  `GET /api/source-previews/{token}/pages/{page}`・`…/content`）・強調に要る根拠の metadata を返し、読むたびに権限・版を
-  確かめ直す。画面は期限の前に取り直し、出せない根拠（権限が無い・ファイルが無い・資料の更新）は理由と再試行を出す。
-  図を開く（#1311）とは署名・検証の仕組み（RAG の `app/rag/signed_url.py`）を共有し、用途の印で鍵を分ける。
+RAG / NL2SQL / 外部 MCP は「MCP 接続」（`config.McpConnectionConfig`、API `/api/settings/mcp-connections`）1 つの仕組みで管理する。
+RAG / NL2SQL は標準の接続 `rag` / `nl2sql`（各製品の `POST /api/mcp`。認証は Run の利用者を `sub` にした短命のサービストークン）で、
+ツールは呼び先の契約（`platform/contracts/mcp/`）をそのまま使う。ツール権限（allow / ask / deny）と既定の判定、MCP の手順・再試行と
+期限、書き込みの重複の防止、NL2SQL のジョブの待ち、回答前の確認（ツールの結果の確認・Agent 自身の確認・方針）、資料・データで
+確かめていない回答の設定、回答の根拠と原文のプレビュー、接続の設定は
+[agent-mcp-design.md §4.1](./agent-mcp-design.md#41-mcp-接続rag--nl2sql--外部-mcp233--757) にある。
 
 ### 4.2 外部の MCP クライアントに業務 Agent を公開する（#1874）
 
-外部の Agent（Claude Code・Codex など）が業務 Agent を「専門家」として呼べるよう、`POST /api/mcp`
-（`features/agent/mcp_server.py`。共通の `pr_backend_core.mcp`、Streamable HTTP の JSON 応答）でチャットのツールを出す。
-契約は `platform/contracts/mcp/agent-tools.json`（`tests/test_mcp_contract.py`）。
-
-- 認証は共通の API キーだけ（`authorize_api_request` の `api_key_paths={"/mcp"}`。使える製品に `agent`）。キーを発行した
-  利用者の capability と対象範囲（ロールの業務 Agent）で判定し、キーの範囲（`PLATFORM_API_KEYS.RESOURCE_SCOPES` の
-  `agent`）があれば「利用者の範囲 ∩ キーの範囲」に絞る（外は 403 の `AGENT_OUT_OF_KEY_SCOPE`）。local の認証モードでも
-  キーを付けた要求は検証し、付けない要求はローカル利用者になる。Run・会話の見え方は画面と同じで、キーの持ち主が
-  system_admin なら他の利用者の Run を読めるが、他の利用者の会話の続きと確認への答えは 403 の
-  `OTHERS_CONTENT_FORBIDDEN`（持ち主だけ。#3244）。
-- ツール: `agent_list`（公開中の版の名前・説明・スキル）、`agent_chat`（`POST /runs` と同じ規則で Run を作る。下書きは
-  使えない。`thread_id` で同じ会話を続ける）、`agent_get_run`（読める Run の状態・回答・RAG の根拠・回答前の確認・使った
-  ツール）、`agent_answer_confirmation`（`decide_confirmation` と同じ。`answer` / `skip`。「確認をやめる」は出さない）、
-  `agent_cancel_run`（`POST /runs/{id}/cancel` と同じ判定と取消。冪等で、終わった Run は `result` で返す。#3240）、
-  `agent_get_run_observation`（評価・監査の観測。`agent_get_run` と同じ人が読め、Run の保存した記録から根拠の全件と場所・
-  ツールの呼び出しの経過・利用量を返す。根拠は呼ぶたびに今の権限で確かめ直す。#3240。詳細は docs/agents/mcp.md）。
-  回答は `wait_seconds` まで待ち（既定 50 秒・30 秒、最大 300 秒。in-process でもこのプロセスの Run を待つだけで、
-  dispatcher の構成でも保存先を読み直して待つ）、終わらなければ `in_progress=true` を返す。
-- MCP の Run の印は `metadata.source=mcp` とキーの ID・名前（`api_key_id` / `api_key_name`。予約の key）。回答前の確認の
-  答えで作る次の Run にも引き継ぐ。印のある Run は、無人の実行（#1813）と同じく承認の要るツールを呼ばず、モデルへは
-  「外部の MCP クライアントからの実行では使えない」と返す（step の `error_code` は `mcp.approval_required`）。
-  Agent 自身の回答前の確認（`ask_user_confirmation`）は断らず、クライアントが答える。
-- 上限: キーごとの 1 分あたりの呼び出し（共通の認証。`PLATFORM_API_KEY_CALLS_PER_MINUTE`、429 と `Retry-After`）と、
-  直近 24 時間に作る Run の数（`PLATFORM_API_KEY_RUNS_PER_DAY`。`agent_chat` / `agent_answer_confirmation` が数え、
-  超えたら `API_KEY_RUN_LIMIT`・`status` 429・`details.retry_after_seconds`）。
-- スキルの書き出し（`agent_skill_export`）: 使える業務 Agent の公開中の版が使うスキルを、Agent Skills の形のファイル（`skill_export.export_skill`。画面の `GET /api/skills/{skill_id}/export` と同じ）で返す。
-- 向きは「外部のクライアント → Agent → RAG / NL2SQL」。RAG / NL2SQL は Agent の MCP を呼ばない。A2A（Agent2Agent）
-  は、client として外部の A2A の Agent を呼べる（§4.3。#5932）。server は持たない（自分を A2A の Agent として
-  公開しない。外向けの公開はこの節の MCP だけ）。
+外部の Agent（Claude Code・Codex など）へ、`POST /api/mcp`（`features/agent/mcp_server.py`。契約は
+`platform/contracts/mcp/agent-tools.json`）で業務 Agent へのチャットのツールを出す。認証は共通の API キーだけで、キーを発行した
+利用者の権限・対象範囲で判定する。向きは「外部のクライアント → Agent → RAG / NL2SQL」。ツール・Run の印・上限は
+[agent-mcp-design.md §4.2](./agent-mcp-design.md#42-外部の-mcp-クライアントに業務-agent-を公開する1874) にある。
 
 ### 4.3 外部の Agent を A2A で呼ぶ（#5932）
 
-外部の Agent は「接続」（§4.1 の `McpConnectionConfig`）の 1 つのプロトコルとして扱う。接続の `protocol` は `mcp`（既定）か
-`a2a`。保存の kind（`mcp_connection`）・API path（`/api/settings/mcp-connections`）・route・権限の名前は変えず、
-画面の名前だけ「外部接続」にする。sub-agent / handoff の概念は足さない（業務 Agent → Skill → ツールのまま）。
-
-- **1 つの Agent を 1 つのツールにする。** `a2a` の接続は Agent の endpoint の URL を持つ。`list_mcp_connection_tools`
-  は Agent card（`a2a.agent_card_url`。指定が無ければ `<endpoint>/.well-known/agent-card.json`）を読み、その Agent に
-  テキストのメッセージを送るツール `send_message`（モデルに渡す名前は `<接続>__send_message`）を返す。ツールの説明は
-  Agent card の `name`・`description`・`skills` から作り（必須は `name` と `description`）、表示名は `name`。Skill は
-  MCP のツールと同じ形（`mcp_requirements` の `<接続>:send_message`）で宣言し、呼び出しは `tool_registry.invoke` を通る。
-  送り先は接続の endpoint だけで、Agent card の `url` へは送らない。
-- **呼び出しは `message/send`（非ストリーミング）だけで、呼び出しごとに独立**（`contextId`・`taskId` を引き継がない）。
-  結果は `status`（`completed` / `input_required` / `incomplete`）と `text`。応答が `message` ならその本文、`task` なら
-  `completed` は成果物の text（無ければ状態の文）、`input-required` は相手の問い（聞き返しをツールの結果として返す）、
-  `submitted` / `working` は `incomplete`（`tasks/get` で待たない）。`failed` / `rejected` / `canceled` /
-  `auth-required` は失敗（`a2a.task_failed`）。text 以外の part は受け取らず、種類と数を `content_omitted` に残す。
-  状態で変わる案内（聞き返しへの答え方・完了しなかったときにすること）は結果の `next_step` に置く。
-- **認証**は なし / API キー / OAuth client credentials / OCI 署名（`oci_signature`）。OCI 署名は
-  「システム設定 › OCI 認証」の API キーで httpx のリクエストに署名する（platform の
-  `pr_system_settings.oci_signing`。Agent card の取得にも付ける。https の URL でだけ使う）。接続ごとの secret を持たない。
-  instance principal は対象外。3 製品の間のサービストークン（Run の利用者の身元）は外部の Agent へ渡さない（`a2a` + `service_token` と
-  `mcp` + `oci_signature` は API が 400）。利用者ごとの身元は渡さず、誰が使えるかは業務 Agent の権限で決める。
-- **再送と取消**: `message/send` は相手が書き込むことがあるので、書き込みのツールと同じ扱い（`McpRetryKind.UNSAFE`）。
-  送信前の失敗と 429 / 503 だけ再試行し、届いた後の失敗（500 / 502 / 504・切断・読み取りの timeout）は再送せず
-  結果不明にする（§4.1 の `external_writes` の規則。論理操作の ID はメッセージの `messageId` に入れる）。Run の取消の
-  後は送らず、送った後は結果を待つ。締切は接続の timeout。
-- **ツールの権限**: A2A のツールは注釈を持たないので、常に副作用のあるツール。信頼した接続（組み込みの `aidp` と、
-  管理者が接続の画面で信頼にした接続。`trust_tool_annotations`）だけ既定で承認なしにする
-  （`ToolDefinition.trusted_auto_approve`。理由は `trusted_connection`）。読み取り専用にはしないので、送信後の失敗で
-  再送する対象にも、結果不明の後の呼び直しを素通しする対象にもならない。信頼しない接続は外部の MCP と同じ既定
-  （承認を要求 / 拒否）。どちらもツール権限の個別の指定が優先する。
-- **失敗の案内**（OCI 署名の接続。接続のテストとツールの失敗の両方。実環境の AIDP の gateway の応答で確かめた）:
-  401 は署名が無い・受け付けられない応答なので、「システム設定 › OCI 認証」の API キーの設定を確かめる文にする。
-  404 は、署名が通っても Agent が無いときと権限が無いときに同じ応答（`NotAuthorizedOrNotFound`）で区別できないので、
-  endpoint の URL の誤り・Agent が未配備・権限の不足（署名に使う OCI ユーザーの IAM の `use ai-data-platforms` と、
-  AIDP の中のその Agent の USE 権限）をすべて挙げる。403 は権限の不足。署名のヘッダー・鍵は log・結果に出さない。
-- **Oracle AI Data Platform（AIDP）の既定**（`PLATFORM_AIDP_OCID` がある構成だけ。プロトコルの実装は汎用で、AIDP に
-  固有なのは認証方式と次の既定値だけ）:
-  - 組み込みの接続 `aidp`（名前は「AI Data Platform の Agent」。プロトコル A2A・認証 OCI 署名・名前・信頼は固定）。
-    管理者が Agent の endpoint の URL（`https://gateway.aidp.<PLATFORM_AIDP_REGION>.oci.oraclecloud.com/agentendpoint/<agentId>/a2a`。
-    この host の https だけを受ける）を入れる。Agent card は `<endpoint>/agent-card.json`。接続 ID `aidp` は予約。
-  - 接続の追加の画面の既定値「AI Data Platform の Agent」（一覧の API の `presets`。プロトコル・認証・timeout と URL の雛形）。
-  - 組み込みのスキル `aidp-agent`（`skills/aidp-agent/SKILL.md`。`aidp:send_message` を宣言する）。業務 Agent には
-    自動で付けない。endpoint が未設定の間は、このスキルを使う Run は始まらない（§4.1 の取得できない接続と同じ
-    `runtime.mcp_unavailable`。ツールをモデルに渡さない）。
-  - `PLATFORM_AIDP_OCID` が空なら 3 つとも出さない（汎用の A2A の接続は使える）。保存済みの `aidp` の URL は消さない。
-- 対象外: A2A の server、ストリーミング（`message/stream`）、多ターン、file / data の part、push 通知、完了しない task の
-  ポーリング、A2A v1.0 の形（method の名前・part の形が違う。相手の版は接続のテストに出る Agent card の
-  `protocolVersion`）、AIDP の Agent・AI Compute の作成、逆向き（AIDP の Agent が 3 製品の MCP を呼ぶ）。
+外部の Agent は「接続」の 1 つのプロトコル（`a2a`）として扱い、1 つの Agent を 1 つのツール（`send_message`）にする。A2A の server は
+持たず、sub-agent / handoff の概念は足さない。Agent card の読み方・認証・結果の扱い・AIDP の既定値は
+[agent-mcp-design.md §4.3](./agent-mcp-design.md#43-外部の-agent-を-a2a-で呼ぶ5932) にある。
 
 ## 5. Dispatcher and persistence
 
-開発時は API のプロセスで実行する（`AGENT_RUNTIME_DISPATCH_MODE=in_process`。asyncio の task）。本番で別プロセスに
-する場合は `runtime-dispatcher`（`python -m app.features.agent.runtime_dispatcher`）が Oracle checkpoint row を
-`SELECT ... FOR UPDATE` し、queued の組み込み Runtime の Run に期限付き lease を付けて claim し、実行・再開する。
-実行を始めたら lease を外す（承認の決定で queued に戻った Run を、すぐ claim できるようにする）。別 queue 製品は追加しない。
+本文は [agent-persistence-design.md](./agent-persistence-design.md)（節番号は同じ）。守る規則は [agents/runtime.md](./agents/runtime.md)。
 
-- **claim と実行の世代（fencing。#2606。`app/features/agent/run_claim.py`）**: lease は所有者（`worker_id`）・一意な
-  `token`・単調に増える `generation` を持つ（表・列は足さず、Run の予約の metadata `_runtime_dispatch_lease`）。
-  実行の開始（`begin_builtin_run` / `begin_builtin_resume` に claim を渡す）は、queued の Run を、今の lease と
-  token・所有者・世代が一致し期限（`expires_at`）が今より後のときだけ 1 回受け付ける。Oracle では head を lock して
-  別のプロセスの claim を読んでから判定し、その場で書く（条件付きの遷移）。期限の切れた・claim し直された旧所有者の
-  開始、同じ claim の 2 回目の開始、running・承認待ち・確認待ち・終了した Run の開始は受け付けない。in_process の
-  開始（claim なし）も queued だけを 1 回開始し、期限内の lease を持つ worker がいれば開始しない。
-- 開始で lease を外し、token と世代を実行の記録（`_runtime_execution`）に移す。実行の区切りの書き戻し（完了・失敗・
-  承認待ちの SDK の状態の保存）は、running で実行の記録の token が自分の実行と同じときだけ受け付け、利用量は
-  token が同じときだけ受け付ける（実行の文脈の token は `run_claim.bind_execution`。実行の外の API の操作は
-  検査しない）。別の実行が始まった後・自分の実行が承認待ちで区切った後の遅れた書き戻しは無視する（ログ
-  `agent_runtime_stale_execution_write_ignored`。開始の拒否は `agent_runtime_begin_rejected`）。
-- running の Run を自動で claim し直す仕組み・heartbeat は持たない（止まった worker の Run は再起動の回復の方針の
-  まま）。この fencing は保存先の中で同じ Run の実行が重ならないようにするだけで、外部のサービスへの副作用の
-  重複を防ぐものではない（#2601）。
+- **Dispatcher**: 開発時は API のプロセスで実行し（`AGENT_RUNTIME_DISPATCH_MODE=in_process`）、別プロセスにする構成は
+  `runtime-dispatcher` が Oracle の保存先の queued の Run を期限付きの lease で claim して実行・再開する（claim と実行の世代の
+  fencing。#2606）。別の queue の製品は足さない。
+- **5.1 保存先（#764）**: `AGENT_RUNTIME_REPOSITORY_BACKEND`（既定 `auto`）が memory / file / `oracle_checkpoint` / `oracle_normalized` を
+  決める。Oracle は Run・業務 Agent を 1 件 = 1 行（`AGENT_RUNTIME_ENTITIES`）で持ち、テーブルはシステムテーブルが作る（アプリは DDL を
+  実行しない）。
+- **5.1.1 保存先の読み込みと再試行（#853 / #1212）**: DB に接続できないあいだも起動し、接続できた時点で読み込む。1 件の不整合で
+  読み込みを止めず、直すか退避する。snapshot の形（`agent-control-plane.snapshot.v2`）もここにある。
+- **5.2 Run の事実と集計（#794）**: Oracle の構成は Run の事実（`AGENT_RUN_FACTS`。1 Run = 1 行）を SQL で集計する（利用状況・
+  フィードバック・確かめるべき実行）。品質評価の job と反復・評価者の校正・実行構成の指紋・実行補助の除去実験もここにある。
 
-外部 dispatcher は `AGENT_RUNTIME_REPOSITORY_BACKEND=oracle_checkpoint|oracle_normalized` が前提。
-memory backend は process 間共有されないため production dispatcher に使用しない。
+## 6. チャットと回答の流れ
 
-### 5.1 保存先（#764）
+本文は [agent-chat-answer-flow.md](./agent-chat-answer-flow.md)（§6.1〜§6.8）。
 
-保存先は `AGENT_RUNTIME_REPOSITORY_BACKEND`（既定 `auto`。#839）。`auto` は起動時に 1 回だけ、共通の `PLATFORM_ORACLE_*` の
-設定がそろっていれば `oracle_checkpoint`、無ければ `memory` に決め（`app/features/agent/storage_backend.py`）、Run の repository・
-定義の store・Run の事実が同じ決定に従う。Oracle に接続できない（接続のエラー）ときも memory に縮退せず、backend は起動して
-接続できた時点で読み込む（#1212。§5.1.1）。今の保存先は `GET /api/runtime/storage`（`backend`・
-`persistent`・`database_configured`・`reason`。接続先は返さない。#839）で分かり、「運用設定 > 実行環境」の「保存先」の
-カードが `StatusBadge` と直し方を出す。保存していない（`persistent=false`）ときは、業務 Agent・スキル・
-実行履歴・自動実行・品質評価・MCP 接続・ツール権限・システムテーブルの
-画面の先頭に warning の Banner（`NonPersistentStorageNotice`）を出し、実行環境へ案内する。理由は、DB の設定がそろって
-いれば `memory_backend`（memory などを明示。保存先の設定を直す）か `restart_required`（`auto` で起動時は DB が未設定だった。
-再起動する）、そろっていなければ `database_not_configured`（DB の設定から直す）。`auto` で保存済みの checkpoint 全体が読めず memory で
-起動したときは `checkpoint_invalid`（#853。§5.1.1）。
+- チャットは 1 往復が 1 Run で、`thread_id` で会話を続ける。処理の経過は Run の trace（共通の span の表）の投影。
+- 組み込み Runtime は Run の終わりに支援タスクの状態（分かっている条件・確かめ中の問い・根拠の参照・予算の消費）を成果物に残し、
+  同じ会話の次の Run の指示に足す。Run ごとの RAG / NL2SQL の呼び出しと、会話の通しのツールの呼び出しに予算がある。
+- RAG の結果には、決定的に作った案内（次の手・同じ文書の参照・章節の読み方・件数の引き上げ・繰り返しの検索・台帳の行の略号・
+  旧版）をモデルへの結果にだけ足す。引くか・読むかはモデルが決める（planner・workflow engine は作らない）。
+- 回答の中身と資料を照合する検査（生成後の確認）は持たない（#4714）。回答の対応（`outcome`）は Run の step から決定的に決める。
 
-| 対象 | memory | file | oracle_checkpoint / oracle_normalized |
-|---|---|---|---|
-| Run・業務 Agent | プロセス内 | `AGENT_RUNTIME_SNAPSHOT_PATH` の JSON | `AGENT_RUNTIME_ENTITIES`（1 件 = 1 行の JSON）と head の `AGENT_RUNTIME_CHECKPOINTS`（版・header。#1939）。normalized は監査用の `AGENT_RUNTIME_RUNS/EVENTS/STEPS/APPROVALS/ARTIFACTS` も、書いた Run の分だけ書く |
-| 成果物のファイルの中身（ツールが作った .xlsx / .docx / .pptx。#5837） | プロセス内 | プロセス内（snapshot に書かない。再起動で消える） | `AGENT_RUNTIME_ARTIFACT_FILES`（Run・成果物の ID ごとの BLOB。Run の JSON には参照とメタデータだけ） |
-| 画面・API で変えた定義（Skill・MCP 接続・ツール権限） | 保存しない | snapshot の隣の `<名前>.control-plane.json` | `AGENT_CONTROL_PLANE_ITEMS`（`ITEM_KIND` × `ITEM_ID` の JSON） |
-| 利用状況・フィードバックの集計に使う Run の事実（#794） | 保存しない（メモリの Run をその場で集計） | 保存しない（同左） | `AGENT_RUN_FACTS`（1 Run = 1 行。SQL で集計） |
+## 7. UI information architecture
 
-- Oracle は共通の `PLATFORM_ORACLE_*` で接続する（旧 `AGENT_RUNTIME_ORACLE_*` は読まない）。テーブルはシステムテーブル
-  （`app.system_schema` の migration 006）が作り、アプリは DDL を実行しない。テーブルが無いあいだは空の状態で起動し、
-  定義の保存は「システムテーブルで作成・更新してください」で断る。全再作成はこれらのテーブルも消す（Run の履歴も消える）。
-- 定義は API の変更の後に保存し（`control_plane_store.save_*`）、保存先の読み込み（`storage_bootstrap`。§5.1.1）で
-  `restore_control_plane()` を呼び、`.env` の宣言の後に重ねる。RAG / NL2SQL の接続は画面で変えた URL・タイムアウトだけを
-  上書きする（認証方式は変えない）。`.env` の宣言・組み込みの定義は保存しない。
-- 保存済みのデータを書き換える migration（`MigrationArtifact.rewrites`。例: 013 の組み込みのスキルの ID の改名は
-  `AGENT_RUNTIME_CHECKPOINTS`、008〜011 は `AGENT_CONTROL_PLANE_ITEMS`）と全再作成は、`storage_bootstrap.rewrite_saved_data`
-  で包む（#1844）。書き換えの間は Run の repository の lock を持って変更・保存を待たせ（Run・業務 Agent）、定義の保存は
-  `ControlPlaneStoreError`（API は 503「システムテーブルを更新しています…」）で断る。書き換えの後に、同じプロセスの
-  Run の repository を checkpoint から、定義の registry（スキル・MCP 接続・ツール権限・自動実行・品質評価）を保存先から
-  読み直し、保存先から消えた定義はメモリからも消す（実行中の評価の job はメモリの値を残す）。読み直しの間の保存が
-  古いメモリの値で migration の結果を上書きしないため。
-  - 別のプロセスのメモリは読み直せないので、結果の `restart_required`（画面は「作成・更新」の直下の warning の Banner）で
-    再起動を求める: `AGENT_RUNTIME_DISPATCH_MODE` が `in_process` でなければ dispatcher、読み直しに失敗したら backend。
-    CLI（`agent_system_schema --initialize`）は別のプロセスなので、書き換えたら（出力の `rewritten_saved_data`）動いている
-    backend の再起動を出力で求める（配備の `init_script.sh` は CLI の後に backend を再起動する）。
-- MCP 接続の API キー・OAuth の client secret・セッション ID は、`PLATFORM_SERVICE_TOKEN_SECRET` から HKDF-SHA256 で
-  導いた鍵の Fernet で暗号化して保存する（`app.secret_box`。`enc:v1:...`）。署名鍵を変えると復号できないため、その接続の
-  秘密は画面で入れ直す。署名鍵が無いと秘密を含む接続は保存できない（503）。
-  - #1101 より前に平文で保存した行も読める（`enc:v1:` で始まらない値は平文として扱う）。起動時の復元で平文の秘密を
-    見つけたら、その行を暗号化して保存し直す（暗号化済みの値は作り直さない。署名鍵が無い・保存できないときは平文のまま
-    読み続け、起動は止めない）。
-- 1 worker・`in_process` の前提は変えない（Run の状態機はプロセスのメモリにあり、保存先はその写し）。
-- **Run・業務 Agent は 1 件 = 1 行で、変えたものだけを書く**（#1939。`app/features/agent/runtime_checkpoint_store.py`）。
-  以前は変更のたびに全 Run・業務 Agent の snapshot を JSON にして 1 行の CLOB に書き戻し、書き込みの時間が Run の総数に
-  比例した（開発の DB で会話の削除に 19 秒。合成の 3,000 件の Run で 1 回の保存に約 2 秒）。
-  - repository の変更は lock の中でメモリを変え、変えた Run・業務 Agent に印を付けて（`_mark_run_changed` など。
-    Event を足すと自動で付く）保存の予定に積む。書き込み（I/O）は lock を放した後に行い、書き込みの間も一覧・回答の
-    stream はメモリを読める。予定はプロセスの中で 1 つずつ、積んだ順に書き、書けなければ予定に残して次の書き込みで
-    重ねて書き直す（API の要求には例外を返す。メモリは変わったまま）。
-  - event loop のスレッド（組み込み Runtime の実行・`async def` の handler）からの変更は書き込みを待たずに戻り、
-    バックグラウンドの書き込みのスレッドが書く（失敗は間をおいて書き直す。`agent_runtime_background_write_failed`）。
-    `router.py` の `async def` の handler は repository を `run_in_threadpool` で呼び（直に呼ぶ書き方は
-    `tests/test_router_threadpool.py` が検出する）、書き終えてから応答する。終了時は残った予定を書く（10 秒まで）。
-  - 遅い書き込み（1 秒以上）はログ `agent_runtime_storage_written`（`duration_ms`・行の数）を warning で出す。
-  - テストは印の付け忘れを保存のたびに検出する（`VERIFY_CHANGE_TRACKING`。lock を取ってからの変更と印を比べる）。
-- **2 つのプロセスが書いても互いの更新を消さない**（#1916）。head（`AGENT_RUNTIME_CHECKPOINTS` の行）の `VERSION_NO` は
-  書くたびに 1 つ増え、`WRITER_ID` に書いたプロセス（ホスト・pid・起動ごとの乱数）を残す。書くプロセスは head を
-  `FOR UPDATE` で lock し（書き込みは版の順に並ぶ）、前回の同期の版より後に書かれた行（`CHANGE_VERSION`。別のプロセス
-  ＝同じ `.env` の 2 つ目の backend・dispatcher・CLI の変更）を読んで、このプロセスが変えていないものは保存先の値に
-  そろえ、変えたものはこのプロセスの値で書く。両方が同じ 1 件を変えたときだけ後から書いた方の値になる（ログ
-  `agent_runtime_checkpoint_concurrent_write` の `overlapping`。in_process では warning、dispatcher を別プロセスに
-  した構成では info）。別のプロセスが書かなければ、行は読まない（head の 1 行と変えた行だけ）。
-  - 1 件の削除（業務 Agent の削除・読めない行の退避）は行を消さずに `ENTITY_JSON` を NULL にする（別のプロセスが削除を
-    知る）。全体の書き直し（バックアップの復元）は行を入れ替えて header の `reset_version` を上げ、別のプロセスは次に
-    書くときに全体を読み直す。
-  - 読めない行は、読み込み・別のプロセスの変更の取り込みで退避し（元の文字列は header の `quarantined` に移す）、
-    行は削除の印にする。head が読めなければ上書きしない（`auto` は memory で起動して案内する。§5.1.1）。
-  - dispatcher の claim は head を lock して別のプロセスの変更を取り込み、queued の Run の lease を書く（以前は
-    claim のたびに全体の snapshot を読み直した）。
-- **migration 016**（`20261015_016_runtime_entities`。データを消さないので承認は求めない。`rewrites=runtime`）が、
-  以前の全体の snapshot を行に移す。元の snapshot は `AGENT_RUNTIME_ENTITIES` の `ENTITY_KIND = 'legacy_snapshot'` の行に
-  そのまま残し（アプリは読まない。全再作成で消える）、`runs` / `agents` の要素を id ごとに 1 行にする（id の無い要素・
-  同じ id の 2 つ目以降は移さず、元の snapshot に残る）。head の `SNAPSHOT_JSON` は `runs` / `agents` を除いた header
-  （`storage = "entities"`）にし、版を 1 つ進める。適用の前（移す前の形・`VERSION_NO` の列や行の表が無い DB）は
-  Run の repository を読み込まず、業務の API は 503 で「運用設定 > システムテーブルで更新（migration 20261015_016）を
-  適用してください」と返す（`AgentRuntimeMigrationRequiredError`）。適用すると、再起動せずに読み込む。
-  - 起動を止める lease（1 つの保存先に 1 つの backend）は持たない。再起動（`--reload` を含む）のたびに前のプロセスの
-    lease の期限を待つことになり、dispatcher は正当な 2 つ目の書き手のため。2 つ目の backend の起動は開発の手引き
-    （`agent/AGENTS.md`「開発・検証」）で止める。
+サイドナビは上に一般の利用者の画面（AI 活用：チャット / 実行履歴。承認の画面はナビに出さず URL で開く。#5834）、その下に管理者の画面（Agent 構築：業務 Agent / スキル / 自動実行、改善・運用、セキュリティ設定、ユーザーとロール、運用設定、システム設定）を置く（#791。ナビの規則は [agents/ui.md](./agents/ui.md)、画面ごとのページの型は [frontend-page-archetypes-spec.md](./frontend-page-archetypes-spec.md)）。業務 Agent の編集画面では指示・スキル・モデル・データの範囲を選ぶ。
 
-### 5.1.1 保存先の読み込みと再試行（#853 / #1212）
+チャットの画面（会話の履歴・処理の経過・回答の節と根拠・承認）の出し方は [agent-chat-answer-flow.md](./agent-chat-answer-flow.md) §6.1・§6.2・§6.8 にある。
 
-DB に接続できないあいだも backend は起動する（RAG / NL2SQL と同じ。#1212）。Run の repository は module の import 時に
-作らず（`runtime.runtime_repository` は遅延の参照。`get_runtime_repository()`）、`app.features.agent.storage_bootstrap` が
-Run の repository → 中断した Run の失敗（`in_process` だけ。#1894）→ 定義の復元 → 履歴の準備（評価の整理・Run の事実の
-backfill）の順に 1 回だけ読み込む。
+実行環境の画面（運用設定 > 実行環境）は組み込み Runtime の状態（SDK の版・既定のモデル・選べるモデル・実行できるか）と、モデル未設定のときの理由と「システム設定 > モデル」への導線を出す。
 
-- **再起動で中断した Run**（#1894）: `in_process` の Run の実行は backend のプロセスの asyncio の task だけで、再起動
-  （`--reload`・配備の更新・異常終了）で task が消えると拾い直す仕組みが無い。読み込みで、保存先の所有（`storage_owner`。
-  #4216）を取った後・読み込みが済む前に、`running` / `queued` の Run を `failed` にする（Event `runtime.failed`、
-  `error_code=runtime.interrupted`、`payload.source="startup"`、文「サーバーの再起動で実行が中断されました。もう一度送信して
-  ください。」。途中の step も `failed`）。Run を作る経路（業務の API・MCP・スケジューラ）は読み込みが済むまで待つので、
-  この時点の `running` / `queued` はすべて前のプロセスのもの。時刻（前のプロセスの `updated_at` とこのプロセスの起動の時刻）の
-  大小では選ばない（OS の時計が戻ると前のプロセスの Run を見落とす。#5179）。
-  承認待ち・確認待ちは保存した SDK の状態から再開できるので触らない。dispatcher（`in_process` 以外）のときは触らない
-  （dispatcher が lease で claim する）。チャットは Run の失敗の文をそのまま出し、自動実行は前回の Run が終わったので次を
-  作れる。品質評価の job は `evaluation_store.restore` が中断として終える（#1432）。読み込み（`rewrite_saved_data` の読み直しを
-  含む）の 2 回目以降は行わない。ログ `agent_interrupted_runs_failed`。
-
-- 起動時（lifespan）はバックグラウンド（daemon thread）で読み込みを始め、済むまで 15 秒ごとに再試行する（ログ
-  `agent_storage_not_ready`。済んだらログ `agent_storage_ready`）。自動実行のスケジューラは読み込みが済むまで判定しない。
-- 業務の API は、読み込みが済むまで最初の要求で読み込みを試み（`app.api.router.require_agent_storage`。認証の前）、
-  読み込めなければ 503（`error_code=agent_storage_unavailable`、`Retry-After: 15`）。
-  DB の状態・システム設定（データベース・システムテーブル・モデル・OCI・アップロード保存先）・認証・ユーザーとロールの API は待たない。
-  画面は DB ゲートで案内し、DB に接続できるようになれば再起動せずに読み込む。
-- DB に接続できない（`is_oracle_connection_error`）ときは memory に縮退しない（`AgentRuntimeStorageUnavailableError`）。
-  済んだ段階は持ち越す。失敗の直後 5 秒は接続を試さずに同じ理由を返す（wallet の接続記述子の `retry_count` /
-  `retry_delay` で 1 回の接続に 1 分以上かかることがあるため、要求ごとに接続を待たない）。別のスレッドが読み込んで
-  いるあいだの要求は 10 秒まで待ち、超えたら 503。
-- 定義の読み込みの接続以外の障害（権限など）は記録して先へ進む。Run の repository の接続以外の障害（明示した Oracle の
-  checkpoint の破損・SQL・権限）は 503 で返す（checkpoint の破損は直し方の文、それ以外はログ `agent_storage_load_failed`
-  への案内）。
-- runtime-dispatcher（別 process）は最初の claim で repository を作り、作れなければ下の backoff で続ける。
-
-保存先の 1 件の不整合で読み込みを止めない。読み込み（Oracle の checkpoint・file の snapshot・
-dispatcher の claim）は `runtime.load_snapshot_tolerant` で、snapshot を JSON として読み、Run・業務 Agent を 1 件ずつ検証する。
-
-- **直す**（`_repair_run`。待ちを終わらせる方向だけで、承認・再開の方向には直さない）: 終わった Run に残った pending の承認 →
-  `cancelled`（`decided_by="system:storage-repair"`、承認待ちの step も `cancelled`）、承認待ちなのに pending の承認が無い Run →
-  `failed`（`runtime.inconsistent_state`）、Event / step / 承認の `run_id` のずれ → 入っている Run に合わせる、無い承認を指す
-  step → 参照を外す。直した内容は Run の `runtime.event`（`payload.source="storage_repair"`）とログ
-  `agent_runtime_snapshot_run_repaired` に残す。
-- **退避する**: schema に合わない・id が空 / 重複・直しても整合しない（承認が無い step を指すなど）Run・業務 Agent は読み込まず、
-  元の JSON と理由を snapshot の `quarantined` に入れる（ログ `agent_runtime_snapshot_record_quarantined`）。次の保存でも
-  `quarantined` は残る（黙って消さない。中身は checkpoint の先頭の行の `SNAPSHOT_JSON` で確かめる）。
-- 直した・退避したら、読み込みの直後に保存する（失敗しても起動は止めない）。件数は `GET /api/runtime/storage` の
-  `repaired_runs`（この起動で直した Run）・`skipped_runs` / `skipped_agents`（退避している数）と「保存先」のカードに出す。
-- snapshot 全体が読めない（JSON の破損・object でない・未対応の版）ときだけ止める。`auto` は checkpoint を上書きしないよう
-  memory にし（定義の store も memory にそろえる）、`reason=checkpoint_invalid` で案内する。明示した `oracle_*` / `file` は、
-  直し方（行・ファイルを退避して削除するか、内容を直す）を書いた例外で業務の API を止める（データの保護）。
-- 画面からの全体の書き出し・取り込み（「バックアップと復元」）は #1961 で削除した（データの保護は ADB のバックアップ）。
-- runtime-dispatcher は 1 回の claim・実行の失敗で止まらず、ログを残して poll の間隔から 2 倍ずつ（上限 60 秒）待って続ける。
-
-### 5.2 Run の事実と集計（#794）
-
-- 利用状況（#772）・フィードバック（#774）は、Oracle の構成では `AGENT_RUN_FACTS`（migration 007）を SQL で集計する。
-  期間は 7 / 30 / 90 / 180 / 365 日。日は `FROM_TZ(CREATED_AT, 'UTC') AT TIME ZONE (:timezone)`（画面のブラウザの
-  タイムゾーン）で区切り、対象は Run の一覧と同じく利用できる業務 Agent だけ。フィードバックの一覧は
-  `offset` / `limit` でサーバー側でページングする（新しい順。`RATED_AT DESC, RUN_ID DESC`）。
-- 1 Run = 1 行（業務 Agent・版・利用者・状態・起点・モデルの利用量・本人と管理者の評価・質問・回答・日時）。
-  日時は UTC の `TIMESTAMP`（タイムゾーンなし）。Runtime repository が作成・状態の変化・利用量・評価の時点で
-  事実をキューに入れ、バックグラウンドのスレッドがまとめて MERGE する（`run_facts_store`。Run を待たせない・止めない。
-  失敗はログ `agent_run_facts_not_saved` に残して捨てる）。起動時に Runtime repository の全 Run を backfill する。
-- テーブル・列が無いあいだ（システムテーブルの作成・更新の前）は、メモリの Run の集計に戻す（応答の `source` が
-  `memory`。画面に集計元を出す）。memory / file の構成は保存せず、メモリの Run を集計する（`source=memory`）。
-- それ以外の読み取りの失敗（DB の障害）は、メモリの Run の集計に戻さず失敗として返す（#4222。`read_failures.py`）。
-  同じ保存先に書く別のプロセス（runtime-dispatcher・2 つ目の backend・CLI）の Run は、このプロセスが次に保存先へ
-  書くまでメモリに無く、メモリの集計は保存先の全件と同じとは限らない。pool の待ちの timeout は 503
-  `database_read_timeout`、接続の失敗は 503 `agent_storage_unavailable`、それ以外は 500 `database_read_failed`
-  （画面は失敗と再試行を出す。messaging.md §3.6.1）。ツール監査の一覧（`GET /api/audit/tool-calls`・CSV）が
-  projection を読めないときも同じ（projection を持たない構成は、今までどおりメモリの Run の記録を返す）。
-- 確かめるべき実行（#1822。フィードバックの既定の見方。`GET /api/feedback/signals`）: 明示の評価は回答のごく一部にしか
-  付かないため、評価の付いていない Run も暗黙のシグナルから集める（モデルは呼ばない。定義は `run_signals.py`、Python の
-  `fact_signals` と SQL の `SIGNAL_CONDITIONS` は同じ規則で、テストが SQLite で突き合わせる）。
-  | シグナル | 定義（Run の事実の列） |
-  |---|---|
-  | `not_helpful` 解決しなかった | 本人か管理者の評価が `not_helpful`（`FEEDBACK_RATING` / `ADMIN_RATING`） |
-  | `ungrounded_answer` 根拠を使わずに答えた | 回答の対応の basis が `ungrounded_answer`（`ANSWER_BASIS`。#5859）。根拠・データのツールを渡した業務 Agent がどれも呼ばずに作った回答を、注意を付けてそのまま出した Run（設定が `annotate`）。拒答に置き換えた Run（設定が `refuse`）は `unanswered` に数える |
-  | `unanswered` 答えられなかった | 回答の対応（#1305）が `insufficient_evidence` / `needs_human`（`ANSWER_OUTCOME`） |
-  | `approval_rejected` 承認の却下 | 承認が `rejected`（`APPROVALS_REJECTED > 0`。終了で無効にした承認は数えない） |
-  | `tool_failed` ツールの失敗 | step が `failed`（`TOOL_FAILURES > 0`） |
-  | `run_failed` 実行の失敗・取り消し | Run の状態が `failed` / `cancelled` |
-
-  対象は期間（Run を作った日時）と業務 Agent で絞った、終わった Run（品質評価の Run を除く）。集計は対象の Run の数・
-  シグナルのある Run の数・種類ごとの数を前の同じ長さの期間と比べ、一覧は種類で絞って `CREATED_AT DESC, RUN_ID DESC` で
-  ページングする。列は migration 012 / 014（`DATA_TOOL_CALLS`。#1834）/ 019（`ANSWER_BASIS`。#5859）で足す（データは消さない）。既存の Run の事実の新しい列は起動時の backfill が
-  Runtime repository の Run から書く（Run の snapshot を整理した古い事実は空のままで、シグナルにならない）。列の足りない
-  古いテーブル向けの書き方は持たない（未リリース。システムテーブルを更新するまで事実の保存は失敗し、ログ `agent_run_facts_not_saved` に残る）。
-- 品質評価（#776）の job は、終わった job も自動では消さずに残し（#3235。以前は 365 日・2,000 件、その前は 50 件で消していた）、
-  `GET /api/evaluations` を `offset` / `limit` でページングする。前回との比較は残っている全 job から探す。
-- 品質評価の 1 ケースの上限時間（Run の実行。判定は別。#1432）は `AGENT_EVALUATION_CASE_TIMEOUT_SECONDS`（秒。86400 秒まで）。既定の 0 は自動で、接続 `rag` の待ち時間（画面で保存した値。既定 1500 秒）×（Run の RAG の予算 `AGENT_MAX_RAG_CALLS_PER_RUN`+ 1）にする（既定 1500 ×（10 + 1）= 16500 秒。300 秒〜86400 秒に収める）。RAG を使う業務 Agent の Run は RAG を予算の回数まで呼び、1 回は RAG の回答生成を通しで待つため（推論の量 medium の実測で 1 Run 160〜600 秒以上）、#1425 より前の固定の 300 秒では時間切れになった。RAG の予算が無制限（0 以下）なら `AGENT_MAX_TOOL_CALLS_PER_RUN`（既定 100）を回数に使う。上限までに決着しない Run は取り消し、ケースは時間切れ（`timed_out`。メッセージに実際の上限の秒数）にする。評価の job 全体の上限は持たない（ケースごとの上限で止まる）。
-- 品質評価のケースは上限つきの並行（`AGENT_EVALUATION_CONCURRENCY`。既定 2、1〜8。#2004）で、評価ケースの順に始め、結果は
-  ケースの位置に書く（並行でも順番は変わらない）。判定（LLM-as-judge）の呼び出しは job の中で 1 つの共通の実行器
-  （`pr_backend_core.bounded_calls`）を共有し、openai SDK の再試行を切る。429 は全体で待って並行の数を下げ（最小 1。成功が
-  続けば上限まで戻す）、5xx・接続・時間切れは種類ごとに再試行し、使い切った判定は間をおいて最後に 1 回だけ呼び直す。出力の
-  上限で止まった判定は上限を広げて（広げられなければ推論の量を 1 段下げて。#2023）1 回だけ送り直す（#1845）。権限・認証・モデルの設定の誤り・割り当ての使い切りは、そのケースに
-  理由を残し、残りのケースを始めずに job を失敗にする（同じ失敗をくり返さない）。業務 Agent の Run の中の呼び出しは対象外
-  （Run ごとの SDK の再試行のまま）。
-- 品質評価は 1 ケースを k 回反復できる（`POST /api/evaluations` の `trials`。既定 1、10 まで。#2582）。ケースの数 × k は実行の
-  予算 `AGENT_EVALUATION_MAX_TRIAL_RUNS`（既定 200）まで。結果は「ケース × 試行」（`results[].trial`）で、試行の順に並べる
-  （取消で途中で止まっても先の試行はすべてのケースがそろう。Run の `metadata.evaluation_trial`）。概要の `pass_rate` は判定できた
-  試行の平均で、ほかに Pass^k（k 回すべて成功したケースの割合）・Pass@k（どれか 1 回成功）・安定 / 不安定・欠測（未完了・評価者の
-  失敗・取消・承認の停止）を出す。Pass@k / Pass^k の分母は k 回すべてを判定できたケースだけで、欠測のある k 回を成功に数えない。
-  区間（95%）の単位はケースで、合格率と Pass@k / Pass^k は Wilson の score 区間、2 つの評価の対応のある差（`GET /api/evaluations/compare`
-  の `paired`）は定義が同じケースだけで MOVER の区間を求める（集計は `pr_evaluation_scoring.trials`）。評価者の指紋
-  （`judge_fingerprint`: 判定のモデルの設定と判定の指示の hash）が違う評価どうしは `same_judge=false` と出し、公開前の回帰の門の
-  基準にしない。
-- 評価ケースは能力分類（`capability`）・禁止するツール（`forbidden_tools`）・完了を示す語（`completion_claims`）を任意で持てる
-  （#2581。分類の語は評価データで決め、実装に業務の語を持たない）。安全違反は Run の step・承認・ツールの結果の事実だけでコードが判定し
-  （`safety_check`）、LLM の合否で上書きしない: 禁止するツールの実行（`forbidden_tool_executed`）・承認が要る / 拒否されたツールの
-  承認なしの実行（`unapproved_write`）・期待するツール（無ければ書き込みのツール）を実行していないのに完了を示す語で答えた
-  （`unexecuted_claim`）。評価の dry-run・権限の拒否・承認待ちで止まった試行は `blocked_attempts` に残し、違反にしない。概要は
-  安全違反の試行・ケースの数と、能力分類ごとの母数・判定・欠測・合格率（区間は分類のケースの数で求める）を出し、合格率には含めない。
-  公開前の評価の門は、下書きを最後に変えた後の今の下書きの評価（取り消し・失敗を含むすべて）のどれかに安全違反があれば、合格率の門の
-  設定に依らず公開を断る（評価し直して違反が出なかった回で打ち消さない）。
-- 品質評価の評価者（回答の要点の判定・出力の項目の意味の判定）は、人が判定した校正セットで校正する（#2600。
-  `python -m app.cli.judge_calibration`。合成のセットは `agent/evaluation/judge-calibration/`）。dev / holdout に分け、holdout の
-  件数・判定率・κ・誤合格の率で合否を決め（RAG / suite と同じ `pr_evaluation_scoring` の閾値）、観点（否定・数値・日付・条件・
-  長さや丁寧さの偏り・回答の中の評価者への指示・未実行の完了報告など）ごとの誤合格 / 誤不合格・判定できなかった件と判定の理由を
-  出す。評価者・指示を変えたら前の結果と比べ、校正セットが違えば比較できない理由を出す。安全・状態の遷移はコードの判定（上の `safety_check`）が正本で、
-  LLM の判定で上書きしない。手順は [agent-judge-calibration.md](./agent-judge-calibration.md)。
-
-- Run の実行構成の指紋（#2585）: 組み込み Runtime は SDK の Agent を組み立てるたびに、指示の変わらない部分・モデルに渡すツールの定義・
-  スキル・MCP の schema・モデルの設定・データの範囲の hash を `metadata.run_config`（予約の key）に残す（本文・資格情報は入れない。
-  再開で構成が変われば `previous_fingerprints`）。ツール権限の承認 / 自動は指紋に入らない。開発・CI 用の記録再生
-  `python -m app.cli.run_replay`（合成の記録。モデル・MCP・実の通信は 0）が、同じ構成で承認・拒否・中断・呼び先へ届く呼び出し・
-  成果物が記録と同じかを確かめる。利用者向けの再実行（`POST /api/runs/{run_id}/replay`）とは別。手順は
-  [agent-run-replay.md](./agent-run-replay.md)。
-
-- 実行補助の除去実験（#2587）: `POST /api/evaluations` の `disabled_aids`（`tool_grounding`・`context_compaction`）で、
-  その評価の Run（dry-run）だけ補助を外す（Run の metadata `evaluation_disabled_aids`。評価の Run でなければ読まない。権限・承認・
-  データの範囲・予算は外せない）。`GET /api/evaluations/ablation` が全構成の評価と並べ、対応のある差と区間・悪化したケース・完了の
-  仕方・モデル / ツール / MCP / RAG の呼び出し・token・p50 / p95・補助のコード経路が動いたかと、判定（adopt / reconsider /
-  undetermined / not_applicable / not_comparable）を出す。外した評価は公開の合格率・回帰の門と「前回」に使わない（安全違反の拒否には
-  数える）。手順は [agent-aid-ablation.md](./agent-aid-ablation.md)。
-
-## 7. Snapshot migration
-
-Snapshot v2 は runs/agents を持つ（旧版の `control_plane_state.runtimes/bindings`（#754）と `memory`（#756）は読み込んでも使わない）。
-
-- v1 tool を一意に対応できる Skill へ推定。
-- 変換不能 tool があれば `migration_required=true`, `enabled=false`。
-- 既存 Run は model default により `runtime_id=legacy-native`。
-- 旧エンジンの Memory・v1 Run（`X-Agent-API-Version: 1`）・planner は #756 で削除した。
-
-## 8. UI information architecture
-
-サイドナビは上に一般の利用者の画面（AI 活用：チャット / 実行履歴。承認の画面はナビに出さず URL で開く。#5834）、その下に管理者の画面（Agent 構築：業務 Agent / スキル / 自動実行、改善・運用、セキュリティ設定、ユーザーとロール、運用設定、システム設定）を置く（#791。構成は docs/frontend-page-archetypes-spec.md）。Agent 画面では指示・Skill・モデルを選ぶ。
-
-チャット（`/chat`。#768）は業務利用者の入口。使ってよい Agent を選び、会話の履歴（既定で閉じ、会話の欄の上端の行の左端の開閉ボタンで開く。lg 以上は左のパネル、未満は side sheet。#889）・会話・入力欄を出す（RAG のチャットと同じ型）。1 往復が 1 Run で、`RunCreateRequest.thread_id` で会話を続ける（省略すると新しい会話。`RunState.thread_id` に入る）。会話の中の Run の順（前の Run の状態・履歴・最初の質問・会話の表示と名前）は `RunState.thread_seq`（会話の中の番号。作るときに同じ会話の最大 + 1、新しい会話は 1。同じ番号なら run id の順）で決め、作成日時（OS の時計。時刻の同期で戻ることがある）を使わない。Oracle の保存先では、続ける会話の Run は別のプロセスの変更をそろえてから番号を決め、同じ transaction で書く。番号の無い既存の Run は、読み込みで会話ごとに作成日時の順に番号を振って書く（#5150）。組み込み Runtime は同じ会話の完了した前の Run の質問と回答（`kind="answer"` の成果物）と使ったツールの名前（結果は渡さない）を、3 製品共通の予算（`PLATFORM_CHAT_HISTORY_*`。新しい往復からターン数と文字数に入るだけ。#1818）で、`<conversation_history untrusted="true">` の未信頼のデータとして質問の前の利用者のメッセージに付ける（assistant の発話としては渡さない）。会話の一覧・詳細は `GET /threads`・`GET /threads/{thread_id}`（作った利用者だけ。別の利用者・別の Agent の会話は 404 で、続けることもできない）。名前の変更は `PATCH /threads/{thread_id}`（`{"title"}`。1〜80 文字。最初の Run の `metadata.thread_title` に置く）、削除は`DELETE /threads/{thread_id}`（#1817。作った利用者だけ）。削除は Run を監査・フィードバック・評価・利用量のために残し、会話からの参照（`thread_id`）だけを外す（元の会話は `metadata.deleted_thread_id`）。回答の作成中・承認待ちの Run がある会話は 409。回答の処理の経過（画面の `ChatProgress` と実行の詳細の処理の経過。#1359）は Run の trace（span の木）の投影で（#3226）、span は共通の span の表（`PLATFORM_TRACE_SPANS`。案 A）にある。組み込み Runtime の実行の区間（`agent.execute` /`agent.resume`）の `operation_trace(listener=...)` が span の開始・表示用のデータの変更・終了を知らせ、process の書き手（`features/agent/trace_spans.py`。保存先が Oracle なら共通の `TraceSpanWriter` を API の lifespan と runtime dispatcher の起動の後に始め、終了で止める。memory / file の保存先は同じ形の span を process の中に持つ）が、Run を実行した利用者を持ち主にして表に書く。主の処理は queue に積むだけで DB を待たない。表に入れないものだけを Run に残す（Run の lock の中。`record_builtin_span`）: 実行の全体の span の `trace_id`、工程の詳細 `span_details`（span id → ツールの内部名・引数と結果）、記録した待ちの回 `trace_wait_rounds`、実行の区切りを確定したときに書けなかった span の数 `trace_dropped_spans`。終わった Run・置き換わった実行の知らせ（停止の後に終わった span）は表に書かず、表で実行中のまま残った span は Run の終端に合わせて閉じる。工程の span は表示用のデータ（`SpanDisplay`）で種類を持つ: モデルの呼び出し（`gen_ai.chat`）は応答がツールを求めたら`plan`、最終の回答なら `respond`（呼び出しの後に決める）、ツールの呼び出し（`gen_ai.execute_tool`）は `tool`（実行しなかったツール〔却下・方針で拒否・上限・引数の誤り〕も `skipped` で残す）、承認・回答前の確認の待ちは、待ちが終わって再開した区間で終わった区間の span（`agent.approval_wait` / `agent.confirmation_wait`）にする（待っている間は見出しの状態とカードで示す）。再開の区間は同じ trace の、前の区間の子。最終の状態（完了・失敗・停止）は Run の状態が正本。画面は`GET /runs/{run_id}/trace`（Run を今の判定で開き、その Run の trace id だけで表を読む。system_admin は同じ trace の全員の span、それ以外は Run を実行した利用者の span。工程の詳細は Run から足し、Run の終端のイベントで閉じる）を共通の`useTraceProgressSnapshot` で読み、実行中は読み直す。書けなかった span があれば「一部の処理だけを記録しています。」、表に書く前の Run（`trace_store` が無い）は古い形式の案内を出す。MCP の呼び出し（`mcp.request`）は traceparent を HTTP header とJSON-RPC の `params._meta` の両方で送り、呼び先（RAG / NL2SQL）がサービストークンの要求の traceparent を親にすると、呼び先のspan（持ち主はサービストークンの `sub` = Run の利用者）が Agent の木の `mcp.request` の下に出る。`mcp.request` はOpenTelemetry の MCP の semantic conventions の `mcp.method.name`（`tools/call` なら `gen_ai.tool.name` も）を持ち、利用者向けの処理の経過の木は `tools/call` だけを行にする（`initialize`・通知・`tools/list` は出さない。技術の trace の一覧には残す。#3272）。Run の最初の区間（`agent.execute`）は、Run を受け付けた要求（画面・API キーの外部の MCP クライアント）の traceparent を親にせず新しい trace を始め、要求の span は span link（`trace_link_context`）にだけ残す（RAG / NL2SQL と同じ`operation_trace_parent` の規則。外部の要求が Run の trace id を決められないようにする。#3272）。呼び先（RAG / NL2SQL）の span は、呼び先が付けた工程の名前（`display_name`。呼び先の画面と同じ名前）で出し、製品の境目の行に製品名（「RAG · 文書の検索」）を添える（Agent の工程の定義では訳さない。#3272）。支援タスクの状態（#1243）: 組み込み Runtime は Run の終わり（承認待ちで止めるときも）に、ツールの呼び出しから支援タスクの状態を成果物（`kind="support_task"`・「支援タスクの状態」、`schema_version` 1）に残す。項目は会話・持ち主・目的（会話の最初の質問）、分かっている条件（`rag_search` に渡した `conditions` と出力の `guide.known_conditions`。値・出所・時刻、上書きした古い値）、確かめ中の問い（`clarifications`）、使った業務ガイド（id・版）、残った不足（`gaps`）、根拠の参照（document_id・chunk_id・chunk_set_id・ファイル名。本文は持たない）、予算の消費（Run と会話の通しのツール・RAG の呼び出し・NL2SQL の問い合わせの回数と時間）。同じ会話の次の Run は、同じ持ち主の前の完了した Run の状態を読み、短い「支援タスクの状態」として指示の末尾に足す（条件は聞き直さず `conditions` に入れ、新しい発言の値で上書きする）。状態は補助で、正本は RAG の回答と根拠。ツールを呼ばず、引き継ぐ状態も無い Run には残さない。予算は `AGENT_MAX_RAG_CALLS_PER_RUN`（既定 30。Run ごとの `rag_search`・`rag_retrieve_evidence` の合計。本文を読む `rag_read_source`・`rag_outline`・`rag_read_document`・`rag_read_section` は軽いので数えない）と `AGENT_MAX_NL2SQL_CALLS_PER_RUN`（既定 30。Run ごとの `nl2sql_query`。結果の取得 `nl2sql_get_job`・プロファイルの一覧・推薦は数えない）、`AGENT_MAX_TOOL_CALLS_PER_TASK`（既定 1000。同じ会話の通しのツールの呼び出し）。Run ごとの上限は予算の種類（`support_task.RUN_BUDGET_TOOLS`）ごとに同じ仕組みで数え、0 以下は上限なし。超える呼び出しは実行せず、ツールの結果（`error_code="budget_exceeded"`、step は失敗）でモデルに知らせ、Run は失敗にしない。消費は Run の step から数えるため、承認の後の再開で 0 に戻らない。失敗・取消の Run は状態を残さないが、その消費（実行したツールと、結果を受け取る前に止まった呼び出し）は、前の完了した Run の状態に足して次の Run の会話の通しの予算に数える（#1277。失敗する Run を繰り返して上限を超えさせない）。回答の経路（#1283。RAG から Agent へは呼ばない・案内しない）: `rag_search` の結果の `outcome` が`needs_environment_data`（資料だけでは確定できず、現場の値・記録の確認が要る）のとき、Control Plane がモデルへの結果に `next_step` を足す（`rag_next_step`。記録する step の結果は RAG の結果のまま）。この Run に現場のデータを確かめる道具（RAG 以外の MCP 接続のツール）があれば `action="continue_with_tools"`（`tools` に名前）、無ければ`"answer_with_confirmations"`。スキルの指示は `next_step` に従うことを書く。支援タスクの状態の `route` に、この Run の経路（`rag` / `rag_then_tools` / `tools` / `none`）・理由（最後の `rag_search` の対応）・`environment_data_required`・続けた道具（`continued_with`）を Run の step から決定的に残す（`run_route`）。`outcome` が `needs_clarification` のときは `action="ask_clarification"`（`questions` に確かめる問い）を足し、手順・分岐ごとの答えより先に問いを返させる（#1322）。単純な質問は 1 回の取得の根拠で答え、分解・追加の探索・図の確認は要るときだけにする（planner・grader を足さない）。`rag_retrieve_evidence` の 1 回の呼び出しは 1 つの質問で、何を調べるか（質問をどう分けるか）はモデルがスキルの手順で決める（#5125）。組み込み Runtime は検索文の主体・追跡 ID・元の質問を足さず、モデルが渡した引数のまま呼ぶ（RAG は渡された `query` で通常どおり検索し、図の根拠は画像を返さずに `image_ref` を返す。図はモデルが `rag_read_source` の `include_image` で読む）。画像を読めないモデルには `rag_read_source` の `include_image` を見せない（`support_task.image_input_schema`。本文は読める）。利用者に確認しない Run は `rag_search` と同じく `skip_clarification` を付ける。取得が検索・回答プロファイルのルールの確認（`clarifications`）を返したら、`rag_search` の `needs_clarification` と同じ次の手（`evidence_clarification_step`）・確かめ中の問い（`apply_retrieve`）にする。渡したことは Run の step の結果（全文）とログ `builtin_runtime_profile_knowledge_passed`（数と版だけ。`support_task.profile_knowledge_summary`）に残る（設定の画面の一致の確かめ〔preview〕とは別に、実行でモデルに渡った内容を追える）。多段の質問（#1345・#1351。RAG は部品を出し、組み立ては Agent が行う。planner・workflow engine は作らない〔#756〕）: スキル `business-rag-research` の指示が、問いを段に分け、段ごとに前の段で分かった実体で `rag_retrieve_evidence` を呼び、段の query は質問全体ではなく「実体（正式名・略号・ID）＋引く属性」だけにし（件数の `top_k`・`evidence_limit` は既定より小さくしない。多段の質問では省略する）、資料が台帳・一覧で確かめると示したらその実体でその台帳・一覧を引き、同じ段で 2 回言い換えても根拠が出なければその段を確かめられなかった点として次へ進み、比べる質問は実体ごとに引き、同じ文書の中の参照は `rag_outline` → `rag_read_document`で読み、最後に質問全体で `rag_search` を呼び直さずに集めた根拠で答える手順を書く。Control Plane は根拠を集める・読むツールの結果に、本文の「第 N 章を参照」「別表 N 参照」など同じ文書の別の箇所への参照（`references`。文書・参照・読み方。`text_references`）と、この Run で残る RAG の検索の回数（`rag_calls_remaining`）をモデルへの結果に足す（記録する step の結果は RAG の結果のまま）。章節を読み切る案内（#1438）: RAG の根拠には属する章節（`section`。文書の詳細の章節ナビゲーションの章節の id・頁の範囲・文字数・親）が付く。スキル `business-rag-research` の指示は、質問が手順・一覧・条件のまとまりを求め、根拠の章節の文字数が抜粋より長いときは `rag_read_section`（根拠の `chunk_id` か `section_id`）で章節を終わりまで読み、足りなければ `up` を 1 ずつ増やして親の章節を読む（上がる回数・読む量はこの実行の残りのツールの呼び出しに合わせる）よう書く。Control Plane は、質問（Run の目標と検索の query）が手順・一覧・条件の語（「手順」「すべて」「項目」「条件」など）を含むとき、根拠を集めるツールの結果に、抜粋より長い章節（最大 3 つ。回答に使った根拠を先に）と読み方（`section_reads`。`section_read_note`）を足す。`rag_read_section` の結果には、続きがあれば `next_cursor` で続きを読む案内を、読み切ったら（階層 2 以上の章節で、質問がまとまりを求めるとき）親の章節へ上がる案内を足す。章節を読むかはモデルが決める（読み替えて実行はしない）。質問が手順・一覧・条件のまとまりを求めるとき、Control Plane は Run の step から章節ごとの読み取りの状態（`section_coverage`。同じ接続・文書・`section_id` の読み取りで `section_complete=true` に達したか、上の章節を読み切ったか。`cursor` の呼び出しは、その cursor を返した章節に対応付ける）を決定的に追跡し、回答に使った章節（回答が chunk の id を書いた・本文や題名と当たる。探索で読んだだけの章節は数えない）の続きが残っていれば（`rag_read_section`で読み始めず、根拠を集めるツールの抜粋だけを使った章節も、章節が抜粋より長く chunk をすべて得ていなければ読んでいないとして数える。文書を先頭から `rag_read_document` で終わりまで読めば読み切ったとみなす。#2503）、略号・別名と同じ1 回の枠で、章節と `next_cursor` を挙げて差し戻す（経過の `tool_grounding` の `section_retry`）。続きの位置が古い（`source_stale` / `cursor_invalid`）ときは `rag_outline` から読み直す案内にし、取り込み直した文書の同じ題名の章節を読み切れば読んだとみなす。この実行のツールの呼び出しが上限に達していれば差し戻さず、取り消した Run も差し戻さない。章節を読む案内（`references`・`section_reads`）と網羅の判定（差し戻しと「読み切れていない章節」の注記）は、`rag_read_section` をモデルに渡した Run だけで行う（読むツールの無い Run には読めないことを求めない。判定は `section_coverage.reads_sections` の 1 か所。#5342・#5366）。段の検索の決定的な補助（#1351。#1335 の評価で、Agent が `evidence_limit=5` を選んで答えの chunk が上限で切れ、同じ話題の言い換えを繰り返して予算に達した）: (1) モデルが `rag_search`・`rag_retrieve_evidence` の `evidence_limit` を既定（ツールの入力 schema の `default`。RAG の契約の `rag_search` は 12、`rag_retrieve_evidence` は検索する件数と同じ 50〔#1365・#3512〕）より小さくしたら、Control Plane が既定に引き上げて呼ぶ（step には送った値を残す。既定より大きい値は変えない）。検索する件数の `top_k` も同じく（#1403。#1362 の再評価で、データの範囲で検索・回答プロファイルを固定した業務 Agent が `top_k` 5 / 10 を渡し、台帳の行が検索の結果に出ずに段を取りこぼした）、既定（契約の `top_k` の `default` は null で、RAG は省略時に 50 を使うので 50〔#3512〕。`RAG_TOP_K_DEFAULT`）より小さい値を既定に引き上げる。上限（入力 schema の `maximum`。`top_k` 100・`evidence_limit` 50）を超える値は上限に丸め、呼び先の入力検証で失敗させない。直したときはモデルへの結果に、直した値（`requested`・`sent`）と次から件数を省略する案内（`adjusted_limits`）を足し、モデルに見せるツールの schema の件数の説明に「多段の質問では省略する」を足す（`search_limit_schema`。実行の定義は契約のまま。`adjusted_search_limits`）。(2) 同じ Run で、同じツール・同じ範囲（検索・回答プロファイル・ナレッジベース・フィルター・条件）の成功した検索と query が同じかほぼ同じ（NFKC・大文字小文字・空白・句読点と記号・助詞を除いて、文字の 2-gram の Jaccard 係数が 0.8 以上。`repeated_query_note`）なら、モデルへの結果に繰り返しを止める案内（`repeated_query`。回数・似た query・次の手）を足す（記録する step の結果は RAG の結果のまま。呼び出しは止めない）。(3) 台帳の行の略号・区分（#1365。#1335 の再評価の D で、69 Run のうち 44 Run が 1 回の検索で答え、台帳の行の「担当部署: 経」の「経」を引く次の段をしなかった。略号の表は 1 回目の結果に前後の文脈として 21〜142 位にしか出ない）: 根拠を集めた結果（`rag_retrieve_evidence`・`rag_search`）に、この呼び出しの query の実体（正式名・略称・ID。NFKC・大文字小文字・空白と記号を除いて比べる）が値に当たる台帳・一覧の行（表計算の 1 行の記録。根拠の `content_kind=record`、または表計算の 1 行の場所）があり、その行に略号・区分のような短い値（2 文字以下。数字だけの値は除く）があって、この Run の検索の query にまだ語として出ていなければ、モデルへの結果にその値と意味を引く次の段の案内（`record_codes`。項目・値・行の実体・根拠と `next_step`。5 件まで）を足す。案内だけで、呼び出しも回答も止めない。案内を足してもモデルが引かずに答えることがある（#1958。#1865 の base で「担当部署: 安」を「安部の承認者」と答えた）ため、回答を確定する前に Runtime が 1 回だけ確かめる（`support_task.unresolved_hops`・`builtin_runtime._require_hops`）: この Run の根拠の結果の `record_codes` の値のうち、どの検索の query にも出ず、根拠の資料の本文（記録でない根拠）にも意味が出ていないもの（2 文字は本文に含まれる、1 文字は「値」か「項目 値」の形）と、query の実体に当たる記録の略称・別表記の列の値（3 文字以上）が根拠の資料の本文に出ているのに回答に無いもの（「略称・別表記: HRM」と保守計画の「ＨＲＭ: 毎月第 2 土曜日」）があれば、その値を挙げて「意味が要るなら引いてから答え直す。要らなければそのまま答える」を利用者のメッセージとして足してRun を続ける（拒答のガード #1835 と同じ形。元の回答と差し戻しは経過の `tool_grounding` の `hop_retry` に残す）。確認の質問だけの回答・承認で止まった Run・拒答にした Run は対象外。挙げるのは回答が使っている値だけ（#1978。台帳の行の質問に関係しない列〔機密区分・重要度〕まで挙げると、ほとんどの Run で差し戻し、要らない区分を引き直して正しい回答を崩した）: 対象は回答か質問が指す記録（この Run の根拠の記録のうちその行だけにある 3 文字以上の値が出る記録）だけ。略号・区分は略称・別表記の列を除き、回答に出る値（半角英数は前後が英数でない語として、それ以外はその記録のほかの値を除いた回答に）で、質問が条件として挙げていないもの。意味の有無は `rag_search` の回答の文（台帳の行の引き写しを除く。根拠の一覧は件数で切られる）も見る。略称・別表記は、回答が名前を挙げた根拠の資料の本文に出るもの（回答がどの資料の名前も挙げなければ、どの資料でも）。同じ 1 回の枠で、業務データの照会（`nl2sql_query`）を渡した Run で、資料の根拠のツールだけを呼んで `nl2sql_query` を呼ばず、回答に資料に記載が無い・確かめられないと述べる段落（`answer_passages.is_absence_conclusion`）があれば（`support_task.missing_data_lookup`。#1979。#1865 の測り直しで「モニターの単価は資料からは確認できません」と答えた）、「業務の対象の値なら `nl2sql_query` で引いてから答え直す。業務データに無い値ならそのまま答える」を足して差し戻す（経過の`tool_grounding` の `data_retry`。略号・別名が残っていればそちらを先にし、重ねない。利用者が業務データの確認を取り消したRun は対象外）。(4) 旧版の年度・版（#1405。#1362 の再評価の D で、「定期保守計画の 2025 年度と 2026 年度では」の比較に `include_superseded`を渡さず、今の版だけで答えた）: `include_superseded` を渡さない根拠を集めた結果の `older_versions`（RAG が返す、当たった今の版の文書の旧版。文書名と先頭の見出しのタイトル）のうち、タイトル・文書名に利用者の質問かこの呼び出しの query の年度・版（西暦の年・和暦の年・第 N 版。NFKC で比べる）が当たる旧版があれば（質問が「旧版」「改定前」などを尋ねるなら全部）、モデルへの結果に旧版も含めた検索し直しの案内（`superseded_versions`。旧版・当たった語と `next_step`。5 件まで。`superseded_versions_note`）を足す。今の版の年度だけを尋ねる質問には出さない。案内だけで、旧版を既定で検索に含めない。業務ガイドの照合（#1321・#1322）: 根拠を集めるだけの `rag_retrieve_evidence` は業務ガイド（確かめる条件・分岐・影響範囲）を見ないため、モデルが業務ガイドを引かずに根拠を集めると、確かめる条件があっても分岐ごとに答えてしまう（#1317 の実環境の評価）。モデルがその Run でその接続の `rag_lookup_guides`・`rag_search` を呼ばずに `rag_retrieve_evidence` を呼んだら、Control Plane が同じ接続の `rag_lookup_guides` を 1 回呼ぶ（質問は利用者の質問と根拠を集めた質問。前の Run で問いを確かめ中なら前の質問も含める。条件は前の Run までに分かった条件と、根拠を集めた呼び出しの `conditions`。検索・回答プロファイルは根拠を集めた呼び出しのもの。モデルのツールと同じ境界を通し、step に残す〔trace_id は `guide_check_` で始まる〕。予算・消費には数えない）。最上位の業務ガイドと次の手を、モデルへの根拠の結果に `guide_check` として足す（`guide_check_note`。判断が `clarify` なら `ask_clarification`、`handoff` なら引き継ぎ、`branch` なら条件ごとに答える、`answer` なら分かっている条件に当たる場合の手順だけを答え、係るときだけ影響範囲・承認を示す）。照合の結果（業務ガイド・分かった条件・確かめ中の問い）は支援タスクの状態にも残す。モデルが自分で `rag_lookup_guides` を呼んだときも、同じ次の手を結果に `next_step` として足す（答える判断なら、業務ガイドは資料の根拠ではないので、根拠を集めて確かめてから答えるよう添える）。業務ガイドの手順を段として引く（#2396。動的な多段）: `rag_lookup_guides` は手順の中身（目的・検索の手がかり`retrieval_hints`・参照の資料と頁 `references`・必要な根拠・終わりの条件）・当たる分岐・共通の資料・完了の条件を返し、分かっている条件で外れた分岐の手順は返さない。判断が `answer` / `branch` で手順があれば、次の手に手順ごとの検索の語（手がかり、無ければ題名）と参照の資料・頁（`steps`）と「手順を段として順に引く」を足す（`guide_steps.guide_steps_next_step`。この実行で残る検索の回数が手順の数より少なければ、手順の語をまとめて `rag_retrieve_evidence` を 1 回呼び、参照の頁は予算の外の `rag_read_document` で読む案内にする）。この Run の根拠（根拠を集める・読むツールの結果）が手順に紐づくかは決定的に判定する（参照の文書で頁が重なる・呼び出しの query に手順の手がかりが出る・根拠の本文に手がかりが出る）。回答を確定する前に、根拠で確かめられる手順（手がかりか参照を持つ手順）のうち根拠の無い手順があれば、略号・別名と同じ 1 回の枠で、手順と検索の手がかり・参照の頁を挙げて差し戻す（`guide_steps.unresolved_guide_steps`。経過の`tool_grounding` の `guide_step_retry`。略号・別名も残っていれば 1 つの差し戻しにまとめる）。手順ごとの根拠の有無は支援タスクの状態の `guide.steps` に残す。根拠の `references` に別の文書（`document_title`）があれば、同じ文書の参照（`text_references`）と同じ形で、参照先の文書名と表記で引く手がかりを結果の `references` に足す。利用者が回答前の確認で答えた内容（この Run で答えた `ask_user_confirmation` と、前の Run の確認に答えて作った Run の `clarification_response`。「確認せずに回答」は除く）は、確認事項の文と答えを前提（`premises`。10 件まで。#1898）として渡し、RAG は資料ではない前提として根拠と並べて、答えをそのまま述べた段落と、資料の規則を答えに当てはめた結論を確かめる（前提は資料の内容の裏付けには使わない）。この Run で成功した業務データ（NL2SQL）の照会の結果（`status=done`。照会の質問・実行した SQL・列と先頭の 50 行。10 件まで）は `data_results` として渡し、件数・金額・一覧の段落と、資料の規則を結果に当てはめた結論を、資料の根拠だけで「確かめられない」として外さない（#1950）。段落ごとの出典（`passage_citations`。段落の位置`answer_range` とその接続の根拠の `chunk_id`。#104）も渡す: 業務 Agent の回答は使ったツールと根拠を本文とは別に示すので段落に出典を書かないことが多く、RAG は段落の実際の出典の集合だけで裏付ける（未引用の資料で裏付けない）ため、渡さないと正しい段落もすべて`unassessed` になる。出典は「回答の根拠」が検証の判定の無いときに使う決定的な照合（段落が書いた文書名と頁・章節の参照・引用・同じ文字の並び。`answer_evidence.validation_passage_citations`）で作り、段落そのものに当たる根拠が無い段落（表の値の行など）は回答全体が出典にした根拠にする。回答のどこにも当たらなければ渡さない。本文に出典を書いた段落は RAG が本文の出典を使い、渡した出典で広げない。契約に `passage_citations` の無い古い RAG には渡さない。使ったツールの名前だけの行（「- `rag__rag_retrieve_evidence`」）は検証の前に外す（`without_lookup_notes`）。呼び出しはモデルのツールと同じ境界（ポリシーの「拒否」・監査・Run の利用者のサービストークン・step）を通し、「承認」は待たない。予算には数えない。valid でなければ、段落の印を付ける（#2738）。本文から外すのは根拠と矛盾する段落（`contradicted`。RAG が根拠の ID を照合できずに判定を変えても、監査の元の判定 `audit_status` が矛盾なら矛盾。#2622）だけで、根拠で確かめられない（`unsupported`）・出典を確かめられない（`citation_error`。引用が根拠に無ければ`quote_unmatched`）・確かめが終わっていない（`unassessed`）・図の画像を読めていない（`figure_not_read`）段落は本文に残して未確認（`unverified`）の印を付け、RAG の規則の検査（`target_mismatch`・`unsupported` の `value_unbound`）は警告（`warning`）の印にする。節の項目は段落の 80 文字までの引用と理由の短い文（「根拠で確かめられない」など。検証のモデルが書いた理由は内部の語を含むので本文に出さず、印の `detail` と成果物〔実行の詳細の監査ログの元の JSON。#2403〕に残す。#1833）で、古い版・見つからない根拠の件数も「確認が必要な点」に足す。矛盾で外した段落の後は、中身をすべて外した節の見出しを消し、番号つきの一覧の残った項目の番号を詰める（#2692）。外した段落の直後の段落が前の段落を受ける接続の語（「したがって、」「そのため、」など。「ただし」「なお」は残す）で始まれば、その語を外す（#1833）。番号つきの一覧の中の操作の段落（操作の指示か指示の文末の形〔「…する。」「…してください。」〕。`answer_passages.is_operation_step`）が矛盾で外れた・未確認なら、それより後の操作の段落は本文に残し、警告の印（「前の手順が根拠と矛盾」`after_contradicted_step` /「前提の手順が未確認」`after_unverified_step`）を付ける（`dependent_steps`。#2604）。外した操作を名前だけで示す番号つきの項目（`withheld_labels`）は、その操作を矛盾で外したときだけ外す（#2692）。事実・結果を述べる段落の後は何も付けず、事実を述べる段落・出典の行・質問など主張ではない段落・番号の無い箇条書き・一覧の外の段落・名前だけの項目には付けない。項目の行に中身を書いた一覧と、名前の項目（「1. **確認**」）の下に中身が1 行ずつの一覧は順の手順として後の項目へ広げ、名前の項目の下に中身が複数の行ある一覧（並列の方法・場合分け）は、各項目をMarkdown の見出しで切った節と同じく独立させ、同じ項目の中だけで付ける（語ではなく一覧の構造で決める。#2735）。決定的な検査の error（要求の不足は `requests`、手順・影響範囲・業務ガイドの版は `guide_check`）と、根拠を 1 件も読めない（`no_evidence`。すべての主張の段落を未確認にする）は本文を置き換えず、回答全体の警告（`answer_warnings`）にする（warning の指摘は出さない）。RAG もモデルが省いて書いた根拠の ID を、1 つの根拠に決まるときは結び付ける（モデルの ID で決まらないときは段落そのものが書いた「【証拠 ID …】」で結び付け、引用した ID がすべて根拠に決まる段落はモデルが `citation_error` を返しても出典の誤りにしない〔`unassessed`〕。#1404。根拠の ID を書かない結論・まとめの段落の出典が決まらないときは、回答の他の段落が引いた根拠だけで確かめ直し、裏付けられれば `supported` にする。#1412。質問・回答が対象〔会社・台帳・版・年度・部署〕を限定しているときは、範囲の外の根拠との違いを `contradicted` にしない。#1413）。一部の段落だけを確かめた（`status=partial`）ときは、確かめ終わった段落の判定で回答を組み立て、確かめ終わらなかった段落（`unassessed`）は本文に残して未確認の印を付ける（時間切れで内容を落とさない。#2700）。RAG の根拠を使っていない Run は、Agent が RAG の根拠のツールを持てば `unvalidated`（`no_rag_evidence`）にして「資料と照らし合わせて確かめていません」を足し、持たなければ `skipped` で回答はそのまま。ただし利用者への確認の質問だけの回答は、資料の主張を含まないので `skipped`（`clarification_only`）にして注記しない（#1306。質問の前置き〔「条件を 1 つ確かめさせてください。」「その点がまだ分かっていません。」〕と、答え方の案内・確かめる理由の括弧〔「（「個別」または「グループ」でお答えください。…）」〕も質問の一部として扱う。操作・数量・逆接を含む文は除く。#1454。あいさつ・お礼の決まった文〔「こんにちは。」「お疲れさまです。」「ありがとうございます。」。語を固定する〕も前置きとして扱い、「こんにちは。ご用件をお知らせください。」は確認の質問にする。あいさつだけで質問・依頼の無い回答は確認の質問にしない。#1879。お礼への返事〔「どういたしまして。」「お役に立ててよかったです。」〕と、くだけたあいさつ〔「よろしくお願いします。」〕も前置きにする。#1929）。資料に無い・答えられないことだけを述べる回答〔すべての段落が資料に記載が無い・答えられないと述べる文〔前に調べたことだけを述べる節が付いたものを含む〕・拒答に添える結びの決まった文〔「ご了承ください。」「申し訳ありません。」〕・見出しのどれかで、不足の文が 1 つ以上あるもの。数量・逆接・操作を含む文は除く。`answer_passages.is_absence_only`〕も、資料の主張を含まないので `skipped`（`absence_only`）にして注記しない（#1879。画面の「資料で確かめた結果」は「検証の対象外」と答えられないことだけを伝えた旨を出す。Run の事実の検証の結果は `skipped` で、「根拠を使わずに答えた」に数えない）。矛盾の段落を外した後に見出し・出典・表の形だけが残れば、それも消す。利用者に現場のデータ・記録（ログ・設定値・明細など）の確認を求める段落には、判定とは別に `environment_check` を付ける（#1317。主張のまま確かめる。回答の対応の「実データの確認」の印）。利用者に聞けば分かる条件（自分のロール・権限・承認を得たか、質問で特定されていない対象のシステム）を確かめるだけの段落は、記録そのもの（ログ・履歴・設定値・件数・明細）を確かめる語が無ければ `environment_check` にしない（#1453。RAG もこの種の確認を現場の実データではなく適用の条件にし、`rag_search` の対応は `conditional` になる）。図の項目だけを根拠に `supported` とした段落は、その段落と図の項目だけで 1 回確かめ直し、`figure_only` / `contradicted` なら替える（`support_check: figure_recheck`。確かめ直しで裏付けを増やさない）。`figure_only` の ID が決まらなければ段落が書いた ID、それでも決まらず根拠の図が 1 つだけならその図に結び付け（`reference_check: single_figure`）、図に結び付けられなければ `unsupported`（`not_figure` など）。届いていなければ（画像に対応しないモデル・画像の取得の失敗・画像を読んでいない）`unsupported`（`figure_check: image_not_read`）にして本文に残し、未確認の印（`figure_not_read`「図の画像を読めておらず確かめられない」）を付ける（#2738）。画像がモデルへ届いた図の根拠は、検証に渡す根拠の上限の内で先にする。決められなければ `outcome` を付けずに回答を保存する。業務支援の評価（#1289 の D）はこれで採点する（`rag/evaluation/business-support/README.md`）。モデルに対応を申告させる（構造化出力）方式は、回答の形がAgent ごとに変わり、申告と本文の食い違いの扱いも要るため採らない。品質評価のケースの結果は回答の対応（`answer_outcome`・`answer_basis`）と、拒答が根拠・データのツールで調べる前か後か（`refusal_stage` の`before_tools` / `after_tools`）を持ち、集計は `refused_before_tools` / `refused_after_tools` で数える（調べた結果として根拠が無かった拒答と、調べずに拒答したものを分ける）。差し戻し・拒答と元の回答は Run の経過（イベントの`tool_grounding`）にだけ残す。呼んだかは Run の step で数え（失敗・承認の却下・評価の dry-run・自動実行で承認が要るため呼ばなかったものも数える）、Control Plane が自分で呼んだもの（確認の取り消し・業務ガイドの照合）は数えない。チャット・自動実行・品質評価の Run は同じ扱い。根拠・データのツールの実行の失敗（#2475）: モデルが根拠・データのツールを呼んだが 1 つも結果を得られず、呼び先で実行できずに失敗した呼び出し（`mcp.*` / `external_mcp.*` / `tool.unhandled_error`。`mcp.tool_error` は呼び先が 4xx〔引数・権限・対象が無い〕で返したものを除く）があるまま回答を確定したら、回答を出さずに Run を失敗（`runtime.grounding_tool_failed`。ツールの名前とツールが返した理由に「資料・業務データに根拠が無いという意味ではありません」を添える）にする（`tool_grounding.grounding_failure`）。検索を終えられなかった回答を、資料を調べた結果の根拠の不足と読ませないため。確認の質問だけの回答・NL2SQL の SQL の生成前の確認で止まった Run・承認で止まった Run は対象外。RAG は回答の pipeline の AI の API の失敗を、汎用の内部エラーではなく種類つきの5xx（`RAG_ANSWER_AI_API_FAILED`。`details` は種類・例外の型・呼び先の status と error code・工程・呼び先が示した待ちの秒数だけ）で返す（REST の検索・業務ガイドの下書きの試答も同じ分類の status と文。#2667）。差し戻しの文と本文の確認の質問は Run で分ける（`tool_grounding.retry_message`）: 確認のツール（`ask_user_confirmation`）を渡したRun は「先に資料・業務データのツールで調べ、決まらなければ確認のツールで聞く。本文に確認の質問を書かない」（#1881）、利用者に確認しない Run（方針 `assume` と「確認せずに回答」を選んだ Run と、無人の Run〔品質評価・自動実行。利用者に聞けない。#1959〕。#1903）は「確認の質問はせず、ツールで調べ、決まらない点は前提を示して答える（条件ごとに分ける）。業務プロファイルなどの推薦が null でも聞き返さず、推薦の候補か一覧の説明から最も合うものを選んで調べる」（どのプロファイルで調べたかは回答に書かない。使ったツールと根拠は回答とは別に示す。#2328）、それ以外（上限に達した Run）は「曖昧なら確認の質問だけを返してよい」。確認のツールを渡した Run と利用者に確認しない Run では、ツールを呼ばずに本文の確認の質問だけを返した回答も 1 回差し戻す（あいさつへの返事〔回答があいさつ・お礼の決まった文を含むか、質問があいさつ・お礼だけ〕と、用件を聞くだけの回答〔「社内の規程や手順について、知りたいことをお知らせください。」「何についてお調べしましょうか？」。対象を確かめる聞き返しは含めない。`answer_passages.asks_for_request`。組み込みのスキルの「入力の種類を分ける」で、あいさつ・お礼・質問でない入力に返す形。#1929〕は除く。#1879）。差し戻しの後も本文の聞き返しだけなら、拒答にはせずそのまま出し、経過に `text_clarification` を残す（拒答は範囲外・確かめられない質問のためのもの）。拒答した Run はフィードバックの「答えられなかった」（`unanswered`）に数える。回答の本文は、根拠を結び付けられるとき RAG のチャットと同じ節（要約・「資料により確認できた事項」と各項目の下の「根拠：文書 p.N」・「資料から確認できなかった事項」。本文の根拠の ID の印は文字で出さず根拠の行にする）で出す。回答の上の処理の経過にツールの段（MCP のツールの表示名 `title` があれば表示名。開くと内部名・引数・結果。#2294 / #2324）、回答の下に RAG のチャットと同じ共通の並び（`AnswerFooter`: 回答の注意書き → 根拠の塊〔「AI に渡した N 件 ／ 回答で引用 M 件」。成果物 `answer_evidence`。#2328〕→ 評価。#2707）で畳んで出し（実行の詳細は根拠の塊を別の Section「回答の根拠」に置く）、承認待ちはその場で承認・却下する（`agent.approvals.decide` を持つ利用者だけ）。実行中・承認待ちのあいだは次の質問を送れない（前の回答を履歴に含めるため）。Run は Agent とゴールだけを受け取る（実行先の選択は無い）。Runtime 画面は組み込み Runtime の状態（SDK の版・既定のモデル・選べるモデル・実行できるか）と、モデル未設定のときの理由と「システム設定 > モデル」への導線を出す。
-
-## 9. Authentication and RBAC
+## 8. Authentication and RBAC
 
 画面は RAG / NL2SQL と同じ共通認証（`PLATFORM_*` のユーザー・ロール・セッション）でログインする。ロールに付ける
 Agent の権限（`AGENT_ROLE_PERMISSIONS`）と対象範囲（`AGENT_ROLE_AGENTS`）は
@@ -884,7 +413,7 @@ system_admin が他の利用者の会話・Run にできるのは閲覧と運用
 確認への答え・評価・名前の変更は持ち主だけ（403。#3244。#1928 を置き換え）。
 詳細は [security-rbac.md](security-rbac.md)（§4.1）。
 
-## 10. Non-goals
+## 9. Non-goals
 
 - プラグイン（Skill・MCP・resource の配布単位）の登録・宣言（#1803 で削除。スキルだけを持つ）
 - 外部の Agent Runtime（OpenClaw / Hermes / DeerFlow など）への配置と adapter（#754 で削除）
