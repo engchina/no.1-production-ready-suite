@@ -12,7 +12,7 @@ updated: 2026-12-07
 # デザインシステムの引き渡しのときの移行の記録（基盤トークンの再設計。2026-09）
 
 > `platform/docs/design-system/README.md`（題は「Handoff: 基盤トークン再設計 + タイプスケール + 新コンポーネント」だった）から、移行の記録の節を切り出したもの（#6157）。**今の仕様ではない。** 今の仕様は [デザインシステムの正本](../design-system/README.md) と `platform/packages/ui/src` を読む。
-> 本文は切り出した時点のまま（節の番号も元のまま）。文中の `css/`・`components-reference.md` などの path は、元の場所（`platform/docs/design-system/`）からの相対。
+> 本文は切り出した時点のまま（節の番号も元のまま）。文中の `css/`・`components-reference.md` などの path は、元の場所（`platform/docs/design-system/`）からの相対（`css/` と `reference/buttons-tabs.html` は、そのあと #6176 で消した）。
 
 ## 冒頭（引き渡しの対象と種別）
 

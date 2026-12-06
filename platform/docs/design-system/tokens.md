@@ -27,11 +27,9 @@ TIER 2.5 [data-surface="inverted"]  常に暗い面（ツールチップ。サ�
          [data-surface="code"]      常に暗い面（SQL / ログ）
          [data-surface-tint="accent|info|success|warning|danger|neutral"]
                                     淡い色の面の上の文字だけを深くする（DataTable の選択行・StatusBadge・Banner など）
-TIER 3   components/components.css  hover / focus / disabled の状態のみ。TIER 2 のみ参照
+TIER 3   packages/ui の部品         hover / focus / disabled の状態のみ。Tailwind のユーティリティで TIER 2 のみ参照
          tokens/a11y.css            forced-colors / prefers-contrast の応答層（最後に @import）
 ```
-
-図のファイル名は引き渡しの写し（`css/`）のもの。`packages/ui` では、TIER 1・TIER 2・`a11y.css` は `src/styles/tokens/` にあり、TIER 3（状態）は部品の `.tsx` の class と `src/styles/structure/*.css` が持つ（`components.css` は無い）。
 
 **命名規約:** `--color-<category>-<role>[-<state>]`
 `category` = `canvas | surface | fg | border | accent | success | warning | danger | info | focus`
@@ -313,7 +311,7 @@ body { line-break: strict; word-break: normal; overflow-wrap: normal; }
 - 日本語の字形を優先するため Noto Sans JP を先頭に置き、JP に無い字（簡体字・繁体字・香港の字）だけを Noto Sans SC → Noto Sans TC の順で補う。JP にある字（同じ符号の漢字）は JP の字形のまま。
 - 3 書体とも 3 製品が `@fontsource` で自前ホストする（外部の CDN を使わない）。太さは Noto Sans JP と同じ。3 書体とも unicode-range で分けた CSS を読み、画面に出た字を含む分だけを取得する。preload はせず、`font-display` は `@fontsource` の既定（`swap`）のまま。
 - Noto Sans JP（主の CSS）も可変書体（`@fontsource-variable/noto-sans-jp` の `wght.css`。書体名は `Noto Sans JP Variable`。#3333）にし、`@font-face` を slice の数（124）に抑える。静的な書体は NL2SQL が slice × 4 太さ（496）、RAG・Agent が slice に分けない subset × 3 太さ（9。1 つの太さの日本語の woff2 が約 1.1 MB で、最初の画面で約 3.4 MB を読んだ）だった。可変書体は 1 つの face が太さ 100〜900 を持つので、tokens の 400 / 500 / 600 / 700 はどれも本物の字形で出る（RAG・Agent の 600 は、静的な書体に無く 700 で出ていた。§7 #163）。
-- SC / TC は可変書体（`@fontsource-variable/noto-sans-{sc,tc}` の `wght.css`。1 つの face が太さ 100〜900 を持ち、書体名は `Noto Sans SC Variable` など）にし、`@font-face` を slice の数（2 書体で 209）に抑える。静的な書体の `<weight>.css` は slice × 太さ（4 太さで 836）の `@font-face` になり、Chromium がページの読み込み・離脱のたびに face ごとの処理を main thread に積んで、画面の描画が数秒止まった（#3328）。デザインモック（`css/tokens/`。Google Fonts）の書体名は `Noto Sans SC` などのまま。
+- SC / TC は可変書体（`@fontsource-variable/noto-sans-{sc,tc}` の `wght.css`。1 つの face が太さ 100〜900 を持ち、書体名は `Noto Sans SC Variable` など）にし、`@font-face` を slice の数（2 書体で 209）に抑える。静的な書体の `<weight>.css` は slice × 太さ（4 太さで 836）の `@font-face` になり、Chromium がページの読み込み・離脱のたびに face ごとの処理を main thread に積んで、画面の描画が数秒止まった（#3328）。
 - SC / TC の `@font-face`（各書体を約 100 の slice に分割）は主の CSS（描画を止める）に入れず、製品の `src/fonts-cjk.css` を `main.tsx` が共有の `loadStylesAfterFirstRender`（最初の commit の後の次の frame の後）で `import()` し、Vite が別の CSS の chunk にする（#3305）。読み込む前の中国語の字は JP・端末の書体で出て、読み込んだ後に置き換わる。Noto Sans JP・Roboto・Google Sans Code は主の CSS のまま。
 - e2e は共通の `platform/packages/ui/e2e/font-checks.ts`（JP に無い合成の字で SC / TC の読み込みと、実際に使われた書体を確かめる。最初の描画の時点の CSS と index.html が読む CSS に SC / TC の `@font-face` が無いことも確かめる）。
 

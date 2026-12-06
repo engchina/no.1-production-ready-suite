@@ -24,12 +24,13 @@ updated: 2026-12-07
 | ファイル / フォルダ | 何か | 扱い |
 |---|---|---|
 | `ARCHITECTURE.md` | **3アプリがこの DS をどう使うかの契約書。3チーム全員が読む** | 最初にこれを読む |
-| `css/` | 引き渡しのときの CSS の**写し**（プレーン CSS）。`reference/*.html` が読む | 製品が読む実ソースは `platform/packages/ui/src/styles/`（入口は `tokens.css`）。写しは実ソースと値が違う箇所があるので、値は実ソースで確かめる（写しを無くす作業は #6176） |
 | `adherence.oxlintrc.json` + `design-system-plugin.mjs` | 生の hex / 余白の任意の px / focus-visible の無い outline-none / text-lg / inline style の生の px / 書体 / 型・角丸の任意値 / 旧トークン名 / 内部パス import / loading 中のラベル差し替え / 任意の表示（「(任意)」・placeholder の「任意」）/ 手書きの必須表示 / 淡い色の面の `data-surface-tint` の付け忘れを検出する lint ルール | 各製品の lint 設定から相対パス（`../../platform/…`）で参照する（`platform/AGENTS.md`「lint」節） |
 | `components-reference.md` | 部品ごとの props の型・使い方・製品の分担の参照 | 正は `platform/packages/ui/src` の型と実装。最初の参照実装（React + インラインスタイルの jsx）は [保管した記録](../archive/design-system-initial-reference-implementation.md) へ移した |
-| `reference/` | **目視確認用の HTML** | ブラウザで開いて見た目を確認するだけ。製品コードではない |
+| `reference/` | **目視確認用の HTML**（色のトークンと文字の見本） | ブラウザで開いて、今の値（ライト / ダーク）とコントラスト比を確かめる。製品コードではない |
 
-`reference/` をブラウザで開くと、ライト／ダーク並びで全トークンと、ボタン・タブの実物が見えます。
+**トークンの正本は `packages/ui/src/styles/tokens/*.css`（入口は `packages/ui/src/styles/tokens.css`）で、このフォルダに写しは置きません**（#6176。写しは正本を変えても追従せず、古い値で確かめることになったため）。
+
+`reference/*.html` は正本の入口を相対パスで直接読むので、ファイルをブラウザで開けば（`file://` でよい。build は要らない）、ライト／ダーク並びで今の値が見えます。hex・コントラスト比・文字の大きさは `reference/computed-values.js` がブラウザーの計算値で埋めます（HTML に値を書かない）。見本が参照するトークンが正本に無いときは、値の欄に「未定義」と出ます。書体は端末の書体で描きます（正本の `fonts.css` は書体の並びと端末の書体に合わせた代わりの書体だけを持ち、Web の書体の実体は製品が `@fontsource` で同梱するため）。ボタン・タブなどの部品の実物は、製品の画面と `packages/ui` のテストで確かめます（素の CSS で書き直した模型は持たない）。
 
 ---
 
@@ -154,10 +155,16 @@ updated: 2026-12-07
 
 ## 8. 実装の形
 
-### A. 移植（済み）
+### A. トークンの正本（移植は済み）
 
-トークンの移植と旧名の置換は終わっている。実ソースは `platform/packages/ui/src/styles/`（入口は `tokens.css`。層の順に `tokens/*.css` と `structure/*.css` を `@import` する）。互換層 `compat.css` は削除済みで、旧名は lint が止める（§5）。
-移植の手順（13 段）は [保管した記録](../archive/design-system-token-migration.md) にある。
+トークンと部品の `packages/ui` への移植は終わっています。移植の元だった素の CSS（このフォルダの `css/`）と、旧名 → 新名のエイリアス（互換層）は消しました（#6176）。
+
+- **トークンの正本は `packages/ui/src/styles/tokens/*.css`**（ファイルごとの内容は §10）。値を変えるときはここだけを変えます。写しを別の場所に作りません。
+- 入口は `packages/ui/src/styles/tokens.css`（`tokens/*.css` と構造の CSS を `@import` し、TIER 2 を Tailwind の `@theme inline` に登録する）。製品は `@production-ready/ui/styles.css` だけを読みます（`ARCHITECTURE.md` §2）。
+- 部品（TIER 3）は `packages/ui/src/components/` の `.tsx` が Tailwind のユーティリティで TIER 2 を参照します。部品ごとの props の型と使い方の参照は `components-reference.md` です（移植のときの参照実装は [保管した記録](../archive/design-system-initial-reference-implementation.md) へ移した）。
+- 変えた後は、`reference/*.html` をブラウザで開いて今の値とコントラスト比を確かめ（§0）、§9 の検収基準で確かめます。
+
+移植の手順（13 段）は [保管した記録](../archive/design-system-token-migration.md) にあります。
 
 ### B. `light-dark()` が使えない場合のフォールバック
 
@@ -188,7 +195,7 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 **トークン**
 - [ ] `packages/ui` と3アプリに旧トークン名の参照が0件
       （`grep -rn "var(--card)\|var(--muted)\|var(--background)\|var(--control-border)\|var(--button-border)"`）
-- [ ] 互換層（`compat.css`・旧名のユーティリティ）が無い（`platform/packages/ui/tests/tokens-css.test.ts`）
+- [ ] 旧名 → 新名のエイリアス（互換層）のファイルが `packages/ui/src/styles/` に無い（`packages/ui/tests/tokens-css.test.ts`）
 - [ ] `.dark` に色値の手書き宣言が1つも残っていない
 - [ ] 入力欄・secondary ボタン・チップの枠線コントラストが **3:1 以上**（light / dark 両方）
 - [ ] ダークで card / popover / dialog の背景色が**それぞれ異なる**
@@ -240,29 +247,37 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 
 ## 10. ファイル一覧
 
-このフォルダ（`platform/docs/design-system/`）のファイル。`css/` は引き渡しのときの写しで、`reference/*.html` が読む。製品が読む実ソースは `platform/packages/ui/src/styles/`（§8-A）。
-
 | パス | 内容 |
 |---|---|
-| `css/styles.css` | エントリポイント。層の順に `@import` |
-| `css/tokens/palette.css` | **TIER 1** 原色 |
-| `css/tokens/colors.css` | **TIER 2** 意味トークン + `[data-surface]` スコープ |
-| `css/tokens/colors-graph.css` | グラフ配色（NL2SQL 固有の語彙） |
-| `css/tokens/typography.css` | タイプスケール（px） |
-| `css/tokens/spacing.css` | 余白 + アイコン寸法 + `--content-max-width` + `--tab-height` / `--tab-fade-width` |
-| `css/tokens/elevation.css` | 影（両テーマ）+ z-index 7段 |
-| `css/tokens/base.css` | 14px ルート、日本語行組版、フォーカス、スキップリンク |
-| `css/tokens/a11y.css` | `forced-colors` / `prefers-contrast` 応答層 |
-| `css/tokens/compat.css` | 旧名 → 新名の `@deprecated` エイリアスの写し。実ソースからは削除済み（§5） |
-| `css/components/components.css` | **TIER 3** 状態（button / tab / chip / input / nav / sort header） |
+| `ARCHITECTURE.md` | 依存の向き、責任の境界、アプリ別の作業、変更を入れたいときの手順 |
+| `README.md` | この文書（トークン・部品の規約、意図的な見た目の変更、検収基準） |
 | `tokens.md` | この文書の §2・§3・§5・§6 の本文（色の 3 層・タイプスケール・トークン名の対応表・新規トークン） |
 | `decisions-layout.md` / `decisions-controls.md` / `decisions-lists-chat.md` | この文書の §4 の本文（部品ごとの決定。群ごと） |
 | `visual-changes.md` | この文書の §7 の本文（意図的な見た目の変更・API の非互換） |
 | `components-reference.md` と `components-*.md` | 部品ごとの props の型・使い方・製品の分担の参照（親は目次、本文は群ごとの `components-*.md`。正は `platform/packages/ui/src`） |
-| `reference/*.html` | 目視確認用。ブラウザで開くとライト／ダーク並びで見える |
-| `ARCHITECTURE.md` | 依存の向き、責任の境界、アプリ別の作業、変更を入れたいときの手順 |
+| `reference/colors-*.html` / `reference/type-scale.html` | 目視確認用の見本。正本のトークンを直接読み、ライト／ダーク並びで今の値とコントラスト比を出す（§0） |
+| `reference/reference.css` | 見本のページの配置だけ（トークンは定義しない） |
+| `reference/computed-values.js` | 見本の値（hex・コントラスト比・文字の大きさ）をブラウザーの計算値で埋める |
 | `adherence.oxlintrc.json` | lint ルール（oxlint / ESLint 共通の純粋な JSON） |
 | `design-system-plugin.mjs` | oxlint 用 JS プラグイン（`no-restricted-syntax` 相当） |
+
+トークンの正本（このフォルダの外。`platform/packages/ui/src/styles/`）:
+
+| パス | 内容 |
+|---|---|
+| `tokens.css` | 入口。層の順に `@import` し、TIER 2 を Tailwind の `@theme inline` に登録する（製品には `@production-ready/ui/styles.css` として配る） |
+| `tokens/palette.css` | **TIER 1** 原色 |
+| `tokens/colors.css` | **TIER 2** 意味トークン + `[data-surface]` / `[data-surface-tint]` スコープ |
+| `tokens/colors-graph.css` | 図（文書構造・オントロジー）の配色 |
+| `tokens/fonts.css` | 書体の並びと、端末の書体に寸法を合わせた代わりの書体 |
+| `tokens/typography.css` | タイプスケール（px） |
+| `tokens/spacing.css` | 余白 + アイコン寸法 + `--content-max-width` + `--tab-height` / `--tab-fade-width` |
+| `tokens/radius.css` | 角丸（px） |
+| `tokens/elevation.css` | 影（両テーマ）+ z-index 7段 |
+| `tokens/motion.css` | 動きの長さ |
+| `tokens/base.css` | 14px ルート、日本語行組版、フォーカス、スキップリンク |
+| `tokens/a11y.css` | `forced-colors` / `prefers-contrast` 応答層 |
+| `structure/*.css` / `integrations/*.css` | 部品の構造の CSS（utility で表せない配置）と、外部ライブラリの配色の結び付け |
 
 ---
 

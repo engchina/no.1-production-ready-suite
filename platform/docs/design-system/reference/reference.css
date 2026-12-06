@@ -1,0 +1,143 @@
+/*
+ * 見本のページ（reference/*.html）だけが使う配置の CSS。
+ *
+ * トークンはここで定義しない。各 HTML が正本の入口（packages/ui/src/styles/tokens.css）を直接読む。
+ * 色・角丸・文字は正本のトークンを var() で参照するだけにする（値を書かない）。
+ *
+ * 書体: 正本の fonts.css は書体の並びと、端末の書体（local()）に寸法を合わせた代わりの書体だけを持つ。
+ * Web の書体の実体は製品が @fontsource で同梱するので、この見本は端末の書体で描く。
+ */
+body {
+  margin: 0;
+  padding: 16px;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  font: var(--text-body);
+}
+
+/* ライト / ダークを横に並べる。テーマは .pane の data-theme で切り替える（正本の [data-theme] がそのまま当たる）。 */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.pane {
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-canvas);
+  color: var(--color-fg);
+}
+.ph {
+  display: block;
+  margin-bottom: 8px;
+  font: var(--text-meta);
+  font-family: var(--font-mono);
+  color: var(--color-fg-muted);
+}
+
+/* 色の見本。1 件 = 見本（[data-sample]）+ トークン名（.n）+ 計算値（.v）。 */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px 8px;
+}
+.sw {
+  box-sizing: border-box;
+  height: 40px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.sw--text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: var(--text-label);
+}
+.n {
+  display: block;
+  margin-top: 5px;
+  font: var(--text-meta);
+  font-family: var(--font-mono);
+  color: var(--color-fg);
+  overflow-wrap: anywhere;
+}
+.v {
+  display: block;
+  font: var(--text-meta);
+  font-family: var(--font-mono);
+  color: var(--color-fg-muted);
+  overflow-wrap: anywhere;
+}
+/* 見本が参照するトークンが正本に無いとき（computed-values.js が付ける）。 */
+[data-value-missing] {
+  color: var(--color-danger-fg);
+}
+
+/* 面のスコープの見本（colors-scopes.html）。 */
+.scope {
+  margin-top: 10px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-fg);
+}
+.scope-line {
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+.scope-line span {
+  margin-left: 8px;
+  font: var(--text-meta);
+  color: var(--color-fg-muted);
+}
+.scope-code {
+  margin: 0 0 10px;
+  font: var(--text-code);
+  white-space: pre-wrap;
+}
+
+/* 文字の見本（type-scale.html）。 */
+.r {
+  display: grid;
+  grid-template-columns: 180px 150px 1fr;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--color-border);
+}
+.r:first-child {
+  border-top: 0;
+}
+.lab {
+  font: var(--text-meta);
+  font-family: var(--font-mono);
+  color: var(--color-fg-muted);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--text-meta);
+}
+td,
+th {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  color: var(--color-fg-muted);
+  font-weight: var(--font-weight-semibold);
+}
+code {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+.note {
+  margin: 10px 0 0;
+  font: var(--text-meta);
+  color: var(--color-fg-muted);
+}
