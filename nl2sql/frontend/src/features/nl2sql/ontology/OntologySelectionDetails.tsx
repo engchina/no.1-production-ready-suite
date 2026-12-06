@@ -109,7 +109,7 @@ function OntologyEdgeDetails({ graph, edge }: { graph: OntologyGraph; edge: Onto
       key: "join",
       label: t("ontologyPlayground.inspector.detailJoin"),
       value: (
-        <code className="block break-all rounded bg-surface-sunken px-2 py-1 font-mono text-xs leading-5 text-fg">
+        <code className="block break-all rounded-sm bg-surface-sunken px-2 py-1 font-mono text-xs leading-5 text-fg">
           {joinKey}
         </code>
       ),

@@ -21,6 +21,17 @@ describe("tokens CSS", () => {
     expect(formGrid).toContain('[data-form-grid-width="form"]\n      > [data-form-grid-lone]');
   });
 
+  it("角丸は整数の px、太さは 400 / 500 / 600 の 3 段（#6164）", () => {
+    const radius = read("tokens/radius.css");
+    expect(radius).toMatch(/--radius-sm:\s*4px;/);
+    expect(radius).toMatch(/--radius-md:\s*6px;/);
+    expect(radius).toMatch(/--radius-lg:\s*8px;/);
+    expect(radius).toMatch(/--radius-xl:\s*12px;/);
+    expect(radius).toMatch(/--radius-control:\s*6px;/);
+    const typography = read("tokens/typography.css");
+    expect(typography).not.toMatch(/--font-weight-bold|--text-display/);
+  });
+
   it("面は 1 枚: ライトの地は白・カードに影なし・サイドバーはテーマの面で、ナビの行は 32px（タッチ端末 44px）（#6145）", () => {
     // ダークの地も面と同じ色にする（#6158）。
     expect(colors).toMatch(/--color-canvas:\s*light-dark\(var\(--neutral-0\),\s*var\(--neutral-900\)\);/);

@@ -499,7 +499,7 @@ function ProcessItem({
         <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-fg">
           <input
             type="checkbox"
-            className="h-4 w-4 rounded border-border accent-accent-emphasis"
+            className="h-4 w-4 rounded-sm border-border accent-accent-emphasis"
             checked={selected && item.valid}
             disabled={disabled || !item.valid}
             onChange={(event) => onSelect(event.target.checked)}

@@ -498,7 +498,7 @@ export function SelectField<T extends string>({
                   // pointerdown で選ぶとタッチで一覧をスクロールしただけで選ばれるため、click で選ぶ。
                   onClick={() => selectOption(option)}
                   className={cn(
-                    "flex min-h-10 items-center gap-2 rounded px-2.5 py-2 text-sm transition-colors",
+                    "flex min-h-10 items-center gap-2 rounded-sm px-2.5 py-2 text-sm transition-colors",
                     optionDisabled
                       ? // 無効の選択肢は灰色の文字と禁止のカーソル。強調は地だけで示す（選べそうに見せない）。
                         cn("cursor-not-allowed text-fg-disabled", highlighted && "bg-surface-hover")

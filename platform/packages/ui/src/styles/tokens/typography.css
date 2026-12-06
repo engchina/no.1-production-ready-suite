@@ -35,12 +35,10 @@
 
   --font-weight-regular: 400;
   --font-weight-medium: 500;
-  --font-weight-semibold: 600;
-  --font-weight-bold: 700;
+  --font-weight-semibold: 600;   /* 太さは 400 / 500 / 600 の 3 段。700 は使わない（#6164） */
 
   /* 見出しの階層は 4 段。旧構成はページ副題とカード見出しが同サイズで
      実質 2 段しかありませんでした。 */
-  --text-display:       var(--font-weight-bold) var(--font-size-2xl) / var(--line-height-2xl) var(--font-sans);
   --text-page-title:    var(--font-weight-semibold) var(--font-size-2xl) / var(--line-height-2xl) var(--font-sans);
   --text-section-title: var(--font-weight-semibold) var(--font-size-base) / var(--line-height-base) var(--font-sans);
   --text-card-title:    var(--font-weight-semibold) var(--font-size-sm) / var(--line-height-sm) var(--font-sans);

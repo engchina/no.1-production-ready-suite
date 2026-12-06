@@ -585,7 +585,7 @@ function TableCellsPanel({
                         data-surface-tint={selected ? "accent" : undefined}
                         ref={selected ? selectedTableCellRef : undefined}
                         type="button"
-                        className={`min-h-11 rounded border px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
+                        className={`min-h-11 rounded-sm border px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                           selected
                             ? "border-accent-emphasis bg-accent-subtle text-fg"
                             : "border-border bg-surface-sunken text-fg hover:bg-surface"
@@ -596,14 +596,14 @@ function TableCellsPanel({
                         onClick={() => onTableCellSelect?.(table, cell)}
                       >
                         <span className="flex flex-wrap items-center gap-1">
-                          <span className="tnum rounded bg-surface px-1.5 py-0.5 text-xs text-fg-muted">
+                          <span className="tnum rounded-sm bg-surface px-1.5 py-0.5 text-xs text-fg-muted">
                             {ref || t("flow.extraction.tableCellPosition", {
                               row: cell.row + 1,
                               col: cell.col + 1,
                             })}
                           </span>
                           {cell.bbox ? (
-                            <span data-surface-tint="success" className="rounded bg-success-subtle px-1.5 py-0.5 text-xs text-success-fg">
+                            <span data-surface-tint="success" className="rounded-sm bg-success-subtle px-1.5 py-0.5 text-xs text-success-fg">
                               bbox
                             </span>
                           ) : null}
@@ -678,7 +678,7 @@ function VisionDetails({
           src={cropUrl}
           alt={t("flow.extraction.vision.cropAlt")}
           loading="lazy"
-          className="max-h-48 max-w-full rounded border border-border bg-surface-sunken object-contain"
+          className="max-h-48 max-w-full rounded-sm border border-border bg-surface-sunken object-contain"
         />
       ) : null}
       {details.excludedReason ? (

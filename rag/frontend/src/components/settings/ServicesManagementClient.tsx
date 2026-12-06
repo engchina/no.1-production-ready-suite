@@ -452,7 +452,7 @@ function CommandRow({ label, command }: { label: string; command: string }) {
     <div className="space-y-1">
       <p className="text-xs font-medium text-fg">{label}</p>
       <div className="flex items-stretch gap-2">
-        <code className="flex-1 overflow-x-auto whitespace-nowrap rounded border border-border bg-surface px-3 py-2 font-mono text-xs text-fg">
+        <code className="flex-1 overflow-x-auto whitespace-nowrap rounded-sm border border-border bg-surface px-3 py-2 font-mono text-xs text-fg">
           {command}
         </code>
         <CopyButton

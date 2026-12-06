@@ -53,7 +53,7 @@ export function LogicalStepsList({
                 <span className="sr-only">{t("nl2sql.logicalSteps.technicalSrLabel")}</span>
                 <span
                   data-surface-tint="neutral"
-                  className="mt-0.5 shrink-0 rounded bg-surface-hover px-1.5 font-medium"
+                  className="mt-0.5 shrink-0 rounded-sm bg-surface-hover px-1.5 font-medium"
                   aria-hidden="true"
                 >
                   {t("nl2sql.logicalSteps.technicalLabel")}
