@@ -3217,9 +3217,7 @@ class FakeStagingOracle:
         name: str,
         description: str | None = None,
         default_search_mode: SearchMode = SearchMode.HYBRID,
-        retrieval_config: Mapping[str, object] | None = None,
     ) -> KnowledgeBaseDetail:
-        del retrieval_config
         now = datetime.now(UTC)
         return KnowledgeBaseDetail(
             id="kb-1",
