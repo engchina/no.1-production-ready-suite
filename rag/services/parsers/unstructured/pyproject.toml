@@ -26,7 +26,7 @@ dependencies = [
 
 [tool.uv]
 # FileLock の context manager と timeout は維持し、既知の脆弱性の修正版を使う。
-override-dependencies = ["filelock>=4.2.1"]
+override-dependencies = ["filelock>=4.3.0"]
 # unstructured-inference が要求する GUI 版の opencv-python を入れない(cv2 は上の headless 版が
 # 提供する)。両方を入れると同じ cv2 パッケージを上書きし合うため、依存の解決から外す。
 # pi-heif（同梱の libheif / libde265 が LGPL-3.0。HEIC / HEIF の画像）と pypandoc-binary（同梱の pandoc が GPL-2.0+。
