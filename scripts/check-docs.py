@@ -35,10 +35,8 @@ SPLIT_AT = 1200
 SUGGEST_AT = 800
 STALE_DAYS = 183
 # 1,200 行を超えているが、分割を別の Issue で扱う文書（足さない。分割したら外す）。
-LARGE_DOCS = {
-    "platform/docs/design-system/components-reference.md",
-    "platform/docs/design-system/README.md",
-}
+# platform のデザインシステムの 2 つは #6157 で分けたので、今は空。
+LARGE_DOCS: set[str] = set()
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 

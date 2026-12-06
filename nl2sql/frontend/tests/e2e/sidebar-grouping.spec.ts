@@ -420,7 +420,7 @@ test("セクション見出しはキーボードで開閉できる", { tag: "@re
   const sidebar = page.getByRole("complementary", { name: "サイドナビゲーション" });
   const toggle = sidebar.getByRole("button", { name: "セキュリティ設定 を展開" });
   // 共有 Sidebar の disclosure は折りたたみ時 ChevronDown を -90deg(右向き)、展開時 0deg(下向き)にする
-  // (docs/design-system/components-reference.md の Sidebar 参照実装)。旧 NL2SQL は globals.css で
+  // (platform/packages/ui の Sidebar。最初の参照実装は platform/docs/archive/ に保管)。旧 NL2SQL は globals.css で
   // 折りたたみ時だけ 90deg(左向き)に上書きしていたが、業務 repo で見た目を持たない規約により撤去済み。
   await expect.poll(() => toggle.locator("svg").evaluate((icon) => getComputedStyle(icon).rotate)).toBe("-90deg");
   await toggle.press("Enter");

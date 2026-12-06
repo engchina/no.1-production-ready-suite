@@ -1,7 +1,9 @@
 ---
 title: "処理の説明とモデル用途の対応（#3626）"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-07
+reason: "#3626 の 1 回の変更で確認・変更した工程群を、実装とテストへ対応づけた記録。今の規則（用途の記録と表示）は ux-contracts/run-history.md「モデルの呼び出しの用途の表示」へ移した"
 owner: platform
 created: 2026-10-28
 updated: 2026-11-10
