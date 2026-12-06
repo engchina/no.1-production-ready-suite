@@ -40,6 +40,8 @@ jobs:
             exit 0
           fi
           since="$(date -u -d '1 month ago' +%Y-%m-%d)"
+          # jq の式の中の $n は jq の変数（shell では展開しない）。
+          # shellcheck disable=SC2016
           {
             python3 scripts/check-docs.py report
             echo "### テストの層の比率"

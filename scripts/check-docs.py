@@ -2,7 +2,7 @@
 """文書の先頭の項目・リンク・大きさ・目次を確かめる（#6139。基準は docs/agents/knowledge.md と change-control.md）。
 
 使い方:
-  scripts/check-docs.py check  [<repo の直下>]   # 違反があれば 1 で終わる（Suite / Scripts と pre-commit）
+  scripts/check-docs.py check  [<repo の直下>]   # 違反があれば 1 で終わる（CI の Docs check と pre-commit）
   scripts/check-docs.py report [<repo の直下>]   # 月次の確認の一覧を Markdown で出す（常に 0）
 
 対象は git が管理する Markdown。`docs/` の下の文書を種類に分け、種類ごとに先頭の項目（front matter）を確かめる。
@@ -15,7 +15,8 @@
 先頭の項目を求めない。
 
 check が失敗にするもの: 先頭の項目の違反、切れた相対リンク、1,200 行を超える文書（保管と LARGE_DOCS を除く）、
-どの Markdown からも参照されない仕様の文書、root の AGENTS.md の表に入口の無い直下のディレクトリ。
+どの Markdown からも参照されない仕様の文書（自分自身と保管した文書からのリンクは数えない）、
+root の AGENTS.md の表に入口の無い直下のディレクトリ。
 report は加えて、800 行を超える文書と、updated から 6 か月を超えた文書を出す。
 """
 
@@ -40,6 +41,18 @@ LARGE_DOCS = {
 }
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def parse_date(value: str) -> dt.date | None:
+    """YYYY-MM-DD の実在する日付。形が違う・実在しない日付（02-30 など）は None。"""
+    if not DATE.match(value):
+        return None
+    try:
+        return dt.date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
 LINK = re.compile(r"\]\(([^)\s]+?)(?:#[^)]*)?\)")
 FENCE = re.compile(r"^(```|~~~)")
 
@@ -95,7 +108,7 @@ def check_front_matter(path: str, text: str) -> list[str]:
             errors.append(f"{path}: {key} は {hint}（今: {value or '無し'}）")
 
     def date(value: str) -> bool:
-        return bool(DATE.match(value))
+        return parse_date(value) is not None
 
     def number(value: str) -> bool:
         return value.isdigit()
@@ -177,7 +190,9 @@ def analyze(root: Path, files: list[str], today: dt.date) -> tuple[list[str], li
                 target if target.startswith("/") else f"{Path(path).parent.as_posix()}/{target}"
             )
             if dest in tracked or dest in directories or dest == "":
-                linked.add(dest)
+                # 自分自身へのリンクと、保管した文書からのリンクは、入口に数えない。
+                if dest != path and kind_of(path) != "archive":
+                    linked.add(dest)
             elif kind_of(path) != "archive":
                 errors.append(f"{path}: リンクの先が無い（{target}）")
 
@@ -185,7 +200,7 @@ def analyze(root: Path, files: list[str], today: dt.date) -> tuple[list[str], li
         kind = kind_of(path)
         if kind is None:
             continue
-        lines = text.count("\n") + 1
+        lines = len(text.splitlines())  # `wc -l` と同じ数え方（末尾の改行を 1 行に数えない）
         if kind != "archive":
             if lines > SPLIT_AT and path not in LARGE_DOCS:
                 errors.append(f"{path}: {lines} 行（{SPLIT_AT} 行を超えたら分割する）")
@@ -198,10 +213,11 @@ def analyze(root: Path, files: list[str], today: dt.date) -> tuple[list[str], li
             )
             if not covered:
                 errors.append(
-                    f"{path}: どの Markdown からも参照されていない（その領域の AGENTS.md の表か親の文書に足す）"
+                    f"{path}: どの Markdown からも参照されていない（その領域の AGENTS.md の表・製品の docs/README.md・親の文書のどれかに足す）"
                 )
             updated = (front_matter(text) or {}).get("updated", "")
-            if DATE.match(updated) and (today - dt.date.fromisoformat(updated)).days > STALE_DAYS:
+            updated_on = parse_date(updated)
+            if updated_on and (today - updated_on).days > STALE_DAYS:
                 notes.append(
                     f"{path}: updated {updated} から 6 か月を超えた（保管するか、内容を確かめて updated を直す）"
                 )
