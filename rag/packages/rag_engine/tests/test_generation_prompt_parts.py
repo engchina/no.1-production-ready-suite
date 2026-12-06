@@ -188,12 +188,14 @@ def test_answer_lead_and_stated_facts_are_each_stated_once() -> None:
 
 
 def test_rules_moved_to_the_schema_reach_the_model() -> None:
-    """応答 schema へ移した規則が、実際に送る schema（text.format）に残る。"""
+    """応答 schema へ移した規則が、実際に送る schema（text.format）に残る。言語の行へ戻した規則は、schema に重ねない。
+
+    原文の表記を保つ規則の置き場所は、決定 D-6172（rag/docs/decisions/D-6172-answer-in-question-language.md）を確かめる。
+    """
     model = grounded.generation_language_schema(grounded.generation_output_model(QUESTION), QUESTION)
     wire = json.dumps(type_to_text_format_param(model), ensure_ascii=False)
     assert "answer_body" in wire and "citations" not in wire
     assert "summary_part_indexes" not in wire and "answer_parts" not in wire
-    # 原文の表記を保つ規則は、回答の言語の規則と同じ行へ戻した（決定 D-6172。schema の説明と重ねない）。
     assert "原文の表記と言語のままにする" not in wire
     assert grounded.generation_system_prompt().count("引用原文と逐語で示す語句は原文の表記と言語のままにする") == 1
 

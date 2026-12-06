@@ -5,6 +5,7 @@ decided: 2026-12-07
 issue: 6172
 guards:
   - rag/packages/rag_engine/tests/test_answer_language_and_structure.py
+  - rag/packages/rag_engine/tests/test_generation_prompt_parts.py
 ---
 
 # D-6172 回答は質問が書かれた言語で書く
@@ -26,9 +27,11 @@ RAG の回答は、質問に回答の言語の明示が無ければ、質問が�
 
 - 回答の生成の指示に「明示が無ければ既定の言語で答える」向きの文を戻さない。
 - 回答の言語をそろえるために、質問の言語を正規表現・文字の種類で判定する処理を足さない。
+- 「引用原文と逐語で示す語句は原文の表記と言語のままにする」の文は、回答の言語を決める行と同じ行に置く。応答 schema の項目の説明へ移さない・重ねない（説明の側にあると、別の言語の本文で資料の画面の名前を訳して示す回が増えた。#6172 の実測）。
 - 回答に付く見出し・定型文（言語資源）の言語は、この決定の対象ではない（D-2181）。
 - 応答 schema の `response_language.selection` は、回答の言語の明示指定の有無と原文だけを記録する。質問が何語で書かれたかの分類の欄にしない。
 
 ## 守るテスト
 
 - `rag/packages/rag_engine/tests/test_answer_language_and_structure.py::test_generation_prompt_answers_in_the_language_of_the_question`（D-6172）
+- `rag/packages/rag_engine/tests/test_generation_prompt_parts.py::test_rules_moved_to_the_schema_reach_the_model`（D-6172。原文の表記を保つ文が schema の説明に無く、system に 1 回だけあること）
