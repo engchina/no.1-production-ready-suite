@@ -132,7 +132,7 @@ export function ReviewTextEditor({
                       {element.kind}
                     </span>
                     {typeof element.page_number === "number" ? (
-                      <span className="tnum rounded-full bg-surface px-2 py-0.5">
+                      <span className="tnum rounded-full bg-surface-sunken px-2 py-0.5">
                         {t("flow.extraction.page", { page: element.page_number })}
                       </span>
                     ) : null}
