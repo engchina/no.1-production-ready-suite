@@ -35,3 +35,23 @@ repos:
         language: system
         types: [python]
         files: ^(rag/backend|nl2sql/backend|agent/backend|platform/packages/backend_core|platform/packages/system_settings_backend)/
+
+      # 文書の先頭の項目・リンク・大きさ・目次（#6139。CI の Suite / Scripts と同じ検査）。
+      - id: check-docs
+        name: check-docs (文書の先頭の項目・リンク・大きさ・目次)
+        description: Markdown を commit するとき、文書の先頭の項目・切れたリンク・行数・目次からの参照を検査する
+        entry: python3 scripts/check-docs.py check
+        language: system
+        pass_filenames: false
+        files: \.md$
+
+      # commit する差分を AI に読ませ、指摘を表示する（#6139）。commit は止めない。claude の CLI が無ければ何もしない。
+      # 止めるには PR_PRECOMMIT_AI_REVIEW=0。
+      - id: ai-review
+        name: ai-review (差分の指摘を表示する。commit は止めない)
+        description: stage した差分を docs/agents/review-rules.md の指示で AI に読ませ、確信度 80 以上の指摘を表示する
+        entry: bash .github/scripts/pre-commit-ai-review.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true

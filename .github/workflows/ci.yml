@@ -383,6 +383,8 @@ jobs:
               - "**/AGENTS.md"
               - "docs/agents/**"
               - "*/docs/agents/**"
+              # Markdown の変更でも動かし、文書の先頭の項目・リンク・大きさ・目次を確かめる（check-docs.py。#6139）。
+              - "**/*.md"
               - "THIRD-PARTY-NOTICES.md"
               - "**/uv.lock"
               - "**/package-lock.json"
@@ -2164,6 +2166,18 @@ jobs:
 
       - name: Test check-agents-md-size
         run: bash scripts/tests/check-agents-md-size.test.sh
+
+      # 文書の先頭の項目（version / status / owner など）・切れた相対リンク・1,200 行を超える文書・どこからも
+      # 参照されない文書・root の AGENTS.md の表に入口の無いディレクトリ（#6139。基準は docs/agents/knowledge.md）。
+      - name: Check docs
+        run: python3 scripts/check-docs.py check
+
+      - name: Test check-docs
+        run: python3 -m unittest discover -s scripts/tests -p 'test_check_docs.py' -v
+
+      # テストの層の比率（目標 Unit 70 / Integration 20 / E2E 10）。測定だけで、外れても失敗にしない（warning を出す）。
+      - name: Test pyramid
+        run: python3 scripts/test-pyramid.py --github
 
       # THIRD-PARTY-NOTICES.md の表と、git が管理する uv.lock / package-lock.json の依存を突き合わせる（#3392）。
       # 表の部品が依存から外れたとき、npm に permissive でないライセンスの package が増えて表に無いときに失敗する。
