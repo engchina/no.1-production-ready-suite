@@ -22,7 +22,9 @@ describe("tokens CSS", () => {
   });
 
   it("面は 1 枚: ライトの地は白・カードに影なし・サイドバーはテーマの面で、ナビの行は 32px（タッチ端末 44px）（#6145）", () => {
-    expect(colors).toMatch(/--color-canvas:\s*light-dark\(var\(--neutral-0\),\s*var\(--neutral-950\)\);/);
+    // ダークの地も面と同じ色にする（#6158）。
+    expect(colors).toMatch(/--color-canvas:\s*light-dark\(var\(--neutral-0\),\s*var\(--neutral-900\)\);/);
+    expect(colors).toMatch(/--color-surface:\s*light-dark\(var\(--neutral-0\),\s*var\(--neutral-900\)\);/);
     // none にしない（Tailwind の shadow-[…] は ring の影と並べて書くので、none だと宣言ごと無効になる）。
     expect(read("tokens/elevation.css")).toMatch(/--shadow-card:\s*0 0 0 0 transparent;/);
     const spacing = read("tokens/spacing.css");

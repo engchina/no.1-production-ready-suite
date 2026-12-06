@@ -36,11 +36,12 @@
   /* ── 面 (surface) ──────────────────────────────────────────────────────
      ライトでは「浮き」を影で、ダークでは「浮き」を明るさで表現します。
      ダークで影が見えないのは物理的事実なので、面の明度を段に持たせるのが標準解。
-        canvas 950 → surface 900 → raised 850 → overlay 800
+        canvas = surface 900 → raised 850 → overlay 800（窪みは sunken 950）
      この順序を崩さないこと。 */
-  /* ライトは地も面も同じ白の 1 枚にし、区切りは余白と細い線（--color-border）で示す（#6145）。
-     灰色の地にカードを載せると、内容より面の境目が目に入るため。ダークは明度の段のまま。 */
-  --color-canvas:           light-dark(var(--neutral-0),   var(--neutral-950));
+  /* 地と面は同じ 1 枚にし、区切りは余白と細い線（--color-border）で示す（ライトは #6145、ダークは #6158）。
+     地と面の色が違うと、内容より面の境目が目に入るため。ダークも、本文の区画が箱を持たなくなった後は
+     見出しの帯・表だけが明るい面として浮くので、地を面にそろえる。浮くもの（raised / overlay）の段は残す。 */
+  --color-canvas:           light-dark(var(--neutral-0),   var(--neutral-900));
   --color-surface:          light-dark(var(--neutral-0),   var(--neutral-900));
   --color-surface-raised:   light-dark(var(--neutral-0),   var(--neutral-850));  /* popover, dropdown, toast */
   --color-surface-overlay:  light-dark(var(--neutral-0),   var(--neutral-800));  /* dialog, command palette */
