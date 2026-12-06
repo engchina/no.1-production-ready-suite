@@ -1,10 +1,10 @@
 ---
 title: "ARCHITECTURE — RAG / NL2SQL / Agent はこのデザインシステムをどう使うか"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-09-13
-updated: 2026-12-01
+updated: 2026-12-07
 ---
 
 # ARCHITECTURE — RAG / NL2SQL / Agent はこのデザインシステムをどう使うか
@@ -34,8 +34,8 @@ RAG / NL2SQL / Agent
 ```
 
 **逆流させないこと。** アプリ側で見つけた改善は、アプリに実装してから昇格させるのではなく、
-デザインシステム側で決めてから `packages/ui` に入れます。今 NL2SQL が独自の `button.css` と
-`.dark` を持っているのは、この向きが逆になった結果です（それを解消するのが本ハンドオフ）。
+デザインシステム側で決めてから `packages/ui` に入れます。以前 NL2SQL が独自の `button.css` と
+`.dark` を持っていたのは、この向きが逆になった結果でした（共有の部品へ移して解消済み）。
 
 ---
 
@@ -82,8 +82,8 @@ document.documentElement.dataset.theme = "dark";   // "light" | "dark" | "auto"
 ### 2-3. アイコン
 
 アイコンは `lucide-react` のコンポーネントを props に渡します（`icon={Upload}`。型は `LucideIcon`）。
-`currentColor` で描かれ、寸法は `packages/ui` が 14 / 16 / 20 / 24px に固定します。アプリ側で `lucide-react@0.468` を
-依存に持ち、バージョンを `packages/ui` と揃えてください。**絵文字と手描き SVG は禁止です**
+`currentColor` で描かれ、寸法は `packages/ui` が 14 / 16 / 20 / 24px に固定します。アプリ側で `lucide-react` を
+依存に持ち、バージョンを `packages/ui` と揃えてください（今は 3 製品と `packages/ui` の `package.json` とも `^1.80.0`）。**絵文字と手描き SVG は禁止です**
 （`Spinner` が唯一の自作グリフ）。
 
 ---
@@ -123,7 +123,7 @@ export function DocumentIndexScreen() {
         <TabPanel id="all" value={view}>
           <Section title="文書一覧">
             <DataTable columns={columns} rows={rows} sort={sort} onSortChange={setSort} />
-            <Pagination page={page} totalPages={total} onPageChange={setPage} summary="1–20 / 124 件" />
+            <Pagination page={page} totalPages={total} onPageChange={setPage} range={{ start: 1, end: 25, total: 124 }} />
           </Section>
         </TabPanel>
       </PageBody>
@@ -186,7 +186,7 @@ const FILE_STATUS: Record<FileStatus, StatusBadgeProps["variant"]> = {
 |---|---|
 | 色トークンを自前で定義する | `packages/ui` の `--color-*` を使う |
 | 生の hex / 生の px を書く | トークンを `var()` で参照 |
-| `TextField` / `PageHeader` / ボタンを再実装する（**今3〜4回ずつ再実装されています**） | 共有コンポーネントを使う |
+| `TextField` / `PageHeader` / ボタンを再実装する | 共有コンポーネントを使う |
 | `<table>` を手書きする | `DataTable` |
 | `<div style={{ padding: "1.5rem 2rem" }}>` を書く | `PageBody` |
 | `ToggleChip` をタブ代わりに使う | `Tabs`（タブ＝ビュー切替 / チップ＝絞り込み） |
@@ -231,42 +231,14 @@ prop の妥当性（`Button` に存在しない prop を渡す等）は lint で
 
 ---
 
-## 6. アプリ別の作業
+## 6. アプリ別の作業（済み）
 
-### NL2SQL — 削除作業が主
+引き渡しのときの製品ごとの移行の作業（NL2SQL の独自実装の削除、RAG / Agent のダークテーマの受け取り、Agent のサイドバーのフッター、3 製品共通の 6 つの置換）は終わっている。作業の一覧は [保管した記録](../archive/design-system-token-migration.md) にある。
 
-3アプリで最も実装が進んでいるため、**独自実装が `packages/ui` に昇格した分を消す**のが仕事です。
+今も残る分担は次のとおり。
 
-| 削除するもの | 理由 |
-|---|---|
-| `components/ui/button.css` | ボタン仕様が `packages/ui` に昇格（32/36/40px、6px radius） |
-| `ui/status-badge.tsx` | `StatusBadge` に昇格（トークン + 1px border + アイコン） |
-| 独自 `PageHeader.tsx` | `PageHeader` に昇格（breadcrumbs / status / データ駆動 actions） |
-| `globals.css` の `.dark` 上書き | ダークテーマが `packages/ui` に昇格 |
-| 独自 `TextField` | `TextField` に昇格 |
-| サイドバーフッターの独自実装 | `SidebarAccountFooter` に昇格 |
-
-**残すもの（ドメイン固有）**
-- `WorkflowProgressStrip`
-- 図（文書構造・オントロジー） → `--color-graph-*` を使う（種別 = 塗り / 状態 = 線）
-
-### RAG / Agent — 受け取るだけ
-
-今ライト専用なので、**ダークテーマが無償で付いてきます**（`data-theme="dark"` を付けるだけ）。
-
-- **Agent** はサイドバーにフッターが無いので `SidebarAccountFooter`（ユーザー・ロール・アカウントとログアウトのメニュー・テーマ切替）が入ります
-- **RAG** は `--font-mono` が無かったので、ID とログが Google Sans Code になります
-
-### 3アプリ共通
-
-1. `globals.css` のトークンブロックを削除し、`styles.css` を `globals.css` で `@import`（§2-1）
-2. 手書きの padding div を `PageBody` に置換
-3. `ToggleChip` のタブ流用を `Tabs` に置換
-4. ボタンを `icon` プロップに移行（`icon={Upload}`。子にアイコンを書くのをやめる）
-5. `StatusBadge` の `pending` を `warning` に置換
-6. `.pr-icon-button` の使用箇所を `<Button variant="ghost" iconOnly>` に置換
-
-これがハンドオフ `README.md` の **PR 5** です。
+- **製品に残すもの（ドメイン固有）**: NL2SQL の `WorkflowProgressStrip`、図（オントロジーなど）。図の色は `--color-graph-*` を使う（種別 = 塗り / 状態 = 線）。
+- 製品の `globals.css` は `@production-ready/ui/styles.css` を `@import` し、トークンの定義を持たない（§2-1）。
 
 ---
 
@@ -309,7 +281,7 @@ prop の妥当性（`Button` に存在しない prop を渡す等）は lint で
 | 文字サイズ | `README.md` §3、`reference/type-scale.html` |
 | ボタンのアイコンと loading | `README.md` §4、`reference/buttons-tabs.html` |
 | タブとチップの使い分け | `reference/buttons-tabs.html` |
-| コンポーネントの実装 | `components-reference.md` |
+| 部品の props と使い方 | `components-reference.md`（正は `platform/packages/ui/src`） |
 | 意図的な見た目の変更（QA 共有用） | `README.md` §7 |
 | 検収基準 | `README.md` §9 |
 | まだ決まっていないこと | `README.md` §11 |

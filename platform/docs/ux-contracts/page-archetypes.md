@@ -1,10 +1,10 @@
 ---
 title: "ページの型と共有プリミティブ（Page archetypes）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-11-28
+updated: 2026-12-07
 ---
 
 # ページの型と共有プリミティブ（Page archetypes）
@@ -256,7 +256,7 @@ Carbon・Material は「表への操作が主で、検索は操作の 1 つ」�
 
 規則（推奨で確定。根拠は下の表）:
 
-1. **1 行の揃え**: ツールバーの中の部品（検索欄・選択・チップ・条件のクリア・操作）はすべて同じ `size`（既定 md 36px、タッチ端末 44px）で、縦の中心をそろえる（`ListToolbar` が `items-center`）。件数と操作の群れは 1 行目（検索欄の行）にそろえ、絞り込みが折り返しても上に残す。**ツールバーの中では欄の上にラベルを置かない。** 移行前の上のラベルの欄（`data-field-label="top"`）が入っているあいだだけ、`ListToolbar` は入力欄の下端でそろえる（段 2〜4 で無くす）。
+1. **1 行の揃え**: ツールバーの中の部品（検索欄・選択・チップ・条件のクリア・操作）はすべて同じ `size`（既定 md 36px、タッチ端末 44px）で、縦の中心をそろえる（`ListToolbar` が `items-center`）。件数と操作の群れは 1 行目（検索欄の行）にそろえ、絞り込みが折り返しても上に残す。**ツールバーの中では欄の上にラベルを置かない。** 上のラベルの欄（`data-field-label="top"`）が入っているときだけ、`ListToolbar` は入力欄の下端でそろえる（互換。`filters` の中の上のラベルの欄は adherence の lint が止める）。
 2. **選択の絞り込みは `FilterSelect`**: ラベルをボタンの中の先頭に入れる（「種類: すべて」）。読み上げ名はラベル（「種類」）、値はボタンの中の値で読む。既定の値（「すべて」。既定は選択肢の先頭）以外を選ぶと、値を太字・アクセントの文字、枠をアクセントの線にする（値の文字が変わるので色だけで伝えない）。幅は「ラベル: 値」の長さで `sm`（既定。状態・種類・期間）/ `md`（名前・長い選択肢）/ `lg`（対象の選択）。数百件から選ぶ対象（ナレッジベースなど）は `SearchableSelectField` に `labelPlacement="inline"` と `active` を渡す（「ナレッジベース: すべて」。選んだ名前は 1 行で切り、全文は `title`。#1933 段 2 で足した）。選択肢がデータから来る絞り込み（プロファイル・業務 Agent など。API から来る・利用者が増やせるもの）は `FilterSelect` の `searchable` で検索して選ぶ（同じ「ラベル: 値」の形。#5266）。コードの固定の列挙（状態・期間・評価）は検索を付けない。
 3. **少数の排他の状態は `FilterChipGroup`**: 「すべて」を含めて 5 つまで（`FILTER_CHIP_MAX_OPTIONS`）。チップの高さは欄と同じ。選んだチップは塗り（`aria-pressed="true"`）。件数を添えられる（「完了 112」。等幅数字・桁区切り、読み上げは説明）。6 つ以上か、文言が長く 1 行に入らない状態は `FilterSelect`。複数を同時に選ぶ絞り込み（チェックの付くチップ）は今は作らない（要る画面が出たら決める）。`ToggleChip` は一覧のツールバーの外の切り替え（表示のオン / オフ・回答のモデルなど）に使う。
 4. **条件のクリア**: 検索語か既定と違う絞り込みがあるときだけ、絞り込みの後ろに「条件をクリア」（ghost・`X`）を 1 か所出す（`ListToolbar` の `onClearFilters` + `activeFilterCount` / `searchActive`）。検索語と絞り込みをすべて既定に戻し、ページを 1 ページ目へ戻す。0 件の空の状態の「検索語をクリア」（`ClearActionButton`）は残す（一覧の場所から戻せる）。
@@ -291,7 +291,7 @@ Carbon・Material は「表への操作が主で、検索は操作の 1 つ」�
 
 `ListToolbar` の props と製品の書き方は design-system README §4「一覧の絞り込み」と components-reference.md「一覧の絞り込み」。e2e は共通の `findToolbarMisalignment`（`platform/packages/ui/e2e/layout-checks.ts`）で、ツールバーの同じ行の部品の高さと縦の中心のずれが 1px 以内であることを確かめる。
 
-3 製品と platform の共通の画面には #1933 の段 2〜4 で適用した（PR #1967 RAG・#1971 NL2SQL・#1968 Agent と共通の画面）。adherence の lint（`ListToolbar` の `filters` の中の `SelectField`・`ToggleChip`・`labelPlacement="inline"` の無い `SearchableSelectField`）が新しい違反を検出する。実行履歴のツールバーだけは #1955 で共通の部品（`RunHistoryToolbar`）に作り直すまで局所的に除外している（RAG は段 2 で除外を外した）。規則 1 の互換（上のラベルの欄があるときは下端でそろえる）は、ツールバーの外の部品の組み合わせのために残す。
+3 製品と platform の共通の画面には #1933 の段 2〜4 で適用した（PR #1967 RAG・#1971 NL2SQL・#1968 Agent と共通の画面）。adherence の lint（`ListToolbar` の `filters` の中の `SelectField`・`ToggleChip`・`labelPlacement="inline"` の無い `SearchableSelectField`）が新しい違反を検出する。実行履歴のツールバーは共通の部品（`RunHistoryToolbar`。#1955）で、lint の局所の除外は無い。規則 1 の互換（上のラベルの欄があるときは下端でそろえる）は、ツールバーの外の部品の組み合わせのために残す。
 
 ### 大量の候補から選ぶ（`ListPicker`。#600）
 
@@ -494,11 +494,11 @@ PageBody wide
 - 共通の部品は業務の語彙を知らない。文言は翻訳済みを props で受け、会話・メッセージのデータは製品が自分の API の型から写して渡す。回答の本文は子要素（スロット）で渡す。
 - 回答の中のデータの表（SQL の実行の結果・表の形のツールの結果・回答の Markdown の表）は、3 製品とも `ResultTable`（#1154 / #1178。旧名 `ChatResultTable`）で回答の入れ物の中に出す。画面のデータの結果も同じ部品にする（上の「データの結果の型」）。JSON・Markdown から列と行を作る判定は共通の `toTabularData` / `splitMarkdownTables`（#1158）で、製品で表を組み立てない。表でない結果は製品の今の表示のまま。RAG の回答は根拠付きの文章で列と行の結果を返さないが、本文に書かれた Markdown の表と、文書の表から切り出した行の並びは同じ部品で出す（`AnswerBody`。#4734。RAG `docs/frontend-page-archetypes-spec.md` §5）。
 - 製品でチャットの骨格を書き写さない。足りない振る舞いは `packages/ui` の部品に足し、3 製品で同時に受け取る（[design-system ARCHITECTURE.md §7](../design-system/ARCHITECTURE.md)）。
-- 骨格を共通の部品へ移す作業は #1161 で、部品ごとに 3 製品をそろえて進める。移し終えるまでの実装は RAG `components/chat/ChatClient.tsx`、NL2SQL `features/nl2sql/SqlChatPage.tsx`、Agent `pages/ChatPage.tsx`。
+- 骨格は 3 製品とも共通の `ChatLayout` を使う（#1161 で移し終えた）。製品の側の画面は RAG `components/chat/ChatClient.tsx`、NL2SQL `features/nl2sql/components/ChatScaffold.tsx`（`SqlChatPage.tsx` と DB 管理チャットが使う）、Agent `pages/ChatPage.tsx`。
 
 ### 6.3 製品ごとの違いとして残すもの
 
 - 対象の種類と選択の欄（RAG は検索・回答プロファイルの専用の欄、NL2SQL・Agent は `SearchableSelectField`）。
 - 入力欄の上の設定の行の中身（RAG「回答するモデル」、NL2SQL「生成方法」、Agent はなし）。
 - 履歴の一覧のページングは 3 製品で同じにする（#1265）。`ChatHistoryList` の `pagination` に渡し、一覧の下に共通の `Pagination`（既定 25 件 / ページ、件数「a–b / n 件」と「前へ / N / M ページ / 次へ」。1 ページなら出さない）を常に見せる。3 製品とも offset の API（NL2SQL は #1891 でカーソル型から移した）で、`type: "offset"`（`OffsetPagination`）を渡す。ページは作業状態に残し、対象を変えたら 1 ページ目へ戻す。会話が減って今のページが空になったら、最後のページへ戻す（空の案内を出さない）。「さらに読み込む」は使わない。
-- 停止の方法（RAG は request の中断、NL2SQL・Agent はジョブ・Run の中止の API）。
+- 停止の方法（RAG は回答の作成の取消の API `POST /api/chat/conversations/{conversation_id}/messages/{message_id}/cancel`。接続を切っても作成は止まらないため。#1175。NL2SQL・Agent はジョブ・Run の中止の API）。

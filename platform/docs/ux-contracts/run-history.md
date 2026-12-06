@@ -1,10 +1,10 @@
 ---
 title: "実行履歴（Run history）の型"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-10-15
-updated: 2026-11-27
+updated: 2026-12-07
 ---
 
 # 実行履歴（Run history）の型
@@ -191,6 +191,17 @@ updated: 2026-11-27
 行を開いた詳細は、工程の詳細（span の表示用のデータ）と、span の名前・段（`pr.stage`）・モデル・ツール・試行・provider の利用量・安全なエラーの種類に限る。質問・SQL・認証・結果の行は telemetry の属性から表示しない。深い階層は余白を3段で止め、375px でも名前と詳細を読める幅を残す。孤立親・cycle・重複 ID の記録でも無限に描画せず、親の無い span は最上位に出す。
 
 span の無い古い形式の記録（段だけのイベント・工程の秒だけの記録）は表示しない。処理の経過の位置に「この実行は古い形式の記録のため、処理の経過を表示できません。」と出し、空白にしない（未リリースのため後方互換は持たない）。
+
+### モデルの呼び出しの用途の表示（#3626）
+
+モデルの呼び出しの行は、モデル名ではなく「何のために呼んだか」（用途）を名前に出す。
+
+- **記録**: モデルを呼ぶ処理が、固定の用途を明示して記録する（`pr_backend_core.observability.model_purpose` の `model_call_purpose` / `call_with_model_purpose` / `async_call_with_model_purpose`。値は `MODEL_CALL_PURPOSES` の固定の集合だけで、span の属性 `pr.gen_ai.purpose` に入る）。本文や時系列から用途を推定しない。用途の無い古い記録に、用途を推測して埋め戻さない。
+- **表示**: `gen_ai.chat`・`gen_ai.embeddings`・`gen_ai.rerank`・`oracle.select_ai` の span に用途があれば、行の名前は用途の名前（`platform/packages/ui/src/lib/trace-labels.ts` の `trace.purpose.*`。「質問に答える SQL を作る」など）にする（`platform/packages/ui/src/lib/trace-tree.ts`）。用途の無い `gen_ai.chat` は「モデルを呼び出す（用途の記録なし）」と出し、用途の未記録と処理の失敗を区別する。モデル名は行を開いた詳細に出す。
+- **名前の付け方**: 利用者向けの工程名・用途の名前は「対象＋動作」で書く。実行の状態は進行中・完了・失敗で出す。内部の span の名前・イベントの名前・API の契約は、表示の名前と分けて保つ。
+- **変えないもの**: 用途は表示のための記録で、モデルの選択・入力・呼び出しの回数・Prompt・返り値・再試行、job の段階・処理件数・進捗率・完了の条件を変えない。
+- **付けないもの**: モデルを呼ばない処理（共通設定の読み込み・保存・アカウント管理など）には用途を付けない。接続確認が実際にモデルを呼ぶ箇所だけ、通常の生成と分けた用途（`connection.check`）を記録する。動的なツールの正式の表示名・利用者が設定する名前・外部システムの生ログは、固定の工程名へ書き換えない（固定の工程名と補足を分ける）。
+- テストは `platform/packages/backend_core/tests/test_model_purpose.py` と `platform/packages/ui/tests/trace-tree.test.ts`、製品ごとの用途の記録のテスト（RAG `backend/tests/test_model_purpose_calls.py`、NL2SQL `backend/tests/test_model_call_purposes.py`）。#3626 のときに確認した工程と実装・テストの対応表は [保管した記録](../archive/process-description-coverage.md) にある。
 
 ## 呼び出し時点の入力・結果・Schema（#3889）
 

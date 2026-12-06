@@ -1,66 +1,54 @@
 ---
-title: "Handoff: 基盤トークン再設計 + タイプスケール + 新コンポーネント"
-version: 1.0.0
+title: "デザインシステムの正本（トークン・部品ごとの決定・見た目の変更・検収基準）"
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-09-13
-updated: 2026-12-03
+updated: 2026-12-07
 ---
 
-# Handoff: 基盤トークン再設計 + タイプスケール + 新コンポーネント
+# デザインシステムの正本（トークン・部品ごとの決定・見た目の変更・検収基準）
 
-**対象リポジトリ:** `engchina/no.1-production-ready-suite` の `platform/packages/ui` (`@production-ready/ui`)
-**影響範囲:** `packages/ui` + 消費側3アプリ（RAG / NL2SQL / Agent）
-**種別:** 基盤リファクタリング（見た目の意図的な変更を多数含む）
-**忠実度:** **hifi** — 全値が確定済み。ここに書かれた hex・px・トークン名をそのまま実装してください。
+> `@production-ready/ui`（`platform/packages/ui`）と、それを使う 3 製品（RAG / NL2SQL / Agent）の画面が従う、トークン・部品ごとの決定と理由・意図的な見た目の変更・検収基準の正本。
+> 最初は基盤トークンの再設計の引き渡し（2026-09）として書き、その後は Issue ごとの決定を足している。節の番号（§0〜§11）は、コードのコメント・lint の文・ほかの文書から参照されるので変えない。
+> 引き渡しのときの移行の手順・移行の前の問題の一覧は、今の仕様ではないので [保管した記録](../archive/design-system-token-migration.md) へ移した（#6157）。
 
 ---
 
-## 0. このバンドルは何か
+## 0. この文書とフォルダ
 
-このフォルダはリポジトリの **`docs/design-system/`** に置かれています。UI に触る変更では
+このフォルダはリポジトリの **`platform/docs/design-system/`** にあります。UI に触る変更では
 ここが正本です（`AGENTS.md` の「作業ごとに読む文書」の表から参照されています）。
 
 | ファイル / フォルダ | 何か | 扱い |
 |---|---|---|
 | `ARCHITECTURE.md` | **3アプリがこの DS をどう使うかの契約書。3チーム全員が読む** | 最初にこれを読む |
-| `css/` | design system の**実ソース**（プレーン CSS） | `packages/ui/src/styles/` に**ほぼそのまま移植できます** |
+| `css/` | 引き渡しのときの CSS の**写し**（プレーン CSS）。`reference/*.html` が読む | 製品が読む実ソースは `platform/packages/ui/src/styles/`（入口は `tokens.css`）。写しは実ソースと値が違う箇所があるので、値は実ソースで確かめる |
 | `adherence.oxlintrc.json` + `design-system-plugin.mjs` | 生の hex / 余白の任意の px / focus-visible の無い outline-none / text-lg / inline style の生の px / 書体 / 型・角丸の任意値 / 旧トークン名 / 内部パス import / loading 中のラベル差し替え / 任意の表示（「(任意)」・placeholder の「任意」）/ 手書きの必須表示 / 淡い色の面の `data-surface-tint` の付け忘れを検出する lint ルール | 各製品の lint 設定から相対パス（`../../platform/…`）で参照する（`platform/AGENTS.md`「lint」節） |
-| `components-reference.md` | 新規・変更されたコンポーネントの**参照実装**（React + インラインスタイル） | **そのまま出荷しない。** `packages/ui` の既存 `.tsx` / Tailwind の書き方に合わせて書き直す |
+| `components-reference.md` | 部品ごとの props の型・使い方・製品の分担の参照 | 正は `platform/packages/ui/src` の型と実装。最初の参照実装（React + インラインスタイルの jsx）は [保管した記録](../archive/design-system-initial-reference-implementation.md) へ移した |
 | `reference/` | **目視確認用の HTML** | ブラウザで開いて見た目を確認するだけ。製品コードではない |
 
 `reference/` をブラウザで開くと、ライト／ダーク並びで全トークンと、ボタン・タブの実物が見えます。
 
 ---
 
-## 1. 作業の3本柱
+## 1. 3 本の柱
 
-| # | 柱 | 何を解決するか |
-|---|---|---|
-| **A** | 色トークンの3層化 | `.dark` の全値手書き複製、WCAG 1.4.11 不適合、暗い面の直書き、ダークの段が1つしかない問題 |
-| **B** | タイプスケールと単位の境界 | 本文 12.25px / 表 10.5px（業界下限割れ）、px と rem の二重系 |
-| **C** | 新コンポーネントと統一基準 | `Tabs` / `PageBody` 不在による3アプリの分岐、ボタンのアイコンと loading の不統一 |
+この文書は 3 本の柱で決定を持つ。
+
+| # | 柱 | 何を決めるか | 節 |
+|---|---|---|---|
+| **A** | 色トークンの3層化 | 原色（TIER 1）・意味トークン（TIER 2）・状態（TIER 3）の層、テーマ切替、面スコープ | §2・§5・§6 |
+| **B** | タイプスケールと単位の境界 | 文字サイズとコントロール高さは px、余白とレイアウト寸法は rem（14px ルート）。アイコン寸法 | §3 |
+| **C** | 新コンポーネントと統一基準 | 共有の部品ごとの決定と理由（ページの骨格・ボタン・入力欄・一覧・チャットなど） | §4 |
+
+柱ごとの「移行の前に何が問題だったか」は [保管した記録](../archive/design-system-token-migration.md) にある。
 
 ---
 
 ## 2. 柱 A — 色トークンの3層化
 
-### 現状の問題
-
-| # | 現状 | 問題 |
-|---|---|---|
-| 1 | 色トークンが1層。`:root` に hex 直書き、`.dark` に**全40値を手書き複製** | 「なぜダークの `--primary` が `#69adff` なのか」を誰も説明できない。追加時に必ず2箇所編集が必要 |
-| 2 | `--control-border: var(--border)` = `#e3e6ea` | 白背景に **1.25:1**。入力欄の枠線が **WCAG 1.4.11（非テキストUI、3:1必須）不適合** |
-| 3 | `--button-border: #8893a3`（3.10:1）が別トークン | secondary ボタンだけ枠線が2.5倍濃い。入力欄と並ぶと別の設計言語に見える |
-| 4 | サイドバーが `#ffffff` / `rgb(255 255 255 / .1)` 直書き | 暗い「第3の色文脈」が未トークン化。サイドバー内でコンポーネントを再利用できない |
-| 5 | `--ring: #1a73c1` をサイドバー（`#11253f`）上でも使用 | **1.9:1**。キーボード操作でフォーカス位置が見えない |
-| 6 | ダークで `--card` = `#181c23` の1段のみ、影は `rgb(0 0 0 / .1)` | ダークで影は見えないため、**popover / dialog / toast / card が全部同じ面に見える** |
-| 7 | プレースホルダが `--muted` の70%透過 | 実効 3.2:1 前後で AA 不合格 |
-| 8 | `--disabled: #9ca3af` | 2.5:1。WCAG 免除だが実用上読めない |
-| 9 | `--z-overlay: 1000` の1段、`SelectField` は `zIndex: 50` 直書き | 重なり順の仕様が無い |
-| 10 | 情報色 `#1d4ed8` がアクセント青 `#1a73c1` と別の青 | 「違う色」と気づかれない程度に近く、単なるブレに見える |
-| 11 | 状態色が色のみ | success `#047857` (L=0.139) と danger `#b91c1c` (L=0.110) の輝度がほぼ同じ。**1型・2型色覚では見分けられない** |
-| 12 | `forced-colors` / `prefers-contrast` 未対応 | Windows ハイコントラストは官公庁・金融の調達要件になりがち |
+移行の前の構成の問題（12 件。1 層のトークン・`.dark` の全値の手書きの複製・コントラストの不足など）は [保管した記録](../archive/design-system-token-migration.md) にある。下は今の構成。
 
 ### アーキテクチャ
 
@@ -76,6 +64,8 @@ TIER 2.5 [data-surface="inverted"]  常に暗い面（ツールチップ。サ�
 TIER 3   components/components.css  hover / focus / disabled の状態のみ。TIER 2 のみ参照
          tokens/a11y.css            forced-colors / prefers-contrast の応答層（最後に @import）
 ```
+
+図のファイル名は引き渡しの写し（`css/`）のもの。`packages/ui` では、TIER 1・TIER 2・`a11y.css` は `src/styles/tokens/` にあり、TIER 3（状態）は部品の `.tsx` の class と `src/styles/structure/*.css` が持つ（`components.css` は無い）。
 
 **命名規約:** `--color-<category>-<role>[-<state>]`
 `category` = `canvas | surface | fg | border | accent | success | warning | danger | info | focus`
@@ -99,7 +89,7 @@ TIER 3   components/components.css  hover / focus / disabled の状態のみ。T
 [data-theme="auto"]          { color-scheme: light dark; }
 ```
 
-**ブラウザ要件:** `light-dark()` は Chrome 123+ / Safari 17.5+ / Firefox 120+。**社内の対応ブラウザ下限がこれを下回る場合は §6-B のフォールバックを使ってください。**
+**ブラウザ要件:** `light-dark()` は Chrome 123+ / Safari 17.5+ / Firefox 120+。**社内の対応ブラウザ下限がこれを下回る場合は §8-B のフォールバックを使ってください。**
 
 ### 面スコープ（最重要の再利用ポイント）
 
@@ -1064,7 +1054,7 @@ md 未満の上端の通知がナビゲーションのバーより高い場合�
 
 ## 5. トークン名の対応表（機械置換可）
 
-`packages/ui` と3アプリの全 `.tsx` / `.css` / `.ts` に対して、**この順で**置換してください（長い名前が先）。
+旧名のトークンと旧名のユーティリティ（`bg-card` など）は削除済みで、互換層 `compat.css` も無い（platform #44。`platform/packages/ui/tests/tokens-css.test.ts` が、互換層が無いことを確かめる）。旧名は adherence の lint が検出する。検出されたら、この表で新名に直す（長い名前を先に当てる）。
 
 | 旧 | 新 |
 |---|---|
@@ -1663,25 +1653,12 @@ QA に事前共有してください。**190点あります。**
 
 ---
 
-## 8. 実装手順
+## 8. 実装の形
 
-### A. 素直な移植（推奨）
+### A. 移植（済み）
 
-1. `css/tokens/palette.css` を `packages/ui/src/styles/palette.css` として新規追加
-2. `css/tokens/colors.css` で既存 `src/styles/tokens.css` の色ブロック（`:root` と `.dark`）を**置換**。`.dark` の40値手書きブロックは**削除**
-3. `css/tokens/colors-graph.css` を追加（グラフを使わない RAG / Agent では `@import` を外してよい）
-4. `css/tokens/{typography,elevation,base,spacing,radius,motion,fonts}.css` を差分適用
-5. `css/tokens/a11y.css` を追加し、`styles.css` の**`components.css` より後**に `@import`
-6. `css/tokens/compat.css` を追加し、`styles.css` の**最後**に `@import`
-7. `css/components/components.css` を `packages/ui` の同等ファイルに適用
-8. `components-reference.md` の `Tabs` / `PageBody` を参照に、`packages/ui` の作法（`.tsx` + Tailwind）で新規実装
-9. 同ファイルの `Button` / `StatusBadge` / `PageHeader` / `Pagination` / `DataTable` / `AppShell` / `Sidebar` を参照に既存コンポーネントを更新
-10. `packages/ui` 内を §5 の表で機械置換 → 文脈判断3件を目視
-11. `pnpm build` → 3アプリで `file:` リンクを更新して起動確認
-12. 3アプリ側も §5 で機械置換
-13. **全アプリの旧名参照が0になったら `compat.css` と その `@import` を削除**
-
-`compat.css` は旧名 → 新名の `@deprecated` エイリアスです。**これがある間は既存コードが無改造で動く**ので、`packages/ui` と3アプリを別 PR に分割できます。
+トークンの移植と旧名の置換は終わっている。実ソースは `platform/packages/ui/src/styles/`（入口は `tokens.css`。層の順に `tokens/*.css` と `structure/*.css` を `@import` する）。互換層 `compat.css` は削除済みで、旧名は lint が止める（§5）。
+移植の手順（13 段）は [保管した記録](../archive/design-system-token-migration.md) にある。
 
 ### B. `light-dark()` が使えない場合のフォールバック
 
@@ -1697,9 +1674,13 @@ QA に事前共有してください。**190点あります。**
 
 **この場合もダーク値の記述が2箇所に増えるだけで、TIER 1 / TIER 2 の分離は維持されます**（旧構成との本質的な違いはそこ）。`[data-surface]` スコープは `color-scheme` に依存しているので、フォールバック時はスコープ内で全トークンを明示的に上書きしてください。
 
+`packages/ui` は `light-dark()` をそのまま使っている（このフォールバックは入れていない）。
+
 ### C. Tailwind v4 の `@theme` に載せる場合
 
 TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `text-fg-muted` / `border-border-control` のようなユーティリティが生えます。**TIER 1 は `@theme` に入れない**こと（ユーティリティとして露出すると原色の直参照が起きます）。
+
+`packages/ui` は載せている（`tokens.css` の `@theme inline`。TIER 1 は登録していない）。
 
 ---
 
@@ -1708,7 +1689,7 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 **トークン**
 - [ ] `packages/ui` と3アプリに旧トークン名の参照が0件
       （`grep -rn "var(--card)\|var(--muted)\|var(--background)\|var(--control-border)\|var(--button-border)"`）
-- [ ] `compat.css` を外してもビルドと画面が壊れない
+- [ ] 互換層（`compat.css`・旧名のユーティリティ）が無い（`platform/packages/ui/tests/tokens-css.test.ts`）
 - [ ] `.dark` に色値の手書き宣言が1つも残っていない
 - [ ] 入力欄・secondary ボタン・チップの枠線コントラストが **3:1 以上**（light / dark 両方）
 - [ ] ダークで card / popover / dialog の背景色が**それぞれ異なる**
@@ -1760,6 +1741,8 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 
 ## 10. ファイル一覧
 
+このフォルダ（`platform/docs/design-system/`）のファイル。`css/` は引き渡しのときの写しで、`reference/*.html` が読む。製品が読む実ソースは `platform/packages/ui/src/styles/`（§8-A）。
+
 | パス | 内容 |
 |---|---|
 | `css/styles.css` | エントリポイント。層の順に `@import` |
@@ -1771,9 +1754,9 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 | `css/tokens/elevation.css` | 影（両テーマ）+ z-index 7段 |
 | `css/tokens/base.css` | 14px ルート、日本語行組版、フォーカス、スキップリンク |
 | `css/tokens/a11y.css` | `forced-colors` / `prefers-contrast` 応答層 |
-| `css/tokens/compat.css` | 旧名 → 新名の `@deprecated` エイリアス。**移行完了後に削除** |
+| `css/tokens/compat.css` | 旧名 → 新名の `@deprecated` エイリアスの写し。実ソースからは削除済み（§5） |
 | `css/components/components.css` | **TIER 3** 状態（button / tab / chip / input / nav / sort header） |
-| `components-reference.md` | 参照実装 9 件。**新規** `Tabs` / `PageBody`（+`Section`）、**変更** `PageHeader` / `Button` / `StatusBadge` / `DataTable` / `Pagination` / `AppShell` / `Sidebar`。props の型も併記 |
+| `components-reference.md` | 部品ごとの props の型・使い方・製品の分担の参照（正は `platform/packages/ui/src`） |
 | `reference/*.html` | 目視確認用。ブラウザで開くとライト／ダーク並びで見える |
 | `ARCHITECTURE.md` | 依存の向き、責任の境界、アプリ別の作業、変更を入れたいときの手順 |
 | `adherence.oxlintrc.json` | lint ルール（oxlint / ESLint 共通の純粋な JSON） |
@@ -1781,22 +1764,24 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 
 ---
 
-## 11. まだ決まっていないこと / 本移行に含まれないこと
+## 11. まだ決まっていないことと、画面ごとの追加の決定
 
-**実装前に確認が必要**
+引き渡しのときの「実装前に確認が必要」「別タスク」の一覧（原文は [保管した記録](../archive/design-system-token-migration.md)）の、今の状態。
 
-1. **社内の対応ブラウザ下限。** `light-dark()` は Chrome 123+ / Safari 17.5+ / Firefox 120+。下回る場合は §8-B。
-2. **Tailwind v4 の `@theme` に載せるか。** 載せる場合 TIER 1 は入れない（§8-C）。
-3. **表の行高が増えることの是非。** 文字が 10.5→12px になるため、1画面に収まる行数が減ります。`DataTable` の `dense` を既定にするか検討してください。
+**決まったこと**
 
-**別タスク（このハンドオフの範囲外）**
+1. **対応ブラウザ。** `light-dark()` をそのまま使う（Chrome 123+ / Safari 17.5+ / Firefox 120+。フォールバックは入れていない。§8-B）。
+2. **Tailwind v4 の `@theme`。** TIER 2 を `@theme inline` に載せ、TIER 1 は入れない（§8-C）。
+3. **表の行の高さ。** 行は `--table-row-height`（40px。#6150）。`DataTable` の `dense` は既定にせず、文章の中の小さな表（根拠の抜粋・原文の表など）にだけ使う。
+4. **`Tooltip`** — 実装済み（#372、§4「`Tooltip`」）。`iconOnly` の `Button` は既定で出す。
+5. **`CommandPalette`** — 3 製品とも持たないと決めた（#308）。サイドバーの起動ボタンも削除した。`--shadow-palette` / `--z-palette` は未使用のトークンとして残っている。
+6. **メニュー。** `DropdownMenu` という名前の部品は作っていない。`PageHeader` の「その他の操作」（#363。§4「`PageHeader`」）と行の操作のメニュー（`packages/ui` の `object-actions.tsx`）が、共有の `FloatingMenu` を土台にメニューを持つ。
+7. **空状態 / ローディングの使い分け。** UX 契約 [messaging.md](../ux-contracts/messaging.md) §3.6「State views」と §3.7「処理中・経過時間」が決める。
 
-- **`DropdownMenu`** — 破壊的アクションをヘッダーからオーバーフローに移すために必要。最優先
-- ~~**`Tooltip`** — `iconOnly` ボタンが増えたので必須~~ → 実装済み（#372、§4「`Tooltip`」）。`iconOnly` の `Button` は既定で出す
-- **`Checkbox`** — 不在のため `DataTable` の一括選択が組めない
-- **`CommandPalette`** — 3 製品とも持たないと決めた（#308）。サイドバーの起動ボタンも削除した。`--shadow-palette` / `--z-palette` は未使用のトークンとして残っている
+**まだ決まっていないこと**
+
+- **`Checkbox`** — 共有の部品は今も無い（`DataTable` の複数選択は `isRowSelected` で行の見た目だけを付ける）。
 - **`html { font-size: 14px }` の撤去** — ルート上書きは利用者のブラウザ設定を無視します。撤去すると Tailwind の rem ユーティリティ経由で全余白が 14.3% 増えるため、単独のタスクとして計画が必要
-- **空状態 / ローディングの使い分け規定** — `DataTable` の `emptyText`（表内1行）と `StateViews` の `EmptyState`（カードごと置換）の2系統、ローディングは4系統あり、どちらを使うかの規定が無い。推奨: 「行が0件 → 表内テキスト」「取得前・権限なし・前提未達 → StateViews」「200ms 未満は何も出さない / 200ms–1s は Skeleton / 1s 超は LoadingState」
 
 #### 処理の経過の共通の文字（#3204）
 

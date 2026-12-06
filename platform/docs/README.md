@@ -1,16 +1,16 @@
 ---
 title: "platform の文書の一覧"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # platform の文書の一覧
 
 > `platform/docs/` の下の文書を、観点ごとに「何の文書か・いつ読むか」で挙げる（観点の定義は [docs/agents/knowledge.md](../../docs/agents/knowledge.md)「7 つの観点と文書の対応」）。どの作業でも守る規則と作業の前に読む文書は [AGENTS.md](../AGENTS.md) の表にある。
-> 文書を足す・移す・保管するときは、この一覧も同じ PR で直す（今の仕様は観点の節へ、1 回きりの調査・比較・移行の記録は「記録」へ）。
+> 文書を足す・移す・保管するときは、この一覧も同じ PR で直す（今の仕様は観点の節へ。1 回きりの調査・比較・移行の記録は、`archive/` へ移して [archive/README.md](./archive/README.md) に挙げる）。
 
 ## 案内（入口・目次・どの作業でも守る規則）
 
@@ -37,7 +37,7 @@ updated: 2026-12-06
 | [agents/lint.md](./agents/lint.md) | デザインシステムの遵守 lint の正本・対象・製品からの参照の書き方・規則を変える手順 | lint の規則を足す・変える・製品から参照するとき |
 | [backend-standard.md](./backend-standard.md) | 3 製品共通の backend の規約（スタック・API の形・DB の状態・MCP 連携・trace・設定） | backend の API・設定・DB 接続・製品間の連携を実装する前 |
 | [design-system/README.md](./design-system/README.md) | 共有 UI のトークン（色・文字・余白）と部品ごとの決定と理由、見た目の変更の一覧、検収基準の正本 | 共有 UI の部品・トークン・画面の見た目に触る前 |
-| [design-system/components-reference.md](./design-system/components-reference.md) | 共有 UI の部品ごとの参照実装・props の型・使い方・製品の分担と単体テストの場所の一覧 | 共有 UI の部品を足す・変える前、props を確かめるとき |
+| [design-system/components-reference.md](./design-system/components-reference.md) | 共有 UI の部品ごとの props の型・使い方・製品の分担と単体テストの場所の参照（正は `platform/packages/ui/src`） | 共有 UI の部品を足す・変える前、props を確かめるとき |
 | [logging-standard.md](./logging-standard.md) | 診断ログの共通の契約（項目・時刻・相関 ID・event と level・脱機密化・閲覧の手順） | ログの出力・項目・閲覧の script を変える前 |
 | [ux-contracts/buttons.md](./ux-contracts/buttons.md) | ボタンの 3 製品共通の規約（役割・配置・操作の置き場所・命名・loading・実行と停止） | ボタン・操作の行・操作のメニューを足す・直す前 |
 | [ux-contracts/confirm-before-answer.md](./ux-contracts/confirm-before-answer.md) | 回答前の確認（曖昧な質問を回答の前に確かめる）の用語・出し方・操作・上限・製品の割り当て | 回答前の確認のカード・文言・設定を変える前 |
@@ -47,8 +47,6 @@ updated: 2026-12-06
 | [ux-contracts/run-history.md](./ux-contracts/run-history.md) | 3 製品の実行履歴の一覧・詳細、処理の経過（trace の投影）と軌跡の調査の表示の規約 | 実行履歴・処理の経過・軌跡の画面や記録の出し方を変える前 |
 | [ux-contracts/workspace-state.md](./ux-contracts/workspace-state.md) | ページ遷移・再読込のときに残す作業状態と、未保存の変更の離脱ガードの 3 製品共通の原則 | 画面の状態の保持・下書き・離脱の確認を変える前 |
 
-## 記録（1 回きりの調査・比較・移行の記録。今の仕様ではない）
+## 保管した文書
 
-| 文書 | 何の文書か | いつ読むか |
-|---|---|---|
-| [process-description-coverage.md](./process-description-coverage.md) | 処理の経過の工程名とモデルの用途の表示を、実装とテストへ対応づけた表（1 回の変更の記録） | 処理の経過の工程名・モデルの用途の表示を変える前 |
+1 回きりの記録・移行の記録（今の仕様ではない）は [archive/README.md](./archive/README.md) に、何の記録か・保管の理由・保管した日を添えて挙げる。
