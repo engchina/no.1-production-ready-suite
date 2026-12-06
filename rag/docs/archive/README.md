@@ -32,3 +32,10 @@
 | 文書 | 何の記録か | 保管の理由 | 保管した日 |
 |---|---|---|---|
 | [aidb-memory-engineering.md](./aidb-memory-engineering.md) | 外部の講演の RAG 手法（AIDB Memory Engineering）の各要素と回答フローの対応、#595 で削除したものの一覧 | 今も正しい記述は rag-architecture.md「AIDB Memory Engineering の手法と回答フローの対応」へ取り込んだ | 2026-12-06 |
+
+## 作業の記録（`rag/.learnings/` から移したもの）
+
+| 文書 | 何の記録か | 保管の理由 | 保管した日 |
+|---|---|---|---|
+| [learnings-2026/ERRORS.md](./learnings-2026/ERRORS.md) | 2026-06〜2026-07 に、作業中の AI エージェントが残したエラーの記録（3,900 行余り） | monorepo になる前の repo の記録で、どこからも読まれず、path・コマンド・構成が今と違う。今の知見は `docs/knowledge/playbook/` に置く | 2026-12-06 |
+| [learnings-2026/LEARNINGS.md](./learnings-2026/LEARNINGS.md) | 2026-06 に、作業中の AI エージェントが残した学びの記録（3 件） | 同上 | 2026-12-06 |
