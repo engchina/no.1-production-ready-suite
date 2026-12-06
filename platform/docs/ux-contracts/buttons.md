@@ -1,3 +1,12 @@
+---
+title: "ボタンの役割・配置・命名（Button）"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-09-26
+updated: 2026-11-19
+---
+
 # ボタンの役割・配置・命名（Button）
 
 > 3製品共通の正本。ボタンを新しく作る・直すときは本規約に従う。類似機能のボタンは、サイズ・variant・配置・命名をそろえる。

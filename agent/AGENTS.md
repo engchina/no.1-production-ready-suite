@@ -14,6 +14,7 @@
 | 検証のコマンド・E2E smoke・Runtime のテスト・worktree での起動 | [docs/agents/development.md](./docs/agents/development.md) |
 | コードの置き場所 | [docs/agents/structure.md](./docs/agents/structure.md) |
 | 設計の全体 | [docs/agent-control-plane-design.md](./docs/agent-control-plane-design.md) |
+| `docs/` の文書を探すとき、文書を足す・移す・保管するとき | [docs/README.md](./docs/README.md)（観点ごとの一覧: 何の文書か・いつ読むか） |
 
 ## プロジェクト目標
 

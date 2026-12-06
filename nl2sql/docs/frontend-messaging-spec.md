@@ -1,3 +1,12 @@
+---
+title: "フロントエンド メッセージ機構（NL2SQL の差分）"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-11
+updated: 2026-10-26
+---
+
 # フロントエンド メッセージ機構（NL2SQL の差分）
 
 > 通知・成功 / エラー表示・フォーム検証・確認ダイアログ・空 / 読込 / エラー状態の共通規約は platform の [UX 契約 messaging.md](../../platform/docs/ux-contracts/messaging.md) が正本。
@@ -129,4 +138,4 @@ src/main.tsx                         <ConfirmProvider labels navigationKey> + <T
 
 ### 合成データの事前確認（Issue #510）
 
-新規生成の完了は「準備が完了しました（未適用）」と通知する。確認用データの読込は結果領域内で示し、表切替のたびに成功 Toast を積み重ねない。適用・破棄は画面内で独立した状態を表示し、適用には確認語と共通 ConfirmDialog を使う。適用エラーは確認領域の FormStatus に表示して確認語を解除する。詳細は [合成データの事前確認と適用](./synthetic-data-preview.md) を参照。
+新規生成の完了は「準備が完了しました（未適用）」と通知する。確認用データの読込は結果領域内で示し、表切替のたびに成功 Toast を積み重ねない。適用・破棄は画面内で独立した状態を表示し、適用には確認語と共通 ConfirmDialog を使う。適用エラーは確認領域の FormStatus に表示して確認語を解除する。詳細は [合成データの生成・確認・適用](./synthetic-data-generation.md)「適用と破棄」を参照。

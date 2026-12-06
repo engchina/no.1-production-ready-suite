@@ -1,3 +1,12 @@
+---
+title: "高速処理・長時間処理アーキテクチャ"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-23
+updated: 2026-09-28
+---
+
 # 高速処理・長時間処理アーキテクチャ
 
 ## 原則

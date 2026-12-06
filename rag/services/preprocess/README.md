@@ -14,7 +14,7 @@ parse の **前** に原本を一度だけ canonical な中間物へ変換する
 PDF を画像として読み直す変換(`pdf_to_page_images`)は #3347 で削除した(スキャンの PDF は Docling の OCR が読む)。
 取込時の PIIマスク(`pii_redact`。Presidio + spaCy の日本語モデル)は #3358 で削除した。
 
-画面の名前と説明は `rag/frontend/src/lib/i18n.ts` の `settings.preprocess.profile.*` が正本。
+画面の名前と説明は `rag/frontend/src/lib/i18n/settings.ts` の `settings.preprocess.profile.*` が正本。
 
 `passthrough` / `text_normalize` は backend in-process で処理するため、サービスは呼ばれない。
 

@@ -1,3 +1,12 @@
+---
+title: "JSONLへ変換した原文の閲覧と強調（#4888）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-11-11
+updated: 2026-11-11
+---
+
 # JSONLへ変換した原文の閲覧と強調（#4888）
 
 CSV・Excel・Wordを構造化レコードJSONLへ変換した資料は、解析画面とRAGの「根拠を表示」で同じ共有`EvidenceReader`を使う。CSV/Excelの表は行番号・シート・セル範囲、Wordは段落/表の位置を示す。原Officeのページ版式やbboxを新しく作る機能ではない。元ファイルは既存のダウンロードで取得できる。

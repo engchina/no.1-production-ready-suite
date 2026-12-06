@@ -1,3 +1,12 @@
+---
+title: "参照実装（新規・変更コンポーネント）"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-09-13
+updated: 2026-12-03
+---
+
 # 参照実装（新規・変更コンポーネント）
 
 **そのまま出荷しないでください。** これは Claude Design で作成した参照実装（React + インラインスタイル）です。

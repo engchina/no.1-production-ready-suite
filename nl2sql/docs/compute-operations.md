@@ -1,3 +1,12 @@
+---
+title: "NL2SQL on OCI Compute — runtime and operations"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-06-22
+updated: 2026-11-29
+---
+
 # NL2SQL on OCI Compute — runtime and operations
 
 The Compute instance for NL2SQL is created by the suite-wide OCI Resource

@@ -880,6 +880,7 @@ def test_resend_changes_only_the_search_scope_and_exclusions_last_for_the_conver
 
     選ばなかった資料は会話の除外に入り、送り直しにも新しく打った質問にも使わない。「選んだ資料の
     中だけを探す」「選んだ資料を必ず使う」は、その送り直しの 1 回だけ。
+    決定 D-6053（docs/decisions/D-6053-chat-resend-no-answer-numbering.md）を確かめる。
     """
     fake = FakeChatOracle()
     _chat_conversation(fake, "conv-scope")

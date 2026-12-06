@@ -87,6 +87,35 @@ def test_idempotency_survives_more_than_100_records() -> None:
         store.create(run(run_id="duplicate", request_hash="changed"))
 
 
+def test_list_keeps_every_unfinished_run_beyond_the_newest_100_terminal_runs() -> None:
+    # 未終了の run は、後から終端の run が 100 件を超えて増えても一覧に残る（#6156）。
+    store: Any = SyntheticStore()
+    stamp = "2026-01-01T00:{:02d}:{:02d}+00:00"
+    store.create(
+        run(run_id="old-unknown", idempotency_key="k-unknown", created_at=stamp.format(0, 0))
+    )
+    unknown = store.get("old-unknown")
+    unknown.status = "unknown"
+    assert store.save(unknown)
+    store.create(
+        run(run_id="old-pending", idempotency_key="k-pending", created_at=stamp.format(0, 1))
+    )
+    for i in range(101):
+        store.create(
+            run(
+                run_id=f"done{i}",
+                idempotency_key=f"k{i}",
+                status="completed",
+                created_at=stamp.format(1 + i // 60, i % 60),
+            )
+        )
+    listed = [r.run_id for r in store.list("db", "owner")]
+    # 終端の run は新しい 100 件だけ（いちばん古い done0 は外れる）。並びは受付の新しい順。
+    assert listed == [f"done{i}" for i in range(100, 0, -1)] + ["old-pending", "old-unknown"]
+    assert [r.run_id for r in store.list("db", active=True)] == ["old-pending", "old-unknown"]
+    assert len(store.list("db", all_records=True)) == 103
+
+
 class OracleFixture:
     def __init__(self, operations: Any, chunks: Any) -> None:
         self.operations, self.chunks = operations, chunks

@@ -22,6 +22,7 @@ from app.rag.answer_prompts import (
     STAGE_PROMPT_REFS,
     readonly_prompt_stages,
 )
+from tests.frontend_i18n_support import frontend_i18n_text
 
 BACKEND = Path(__file__).resolve().parents[1]
 RAG = BACKEND.parent
@@ -30,7 +31,6 @@ RUNTIME_PACKAGES = (
     ("app", BACKEND / "app"),
     ("rag_engine", RAG / "packages" / "rag_engine" / "rag_engine"),
 )
-I18N = RAG / "frontend" / "src" / "lib" / "i18n.ts"
 # 一覧を作る module 自身の参照は「使われている」に数えない。
 LIST_MODULE = "app.rag.answer_prompts"
 
@@ -163,11 +163,7 @@ def test_stages_follow_processing_order_with_content() -> None:
 
 
 def test_every_stage_phase_and_part_has_screen_copy() -> None:
-    keys = set(
-        re.findall(
-            r'^\s*"(settings\.answerPrompts\.[^"]+)":', I18N.read_text(encoding="utf-8"), re.M
-        )
-    )
+    keys = set(re.findall(r'^\s*"(settings\.answerPrompts\.[^"]+)":', frontend_i18n_text(), re.M))
     expected = {f"settings.answerPrompts.phase.{phase}" for phase in PROMPT_PHASES}
     for stage in PROMPT_STAGES:
         expected.add(f"settings.answerPrompts.phase.{stage.phase}.description")

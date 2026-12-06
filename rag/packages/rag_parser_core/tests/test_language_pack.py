@@ -1,4 +1,7 @@
-"""言語資源(#2181): 組み込みのパック・重ね合わせ・形の検証・束ね。"""
+"""言語資源(#2181): 組み込みのパック・重ね合わせ・形の検証・束ね。
+
+決定 D-2181（rag/docs/decisions/D-2181-language-resources.md）を確かめる。
+"""
 
 from __future__ import annotations
 

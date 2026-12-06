@@ -1,3 +1,12 @@
+---
+title: "横断的な保守・セキュリティ契約"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-09-26
+updated: 2026-11-09
+---
+
 # 横断的な保守・セキュリティ契約
 
 > 3製品共通の原則。NL2SQL の再発防止策（engchina/no.1-production-ready-nl2sql#168–#185）から、製品に依存しない部分を移した。

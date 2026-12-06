@@ -1,3 +1,12 @@
+---
+title: "アプリケーション認証・RBAC・Deep Data Security 運用ガイド"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-21
+updated: 2026-11-30
+---
+
 # アプリケーション認証・RBAC・Deep Data Security 運用ガイド
 
 ## 適用範囲
