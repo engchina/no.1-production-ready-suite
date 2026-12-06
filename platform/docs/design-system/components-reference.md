@@ -123,6 +123,8 @@ export declare function TabPanel(props: TabPanelProps): JSX.Element;
 
 ## PageBody.jsx — **新規**
 
+`PageBody` の本文は 1 枚の面です。直下の `Card` は箱ではなく、線と見出しで示します（`variant="plain"` が既定。`CardDepthContext`。README §4「`PageBody` / `Section`」。#6158）。下の見本は余白と幅だけを示します。
+
 ```jsx
 import React from "react";
 
@@ -2970,6 +2972,8 @@ export function usePlaceholderFit(ref, placeholder, title): { ref; clipped: bool
 ---
 
 ## SideSheet — **新規**（#664）
+
+シートの本文も 1 枚の面で、直下の `Card` は `PageBody` と同じく線と見出しで示します（#6158）。
 
 画面の中の補助的な一覧・詳細（RAG のチャットの会話の履歴など）を、狭い画面で本文の上に重ねて出すモーダルの side sheet です。振る舞いの表は README §4「`SideSheet`」。広い画面では製品が同じ中身を本文の横にインラインで置き、狭い画面だけ `SideSheet` で開きます（どちらか一方だけを描く）。
 

@@ -570,12 +570,8 @@ async function expectNoExcessBottomWhitespace(page: Page) {
 
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
     const mainBottom = scroller.getBoundingClientRect().bottom;
-    const cards = Array.from(scroller.querySelectorAll("div")).filter((element) => {
-      const className = element.getAttribute("class") ?? "";
-      // 共有 Card: border-border + bg-surface（旧 bg-card）。bg-surface-sunken 等は含めない
-      const classes = className.split(/\s+/);
-      return classes.includes("border-border") && classes.includes("bg-surface");
-    });
+    // 共有 Card（本文の直下は箱ではなく線と見出し。#6158）。
+    const cards = Array.from(scroller.querySelectorAll("[data-card-variant]"));
     if (cards.length === 0) {
       throw new Error("設定カードが見つかりません。");
     }

@@ -555,9 +555,9 @@ export function SystemTablesCard({
   ) : null;
 
   return (
-    <Card id="system-tables" className="min-w-0 max-w-full scroll-mt-24 rounded-md" aria-busy={activityBusy}>
-      <CardHeader className="p-6 pb-0">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
+    <Card id="system-tables" className="min-w-0 max-w-full scroll-mt-24" aria-busy={activityBusy}>
+      <CardHeader>
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <DatabaseZap size={20} aria-hidden />
@@ -581,7 +581,7 @@ export function SystemTablesCard({
         </div>
       </CardHeader>
 
-      <CardContent className="min-w-0 space-y-5 p-6">
+      <CardContent className="min-w-0 space-y-5">
         {statusQuery.isPending ? (
           <TimedLoadingState
             label={text("settings.database.systemTables.loading")}
