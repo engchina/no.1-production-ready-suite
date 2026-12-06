@@ -1,39 +1,24 @@
 ---
-title: "ナレッジベース管理設計"
-version: 1.0.0
+title: "ナレッジベース管理"
+version: 1.1.0
 status: approved
 owner: rag
 created: 2026-06-15
-updated: 2026-11-19
+updated: 2026-12-07
 ---
 
-# ナレッジベース管理設計
+# ナレッジベース管理
 
-> 本ドキュメントは、Production Ready RAG に「ナレッジベース管理」を追加するための設計メモである。
-> Dify / RAGFlow / AnythingLLM / FastGPT / MaxKB / R2R などのプロダクト級 RAG が持つ
-> dataset / knowledge base / collection の考え方を参考にしつつ、実装は本プロジェクトの確定スタック
-> (OCI Enterprise AI / OCI Generative AI Cohere / Oracle AI Database / Vite + React Router) へ再マッピングする。
+ナレッジベース（KB）のデータモデル・API・認可・画面の今の仕様をまとめる。導入のときの設計案（当初の DDL 案・tab の画面案・段階の実装計画・受け入れ基準）は、保管した [archive/knowledge-base-management-initial-plan.md](./archive/knowledge-base-management-initial-plan.md) にある（今の仕様ではない）。節番号はコードと他の文書が参照するため、導入のときのまま保つ（欠番は保管へ移した節）。
 
-最終更新: 2026-06-28
+## 1. 位置づけと方針
 
----
+ナレッジベースは、検索対象の文書をまとめる運用の単位（first-class resource）で、所属（スコープ）と名前・説明だけを持つ。文書の処理の設定は文書のレシピ、検索・回答の設定は検索・回答プロファイルが持つ（3 層モデル。[agents/settings-responsibility.md](./agents/settings-responsibility.md)）。
 
-## 1. 背景と結論
-
-現在の実装は `rag_documents.category_name` による軽い分類、`X-RAG-Allowed-Document-Ids` /
-`X-RAG-Allowed-Category-Names` による検索・一覧スコープを持つ。ただしこれは「文書属性」であり、
-運用者が検索対象のまとまりを作り、アップロード時に所属先を選び、ナレッジベース単位で索引状況・エラー・検索範囲を
-管理するための一等リソースではない。
-
-プロダクト級 RAG では、文書単体よりも「どのナレッジベースに入っているか」が主要な運用単位になる。したがって本プロジェクトでも
-`ナレッジベース` を first-class resource として追加する。
-
-設計方針:
-
-- `category_name` は廃止せず、タグ/カテゴリ相当の軽量 facet として残す。
-- ナレッジベースは `rag_knowledge_bases` として独立管理する。
+- ナレッジベースは `rag_knowledge_bases` として独立に管理する。
 - 文書とナレッジベースは多対多の関連表で管理し、同じ文書・chunk・embedding を物理複製しない。
-- 検索、評価、監査、認可はナレッジベース ID をスコープとして扱う。
+- 検索、評価、監査、認可はナレッジベース ID をスコープとして扱う。利用者は検索・回答プロファイルを選び、その参照 KB が検索の範囲になる。
+- 文書の分類（`category_name`）は、ナレッジベースとは別の文書の属性として持つ。
 - UI 表示名は日本語で「ナレッジベース」とし、i18n key 経由で管理する。
 
 ## 2. 参考プロジェクトから取り込む考え方
@@ -46,18 +31,7 @@ updated: 2026-11-19
 | FastGPT / MaxKB | ナレッジベース管理と RAG 検索 UI を一体化する | サイドナビ、アップロード、文書一覧、検索の共通スコープ |
 | R2R | API first の文書管理・検索管理 | FastAPI の CRUD / membership / search API と pytest 契約 |
 
-外部ベクトル DB、別 LLM プロバイダ、別フロントエンド基盤は導入しない。
-
-### 2.1 文書所属モデルと構築設定表示の差分
-
-- Dify の `Document` は単一 `dataset_id`、RAGFlow の `Document` は単一 `kb_id` を持つ。
-  PowerRAG は RAGFlow の database / data model を共有するため、いずれも同じ原本を別 KB へ
-  入れる場合は KB ごとに別文書として扱い、文書画面では 1 KB 分の設定だけを表示する。
-- 本プロジェクトは文書と KB を多対多にし、同じ設定の KB は artifact を共有し、設定差分だけを
-  別 materialization にする。このため文書詳細では、KB ごとの有効な構築設定を比較し、同一設定を
-  1 グループへまとめて `適用予定 / 構築中 / 配信中 / 更新が必要 / エラー` を表示する。
-- 表示するのは現在の有効設定であり、`配信中` のときだけ適用済みとみなす。設定変更後に対応する
-  artifact が無い場合は `更新が必要` とし、現在設定を誤って適用済みとは表示しない。
+外部ベクトル DB と別のフロントエンド基盤は導入しない。
 
 ## 3. 用語
 
@@ -71,101 +45,42 @@ updated: 2026-11-19
 
 ## 4. 機能範囲
 
-### Phase 1 で必須
+扱うこと:
 
 - ナレッジベースの作成、一覧、詳細、更新、アーカイブ。
-- 文書アップロード時のナレッジベース指定。
-- 既存文書のナレッジベース追加・削除。
-- 文書一覧のナレッジベース絞り込み。
-- RAG 検索のナレッジベース絞り込み。
-- tenant / access scope とナレッジベース scope の AND 条件適用。
-- backend pytest と frontend API/Vitest/Playwright の追加。
+- 文書アップロード時のナレッジベース指定、既存文書のナレッジベースへの追加・外す。
+- 文書一覧のナレッジベース絞り込み、検索・評価の範囲の指定。
+- tenant / access scope とナレッジベース scope の AND 条件の適用。
+- KB ごとの項目抽出の定義（§8.4.1a）と、KB の Wiki の案内（[wiki-navigation.md](./wiki-navigation.md)）。
 
-### Phase 1 では扱わない
+持たないもの:
 
-- ナレッジベースごとの別 embedding モデル設定。
-- ナレッジベースごとの外部 vector store。
-- 人手承認ゲート付きの取込ワークフロー。
-- ACL / RBAC の完全なユーザー管理 UI。
-- GraphRAG 専用のグラフ管理 UI。
-
-これらは将来拡張として扱う。
+- ナレッジベースごとの取込・検索の設定（文書のレシピと検索・回答プロファイルが持つ。#301・#302）。
+- ナレッジベースごとの別の embedding モデルと外部の vector store。
 
 ## 5. データモデル
 
 ### 5.1 基本方針
 
-- `rag_documents` は引き続き文書原本・抽出結果・状態の正本。
-- `rag_chunks` は文書ごとに一度だけ作成する。ナレッジベースごとに chunk を複製しない。
+- `rag_documents` は文書原本・状態の正本。
+- chunk はナレッジベースごとに複製しない（文書のレシピごとの chunk_set を、所属するすべてのナレッジベースが共有する）。所属を変えても再 embedding しない。
 - `rag_document_knowledge_bases` で文書所属を表す。
-- retrieval は `rag_chunks -> rag_documents -> rag_document_knowledge_bases -> rag_knowledge_bases` を join して絞り込む。
+- 検索は、文書の所属と KB の状態（`ACTIVE`）で範囲を絞る（§6.5）。
 - `tenant_id_hash` をナレッジベースと membership にも持たせ、tenant predicate を軽くする。
 
-### 5.2 Oracle DDL 案
+### 5.2 表
 
-```sql
-CREATE TABLE rag_knowledge_bases (
-    knowledge_base_id      VARCHAR2(64) PRIMARY KEY,
-    tenant_id_hash         CHAR(64),
-    name                   VARCHAR2(256) NOT NULL,
-    description            VARCHAR2(2000),
-    status                 VARCHAR2(32) DEFAULT 'ACTIVE' NOT NULL,
-    default_search_mode    VARCHAR2(16) DEFAULT 'hybrid' NOT NULL,
-    retrieval_config       JSON,
-    created_at             TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    updated_at             TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    archived_at            TIMESTAMP WITH TIME ZONE,
-    CONSTRAINT rag_knowledge_bases_status_ck
-        CHECK (status IN ('ACTIVE', 'ARCHIVED')),
-    CONSTRAINT rag_knowledge_bases_mode_ck
-        CHECK (default_search_mode IN ('hybrid', 'vector', 'keyword'))
-);
+DDL の正本は `rag/artifacts/oracle-schema.sql` の `-- section: knowledge_bases`（`app.clients.oracle` の `oracle_knowledge_base_schema_sql()`）。
 
-CREATE UNIQUE INDEX rag_knowledge_bases_tenant_name_uidx
-    ON rag_knowledge_bases (
-        NVL(tenant_id_hash, '__GLOBAL__'),
-        LOWER(name)
-    );
+| 表 | 主な列 |
+|---|---|
+| `rag_knowledge_bases` | `knowledge_base_id`・`tenant_id_hash`・`name`（tenant の中で大文字小文字を区別せず一意）・`description`・`status`（`ACTIVE` / `ARCHIVED`）・`extraction_fields`（項目抽出の定義。§8.4.1a）・`wiki_build_actor_uuid`（Wiki の構築を始めた利用者）・`created_at`・`updated_at`・`archived_at`。`retrieval_config`（JSON。Wiki の構築の指定 `wiki_build_enabled` を持つ。§6.1）。`default_search_mode` は保存値を返すだけで、検索には使わない |
+| `rag_document_knowledge_bases` | `knowledge_base_id`・`document_id`（2 つで主キー）・`tenant_id_hash`・`assigned_at`・`assigned_by_user_id_hash`。索引は `(document_id, knowledge_base_id)` と `(tenant_id_hash, knowledge_base_id, assigned_at DESC)` |
+| `rag_role_knowledge_bases` | ロールが使えるナレッジベース（対象範囲。§7.1） |
 
-CREATE INDEX rag_knowledge_bases_tenant_status_idx
-    ON rag_knowledge_bases (tenant_id_hash, status, updated_at DESC);
+### 5.3 監査の列
 
-CREATE TABLE rag_document_knowledge_bases (
-    knowledge_base_id       VARCHAR2(64) NOT NULL,
-    document_id             VARCHAR2(64) NOT NULL,
-    tenant_id_hash          CHAR(64),
-    assigned_at             TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    assigned_by_user_id_hash CHAR(64),
-    PRIMARY KEY (knowledge_base_id, document_id),
-    CONSTRAINT rag_doc_kb_kb_fk
-        FOREIGN KEY (knowledge_base_id)
-        REFERENCES rag_knowledge_bases (knowledge_base_id)
-        ON DELETE CASCADE,
-    CONSTRAINT rag_doc_kb_document_fk
-        FOREIGN KEY (document_id)
-        REFERENCES rag_documents (document_id)
-        ON DELETE CASCADE
-);
-
-CREATE INDEX rag_doc_kb_document_idx
-    ON rag_document_knowledge_bases (document_id, knowledge_base_id);
-
-CREATE INDEX rag_doc_kb_tenant_kb_idx
-    ON rag_document_knowledge_bases (tenant_id_hash, knowledge_base_id, assigned_at DESC);
-```
-
-### 5.3 既存 schema への追加
-
-`rag_documents` には必須の新規列を追加しない。既存 API と移行の互換性を保つため、所属は関連表だけで表現する。
-
-`rag_search_audit` には `knowledge_base_ids JSON` を追加する。監査ログに名前・説明は保存しない。
-
-```sql
-ALTER TABLE rag_search_audit ADD knowledge_base_ids JSON;
-```
-
-`rag_ingestion_audit` は文書単位の監査のまま維持する。必要であれば低機密の `knowledge_base_count NUMBER(10)` を追加するが、
-Phase 1 では必須にしない。
+`rag_documents` にナレッジベースの列は持たない（所属は関連表だけで表す）。`rag_search_audit` は `knowledge_base_ids`（JSON）を持ち、監査ログに名前・説明は保存しない（§7.3）。`rag_ingestion_audit` は文書単位の監査で、ナレッジベースの列を持たない。
 
 ### 5.4 DEFAULT ナレッジベース
 
@@ -179,17 +94,7 @@ migration `20260930_001_default_descriptions` も説明が空の DEFAULT に同�
 理由:
 
 - ナレッジベース未所属の文書が検索対象に混ざる状態を避ける。
-- 既存 UI のアップロード体験を壊さず段階移行できる。
 - CI / local 開発では tenant header がなくても `__GLOBAL__` 相当の `DEFAULT` 所属で動作する。
-
-### 5.5 既存データ移行
-
-初期移行では次のどちらかを選べるようにする。
-
-1. 安全移行: 全既存文書を `DEFAULT` に所属させる。
-2. カテゴリ移行: `category_name` がある文書は category ごとに同名ナレッジベースを作成し、未分類だけ `DEFAULT` へ入れる。
-
-本番移行では安全移行を既定とし、カテゴリ移行は staging で件数・名称衝突を確認してから実行する。
 
 ## 6. Backend API
 
@@ -200,40 +105,31 @@ migration `20260930_001_default_descriptions` も説明が空の DEFAULT に同�
 | `GET` | `/api/knowledge-bases?status=ACTIVE&q=&limit=50&offset=0&ids=` | 一覧。文書数・索引済み数・エラー数も返す。`ids`（繰り返し、最大 200）を渡すとその ID の KB だけを返す（status を省くとアーカイブ済みも返す。#302）。 |
 | `POST` | `/api/knowledge-bases` | 作成。 |
 | `GET` | `/api/knowledge-bases/{knowledge_base_id}` | 詳細。 |
-| `PATCH` | `/api/knowledge-bases/{knowledge_base_id}` | 名前、説明、既定検索モードを更新。 |
+| `PATCH` | `/api/knowledge-bases/{knowledge_base_id}` | 名前、説明を更新。 |
 | `POST` | `/api/knowledge-bases/{knowledge_base_id}/archive` | アーカイブ。文書と chunk は削除しない。 |
 
 - 名前は tenant 内で一意（大文字小文字を区別せず、アーカイブ済みを含む）。作成・改名で重複すると 409 と理由を返す（#282）。
 - 変更系（`PATCH` / `archive` / 文書の追加・外す）の応答は、文書数・索引済み数などの集計列を取り直した詳細を返す（#282）。
 - アーカイブ済みの KB でも所属文書の一覧（`GET /api/documents?knowledge_base_id=`）は所属を返す。検索対象から外すのは検索の SQL だけ（#282）。
 - アーカイブ済みの KB は変更しない。`PATCH`・文書の追加（`POST .../documents`）・外す（`DELETE .../documents/{document_id}`）・項目抽出の定義の保存は 409 を返す（画面の読み取り専用と同じ。#961）。
-- **API の互換の変更（#302）**：`POST` / `PATCH` の `adapter_config` は受け付けない。指定すると（`null` や `{}` でも）422
-  「adapter_config は指定できません。…」を返し、何も保存しない。以前は `retrieval_config` カラムへ正規化して保存していたが、
-  3 層モデルでは取込・検索のどちらでも使わない（`rag/docs/agents/settings-responsibility.md`「KB の legacy adapter/query config は読み取りのみ許容」）。
-  応答の `adapter_config`（保存値の読み取り互換）はこれまでどおり返す（表示専用の `effective_adapter_config` はパイプライン図とともに削除した。#2113）。
-  旧クライアントは `adapter_config` を送らないように直す（名前・説明・既定検索モードは従来どおり更新できる）。
-  なお free-form の `retrieval_config` の書き込みは互換のため残している（未整理。読み取り互換の保存値と同じカラム）。
+- `POST` / `PATCH` の `adapter_config` は受け付けない（#302）。指定すると（`null` や `{}` でも）422「adapter_config は指定できません。…」を返し、何も保存しない。KB は取込・検索の設定を持たない（[agents/settings-responsibility.md](./agents/settings-responsibility.md)）。応答の `adapter_config` と `default_search_mode` は保存値を読み取り用に返すだけで、取込・検索のどちらでも使わない（`default_search_mode` は書き込みも受けるが、動作は変わらない）。
+- `retrieval_config` は KB の Wiki の構築の指定（`wiki_build_enabled`。`app/rag/wiki_models.py` の `WIKI_BUILD_KEY`）を持つ JSON。Wiki の指定は `PUT /api/knowledge-bases/{knowledge_base_id}/wiki` で変える（構築を指定した利用者も記録する）。`POST` / `PATCH` の `retrieval_config` は JSON の全体を置き換えるので、Wiki の指定を保つには送らない（画面は更新で送らない）。
 
 作成 payload:
 
 ```json
 {
   "name": "社内規程",
-  "description": "就業規則、情報セキュリティ規程、申請手順を含む",
-  "default_search_mode": "hybrid"
+  "description": "就業規則、情報セキュリティ規程、申請手順を含む"
 }
 ```
 
 KB が持つのは所属（スコープ）と名前・説明だけとする。文書の処理（文書解析・文書分割など）は文書のレシピ、
-検索方法（回答の検索と生成）と安全チェックは検索・回答プロファイルの検索・回答設定で扱い、品質評価はグローバル設定だけで扱う(#301。根拠確認・回答スタイルは #595 で削除した)。
-旧 `retrieval_config` / `adapter_config`（`ingestion` / `query`）の保存値は後方互換の読み取り対象に留め、runtime では使わない。
+検索方法（回答の検索と生成）と安全チェックは検索・回答プロファイルの検索・回答設定で扱い、品質評価はグローバル設定だけで扱う(#301)。
 
 > 形式別の既定（`/settings/file-type-defaults`。#4732）は全体の設定で、解決の順は文書のレシピ > 形式別の既定 > 全体の既定。KB には取り込みの設定を持たせない。
->
-> 3 層モデル（`rag/AGENTS.md`「RAG 設定責務」）以降、文書レシピの既定は global から解決し、KB の
-> `adapter_config.ingestion` も取込では使わない（保存値の読み取り互換だけ）。
 
-一覧はKBを絞り込み・並べ替え・ページングしてから、そのページの文書数を集計する。`searchable_chunk_count` は一覧では未集計の `null` を返し、0件とみなさない。正確な検索対象Chunk数は詳細APIで取得する。公開フィールドは保持するが、一覧の値を数値と仮定した外部クライアントは `null` に対応する必要がある。
+一覧はKBを絞り込み・並べ替え・ページングしてから、そのページの文書数を集計する。`searchable_chunk_count` は一覧では未集計の `null` を返し、0件とみなさない。正確な検索対象Chunk数は詳細APIで取得する。一覧の値を数値と仮定した外部クライアントは `null` に対応する必要がある。
 
 `GET /api/knowledge-bases/count` は一覧と同じ閲覧範囲・`status`/`q`/`ids`条件で総数だけを返す（`data` は整数）。文書・Chunkの統計は集計しない。
 
@@ -292,7 +188,7 @@ KB が持つのは所属（スコープ）と名前・説明だけとする。�
 
 ### 6.3 アップロード API
 
-`POST /api/documents/upload` は multipart form に `knowledge_base_ids` を追加する。
+`POST /api/documents/upload` は multipart form の `knowledge_base_ids`（繰り返し）で登録先を受ける。
 
 ```text
 file=<UploadFile>
@@ -300,9 +196,9 @@ knowledge_base_ids=kb_1
 knowledge_base_ids=kb_2
 ```
 
-指定がない場合は `DEFAULT` へ所属させる。
+指定がない場合は `DEFAULT` へ所属させる。ただし、利用できるナレッジベースが制限された利用者は指定が必須で、無ければ 400 を返す（`DEFAULT` に入ると自分では見えない文書になるため。#214）。
 
-`UploadResult` には `knowledge_bases` を追加する。
+`UploadResult` は所属先を `knowledge_bases` に返す。
 
 ```json
 {
@@ -320,13 +216,13 @@ knowledge_base_ids=kb_2
 
 ### 6.4 文書一覧 API
 
-`GET /api/documents` は `knowledge_base_id` query を追加する。
+`GET /api/documents` は `knowledge_base_id` の query で、そのナレッジベースに所属する文書に絞る。
 
 ```text
 GET /api/documents?knowledge_base_id=kb_1&status=INDEXED&q=規程&limit=50&offset=0
 ```
 
-`DocumentSummary` には `knowledge_bases` を追加する。既存 `category_name` は互換性のため残す。
+`DocumentSummary`・`DocumentDetail` は所属先を `knowledge_bases` に返す。`category_name`（文書の分類）は別の属性として返す。
 
 ```json
 {
@@ -344,43 +240,26 @@ GET /api/documents?knowledge_base_id=kb_1&status=INDEXED&q=規程&limit=50&offse
 
 ### 6.5 検索 API
 
-`POST /api/search` はナレッジベース scope を明示的に受け取る。
-
-推奨 payload:
+`POST /api/search` はナレッジベースの範囲を `knowledge_base_ids`（最大 200）で受ける。
 
 ```json
 {
   "query": "リモートワーク時の申請手順は？",
   "knowledge_base_ids": ["kb_1"],
   "top_k": 20,
-  "mode": "hybrid",
   "filters": {
     "content_kind": "text"
   }
 }
 ```
 
-互換性のため、Phase 1 では `filters.knowledge_base_id` も単一 ID として受け付ける。ただし新規 UI は
-`knowledge_base_ids` を使う。
+`filters.knowledge_base_id` も受ける（`knowledge_base_ids` と両方を指定するときは同じ値。違えば 422）。
 
-検索・回答プロファイルで検索するときは `search_answer_profile_id` を 1 つ渡す（RAG 検索・チャット・MCP の `rag_search` が使う）。
+検索・回答プロファイルで検索するときは `search_answer_profile_id` を 1 つ渡す（RAG 検索・チャット・MCP の `rag_search` / `rag_chat` が使う）。
 検索・回答プロファイルの参照 KB を検索対象へ展開し、その検索・回答プロファイルの検索・回答設定で回答する。複数の検索・回答プロファイルを受ける
-`search_answer_profile_ids` は #635 で削除し、送ると 422 を返す（読み捨てて検索・回答プロファイルの外を検索しないため）。
+`search_answer_profile_ids` は無く、送ると 422 を返す（読み捨てて検索・回答プロファイルの外を検索しないため。#635）。
 
-retrieval SQL の基本条件:
-
-```sql
-JOIN rag_document_knowledge_bases dkb
-  ON dkb.document_id = d.document_id
-JOIN rag_knowledge_bases kb
-  ON kb.knowledge_base_id = dkb.knowledge_base_id
-WHERE d.status = 'INDEXED'
-  AND kb.status = 'ACTIVE'
-  AND dkb.knowledge_base_id IN (...)
-  AND tenant / access predicates
-```
-
-検索レスポンスの citation には、可能な場合だけ `knowledge_bases` または `knowledge_base_ids` を低機密 metadata として含める。
+検索の対象は、`INDEXED` の文書のうち、指定した `ACTIVE` のナレッジベースに所属する文書（と、自前の索引を持たない重複の文書の正本）の有効な chunk_set で、tenant・利用者の対象範囲の条件と AND で絞る。SQL の条件の形は [rag-architecture.md](./rag-architecture.md) の「1. ドキュメントアップロード」（#2124）。
 監査ログには ID のみ保存し、名前・説明は保存しない。
 
 項目抽出の値による絞り込み（#549）は `filters.extraction_fields` に条件の JSON 配列（文字列）で渡す。
@@ -406,19 +285,7 @@ WHERE d.status = 'INDEXED'
 
 ### 6.6 評価 API
 
-`/api/evaluation/run`（と job の `/api/evaluation/jobs/run`）の case に `knowledge_base_ids` を追加する。
-
-```json
-{
-  "case_id": "remote-work-policy",
-  "query": "リモートワーク時の申請手順は？",
-  "knowledge_base_ids": ["kb_1"],
-  "relevant_document_ids": ["doc_1"],
-  "expected_keywords": ["申請", "承認"]
-}
-```
-
-これにより golden set をナレッジベース単位で管理できる。
+品質評価（`POST /api/evaluation/jobs/run`。同期の `POST /api/evaluation/run` も同じ要求）は、範囲を要求の `knowledge_base_ids`（か `filters.knowledge_base_id`）と `search_answer_profile_id`（比べる相手は `compare_search_answer_profile_id`）で受ける。ケース（`cases[]`）は `id`・`query`・`relevant_document_ids`・`standard_answer` などを持ち、ケースごとの範囲は持たない。評価の指標と基準は [evaluation-observability-guardrails.md](./evaluation-observability-guardrails.md)。
 
 ## 7. 認可・tenant・監査
 
@@ -431,7 +298,7 @@ WHERE d.status = 'INDEXED'
 
 ### 7.2 access scope
 
-既存 scope に加えて、次の header を追加する。
+local（`PLATFORM_AUTH_MODE=local`）だけは、次の header を要求の範囲として使う（production は header を使わず、ログイン中の利用者のロールの対象範囲。#214）。
 
 ```text
 X-RAG-Allowed-Knowledge-Base-Ids: kb_1,kb_2
@@ -447,11 +314,11 @@ X-RAG-Allowed-Knowledge-Base-Ids: kb_1,kb_2
 
 ### 7.3 監査
 
-検索監査へ追加する項目:
+検索の監査に残す項目:
 
-- `knowledge_base_ids`: 検索 scope に使われた ID の配列。
-- `knowledge_base_count`: scope 件数。
+- `rag_search_audit.knowledge_base_ids`: 検索の範囲に使った ID の配列。
 - `filter_keys`: `knowledge_base_ids` または `knowledge_base_id` を含める。
+- 範囲の件数は応答の `diagnostics.knowledge_base_count` に返す。
 
 ログへ出さない項目:
 
@@ -461,58 +328,15 @@ X-RAG-Allowed-Knowledge-Base-Ids: kb_1,kb_2
 - raw tenant id / user id。
 - 例外 message。
 
-## 8. UI / UX 設計
+## 8. UI / UX
 
 ### 8.1 ナビゲーション
 
-サイドナビの「データ取込」セクションに `ナレッジベース` を追加する。
-
-推奨順:
-
-1. ナレッジベース
-2. アップロード
-3. 文書インデックス
-
-理由:
-
-- ユーザーは先に検索対象の箱を作り、その後にアップロードする。
-- アップロード済み文書の管理もナレッジベース詳細から始められる。
-- 既存のサイドナビ構造を保ち、深い階層にしない。
-
-新規 route:
-
-```ts
-knowledgeBases: "/knowledge-bases"
-knowledgeBaseDetail: "/knowledge-bases/:id"
-```
+サイドナビの「ナレッジ構築」に、文書アップロード・文書インデックス・文書の分類・ナレッジベース・検索・回答プロファイルを置く（`frontend/src/components/layout/nav-config.ts`）。route は一覧が `/knowledge-bases`、詳細が `/knowledge-bases/:id`。
 
 ### 8.2 ナレッジベース一覧
 
-目的: 管理者・運用者が検索対象のまとまりと状態を素早く把握する。
-
-表示要素:
-
-- ページヘッダー: `ナレッジベース`
-- 主アクション: `作成`
-- 検索 input: 名前・説明の部分一致。
-- status filter: `すべて / 有効 / アーカイブ済み`
-- 一覧 table:
-  - 名前
-  - 説明
-  - 文書数
-  - 索引済み
-  - エラー
-  - 検索対象チャンク
-  - 更新日時
-  - 操作
-- empty / loading / error state は platform の `docs/ux-contracts/messaging.md` に従う。
-
-UI 方針:
-
-- 業務系コンソールなので、カードを並べるよりも dense な table を主表示にする。
-- 行クリックで詳細へ遷移する。操作ボタンは編集・アーカイブなど明確な command だけにする。
-- 破壊的操作は確認ダイアログを出す。アーカイブは文書削除ではないことを明記する。
-- モバイル幅では主要列だけ表示し、その他は詳細画面へ寄せる。
+`KnowledgeBaseManagementClient`。検索欄（名前・説明の部分一致）、状態の絞り込み（すべて / 有効 / アーカイブ済み）、一覧の表（名前・状態・文書・索引済み・更新日時・操作）、作成のフォームを持つ。行から詳細へ移る。アーカイブは確認ダイアログを出し、文書の削除ではないことを書く。empty / loading / error の表示は platform の `docs/ux-contracts/messaging.md` に従う。
 
 ### 8.3 作成・編集
 
@@ -529,64 +353,19 @@ UI 方針:
 - 変更があるときは離脱ガードで確認する。変更がなければ Esc でも閉じる。
 - 構築設定（`adapter_config`）は API でも受け付けない（§6.1）。
 
-以下は当初の設計案（参考）。
-
-フィールド:
-
-- 名前: required、最大 256 文字。
-- 説明: optional、最大 2000 文字。
-- 既定検索モード: segmented control (`hybrid / vector / keyword`)。
-- 構築設定: 折りたたみ領域。文書解析、文書分割、索引構築、品質 gate を設定。
-- 検索・回答設定は検索・回答プロファイル側で設定し、KB 作成/編集フォームには出さない。
-
-UX 要件:
-
-- label を必ず表示し、placeholder だけにしない。
-- validation error は該当 field の直下に表示する。
-- submit 中は primary button を loading / disabled にする。
-- 成功時は toast、失敗時は form status と toast を使い分ける。
-- Escape / キャンセルで閉じられるが、未保存変更がある場合は確認する。
-
 ### 8.4 ナレッジベース詳細
 
-構成:
+`KnowledgeBaseDetailClient`。tab は持たず、1 ページに次を並べる。アーカイブ済みの KB は読み取り専用（§6.1）。
 
-- breadcrumb: `ナレッジベース / {name}`
-- header:
-  - 名前
-  - status badge
-  - 文書数、索引済み、エラー、検索対象チャンク
-  - actions: `アップロード`, `文書を追加`, `編集`, `アーカイブ`
-- tabs:
-  - `文書`
-  - `概要`
-  - `設定`
-
-`文書` tab:
-
-- 既存の文書一覧 table を再利用する。
-- status filter / search / pagination / bulk selection を維持する。
-- 一括操作:
-  - 取込
-  - 所属解除
-  - 別ナレッジベースへ追加
-- 所属解除は文書削除ではないことを確認ダイアログに明記する。
-
-`概要` tab:
-
-- 最近のアップロード/索引 activity。
-- エラー文書の短いリスト。
-- 検索対象 chunk 数の推移は将来拡張。Phase 1 は静的 metrics でよい。
-
-`設定` tab:
-
-- 名前、説明、既定検索モード、retrieval config。
-- アーカイブ状態の説明。
+- 概要: 名前・説明・状態と文書の数。「編集」でその場の編集になる（§8.3。`KnowledgeBaseEditor`）。
+- 所属文書: 一覧（検索・ページング）と、文書の追加・外す（§6.2。外すのは文書の削除ではない）。
+- 抽出する項目: 項目抽出の定義（§8.4.1a。`KnowledgeBaseExtractionFields`）。
+- Wiki: Wiki の案内の構築と状態、「Wiki の図」（`KnowledgeBaseWiki`・`KnowledgeBaseGraphView`。[wiki-navigation.md](./wiki-navigation.md)）。
 
 ### 8.4.1 KB を選ぶ UI（#302、#578）
 
 KB の選択は、共有 UI の検索できる選択部品（`SearchableMultiSelect` / `SearchableSelectField`。#578）で作る。
-複数選択（検索・回答プロファイルの参照 KB・品質評価・文書詳細の所属先は `KnowledgeBaseScopePicker`、アップロードの登録先）は
+複数選択（検索・回答プロファイルの参照 KB・文書詳細の所属先は `KnowledgeBaseScopePicker`、アップロードの登録先）は
 「検索欄 ＋ 候補の一覧（開いている間だけ）＋ 選択済みの chip」、文書インデックスの絞り込みは単一選択
 （ボタンに選択中の名前を切らずに出し、押すと検索欄と候補の一覧が開く）。
 
@@ -680,37 +459,15 @@ KB をアーカイブしても検索・回答プロファイルの `knowledge_ba
 
 ### 8.5 アップロード画面
 
-アップロード前にナレッジベース選択を表示する。
-
-推奨:
-
-- 初期値は最近使ったナレッジベース、なければ `DEFAULT`。
-- 単一選択を基本にし、詳細オプションで複数選択を許可する。
-- 選択肢には status、文書数、説明を出す。
-- アーカイブ済みナレッジベースは選択不可。
-
-アップロード後の `DocumentWorkspace` には所属ナレッジベースの badge と、同一設定をまとめた
-ナレッジベース別の構築設定グループを表示する。
+`UploadWorkspace` は、登録先のナレッジベースを複数選択で選ぶ（§8.4.1 の部品。アーカイブ済みは候補に出さない）。選ばないときの扱いは §6.3。
 
 ### 8.6 文書インデックス
 
-変更点:
+`FileListClient` は、ナレッジベースの単一選択で一覧を絞り込む（§8.4.1。`GET /api/documents?knowledge_base_id=`）。文書の所属の変更は文書の詳細（`DocumentWorkspace` の `KnowledgeBaseScopePicker`。`PUT /api/documents/{document_id}/knowledge-bases`）で行う。
 
-- filter に `ナレッジベース` select を追加する。
-- table の `カテゴリ` 列は残すが、主列として `ナレッジベース` を追加する。
-- 複数所属は badge で最大 2 件まで表示し、超過分は `+N` とする。
-- 行内操作に `所属を変更` を追加する。
+### 8.7 RAG 検索・チャット
 
-### 8.7 RAG 検索
-
-検索フォームの上部に `検索対象ナレッジベース` を置く。
-
-要件:
-
-- 既定では最近使ったナレッジベースを選択する。
-- 選択なしで全体検索を許可するかは権限に従う。運用 UI では明示的に `すべてのアクセス可能なナレッジベース` と表示する。
-- 検索結果の citation にナレッジベース badge を表示する。
-- 検索 scope は URL query または state に保持し、戻る操作で復元する。
+RAG 検索・チャット・品質評価の画面はナレッジベースを直接は選ばず、検索・回答プロファイルを 1 つ選ぶ（`SearchAnswerProfileSelect`。#635）。その参照 KB が検索の範囲になる。ナレッジベースを直接指定する検索は API・MCP の `rag_search` の `knowledge_base_ids`（§6.5）。
 
 ### 8.8 アクセシビリティとレスポンシブ
 
@@ -725,217 +482,7 @@ UI 実装時の必須確認:
 - loading / empty / error / success state を platform の `docs/ux-contracts/messaging.md` に合わせる。
 - button size / variant / 配置は platform の `docs/design-system/` と `docs/ux-contracts/buttons.md` に合わせる。
 
-## 9. Backend 実装方針
+## 9. 実装の場所
 
-### 9.1 schema
-
-追加予定:
-
-- `backend/app/schemas/knowledge_base.py`
-  - `KnowledgeBaseStatus`
-  - `KnowledgeBaseSummary`
-  - `KnowledgeBaseDetail`
-  - `KnowledgeBaseCreateRequest`
-  - `KnowledgeBaseUpdateRequest`
-  - `KnowledgeBaseDocumentAssignmentRequest`
-  - `KnowledgeBaseRef`
-
-既存 schema 変更:
-
-- `DocumentSummary.knowledge_bases: list[KnowledgeBaseRef]`
-- `DocumentDetail.knowledge_bases: list[KnowledgeBaseRef]`
-- `UploadResult.knowledge_bases: list[KnowledgeBaseRef]`
-- `SearchRequest.knowledge_base_ids: list[str] = []`
-- `SearchDiagnostics.knowledge_base_count: int`
-
-### 9.2 OracleClient
-
-追加予定メソッド:
-
-- `create_knowledge_base(...)`
-- `list_knowledge_bases(...)`
-- `get_knowledge_base(...)`
-- `update_knowledge_base(...)`
-- `archive_knowledge_base(...)`
-- `assign_documents_to_knowledge_base(...)`
-- `remove_document_from_knowledge_base(...)`
-- `replace_document_knowledge_bases(...)`
-- `list_document_knowledge_bases(document_id)`
-
-既存メソッド変更:
-
-- `create_document(..., knowledge_base_ids: list[str] | None = None)`
-- `list_documents(..., knowledge_base_id: str | None = None)`
-- `count_documents(..., knowledge_base_id: str | None = None)`
-- retrieval where builder に `knowledge_base_ids` を追加。
-
-Local store も Oracle adapter と同じ契約で更新し、単体テストが外部 DB なしで通るようにする。
-
-### 9.3 取込 pipeline
-
-取込処理自体は文書単位のまま、抽出と索引を分ける。
-
-- `UPLOADED -> INGESTING -> REVIEW -> INDEXING -> INDEXED` は文書状態。
-- `EXTRACT` job は原本読取/parse/OCR/構造抽出まで、`INDEX` job は保存済み抽出から chunk / embedding / Oracle index / KB binding までを担当する。
-- 同じ文書が複数ナレッジベースに所属しても、同じ取込設定なら chunk / embedding は共有する。
-- ナレッジベース所属変更では再 embedding しない。
-- 検索対象になるかどうかは、文書が `INDEXED`、所属ナレッジベースが `ACTIVE`、配信中 chunk_set binding が存在するかで決まる。
-
-## 10. Frontend 実装方針
-
-実装（`frontend/src/components/knowledge-bases/`）:
-
-- `KnowledgeBaseManagementClient.tsx`: 一覧（検索・状態の絞り込み・ページング）と作成フォーム
-- `KnowledgeBaseDetailClient.tsx`: 詳細（所属文書の追加・解除、アーカイブ、関係情報）
-- `KnowledgeBaseScopePicker.tsx` / `KnowledgeBaseMultiSelect.tsx`: 評価・検索・回答プロファイル・アップロード・文書詳細で使う複数選択と、文書インデックスの絞り込みの選択肢・文言（共有の `SearchableMultiSelect` / `SearchableSelectField`。200 件以下は画面側、超えるとサーバー側の検索。#302 / #578）
-- `KnowledgeBaseStatusPill.tsx`: 状態のバッジ（一覧・詳細で共有）
-- `KnowledgeBaseGraphView.tsx`: 関係情報の読み取り専用の図（高度な診断。取込パイプラインの図は #2113 で削除）
-
-既存変更:
-
-- `APP_ROUTES` に `knowledgeBases` を追加。
-- `NAV_SECTIONS` に `ナレッジベース` を追加。
-- `api.ts` に knowledge base 型と API client を追加。
-- `queries.ts` に TanStack Query hooks を追加。
-- `UploadWorkspace` に `KnowledgeBasePicker` を追加。
-- `FileListClient` に knowledge base filter / column / membership action を追加。
-- `SearchClient` に search scope picker を追加。
-
-i18n key 例:
-
-```ts
-"nav.knowledgeBases": "ナレッジベース"
-"knowledgeBases.title": "ナレッジベース"
-"knowledgeBases.create": "作成"
-"knowledgeBases.edit": "編集"
-"knowledgeBases.archive": "アーカイブ"
-"knowledgeBases.field.name": "名前"
-"knowledgeBases.field.description": "説明"
-"knowledgeBases.empty.title": "ナレッジベースがありません"
-"knowledgeBases.error.load": "ナレッジベースの取得に失敗しました。"
-```
-
-## 11. テスト範囲
-
-### 11.1 Backend pytest
-
-追加・更新するテスト:
-
-- schema validation:
-  - name required / max length。
-  - `default_search_mode` enum。
-  - `knowledge_base_ids` の空値・重複除去。
-- API:
-  - create/list/get/update/archive。
-  - archived KB への document assignment 拒否。
-  - upload with knowledge base。
-  - upload without knowledge base uses default。
-  - list documents by knowledge base。
-  - search by knowledge base。
-- Oracle adapter:
-  - DDL artifact に `rag_knowledge_bases` / `rag_document_knowledge_bases` が含まれる。
-  - membership insert/delete。
-  - retrieval SQL が membership join と `kb.status = 'ACTIVE'` を含む。
-  - tenant predicate と allowed knowledge base predicate が入る。
-- local store:
-  - multi membership。
-  - search scope filtering。
-  - deleting document removes membership。
-- audit:
-  - search audit に `knowledge_base_ids` が入る。
-  - name / description は audit に出ない。
-
-### 11.2 Frontend Vitest
-
-追加・更新するテスト:
-
-- `api.listKnowledgeBases` query string。
-- `api.createKnowledgeBase` payload。
-- `api.uploadDocument` が `knowledge_base_ids` を FormData に入れる。
-- `api.search` が `knowledge_base_ids` を送る。
-- `KnowledgeBaseBadges` の省略表示。
-- `KnowledgeBasePicker` の empty / loading / selected state。
-
-### 11.3 Playwright
-
-UI/UX 変更なので必須。
-
-主要 e2e:
-
-- ナレッジベース一覧を表示し、作成 dialog で新規作成できる。
-- 名前 validation error が field 直下に出る。
-- ナレッジベース詳細から文書を追加・所属解除できる。
-- アップロード時にナレッジベースを選択でき、アップロード後に badge が表示される。
-- 文書インデックスでナレッジベース filter が効く。
-- RAG 検索で選択したナレッジベース ID が request payload に入る。
-- 375px と desktop 幅で、主要操作に横スクロールや重なりがない。
-- keyboard 操作で作成 dialog を開き、保存/キャンセルできる。
-- loading / empty / error state を確認する。
-
-### 11.4 実行コマンド
-
-実装後に最低限実行する。
-
-```bash
-cd backend && uv run pytest && uv run ruff check . && uv run mypy .
-cd frontend && npm run lint && npm run build && npm run test -- --run
-cd frontend && npm run e2e
-```
-
-Playwright 実行時は dev server を起動し、desktop と mobile viewport の両方を確認する。
-
-## 12. 段階実装計画
-
-### Step 1: Backend foundation
-
-- `knowledge_base.py` schema 追加。
-- Oracle DDL artifact 追加。
-- `OracleClient` に CRUD / membership 追加。
-- request context に `allowed_knowledge_base_ids` を追加。
-- pytest で DB 契約を固定する。
-
-### Step 2: Document and search integration
-
-- upload API に `knowledge_base_ids` 追加。
-- document summary/detail に `knowledge_bases` 追加。
-- document list / count に `knowledge_base_id` filter 追加。
-- search request / retrieval / diagnostics / audit に `knowledge_base_ids` 追加。
-- evaluation case に `knowledge_base_ids` 追加。
-
-### Step 3: Frontend management UI
-
-- route / nav / i18n 追加。
-- ナレッジベース一覧・作成/編集 dialog。
-- ナレッジベース詳細・文書 membership UI。
-- Vitest と Playwright を追加。
-
-### Step 4: Existing flows update
-
-- upload に `KnowledgeBasePicker`。
-- file list に filter / column。
-- search に scope picker。
-- mobile / desktop / keyboard / empty-loading-error state を Playwright で確認。
-
-### Step 5: Migration and ops
-
-- 既存文書の構築 artifact 回填は、`app.rag.variant_backfill_cli` が出す runbook（既定の出力は Markdown）を正とする。
-- `app.rag.variant_backfill_cli` で read-only 検証 SQL と manifest を生成し、staging artifact として保存する。
-- 実データの回填はレビュー済み手順で行い、parser / preprocess 差分が再抽出できない文書は `needs_reingest` として分離する。
-- staging で category migration option を検証する。
-- 監査 table migration と docs/rag-architecture.md / backend README を更新する。
-
-## 13. 受け入れ基準
-
-- ユーザーはナレッジベースを作成し、そこへ文書をアップロードできる。
-- 文書は 1 つ以上のナレッジベースに所属する。
-- 同じ文書を複数ナレッジベースに所属させても chunk / embedding は複製されない。
-- ナレッジベースを選択した検索は、その所属文書の `INDEXED` chunk だけを retrieval 対象にする。
-- tenant / document / category / knowledge base の認可 scope はすべて AND 条件で効く。
-- アーカイブ済みナレッジベースは新規 upload / assignment / search scope に使えない。
-- 監査ログに query 本文、OCR 原文、ナレッジベース名・説明、raw tenant/user id が出ない。
-- UI は日本語 i18n、既存 Button / Messaging spec、Playwright 検証を満たす。
-
-
-項目抽出と章節の要約の派生の要素は、本文と分けて検索用 Chunk にします。親子階層を含むすべての分割方式で同じ扱いです。派生の Chunk に検索で当たると、対応する原文の Chunk を回答の根拠に使います。既存の抽出結果に派生の要素がある文書は Chunk から再処理すると反映します。Docling の番号の復元と、現在の章節規則に基づく要約の生成には抽出からの再処理が必要です。
-
-文書全体の要約（#4793）は、取込の後に 1 文書につき 1 回の LLM で作り、文書の詳細の「文書の要約」に出します。要約の Chunk を 1 つ索引に入れ、「何の文書か」のような文書全体を問う質問の検索に使います。この Chunk に検索で当たると、原文に置き換えずに「文書の要約」の種類の根拠として回答に渡します。失敗しても取込は完了のままで、文書の詳細から作り直せます。全体の設定（文書解析の「解析後の処理」）だけで切り替え、文書レシピ・ナレッジベースでは上書きしません。
+- backend: `app/api/routes/knowledge_bases.py`（CRUD・所属・項目抽出の定義）、`app/api/routes/wiki.py`（KB の Wiki）、`app/api/routes/documents.py`（アップロード・文書の所属）、`app/schemas/knowledge_base.py`、`app/clients/oracle.py`（保存と検索の範囲の条件）。テストは `tests/test_knowledge_bases_api.py` と実 Oracle の `tests/test_knowledge_base_*_oracle*.py`。
+- frontend: `src/components/knowledge-bases/`（一覧・詳細・選択の部品）、候補の取得は `src/lib/queries.ts` の `useKnowledgeBaseChoices`。e2e は `e2e/knowledge-base-*.spec.ts`。

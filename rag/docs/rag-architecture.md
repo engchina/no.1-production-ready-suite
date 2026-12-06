@@ -1,17 +1,17 @@
 ---
 title: "RAG アーキテクチャ"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # RAG アーキテクチャ
 
 このリポジトリは、data ingestion、chunking、indexing、hybrid retrieval、reranking、evaluation、observability、guardrails、deployment best practices をカバーする production-ready RAG reference implementation です。Backend は OCI Enterprise AI / OCI Generative AI / Oracle AI Database を直接使い、local / oci の実行モード切り替えは持ちません。
 
-回答は回答フロー（`app/rag/answer_engine.py`・`packages/rag_engine`。#594）だけが行う。旧 standard の回答エンジン（検索モード・根拠確認・回答スタイル・高度な検索・Agent Memory）は #595 で削除した。Oracle Developer Day 2026 の AIDB RAG / Memory Engineering 手法と回答フローの対応は、下の「[AIDB Memory Engineering の手法と回答フローの対応](#aidb-memory-engineering-の手法と回答フローの対応)」に書く。回答は `依頼 → 安全チェック → 検索範囲の確定 → 質問の理解と質問拡張 → hybrid 検索（RRF）→ Rerank → 根拠の評価と補正検索（CRAG。選んだときだけ）→ small-to-big → 回答の生成と監査 → 回答側の安全チェック` の順に扱い、単純な vector 類似 chunk 投入に戻さない。
+回答は回答フロー（`app/rag/answer_engine.py`・`packages/rag_engine`。#594）だけが行う。Oracle Developer Day 2026 の AIDB RAG / Memory Engineering 手法と回答フローの対応は、下の「[AIDB Memory Engineering の手法と回答フローの対応](#aidb-memory-engineering-の手法と回答フローの対応)」に書く。回答は `依頼 → 入口の安全チェック → 検索範囲の確定（検索・回答プロファイル）→ 検索文の確定 → hybrid 検索（RRF）→ Rerank と切り → 根拠の拡張（拡張の経路だけ）→ 文脈の補完（章節・親・前後）→ 回答の生成と構造の検査 → 回答側の安全チェック` の順に扱い、単純な vector 類似 chunk 投入に戻さない。質問の言い換え・分解と、LLM による根拠の十分性の判定・補正検索はしない（主検索は 1 回。#4749・#5159）。
 
 ## パイプライン
 
@@ -24,35 +24,32 @@ updated: 2026-12-06
    - 書式だけが違う同じ内容の文書（sha が違う）は、既定のレシピの抽出の後に判定する（#5313。`app/rag/extracted_text_duplicate.py`）。索引用の本文から空白を除いた本文の sha256 を `extracted_text_sha256` に記録し、初めて索引を作る取込で、同じナレッジベースに所属する先に登録された正本の文書（重複でも旧版でもない）に同じ値があれば `duplicate_of_document_id` を付け、job を `duplicate_content` の SKIPPED にする（抽出の保存・分割・索引へ進まない）。既に重複の文書・索引のある文書の再処理は判定しない。形式ごとの規則は持たない。
    - 重複の文書は、自前の索引（active な chunk_set）が無い間（初回の取込を重複として省いたとき）だけ、ナレッジベースの範囲の検索で正本の chunk を使う。取込を進めて自前の索引を持つ重複は自分の chunk だけで検索し、正本（別のナレッジベースの同じ内容の文書）を範囲に入れない。旧版の除外は KB に属する重複の側の登録で判定し、旧版として登録した重複からは正本へ届かない（`include_superseded=true` のときは届く。#1381）。検索の SQL の KB の条件は `d.document_id IN (KB に所属する文書 UNION ALL KB に所属する重複の正本)` の形で、KB の文書の集合を 1 回だけ作って vector・全文検索の候補と hash semi join する（#2124。相関の副問い合わせを `OR` で結ぶと、全文検索の索引が返した DB 全体の命中の行ごとに副問い合わせを実行し、KB の大きさではなく DB 全体の命中数に比例して遅くなり、Oracle Text の `SCORE` も一部の行でずれた）。
    - upload レスポンスには `source_profile` を含める。`source_profile` は原本ファイル名、正規化後ファイル名、拡張子、保存 MIME type、拡張子から推定した MIME type、サイズ、SHA-256、重複元、原本 modality、推奨 parser profile、テキスト charset、品質警告を返す。
-   - Dify Knowledge Pipeline / RAGFlow / R2R の「取込前にデータソース品質・処理方針・重複を明示する」ベストプラクティスは、外部 parser や別 storage を追加せず、この `source_profile` と既存の Oracle document metadata に再マップする。
-   - アップロードは原本保存と KB 所属確定だけを行い、取込 job は作らない。後続処理は文書ごとに永続取込 job として明示投入する（取込開始方針の `ingestion_mode` は #306 で廃止。送っても無視する）。
+   - アップロードは原本保存と KB 所属確定だけを行い、取込 job は作らない。後続処理は文書ごとに永続取込 job として明示投入する（取込開始方針の `ingestion_mode` は無い。送っても無視する。#306）。
    - 取込 job の一覧・取得（`GET /api/documents/ingestion-jobs` ほか）は、文書のファイル名を `document_file_name` として返す（#306）。
    - 取込 job の止め方（process isolation の子。`app/rag/ingestion_worker.py` の `run_ingestion_job_subprocess`。#2003）: 親の worker は heartbeat の間隔で job の進捗（`progress_json`。#1999）を読み、進捗を出す段（解析のページ・図・表の説明）の途中で `RAG_INGESTION_JOB_STALL_TIMEOUT_SECONDS`（既定 7200 秒）変わらなければ子を止める。進んでいる job は止めず、全体の上限 `RAG_INGESTION_JOB_SUBPROCESS_TIMEOUT_SECONDS`（既定 86400 秒。1 文書 1,000 図を 1 件 60 秒で順に読む長さ）だけを保険にする。進捗を出さない段（抽出の前のファイル準備、抽出の後の分割・埋め込み・索引）は停滞を判定せず、それぞれの呼び出しの timeout と全体の上限に従う。失敗の文言は停滞と全体の上限を分け、最後に進んだ段・件数と直す設定の名前を出す。
 
-2. OCR・本文抽出と索引
+2. 解析（本文の抽出）と索引
    - API: `POST /api/documents/{document_id}/ingestion-jobs`（文書の既定レシピ）/ `POST /api/documents/{document_id}/recipes/{recipe_id}/ingestion-jobs`（レシピ単位）で取込 job を投入する。確認待ちの工程は `POST /api/documents/{document_id}/recipes/{recipe_id}/approve` で次の工程へ進める。
    - 一括の投入（#2674）: `POST /api/documents/ingestion-jobs/bulk`（`{"document_ids": [...]}`。1 回に最大 10,000 件）は、文書ごとに 受付済み（`accepted`）/ 既に処理中（`already_active`）/ スキップ（`skipped`）/ 受付不可（`rejected`）と理由を判定し、受け付けた文書のレシピ1の job（QUEUED）を永続化してから結果を返す（`app/rag/bulk_ingestion.py`・`app/clients/oracle_bulk_ingestion_store.py`）。一度も取り込んでいない文書は状態の読み込みと job の登録をまとめて行い（IN と `executemany`。500 件ごとの transaction でレシピの行を lock して待機中・実行中の job を確かめ直す）、前回の出力の初期化が要る文書は 1 件の投入と同じ処理を並行数 4 で行う。流量制限（`ingest`）は要求 1 回として数え、高コストの処理の並行数は取込 worker が制御する。同じレシピに待機中・実行中の job があれば作らないため、通信断の後の再送で二重に登録しない。画面の「条件に一致する文書をすべて選ぶ」は `GET /api/documents/ids`（一覧と同じ条件の ID）で対象を読む。
-   - LLM/VLM は **OCI Enterprise AI** のみを使う。OCI Generative AI chat API は使わない。
-   - Object Storage から取得した原本 bytes は、保存済み `file_size_bytes` / `content_sha256` と照合してから OCR へ渡す。
-   - アップロード時の MIME type を VLM payload へ渡し、PDF / 画像 / text の real endpoint 解析条件を維持する。
+   - 解析は parser のサービス（`rag/services/parsers/*`）へ HTTP で委ねる（backend の process の中では解析しない。サービスに届かないときに別の解析へ切り替えない）。解析エンジン（取込・検索・回答設定 > 解析エンジン。文書レシピで上書きできる）は Docling（既定。PDF と画像）・Unstructured・構造化レコード（`structured_records_jsonl`）・XML の木（`xml_tree_json`）・外部の OCR のモデル（`dots_ocr`）。Office・Excel・CSV は前処理（`rag/services/preprocess/*`）で PDF / JSONL にしてから解析する。VLM に文書全体を読ませる解析は持たない（#2042・#270）。図と画像入りの表の説明は、解析の後に既定の Vision モデルで作る（`RAG_VISION_ENABLED`。[rag-engine.md の設定一覧](./rag-engine.md#設定一覧)）。LLM / Vision のモデルは「モデル設定」の接続（既定は OCI Enterprise AI）を使う。
+   - Object Storage から取得した原本 bytes は、保存済み `file_size_bytes` / `content_sha256` と照合してから解析へ渡す。
    - サイズまたは SHA-256 が一致しない場合は `ERROR` にし、409 で拒否する。
-   - VLM 出力は `StructuredExtraction` で Pydantic 検証してから保存する。`raw_text` に加えて `elements`（`title` / `text` / `list` / `table` / `figure` / `header` / `footer` 等）を持ち、page number、bbox、section path、confidence、parser metadata を保存できる。
-   - `elements` が欠落した旧形式の抽出結果は `raw_text` から軽量推定し、`raw_text` が欠落した構造化結果は検索可能 element から本文を合成する。
-   - Docling / Marker / Unstructured / RAGFlow DeepDoc の「ページ・読み順・表・章節を要素として残す」ベストプラクティスは、外部 parser 依存を追加せず OCI Enterprise AI の structured output schema と軽量な raw text element 推定に再実装する。
-   - Enterprise AI gateway の request shape が標準 payload と異なる場合は、`PLATFORM_OCI_ENTERPRISE_AI_VLM_PAYLOAD_TEMPLATE` で JSON object template を設定する。
+   - 解析の結果は `StructuredExtraction` で Pydantic 検証してから保存する。`raw_text` に加えて `elements`（`title` / `text` / `list` / `table` / `figure` / `header` / `footer` 等）を持ち、page number、bbox、section path、confidence、parser metadata を保存できる。
+   - `elements` の無い抽出結果は `raw_text` から要素を推定し、`raw_text` の無い構造化結果は検索可能な element から本文を合成する。
+   - Vision の呼び出しで Enterprise AI gateway の request shape が標準 payload と異なる場合は、`PLATFORM_OCI_ENTERPRISE_AI_VLM_PAYLOAD_TEMPLATE` で JSON object template を設定する。
    - `python -m app.rag.enterprise_ai_probe` で LLM/VLM endpoint の request preview と実 response parsing を Oracle / Object Storage から切り離して確認できる。probe 出力には raw prompt、context、OCR 本文、回答本文を含めず、payload shape と parse summary だけを残す。
-   - `GET /api/documents/{document_id}/recipes/{recipe_id}/extraction-export?format=json|markdown|html|chunks` で、レシピの保存済み `StructuredExtraction` を JSON / Markdown / escaped HTML / 非 embedding chunk view として監査できる。文書の詳細の「抽出エクスポート」タブで Markdown / HTML / JSON をダウンロード・コピーでき、chunk の JSON は「Chunk / Citation」タブからダウンロードできる（`download=true` で添付として返す。内容の確認は「本文テキスト」「構造化要素」「Chunk / Citation」タブが担う。#561）。HTML は `tables[].cells` を safe `<table>` として再構成し、row / col / bbox lineage を保持する。Marker / Docling 的な多形式出力はここで本プロジェクト schema へ再マップし、再解析や外部 LLM / vector DB 呼び出しは行わない。
-   - `UPLOADED` / `ERROR` を取込対象にし、`INGESTING` は二重実行防止で 409 にする。
-   - `INDEXED` は force なしなら既存結果を返す。`force=true` は `INDEXED` の再取込に使える。
-   - **方針(2 段階処理): parse → 人がプレビュー確認 → index。** parse/抽出の完了後はいったん `REVIEW`(プレビュー確認待ち)で停止し、`DocumentPreviewWorkspace` で抽出結果を人手で確認・承認(必要なら帳票項目を修正)してから後段の chunk/embed/index を実行する。抽出 artifact は再利用し、`INDEX` job は再 OCR せず保存済み `StructuredExtraction` から chunk / embedding / Oracle index を作る。
-   - `INDEXED` は chunk、embedding、Oracle 保存、chunk_set、KB binding、extraction artifact が揃った文書だけに付与する。KB binding まで公開できない場合は `ERROR` とし、RAG 検索対象にしない。
+   - `GET /api/documents/{document_id}/recipes/{recipe_id}/extraction-export?format=json|markdown|html|chunks` で、レシピの保存済み `StructuredExtraction` を JSON / Markdown / escaped HTML / 非 embedding chunk view として監査できる。文書の詳細の「抽出エクスポート」タブで Markdown / HTML / JSON をダウンロード・コピーでき、chunk の JSON は「Chunk / Citation」タブからダウンロードできる（`download=true` で添付として返す。内容の確認は「本文テキスト」「構造化要素」「Chunk / Citation」タブが担う。#561）。HTML は `tables[].cells` を safe `<table>` として再構成し、row / col / bbox lineage を保持する。保存済みの抽出結果から作り、再解析や外部の LLM / vector DB の呼び出しは行わない。
+   - 実行中の文書（`PREPROCESSING` / `INGESTING` / `CHUNKING` / `INDEXING`）と、同じレシピに待機中・実行中の job がある文書への投入は 409 にする。
+   - `INDEXED` の文書は、`force` なしなら job を `already_indexed` の SKIPPED にする。`force=true` は `INDEXED` の再取込に使える。再取込の間、検索に出している版（chunk・索引・抽出結果）は新しい版へ切り替わるまで残す（#4115）。
+   - **工程と止める場所**: 取込は 前処理（PREPROCESS）→ 解析（EXTRACT）→ 分割（CHUNK）→ 索引（INDEX）の工程で進む。既定では工程の間で止めずに続ける（`RAG_AUTO_PARSE_AFTER_PREPROCESS_ENABLED`・`RAG_AUTO_CHUNK_AFTER_EXTRACT_ENABLED`・`RAG_AUTO_INDEX_AFTER_CHUNK_ENABLED`。既定はすべて true）。false にした工程の後は `PREPROCESSED` / `REVIEW`（解析の結果の確認待ち）/ `CHUNKED` で止まり、文書の詳細で結果を確かめてから approve の API で次の工程へ進める。後の工程は保存済みの `StructuredExtraction` を使い、解析し直さない。
+   - `INDEXED` は chunk、embedding、Oracle 保存、chunk_set、extraction artifact が揃った文書だけに付与する。検索の対象は `INDEXED` の文書の有効な chunk_set だけで、ナレッジベースの範囲は文書の所属（`rag_document_knowledge_bases`）で決める。
 
 3. チャンク分割
-   - 実装: `backend/app/rag/chunking.py`
-   - 取込では `chunk_extraction()` を使い、`StructuredExtraction.elements` を優先して `structure_v1` chunk を作る。`chunk_text()` は旧 raw text fallback と単体テスト用に残す。
-   - Unstructured の `by_title` 風に章節境界を跨がず、RAGFlow / DeepDoc 風に表は他の本文と混ぜず独立 chunk にする。図・画像説明と図注は `content_kind=figure` として同一 chunk にまとめ、リストは連続性を保ち、通常本文だけ同一章節内で overlap を使う。
+   - 実装: `packages/rag_pipeline_core`（`chunking.py`。backend は `app/rag/chunking.py` で読み込む）・`backend/app/rag/chunking_strategy.py`・`backend/app/rag/chunking_small_to_big.py`
+   - 文書分割の方式は 7 つ（`chunk_extraction_with_strategy`）: 親子階層（`small_to_big`。既定。[rag-engine.md](./rag-engine.md)）・構造認識（`structure_aware`）・再帰的な文字分割（`recursive_character`）・Markdown の見出し（`markdown_heading`）・ページ単位（`page_level`）・固定長（`fixed_size`）・区切り文字（`fixed_delimiter`）。全体の既定は `RAG_CHUNKING_STRATEGY`、文書レシピで上書きできる。以下の項目は構造認識の分割（`chunk_extraction()`。`StructuredExtraction.elements` から `structure_v1` の chunk を作る）の規則。`chunk_text()` は要素の無い本文の分割と単体テストに使う。
+   - 章節の境界を跨がず、表は他の本文と混ぜず独立の chunk にする。図・画像説明と図注は `content_kind=figure` として同一 chunk にまとめ、リストは連続性を保ち、通常本文だけ同一章節内で overlap を使う。
    - `header` / `footer` は繰り返しノイズとして主索引から除外する。表が長すぎる場合は行境界優先で分割する。
-   - `RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP` で制御する。重複 chunk でも元章節・ページ・要素 metadata は維持する。
+   - `RAG_CHUNK_SIZE`（既定 800）/ `RAG_CHUNK_OVERLAP`（既定 120）で制御する。重複 chunk でも元章節・ページ・要素 metadata は維持する。
    - chunk metadata には `chunk_profile`、`chunk_group_id`、`chunk_group_kind`、`chunk_part_index`、`chunk_part_count`、`section_title`、`section_path`、`section_level`、`content_kind`、`page_start`、`page_end`、`element_kinds`、`element_ids`、`text_sha256`、`text_chars` を保存し、複雑文書 RAG で必要になる引用トレーサビリティと parent/child lineage を軽量に実現する。
    - `RAG_CHUNK_OVERLAP >= RAG_CHUNK_SIZE` は設定検証で拒否する。
    - 大きな文書でも chunk 総数では拒否せず、生成された全 chunk を embedding / indexing 対象にする。
@@ -65,21 +62,21 @@ updated: 2026-12-06
 
 5. 索引
    - 実装: `backend/app/clients/oracle.py`
-   - 本番は Oracle AI Vector Search。ベクトル列は `VECTOR(1536, FLOAT32)`。
-   - スキーマ成果物は HNSW 索引(`COSINE`、目標精度 `95`、neighbors `32`、efconstruction `500`)を作成する。
+   - 本番は Oracle AI Vector Search。ベクトル列は細い別表 `rag_chunk_embeddings` の `VECTOR(1536, FLOAT32)`（#5241）。
+   - スキーマ成果物（`rag/artifacts/oracle-schema.sql`）は、既定の検索精度（`accurate`）の HNSW 索引(`COSINE`、目標精度 `98`、neighbors `48`、efconstruction `800`。#1990)を作成する。
    - ベクトル検索は `FETCH APPROX ... WITH TARGET ACCURACY` を使い、問い合わせ側の精度は `RAG_ORACLE_VECTOR_TARGET_ACCURACY` で調整する。
-   - 検索精度は **Vector Index アダプター(`rag_vector_index_profile`)** で手動選択する。`app/rag/vector_index_adapter.py` が profile を解決し、`balanced`(`RAG_ORACLE_VECTOR_TARGET_ACCURACY` をそのまま使用)/ `accurate`(98、既定。#272)/ `fast`(85)で検索時 target accuracy を runtime 即時に切り替える([oracle.py](../backend/app/clients/oracle.py) の vector fetch clause へ反映)。推奨 HNSW ビルドパラメータ(neighbors/efconstruction/distance)は `GET/PATCH /api/settings/vector-index` と専用設定画面に参考表示し、適用には索引再作成(`requires_reprovision`)が必要。版管理された schema DDL artifact は自動変更しない。profile は `SearchDiagnostics.config_fingerprint` に反映する（`SearchDiagnostics.vector_index_profile` は #595 で削除した）。
+   - 検索精度は **Vector Index アダプター(`rag_vector_index_profile`)** で手動選択する。`app/rag/vector_index_adapter.py` が profile を解決し、`balanced`(`RAG_ORACLE_VECTOR_TARGET_ACCURACY` をそのまま使用)/ `accurate`(98、既定。#272)/ `fast`(85)で検索時 target accuracy を runtime 即時に切り替える([oracle.py](../backend/app/clients/oracle.py) の vector fetch clause へ反映)。推奨 HNSW ビルドパラメータ(neighbors/efconstruction/distance)は `GET/PATCH /api/settings/vector-index` と専用設定画面に参考表示し、適用には索引再作成(`requires_reprovision`)が必要。版管理された schema DDL artifact は自動変更しない。profile は `SearchDiagnostics.config_fingerprint` に反映する。
    - python-oracledb の共有 pool を遅延初期化し、document/chunk の永続化、集計、状態更新を Oracle table に対して実行する。
    - chunk 保存と vector search の入口でも embedding 幅を再検証する。
    - 検索対象の chunk は `INDEXED` の文書に限定する。
    - `OracleClient.count_document_chunks()` で document 単位の索引済み chunk 数を確認できる。
-   - 文書が `INGESTING` / `ERROR` へ移る場合は、その文書の既存 chunk/index 行と古い抽出結果を削除して古い根拠や OCR 結果を残さない。
+   - 検索に出している版の無い文書を解析からやり直すときは、その文書の既存の chunk / 索引の行と古い抽出結果を先に消し、古い根拠を残さない。
    - 外部ベクトル DB は使わない。
 
 6. ハイブリッド検索
-   - API: `POST /api/search`（回答）。検索は回答フローの中で行う（`AnswerEngine._search`）。回答の経路は 2 つ（`app/rag/pipeline.py` の `AnswerFlow`。#5332）: **基本**（画面の RAG 検索 `POST /api/search`・`/stream`・検索だけ `retrieval_only`）は ⑤ 検索 → 融合（RRF）→ rerank ＋ ⑥ 親・前後の読取 → ⑧ 回答で、登録済みQ&A・業務ガイドの照合・⑦ 根拠の拡張（参照の展開・目次からの章節の選択・実体・関係情報・章節の拡張・検索上限の要求別補完・業務ガイドの手順ごとの検索）をしない。**拡張**（RAG チャット・業務ガイドの下書きの試答・MCP の `rag_chat`）はそれらを含む（MCP の `rag_search` は基本。#5352）。品質評価は回答の方法（`answer_mode`。#5340）で選び、チャット（既定）は拡張、RAG 検索は基本の経路で答える（`app/rag/evaluation.py` の `evaluation_answer_route`。RAG 検索で往復のケースは最初の質問と返答をつないだ 1 問にする）。⑤⑥ と ⑧ は両方の経路で同じ関数（`build_adb_hybrid_answer_context`・`_answer_from_evidence`）、⑦ は `_expand_evidence`（rag_engine）と `AnswerEngine._search_expansions`（backend）で、拡張の経路だけが呼ぶ。経路は入口が選び、入口の解決（`_resolve_query_context(flow=)`）と `RagPipeline(flow=)` に同じ値を渡す。`generate_answer=false` は同じ経路の回答と同じ流れ・工程・LLM の呼び出しで根拠を集め、回答の生成の手前で止める（RAG 検索の画面の既定。画面の「LLM で回答を生成する」をオンにすると `true`。#649・#3506）。処理の経過の全体は「質問の理解から根拠の検索まで」（段 `evidence`）、根拠を集める工程は「根拠の検索」（回答を作るときは「根拠の検索と回答の作成」）。MCP の回答のツールは、`rag_search` が基本、`rag_chat` が拡張の経路で答える（#5352。根拠だけを返す `rag_retrieve_evidence`・業務ガイドの照会 `rag_lookup_guides` は削除した）。
+   - API: `POST /api/search`（回答）。検索は回答フローの中で行う（`AnswerEngine._search`）。回答の経路は 2 つ（`app/rag/pipeline.py` の `AnswerFlow`。#5332）: **基本**（画面の RAG 検索 `POST /api/search`・`/stream`・検索だけ `retrieval_only`）は ⑤ 検索 → 融合（RRF）→ rerank ＋ ⑥ 親・前後の読取 → ⑧ 回答で、登録済みQ&A・業務ガイドの照合・⑦ 根拠の拡張（参照の展開・目次からの章節の選択・実体・関係情報・章節の拡張・検索上限の要求別補完・業務ガイドの手順ごとの検索）をしない。**拡張**（RAG チャット・業務ガイドの下書きの試答・MCP の `rag_chat`）はそれらを含む（MCP の `rag_search` は基本。#5352）。品質評価は回答の方法（`answer_mode`。#5340）で選び、チャット（既定）は拡張、RAG 検索は基本の経路で答える（`app/rag/evaluation.py` の `evaluation_answer_route`。RAG 検索で往復のケースは最初の質問と返答をつないだ 1 問にする）。⑤⑥ と ⑧ は両方の経路で同じ関数（`build_adb_hybrid_answer_context`・`_answer_from_evidence`）、⑦ は `_expand_evidence`（rag_engine）と `AnswerEngine._search_expansions`（backend）で、拡張の経路だけが呼ぶ。経路は入口が選び、入口の解決（`_resolve_query_context(flow=)`）と `RagPipeline(flow=)` に同じ値を渡す。`generate_answer=false` は同じ経路の回答と同じ流れ・工程・LLM の呼び出しで根拠を集め、回答の生成の手前で止める（RAG 検索の画面の既定。画面の「LLM で回答を生成する」をオンにすると `true`。#649・#3506）。処理の経過の全体は「質問の理解から根拠の検索まで」（段 `evidence`）、根拠を集める工程は「根拠の検索」（回答を作るときは「根拠の検索と回答の作成」）。MCP の回答のツールは、`rag_search` が基本、`rag_chat` が拡張の経路で答える（#5352）。
    - Oracle AI Vector Search と Oracle Text（keyword）を Reciprocal Rank Fusion で統合する（`OracleClient.hybrid_search`）。RRF 定数は `RAG_RRF_K` で調整する。主検索は 1 回で、vector は原質問、全文は原質問に語を足した文（用語・同義語・業務ガイド・確認で選んだ条件。足した語が無ければ原質問）で検索する（#5159）。
-   - `SearchRequest` の `mode`・`strategy`・`rerank_top_n`・`generation_profile` は #595 で削除した。旧クライアントが送っても 422 にせず読み捨てる。
+   - `SearchRequest` に検索モード・検索戦略の項目は無い（`mode`・`strategy`・`rerank_top_n`・`generation_profile` は送っても 422 にせず読み捨てる。#595）。
    - `filters` は `document_id`、`file_name`、`category_name`、`status` に加え、chunk metadata の `content_kind`、`section_title`、`section_path`、`source_acl`、`document_version` に対応し、retrieval 前に適用する。
    - `content_kind` は `text` / `list` / `table` / `figure` の完全一致、`section_title` / `section_path` は部分一致で使い、複雑文書の章節、表、図・画像説明だけに検索候補を絞れるようにする。RAG 検索の画面からは #649 で入力欄を外した（API の条件としては残す）。
    - 抽出項目の値の条件（`filters.extraction_fields`。#549）は、利用者が画面・API・MCP で明示したものだけを使う（質問から LLM で読み取らない。#4799）。
@@ -92,35 +89,34 @@ updated: 2026-12-06
 
 7. 構造化・関係検索境界
    - RAG repo では SQL 生成 endpoint を公開しない。SQL 専用の自然言語問い合わせは 同じ monorepo の `nl2sql/` の責務とする。
-   - 集計・関係・横断要約のような query も、回答フローの hybrid retrieval の範囲で扱う（GraphRAG-lite を回答の検索で使う経路は #595 で削除した。構築と KB のグラフ表示は残す）。
-   - GraphRAG/navigation/metadata layer が未 materialize の場合は diagnostics と KB 詳細で `planned_only` / `needs_reingest` を表示し、構築済みと見せない。
+   - 集計・関係・横断要約のような質問も、回答フローの hybrid retrieval の範囲で扱う（グラフを回答の検索に使う経路は無い。KB の図は Wiki の案内から作る「Wiki の図」。#5502・#5511）。
+   - 追加の層（実体・別名索引など）がまだ作られていない chunk_set は、状態を `planned_only`（作る設定だが未構築）/ `needs_reingest`（取込み直しが要る）で表し、構築済みと見せない。
 
 8. リランク
    - 本番は OCI Generative AI Cohere Rerank v4 fast。回答フローは融合した検索候補を rerank で並べ替える（`RAG_RERANK_ENABLED`。既定は有効）。
    - OCI rerank の返却 index は候補範囲内・重複なし、返却件数は `top_n` 以内、score は finite number であることを検証し、不正な rerank 結果は fail fast する。
-   - rerank の入力の文は文書の名前・章節の見出し・当たった chunk の原文だけ。rerank の後は「rerank の点数の順 → 関連度の下限（`RAG_RERANK_MIN_RELEVANCE_SCORE`。下限以上が 0 件なら `RAG_RERANK_MIN_RELEVANCE_FALLBACK_RATIO` を掛けて 1 回だけ下げ、それでも 0 件なら根拠なし。#5443）→ 文書ごとの上限（`RAG_MAX_ANCHORS_PER_DOCUMENT`。既定 0 = 上限なし。#5443）→ 起点数 `top_k` で 1 回だけ切る → 検索拡張の根拠を合わせる → 補いの検索（語数上限の要求別の補完・業務ガイドの手順）の根拠を同じ規則で合わせる → 文脈を補う」の順で、以後は足すだけ。補いの検索も検索ごとに rerank・下限の後に主の検索の根拠にある候補を除いて（#5175）、`top_k`（要求別は `RAG_REQUEST_COVERAGE_MAX_CHUNKS` を要求の数で割った件数、手順は `RAG_GUIDE_STEP_CHUNKS_PER_STEP`）で切り、主の検索の根拠を外さない（#5173。[rag-engine.md の「補いの検索と 3 つの経路」](./rag-engine.md#補いの検索と-3-つの経路5173)）。rerank が無効・失敗なら検索の順のまま。並びの枠（`RAG_RERANK_SLOT_RATIO`）・Top-N（`RAG_RERANK_TOP_N`）・文書の選択は #5165 で削除した（[rag-engine.md の「rerank の後の並びと切り」](./rag-engine.md#rerank-の後の並びと切り5165)）。
+   - rerank の入力の文は文書の名前・章節の見出し・当たった chunk の原文だけ。rerank の後は「rerank の点数の順 → 関連度の下限（`RAG_RERANK_MIN_RELEVANCE_SCORE`。下限以上が 0 件なら `RAG_RERANK_MIN_RELEVANCE_FALLBACK_RATIO` を掛けて 1 回だけ下げ、それでも 0 件なら根拠なし。#5443）→ 文書ごとの上限（`RAG_MAX_ANCHORS_PER_DOCUMENT`。既定 0 = 上限なし。#5443）→ 起点数 `top_k` で 1 回だけ切る → 検索拡張の根拠を合わせる → 補いの検索（語数上限の要求別の補完・業務ガイドの手順）の根拠を同じ規則で合わせる → 文脈を補う」の順で、以後は足すだけ。補いの検索も検索ごとに rerank・下限の後に主の検索の根拠にある候補を除いて（#5175）、`top_k`（要求別は `RAG_REQUEST_COVERAGE_MAX_CHUNKS` を要求の数で割った件数、手順は `RAG_GUIDE_STEP_CHUNKS_PER_STEP`）で切り、主の検索の根拠を外さない（#5173。[rag-engine.md の「補いの検索と 3 つの経路」](./rag-engine.md#補いの検索と-3-つの経路5173)）。rerank が無効・失敗なら検索の順のまま（[rag-engine.md の「rerank の後の並びと切り」](./rag-engine.md#rerank-の後の並びと切り5165)）。
    - 文脈の補完（#5168）: 根拠（検索拡張の根拠も同じ）ごとに補い方を 1 つだけ選ぶ。章節の対応がある → 章節（章節の拡張。予算・段の上限は `RAG_SECTION_EXPANSION_*`）/ 章節が無い親子分割 → 親の本文（根拠の child と同じ `chunk_group_id` の兄弟 chunk（上限 `RAG_CONTEXT_GROUP_MAX_CHUNKS`）と `parent_text` で復元。small-to-big）/ どちらも無い → 前後の chunk（`RAG_NEIGHBOR_CHILD_COUNT`、既定 1・1〜5）。章節の拡張が所有の章節を読めなかった起点は、次の補い方（親 → 前後）で補う（#5173）。補った後に、互いに含む・重なりの大きい根拠を 1 つにまとめ、補った文脈と隣り合う根拠を根拠のかたまり（文書の順）にし、かたまりは rerank の後の根拠の順に並べる（[rag-engine.md の「文脈の補完」](./rag-engine.md#文脈の補完5168)）。
    - 起点の本文が参照する節（「第3章を参照」など。取込で解決して chunk の metadata に保存）の chunk を足す（#1280。[rag-engine.md の設定一覧](./rag-engine.md#設定一覧)）。文書名だけで別の文書を指す文（「時間帯は定期保守計画で確かめます」）は、検索範囲の文書のタイトル・文書名で文書を決め、その文書の質問に関連の高い chunk（文書の中の検索）を足す（#1400）。読めた参照先の chunk は個数の上限で選ばずにすべて足し、1 回の rerank で原質問との関連度の順に並べる。回答の生成はこの順で根拠の文字の予算とモデルの入力の予算に入れ、入らない分は分割読取へ渡す。新しい参照先の読取は回答の期限の残りが生成の予約より少なければ止める（#5243）。参照先が下位の候補・前後の文脈にあっても候補の位置は動かさない。参照の書き方の語（手がかりの語・章や条の単位・漢数字・記号など）は言語資源（取込・検索・回答設定 >「言語資源」。[language-resources.md](./language-resources.md)。#2181）。
-   - 実体・別名索引: 文書中の対象（実体）を名称・ID・別名で識別し、表の行や本文の定義と原文の chunk を関連づける。構築は全体の既定（OFF）を文書レシピで上書きできる。検索方法の全体設定「実体・別名による検索拡張」（既定 OFF）を有効にすると、質問と上位の検索候補を起点に、同じ対象の定義（名寄せ）と属性で結び付く対象の根拠を 1 段だけ追加する。追加数の上限も全体設定で決め、検索・回答プロファイルでは上書きしない。Oracle の `rag_entities` / `rag_entity_aliases` / `rag_entity_chunks` を使い、外部のグラフ DB や LLM の抽出は使わない（[rag-engine.md の設定一覧](./rag-engine.md#設定一覧)）。
+   - 実体・別名索引: 文書中の対象（実体）を名称・ID・別名で識別し、表の行や本文の定義と原文の chunk を関連づける。構築は全体の既定（ON。#5187）を文書レシピで上書きできる。検索方法の全体設定「実体・別名による検索拡張」（既定 ON）が有効なら、拡張の経路で、質問と上位の検索候補を起点に、同じ対象の定義（名寄せ）と属性で結び付く対象の根拠を 1 段だけ追加する。追加数の上限も全体設定で決め、検索・回答プロファイルでは上書きしない。Oracle の `rag_entities` / `rag_entity_aliases` / `rag_entity_chunks` を使い、外部のグラフ DB や LLM の抽出は使わない（[rag-engine.md の設定一覧](./rag-engine.md#設定一覧)）。
    - 参照・実体の 2 つの拡張（と目次からの章節の選択）は、Rerank・関連度下限・文書ごとの上限・起点の選択の後に切った起点から chunk を集め（#5389）、rerank にかけずに同じ規則（同じ chunk・親・前後の文脈にあれば印だけ、同じ文書があれば文書の chunk の順、無ければ最後）で最後の根拠へ 1 回だけ合わせる。`top_k`・`evidence_limit`・検索結果の件数に数えない（#5097・#5162。[rag-engine.md の「検索拡張の根拠の合わせ方」](./rag-engine.md#検索拡張の根拠の合わせ方50975162)）。
-   - 旧 standard の検索後処理（本文 hash の重複除去・MMR の多様化・近傍 / 依存 chunk の追加・圧縮と、`RAG_CONTEXT_WINDOW_CHARS` などの設定）は #595 で削除した。
 
 9. AIDB Memory Engineering
    - 検索 request ごとに Business Context Pack（検索範囲）を作る。tenant/user/role は raw 値を保存せず hash だけを持ち、document/category/knowledge base scope、`source_acl`、`document_version` を検索条件に固定する。
    - 回答の流れは検索して回答する 1 本（#4749。LLM による根拠の十分性の判定と補正検索はしない）。根拠の不足は候補 0 件の固定文とモデルの `gap` で扱う。
    - 文書と章・節の見出しのつながり（関係情報。旧「文書構造索引」）は持たない。KB の図は Wiki の案内と関連から作る「Wiki の図」（#5502。[wiki-navigation.md](./wiki-navigation.md)）で、構築・API・表（`rag_graph_*`・`rag_structure_index_*`）と参照の解決し直しの常駐の処理は #5511 で削除した。外部グラフ DB は導入しない。
-   - Memory Router / Retrieval Plan・Resolver / Verifier・Context Builder・Agent Memory（`rag_agent_memories` への検索と writeback）は #595 で削除し、テーブルは #596 で削除した。監査の列は既存の監査の行を変えないため残す。
+   - Memory Router / Retrieval Plan・Resolver / Verifier・Context Builder・Agent Memory という名前の機能と表は持たない（#595・#596）。検索の監査の表のそれらの列は、既存の監査の行を変えないために残し、既定値を書く。
 
 10. 回答生成
-   - **入口の処理の順（#5099・#5100）**: 検索・検索の stream・チャットの送信・MCP（`rag_search` / `rag_chat`）は同じ `_resolve_query_context`（`app/api/routes/search.py`）を通り、(1) 基準日（`as_of`。1 回の回答で 1 回だけ決め、`Settings.rag_answer_as_of` で回答エンジンへ渡す）→ (2) 検索・回答プロファイルの解決（権限・参照 KB の展開・ドメインキーワード・用語・同義語。質問の文を使わない）→ (3) 質問の文を使う最初の処理（`question_gate`。入力の安全チェック、チャットは続けて質問の補完）→ (4) 利用者が選んだ登録済みQ&Aの引き直し（`approved_faq_id`。あれば回答の工程が FAQ の回答を原文のまま返し、業務ガイド以降を通さない。#5107）→ (5) 業務ガイドの照合、の順に動く。安全チェックで止めた質問は業務ガイドを照合せず、回答の工程が止めた応答を作る。通った質問は伏せた後の文だけを後へ渡し、回答の工程は入口の結果を使って質問を検査し直さない（原文は回答の工程でも検査する）。チャットは token の有無にかかわらず送信の準備で 1 回だけ補完し、回答の工程では補完し直さない。FAQ の候補（チャットは安全チェックの後に補完した質問で照合する）・確認の候補・MCP の `lookup_guides` も、プロファイルを読んだ後・質問の文を使う処理の前に安全チェックを行う（`app/rag/input_guardrail.py`・`app/rag/approved_faq_answer.py::approved_faq_candidates`）。
+   - **入口の処理の順（#5099・#5100）**: 検索・検索の stream・チャットの送信・MCP（`rag_search` / `rag_chat`）は同じ `_resolve_query_context`（`app/api/routes/search.py`）を通り、(1) 基準日（`as_of`。1 回の回答で 1 回だけ決め、`Settings.rag_answer_as_of` で回答エンジンへ渡す）→ (2) 検索・回答プロファイルの解決（権限・参照 KB の展開・ドメインキーワード・用語・同義語。質問の文を使わない）→ (3) 質問の文を使う最初の処理（`question_gate`。入力の安全チェック、チャットは続けて質問の補完）→ (4) 利用者が選んだ登録済みQ&Aの引き直し（`approved_faq_id`。あれば回答の工程が FAQ の回答を原文のまま返し、業務ガイド以降を通さない。#5107）→ (5) 業務ガイドの照合、の順に動く。安全チェックで止めた質問は業務ガイドを照合せず、回答の工程が止めた応答を作る。通った質問は伏せた後の文だけを後へ渡し、回答の工程は入口の結果を使って質問を検査し直さない（原文は回答の工程でも検査する）。チャットは token の有無にかかわらず送信の準備で 1 回だけ補完し、回答の工程では補完し直さない。FAQ の候補（チャットは安全チェックの後に補完した質問で照合する）・確認の候補も、プロファイルを読んだ後・質問の文を使う処理の前に安全チェックを行う（`app/rag/input_guardrail.py`・`app/rag/approved_faq_answer.py::approved_faq_candidates`）。
    - **検索・回答プロファイルの追加の指示（#5848）**: 入口はプロファイルの「質問に足す文」「回答の指示に足す文」を要求ごとの `Settings`（`rag_question_suffix` / `rag_answer_instruction`）に解決するだけで、質問は変えない（安全チェック・履歴による補完・雑談の判定・業務ガイドと登録済みQ&Aの照合は利用者の質問）。回答エンジンが用語・同義語の照合の後に質問の末尾へ足し、その後の検索と回答の生成に使う。回答の指示に足す文は、回答の生成の system の役割の文の後・固定の部分の前にだけ足す。検索しない回答（雑談への応答・確認の質問・選んだ登録済みQ&A）には足さない。返す・保存する質問は利用者の質問のまま。
-   - LLM は **OCI Enterprise AI**。回答フローが、small-to-big で復元した根拠の文脈を回答生成のプロンプト（取込・検索・回答設定 > 回答プロンプト。`rag_answer_prompts`）で渡して回答を生成する。追加の LLM provider は導入しない。
+   - LLM は「モデル設定」に登録したモデル（既定の接続は **OCI Enterprise AI**。OpenAI 互換・Anthropic Claude の接続は登録モデルごとの任意。[tech-stack.md](../../docs/agents/tech-stack.md)）。回答フローが、文脈の補完で復元した根拠の文脈を回答生成のプロンプト（取込・検索・回答設定 > 回答プロンプト。`rag_answer_prompts`）で渡して回答を生成する。
    - チャットでは、毎回の発話で LLM を 1 回呼び（会話の最初の発話も含む）、会話履歴から質問を単独で意味が通る形に書き換え、検索の要らない発話（挨拶・雑談）かを分けてから回答する（`RAG_HISTORY_REWRITE_ENABLED`）。書き換えた質問も安全チェックを通す。挨拶・雑談は検索を飛ばし、根拠なしの短い応答にする（引用なし。分からないときは検索する。#4787）。
    - Enterprise AI gateway の request shape が標準 payload と異なる場合は、`PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE` で JSON object template を設定する。
    - LLM 契約は `python -m app.rag.enterprise_ai_probe --surface llm` で個別に検証できる。回答本文は probe artifact に保存せず、parse 成功と文字数だけを確認する。
-   - 生成後に回答側の安全チェックで secret leakage をブロックし、回答と根拠の文脈の token / n-gram 重なりが少ない場合は `low_groundedness` warning を返す。
+   - 生成後に回答側の安全チェック（3 製品共通の `GuardrailPolicy.validate_answer`。有害な内容の判定と個人情報の伏せ字。工程 `answer_guardrail`）を通し、止めた・伏せた結果を `guardrail_warnings` に返す。回答と根拠の語の重なりでは警告しない（引用の実在と形式の検査は回答フローの中で行う。#4714）。
    - `/api/search`・`/api/search/stream`・チャットの送信は、回答を LLM で生成するため `RAG_ANSWER_TIMEOUT_SECONDS`（既定・最大 1200 秒。#1425・#5280・#5862）で pipeline 実行時間を制限する（#375。品質評価の 1 ケースも同じ上限で打ち切る。#383）。通常検索は timeout 時に 504 を返す。SSE は stream 開始後に timeout した場合、HTTP status は維持して `error` event（`message` に時間切れになった工程と再試行の案内、`stage` に工程名）を返し、どちらも `rag_search_audit.error_stage=timeout` を残す。
-   - 進捗の stage は `history_rewrite`（会話履歴による質問の書き換え）・`answer`（回答フロー）と、その中の入れ子の工程 `answer_step:<工程名>`（「質問の理解」「文書検索（1回目）」など）、検索だけの経路の `retrieval` を通知する（#375 / #593）。この知らせは時間切れの工程・MCP の進み具合に使い、画面の処理の経過は工程の span（下の処理の経過）で出す（#3226）。
+   - 進捗の stage は `history_rewrite`（会話履歴による質問の書き換え）・`answer`（回答フロー）と、その中の入れ子の工程 `answer_step:<工程名>`（「文書検索」「Rerank」「文脈の補完」など）、検索だけの経路の `retrieval` を通知する（#375 / #593）。この知らせは時間切れの工程・MCP の進み具合に使い、画面の処理の経過は工程の span（下の処理の経過）で出す（#3226）。
    - stage は `rag_search_stage_duration_seconds` で stage 別 latency を記録する。回答フローの工程ごとの時間は `diagnostics.answer.execution_steps` に残る（負荷試験 CLI `search_load_cli` はこれで工程の p95 を集計する）。
    - レスポンスには `trace_id`、`citations`、`guardrail_warnings`、`diagnostics`、`elapsed_ms` を含める。MCP の `rag_search` は `citations` を根拠の `evidence[]`（場所・版・回答で引用したか〔`used_in_answer`〕と使われ方〔`answer_use`。該当を確認 `confirmed` / 参考 `reference`。#2040〕・切り詰めの有無）に写し、本文の続きは `rag_read_source` で読む（#1219。契約は `platform/contracts/mcp/rag-tools.json`）。
    - `diagnostics`（`SearchDiagnostics`）は、`retrieval_strategy`（常に `hybrid`）・`retrieval_strategy_adapter`（`grounded` = 根拠付き回答 / `retrieval_only` = 検索だけ / `blocked` = 質問の安全チェックで止めた）・`answer`（回答フローの診断。工程の記録 `execution_steps` など）・安全チェックの有効と縮退（`guardrails_input_enabled`・`guardrails_output_enabled`・`guardrail_degraded`）・`filter_keys`・`knowledge_base_count`・`search_answer_profile_applied`・`config_fingerprint` を返す。
@@ -131,16 +127,16 @@ updated: 2026-12-06
    - 解析の表の格子の行（`row_basis=parsed_table`。#3429）: PDF・HTML・画像の表には原本に行・列の番号が無いので、解析が組み立てた表の格子の行・列を、原本の座標ではない基準として出す（Azure Document Intelligence の `rowIndex` / `columnIndex` と `boundingRegions`、Docling の `TableCell` の `start_row_offset_idx` と `bbox` と同じく、解析の結果として扱う。解析の版・設定を変えて取込み直すと番号が変わることがある。#3340 では「原本の座標ではない」として出さなかったが、基準を明示すれば呼び出し元がどの行を根拠にしたかを確かめられ、原本の行（`sheet`・`csv`）と取り違えないので、利用者の決定〔2026-10-26〕で出す）。番号は格子の 1 始まりで、表頭の行（解析が表頭と印を付けたセル〔HTML の `th`・Docling の `column_header`〕だけでできた先頭の行）も数える（表頭が 2 段の表の最初のデータの行は 3）。根拠の行の範囲（`row_start`・`row_end`）はその chunk が行として含む格子の行で、表を分けた部分の先頭に繰り返した表頭（親子階層の行のまとまりの先頭の「列見出し」）は数えない。`table_index` は文書の中の表の順（格子の無い表も数える）。1 つのデータの行だけの根拠は `table_row` と `table_cells`（列の位置を表計算と同じ記号で。結合したセルは左上の行・列に置き、上の行から結合で続くセルは続きの行に入れない。`header_path` は格子の表頭の段。解析がセルの領域を出したときは `bbox`〔`locator.bbox` と同じ頁・座標。Docling の 1 頁の表だけ〕）を持つ。格子は、解析が格子を出したと印を付けた表（`ExtractionTable.metadata.parsed_table_grid`。HTML の解析・Docling・解析の adapter が渡したセル〔Unstructured の `text_as_html` など〕）の表のセルから作り、要素の本文の行（HTML の `tr`・Markdown の表の行）と格子の行の本文が順に一致するときだけ対応させる（`rag_parser_core.parsed_table`）。親子階層の Docling の表（`layout_records`）は、分割と同じ読み方（`rag_engine.parsing.table_structure.parse_html_table_structure`）で表の HTML から格子を作る（`app.rag.chunking_small_to_big._layout_tables`）。構造認識の分割は、`chunk_size` を超える HTML の表を外側の表の `tr` の境目で分け、各部分を表題（`caption`）と表頭の行（`thead` の行か、セルがすべて `th` の先頭の行）を繰り返した `<table>` にする（#3547。`rag_parser_core.parsed_table.html_table_layout`。Markdown の表と同じく、部分の先頭に繰り返した表頭は行として数えない）。頁をまたいで続く表（親子階層。取込の文書全体の整理が `raw.continues_record_id` で前の表の続きと印を付けた表）は、元の表と 1 つの表（同じ `table_index`）として、続きの表の行を前の頁の行の後ろに続けて数える（#3547。Azure Document Intelligence の頁をまたぐ表と同じく表全体の格子の行。続きの表の先頭の表頭〔繰り返した表頭・取込が前の表から付けた表頭 `table_header_carried`〕は数えない）。次の表は `null` / 空のまま（座標を作らない）: 解析が格子を出さなかった表（本文だけの表・VLM・OCR が本文で書いた画像の表・本文から推したセル〔`table_source=adapter_text`〕）、格子と本文の行が合わない表、構造認識の分割で頁をまたいで別の要素に分かれた表（続きの印が無い）、親子階層で元の表と列の数・表頭が合わない続きの表（その表から後ろ）、Vision などで書き直した表（`table_enhanced_html`）、1 つの表として `tr` の境目を決められない HTML（閉じていない `tr`・表が 2 つ以上）を文字数で切った部分。この版より前に取り込んだ文書は、取込み直す（解析し直す）まで `null`。親子階層の Docling の表は分割を作り直すだけでも行の範囲が入る（セルの領域は解析し直したときだけ）。DDL・migration は無い（chunk の metadata の JSON の key だけ）。製品横断の評価の場所の照合（`pr_evaluation_scoring.location_matches`）は、行の条件を同じ行の番号の基準の中だけで照合し、評価セットの行（原本の行）を `parsed_table` の行に一致させない。評価セットの必要な根拠は任意の `row_basis`（`sheet` / `csv` / `word_table` / `parsed_table`。`row_start` と一緒にだけ）でその基準の行を書ける（#3547。RAG の評価は根拠の場所と同じ行〔`app.mcp.tools.evidence_row_location`。CSV は記録の番号〕で照合する）。根拠が結び付く版は処理の単位の `chunk_set_id`（取込み直すと変わる）と文書（`document_id`。改訂した文書は別の文書で、置き換えた旧版は `superseded`）で、文書の改訂の番号は持たない。Agent の観測（`agent_get_run_observation`）は同じ名前で写す。
    - 文書を順に読む MCP のツール（#1332・#1438）: `rag_outline` は文書の章節の構成（文書の詳細の章節ナビゲーションの章節。`section_id`・階層 `level`・親 `parent_section_id`・頁の範囲・chunk の数・文字数。文書全体は `root_section_id`。`section_id` でその章節の下だけ。`format=compact` は章節を 1 行ずつ字下げした目録 `lines` で、見出しの語の無い章節〔条の番号だけなど〕は本文の書き出し `lead_chars` 字〔省略時は `RAG_OUTLINE_LEAD_CHARS`。既定 60。回答の目次からの章節の選択と共有。#5345〕を添え、40000 字まで。条の多い文書から根拠の条を選び、`rag_read_section` の `citation` で読むため。#2252）を、`rag_read_document` は頁（`page`）・章節の始まり（`section_id`）・根拠の定位子（`locator`）・続き（`cursor`）の位置から本文を chunk の順に `max_chars`（既定 8000・上限 20000）まで返す（章節の終わりで止まらない）。`rag_read_section` は章節（`section_id`、または根拠の `chunk_id` が属する章節。`up` で何段上の親の章節を読むか）の本文を章節の始まりから終わりまで読み、終わりまで読んだら `section_complete=true`、続きは `next_cursor`（章節と chunk_set に縛る）。読んだ章節の頁の範囲・親の id と子の章節を返す。`rag_search` / `rag_chat` の根拠には、属する章節（`section`: `section_id`・名前・階層・頁・文字数・chunk の数・親の id と名前と文字数）を付ける（章節と chunk の対応は [rag-engine.md](./rag-engine.md) の「章節と chunk の対応」）。頁が変わる所に `--- p.N ---` の行を入れ、返した本文に含まれる chunk（`chunk_id`・定位子・本文の中の位置と、根拠の `locator` と同じ場所〔章節の列・頁、表計算は `sheet_name`・`row_start`・`row_end`・`cell_range`。#1471〕）を添え、続きは `next_cursor`（最後まで読んだら `null`）。見え方の条件は検索と同じ。複数レシピの文書は、有効な chunk_set のうちレシピの番号が最も小さいものを読む（同じ本文を別の分け方で持つだけのため）。`cursor` は chunk_set に縛り、作り直された後は `source_stale`。多段の質問は RAG の中で多段に検索せず、Agent がこれらのツールで読み進める（#595 の方針。評価は `evaluation/multi-hop/`、#1335）。
    - 字のとおりの検索の MCP のツール（`rag_grep`。#5293）: 語（`text`。1 行・200 字まで。正規表現・ワイルドカードとしては読まない）を字のとおりに含む行を、文書（`document_ids`。0〜50 件。省略すると見られる文書の全部で、新しい版に置き換えた旧版は除く。指定した文書は旧版も読み、見られない文書を含むと `source_not_found`）から探す。英字の大文字・小文字と全角・半角の違いは同じとみなす（`rag_engine.retrieval.character_forms.fold_width` と `casefold`）。外部のソフト（ripgrep など）は使わず、`SectionMapStore.grep_chunks` の SQL が `rag_read_section` などと同じ見え方の条件（`_oracle_retrieval_where`。tenant・文書 / 分類 / ナレッジベースの範囲・業務 Agent のデータの範囲。有効期間では絞らない）と同じ chunk_set（有効な chunk_set のうちレシピの番号が最も小さいもの）の本文の chunk（派生の chunk を除く）を、所有の章節（`rag_section_chunks`）と一緒に読む。語のうち別の字（全角・半角・大文字）で書かれ得ない字の列があれば `INSTR` で候補の chunk を DB で絞り、無ければ 1 回の呼び出しで 10000 chunk まで読む。一致は行ごとに比べ、結果は文書・本文の順に最大 50 件（文書の `document_id`・`file_name`、章節の `section_id`〔`rag_read_section` に渡す。章節の対応がまだ無い文書は文書全体の章節〕・`section_title`、`chunk_id`、一致した行 `line` と前後 2 行 `before` / `after`。長い行は一致の前後 300 字・前後の行は 160 字に切って `line_truncated`）。上限で打ち切ったら `truncated=true` と次の手 `next_step`（文書・語で絞る）。重なりのある chunk の同じ行は 1 つにする。検索と同じ rate limit。
-   - `POST /api/search/stream` は SSE で `stage`、`metadata`、`delta`、`citations`、`done` を返す。`stage` event は工程ごとの `started` / `success` / `error` と低機密 attributes を表す。回答 token は完全生成、PII マスク、groundedness、回答検査の後にだけ `delta` 分割する。
+   - `POST /api/search/stream` は SSE で `stage`、`metadata`、`delta`、`citations`、`done` を返す。`stage` event は工程ごとの `started` / `success` / `error` と低機密 attributes を表す。回答の本文は、生成と回答側の安全チェックが終わった後にだけ `delta` に分割する。
 
 ## AIDB Memory Engineering の手法と回答フローの対応
 
-Oracle Developer Day 2026 の「AIDBで進化するRAG / ベクトルを超えるMemory Engineering」で示された手法の各要素が、今の回答フロー（`app/rag/pipeline.py` → `app/rag/answer_engine.py`・`packages/rag_engine`）のどこに当たるかを示す。手法の名前の機能（Memory Router / Retrieval Plan・Resolver / Verifier・Context Builder・Agent Memory）そのものは #595 で削除した（上の「9. AIDB Memory Engineering」）。
+Oracle Developer Day 2026 の「AIDBで進化するRAG / ベクトルを超えるMemory Engineering」で示された手法の各要素が、今の回答フロー（`app/rag/pipeline.py` → `app/rag/answer_engine.py`・`packages/rag_engine`）のどこに当たるかを示す。手法の名前の機能（Memory Router / Retrieval Plan・Resolver / Verifier・Context Builder・Agent Memory）そのものは持たない（上の「9. AIDB Memory Engineering」）。
 
 | 手法の要素 | 回答フローでの扱い |
 |---|---|
 | Business Context Pack | 検索の前に、誰のどの範囲かを確定する（検索範囲。項目は下の「検索範囲を決める値」） |
-| Memory Router / Retrieval Plan | 質問の理解が質問から条件を読み取り、検索の絞り込み・候補の加点・回答に渡す条件に使う（質問の理解は検索文を作らない。#3496） |
+| Memory Router / Retrieval Plan | 検索の計画は作らない（#4749）。主検索は 1 回で、vector は原質問、全文は原質問に語（用語・同義語・業務ガイド・確認で選んだ条件）を足した文で検索する（#5159）。抽出項目の値の条件は利用者が明示したものだけを使う（#4799） |
 | evidence（必須根拠） | Oracle AI Vector Search と Oracle Text の hybrid 検索（RRF。[weighted-rrf.md](./weighted-rrf.md)）と Cohere Rerank で選んだ chunk |
 | structure（構造） | 文脈の補完（#5168。根拠ごとに、章節・親子階層の親の本文・前後の chunk のどれか 1 つ。[rag-engine.md の「文脈の補完」](./rag-engine.md#文脈の補完5168)） |
 | history（継続文脈） | チャットの会話履歴による質問の書き換え（`RAG_HISTORY_REWRITE_ENABLED`） |
@@ -149,10 +145,10 @@ Oracle Developer Day 2026 の「AIDBで進化するRAG / ベクトルを超え�
 
 ### 検索範囲を決める値
 
-検索の前に次を固定する（`app/rag/request_context.py`。HTTP header の名前は大文字と小文字を区別しない）。tenant・対象の文書 / 分類の header と、範囲の表し方（`None` = 制限なし・空の集合 = 拒否全件）は、下の「Oracle AI Database DDL 例」の後の説明にある。
+検索の前に次を固定する（`app/rag/request_context.py`。HTTP header の名前は大文字と小文字を区別しない）。tenant・対象の文書 / 分類の header と、範囲の表し方（`None` = 制限なし・空の集合 = 拒否全件）は、下の「Oracle AI Database の表と範囲」にある。
 
 - **user**: production はログイン中の利用者（MCP ではサービストークンの利用者。#232）、local は `X-User-ID` を hash 化し、監査の相関と回答の記録の持ち主に使う。
-- **role / agent / thread**: `X-RAG-Role-ID`・`X-RAG-Agent-ID`・`X-RAG-Thread-ID`（MCP〔`POST /api/mcp`。#232〕では header ではなくサービストークンの `agent_id` / `run_id`）を hash 化して要求の context に持つ。Agent Memory の範囲に使っていたが、Agent Memory は #595 で削除した。
+- **role / agent / thread**: `X-RAG-Role-ID`・`X-RAG-Agent-ID`・`X-RAG-Thread-ID`（MCP〔`POST /api/mcp`。#232〕では header ではなくサービストークンの `agent_id` / `run_id`）を hash 化して要求の context に持つ（監査の相関に使う）。
 - **ACL**: production はログイン中の利用者のロールの検索・回答プロファイル / ナレッジベースの対象範囲を使う（#214）。local だけは `X-RAG-Allowed-Document-Ids`・`X-RAG-Allowed-Category-Names`・`X-RAG-Allowed-Knowledge-Base-Ids` を要求の範囲として固定する。
 - **dataset**: `knowledge_base_ids` / `filters.knowledge_base_id` を、ナレッジベースへの所属の条件に固定する。
 - **source ACL / version**: `filters.source_acl`・`filters.document_version` を、chunk の metadata の完全一致の条件に固定する（上の「6. ハイブリッド検索」）。
@@ -166,151 +162,30 @@ Agent（Production Control Plane）は RAG を `POST /api/mcp`（MCP の Streama
 - 業務 Agent のデータの範囲（#1379）: token に任意の claim `profile_ids`（業務 Agent の定義の、使える検索・回答プロファイルの ID）があれば、すべてのツールを「利用者の権限 ∩ 範囲」で判定する（`app/mcp/profile_scope.py`。claim の無い token は今までどおり）。
   - ツールは、監査 context の検索・回答プロファイルを「利用者の範囲 ∩ claim」、ナレッジベースを「利用者の範囲 ∩ 範囲のプロファイルの参照先」に絞った中で実行する。範囲のプロファイルを読めないときは 503（範囲なしとして通さない）。
   - `rag_search` / `rag_chat` は `search_answer_profile_id` が要る（`knowledge_base_ids` だけの検索は 403）。claim にあっても利用者が使えないプロファイルは今までどおり 404。
-- ツール: `rag_list_search_answer_profiles`（検索・回答プロファイル一覧と同じ権限）、`rag_recommend_search_answer_profile`（質問から検索・回答プロファイルを推薦する。参照先を 1 回検索して当たった資料で決め、LLM は呼ばない。#1850）、`rag_search`（`menu.search`。`POST /api/search` と同じ処理）。入出力は [backend/README.md](../backend/README.md) の「MCP」を参照。
+- ツール（契約は `platform/contracts/mcp/rag-tools.json`。入出力は [backend/README.md](../backend/README.md) の「MCP」）: 検索・回答プロファイルを選ぶ `rag_list_search_answer_profiles`（検索・回答プロファイル一覧と同じ権限）・`rag_recommend_search_answer_profile`（質問から推薦する。参照先を 1 回検索して当たった資料で決め、LLM は呼ばない。#1850）、答える `rag_search`（`menu.search`。RAG 検索と同じ基本の経路）・`rag_chat`（`menu.chat`。RAG チャットと同じ拡張の経路で 1 問に答える。#5339）、読む `rag_read_source`・`rag_outline`・`rag_read_document`・`rag_read_section`・`rag_grep`、資料を選び直す面で一度に選べる資料の数の上限を返す `rag_file_review_limits`。`rag_readable_documents` は Agent の内部の呼び出し用で、tools/list に出さない。
 - 根拠の本文の大きさ（#3321）: `rag_search` / `rag_chat` の根拠（`evidence[].excerpt`）は既定で chunk の全文（回答の生成に渡す本文と同じ）。応答の全体に予算（token の見積もり `EVIDENCE_TEXT_BUDGET_TOKENS`）を置いて順位の順に入れ、入らない根拠は本文を空にして `text_omitted` を立て、数を `evidence_text_omitted` に返す（ID・場所・長さは返す）。1 件の上限（`EVIDENCE_TEXT_ITEM_MAX_TOKENS`）を超える根拠だけ、質問に当たる部分を中心に、本文は文・段落、表は見出しの行を残して行の境界で切り、`truncated`・`excerpt_range`・`header_range`・`next_offset` を返す（続きは `rag_read_source` の `offset`）。規則と値の決め方は platform の `pr_backend_core.source_text`（Agent の公開 MCP の `sources` と観測も同じ規則）。
 - 読み取りのツールの続き（#3344）: `rag_read_source` の `text`・`parent_text` と、`rag_read_section` / `rag_read_document` の上限に入りきらない最初の chunk は、上限の文字数（`max_chars`）に入る最後の文・段落、表は行の境界で切る（1 つの文・行だけで超えるときだけ読点・空白、最後に字で切る）。`next_offset`・cursor は返した範囲の終わりちょうどで、続けて読むと隙間も重なりも無く全文になる。表を途中から読むときは本文の先頭に見出しの行を付け、その位置を `header_range` に返す（見出しが上限の半分を超える表は付けない）。規則は `pr_backend_core.source_text` の `read_source_window`。
 - 画面の操作だけの URL（#1311・#2389）: `rag_read_source` の `include_image_url`（図の領域の画像）と `include_preview`（根拠の文書の原文のプレビュー。種類・ページの一覧・ページの画像と原文の URL・強調に要る根拠の metadata）は、claim `purpose`（`figure_url` / `source_preview`）のあるサービストークン（Agent の画面の操作）でだけ作る。URL は利用者・chunk・版（プレビューは処理レシピ・原本か処理後のファイルかも）に縛った 5 分の HMAC 署名つきの path（`/api/figures/{token}`・`/api/source-previews/{token}/pages/{page}`・`…/content`）で、読むたびに利用者の今の権限・ナレッジベースの範囲と版を確かめ直す（`app/rag/signed_url.py`・`app/api/routes/figures.py`・`source_previews.py`）。プレビューの種類は RAG の根拠のパネルと同じ決め方（拡張子、Office は処理後の PDF）。
 - 取消（#2691）: 呼び出し元（Agent の Run の取消・外部の client の中断）が接続を切ると、共通の MCP の入口が読み取り専用のツールの task を取り消す。回答の期限（#1422）が取り消され、回答の thread は次の工程（`_execution_step` の始め）・LLM の呼び出し・検索の I/O を始めない（実行中の LLM の呼び出しは、streaming なら次の event で、それ以外は戻った時点で止まる）。取り消した検索は回答の記録に保存せず、監査は `outcome=error`・`error_stage=cancelled`、メトリクスの outcome は `cancelled`、ログ `rag_search_cancelled`（止まった工程と秒）に残す。
 - 署名つきの URL の契約（#3252）: 期限は発行から 5 分（`SIGNED_URL_TTL_SECONDS`。それより長いトークンは作らず、読まない）。トークンは「読んでよい対象」（利用者・文書・chunk・版。プレビューは処理レシピ・原本か処理後のファイルかも）を縛るだけで権限を持たず、読むたびに署名・期限（切れたら 410）・トークンの利用者の今の状態と権限（無効・検索の権限なしは 403）・その利用者の今の範囲で根拠の chunk が見えるか（見えなければ 404。範囲の外の KB・削除）・版（違えば 409）を確かめ直す。中身を書き換えたトークン（別の文書・chunk）と別の用途のトークンは署名で 403。頁の番号（`…/pages/{page}`）は path にあり、トークンの文書の頁だけを読む（文書に無い頁は 422）。発行済みのトークンを 1 つずつ即時に失効させる仕組みは持たない（保存しない stateless の署名）。権限を外す・利用者を無効にする・範囲から外すと、期限の前でも次に読むときから読めない。トークンを持つ人は期限までその利用者として同じ文書を読めるので、URL は保存せず（応答・ログ・Referer・cache に残さない）、Agent の画面が開く直前に作る。
 - 保存した根拠の再表示（#3252）: 会話の回答の引用（`GET /api/chat/conversations/{id}`）・実行履歴の詳細（`GET /api/history/runs/{id}`）・保存された回答の詳細（`GET /api/search/answers/{id}`）は、保存した根拠を出すたびに、**見る人の今の範囲**（`OracleClient.accessible_document_ids`。検索・`rag_read_source` と同じ見え方の条件で、削除した文書は含まない）で文書を確かめる。今見られない文書の根拠は抜粋・場所・文書名を返さず、`withheld_evidence_count` に数だけを返し、回答の診断（読んでいない節のリンクなど）からもその文書を指す要素を除く（`app/rag/saved_evidence.py`）。画面は回答の根拠の折りたたみに「権限の無い根拠 N 件」（共有 UI の `EvidenceWithheldNote`）を出す。会話の添付の根拠は会話の見え方のまま。Agent の画面は同じ確かめを内部のツール `rag_readable_documents`（`tools/list` に出さない。`sub` は見る人）で行う。**既知の限界**: 回答の本文は保存した文のまま返す（その資料から作った文で、本文から該当の部分は消せない）。入口 × 主体 × 範囲の行列は `backend/tests/test_evidence_read_authz.py`。
-- チャットは MCP で提供しない（#787）。チャットは画面（SSE の `POST /api/chat/conversations/{id}/messages/stream`）だけの機能で、MCP で提供するのは検索だけ。
+- 会話（複数の往復・添付・モデルの比較）は MCP で提供しない（#787）。会話は画面（SSE の `POST /api/chat/conversations/{id}/messages/stream`）だけの機能で、MCP の `rag_chat` は会話の履歴と添付を使わずに 1 問に答える（上の「10. 回答生成」）。
 - チャットの回答の作成は SSE の接続から切り離している（#1175。`app/rag/chat_answer_runs.py`）。送信を受けたプロセスの中の task が作成し、作成中の回答（`STREAMING`）・段階・最終の回答は `rag_messages` に保存する。SSE はその task の event を購読するだけで、接続が切れても作成は続く。画面は `GET /api/chat/conversations/{id}/messages/{質問の id}/stream`（`Last-Event-ID`）で続きを購読し直し、できなければ保存済みの会話を取り直す。停止は `POST .../messages/{質問の id}/cancel` の明示の取消。
 - 処理の経過（チャット・RAG 検索・実行の詳細・回答の記録）は回答の trace（span の木）の投影で、span は 3 製品共通の span の表（`PLATFORM_TRACE_SPANS`。#3226 の案 A。`platform/docs/backend-standard.md`「共通の span の表」・`platform/docs/ux-contracts/run-history.md`「実測 trace と処理の経過」）にある。pipeline の `operation_trace(listener=...)` が知らせる span の開始・終了を、process ごとの書き手（`TraceSpanWriter`。API の lifespan で始めて止める。DB の接続の設定が無ければ書かない）へ渡す（`app/rag/trace_store.py` の `AnswerTrace`。queue に積むだけで回答を待たせない。持ち主は実行した利用者）。工程を測る span には表示用のデータ（`app/rag/span_display.py`。回答フローの工程は種類 `answer_step` と工程名・LLM の回数・結果の説明、回答フローの外の工程は工程の名前の種類）を付け、画面は工程の定義（`frontend/src/lib/chat-progress.ts`）で名前を付ける。工程の詳細（検索文・文書名など）は表に入れず、表を引く trace id・書けなかった span の数と一緒に製品の記録に置く（`TraceRecord`: チャットの回答の `progress_json`・実行履歴の `stages_json.trace`・回答の記録の `diagnostics_json.trace`）。会話の回答の保存（`chat_message_save`）は回答の trace が閉じた後なので span にしない。画面の要求・外部の MCP クライアント（API キー）の traceparent は表の親子に使わず新しい trace を始め、来た span は span link にだけ残す。`POST /api/mcp` の `tools/call` は server の span（`mcp.server`）の中で処理し、サービストークン（Agent）の要求だけ `params._meta.traceparent`（無ければ header）を親にして Agent の木につなげる（中の検索も同じ trace）。読み出しは記録ごとの API（`GET /api/chat/conversations/{id}/messages/{回答の id}/trace`・`/api/history/runs/{id}/trace`・`/api/search/answers/{id}/trace`・`/api/search/runs/{id}/trace`）で、記録を今の判定（「AI 活用」の見え方）で開き、その記録の trace id で表を読む（system_admin は全員の span、それ以外は自分の span。画面から trace id は受け取らない）。終端は記録の状態（正本）で、表で実行中のまま残った span は終端に合わせて閉じる。RAG 検索は実行の記録（実行履歴）を実行の終わりに保存するので、実行中は表を実行の id（配信の最初の `run` の trace_id）で引く。画面は共通の `useTraceProgressSnapshot`（`frontend/src/lib/trace-progress.ts`）で、実行中は読み直し、終わったら 1 回読む（回答の配信の SSE は回答の本文と終わりだけを運ぶ）。書けなかった span があれば「一部の処理だけを記録しています。」、span の無い古い形式の記録は古い形式の案内を出す。
 
-## Oracle AI Database DDL 例
+## Oracle AI Database の表と範囲
 
-`app.clients.oracle` の `oracle_document_schema_sql()` / `oracle_vector_schema_sql()` / `oracle_search_audit_schema_sql()` / `oracle_ingestion_audit_schema_sql()` が返す DDL をベースにする。
+表・索引の DDL の正本は、版管理された成果物 `rag/artifacts/oracle-schema.sql`（`-- section:` ごとに 1 つの機能の表）と、それを作る `app.clients.oracle` の `oracle_*_schema_sql()`（`uv run python -m app.rag.oracle_schema` が成果物と manifest を出す。[backend/README.md](../backend/README.md)）。本書に DDL の写しは置かない。環境への適用は「システムテーブル管理」の画面（`app.rag.system_schema`。CLI は `app.rag.system_schema_cli`）が行う。主な表:
 
-```sql
-CREATE TABLE rag_documents (
-    document_id              VARCHAR2(64) PRIMARY KEY,
-    file_name                VARCHAR2(512) NOT NULL,
-    status                   VARCHAR2(32) NOT NULL,
-    tenant_id_hash           CHAR(64),
-    category_name            VARCHAR2(256),
-    object_storage_path      VARCHAR2(1024),
-    content_type             VARCHAR2(255),
-    file_size_bytes          NUMBER(19),
-    content_sha256           CHAR(64),
-    duplicate_of_document_id VARCHAR2(64),
-    extraction               JSON,
-    error_message            VARCHAR2(2000),
-    uploaded_at              TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    indexed_at               TIMESTAMP WITH TIME ZONE
-);
-
-CREATE INDEX rag_documents_content_sha256_idx
-    ON rag_documents (content_sha256);
-
-CREATE INDEX rag_documents_tenant_status_uploaded_idx
-    ON rag_documents (tenant_id_hash, status, uploaded_at DESC);
-
-CREATE TABLE rag_chunks (
-    chunk_id        VARCHAR2(128) PRIMARY KEY,
-    document_id     VARCHAR2(64) NOT NULL,
-    tenant_id_hash  CHAR(64),
-    chunk_index     NUMBER NOT NULL,
-    chunk_text      CLOB NOT NULL,
-    metadata_json   JSON,
-    created_at      TIMESTAMP DEFAULT SYSTIMESTAMP
-);
-
--- 埋め込みは細い別表（#5241。1 行が 1 block に収まり、範囲の判定が埋め込みを読まない）
-CREATE TABLE rag_chunk_embeddings (
-    chunk_id  VARCHAR2(128) PRIMARY KEY,
-    embedding VECTOR(1536, FLOAT32) NOT NULL,
-    CONSTRAINT rag_chunk_embeddings_chunk_fk
-        FOREIGN KEY (chunk_id) REFERENCES rag_chunks (chunk_id) ON DELETE CASCADE
-) NOCOMPRESS;
-
--- 既定の検索精度「高精度」（accurate）の推奨ビルド（#1990）
-CREATE VECTOR INDEX rag_chunks_embedding_hnsw_idx
-    ON rag_chunk_embeddings (embedding)
-    ORGANIZATION INMEMORY NEIGHBOR GRAPH
-    DISTANCE COSINE
-    WITH TARGET ACCURACY 98
-    PARAMETERS (
-        TYPE HNSW,
-        NEIGHBORS 48,
-        EFCONSTRUCTION 800
-    );
-
-CREATE INDEX rag_chunks_text_idx
-    ON rag_chunks (chunk_text)
-    INDEXTYPE IS CTXSYS.CONTEXT;
-
-CREATE INDEX rag_chunks_tenant_document_idx
-    ON rag_chunks (tenant_id_hash, document_id, chunk_index);
-
-CREATE TABLE rag_search_audit (
-    audit_id              VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) PRIMARY KEY,
-    event_type            VARCHAR2(32) DEFAULT 'rag.search' NOT NULL,
-    trace_id              VARCHAR2(64) NOT NULL,
-    request_id            VARCHAR2(128),
-    tenant_id_hash        CHAR(64),
-    user_id_hash          CHAR(64),
-    outcome               VARCHAR2(32) NOT NULL,
-    search_mode           VARCHAR2(16) NOT NULL,
-    query_hash            CHAR(64) NOT NULL,
-    query_chars           NUMBER(10) NOT NULL,
-    filter_keys           JSON,
-    memory_plan_id        VARCHAR2(32),
-    top_k                 NUMBER(10),
-    rerank_top_n          NUMBER(10),
-    query_variant_count   NUMBER(10) DEFAULT 1 NOT NULL,
-    guardrail_codes       JSON,
-    guardrail_severities  JSON,
-    retrieved_count       NUMBER(10) DEFAULT 0 NOT NULL,
-    reranked_count        NUMBER(10) DEFAULT 0 NOT NULL,
-    deduplicated_count    NUMBER(10) DEFAULT 0 NOT NULL,
-    context_diversified_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_group_expanded_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_expanded_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_compressed_count NUMBER(10) DEFAULT 0 NOT NULL,
-    context_compression_saved_chars NUMBER(10) DEFAULT 0 NOT NULL,
-    -- memory_plan_id・top_k・rerank_top_n・query_variant_count と、reranked_count から
-    -- context_window_chars までの内訳の列は、#595 以降は既定値を書く（既存の行を変えないため残す。#596）。
-    agent_memory_retrieved_count NUMBER(10) DEFAULT 0 NOT NULL,
-    agent_memory_writeback_count NUMBER(10) DEFAULT 0 NOT NULL,
-    agent_memory_writeback_status VARCHAR2(32) DEFAULT 'skipped' NOT NULL,
-    evidence_count        NUMBER(10) DEFAULT 0 NOT NULL,
-    support_count         NUMBER(10) DEFAULT 0 NOT NULL,
-    structure_count       NUMBER(10) DEFAULT 0 NOT NULL,
-    history_count         NUMBER(10) DEFAULT 0 NOT NULL,
-    resolver_rejected_count NUMBER(10) DEFAULT 0 NOT NULL,
-    insufficient_context_count NUMBER(10) DEFAULT 0 NOT NULL,
-    citation_count        NUMBER(10) DEFAULT 0 NOT NULL,
-    context_chars         NUMBER(10) DEFAULT 0 NOT NULL,
-    context_window_chars  NUMBER(10),
-    document_ids          JSON,
-    config_fingerprint    CHAR(64),
-    elapsed_ms            NUMBER(12, 3) NOT NULL,
-    error_stage           VARCHAR2(64),
-    error_type            VARCHAR2(128),
-    created_at            TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL
-);
-
-CREATE TABLE rag_ingestion_audit (
-    audit_id               VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) PRIMARY KEY,
-    event_type             VARCHAR2(32) DEFAULT 'rag.ingestion' NOT NULL,
-    trace_id               VARCHAR2(64) NOT NULL,
-    request_id             VARCHAR2(128),
-    tenant_id_hash         CHAR(64),
-    user_id_hash           CHAR(64),
-    document_id            VARCHAR2(64) NOT NULL,
-    outcome                VARCHAR2(32) NOT NULL,
-    source_sha256          CHAR(64) NOT NULL,
-    source_bytes           NUMBER(19) NOT NULL,
-    document_type          VARCHAR2(128),
-    extraction_confidence  NUMBER(6, 5),
-    chunk_count            NUMBER(10) DEFAULT 0 NOT NULL,
-    vector_count           NUMBER(10) DEFAULT 0 NOT NULL,
-    elapsed_ms             NUMBER(12, 3) NOT NULL,
-    error_type             VARCHAR2(128),
-    error_message          VARCHAR2(2000),
-    created_at             TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL
-);
-```
+| 表 | 役割 |
+|---|---|
+| `rag_documents`・`rag_document_recipes` | 文書（原本の場所・SHA-256・状態・重複元）と文書ごとの処理レシピ |
+| `rag_knowledge_bases`・`rag_document_knowledge_bases` | ナレッジベースと文書の所属（[knowledge-base-management.md](./knowledge-base-management.md)） |
+| `rag_search_answer_profiles` | 検索・回答プロファイル（参照するナレッジベース・回答の設定） |
+| `rag_chunk_sets`・`rag_chunks`・`rag_chunk_embeddings` | 処理の単位（chunk_set）・chunk の本文と metadata・埋め込み（細い別表。#5241）。HNSW の索引は `rag_chunk_embeddings (embedding)`、全文索引は `rag_chunks (search_text)`、原生の hybrid 索引は `rag_chunks (hybrid_payload)`（[rag-engine.md の「検索の実行方式」](./rag-engine.md#検索の実行方式)） |
+| `rag_ingestion_jobs`・`rag_ingestion_segments` | 永続の取込 job と区切りごとの checkpoint |
+| `rag_search_audit`・`rag_ingestion_audit` | 検索・取込の監査（下の段落） |
+| `rag_answer_records`・`rag_conversations`・`rag_messages` | 回答の記録と会話 |
 
 document / chunk table には `tenant_id_hash` を持たせる。production（`PLATFORM_AUTH_MODE=authenticated`）では client の `X-Tenant-ID` を使わず、tenant なし（単一 tenant）で動かす。利用者と検索・回答プロファイル / ナレッジベースの対象範囲はログイン中の利用者（MCP ではサービストークンの利用者）から決め、client の `X-RAG-Allowed-*` header も使わない（#214 / #225）。local（`PLATFORM_AUTH_MODE=local`）だけは開発・検証のため、HTTP header `X-Tenant-ID` がある場合に raw tenant id を保存せず hash 化し、一覧・詳細・重複判定・retrieval を同一 tenant に閉じる（header がない場合は全体を参照できる）。同じく local では `X-RAG-Allowed-Document-Ids` / `X-RAG-Allowed-Category-Names` を付与すると、document id / category name scope を request context に保持し、document 一覧、詳細、chunk count、Oracle AI Vector Search、Oracle Text keyword search の SQL predicate に適用する。scope header が存在するが有効値がない場合は deny-all とする。
 
@@ -318,7 +193,7 @@ document / chunk table には `tenant_id_hash` を持たせる。production（`P
 
 **process の入口の規則（#3334）**: 要求の外で動く入口（systemd の unit・`init_script.sh` などが `python -m` で呼ぶ CLI・`pyproject.toml` の scripts・`__main__` の module・API の lifespan の task）は、範囲の条件で DB を読む前にどの context で動くかを決める。全件を扱う入口は `main` に `with_system_access` を付けるか、入口の loop を `system_access_context()` で囲む。要求から始まって全件を扱う後台の task（例: 章節の抽出規則の保存の後の全文書の作り直し）は、要求の利用者の範囲を引き継がないよう、task の中で `system_access_context()` に入る。範囲の条件を通らない入口（HTTP だけの CLI・生の接続の書き出し）は何も付けない。`tests/test_system_access_entry_points.py` が入口を機械で見つけ、import の閉包が `app.rag.request_context` に届く入口が一覧（`SYSTEM_ACCESS_ENTRY_POINTS` / `OTHER_ENTRY_POINTS`）にも `with_system_access` にも無ければ落ち、一覧の system の入口は `main` を呼んで `system_access_context` に入ることを確かめる。実行時は、文脈を作らないまま範囲の条件に来ると WARNING `no_access_context_read`（`reader` ごとに process で 1 回）を出し、黙って 0 件にしない（要求は middleware が必ず context を作るので出ない）。
 
-監査 table は query 本文、OCR 原文、tenant/user id の raw 値を保存しない。検索は `query_hash` と `query_chars`、filter key、安全チェックの code、検索件数・citation 件数、引用した文書 ID、RAG 設定 fingerprint を保存する（旧 standard の検索・context の内訳の列は #595 以降は既定値。既存の監査の行を変えないため列は残す。#596）。回答フローの工程と根拠は回答の記録（`rag_answer_records`）に残す。tenant/user id は `tenant_id_hash` / `user_id_hash` として保存する。取込は `source_sha256` と `source_bytes` を保存し、trace id / request id でアプリログ・Langfuse・Prometheus と相関する。
+監査 table は query 本文、OCR 原文、tenant/user id の raw 値を保存しない。検索は `query_hash` と `query_chars`、filter key、安全チェックの code、検索件数・citation 件数、引用した文書 ID、RAG 設定 fingerprint を保存する（検索・context の内訳の一部の列〔`memory_plan_id`・`rerank_top_n`・`context_*`・`agent_memory_*` など〕は既定値を書く。既存の監査の行を変えないため列は残す。#595・#596）。回答フローの工程と根拠は回答の記録（`rag_answer_records`）に残す。tenant/user id は `tenant_id_hash` / `user_id_hash` として保存する。取込は `source_sha256` と `source_bytes` を保存し、trace id / request id でアプリログ・Langfuse・Prometheus と相関する。
 
 ## Trace export
 

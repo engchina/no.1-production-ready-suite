@@ -21,10 +21,10 @@ updated: 2026-12-06
 | [confirmation-answer-rules.md](./confirmation-answer-rules.md) | 回答の規則を足す場所（回答プロンプトの役割の文・プロファイルの追加の指示）と既定の書き方 | 回答の書き方の規則を足す・変える前 |
 | [design/vision-text-projection.md](./design/vision-text-projection.md) | 図・画像の読み取りの文を回答用と検索用に分ける内部契約と、保存版・再処理の規則 | Vision の本文・検索の補助語・分割の対応に触る前 |
 | [image-parsing-purpose.md](./image-parsing-purpose.md) | 画像解析の用途（実データ・記録 / 画面例・説明用）の設定・版への固定・保存した読取方針との関係 | 画像の用途の設定・読取方針に触る前 |
-| [knowledge-base-management.md](./knowledge-base-management.md) | ナレッジベースのデータモデル・API・画面・項目抽出の仕様と、導入時の設計案・実装計画 | KB の API・所属・項目抽出の定義を変える前 |
+| [knowledge-base-management.md](./knowledge-base-management.md) | ナレッジベースのデータモデル・API・認可・画面・項目抽出の仕様 | KB の API・所属・項目抽出の定義を変える前 |
 | [knowledge-source-sync.md](./knowledge-source-sync.md) | 外部の知識源を継続して同期するときの契約（差分・再開・削除・権限の撤回）と manifest の CLI の使い方 | 知識源の同期の CLI・connector を足す・変える前 |
-| [language-resources.md](./language-resources.md) | 言語の書き方をコードからデータへ移す言語資源の設計（構成・保存の層・公開と再処理） | 言語資源の項目・保存・画面・重ね合わせに触る前 |
-| [rag-engine.md](./rag-engine.md) | 回答フローの検索・rerank・根拠の拡張・文脈の補完の仕様と、回答の設定の一覧・保存先 | 回答の検索・rerank・補完の工程や回答の設定を変える前 |
+| [language-resources.md](./language-resources.md) | 言語の書き方をデータとして持つ言語資源の設計（節の一覧・保存の層・公開と再処理・守ること） | 言語資源の項目・保存・画面・重ね合わせに触る前 |
+| [rag-engine.md](./rag-engine.md) | 回答フローの検索・rerank・根拠の拡張・文脈の補完の仕様と、回答・分割・Vision の設定の一覧・保存先、検索の実行方式 | 回答の検索・rerank・補完の工程や回答の設定を変える前 |
 | [reference-answer-flow.md](./reference-answer-flow.md) | 回答の生成の入力の選び方（上限内は 1 回・超えたら分割読取）・回答種別・技術的な再試行の仕様 | 回答の生成・分割読取・再試行を変える前 |
 | [retrieval-overflow.md](./retrieval-overflow.md) | 全文検索の式が語・文字数の上限に達したときの、要求ごとの補いの検索と記録の仕様、根拠が足りないときの扱い（生成後に LLM で確かめない・追加の検索は共有の枠） | 全文検索の上限・補いの検索・根拠不足のときの追加の検索を変える前 |
 | [structured-source-reader.md](./structured-source-reader.md) | JSONL へ変換した資料の原文の構造化表示と記録単位の強調の仕様・API・検証の手順 | 構造化レコードの原文表示・根拠の表示に触る前 |
@@ -38,10 +38,10 @@ updated: 2026-12-06
 | 文書 | 何の文書か | いつ読むか |
 |---|---|---|
 | [agents/development.md](./agents/development.md) | RAG 固有の技術スタック・systemd での配備・実 Oracle のテスト・旧名の置き換えの規則 | 依存・配備・実 Oracle のテスト・migration に触る前 |
-| [agents/structure.md](./agents/structure.md) | RAG の backend・frontend・services のディレクトリ構成 | コードの置き場所を決めるとき |
+| [agents/structure.md](./agents/structure.md) | RAG の backend・frontend・packages・services・evaluation のディレクトリ構成 | コードの置き場所を決めるとき |
 | [oracle-hnsw-vector-index.md](./oracle-hnsw-vector-index.md) | 主検索の HNSW ベクトル索引の推奨 DDL・検索精度プロファイル・メモリ見積もり・再現率の測り方 | ベクトル索引の値・検索精度・再作成の手順に触る前 |
-| [rag-architecture.md](./rag-architecture.md) | 取込から検索・回答・MCP までの全体の流れと、認可の範囲・監査・DDL 例・trace の構成、外部の講演の RAG 手法（AIDB Memory Engineering）と回答フローの対応 | 取込・検索・MCP の入口や認可の範囲の全体像、手法と回答フローの対応を確かめるとき |
-| [reference-rag-projects.md](./reference-rag-projects.md) | 外部の RAG の OSS・研究の一覧と、各手法を確定スタックへ再マップした採否のメモ | 新機能の設計で外部の手法を比べるとき |
+| [rag-architecture.md](./rag-architecture.md) | 取込から検索・回答・MCP までの全体の流れと、認可の範囲・監査・主な表・trace の構成、外部の講演の RAG 手法（AIDB Memory Engineering）と回答フローの対応 | 取込・検索・MCP の入口や認可の範囲の全体像、手法と回答フローの対応を確かめるとき |
+| [reference-rag-projects.md](./reference-rag-projects.md) | 外部の RAG の OSS・研究の一覧と、各手法を確定スタックへ再マップした採否（取り込んだもの・取り込まないもの）のメモ | 新機能の設計で外部の手法を比べるとき |
 
 ## 書き方（実装の規約・頻出の型・避ける型）
 
