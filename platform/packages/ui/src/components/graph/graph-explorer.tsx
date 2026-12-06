@@ -933,7 +933,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
             data-testid={testId ? `${testId}-menu` : undefined}>
             {shownItems.map((item) => (
               <button key={item.id} type="button" role="menuitem" tabIndex={-1} aria-haspopup={item.submenu ? "menu" : undefined}
-                className="flex items-center justify-between gap-2 rounded px-3 py-1.5 text-left text-sm text-fg hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+                className="flex items-center justify-between gap-2 rounded-sm px-3 py-1.5 text-left text-sm text-fg hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
                 onClick={() => { item.run(); if (!item.submenu) closeMenu(); }}>
                 {item.label}
                 {item.submenu && <ChevronRight size={14} aria-hidden="true" />}

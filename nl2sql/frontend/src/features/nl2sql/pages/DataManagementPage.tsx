@@ -2265,7 +2265,7 @@ function SyntheticWorkspace({
                   type="checkbox"
                   checked={syntheticUseComments}
                   onChange={(event) => onSyntheticUseCommentsChange(event.currentTarget.checked)}
-                  className="h-4 w-4 rounded border-border text-accent-fg"
+                  className="h-4 w-4 rounded-sm border-border text-accent-fg"
                 />
                 <span>{t("dataTools.syntheticData.useComments")}</span>
               </label>

@@ -143,7 +143,7 @@ export function AppShell({
               />
               {brand ? (
                 <div className="min-w-0 text-fg" title={brand.full}>
-                  <span className="block truncate whitespace-nowrap text-sm font-bold leading-5">{brand.line1}</span>
+                  <span className="block truncate whitespace-nowrap text-sm font-semibold leading-5">{brand.line1}</span>
                   <span className="block truncate whitespace-nowrap text-xs font-semibold leading-4 text-fg-muted">{brand.line2}</span>
                 </div>
               ) : null}

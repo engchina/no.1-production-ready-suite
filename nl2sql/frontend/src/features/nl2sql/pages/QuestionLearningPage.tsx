@@ -924,7 +924,7 @@ function TrainingDataPanel({
             type="checkbox"
             checked={replace}
             onChange={(event) => onReplaceChange(event.currentTarget.checked)}
-            className="mt-1 h-4 w-4 rounded border-border text-accent-fg"
+            className="mt-1 h-4 w-4 rounded-sm border-border text-accent-fg"
           />
           <span>{t("learning.classifier.replace")}</span>
         </label>
@@ -1670,7 +1670,7 @@ function TrainingCandidatesPanel({
                           else next.delete(item.history_id);
                           onSelectionChange(next);
                         }}
-                        className="h-4 w-4 rounded border-border text-accent-fg"
+                        className="h-4 w-4 rounded-sm border-border text-accent-fg"
                       />
                     </label>
                     <div className="min-w-0 pt-0.5">
