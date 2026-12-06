@@ -185,7 +185,6 @@ test("データ管理プレビューは全幅の一覧 → 全幅の詳細で、
   // 左右 1:1 の FixedSplitPane（C 型）ではなく、テーブル / ビューの管理と同じ全幅の一覧 → 全幅の詳細（#2315・#4645）。
   assert.doesNotMatch(dataManagementSource, /splitId="data-management-preview"/u);
   assert.match(dataManagementSource, /<DbObjectListDetail[\s\S]{0,200}idPrefix="data-management-preview"/u);
-  assert.match(dataManagementSource, /id="data-management-panel-preview"[\s\S]{0,300}framed=\{false\}/u);
   // 一覧で選ぶ → 詳細で結果、の構成が段階を示すので、ステップの表示は持たない。
   assert.doesNotMatch(dataManagementSource, /data-preview-steps/u);
   assert.doesNotMatch(dataManagementSource, /dataMgmt\.preview\.step/u);

@@ -926,7 +926,6 @@ export function TableManagementPage() {
               role="region"
               idPrefix="table-management"
               ariaLabel={t("tableMgmt.workspace.label")}
-              framed={false}
               processing={
                 schemaRefreshing && !schemaSync.ownsProgress ? (
                   <SchemaRefreshProcessing testId="table-management-workspace-processing" />

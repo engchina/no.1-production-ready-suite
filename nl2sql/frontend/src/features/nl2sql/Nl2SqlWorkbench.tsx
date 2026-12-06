@@ -1366,7 +1366,7 @@ function ExecutableNl2SqlWorkbench() {
         ) : null}
 
         <section
-          className="grid gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]"
+          className="grid gap-4"
           aria-label={t("nl2sql.workspace.label")}
           data-testid="nl2sql-workspace-shell"
         >

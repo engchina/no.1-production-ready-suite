@@ -1566,7 +1566,7 @@ export function OntologyBuildSection({
 
   return (
     <section
-      className="grid min-w-0 gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]"
+      className="grid min-w-0 gap-4"
       aria-label={t("profiles.ontologyBuild.title")}
       data-testid="profile-ontology-build"
     >
