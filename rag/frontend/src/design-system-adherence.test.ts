@@ -10,6 +10,7 @@ const LOADING_ICON = "loading を渡す Button には icon を渡す";
 const FOCUS_RING = "フォーカスの表示を ring";
 const HANDWRITTEN_SEARCH = "アイコン付きの入力欄（検索欄）を手書きしない";
 const HANDWRITTEN_DISCLOSURE = "開閉できる領域は <details> / <summary> を手書きせず";
+const HANDWRITTEN_ALERT = "エラーの表示に role=\"alert\" を手書きしない";
 const DISCLOSURE_SUMMARY_TERNARY = "Disclosure の summary を三項式で切り替えない";
 const DISCLOSURE_SUMMARY_FOOTER = "製品で Disclosure の summaryFooter を使わない";
 const HANDWRITTEN_TEXTAREA = "複数行の入力欄は <textarea> を手書きせず";
@@ -139,6 +140,24 @@ const d = <button aria-expanded={open}>詳細<DisclosureChevron expanded={open} 
 const e = <div data-details="x">詳細</div>;
 `);
     expect(linesWith(messages, HANDWRITTEN_DISCLOSURE)).toEqual([2, 3]);
+  });
+});
+
+describe("adherence: 手書きの role=\"alert\" のエラー表示（#6183）", () => {
+  it("文字列・式・三項式・テンプレートの role=alert を検出し、status・ほかの属性・共有の部品は許す", async () => {
+    const messages = await lint(`
+const a = <p className="text-sm text-danger-fg" role="alert">{message}</p>;
+const b = <div role={"alert"}>{message}</div>;
+const c = <div role={failed ? "alert" : "status"}>{message}</div>;
+const d = <div role={\`alert\`}>{message}</div>;
+const e = <p role="status">{message}</p>;
+const f = <FormStatus tone="danger" message={message} />;
+const g = <FieldError id="x-error" message={message} />;
+const h = <Banner severity="danger" title={message} />;
+const i = <div aria-label="alert">{message}</div>;
+const j = <div data-kind="alert" role="region">{message}</div>;
+`);
+    expect(linesWith(messages, HANDWRITTEN_ALERT)).toEqual([2, 3, 4, 5]);
   });
 });
 
