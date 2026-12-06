@@ -39,6 +39,11 @@
   --control-height-lg: 40px;
   --control-height-touch: 44px;
   --control-height-inline: 24px; /* 読み取り専用のメタデータの行内コピー（#4246）。 */
+  /* 表の行の最小の高さ（#6150）。セルの上下の余白は詰め、行の高さはこの値で決める（2 行のセル・行のメニューのある行が
+     ちょうどこの高さになる）。行そのものは押す対象ではないので、タッチ端末でも変えない（行の中の操作部品が 44px になる）。 */
+  --table-row-height: 40px;
+  --table-row-height-dense: 32px;
+  --table-header-height: 36px;
   --button-height-sm: var(--control-height-sm);
   --button-height-md: var(--control-height-md);
   --button-height-lg: var(--control-height-lg);
@@ -96,5 +101,7 @@
     --control-height-lg: var(--control-height-touch);
     --control-height-inline: var(--control-height-touch);
     --nav-item-height: var(--control-height-touch);
+    /* 並べ替えの列見出しは th 全体がボタン（#6150）。 */
+    --table-header-height: var(--control-height-touch);
   }
 }

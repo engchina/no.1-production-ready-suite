@@ -57,12 +57,13 @@ export function TableSkeleton({
   const columnCount = Math.max(1, columns);
   return (
     <div
-      className={cn("overflow-hidden rounded-md border border-border bg-surface", className)}
+      // 表（`DataTable`）と同じ形: 外枠なし・下の 1 本の線・行の高さはトークン（#6150）。
+      className={cn("overflow-hidden border-b border-border bg-surface", className)}
       aria-hidden="true"
       data-testid={testId}
       data-skeleton="table"
     >
-      <div className="flex h-[2.5rem] items-center gap-4 bg-surface-sunken px-3" data-skeleton-part="header">
+      <div className="flex h-[var(--table-header-height)] items-center gap-4 px-3" data-skeleton-part="header">
         {Array.from({ length: columnCount }, (_, column) => (
           <div key={column} className={columnClass(column)}>
             <div className={cn(SKELETON_CLASS, "h-3 w-1/3")} />
@@ -74,7 +75,7 @@ export function TableSkeleton({
           key={row}
           data-skeleton-row={row < base ? "base" : "md"}
           className={cn(
-            "h-[3.5rem] items-center gap-4 border-t border-border/70 px-3",
+            "h-[var(--table-row-height)] items-center gap-4 border-t border-border/70 px-3",
             row < base ? "flex" : "hidden md:flex"
           )}
         >

@@ -44,7 +44,7 @@
   --color-surface:          light-dark(var(--neutral-0),   var(--neutral-900));
   --color-surface-raised:   light-dark(var(--neutral-0),   var(--neutral-850));  /* popover, dropdown, toast */
   --color-surface-overlay:  light-dark(var(--neutral-0),   var(--neutral-800));  /* dialog, command palette */
-  --color-surface-sunken:   light-dark(var(--neutral-50),  var(--neutral-950));  /* 表ヘッダ, 入力の窪み */
+  --color-surface-sunken:   light-dark(var(--neutral-50),  var(--neutral-950));  /* 入力の窪み, 処理中の枠（表頭は面と同じ地。#6150） */
   --color-surface-hover:    light-dark(var(--neutral-100), var(--neutral-850));
   --color-surface-disabled: light-dark(var(--neutral-100), var(--neutral-825));
 

@@ -248,7 +248,9 @@ export function DataTable<T>({
   scrollAriaLabel,
   scrollTestId,
 }: DataTableProps<T>) {
-  const cellPad = dense ? "px-3 py-1.5" : "px-3 py-2";
+  // 行の高さはトークンの最小の高さで決め、上下の余白は詰める（#6150）。`<td>` の height は最小の高さとして働く。
+  const cellPad = dense ? "h-[var(--table-row-height-dense)] px-3 py-0.5" : "h-[var(--table-row-height)] px-3 py-1";
+  const headerPad = "h-[var(--table-header-height)] px-3 py-1";
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const isMd = useMediaQuery(MD_QUERY);
@@ -360,7 +362,8 @@ export function DataTable<T>({
       className={cn(
         // relative: 行の中の読み上げ専用のラベル（`sr-only` は position: absolute）の包含ブロックを表のスクロール領域にする。
         // 無いと包含ブロックが表の外になり、横スクロールで隠れた列のラベルが本文（main）を横にはみ出させる。
-        "relative rounded-md border border-border bg-surface",
+        // 外枠と角丸は持たない（面は 1 枚。#6150）。表の終わりは下の 1 本の線で示す。
+        "relative border-b border-border bg-surface",
         scrollWithinParent ? "overflow-visible" : scrollable ? "overflow-auto [scrollbar-gutter:stable]" : "overflow-x-auto",
         scrollAriaLabel && "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
         className
@@ -372,7 +375,7 @@ export function DataTable<T>({
         aria-label={ariaLabel}
         data-testid={testId}
       >
-        <thead className={cn("bg-surface-sunken text-fg-muted", stickyHeader && "sticky top-0 z-10")}>
+        <thead className={cn("bg-surface text-fg-muted", stickyHeader && "sticky top-0 z-10")}>
           <tr>
             {columns.map((column) => {
               const alignClass = column.align ? ALIGN_CLASS[column.align] : "text-left";
@@ -384,15 +387,15 @@ export function DataTable<T>({
                     key={column.key}
                     scope="col"
                     aria-sort={ariaSortValue(sort, column.key)}
-                    className={cn("p-0", alignClass, "font-semibold", headerCellSticky, column.headerClassName)}
+                    className={cn("p-0", alignClass, "font-medium", headerCellSticky, column.headerClassName)}
                   >
                     {/* 当たり判定は <th> 全体（文字高だけのボタンは 24px の最小タップ領域を割る）。タッチ端末では 44px。 */}
                     <button
                       type="button"
                       onClick={() => toggleSort(column.key)}
                       className={cn(
-                        cellPad,
-                        "flex min-h-[var(--button-height-sm)] w-full cursor-pointer items-center gap-1 whitespace-nowrap font-semibold transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring forced-colors:hover:bg-[Highlight] forced-colors:hover:text-[HighlightText]",
+                        "px-3 py-1",
+                        "flex min-h-[var(--table-header-height)] w-full cursor-pointer items-center gap-1 whitespace-nowrap font-medium transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring forced-colors:hover:bg-[Highlight] forced-colors:hover:text-[HighlightText]",
                         column.align === "right" ? "justify-end" : column.align === "center" ? "justify-center" : "justify-start",
                         active ? "text-fg" : "text-fg-muted"
                       )}
@@ -407,7 +410,7 @@ export function DataTable<T>({
                 <th
                   key={column.key}
                   scope="col"
-                  className={cn(cellPad, alignClass, "font-semibold", "whitespace-nowrap", headerCellSticky, column.headerClassName)}
+                  className={cn(headerPad, alignClass, "font-medium", "whitespace-nowrap", headerCellSticky, column.headerClassName)}
                 >
                   {column.header}
                 </th>

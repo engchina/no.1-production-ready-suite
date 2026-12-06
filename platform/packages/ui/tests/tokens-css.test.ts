@@ -318,4 +318,14 @@ describe("tokens CSS", () => {
       expect(read(file)).not.toMatch(/\.dark\s*\{[^}]*#[0-9a-f]{3,8}/i);
     }
   });
+
+  it("表の行・表頭の高さはトークンで決め、タッチ端末は表頭だけ 44px にする（#6150）", () => {
+    const spacing = read("tokens/spacing.css");
+    expect(spacing).toMatch(/--table-row-height:\s*40px;/);
+    expect(spacing).toMatch(/--table-row-height-dense:\s*32px;/);
+    expect(spacing).toMatch(/--table-header-height:\s*36px;/);
+    const coarse = spacing.slice(spacing.indexOf("@media (pointer: coarse)"));
+    expect(coarse).toMatch(/--table-header-height:\s*var\(--control-height-touch\);/);
+    expect(coarse).not.toMatch(/--table-row-height:/);
+  });
 });

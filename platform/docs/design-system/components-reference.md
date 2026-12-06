@@ -612,13 +612,13 @@ export function Pagination({ page = 1, totalPages = 1, onPageChange, summary, pa
     <nav aria-label={pageIndicator || summary} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "var(--space-2)", font: "var(--text-meta)", color: "var(--color-fg-muted)" }}>
       <span className="tnum">{summary}</span>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--gap-action)" }}>
-        <Button variant="secondary" size="sm" icon="ChevronLeft" disabled={page <= 1} onClick={() => onPageChange && onPageChange(page - 1)}>
+        <Button variant="ghost" size="sm" icon="ChevronLeft" disabled={page <= 1} onClick={() => onPageChange && onPageChange(page - 1)}>
           <span>{prevLabel}</span>
         </Button>
         {pageIndicator ? (
           <span className="tnum" style={{ display: "inline-flex", alignItems: "center", minHeight: 32, padding: "0 var(--space-3)", borderRadius: "var(--button-radius)", border: "1px solid var(--color-border-control)", color: "var(--color-fg)" }}>{pageIndicator}</span>
         ) : null}
-        <Button variant="secondary" size="sm" trailingIcon="ChevronRight" disabled={page >= totalPages} onClick={() => onPageChange && onPageChange(page + 1)}>
+        <Button variant="ghost" size="sm" trailingIcon="ChevronRight" disabled={page >= totalPages} onClick={() => onPageChange && onPageChange(page + 1)}>
           <span>{nextLabel}</span>
         </Button>
       </div>
@@ -679,8 +679,8 @@ import React from "react";
 import { Icon } from "../core/Icon.jsx";
 
 /**
- * Every list and result set. text-xs body, bg-background header, px-3 py-2 cells
- * (dense: py-1.5), divide-border/70 rows. Replaces the hand-written <table>s in all three apps.
+ * Every list and result set. text-xs body, no outer frame, surface header, rows at least --table-row-height
+ * (dense: --table-row-height-dense), divide-border/70 rows. Replaces the hand-written <table>s in all three apps.
  * columns: [{ key, header, align?: "left"|"right", mono?, sortable?, render?(row) }]
  */
 export function DataTable({ columns = [], rows = [], rowKey = "id", dense = false, sort, onSortChange, onRowClick, emptyText = "データがありません", loading = false, ariaLabel }) {
@@ -1494,7 +1494,7 @@ export interface InfoTipProps
 // packages/ui/src/lib/list-density.ts（NL2SQL の src/lib/list-density.ts から移した。値は同じ）
 INFORMATION_TABLE_VISIBLE_ROWS       // { base: 5, md: 8 } — DataTable の visibleRows
 INFORMATION_TABLE_FIXED_VISIBLE_ROWS // 5 — 幅によらず 5 行の一覧
-INFORMATION_TABLE_ROW_CLASS          // "h-[3.5rem]" — DataTable の rowProps の className（行の最小高さ）
+INFORMATION_TABLE_ROW_CLASS          // "h-[var(--table-row-height)]"（40px。#6150）— DataTable の rowProps の className（行の最小高さ）
 INFORMATION_LIST_ROW_CLASS           // "min-h-[3.5rem]" — 表ではない行リストの行
 INFORMATION_LIST_SCROLL_CLASS        // "max-h-[17.5rem] overflow-auto md:max-h-[28rem]" — 表ではない行リストの 5 / 8 行
 INFORMATION_CARD_LIST_SCROLL_CLASS   // 通常の一覧の1.5倍（md 未満26.25rem・md 以上42rem）
@@ -1509,7 +1509,7 @@ INFORMATION_TABLE_FOCUS_CLASS        // Tab で到達できるスクロール領
 export const SKELETON_CLASS = "animate-pulse rounded-md bg-surface-hover motion-reduce:animate-none";
 export function Skeleton({ className, testId }: { className?: string; testId?: string });
 
-/** 表の形。DataTable と同じ枠・表頭（surface-sunken、2.5rem）・行（3.5rem）に列ごとの棒。
+/** 表の形。DataTable と同じ形（外枠なし・下の 1 本の線）・表頭（`--table-header-height`）・行（`--table-row-height`）に列ごとの棒（#6150）。
  *  rows の既定は { base: 5, md: 8 }。md 以上だけの行は CSS（hidden md:flex）で出し分け、最初の描画で高さが決まる。 */
 export function TableSkeleton({ rows, columns = 4, className, testId }: TableSkeletonProps);
 

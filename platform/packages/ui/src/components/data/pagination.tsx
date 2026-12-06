@@ -553,7 +553,7 @@ function AdvancedPager({ page, totalPages, labels, disabled, onPageChange }: Pag
       <div className="flex min-w-0 items-center gap-1.5">
         <Button
           type="button"
-          variant="secondary"
+          variant="ghost"
           size="sm"
           iconOnly
           icon={ChevronsLeft}
@@ -566,7 +566,7 @@ function AdvancedPager({ page, totalPages, labels, disabled, onPageChange }: Pag
         />
         <Button
           type="button"
-          variant="secondary"
+          variant="ghost"
           size="sm"
           icon={ChevronLeft}
           disabled={disabled || atFirst}
@@ -605,7 +605,7 @@ function AdvancedPager({ page, totalPages, labels, disabled, onPageChange }: Pag
         </span>
         <Button
           type="button"
-          variant="secondary"
+          variant="ghost"
           size="sm"
           trailingIcon={ChevronRight}
           disabled={disabled || atLast}
@@ -615,7 +615,7 @@ function AdvancedPager({ page, totalPages, labels, disabled, onPageChange }: Pag
         </Button>
         <Button
           type="button"
-          variant="secondary"
+          variant="ghost"
           size="sm"
           iconOnly
           icon={ChevronsRight}
@@ -653,7 +653,7 @@ function CursorPager({
     <div className="flex min-w-0 items-center gap-1.5" data-pagination-pager="cursor">
       <Button
         type="button"
-        variant="secondary"
+        variant="ghost"
         size="sm"
         icon={ChevronLeft}
         disabled={disabled || page <= 1}
@@ -663,13 +663,13 @@ function CursorPager({
       </Button>
       <span
         role="status"
-        className="tnum inline-flex min-h-[var(--button-height-sm)] items-center whitespace-nowrap rounded-control border border-border-control px-3 text-fg"
+        className="tnum inline-flex min-h-[var(--button-height-sm)] items-center whitespace-nowrap px-1 text-fg"
       >
         {totalKnown ? labels.pageIndicator(page, totalPages) : labels.cursorPage(page)}
       </span>
       <Button
         type="button"
-        variant="secondary"
+        variant="ghost"
         size="sm"
         trailingIcon={ChevronRight}
         disabled={disabled || page >= totalPages}

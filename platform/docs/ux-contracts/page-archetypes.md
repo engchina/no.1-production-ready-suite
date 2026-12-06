@@ -104,6 +104,7 @@ usePagination<T>(items: T[], pageSize?: number, options?)
 [1–25 / 123 件] [表示件数 25 件▾]            [«] [‹ 前へ] [ 1 ] / 5 ページ [次へ ›] [»]
 ```
 
+- 送りのボタン（最初へ・前へ・次へ・最後へ）は枠なし（`ghost`）。枠を持つのは入力（ページ番号の入力欄・表示件数の選択）だけ（#6150）。
 - 文言は `labels`（製品の `paginationLabels()`。i18n の `pager.*`）と `range` から部品が作る。数値は `formatPaginationNumber`（桁区切り）、範囲の区切りは en dash、等幅数字（`tnum`）。翻訳済みの文字列を props で個別に渡さない（#1891 で削除）。
 - 既定の `pageSize` は `DEFAULT_PAGE_SIZE`（25。#1952）。画面ごとの `PAGE_SIZE` を作らない。表示件数を選べる一覧は `onPageSizeChange`（10 / 25 / 50 / 100）を渡し、件数を変えたら 1 ページ目へ戻す。ページ番号と件数は作業状態（URL / sessionStorage）に残す（[workspace-state.md](./workspace-state.md)）。
 - ページ番号の入力: 数値で、Enter か欄を離れたときに移る。範囲の外・数でない値は直前のページに戻し、理由を入力欄の下に出す（入力を黙って捨てない）。Escape は入力を戻す。IME の変換を確定する Enter では移らない。
