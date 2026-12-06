@@ -18,8 +18,8 @@ updated: 2026-12-07
 |---|---|---|
 | [agents/ontology-standard.md](./agents/ontology-standard.md) | オントロジーの中身・用語の訳・画面の説明・生成の方針の規則 | オントロジーの生成・検証・Markdown・画面を変える前 |
 | [agents/security-contracts.md](./agents/security-contracts.md) | 「AI 活用」のデータの見え方・role の権限昇格の防止・安全チェック・状態保持の規則 | 権限・会話・実行履歴・安全チェックの判定を変える前 |
-| [deepsec-data-grant.md](./deepsec-data-grant.md) | Deep Data Security の前提と V001 の適用・実行時の失敗と再適用・Data Grant の判定と付け外しの順序・条件グループと関連テーブル条件 | Deep Data Security の設定・Data Grant の生成と適用・行条件を変える前 |
 | [db-admin-chat.md](./db-admin-chat.md) | DB 管理チャットの仕様（権限・生成・文ごとの実行・確認語・止める文・列の検査・API・会話の履歴・画面） | DB 管理チャットの生成・実行・監査・画面を変える前 |
+| [deepsec-data-grant.md](./deepsec-data-grant.md) | Deep Data Security の前提と V001 の適用・実行時の失敗と再適用・Data Grant の判定と付け外しの順序・条件グループと関連テーブル条件 | Deep Data Security の設定・Data Grant の生成と適用・行条件を変える前 |
 | [profile-ontology-capabilities.md](./profile-ontology-capabilities.md) | 業務プロファイルのオントロジーの 13 分類・AI 構築・Markdown の公開・診断・統合の規則の設計 | オントロジーの構築・公開・検証を変える前 |
 | [sample-data.md](./sample-data.md) | 「サンプルデータ管理」の 3 種の取り込み・削除の動作、API、同名オブジェクトの扱い | サンプルデータの取り込み・削除を変える前 |
 | [security-rbac-deepsec.md](./security-rbac-deepsec.md) | 認証・RBAC・データの見え方・MCP の権限・SQL 実行画面の安全境界（Deep Data Security と識別子の引用の規則は分けた文書へのリンク） | 認証・権限・データの見え方・MCP の認可を変える前 |

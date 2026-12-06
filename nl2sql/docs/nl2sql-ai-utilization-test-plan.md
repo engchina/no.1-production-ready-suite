@@ -25,7 +25,7 @@ updated: 2026-12-07
 
 チャットを対象外にする理由: チャットは会話・ジョブ・処理の経過の API を使い、専用の仕様（[sql-chat.md](./sql-chat.md)）と自動テストがある。この文書の fixture（`mock-responses/`）はチャットの API の応答を持たないので、同じ確認を 2 か所に書かない。
 
-**確かめた範囲（2026-12-07、#6157）**: 対象メニューの表・画面 URL・権限の名前・各節の「対象 API」の path は、今のコード（`nav-config.ts`・`app/security/permissions.py` の `ROUTE_PERMISSIONS`）と突き合わせた。4 章以降の個々のテスト項目の手順・期待結果（ボタンの名前・部品の名前）は、作成の時点（2026-08）のままで、今の画面とは突き合わせていない。手順の文言が画面と違うときは、画面と各機能の仕様（[sql-structure-roundtrip.md](./sql-structure-roundtrip.md) など）を正とする。
+**確かめた範囲（2026-12-07、#6157）**: 対象メニューの表・画面 URL・権限の名前は、今のコード（`nav-config.ts`・`menu-permissions.ts`・`app/security/permissions.py`）と突き合わせた。各節の「対象 API」は、route があること（`ROUTE_PERMISSIONS` の登録）だけを確かめた。今の画面がその API を呼ぶかは、6 章の `/analyze`・`/reverse` のほかは確かめていない。4 章以降の個々のテスト項目の手順・期待結果（ボタンの名前・部品の名前）は、作成の時点（2026-08）のままで、今の画面とは突き合わせていない。手順の文言が画面と違うときは、画面と各機能の仕様（[sql-structure-roundtrip.md](./sql-structure-roundtrip.md) など）を正とする。
 
 テストデータ配置先:
 
@@ -135,9 +135,10 @@ updated: 2026-12-07
 - `GET /api/nl2sql/profiles/{profile_id}`
 - `GET /api/schema/objects`
 - `GET /api/schema/objects/{owner}/{object_name}`
-- `POST /api/nl2sql/analyze`
-- `POST /api/nl2sql/reverse`
 - `POST /api/nl2sql/reverse/deep`
+- `POST /api/nl2sql/reverse/sql`
+- `POST /api/nl2sql/reverse/question-sql`
+- `POST /api/nl2sql/analyze`・`POST /api/nl2sql/reverse`（route はあるが、今の画面〔`SqlToQuestionPage.tsx`〕からは呼ばない。画面が呼ぶのは上の 3 つで、流れは [sql-structure-roundtrip.md](./sql-structure-roundtrip.md)。下の REV-003・REV-005 と fixture はこの 2 つの API の形のまま）
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |

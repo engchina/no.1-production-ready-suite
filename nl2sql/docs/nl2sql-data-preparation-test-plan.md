@@ -31,7 +31,7 @@ updated: 2026-12-07
 
 DB 管理チャットを対象外にする理由: 会話・生成・文ごとの実行・確認語・止める文の仕様が [db-admin-chat.md](./db-admin-chat.md) にあり、専用の自動テストがある。この文書の fixture は DB 管理チャットの API の応答を持たないので、同じ確認を 2 か所に書かない。
 
-**確かめた範囲（2026-12-07、#6157）**: 対象機能の表のメニューの名前と API の path、合成データ（DP-DATA-008・009）、サンプルデータ管理の節の名前は、今のコード（`nav-config.ts`・`app/security/permissions.py` の `ROUTE_PERMISSIONS`・[synthetic-data-generation.md](./synthetic-data-generation.md)・[sample-data.md](./sample-data.md)）と突き合わせた。そのほかの個々のテスト項目の手順・期待結果（ボタンの名前・部品の名前・応答の値）は、作成の時点（2026-08〜09）のままで、今の画面とは突き合わせていない。手順の文言が画面と違うときは、画面と各機能の仕様を正とする。
+**確かめた範囲（2026-12-07、#6157）**: 対象機能の表のメニューの名前、合成データ（DP-DATA-008・009）、サンプルデータ管理の節の名前は、今のコード（`nav-config.ts`・[synthetic-data-generation.md](./synthetic-data-generation.md)・[sample-data.md](./sample-data.md)）と突き合わせた。表の「主要 API」は、route があること（`app/security/permissions.py` の `ROUTE_PERMISSIONS` の登録）だけを確かめた（今の画面がその API を呼ぶかは、合成データの `/synthetic-data/runs*` のほかは確かめていない）。そのほかの個々のテスト項目の手順・期待結果（ボタンの名前・部品の名前・応答の値）は、作成の時点（2026-08〜09）のままで、今の画面とは突き合わせていない。手順の文言が画面と違うときは、画面と各機能の仕様を正とする。
 
 ## 前提条件
 

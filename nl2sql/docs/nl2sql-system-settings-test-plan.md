@@ -36,7 +36,7 @@ updated: 2026-12-07
 
 対象外にする理由: この 5 画面は「システム設定」のセクションの外にあり（軌跡の記録・チャットの添付・回答の注意書き・API キーは 3 製品で共有する部品）、この文書の fixture（`docs/test-data/nl2sql-system-settings/`）はその API の応答を持たない。fixture の directory は `.gitleaksignore` が path で指すので動かさず、足りない画面は自動テストに任せる。
 
-**確かめた範囲（2026-12-07、#6157）**: 対象メニューの表・画面 URL・権限の名前・各節の「対象 API」の path は、今のコード（`nav-config.ts`・`platform/packages/system-settings/src/paths.ts`・`app/security/permissions.py` の `ROUTE_PERMISSIONS`）と突き合わせた。4 章以降の個々のテスト項目の手順・期待結果（ボタンの名前・部品の名前）は、作成の時点のままで、今の画面とは突き合わせていない。手順の文言が画面と違うときは、画面を正とする。
+**確かめた範囲（2026-12-07、#6157）**: 対象メニューの表・画面 URL・権限の名前は、今のコード（`nav-config.ts`・`platform/packages/system-settings/src/paths.ts`・`app/security/permissions.py`）と突き合わせた。各節の「対象 API」は、route があること（`ROUTE_PERMISSIONS` の登録）だけを確かめた（今の画面がその API を呼ぶかは確かめていない）。4 章以降の個々のテスト項目の手順・期待結果（ボタンの名前・部品の名前）は、作成の時点のままで、今の画面とは突き合わせていない。手順の文言が画面と違うときは、画面を正とする。
 
 テストデータ配置先:
 

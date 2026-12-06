@@ -29,7 +29,11 @@ updated: 2026-12-07
 LLM/VLM は OCI Enterprise AI のみ、embedding は OCI GenAI のみ、永続 state と SQL/DB 操作は Oracle に集約する。外部 LLM provider や外部 vector DB は使わない。
 
 Classifier model は `classifier_artifact` 1 件のみを保存する。学習または artifact import が成功すると
-現在の model を置き換え、model registry・version 切替・個別削除 API は提供しない。
+現在の model を置き換え、model registry・version 切替・個別削除 API は提供しない。旧 snapshot に
+`classifier_model_registry` が残っていても active な `classifier_artifact` だけを引き継ぎ、履歴 version は
+次回保存時に破棄する（`backend/tests/test_database_persistence.py` の
+`test_legacy_classifier_registry_migration_keeps_only_the_active_model`・
+`test_legacy_classifier_registry_does_not_reactivate_an_archived_model` が確かめる）。
 
 ## 今の画面との対応
 
@@ -37,16 +41,18 @@ Classifier model は `classifier_artifact` 1 件のみを保存する。学習�
 
 | 旧版の機能 | 今の画面 | 画面が呼ぶ API |
 |---|---|---|
-| 質問の分類器（学習データの取込・編集・学習・予測・状態） | 改善・運用 › 質問分類モデル管理（`/question-classifier-models`） | `/classifier`・`/classifier/training-data*`・`/classifier/train`・`/classifier/predict` |
-| フィードバックの一覧・レビュー・ベクトルの索引の設定と再構築 | 改善・運用 › フィードバック管理（`/feedback-management`） | `/feedback`・`/feedback/admin-review`・`/feedback-config`・`/select-ai/feedback*` |
+| 質問の分類器（学習データの取込・編集・学習・予測・状態） | 改善・運用 › 質問分類モデル管理（`/question-classifier-models`） | `/classifier`・`/classifier/training-data*`・`/classifier/training-candidates`・`/classifier/train`・`/classifier/predict` |
+| フィードバックの一覧・レビュー・削除・設定、Select AI のフィードバックとベクトルの索引 | 改善・運用 › フィードバック管理（`/feedback-management`） | `/feedback`・`/feedback/{history_id}`・`/feedback/admin-review`・`/feedback-config`・`/select-ai/feedback`・`/select-ai/feedback/delete`・`/select-ai/feedback/vector-index`・`GET /select-ai/db-profiles` |
 | 用語・同義語を使うかの切替 | AI 活用 › SQL 生成（`/query`）の実行オプション「用語・同義語を使う」 | `/rewrite`（`use_glossary`） |
-| SQL の逆生成（質問の生成） | AI 活用 › SQL から質問を生成（`/sql-to-question`） | `/reverse`・`/reverse/deep` |
-| Select AI の DB profile の一覧 | 改善・運用 › 業務プロファイル（`/profiles`。Oracle への反映）・フィードバック管理、データ準備 › データの管理（合成データの生成で使う profile の選択） | `GET /select-ai/db-profiles`・`/profiles/{profile_id}/oracle-sync-jobs` |
-| Excel / CSV の取込と出力 | データ準備 › テーブルの管理（`/table-management`）・データの管理（`/data-management`） | `/db-admin/import-tabular`・`/db-admin/upload-csv`・`/db-admin/preview-data/export.xlsx` |
-| COMMENT ON・annotations の SQL の生成と実行 | データ準備 › コメント管理（`/comment-management`）・アノテーション管理（`/annotation-management`） | `/comments/generate-sql`・`/annotations/generate-sql`、実行は `/db-admin/statements` |
-| DBMS_CLOUD_AI の合成データの生成 | データ準備 › データの管理（`/data-management`） | `/synthetic-data/runs*`（[synthetic-data-generation.md](./synthetic-data-generation.md)） |
+| SQL の逆生成（SQL から論理構造と質問を作り、質問から SQL を作り直す） | AI 活用 › SQL から質問を生成（`/sql-to-question`） | `/reverse/deep`・`/reverse/sql`・`/reverse/question-sql`（[sql-structure-roundtrip.md](./sql-structure-roundtrip.md)） |
+| Select AI の DB profile の一覧と Oracle への反映 | 改善・運用 › 業務プロファイル（`/profiles`） | `GET /select-ai/db-profiles`・`/select-ai/db-profiles/refresh-jobs`・`/select-ai/db-profile-refresh-jobs/{job_id}`・`/profiles/{profile_id}/oracle-sync-jobs`・`/oracle-sync-jobs/{job_id}` |
+| Excel / CSV の取込と出力 | データ準備 › テーブルの管理（`/table-management`）・ビューの管理（`/view-management`）・データの管理（`/data-management`） | `/db-admin/import-tabular`・`/db-admin/tables/{table_name}/export.xlsx`（テーブルの管理）、`/db-admin/views/{view_name}/export.xlsx`（ビューの管理）、`/db-admin/upload-csv`・`/db-admin/preview-data/export.xlsx`（データの管理） |
+| COMMENT ON・annotations の SQL の生成と実行 | データ準備 › コメント管理（`/comment-management`）・アノテーション管理（`/annotation-management`） | `/metadata-samples`・`/comments/generate-sql`・`/annotations/generate-sql`、実行は `/db-admin/statements` |
+| DBMS_CLOUD_AI の合成データの生成 | データ準備 › データの管理（`/data-management`） | `GET /select-ai/db-profiles`・`/select-ai/db-profiles/{profile_name}`（生成に使う profile の選択）、`/synthetic-data/runs*`・`/synthetic-data/results`（[synthetic-data-generation.md](./synthetic-data-generation.md)） |
 
-画面から呼ばない API（API と CLI だけ）: `/classifier/model/import`、`/select-ai/db-profiles/{profile_name}/drop`、`/select-ai-agent/run-team`、`/comments/suggest`・`/comments/apply`、`/annotations/generate`・`/annotations/apply`、`/synthetic-data/generate`。
+「画面が呼ぶ API」は、`nl2sql/frontend/src` の呼び出し（`git grep '/api/nl2sql/'`）で確かめたもの（route があるだけの API は入れない。2026-12-07、#6157）。
+
+画面から呼ばない API（API と CLI だけ。frontend の呼び出しは 0 件）: `/classifier/model/import`・`/classifier/models/import`、`/select-ai/db-profiles/{profile_name}/drop`、`/select-ai-agent/run-team`、`/comments/suggest`・`/comments/apply`、`/annotations/generate`・`/annotations/apply`、`/synthetic-data/generate`、決定論の解析・逆生成の `/analyze`・`/reverse`。
 
 DB を変更する画面の操作は、通常の SQL の生成と実行の導線から分け、実行確認語（`ADMIN_EXECUTE`。対象の名前の確認を求める操作は対象の名前）の入力を求める（共有の `ExecutionConfirmationField`）。
 
