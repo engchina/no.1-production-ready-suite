@@ -193,7 +193,9 @@ def test_rules_moved_to_the_schema_reach_the_model() -> None:
     wire = json.dumps(type_to_text_format_param(model), ensure_ascii=False)
     assert "answer_body" in wire and "citations" not in wire
     assert "summary_part_indexes" not in wire and "answer_parts" not in wire
-    assert "引用原文と逐語で示す語句は原文の表記と言語のままにする" in wire
+    # 原文の表記を保つ規則は、回答の言語の規則と同じ行へ戻した（決定 D-6172。schema の説明と重ねない）。
+    assert "原文の表記と言語のままにする" not in wire
+    assert grounded.generation_system_prompt().count("引用原文と逐語で示す語句は原文の表記と言語のままにする") == 1
 
 
 def _steps(prompt: str) -> dict[int, str]:

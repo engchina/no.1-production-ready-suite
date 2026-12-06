@@ -37,15 +37,18 @@ def test_generation_prompt_answers_in_the_language_of_the_question() -> None:
 
     決定 D-6172（rag/docs/decisions/D-6172-answer-in-question-language.md）を確かめる。
     既定の言語は、原質問の言語が決まらないときの扱いにだけ書き、明示が無いときの回答の言語として指示しない。
+    引用した原文と逐語で示す語句を訳さない規則は、同じ行に置く（別の言語の本文で、資料の画面の名前を訳さないため）。
     """
     prompt = grounded.generation_system_prompt()
     language_lines = [line for line in prompt.splitlines() if "言語" in line and "原質問" in line]
     assert len(language_lines) == 1, language_lines
     (line,) = language_lines
-    by_question, explicit, fallback = line.removeprefix("- ").split("。")[:3]
+    # 文の数も固定する（同じ行の後ろに逆向きの文を足しても気づく）。
+    by_question, explicit, fallback, verbatim = (sentence for sentence in line.removeprefix("- ").split("。") if sentence)
     assert by_question == "回答は原質問が書かれた言語で書く"
     assert "明示" in explicit
     assert default_response_language() in fallback and "決まらない" in fallback
+    assert verbatim == "引用原文と逐語で示す語句は原文の表記と言語のままにする"
     assert prompt.count(default_response_language()) == 1
 
 

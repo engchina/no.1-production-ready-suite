@@ -39,7 +39,7 @@ def generation_language_schema(base: type[BaseModel], question: str) -> type[Bas
     )
     # 回答言語で書く欄の名前は、応答の型の文字列の項目から差し込む（文に手で写すと、型を変えたときに残る。#6166）。
     written = "・".join(name for name, field in base.model_fields.items() if field.annotation is str)
-    description = f"モデルが書く文の欄（{written}）はすべてこの回答言語で書く。引用原文と逐語で示す語句は原文の表記と言語のままにする。"
+    description = f"モデルが書く文の欄（{written}）はすべてこの回答言語で書く。"
     return create_model(
         base.__name__, __base__=base, response_language=(contract, Field(default_factory=contract, description=description))
     )
