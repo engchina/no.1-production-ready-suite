@@ -57,7 +57,7 @@ Agent / NL2SQL に同じ入力・出力・最終判断の契約が必要とは�
 回答で使うルールは、呼び出し元が質問に合うと決めて渡した業務ガイドのルール（`pinned` の印）だけです。質問との語の一致では選びません（`rag_engine/knowledge/rule_matching.py` の `select_guide_rules`）。
 
 - 対象は、有効（`active`）で `pinned` の印を持つルール。入力の順のまま、上限（`runtime_knowledge.MAX_RULES`）まで選びます。上限が 0 以下でも 1 件は選びます。
-- 選択の記録は `expansion_decisions`（`source=rule`）に残します。`reason` は `caller_selected`（選んだ）か `limit`（上限で外した）で、語が命中したとは記録しません（`matched_labels`・`contributions`・`conditions`・`unmet` は空）。`score_kind=ranking_only`・`rank`・`analysis_version` を添えます。印は認可・同意の根拠ではありません。
+- 選択の記録は `expansion_decisions`（`source=rule`）に残します。この段の `reason` は `caller_selected`（選んだ）か `limit`（上限で外した）で（選んだルールを回答の指示に使わなかったときは、下の理由に置き換わる）、語が命中したとは記録しません（`matched_labels`・`contributions`・`conditions`・`unmet` は空）。`score_kind=ranking_only`・`rank`・`analysis_version` を添えます。印は認可・同意の根拠ではありません。
 - 選んだルールのうち回答の指示に使うものは、`rule_application.select_rule_applications` が入力の順で決めます（上限は `runtime_knowledge.MAX_MATCHED_RULES`）。本文の無いルール（`no_generation_instruction`）・同じ本文のルール（`duplicate_instruction`）・上限を超えた分（`application_budget`）は使いません。使ったかどうかは選択の記録の `accepted` に入り、選択の段の結果は `matching_eligible`・`match_reason` に残ります。
 
 用語・同義語の照合（`runtime_knowledge._matched_terms`）は、条件・順位の層を使いません。同じ正規化のキーで、英数字とアンダースコアだけのラベルは ASCII の語境界、それ以外は部分一致で照合し、正式名の一致 3 点・別名の一致 2 点・説明との共通語 1 点（ラベルが一致したときだけ）で並べて、上限（`runtime_knowledge.MAX_MATCHED_TERMS`）まで採ります。検索語の展開が目的で、ルールの選択とは別の契約です。
