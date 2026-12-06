@@ -4,6 +4,8 @@
   type は feat / fix / docs / test / refactor / chore / ci など。scope は rag / nl2sql / agent / platform
   （複数にまたがる場合や monorepo 全体は省略可）。
 - merge は PR の最新 commit の `CI OK` が成功してから行う（判定は `scripts/pr-merge-check.sh <PR>`）。
+- label `impact:low` / `impact:medium` / `impact:high` を 1 つ付ける。MEDIUM 以上は AI のレビューを受ける。
+  HIGH は draft で作り、利用者の明示の承認の後に label `human-approved` を付ける（docs/agents/change-control.md）。
 - PR 作成後に追加修正や検証結果の変化があった場合は、コメントだけで済ませず本文を最終状態へ更新する。
 不要な HTML コメントは削除して構いません。
 -->
@@ -17,6 +19,15 @@ Closes #<issue-number>
 ## 背景 / 原因
 
 Issue の要点と、この変更が必要な理由を記載する。bug fix では根因を記載する。
+
+## 影響度と影響する経路
+
+LOW / MEDIUM / HIGH。MEDIUM 以上は、確かめた経路（同じ関数・部品・API・設定を使う呼び出し元、3 製品の同じ機能、
+同じ型の画面、配備の設定、文書とテスト）と、変えた経路・変えなかった経路を書く。HIGH は戻し方も書く。
+
+## 関連する決定
+
+関係する決定の id（`D-<Issue 番号>`）と、保つか変えるかを書く。無ければ「なし」。
 
 ## 変更内容
 
@@ -48,6 +59,16 @@ Issue の要点と、この変更が必要な理由を記載する。bug fix で
 - docs-only など test 対象外でも省略せず、`git diff --check` 等の実施結果と、
   コード test を実行しない理由を書く。
 -->
+
+## AI レビュー
+
+<!-- MEDIUM 以上は必須（LOW は「対象外」）。実装とは別の文脈でのレビューの結果を書く:
+     確信度 80 以上の指摘の数、直したもの、直さなかったものと理由。指摘が無ければ「指摘なし」と確かめた観点。 -->
+
+## 知見
+
+<!-- 足した entry（docs/knowledge/playbook/ACE-<PR 番号>-<連番>.md）か、追記した文書と節。無ければ「該当なし」。
+     作業の前に読んだ entry の helpful / harmful を変えたときは、その id も書く（docs/agents/knowledge.md）。 -->
 
 ## 自己確認
 

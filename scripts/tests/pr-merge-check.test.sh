@@ -25,6 +25,12 @@ commit() { # commit <ISO 時刻> <path>（path が mv:<旧>:<新> なら rename�
 }
 commit 2026-10-01T00:00:00Z README.md
 commit 2026-10-01T00:00:00Z rag/old.py
+# 決定の正本（#6139）。D-7 は rag/guarded_test.py を守るテストとして挙げる。
+mkdir -p "${work}/author/rag/docs/decisions"
+printf '%s\n' '---' 'id: D-7' 'status: approved' 'guards:' '  - rag/guarded_test.py' '---' '# D-7' \
+  >"${work}/author/rag/docs/decisions/D-7-sample.md"
+author add rag/docs/decisions/D-7-sample.md
+GIT_AUTHOR_DATE=2026-10-01T00:00:00Z GIT_COMMITTER_DATE=2026-10-01T00:00:00Z author commit -q -m decision
 author push -q origin HEAD:main
 base="$(author rev-parse HEAD)"
 
@@ -57,6 +63,11 @@ case "$1 $2" in
   "pr view")
     if [[ "$*" == *statusCheckRollup* ]]; then
       printf '%s\n' "${FAKE_CI_OK}"
+    elif [[ "$*" == *"--json labels"* ]]; then
+      # FAKE_LABELS は空白区切りの label の列。
+      [ -z "${FAKE_LABELS}" ] || printf '%s\n' ${FAKE_LABELS}
+    elif [[ "$*" == *"--json body"* ]]; then
+      printf '%s\n' "${FAKE_BODY}"
     elif [[ "$*" == *"-q .headRefOid"* ]]; then
       # 判定の後の今の head（FAKE_HEAD_NOW が無ければ最初と同じ）。
       echo "${FAKE_HEAD_NOW:-${FAKE_PR_INFO##* }}"
@@ -117,6 +128,9 @@ expect_log() {
 export FAKE_CI_OK="SUCCESS"
 export FAKE_RUNS="11 2026-10-01T01:00:00Z completed success"
 export FAKE_FILES=""
+# 既定は LOW（label だけを確かめ、AI のレビューと利用者の承認は要らない）。
+export FAKE_LABELS="impact:low"
+export FAKE_BODY=""
 
 # --- 重ならない main の変更は ready-to-merge のまま（#1581）。
 set_main nl2sql/x.py docs/note.md
@@ -239,6 +253,51 @@ set_main nl2sql/x.py
 set_pr rag/a.py
 FAKE_RUNS=";11 2026-10-01T01:00:00Z queued ;11 2026-10-01T01:00:00Z completed success" \
   run_case "run が現れて終わるまで待つ" ready-to-merge 0 1
+
+# --- 影響度・AI のレビュー・利用者の承認・決定の正本（#6139）。
+reviewed=$'## 変更内容\n\n- x\n\n## AI レビュー\n\n指摘なし（完了条件と影響する経路を確かめた）\n\n## 知見\n\n該当なし'
+only_comment=$'## AI レビュー\n\n<!-- MEDIUM 以上は必須。\n     結果を書く -->\n\n## 知見\n\n該当なし'
+set_main nl2sql/x.py
+set_pr rag/a.py
+FAKE_LABELS="" run_case "影響度の label が無い" needs-impact-label 5 1
+FAKE_LABELS="platform impact:low impact:high" run_case "影響度の label が 2 つ" needs-impact-label 5 1
+FAKE_LABELS="platform impact:lowest" run_case "似た名前の label は影響度ではない" needs-impact-label 5 1
+if grep -q "^run list" "${work}/gh.log"; then
+  fail "影響度の label が無いのに CI を待った"
+fi
+FAKE_LABELS="platform impact:low" run_case "LOW は AI のレビューが無くてよい" ready-to-merge 0 1
+FAKE_LABELS="impact:medium" run_case "MEDIUM で AI のレビューの節が無い" needs-ai-review 6 1
+FAKE_LABELS="impact:medium" FAKE_BODY="${only_comment}" \
+  run_case "MEDIUM で AI のレビューの節がコメントだけ" needs-ai-review 6 1
+FAKE_LABELS="impact:medium" FAKE_BODY="${reviewed}" \
+  run_case "MEDIUM で AI のレビューの記録がある" ready-to-merge 0 1
+FAKE_LABELS="impact:high" FAKE_BODY="${reviewed}" \
+  run_case "HIGH で利用者の承認が無い" needs-human-approval 7 1
+grep -q "^run list" "${work}/gh.log" || fail "HIGH: 利用者の承認を求める前に CI を確かめていない"
+FAKE_LABELS="impact:high" FAKE_BODY="${reviewed}" FAKE_RUNS="11 2026-10-01T04:00:00Z completed failure" \
+  run_case "HIGH でも CI の失敗が先" ci-failed 1 1
+FAKE_LABELS="impact:high human-approved" FAKE_BODY="${reviewed}" \
+  run_case "HIGH で利用者の承認がある" ready-to-merge 0 1
+FAKE_LABELS="impact:high human-approved" run_case "HIGH で承認があっても AI のレビューが要る" needs-ai-review 6 1
+set_main rag/a.py
+set_pr rag/a.py
+FAKE_LABELS="impact:high" FAKE_BODY="${reviewed}" \
+  run_case "HIGH でも main との重なりが先" needs-update-branch 3 1
+
+set_main nl2sql/x.py
+set_pr rag/guarded_test.py
+run_case "決定を確かめるテストを変えて本文が触れない" needs-decision-check 8 1
+expect_log "決定を確かめるテスト" "決定 D-7 を確かめるテスト（rag/guarded_test.py）"
+FAKE_BODY=$'## 関連する決定\n\nD-70 を保つ' run_case "別の決定の id では足りない" needs-decision-check 8 1
+FAKE_BODY=$'## 関連する決定\n\nD-7 を保つ（テストの名前だけを変えた）' \
+  run_case "決定を確かめるテストを変えて本文が触れる" ready-to-merge 0 1
+set_pr rag/docs/decisions/D-7-sample.md
+FAKE_BODY="D-7 を変える" run_case "決定のファイルを LOW で変える" needs-decision-check 8 1
+expect_log "決定のファイル" "決定 D-7（rag/docs/decisions/D-7-sample.md）を変える PR は impact:high"
+FAKE_LABELS="impact:high human-approved" FAKE_BODY="${reviewed}"$'\n\nD-7 を変える' \
+  run_case "決定のファイルを HIGH と承認で変える" ready-to-merge 0 1
+set_pr rag/docs/decisions/D-9-new.md
+run_case "新しい決定を足すだけなら LOW でよい" ready-to-merge 0 1
 
 FAKE_PR_INFO="MERGED codex/1-x abc123" run_case "OPEN でない PR" not-open 2 1
 run_case "PR 番号が無い" "" 2
