@@ -1872,12 +1872,12 @@ async def test_oracle_client_persists_knowledge_bases_through_pool() -> None:
         name="社内規程",
         description="規程文書",
         default_search_mode=SearchMode.HYBRID,
-        retrieval_config={"top_k": 20},
     )
 
     assert detail.name == "社内規程"
     assert detail.status == KnowledgeBaseStatus.ACTIVE
-    assert detail.retrieval_config == {"top_k": 20}
+    # 作成では retrieval_config を受け取らず、空で作る（#6189）。
+    assert detail.retrieval_config == {}
     assert pool.connection.commits == 1
     # 作成前に tenant 内の同名 KB を確かめてから INSERT する（#282）。
     assert "LOWER(name) = :knowledge_base_name" in pool.connection.calls[0].statement
@@ -1996,7 +1996,12 @@ async def test_oracle_client_updates_knowledge_base_metadata() -> None:
     assert any(
         "SELECT" in statement and "rag_knowledge_bases" in statement for statement in statements
     )
-    assert any("UPDATE rag_knowledge_bases" in statement for statement in statements)
+    update = next(
+        call for call in pool.connection.calls if "UPDATE rag_knowledge_bases" in call.statement
+    )
+    # 基本情報の更新は retrieval_config の列を書かない（Wiki の構築の指定を書き戻さない。#6189）。
+    assert "retrieval_config" not in update.statement
+    assert "retrieval_config" not in update.parameters
 
 
 async def test_oracle_client_protects_default_knowledge_base() -> None:

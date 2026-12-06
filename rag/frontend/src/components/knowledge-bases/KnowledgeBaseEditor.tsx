@@ -171,8 +171,6 @@ export function KnowledgeBaseEditor({
       {
         name: saved.name.trim(),
         description: saved.description.trim(),
-        default_search_mode: "hybrid",
-        retrieval_config: {},
       },
       {
         onSuccess: (detail) => {

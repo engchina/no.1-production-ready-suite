@@ -1359,14 +1359,12 @@ export interface KnowledgeBaseCreateRequest {
   name: string;
   description?: string | null;
   default_search_mode?: SearchMode;
-  retrieval_config?: Record<string, unknown>;
 }
 
 export interface KnowledgeBaseUpdateRequest {
   name?: string | null;
   description?: string | null;
   default_search_mode?: SearchMode | null;
-  retrieval_config?: Record<string, unknown> | null;
 }
 
 export type SearchAnswerProfileStatus = "ACTIVE" | "ARCHIVED";

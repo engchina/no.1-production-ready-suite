@@ -2325,14 +2325,12 @@ class OracleClient:
         name: str,
         description: str | None = None,
         default_search_mode: SearchMode = SearchMode.HYBRID,
-        retrieval_config: Mapping[str, object] | None = None,
     ) -> KnowledgeBaseDetail:
         """ナレッジベースを作成する。"""
         return await self._create_knowledge_base_with_oracle(
             name=name,
             description=description,
             default_search_mode=default_search_mode,
-            retrieval_config=dict(retrieval_config or {}),
         )
 
     async def list_knowledge_bases(
@@ -2409,16 +2407,14 @@ class OracleClient:
         name: str | None = None,
         description: str | None = None,
         default_search_mode: SearchMode | None = None,
-        retrieval_config: Mapping[str, object] | None = None,
         update_fields: set[str] | None = None,
     ) -> KnowledgeBaseDetail:
-        """ナレッジベースの基本情報を更新する。"""
+        """ナレッジベースの基本情報を更新する。`retrieval_config` は変えない(#6189)。"""
         return await self._update_knowledge_base_with_oracle(
             knowledge_base_id=knowledge_base_id,
             name=name,
             description=description,
             default_search_mode=default_search_mode,
-            retrieval_config=(dict(retrieval_config) if retrieval_config is not None else None),
             update_fields=update_fields,
         )
 
@@ -8979,9 +8975,12 @@ class OracleClient:
         name: str,
         description: str | None,
         default_search_mode: SearchMode,
-        retrieval_config: dict[str, object],
     ) -> KnowledgeBaseDetail:
-        """Oracle knowledge base table へ行を作成する。"""
+        """Oracle knowledge base table へ行を作成する。
+
+        `retrieval_config` は空で作る。サーバーが管理する保存値で、Wiki の構築の指定は
+        `WikiStore.set_enabled` だけが書く(#6189)。
+        """
         now = datetime.now(UTC)
         knowledge_base = StoredKnowledgeBase(
             id=uuid4().hex,
@@ -8990,7 +8989,7 @@ class OracleClient:
             description=description,
             status=KnowledgeBaseStatus.ACTIVE,
             default_search_mode=default_search_mode,
-            retrieval_config=retrieval_config,
+            retrieval_config={},
             created_at=now,
             updated_at=now,
         )
@@ -9175,17 +9174,19 @@ class OracleClient:
         name: str | None,
         description: str | None,
         default_search_mode: SearchMode | None,
-        retrieval_config: dict[str, object] | None,
         update_fields: set[str] | None,
     ) -> KnowledgeBaseDetail:
-        """Oracle knowledge base table を更新する。"""
+        """Oracle knowledge base table を更新する。
+
+        `retrieval_config` の列は書かない(UPDATE の SET に入れない)。Wiki の構築の指定を、
+        この更新が読んだ時点の値で書き戻さないため(#6189)。
+        """
         fields = update_fields or {
             field_name
             for field_name, value in {
                 "name": name,
                 "description": description,
                 "default_search_mode": default_search_mode,
-                "retrieval_config": retrieval_config,
             }.items()
             if value is not None
         }
@@ -9227,11 +9228,6 @@ class OracleClient:
                         updated,
                         default_search_mode=default_search_mode,
                     )
-                if "retrieval_config" in fields:
-                    updated = updated_copy_knowledge_base(
-                        updated,
-                        retrieval_config=retrieval_config or {},
-                    )
                 updated = updated_copy_knowledge_base(updated, updated_at=now)
                 with _knowledge_base_name_conflict_guard():
                     _execute(
@@ -9243,7 +9239,6 @@ class OracleClient:
                         name = :name,
                         description = :description,
                         default_search_mode = :default_search_mode,
-                        retrieval_config = :retrieval_config,
                         updated_at = :updated_at
                     WHERE knowledge_base_id = :knowledge_base_id
                       AND {knowledge_base_access_sql}

@@ -35,14 +35,25 @@ ADAPTER_CONFIG_REJECTED_MESSAGE = (
     "adapter_config は指定できません。ナレッジベースは文書の所属だけを持ちます。"
     "文書の処理は文書のレシピ、検索・回答の設定は検索・回答プロファイルで指定してください。"
 )
+# `retrieval_config` はサーバーが管理する保存値(Wiki の構築の指定)。作成・更新で JSON の全体を
+# 置き換えると、Wiki の入口(構築を指定した利用者の記録・構築の通知)を通らずに指定が変わる(#6189)。
+RETRIEVAL_CONFIG_REJECTED_MESSAGE = (
+    "retrieval_config は指定できません。Wiki の構築の指定は "
+    "PUT /api/knowledge-bases/{knowledge_base_id}/wiki で変えてください。"
+)
 # ID で絞るときの上限(検索・回答プロファイル・評価の参照 KB の上限と同じ)。
 MAX_KNOWLEDGE_BASE_ID_FILTER = 200
 
 
-def _reject_adapter_config(fields_set: set[str]) -> None:
-    """`adapter_config` を含む作成・更新を 422 で拒否する(#302。旧 API との互換を変更)。"""
+def _reject_server_managed_config(fields_set: set[str]) -> None:
+    """`adapter_config`(#302)・`retrieval_config`(#6189)を含む作成・更新を 422 で拒否する。
+
+    `null` や `{}` でも、指定されていれば拒否する(何も保存しない)。
+    """
     if "adapter_config" in fields_set:
         raise HTTPException(status_code=422, detail=ADAPTER_CONFIG_REJECTED_MESSAGE)
+    if "retrieval_config" in fields_set:
+        raise HTTPException(status_code=422, detail=RETRIEVAL_CONFIG_REJECTED_MESSAGE)
 
 
 async def _refreshed_detail_response(
@@ -119,14 +130,13 @@ async def count_knowledge_bases(
 async def create_knowledge_base(
     request: KnowledgeBaseCreateRequest,
 ) -> ApiResponse[KnowledgeBaseDetail]:
-    """ナレッジベースを作成する。`adapter_config` は 422 で拒否する。"""
-    _reject_adapter_config(request.model_fields_set)
+    """ナレッジベースを作成する。`adapter_config`・`retrieval_config` は 422 で拒否する。"""
+    _reject_server_managed_config(request.model_fields_set)
     try:
         detail = await OracleClient().create_knowledge_base(
             name=request.name,
             description=request.description,
             default_search_mode=request.default_search_mode,
-            retrieval_config=request.retrieval_config,
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -154,8 +164,8 @@ async def update_knowledge_base(
     knowledge_base_id: str,
     request: KnowledgeBaseUpdateRequest,
 ) -> ApiResponse[KnowledgeBaseDetail]:
-    """ナレッジベースを更新する。`adapter_config` は 422 で拒否する。"""
-    _reject_adapter_config(request.model_fields_set)
+    """ナレッジベースを更新する。`adapter_config`・`retrieval_config` は 422 で拒否する。"""
+    _reject_server_managed_config(request.model_fields_set)
     update_fields = set(request.model_fields_set)
     oracle = OracleClient()
     try:
@@ -164,7 +174,6 @@ async def update_knowledge_base(
             name=request.name,
             description=request.description,
             default_search_mode=request.default_search_mode,
-            retrieval_config=request.retrieval_config,
             update_fields=update_fields,
         )
     except KeyError as exc:

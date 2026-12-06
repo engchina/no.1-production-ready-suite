@@ -14,6 +14,12 @@ DEFAULT_KNOWLEDGE_BASE_DESCRIPTION = (
     "ナレッジベースを指定せずにアップロードした文書が入る、既定のナレッジベースです。"
 )
 DESCRIPTION_REQUIRED_MESSAGE = "説明を入力してください。"
+# `retrieval_config` はサーバーが管理する保存値（Wiki の構築の指定）で、
+# 作成・更新では受け付けない（#6189）。
+RETRIEVAL_CONFIG_REMOVED_DESCRIPTION = (
+    "廃止(#6189)。指定すると 422。Wiki の構築の指定は "
+    "PUT /api/knowledge-bases/{knowledge_base_id}/wiki で変える。"
+)
 
 
 class KnowledgeBaseStatus(StrEnum):
@@ -68,7 +74,11 @@ class KnowledgeBaseCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=256)
     description: str = Field(..., max_length=2000)
     default_search_mode: SearchMode = SearchMode.HYBRID
-    retrieval_config: dict[str, object] = Field(default_factory=dict)
+    retrieval_config: object | None = Field(
+        default=None,
+        description=RETRIEVAL_CONFIG_REMOVED_DESCRIPTION,
+        json_schema_extra={"deprecated": True},
+    )
     adapter_config: object | None = Field(
         default=None,
         description=(
@@ -97,7 +107,11 @@ class KnowledgeBaseUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=256)
     description: str | None = Field(default=None, max_length=2000)
     default_search_mode: SearchMode | None = None
-    retrieval_config: dict[str, object] | None = None
+    retrieval_config: object | None = Field(
+        default=None,
+        description=RETRIEVAL_CONFIG_REMOVED_DESCRIPTION,
+        json_schema_extra={"deprecated": True},
+    )
     adapter_config: object | None = Field(
         default=None,
         description=(

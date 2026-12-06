@@ -142,15 +142,13 @@ async def test_detail_counts_only_chunks_of_served_chunk_sets_in_scope() -> None
 
 async def test_knowledge_base_config_reads_row_with_the_detail_scope() -> None:
     client = OracleClient()
-    kb = await client.create_knowledge_base(
-        name=f"synthetic-config-{uuid4().hex[:8]}", retrieval_config={"top_k": 7}
-    )
+    kb = await client.create_knowledge_base(name=f"synthetic-config-{uuid4().hex[:8]}")
     config = await client.get_knowledge_base_config(kb.id)
     assert config is not None
-    assert (config.id, config.status, config.retrieval_config["top_k"]) == (
+    assert (config.id, config.status, config.retrieval_config) == (
         kb.id,
         KnowledgeBaseStatus.ACTIVE,
-        7,
+        {},
     )
     assert await client.get_knowledge_base_config(uuid4().hex) is None
     token = set_audit_request_context(

@@ -60,7 +60,6 @@ class StagingOracleProtocol(Protocol):
         name: str,
         description: str | None = None,
         default_search_mode: SearchMode = SearchMode.HYBRID,
-        retrieval_config: Mapping[str, object] | None = None,
     ) -> KnowledgeBaseDetail:
         """一時的な staging KB を作成する。"""
 

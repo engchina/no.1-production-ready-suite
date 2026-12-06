@@ -79,19 +79,15 @@ class FakeKnowledgeBaseOracle:
         name: str,
         description: str | None = None,
         default_search_mode: SearchMode = SearchMode.HYBRID,
-        retrieval_config: dict[str, object] | None = None,
     ) -> KnowledgeBaseDetail:
         if any(item.name.casefold() == name.casefold() for item in self.knowledge_bases.values()):
             raise KnowledgeBaseNameConflictError()
-        adapter_config = parse_adapter_config(retrieval_config)
         detail = KnowledgeBaseDetail(
             id=f"kb-{uuid4().hex[:8]}",
             name=name,
             description=description,
             status=KnowledgeBaseStatus.ACTIVE,
             default_search_mode=default_search_mode,
-            retrieval_config=retrieval_config or {},
-            adapter_config=adapter_config,
             document_count=0,
             indexed_document_count=0,
             error_document_count=0,
@@ -177,18 +173,12 @@ class FakeKnowledgeBaseOracle:
         name: str | None = None,
         description: str | None = None,
         default_search_mode: SearchMode | None = None,
-        retrieval_config: dict[str, object] | None = None,
         update_fields: set[str] | None = None,
     ) -> KnowledgeBaseDetail:
         detail = self.knowledge_bases.get(knowledge_base_id)
         if detail is None:
             raise KeyError(knowledge_base_id)
         fields = update_fields or set()
-        adapter_config = (
-            parse_adapter_config(retrieval_config)
-            if "retrieval_config" in fields
-            else detail.adapter_config
-        )
         updated = detail.model_copy(
             update={
                 "name": name if "name" in fields and name is not None else detail.name,
@@ -198,12 +188,6 @@ class FakeKnowledgeBaseOracle:
                     if "default_search_mode" in fields and default_search_mode is not None
                     else detail.default_search_mode
                 ),
-                "retrieval_config": (
-                    retrieval_config
-                    if "retrieval_config" in fields and retrieval_config is not None
-                    else detail.retrieval_config
-                ),
-                "adapter_config": adapter_config,
                 "updated_at": datetime(2026, 1, 2, tzinfo=UTC),
             }
         )
@@ -363,6 +347,16 @@ def fake_oracle(monkeypatch: pytest.MonkeyPatch) -> FakeKnowledgeBaseOracle:
     return fake
 
 
+def _store_retrieval_config(
+    fake: FakeKnowledgeBaseOracle, knowledge_base_id: str, value: dict[str, object]
+) -> None:
+    """保存済みの `retrieval_config` を置く(API では書けないので、保存層の値を直接置く。#6189)。"""
+    detail = fake.knowledge_bases[knowledge_base_id]
+    fake.knowledge_bases[knowledge_base_id] = detail.model_copy(
+        update={"retrieval_config": value, "adapter_config": parse_adapter_config(value)}
+    )
+
+
 def test_create_and_list_knowledge_bases(fake_oracle: FakeKnowledgeBaseOracle) -> None:
     """ナレッジベースを作成し、一覧で確認できる。"""
     create_resp = client.post(
@@ -371,14 +365,13 @@ def test_create_and_list_knowledge_bases(fake_oracle: FakeKnowledgeBaseOracle) -
             "name": " 社内規程 ",
             "description": "就業規則",
             "default_search_mode": "hybrid",
-            "retrieval_config": {"top_k": 20},
         },
     )
 
     assert create_resp.status_code == 200
     created = create_resp.json()["data"]
     assert created["name"] == "社内規程"
-    assert created["retrieval_config"] == {"top_k": 20}
+    assert created["retrieval_config"] == {}
     assert created["id"] in fake_oracle.knowledge_bases
 
     list_resp = client.get("/api/knowledge-bases?q=規程")
@@ -628,13 +621,11 @@ def test_patch_knowledge_base_rejects_adapter_config(
 ) -> None:
     """PATCH で adapter_config を指定すると(null・空でも)422 にし、保存値を変えない(#302)。"""
     created = client.post(
-        "/api/knowledge-bases",
-        json={
-            "name": "Legacy KB",
-            "description": "説明",
-            "retrieval_config": {"ingestion": {"chunking_strategy": "structure_aware"}},
-        },
+        "/api/knowledge-bases", json={"name": "Legacy KB", "description": "説明"}
     ).json()["data"]
+    _store_retrieval_config(
+        fake_oracle, created["id"], {"ingestion": {"chunking_strategy": "structure_aware"}}
+    )
 
     resp = client.patch(
         f"/api/knowledge-bases/{created['id']}",
@@ -650,18 +641,68 @@ def test_patch_knowledge_base_rejects_adapter_config(
 def test_knowledge_base_has_no_query_config(
     fake_oracle: FakeKnowledgeBaseOracle,
 ) -> None:
-    """KB は検索・回答の上書き(query)を持たない。送られても読まず、応答に出さない(#4784)。"""
+    """KB は検索・回答の上書き(query)を持たない。保存値にあっても読まず、応答に出さない(#4784)。"""
     created = client.post(
-        "/api/knowledge-bases",
-        json={
-            "name": "KB A",
-            "description": "説明",
-            "retrieval_config": {"query": {"rerank_enabled": False}},
-        },
+        "/api/knowledge-bases", json={"name": "KB A", "description": "説明"}
     ).json()["data"]
+    _store_retrieval_config(fake_oracle, created["id"], {"query": {"rerank_enabled": False}})
 
-    assert "query" not in created["adapter_config"]
-    assert "legacy_query_config_ignored" not in created
+    reloaded = client.get(f"/api/knowledge-bases/{created['id']}").json()["data"]
+    assert "query" not in reloaded["adapter_config"]
+    assert "legacy_query_config_ignored" not in reloaded
+
+
+@pytest.mark.parametrize("retrieval_config", [{"wiki_build_enabled": True}, {}, None])
+def test_create_knowledge_base_rejects_retrieval_config(
+    fake_oracle: FakeKnowledgeBaseOracle,
+    retrieval_config: object,
+) -> None:
+    """POST で retrieval_config を指定すると(null・空でも)422 にし、KB を作らない(#6189)。"""
+    resp = client.post(
+        "/api/knowledge-bases",
+        json={"name": "KB A", "description": "説明", "retrieval_config": retrieval_config},
+    )
+
+    assert resp.status_code == 422
+    assert "retrieval_config は指定できません" in " ".join(resp.json()["error_messages"])
+    assert fake_oracle.knowledge_bases == {}
+
+
+@pytest.mark.parametrize("retrieval_config", [{"wiki_build_enabled": False}, {}, None])
+def test_patch_knowledge_base_rejects_retrieval_config(
+    fake_oracle: FakeKnowledgeBaseOracle,
+    retrieval_config: object,
+) -> None:
+    """PATCH で retrieval_config を指定すると 422 にし、Wiki の構築の指定を変えない(#6189)。"""
+    created = client.post(
+        "/api/knowledge-bases", json={"name": "KB A", "description": "説明"}
+    ).json()["data"]
+    _store_retrieval_config(fake_oracle, created["id"], {"wiki_build_enabled": True})
+
+    resp = client.patch(
+        f"/api/knowledge-bases/{created['id']}",
+        json={"description": "更新", "retrieval_config": retrieval_config},
+    )
+
+    assert resp.status_code == 422
+    reloaded = client.get(f"/api/knowledge-bases/{created['id']}").json()["data"]
+    assert reloaded["description"] == "説明"
+    assert reloaded["retrieval_config"] == {"wiki_build_enabled": True}
+
+
+def test_patch_knowledge_base_keeps_stored_retrieval_config(
+    fake_oracle: FakeKnowledgeBaseOracle,
+) -> None:
+    """名前・説明の更新は、保存済みの Wiki の構築の指定を変えない(#6189)。"""
+    created = client.post(
+        "/api/knowledge-bases", json={"name": "KB A", "description": "説明"}
+    ).json()["data"]
+    _store_retrieval_config(fake_oracle, created["id"], {"wiki_build_enabled": True})
+
+    resp = client.patch(f"/api/knowledge-bases/{created['id']}", json={"description": "更新"})
+
+    assert resp.status_code == 200
+    assert resp.json()["data"]["retrieval_config"] == {"wiki_build_enabled": True}
 
 
 def test_list_knowledge_bases_filters_by_ids_including_archived(
