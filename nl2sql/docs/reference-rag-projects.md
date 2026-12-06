@@ -19,6 +19,11 @@ updated: 2026-09-30
   - 本プロジェクトでの採用: 共有 `BusinessOntology`、物理 `SchemaOntology`、問い合わせごとの `QueryOntologyTrace` を分離する。
   - 導入しないもの: Palantir 固有 runtime、外部 graph DB、Foundry 依存の権限モデル。
 
+- Microsoft Ontology-Playground（オントロジーの作成・学習の道具。SQL は生成しない）
+  - 参考点: LLM の抽出の規則をプロンプトに明文化し、出力を構造化の Schema で検証する 2 段の作り。質問がオントロジーのどのノード・関係に接地するかを、LLM を呼ばない段階の照合で図に示す。
+  - 本プロジェクトでの採用: 抽出の規則（名詞をエンティティ、動詞・述語を関係の手がかりにする。主識別子を明記する）を `backend/app/features/nl2sql/ontology_build.py` の抽出の指示に入れた。質問の接地の確認は frontend の純関数 `answerOntologyQuestion`（`frontend/src/features/nl2sql/ontology/queryPlayground.ts`）で、既存のグラフの上に強調して示す（LLM を呼ばない）。
+  - 導入しないもの: 業種テンプレートのカタログ（実 DB の構造・業務説明・Q/A・構築資料から作る「AI 構築を実行」と役割が重なる。オントロジーを作る入口は「AI 構築を実行」の 1 つにする）。RDF/XML（OWL）の import / export の画面と API（外部のファイルとの連携は主な用途の外。公開のときの OWL2RL の推論と SHACL の検証は `ontology_reasoning.py`・`ontology_semantics.py` に残す）。外部の製品への export。
+
 ## GraphRAG / Business Graph
 
 - Oracle Schema Discovery Agent for NL2SQL AI
