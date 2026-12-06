@@ -657,6 +657,28 @@ class SelectIntegrationTest(unittest.TestCase):
         self.assertEqual(set(selection.specs), {self.page, self.node})
         self.assertEqual(selection.specs[self.page], ["文言 page.subtitle"])
 
+    def _move_other_title(self, value: str) -> impact.Selection:
+        entry = '  "other.title": "ほかの画面",\n'
+        text = (self.root / "rag/frontend/src/lib/i18n.ts").read_text()
+        self.assertIn(entry, text)
+        self._write("rag/frontend/src/lib/i18n.ts", text.replace(entry, ""))
+        module = (self.root / I18N_MODULE).read_text()
+        self._write(
+            I18N_MODULE, module.replace("} as const;", f'  "other.title": "{value}",\n}} as const;')
+        )
+        return self._commit_and_select()
+
+    def test_i18n_key_moved_between_dictionaries_selects_nothing(self) -> None:
+        # キーを辞書の間で移しただけ（値は同じ）なら、文言の変更に数えない（#6140）。
+        selection = self._move_other_title("ほかの画面")
+        self.assertEqual(selection.full, [])
+        self.assertEqual(selection.specs, {})
+
+    def test_i18n_key_moved_with_new_value_selects_referencing_screen(self) -> None:
+        selection = self._move_other_title("別の画面")
+        self.assertEqual(set(selection.specs), {self.other, self.node})
+        self.assertIn("文言 other.title", selection.specs[self.other])
+
     def test_platform_message_selects_referencing_screen_and_old_text_spec(self) -> None:
         # #1569: 共有 UI の文言を 1 つ変えただけで、全 spec を選んでいた（#1580）。
         selection = self._edit(MODEL_MESSAGES, "乱数の種の説明", "短い説明")

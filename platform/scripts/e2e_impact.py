@@ -689,19 +689,44 @@ STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 PLATFORM_DICTIONARY = re.compile(r"^platform/packages/[^/]+/src/(?:.+/)?messages[^/]*\.ts$")
 
 
-def product_dictionaries(product: Product) -> set[str]:
-    """製品の文言の辞書（repo 相対）。
+def is_product_dictionary(product: Product, path: str) -> bool:
+    """製品の文言の辞書か（repo 相対のパス）。
 
     `src/lib/*i18n*.ts` と、文言を名前空間ごとに分けた module の `src/lib/i18n/**/*.ts`（#6140）。
-    module を辞書として扱わないと、文言を 1 つ変えただけで module の先頭の行の変更になり、
-    全 spec を選ぶ。
+    module を辞書として扱わないと、文言を 1 つ変えただけで module の行の変更になり、キーの参照元で
+    選べない。
     """
+    lib = f"{product.frontend}/src/lib/"
+    if not path.startswith(lib) or not path.endswith(".ts"):
+        return False
+    if UNIT_TEST.search(path) or path.endswith(".d.ts"):
+        return False
+    rest = path[len(lib) :]
+    return rest.startswith("i18n/") or ("/" not in rest and "i18n" in rest)
+
+
+def product_dictionaries(product: Product) -> set[str]:
+    """作業ツリーにある製品の文言の辞書（repo 相対）。"""
     lib = ROOT / product.frontend / "src" / "lib"
-    return {
-        str(p.relative_to(ROOT)).replace(os.sep, "/")
-        for p in (*lib.glob("*i18n*.ts"), *(lib / "i18n").rglob("*.ts"))
-        if not UNIT_TEST.search(p.name) and not p.name.endswith(".d.ts")
-    }
+    paths = (str(p.relative_to(ROOT)).replace(os.sep, "/") for p in lib.rglob("*.ts"))
+    return {path for path in paths if is_product_dictionary(product, path)}
+
+
+def product_entries(product: Product, ref: str | None) -> dict[str, str]:
+    """製品の辞書をすべて重ねた、キー → 値の文字列（`ref` が None なら作業ツリー）。
+
+    キーを辞書の間で移しただけ（値が同じ）かを見分けるのに使う（#6140）。
+    """
+    entries: dict[str, str] = {}
+    if ref is None:
+        for path in sorted(product_dictionaries(product)):
+            entries.update(parse_dictionary((ROOT / path).read_text(encoding="utf-8"))[0])
+        return entries
+    listed = git("ls-tree", "-r", "--name-only", ref, "--", f"{product.frontend}/src/lib")
+    for path in sorted(listed.splitlines()):
+        if is_product_dictionary(product, path):
+            entries.update(parse_dictionary(git_show(ref, path) or "")[0])
+    return entries
 
 
 def is_platform_dictionary(path: str) -> bool:
@@ -872,6 +897,7 @@ def select(product: Product, impact: ImpactMap | None, base: str, head: str = "H
             if is_platform_dictionary(rel):
                 dictionaries.add(rel)
     texts: dict[str, list[str]] | None = None
+    merged: tuple[dict[str, str], dict[str, str]] | None = None
 
     def source_lines(path: str, lines: set[int], reason: str, ref: str) -> None:
         """`ref` の行番号の `lines` を、記録の commit の行番号に移して spec を選ぶ。"""
@@ -958,6 +984,12 @@ def select(product: Product, impact: ImpactMap | None, base: str, head: str = "H
             after = (ROOT / change.new).read_text(encoding="utf-8")
             shared_dictionary = is_platform_dictionary(old)
             keys, old_values, structural = dictionary_changes(before, after, shared_dictionary)
+            if keys and not shared_dictionary:
+                # 製品の辞書の間で移しただけのキー（重ねた結果の値が同じ）は、文言の変更に数えない
+                # （#6140。辞書を module に分ける・module の間で移す変更で、参照元を選ばない）。
+                if merged is None:
+                    merged = (product_entries(product, base), product_entries(product, None))
+                keys = {key for key in keys if merged[0].get(key) != merged[1].get(key)}
             if structural:
                 source_lines(
                     old, changed_old_lines(base, head, old, change.new), "i18n の処理の変更", base
