@@ -49,7 +49,7 @@ updated: 2026-12-06
   - Select AI の Credential が無ければ、run を作る前に 409 で止める（#1688）。業務プロファイル（Profile）が空なら、欄を指す 422（`synthetic_profile_required`。#540）。対象は 1〜100 表。
   - 確認語（`confirmation`）は、単一表は対象の表名（接続 schema の外の表は owner-qualified の表名）、複数表は `ADMIN_EXECUTE`。
   - 生成の指示（`user_prompt`・`extra_prompt`）は、受付の照合・保存の前に安全チェックを通す（#5110。止めたら 422）。
-- `GET /runs` → 同一 actor / DB context の直近 100 件（受付の新しい順）。実行中・結果未確認の run も、この 100 件に入るものだけを返す（101 件目より古い未終了の run は一覧に出ず、ID で参照する。#6156）。
+- `GET /runs` → 同一 actor / DB context の、未終了（受付済み・生成中・結果確認中・結果未確認）の run のすべてと、終端の run の新しい 100 件を、受付の新しい順に返す（未終了の run は件数の上限に数えない。#6156）。
 - `GET /runs/{run_id}` → 保存済み状態。一覧に無い古い run も ID で参照できる。各 run は確認用データの期間を過ぎたか（`review_expired`）を返す。HTTP 200 は取得成功だけを意味し、生成が続いているかどうかは `status` / `checked_at` / `operation_ids` で判断する。
 - `GET /runs/{run_id}/results?table_name=...&limit=100` → 今回の対象だけを現在の actor の参照権限で取得。上限 1〜100000（既定 100）。
   - 新しい記録（`preview=true`）では今回生成した行のみを返す。`sample_rows` に指定した参考用の既存行は含めない。応答の `preview_digest` はその表の生成行全体の SHA-256。確認用データの準備が済んでいない・破棄済み・期限を過ぎて片付け済みなら 409。
