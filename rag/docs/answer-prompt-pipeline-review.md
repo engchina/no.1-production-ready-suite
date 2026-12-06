@@ -1,3 +1,12 @@
+---
+title: "回答プロンプトの処理順と機能変更の照合"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-10-21
+updated: 2026-11-23
+---
+
 # 回答プロンプトの処理順と機能変更の照合
 
 ## 対象と方法

@@ -1,3 +1,12 @@
+---
+title: "ユーザーへのメッセージの提示（Messaging）"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-09-26
+updated: 2026-12-03
+---
+
 # ユーザーへのメッセージの提示（Messaging）
 
 > 3製品共通の正本。通知・成功 / エラーの表示・フォームの検証・確認ダイアログ・空 / 読込 / エラーの状態を新しく作る・直すときは本規約に従う。

@@ -1,3 +1,12 @@
+---
+title: "全文検索が上限に達したときの補完"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-10-27
+updated: 2026-11-17
+---
+
 # 全文検索が上限に達したときの補完
 
 Oracle Text の式は語の上限（`RAG_TEXT_SEARCH_MAX_TOKENS`。既定 24 語）と文字数の上限（`RAG_TEXT_SEARCH_MAX_QUERY_CHARS`。既定 3,000 文字）の枠を守る。質問に明示された識別子・版・日付・数値条件と項目名を優先し、型番の内部の数字を別の条件として重複配分しない。省略した語と実際の式は `text_search_tokenization_traces` に記録する。語の一致から回答の根拠が十分かを判定しない。

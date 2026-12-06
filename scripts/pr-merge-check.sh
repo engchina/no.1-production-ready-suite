@@ -159,10 +159,15 @@ log "影響度: ${impact}"
 body="$(gh pr view "${pr}" --json body -q .body)"
 
 # --- AI のレビューの記録（MEDIUM 以上）。HTML のコメントと空行だけの節は記録が無いとみなす。
+# レビューの前は節を空にするか「未実施」で始める決まりなので、「未実施」で始まる節も記録が無いとみなす
+# （書式の決まり。文の意味は判定しない。#6168）。
 if [ "${impact}" != "low" ]; then
   review="$(perl -0pe 's/<!--.*?-->//gs' <<<"${body}" |
     awk '/^## AI レビュー[[:space:]]*$/ { found = 1; next } /^## / { found = 0 } found')"
-  if ! grep -q '[^[:space:]]' <<<"${review}"; then
+  first="$(grep -m1 '[^[:space:]]' <<<"${review}" || true)"
+  # 行頭の Markdown の記号（箇条書き・引用・強調）は読み飛ばして比べる。
+  not_yet='^[[:space:]>*+-]*未実施'
+  if [ -z "${first}" ] || [[ "${first}" =~ ${not_yet} ]]; then
     log "影響度 ${impact} の PR は、本文の「## AI レビュー」に AI のレビューの結果を書いてください"
     echo "needs-ai-review"
     exit 6

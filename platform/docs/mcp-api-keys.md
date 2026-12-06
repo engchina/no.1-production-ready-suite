@@ -1,3 +1,12 @@
+---
+title: "外部の MCP クライアントから RAG / NL2SQL / Agent を使う（API キー）"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-14
+updated: 2026-11-29
+---
+
 # 外部の MCP クライアントから RAG / NL2SQL / Agent を使う（API キー）
 
 RAG（非構造化データ）・NL2SQL（構造化データ）・Agent（業務 Agent へのチャット）は、標準の MCP（Streamable HTTP の `POST /api/mcp`。`initialize` / `tools/list` / `tools/call`）を公開している。Claude Code・Codex・Cursor などの外部の MCP クライアントは、利用者が自分で発行した **API キー** で接続する（#1805・#1874）。

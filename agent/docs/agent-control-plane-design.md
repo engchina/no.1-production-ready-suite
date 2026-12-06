@@ -1,3 +1,12 @@
+---
+title: "Agent Platform 設計"
+version: 1.0.0
+status: approved
+owner: agent
+created: 2026-06-28
+updated: 2026-11-30
+---
+
 # Agent Platform 設計
 
 ## 1. Positioning

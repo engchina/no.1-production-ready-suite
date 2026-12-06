@@ -1,3 +1,12 @@
+---
+title: "Profile Ontology：13分類と Markdown の構築・公開"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-09-11
+updated: 2026-10-18
+---
+
 # Profile Ontology：13分類と Markdown の構築・公開
 
 Markdown を業務定義の編集・公開元とする。画面の順序は **構築入力・進捗 → Markdown 下書き／公開版 → 接地確認グラフ**。独立した構築結果・公開能力の画面は廃止した。Function / Action Type は業務の意味を記述する定義であり、この画面から実装の設定・呼出し・更新操作を実行しない。

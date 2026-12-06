@@ -1,3 +1,12 @@
+---
+title: "NL2SQL AI 活用 テストデータ"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-08-12
+updated: 2026-08-12
+---
+
 # NL2SQL AI 活用 テストデータ
 
 このディレクトリは `docs/nl2sql-ai-utilization-test-plan.md` で参照する fixture 一式です。

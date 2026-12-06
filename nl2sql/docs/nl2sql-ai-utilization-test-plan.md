@@ -1,3 +1,12 @@
+---
+title: "NL2SQL AI 活用 全機能テスト仕様・テストデータ"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-08-12
+updated: 2026-10-05
+---
+
 # NL2SQL AI 活用 全機能テスト仕様・テストデータ
 
 ## 1. 目的

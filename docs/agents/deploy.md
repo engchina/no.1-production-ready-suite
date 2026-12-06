@@ -1,3 +1,12 @@
+---
+title: "配備"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-18
+updated: 2026-11-29
+---
+
 # 配備
 
 > 扱う範囲: 配備（Terraform・Compute・Nginx・DB ユーザー・systemd の unit・配備の CI・release）。root の [AGENTS.md](../../AGENTS.md) の目次から読み、root の規則と同じ強さで守る（規則を変えるときはこのファイルを直す）。

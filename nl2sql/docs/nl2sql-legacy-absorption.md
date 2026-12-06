@@ -1,3 +1,12 @@
+---
+title: "no.1-sql-assist 旧版機能吸収メモ"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-06-22
+updated: 2026-11-10
+---
+
 # no.1-sql-assist 旧版機能吸収メモ
 
 ## 追加された管理 API

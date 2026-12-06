@@ -13,9 +13,10 @@ import ast
 import re
 from pathlib import Path
 
+from tests.frontend_i18n_support import frontend_i18n_text
+
 REPO = Path(__file__).resolve().parents[3]
 DOC = REPO / "rag/docs/answer-capability-inventory.md"
-I18N = REPO / "rag/frontend/src/lib/i18n.ts"
 # degraded_steps を記録するコード(backend の回答と rag_engine)。
 CODE_ROOTS = (
     REPO / "rag/backend/app",
@@ -92,11 +93,11 @@ def test_degraded_kinds_in_code_are_documented() -> None:
 
 def test_degraded_kinds_have_screen_labels() -> None:
     """種類を足したら、処理の詳細に出す工程の名前を i18n に足すまで失敗する。"""
-    i18n = I18N.read_text(encoding="utf-8")
+    i18n = frontend_i18n_text()
     missing = sorted(
         kind for kind in _doc_kinds() if f'"search.answerDetails.degraded.step.{kind}":' not in i18n
     )
-    assert not missing, f"{I18N.name} に工程の名前が無い degraded_steps の種類: {missing}"
+    assert not missing, f"frontend の i18n に工程の名前が無い degraded_steps の種類: {missing}"
 
 
 def test_code_references_in_document_exist() -> None:

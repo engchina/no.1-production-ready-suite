@@ -1,3 +1,12 @@
+---
+title: "ページの型と共有プリミティブ（Page archetypes）"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-09-26
+updated: 2026-11-28
+---
+
 # ページの型と共有プリミティブ（Page archetypes）
 
 > 3製品共通の正本。システム設定以外のページのレイアウトの型と、共有プリミティブの使い方を決める。
