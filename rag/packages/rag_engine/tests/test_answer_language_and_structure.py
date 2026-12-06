@@ -32,6 +32,23 @@ def test_generation_prompt_states_the_default_language_from_the_language_pack() 
     assert "{{" not in prompt
 
 
+def test_generation_prompt_answers_in_the_language_of_the_question() -> None:
+    """回答の言語は、明示が無ければ原質問が書かれた言語にする（決定 D-6172）。
+
+    決定 D-6172（rag/docs/decisions/D-6172-answer-in-question-language.md）を確かめる。
+    既定の言語は、原質問の言語が決まらないときの扱いにだけ書き、明示が無いときの回答の言語として指示しない。
+    """
+    prompt = grounded.generation_system_prompt()
+    language_lines = [line for line in prompt.splitlines() if "言語" in line and "原質問" in line]
+    assert len(language_lines) == 1, language_lines
+    (line,) = language_lines
+    by_question, explicit, fallback = line.removeprefix("- ").split("。")[:3]
+    assert by_question == "回答は原質問が書かれた言語で書く"
+    assert "明示" in explicit
+    assert default_response_language() in fallback and "決まらない" in fallback
+    assert prompt.count(default_response_language()) == 1
+
+
 def test_saved_role_can_use_the_language_placeholder() -> None:
     with bind_prompt_overrides({"generation.role": "## Step 1: 回答する\n- 既定の言語: {{language}}"}):
         prompt = grounded.generation_system_prompt()
