@@ -187,7 +187,7 @@ Agent Control Plane は専用の Compute 1 台に配備します。ログイン�
 
 ## セキュリティ境界
 
-- production（`PLATFORM_AUTH_MODE=authenticated`）は全 API を既定拒否の権限 manifest で守ります。Cookie のないリクエストは 401 です
+- `PLATFORM_AUTH_MODE=authenticated`（既定。staging / production はこの値が必須）は全 API を既定拒否の権限 manifest で守ります。Cookie のないリクエストは 401 です
   （RAG / NL2SQL と同じ。`X-Agent-Roles` などの header は使いません）（[docs/security-rbac.md](docs/security-rbac.md)）。
 - 承認の決定者はログイン中の利用者です。
 - モデルの API key・外部の token は API/snapshot/log/Artifact に出しません。SDK の tracing は無効です。

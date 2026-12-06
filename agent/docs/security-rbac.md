@@ -232,19 +232,27 @@ Nginx の site と Basic 認証は持たない。#1316。[docs/agents/deploy.md]
    backend（と dispatcher）の `uv run` を起動し直す。
 3. **データを消す migration は自動では承認しない。** 未承認のあいだ、再配備の最後の確認は `check: agent schema NG` で、画面は
    「システムテーブルの作成・更新が必要です」の案内になり、設定のページ以外は開けない（再配備に続けて承認する）。
-   「運用設定 > システムテーブル」で内容を確認して承認する（CLI は `--allow-destructive`）。今ある、データを消す migration:
+   「運用設定 > システムテーブル」で内容を確認して承認する（CLI は `--allow-destructive`）。正本は
+   `agent/backend/app/system_schema.py` の `MIGRATIONS` のうち `destructive_note` を持つ migration で、未適用の分が
+   「運用設定 > システムテーブル」に説明つきで出る（初期化していない DB には出ない。実行しないため）。今ある 3 つ:
+   - migration 003（`20261002_003_retire_role_business_views`）: 権限管理でロールに割り当てていた業務ビューの表
+     （`AGENT_ROLE_BUSINESS_VIEWS`。#750 から使っていない）を消す。割り当てを控えるなら、承認の前に表を書き出す。
    - migration 010（#1803）: 導入済みのプラグイン（`AGENT_CONTROL_PLANE_ITEMS` の `ITEM_KIND = 'plugin'`）とメニュー権限 `menu.plugins` を消す。
      プラグインが配っていたスキル・MCP 接続を使い続けるなら、先にスキル（`AGENT_SKILLS_DIR` か画面）と MCP 接続として登録し直す。
    - migration 021（#6057）: 資料を選び直して回答し直した版の状態（`AGENT_ANSWER_REVIEWS`）を消す。資料を選んだ質問は同じ会話の
      新しい実行として送り直すので、この表は読まれない。以前の回答し直した版（回答 2 以降）は画面に出なくなり、実行・評価・
      フィードバックの集計は残る。版の内容が要るなら、承認の前に表を書き出す。
+
+   Agent の台帳（`AGENT_SCHEMA_MIGRATIONS`）に記録の無い schema に、廃止した表と同じ名前の表が残るときも、その削除は同じ承認で
+   止まる（`RETIRED_TABLES_APPROVAL`。#1648。Agent が作った表か確かめられないため。別のアプリケーションや旧版の表なら、Agent を
+   専用の schema に配備する）。台帳に記録がある schema では、廃止した表は承認なしに消す。
 4. 廃止した権限コード（`permissions.py` の `RETIRED_PERMISSION_CODES`。`menu.dashboard`〔#262〕など）は、手順 2 のシステムテーブルの
    作成・更新が既存ロールから消す（何度実行してもよい）。消す前でも、カタログにないコードは実効権限・権限管理の表示から除かれる。
 5. `system_admin` でログインし、ロール管理でロールを作り、権限管理で Agent の権限・エージェントを割り当て、ユーザーに付ける。
    検索・回答プロファイルは RAG の権限管理で割り当てる（§4）。`backend/.env` に残る `AGENT_RBAC_*` は読まれないので削除してよい（§7）。
 
-#215〜#1798 の時点の手順（製品ごとの Nginx の site の Basic 認証の削除・`menu.dashboard` の削除の出力・プラグインの配布元の migration 008）は、
-[archive/security-rbac-update-steps-2026-10.md](./archive/security-rbac-update-steps-2026-10.md) に保管した（今の手順ではない）。
+#215〜#1798 の時点の手順（製品ごとの Nginx の site の Basic 認証の削除・`menu.dashboard` の削除の出力・プラグインの配布元の migration 008）は
+保管した（今の手順ではない。保管した文書は [README.md](./README.md) の「保管した文書」からたどる）。
 
 ## 9. 既知の制約
 

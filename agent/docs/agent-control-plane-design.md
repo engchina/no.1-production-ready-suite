@@ -374,9 +374,9 @@ RAG / NL2SQL は標準の接続 `rag` / `nl2sql`（各製品の `POST /api/mcp`�
   fencing。#2606）。別の queue の製品は足さない。
 - **5.1 保存先（#764）**: `AGENT_RUNTIME_REPOSITORY_BACKEND`（既定 `auto`）が memory / file / `oracle_checkpoint` / `oracle_normalized` を
   決める。Oracle は Run・業務 Agent を 1 件 = 1 行（`AGENT_RUNTIME_ENTITIES`）で持ち、テーブルはシステムテーブルが作る（アプリは DDL を
-  実行しない）。snapshot の形（`agent-control-plane.snapshot.v2`）もここにある。
+  実行しない）。
 - **5.1.1 保存先の読み込みと再試行（#853 / #1212）**: DB に接続できないあいだも起動し、接続できた時点で読み込む。1 件の不整合で
-  読み込みを止めず、直すか退避する。
+  読み込みを止めず、直すか退避する。snapshot の形（`agent-control-plane.snapshot.v2`）もここにある。
 - **5.2 Run の事実と集計（#794）**: Oracle の構成は Run の事実（`AGENT_RUN_FACTS`。1 Run = 1 行）を SQL で集計する（利用状況・
   フィードバック・確かめるべき実行）。品質評価の job と反復・評価者の校正・実行構成の指紋・実行補助の除去実験もここにある。
 
