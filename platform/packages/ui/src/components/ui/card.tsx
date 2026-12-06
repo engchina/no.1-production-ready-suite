@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 /**
  * カードの形（#6158）。
  * - `outlined`: 4 辺の枠と面を持つ箱。まとまりの中の独立した部品（入れ子のカード）と、ページの本文の外のカード。
- * - `plain`: 上の 1 本の線だけ（前に兄弟が無いときは線も無い）。地・角丸・左右の余白を持たず、内容の左端がページの題・節の見出しにそろう。
+ * - `plain`: 上の 1 本の線だけ（本文・タブの中身の先頭は線も無い）。地・角丸・左右の余白を持たず、内容の左端がページの題・節の見出しにそろう。
  *   ページの本文の直下のまとまり（節）に使う。
  */
 export type CardVariant = "outlined" | "plain";
@@ -37,9 +37,9 @@ export function Card({ className, variant, ...props }: CardProps) {
           className={cn(
             resolved === "plain"
               ? // 本文の先頭のまとまりは、ページの見出しのすぐ下なので線を引かない。
-                // 線は前のまとまりとの区切りにだけ引く: 前に兄弟があるとき、または Card だけを包む入れ物（form など）の前に兄弟があるとき。
-                // 本文・タブの中身・入れ物の先頭の Card には引かない（PageHeader・タブの下線と 2 本重ならない）。
-                "border-border [&:not(:first-child)]:border-t [:not(:first-child)>&:only-child]:border-t"
+                // 上の線でまとまりを区切る。本文（PageBody）とタブの中身の先頭の Card だけは引かない
+                // （PageHeader・タブの下線が区切る）。見えない兄弟・包む入れ物の並びで線の有無が変わらないよう、例外はこの 2 つだけにする。
+                "border-t border-border [[data-page-body]>&:first-child]:border-t-0 [[role=tabpanel]>&:first-child]:border-t-0"
               : "rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
             className
           )}
