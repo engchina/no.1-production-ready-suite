@@ -36,8 +36,21 @@ updated: 2026-12-07
 |---|---|---|
 | [agents/lint.md](./agents/lint.md) | デザインシステムの遵守 lint の正本・対象・製品からの参照の書き方・規則を変える手順 | lint の規則を足す・変える・製品から参照するとき |
 | [backend-standard.md](./backend-standard.md) | 3 製品共通の backend の規約（スタック・API の形・DB の状態・MCP 連携・trace・設定） | backend の API・設定・DB 接続・製品間の連携を実装する前 |
-| [design-system/README.md](./design-system/README.md) | 共有 UI のトークン（色・文字・余白）と部品ごとの決定と理由、見た目の変更の一覧、検収基準の正本 | 共有 UI の部品・トークン・画面の見た目に触る前 |
-| [design-system/components-reference.md](./design-system/components-reference.md) | 共有 UI の部品ごとの props の型・使い方・製品の分担と単体テストの場所の参照（正は `platform/packages/ui/src`） | 共有 UI の部品を足す・変える前、props を確かめるとき |
+| [design-system/README.md](./design-system/README.md) | デザインシステムの正本の入口。節の番号（§0〜§11）ごとの概要と子の文書へのリンク、実装の形、検収基準、まだ決まっていないこと | 共有 UI の部品・トークン・画面の見た目に触る前（「README §N」の参照をたどるとき） |
+| [design-system/tokens.md](./design-system/tokens.md) | README §2・§3・§5・§6 の本文: 色トークンの 3 層・テーマと面スコープ、タイプスケールとアイコン寸法、旧名 → 新名の対応表、新規トークンの値と理由 | 色・文字・余白・影・z-index のトークンに触る前、lint が旧名を検出したとき |
+| [design-system/decisions-layout.md](./design-system/decisions-layout.md) | README §4 の本文（ページの骨格と画面の操作）: `Tabs`・`PageBody`・`PageHeader`・詳細 / 作成 / 編集の画面の操作・`AppShell`・`SideSheet`・`ListDetailLayout` の決定と理由 | ページの骨格・見出しの操作・フォームの確定の行・2 ペインの画面に触る前 |
+| [design-system/decisions-controls.md](./design-system/decisions-controls.md) | README §4 の本文（操作部品）: `Button`・`Spinner`・操作部品の高さと幅・`Tooltip` / `InfoTip`・フォーカス・`Disclosure`・必須の表示・入力欄と選択欄の決定と理由 | ボタン・入力欄・選択欄・開閉の領域に触る前 |
+| [design-system/decisions-lists-chat.md](./design-system/decisions-lists-chat.md) | README §4 の本文（一覧・実行履歴・チャット・通知）: `DataTable`・`ListToolbar`・一覧の絞り込み・実行履歴・読み込み中と表示密度・`ResultTable`・`MarkdownText`・`ClarificationCard`・`Toaster` の決定と理由 | 一覧・絞り込み・実行履歴・チャットの回答の表示・通知に触る前 |
+| [design-system/visual-changes.md](./design-system/visual-changes.md) | README §7 の本文: 意図的な見た目の変更の一覧（番号つき）と `packages/ui` の API の非互換の一覧 | 見た目を変える PR を書くとき（行を足す）、QA・レビューで回帰と区別するとき |
+| [design-system/components-reference.md](./design-system/components-reference.md) | 共有 UI の部品の参照の入口（節の名前 → 群ごとの文書の表）。正は `platform/packages/ui/src` | 「components-reference「…」」の参照をたどるとき、部品の props を確かめるとき |
+| [design-system/components-layout.md](./design-system/components-layout.md) | 部品の参照（ページの骨格）: `AppShell` のナビのドロワー・`PageHeader` の「その他の操作」・`Tabs` の変更・`FormActionBar`・`SideSheet`・`ListDetailLayout` | ページの骨格の部品を使う・変える前 |
+| [design-system/components-fields.md](./design-system/components-fields.md) | 部品の参照（入力欄・選択欄）: `SecretField`・`SelectField`・`TextField`・`TextareaField`・必須の表示・`SearchableSelectField`・操作部品の高さと幅・`RadioOptionGroup` など | 入力欄・選択欄を使う・変える前 |
+| [design-system/components-controls.md](./design-system/components-controls.md) | 部品の参照（ボタンと操作の部品）: `Button` / `ButtonLink`・`ToggleChip` / `Switch`・`Tooltip`・`InfoTip`・`Disclosure`・`CopyButton`・`RunStopButton`・`useActionPending` | ボタン・切り替え・補足の説明・開閉の部品を使う・変える前 |
+| [design-system/components-feedback.md](./design-system/components-feedback.md) | 部品の参照（通知・エラー・読み込み中）: `Toaster` / `Banner`・`CombinedBanner`・`BlockedPageNotice`・読み込み中と一覧の表示密度・読み取りと処理の失敗の部品・`PreconditionBanner`・`SaveErrorBanner` | 通知・失敗・読み込み中の表示を使う・変える前 |
+| [design-system/components-lists.md](./design-system/components-lists.md) | 部品の参照（一覧）: `Pagination`・`DataTable` の一覧用の props・`RowTitleButton`・`SearchField`・`ListToolbar` / `ListPicker`・`ColumnBrowser`・一覧の絞り込み | 一覧・ページ送り・絞り込みを使う・変える前 |
+| [design-system/components-chat.md](./design-system/components-chat.md) | 部品の参照（チャット）: `ChatLayout`・`ChatComposer`・履歴・1 往復の入れ物・`FeedbackControls`・`ResultTable`・`MarkdownText`・`ClarificationCard`・回答の中の SQL | チャットの画面と回答の表示を使う・変える前 |
+| [design-system/components-runs.md](./design-system/components-runs.md) | 部品の参照（実行履歴・処理の経過）: `ChatProgress`・`RunHistoryTable` などの実行履歴の部品・`RunEventLog`・「会話を開く」「入力を開く」の操作 | 実行履歴・処理の経過の表示を使う・変える前 |
+| [design-system/components-evidence.md](./design-system/components-evidence.md) | 部品の参照（根拠・原文のプレビュー）: 回答の根拠と本文の節・`DocumentPreview` / `PreviewViewer`・内容の言語・構造化した原文の共通表示 | 根拠の一覧・原文のプレビュー・内容の言語の扱いを使う・変える前 |
 | [logging-standard.md](./logging-standard.md) | 診断ログの共通の契約（項目・時刻・相関 ID・event と level・脱機密化・閲覧の手順） | ログの出力・項目・閲覧の script を変える前 |
 | [ux-contracts/buttons.md](./ux-contracts/buttons.md) | ボタンの 3 製品共通の規約（役割・配置・操作の置き場所・命名・loading・実行と停止） | ボタン・操作の行・操作のメニューを足す・直す前 |
 | [ux-contracts/confirm-before-answer.md](./ux-contracts/confirm-before-answer.md) | 回答前の確認（曖昧な質問を回答の前に確かめる）の用語・出し方・操作・上限・製品の割り当て | 回答前の確認のカード・文言・設定を変える前 |
