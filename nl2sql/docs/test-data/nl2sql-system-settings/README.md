@@ -1,3 +1,12 @@
+---
+title: "NL2SQL システム設定 テストデータ"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-08-12
+updated: 2026-08-12
+---
+
 # NL2SQL システム設定 テストデータ
 
 このディレクトリは `docs/nl2sql-system-settings-test-plan.md` で参照する fixture 一式です。

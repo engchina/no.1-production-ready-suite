@@ -81,6 +81,7 @@ async def test_wiki_sources_keep_the_version_attributes_and_mark_the_channel() -
     assert metadata["wiki_relations"] == [RELATION]
     assert metadata["adb_hybrid"] == {"retrieval_channels": ["wiki"]}
     # 起点の由来・Wiki のベクトル検索の順位と、原文で測った関連度を rag_engine へ渡す（#5831）。
+    # 決定 D-5831（rag/docs/decisions/D-5831-wiki-search-same-thresholds.md）を確かめる。
     # rerank の順位は、通常検索の候補と合わせるときに rag_engine が決める。
     assert (metadata["wiki_origin"], metadata["wiki_rank"]) == ("root", 3)
     assert metadata["rerank"]["relevance_score"] == 0.8 and "rank" not in metadata["rerank"]
@@ -311,6 +312,7 @@ def _selected(only: bool) -> AnswerEngine:
 
 @pytest.mark.asyncio
 async def test_selected_only_answers_without_search_or_expansion() -> None:
+    # 決定 D-5981（docs/decisions/D-5981-wiki-selection-limits.md）を確かめる。
     value = _selected(only=True)
     # 根拠の拡張（検索拡張・自動の Wiki 検索を含む）をしない。
     assert value._selected_only and not value._expand

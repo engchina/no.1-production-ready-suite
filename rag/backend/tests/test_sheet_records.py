@@ -169,7 +169,10 @@ def _extraction(document: SheetRecordsDocument | None = None) -> StructuredExtra
 
 
 def test_chunks_carry_sheet_rows_and_cell_ranges() -> None:
-    """1 行（1 記録）を 1 chunk にし、行・前書きと結合しない（#1349）。"""
+    """1 行（1 記録）を 1 chunk にし、行・前書きと結合しない（#1349）。
+
+    決定 D-1349（rag/docs/decisions/D-1349-spreadsheet-row-per-chunk.md）を確かめる。
+    """
     chunks = chunk_extraction_with_strategy(
         _extraction(), strategy="structure_aware", chunk_size=800, overlap=120, min_chars=120
     )

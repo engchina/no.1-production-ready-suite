@@ -1,0 +1,33 @@
+---
+id: D-904
+status: approved
+decided: 2026-10-04
+issue: 904
+guards:
+  - nl2sql/backend/tests/test_nl2sql_db_roundtrips.py
+---
+
+# D-904 業務データの SQL の接続は system_admin と非 system_admin で分ける
+
+## 決定
+
+NL2SQL が業務データの SQL を実行する接続は、実行する人（actor）で決める。system_admin はアプリの接続の system_admin 用の pool、非 system_admin は、Deep Data Security が有効なら DATA USER の pool（借りるたびに利用者の context を設定し、返すときに消す。消せなければ接続を捨てる）、無効ならアプリの接続の非 system_admin 用の pool を使う。system_admin 用と非 system_admin 用で pool・接続を共有しない。状態の保存先の SQL は状態の pool だけで実行し、業務データの SQL と混ぜない。
+
+## 理由
+
+接続を混ぜると、非 system_admin が Deep Data Security の制限を受けずに実行したり、別の利用者の context が残った接続で実行したりする。接続と往復を減らす作業（#904）でも、この使い分けは必ず守ると利用者が決めた。
+
+## 採らなかった案
+
+- 接続の数を減らすために、1 つの pool を全員で共有する。
+- ジョブの中の接続を、actor に結び付けずに使い回す。
+
+## AI への指示
+
+- 接続・pool・往復の削減の作業で、この境界を崩さない。接続の使い回しは actor（system_admin か・`user_uuid`）に結び付ける。
+- 業務データの SQL の接続は `OracleNl2SqlAdapter.user_data_connection` で決まる。別の経路で接続を選ぶ処理を足さない。
+- system_admin が他の利用者のデータにできる操作は D-3244。
+
+## 守るテスト
+
+- `nl2sql/backend/tests/test_nl2sql_db_roundtrips.py::test_business_sql_connection_follows_job_actor`（D-904）

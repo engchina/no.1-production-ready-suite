@@ -2334,6 +2334,7 @@ def test_mcp_query_asks_one_question_then_generates_after_answer(
     assert len(jobs.started) == 1
     job = jobs.started[0]
     # job の質問の文は利用者の質問のまま、生成は確かめた質問の文で行う（#1727）。
+    # 決定 D-1727（docs/decisions/D-1727-never-rewrite-user-question.md）を確かめる。
     assert job.question == "出荷済みの受注金額の合計"
     assert job.generation_question == done["requirement"]["clarified_question"]
     assert job.requirement_session_id == requirement["session_id"]

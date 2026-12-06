@@ -1,3 +1,12 @@
+---
+title: "Backend Concurrency Contract"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-21
+updated: 2026-10-26
+---
+
 # Backend Concurrency Contract
 
 FastAPI は ASGI で動作するため、`async def` route の中で同期 I/O を直接実行すると event loop 全体を塞ぐ。

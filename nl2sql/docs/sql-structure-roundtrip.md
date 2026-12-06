@@ -1,3 +1,12 @@
+---
+title: "SQL 論理構造の再生成と SQL Assist 移植対応"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-09-11
+updated: 2026-09-11
+---
+
 # SQL 論理構造の再生成と SQL Assist 移植対応
 
 ## 対象と参照元

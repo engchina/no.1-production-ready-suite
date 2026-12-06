@@ -1,3 +1,12 @@
+---
+title: "設定（`.env`）とデータベース object の命名"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-18
+updated: 2026-12-06
+---
+
 # 設定（`.env`）とデータベース object の命名
 
 > 扱う範囲: 設定（`.env`）の置き場所と変数名、DB の object の名前、`.env.example` の分類と配置。root の [AGENTS.md](../../AGENTS.md) の目次から読み、root の規則と同じ強さで守る（規則を変えるときはこのファイルを直す）。
@@ -9,7 +18,7 @@
 - `suite/` の CLI（製品横断の評価など）は `.env` を持たず、読む環境変数（API キーなど）は `SUITE_` で始める（例 `SUITE_EVALUATION_API_KEY`。#3240）。
 - **表・view・sequence・package・scheduler の job / program・Credential は、共通の仕組みが `PLATFORM_`、製品固有が `RAG_` / `NL2SQL_` / `AGENT_` で始める**（例: NL2SQL のロールの権限・Data Grant は `NL2SQL_`、Select AI の Credential は `NL2SQL_OCI_CRED`）。index・制約は種別を先に付けた形（`PK_` / `FK_` / `CK_` / `UX_` / `IX_` ＋接頭辞。例 `IX_NL2SQL_…`）でもよい（#1712）。
 - Oracle が名前を決める object（名前の無い制約の `SYS_C…`・LOB の `SYS_IL…$$` / `SYS_LOB…$$`・identity 列の `ISEQ$$_…`・Oracle Text の `DR$…`・vector 索引の `VECTOR$…`）は、接頭辞の規則の外とする（名前を付けて作る object は規則に従う）。
-- 名前を変えるときは旧名との互換を持たない（旧名の環境変数は読まず、テーブルは migration で改名する）。既存環境の更新手順を配備ドキュメントに書く。
+- 名前を変えるときは旧名との互換を持たない（旧名の環境変数は読まず、テーブルは migration で改名する）。既存環境の更新手順を配備ドキュメントに書く（RAG は `rag/docs/deployment/updates/<Issue 番号>-<名前>.md` を足す）。
 - 3 製品は同じ schema を共有するため、4 つの接頭辞で始まる object と、名前に `$` / `#` を含む object（Oracle の内部の object）を業務データとして扱わない。業務の object の一覧・件数（例: NL2SQL の業務プロファイルの対象・管理 SQL）では、SQL の条件で除外する（#1710）。
 - ロールの割り当て・復元では製品をまたぐ権限昇格を防ぐ（`pr_system_settings.auth` の `PRODUCT_ROLE_PERMISSION_TABLES`）。製品が権限テーブルを足すときは、この登録と `PLATFORM_ROLES` への `ON DELETE CASCADE` の FK を用意する。
 

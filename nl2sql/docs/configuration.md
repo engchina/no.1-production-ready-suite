@@ -1,3 +1,12 @@
+---
+title: "NL2SQL 設定ソース"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-07-21
+updated: 2026-11-20
+---
+
 # NL2SQL 設定ソース
 
 設定は 2 つの `.env` に分けて置く（#211）。

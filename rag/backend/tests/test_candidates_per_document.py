@@ -122,7 +122,10 @@ BACKENDS = [
 async def test_without_a_cap_the_candidates_are_unchanged(
     backend: str, modes: tuple[SearchMode, ...]
 ) -> None:
-    """既定(0 = 上限なし)は取得件数だけを取り、候補は検索の上位のまま(今と同じ)。"""
+    """既定(0 = 上限なし)は取得件数だけを取り、候補は検索の上位のまま(今と同じ)。
+
+    決定 D-5854（rag/docs/decisions/D-5854-candidates-per-document-cap.md）を確かめる。
+    """
     stage, oracle = await _fusion(backend, 0)
 
     assert oracle.calls == [(QUERY_LIMIT, modes)]

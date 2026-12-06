@@ -1,6 +1,8 @@
 """回答の生成は 1 回で、生成後に採点しない（#4714・#4718）。
 
 LLM は決定論の stub。生成のほかの呼び出しが来たら失敗する。
+
+決定 D-4714（docs/decisions/D-4714-no-post-generation-scoring.md）を確かめる。
 """
 
 from __future__ import annotations
