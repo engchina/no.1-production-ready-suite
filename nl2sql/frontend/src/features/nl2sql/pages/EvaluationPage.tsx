@@ -1340,7 +1340,7 @@ function ResultTable({ results }: { results: QualityEvaluationResult[] }) {
           ) : null
         }
         tableClassName="w-full min-w-[74rem]"
-        className="hidden max-h-[30.5rem] rounded-lg md:block"
+        className="hidden max-h-[30.5rem] md:block"
         scrollAriaLabel={t("qualityEvaluation.details.scrollRegion")}
         scrollTestId="quality-evaluation-results-table"
         stickyHeader

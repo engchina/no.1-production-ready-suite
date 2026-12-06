@@ -97,7 +97,7 @@ describe("TableSkeleton", () => {
   it("既定は表頭 + 8 行（6〜8 行目は md 以上だけ）× 4 列で、読み上げない", () => {
     const html = renderToStaticMarkup(<TableSkeleton testId="t" />);
     expect(html).toMatch(/^<div class="overflow-hidden border-b border-border bg-surface" aria-hidden="true" data-testid="t" data-skeleton="table">/);
-    expect(html).toContain('class="flex h-[var(--table-header-height)] items-center gap-4 px-3"');
+    expect(html).toContain('class="flex h-[var(--button-height-sm)] items-center gap-4 px-3"');
     expect(count(html, /data-skeleton-row="base"/g)).toBe(5);
     expect(count(html, /data-skeleton-row="md"/g)).toBe(3);
     expect(count(html, /data-skeleton-row="md" class="h-\[var\(--table-row-height\)\] items-center gap-4 border-t border-border\/70 px-3 hidden md:flex"/g)).toBe(3);

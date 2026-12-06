@@ -2,7 +2,7 @@ import type { Locator } from "@playwright/test";
 
 /**
  * 共有 DataTable の visibleRows が決めるスクロール領域の高さ（border-box）を実測から求める（#530）。
- * 表頭 + 先頭 N 行の下端 + 枠（border・横スクロールバー）。2 行セルで行高が 3.5rem を超えても N 行ちょうどになる。
+ * 表頭 + 先頭 N 行の下端 + 枠（border・横スクロールバー）。2 行セルで行高が最小の高さ（`--table-row-height`）を超えても N 行ちょうどになる。
  */
 export async function measuredVisibleRowsHeight(scrollRegion: Locator, rowSelector: string, rows: number) {
   return scrollRegion.evaluate(

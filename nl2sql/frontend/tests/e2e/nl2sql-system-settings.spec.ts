@@ -795,8 +795,8 @@ test("NL2SQL のシステム設定画面を表示できる", { tag: "@responsive
     page,
     "enterprise-api-key"
   );
-  // 旧 border-success/30 / bg-success-bg / text-success → 共有 success トークン
-  expect(modelSavedSecretBadgeStyle.className).toContain("border-success-border");
+  // 旧 border-success/30 / bg-success-bg / text-success → 共有 success トークン（枠線は持たない。#6150）
+  expect(modelSavedSecretBadgeStyle.className).not.toContain("border-success-border");
   expect(modelSavedSecretBadgeStyle.className).toContain("bg-success-subtle");
   expect(modelSavedSecretBadgeStyle.className).toContain("text-success-fg");
   await expectNoPageHorizontalOverflow(page);

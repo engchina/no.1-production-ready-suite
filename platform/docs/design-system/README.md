@@ -750,7 +750,7 @@ import { SearchField } from "@production-ready/ui";
 
 | トークン | 値 | 使う部品 |
 |---|---|---|
-| `--radius-control`（utility `rounded-control`） | **6px**（px。ルート非依存） | 入力欄（`TextField` / `SecretField`）・`SelectField`・`Button`・`Pagination` の「N / M ページ」 |
+| `--radius-control`（utility `rounded-control`） | **6px**（px。ルート非依存） | 入力欄（`TextField` / `SecretField`）・`SelectField`・`Button` |
 | `--button-radius` / `--input-radius` | `var(--radius-control)` の別名 | 旧名。新規コードは `rounded-control` |
 
 - 3 つとも同じ値にします。以前は Button が 6px、入力欄・SelectField が `rounded-md`（0.375rem = 5.25px）で、隣に並べると角の形が違いました。高さ（`--button-height-*` / `--field-height`）と同じく px にし、ルートの文字サイズで変わらないようにします。
@@ -762,7 +762,7 @@ import { SearchField } from "@production-ready/ui";
 
 - **ソートの当たり判定を `<th>` 全体に**（`.pr-sort-header`）。旧実装は `<button>` が文字高（約15px）しかなく、**24px 最小タップ領域も割っていました**。hover も無く押せると分かりませんでした
 - `wordBreak: "break-word"` を廃止 → 日本語が任意の文字で分断される問題を解消
-- ヘッダーの地を `--color-surface-sunken` に
+- 外枠と角丸は持たない。表頭は面と同じ地（`bg-surface`）で、表の下に 1 本の線（#6150）
 - 見出しセルは折り返さない。並べ替えボタンの高さは `--button-height-sm`（タッチ端末 44px）
 - 一覧用の optional props（platform #56）: `stickyHeader`、`visibleRows`（表頭 + 先頭 N 行の実測高さで内部スクロール）、`scrollAriaLabel`（キーボードでスクロールできる region）、`selectedRowKey` / `isRowSelected`、`rowProps`、`renderRowDetail`、列の `rowHeader`。詳細は `components-reference.md`。**アプリで `<table>` を手書きしない**（例外は、元の文書の表を再現して編集する見出しなしのグリッドだけ。#129）
 
@@ -846,7 +846,7 @@ import { SearchField } from "@production-ready/ui";
 
 ### 読み込み中と一覧の表示密度（新設、#265）— ★ 3 製品で NL2SQL の基準にそろえる
 
-- 一覧の表示行数・行の高さは `packages/ui` の定数を使う（`INFORMATION_TABLE_VISIBLE_ROWS` = md 未満 5 行・md 以上 8 行、`INFORMATION_TABLE_ROW_CLASS` = 3.5rem など）。製品で数値を書かない
+- 一覧の表示行数・行の高さは `packages/ui` の定数を使う（`INFORMATION_TABLE_VISIBLE_ROWS` = md 未満 5 行・md 以上 8 行、`INFORMATION_TABLE_ROW_CLASS` = `--table-row-height`（40px。#6150）など）。製品で数値を書かない
 - `Skeleton` の見た目は 1 つ（`SKELETON_CLASS`: `--color-surface-hover` の地、`prefers-reduced-motion` で点滅しない）。形のある `TableSkeleton` / `ListSkeleton` / `FormSkeleton` を `TimedLoadingState` の子に置き、読み込み後の寸法を予約する
 - ページングは共通の `Pagination` / `usePagination`（既定 25 件。#1952）。ページ番号の保持は `usePagination` の `page` / `onPageChange` / `resetKey`
 - **ページ送りは advanced の 1 つの形（#1891）**: 左に件数の範囲「1–25 / 123 件」（en dash・桁区切り・`tnum`）と、渡したときだけ表示件数（`PageSizeSelect`、10 / 25 / 50 / 100、既定 25。#1952）。右に「最初へ・前へ・[ページ番号の入力] / N ページ・次へ・最後へ」。入力は数値（`inputMode="numeric"`・全角も可）で、Enter か欄を離れたときに移り、範囲の外は直前のページに戻して理由（「1〜5 のページ番号を入力してください」）を入力欄の下に出す。置き場所が 28rem 未満（375px・会話の履歴のパネル）では最初へ・最後へを畳む。`nav` のランドマークと `aria-label`、今のページは `role="status"` で読む。1 ページ以下はページ送りを出さない（件数は `ListToolbar` の `ListCount` が出す。表示件数の選択があるときは範囲と選択だけ）。カーソル型（`CursorPagination`）は隣のページにしか移れないので「前へ・N / M ページ（総数が無ければ N ページ目）・次へ」の縮約版。任意のページへ移る必要がある一覧はサーバーを offset 型にする
@@ -1095,7 +1095,7 @@ md 未満の上端の通知がナビゲーションのバーより高い場合�
 
 **`--background`** — ページ地と hover 面の両方に使われていました。
 - ページ / シェルの地 → `--color-canvas`
-- 表ヘッダ、入力の窪み → `--color-surface-sunken`
+- 入力の窪み、処理中の枠 → `--color-surface-sunken`（表頭は面と同じ地。#6150）
 - 行 hover、メニュー行 hover → `--color-surface-hover`
 
 **`--z-overlay`** — 用途で7段に分かれました（下記）。
@@ -1114,7 +1114,7 @@ md 未満の上端の通知がナビゲーションのバーより高い場合�
 | `--color-surface` | `#ffffff` | `#181c23` | カード・パネル |
 | `--color-surface-raised` | `#ffffff` | `#20252e` | popover, dropdown, toast |
 | `--color-surface-overlay` | `#ffffff` | `#272d38` | dialog, command palette |
-| `--color-surface-sunken` | `#f7f8fa` | `#101318` | 表ヘッダ、窪み |
+| `--color-surface-sunken` | `#f7f8fa` | `#101318` | 窪み、処理中の枠 |
 | `--color-surface-hover` | `#f2f4f7` | `#20252e` | 行 hover |
 | `--color-surface-disabled` | `#f2f4f7` | `#252b34` | 無効コントロールの地 |
 
@@ -1546,7 +1546,7 @@ QA に事前共有してください。**190点あります。**
 | 242 | **図を縮めた総覧の表示で、まとめた関係の件数のラベル（「関係 n 件」）は、点・名称・ほかの件数のラベルに重なるものを出さない**（#6081。`arrangeOverviewLabels`・`keepClearLabels`） | 件数のラベルは総覧でも全部を画面上の大きさのまま出していたので、線が集まる所で 10 個以上が重なって読めず、ノードの点も隠していた（NL2SQL の「接地パス」。30 個のラベルで重なりが 70〜186 組） → 重なるラベルは出さず、空いている所のラベルだけを出す。選んだ線・フォーカスした線・ポインタを載せた線のラベルは出し、選んだ線のラベルが場所を取る。NL2SQL の図は、選んだ線を React Flow へ伝える（`selected`。ノードと同じ）。総覧の外の見た目は変わらない |
 | 243 | **通知の表示中のページの末尾の余白を、覆う操作があるときだけ空ける**（#6108。`<Toaster/>` の `useToastBottomReserve`） | 211 の通知の表示中は常に通知の領域の高さ + 1rem → スクロールしきったときに通知の範囲に入る操作（ボタン・リンク・入力欄など）があるときだけ、その操作が通知の上に出る高さ。覆う操作が無い画面（データベース設定の保存など、末尾の操作が左にある画面）は 1.5rem のまま | 通知が何も覆わない画面の末尾に大きな空白を出さず、#5354 の表の行メニュー・末尾の操作を覆わない約束は保つ（§4「Toaster」） |
 | 244 | **面を 1 枚にする: ライトの地が白になり、カードの影が無くなり、サイドバーが明るい地になる**（#6145） | ライトの `--color-canvas` は `#f7f8fa` → **`#ffffff`**（ダークは `#101318` のまま）。`--shadow-card` は `--shadow-sm` → **影なし**（枠線は残す。一覧・通知・ダイアログの影は変えない）。サイドバーと md 未満の上端のバーは常時暗い面（`data-surface="inverted"`・`--color-sidebar`）→ **テーマの面（`bg-surface`）と右の細い線**。ナビの行は 38.5px（`h-11`）・アイコン 20px → **`--nav-item-height` 32px（タッチ端末 44px）・アイコン 16px**、行の間は 3.5px → 1.75px、行の文字は `--color-fg`・アイコンとグループ名は `--color-fg-muted`。現在地は濃い塗り（`bg-accent-emphasis`）と白い文字 → **淡い面（`bg-accent-subtle`）・`--color-accent-fg-strong`・太さ 500**、左のバーは `--color-accent-emphasis`（位置でも示す）。ページの題は 20px / 28px・700 → **24px / 32px・600**。タブの無い `PageHeader` の下線は常時 → **本文をスクロールして内容が下に入ったときだけ**（`main#pr-main` の scroll で見出しに `data-scrolled` を付ける。CSS のスクロールに連動する animation は、終わらない animation が `document.getAnimations()` に残るので使わない）。タブのある見出しの下線は変えない。見出しの上下の余白は上下 `--page-header-py` → **上 `pt-6`・下 `pb-3`**（タブありは上だけ）。カードの形の面に直に書いていた `shadow-sm`（`ListDetailLayout`・`ChatLayout`・`BlockedPageNotice`・`system-settings` の `users-roles`・NL2SQL の 7 か所）も `--shadow-card` にそろえる。`main#pr-main` は条件なしの `outline-none`（プログラムでだけフォーカスを移す入れ物。枠は外側の入れ物に切られて左の 1 本だけ残り、明るいサイドバーの端で青い縦線に見えた） | 内容（表・フォーム）を 4 つの面（紺のサイドバー・白い見出しの帯・灰色の地・影つきのカード）で包んでいて、内容より面の境目が目に入った。面を 1 枚にして構造を余白と細い線で示し、影は浮くものだけ、濃い塗りは主操作のボタンだけに使う。ツールチップの反転面・操作部品の高さ・入力欄の枠の濃さ（WCAG 1.4.11）・ダークの面の明度の段は変えない |
-| 245 | **一覧の表が外枠を持たず、行が低くなり、ページ送りと状態のバッジの枠が無くなる**（#6150） | `DataTable` と `TableSkeleton` は外枠（`border`）・角丸・表頭の灰色の地（`bg-surface-sunken`）→ **外枠なし・表頭は面と同じ地（文字は `text-fg-muted`・太さ 500）・表の下に 1 本の線**。行の最小の高さは 3.5rem（49px）と上下 7px の余白 → **`--table-row-height` 40px（`dense` は `--table-row-height-dense` 32px）と上下 3.5px**、表頭は 2.5rem → **`--table-header-height` 36px**（タッチ端末は 44px。並べ替えの列見出しは th 全体がボタン）。`INFORMATION_TABLE_ROW_CLASS` は `h-[var(--table-row-height)]` になる。ページ送り（`Pagination` / `CursorPagination`）の送りのボタンは `secondary` → **`ghost`**（ページ番号の入力欄・表示件数の選択は枠を残す）。`ghost` のボタンは無効のときも枠と地を持たない。`StatusBadge` は淡い面と枠線 → **淡い面だけ**（neutral は `bg-surface-hover`。強制カラーモードでは枠線を出す。アイコンは残す） | #6145 で面を 1 枚にした後も、一覧の中では枠線・表頭の地・バッジの枠・ページ送りの枠が重なり、値（名前・状態・日時）より枠が目に入った。表は細い線と余白だけで組み、同じ高さに入る行を増やす（8 行で約 430px → 356px）。件数（`ListCount`）の位置・並べ替え・選択・固定表頭・表示行数・ページ送りの操作と読み上げは変えない。表の文字は 12px のまま（14px にすると 1280px で横スクロールが増える） |
+| 245 | **一覧の表が外枠を持たず、行が低くなり、ページ送りと状態のバッジの枠が無くなる**（#6150） | `DataTable` と `TableSkeleton` は外枠（`border`）・角丸・表頭の灰色の地（`bg-surface-sunken`）→ **外枠なし・表頭は面と同じ地（文字は今までどおり `text-fg-muted`・12px / 600）・表（`<table>`）の下に 1 本の線**。行の最小の高さは `INFORMATION_TABLE_ROW_CLASS` の 3.5rem（49px）と上下 7px の余白 → **`--table-row-height` 40px と上下 3.5px**（`<td>` の高さで持つので、`INFORMATION_TABLE_ROW_CLASS` を渡さない表にも付く）。表頭の高さは 2.5rem（35px）→ **`--button-height-sm`**（32px。タッチ端末 44px。並べ替えの列見出しの操作領域と同じ）。`dense` の表は変えない。ページ送り（`Pagination` / `CursorPagination`）の送りのボタンは `secondary` → **`ghost`**、カーソル型の「N / M ページ」の枠と角丸も外す（ページ番号の入力欄・表示件数の選択は枠を残す）。`ghost` のボタンは無効のときも枠と地を持たない。`StatusBadge` は淡い面と枠線 → **淡い面だけ**（neutral は `bg-surface-hover`。強制カラーモードでは枠線を出す。アイコンは残す） | #6145 で面を 1 枚にした後も、一覧の中では枠線・表頭の地・バッジの枠・ページ送りの枠が重なり、値（名前・状態・日時）より枠が目に入った。表は細い線と余白だけで組み、同じ高さに入る行を増やす（表頭 + 8 行で約 430px → 352px）。**高くなる行もある**: `INFORMATION_TABLE_ROW_CLASS` を渡していなかった表（RAG の品質評価・実行履歴・言語資源・ファイル種別の既定、NL2SQL の用語・全体のルール、Agent の自動実行、共有の実行履歴の一部）は、1 行のセルの行が 30px → 40px になり、ほかの表と行の高さがそろう。件数（`ListCount`）の位置・並べ替え・選択・固定表頭・表示行数・ページ送りの操作と読み上げは変えない。表の文字は 12px のまま（14px にすると 1280px で横スクロールが増える）。neutral のバッジは、ホバーの行・選択中の行の上では面の差が無く、文字とアイコンで示す |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 

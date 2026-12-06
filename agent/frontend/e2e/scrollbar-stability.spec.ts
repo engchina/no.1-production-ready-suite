@@ -54,6 +54,8 @@ for (const theme of ["light", "dark"] as const) {
       const mainWidth = await main.evaluate((element) => element.clientWidth);
       await page.setViewportSize({ width, height: 480 });
       await expect.poll(() => main.evaluate((element) => element.clientWidth)).toBe(mainWidth);
+      // 画面の高さに合わせた測り直しが済み、表の中がスクロールできるようになってから End を押す（測り直しの前に押すと何も動かない）。
+      await expect.poll(() => tableRegion.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
       await tableRegion.focus();
       await page.keyboard.press("End");
       await expect(tableRegion).toBeFocused();
