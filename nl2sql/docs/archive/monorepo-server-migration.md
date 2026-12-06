@@ -1,10 +1,12 @@
 ---
 title: "既存の OCI Compute を monorepo 構成へ移行する手順書"
 version: 1.0.0
-status: approved
+status: archived
 owner: nl2sql
 created: 2026-09-25
 updated: 2026-09-26
+archived: 2026-12-06
+reason: "単独 repo から monorepo への 1 回きりの移行の手順で、前提の実行ユーザーと製品ごとの Nginx site は今の配備に無い"
 ---
 
 # 既存の OCI Compute を monorepo 構成へ移行する手順書

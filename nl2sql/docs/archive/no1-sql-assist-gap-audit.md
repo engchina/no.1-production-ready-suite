@@ -1,15 +1,17 @@
 ---
 title: "no.1-sql-assist Gap Audit"
 version: 1.0.0
-status: approved
+status: archived
 owner: nl2sql
 created: 2026-06-22
 updated: 2026-09-26
+archived: 2026-12-06
+reason: "旧版の機能を移したときの 1 回きりの対応表で、記録の時点の記述が今の動作と合わない所がある（.xls の取り込み・Wallet の取得の手順）"
 ---
 
 # no.1-sql-assist Gap Audit
 
-基準: `/u01/workspace/No.1-SQL-Assist`
+基準: 旧版（No.1-SQL-Assist）の repo の checkout（作業した機械の中）
 
 本表は旧版の主要低層機能を、現在の FastAPI + React 構成へ再マップした吸収状況の正本です。外部 LLM provider、外部 vector DB、旧 Gradio UI は意図的に除外し、LLM/VLM は OCI Enterprise AI、embedding/rerank は OCI GenAI、状態とデータソースは Oracle に集約します。
 

@@ -10,7 +10,7 @@ updated: 2026-12-06
 # NL2SQL の文書の一覧
 
 > `nl2sql/docs/` の下の文書を、観点ごとに「何の文書か・いつ読むか」で挙げる（観点の定義は [docs/agents/knowledge.md](../../docs/agents/knowledge.md)「7 つの観点と文書の対応」）。どの作業でも守る規則と作業の前に読む文書は [AGENTS.md](../AGENTS.md) の表にある。
-> 文書を足す・移す・保管するときは、この一覧も同じ PR で直す（今の仕様は観点の節へ、1 回きりの調査・比較・移行の記録は「記録」へ）。
+> 文書を足す・移す・保管するときは、この一覧も同じ PR で直す（今の仕様は観点の節へ。1 回きりの調査・比較・移行の記録は、`archive/` へ移して [archive/README.md](./archive/README.md) に挙げる）。
 
 ## 業務（機能の要求・用語・業務の規則と例外）
 
@@ -68,13 +68,6 @@ updated: 2026-12-06
 | [compute-operations.md](./compute-operations.md) | Compute 上の NL2SQL の構成・更新（update-after-pull.sh）・ログ・復旧の手順 | Compute の NL2SQL を更新・調査・復旧するとき |
 | [configuration.md](./configuration.md) | 共通 .env と製品 .env の分担・優先順位・secret の扱い・設定の監査・既存環境の更新手順 | .env の置き場所を決める・設定を監査する・旧環境を更新するとき |
 
-## 記録（1 回きりの調査・比較・移行の記録。今の仕様ではない）
+## 保管した文書
 
-| 文書 | 何の文書か | いつ読むか |
-|---|---|---|
-| [ai-utilization-action-review.md](./ai-utilization-action-review.md) | AI 活用の 4 画面のボタン別の再レビューの記録（2026-09-11。不具合 5 件と検証の結果） | 当時の点検の範囲と結果をたどるとき |
-| [monorepo-server-migration.md](./monorepo-server-migration.md) | 稼働中の Compute を単独 repo の配置から monorepo の配置へ 1 回だけ移す手順書 | 単独 repo の時代の Compute を移した経緯をたどるとき |
-| [no1-sql-assist-gap-audit.md](./no1-sql-assist-gap-audit.md) | 旧版（Gradio の SQL 支援ツール）の機能を今の構成へ移した対応表と Wallet 自動取得の移し方の記録 | 旧版から移した機能の経緯を調べるとき |
-| [ontology-playground-study.md](./ontology-playground-study.md) | 外部のオントロジー作成ツールを調べ、採った手法と採らなかった機能を書いた調査の記録 | オントロジーの接地の確認の由来を調べるとき |
-| [operations-action-review.md](./operations-action-review.md) | 「改善・運用」の 5 画面のボタンごとの確認と直した 8 件の記録（2026-09-11） | 当時の確認の範囲と結果を調べるとき |
-| [system-settings-action-review.md](./system-settings-action-review.md) | システム設定の 6 画面のボタンごとの確認と直した 7 件の記録（2026-09-11） | 当時の確認の範囲と結果を調べるとき |
+1 回きりの点検・移行・調査の記録（今の仕様ではない）は [archive/README.md](./archive/README.md) に、何の記録か・保管の理由・保管した日を添えて挙げる。
