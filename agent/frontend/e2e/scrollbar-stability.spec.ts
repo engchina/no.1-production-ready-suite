@@ -36,7 +36,7 @@ for (const theme of ["light", "dark"] as const) {
         const bodyRight = body.getBoundingClientRect().right - Number.parseFloat(style.paddingRight);
         // 表の線が届く右端 = スクロール領域の内側（溝を除く）の右端。
         const tableRight = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
-        return { gutter: element.offsetWidth - element.clientWidth, padding: Number.parseFloat(style.paddingRight), gap: Math.round(bodyRight - tableRight) };
+        return { gutter: (element as HTMLElement).offsetWidth - element.clientWidth, padding: Number.parseFloat(style.paddingRight), gap: Math.round(bodyRight - tableRight) };
       });
       const edge = await edges();
       // 通常のスクロールバーの desktop の幅では、溝が実際に幅を取っていることも確かめる（タッチ端末の overlay は 0）。
