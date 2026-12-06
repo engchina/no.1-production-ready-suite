@@ -29,5 +29,7 @@ frontend/                 Vite + React Router + TypeScript
   src/App.tsx             React Router ルート定義
   src/components/         layout / search / knowledge-bases / search-answer-profiles / settings
   src/lib/                api / queries / routes / i18n / utils
+  src/lib/i18n.ts         文言の `ja` の組み立てと `t()`（キーは書かない）
+  src/lib/i18n/           文言の定義。名前空間ごとの module（足す場所の規則は ui.md）
 services/                 parser / preprocess / pipeline(graphrag / vector_index / guardrail / evaluation)などのローカル実行単位
 ```
