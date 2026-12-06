@@ -556,7 +556,7 @@ restore_service_owned_files() {
 
 # 以前の Docker Compose の配備（production-ready-rag.service と rag-compose）を止め、コンテナの
 # named volume に残したデータ（アップロード原本・OCI の設定）を host の場所へ移す（#286）。
-# Docker 自体と image / volume は消さない（移行を確かめた後に利用者が消す。rag/docs/deployment.md）。
+# Docker 自体と image / volume は消さない（移行を確かめた後に利用者が消す。rag/docs/deployment/updates/286-docker-compose-to-native.md）。
 migrate_from_docker_compose() {
   local legacy_unit_path="${SYSTEMD_UNIT_DIR:?}/${LEGACY_COMPOSE_UNIT:?}"
   if [ -f "${legacy_unit_path}" ]; then
@@ -696,7 +696,7 @@ migrate_saved_settings() {
     ".venv/bin/python -m app.rag.guardrail_settings_migration --env-file .env --platform-env-file '${PLATFORM_ENV_FILE}'"
   if ! run_as_service_user_in_dir "${BACKEND_DIR}" \
     ".venv/bin/python -m app.rag.structured_records_settings_migration --apply"; then
-    log "WARNING: The saved RAG settings could not be migrated. See docs/deployment.md (#2457)."
+    log "WARNING: The saved RAG settings could not be migrated. See docs/deployment/updates/2457-preprocess-csv-excel-to-jsonl-rename.md (#2457)."
   fi
 }
 

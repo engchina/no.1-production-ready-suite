@@ -415,6 +415,7 @@ EOF
 
 # 7. 製品の init_script.sh の契約（#1316。単独では配備しない）: Nginx の site を書かない・/<製品>/ を base に build・
 #    backend/.env の元。Nginx の location は platform/deploy/suite-nginx.sh の 1 か所だけ。
+#    決定 D-1316（docs/decisions/D-1316-suite-deploys-as-set.md）を確かめる。
 for product in rag nl2sql agent; do
   source_text="$(cat "${repo}/${product}/init_script.sh")"
   for expected in "FRONTEND_BASE_PATH=\"\${FRONTEND_BASE_PATH:-/${product}/}\"" \

@@ -844,6 +844,7 @@ def test_query_with_sql_statement_runs_requirement_check_like_any_question(
     """質問が SQL の文でも、ほかの質問と同じに回答前の確認を行う（#1727）。
 
     判断は SQL を 1 つに決める最低限の情報があるかだけで、SQL の文かどうかでは分けない。
+    決定 D-1727（docs/decisions/D-1727-never-rewrite-user-question.md）を確かめる。
     """
     user = users.create("mcp.sql", permissions={"menu.query"}, allowed_profile_ids={"sales"})
     runtime = ontology_router.ontology_runtime

@@ -35,6 +35,7 @@ from app.rag.system_schema import (
     RECREATE_CONFIRMATION,
     RETIRED_MANAGED_OBJECTS,
     RETIRED_TABLES_APPROVAL,
+    VECTOR_MEMORY_GUIDE,
     SystemSchemaActiveJobsError,
     SystemSchemaBusyError,
     SystemSchemaError,
@@ -830,7 +831,10 @@ def test_migrations_that_drop_or_delete_data_are_marked_destructive() -> None:
 
 
 def test_initialize_stops_before_destructive_migration_without_approval() -> None:
-    """未適用の破壊的な migration は、承認が無ければ DB を変えずに止める（#619）。"""
+    """未適用の破壊的な migration は、承認が無ければ DB を変えずに止める（#619）。
+
+    決定 D-619（docs/decisions/D-619-destructive-migration-needs-approval.md）を確かめる。
+    """
     database = _FakeDatabase()
     manager = SystemSchemaManager(database.connection)
     manager.initialize()
@@ -1491,6 +1495,14 @@ def test_hnsw_indexes_come_from_canonical_ddl() -> None:
     assert {_HNSW_INDEX} == HNSW_INDEXES
 
 
+def test_vector_memory_guide_names_existing_update_procedure() -> None:
+    """vector memory の不足の案内が指す更新手順の文書が repo にある（#6141）。"""
+
+    guide_path = VECTOR_MEMORY_GUIDE.split("「", 1)[0]
+    assert guide_path.startswith("rag/docs/deployment/updates/")
+    assert (Path(__file__).resolve().parents[3] / guide_path).is_file()
+
+
 def test_vector_memory_shortage_names_index_and_keeps_other_objects() -> None:
     """HNSW だけが vector memory の不足で作れないとき、原因・索引・既定の検索への影響を返す。
 
@@ -1509,7 +1521,7 @@ def test_vector_memory_shortage_names_index_and_keeps_other_objects() -> None:
         _HNSW_INDEX,
         "Oracle Hybrid Vector Index",
         "V$VECTOR_MEMORY_POOL",
-        "rag/docs/deployment.md",
+        "rag/docs/deployment/updates/5241-chunk-embeddings-table.md",
     ):
         assert expected in message
     # HNSW より後の索引も作り、ほかの作成・更新は済ませる。必須の判定は変えない。

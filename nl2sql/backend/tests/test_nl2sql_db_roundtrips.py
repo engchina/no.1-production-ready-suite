@@ -966,6 +966,8 @@ def test_business_sql_connection_follows_job_actor(
     - DeepSec 有効の非 system_admin: DeepSec の DATA USER の pool。借りるたびにジョブの利用者の
       context を設定し、SQL の後に消す（別の利用者のジョブに context を残さない）
     - 状態の保存先の SQL は状態の pool だけ。業務データの SQL・Select AI と混ぜない
+
+    決定 D-904（nl2sql/docs/decisions/D-904-admin-user-connection-separation.md）を確かめる。
     """
     h = harness(oracle_deepsec_enabled=deepsec_enabled)
     app_plane = "runtime-admin" if is_system_admin else "runtime-user"

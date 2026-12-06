@@ -1,3 +1,12 @@
+---
+title: "Oracle HNSW ベクトル索引 推奨設定"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-14
+updated: 2026-12-06
+---
+
 # Oracle HNSW ベクトル索引 推奨設定
 
 この文書は、本プロジェクトで Oracle AI Vector Search を使う際の HNSW ベクトル索引の推奨設定、採用理由、検証方法、Oracle 公式ドキュメントへのリンクをまとめる。
@@ -124,7 +133,7 @@ RAG の主な失敗は、検索が少し遅いことよりも、重要な根拠�
 - 機能レバーは **検索時 target accuracy**(runtime 即時反映)。`balanced` は既存設定値を尊重し挙動不変。
 - 推奨ビルドパラメータは参考値で、既存の索引への適用には索引の再作成(再プロビジョニング)が必要。画面の再作成の SQL(本ドキュメントの推奨 DDL を選んだ検索精度の値にしたもの)を DBA が適用する。backend とシステムテーブルの更新は既存の索引を作り直さない(無い索引だけを作る)。
 - 新しい環境(システムテーブルの初期作成・全再作成)は、既定の `accurate` の推奨ビルドで索引を作る(#1990)。既定のまま「索引の再作成が必要です」とは出ない。
-- **#1990 より前に作った環境**の索引は `balanced` の値(NEIGHBORS 32 / EFCONSTRUCTION 500)のままで、既定の `accurate` では「索引の再作成が必要です」と出る。画面の再作成の SQL を DBA が適用するか、検索精度「バランス」を選ぶ(今の索引と同じ値。検索時の target accuracy は `RAG_ORACLE_VECTOR_TARGET_ACCURACY`)。システムテーブルの状態(`system_schema_cli status`)は変わらず、更新は要らない(migration の checksum は版で固定した SQL から作り、索引は名前で判定する)。手順は [deployment.md](./deployment.md) の「既存環境の更新手順(#1990)」。
+- **#1990 より前に作った環境**の索引は `balanced` の値(NEIGHBORS 32 / EFCONSTRUCTION 500)のままで、既定の `accurate` では「索引の再作成が必要です」と出る。画面の再作成の SQL を DBA が適用するか、検索精度「バランス」を選ぶ(今の索引と同じ値。検索時の target accuracy は `RAG_ORACLE_VECTOR_TARGET_ACCURACY`)。システムテーブルの状態(`system_schema_cli status`)は変わらず、更新は要らない(migration の checksum は版で固定した SQL から作り、索引は名前で判定する)。手順は [既存環境の更新手順(#1990)](./deployment/updates/1990-vector-index-accurate-default.md)。
 - 再作成の要否は、backend が実際の索引の値(`v$vector_graph_index` の `num_neighbors` / `ef_construction`)を読んで推奨値と比べる(#562)。API の `index_status` は `match`(一致。再作成不要)/ `reprovision`(再作成が必要)/ `unknown`(確認できない)で、実際の値は `actual_neighbors` / `actual_efconstruction`。アプリのユーザーが V$ を読めない(権限なし)・索引がない・接続できないときは `unknown` になり、画面は再作成 SQL を出したまま「確認できない」と表示する。
 
 ### `NEIGHBORS 48`(高精度) / `32`(バランス)

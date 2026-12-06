@@ -1,3 +1,12 @@
+---
+title: "NL2SQL Route Access Checks"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-09-03
+updated: 2026-10-27
+---
+
 # NL2SQL Route Access Checks
 
 NL2SQL の運用系 API は、ルート認可だけでなく profile 単位のデータ境界を必ず確認する。

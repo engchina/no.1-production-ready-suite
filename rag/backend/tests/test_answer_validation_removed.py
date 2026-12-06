@@ -1,4 +1,7 @@
-"""回答の照合ツールを持たない契約（#4714）。"""
+"""回答の照合ツールを持たない契約（#4714）。
+
+決定 D-4714（docs/decisions/D-4714-no-post-generation-scoring.md）を確かめる。
+"""
 
 from __future__ import annotations
 

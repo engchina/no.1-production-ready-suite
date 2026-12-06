@@ -78,7 +78,7 @@ uv run suite-evaluation run "$SET" --document-map "$MAP" --target rag-mcp \
 uv run suite-evaluation run "$SET" --document-map "$MAP" --target agent-mcp \
   --mcp-url http://127.0.0.1:8020/api/mcp --agent-id <公開済みの業務 Agent> \
   --guides ../../rag/evaluation/business-support/support-guides.json --output ../../tmp/eval/d.json
-# 比べる表（docs/answer-baseline-2026-10.md に貼る）
+# 比べる表を出す
 uv run suite-evaluation compare A=../../tmp/eval/a.json C=../../tmp/eval/c.json D=../../tmp/eval/d.json
 ```
 

@@ -1,3 +1,12 @@
+---
+title: "検索・回答の能力の一覧（必須 / 任意と縮退）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-10-25
+updated: 2026-11-24
+---
+
 # 検索・回答の能力の一覧（必須 / 任意と縮退）
 
 RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `rag_search` / `rag_chat` が通る `app/rag/pipeline.py` → `app/rag/answer_engine.py` → `rag_engine`）が使う能力ごとに、次の 4 つを記録する（#3262 の最初の段）。
@@ -115,7 +124,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 
 ## `degraded_steps` の処理の種類
 
-`DS` に出る処理の種類（`kind`）の一覧。コードの `record_degraded("…")`・`report_degraded("…")` と一致させる（`rag/backend/tests/test_answer_capability_inventory.py` が確かめ、種類を足したらこの表に足すまで失敗する）。回答の処理の詳細には工程の名前だけを出す（`rag/frontend/src/lib/i18n.ts` の `search.answerDetails.degraded.step.<kind>`。種類を足したら名前も足すまで同じテストが失敗する。#4681）。
+`DS` に出る処理の種類（`kind`）の一覧。コードの `record_degraded("…")`・`report_degraded("…")` と一致させる（`rag/backend/tests/test_answer_capability_inventory.py` が確かめ、種類を足したらこの表に足すまで失敗する）。回答の処理の詳細には工程の名前だけを出す（`rag/frontend/src/lib/i18n/search.ts` の `search.answerDetails.degraded.step.<kind>`。種類を足したら名前も足すまで同じテストが失敗する。#4681）。
 
 | kind | 処理 | 記録する箇所 |
 |---|---|---|

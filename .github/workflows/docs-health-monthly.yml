@@ -1,0 +1,65 @@
+name: Docs Health Monthly
+
+# 文書の月次の確認（#6139。基準は docs/agents/knowledge.md「文書の大きさと保管」）。
+# 毎月 1 日に main の文書を調べ、Issue を 1 つ作る: 800 行を超えた文書、updated から 6 か月を超えた文書、
+# check-docs.py の違反（main では 0 のはず）、テストの層の比率（目標 70 / 20 / 10）、
+# 前の 1 か月に merge した PR の本文の `helpful: <id>` / `harmful: <id>`（知見の数字をまとめて直すための集計）。
+# 同じ月の open な Issue があれば作り直さない。workflow の失敗は ci-failure-issue.yml が Issue にする。
+
+on:
+  schedule:
+    - cron: "23 19 1 * *" # 毎月 2 日 04:23 JST（整点・30 分は遅れやすいのでずらす。#1595）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Docs health report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          month="$(date -u +%Y-%m)"
+          title="docs: 文書の月次の確認（${month}）"
+          if [ -n "$(gh issue list --state open --search "in:title \"${title}\"" --json number -q '.[].number')" ]; then
+            echo "同じ月の open な Issue があるので作りません"
+            exit 0
+          fi
+          since="$(date -u -d '1 month ago' +%Y-%m-%d)"
+          # jq の式の中の $n は jq の変数（shell では展開しない）。
+          # shellcheck disable=SC2016
+          {
+            python3 scripts/check-docs.py report
+            echo "### テストの層の比率"
+            echo
+            echo '```text'
+            python3 scripts/test-pyramid.py
+            echo '```'
+            echo
+            echo "### 知見の集計（${since} 以降に merge した PR）"
+            echo
+            echo "下の行の数だけ、entry（\`docs/knowledge/playbook/\`）の \`helpful\` / \`harmful\` を 1 つの PR でまとめて増やす。"
+            echo
+            gh pr list --state merged --search "merged:>=${since}" --limit 1000 --json number,body \
+              -q '.[] | .number as $n | (.body // "") | split("\n")[]
+                  | select(test("^(helpful|harmful): *ACE-[0-9]+-[0-9]+")) | "- #\($n) \(.)"' || true
+            echo
+            echo "### この Issue の扱い"
+            echo
+            echo "違反と注意を 1 件ずつ確かめ、分割・保管・目次の追加・数字の更新を行ってから閉じる（何もしないと決めたものは理由を書く）。"
+          } >body.md
+          gh issue create --title "${title}" --label documentation --label platform --body-file body.md

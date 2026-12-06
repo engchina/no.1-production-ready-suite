@@ -1,3 +1,12 @@
+---
+title: "Agent の開発と検証"
+version: 1.0.0
+status: approved
+owner: agent
+created: 2026-11-02
+updated: 2026-11-02
+---
+
 # Agent の開発と検証
 
 > agent/AGENTS.md「開発・検証」の詳細。agent/AGENTS.md の規則と同じ強さで守る。

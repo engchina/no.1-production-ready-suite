@@ -486,6 +486,7 @@ def test_saving_or_resetting_sections_rebuilds_only_the_map(
     """章節の保存・取り消しは対応だけを作り直す。
 
     chunk・embedding を書く method を持たない fake で通る（再分割・再 embedding をしない）。
+    決定 D-1436（rag/docs/decisions/D-1436-section-navigation-canonical.md）を確かめる。
     """
     fake = _MapOracle()
     monkeypatch.setattr(documents_route, "OracleClient", lambda: fake)

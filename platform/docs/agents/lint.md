@@ -1,3 +1,12 @@
+---
+title: "デザインシステムの lint"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-11-02
+updated: 2026-11-19
+---
+
 # デザインシステムの lint
 
 > platform/AGENTS.md「lint」の詳細。platform/AGENTS.md の規則と同じ強さで守る。

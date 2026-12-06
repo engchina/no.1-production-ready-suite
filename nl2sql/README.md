@@ -40,8 +40,6 @@ Compute instance, updates, and troubleshooting, see
 NL2SQL は monorepo `/u01/aipoc/no.1-production-ready-suite` の `nl2sql/` に、共有 platform は同じ repository の
 `platform/` に配置します。[`scripts/update-after-pull.sh`](scripts/update-after-pull.sh) は `platform/` の更新も NL2SQL に反映します。
 **スクリプト自身は `git pull` を含む Git 操作を行わないため、先に suite repository を更新してください。**
-旧構成（`/u01/aipoc/no.1-production-ready-nl2sql` と `/u01/aipoc/no.1-production-ready-platform` の2つの repository）から
-移行する場合は [docs/monorepo-server-migration.md](docs/monorepo-server-migration.md) の手順に従ってください。
 #211 より前に作った環境（`backend/.env` に `ORACLE_DSN` などの旧名を置いている環境）は、更新前に
 [docs/configuration.md](docs/configuration.md) の「既存環境の更新手順（#211）」で共通 `.env`（`platform/.env`）へ移してください。
 

@@ -5,7 +5,7 @@ frontend はナビに合わせて並べ替えるが、API（`GET /api/security/p
 group / label と説明（description）は backend のカタログのままなので、backend の
 カタログもナビと同じにする。
 
-frontend の nav-config.ts（セクションと項目の並び）・i18n.ts
+frontend の nav-config.ts（セクションと項目の並び）・i18n.ts と i18n/ の module
 （サイドナビの表示名）・permissions.ts（MENU_PERMISSIONS）を読み、メニュー権限の
 group・label・並び順がサイドナビと一致することを確かめる。
 """
@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 
 from app.security.permissions import PERMISSION_CATALOG
+from tests.frontend_i18n_support import frontend_i18n_text
 
 FRONTEND_SRC = Path(__file__).resolve().parents[2] / "frontend" / "src"
 
@@ -56,7 +57,7 @@ def _sidebar_nav() -> list[tuple[str, list[tuple[str, str]]]]:
 
     表示名は共通の Sidebar と同じ規則（`sidebarLabelKey` があればそれ、なければ `labelKey`）。
     """
-    i18n = {match["key"]: match["value"] for match in _I18N_ENTRY.finditer(_read("lib/i18n.ts"))}
+    i18n = {match["key"]: match["value"] for match in _I18N_ENTRY.finditer(frontend_i18n_text())}
     codes = {
         match["key"]: match["code"] for match in _MENU_CODE.finditer(_read("lib/permissions.ts"))
     }
