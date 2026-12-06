@@ -314,6 +314,8 @@ jobs:
               - "rag/frontend/e2e/fixtures/native-only-rrf-trace.json"
               - "rag/frontend/src/components/layout/nav-config.ts"
               - "rag/frontend/src/lib/i18n.ts"
+              # 文言の module（tests/frontend_i18n_support.py がディレクトリごと読む。#6140）。
+              - "rag/frontend/src/lib/i18n/**"
               - "rag/frontend/src/lib/permissions.ts"
               - "rag/frontend/src/lib/stored-citations.fixture.json"
               # アップロードで受け付ける形式の画面と backend の一致（tests/test_upload_format_contract.py。#3351）。

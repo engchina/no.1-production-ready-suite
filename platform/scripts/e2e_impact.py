@@ -16,7 +16,8 @@ PR の CI（`.github/workflows/ci.yml` の `e2e-impact`）は `select` で、bas
   - TypeScript の型の宣言（`interface`・`type`・`import type` / `export type`・`declare`）の
     中の行と、コメント・空行だけの変更は選ばない（実行時に影響しない。`enum`・`const` は
     選ぶ。#1488）
-- 文言の辞書（製品の `src/lib/*i18n*.ts` と、共有 UI の `src/**/messages*.ts`）は、変更した
+- 文言の辞書（製品の `src/lib/*i18n*.ts`・名前空間ごとの module の `src/lib/i18n/**/*.ts`
+  （#6140）と、共有 UI の `src/**/messages*.ts`）は、変更した
   キーを参照する source（製品と共有 UI）の行に置き換える。古い文言をそのまま書いている spec も
   選ぶ。共有 UI の辞書で参照元が見つからないキー（組み立てたキーなど）は、辞書の変更した行で選ぶ
   （辞書を読み込んだ spec すべて。#1580）。辞書の外（関数など）の変更は行で選ぶ
@@ -688,6 +689,21 @@ STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 PLATFORM_DICTIONARY = re.compile(r"^platform/packages/[^/]+/src/(?:.+/)?messages[^/]*\.ts$")
 
 
+def product_dictionaries(product: Product) -> set[str]:
+    """製品の文言の辞書（repo 相対）。
+
+    `src/lib/*i18n*.ts` と、文言を名前空間ごとに分けた module の `src/lib/i18n/**/*.ts`（#6140）。
+    module を辞書として扱わないと、文言を 1 つ変えただけで module の先頭の行の変更になり、
+    全 spec を選ぶ。
+    """
+    lib = ROOT / product.frontend / "src" / "lib"
+    return {
+        str(p.relative_to(ROOT)).replace(os.sep, "/")
+        for p in (*lib.glob("*i18n*.ts"), *(lib / "i18n").rglob("*.ts"))
+        if not UNIT_TEST.search(p.name) and not p.name.endswith(".d.ts")
+    }
+
+
 def is_platform_dictionary(path: str) -> bool:
     return bool(PLATFORM_DICTIONARY.match(path)) and not (
         UNIT_TEST.search(path) or path.endswith(".d.ts")
@@ -846,11 +862,7 @@ def is_relevant_source(product: Product, path: str) -> bool:
 def select(product: Product, impact: ImpactMap | None, base: str, head: str = "HEAD") -> Selection:
     selection = Selection(product)
     all_specs = set(list_specs(product))
-    dictionaries: set[str] = {
-        str(p.relative_to(ROOT)).replace(os.sep, "/")
-        for p in (ROOT / product.frontend / "src" / "lib").glob("*i18n*.ts")
-        if not UNIT_TEST.search(p.name)
-    }
+    dictionaries = product_dictionaries(product)
     # 共有 UI の文言の辞書（#1580）。module の先頭で評価されるため、行で選ぶと全画面の共通の処理に
     # なる（全 spec を選ぶ）。製品の辞書と同じくキー単位で参照元に置き換える。
     for package in PLATFORM_FRONTEND:

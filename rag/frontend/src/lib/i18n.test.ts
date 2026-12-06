@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+
+import { ja } from "./i18n";
+
+/**
+ * 文言の module（`i18n/<名前>.ts`）の置き場所の規則を確かめる（#6140）。
+ *
+ * 1 つの object literal なら TypeScript が同じキーの重複を止めるが、module を展開して組み立てると
+ * 後の展開が黙って勝つ。重複・展開の足し忘れ・置き場所のずれをここで止める。
+ */
+const loaded = import.meta.glob<Record<string, Record<string, string>>>("./i18n/*.ts", {
+  eager: true,
+});
+const modules = new Map(
+  Object.entries(loaded).map(([path, exports]) => [
+    path.replace(/^\.\/i18n\//, "").replace(/\.ts$/, ""),
+    exports,
+  ])
+);
+const COMMON = "common";
+
+/** キーの先頭から 1 語以上を camelCase でつないだ名前の module のうち、最も長く一致するもの。無ければ common。 */
+function expectedModule(key: string): string {
+  const segments = key.split(".");
+  for (let length = segments.length; length >= 1; length -= 1) {
+    const name = segments
+      .slice(0, length)
+      .map((segment, index) =>
+        index === 0 ? segment : segment.charAt(0).toUpperCase() + segment.slice(1)
+      )
+      .join("");
+    if (modules.has(name)) return name;
+  }
+  return COMMON;
+}
+
+describe("文言の module（i18n/）", () => {
+  it("module は `<ファイル名>Ja` だけを export する", () => {
+    expect(modules.size).toBeGreaterThan(1);
+    expect(modules.has(COMMON)).toBe(true);
+    for (const [name, exports] of modules) {
+      expect(Object.keys(exports), name).toEqual([`${name}Ja`]);
+    }
+  });
+
+  it("同じキーを 2 つの module に書かない", () => {
+    const owners = new Map<string, string[]>();
+    for (const [name, exports] of modules) {
+      for (const key of Object.keys(exports[`${name}Ja`] ?? {})) {
+        owners.set(key, [...(owners.get(key) ?? []), name]);
+      }
+    }
+    const duplicated = [...owners].filter(([, names]) => names.length > 1);
+    expect(duplicated).toEqual([]);
+  });
+
+  it("すべての module を `ja` に展開している", () => {
+    const table: Record<string, string> = ja;
+    const missing: string[] = [];
+    for (const [name, exports] of modules) {
+      for (const [key, value] of Object.entries(exports[`${name}Ja`] ?? {})) {
+        if (table[key] !== value) missing.push(`${name}: ${key}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("キーは、名前が最も長く一致する module に置く（無ければ common）", () => {
+    const misplaced: string[] = [];
+    for (const [name, exports] of modules) {
+      for (const key of Object.keys(exports[`${name}Ja`] ?? {})) {
+        const expected = expectedModule(key);
+        if (expected !== name) misplaced.push(`${key}: ${name}.ts → ${expected}.ts`);
+      }
+    }
+    expect(misplaced).toEqual([]);
+  });
+});
