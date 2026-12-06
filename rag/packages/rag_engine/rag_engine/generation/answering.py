@@ -2399,7 +2399,6 @@ def draft_structure(draft: Any, settled: Any) -> dict[str, Any]:
 def _request_coverage_budget(settings: Settings) -> CoverageBudget:
     """設定から欠けた要求の再検索の予算を作る (#1279)。"""
     return CoverageBudget(
-        enabled=bool(getattr(settings, "request_coverage_retrieval_enabled", False)),
         max_queries=max(0, int(getattr(settings, "request_coverage_max_queries", 0) or 0)),
         max_chunks=max(0, int(getattr(settings, "request_coverage_max_chunks", 0) or 0)),
         deadline_seconds=max(0.0, float(getattr(settings, "request_coverage_deadline_seconds", 0.0) or 0.0)),
