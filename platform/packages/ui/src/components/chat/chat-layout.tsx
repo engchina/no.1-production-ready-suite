@@ -151,7 +151,7 @@ export function ChatLayout({
           aria-describedby={historyCaption ? captionId : undefined}
           data-testid={ids.history}
           className={cn(
-            "min-h-0 min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface px-3 pb-3 pt-2 shadow-sm",
+            "min-h-0 min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface px-3 pb-3 pt-2 shadow-[var(--shadow-card)]",
             history.inlineOpen ? "flex" : "hidden"
           )}
         >
@@ -190,7 +190,7 @@ export function ChatLayout({
         aria-label={label}
         data-testid={ids.panel}
         className={cn(
-          "flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-sm",
+          "flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
           embedded ? "min-h-0" : "h-[70dvh] min-h-[28rem] lg:h-auto lg:min-h-0"
         )}
       >

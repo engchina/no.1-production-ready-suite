@@ -52,28 +52,6 @@ body {
   contain: paint;
 }
 
-/* タブの無い PageHeader の下線（#6145）。本文をスクロールして見出しの下に内容が入ったときだけ出す。
-   スクロールに連動する animation に対応しないブラウザでは、常に出す（内容が見出しの下で切れて見えないように）。
-   スクロールしない短いページでは timeline が動かないので、線は出ない。 */
-.pr-page-header-edge {
-  border-bottom: 1px solid var(--color-border);
-}
-
-@supports (animation-timeline: scroll()) {
-  .pr-page-header-edge {
-    border-bottom-color: transparent;
-    animation: pr-page-header-edge linear both;
-    animation-timeline: scroll(nearest block);
-    animation-range: 0 1px;
-  }
-}
-
-@keyframes pr-page-header-edge {
-  to {
-    border-bottom-color: var(--color-border);
-  }
-}
-
 .sidebar-reveal {
   --sidebar-reveal-opacity: 1;
   opacity: 0;

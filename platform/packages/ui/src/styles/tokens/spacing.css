@@ -19,7 +19,7 @@
   --gap-stack: var(--space-6);       /* between cards / page sections */
   --page-gutter-x: var(--space-8);   /* PageHeader px-8, content px-8 */
   --page-gutter-y: var(--space-6);
-  --page-header-py: var(--space-5);  /* PageHeader py-5 */
+  --page-header-py: var(--space-5);  /* 旧: PageHeader の上下。今は上 pt-6・下 pb-3（#6145）。参照のため残す */
   --card-padding: var(--space-5);    /* CardHeader p-5 pb-3 / CardContent p-5 pt-0 */
 
   /* app shell */

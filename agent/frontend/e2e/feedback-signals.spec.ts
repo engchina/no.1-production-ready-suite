@@ -110,15 +110,14 @@ for (const viewport of VIEWPORTS) {
       expect(listBox!.width).toBeCloseTo(layoutBox!.width, 0);
       const countToolbar = page.getByTestId("signals-list-toolbar");
       expect(await countToolbar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
-      // 見出し・件数・表・ページ送りを共有カードにまとめる。
+      // 見出し・件数・表・ページ送りを共有カードにまとめる（カードは枠線だけで、影は持たない。#6145）。
       const appearance = await list.evaluate((element) => {
         const card = element.querySelector("[data-list-detail-card]")!;
         const style = getComputedStyle(card);
         const heading = element.querySelector("h2")!;
-        return { border: style.borderTopWidth, shadow: style.boxShadow, position: getComputedStyle(element).position, fontSize: getComputedStyle(heading).fontSize };
+        return { border: style.borderTopWidth, position: getComputedStyle(element).position, fontSize: getComputedStyle(heading).fontSize };
       });
       expect(appearance.border).toBe("1px");
-      expect(appearance.shadow).not.toBe("none");
       expect(appearance.position).toBe("static");
       expect(appearance.fontSize).toBe("16px");
       const card = list.locator("[data-list-detail-card]");
