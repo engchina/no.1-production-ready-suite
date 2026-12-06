@@ -22,8 +22,9 @@ backend/                  FastAPI アプリ
                           search / chat / chat_attachments / history / feedback /
                           search_answer_profiles / search_answer_profile_knowledge /
                           support_guides / wiki / wiki_search / wiki_graph /
+                          support_guide_process_import /
                           evaluation / evaluation_testsets / settings / language_pack /
-                          services / figures / source_previews / mcp
+                          language_pack_reprocessing / services / figures / source_previews / mcp
     clients/              OCI / Oracle / Object Storage と、外部 parser・前処理サービスの clients
     mcp/                  MCP のツール(tools)と業務 Agent のデータの範囲(profile_scope)
     rag/                  ingestion / parsing / chunking / 回答フロー(answer_engine・pipeline) /
@@ -50,6 +51,8 @@ services/                 backend から切り離した FastAPI のサービス(
   parsers/                docling / unstructured / structured_records_jsonl / xml_tree_json /
                           oci_document_understanding(準備中)
   preprocess/             office_to_pdf / excel_to_jsonl / csv_to_jsonl / word_to_jsonl
+artifacts/                DB の schema の正本(oracle-schema.sql)・migration・parser の互換の表
 evaluation/               評価の資料(合成の評価セット・fixture)
+examples/                 合成の試験用の文書と、知識源の同期の manifest の例
 scripts/                  起動・systemd・評価の資料の生成の script
 ```

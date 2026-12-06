@@ -485,4 +485,4 @@ UI 実装時の必須確認:
 ## 9. 実装の場所
 
 - backend: `app/api/routes/knowledge_bases.py`（CRUD・所属・項目抽出の定義）、`app/api/routes/wiki.py`（KB の Wiki）、`app/api/routes/documents.py`（アップロード・文書の所属）、`app/schemas/knowledge_base.py`、`app/clients/oracle.py`（保存と検索の範囲の条件）。テストは `tests/test_knowledge_bases_api.py` と実 Oracle の `tests/test_knowledge_base_*_oracle*.py`。
-- frontend: `src/components/knowledge-bases/`（一覧・詳細・選択の部品）、候補の取得は `src/lib/queries.ts` の `useKnowledgeBaseChoices`。e2e は `e2e/knowledge-base-*.spec.ts`。
+- frontend: `src/components/knowledge-bases/`（一覧・詳細・選択の部品）、候補の取得は `src/lib/queries.ts` の `useKnowledgeBaseChoices`。e2e は `e2e/knowledge-base*.spec.ts`。
