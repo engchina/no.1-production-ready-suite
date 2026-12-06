@@ -17,6 +17,8 @@
 
 docstring は説明の文なので調べない（コメントも AST に入らない）。既知の例外は `KNOWN_EXCEPTIONS`
 に Issue と一緒に置き、直してそのファイルに違反が無くなったら例外も外す（外し忘れも失敗にする）。
+
+決定 D-1283（docs/decisions/D-1283-rag-does-not-call-agent.md）を確かめる。
 """
 
 from __future__ import annotations

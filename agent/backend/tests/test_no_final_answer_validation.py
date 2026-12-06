@@ -2,6 +2,8 @@
 
 回答の対応は RAG の結果と実行の成否だけで決め、本文の語の形では決めない。引用 ID の実在の
 確認（回答に書かれた ID を根拠の ID と照らす）は残す。
+
+決定 D-4714（docs/decisions/D-4714-no-post-generation-scoring.md）を確かめる。
 """
 
 from __future__ import annotations

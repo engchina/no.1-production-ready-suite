@@ -160,6 +160,7 @@ async def test_shared_document_cache_requires_enabled_current_membership_and_cas
     assert [(row["document_id"], row["status"]) for row in statuses] == [(did, "NOT_BUILT")]
     assert statuses[0]["file_name"] and statuses[0]["failure_code"] is None
     # 名前の順の 1 ページ分と、ページに関わらない KB 全体の件数（#5466）。
+    # 決定 D-5481（rag/docs/decisions/D-5481-document-lists-sorted-by-name.md）を確かめる。
     later, _, _ = await _indexed_document(oracle, knowledge_base_id=first.id, token=f"{token}z")
     page = await store.document_statuses(filters, limit=1, offset=1)
     assert [row["document_id"] for row in page] == [later]

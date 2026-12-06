@@ -63,7 +63,10 @@ def _case(*screens: EvaluationScreen, **kwargs: Any) -> EvaluationCase:
 
 
 def test_case_scoring_records_outcome_and_scores_only_correctness() -> None:
-    """自己申告の対応は記録だけにし、確認・保留の期待は標準回答の正確性で採点する。"""
+    """自己申告の対応は記録だけにし、確認・保留の期待は標準回答の正確性で採点する。
+
+    決定 D-4781（rag/docs/decisions/D-4781-evaluation-single-llm-judge.md）を確かめる。
+    """
     refused = score_case_answers(
         _case(SCREEN_A, standard_answer="画面A で設定を変えます。"),
         [(_response("確認できません", answer_details={"outcome": "insufficient_evidence"}), {})],
