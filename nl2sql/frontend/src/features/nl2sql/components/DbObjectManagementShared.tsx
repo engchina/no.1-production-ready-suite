@@ -362,7 +362,7 @@ export function DbObjectPanelHeader({
 }
 
 /**
- * DB オブジェクトの一覧・候補の上のツールバー（#600 / #1891）。枠（`bg-surface-sunken`）の中に共通の `ListToolbar` を置き、
+ * DB オブジェクトの一覧・候補の上のツールバー（#600 / #1891）。枠・地・余白は持たず（#6182）、共通の `ListToolbar` を置き、
  * 左に検索欄（部品が lg で固定）→ 所有者の接頭辞（md）→ `children` の絞り込み（`FilterSelect`。#1933）→「条件をクリア」、
  * 右に件数（`count` = `ListCount`）・状態の文言（`resultLabel`）・一覧への操作（`actions`）を並べる。
  * 件数はここ 1 か所に出し、パネルの見出しのバッジと二重にしない。
@@ -405,7 +405,7 @@ export function DbObjectSelectorToolbar({
   const summary = resultLabel ? <span aria-live="polite">{resultLabel}</span> : undefined;
   return (
     <div
-      className={`min-w-0 rounded-md border border-border bg-surface-sunken p-3 ${className}`}
+      className={`min-w-0 ${className}`}
       data-testid={dataTestId}
     >
       {ownerPrefixField ? (
@@ -1561,8 +1561,9 @@ export function DropDbObjectDialog({
               {error}
             </Banner>
           )}
-          <fieldset className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3">
-            <legend className="px-1 text-sm font-semibold text-fg">{labels.executeTitle}</legend>
+          <fieldset className="grid gap-3">
+            {/* legend は fieldset の grid の項目にならず gap が効かないので、下の余白を legend が持つ。 */}
+            <legend className="mb-3 text-sm font-semibold text-fg">{labels.executeTitle}</legend>
             <ExecutionConfirmationField
               value={confirmation}
               onChange={onConfirmationChange}

@@ -2146,7 +2146,7 @@ export function SecurityDeepSecPage() {
                             data-surface-tint={selected ? "accent" : undefined}
                             type="button"
                             className={cn(
-                              "min-w-0 rounded-md border border-border bg-surface-sunken p-2.5 text-left transition hover:border-accent-emphasis",
+                              "min-w-0 rounded-md border border-border bg-surface p-2.5 text-left transition hover:border-accent-emphasis",
                               selected && "border-accent-emphasis bg-accent-subtle"
                             )}
                             aria-pressed={selected}
@@ -2169,7 +2169,7 @@ export function SecurityDeepSecPage() {
                     </div>
                   </section>
 
-                  <section className="min-w-0 rounded-md border border-border bg-surface-sunken p-4" aria-labelledby="deepsec-entitlement-editor-title">
+                  <section className="min-w-0 rounded-md border border-border bg-surface p-4" aria-labelledby="deepsec-entitlement-editor-title">
                     {!selectedEntitlementRole ? (
                       <div className="py-10 text-center">
                         <h3 id="deepsec-entitlement-editor-title" className="text-sm font-semibold">
@@ -2350,7 +2350,7 @@ export function SecurityDeepSecPage() {
                                     targetKey || t("security.deepsec.entitlements.ruleTitle");
                                 return (
                                   <section
-                                    className="min-w-0 rounded-md border border-border bg-surface-sunken"
+                                    className="min-w-0 rounded-md border border-border bg-surface"
                                   >
                                     <div className="flex min-h-12 items-start justify-between gap-3 border-b border-border px-3 py-3">
                                       <div className="min-w-0">
@@ -2461,7 +2461,7 @@ export function SecurityDeepSecPage() {
                                           />
                                         ) : detail?.columns.length ? (
                                           <div
-                                            className={`mt-1 grid gap-2 rounded-md border border-border bg-surface-sunken p-2 sm:grid-cols-2 xl:grid-cols-3 ${INFORMATION_LIST_SCROLL_CLASS}`}
+                                            className={`mt-1 grid gap-2 rounded-md border border-border bg-surface p-2 sm:grid-cols-2 xl:grid-cols-3 ${INFORMATION_LIST_SCROLL_CLASS}`}
                                             data-entitlement-scroll-container
                                             data-testid={`security-deepsec-entitlement-columns-grid-${index}`}
                                           >

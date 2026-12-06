@@ -499,7 +499,7 @@ function SavedSourceDocumentsList({
         <ListScrollRegion label={listScrollLabel(t("profiles.ontologyBuild.savedFilesList"))}>
         <ul className="grid gap-1" aria-label={t("profiles.ontologyBuild.savedFilesList")}>
           {documents.map((source) => (
-            <li key={source.id} className="rounded-md border border-border bg-surface-sunken px-3 py-2 text-sm">
+            <li key={source.id} className="rounded-md border border-border bg-surface px-3 py-2 text-sm">
               <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <span className="min-w-0">
                   <span className="block break-all font-semibold text-fg">
@@ -1882,7 +1882,7 @@ export function OntologyBuildSection({
                     {(job.sources ?? []).map((source) => (
                       <li
                         key={source.source_document_id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2 text-sm"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm"
                       >
                         <span className="min-w-0 break-all text-fg">{source.filename}</span>
                         <span className="flex items-center gap-2">
@@ -1913,7 +1913,7 @@ export function OntologyBuildSection({
 
 
       <section
-        className="grid min-w-0 gap-3 rounded-md border border-border bg-surface-sunken p-3"
+        className="grid min-w-0 gap-3"
         aria-label={t("profiles.ontologyBuild.markdownTitle")}
         data-testid="ontology-build-markdown"
       >

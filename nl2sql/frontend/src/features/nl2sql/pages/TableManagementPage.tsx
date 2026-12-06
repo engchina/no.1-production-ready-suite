@@ -104,7 +104,7 @@ function importModeLabel(mode: string) {
 function ImportResultPanel({ result }: { result: DbAdminImportTabularData }) {
   return (
     <section
-      className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3 text-sm"
+      className="grid gap-3 text-sm"
       aria-label={t(result.preview ? "tableMgmt.importWizard.previewResult" : "tableMgmt.importWizard.result")}
       data-testid="table-import-result-panel"
     >
@@ -123,7 +123,7 @@ function ImportResultPanel({ result }: { result: DbAdminImportTabularData }) {
         <StatusBadge icon={false} variant="neutral" label={importModeLabel(result.mode)} />
       </div>
       <WarningsBanner warnings={result.warnings} />
-      <pre className="overflow-auto rounded-md border border-border bg-surface p-3 font-mono text-sm leading-6 text-fg">
+      <pre className="overflow-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-sm leading-6 text-fg">
         <code>{`${result.ddl}\n\n${result.insert_sql}`}</code>
       </pre>
       {result.sample_rows.length > 0 && (
@@ -293,10 +293,10 @@ function ImportWizard({
       </div>
 
       <fieldset
-        className="grid gap-3 rounded-md border border-border bg-surface p-3"
+        className="grid gap-3"
         data-testid="table-import-execution-fieldset"
       >
-        <legend className="px-1 text-sm font-semibold text-fg">{t("tableMgmt.importWizard.executeTitle")}</legend>
+        <legend className="mb-3 text-sm font-semibold text-fg">{t("tableMgmt.importWizard.executeTitle")}</legend>
         <ExecutionConfirmationField
           value={confirmation}
           disabled={loading}

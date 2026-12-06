@@ -902,7 +902,7 @@ function TrainingDataPanel({
       </div>
 
       {/* 取込: ファイル選択（2）と置換オプション（1）を同じ行に置き、ドロップゾーンだけを行全体に伸ばさない。 */}
-      <div className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-center lg:gap-x-6">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-center lg:gap-x-6">
         <FileDropzone
           label={t("qcm.training.file")}
           accept={XLSX_TEMPLATE_FILE_FORMATS.accept}
@@ -1262,7 +1262,7 @@ function ModelTrainPanel({
         disabled
         width="lg"
       />
-      <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-md border border-border bg-surface-sunken p-3">
+      <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
         <div className="flex flex-wrap gap-2">
           <StatusBadge variant={status?.ready ? "success" : "warning"} label={status?.ready ? t("learning.classifier.ready") : t("learning.classifier.notReady")} />
           {status?.stale && <StatusBadge variant="warning" label={t("learning.classifier.stale")} />}
@@ -1342,7 +1342,8 @@ function ModelTestPanel({
           rows={6}
         />
       </section>
-      <section className="grid content-start gap-3 rounded-md border border-border bg-surface-sunken p-4">
+      {/* 結果は枠・地を持たず、入力との間を 1 本の線で分ける（並ぶ幅では左、積む幅では上。#6182）。 */}
+      <section className="grid min-w-0 content-start gap-3 border-t border-border pt-4 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
         <h3 className="text-sm font-semibold text-fg">{t("qcm.test.result")}</h3>
         {prediction ? (
           <>
@@ -1493,65 +1494,63 @@ function TrainingCandidatesPanel({
 
       {/* 一覧の絞り込みは条件を変えたらすぐ適用する（「絞り込み」ボタンを置かない。#535）。検索・絞り込み・件数は
           共通の ListToolbar（検索欄は lg、件数は右の 1 か所。#1891）。 */}
-      <div className="rounded-md border border-border bg-surface-sunken p-3">
-        <ListToolbar
-          testId="qcm-candidate-filters"
-          search={
-            <DbManagementSearchField
-              label={t("qcm.candidates.search")}
-              placeholder={t("qcm.candidates.searchPlaceholder")}
-              value={search}
-              onChange={onSearchChange}
+      <ListToolbar
+        testId="qcm-candidate-filters"
+        search={
+          <DbManagementSearchField
+            label={t("qcm.candidates.search")}
+            placeholder={t("qcm.candidates.searchPlaceholder")}
+            value={search}
+            onChange={onSearchChange}
+          />
+        }
+        filters={
+          <>
+            {/* 状態は 7 つなので FilterChipGroup（5 つまで）ではなく FilterSelect（#1933）。 */}
+            <FilterSelect
+              id="qcm-candidate-status-filter"
+              label={t("qcm.candidates.statusFilter")}
+              value={status}
+              options={CANDIDATE_STATUS_VALUES.map((value) => ({
+                value,
+                label: t(`qcm.candidates.status.${value}`),
+              }))}
+              onValueChange={onStatusChange}
+              width="md"
             />
-          }
-          filters={
-            <>
-              {/* 状態は 7 つなので FilterChipGroup（5 つまで）ではなく FilterSelect（#1933）。 */}
-              <FilterSelect
-                id="qcm-candidate-status-filter"
-                label={t("qcm.candidates.statusFilter")}
-                value={status}
-                options={CANDIDATE_STATUS_VALUES.map((value) => ({
-                  value,
-                  label: t(`qcm.candidates.status.${value}`),
-                }))}
-                onValueChange={onStatusChange}
-                width="md"
-              />
-              <FilterSelect
-                id="qcm-candidate-profile-filter"
-                // 選択肢はデータから来るので検索して選ぶ（#5266）。
-                searchable
-                searchLabels={searchableSelectLabels()}
-                label={t("nl2sql.profile.label")}
-                value={profileId}
-                options={[
-                  { value: "", label: t("qcm.candidates.allProfiles") },
-                  ...profileOptions,
-                ]}
-                onValueChange={onProfileFilterChange}
-                width="lg"
-              />
-            </>
-          }
-          activeFilterCount={(isFilterActive(status, "all") ? 1 : 0) + (isFilterActive(profileId, "") ? 1 : 0)}
-          searchActive={Boolean(search.trim())}
-          onClearFilters={onResetFilters}
-          // 検索・状態・業務プロファイルの 3 つ。狭い置き場所では「絞り込み（N）」のシートにまとめる（#1933）。
-          filtersLayout="sheet"
-          labels={listToolbarLabels()}
-          count={
-            data
-              ? {
-                  total: data.unfiltered_total ?? data.total,
-                  matched: hasActiveFilters ? data.total : undefined,
-                  labels: listCountLabels(),
-                  testId: "qcm-candidate-count",
-                }
-              : undefined
-          }
-        />
-      </div>
+            <FilterSelect
+              id="qcm-candidate-profile-filter"
+              // 選択肢はデータから来るので検索して選ぶ（#5266）。
+              searchable
+              searchLabels={searchableSelectLabels()}
+              label={t("nl2sql.profile.label")}
+              value={profileId}
+              options={[
+                { value: "", label: t("qcm.candidates.allProfiles") },
+                ...profileOptions,
+              ]}
+              onValueChange={onProfileFilterChange}
+              width="lg"
+            />
+          </>
+        }
+        activeFilterCount={(isFilterActive(status, "all") ? 1 : 0) + (isFilterActive(profileId, "") ? 1 : 0)}
+        searchActive={Boolean(search.trim())}
+        onClearFilters={onResetFilters}
+        // 検索・状態・業務プロファイルの 3 つ。狭い置き場所では「絞り込み（N）」のシートにまとめる（#1933）。
+        filtersLayout="sheet"
+        labels={listToolbarLabels()}
+        count={
+          data
+            ? {
+                total: data.unfiltered_total ?? data.total,
+                matched: hasActiveFilters ? data.total : undefined,
+                labels: listCountLabels(),
+                testId: "qcm-candidate-count",
+              }
+            : undefined
+        }
+      />
 
       {isLoading ? (
         <DbManagementLoadingSkeleton
@@ -1573,7 +1572,7 @@ function TrainingCandidatesPanel({
       ) : items.length > 0 ? (
         <div className="grid gap-3">
           <div
-            className="flex flex-col gap-3 rounded-md border border-border bg-surface-sunken p-3 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             data-testid="qcm-candidate-bulk-actions"
           >
             <BulkSelectionActions
@@ -1749,23 +1748,20 @@ function TrainingCandidatesPanel({
             labels={paginationLabels()}
             ariaLabel={t("qcm.candidates.pagination.label")}
             testId="qcm-candidate-pagination"
-            className="rounded-md border border-border bg-surface-sunken p-3"
           />
         </div>
       ) : (
-        <div className="rounded-md border border-border bg-surface-sunken p-3">
-          <EmptyState
-            title={hasActiveFilters ? t("qcm.candidates.noResultsTitle") : t("qcm.candidates.emptyTitle")}
-            hint={hasActiveFilters ? t("qcm.candidates.noResultsHint") : t("qcm.candidates.emptyHint")}
-            action={
-              hasActiveFilters ? (
-                <Button type="button" variant="secondary" size="sm" onClick={onResetFilters}>
-                  {t("qcm.candidates.resetFilters")}
-                </Button>
-              ) : undefined
-            }
-          />
-        </div>
+        <EmptyState
+          title={hasActiveFilters ? t("qcm.candidates.noResultsTitle") : t("qcm.candidates.emptyTitle")}
+          hint={hasActiveFilters ? t("qcm.candidates.noResultsHint") : t("qcm.candidates.emptyHint")}
+          action={
+            hasActiveFilters ? (
+              <Button type="button" variant="secondary" size="sm" onClick={onResetFilters}>
+                {t("qcm.candidates.resetFilters")}
+              </Button>
+            ) : undefined
+          }
+        />
       )}
     </div>
   );

@@ -10,29 +10,25 @@ export function LogicalStepsList({
   steps,
   fallbackSteps,
   ordered = true,
-  surface = "background",
   listAriaLabel,
 }: {
   steps?: Nl2SqlLogicalStep[] | null;
   /** 構造化 details が無いときに業務行として描画する従来の文字列手順。 */
   fallbackSteps?: string[] | null;
   ordered?: boolean;
-  /** 置かれるパネルの背景に合わせて項目の面色を選ぶ。 */
-  surface?: "background" | "card";
   listAriaLabel?: string;
 }) {
   const items = normalizeSteps(steps, fallbackSteps);
   if (items.length === 0) return null;
 
   const ListTag = ordered ? "ol" : "ul";
-  const itemSurface = surface === "card" ? "bg-surface" : "bg-surface-sunken";
   return (
     <ListTag className="grid gap-2" aria-label={listAriaLabel} data-testid="nl2sql-logical-steps-list">
       {items.map((step, index) => (
         <li
           // 同一文の手順が並ぶことがあるため index を key に含める。
           key={`${index}-${step.business}-${step.technical}`}
-          className={`flex min-w-0 items-start gap-2 rounded-md border border-border ${itemSurface} px-3 py-2`}
+          className="flex min-w-0 items-start gap-2 rounded-md border border-border bg-surface px-3 py-2"
           data-step-kind={step.kind || undefined}
         >
           {ordered && (

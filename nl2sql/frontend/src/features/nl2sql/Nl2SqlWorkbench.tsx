@@ -1701,7 +1701,7 @@ function ExecutableNl2SqlWorkbench() {
                           </p>
                         ) : null}
                         {engine === "select_ai" && (
-                          <section className="overflow-hidden rounded-md border border-dashed border-border bg-surface-sunken">
+                          <section className="overflow-hidden rounded-md border border-dashed border-border bg-surface">
                             <Button className="w-full justify-between"
                               type="button"
                               variant="ghost"
@@ -1799,7 +1799,8 @@ function ExecutableNl2SqlWorkbench() {
                         )}
                       </div>
                     </div>
-                    <div className="rounded-md border border-border bg-surface-sunken p-3">
+                    {/* スキーマ参照は枠・地を持たず、質問の欄との間を 1 本の線で分ける（並ぶ幅では左、積む幅では上。#6182）。 */}
+                    <div className="min-w-0 border-t border-border pt-4 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
                       <SchemaReferencePanel
                         catalog={catalog}
                         loading={loadingCatalog}
@@ -1977,7 +1978,7 @@ function ExecutableNl2SqlWorkbench() {
                             <article
                               key={entry.history_id}
                               data-testid="nl2sql-similar-history-item"
-                              className="grid w-full min-w-0 max-w-full gap-2 overflow-hidden rounded-md bg-surface-sunken p-3"
+                              className="grid w-full min-w-0 max-w-full gap-2 overflow-hidden rounded-md border border-border bg-surface p-3"
                             >
                               <div className="grid w-full min-w-0 max-w-full gap-2 sm:flex sm:flex-wrap sm:items-start sm:justify-between">
                                 <div className="min-w-0 sm:flex-1 sm:basis-0">
@@ -1989,7 +1990,7 @@ function ExecutableNl2SqlWorkbench() {
                                   />
                                   <p className="mt-1 text-xs text-fg-muted">{entry.reason}</p>
                                 </div>
-                                <span className="w-fit rounded-md bg-surface px-2 py-1 text-xs font-medium text-fg sm:shrink-0">
+                                <span data-surface-tint="neutral" className="w-fit rounded-md bg-surface-hover px-2 py-1 text-xs font-medium text-fg sm:shrink-0">
                                   {t("nl2sql.similar.score", {
                                     score: Math.round(entry.score * 100),
                                   })}
@@ -2001,7 +2002,7 @@ function ExecutableNl2SqlWorkbench() {
                                 tabIndex={0}
                                 role="region"
                                 aria-label={t("nl2sql.similar.title")}
-                                className="max-h-28 overflow-auto rounded-md border border-border bg-surface p-2 text-sm leading-6 text-fg"
+                                className="max-h-28 overflow-auto rounded-md border border-border bg-surface-sunken p-2 text-sm leading-6 text-fg"
                               >
                                 <code>{entry.sql}</code>
                               </pre>

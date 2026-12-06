@@ -135,7 +135,7 @@ function ViewJoinWherePanel({
 
       <section
         aria-label={t("viewMgmt.joinWhere.advancedSettings")}
-        className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3"
+        className="grid gap-3"
         data-testid="view-join-where-advanced-settings"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -237,7 +237,7 @@ function ViewJoinWherePanel({
           </div>
         </TimedLoadingState>
       ) : result ? (
-        <section className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3 text-sm" aria-label={t("viewMgmt.joinWhere.result")}>
+        <section className="grid gap-3 border-t border-border pt-4 text-sm" aria-label={t("viewMgmt.joinWhere.result")}>
           <div className="flex flex-wrap gap-2">
             {/* 抽出の方式は API の内部値（oci_enterprise_ai / deterministic）を出さず、文言で出す（#934）。 */}
             <StatusBadge

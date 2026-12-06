@@ -243,7 +243,7 @@ function ServerSearchResultPanel({
               <li key={hit.node.id}>
                 <button
                   type="button"
-                  className="grid w-full cursor-pointer gap-1 rounded-md border border-border bg-surface-sunken px-3 py-2 text-left transition-colors hover:border-accent-emphasis motion-reduce:transition-none disabled:cursor-default"
+                  className="grid w-full cursor-pointer gap-1 rounded-md border border-border bg-surface px-3 py-2 text-left transition-colors hover:border-accent-emphasis motion-reduce:transition-none disabled:cursor-default"
                   onClick={() => inGraph && onSelectNode(hit.node.id)}
                   disabled={!inGraph}
                   data-testid={`ontology-server-hit-${hit.node.id}`}
@@ -318,7 +318,7 @@ function RelationshipCard({
       aria-pressed={selected}
       data-surface-tint={selected ? "accent" : undefined}
       className={`grid w-full cursor-pointer gap-2 rounded-md border px-3 py-2 text-left transition-colors motion-reduce:transition-none ${
-        selected ? "border-accent-emphasis bg-accent-subtle" : "border-border bg-surface-sunken hover:border-accent-emphasis"
+        selected ? "border-accent-emphasis bg-accent-subtle" : "border-border bg-surface hover:border-accent-emphasis"
       }`}
       onClick={() => onSelect?.(row.edge_id)}
       data-testid={`ontology-inspector-relationship-${row.edge_id}`}
@@ -409,7 +409,7 @@ function OntologyGroundingPathPanel({
                 return (
                   <span
                     key={node.id}
-                    className="rounded-md border border-border bg-surface-sunken px-2 py-1 text-xs leading-5 text-fg"
+                    className="rounded-md border border-border bg-surface px-2 py-1 text-xs leading-5 text-fg"
                     title={display.ariaLabel}
                   >
                     {display.kindLabel}: {display.primaryLabel}
@@ -421,7 +421,7 @@ function OntologyGroundingPathPanel({
           {rows.length > 0 ? (
             <div className="grid gap-2">
               {rows.slice(0, 5).map((row) => (
-                <div key={row.edge_id} className="rounded-md border border-border bg-surface-sunken px-3 py-2">
+                <div key={row.edge_id} className="rounded-md border border-border bg-surface px-3 py-2">
                   <p className="text-sm font-semibold text-fg">{row.relationship_label}</p>
                   <p className="mt-1 text-xs leading-5 text-fg-muted">
                     {row.source_label} → {row.target_label}
@@ -487,7 +487,7 @@ function OntologyDetailsPanel({
                   <button
                     key={item.id}
                     type="button"
-                    className={`grid min-w-0 cursor-pointer gap-0.5 rounded-md border border-border bg-surface-sunken px-3 py-2 text-left transition-colors hover:border-accent-emphasis motion-reduce:transition-none ${INFORMATION_LIST_ROW_CLASS}`}
+                    className={`grid min-w-0 cursor-pointer gap-0.5 rounded-md border border-border bg-surface px-3 py-2 text-left transition-colors hover:border-accent-emphasis motion-reduce:transition-none ${INFORMATION_LIST_ROW_CLASS}`}
                     onClick={() => onSelectNode(item.id)}
                     data-testid={`ontology-inspector-node-${item.id}`}
                   >

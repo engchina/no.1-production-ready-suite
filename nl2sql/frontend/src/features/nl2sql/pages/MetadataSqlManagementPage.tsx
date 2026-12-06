@@ -1008,35 +1008,33 @@ function MetadataInputPanel({
             <EmptyState title={t("metadataSql.input.emptyTitle")} hint={t("metadataSql.input.emptyHint")} />
           )}
 
-          <div className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-              {domain ? (
-                <DbManagementSelectField
-                  label={t("metadataSql.domain.operation")}
-                  value={domain.operation}
-                  options={[
-                    { value: "create", label: t("metadataSql.domain.operation.create") },
-                    { value: "update", label: t("metadataSql.domain.operation.update") },
-                    { value: "rebuild", label: t("metadataSql.domain.operation.rebuild") },
-                    { value: "delete", label: t("metadataSql.domain.operation.delete") },
-                  ]}
-                  // 操作（作成・更新・再構築・削除）は短い選択なので sm（#1891）。
-                  width="sm"
-                  onChange={domain.onOperationChange}
-                />
-              ) : null}
-              <TextField
-                id={`${pageId}-sample-limit`}
-                label={t("metadataSql.input.sampleLimit")}
-                type="number"
-                min={0}
-                max={100}
-                {...sampleLimitDraft}
-                width="xs"
-                className="min-w-0"
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            {domain ? (
+              <DbManagementSelectField
+                label={t("metadataSql.domain.operation")}
+                value={domain.operation}
+                options={[
+                  { value: "create", label: t("metadataSql.domain.operation.create") },
+                  { value: "update", label: t("metadataSql.domain.operation.update") },
+                  { value: "rebuild", label: t("metadataSql.domain.operation.rebuild") },
+                  { value: "delete", label: t("metadataSql.domain.operation.delete") },
+                ]}
+                // 操作（作成・更新・再構築・削除）は短い選択なので sm（#1891）。
+                width="sm"
+                onChange={domain.onOperationChange}
               />
-              <StatusBadge icon={false} variant={detailsReady ? "info" : "neutral"} label={t("metadataSql.targets.selected", { count: selectedCount })} />
-            </div>
+            ) : null}
+            <TextField
+              id={`${pageId}-sample-limit`}
+              label={t("metadataSql.input.sampleLimit")}
+              type="number"
+              min={0}
+              max={100}
+              {...sampleLimitDraft}
+              width="xs"
+              className="min-w-0"
+            />
+            <StatusBadge icon={false} variant={detailsReady ? "info" : "neutral"} label={t("metadataSql.targets.selected", { count: selectedCount })} />
           </div>
 
           {/* 生成の材料（読み取り専用）と追加の指示は FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}

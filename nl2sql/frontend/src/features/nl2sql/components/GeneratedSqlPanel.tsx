@@ -287,7 +287,7 @@ function SqlOntologyGroundingPanel({
             </div>
           </div>
           <div
-            className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3 sm:grid-cols-3"
+            className="grid gap-3 border-t border-border pt-4 sm:grid-cols-3"
             aria-label={t("nl2sql.interpretation.graphListAria")}
             data-testid="nl2sql-sql-grounding-list"
           >
