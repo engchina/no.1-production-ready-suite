@@ -49,7 +49,7 @@ UNSUPPORTED_UPLOAD_FORMAT_MESSAGE = (
 # アップロードで受け付けない形式と、利用者に示す変換の方法(#3351)。解析に要る依存
 # (HEIC / HEIF は pi-heif の libheif・EPUB は pandoc)をライセンスの理由で入れないため、
 # 保存せずに止める。音声・動画は取り込まない形式で、同じく保存せずに止める(#3369)。
-# 画面の案内(frontend の upload-selection.ts の REJECTED_UPLOAD_FORMATS と i18n.ts)と
+# 画面の案内(frontend の upload-selection.ts の REJECTED_UPLOAD_FORMATS と i18n/upload.ts)と
 # 同じ形式・文言にする(tests/test_upload_format_contract.py で照合する)。
 HEIC_UPLOAD_REJECTED_MESSAGE = (
     "HEIC / HEIF の画像は対応していません。JPEG / PNG に変換してからアップロードしてください。"

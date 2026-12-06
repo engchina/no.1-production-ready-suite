@@ -31,10 +31,10 @@ from app.rag.source_profile import (
     build_source_profile,
     rejected_upload_format_message,
 )
+from tests.frontend_i18n_support import frontend_i18n_text
 
 RAG_ROOT = Path(__file__).resolve().parents[2]
 UPLOAD_SELECTION = RAG_ROOT / "frontend" / "src" / "lib" / "upload-selection.ts"
-I18N = RAG_ROOT / "frontend" / "src" / "lib" / "i18n.ts"
 LICENSE_EXCLUDED_PACKAGES = ("pi-heif", "pypandoc-binary")
 
 
@@ -97,7 +97,7 @@ def test_rejected_formats_match_between_frontend_and_backend() -> None:
     assert accepted.isdisjoint({"image/heic", "image/heif", "application/epub+zip"})
     assert not [item for item in accepted if item.startswith(("audio/", "video/"))]
     assert "application/ogg" not in accepted
-    i18n = I18N.read_text(encoding="utf-8")
+    i18n = frontend_i18n_text()
     # 画面の案内と API の 415 は同じ文言(変換の方法を含む)。
     assert HEIC_UPLOAD_REJECTED_MESSAGE in i18n
     assert EPUB_UPLOAD_REJECTED_MESSAGE in i18n

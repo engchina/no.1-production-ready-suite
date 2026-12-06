@@ -460,6 +460,8 @@ class SkipSmokeSpecsTest(unittest.TestCase):
 
 MODEL_MESSAGES = "platform/packages/system-settings/src/model/messages.ts"
 AUTH_MESSAGES = "platform/packages/system-settings/src/auth/messages.ts"
+# 製品の文言を名前空間ごとに分けた module（#6140）。
+I18N_MODULE = "rag/frontend/src/lib/i18n/page.ts"
 
 
 class SelectIntegrationTest(unittest.TestCase):
@@ -480,6 +482,7 @@ class SelectIntegrationTest(unittest.TestCase):
             ),
             "rag/frontend/src/lib/i18n.ts": 'export const ja = {\n  "page.title": "ページ",\n'
             '  "other.title": "ほかの画面",\n};\n',
+            I18N_MODULE: 'export const pageJa = {\n  "page.subtitle": "副題",\n} as const;\n',
             "rag/frontend/src/lib/api.ts": API_TS,
             "rag/frontend/e2e/fixtures/test.ts": "export const test = 1;\n",
             "rag/frontend/e2e/fixtures/helper.ts": "export const helper = 1;\n",
@@ -645,6 +648,36 @@ class SelectIntegrationTest(unittest.TestCase):
         self.assertIn(old, text)
         self._write(path, text.replace(old, new))
         return self._commit_and_select()
+
+    def test_i18n_module_key_selects_referencing_screen(self) -> None:
+        # 名前空間ごとの module（src/lib/i18n/*.ts）も辞書として扱い、キーの参照元で選ぶ（#6140）。
+        # 辞書として扱わないと、記録に無いファイルの行の変更になり、どの spec も選ばない。
+        selection = self._edit(I18N_MODULE, "副題", "説明")
+        self.assertEqual(selection.full, [])
+        self.assertEqual(set(selection.specs), {self.page, self.node})
+        self.assertEqual(selection.specs[self.page], ["文言 page.subtitle"])
+
+    def _move_other_title(self, value: str) -> impact.Selection:
+        entry = '  "other.title": "ほかの画面",\n'
+        text = (self.root / "rag/frontend/src/lib/i18n.ts").read_text()
+        self.assertIn(entry, text)
+        self._write("rag/frontend/src/lib/i18n.ts", text.replace(entry, ""))
+        module = (self.root / I18N_MODULE).read_text()
+        self._write(
+            I18N_MODULE, module.replace("} as const;", f'  "other.title": "{value}",\n}} as const;')
+        )
+        return self._commit_and_select()
+
+    def test_i18n_key_moved_between_dictionaries_selects_nothing(self) -> None:
+        # キーを辞書の間で移しただけ（値は同じ）なら、文言の変更に数えない（#6140）。
+        selection = self._move_other_title("ほかの画面")
+        self.assertEqual(selection.full, [])
+        self.assertEqual(selection.specs, {})
+
+    def test_i18n_key_moved_with_new_value_selects_referencing_screen(self) -> None:
+        selection = self._move_other_title("別の画面")
+        self.assertEqual(set(selection.specs), {self.other, self.node})
+        self.assertIn("文言 other.title", selection.specs[self.other])
 
     def test_platform_message_selects_referencing_screen_and_old_text_spec(self) -> None:
         # #1569: 共有 UI の文言を 1 つ変えただけで、全 spec を選んでいた（#1580）。

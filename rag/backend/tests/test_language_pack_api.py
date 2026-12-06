@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,6 +11,7 @@ from rag_parser_core.language import builtin_pack, current_pack
 from app.api.routes import language_pack
 from app.clients.oracle import OracleClient
 from app.main import app
+from tests.frontend_i18n_support import frontend_i18n_text
 from tests.language_release_api_support import FakeReleaseStore
 from tests.support import AsgiTestClient
 
@@ -220,9 +220,7 @@ def test_every_field_has_screen_label_and_help() -> None:
 
     from rag_parser_core.language import FIELD_SPECS, SECTIONS
 
-    i18n = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "i18n.ts").read_text(
-        encoding="utf-8"
-    )
+    i18n = frontend_i18n_text()
     keys = set(re.findall(r'^\s*"(settings\.language\.[^"]+)":', i18n, re.MULTILINE))
     missing = [
         key
