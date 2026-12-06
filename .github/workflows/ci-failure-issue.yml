@@ -20,6 +20,7 @@ on:
       - CodeQL
       - Integration Nightly
       - Deploy Nightly
+      - Docs Health Monthly
     types:
       - completed
   workflow_dispatch:

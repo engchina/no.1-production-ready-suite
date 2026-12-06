@@ -1,3 +1,12 @@
+---
+title: "フロントエンド メッセージ機構（RAG の差分）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-14
+updated: 2026-10-20
+---
+
 # フロントエンド メッセージ機構（RAG の差分）
 
 > 通知・成功 / エラー表示・フォーム検証・確認ダイアログ・空 / 読込 / エラー状態の共通規約は platform の [UX 契約 messaging.md](../../platform/docs/ux-contracts/messaging.md) が正本。ボタンは [UX 契約 buttons.md](../../platform/docs/ux-contracts/buttons.md)。

@@ -1,3 +1,12 @@
+---
+title: "ナレッジベース管理設計"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-15
+updated: 2026-11-19
+---
+
 # ナレッジベース管理設計
 
 > 本ドキュメントは、Production Ready RAG に「ナレッジベース管理」を追加するための設計メモである。

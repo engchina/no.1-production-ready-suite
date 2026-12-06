@@ -1,3 +1,12 @@
+---
+title: "NL2SQL の横断的な保守・セキュリティ契約"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-10-18
+updated: 2026-11-16
+---
+
 # NL2SQL の横断的な保守・セキュリティ契約
 
 > nl2sql/AGENTS.md から移した詳細（#2276）。nl2sql/AGENTS.md の規則と同じ強さで守る。規則を変えるときはこのファイルを直し、AGENTS.md には規則の要約と案内だけを書く。

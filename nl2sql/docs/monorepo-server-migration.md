@@ -1,3 +1,12 @@
+---
+title: "既存の OCI Compute を monorepo 構成へ移行する手順書"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-09-25
+updated: 2026-09-26
+---
+
 # 既存の OCI Compute を monorepo 構成へ移行する手順書
 
 対象: `engchina/no.1-production-ready-suite#71`（4 repo を monorepo に統合）の切替後に、

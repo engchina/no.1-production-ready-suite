@@ -1,3 +1,12 @@
+---
+title: "取込チャンク構成 materialization — staging 引き継ぎ"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-21
+updated: 2026-11-17
+---
+
 # 取込チャンク構成 materialization — staging 引き継ぎ
 
 > 「1 文書 × N 構築レシピ(複数チャンク構成)を同時保持・共有」設計の残作業を、**実 Oracle AI Database が

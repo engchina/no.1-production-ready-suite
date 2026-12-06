@@ -1,3 +1,12 @@
+---
+title: "NL2SQL の技術スタック"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-11-02
+updated: 2026-11-20
+---
+
 # NL2SQL の技術スタック
 
 > nl2sql/AGENTS.md の詳細。nl2sql/AGENTS.md の規則と同じ強さで守る。AI / DB の分担は root の [docs/agents/tech-stack.md](../../../docs/agents/tech-stack.md) が正本。

@@ -1,3 +1,12 @@
+---
+title: "ページの型の割り当て（RAG の差分）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-09-26
+updated: 2026-12-01
+---
+
 # ページの型の割り当て（RAG の差分）
 
 > ページの型（A〜D）と共有プリミティブの共通規約は platform の [UX 契約 page-archetypes.md](../../platform/docs/ux-contracts/page-archetypes.md)、対象の操作の置き場所は [buttons.md §5.1](../../platform/docs/ux-contracts/buttons.md#51-オブジェクト操作一覧行--詳細)が正本。RAG の離脱ガードと作業状態の保持の割り当ては [frontend-workspace-state-spec.md](./frontend-workspace-state-spec.md) に書く。

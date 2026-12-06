@@ -1,3 +1,12 @@
+---
+title: "rag_poc から移植した機能のガイド（回答フロー・親子階層・Docling 解析）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-09-25
+updated: 2026-12-06
+---
+
 # rag_poc から移植した機能のガイド（回答フロー・親子階層・Docling 解析）
 
 sibling repo `../rag_poc` の、解析から回答生成までの実装を本リポジトリへ移植した機能の使い方と設定をまとめる。

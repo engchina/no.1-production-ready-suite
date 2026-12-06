@@ -1,3 +1,12 @@
+---
+title: "GitHub の運用と Issue / PR の書き方"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-18
+updated: 2026-12-06
+---
+
 # GitHub の運用と Issue / PR の書き方
 
 > 扱う範囲: Issue・ブランチ・PR・CI の待ちと merge・main の取り込み・merge 後の片付け・worktree・開発の ADB の起動・一時ファイルの手順と、Issue / PR の書き方。root の [AGENTS.md](../../AGENTS.md) の目次から読み、root の規則と同じ強さで守る（規則を変えるときはこのファイルを直す）。

@@ -1,3 +1,12 @@
+---
+title: "Wiki ナビゲーション"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-11-18
+updated: 2026-12-02
+---
+
 # Wiki ナビゲーション
 
 解析済みの原文から、原文単位ごとの短い検索用の案内（語境・質問の言い換え・一緒に読む原文単位）を事前に作り、Oracle AI Database に保存する（#4941）。この文書は構築・保存と、検索での使い方を扱う。

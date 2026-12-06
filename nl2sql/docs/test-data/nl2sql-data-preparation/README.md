@@ -1,3 +1,12 @@
+---
+title: "NL2SQL データ準備テストデータ"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-08-12
+updated: 2026-09-30
+---
+
 # NL2SQL データ準備テストデータ
 
 このディレクトリは [NL2SQL データ準備 全機能テスト仕様](../../nl2sql-data-preparation-test-plan.md) で使うテストデータ一式です。既存 sample package とは衝突しないよう、DB オブジェクトは `TD_NL2SQL_` / `V_TD_NL2SQL_` 接頭辞で統一しています。

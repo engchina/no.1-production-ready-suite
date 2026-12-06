@@ -596,6 +596,23 @@ jobs:
           # OSS リポジトリ向けライセンスは不要(private の場合のみ要設定)
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
 
+  # 文書の先頭の項目（version / status / owner など）・切れた相対リンク・1,200 行を超える文書・どこからも参照されない
+  # 文書・root の AGENTS.md の表に入口の無いディレクトリ（#6139。基準は docs/agents/knowledge.md）。
+  # 変更の種類で絞らず毎回動かす（約 1 秒）: Markdown を変えない PR でも、文書がリンクするコード・画像・ディレクトリを
+  # 消す・改名するとリンクが切れ、絞ると次に Markdown に触る無関係の PR がここで止まる。
+  docs-check:
+    name: Docs check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check docs
+        run: python3 scripts/check-docs.py check
+
   # PR が追加・更新した依存（npm・uv の lock、GitHub Actions）の既知の脆弱性と license を、GitHub の dependency graph の
   # base と head の差分で確かめる（#1588）。lock / manifest が変わった PR だけ（約 10 秒）。high 以上の脆弱性で失敗する。
   # PR が触らない依存の advisory は dependency-audit-nightly.yml（pip-audit・npm audit）が毎晩検査する。
@@ -2167,6 +2184,14 @@ jobs:
       - name: Test check-agents-md-size
         run: bash scripts/tests/check-agents-md-size.test.sh
 
+      # 文書の検査（Docs check の job が毎回動かす check-docs.py）と、テストの層の数え方（test-pyramid.py）のテスト。
+      - name: Test check-docs and test-pyramid
+        run: python3 -m unittest discover -s scripts/tests -p 'test_check_docs.py' -v && python3 -m unittest discover -s scripts/tests -p 'test_test_pyramid.py' -v
+
+      # テストの層の比率（目標 Unit 70 / Integration 20 / E2E 10）。測定だけで、外れても失敗にしない（warning を出す）。
+      - name: Test pyramid
+        run: python3 scripts/test-pyramid.py --github
+
       # THIRD-PARTY-NOTICES.md の表と、git が管理する uv.lock / package-lock.json の依存を突き合わせる（#3392）。
       # 表の部品が依存から外れたとき、npm に permissive でないライセンスの package が増えて表に無いときに失敗する。
       - name: Check third-party notices
@@ -2240,6 +2265,7 @@ jobs:
     needs:
       - changes
       - secret-scan
+      - docs-check
       - dependency-review
       - platform-ui
       - platform-backend-core

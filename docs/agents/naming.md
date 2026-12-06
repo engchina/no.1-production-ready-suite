@@ -1,3 +1,12 @@
+---
+title: "設定（`.env`）とデータベース object の命名"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-10-18
+updated: 2026-12-06
+---
+
 # 設定（`.env`）とデータベース object の命名
 
 > 扱う範囲: 設定（`.env`）の置き場所と変数名、DB の object の名前、`.env.example` の分類と配置。root の [AGENTS.md](../../AGENTS.md) の目次から読み、root の規則と同じ強さで守る（規則を変えるときはこのファイルを直す）。

@@ -1,3 +1,12 @@
+---
+title: "Enterprise AI の Responses Structured Outputs（Issue #431）"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-09-11
+updated: 2026-09-11
+---
+
 # Enterprise AI の Responses Structured Outputs（Issue #431）
 
 ## 通信契約

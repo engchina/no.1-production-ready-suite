@@ -1,3 +1,12 @@
+---
+title: "検索結果の統合（RRF）"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-10-31
+updated: 2026-11-18
+---
+
 # 検索結果の統合（RRF）
 
 全体の「検索方法」→「検索文の作成」の後に、ランキングの寄与を指定する比重を置く。

@@ -1,3 +1,12 @@
+---
+title: "ログインと権限（#215 / #750）"
+version: 1.0.0
+status: approved
+owner: agent
+created: 2026-09-27
+updated: 2026-12-06
+---
+
 # ログインと権限（#215 / #750）
 
 Agent の画面は、RAG / NL2SQL と同じ共通認証（platform の `pr_system_settings.auth`）でログインします。

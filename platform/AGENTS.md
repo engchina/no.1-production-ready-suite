@@ -1,7 +1,7 @@
 # AGENTS.md — Production Ready Platform
 
 > 共通基盤（`platform/`）固有のルール。共通のルールは root の [../AGENTS.md](../AGENTS.md) を先に適用する。
-> 共有パッケージの運用（版管理・変更時の確認範囲）は [CONTRIBUTING.md](./CONTRIBUTING.md)。Issue の label と PR title の scope は `platform`。
+> 共有パッケージの運用（版管理・変更時の確認範囲）は [CONTRIBUTING.md](./CONTRIBUTING.md)。`docs/` の文書の一覧（観点ごと: 何の文書か・いつ読むか）は [docs/README.md](./docs/README.md)。Issue の label と PR title の scope は `platform`。
 
 ## デザインシステム / UI
 

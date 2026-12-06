@@ -1,3 +1,12 @@
+---
+title: "ページ遷移と作業状態の仕様"
+version: 1.0.0
+status: approved
+owner: nl2sql
+created: 2026-09-10
+updated: 2026-10-18
+---
+
 # ページ遷移と作業状態の仕様
 
 正本の原則は platform の [UX 契約 workspace-state.md](../../platform/docs/ux-contracts/workspace-state.md)。Issue #298 の実装範囲と保存境界をここに記載する。

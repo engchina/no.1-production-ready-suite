@@ -1,3 +1,12 @@
+---
+title: "RAG の技術スタック・配備・テスト"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-11-02
+updated: 2026-12-06
+---
+
 # RAG の技術スタック・配備・テスト
 
 > rag/AGENTS.md の詳細。rag/AGENTS.md の規則と同じ強さで守る。AI / DB の分担は root の [docs/agents/tech-stack.md](../../../docs/agents/tech-stack.md) が正本。

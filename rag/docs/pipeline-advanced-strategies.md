@@ -1,3 +1,12 @@
+---
+title: "検索・回答フロー高度戦略の実装計画(段階導入)"
+version: 1.0.0
+status: approved
+owner: rag
+created: 2026-06-20
+updated: 2026-11-19
+---
+
 # 検索・回答フロー高度戦略の実装計画(段階導入)
 
 > 本ドキュメントは、回答フロー(`app/rag/answer_engine.py`・`packages/rag_engine`)に追加しうる
