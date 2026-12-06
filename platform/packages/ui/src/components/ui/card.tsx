@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 /**
  * カードの形（#6158）。
  * - `outlined`: 4 辺の枠と面を持つ箱。まとまりの中の独立した部品（入れ子のカード）と、ページの本文の外のカード。
- * - `plain`: 上の 1 本の線だけ。地・角丸・左右の余白を持たず、内容の左端がページの題・節の見出しにそろう。
+ * - `plain`: 上の 1 本の線だけ（前に兄弟が無いときは線も無い）。地・角丸・左右の余白を持たず、内容の左端がページの題・節の見出しにそろう。
  *   ページの本文の直下のまとまり（節）に使う。
  */
 export type CardVariant = "outlined" | "plain";
@@ -37,7 +37,8 @@ export function Card({ className, variant, ...props }: CardProps) {
           className={cn(
             resolved === "plain"
               ? // 本文の先頭のまとまりは、ページの見出しのすぐ下なので線を引かない。
-                "border-t border-border [[data-page-body]>&:first-child]:border-t-0"
+                // 線は前のまとまりとの区切り。前に兄弟が無い（本文・タブの中身・節の先頭）ときは引かない。
+                "border-t border-border first:border-t-0"
               : "rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
             className
           )}

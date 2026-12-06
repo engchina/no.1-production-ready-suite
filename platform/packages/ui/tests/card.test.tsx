@@ -33,7 +33,7 @@ describe("Card の形は置かれた場所で決まる（#6158）", () => {
     const html = renderToStaticMarkup(<PageBody>{block}</PageBody>);
     expect(variants(html)).toEqual(["plain", "outlined"]);
     // plain: 上の 1 本の線だけ。地・角丸・左右の余白を持たない。本文の先頭では線も引かない。
-    expect(html).toContain('class="border-t border-border [[data-page-body]&gt;&amp;:first-child]:border-t-0"');
+    expect(html).toContain('class="border-t border-border first:border-t-0"');
     expect(html).toContain('class="flex flex-col gap-1 pb-3 pt-4"');
     expect(html).toContain('<div class="pb-1"><div data-card-variant="outlined"');
     // 入れ子の箱の中は、今までどおりの余白。
