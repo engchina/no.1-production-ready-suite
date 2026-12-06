@@ -24,7 +24,7 @@ updated: 2026-12-07
 | ファイル / フォルダ | 何か | 扱い |
 |---|---|---|
 | `ARCHITECTURE.md` | **3アプリがこの DS をどう使うかの契約書。3チーム全員が読む** | 最初にこれを読む |
-| `css/` | 引き渡しのときの CSS の**写し**（プレーン CSS）。`reference/*.html` が読む | 製品が読む実ソースは `platform/packages/ui/src/styles/`（入口は `tokens.css`）。写しは実ソースと値が違う箇所があるので、値は実ソースで確かめる |
+| `css/` | 引き渡しのときの CSS の**写し**（プレーン CSS）。`reference/*.html` が読む | 製品が読む実ソースは `platform/packages/ui/src/styles/`（入口は `tokens.css`）。写しは実ソースと値が違う箇所があるので、値は実ソースで確かめる（写しを無くす作業は #6176） |
 | `adherence.oxlintrc.json` + `design-system-plugin.mjs` | 生の hex / 余白の任意の px / focus-visible の無い outline-none / text-lg / inline style の生の px / 書体 / 型・角丸の任意値 / 旧トークン名 / 内部パス import / loading 中のラベル差し替え / 任意の表示（「(任意)」・placeholder の「任意」）/ 手書きの必須表示 / 淡い色の面の `data-surface-tint` の付け忘れを検出する lint ルール | 各製品の lint 設定から相対パス（`../../platform/…`）で参照する（`platform/AGENTS.md`「lint」節） |
 | `components-reference.md` | 部品ごとの props の型・使い方・製品の分担の参照 | 正は `platform/packages/ui/src` の型と実装。最初の参照実装（React + インラインスタイルの jsx）は [保管した記録](../archive/design-system-initial-reference-implementation.md) へ移した |
 | `reference/` | **目視確認用の HTML** | ブラウザで開いて見た目を確認するだけ。製品コードではない |
@@ -277,7 +277,7 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 3. **表の行の高さ。** 行は `--table-row-height`（40px。#6150）。`DataTable` の `dense` は既定にせず、文章の中の小さな表（根拠の抜粋・原文の表など）にだけ使う。
 4. **`Tooltip`** — 実装済み（#372、§4「`Tooltip`」）。`iconOnly` の `Button` は既定で出す。
 5. **`CommandPalette`** — 3 製品とも持たないと決めた（#308）。サイドバーの起動ボタンも削除した。`--shadow-palette` / `--z-palette` は未使用のトークンとして残っている。
-6. **メニュー。** `DropdownMenu` という名前の部品は作っていない。`PageHeader` の「その他の操作」（#363。§4「`PageHeader`」）と行の操作のメニュー（`packages/ui` の `object-actions.tsx`）が、共有の `FloatingMenu` を土台にメニューを持つ。
+6. **メニュー。** `DropdownMenu` という名前の部品は作っていない。`PageHeader` の「その他の操作」（#363。§4「`PageHeader`」）と行の操作のメニュー（`packages/ui` の `object-actions.tsx`）が、共有の `FloatingActionMenu`（`floating-menu.tsx`）でメニューを出す。
 7. **空状態 / ローディングの使い分け。** UX 契約 [messaging.md](../ux-contracts/messaging.md) §3.6「State views」と §3.7「処理中・経過時間」が決める。
 
 **まだ決まっていないこと**

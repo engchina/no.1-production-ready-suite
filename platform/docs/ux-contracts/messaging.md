@@ -452,7 +452,7 @@ if (!query.data?.length) return <EmptyState title={…} hint={…} />;          
 
 ## 7. 手書きしない出し方と、代わりに使うチャネル
 
-既存の画面の移行は終わっている（2026-12-07 に確認: `window.confirm` は 3 製品の `frontend/src` と `platform/packages` に無く、`console.error` を呼ぶのは共通の診断ログ `platform/packages/ui/src/lib/diagnostic-log.ts` だけ）。新しいコードでも左の形を書かず、右のチャネルを使う。
+既存の画面の移行は、手書きの `role="alert"` の 5 か所（RAG 4・Agent 1。#6183）を除いて終わっている（2026-12-07 に確認: `window.confirm` は 3 製品の `frontend/src` と `platform/packages` に無く、`console.error` を呼ぶのは共通の診断ログ `platform/packages/ui/src/lib/diagnostic-log.ts` だけ）。新しいコードでは左の形を書かず、右のチャネルを使う。
 
 | 書かない形 | 使うチャネル |
 |---|---|
