@@ -1,10 +1,12 @@
 ---
 title: "AI 活用：ボタン別の再レビュー（2026-09-11）"
 version: 1.0.0
-status: approved
+status: archived
 owner: nl2sql
 created: 2026-09-11
 updated: 2026-10-15
+archived: 2026-12-06
+reason: "2026-09-11 の 1 回きりの点検の記録で、今の仕様の判断に使わない（ほかの文書・コードからの参照が無い）"
 ---
 
 # AI 活用：ボタン別の再レビュー（2026-09-11）

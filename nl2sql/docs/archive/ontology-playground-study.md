@@ -1,10 +1,12 @@
 ---
 title: "Ontology-Playground 学習ノートと本プロジェクトへの複製方針"
 version: 1.0.0
-status: approved
+status: archived
 owner: nl2sql
 created: 2026-07-23
 updated: 2026-09-30
+archived: 2026-12-06
+reason: "外部の道具の 1 回きりの調査の記録で、採否の結論は reference-rag-projects.md に移した"
 ---
 
 # Ontology-Playground 学習ノートと本プロジェクトへの複製方針
