@@ -48,7 +48,7 @@ Classifier model は `classifier_artifact` 1 件のみを保存する。学習�
 | Select AI の DB profile の一覧と Oracle への反映 | 改善・運用 › 業務プロファイル（`/profiles`） | `GET /select-ai/db-profiles`・`/select-ai/db-profiles/refresh-jobs`・`/select-ai/db-profile-refresh-jobs/{job_id}`・`/profiles/{profile_id}/oracle-sync-jobs`・`/oracle-sync-jobs/{job_id}` |
 | Excel / CSV の取込と出力 | データ準備 › テーブルの管理（`/table-management`）・ビューの管理（`/view-management`）・データの管理（`/data-management`） | `/db-admin/import-tabular`・`/db-admin/tables/{table_name}/export.xlsx`（テーブルの管理）、`/db-admin/views/{view_name}/export.xlsx`（ビューの管理）、`/db-admin/upload-csv`・`/db-admin/preview-data/export.xlsx`（データの管理） |
 | COMMENT ON・annotations の SQL の生成と実行 | データ準備 › コメント管理（`/comment-management`）・アノテーション管理（`/annotation-management`） | `/metadata-samples`・`/comments/generate-sql`・`/annotations/generate-sql`、実行は `/db-admin/statements` |
-| DBMS_CLOUD_AI の合成データの生成 | データ準備 › データの管理（`/data-management`） | `GET /select-ai/db-profiles`・`/select-ai/db-profiles/{profile_name}`（生成に使う profile の選択）、`/synthetic-data/runs*`・`/synthetic-data/results`（[synthetic-data-generation.md](./synthetic-data-generation.md)） |
+| DBMS_CLOUD_AI の合成データの生成 | データ準備 › データの管理（`/data-management`） | `GET /select-ai/db-profiles`・`/select-ai/db-profiles/{profile_name}`・`/select-ai/db-profiles/refresh-jobs`・`/select-ai/db-profile-refresh-jobs/{job_id}`（生成に使う profile の選択と一覧の更新）、`/synthetic-data/runs*`・`/synthetic-data/results`（[synthetic-data-generation.md](./synthetic-data-generation.md)） |
 
 「画面が呼ぶ API」は、`nl2sql/frontend/src` の呼び出し（`git grep '/api/nl2sql/'`）で確かめたもの（route があるだけの API は入れない。2026-12-07、#6157）。
 
