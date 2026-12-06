@@ -220,7 +220,7 @@ function Badge({ tone, children }: { tone: "info" | "muted" | "warning"; childre
         ? "bg-warning-subtle text-warning-fg"
         : "bg-surface-hover text-fg-muted";
   return (
-    <span data-surface-tint={surfaceTintFor(toneClass)} className={cn("rounded px-1.5 py-0.5 text-xs font-medium", toneClass)}>
+    <span data-surface-tint={surfaceTintFor(toneClass)} className={cn("rounded-sm px-1.5 py-0.5 text-xs font-medium", toneClass)}>
       {children}
     </span>
   );

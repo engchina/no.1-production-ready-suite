@@ -211,13 +211,13 @@ export function VectorIndexSettingsClient() {
 function ProfileChips({ profile }: { profile: VectorIndexProfileStatusData }) {
   return (
     <>
-      <span data-surface-tint="info" className="inline-flex min-h-5 items-center rounded bg-info-subtle px-1.5 text-xs font-medium text-info-fg">
+      <span data-surface-tint="info" className="inline-flex min-h-5 items-center rounded-sm bg-info-subtle px-1.5 text-xs font-medium text-info-fg">
         {t("settings.vectorIndex.targetAccuracy")} {profile.target_accuracy}
       </span>
-      <span data-surface-tint="neutral" className="inline-flex min-h-5 items-center rounded bg-surface-hover px-1.5 text-xs text-fg-muted">
+      <span data-surface-tint="neutral" className="inline-flex min-h-5 items-center rounded-sm bg-surface-hover px-1.5 text-xs text-fg-muted">
         {t("settings.vectorIndex.neighbors")} {profile.neighbors}
       </span>
-      <span data-surface-tint="neutral" className="inline-flex min-h-5 items-center rounded bg-surface-hover px-1.5 text-xs text-fg-muted">
+      <span data-surface-tint="neutral" className="inline-flex min-h-5 items-center rounded-sm bg-surface-hover px-1.5 text-xs text-fg-muted">
         {t("settings.vectorIndex.efconstruction")} {profile.efconstruction}
       </span>
     </>

@@ -133,7 +133,7 @@ export function OntologyErDetailsPanel({ details }: { details: OntologyErDetails
                 <p className="text-xs leading-5 text-fg-muted">
                   {join.sourceLabel} → {join.targetLabel}
                 </p>
-                <code data-surface-tint="neutral" className="break-all rounded bg-surface-hover px-2 py-1 font-mono text-xs leading-5 text-fg">
+                <code data-surface-tint="neutral" className="break-all rounded-sm bg-surface-hover px-2 py-1 font-mono text-xs leading-5 text-fg">
                   {join.joinCondition}
                 </code>
               </div>

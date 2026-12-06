@@ -279,7 +279,6 @@ export function DbObjectManagementPanelShell({
   minLeftPaneWidthPx,
   minRightPaneWidthPx,
   role = "tabpanel",
-  framed = true,
   processing,
   topContent,
   children,
@@ -295,11 +294,6 @@ export function DbObjectManagementPanelShell({
   minRightPaneWidthPx?: number;
   /** タブ配下は "tabpanel"(既定)、タブ非連携の独立領域は "region"。 */
   role?: "tabpanel" | "region";
-  /**
-   * 枠（カード）を付けるか。一覧 + 詳細（`DbObjectListDetail` / `ListDetailLayout`）は一覧と詳細の列がそれぞれ枠を持つので、
-   * 外側の枠を付けない（カードの入れ子を 1 段減らす。#2281）。
-   */
-  framed?: boolean;
   /** 既存内容を保持する明示的な再取得など、作業領域に属する処理状態。 */
   processing?: ReactNode;
   /** 左右分割の外側に置く、画面全幅の補助コンテンツ。 */
@@ -317,7 +311,8 @@ export function DbObjectManagementPanelShell({
       aria-label={ariaLabel}
       aria-busy={processing ? true : undefined}
       // min-w-0 と minmax(0,1fr): 親の grid（fieldset）の中で、長い値の子が列を押し広げない（#4801）。
-      className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", framed && "rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]", className)}
+      // 箱（枠・地・余白）は持たない。本文は 1 枚の面で、まとまりはタブ・見出し・線で示す（#6169）。
+      className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", className)}
       data-testid="management-panel-shell"
       data-management-id={idPrefix}
     >

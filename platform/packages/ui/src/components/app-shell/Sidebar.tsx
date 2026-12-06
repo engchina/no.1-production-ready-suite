@@ -116,7 +116,7 @@ export function Sidebar({
           {/* 見出しは 14px。16px にすると長いブランド名が折りたたみボタンに重なる。
               truncate は行の高さで切り取るため、行の高さは Noto Sans JP の字面（約 1.45em）以上にし、
               g / y の下端を切らない（#658）。 */}
-          <span className="block truncate whitespace-nowrap text-sm font-bold leading-6">
+          <span className="block truncate whitespace-nowrap text-sm font-semibold leading-6">
             {title.line1}
           </span>
           <span className="block truncate whitespace-nowrap text-xs font-semibold leading-5 text-fg-muted">

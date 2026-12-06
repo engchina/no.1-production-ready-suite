@@ -127,7 +127,6 @@ TIER 3   components/components.css  hover / focus / disabled の状態のみ。T
 
 | トークン | 値 | 用途 | 旧 |
 |---|---|---|---|
-| `--text-display` | 24px / 700 / 32 | KPI 数値、空状態の見出し | （無し） |
 | `--text-page-title` | 24px / 600 / 32 | ページタイトル（#6145。旧 20px / 700 / 28） | 17.5px |
 | `--text-section-title` | 16px / 600 / 24 | **セクション見出し（実質新設）** | 14px / 700・未使用 |
 | `--text-card-title` | 14px / 600 / 20 | カード見出し | 12.25px |
@@ -135,6 +134,8 @@ TIER 3   components/components.css  hover / focus / disabled の状態のみ。T
 | `--text-label` | 14px / 500 / 20 | ラベル・ボタン | 12.25px |
 | `--text-meta` | 12px / 400 / 16 | 表・メタ・バッジ・パンくず | **10.5px** |
 | `--text-code` | 13px / 400 / 1.6 | SQL・ID・ログ | 13px |
+
+太さは 400 / 500 / 600 の 3 段です。700 以上（`font-bold`）は使いません（#6164。見出しの段より重い太さを混ぜない。lint が検出します）。
 
 **階層が実質2段から4段になりました。** 旧構成はページ副題（12.25px）とカード見出し（12.25px）が同サイズで、「ページ > セクション > カード > 行」の4階層を表現できていませんでした。
 
@@ -769,6 +770,7 @@ import { SearchField } from "@production-ready/ui";
 - 3 つとも同じ値にします。以前は Button が 6px、入力欄・SelectField が `rounded-md`（0.375rem = 5.25px）で、隣に並べると角の形が違いました。高さ（`--button-height-*` / `--field-height`）と同じく px にし、ルートの文字サイズで変わらないようにします。
 - 入力欄の中に置くボタン（クリア・`SecretField` の表示の切り替え）は、内側の角を `rounded-l-none`、外側の角を入力欄と同じ（枠線の内側なら 1px 小さく）にします。
 - カード・バナー（`--radius-lg`）、ダイアログ（`--radius-xl`）、バッジ・チップ（`--radius-pill`）は操作部品ではないので別の値のままです。
+- **角丸のトークンはすべて整数の px**（#6164）: `rounded-sm` 4px・`rounded-md` 6px（`--radius-control` と同じ）・`rounded-lg` 8px・`rounded-xl` 12px。14px ルートの rem（3.5 / 5.25 / 7 / 10.5px）は縁がにじみ、操作部品と隣の面（`rounded-md` のパネル・チップ）の角がそろわなかった。接尾辞なしの `rounded`（Tailwind の固定値 0.25rem）はトークンを通らないので使わず、`rounded-sm` を使う（lint が検出します）。
 - `cn()`（tailwind-merge）に `rounded-control` を角丸として登録しているので、呼び出し側の `rounded-none` / `rounded-full` などで上書きできます。
 
 ### `DataTable`（変更）
@@ -1563,6 +1565,8 @@ QA に事前共有してください。**190点あります。**
 | 244 | **面を 1 枚にする: ライトの地が白になり、カードの影が無くなり、サイドバーが明るい地になる**（#6145） | ライトの `--color-canvas` は `#f7f8fa` → **`#ffffff`**（ダークは `#101318` のまま）。`--shadow-card` は `--shadow-sm` → **影なし**（枠線は残す。一覧・通知・ダイアログの影は変えない）。サイドバーと md 未満の上端のバーは常時暗い面（`data-surface="inverted"`・`--color-sidebar`）→ **テーマの面（`bg-surface`）と右の細い線**。ナビの行は 38.5px（`h-11`）・アイコン 20px → **`--nav-item-height` 32px（タッチ端末 44px）・アイコン 16px**、行の間は 3.5px → 1.75px、行の文字は `--color-fg`・アイコンとグループ名は `--color-fg-muted`。現在地は濃い塗り（`bg-accent-emphasis`）と白い文字 → **淡い面（`bg-accent-subtle`）・`--color-accent-fg-strong`・太さ 500**、左のバーは `--color-accent-emphasis`（位置でも示す）。ページの題は 20px / 28px・700 → **24px / 32px・600**。タブの無い `PageHeader` の下線は常時 → **本文をスクロールして内容が下に入ったときだけ**（`main#pr-main` の scroll で見出しに `data-scrolled` を付ける。CSS のスクロールに連動する animation は、終わらない animation が `document.getAnimations()` に残るので使わない）。タブのある見出しの下線は変えない。見出しの上下の余白は上下 `--page-header-py` → **上 `pt-6`・下 `pb-3`**（タブありは上だけ）。カードの形の面に直に書いていた `shadow-sm`（`ListDetailLayout`・`ChatLayout`・`BlockedPageNotice`・`system-settings` の `users-roles`・NL2SQL の 7 か所）も `--shadow-card` にそろえる。`main#pr-main` は条件なしの `outline-none`（プログラムでだけフォーカスを移す入れ物。枠は外側の入れ物に切られて左の 1 本だけ残り、明るいサイドバーの端で青い縦線に見えた） | 内容（表・フォーム）を 4 つの面（紺のサイドバー・白い見出しの帯・灰色の地・影つきのカード）で包んでいて、内容より面の境目が目に入った。面を 1 枚にして構造を余白と細い線で示し、影は浮くものだけ、濃い塗りは主操作のボタンだけに使う。ツールチップの反転面・操作部品の高さ・入力欄の枠の濃さ（WCAG 1.4.11）・ダークの面の明度の段は変えない |
 | 245 | **一覧の表が外枠を持たず、行が低くなり、ページ送りと状態のバッジの枠が無くなる**（#6150） | `DataTable` と `TableSkeleton` は外枠（`border`）・角丸・表頭の灰色の地（`bg-surface-sunken`）→ **外枠なし・表頭は面と同じ地（文字は今までどおり `text-fg-muted`・12px / 600）・表（`<table>`）の下に 1 本の線**。行の最小の高さは `INFORMATION_TABLE_ROW_CLASS` の 3.5rem（49px）と上下 7px の余白 → **`--table-row-height` 40px と上下 3.5px**（`<td>` の高さで持つので、`INFORMATION_TABLE_ROW_CLASS` を渡さない表にも付く）。表頭の高さは 2.5rem（35px）→ **`--button-height-sm`**（32px。タッチ端末 44px。並べ替えの列見出しの操作領域と同じ）。`dense` の表は変えない。ページ送り（`Pagination` / `CursorPagination`）の送りのボタンは `secondary` → **`ghost`**、カーソル型の「N / M ページ」の枠と角丸も外す（ページ番号の入力欄・表示件数の選択は枠を残す）。`ghost` のボタンは無効のときも枠と地を持たない。`StatusBadge` は淡い面と枠線 → **淡い面だけ**（neutral は `bg-surface-hover`。強制カラーモードでは枠線を出す。アイコンは残す） | #6145 で面を 1 枚にした後も、一覧の中では枠線・表頭の地・バッジの枠・ページ送りの枠が重なり、値（名前・状態・日時）より枠が目に入った。表は細い線と余白だけで組み、同じ高さに入る行を増やす（表頭 + 8 行で約 430px → 352px）。**高くなる行もある**: `INFORMATION_TABLE_ROW_CLASS` を渡していなかった表（RAG の品質評価・実行履歴・言語資源・ファイル種別の既定、NL2SQL の用語・全体のルール、Agent の自動実行、共有の実行履歴の一部）は、1 行のセルの行が 30px → 40px になり、ほかの表と行の高さがそろう。件数（`ListCount`）の位置・並べ替え・選択・固定表頭・表示行数・ページ送りの操作と読み上げは変えない。表の文字は 12px のまま（14px にすると 1280px で横スクロールが増える）。neutral のバッジは、ホバーの行・選択中の行の上では面の差が無く、文字とアイコンで示す |
 | 246 | **本文の直下のカードが箱ではなく線と見出しになり、ダークの地が面と同じ色になる**（#6158） | `PageBody` / `SideSheet` の本文の直下の `Card` は `rounded-lg border bg-surface` の箱 → **上の 1 本の線・地なし・左右の余白 0**（`variant="plain"`。本文・タブの中身の先頭の `Card` は線なし）。`CardHeader` の余白は `p-5 pb-3` → `pt-4 pb-3`、`CardContent` は `p-5 pt-0` → `pb-1`。`ListDetailLayout` の 1 ペインの主一覧も `plain`。ダークの `--color-canvas` は `#101318` → **`#181c23`**（`--color-surface` と同じ）。`Card` の中の `Card`・`PageBody` の外の `Card`・処理の経過のカード（`variant="outlined"`）・2 ペインの列・チャットの枠は変えない | #6145・#6150 の後も、本文は「見出しの下に枠、その中に入力欄」という箱の入れ子で、入力欄の左端がページの題とそろわず、値より枠が目に入った。本文は 1 枚の面にし、まとまりは線と見出しと余白で示す。ダークは、箱が無くなると見出しの帯・表だけが明るい面として浮くので、地を面にそろえた（浮くものの段 raised / overlay と窪み sunken は残す）。画面の構成（`PageHeader` → `PageBody` → `Section` → `Card`）・節の順・操作の位置は変えない |
+| 247 | **角丸が整数の px になり、製品名の太さが 600 になる**（#6164） | `rounded-sm` 3.5px → **4px**、`rounded-md` 5.25px → **6px**、`rounded-lg` 7px → **8px**、`rounded-xl` 10.5px → **12px**（`radius.css`。`--radius-control` 6px と `--radius-pill` は変えない）。接尾辞なしの `rounded`（31 か所）→ `rounded-sm`。サイドバーとドロワーの製品名・NL2SQL の工程の丸の番号は太さ 700 → **600**。使われていない `--text-display`・`--font-weight-bold` を消した | 角丸だけが 14px ルートの rem のまま残り、小数の px で縁がにじみ、6px の操作部品と隣の `rounded-md` の面の角の形がそろわなかった。太さ 700 は 3 か所だけで、見出しの段（600）より重い太さが理由なく混ざっていた。差は 0.5〜1.5px で、配置・余白・高さは変わらない。書体の並び（#3292・#3335）は変えない |
+| 248 | **NL2SQL の画面の本文を包む手書きの箱が無くなる**（#6169） | 管理のパネルの入れ物（`ManagementPanelShell` / `DbObjectManagementPanelShell`）・SQL 生成の作業領域・オントロジー構築・管理 SQL / SELECT SQL の実行のフォームは `rounded-md border bg-surface p-4`（影つきのものもある）→ **枠・地・余白なし**。用語・共通ルールの本文と、オントロジー構築の設定・確認の区画の灰色の箱（`bg-surface-sunken`）も外す（設定と確認の間は 1 本の線）。SQL生成評価の 5 つの節は手書きの箱 → **共有の `Section` と、その中の `Card`（246 の `plain`。見出しの下の 1 本の線）**。`DbObjectManagementPanelShell` の `framed` は消した。まとまりの中の部品（選択の一覧・絞り込みの帯・コードの表示・結果の区画）の箱は変えない | 246 は共有の `Card` の既定を変えただけなので、同じ箱を手書きした NL2SQL の入れ物には届かず、NL2SQL だけ本文が箱で包まれたまま残った（コメント管理などは箱が 3 段）。内容の左端がページの題とそろい、RAG・Agent の同じ種類の画面と形がそろう。画面の型（#2281・#4645 の全幅の一覧 → 全幅の詳細）・タブ・節の順・操作の位置は変えない |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 

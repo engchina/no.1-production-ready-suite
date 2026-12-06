@@ -144,7 +144,7 @@ function QuestionMatchedSpans({
           <mark
             key={index}
             data-surface-tint="accent"
-            className="rounded bg-accent-muted px-0.5 font-medium text-fg underline decoration-accent-fg decoration-2 underline-offset-2"
+            className="rounded-sm bg-accent-muted px-0.5 font-medium text-fg underline decoration-accent-fg decoration-2 underline-offset-2"
           >
             {part.text}
           </mark>
@@ -337,7 +337,7 @@ function RelationshipCard({
           <span className="text-xs leading-4 text-fg-muted">{relationshipDetailLabel(row.detail_kind)}</span>
           {row.detail_kind === "join" ? (
             <code
-              className="break-all rounded bg-surface px-2 py-1 font-mono text-xs leading-5 text-fg"
+              className="break-all rounded-sm bg-surface px-2 py-1 font-mono text-xs leading-5 text-fg"
               data-testid="ontology-inspector-relationship-detail"
             >
               {row.detail_text}
