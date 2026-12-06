@@ -1179,8 +1179,8 @@ test("業務プロファイルは表とビューを固定高リストで管理�
   expect(searchBox).not.toBeNull();
   expect(toolbarBox!.y).toBeGreaterThan(headingBox!.y);
   expect(listsBox!.y).toBeGreaterThan(toolbarBox!.y + toolbarBox!.height - 1);
-  expect(searchBox!.x).toBeGreaterThanOrEqual(toolbarBox!.x + 11);
-  expect(searchBox!.x).toBeLessThanOrEqual(toolbarBox!.x + 14);
+  // 検索の帯は枠も内側の余白も持たない（#6182）。検索欄は帯の左端から始まる。
+  expect(Math.abs(searchBox!.x - toolbarBox!.x)).toBeLessThanOrEqual(1);
 
   await expect(tableList.getByLabel("APP.TABLE_01")).toBeChecked();
   await expect(viewList.getByLabel("APP.VIEW_02")).toBeChecked();

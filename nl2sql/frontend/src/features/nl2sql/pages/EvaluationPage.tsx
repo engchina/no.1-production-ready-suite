@@ -575,7 +575,7 @@ export function EvaluationPage() {
                           capability.available
                             ? selected
                               ? "border-accent-emphasis bg-accent-subtle"
-                              : "border-border bg-surface-sunken hover:border-accent-emphasis"
+                              : "border-border bg-surface hover:border-accent-emphasis"
                             : "cursor-not-allowed border-border bg-surface-hover opacity-70"
                         }`}
                       >
@@ -980,7 +980,7 @@ export function EvaluationPage() {
                         className={`grid min-w-0 gap-3 rounded-lg border p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center ${
                           job.job_id === currentJobId
                             ? "border-accent-emphasis bg-accent-subtle"
-                            : "border-border bg-surface-sunken"
+                            : "border-border bg-surface"
                         }`}
                       >
                         <div className="min-w-0">
@@ -1259,7 +1259,7 @@ function Metric({
 
 function EngineSummaryCard({ summary }: { summary: QualityEvaluationEngineSummary }) {
   return (
-    <article className="grid min-w-0 gap-4 rounded-lg border border-border bg-surface-sunken p-4">
+    <article className="grid min-w-0 gap-4 rounded-lg border border-border bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-fg">{engineLabel(summary.engine)}</h3>
         <StatusBadge

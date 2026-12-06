@@ -599,7 +599,7 @@ export function DbAdminExecutionResult({
   const summary = resultSummary(result);
   const showStatementDetails = !result.select_result;
   return (
-    <section className="grid gap-2 rounded-md border border-border bg-surface-sunken p-3 text-sm">
+    <section className="grid gap-2 text-sm">
       <div className="flex flex-wrap gap-2">
         <StatusBadge variant={summary.variant} label={summary.label} />
         <StatusBadge icon={false} variant="neutral" label={runtimeLabel(result.runtime)} />
@@ -621,7 +621,7 @@ export function DbAdminExecutionResult({
         <ListToolbar count={{ total: result.statements.length, labels: listCountLabels() }} testId="db-admin-statement-results-toolbar" />
         <ListScrollRegion size="card" label={listScrollLabel(t("dbAdmin.result.statementsLabel"))} className="grid gap-2" testId="db-admin-statement-results">
           {result.statements.map((statement) => (
-            <div key={`${statement.index}-${statement.sql}`} className="rounded-md bg-surface p-3">
+            <div key={`${statement.index}-${statement.sql}`} className="rounded-md border border-border bg-surface p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-2">
                   <StatusBadge icon={false} variant="neutral" label={statement.statement_type} />
@@ -967,8 +967,8 @@ export function StatementRunnerCard({
         </div>
         <div className="grid gap-3">
           {executeOnly ? (
-            <fieldset className="grid gap-3 rounded-md border border-border bg-surface p-3">
-              <legend className="px-1 text-sm font-semibold text-fg">
+            <fieldset className="grid gap-3">
+              <legend className="mb-3 text-sm font-semibold text-fg">
                 {confirmationTitle ?? t("dbAdmin.runner.confirmation")}
               </legend>
               {confirmationField}

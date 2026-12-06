@@ -245,7 +245,7 @@ export function GuidedClarificationPanel({
   // 入口の前段: 「ALL」の業務プロファイルのときは、推薦から使う業務プロファイルを選ぶ。
   const profileChooser =
     recommendation && !session ? (
-      <div className="grid gap-3 rounded-md border border-border bg-surface-sunken p-4">
+      <div className="grid gap-3">
         <RadioOptionGroup
           id="guided-profile"
           legend={t("nl2sql.clarification.profileQuestion")}
