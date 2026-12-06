@@ -506,7 +506,8 @@ export function ListDetailLayout({
         onKeyDown={onListKeyDown}
       >
         {tableList ? (
-          <Card className="grid min-w-0 gap-3 p-5" data-list-detail-card="">{listContent}</Card>
+          // 1 ペインの主一覧は、表をページに直接置く形にそろえる（枠・内側の余白・上の線を持たない。#6158）。
+          <Card variant="plain" className="grid min-w-0 gap-3 border-t-0" data-list-detail-card="">{listContent}</Card>
         ) : listContent}
       </section>
       {split && !collapsed ? (
