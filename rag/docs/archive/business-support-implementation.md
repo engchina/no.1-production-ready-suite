@@ -1,7 +1,9 @@
 ---
 title: "業務支援の改修の実装の対応表（#1218 / #1254）"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "#1218 / #1254 の改修の 2026-10 時点の対応表と判断の記録。今も正しい記述（回答の経路の記録）は reference-answer-flow.md へ移した"
 owner: rag
 created: 2026-10-07
 updated: 2026-11-10
@@ -9,7 +11,7 @@ updated: 2026-11-10
 
 # 業務支援の改修の実装の対応表（#1218 / #1254）
 
-業務支援の RAG と Agent の改修（引き継ぎ文書 `../rag_poc/handoff.md`。以下 handoff）を、どの Issue / PR で
+業務支援の RAG と Agent の改修（repo の外の引き継ぎ文書。以下 handoff）を、どの Issue / PR で
 実装したか、どこを推奨案に変えたか、何を見送ったかを handoff の節ごとに記録する。計測の値と、計測にもとづく
 最初の判断は [answer-baseline-2026-10.md](./answer-baseline-2026-10.md) にある。
 

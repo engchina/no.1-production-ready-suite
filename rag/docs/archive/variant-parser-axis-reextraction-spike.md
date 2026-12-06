@@ -1,7 +1,9 @@
 ---
 title: "設計 spike: parser/前処理 軸の再抽出(1 文書 N 抽出)"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "2026-06 の未実装の時点の設計案。抽出の版は別の形（rag_document_extractions・compute_extraction_recipe_id）で実装済み"
 owner: rag
 created: 2026-06-21
 updated: 2026-09-30

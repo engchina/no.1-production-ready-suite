@@ -1,7 +1,9 @@
 ---
 title: "回答プロンプトの処理順と機能変更の照合"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "基点の commit までの変更履歴を 1 回照合した記録。段の数と名前が今の定義（app/rag/answer_prompts.py の PROMPT_STAGES）と違う"
 owner: rag
 created: 2026-10-21
 updated: 2026-11-23

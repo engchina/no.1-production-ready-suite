@@ -918,7 +918,7 @@ Playwright 実行時は dev server を起動し、desktop と mobile viewport �
 
 ### Step 5: Migration and ops
 
-- 既存文書の構築 artifact 回填は [oracle-variant-backfill-runbook.md](./oracle-variant-backfill-runbook.md) を正とする。
+- 既存文書の構築 artifact 回填は、`app.rag.variant_backfill_cli` が出す runbook（既定の出力は Markdown）を正とする。
 - `app.rag.variant_backfill_cli` で read-only 検証 SQL と manifest を生成し、staging artifact として保存する。
 - 実データの回填はレビュー済み手順で行い、parser / preprocess 差分が再抽出できない文書は `needs_reingest` として分離する。
 - staging で category migration option を検証する。

@@ -1,0 +1,28 @@
+# 保管した RAG の文書
+
+> `rag/docs/` から保管（archive）へ移した文書の一覧。**今の仕様ではない。** 経緯をたどるときだけ読み、実装の根拠には今の仕様の文書（[../README.md](../README.md) の一覧）とコードを使う。
+> 保管の基準と手順は [docs/agents/knowledge.md](../../../docs/agents/knowledge.md)「文書の大きさと保管」。本文は保管した時点のままで、文中の相対リンク・path・既定の値は直していない（リンクは移す前の場所からの相対）。保管の理由は各文書の先頭の `reason` にもある。
+
+## 計測・比較・照合の記録
+
+| 文書 | 何の記録か | 保管の理由 | 保管した日 |
+|---|---|---|---|
+| [answer-baseline-2026-10.md](./answer-baseline-2026-10.md) | 2026-10 の検索・回答の所要時間の計測と、業務ガイドあり / なし / Agent の経路の比較 | 生成後の根拠確認と修復の round を持つ旧フロー（#4714 で削除）の値で、今の回答フローの値ではない | 2026-12-06 |
+| [answer-evaluation-comparison.md](./answer-evaluation-comparison.md) | 正確性の評価の判定の形（rubric 28 の時点） | 今の判定の形（rubric 47）は evaluation-observability-guardrails.md にある | 2026-12-06 |
+| [answer-prompt-pipeline-review.md](./answer-prompt-pipeline-review.md) | 回答プロンプト画面の段の表示順と、変更履歴との 1 回の照合の結果 | 段の数と名前が今の定義（`app/rag/answer_prompts.py` の `PROMPT_STAGES`）と違う | 2026-12-06 |
+| [retrieval-threshold-validation.md](./retrieval-threshold-validation.md) | 類似度と rerank の関連度の下限を合成データで比べた検証（#4017・#4019） | 採用値が今の既定と違う。原生方式での下限の適用は weighted-rrf.md へ移した | 2026-12-06 |
+
+## 改修・移行の記録
+
+| 文書 | 何の記録か | 保管の理由 | 保管した日 |
+|---|---|---|---|
+| [business-support-implementation.md](./business-support-implementation.md) | 業務支援の改修（#1218 / #1254）の要求ごとの実装の対応表と 2026-10 の判断 | 2026-10 時点の状態で、今のコードに無い関数・検査を含む。回答の経路の記録は reference-answer-flow.md へ移した | 2026-12-06 |
+| [oracle-variant-backfill-runbook.md](./oracle-variant-backfill-runbook.md) | V3 の chunk_set・抽出・layer の migration と回填を検証する手順（2026-06） | 対象の表 `rag_kb_chunk_set_bindings` は migration で削除済み。今の runbook は `app.rag.variant_backfill_cli` が出す | 2026-12-06 |
+
+## 採らなかった・形を変えて実装した設計の案
+
+| 文書 | 何の記録か | 保管の理由 | 保管した日 |
+|---|---|---|---|
+| [pipeline-advanced-strategies.md](./pipeline-advanced-strategies.md) | 未着手の高度な検索・回答方式（章節の木の推論検索・視覚検索・Self-RAG など）の設計メモ | 土台だった検索モードの選択と章節の木の検索は #595 で削除済みで、どの方式も未着手 | 2026-12-06 |
+| [variant-materialization-staging-handoff.md](./variant-materialization-staging-handoff.md) | 1 文書に複数の chunk 構成を持たせる旧設計（KB の取込設定で決める）の staging 引き継ぎ | 今は文書レシピが chunk_set を持つ（agents/settings-responsibility.md） | 2026-12-06 |
+| [variant-parser-axis-reextraction-spike.md](./variant-parser-axis-reextraction-spike.md) | parser・前処理の違いごとに抽出を分ける設計の spike（2026-06。未実装の時点の案） | 抽出の版は別の形（`rag_document_extractions`・`compute_extraction_recipe_id`）で実装済み | 2026-12-06 |

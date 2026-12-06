@@ -1,7 +1,9 @@
 ---
 title: "取込チャンク構成 materialization — staging 引き継ぎ"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "KB の取込設定で chunk_set を決める旧設計の引き継ぎ。今は文書レシピが持つ（agents/settings-responsibility.md）"
 owner: rag
 created: 2026-06-21
 updated: 2026-11-17

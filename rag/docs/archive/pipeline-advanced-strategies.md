@@ -1,7 +1,9 @@
 ---
 title: "検索・回答フロー高度戦略の実装計画(段階導入)"
 version: 1.0.0
-status: approved
+status: archived
+archived: 2026-12-06
+reason: "未着手の方式の設計メモ。土台だった検索モードの選択と章節の木の検索は #595 で削除済み"
 owner: rag
 created: 2026-06-20
 updated: 2026-11-19
