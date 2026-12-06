@@ -94,7 +94,7 @@ _HNSW_ORGANIZATION_PATTERN = re.compile(
 # vector memory（vector pool）の上限で HNSW 索引を作れない Oracle のエラー（#5261）。
 VECTOR_MEMORY_ERROR_CODE = "ORA-51995"
 VECTOR_MEMORY_GUIDE = (
-    "rag/docs/deployment.md"
+    "rag/docs/deployment/updates/5241-chunk-embeddings-table.md"
     "「既存環境の更新手順（#5241 埋め込みを細い表 RAG_CHUNK_EMBEDDINGS へ分ける）」"
 )
 
