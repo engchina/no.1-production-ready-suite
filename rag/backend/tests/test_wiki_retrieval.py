@@ -643,7 +643,7 @@ INCOMING = [
 async def test_references_to_other_documents_are_not_followed(pages: list[WikiPage]) -> None:
     """別の文書への参照は、出る向き（起点が別の文書の名前を挙げる）も入る向き（ほかの文書が起点の
     文書を名前で参照する）も辿らない（#5841・#5965）。同じ文書の依存だけを足し、参照の表を
-    読まない。"""
+    読まない。決定 D-5841（rag/docs/decisions/）を確かめる。"""
     assert any(p.navigation.references for p in pages), "参照は原文の表記と合って残る"
     oracle = SqlOracle(pages)
     wiki = WikiRetriever(

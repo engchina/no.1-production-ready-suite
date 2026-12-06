@@ -8,9 +8,14 @@
 | いつ読むか | 読む文書 |
 |---|---|
 | `platform/` `rag/` `nl2sql/` `agent/` の下で作業する前（repo の直下で起動したときも） | その下の `AGENTS.md` |
+| `suite/` の下で作業する前 | [docs/agents/repo-structure.md](./docs/agents/repo-structure.md) と [suite/evaluation/README.md](./suite/evaluation/README.md) |
+| `terraform/` の下で作業する前 | [docs/agents/deploy.md](./docs/agents/deploy.md) と [terraform/README.md](./terraform/README.md) |
+| `skills/` の下で作業する前 | [docs/agents/prompts.md](./docs/agents/prompts.md) と [skills/README.md](./skills/README.md) |
 | repo の構成・package の場所・製品間の連携の方法を確かめるとき | [docs/agents/repo-structure.md](./docs/agents/repo-structure.md) |
 | Issue・PR を書く前、CI の待ち・merge・片付け・開発の ADB の起動の手順を確かめるとき | [docs/agents/github-workflow.md](./docs/agents/github-workflow.md) |
-| テストを書く前、CI の job・workflow を変える前、ローカルで検証するとき、Python の版を変える前 | [docs/agents/ci.md](./docs/agents/ci.md) |
+| Issue を書く前、変更の影響度・影響する経路・レビューと承認を決めるとき、利用者の決定を記録する・変えるとき | [docs/agents/change-control.md](./docs/agents/change-control.md) |
+| `docs/` の文書を足す・分ける・保管するとき、情報を書く場所を決めるとき、作業を始める前に触る領域の知見を読むとき、PR に知見を足すとき | [docs/agents/knowledge.md](./docs/agents/knowledge.md) |
+| テストを書く前、CI の job・workflow（`.github/`）と `scripts/` を変える前、ローカルで検証するとき、Python の版を変える前 | [docs/agents/ci.md](./docs/agents/ci.md) |
 | UI（画面・部品・lint・e2e）に触る前 | [docs/agents/ui.md](./docs/agents/ui.md) と [ARCHITECTURE.md](./platform/docs/design-system/ARCHITECTURE.md) |
 | LLM に渡す文（プロンプト・`skills/`・MCP の説明・Runtime の指示）や LLM の出力の契約を書く・変える前 | [docs/agents/prompts.md](./docs/agents/prompts.md) |
 | AI / DB のサービス・言語・framework・依存を選ぶ前、Oracle の製品名を書く前 | [docs/agents/tech-stack.md](./docs/agents/tech-stack.md) |
@@ -28,7 +33,7 @@
 
 ## 書かないもの
 
-- **業務の内容は書かない（repo は public。#2019）。** 利用者が扱う文書・データの業務の内容（顧客・案件・制度・文書・法令などの名前、ナレッジベース・プロファイル・業務 Agent などの利用者が付けた名前、質問や文書の実データの抜粋）を、Issue・PR・commit message・ブランチ名・コード・コメント・識別子・ログ・画面の文言・i18n・docs・テストの fixture のどこにも書かない。再現情報は技術の言葉と匿名の名前（「ナレッジベース A」）で書き、テストは合成の fixture を使い、機能・設定の名前も技術の言葉で付ける。利用者が会話で示した業務の文書・質問は、ローカルの確認（repo の外か `./tmp/`）だけに使う。
+- **利用者のデータは書かない（repo は public。#2019）。** 書かないのは利用者が扱う文書・データの中身と名前（顧客・案件・制度・文書・法令などの名前、ナレッジベース・プロファイル・業務 Agent などの利用者が付けた名前、質問や文書の実データの抜粋）を、Issue・PR・commit message・ブランチ名・コード・コメント・識別子・ログ・画面の文言・i18n・docs・テストの fixture のどこにも書かない。再現情報は技術の言葉と匿名の名前（「ナレッジベース A」）で書き、テストは合成の fixture を使い、機能・設定の名前も技術の言葉で付ける。利用者が会話で示した業務の文書・質問は、ローカルの確認（repo の外か `./tmp/`）だけに使う。**機能の要求（何ができる必要があるか・その理由）は、利用者のデータを含めずに書く**（書かずに済ませない。#6139）。
 - **シークレットは `.env` / secret store 経由にする**（ハードコード・commit・API 応答への展開をしない）。
 
 ## ハードコードしない・規則を継ぎ足さない
@@ -42,10 +47,11 @@
 
 ## 開発の流れ
 
-手順・判定の条件・コマンドは [docs/agents/github-workflow.md](./docs/agents/github-workflow.md)。
+手順・判定の条件・コマンドは [docs/agents/github-workflow.md](./docs/agents/github-workflow.md)、影響度・レビューの段階・決定の正本は [docs/agents/change-control.md](./docs/agents/change-control.md)。
 
 - **`main` へ直接 commit / push しない。** Issue を先に作り（label `product:rag` / `product:nl2sql` / `product:agent` / `platform`。複数ならすべて）、ブランチ `codex/<issue-number>-<short-topic>` で変更して PR を出す。docs-only・緊急の修正も同じ（例外は理由を添えてユーザーに確認）。
-- **CI はエージェント自身が待ち、merge の可否は `scripts/pr-merge-check.sh <PR>` で判定する**（`gh pr checks --watch --required` は使わない）。検証と PR 本文の更新が済み、最新 commit の `CI OK` が成功したら、ユーザーの確認を求めず `gh pr merge <PR> --merge` で merge する（報告だけで終わらない）。
+- **CI はエージェント自身が待ち、merge の可否は `scripts/pr-merge-check.sh <PR>` で判定する**（`gh pr checks --watch --required` は使わない）。検証と PR 本文の更新が済み、最新 commit の `CI OK` が成功したら、ユーザーの確認を求めず `gh pr merge <PR> --merge` で merge する（報告だけで終わらない）。**影響度 HIGH の PR だけは draft で作り、利用者の明示の承認を待つ**（#6139）。
+- **実装の前に、関係する決定と影響する経路を確かめる（#6139）。** Issue に影響度（LOW / MEDIUM / HIGH。迷ったら高い方）・関連する決定・スコープ外・完了条件を書き、PR に label `impact:*` を付ける。MEDIUM 以上は影響する経路を挙げ、merge の前に AI のレビュー（確信度 80 以上だけ報告）を受ける。決定を確かめるテストを変える PR は、その決定を保つか変えるかを書く。作業を始める前に触る領域の知見を読み、PR には知見を足す（無ければ「該当なし」）。
 - CI の失敗・conflict は直して再検証してから merge する。ruleset を迂回した強制 merge はしない。**main が赤（label `ci-failure` の Issue）なら、ほかの作業より先に直す。**
 - **merge 後は `main` へ fast-forward し、その作業の worktree とローカルのブランチを消してから完了を報告する**（`reset --hard` 等で未保存の変更を破棄しない）。他のセッションの未コミット変更・stash・worktree を確認なしに破棄・上書きしない。
 - **製品の不具合を確かめたら、必ず Issue を作る（#2488）。** 作業中（実装・検証・評価・配備・調査）に再現か根拠で確かめた不具合は、依頼の範囲の内外やその場で直すかに関わらず、ユーザーの指示を待たずに Issue にする（推測だけでは作らない）。実環境の機密（IP・ホスト名・OCID・実データのログなど）も書かない。
