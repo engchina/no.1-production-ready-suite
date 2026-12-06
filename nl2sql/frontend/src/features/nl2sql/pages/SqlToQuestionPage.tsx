@@ -737,7 +737,7 @@ function SchemaPreview({
   }
 
   return (
-    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 rounded-md border border-border bg-surface-sunken p-3 text-sm">
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 text-sm">
       {/* 業務プロファイルの名前は状態ではないので、バッジにせず通常の文字で出す（#4801）。 */}
       <p className="min-w-0 text-xs font-medium text-fg-muted [overflow-wrap:anywhere]" data-testid="sql-to-question-schema-profile">
         {profile ? profileDisplayLabel(profile) : "-"}

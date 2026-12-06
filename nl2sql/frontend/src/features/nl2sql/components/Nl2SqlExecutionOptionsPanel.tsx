@@ -79,7 +79,7 @@ export function Nl2SqlExecutionOptionsPanel({
 
   return (
     <section
-      className="overflow-hidden rounded-md border border-border bg-surface-sunken text-sm"
+      className="overflow-hidden rounded-md border border-border bg-surface text-sm"
       aria-labelledby="nl2sql-execution-options-heading"
       data-testid="nl2sql-execution-options"
     >

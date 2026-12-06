@@ -56,8 +56,9 @@ test("Drop object dialog does not wrap the confirmation field in a second danger
   assert.match(component, /border-b border-border bg-surface-overlay/u);
   assert.match(component, /border border-border bg-surface-sunken px-3 py-2/u);
   assert.match(component, /text-xs font-semibold text-fg/u);
-  assert.match(component, /fieldset className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3"/u);
-  assert.match(component, /legend className="px-1 text-sm font-semibold text-fg"/u);
+  // 確認語の欄をまとめる fieldset は枠・地・余白を持たない（操作をまとめる入れ物。#6182）。対象の名前の表示は窪みのまま。
+  assert.match(component, /fieldset className="grid gap-3"/u);
+  assert.match(component, /legend className="text-sm font-semibold text-fg"/u);
   assert.doesNotMatch(component, /border-l-4 border-l-danger/u);
   assert.doesNotMatch(component, /bg-danger-subtle/u);
 });

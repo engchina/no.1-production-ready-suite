@@ -121,7 +121,7 @@ export function OntologyErDetailsPanel({ details }: { details: OntologyErDetails
             {details.joins.map((join) => (
               <div
                 key={join.id}
-                className="grid gap-1 rounded-md border border-border bg-surface-sunken px-3 py-2"
+                className="grid gap-1 rounded-md border border-border bg-surface px-3 py-2"
                 data-testid={`ontology-er-join-${join.id}`}
               >
                 <div className="flex flex-wrap items-center gap-2">

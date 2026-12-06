@@ -59,7 +59,7 @@ function joinSql(statements: string[]) {
 
 function SampleObjectSummary({ sampleInfo }: { sampleInfo: SampleDataInfo | null }) {
   return (
-    <section className="grid gap-2 rounded-md border border-border bg-surface-sunken p-3 text-sm">
+    <section className="grid gap-2 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-semibold text-fg">{t("dataTools.sample.objects")}</p>
         <div className="flex flex-wrap items-center gap-2">

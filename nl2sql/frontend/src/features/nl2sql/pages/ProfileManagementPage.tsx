@@ -425,7 +425,6 @@ function ProfileList({
       />
       {/* 一覧のツールバー: 左に検索欄、右に件数（ListCount 1 か所。#600 / #1891）。絞り込み中は「N 件（全 M 件）」。 */}
       <ListToolbar
-        className="rounded-md border border-border bg-surface-sunken p-3"
         testId="profile-list-toolbar"
         search={
           <DbManagementSearchField
@@ -556,10 +555,12 @@ function SelectAiConfigFields({
   return (
     <section
       id="profile-select-ai"
-      className="grid scroll-mt-4 gap-3 rounded-md border border-border bg-surface-sunken p-3"
-      aria-label={t("profiles.editor.selectAi")}
+      className="grid scroll-mt-4 gap-3"
+      aria-labelledby="profile-select-ai-heading"
       tabIndex={-1}
     >
+      {/* 区画は枠・地を持たず、見出しと間隔で示す（#6182）。 */}
+      <h3 id="profile-select-ai-heading" className="text-sm font-semibold text-fg">{t("profiles.editor.selectAi")}</h3>
       {/* 共通のモデル設定のうち Select AI に効くもの・効かないものの違い（#1434）。保存の影響なので常設する
           （messaging.md §3.8）。推論の量は AI profile に属性がなく効かない。 */}
       <p className="text-xs leading-relaxed text-fg-muted" data-testid="profile-select-ai-reasoning-note">
@@ -996,7 +997,7 @@ function ProfileEditor({
           }
         />
 
-        <section className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3">
+        <section className="grid gap-3">
           <h3 className="text-sm font-semibold text-fg">{t("profiles.editor.basic")}</h3>
           {/* フォームの本文は FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
           <FormGrid className="gap-y-1.5">
@@ -1111,7 +1112,7 @@ function ProfileEditor({
         </section>
 
         {selectedProfile && profileAccessProfile ? (
-          <section className="grid gap-2 rounded-md border border-border bg-surface-sunken p-3">
+          <section className="grid gap-2">
             <h3 className="text-sm font-semibold text-fg">{t("profiles.access.title")}</h3>
             <p className="text-sm text-fg-muted">{t("profiles.access.hint")}</p>
             {profileAccessProfile.allowed_roles.length > 0 ? (
@@ -1200,14 +1201,14 @@ function ProfileEditor({
           onRequiredErrorClear={onRequiredErrorClear}
         />
 
-        <section className="grid gap-3 rounded-md border border-border bg-surface p-3" aria-labelledby="profile-engine-assets-heading">
+        <section className="grid gap-3" aria-labelledby="profile-engine-assets-heading">
           <div>
             <h3 id="profile-engine-assets-heading" className="text-sm font-semibold text-fg">
               {t("profiles.oracle.assets.title")}
             </h3>
             <p className="mt-1 text-sm text-fg-muted">{t("profiles.oracle.assets.hint")}</p>
           </div>
-          <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface-sunken p-3 text-sm text-fg">
+          <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface p-3 text-sm text-fg">
             <input
               type="checkbox"
               checked={rebuildAgentAssets}

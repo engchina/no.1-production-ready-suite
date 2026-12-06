@@ -11935,10 +11935,11 @@ test("learning candidates keep long query text clear of selection controls", asy
     expect(barBox).not.toBeNull();
     expect(actionsBox).not.toBeNull();
     expect(addButtonBox).not.toBeNull();
-    expect(Math.abs(actionsBox!.x - (barBox!.x + 12))).toBeLessThanOrEqual(1);
+    // 帯は枠も内側の余白も持たない（#6182）。操作は帯の左端から始まる。
+    expect(Math.abs(actionsBox!.x - barBox!.x)).toBeLessThanOrEqual(1);
     if (expectTrailingAction) {
       expect(
-        Math.abs(addButtonBox!.x + addButtonBox!.width - (barBox!.x + barBox!.width - 12))
+        Math.abs(addButtonBox!.x + addButtonBox!.width - (barBox!.x + barBox!.width))
       ).toBeLessThanOrEqual(1);
     }
   };
@@ -12121,11 +12122,12 @@ test("learning candidates use the shared responsive list, filters, paging, and r
   expect(candidateBarBox).not.toBeNull();
   expect(candidateActionsBox).not.toBeNull();
   expect(addSelectedBox).not.toBeNull();
-  expect(Math.abs(candidateActionsBox!.x - (candidateBarBox!.x + 12))).toBeLessThanOrEqual(1);
+  // 帯は枠も内側の余白も持たない（#6182）。操作は帯の左端から始まる。
+  expect(Math.abs(candidateActionsBox!.x - candidateBarBox!.x)).toBeLessThanOrEqual(1);
   if ((page.viewportSize()?.width ?? 0) >= 640) {
     expect(
       Math.abs(
-        addSelectedBox!.x + addSelectedBox!.width - (candidateBarBox!.x + candidateBarBox!.width - 12)
+        addSelectedBox!.x + addSelectedBox!.width - (candidateBarBox!.x + candidateBarBox!.width)
       )
     ).toBeLessThanOrEqual(1);
   }

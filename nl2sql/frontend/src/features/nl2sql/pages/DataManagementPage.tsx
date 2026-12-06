@@ -1865,7 +1865,7 @@ function CsvUploadWorkspace({
         </fieldset>
 
         {result && (
-          <section className="grid gap-3 rounded-md border border-border bg-surface-sunken p-3 text-sm" aria-label={t("dataMgmt.csv.result")}>
+          <section className="grid gap-3 text-sm" aria-label={t("dataMgmt.csv.result")}>
             <div className="flex flex-wrap gap-2">
               {/* 実行の状態・runtime・モードは API の内部値を出さず、文言で出す（#936）。 */}
               <StatusBadge
@@ -2095,7 +2095,7 @@ function SyntheticWorkspace({
         dataTestId="data-synthetic-steps"
       />
 
-      <fieldset disabled={loading === "generate"} className="min-w-0 rounded-md border border-border bg-surface-sunken p-3" aria-labelledby="synthetic-target-heading">
+      <fieldset disabled={loading === "generate"} className="min-w-0" aria-labelledby="synthetic-target-heading">
         <div data-fieldset-body className="grid grid-cols-[minmax(0,1fr)] gap-3">
           <DbObjectPanelHeader
             headingId="synthetic-target-heading"
@@ -2259,7 +2259,7 @@ function SyntheticWorkspace({
                 {...syntheticSampleRowsDraft}
                 width="xs"
               />
-              <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2 text-sm font-medium text-fg">
+              <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-fg">
                 <input
                   type="checkbox"
                   checked={syntheticUseComments}
@@ -2319,7 +2319,7 @@ function SyntheticWorkspace({
 
       {generationProgress}
 
-      <section className="grid min-w-0 content-start gap-3 rounded-md border border-border bg-surface-sunken p-4" aria-labelledby="synthetic-results-heading">
+      <section className="grid min-w-0 content-start gap-3 border-t border-border pt-4" aria-labelledby="synthetic-results-heading">
         <DbObjectPanelHeader
           headingId="synthetic-results-heading"
           icon={Eye}
