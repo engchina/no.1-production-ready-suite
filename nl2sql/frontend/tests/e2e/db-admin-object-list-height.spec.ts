@@ -2927,7 +2927,8 @@ test("テーブル管理は一覧と作成・取込パネルを同じ外枠で�
     const computed = window.getComputedStyle(node);
     return { backgroundColor: computed.backgroundColor, borderTopWidth: computed.borderTopWidth };
   };
-  expect(await page.getByTestId("db-admin-object-list").evaluate(frameStyle)).toEqual({ backgroundColor: "rgb(255, 255, 255)", borderTopWidth: "1px" });
+  // 一覧の表は外枠を持たない（#6150）。詳細の列は枠を持つ。
+  expect(await page.getByTestId("db-admin-object-list").evaluate(frameStyle)).toEqual({ backgroundColor: "rgb(255, 255, 255)", borderTopWidth: "0px" });
   await page.getByTestId("table-management-grid").locator("tbody tr").first().getByRole("button").first().click();
   expect(await page.getByTestId("list-detail-table-management-detail").evaluate(frameStyle)).toEqual({ backgroundColor: "rgb(255, 255, 255)", borderTopWidth: "1px" });
   await page.getByTestId("table-management-detail-back").click();
@@ -3231,7 +3232,8 @@ test("ビュー管理は一覧と作成パネルを同じ外枠で表示する",
     const computed = window.getComputedStyle(node);
     return { backgroundColor: computed.backgroundColor, borderTopWidth: computed.borderTopWidth };
   };
-  expect(await page.getByTestId("db-admin-object-list").evaluate(frameStyle)).toEqual({ backgroundColor: "rgb(255, 255, 255)", borderTopWidth: "1px" });
+  // 一覧の表は外枠を持たない（#6150）。詳細の列は枠を持つ。
+  expect(await page.getByTestId("db-admin-object-list").evaluate(frameStyle)).toEqual({ backgroundColor: "rgb(255, 255, 255)", borderTopWidth: "0px" });
   await page.getByTestId("view-management-grid").locator("tbody tr").first().getByRole("button").first().click();
   expect(await page.getByTestId("list-detail-view-management-detail").evaluate(frameStyle)).toEqual({ backgroundColor: "rgb(255, 255, 255)", borderTopWidth: "1px" });
   await page.getByTestId("view-management-detail-back").click();

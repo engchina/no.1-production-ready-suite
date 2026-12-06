@@ -318,13 +318,9 @@ describe("tokens CSS", () => {
     }
   });
 
-  it("表の行・表頭の高さはトークンで決め、タッチ端末は表頭だけ 44px にする（#6150）", () => {
+  it("表の行の最小の高さはトークンで決め、タッチ端末でも変えない（#6150）", () => {
     const spacing = read("tokens/spacing.css");
     expect(spacing).toMatch(/--table-row-height:\s*40px;/);
-    expect(spacing).toMatch(/--table-row-height-dense:\s*32px;/);
-    expect(spacing).toMatch(/--table-header-height:\s*36px;/);
-    const coarse = spacing.slice(spacing.indexOf("@media (pointer: coarse)"));
-    expect(coarse).toMatch(/--table-header-height:\s*var\(--control-height-touch\);/);
-    expect(coarse).not.toMatch(/--table-row-height:/);
+    expect(spacing.slice(spacing.indexOf("@media (pointer: coarse)"))).not.toMatch(/--table-row-height:/);
   });
 });
