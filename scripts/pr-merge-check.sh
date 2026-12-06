@@ -13,7 +13,8 @@
 #   ci-pending            4  --no-wait で、CI がまだ終わっていない（または run がまだ無い）
 #   needs-impact-label    5  影響度の label（impact:low / impact:medium / impact:high）がちょうど 1 つ付いていない
 #   needs-ai-review       6  影響度が MEDIUM 以上なのに、PR 本文の「## AI レビュー」に記録が無い
-#   needs-human-approval  7  影響度が HIGH で CI は通ったが、利用者の承認の label（human-approved）が無い
+#   needs-human-approval  7  影響度が HIGH で CI は通ったが、利用者の承認の label（human-approved）が無い、
+#                            または label を付けた後に commit が足されている
 #   needs-decision-check  8  決定を確かめるテスト（決定の guards）を変えたのに本文がその決定の id に触れていない、
 #                            または決定のファイルを変えたのに impact:high が無い
 #   (エラー)              2  使い方の誤り・PR が OPEN でない・待ちの時間切れ
@@ -189,7 +190,8 @@ if [ -n "${decisions}" ]; then
            { g = 0 }')"
     [ -n "${guards}" ] || continue
     hit="$(comm -12 <(sort -u <<<"${guards}") <(sort -u <<<"${touched}") | sed '/^$/d')"
-    if [ -n "${hit}" ] && ! grep -qw -- "${id}" <<<"${body}"; then
+    # 語の境界は byte で見る（UTF-8 の locale では「D-7を保つ」の「を」が語の字になり、id を書いていても当たらない）。
+    if [ -n "${hit}" ] && ! LC_ALL=C grep -qw -- "${id}" <<<"${body}"; then
       log "決定 ${id} を確かめるテスト（${hit//$'\n'/ }）を変えています。本文の「関連する決定」に ${id} と、保つか変えるかを書いてください"
       missing+="${id} "
     fi
@@ -202,10 +204,21 @@ fi
 
 # ready: CI と main との重なりの判定が済んだ後の最後の段。HIGH は利用者の承認の label を確かめる。
 ready() {
-  if [ "${impact}" = "high" ] && ! grep -qxF "human-approved" <<<"${labels}"; then
-    log "影響度 high: CI は通りました。利用者の明示の承認の後に label human-approved を付けてください"
-    echo "needs-human-approval"
-    exit 7
+  if [ "${impact}" = "high" ]; then
+    if ! grep -qxF "human-approved" <<<"${labels}"; then
+      log "影響度 high: CI は通りました。利用者の明示の承認の後に label human-approved を付けてください"
+      echo "needs-human-approval"
+      exit 7
+    fi
+    # 承認の label を付けた後に commit が足されていたら、承認は古い（時刻は ISO 8601 の UTC なので文字列で比べる）。
+    approved_at="$(gh api "repos/{owner}/{repo}/issues/${pr}/events" --paginate \
+      -q '.[] | select(.event == "labeled" and .label.name == "human-approved") | .created_at' | tail -1)"
+    head_at="$(gh pr view "${pr}" --json commits -q '.commits[-1].committedDate')"
+    if [ -z "${approved_at}" ] || [[ "${head_at}" > "${approved_at}" ]]; then
+      log "影響度 high: 承認（${approved_at:-時刻が不明}）の後に commit（${head_at}）が足されています。label human-approved を外し、変えた点を利用者へ伝えて承認を取り直してください"
+      echo "needs-human-approval"
+      exit 7
+    fi
   fi
   echo "ready-to-merge"
   exit 0
@@ -253,6 +266,8 @@ if [ "${conclusion}" != "success" ] || [ "${ci_ok}" != "SUCCESS " ]; then
   exit 1
 fi
 
+# CI を待つ間に main が進んでいることがあるので、重なりの判定の前に取り直す。
+git -C "${repo_dir}" fetch -q origin main
 ci_base="$(git -C "${repo_dir}" rev-list -1 --first-parent --before="${created_at}" origin/main)"
 # rename は削除と追加に分け、旧名と新名の両方で比べる。
 changed="$(git -C "${repo_dir}" diff --no-renames --name-only "${ci_base}..origin/main")"

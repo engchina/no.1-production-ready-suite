@@ -8,8 +8,8 @@
 
 - **`main` へ直接 commit / push しない。** Issue を先に作り（label `product:rag` / `product:nl2sql` / `product:agent` / `platform`。複数ならすべて）、作業ブランチ `codex/<issue-number>-<short-topic>`（使えなければ Issue 番号と作業内容が分かる名前）で変更し、PR を出す。`platform/` と製品にまたがる変更は 1 つの PR でよい。
 - **検証と PR 本文の更新が済み、PR の最新 commit の `CI OK` が成功したら、ユーザーの確認を求めず `gh pr merge <PR> --merge`（merge commit）で merge する。** PR の作成や CI の成功の報告だけで終わらない。
-- **PR に影響度の label（`impact:low` / `impact:medium` / `impact:high`）を 1 つ付ける（#6139）。** MEDIUM 以上は merge の前に AI のレビューを受けて PR 本文の `AI レビュー` に結果を書く。**HIGH は draft で作り、利用者が承認と明示してから label `human-approved` を付けて merge する**（利用者がいなければ draft のまま置いて報告する）。基準と手順は [change-control.md](./change-control.md)。
-- **知見を同じ PR に足す。** レビューの指摘を直し終えたら、[knowledge.md](./knowledge.md)「知見の蓄積」の手順で足し、PR 本文の `知見` に足した entry か「該当なし」を書く。作業の前に読んだ entry の `helpful` / `harmful` もその PR で変える。
+- **PR に影響度の label（`impact:low` / `impact:medium` / `impact:high`）を 1 つ付ける（#6139）。** MEDIUM 以上は merge の前に AI のレビューを受けて PR 本文の `AI レビュー` に結果を書く。**HIGH は draft で作り、利用者が承認と明示してから `gh pr ready <PR>` と label `human-approved` の付与を行って merge する**（利用者がいなければ draft のまま置いて報告する。承認の後に commit を足したら label を外し、承認を取り直す）。基準と手順は [change-control.md](./change-control.md)。
+- **知見を同じ PR に足す。** レビューの指摘を直し終えたら、[knowledge.md](./knowledge.md)「知見の蓄積」の手順で足し、PR 本文の `知見` に足した entry か「該当なし」を書く。**作業を始める前に、触る領域の entry を読む。** 読んだ entry が役に立った・害になったときは、同じ節に `helpful: <id>` / `harmful: <id>` の行で書く（entry のファイルの数字は PR では変えない）。
 - **CI はエージェント自身が待ち、merge の可否は `scripts/pr-merge-check.sh <PR>` で判定する**（「pass したら声をかけて」と止まらない。待つ間は別の独立した作業をしてよい。実行環境の PR / CI の監視機能を使ってもよい）。スクリプトは影響度の label・AI のレビューの記録・関係する決定を確かめ（`needs-impact-label`（5）/ `needs-ai-review`（6）/ `needs-decision-check`（8））、最新 commit の CI の run を待って `CI OK` を確かめ、`ready-to-merge`（終了 0）/ `needs-update-branch`（3）/ `ci-failed`（1）/ `needs-human-approval`（7。HIGH で利用者の承認の label が無い）を出す。merge はしない（`--update` で `gh pr update-branch` も行う、`--no-wait` は待たない）。`gh pr checks --watch --required` は使わない（CI の開始直後は `CI OK` がまだ無く、待たずに終わる）。
 - **main の取り込みは必要なときだけ（#339・#1581。ruleset は up-to-date を求めない）。** PR の最新の CI の開始後に main で変わったファイルが、PR が変えたファイルと同じか、全体に効くファイル（直下・`platform/` の `package.json`・`package-lock.json`・`uv.lock`・`pyproject.toml`、製品の下のそれらは PR が同じディレクトリを触るときだけ（#1634）、`.github/workflows/`・`.github/actions/`、`playwright` / `vite` / `vitest` の config・`tsconfig*.json`、e2e の fixture、`platform/scripts/e2e_impact.py` など。一覧は `scripts/pr-merge-check.sh` の `GLOBAL_PATTERNS`）のときだけ、main を取り込んで（`gh pr update-branch <PR>` か `git merge origin/main`）CI をやり直す。重ならない変更はそのまま merge してよく、merge の後の main の push の CI（失敗すれば `ci-failure` の Issue）で確かめる。続けて merge するときは、前の merge の後にもう一度判定する。
 - CI の失敗・merge conflict は直して再検証してから merge する。ruleset を迂回した強制 merge はしない。解消できなければ原因と未完了の操作を明示する。
@@ -42,7 +42,7 @@
   - 不具合の疑いがある箇所、原因の仮説、未確認事項とその切り分け方、責務境界に沿った最小の修正範囲、影響する経路と必要な回帰テストを整理し、対応する Issue の本文またはコメントへ追記する。既存の根拠や要件を失わず、推測だけの結論を確定した原因として書かない。
   - 既存テストのカバー範囲と不足を確認し、必要に応じて合成入力・決定論スタブで既存処理を確かめる。実行した command・結果と、静的確認・実サービス検証・未実施の範囲を区別して記録する。
   - **利用者が「調査のみ」「コード変更なし」を指定した場合は、製品コード・設定・データを変更しない。** 調査用の一時ファイルは既定の `./tmp/<作業の名前>/` に置く。修正案は Issue に残し、調査の依頼だけで実装・配備へ進まない。
-- 規模の大きい機能の Issue は、仕様（spec）の形で書いてよい: 必須の 4 項目（`問題` / `症状` / `原因` / `修正方針`）の後に `ユーザーストーリー` / `実装の決定` / `テストの決定` と、テンプレートの任意の見出しの `完了条件` を足す。
+- 規模の大きい機能の Issue は、仕様（spec）の形で書いてよい: 必須の項目（`問題` / `症状` / `原因` / `修正方針` と `影響度` / `関連する決定` / `スコープ外` / `完了条件`）に、`ユーザーストーリー` / `実装の決定` / `テストの決定` を足す。
 - **PR title** は `<type>(<scope>): <日本語の要約> (#<issue-number>)`（`scope` は `rag` / `nl2sql` / `agent` / `platform`。複数・全体なら省略可）。本文は `関連 Issue`（`Closes #N` / `Refs #N`）/ `背景 / 原因` / `影響度と影響する経路` / `関連する決定` / `変更内容` / `検証結果` / `AI レビュー` / `知見` / `既知の制約・残課題`。
 - `検証結果` は実行した command と結果を正確に書き、失敗・skip・未実行を隠さない。ローカルで実行しなかった全件の検査は CI の job の結果を引用してよい。`platform/` の変更は影響を受ける製品の結果、UI の変更は Playwright の結果、OCI / Oracle / LLM はスタブと実サービスの確認を分けて書く（詳細はテンプレート）。
 - PR 作成後の追加修正・検証結果の変化は、本文を最終状態へ更新してから merge する。

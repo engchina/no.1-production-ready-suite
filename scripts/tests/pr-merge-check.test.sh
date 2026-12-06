@@ -63,6 +63,8 @@ case "$1 $2" in
   "pr view")
     if [[ "$*" == *statusCheckRollup* ]]; then
       printf '%s\n' "${FAKE_CI_OK}"
+    elif [[ "$*" == *"--json commits"* ]]; then
+      echo "${FAKE_HEAD_AT}"
     elif [[ "$*" == *"--json labels"* ]]; then
       # FAKE_LABELS は空白区切りの label の列。
       [ -z "${FAKE_LABELS}" ] || printf '%s\n' ${FAKE_LABELS}
@@ -75,12 +77,18 @@ case "$1 $2" in
       echo "${FAKE_PR_INFO}"
     fi
     ;;
+  # 承認の label を付けた時刻（FAKE_APPROVED_AT。空なら履歴に無い）。
+  "api repos/{owner}/{repo}/issues/1/events") [ -z "${FAKE_APPROVED_AT}" ] || echo "${FAKE_APPROVED_AT}" ;;
   "run list")
     # FAKE_RUNS は「;」区切りの応答の列。呼ばれるたびに次へ進み、最後の応答を繰り返す。
     n="$(cat "${FAKE_LOG}.runs" 2>/dev/null || echo 0)"
     IFS=';' read -r -a runs <<<"${FAKE_RUNS}"
     i=$((n < ${#runs[@]} ? n : ${#runs[@]} - 1))
     echo $((n + 1)) >"${FAKE_LOG}.runs"
+    # CI を待つ間に起きること（main が進む、など）。最初の問い合わせのときに 1 回だけ実行する。
+    if [ "${n}" = 0 ] && [ -n "${FAKE_DURING_WAIT:-}" ]; then
+      bash -c "${FAKE_DURING_WAIT}" >/dev/null 2>&1
+    fi
     [ "${#runs[@]}" -gt 0 ] && [ -n "${runs[$i]}" ] && echo "${runs[$i]}"
     exit 0
     ;;
@@ -131,6 +139,8 @@ export FAKE_FILES=""
 # 既定は LOW（label だけを確かめ、AI のレビューと利用者の承認は要らない）。
 export FAKE_LABELS="impact:low"
 export FAKE_BODY=""
+export FAKE_APPROVED_AT="2026-10-01T03:00:00Z"
+export FAKE_HEAD_AT="2026-10-01T00:30:00Z"
 
 # --- 重ならない main の変更は ready-to-merge のまま（#1581）。
 set_main nl2sql/x.py docs/note.md
@@ -279,6 +289,11 @@ FAKE_LABELS="impact:high" FAKE_BODY="${reviewed}" FAKE_RUNS="11 2026-10-01T04:00
 FAKE_LABELS="impact:high human-approved" FAKE_BODY="${reviewed}" \
   run_case "HIGH で利用者の承認がある" ready-to-merge 0 1
 FAKE_LABELS="impact:high human-approved" run_case "HIGH で承認があっても AI のレビューが要る" needs-ai-review 6 1
+FAKE_LABELS="impact:high human-approved" FAKE_BODY="${reviewed}" FAKE_HEAD_AT="2026-10-01T03:00:01Z" \
+  run_case "HIGH で承認の後に commit が足された" needs-human-approval 7 1
+expect_log "承認の後の commit" "承認（2026-10-01T03:00:00Z）の後に commit（2026-10-01T03:00:01Z）"
+FAKE_LABELS="impact:high human-approved" FAKE_BODY="${reviewed}" FAKE_APPROVED_AT="" \
+  run_case "HIGH で承認の label の履歴が無い" needs-human-approval 7 1
 set_main rag/a.py
 set_pr rag/a.py
 FAKE_LABELS="impact:high" FAKE_BODY="${reviewed}" \
@@ -291,6 +306,7 @@ expect_log "決定を確かめるテスト" "決定 D-7 を確かめるテスト
 FAKE_BODY=$'## 関連する決定\n\nD-70 を保つ' run_case "別の決定の id では足りない" needs-decision-check 8 1
 FAKE_BODY=$'## 関連する決定\n\nD-7 を保つ（テストの名前だけを変えた）' \
   run_case "決定を確かめるテストを変えて本文が触れる" ready-to-merge 0 1
+LC_ALL=C.UTF-8 FAKE_BODY="決定D-7を保つ" run_case "id の前後が空白でない日本語でも触れたと読む" ready-to-merge 0 1
 set_pr rag/docs/decisions/D-7-sample.md
 FAKE_BODY="D-7 を変える" run_case "決定のファイルを LOW で変える" needs-decision-check 8 1
 expect_log "決定のファイル" "決定 D-7（rag/docs/decisions/D-7-sample.md）を変える PR は impact:high"
@@ -298,6 +314,19 @@ FAKE_LABELS="impact:high human-approved" FAKE_BODY="${reviewed}"$'\n\nD-7 を変
   run_case "決定のファイルを HIGH と承認で変える" ready-to-merge 0 1
 set_pr rag/docs/decisions/D-9-new.md
 run_case "新しい決定を足すだけなら LOW でよい" ready-to-merge 0 1
+
+# --- CI を待つ間に main が PR と同じファイルを変えたら、待った後の main で重なりを判定する。
+set_main nl2sql/x.py
+set_pr rag/a.py
+wait_base="$(author rev-parse HEAD)"
+author checkout -q --detach "${base}"
+commit 2026-10-01T02:00:00Z rag/a.py
+later_main="$(author rev-parse HEAD)"
+author push -q -f origin "${later_main}:refs/heads/later-main"
+FAKE_PR_INFO="OPEN codex/1-x ${wait_base}" \
+  FAKE_DURING_WAIT="git -C '${work}/author' push -q -f origin ${later_main}:main" \
+  FAKE_RUNS=";11 2026-10-01T01:00:00Z completed success" \
+  run_case "CI を待つ間に main が同じファイルを変えた" needs-update-branch 3 1
 
 FAKE_PR_INFO="MERGED codex/1-x abc123" run_case "OPEN でない PR" not-open 2 1
 run_case "PR 番号が無い" "" 2

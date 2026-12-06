@@ -68,7 +68,8 @@ LOW / MEDIUM / HIGH。MEDIUM 以上は、確かめた経路（同じ関数・部
 ## 知見
 
 <!-- 足した entry（docs/knowledge/playbook/ACE-<PR 番号>-<連番>.md）か、追記した文書と節。無ければ「該当なし」。
-     作業の前に読んだ entry の helpful / harmful を変えたときは、その id も書く（docs/agents/knowledge.md）。 -->
+     作業の前に読んだ entry が役に立った・害になったときは `helpful: <id>` / `harmful: <id>` の行で書く
+     （entry のファイルの数字は変えない。docs/agents/knowledge.md）。 -->
 
 ## 自己確認
 
