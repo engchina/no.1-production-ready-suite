@@ -537,8 +537,11 @@ const b = <span className={\`hover:rounded-t \${tone}\`} />;
 const c = <b className="text-sm font-bold" />;
 const d = <b className="md:font-extrabold" />;
 const e = <span className="rounded-sm rounded-t-md rounded-full rounded-none rounded-control font-semibold font-medium" />;
+const f = <span className="data-[state=open]:rounded [&>td]:rounded-l" />;
+const g = <b className="font-[700]" />;
+const h = <span className="rounded-[inherit] group-hover:rounded-md rounded-l-none font-mono font-[450]" />;
 `);
-    expect(linesWith(messages, BARE_ROUNDED_BOLD)).toEqual([2, 3, 4, 5]);
+    expect(linesWith(messages, BARE_ROUNDED_BOLD)).toEqual([2, 3, 4, 5, 7, 8]);
   });
 });
 

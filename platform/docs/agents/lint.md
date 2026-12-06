@@ -37,3 +37,4 @@ export default [
 - ルールを変えるときは、NL2SQL（oxlint）と RAG / Agent（ESLint）の `src` で違反件数を確かめて PR の `検証結果` に書く。違反が残るなら、同じ PR で製品を直すか、製品ごとの追従 Issue を作ってから merge する。
 - `packages/ui` にも当てはまる規則（部品の実装でも守る値の規則）は `design-system/ui-tokens` に、部品を使う側の規則は `design-system/restricted-syntax` に足す。ESLint の製品（RAG / Agent）は両方を `no-restricted-syntax` に並べる。
 - 製品固有のルールは各製品の設定に足してよいが、同じルール名（`design-system/restricted-syntax` / `no-restricted-syntax`）は上書きしない（adherence のセレクタが消える）。
+- class の規則は文字列リテラルを見るので、class ではない文（英語の文の中の `rounded` など）も検出する。class 以外の文字列に当たったら、文を言い換えるか、その行だけ `oxlint-disable-next-line` / `eslint-disable-next-line` に理由を添える（規則を外さない）。

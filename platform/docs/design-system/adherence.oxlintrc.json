@@ -216,7 +216,7 @@
             "message": "text-lg を使わない（型のスケールの外。tokens.css の --text-lg は仕様外）。本文・ラベルは text-sm、セクションの見出しは text-base、ページの見出しは text-2xl（PageHeader が持つ）を使う（docs/design-system/README.md §3、#5522）。"
           },
           {
-            "selector": ":matches(Literal[value=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*!?(?:rounded(?:-[trblse]{1,2})?|font-(?:bold|extrabold|black))(?![\\w-])/], TemplateElement[value.raw=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*!?(?:rounded(?:-[trblse]{1,2})?|font-(?:bold|extrabold|black))(?![\\w-])/])",
+            "selector": ":matches(Literal[value=/(?:^|\\s)(?:\\S+:)*!?(?:rounded(?:-[trblse]{1,2})?|font-(?:bold|extrabold|black|\\[[7-9]00\\]))(?![\\w-])/], TemplateElement[value.raw=/(?:^|\\s)(?:\\S+:)*!?(?:rounded(?:-[trblse]{1,2})?|font-(?:bold|extrabold|black|\\[[7-9]00\\]))(?![\\w-])/])",
             "message": "接尾辞なしの rounded と font-bold（太さ 700 以上）を使わない。角丸は rounded-sm / -md / -lg / -xl（radius.css の整数の px のトークン。接尾辞なしは Tailwind の固定値 0.25rem でトークンを通らない）、太さは font-normal / font-medium / font-semibold の 3 段を使う（docs/design-system/README.md §3、#6164）。"
           }
         ],
