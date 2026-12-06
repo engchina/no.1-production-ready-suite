@@ -11,7 +11,9 @@ from openai.lib._parsing._responses import type_to_text_format_param
 
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import AnswerContext, _grounded_prompt
+from rag_engine.generation.citation_unit_ids import SentUnitCatalog
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
+from rag_engine.models.llm import ExternalDataItem, GroundedDraft
 
 QUESTION = "項目Aの設定を確認する手順を教えてください。"
 
@@ -198,5 +200,26 @@ def _steps(prompt: str) -> dict[int, str]:
 
 def _rendered(spans: list[dict[str, Any]], **knowledge: Any) -> dict[int, str]:
     runtime = RuntimeKnowledgeContext(original_question=QUESTION, expanded_question=QUESTION, path=Path("/nonexistent"), **knowledge)
-    prompt = _grounded_prompt(QUESTION, spans, AnswerContext(records=[], text=""), [], None, None, runtime)
+    prompt = _grounded_prompt(QUESTION, spans, AnswerContext(records=[], text=""), [], None, runtime)
     return _steps(prompt)
+
+
+def test_reading_rules_name_only_fields_the_response_schema_has() -> None:
+    """根拠の読み方は、応答 schema に無い項目へ書くよう指示しない（#6160）。
+
+    モデルが返せるのは応答 schema の項目だけ。草稿（保存の形）と確認の項目にだけある名前を読み方に書くと、
+    書けない欄へ書く指示になる。
+    """
+    wire = set(grounded.final_answer_model(QUESTION, guided=False, unit_catalog=SentUnitCatalog(())).model_fields)
+    draft_only = (set(GroundedDraft.model_fields) | set(ExternalDataItem.model_fields)) - wire
+    assert {"external_data_items", "who_can_answer"} <= draft_only
+
+    def identifiers(text: str) -> set[str]:
+        return set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
+
+    # 実際の入力（表を含む根拠）の読み方の Step と、読み方のすべての行。
+    table = span("| 項目 | 既定値 |\n| --- | --- |\n| A | 30 |")
+    reading_step = _rendered([table])[3]
+    assert "- 表の値: " in reading_step
+    for text in (reading_step, grounded.EVIDENCE_READING_PROMPT):
+        assert not identifiers(text) & draft_only, sorted(identifiers(text) & draft_only)
