@@ -83,7 +83,6 @@ TIER 3   components/components.css  hover / focus / disabled の状態のみ。T
 
 | トークン | 値 | 用途 | 旧 |
 |---|---|---|---|
-| `--text-display` | 24px / 700 / 32 | KPI 数値、空状態の見出し | （無し） |
 | `--text-page-title` | 24px / 600 / 32 | ページタイトル（#6145。旧 20px / 700 / 28） | 17.5px |
 | `--text-section-title` | 16px / 600 / 24 | **セクション見出し（実質新設）** | 14px / 700・未使用 |
 | `--text-card-title` | 14px / 600 / 20 | カード見出し | 12.25px |
@@ -91,6 +90,8 @@ TIER 3   components/components.css  hover / focus / disabled の状態のみ。T
 | `--text-label` | 14px / 500 / 20 | ラベル・ボタン | 12.25px |
 | `--text-meta` | 12px / 400 / 16 | 表・メタ・バッジ・パンくず | **10.5px** |
 | `--text-code` | 13px / 400 / 1.6 | SQL・ID・ログ | 13px |
+
+太さは 400 / 500 / 600 の 3 段です。700 以上（`font-bold`）は使いません（#6164。見出しの段より重い太さを混ぜない。lint が検出します）。
 
 **階層が実質2段から4段になりました。** 旧構成はページ副題（12.25px）とカード見出し（12.25px）が同サイズで、「ページ > セクション > カード > 行」の4階層を表現できていませんでした。
 

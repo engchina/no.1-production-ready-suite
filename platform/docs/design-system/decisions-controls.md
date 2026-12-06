@@ -424,6 +424,7 @@ import { Search } from "lucide-react";
 - 3 つとも同じ値にします。以前は Button が 6px、入力欄・SelectField が `rounded-md`（0.375rem = 5.25px）で、隣に並べると角の形が違いました。高さ（`--button-height-*` / `--field-height`）と同じく px にし、ルートの文字サイズで変わらないようにします。
 - 入力欄の中に置くボタン（クリア・`SecretField` の表示の切り替え）は、内側の角を `rounded-l-none`、外側の角を入力欄と同じ（枠線の内側なら 1px 小さく）にします。
 - カード・バナー（`--radius-lg`）、ダイアログ（`--radius-xl`）、バッジ・チップ（`--radius-pill`）は操作部品ではないので別の値のままです。
+- **角丸のトークンはすべて整数の px**（#6164）: `rounded-sm` 4px・`rounded-md` 6px（`--radius-control` と同じ）・`rounded-lg` 8px・`rounded-xl` 12px。14px ルートの rem（3.5 / 5.25 / 7 / 10.5px）は縁がにじみ、操作部品と隣の面（`rounded-md` のパネル・チップ）の角がそろわなかった。接尾辞なしの `rounded`（Tailwind の固定値 0.25rem）はトークンを通らないので使わず、`rounded-sm` を使う（lint が検出します）。
 - `cn()`（tailwind-merge）に `rounded-control` を角丸として登録しているので、呼び出し側の `rounded-none` / `rounded-full` などで上書きできます。
 
 ### `RadioOptionGroup`（新規）— ★ 名前と説明を持つラジオの群は 1 つの実装（#5340）

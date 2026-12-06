@@ -9,6 +9,12 @@ html {
   font-size: 14px;
 }
 
+/* 太さは 400 / 500 / 600 の 3 段（#6164）。ブラウザと Tailwind の既定（b, strong は bolder = 700）を 600 にそろえる。 */
+b,
+strong {
+  font-weight: var(--font-weight-semibold);
+}
+
 body {
   margin: 0;
   background: var(--color-canvas);

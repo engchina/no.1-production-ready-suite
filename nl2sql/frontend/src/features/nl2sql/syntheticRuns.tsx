@@ -165,7 +165,7 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
         data-testid="synthetic-run-targets"
       >
         <ul className="grid min-w-0 content-start gap-2">
-          {run.targets.map((target) => <li key={target.table_name} className="grid min-w-0 gap-1 rounded border border-border bg-surface p-3 text-sm [overflow-wrap:anywhere]">
+          {run.targets.map((target) => <li key={target.table_name} className="grid min-w-0 gap-1 rounded-sm border border-border bg-surface p-3 text-sm [overflow-wrap:anywhere]">
             <DbObjectName value={target.table_name} size="sm" />
             <span>{t(run.preview ? "syntheticPreview.count" : "syntheticRun.count", { requested: target.requested_rows, loaded: target.loaded_rows ?? t("syntheticRun.unverified") })}</span>
             <span>{t("syntheticRun.targetStatus", { status: targetStatusLabel(run.status === "unknown" && target.status === "pending" ? "unknown" : target.status) })}</span>

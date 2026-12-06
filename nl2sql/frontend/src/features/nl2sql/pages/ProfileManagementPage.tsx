@@ -644,7 +644,7 @@ function SelectAiConfigFields({
               type="checkbox"
               checked={Boolean(form.selectAiConfig[key])}
               onChange={(event) => updateSelectAiConfig(setForm, { [key]: event.currentTarget.checked })}
-              className="h-4 w-4 rounded border-border text-accent-fg"
+              className="h-4 w-4 rounded-sm border-border text-accent-fg"
             />
             <span>{t(labelKey)}</span>
           </label>
@@ -764,7 +764,7 @@ function SchemaGroupedSelectionPanel({
     return {
       key: owner,
       label: (
-        <span className="rounded border border-border bg-surface px-2 py-0.5 font-mono text-xs font-semibold text-fg">
+        <span className="rounded-sm border border-border bg-surface px-2 py-0.5 font-mono text-xs font-semibold text-fg">
           {ownerLabel}
         </span>
       ),
@@ -1212,7 +1212,7 @@ function ProfileEditor({
               type="checkbox"
               checked={rebuildAgentAssets}
               onChange={(event) => onRebuildAgentAssetsChange(event.currentTarget.checked)}
-              className="h-4 w-4 rounded border-border text-accent-fg"
+              className="h-4 w-4 rounded-sm border-border text-accent-fg"
             />
             <span>{t("profiles.oracle.assets.refreshAgent")}</span>
           </label>

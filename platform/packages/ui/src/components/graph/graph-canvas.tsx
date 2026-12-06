@@ -464,7 +464,7 @@ export function GraphNodeCard({
         {secondary ? <span className="block truncate text-xs leading-4 opacity-70" title={secondary}>{secondary}</span> : null}
         {stats.length ? (
           <span className="mt-0.5 flex min-w-0 flex-wrap gap-1 text-xs leading-3">
-            {stats.map((stat) => <span key={stat} className="rounded border border-current/15 px-1 py-0.5 opacity-75">{stat}</span>)}
+            {stats.map((stat) => <span key={stat} className="rounded-sm border border-current/15 px-1 py-0.5 opacity-75">{stat}</span>)}
           </span>
         ) : null}
       </span>

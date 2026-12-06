@@ -295,7 +295,7 @@ function GlobalMaterialPanel({
   onExport: () => void;
 }) {
   return (
-    <section className="grid min-w-0 content-start gap-3 rounded-md border border-border bg-surface-sunken p-3">
+    <section className="grid min-w-0 content-start gap-3">
       <DbObjectPanelHeader
         headingId={headingId}
         title={title}

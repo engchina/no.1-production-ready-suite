@@ -26,7 +26,7 @@ function OptionCheckbox({
           checked={checked}
           disabled={disabled}
           onChange={(event) => onChange(event.currentTarget.checked)}
-          className="h-4 w-4 shrink-0 rounded border-border text-accent-fg disabled:cursor-not-allowed disabled:opacity-60"
+          className="h-4 w-4 shrink-0 rounded-sm border-border text-accent-fg disabled:cursor-not-allowed disabled:opacity-60"
         />
       </span>
       <span className="flex min-w-0 items-start gap-2">
