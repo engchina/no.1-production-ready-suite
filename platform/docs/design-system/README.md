@@ -60,7 +60,7 @@ TIER 1   tokens/palette.css         原色。--neutral-0…1000 / --blue-* / --g
                                     ★ コンポーネントから参照禁止。ランプ上の位置だけが意味を持つ
 TIER 2   tokens/colors.css          --color-surface / --color-fg-muted / --color-border-control …
                                     ★ アプリとコンポーネントが参照してよいのはここだけ
-TIER 2.5 [data-surface="inverted"]  常に暗い面（サイドバー）
+TIER 2.5 [data-surface="inverted"]  常に暗い面（ツールチップ。サイドバーはテーマの面。#6145）
          [data-surface="code"]      常に暗い面（SQL / ログ）
          [data-surface-tint="accent|info|success|warning|danger|neutral"]
                                     淡い色の面の上の文字だけを深くする（DataTable の選択行・StatusBadge・Banner など）
@@ -95,9 +95,9 @@ TIER 3   components/components.css  hover / focus / disabled の状態のみ。T
 ### 面スコープ（最重要の再利用ポイント）
 
 ```jsx
-<aside data-surface="inverted">
+<div data-surface="inverted">
   <Button variant="secondary">最新情報を取得</Button>   {/* 追加コード0行で暗い面用の見た目になる */}
-</aside>
+</div>
 ```
 
 スコープは `color-scheme: dark` ごと差し替えるため、**明示的に上書きしていないトークンも自動的にダーク値になります**。これが `#ffffff` 直書きを全廃できた理由です。
@@ -119,7 +119,7 @@ TIER 3   components/components.css  hover / focus / disabled の状態のみ。T
 | トークン | 値 | 用途 | 旧 |
 |---|---|---|---|
 | `--text-display` | 24px / 700 / 32 | KPI 数値、空状態の見出し | （無し） |
-| `--text-page-title` | 20px / 700 / 28 | ページタイトル | 17.5px |
+| `--text-page-title` | 24px / 600 / 32 | ページタイトル（#6145。旧 20px / 700 / 28） | 17.5px |
 | `--text-section-title` | 16px / 600 / 24 | **セクション見出し（実質新設）** | 14px / 700・未使用 |
 | `--text-card-title` | 14px / 600 / 20 | カード見出し | 12.25px |
 | `--text-body` | 14px / 400 / 20 | 本文 | 12.25px |
@@ -192,7 +192,7 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 
 - `max-width: var(--content-max-width)` = **1440px** で中央寄せ
   `<main>` が無制限に伸びると10列の表が2400px に広がり、目が行を追えません（視線移動限界は約1000〜1200px）
-- `Section` の見出しは 16px / 600（ページタイトル 20px とカード見出し 14px の間の段）
+- `Section` の見出しは 16px / 600（ページタイトル 24px とカード見出し 14px の間の段）
 - 説明は長い識別子も段の幅で折り返し、対象の操作を押し出さない。狭い画面では操作を説明の下へ置き、操作名や説明を省略したりページの横溢れを隠したりして解決しない（#4530）。
 - 読み取り専用の長い本文を高い閲覧領域に収める場合は `INFORMATION_CARD_LIST_SCROLL_CLASS` と `INFORMATION_TABLE_FOCUS_CLASS` を使う。見出しを外に残し、Tabで到達できる名前付き領域にする。短い本文は上限高まで引き伸ばさない（#4530）。
 
@@ -865,7 +865,7 @@ import { SearchField } from "@production-ready/ui";
 - **`.pr-skip-link`（本文へスキップ）と `<main id="pr-main" tabIndex={-1}>` を出力。** サイドバーが20項目を超えるため、キーボード利用者が毎ページ全 nav を Tab 通過していました
 - **セクションの既定の開閉（#1563）**: 保存済みの開閉（ui-store の `collapsedSections`）が無いセクションは `NavSection.defaultCollapsed` に従う（既定は展開）。3 製品は業務の入口の「AI 活用」（`nav.section.use`）だけを展開し、ほかのセクションに `defaultCollapsed: true` を付ける（製品は nav config で指定するだけ）。今のページを含むセクションは閉じていても開き、利用者が開閉した状態は保存して既定より優先する
 - **md 未満（767px 以下）はナビをドロワーにする（#367。2026-09-28 に案 A に決定。案 B「アイコン列を維持」・案 C「下部タブバー」は採らない）。** 3 製品の nav config と `Sidebar` の props は変えず、`AppShell` がモードを切り替えます
-  - サイドバーを隠し、画面の上端に反転面（サイドバーと同じ `data-surface="inverted"`）のバーを置く。左端に「メニュー」ボタン（lucide `Menu`、`aria-expanded` / `aria-controls`、44px）、その右に製品名（`Sidebar` の `title`）。バーは本文のスクロールの外にあり、どこまでスクロールしてもメニューに届く
+  - サイドバーを隠し、画面の上端に、サイドバーと同じテーマの面（`bg-surface`。#6145）のバーを置く。左端に「メニュー」ボタン（lucide `Menu`、`aria-expanded` / `aria-controls`、44px）、その右に製品名（`Sidebar` の `title`）。バーは本文のスクロールの外にあり、どこまでスクロールしてもメニューに届く
   - 開くと左からドロワー（`role="dialog"` + `aria-modal`、幅 `--sidebar-width`、画面幅 − 3.5rem まで）と scrim（`--scrim`）。ドロワーの中の `Sidebar` は折りたたみの選好（`collapsed`）に関係なく展開して描き、折りたたみボタンの代わりに「メニューを閉じる」（`X`）を出す
   - 閉じ方は「閉じるボタン・Escape・scrim のタップ・ナビの選択（今のページのリンクを含む）・画面の移動」。閉じたら「メニュー」ボタンへフォーカスを戻す。画面を移ったときは、製品の画面遷移のフォーカス（本文 `#pr-main` へ移す）がそのあとに働く
   - 未保存の変更の離脱の確認（`useUnsavedChangesGuard` はリンクの click を capture で止める）でキャンセルしたときは、ドロワーを開いたままにする（別の項目を選び直せる。確認ダイアログはドロワーの上に出る）
@@ -1110,7 +1110,7 @@ md 未満の上端の通知がナビゲーションのバーより高い場合�
 
 | トークン | light | dark | 用途 |
 |---|---|---|---|
-| `--color-canvas` | `#f7f8fa` | `#101318` | ページ / シェルの地 |
+| `--color-canvas` | `#ffffff` | `#101318` | ページ / シェルの地（ライトは面と同じ白の 1 枚。#6145） |
 | `--color-surface` | `#ffffff` | `#181c23` | カード・パネル |
 | `--color-surface-raised` | `#ffffff` | `#20252e` | popover, dropdown, toast |
 | `--color-surface-overlay` | `#ffffff` | `#272d38` | dialog, command palette |
@@ -1545,6 +1545,7 @@ QA に事前共有してください。**190点あります。**
 | 241 | **`SideSheet` とナビのドロワーは、フォーカスを持つ要素が `disabled`・`inert`・非表示になってフォーカスが外へ落ちたときも、フォーカスをパネルへ戻す**（#6078。`useKeepFocusInPanel`） | シートの見出しの「前へ / 次へ」で端の項目に着くと、押したボタンが `disabled` になり、フォーカスが `body` へ落ちて Escape で閉じられなかった（Agent の「評価」のケースの詳細など。#6066 が直したのは、要素が消える場合だけ） → フォーカスはシートへ戻り、Escape で閉じ、次の Tab は先頭の操作へ移る。見た目は変わらない |
 | 242 | **図を縮めた総覧の表示で、まとめた関係の件数のラベル（「関係 n 件」）は、点・名称・ほかの件数のラベルに重なるものを出さない**（#6081。`arrangeOverviewLabels`・`keepClearLabels`） | 件数のラベルは総覧でも全部を画面上の大きさのまま出していたので、線が集まる所で 10 個以上が重なって読めず、ノードの点も隠していた（NL2SQL の「接地パス」。30 個のラベルで重なりが 70〜186 組） → 重なるラベルは出さず、空いている所のラベルだけを出す。選んだ線・フォーカスした線・ポインタを載せた線のラベルは出し、選んだ線のラベルが場所を取る。NL2SQL の図は、選んだ線を React Flow へ伝える（`selected`。ノードと同じ）。総覧の外の見た目は変わらない |
 | 243 | **通知の表示中のページの末尾の余白を、覆う操作があるときだけ空ける**（#6108。`<Toaster/>` の `useToastBottomReserve`） | 211 の通知の表示中は常に通知の領域の高さ + 1rem → スクロールしきったときに通知の範囲に入る操作（ボタン・リンク・入力欄など）があるときだけ、その操作が通知の上に出る高さ。覆う操作が無い画面（データベース設定の保存など、末尾の操作が左にある画面）は 1.5rem のまま | 通知が何も覆わない画面の末尾に大きな空白を出さず、#5354 の表の行メニュー・末尾の操作を覆わない約束は保つ（§4「Toaster」） |
+| 244 | **面を 1 枚にする: ライトの地が白になり、カードの影が無くなり、サイドバーが明るい地になる**（#6145） | ライトの `--color-canvas` は `#f7f8fa` → **`#ffffff`**（ダークは `#101318` のまま）。`--shadow-card` は `--shadow-sm` → **影なし**（枠線は残す。一覧・通知・ダイアログの影は変えない）。サイドバーと md 未満の上端のバーは常時暗い面（`data-surface="inverted"`・`--color-sidebar`）→ **テーマの面（`bg-surface`）と右の細い線**。ナビの行は 38.5px（`h-11`）・アイコン 20px → **`--nav-item-height` 32px（タッチ端末 44px）・アイコン 16px**、行の間は 3.5px → 1.75px、行の文字は `--color-fg`・アイコンとグループ名は `--color-fg-muted`。現在地は濃い塗り（`bg-accent-emphasis`）と白い文字 → **淡い面（`bg-accent-subtle`）・`--color-accent-fg-strong`・太さ 500**、左のバーは `--color-accent-emphasis`（位置でも示す）。ページの題は 20px / 28px・700 → **24px / 32px・600**。タブの無い `PageHeader` の下線は常時 → **本文をスクロールして内容が下に入ったときだけ**（`.pr-page-header-edge`。スクロールに連動する animation に対応しないブラウザでは常に出す）。タブのある見出しの下線は変えない | 内容（表・フォーム）を 4 つの面（紺のサイドバー・白い見出しの帯・灰色の地・影つきのカード）で包んでいて、内容より面の境目が目に入った。面を 1 枚にして構造を余白と細い線で示し、影は浮くものだけ、濃い塗りは主操作のボタンだけに使う。ツールチップの反転面・操作部品の高さ・入力欄の枠の濃さ（WCAG 1.4.11）・ダークの面の明度の段は変えない |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 

@@ -729,12 +729,11 @@ test("ローカル DEBUG はログインせず SYSTEM_ADMIN として入り、�
       const style = getComputedStyle(element);
       return { backgroundColor: style.backgroundColor, color: style.color };
     });
-  // 共有 Sidebar は常時暗いスラブ(data-surface="inverted" → color-scheme: dark)なので、
-  // globals.css の warning トークンはダーク値に解決される(旧実装はライトの琥珀色を直書きしていた)。
-  // --color-warning-subtle = light-dark(amber-200, amber-900 #3a2e13)
-  // --color-warning-fg     = light-dark(amber-700, amber-300 #f4c95d)
+  // 共有 Sidebar はテーマの面に載る(常時暗い面にしない。#6145)ので、warning トークンはライトの値に解決される。
+  // --color-warning-subtle = light-dark(amber-200 #fef3c7, amber-900)
+  // --color-warning-fg     = light-dark(amber-700 #b45309, amber-300)
   // (packages/ui/src/styles/tokens/colors.css, palette.css)
-  expect(debugColors).toEqual({ backgroundColor: "rgb(58, 46, 19)", color: "rgb(244, 201, 93)" });
+  expect(debugColors).toEqual({ backgroundColor: "rgb(254, 243, 199)", color: "rgb(180, 83, 9)" });
   await expect(sidebar.getByRole("button", { name: "パスワード変更" })).toHaveCount(0);
   await expect(sidebar.getByRole("button", { name: "ログアウト" })).toHaveCount(0);
   const viewport = await page.evaluate(() => ({

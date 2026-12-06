@@ -159,7 +159,7 @@ export function PageBody({ wide = false, children, style }) {
 /**
  * 見出し付きのひとまとまり。カードを複数含む領域や、カードに入れるほどでもない
  * 領域に使います。見出しは --text-section-title（16px / 600）で、
- * ページタイトル 20px とカード見出し 14px の間の段を埋めます。
+ * ページタイトル 24px とカード見出し 14px の間の段を埋めます。
  */
 export function Section({ title, description, actions, children, style }) {
   return (
@@ -798,7 +798,6 @@ export function Sidebar({ product, sections = [], currentPath, collapsed = false
   return (
     <aside
       aria-label="サイドナビゲーション"
-      data-surface="inverted"
       data-state={collapsed ? "collapsed" : "expanded"}
       style={{ display: "flex", flexDirection: "column", flexShrink: 0, height: "100%", width: collapsed ? "var(--sidebar-width-collapsed)" : "var(--sidebar-width)", overflow: "hidden", background: "var(--color-surface)", color: "var(--color-fg-muted)", fontFamily: "var(--font-sans)", transition: "width var(--duration-enter) var(--ease-out)" }}
     >
@@ -919,7 +918,7 @@ export function AppShell({ sidebar, children, style }) {
 ```tsx
 <div data-nav-mode="drawer" className="flex h-screen flex-col">          {/* md 未満だけ縦並び */}
   <a className="pr-skip-link" href="#pr-main" inert={open}>本文へスキップ</a>
-  <div data-surface="inverted" data-testid="nav-drawer-bar">              {/* 本文のスクロールの外。landmark にしない */}
+  <div data-testid="nav-drawer-bar">              {/* 本文のスクロールの外。landmark にしない */}
     <Button variant="ghost" iconOnly touchTarget icon={Menu}
       aria-label="メニュー" aria-expanded={open} aria-controls={drawerId} />
     {/* 製品名（Sidebar の title を context で受け取る） */}

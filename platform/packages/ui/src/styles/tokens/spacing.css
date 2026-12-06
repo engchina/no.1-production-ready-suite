@@ -26,9 +26,9 @@
   --sidebar-width: 18rem;            /* 252px。日本語のナビ項目名（8〜10 文字）を省略せずに収める */
   --sidebar-width-collapsed: 4rem;   /* 56px */
   --sidebar-header-height: 3.5rem;   /* h-14 */
-  --nav-item-height: 2.75rem;        /* h-11 */
+  --nav-item-height: 32px;           /* ナビの行。操作部品と同じくルート非依存の px（#6145）。タッチ端末は下で 44px */
   --command-button-height: 2.25rem;
-  --tab-height: 2.75rem;             /* ページタブ。ナビ行と同じ高さに揃える */  /* h-9 */
+  --tab-height: 2.75rem;             /* ページタブ */  /* h-9 */
   --tab-fade-width: 2rem;            /* タブが横にスクロールするときの端のフェードの幅（#364） */
 
   /* 操作部品の高さ（ルート非依存の px。#613）。入力欄・選択欄・ボタンで同じ 3 段を使い、同じ行は同じ段にする。
@@ -76,8 +76,8 @@
   /* アイコン寸法。13/15/16/18/22/24 の 6 値混在を 4 段に統合。
      Lucide は 2px ストロークなので偶数 px 以外はサブピクセルでボケます。 */
   --icon-sm: 14px;    /* 密なセル・パンくず */
-  --icon-md: 16px;    /* ボタン・トースト・インライン */
-  --icon-lg: 20px;    /* ナビ行・カード見出し */
+  --icon-md: 16px;    /* ボタン・トースト・インライン・ナビ行 */
+  --icon-lg: 20px;    /* カード見出し */
   --icon-state: 24px; /* 空/エラー状態の大アイコン */
 
   /* 本文の最大計測幅。--main が無制限に伸びると 10.5px の表は読めません。 */
@@ -95,5 +95,6 @@
     --control-height-md: var(--control-height-touch);
     --control-height-lg: var(--control-height-touch);
     --control-height-inline: var(--control-height-touch);
+    --nav-item-height: var(--control-height-touch);
   }
 }

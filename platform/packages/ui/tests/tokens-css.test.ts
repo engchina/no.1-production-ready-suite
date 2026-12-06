@@ -21,6 +21,24 @@ describe("tokens CSS", () => {
     expect(formGrid).toContain('[data-form-grid-width="form"]\n      > [data-form-grid-lone]');
   });
 
+  it("面は 1 枚: ライトの地は白・カードに影なし・サイドバーはテーマの面で、ナビの行は 32px（タッチ端末 44px）（#6145）", () => {
+    expect(colors).toMatch(/--color-canvas:\s*light-dark\(var\(--neutral-0\),\s*var\(--neutral-950\)\);/);
+    // none にしない（Tailwind の shadow-[…] は ring の影と並べて書くので、none だと宣言ごと無効になる）。
+    expect(read("tokens/elevation.css")).toMatch(/--shadow-card:\s*0 0 0 0 transparent;/);
+    const spacing = read("tokens/spacing.css");
+    expect(spacing).toMatch(/--nav-item-height:\s*32px;/);
+    expect(spacing).toMatch(/@media \(pointer: coarse\) \{[^}]*\{[^}]*--nav-item-height:\s*var\(--control-height-touch\);/);
+    const component = (name: string) => readFileSync(new URL(`../src/components/app-shell/${name}`, import.meta.url), "utf8");
+    // 常時暗い面はツールチップだけ（サイドバーの吹き出しを含む）。サイドバーと狭い画面の上端のバーには付けない。
+    expect(component("Sidebar.tsx").match(/data-surface="inverted"/g)).toHaveLength(1);
+    expect(component("Sidebar.tsx")).toMatch(/role="tooltip"[\s\S]{0,80}data-surface="inverted"/);
+    expect(component("AppShell.tsx")).not.toContain('data-surface="inverted"');
+    // タブの無い見出しの下線は、スクロールに連動する animation に対応するブラウザでだけ隠す。
+    expect(read("tokens/base.css")).toMatch(
+      /@supports \(animation-timeline: scroll\(\)\) \{\s*\.pr-page-header-edge \{\s*border-bottom-color: transparent;/
+    );
+  });
+
   it("旧トークン名の互換層（compat.css / 旧名ユーティリティ）を持たない", () => {
     const entry = read("tokens.css");
     expect(entry).not.toMatch(/compat\.css/);

@@ -322,8 +322,9 @@ export function PageHeader({
       data-page-header=""
       className={cn(
         // 貼り付くのは lg 以上だけ。狭い画面では文字の折り返しでヘッダーが高くなり、貼り付くと本文の表示領域を常に削るため。
-        "flex flex-col border-b border-border bg-surface lg:sticky lg:top-0 lg:z-[var(--z-sticky)]",
-        tabs ? "gap-4 pt-5" : "py-5",
+        "flex flex-col bg-surface lg:sticky lg:top-0 lg:z-[var(--z-sticky)]",
+        // タブの下線はタブの基準の線なので常に出す。タブが無いときの線は、内容が下に入ったときだけ（base.css。#6145）。
+        tabs ? "gap-4 border-b border-border pt-6" : "pr-page-header-edge pb-3 pt-6",
         className
       )}
     >
@@ -357,7 +358,7 @@ export function PageHeader({
           ) : null}
           {breadcrumbs ? <div className="mb-1.5">{breadcrumbs}</div> : null}
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="min-w-0 text-xl font-bold text-fg [overflow-wrap:anywhere]">{title}</h1>
+            <h1 className="min-w-0 text-2xl font-semibold text-fg [overflow-wrap:anywhere]">{title}</h1>
             {status}
           </div>
           {subtitle ? <p className="mt-1 text-sm text-fg-muted [overflow-wrap:anywhere]">{subtitle}</p> : null}
