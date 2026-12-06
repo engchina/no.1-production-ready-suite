@@ -1,30 +1,37 @@
 ---
 title: "NL2SQL データ準備 全機能テスト仕様・テストデータ"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-09-30
+updated: 2026-12-07
 ---
 
 # NL2SQL データ準備 全機能テスト仕様・テストデータ
 
-この文書は、画面左ナビの **データ準備** セクションにある全機能を手動/E2E/API で検証するための Markdown 版テスト仕様です。テストデータ本体は [docs/test-data/nl2sql-data-preparation/README.md](./test-data/nl2sql-data-preparation/README.md) を起点に配置しています。
+この文書は、画面左ナビの **データ準備** セクションの機能を手動/E2E/API で検証するための Markdown 版テスト仕様です。テストデータ本体は [docs/test-data/nl2sql-data-preparation/README.md](./test-data/nl2sql-data-preparation/README.md) を起点に配置しています。
 
 ## 対象機能
 
+並びと名前は `frontend/src/components/layout/nav-config.ts` の `nav.section.prepare` と `frontend/src/lib/i18n.ts` の文言。API の path は `/api/nl2sql` の下。
+
 | メニュー | 主な検証範囲 | 主要 API |
 |---|---|---|
-| 管理 SQL を実行 | SELECT/WITH、確認済み DML/DDL/PLSQL、SQL ファイル読込、確認語、部分成功 | `POST /api/nl2sql/db-admin/execute` |
-| テーブルの管理 | 一覧/検索/絞込/並び替え、詳細、DDL 後追い取得、正確件数、作成、表形式取込、列 Excel 出力、削除 | `GET /api/nl2sql/db-admin/objects`, `GET /tables/{name}`, `POST /db-admin/statements`, `POST /db-admin/import-tabular`, `POST /db-admin/drop-table` |
-| ビューの管理 | 一覧/詳細/作成/削除、JOIN/WHERE 抽出、列 Excel 出力 | `GET /views/{name}`, `POST /db-admin/extract-join-where`, `POST /db-admin/drop-view` |
-| データの管理 | テーブル/ビュー表示、WHERE/limit、Excel 出力、既存表 CSV 取込、合成データ生成 | `POST /db-admin/preview-data`, `POST /db-admin/upload-csv`, `POST /synthetic-data/generate` |
+| DB 管理チャット | **このテスト仕様の対象外**。仕様は [db-admin-chat.md](./db-admin-chat.md)、確かめるテストは `backend/tests/test_nl2sql_db_admin_chat*.py`・`test_db_admin_chat_corrections.py` と `frontend/tests/e2e/db-admin-chat.spec.ts` | `POST /db-admin-chat/generate`, `POST /db-admin-chat/execute`, `GET /db-admin-chat/conversations` |
+| 管理 SQL を実行 | SELECT/WITH、確認済み DML/DDL/PLSQL、SQL ファイル読込、確認語、部分成功 | `POST /db-admin/execute` |
+| テーブルの管理 | 一覧/検索/絞込/並び替え、詳細、DDL 後追い取得、正確件数、作成、表形式取込、列 Excel 出力、削除 | `GET /db-admin/objects`, `GET /db-admin/tables/{table_name}`, `POST /db-admin/statements`, `POST /db-admin/import-tabular`, `POST /db-admin/drop-table` |
+| ビューの管理 | 一覧/詳細/作成/削除、JOIN/WHERE 抽出、列 Excel 出力 | `GET /db-admin/views/{view_name}`, `POST /db-admin/extract-join-where`, `POST /db-admin/drop-view` |
+| データの管理 | テーブル/ビュー表示、WHERE/limit、Excel 出力、既存表 CSV 取込、合成データの生成・確認・適用・破棄 | `POST /db-admin/preview-data`, `POST /db-admin/upload-csv`, `POST /synthetic-data/runs`, `GET /synthetic-data/runs/{run_id}`, `POST /synthetic-data/runs/{run_id}/apply` |
 | コメント管理 | 対象選択、構造/サンプル取得、COMMENT SQL 生成、実行、policy block | `POST /metadata-samples`, `POST /comments/generate-sql`, `POST /db-admin/statements` |
 | アノテーション管理 | 対象選択、構造/サンプル取得、ANNOTATIONS SQL 生成、実行、policy block | `POST /annotations/generate-sql`, `POST /db-admin/statements` |
 | ドメイン管理 | 対象選択、構造/サンプル/既存ドメイン取得、作成・更新・再作成・削除の SQL 生成、実行、policy block | `POST /domains/inventory`, `POST /domains/generate-sql`, `POST /db-admin/statements` |
 | 用語・同義語 | Excel 取込/出力、プレビュー、ページング、エラー表示 | `GET /legacy-learning-material`, `POST /legacy-learning-material/terms/import`, `GET /legacy-learning-material/terms/export.xlsx` |
 | 共通ルール | Excel 取込/出力、プレビュー、ページング、エラー表示 | `POST /legacy-learning-material/rules/import`, `GET /legacy-learning-material/rules/export.xlsx` |
-| 検証用サンプルデータ | sample package 状態、tables/views/data/all 取込、削除、確認語 | `GET /sample-data`, `POST /sample-data/import`, `POST /sample-data/delete` |
+| サンプルデータ管理 | サンプルの種類（人事・売上・問い合わせ）ごとの状態、tables/views/data/all 取込、削除、確認語 | `GET /sample-data`, `POST /sample-data/import`, `POST /sample-data/delete` |
+
+DB 管理チャットを対象外にする理由: 会話・生成・文ごとの実行・確認語・止める文の仕様が [db-admin-chat.md](./db-admin-chat.md) にあり、専用の自動テストがある。この文書の fixture は DB 管理チャットの API の応答を持たないので、同じ確認を 2 か所に書かない。
+
+**確かめた範囲（2026-12-07、#6157）**: 対象機能の表のメニューの名前と API の path、合成データ（DP-DATA-008・009）、サンプルデータ管理の節の名前は、今のコード（`nav-config.ts`・`app/security/permissions.py` の `ROUTE_PERMISSIONS`・[synthetic-data-generation.md](./synthetic-data-generation.md)・[sample-data.md](./sample-data.md)）と突き合わせた。そのほかの個々のテスト項目の手順・期待結果（ボタンの名前・部品の名前・応答の値）は、作成の時点（2026-08〜09）のままで、今の画面とは突き合わせていない。手順の文言が画面と違うときは、画面と各機能の仕様を正とする。
 
 ## 前提条件
 
@@ -119,8 +126,8 @@ updated: 2026-09-30
 | DP-DATA-005 | `import/td_nl2sql_orders_delta.csv` / `.xlsx` | 表形式取込: table=`TD_NL2SQL_ORDERS`, mode=`insert`, confirmation=`TD_NL2SQL_ORDERS` | 2 行 inserted、件数が 10 になる |
 | DP-DATA-006 | `import/td_nl2sql_orders_delta_extra_column.csv` | CSV 取込 | `unmatched_csv_columns` に `MEMO_FOR_TEST` が出る |
 | DP-DATA-007 | `import/td_nl2sql_orders_bad_type.csv` | CSV 取込 | 数値/日付不正の row error が表示される |
-| DP-DATA-008 | 合成データ | Business profile を選択し table を 1 つ選ぶ。confirmation は table 名 | operation が submitted/executed になり status/results を取得できる |
-| DP-DATA-009 | 合成データ複数 table | 2 tables 選択。confirmation=`ADMIN_EXECUTE` | 複数 table では `ADMIN_EXECUTE` が期待確認語になる |
+| DP-DATA-008 | 合成データ | 業務プロファイルを選択し table を 1 つ選ぶ。確認語は table 名を入力して「生成開始」 | `POST /synthetic-data/runs` が 202 で生成の記録（run）を返し、「生成状況」が受付済み → 生成中 → 完了に進む。完了の後、確認用データ（今回生成した行だけ）が表示され、確認語と確認ダイアログで適用、または破棄できる。対象の表へは適用するまで書き込まない（[synthetic-data-generation.md](./synthetic-data-generation.md)）。Select AI の Credential が無いと受付の前に 409 |
+| DP-DATA-009 | 合成データ複数 table | 2 tables 選択。confirmation=`ADMIN_EXECUTE` | 受付・適用とも、複数 table では `ADMIN_EXECUTE` が期待確認語になる |
 
 ## コメント管理
 
@@ -178,7 +185,9 @@ DP-DOM-001〜009 の実 DB 版は `backend/tests/test_domain_management_oracle_l
 | DP-RULE-003 | export | Excel 出力 | `rules.xlsx` を download |
 | DP-RULE-004 | `learning/terms.xlsx` を誤投入 | 共通ルール画面へ取込 | RULE 不足のエラーまたは 0 件 warning |
 
-## 検証用サンプルデータ
+## サンプルデータ管理
+
+サンプルの種類は人事（`dataset=hr`。既定）で確かめる。売上（`sales`）・問い合わせ（`inquiries`）の対象と、同名のオブジェクトの扱いは [sample-data.md](./sample-data.md)。
 
 | ID | データ | 手順 | 期待結果 |
 |---|---|---|---|
@@ -191,4 +200,4 @@ DP-DOM-001〜009 の実 DB 版は `backend/tests/test_domain_management_oracle_l
 
 ## 後片付け
 
-テスト終了後は [00_cleanup.sql](./test-data/nl2sql-data-preparation/sql/00_cleanup.sql) を実行し、必要に応じて「検証用サンプルデータ」の削除も行います。cleanup 後に schema refresh を実行し、`TD_NL2SQL_%` / `V_TD_NL2SQL_%` が一覧に残っていないことを確認します。
+テスト終了後は [00_cleanup.sql](./test-data/nl2sql-data-preparation/sql/00_cleanup.sql) を実行し、必要に応じて「サンプルデータ管理」の削除も行います。cleanup 後に schema refresh を実行し、`TD_NL2SQL_%` / `V_TD_NL2SQL_%` が一覧に残っていないことを確認します。

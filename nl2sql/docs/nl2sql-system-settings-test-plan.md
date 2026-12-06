@@ -1,28 +1,42 @@
 ---
 title: "NL2SQL システム設定 全機能テスト仕様・テストデータ"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-11-27
+updated: 2026-12-07
 ---
 
 # NL2SQL システム設定 全機能テスト仕様・テストデータ
 
 ## 1. 目的
 
-本書は `Production Ready NL2SQL` のサイドナビ **システム設定** 配下にある全機能を対象に、Markdown 版のテスト仕様、確認観点、テストデータ、アップロード用テストファイルをまとめたものです。
+本書は `Production Ready NL2SQL` のサイドナビ **システム設定**（3 製品共通の 5 画面）と **運用設定** のシステムテーブルを対象に、Markdown 版のテスト仕様、確認観点、テストデータ、アップロード用テストファイルをまとめたものです。
 
-対象メニュー:
+対象メニュー（並びと名前は `frontend/src/components/layout/nav-config.ts` と i18n の文言。サイドナビのセクションは `nav.section.settings`・`nav.section.operations`）:
 
-| メニュー | 画面 URL | 主な対象 |
-| --- | --- | --- |
-| OCI 認証 | `/settings/oci` | OCI config 読込、秘密鍵アップロード、認証保存、接続確認、Object Storage namespace 取得 |
-| アップロード保存先 | `/settings/upload-storage` | local / OCI Object Storage 保存先切替、保存、入力検証 |
-| モデル | `/settings/model` | OCI Enterprise AI / OCI Generative AI 設定、モデル一覧、接続テスト、テンプレート検証 |
-| データベース | `/settings/database` | Oracle 接続設定、wallet upload / 自動取得、ADB start / stop、接続テスト |
-| システムテーブル | `/settings/system-tables` | NL2SQL system table 状態確認、初期化、再作成、実行権限制御 |
-| 外観と証明書 | `/settings/appearance` | light / dark / system theme 切替、localStorage 永続化 |
+| セクション | メニュー | 画面 URL | 主な対象 |
+| --- | --- | --- | --- |
+| システム設定 | OCI 認証 | `/settings/oci` | OCI config 読込、秘密鍵アップロード、認証保存、接続確認、Object Storage namespace 取得 |
+| システム設定 | アップロード保存先 | `/settings/upload-storage` | local / OCI Object Storage 保存先切替、保存、入力検証 |
+| システム設定 | モデル | `/settings/model` | OCI Enterprise AI / OCI Generative AI 設定、モデル一覧、接続テスト、テンプレート検証 |
+| システム設定 | データベース | `/settings/database` | Oracle 接続設定、wallet upload / 自動取得、ADB start / stop、接続テスト |
+| システム設定 | 外観と証明書 | `/settings/appearance` | light / dark / system theme 切替、localStorage 永続化 |
+| 運用設定 | システムテーブル | `/settings/system-tables` | NL2SQL system table 状態確認、初期化、再作成、実行権限制御 |
+
+このテスト仕様の対象外（サイドナビの別の項目。それぞれの自動テストが確かめる）:
+
+| セクション | メニュー | 画面 URL | 確かめるテスト |
+| --- | --- | --- | --- |
+| 運用設定 | 軌跡の記録 | `/settings/trace-recording` | `frontend/tests/e2e/trace-recording-settings.spec.ts`、`backend/tests/test_trace_body_api.py` |
+| 運用設定 | チャットの添付 | `/settings/chat-attachments` | `frontend/tests/e2e/sql-chat-attachments.spec.ts`、`backend/tests/test_chat_attachments.py` |
+| 運用設定 | 回答の注意書き | `/settings/answer-notice` | `backend/tests/test_answer_notice.py`（回答への表示は `frontend/tests/e2e/db-admin-chat.spec.ts`） |
+| 運用設定 | Select AI Credential | `/settings/select-ai-credential` | `frontend/tests/e2e/nl2sql-system-settings.spec.ts`（Credential の作成）、`backend/tests/test_nl2sql_select_ai_credential_ops.py` |
+| ユーザーとロール | API キー | `/settings/security/api-keys` | `frontend/tests/e2e/api-keys.spec.ts` |
+
+対象外にする理由: この 5 画面は「システム設定」のセクションの外にあり（軌跡の記録・チャットの添付・回答の注意書き・API キーは 3 製品で共有する部品）、この文書の fixture（`docs/test-data/nl2sql-system-settings/`）はその API の応答を持たない。fixture の directory は `.gitleaksignore` が path で指すので動かさず、足りない画面は自動テストに任せる。
+
+**確かめた範囲（2026-12-07、#6157）**: 対象メニューの表・画面 URL・権限の名前・各節の「対象 API」の path は、今のコード（`nav-config.ts`・`platform/packages/system-settings/src/paths.ts`・`app/security/permissions.py` の `ROUTE_PERMISSIONS`）と突き合わせた。4 章以降の個々のテスト項目の手順・期待結果（ボタンの名前・部品の名前）は、作成の時点のままで、今の画面とは突き合わせていない。手順の文言が画面と違うときは、画面を正とする。
 
 テストデータ配置先:
 
@@ -42,10 +56,10 @@ updated: 2026-11-27
 
 | ID | 観点 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
-| SYS-COM-001 | サイドナビ導線 | システム設定を展開し、6 メニューを順にクリックする | 各ページタイトル、パンくず、選択状態が正しく表示される | - |
+| SYS-COM-001 | サイドナビ導線 | 「システム設定」を展開して 5 メニューを、「運用設定」を展開してシステムテーブルを、順にクリックする | 各ページタイトル、パンくず、選択状態が正しく表示される | - |
 | SYS-COM-002 | ローディング | API 応答を遅延させる | スケルトンまたは読込状態が表示され、ボタンが多重実行されない | `mock-responses/*.json` |
 | SYS-COM-003 | API エラー | 各 GET API を 500 応答にする | エラー文言、再読込/再試行導線が表示される | `mock-responses/system-tables-failed.json` |
-| SYS-COM-004 | 権限制御 | 閲覧権限のみでアクセスする | 保存/実行系ボタンが非表示または disabled になり、状態は閲覧できる | - |
+| SYS-COM-004 | 権限制御 | 対象のメニュー権限（`menu.settings_oci`・`menu.settings_upload_storage`・`menu.settings_model`・`menu.settings_database`・`menu.settings_appearance`・`menu.settings_system_tables`）の無いロールでアクセスする | 権限の無いメニューはサイドナビに出ず、直接開くと権限なしの画面へ移る（閲覧だけの権限は無い。旧 action 権限の `settings.*.view` / `settings.*.manage` は同じ `menu.settings_*` へ正規化される） | - |
 | SYS-COM-005 | 秘密情報マスク | 設定取得後に画面と DevTools log を確認する | API key、DB password、wallet password、private key 本文が表示されない | `mock-responses/*.json` |
 | SYS-COM-006 | 入力保持 | 入力途中にバリデーションエラーを発生させる | 入力値が消えず、エラー箇所が特定できる | `api/*.json` |
 | SYS-COM-007 | キーボード操作 | Tab / Shift+Tab / Enter / Space で操作する | フォーカス順が自然で、主要ボタン・toggle がキーボードで操作できる | - |
@@ -169,7 +183,7 @@ updated: 2026-11-27
 | ST-006 | 再作成成功 | `RECREATE_NL2SQL_SYSTEM_TABLES` を入力して実行 | `recreate=true` payload、完了後 ready | `api/system-tables-recreate.request.json` |
 | ST-007 | 実行中 polling | running response を返す | 操作ボタン disabled、進行中メッセージ、再取得が継続する | `mock-responses/system-tables-running.json` |
 | ST-008 | 失敗履歴 | failed response を返す | last_error と再試行導線が表示される | `mock-responses/system-tables-failed.json` |
-| ST-009 | 実行権限なし | `settings.database.sql_execute` なしで開く | 状態は閲覧可、初期化/再作成は disabled または非表示 | `mock-responses/system-tables-ready.json` |
+| ST-009 | 権限なし | `menu.settings_system_tables` の無いロールで `/settings/system-tables` を開く | サイドナビに出ず、直接開くと権限なしの画面へ移る。状態の取得（GET）と初期化（POST）の API も 403（旧 action 権限 `settings.database.sql_execute` は `menu.admin_sql`・`menu.settings_system_tables` へ正規化される） | `mock-responses/system-tables-ready.json` |
 | ST-010 | DB 未接続 | GET が DB unavailable を返す | 画面全体が落ちず、DB 設定ページへの導線が表示される | `mock-responses/system-tables-failed.json` |
 
 ## 9. 外観と証明書
