@@ -53,7 +53,7 @@ TIER 3   packages/ui の部品         hover / focus / disabled の状態のみ�
 [data-theme="auto"]          { color-scheme: light dark; }
 ```
 
-**ブラウザ要件:** `light-dark()` は Chrome 123+ / Safari 17.5+ / Firefox 120+。**社内の対応ブラウザ下限がこれを下回る場合は §8-B のフォールバックを使ってください。**
+**ブラウザ要件:** `light-dark()` は Chrome 123+ / Safari 17.5+ / Firefox 120+。**社内の対応ブラウザ下限がこれを下回る場合は [README](./README.md) §8-B のフォールバックを使ってください。**
 
 ### 面スコープ（最重要の再利用ポイント）
 
