@@ -24,8 +24,7 @@ updated: 2026-12-06
 | [security-rbac-deepsec.md](./security-rbac-deepsec.md) | 認証・RBAC・データの見え方・MCP の権限・Deep Data Security の設定と識別子の引用の規則 | 権限・Data Grant・MCP の認可を変える前 |
 | [sql-chat.md](./sql-chat.md) | 「チャット」（SQL の生成と実行）の画面・ジョブ・処理の経過・結果の受け渡し・API・安全確認の設計 | チャットの生成・実行・履歴を変える前 |
 | [sql-structure-roundtrip.md](./sql-structure-roundtrip.md) | 「SQL から質問を生成」の 3 段階の生成、論理構造・質問からの SQL の再生成、段階ごとの再試行の設計 | SQL から質問を生成する機能を変える前 |
-| [synthetic-data-generation.md](./synthetic-data-generation.md) | 合成データ生成の受付・worker の実行・Oracle の記録との照合・状態の表示・配置の設計 | 合成データ生成の受付・worker を変える前 |
-| [synthetic-data-preview.md](./synthetic-data-preview.md) | 合成データを一時表に生成し、確認してから対象の表へ適用・破棄する動作と整合性の設計 | 合成データの確認・適用・破棄を変える前 |
+| [synthetic-data-generation.md](./synthetic-data-generation.md) | 合成データの生成・確認・適用の仕様（受付・worker の実行・Oracle の記録との照合・一時表での確認・適用と破棄・保持・配置） | 合成データの受付・worker・確認・適用・破棄を変える前 |
 
 ## 構成（構成・技術の選定・責務の境界）
 
