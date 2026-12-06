@@ -296,7 +296,7 @@ prop の妥当性（`Button` に存在しない prop を渡す等）は lint で
 
 - `platform/` を変更した PR では、統合 CI が3アプリすべての job を実行します。必須 check `CI OK` が通るまで merge しません
 - 見た目に関わる変更は、CI に加えて3アプリをローカルで起動して確認します（light / dark、1280px / 1920px）
-- 破壊的変更は、同じ PR で3アプリの利用箇所も直せます。大きな変更で段階移行したい場合だけ、`compat.css` のような
+- 破壊的変更は、同じ PR で3アプリの利用箇所も直せます。大きな変更で段階移行したい場合だけ、旧名 → 新名の
   エイリアス層を用意して `packages/ui` の変更とアプリの変更を別の PR に分けます
 - 将来アプリのリリースサイクルが分かれるなら、`file:` からバージョン付きのレジストリ配布に移す判断が必要です
 
@@ -306,10 +306,10 @@ prop の妥当性（`Button` に存在しない prop を渡す等）は lint で
 
 | 知りたいこと | 見る場所 |
 |---|---|
-| トークン名と値 | `README.md` §5 / §6、`reference/colors-*.html` |
+| トークン名と値 | 正本は `packages/ui/src/styles/tokens/*.css`。今の値とコントラスト比は `reference/colors-*.html`（正本を直接読む）、旧名との対応は `README.md` §5 / §6 |
 | 文字サイズ | `README.md` §3、`reference/type-scale.html` |
-| ボタンのアイコンと loading | `README.md` §4、`reference/buttons-tabs.html` |
-| タブとチップの使い分け | `reference/buttons-tabs.html` |
+| ボタンのアイコンと loading | `README.md` §4「`Button`」 |
+| タブとチップの使い分け | `README.md` §4「`Tabs` / `TabPanel`」 |
 | コンポーネントの実装 | `components-reference.md` |
 | 意図的な見た目の変更（QA 共有用） | `README.md` §7 |
 | 検収基準 | `README.md` §9 |
