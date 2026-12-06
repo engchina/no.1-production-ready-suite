@@ -8,10 +8,13 @@ from pathlib import Path
 from typing import Any
 
 from openai.lib._parsing._responses import type_to_text_format_param
+from pr_backend_core.response_schema import with_schema_field_guide
 
 from rag_engine.generation import grounded
 from rag_engine.generation.answering import AnswerContext, _grounded_prompt
+from rag_engine.generation.citation_unit_ids import SentUnitCatalog
 from rag_engine.knowledge.runtime_knowledge import RuntimeKnowledgeContext
+from rag_engine.models.llm import ExternalDataItem, GroundedDraft, GuideRequirementCoverage
 
 QUESTION = "項目Aの設定を確認する手順を教えてください。"
 
@@ -198,5 +201,53 @@ def _steps(prompt: str) -> dict[int, str]:
 
 def _rendered(spans: list[dict[str, Any]], **knowledge: Any) -> dict[int, str]:
     runtime = RuntimeKnowledgeContext(original_question=QUESTION, expanded_question=QUESTION, path=Path("/nonexistent"), **knowledge)
-    prompt = _grounded_prompt(QUESTION, spans, AnswerContext(records=[], text=""), [], None, None, runtime)
+    prompt = _grounded_prompt(QUESTION, spans, AnswerContext(records=[], text=""), [], None, runtime)
     return _steps(prompt)
+
+
+def _names_the_response_schema_lacks() -> set[str]:
+    """草稿（保存の形）・確認の項目・業務ガイドの要件にあって、応答 schema に無い項目の名前。
+
+    モデルが返せるのは応答 schema の項目だけ。これらの名前を指示の文に書くと、書けない欄へ書く指示になる。
+    """
+    wire = set(grounded.final_answer_model(QUESTION, guided=True, unit_catalog=SentUnitCatalog(())).model_fields)
+    draft_only = (set(GroundedDraft.model_fields) | set(ExternalDataItem.model_fields) | set(GuideRequirementCoverage.model_fields)) - wire
+    assert {"external_data_items", "who_can_answer", "reference_materials", "gap"} <= draft_only
+    return draft_only
+
+
+def _identifiers(text: str) -> set[str]:
+    return set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
+
+
+def test_reading_rules_name_only_fields_the_response_schema_has() -> None:
+    """根拠の読み方は、応答 schema に無い項目へ書くよう指示しない（#6160）。"""
+    draft_only = _names_the_response_schema_lacks()
+    # 実際の入力（表を含む根拠）の読み方の Step と、読み方のすべての行。
+    table = span("| 項目 | 既定値 |\n| --- | --- |\n| A | 30 |")
+    reading_step = _rendered([table])[3]
+    assert "- 表の値: " in reading_step
+    for text in (reading_step, grounded.EVIDENCE_READING_PROMPT):
+        assert not _identifiers(text) & draft_only, sorted(_identifiers(text) & draft_only)
+
+
+def test_guide_rules_name_only_fields_the_response_schema_has() -> None:
+    """業務ガイドの扱いは、応答 schema に無い項目へ書くよう指示しない（#6166）。"""
+    draft_only = _names_the_response_schema_lacks()
+    # 実際の入力（業務ガイドの要求範囲と分岐の補足がある）の読み方の Step と、業務ガイドの扱いのすべての行。
+    scope = ({"guide_id": "synthetic-guide", "step_id": "open", "title": "画面を開く", "required": True},)
+    reading_step = _rendered([span()], guide_task_scope=scope, guide_condition_notices=("合成の補足",))[3]
+    for key in grounded.reading_line_keys(grounded.GUIDE_RULES_PROMPT):
+        assert f"- {key}: " in reading_step, key
+    for text in (reading_step, grounded.GUIDE_RULES_PROMPT):
+        assert not _identifiers(text) & draft_only, sorted(_identifiers(text) & draft_only)
+
+
+def test_sent_instructions_name_only_fields_the_response_schema_has() -> None:
+    """実際に送る指示（system と、応答 schema の項目の説明の Step）は、応答 schema に無い項目の名前を書かない（#6166）。"""
+    draft_only = _names_the_response_schema_lacks()
+    model = grounded.final_answer_model(QUESTION, guided=True, unit_catalog=SentUnitCatalog(()))
+    system = grounded.generation_system_prompt(assume_unconfirmed=True, answer_instruction="合成の指示")
+    sent, _schema = with_schema_field_guide(system, type_to_text_format_param(model)["schema"])
+    assert "- `response_language`: " in sent and "- `answer_body`: " in sent
+    assert not _identifiers(sent) & draft_only, sorted(_identifiers(sent) & draft_only)

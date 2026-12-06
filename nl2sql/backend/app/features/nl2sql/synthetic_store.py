@@ -10,6 +10,12 @@ from typing import Any
 
 from .synthetic_models import TERMINAL, SyntheticRun
 
+# 利用者向けの一覧が返す終端の run の数。未終了（実行中・結果未確認）の run は、この数に数えずに
+# すべて返す（生成の記録は期間で消さない。終端の run が増えても、未終了の run を一覧から外さない。
+# #6156）。
+LIST_TERMINAL_LIMIT = 100
+_UNFINISHED_SQL = "('pending','running','verifying','unknown')"
+
 
 class SyntheticConflict(RuntimeError):
     pass
@@ -35,19 +41,30 @@ class SyntheticStore:
         active: bool = False,
         all_records: bool = False,
     ) -> list[SyntheticRun]:
+        limited = not (active or all_records)
         if self.connection:
             with self.connection() as conn, conn.cursor() as cur:
-                cur.execute(
-                    "SELECT PAYLOAD FROM NL2SQL_SYNTHETIC_RUNS WHERE CONTEXT_ID=:ctx "  # nosec B608
-                    "AND (:actor IS NULL OR ACTOR_ID=:actor) "
-                    "AND (:active=0 OR STATUS IN ('pending','running','verifying','unknown')) "
-                    "ORDER BY CREATED_AT DESC"
-                    + ("" if active or all_records else " FETCH FIRST 100 ROWS ONLY"),
-                    {"ctx": context, "actor": actor, "active": int(active)},
-                )
+                if limited:
+                    cur.execute(
+                        "SELECT PAYLOAD FROM (SELECT PAYLOAD, CREATED_AT, STATUS, "  # nosec B608
+                        "ROW_NUMBER() OVER ("
+                        f"PARTITION BY CASE WHEN STATUS IN {_UNFINISHED_SQL} THEN 0 ELSE 1 END "
+                        "ORDER BY CREATED_AT DESC) RN FROM NL2SQL_SYNTHETIC_RUNS "
+                        "WHERE CONTEXT_ID=:ctx AND (:actor IS NULL OR ACTOR_ID=:actor)) "
+                        f"WHERE STATUS IN {_UNFINISHED_SQL} OR RN<=:limit ORDER BY CREATED_AT DESC",
+                        {"ctx": context, "actor": actor, "limit": LIST_TERMINAL_LIMIT},
+                    )
+                else:
+                    cur.execute(
+                        "SELECT PAYLOAD FROM NL2SQL_SYNTHETIC_RUNS WHERE CONTEXT_ID=:ctx "  # nosec B608
+                        "AND (:actor IS NULL OR ACTOR_ID=:actor) "
+                        f"AND (:active=0 OR STATUS IN {_UNFINISHED_SQL}) "
+                        "ORDER BY CREATED_AT DESC",
+                        {"ctx": context, "actor": actor, "active": int(active)},
+                    )
                 return [self.decode(row[0]) for row in cur.fetchall()]
         with self._lock:
-            return sorted(
+            runs = sorted(
                 [
                     r.model_copy(deep=True)
                     for r in self._runs.values()
@@ -57,7 +74,11 @@ class SyntheticStore:
                 ],
                 key=lambda r: r.created_at,
                 reverse=True,
-            )[: None if active or all_records else 100]
+            )
+        if not limited:
+            return runs
+        terminal = [r.run_id for r in runs if r.status in TERMINAL][LIST_TERMINAL_LIMIT:]
+        return [r for r in runs if r.run_id not in terminal]
 
     def get(self, run_id: str) -> SyntheticRun | None:
         if self.connection:
