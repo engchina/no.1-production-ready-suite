@@ -104,7 +104,12 @@ export function ToolsPage() {
               selected ? (
                 <ToolCard tool={selected} />
               ) : (
-                <EmptyState title={t("common.empty.title")} hint={t("tool.selectHint")} />
+                // 詳細の箱（ToolCard）と同じ場所に出るので、同じ白い箱に入れる（#6248）。
+                <Card className="min-w-0">
+                  <CardContent className="pt-5">
+                    <EmptyState title={t("common.empty.title")} hint={t("tool.selectHint")} />
+                  </CardContent>
+                </Card>
               )
             }
           />

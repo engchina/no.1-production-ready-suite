@@ -205,6 +205,21 @@ test("検索・回答プロファイルの一覧を読めなかったときは�
   await expect(page.getByText(EMPTY_TEXT, { exact: true })).toBeVisible();
 });
 
+test("検索・回答プロファイルが 0 件のときは、会話の欄を出さず白い箱に案内を出す", async ({ page }) => {
+  await setup(page);
+  await page.route("**/api/search-answer-profiles**", (route) =>
+    route.fulfill({ json: envelope({ items: [], total: 0, limit: 50, offset: 0, has_next: false }) })
+  );
+  await page.goto("/chat");
+  const empty = page.getByText(/公開済みの検索・回答プロファイルがありません/);
+  await expect(empty).toBeVisible();
+  await expect(page.getByRole("button", { name: "検索・回答プロファイルを作成", exact: true })).toBeVisible();
+  // 会話の領域（入力欄）は出さない。
+  await expect(page.getByRole("textbox", { name: COMPOSER, exact: true })).toHaveCount(0);
+  // 灰色の地に直接置かず、白い箱（共有の Card。1 重）に入れる（3 製品のチャットで同じ形。#6248）。
+  await expect(page.locator("[data-card]").filter({ has: empty })).toHaveCount(1);
+});
+
 test("開いている会話の内容を読めなかったときは、失敗を出して送信しない", async ({ page }) => {
   await setup(page, { conversationFails: true });
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill(profilesPage));

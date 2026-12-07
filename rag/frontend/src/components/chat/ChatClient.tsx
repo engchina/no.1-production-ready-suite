@@ -15,6 +15,8 @@ import {
   PageHeader,
   Button,
   Banner,
+  Card,
+  CardContent,
   CombinedBanner,
   type CombinedBannerItem,
   processFailureBannerItem,
@@ -1818,7 +1820,13 @@ export function ChatClient() {
 
         {/* 検索・回答プロファイルの読み込み中も会話の領域を描き（寸法を予約し、読み込み後に現れて押し下げない）、
             空の状態の代わりに会話の形の Skeleton を出す（messaging.md §11.7、#1153）。 */}
-        {searchAnswerProfilesFailed || noSearchAnswerProfiles ? targetSelector : null}
+        {searchAnswerProfilesFailed ? targetSelector : null}
+        {/* 0 件の案内は会話の欄の外に単独で出る。灰色の地に直接置かず、白い箱に入れる（3 製品のチャットで同じ形。#6248）。 */}
+        {noSearchAnswerProfiles ? (
+          <Card>
+            <CardContent className="pt-5">{targetSelector}</CardContent>
+          </Card>
+        ) : null}
         {searchAnswerProfilesFailed || noSearchAnswerProfiles ? null : (
           // 骨格（履歴のパネル・シート、会話の領域の上端の行・会話の欄・入力欄の領域）は 3 製品共通の ChatLayout（#1161）。
           <ChatLayout

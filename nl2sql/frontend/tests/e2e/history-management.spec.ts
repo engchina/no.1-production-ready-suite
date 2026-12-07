@@ -849,6 +849,8 @@ test("ブロックした実行は概要に理由を出し、無い実行・見�
 
   await page.goto("/history?id=missing-run");
   await expect(page.getByTestId("history-detail-not-found")).toContainText("この実行は見つかりません");
+  // 灰色の地に直接置かず、白い箱（共有の Card）に入れる（#6248）。
+  await expect(page.getByTestId("history-detail-not-found")).toHaveAttribute("data-card", "");
   await page.getByTestId("history-detail-not-found").getByRole("button", { name: "一覧へ戻る" }).click();
   await expect(page).toHaveURL(/\/history$/);
   await expect(table(page).locator("[data-run-id]")).toHaveCount(3);

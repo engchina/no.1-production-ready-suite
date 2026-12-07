@@ -13,6 +13,8 @@ import {
   ChatReadOnlyNotice,
   Banner,
   Button,
+  Card,
+  CardContent,
   ChatAnswer,
   ChatComposerOption,
   AnswerNotice,
@@ -772,7 +774,13 @@ export function SqlChatPage() {
     // 見出しと本文の高さの渡し方は DB 管理チャットと共通の Nl2SqlChatPage（#2332）。
     <Nl2SqlChatPage title={t("nav.chat")} subtitle={t("chat.subtitle")}>
 
-      {noProfiles || profilesFailed ? targetSelector : null}
+      {profilesFailed ? targetSelector : null}
+      {/* 0 件の案内は会話の欄の外に単独で出る。灰色の地に直接置かず、白い箱に入れる（3 製品のチャットで同じ形。#6248）。 */}
+      {noProfiles ? (
+        <Card>
+          <CardContent className="pt-5">{targetSelector}</CardContent>
+        </Card>
+      ) : null}
       {noProfiles || profilesFailed ? null : (
         // 骨格（履歴のパネル・シート、会話の領域の上端の行・会話の欄・入力欄の領域）は 3 製品共通の ChatLayout（#1161）。
         // NL2SQL の文言は DB 管理チャットと共通の Nl2SqlChatLayout が付ける（#2264）。

@@ -143,6 +143,18 @@ test("業務 Agent の一覧を読めなかったときは、空の状態では�
   await expect(page.getByText("質問を入力して会話を始めます")).toBeVisible();
 });
 
+test("使える業務 Agent が 0 件のときは、会話の欄を出さず白い箱に案内を出す", async ({ page, mockApi }) => {
+  mockApi.state.agents.length = 0;
+  await page.goto("/chat");
+  const empty = page.getByText("使える業務 Agent がありません。", { exact: false });
+  await expect(empty).toBeVisible();
+  // 会話の欄（入力欄）と業務 Agent の選択欄は出さない。
+  await expect(page.getByRole("textbox", { name: "質問" })).toHaveCount(0);
+  await expect(page.locator("#chat-agent")).toHaveCount(0);
+  // 灰色の地に直接置かず、白い箱（共有の Card。1 重）に入れる（3 製品のチャットで同じ形。#6248）。
+  await expect(page.locator("[data-card]").filter({ has: empty })).toHaveCount(1);
+});
+
 test("会話の内容の読み込み中は会話の形の Skeleton と経過時間を出し、読めなかったときは送信しない", async ({
   page,
   mockApi,

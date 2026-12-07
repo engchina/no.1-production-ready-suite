@@ -291,6 +291,8 @@ test("存在しない承認と取得中・取得エラー・空のキューを�
   seedApproval(mockApi);
   await page.goto("/approvals?id=missing-approval");
   await expect(page.getByText("対象が見つかりません")).toBeVisible();
+  // 灰色の地に直接置かず、白い箱（共有の Card。1 重）に入れる（#6248）。
+  await expect(page.locator("[data-card]").filter({ hasText: "対象が見つかりません" })).toHaveCount(1);
   await expect(page.getByRole("region", { name: "承認の詳細" })).toHaveCount(0);
   let release!: () => void;
   let fail = true;

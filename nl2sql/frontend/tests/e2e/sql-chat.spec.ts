@@ -562,6 +562,12 @@ test("利用できるプロファイルがないと会話の欄を出さず送�
   await expect(
     page.getByText("利用できる業務プロファイルがありません", { exact: true }),
   ).toBeVisible();
+  // 灰色の地に直接置かず、白い箱（共有の Card。1 重）に入れる（#6248）。
+  await expect(
+    page
+      .locator("[data-card]")
+      .filter({ hasText: "利用できる業務プロファイルがありません" }),
+  ).toHaveCount(1);
   await expect(page.locator("#sql-chat-profile")).toHaveCount(0);
   await expect(page.getByTestId("sql-chat-panel")).toHaveCount(0);
   await expect(

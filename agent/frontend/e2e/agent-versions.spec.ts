@@ -39,6 +39,10 @@ for (const viewport of [
     await expect(page.getByText("未公開", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("この業務 Agent はまだ公開していません。", { exact: false })).toBeVisible();
     await expect(page.getByText("まだ公開していません。", { exact: true })).toBeVisible();
+    // 版が 0 件の案内は、灰色の地に直接置かず白い箱（共有の Card。1 重）に入れる（#6248）。
+    await expect(
+      page.locator("[data-card]").filter({ has: page.getByText("まだ公開していません。", { exact: true }) })
+    ).toHaveCount(1);
 
     // 公開（対象への操作は概要の ObjectActionBar。確認してから公開する）。
     const actions = page.getByTestId("agent-object-actions");

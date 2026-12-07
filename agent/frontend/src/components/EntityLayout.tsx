@@ -3,6 +3,8 @@ import { ArrowLeft } from "lucide-react";
 
 import {
   Button,
+  Card,
+  CardContent,
   EmptyState,
   FixedSplitPane,
 } from "@production-ready/ui";
@@ -15,18 +17,25 @@ export const AGENT_SPLIT_STORAGE_PREFIX = "production-ready-agent.fixedSplitPane
 /** 一覧 + 詳細（共有 ListDetailLayout）の一覧の幅と開閉を保存する localStorage key の前置き（#2283）。 */
 export const AGENT_LIST_DETAIL_STORAGE_PREFIX = "production-ready-agent.listDetail";
 
-/** URL の `?id=` が一覧に無いときの説明。黙って別の対象に置き換えず、一覧へ戻る導線を出す。 */
+/**
+ * URL の `?id=` が一覧に無いときの説明。黙って別の対象に置き換えず、一覧へ戻る導線を出す。
+ * どの画面でも本文（`PageBody`）の直下に単独で出るので、灰色の地に直接置かず白い箱に入れる（#6248）。
+ */
 export function MissingEditorTarget({ id, onBack }: { id: string; onBack: () => void }) {
   return (
-    <EmptyState
-      title={t("editor.notFoundTitle")}
-      hint={t("editor.notFoundHint", { id })}
-      action={
-        <Button variant="secondary" icon={ArrowLeft} onClick={onBack}>
-          {t("common.backToList")}
-        </Button>
-      }
-    />
+    <Card>
+      <CardContent className="pt-5">
+        <EmptyState
+          title={t("editor.notFoundTitle")}
+          hint={t("editor.notFoundHint", { id })}
+          action={
+            <Button variant="secondary" icon={ArrowLeft} onClick={onBack}>
+              {t("common.backToList")}
+            </Button>
+          }
+        />
+      </CardContent>
+    </Card>
   );
 }
 
