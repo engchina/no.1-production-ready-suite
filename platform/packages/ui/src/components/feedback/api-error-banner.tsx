@@ -70,9 +70,12 @@ export interface ApiErrorBannerProps {
   error: unknown;
   /** 要約に使える文が無いときの、画面の操作に合わせた文（「〜を読み込めませんでした。」）。 */
   fallback: string;
-  /** 画面の操作に合わせた文で要約を差し替える。 */
+  /**
+   * 画面の操作に合わせた文で見出しを差し替える（「〜を作成できませんでした。」）。失敗そのものの要約（backend の
+   * 利用者向けの文など）は消さず、本文の先頭に理由として出す（`nextAction` を渡したときは渡した文だけ。#6223）。
+   */
   summary?: string;
-  /** 画面の操作に合わせた文で次の操作を差し替える。 */
+  /** 画面の操作に合わせた文で本文（理由・次の操作）を差し替える。 */
   nextAction?: string;
   /** Banner の右の操作（再試行など）。 */
   action?: ReactNode;
@@ -100,7 +103,13 @@ export function ApiErrorBanner({
   labels = DEFAULT_API_ERROR_DETAIL_LABELS,
 }: ApiErrorBannerProps) {
   const presentation = presentApiError(error, fallback, labels);
-  const next = nextAction ?? presentation.nextAction;
+  // 見出しを操作の文に差し替えても、なぜ失敗したかを残す（messaging.md §10.3 の 2。#6223）。既定の文・見出しと
+  // 同じ文は理由にならないので出さない。
+  const reason =
+    summary !== undefined && presentation.summary !== summary && presentation.summary !== fallback
+      ? presentation.summary
+      : "";
+  const next = nextAction ?? [reason, presentation.nextAction].filter(Boolean).join("");
   return (
     <div className={cn("min-w-0", className)} data-testid={testId}>
       <Banner severity="danger" title={summary ?? presentation.summary} action={action}>
