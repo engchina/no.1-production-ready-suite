@@ -18,6 +18,8 @@ import {
   fileScopeLabel,
   ProcessFailureNotice,
   Button,
+  Card,
+  CardContent,
   ChatComposer,
   ChatReadOnlyNotice,
   ChatHistoryList,
@@ -1051,7 +1053,16 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       <PageBody wide className="flex min-h-0 flex-1 flex-col gap-4">
 
 
-        {chatLayout ?? targetSelector}
+        {chatLayout ??
+          (agents.isError ? (
+            targetSelector
+          ) : (
+            // 使える業務 Agent が無い案内は会話の欄の外に単独で出る。灰色の地に直接置かず、白い箱に入れる
+            // （3 製品のチャットで同じ形。#6248）。
+            <Card>
+              <CardContent className="pt-5">{targetSelector}</CardContent>
+            </Card>
+          ))}
       </PageBody>
     </div>
   );

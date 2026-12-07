@@ -7,6 +7,8 @@ import {
   CopyButton,
   Banner,
   Button,
+  Card,
+  CardContent,
   ContentActionBar,
   EmptyState,
   OpenConversationAction,
@@ -346,17 +348,20 @@ export function HistoryRunDetail({ historyId, onBack }: { historyId: string; onB
             <RunDetailSkeleton />
           </TimedLoadingState>
         ) : notFound ? (
-          <div data-testid="history-detail-not-found">
-            <EmptyState
-              title={t("history.detail.notFound.title")}
-              hint={t("history.detail.notFound.hint")}
-              action={
-                <Button type="button" variant="secondary" size="sm" onClick={onBack}>
-                  {t("history.detail.back")}
-                </Button>
-              }
-            />
-          </div>
+          // 灰色の地に直接置かず、白い箱に入れる（#6248）。
+          <Card data-testid="history-detail-not-found">
+            <CardContent className="pt-5">
+              <EmptyState
+                title={t("history.detail.notFound.title")}
+                hint={t("history.detail.notFound.hint")}
+                action={
+                  <Button type="button" variant="secondary" size="sm" onClick={onBack}>
+                    {t("history.detail.back")}
+                  </Button>
+                }
+              />
+            </CardContent>
+          </Card>
         ) : (
           <div className="grid min-w-0 gap-4">
             {/* 読み取りの失敗は領域の失敗の表示（「詳細」は閉じる）。前に読めた内容があれば残し、いつの内容かを示す

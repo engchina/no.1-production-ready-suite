@@ -551,7 +551,12 @@ export function EvaluationSetEditor({
           {/* 件数の上限を超えたことは、追加・取り込みの操作の行の直下に共有の FormStatus で出す（messaging.md §3.3。#6183）。 */}
           <FormStatus tone="danger" message={tooMany ? t("evaluation.form.tooMany") : null} />
           {draft.cases.length === 0 ? (
-            <EmptyState title={t("evaluation.set.noCases")} hint={t("evaluation.set.noCasesHint")} />
+            // ケースの入力の箱が並ぶ場所なので、0 件の案内も白い箱に入れる（#6248）。
+            <Card>
+              <CardContent className="pt-5">
+                <EmptyState title={t("evaluation.set.noCases")} hint={t("evaluation.set.noCasesHint")} />
+              </CardContent>
+            </Card>
           ) : (
             // 件数は見出しではなくツールバーの ListCount 1 か所（#4636）。入力のカードは上限（50）のある編集のフォームなので
             // 一覧の高さで止めない（page-archetypes.md の例外「上限のある編集のフォームの繰り返し」）。

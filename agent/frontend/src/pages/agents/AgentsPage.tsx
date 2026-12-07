@@ -4,6 +4,8 @@ import { ArrowLeft, Plus, Power, PowerOff, Rocket, RotateCcw } from "lucide-reac
 import {
   Button,
   Banner,
+  Card,
+  CardContent,
   EmptyState,
   FormSkeleton,
   ListToolbar,
@@ -424,7 +426,12 @@ export function AgentVersionsSection({ agent, readOnly }: { agent: AgentProfile;
   return (
     <Section title={t("agent.version.title")} description={description}>
       {rows.length === 0 ? (
-        <EmptyState title={t("agent.version.empty")} />
+        // 版の表（白い箱）が出る場所なので、0 件の案内も白い箱に入れる（#6248）。
+        <Card>
+          <CardContent className="pt-5">
+            <EmptyState title={t("agent.version.empty")} />
+          </CardContent>
+        </Card>
       ) : (
         <>
           {/* 件数は一覧の上の右に 1 か所（ListCount。RAG の公開の履歴と同じ。#1891・#2356）。 */}
