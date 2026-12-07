@@ -506,7 +506,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
       void hits.refetch();
     }} />
   ) : !hitRows.length ? (
-    <EmptyState title={t("search.noResults")} />
+    <EmptyState title={t("search.noResults")} hint={t("search.noResultsHint")} />
   ) : (
     <div className={`wiki-explorer-results-panel grid gap-2 ${staleContentClass(hits.isPlaceholderData)}`} aria-busy={hits.isFetching || undefined}>
       <ListCount total={hits.data.total} />
