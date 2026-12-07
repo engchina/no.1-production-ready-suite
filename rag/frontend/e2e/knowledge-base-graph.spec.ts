@@ -122,7 +122,8 @@ function denseDocLinks() {
 function paged<T>(items: T[]) {
   return { items, total: items.length, offset: 0, limit: 50, has_next: false };
 }
-type Controls = { failRelations?: boolean; failSample?: boolean; dense?: boolean; limit?: number; calls: URL[] };
+/** `hits` は検索の結果の差し替え（記録する配信 `…/search/stream` と記録しない `…/search` の両方に効く）。 */
+type Controls = { failRelations?: boolean; failSample?: boolean; dense?: boolean; limit?: number; hits?: ReturnType<typeof unit>[]; calls: URL[] };
 async function data(page: Page, controls: Controls = { calls: [] }) {
   const links = controls.dense ? denseDocLinks() : docLinks;
   await mockLocalAuth(page);
@@ -167,7 +168,7 @@ async function data(page: Page, controls: Controls = { calls: [] }) {
         total: pool.length, offset, has_more: offset + limit < pool.length,
       });
     }
-    const hitsPage = () => slice(Array.from({ length: hitCount }, (_, i) => unit(i)).filter((u) => !q.has("kb") || u.knowledge_base_ids.includes(q.get("kb")!)));
+    const hitsPage = () => slice((controls.hits ?? Array.from({ length: hitCount }, (_, i) => unit(i))).filter((u) => !q.has("kb") || u.knowledge_base_ids.includes(q.get("kb")!)));
     // 記録する検索（検索ボタンの 1 回）は配信で返る（`run` → `result` → `done`。#6247）。
     if (end === "stream") {
       const event = (name: string, value: unknown) => `event: ${name}\ndata: ${JSON.stringify(value)}\n\n`;
@@ -1197,11 +1198,10 @@ test("Wiki 検索に戻ると入力（質問・プロファイル・ナレッジ
 
 test("題名がファイル名のままの原文単位でも、詳細の見出し・出典・関係に同じ名前を 2 回出さない (#6244)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
-  await data(page);
   // 題名の付け直しの前に保存された形（題名 = ファイル名・章節なし・位置の情報なし）。
   const name = unit(0).document_name;
   const stale = { ...unit(0), label: name, path: [] };
-  await page.route(/\/wiki-search\/profiles\/[^/]+\/search(?:\?.*)?$/, (r) => r.fulfill({ json: ok({ items: [stale], total: 1, offset: 0 }) }));
+  await data(page, { calls: [], hits: [stale] });
   await page.route(/\/units\/[0-9a-f]{64}(?:\?.*)?$/, (r) =>
     r.fulfill({
       json: ok({
