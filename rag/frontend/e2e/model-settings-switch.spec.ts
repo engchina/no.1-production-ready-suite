@@ -1256,7 +1256,7 @@ async function expectActionInsideCard(
   const card = page
     .getByRole("heading", { name: heading })
     .locator(
-      "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' rounded-lg ')][1]"
+      "xpath=ancestor::div[@data-card][1]"
     );
   const cardBox = await card.boundingBox();
   const buttonBox = await button.boundingBox();

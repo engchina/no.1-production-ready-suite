@@ -56,10 +56,10 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 - `Section` の見出しは 16px / 600（ページタイトル 24px とカード見出し 14px の間の段）
 - 説明は長い識別子も段の幅で折り返し、対象の操作を押し出さない。狭い画面では操作を説明の下へ置き、操作名や説明を省略したりページの横溢れを隠したりして解決しない（#4530）。
 - 読み取り専用の長い本文を高い閲覧領域に収める場合は `INFORMATION_CARD_LIST_SCROLL_CLASS` と `INFORMATION_TABLE_FOCUS_CLASS` を使う。見出しを外に残し、Tabで到達できる名前付き領域にする。短い本文は上限高まで引き伸ばさない（#4530）。
-- **本文の直下の `Card` は箱ではなく、上の細い線と見出しで示す**（`variant="plain"`。#6158）。`PageBody` と `SideSheet` の本文は 1 枚の面なので、その直下の `Card` は外枠・角丸・地・左右の余白を持たず、内容の左端がページの題・`Section` の見出しの左端とそろう。上の線がまとまりを区切る。`PageBody` とタブの中身（`role="tabpanel"`）の直下の先頭の `Card` だけは線を持たない（`PageHeader`・タブの下線が区切る）。
-  - 既定は置かれた場所で決まる。`Card` の中の `Card`・`PageBody` の外の `Card`（ログインなど）は今までどおり箱（`variant="outlined"`）。`PageBody` の中でも、`ConfirmDialog`・`ListDetailLayout` の詳細の列（自分の枠を持つ）・`ChatLayout` の会話の欄は、中の `Card` を箱として描く（深さを数え直す）。製品は原則 `variant` を渡さない。
-  - 箱のまま出すものだけ `variant="outlined"` を明示する: 処理の経過のカードと、それと対で出す回答のカード（RAG 検索）、中を線で分けた道具のパネル（RAG の Wiki の探索）。
-  - 製品で `Card` に枠・地・角丸のクラスを足して箱に戻さない。まとまりを強く分けたいときは `Section` を分ける。
+- **本文の区画は白い箱（`Card`）で、灰色の地の上に載せる**（#6241）。`Card` は置かれた場所に関わらず同じ箱（枠・角丸 lg・`bg-surface`。影は持たない）で、`variant` は持たない。地（`--color-canvas`）は面より 1 段沈めた灰色なので、箱の範囲がそのまままとまりになる。
+  - 地の上に直接置くのは、箱に掛かる短い行（`Section` の見出しと説明・`ListToolbar`・`Banner`）。入力欄を並べたフォームと本文は箱に入れる。
+  - 箱の中に箱を重ねない。箱の中のまとまりは見出しと間隔・1 本の線で示す（下の「灰色の地（`bg-surface-sunken`）の使い分け」）。
+  - 製品で `Card` に枠・地・角丸のクラスを足して形を変えない。NL2SQL の画面の外側の箱（管理のパネルの入れ物・SQL 生成の作業領域など）は `Card` と同じ形のクラスを持つ（[nl2sql の画面の型](../../../nl2sql/docs/frontend-page-archetypes-spec.md)）。
 
 ### 灰色の地（`bg-surface-sunken`）の使い分け（#6182・#6199）
 
@@ -204,7 +204,7 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 
 - 外枠は `fixed inset-0` で視口に収め、本文は `main#pr-main` の中でスクロールする（#855）。document 側に第2の縦スクロールを作らない。長い一覧・詳細・設定の本文は切り捨てず、main のスクロールを維持する。
 - **`main#pr-main` は `relative`（本文の absolute の要素の包含ブロック）**: 本文の中の `position: absolute` の要素（読み上げ専用の `sr-only` のライブリージョン・ラベルなど）は、位置を持つ祖先が無いと包含ブロックが外枠（`fixed`）になり、main をスクロールしても動かずに外枠の下端・右端の外に残る。外枠は `overflow: hidden` でもその分だけ隠れてスクロールでき、要素を見える位置へ移す操作（`scrollIntoView`・ページ内検索・支援技術）で外枠ごとずれて、本文の下端が画面の外に切れた（RAG の品質評価の実行中。#2064。表のスクロール領域の同じ型は #1116）。外枠は縦にも横にも隠れたあふれを持たない（e2e の共通の `measureShellHiddenOverflow`）。**本文の中のスクロール領域（`overflow` が visible でない箱）も `relative` にする**: 中の `sr-only` などがスクロール領域から抜け出すと、切り取られずに main のスクロールの範囲を伸ばし、本文の末尾に空白を作る（共通の `DataTable`・`.bounded-scroll-area(-lg)`・`ChatLayout` の会話の欄は `relative`。e2e の共通の `findEscapedAbsoluteElements`）。
-- **スクロールバーによる幅変更を防ぐ（#867）**: `AppShell` の本文・ナビ、`DataTable`、一覧・候補選択、SideSheet・Dialog の縦スクロール領域には `scrollbar-gutter: stable` を指定する。通常の scrollbar が出たり消えたりしても本文幅・折り返し・表示行数の測定を変えない。overlay scrollbar では余白は増えない。横だけをスクロールする Tabs や操作部品には追加しない。表の動的な高さは利用可能な内幅を一定にしたうえで測定する。本文（`PageBody`）の右端に接している、高さを測って中をスクロールさせる表（`visibleRows` を持つ `DataTable`。一覧と、回答の中の結果の表）は、この溝を本文の右の余白へ出す（#6175。溝は残すのでスクロールバーの有無で内幅は変わらず、線は本文の右端まで届く）。高さの上限を持たない表（`scrollAriaLabel` だけ）・箱や列の中の表は溝を内側に残す。外へ出した分だけ祖先の `scrollWidth` は `clientWidth` を超える（祖先は `overflow: visible` なので横スクロールは出ない）。呼び出し側がスクロール領域の幅を制約する class（`max-w-full` など）を付けると、溝は外へ出ない。
+- **スクロールバーによる幅変更を防ぐ（#867）**: `AppShell` の本文・ナビ、`DataTable`、一覧・候補選択、SideSheet・Dialog の縦スクロール領域には `scrollbar-gutter: stable` を指定する。通常の scrollbar が出たり消えたりしても本文幅・折り返し・表示行数の測定を変えない。overlay scrollbar では余白は増えない。横だけをスクロールする Tabs や操作部品には追加しない。表の動的な高さは利用可能な内幅を一定にしたうえで測定する。
 - **測った大きさの書き戻し（#1222）**: DOM で測った大きさ（`ResizeObserver`・`getBoundingClientRect`・`offsetHeight` / `clientWidth` など）を state・style（高さ・幅・`max-height`・段組み）に書き戻す処理は、必ず `stabilizeMeasuredSize` / `stabilizeMeasuredBox`（`@production-ready/ui`）を通し、差が 1px 以内の測り直しでは値を変えない。拡大 125% などで大きさが小数になると、整数への丸めが書き換えのたびに変わり、測定が 2 つの値を往復して画面が揺れ続ける（RAG の利用者フィードバック画面で報告）。中身を収める大きさ（表の `max-height`）は `prefer: "larger"`、容れ物の内側に置く大きさの上限（プレビューのページ）は `prefer: "smaller"` にし、内側に置く大きさには 1px の余裕（`MEASURED_SIZE_TOLERANCE_PX`）を残す。測った幅で配置を切り替える処理（横並び / 縦積み）は、戻すときだけ境目より狭い値にする（`nextFixedSplitWideEnough`）。はみ出しの判定（`scrollHeight > clientHeight` など）は 1px の余裕を持たせる。**`ResizeObserver` は自分の書き込みの結果に反応させない（#1232）**: 測った大きさを書く先（またはその容れ物）を observe するときは、書き込みで変わる軸（表の `max-height` なら高さ）の変化を無視し、別の原因で変わる軸（幅）と中身の変化だけで測り直す（`DataTable` の `shouldRemeasureOnResize`）。ヒステリシスは 1px の往復しか止めず、丸めが 2px 違えば循環が続くため、循環そのものを断つ。
 - チャットは会話の内部スクロールと入力欄を分ける。自動移動・引用への移動は会話コンテナの `scrollTo` で行い、祖先まで動かす `scrollIntoView` を使わない。狭い画面では会話の高さを制限し、長い回答でページを無限に伸ばさない。
 

@@ -48,9 +48,9 @@ updated: 2026-11-08
 ## 3. 一覧 + 詳細と分割ペイン
 
 - `FixedSplitPane`（C 型の入力 | 結果と比較）は共有の `@production-ready/ui` の部品で、`DbObjectManagementPanelShell` の `splitId` に渡すと左右に並べる。保存 key の前置きは `FIXED_SPLIT_STORAGE_PREFIX`（`src/lib/ui-store.ts`）。
-- `ListDetailLayout` は、フィードバック管理（B 型の一覧 + 詳細）と、`DbObjectListDetail`（A 型の全幅の一覧 → 全幅の詳細。#4645）が使う。一覧の幅と開閉の保存 key の前置きは `LIST_DETAIL_STORAGE_PREFIX`（`production-ready-nl2sql.listDetail`。B 型だけが使う）。入れ物の `DbObjectManagementPanelShell` は枠を持たず（#6169）、枠は詳細の列が持つ。
+- `ListDetailLayout` は、フィードバック管理（B 型の一覧 + 詳細）と、`DbObjectListDetail`（A 型の全幅の一覧 → 全幅の詳細。#4645）が使う。一覧の幅と開閉の保存 key の前置きは `LIST_DETAIL_STORAGE_PREFIX`（`production-ready-nl2sql.listDetail`。B 型だけが使う）。入れ物の `DbObjectManagementPanelShell` は、一覧 → 詳細の画面では枠を持たず（`framed={false}`）、枠は詳細の列が持つ。
 - 共通のユーザー管理・ロール管理・権限管理（`@production-ready/system-settings` の `UserManagementPage` / `RoleManagementPage` / `RolePermissionsPage`）は A 型の全幅の一覧 → 全幅のエディタ（#4635）。開いている対象は URL の `?user=` / `?role=`（`new` は新規作成）。ロール管理のエディタの「権限管理で設定」は `?role=` を付けて権限管理の同じロールのエディタを開き、権限管理のエディタの「ロール管理で開く」はその逆（製品のラッパー `features/security/Security*Page.tsx` が、ロール管理を開ける利用者にだけ `roleManagementPath` を渡す）。
-- **画面の本文は 1 枚の面で、外側を箱で包まない**（#6169）。管理のパネルの入れ物（`ManagementPanelShell` / `DbObjectManagementPanelShell`）・SQL 生成の作業領域・オントロジー構築（設定と確認の区画を含む。2 つの間は 1 本の線）・管理 SQL / SELECT SQL の実行のフォーム・用語と共通ルールの本文は、枠・地・余白を持たない。まとまりはタブ・見出し・線で示す。SQL生成評価の節は共有の `Section` とその中の `Card`（本文の直下では線。platform の design-system README「`PageBody` / `Section`」）。まとまりの中の部品の枠と地は、次の使い分けに従う。
+- **画面の本文は、灰色の地の上の白い箱に入れる**（#6241。箱を外した #6169 を戻した）。管理のパネルの入れ物（`ManagementPanelShell` / `DbObjectManagementPanelShell`）・SQL 生成の作業領域・オントロジー構築・管理 SQL / SELECT SQL の実行のフォーム・用語と共通ルールの本文・SQL生成評価の節は、外側に 1 つの白い箱（`rounded-md border border-border bg-surface p-4`）を持つ。一覧 → 詳細の画面だけは入れ物が箱を持たず（`framed={false}`）、一覧の表と詳細の列がそれぞれ箱になる。箱の中に灰色の箱を重ねない（オントロジー構築の設定と確認の間は 1 本の線、用語と共通ルールの本文は枠なし）。箱の中の部品の枠と地は、次の使い分けに従う。
 - **灰色の地（`bg-surface-sunken`）は中身の窪みだけに使う**（#6182）。使い分け（操作をまとめる入れ物・繰り返す項目・中身の窪み）は 3 製品で同じで、正本は platform の [decisions-layout.md](../../platform/docs/design-system/decisions-layout.md)「灰色の地（`bg-surface-sunken`）の使い分け」（#6199）。NL2SQL の補足:
   - 一覧の上の帯は共有の `ListToolbar` をそのまま置く（`DbObjectSelectorToolbar` も枠を持たない）。横に並ぶ区画の区切りは、並ぶ幅で左の線にする。
   - 手書きの開閉できる区画（見出しの行を押して開く）は、共有の `Disclosure` の既定と同じ形（枠・`bg-surface`）。

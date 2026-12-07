@@ -6,6 +6,8 @@ import { cn } from "../../lib/utils";
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      // e2e が共有の Card を見分ける目印（見た目のクラスで探さない）。
+      data-card=""
       className={cn(
         "rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
         className

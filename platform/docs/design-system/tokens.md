@@ -174,11 +174,11 @@ TIER 3   packages/ui の部品         hover / focus / disabled の状態のみ�
 
 **ライトは影で、ダークは面の明度で段を作ります。** ダークで影がほぼ見えないのは物理的事実です。**この順序を崩さないこと。**
 
-地（canvas）と面（surface）は、ライトもダークも同じ色の 1 枚です（#6145・#6158）。段を持つのは浮くもの（raised / overlay）と窪み（sunken）だけで、本文の中の区切りは余白と細い線（`--color-border`）で示します。
+地（canvas）は面（surface）より 1 段沈めた灰色で、本文の区画（`Card`）・表・一覧の列は白い箱として地の上に載せます（#6241。ライトは `--neutral-50` と白、ダークは `--neutral-950` と `--neutral-900`）。ページの見出し（`PageHeader`）は面と同じ色の帯で、本文とは下の線で区切ります。箱の中の区切りは余白と細い線（`--color-border`）で示し、箱の中に箱を重ねません（[decisions-layout.md](./decisions-layout.md)「灰色の地（`bg-surface-sunken`）の使い分け」）。
 
 | トークン | light | dark | 用途 |
 |---|---|---|---|
-| `--color-canvas` | `#ffffff` | `#181c23` | ページ / シェルの地（ライトもダークも面と同じ色の 1 枚。#6145・#6158） |
+| `--color-canvas` | `#f7f8fa` | `#101318` | ページ / シェルの地（面より 1 段沈める。#6241） |
 | `--color-surface` | `#ffffff` | `#181c23` | カード・パネル |
 | `--color-surface-raised` | `#ffffff` | `#20252e` | popover, dropdown, toast |
 | `--color-surface-overlay` | `#ffffff` | `#272d38` | dialog, command palette |
