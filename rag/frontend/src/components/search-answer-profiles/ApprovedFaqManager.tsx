@@ -391,6 +391,8 @@ export function ApprovedFaqManager({
             type="file"
             accept=".xlsx,.xls"
             required
+            // 取り込み中は選び直せない（結果が新しいファイルのものに見える）。
+            disabled={importFaq.isPending}
             onChange={(event) =>
               void selectFile(event.target.files?.[0] ?? null)
             }

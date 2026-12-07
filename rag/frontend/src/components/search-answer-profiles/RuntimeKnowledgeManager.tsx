@@ -114,6 +114,10 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
     // 実行中は消さない（reset は実行中の保存の結果の通知も外すので、成否がどこにも出なくなる）。
     if (!save.isPending) save.reset();
   };
+  // 保存・削除の実行中は、別の行を読み込まない（結果が別の行のものに見え、成功の後始末が読み込んだ行を消す）。
+  const selectRow = (row: Row) => {
+    if (!save.isPending) load(formFromRow(row));
+  };
   useLeaveGuard(editableSnapshot(form) !== editableSnapshot(baseline));
   const [question, setQuestion] = useState("");
   const [preview, setPreview] = useState<RuntimeKnowledgePreviewData | null>(
@@ -233,7 +237,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
               title={rowKey(row)}
               current={form.selected === rowKey(row)}
               aria-label={t("searchAnswerProfiles.runtime.editNamed", { name: rowKey(row) })}
-              onClick={() => load(formFromRow(row))}
+              onClick={() => selectRow(row)}
             />
           ),
         },
@@ -261,7 +265,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
       ]}
       rows={rows}
       getRowKey={rowKey}
-      onRowClick={(row) => load(formFromRow(row))}
+      onRowClick={selectRow}
       selectedRowKey={form.selected}
       dense
       empty={<EmptyState title={t("searchAnswerProfiles.runtime.empty")} />}
