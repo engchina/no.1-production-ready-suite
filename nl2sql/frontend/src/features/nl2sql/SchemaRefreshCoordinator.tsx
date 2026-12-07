@@ -50,6 +50,8 @@ export interface SchemaRefreshCoordinatorValue {
    * ために使う（messaging §10.1。#6213）。
    */
   errorOrigin: string;
+  /** `error` が再取得の開始の失敗（`start`）か、始まった job の失敗（`job`）か。`error` が空のときは意味を持たない。 */
+  errorKind: "start" | "job";
   /**
    * `origin` は押したボタンの識別子（同じ画面の複数の「スキーマを更新」を区別する）。
    * `announce: false` は開始の Toast を出さない（案内の中のボタンのように、押したボタンの直下に進行を出す
@@ -85,6 +87,7 @@ export function SchemaRefreshCoordinator({
   const [completedJob, setCompletedJob] = useState<SchemaRefreshJob | null>(null);
   const [error, setError] = useState("");
   const [errorOrigin, setErrorOrigin] = useState("");
+  const [errorKind, setErrorKind] = useState<"start" | "job">("start");
   // 送信中の更新を始めた起点。isStarting の間だけ意味を持つ（startingOrigin で公開する）。
   const [startOrigin, setStartOrigin] = useState("");
   const [jobOrigin, setJobOrigin] = useState("");
@@ -149,6 +152,7 @@ export function SchemaRefreshCoordinator({
       // (messaging spec §0.6)。context の error だけを更新する。
       setError(message);
       setErrorOrigin(origin);
+      setErrorKind("start");
       throw cause;
     }
   }, [startMutation, track]);
@@ -167,6 +171,7 @@ export function SchemaRefreshCoordinator({
       // 正本とし、Toast は出さない(messaging spec §0.6 / §4.2)。
       setError(schemaRefreshJobErrorMessage(job));
       setErrorOrigin(jobOrigin);
+      setErrorKind("job");
     }
   }
 
@@ -193,11 +198,12 @@ export function SchemaRefreshCoordinator({
       jobOrigin,
       error,
       errorOrigin,
+      errorKind,
       start,
       track,
       clearError: () => setError(""),
     }),
-    [completedJob, error, errorOrigin, isRefreshing, isStarting, job, jobOrigin, start, startingOrigin, track],
+    [completedJob, error, errorKind, errorOrigin, isRefreshing, isStarting, job, jobOrigin, start, startingOrigin, track],
   );
 
   return <SchemaRefreshContext.Provider value={value}>{children}</SchemaRefreshContext.Provider>;

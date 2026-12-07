@@ -20970,9 +20970,16 @@ test("コメント管理の取得・生成の失敗は、結果の区画に失�
   await expect(generateError).toContainText("合成の生成の失敗");
   await expectStackedBelow(page.getByRole("tab", { name: "SQL実行", exact: true }), generateError);
   await expect(page.getByTestId("metadata-sql-notice-retry")).toHaveCount(0);
+
+  // 入力の区画へ戻っても、生成の失敗は押した「SQL 生成」の直下に見える（区画を移っても失敗を見失わない）。
+  await page.getByRole("tab", { name: "入力確認・SQL生成", exact: true }).click();
+  const inputGenerateError = inputPanel.getByTestId("comment-management-input-generate-error");
+  await expect(inputGenerateError).toContainText("SQL 生成に失敗しました。");
+  await expectStackedBelow(inputPanel.getByRole("button", { name: "SQL 生成" }), inputGenerateError);
 });
 
-test("スキーマ参照の「スキーマを更新」の開始の失敗は、押したボタンの直下に出す。ヘッダー起点の失敗はページ先頭のまま（#6213）", async ({ page }, testInfo) => {
+/** 表が 1 件も無い catalog（スキーマ参照に「スキーマを更新」の枠が出る）。 */
+async function mockEmptySchemaCatalog(page: Page) {
   await mockNl2SqlApi(page);
   await page.unroute("**/api/schema/catalog");
   await page.route("**/api/schema/catalog", (route) =>
@@ -20986,6 +20993,58 @@ test("スキーマ参照の「スキーマを更新」の開始の失敗は、�
   await page.route("**/api/nl2sql/profiles", (route) =>
     fulfillJson(route, [{ ...profiles[0], allowed_tables: [], allowed_views: [] }])
   );
+}
+
+test("スキーマ参照の「スキーマを更新」で始めた job の失敗は、やり直しの間も job の失敗の文のままボタンの直下に出す（#6213）", async ({ page }) => {
+  await mockEmptySchemaCatalog(page);
+  let submitted = 0;
+  let failing = true;
+  const jobBody = (jobId: string, status: "running" | "error") => ({
+    job_id: jobId,
+    status,
+    mode: "full",
+    source: "manual",
+    target_objects: [],
+    requires_full_refresh: false,
+    phase: "fetching",
+    created_at: "2026-06-21T10:00:00.000Z",
+    started_at: "2026-06-21T10:00:01.000Z",
+    scanned_objects: 0,
+    changed_objects: 0,
+    deleted_objects: 0,
+    catalog_version: null,
+    error_code: status === "error" ? "SYNTHETIC_FAILURE" : "",
+  });
+  await page.route("**/api/schema/refresh-jobs", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    submitted += 1;
+    return fulfillJson(route, jobBody(`schema-refresh-6213-${submitted}`, "running"));
+  });
+  await page.route("**/api/schema/refresh-jobs/schema-refresh-6213-*", (route) => {
+    const jobId = new URL(route.request().url()).pathname.split("/").pop() ?? "";
+    return fulfillJson(route, jobBody(jobId, failing ? "error" : "running"));
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/query");
+  const schemaPanel = page.getByTestId("nl2sql-schema-reference");
+  const panelButton = schemaPanel.getByRole("button", { name: "スキーマを更新", exact: true });
+  await panelButton.click();
+  const panelError = schemaPanel.getByTestId("schema-reference-refresh-error");
+  await expect(panelError).toContainText("DB 構造の再取得に失敗しました");
+  // 始まった job の失敗なので、「開始できませんでした」とは出さない。
+  await expect(panelError).not.toContainText("開始できませんでした");
+  await expectStackedBelow(panelButton, panelError);
+  await expect(page.getByTestId("query-page-notice-schema-refresh")).toHaveCount(0);
+
+  // 同じボタンでやり直している間（新しい job は実行中）も、前の失敗の文を開始の失敗の文に変えない。
+  failing = false;
+  await panelButton.click();
+  await expect(schemaPanel.getByTestId("schema-reference-refreshing")).toBeVisible();
+  await expect(page.getByText("開始できませんでした")).toHaveCount(0);
+});
+
+test("スキーマ参照の「スキーマを更新」の開始の失敗は、押したボタンの直下に出す。ヘッダー起点の失敗はページ先頭のまま（#6213）", async ({ page }, testInfo) => {
+  await mockEmptySchemaCatalog(page);
   await page.route("**/api/schema/refresh-jobs", (route) =>
     route.fulfill({ status: 503, json: { detail: "合成の開始の失敗" } })
   );

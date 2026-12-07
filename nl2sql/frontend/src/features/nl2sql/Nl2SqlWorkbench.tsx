@@ -140,8 +140,17 @@ function engineUsesSimilarHistoryFewShot(engine: Nl2SqlEngine): boolean {
 }
 
 type PageErrorSource = "profile-load" | "schema-load" | "schema-refresh" | "sample-import";
-/** `origin` は DB 構造の再取得（`schema-refresh`）を始めたボタン（パネルの中のボタンなら、失敗をその直下に出す。#6213）。 */
-type PageError = { source: PageErrorSource; message: string; code?: string; origin?: string } | null;
+/**
+ * `origin` は DB 構造の再取得（`schema-refresh`）を始めたボタン（パネルの中のボタンなら、失敗をその直下に出す。#6213）。
+ * `jobFailed` は、開始の失敗ではなく、始まった job の失敗（文がそれ自体、失敗した操作の文）。
+ */
+type PageError = {
+  source: PageErrorSource;
+  message: string;
+  code?: string;
+  origin?: string;
+  jobFailed?: boolean;
+} | null;
 
 const PROFILE_RECOMMENDATION_APPLY_THRESHOLD = 0.3;
 /** 参考履歴の 1 件（質問・理由・SQL の枠〔max-h-28〕）の高さの Skeleton。狭い幅は点数が下の行に回る分だけ高い（#4649）。 */
@@ -625,6 +634,7 @@ function ExecutableNl2SqlWorkbench() {
       source: "schema-refresh",
       message: schemaRefresh.error,
       origin: schemaRefresh.errorOrigin,
+      jobFailed: schemaRefresh.errorKind === "job",
     });
   }
   // DB 構造の再取得が完了したら、再取得の失敗の案内を消す（解消した案内を残さない。messaging §10.2、#2034）。
@@ -1843,7 +1853,8 @@ function ExecutableNl2SqlWorkbench() {
                               error={panelSchemaRefreshError.message}
                               operation={
                                 // job の失敗の文は、それ自体が失敗した操作の文（開始の失敗は開始の文を要約にする）。
-                                schemaRefresh.job?.status === "error"
+                                // 種類は失敗を記録したときの値で決める（やり直しの間に job の状態で文を変えない）。
+                                panelSchemaRefreshError.jobFailed
                                   ? panelSchemaRefreshError.message
                                   : t("dataMgmt.schemaJob.submitError")
                               }

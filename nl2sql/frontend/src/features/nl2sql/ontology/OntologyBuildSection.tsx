@@ -1345,6 +1345,9 @@ export function OntologyBuildSection({
       pollFailureCountRef.current = 0;
       setJob(next);
       clearNotice();
+      // 新しい job が始まったので、前の job の開始・中止の失敗は残さない（#6213）。
+      setStartError(null);
+      setCancelError(null);
     } catch (err) {
       // 失敗は押した「再実行」の案内の場所に出す（messaging §10.1。#2034）。
       setRetryError({ jobId: targetJobId, error: err });

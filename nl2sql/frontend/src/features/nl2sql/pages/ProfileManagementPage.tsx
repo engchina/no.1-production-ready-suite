@@ -1412,6 +1412,8 @@ export function ProfileManagementPage() {
   const editTargetRef = useRef(profileParam);
   // 最新の編集対象を commit 時に入れる（render 中に ref を書かない）。
   useLayoutEffect(() => { editTargetRef.current = profileParam; });
+  // 編集の対象を替えたら、前の対象の削除の失敗は残さない（開き直したときに古い失敗を出さない。#6213）。
+  if (useValuesChanged([profileParam]) && deleteError) setDeleteError(null);
   const [bulkSelecting, setBulkSelecting] = useState(false);
   const mutationBusy = bulkSelecting || (loading !== "" && loading !== "load");
   // 名称の重複で保存が失敗したら名称の欄へフォーカスを戻す。保存中は編集の fieldset が disabled なので、
@@ -2039,7 +2041,17 @@ export function ProfileManagementPage() {
         );
       }
     } catch (err) {
-      setDeleteError({ profileId: profile.id, error: err });
+      if (editTargetRef.current === profile.id) {
+        setDeleteError({ profileId: profile.id, error: err });
+      } else {
+        // 応答の前に編集画面を離れていたら、起点の操作が画面に無い。Toast で知らせる（固定の面とは重ならない）。
+        toast.error(
+          apiErrorMessage(
+            err,
+            t(err instanceof ApiError && err.status === 502 ? "profiles.error.deleteOracleCleanup" : "profiles.error.delete")
+          )
+        );
+      }
     } finally {
       setLoading("");
     }

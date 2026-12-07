@@ -444,7 +444,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     setDetailsOrigin(origin);
     setMessage("");
     setSelectionNotice("");
-    setDetailsError(null);
+    clearOperationResults();
     try {
       const nextDetails: DbAdminObjectDetail[] = [];
       for (let index = 0; index < selectedTargets.length; index += METADATA_DETAIL_FETCH_BATCH_SIZE) {
@@ -699,6 +699,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
             sampleText={refreshedSampleText ?? inputTexts.sampleText}
             extraText={extraText}
             loading={loading === "generate"}
+            generateError={generateError}
             domain={
               mode === "domain"
                 ? {
@@ -997,6 +998,7 @@ function MetadataInputPanel({
   sampleText,
   extraText,
   loading,
+  generateError,
   domain,
   onSampleLimitChange,
   onExtraTextChange,
@@ -1008,6 +1010,8 @@ function MetadataInputPanel({
   detailsLoading: boolean;
   /** 対象情報の取得の失敗。取得した情報が出るこの区画の先頭に出す（#6213）。 */
   detailsError: unknown;
+  /** SQL 生成の失敗（生成の間にこの区画へ戻っていても見えるように、「SQL 生成」の直下にも出す。#6213）。 */
+  generateError: unknown;
   /** 情報の取得を始めた「情報を取得」のボタンが回っているか。 */
   detailsButtonSpinning: boolean;
   selectedCount: number;
@@ -1140,6 +1144,11 @@ function MetadataInputPanel({
               <span>{t("metadataSql.action.generate")}</span>
             </Button>
           </ContentActionBar>
+          <OperationErrorBanner
+            error={generateError}
+            operation={t("metadataSql.error.generate")}
+            testId={`${pageId}-input-generate-error`}
+          />
         </>
       )}
     </div>

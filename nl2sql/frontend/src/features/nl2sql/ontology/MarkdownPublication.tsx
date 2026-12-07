@@ -128,7 +128,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
     finally { setBusy(""); }
   }
   async function recover() {
-    setBusy("recover"); setRecoverError(null); setNotPublished(false);
+    setBusy("recover"); setRecoverError(null); setPublishError(null); setNotPublished(false);
     try {
       const result = await apiGet<{job:OntologyPublishJob | null}>(`${endpoint}/publication-outcome?key=${encodeURIComponent(execution.key)}`);
       if (!mounted.current) return;

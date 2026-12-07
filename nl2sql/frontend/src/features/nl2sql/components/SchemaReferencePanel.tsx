@@ -191,6 +191,9 @@ export function SchemaReferencePanel({
   const listHidden = loading || profileUnselected;
   // 読み取れずに表が 1 件も無いときは、空の案内と件数を出さない（#4222）。
   const loadUnavailable = !listHidden && loadFailed && (catalog?.tables.length ?? 0) === 0;
+  /** 表が 1 件も無く、「スキーマを更新」を出す枠を描くか。 */
+  const emptyCatalogFrame =
+    !listHidden && !loadUnavailable && filteredTables.length === 0 && catalogEmpty && Boolean(onRefreshSchema);
   const loadedAllUnfiltered = !listHidden && !searching && !hasMore && catalog !== null;
   const loadedUnfilteredCount = scopedTables.length;
   // render の中で前の値と比べて合わせる（effect で setState しない。React の「props の変化で state を合わせる」型）。
@@ -297,6 +300,10 @@ export function SchemaReferencePanel({
         />
       ) : null}
 
+      {/* 失敗は「スキーマを更新」の直下（下の空の枠の中）に出す。検索・業務プロファイルの切替で枠が無くなった後も、
+          失敗が画面から消えないように、枠が無いときはここに出す（ページの先頭は出さない。#6213）。 */}
+      {emptyCatalogFrame ? null : refreshError}
+
       {!listHidden && detailLoadError ? (
         <div data-testid="nl2sql-schema-detail-error">
           <Banner
@@ -327,7 +334,7 @@ export function SchemaReferencePanel({
         </p>
       ) : null}
 
-      {!listHidden && !loadUnavailable && filteredTables.length === 0 && catalogEmpty && onRefreshSchema && (
+      {emptyCatalogFrame && (
         <div className="grid min-w-0 gap-3 rounded-md border border-dashed border-border p-4 text-sm text-fg-muted">
           <p className="[overflow-wrap:anywhere]">{t("nl2sql.schema.emptyCatalog")}</p>
           <div>
