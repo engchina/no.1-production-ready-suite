@@ -1481,6 +1481,10 @@ test("前の版に戻す・アーカイブの失敗は、押した場所の直�
   await expectBelowOrigin(viewResult, rollback);
   await expect(tableResult).toHaveCount(0);
   await expect(page.getByText("合成の戻しの失敗の理由。", { exact: false })).toHaveCount(1);
+  // 開く版を替えたら、前に開いていた版の失敗は出さない（別の版の失敗に見える）。
+  await page.getByRole("button", { name: "版 2 の操作" }).click();
+  await page.getByRole("menuitem", { name: "この版を見る" }).click();
+  await expect(viewResult).toHaveCount(0);
 
   // アーカイブ: 見出しの右の操作の直下（フォームの欄より上）。
   const actions = editor.getByTestId("support-guide-object-actions");

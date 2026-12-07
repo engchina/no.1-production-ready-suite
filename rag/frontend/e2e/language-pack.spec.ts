@@ -637,6 +637,12 @@ test("過去版の再公開の失敗は、履歴のカードの「この内容�
   await expect(page.getByTestId("language-release-publish-error")).toHaveCount(0);
   await expect(page.getByText("合成の競合の理由。")).toHaveCount(1);
   await expect(page.getByText("言語資源を保存できませんでした。")).toHaveCount(0);
+  // 別の版を選んだら、その版の内容の下に前の版の失敗を出さない。
+  const history = page.getByRole("table", { name: "公開版の履歴" });
+  await history.getByRole("button", { name: "v2", exact: true }).click();
+  await expect(details.getByRole("heading", { name: /v2$/ })).toBeVisible();
+  await expect(page.getByTestId("language-release-restore-error")).toHaveCount(0);
+  await history.getByRole("button", { name: "v1", exact: true }).click();
   // 「再試行」は最新の状態を読み直して、失敗の表示を消す。
   await failure.getByRole("button", { name: "再試行", exact: true }).click();
   await expect(failure).toHaveCount(0);

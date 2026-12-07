@@ -117,7 +117,7 @@ export function LanguagePackHistoryCard({ dirty, metadata, state }: { dirty: boo
           {comparison.isError ? <ApiErrorState error={comparison.error} fallback={t("settings.language.history.loadError")} onRetry={() => void comparison.refetch()} /> : comparison.data ? <LanguagePackComparison comparison={comparison.data} /> : null}
           {selected.id !== state.current.id ? <Button variant="secondary" disabled={dirty || publishing || !comparison.data || comparison.isError} onClick={() => void publish(selected)}>{t("settings.language.release.restore")}</Button> : null}
           {/* 再公開の失敗は、押した「この内容を再公開する」の直下に出す（1 枚目の公開のカードへ送らない。#6212）。 */}
-          <OperationErrorBanner error={restore.isError ? restore.error : null} operation={t("settings.language.release.restoreError")} onRetry={retryAfter(restore.reset)} testId="language-release-restore-error" />
+          <OperationErrorBanner error={restore.isError && restore.variables?.id === selected.id ? restore.error : null} operation={t("settings.language.release.restoreError")} onRetry={retryAfter(restore.reset)} testId="language-release-restore-error" />
         </section> : null}
         {/* 再公開できたら選んだ版の表示を閉じるので、成功は同じ場所（履歴のカードの末尾）に出す。 */}
         {restore.isSuccess ? <FormStatus tone="success" message={t("settings.language.release.published", { version: restore.data.current.version })} /> : null}

@@ -1511,7 +1511,11 @@ function SupportGuideForm({
           searchAnswerProfileId={searchAnswerProfileId}
           detail={detail}
           viewRevision={viewRevision}
-          onView={setViewRevision}
+          onView={(revision) => {
+            // 開く版を替えたら、前に開いていた版の「前の版に戻す」の失敗は消す（別の版の失敗に見える）。
+            setFailure((current) => (current?.origin === "history-view" ? null : current));
+            setViewRevision(revision);
+          }}
           onRollback={(revision, origin) => void runRollback(revision, origin)}
           // 「前の版に戻す」の失敗は、押した場所（表の行メニュー・開いた版）の直下に出す（#6212）。
           tableResult={failureAt("history-table")}

@@ -111,7 +111,8 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
     setBaseline(next);
     setErrors({});
     // 別の行を読み込む・取り消すと、前の対象の保存・削除の失敗は消す。
-    save.reset();
+    // 実行中は消さない（reset は実行中の保存の結果の通知も外すので、成否がどこにも出なくなる）。
+    if (!save.isPending) save.reset();
   };
   useLeaveGuard(editableSnapshot(form) !== editableSnapshot(baseline));
   const [question, setQuestion] = useState("");

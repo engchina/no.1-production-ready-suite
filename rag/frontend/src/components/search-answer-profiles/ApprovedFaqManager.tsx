@@ -135,7 +135,8 @@ export function ApprovedFaqManager({
     setPreview(null);
     setPreviewError("");
     // ファイルを選び直したら、前のファイルの取り込みの失敗は消す。
-    importFaq.reset();
+    // 取り込み中は消さない（reset は実行中の取り込みの結果の通知も外す）。
+    if (!importFaq.isPending) importFaq.reset();
     if (!next) return;
     try {
       setPreview(await api.previewApprovedFaqImport(searchAnswerProfileId, next));
