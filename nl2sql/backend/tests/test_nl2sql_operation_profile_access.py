@@ -37,6 +37,7 @@ from app.features.nl2sql.ontology_models import (
     ProfileRecommendationCandidateV2,
     utc_now,
 )
+from app.features.nl2sql.ontology_service import OntologyNotFoundError
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationJobPage,
     QualityEvaluationJobSummary,
@@ -708,7 +709,7 @@ def test_ontology_profile_recommendation_confirm_hides_others_like_unknown_id(
     """他の利用者の推薦は、不明の id と同じ応答にする（推薦の有無を見分けられない。#6206）。"""
 
     def unknown(_recommendation_id: str) -> str:
-        raise ontology_router.OntologyNotFoundError(
+        raise OntologyNotFoundError(
             "PROFILE_RECOMMENDATION_NOT_FOUND", "業務プロファイル推薦が見つかりません。"
         )
 
