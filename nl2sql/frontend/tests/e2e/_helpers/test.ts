@@ -8,16 +8,19 @@
  * context ごとに入れる（spec の mock が記録の応答を作るときに span の表へ書く）。
  * テストの終わりに、箱を作る `<fieldset>` の中に container query の入れ物が無いことを確かめる
  * （platform/packages/ui/e2e/fieldset-box-fixture.ts。#6083）。
+ * 同じくテストの終わりに、空の表示（`EmptyState`）が白い面の上にあり、箱が二重でないことを確かめる
+ * （platform/packages/ui/e2e/empty-state-surface-fixture.ts。#6251）。
  */
 import { test as base } from "@playwright/test";
 
+import { withEmptyStateSurfaceCheck } from "../../../../../platform/packages/ui/e2e/empty-state-surface-fixture";
 import { withFieldsetBoxCheck } from "../../../../../platform/packages/ui/e2e/fieldset-box-fixture";
 import { withImpactCoverage } from "../../../../../platform/scripts/e2e-impact/fixture";
 import { withViewportProject } from "../../../../../platform/scripts/e2e-impact/viewport-project";
 import { isTraceRequest, resetMockTraces, routeMockTraces } from "./job-progress";
 
 export * from "@playwright/test";
-export const test = withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base))).extend<{ mockTraces: void }>({
+export const test = withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base)))).extend<{ mockTraces: void }>({
   mockTraces: [
     async ({ context, page }, use) => {
       resetMockTraces();

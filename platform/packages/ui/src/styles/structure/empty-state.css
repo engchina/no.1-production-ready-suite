@@ -1,0 +1,38 @@
+/* 空の表示（EmptyState）の箱（#6251）。
+
+   空の表示は、3 製品のどの画面でも白い面の上に出す。置く側が箱に入れ忘れると、案内だけが灰色の地に浮く（#6248）。
+   置く場所ごとに箱を足さず、部品が「白い面の外なら自分で白い箱（Card と同じ形）になり、中なら枠も面も持たない」。
+
+   中か外かは、面を塗る utility（`bg-surface` / `bg-surface-raised` / `bg-surface-overlay`）が下の変数を継がせて伝える。
+   Card・表・ダイアログ・製品の手書きの白い箱のどれでも、目印の属性や props を足さずに効く。白い面の中の灰色の区画
+   （`bg-canvas` / `bg-surface-sunken`）は変数を戻すので、その中ではまた箱になる。
+   utility 以外で面を塗った入れ物（style 属性など）の中では箱が二重になる。3 製品の e2e がテストの終わりに
+   `findEmptyStatesOffSurface`（platform/packages/ui/e2e/layout-checks.ts）で確かめる。
+
+   余白: 箱のとき 3.75rem / 1.25rem（`Card` + `CardContent`（p-5）の中の空の表示と同じ見た目。#6243）、面の中は 2.5rem / 0。 */
+@layer components {
+  .pr-empty-state {
+    border: var(--pr-empty-state-border-width, 1px) solid var(--color-border);
+    border-radius: var(--card-radius);
+    background-color: var(--pr-empty-state-bg, var(--color-surface));
+    box-shadow: var(--pr-empty-state-shadow, var(--shadow-card));
+    padding: var(--pr-empty-state-padding, 3.75rem 1.25rem);
+  }
+
+  .bg-surface,
+  .bg-surface-raised,
+  .bg-surface-overlay {
+    --pr-empty-state-border-width: 0px;
+    --pr-empty-state-bg: transparent;
+    --pr-empty-state-shadow: none;
+    --pr-empty-state-padding: 2.5rem 0;
+  }
+
+  .bg-canvas,
+  .bg-surface-sunken {
+    --pr-empty-state-border-width: initial;
+    --pr-empty-state-bg: initial;
+    --pr-empty-state-shadow: initial;
+    --pr-empty-state-padding: initial;
+  }
+}
