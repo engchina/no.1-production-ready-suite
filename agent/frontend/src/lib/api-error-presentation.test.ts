@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api";
 
-describe("ApiError の要約（#6223）", () => {
+describe("ApiError の要約（Issue 6223）", () => {
   it("理由の無い応答の代用の文は要約にせず、画面の既定の文にする。状態コードは詳細にだけ出す", () => {
     const error = new ApiError(502, []);
     expect(error.message).toBe("APIエラー (502)");

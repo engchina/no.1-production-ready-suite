@@ -1610,7 +1610,7 @@ it("Wiki の図の木は文書・親の章節・ページを指定して読み�
   expect(Object.fromEntries(urls[1].searchParams)).toEqual({ offset: "0", limit: "100" });
 });
 
-describe("ApiError の要約（#6223）", () => {
+describe("ApiError の要約（Issue 6223）", () => {
   it("理由の無い応答の代用の文は要約にせず、画面の既定の文にする。状態コードは詳細にだけ出す", () => {
     const error = new ApiError(502, []);
     expect(error.message).toBe("APIエラー (502)");
