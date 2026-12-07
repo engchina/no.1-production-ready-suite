@@ -63,11 +63,14 @@ import {
   SecurityEditorFallback,
   SecuritySearchField,
   SecurityClearSearchAction,
+  SecurityActionErrorBanner,
   SecurityListPagination,
   describeErrorMessageOnly,
   isAbortError,
   mapFieldErrors,
+  securityActionError,
   securityListCount,
+  type SecurityActionError,
   unmappedErrorMessage,
   useFocusAfterCommit,
   usePagedSelectionList,
@@ -170,7 +173,9 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
   const [busy, setBusy] = useState(false);
   const [deletingRoleId, setDeletingRoleId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [actionError, setActionError] = useState("");
+  // 対象への操作（アーカイブ・復元・削除）の失敗。失敗した操作の文を見出しにして、起点の近く（一覧は表の直上、
+  // エディタは操作のあるカードの見出しの直下）に出す（messaging.md §10.1。#6215）。次の操作を始めるときに消す。
+  const [actionError, setActionError] = useState<SecurityActionError | null>(null);
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<RoleFieldErrors>({});
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -268,7 +273,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
     setLoading(true);
     setRefreshRequested(announce);
     setLoadError("");
-    setActionError("");
+    setActionError(null);
     await requestData(sequence, announce);
   };
 
@@ -327,12 +332,12 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
 
   const openRole = (role: R) => {
     if (operationBusy) return;
-    setActionError("");
+    setActionError(null);
     selection.open(role.role_id);
   };
 
   const startCreate = () => {
-    setActionError("");
+    setActionError(null);
     selection.open(SECURITY_NEW_ENTITY_ID);
   };
 
@@ -349,7 +354,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
 
   const returnToList = async () => {
     if (!(await confirmLeave())) return;
-    setActionError("");
+    setActionError(null);
     if (isDirty) {
       setDraft(baseline);
       scheduleLeave(selection.close);
@@ -369,6 +374,8 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
     event.preventDefault();
     if (inputReadOnly) return;
     setSubmitAttempt((current) => current + 1);
+    // 前の操作（アーカイブなど）の失敗は、保存を始めるときに消す（ユーザー管理と同じ。フォームの直上に残さない）。
+    setActionError(null);
     const normalizedRoleCode = draft.roleCode.trim().toUpperCase();
     // 未入力は送信前に欄の下へ出し、最初のエラーの欄へフォーカスする（noValidate。#531）。
     const requiredErrors: RoleFieldErrors = {};
@@ -459,7 +466,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
       return;
     }
     setChangingRoleId(role.role_id);
-    setActionError("");
+    setActionError(null);
     try {
       const changed = archive ? await api.archiveRole(role) : await api.restoreRole(role);
       setRoles((rows) => rows.map((row) => (row.role_id === changed.role_id ? changed : row)));
@@ -471,7 +478,13 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
       }
       toast.success(t("security.common.saved"));
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("security.common.saveError"));
+      setActionError(
+        securityActionError(
+          cause,
+          t(archive ? "security.roles.archiveError" : "security.roles.restoreError"),
+          t("security.common.actionErrorHint"),
+        ),
+      );
     } finally {
       setChangingRoleId(null);
     }
@@ -493,7 +506,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
       return;
     }
 
-    setActionError("");
+    setActionError(null);
     setDeletingRoleId(role.role_id);
     try {
       await api.deleteRole(role);
@@ -504,9 +517,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
       toast.success(t("security.roles.deleteSuccess", { name: role.display_name }));
     } catch (cause) {
       setActionError(
-        cause instanceof Error && cause.message.trim()
-          ? cause.message
-          : t("security.roles.deleteError")
+        securityActionError(cause, t("security.roles.deleteError"), t("security.roles.deleteErrorHint")),
       );
     } finally {
       setDeletingRoleId(null);
@@ -622,12 +633,8 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
     disabled: operationBusy,
     testId: "security-roles-back",
   };
-  const errorBanners = (
-    <>
-      {loadError && !initialLoadFailed ? <Banner severity="danger">{loadError}</Banner> : null}
-      {actionError ? <Banner severity="danger">{actionError}</Banner> : null}
-    </>
-  );
+  // 読み込み（表示の更新）の失敗はページの状態なので、本文の先頭に出す。
+  const loadErrorBanner = loadError && !initialLoadFailed ? <Banner severity="danger">{loadError}</Banner> : null;
 
   if (view === "missing") {
     return (
@@ -663,7 +670,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
           back={back}
         />
         <PageBody wide className="grid grid-cols-1 gap-5">
-          {errorBanners}
+          {loadErrorBanner}
           {editingRole?.role_code === SYSTEM_ADMIN_ROLE_CODE ? (
             <Banner severity="info">{t("security.roles.systemAdminNotice")}</Banner>
           ) : editingRole?.archived ? (
@@ -687,6 +694,8 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
               ) : null}
             </CardHeader>
             <CardContent>
+              {/* 対象への操作（見出しの右の ObjectActionBar）の失敗は、その見出しの直下に出す（#6215）。 */}
+              <SecurityActionErrorBanner error={actionError} testId="security-roles-action-error" className="mb-5" />
               <form
                 ref={formRef}
                 className="grid gap-6"
@@ -823,7 +832,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
         actionsTestId="security-roles-actions"
       />
       <PageBody wide className="grid grid-cols-1 gap-4">
-        {errorBanners}
+        {loadErrorBanner}
         {initialLoadFailed ? (
           <ErrorState message={loadError} onRetry={() => void load()} />
         ) : (
@@ -844,6 +853,8 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
               }
               count={{ ...roleListCount, live: false, testId: "security-roles-count" }}
             />
+            {/* 行のメニューの操作の失敗は、表の直上に出す（ページの先頭へ送らない。messaging.md §10.1。#6215）。 */}
+            <SecurityActionErrorBanner error={actionError} testId="security-roles-action-error" />
             {/* 再読み込みは前の行を残し、ボタンの loading だけで示す。経過時間と Skeleton は最初の読み込みだけ（#4649）。 */}
             {initialLoading ? (
               <ProcessingIndicator
