@@ -10,6 +10,7 @@ import { Database,
 } from "lucide-react";
 
 import {
+  apiErrorMessage,
   compareNames,
   ApiErrorDetailList,
   Button,
@@ -26,11 +27,12 @@ import {
   TextField,
   FormGrid,
   FilterSelect,
+  FormStatus,
   isFilterActive,
   useActionPending,
 } from "@production-ready/ui";
 
-import { RetryPageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
 import { apiGet, apiPost, isTimeoutError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useValuesChanged } from "@/lib/render-sync";
@@ -183,7 +185,7 @@ function objectListErrorMessage(error: unknown, fallbackKey: Parameters<typeof t
       seconds: requestTimeoutSeconds(API_TIMEOUT_MS.interactiveList),
     });
   }
-  return error instanceof Error ? error.message : t(fallbackKey);
+  return apiErrorMessage(error, t(fallbackKey));
 }
 
 function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
@@ -243,7 +245,18 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
   const manualRefresh = useActionPending();
   // 失敗の案内の「再試行」。案内を残したまま押したボタンだけを回し、進行は案内の中に出す（#2034）。
   const noticeRetry = useActionPending();
+  // ページ先頭の案内は、対象の一覧の読み込みの失敗だけ（「再試行」は一覧の取り直し。#2034）。
   const [message, setMessage] = useState("");
+  // 操作の失敗は操作ごとに持ち、押した後に結果が出る区画（対象情報の取得は入力情報、SQL 生成は SQL 実行）に出す
+  // （messaging.md §10.1。#6213）。ページ先頭の案内へ送らない。
+  const [detailsError, setDetailsError] = useState<unknown>(null);
+  const [generateError, setGenerateError] = useState<unknown>(null);
+  // 選択の上限などの入力の検証は失敗ではないので、対象の一覧の直下に案内として出す（#6213）。
+  const [selectionNotice, setSelectionNotice] = useState("");
+  const clearOperationResults = () => {
+    setDetailsError(null);
+    setGenerateError(null);
+  };
   const sharedSchemaRefresh = useSchemaRefreshCoordinator();
   const schemaRefreshing = sharedSchemaRefresh.isRefreshing;
   const headerSchemaRefreshStarting = sharedSchemaRefresh.startingOrigin === METADATA_SCHEMA_REFRESH_HEADER;
@@ -355,10 +368,12 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
   const toggleTarget = (target: MetadataSqlTarget) => {
     const key = targetKey(target);
     if (!selectedKeys.includes(key) && selectedKeys.length >= METADATA_TARGET_LIMIT) {
-      setMessage(t("metadataSql.error.targetLimit", { limit: METADATA_TARGET_LIMIT }));
+      setSelectionNotice(t("metadataSql.error.targetLimit", { limit: METADATA_TARGET_LIMIT }));
       return;
     }
     setMessage("");
+    setSelectionNotice("");
+    clearOperationResults();
     setSelectedKeys((current) =>
       current.includes(key) ? current.filter((item) => item !== key) : [...current, key]
     );
@@ -378,15 +393,17 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
       const available = Math.max(0, METADATA_TARGET_LIMIT - selectedKeys.length);
       const limitedAdditions = additions.slice(0, available);
       setSelectedKeys([...selectedKeys, ...limitedAdditions]);
-      setMessage(
+      setSelectionNotice(
         additions.length > available
           ? t("metadataSql.error.targetLimit", { limit: METADATA_TARGET_LIMIT })
           : ""
       );
     } else {
       setSelectedKeys(selectedKeys.filter((key) => !targetKeySet.has(key)));
-      setMessage("");
+      setSelectionNotice("");
     }
+    setMessage("");
+    clearOperationResults();
     setValidated(false);
     setDetails([]);
     setDomainInventory(null);
@@ -397,6 +414,8 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
   const clearTargets = () => {
     setSelectedKeys([]);
     setMessage("");
+    setSelectionNotice("");
+    clearOperationResults();
     setValidated(false);
     setDetails([]);
     setDomainInventory(null);
@@ -410,11 +429,11 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
   ) => {
     generationSequence.current += 1;
     if (selectedTargets.length === 0) {
-      setMessage(t("metadataSql.error.noTarget"));
+      setSelectionNotice(t("metadataSql.error.noTarget"));
       return;
     }
     if (selectedTargets.length > METADATA_TARGET_LIMIT) {
-      setMessage(t("metadataSql.error.targetLimit", { limit: METADATA_TARGET_LIMIT }));
+      setSelectionNotice(t("metadataSql.error.targetLimit", { limit: METADATA_TARGET_LIMIT }));
       return;
     }
     const sequence = ++validationSequence.current;
@@ -424,6 +443,8 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     setLoading("details");
     setDetailsOrigin(origin);
     setMessage("");
+    setSelectionNotice("");
+    clearOperationResults();
     try {
       const nextDetails: DbAdminObjectDetail[] = [];
       for (let index = 0; index < selectedTargets.length; index += METADATA_DETAIL_FETCH_BATCH_SIZE) {
@@ -453,7 +474,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
             domains: [],
             domain_text: "",
             runtime: "",
-            warnings: [err instanceof Error ? err.message : t("metadataSql.error.details")],
+            warnings: [apiErrorMessage(err, t("metadataSql.error.details"))],
           };
         }
       }
@@ -465,7 +486,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
       if (!preserveWork) toast.success(t("metadataSql.toast.detailsLoaded", { count: nextDetails.length }));
     } catch (err) {
       if (sequence !== validationSequence.current || validatingSelection !== currentSelection.current) return;
-      setMessage(err instanceof Error ? err.message : t("metadataSql.error.details"));
+      setDetailsError(err);
     } finally {
       if (sequence === validationSequence.current) setLoading("");
     }
@@ -478,11 +499,11 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
   const generateSql = async () => {
     if (loading || !validated) return;
     if (selectedTargets.length === 0) {
-      setMessage(t("metadataSql.error.noTarget"));
+      setSelectionNotice(t("metadataSql.error.noTarget"));
       return;
     }
     if (selectedTargets.length > METADATA_TARGET_LIMIT || details.length > METADATA_TARGET_LIMIT) {
-      setMessage(t("metadataSql.error.targetLimit", { limit: METADATA_TARGET_LIMIT }));
+      setSelectionNotice(t("metadataSql.error.targetLimit", { limit: METADATA_TARGET_LIMIT }));
       return;
     }
     const sequence = ++generationSequence.current;
@@ -492,6 +513,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     setActivePanel("execute");
     setLoading("generate");
     setMessage("");
+    setGenerateError(null);
     try {
       const samplePayload: MetadataSqlSamplePayload = {
         targets: details.map((detail) => ({
@@ -531,7 +553,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
       // （同じ結果を成功の Toast と重ねない。messaging.md §4.2）。
       if (!generatedSql.fallback) toast.success(t("metadataSql.toast.generated"));
     } catch (err) {
-      if (isCurrent()) setMessage(err instanceof Error ? err.message : t("metadataSql.error.generate"));
+      if (isCurrent()) setGenerateError(err);
     } finally {
       if (sequence === generationSequence.current) setLoading("");
     }
@@ -650,6 +672,8 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
             onRetryLoadMore={() => void objectsQuery.fetchNextPage()}
             onFetchDetails={() => void fetchDetails(false, "fetch")}
             fetchingDetails={loading === "details" && detailsOrigin === "fetch"}
+            selectionNotice={selectionNotice}
+            detailsError={detailsError}
           />
         </DbObjectManagementPanelShell>
 
@@ -666,6 +690,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
             inputTexts={inputTexts}
             detailsReady={validated && details.length > 0}
             detailsLoading={loading === "details"}
+            detailsError={detailsError}
             // 押した「情報を取得」が回るときは、領域はスピナーを出さない（同じ処理の
             // スピナーは 1 つ。SQL 生成と同じ）。実行の後・画面へ戻ったときの取り直しは領域が出す（#819）。
             detailsButtonSpinning={detailsOrigin !== "auto"}
@@ -674,6 +699,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
             sampleText={refreshedSampleText ?? inputTexts.sampleText}
             extraText={extraText}
             loading={loading === "generate"}
+            generateError={generateError}
             domain={
               mode === "domain"
                 ? {
@@ -707,6 +733,8 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
             executionBlocked={selectedTargets.length > 0 && !validated}
             draftScope={selectionSignature}
             loading={loading === "generate"}
+            detailsError={detailsError}
+            generateError={generateError}
             policy={policy}
             resetSignal={generationResetSignal}
             schemaSync={schemaSync}
@@ -740,6 +768,8 @@ function MetadataTargetGrid({
   loadingNextPage,
   loadMoreError,
   fetchingDetails,
+  selectionNotice,
+  detailsError,
   onSearchChange,
   onOwnerPrefixChange,
   onFilterChange,
@@ -767,6 +797,10 @@ function MetadataTargetGrid({
   loadingNextPage: boolean;
   loadMoreError: string;
   fetchingDetails: boolean;
+  /** 選択の検証の案内（上限を超えて選べなかったなど）。一覧の直下に出す（#6213）。 */
+  selectionNotice: string;
+  /** 対象情報の取得の失敗（この区画へ戻ったとき・画面へ戻ったときの取り直しの失敗を、「情報を取得」の直下に出す。#6213）。 */
+  detailsError: unknown;
   onSearchChange: (value: string) => void;
   onOwnerPrefixChange: (value: string) => void;
   onFilterChange: (value: TargetFilter) => void;
@@ -890,6 +924,12 @@ function MetadataTargetGrid({
         }}
         testId={`${pageId}-target`}
       />
+      {/* 選択の検証は失敗ではないので、選択の欄（一覧）の直下に案内として出す（ページ先頭の失敗の案内に送らない。#6213）。 */}
+      {selectionNotice ? (
+        <div data-testid={`${pageId}-target-selection-notice`}>
+          <FormStatus tone="warning" message={selectionNotice} />
+        </div>
+      ) : null}
       {!loading && (
         <ContentActionBar
           ariaLabel={t("metadataSql.targets.actions")}
@@ -915,6 +955,11 @@ function MetadataTargetGrid({
           </Button>
         </ContentActionBar>
       )}
+      <OperationErrorBanner
+        error={detailsError}
+        operation={t("metadataSql.error.details")}
+        testId={`${pageId}-target-details-error`}
+      />
     </section>
   );
 }
@@ -946,12 +991,14 @@ function MetadataInputPanel({
   inputTexts,
   detailsReady,
   detailsLoading,
+  detailsError,
   detailsButtonSpinning,
   selectedCount,
   sampleLimit,
   sampleText,
   extraText,
   loading,
+  generateError,
   domain,
   onSampleLimitChange,
   onExtraTextChange,
@@ -961,6 +1008,10 @@ function MetadataInputPanel({
   inputTexts: ReturnType<typeof buildMetadataInputTexts>;
   detailsReady: boolean;
   detailsLoading: boolean;
+  /** 対象情報の取得の失敗。取得した情報が出るこの区画の先頭に出す（#6213）。 */
+  detailsError: unknown;
+  /** SQL 生成の失敗（生成の間にこの区画へ戻っていても見えるように、「SQL 生成」の直下にも出す。#6213）。 */
+  generateError: unknown;
   /** 情報の取得を始めた「情報を取得」のボタンが回っているか。 */
   detailsButtonSpinning: boolean;
   selectedCount: number;
@@ -1004,6 +1055,13 @@ function MetadataInputPanel({
         />
       ) : (
         <>
+          {/* 「情報を取得」は押すとこの区画へ移るので、取得の失敗は結果の出るここ（読込表示と同じ位置）に出す
+              （messaging.md §10.1。#6213）。 */}
+          <OperationErrorBanner
+            error={detailsError}
+            operation={t("metadataSql.error.details")}
+            testId={`${pageId}-details-error`}
+          />
           {!detailsReady && (
             <EmptyState title={t("metadataSql.input.emptyTitle")} hint={t("metadataSql.input.emptyHint")} />
           )}
@@ -1086,6 +1144,11 @@ function MetadataInputPanel({
               <span>{t("metadataSql.action.generate")}</span>
             </Button>
           </ContentActionBar>
+          <OperationErrorBanner
+            error={generateError}
+            operation={t("metadataSql.error.generate")}
+            testId={`${pageId}-input-generate-error`}
+          />
         </>
       )}
     </div>
@@ -1099,6 +1162,8 @@ function MetadataExecutePanel({
   executionBlocked,
   draftScope,
   loading,
+  detailsError,
+  generateError,
   policy,
   resetSignal,
   schemaSync,
@@ -1108,6 +1173,13 @@ function MetadataExecutePanel({
   mode: MetadataMode;
   generated: MetadataSqlGenerateData | null;
   loading: boolean;
+  /**
+   * 対象情報の取得の失敗。実行の後・画面へ戻ったときの取り直しは区画を移さないので、この区画を開いていても見える
+   * ように先頭に出す（取り直せないと「SQL 実行」を押せない。その理由。#6213）。
+   */
+  detailsError: unknown;
+  /** SQL 生成の失敗。生成した SQL が出るこの区画の先頭に出す（#6213）。 */
+  generateError: unknown;
   policy: DbAdminStatementPolicy;
   resetSignal: number;
   executionBlocked: boolean;
@@ -1138,6 +1210,18 @@ function MetadataExecutePanel({
         />
       ) : (
         <>
+          {/* 「SQL 生成」は押すとこの区画へ移るので、生成の失敗は結果の出るここ（読込表示と同じ位置）に出す
+              （messaging.md §10.1。#6213）。 */}
+          <OperationErrorBanner
+            error={detailsError}
+            operation={t("metadataSql.error.details")}
+            testId={`${pageId}-execute-details-error`}
+          />
+          <OperationErrorBanner
+            error={generateError}
+            operation={t("metadataSql.error.generate")}
+            testId={`${pageId}-generate-error`}
+          />
           {!generated && (
             <EmptyState title={t("metadataSql.execute.emptyTitle")} hint={t("metadataSql.execute.emptyHint")} />
           )}

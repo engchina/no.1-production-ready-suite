@@ -1,6 +1,7 @@
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
 import { useWorkspaceState, useWorkspaceRevalidation, useWorkspaceDraftWriter, useWorkspaceActive, useTransientDraftGuard, WorkspaceResultNotice } from "@/components/WorkspaceState";
 import {
+  apiErrorMessage,
   Button,
   ChatGuardrailNotice,
   isGuardrailBlockedError,
@@ -47,7 +48,7 @@ import { ListPlus,
 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { PageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
 import { EmptyState } from "@/components/StateViews";
 import { useAuth } from "@/features/security/AuthProvider";
 import {
@@ -139,7 +140,17 @@ function engineUsesSimilarHistoryFewShot(engine: Nl2SqlEngine): boolean {
 }
 
 type PageErrorSource = "profile-load" | "schema-load" | "schema-refresh" | "sample-import";
-type PageError = { source: PageErrorSource; message: string; code?: string } | null;
+/**
+ * `origin` は DB 構造の再取得（`schema-refresh`）を始めたボタン（パネルの中のボタンなら、失敗をその直下に出す。#6213）。
+ * `jobFailed` は、開始の失敗ではなく、始まった job の失敗（文がそれ自体、失敗した操作の文）。
+ */
+type PageError = {
+  source: PageErrorSource;
+  message: string;
+  code?: string;
+  origin?: string;
+  jobFailed?: boolean;
+} | null;
 
 const PROFILE_RECOMMENDATION_APPLY_THRESHOLD = 0.3;
 /** 参考履歴の 1 件（質問・理由・SQL の枠〔max-h-28〕）の高さの Skeleton。狭い幅は点数が下の行に回る分だけ高い（#4649）。 */
@@ -155,7 +166,7 @@ const WORKBENCH_SCHEMA_REFRESH_HEADER = "workbench-header";
 const WORKBENCH_SCHEMA_REFRESH_PANEL = "workbench-schema-panel";
 
 function messageFromError(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
+  return apiErrorMessage(error, fallback);
 }
 
 /** 業務プロファイルが削除済み・権限なしで使えない（利用の情報の 404 / 403）。 */
@@ -418,6 +429,12 @@ function ExecutableNl2SqlWorkbench() {
     pageError && !(isSchemaEmptyError(pageError) && schemaCatalogHasObjects)
       ? pageError
       : null;
+  // スキーマ参照の「スキーマを更新」で始めた再取得の失敗は、ページの先頭ではなく押したボタンの直下に出す
+  // （進行と同じパネルの中。messaging.md §10.1。#6213）。ヘッダー・案内のボタンで始めた失敗はページの先頭のまま（#2034）。
+  const panelSchemaRefreshError =
+    visiblePageError?.source === "schema-refresh" && visiblePageError.origin === WORKBENCH_SCHEMA_REFRESH_PANEL
+      ? visiblePageError
+      : null;
 
   // 画面 entry は summary/object page だけを独立取得する。refresh は persistent job を投入し、
   // 前 catalog を表示したまま job 完了時にこの画面で必要な read model だけを取り直す。
@@ -468,6 +485,7 @@ function ExecutableNl2SqlWorkbench() {
           source: refresh ? "schema-refresh" : "schema-load",
           message: messageFromError(err, t("nl2sql.error.loadFailed")),
           code: codeFromError(err),
+          origin: refresh ? refreshOrigin : undefined,
         });
       }
     },
@@ -612,7 +630,12 @@ function ExecutableNl2SqlWorkbench() {
   }
 
   if (useValuesChanged([schemaRefresh.error]) && schemaRefresh.error) {
-    setPageError({ source: "schema-refresh", message: schemaRefresh.error });
+    setPageError({
+      source: "schema-refresh",
+      message: schemaRefresh.error,
+      origin: schemaRefresh.errorOrigin,
+      jobFailed: schemaRefresh.errorKind === "job",
+    });
   }
   // DB 構造の再取得が完了したら、再取得の失敗の案内を消す（解消した案内を残さない。messaging §10.2、#2034）。
   if (
@@ -1081,7 +1104,7 @@ function ExecutableNl2SqlWorkbench() {
         })
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("nl2sql.recommend.autoDetectFailed"));
+      toast.error(apiErrorMessage(err, t("nl2sql.recommend.autoDetectFailed")));
     } finally {
       setDetecting(false);
     }
@@ -1109,7 +1132,7 @@ function ExecutableNl2SqlWorkbench() {
       setSampleImport({
         origin,
         importing: false,
-        error: err instanceof Error ? err.message : t("nl2sql.sample.importFailed"),
+        error: apiErrorMessage(err, t("nl2sql.sample.importFailed")),
       });
     }
   }, [clearTrackedJob, loadCatalog]);
@@ -1202,10 +1225,8 @@ function ExecutableNl2SqlWorkbench() {
   ): boolean => {
     if (confirmedProfileId !== profileId) {
       // 業務プロファイルの草稿へ、利用者の質問をそのまま先に書く（切替時の復元が質問の欄を別の文にしない）。
-      if (!writeDraft(`question:${confirmedProfileId}`, sourceQuestion)) {
-        setActionError(t("workspace.storageFailed"));
-        return false;
-      }
+      // 保存できなかった失敗は、起点の確認のパネルが出す（false を返す。実行ボタンの下には出さない。#6213）。
+      if (!writeDraft(`question:${confirmedProfileId}`, sourceQuestion)) return false;
       setProfileId(confirmedProfileId);
     }
     setAppliedRequirement({
@@ -1293,7 +1314,10 @@ function ExecutableNl2SqlWorkbench() {
         })() : null}
         <PageNotice
           notice={
-            visiblePageError && visiblePageError.source !== "profile-load" && visiblePageError.source !== "schema-load"
+            visiblePageError &&
+            visiblePageError.source !== "profile-load" &&
+            visiblePageError.source !== "schema-load" &&
+            !panelSchemaRefreshError
               ? { tone: "danger", message: messageWithRetryHint(visiblePageError.message) }
               : null
           }
@@ -1823,6 +1847,21 @@ function ExecutableNl2SqlWorkbench() {
                         }
                         refreshing={schemaRefresh.isRefreshing}
                         refreshStarting={panelSchemaRefreshStarting}
+                        refreshError={
+                          panelSchemaRefreshError ? (
+                            <OperationErrorBanner
+                              error={panelSchemaRefreshError.message}
+                              operation={
+                                // job の失敗の文は、それ自体が失敗した操作の文（開始の失敗は開始の文を要約にする）。
+                                // 種類は失敗を記録したときの値で決める（やり直しの間に job の状態で文を変えない）。
+                                panelSchemaRefreshError.jobFailed
+                                  ? panelSchemaRefreshError.message
+                                  : t("dataMgmt.schemaJob.submitError")
+                              }
+                              testId="schema-reference-refresh-error"
+                            />
+                          ) : undefined
+                        }
                         showRefreshProgress={!noticeOwnsSchemaRefresh}
                         searchQuery={schemaSearch}
                         onSearchQueryChange={(value) => {

@@ -6101,9 +6101,24 @@ test("DeepSec は版管理 SQL を読み取り専用で順次適用し、検証�
   const verifyButton = verificationCard.getByRole("button", { name: "Data Grant を検証" });
   await expect(verifyButton).toBeEnabled();
   await expectNoElementHorizontalOverflow(verifyButton);
+  // 検証の失敗は、検証のカードの中（押したボタンの下）に、検証の文で出す（パネルの先頭の案内には出さない。#6213）。
+  let failVerify = true;
+  await page.route("**/api/security/deepsec/verify", (route) =>
+    failVerify ? route.fulfill({ status: 500, json: { detail: "合成の検証の失敗" } }) : route.fallback()
+  );
+  await verifyButton.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "実行" }).click();
+  const verifyError = verificationCard.getByTestId("security-deepsec-verify-error");
+  await expect(verifyError).toContainText("Data Grant を検証できませんでした。");
+  await expect(verifyError).toContainText("合成の検証の失敗");
+  await expect(page.getByText("合成の検証の失敗")).toHaveCount(1);
+  const [verifyButtonBox, verifyErrorBox] = await Promise.all([verifyButton.boundingBox(), verifyError.boundingBox()]);
+  expect(verifyErrorBox!.y).toBeGreaterThanOrEqual(verifyButtonBox!.y + verifyButtonBox!.height - 1);
+  failVerify = false;
   await verifyButton.click();
   await page.getByRole("alertdialog").getByRole("button", { name: "実行" }).click();
   await expect(verificationCard.getByText("no_context", { exact: true })).toBeVisible();
+  await expect(verifyError).toHaveCount(0);
   await expect(verificationCard.getByText("sensitive_masked=true", { exact: true })).toBeVisible();
   await expect(verificationCard.getByText(/2026\/07\/19/u)).toHaveCount(0);
   const verificationResults = verificationCard.getByTestId(

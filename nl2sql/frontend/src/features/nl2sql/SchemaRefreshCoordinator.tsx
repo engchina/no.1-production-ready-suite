@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { toast } from "@production-ready/ui";
+import { apiErrorMessage, toast } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 import { useValuesChanged } from "@/lib/render-sync";
@@ -45,6 +45,14 @@ export interface SchemaRefreshCoordinatorValue {
   jobOrigin: string;
   error: string;
   /**
+   * `error` を出した再取得の起点（開始の失敗は `start(origin)` の値、job の失敗は `jobOrigin`）。`error` が空の
+   * ときは意味を持たない。パネルの中のボタンで始めた再取得の失敗を、ページの先頭ではなくそのボタンの直下に出す
+   * ために使う（messaging §10.1。#6213）。
+   */
+  errorOrigin: string;
+  /** `error` が再取得の開始の失敗（`start`）か、始まった job の失敗（`job`）か。`error` が空のときは意味を持たない。 */
+  errorKind: "start" | "job";
+  /**
    * `origin` は押したボタンの識別子（同じ画面の複数の「スキーマを更新」を区別する）。
    * `announce: false` は開始の Toast を出さない（案内の中のボタンのように、押したボタンの直下に進行を出す
    * とき。進行が開始を示すので Toast と重ねない。messaging §4.2・§10.1、#2031）。
@@ -78,6 +86,8 @@ export function SchemaRefreshCoordinator({
   const [trackedSnapshot, setTrackedSnapshot] = useState<SchemaRefreshJob | null>(null);
   const [completedJob, setCompletedJob] = useState<SchemaRefreshJob | null>(null);
   const [error, setError] = useState("");
+  const [errorOrigin, setErrorOrigin] = useState("");
+  const [errorKind, setErrorKind] = useState<"start" | "job">("start");
   // 送信中の更新を始めた起点。isStarting の間だけ意味を持つ（startingOrigin で公開する）。
   const [startOrigin, setStartOrigin] = useState("");
   const [jobOrigin, setJobOrigin] = useState("");
@@ -137,11 +147,12 @@ export function SchemaRefreshCoordinator({
       }
       return nextJob;
     } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : t("dataMgmt.schemaJob.submitError");
+      const message = apiErrorMessage(cause, t("dataMgmt.schemaJob.submitError"));
       // 表示は各ページの固定面(Banner / FormStatus)が正本。Toast と二重表示しない
       // (messaging spec §0.6)。context の error だけを更新する。
       setError(message);
+      setErrorOrigin(origin);
+      setErrorKind("start");
       throw cause;
     }
   }, [startMutation, track]);
@@ -159,6 +170,8 @@ export function SchemaRefreshCoordinator({
       // 継続する失敗は固定面(各ページの Banner / FormStatus + header status badge)を
       // 正本とし、Toast は出さない(messaging spec §0.6 / §4.2)。
       setError(schemaRefreshJobErrorMessage(job));
+      setErrorOrigin(jobOrigin);
+      setErrorKind("job");
     }
   }
 
@@ -184,11 +197,13 @@ export function SchemaRefreshCoordinator({
       completedJob,
       jobOrigin,
       error,
+      errorOrigin,
+      errorKind,
       start,
       track,
       clearError: () => setError(""),
     }),
-    [completedJob, error, isRefreshing, isStarting, job, jobOrigin, start, startingOrigin, track],
+    [completedJob, error, errorKind, errorOrigin, isRefreshing, isStarting, job, jobOrigin, start, startingOrigin, track],
   );
 
   return <SchemaRefreshContext.Provider value={value}>{children}</SchemaRefreshContext.Provider>;

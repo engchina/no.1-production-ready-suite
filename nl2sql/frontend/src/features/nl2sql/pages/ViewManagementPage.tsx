@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Code2, Download, Eye, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Banner,
   Button,
   Disclosure,
@@ -27,10 +28,11 @@ import {
   type EntityAction,
 } from "@production-ready/ui";
 
-import { RetryPageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
 import { apiFetch, apiPost, isTimeoutError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { useValuesChanged } from "@/lib/render-sync";
 import { listLoadMoreErrorMessage } from "@/lib/load-more-error";
 import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@/lib/requestPolicy";
 import {
@@ -291,7 +293,7 @@ function objectListErrorMessage(error: unknown, fallbackKey: Parameters<typeof t
       seconds: requestTimeoutSeconds(API_TIMEOUT_MS.interactiveList),
     });
   }
-  return error instanceof Error ? error.message : t(fallbackKey);
+  return apiErrorMessage(error, t(fallbackKey));
 }
 
 export function ViewManagementPage() {
@@ -313,7 +315,11 @@ export function ViewManagementPage() {
   const manualRefresh = useActionPending();
   // 失敗の案内の「再試行」。案内を残したまま押したボタンだけを回し、進行は案内の中に出す（#2034）。
   const noticeRetry = useActionPending();
+  // ページ先頭の案内は、一覧の読み込みの失敗だけ（「再試行」は一覧の取り直し。#2034）。
   const [message, setMessage] = useState("");
+  // 行・詳細の操作（列情報の出力）の失敗。起点（詳細の操作の行の直下・一覧の表の直上）に出し、ページ先頭の案内へ
+  // 送らない（messaging.md §10.1。#6213）。
+  const [exportError, setExportError] = useState<unknown>(null);
   const [joinWhereError, setJoinWhereError] = useState("");
   const autoJoinWhereDdlName = useRef("");
   const sharedSchemaRefresh = useSchemaRefreshCoordinator();
@@ -361,6 +367,8 @@ export function ViewManagementPage() {
   // 全幅の一覧 → 全幅の詳細（#4645）なので、幅に関わらず 1 ペイン。
   const selection = useWorkspaceUrlSelection("view", { singlePane: true });
   const selectedViewName = selection.selectedId ?? "";
+  // 別の対象を開く・一覧へ戻ると、前の対象の操作の失敗を消す（結果は起点の対象の所にだけ残す）。
+  if (useValuesChanged([selectedViewName]) && exportError) setExportError(null);
 
   const fetchDetail = async (name: string) => {
     joinWhereRequest.current += 1;
@@ -506,6 +514,7 @@ export function ViewManagementPage() {
     const suffix = params.toString() ? `?${params.toString()}` : "";
     setLoading("view-export");
     setMessage("");
+    setExportError(null);
     try {
       const response = await apiFetch(`/api/nl2sql/db-admin/views/${encodeURIComponent(target.name)}/export.xlsx${suffix}`, {
         headers: {
@@ -518,7 +527,7 @@ export function ViewManagementPage() {
       downloadBlob(`${target.qualifiedName.toLowerCase().replace(".", "_")}_columns.xlsx`, await response.blob());
       toast.success(t("common.action.downloaded"));
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : t("viewMgmt.error.export"));
+      setExportError(err);
     } finally {
       setLoading("");
     }
@@ -556,7 +565,7 @@ export function ViewManagementPage() {
       }
       setDropError(dbAdminExecuteFailureMessage(result, t("viewMgmt.error.drop")));
     } catch (err) {
-      setDropError(err instanceof Error ? err.message : t("viewMgmt.error.drop"));
+      setDropError(apiErrorMessage(err, t("viewMgmt.error.drop")));
     } finally {
       setLoading("");
     }
@@ -576,7 +585,7 @@ export function ViewManagementPage() {
       if (sequence === joinWhereRequest.current) setJoinWhere(result);
     } catch (err) {
       if (sequence === joinWhereRequest.current) {
-        setJoinWhereError(err instanceof Error ? err.message : t("viewMgmt.error.extract"));
+        setJoinWhereError(apiErrorMessage(err, t("viewMgmt.error.extract")));
       }
     } finally {
       if (sequence === joinWhereRequest.current) setLoading("");
@@ -614,6 +623,14 @@ export function ViewManagementPage() {
     ) : null;
 
   const selectedListItem = viewItems.find((item) => formatDbObjectName(item) === selectedViewName);
+  // 操作の失敗は 1 か所だけに出す: 詳細を開いているときは詳細の操作の行の直下、一覧のときは表の直上。
+  const operationFailure = (
+    <OperationErrorBanner
+      error={exportError}
+      operation={t("viewMgmt.error.export")}
+      testId="view-management-operation-error"
+    />
+  );
   const showingDetail = activeView === "list" && Boolean(selectedViewName);
   /** 一覧の行の操作（詳細の ObjectActionBar と同じ操作。page-archetypes.md §0-6）。 */
   const viewRowActions = (item: DbAdminObjectSummary): EntityAction[] => {
@@ -752,6 +769,7 @@ export function ViewManagementPage() {
                   />
                 ) : undefined
               }
+              actionResult={showingDetail ? null : operationFailure}
               headingId="view-grid-heading"
               icon={Eye}
               items={filteredViews}
@@ -803,6 +821,7 @@ export function ViewManagementPage() {
               detail={(pager) => (
                   <DbObjectDetailPanel
                     pager={pager}
+                    actionResult={operationFailure}
                     idPrefix={VIEW_MANAGEMENT_ID}
                     operationKey={selectedViewName}
                     headingId="view-detail-heading"

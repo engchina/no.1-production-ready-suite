@@ -5,7 +5,7 @@ import { RefreshCw } from "lucide-react";
 
 import type { FeedbackTone } from "@production-ready/ui";
 
-import { Banner, Button, ProcessingIndicator } from "@production-ready/ui";
+import { ApiErrorBanner, Banner, Button, ProcessingIndicator } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 
@@ -118,6 +118,45 @@ export function RetryPageNotice({
           />
         ) : null
       }
+    />
+  );
+}
+
+/**
+ * 操作の失敗（取得・生成・出力・取込・検証など、利用者が押したボタンの失敗）の面。起点の操作の直下に置く
+ * （messaging.md §3.3・§10.1。#6213）。ページ先頭の `PageNotice` / `RetryPageNotice` は一覧・ページの読み込みの
+ * 失敗だけに使い、操作の失敗を送らない（「再試行」は一覧の取り直しで、失敗した操作をやり直さない）。
+ *
+ * 要約は失敗した操作の文（`operation`）。API が返した理由と次の操作は本文、技術的な詳細は開いた「詳細」に出す
+ * （§10.3・§10.3.1）。`error` が無ければ何も描かない。
+ */
+export function OperationErrorBanner({
+  error,
+  operation,
+  action,
+  testId,
+  className,
+}: {
+  /** 操作の失敗（`ApiError`・`ApiTransportError`・その他の例外・画面の文）。null / undefined / 空文字は描かない。 */
+  error: unknown;
+  /** 失敗した操作の文（「〜に失敗しました。」「〜できませんでした。」）。 */
+  operation: string;
+  /** Banner の右の操作（失敗した操作そのもののやり直しなど）。 */
+  action?: ReactNode;
+  testId?: string;
+  className?: string;
+}) {
+  if (error == null || error === "") return null;
+  const cause = typeof error === "string" ? new Error(error) : error;
+  // 要約を操作の文に固定する。API の理由と次の操作は部品が本文に出す（#6223。呼び出し側で理由を足さない）。
+  return (
+    <ApiErrorBanner
+      error={cause}
+      fallback={operation}
+      summary={operation}
+      action={action}
+      testId={testId}
+      className={className}
     />
   );
 }

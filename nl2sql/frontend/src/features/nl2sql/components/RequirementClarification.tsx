@@ -24,6 +24,7 @@ import {
   type ClarificationOption,
 } from "@production-ready/ui";
 
+import { OperationErrorBanner } from "@/components/page-notice";
 import { isAbortError } from "@/lib/api";
 import { useValuesChanged } from "@/lib/render-sync";
 import { t } from "@/lib/i18n";
@@ -59,6 +60,8 @@ import {
 import { isRequirementCheckUnavailable, requirementNextStep } from "../requirementCheck";
 
 export type RequirementBusyAction = "start" | "answer" | "apply" | "cancel" | "";
+/** 失敗した操作（`RequirementSessionController.errorAction`）。操作の失敗でない案内は ""。 */
+export type RequirementErrorAction = "answer" | "apply" | "cancel" | "";
 type ButtonSize = "sm" | "md" | "lg";
 
 export function isSessionOpen(session: QuerySession | null): session is QuerySession {
@@ -92,7 +95,15 @@ export interface RequirementSessionController {
    * 出すのは `RequirementErrorBanner`。
    */
   error: unknown;
+  /**
+   * `error` を出した操作（回答・反映・中止）。確認の開始の案内など、操作の失敗でない `error` は ""。
+   * 回答・反映の失敗は、その操作のあるカードの失敗の枠（答えの操作の直前）に、その操作の文で出す（#6213）。
+   */
+  errorAction: RequirementErrorAction;
+  /** 操作の失敗でない案内（確認の開始の案内など）を出す・消す（`errorAction` は "" に戻る）。 */
   setError: (error: unknown) => void;
+  /** 操作（回答・反映・中止）の失敗を、その操作の失敗として出す（画面への反映の失敗など、API の外の失敗に使う）。 */
+  reportFailure: (action: Exclude<RequirementErrorAction, "">, error: unknown) => void;
   /** 中止・期限切れなどで終わった（質問と回答の欄を出さない）。 */
   sessionEnded: boolean;
   state: RequirementState | null;
@@ -158,7 +169,17 @@ export function useRequirementSession(
   // 「条件を追加」で足す部分（質問の欄の代わりに、その部分の自由入力を出す。#1718）。
   const [addingSection, setAddingSection] = useState<RequirementSection | null>(null);
   const [answeringCandidateId, setAnsweringCandidateId] = useState("");
-  const [error, setError] = useState<unknown>("");
+  const [error, setErrorState] = useState<unknown>("");
+  const [errorAction, setErrorAction] = useState<RequirementErrorAction>("");
+  const setError = useCallback((value: unknown) => {
+    setErrorState(value);
+    setErrorAction("");
+  }, []);
+  const reportFailure = useCallback((action: Exclude<RequirementErrorAction, "">, value: unknown) => {
+    // 理由の無い失敗（null・空文字）でも、失敗した操作の文は出す。
+    setErrorState(value == null || value === "" ? t(REQUIREMENT_ERROR_OPERATION_KEYS[action]) : value);
+    setErrorAction(action);
+  }, []);
   const [busyAction, setBusyAction] = useState<RequirementBusyAction>(initialBusy);
   const mountedRef = useRef(false);
   // 送っている回答の要求（取りやめるときに中断する）。
@@ -264,7 +285,7 @@ export function useRequirementSession(
       // 取りやめた回答（確認せずに SQL の生成へ進んだ）の失敗は出さない。
       if (abort.signal.aborted) return;
       await reloadAfterConflict(cause, session);
-      setError(cause instanceof Error ? cause : t("nl2sql.clarification.error.answer"));
+      reportFailure("answer", cause);
     } finally {
       if (answerAbortRef.current === abort) answerAbortRef.current = null;
       if (mountedRef.current) {
@@ -327,13 +348,13 @@ export function useRequirementSession(
         });
       }
       if (!applied.requirement?.clarified_question_ja?.trim()) {
-        setError(t("nl2sql.clarification.error.apply"));
+        reportFailure("apply", t("nl2sql.clarification.error.apply"));
         return null;
       }
       return applied;
     } catch (cause) {
       await reloadAfterConflict(cause, session);
-      setError(cause instanceof Error ? cause : t("nl2sql.clarification.error.apply"));
+      reportFailure("apply", cause);
       return null;
     } finally {
       if (mountedRef.current) setBusyAction("");
@@ -349,7 +370,7 @@ export function useRequirementSession(
       await cancelQuerySession(session.id);
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause : t("nl2sql.clarification.error.cancel"));
+      reportFailure("cancel", cause);
       return false;
     } finally {
       if (mountedRef.current) setBusyAction("");
@@ -363,7 +384,9 @@ export function useRequirementSession(
     busyAction,
     setBusyAction,
     error,
+    errorAction,
     setError,
+    reportFailure,
     sessionEnded,
     state,
     draft,
@@ -522,14 +545,55 @@ export function RequirementCheckFailure({
   );
 }
 
-/** 回答・反映・中止の失敗（画面の文は Banner、API の失敗は「詳細」付きの `ApiErrorBanner`。#1715）。 */
-export function RequirementErrorBanner({ error }: { error: unknown }) {
+/** 失敗した操作の文（回答・反映・中止）。 */
+const REQUIREMENT_ERROR_OPERATION_KEYS = {
+  answer: "nl2sql.clarification.error.answer",
+  apply: "nl2sql.clarification.error.apply",
+  cancel: "nl2sql.clarification.error.cancel",
+} as const;
+
+/**
+ * 回答・反映・中止の失敗（要約は失敗した操作の文、API の理由は本文、技術的な詳細は「詳細」。#1715・#6213）。
+ * 操作の失敗でない案内（`action` が ""。確認の開始の案内）は Banner の 1 文で出す。
+ */
+export function RequirementErrorBanner({
+  error,
+  action = "",
+}: {
+  error: unknown;
+  action?: RequirementErrorAction;
+}) {
   if (!error) return null;
-  if (typeof error === "string") return <Banner severity="danger">{error}</Banner>;
   // 確認への答え（自由入力）を安全チェックが止めた案内は、答えの欄のあるカードの中に出す（`RequirementGuardrailNotice`。
   // 起点の直下。#5205）。ここでは重ねない。
   if (isGuardrailBlockedError(error)) return null;
-  return <ApiErrorBanner error={error} fallback={t("nl2sql.requirementFailure.fallback")} />;
+  if (!action) {
+    if (typeof error === "string") return <Banner severity="danger">{error}</Banner>;
+    return <ApiErrorBanner error={error} fallback={t("nl2sql.requirementFailure.fallback")} />;
+  }
+  return (
+    <OperationErrorBanner
+      error={error}
+      operation={t(REQUIREMENT_ERROR_OPERATION_KEYS[action])}
+      testId={`nl2sql-clarification-${action}-error`}
+    />
+  );
+}
+
+/** 回答・反映の失敗が、確認のカードの失敗の枠（`RequirementCardError`）に出るか（パネルの見出しの下に重ねない）。 */
+export function requirementErrorShownInCard(controller: RequirementSessionController): boolean {
+  const cardShown = Boolean(controller.activeItem) || controller.showApply;
+  return cardShown && (controller.errorAction === "answer" || controller.errorAction === "apply");
+}
+
+/**
+ * 確認のカードの失敗の枠（答えの操作の直前）。回答・反映はカードの操作なので、失敗はここに出す（messaging.md §10.1。
+ * #6213）。安全チェックが答えを止めた案内（#5205）は今までどおり `RequirementGuardrailNotice`。
+ */
+function RequirementCardError({ controller }: { controller: RequirementSessionController }) {
+  if (isGuardrailBlockedError(controller.error)) return <RequirementGuardrailNotice error={controller.error} />;
+  if (controller.sessionEnded || !requirementErrorShownInCard(controller)) return null;
+  return <RequirementErrorBanner error={controller.error} action={controller.errorAction} />;
 }
 
 /**
@@ -760,7 +824,7 @@ export function RequirementCard({
           idPrefix={`${idPrefix}-clarification`}
           testId="nl2sql-clarification-card"
           items={[item]}
-          error={<RequirementGuardrailNotice error={controller.error} />}
+          error={<RequirementCardError controller={controller} />}
           value={{ [activeItem.id]: { optionIds: selectedCandidateIds, otherText: freeText } }}
           onValueChange={(draft) => {
             const entry = draft[activeItem.id];
@@ -830,7 +894,7 @@ export function RequirementCard({
         idPrefix={`${idPrefix}-confirm`}
         testId="nl2sql-clarification-card"
         items={[item]}
-        error={<RequirementGuardrailNotice error={controller.error} />}
+        error={<RequirementCardError controller={controller} />}
         value={{
           [item.id]: { optionIds: confirmTarget && checkedId ? [checkedId] : [], otherText: freeText },
         }}

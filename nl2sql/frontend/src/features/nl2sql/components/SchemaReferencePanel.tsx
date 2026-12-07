@@ -1,5 +1,5 @@
 import { Plus, RefreshCw, Table2 } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -50,6 +50,7 @@ export function SchemaReferencePanel({
   onRefreshSchema,
   refreshing = false,
   refreshStarting = false,
+  refreshError,
   showRefreshProgress = true,
   searchQuery,
   onSearchQueryChange,
@@ -105,6 +106,11 @@ export function SchemaReferencePanel({
    * false を渡す（同じ処理の詳細表示は 1 つ。messaging §3.7・§10.2、#2034）。
    */
   showRefreshProgress?: boolean;
+  /**
+   * 「スキーマを更新」で始めた再取得の失敗（`OperationErrorBanner`）。押したボタンの直下に出す（進行と同じパネルの中。
+   * ページの先頭へ送らない。messaging.md §10.1。#6213）。
+   */
+  refreshError?: ReactNode;
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
   hasMore?: boolean;
@@ -185,6 +191,9 @@ export function SchemaReferencePanel({
   const listHidden = loading || profileUnselected;
   // 読み取れずに表が 1 件も無いときは、空の案内と件数を出さない（#4222）。
   const loadUnavailable = !listHidden && loadFailed && (catalog?.tables.length ?? 0) === 0;
+  /** 表が 1 件も無く、「スキーマを更新」を出す枠を描くか。 */
+  const emptyCatalogFrame =
+    !listHidden && !loadUnavailable && filteredTables.length === 0 && catalogEmpty && Boolean(onRefreshSchema);
   const loadedAllUnfiltered = !listHidden && !searching && !hasMore && catalog !== null;
   const loadedUnfilteredCount = scopedTables.length;
   // render の中で前の値と比べて合わせる（effect で setState しない。React の「props の変化で state を合わせる」型）。
@@ -291,6 +300,10 @@ export function SchemaReferencePanel({
         />
       ) : null}
 
+      {/* 失敗は「スキーマを更新」の直下（下の空の枠の中）に出す。検索・業務プロファイルの切替で枠が無くなった後も、
+          失敗が画面から消えないように、枠が無いときはここに出す（ページの先頭は出さない。#6213）。 */}
+      {emptyCatalogFrame ? null : refreshError}
+
       {!listHidden && detailLoadError ? (
         <div data-testid="nl2sql-schema-detail-error">
           <Banner
@@ -321,7 +334,7 @@ export function SchemaReferencePanel({
         </p>
       ) : null}
 
-      {!listHidden && !loadUnavailable && filteredTables.length === 0 && catalogEmpty && onRefreshSchema && (
+      {emptyCatalogFrame && (
         <div className="grid min-w-0 gap-3 rounded-md border border-dashed border-border p-4 text-sm text-fg-muted">
           <p className="[overflow-wrap:anywhere]">{t("nl2sql.schema.emptyCatalog")}</p>
           <div>
@@ -335,6 +348,7 @@ export function SchemaReferencePanel({
               <span>{t("nl2sql.schema.refresh")}</span>
             </Button>
           </div>
+          {refreshError}
         </div>
       )}
 

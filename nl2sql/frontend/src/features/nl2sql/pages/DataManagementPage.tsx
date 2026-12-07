@@ -10,6 +10,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Database, Eye, FileSpreadsheet, Play, RefreshCw, Table2, Trash2, Upload, X } from "lucide-react";
 
 import {
+  apiErrorMessage as sharedApiErrorMessage,
   compareNames,
   Button,
   ButtonLink,
@@ -46,6 +47,7 @@ import { SyntheticReview } from "../SyntheticReview";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { ErrorState } from "@/components/StateViews";
+import { OperationErrorBanner } from "@/components/page-notice";
 import { FileDropzone } from "@/components/ui/file-dropzone";
 import { apiFetch, apiGet, apiPost, isTimeoutError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -264,6 +266,9 @@ export function DataManagementPage() {
   const [exportLoading, setExportLoading] = useState(false);
   const [exportError, setExportError] = useState("");
   const [csvUploading, setCsvUploading] = useState(false);
+  // CSV の失敗は操作ごとに持つ: ファイルの読み込みの失敗はファイル欄の直下、アップロードの失敗は押した
+  // 「アップロード」のボタンの直下（messaging.md §3.3・§10.1。#6213）。
+  const [csvFileError, setCsvFileError] = useState("");
   const [csvUploadError, setCsvUploadError] = useState("");
   const [syntheticLoading, setSyntheticLoading] = useState<SyntheticLoading>("");
   // 「テーブル再取得」を押して始めた取得か。失敗の「再試行」からの取得ではボタンを回さない（#819）。
@@ -404,6 +409,7 @@ export function DataManagementPage() {
       csvBase64 ||
       csvConfirmation ||
       csvUploadResult ||
+      csvFileError ||
       csvUploadError ||
       csvMode !== "insert"
   );
@@ -447,7 +453,6 @@ export function DataManagementPage() {
   const syntheticResultLimitError =
     syntheticResultLimit === null ? t("queryResults.rowLimit.error") : "";
   const syntheticResultError = syntheticErrorOperation === "results" ? syntheticError : "";
-  const syntheticWorkspaceError = syntheticErrorOperation === "results" ? "" : syntheticError;
   const canLoadSyntheticDataResults = Boolean(
     (!selectedRun?.preview || (["ready", "applied"].includes(selectedRun.review_status ?? "") && !reviewExpired(selectedRun))) &&
     (selectedRun ? selectedRun.targets.some((target) => target.table_name === syntheticResultTable) : syntheticAvailableTables.includes(syntheticResultTable)) && syntheticResultLimit !== null && !syntheticLoading
@@ -704,6 +709,7 @@ export function DataManagementPage() {
     setCsvFilename(file.name);
     setCsvConfirmation("");
     setCsvBase64("");
+    setCsvFileError("");
     setCsvUploadError("");
     setCsvUploadResult(null);
     setCsvStep("file");
@@ -711,7 +717,7 @@ export function DataManagementPage() {
       const content = await fileToBase64(file);
       if (sequence === csvReadSequence.current) setCsvBase64(content);
     } catch {
-      if (sequence === csvReadSequence.current) setCsvUploadError(t("dbAdmin.runner.fileErrorRead"));
+      if (sequence === csvReadSequence.current) setCsvFileError(t("dbAdmin.runner.fileErrorRead"));
     }
   };
 
@@ -720,6 +726,7 @@ export function DataManagementPage() {
     setCsvConfirmation("");
     setCsvFilename("");
     setCsvBase64("");
+    setCsvFileError("");
     setCsvUploadResult(null);
     setCsvStep("file");
     setCsvFileResetSignal((value) => value + 1);
@@ -1197,7 +1204,8 @@ export function DataManagementPage() {
               canClearUpload={canClearCsvUpload}
               result={csvUploadResult}
               loading={csvUploading}
-              error={csvUploadError}
+              fileError={csvFileError}
+              uploadError={csvUploadError}
               tablesLoading={csvTablesQuery.isPending && !csvTablesQuery.data}
               tablesError={
                 csvTablesErrorMessage
@@ -1228,7 +1236,6 @@ export function DataManagementPage() {
                 if (value.trim()) setCsvStep("execute");
               }}
               onUpload={() => void uploadCsv()}
-              onRetry={() => void uploadCsv()}
               onTablesRetry={() => void csvTablesQuery.refetch()}
               onLoadMore={() => void csvTablesQuery.fetchNextPage()}
             />
@@ -1283,7 +1290,8 @@ export function DataManagementPage() {
               canClearSyntheticDataResults={canClearSyntheticDataResults}
               loading={syntheticLoading}
               tablesButtonLoading={syntheticLoading === "tables" && syntheticTablesFromButton}
-              error={syntheticWorkspaceError}
+              tablesError={syntheticErrorOperation === "tables" ? syntheticError : ""}
+              generateError={syntheticErrorOperation === "generate" ? syntheticError : ""}
               resultError={syntheticResultError}
               dbProfileRefreshRequired={dbProfileRefreshRequired}
               dbProfileRefreshing={dbProfileRefreshing}
@@ -1333,11 +1341,6 @@ export function DataManagementPage() {
               onClearSyntheticGeneration={clearSyntheticGeneration}
               onLoadSyntheticDataResults={() => void loadSyntheticDataResults()}
               onClearSyntheticDataResults={() => clearSyntheticResultState({ resetLimit: true })}
-              onRetry={() => {
-                if (syntheticErrorOperation === "tables") void refreshSyntheticTables();
-                else if (syntheticErrorOperation === "results") void loadSyntheticDataResults();
-                else void generateSyntheticData();
-              }}
             />
             )}
             {syntheticDataResults && <Banner severity={syntheticDataResults.results.rows.length === 0 ? "warning" : "info"}>
@@ -1406,7 +1409,7 @@ function apiErrorMessage(
   timeoutParams?: Record<string, string | number>
 ) {
   if (isTimeoutError(error)) return t(timeoutKey, timeoutParams);
-  return error instanceof Error ? error.message : t(fallbackKey);
+  return sharedApiErrorMessage(error, t(fallbackKey));
 }
 
 function objectListErrorMessage(error: unknown) {
@@ -1626,7 +1629,8 @@ function CsvUploadWorkspace({
   canClearUpload,
   result,
   loading,
-  error,
+  fileError,
+  uploadError,
   tablesLoading,
   tablesError,
   hasNextPage,
@@ -1641,7 +1645,6 @@ function CsvUploadWorkspace({
   onClearUpload,
   onConfirmationChange,
   onUpload,
-  onRetry,
   onTablesRetry,
   onLoadMore,
 }: {
@@ -1662,7 +1665,10 @@ function CsvUploadWorkspace({
   canClearUpload: boolean;
   result: DbAdminCsvUploadData | null;
   loading: boolean;
-  error: string;
+  /** ファイルの読み込みの失敗（ファイル欄の直下に出す）。 */
+  fileError: string;
+  /** アップロードの失敗（押した「アップロード」のボタンの直下に出す）。 */
+  uploadError: string;
   tablesLoading: boolean;
   tablesError: string;
   hasNextPage: boolean;
@@ -1677,7 +1683,6 @@ function CsvUploadWorkspace({
   onClearUpload: () => void;
   onConfirmationChange: (value: string) => void;
   onUpload: () => void;
-  onRetry: () => void;
   onTablesRetry: () => void;
   onLoadMore: () => void;
 }) {
@@ -1775,8 +1780,6 @@ function CsvUploadWorkspace({
           </div>
         </fieldset>
 
-        {error && <ErrorState message={error} onRetry={onRetry} />}
-
         {/* ファイル選択とアップロードモードは FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
         {/* モードの列は欄の幅（md）だけにし、残りをファイルの選択に使う（半分の幅ではファイル名が読めない）。 */}
         <FormGrid className="@2xl:grid-cols-[minmax(0,1fr)_auto]">
@@ -1792,6 +1795,7 @@ function CsvUploadWorkspace({
           icon="spreadsheet"
           required
           dataTestId="data-csv-file-field"
+          errorText={fileError}
           disabled={loading}
           onFiles={([file]) => onFilePick(file)}
           onClear={onFileClear}
@@ -1862,6 +1866,12 @@ function CsvUploadWorkspace({
               testId="data-csv-upload-processing"
             />
           ) : null}
+          {/* アップロードの失敗は、押したボタンの直下にアップロードの文で出す（ファイル欄より上に出さない。#6213）。 */}
+          <OperationErrorBanner
+            error={uploadError}
+            operation={t("dataMgmt.error.csvUpload")}
+            testId="data-csv-upload-error"
+          />
         </fieldset>
 
         {result && (
@@ -1971,7 +1981,8 @@ function SyntheticWorkspace({
   canClearSyntheticDataResults,
   loading,
   tablesButtonLoading,
-  error,
+  tablesError,
+  generateError,
   resultError,
   dbProfileRefreshRequired,
   dbProfileRefreshing,
@@ -1991,7 +2002,6 @@ function SyntheticWorkspace({
   onClearSyntheticGeneration,
   onLoadSyntheticDataResults,
   onClearSyntheticDataResults,
-  onRetry,
 }: {
   generationProgress: ReactNode;
   submitting: boolean;
@@ -2022,7 +2032,10 @@ function SyntheticWorkspace({
   loading: SyntheticLoading;
   /** 「テーブル再取得」を押して始めた取得の間だけ true（#819）。 */
   tablesButtonLoading: boolean;
-  error: string;
+  /** 対象テーブル一覧の取得の失敗（押した「テーブル一覧を取得」の直下に出す。#6213）。 */
+  tablesError: string;
+  /** 生成の受付の失敗（押した「生成」のボタンの直下に出す。#6213）。 */
+  generateError: string;
   resultError: string;
   dbProfileRefreshRequired: boolean;
   dbProfileRefreshing: boolean;
@@ -2043,7 +2056,6 @@ function SyntheticWorkspace({
   onClearSyntheticGeneration: () => void;
   onLoadSyntheticDataResults: () => void;
   onClearSyntheticDataResults: () => void;
-  onRetry: () => void;
 }) {
   const generationSucceeded = syntheticData !== null && isSyntheticDataExecuted(syntheticData);
   const activeStep = generationSucceeded || syntheticDataResults ? 1 : 0;
@@ -2084,7 +2096,6 @@ function SyntheticWorkspace({
         title={t("dataTools.synthetic.title")}
         description={t("dataMgmt.section.syntheticHint")}
       />
-      {error && <ErrorState message={error} onRetry={onRetry} />}
       <DbObjectStepIndicator
         steps={[
           t("dataTools.syntheticData.stepTarget"),
@@ -2180,7 +2191,7 @@ function SyntheticWorkspace({
               variant="primary"
               size="lg"
               className="w-full sm:w-auto"
-              // 押した取得の間だけ回す。失敗の「再試行」からの取得では無効にするだけ（候補の一覧の読込表示が出す。#819）。
+              // 押した取得の間だけ回す（#819）。
               loading={tablesButtonLoading}
               disabled={
                 !syntheticProfileName ||
@@ -2192,6 +2203,11 @@ function SyntheticWorkspace({
               <span>{t("dataTools.syntheticData.refreshTables")}</span>
             </Button>
           </ContentActionBar>
+          <OperationErrorBanner
+            error={tablesError}
+            operation={t("dataTools.syntheticData.error.tables")}
+            testId="data-synthetic-tables-error"
+          />
 
           {/* 対象の表は業務プロファイルの許可する表（数百件になりうる）。複数を選ぶので、大量の候補から選ぶ共通の
               ListPicker にする（#608）。候補はプロファイルから全件を読んでいるので、検索は画面側で絞る。 */}
@@ -2311,6 +2327,12 @@ function SyntheticWorkspace({
                   />
                 </>
               }
+            />
+            {/* 生成の受付の失敗は、押した「生成」のボタンの直下に生成の文で出す（パネルの先頭に出さない。#6213）。 */}
+            <OperationErrorBanner
+              error={generateError}
+              operation={t("dataTools.error.syntheticData")}
+              testId="data-synthetic-generate-error"
             />
           </fieldset>
 

@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Download, RefreshCw } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Button,
   DataTable,
   EmptyState,
@@ -16,7 +17,7 @@ import {
   INFORMATION_LIST_SCROLL_CLASS,
 } from "@production-ready/ui";
 
-import { PageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
 import { FileDropzone } from "@/components/ui/file-dropzone";
 import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -41,7 +42,10 @@ export function GlossaryRulesPage() {
   const [legacyBusyAction, setLegacyBusyAction] = useState<LegacyBusyAction>(null);
   const legacyBusy = legacyBusyAction !== null;
   // danger（原因+対処）のみ Banner で常設表示。成功の「瞬間」は toast で 1 回通知する（messaging-spec §9 P1）。
+  // ページ先頭の案内は、登録内容の読み込みの失敗だけ。
   const [errorText, setErrorText] = useState<string | null>(null);
+  // 取込・出力の失敗は操作ごとの文で、押した操作の行の直下に出す（messaging.md §3.3・§10.1。#6213）。
+  const [operationError, setOperationError] = useState<{ kind: "import" | "export"; error: unknown } | null>(null);
   const [lastLoadedAt, setLastLoadedAt] = useState("");
   // 読込に失敗したか。一度も取得できていないときは、件数 0・空の案内を出さない（取得の失敗を空と取り違えさせない。#953）。
   const [loadFailed, setLoadFailed] = useState(false);
@@ -87,7 +91,7 @@ export function GlossaryRulesPage() {
         return;
       }
       setLoadFailed(true);
-      setErrorText(err instanceof Error ? err.message : t("glossary.error.load"));
+      setErrorText(apiErrorMessage(err, t("glossary.error.load")));
     } finally {
       if (loadControllerRef.current === controller) loadControllerRef.current = null;
       if (sequence === loadSequence.current) setLoading(false);
@@ -140,6 +144,7 @@ export function GlossaryRulesPage() {
     setLegacyTermsFilename(file.name);
     setLegacyBusyAction("import");
     setErrorText(null);
+    setOperationError(null);
     try {
       const data = await uploadLegacyLearningMaterialFile(file);
       setLegacyMaterial(data);
@@ -147,7 +152,7 @@ export function GlossaryRulesPage() {
       setLoadFailed(false);
       toast.success(t("glossary.message.legacyImported", { terms: Object.keys(data.glossary).length }));
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : t("glossary.error.importMaterial"));
+      setOperationError({ kind: "import", error: err });
     } finally {
       setLegacyBusyAction(null);
     }
@@ -157,6 +162,7 @@ export function GlossaryRulesPage() {
     if (loading || legacyBusy) return;
     setLegacyBusyAction("export");
     setErrorText(null);
+    setOperationError(null);
     try {
       const filename = "terms.xlsx";
       const response = await apiFetch("/api/nl2sql/legacy-learning-material/terms/export.xlsx", {
@@ -166,7 +172,7 @@ export function GlossaryRulesPage() {
       downloadBlob(filename, await response.blob());
       toast.success(t("common.action.downloaded"));
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : t("glossary.error.exportMaterial"));
+      setOperationError({ kind: "export", error: err });
     } finally {
       setLegacyBusyAction(null);
     }
@@ -224,6 +230,15 @@ export function GlossaryRulesPage() {
             rows={legacyTerms}
             onImport={(file) => void importLegacyTerms(file)}
             onExport={() => void exportLegacyTerms()}
+            actionResult={
+              <OperationErrorBanner
+                error={operationError?.error}
+                operation={t(
+                  operationError?.kind === "export" ? "glossary.error.exportMaterial" : "glossary.error.importMaterial"
+                )}
+                testId="glossary-rules-operation-error"
+              />
+            }
           />
         </DbObjectManagementPanelShell>
       </PageBody>
@@ -278,6 +293,7 @@ function GlobalMaterialPanel({
   rows,
   onImport,
   onExport,
+  actionResult,
 }: {
   headingId: string;
   title: string;
@@ -293,6 +309,8 @@ function GlobalMaterialPanel({
   rows: Array<{ term: string; definition: string }>;
   onImport: (file: File) => void;
   onExport: () => void;
+  /** 取込・出力の結果（失敗）。押した操作の行の直下に出す（messaging.md §3.3・§10.1。#6213）。 */
+  actionResult?: ReactNode;
 }) {
   return (
     <section className="grid min-w-0 content-start gap-3">
@@ -329,6 +347,7 @@ function GlobalMaterialPanel({
           <span>{exportLabel}</span>
         </Button>
       </div>
+      {actionResult}
       {loading ? (
         <DbManagementLoadingSkeleton
           idPrefix="glossary-terms"

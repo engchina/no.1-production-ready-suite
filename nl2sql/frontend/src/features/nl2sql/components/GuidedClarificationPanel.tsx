@@ -216,12 +216,15 @@ export function GuidedClarificationPanel({
    */
   function applyToGeneration(applied: QuerySession) {
     releasedRef.current = true;
-    onApplyRequirement(
+    const reflected = onApplyRequirement(
       sessionQuestionRef.current || question,
       applied.requirement?.clarified_question_ja?.trim() ?? "",
       applied.profile_id,
       applied.id
     );
+    // 画面に反映できなかった（草稿を保存できない）ときはパネルが残る。失敗は押した「この内容で SQL を生成して実行」の
+    // あるカードに出す（実行ボタンの下ではなく起点の確認のパネル。messaging.md §10.1。#6213）。
+    if (!reflected) controller.reportFailure("apply", t("workspace.storageFailed"));
   }
 
   const applyRequirement = async () => {
