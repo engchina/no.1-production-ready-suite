@@ -18,7 +18,7 @@ updated: 2026-12-07
 ```tsx
 <div data-nav-mode="drawer" className="flex h-screen flex-col">          {/* md 未満だけ縦並び */}
   <a className="pr-skip-link" href="#pr-main" inert={open}>本文へスキップ</a>
-  <div data-testid="nav-drawer-bar">              {/* 本文のスクロールの外。landmark にしない */}
+  <div data-testid="nav-drawer-bar" data-surface="inverted"> {/* 本文のスクロールの外。landmark にしない。サイドバーと同じ暗い面 */}
     <Button variant="ghost" iconOnly touchTarget icon={Menu}
       aria-label="メニュー" aria-expanded={open} aria-controls={drawerId} />
     {/* 製品名（Sidebar の title を context で受け取る） */}

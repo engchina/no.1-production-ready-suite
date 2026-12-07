@@ -581,12 +581,13 @@ function SidebarAccountIdentity({
       {/* 利用者のアイコンは名前と役割の 2 行のまとまりの中央に置く（ナビの行のアイコン。文字の 1 行目にそろえる規則の例外。#2371）。 */}
       <UserRound className="shrink-0" size={20} aria-hidden data-icon-align-skip="" />
       <div className="min-w-0 flex-1">
-        <div className={cn("truncate whitespace-nowrap text-sm font-medium leading-6", active ? "text-fg-on-accent" : "text-fg")} title={name}>
+        <div className={cn("truncate whitespace-nowrap text-sm font-medium leading-6", active ? "text-fg-on-accent forced-colors:text-[HighlightText]" : "text-fg")} title={name}>
           {name}
         </div>
         {roles ? (
           <div
-            className={cn("truncate whitespace-nowrap text-xs leading-5", active ? "text-fg-on-accent" : "text-fg-subtle")}
+            // 強制カラーの現在地は Highlight の地（forced-color-adjust: none が子に継がれる）。文字は HighlightText にする。
+            className={cn("truncate whitespace-nowrap text-xs leading-5", active ? "text-fg-on-accent forced-colors:text-[HighlightText]" : "text-fg-subtle")}
             title={rolesLabel ?? roles}
           >
             {rolesLabel ? (
