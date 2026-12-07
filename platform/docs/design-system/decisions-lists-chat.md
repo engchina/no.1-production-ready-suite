@@ -47,7 +47,7 @@ import { SearchField } from "@production-ready/ui";
 
 - **ソートの当たり判定を `<th>` 全体に**（`.pr-sort-header`）。旧実装は `<button>` が文字高（約15px）しかなく、**24px 最小タップ領域も割っていました**。hover も無く押せると分かりませんでした
 - `wordBreak: "break-word"` を廃止 → 日本語が任意の文字で分断される問題を解消
-- 外枠と角丸は持たない。表頭は面と同じ地（`bg-surface`）で、表の下に 1 本の線（#6150）
+- 外枠と角丸は持たない。表頭は窪みの地（`bg-surface-sunken`。#6239）で、表の下に 1 本の線（#6150）
 - 見出しセルは折り返さない。並べ替えボタンの高さは `--button-height-sm`（タッチ端末 44px）
 - 一覧用の optional props（platform #56）: `stickyHeader`、`visibleRows`（表頭 + 先頭 N 行の実測高さで内部スクロール）、`scrollAriaLabel`（キーボードでスクロールできる region）、`selectedRowKey` / `isRowSelected`、`rowProps`、`renderRowDetail`、列の `rowHeader`。詳細は `components-reference.md`。**アプリで `<table>` を手書きしない**（例外は、元の文書の表を再現して編集する見出しなしのグリッドだけ。#129）
 

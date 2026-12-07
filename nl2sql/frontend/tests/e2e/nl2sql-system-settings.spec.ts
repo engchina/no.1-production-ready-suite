@@ -3012,23 +3012,23 @@ test("外観設定でダーク/ライト/自動テーマを切り替えられる
       probe.remove();
       return color;
     }, name);
-  // サイドバー（md 未満は上端のバー）はテーマの面（--color-surface）に載る（常時暗い面にしない。#6145）。
+  // サイドバー（md 未満は上端のバー）は常時暗い面（--color-sidebar）に載る（#6239）。
   const sidebarBg = () =>
     page.evaluate(() => getComputedStyle(document.querySelector("aside, [data-nav-drawer-bar]")!).backgroundColor);
 
-  // 既定はライト。地もサイドバーも同じ白の 1 枚（#6145）。
+  // 既定はライト。地は白の 1 枚（#6145）、サイドバーは紺（--color-sidebar = blue-850。#6239）。
   await expect(html).not.toHaveClass(/dark/);
   await expect.poll(bgVar).toBe(hexToRgb("#ffffff"));
-  expect(await sidebarBg()).toBe(hexToRgb("#ffffff"));
+  expect(await sidebarBg()).toBe(hexToRgb("#11253f"));
 
   const toggle = page.getByTestId("appearance-theme-toggle");
   await toggle.getByRole("button", { name: "ダーク" }).click();
   await expect(html).toHaveClass(/dark/);
   // 冷調 blue-gray の semantic token。ダークは純黒を使わず、地と面は同じ 1 枚（#6158）。
-  // canvas = サイドバー = surface の neutral-900 / fg = neutral-100 / fg-muted = neutral-350 /
+  // canvas = surface の neutral-900 / サイドバー = neutral-1000 / fg = neutral-100 / fg-muted = neutral-350 /
   // border-control = neutral-650 / accent-emphasis = blue-600（いずれもダーク側の値）
   await expect.poll(bgVar).toBe(hexToRgb("#181c23"));
-  expect(await sidebarBg()).toBe(hexToRgb("#181c23"));
+  expect(await sidebarBg()).toBe(hexToRgb("#0b0e13"));
   expect(await tokenVar("--color-fg")).toBe(hexToRgb("#f2f4f7"));
   expect(await tokenVar("--color-fg-muted")).toBe(hexToRgb("#b2bac5"));
   expect(await tokenVar("--color-border-control")).toBe(hexToRgb("#5d6878"));

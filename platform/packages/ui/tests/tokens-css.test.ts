@@ -32,7 +32,7 @@ describe("tokens CSS", () => {
     expect(typography).not.toMatch(/--font-weight-bold|--text-display/);
   });
 
-  it("面は 1 枚: ライトの地は白・カードに影なし・サイドバーはテーマの面で、ナビの行は 32px（タッチ端末 44px）（#6145）", () => {
+  it("面は 1 枚: ライトの地は白・カードに影なし・ナビの行は 32px（タッチ端末 44px）（#6145）。サイドバーは常時暗い面（#6239）", () => {
     // ダークの地も面と同じ色にする（#6158）。
     expect(colors).toMatch(/--color-canvas:\s*light-dark\(var\(--neutral-0\),\s*var\(--neutral-900\)\);/);
     expect(colors).toMatch(/--color-surface:\s*light-dark\(var\(--neutral-0\),\s*var\(--neutral-900\)\);/);
@@ -42,10 +42,11 @@ describe("tokens CSS", () => {
     expect(spacing).toMatch(/--nav-item-height:\s*32px;/);
     expect(spacing).toMatch(/@media \(pointer: coarse\) \{[^}]*\{[^}]*--nav-item-height:\s*var\(--control-height-touch\);/);
     const component = (name: string) => readFileSync(new URL(`../src/components/app-shell/${name}`, import.meta.url), "utf8");
-    // 常時暗い面はツールチップだけ（サイドバーの吹き出しを含む）。サイドバーと狭い画面の上端のバーには付けない。
-    expect(component("Sidebar.tsx").match(/data-surface="inverted"/g)).toHaveLength(1);
+    // サイドバーと狭い画面の上端のバーは常時暗い面で、本文との間に線を引かない（#6239）。
+    expect(component("Sidebar.tsx")).toMatch(/<aside\s+(?:\/\/[^\n]*\s+)*data-surface="inverted"/);
+    expect(component("Sidebar.tsx")).not.toMatch(/sidebar-shell[^"]*border-r/);
     expect(component("Sidebar.tsx")).toMatch(/role="tooltip"[\s\S]{0,80}data-surface="inverted"/);
-    expect(component("AppShell.tsx")).not.toContain('data-surface="inverted"');
+    expect(component("AppShell.tsx")).toMatch(/data-nav-drawer-bar=""\s+data-surface="inverted"/);
     // タブの無い見出しの下線は、本文をスクロールしたとき（`data-scrolled`）だけ出す。終わらない animation（スクロール連動）は使わない。
     expect(component("PageHeader.tsx")).toContain('"border-b border-transparent pb-3 pt-6 data-[scrolled]:border-border"');
     expect(read("tokens/base.css")).not.toContain("animation-timeline");
