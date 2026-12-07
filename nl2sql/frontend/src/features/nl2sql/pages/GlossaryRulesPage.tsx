@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { BookOpen, Download, RefreshCw } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Button,
   DataTable,
   EmptyState,
@@ -90,7 +91,7 @@ export function GlossaryRulesPage() {
         return;
       }
       setLoadFailed(true);
-      setErrorText(err instanceof Error ? err.message : t("glossary.error.load"));
+      setErrorText(apiErrorMessage(err, t("glossary.error.load")));
     } finally {
       if (loadControllerRef.current === controller) loadControllerRef.current = null;
       if (sequence === loadSequence.current) setLoading(false);

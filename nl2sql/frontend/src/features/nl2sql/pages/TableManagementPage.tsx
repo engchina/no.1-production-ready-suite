@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Code2, Download, Eye, RefreshCw, Table2, Trash2, Upload } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Button,
   toast,
   StatusBadge,
@@ -360,7 +361,7 @@ function objectListErrorMessage(error: unknown, fallbackKey: Parameters<typeof t
       seconds: requestTimeoutSeconds(API_TIMEOUT_MS.interactiveList),
     });
   }
-  return error instanceof Error ? error.message : t(fallbackKey);
+  return apiErrorMessage(error, t(fallbackKey));
 }
 
 export function TableManagementPage() {
@@ -721,7 +722,7 @@ export function TableManagementPage() {
       }
       setDropError(dbAdminExecuteFailureMessage(result, t("tableMgmt.error.drop")));
     } catch (err) {
-      setDropError(err instanceof Error ? err.message : t("tableMgmt.error.drop"));
+      setDropError(apiErrorMessage(err, t("tableMgmt.error.drop")));
     } finally {
       setLoading("");
     }

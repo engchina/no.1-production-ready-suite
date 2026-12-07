@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Code2, Download, Eye, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Banner,
   Button,
   Disclosure,
@@ -292,7 +293,7 @@ function objectListErrorMessage(error: unknown, fallbackKey: Parameters<typeof t
       seconds: requestTimeoutSeconds(API_TIMEOUT_MS.interactiveList),
     });
   }
-  return error instanceof Error ? error.message : t(fallbackKey);
+  return apiErrorMessage(error, t(fallbackKey));
 }
 
 export function ViewManagementPage() {
@@ -564,7 +565,7 @@ export function ViewManagementPage() {
       }
       setDropError(dbAdminExecuteFailureMessage(result, t("viewMgmt.error.drop")));
     } catch (err) {
-      setDropError(err instanceof Error ? err.message : t("viewMgmt.error.drop"));
+      setDropError(apiErrorMessage(err, t("viewMgmt.error.drop")));
     } finally {
       setLoading("");
     }
@@ -584,7 +585,7 @@ export function ViewManagementPage() {
       if (sequence === joinWhereRequest.current) setJoinWhere(result);
     } catch (err) {
       if (sequence === joinWhereRequest.current) {
-        setJoinWhereError(err instanceof Error ? err.message : t("viewMgmt.error.extract"));
+        setJoinWhereError(apiErrorMessage(err, t("viewMgmt.error.extract")));
       }
     } finally {
       if (sequence === joinWhereRequest.current) setLoading("");

@@ -1,6 +1,7 @@
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
 import { useWorkspaceState, useWorkspaceRevalidation, useWorkspaceDraftWriter, useWorkspaceActive, useTransientDraftGuard, WorkspaceResultNotice } from "@/components/WorkspaceState";
 import {
+  apiErrorMessage,
   Button,
   ChatGuardrailNotice,
   isGuardrailBlockedError,
@@ -156,7 +157,7 @@ const WORKBENCH_SCHEMA_REFRESH_HEADER = "workbench-header";
 const WORKBENCH_SCHEMA_REFRESH_PANEL = "workbench-schema-panel";
 
 function messageFromError(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
+  return apiErrorMessage(error, fallback);
 }
 
 /** 業務プロファイルが削除済み・権限なしで使えない（利用の情報の 404 / 403）。 */
@@ -1093,7 +1094,7 @@ function ExecutableNl2SqlWorkbench() {
         })
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("nl2sql.recommend.autoDetectFailed"));
+      toast.error(apiErrorMessage(err, t("nl2sql.recommend.autoDetectFailed")));
     } finally {
       setDetecting(false);
     }
@@ -1121,7 +1122,7 @@ function ExecutableNl2SqlWorkbench() {
       setSampleImport({
         origin,
         importing: false,
-        error: err instanceof Error ? err.message : t("nl2sql.sample.importFailed"),
+        error: apiErrorMessage(err, t("nl2sql.sample.importFailed")),
       });
     }
   }, [clearTrackedJob, loadCatalog]);

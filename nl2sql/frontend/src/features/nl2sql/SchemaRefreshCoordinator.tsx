@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { toast } from "@production-ready/ui";
+import { apiErrorMessage, toast } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 import { useValuesChanged } from "@/lib/render-sync";
@@ -144,8 +144,7 @@ export function SchemaRefreshCoordinator({
       }
       return nextJob;
     } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : t("dataMgmt.schemaJob.submitError");
+      const message = apiErrorMessage(cause, t("dataMgmt.schemaJob.submitError"));
       // 表示は各ページの固定面(Banner / FormStatus)が正本。Toast と二重表示しない
       // (messaging spec §0.6)。context の error だけを更新する。
       setError(message);

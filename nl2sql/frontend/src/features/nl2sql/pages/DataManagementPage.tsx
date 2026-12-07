@@ -10,6 +10,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Database, Eye, FileSpreadsheet, Play, RefreshCw, Table2, Trash2, Upload, X } from "lucide-react";
 
 import {
+  apiErrorMessage as sharedApiErrorMessage,
   compareNames,
   Button,
   ButtonLink,
@@ -1408,7 +1409,7 @@ function apiErrorMessage(
   timeoutParams?: Record<string, string | number>
 ) {
   if (isTimeoutError(error)) return t(timeoutKey, timeoutParams);
-  return error instanceof Error ? error.message : t(fallbackKey);
+  return sharedApiErrorMessage(error, t(fallbackKey));
 }
 
 function objectListErrorMessage(error: unknown) {

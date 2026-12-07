@@ -1671,7 +1671,7 @@ export function ProfileManagementPage() {
       (tableObjectsQuery.error && !tableObjectsQuery.data ? tableObjectsQuery.error : null) ??
       (viewObjectsQuery.error && !viewObjectsQuery.data ? viewObjectsQuery.error : null) ??
       (schemaHeadQuery.error && !schemaHeadQuery.data ? schemaHeadQuery.error : null);
-    setMessage(error instanceof Error ? error.message : "");
+    setMessage(apiErrorMessage(error, ""));
   }
 
   // legacy hash 導線: 旧 #profile-learning は Select AI 設定へ正規化する
@@ -1799,7 +1799,7 @@ export function ProfileManagementPage() {
         }),
       }));
     } catch (error) {
-      if (editTargetRef.current === target) toast.error(error instanceof Error ? error.message : t("profiles.error.load"));
+      if (editTargetRef.current === target) toast.error(apiErrorMessage(error, t("profiles.error.load")));
     } finally {
       setBulkSelecting(false);
     }
@@ -1911,7 +1911,7 @@ export function ProfileManagementPage() {
       // 開始できなかった理由は、保存した業務プロファイルの結果の領域に出す（新規作成でも。#1784）。
       if (isProfileSaveTargetCurrent(editTargetRef.current, target, saved.id)) {
         setOracleSyncSubmissionError(
-          err instanceof Error ? err.message : t("profiles.oracle.sync.failed")
+          apiErrorMessage(err, t("profiles.oracle.sync.failed"))
         );
         setOracleSyncSubmissionErrorCode(err instanceof ApiError ? (err.errorCode ?? "") : "");
       }
@@ -1983,7 +1983,7 @@ export function ProfileManagementPage() {
       queryClient.setQueryData(["nl2sql", "oracle-sync-job", job.job_id], job);
     } catch (err) {
       setOracleSyncSubmissionError(
-        err instanceof Error ? err.message : t("profiles.oracle.sync.failed")
+        apiErrorMessage(err, t("profiles.oracle.sync.failed"))
       );
       setOracleSyncSubmissionErrorCode(err instanceof ApiError ? (err.errorCode ?? "") : "");
       selectAiCredential.refreshAfterError(err);

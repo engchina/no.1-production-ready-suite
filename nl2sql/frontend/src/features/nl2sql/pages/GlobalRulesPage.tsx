@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Download, Layers3, RefreshCw } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Button,
   DataTable,
   EmptyState,
@@ -76,7 +77,7 @@ export function GlobalRulesPage() {
         return;
       }
       setLoadFailed(true);
-      setErrorText(err instanceof Error ? err.message : t("globalRules.error.load"));
+      setErrorText(apiErrorMessage(err, t("globalRules.error.load")));
     } finally {
       if (loadControllerRef.current === controller) loadControllerRef.current = null;
       if (sequence === loadSequence.current) setLoading(false);

@@ -2,6 +2,7 @@ import { useWorkspaceState, useWorkspaceDraftWriter, useResetExecutionConsent } 
 import { ScopeExpressionEditor } from "./ScopeExpressionEditor";
 import { canonicalExpression, entitlementExpression, expressionError, expressionCounts } from "./scope-expression";
 import {
+  apiErrorMessage,
   Button,
   Banner,
   CombinedBanner,
@@ -1282,7 +1283,7 @@ export function SecurityDeepSecPage() {
       toast.success(t("security.deepsec.config.saved"));
       await loadPlan();
     } catch (cause) {
-      setConfigError(cause instanceof Error ? cause.message : t("security.common.saveError"));
+      setConfigError(apiErrorMessage(cause, t("security.common.saveError")));
     } finally {
       setConfigSaving(false);
     }
@@ -1304,7 +1305,7 @@ export function SecurityDeepSecPage() {
       toast.success(t("security.deepsec.config.synced"));
       await loadPlan();
     } catch (cause) {
-      setConfigError(cause instanceof Error ? cause.message : t("security.common.saveError"));
+      setConfigError(apiErrorMessage(cause, t("security.common.saveError")));
     } finally {
       setConfigSyncing(false);
     }
@@ -1332,7 +1333,7 @@ export function SecurityDeepSecPage() {
       toast.success(t("security.deepsec.applyFoundationDone"));
       await Promise.all([loadStatus(), loadPlan(), loadEntitlements()]);
     } catch (cause) {
-      setFoundationApplyError(cause instanceof Error ? cause.message : t("security.common.saveError"));
+      setFoundationApplyError(apiErrorMessage(cause, t("security.common.saveError")));
       await Promise.all([loadStatus(), loadPlan()]);
     } finally {
       setFoundationApplying(false);
@@ -1355,7 +1356,7 @@ export function SecurityDeepSecPage() {
       toast.success(t("security.deepsec.resetDone"));
       await load();
     } catch (cause) {
-      setResetError(cause instanceof Error ? cause.message : t("security.common.saveError"));
+      setResetError(apiErrorMessage(cause, t("security.common.saveError")));
     } finally {
       setResetting(false);
     }
@@ -1605,7 +1606,7 @@ export function SecurityDeepSecPage() {
       );
       toast.success(t("security.deepsec.entitlements.previewed"));
     } catch (cause) {
-      setEntitlementFormError(cause instanceof Error ? cause.message : t("security.common.loadError"));
+      setEntitlementFormError(apiErrorMessage(cause, t("security.common.loadError")));
     } finally {
       setEntitlementPreviewing(false);
     }
@@ -1648,7 +1649,7 @@ export function SecurityDeepSecPage() {
       toast.success(t("security.deepsec.entitlements.appliedToast"));
       await load();
     } catch (cause) {
-      setEntitlementFormError(cause instanceof Error ? cause.message : t("security.common.saveError"));
+      setEntitlementFormError(apiErrorMessage(cause, t("security.common.saveError")));
     } finally {
       setEntitlementApplying(false);
     }

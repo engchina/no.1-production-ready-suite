@@ -10,6 +10,7 @@ import { Database,
 } from "lucide-react";
 
 import {
+  apiErrorMessage,
   compareNames,
   ApiErrorDetailList,
   Button,
@@ -184,7 +185,7 @@ function objectListErrorMessage(error: unknown, fallbackKey: Parameters<typeof t
       seconds: requestTimeoutSeconds(API_TIMEOUT_MS.interactiveList),
     });
   }
-  return error instanceof Error ? error.message : t(fallbackKey);
+  return apiErrorMessage(error, t(fallbackKey));
 }
 
 function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
@@ -473,7 +474,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
             domains: [],
             domain_text: "",
             runtime: "",
-            warnings: [err instanceof Error ? err.message : t("metadataSql.error.details")],
+            warnings: [apiErrorMessage(err, t("metadataSql.error.details"))],
           };
         }
       }

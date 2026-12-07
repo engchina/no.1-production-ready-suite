@@ -5,6 +5,7 @@ import { PublishedOntologyDiagnostics } from "./PublishedOntologyDiagnostics";
 import { useWorkspaceState } from "@/components/WorkspaceState";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
 import {
+  apiErrorMessage,
   CopyButton,
   ApiErrorBanner,
   Button,
@@ -1228,10 +1229,7 @@ export function OntologyBuildSection({
           const notFound = err instanceof ApiError && err.status === 404;
           publishPollFailureCountRef.current += 1;
           if (notFound || publishPollFailureCountRef.current >= MAX_POLL_FAILURES) {
-            showNotice(
-              "danger",
-              err instanceof Error ? err.message : t("profiles.ontologyBuild.error.publish")
-            );
+            showNotice("danger", apiErrorMessage(err, t("profiles.ontologyBuild.error.publish")));
             setPublishJob(null);
           }
         })
