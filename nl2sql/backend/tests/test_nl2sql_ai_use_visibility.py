@@ -27,7 +27,7 @@ from pr_system_settings.auth.visibility import (
 from test_nl2sql_job_runtime import _PROFILE_ID, _request
 from test_sql_chat import ChatFixture, chat, request  # noqa: F401 - fixture を使う
 
-from app.features.nl2sql import router
+from app.features.nl2sql import ontology_router, router
 from app.features.nl2sql.models import (
     AllowedObjects,
     AnalyzeData,
@@ -644,3 +644,34 @@ def test_history_cancellation_shows_who_and_the_key_visible_to_the_viewer(
     admin = view(ADMIN)
     assert admin["cancelled-1"] == cancel("mcp", "alice さん", False, "合成のキー A")
     assert admin["cancelled-2"] == cancel("mcp", "admin さん", True, "合成のキー 管理")
+
+
+def test_system_admin_cannot_confirm_other_users_profile_recommendation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """業務プロファイルの推薦の確定（回答前の確認の入口）も、内容を足す操作なので作った本人だけ（#6206）。"""
+    confirmed: list[str] = []
+    monkeypatch.setattr(
+        ontology_router.ontology_runtime, "profile_recommendation_owner", lambda _id: "owner"
+    )
+    monkeypatch.setattr(
+        ontology_router.ontology_runtime,
+        "confirm_profile_recommendation",
+        lambda recommendation_id, _request: confirmed.append(recommendation_id),
+    )
+    body = ontology_router.ProfileRecommendationConfirmationRequest(
+        selected_profile_id=_PROFILE_ID,
+        selected_revision_id="revision-1",
+    )
+
+    def confirm(principal: Any) -> object:
+        return ontology_router.confirm_ontology_profile_recommendation(
+            "recommendation-1", body, _http(principal)
+        )
+
+    # system_admin には見えるが、足せない（403）。ほかの利用者には存在を漏らさない（404）。
+    _assert_others_content_forbidden(lambda: confirm(_principal("admin", admin=True)))
+    with pytest.raises(HTTPException) as hidden:
+        confirm(_principal("other"))
+    assert hidden.value.status_code == 404
+    assert confirmed == []

@@ -2287,6 +2287,36 @@ def test_profile_view_warnings_report_unresolved_objects(
     assert "公開済みオントロジー(スキーマ情報)" in warnings[0]
 
 
+def test_profile_recommendation_keeps_creator_for_owner_check(
+    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
+) -> None:
+    """推薦は作った利用者を持ち、確定の後も保つ。応答の推薦には入れない（#6206）。"""
+    api, _store, _legacy = runtime
+    recommendation = api.recommend_profiles(
+        OntologyProfileRecommendationRequest(question="販売分析で受注件数を表示"),
+        actor_user_uuid="user-1",
+    )
+    assert api.profile_recommendation_owner(recommendation.id) == "user-1"
+    assert "actor_user_uuid" not in recommendation.model_dump()
+
+    confirmed, _token = api.confirm_profile_recommendation(
+        recommendation.id,
+        ProfileRecommendationConfirmationRequest(
+            selected_profile_id="sales",
+            selected_revision_id=recommendation.candidates[0].ontology_revision_id,
+        ),
+    )
+    assert api.profile_recommendation_owner(confirmed.id) == "user-1"
+
+    # 作成者を渡さずに作った推薦は、持ち主が無い（route は本人の物とみなさない）。
+    ownerless = api.recommend_profiles(
+        OntologyProfileRecommendationRequest(question="販売分析で受注件数を表示")
+    )
+    assert api.profile_recommendation_owner(ownerless.id) == ""
+    with pytest.raises(OntologyNotFoundError):
+        api.profile_recommendation_owner("ontology_recommendation_unknown")
+
+
 def test_profile_recommendation_requires_explicit_confirmation_and_binds_token(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,

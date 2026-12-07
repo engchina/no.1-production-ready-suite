@@ -274,7 +274,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | `historyContent` | `ReactNode` | — | 履歴の中身（一覧・読み込み中・失敗・空・ページング） |
 | `label` | `string` | — | 会話の領域（`<section>`）の名前 |
 | `conversationTitle` / `conversationTitleLoading` | `string \| null` / `boolean` | — / `false` | 上端の行の会話の名前。名前が無く読み込み中なら `Skeleton`、どちらでもなければ何も出さない |
-| `newConversation` | `{ label, onClick, disabled? }` | — | 上端の行の右端の「新しい会話」（`MessageSquarePlus`） |
+| `newConversation` | `{ label, onClick, disabled?, result? }` | — | 上端の行の右端の「新しい会話」（`MessageSquarePlus`）。`result` は操作の結果（会話を作れなかったときの `ApiErrorBanner` など）で、上端の行の直下に全幅で出す（messaging.md §10.1。#6207） |
 | `historyToggleDisabled` | `boolean` | `false` | 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153） |
 | `logLabel` / `logRef` | `string` / `Ref<HTMLDivElement>` | — | 会話の欄（`role="log"`）の名前と要素 |
 | `children` | `ReactNode` | — | 会話の欄の中身 |

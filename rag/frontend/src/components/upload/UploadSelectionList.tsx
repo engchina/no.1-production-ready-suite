@@ -57,7 +57,7 @@ export function UploadSelectionList({
   return (
     <section
       aria-labelledby="upload-selection-title"
-      className="space-y-3 rounded-lg border border-border bg-surface p-4"
+      className="space-y-3"
       data-testid="upload-selection"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
