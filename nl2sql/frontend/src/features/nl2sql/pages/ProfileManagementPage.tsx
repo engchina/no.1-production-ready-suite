@@ -1868,9 +1868,7 @@ export function ProfileManagementPage() {
         setProfileSaveError(
           conflict
             ? t("profiles.error.saveConflict")
-            : err instanceof Error && err.message
-              ? err.message
-              : t("profiles.error.save")
+            : apiErrorMessage(err, t("profiles.error.save"))
         );
       }
       setLoading("");

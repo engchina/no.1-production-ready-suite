@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Trash2 } from "lucide-react";
 import {
+  apiErrorMessage,
   Banner,
   toast,
   Button,
@@ -64,7 +65,7 @@ export function SyntheticReview({ run, previews, stale, onUpdated }: {
       toast.success(t(discard ? "syntheticPreview.discarded" : "syntheticPreview.applied"));
     } catch (err) {
       setConfirmation("");
-      setError(err instanceof Error ? err.message : t("syntheticPreview.error"));
+      setError(apiErrorMessage(err, t("syntheticPreview.error")));
     } finally { setPending(false); }
   };
   return <section aria-label={t("syntheticPreview.title")} className="grid min-w-0 gap-3 rounded-md border border-border bg-surface p-4" data-testid="synthetic-review">

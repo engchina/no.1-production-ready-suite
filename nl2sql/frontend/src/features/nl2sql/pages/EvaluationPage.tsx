@@ -410,7 +410,7 @@ export function EvaluationPage() {
     } catch (cause) {
       setDownloadError({
         origin,
-        message: cause instanceof Error ? cause.message : t("qualityEvaluation.error.download"),
+        message: apiErrorMessage(cause, t("qualityEvaluation.error.download")),
       });
     } finally {
       setDownloading(null);

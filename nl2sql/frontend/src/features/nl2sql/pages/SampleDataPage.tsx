@@ -4,6 +4,7 @@ import { useValuesChanged } from "@/lib/render-sync";
 import { Database, FileSpreadsheet, RefreshCw, Trash2 } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Banner,
   Button,
   toast,
@@ -187,7 +188,7 @@ export function SampleDataPage() {
           return;
         }
         setSampleLoadFailed(true);
-        setMessage(err instanceof Error ? err.message : t("dataTools.error.sample"));
+        setMessage(apiErrorMessage(err, t("dataTools.error.sample")));
       })
       .finally(() => {
         if (sequence === loadSequence.current) setLoading("");
@@ -248,7 +249,7 @@ export function SampleDataPage() {
   useLayoutEffect(() => { reloadSampleStateRef.current = reloadSampleState; });
   const reloadAfterSchemaSync = useCallback(() => {
     void reloadSampleStateRef.current().catch((err: unknown) => {
-      setMessage(err instanceof Error ? err.message : t("dataTools.error.sample"));
+      setMessage(apiErrorMessage(err, t("dataTools.error.sample")));
     });
   }, []);
   // 取込・削除の後の DB 構造の同期の案内と進行は、実行の結果の直下の 1 か所に出す。案内の中の
@@ -277,7 +278,7 @@ export function SampleDataPage() {
           reason: `ui-sample-${action}`,
         });
       } catch (err) {
-        setExecuteError(err instanceof Error ? err.message : t("dataTools.error.sample"));
+        setExecuteError(apiErrorMessage(err, t("dataTools.error.sample")));
         return;
       }
       setSampleResult(result);
@@ -287,7 +288,7 @@ export function SampleDataPage() {
         await reloadSampleState();
       } catch (err) {
         if (!isAbortError(err)) {
-          setMessage(err instanceof Error ? err.message : t("dataTools.error.sample"));
+          setMessage(apiErrorMessage(err, t("dataTools.error.sample")));
         }
       }
     } finally {
