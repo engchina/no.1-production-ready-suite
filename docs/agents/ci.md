@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-07
+updated: 2026-12-06
 ---
 
 # CI とローカルの検証の範囲
