@@ -892,8 +892,8 @@ export function ChatClient() {
   const [answerOutcomes, setAnswerOutcomes] = useState<
     Record<string, { failure?: ColumnFailureDetail; storageFailures?: StorageFailure[] }>
   >({});
-  // 会話の作成などの操作の失敗（送信の前の失敗）。入力欄の下（ChatComposer / ChatReadOnlyNotice の footer）に
-  // 3 製品で同じ ApiErrorBanner で出す（messaging.md §10.3.1・§11.3。#6183）。
+  // 「新しい会話」で会話を作れなかった失敗。上端の行の直下（ChatLayout の newConversation.result）に共有の
+  // ApiErrorBanner で出す（messaging.md §10.1。#6183・#6207）。
   const [createError, setCreateError] = useState<unknown>(null);
   const abortRef = useRef<AbortController | null>(null);
   const previousSearchAnswerProfileIdRef = useRef(searchAnswerProfileId);
