@@ -108,7 +108,7 @@ function failure() {
   return host.querySelector<HTMLElement>('[data-testid="security-users-action-error"]');
 }
 
-/** 失敗の面の、閉じた「詳細」を除いた文（見出し + 本文）。 */
+/** 失敗の面の、「詳細」を除いた文（見出し + 本文）。 */
 function visibleText(element: HTMLElement | null | undefined): string {
   const clone = element?.cloneNode(true) as HTMLElement | undefined;
   clone?.querySelectorAll("details").forEach((details) => details.remove());
