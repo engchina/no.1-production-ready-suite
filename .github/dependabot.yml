@@ -33,7 +33,8 @@
 #   - 3 製品の backend（uv）・frontend（npm）、platform の backend の package（uv）と frontend の workspace（npm）。
 #   - platform の package は versioning-strategy: lockfile-only（lock だけを上げる）。製品の uv.lock / package-lock.json は
 #     path / file: で入れる platform の package の pyproject.toml / package.json の依存を書き写しているため、
-#     platform の manifest を変えると 3 製品の lock がずれて `uv sync --locked` / `npm ci` が失敗する。
+#     platform の manifest を変えると 3 製品の lock がずれる。uv は `uv sync --locked` が失敗する。npm は写しの範囲が
+#     違うだけなら `npm ci` が通るので、CI の `scripts/check-frontend-lock-sync.py`（Suite / Scripts）が止める（#6231）。
 #     manifest の範囲を超える更新は Issue を立て、3 製品の lock と同じ PR で上げる。
 #   - services/*（10 個の pyproject.toml。自前の Dockerfile は #356 で削除し、docker ecosystem は対象にしない）は、CI がテストする
 #     外部 parser（rag/services/parsers/docling。ci.yml の RAG / Parser docling。#1512。#1513）と、テストのある
@@ -290,6 +291,9 @@ updates:
   # platform の frontend の workspace（packages/ui・packages/system-settings。#1588）。3 製品の package-lock.json が
   # file: で入れて依存を書き写しているので、lock だけを上げる（lockfile-only。冒頭の「対象範囲」）。monthly の理由は上と同じで、
   # platform の lock の変更は 3 製品の frontend の job と e2e を動かす。
+  # lockfile-only でも、この entry の PR は packages/*/package.json の依存の範囲を上げることがある（#6220）。そのときは
+  # Suite / Scripts の check-frontend-lock-sync.py が失敗するので、3 製品の frontend で
+  # `npm install --package-lock-only --ignore-scripts` を実行し、lock を同じ PR へ push する（#6231）。
   - package-ecosystem: npm
     directory: /platform
     schedule:

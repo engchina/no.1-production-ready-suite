@@ -378,6 +378,7 @@ jobs:
             # （workflow の actionlint、.github/scripts の shellcheck。#1525。以前は ci.yml 以外の workflow の変更で
             # 何も検査しなかった）。AGENTS.md と docs/agents/ の変更でも動かし、AGENTS.md の大きさを確かめる（#2276）。
             # THIRD-PARTY-NOTICES.md と lockfile の変更でも動かし、通知の表と依存を突き合わせる（#3392）。
+            # platform の frontend の package の package.json の変更でも動かし、製品の lock の写しを確かめる（#6231）。
             scripts:
               - "scripts/**"
               - ".github/**"
@@ -388,6 +389,7 @@ jobs:
               - "THIRD-PARTY-NOTICES.md"
               - "**/uv.lock"
               - "**/package-lock.json"
+              - "platform/packages/*/package.json"
             platform_backend_core_deps:
               - "platform/packages/backend_core/uv.lock"
               - "platform/packages/backend_core/pyproject.toml"
@@ -2134,7 +2136,8 @@ jobs:
 
   # ---------------------------------------------------------------- root の scripts/
 
-  # monorepo の開発の補助のスクリプト（setup-worktree.sh・pr-merge-check.sh・check-agents-md-size.sh・third-party-notices.py。#1328・#2276・#3392）を shellcheck と、
+  # monorepo の開発の補助のスクリプト（setup-worktree.sh・pr-merge-check.sh・check-agents-md-size.sh・third-party-notices.py・
+  # check-frontend-lock-sync.py。#1328・#2276・#3392・#6231）を shellcheck と、
   # 偽の gh・一時的な git リポジトリのテスト（scripts/tests/）で検査する。テストは GitHub に接続しない。
   # .github/ の workflow（actionlint。run の script は shellcheck も通す）と .github/scripts も検査する（#1525）。
   # workflow の安全の検査（zizmor。設定は .github/zizmor.yml。#1594）も行う。
@@ -2199,6 +2202,15 @@ jobs:
 
       - name: Test third-party-notices
         run: bash scripts/tests/third-party-notices.test.sh
+
+      # 製品の package-lock.json が書き写している platform の package の依存が、今の package.json と合っているか（#6231）。
+      # Dependabot の platform の frontend の更新は packages/*/package.json の範囲も上げるが、製品の lock の写しは
+      # 上げない。npm ci は通るので、ここで止める（lock の変更で動く。直し方は script の冒頭）。
+      - name: Check frontend lock sync
+        run: python3 scripts/check-frontend-lock-sync.py
+
+      - name: Test check-frontend-lock-sync
+        run: python3 -m unittest discover -s scripts/tests -p 'test_check_frontend_lock_sync.py' -v
 
       # 版を固定し、release の checksum で確かめてから使う。shellcheck は runner のものを使う。
       - name: Actionlint
