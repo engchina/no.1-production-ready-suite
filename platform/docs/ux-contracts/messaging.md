@@ -594,7 +594,7 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
   - 要約・次の操作・詳細を自分で並べる所: `presentApiError(error, 既定の文)`。
 - **応答が届かなかった失敗**（画面側の待ち時間の上限を超えた timeout・サーバーに接続できない通信断）は、各製品の API のラッパー（fetch を直接呼ぶ stream の client を含む）が `ApiTransportError` にする。要約は「サーバーの応答が N 秒以内に返りませんでした。」「サーバーに接続できませんでした。」、次の操作は「画面を更新して結果を確かめ…」「ネットワークの接続とサーバーの起動状態を確かめてから…」。ブラウザの英語の文（`Failed to fetch`・`signal timed out`・`NetworkError when attempting to fetch resource.` など）は「詳細」の「元のメッセージ」にだけ出す。利用者の中止（`AbortError`）は変換しない。
   - RAG は画面の多くが `error instanceof ApiError` で分けるため、`ApiTransportError` を `cause` に包んだ `ApiError`（timeout は 408、通信断は 0）で投げる。NL2SQL・Agent は `ApiTransportError` をそのまま投げる。どちらも `presentApiError` が同じ形で出す。
-- **backend の失敗**は、製品の `ApiError` が `toApiErrorPresentation()`（`httpApiErrorPresentation`）で、backend の利用者向けの文を要約に、HTTP ステータス・エラーコード・request ID を「詳細」に分ける。
+- **backend の失敗**は、製品の `ApiError` が `toApiErrorPresentation()`（`httpApiErrorPresentation`）で、backend の利用者向けの文を要約に、HTTP ステータス・エラーコード・request ID を「詳細」に分ける。応答に理由が無いときの代用の文（「APIエラー (502)」）は要約にしない（要約は画面の既定の文になり、状態コードは「詳細」にだけ出る。§10.3 の 4。#6223）。1 つの文しか出せない所の `apiErrorMessage` は代用の文のまま（「詳細」が無いため）。
 - JavaScript の組み込みの例外（`TypeError` / `SyntaxError` など。文が英語）は、画面の既定の文（「〜を読み込めませんでした。」）にし、元の文は「詳細」に出す。
 
 ### 10.4 消す時期

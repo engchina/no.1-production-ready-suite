@@ -3006,7 +3006,12 @@ export class ApiError extends Error implements ApiErrorPresentable {
 
   /** 失敗の面の要約と「詳細」（共通の `ApiErrorBanner` / `presentApiError`。#906）。 */
   toApiErrorPresentation(labels?: ApiErrorDetailLabels): ApiErrorPresentation {
-    const presentation = httpApiErrorPresentation(this, labels);
+    // 理由の無い応答の代用の文（「APIエラー (状態コード)」）は要約にしない。要約は画面の既定の文になり、状態コードは
+    // 「詳細」にだけ出る（要約と詳細で同じ値を二重に出さない。messaging.md §10.3 の 4。#6223）。
+    const presentation = httpApiErrorPresentation(
+      this.isFallbackMessage ? { ...this, messages: [] } : this,
+      labels,
+    );
     return { ...presentation, details: [...presentation.details, ...this.extraDetails] };
   }
 }
