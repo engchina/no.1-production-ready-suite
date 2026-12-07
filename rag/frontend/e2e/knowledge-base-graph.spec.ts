@@ -715,6 +715,22 @@ test("検索中の回転は 1 つだけで、検索の条件の行のボタン�
   await expect(page.getByRole("button", { name: "新しい検索を開始" })).toHaveCount(0);
 });
 
+test("検索前の案内は RAG 検索と同じ白い箱（見出しと補足）で、プロファイルが無いときは作成の導線を出す (#6243)", { tag: "@responsive" }, async ({ page }) => {
+  await data(page);
+  await page.goto("/wiki-search");
+  // プロファイルが未選択でも、検索前の案内（見出し = 画面の説明、補足 = 入力すると起きること）を白い箱の中に出す。
+  const guide = page.locator("[data-card]").filter({ hasText: "プロファイル内の原文を検索し、関連する資料を確認します。" });
+  await expect(guide).toContainText("質問を入力すると、関連する原文を検索します。");
+  await selectSearchAnswerProfile(page, profiles[0].name);
+  await expect(guide).toContainText("質問を入力すると、関連する原文を検索します。");
+  // プロファイルが 1 件も無いときは、質問の欄を出さず、RAG 検索と同じ案内と作成の導線だけを出す。
+  await page.route("**/api/search-answer-profiles**", (r) => r.fulfill({ json: ok(paged([])) }));
+  await page.reload();
+  const create = page.locator("[data-card]").filter({ hasText: "検索・回答プロファイルを作成してください" });
+  await expect(create.getByRole("button", { name: "検索・回答プロファイルを作成" })).toBeVisible();
+  await expect(page.locator("#wiki-question")).toHaveCount(0);
+});
+
 test("関係の詳細の長い名前は欄の幅で折り返し、画面に横のあふれを作らない", { tag: "@responsive" }, async ({ page }, info) => {
   await data(page);
   // 関係の先の原文の見出しとファイル名を長くする（合わせて 100 字を超える。#6054）。
