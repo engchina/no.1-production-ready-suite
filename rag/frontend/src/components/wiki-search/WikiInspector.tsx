@@ -183,7 +183,7 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
       <Tabs items={detailTabs} idPrefix={idPrefix} value={tab} onChange={setTab} ariaLabel={t("wiki.search.detail")} className="shrink-0 px-3" />
       <div className="relative min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3">
         {outsideGraph && (
-          <p role="status" data-testid="wiki-outside-graph-notice" className="flex items-start gap-1.5 rounded-md border border-border bg-surface-sunken px-2.5 py-2 text-xs leading-relaxed text-fg-muted">
+          <p role="status" data-testid="wiki-outside-graph-notice" className="flex items-start gap-1.5 text-xs leading-relaxed text-fg-muted">
             <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
             <span>{t("wiki.search.outsideGraphNotice")}</span>
           </p>

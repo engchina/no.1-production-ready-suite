@@ -910,7 +910,7 @@ function RecipeComparison({
         <p className="mt-1 text-xs text-fg-muted">{t("documents.recipes.compareNeedsTwo")}</p>
       ) : null}
       {open ? (
-        <div className="mt-3 space-y-3 rounded-lg border border-border bg-surface-sunken p-3">
+        <div className="mt-3 space-y-3">
           {/* 比べる 2 つの処理レシピは対象の選択のペア（lg。#1891）。 */}
           <FormGrid>
             <SelectField

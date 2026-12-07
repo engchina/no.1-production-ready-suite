@@ -94,7 +94,7 @@ const FILE_STATE_LABEL_KEYS = {
 function UploadFileProgressList({ items }: { items: UploadFileProgress[] }) {
   return (
     <ul
-      className="bounded-scroll-area mt-1 divide-y divide-border overflow-y-auto rounded-md border border-border bg-surface-sunken"
+      className="bounded-scroll-area mt-1 divide-y divide-border overflow-y-auto rounded-md border border-border bg-surface"
       aria-label={t("upload.progress.files")}
       data-testid="upload-file-progress"
     >

@@ -51,11 +51,11 @@ updated: 2026-11-08
 - `ListDetailLayout` は、フィードバック管理（B 型の一覧 + 詳細）と、`DbObjectListDetail`（A 型の全幅の一覧 → 全幅の詳細。#4645）が使う。一覧の幅と開閉の保存 key の前置きは `LIST_DETAIL_STORAGE_PREFIX`（`production-ready-nl2sql.listDetail`。B 型だけが使う）。入れ物の `DbObjectManagementPanelShell` は枠を持たず（#6169）、枠は詳細の列が持つ。
 - 共通のユーザー管理・ロール管理・権限管理（`@production-ready/system-settings` の `UserManagementPage` / `RoleManagementPage` / `RolePermissionsPage`）は A 型の全幅の一覧 → 全幅のエディタ（#4635）。開いている対象は URL の `?user=` / `?role=`（`new` は新規作成）。ロール管理のエディタの「権限管理で設定」は `?role=` を付けて権限管理の同じロールのエディタを開き、権限管理のエディタの「ロール管理で開く」はその逆（製品のラッパー `features/security/Security*Page.tsx` が、ロール管理を開ける利用者にだけ `roleManagementPath` を渡す）。
 - **画面の本文は 1 枚の面で、外側を箱で包まない**（#6169）。管理のパネルの入れ物（`ManagementPanelShell` / `DbObjectManagementPanelShell`）・SQL 生成の作業領域・オントロジー構築（設定と確認の区画を含む。2 つの間は 1 本の線）・管理 SQL / SELECT SQL の実行のフォーム・用語と共通ルールの本文は、枠・地・余白を持たない。まとまりはタブ・見出し・線で示す。SQL生成評価の節は共有の `Section` とその中の `Card`（本文の直下では線。platform の design-system README「`PageBody` / `Section`」）。まとまりの中の部品の枠と地は、次の使い分けに従う。
-- **灰色の地（`bg-surface-sunken`）は中身の窪みだけに使う**（#6182）。まとまりの中の部品は、次の 3 種類に分けて形を決める（ダイアログの中も同じ）。迷うときは、中に操作部品（入力欄・ボタン・選択）や見出しつきの構造があれば 1 つ目、同じ形が並ぶ 1 件なら 2 つ目、文字や値をそのまま見せるだけなら 3 つ目。
-  - **操作をまとめる入れ物**（一覧の上の検索・絞り込みの帯、`fieldset`、見出しと入力欄・ボタン・選択を包む `section` / `div`、結果の集計・説明をまとめる区画）: 枠・地・角丸・内側の余白を持たない。まとまりは見出しと間隔で示し、直前に別のまとまりがあって区切りが要る所だけ 1 本の線（`border-t border-border pt-4`。横に並ぶ区画は並ぶ幅で左の線）を引く。本文・カードの先頭の要素には引かない（線を 2 本重ねない）。一覧の上の帯は共有の `ListToolbar` をそのまま置き（`DbObjectSelectorToolbar` も枠を持たない）、ページ送り・一括操作の行・空の表示も箱で包まない。
-  - **繰り返す項目**（選択の一覧の 1 件・候補のカード・チェックやラジオの行の `label`・押せるカードの `button`・`li`）: 枠と余白を持ち、地は面と同じ `bg-surface`。選択中は `bg-accent-subtle`、hover は枠の色。開閉できる区画（見出しの行を押して開く）は共有の `Disclosure` の既定と同じ形（枠・`bg-surface`）。
-  - **中身の窪み**（SQL・コード・`<code>` / `<pre>`・ログ・引用した文と Markdown の本文・読み取り専用の値の表示・ファイルの投入口・進捗の帯 `WorkflowProgressStrip`・処理中の枠（#4649。job の状態の区画を含む）・sticky の見出しのように下が透けないための地）: 灰色の地のまま。
-  - 2 ペインの一覧・詳細の列の枠（`ListDetailLayout`、フィードバック管理の Select AI feedback の詳細、Deep Data Security のデータ権限の編集）は枠を持ち、地は `bg-surface`。
+- **灰色の地（`bg-surface-sunken`）は中身の窪みだけに使う**（#6182）。使い分け（操作をまとめる入れ物・繰り返す項目・中身の窪み）は 3 製品で同じで、正本は platform の [decisions-layout.md](../../platform/docs/design-system/decisions-layout.md)「灰色の地（`bg-surface-sunken`）の使い分け」（#6199）。NL2SQL の補足:
+  - 一覧の上の帯は共有の `ListToolbar` をそのまま置く（`DbObjectSelectorToolbar` も枠を持たない）。横に並ぶ区画の区切りは、並ぶ幅で左の線にする。
+  - 手書きの開閉できる区画（見出しの行を押して開く）は、共有の `Disclosure` の既定と同じ形（枠・`bg-surface`）。
+  - 中身の窪みには、進捗の帯 `WorkflowProgressStrip`・job の状態の区画・sticky の見出しの地を含む。
+  - 枠を持ち地が `bg-surface` の列: `ListDetailLayout`、フィードバック管理の Select AI feedback の詳細、Deep Data Security のデータ権限の編集。
 
 ## 4. 色の移行
 

@@ -1696,11 +1696,11 @@ test("固定返信は全体の値ではなく組み込みの値を使い、二�
   await expect(preview).toHaveJSProperty("textContent", labels.insufficient_evidence_summary + labels.empty_search_guidance);
   expect(draftReads).toBe(0);
   await expect(section).not.toContainText("旧い全体の");
-  // 「窓口」と同じ枠（見出しは legend。入力欄とプレビューは枠の内側。#5463）。
+  // 「窓口」と同じ形の fieldset（見出しは legend。入力欄とプレビューはその中。#5463）。枠は持たない（#6199）。
   await expect(section).toHaveJSProperty("tagName", "FIELDSET");
   await expect(section.locator("legend")).toHaveText("根拠がないときの固定返信");
   await expect(page.getByRole("group", { name: "根拠がないときの固定返信" })).toContainText("基本本文のプレビュー");
-  await section.screenshot({ path: testInfo.outputPath("empty-evidence-profile-framed.png") });
+  await section.screenshot({ path: testInfo.outputPath("empty-evidence-profile-fieldset.png") });
   await expect(section.getByText("組み込みの値", { exact: true })).toHaveCount(2);
   const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
   const expected = (extra: Record<string, string>) => ({ ...unchanged, answer_labels: { ...unchanged.answer_labels, ...extra } });

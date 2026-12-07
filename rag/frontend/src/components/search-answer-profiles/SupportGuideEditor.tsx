@@ -1581,7 +1581,7 @@ function RowsSection<R extends { key: string }>({
           return (
             <li
               key={row.key}
-              className="min-w-0 space-y-3 rounded-md border border-border bg-surface-sunken p-3"
+              className="min-w-0 space-y-3 rounded-md border border-border bg-surface p-3"
               aria-label={name}
             >
               <div className="flex min-w-0 items-center gap-2">

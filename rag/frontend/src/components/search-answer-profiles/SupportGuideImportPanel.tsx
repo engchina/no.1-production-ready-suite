@@ -283,7 +283,7 @@ function SupportGuideImportDiffView({ diff, index }: { diff: SupportGuideImportD
   const titleId = `support-guide-import-diff-title-${index}`;
   return (
     <section
-      className="min-w-0 space-y-2 rounded-md border border-border bg-surface-sunken p-2"
+      className="min-w-0 space-y-2 rounded-md border border-border bg-surface p-2"
       aria-labelledby={titleId}
       data-testid={`support-guide-import-diff-${index}`}
     >

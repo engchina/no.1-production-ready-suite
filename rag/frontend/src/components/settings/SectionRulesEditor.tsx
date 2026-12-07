@@ -183,7 +183,7 @@ export function SectionRulesEditor() {
         ) : current.mode !== "custom" ? (
           <div className="space-y-2">
             <p className="text-sm text-fg-muted">{t("sectionRules.presetHint")}</p>
-            <ul className="divide-y divide-border rounded-md border border-border bg-surface-sunken">
+            <ul className="divide-y divide-border rounded-md border border-border bg-surface">
               {presetRules.map((rule) => (
                 <li key={rule.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                   <span className="font-medium text-fg">{rule.name}</span>

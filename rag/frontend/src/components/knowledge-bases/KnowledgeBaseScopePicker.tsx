@@ -110,7 +110,7 @@ export function KnowledgeBaseScopePicker({
           <Skeleton className="h-[var(--field-height)] w-full" />
         </TimedLoadingState>
       ) : noKnowledgeBases && selectedIds.length === 0 ? (
-        <p className="rounded-md border border-border bg-surface-sunken px-3 py-2 text-xs text-fg-muted">
+        <p className="text-xs text-fg-muted">
           {t("knowledgeBaseScope.empty")}
         </p>
       ) : (

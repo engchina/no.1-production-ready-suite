@@ -214,7 +214,7 @@ function SuiteMetrics({ suite }: { suite: EvaluationSuiteStatusData | null }) {
   return (
     <section
       aria-labelledby="settings-evaluation-metrics-title"
-      className="rounded-md border border-border bg-surface-sunken p-3"
+      className="min-w-0"
       data-testid="settings-evaluation-metrics"
     >
       <h2 id="settings-evaluation-metrics-title" className="text-sm font-semibold text-fg">

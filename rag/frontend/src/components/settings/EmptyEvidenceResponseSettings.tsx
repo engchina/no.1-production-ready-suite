@@ -8,7 +8,7 @@ import type { LanguagePackTexts } from "@/lib/language-pack";
 
 /**
  * 検索・回答プロファイルの、根拠がないときの基本本文の編集と確認。全体では設定せず、上書きしない項目は組み込みの値を
- * 使う（#5463）。同じ画面の「窓口」の区画と同じ枠に入れる。
+ * 使う（#5463）。同じ画面の「窓口」の区画と同じ形の fieldset にする（枠は持たない。#6199）。
  */
 export function EmptyEvidenceResponseSettings({
   idPrefix, fields, baseline, texts, errors, disabled, profileOverrides, onChange, onReset,
@@ -27,12 +27,12 @@ export function EmptyEvidenceResponseSettings({
   const id = `${idPrefix}-empty-evidence-response`;
   const preview = effectiveEmptyEvidenceResponsePreview(baseline, profileOverrides);
   return (
-    <fieldset className="space-y-3 rounded-lg border border-border p-4" data-testid="empty-evidence-response-settings">
-      <legend className="px-1 text-sm font-semibold text-fg">{t("settings.language.emptyEvidence.title")}</legend>
+    <fieldset className="space-y-3" data-testid="empty-evidence-response-settings">
+      <legend className="text-sm font-semibold text-fg">{t("settings.language.emptyEvidence.title")}</legend>
       <div data-fieldset-body className="space-y-3">
         <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.helper")}</p>
         <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.profileSave")}</p>
-        <div className="space-y-4 rounded-lg border border-border bg-surface-sunken p-3">
+        <div className="space-y-4">
           <FormGrid>
             {fields.filter(isEmptyEvidenceResponseField).sort((left, right) =>
               EMPTY_EVIDENCE_RESPONSE_KEYS.findIndex((key) => key === left.key) - EMPTY_EVIDENCE_RESPONSE_KEYS.findIndex((key) => key === right.key),
@@ -58,7 +58,7 @@ export function EmptyEvidenceResponseSettings({
           <div className="space-y-2" role="region" aria-labelledby={`${id}-preview-title`}>
             <h4 id={`${id}-preview-title`} className="text-sm font-semibold text-fg">{t("settings.language.emptyEvidence.preview")}</h4>
             <p className="text-xs text-fg-muted">{t("settings.language.emptyEvidence.previewHelp")}</p>
-            <p lang={resolveContentLang(undefined, preview)} className="whitespace-pre-wrap break-words text-sm text-fg" data-testid="empty-evidence-response-preview">{preview}</p>
+            <p lang={resolveContentLang(undefined, preview)} className="whitespace-pre-wrap break-words rounded-md border border-border bg-surface-sunken p-3 text-sm text-fg" data-testid="empty-evidence-response-preview">{preview}</p>
           </div>
         </div>
       </div>

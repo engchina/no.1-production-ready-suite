@@ -594,7 +594,7 @@ export function SearchClient() {
                     />
                   </div>
                   <div
-                    className="flex shrink-0 items-center gap-2.5 rounded-md border border-border bg-surface-sunken px-3 py-1.5"
+                    className="flex min-h-9 shrink-0 items-center gap-2.5"
                     data-testid="search-generate-answer-control"
                   >
                     <Switch

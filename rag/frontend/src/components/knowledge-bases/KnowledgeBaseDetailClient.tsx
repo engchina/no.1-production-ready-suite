@@ -109,7 +109,7 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
         </CardHeader>
         <CardContent className="space-y-4">
           {isActive ? null : (
-            <p className="rounded-md border border-border bg-surface-sunken px-3 py-2 text-sm text-fg-muted">
+            <p className="text-sm text-fg-muted">
               {t("knowledgeBases.detail.archivedHint")}
             </p>
           )}
