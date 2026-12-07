@@ -634,7 +634,7 @@ async def test_wiki_search_run_starts_a_new_trace_inside_the_http_span(
 
     store = RecordingStore()
     monkeypatch.setattr(wiki_route, "RunHistoryStore", lambda _oracle: store)
-    scope = SimpleNamespace(
+    scope: Any = SimpleNamespace(
         profile_id="p", settings=Settings(), oracle=object(), knowledge_bases=[], search=search
     )
     with observed_span("http.request", kind="server") as http_span:

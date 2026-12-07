@@ -106,7 +106,7 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
 
     def listen(update: SpanUpdate) -> None:
         if update.display is not None and update.finished_at is not None:
-            stages.append(str(update.display.params["name"]))
+            stages.append(str((update.display.params or {})["name"]))
 
     with observe_spans(listen):
         result = await explorer.search("質問", 0, 5)
