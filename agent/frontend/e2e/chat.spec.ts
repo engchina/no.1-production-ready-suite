@@ -421,6 +421,41 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
+// #6214: 送信の応答を読めなかったとき（JSON でない応答。組み込みの SyntaxError）の予備の文は、送信の失敗の文にする。
+// Run の失敗の文（「実行に失敗しました。…」）は、Run が失敗したときだけに使う。
+test("送信の応答を読めなかったときは、送った質問の下に送信の失敗の文を出す（#6214）", { tag: "@responsive" }, async ({ page }) => {
+  let createCalls = 0;
+  await page.route("**/api/runs", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    createCalls += 1;
+    if (createCalls > 1) return route.fallback();
+    await route.fulfill({ status: 200, contentType: "text/html", body: "<html></html>" });
+  });
+  await page.goto("/chat");
+  const composer = page.getByRole("textbox", { name: "質問" });
+  await composer.fill("今月の売上は？");
+  await composer.press("Enter");
+
+  const pendingTurn = page.getByTestId("chat-pending-turn");
+  const failed = pendingTurn.locator('[data-status="failed"]');
+  await expect(failed).toContainText("送信できませんでした");
+  const failure = page.getByTestId("chat-send-failure");
+  await expect(failure.getByRole("alert")).toContainText("サーバーに届きませんでした。通信の状態を確かめて、再送信してください。");
+  await expect(failure).not.toContainText("実行に失敗しました");
+  await expect(failure).not.toContainText("JSON");
+  // 場所は変えない: 送った質問（吹き出し）の下・入力欄の上（messaging.md §11.3）。
+  const bubbleBox = (await failed.boundingBox())!;
+  const failureBox = (await failure.boundingBox())!;
+  const composerBox = (await composer.boundingBox())!;
+  expect(failureBox.y).toBeGreaterThanOrEqual(bubbleBox.y + bubbleBox.height);
+  expect(failureBox.y + failureBox.height).toBeLessThanOrEqual(composerBox.y);
+  await expectNoPageHorizontalOverflow(page);
+
+  await failure.getByRole("button", { name: "再送信" }).click();
+  await expect(page.getByTestId("chat-conversation").getByText("「今月の売上は？」への回答です。")).toBeVisible();
+  await expect(pendingTurn).toHaveCount(0);
+});
+
 // #5191: 安全チェック（OCI Guardrails）が止めた質問は送信の失敗ではない（送り直しても同じ）。「再送信」を出さず、
 // 理由と書き換えの案内を出し、空の入力欄に質問を戻す。
 for (const viewport of VIEWPORTS) {

@@ -95,6 +95,18 @@ interface DatabaseSettingsFormErrors {
 type WalletDownloadSource = "auto" | "wallet-field" | "adb-refresh";
 type AdbManagementOperation = "save" | "refresh" | "start" | "stop";
 
+/**
+ * ADB の操作の失敗の 1 文目（失敗した操作の文。messaging.md §10.3。#6215）。「情報を再取得」は操作の文を持たない
+ * （backend の文か、汎用の文）。
+ */
+const ADB_OPERATION_FAILURE_KEYS: Partial<
+  Record<AdbManagementOperation, DatabaseMessageKey>
+> = {
+  save: "settings.adb.notify.saveFailed",
+  start: "settings.adb.notify.startFailed",
+  stop: "settings.adb.notify.stopFailed",
+};
+
 const EMPTY_FORM: DatabaseSettingsForm = {
   user: "",
   dsn: "",
@@ -798,6 +810,13 @@ function AdbManagementCard({
   const [refreshAttemptedWallet, setRefreshAttemptedWallet] = useState(false);
   const [activeOperation, setActiveOperation] =
     useState<AdbManagementOperation | null>(null);
+  // 最後に失敗した操作とその失敗。3 つの mutation の error を固定の順に並べて出すと、起動が失敗した後の
+  // 停止・保存で起動の失敗が残る・出るので、押した操作ごとに持ち、次の操作を始めるときに消す
+  // （messaging.md §10.4。#6215）。
+  const [operationFailure, setOperationFailure] = useState<{
+    operation: AdbManagementOperation;
+    error: unknown;
+  } | null>(null);
 
   useEffect(() => {
     setRegion(settings.region || ADB_DEFAULT_REGION);
@@ -849,22 +868,26 @@ function AdbManagementCard({
     );
   }
 
+  /** 操作を始める。前の操作の失敗（別のボタンの失敗・Wallet の取得の失敗を含む）は消す。 */
+  function beginOperation(operation: AdbManagementOperation) {
+    setActiveOperation(operation);
+    setOperationFailure(null);
+    setRefreshAttemptedWallet(false);
+  }
+
+  /** リージョンを保存する。失敗は投げ、押した操作（保存・起動・停止）の失敗として出す。 */
   async function persist(): Promise<AdbInfoData | null> {
     if (!ocid.trim()) return null;
-    try {
-      return await saveSettings.mutateAsync({
-        adb_ocid: ocid.trim(),
-        region: region.trim(),
-      });
-    } catch {
-      return null;
-    }
+    return await saveSettings.mutateAsync({
+      adb_ocid: ocid.trim(),
+      region: region.trim(),
+    });
   }
 
   async function handleRefresh(
     operation: Extract<AdbManagementOperation, "save" | "refresh">,
   ) {
-    setActiveOperation(operation);
+    beginOperation(operation);
     try {
       const result = await persist();
       if (!result) return;
@@ -875,32 +898,36 @@ function AdbManagementCard({
       } catch {
         /* Wallet 取得エラーは ADB 操作フィードバックの FormStatus が担う */
       }
+    } catch (error) {
+      setOperationFailure({ operation, error });
     } finally {
       setActiveOperation(null);
     }
   }
 
   async function handleStart() {
-    setActiveOperation("start");
+    beginOperation("start");
     try {
       if (!(await persist())) return;
       const result = await start.mutateAsync();
       appendLog(result);
-    } catch {
-      /* mutation error surface は下部の FormStatus が担う */
+    } catch (error) {
+      // 失敗は操作の行の FormStatus に、起動の文で出す。
+      setOperationFailure({ operation: "start", error });
     } finally {
       setActiveOperation(null);
     }
   }
 
   async function handleStop() {
-    setActiveOperation("stop");
+    beginOperation("stop");
     try {
       if (!(await persist())) return;
       const result = await stop.mutateAsync();
       appendLog(result);
-    } catch {
-      /* mutation error surface は下部の FormStatus が担う */
+    } catch (error) {
+      // 失敗は操作の行の FormStatus に、停止の文で出す。
+      setOperationFailure({ operation: "stop", error });
     } finally {
       setActiveOperation(null);
     }
@@ -921,15 +948,19 @@ function AdbManagementCard({
 
   const apiMessage = (error: unknown) =>
     error ? errorMessage?.(error) : undefined;
-  const actionError =
-    apiMessage(saveSettings.error) ??
-    apiMessage(start.error) ??
-    apiMessage(stop.error) ??
-    (refreshAttemptedWallet && walletEnsureError
+  // 操作の行に出す失敗は 1 つ: 最後に失敗した操作（1 文目は失敗した操作の文、続けて backend の文か確かめる点）。
+  // 無ければ、保存・情報の再取得に続く Wallet の取得の失敗。
+  const operationFailureKey = operationFailure
+    ? ADB_OPERATION_FAILURE_KEYS[operationFailure.operation]
+    : undefined;
+  const actionError = operationFailure
+    ? operationFailureKey
+      ? `${t(operationFailureKey)}${apiMessage(operationFailure.error) ?? t("settings.adb.notify.actionHint")}`
+      : (apiMessage(operationFailure.error) ??
+        t("settings.adb.notify.actionFailed"))
+    : refreshAttemptedWallet && walletEnsureError
       ? walletEnsureError
-      : start.isError || stop.isError || saveSettings.isError
-        ? t("settings.adb.notify.actionFailed")
-        : null);
+      : null;
   const infoError =
     apiMessage(infoQuery.error) ??
     (infoQuery.isError ? t("settings.adb.notify.infoFailed") : null);

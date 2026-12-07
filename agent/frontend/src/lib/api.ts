@@ -1901,11 +1901,14 @@ export class ApiError extends Error implements ApiErrorPresentable {
   readonly fieldErrors: ApiFieldError[];
   readonly requestId?: string;
   readonly rawMessage?: string;
+  /** 応答に理由がなく、代用の文（「APIエラー (状態コード)」）にしたか。文の一致では判定しない。 */
+  readonly isFallbackMessage: boolean;
 
   constructor(status: number, messages: string[], details: ApiErrorDetails = {}) {
     super(messages[0] ?? `APIエラー (${status})`);
     this.name = "ApiError";
     this.status = status;
+    this.isFallbackMessage = messages.length === 0;
     this.messages = messages.length > 0 ? messages : [`APIエラー (${status})`];
     this.errorCode = details.errorCode;
     this.fieldErrors = details.fieldErrors ?? [];
@@ -1915,7 +1918,11 @@ export class ApiError extends Error implements ApiErrorPresentable {
 
   /** 失敗の面の要約と「詳細」（共通の `ApiErrorBanner` / `presentApiError`。#906）。 */
   toApiErrorPresentation(labels: ApiErrorDetailLabels = DEFAULT_API_ERROR_DETAIL_LABELS): ApiErrorPresentation {
-    const presentation = httpApiErrorPresentation(this, labels);
+    // 理由の無い応答の代用の文は要約にしない（要約は画面の既定の文、状態コードは「詳細」にだけ出る。#6223）。
+    const presentation = httpApiErrorPresentation(
+      this.isFallbackMessage ? { ...this, messages: [] } : this,
+      labels,
+    );
     return {
       ...presentation,
       details: [...presentation.details, ...apiErrorDetail(labels.rawMessage, this.rawMessage)],

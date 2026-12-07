@@ -1,4 +1,5 @@
 import {
+  apiErrorMessage,
   compareNames,
   Banner,
   Card,
@@ -71,12 +72,15 @@ import {
   SecurityEditorFallback,
   SecuritySearchField,
   SecurityClearSearchAction,
+  SecurityActionErrorBanner,
   SecurityListPagination,
   describeErrorMessageOnly,
   isAbortError,
   mapFieldErrors,
   nextUserRoleIds,
+  securityActionError,
   securityListCount,
+  type SecurityActionError,
   unmappedErrorMessage,
   useFocusAfterCommit,
   usePagedSelectionList,
@@ -187,7 +191,10 @@ export function UserManagementPage({
   const initialLoading = loading && !refreshRequested;
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState("");
-  const [actionError, setActionError] = useState("");
+  // 対象への操作（有効化・無効化・ロック解除・パスワードのリセット・削除）の失敗。失敗した操作の文を見出しにして、
+  // 起点の近く（一覧は表の直上、エディタは操作のあるカードの見出しの直下）に出す（messaging.md §10.1。#6215）。
+  // 次の操作を始めるときに消すので、出るのは最後に失敗した操作だけ。
+  const [actionError, setActionError] = useState<SecurityActionError | null>(null);
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<UserFieldErrors>({});
   const selection = useSecurityEditorSelection("user");
@@ -374,7 +381,7 @@ export function UserManagementPage({
     setLoading(true);
     setRefreshRequested(announce);
     setLoadError("");
-    setActionError("");
+    setActionError(null);
     await requestData(sequence, announce);
   };
 
@@ -455,13 +462,13 @@ export function UserManagementPage({
 
   const openUser = (user: SecurityUser) => {
     if (operationBusy) return;
-    setActionError("");
+    setActionError(null);
     setIssuedPassword(null);
     selection.open(user.user_uuid);
   };
 
   const startCreate = () => {
-    setActionError("");
+    setActionError(null);
     setIssuedPassword(null);
     selection.open(SECURITY_NEW_ENTITY_ID);
   };
@@ -476,7 +483,7 @@ export function UserManagementPage({
 
   const returnToList = async () => {
     if (!(await confirmLeave())) return;
-    setActionError("");
+    setActionError(null);
     setIssuedPassword(null);
     if (isDirty) {
       setDraft(baseline);
@@ -499,7 +506,7 @@ export function UserManagementPage({
     setSubmitAttempt((current) => current + 1);
     setFormError("");
     setFieldErrors({});
-    setActionError("");
+    setActionError(null);
     // 未入力は送信前に欄の下へ出し、最初のエラーの欄へフォーカスする（noValidate。#531）。
     const requiredErrors: UserFieldErrors = {};
     if (view === "create" && !draft.loginUserId.trim()) {
@@ -591,7 +598,7 @@ export function UserManagementPage({
     ) {
       return;
     }
-    setActionError("");
+    setActionError(null);
     setResetPasswordError(null);
     setStatusChangingUserId(user.user_uuid);
     try {
@@ -601,7 +608,13 @@ export function UserManagementPage({
         t(enabling ? "security.users.enableSuccess" : "security.users.disableSuccess")
       );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("security.common.saveError"));
+      setActionError(
+        securityActionError(
+          cause,
+          t(enabling ? "security.users.enableError" : "security.users.disableError"),
+          t("security.common.actionErrorHint"),
+        ),
+      );
     } finally {
       setStatusChangingUserId(null);
     }
@@ -618,7 +631,7 @@ export function UserManagementPage({
     ) {
       return;
     }
-    setActionError("");
+    setActionError(null);
     setCopyPasswordError("");
     setResetPasswordError(null);
     setResettingUserId(user.user_uuid);
@@ -633,13 +646,16 @@ export function UserManagementPage({
       }
       toast.success(t("security.users.oneTimePassword.resetSuccess"));
     } catch (cause) {
-      const message =
-        cause instanceof Error && cause.message.trim()
-          ? cause.message
-          : t("security.users.oneTimePassword.resetError");
-      setResetPasswordError({ userUuid: user.user_uuid, message });
-      // 一覧の行からの失敗は一覧の上に出す（エディタでは「サインインの状態」の欄の下）。
-      if (view === "list") setActionError(message);
+      setResetPasswordError({
+        userUuid: user.user_uuid,
+        message: apiErrorMessage(cause, t("security.users.oneTimePassword.resetError")),
+      });
+      // 一覧の行からの失敗は一覧の表の直上に出す（エディタでは「サインインの状態」の欄の下）。
+      if (view === "list") {
+        setActionError(
+          securityActionError(cause, t("security.users.resetPasswordError"), t("security.common.actionErrorHint")),
+        );
+      }
     } finally {
       setResettingUserId(null);
     }
@@ -648,13 +664,15 @@ export function UserManagementPage({
   const handleUnlock = async (user: SecurityUser) => {
     if (operationBusy) return;
     setUnlockingUserId(user.user_uuid);
-    setActionError("");
+    setActionError(null);
     try {
       const updated = await api.unlockUser(user.user_uuid);
       setUsers((rows) => rows.map((row) => (row.user_uuid === updated.user_uuid ? updated : row)));
       toast.success(t("security.common.saved"));
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("security.common.saveError"));
+      setActionError(
+        securityActionError(cause, t("security.users.unlockError"), t("security.common.actionErrorHint")),
+      );
     } finally {
       setUnlockingUserId(null);
     }
@@ -679,7 +697,7 @@ export function UserManagementPage({
       return;
     }
 
-    setActionError("");
+    setActionError(null);
     setResetPasswordError(null);
     setDeletingUserId(user.user_uuid);
     try {
@@ -692,9 +710,7 @@ export function UserManagementPage({
       toast.success(t("security.users.deleteSuccess", { name: userDisplayName(user) }));
     } catch (cause) {
       setActionError(
-        cause instanceof Error && cause.message.trim()
-          ? cause.message
-          : t("security.users.deleteError")
+        securityActionError(cause, t("security.users.deleteError"), t("security.users.deleteErrorHint")),
       );
     } finally {
       setDeletingUserId(null);
@@ -832,12 +848,8 @@ export function UserManagementPage({
     <span data-testid="security-users-role-system-admin-note">{t("security.users.systemAdminConfigOnly")}</span>
   ) : undefined;
   const back = { label: t("security.common.backToList"), onClick: () => void returnToList(), disabled: operationBusy, testId: "security-users-back" };
-  const errorBanners = (
-    <>
-      {loadError && !initialLoadFailed ? <Banner severity="danger">{loadError}</Banner> : null}
-      {actionError ? <Banner severity="danger">{actionError}</Banner> : null}
-    </>
-  );
+  // 読み込み（表示の更新）の失敗はページの状態なので、本文の先頭に出す。
+  const loadErrorBanner = loadError && !initialLoadFailed ? <Banner severity="danger">{loadError}</Banner> : null;
 
   if (view === "missing") {
     return (
@@ -873,7 +885,7 @@ export function UserManagementPage({
           back={back}
         />
         <PageBody wide className="grid grid-cols-1 gap-5">
-          {errorBanners}
+          {loadErrorBanner}
           {canManage && disabledUser ? (
             <Banner severity="info">{t("security.users.disabledReadonly")}</Banner>
           ) : null}
@@ -896,6 +908,8 @@ export function UserManagementPage({
               ) : null}
             </CardHeader>
             <CardContent>
+              {/* 対象への操作（見出しの右の ObjectActionBar）の失敗は、その見出しの直下に出す（#6215）。 */}
+              <SecurityActionErrorBanner error={actionError} testId="security-users-action-error" className="mb-5" />
               <form
                 ref={formRef}
                 className="grid gap-6"
@@ -1148,7 +1162,7 @@ export function UserManagementPage({
         actionsTestId="security-users-actions"
       />
       <PageBody wide className="grid grid-cols-1 gap-4">
-        {errorBanners}
+        {loadErrorBanner}
         {initialLoadFailed ? (
           <ErrorState message={loadError} onRetry={() => void load()} />
         ) : (
@@ -1169,6 +1183,8 @@ export function UserManagementPage({
               }
               count={{ ...userListCount, live: false, testId: "security-users-count" }}
             />
+            {/* 行のメニューの操作の失敗は、表の直上に出す（ページの先頭へ送らない。messaging.md §10.1。#6215）。 */}
+            <SecurityActionErrorBanner error={actionError} testId="security-users-action-error" />
             {/* 再読み込みは前の行を残し、ボタンの loading だけで示す。経過時間と Skeleton は最初の読み込みだけ（#4649）。 */}
             {initialLoading ? (
               <ProcessingIndicator

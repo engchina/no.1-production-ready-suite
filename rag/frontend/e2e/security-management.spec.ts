@@ -548,3 +548,190 @@ test("Wiki 検索の権限を通常検索と別に付与する", { tag: "@respon
   await expect.poll(() => api.saved.length).toBe(1);
   expect(api.saved[0].permissions).toEqual(expect.arrayContaining(["menu.wiki_search", "menu.search"]));
 });
+
+// #6215: 行のメニュー・エディタの対象への操作（アーカイブ・復元・削除、有効化・無効化・ロック解除・パスワードのリセット）の
+// 失敗は、ページの先頭ではなく起点の近く（一覧は表の直上、エディタは操作のあるカードの見出しの直下）に、失敗した操作の文で出す。
+const OPERATION_FAILURE = "合成の失敗: 最新の状態と一致しません。";
+
+const ARCHIVED_ROLE = {
+  ...HR_ROLE,
+  role_id: "role-old",
+  role_code: "OLD_USER",
+  display_name: "旧利用者",
+  description: "合成のアーカイブ済みロール",
+  archived: true,
+  version: 7,
+};
+
+const DISABLED_USER = {
+  ...USERS[1],
+  user_uuid: "u-disabled",
+  login_user_id: "disabled.user",
+  display_name: "停止 次郎",
+  status: "DISABLED",
+  version: 3,
+};
+
+const LOCKED_USER = {
+  ...USERS[1],
+  user_uuid: "u-locked",
+  login_user_id: "locked.user",
+  display_name: "施錠 三郎",
+  locked_until: "2026-12-31T00:00:00Z",
+  version: 5,
+};
+
+/** 一覧は合成の対象を返し、対象への操作（一覧の GET 以外）はすべて 409 で失敗させる。 */
+async function mockFailingSecurityOperations(page: Page) {
+  await mockSecurityApi(page);
+  const failure = (route: Route) =>
+    route.fulfill({ status: 409, json: { data: null, error_messages: [OPERATION_FAILURE], warning_messages: [] } });
+  await page.route("**/api/security/users**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/security/users" && route.request().method() === "GET") {
+      return route.fulfill({ json: apiEnvelope([...USERS, DISABLED_USER, LOCKED_USER]) });
+    }
+    return failure(route);
+  });
+  await page.route("**/api/security/roles**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/security/roles" && route.request().method() === "GET") {
+      return route.fulfill({ json: apiEnvelope([SYSTEM_ADMIN_ROLE, HR_ROLE, ARCHIVED_ROLE]) });
+    }
+    return failure(route);
+  });
+}
+
+/** 行のメニューから操作を選び、確認のダイアログがあれば確定する。 */
+async function runRowAction(page: Page, triggerTestId: string, action: string, confirmLabel?: string) {
+  await page.getByTestId(triggerTestId).click();
+  await page.getByRole("menuitem", { name: action, exact: true }).click();
+  if (confirmLabel) {
+    await page.getByRole("alertdialog").getByRole("button", { name: confirmLabel, exact: true }).click();
+  }
+}
+
+/** 失敗の表示が、一覧のツールバーの下・表の上（表の直上）にあり、表の幅に収まること。 */
+async function expectFailureAboveTable(page: Page, kind: "users" | "roles") {
+  const [toolbar, failure, grid] = await Promise.all([
+    page.getByTestId(`security-${kind}-toolbar`).boundingBox(),
+    page.getByTestId(`security-${kind}-action-error`).boundingBox(),
+    page.getByTestId(`security-${kind}-scroll-region`).boundingBox(),
+  ]);
+  expect(toolbar && failure && grid).toBeTruthy();
+  expect(failure!.y).toBeGreaterThanOrEqual(toolbar!.y + toolbar!.height);
+  expect(failure!.y + failure!.height).toBeLessThanOrEqual(grid!.y);
+  expect(grid!.y - (failure!.y + failure!.height)).toBeLessThanOrEqual(24);
+  expect(failure!.x).toBeGreaterThanOrEqual(grid!.x - 1);
+  expect(failure!.x + failure!.width).toBeLessThanOrEqual(grid!.x + grid!.width + 1);
+}
+
+test("ロールの行のメニューの操作（アーカイブ・復元・削除）の失敗は、表の直上に失敗した操作の文で出す（#6215）", { tag: "@responsive" }, async ({
+  page,
+}) => {
+  await mockFailingSecurityOperations(page);
+  await page.goto("/settings/security/roles");
+  await expect(page.getByTestId("security-roles-grid")).toContainText("旧利用者");
+  const failure = page.getByTestId("security-roles-action-error");
+  const shown: string[] = [];
+
+  for (const step of [
+    { trigger: "security-roles-row-actions-role-hr-trigger", action: "アーカイブ", confirm: "実行", title: "ロールをアーカイブできませんでした。" },
+    { trigger: "security-roles-row-actions-role-old-trigger", action: "復元", confirm: "実行", title: "ロールを復元できませんでした。" },
+    { trigger: "security-roles-row-actions-role-old-trigger", action: "削除", confirm: "削除", title: "ロールを削除できませんでした。" },
+  ]) {
+    await runRowAction(page, step.trigger, step.action, step.confirm);
+    // 見出しは失敗した操作の文、本文は backend の文。最後に失敗した操作だけを出す（前の操作の文を残さない）。
+    await expect(failure.getByRole("alert")).toHaveCount(1);
+    await expect(failure).toContainText(step.title);
+    await expect(failure).toContainText(OPERATION_FAILURE);
+    for (const previous of shown) await expect(page.getByText(previous)).toHaveCount(0);
+    shown.push(step.title);
+    await expect(page.getByText("保存に失敗しました。入力内容を確認して再試行してください。")).toHaveCount(0);
+    await expectFailureAboveTable(page, "roles");
+  }
+  await expectNoPageOverflow(page);
+});
+
+test("ユーザーの行のメニューの操作（無効化・有効化・ロック解除・パスワードのリセット・削除）の失敗は、表の直上に失敗した操作の文で出す（#6215）", { tag: "@responsive" }, async ({
+  page,
+}) => {
+  await mockFailingSecurityOperations(page);
+  await page.goto("/settings/security/users");
+  await expect(page.getByTestId("security-users-grid")).toContainText("施錠 三郎");
+  const failure = page.getByTestId("security-users-action-error");
+  const shown: string[] = [];
+
+  for (const step of [
+    { trigger: "security-users-row-actions-u-hr-trigger", action: "無効化", confirm: "実行", title: "ユーザーを無効化できませんでした。" },
+    { trigger: "security-users-row-actions-u-disabled-trigger", action: "有効化", confirm: undefined, title: "ユーザーを有効化できませんでした。" },
+    { trigger: "security-users-row-actions-u-locked-trigger", action: "ロック解除", confirm: undefined, title: "ユーザーのロックを解除できませんでした。" },
+    { trigger: "security-users-row-actions-u-hr-trigger", action: "パスワードをリセット", confirm: "実行", title: "パスワードをリセットできませんでした。" },
+    { trigger: "security-users-row-actions-u-disabled-trigger", action: "削除", confirm: "削除", title: "ユーザーを削除できませんでした。" },
+  ]) {
+    await runRowAction(page, step.trigger, step.action, step.confirm);
+    await expect(failure.getByRole("alert")).toHaveCount(1);
+    await expect(failure).toContainText(step.title);
+    await expect(failure).toContainText(OPERATION_FAILURE);
+    for (const previous of shown) await expect(page.getByText(previous)).toHaveCount(0);
+    shown.push(step.title);
+    await expect(page.getByText("保存に失敗しました。入力内容を確認して再試行してください。")).toHaveCount(0);
+    await expectFailureAboveTable(page, "users");
+  }
+  await expectNoPageOverflow(page);
+});
+
+test("エディタの対象への操作の失敗は、操作のあるカードの見出しの直下に失敗した操作の文で出す（#6215）", { tag: "@responsive" }, async ({
+  page,
+}) => {
+  await mockFailingSecurityOperations(page);
+
+  /** エディタの ObjectActionBar（幅が足りなければ「その他の操作」の中）から操作を選び、確認を確定する。 */
+  async function runEditorAction(testId: string, action: string) {
+    const actions = page.getByTestId(testId);
+    const direct = actions.getByRole("button", { name: action, exact: true });
+    if (await direct.count()) await direct.click();
+    else {
+      await actions.getByRole("button", { name: /^その他の操作/ }).click();
+      await page.getByRole("menuitem", { name: action, exact: true }).click();
+    }
+    await page.getByRole("alertdialog").getByRole("button", { name: "実行", exact: true }).click();
+  }
+
+  /** 失敗の表示が、操作の行（カードの見出し）の下・最初の入力欄の上にあり、カードの中に収まること。 */
+  async function expectFailureBelowObjectActions(kind: "users" | "roles", firstField: string) {
+    const [card, actions, failure, field] = await Promise.all([
+      page.getByTestId(`security-${kind}-editor`).boundingBox(),
+      page.getByTestId(`security-${kind}-object-actions`).boundingBox(),
+      page.getByTestId(`security-${kind}-action-error`).boundingBox(),
+      page.locator(firstField).boundingBox(),
+    ]);
+    expect(card && actions && failure && field).toBeTruthy();
+    expect(failure!.y).toBeGreaterThanOrEqual(actions!.y + actions!.height);
+    expect(failure!.y + failure!.height).toBeLessThanOrEqual(field!.y);
+    expect(failure!.x).toBeGreaterThanOrEqual(card!.x);
+    expect(failure!.x + failure!.width).toBeLessThanOrEqual(card!.x + card!.width + 1);
+  }
+
+  await page.goto("/settings/security/roles?role=role-hr");
+  await expect(page.getByTestId("security-roles-editor")).toBeVisible();
+  await runEditorAction("security-roles-object-actions", "アーカイブ");
+  const roleFailure = page.getByTestId("security-roles-editor").getByTestId("security-roles-action-error");
+  await expect(roleFailure.getByRole("alert")).toContainText("ロールをアーカイブできませんでした。");
+  await expect(roleFailure).toContainText(OPERATION_FAILURE);
+  // 保存の失敗の欄（確定の行の直上）には重ねない。
+  await expect(page.getByTestId("security-roles-save-error")).toHaveCount(0);
+  await expect(page.getByText(OPERATION_FAILURE)).toHaveCount(1);
+  await expectFailureBelowObjectActions("roles", "#security-role-code");
+
+  await page.goto("/settings/security/users?user=u-hr");
+  await expect(page.getByTestId("security-users-editor")).toBeVisible();
+  await runEditorAction("security-users-object-actions", "無効化");
+  const userFailure = page.getByTestId("security-users-editor").getByTestId("security-users-action-error");
+  await expect(userFailure.getByRole("alert")).toContainText("ユーザーを無効化できませんでした。");
+  await expect(userFailure).toContainText(OPERATION_FAILURE);
+  await expect(page.getByTestId("security-users-save-error")).toHaveCount(0);
+  await expect(page.getByText(OPERATION_FAILURE)).toHaveCount(1);
+  await expectFailureBelowObjectActions("users", "#security-user-login-user-id");
+  await expectNoPageOverflow(page);
+});

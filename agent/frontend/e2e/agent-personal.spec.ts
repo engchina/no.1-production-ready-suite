@@ -144,6 +144,86 @@ test("Agent 管理は理由を添えて却下し、持ち主に理由が見え�
   await expect(page.getByTestId("agent-share").getByRole("button", { name: "共有を申請" })).toBeEnabled();
 });
 
+// #6214: 共有の申請・承認・却下の失敗は、操作ごとの文で、押したボタンの直下の固定の面（FormStatus）に出す。
+// 入力を直して押し直す操作なので、通知（Toast）には出さない（messaging.md §3.3・§4.2）。
+function shareFailure(message: string) {
+  return {
+    status: 409,
+    contentType: "application/json",
+    body: JSON.stringify({ data: null, error_messages: [message], warning_messages: [] }),
+  };
+}
+
+/** 失敗の面が、押したボタンの直下・同じ区画の中にあり、通知には出ていない。 */
+async function expectFailureBelow(page: Page, region: ReturnType<Page["getByTestId"]>, buttonName: string, text: string) {
+  const failure = region.getByRole("alert").filter({ hasText: text });
+  await expect(failure).toHaveText(text);
+  const buttonBox = (await region.getByRole("button", { name: buttonName, exact: true }).boundingBox())!;
+  const failureBox = (await failure.boundingBox())!;
+  const regionBox = (await region.boundingBox())!;
+  expect(failureBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height);
+  expect(failureBox.y - (buttonBox.y + buttonBox.height)).toBeLessThanOrEqual(16);
+  expect(failureBox.y + failureBox.height).toBeLessThanOrEqual(regionBox.y + regionBox.height);
+  await expect(page.getByRole("region", { name: "通知", exact: true }).getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("操作を完了できませんでした", { exact: false })).toHaveCount(0);
+}
+
+test("共有の申請の失敗は、申請のボタンの直下に申請の文で出し、入力した一言を残す（#6214）", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  seedPersonalAgent(mockApi);
+  mockApi.setCurrentUser(BUILDER);
+  let fail = true;
+  await page.route("**/api/agents/personal-2523/share-request", (route) =>
+    fail ? route.fulfill(shareFailure("公開した版が無いため、共有を申請できません。")) : route.fallback(),
+  );
+  await page.goto("/agents?id=personal-2523");
+  const share = page.getByTestId("agent-share");
+  await share.getByLabel("Agent 管理への一言").fill("部署で使いたい");
+  await share.getByRole("button", { name: "共有を申請" }).click();
+  await expectFailureBelow(page, share, "共有を申請", "共有を申請できませんでした。公開した版が無いため、共有を申請できません。");
+  await expect(share.getByLabel("Agent 管理への一言")).toHaveValue("部署で使いたい");
+  await expectNoPageHorizontalOverflow(page);
+  await share.screenshot({ path: testInfo.outputPath("agent-share-request-failed.png") });
+
+  // 押し直して通れば、失敗を消して成功を知らせる。
+  fail = false;
+  await share.getByRole("button", { name: "共有を申請" }).click();
+  await expect(page.getByText("共有を申請しました")).toBeVisible();
+  await expect(share.getByRole("alert")).toHaveCount(0);
+});
+
+test("共有の承認・却下の失敗は、それぞれのボタンの直下に操作ごとの文で出す（#6214）", async ({ page, mockApi }) => {
+  seedPersonalAgent(mockApi, {
+    share_request: { status: "requested", note: "部署で使いたい", requested_at: MOCK_NOW, reason: "", decided_at: null },
+  });
+  await page.route("**/api/agents/personal-2523/share-request/reject", (route) =>
+    route.fulfill(shareFailure("この申請はすでに判断されています。")),
+  );
+  // JSON でない応答（組み込みの SyntaxError）。英語の例外の文は出さず、予備の文にする。
+  await page.route("**/api/agents/personal-2523/share-request/approve", (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<html></html>" }),
+  );
+  await page.goto("/agents?id=personal-2523");
+  const review = page.getByTestId("agent-share-review");
+
+  await review.getByLabel("却下の理由").fill("評価の問いを足してください");
+  await review.getByRole("button", { name: "却下", exact: true }).click();
+  await expectFailureBelow(page, review, "却下", "共有の申請を却下できませんでした。この申請はすでに判断されています。");
+  await expect(review.getByLabel("却下の理由")).toHaveValue("評価の問いを足してください");
+
+  await review.getByRole("button", { name: "承認", exact: true }).click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "承認", exact: true }).click();
+  const approveFailure = "共有を承認できませんでした。時間をおいてもう一度実行してください。";
+  await expect(review.getByRole("alert").filter({ hasText: approveFailure })).toHaveText(approveFailure);
+  await expect(review).not.toContainText("JSON");
+  // 承認の失敗は承認のボタンの直下（却下の理由の欄より上）。却下の失敗は却下のボタンの下に残る。
+  const approveBox = (await review.getByRole("button", { name: "承認", exact: true }).boundingBox())!;
+  const approveFailureBox = (await review.getByRole("alert").filter({ hasText: approveFailure }).boundingBox())!;
+  const reasonBox = (await review.getByLabel("却下の理由").boundingBox())!;
+  expect(approveFailureBox.y).toBeGreaterThanOrEqual(approveBox.y + approveBox.height);
+  expect(approveFailureBox.y + approveFailureBox.height).toBeLessThanOrEqual(reasonBox.y);
+  await expect(review.getByRole("alert")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "通知", exact: true }).getByRole("alert")).toHaveCount(0);
+});
 
 test("共有の承認後は申請した本人に割り当て待ちを案内する", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
   seedPersonalAgent(mockApi, { owner_user_uuid: null, share_request: {

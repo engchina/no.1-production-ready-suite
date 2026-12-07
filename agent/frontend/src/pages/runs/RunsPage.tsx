@@ -28,6 +28,7 @@ import {
   PageHeader,
   InfoTip,
   Switch,
+  apiErrorMessage,
   toast,
   useConfirm,
   type EntityAction,
@@ -215,12 +216,12 @@ export function RunsPage() {
   const cancelRun = useMutation({
     mutationFn: agentApi.cancelRun,
     onSuccess: refreshRunQueries,
-    onError: (error) => toast.error(t("run.cancelFailed"), { description: error.message }),
+    onError: (error) => toast.error(t("run.cancelFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) }),
   });
   const resumeRun = useMutation({
     mutationFn: agentApi.resumeRun,
     onSuccess: refreshRunQueries,
-    onError: (error) => toast.error(t("run.resumeFailed"), { description: error.message }),
+    onError: (error) => toast.error(t("run.resumeFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) }),
   });
   const decideApproval = useMutation({
     mutationFn: ({ approvalId, approved }: { runId: string; approvalId: string; approved: boolean }) =>
@@ -251,7 +252,7 @@ export function RunsPage() {
       );
       refreshRunQueries();
     },
-    onError: (error) => toast.error(t("run.decideFailed"), { description: error.message }),
+    onError: (error) => toast.error(t("run.decideFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) }),
   });
   // 作業状態（目標の下書き・選択中の Run・購読方式）はこのタブの sessionStorage に残す（#87）。
   // Agent は実行条件なので残さず、戻るたびに選び直す（実行の意思は確認し直す）。
@@ -396,7 +397,7 @@ export function RunsPage() {
         staleTime: 0,
       });
     } catch (error) {
-      toast.error(t("run.decideFailed"), { description: error instanceof Error ? error.message : String(error) });
+      toast.error(t("run.decideFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) });
       return;
     }
     const latest = latestRun.approvals.find((item) => item.id === approval.id);
@@ -646,7 +647,7 @@ export function RunsPage() {
                           <FormStatus
                             tone="danger"
                             message={t("run.form.failed", {
-                              reason: createRun.error.message,
+                              reason: apiErrorMessage(createRun.error, t("common.error.retryLater")),
                             })}
                           />
                         ) : null

@@ -240,6 +240,8 @@ for (const viewport of VIEWPORTS) {
       const actions = page.getByRole("group", { name: "実行の作成の操作" }).or(page.getByLabel("実行の作成の操作"));
       await expect(actions.first()).toContainText("実行を作成できませんでした。");
       await expect(actions.first()).toContainText("モデルに接続できません。");
+      // 起点（作成のボタン）の行に出す。通知には出さない。
+      await expect(page.getByRole("region", { name: "通知", exact: true }).getByRole("alert")).toHaveCount(0);
       // 目標の Ctrl+Enter でも実行を作成する。
       await page.locator("#run-goal").focus();
       await page.keyboard.press("Control+Enter");
