@@ -1,5 +1,6 @@
 import { useWorkspaceState, useResetExecutionConsent } from "@/components/WorkspaceState";
 import {
+  apiErrorMessage,
   CopyButton,
   Button,
   Banner,
@@ -835,7 +836,7 @@ export function StatementRunnerCard({
       }
     } catch (err) {
       const finishedAt = Date.now();
-      setMessage(err instanceof Error ? err.message : t("dbAdmin.error.statements"));
+      setMessage(apiErrorMessage(err, t("dbAdmin.error.statements")));
       setExecutionRun({
         operationKey,
         status: "error",

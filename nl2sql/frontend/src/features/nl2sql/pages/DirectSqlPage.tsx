@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Play, X } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Button,
   PageHeader,
   Banner,
@@ -124,7 +125,7 @@ function ExecutableDirectSqlPage() {
       });
     } catch (err) {
       const finishedAt = Date.now();
-      setError(err instanceof Error ? err.message : t("nl2sql.error.executeSqlFailed"));
+      setError(apiErrorMessage(err, t("nl2sql.error.executeSqlFailed")));
       setResults(null);
       setExecutedRowLimit(null);
       setExecutionRun({

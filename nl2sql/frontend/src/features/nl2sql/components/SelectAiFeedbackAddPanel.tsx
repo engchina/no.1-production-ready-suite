@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MessageSquareText, ThumbsDown, ThumbsUp } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Button,
   Card,
   CardContent,
@@ -103,7 +104,7 @@ export function SelectAiFeedbackAddPanel({
       }
     } catch (err) {
       if (currentHistoryId.current === historyId) {
-        setMessage(err instanceof Error ? err.message : t("nl2sql.selectAiFeedbackAdd.failed"));
+        setMessage(apiErrorMessage(err, t("nl2sql.selectAiFeedbackAdd.failed")));
       }
     } finally {
       saving.current = false;

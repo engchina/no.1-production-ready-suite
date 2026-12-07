@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Play, X } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Button,
   PageHeader,
   PageBody,
@@ -255,7 +256,7 @@ export function AdminSqlPage() {
       }
     } catch (err) {
       const finishedAt = Date.now();
-      setError(err instanceof Error ? err.message : t("nl2sql.error.executeSqlFailed"));
+      setError(apiErrorMessage(err, t("nl2sql.error.executeSqlFailed")));
       setResult(null);
       setExecutedRowLimit(null);
       setExecutionRun({
