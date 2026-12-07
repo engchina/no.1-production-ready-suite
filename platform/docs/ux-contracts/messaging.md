@@ -588,7 +588,6 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
 
 - 画面は `error.message` を直接出さない。API の失敗は `packages/ui` の部品と関数で出す。
   - 処理・操作の失敗の面（Banner）: `ApiErrorBanner`（要約・次の操作・開いた「詳細」）。領域の読み取りの失敗は下の `ApiErrorState` で出す（部品の割り当ては §10.5）。
-    - 見出しを失敗した操作の文（「新しい会話を作成できませんでした。」）にするときは `summary` を渡す。失敗そのものの要約（backend の利用者向けの文・通信断の文）は消さず、本文の先頭に理由として出る（#6223）。呼び出し側で理由を足さない（`nextAction` を渡すと、本文は渡した文だけになる）。
   - 領域の取得の失敗（§3.6）: `ApiErrorState`（`ErrorState` に閉じた「詳細」を足したもの。再試行付き。再試行の間は `retrying` でボタンを `loading` にする）。画面全体の失敗は `layout="page"`。
   - 1 つの文しか出せない所（Toast・`FormStatus`・`SaveErrorBanner`）: `apiErrorMessage(error, 既定の文)`。
   - 要約・次の操作・詳細を自分で並べる所: `presentApiError(error, 既定の文)`。
