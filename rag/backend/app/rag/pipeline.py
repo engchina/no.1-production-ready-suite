@@ -95,6 +95,7 @@ from app.rag.span_display import (
     ANSWER_STEP_FAILED_STATUS,
     ANSWER_STEP_KIND,
     PIPELINE_STEP_KINDS,
+    WIKI_SOURCE_READ_STEP,
     answer_step_details,
     answer_step_params,
     failure_details,
@@ -530,6 +531,8 @@ class RagPipeline:
             # 送信の前の別の要求で済ませた工程（登録済みQ&Aの候補・確認の候補。#5776）。
             for prepared in deferred_prepared_stages():
                 _record_prepared_stage(prepared)
+            if self._wiki_handoff is not None and self._wiki_handoff.read_window is not None:
+                _record_wiki_source_read(self._wiki_handoff.read_window)
             response = await self._run(
                 request,
                 trace_id,
@@ -1448,6 +1451,22 @@ def _record_prepared_stage(prepared: PreparedStage) -> None:
         end_time_ns=prepared.window[1],
     ):
         record_model_calls(prepared.calls)
+
+
+def _record_wiki_source_read(window: tuple[int, int]) -> None:
+    """Wiki で選んだ原文の読み直しを、実行した時刻のまま回答の工程として残す（#6247）。
+
+    読み直しは回答の記録を始める前に済ませる（選んだ原文が無効なら回答を始めない）ので、
+    時刻（epoch のナノ秒）を受け取って後から書く。
+    """
+    with observed_span(
+        "rag.engine.stage",
+        attributes={"pr.stage": WIKI_SOURCE_READ_STEP},
+        display=SpanDisplay(kind=ANSWER_STEP_KIND, params={"name": WIKI_SOURCE_READ_STEP}),
+        start_time_ns=window[0],
+        end_time_ns=window[1],
+    ):
+        pass
 
 
 async def _recorded[T](value: T, calls: Sequence[SpanUpdate]) -> T:

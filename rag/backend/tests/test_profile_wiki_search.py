@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from pr_backend_core.observability.tracing import SpanUpdate, observe_spans
 
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.wiki_graph_store import WikiGraphStore
@@ -17,6 +18,7 @@ from app.rag.request_context import (
     set_audit_request_context,
 )
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
+from app.rag.span_display import ANSWER_STEP_DISPLAY_NAMES
 from app.rag.wiki_explorer import WikiExplorer, WikiHandoff
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
@@ -100,7 +102,24 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
         )
     )
     explorer = WikiExplorer(oracle, [kb("a"), kb("b")], Settings(rag_rrf_method_ratio=(7, 3)))
-    result = await explorer.search("質問", 0, 5)
+    stages: list[str] = []
+
+    def listen(update: SpanUpdate) -> None:
+        if update.display is not None and update.finished_at is not None:
+            stages.append(str((update.display.params or {})["name"]))
+
+    with observe_spans(listen):
+        result = await explorer.search("質問", 0, 5)
+    # 処理の経過に出す段（回答の工程と同じ span。名前は名前の表にある。#6247）。
+    assert stages == [
+        "Wiki: キーワードの検索",
+        "Wiki: 目録の読み込み",
+        "Wiki: 質問のベクトル化",
+        "Wiki: 案内の候補の検索",
+        "検索結果の統合（RRF）",
+        "Wiki: 要約と関係の読み込み",
+    ]
+    assert set(stages) <= set(ANSWER_STEP_DISPLAY_NAMES)
     assert [u.id for u in result.items] == [U["a1"], U["b1"]]
     assert [u.knowledge_base_ids[0] for u in result.items] == ["a", "b"]
     by_id = {u.id: u for u in result.items}

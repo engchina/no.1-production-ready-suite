@@ -37,6 +37,11 @@ import { WikiGraphView } from "./WikiGraphView";
 import { RelationInspector, SelectionSummary, WikiInspector } from "./WikiInspector";
 import { sourcePick, wikiApi, type WikiKb, type WikiPick, type WikiScope } from "./wiki-api";
 
+/** 記録する Wiki 検索の進み。`runId` は配信の最初に届く（届く前の失敗は空）。 */
+export interface WikiRunUpdate {
+  runId: string;
+  phase: "streaming" | "done" | "error";
+}
 interface Props {
   scope: WikiScope;
   question: string;
@@ -61,6 +66,12 @@ interface Props {
    */
   takeRecord?: () => boolean;
   onRecorded?: (runId: string) => void;
+  /** 記録する検索の進み（実行の id が届いた・終わった・失敗した）。親が処理の経過を出す（#6247）。 */
+  onRun?: (run: WikiRunUpdate) => void;
+  /** 親が処理の経過を出している間は、検索中の 1 行の表示を重ねない。 */
+  processShown?: boolean;
+  /** 記録する検索が失敗したときの「再試行」の前に呼ぶ（親が次の読み出しを記録する検索にして、処理の経過を始め直す）。 */
+  onRetrySearch?: () => void;
 }
 
 // 詳細を図の右に並べても図の操作領域を保てる幅。サイドバーを除いた実寸で判定する。
@@ -87,7 +98,7 @@ function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: numbe
  *   `selection_limit`）、「関係図」と「一覧」は選んだ原文とその次の段だけを出す。関係の照会は、図（関係図・一覧）を
  *   開いている間だけ行う（検索結果のタブにいる間は呼ばない。#5966）。
  */
-export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded }: Props) {
+export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded, onRun, processShown = false, onRetrySearch }: Props) {
   const base = ["wiki-explorer", scope] as const;
   const searchMode = Boolean(question.trim());
   const knowledgeBase = scope.kind === "kb";
@@ -135,14 +146,30 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
 
+  // 最後の読み出しが記録する検索だったか（失敗の「再試行」をどちらでやり直すかを決める）。
+  const recordedSearch = useRef(false);
   const hits = useQuery({
     queryKey: [...base, "search", question, offset, pageSize],
-    queryFn: async ({ signal }) => {
-      const record = takeRecord?.() ?? false;
+    queryFn: async (context) => {
+      recordedSearch.current = takeRecord?.() ?? false;
+      if (!recordedSearch.current) return wikiApi.hits(scope, question, offset, pageSize, context.signal);
       // 記録する読み出しは取り消さない（直後に表示件数などで key が変わっても、記録した実行の id を受け取る）。
-      const data = await wikiApi.hits(scope, question, offset, pageSize, record ? undefined : signal, record);
-      if (record && data.run_id) onRecorded?.(data.run_id);
-      return data;
+      // `context.signal` も読まない: 読むと、観測する部品が外れたとき（開発時の StrictMode の再マウントを含む）に query が
+      // 取り消され、記録しない検索に置き換わる（配信だけが裏で続き、失敗しても結果が出る）。
+      // 配信の最初に届く実行の id で、親が処理の経過を読み始める（#6247）。
+      let runId = "";
+      try {
+        const data = await wikiApi.recordedHits(scope, question, offset, pageSize, (id) => {
+          runId = id;
+          onRun?.({ runId: id, phase: "streaming" });
+        });
+        onRun?.({ runId: data.run_id ?? runId, phase: "done" });
+        if (data.run_id) onRecorded?.(data.run_id);
+        return data;
+      } catch (error) {
+        onRun?.({ runId, phase: "error" });
+        throw error;
+      }
     },
     placeholderData: keepPreviousData,
     enabled: searchMode,
@@ -473,7 +500,11 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   const resultsPanel = hits.isPending ? (
     <ListSkeleton rows={{ base: 6, md: 8 }} />
   ) : hits.isError && !hits.data ? (
-    <ApiErrorState error={hits.error} fallback={t("wiki.graph.error")} onRetry={() => void hits.refetch()} />
+    <ApiErrorState error={hits.error} fallback={t("wiki.graph.error")} onRetry={() => {
+      // 記録する検索の失敗だけ、記録する検索としてやり直す（ページ送りの読み出しの失敗は記録しない）。
+      if (recordedSearch.current) onRetrySearch?.();
+      void hits.refetch();
+    }} />
   ) : !hitRows.length ? (
     <EmptyState title={t("search.noResults")} hint={t("search.noResultsHint")} />
   ) : (
@@ -582,7 +613,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
             )}
           </div>
         </header>
-        {workingLabel && !(narrow && sheet) && (
+        {workingLabel && !(narrow && sheet) && !(processShown && mainQuery.isFetching) && (
           <div className="shrink-0 px-3 pt-3">
             <ProcessingIndicator active label={workingLabel} testId="wiki-wait-results" reserveSlowLine={false}
               activityIcon={searchButtonBusy && mainQuery.isFetching ? "none" : "spinner"} />

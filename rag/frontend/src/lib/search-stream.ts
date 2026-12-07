@@ -48,7 +48,7 @@ export interface SearchStreamHandlers {
 }
 
 /** backend の `error` event の payload（`app/api/routes/search.py`）。 */
-interface SearchStreamErrorPayload {
+export interface SearchStreamErrorPayload {
   trace_id?: string;
   message?: string;
   error_type?: string;
@@ -91,30 +91,24 @@ export function streamErrorDetails(outcome: SearchStreamErrorPayload) {
 }
 
 /**
- * SSE の `event:`/`data:` ブロックを解析しながらハンドラへ流す。
- *
- * `error` event を受けたら、または `done` を受けずに stream が終わったら ApiError を投げる
- * （途中の失敗を「該当なし」の完了として見せない。#285）。
+ * SSE の配信を開く。HTTP の失敗（401・範囲外の 403 など）と通信断は ApiError にする。
+ * RAG 検索と Wiki 検索の配信で共通（#6247）。
  */
-export async function streamSearch(
-  body: SearchRequestBody,
-  handlers: SearchStreamHandlers,
-  signal?: AbortSignal
-): Promise<void> {
-  const request = { method: "POST", path: SEARCH_STREAM_PATH };
+export async function openSseStream(method: "GET" | "POST", path: string, init: { body?: string; signal?: AbortSignal } = {}): Promise<Response> {
+  const request = { method, path };
   let res: Response;
   try {
     // 送る URL には配信の base を付ける（#1316）。エラーの表示の path は付けない。
-    res = await fetch(appPath(SEARCH_STREAM_PATH), {
-      method: "POST",
+    res = await fetch(appPath(path), {
+      method,
       // Cookie セッションの CSRF（#214）。
-      headers: withCsrfHeaders("POST", {
-        "Content-Type": "application/json",
+      headers: withCsrfHeaders(method, {
+        ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
         Accept: "text/event-stream",
       }),
       credentials: "same-origin",
-      body: JSON.stringify(body),
-      signal,
+      body: init.body,
+      signal: init.signal,
     });
   } catch (cause) {
     // 通信断（`TypeError: Failed to fetch`）は利用者向けの文の ApiError にする。中止はそのまま（#906）。
@@ -132,12 +126,26 @@ export async function streamSearch(
     }
     throw apiErrorFromEnvelope(res.status, envelope, res.headers.get("X-Request-ID"));
   }
+  return res;
+}
 
-  const reader = res.body.getReader();
+/**
+ * SSE の `event:`/`data:` ブロックを解析しながら `dispatch` へ流し、`dispatch` が終わり（null 以外）を返したら
+ * そこで読むのをやめて返す。終わりを受けずに stream が終わったら null。
+ */
+export async function readSseStream<O>(
+  res: Response,
+  request: { method: string; path: string },
+  dispatch: (event: string, payload: unknown) => O | null,
+): Promise<O | null> {
+  const reader = res.body!.getReader();
   const decoder = new TextDecoder();
-  const requestId = res.headers.get("X-Request-ID") ?? undefined;
   let buffer = "";
-  let outcome: StreamOutcome = null;
+  let outcome: O | null = null;
+  const handle = (block: string): O | null => {
+    const parsed = parseSseBlock(block);
+    return parsed ? dispatch(parsed.event, parsed.payload) : null;
+  };
 
   while (outcome === null) {
     let chunk: ReadableStreamReadResult<Uint8Array>;
@@ -156,28 +164,64 @@ export async function streamSearch(
     while (outcome === null && (separator = buffer.indexOf("\n\n")) !== -1) {
       const block = buffer.slice(0, separator);
       buffer = buffer.slice(separator + 2);
-      outcome = dispatchEvent(block, handlers);
+      outcome = handle(block);
     }
   }
 
   if (outcome === null) {
     buffer += decoder.decode();
     buffer = buffer.replace(/\r\n/g, "\n").trim();
-    if (buffer) {
-      outcome = dispatchEvent(buffer, handlers);
-    }
+    if (buffer) outcome = handle(buffer);
   } else {
     // error / done の後は読まない（backend はその後に event を送らない）。
     void reader.cancel().catch(() => undefined);
   }
+  return outcome;
+}
+
+function parseSseBlock(block: string): { event: string; payload: unknown } | null {
+  let event = "message";
+  const dataLines: string[] = [];
+  for (const line of block.split("\n")) {
+    if (line.startsWith("event:")) event = line.slice(6).trim();
+    else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+  }
+  if (dataLines.length === 0) return null;
+  try {
+    return { event, payload: JSON.parse(dataLines.join("\n")) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * SSE の `event:`/`data:` ブロックを解析しながらハンドラへ流す。
+ *
+ * `error` event を受けたら、または `done` を受けずに stream が終わったら ApiError を投げる
+ * （途中の失敗を「該当なし」の完了として見せない。#285）。
+ */
+export async function streamSearch(
+  body: SearchRequestBody,
+  handlers: SearchStreamHandlers,
+  signal?: AbortSignal
+): Promise<void> {
+  const request = { method: "POST", path: SEARCH_STREAM_PATH };
+  const res = await openSseStream("POST", SEARCH_STREAM_PATH, { body: JSON.stringify(body), signal });
+  const requestId = res.headers.get("X-Request-ID") ?? undefined;
+  const outcome = await readSseStream<Exclude<StreamOutcome, null>>(res, request, (event, payload) => dispatchEvent(event, payload, handlers));
 
   if (outcome === "done") return;
-  if (outcome === null) {
-    // proxy の timeout・接続断などで done を受けずに終わった。
-    throw new ApiError(502, [t("search.stream.incomplete")], { requestId });
-  }
-  throw new ApiError(
-    STREAM_ERROR_STATUS[outcome.error_type ?? ""] ?? 500,
+  throw streamError(outcome, requestId);
+}
+
+/**
+ * 配信の終わり方を ApiError にする。`null` は `done` を受けずに終わった（proxy の timeout・接続断など）。
+ * `status` は `error` event が HTTP の status を持つとき（Wiki 検索の 404 など）に使う。
+ */
+export function streamError(outcome: (SearchStreamErrorPayload & { status?: number }) | null, requestId?: string): ApiError {
+  if (outcome === null) return new ApiError(502, [t("search.stream.incomplete")], { requestId });
+  return new ApiError(
+    outcome.status ?? STREAM_ERROR_STATUS[outcome.error_type ?? ""] ?? 500,
     [outcome.message?.trim() || t("search.stream.failed")],
     { requestId, errorCode: outcome.error_code, extraDetails: streamErrorDetails(outcome) }
   );
@@ -186,22 +230,7 @@ export async function streamSearch(
 /** stream の終わり方。null はまだ終わっていない（done も error も受けていない）。 */
 type StreamOutcome = "done" | SearchStreamErrorPayload | null;
 
-function dispatchEvent(block: string, handlers: SearchStreamHandlers): StreamOutcome {
-  let event = "message";
-  const dataLines: string[] = [];
-  for (const line of block.split("\n")) {
-    if (line.startsWith("event:")) event = line.slice(6).trim();
-    else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
-  }
-  if (dataLines.length === 0) return null;
-
-  let payload: unknown;
-  try {
-    payload = JSON.parse(dataLines.join("\n"));
-  } catch {
-    return null;
-  }
-
+function dispatchEvent(event: string, payload: unknown, handlers: SearchStreamHandlers): StreamOutcome {
   switch (event) {
     case "stage":
       handlers.onStage?.(payload as SearchStageEvent);

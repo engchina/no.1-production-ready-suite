@@ -6,6 +6,7 @@ import {
   mockLocalAuth,
   selectSearchAnswerProfile,
 } from "./_helpers";
+import { mockTraceApi, ragSpan, savedSpanProgress, type SavedSpan } from "./_chat-progress";
 
 // Wiki の図（Cytoscape の共有画布。#5922）。画布の中は canvas なので、描いた数・縮尺・全体が収まっているか・
 // 辺の文字の出し方は画布の属性（data-graph-nodes / data-graph-edges / data-graph-zoom / data-graph-contained /
@@ -80,6 +81,14 @@ function unit(index: number) {
   };
 }
 const hitCount = 60;
+// 記録する Wiki 検索の実行（配信の `run` の id）と、その処理の経過の段（backend の `WikiExplorer.search` と同じ名前。#6247）。
+const WIKI_RUN_ID = "wiki-run-1";
+const WIKI_STAGES = ["Wiki: キーワードの検索", "Wiki: 目録の読み込み", "Wiki: 質問のベクトル化", "Wiki: 案内の候補の検索", "検索結果の統合（RRF）", "Wiki: 要約と関係の読み込み"];
+const wikiRunSpans = (count = WIKI_STAGES.length, last: SavedSpan["status"] = "done"): SavedSpan[] => [
+  { key: "root", spec: { name: "rag.wiki_search", root: true }, status: last === "running" ? "running" : "done" },
+  ...WIKI_STAGES.slice(0, count).map((name, i) => ({ key: `stage-${i}`, spec: ragSpan.step(name, "root"), status: i === count - 1 ? last : ("done" as const) })),
+];
+const isMainSearch = (u: URL) => /\/search(?:\/stream)?$/.test(u.pathname);
 // 原文 1 は 30 件の関係を持つ（25 件ずつ展開し、残りは「さらに展開」）。
 const related = Array.from({ length: 30 }, (_, i) => ({
   unit: unit(i + 1),
@@ -113,7 +122,8 @@ function denseDocLinks() {
 function paged<T>(items: T[]) {
   return { items, total: items.length, offset: 0, limit: 50, has_next: false };
 }
-type Controls = { failRelations?: boolean; failSample?: boolean; dense?: boolean; limit?: number; calls: URL[] };
+/** `hits` は検索の結果の差し替え（記録する配信 `…/search/stream` と記録しない `…/search` の両方に効く）。 */
+type Controls = { failRelations?: boolean; failSample?: boolean; dense?: boolean; limit?: number; hits?: ReturnType<typeof unit>[]; calls: URL[] };
 async function data(page: Page, controls: Controls = { calls: [] }) {
   const links = controls.dense ? denseDocLinks() : docLinks;
   await mockLocalAuth(page);
@@ -158,7 +168,17 @@ async function data(page: Page, controls: Controls = { calls: [] }) {
         total: pool.length, offset, has_more: offset + limit < pool.length,
       });
     }
-    if (end === "search") return finish(slice(Array.from({ length: hitCount }, (_, i) => unit(i)).filter((u) => !q.has("kb") || u.knowledge_base_ids.includes(q.get("kb")!))));
+    const hitsPage = () => slice((controls.hits ?? Array.from({ length: hitCount }, (_, i) => unit(i))).filter((u) => !q.has("kb") || u.knowledge_base_ids.includes(q.get("kb")!)));
+    // 記録する検索（検索ボタンの 1 回）は配信で返る（`run` → `result` → `done`。#6247）。
+    if (end === "stream") {
+      const event = (name: string, value: unknown) => `event: ${name}\ndata: ${JSON.stringify(value)}\n\n`;
+      return r.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: event("run", { trace_id: WIKI_RUN_ID }) + event("result", { ...hitsPage(), run_id: WIKI_RUN_ID }) + event("done", { trace_id: WIKI_RUN_ID }),
+      });
+    }
+    if (end === "search") return finish(hitsPage());
     if (end === "connections") {
       const ids = q.get("ids")!.split(",");
       return finish({ connections: ids.includes(hash(1)) && ids.includes(hash(2)) ? [{ source_id: hash(1), target_id: hash(2), relation: "exception", scope: "same_document" }] : [] });
@@ -193,6 +213,8 @@ async function data(page: Page, controls: Controls = { calls: [] }) {
       unresolved: [],
     });
   });
+  // 記録した実行の処理の経過（実行の trace の API。#6247）。
+  await mockTraceApi(page, { [WIKI_RUN_ID]: savedSpanProgress(WIKI_RUN_ID, wikiRunSpans(), { terminal: "done" }) });
   return controls;
 }
 
@@ -349,7 +371,7 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expect(page.locator("#chat-composer")).toHaveValue("資料の確認方法");
   await expect(selectedList(page).getByRole("listitem")).toHaveCount(3);
   // 「Wiki 検索に戻る」は選んだ原文を戻すが、検索は送り直さない（「検索」を押すと選んだ状態で結果を出す。#6132）。
-  const searchCalls = () => control.calls.filter((u) => u.pathname.endsWith("/search")).length;
+  const searchCalls = () => control.calls.filter(isMainSearch).length;
   const beforeReturn = searchCalls();
   await page.getByRole("button", { name: "Wiki 検索に戻る" }).click();
   await expect(page.locator("#wiki-question")).toHaveValue("資料の確認方法");
@@ -698,21 +720,118 @@ test("原文の照合の失敗の「再試行」の間は失敗の表示を残�
   await expect(page.getByTestId("selected-sources-count")).toHaveText("1 / 10 件");
 });
 
-test("検索中の回転は 1 つだけで、検索の条件の行のボタンは「検索」だけ", { tag: "@responsive" }, async ({ page }) => {
+test("検索中の回転は 1 つだけで、検索の条件の行のボタンは「検索」だけ", { tag: "@responsive" }, async ({ page }, info) => {
   await data(page);
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
-  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\?/, async (r) => { await pending; return r.fallback(); });
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\/stream\?/, async (r) => { await pending; return r.fallback(); });
+  await page.goto("/wiki-search");
+  await selectSearchAnswerProfile(page, profiles[0].name);
+  await page.locator("#wiki-question").fill("資料の確認方法");
+  const button = page.getByRole("button", { name: "検索", exact: true });
+  await button.click();
+  // 回っているのは処理の経過の今の工程だけ（検索ボタンは押せないだけ・結果の欄の 1 行の表示は出さない。#6247）。
+  const progress = page.getByTestId("wiki-run-progress");
+  await expect(progress).toContainText("検索の準備");
+  await expect(button).toBeDisabled();
+  await expect(button).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("wiki-wait-results")).toHaveCount(0);
+  await shot(page, info, "process-running");
+  release();
+  await expect(page.getByRole("heading", { name: "検索結果と関係" })).toBeVisible();
+  await expect(button).toBeEnabled();
+  await expect(page.getByRole("button", { name: "新しい検索を開始" })).toHaveCount(0);
+});
+
+test("Wiki 検索の処理の経過は RAG 検索と同じ部品で、終わった後も結果の上に段を出す (#6247)", { tag: "@responsive" }, async ({ page }, info) => {
+  const control = await data(page);
+  await begin(page);
+  const progress = page.getByTestId("wiki-run-progress");
+  await expect(progress).toBeVisible();
+  // 結果の上に出る（検索の条件と結果の間）。
+  const top = (await progress.boundingBox())!.y;
+  expect(top).toBeLessThan((await page.getByRole("heading", { name: "検索結果と関係" }).boundingBox())!.y);
+  await page.getByTestId("wiki-run-progress-summary").click();
+  for (const name of WIKI_STAGES) await expect(progress).toContainText(name);
+  await expectNoPageOverflow(page);
+  await shot(page, info, "process-done");
+  // ダークでも同じ形（撮るだけ。色は共有の部品の token）。
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await shot(page, info, "process-done-dark");
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  // ページ送りは記録しない読み出しで、処理の経過は検索の 1 回のまま残る。
+  const streams = () => control.calls.filter((u) => u.pathname.endsWith("/search/stream")).length;
+  expect(streams()).toBe(1);
+  await page.getByRole("button", { name: "次へ" }).click();
+  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("offset") === "25")).toBe(true);
+  expect(streams()).toBe(1);
+  await expect(progress).toBeVisible();
+  // ページ送りの読み出しが失敗しても、「再試行」は記録しない読み出しのまま（実行履歴に 2 件目を作らない）。
+  let failNext = true;
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\?.*offset=50/, (r) => {
+    if (!failNext) return r.fallback();
+    failNext = false;
+    return r.fulfill({ status: 503, json: { detail: "一時的な失敗" } });
+  });
+  await page.getByRole("button", { name: "次へ" }).click();
+  await page.getByRole("button", { name: "再試行" }).click();
+  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("offset") === "50")).toBe(true);
+  await expect(results(page).getByRole("listitem").first()).toBeVisible();
+  expect(streams()).toBe(1);
+});
+
+test("検索できるナレッジベースが無いプロファイルで Enter を押しても、処理の経過を始めず、別のプロファイルで検索できる (#6247)", async ({ page }) => {
+  await data(page);
+  // プロファイル B は検索できるナレッジベースが無い。
+  await page.route(new RegExp(`/api/wiki-search/profiles/${profiles[1].id}/scope(?:\\?.*)?$`), (r) =>
+    r.fulfill({ json: ok({ knowledge_bases: [], selection_limit: 10 }) }),
+  );
+  await page.goto("/wiki-search");
+  await selectSearchAnswerProfile(page, profiles[1].name);
+  const button = page.getByRole("button", { name: "検索", exact: true });
+  await expect(button).toBeDisabled();
+  await page.locator("#wiki-question").fill("資料の確認方法");
+  await page.locator("#wiki-question").press("Enter");
+  await expect(page.getByTestId("wiki-run-progress")).toHaveCount(0);
+  await selectSearchAnswerProfile(page, profiles[0].name);
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(page.getByRole("heading", { name: "検索結果と関係" })).toBeVisible();
+});
+
+test("Wiki 検索が失敗したら、処理の経過は失敗で終わり、再試行は記録する検索としてやり直す (#6247)", { tag: "@responsive" }, async ({ page }) => {
+  const control = await data(page);
+  // 1 回目の配信は失敗し、再試行の配信は成功する（trace も送った回に合わせる）。
+  let streams = 0;
+  await mockTraceApi(page, () => savedSpanProgress(WIKI_RUN_ID, streams > 1 ? wikiRunSpans() : wikiRunSpans(2, "failed"), { terminal: streams > 1 ? "done" : "failed" }));
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\/stream\?/, (r) => {
+    streams += 1;
+    if (streams > 1) return r.fallback();
+    return r.fulfill({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: `event: run\ndata: ${JSON.stringify({ trace_id: WIKI_RUN_ID })}\n\nevent: error\ndata: ${JSON.stringify({ trace_id: WIKI_RUN_ID, message: "Wiki の検索中にエラーが発生しました。" })}\n\n`,
+    });
+  });
   await page.goto("/wiki-search");
   await selectSearchAnswerProfile(page, profiles[0].name);
   await page.locator("#wiki-question").fill("資料の確認方法");
   await page.getByRole("button", { name: "検索", exact: true }).click();
-  const progress = page.getByTestId("wiki-wait-results");
-  await expect(progress).toBeVisible();
-  await expect(progress).toHaveAttribute("data-processing-activity-icon", "none");
-  release();
+  await expect(page.getByRole("alert").filter({ hasText: "Wiki の検索中にエラーが発生しました。" })).toBeVisible();
+  const progress = page.getByTestId("wiki-run-progress");
+  await page.getByTestId("wiki-run-progress-summary").click();
+  await expect(progress).toContainText(WIKI_STAGES[1]);
+  await expect(progress).not.toContainText(WIKI_STAGES[5]);
+  // 記録しない読み出しで結果を出し直さない（失敗は失敗のまま見せる）。
+  expect(control.calls.filter((u) => u.pathname.endsWith("/search")).length).toBe(0);
+  await expect(page.getByRole("button", { name: "検索", exact: true })).toBeEnabled();
+  await expectNoPageOverflow(page);
+  await page.getByRole("button", { name: "再試行" }).click();
   await expect(page.getByRole("heading", { name: "検索結果と関係" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "新しい検索を開始" })).toHaveCount(0);
+  await expect(results(page).getByRole("listitem").first()).toBeVisible();
+  expect(control.calls.filter((u) => u.pathname.endsWith("/search/stream")).length).toBe(1);
+  expect(control.calls.filter((u) => u.pathname.endsWith("/search")).length).toBe(0);
+  await expect(progress).toContainText(WIKI_STAGES[5]);
 });
 
 test("検索前の案内は RAG 検索と同じ白い箱（見出しと補足）で、プロファイルが無いときは作成の導線を出す (#6243)", { tag: "@responsive" }, async ({ page }) => {
@@ -1059,7 +1178,7 @@ test("Wiki 検索に戻ると入力（質問・プロファイル・ナレッジ
   await detail(page, phone).getByRole("button", { name: "質問に追加" }).click();
   if (phone) await detail(page, phone).getByRole("button", { name: "詳細を閉じる" }).click();
   await expect(page.getByTestId("wiki-selected")).toBeVisible();
-  const searches = () => control.calls.filter((u) => u.pathname.endsWith("/search")).length;
+  const searches = () => control.calls.filter(isMainSearch).length;
   const before = searches();
   await page.goto("/history");
   await page.goto("/wiki-search");
@@ -1079,11 +1198,10 @@ test("Wiki 検索に戻ると入力（質問・プロファイル・ナレッジ
 
 test("題名がファイル名のままの原文単位でも、詳細の見出し・出典・関係に同じ名前を 2 回出さない (#6244)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
-  await data(page);
   // 題名の付け直しの前に保存された形（題名 = ファイル名・章節なし・位置の情報なし）。
   const name = unit(0).document_name;
   const stale = { ...unit(0), label: name, path: [] };
-  await page.route(/\/wiki-search\/profiles\/[^/]+\/search(?:\?.*)?$/, (r) => r.fulfill({ json: ok({ items: [stale], total: 1, offset: 0 }) }));
+  await data(page, { calls: [], hits: [stale] });
   await page.route(/\/units\/[0-9a-f]{64}(?:\?.*)?$/, (r) =>
     r.fulfill({
       json: ok({

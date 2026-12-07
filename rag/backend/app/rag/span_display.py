@@ -117,7 +117,18 @@ ANSWER_STEP_DISPLAY_NAMES: dict[str, str] = {
     "実体・別名による検索拡張": "対象の名前と別名で関連する根拠を探す",
     "根拠の図の切り出し": "根拠の位置から図を切り出す",
     "文書の先頭ページの読み込み": "文書の先頭ページを読み込む",
+    # Wiki の段（チャットの Wiki の経路 `wiki_retrieval`・Wiki 検索 `wiki_explorer`。#6247）。
+    "Wiki: キーワードの検索": "Wiki: キーワードの検索",
+    "Wiki: 目録の読み込み": "Wiki: 目録の読み込み",
+    "Wiki: 質問のベクトル化": "Wiki: 質問のベクトル化",
+    "Wiki: 案内の候補の検索": "Wiki: 案内の候補の検索",
+    "Wiki: 起点の再ランキング": "Wiki: 起点の再ランキング",
+    "Wiki: 依存の辿り": "Wiki: 依存の辿り",
+    "Wiki: 原文の読み込み": "Wiki: 原文の読み込み",
+    "Wiki: 要約と関係の読み込み": "Wiki: 要約と関係の読み込み",
 }
+# Wiki で選んだ原文の読み込みの段（チャットの Wiki の経路と、選んだ原文からのチャットで同じ名前）。
+WIKI_SOURCE_READ_STEP = "Wiki: 原文の読み込み"
 _STEP_ATTEMPT = re.compile(r"（(\d+)回目）$")
 ANSWER_STAGE_BEFORE_START_LABEL = "検索の準備"
 ANSWER_STAGE_UNKNOWN_LABEL = "処理"

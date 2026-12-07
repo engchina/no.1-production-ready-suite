@@ -21,16 +21,19 @@ import {
   SearchAnswerProfileSelect,
   SearchAnswerProfileSelectSkeleton,
 } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
+import { AnswerProcess } from "@/components/search/AnswerProcess";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { useAuth } from "@/components/security/AuthProvider";
+import { searchProcessSteps } from "@/lib/answer-process";
 import { isSubmitEnter } from "@/lib/keyboard";
 import { t } from "@/lib/i18n";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
+import { useRagTraceProgress } from "@/lib/trace-progress";
 import { readWorkspace, removeWorkspace, writeWorkspace } from "@/lib/workspace-state";
 import { request } from "@/lib/api";
-import { WikiExplorer } from "./WikiExplorer";
+import { WikiExplorer, type WikiRunUpdate } from "./WikiExplorer";
 import {
   isWikiDraft,
   WIKI_RETURN_STATE,
@@ -104,6 +107,14 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
     return draft && !draft.knowledgeBaseId && draft.profileId === inputs.profileId ? { ...inputs, items: draft.items } : inputs;
   });
   const [run, setRun] = useState(0);
+  // 記録する検索（検索ボタンの 1 回）の処理の経過（RAG 検索と同じ部品・同じ仕組み。#6247）。`seq` は検索の回（`run`）。
+  const [progress, setProgress] = useState<{
+    seq: number;
+    runId: string | null;
+    phase: WikiRunUpdate["phase"];
+    startedAtMs: number;
+    endedAtMs: number | null;
+  } | null>(null);
   // 検索ボタンの 1 回だけを実行履歴に残す（Wiki 検索の画面だけ。#6128）。ページ送り・図の操作・再読込では残さない。
   const recordNext = useRef(false);
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -159,16 +170,56 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
       region.scrollIntoView({ block: "start", inline: "nearest" });
     }
   }, [run]);
+  const noKbs = manual && !!profileId && available.isSuccess && !available.data.knowledge_bases.length;
   const patch = (next: Partial<SearchState>) => setState((s) => ({ ...s, ...next }));
   const search = () => {
-    if (!scope.id || isSearching || (manual && (!available.isSuccess || !state.query.trim()))) return;
+    // 検索ボタンの無効の条件と同じ（Enter の経路も通る）。検索できるナレッジベースが無いときは結果の欄が出ず、
+    // 始めた処理の経過を終える読み出しが走らない。
+    if (!scope.id || noKbs || isSearching || (manual && (!available.isSuccess || !state.query.trim()))) return;
     void client.invalidateQueries({ queryKey: ["wiki-explorer", scope, state.query.trim() ? "search" : "docs"], refetchType: "none" });
     patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
       ...(scope.kind === "profile" && scope.kb !== state.kb ? { items: [] } : {}) });
     recordNext.current = manual;
-
-    setRun((r) => r + 1);
+    if (manual) setProgress({ seq: run + 1, runId: null, phase: "streaming", startedAtMs: Date.now(), endedAtMs: null });
+    setRun(run + 1);
   };
+  // 前の検索の配信が後から終わっても、今の検索の経過を書き換えない（`seq` で見分ける）。
+  const onRun = (seq: number) => (update: WikiRunUpdate) => {
+    const at = Date.now();
+    setProgress((p) =>
+      p && p.seq === seq
+        ? { ...p, runId: update.runId || p.runId, phase: update.phase, endedAtMs: update.phase === "streaming" ? null : at }
+        : p,
+    );
+  };
+  // 処理の経過の行（共通の span の表の snapshot を実行の trace の API で読む。実行中は読み直し、終わったら 1 回だけ読む）。
+  const trace = useRagTraceProgress({
+    key: progress?.runId ?? null,
+    active: progress?.phase === "streaming",
+    fetchSnapshot: (signal) => wikiApi.runTrace(progress?.runId ?? "", signal),
+  });
+  const processRunning = progress?.phase === "streaming";
+  const processSteps = progress ? searchProcessSteps(trace.steps, progress.phase) : [];
+  const processView = progress ? (
+    <AnswerProcess
+      // 最初の工程が届くまでは「検索の準備」を今の工程にする（止まって見えない）。
+      steps={
+        !processRunning || processSteps.length > 0
+          ? processSteps
+          : [{ id: "prepare", label: t("answer.progress.preparing"), status: "running", startedAt: new Date(progress.startedAtMs).toISOString() }]
+      }
+      progressKey={!processRunning || processSteps.length > 0 ? "steps" : "prepare"}
+      active={processRunning}
+      terminalStatus={progress.phase === "done" ? "done" : progress.phase === "error" ? "failed" : trace.terminal}
+      startedAt={processRunning ? progress.startedAtMs : undefined}
+      elapsedMs={processRunning || progress.endedAtMs == null ? undefined : progress.endedAtMs - progress.startedAtMs}
+      traceId={processRunning ? undefined : trace.traceId}
+      partial={trace.partial}
+      readTruncated={trace.readTruncated}
+      droppedSpans={trace.droppedSpans}
+      testId="wiki-run-progress"
+    />
+  ) : null;
   // 選ぶ・外す。上限に達している間は足さない（自動で入れ替えない）。
   const pick = (p: WikiPick) =>
     setState((s) => {
@@ -187,7 +238,6 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
       removeWorkspace(f);
     navigate(`${APP_ROUTES.chat}?search_answer_profile_id=${encodeURIComponent(chatProfile)}`);
   }
-  const noKbs = manual && !!profileId && available.isSuccess && !available.data.knowledge_bases.length;
   const availableKbs = available.data?.knowledge_bases ?? [];
   const showResults = Boolean(scope.id && (!manual || (available.isSuccess && !!state.submitted)));
   const displayItems = useMemo(
@@ -283,9 +333,11 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
                 compact
                 items={profiles.data?.items ?? []}
                 value={profileId || null}
-                onChange={(id) =>
-                  setState({ ...initial, profileId: id, query: state.query })
-                }
+                onChange={(id) => {
+                  setState({ ...initial, profileId: id, query: state.query });
+                  // 前のプロファイルの検索の経過は持ち越さない（配信が続いていても、検索ボタンを止めない）。
+                  setProgress(null);
+                }}
               />
             )}
           </div>
@@ -311,8 +363,9 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
           <Button
             size="lg"
             icon={Search}
-            loading={isSearching}
-            disabled={!scope.id || noKbs || (manual && (!state.query.trim() || !available.isSuccess))}
+            // 処理の経過が今の工程を回して見せている間は、ボタンは回さず押せないだけにする（回転は 1 つ）。
+            loading={isSearching && !processRunning}
+            disabled={!scope.id || noKbs || processRunning || (manual && (!state.query.trim() || !available.isSuccess))}
             onClick={search}
           >
             {t("search.button")}
@@ -385,7 +438,9 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
           </CardContent>
         </Card>
       ) : showResults ? (
-        <div ref={resultsRef} className="scroll-mt-24">
+        <div ref={resultsRef} className="scroll-mt-24 space-y-3">
+          {/* 処理の経過は、RAG 検索と同じく結果の上の同じ場所に、実行中も終わった後も出す（#6247）。 */}
+          {processView}
           <WikiExplorer
             key={JSON.stringify([scope, run, state.submitted])}
             scope={scope}
@@ -409,6 +464,13 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
               return record;
             }}
             onRecorded={(runId) => patch({ runId })}
+            onRun={onRun(run)}
+            // 失敗した検索の再試行も 1 回の検索として記録し、処理の経過を始め直す（RAG 検索の再試行と同じ）。
+            onRetrySearch={manual ? () => {
+              recordNext.current = true;
+              setProgress({ seq: run, runId: null, phase: "streaming", startedAtMs: Date.now(), endedAtMs: null });
+            } : undefined}
+            processShown={processRunning}
           />
         </div>
       ) : (

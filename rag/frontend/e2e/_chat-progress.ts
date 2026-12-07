@@ -4,7 +4,8 @@ import type { Page } from "@playwright/test";
  * 処理の経過のイベント（3 製品共通の契約。#1359）を spec の mock で作る。
  *
  * 処理の経過は回答の trace（span の木）の投影で、span は共通の span の表にある（#3226 の案 A）。画面は記録ごとの
- * trace の API（`.../messages/{回答の id}/trace`・`/history/runs/{id}/trace`・`/search/runs/{id}/trace`）で、表の
+ * trace の API（`.../messages/{回答の id}/trace`・`/history/runs/{id}/trace`・`/search/runs/{id}/trace`・
+ * `/wiki-search/runs/{id}/trace`）で、表の
  * span を段のイベントにした snapshot を読み直す。mock は span の開始（実行中）・終了（完了・失敗・スキップ）を番号
  * （`seq`）つきのイベントで作り、trace の API の応答にする。`step_id` は span の id、親子は `parent_id`、実行の全体は
  * `root`。工程の名前（文言）は入れない（画面が工程の種類と工程名から i18n で付ける）。
@@ -245,7 +246,7 @@ export function traceSnapshotJson(events: ChatProgressEventJson[], droppedSpans:
 }
 
 /** 記録の trace の API の path（`/trace` の前の id）。 */
-const TRACE_PATH = /\/api\/(?:chat\/conversations\/[^/]+\/messages|history\/runs|search\/runs|search\/answers)\/([^/?]+)\/trace(?:\?|$)/;
+const TRACE_PATH = /\/api\/(?:chat\/conversations\/[^/]+\/messages|history\/runs|search\/runs|wiki-search\/runs|search\/answers)\/([^/?]+)\/trace(?:\?|$)/;
 
 export type TraceSnapshotSource =
   | ChatProgressEventJson[]

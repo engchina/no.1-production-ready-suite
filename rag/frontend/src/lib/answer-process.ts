@@ -5,7 +5,7 @@
  * ここは工程の名前（backend の工程名 → 利用者向けの名前）・段の名前（`pr.stage`）・計測値（LLM の回数・結果の
  * 説明）を持ち、`lib/chat-progress.ts` の工程の定義と root の `TraceDetailsLabelsProvider` が使う。
  */
-import { createTraceDetailsLabels, type TraceDetailsLabels } from "@production-ready/ui";
+import { createTraceDetailsLabels, type ChatProgressStep, type TraceDetailsLabels } from "@production-ready/ui";
 
 import { formatNumber } from "./format";
 import { t, type I18nKey } from "./i18n";
@@ -72,6 +72,15 @@ const ANSWER_STEP_NAME: Readonly<Record<string, I18nKey>> = {
   "実体・別名による検索拡張": "answer.step.expandEntities",
   "根拠の図の切り出し": "answer.step.prepareFigures",
   "文書の先頭ページの読み込み": "answer.step.loadDocumentInfo",
+  // Wiki の段（チャットの Wiki の経路・Wiki 検索。#6247）。
+  "Wiki: キーワードの検索": "answer.step.wikiKeywordSearch",
+  "Wiki: 目録の読み込み": "answer.step.wikiCatalog",
+  "Wiki: 質問のベクトル化": "answer.step.wikiEmbedQuestion",
+  "Wiki: 案内の候補の検索": "answer.step.wikiCandidates",
+  "Wiki: 起点の再ランキング": "answer.step.wikiRerankRoots",
+  "Wiki: 依存の辿り": "answer.step.wikiFollow",
+  "Wiki: 原文の読み込み": "answer.step.wikiReadSources",
+  "Wiki: 要約と関係の読み込み": "answer.step.wikiSummaries",
 };
 
 const STEP_ATTEMPT = /（(\d+)回目）$/;
@@ -138,4 +147,13 @@ export function llmCallsLabel(
   return sends && sends > calls
     ? t(`${prefix}.llmCallsWithSends`, { count: formatNumber(calls), sends: formatNumber(sends) })
     : t(`${prefix}.llmCalls`, { count: formatNumber(calls) });
+}
+
+/** 画面で止めた・失敗した実行の、実行中のままの行を止めた（スキップ）・失敗の状態にする。 */
+export function searchProcessSteps(steps: ChatProgressStep[], phase: string): ChatProgressStep[] {
+  const ended = phase === "cancelled" ? "skipped" : phase === "error" ? "failed" : null;
+  if (ended === null) return steps;
+  return steps.map((step) =>
+    step.status === "running" || step.status === "pending" ? { ...step, status: ended } : step
+  );
 }
