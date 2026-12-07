@@ -237,7 +237,7 @@ async function mockChat(
         if (options.createFails) {
           await route.fulfill({
             status: 500,
-            json: { data: null, error_messages: ["会話を作成できませんでした。"], warning_messages: [] },
+            json: { data: null, error_messages: ["検索・回答プロファイルを利用できません。"], warning_messages: [] },
           });
           return;
         }
@@ -1189,6 +1189,8 @@ test("会話を作れなかったら、「新しい会話」の行の直下に�
   // 要約は失敗した操作（会話の作成）の文。danger の Banner（role="alert"）で、HTTP ステータスなどは「詳細」に出す。
   await expect(failure.getByRole("alert")).toContainText("新しい会話を作成できませんでした。");
   await expect(page.getByText("メッセージの送信に失敗しました。")).toHaveCount(0);
+  // 見出しを操作の文にしても、backend の理由は本文に残す（#6223）。
+  await expect(failure.getByRole("alert")).toContainText("検索・回答プロファイルを利用できません。");
   await expect(failure.locator("details summary")).toHaveText("詳細");
   await expect(failure.locator("details")).toContainText("500");
   // 起点（「新しい会話」の行）の直下・会話の欄の上に出す（messaging.md §10.1）。入力欄の下には出さない。

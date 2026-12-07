@@ -1609,3 +1609,14 @@ it("Wiki の図の木は文書・親の章節・ページを指定して読み�
   expect(Object.fromEntries(urls[0].searchParams)).toEqual({ offset: "25", limit: "50", parent: "a".repeat(64) });
   expect(Object.fromEntries(urls[1].searchParams)).toEqual({ offset: "0", limit: "100" });
 });
+
+describe("ApiError の要約（Issue 6223）", () => {
+  it("理由の無い応答の代用の文は要約にせず、画面の既定の文にする。状態コードは詳細にだけ出す", () => {
+    const error = new ApiError(502, []);
+    expect(error.message).toBe("APIエラー (502)");
+    const presented = presentApiError(error, "新しい会話を作成できませんでした。");
+    expect(presented.summary).toBe("新しい会話を作成できませんでした。");
+    expect(presented.details).toEqual([{ label: "HTTP ステータス", value: "502" }]);
+    expect(presentApiError(new ApiError(409, ["同じ名前があります。"]), "既定").summary).toBe("同じ名前があります。");
+  });
+});

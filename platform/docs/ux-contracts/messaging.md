@@ -590,12 +590,13 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
 
 - 画面は `error.message` を直接出さない。API の失敗は `packages/ui` の部品と関数で出す。
   - 処理・操作の失敗の面（Banner）: `ApiErrorBanner`（要約・次の操作・開いた「詳細」）。領域の読み取りの失敗は下の `ApiErrorState` で出す（部品の割り当ては §10.5）。
+    - 見出しを失敗した操作の文（「新しい会話を作成できませんでした。」）にするときは `summary` を渡す。失敗そのものの要約（backend の利用者向けの文・通信断の文。無ければ `fallback`）は消さず、見出しと別の文なら本文の先頭に出る（#6223。`fallback` には見出しと同じ文か、確かめる点の文を渡す）。呼び出し側で理由を足さない（`nextAction` を渡すと、本文は渡した文だけになる）。
   - 領域の取得の失敗（§3.6）: `ApiErrorState`（`ErrorState` に閉じた「詳細」を足したもの。再試行付き。再試行の間は `retrying` でボタンを `loading` にする）。画面全体の失敗は `layout="page"`。
   - 1 つの文しか出せない所（Toast・`FormStatus`・`SaveErrorBanner`）: `apiErrorMessage(error, 既定の文)`。
   - 要約・次の操作・詳細を自分で並べる所: `presentApiError(error, 既定の文)`。
 - **応答が届かなかった失敗**（画面側の待ち時間の上限を超えた timeout・サーバーに接続できない通信断）は、各製品の API のラッパー（fetch を直接呼ぶ stream の client を含む）が `ApiTransportError` にする。要約は「サーバーの応答が N 秒以内に返りませんでした。」「サーバーに接続できませんでした。」、次の操作は「画面を更新して結果を確かめ…」「ネットワークの接続とサーバーの起動状態を確かめてから…」。ブラウザの英語の文（`Failed to fetch`・`signal timed out`・`NetworkError when attempting to fetch resource.` など）は「詳細」の「元のメッセージ」にだけ出す。利用者の中止（`AbortError`）は変換しない。
   - RAG は画面の多くが `error instanceof ApiError` で分けるため、`ApiTransportError` を `cause` に包んだ `ApiError`（timeout は 408、通信断は 0）で投げる。NL2SQL・Agent は `ApiTransportError` をそのまま投げる。どちらも `presentApiError` が同じ形で出す。
-- **backend の失敗**は、製品の `ApiError` が `toApiErrorPresentation()`（`httpApiErrorPresentation`）で、backend の利用者向けの文を要約に、HTTP ステータス・エラーコード・request ID を「詳細」に分ける。
+- **backend の失敗**は、製品の `ApiError` が `toApiErrorPresentation()`（`httpApiErrorPresentation`）で、backend の利用者向けの文を要約に、HTTP ステータス・エラーコード・request ID を「詳細」に分ける。応答に理由が無いときの代用の文（「APIエラー (502)」）は要約にしない（要約は画面の既定の文になり、状態コードは「詳細」にだけ出る。§10.3 の 4。#6223）。1 つの文しか出せない所の `apiErrorMessage` は代用の文のまま（「詳細」が無いため）。
 - JavaScript の組み込みの例外（`TypeError` / `SyntaxError` など。文が英語）は、画面の既定の文（「〜を読み込めませんでした。」）にし、元の文は「詳細」に出す。
 
 ### 10.4 消す時期

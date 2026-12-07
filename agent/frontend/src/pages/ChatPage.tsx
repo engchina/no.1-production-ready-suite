@@ -1410,9 +1410,8 @@ function RunChatTurn({
         {decideError && waitingFor === undefined ? (
           <ApiErrorBanner
             error={decideError}
-            fallback={t("run.decideFailed")}
+            fallback={t("common.error.retryLater")}
             summary={t("run.decideFailed")}
-            nextAction={apiErrorMessage(decideError, t("common.error.retryLater"))}
             testId={`chat-approval-error-${run.id}`}
           />
         ) : null}

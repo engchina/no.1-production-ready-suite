@@ -694,6 +694,8 @@ export class ApiError extends Error implements ApiErrorPresentable {
   readonly fieldErrors: ApiFieldProblem[];
   readonly requestId?: string;
   readonly retryable: boolean;
+  /** 応答に理由がなく、代用の文（「APIエラー (状態コード)」）にしたか。文の一致では判定しない。 */
+  readonly isFallbackMessage: boolean;
 
   constructor(
     status: number,
@@ -703,8 +705,8 @@ export class ApiError extends Error implements ApiErrorPresentable {
     problem?: ApiProblem,
     requestId?: string,
   ) {
-    const baseMessages =
-      messages.length > 0 ? messages : [`APIエラー (${status})`];
+    const isFallbackMessage = messages.length === 0;
+    const baseMessages = isFallbackMessage ? [`APIエラー (${status})`] : messages;
     const displayMessages = errorMessagesWithRequestId(
       status,
       baseMessages,
@@ -716,6 +718,7 @@ export class ApiError extends Error implements ApiErrorPresentable {
     this.status = status;
     this.messages = displayMessages;
     this.baseMessages = baseMessages;
+    this.isFallbackMessage = isFallbackMessage;
     this.errorCode = problem?.code ?? errorCode;
     this.details = details;
     this.problem = problem;
@@ -729,7 +732,8 @@ export class ApiError extends Error implements ApiErrorPresentable {
     return httpApiErrorPresentation(
       {
         status: this.status,
-        messages: this.baseMessages,
+        // 理由の無い応答の代用の文は要約にしない（要約は画面の既定の文、状態コードは「詳細」にだけ出る。#6223）。
+        messages: this.isFallbackMessage ? [] : this.baseMessages,
         errorCode: this.errorCode,
         requestId: this.requestId,
         fieldErrors: this.fieldErrors,
@@ -850,13 +854,10 @@ async function settingsRequest<T>(
       envelope.problem?.request_id ||
       response.headers.get("X-Request-ID") ||
       envelope.request_id;
-    const messages =
-      envelope.error_messages.length > 0
-        ? envelope.error_messages
-        : [`APIエラー (${response.status})`];
     throw new ApiError(
       response.status,
-      messages,
+      // 空のときの代用の文は ApiError が作る（理由の無い応答かを ApiError が持つ。#6223）。
+      envelope.error_messages,
       envelope.error_code,
       undefined,
       envelope.problem,
