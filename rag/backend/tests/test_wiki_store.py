@@ -283,7 +283,7 @@ def test_backfill_retitles_saved_pages_without_touching_guidance(
         }
 
     stale = page("synthetic.json", [], "あ" * 40)
-    rows = [
+    rows: list[dict[str, Any]] = [
         # 章節が無く、題名がファイル名のまま → 原文の冒頭。
         {"page_id": "p1", "page_json": json.dumps(stale), "metadata_json": {}},
         # 引用の位置がある → その位置。
