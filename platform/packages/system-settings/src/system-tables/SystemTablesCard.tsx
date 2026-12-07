@@ -3,6 +3,7 @@ import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { AlertTriangle, DatabaseZap, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import {
   displayDateTimeFormat,
+  Banner,
   Button,
   Card,
   CardContent,
@@ -69,6 +70,16 @@ const STATUS_VARIANTS = {
   partial: "warning",
   outdated: "info",
 } as const satisfies Record<SystemTableSchemaStatus, string>;
+
+/** 画面で始める操作（失敗の見出しと出す場所を分ける。#6215）。 */
+type SystemTableCardOperation = "initialize" | "recreate" | "deleteOrphans";
+
+/** 操作の失敗の見出し（失敗した操作の文。3 つの操作で同じ文にしない。messaging.md §10.3。#6215）。 */
+const OPERATION_ERROR_TITLE_KEYS = {
+  initialize: "settings.database.systemTables.error.initializeTitle",
+  recreate: "settings.database.systemTables.error.recreateTitle",
+  deleteOrphans: "settings.database.systemTables.error.deleteOrphansTitle",
+} as const satisfies Record<SystemTableCardOperation, SystemTablesMessageKey>;
 
 const numberFormat = new Intl.NumberFormat("ja-JP");
 // システムの設定の時間帯で書く（#3265）。
@@ -185,8 +196,13 @@ export function SystemTablesCard({
   const operation = useInitializeSystemTables(api);
   const orphanDeletion = useDeleteSystemTableOrphanedRows(api, { invalidateQueryKeys });
   const mutationPending = operation.isPending || orphanDeletion.isPending;
-  const [operationError, setOperationError] = useState("");
+  // 最後に失敗した操作と、その原因・対処の文。次の操作・状態の取り直しを始めるときに消す（messaging.md §10.4）。
+  const [operationError, setOperationError] = useState<{
+    operation: SystemTableCardOperation;
+    message: string;
+  } | null>(null);
   const operationErrorRef = useRef<HTMLDivElement>(null);
+  const recreateErrorRef = useRef<HTMLDivElement>(null);
   // 作成・更新の結果で、再起動が要るプロセス（#1844）。次の操作・状態の取り直しまで残す（messaging.md §10.4）。
   const [restartNotice, setRestartNotice] = useState<{
     operation: SystemTableOperationResult;
@@ -234,8 +250,10 @@ export function SystemTablesCard({
     !data ||
     systemTableControlsBusy(mutationPending, data.operation_state.status);
 
+  // 失敗を出した場所へフォーカスを移す（「すべて再作成」は再作成の区画、ほかはカードの案内の枠）。
   useEffect(() => {
-    if (operationError) operationErrorRef.current?.focus();
+    if (!operationError) return;
+    (operationError.operation === "recreate" ? recreateErrorRef : operationErrorRef).current?.focus();
   }, [operationError]);
 
   // 見ている操作（画面で始めた操作と、running を見た外の操作）。終わったら結果を知らせ、cache を捨てる（#5278）。
@@ -268,14 +286,14 @@ export function SystemTablesCard({
     // 結果の文言は製品の辞書で変わらないので、data の変化だけで判定する。
   }, [data, operation.isPending]);
 
+  // 原因と対処の文（backend の文。無ければ確かめる点）。何に失敗したかは見出し（操作ごとの文）が言う。
   const describeError = (cause: unknown) =>
-    describeOperationError?.(cause) ??
-    `${text("settings.database.systemTables.error.operation")} ${text("settings.database.systemTables.error.recovery")}`;
+    describeOperationError?.(cause) ?? text("settings.database.systemTables.error.recovery");
 
   const execute = (recreate: boolean, allowDestructive = false) => {
     if (busy || !canManage || (recreate && !recreateConfirmed)) return;
     setRecreateInput("");
-    setOperationError("");
+    setOperationError(null);
     setRestartNotice(null);
     // 始まる前の epoch と表の状態から、終わったときの結果を求める（#5278）。
     watchedRef.current = {
@@ -292,7 +310,7 @@ export function SystemTablesCard({
       {
         onError: (cause) => {
           watchedRef.current = null;
-          setOperationError(describeError(cause));
+          setOperationError({ operation: recreate ? "recreate" : "initialize", message: describeError(cause) });
         },
       },
     );
@@ -334,7 +352,7 @@ export function SystemTablesCard({
     });
     if (!confirmed) return;
     setRecreateInput("");
-    setOperationError("");
+    setOperationError(null);
     orphanDeletion.mutate(
       // 確認した件数を送る（backend は数え直し、増えていたら削除しない）。
       { constraint_name: foreignKey.name, expected_orphan_rows: count },
@@ -349,7 +367,7 @@ export function SystemTablesCard({
                 }),
           );
         },
-        onError: (cause) => setOperationError(describeError(cause)),
+        onError: (cause) => setOperationError({ operation: "deleteOrphans", message: describeError(cause) }),
       },
     );
   };
@@ -362,7 +380,7 @@ export function SystemTablesCard({
 
   const refreshStatus = async () => {
     setRecreateInput("");
-    setOperationError("");
+    setOperationError(null);
     setRestartNotice(null);
     const result = await manualRefresh.track(() => statusQuery.refetch());
     if (!result.error) toast.success(text("settings.database.systemTables.refreshed"));
@@ -382,16 +400,22 @@ export function SystemTablesCard({
   // カードの案内は 1 つの枠にまとめる（messaging.md §3.4.3。#5183）。色と見出しは最も重い事柄
   // （前回・今回の失敗は danger）。見出しは見出しの StatusBadge の文字を繰り返さない。
   // 取り直しに失敗しても前回の状態（data）は残るので、DB の案内とカードの案内を同じ枠に並べる。
+  // 「作成・更新」（枠の直後の行）と「参照先のない行を削除」（枠の中のボタン）の失敗は枠の項目に出す。
+  // 「すべて再作成」の失敗は起点がカードの末尾の区画なので、その区画の実行のボタンの直下に出す（#6215）。
+  const frameOperationError = operationError && operationError.operation !== "recreate" ? operationError : null;
   const cardItems: Array<CombinedBannerItem | null | false | undefined> = data
       ? [
-          operationError
+          frameOperationError
             ? {
                 id: "operation-error",
                 severity: "danger",
-                title: text("settings.database.systemTables.error.operationTitle"),
-                children: operationError,
+                title: text(OPERATION_ERROR_TITLE_KEYS[frameOperationError.operation]),
+                children: frameOperationError.message,
                 testId: "system-tables-operation-error",
               }
+            : operationError
+              ? // 再作成の失敗は再作成の区画に出している。同じ失敗を「前回の操作」として枠に重ねない。
+                null
             : schemaOperationStale
               ? {
                   id: "stale-operation",
@@ -727,6 +751,20 @@ export function SystemTablesCard({
                       </Button>
                     }
                   />
+                  {operationError?.operation === "recreate" ? (
+                    // 再作成の失敗は、押したボタン（確認語の欄の実行）の直下に出す（messaging.md §10.1。#6215）。
+                    // 確認語を消して実行のボタンが押せなくなるので、失敗の表示へフォーカスを移す。
+                    <div
+                      ref={recreateErrorRef}
+                      tabIndex={-1}
+                      data-testid="system-tables-recreate-error"
+                      className="min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    >
+                      <Banner severity="danger" title={text(OPERATION_ERROR_TITLE_KEYS.recreate)}>
+                        {operationError.message}
+                      </Banner>
+                    </div>
+                  ) : null}
                   {runningKind === "recreate" && operationState ? (
                     <OperationProgress state={operationState} text={text} />
                   ) : null}
