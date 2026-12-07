@@ -1,6 +1,7 @@
 import { passagePageLabel } from "@production-ready/ui";
 import {
   request,
+  type TraceSnapshotData,
   type RetrievedChunk,
   type WikiGraphOverview,
   type WikiGraphRelation,
@@ -11,6 +12,7 @@ import {
   type WikiGraphLocation,
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { openSseStream, readSseStream, streamError, type SearchStreamErrorPayload } from "@/lib/search-stream";
 
 export type WikiScope = { kind: "profile" | "kb"; id: string; kb?: string };
 export type WikiKb = { id: string; name: string };
@@ -127,24 +129,51 @@ function validLimit(value: unknown): value is number {
 export function wikiSelectionLimit(value: unknown): number {
   return validLimit(value) ? value : WIKI_SELECTION_LIMIT_FALLBACK;
 }
-function get<T>(scope: WikiScope, path: string, params: Record<string, string> = {}, signal?: AbortSignal) {
+function scopePath(scope: WikiScope, path: string, params: Record<string, string> = {}) {
   const id = encodeURIComponent(scope.id);
   const base =
     scope.kind === "profile" ? `/api/wiki-search/profiles/${id}` : `/api/knowledge-bases/${id}/wiki/explore`;
   const query = new URLSearchParams(params);
   if (scope.kb && scope.kind === "profile") query.set("kb", scope.kb);
-  return request<T>(`${base}/${path}?${query}`, { signal });
+  return `${base}/${path}?${query}`;
 }
+function get<T>(scope: WikiScope, path: string, params: Record<string, string> = {}, signal?: AbortSignal) {
+  return request<T>(scopePath(scope, path, params), { signal });
+}
+export type WikiHits = { items: WikiHit[]; total: number; run_id?: string | null };
 export const wikiApi = {
   scope: (s: WikiScope, signal?: AbortSignal) => get<{ knowledge_bases: WikiKb[]; selection_limit?: number }>(s, "scope", {}, signal),
-  /** `record` = 検索ボタンの 1 回（実行履歴に残し、`run_id` を返す。#6128）。 */
-  hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal, record = false) =>
-    get<{ items: WikiHit[]; total: number; run_id?: string | null }>(
-      s,
-      "search",
-      { q, offset: String(offset), limit: String(limit), ...(record ? { record: "true" } : {}) },
-      signal,
-    ),
+  /** ページ送り・図内検索・ナレッジベース詳細の読み出し（実行履歴に残さない）。 */
+  hits: (s: WikiScope, q: string, offset: number, limit: number, signal?: AbortSignal) =>
+    get<WikiHits>(s, "search", { q, offset: String(offset), limit: String(limit) }, signal),
+  /**
+   * 検索ボタンの 1 回（実行履歴に残す。#6128）。配信の最初に実行の id（`onRun`）が届き、画面はその id で処理の経過を
+   * 読む（RAG 検索と同じ仕組み。#6247）。結果は配信の `result`。
+   */
+  recordedHits: async (s: WikiScope, q: string, offset: number, limit: number, onRun: (runId: string) => void): Promise<WikiHits> => {
+    const path = scopePath(s, "search/stream", { q, offset: String(offset), limit: String(limit) });
+    const res = await openSseStream("GET", path);
+    let hits: WikiHits | null = null;
+    const outcome = await readSseStream<"done" | (SearchStreamErrorPayload & { status?: number })>(
+      res,
+      // エラーの表示に質問（query string）を出さない。
+      { method: "GET", path: path.split("?")[0] },
+      (event, payload) => {
+        if (event === "run") {
+          const id = (payload as { trace_id?: unknown } | null)?.trace_id;
+          if (typeof id === "string" && id) onRun(id);
+        } else if (event === "result") hits = payload as WikiHits;
+        else if (event === "done") return "done";
+        else if (event === "error") return (payload && typeof payload === "object" ? payload : {}) as SearchStreamErrorPayload;
+        return null;
+      },
+    );
+    if (outcome === "done" && hits) return hits;
+    throw streamError(outcome === "done" ? null : outcome, res.headers.get("X-Request-ID") ?? undefined);
+  },
+  /** Wiki 検索の実行の処理の経過（実行中は表を実行の id で引く。#6247）。 */
+  runTrace: (runId: string, signal?: AbortSignal) =>
+    request<TraceSnapshotData>(`/api/wiki-search/runs/${encodeURIComponent(runId)}/trace`, { signal }),
   tree: (
     s: WikiScope,
     doc: string,

@@ -1166,6 +1166,7 @@ async def _prepare_chat_turn(
     now = datetime.now(UTC)
     wiki_handoff = None
     if request.wiki_sources and query_guardrail.allowed:
+        wiki_read_started = time_ns()
         explorer = await WikiExplorer.for_profile(oracle, search_answer_profile_id)
         chunks = await explorer.selected(request.wiki_sources, effective_request.filters)
         wiki_handoff = WikiHandoff(
@@ -1174,6 +1175,7 @@ async def _prepare_chat_turn(
             tuple(chunks),
             only=request.wiki_source_mode == "only",
             run_id=request.wiki_run_id,
+            read_window=(wiki_read_started, time_ns()),
         )
     user_message = await oracle.append_message(
         StoredMessage(

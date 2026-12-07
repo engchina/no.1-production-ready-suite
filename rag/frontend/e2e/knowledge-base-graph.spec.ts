@@ -6,6 +6,7 @@ import {
   mockLocalAuth,
   selectSearchAnswerProfile,
 } from "./_helpers";
+import { mockTraceApi, ragSpan, savedSpanProgress, type SavedSpan } from "./_chat-progress";
 
 // Wiki の図（Cytoscape の共有画布。#5922）。画布の中は canvas なので、描いた数・縮尺・全体が収まっているか・
 // 辺の文字の出し方は画布の属性（data-graph-nodes / data-graph-edges / data-graph-zoom / data-graph-contained /
@@ -80,6 +81,14 @@ function unit(index: number) {
   };
 }
 const hitCount = 60;
+// 記録する Wiki 検索の実行（配信の `run` の id）と、その処理の経過の段（backend の `WikiExplorer.search` と同じ名前。#6247）。
+const WIKI_RUN_ID = "wiki-run-1";
+const WIKI_STAGES = ["Wiki: キーワードの検索", "Wiki: 目録の読み込み", "Wiki: 質問のベクトル化", "Wiki: 案内の候補の検索", "検索結果の統合（RRF）", "Wiki: 要約と関係の読み込み"];
+const wikiRunSpans = (count = WIKI_STAGES.length, last: SavedSpan["status"] = "done"): SavedSpan[] => [
+  { key: "root", spec: { name: "rag.wiki_search", root: true }, status: last === "running" ? "running" : "done" },
+  ...WIKI_STAGES.slice(0, count).map((name, i) => ({ key: `stage-${i}`, spec: ragSpan.step(name, "root"), status: i === count - 1 ? last : ("done" as const) })),
+];
+const isMainSearch = (u: URL) => /\/search(?:\/stream)?$/.test(u.pathname);
 // 原文 1 は 30 件の関係を持つ（25 件ずつ展開し、残りは「さらに展開」）。
 const related = Array.from({ length: 30 }, (_, i) => ({
   unit: unit(i + 1),
@@ -158,7 +167,17 @@ async function data(page: Page, controls: Controls = { calls: [] }) {
         total: pool.length, offset, has_more: offset + limit < pool.length,
       });
     }
-    if (end === "search") return finish(slice(Array.from({ length: hitCount }, (_, i) => unit(i)).filter((u) => !q.has("kb") || u.knowledge_base_ids.includes(q.get("kb")!))));
+    const hitsPage = () => slice(Array.from({ length: hitCount }, (_, i) => unit(i)).filter((u) => !q.has("kb") || u.knowledge_base_ids.includes(q.get("kb")!)));
+    // 記録する検索（検索ボタンの 1 回）は配信で返る（`run` → `result` → `done`。#6247）。
+    if (end === "stream") {
+      const event = (name: string, value: unknown) => `event: ${name}\ndata: ${JSON.stringify(value)}\n\n`;
+      return r.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: event("run", { trace_id: WIKI_RUN_ID }) + event("result", { ...hitsPage(), run_id: WIKI_RUN_ID }) + event("done", { trace_id: WIKI_RUN_ID }),
+      });
+    }
+    if (end === "search") return finish(hitsPage());
     if (end === "connections") {
       const ids = q.get("ids")!.split(",");
       return finish({ connections: ids.includes(hash(1)) && ids.includes(hash(2)) ? [{ source_id: hash(1), target_id: hash(2), relation: "exception", scope: "same_document" }] : [] });
@@ -193,6 +212,8 @@ async function data(page: Page, controls: Controls = { calls: [] }) {
       unresolved: [],
     });
   });
+  // 記録した実行の処理の経過（実行の trace の API。#6247）。
+  await mockTraceApi(page, { [WIKI_RUN_ID]: savedSpanProgress(WIKI_RUN_ID, wikiRunSpans(), { terminal: "done" }) });
   return controls;
 }
 
@@ -349,7 +370,7 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expect(page.locator("#chat-composer")).toHaveValue("資料の確認方法");
   await expect(selectedList(page).getByRole("listitem")).toHaveCount(3);
   // 「Wiki 検索に戻る」は選んだ原文を戻すが、検索は送り直さない（「検索」を押すと選んだ状態で結果を出す。#6132）。
-  const searchCalls = () => control.calls.filter((u) => u.pathname.endsWith("/search")).length;
+  const searchCalls = () => control.calls.filter(isMainSearch).length;
   const beforeReturn = searchCalls();
   await page.getByRole("button", { name: "Wiki 検索に戻る" }).click();
   await expect(page.locator("#wiki-question")).toHaveValue("資料の確認方法");
@@ -702,17 +723,78 @@ test("検索中の回転は 1 つだけで、検索の条件の行のボタン�
   await data(page);
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
-  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\?/, async (r) => { await pending; return r.fallback(); });
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\/stream\?/, async (r) => { await pending; return r.fallback(); });
+  await page.goto("/wiki-search");
+  await selectSearchAnswerProfile(page, profiles[0].name);
+  await page.locator("#wiki-question").fill("資料の確認方法");
+  const button = page.getByRole("button", { name: "検索", exact: true });
+  await button.click();
+  // 回っているのは処理の経過の今の工程だけ（検索ボタンは押せないだけ・結果の欄の 1 行の表示は出さない。#6247）。
+  const progress = page.getByTestId("wiki-run-progress");
+  await expect(progress).toContainText("検索の準備");
+  await expect(button).toBeDisabled();
+  await expect(button).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("wiki-wait-results")).toHaveCount(0);
+  release();
+  await expect(page.getByRole("heading", { name: "検索結果と関係" })).toBeVisible();
+  await expect(button).toBeEnabled();
+  await expect(page.getByRole("button", { name: "新しい検索を開始" })).toHaveCount(0);
+});
+
+test("Wiki 検索の処理の経過は RAG 検索と同じ部品で、終わった後も結果の上に段を出す (#6247)", { tag: "@responsive" }, async ({ page }, info) => {
+  const control = await data(page);
+  await begin(page);
+  const progress = page.getByTestId("wiki-run-progress");
+  await expect(progress).toBeVisible();
+  // 結果の上に出る（検索の条件と結果の間）。
+  const top = (await progress.boundingBox())!.y;
+  expect(top).toBeLessThan((await page.getByRole("heading", { name: "検索結果と関係" }).boundingBox())!.y);
+  await page.getByTestId("wiki-run-progress-summary").click();
+  for (const name of WIKI_STAGES) await expect(progress).toContainText(name);
+  await expectNoPageOverflow(page);
+  await shot(page, info, "process-done");
+  // ページ送りは記録しない読み出しで、処理の経過は検索の 1 回のまま残る。
+  const streams = () => control.calls.filter((u) => u.pathname.endsWith("/search/stream")).length;
+  expect(streams()).toBe(1);
+  await page.getByRole("button", { name: "次へ" }).click();
+  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("offset") === "25")).toBe(true);
+  expect(streams()).toBe(1);
+  await expect(progress).toBeVisible();
+});
+
+test("Wiki 検索が失敗したら、処理の経過は失敗で終わり、再試行は記録する検索としてやり直す (#6247)", { tag: "@responsive" }, async ({ page }) => {
+  const control = await data(page);
+  // 1 回目の配信は失敗し、再試行の配信は成功する（trace も送った回に合わせる）。
+  let streams = 0;
+  await mockTraceApi(page, () => savedSpanProgress(WIKI_RUN_ID, streams > 1 ? wikiRunSpans() : wikiRunSpans(2, "failed"), { terminal: streams > 1 ? "done" : "failed" }));
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\/stream\?/, (r) => {
+    streams += 1;
+    if (streams > 1) return r.fallback();
+    return r.fulfill({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: `event: run\ndata: ${JSON.stringify({ trace_id: WIKI_RUN_ID })}\n\nevent: error\ndata: ${JSON.stringify({ trace_id: WIKI_RUN_ID, message: "Wiki の検索中にエラーが発生しました。" })}\n\n`,
+    });
+  });
   await page.goto("/wiki-search");
   await selectSearchAnswerProfile(page, profiles[0].name);
   await page.locator("#wiki-question").fill("資料の確認方法");
   await page.getByRole("button", { name: "検索", exact: true }).click();
-  const progress = page.getByTestId("wiki-wait-results");
-  await expect(progress).toBeVisible();
-  await expect(progress).toHaveAttribute("data-processing-activity-icon", "none");
-  release();
+  await expect(page.getByRole("alert").filter({ hasText: "Wiki の検索中にエラーが発生しました。" })).toBeVisible();
+  const progress = page.getByTestId("wiki-run-progress");
+  await page.getByTestId("wiki-run-progress-summary").click();
+  await expect(progress).toContainText(WIKI_STAGES[1]);
+  await expect(progress).not.toContainText(WIKI_STAGES[5]);
+  // 記録しない読み出しで結果を出し直さない（失敗は失敗のまま見せる）。
+  expect(control.calls.filter((u) => u.pathname.endsWith("/search")).length).toBe(0);
+  await expect(page.getByRole("button", { name: "検索", exact: true })).toBeEnabled();
+  await expectNoPageOverflow(page);
+  await page.getByRole("button", { name: "再試行" }).click();
   await expect(page.getByRole("heading", { name: "検索結果と関係" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "新しい検索を開始" })).toHaveCount(0);
+  await expect(results(page).getByRole("listitem").first()).toBeVisible();
+  expect(control.calls.filter((u) => u.pathname.endsWith("/search/stream")).length).toBe(1);
+  expect(control.calls.filter((u) => u.pathname.endsWith("/search")).length).toBe(0);
+  await expect(progress).toContainText(WIKI_STAGES[5]);
 });
 
 test("関係の詳細の長い名前は欄の幅で折り返し、画面に横のあふれを作らない", { tag: "@responsive" }, async ({ page }, info) => {
@@ -1043,7 +1125,7 @@ test("Wiki 検索に戻ると入力（質問・プロファイル・ナレッジ
   await detail(page, phone).getByRole("button", { name: "質問に追加" }).click();
   if (phone) await detail(page, phone).getByRole("button", { name: "詳細を閉じる" }).click();
   await expect(page.getByTestId("wiki-selected")).toBeVisible();
-  const searches = () => control.calls.filter((u) => u.pathname.endsWith("/search")).length;
+  const searches = () => control.calls.filter(isMainSearch).length;
   const before = searches();
   await page.goto("/history");
   await page.goto("/wiki-search");

@@ -49,6 +49,7 @@ from app.security.permissions import (
     MENU_CHAT,
     MENU_HISTORY,
     MENU_SEARCH,
+    MENU_WIKI_SEARCH,
     permission_for_route,
 )
 from tests.security_support import enable_production_auth, login
@@ -390,6 +391,9 @@ def test_trace_endpoints_are_registered_with_the_record_permissions() -> None:
     assert permission_for_route("GET", "/history/runs/{run_id}/trace") == frozenset({MENU_HISTORY})
     # KB の検索テストは削除した（#5455）。RAG 検索の画面だけ。
     assert permission_for_route("GET", "/search/runs/{run_id}/trace") == frozenset({MENU_SEARCH})
+    assert permission_for_route("GET", "/wiki-search/runs/{run_id}/trace") == frozenset(
+        {MENU_WIKI_SEARCH}
+    )
     assert permission_for_route("GET", "/search/answers/{trace_id}/trace") == permission_for_route(
         "GET", "/search/answers/{trace_id}"
     )

@@ -1,13 +1,15 @@
 """Wiki 検索の実行履歴（#6128）。
 
-- 検索ボタンの 1 回（``record=true``）だけを Wiki 検索として 1 件残す。ページ送り・図内検索の
-  読み出し（``record`` なし）と KB の範囲（プロファイルの無い Wiki）は残さない。
-- 記録: 質問・プロファイル・KB の範囲・該当件数・所要時間・状態・上位 10 件の原文。
+- 検索ボタンの 1 回（``GET …/search/stream``）だけを Wiki 検索として 1 件残す。ページ送り・図内
+  検索の読み出し（``GET …/search``）は残さず、KB の範囲（プロファイルの無い Wiki）に配信は無い。
+- 記録: 質問・プロファイル・KB の範囲・該当件数・所要時間・状態・上位 10 件の原文・処理の経過
+  （trace と利用量。#6247）。配信は最初に実行の id を送る。
 - Wiki で選んだ原文からのチャットの実行は、元の Wiki 検索の run id を持つ。
 """
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -63,6 +65,15 @@ def _scope(*, profile_id: str | None = "p", search: AsyncMock | None = None) -> 
     )
 
 
+def _events(body: str) -> list[tuple[str, Any]]:
+    """SSE の本文を（event, data）の並びにする。"""
+    events = []
+    for block in body.strip().split("\n\n"):
+        name, data = block.split("\n", 1)
+        events.append((name.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    return events
+
+
 @pytest.fixture
 def store(monkeypatch: MonkeyPatch) -> RecordingStore:
     recording = RecordingStore()
@@ -72,12 +83,15 @@ def store(monkeypatch: MonkeyPatch) -> RecordingStore:
 
 def test_search_button_records_one_wiki_run(store: RecordingStore) -> None:
     scope = _scope()
-    response = _app(scope).get("/wiki/search", params={"q": " 合成の質問 ", "record": "true"})
+    response = _app(scope).get("/wiki/search/stream", params={"q": " 合成の質問 "})
     assert response.status_code == 200, response.text
-    data = response.json()["data"]
+    assert response.headers["content-type"].startswith("text/event-stream")
+    (first, run), (second, data), (last, _) = _events(response.text)
+    # 最初に実行の id を送る（画面が処理の経過を読み始める）。
+    assert (first, second, last) == ("run", "result", "done")
     assert len(data["items"]) == 12
     [record] = store.records
-    assert data["run_id"] == record["run_id"]
+    assert run["trace_id"] == data["run_id"] == record["run_id"]
     assert record["surface"] == "wiki"
     assert record["question"] == "合成の質問"
     assert record["search_answer_profile_id"] == "p"
@@ -90,39 +104,50 @@ def test_search_button_records_one_wiki_run(store: RecordingStore) -> None:
     assert citations[0]["text"] == "合成の原文 0"
     assert citations[0]["file_name"] == "合成の文書 0.md"
     assert citations[0]["document_id"] == "doc-0"
-    assert record["stages"]["conditions"] == {
+    stages = record["stages"]
+    assert stages["conditions"] == {
         "knowledge_bases": [{"id": "kb-a", "name": "ナレッジベース A"}],
         "total": 17,
     }
+    # 処理の経過（表を引く trace id）と利用量（LLM を呼ばないので実測の 0）を残す。
+    assert stages["trace"]["trace_id"]
+    assert stages["usage"]["requests"] == 0 and stages["usage"]["total_tokens"] == 0
 
 
 @pytest.mark.parametrize(
-    ("params", "profile_id"),
-    [
-        # ページ送り・図内検索の読み出し（画面は record を付けない）。
-        ({"q": "合成の質問", "offset": "25"}, "p"),
-        ({"q": "合成の質問"}, "p"),
-        # KB の範囲の Wiki（プロファイルが無い）は記録しない。
-        ({"q": "合成の質問", "record": "true"}, None),
-    ],
-    ids=["page", "no-record", "kb-scope"],
+    "params",
+    [{"q": "合成の質問", "offset": "25"}, {"q": "合成の質問"}],
+    ids=["page", "first-page"],
 )
-def test_other_reads_record_nothing(
-    store: RecordingStore, params: dict[str, str], profile_id: str | None
-) -> None:
-    response = _app(_scope(profile_id=profile_id)).get("/wiki/search", params=params)
+def test_plain_reads_record_nothing(store: RecordingStore, params: dict[str, str]) -> None:
+    """ページ送り・図内検索の読み出し（配信でない読み出し）は残さない。"""
+    response = _app(_scope()).get("/wiki/search", params=params)
     assert response.status_code == 200, response.text
     assert response.json()["data"]["run_id"] is None
     assert store.records == []
 
 
+def test_kb_scope_has_no_recorded_search(store: RecordingStore) -> None:
+    """KB の範囲の Wiki（プロファイルが無い）に、記録する検索は無い。"""
+    response = _app(_scope(profile_id=None)).get("/wiki/search/stream", params={"q": "合成の質問"})
+    assert response.status_code == 404
+    assert store.records == []
+
+
 def test_failed_search_records_an_error_run(store: RecordingStore) -> None:
     scope = _scope(search=AsyncMock(side_effect=RuntimeError("合成の失敗")))
-    with pytest.raises(RuntimeError):
-        _app(scope).get("/wiki/search", params={"q": "合成の質問", "record": "true"})
+    response = _app(scope).get("/wiki/search/stream", params={"q": "合成の質問"})
+    assert response.status_code == 200
+    (first, run), (last, error) = _events(response.text)
+    assert (first, last) == ("run", "error")
+    # 例外の文は利用者へ出さない（定型の文と種類だけ）。
+    assert error["trace_id"] == run["trace_id"]
+    assert error["message"] == wiki_route.STREAM_ERROR_MESSAGE
+    assert "合成の失敗" not in response.text
     [record] = store.records
     assert record["surface"] == "wiki" and record["status"] == "error"
     assert record["error_type"] == "RuntimeError"
+    assert record["run_id"] == run["trace_id"]
 
 
 async def test_chat_run_keeps_the_source_wiki_run() -> None:

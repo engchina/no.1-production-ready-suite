@@ -1,6 +1,7 @@
 "use client";
 
 
+import { searchProcessSteps } from "@/lib/answer-process";
 import {
   AnswerFooter,
   Disclosure,
@@ -24,7 +25,6 @@ import {
   Skeleton,
   StatusBadge,
   RunStopButton,
-  type ChatProgressStep,
 } from "@production-ready/ui";
 import {
   FileSearch,
@@ -962,15 +962,6 @@ export function SearchClient() {
  * 実行を始めた時刻。`runRequest` はイベントの処理（検索・再試行など）からだけ呼ばれるが、await の前で
  * 時刻を取るため、React Compiler の lint が描画中の呼び出しと見なさないよう関数に分ける。
  */
-/** 画面で止めた・失敗した実行の、実行中のままの行を止めた（スキップ）・失敗の状態にする。 */
-function searchProcessSteps(steps: ChatProgressStep[], phase: string): ChatProgressStep[] {
-  const ended = phase === "cancelled" ? "skipped" : phase === "error" ? "failed" : null;
-  if (ended === null) return steps;
-  return steps.map((step) =>
-    step.status === "running" || step.status === "pending" ? { ...step, status: ended } : step
-  );
-}
-
 function runStartedAtMs(): number {
   return Date.now();
 }

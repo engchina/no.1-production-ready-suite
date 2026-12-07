@@ -929,6 +929,15 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
         wiki_search: { knowledge_bases: [{ id: "kb-a", name: "ナレッジベース A" }], total: 17 },
       }),
     ]);
+    // Wiki 検索の実行は、検索の段の span を残す（RAG 検索と同じ処理の経過。#6247）。
+    const wikiStages = ["Wiki: キーワードの検索", "Wiki: 目録の読み込み", "Wiki: 質問のベクトル化", "Wiki: 案内の候補の検索", "検索結果の統合（RRF）", "Wiki: 要約と関係の読み込み"];
+    await mockTraceApi(page, {
+      "run-wiki": savedSpanProgress(
+        "run-wiki",
+        [{ key: "root", spec: { name: "rag.wiki_search", root: true } }, ...wikiStages.map((name, index) => ({ key: `stage-${index}`, spec: ragSpan.step(name, "root") }))],
+        { terminal: "done" },
+      ),
+    });
 
     await page.goto("/history");
     await expect(page.getByTestId("run-history")).toContainText("合成の質問 W");
@@ -952,6 +961,10 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(table.locator('tbody tr[data-row-kind="data"]')).toHaveCount(10);
     await expect(table).toContainText("合成の原文 1");
     await expect(table).toContainText("合成の文書 1.md");
+    // 処理の経過は RAG 検索の実行と同じ部品で、Wiki 検索の段を出す（古い形式の案内にしない。#6247）。
+    await page.getByTestId("run-history-timeline-summary").click();
+    for (const name of wikiStages) await expect(page.getByTestId("run-history-timeline")).toContainText(name);
+    await expect(page.getByText("この実行は古い形式の記録のため、処理の経過を表示できません。", { exact: true })).toHaveCount(0);
     // Wiki 検索の詳細には元の検索・会話・RAG 検索への導線を出さない。
     await expect(page.getByTestId("run-history-open-wiki-run")).toHaveCount(0);
     await expect(page.getByTestId("run-history-open-chat")).toHaveCount(0);

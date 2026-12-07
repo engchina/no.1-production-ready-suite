@@ -2,10 +2,12 @@
 
 import asyncio
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TypedDict
 
 from fastapi import HTTPException
+from pr_backend_core.observability.tracing import SpanDisplay, observed_span
 
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient
@@ -15,11 +17,25 @@ from app.clients.wiki_store import WikiStore
 from app.config import Settings, get_settings
 from app.rag.request_context import current_audit_request_context
 from app.rag.search_answer_profile_config import resolve_search_answer_profile_settings
+from app.rag.span_display import ANSWER_STEP_KIND
 from app.rag.stored_answer import stored_citation
 from app.rag.wiki_models import WikiPage
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
 from app.schemas.wiki_graph import WikiOriginal, WikiSearchHit, WikiSearchHits, WikiSourceRef
+
+
+def _stage(name: str) -> AbstractContextManager[object]:
+    """Wiki 検索の段を、回答の工程と同じ span で記録する（処理の経過に出す。#6247）。
+
+    名前は ``span_display.ANSWER_STEP_DISPLAY_NAMES`` に登録する。同じ仕事はチャットの Wiki の経路
+    （``wiki_retrieval``）・RAG 検索と同じ名前にする。
+    """
+    return observed_span(
+        "rag.engine.stage",
+        attributes={"pr.stage": name},
+        display=SpanDisplay(kind=ANSWER_STEP_KIND, params={"name": name}),
+    )
 
 
 @dataclass(frozen=True)
@@ -32,6 +48,9 @@ class WikiHandoff:
     only: bool = False
     # 原文を選んだ Wiki 検索の実行（実行履歴の run id。チャットの実行の詳細から辿る。#6128）。
     run_id: str | None = None
+    # 選んだ原文を読み直した開始・終了の時刻（epoch のナノ秒）。回答の記録より前に済ませるので、
+    # 回答の処理の経過に実行した時刻のまま残す（#6247）。
+    read_window: tuple[int, int] | None = None
 
     async def recheck(self, oracle: OracleClient, filters: Mapping[str, str]) -> None:
         current = await WikiExplorer.for_profile(oracle, self.profile_id)
@@ -101,21 +120,25 @@ class WikiExplorer:
         ids = self.ids
         hits: dict[str, WikiSearchHit] = {}
         depth = self.settings.rag_retrieval_query_limit
-        keywords = await self.graph.search(ids, question, offset=0, limit=depth)
+        with _stage("Wiki: キーワードの検索"):
+            keywords = await self.graph.search(ids, question, offset=0, limit=depth)
         for rank, item in enumerate(keywords["items"], 1):
             hits[item["id"]] = WikiSearchHit(**item, keyword_rank=rank)
         store = WikiStore(self.oracle)
-        scope = await store.resolve({"knowledge_base_id": ids}, require_build_enabled=False)
+        with _stage("Wiki: 目録の読み込み"):
+            scope = await store.resolve({"knowledge_base_id": ids}, require_build_enabled=False)
         if scope.sources:
-            vector = (
-                await OciGenAiClient(self.settings).embed([question], input_type="SEARCH_QUERY")
-            )[0]
-            pages = await store.pages(
-                scope,
-                query_vector=vector,
-                min_similarity=self.settings.rag_min_similarity,
-                limit=depth,
-            )
+            with _stage("Wiki: 質問のベクトル化"):
+                vector = (
+                    await OciGenAiClient(self.settings).embed([question], input_type="SEARCH_QUERY")
+                )[0]
+            with _stage("Wiki: 案内の候補の検索"):
+                pages = await store.pages(
+                    scope,
+                    query_vector=vector,
+                    min_similarity=self.settings.rag_min_similarity,
+                    limit=depth,
+                )
             names = {row["document_id"]: row["title"] for row in scope.catalog}
             for rank, page in enumerate(pages, 1):
                 unit = page.unit
@@ -140,17 +163,19 @@ class WikiExplorer:
                 if rank is not None
             )
 
-        ordered = sorted(
-            hits.values(), key=lambda hit: (-score(hit), hit.vector_rank or depth + 1, hit.id)
-        )[offset : offset + limit]
+        with _stage("検索結果の統合（RRF）"):
+            ordered = sorted(
+                hits.values(), key=lambda hit: (-score(hit), hit.vector_rank or depth + 1, hit.id)
+            )[offset : offset + limit]
         if ordered:
-            memberships, summaries = await asyncio.gather(
-                self.oracle.knowledge_base_ids_by_retrieved_document(
-                    list(dict.fromkeys(hit.document_id for hit in ordered)),
-                    [kb.id for kb in self.knowledge_bases],
-                ),
-                self.graph.hit_summaries(ids, [hit.id for hit in ordered]),
-            )
+            with _stage("Wiki: 要約と関係の読み込み"):
+                memberships, summaries = await asyncio.gather(
+                    self.oracle.knowledge_base_ids_by_retrieved_document(
+                        list(dict.fromkeys(hit.document_id for hit in ordered)),
+                        [kb.id for kb in self.knowledge_bases],
+                    ),
+                    self.graph.hit_summaries(ids, [hit.id for hit in ordered]),
+                )
             for hit in ordered:
                 hit.knowledge_base_ids = sorted(memberships.get(hit.document_id, set()))
                 summary = summaries.get(hit.id)

@@ -346,6 +346,8 @@ _BV = "/search-answer-profiles/{search_answer_profile_id}"
 # (METHOD, route template) → 許可する権限（いずれか）。`/api` は付けない。
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/wiki-search/profiles-for-kb/{kb_id}"): _any(MENU_WIKI_SEARCH),
+    # 記録した Wiki 検索の処理の経過（Wiki 検索の画面と同じ権限。#6247）。
+    ("GET", "/wiki-search/runs/{run_id}/trace"): _any(MENU_WIKI_SEARCH),
     **{
         ("GET", prefix + path): _any(permission)
         for prefix, permission in (
@@ -355,6 +357,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
         for path in (
             "/scope",
             "/search",
+            # 記録する検索の配信（ナレッジベース詳細の範囲は記録しないので 404。#6247）。
+            "/search/stream",
             "/documents",
             "/document-count",
             "/documents/{document_id}/tree",

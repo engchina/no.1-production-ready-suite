@@ -58,6 +58,7 @@ def test_profile_overrides_reach_settings_and_are_bound_during_the_request() -> 
     probe = _Probe.__new__(_Probe)
     probe._settings = settings
     probe._run_recorder = None
+    probe._wiki_handoff = None
     asyncio.run(probe.run(SearchRequest(query="合成の質問")))
     assert seen == [("理屈",)]
     assert current_pack().words("question_cues", "subquestion_reference_followers") != ("理屈",)

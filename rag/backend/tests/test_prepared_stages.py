@@ -1,6 +1,7 @@
 """送信の前の別の要求で済ませた工程（登録済みQ&Aの候補・確認の候補）を、送信の回答の記録に残す
 （#5776）。"""
 
+import time
 from typing import Any, cast
 
 import pytest
@@ -28,8 +29,13 @@ from app.rag.chat_question_token import (
     read_question_token,
 )
 from app.rag.model_call_record import collect_model_calls
-from app.rag.pipeline import _record_prepared_stage
+from app.rag.pipeline import _record_prepared_stage, _record_wiki_source_read
 from app.rag.signed_url import verify_signed_token
+from app.rag.span_display import (
+    ANSWER_STEP_DISPLAY_NAMES,
+    ANSWER_STEP_KIND,
+    WIKI_SOURCE_READ_STEP,
+)
 
 SECRET = "synthetic-signing-key-" * 3
 BINDING = {"owner": "owner-a", "profile": "profile-a"}
@@ -158,3 +164,22 @@ def test_prepared_stage_is_recorded_at_its_real_time_with_its_calls() -> None:
     assert abs(stage.started_at.timestamp() * 1e9 - window[0]) < 2_000
     assert child.parent_span_id == stage.span_id
     assert child.started_at == calls[0].started_at
+
+
+def test_wiki_source_read_is_recorded_as_an_answer_step_at_its_real_time() -> None:
+    """Wiki で選んだ原文の読み直しは、回答の処理の経過に実行した時刻のまま出る（#6247）。"""
+    # 回答の記録を始める少し前に済ませた読み直し。
+    now = time.time_ns()
+    window = (now - 300_000_000, now - 50_000_000)
+
+    with operation_trace("rag.answer", operation_id="synthetic-wiki") as summary:
+        _record_wiki_source_read(window)
+
+    saved = TraceSummary.model_validate_json(summary.model_dump_json())
+    stage = next(item for item in saved.spans if item.operation_name == "rag.engine.stage")
+    assert stage.display is not None and stage.display.kind == ANSWER_STEP_KIND
+    assert stage.display.params == {"name": WIKI_SOURCE_READ_STEP}
+    assert WIKI_SOURCE_READ_STEP in ANSWER_STEP_DISPLAY_NAMES
+    assert abs(stage.started_at.timestamp() * 1e9 - window[0]) < 2_000
+    assert stage.finished_at is not None
+    assert abs(stage.finished_at.timestamp() * 1e9 - window[1]) < 2_000
