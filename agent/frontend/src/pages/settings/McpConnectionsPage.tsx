@@ -29,6 +29,7 @@ import {
   Section,
   StatusBadge,
   Switch,
+  apiErrorMessage,
   toast,
   useConfirm,
   type DataTableColumn,
@@ -577,7 +578,10 @@ export function McpConnectionsPage() {
       toast.success(t("settings.mcpConnections.deleted"));
       void invalidate();
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) =>
+      toast.error(t("settings.mcpConnections.deleteFailed"), {
+        description: apiErrorMessage(error, t("common.error.retryLater")),
+      }),
   });
 
   async function remove(connection: McpConnectionSettings) {
@@ -1208,7 +1212,7 @@ function McpConnectionEditor({
           </fieldset>
           {/* 保存の失敗は確定の行の直上の 1 か所だけ（messaging.md §3.3.1。#585 / #1786）。 */}
           <SaveErrorBanner
-            message={saveMutation.error ? (saveMutation.error as Error).message : null}
+            message={saveMutation.error ? apiErrorMessage(saveMutation.error, t("common.error.save")) : null}
             attemptKey={saveMutation.submittedAt}
             testId="mcp-server-save-error"
           />

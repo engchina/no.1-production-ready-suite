@@ -9,6 +9,7 @@ import {
   Card,
   CardContent,
   FormGrid,
+  FormStatus,
   Section,
   TextareaField,
   apiErrorMessage,
@@ -47,7 +48,12 @@ export function AgentSharingSection({
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["agents"] });
-  const onError = (error: unknown) => toast.error(apiErrorMessage(error, t("common.error.operation")));
+  // 失敗は操作ごとに、押したボタンの直下の FormStatus に出す（入力を直して押し直す操作なので Toast にしない。
+  // messaging.md §3.3・§4.2。#6214）。次に同じ操作を始めるまで残る（mutation の error）。
+  const failure = (
+    error: unknown,
+    key: "agent.share.requestFailed" | "agent.share.approveFailed" | "agent.share.rejectFailed",
+  ) => (error ? t(key, { reason: apiErrorMessage(error, t("common.error.retryLater")) }) : null);
   const requestShare = useMutation({
     mutationFn: () => agentApi.requestAgentShare(agent.id, note.trim()),
     onSuccess: () => {
@@ -55,7 +61,6 @@ export function AgentSharingSection({
       setNote("");
       refresh();
     },
-    onError,
   });
   const approve = useMutation({
     mutationFn: () => agentApi.approveAgentShare(agent.id),
@@ -63,7 +68,6 @@ export function AgentSharingSection({
       toast.success(t("agent.share.approved"));
       refresh();
     },
-    onError,
   });
   const reject = useMutation({
     mutationFn: () => agentApi.rejectAgentShare(agent.id, reason.trim()),
@@ -72,7 +76,6 @@ export function AgentSharingSection({
       setReason("");
       refresh();
     },
-    onError,
   });
   const request = agent.share_request ?? null;
   const requested = request?.status === "requested";
@@ -122,10 +125,11 @@ export function AgentSharingSection({
                 {request.note}
               </p>
             ) : null}
-            <div>
+            <div className="grid justify-items-start gap-2">
               <Button icon={Check} loading={approve.isPending} onClick={() => void confirmApprove()} data-testid="agent-share-approve">
                 {t("agent.share.approve")}
               </Button>
+              <FormStatus tone="danger" message={failure(approve.error, "agent.share.approveFailed")} />
             </div>
             {/* 却下の理由は普通の欄なので、フォームの最大幅（60rem）で止める（#1891・#5851）。 */}
             <FormGrid columns={1}>
@@ -144,7 +148,7 @@ export function AgentSharingSection({
                 }}
               />
             </FormGrid>
-            <div>
+            <div className="grid justify-items-start gap-2">
               <Button
                 variant="secondary"
                 icon={X}
@@ -154,6 +158,7 @@ export function AgentSharingSection({
               >
                 {t("agent.share.reject")}
               </Button>
+              <FormStatus tone="danger" message={failure(reject.error, "agent.share.rejectFailed")} />
             </div>
           </CardContent>
         </Card>
@@ -191,7 +196,7 @@ export function AgentSharingSection({
                   onValueChange={setNote}
                 />
               </FormGrid>
-              <div>
+              <div className="grid justify-items-start gap-2">
                 <Button
                   icon={Send}
                   loading={requestShare.isPending}
@@ -201,6 +206,7 @@ export function AgentSharingSection({
                 >
                   {t("agent.share.request")}
                 </Button>
+                <FormStatus tone="danger" message={failure(requestShare.error, "agent.share.requestFailed")} />
               </div>
             </>
           )}

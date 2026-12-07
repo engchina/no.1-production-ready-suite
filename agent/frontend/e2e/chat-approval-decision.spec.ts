@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
+import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
 // チャットの承認の判断は、返った承認の状態で結果を案内する（実行履歴・承認の画面と同じ。#1119）。
 // backend はほかの操作者が先に判断した承認を、状態を変えずに 200 で返す。押した判断が自分の判断として
@@ -84,6 +85,53 @@ test("ほかの操作者が先に却下した承認を承認しても、「承�
   await expect(page.getByText("却下しました", { exact: true })).toHaveCount(0);
   // 会話を取り直し、判断を待つ表示を外す。
   await expect(turn.getByRole("button", { name: "承認して実行" })).toHaveCount(0);
+});
+
+// #6214: 承認・却下を送れなかった失敗は、通知ではなく、押したボタンのある承認の枠の直下の固定の面に出す
+// （同じ回答の「確認への回答」の失敗と同じ ApiErrorBanner。押し直せるように残す）。
+test("承認の判断を送れなかったら、承認の枠の直下に操作の文と理由・詳細を出し、押し直せる（#6214）", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  seedWaitingThread(mockApi);
+  let fail = true;
+  await page.route("**/api/approvals/approval-chat-decision/decision", (route) =>
+    fail
+      ? route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ data: null, error_messages: ["判断を保存できませんでした。"], warning_messages: [] }),
+        })
+      : route.fallback(),
+  );
+  await openThread(page);
+
+  const turn = page.getByTestId("chat-turn-run-chat-decision");
+  const approve = turn.getByRole("button", { name: "承認して実行" });
+  await approve.click();
+
+  const failure = turn.getByTestId("chat-approval-error-run-chat-decision");
+  // 見出しは失敗した操作、本文は backend の理由。HTTP ステータスは開いた「詳細」に出す。
+  await expect(failure.getByRole("alert")).toContainText("承認の判断を送れませんでした");
+  await expect(failure.getByRole("alert")).toContainText("判断を保存できませんでした。");
+  await expect(failure.locator("details")).toHaveAttribute("open", "");
+  await expect(failure.locator("details")).toContainText("503");
+  // 通知には出さない（同じ失敗を重ねない）。
+  await expect(page.getByRole("region", { name: "通知", exact: true }).getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("操作を完了できませんでした", { exact: false })).toHaveCount(0);
+  // 起点（承認・却下のボタンのある枠）の直下に出す。
+  await failure.scrollIntoViewIfNeeded();
+  const frameBox = (await turn.getByTestId("chat-approvals-run-chat-decision").boundingBox())!;
+  const approveBox = (await approve.boundingBox())!;
+  const failureBox = (await failure.boundingBox())!;
+  expect(failureBox.y).toBeGreaterThanOrEqual(approveBox.y + approveBox.height);
+  expect(failureBox.y).toBeGreaterThanOrEqual(frameBox.y + frameBox.height);
+  expect(failureBox.y - (frameBox.y + frameBox.height)).toBeLessThanOrEqual(24);
+  await expectNoPageHorizontalOverflow(page);
+  await turn.screenshot({ path: testInfo.outputPath("chat-approval-failed.png") });
+
+  // 押し直して通れば、失敗を消して結果を知らせる。
+  fail = false;
+  await approve.click();
+  await expect(page.getByText("承認しました", { exact: true })).toBeVisible();
+  await expect(failure).toHaveCount(0);
 });
 
 test("自分の判断が通ったときは「却下しました」と案内する", async ({ page, mockApi }) => {

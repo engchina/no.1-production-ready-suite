@@ -161,6 +161,31 @@ test("一覧から今すぐ実行し、実行履歴に出す。未保存の離�
   await expect(page).toHaveURL(/\/automations$/);
 });
 
+test("今すぐ実行を開始できないときは、操作の見出しと backend の理由を出す（#6214）", async ({ page, mockApi }) => {
+  seedAutomation(mockApi);
+  // 開始できない回は、backend が 200 の応答の `result` と `message`（理由）で返す。
+  await page.route("**/api/automations/auto-seeded/run", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: { run_id: null, result: "failed_to_start", message: "業務 Agent が無効のため、実行を開始できません。" },
+        error_messages: [],
+        warning_messages: [],
+      }),
+    }),
+  );
+  await page.goto("/automations");
+  await page.getByTestId("automation-row-actions-auto-seeded").click();
+  await page.getByRole("menuitem", { name: "今すぐ実行" }).click();
+  // 行メニューの操作には固定の面が無いので danger の通知。見出しは失敗した操作、補足は応答の理由。
+  const notice = page.getByRole("region", { name: "通知", exact: true }).getByRole("alert");
+  await expect(notice).toContainText("今すぐ実行を開始できませんでした");
+  await expect(notice).toContainText("業務 Agent が無効のため、実行を開始できません。");
+  await expect(page.getByText("操作を完了できませんでした", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("実行を開始しました")).toHaveCount(0);
+});
+
 for (const viewport of VIEWPORTS) {
   test(`実行履歴は共有の件数を出し、10 件に切り詰めたときは全体の件数を添える（#4558） (${viewport.name})`, async ({ page, mockApi }, testInfo) => {
     seedAutomation(mockApi);
