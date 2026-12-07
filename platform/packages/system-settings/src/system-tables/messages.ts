@@ -100,8 +100,10 @@ export const SYSTEM_TABLES_MESSAGES = {
     "Oracle の対象オブジェクトのロックが待機時間内に解放されませんでした。実行中の処理を完了または停止してから、状態を再取得して再試行してください。",
   "settings.database.systemTables.previousFailureDetails": "詳細",
   "settings.database.systemTables.previousFailureErrorCode": "エラーコード: {code}",
-  "settings.database.systemTables.error.operationTitle": "システムテーブル操作に失敗しました",
-  "settings.database.systemTables.error.operation": "システムテーブル操作に失敗しました。",
+  // 操作の失敗の見出しは失敗した操作の文（#6215）。本文は backend の文、無ければ error.recovery。
+  "settings.database.systemTables.error.initializeTitle": "システムテーブルを作成・更新できませんでした",
+  "settings.database.systemTables.error.recreateTitle": "システムテーブルをすべて再作成できませんでした",
+  "settings.database.systemTables.error.deleteOrphansTitle": "参照先のない行を削除できませんでした",
   "settings.database.systemTables.error.recovery":
     "Oracle の接続状態と実行中 job を確認し、状態を再取得してから再試行してください。",
   "settings.database.systemTables.details.title":

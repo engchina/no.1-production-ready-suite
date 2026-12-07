@@ -332,6 +332,15 @@ test("操作失敗後にエラーへフォーカスし、375px でページ横�
   await expect(page.getByTestId("system-tables-notice")).toBeFocused();
   const error = page.getByTestId("system-tables-operation-error");
   await expect(error).toContainText("ロック");
+  // 見出しは失敗した操作（作成・更新）の文。3 つの操作で同じ「システムテーブル操作に失敗しました」にしない（#6215）。
+  await expect(error).toContainText("システムテーブルを作成・更新できませんでした");
+  await expect(card.getByText("システムテーブル操作に失敗しました")).toHaveCount(0);
+  // 枠は押したボタンの行（作成・更新）の直前に接して置く（messaging.md §3.4.3）。
+  const noticeBox = await page.getByTestId("system-tables-notice").boundingBox();
+  const initializeBox = await card.getByRole("button", { name: "作成・更新" }).boundingBox();
+  expect(noticeBox && initializeBox).toBeTruthy();
+  expect(noticeBox!.y + noticeBox!.height).toBeLessThanOrEqual(initializeBox!.y);
+  expect(initializeBox!.y - (noticeBox!.y + noticeBox!.height)).toBeLessThanOrEqual(48);
 
   const pageOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -596,8 +605,62 @@ test("参照先のない行が確認時より増えていたら削除せず、�
   await expect(page.getByTestId("system-tables-notice")).toBeFocused();
   const error = page.getByTestId("system-tables-operation-error");
   await expect(error).toContainText("確認時 240 件、現在 241 件");
+  // 見出しは失敗した操作（参照先のない行の削除）の文（#6215）。押したボタンと同じ枠の中に出す。
+  await expect(error).toContainText("参照先のない行を削除できませんでした");
+  await expect(card.getByText("システムテーブル操作に失敗しました")).toHaveCount(0);
+  await expect(
+    page.getByTestId("system-tables-notice").getByRole("button", { name: "参照先のない行を削除 RAG_CHUNK_SETS_DOCUMENT_FK" })
+  ).toBeVisible();
   expect(mock.orphanDeletePayloads()).toHaveLength(1);
 });
+
+for (const viewport of [
+  { name: "desktop", width: 1440, height: 900 },
+  { name: "375px", width: 375, height: 812 },
+] as const) {
+  test(`「すべて再作成」の失敗は、再作成の区画の実行のボタンの直下に、再作成の文で出す（#6215・${viewport.name}）`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await mockSettings(page, { initialStatus: "ready", initializeFails: true });
+    await page.goto("/settings/system-tables");
+    const card = page.locator("#system-tables");
+    await card.getByRole("textbox", { name: "実行確認語" }).fill("RECREATE_RAG_SYSTEM_TABLES");
+    const recreate = card.getByRole("button", { name: "すべて再作成" });
+    await recreate.click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "すべて再作成" }).click();
+
+    // 失敗は再作成の区画（カードの末尾）の実行のボタンの直下に出し、そこへフォーカスを移す。
+    const error = page.getByTestId("system-tables-recreate-error");
+    await expect(error).toBeFocused();
+    await expect(error.getByRole("alert")).toContainText("システムテーブルをすべて再作成できませんでした");
+    await expect(error).toContainText("ロック");
+    // カードの上部の案内の枠には出さない（同じ失敗を 2 か所に出さない）。別の操作の文も出さない。
+    await expect(card.getByTestId("system-tables-operation-error")).toHaveCount(0);
+    await expect(card.getByText("システムテーブル操作に失敗しました")).toHaveCount(0);
+    await expect(card.getByText("システムテーブルを作成・更新できませんでした")).toHaveCount(0);
+    const recreateBox = await recreate.boundingBox();
+    const errorBox = await error.boundingBox();
+    const initializeBox = await card.getByRole("button", { name: "作成・更新" }).boundingBox();
+    const cardBox = await card.boundingBox();
+    expect(recreateBox && errorBox && initializeBox && cardBox).toBeTruthy();
+    expect(errorBox!.y).toBeGreaterThanOrEqual(recreateBox!.y + recreateBox!.height);
+    expect(errorBox!.y).toBeGreaterThan(initializeBox!.y + initializeBox!.height);
+    expect(errorBox!.x).toBeGreaterThanOrEqual(cardBox!.x);
+    expect(errorBox!.x + errorBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 1);
+    const pageOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(pageOverflow).toBeLessThanOrEqual(1);
+
+    // 別の操作（作成・更新）を始めたら、再作成の失敗を消す。
+    await card.getByRole("button", { name: "作成・更新" }).click();
+    await expect(error).toHaveCount(0);
+    await expect(page.getByTestId("system-tables-operation-error")).toContainText(
+      "システムテーブルを作成・更新できませんでした"
+    );
+  });
+}
 
 test("システムテーブル管理の権限が無い利用者には参照先のない行の削除を出さない（#511）", async ({
   page,
