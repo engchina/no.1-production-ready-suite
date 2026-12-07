@@ -794,9 +794,7 @@ test("結果明細と最近の job は、offset 型の API を共通の Paginati
     const section = nav.closest("section")!;
     const sectionBox = section.getBoundingClientRect();
     const navBox = nav.getBoundingClientRect();
-    // 表のスクロールバーの溝は本文の右の余白へ出す（#6175）ので、はみ出しはその分まで。
-    const gutter = Math.max(0, ...[...section.querySelectorAll<HTMLElement>("table")].map((table) => table.parentElement!.offsetWidth - table.parentElement!.clientWidth));
-    return navBox.left >= sectionBox.left - 1 && navBox.right <= sectionBox.right + 1 && section.scrollWidth <= section.clientWidth + gutter + 1;
+    return navBox.left >= sectionBox.left - 1 && navBox.right <= sectionBox.right + 1 && section.scrollWidth <= section.clientWidth + 1;
   });
   expect(contained).toBe(true);
 

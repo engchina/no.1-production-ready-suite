@@ -161,9 +161,6 @@ export {
   CardTitle,
   CardDescription,
   CardContent,
-  CardDepthContext,
-  type CardProps,
-  type CardVariant,
 } from "./components/ui/card";
 export {
   Skeleton,

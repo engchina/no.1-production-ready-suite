@@ -7,7 +7,6 @@ import { SideSheet } from "../ui/side-sheet";
 import { Skeleton } from "../ui/skeleton";
 import { useToastClearance } from "../ui/use-toast-clearance";
 import type { ChatHistoryPanel } from "./use-chat-history-panel";
-import { CardDepthContext } from "../ui/card";
 
 /** e2e で使う testid。省略したものは `testIdPrefix` から作る（既存の spec の testid を変えないため）。 */
 export interface ChatLayoutTestIds {
@@ -255,8 +254,7 @@ export function ChatLayout({
             // フォーカスの枠は欄の内側に描く（外側は親の境界で切れる）。
             className="relative min-h-0 flex-1 space-y-5 overflow-y-auto p-4 [scrollbar-gutter:stable] focus-visible:-outline-offset-2"
           >
-            {/* 会話の欄の中のカード（提案・回答）は、流れの中の独立した部品なので箱のまま描く（#6158）。 */}
-            <CardDepthContext.Provider value={-1}>{children}</CardDepthContext.Provider>
+            {children}
           </div>
           {latest?.visible ? (
             // 上を読んでいる間に届いた新しい内容へ戻る（引き戻さない。#1161）。会話の欄の外に置き、読み上げの log に混ぜない。

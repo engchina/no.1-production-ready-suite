@@ -98,7 +98,7 @@ export function ChatSqlBlock({
         </div>
       </div>
       <pre
-        className="max-w-full overflow-x-auto rounded-md border border-border bg-surface-sunken p-3 text-sm [scrollbar-gutter:stable]"
+        className="max-w-full overflow-x-auto rounded-md border border-border bg-canvas p-3 text-sm [scrollbar-gutter:stable]"
         data-testid={testId}
       >
         <code>{sql}</code>

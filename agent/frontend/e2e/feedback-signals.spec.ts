@@ -117,8 +117,7 @@ for (const viewport of VIEWPORTS) {
         const heading = element.querySelector("h2")!;
         return { border: style.borderTopWidth, position: getComputedStyle(element).position, fontSize: getComputedStyle(heading).fontSize };
       });
-      // 1 ペインの主一覧は箱ではなく本文の面に直接置く（#6158）。
-      expect(appearance.border).toBe("0px");
+      expect(appearance.border).toBe("1px");
       expect(appearance.position).toBe("static");
       expect(appearance.fontSize).toBe("16px");
       const card = list.locator("[data-list-detail-card]");

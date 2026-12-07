@@ -43,7 +43,7 @@ export interface TableSkeletonProps {
 }
 
 /**
- * 表の形のスケルトン。DataTable と同じ形（外枠なし・下の 1 本の線・表頭は窪みの地で `--button-height-sm`・行 `--table-row-height`）で、
+ * 表の形のスケルトン。DataTable と同じ形（外枠と角丸・表頭は窪みの地で `--button-height-sm`・行 `--table-row-height`）で、
  * 列ごとの棒を並べる。`TimedLoadingState` の子に置き、読み込み中の文言と経過時間はそちらで示す。
  * md 以上だけの行は CSS で出し分けるため、幅の判定を待たずに最初の描画で高さが決まる（CLS を出さない）。
  */
@@ -57,8 +57,8 @@ export function TableSkeleton({
   const columnCount = Math.max(1, columns);
   return (
     <div
-      // 表（`DataTable`）と同じ形: 外枠なし・下の 1 本の線・表頭は --button-height-sm・行は --table-row-height（#6150）。
-      className={cn("overflow-hidden border-b border-border bg-surface", className)}
+      // 表（`DataTable`）と同じ形: 外枠と角丸（#6241）・表頭は --button-height-sm・行は --table-row-height（#6150）。
+      className={cn("overflow-hidden rounded-md border border-border bg-surface", className)}
       aria-hidden="true"
       data-testid={testId}
       data-skeleton="table"

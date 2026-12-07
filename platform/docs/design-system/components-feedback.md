@@ -210,7 +210,7 @@ INFORMATION_TABLE_FOCUS_CLASS        // Tab で到達できるスクロール領
 export const SKELETON_CLASS = "animate-pulse rounded-md bg-surface-hover motion-reduce:animate-none";
 export function Skeleton({ className, testId }: { className?: string; testId?: string });
 
-/** 表の形。DataTable と同じ形（外枠なし・下の 1 本の線）・表頭（`--button-height-sm`）・行（`--table-row-height`）に列ごとの棒（#6150）。
+/** 表の形。DataTable と同じ形（外枠と角丸を持つ白い箱。#6241）・表頭（`--button-height-sm`）・行（`--table-row-height`）に列ごとの棒（#6150）。
  *  rows の既定は { base: 5, md: 8 }。md 以上だけの行は CSS（hidden md:flex）で出し分け、最初の描画で高さが決まる。 */
 export function TableSkeleton({ rows, columns = 4, className, testId }: TableSkeletonProps);
 

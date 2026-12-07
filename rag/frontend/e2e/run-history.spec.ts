@@ -670,12 +670,8 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       await expect(items.first().getByTestId("answer-citation-link")).toContainText("合成の表.md");
       await expect(items.nth(1).getByTestId("answer-citation-link")).toHaveCount(1);
       // 長い値があっても回答のカードの幅を超えない（表の中でスクロールする）。
-      // 表のスクロールバーの溝は本文の右の余白へ出す（#6175）ので、カードの scrollWidth はその分までは超える。
       const metrics = await card.evaluate((element) => ({
-        cardOverflow:
-          element.scrollWidth -
-          element.clientWidth -
-          Math.max(0, ...[...element.querySelectorAll<HTMLElement>("table")].map((table) => table.parentElement!.offsetWidth - table.parentElement!.clientWidth)),
+        cardOverflow: element.scrollWidth - element.clientWidth,
         itemOverflow: Math.max(
           ...[...element.querySelectorAll<HTMLElement>('[data-testid="answer-section"] li')].map(
             (item) => item.getBoundingClientRect().right - element.getBoundingClientRect().right,

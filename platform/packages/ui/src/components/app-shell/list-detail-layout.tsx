@@ -35,7 +35,7 @@ import { cn } from "../../lib/utils";
 import { useMediaQuery } from "../chat/use-chat-history-panel";
 import { pageBodyRestingBottomInset } from "./PageBody";
 import { Button } from "../ui/button";
-import { Card, CardDepthContext } from "../ui/card";
+import { Card } from "../ui/card";
 
 /** 一覧 + 詳細の文言。製品の i18n で上書きできる。 */
 export interface ListDetailLayoutLabels {
@@ -506,8 +506,7 @@ export function ListDetailLayout({
         onKeyDown={onListKeyDown}
       >
         {tableList ? (
-          // 1 ペインの主一覧は、表をページに直接置く形にそろえる（枠・内側の余白・上の線を持たない。#6158）。
-          <Card variant="plain" className="grid min-w-0 gap-3 !border-t-0" data-list-detail-card="">{listContent}</Card>
+          <Card className="grid min-w-0 gap-3 p-5" data-list-detail-card="">{listContent}</Card>
         ) : listContent}
       </section>
       {split && !collapsed ? (
@@ -568,10 +567,7 @@ export function ListDetailLayout({
             <div className="ml-auto flex min-w-0 items-center gap-1">{detailToolbar}</div>
           </div>
         ) : null}
-        {/* 詳細の列は自分の枠を持つ箱なので、中の Card は入れ子（箱）として描く（#6158）。 */}
-        <div className="grid min-w-0 gap-4 p-4">
-          <CardDepthContext.Provider value={-1}>{hasSelection ? detail : emptyDetail}</CardDepthContext.Provider>
-        </div>
+        <div className="grid min-w-0 gap-4 p-4">{hasSelection ? detail : emptyDetail}</div>
       </section>
     </div>
   );

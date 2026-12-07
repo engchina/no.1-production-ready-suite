@@ -399,8 +399,7 @@ export interface RunDetailSectionProps {
 
 /** 3製品の処理経過の外枠。回答のカードとは上下に分け、配色と余白を共有する。 */
 export function RunProgressCard({className, ...props}: ComponentProps<typeof Card>) {
-  // 処理の経過は独立したカードとして出す（#4884）。置かれた場所によらず箱にする（#6158）。
-  return <Card variant="outlined" className={cn("grid min-w-0 gap-3 p-4", className)} data-run-progress-card="" {...props} />;
+  return <Card className={cn("grid min-w-0 gap-3 p-4", className)} data-run-progress-card="" {...props} />;
 }
 
 /** 詳細の 1 つの節（カード）。見出しの大きさと余白を 3 製品で同じにする。 */

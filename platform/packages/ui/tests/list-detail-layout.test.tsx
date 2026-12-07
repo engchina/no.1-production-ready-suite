@@ -109,10 +109,7 @@ describe("ListDetailLayout（#2281）", () => {
     act(() => root.render(<Harness single table />));
     expect(listColumn().classList.contains("sticky")).toBe(false);
     const card = listColumn().querySelector("[data-list-detail-card]");
-    // 1 ペインの主一覧は、表をページに直接置く（枠も上の線も持たない。#6158）。
-    expect(card?.getAttribute("data-card-variant")).toBe("plain");
-    expect(card?.classList.contains("border")).toBe(false);
-    expect(card?.classList.contains("!border-t-0")).toBe(true);
+    expect(card?.classList.contains("border")).toBe(true);
     expect(card?.contains($('[data-testid="search"]'))).toBe(true);
     expect(card?.contains(itemButton("beta"))).toBe(true);
     const beta = itemButton("beta");

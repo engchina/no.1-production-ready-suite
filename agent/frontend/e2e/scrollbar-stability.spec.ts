@@ -28,20 +28,6 @@ for (const theme of ["light", "dark"] as const) {
         rowHeight: element.querySelector("tbody tr")!.getBoundingClientRect().height,
       }));
       const before = await measure();
-      // 溝（scrollbar-gutter）は本文の右の余白へ出し、表の線は本文の右端まで届く（#6175）。
-      // 本文の余白が溝より狭い幅（375px）では、溝は内側のまま。
-      const edges = () => tableRegion.evaluate((element) => {
-        const body = element.closest("[data-page-body]")!;
-        const style = getComputedStyle(body);
-        const bodyRight = body.getBoundingClientRect().right - Number.parseFloat(style.paddingRight);
-        // 表の線が届く右端 = スクロール領域の内側（溝を除く）の右端。
-        const tableRight = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
-        return { gutter: (element as HTMLElement).offsetWidth - element.clientWidth, padding: Number.parseFloat(style.paddingRight), gap: Math.round(bodyRight - tableRight) };
-      });
-      const edge = await edges();
-      // 通常のスクロールバーの desktop の幅では、溝が実際に幅を取っていることも確かめる（タッチ端末の overlay は 0）。
-      if (width >= 1280) expect(edge.gutter).toBeGreaterThan(0);
-      expect(edge.gap).toBe(edge.padding >= edge.gutter ? 0 : edge.gutter);
       mockApi.state.skills = rows;
       const reload = page.getByRole("button", { name: "最新情報を取得", exact: true });
       if (await reload.isVisible()) {
@@ -63,8 +49,6 @@ for (const theme of ["light", "dark"] as const) {
         return [...new Set(frames)];
       });
       expect(frames).toHaveLength(1);
-      // スクロールバーが出ても、表の右端は動かない。
-      expect((await edges()).gap).toBe(edge.gap);
       // 短い画面で main の scrollbar が現れても本文の内幅を変えない。
       const main = page.locator("#pr-main");
       const mainWidth = await main.evaluate((element) => element.clientWidth);
