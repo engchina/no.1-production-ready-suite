@@ -23,7 +23,7 @@ TIER 1   tokens/palette.css         原色。--neutral-0…1000 / --blue-* / --g
                                     ★ コンポーネントから参照禁止。ランプ上の位置だけが意味を持つ
 TIER 2   tokens/colors.css          --color-surface / --color-fg-muted / --color-border-control …
                                     ★ アプリとコンポーネントが参照してよいのはここだけ
-TIER 2.5 [data-surface="inverted"]  常に暗い面（ツールチップ。サイドバーはテーマの面。#6145）
+TIER 2.5 [data-surface="inverted"]  常に暗い面（サイドバー・狭い画面の上端のバー・ツールチップ。#6239）
          [data-surface="code"]      常に暗い面（SQL / ログ）
          [data-surface-tint="accent|info|success|warning|danger|neutral"]
                                     淡い色の面の上の文字だけを深くする（DataTable の選択行・StatusBadge・Banner など）
@@ -161,7 +161,7 @@ TIER 3   packages/ui の部品         hover / focus / disabled の状態のみ�
 
 **`--background`** — ページ地と hover 面の両方に使われていました。
 - ページ / シェルの地 → `--color-canvas`
-- 入力の窪み、処理中の枠 → `--color-surface-sunken`（表頭は面と同じ地。#6150）
+- 表頭、入力の窪み、処理中の枠 → `--color-surface-sunken`（表頭は #6239）
 - 行 hover、メニュー行 hover → `--color-surface-hover`
 
 **`--z-overlay`** — 用途で7段に分かれました（下記）。

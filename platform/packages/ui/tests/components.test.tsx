@@ -351,7 +351,7 @@ describe("SidebarAccountFooter", () => {
       <SidebarAccountFooter name="山田" roles="管理者" collapsed={false} actions={[{ ...password, active: true }]} onLogout={() => {}} />
     );
     expect(html).toContain("山田");
-    expect(html).toMatch(/<button type="button" aria-current="page" class="[^"]*bg-accent-subtle[^"]*" data-surface-tint="accent">/);
+    expect(html).toMatch(/<button type="button" aria-current="page" class="[^"]*bg-accent-emphasis[^"]*">/);
     expect(html).toContain("パスワード変更");
     // ログアウトは常時の行に出さず、利用者のメニューの中に置く（#4724）。
     expect(html).not.toContain("ログアウト");
@@ -390,7 +390,7 @@ describe("SidebarAccountFooter", () => {
     const active = renderToStaticMarkup(
       <SidebarAccountFooter name="山田" roles="管理者" collapsed={false} account={{ ...account, active: true }} labels={labels} />
     );
-    expect(active).toMatch(/<button[^>]*aria-current="page"[^>]*class="[^"]*bg-accent-subtle/);
+    expect(active).toMatch(/<button[^>]*aria-current="page"[^>]*class="[^"]*bg-accent-emphasis/);
     // 折りたたみ時はアイコンの行のボタン。
     const collapsed = renderToStaticMarkup(<SidebarAccountFooter name="山田" collapsed account={account} labels={labels} />);
     expect(collapsed).toMatch(/<button[^>]*aria-haspopup="menu"[^>]*aria-label="アカウントのメニュー 山田"/);

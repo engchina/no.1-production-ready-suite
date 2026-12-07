@@ -446,7 +446,8 @@ export function DataTable<T>({
         aria-label={ariaLabel}
         data-testid={testId}
       >
-        <thead className={cn("bg-surface text-fg-muted", stickyHeader && "sticky top-0 z-10")}>
+        {/* 表頭は窪みの地で、行と色で分ける（#6239）。 */}
+        <thead className={cn("bg-surface-sunken text-fg-muted", stickyHeader && "sticky top-0 z-10")}>
           <tr>
             {columns.map((column) => {
               const alignClass = column.align ? ALIGN_CLASS[column.align] : "text-left";

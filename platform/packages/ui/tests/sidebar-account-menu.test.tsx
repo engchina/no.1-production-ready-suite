@@ -142,8 +142,9 @@ describe("サイドナビ下部の利用者のメニュー（#4724）", () => {
   it("アカウントの画面を開いている間はボタンを現在地にし、メニューの項目にも示す", () => {
     render({ account: { ...account, active: true } });
     expect(trigger().getAttribute("aria-current")).toBe("page");
-    expect(trigger().className).toContain("bg-accent-subtle");
-    expect(trigger().getAttribute("data-surface-tint")).toBe("accent");
+    expect(trigger().className).toContain("bg-accent-emphasis");
+    // 強制カラーの現在地は Highlight の地。名前と役割の文字は HighlightText にする（白のまま残さない）。
+    expect(trigger().querySelectorAll('[class*="forced-colors:text-[HighlightText]"]').length).toBeGreaterThanOrEqual(2);
     openMenu();
     expect(items()[0].getAttribute("aria-current")).toBe("page");
     expect(items()[1].hasAttribute("aria-current")).toBe(false);

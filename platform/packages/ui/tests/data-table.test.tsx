@@ -48,7 +48,7 @@ describe("DataTable の既定出力", () => {
 describe("DataTable の一覧向け機能", () => {
   it("stickyHeader は thead を固定し、罫線を th の内側に持たせる", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} stickyHeader />);
-    expect(html).toMatch(/<thead class="bg-surface text-fg-muted sticky top-0 z-10">/);
+    expect(html).toMatch(/<thead class="bg-surface-sunken text-fg-muted sticky top-0 z-10">/);
     expect(html).toContain("shadow-[inset_0_-1px_0_var(--color-border)]");
     expect(html).toContain('class="min-w-full border-b border-border text-left text-xs"');
   });

@@ -211,7 +211,7 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 - **`.pr-skip-link`（本文へスキップ）と `<main id="pr-main" tabIndex={-1}>` を出力。** サイドバーが20項目を超えるため、キーボード利用者が毎ページ全 nav を Tab 通過していました
 - **セクションの既定の開閉（#1563）**: 保存済みの開閉（ui-store の `collapsedSections`）が無いセクションは `NavSection.defaultCollapsed` に従う（既定は展開）。3 製品は業務の入口の「AI 活用」（`nav.section.use`）だけを展開し、ほかのセクションに `defaultCollapsed: true` を付ける（製品は nav config で指定するだけ）。今のページを含むセクションは閉じていても開き、利用者が開閉した状態は保存して既定より優先する
 - **md 未満（767px 以下）はナビをドロワーにする（#367。2026-09-28 に案 A に決定。案 B「アイコン列を維持」・案 C「下部タブバー」は採らない）。** 3 製品の nav config と `Sidebar` の props は変えず、`AppShell` がモードを切り替えます
-  - サイドバーを隠し、画面の上端に、サイドバーと同じテーマの面（`bg-surface`。#6145）のバーを置く。左端に「メニュー」ボタン（lucide `Menu`、`aria-expanded` / `aria-controls`、44px）、その右に製品名（`Sidebar` の `title`）。バーは本文のスクロールの外にあり、どこまでスクロールしてもメニューに届く
+  - サイドバーを隠し、画面の上端に、サイドバーと同じ常時暗い面（`data-surface="inverted"`。#6239）のバーを置く。左端に「メニュー」ボタン（lucide `Menu`、`aria-expanded` / `aria-controls`、44px）、その右に製品名（`Sidebar` の `title`）。バーは本文のスクロールの外にあり、どこまでスクロールしてもメニューに届く
   - 開くと左からドロワー（`role="dialog"` + `aria-modal`、幅 `--sidebar-width`、画面幅 − 3.5rem まで）と scrim（`--scrim`）。ドロワーの中の `Sidebar` は折りたたみの選好（`collapsed`）に関係なく展開して描き、折りたたみボタンの代わりに「メニューを閉じる」（`X`）を出す
   - 閉じ方は「閉じるボタン・Escape・scrim のタップ・ナビの選択（今のページのリンクを含む）・画面の移動」。閉じたら「メニュー」ボタンへフォーカスを戻す。画面を移ったときは、製品の画面遷移のフォーカス（本文 `#pr-main` へ移す）がそのあとに働く
   - 未保存の変更の離脱の確認（`useUnsavedChangesGuard` はリンクの click を capture で止める）でキャンセルしたときは、ドロワーを開いたままにする（別の項目を選び直せる。確認ダイアログはドロワーの上に出る）

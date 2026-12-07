@@ -43,7 +43,7 @@ export interface TableSkeletonProps {
 }
 
 /**
- * 表の形のスケルトン。DataTable と同じ形（外枠なし・下の 1 本の線・表頭 `--button-height-sm`・行 `--table-row-height`）で、
+ * 表の形のスケルトン。DataTable と同じ形（外枠なし・下の 1 本の線・表頭は窪みの地で `--button-height-sm`・行 `--table-row-height`）で、
  * 列ごとの棒を並べる。`TimedLoadingState` の子に置き、読み込み中の文言と経過時間はそちらで示す。
  * md 以上だけの行は CSS で出し分けるため、幅の判定を待たずに最初の描画で高さが決まる（CLS を出さない）。
  */
@@ -63,7 +63,7 @@ export function TableSkeleton({
       data-testid={testId}
       data-skeleton="table"
     >
-      <div className="flex h-[var(--button-height-sm)] items-center gap-4 px-3" data-skeleton-part="header">
+      <div className="flex h-[var(--button-height-sm)] items-center gap-4 bg-surface-sunken px-3" data-skeleton-part="header">
         {Array.from({ length: columnCount }, (_, column) => (
           <div key={column} className={columnClass(column)}>
             <div className={cn(SKELETON_CLASS, "h-3 w-1/3")} />
