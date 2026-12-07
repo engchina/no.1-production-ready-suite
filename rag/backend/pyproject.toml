@@ -13,7 +13,7 @@ dependencies = [
     "pydantic>=2.11",
     "pydantic-settings>=2.7",
     "python-dotenv>=1.1",
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     # 送信の前の準備のモデルの呼び出しの記録を、質問の token に暗号化して入れる（#5773）。
     "cryptography>=46",
     "gunicorn>=26,<27",
