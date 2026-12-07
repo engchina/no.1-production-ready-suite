@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
-import { MessagesSquare, Search, X } from "lucide-react";
+import { MessagesSquare, Plus, Search, X } from "lucide-react";
 import {
   Button,
   Card,
@@ -340,6 +340,24 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
       </FieldActionRow>
     </div>
   );
+  // プロファイルが 1 件も無いときは、RAG 検索と同じ案内と作成の導線だけを出す（#6243）。
+  if (manual && profiles.isSuccess && profiles.data.items.length === 0) {
+    return (
+      <Card>
+        <CardContent className="pt-5">
+          <EmptyState
+            title={t("search.searchAnswerProfileRequired.title")}
+            hint={t("search.searchAnswerProfileRequired.hint")}
+            action={
+              <Button onClick={() => navigate(`${APP_ROUTES.searchAnswerProfiles}?id=new`)} icon={Plus}>
+                {t("search.searchAnswerProfileRequired.cta")}
+              </Button>
+            }
+          />
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <section className="space-y-3">
       {/* ナレッジベース詳細は図の上の欄でナレッジベースの中を検索する（#5922）。質問の欄は Wiki 検索だけ。 */}
@@ -361,7 +379,11 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
         />
       )}
       {noKbs ? (
-        <EmptyState title={t("wiki.search.noScope")} />
+        <Card>
+          <CardContent className="pt-5">
+            <EmptyState title={t("wiki.search.noScope")} />
+          </CardContent>
+        </Card>
       ) : showResults ? (
         <div ref={resultsRef} className="scroll-mt-24">
           <WikiExplorer
@@ -392,7 +414,13 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
       ) : (
         manual && !profiles.isPending && !profiles.isError && !scopePending && !available.isError && (
           <>
-            <EmptyState title={t(profileId ? "wiki.search.start" : "searchAnswerProfileSelect.placeholder")} />
+            {/* 検索前の案内は RAG 検索と同じ形（白い箱・見出し = 画面の説明・補足 = 入力すると起きること）。
+                プロファイルが未選択でも同じ案内を出す（#6243）。 */}
+            <Card>
+              <CardContent className="pt-5">
+                <EmptyState title={t("wiki.search.subtitle")} hint={t("wiki.search.startHint")} />
+              </CardContent>
+            </Card>
             {/* チャットから戻ったときの選択は、検索する前でも見て外したりチャットへ渡したりできる（#6132）。 */}
             {selectedFooter && <Card><CardContent className="pt-3">{selectedFooter}</CardContent></Card>}
           </>
