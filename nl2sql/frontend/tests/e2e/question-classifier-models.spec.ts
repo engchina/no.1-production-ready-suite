@@ -297,3 +297,37 @@ test("読み込みの失敗の「再試行」は案内を残したまま押し�
   await expect(retry).toHaveCount(0);
   expect(calls).toBeGreaterThanOrEqual(2);
 });
+
+test("訓練データの更新が成功し、その後の取り直しだけが失敗しても、成功を知らせて編集を閉じる（Issue 6237）", async ({ page }) => {
+  await mockClassifierApi(page);
+  // 更新（PATCH）は成功させ、その後の一覧の取り直し（GET）だけを失敗させる。
+  let patched = false;
+  await page.route("**/api/nl2sql/classifier/training-data/example-*", (route) => {
+    if (route.request().method() === "PATCH") patched = true;
+    return route.fallback();
+  });
+  await page.route("**/api/nl2sql/classifier/training-data", (route) =>
+    patched
+      ? route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ data: null, error_messages: ["合成の失敗: 訓練データを取得できません。"] }),
+        })
+      : route.fallback()
+  );
+  await page.goto("/question-classifier-models");
+  const table = page.getByTestId("qcm-training-data-table");
+  await expect(table).toContainText("学習データ 01 の質問");
+
+  await page.getByRole("button", { name: "学習データ 01 の質問 の行操作" }).click();
+  await page.getByRole("menuitem", { name: "編集" }).click();
+  await page.getByLabel("訓練データの質問").fill("学習データ 01 の質問（修正）");
+  await table.getByRole("button", { name: "保存", exact: true }).click();
+
+  // 更新は成功している。以前は取り直しの失敗を更新の失敗として扱い、成功を知らせず編集中のままにしていた
+  // （もう一度保存を促す形になる）。取り直しの失敗は一覧の読み込みの失敗として出す。
+  await expect(page.getByText("訓練データを更新しました。モデルは再学習待ちです。")).toBeVisible();
+  await expect(page.getByLabel("訓練データの質問")).toHaveCount(0);
+  await expect(page.getByText("合成の失敗: 訓練データを取得できません。")).toBeVisible();
+  await expect(page.getByText("訓練データの更新に失敗しました。")).toHaveCount(0);
+});
