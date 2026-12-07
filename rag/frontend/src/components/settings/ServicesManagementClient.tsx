@@ -22,7 +22,6 @@ import {
   type StatusVariant,
   TimedLoadingState,
   ListSkeleton,
-  presentApiError,
   useActionPending,
   surfaceTintFor,
   DISPLAY_TIME_SECONDS,
@@ -705,13 +704,11 @@ function ServiceActionFailure({
   service: DisplayServiceData;
   failure: NonNullable<ServiceActionFailures[string]>;
 }) {
-  const presentation = presentApiError(failure.error, t("settings.services.failure.fallback"));
   return (
     <ApiErrorBanner
       error={failure.error}
       fallback={t("settings.services.failure.fallback")}
       summary={t(SERVICE_FAILURE_TITLE_KEYS[failure.action], { service: serviceLabel(service) })}
-      nextAction={[presentation.summary, presentation.nextAction].filter(Boolean).join("")}
       className="mt-3"
       testId={`service-failure-${service.service_id}`}
     />
