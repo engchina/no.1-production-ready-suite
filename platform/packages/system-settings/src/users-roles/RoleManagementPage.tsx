@@ -374,6 +374,8 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
     event.preventDefault();
     if (inputReadOnly) return;
     setSubmitAttempt((current) => current + 1);
+    // 前の操作（アーカイブなど）の失敗は、保存を始めるときに消す（ユーザー管理と同じ。フォームの直上に残さない）。
+    setActionError(null);
     const normalizedRoleCode = draft.roleCode.trim().toUpperCase();
     // 未入力は送信前に欄の下へ出し、最初のエラーの欄へフォーカスする（noValidate。#531）。
     const requiredErrors: RoleFieldErrors = {};
