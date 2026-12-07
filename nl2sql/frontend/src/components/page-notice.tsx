@@ -5,7 +5,7 @@ import { RefreshCw } from "lucide-react";
 
 import type { FeedbackTone } from "@production-ready/ui";
 
-import { ApiErrorBanner, Banner, Button, presentApiError, ProcessingIndicator } from "@production-ready/ui";
+import { ApiErrorBanner, Banner, Button, ProcessingIndicator } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 
@@ -148,16 +148,12 @@ export function OperationErrorBanner({
 }) {
   if (error == null || error === "") return null;
   const cause = typeof error === "string" ? new Error(error) : error;
-  const presentation = presentApiError(cause, operation);
-  // 要約は操作の文に固定し、API の理由（要約と同じ文なら重ねない）と次の操作を本文に並べる。
-  const reason = presentation.summary === operation ? "" : presentation.summary;
-  const body = [reason, presentation.nextAction].filter(Boolean).join("");
+  // 要約を操作の文に固定する。API の理由と次の操作は部品が本文に出す（#6223。呼び出し側で理由を足さない）。
   return (
     <ApiErrorBanner
       error={cause}
       fallback={operation}
       summary={operation}
-      nextAction={body || undefined}
       action={action}
       testId={testId}
       className={className}
