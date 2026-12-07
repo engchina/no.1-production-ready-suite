@@ -221,9 +221,12 @@ function useRunNow() {
       void queryClient.invalidateQueries({ queryKey: ["runs"] });
       if (fired.result === "created") toast.success(t("automation.ranNow"));
       else if (fired.result === "skipped") toast.warning(t("automation.skippedNow"));
-      else toast.error(apiErrorMessage(fired, t("common.error.operation")));
+      // 開始できなかったとき（`failed_to_start`）は、backend の理由（業務 Agent が使えない・安全チェックなど）を出す。
+      // 応答は例外ではないので apiErrorMessage には渡さない（#6214）。
+      else toast.error(t("automation.runNowFailed"), { description: fired.message || t("common.error.retryLater") });
     },
-    onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
+    onError: (error) =>
+      toast.error(t("automation.runNowFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) }),
   });
 }
 

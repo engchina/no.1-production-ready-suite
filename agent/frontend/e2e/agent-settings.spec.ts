@@ -571,6 +571,68 @@ test.describe("Agent Runtime settings", () => {
     await expect(page.getByRole("button", { name: "crm の操作" })).toHaveCount(0);
   });
 
+  test("MCP 接続の削除・保存の失敗は、操作の文で出し、英語の例外の文を出さない（#6214）", async ({ page, mockApi }) => {
+    mockApi.state.mcpConnections.connections.push({
+      server_id: "ext6214",
+      label: "外部接続 A",
+      base_url: "https://ext-a.example.test/mcp",
+      auth_mode: "none",
+      service_audience: null,
+      timeout_seconds: 10,
+      source: "runtime",
+      removable: true,
+      configured: true,
+      api_key_configured: false,
+      oauth_configured: false,
+      session_configured: false,
+      service_token_configured: false,
+    });
+    // JSON でない応答（組み込みの SyntaxError になる）。
+    const broken = { status: 200, contentType: "text/html", body: "<html></html>" };
+    let deleteReply: "reason" | "broken" = "reason";
+    await page.route("**/api/settings/mcp-connections/ext6214", (route) => {
+      const method = route.request().method();
+      if (method === "PATCH") return route.fulfill(broken);
+      if (method !== "DELETE") return route.fallback();
+      return deleteReply === "broken"
+        ? route.fulfill(broken)
+        : route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            body: JSON.stringify({ data: null, error_messages: ["スキルが使っている接続は削除できません。"], warning_messages: [] }),
+          });
+    });
+
+    // 削除（行メニュー → 確認）。固定の面が無いので通知に、見出し（失敗した操作）と理由を出す。
+    await page.goto("/settings/mcp-connections");
+    const notice = page.getByRole("region", { name: "通知", exact: true }).getByRole("alert");
+    await chooseRowAction(page, "ext6214", "削除");
+    await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
+    await expect(notice).toContainText("外部接続を削除できませんでした");
+    await expect(notice).toContainText("スキルが使っている接続は削除できません。");
+    await notice.getByRole("button", { name: "閉じる" }).click();
+    await expect(notice).toHaveCount(0);
+    deleteReply = "broken";
+    await chooseRowAction(page, "ext6214", "削除");
+    await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
+    await expect(notice).toContainText("外部接続を削除できませんでした");
+    await expect(notice).toContainText("時間をおいてもう一度実行してください。");
+    await expect(notice).not.toContainText("JSON");
+    await notice.getByRole("button", { name: "閉じる" }).click();
+
+    // 保存の失敗は確定の行の直上の 1 か所（SaveErrorBanner）。組み込みの例外は保存の予備の文にする。
+    await page.goto("/settings/mcp-connections?id=ext6214");
+    await page.locator("#mcp-server-timeout").fill("20");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    const saveError = page.getByTestId("mcp-server-save-error");
+    await expect(saveError.getByRole("alert")).toHaveText("保存できませんでした。時間をおいてもう一度実行してください。");
+    const saveErrorBox = (await saveError.boundingBox())!;
+    const actionsBox = (await page.getByTestId("mcp-server-form-actions").boundingBox())!;
+    expect(saveErrorBox.y + saveErrorBox.height).toBeLessThanOrEqual(actionsBox.y);
+    expect(actionsBox.y - (saveErrorBox.y + saveErrorBox.height)).toBeLessThanOrEqual(32);
+    await expect(notice).toHaveCount(0);
+  });
+
   test("外部の接続のツールの注釈の信頼は既定でオフで、確認してオンにでき、標準の接続は常に使う（#1832・#1875）", { tag: "@responsive" }, async ({
     page,
     mockApi,
@@ -884,6 +946,17 @@ test.describe("Agent Runtime settings", () => {
       const actions = page.getByRole("group", { name: "ツール権限 の保存" });
       await expect(actions.getByRole("alert")).toHaveText("保存できませんでした。設定ファイルに書き込めません。");
       await expect(page.getByRole("alert")).toHaveCount(1);
+      await expectNoHorizontalOverflow(page);
+
+      // JSON でない応答（組み込みの SyntaxError）は、英語の例外の文ではなく予備の文にする（#6214）。
+      await page.unroute("**/api/settings/tool-policy");
+      await page.route("**/api/settings/tool-policy", (route) =>
+        route.request().method() === "PATCH"
+          ? route.fulfill({ status: 200, contentType: "text/html", body: "<html></html>" })
+          : route.fallback()
+      );
+      await page.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(actions.getByRole("alert")).toHaveText("保存できませんでした。時間をおいてもう一度実行してください。");
       await expectNoHorizontalOverflow(page);
     });
   }

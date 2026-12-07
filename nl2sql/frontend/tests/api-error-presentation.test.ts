@@ -59,3 +59,12 @@ test("NL2SQL の ApiError は request ID を本文に重ねず詳細に出す（
 test("Error 以外は画面の既定の文にする", () => {
   assert.deepEqual(presentApiError("x", "既定の文"), { summary: "既定の文", details: [] });
 });
+
+test("理由の無い応答の代用の文は要約にせず、画面の既定の文にする。状態コードは詳細にだけ出す (#6223)", () => {
+  const error = new ApiError(502, []);
+  assert.equal(error.message, "APIエラー (502)");
+  const presented = presentApiError(error, "SQL の生成を開始できませんでした。");
+  assert.equal(presented.summary, "SQL の生成を開始できませんでした。");
+  assert.deepEqual(presented.details, [{ label: "HTTP ステータス", value: "502" }]);
+  assert.equal(presentApiError(new ApiError(409, ["同じ名前があります。"]), "既定").summary, "同じ名前があります。");
+});

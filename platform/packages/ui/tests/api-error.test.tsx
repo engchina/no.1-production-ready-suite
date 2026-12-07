@@ -219,6 +219,32 @@ describe("ApiErrorBanner / ApiErrorDetailList", () => {
     expect(html).toContain("画面の次の操作");
   });
 
+  // #6223: 見出しを操作の文にしても、なぜ失敗したか（backend の文・通信断の文）を本文に残す。
+  it("見出しだけを差し替えたら、失敗の理由（無ければ既定の文）を本文に出す。見出しと同じ文なら出さない", () => {
+    const backend = renderToStaticMarkup(
+      <ApiErrorBanner error={new ProductApiError(409, ["同じ名前があります。"])} fallback="既定" summary="作成できませんでした。" />,
+    );
+    expect(backend.indexOf("同じ名前があります。")).toBeGreaterThan(backend.indexOf("作成できませんでした。"));
+    const transport = renderToStaticMarkup(
+      <ApiErrorBanner error={networkFailure()} fallback="既定" summary="作成できませんでした。" />,
+    );
+    expect(transport).toContain("<p>サーバーに接続できませんでした。");
+    expect(transport).toContain("ネットワークの接続");
+    const builtin = renderToStaticMarkup(
+      <ApiErrorBanner error={new TypeError("x is not a function")} fallback="作成できませんでした。" summary="作成できませんでした。" />,
+    );
+    expect(builtin).not.toContain("<p>");
+    const hint = renderToStaticMarkup(
+      <ApiErrorBanner error={new TypeError("x is not a function")} fallback="時間をおいて試してください。" summary="作成できませんでした。" />,
+    );
+    expect(hint).toContain("<p>時間をおいて試してください。</p>");
+    const replaced = renderToStaticMarkup(
+      <ApiErrorBanner error={new ProductApiError(409, ["同じ名前があります。"])} fallback="既定" summary="見出し" nextAction="渡した文" />,
+    );
+    expect(replaced).toContain("<p>渡した文</p>");
+    expect(replaced).not.toContain("同じ名前があります。");
+  });
+
   it("詳細が無ければ折りたたみを描かない", () => {
     expect(renderToStaticMarkup(<ApiErrorDetailList details={[]} />)).toBe("");
   });

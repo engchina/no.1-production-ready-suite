@@ -444,7 +444,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       }
       void queryClient.invalidateQueries({ queryKey: ["thread", threadId] });
     },
-    onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
+    // 失敗は Toast ではなく、その承認の枠の直下の固定の面に出す（押し直す操作なので残す。messaging.md §4.2。#6214）。
   });
 
   /**
@@ -634,6 +634,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     cancel.reset();
     decideConfirmation.reset();
     reask.reset();
+    decide.reset();
     // 新しい会話はすぐ書き始められるよう、入力欄へフォーカスする（RAG と同じ）。
     requestAnimationFrame(() => composerRef.current?.focus());
   }
@@ -648,6 +649,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     cancel.reset();
     decideConfirmation.reset();
     reask.reset();
+    decide.reset();
   }
 
   // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す（RAG と同じ。#664）。
@@ -798,6 +800,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                   setPending(null);
                   send.reset();
                   decideConfirmation.reset();
+                  decide.reset();
                 }}
                 width="full"
               />
@@ -1011,6 +1014,15 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               // 評価は会話の持ち主が付け、評価した人を残す（#774。system_admin も他の利用者の回答には付けない。#3244）。
               canRate={capabilities.operateRuns && !readOnlyThread}
               deciding={decide.isPending}
+              // 判断を送れなかった承認がこの往復でまだ待ちのときだけ、その失敗を渡す（#6214）。
+              decideError={
+                decide.error &&
+                run.approvals.some(
+                  (approval) => approval.id === decide.variables?.approval.id && approval.status === "pending",
+                )
+                  ? decide.error
+                  : null
+              }
               onDecide={(approval, approved) => decide.mutate({ approval, approved })}
               onFeedbackSaved={replaceRun}
               fileScope={fileScope}
@@ -1022,7 +1034,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
           <PendingTurn
             message={pending}
             attachments={pendingAttachments.items}
-            errorMessage={send.error ? apiErrorMessage(send.error, t("chat.failedUnknown")) : null}
+            // 予備の文は送信の失敗の文（Run の失敗の文は、Run が失敗したときだけに使う。#6214）。
+            errorMessage={send.error ? apiErrorMessage(send.error, t("chat.sendFailedHint")) : null}
             resendDisabled={composerBlocked || send.isPending}
             onResend={resend}
           />
@@ -1058,6 +1071,7 @@ function RunChatTurn({
   canDecide,
   canRate,
   deciding,
+  decideError,
   onDecide,
   onFeedbackSaved,
   fileScope,
@@ -1104,6 +1118,8 @@ function RunChatTurn({
   canDecide: boolean;
   canRate: boolean;
   deciding: boolean;
+  /** この往復の承認・却下を送れなかった失敗（無ければ null）。承認の枠の直下に出す（#6214）。 */
+  decideError: unknown;
   onDecide: (approval: ApprovalRequest, approved: boolean) => void;
   onFeedbackSaved: (run: RunState) => void;
   /** 資料を選んで送り直す操作（#6057）。 */
@@ -1387,6 +1403,18 @@ function RunChatTurn({
             ),
           }))}
         />
+        {/*
+          承認・却下を送れなかった失敗は、押したボタンのある承認の枠の直下に出す（確認への回答の失敗と同じ
+          ApiErrorBanner。Toast にしない。messaging.md §4.2・§10.1。#6214）。見出しは失敗した操作、本文は理由。
+        */}
+        {decideError && waitingFor === undefined ? (
+          <ApiErrorBanner
+            error={decideError}
+            fallback={t("common.error.retryLater")}
+            summary={t("run.decideFailed")}
+            testId={`chat-approval-error-${run.id}`}
+          />
+        ) : null}
 
         {cancelKinds.length > 0 ? (
           <ClarificationCancelActions
