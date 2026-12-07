@@ -79,7 +79,7 @@ from app.clients.support_guide_store import (
 )
 from app.clients.wiki_graph_index import GRAPH_SCHEMA, backfill_graph_index
 from app.clients.wiki_reference_index import REFERENCE_SCHEMA, backfill_references
-from app.clients.wiki_store import wiki_schema_sql
+from app.clients.wiki_store import backfill_unit_titles, wiki_schema_sql
 from app.rag.approved_faq_5107_migration import (
     removed_approved_faq_fields_sql,
     removed_faq_answer_prompt_sql,
@@ -1379,6 +1379,23 @@ END;
             name="20261204_6128_run_history_wiki_surface",
             table_name="rag_run_history",
             sql=run_history_wiki_surface_migration_sql(),
+        )
+    )
+    # 保存済みの Wiki の案内の題名を、今の決め方で付け直す（#6244）。表・行・埋め込みは消さない。
+    sections.append(
+        OracleSchemaSection(
+            name="20261207_6244_wiki_unit_titles",
+            table_name="rag_wiki_pages",
+            # SQL だけでは書けない（題名の決め方は Python の `_unit_title`）。処理は data_step。
+            sql="BEGIN\n  NULL; -- unit.title\nEND;\n/",
+            data_step=backfill_unit_titles,
+            destructive_note=(
+                "保存済みの Wiki の案内（RAG_WIKI_PAGES）のうち、原文単位の題名が今の決め方"
+                "（章節の見出し → 引用の位置 → 原文の冒頭）と違う行の題名（PAGE_JSON の"
+                " unit.title）と、検索の文（SEARCH_TEXT）の 1 行目を書き換えます。前の題名"
+                "（文書のファイル名）は RAG_DOCUMENTS に残ります。案内の文・関係・参照・埋め込み・"
+                "文書・chunk は変えず、Wiki の作り直しは要りません。行は消しません。"
+            ),
         )
     )
     return sections

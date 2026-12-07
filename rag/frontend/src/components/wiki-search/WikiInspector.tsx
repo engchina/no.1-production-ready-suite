@@ -155,7 +155,7 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
         ) : (
           <p className="text-sm">{[row.target_name, row.target_section].filter(Boolean).join(" · ")} · {outside}</p>
         )}
-        {row.unit && <p title={row.unit.document_name} className="truncate text-xs text-fg-muted">{row.unit.document_name}</p>}
+        {row.unit && row.unit.document_name !== target?.label && <p title={row.unit.document_name} className="truncate text-xs text-fg-muted">{row.unit.document_name}</p>}
       </li>
     );
   }
@@ -177,7 +177,8 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
         </div>
         <h3 className="text-base font-semibold leading-snug">{node.label}</h3>
         <p className="text-xs leading-relaxed text-fg-muted">
-          {[node.document_name, ...(original.data?.path ?? node.path ?? [])].filter((v, i, all) => v && (i === 0 || v !== all[i - 1])).join(" › ")}
+          {/* 題名と同じ文書名は重ねない（文書のノード・題名がファイル名の単位。#6244）。 */}
+          {[node.document_name === node.label ? "" : node.document_name, ...(original.data?.path ?? node.path ?? [])].filter((v, i, all) => v && (i === 0 || v !== all[i - 1])).join(" › ")}
         </p>
       </div>
       <Tabs items={detailTabs} idPrefix={idPrefix} value={tab} onChange={setTab} ariaLabel={t("wiki.search.detail")} className="shrink-0 px-3" />
@@ -198,7 +199,7 @@ export function WikiInspector({ scope, node, remaining, expanded, focus, select,
                   <div key={chunk.chunk_id}>
                     <p className="mb-1.5 flex items-start gap-1 text-xs text-fg-muted">
                       <BookOpen size={14} className="mt-0.5 shrink-0" aria-hidden />
-                      <span className="min-w-0">{original.data.document_name} · {sourceLocation(chunk, original.data.label)}</span>
+                      <span className="min-w-0">{[...new Set([original.data.document_name, sourceLocation(chunk, original.data.label)])].join(" · ")}</span>
                     </p>
                     <div className="wiki-source-prose rounded-md border-l-2 border-accent-fg bg-surface-sunken p-3 text-sm">
                       <ExcerptContent text={chunk.text} className="leading-relaxed" />

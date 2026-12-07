@@ -5135,3 +5135,9 @@ BEGIN
         || 'CHECK (surface IN (''search'', ''chat'', ''wiki''))';
 END;
 /
+
+-- migration: 20261207_6244_wiki_unit_titles
+BEGIN
+  NULL; -- unit.title
+END;
+/
