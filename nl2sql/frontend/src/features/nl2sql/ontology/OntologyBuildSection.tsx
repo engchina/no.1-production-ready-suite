@@ -1266,7 +1266,7 @@ export function OntologyBuildSection({
   if (!profileId) {
     return (
       <section
-        className="grid gap-3"
+        className="grid gap-3 rounded-md border border-border bg-surface p-3"
         aria-label={t("profiles.ontologyBuild.title")}
         data-testid="profile-ontology-build"
       >
@@ -1570,7 +1570,7 @@ export function OntologyBuildSection({
 
   return (
     <section
-      className="grid min-w-0 gap-4"
+      className="grid min-w-0 gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]"
       aria-label={t("profiles.ontologyBuild.title")}
       data-testid="profile-ontology-build"
     >
@@ -1715,7 +1715,7 @@ export function OntologyBuildSection({
       </section>
 
       <section
-        // 設定と確認は箱で包まず、線で区切る（#6169）。
+        // 設定と確認は白い箱の中で、灰色の箱を重ねず線で区切る（#6182・#6241）。
         className="grid w-full min-w-0 content-start gap-4 border-t border-border pt-4"
         aria-label={t("profiles.ontologyBuild.reviewTitle")}
         data-testid="ontology-build-review-panel"

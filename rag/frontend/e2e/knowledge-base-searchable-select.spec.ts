@@ -331,9 +331,7 @@ for (const screen of PANEL_SCREENS) {
     if (viewport?.width === 375) {
       await page.setViewportSize({ width: 320, height: viewport.height });
       const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-      // 欄が 20rem 未満なら 20rem まで広げ、20rem 以上ならボタンと同じ幅（本文の直下のカードは左右の余白を持たないので、欄が広い。#6158）。
-      const popoverWidth = await page.locator("[data-searchable-select-popover]").evaluate((element) => element.getBoundingClientRect().width);
-      expect(popoverWidth).toBeGreaterThanOrEqual(20 * rem);
+      await expect(page.locator("[data-searchable-select-popover]")).toHaveCSS("width", `${20 * rem}px`);
       await expectSearchablePanelFits(page);
       await expectNoPageOverflow(page);
     }

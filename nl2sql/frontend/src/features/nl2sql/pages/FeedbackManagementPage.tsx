@@ -1196,6 +1196,8 @@ export function FeedbackManagementPage() {
                   refreshProcessing
                 )
               }
+              // 一覧と詳細の列がそれぞれ枠を持つので、外側の枠を付けない（#2281・#2283）。
+              framed={false}
             >
               {/* フィードバック履歴の全幅の一覧 → 全幅の管理者レビュー（共有 ListDetailLayout の single。#5071）。
                   一覧 → 詳細 → 「一覧へ戻る」をすべての幅で同じにする。 */}

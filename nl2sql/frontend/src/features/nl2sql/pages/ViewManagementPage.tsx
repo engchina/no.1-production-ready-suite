@@ -745,6 +745,7 @@ export function ViewManagementPage() {
               role="region"
               idPrefix={VIEW_MANAGEMENT_ID}
               ariaLabel={t("viewMgmt.workspace.label")}
+              framed={false}
               processing={
                 schemaRefreshing && !schemaSync.ownsProgress ? (
                   <SchemaRefreshProcessing testId="view-management-workspace-processing" />

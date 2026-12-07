@@ -570,8 +570,12 @@ async function expectNoExcessBottomWhitespace(page: Page) {
 
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
     const mainBottom = scroller.getBoundingClientRect().bottom;
-    // 共有 Card（本文の直下は箱ではなく線と見出し。#6158）。
-    const cards = Array.from(scroller.querySelectorAll("[data-card-variant]"));
+    const cards = Array.from(scroller.querySelectorAll("div")).filter((element) => {
+      const className = element.getAttribute("class") ?? "";
+      // 共有 Card: border-border + bg-surface（旧 bg-card）。bg-surface-sunken 等は含めない
+      const classes = className.split(/\s+/);
+      return classes.includes("border-border") && classes.includes("bg-surface");
+    });
     if (cards.length === 0) {
       throw new Error("設定カードが見つかりません。");
     }
@@ -3016,18 +3020,18 @@ test("外観設定でダーク/ライト/自動テーマを切り替えられる
   const sidebarBg = () =>
     page.evaluate(() => getComputedStyle(document.querySelector("aside, [data-nav-drawer-bar]")!).backgroundColor);
 
-  // 既定はライト。地は白の 1 枚（#6145）、サイドバーは紺（--color-sidebar = blue-850。#6239）。
+  // 既定はライト。地は面より 1 段沈めた灰色（#6241）、サイドバーは紺（--color-sidebar = blue-850。#6239）。
   await expect(html).not.toHaveClass(/dark/);
-  await expect.poll(bgVar).toBe(hexToRgb("#ffffff"));
+  await expect.poll(bgVar).toBe(hexToRgb("#f7f8fa"));
   expect(await sidebarBg()).toBe(hexToRgb("#11253f"));
 
   const toggle = page.getByTestId("appearance-theme-toggle");
   await toggle.getByRole("button", { name: "ダーク" }).click();
   await expect(html).toHaveClass(/dark/);
-  // 冷調 blue-gray の semantic token。ダークは純黒を使わず、地と面は同じ 1 枚（#6158）。
-  // canvas = surface の neutral-900 / サイドバー = neutral-1000 / fg = neutral-100 / fg-muted = neutral-350 /
+  // 冷調 blue-gray の semantic token。ダークは純黒を使わず、面の明度の段で示す。
+  // canvas = neutral-950 / surface = neutral-900 / サイドバー = neutral-1000 / fg = neutral-100 / fg-muted = neutral-350 /
   // border-control = neutral-650 / accent-emphasis = blue-600（いずれもダーク側の値）
-  await expect.poll(bgVar).toBe(hexToRgb("#181c23"));
+  await expect.poll(bgVar).toBe(hexToRgb("#101318"));
   expect(await sidebarBg()).toBe(hexToRgb("#0b0e13"));
   expect(await tokenVar("--color-fg")).toBe(hexToRgb("#f2f4f7"));
   expect(await tokenVar("--color-fg-muted")).toBe(hexToRgb("#b2bac5"));
@@ -3047,14 +3051,14 @@ test("外観設定でダーク/ライト/自動テーマを切り替えられる
   await page.emulateMedia({ colorScheme: "dark" });
   await page.getByTestId("appearance-theme-toggle").getByRole("button", { name: "自動（OS 設定）" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
-  await expect.poll(bgVar).toBe(hexToRgb("#181c23"));
+  await expect.poll(bgVar).toBe(hexToRgb("#101318"));
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await expect.poll(bgVar).toBe(hexToRgb("#ffffff"));
+  await expect.poll(bgVar).toBe(hexToRgb("#f7f8fa"));
 
   await page.getByTestId("appearance-theme-toggle").getByRole("button", { name: "ライト" }).click();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await expect.poll(bgVar).toBe(hexToRgb("#ffffff"));
+  await expect.poll(bgVar).toBe(hexToRgb("#f7f8fa"));
 });
 
 test("テーマ切替は transition で旧テーマの色から補間せず、一度で切り替える (#571)", async ({ page }) => {

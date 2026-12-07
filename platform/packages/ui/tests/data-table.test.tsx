@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   DataTable,
   measureVisibleRowsHeight,
-  resolveGutterBleed,
   resolveVisibleRows,
   shouldRemeasureOnResize,
   stabilizeMeasuredHeight,
@@ -27,13 +26,14 @@ describe("DataTable の既定出力", () => {
   it("新しい props を渡さなければ、スクロール領域・選択・sticky の属性を出さない", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} />);
     // relative: 行の中の sr-only（absolute）のラベルを表のスクロール領域の中に閉じ込める（#1116）。
-    expect(html).toMatch(/^<div class="relative bg-surface overflow-x-auto">/);
+    // 外枠と角丸を持つ白い箱（灰色の地・ほかの箱の上で表の範囲が分かるように。#6241）。
+    expect(html).toMatch(/^<div class="relative rounded-md border border-border bg-surface overflow-x-auto">/);
     expect(html).not.toContain('role="region"');
     expect(html).not.toContain("data-selected");
     expect(html).not.toContain("aria-current");
     expect(html).not.toContain("sticky");
     expect(html).not.toContain("style=");
-    expect(html).toContain('class="min-w-full border-b border-border text-left text-xs divide-y divide-border"');
+    expect(html).toContain('class="min-w-full text-left text-xs divide-y divide-border"');
   });
 
   it("並べ替え列は th に aria-sort を持ち、ボタンは折り返さず sm ボタン高（タッチ 44px）を当たり判定にする", () => {
@@ -50,7 +50,7 @@ describe("DataTable の一覧向け機能", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} stickyHeader />);
     expect(html).toMatch(/<thead class="bg-surface-sunken text-fg-muted sticky top-0 z-10">/);
     expect(html).toContain("shadow-[inset_0_-1px_0_var(--color-border)]");
-    expect(html).toContain('class="min-w-full border-b border-border text-left text-xs"');
+    expect(html).toContain('class="min-w-full text-left text-xs"');
   });
 
   it("scrollAriaLabel はスクロール領域を Tab で到達できる region にする", () => {
@@ -101,7 +101,7 @@ describe("DataTable の一覧向け機能", () => {
         renderRowDetail={(row) => (row.id === "a" ? <p>補足</p> : null)}
       />
     );
-    expect(html).toContain('class="border-b border-border text-left text-xs divide-y divide-border table-fixed min-w-[40rem]"');
+    expect(html).toContain('class="text-left text-xs divide-y divide-border table-fixed min-w-[40rem]"');
     expect(html).toMatch(/<tr data-row-kind="data" aria-label="ALPHA を表示" data-testid="row-a" class="h-\[3.5rem\]"><th scope="row" class="h-\[var\(--table-row-height\)\] px-3 py-1 text-left font-normal">ALPHA<\/th>/);
     expect(html).toMatch(/<tr data-row-kind="detail"><td colSpan="2" class="px-3 py-2"><p>補足<\/p><\/td><\/tr>/i);
     expect(html.match(/data-row-kind="detail"/g)).toHaveLength(1);
@@ -110,18 +110,6 @@ describe("DataTable の一覧向け機能", () => {
   it("読込中は loadingRows 行のスケルトンを出す", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={[]} getRowKey={(row) => row.id} loading loadingRows={5} />);
     expect(html.match(/data-row-kind="skeleton"/g)).toHaveLength(5);
-  });
-});
-
-describe("スクロールバーの溝を右の余白へ出す量（#6175）", () => {
-  it("右の余白が溝より広いときだけ、溝の分だけ出す", () => {
-    expect(resolveGutterBleed(15, 28)).toBe(15);
-    expect(resolveGutterBleed(15, 15)).toBe(15);
-  });
-
-  it("余白が足りないとき・溝が無いとき（overlay のスクロールバー）は出さない", () => {
-    expect(resolveGutterBleed(15, 10)).toBe(0);
-    expect(resolveGutterBleed(0, 28)).toBe(0);
   });
 });
 

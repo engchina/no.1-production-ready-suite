@@ -32,9 +32,8 @@ describe("tokens CSS", () => {
     expect(typography).not.toMatch(/--font-weight-bold|--text-display/);
   });
 
-  it("面は 1 枚: ライトの地は白・カードに影なし・ナビの行は 32px（タッチ端末 44px）（#6145）。サイドバーは常時暗い面（#6239）", () => {
-    // ダークの地も面と同じ色にする（#6158）。
-    expect(colors).toMatch(/--color-canvas:\s*light-dark\(var\(--neutral-0\),\s*var\(--neutral-900\)\);/);
+  it("地は灰色・面は白（ダークは 950 と 900。#6241）。カードに影なし・ナビの行は 32px（タッチ端末 44px）（#6145）。サイドバーは常時暗い面（#6239）", () => {
+    expect(colors).toMatch(/--color-canvas:\s*light-dark\(var\(--neutral-50\),\s*var\(--neutral-950\)\);/);
     expect(colors).toMatch(/--color-surface:\s*light-dark\(var\(--neutral-0\),\s*var\(--neutral-900\)\);/);
     // none にしない（Tailwind の shadow-[…] は ring の影と並べて書くので、none だと宣言ごと無効になる）。
     expect(read("tokens/elevation.css")).toMatch(/--shadow-card:\s*0 0 0 0 transparent;/);
@@ -47,8 +46,9 @@ describe("tokens CSS", () => {
     expect(component("Sidebar.tsx")).not.toMatch(/sidebar-shell[^"]*border-r/);
     expect(component("Sidebar.tsx")).toMatch(/role="tooltip"[\s\S]{0,80}data-surface="inverted"/);
     expect(component("AppShell.tsx")).toMatch(/data-nav-drawer-bar=""\s+data-surface="inverted"/);
-    // タブの無い見出しの下線は、本文をスクロールしたとき（`data-scrolled`）だけ出す。終わらない animation（スクロール連動）は使わない。
-    expect(component("PageHeader.tsx")).toContain('"border-b border-transparent pb-3 pt-6 data-[scrolled]:border-border"');
+    // 見出しは白い帯で、灰色の地の本文とは常に下の線で区切る（#6241）。終わらない animation（スクロール連動）は使わない。
+    expect(component("PageHeader.tsx")).toContain('"border-b border-border"');
+    expect(component("PageHeader.tsx")).not.toContain("data-[scrolled]");
     expect(read("tokens/base.css")).not.toContain("animation-timeline");
   });
 

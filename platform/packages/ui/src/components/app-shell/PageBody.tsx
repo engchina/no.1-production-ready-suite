@@ -1,7 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
-import { CardDepthContext } from "../ui/card";
 
 /**
  * 本文の計測コンテナ（最大幅 --content-max-width = 1440px で中央寄せ、左右ガター 1rem / 1.5rem / 2rem）。
@@ -54,8 +53,7 @@ export function PageBody({ wide = false, className, children, ...props }: Compon
       data-page-body=""
       className={cn(measureClass(wide), "grid content-start gap-6 py-6 [&>*]:min-w-0", PAGE_BODY_TOAST_RESERVE_CLASS, className)}
     >
-      {/* 本文は 1 枚の面。直下の `Card` は箱ではなく線と見出しで示す（#6158）。 */}
-      <CardDepthContext.Provider value={0}>{children}</CardDepthContext.Provider>
+      {children}
     </div>
   );
 }

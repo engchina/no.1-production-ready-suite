@@ -131,48 +131,6 @@ export function isInteractiveRowTarget(target: EventTarget | null, row: Element)
   return Boolean(interactive && interactive !== row && row.contains(interactive));
 }
 
-/**
- * スクロールバーの溝（`scrollbar-gutter: stable`。#867）を、スクロール領域の右の余白へ出す量（px）。
- * 溝を内側に取ると、表の線が本文の右端の手前で止まる（#6175）。右の余白が溝より広いときだけ、溝の分だけ外へ出す。
- * 足りないとき（本文の余白が狭い幅）は 0 で、溝は内側のまま（スクロールバーを切らない・横スクロールを出さない）。
- */
-export function resolveGutterBleed(gutter: number, room: number) {
-  return gutter > 0 && room >= gutter ? gutter : 0;
-}
-
-/**
- * 溝の幅と、右の余白（スクロール領域を切り取る祖先の内側の端まで）を実測する。
- * 対象は、本文（`PageBody`）の右端に接している表だけ。箱・列の中の表は、出すと箱の余白へはみ出すので動かさない。
- */
-function measureGutterBleed(scroller: HTMLElement) {
-  const body = scroller.closest("[data-page-body]");
-  const parent = scroller.parentElement;
-  if (!body || !parent) return 0;
-  const px = (value: string) => Number.parseFloat(value) || 0;
-  const style = getComputedStyle(scroller);
-  // 枠を持つ表は、枠の中にスクロールバーが出て右端がそろっているので動かさない。
-  if (px(style.borderRightWidth) > 0) return 0;
-  const gutter = scroller.offsetWidth - scroller.clientWidth - px(style.borderLeftWidth);
-  if (gutter <= 0) return 0;
-  // 元の右端 = 親の内側（content box）の右端。自分で書いた margin からは求めない
-  // （幅の制約で margin が効かない表でも、出した後の測り直しが同じ値になる）。
-  const parentStyle = getComputedStyle(parent);
-  const baseRight = parent.getBoundingClientRect().right - px(parentStyle.borderRightWidth) - px(parentStyle.paddingRight);
-  const bodyRight = body.getBoundingClientRect().right - px(getComputedStyle(body).paddingRight);
-  if (Math.abs(bodyRight - baseRight) > 1) return 0;
-  // 表が親の右端まで届いていない配置（右に別の要素が並ぶ）は動かさない。届いているのは、元の位置か、出した後の位置。
-  const right = scroller.getBoundingClientRect().right;
-  if (Math.abs(right - baseRight) > 1 && Math.abs(right + px(style.marginRight) - baseRight) > 1) return 0;
-  let clipRight = document.documentElement.clientWidth;
-  for (let ancestor: HTMLElement | null = parent; ancestor; ancestor = ancestor.parentElement) {
-    if (getComputedStyle(ancestor).overflowX !== "visible") {
-      clipRight = ancestor.getBoundingClientRect().left + ancestor.clientLeft + ancestor.clientWidth;
-      break;
-    }
-  }
-  return resolveGutterBleed(gutter, clipRight - baseRight);
-}
-
 /** 表示行数の設定を現在の幅で解決する。 */
 export function resolveVisibleRows(visibleRows: DataTableVisibleRows | undefined, isMd: boolean) {
   if (visibleRows == null) return undefined;
@@ -301,8 +259,6 @@ export function DataTable<T>({
   const rowLimit = resolveVisibleRows(visibleRows, isMd);
   const skeletonRows = loadingRows ?? rowLimit ?? 3;
   const [measuredHeight, setMeasuredHeight] = useState<number>();
-  const scrollable = !scrollWithinParent && (rowLimit != null || Boolean(scrollAriaLabel));
-  const [gutterBleed, setGutterBleed] = useState(0);
   const selectable = selectedRowKey !== undefined || Boolean(isRowSelected);
 
   const measure = useCallback(() => {
@@ -374,30 +330,6 @@ export function DataTable<T>({
     };
   }, [measure, rowLimit, rows, loading]);
 
-  useLayoutEffect(() => {
-    const scroller = scrollRef.current;
-    // 対象は、高さを測って中をスクロールさせる表（`visibleRows`。一覧と、回答の中の結果の表）。
-    // 高さの上限を持たず縦にスクロールしない表（`scrollAriaLabel` だけ）は動かさない。
-    if (!scroller || !scrollable || rowLimit == null) {
-      setGutterBleed(0);
-      return;
-    }
-    // 測った大きさの書き戻しは揺れ止めを通す（#1222。拡大で溝が 1px 違って測れても往復しない）。
-    const update = () => {
-      const next = measureGutterBleed(scroller);
-      setGutterBleed((current) => stabilizeMeasuredSize(current, next, { prefer: "smaller" }) ?? 0);
-    };
-    update();
-    // 自分の書き込み（スクロール領域の幅）には反応させず、親の幅と画面の幅の変化で測り直す（#1232）。
-    window.addEventListener("resize", update);
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
-    if (scroller.parentElement) observer?.observe(scroller.parentElement);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", update);
-    };
-  }, [scrollable, rowLimit]);
-
   function toggleSort(key: string) {
     if (!onSortChange) return;
     const nextDirection: SortDirection =
@@ -411,14 +343,13 @@ export function DataTable<T>({
   }
 
   const showEmpty = !loading && rows.length === 0;
-  const heightStyle: CSSProperties | undefined =
+  const scrollable = rowLimit != null || Boolean(scrollAriaLabel);
+  const scrollStyle: CSSProperties | undefined =
     measuredHeight == null
       ? undefined
       : fillVisibleRows
         ? { height: measuredHeight, maxHeight: measuredHeight }
         : { maxHeight: measuredHeight };
-  // 溝を右の余白へ出す（#6175）。表の線が本文の右端まで届き、スクロールバーは余白に出る。
-  const scrollStyle: CSSProperties | undefined = gutterBleed > 0 ? { ...heightStyle, marginRight: -gutterBleed } : heightStyle;
   // sticky の表頭はスクロールすると tbody の上罫線が離れるため、罫線を th の内側に持たせる。
   const headerCellSticky = stickyHeader ? "shadow-[inset_0_-1px_0_var(--color-border)]" : undefined;
 
@@ -433,8 +364,8 @@ export function DataTable<T>({
       className={cn(
         // relative: 行の中の読み上げ専用のラベル（`sr-only` は position: absolute）の包含ブロックを表のスクロール領域にする。
         // 無いと包含ブロックが表の外になり、横スクロールで隠れた列のラベルが本文（main）を横にはみ出させる。
-        // 外枠と角丸は持たない（面は 1 枚。#6150）。表の終わりの線は <table> が持つ（スクロールバーの溝の分、行の線と長さがずれないように）。
-        "relative bg-surface",
+        // 外枠と角丸を持つ白い箱（灰色の地・ほかの箱の上で、表の範囲が分かるように。#6241）。
+        "relative rounded-md border border-border bg-surface",
         scrollWithinParent ? "overflow-visible" : scrollable ? "overflow-auto [scrollbar-gutter:stable]" : "overflow-x-auto",
         scrollAriaLabel && "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
         className
@@ -442,7 +373,7 @@ export function DataTable<T>({
     >
       <table
         ref={tableRef}
-        className={cn("min-w-full border-b border-border text-left text-xs", !stickyHeader && "divide-y divide-border", tableClassName)}
+        className={cn("min-w-full text-left text-xs", !stickyHeader && "divide-y divide-border", tableClassName)}
         aria-label={ariaLabel}
         data-testid={testId}
       >

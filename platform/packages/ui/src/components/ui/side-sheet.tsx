@@ -7,7 +7,6 @@ import { ListDetailPager, type ListDetailPagerProps } from "../app-shell/list-de
 import { focusableIn, navDrawerKeyAction, useKeepFocusInPanel } from "../app-shell/nav-drawer";
 
 import { Button } from "./button";
-import { CardDepthContext } from "./card";
 
 /**
  * SideSheet（モーダルの side sheet。#664）。
@@ -200,8 +199,7 @@ export function SideSheet({
           <Button type="button" variant="ghost" size="sm" iconOnly icon={X} aria-label={closeLabel} onClick={onClose} />
         </div>
         <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-3", bodyClassName)}>
-          {/* シートの本文は 1 枚の面。開いた場所（カードの中かどうか）によらず、直下の `Card` は線と見出しで示す（#6158）。 */}
-          <CardDepthContext.Provider value={0}>{children}</CardDepthContext.Provider>
+          {children}
         </div>
         {footer ? (
           <div className="shrink-0 border-t border-border p-3" data-testid={testId ? `${testId}-footer` : undefined}>

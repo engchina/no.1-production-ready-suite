@@ -71,9 +71,9 @@ async function topLevelPanelStyle(page: Page, prefix: "security-users" | "securi
   await expect(panel).toBeVisible();
   return panel.evaluate((node) => {
     const style = window.getComputedStyle(node);
-    // 上の線は前のまとまりとの区切りで、前に案内などがあるかで有無が変わるので比べない（#6158）。
     return {
       backgroundColor: style.backgroundColor,
+      borderTopWidth: style.borderTopWidth,
       borderRadius: style.borderRadius,
       paddingTop: style.paddingTop,
       boxShadow: style.boxShadow,
@@ -2677,12 +2677,11 @@ test("ユーザー管理は全幅の一覧 → 全幅のエディタで、作成
   const grid = page.getByTestId("security-users-grid");
   await expect(grid).toBeVisible();
   await expect(page.locator('[data-testid^="list-detail-"]')).toHaveCount(0);
-  // 表の線が届く幅 = スクロール領域の内幅（スクロールバーの溝は本文の右の余白へ出す。#6175）。
-  const [usersListBox, usersGridWidth] = await Promise.all([
+  const [usersListBox, usersGridBox] = await Promise.all([
     page.getByTestId("security-users-list").boundingBox(),
-    page.getByTestId("security-users-scroll-region").evaluate((element) => element.clientWidth),
+    page.getByTestId("security-users-scroll-region").boundingBox(),
   ]);
-  expect(Math.abs(usersListBox!.width - usersGridWidth)).toBeLessThanOrEqual(1);
+  expect(Math.abs(usersListBox!.width - usersGridBox!.width)).toBeLessThanOrEqual(1);
   await expect(grid.locator("tbody tr")).toHaveCount(2);
   const salesUserRow = grid.locator("tbody tr").filter({ hasText: "営業ユーザー" });
   const adminUserRow = grid.locator("tbody tr").filter({ hasText: "システム管理者" });

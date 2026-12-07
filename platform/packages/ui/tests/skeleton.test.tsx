@@ -96,7 +96,7 @@ describe("Skeleton の見た目の統一（#265）", () => {
 describe("TableSkeleton", () => {
   it("既定は表頭 + 8 行（6〜8 行目は md 以上だけ）× 4 列で、読み上げない", () => {
     const html = renderToStaticMarkup(<TableSkeleton testId="t" />);
-    expect(html).toMatch(/^<div class="overflow-hidden border-b border-border bg-surface" aria-hidden="true" data-testid="t" data-skeleton="table">/);
+    expect(html).toMatch(/^<div class="overflow-hidden rounded-md border border-border bg-surface" aria-hidden="true" data-testid="t" data-skeleton="table">/);
     expect(html).toContain('class="flex h-[var(--button-height-sm)] items-center gap-4 bg-surface-sunken px-3"');
     expect(count(html, /data-skeleton-row="base"/g)).toBe(5);
     expect(count(html, /data-skeleton-row="md"/g)).toBe(3);

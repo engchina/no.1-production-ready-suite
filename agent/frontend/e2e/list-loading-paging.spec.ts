@@ -107,7 +107,7 @@ function seedAuditRecords(mockApi: MockApi, count: number) {
   }
 }
 
-/** 表の中の縦スクロール領域が、表示行数ぶん以上の高さ（画面の高さまで広げる一覧は、それより高い）を持ち、中でスクロールできること。 */
+/** 表の中の縦スクロール領域が、表示行数ぶんの高さで止まり、中でスクロールできること。 */
 async function expectScrollsInsideTable(page: Page, regionName: string, visibleRows: number) {
   const region = page.getByRole("region", { name: regionName });
   await expect(region).toBeVisible();
@@ -129,8 +129,7 @@ async function expectScrollsInsideTable(page: Page, regionName: string, visibleR
   expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
   // 名前順で先頭の行が変わる。折り返しで行高が違うため、表示する N 行の実際の高さを合計する。
   const expected = metrics.headerHeight + metrics.visibleHeight;
-  // growToViewport の一覧は画面の余白まで広げるので、上限は確かめない（本文の直下のカードが余白を持たなくなり、余白が増えた。#6158）。
-  expect(metrics.clientHeight).toBeGreaterThan(expected - metrics.rowHeight);
+  expect(Math.abs(metrics.clientHeight - expected)).toBeLessThan(metrics.rowHeight);
 }
 
 async function expectNoHorizontalOverflow(page: Page) {

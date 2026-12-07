@@ -1,13 +1,12 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-/** 条件のカードと同じ形のまとまり（共有の `Card`。本文の直下は箱ではなく線と見出し。#6158）で出し、結果だけ別の形にならない。 */
+/** 条件カードと同じテーマの外枠を持ち、結果だけ背景へ裸で出ない。 */
 export async function expectEvaluationCard(page: Page, panel: Locator) {
   const frame = (element: HTMLElement) => {
     const style = getComputedStyle(element);
     return {
-      // 上の線は前のまとまりとの区切りで、置かれた順で有無が変わるので比べない。
-      variant: element.getAttribute("data-card-variant"),
       background: style.backgroundColor,
+      border: style.borderTopWidth,
       radius: style.borderTopLeftRadius,
       shadow: style.boxShadow,
     };
@@ -16,7 +15,8 @@ export async function expectEvaluationCard(page: Page, panel: Locator) {
   await expect(panel).toHaveAttribute("role", "region");
   const actual = await panel.evaluate(frame);
   expect(actual).toEqual(await page.getByTestId("evaluation-conditions").evaluate(frame));
-  expect(actual.variant).not.toBeNull();
+  expect(Number.parseFloat(actual.border)).toBeGreaterThan(0);
+  expect(Number.parseFloat(actual.radius)).toBeGreaterThan(0);
 }
 
 type JobStatus = "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";

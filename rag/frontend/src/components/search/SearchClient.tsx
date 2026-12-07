@@ -828,8 +828,7 @@ export function SearchClient() {
               {answerMode ? (
                 <>
                 {processView}
-                {/* 回答は処理の経過のカード（箱）と対で出すので、同じ箱にする（#6158）。 */}
-                <Card variant="outlined">
+                <Card>
                   <CardContent className="space-y-3 pt-4">
                     {answerModel ? (
                       <h3

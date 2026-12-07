@@ -8,35 +8,12 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
-  type RefObject,
 } from "react";
 
 import { cn } from "../../lib/utils";
 import { Button, type ButtonVariantToneProps } from "../ui/button";
 import { contextualMenuLabel, FloatingActionMenu } from "../ui/floating-menu";
 import { measureClass } from "./PageBody";
-
-/**
- * タブの無い見出しの下線を、本文をスクロールして見出しの下に内容が入ったときだけ出す（#6145）。
- *
- * スクロールするのは `AppShell` の `main#pr-main`。その scroll で見出しに `data-scrolled` を付け外しする（再描画しない）。
- * CSS のスクロールに連動する animation は使わない: 終わらない animation が `document.getAnimations()` に常に残り、
- * 「すべての animation の完了を待つ」処理（e2e の撮影の前の待ちなど）が終わらなくなる。
- */
-function useScrolledEdge(ref: RefObject<HTMLElement | null>, enabled: boolean) {
-  useEffect(() => {
-    const header = ref.current;
-    const scroller = header?.closest<HTMLElement>("#pr-main");
-    if (!header || !scroller || !enabled) return;
-    const sync = () => header.toggleAttribute("data-scrolled", scroller.scrollTop > 0);
-    sync();
-    scroller.addEventListener("scroll", sync, { passive: true });
-    return () => {
-      scroller.removeEventListener("scroll", sync);
-      header.removeAttribute("data-scrolled");
-    };
-  }, [ref, enabled]);
-}
 
 export interface PageHeaderAction {
   id: string;
@@ -339,19 +316,15 @@ export function PageHeader({
       ) : null;
   }
 
-  const headerRef = useRef<HTMLElement>(null);
-  useScrolledEdge(headerRef, !tabs);
-
   return (
     <header
-      ref={headerRef}
       // e2e がページの見出しの面を見分ける目印（通知は右下に固定し、この面を覆わない。#1728）。
       data-page-header=""
       className={cn(
         // 貼り付くのは lg 以上だけ。狭い画面では文字の折り返しでヘッダーが高くなり、貼り付くと本文の表示領域を常に削るため。
         "flex flex-col bg-surface lg:sticky lg:top-0 lg:z-[var(--z-sticky)]",
-        // タブの下線はタブの基準の線なので常に出す。タブが無いときの線は、内容が下に入ったときだけ（`useScrolledEdge`。#6145）。
-        tabs ? "gap-4 border-b border-border pt-6" : "border-b border-transparent pb-3 pt-6 data-[scrolled]:border-border",
+        // 見出しは白い帯で、灰色の地の本文とは下の線で区切る（#6241）。
+        "border-b border-border", tabs ? "gap-4 pt-6" : "pb-3 pt-6",
         className
       )}
     >
