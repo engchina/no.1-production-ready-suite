@@ -19,6 +19,7 @@ import {
   TableSkeleton,
   PageHeader,
   StatusBadge,
+  apiErrorMessage,
   toast,
   PageBody,
   SelectField,
@@ -54,7 +55,7 @@ function SettingsSaveBar({
     <FormActionBar
       ariaLabel={t("settings.saveActions", { section })}
       primaryActions={[{ id: "save", label: t("common.save"), icon: Save, loading: saving, onClick: onSave }]}
-      status={error ? <FormStatus tone="danger" message={t("settings.saveFailed", { reason: error.message })} /> : null}
+      status={error ? <FormStatus tone="danger" message={t("settings.saveFailed", { reason: apiErrorMessage(error, t("common.error.retryLater")) })} /> : null}
     />
   );
 }

@@ -146,6 +146,86 @@ test("「操作」の見出しは 1 行で、操作の無い実行だけのペ�
   await table.screenshot({ path: testInfo.outputPath("runs-actions-column-1440.png") });
 });
 
+// #6214: 行メニューの操作の失敗は、見出し（失敗した操作）と理由の通知で出す。応答を読めなかったとき
+// （JSON でない応答。組み込みの SyntaxError）は、英語の例外の文ではなく予備の文にする（messaging.md §10.3.1）。
+test("取消・再開・承認の判断の失敗は、操作の見出しと日本語の理由で出す（#6214）", async ({ page, mockApi }) => {
+  seedRun(mockApi, "run-6214-cancel", "running");
+  seedRun(mockApi, "run-6214-resume", "queued", { _builtin_sdk_state: "state" });
+  seedRun(mockApi, "run-6214-approve", "waiting_approval");
+  mockApi.state.runs.at(-1)!.approvals = [
+    {
+      id: "approval-6214",
+      run_id: "run-6214-approve",
+      step_id: "step-query",
+      status: "pending",
+      tool_call: { name: "crm__update_order", arguments: {} },
+      reason: "更新の内容を確認してください。",
+      created_at: MOCK_NOW,
+      decided_by: null,
+      decided_at: null,
+    },
+  ];
+  const broken = { status: 200, contentType: "text/html", body: "<html></html>" };
+  await page.route("**/api/runs/run-6214-cancel/cancel", (route) => route.fulfill(broken));
+  await page.route("**/api/runs/run-6214-resume/resume", (route) => route.fulfill(broken));
+  await page.route("**/api/approvals/approval-6214/decision", (route) => route.fulfill(broken));
+  await page.goto("/runs");
+  const notice = page.getByRole("region", { name: "通知", exact: true }).getByRole("alert");
+  const expectFailure = async (heading: string) => {
+    await expect(notice).toContainText(heading);
+    await expect(notice).toContainText("時間をおいてもう一度実行してください。");
+    await expect(notice).not.toContainText("JSON");
+    await notice.getByRole("button", { name: "閉じる" }).click();
+    await expect(notice).toHaveCount(0);
+  };
+
+  await page.getByTestId("run-row-actions-run-6214-cancel-trigger").click();
+  await page.getByRole("menuitem", { name: "キャンセル", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "実行をキャンセル", exact: true }).click();
+  await expectFailure("実行をキャンセルできませんでした");
+
+  await page.getByTestId("run-row-actions-run-6214-resume-trigger").click();
+  await page.getByRole("menuitem", { name: "再開", exact: true }).click();
+  await expectFailure("実行を再開できませんでした");
+
+  // 承認の判断（POST）の応答が読めない。
+  await page.getByTestId("run-row-actions-run-6214-approve-trigger").click();
+  await page.getByRole("menuitem", { name: "承認", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "承認", exact: true }).click();
+  await expectFailure("承認の判断を送れませんでした");
+
+  // 確認の後の読み直し（GET）が読めない。判断は送らない。
+  const decisions = () => mockApi.requests.filter((item) => item.path === "/api/approvals/approval-6214/decision").length;
+  const sent = decisions();
+  let breakDetail = false;
+  await page.route("**/api/runs/run-6214-approve", (route) => (breakDetail ? route.fulfill(broken) : route.fallback()));
+  await page.getByTestId("run-row-actions-run-6214-approve-trigger").click();
+  await page.getByRole("menuitem", { name: "却下", exact: true }).click();
+  breakDetail = true;
+  await page.getByRole("alertdialog").getByRole("button", { name: "却下", exact: true }).click();
+  await expectFailure("承認の判断を送れませんでした");
+  expect(decisions()).toBe(sent);
+});
+
+test("実行の作成の応答を読めなかったときは、作成の行に作成の文と予備の文を出す（#6214）", async ({ page }) => {
+  await page.route("**/api/runs", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 200, contentType: "text/html", body: "<html></html>" })
+      : route.fallback(),
+  );
+  await page.goto("/runs?id=new");
+  const submit = page.getByTestId("run-create-submit");
+  await submit.click();
+  const failure = page.getByLabel("実行の作成の操作").getByRole("alert");
+  await expect(failure).toHaveText("実行を作成できませんでした。時間をおいてもう一度実行してください。");
+  // 起点（作成のボタン）の行に出し、通知には出さない。
+  const submitBox = (await submit.boundingBox())!;
+  const failureBox = (await failure.boundingBox())!;
+  expect(failureBox.y + failureBox.height).toBeGreaterThan(submitBox.y);
+  expect(failureBox.y).toBeLessThanOrEqual(submitBox.y + submitBox.height + 16);
+  await expect(page.getByRole("region", { name: "通知", exact: true }).getByRole("alert")).toHaveCount(0);
+});
+
 test("狭い画面では題名の下に状態・日時・所要時間をまとめ、横にあふれない", async ({ page, mockApi }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   seedRun(mockApi);

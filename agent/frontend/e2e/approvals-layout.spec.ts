@@ -195,12 +195,46 @@ test("判断の失敗は理由を知らせ、同じ承認で再試行できる",
   await page.goto("/approvals?id=approval-layout");
   await detailAction(page, "承認");
   await page.getByRole("alertdialog").getByRole("button", { name: "承認", exact: true }).click();
+  // 見出しは失敗した操作、補足は backend の理由（実行履歴と同じ形。#6214）。
+  const notice = page.getByRole("region", { name: "通知", exact: true }).getByRole("alert");
+  await expect(notice).toContainText("承認の判断を送れませんでした");
   await expect(page.getByText("判断を保存できませんでした", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/id=approval-layout$/);
   fail = false;
   await detailAction(page, "承認");
   await page.getByRole("alertdialog").getByRole("button", { name: "承認", exact: true }).click();
   await expect(page.getByTestId("approval-decision-record")).toBeVisible();
+});
+
+test("確認の後の読み直し・判断の応答を読めなくても、英語の例外の文を出さない（#6214）", async ({ page, mockApi }) => {
+  seedApproval(mockApi);
+  await page.goto("/approvals?id=approval-layout");
+  await expect(page.getByTestId("approval-object-actions")).toBeVisible();
+  const notice = page.getByRole("region", { name: "通知", exact: true }).getByRole("alert");
+  // JSON でない応答（組み込みの SyntaxError になる）を返す。
+  const broken = { status: 200, contentType: "text/html", body: "<html></html>" };
+
+  // 確認の後の読み直し（GET）が読めない。判断は送らない。
+  let breakDetail = false;
+  await page.route("**/api/approvals/approval-layout", (route) => (breakDetail ? route.fulfill(broken) : route.fallback()));
+  await detailAction(page, "却下");
+  breakDetail = true;
+  await page.getByRole("alertdialog").getByRole("button", { name: "却下", exact: true }).click();
+  await expect(notice).toContainText("承認の判断を送れませんでした");
+  await expect(notice).toContainText("時間をおいてもう一度実行してください。");
+  await expect(notice).not.toContainText("JSON");
+  expect(mockApi.lastRequest("POST", "/api/approvals/approval-layout/decision")).toBeUndefined();
+  breakDetail = false;
+  await notice.getByRole("button", { name: "閉じる" }).click();
+  await expect(notice).toHaveCount(0);
+
+  // 判断（POST）の応答が読めない。
+  await page.route("**/api/approvals/approval-layout/decision", (route) => route.fulfill(broken));
+  await detailAction(page, "承認して今後は自動で実行");
+  await page.getByRole("alertdialog").getByRole("button", { name: "承認して今後は自動で実行", exact: true }).click();
+  await expect(notice).toContainText("承認の判断を送れませんでした");
+  await expect(notice).toContainText("時間をおいてもう一度実行してください。");
+  await expect(notice).not.toContainText("JSON");
 });
 
 test("判断の返却値が取消済みなら、承認成功と案内せず最新の記録を表示する", { tag: "@responsive" }, async ({ page, mockApi }) => {

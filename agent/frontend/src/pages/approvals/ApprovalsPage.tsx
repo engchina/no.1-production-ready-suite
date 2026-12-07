@@ -20,6 +20,7 @@ import {
   RowActionMenu,
   StatusBadge,
   FilterChipGroup,
+  apiErrorMessage,
   toast,
   useActionPending,
   useConfirm,
@@ -183,7 +184,8 @@ export function ApprovalsPage() {
       void queryClient.invalidateQueries({ queryKey: ["runs"] });
     },
     onError: (error) => {
-      toast.error(error.message);
+      // 何の操作の失敗かを見出しに出す（実行履歴と同じ形。#6214）。
+      toast.error(t("run.decideFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) });
       // 他の操作者が先に判断した場合も、最新の状態を取り直す。
       void queryClient.invalidateQueries({ queryKey: ["approvals"] });
     },
@@ -244,7 +246,7 @@ export function ApprovalsPage() {
           staleTime: 0,
         });
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : String(error));
+        toast.error(t("run.decideFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) });
         return;
       }
       if (latest.approval.status !== "pending") {
