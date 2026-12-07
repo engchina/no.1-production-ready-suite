@@ -54,7 +54,7 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
     ]} />
     <PageBody wide>
       {loadNotice}
-      <div className="grid gap-2 rounded-lg border border-border bg-surface px-4 py-2.5" data-testid="testset-toolbar">
+      <div className="grid gap-2" data-testid="testset-toolbar">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
           <div className="w-full min-w-0 sm:w-auto">
             <TextField width="md" id="testset-draft-name" required label={t("evaluation.testsets.name")} value={draft.name} maxLength={200} disabled={save.isPending} onChange={event => setDraft({ ...draft, name: event.target.value })} />

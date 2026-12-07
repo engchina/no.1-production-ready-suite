@@ -737,7 +737,8 @@ export function FileListClient() {
             </div>
           </div>
           ) : (
-            <div className="flex min-w-0 items-center gap-2" data-testid="file-list-bulk-actions">
+            // 案内の行は、操作のボタンの 1 行と同じ高さを確保する（行を選んでバーが開いても表の位置を動かさない。#6202）。
+            <div className="flex min-h-[var(--button-height-sm)] min-w-0 items-center gap-2" data-testid="file-list-bulk-actions">
               <span
                 className="text-xs text-fg-muted"
                 role="status"

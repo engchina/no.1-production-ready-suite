@@ -164,6 +164,40 @@ test("ファイル準備の投入の失敗・スキップを通知する", async
   await expect(page.getByText("同一内容の文書が既に登録されています。").first()).toBeVisible();
 });
 
+// #6202: 行を選んで一括操作のバーが開いても、表の位置を動かさない（次に押す行が指の下から逃げない。buttons.md §5.1）。
+// 案内の行は、操作のボタンの行と同じ高さを確保する。バーが 1 行に収まる幅の確認（狭い幅ではバーが折り返して伸びる）。
+for (const width of [1280, 1920]) {
+  test(`行を選んでも表の位置が動かない（${width}px。#6202）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockFileListApi(page, [
+      documentSummary("doc-a", "a.txt", "UPLOADED"),
+      documentSummary("doc-b", "b.txt", "UPLOADED"),
+    ]);
+
+    await page.goto("/file-list");
+    const bulkActions = page.getByTestId("file-list-bulk-actions");
+    await expect(bulkActions).toContainText("行を選ぶと、まとめて取込・削除できます。");
+    const firstRowCheckbox = page.locator("tbody tr").filter({ hasText: "a.txt" }).getByRole("checkbox");
+    const place = async () => ({
+      rowTop: Math.round((await firstRowCheckbox.boundingBox())!.y),
+      barHeight: Math.round((await bulkActions.boundingBox())!.height),
+    });
+    const before = await place();
+
+    await firstRowCheckbox.check();
+    await expect(bulkActions.getByRole("button", { name: "一括削除 (1)" })).toBeVisible();
+    expect(await place()).toEqual(before);
+
+    // 全件の選択の案内が足されても同じ。選択を解除して案内に戻っても同じ。
+    await page.getByRole("checkbox", { name: "すべて選択" }).check();
+    await expect(bulkActions).toContainText("2 件選択中");
+    expect(await place()).toEqual(before);
+    await bulkActions.getByRole("button", { name: "選択解除" }).click();
+    await expect(bulkActions).toContainText("行を選ぶと、まとめて取込・削除できます。");
+    expect(await place()).toEqual(before);
+  });
+}
+
 // #2674: 一括投入はサーバーの一括の受付 API を 1 回呼び、受付済み・処理中・スキップ・受付不可の件数と理由を出す。
 test("一括投入は件数と理由を出し、受付不可の文書だけを選択に残す", async ({ page }) => {
   const documents = [

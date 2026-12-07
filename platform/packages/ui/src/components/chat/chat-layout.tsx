@@ -32,6 +32,11 @@ export interface ChatLayoutNewConversation {
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  /**
+   * 「新しい会話」の操作の結果（会話を作れなかったときの `ApiErrorBanner` など）。起点の直下（上端の行の下）に出す
+   * （messaging.md §10.1。#6207）。省略・null なら何も描かない。
+   */
+  result?: ReactNode;
 }
 
 export interface ChatLayoutLatest {
@@ -232,6 +237,10 @@ export function ChatLayout({
             {newConversation.label}
           </Button>
         </div>
+        {/* 「新しい会話」の結果は、起点の行の直下に全幅で出す（messaging.md §10.1。#6207）。 */}
+        {newConversation.result ? (
+          <div className="shrink-0 border-b border-border px-3 py-2">{newConversation.result}</div>
+        ) : null}
 
         {/* 会話の欄。新しいメッセージを role="log" で知らせる（messaging.md §11.4）。 */}
         <div className="relative flex min-h-0 flex-1 flex-col">

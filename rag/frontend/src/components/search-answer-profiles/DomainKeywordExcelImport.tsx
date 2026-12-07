@@ -72,7 +72,7 @@ export function DomainKeywordExcelImport({
   };
 
   return (
-    <section className="min-w-0 space-y-3 rounded-md border border-border p-3">
+    <section className="min-w-0 space-y-3 border-t border-border pt-4">
       <h4 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
         <FileSpreadsheet size={16} aria-hidden />
         {t("searchAnswerProfiles.faq.importTitle")}

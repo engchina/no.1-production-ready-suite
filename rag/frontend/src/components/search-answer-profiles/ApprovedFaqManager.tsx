@@ -275,8 +275,8 @@ export function ApprovedFaqManager({
         testId="approved-faq-delete-error"
       />
 
-      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
-        <section className="min-w-0 space-y-3 rounded-md border border-border p-3">
+      <div className="grid min-w-0 grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
+        <section className="min-w-0 space-y-3">
           <h4 className="text-sm font-semibold text-fg">
             {t("searchAnswerProfiles.faq.addTitle")}
           </h4>
@@ -355,7 +355,7 @@ export function ApprovedFaqManager({
           />
         </section>
 
-        <section className="min-w-0 space-y-3 rounded-md border border-border p-3">
+        <section className="min-w-0 space-y-3">
           <h4 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
             <FileSpreadsheet size={16} aria-hidden />
             {t("searchAnswerProfiles.faq.importTitle")}

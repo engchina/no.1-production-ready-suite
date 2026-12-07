@@ -571,7 +571,7 @@ function SupportGuideForm({
 
   return (
     <section
-      className="min-w-0 space-y-5 rounded-md border border-border p-3 sm:p-4"
+      className="min-w-0 space-y-5 border-t border-border pt-4"
       aria-labelledby="support-guide-editor-title"
       data-testid="support-guide-editor"
     >
@@ -1787,7 +1787,7 @@ function SupportGuideHistory({
       {tableResult ? <div data-testid="support-guide-history-result">{tableResult}</div> : null}
       {viewRevision != null ? (
         <section
-          className="min-w-0 space-y-3 rounded-md border border-border p-3"
+          className="min-w-0 space-y-3"
           aria-labelledby="support-guide-revision-view"
           data-testid="support-guide-revision-view"
         >

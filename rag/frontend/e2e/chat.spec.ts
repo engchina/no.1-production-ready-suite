@@ -1178,21 +1178,26 @@ test("会話名変更の失敗を入力欄直下へ表示する", async ({ page 
   await expect(input).toBeFocused();
 });
 
-test("会話を作れなかったら、入力欄の下に共有の ApiErrorBanner で今の文と詳細を出す（#6183）", { tag: "@responsive" }, async ({ page }) => {
+test("会話を作れなかったら、「新しい会話」の行の直下に共有の ApiErrorBanner で会話の作成の文と詳細を出す（#6183・#6207）", { tag: "@responsive" }, async ({ page }) => {
   await mockChat(page, "ready", [], { createFails: true });
   await page.goto("/chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
 
-  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
-  const failure = page.getByTestId("chat-action-error");
-  // 要約は今の文のまま。danger の Banner（role="alert"）で、HTTP ステータスなどは「詳細」に出す。
-  await expect(failure.getByRole("alert")).toContainText("メッセージの送信に失敗しました。");
+  const newConversation = page.getByRole("button", { name: "新しい会話", exact: true });
+  await newConversation.click();
+  const failure = page.getByTestId("chat-create-error");
+  // 要約は失敗した操作（会話の作成）の文。danger の Banner（role="alert"）で、HTTP ステータスなどは「詳細」に出す。
+  await expect(failure.getByRole("alert")).toContainText("新しい会話を作成できませんでした。");
+  await expect(page.getByText("メッセージの送信に失敗しました。")).toHaveCount(0);
   await expect(failure.locator("details summary")).toHaveText("詳細");
   await expect(failure.locator("details")).toContainText("500");
-  // 入力欄（送信のボタン）の下に出す（3 製品で同じ ChatComposer の footer）。
-  const sendBox = await page.getByTestId("chat-run-stop").boundingBox();
+  // 起点（「新しい会話」の行）の直下・会話の欄の上に出す（messaging.md §10.1）。入力欄の下には出さない。
+  const originBox = await newConversation.boundingBox();
+  const logBox = await page.getByTestId("chat-messages").boundingBox();
   const failureBox = await failure.boundingBox();
-  expect(sendBox && failureBox && failureBox.y >= sendBox.y + sendBox.height).toBeTruthy();
+  expect(originBox && logBox && failureBox).toBeTruthy();
+  expect(failureBox!.y).toBeGreaterThanOrEqual(originBox!.y + originBox!.height);
+  expect(failureBox!.y + failureBox!.height).toBeLessThanOrEqual(logBox!.y);
   await expectNoPageOverflow(page);
 });
 

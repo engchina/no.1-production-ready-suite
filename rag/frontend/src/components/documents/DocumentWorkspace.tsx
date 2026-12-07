@@ -2674,7 +2674,7 @@ function IngestionSegmentsPanel({
         </div>
       ) : null}
       {allSucceeded ? (
-        <p className="rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg-muted">
+        <p className="text-xs text-fg-muted">
           {t("flow.segments.allSucceeded", { count: segments.length })}
         </p>
       ) : (
@@ -2912,7 +2912,7 @@ function ChunkPreviewControls({
   return (
     <section
       aria-label={t("flow.chunkPreview.title")}
-      className="space-y-3 rounded-md border border-border bg-surface p-3"
+      className="space-y-3"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
