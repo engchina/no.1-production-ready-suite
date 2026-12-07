@@ -115,7 +115,11 @@ export function ErrorState({
   );
 }
 
-/** 空状態。任意で操作（作成導線など）を添える。 */
+/**
+ * 空状態。任意で操作（作成導線など）を添える。
+ * 白い面（`bg-surface` の箱）の外では自分で白い箱になり、中では枠も面も持たない（`styles/structure/empty-state.css`。
+ * #6251）。置く側は `Card` で包まなくてよい。
+ */
 export function EmptyState({
   title,
   hint,
@@ -126,7 +130,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-1 py-10 text-center">
+    <div data-empty-state="" className="pr-empty-state flex flex-col items-center gap-1 text-center">
       <Inbox size={24} className="text-fg-muted" aria-hidden />
       <p className="mt-1 text-sm leading-relaxed text-fg">
         <MessageText text={title} />

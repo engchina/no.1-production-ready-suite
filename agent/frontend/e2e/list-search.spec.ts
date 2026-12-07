@@ -9,6 +9,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, MOCK_NOW, test, type MockApi } from "./fixtures/mock-api";
+import { findEmptyStatesOffSurface } from "../../../platform/packages/ui/e2e/layout-checks";
 import { chooseSelectFieldOption, withListFilters } from "./fixtures/select-field";
 
 const VIEWPORTS = [
@@ -169,6 +170,9 @@ for (const viewport of VIEWPORTS) {
       // 0 件は「検索に一致する業務 Agent がありません」と「検索語をクリア」。
       await page.locator("#agent-search").fill("存在しない名前");
       await expect(page.getByText("検索に一致する業務 Agent がありません")).toBeVisible();
+      // 表の外は灰色の地なので、空の表示は自分で白い箱になる（#6251）。
+      await expect(page.locator("[data-empty-state]")).toHaveCSS("border-top-width", "1px");
+      expect(await findEmptyStatesOffSurface(page)).toEqual([]);
       await expectNoHorizontalOverflow(page);
       await page.screenshot({ path: testInfo.outputPath(`agents-no-match-${viewport.name}.png`), fullPage: true });
       await page.getByRole("button", { name: "検索語をクリア" }).last().click();
@@ -207,6 +211,9 @@ for (const viewport of VIEWPORTS) {
       await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
       await page.locator("#run-search").fill("該当なし");
       await expect(page.getByText("条件に一致する実行がありません")).toBeVisible();
+      // 白い箱（`Card`）の中の空の表示は、枠も面も持たない（箱を二重にしない。#6251）。
+      await expect(page.locator("[data-empty-state]")).toHaveCSS("border-top-width", "0px");
+      expect(await findEmptyStatesOffSurface(page)).toEqual([]);
       await page.getByRole("button", { name: "絞り込みをクリア" }).click();
       await expect(table.getByTestId("run-row-run-done")).toBeVisible();
       await withListFilters(toolbar, async (scope) => {

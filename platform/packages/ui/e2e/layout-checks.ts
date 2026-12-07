@@ -19,6 +19,7 @@
  *   フォームの確定の行（`FormActionBar`。#2715）
  * - `findSizeContainersInFieldsetBox`: 中に container query の入れ物（`FormGrid` など）があり、直下が常設の入れ物 1 つに
  *   なっていない `<fieldset>`（#6065・#6083）
+ * - `findEmptyStatesOffSurface`: 白い面の上に無い・箱が二重の空の表示（`EmptyState`。#6251）
  *
  * 製品の spec は相対パスで import し（RAG・Agent `../../platform/packages/ui/e2e/layout-checks`、NL2SQL
  * `../../../../platform/packages/ui/e2e/layout-checks`）、結果を製品の `expect` で確かめる:
@@ -1043,6 +1044,66 @@ export async function findSizeContainersInFieldsetBox(page: EvaluatePage): Promi
           fieldset.getAttribute("aria-labelledby") ??
           (fieldset.id || classHead(fieldset)),
         container: container.hasAttribute("data-form-grid") ? "FormGrid" : classHead(container),
+      });
+    }
+    return results;
+  }, undefined);
+}
+
+/** 白い面の上に無い・箱が二重の空の表示（`findEmptyStatesOffSurface`）。 */
+export interface EmptyStateOffSurface {
+  /** 空の表示の文（先頭 40 文字）。 */
+  text: string;
+  /** `canvas`: 灰色の地の上にそのまま出ている。`double`: 白い面の中で、さらに自分の箱を持っている。 */
+  problem: "canvas" | "double";
+  /** 後ろの面を塗っている要素（`data-testid` か、タグと先頭のクラス）。無ければ空。 */
+  behind: string;
+}
+
+/**
+ * 見えている空の表示（共有の `EmptyState`。`[data-empty-state]`）のうち、白い面の上に無いもの・箱が二重のものを返す
+ * （#6251）。`EmptyState` は白い面の外では自分で白い箱になり、中では枠も面も持たない
+ * （`src/styles/structure/empty-state.css`）。中か外かは面を塗る utility（`bg-surface` など）で決まるので、utility 以外で
+ * 面を塗った入れ物の中（箱が二重）と、白い面の中の utility 以外で塗った灰色の区画（地の上）をここで見つける。
+ * 直し方: 入れ物の面を `bg-surface`（灰色の区画は `bg-canvas` / `bg-surface-sunken`）の utility で塗る。
+ *
+ * 地と面の色が同じ場所は見ない（色で区別できない）: 強制カラー（`forced-colors`。`tokens/a11y.css` が地と面を同じ色に
+ * する）と、token を差し替える区画（`[data-surface="inverted"]` など）の中。`bg-surface-sunken` の区画を地として
+ * 扱えるのは、`--color-surface-sunken` が `--color-canvas` と同じ色だから（`tokens/colors.css`）。
+ */
+export async function findEmptyStatesOffSurface(page: EvaluatePage): Promise<EmptyStateOffSurface[]> {
+  return page.evaluate(() => {
+    if (matchMedia("(forced-colors: active)").matches) return [];
+    // 透明の computed 値は `rgba(0, 0, 0, 0)` とは限らない（`rgba(255, 255, 255, 0)`・`color(srgb … / 0)`）。
+    const painted = (el: Element) => {
+      const color = getComputedStyle(el).backgroundColor;
+      return color !== "transparent" && !/(,|\/)\s*0\)$/.test(color);
+    };
+    // その場所の token の色（面ごとに token を差し替える区画があるので、空の表示の中で解決する）。
+    const tokenColor = (el: Element, token: string) => {
+      const probe = document.createElement("div");
+      probe.style.backgroundColor = `var(${token})`;
+      el.appendChild(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    };
+    const label = (el: Element | null) =>
+      el ? (el.getAttribute("data-testid") ?? `${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").split(/\s+/)[0]}`) : "";
+    const results: { text: string; problem: "canvas" | "double"; behind: string }[] = [];
+    for (const el of Array.from(document.querySelectorAll("[data-empty-state]"))) {
+      if (!(el as HTMLElement).checkVisibility()) continue;
+      const canvas = tokenColor(el, "--color-canvas");
+      if (canvas === tokenColor(el, "--color-surface")) continue;
+      let behind = el.parentElement;
+      while (behind && !painted(behind)) behind = behind.parentElement;
+      const onCanvas = !behind || getComputedStyle(behind).backgroundColor === canvas;
+      const boxed = painted(el);
+      if (boxed === onCanvas) continue;
+      results.push({
+        text: (el.textContent ?? "").trim().slice(0, 40),
+        problem: boxed ? "double" : "canvas",
+        behind: label(behind),
       });
     }
     return results;

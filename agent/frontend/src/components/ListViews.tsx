@@ -120,6 +120,7 @@ export function PagedDataTable<T>({
 }: PagedDataTableProps<T>) {
   // 0 件の空の状態（EmptyState など）は表の外に出す。表の中に置くと、横スクロールする幅の広い表の中央に寄り、
   // 375px で文言と「検索語をクリア」が切れる（RAG / NL2SQL も 0 件は表の代わりに空の状態を出す。#808）。
+  // 表の外が灰色の地なら、`EmptyState` は自分で白い箱になる（`Card` の中なら枠を持たない。#6251）。
   if (props.rows.length === 0 && props.empty !== undefined && typeof props.empty !== "string") {
     return <>{props.empty}</>;
   }

@@ -39,6 +39,7 @@
 @import "./structure/tabs.css";
 @import "./structure/icon-line.css";
 @import "./structure/form-grid.css";
+@import "./structure/empty-state.css";
 
 /* 外部ライブラリの配色を意味トークンに結び付ける（React Flow の Controls・帰属表示など）。 */
 @import "./integrations/react-flow.css";

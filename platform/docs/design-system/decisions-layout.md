@@ -59,6 +59,7 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 - **本文の区画は白い箱（`Card`）で、灰色の地の上に載せる**（#6241）。`Card` は置かれた場所に関わらず同じ箱（枠・角丸 lg・`bg-surface`。影は持たない）で、`variant` は持たない。地（`--color-canvas`）は面より 1 段沈めた灰色なので、箱の範囲がそのまままとまりになる。
   - 地の上に直接置くのは、箱に掛かる短い行（`Section` の見出しと説明・`ListToolbar`・`Banner`）。入力欄を並べたフォームと本文は箱に入れる。
   - 箱の中に箱を重ねない。箱の中のまとまりは見出しと間隔・1 本の線で示す（下の「灰色の地（`bg-surface-sunken`）の使い分け」）。
+  - **空の表示（`EmptyState`。0 件・検索に一致なし・未選択・見つからない）は、どの画面でも白い面の上に出す**（#6251）。置く側は `Card` で包まなくてよい（包んでも同じ見た目になる）: `EmptyState` は白い面の外（地の上・`bg-canvas` / `bg-surface-sunken` の区画）では自分で `Card` と同じ形の白い箱になり、白い面（`bg-surface` / `bg-surface-raised` / `bg-surface-overlay` の utility で塗った入れ物。`Card`・表・ダイアログ・一覧の列）の中では枠も面も持たない（`styles/structure/empty-state.css`）。入れ物の面は utility で塗る（style 属性・手書きの CSS で塗ると、中の空の表示の箱が二重になる）。3 製品の e2e はテストの終わりに自動で確かめる（`findEmptyStatesOffSurface`）。
   - 製品で `Card` に枠・地・角丸のクラスを足して形を変えない。NL2SQL の画面の外側の箱（管理のパネルの入れ物・SQL 生成の作業領域など）は `Card` と同じ形のクラスを持つ（[nl2sql の画面の型](../../../nl2sql/docs/frontend-page-archetypes-spec.md)）。
 
 ### 灰色の地（`bg-surface-sunken`）の使い分け（#6182・#6199）
