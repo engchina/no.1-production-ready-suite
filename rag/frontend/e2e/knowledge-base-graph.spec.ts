@@ -1060,3 +1060,41 @@ test("Wiki 検索に戻ると入力（質問・プロファイル・ナレッジ
   expect(searches()).toBeGreaterThan(before);
   await expectNoPageOverflow(page);
 });
+
+test("題名がファイル名のままの原文単位でも、詳細の見出し・出典・関係に同じ名前を 2 回出さない (#6244)", { tag: "@responsive" }, async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  await data(page);
+  // 題名の付け直しの前に保存された形（題名 = ファイル名・章節なし・位置の情報なし）。
+  const name = unit(0).document_name;
+  const stale = { ...unit(0), label: name, path: [] };
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search(?:\?.*)?$/, (r) => r.fulfill({ json: ok({ items: [stale], total: 1, offset: 0 }) }));
+  await page.route(/\/units\/[0-9a-f]{64}(?:\?.*)?$/, (r) =>
+    r.fulfill({
+      json: ok({
+        ...stale,
+        parent_id: null,
+        source: { unit_id: stale.id, source_hash: hash(10000) },
+        chunks: [{ document_id: stale.document_id, chunk_id: "c-0", file_name: name, text: "照合済みの合成原文 1。", score: 1, metadata: {} }],
+        context: "公開済みの合成の案内。",
+        possible_questions: [],
+        unresolved: [],
+      }),
+    }),
+  );
+  await page.route(/\/units\/[^/]+\/relations(?:\?.*)?$/, (r) =>
+    r.fulfill({
+      json: ok({ items: [{ unit: { ...unit(1), label: name }, direction: "outgoing", scope: "same_document", relation: "exception" }], total: 1, offset: 0, counts: { exception: 1 }, preview: [], has_more: false }),
+    }),
+  );
+  await begin(page);
+  await results(page).getByRole("button", { name: new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first().click();
+  const panel = detail(page, phone);
+  await expect(panel.getByRole("heading", { name, exact: true })).toBeVisible();
+  // 見出しと出典の行で 1 回ずつ（見出しの下の行と、出典の行の 2 つ目には出さない）。
+  await expect(panel.getByText("照合済みの合成原文 1。")).toBeVisible();
+  await expect(panel.getByText(name)).toHaveCount(2);
+  await panel.getByRole("tab", { name: "関係" }).click();
+  await expect(panel.getByRole("button", { name, exact: true })).toBeVisible();
+  // 関係の行はボタンの 1 回だけ（下の文書名の行は出さない）。見出しと合わせて 2 回。
+  await expect(panel.getByText(name)).toHaveCount(2);
+});

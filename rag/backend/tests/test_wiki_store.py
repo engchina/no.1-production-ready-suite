@@ -1,5 +1,7 @@
 """SQL の範囲と、永続化前の原文照合を接続せずに確認する。"""
 
+import json
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
@@ -267,3 +269,62 @@ async def test_unit_title_never_falls_back_to_file_name(
     source = await WikiStore(cast(Any, _OriginalStore(rows))).source_units("document-a")
     assert source is not None
     assert source.units[0].title == expected
+
+
+def test_backfill_retitles_saved_pages_without_touching_guidance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """前に構築した案内の題名を今の決め方で付け直す。案内の文は変えず、流し直しても同じ（#6244）。"""
+
+    def page(title: str, path: list[str], text: str) -> dict[str, Any]:
+        return {
+            "unit": {"unit_id": title, "title": title, "section_path": path, "text": text},
+            "navigation": {"context": "合成の案内"},
+        }
+
+    stale = page("synthetic.json", [], "あ" * 40)
+    rows = [
+        # 章節が無く、題名がファイル名のまま → 原文の冒頭。
+        {"page_id": "p1", "page_json": json.dumps(stale), "metadata_json": {}},
+        # 引用の位置がある → その位置。
+        {
+            "page_id": "p2",
+            "page_json": json.dumps(stale),
+            "metadata_json": {"xml_tree_citation_label": "第1条"},
+        },
+        # 章節の見出しが題名 → 変えない。
+        {
+            "page_id": "p3",
+            "page_json": json.dumps(page("第一章", ["第一章"], "本文")),
+            "metadata_json": {},
+        },
+    ]
+    for row in rows:
+        title = json.loads(row["page_json"])["unit"]["title"]
+        row["search_text"] = f"{title}\n\n合成の案内\n本文"
+    updates: list[dict[str, Any]] = []
+
+    def fetch_all(_: Any, sql: str, binds: dict[str, Any]) -> list[dict[str, Any]]:
+        return rows if "doc" in binds else [{"document_id": "document-a"}]
+
+    def execute(_: Any, sql: str, binds: dict[str, Any], **__: Any) -> None:
+        updates.append(binds)
+        row = next(row for row in rows if row["page_id"] == binds["id"])
+        row["page_json"], row["search_text"] = binds["page"], binds["text"]
+
+    monkeypatch.setattr(module, "_fetch_all", fetch_all)
+    monkeypatch.setattr(module, "_execute", execute)
+    monkeypatch.setattr(module, "_json_input_sizes", lambda *names: {})
+    connection = SimpleNamespace(commit=lambda: None)
+
+    module.backfill_unit_titles(connection)
+
+    excerpt = "あ" * 30 + "…"
+    assert [(u["id"], json.loads(u["page"])["unit"]["title"]) for u in updates] == [
+        ("p1", excerpt),
+        ("p2", "第1条"),
+    ]
+    assert updates[0]["text"] == f"{excerpt}\n\n合成の案内\n本文"
+    assert json.loads(updates[0]["page"])["navigation"] == stale["navigation"]
+    module.backfill_unit_titles(connection)
+    assert len(updates) == 2

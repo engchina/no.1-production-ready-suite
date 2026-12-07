@@ -18,6 +18,7 @@ from app.clients.oracle import (
     OracleClient,
     _execute,
     _execute_count,
+    _fetch_all,
     _fetch_one,
     _filter_id_values,
     _int_value,
@@ -158,6 +159,58 @@ def _unit_title(heading: list[str], metadata: Mapping[str, Any], text: str) -> s
         return label
     head = " ".join(text.split())
     return head if len(head) <= _TITLE_EXCERPT_CHARS else f"{head[:_TITLE_EXCERPT_CHARS]}…"
+
+
+def backfill_unit_titles(connection: Any) -> None:
+    """保存済みの案内の題名を、今の決め方（``_unit_title``）で付け直す（#6244）。
+
+    題名は構築の時に ``page_json`` へ保存され、読取はその値を返す。決め方を変えても（#6127）、
+    前に構築した案内は古い題名（ファイル名）のまま残る。LLM が作った案内の文と保存版の指紋は
+    変えない。検索の文（``search_text``）の 1 行目も同じ題名なので一緒に直す。埋め込みは
+    作り直さない（次の構築で入れ替わる）。文書ごとに確定し、流し直しても同じ結果になる。
+    """
+    documents = _fetch_all(
+        connection, "SELECT DISTINCT document_id FROM rag_wiki_pages ORDER BY document_id", {}
+    )
+    for document in documents:
+        rows = _fetch_all(
+            connection,
+            """SELECT p.page_id,p.page_json,p.search_text,c.metadata_json
+            FROM rag_wiki_pages p JOIN rag_chunks c ON c.chunk_id=p.source_chunk_id
+            WHERE p.document_id=:doc
+              -- 章節の見出しが題名の行は、今の決め方でも同じ題名なので読まない。
+              AND LNNVL(JSON_VALUE(p.page_json,'$.unit.section_path[last]')
+                =JSON_VALUE(p.page_json,'$.unit.title'))""",
+            {"doc": document["document_id"]},
+        )
+        for row in rows:
+            page = _json_loads(row["page_json"])
+            unit = page.get("unit")
+            if not isinstance(unit, Mapping):
+                continue
+            old, path = str(unit.get("title") or ""), unit.get("section_path")
+            title = _unit_title(
+                [str(value) for value in path] if isinstance(path, list) else [],
+                _json_loads(row.get("metadata_json")),
+                str(unit.get("text") or ""),
+            )
+            if not title or title == old:
+                continue
+            text = str(row.get("search_text") or "")
+            _execute(
+                connection,
+                "UPDATE rag_wiki_pages SET page_json=:page,search_text=:text WHERE page_id=:id",
+                {
+                    "id": row["page_id"],
+                    "page": _json_bind({**page, "unit": {**unit, "title": title}}),
+                    # 検索の文の 1 行目は題名（``WikiPage.search_text``）。
+                    "text": title + text[len(old) :]
+                    if old and text.startswith(f"{old}\n")
+                    else text,
+                },
+                input_sizes=_json_input_sizes("page", "text"),
+            )
+        connection.commit()
 
 
 def _document_identity(row: dict[str, Any]) -> dict[str, str]:
