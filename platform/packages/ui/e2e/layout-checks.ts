@@ -1066,24 +1066,35 @@ export interface EmptyStateOffSurface {
  * （`src/styles/structure/empty-state.css`）。中か外かは面を塗る utility（`bg-surface` など）で決まるので、utility 以外で
  * 面を塗った入れ物の中（箱が二重）と、白い面の中の utility 以外で塗った灰色の区画（地の上）をここで見つける。
  * 直し方: 入れ物の面を `bg-surface`（灰色の区画は `bg-canvas` / `bg-surface-sunken`）の utility で塗る。
+ *
+ * 地と面の色が同じ場所は見ない（色で区別できない）: 強制カラー（`forced-colors`。`tokens/a11y.css` が地と面を同じ色に
+ * する）と、token を差し替える区画（`[data-surface="inverted"]` など）の中。`bg-surface-sunken` の区画を地として
+ * 扱えるのは、`--color-surface-sunken` が `--color-canvas` と同じ色だから（`tokens/colors.css`）。
  */
 export async function findEmptyStatesOffSurface(page: EvaluatePage): Promise<EmptyStateOffSurface[]> {
   return page.evaluate(() => {
+    if (matchMedia("(forced-colors: active)").matches) return [];
+    // 透明の computed 値は `rgba(0, 0, 0, 0)` とは限らない（`rgba(255, 255, 255, 0)`・`color(srgb … / 0)`）。
     const painted = (el: Element) => {
       const color = getComputedStyle(el).backgroundColor;
-      return color !== "rgba(0, 0, 0, 0)" && color !== "transparent" && !/\/ 0\)$/.test(color);
+      return color !== "transparent" && !/(,|\/)\s*0\)$/.test(color);
+    };
+    // その場所の token の色（面ごとに token を差し替える区画があるので、空の表示の中で解決する）。
+    const tokenColor = (el: Element, token: string) => {
+      const probe = document.createElement("div");
+      probe.style.backgroundColor = `var(${token})`;
+      el.appendChild(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
     };
     const label = (el: Element | null) =>
       el ? (el.getAttribute("data-testid") ?? `${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").split(/\s+/)[0]}`) : "";
     const results: { text: string; problem: "canvas" | "double"; behind: string }[] = [];
     for (const el of Array.from(document.querySelectorAll("[data-empty-state]"))) {
       if (!(el as HTMLElement).checkVisibility()) continue;
-      // その場所の地の色（面ごとに token を差し替える区画があるので、空の表示の中で解決する）。
-      const probe = document.createElement("div");
-      probe.style.backgroundColor = "var(--color-canvas)";
-      el.appendChild(probe);
-      const canvas = getComputedStyle(probe).backgroundColor;
-      probe.remove();
+      const canvas = tokenColor(el, "--color-canvas");
+      if (canvas === tokenColor(el, "--color-surface")) continue;
       let behind = el.parentElement;
       while (behind && !painted(behind)) behind = behind.parentElement;
       const onCanvas = !behind || getComputedStyle(behind).backgroundColor === canvas;
