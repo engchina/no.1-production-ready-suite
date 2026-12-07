@@ -2,7 +2,7 @@ import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
 
 import type { DocumentProcessingConfig, DocumentRecipeStep, DocumentRecipeView } from "../src/lib/api";
-import { expectNoPageOverflow, mockAuthUser, mockDatabaseReady, mockLocalAuth, openRecipeActionMenu } from "./_helpers";
+import { expectBelowOrigin, expectNoPageOverflow, mockAuthUser, mockDatabaseReady, mockLocalAuth, openRecipeActionMenu } from "./_helpers";
 
 const documentDetail = {
   id: "doc-1",
@@ -923,9 +923,13 @@ for (const viewport of [
       const panel = page.getByRole("region", { name: "処理レシピ", exact: true });
       await (await openRecipeActionMenu(page)).getByRole("menuitem", { name: "ファイル準備から再処理" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "再処理する" }).click();
-      // 押した結果は状態の操作の場所（処理レシピの直下）に出す。
-      const result = page.getByTestId("document-action-result");
-      await expect(result.getByText(conflict)).toBeVisible();
+      // 投入の失敗は、起点（レシピのカードの「その他の操作」）と同じカードの中に、失敗した操作の文で出す。
+      // 同じメニューの「処理」「削除」の失敗と同じ場所で、カードの外の状態の操作の場所には出さない（#6212）。
+      const result = panel.getByTestId("document-recipe-reprocess-result");
+      await expect(result.getByRole("alert")).toHaveText(`ファイル準備を開始できませんでした。 ${conflict}`);
+      await expectBelowOrigin(result, panel.getByTestId("document-recipe-actions"));
+      await expect(page.getByTestId("document-action-result")).toHaveCount(0);
+      await expect(page.getByText(conflict)).toHaveCount(1);
       expect(state.ingestionPosts()).toBe(1);
 
       // 原因の設定を直して保存したら、前の失敗の文は出し続けない(#2639)。
@@ -1552,4 +1556,22 @@ test("画像の用途はレシピで上書きし全体の既定へ戻せる", {t
   await row.getByText("グローバルを継承", {exact: true}).click();
   await panel.getByRole("button", {name: "構築設定を保存", exact: true}).click();
   await expect.poll(() => state.saved()?.vision_image_purpose).toBeNull();
+});
+
+test("処理レシピの追加の失敗は、ダイアログの中に追加の文と理由で出す（#6212）", async ({ page }) => {
+  await mockWorkspace(page);
+  await page.route("**/api/documents/doc-1/recipes", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 409, json: { data: null, error_messages: ["合成の追加の失敗の理由。"], warning_messages: [] } })
+      : route.fallback(),
+  );
+  await page.goto("/documents/doc-1");
+  await page.getByRole("button", { name: "レシピを追加", exact: true }).click();
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog.getByRole("heading", { name: "処理レシピを追加" })).toBeVisible();
+  const create = dialog.getByRole("button", { name: "追加する", exact: true });
+  await create.click();
+  // 別の操作の文（「文書処理に失敗しました。」）にしない。
+  await expect(dialog.getByRole("alert")).toHaveText("処理レシピを追加できませんでした。 合成の追加の失敗の理由。");
+  await expect(page.getByText("文書処理に失敗しました。")).toHaveCount(0);
 });

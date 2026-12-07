@@ -1059,3 +1059,25 @@ for (const theme of ["light", "dark"] as const) {
     await panel.screenshot({ path: testInfo.outputPath(`unreadable-bulk-queued-${theme}.png`) });
   });
 }
+
+test("一括再処理の対象を確認できなかったら、その操作の文と開いた詳細・再試行を出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  const documents = Array.from({ length: 2 }, (_, index) => ({ ...documentSummary(`batch-doc-${index}`, `sample-${index}.txt`, "INDEXED"), category_name: null, language_pack: { current_release_id: "release-current", current_version: 3, superseded: false, status: "not_built", recipes: [] } }));
+  await mockFileListApi(page, documents);
+  let calls = 0;
+  await page.route("**/api/documents/language-pack/reprocessing-targets", async route => {
+    calls += 1;
+    await route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の確認の失敗の理由。"], warning_messages: [] } });
+  });
+  await page.goto("/file-list?language_pack_status=different&current_release_id=release-current");
+  await page.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
+  await page.getByRole("button", { name: "一括再処理", exact: true }).click();
+  const panel = page.getByTestId("language-pack-bulk-reprocess");
+  const failure = panel.getByTestId("language-pack-bulk-prepare-error");
+  await expect(failure.getByRole("alert")).toContainText("再処理できるレシピを確認できませんでした。");
+  await expect(failure).toContainText("合成の確認の失敗の理由。");
+  await expect(failure.locator("details")).toHaveAttribute("open", "");
+  await expect(page.getByText("言語資源を保存できませんでした。")).toHaveCount(0);
+  await failure.getByRole("button", { name: "再試行", exact: true }).click();
+  await expect.poll(() => calls).toBe(2);
+  await expectNoPageOverflow(page);
+});

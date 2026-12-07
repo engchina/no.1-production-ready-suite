@@ -6,6 +6,7 @@ import { History, Send } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { LanguagePackFieldsPanel, useLanguagePackPanelState } from "@/components/settings/LanguagePackFieldsPanel";
 import { api, type LanguagePackData, type LanguagePackRelease, type LanguagePackReleaseState, type LanguagePackReleaseComparison, type IngestionJobPhase } from "@/lib/api";
@@ -55,22 +56,26 @@ export function LanguagePackHistoryCard({ dirty, metadata, state }: { dirty: boo
   const reviewed = reviewedRevision === revisionKey;
   const history = useQuery({ queryKey: ["language-pack-releases", offset, size], queryFn: () => api.getLanguagePackReleases(offset, size), retry: false });
   const comparison = useQuery({ queryKey: ["language-pack-comparison", state.current.id, selected?.id], queryFn: () => api.compareLanguagePackReleases(state.current.id, selected!.id), enabled: Boolean(selected && selected.id !== state.current.id), retry: false });
-  const mutation = useMutation({
-    mutationFn: (release: LanguagePackRelease | null) => {
-      const body = { expected_revision: state.draft_revision, expected_current_id: state.current.id, change_note: note };
-      return release ? api.restoreLanguagePackRelease(release.id, body) : api.publishLanguagePack(body);
-    },
-    onSuccess: (data) => {
-      qc.setQueryData(["language-pack-draft"], data);
-      void qc.invalidateQueries({ queryKey: ["language-pack-releases"] });
-      void qc.invalidateQueries({ queryKey: ["settings", "language-pack"] });
-      setParams((current) => { const next = new URLSearchParams(current); next.delete("release"); return next; }, { replace: true }); setReviewedRevision(null); setNote("");
-    },
-  });
+  // 草稿の公開（1 枚目のカード）と過去版の再公開（2 枚目のカード）は起点が違うので、mutation を分けて結果を
+  // それぞれの起点の直下に出す（messaging.md §10.1。#6212）。
+  const casBody = () => ({ expected_revision: state.draft_revision, expected_current_id: state.current.id, change_note: note });
+  const onPublished = (data: LanguagePackReleaseState) => {
+    qc.setQueryData(["language-pack-draft"], data);
+    void qc.invalidateQueries({ queryKey: ["language-pack-releases"] });
+    void qc.invalidateQueries({ queryKey: ["settings", "language-pack"] });
+    setParams((current) => { const next = new URLSearchParams(current); next.delete("release"); return next; }, { replace: true }); setReviewedRevision(null); setNote("");
+  };
+  const publishDraft = useMutation({ mutationFn: () => api.publishLanguagePack(casBody()), onSuccess: onPublished });
+  const restore = useMutation({ mutationFn: (release: LanguagePackRelease) => api.restoreLanguagePackRelease(release.id, casBody()), onSuccess: onPublished });
+  const publishing = publishDraft.isPending || restore.isPending;
+  // 失敗の後の「再試行」は、最新の草稿・公開版を読み直して差分の確認からやり直す（競合の 409 の後に古い revision で送り直さない）。
+  const retryAfter = (reset: () => void) => () => { void qc.invalidateQueries({ queryKey: ["language-pack-draft"] }); reset(); setReviewedRevision(null); };
   const draftComparison = useQuery({ queryKey: ["language-pack-draft-comparison", state.draft_revision, state.current.id], queryFn: () => api.compareLanguagePackDraft(state.draft_revision, state.current.id), enabled: reviewed, retry: false });
   async function publish(release: LanguagePackRelease | null) {
     const ok = await confirm({ title: t(release ? "settings.language.release.restoreTitle" : "settings.language.release.publishTitle"), description: t("settings.language.release.publishConfirm", { version: release?.version ?? state.current.version }), confirmLabel: t(release ? "settings.language.release.restore" : "settings.language.release.publish"), tone: "warning" });
-    if (ok) mutation.mutate(release);
+    if (!ok) return;
+    // 押した操作の結果だけを残す（もう一方の前の結果は消す）。
+    if (release) { publishDraft.reset(); restore.mutate(release); } else { restore.reset(); publishDraft.mutate(); }
   }
   return <>
     <Card>
@@ -79,14 +84,14 @@ export function LanguagePackHistoryCard({ dirty, metadata, state }: { dirty: boo
         <p className="text-sm text-fg-muted">{t("settings.language.release.current", { version: state.current.version })} · {formatDateTime(state.current.published_at)}</p>
         {/* 変更説明は普通の欄なので、フォームの最大幅（60rem）で止める（#1891・#5851）。 */}
         <FormGrid columns={1}>
-          <TextareaField id="language-release-note" label={t("settings.language.release.note")} width="full" rows={2} maxLength={2000} value={note} onValueChange={setNote} disabled={mutation.isPending} />
+          <TextareaField id="language-release-note" label={t("settings.language.release.note")} width="full" rows={2} maxLength={2000} value={note} onValueChange={setNote} disabled={publishing} />
         </FormGrid>
-        <div><Button variant="secondary" disabled={dirty || mutation.isPending} onClick={() => setReviewedRevision(revisionKey)}>{t("settings.language.release.review")}</Button></div>
+        <div><Button variant="secondary" disabled={dirty || publishing} onClick={() => setReviewedRevision(revisionKey)}>{t("settings.language.release.review")}</Button></div>
         {reviewed ? draftComparison.isPending ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="language-draft-diff"><TableSkeleton columns={3} /></TimedLoadingState> : draftComparison.isError ? <ApiErrorState error={draftComparison.error} fallback={t("settings.language.history.loadError")} onRetry={() => { void qc.invalidateQueries({ queryKey: ["language-pack-draft"] }); setReviewedRevision(null); }} /> : <LanguagePackComparison comparison={draftComparison.data} /> : null}
-        <div><Button icon={Send} disabled={dirty || !reviewed || !draftComparison.isSuccess || draftComparison.isFetching || !(draftComparison.data.differences.length || draftComparison.data.ingest_changed)} loading={mutation.isPending && mutation.variables === null} onClick={() => void publish(null)}>{t("settings.language.release.publish")}</Button></div>
-        {mutation.isSuccess ? <FormStatus tone="success" message={t("settings.language.release.published", { version: mutation.data.current.version })} /> : null}
+        <div><Button icon={Send} disabled={dirty || !reviewed || !draftComparison.isSuccess || draftComparison.isFetching || !(draftComparison.data.differences.length || draftComparison.data.ingest_changed)} loading={publishDraft.isPending} onClick={() => void publish(null)}>{t("settings.language.release.publish")}</Button></div>
+        {publishDraft.isSuccess ? <FormStatus tone="success" message={t("settings.language.release.published", { version: publishDraft.data.current.version })} /> : null}
         {dirty ? <p className="text-sm text-fg-muted">{t("settings.language.release.saveFirst")}</p> : null}
-        {mutation.isError ? <ApiErrorState error={mutation.error} fallback={t("settings.language.saveError")} onRetry={() => { void qc.invalidateQueries({ queryKey: ["language-pack-draft"] }); mutation.reset(); setReviewedRevision(null); }} /> : null}
+        <OperationErrorBanner error={publishDraft.isError ? publishDraft.error : null} operation={t("settings.language.release.publishError")} onRetry={retryAfter(publishDraft.reset)} testId="language-release-publish-error" />
       </CardContent>
     </Card>
     <Card>
@@ -110,8 +115,12 @@ export function LanguagePackHistoryCard({ dirty, metadata, state }: { dirty: boo
           <TextareaField id="language-release-full-snapshot" label={t("settings.language.release.snapshot")} width="full" rows={6} readOnly value={JSON.stringify(selected.effective, null, 2)} />
           {comparison.isPending && selected.id !== state.current.id ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="language-release-diff"><TableSkeleton columns={3} /></TimedLoadingState> : null}
           {comparison.isError ? <ApiErrorState error={comparison.error} fallback={t("settings.language.history.loadError")} onRetry={() => void comparison.refetch()} /> : comparison.data ? <LanguagePackComparison comparison={comparison.data} /> : null}
-          {selected.id !== state.current.id ? <Button variant="secondary" disabled={dirty || mutation.isPending || !comparison.data || comparison.isError} onClick={() => void publish(selected)}>{t("settings.language.release.restore")}</Button> : null}
+          {selected.id !== state.current.id ? <Button variant="secondary" disabled={dirty || publishing || !comparison.data || comparison.isError} onClick={() => void publish(selected)}>{t("settings.language.release.restore")}</Button> : null}
+          {/* 再公開の失敗は、押した「この内容を再公開する」の直下に出す（1 枚目の公開のカードへ送らない。#6212）。 */}
+          <OperationErrorBanner error={restore.isError && restore.variables?.id === selected.id ? restore.error : null} operation={t("settings.language.release.restoreError")} onRetry={retryAfter(restore.reset)} testId="language-release-restore-error" />
         </section> : null}
+        {/* 再公開できたら選んだ版の表示を閉じるので、成功は同じ場所（履歴のカードの末尾）に出す。 */}
+        {restore.isSuccess ? <FormStatus tone="success" message={t("settings.language.release.published", { version: restore.data.current.version })} /> : null}
       </CardContent>
     </Card>
   </>;

@@ -47,6 +47,7 @@ import {
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { ErrorState } from "@/components/StateViews";
+import { operationErrorMessage } from "@/lib/operation-error";
 import {
   api,
   ApiError,
@@ -173,13 +174,66 @@ function failureOf(error: unknown, fallback: string): Failure {
     }
     return {
       kind: "error",
-      message: error.message,
+      // 要約は失敗した操作の文を先頭にし、API が返した理由を続ける（#6212）。
+      message: operationErrorMessage(error, fallback),
       details: error.messages.slice(1).concat(
         error.fieldErrors.map((field) => field.message).filter((text) => !error.messages.includes(text)),
       ),
     };
   }
   return { kind: "error", message: fallback, details: [] };
+}
+
+/**
+ * 失敗した操作の起点（#6212）。失敗は起点の直下に出す（messaging.md §10.1）: フォームの末尾の操作の行（保存・検証・
+ * 公開）、見出しの右の操作（アーカイブ・戻す）、公開の履歴の表の行メニュー・開いた版の「前の版に戻す」。
+ */
+type FailureOrigin = "form" | "archive" | "history-table" | "history-view";
+
+/** 保存・公開・ロールバック・アーカイブの失敗の表示（409 は読み込み直し、検証の失敗は問題の一覧）。 */
+function SupportGuideFailure({ failure, onReload }: { failure: Failure; onReload: () => void }) {
+  if (failure.kind === "conflict") {
+    return (
+      <Banner
+        severity="warning"
+        title={t("supportGuides.conflict.title")}
+        action={
+          <Button size="sm" variant="secondary" icon={RefreshCw} onClick={onReload}>
+            {t("supportGuides.conflict.reload")}
+          </Button>
+        }
+      >
+        {failure.message}
+      </Banner>
+    );
+  }
+  if (failure.kind === "refused") {
+    return (
+      <Banner severity="danger" title={failure.message}>
+        <ul className="list-disc space-y-1 pl-5" data-testid="support-guide-refused-issues">
+          {failure.details.map((detailText, index) => (
+            <li key={`${index}-${detailText}`} className="break-words">
+              {detailText}
+            </li>
+          ))}
+        </ul>
+      </Banner>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      <FormStatus tone="danger" message={failure.message} />
+      {failure.details.length > 0 ? (
+        <ul className="list-disc space-y-1 pl-5 text-sm text-fg">
+          {failure.details.map((detailText, index) => (
+            <li key={`${index}-${detailText}`} className="break-words">
+              {detailText}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
 }
 
 type CheckResult = { source: "saved" | "validated"; issues: SupportGuideIssue[] };
@@ -256,7 +310,10 @@ function SupportGuideForm({
   );
   const [baseline, setBaseline] = useState(() => guideFormSnapshot(form));
   const [clientIssues, setClientIssues] = useState<SupportGuideIssue[]>([]);
-  const [failure, setFailure] = useState<Failure | null>(null);
+  // 失敗は 1 つだけ持ち（次の操作を始めると消す）、起点ごとの場所に出す。
+  const [failure, setFailure] = useState<(Failure & { origin: FailureOrigin }) | null>(null);
+  const fail = (origin: FailureOrigin, error: unknown, fallback: string) =>
+    setFailure({ ...failureOf(error, fallback), origin });
   const [check, setCheck] = useState<CheckResult | null>(() =>
     detail && detail.issues.length > 0 ? { source: "saved", issues: detail.issues } : null,
   );
@@ -365,7 +422,7 @@ function SupportGuideForm({
           loadSaved(saved);
           toast.success(t("supportGuides.saved"));
         },
-        onError: (error) => setFailure(failureOf(error, t("supportGuides.saveError"))),
+        onError: (error) => fail("form", error, t("supportGuides.saveError")),
       },
     );
   };
@@ -375,7 +432,7 @@ function SupportGuideForm({
     resetMessages();
     validate.mutate(detail.guide_id, {
       onSuccess: (result) => setCheck({ source: "validated", issues: result.issues }),
-      onError: (error) => setFailure(failureOf(error, t("supportGuides.validateError"))),
+      onError: (error) => fail("form", error, t("supportGuides.validateError")),
     });
   };
 
@@ -397,12 +454,12 @@ function SupportGuideForm({
           setCheck(null);
           toast.success(t("supportGuides.published", { revision: published.published_revision ?? "" }));
         },
-        onError: (error) => setFailure(failureOf(error, t("supportGuides.publishError"))),
+        onError: (error) => fail("form", error, t("supportGuides.publishError")),
       },
     );
   };
 
-  const runRollback = async (revision: number) => {
+  const runRollback = async (revision: number, origin: "history-table" | "history-view") => {
     if (!detail) return;
     resetMessages();
     const ok = await confirm({
@@ -427,7 +484,7 @@ function SupportGuideForm({
             t("supportGuides.rolledBack", { from: revision, revision: rolled.published_revision ?? "" }),
           );
         },
-        onError: (error) => setFailure(failureOf(error, t("supportGuides.rollbackError"))),
+        onError: (error) => fail(origin, error, t("supportGuides.rollbackError")),
       },
     );
   };
@@ -449,7 +506,8 @@ function SupportGuideForm({
       { guideId: detail.guide_id, archived: next },
       {
         onSuccess: () => toast.success(t(next ? "supportGuides.archived" : "supportGuides.restored")),
-        onError: (error) => setFailure(failureOf(error, t("supportGuides.statusError"))),
+        onError: (error) =>
+          fail("archive", error, t(next ? "supportGuides.archiveError" : "supportGuides.restoreError")),
       },
     );
   };
@@ -506,6 +564,10 @@ function SupportGuideForm({
 
   const errors = check?.issues.filter((issue) => issue.severity === "error") ?? [];
   const warnings = check?.issues.filter((issue) => issue.severity === "warning") ?? [];
+  const failureAt = (origin: FailureOrigin) =>
+    failure?.origin === origin ? (
+      <SupportGuideFailure failure={failure} onReload={() => void reloadLatest()} />
+    ) : null;
 
   return (
     <section
@@ -562,6 +624,11 @@ function SupportGuideForm({
           />
         ) : null}
       </div>
+
+      {/* アーカイブ・戻すの失敗は、起点（見出しの右の操作）の直下に出す（フォームの末尾へ送らない。#6212）。 */}
+      {failure?.origin === "archive" ? (
+        <div data-testid="support-guide-archive-result">{failureAt("archive")}</div>
+      ) : null}
 
       {archived ? <Banner severity="info">{t("supportGuides.editor.archivedNotice")}</Banner> : null}
 
@@ -1368,42 +1435,7 @@ function SupportGuideForm({
               <SupportGuideIssueList issues={clientIssues} testId="support-guide-client-issues" />
             </Banner>
           ) : null}
-          {failure?.kind === "conflict" ? (
-            <Banner
-              severity="warning"
-              title={t("supportGuides.conflict.title")}
-              action={
-                <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => void reloadLatest()}>
-                  {t("supportGuides.conflict.reload")}
-                </Button>
-              }
-            >
-              {failure.message}
-            </Banner>
-          ) : failure?.kind === "refused" ? (
-            <Banner severity="danger" title={failure.message}>
-              <ul className="list-disc space-y-1 pl-5" data-testid="support-guide-refused-issues">
-                {failure.details.map((detailText, index) => (
-                  <li key={`${index}-${detailText}`} className="break-words">
-                    {detailText}
-                  </li>
-                ))}
-              </ul>
-            </Banner>
-          ) : failure ? (
-            <div className="space-y-1">
-              <FormStatus tone="danger" message={failure.message} />
-              {failure.details.length > 0 ? (
-                <ul className="list-disc space-y-1 pl-5 text-sm text-fg">
-                  {failure.details.map((detailText, index) => (
-                    <li key={`${index}-${detailText}`} className="break-words">
-                      {detailText}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          ) : null}
+          {failureAt("form")}
           {check ? (
             <div className="space-y-3" data-testid="support-guide-check">
               {check.source === "validated" && check.issues.length === 0 ? (
@@ -1479,8 +1511,15 @@ function SupportGuideForm({
           searchAnswerProfileId={searchAnswerProfileId}
           detail={detail}
           viewRevision={viewRevision}
-          onView={setViewRevision}
-          onRollback={(revision) => void runRollback(revision)}
+          onView={(revision) => {
+            // 開く版を替えたら、前に開いていた版の「前の版に戻す」の失敗は消す（別の版の失敗に見える）。
+            setFailure((current) => (current?.origin === "history-view" ? null : current));
+            setViewRevision(revision);
+          }}
+          onRollback={(revision, origin) => void runRollback(revision, origin)}
+          // 「前の版に戻す」の失敗は、押した場所（表の行メニュー・開いた版）の直下に出す（#6212）。
+          tableResult={failureAt("history-table")}
+          viewResult={failureAt("history-view")}
           rollbackPending={rollback.isPending ? (rollback.variables?.revision ?? null) : null}
           disabled={busy || archived}
         />
@@ -1637,6 +1676,8 @@ function SupportGuideHistory({
   viewRevision,
   onView,
   onRollback,
+  tableResult,
+  viewResult,
   rollbackPending,
   disabled,
 }: {
@@ -1644,7 +1685,11 @@ function SupportGuideHistory({
   detail: SupportGuideDetail;
   viewRevision: number | null;
   onView: (revision: number | null) => void;
-  onRollback: (revision: number) => void;
+  onRollback: (revision: number, origin: "history-table" | "history-view") => void;
+  /** 表の行メニューから始めた「前の版に戻す」の結果（表の直下）。 */
+  tableResult: ReactNode;
+  /** 開いた版の「前の版に戻す」の結果（そのボタンの行の直下）。 */
+  viewResult: ReactNode;
   rollbackPending: number | null;
   disabled: boolean;
 }) {
@@ -1718,7 +1763,7 @@ function SupportGuideHistory({
                   visible: row.revision !== detail.published_revision,
                   disabled,
                   loading: rollbackPending === row.revision,
-                  onSelect: () => onRollback(row.revision),
+                  onSelect: () => onRollback(row.revision, "history-table"),
                 },
               ]}
               ariaLabel={t("common.objectActions.aria", {
@@ -1739,6 +1784,7 @@ function SupportGuideHistory({
         scrollTestId="support-guide-history-scroll-region"
         paginationTestId="support-guide-history-pagination"
       />
+      {tableResult ? <div data-testid="support-guide-history-result">{tableResult}</div> : null}
       {viewRevision != null ? (
         <section
           className="min-w-0 space-y-3"
@@ -1757,7 +1803,7 @@ function SupportGuideHistory({
                   icon={RotateCcw}
                   disabled={disabled}
                   loading={rollbackPending === viewRevision}
-                  onClick={() => onRollback(viewRevision)}
+                  onClick={() => onRollback(viewRevision, "history-view")}
                 >
                   {t("supportGuides.history.rollback")}
                 </Button>
@@ -1767,6 +1813,7 @@ function SupportGuideHistory({
               </Button>
             </div>
           </div>
+          {viewResult ? <div data-testid="support-guide-revision-view-result">{viewResult}</div> : null}
           {revision.isPending ? (
             <TimedLoadingState
               label={t("supportGuides.history.viewLoading")}

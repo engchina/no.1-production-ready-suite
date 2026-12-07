@@ -724,6 +724,11 @@ export function DocumentWorkspace({
   // 投入・承認の失敗は、失敗したときからレシピの状態が変わっていない間だけ出す（#2639）。
   const visibleApproveError = useRecipeOperationError(approveDocument.error, selectedRecipe);
   const visibleEnqueueError = useRecipeOperationError(enqueueIngestion.error, selectedRecipe);
+  // 投入の起点。工程からの再処理はレシピのカードの「その他の操作」、実行・再実行は状態の案内の中のボタンなので、
+  // 投入の失敗はそれぞれの起点の直下に出す（messaging.md §10.1。#6212）。
+  const [enqueueOrigin, setEnqueueOrigin] = useState<"status" | "recipe">("status");
+  const statusEnqueueError = enqueueOrigin === "status" ? visibleEnqueueError : null;
+  const reprocessEnqueueError = enqueueOrigin === "recipe" ? visibleEnqueueError : null;
   const approveErrorText =
     visibleApproveError != null ? errorMessage(visibleApproveError, t("flow.approveFailed")) : "";
   const saveReviewErrorText = saveReviewEdits.isError
@@ -757,6 +762,7 @@ export function DocumentWorkspace({
       tone: "warning",
     });
     if (!confirmed) return;
+    setEnqueueOrigin(mode === "reprocess" ? "recipe" : "status");
     enqueueIngestion.mutate(
       { id: documentId, recipeId: selectedRecipeId, phase },
       {
@@ -1367,7 +1373,8 @@ export function DocumentWorkspace({
       ) : null}
       {actionPlan.primary?.kind === "enqueue" ? (
         <Button
-          onClick={() =>
+          onClick={() => {
+            setEnqueueOrigin("status");
             enqueueIngestion.mutate(
               {
                 id: documentId,
@@ -1379,8 +1386,8 @@ export function DocumentWorkspace({
                   setLocalWatchProcessing(job.status === "QUEUED" || job.status === "RUNNING");
                 },
               }
-            )
-          }
+            );
+          }}
           loading={enqueuePendingFor("PREPROCESS")}
           disabled={
             approveDocument.isPending ||
@@ -1434,7 +1441,7 @@ export function DocumentWorkspace({
     selectedRecipeId &&
     (visibleApproveError != null ||
       reviewEditsPending ||
-      visibleEnqueueError != null ||
+      statusEnqueueError != null ||
       showSubmittedResult ||
       queuedJobFailure) ? (
       <div className="min-w-0 space-y-2" data-testid="document-action-result">
@@ -1444,7 +1451,7 @@ export function DocumentWorkspace({
         {reviewEditsPending ? (
           <FormStatus tone="warning" message={t("flow.review.edit.pending")} />
         ) : null}
-        {visibleEnqueueError != null ? (
+        {statusEnqueueError != null ? (
           <FormStatus tone="danger" message={submissionErrorMessage} />
         ) : null}
         {showSubmittedResult ? (
@@ -1550,6 +1557,11 @@ export function DocumentWorkspace({
           // 未保存の抽出確認の修正があるあいだは、レシピの操作からも承認させない（本文側の承認と同じ。#944）。
           approveBlocked={status === "REVIEW" && hasReviewEdits}
           reprocessActions={reprocessActions}
+          reprocessResult={
+            reprocessEnqueueError != null ? (
+              <FormStatus tone="danger" message={submissionErrorMessage} />
+            ) : null
+          }
           languagePack={(recipe) => (
             <LanguagePackRecipeSummary
               key={recipe.recipe_id}
@@ -1581,7 +1593,7 @@ export function DocumentWorkspace({
             工程の操作（承認・実行・再試行）はこの案内の中に置き、押した結果（投入の失敗・開始・承認の失敗）は
             同じ案内の中のボタンの直下に出す（UX 契約 messaging §10.1・§10.2。#2034）。押した後の実行中は、同じ場所の
             案内が「実行中」に変わる。案内が無い状態（未処理・索引済み）は、同じ場所にボタンと結果だけを出す。工程からの再処理はレシピのカードの
-            「その他の操作」（#5478）。押した結果はここに出す。 */}
+            「その他の操作」（#5478）で、投入の失敗はレシピのカード（起点の直下）に出す（#6212）。開始・実行中はここに出す。 */}
         {slotBanner ? (
           <div data-testid="document-status-actions">
             <Banner

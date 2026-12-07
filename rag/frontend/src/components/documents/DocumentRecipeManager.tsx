@@ -31,7 +31,9 @@ import {
   resolveSelectedRecipe,
   type RecipeLayerStatusView,
 } from "./DocumentRecipeManager.logic";
+import { phaseLabelKey } from "./DocumentWorkspace.logic";
 import { useRecipeOperationError } from "./recipe-operation-error";
+import { operationErrorMessage } from "@/lib/operation-error";
 import { CitationCard } from "@/components/search/CitationCard";
 import {
   queueAheadText,
@@ -122,6 +124,7 @@ export function DocumentRecipeManager({
   sourceModality = null,
   approveBlocked = false,
   reprocessActions = [],
+  reprocessResult,
   languagePack,
 }: {
   documentId: string;
@@ -137,6 +140,8 @@ export function DocumentRecipeManager({
   approveBlocked?: boolean;
   /** 選んでいるレシピの工程からの再処理（`menuOnly`）。「その他の操作」のメニューに工程の順で入れる（#5478）。 */
   reprocessActions?: EntityAction[];
+  /** 工程からの再処理の投入の失敗。同じメニューの「処理」「削除」の失敗と同じ場所（レシピのカードの中）に出す（#6212）。 */
+  reprocessResult?: ReactNode;
   /** 選んでいるレシピの言語資源の要約の行（#4566）。工程の下に置く。 */
   languagePack?: (recipe: DocumentRecipeView) => ReactNode;
 }) {
@@ -154,6 +159,11 @@ export function DocumentRecipeManager({
       : null,
     selected
   );
+  // 「処理」のボタンは状態で承認か工程の投入かに分かれるので、失敗の文も失敗した操作で分ける（#6212）。
+  const processErrorOperation =
+    processError != null && processError === enqueue.error
+      ? t("flow.phase.startFailed", { phase: t(phaseLabelKey(enqueue.variables?.phase ?? "PREPROCESS")) })
+      : t("flow.approveFailed");
   const confirm = useConfirm();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [addMode, setAddMode] = useState<AddMode>("clone");
@@ -247,11 +257,7 @@ export function DocumentRecipeManager({
         {createRecipe.error ? (
           <FormStatus
             tone="danger"
-            message={
-              createRecipe.error instanceof ApiError
-                ? createRecipe.error.message
-                : t("flow.ingestFailed")
-            }
+            message={operationErrorMessage(createRecipe.error, t("documents.recipes.createFailed"))}
           />
         ) : null}
         <div className="mt-5 flex justify-end gap-2">
@@ -465,10 +471,7 @@ export function DocumentRecipeManager({
           ]}
         />
         {processError ? (
-          <FormStatus
-            tone="danger"
-            message={processError instanceof ApiError ? processError.message : t("flow.ingestFailed")}
-          />
+          <FormStatus tone="danger" message={operationErrorMessage(processError, processErrorOperation)} />
         ) : null}
         {deleteError ? (
           <FormStatus
@@ -480,6 +483,7 @@ export function DocumentRecipeManager({
             }
           />
         ) : null}
+        {reprocessResult ? <div data-testid="document-recipe-reprocess-result">{reprocessResult}</div> : null}
 
         <div className="mt-4">
           <DocumentProcessingConfigPanel

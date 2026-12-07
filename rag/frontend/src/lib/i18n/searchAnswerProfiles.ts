@@ -53,7 +53,9 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.faq.add": "追加",
   "searchAnswerProfiles.faq.added": "Q&A を追加しました。",
   "searchAnswerProfiles.faq.addTitle": "Q&A を追加",
-  "searchAnswerProfiles.faq.saveError": "Q&A を保存できませんでした。",
+  "searchAnswerProfiles.faq.addError": "Q&A を追加できませんでした。",
+  "searchAnswerProfiles.faq.deleteError": "Q&A を削除できませんでした。",
+  "searchAnswerProfiles.faq.importError": "Q&A を取り込めませんでした。",
   "searchAnswerProfiles.faq.empty": "登録済みQ&Aはまだありません",
   "searchAnswerProfiles.faq.emptyHint":
     "追加または Excel 取込で登録すると、チャット（MCP を含む）で回答の前に候補として提示されます。",
@@ -95,6 +97,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.runtime.saved": "{kind}を保存しました。",
   "searchAnswerProfiles.runtime.deleted": "{kind}を削除しました。",
   "searchAnswerProfiles.runtime.saveError": "{kind}を保存できませんでした。",
+  "searchAnswerProfiles.runtime.deleteError": "{kind}を削除できませんでした。",
   "searchAnswerProfiles.runtime.empty": "登録はまだありません",
   "searchAnswerProfiles.runtime.addTitle": "{kind}を追加",
   "searchAnswerProfiles.runtime.editTitle": "編集中: {name}",

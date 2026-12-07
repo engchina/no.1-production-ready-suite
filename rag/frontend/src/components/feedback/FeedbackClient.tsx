@@ -9,7 +9,6 @@ import {
   CardContent,
   DataTable,
   type EntityAction,
-  FormStatus,
   ObjectActionBar,
   ListDetailLayout,
   ListDetailPager,
@@ -51,6 +50,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { CitationSourceSheet } from "@/components/search/CitationSourceSheet";
 import { EVIDENCE_LABELS } from "@/components/search/citation-evidence";
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { EmptyState, ErrorState } from "@/components/StateViews";
 import { RAG_LIST_DETAIL_STORAGE_PREFIX } from "@/components/layout/EntityLayout";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -636,11 +636,12 @@ function FeedbackPromotionActions({ detail }: { detail: FeedbackDetail }) {
   const promote = usePromoteFeedbackToApprovedFaq();
   const evaluationCase = useFeedbackEvaluationCase();
   const confirm = useConfirm();
-  const [error, setError] = useState("");
+  // 2 つの操作は起点（ObjectActionBar）が同じなので、失敗は 1 か所に、失敗した操作の文で出す（#6212）。
+  const [failure, setFailure] = useState<{ operation: string; error: unknown } | null>(null);
   if (detail.target_type !== "answer") return null;
 
   async function handlePromote() {
-    setError("");
+    setFailure(null);
     const confirmed = await confirm({
       title: t("feedback.promote.faqConfirmTitle"),
       description: t("feedback.promote.faqConfirmDescription"),
@@ -650,21 +651,19 @@ function FeedbackPromotionActions({ detail }: { detail: FeedbackDetail }) {
     promote.mutate(detail.feedback_id, {
       onSuccess: (result) =>
         toast.success(t("feedback.promote.faqDone", { question: result.question })),
-      onError: (caught) =>
-        setError(caught instanceof ApiError ? caught.message : t("feedback.promote.error")),
+      onError: (error) => setFailure({ operation: t("feedback.promote.faqError"), error }),
     });
   }
 
   // 品質評価のケースは、評価リクエストの Excel の 1 行（テンプレートと同じ列）で書き出す（#2065）。
   function handleEvaluationCase() {
-    setError("");
+    setFailure(null);
     evaluationCase.mutate(detail.feedback_id, {
       onSuccess: (file) => {
         saveDownloadedFile(file);
         toast.success(t("feedback.promote.evaluationDone"));
       },
-      onError: (caught) =>
-        setError(caught instanceof ApiError ? caught.message : t("feedback.promote.error")),
+      onError: (error) => setFailure({ operation: t("feedback.promote.evaluationError"), error }),
     });
   }
 
@@ -702,7 +701,11 @@ function FeedbackPromotionActions({ detail }: { detail: FeedbackDetail }) {
         moreLabel={t("common.objectActions.more")}
         testId="feedback-detail-actions"
       />
-      {error ? <FormStatus tone="danger" message={error} /> : null}
+      <OperationErrorBanner
+        error={failure?.error}
+        operation={failure?.operation ?? ""}
+        testId="feedback-promote-error"
+      />
     </div>
   );
 }

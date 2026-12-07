@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ListRestart, RefreshCw } from "lucide-react";
 import { Banner, Button, CombinedBanner, Card, CardContent, CardHeader, CardTitle, DataTable, DEFAULT_PAGE_SIZE, FormStatus, INFORMATION_TABLE_VISIBLE_ROWS, SideSheet, ListToolbar, Pagination, SelectField, Skeleton, TimedLoadingState, useConfirm, usePagination } from "@production-ready/ui";
 
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ApiErrorState } from "@/components/StateViews";
 import { api, type IngestionJobPhase, type LanguagePackReleaseComparison } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -62,7 +63,7 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
     <SideSheet open={open} onClose={() => setOpen(false)} side="right" size="wide" initialFocus="dialog" title={t("settings.language.release.prepareTargets")} closeLabel={t("common.dismiss")} bodyClassName="flex min-h-0 flex-col overflow-hidden" data-testid="language-pack-bulk-reprocess">
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
     {prepare.isPending ? <TimedLoadingState label={t("settings.language.release.loadingTargets")} operationKey="language-reprocessing-targets"><Skeleton className="h-32 w-full" /></TimedLoadingState> : null}
-    {prepare.isError ? <ApiErrorState error={prepare.error} fallback={t("settings.language.saveError")} onRetry={() => prepare.mutate()} /> : null}
+    <OperationErrorBanner error={prepare.isError ? prepare.error : null} operation={t("settings.language.release.prepareError")} onRetry={() => prepare.mutate()} testId="language-pack-bulk-prepare-error" />
     {prepare.data ? <Card>
       <CardHeader><CardTitle>{t("settings.language.release.selectRecipes")}</CardTitle></CardHeader>
       <CardContent className="space-y-4">
@@ -95,7 +96,7 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
     </Card> : null}
     </div>
     {prepare.data ? <div className="shrink-0 space-y-3 border-t border-border pt-4">        <Button icon={RefreshCw} variant="secondary" loading={execute.isPending} disabled={!phase || selection.count === 0 || !reviewed} onClick={() => void submit()}>{t("flow.reprocess.confirm")} ({selection.count})</Button>
-        {execute.isError ? <ApiErrorState error={execute.error} fallback={t("settings.language.saveError")} /> : null}
+        <OperationErrorBanner error={execute.isError ? execute.error : null} operation={t("settings.language.release.reprocessError")} testId="language-pack-bulk-reprocess-error" />
         {execute.data ? <><FormStatus tone={execute.data.rejected_count ? "warning" : "success"} message={t("settings.language.release.bulkResult", { accepted: execute.data.accepted_count, rejected: execute.data.rejected_count })} />{execute.data.items.filter(item => item.outcome === "rejected").map(item => <p key={`${item.document_id}:${item.recipe_id}`} className="text-sm text-fg-muted">{rows.find(row => row.document_id === item.document_id && row.recipe_id === item.recipe_id)?.file_name ?? item.document_id}: {item.reason}</p>)}</> : null}
 </div> : null}
     </SideSheet>

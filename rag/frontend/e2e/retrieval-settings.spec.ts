@@ -927,3 +927,23 @@ test("行に 1 つの欄の補足は、同じカードの切り替えの行の�
   expect(keyword!.x).toBeGreaterThan(vector!.x + vector!.width);
   await expectNoPageOverflow(page);
 });
+
+test("用語・同義語の使用の保存の失敗は、操作の行に保存の文と理由で出す（#6212）", async ({ page }) => {
+  await mockRetrievalCards(page);
+  await page.route("**/api/settings/answering", async (route) => {
+    if (route.request().method() === "PATCH") {
+      await route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の保存の失敗の理由。"], warning_messages: [] } });
+      return;
+    }
+    await route.fulfill({ json: apiEnvelope(ANSWERING_SETTINGS) });
+  });
+  await page.goto("/settings/prompts");
+  const card = page.getByTestId("answer-term-settings-card");
+  const toggle = card.getByRole("switch", { name: "回答生成での用語・同義語の使用", exact: true });
+  await toggle.click();
+  await card.getByRole("button", { name: "用語・同義語の使用を保存", exact: true }).click();
+  await expect(card.getByRole("alert")).toHaveText("回答の検索と生成の設定を保存できませんでした。 合成の保存の失敗の理由。");
+  // 入力は残す。
+  await expect(toggle).toBeChecked();
+  await expectNoPageOverflow(page);
+});

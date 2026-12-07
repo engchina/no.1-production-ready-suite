@@ -161,6 +161,13 @@ export function FileListClient() {
     notSent: number;
   } | null>(null);
   const [bulkError, setBulkError] = useState<unknown>(null);
+  // 一括削除で消せなかった・結果を確かめられなかった文書があるときの結果。続けて対処する（選択を残す・処理を
+  // キャンセルして押し直す）ので、Toast だけにせず一括操作のバーの直下に残す（messaging.md §4.2・§10.1。#6212）。
+  const [bulkDeleteNotice, setBulkDeleteNotice] = useState<{
+    severity: "warning" | "danger";
+    title: string;
+    description: string;
+  } | null>(null);
   // 表示中のページをすべて選んだ後に「条件に一致する文書をすべて選ぶ」を選んだか（#2674）。
   const [matchingAll, setMatchingAll] = useState(false);
   const [bulkDelete, setBulkDelete] = useState<{ done: number; total: number } | null>(null);
@@ -337,6 +344,7 @@ export function FileListClient() {
     if (!matching && pageTargets.length === 0) return;
     setBulkResult(null);
     setBulkError(null);
+    setBulkDeleteNotice(null);
     setBulkIngest({ total: matching ? matchingTotal : pageTargets.length });
     try {
       let targets = pageTargets;
@@ -412,6 +420,10 @@ export function FileListClient() {
     });
     if (!confirmed) return;
 
+    // 一括操作のバーの直下の結果は、次の実行で入れ替える（案内の枠を重ねない）。
+    setBulkResult(null);
+    setBulkError(null);
+    setBulkDeleteNotice(null);
     setBulkDelete({ done: 0, total: targets.length });
     const outcomes: DeleteOutcome[] = [];
     for (const [index, id] of targets.entries()) {
@@ -438,7 +450,9 @@ export function FileListClient() {
     qc.invalidateQueries({ queryKey: ["documents", "stats"] });
 
     if (unconfirmed > 0) {
-      toast.warning(t("fileList.bulkDelete.toast.unconfirmed", {deleted, failed, count: unconfirmed}), {
+      setBulkDeleteNotice({
+        severity: "warning",
+        title: t("fileList.bulkDelete.toast.unconfirmed", {deleted, failed, count: unconfirmed}),
         description: [firstUnconfirmed, firstError, firstWarning].filter(Boolean).join(" "),
       });
     } else if (failed === 0 && warned === 0) {
@@ -448,11 +462,15 @@ export function FileListClient() {
         description: firstWarning ?? undefined,
       });
     } else if (deleted > 0) {
-      toast.warning(t("fileList.bulkDelete.toast.partial", { deleted, total: targets.length }), {
+      setBulkDeleteNotice({
+        severity: "warning",
+        title: t("fileList.bulkDelete.toast.partial", { deleted, total: targets.length }),
         description: firstError ?? t("fileList.bulkDelete.toast.failedHint"),
       });
     } else {
-      toast.error(t("fileList.bulkDelete.toast.failed"), {
+      setBulkDeleteNotice({
+        severity: "danger",
+        title: t("fileList.bulkDelete.toast.failed"),
         description: firstError ?? t("fileList.bulkDelete.toast.failedHint"),
       });
     }
@@ -740,6 +758,18 @@ export function FileListClient() {
             nextAction={t("fileList.bulkQueue.error.hint")}
             testId="file-list-bulk-ingest-error"
           />
+        ) : null}
+        {bulkDeleteNotice ? (
+          <div data-testid="file-list-bulk-delete-result">
+            <Banner
+              severity={bulkDeleteNotice.severity}
+              title={bulkDeleteNotice.title}
+              onDismiss={() => setBulkDeleteNotice(null)}
+              dismissLabel={t("common.dismiss")}
+            >
+              {bulkDeleteNotice.description}
+            </Banner>
+          </div>
         ) : null}
         {bulkResult ? (
           <BulkIngestResultBanner

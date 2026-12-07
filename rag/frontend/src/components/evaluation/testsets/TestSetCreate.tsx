@@ -7,6 +7,7 @@ import { Save, Search } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -43,7 +44,7 @@ export function CreateDraft({ onCreated, onCancel }: { onCreated: (draft: TestSe
       </> : null}
       {method === "manual" ? <Banner severity="info">{t("evaluation.testsets.manualHelp")}</Banner> : null}
       {method === "evaluation" ? <>
-      {sources.isPending ? <Loading /> : sources.isError ? <ApiErrorState fallback={t("common.apiError")} error={sources.error} onRetry={() => void sources.refetch()} /> : <>
+      {sources.isPending ? <Loading /> : sources.isError ? <ApiErrorState fallback={t("evaluation.testsets.sourcesLoadError")} error={sources.error} onRetry={() => void sources.refetch()} /> : <>
         <ListToolbar count={listCountProps({ matchedTotal: sources.data.length, filtered: false })} />
         <PagedDataTable {...sourcePaging} paginationLabels={paginationLabels()} paginationAriaLabel={t("evaluation.testsets.sources")}
         testId="testset-sources" ariaLabel={t("evaluation.testsets.sources")} rows={sources.data} getRowKey={row => row.job_id}
@@ -55,7 +56,7 @@ export function CreateDraft({ onCreated, onCancel }: { onCreated: (draft: TestSe
           { key: "count", header: t("evaluation.testsets.items"), render: row => row.total_cases },
         ]} /></>}
       <ContentActionBar ariaLabel={t("evaluation.testsets.showItems")} actionsClassName="justify-start"><Button variant="secondary" icon={Search} loading={candidates.isPending} disabled={!jobs.length || create.isPending} onClick={() => candidates.mutate(jobs)}>{t("evaluation.testsets.showItems")}</Button></ContentActionBar>
-      {candidates.isError ? <ApiErrorState fallback={t("common.apiError")} error={candidates.error} /> : null}
+      <OperationErrorBanner error={candidates.isError ? candidates.error : null} operation={t("evaluation.testsets.showItemsError")} testId="testset-candidates-error" />
       {candidates.data ? <>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" disabled={create.isPending} onClick={() => setSelected(candidates.data.map(row => row.item_id))}>{t("evaluation.testsets.selectAll")}</Button>

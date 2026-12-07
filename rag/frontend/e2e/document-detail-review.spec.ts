@@ -282,6 +282,12 @@ test("言語資源: 差分があれば「再処理を推奨」で詳細を自動
   expect(submitted!.searchParams.get("phase")).toBe("CHUNK");
   expect(submitted!.searchParams.get("expected_config_revision")).toBe("1");
   await expect(details.getByText("言語資源の現在版が変わりました。再確認してください。", { exact: true })).toBeVisible();
+  // 要約は再処理の文（保存の文にしない）。操作の失敗なので「詳細」は開いて出す（#6212）。
+  const failure = details.getByTestId("document-language-pack-reprocess-error");
+  await expect(failure.getByRole("alert")).toContainText("再処理を開始できませんでした。");
+  await expect(failure.locator("details")).toHaveAttribute("open", "");
+  await expect(failure.locator("details")).toContainText("409");
+  await expect(page.getByText("言語資源を保存できませんでした。")).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
 

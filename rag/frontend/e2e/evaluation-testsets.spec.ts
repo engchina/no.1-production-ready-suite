@@ -1,6 +1,6 @@
 import { jumpToPage } from "../../../platform/packages/ui/e2e/layout-checks";
 import { expect, test, type Page, type Locator } from "./fixtures/test";
-import { expectNoPageOverflow } from "./_helpers";
+import { expectBelowOrigin, expectNoPageOverflow } from "./_helpers";
 import { mockTestSetPage } from "./_testsets";
 import { chooseEvaluationProfile, mockEvaluationJobs } from "./_evaluation-jobs";
 async function chooseSelectFieldOption(trigger: Locator, name: string | RegExp) { await trigger.click(); await trigger.page().getByRole("listbox").getByRole("option", { name }).click(); await trigger.press("Escape"); }
@@ -246,4 +246,50 @@ test("テストセットの取得失敗を空と見せず、再試行で復旧�
   await failure.getByRole("button", { name: "再試行", exact: true }).click();
   await expect(failure).toHaveCount(0);
   await expect(page.getByText("保存したテストセットはありません。")).toBeVisible();
+});
+
+test("選んだ項目の一括確定の失敗は、上端の操作の帯の直下に出し、項目の保存の失敗に混ぜない（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  const state = await mockTestSetPage(page);
+  await page.goto("/evaluation?tab=testsets&set=new");
+  await page.locator("#testset-name").fill("取込の合成セット");
+  await chooseSelectFieldOption(page.getByRole("combobox", { name: "作成方法" }), "Excel から取り込む");
+  await page.locator("#testset-import-file").setInputFiles({ name: "synthetic.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("synthetic fixture") });
+  await page.getByRole("button", { name: "テストセットを保存", exact: true }).click();
+  await expect(page.getByTestId("testset-editor")).toBeVisible();
+  await page.route("**/api/evaluation/testsets/draft-a", route => route.request().method() === "PUT" ? route.fulfill({ status: 409, json: { data: null, error_messages: ["合成の競合の理由。"] } }) : route.fallback());
+  await chooseSelectFieldOption(page.locator("#testset-batch-picker"), /1\./);
+  const batch = page.getByRole("button", { name: "選んだ項目を確認済みにする", exact: true });
+  await batch.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "実行", exact: true }).click();
+  const toolbar = page.getByTestId("testset-toolbar");
+  const failure = toolbar.getByTestId("testset-batch-error");
+  await expect(failure.getByRole("alert")).toContainText("選んだ項目を確認済みにできませんでした。");
+  await expect(failure).toContainText("合成の競合の理由。");
+  await expect(failure.locator("details")).toContainText("409");
+  // 起点（帯の「選んだ項目を確認済みにする」）の直下。項目のフォームの下の保存の失敗・保存の状態には出さない。
+  await expectBelowOrigin(failure, batch);
+  await expectBelowOrigin(page.getByTestId("testset-editor"), failure);
+  await expect(page.getByTestId("testset-save-error")).toHaveCount(0);
+  await expect(page.getByText("保存に失敗しました。")).toHaveCount(0);
+  await expect(page.getByText("合成の競合の理由。")).toHaveCount(1);
+  expect(state.getSaved()?.items.every(value => !value.confirmed)).toBe(true);
+  await expectNoPageOverflow(page);
+});
+
+test("評価の項目を表示できなかったら、押したボタンの直下に、その操作の文で出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  await mockTestSetPage(page);
+  await page.route("**/api/evaluation/testsets/sources/items", route => route.fulfill({ status: 500, json: { data: null, error_messages: [], warning_messages: [] } }));
+  await page.goto("/evaluation?tab=testsets");
+  await page.getByRole("button", { name: "テストセットを作成", exact: true }).click();
+  await page.getByTestId("testset-sources").getByRole("checkbox").first().check();
+  const show = page.getByRole("button", { name: "評価の項目を表示する" });
+  await show.click();
+  const failure = page.getByTestId("testset-candidates-error");
+  await expect(failure.getByRole("alert")).toContainText("評価の項目を表示できませんでした。");
+  // 引数を渡していない文（「{status}」）を出さない。状態コードは開いた「詳細」に出す。
+  await expect(page.getByText("{status}", { exact: false })).toHaveCount(0);
+  await expect(failure.locator("details")).toHaveAttribute("open", "");
+  await expect(failure.locator("details")).toContainText("500");
+  await expectBelowOrigin(failure, show);
+  await expectNoPageOverflow(page);
 });
