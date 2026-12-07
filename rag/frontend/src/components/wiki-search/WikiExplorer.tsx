@@ -70,7 +70,7 @@ interface Props {
   onRun?: (run: WikiRunUpdate) => void;
   /** 親が処理の経過を出している間は、検索中の 1 行の表示を重ねない。 */
   processShown?: boolean;
-  /** 失敗した検索の「再試行」の前に呼ぶ（親が次の読み出しを記録する検索にして、処理の経過を始め直す）。 */
+  /** 記録する検索が失敗したときの「再試行」の前に呼ぶ（親が次の読み出しを記録する検索にして、処理の経過を始め直す）。 */
   onRetrySearch?: () => void;
 }
 
@@ -146,10 +146,13 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
 
+  // 最後の読み出しが記録する検索だったか（失敗の「再試行」をどちらでやり直すかを決める）。
+  const recordedSearch = useRef(false);
   const hits = useQuery({
     queryKey: [...base, "search", question, offset, pageSize],
     queryFn: async (context) => {
-      if (!(takeRecord?.() ?? false)) return wikiApi.hits(scope, question, offset, pageSize, context.signal);
+      recordedSearch.current = takeRecord?.() ?? false;
+      if (!recordedSearch.current) return wikiApi.hits(scope, question, offset, pageSize, context.signal);
       // 記録する読み出しは取り消さない（直後に表示件数などで key が変わっても、記録した実行の id を受け取る）。
       // `context.signal` も読まない: 読むと、観測する部品が外れたとき（開発時の StrictMode の再マウントを含む）に query が
       // 取り消され、記録しない検索に置き換わる（配信だけが裏で続き、失敗しても結果が出る）。
@@ -497,7 +500,11 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   const resultsPanel = hits.isPending ? (
     <ListSkeleton rows={{ base: 6, md: 8 }} />
   ) : hits.isError && !hits.data ? (
-    <ApiErrorState error={hits.error} fallback={t("wiki.graph.error")} onRetry={() => { onRetrySearch?.(); void hits.refetch(); }} />
+    <ApiErrorState error={hits.error} fallback={t("wiki.graph.error")} onRetry={() => {
+      // 記録する検索の失敗だけ、記録する検索としてやり直す（ページ送りの読み出しの失敗は記録しない）。
+      if (recordedSearch.current) onRetrySearch?.();
+      void hits.refetch();
+    }} />
   ) : !hitRows.length ? (
     <EmptyState title={t("search.noResults")} />
   ) : (

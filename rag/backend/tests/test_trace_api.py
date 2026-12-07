@@ -35,6 +35,7 @@ from app.api.routes import chat as chat_route
 from app.api.routes import history as history_route
 from app.api.routes import mcp as mcp_route
 from app.api.routes import search as search_route
+from app.api.routes import wiki_search as wiki_route
 from app.clients.oracle import StoredMessage
 from app.config import Settings
 from app.main import app
@@ -55,6 +56,7 @@ from app.security.permissions import (
 from tests.security_support import enable_production_auth, login
 from tests.support import TEST_USER_ID, AsgiTestClient
 from tests.test_chat_api import FakeChatOracle, _chat_conversation
+from tests.test_run_history import RecordingStore
 from tests.trace_store_support import FakeTraceDb
 
 client = AsgiTestClient(app)
@@ -620,6 +622,28 @@ async def test_screen_request_trace_is_new_and_linked(tracing: None) -> None:
             assert [link.context.span_id for link in links] == [http_context.span_id]
             current = otel_trace.get_current_span().get_span_context()
             assert not current.is_valid
+
+
+async def test_wiki_search_run_starts_a_new_trace_inside_the_http_span(
+    tracing: None, trace_db: FakeTraceDb, actor: None, monkeypatch: MonkeyPatch
+) -> None:
+    """Wiki 検索の実行も、画面の要求の HTTP の span を親にしない（新しい trace。#6247）。"""
+
+    async def search(_question: str, _offset: int, _limit: int) -> object:
+        return SimpleNamespace(items=[], total=0, model_copy=lambda update: update)
+
+    store = RecordingStore()
+    monkeypatch.setattr(wiki_route, "RunHistoryStore", lambda _oracle: store)
+    scope = SimpleNamespace(
+        profile_id="p", settings=Settings(), oracle=object(), knowledge_bases=[], search=search
+    )
+    with observed_span("http.request", kind="server") as http_span:
+        http_trace = format(http_span.span.get_span_context().trace_id, "032x")
+        await wiki_route._recorded_search(scope, "合成の質問", 0, 10, "wiki-run-x")
+    root = next(row for row in trace_db.spans() if row["name"] == "rag.wiki_search")
+    assert root["parent_span_id"] is None
+    assert root["trace_id"] != http_trace
+    assert store.records[0]["stages"]["trace"]["trace_id"] == root["trace_id"]
 
 
 async def test_traced_mcp_server_wraps_only_tool_calls(monkeypatch: MonkeyPatch) -> None:

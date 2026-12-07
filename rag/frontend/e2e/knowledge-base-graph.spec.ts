@@ -719,7 +719,7 @@ test("原文の照合の失敗の「再試行」の間は失敗の表示を残�
   await expect(page.getByTestId("selected-sources-count")).toHaveText("1 / 10 件");
 });
 
-test("検索中の回転は 1 つだけで、検索の条件の行のボタンは「検索」だけ", { tag: "@responsive" }, async ({ page }) => {
+test("検索中の回転は 1 つだけで、検索の条件の行のボタンは「検索」だけ", { tag: "@responsive" }, async ({ page }, info) => {
   await data(page);
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
@@ -735,6 +735,7 @@ test("検索中の回転は 1 つだけで、検索の条件の行のボタン�
   await expect(button).toBeDisabled();
   await expect(button).not.toHaveAttribute("aria-busy", "true");
   await expect(page.getByTestId("wiki-wait-results")).toHaveCount(0);
+  await shot(page, info, "process-running");
   release();
   await expect(page.getByRole("heading", { name: "検索結果と関係" })).toBeVisible();
   await expect(button).toBeEnabled();
@@ -753,6 +754,10 @@ test("Wiki 検索の処理の経過は RAG 検索と同じ部品で、終わっ�
   for (const name of WIKI_STAGES) await expect(progress).toContainText(name);
   await expectNoPageOverflow(page);
   await shot(page, info, "process-done");
+  // ダークでも同じ形（撮るだけ。色は共有の部品の token）。
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await shot(page, info, "process-done-dark");
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
   // ページ送りは記録しない読み出しで、処理の経過は検索の 1 回のまま残る。
   const streams = () => control.calls.filter((u) => u.pathname.endsWith("/search/stream")).length;
   expect(streams()).toBe(1);
@@ -760,6 +765,37 @@ test("Wiki 検索の処理の経過は RAG 検索と同じ部品で、終わっ�
   await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("offset") === "25")).toBe(true);
   expect(streams()).toBe(1);
   await expect(progress).toBeVisible();
+  // ページ送りの読み出しが失敗しても、「再試行」は記録しない読み出しのまま（実行履歴に 2 件目を作らない）。
+  let failNext = true;
+  await page.route(/\/wiki-search\/profiles\/[^/]+\/search\?.*offset=50/, (r) => {
+    if (!failNext) return r.fallback();
+    failNext = false;
+    return r.fulfill({ status: 503, json: { detail: "一時的な失敗" } });
+  });
+  await page.getByRole("button", { name: "次へ" }).click();
+  await page.getByRole("button", { name: "再試行" }).click();
+  await expect.poll(() => control.calls.some((u) => u.pathname.endsWith("/search") && u.searchParams.get("offset") === "50")).toBe(true);
+  await expect(results(page).getByRole("listitem").first()).toBeVisible();
+  expect(streams()).toBe(1);
+});
+
+test("検索できるナレッジベースが無いプロファイルで Enter を押しても、処理の経過を始めず、別のプロファイルで検索できる (#6247)", async ({ page }) => {
+  await data(page);
+  // プロファイル B は検索できるナレッジベースが無い。
+  await page.route(new RegExp(`/api/wiki-search/profiles/${profiles[1].id}/scope(?:\\?.*)?$`), (r) =>
+    r.fulfill({ json: ok({ knowledge_bases: [], selection_limit: 10 }) }),
+  );
+  await page.goto("/wiki-search");
+  await selectSearchAnswerProfile(page, profiles[1].name);
+  const button = page.getByRole("button", { name: "検索", exact: true });
+  await expect(button).toBeDisabled();
+  await page.locator("#wiki-question").fill("資料の確認方法");
+  await page.locator("#wiki-question").press("Enter");
+  await expect(page.getByTestId("wiki-run-progress")).toHaveCount(0);
+  await selectSearchAnswerProfile(page, profiles[0].name);
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(page.getByRole("heading", { name: "検索結果と関係" })).toBeVisible();
 });
 
 test("Wiki 検索が失敗したら、処理の経過は失敗で終わり、再試行は記録する検索としてやり直す (#6247)", { tag: "@responsive" }, async ({ page }) => {

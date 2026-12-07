@@ -24,7 +24,13 @@ from app.rag.observability import new_trace_id
 from app.rag.request_context import current_audit_request_context
 from app.rag.run_history import RunRecorder
 from app.rag.trace_bodies import capture_trace_bodies, trace_body_capture
-from app.rag.trace_store import AnswerTrace, TraceSnapshot, run_trace_snapshot, trace_snapshot
+from app.rag.trace_store import (
+    AnswerTrace,
+    TraceSnapshot,
+    operation_trace_parent,
+    run_trace_snapshot,
+    trace_snapshot,
+)
 from app.rag.wiki_explorer import WikiExplorer
 from app.rag.wiki_models import WikiRelation
 from app.schemas.common import ApiResponse
@@ -136,7 +142,12 @@ async def _recorded_search(
     started_at = perf_counter()
     with (
         trace_body_capture(),
-        operation_trace("rag.wiki_search", operation_id=run_id, listener=trace.listener()),
+        # 画面の要求の HTTP の span（ブラウザの traceparent）を親にせず、新しい trace を始める
+        # （RAG 検索と同じ）。
+        operation_trace_parent() as links,
+        operation_trace(
+            "rag.wiki_search", operation_id=run_id, listener=trace.listener(), links=links
+        ),
     ):
         try:
             hits = await scope.search(question, offset, limit)

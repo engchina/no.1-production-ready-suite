@@ -170,9 +170,12 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
       region.scrollIntoView({ block: "start", inline: "nearest" });
     }
   }, [run]);
+  const noKbs = manual && !!profileId && available.isSuccess && !available.data.knowledge_bases.length;
   const patch = (next: Partial<SearchState>) => setState((s) => ({ ...s, ...next }));
   const search = () => {
-    if (!scope.id || isSearching || (manual && (!available.isSuccess || !state.query.trim()))) return;
+    // 検索ボタンの無効の条件と同じ（Enter の経路も通る）。検索できるナレッジベースが無いときは結果の欄が出ず、
+    // 始めた処理の経過を終える読み出しが走らない。
+    if (!scope.id || noKbs || isSearching || (manual && (!available.isSuccess || !state.query.trim()))) return;
     void client.invalidateQueries({ queryKey: ["wiki-explorer", scope, state.query.trim() ? "search" : "docs"], refetchType: "none" });
     patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
       ...(scope.kind === "profile" && scope.kb !== state.kb ? { items: [] } : {}) });
@@ -235,7 +238,6 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
       removeWorkspace(f);
     navigate(`${APP_ROUTES.chat}?search_answer_profile_id=${encodeURIComponent(chatProfile)}`);
   }
-  const noKbs = manual && !!profileId && available.isSuccess && !available.data.knowledge_bases.length;
   const availableKbs = available.data?.knowledge_bases ?? [];
   const showResults = Boolean(scope.id && (!manual || (available.isSuccess && !!state.submitted)));
   const displayItems = useMemo(
@@ -331,9 +333,11 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
                 compact
                 items={profiles.data?.items ?? []}
                 value={profileId || null}
-                onChange={(id) =>
-                  setState({ ...initial, profileId: id, query: state.query })
-                }
+                onChange={(id) => {
+                  setState({ ...initial, profileId: id, query: state.query });
+                  // 前のプロファイルの検索の経過は持ち越さない（配信が続いていても、検索ボタンを止めない）。
+                  setProgress(null);
+                }}
               />
             )}
           </div>
