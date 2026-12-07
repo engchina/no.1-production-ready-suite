@@ -220,7 +220,7 @@ describe("ApiErrorBanner / ApiErrorDetailList", () => {
   });
 
   // #6223: 見出しを操作の文にしても、なぜ失敗したか（backend の文・通信断の文）を本文に残す。
-  it("見出しだけを差し替えたら、失敗の理由を本文に出す。既定の文と同じ・見出しと同じなら出さない", () => {
+  it("見出しだけを差し替えたら、失敗の理由（無ければ既定の文）を本文に出す。見出しと同じ文なら出さない", () => {
     const backend = renderToStaticMarkup(
       <ApiErrorBanner error={new ProductApiError(409, ["同じ名前があります。"])} fallback="既定" summary="作成できませんでした。" />,
     );
@@ -234,6 +234,10 @@ describe("ApiErrorBanner / ApiErrorDetailList", () => {
       <ApiErrorBanner error={new TypeError("x is not a function")} fallback="作成できませんでした。" summary="作成できませんでした。" />,
     );
     expect(builtin).not.toContain("<p>");
+    const hint = renderToStaticMarkup(
+      <ApiErrorBanner error={new TypeError("x is not a function")} fallback="時間をおいて試してください。" summary="作成できませんでした。" />,
+    );
+    expect(hint).toContain("<p>時間をおいて試してください。</p>");
     const replaced = renderToStaticMarkup(
       <ApiErrorBanner error={new ProductApiError(409, ["同じ名前があります。"])} fallback="既定" summary="見出し" nextAction="渡した文" />,
     );
