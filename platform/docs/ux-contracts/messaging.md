@@ -1,6 +1,6 @@
 ---
 title: "ユーザーへのメッセージの提示（Messaging）"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-09-26
@@ -452,7 +452,7 @@ if (!query.data?.length) return <EmptyState title={…} hint={…} />;          
 
 ## 7. 手書きしない出し方と、代わりに使うチャネル
 
-既存の画面の移行は、手書きの `role="alert"` の 5 か所（RAG 4・Agent 1。#6183）を除いて終わっている（2026-12-07 に確認: `window.confirm` は 3 製品の `frontend/src` と `platform/packages` に無く、`console.error` を呼ぶのは共通の診断ログ `platform/packages/ui/src/lib/diagnostic-log.ts` だけ）。新しいコードでは左の形を書かず、右のチャネルを使う。
+既存の画面の移行は終わっている（2026-12-07 に確認: 最後に残った手書きの `role="alert"` の 5 か所（RAG 4・Agent 1）を #6183 で共有の部品に替えた。`window.confirm` は 3 製品の `frontend/src` と `platform/packages` に無く、`console.error` を呼ぶのは共通の診断ログ `platform/packages/ui/src/lib/diagnostic-log.ts` だけ）。新しいコードでは左の形を書かず、右のチャネルを使う。JSX の `role="alert"`（式・三項式の中の `"alert"` を含む）は adherence の lint が止める（共有の部品を実装する `packages/ui` は対象外。#6183）。
 
 | 書かない形 | 使うチャネル |
 |---|---|

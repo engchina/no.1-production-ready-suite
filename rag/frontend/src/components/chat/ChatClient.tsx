@@ -1,5 +1,6 @@
 import {
   AnswerFooter,
+  ApiErrorBanner,
   ChatComposer,
   ChatReadOnlyNotice,
   ChatAnswer,
@@ -837,7 +838,7 @@ export function ChatClient() {
       conversationSelectionVersionRef.current += 1;
       cancelSending();
       setLiveTurn(null);
-      setErrorText("");
+      setActionError(null);
       setActiveId(null);
     },
     errorMessage: (error, fallback) =>
@@ -891,7 +892,9 @@ export function ChatClient() {
   const [answerOutcomes, setAnswerOutcomes] = useState<
     Record<string, { failure?: ColumnFailureDetail; storageFailures?: StorageFailure[] }>
   >({});
-  const [errorText, setErrorText] = useState("");
+  // 会話の作成などの操作の失敗（送信の前の失敗）。入力欄の下（ChatComposer / ChatReadOnlyNotice の footer）に
+  // 3 製品で同じ ApiErrorBanner で出す（messaging.md §10.3.1・§11.3。#6183）。
+  const [actionError, setActionError] = useState<unknown>(null);
   const abortRef = useRef<AbortController | null>(null);
   const previousSearchAnswerProfileIdRef = useRef(searchAnswerProfileId);
   const conversationSelectionVersionRef = useRef(0);
@@ -910,7 +913,7 @@ export function ChatClient() {
     setLiveTurn(null);
     setFaqChoice(null);
     setClarifyChoice(null);
-    setErrorText("");
+    setActionError(null);
     cancelRename();
   }, [searchAnswerProfileId, setActiveId, setFaqChoice, setClarifyChoice, cancelRename]);
 
@@ -1053,7 +1056,7 @@ export function ChatClient() {
     if (id === activeId) return;
     cancelSending();
     setLiveTurn(null);
-    setErrorText("");
+    setActionError(null);
     setActiveId(id);
   }
 
@@ -1065,7 +1068,7 @@ export function ChatClient() {
     setWikiDraft(null);
     if (!searchAnswerProfileId || createConversation.isPending) return;
     const selectionVersion = ++conversationSelectionVersionRef.current;
-    setErrorText("");
+    setActionError(null);
     // 送れなかった・止めた質問は、新しい会話に持ち越さない（#907）。
     if (liveTurn && liveTurn.pending.status !== "sending") setLiveTurn(null);
     const emptyConversation = conversations.find(
@@ -1098,8 +1101,8 @@ export function ChatClient() {
       activeIdRef.current = created.id;
       setActiveId(created.id);
       focusComposer();
-    } catch {
-      if (selectionVersion === conversationSelectionVersionRef.current) setErrorText(t("chat.error.send"));
+    } catch (error) {
+      if (selectionVersion === conversationSelectionVersionRef.current) setActionError(error);
     }
   }
 
@@ -1190,7 +1193,7 @@ export function ChatClient() {
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
-    setErrorText("");
+    setActionError(null);
     // 添付は入力欄から外し、送った質問の下に出す（#2517）。同じ質問の送り直しは添付を付けない。
     outgoingAttachmentsRef.current =
       retryContent === undefined ? chatAttachments.take() : { ids: [], items: [] };
@@ -1344,7 +1347,7 @@ export function ChatClient() {
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
-    setErrorText("");
+    setActionError(null);
     outgoingAttachmentsRef.current = { ids: [], items: [] };
     const request: DeliverRequest = { content, fileScope };
     setLiveTurn(newLiveTurn(request));
@@ -1366,7 +1369,7 @@ export function ChatClient() {
   function resend() {
     if (!liveTurn || sending || pendingChoice) return;
     setSending(true);
-    setErrorText("");
+    setActionError(null);
     // 同じ質問（同じ localId）を送信中に戻す。経過時間は 0 から数え直す。
     const pending = withOptimisticChatStatus(liveTurn.pending, "sending");
     setLiveTurn({
@@ -1794,6 +1797,17 @@ export function ChatClient() {
         restore: restoreExcluded,
       };
 
+  // 操作の失敗は入力欄の下に、NL2SQL・Agent の停止の失敗と同じ ApiErrorBanner で出す（#6183）。要約は今の文のまま
+  // にし、HTTP ステータス・request ID などは「詳細」に出す。
+  const actionErrorBanner = actionError ? (
+    <ApiErrorBanner
+      error={actionError}
+      fallback={t("chat.error.send")}
+      summary={t("chat.error.send")}
+      testId="chat-action-error"
+    />
+  ) : null;
+
   return (
     <FileScopeContext.Provider value={fileScopeActions}>
     <div className="flex min-h-full shrink-0 flex-col lg:h-full lg:min-h-0">
@@ -1838,13 +1852,7 @@ export function ChatClient() {
                 // あるときだけ出す。
                 <ChatReadOnlyNotice
                   onStop={answerInProgress ? stop : undefined}
-                  footer={
-                    errorText ? (
-                      <p className="text-sm text-danger-fg" role="alert">
-                        {errorText}
-                      </p>
-                    ) : null
-                  }
+                  footer={actionErrorBanner}
                 />
               ) : (
               <>
@@ -1928,12 +1936,8 @@ export function ChatClient() {
                   sendTestId="chat-run-stop"
                   // 会話の添付（#2517。運用設定で有効なときだけ）。
                   attachments={chatAttachments.composer}
+                  footer={actionErrorBanner}
                 />
-                {errorText ? (
-                  <p className="text-sm text-danger-fg" role="alert">
-                    {errorText}
-                  </p>
-                ) : null}
               </>
               )
             }

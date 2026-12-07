@@ -512,6 +512,30 @@ test("Excel から評価ケースを取り込み（確認して置き換え）�
   await expect.poll(() => mockApi.lastRequest("GET", "/api/evaluation-sets/template.xlsx")).toBeDefined();
 });
 
+test("取り込んだ評価ケースが上限を超えたら、操作の行の直下に共有の FormStatus で知らせる（#6183）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  seedSet(mockApi);
+  mockApi.state.parsedCases = Array.from({ length: 51 }, (_, index) => ({
+    id: `case-${index + 1}`,
+    question: `質問 ${index + 1}`,
+    expected: `要点 ${index + 1}`,
+    expected_tools: [],
+  }));
+  await page.goto("/evaluation?id=evset-seeded");
+  await page.getByTestId("evaluation-set-file").setInputFiles({
+    name: "cases.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from("PK-mock"),
+  });
+  const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+  await dialog.getByRole("button", { name: "置き換える" }).click();
+  await expect(page.getByTestId("evaluation-cases-toolbar")).toContainText("全 51 件");
+  // 手書きの段落ではなく FormStatus（danger のアイコン付き・role="alert"）。
+  const status = page.getByRole("alert").filter({ hasText: "評価ケースは 1 回 50 件までです。" });
+  await expect(status).toBeVisible();
+  await expect(status.locator("svg")).toHaveCount(1);
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test("保存していない変更があるときは、一覧へ戻る前に確かめる。一覧から評価セットを削除できる", async ({ page, mockApi }) => {
   seedSet(mockApi);
   await page.goto("/evaluation?id=evset-seeded");
