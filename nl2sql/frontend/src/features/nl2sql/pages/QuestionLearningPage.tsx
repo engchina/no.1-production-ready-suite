@@ -363,6 +363,24 @@ export function QuestionClassifierModelsPage() {
     };
   }, [abortAll]);
 
+  /**
+   * 操作（学習候補の追加・訓練データの取込・更新・削除）が成功した後の、Classifier の状態と訓練データの取り直し。
+   * 失敗は訓練データの読み込みの失敗として出し、throw しない（成功した操作を「失敗しました」と出すと、やり直しで
+   * 同じ訓練データが二重に登録される。Issue 6237）。
+   */
+  const reloadClassifierAfterChange = async () => {
+    try {
+      const [statusData, trainingData] = await Promise.all([
+        apiGet<ClassifierStatusData>("/api/nl2sql/classifier"),
+        apiGet<ClassifierTrainingDataData>("/api/nl2sql/classifier/training-data"),
+      ]);
+      setClassifierStatus(statusData);
+      setClassifierTrainingData(trainingData);
+    } catch (err) {
+      showActionError("trainingData", err, t("qcm.error.trainingData"));
+    }
+  };
+
   const refreshTrainingData = async (announce = false) => {
     if (loading) return;
     setLoading("training-load");
@@ -409,14 +427,9 @@ export function QuestionClassifierModelsPage() {
           })),
         }
       );
-      const [statusData, trainingData] = await Promise.all([
-        apiGet<ClassifierStatusData>("/api/nl2sql/classifier"),
-        apiGet<ClassifierTrainingDataData>("/api/nl2sql/classifier/training-data"),
-      ]);
-      setClassifierStatus(statusData);
-      setClassifierTrainingData(trainingData);
-      await loadCandidates();
       toast.success(t("qcm.candidates.added", { count: data.imported_count }));
+      await reloadClassifierAfterChange();
+      await loadCandidates();
     } catch (err) {
       setCandidateActionError(apiErrorMessage(err, t("qcm.candidates.error.add")));
     } finally {
@@ -449,10 +462,9 @@ export function QuestionClassifierModelsPage() {
     try {
       const data = await uploadClassifierTrainingFile(file, classifierReplace);
       setEditingExampleId("");
-      setClassifierStatus(await apiGet<ClassifierStatusData>("/api/nl2sql/classifier"));
-      setClassifierTrainingData(await apiGet<ClassifierTrainingDataData>("/api/nl2sql/classifier/training-data"));
       // 取込の成功は Toast だけで知らせる（同じ起点の結果を面と二重に出さない。messaging.md §10.1 / §10.2）。
       toast.success(t("learning.classifier.imported", { count: data.imported_count, total: data.total_examples }));
+      await reloadClassifierAfterChange();
     } catch (err) {
       showActionError("import", err, t("learning.error.classifier"));
     } finally {
@@ -528,14 +540,9 @@ export function QuestionClassifierModelsPage() {
         text: editingText.trim(),
         profile_id: editingProfileId,
       });
-      const [statusData, trainingData] = await Promise.all([
-        apiGet<ClassifierStatusData>("/api/nl2sql/classifier"),
-        apiGet<ClassifierTrainingDataData>("/api/nl2sql/classifier/training-data"),
-      ]);
-      setClassifierStatus(statusData);
-      setClassifierTrainingData(trainingData);
       setEditingExampleId("");
       toast.success(t("qcm.training.updated"));
+      await reloadClassifierAfterChange();
     } catch (err) {
       showActionError("trainingData", err, t("qcm.training.error.update"));
     } finally {
@@ -559,8 +566,8 @@ export function QuestionClassifierModelsPage() {
         `/api/nl2sql/classifier/training-data/${example.id}`
       );
       setClassifierTrainingData(trainingData);
-      setClassifierStatus(await apiGet<ClassifierStatusData>("/api/nl2sql/classifier"));
       toast.success(t("qcm.training.deleted"));
+      await reloadClassifierAfterChange();
     } catch (err) {
       showActionError("trainingData", err, t("qcm.training.error.delete"));
     } finally {

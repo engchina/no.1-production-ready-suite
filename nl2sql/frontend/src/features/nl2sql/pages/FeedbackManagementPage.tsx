@@ -571,6 +571,19 @@ export function FeedbackManagementPage() {
     void refreshSelectAiFeedback(nextProfile, false, null, { offset: 0, limit: entriesPaging.pageSize });
   };
 
+  /**
+   * 操作（削除・vector index の更新）が成功した後の一覧の取り直し。失敗は一覧の読み込みの失敗として出し、throw しない
+   * （成功した操作を「失敗しました」と出さない。Issue 6237）。操作の結果の面（未実行の理由）があれば残す。
+   */
+  const reloadSelectAiFeedbackAfterChange = async () => {
+    try {
+      showSelectAiFeedback(await fetchSelectAiFeedback(profileName));
+    } catch (err) {
+      const message = apiErrorMessage(err, t("feedbackManagement.error.load"));
+      setActionResult((current) => current ?? { origin: "entries", tone: "danger", message });
+    }
+  };
+
   const deleteSelectedFeedback = async () => {
     if (loading) return;
     if (!selectedSelectAiFeedback || !profileName.trim()) return;
@@ -592,7 +605,7 @@ export function FeedbackManagementPage() {
       const resultMessage = data.warnings.join(" ") || t("feedbackManagement.deleted");
       if (data.executed) toast.success(resultMessage);
       else setActionResult({ origin: "entryDetail", tone: "danger", message: resultMessage });
-      showSelectAiFeedback(await fetchSelectAiFeedback(profileName));
+      await reloadSelectAiFeedbackAfterChange();
     } catch (err) {
       showActionError("entryDetail", err, t("feedbackManagement.error.delete"));
     } finally {
@@ -614,7 +627,7 @@ export function FeedbackManagementPage() {
       const resultMessage = data.warnings.join(" ") || t("feedbackManagement.index.updated");
       if (data.executed) toast.success(resultMessage);
       else setActionResult({ origin: "vectorIndex", tone: "danger", message: resultMessage });
-      showSelectAiFeedback(await fetchSelectAiFeedback(profileName));
+      await reloadSelectAiFeedbackAfterChange();
     } catch (err) {
       showActionError("vectorIndex", err, t("feedbackManagement.error.update"));
     } finally {

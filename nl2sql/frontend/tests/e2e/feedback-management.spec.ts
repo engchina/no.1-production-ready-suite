@@ -602,3 +602,37 @@ test("読み取りに失敗したら「フィードバックはまだありま�
   await expect(page.getByText("読み取れませんでした。")).toBeVisible();
   await expect(page.getByText("フィードバックはまだありません")).toHaveCount(0);
 });
+
+test("Select AI feedback の削除が成功し、その後の取り直しだけが失敗しても、削除の失敗として出さない（Issue 6237）", async ({ page }) => {
+  await mockFeedbackApi(page, { selectAiEntryCount: 3 });
+  // 削除（POST）は成功させ、その後の一覧の取り直し（GET）だけを失敗させる。
+  let deleted = false;
+  await page.route("**/api/nl2sql/select-ai/feedback/delete", (route) => {
+    deleted = true;
+    return envelope(route, { runtime: "oracle", executed: true, status: "deleted", warnings: [] });
+  });
+  await page.route("**/api/nl2sql/select-ai/feedback?**", (route) =>
+    deleted
+      ? route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ data: null, error_messages: ["合成の失敗: 一覧を取得できません。"] }),
+        })
+      : route.fallback()
+  );
+  await page.goto("/feedback-management?tab=entries");
+  const detail = page.getByTestId("feedback-management-entry-detail");
+  await expect(page.getByTestId("feedback-management-entries-scroll-region").locator("tbody tr")).toHaveCount(3);
+  await expect(detail).toContainText("select ai showsql 確認 1");
+
+  await page.getByTestId("feedback-selected-sql-actions").getByRole("button", { name: "その他の操作" }).click();
+  await page.getByRole("menuitem", { name: "選択したフィードバックを削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "選択したフィードバックを削除" }).click();
+
+  // 削除は成功している。取り直しの失敗は一覧の読み込みの失敗として一覧の上に出し、削除の結果の場所（詳細）には出さない
+  // （以前は詳細に削除の失敗として出て、もう一度削除を促す形になっていた）。
+  await expect(page.getByText("Select AI feedback を削除しました。")).toBeVisible();
+  await expect(page.getByText("合成の失敗: 一覧を取得できません。")).toBeVisible();
+  await expect(detail).not.toContainText("合成の失敗: 一覧を取得できません。");
+  await expect(page.getByText("Select AI feedback の削除に失敗しました。")).toHaveCount(0);
+});
