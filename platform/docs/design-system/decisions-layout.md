@@ -245,7 +245,7 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 
 ### `ListDetailLayout`（新規）— ★ 一覧は狭く、詳細は広く。xl 未満は 1 ペイン（#2281）
 
-`ListDetailLayout` の `listVariant="table"` は、1 ペインの主一覧を標準の表として出す。見出しと件数は `listHeader` の `Section` / `ListToolbar`、表の枠と高さは `DataTable` の `visibleRows`、ページ送りは `listFooter` が持つ。見出し・件数・表・ページ送りは 1 つのまとまり（`Card` の `plain`。箱ではなく本文の面に直接置く。#6158）にまとめる。固定の高さは外側に付けず、選択・詳細・戻るときのフォーカスの復元は従来どおりとする（#5043）。2 ペインでは従来の一覧列の構成を使う（#3749）。
+`ListDetailLayout` の `listVariant="table"` は、1 ペインの主一覧を標準の表として出す。見出しと件数は `listHeader` の `Section` / `ListToolbar`、表の枠と高さは `DataTable` の `visibleRows`、ページ送りは `listFooter` が持つ。見出し・件数・表・ページ送りは 1 つの白い箱（`Card`。`data-list-detail-card`。#6241）にまとめる。固定の高さは外側に付けず、選択・詳細・戻るときのフォーカスの復元は従来どおりとする（#5043）。2 ペインでは従来の一覧列の構成を使う（#3749）。
 
 `ListDetailLayout layout="single"` は、幅に関わらず全幅の一覧から全幅の詳細へ切り替える選択肢です。既定の `responsive` は xl 以上で分割します。戻る操作は画面の `PageHeader` が持ち、URL の選択は `useUrlSelection` の `singlePane: true` とそろえます（#3635）。
 
