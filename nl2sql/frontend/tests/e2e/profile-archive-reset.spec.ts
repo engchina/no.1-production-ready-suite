@@ -754,6 +754,40 @@ test("プロファイルの削除の失敗は、編集画面の「削除」の�
   await page.screenshot({ path: testInfo.outputPath("profile-delete-error.png"), fullPage: true });
 });
 
+test("削除の応答の前に編集画面を離れていたら、失敗は Toast で知らせ、開き直した編集画面に古い失敗を出さない（#6213）", async ({ page }) => {
+  await mockProfileManagement(page);
+  let releaseDelete: () => void = () => undefined;
+  const deleteGate = new Promise<void>((resolve) => {
+    releaseDelete = resolve;
+  });
+  await page.route("**/api/nl2sql/profiles/*", async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    await deleteGate;
+    await route.fulfill({ status: 409, json: { detail: "合成の削除の失敗" } });
+  });
+  await page.goto("/profiles");
+  await page.getByRole("row").filter({ hasText: "営業プロファイル" }).locator("td").nth(0).click();
+  await expect(page.getByLabel("名称")).toHaveValue("営業プロファイル");
+  await page.getByTestId("profile-editor-actions").getByRole("button", { name: "その他の操作" }).click();
+  await page.getByRole("menuitem", { name: "削除", exact: true }).click();
+  await page
+    .getByRole("alertdialog", { name: "プロファイルを削除しますか" })
+    .getByRole("button", { name: "削除", exact: true })
+    .click();
+
+  // 応答の前に一覧へ戻る（ブラウザの「戻る」）。起点の操作が画面に無いので、失敗は Toast で知らせる。
+  await page.goBack();
+  await expect(page.locator("#profile-management-panel-list")).toBeVisible();
+  releaseDelete();
+  await expect(page.getByRole("region", { name: "通知" }).getByText("合成の削除の失敗")).toBeVisible();
+  await expect(page.getByTestId("profile-delete-error")).toHaveCount(0);
+
+  // 同じ業務プロファイルを開き直しても、前の削除の失敗は出さない。
+  await page.getByRole("row").filter({ hasText: "営業プロファイル" }).locator("td").nth(0).click();
+  await expect(page.getByLabel("名称")).toHaveValue("営業プロファイル");
+  await expect(page.getByTestId("profile-delete-error")).toHaveCount(0);
+});
+
 // 各主要導線の最終状態で全テキスト・入力欄の字体継承を確認する。
 test.afterEach(async ({ page }, testInfo) => {
   if (testInfo.status === "skipped") return;

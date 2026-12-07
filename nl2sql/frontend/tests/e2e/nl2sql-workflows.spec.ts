@@ -20978,17 +20978,35 @@ test("コメント管理の取得・生成の失敗は、結果の区画に失�
   await expectStackedBelow(inputPanel.getByRole("button", { name: "SQL 生成" }), inputGenerateError);
 });
 
-/** 表が 1 件も無い catalog（スキーマ参照に「スキーマを更新」の枠が出る）。 */
-async function mockEmptySchemaCatalog(page: Page) {
+/**
+ * 表が 1 件も無い catalog（スキーマ参照に「スキーマを更新」の枠が出る）。`hasTables` が true を返す間は、表の一覧に
+ * 表を返す（検索・業務プロファイルの切替で表が出て、枠が無くなる場面）。
+ */
+async function mockEmptySchemaCatalog(page: Page, hasTables: () => boolean = () => false) {
   await mockNl2SqlApi(page);
   await page.unroute("**/api/schema/catalog");
   await page.route("**/api/schema/catalog", (route) =>
     fulfillJson(route, { refreshed_at: "2026-06-21T10:00:00.000Z", tables: [] })
   );
   await page.unroute("**/api/schema/objects?*");
-  await page.route("**/api/schema/objects?*", (route) =>
-    fulfillJson(route, { items: [], next_cursor: null, total: 0, catalog_version: 1 })
-  );
+  await page.route("**/api/schema/objects?*", (route) => {
+    const tables = hasTables() ? schemaCatalog.tables : [];
+    return fulfillJson(route, {
+      items: tables.map((table) => ({
+        owner: table.owner,
+        object_name: table.table_name,
+        object_type: table.table_type,
+        logical_name: table.logical_name,
+        comment: table.comment,
+        row_count: table.row_count,
+        column_count: table.columns.length,
+        last_ddl_at: "",
+      })),
+      next_cursor: null,
+      total: tables.length,
+      catalog_version: 1,
+    });
+  });
   await page.unroute("**/api/nl2sql/profiles");
   await page.route("**/api/nl2sql/profiles", (route) =>
     fulfillJson(route, [{ ...profiles[0], allowed_tables: [], allowed_views: [] }])
@@ -21041,6 +21059,31 @@ test("スキーマ参照の「スキーマを更新」で始めた job の失敗
   await panelButton.click();
   await expect(schemaPanel.getByTestId("schema-reference-refreshing")).toBeVisible();
   await expect(page.getByText("開始できませんでした")).toHaveCount(0);
+});
+
+test("スキーマ参照の「スキーマを更新」の失敗は、検索で表が出てボタンの枠が無くなった後も、同じパネルの中に 1 つだけ残る（#6213）", async ({ page }) => {
+  let tablesVisible = false;
+  await mockEmptySchemaCatalog(page, () => tablesVisible);
+  await page.route("**/api/schema/refresh-jobs", (route) =>
+    route.fulfill({ status: 503, json: { detail: "合成の開始の失敗" } })
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/query");
+  const schemaPanel = page.getByTestId("nl2sql-schema-reference");
+  const panelButton = schemaPanel.getByRole("button", { name: "スキーマを更新", exact: true });
+  await panelButton.click();
+  const panelError = schemaPanel.getByTestId("schema-reference-refresh-error");
+  await expect(panelError).toContainText("合成の開始の失敗");
+
+  // 検索で表が出ると「スキーマを更新」の枠は無くなる。失敗はページ先頭へ移さず、同じパネルの中に 1 つだけ残す。
+  tablesVisible = true;
+  await schemaPanel.getByRole("searchbox").fill("INVOICES");
+  await expect(schemaPanel.getByRole("button", { name: "請求 を開閉" })).toBeVisible();
+  await expect(panelButton).toHaveCount(0);
+  await expect(panelError).toHaveCount(1);
+  await expect(panelError).toContainText("DB 構造の再取得を開始できませんでした。");
+  await expect(page.getByTestId("query-page-notice-schema-refresh")).toHaveCount(0);
+  await expect(page.getByText("合成の開始の失敗")).toHaveCount(1);
 });
 
 test("スキーマ参照の「スキーマを更新」の開始の失敗は、押したボタンの直下に出す。ヘッダー起点の失敗はページ先頭のまま（#6213）", async ({ page }, testInfo) => {
