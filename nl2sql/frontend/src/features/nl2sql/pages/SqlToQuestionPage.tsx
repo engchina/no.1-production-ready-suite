@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ArrowRightLeft, BookOpen, Database, FileText, RefreshCw } from "lucide-react";
 
 import {
+  apiErrorMessage,
   toast,
   Button,
   EmptyState,
@@ -797,7 +798,7 @@ function SchemaPreview({
 }
 
 function actionableError(error: unknown, fallback: string) {
-  const message = error instanceof Error ? error.message : fallback;
+  const message = apiErrorMessage(error, fallback);
   return `${message} ${t("sqlToQuestion.error.retryHint")}`;
 }
 

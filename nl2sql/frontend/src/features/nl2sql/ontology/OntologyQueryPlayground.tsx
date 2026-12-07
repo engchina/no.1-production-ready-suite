@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import {
+  apiErrorMessage,
   Button,
   Banner,
   EmptyState,
@@ -665,9 +666,7 @@ export function OntologyQueryPlayground({
       setServerSearch({
         status: "error",
         message:
-          err instanceof Error && err.message
-            ? err.message
-            : t("ontologyPlayground.serverSearch.error"),
+          apiErrorMessage(err, t("ontologyPlayground.serverSearch.error")),
       });
     }
   };
