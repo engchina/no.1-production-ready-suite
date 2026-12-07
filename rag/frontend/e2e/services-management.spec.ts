@@ -621,6 +621,41 @@ test("取得に失敗したら再試行できる", async ({ page }) => {
   await expect(page.getByRole("button", { name: "再試行" })).toBeVisible();
 });
 
+test("ログを読み取れなかったら、共有の ApiErrorState で要約・再試行・閉じた詳細を出す（#6183）", { tag: "@responsive" }, async ({ page }) => {
+  await mockServices(page);
+  let logsFail = true;
+  await page.route("**/api/services/*/logs**", async (route) => {
+    if (!logsFail) {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 404,
+      json: { data: null, error_messages: ["指定したサービスのログが見つかりません。"], warning_messages: [] },
+    });
+  });
+
+  await page.goto("/settings/services");
+  await page.getByRole("button", { name: "Docling の操作" }).click();
+  await page.getByRole("menuitem", { name: "ログ" }).click();
+
+  const failure = page.getByTestId("services-logs-error");
+  await expect(failure).toHaveAttribute("role", "alert");
+  await expect(failure).toContainText("指定したサービスのログが見つかりません。");
+  // 技術的な情報は閉じた「詳細」に入れる（error.message を本文にそのまま出すだけにしない）。
+  const details = failure.locator("details");
+  await expect(details).not.toHaveAttribute("open", "");
+  await expect(details.locator("summary")).toHaveText("詳細");
+  const retry = failure.getByRole("button", { name: "再試行" });
+  await expect(retry).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  logsFail = false;
+  await retry.click();
+  await expect(page.getByText("parser-docling boot complete")).toBeVisible();
+  await expect(failure).toHaveCount(0);
+});
+
 test("別のサービスの操作を続けて始めても、先の操作の実行中の表示と結果を失わない", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 760 });
   await mockServices(page, { controlEnabled: true });

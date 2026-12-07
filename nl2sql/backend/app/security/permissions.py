@@ -845,6 +845,13 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/recommend-profile"): _QUERY_GENERATE,
     ("POST", "/nl2sql/similar-history"): _QUERY_GENERATE,
     # ---- Ontology の query session（実行だけ SQL 実行の権限） ----
+    # 回答前の確認の最初の 2 つ（業務プロファイルの推薦と確定）。呼ぶのは SQL 生成の画面だけで、
+    # 続く query session と同じ権限にする（#6196。構築の権限だけでは使えない）。
+    ("POST", "/nl2sql/ontology/profile-recommendations"): _QUERY_GENERATE,
+    (
+        "POST",
+        "/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm",
+    ): _QUERY_GENERATE,
     ("POST", "/nl2sql/query-sessions"): _QUERY_GENERATE,
     ("GET", "/nl2sql/query-sessions/{session_id}"): _QUERY_GENERATE,
     ("POST", "/nl2sql/query-sessions/{session_id}/apply"): _QUERY_GENERATE,
@@ -1067,11 +1074,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/ontology-build/{job_id}/cancel"): _ONTOLOGY_BUILD,
     ("POST", "/nl2sql/ontology-build/{job_id}/retry"): _ONTOLOGY_BUILD,
     ("GET", "/nl2sql/ontology-publish/{job_id}"): _ONTOLOGY_BUILD,
-    ("POST", "/nl2sql/ontology/profile-recommendations"): _ONTOLOGY_BUILD,
-    (
-        "POST",
-        "/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm",
-    ): _ONTOLOGY_BUILD,
     ("POST", "/nl2sql/ontology/proposals/batch-accept"): _ONTOLOGY_BUILD,
     ("GET", "/nl2sql/ontology/proposals/{proposal_id}"): _ONTOLOGY_BUILD,
     ("POST", "/nl2sql/ontology/proposals/{proposal_id}/accept"): _ONTOLOGY_BUILD,

@@ -4,6 +4,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Fieldset,
   FormActionBar,
   FormGrid,
   FormStatus,
@@ -237,25 +238,29 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
           </p>
         </div>
         {(["rrf_method_ratio"] as const).map((key) => (
-          <fieldset key={key} className="space-y-2">
-            <legend className="text-sm font-medium text-fg">{t(`settings.answering.${key}`)}</legend>
-            <div data-fieldset-body>
-              <FormGrid>
-                {([0, 1] as const).map((index) => <TextField
-                  key={index} id={`${key}-${index}`} width="xs" type="number" min={0} step="any"
-                  label={t(`settings.answering.${key}.${index}`)}
-                  value={String(form[key]?.[index] ?? [7,3][index])}
-                  disabled={disabled} onChange={(event) => {
-                    const ratio: [number, number] = [...(form[key] ?? [0,0])];
-                    ratio[index] = Number(event.target.value);
-                    update({ [key]: ratio });
-                  }}
-                />)}
-              </FormGrid>
-            </div>
-          </fieldset>
+          // 比重の組の検証エラーは、群の直下に共有の Fieldset の error（FieldError）で出す（messaging.md §3.2。#6183）。
+          <Fieldset
+            key={key}
+            id={key}
+            legend={t(`settings.answering.${key}`)}
+            error={invalidRatio ? t("settings.answering.rrfInvalid") : undefined}
+          >
+            <FormGrid>
+              {([0, 1] as const).map((index) => <TextField
+                key={index} id={`${key}-${index}`} width="xs" type="number" min={0} step="any"
+                label={t(`settings.answering.${key}.${index}`)}
+                value={String(form[key]?.[index] ?? [7,3][index])}
+                // 群のエラーを各欄の説明にも結ぶ（欄にフォーカスしたときに読み上げる）。
+                aria-describedby={invalidRatio ? `${key}-error` : undefined}
+                disabled={disabled} onChange={(event) => {
+                  const ratio: [number, number] = [...(form[key] ?? [0,0])];
+                  ratio[index] = Number(event.target.value);
+                  update({ [key]: ratio });
+                }}
+              />)}
+            </FormGrid>
+          </Fieldset>
         ))}
-        {invalidRatio ? <p role="alert" className="text-sm text-danger-fg">{t("settings.answering.rrfInvalid")}</p> : null}
       </SettingsGroup>
       {/* 以下の群は回答の処理の順（rerank → 切った起点からの検索拡張 → 文脈の補完 → 生成。#5389）に並べる。 */}
       <SettingsGroup id="rerank-title" title={t("settings.answering.rerankTitle")} flush>

@@ -9,6 +9,7 @@ import {
   EmptyState,
   FormActionBar,
   FormGrid,
+  FormStatus,
   ObjectActionBar,
   PageBody,
   PageHeader,
@@ -547,11 +548,8 @@ export function EvaluationSetEditor({
               onChange={(event) => void onFile(event.target.files?.[0])}
             />
           </div>
-          {tooMany ? (
-            <p className="text-sm text-danger-fg" role="alert">
-              {t("evaluation.form.tooMany")}
-            </p>
-          ) : null}
+          {/* 件数の上限を超えたことは、追加・取り込みの操作の行の直下に共有の FormStatus で出す（messaging.md §3.3。#6183）。 */}
+          <FormStatus tone="danger" message={tooMany ? t("evaluation.form.tooMany") : null} />
           {draft.cases.length === 0 ? (
             <EmptyState title={t("evaluation.set.noCases")} hint={t("evaluation.set.noCasesHint")} />
           ) : (

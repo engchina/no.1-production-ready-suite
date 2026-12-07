@@ -1,6 +1,6 @@
 ---
 title: "ARCHITECTURE — RAG / NL2SQL / Agent はこのデザインシステムをどう使うか"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-09-13
@@ -218,6 +218,7 @@ const FILE_STATUS: Record<FileStatus, StatusBadgeProps["variant"]> = {
 - アイコン付きの入力欄（検索欄）の手書き（アイコンの分の `pl-*` を持つ `<input>`）→ `TextField` の `leadingIcon` / `trailing` / `onClear`
 - 検索して選ぶ選択欄（`SearchableSelectField`）の `leadingIcon` に虫眼鏡（`Search` 系）を渡す → 渡さない。閉じたボタンは選んだ値と開閉の印だけで、虫眼鏡は開いたパネルの中の検索欄だけ（README §4「`SearchableSelectField` の閉じたボタン」、#1771）
 - 開閉できる領域の手書き（JSX の `<details>`）→ `Disclosure`（開閉の状態は `DisclosureChevron`。#397）
+- エラーの表示の `role="alert"` の手書き（JSX の `role` の値の `"alert"`。式・三項式の中も）→ 欄・群の検証は `FieldError`（`TextField` / `Fieldset` などの `error`）、ボタンの操作の結果は `FormStatus`、処理・操作の失敗は `ApiErrorBanner` / `Banner`、領域の読み取りの失敗は `ApiErrorState` / `DataLoadFailureState`（UX 契約 messaging.md §7。#6183）
 - `<table>` の手書き → `DataTable`（例外は元の文書の表を再現して編集するグリッドだけ。理由を添えて局所的に除外する。#129 / #800）
 - `PageHeader` の `actions` に JSX（`<Button>` 等）を渡す → `{ id, kind, label, icon, onClick }` の配列（#800）
 - 詳細・作成・編集の画面の確定（`id: "save"` / `"discard"`、`back` のある `PageHeader` の `id: "create"`）を `PageHeader` の `actions` に入れる → フォームの末尾の `FormActionBar`（画面の下端に貼り付けない。README §4「詳細・作成・編集の画面の操作」、#1786 / #2715）

@@ -109,6 +109,10 @@
             "message": "開閉できる領域は <details> / <summary> を手書きせず Disclosure（@production-ready/ui）を使う。手書きすると開閉の Chevron・見出し全体の押せる領域・フォーカスの表示が漏れる（#397）。Disclosure で表せない所（展開できる表の行など）だけ理由を添えて局所的に除外し、状態は DisclosureChevron で示す。"
           },
           {
+            "selector": ":matches(JSXAttribute[name.name='role'] Literal[value='alert'], JSXAttribute[name.name='role'] TemplateElement[value.raw='alert'])",
+            "message": "エラーの表示に role=\"alert\" を手書きしない。欄・群の検証は FieldError（TextField / Fieldset などの error）、ボタンの操作の結果は FormStatus、処理・操作の失敗は ApiErrorBanner / Banner、領域の読み取りの失敗は ApiErrorState / DataLoadFailureState（@production-ready/ui）を使う。アイコン・「詳細」・再試行・読み上げの形がほかの画面の同じ種類のエラーとそろう（messaging.md §7、#6183）。"
+          },
+          {
             "selector": "JSXOpeningElement[name.name='Disclosure'] > JSXAttribute[name.name='summary'] > JSXExpressionContainer > ConditionalExpression",
             "message": "Disclosure の summary を三項式で切り替えない（summary={open ? \"…を隠す\" : \"…を表示\"} など）。summary は開閉にかかわらず固定の名詞にし、開閉の状態は DisclosureChevron が示す。現在値・補足は description、件数・状態は meta に置く（docs/design-system/README.md §4「Disclosure」、#397 / #5480）。"
           },
