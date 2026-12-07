@@ -42,6 +42,7 @@ export const chatJa = {
   "chat.searchAnswerProfile.error": "検索・回答プロファイルを読み込めませんでした。",
   "chat.messages.loading": "会話の内容を読み込んでいます",
   "chat.sessions.new": "新しい会話",
+  "chat.sessions.createError": "新しい会話を作成できませんでした。",
   "chat.sessions.empty": "まだ会話がありません。「新しい会話」から始めてください。",
   "chat.sessions.untitled": "新しい会話",
   "chat.sessions.metadata": "{count}件・{updatedAt}",
