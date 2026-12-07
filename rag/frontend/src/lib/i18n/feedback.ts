@@ -102,7 +102,8 @@ export const feedbackJa = {
   "feedback.promote.evaluation": "品質評価のケースを書き出す",
   "feedback.promote.evaluationDone":
     "品質評価のケースを Excel に書き出しました。行を評価リクエストの Excel に写して、品質評価でアップロードしてください。",
-  "feedback.promote.error": "操作に失敗しました。時間をおいて再試行してください。",
+  "feedback.promote.faqError": "登録済みQ&Aに登録できませんでした。",
+  "feedback.promote.evaluationError": "品質評価のケースを書き出せませんでした。",
   "feedback.detail.legacyTitle": "本文は保存されていません",
   "feedback.detail.legacyHint": "この評価は本文保存を開始する前の履歴です。分類情報と実行情報を確認してください。",
   "feedback.detail.page": "{count}ページ",

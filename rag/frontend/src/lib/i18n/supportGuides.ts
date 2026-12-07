@@ -199,7 +199,8 @@ export const supportGuidesJa = {
     "今の下書きを新しい版として公開し、回答に使います。前に公開した版は履歴に残ります。",
   "supportGuides.archived": "業務ガイドをアーカイブしました。",
   "supportGuides.restored": "業務ガイドをアーカイブから戻しました。",
-  "supportGuides.statusError": "状態を変えられませんでした。",
+  "supportGuides.archiveError": "業務ガイドをアーカイブできませんでした。",
+  "supportGuides.restoreError": "業務ガイドをアーカイブから戻せませんでした。",
   "supportGuides.archiveConfirm.title": "この業務ガイドをアーカイブしますか？",
   "supportGuides.archiveConfirm.description":
     "「{name}」を回答に使わなくなります。公開した版の履歴は残り、あとで戻せます。",
@@ -363,7 +364,7 @@ export const supportGuidesJa = {
   "supportGuides.processImport.save": "選んだものを下書きにする",
   "supportGuides.processImport.saveHint": "業務ガイドは下書きとして足します。確かめてから公開してください。",
   "supportGuides.processImport.saved": "業務ガイド {guides} 件を下書きにしました。",
-  "supportGuides.processImport.saveError": "下書きにできませんでした。",
+  "supportGuides.processImport.saveError": "選んだものを下書きにできませんでした。",
   "supportGuides.change.added": "追加",
   "supportGuides.change.removed": "削除",
   "supportGuides.change.changed": "変更",

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "./fixtures/test";
-import { mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { expectBelowOrigin, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 type FileStatus = "UPLOADED" | "INGESTING" | "INDEXED" | "ERROR";
 
@@ -401,3 +401,37 @@ async function expectNoHorizontalOverflow(page: Page) {
   });
   expect(hasOverflow).toBe(false);
 }
+
+test("一括削除で消せなかった文書があるときは、結果を一括操作のバーの直下に残す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  const documents: DocumentSummary[] = [
+    documentSummary("doc-1", "synthetic-a.txt", "UPLOADED"),
+    documentSummary("doc-2", "synthetic-b.txt", "INDEXED"),
+  ];
+  await mockDocumentIndexApi(page, documents, (id) => {
+    const index = documents.findIndex((document) => document.id === id);
+    if (index >= 0) documents.splice(index, 1);
+  });
+  // 2 件目の削除だけ失敗させる。
+  await page.route("**/api/documents/doc-2", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 409, json: { data: null, error_messages: ["合成の削除の失敗の理由。"], warning_messages: [] } })
+      : route.fallback(),
+  );
+  await page.goto("/file-list");
+  await page.locator("tbody tr").filter({ hasText: "synthetic-a.txt" }).getByRole("checkbox").check();
+  await page.locator("tbody tr").filter({ hasText: "synthetic-b.txt" }).getByRole("checkbox").check();
+  await page.getByRole("button", { name: "一括削除 (2)" }).click();
+  await page.getByRole("alertdialog", { name: "選択した 2 件を削除しますか？" }).getByRole("button", { name: "一括削除" }).click();
+
+  // Toast だけにせず、一括操作のバーの直下の固定の面に、一括削除の結果と理由を残す（閉じるまで）。
+  const result = page.getByTestId("file-list-bulk-delete-result");
+  await expect(result).toContainText("1/2 件を削除しました。削除できなかったドキュメントがあります。");
+  await expect(result).toContainText("合成の削除の失敗の理由。");
+  await expectBelowOrigin(result, page.getByTestId("file-list-bulk-actions"));
+  await expect(page.getByText("合成の削除の失敗の理由。")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "synthetic-a.txt" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "synthetic-b.txt" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await result.getByRole("button", { name: "閉じる" }).click();
+  await expect(result).toHaveCount(0);
+});

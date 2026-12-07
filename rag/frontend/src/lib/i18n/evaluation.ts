@@ -34,6 +34,7 @@ export const evaluationJa = {
   "evaluation.testsets.batchTitle": "{count} 問を確認済みにしますか？",
 
   "evaluation.testsets.batch": "選んだ項目を確認済みにする",
+  "evaluation.testsets.batchError": "選んだ項目を確認済みにできませんでした。",
 
   "evaluation.testsets.deleteHelp": "この項目をテストセットから除きます。保存後に確定します。過去の評価は変わりません。",
 
@@ -425,6 +426,8 @@ export const evaluationJa = {
   "evaluation.testsets.finished": "終わった日時",
   "evaluation.testsets.items": "項目",
   "evaluation.testsets.showItems": "評価の項目を表示する",
+  "evaluation.testsets.showItemsError": "評価の項目を表示できませんでした。",
+  "evaluation.testsets.sourcesLoadError": "元にする品質評価を読み込めませんでした。",
   "evaluation.testsets.selectAll": "すべて選択",
   "evaluation.testsets.clear": "選択を解除",
   "evaluation.testsets.selected": "{count} 件を選択中（上限 200 件）",

@@ -2,7 +2,7 @@ import { editThreeLineProse } from "./_multiline-prose";
 import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page, type Route, test } from "./fixtures/test";
 import { findClippedPlaceholders, findToolbarMisalignment } from "../../../platform/packages/ui/e2e/layout-checks";
-import { expectNoPageOverflow, expectSearchablePanelFits, mockDatabaseReady, mockLocalAuth, searchableMultiSelectTrigger } from "./_helpers";
+import { expectBelowOrigin, expectNoPageOverflow, expectSearchablePanelFits, mockDatabaseReady, mockLocalAuth, searchableMultiSelectTrigger } from "./_helpers";
 
 // 業務ガイド（#1237）: 検索・回答プロファイルの知識の「業務ガイド」タブ。
 // 一覧・作成・保存・検証（問題 / 注意）・公開・409 の競合・履歴とロールバック・取り込みの確認。
@@ -996,9 +996,12 @@ test("ほかの人が先に下書きを保存していたら、前の版に戻�
     .getByRole("alertdialog", { name: "版 1 に戻しますか？" })
     .getByRole("button", { name: "この版に戻す" })
     .click();
-  const result = page.getByTestId("support-guide-result");
+  // 失敗は起点（公開の履歴の表の行メニュー）の直下に出す。フォームの末尾の操作の行の下には出さない（#6212）。
+  const result = page.getByTestId("support-guide-history-result");
   await expect(result.getByText("ほかの人が先に保存しました")).toBeVisible();
   await expect(result).toContainText("最新の内容（版 4）を読み込み直してから戻してください。");
+  await expectBelowOrigin(result, page.getByTestId("support-guide-history-scroll-region"));
+  await expect(page.getByTestId("support-guide-result").getByText("ほかの人が先に保存しました")).toHaveCount(0);
   // 戻していない（公開の版は 2 のまま）。
   await expect(page.getByRole("rowheader", { name: "版 2 公開中" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: /版 3/ })).toHaveCount(0);
@@ -1443,4 +1446,82 @@ test("ガイドの段落は3行で編集し、Enterで保存せず内部改行�
   await page.screenshot({ path: testInfo.outputPath("multiline-guide-prose.png") });
   await editor.getByRole("textbox", { name: "メモ", exact: true }).evaluate((element) => element.scrollIntoView({ block: "center" }));
   await page.screenshot({ path: testInfo.outputPath("multiline-guide-note.png") });
+});
+
+// #6212: 失敗は起点の操作の直下に出す（フォームの末尾の操作の行の下へ送らない）。
+test("前の版に戻す・アーカイブの失敗は、押した場所の直下に、失敗した操作の文で出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  await openSupportGuides(page, [publishedGuide()]);
+  await page.route("**/api/search-answer-profiles/bv-1/support-guides/guide-1/rollback", (route) =>
+    route.fulfill(failure(500, ["合成の戻しの失敗の理由。"])),
+  );
+  await page.route("**/api/search-answer-profiles/bv-1/support-guides/guide-1/archive", (route) => route.fulfill(failure(500, [])));
+  await page.getByRole("button", { name: "パスワードの再設定（改訂） を編集" }).click();
+  const editor = page.getByTestId("support-guide-editor");
+  const formResult = editor.getByTestId("support-guide-result");
+  await expect(page.getByRole("rowheader", { name: "版 2 公開中" })).toBeVisible();
+
+  // 表の行メニューから: 表の直下。
+  await page.getByRole("button", { name: "版 1 の操作" }).click();
+  await page.getByRole("menuitem", { name: "この版に戻す" }).click();
+  await page.getByRole("alertdialog", { name: "版 1 に戻しますか？" }).getByRole("button", { name: "この版に戻す" }).click();
+  const tableResult = editor.getByTestId("support-guide-history-result");
+  await expect(tableResult.getByRole("alert")).toContainText("前の版に戻せませんでした。 合成の戻しの失敗の理由。");
+  await expectBelowOrigin(tableResult, page.getByTestId("support-guide-history-scroll-region"));
+  await expect(formResult.getByRole("alert")).toHaveCount(0);
+
+  // 開いた版の「この版に戻す」から: そのボタンの行の直下（表の下の結果は入れ替わって消える）。
+  await page.getByRole("button", { name: "版 1 の操作" }).click();
+  await page.getByRole("menuitem", { name: "この版を見る" }).click();
+  const view = page.getByTestId("support-guide-revision-view");
+  const rollback = view.getByRole("button", { name: "この版に戻す" });
+  await rollback.click();
+  await page.getByRole("alertdialog", { name: "版 1 に戻しますか？" }).getByRole("button", { name: "この版に戻す" }).click();
+  const viewResult = view.getByTestId("support-guide-revision-view-result");
+  await expect(viewResult.getByRole("alert")).toContainText("前の版に戻せませんでした。 合成の戻しの失敗の理由。");
+  await expectBelowOrigin(viewResult, rollback);
+  await expect(tableResult).toHaveCount(0);
+  await expect(page.getByText("合成の戻しの失敗の理由。", { exact: false })).toHaveCount(1);
+  // 開く版を替えたら、前に開いていた版の失敗は出さない（別の版の失敗に見える）。
+  await page.getByRole("button", { name: "版 2 の操作" }).click();
+  await page.getByRole("menuitem", { name: "この版を見る" }).click();
+  await expect(viewResult).toHaveCount(0);
+
+  // アーカイブ: 見出しの右の操作の直下（フォームの欄より上）。
+  const actions = editor.getByTestId("support-guide-object-actions");
+  await actions.getByRole("button", { name: "アーカイブ", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "アーカイブ", exact: true }).click();
+  const archiveResult = editor.getByTestId("support-guide-archive-result");
+  await expect(archiveResult.getByRole("alert")).toContainText("業務ガイドをアーカイブできませんでした。");
+  await expectBelowOrigin(archiveResult, actions);
+  await expectBelowOrigin(editor.getByLabel("タイトル"), archiveResult);
+  await expect(viewResult).toHaveCount(0);
+  await expect(formResult.getByRole("alert")).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("プレビューした項目の保存の失敗は、「選んだものを下書きにする」の直下に出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  await openSupportGuides(page);
+  await page.route("**/api/search-answer-profiles/bv-1/support-guides/import", (route) =>
+    route.fulfill(failure(500, ["合成の保存の失敗の理由。"])),
+  );
+  await page.getByRole("button", { name: "取り込み" }).click();
+  const panel = page.getByTestId("support-guide-import");
+  await panel.getByRole("tab", { name: "回答の過程（Excel・テキスト）" }).click();
+  const process = panel.getByTestId("support-guide-process-import");
+  await process.getByRole("button", { name: "テキストを貼り付ける" }).click();
+  await process.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
+  await process.getByRole("textbox", { name: "回答の過程" }).fill("【回答の手順】\n設定画面Aを開く");
+  await process.getByRole("button", { name: "AI で下書きを作る" }).click();
+  await expect(process.getByText("1 行のうち 1 件を下書きにできます。")).toBeVisible();
+  const save = process.getByRole("button", { name: "選んだものを下書きにする" });
+  await save.click();
+  const saveError = process.getByTestId("support-guide-process-save-error");
+  await expect(saveError.getByRole("alert")).toContainText("選んだものを下書きにできませんでした。");
+  await expect(saveError).toContainText("合成の保存の失敗の理由。");
+  // 保存のボタン（一覧の下）の直下に 1 か所だけ。一覧の上（「AI で下書きを作る」の下）には出さない。
+  await expectBelowOrigin(saveError, save);
+  await expect(page.getByText("合成の保存の失敗の理由。")).toHaveCount(1);
+  // プレビューした項目は残る（押し直せる）。
+  await expect(process.getByText("1 行のうち 1 件を下書きにできます。")).toBeVisible();
+  await expectNoPageOverflow(page);
 });

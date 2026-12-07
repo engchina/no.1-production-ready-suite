@@ -1,6 +1,7 @@
 import { expect, type Page, type Route, test } from "./fixtures/test";
 import {
   enableSearchAnswer,
+  expectBelowOrigin,
   expectNoPageOverflow,
   mockDatabaseReady,
   mockLocalAuth,
@@ -502,4 +503,133 @@ test("検索の回答は同頁の説明と全確定根拠の対応を保つ", { 
   await selectSearchAnswerProfileAndAsk(page, "合成の説明を確認してください。");
   await expectItemCitationSources(page, page.getByTestId("answer-text"));
   await page.screenshot({ path: testInfo.outputPath("item-citations-search.png"), fullPage: true });
+});
+
+// #6212: 操作の失敗は、起点の操作の直下の固定の面に、失敗した操作の文で出す（Toast だけにしない・別の区画に出さない）。
+const failed = (status: number, messages: string[] = []) => ({
+  status,
+  json: { data: null, error_messages: messages, warning_messages: [] },
+});
+
+test("用語・同義語の保存・削除・照合の失敗は、押したボタンの直下に、失敗した操作の文で出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  await mockCommon(page);
+  await mockSearchAnswerProfileApi(page);
+  await page.route("**/api/search-answer-profiles/bv-1/runtime-knowledge/edit", (route) =>
+    route.fulfill(failed(409, ["合成の拒否の理由。"])),
+  );
+  await page.route("**/api/search-answer-profiles/bv-1/runtime-knowledge/preview", (route) => route.fulfill(failed(500)));
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByRole("tab", { name: "用語・同義語", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "用語・同義語" });
+  await panel.getByRole("button", { name: "受注 を編集" }).click();
+  await expect(panel.getByRole("heading", { name: "編集中: 受注" })).toBeVisible();
+
+  // 保存: 保存のボタンの行の直下に 1 か所だけ。隣の「照合テスト」の区画・Toast には出さない。
+  const save = panel.getByRole("button", { name: "保存", exact: true });
+  await save.click();
+  const saveError = panel.getByTestId("runtime-knowledge-save-error");
+  await expect(saveError.getByRole("alert")).toContainText("用語・同義語を保存できませんでした。");
+  await expect(saveError).toContainText("合成の拒否の理由。");
+  await expect(saveError.locator("details")).toContainText("409");
+  await expectBelowOrigin(saveError, save);
+  await expect(page.getByText("用語・同義語を保存できませんでした。")).toHaveCount(1);
+  await expect(page.getByText("合成の拒否の理由。")).toHaveCount(1);
+  const previewSection = panel.locator("section").filter({ has: page.getByRole("heading", { name: "照合テスト" }) });
+  await expect(previewSection.getByRole("alert")).toHaveCount(0);
+
+  // 削除: 同じ場所に、削除の文で出す（保存の文にしない）。
+  await panel.getByRole("button", { name: "削除", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
+  await expect(saveError.getByRole("alert")).toContainText("用語・同義語を削除できませんでした。");
+  await expect(page.getByText("用語・同義語を保存できませんでした。")).toHaveCount(0);
+  await expectBelowOrigin(saveError, save);
+
+  // 照合: 「照合する」の直下に出す。
+  await page.locator("#runtime-knowledge-question").fill("合成の質問");
+  const run = panel.getByRole("button", { name: "照合する", exact: true });
+  await run.click();
+  const previewError = panel.getByTestId("runtime-knowledge-preview-error");
+  await expect(previewError.getByRole("alert")).toContainText("照合できませんでした。");
+  await expect(previewError.locator("details")).toContainText("500");
+  await expectBelowOrigin(previewError, run);
+  await expect(page.getByText("照合できませんでした。")).toHaveCount(1);
+  await expectNoPageOverflow(page);
+});
+
+test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、失敗した操作の文で残す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  await mockCommon(page);
+  await mockSearchAnswerProfileApi(page);
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq", (route) =>
+    route.request().method() === "POST" ? route.fulfill(failed(500, ["合成の追加の失敗の理由。"])) : route.fallback(),
+  );
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq/delete", (route) => route.fulfill(failed(500)));
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq/import/preview", (route) =>
+    route.fulfill({ json: envelope({ total: 1, rows: [{ row: 2, question: "合成の質問 A", answer: "合成の回答 A" }] }) }),
+  );
+  await page.route("**/api/search-answer-profiles/bv-1/approved-faq/import", (route) =>
+    route.fulfill(failed(422, ["合成の取り込みの失敗の理由。"])),
+  );
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByRole("tab", { name: "登録済みQ&A" }).click();
+
+  // 追加: 入力を残したまま、「追加」の直下に出す（Toast だけにしない）。
+  await page.locator("#approved-faq-question").fill("合成の質問 B");
+  await page.locator("#approved-faq-answer").fill("合成の回答 B");
+  const add = page.getByRole("button", { name: "追加", exact: true });
+  await add.click();
+  const addError = page.getByTestId("approved-faq-add-error");
+  await expect(addError.getByRole("alert")).toContainText("Q&A を追加できませんでした。");
+  await expect(addError).toContainText("合成の追加の失敗の理由。");
+  await expectBelowOrigin(addError, add);
+  await expect(page.getByText("合成の追加の失敗の理由。")).toHaveCount(1);
+  await expect(page.locator("#approved-faq-question")).toHaveValue("合成の質問 B");
+
+  // 取り込み: 「取込」の直下に出す。
+  await page.locator("#approved-faq-import-file").setInputFiles({
+    name: "faq.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from("synthetic mocked workbook"),
+  });
+  const importButton = page.getByRole("button", { name: "取込", exact: true });
+  await expect(importButton).toBeEnabled();
+  await importButton.click();
+  const importError = page.getByTestId("approved-faq-import-error");
+  await expect(importError.getByRole("alert")).toContainText("Q&A を取り込めませんでした。");
+  await expect(importError).toContainText("合成の取り込みの失敗の理由。");
+  await expectBelowOrigin(importError, importButton);
+  await expect(page.getByText("合成の取り込みの失敗の理由。")).toHaveCount(1);
+
+  // 削除: 行メニューの起点の一覧の直下に、削除の文で出す（保存の文にしない）。
+  await page.getByTestId("approved-faq-row-actions-faq-1").click();
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
+  const deleteError = page.getByTestId("approved-faq-delete-error");
+  await expect(deleteError.getByRole("alert")).toContainText("Q&A を削除できませんでした。");
+  await expect(deleteError.locator("details")).toContainText("500");
+  await expectBelowOrigin(deleteError, page.getByTestId("approved-faq-scroll-region"));
+  await expect(page.getByText("Q&A を保存できませんでした。")).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("ドメインキーワードの保存の失敗は、保存のボタンの直下に残す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  await mockCommon(page);
+  await mockSearchAnswerProfileApi(page);
+  await page.route("**/api/search-answer-profiles/bv-1/domain-keywords", (route) =>
+    route.request().method() === "PUT" ? route.fulfill(failed(500, ["合成の保存の失敗の理由。"])) : route.fallback(),
+  );
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByRole("tab", { name: "ドメインキーワード" }).click();
+  const editor = page.getByLabel("登録キーワード（1 行に 1 語）");
+  await editor.fill("合成語 A\n合成語 B");
+  const panel = page.getByRole("tabpanel", { name: "ドメインキーワード" });
+  const save = panel.getByRole("button", { name: "保存", exact: true });
+  await save.click();
+  const saveError = page.getByTestId("domain-keywords-save-error");
+  await expect(saveError.getByRole("alert")).toContainText("ドメインキーワードを保存できませんでした。");
+  await expect(saveError).toContainText("合成の保存の失敗の理由。");
+  await expectBelowOrigin(saveError, save);
+  // Toast に同じ失敗を重ねない。入力は残す。
+  await expect(page.getByText("合成の保存の失敗の理由。")).toHaveCount(1);
+  await expect(editor).toHaveValue("合成語 A\n合成語 B");
+  await expectNoPageOverflow(page);
 });

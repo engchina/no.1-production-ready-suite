@@ -6,6 +6,7 @@ import { Banner, Button, Disclosure, FormStatus, SelectField, Skeleton, StatusBa
 import { api, type DocumentRecipeView, type IngestionJobPhase, type LanguagePackDocumentUse } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { DataLoadFailure } from "@/components/DataLoadStates";
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ApiErrorState } from "@/components/StateViews";
 import { LanguagePackComparison } from "@/components/settings/LanguagePackHistoryCard";
 import { formatDateTime } from "@/lib/format";
@@ -138,7 +139,7 @@ function LanguagePackDetails({ documentId, fileName, use, recipe, state, default
       <SelectField id={`recipe-${recipe.recipe_id}-language-phase`} label={t("settings.language.release.startPhase")} value={startPhase} required width="md" options={[{ value: "", label: t("settings.language.release.selectPhase") }, ...(unreadable ? UNREADABLE_START_PHASES : ALL_START_PHASES).map((value) => ({ value, label: t(phaseLabelKey(value)) }))]} onValueChange={(value) => setPhase(value as IngestionJobPhase)} helper={t("settings.language.release.processingHelp")} />
       <Button variant="secondary" icon={RefreshCw} disabled={!startPhase || processing || (comparison.isError && !unreadable) || comparison.isFetching} loading={enqueue.isPending} onClick={() => void execute()}>{t("flow.reprocess.confirm")}</Button>
     </div> : null}
-    {enqueue.isError ? <ApiErrorState error={enqueue.error} fallback={t("settings.language.saveError")} onRetry={() => { void qc.invalidateQueries({ queryKey: ["documents", documentId] }); setReview(null); enqueue.reset(); }} /> : null}
+    <OperationErrorBanner error={enqueue.isError ? enqueue.error : null} operation={t("settings.language.release.reprocessError")} onRetry={() => { void qc.invalidateQueries({ queryKey: ["documents", documentId] }); setReview(null); enqueue.reset(); }} testId="document-language-pack-reprocess-error" />
     {enqueue.isSuccess ? <FormStatus tone="success" message={t("settings.language.release.queued")} /> : null}
   </Disclosure>;
 }

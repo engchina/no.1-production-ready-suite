@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "./fixtures/test";
 
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { expectBelowOrigin, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 // #302: 検索・回答プロファイルの参照 KB の警告（アーカイブ済み・見つからない）と、KB の名前・説明の編集。
 
@@ -520,3 +520,26 @@ async function mockSearchAnswerProfiles(
   });
 }
 
+test("Wiki の自動構築の切り替えの失敗は、押したスイッチの行の直下に出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  await mockKnowledgeBases(page, defaultKnowledgeBases());
+  await mockDocuments(page);
+  const documents = [
+    { document_id: "doc-a", file_name: "synthetic-a.pdf", status: "READY", failure_code: null, updated_at: "2026-01-01T00:00:00Z" },
+  ];
+  await page.route("**/api/knowledge-bases/kb-1/wiki**", (route) => route.request().method() === "PUT"
+    ? route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の保存の失敗"], warning_messages: [] } })
+    : route.fulfill(envelope(wikiBody(false, documents, route.request().url(), false))));
+  await page.goto("/knowledge-bases/kb-1");
+  const panel = page.getByTestId("knowledge-base-wiki");
+  const toggle = panel.getByRole("switch", { name: "Wiki を自動構築する" });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  const failure = panel.getByTestId("knowledge-base-wiki-save-error");
+  await expect(failure.getByRole("alert")).toContainText("Wiki の構築の設定を保存できませんでした。");
+  // 起点（スイッチの行）の直下で、進捗・文書ごとの状態・図より上（カードの末尾へ送らない）。
+  await expectBelowOrigin(failure, toggle);
+  await expectBelowOrigin(panel.getByTestId("knowledge-base-wiki-progress"), failure);
+  await expect(panel.getByRole("alert")).toHaveCount(1);
+  await expect(toggle).not.toBeChecked();
+  await expectNoPageOverflow(page);
+});
