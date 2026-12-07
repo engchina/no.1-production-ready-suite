@@ -174,6 +174,7 @@ system_admin が他の利用者のデータにできるのは閲覧と運用の�
 | チャット・SQL 生成 | `GET /nl2sql/jobs/{id}`・`/trace`・`POST /jobs/{id}/cancel` | 本人の job（他人は 404） | 全員の job（チャットの job を含む。停止は運用の操作） |
 | SQL 生成 | `POST /nl2sql/feedback`（実行結果の評価） | 本人の履歴（他人・持ち主の無い履歴は 404） | 本人の履歴だけ。他の利用者・持ち主の無い履歴は 403（#3244）。評価した人を `feedback_actor_user_uuid` に残す |
 | SQL 生成・チャット | `/nl2sql/query-sessions/*`（回答前の確認） | 本人の session（他人・持ち主の無い session は 404） | 全員の session を見て（`GET`）取り消せる（`/cancel`）。回答・反映・意図の変更・SQL の生成・確定・実行・改善提案は本人の session だけで、他の利用者・持ち主の無い session は 403。他の利用者の会話の続きで確認を始める（`POST /query-sessions` の `previous_job_id`）のも 403（#3244） |
+| SQL 生成 | `/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm`（回答前の確認の入口。業務プロファイルの推薦の確定） | 本人が作った推薦だけ（他人・作成者の無い推薦・不明の id は 404） | 確定できるのは本人が作った推薦だけ。他の利用者・作成者の無い推薦は 403（内容を足す操作。#3244・#6206） |
 | DB 管理チャット | `/nl2sql/db-admin-chat/*` | 本人の会話（他人は 404） | 全員の会話を見て（会話・ターンの処理の経過）、削除できる。続きの質問（`/generate`）・実行（`/execute`）・SQL の置き換え（`PUT .../plan`）・エラーの分析（`.../analyze-error`）・名前の変更は本人の会話だけで、他の利用者の会話は 403（#3244） |
 | 実行履歴 | `GET /nl2sql/history`・`GET /nl2sql/history/{history_id}`（詳細。見えない行は 404。#1955） | 本人が実行した行と、本人の会話で他の人（system_admin）が実行した行（#1954）。SQL 生成・SQL 直接実行など会話の無い実行は実行した人だけ | 全員の行。ログイン ID（`actor_login_user_id`・`actor_display_name`）は system_admin の応答だけ |
 | SQL 直接実行・SQL から質問 | `POST /nl2sql/execute`・`/reverse*` | 保存しない（利用者のデータを返さない） | 同じ |

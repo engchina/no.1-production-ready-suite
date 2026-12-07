@@ -6276,9 +6276,10 @@ def _ensure_profile_recommendation_owner(recommendation_id: str, request: Reques
         return
     owner = _run_runtime_sync(ontology_runtime.profile_recommendation_owner, recommendation_id)
     if not can_access_user_data(principal, owner):
-        raise HTTPException(
-            status_code=OWNER_NOT_FOUND_STATUS,
-            detail="業務プロファイル推薦が見つかりません。",
+        # 不明の id と同じ例外にして、応答（status・本文）で推薦の有無を見分けられないようにする。
+        raise OntologyNotFoundError(
+            "PROFILE_RECOMMENDATION_NOT_FOUND",
+            "業務プロファイル推薦が見つかりません。",
         )
     if not can_add_user_content(principal, owner):
         raise HTTPException(
