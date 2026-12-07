@@ -24,6 +24,7 @@ import {
   RequirementCard,
   RequirementCheckFailure,
   RequirementErrorBanner,
+  requirementErrorShownInCard,
   RequirementItemsList,
   requirementCardConfirming,
   requirementPhaseBadge,
@@ -77,7 +78,7 @@ export function RequirementClarificationView({
   size,
   idPrefix,
 }: RequirementClarificationViewProps) {
-  const { session, busyAction, error, sessionEnded, state, draft, activeItem, showApply } = controller;
+  const { session, busyAction, error, errorAction, sessionEnded, state, draft, activeItem, showApply } = controller;
   const badge = state ? requirementPhaseBadge(state) : null;
   // 確定して進む操作の文言は、SQL 生成の画面とチャットで同じ（#1761。押すと確定した要件で SQL を生成して実行する）。
   const applyLabel = canExecuteSql ? t("chat.requirement.generate") : t("chat.requirement.generateOnly");
@@ -121,7 +122,11 @@ export function RequirementClarificationView({
         {state?.message_ja}
       </div>
 
-      {!sessionEnded ? <RequirementErrorBanner error={error} /> : null}
+      {/* 回答・反映の失敗は確認のカードの失敗の枠（答えの操作の直前）に出す。カードが無いとき・中止の失敗・
+          確認の開始の案内だけ、ここ（見出しの直下）に出す（#6213）。 */}
+      {!sessionEnded && !requirementErrorShownInCard(controller) ? (
+        <RequirementErrorBanner error={error} action={errorAction} />
+      ) : null}
       {check.checkError ? (
         <RequirementCheckFailure
           error={check.checkError}

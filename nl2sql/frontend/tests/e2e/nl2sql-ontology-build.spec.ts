@@ -125,6 +125,12 @@ async function expectSourceDropzoneMatchesQaStyle(page: Page) {
   await expect(page.locator("label").filter({ hasText: /^構築資料$/ })).toHaveCount(1);
 }
 
+/** 上の要素の下端より下に、下の要素の上端があること（操作の失敗が起点の下に出ることを確かめる。#6213）。 */
+async function expectStackedBelow(upper: Locator, lower: Locator) {
+  const [upperBox, lowerBox] = await Promise.all([upper.boundingBox(), lower.boundingBox()]);
+  expect(lowerBox!.y).toBeGreaterThanOrEqual(upperBox!.y + upperBox!.height - 1);
+}
+
 async function loadOntologyBuildWorkspace(page: Page) {
   const fetchButton = page.getByTestId("ontology-view-fetch");
   await expect(fetchButton).toBeVisible();
@@ -2934,6 +2940,12 @@ test("公開前の草稿保存中は編集と構築を固定し失敗後に草�
     await expect(page.getByRole("button", { name: "Markdown 下書きを保存", exact: true })).toBeDisabled();
   } finally { release?.(); }
   await expect(page.getByText("草稿保存テストエラー", { exact: true })).toBeVisible();
+  // 「公開」の準備の中の保存の失敗は、押した「公開」のボタンの直下に、準備の文で出す（保存のボタンの下には出さない。#6213）。
+  const prepareError = page.getByTestId("markdown-prepare-error");
+  await expect(prepareError).toContainText("公開する内容を準備できませんでした。");
+  await expect(prepareError).toContainText("草稿保存テストエラー");
+  await expectStackedBelow(publish, prepareError);
+  await expect(page.getByTestId("ontology-build-save-draft-error")).toHaveCount(0);
   await expect(editor).toBeEnabled();
   await expect(editor).toHaveValue(draft);
   expect(publishes).toBe(0);
@@ -3190,7 +3202,14 @@ for (const lostFailureResponse of [false, true]) {
     await page.route("**/ontology-markdown/publish",route=>{calls++;return lostFailureResponse?route.abort("connectionreset"):route.fulfill({status:409,contentType:"application/json",body:JSON.stringify({detail:"公開条件が変更されました。再確認してください。"})});});
     await page.getByRole("button",{name:"オントロジーを公開",exact:true}).click();await confirmPreparedPublish(page);
     if(lostFailureResponse) await expect(page.getByRole("button",{name:"公開結果を確認",exact:true})).toBeVisible();
-    else await expect(page.getByText("公開条件が変更されました。再確認してください。",{exact:true})).toBeVisible();
+    else {
+      await expect(page.getByText("公開条件が変更されました。再確認してください。",{exact:true})).toBeVisible();
+      // 公開の失敗は、押した「確認した内容を公開」の直下に、公開の文で出す（#6213）。
+      const publishError = page.getByTestId("markdown-publish-error");
+      await expect(publishError).toContainText("オントロジーを公開できませんでした。");
+      await expectStackedBelow(page.getByRole("button", { name: "確認した内容を公開", exact: true }), publishError);
+      await expect(page.getByTestId("markdown-prepare-error")).toHaveCount(0);
+    }
     await expect(page.getByTestId("ontology-markdown-draft-editor")).toHaveValue(generatedDraftMarkdown);
     expect(state.published).toBe(false);expect(calls).toBe(1);
     await page.reload();await loadOntologyBuildWorkspace(page);expect(calls).toBe(1);
@@ -4170,3 +4189,85 @@ for (const theme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("AI 構築の開始・中止の失敗は、押したボタンの直下にそれぞれの操作の文で出す（#6213）", async ({ page }, testInfo) => {
+  await mockApi(page);
+  let failStart = true;
+  await page.route("**/api/nl2sql/profiles/*/ontology-build-jobs**", (route) => fulfillJson(route, { jobs: [] }));
+  await page.route("**/api/nl2sql/profiles/*/ontology-build", (route) =>
+    failStart ? route.fulfill({ status: 500, json: { detail: "合成の開始の失敗" } }) : route.fallback()
+  );
+  await page.unroute("**/api/nl2sql/ontology-build/*");
+  await page.route("**/api/nl2sql/ontology-build/*", (route) => fulfillJson(route, buildJob("running", "running")));
+  await page.route("**/api/nl2sql/ontology-build/*/cancel", (route) =>
+    route.fulfill({ status: 500, json: { detail: "合成の中止の失敗" } })
+  );
+  await page.goto("/ontology-build?profile=default");
+  await loadOntologyBuildWorkspace(page);
+
+  const section = page.getByTestId("profile-ontology-build");
+  await section.getByLabel("業務説明(自然言語)").fill("受注は顧客に紐づく。");
+  const start = section.getByRole("button", { name: "AI 構築を実行" });
+  await start.click();
+  const startError = page.getByTestId("ontology-build-start-error");
+  await expect(startError).toContainText("AI 構築を開始できませんでした。");
+  await expect(startError).toContainText("合成の開始の失敗");
+  await expectStackedBelow(start, startError);
+  // 同じ失敗を区画の先頭の案内と重ねない。
+  await expect(page.getByText("合成の開始の失敗")).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("ontology-build-start-error.png"), fullPage: true });
+
+  // やり直して通ると開始の失敗は消える。中止の失敗は進行状況の帯の直下に出る。
+  failStart = false;
+  await start.click();
+  const cancel = page.getByTestId("ontology-build-cancel");
+  await cancel.click();
+  await expect(startError).toHaveCount(0);
+  await page.getByRole("button", { name: "構築を中止" }).click();
+  const cancelError = page.getByTestId("ontology-build-cancel-error");
+  await expect(cancelError).toContainText("構築を中止できませんでした。");
+  await expect(cancelError).toContainText("合成の中止の失敗");
+  await expectStackedBelow(cancel, cancelError);
+  await expect(page.getByText("合成の中止の失敗")).toHaveCount(1);
+});
+
+test("保存済みファイルの削除の失敗は、一覧の直下・「AI 構築を実行」の上に出す（#6213）", async ({ page }) => {
+  await mockProfileScopedApi(page);
+  await page.route("**/api/nl2sql/profiles/*/ontology-source-documents/*", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 500, json: { detail: "合成の削除の失敗" } })
+      : route.fallback()
+  );
+  await page.goto("/ontology-build?profile=sales");
+  await loadOntologyBuildWorkspace(page);
+  const savedFiles = page.getByTestId("ontology-build-saved-files");
+  await savedFiles.getByRole("button", { name: "sales-rules.md を保存済みファイルから削除" }).click();
+  await page
+    .getByRole("alertdialog", { name: "保存済みファイルを削除しますか" })
+    .getByRole("button", { name: "削除" })
+    .click();
+  const deleteError = page.getByTestId("ontology-build-delete-source-error");
+  await expect(deleteError).toContainText("保存済みファイルを削除できませんでした。");
+  await expect(deleteError).toContainText("合成の削除の失敗");
+  await expectStackedBelow(savedFiles, deleteError);
+  await expectStackedBelow(deleteError, page.getByRole("button", { name: "AI 構築を実行" }));
+  await expect(page.getByText("合成の削除の失敗")).toHaveCount(1);
+});
+
+test("Markdown 下書きの保存の失敗は、保存のボタンの直下に保存の文で出す（#6213）", async ({ page }, testInfo) => {
+  await existingMarkdown(page);
+  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/draft", (route) =>
+    route.fulfill({ status: 503, json: { detail: "合成の保存の失敗" } })
+  );
+  await page.getByTestId("ontology-markdown-draft-editor").fill(`${generatedDraftMarkdown}\n\n## 追記\n合成の追記`);
+  const save = page.getByRole("button", { name: "Markdown 下書きを保存", exact: true });
+  await save.click();
+  const saveError = page.getByTestId("ontology-build-save-draft-error");
+  await expect(saveError).toContainText("Markdown 下書きを保存できませんでした。");
+  await expect(saveError).toContainText("合成の保存の失敗");
+  await expectStackedBelow(save, saveError);
+  await expectStackedBelow(saveError, page.getByTestId("ontology-markdown-draft-editor"));
+  await expect(page.getByTestId("markdown-prepare-error")).toHaveCount(0);
+  await expect(page.getByText("合成の保存の失敗")).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("ontology-save-draft-error.png"), fullPage: true });
+});

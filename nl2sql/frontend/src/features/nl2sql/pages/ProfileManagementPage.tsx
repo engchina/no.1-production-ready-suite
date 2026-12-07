@@ -50,7 +50,7 @@ import { ErrorState } from "@/components/StateViews";
 import { IdentifierText } from "@/components/IdentifierText";
 
 import { PageHeaderStatusBadge } from "@/components/PageHeaderStatusBadge";
-import { PageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { useValuesChanged } from "@/lib/render-sync";
 import { t } from "@/lib/i18n";
@@ -868,6 +868,7 @@ function ProfileEditor({
   onReloadLatest,
   retryingOracleSync,
   deleting,
+  deleteError,
   onObjectFilterChange,
   onFormChange,
   onNameErrorClear,
@@ -940,6 +941,8 @@ function ProfileEditor({
   onReloadLatest: () => void;
   retryingOracleSync: boolean;
   deleting: boolean;
+  /** 削除の失敗（見出しの行の「削除」の直下に出す。#6213）。 */
+  deleteError: unknown;
   onObjectFilterChange: (value: string) => void;
   onFormChange: (updater: (current: ProfileFormState) => ProfileFormState) => void;
   onNameErrorClear: () => void;
@@ -995,6 +998,15 @@ function ProfileEditor({
               />
             ) : undefined
           }
+        />
+        <OperationErrorBanner
+          error={deleteError}
+          operation={t(
+            deleteError instanceof ApiError && deleteError.status === 502
+              ? "profiles.error.deleteOracleCleanup"
+              : "profiles.error.delete"
+          )}
+          testId="profile-delete-error"
         />
 
         <section className="grid gap-3">
@@ -1379,6 +1391,9 @@ export function ProfileManagementPage() {
   } | null>(null);
   const lastOracleConfirmationRef = useRef("");
   const [loading, setLoading] = useState("");
+  // 削除の失敗。文が次の対処を求めるので Toast で消さず、押した「削除」のある見出しの行の直下に残す
+  // （messaging.md §4.2・§10.1。#6213）。別の業務プロファイルを開いたら出さない。
+  const [deleteError, setDeleteError] = useState<{ profileId: string; error: unknown } | null>(null);
   // 「最新情報を取得」をどこで押したか（ヘッダー / 失敗の案内）。スピナーは押したボタンだけが出す（#819）。
   const [loadOrigin, setLoadOrigin] = useState<"header" | "notice">("header");
   // message は初回ロード失敗の常設 Banner 専用(クエリ状態を監視する effect が所有する)。
@@ -1989,6 +2004,7 @@ export function ProfileManagementPage() {
     if (!ok) return;
 
     setLoading(`delete-profile-${profile.id}`);
+    setDeleteError(null);
     try {
       const deleted = await apiDelete<ProfileDeleteData>(
         `/api/nl2sql/profiles/${encodeURIComponent(profile.id)}`,
@@ -2023,11 +2039,7 @@ export function ProfileManagementPage() {
         );
       }
     } catch (err) {
-      const fallback =
-        err instanceof ApiError && err.status === 502
-          ? t("profiles.error.deleteOracleCleanup")
-          : t("profiles.error.delete");
-      toast.error(err instanceof Error && err.message ? err.message : fallback);
+      setDeleteError({ profileId: profile.id, error: err });
     } finally {
       setLoading("");
     }
@@ -2133,6 +2145,7 @@ export function ProfileManagementPage() {
       onReloadLatest={() => void reloadLatestProfile()}
       retryingOracleSync={loading === "retry-oracle-sync"}
       deleting={selectedProfile ? loading === `delete-profile-${selectedProfile.id}` : false}
+      deleteError={selectedProfile && deleteError?.profileId === selectedProfile.id ? deleteError.error : null}
       onObjectFilterChange={setObjectFilter}
       onFormChange={setForm}
       onToggleTable={(name) => toggleObject("table", name)}

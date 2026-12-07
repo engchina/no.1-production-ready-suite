@@ -859,6 +859,7 @@ export function DbObjectListDetail({
   error = "",
   loadingActivityIcon,
   refreshIndicator,
+  actionResult,
   detail,
   detailLabel,
   emptyDetail,
@@ -890,6 +891,11 @@ export function DbObjectListDetail({
    * （components-reference「読み込み中」。パネルの上に出すと、最初の読み込みと位置が変わる）。
    */
   refreshIndicator?: ReactNode;
+  /**
+   * 行の操作（`rowActions`）の結果（出力の失敗の `OperationErrorBanner` など）。行の操作の起点である表の直上
+   * （一覧の領域の先頭）に全幅で出す。ページ先頭の案内へ送らない（messaging.md §10.1。#6213）。
+   */
+  actionResult?: ReactNode;
   search: string;
   ownerPrefix: DbObjectOwnerPrefix;
   sort: DbObjectSortState;
@@ -1024,6 +1030,7 @@ export function DbObjectListDetail({
           // 全幅の表。表頭を固定し、md 未満 5 行・md 以上 8 行（画面の高さまで伸ばす）の中で縦にスクロールする（#4645）。
           <div className="grid min-w-0 gap-2">
             {refreshIndicator}
+            {actionResult}
             <DataTable
               columns={[
                 {
@@ -1246,8 +1253,14 @@ export function DbObjectDetailPanel({
   onDrop,
   extraTabs = [],
   pager,
+  actionResult,
 }: {
   idPrefix: string;
+  /**
+   * 対象への操作（正確な件数の取得・出力）の結果（失敗の `OperationErrorBanner` など）。操作の行の直下に出す
+   * （進行の表示と同じ位置。messaging.md §10.1。#6213）。
+   */
+  actionResult?: ReactNode;
   /** 前へ / 次へ（`DbObjectListDetail` の `detail` を関数で渡すと受け取れる）。操作の行の右端に置く。 */
   pager?: ReactNode;
   operationKey?: string | number | null;
@@ -1375,7 +1388,9 @@ export function DbObjectDetailPanel({
           activityIcon="none"
           testId={`${idPrefix}-detail-processing`}
         />
-      ) : null}
+      ) : (
+        actionResult
+      )}
 
       <WarningsBanner warnings={detail.warnings} />
 

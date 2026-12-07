@@ -720,6 +720,40 @@ test("プロファイル削除時に Oracle 資産 cleanup の警告を表示す
   ).toBeVisible();
 });
 
+test("プロファイルの削除の失敗は、編集画面の「削除」の操作の直下に固定で出し、Toast だけで終わらせない（#6213）", async ({ page }, testInfo) => {
+  await mockProfileManagement(page);
+  await page.route("**/api/nl2sql/profiles/*", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 409, json: { detail: "合成の削除の失敗" } })
+      : route.fallback()
+  );
+  await page.goto("/profiles?profile=sales");
+  await expect(page.getByLabel("名称")).toHaveValue("営業プロファイル");
+  const actions = page.getByTestId("profile-editor-actions");
+  await actions.getByRole("button", { name: "その他の操作" }).click();
+  await page.getByRole("menuitem", { name: "削除", exact: true }).click();
+  await page
+    .getByRole("alertdialog", { name: "プロファイルを削除しますか" })
+    .getByRole("button", { name: "削除", exact: true })
+    .click();
+
+  const failure = page.getByTestId("profile-delete-error");
+  await expect(failure).toContainText("プロファイルの削除に失敗しました。");
+  await expect(failure).toContainText("合成の削除の失敗");
+  // 同じ失敗を Toast と重ねない（固定の面の 1 か所だけ）。
+  await expect(page.getByText("プロファイルの削除に失敗しました。", { exact: false })).toHaveCount(1);
+  const [actionsBox, failureBox, nameBox] = await Promise.all([
+    actions.boundingBox(),
+    failure.boundingBox(),
+    page.getByLabel("名称").boundingBox(),
+  ]);
+  expect(failureBox!.y).toBeGreaterThanOrEqual(actionsBox!.y + actionsBox!.height - 1);
+  expect(failureBox!.y + failureBox!.height).toBeLessThanOrEqual(nameBox!.y + 1);
+  // 編集画面のまま（一覧へ戻らない）。
+  await expect(page).toHaveURL(/profile=sales/);
+  await page.screenshot({ path: testInfo.outputPath("profile-delete-error.png"), fullPage: true });
+});
+
 // 各主要導線の最終状態で全テキスト・入力欄の字体継承を確認する。
 test.afterEach(async ({ page }, testInfo) => {
   if (testInfo.status === "skipped") return;

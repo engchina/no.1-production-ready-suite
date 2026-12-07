@@ -52,6 +52,7 @@ import {
 
 import { PageHeaderStatusBadge } from "@/components/PageHeaderStatusBadge";
 import { DataLoadFailure } from "@/components/DataLoadStates";
+import { OperationErrorBanner } from "@/components/page-notice";
 import { ErrorState } from "@/components/StateViews";
 import {
   ManagementPanelHeader,
@@ -723,7 +724,9 @@ export function SecurityDeepSecPage() {
   const [targetObjectLoadError, setTargetObjectLoadError] = useState("");
   const [entitlementFormError, setEntitlementFormError] = useState("");
   const [entitlementApplyConfirmation, setEntitlementApplyConfirmation] = useState("");
-  const [actionError, setActionError] = useState("");
+  // 「Data Grant を検証」の失敗。検証のカード（押したボタンの直下）に、検証の文で出す（パネルの先頭に
+  // 保存の文で出さない。messaging.md §3.3・§10.1。#6213）。
+  const [verifyError, setVerifyError] = useState<unknown>(null);
   const [foundationApplyError, setFoundationApplyError] = useState("");
   const [resetError, setResetError] = useState("");
   const [foundationApplyPanelOpen, setFoundationApplyPanelOpen] = useState(true);
@@ -1121,7 +1124,7 @@ export function SecurityDeepSecPage() {
   });
 
   const load = async (announce = false) => {
-    setActionError("");
+    setVerifyError(null);
     const results = await Promise.all([
       loadStatus(),
       loadPlan(),
@@ -1271,7 +1274,7 @@ export function SecurityDeepSecPage() {
     }
     setConfigSaving(true);
     setConfigError("");
-    setActionError("");
+    setVerifyError(null);
     try {
       const nextStatus = await securityApi.updateDeepSecConfig(dataUserPassword);
       setStatus(nextStatus);
@@ -1294,7 +1297,7 @@ export function SecurityDeepSecPage() {
     if (dataUserPassword) return;
     setConfigSyncing(true);
     setConfigError("");
-    setActionError("");
+    setVerifyError(null);
     try {
       const nextStatus = await securityApi.syncDeepSecConfigPassword();
       setStatus(nextStatus);
@@ -1370,13 +1373,13 @@ export function SecurityDeepSecPage() {
       return;
     }
     setVerifying(true);
-    setActionError("");
+    setVerifyError(null);
     try {
       const result = await securityApi.verifyDeepSec();
       setVerification(result);
       toast.success(t("security.deepsec.verified"));
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("security.common.saveError"));
+      setVerifyError(cause);
     } finally {
       setVerifying(false);
     }
@@ -1579,7 +1582,7 @@ export function SecurityDeepSecPage() {
     }
     setEntitlementPreviewing(true);
     setEntitlementFormError("");
-    setActionError("");
+    setVerifyError(null);
     try {
       const preview = await securityApi.previewDeepSecDataEntitlements(
         {
@@ -1621,7 +1624,7 @@ export function SecurityDeepSecPage() {
     }
     setEntitlementApplying(true);
     setEntitlementFormError("");
-    setActionError("");
+    setVerifyError(null);
     try {
       const result = await securityApi.applyDeepSecDataEntitlements(
         {
@@ -1730,7 +1733,7 @@ export function SecurityDeepSecPage() {
           ariaLabel={t("security.deepsec.tabs.label")}
           onViewChange={(view) => {
             setActiveView(view);
-            setActionError("");
+            setVerifyError(null);
             setResetError("");
           }}
         />
@@ -1842,7 +1845,6 @@ export function SecurityDeepSecPage() {
               description={t("security.deepsec.tabs.foundationHint")}
               icon={Settings2}
             />
-            {actionError ? <FormStatus tone="danger" message={actionError} /> : null}
             {plan && !plan.has_data_user_password ? (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 flex-1">
@@ -1949,7 +1951,7 @@ export function SecurityDeepSecPage() {
                   dataTestId="security-deepsec-reset-section"
                   onOpenChange={(open) => {
                     setResetPanelOpen(open);
-                    if (open) setActionError("");
+                    if (open) setVerifyError(null);
                     if (!open) {
                       setResetConfirmation("");
                       setResetError("");
@@ -2029,7 +2031,6 @@ export function SecurityDeepSecPage() {
               description={t("security.deepsec.tabs.dataPermissionsHint")}
               icon={ShieldCheck}
             />
-            {actionError ? <FormStatus tone="danger" message={actionError} /> : null}
             {plan && !foundationReady ? (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 flex-1">
@@ -2769,6 +2770,11 @@ export function SecurityDeepSecPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-2">
+                  <OperationErrorBanner
+                    error={verifyError}
+                    operation={t("security.deepsec.verifyError")}
+                    testId="security-deepsec-verify-error"
+                  />
                   {verifying ? (
                     <ProcessingIndicator
                       active

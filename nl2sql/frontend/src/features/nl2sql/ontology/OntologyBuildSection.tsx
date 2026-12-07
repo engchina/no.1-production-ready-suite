@@ -49,7 +49,7 @@ import {
 
 
 import { FileDropzone } from "@/components/ui/file-dropzone";
-import { PageNotice, usePageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, PageNotice, usePageNotice } from "@/components/page-notice";
 import { isAbortError, isTimeoutError } from "@/lib/api";
 import { useValuesChanged } from "@/lib/render-sync";
 import { t } from "@/lib/i18n";
@@ -616,7 +616,14 @@ export function OntologyBuildSection({
   const [draftRevision, setDraftRevision] = useState<OntologyRevision | null>(null);
   const [publishJob, setPublishJob] = useState<OntologyPublishJob | null>(null);
   const [progressCollapsed, setProgressCollapsed] = useState(false);
+  // 区画の先頭の案内は、job の状態（警告つきの完了・中止・監視の停止・公開 job の失敗）と下書きの対象の変更だけ。
   const { notice, showNotice, clearNotice } = usePageNotice();
+  // 押したボタンの失敗は操作ごとに持ち、そのボタンの直下に、その操作の文で出す（区画の先頭の 1 つの案内に
+  // まとめない。messaging.md §3.3・§10.1。#6213）。
+  const [startError, setStartError] = useState<unknown>(null);
+  const [cancelError, setCancelError] = useState<unknown>(null);
+  const [deleteSourceError, setDeleteSourceError] = useState<unknown>(null);
+  const [saveDraftError, setSaveDraftError] = useState<unknown>(null);
   const confirm = useConfirm();
   useUnsavedChangesGuard(draftDirty, async () => confirm({title:t("markdownOntology.leaveTitle"),description:t("markdownOntology.leaveHint"),confirmLabel:t("markdownOntology.leaveConfirm"),tone:"warning"}));
   const [busy, setBusy] = useState("");
@@ -1046,6 +1053,10 @@ export function OntologyBuildSection({
     setPublishJob(null);
     setProgressCollapsed(false);
     clearNotice();
+    setStartError(null);
+    setCancelError(null);
+    setDeleteSourceError(null);
+    setSaveDraftError(null);
     setMarkdownLoading(Boolean(profileId));
     setMarkdownError("");
     setQaFile(null);
@@ -1296,6 +1307,8 @@ export function OntologyBuildSection({
     setProgressCollapsed(false);
     setBusy("start");
     clearNotice();
+    setStartError(null);
+    setCancelError(null);
     try {
       const started = await startOntologyBuild(targetProfileId, {
         businessText,
@@ -1314,14 +1327,7 @@ export function OntologyBuildSection({
       if (profileIdRef.current !== targetProfileId) return;
       // API の timeout は利用者向けの ApiTransportError（name は TimeoutError）で届く（#900）。
       const timedOut = isTimeoutError(err) || isAbortError(err);
-      showNotice(
-        "danger",
-        timedOut
-          ? t("profiles.ontologyBuild.error.startTimeout")
-          : err instanceof Error
-            ? err.message
-            : t("profiles.ontologyBuild.error.start")
-      );
+      setStartError(timedOut ? t("profiles.ontologyBuild.error.startTimeout") : err);
     } finally {
       setBusy("");
     }
@@ -1361,6 +1367,7 @@ export function OntologyBuildSection({
     });
     if (!ok) return;
     setBusy("cancel");
+    setCancelError(null);
     try {
       const next = await cancelOntologyBuildJob(targetJobId);
       // 自前の中止はポーリング側で二重通知しない。中止に失敗(409 = 既に終端など)したときは
@@ -1369,10 +1376,7 @@ export function OntologyBuildSection({
       setJob(next);
       showNotice("info", t("profiles.ontologyBuild.cancelled"));
     } catch (err) {
-      showNotice(
-        "danger",
-        err instanceof Error ? err.message : t("profiles.ontologyBuild.error.cancel")
-      );
+      setCancelError(err);
     } finally {
       setBusy("");
     }
@@ -1395,6 +1399,7 @@ export function OntologyBuildSection({
     const busyKey = sourceDocumentDeleteBusyKey(source.id);
     setBusy(busyKey);
     clearNotice();
+    setDeleteSourceError(null);
     try {
       await deleteOntologySourceDocument(targetProfileId, source.id);
       if (profileIdRef.current !== targetProfileId) return;
@@ -1407,12 +1412,7 @@ export function OntologyBuildSection({
       void refreshSourceDocuments(targetProfileId);
     } catch (err) {
       if (profileIdRef.current !== targetProfileId) return;
-      showNotice(
-        "danger",
-        err instanceof Error
-          ? err.message
-          : t("profiles.ontologyBuild.error.deleteSavedFile")
-      );
+      setDeleteSourceError(err);
       void refreshSourceDocuments(targetProfileId);
     } finally {
       setBusy((current) => (current === busyKey ? "" : current));
@@ -1423,12 +1423,17 @@ export function OntologyBuildSection({
     if (!silent && (busy || publishRunning)) return null;
     const currentMarkdownState = markdownStateRef.current;
     const currentDraftRevision = draftRevisionRef.current;
+    // silent は「公開」の準備の中の保存。失敗は呼び出し側（押した「公開」のボタンの直下）へ投げ、
+    // ここ（Markdown の操作の行の直下）には出さない（#6213）。
     if (!profileId || !currentMarkdownState?.draft_etag || currentDraftRevision?.status !== "draft") {
-      showNotice("danger", t("profiles.ontologyBuild.error.saveDraftNoDraft"));
+      const noDraft = new Error(t("profiles.ontologyBuild.error.saveDraftNoDraft"));
+      if (silent) throw noDraft;
+      setSaveDraftError(noDraft);
       return null;
     }
     if (!silent) setBusy("save-draft");
     clearNotice();
+    setSaveDraftError(null);
     const markdownToSave = draftMarkdownRef.current;
     const baseDraftEtag = currentMarkdownState.draft_etag;
     try {
@@ -1444,10 +1449,8 @@ export function OntologyBuildSection({
       if (!silent) toast.success(t("profiles.ontologyBuild.markdownSaved"));
       return next;
     } catch (err) {
-      showNotice(
-        "danger",
-        err instanceof Error ? err.message : t("profiles.ontologyBuild.error.saveDraft")
-      );
+      if (silent) throw err;
+      setSaveDraftError(err);
       return null;
     } finally {
       if (!silent) setBusy("");
@@ -1679,6 +1682,11 @@ export function OntologyBuildSection({
               }
               onDelete={(source) => void deleteSavedSourceDocument(source)}
             />
+            <OperationErrorBanner
+              error={deleteSourceError}
+              operation={t("profiles.ontologyBuild.error.deleteSavedFile")}
+              testId="ontology-build-delete-source-error"
+            />
           </div>
         </FormGrid>
 
@@ -1698,6 +1706,11 @@ export function OntologyBuildSection({
             </span>
           </Button>
         </div>
+        <OperationErrorBanner
+          error={startError}
+          operation={t("profiles.ontologyBuild.error.start")}
+          testId="ontology-build-start-error"
+        />
       </section>
 
       <section
@@ -1910,7 +1923,12 @@ export function OntologyBuildSection({
           }
         />
       ) : null}
-
+      {/* 「中止」は進行状況の帯のボタン。失敗はその帯の直下に出す（#6213）。 */}
+      <OperationErrorBanner
+        error={cancelError}
+        operation={t("profiles.ontologyBuild.error.cancel")}
+        testId="ontology-build-cancel-error"
+      />
 
       <section
         className="grid min-w-0 gap-3"
@@ -1954,6 +1972,11 @@ export function OntologyBuildSection({
             <span>{t("profiles.ontologyBuild.markdownSave")}</span>
           </Button>
         </ContentActionBar>
+        <OperationErrorBanner
+          error={saveDraftError}
+          operation={t("profiles.ontologyBuild.error.saveDraft")}
+          testId="ontology-build-save-draft-error"
+        />
 
         <ManagementTabs
           activeView={activeMarkdownTab}

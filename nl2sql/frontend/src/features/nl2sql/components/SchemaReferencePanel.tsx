@@ -1,5 +1,5 @@
 import { Plus, RefreshCw, Table2 } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -50,6 +50,7 @@ export function SchemaReferencePanel({
   onRefreshSchema,
   refreshing = false,
   refreshStarting = false,
+  refreshError,
   showRefreshProgress = true,
   searchQuery,
   onSearchQueryChange,
@@ -105,6 +106,11 @@ export function SchemaReferencePanel({
    * false を渡す（同じ処理の詳細表示は 1 つ。messaging §3.7・§10.2、#2034）。
    */
   showRefreshProgress?: boolean;
+  /**
+   * 「スキーマを更新」で始めた再取得の失敗（`OperationErrorBanner`）。押したボタンの直下に出す（進行と同じパネルの中。
+   * ページの先頭へ送らない。messaging.md §10.1。#6213）。
+   */
+  refreshError?: ReactNode;
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
   hasMore?: boolean;
@@ -335,6 +341,7 @@ export function SchemaReferencePanel({
               <span>{t("nl2sql.schema.refresh")}</span>
             </Button>
           </div>
+          {refreshError}
         </div>
       )}
 

@@ -3115,6 +3115,12 @@ async function useOverflowSchemaCatalog(page: Page) {
   );
 }
 
+/** 上の要素の下端より下に、下の要素の上端があること（操作の失敗が起点の下に出ることを確かめる。#6213）。 */
+async function expectStackedBelow(upper: Locator, lower: Locator) {
+  const [upperBox, lowerBox] = await Promise.all([upper.boundingBox(), lower.boundingBox()]);
+  expect(lowerBox!.y).toBeGreaterThanOrEqual(upperBox!.y + upperBox!.height - 1);
+}
+
 async function openSchemaPicker(page: Page) {
   // スキーマ参照は質問の右に常時表示（トグルなし）。可視確認のみ行う。
   await expect(page.getByTestId("nl2sql-schema-reference")).toBeVisible();
@@ -12528,7 +12534,20 @@ test("glossary and global rules imports use stable errors for non JSON responses
   const glossaryAlert = page.getByRole("alert");
   await expect(glossaryAlert).toContainText("用語・同義語データの取込に失敗しました。");
   await expect(glossaryAlert).not.toContainText("Unexpected");
+  // 取込の失敗は、ページ先頭の案内ではなく、取込のファイル欄・出力のボタンの直下に出す（#6213）。
+  const glossaryFailure = page.getByTestId("glossary-rules-operation-error");
+  await expect(glossaryFailure.getByRole("alert")).toHaveCount(1);
+  await expectStackedBelow(page.getByTestId("glossary-rules-panel-heading-file-dropzone"), glossaryFailure);
   await expectNoHorizontalScroll(page);
+  // 出力の失敗は出力の文に替わる（前の取込の失敗を残さない）。
+  await page.route("**/api/nl2sql/legacy-learning-material/terms/export.xlsx", (route) =>
+    route.fulfill({ status: 500, contentType: "text/plain", body: "server error" })
+  );
+  const glossaryExport = page.getByRole("button", { name: "用語・同義語 Excel 出力" });
+  await glossaryExport.click();
+  await expect(glossaryFailure).toContainText("用語・同義語データの出力に失敗しました。");
+  await expect(glossaryFailure).not.toContainText("取込に失敗しました");
+  await expectStackedBelow(glossaryExport, glossaryFailure);
 
   await page.unroute("**/api/nl2sql/legacy-learning-material/rules/import");
   await page.route("**/api/nl2sql/legacy-learning-material/rules/import", (route) =>
@@ -12551,6 +12570,16 @@ test("glossary and global rules imports use stable errors for non JSON responses
   const rulesAlert = page.getByRole("alert");
   await expect(rulesAlert).toContainText("共通ルールの取込に失敗しました。");
   await expect(rulesAlert).not.toContainText("Unexpected");
+  const rulesFailure = page.getByTestId("global-rules-operation-error");
+  await expect(rulesFailure.getByRole("alert")).toHaveCount(1);
+  await expectStackedBelow(page.getByTestId("global-rules-file-dropzone"), rulesFailure);
+  await page.route("**/api/nl2sql/legacy-learning-material/rules/export.xlsx", (route) =>
+    route.fulfill({ status: 500, contentType: "text/plain", body: "server error" })
+  );
+  const rulesExport = page.getByRole("button", { name: "共通ルール Excel 出力" });
+  await rulesExport.click();
+  await expect(rulesFailure).toContainText("共通ルールの出力に失敗しました。");
+  await expectStackedBelow(rulesExport, rulesFailure);
   await page.setViewportSize({ width: 375, height: 900 });
   await expectNoHorizontalScroll(page);
 });
@@ -13121,6 +13150,11 @@ test("metadata management target lists load more tables and views before SQL gen
     .evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
   await page.getByRole("option", { name: /PAGE_101_TABLE/ }).click();
   await expect(page.getByText("一度に選択できる対象は 100 件までです。")).toBeVisible();
+  // 選択の上限は失敗ではないので、ページ先頭の失敗の案内（再試行つき）ではなく、選択の欄の直下に案内として出す（#6213）。
+  const selectionNotice = page.getByTestId("comment-management-target-selection-notice");
+  await expect(selectionNotice).toContainText("一度に選択できる対象は 100 件までです。");
+  await expect(page.getByTestId("metadata-sql-notice-retry")).toHaveCount(0);
+  await expectStackedBelow(page.getByTestId("comment-management-target-scroll-region"), selectionNotice);
   await expect(page.getByRole("option", { name: /PAGE_101_TABLE/ })).not.toBeChecked();
   await commentBulkActions.getByRole("button", { name: "選択をすべて解除" }).click();
   await expect(commentFooter).toContainText("選択 0 件");
@@ -18037,7 +18071,13 @@ test("workspace: コメントの手編集を保持して対象の失効を再検
   await page.route("**/api/nl2sql/db-admin/tables/INVOICES**", (route) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "対象が見つかりません。最新の対象を確認してください。" }) }));
   await (await openSidebarNav(page)).locator('a[href="/comment-management"]').first().click();
   await expect(sql).toHaveValue("COMMENT ON TABLE APP.INVOICES IS '作業中の説明';");
-  await expect(page.getByText(/対象が見つかりません。最新の対象を確認してください。/).first()).toBeVisible();
+  // 画面へ戻ったときの取り直しは区画を移さないので、失敗は開いている「SQL 実行」の区画の先頭に、取得の文と理由で出す
+  // （ページ先頭の「再試行」＝一覧の取り直しには送らない。#6213）。
+  const revalidationError = panel.getByTestId("comment-management-execute-details-error");
+  await expect(revalidationError).toBeVisible();
+  await expect(revalidationError).toContainText("対象情報の取得に失敗しました。");
+  await expect(revalidationError).toContainText("対象が見つかりません。最新の対象を確認してください。");
+  await expect(page.getByTestId("metadata-sql-notice-retry")).toHaveCount(0);
   await expect(panel.getByLabel("実行確認語")).toHaveValue("");
   await panel.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   await expect(panel.getByRole("button", { name: "SQL 実行", exact: true })).toBeDisabled();
@@ -20890,4 +20930,136 @@ test("SQLから質問の読み取り失敗は共有の案内と再試行で回�
   await panel.getByRole("button", { name: "再試行", exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expectSelectFieldValue(page.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ }), "default");
+});
+
+test("コメント管理の取得・生成の失敗は、結果の区画に失敗した操作の文で出し、ページ先頭の再試行を出さない（#6213）", async ({ page }, testInfo) => {
+  await mockNl2SqlApi(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  let failDetails = true;
+  await page.route(
+    (url) => url.pathname === "/api/nl2sql/db-admin/tables/INVOICES",
+    (route) => (failDetails ? route.fulfill({ status: 500, json: { detail: "合成の取得の失敗" } }) : route.fallback())
+  );
+  await page.goto("/comment-management");
+  await page.getByRole("option", { name: /INVOICES/ }).check();
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+
+  // 「情報を取得」は押すと入力の区画へ移る。失敗はその区画の先頭に、取得の文と理由で出す。
+  const inputPanel = page.locator("#comment-management-panel-input");
+  const detailsError = inputPanel.getByTestId("comment-management-details-error");
+  await expect(detailsError).toContainText("対象情報の取得に失敗しました。");
+  await expect(detailsError).toContainText("合成の取得の失敗");
+  await expectStackedBelow(page.getByRole("tab", { name: "入力確認・SQL生成", exact: true }), detailsError);
+  // 一覧の読み込みの失敗ではないので、ページ先頭の「再試行」（一覧の取り直し）は出さない。
+  await expect(page.getByTestId("metadata-sql-notice-retry")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("comment-details-error.png"), fullPage: true });
+
+  // 取得をやり直して通ると、前の失敗は消える。
+  failDetails = false;
+  await page.getByRole("tab", { name: "対象選択", exact: true }).click();
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  await expect(page.getByLabel("構造情報")).toHaveValue(/OBJECT: APP\.INVOICES/);
+  await expect(detailsError).toHaveCount(0);
+
+  await page.route("**/api/nl2sql/comments/generate-sql", (route) =>
+    route.fulfill({ status: 500, json: { detail: "合成の生成の失敗" } })
+  );
+  await inputPanel.getByRole("button", { name: "SQL 生成" }).click();
+  const generateError = page.locator("#comment-management-panel-execute").getByTestId("comment-management-generate-error");
+  await expect(generateError).toContainText("SQL 生成に失敗しました。");
+  await expect(generateError).toContainText("合成の生成の失敗");
+  await expectStackedBelow(page.getByRole("tab", { name: "SQL実行", exact: true }), generateError);
+  await expect(page.getByTestId("metadata-sql-notice-retry")).toHaveCount(0);
+});
+
+test("スキーマ参照の「スキーマを更新」の開始の失敗は、押したボタンの直下に出す。ヘッダー起点の失敗はページ先頭のまま（#6213）", async ({ page }, testInfo) => {
+  await mockNl2SqlApi(page);
+  await page.unroute("**/api/schema/catalog");
+  await page.route("**/api/schema/catalog", (route) =>
+    fulfillJson(route, { refreshed_at: "2026-06-21T10:00:00.000Z", tables: [] })
+  );
+  await page.unroute("**/api/schema/objects?*");
+  await page.route("**/api/schema/objects?*", (route) =>
+    fulfillJson(route, { items: [], next_cursor: null, total: 0, catalog_version: 1 })
+  );
+  await page.unroute("**/api/nl2sql/profiles");
+  await page.route("**/api/nl2sql/profiles", (route) =>
+    fulfillJson(route, [{ ...profiles[0], allowed_tables: [], allowed_views: [] }])
+  );
+  await page.route("**/api/schema/refresh-jobs", (route) =>
+    route.fulfill({ status: 503, json: { detail: "合成の開始の失敗" } })
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/query");
+  await openSchemaPicker(page);
+  const schemaPanel = page.getByTestId("nl2sql-schema-reference");
+  await expect(schemaPanel.getByText(/スキーマ未取得/)).toBeVisible();
+
+  const panelButton = schemaPanel.getByRole("button", { name: "スキーマを更新", exact: true });
+  await panelButton.click();
+  const panelError = schemaPanel.getByTestId("schema-reference-refresh-error");
+  await expect(panelError).toContainText("DB 構造の再取得を開始できませんでした。");
+  await expect(panelError).toContainText("合成の開始の失敗");
+  await expectStackedBelow(panelButton, panelError);
+  // 同じ失敗をページ先頭の案内と重ねない。
+  await expect(page.getByTestId("query-page-notice-schema-refresh")).toHaveCount(0);
+  await expect(page.getByText("合成の開始の失敗")).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("schema-panel-refresh-error.png"), fullPage: true });
+
+  // ヘッダーの「DB 構造を再取得」起点の失敗は、ページ先頭の案内（再取得のやり直しつき）に出す（#2034）。
+  await page.locator("[data-page-header]").getByRole("button", { name: "DB 構造を再取得", exact: true }).click();
+  await expect(page.getByTestId("query-page-notice-schema-refresh")).toBeVisible();
+  await expect(panelError).toHaveCount(0);
+  await expect(page.getByText("合成の開始の失敗")).toHaveCount(1);
+});
+
+test("合成データの生成・表形式データのアップロードの失敗は、押したボタンの直下に失敗した操作の文で出す（#6213）", async ({ page }, testInfo) => {
+  await mockNl2SqlApi(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route("**/api/nl2sql/synthetic-data/runs", (route) =>
+    route.request().method() === "GET"
+      ? fulfillJson(route, [])
+      : route.fulfill({ status: 500, json: { detail: "合成の生成の失敗" } })
+  );
+  await page.route("**/api/nl2sql/db-admin/upload-csv", (route) =>
+    route.fulfill({ status: 500, json: { detail: "合成のアップロードの失敗" } })
+  );
+  await page.goto("/data-management");
+
+  await page.getByRole("tab", { name: "合成データ生成" }).click();
+  const synthetic = page.locator("#data-management-panel-synthetic");
+  await synthetic.getByRole("button", { name: "テーブル一覧を取得" }).click();
+  await synthetic.getByTestId("data-synthetic-table").getByRole("option", { name: "APP.INVOICES", exact: true }).check();
+  await synthetic.getByLabel("実行確認語").fill("APP.INVOICES");
+  const generate = synthetic.getByRole("button", { name: "生成開始" });
+  await generate.click();
+  const generateError = synthetic.getByTestId("data-synthetic-generate-error");
+  await expect(generateError).toContainText("Synthetic DB data 生成に失敗しました。");
+  await expect(generateError).toContainText("合成の生成の失敗");
+  await expectStackedBelow(generate, generateError);
+  // 生成の失敗を、区画の先頭（設定より上）の案内と「再試行」（表の一覧の取り直し）に出さない。
+  await expect(synthetic.getByRole("button", { name: "再試行", exact: true })).toHaveCount(0);
+  await expect(synthetic.getByTestId("data-synthetic-tables-error")).toHaveCount(0);
+  await expect(page.getByText("合成の生成の失敗")).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("synthetic-generate-error.png"), fullPage: true });
+
+  await page.getByRole("tab", { name: "Excel/CSV アップロード(既存テーブル)", exact: true }).click();
+  const csv = page.locator("#data-management-panel-csv");
+  await csv.getByRole("button", { name: "APP.INVOICES を選択" }).click();
+  await csv.getByTestId("data-csv-file-field-input").setInputFiles({
+    name: "rows.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("ID\n1\n"),
+  });
+  await csv.getByLabel("実行確認語").fill("APP.INVOICES");
+  const upload = csv.getByRole("button", { name: "アップロード実行", exact: true });
+  await upload.click();
+  const uploadError = csv.getByTestId("data-csv-upload-error");
+  await expect(uploadError).toContainText("表形式アップロードに失敗しました。");
+  await expect(uploadError).toContainText("合成のアップロードの失敗");
+  await expectStackedBelow(upload, uploadError);
+  // ファイルの読み込みの失敗ではないので、ファイル欄には出さない。
+  await expect(csv.getByTestId("data-csv-file-field")).not.toContainText("合成のアップロードの失敗");
+  await expect(csv.getByRole("button", { name: "再試行", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("csv-upload-error.png"), fullPage: true });
 });

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "./_helpers/test";
+import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { measureHorizontalOverflow } from "../../../../platform/packages/ui/e2e/layout-checks";
 
@@ -449,5 +449,65 @@ test.describe("ビューの管理の全幅の一覧 → 全幅の詳細（#4645�
     await expect(page).not.toHaveURL(/view=/);
     await expect(page.getByRole("button", { name: "APP.VIEW_02 を表示" })).toBeFocused();
     await expect(actions).toBeVisible();
+  });
+});
+
+test.describe("操作の失敗は起点の直下に出す（ページ先頭の案内へ送らない。#6213）", () => {
+  /** 上の要素の下端より下に、下の要素の上端があること。 */
+  const expectBelow = async (upper: Locator, lower: Locator) => {
+    const [upperBox, lowerBox] = await Promise.all([upper.boundingBox(), lower.boundingBox()]);
+    expect(lowerBox!.y).toBeGreaterThanOrEqual(upperBox!.y + upperBox!.height - 1);
+  };
+
+  test("テーブルの出力と件数の取得の失敗は、一覧の操作の下・詳細の操作の下に、失敗した操作の文で出す", async ({ page }, testInfo) => {
+    await mockTableManagement(page);
+    await page.route("**/api/nl2sql/db-admin/tables/*/export.xlsx**", (route) =>
+      route.fulfill({ status: 500, json: { detail: "合成の出力の失敗" } }),
+    );
+    await page.goto("/table-management");
+
+    // 一覧の行の「XLSX ダウンロード」の失敗は、一覧の操作の列の下・表の上に出る。
+    await page.getByTestId("table-management-row-actions-APP.TABLE_03-trigger").click();
+    await page.getByRole("menuitem", { name: "列情報を XLSX ダウンロード" }).click();
+    const failure = page.getByTestId("table-management-operation-error");
+    await expect(failure).toContainText("列情報XLSXのダウンロードに失敗しました。");
+    await expectBelow(page.getByTestId("table-management-toolbar"), failure);
+    await expectBelow(failure, page.getByTestId("table-management-grid"));
+    // 一覧の読み込みの失敗ではないので、ページ先頭の「再試行」（一覧の取り直し）は出さない。
+    await expect(page.getByTestId("table-management-notice-retry")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("table-export-error.png"), fullPage: true });
+
+    // 別のテーブルを開くと、前の操作の失敗は消える。
+    await rowButton(page, "TABLE_02").click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("APP.TABLE_02");
+    await expect(failure).toHaveCount(0);
+
+    // 詳細の「正確な件数を取得」の失敗は、詳細の操作の行の直下に出る。
+    await page.route("**/api/nl2sql/db-admin/tables/*", (route) =>
+      new URL(route.request().url()).searchParams.get("exact_count") === "1"
+        ? route.fulfill({ status: 500, json: { detail: "合成の件数の失敗" } })
+        : route.fallback(),
+    );
+    await page.getByTestId("table-management-detail-actions").getByRole("button", { name: "COUNT(*) で正確な行数を取得" }).click();
+    await expect(failure).toContainText("正確な行数の取得に失敗しました。");
+    await expect(failure).toContainText("合成の件数の失敗");
+    await expectBelow(page.getByTestId("table-management-detail-header"), failure);
+    await expect(page.getByTestId("table-management-notice-retry")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("table-count-error.png"), fullPage: true });
+  });
+
+  test("ビューの出力の失敗は、詳細の操作の行の直下に、失敗した操作の文で出す", async ({ page }) => {
+    await mockViewManagement(page);
+    await page.route("**/api/nl2sql/db-admin/views/*/export.xlsx**", (route) =>
+      route.fulfill({ status: 500, json: { detail: "合成の出力の失敗" } }),
+    );
+    await page.goto("/view-management");
+    await rowButton(page, "VIEW_02").click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("APP.VIEW_02");
+    await page.getByTestId("view-management-detail-actions").getByRole("button", { name: "ビュー列情報を XLSX ダウンロード" }).click();
+    const failure = page.getByTestId("view-management-operation-error");
+    await expect(failure).toContainText("ビュー列情報XLSXのダウンロードに失敗しました。");
+    await expectBelow(page.getByTestId("view-management-detail-header"), failure);
+    await expect(page.getByTestId("view-management-notice-retry")).toHaveCount(0);
   });
 });

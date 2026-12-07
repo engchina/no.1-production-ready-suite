@@ -16,7 +16,7 @@ import {
   INFORMATION_LIST_SCROLL_CLASS,
 } from "@production-ready/ui";
 
-import { PageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
 import { FileDropzone } from "@/components/ui/file-dropzone";
 import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -36,7 +36,10 @@ export function GlobalRulesPage() {
   const [busyAction, setBusyAction] = useState<"import" | "export" | null>(null);
   const busy = busyAction !== null;
   // danger（原因+対処）のみ Banner で常設表示。成功の「瞬間」は toast で 1 回通知する（messaging-spec §9 P1）。
+  // ページ先頭の案内は、登録内容の読み込みの失敗だけ。
   const [errorText, setErrorText] = useState<string | null>(null);
+  // 取込・出力の失敗は操作ごとの文で、押した操作の行の直下に出す（messaging.md §3.3・§10.1。#6213）。
+  const [operationError, setOperationError] = useState<{ kind: "import" | "export"; error: unknown } | null>(null);
   const [lastLoadedAt, setLastLoadedAt] = useState("");
   // 読込に失敗したか。一度も取得できていないときは、件数 0・空の案内を出さない（取得の失敗を空と取り違えさせない。#953）。
   const [loadFailed, setLoadFailed] = useState(false);
@@ -126,6 +129,7 @@ export function GlobalRulesPage() {
     setFilename(file.name);
     setBusyAction("import");
     setErrorText(null);
+    setOperationError(null);
     try {
       const data = await uploadRulesFile(file);
       setRules(data.rules);
@@ -133,7 +137,7 @@ export function GlobalRulesPage() {
       setLoadFailed(false);
       toast.success(t("globalRules.message.imported", { count: data.rules.length }));
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : t("globalRules.error.import"));
+      setOperationError({ kind: "import", error: err });
     } finally {
       setBusyAction(null);
     }
@@ -143,6 +147,7 @@ export function GlobalRulesPage() {
     if (loading || busy) return;
     setBusyAction("export");
     setErrorText(null);
+    setOperationError(null);
     try {
       const response = await apiFetch("/api/nl2sql/legacy-learning-material/rules/export.xlsx", {
         headers: { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
@@ -151,7 +156,7 @@ export function GlobalRulesPage() {
       downloadBlob("rules.xlsx", await response.blob());
       toast.success(t("common.action.downloaded"));
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : t("globalRules.error.export"));
+      setOperationError({ kind: "export", error: err });
     } finally {
       setBusyAction(null);
     }
@@ -229,6 +234,13 @@ export function GlobalRulesPage() {
                 <span>{t("globalRules.export")}</span>
               </Button>
             </div>
+            {/* 取込・出力の失敗は、押した操作の行の直下に操作の文で出す（ページ先頭の案内へ送らない。
+                messaging.md §3.3・§10.1。#6213）。 */}
+            <OperationErrorBanner
+              error={operationError?.error}
+              operation={t(operationError?.kind === "export" ? "globalRules.error.export" : "globalRules.error.import")}
+              testId="global-rules-operation-error"
+            />
             {loading && !lastLoadedAt ? (
               <DbManagementLoadingSkeleton
                 idPrefix="global-rules"

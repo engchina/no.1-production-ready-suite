@@ -27,11 +27,12 @@ import {
   type EntityAction,
 } from "@production-ready/ui";
 
-import { RetryPageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
 import { FileDropzone } from "@/components/ui/file-dropzone";
 import { apiFetch, apiGet, apiPost, isTimeoutError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { useValuesChanged } from "@/lib/render-sync";
 import { listLoadMoreErrorMessage } from "@/lib/load-more-error";
 import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@/lib/requestPolicy";
 import { CORE_TABULAR_FILE_FORMATS } from "@/lib/tabular-file-formats";
@@ -388,7 +389,11 @@ export function TableManagementPage() {
   const manualRefresh = useActionPending();
   // 失敗の案内の「再試行」。案内を残したまま押したボタンだけを回し、進行は案内の中に出す（#2034）。
   const noticeRetry = useActionPending();
+  // ページ先頭の案内は、一覧の読み込みの失敗だけ（「再試行」は一覧の取り直し。#2034）。
   const [message, setMessage] = useState("");
+  // 行・詳細の操作（正確な件数の取得・列情報の出力）の失敗。操作ごとの文で、起点（詳細の操作の行の直下・一覧の表の
+  // 直上）に出す。ページ先頭の案内へ送らない（messaging.md §10.1。#6213）。
+  const [operationError, setOperationError] = useState<{ kind: "count" | "export"; error: unknown } | null>(null);
   useResetExecutionConsent(() => { setDropConfirmation(""); setDropTargetName(""); setImportConfirmation(""); }, JSON.stringify([importTable, importBase64, importSheet]));
   const sharedSchemaRefresh = useSchemaRefreshCoordinator();
   // 検索語・所有者の接頭辞は SearchField が確定した値（入力が止まって 300ms・Enter・消去。IME の変換中は
@@ -429,6 +434,8 @@ export function TableManagementPage() {
   // 全幅の一覧 → 全幅の詳細（#4645）なので、幅に関わらず 1 ペイン。
   const selection = useWorkspaceUrlSelection("table", { singlePane: true });
   const selectedTableName = selection.selectedId ?? "";
+  // 別の対象を開く・一覧へ戻ると、前の対象の操作の失敗を消す（結果は起点の対象の所にだけ残す）。
+  if (useValuesChanged([selectedTableName]) && operationError) setOperationError(null);
 
   const fetchDetail = async (name: string) => {
     setDetailTab("columns");
@@ -465,6 +472,7 @@ export function TableManagementPage() {
   // 行数バッジは既定で num_rows 統計(一覧と統一・高速)。正確な件数は明示操作で COUNT(*)。
   const handleExactCount = async (name: string) => {
     setLoading("count");
+    setOperationError(null);
     try {
       const target = parseDbAdminObjectTarget(name);
       const params = new URLSearchParams({ include_ddl: "0", exact_count: "1" });
@@ -478,7 +486,7 @@ export function TableManagementPage() {
           : current,
       );
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : t("tableMgmt.error.exactCount"));
+      setOperationError({ kind: "count", error: err });
     } finally {
       setLoading("");
     }
@@ -662,6 +670,7 @@ export function TableManagementPage() {
     const suffix = params.toString() ? `?${params.toString()}` : "";
     setLoading("table-export");
     setMessage("");
+    setOperationError(null);
     try {
       const response = await apiFetch(`/api/nl2sql/db-admin/tables/${encodeURIComponent(target.name)}/export.xlsx${suffix}`, {
         headers: {
@@ -674,7 +683,7 @@ export function TableManagementPage() {
       downloadBlob(`${target.qualifiedName.toLowerCase().replace(".", "_")}_columns.xlsx`, await response.blob());
       toast.success(t("common.action.downloaded"));
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : t("tableMgmt.error.export"));
+      setOperationError({ kind: "export", error: err });
     } finally {
       setLoading("");
     }
@@ -795,6 +804,14 @@ export function TableManagementPage() {
     ) : null;
 
   const selectedListItem = tableItems.find((item) => formatDbObjectName(item) === selectedTableName);
+  // 操作の失敗は 1 か所だけに出す: 詳細を開いているときは詳細の操作の行の直下、一覧のときは表の直上。
+  const operationFailure = operationError ? (
+    <OperationErrorBanner
+      error={operationError.error}
+      operation={t(operationError.kind === "count" ? "tableMgmt.error.exactCount" : "tableMgmt.error.export")}
+      testId="table-management-operation-error"
+    />
+  ) : null;
   const showingDetail = activeView === "list" && Boolean(selectedTableName);
   /** 一覧の行の操作（詳細の ObjectActionBar と同じ操作。page-archetypes.md §0-6）。 */
   const tableRowActions = (item: DbAdminObjectSummary): EntityAction[] => {
@@ -950,6 +967,7 @@ export function TableManagementPage() {
                   />
                 ) : undefined
               }
+              actionResult={showingDetail ? null : operationFailure}
               headingId="table-grid-heading"
               icon={Table2}
               items={filteredTables}
@@ -1000,6 +1018,7 @@ export function TableManagementPage() {
               detail={(pager) => (
                   <DbObjectDetailPanel
                     pager={pager}
+                    actionResult={operationFailure}
                     idPrefix="table-management"
                     operationKey={selectedTableName}
                     headingId="table-detail-heading"

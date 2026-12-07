@@ -1119,6 +1119,46 @@ test("回答前の確認は AI の推測を確認済みの一覧から直せる"
   await expect(selectRow.getByText("あなたの回答")).toBeVisible();
 });
 
+test("回答前の確認の回答・反映の失敗は、確認のカードの操作の行に接して、失敗した操作の文で出す（#6213）", async ({ page }, testInfo) => {
+  await mockApi(page);
+  // mockApi より後に登録した route が優先される。
+  let failAnswer = true;
+  await page.route("**/api/nl2sql/query-sessions/*/clarification-answers", (route) =>
+    failAnswer ? route.fulfill({ status: 500, json: { detail: "合成の回答の失敗" } }) : route.fallback()
+  );
+  await page.route("**/api/nl2sql/query-sessions/*/apply", (route) =>
+    route.fulfill({ status: 500, json: { detail: "合成の反映の失敗" } })
+  );
+  await page.goto("/query");
+  const panel = await startRequirementCheck(page);
+  const card = panel.getByTestId("nl2sql-clarification-card");
+  await panel.getByRole("radio", { name: /2026-04-01〜2027-03-31/ }).check();
+  const answer = panel.getByRole("button", { name: "この内容で回答" });
+  await answer.click();
+
+  // 回答の失敗は、押した「この内容で回答」のカードの中（操作の行の直上）に、回答の文と理由で出す。
+  const answerError = card.getByTestId("nl2sql-clarification-answer-error");
+  await expect(answerError).toContainText("回答を反映できませんでした。");
+  await expect(answerError).toContainText("合成の回答の失敗");
+  // パネルの見出しの下（カードの外）と重ねない。
+  await expect(page.getByText("合成の回答の失敗")).toHaveCount(1);
+  const [answerErrorBox, answerBox] = await Promise.all([answerError.boundingBox(), answer.boundingBox()]);
+  expect(answerErrorBox!.y + answerErrorBox!.height).toBeLessThanOrEqual(answerBox!.y + 1);
+  expect(answerBox!.y - (answerErrorBox!.y + answerErrorBox!.height)).toBeLessThanOrEqual(32);
+  await page.screenshot({ path: testInfo.outputPath("clarification-answer-error.png"), fullPage: true });
+
+  // 答え直して通ると回答の失敗は消える。反映の失敗は「この内容で SQL を生成して実行」の近くに反映の文で出す。
+  failAnswer = false;
+  await answer.click();
+  await expect(answerError).toHaveCount(0);
+  const apply = panel.getByRole("button", { name: "この内容で SQL を生成して実行" });
+  await apply.click();
+  const applyError = panel.getByTestId("nl2sql-clarification-apply-error");
+  await expect(applyError).toContainText("要件を反映できませんでした。");
+  await expect(applyError).toContainText("合成の反映の失敗");
+  await expect(page.getByText("合成の反映の失敗")).toHaveCount(1);
+});
+
 test("回答前の確認は複数選択の質問を Checkbox で答える", async ({ page }) => {
   const payloads = await mockApi(page, { createStage: "multi_select" });
   await page.goto("/query");

@@ -15,6 +15,7 @@ import { ApiError, apiGet, apiPost } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { randomUuid } from "@/lib/randomUuid";
 import { useWorkspaceState, useResetExecutionConsent } from "@/components/WorkspaceState";
+import { OperationErrorBanner } from "@/components/page-notice";
 import type { OntologyFinding, OntologyMarkdownState, OntologyPublishJob } from "./types";
 import { OntologyFindings } from "./OntologyFindings";
 import { PublicationGraphSummary } from "./PublicationGraphSummary";
@@ -49,7 +50,14 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
   const [preparationId, setPreparationId] = useWorkspaceState(`markdown:${profileId}:preparation`, "");
   const [execution, setExecution] = useWorkspaceState(`markdown:${profileId}:publication-recovery`, { key: "" });
   const [acceptance, setAcceptance] = useWorkspaceState(`markdown:${profileId}:acceptance`, "");
-  const [error, setError] = useState("");
+  // 失敗は操作ごとに持ち、押したボタンの直下に、その操作の文で出す（1 つの state・1 つの汎用の文にまとめない。
+  // messaging.md §3.3・§10.1。#6213）。
+  const [prepareError, setPrepareError] = useState<unknown>(null);
+  const [publishError, setPublishError] = useState<unknown>(null);
+  const [recoverError, setRecoverError] = useState<unknown>(null);
+  const [dataError, setDataError] = useState<unknown>(null);
+  // 「結果を確認」の結果（公開されていなかった）。失敗ではなく確認の結果なので、確認のボタンのあった位置に出す。
+  const [notPublished, setNotPublished] = useState(false);
   const [acceptanceError, setAcceptanceError] = useState("");
   const [busy, setBusy] = useState("");
   const generation = useRef(0);
@@ -89,14 +97,15 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
   }, [ownBusy, onBusyChange]);
   const headers = (key: string) => ({ headers: { "Idempotency-Key": key } });
   async function prepare() {
-    setBusy("prepare"); setError("");
+    // 準備し直すと確認の対象が変わるので、前の確認に対する操作の結果も消す。
+    setBusy("prepare"); setPrepareError(null); setPublishError(null); setRecoverError(null); setDataError(null); setNotPublished(false);
     try {
       const state = await save();
       if (!state?.draft_etag) return;
       const result = await apiPost<Preparation>(`${endpoint}/prepare`, { draft_etag: state.draft_etag }, headers(randomUuid()));
       if (!mounted.current) return;
       setPreparationId(result.id);
-    } catch (e) { setError(e instanceof Error ? e.message : t("markdownOntology.failed")); }
+    } catch (e) { setPrepareError(e); }
     finally { setBusy(""); }
   }
   async function publish() {
@@ -104,7 +113,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
     const consent = generation.current;
     if (!(await confirm({title:t("profiles.ontologyBuild.publish"), description:t("markdownOntology.confirm", {profile:profileLabel,version:String(value.display_version)}),confirmLabel:t("profiles.ontologyBuild.publish"),tone:"info"}))) return;
     if (consent !== generation.current) return;
-    setBusy("publish"); setError("");
+    setBusy("publish"); setPublishError(null); setRecoverError(null); setNotPublished(false);
     const body = { preparation_id: value.id, draft_etag: value.draft_etag, expected_head: value.expected_head, confirmed: true };
     try {
       const key = randomUuid();
@@ -114,20 +123,20 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
       setExecution({key:""}); setPreparationId(""); onPublished(result.job);
     } catch (e) {
       if (e instanceof ApiError && e.status >= 400 && e.status < 500) setExecution({key:""});
-      setError(e instanceof Error ? e.message : t("markdownOntology.failed"));
+      setPublishError(e);
     }
     finally { setBusy(""); }
   }
   async function recover() {
-    setBusy("recover"); setError("");
+    setBusy("recover"); setRecoverError(null); setNotPublished(false);
     try {
       const result = await apiGet<{job:OntologyPublishJob | null}>(`${endpoint}/publication-outcome?key=${encodeURIComponent(execution.key)}`);
       if (!mounted.current) return;
       // publish は同期・atomic のため、結果がなければ公開されていない。key を捨てて再公開できるようにする。
       setExecution({key:""});
       if (result.job) onPublished(result.job);
-      else setError(t("markdownOntology.notPublished"));
-    } catch(e) { setError(e instanceof Error ? e.message : t("markdownOntology.failed")); }
+      else setNotPublished(true);
+    } catch(e) { setRecoverError(e); }
     finally { setBusy(""); }
   }
   async function dataValidation() {
@@ -135,9 +144,9 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
     try { cases = acceptance.trim() ? JSON.parse(acceptance) : []; if (!Array.isArray(cases)) throw new Error(); }
     catch {setAcceptanceError(t("ontologyUi.jsonError")); return;}
     setAcceptanceError("");
-    setBusy("data"); setError("");
+    setBusy("data"); setDataError(null);
     try { await apiPost(`${endpoint}/preparations/${value?.id}/validate-data`, { confirmed: true, acceptance_cases: cases }); await preparation.refetch(); }
-    catch(e) {setError(e instanceof Error ? e.message : t("markdownOntology.failed"));}
+    catch(e) {setDataError(e);}
     finally {setBusy("");}
   }
   return <div className="grid min-w-0 gap-3 border-t border-border pt-4" data-testid="ontology-publish-actions">
@@ -146,8 +155,11 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
     </ContentActionBar>
     {/* 公開の準備（下書きの保存・差分と検査）は数十秒かかる。スピナーはボタンの loading が担う（messaging.md §3.7）。 */}
     {(busy === "prepare" || running) && <ProcessingIndicator active label={t("markdownOntology.progress.preparing")} operationKey="markdown-prepare" placement="action" activityIcon="none" testId="markdown-prepare-processing" />}
-    {(error || preparation.isError) && <Banner severity="danger"><div tabIndex={0} className="max-h-72 overflow-y-auto break-words">{error || t("markdownOntology.refreshFailed")}</div></Banner>}
+    <OperationErrorBanner error={prepareError} operation={t("markdownOntology.error.prepare")} testId="markdown-prepare-error" />
+    {preparation.isError && !prepareError && <Banner severity="danger">{t("markdownOntology.refreshFailed")}</Banner>}
     {execution.key && <Button icon={RefreshCw} type="button" size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => void recover()}>{t("markdownOntology.checkOutcome")}</Button>}
+    <OperationErrorBanner error={recoverError} operation={t("markdownOntology.error.recover")} testId="markdown-recover-error" />
+    {notPublished && <Banner severity="danger">{t("markdownOntology.notPublished")}</Banner>}
     {value && <section className="grid min-w-0 gap-3" aria-label={t("markdownOntology.check")}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
       <div className="grid min-w-0 gap-1">
@@ -173,6 +185,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
               <Button icon={ShieldCheck} type="button" variant="secondary" size="md" disabled={Boolean(busy)} loading={busy === "data"} onClick={()=>void dataValidation()}>{t("markdownOntology.dataValidation")}</Button>
             </ContentActionBar>
             {busy === "data" && <ProcessingIndicator active label={t("markdownOntology.progress.validatingData")} operationKey="markdown-data-validation" placement="action" activityIcon="none" testId="markdown-data-validation-processing" />}
+            <OperationErrorBanner error={dataError} operation={t("markdownOntology.error.dataValidation")} testId="markdown-data-validation-error" />
             {value.data_report && <div className="grid min-w-0 gap-3 border-t border-border pt-4">
               <DefinitionFields definition={Object.fromEntries(["checked_at", "sample_limit", "instance_count", "errors", "acceptance_cases"].filter(key => key in value.data_report!).map(key => [key, value.data_report![key]]))} />
               <p className="text-xs leading-relaxed text-fg-muted">{t("markdownOntology.sampledOnly")}</p>
@@ -182,6 +195,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
         {dataValidationFailed && <Banner severity="danger">{t("markdownOntology.dataValidationFailed")}</Banner>}
         <ContentActionBar ariaLabel={t("markdownOntology.actions")}><Button icon={Upload} type="button" variant="primary" size="lg" disabled={Boolean(busy) || Boolean(execution.key) || preparation.isError || hasErrors || dataValidationFailed} loading={busy === "publish"} onClick={()=>void publish()}>{t("markdownOntology.confirmPublish")}</Button></ContentActionBar>
         {busy === "publish" && <ProcessingIndicator active label={t("markdownOntology.progress.publishing")} operationKey="markdown-publish" placement="action" activityIcon="none" testId="markdown-publish-processing" />}
+        <OperationErrorBanner error={publishError} operation={t("markdownOntology.error.publish")} testId="markdown-publish-error" />
       </>}
     </section>}
   </div>;
