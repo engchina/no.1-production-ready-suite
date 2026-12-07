@@ -6321,3 +6321,23 @@ def test_user_manager_cannot_assign_role_with_profiles_or_data_grants_outside_ow
         assert created.role_ids == [subset_role.role_id]
     finally:
         reset_security_service()
+
+
+def test_guided_clarification_routes_are_reachable_with_menu_query_only() -> None:
+    """「回答前の確認」の route は、`menu.query` だけのロールで全部通る（#6196）。"""
+
+    effective = expand_permissions({"menu.query"})
+    assert "menu.ontology_build" not in effective
+    for route in (
+        ("POST", "/nl2sql/ontology/profile-recommendations"),
+        ("POST", "/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm"),
+        ("POST", "/nl2sql/query-sessions"),
+        ("GET", "/nl2sql/query-sessions/{session_id}"),
+        ("POST", "/nl2sql/query-sessions/{session_id}/clarification-answers"),
+        ("POST", "/nl2sql/query-sessions/{session_id}/apply"),
+        ("POST", "/nl2sql/query-sessions/{session_id}/cancel"),
+    ):
+        assert ROUTE_PERMISSIONS[route] & effective, route
+    # 構築の権限だけのロールは、SQL 生成の入口の 2 つを使えない（続く query session も使えない）。
+    build_only = expand_permissions({"menu.ontology_build"})
+    assert not ROUTE_PERMISSIONS[("POST", "/nl2sql/ontology/profile-recommendations")] & build_only

@@ -1,6 +1,6 @@
 ---
 title: "NL2SQL AI 活用 全機能テスト仕様・テストデータ"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
@@ -83,7 +83,7 @@ updated: 2026-12-07
 - `POST /api/nl2sql/query-sessions/{session_id}/apply`
 - `POST /api/nl2sql/query-sessions/{session_id}/cancel`
 
-`jobs`・`recommend-profile`・`similar-history`・`rewrite`・`query-sessions` は `nl2sql.query.generate`（`menu.query` が継承する）を要求する。`ontology/profile-recommendations` とその `confirm` は `menu.ontology_build` を要求する（`app/security/permissions.py`）。
+`jobs`・`recommend-profile`・`similar-history`・`rewrite`・`query-sessions`・`ontology/profile-recommendations` とその `confirm` は `nl2sql.query.generate`（`menu.query` が継承する）を要求する（`app/security/permissions.py`。#6196）。
 `/api/nl2sql/preview`・`/api/nl2sql/select-ai/feedback/add`・`query-sessions/{session_id}/intent`・`generate-sql`・`confirm-sql`・`execute` は route があるが、今の SQL 生成の画面からは呼ばない。
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
