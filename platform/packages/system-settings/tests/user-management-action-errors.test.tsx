@@ -108,6 +108,13 @@ function failure() {
   return host.querySelector<HTMLElement>('[data-testid="security-users-action-error"]');
 }
 
+/** 失敗の面の、「詳細」を除いた文（見出し + 本文）。 */
+function visibleText(element: HTMLElement | null | undefined): string {
+  const clone = element?.cloneNode(true) as HTMLElement | undefined;
+  clone?.querySelectorAll("details").forEach((details) => details.remove());
+  return clone?.textContent ?? "";
+}
+
 describe("ユーザーへの操作の失敗の場所と文（#6215）", () => {
   it("一覧の行の操作の失敗は、操作ごとの文を見出しにして表の直上に出し、最後に失敗した操作だけを残す", async () => {
     const reject = (message: string) => () => Promise.reject(new Error(message));
@@ -151,7 +158,7 @@ describe("ユーザーへの操作の失敗の場所と文（#6215）", () => {
     expect(host.textContent).not.toContain("保存に失敗しました");
   });
 
-  it("backend の文が無い失敗（組み込みの例外）は、操作の文に確かめる点を続ける（英語の文を出さない）", async () => {
+  it("backend の文が無い失敗（組み込みの例外）は、操作の文に確かめる点を続け、英語の文は「詳細」にだけ出す", async () => {
     await render(
       <UserManagementPage
         api={apiWith({
@@ -163,15 +170,15 @@ describe("ユーザーへの操作の失敗の場所と文（#6215）", () => {
     );
 
     await runRowAction("u-locked", "ロック解除");
-    expect(failure()?.textContent).toBe(
+    expect(visibleText(failure())).toBe(
       "ユーザーのロックを解除できませんでした。接続状態と権限を確認して再試行してください。",
     );
 
     await runRowAction("u-disabled", "削除", "削除");
-    expect(failure()?.textContent).toBe(
+    expect(visibleText(failure())).toBe(
       "ユーザーを削除できませんでした。無効状態、保護対象、最新バージョンを確認して再試行してください。",
     );
-    expect(host.textContent).not.toContain("Failed to fetch");
+    expect(failure()?.querySelector("details")?.textContent).toContain("Failed to fetch");
   });
 
   it("エディタの操作の失敗は、操作のあるカードの中に出す（保存の失敗の欄・ページの先頭に出さない）", async () => {
