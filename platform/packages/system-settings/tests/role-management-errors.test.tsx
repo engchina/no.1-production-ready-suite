@@ -66,6 +66,13 @@ function occurrences(text: string) {
   return (document.body.textContent ?? "").split(text).length - 1;
 }
 
+/** 失敗の面の、閉じた「詳細」を除いた文（見出し + 本文）。 */
+function visibleText(element: HTMLElement | null | undefined): string {
+  const clone = element?.cloneNode(true) as HTMLElement | undefined;
+  clone?.querySelectorAll("details").forEach((details) => details.remove());
+  return clone?.textContent ?? "";
+}
+
 describe("ロール管理の読み込みと操作の失敗（#1038）", () => {
   it("初回の読み込みに失敗したら、空の一覧と新規作成を出さず、再試行で読み込み直せる", async () => {
     let calls = 0;
@@ -209,15 +216,30 @@ describe("ロールの行の操作の失敗の場所と文（#6215）", () => {
     expect(host.textContent).not.toContain("復元できませんでした");
   });
 
-  it("backend の文が無い失敗（組み込みの例外）は、操作の文に確かめる点を続ける（英語の文を出さない）", async () => {
+  it("backend の文が無い失敗（組み込みの例外）は、操作の文に確かめる点を続け、英語の文は「詳細」にだけ出す", async () => {
     await render(
       <RoleManagementPage api={apiWith({ archiveRole: () => Promise.reject(new TypeError("Failed to fetch")) })} canManage />,
     );
     await runRowAction("role-1", "アーカイブ", "実行");
 
-    expect(failure()?.textContent).toBe(
+    expect(visibleText(failure())).toBe(
       "ロールをアーカイブできませんでした。接続状態と権限を確認して再試行してください。",
     );
-    expect(host.textContent).not.toContain("Failed to fetch");
+    expect(failure()?.querySelector("details")?.textContent).toContain("Failed to fetch");
+  });
+
+  it("理由の無い API の失敗は、確かめる点を本文に、状態コードを「詳細」に出す（Issue 6228）", async () => {
+    // 製品の ApiError と同じ形（`toApiErrorPresentation`）。理由が無いので要約は空。
+    const reasonless = Object.assign(new Error("APIエラー (502)"), {
+      name: "ApiError",
+      toApiErrorPresentation: () => ({ summary: "", details: [{ label: "状態コード", value: "502" }] }),
+    });
+    await render(<RoleManagementPage api={apiWith({ archiveRole: () => Promise.reject(reasonless) })} canManage />);
+    await runRowAction("role-1", "アーカイブ", "実行");
+
+    expect(visibleText(failure())).toBe(
+      "ロールをアーカイブできませんでした。接続状態と権限を確認して再試行してください。",
+    );
+    expect(failure()?.querySelector("details")?.textContent).toContain("502");
   });
 });
