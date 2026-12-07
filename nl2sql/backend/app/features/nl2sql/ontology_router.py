@@ -2356,6 +2356,7 @@ class OntologyApiRuntime:
         request: OntologyProfileRecommendationRequest,
         *,
         allowed_profile_ids: set[str] | None = None,
+        actor_user_uuid: str = "",
     ) -> ProfileRecommendation:
         with self._lock:
             ontology = self._query_ontology()
@@ -2501,6 +2502,8 @@ class OntologyApiRuntime:
                     "status": "pending",
                     "payload": recommendation.model_dump(mode="json"),
                     "confirmation_token_hash": "",  # nosec B105
+                    # 推薦を作った利用者。確定は本人だけ（#6206）。応答の payload には入れない。
+                    "actor_user_uuid": actor_user_uuid,
                 },
             )
             record_profile_recommendation(
@@ -2574,6 +2577,20 @@ class OntologyApiRuntime:
                 views.append(view.model_copy(deep=True))
             return views
 
+    def profile_recommendation_owner(self, recommendation_id: str) -> str:
+        """推薦を作った利用者（確定の前の本人の判定に使う。#6206）。作成者の無い推薦は空文字。"""
+
+        with self._lock:
+            document = self.store.get_document(
+                "recommendations", {"recommendation_id": recommendation_id}
+            )
+        if document is None:
+            raise OntologyNotFoundError(
+                "PROFILE_RECOMMENDATION_NOT_FOUND",
+                "業務プロファイル推薦が見つかりません。",
+            )
+        return str(document.get("actor_user_uuid") or "").strip()
+
     def confirm_profile_recommendation(
         self,
         recommendation_id: str,
@@ -2634,6 +2651,7 @@ class OntologyApiRuntime:
                     "status": "confirmed",
                     "payload": confirmed.model_dump(mode="json"),
                     "confirmation_token_hash": hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                    "actor_user_uuid": str(document.get("actor_user_uuid") or ""),
                 },
                 expected_etag=str(document["etag"]),
             )
@@ -6246,6 +6264,28 @@ def _ensure_query_session_access(
     return data
 
 
+def _ensure_profile_recommendation_owner(recommendation_id: str, request: Request) -> None:
+    """業務プロファイルの推薦の確定は、推薦を作った本人だけ（「AI 活用」の規則。#3244・#6206）。
+
+    確定は推薦に内容（選んだ業務プロファイル）を足す操作なので、回答前の確認の session の `adding`
+    と同じ判定にする。見えない他の利用者の推薦・作成者の無い推薦は 404（存在を漏らさない）、
+    見える他の利用者の推薦（system_admin）は 403。
+    """
+    principal = _principal_from_request(request)
+    if principal is None:
+        return
+    owner = _run_runtime_sync(ontology_runtime.profile_recommendation_owner, recommendation_id)
+    if not can_access_user_data(principal, owner):
+        raise HTTPException(
+            status_code=OWNER_NOT_FOUND_STATUS,
+            detail="業務プロファイル推薦が見つかりません。",
+        )
+    if not can_add_user_content(principal, owner):
+        raise HTTPException(
+            status_code=OTHERS_CONTENT_FORBIDDEN_STATUS, detail=OTHERS_CONTENT_FORBIDDEN_MESSAGE
+        )
+
+
 def _load_authorized_query_session(
     session_id: str, request: Request, *, adding: bool = False
 ) -> QuerySessionData:
@@ -6607,6 +6647,7 @@ def recommend_ontology_profile(
                     ontology_runtime.recommend_profiles,
                     request,
                     allowed_profile_ids=_allowed_profile_ids_for_request(http_request),
+                    actor_user_uuid=_query_session_actor(http_request)[0],
                 )
             )
         )
@@ -6625,6 +6666,7 @@ def confirm_ontology_profile_recommendation(
 ) -> ApiResponse[ProfileRecommendationConfirmationData]:
     assert_profile_access(http_request, request.selected_profile_id)
     try:
+        _ensure_profile_recommendation_owner(recommendation_id, http_request)
         recommendation, token = _run_runtime_sync(
             ontology_runtime.confirm_profile_recommendation,
             recommendation_id,

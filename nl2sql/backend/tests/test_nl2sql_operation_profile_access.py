@@ -545,15 +545,18 @@ def test_ontology_profile_recommendation_and_session_routes_enforce_profile_acce
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured_allowed: set[str] | None = None
+    captured_actor = ""
 
     def recommend_profiles(
         request: ontology_router.OntologyProfileRecommendationRequest,
         *,
         allowed_profile_ids: set[str] | None = None,
+        actor_user_uuid: str = "",
     ) -> ProfileRecommendation:
         del request
-        nonlocal captured_allowed
+        nonlocal captured_allowed, captured_actor
         captured_allowed = allowed_profile_ids
+        captured_actor = actor_user_uuid
         now = utc_now()
         return ProfileRecommendation(
             id="recommendation-1",
@@ -579,6 +582,8 @@ def test_ontology_profile_recommendation_and_session_routes_enforce_profile_acce
         request,
     )
     assert captured_allowed == {"profile-a"}
+    # 推薦を作った利用者を runtime へ渡す（確定は本人だけ。#6206）。
+    assert captured_actor == "user-1"
 
     with pytest.raises(HTTPException) as confirm_exc:
         ontology_router.confirm_ontology_profile_recommendation(
@@ -630,3 +635,67 @@ def test_legacy_publish_checks_profile_before_recovery(monkeypatch: pytest.Monke
     with pytest.raises(HTTPException) as error:
         ontology_router.get_ontology_publish_job(job.id, _request({"profile-a"}))
     assert error.value.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("owner", "role_codes", "expected_status"),
+    [
+        ("user-1", ["GENERAL"], None),  # 本人は確定できる
+        ("user-2", ["GENERAL"], 404),  # 他の利用者の推薦は、存在を漏らさず 404
+        ("", ["GENERAL"], 404),  # 作成者の無い推薦も本人の物とみなさない
+        ("user-2", ["SYSTEM_ADMIN"], 403),  # system_admin は見えるが、内容を足せない（D-3244）
+        ("user-1", ["SYSTEM_ADMIN"], None),  # system_admin 自身の推薦は確定できる
+    ],
+)
+def test_ontology_profile_recommendation_confirm_is_owner_only(
+    monkeypatch: pytest.MonkeyPatch,
+    owner: str,
+    role_codes: list[str],
+    expected_status: int | None,
+) -> None:
+    """業務プロファイルの推薦の確定は、推薦を作った本人だけ（#6206）。"""
+    confirmed_ids: list[str] = []
+    now = utc_now()
+    recommendation = ProfileRecommendation(
+        id="recommendation-1",
+        question_hash="a" * 64,
+        ontology_revision_id="revision-1",
+        created_at=now,
+        expires_at=now,
+    )
+
+    def confirm_profile_recommendation(
+        recommendation_id: str,
+        request: ontology_router.ProfileRecommendationConfirmationRequest,
+    ) -> tuple[ProfileRecommendation, str]:
+        del request
+        confirmed_ids.append(recommendation_id)
+        return recommendation, "token"
+
+    monkeypatch.setattr(
+        ontology_router.ontology_runtime, "profile_recommendation_owner", lambda _id: owner
+    )
+    monkeypatch.setattr(
+        ontology_router.ontology_runtime,
+        "confirm_profile_recommendation",
+        confirm_profile_recommendation,
+    )
+    request = _request({"profile-a"})
+    request.state.principal.role_codes = role_codes
+    body = ontology_router.ProfileRecommendationConfirmationRequest(
+        selected_profile_id="profile-a",
+        selected_revision_id="revision-1",
+    )
+
+    if expected_status is None:
+        response = ontology_router.confirm_ontology_profile_recommendation(
+            "recommendation-1", body, request
+        )
+        assert response.data is not None
+        assert response.data.confirmation_token == "token"
+        assert confirmed_ids == ["recommendation-1"]
+        return
+    with pytest.raises(HTTPException) as exc:
+        ontology_router.confirm_ontology_profile_recommendation("recommendation-1", body, request)
+    assert exc.value.status_code == expected_status
+    assert confirmed_ids == []
