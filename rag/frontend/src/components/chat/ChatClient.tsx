@@ -838,7 +838,7 @@ export function ChatClient() {
       conversationSelectionVersionRef.current += 1;
       cancelSending();
       setLiveTurn(null);
-      setActionError(null);
+      setCreateError(null);
       setActiveId(null);
     },
     errorMessage: (error, fallback) =>
@@ -894,7 +894,7 @@ export function ChatClient() {
   >({});
   // 会話の作成などの操作の失敗（送信の前の失敗）。入力欄の下（ChatComposer / ChatReadOnlyNotice の footer）に
   // 3 製品で同じ ApiErrorBanner で出す（messaging.md §10.3.1・§11.3。#6183）。
-  const [actionError, setActionError] = useState<unknown>(null);
+  const [createError, setCreateError] = useState<unknown>(null);
   const abortRef = useRef<AbortController | null>(null);
   const previousSearchAnswerProfileIdRef = useRef(searchAnswerProfileId);
   const conversationSelectionVersionRef = useRef(0);
@@ -913,7 +913,7 @@ export function ChatClient() {
     setLiveTurn(null);
     setFaqChoice(null);
     setClarifyChoice(null);
-    setActionError(null);
+    setCreateError(null);
     cancelRename();
   }, [searchAnswerProfileId, setActiveId, setFaqChoice, setClarifyChoice, cancelRename]);
 
@@ -1056,7 +1056,7 @@ export function ChatClient() {
     if (id === activeId) return;
     cancelSending();
     setLiveTurn(null);
-    setActionError(null);
+    setCreateError(null);
     setActiveId(id);
   }
 
@@ -1068,7 +1068,7 @@ export function ChatClient() {
     setWikiDraft(null);
     if (!searchAnswerProfileId || createConversation.isPending) return;
     const selectionVersion = ++conversationSelectionVersionRef.current;
-    setActionError(null);
+    setCreateError(null);
     // 送れなかった・止めた質問は、新しい会話に持ち越さない（#907）。
     if (liveTurn && liveTurn.pending.status !== "sending") setLiveTurn(null);
     const emptyConversation = conversations.find(
@@ -1102,7 +1102,7 @@ export function ChatClient() {
       setActiveId(created.id);
       focusComposer();
     } catch (error) {
-      if (selectionVersion === conversationSelectionVersionRef.current) setActionError(error);
+      if (selectionVersion === conversationSelectionVersionRef.current) setCreateError(error);
     }
   }
 
@@ -1193,7 +1193,7 @@ export function ChatClient() {
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
-    setActionError(null);
+    setCreateError(null);
     // 添付は入力欄から外し、送った質問の下に出す（#2517）。同じ質問の送り直しは添付を付けない。
     outgoingAttachmentsRef.current =
       retryContent === undefined ? chatAttachments.take() : { ids: [], items: [] };
@@ -1347,7 +1347,7 @@ export function ChatClient() {
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
-    setActionError(null);
+    setCreateError(null);
     outgoingAttachmentsRef.current = { ids: [], items: [] };
     const request: DeliverRequest = { content, fileScope };
     setLiveTurn(newLiveTurn(request));
@@ -1369,7 +1369,7 @@ export function ChatClient() {
   function resend() {
     if (!liveTurn || sending || pendingChoice) return;
     setSending(true);
-    setActionError(null);
+    setCreateError(null);
     // 同じ質問（同じ localId）を送信中に戻す。経過時間は 0 から数え直す。
     const pending = withOptimisticChatStatus(liveTurn.pending, "sending");
     setLiveTurn({
@@ -1797,14 +1797,14 @@ export function ChatClient() {
         restore: restoreExcluded,
       };
 
-  // 操作の失敗は入力欄の下に、NL2SQL・Agent の停止の失敗と同じ ApiErrorBanner で出す（#6183）。要約は今の文のまま
-  // にし、HTTP ステータス・request ID などは「詳細」に出す。
-  const actionErrorBanner = actionError ? (
+  // 「新しい会話」で会話を作れなかった失敗は、起点の行（上端の行）の直下に共有の ApiErrorBanner で出す
+  // （messaging.md §10.1。#6183・#6207）。要約は会話の作成の文にし、HTTP ステータス・request ID などは「詳細」に出す。
+  const createErrorBanner = createError ? (
     <ApiErrorBanner
-      error={actionError}
-      fallback={t("chat.error.send")}
-      summary={t("chat.error.send")}
-      testId="chat-action-error"
+      error={createError}
+      fallback={t("chat.sessions.createError")}
+      summary={t("chat.sessions.createError")}
+      testId="chat-create-error"
     />
   ) : null;
 
@@ -1837,6 +1837,7 @@ export function ChatClient() {
               label: t("chat.sessions.new"),
               onClick: () => void startNewConversation(),
               disabled: createConversation.isPending || searchAnswerProfileLoading || !searchAnswerProfileId,
+              result: createErrorBanner,
             }}
             logLabel={t("chat.messages.label")}
             logRef={autoScroll.logRef}
@@ -1850,10 +1851,7 @@ export function ChatClient() {
               readOnly ? (
                 // 入力欄の代わりの閲覧だけの案内（3 製品共通の ChatReadOnlyNotice。#3244）。停止は作成中の回答が
                 // あるときだけ出す。
-                <ChatReadOnlyNotice
-                  onStop={answerInProgress ? stop : undefined}
-                  footer={actionErrorBanner}
-                />
+                <ChatReadOnlyNotice onStop={answerInProgress ? stop : undefined} />
               ) : (
               <>
                 {/* 入力欄の領域（設定の行・入力欄と送信 / 停止）は 3 製品共通の ChatComposer（#1161）。
@@ -1936,7 +1934,6 @@ export function ChatClient() {
                   sendTestId="chat-run-stop"
                   // 会話の添付（#2517。運用設定で有効なときだけ）。
                   attachments={chatAttachments.composer}
-                  footer={actionErrorBanner}
                 />
               </>
               )
