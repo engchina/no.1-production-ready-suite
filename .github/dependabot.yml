@@ -96,6 +96,14 @@ updates:
       # 失敗する。#5268）。pytest-xdist が対応した版を出したら外し、rag/backend の pytest を上げる。
       - dependency-name: pytest
         versions: [">=9.2.0"]
+      # cryptography の上限は oci が決める（oci は最新まで cryptography<51 を要求する）。major は uv が解決できず、
+      # 更新の job が毎週失敗する（#6218）。oci が上限を上げた版を出したら外す。
+      - dependency-name: cryptography
+        update-types: ["version-update:semver-major"]
+      # pypdf は platform の system_settings_backend と rag/backend が <7 にしている。major は path で入れる
+      # platform の package と解決できず、更新の job が失敗する（#6218）。7 系への追従は #6217（終わったら外す）。
+      - dependency-name: pypdf
+        update-types: ["version-update:semver-major"]
 
   # platform の backend の package（#1588）。3 製品の uv.lock が path で入れて依存を書き写しているので、
   # lock だけを上げる（lockfile-only。冒頭の「対象範囲」）。版の範囲を超える更新は Issue を立てて 3 製品の lock と上げる。
@@ -129,6 +137,10 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
+    ignore:
+      # cryptography の上限は oci が決める（製品の backend の entry と同じ理由。#6218）。oci が上限を上げた版を出したら外す。
+      - dependency-name: cryptography
+        update-types: ["version-update:semver-major"]
 
   # RAG の外部 parser のサービス（#1513）。lock は parser ごとに独立している。
   # docling は解析の結果が変わり、rag/backend の docling の extra（tests/test_config.py が版を確認する）と同時に
