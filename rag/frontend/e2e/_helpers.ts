@@ -496,3 +496,16 @@ export async function openRecipeActionMenu(page: Page): Promise<Locator> {
   await expect(menu).toBeVisible();
   return menu;
 }
+
+/**
+ * 操作の結果（失敗の面など）が、起点の操作（押したボタンの行・表・区画）より下にあること
+ * （UX 契約 messaging.md §10.1。#6212）。
+ */
+export async function expectBelowOrigin(result: Locator, origin: Locator): Promise<void> {
+  await expect(result).toBeVisible();
+  const [resultBox, originBox] = await Promise.all([result.boundingBox(), origin.boundingBox()]);
+  expect(resultBox, "結果が画面にある").not.toBeNull();
+  expect(originBox, "起点が画面にある").not.toBeNull();
+  if (!resultBox || !originBox) return;
+  expect(resultBox.y).toBeGreaterThanOrEqual(originBox.y + originBox.height - 1);
+}

@@ -15,6 +15,7 @@ import {
   TimedLoadingState,
 } from "@production-ready/ui";
 
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ErrorState } from "@/components/StateViews";
 import { ApiError } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -174,12 +175,6 @@ function DomainKeywordsEditor({ searchAnswerProfileId }: { searchAnswerProfileId
                       count: data.keywords.length,
                     }),
                   ),
-                onError: (error) =>
-                  toast.error(
-                    error instanceof ApiError
-                      ? error.message
-                      : t("searchAnswerProfiles.domainKeywords.saveError"),
-                  ),
               })
             }
           >
@@ -189,6 +184,12 @@ function DomainKeywordsEditor({ searchAnswerProfileId }: { searchAnswerProfileId
             {t("searchAnswerProfiles.domainKeywords.count", { count: current.length })}
           </span>
         </div>
+        {/* 保存の失敗は保存のボタンの直下に残す（Toast だけにしない。messaging.md §3.3。#6212）。 */}
+        <OperationErrorBanner
+          error={save.isError ? save.error : null}
+          operation={t("searchAnswerProfiles.domainKeywords.saveError")}
+          testId="domain-keywords-save-error"
+        />
       </div>
       <DomainKeywordExcelImport
         searchAnswerProfileId={searchAnswerProfileId}

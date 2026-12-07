@@ -33,6 +33,7 @@ import {
 import { saveDownloadedFile } from "@/lib/download";
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ErrorState } from "@/components/StateViews";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -121,10 +122,9 @@ export function ApprovedFaqManager({
       dismissOnOverlay: false,
     });
     if (!ok) return;
+    // 失敗は一覧の直下に出す（下の OperationErrorBanner。Toast に重ねない。#6212）。
     remove.mutate([row.id], {
       onSuccess: () => toast.success(t("searchAnswerProfiles.faq.deleted")),
-      onError: (error) =>
-        toast.error(errorMessage(error, t("searchAnswerProfiles.faq.saveError"))),
     });
   };
   // 追加前の Q&A 入力があるときだけ離脱を確認する。
@@ -134,6 +134,8 @@ export function ApprovedFaqManager({
     setFile(next);
     setPreview(null);
     setPreviewError("");
+    // ファイルを選び直したら、前のファイルの取り込みの失敗は消す。
+    importFaq.reset();
     if (!next) return;
     try {
       setPreview(await api.previewApprovedFaqImport(searchAnswerProfileId, next));
@@ -265,6 +267,12 @@ export function ApprovedFaqManager({
         paginationTestId="approved-faq-pagination"
       />
       )}
+      {/* 行メニューの削除の失敗は、起点の一覧の直下に出す（messaging.md §10.1。#6212）。 */}
+      <OperationErrorBanner
+        error={remove.isError ? remove.error : null}
+        operation={t("searchAnswerProfiles.faq.deleteError")}
+        testId="approved-faq-delete-error"
+      />
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="min-w-0 space-y-3 rounded-md border border-border p-3">
@@ -332,16 +340,18 @@ export function ApprovedFaqManager({
                     setAnswer("");
                     toast.success(t("searchAnswerProfiles.faq.added"));
                   },
-                  onError: (error) =>
-                    toast.error(
-                      errorMessage(error, t("searchAnswerProfiles.faq.saveError")),
-                    ),
                 },
               );
             }}
           >
             {t("searchAnswerProfiles.faq.add")}
           </Button>
+          {/* 入力を直して押し直す操作なので、失敗は「追加」の直下に残す（Toast だけにしない。messaging.md §4.2。#6212）。 */}
+          <OperationErrorBanner
+            error={add.isError ? add.error : null}
+            operation={t("searchAnswerProfiles.faq.addError")}
+            testId="approved-faq-add-error"
+          />
         </section>
 
         <section className="min-w-0 space-y-3 rounded-md border border-border p-3">
@@ -428,16 +438,17 @@ export function ApprovedFaqManager({
                         deleted: data.deleted_count,
                       }),
                     ),
-                  onError: (error) =>
-                    toast.error(
-                      errorMessage(error, t("searchAnswerProfiles.faq.saveError")),
-                    ),
                 },
               );
             }}
           >
             {t("searchAnswerProfiles.faq.import")}
           </Button>
+          <OperationErrorBanner
+            error={importFaq.isError ? importFaq.error : null}
+            operation={t("searchAnswerProfiles.faq.importError")}
+            testId="approved-faq-import-error"
+          />
           {importFaq.isPending ? (
             <ProcessingIndicator
               active

@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { blankTestSetItem, testsetApi, type TestSetDraft, type TestSetItem } from "@/lib/testset-api";
 import { toast } from "@/lib/toast";
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 
 const valid = (item: TestSetItem) => Boolean(item.question.trim() && item.standard_answer.trim());
@@ -25,7 +26,13 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
   const positions = useRef(new Map<string, [number, number]>());
   const confirm = useConfirm();
   const qc = useQueryClient();
-  const save = useMutation({ mutationFn: ({ value, ids = [] }: { value: TestSetDraft; ids?: string[] }) => testsetApi.save(value, ids), onSuccess: value => { setDraft(value); setBaseline(value); void qc.invalidateQueries({ queryKey: ["testsets"] }); void qc.invalidateQueries({ queryKey: ["testset", initial.draft_id] }); toast.success(t("evaluation.testsets.saved")); } });
+  const onSaved = (value: TestSetDraft) => { setDraft(value); setBaseline(value); void qc.invalidateQueries({ queryKey: ["testsets"] }); void qc.invalidateQueries({ queryKey: ["testset", initial.draft_id] }); toast.success(t("evaluation.testsets.saved")); };
+  const itemSave = useMutation({ mutationFn: ({ value, ids = [] }: { value: TestSetDraft; ids?: string[] }) => testsetApi.save(value, ids), onSuccess: onSaved });
+  // 上端の帯の「選んだ項目を確認済みにする」は起点が違うので、mutation を分けて失敗を帯の直下に出す
+  // （項目のフォームの下の保存の失敗に混ぜない。messaging.md §10.1。#6212）。
+  const batchSave = useMutation({ mutationFn: ({ value, ids }: { value: TestSetDraft; ids: string[] }) => testsetApi.save(value, ids), onSuccess: onSaved });
+  // 入力・操作を止める条件は、どちらの保存の間も同じ。
+  const save = { isPending: itemSave.isPending || batchSave.isPending };
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   const guard = useLeaveGuard(dirty, save.isPending);
   const item = draft.items.find(value => value.item_id === selected);
@@ -36,8 +43,8 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
   useEffect(() => { const frame = requestAnimationFrame(() => { const [edit, reference] = positions.current.get(selected) ?? [0, 0]; if (mobile) document.getElementById("pr-main")?.scrollTo({ top: tab === "edit" ? edit : reference, behavior: "instant" }); else { if (editorRef.current) editorRef.current.scrollTop = edit; if (referenceRef.current) referenceRef.current.scrollTop = reference; } }); return () => cancelAnimationFrame(frame); }, [selected, tab, mobile]);
   const change = (patch: Partial<TestSetItem>) => setDraft(previous => ({ ...previous, items: previous.items.map(value => value.item_id === selected ? { ...value, ...patch, confirmed: false } : value) }));
   const next = () => choose(draft.items[(index + 1) % draft.items.length]?.item_id ?? "");
-  const saveConfirm = async () => { if (!item || !valid(item)) return; try { const result = await save.mutateAsync({ value: draft, ids: [selected] }); const remaining = result.items.slice(index + 1).concat(result.items.slice(0, index)).find(value => !value.confirmed); if (remaining) choose(remaining.item_id); } catch { /* 保存の案内に残す。 */ } };
-  const batch = async () => { const items = draft.items.filter(value => checked.includes(value.item_id)); if (!items.length) return; if (items.some(value => !valid(value))) { toast.error(t("evaluation.testsets.invalid")); return; } if (await confirm({ title: t("evaluation.testsets.batchTitle", { count: items.length }), description: t("evaluation.testsets.batchHelp"), confirmLabel: t("common.confirm"), tone: "info" })) { try { await save.mutateAsync({ value: draft, ids: items.map(value => value.item_id) }); setChecked([]); } catch { /* 保存の案内に残す。 */ } } };
+  const saveConfirm = async () => { if (!item || !valid(item)) return; try { batchSave.reset(); const result = await itemSave.mutateAsync({ value: draft, ids: [selected] }); const remaining = result.items.slice(index + 1).concat(result.items.slice(0, index)).find(value => !value.confirmed); if (remaining) choose(remaining.item_id); } catch { /* 保存の案内に残す。 */ } };
+  const batch = async () => { const items = draft.items.filter(value => checked.includes(value.item_id)); if (!items.length) return; if (items.some(value => !valid(value))) { toast.error(t("evaluation.testsets.invalid")); return; } if (await confirm({ title: t("evaluation.testsets.batchTitle", { count: items.length }), description: t("evaluation.testsets.batchHelp"), confirmLabel: t("common.confirm"), tone: "info" })) { try { itemSave.reset(); await batchSave.mutateAsync({ value: draft, ids: items.map(value => value.item_id) }); setChecked([]); } catch { /* 帯の直下の案内に残す。 */ } } };
   const remove = async () => { if (!item || !(await confirm({ title: t("evaluation.testsets.deleteTitle"), description: t("evaluation.testsets.deleteHelp"), confirmLabel: t("common.delete") }))) return; const items = draft.items.filter(value => value.item_id !== selected); setDraft({ ...draft, items }); setChecked(values => values.filter(value => value !== selected)); choose(items[Math.min(index, items.length - 1)]?.item_id ?? ""); };
   const download = async () => { setDownloading(true); try { saveDownloadedFile(await testsetApi.download(baseline)); } catch (error) { toast.error(apiErrorMessage(error, t("evaluation.testsets.downloadError"))); } finally { setDownloading(false); } };
   return <>
@@ -58,6 +65,7 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
             <span className="pb-2 text-xs tabular-nums text-fg-muted">{t("evaluation.testsets.selected", { count: checked.length })}</span>
           </div>
         </div>
+        <OperationErrorBanner error={batchSave.isError ? batchSave.error : null} operation={t("evaluation.testsets.batchError")} testId="testset-batch-error" />
         <p className="text-xs text-fg-muted">{t("evaluation.testsets.pendingHelp")}</p>
       </div>
       <div className="testset-mobile-tools"><SearchableSelectField labels={searchableSelectLabels()} width="full" id="testset-item-picker" label={t("evaluation.testsets.itemSelector")} value={selected} onValueChange={choose} options={draft.items.map((value, i) => ({ value: value.item_id, label: `${i + 1}. ${value.question || t("evaluation.testsets.missingQuestion")} · ${t(value.confirmed ? "evaluation.testsets.isConfirmed" : "evaluation.testsets.unconfirmed")}` }))} /><Tabs idPrefix="testset-mobile" ariaLabel={t("evaluation.testsets.itemSelector")} value={tab} onChange={value => { remember(); setTab(value); }} items={[{ id: "edit", label: t("evaluation.testsets.editTab") }, { id: "reference", label: t("evaluation.testsets.referenceTab") }]} /></div>
@@ -96,8 +104,8 @@ export function DraftEditor({ initial, onClose, onEvaluate, loadNotice }: { init
                 <TextareaField width="full" id="testset-points" label={t("evaluation.testsets.points")} rows={3} disabled={save.isPending} value={item.required_answer_points.join("\n")} onChange={event => change({ required_answer_points: event.target.value.split("\n") })} />
               </FormGrid></Disclosure>
             </FormGrid> : null}
-            <SaveErrorBanner testId="testset-save-error" message={save.isError ? apiErrorMessage(save.error, t("evaluation.testsets.saveError")) : null} attemptKey={save.submittedAt} />
-            <FormActionBar ariaLabel={t("evaluation.testsets.save")} status={<FormStatus tone={save.isPending ? "info" : save.isError ? "danger" : dirty ? "warning" : "success"} message={t(save.isPending ? "evaluation.testsets.saveState.saving" : save.isError ? "evaluation.testsets.saveState.failed" : dirty ? "evaluation.testsets.saveState.unsaved" : "evaluation.testsets.saveState.saved")} />} primaryActions={[{ id: "confirm", label: t("evaluation.testsets.confirmItem"), icon: Check, loading: save.isPending, disabled: !item || !valid(item) || !draft.name.trim(), onClick: () => void saveConfirm() }]} secondaryActions={[{ id: "save", label: t("evaluation.testsets.save"), icon: Save, disabled: save.isPending || !dirty || !draft.name.trim(), onClick: () => save.mutate({ value: draft }) }]} />
+            <SaveErrorBanner testId="testset-save-error" message={itemSave.isError ? apiErrorMessage(itemSave.error, t("evaluation.testsets.saveError")) : null} attemptKey={itemSave.submittedAt} />
+            <FormActionBar ariaLabel={t("evaluation.testsets.save")} status={<FormStatus tone={save.isPending ? "info" : itemSave.isError ? "danger" : dirty ? "warning" : "success"} message={t(save.isPending ? "evaluation.testsets.saveState.saving" : itemSave.isError ? "evaluation.testsets.saveState.failed" : dirty ? "evaluation.testsets.saveState.unsaved" : "evaluation.testsets.saveState.saved")} />} primaryActions={[{ id: "confirm", label: t("evaluation.testsets.confirmItem"), icon: Check, loading: save.isPending, disabled: !item || !valid(item) || !draft.name.trim(), onClick: () => void saveConfirm() }]} secondaryActions={[{ id: "save", label: t("evaluation.testsets.save"), icon: Save, disabled: save.isPending || !dirty || !draft.name.trim(), onClick: () => { batchSave.reset(); itemSave.mutate({ value: draft }); } }]} />
             {item ? <div className="mt-4 flex flex-wrap gap-2"><Button variant="ghost" icon={ChevronLeft} disabled={save.isPending || index <= 0} onClick={() => choose(draft.items[index - 1].item_id)}>{t("evaluation.testsets.previous")}</Button><Button variant="ghost" icon={ChevronRight} disabled={save.isPending || draft.items.length < 2} onClick={next}>{t("evaluation.testsets.skip")}</Button><Button variant="ghost" icon={Trash2} disabled={save.isPending} onClick={() => void remove()}>{t("evaluation.testsets.deleteItem")}</Button></div> : null}
           </Section>
         </div>

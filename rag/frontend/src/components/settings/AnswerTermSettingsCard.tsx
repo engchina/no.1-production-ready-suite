@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
+import { operationErrorMessage } from "@/lib/operation-error";
 import { useAnsweringSettings, useUpdateAnsweringSettings } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 
@@ -36,6 +37,6 @@ function AnswerTermForm({ saved }: { saved: boolean }) {
     <FormActionBar ariaLabel={t(`settings.answering.${label}`)}
       primaryActions={[{ id: "save-answer-terms", label: t(`settings.answering.${label}Save`), icon: Save, loading: save.isPending, disabled: !dirty, onClick: () => save.mutate({ [field]: enabled }, { onSuccess: () => toast.success(t("settings.answering.saved")) }) }]}
       secondaryActions={[{ id: "reset-answer-terms", label: t(`settings.answering.${label}Reset`), icon: RotateCcw, disabled: !dirty || save.isPending, onClick: () => { setEnabled(saved); save.reset(); } }]}
-      status={save.isError ? <FormStatus tone="danger" message={save.error.message} /> : null} />
+      status={save.isError ? <FormStatus tone="danger" message={operationErrorMessage(save.error, t("settings.answering.saveError"))} /> : null} />
   </div>;
 }

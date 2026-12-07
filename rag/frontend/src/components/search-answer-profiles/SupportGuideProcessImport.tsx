@@ -28,6 +28,7 @@ import {
   type SupportGuideProcessRow,
   type SupportGuideProcessWorkbookData,
 } from "@/lib/api";
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { useImportSupportGuides } from "@/lib/queries";
@@ -79,6 +80,9 @@ export function SupportGuideProcessImport({
   const [preview, setPreview] = useState<SupportGuideProcessPreviewData | null>(null);
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [saving, setSaving] = useState(false);
+  // 保存の失敗は、読み込み・下書きの作成の失敗（requestError。「下書きを作る」の下）と分けて、押した保存のボタンの
+  // 直下に出す（messaging.md §10.1。#6212）。
+  const [saveError, setSaveError] = useState<unknown>(null);
   const importGuides = useImportSupportGuides(searchAnswerProfileId);
   useLeaveGuard(Boolean(file || processText.trim() || preview), saving);
 
@@ -94,6 +98,7 @@ export function SupportGuideProcessImport({
     setFile(next);
     setWorkbook(null);
     setPreview(null);
+    setSaveError(null);
     setReadNotes(null);
     setRequestError(null);
     setQuestionColumn("");
@@ -153,6 +158,7 @@ export function SupportGuideProcessImport({
     setRequestError(null);
     if (Object.keys(errors).length > 0) return;
     setPreview(null);
+    setSaveError(null);
     setReadNotes(null);
     setDrafting(true);
     try {
@@ -180,7 +186,7 @@ export function SupportGuideProcessImport({
     const guides = preview.items
       .filter((item) => item.valid && item.content && selectedRows.has(item.row))
       .map((item) => item.content);
-    setRequestError(null);
+    setSaveError(null);
     setSaving(true);
     try {
       let created = 0;
@@ -190,7 +196,7 @@ export function SupportGuideProcessImport({
       toast.success(t("supportGuides.processImport.saved", { guides: created }));
       onDone();
     } catch (error) {
-      setRequestError(errorMessage(error, t("supportGuides.processImport.saveError")));
+      setSaveError(error);
     } finally {
       setSaving(false);
     }
@@ -442,6 +448,11 @@ export function SupportGuideProcessImport({
               </Button>
               <span className="text-xs text-fg-muted">{t("supportGuides.processImport.saveHint")}</span>
             </div>
+            <OperationErrorBanner
+              error={saveError}
+              operation={t("supportGuides.processImport.saveError")}
+              testId="support-guide-process-save-error"
+            />
           </div>
         ) : null}
       </div>

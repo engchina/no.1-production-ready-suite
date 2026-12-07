@@ -1004,3 +1004,35 @@ test("現在は閲覧できない根拠を別の文書や引用へ置き換え�
   expect(previews).toBe(0);
   await expect(sheet.getByTestId("bbox-content-overlay")).toHaveCount(0);
 });
+
+test("登録済みQ&Aへの登録・品質評価のケースの書き出しの失敗は、失敗した操作の文で操作の直下に出す（#6212）", async ({ page }) => {
+  await mockFeedback(page, []);
+  await page.route("**/api/feedback/feedback-answer", (route) => {
+    const envelope = feedbackDetailEnvelope();
+    return route.fulfill({
+      json: { ...envelope, data: { ...envelope.data, target_type: "answer", document_id: null, chunk_id: null, corrected_answer: "合成の修正した回答" } },
+    });
+  });
+  const failed = (status: number, messages: string[]) => ({ status, json: { data: null, error_messages: messages, warning_messages: [] } });
+  await page.route("**/api/feedback/feedback-answer/approved-faq", (route) => route.fulfill(failed(500, ["合成の登録の失敗の理由。"])));
+  await page.route("**/api/feedback/feedback-answer/evaluation-case", (route) => route.fulfill(failed(500, [])));
+
+  await page.goto("/feedback?period=30&feedback=feedback-answer");
+  const detail = page.getByRole("region", { name: "フィードバック詳細" });
+  const actions = detail.getByTestId("feedback-detail-actions");
+  const failure = detail.getByTestId("feedback-promote-error");
+
+  await actions.getByRole("button", { name: "登録済みQ&Aに登録" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "登録済みQ&Aに登録" }).click();
+  await expect(failure.getByRole("alert")).toContainText("登録済みQ&Aに登録できませんでした。");
+  await expect(failure).toContainText("合成の登録の失敗の理由。");
+  const [failureBox, actionsBox] = await Promise.all([failure.boundingBox(), actions.boundingBox()]);
+  expect(failureBox && actionsBox && failureBox.y >= actionsBox.y + actionsBox.height - 1).toBeTruthy();
+
+  // 別の操作の失敗は、その操作の文に入れ替わる（1 つの汎用の文にしない）。
+  await actions.getByRole("button", { name: "品質評価のケースを書き出す" }).click();
+  await expect(failure.getByRole("alert")).toContainText("品質評価のケースを書き出せませんでした。");
+  await expect(failure.locator("details")).toContainText("500");
+  await expect(page.getByText("登録済みQ&Aに登録できませんでした。")).toHaveCount(0);
+  await expect(page.getByText("操作に失敗しました。", { exact: false })).toHaveCount(0);
+});

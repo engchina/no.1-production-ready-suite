@@ -153,6 +153,7 @@ export const documentsJa = {
   "documents.recipes.clone": "選択中のレシピを複製",
   "documents.recipes.defaults": "全体既定から作成",
   "documents.recipes.create": "追加する",
+  "documents.recipes.createFailed": "処理レシピを追加できませんでした。",
   "documents.recipes.delete": "レシピを削除",
   "documents.recipes.deleteDisabledMin": "レシピを削除（少なくとも1件必要です）",
   "documents.recipes.deleteFailed":

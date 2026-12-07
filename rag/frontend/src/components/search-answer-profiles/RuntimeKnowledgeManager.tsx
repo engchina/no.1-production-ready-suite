@@ -5,7 +5,6 @@ import {
   Button,
   EmptyState,
   FormGrid,
-  FormStatus,
   ListToolbar,
   PAGE_SIZE_OPTIONS,
   RowTitleButton,
@@ -28,6 +27,7 @@ import {
 } from "@/lib/api";
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
+import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ErrorState } from "@/components/StateViews";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -110,6 +110,8 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
     setForm(next);
     setBaseline(next);
     setErrors({});
+    // 別の行を読み込む・取り消すと、前の対象の保存・削除の失敗は消す。
+    save.reset();
   };
   useLeaveGuard(editableSnapshot(form) !== editableSnapshot(baseline));
   const [question, setQuestion] = useState("");
@@ -117,6 +119,8 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
     null,
   );
   const [previewing, setPreviewing] = useState(false);
+  // 照合の失敗は「照合する」のボタンの直下に出す（Toast に重ねない。messaging.md §3.3。#6212）。
+  const [previewError, setPreviewError] = useState<unknown>(null);
   const [errors, setErrors] = useState<RequiredErrors>({});
   const update = (patch: Partial<FormState>) => {
     setForm((current) => ({ ...current, ...patch }));
@@ -153,16 +157,17 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
             }),
           );
         },
-        onError: (error) =>
-          toast.error(
-            errorMessage(error, t("searchAnswerProfiles.runtime.saveError", { kind: kindLabel })),
-          ),
       },
     );
 
   // variables は完了後も残るため、isPending のときだけ読む。
   const deletePending = save.isPending && save.variables?.delete === true;
   const savePending = save.isPending && !deletePending;
+  // 保存と削除は同じ mutation なので、失敗の文は押した操作（variables.delete）で分ける（#6212）。
+  const saveErrorText = t(
+    save.variables?.delete ? "searchAnswerProfiles.runtime.deleteError" : "searchAnswerProfiles.runtime.saveError",
+    { kind: kindLabel },
+  );
 
   const confirmDelete = async () => {
     const ok = await confirm({
@@ -179,12 +184,13 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
 
   const runPreview = async () => {
     setPreviewing(true);
+    setPreviewError(null);
     try {
       setPreview(
         await api.previewRuntimeKnowledge(searchAnswerProfileId, question.trim()),
       );
     } catch (error) {
-      toast.error(errorMessage(error, t("searchAnswerProfiles.runtime.previewError")));
+      setPreviewError(error);
     } finally {
       setPreviewing(false);
     }
@@ -359,6 +365,13 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
               </>
             ) : null}
           </div>
+          {/* 保存・削除の失敗は、押したボタンの行の直下に 1 か所だけ出す（Toast・隣の区画に出さない。
+              messaging.md §3.3・§10.1。#6212）。 */}
+          <OperationErrorBanner
+            error={save.isError ? save.error : null}
+            operation={saveErrorText}
+            testId="runtime-knowledge-save-error"
+          />
         </section>
 
         <section className="min-w-0 space-y-3 rounded-md border border-border p-3">
@@ -389,6 +402,11 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
           >
             {t("searchAnswerProfiles.runtime.previewRun")}
           </Button>
+          <OperationErrorBanner
+            error={previewError}
+            operation={t("searchAnswerProfiles.runtime.previewError")}
+            testId="runtime-knowledge-preview-error"
+          />
           {preview ? (
             <dl className="space-y-1 text-xs">
               <div>
@@ -404,15 +422,6 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
                 </dd>
               </div>
             </dl>
-          ) : null}
-          {save.isError ? (
-            <FormStatus
-              tone="danger"
-              message={errorMessage(
-                save.error,
-                t("searchAnswerProfiles.runtime.saveError"),
-              )}
-            />
           ) : null}
         </section>
       </div>

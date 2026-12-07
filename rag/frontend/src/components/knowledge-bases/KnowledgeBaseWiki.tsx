@@ -82,6 +82,8 @@ export function KnowledgeBaseWiki({ id, editable }: { id: string; editable: bool
           </div>
           <Switch aria-label={t("wiki.build")} aria-describedby={`wiki-build-help-${id}`} checked={data.enabled} onCheckedChange={(enabled) => { retry.reset(); setRetryStatus(null); update.mutate(enabled); }} disabled={!editable || update.isPending} className="shrink-0" />
         </div>
+        {/* 切り替えの失敗は、押したスイッチの行の直下に出す（カードの末尾へ送らない。messaging.md §10.1。#6212）。 */}
+        <SaveErrorBanner testId="knowledge-base-wiki-save-error" message={update.error ? t("wiki.saveError") : null} attemptKey={update.submittedAt} />
         <p aria-live="polite" className="text-sm text-fg-muted">{t(data.enabled ? "wiki.enabled" : "wiki.disabled")}</p>
         {data.enabled && blocked ? <Banner severity="warning" title={t("wiki.blocked.title")}>{t("wiki.blocked.actor")}</Banner> : null}
         {total === 0 ? <p className="text-sm text-fg-muted">{t("wiki.empty")}</p> : (
@@ -101,7 +103,6 @@ export function KnowledgeBaseWiki({ id, editable }: { id: string; editable: bool
           {retryStatus ? <FormStatus tone={retryStatus.tone} message={retryStatus.message} /> : null}
         </div> : null}
         {total > 0 && data.documents ? <WikiDocuments page={data.documents} paging={paging} expanded={failed > 0 || retryStatus != null} /> : null}
-        <SaveErrorBanner message={update.error ? t("wiki.saveError") : null} attemptKey={update.submittedAt} />
       </> : null}
       {/* Wiki の図はカードの最下部に常に置く。構築の状態の読み込みと別に、開いたときだけ読む（#5502）。 */}
       <KnowledgeBaseGraphView knowledgeBaseId={id} />

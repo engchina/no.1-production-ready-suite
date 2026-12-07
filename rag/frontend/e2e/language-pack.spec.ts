@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 
 import { expect, test, type Page } from "./fixtures/test";
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { expectBelowOrigin, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 import { t } from "../src/lib/i18n";
 
 test("段落の編集欄は三行で折り返し末尾まで縦に読め、短い見出しは単行のまま", { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -249,6 +249,10 @@ test("公開版は読み取り専用で差分を確認して再公開し、編�
   await dialog.getByRole("button", { name: "この内容を再公開する" }).click();
   await expect.poll(() => restored).toEqual(["v1"]);
   await expect(units).toHaveValue("条\n款");
+  // 再公開の成功は、押した履歴のカード（一覧の下）に出す。1 枚目の公開のカードには出さない（#6212）。
+  const published = page.getByText("言語資源 v3 を公開しました。");
+  await expect(published).toHaveCount(1);
+  await expectBelowOrigin(published, history);
   await expectNoPageOverflow(page);
 });
 
@@ -394,6 +398,11 @@ test("公開が競合したら現在版を成功表示せず再確認する", { 
   await page.getByRole("button", { name: "公開する", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "公開する", exact: true }).click();
   await expect(page.getByText("公開版が更新されました。再読み込みしてください。", { exact: true })).toBeVisible();
+  // 要約は公開の文（保存の文にしない）。押した「公開する」の下の、公開のカードの中に出す（#6212）。
+  const publishError = page.getByTestId("language-release-publish-error");
+  await expect(publishError.getByRole("alert")).toContainText("言語資源を公開できませんでした。");
+  await expect(publishError.locator("details")).toContainText("409");
+  await expectBelowOrigin(publishError, page.getByRole("button", { name: "公開する", exact: true }));
   await expect(page.getByText("現在使用中 v2")).toBeVisible();
   await expectNoPageOverflow(page);
 });
@@ -605,4 +614,31 @@ test("根拠がないときの固定返信は全体の言語資源に出さず�
   expect(mock.previews.at(-1)).toEqual({ text: "第5章を参照。", overrides: { answer_labels: { abstention_guidance: "合成の再変更。" } } });
   await expectNoPageOverflow(page);
   await page.screenshot({ path: testInfo.outputPath(`empty-evidence-not-global-${testInfo.project.name}.png`), fullPage: true });
+});
+
+test("過去版の再公開の失敗は、履歴のカードの「この内容を再公開する」の直下に、再公開の文で出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+  await mockLanguagePack(page);
+  await page.route("**/api/settings/language-pack/releases/*/restore", route => route.fulfill({ status: 409, json: { data: null, error_messages: ["合成の競合の理由。"], warning_messages: [] } }));
+  await page.goto("/settings/language-pack");
+  await page.getByRole("table", { name: "公開版の履歴" }).getByRole("button", { name: "v1", exact: true }).click();
+  const details = page.getByRole("region", { name: "公開版の内容（読み取り専用）" });
+  const restore = details.getByRole("button", { name: "この内容を再公開する" });
+  await expect(restore).toBeEnabled();
+  await restore.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "この内容を再公開する" }).click();
+  // 起点（2 枚目の履歴のカードの再公開のボタン）の直下に、操作の失敗の面（「詳細」は開く）で出す。
+  const failure = details.getByTestId("language-release-restore-error");
+  await expect(failure.getByRole("alert")).toContainText("過去版の内容を再公開できませんでした。");
+  await expect(failure).toContainText("合成の競合の理由。");
+  await expect(failure.locator("details")).toHaveAttribute("open", "");
+  await expect(failure.locator("details")).toContainText("409");
+  await expectBelowOrigin(failure, restore);
+  // 1 枚目の「草稿の公開」のカードには出さない。保存の文にもしない。
+  await expect(page.getByTestId("language-release-publish-error")).toHaveCount(0);
+  await expect(page.getByText("合成の競合の理由。")).toHaveCount(1);
+  await expect(page.getByText("言語資源を保存できませんでした。")).toHaveCount(0);
+  // 「再試行」は最新の状態を読み直して、失敗の表示を消す。
+  await failure.getByRole("button", { name: "再試行", exact: true }).click();
+  await expect(failure).toHaveCount(0);
+  await expectNoPageOverflow(page);
 });
