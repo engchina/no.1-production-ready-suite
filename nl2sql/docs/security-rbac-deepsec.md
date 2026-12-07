@@ -43,7 +43,7 @@ Ontology query-session 系も同じ境界に従う。`/api/nl2sql/query-sessions
 `nl2sql.sql.execute` を要求する。
 `ontology/profile-recommendations` の `confirm` は、推薦を作った本人だけが呼べる（#6206）。推薦の
 document に作成者を保存し、回答前の確認の session に内容を足す操作と同じ `visibility` の判定に
-する（他の利用者・作成者の無い推薦は 404、system_admin が見える他の利用者の推薦は 403。D-3244）。
+する（他の利用者・作成者の無い推薦は 404。system_admin はそれらが見えるが足せないので 403。D-3244）。
 ただし `GET /api/nl2sql/persistence` は業務画面起動時の readiness gate が利用する粗粒度状態であり、
 ログイン済みユーザーなら capability なしで参照できる。
 

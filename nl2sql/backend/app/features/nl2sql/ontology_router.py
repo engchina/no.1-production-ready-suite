@@ -6268,8 +6268,8 @@ def _ensure_profile_recommendation_owner(recommendation_id: str, request: Reques
     """業務プロファイルの推薦の確定は、推薦を作った本人だけ（「AI 活用」の規則。#3244・#6206）。
 
     確定は推薦に内容（選んだ業務プロファイル）を足す操作なので、回答前の確認の session の `adding`
-    と同じ判定にする。見えない他の利用者の推薦・作成者の無い推薦は 404（存在を漏らさない）、
-    見える他の利用者の推薦（system_admin）は 403。
+    と同じ判定にする。見えない他の利用者の推薦・作成者の無い推薦は 404（存在を漏らさない）。
+    system_admin には他の利用者の推薦・作成者の無い推薦も見えるが、足せないので 403。
     """
     principal = _principal_from_request(request)
     if principal is None:
