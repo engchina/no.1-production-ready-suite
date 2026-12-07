@@ -1112,7 +1112,7 @@ function EvaluationResult({
         <CategoryBreakdown metrics={metrics} />
 
         {failureReasons.length ? (
-          <div className="rounded-md border border-border bg-surface p-4 text-sm">
+          <div className="text-sm">
             <p className="font-medium text-fg">{t("evaluation.failureReasons")}</p>
             <ul className="mt-3 flex flex-wrap gap-2" data-testid="evaluation-failure-reasons">
               {failureReasons.map(([reason, count]) => (

@@ -57,7 +57,7 @@ export function SupportGuideImportPanel({
   const [tab, setTab] = useState<ImportTab>("json");
   return (
     <section
-      className="min-w-0 space-y-3 rounded-md border border-border p-3"
+      className="min-w-0 space-y-3"
       aria-labelledby="support-guide-import-title"
       data-testid="support-guide-import"
     >
