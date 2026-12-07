@@ -34,8 +34,18 @@ export const DATABASE_MESSAGES = {
   "settings.adb.lifecycle.UPGRADING": "アップグレード中",
   "settings.adb.loading": "Autonomous Database の情報を読み込んでいます",
   "settings.adb.notify.actionFailed": "ADB の操作に失敗しました。",
+  // 操作の失敗の 1 文目は失敗した操作の文（saveFailed / startFailed / stopFailed。#6215）。backend の文が
+  // 無いときは、続けて確かめる点（actionHint）を出す。
+  "settings.adb.notify.actionHint":
+    "OCI 認証、リージョン、ADB OCID を確認して再試行してください。",
   "settings.adb.notify.infoFailed":
     "ADB 情報を取得できませんでした。OCI 認証、リージョン、ADB OCID を確認して再試行してください。",
+  "settings.adb.notify.saveFailed":
+    "Autonomous Database の設定を保存できませんでした。",
+  "settings.adb.notify.startFailed":
+    "Autonomous Database を起動できませんでした。",
+  "settings.adb.notify.stopFailed":
+    "Autonomous Database を停止できませんでした。",
   "settings.adb.operationResult.title": "操作履歴",
   "settings.adb.operationStatus.accepted": "受付済み",
   "settings.adb.operationStatus.already_available": "起動済み",

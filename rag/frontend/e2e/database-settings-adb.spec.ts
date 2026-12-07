@@ -68,6 +68,8 @@ interface AdbMockHandlers {
   onStart?: () => AdbInfoData;
   onStop?: () => AdbInfoData;
   onSaveSettings?: (payload: Record<string, unknown>) => AdbInfoData;
+  /** 操作（起動・停止・保存）を失敗させるときの backend の文。null なら成功（#6215）。 */
+  failure?: (operation: "start" | "stop" | "settings") => string | null;
 }
 
 async function mockDatabaseAndAdb(page: Page, handlers: AdbMockHandlers) {
@@ -79,6 +81,16 @@ async function mockDatabaseAndAdb(page: Page, handlers: AdbMockHandlers) {
     const url = new URL(route.request().url());
     const method = route.request().method();
 
+    const operation = url.pathname.match(/^\/api\/settings\/database\/adb\/(start|stop|settings)$/)?.[1] as
+      | "start"
+      | "stop"
+      | "settings"
+      | undefined;
+    const failure = operation ? handlers.failure?.(operation) : null;
+    if (failure) {
+      await route.fulfill({ status: 409, json: { data: null, error_messages: [failure], warning_messages: [] } });
+      return;
+    }
     if (url.pathname === "/api/settings/database/adb/start") {
       await route.fulfill(envelope(handlers.onStart?.() ?? handlers.info()));
       return;
@@ -274,6 +286,68 @@ test("起動済み ADB を停止操作できる", async ({ page }) => {
   await expect(
     page.getByText("データベース 'RAG ADB' の停止を開始しました。")
   ).toBeVisible();
+});
+
+test("ADB の起動・停止・保存の失敗は、操作の行に失敗した操作の文で出し、ほかの操作の失敗を残さない（#6215）", { tag: "@responsive" }, async ({
+  page,
+}) => {
+  let lifecycle = "STOPPED";
+  let failing: "start" | "stop" | "settings" | null = "start";
+  await mockDatabaseAndAdb(page, {
+    info: () => adbInfo({ lifecycle_state: lifecycle }),
+    failure: (operation) =>
+      operation === failing ? `合成の失敗: ${operation} の要求を受け付けられません。` : null,
+  });
+
+  await page.goto("/settings/database");
+  const card = page.locator("#adb-management");
+  await expect(card.getByText("OCI ADB: 停止済み")).toBeVisible();
+  const actions = card.getByRole("group", { name: "Autonomous Database の操作" });
+  // 失敗は操作の行（FormActionBar）の status に出す（保存・起動・停止のボタンと同じ行。375px はボタンの直下）。
+  const failureStatus = actions.getByRole("alert");
+
+  // 起動の失敗: 起動の文と backend の文を出す。
+  await actions.getByRole("button", { name: "起動", exact: true }).click();
+  await expect(card.getByRole("alert")).toHaveCount(1);
+  await expect(failureStatus).toContainText("Autonomous Database を起動できませんでした。");
+  await expect(failureStatus).toContainText("合成の失敗: start の要求を受け付けられません。");
+  await expect(card.getByText("ADB の操作に失敗しました。")).toHaveCount(0);
+  const saveBox = await actions.getByRole("button", { name: "保存", exact: true }).boundingBox();
+  const stopBox = await actions.getByRole("button", { name: "停止", exact: true }).boundingBox();
+  const failureBox = await failureStatus.boundingBox();
+  const actionsBox = await actions.boundingBox();
+  expect(saveBox && stopBox && failureBox && actionsBox).toBeTruthy();
+  // ボタンの行の中（右）か直下にあり、操作の行の枠からはみ出さない。
+  expect(failureBox!.y).toBeGreaterThanOrEqual(saveBox!.y - 1);
+  expect(failureBox!.y + failureBox!.height).toBeLessThanOrEqual(actionsBox!.y + actionsBox!.height + 1);
+  if (page.viewportSize()!.width >= 640) expect(failureBox!.x).toBeGreaterThanOrEqual(stopBox!.x + stopBox!.width);
+  else expect(failureBox!.y).toBeGreaterThanOrEqual(stopBox!.y + stopBox!.height);
+  expect(failureBox!.x + failureBox!.width).toBeLessThanOrEqual(actionsBox!.x + actionsBox!.width + 1);
+  await expectNoPageOverflow(page);
+
+  // 別の操作（保存）が成功したら、起動の失敗を残さない。
+  failing = null;
+  lifecycle = "AVAILABLE";
+  await actions.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(card.getByText("OCI ADB: 起動済み")).toBeVisible();
+  await expect(card.getByText("Autonomous Database を起動できませんでした。")).toHaveCount(0);
+  await expect(card.getByRole("alert")).toHaveCount(0);
+
+  // 停止の失敗: 停止の文だけを出す（起動の文を出さない）。
+  failing = "stop";
+  await actions.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(failureStatus).toContainText("Autonomous Database を停止できませんでした。");
+  await expect(failureStatus).toContainText("合成の失敗: stop の要求を受け付けられません。");
+  await expect(card.getByText("Autonomous Database を起動できませんでした。")).toHaveCount(0);
+
+  // 保存の失敗: 保存の文だけを出す（停止の文を残さない）。
+  failing = "settings";
+  await actions.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(failureStatus).toContainText("Autonomous Database の設定を保存できませんでした。");
+  await expect(failureStatus).toContainText("合成の失敗: settings の要求を受け付けられません。");
+  await expect(card.getByText("Autonomous Database を停止できませんでした。")).toHaveCount(0);
+  await expect(card.getByRole("alert")).toHaveCount(1);
+  await expectNoPageOverflow(page);
 });
 
 test("OCID 未入力では起動 / 停止できない", async ({ page }) => {

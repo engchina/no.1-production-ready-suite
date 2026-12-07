@@ -2430,8 +2430,13 @@ test("ユーザー編集はパスワードリセットと無効化・有効化�
     .getByRole("alertdialog", { name: "無効化" })
     .getByRole("button", { name: "実行" })
     .click();
-  // 操作の失敗はヘッダーの直下の Banner の 1 か所（#585 / #618）。保存の失敗の欄（確定の行の直上）には重ねない。
+  // 操作の失敗は、操作のあるカードの見出しの直下の Banner の 1 か所に、失敗した操作の文を見出しにして出す
+  // （#6215。前はページの先頭）。保存の失敗の欄（確定の行の直上）には重ねない（#585 / #618）。
   const disableError = "最後のシステム管理者は無効化または権限解除できません。";
+  await expect(page.getByTestId("security-users-action-error")).toContainText(
+    "ユーザーを無効化できませんでした。"
+  );
+  await expect(page.getByTestId("security-users-action-error")).toContainText(disableError);
   await expect(page.locator("main").getByText(disableError, { exact: true })).toHaveCount(1);
   await expect(page.locator("main").getByText(disableError, { exact: true })).toBeVisible();
   // 操作の失敗は保存の失敗の欄に出さない（保存の失敗が無ければ欄そのものを描かない）。
@@ -3885,7 +3890,7 @@ test("アーカイブ済みカスタムロールの削除は409を保持し再�
   await expect(page.getByRole("menuitem", { name: "削除" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  // 一覧の行のメニューから削除し、409 は一覧の上に残す。
+  // 一覧の行のメニューから削除し、409 は表の直上に、削除の文を見出しにして残す（#6215）。
   await page.getByTestId("security-roles-row-actions-role-archived-delete-trigger").click();
   await page.getByRole("menuitem", { name: "削除" }).click();
   const deleteDialog = page.getByRole("alertdialog", { name: "削除" });
@@ -3896,7 +3901,9 @@ test("アーカイブ済みカスタムロールの削除は409を保持し再�
   await deleteDialog.getByRole("button", { name: "削除", exact: true }).click();
 
   await expect(grid.getByText("削除対象ロール", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("main")).toContainText(
+  const roleDeleteError = page.getByTestId("security-roles-action-error");
+  await expect(roleDeleteError).toContainText("ロールを削除できませんでした。");
+  await expect(roleDeleteError).toContainText(
     "Deep Data Security で空の Data Grant を適用してから削除してください。"
   );
 

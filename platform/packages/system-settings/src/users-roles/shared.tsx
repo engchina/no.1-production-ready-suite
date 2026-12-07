@@ -4,6 +4,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { ArrowLeft, type LucideIcon } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
+  apiErrorMessage,
+  Banner,
   Button,
   Card,
   ClearActionButton,
@@ -295,6 +297,46 @@ export function errorMessage(
 ): string {
   if (details?.message?.trim()) return details.message;
   return cause instanceof Error && cause.message.trim() ? cause.message : fallback;
+}
+
+/**
+ * 対象への操作（行のメニューとエディタの `ObjectActionBar`。アーカイブ・復元・削除・有効化・無効化・ロック解除・
+ * パスワードのリセット）の失敗。見出しは失敗した操作の文、本文は原因と対処（messaging.md §10.3。#6215）。
+ */
+export interface SecurityActionError {
+  title: string;
+  detail: string;
+}
+
+/**
+ * 操作の失敗を、失敗した操作の文（`title`）と原因・対処にする。原因・対処は backend の文（`apiErrorMessage`。
+ * timeout・通信断は日本語の文、組み込みの例外の英語の文は出さない。messaging.md §10.3.1）、無ければ `hint`。
+ */
+export function securityActionError(cause: unknown, title: string, hint: string): SecurityActionError {
+  return { title, detail: apiErrorMessage(cause, hint) };
+}
+
+/**
+ * 対象への操作の失敗の表示。ページの先頭ではなく起点の近くに置く（一覧は行のメニューのある表の直上、エディタは
+ * 操作のあるカードの見出しの直下。messaging.md §10.1。#6215）。失敗が無ければ描かない。
+ */
+export function SecurityActionErrorBanner({
+  error,
+  testId,
+  className,
+}: {
+  error: SecurityActionError | null;
+  testId: string;
+  className?: string;
+}) {
+  if (!error) return null;
+  return (
+    <div className={cn("min-w-0", className)} data-testid={testId}>
+      <Banner severity="danger" title={error.title}>
+        {error.detail}
+      </Banner>
+    </div>
+  );
 }
 
 /** 製品が describeError を渡さない場合の既定（Error の message だけを使う）。 */

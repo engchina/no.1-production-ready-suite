@@ -40,6 +40,8 @@ export const USERS_ROLES_MESSAGES = {
   "security.common.listScrollLabel":
     "{list}。必要に応じて縦方向または横方向にスクロールできます。",
   // 一覧 + 詳細（ListDetailLayout）の一覧の列の幅の分割線（#2282）。
+  // 対象への操作の失敗の本文（backend の文が無いとき）。見出しは操作ごとの文（#6215）。
+  "security.common.actionErrorHint": "接続状態と権限を確認して再試行してください。",
   "security.common.loadError":
     "読み込みに失敗しました。接続状態と権限を確認して再試行してください。",
   "security.users.loading": "ユーザーを読み込んでいます",
@@ -62,6 +64,7 @@ export const USERS_ROLES_MESSAGES = {
   "security.roles.archiveConfirm":
     "このロールをアーカイブすると、このロール由来の権限は利用者に反映されなくなります。ユーザー自体は無効化されません。",
   // 一覧の列（狭い）の状態のバッジ（#2282）。詳細は archivedDisabled（権限が無効なことまで）を出す。
+  "security.roles.archiveError": "ロールをアーカイブできませんでした。",
   "security.roles.archived": "アーカイブ済み",
   "security.roles.archivedDisabled": "アーカイブ済み・権限無効",
   "security.roles.archivedPermissionNotice":
@@ -83,8 +86,8 @@ export const USERS_ROLES_MESSAGES = {
   "security.roles.delete": "削除",
   "security.roles.deleteConfirm":
     "「{name}」を完全に削除します。ロールに設定した権限も削除され、元に戻せません。",
-  "security.roles.deleteError":
-    "ロールを削除できませんでした。割り当てユーザーを解除し、最新の表示で再試行してください。",
+  "security.roles.deleteError": "ロールを削除できませんでした。",
+  "security.roles.deleteErrorHint": "割り当てユーザーを解除し、最新の表示で再試行してください。",
   "security.roles.deleteSuccess": "{name} を完全に削除しました。",
   "security.roles.description": "説明",
   "security.roles.editActions": "ロール編集操作",
@@ -104,6 +107,7 @@ export const USERS_ROLES_MESSAGES = {
   "security.roles.permissionSummary": "付与している機能権限: {count} 件",
   "security.roles.permissionSummarySystemAdmin": "SYSTEM_ADMIN はすべての機能権限を持ちます。",
   "security.roles.restore": "復元",
+  "security.roles.restoreError": "ロールを復元できませんでした。",
   "security.roles.restoreConfirm":
     "このロールを復元すると、このロールに紐づくユーザーへ、このロール由来の権限が次回リクエストから反映されます。",
   "security.roles.searchPlaceholder": "ロール名・説明で絞り込み",
@@ -128,17 +132,19 @@ export const USERS_ROLES_MESSAGES = {
   "security.users.deletedUser": "（削除済みのユーザー）",
   "security.users.deleteConfirm":
     "「{name}」を完全に削除します。ユーザー本体、割り当てロール、既存セッションは削除され、元に戻せません。",
-  "security.users.deleteError":
-    "ユーザーを削除できませんでした。無効状態、保護対象、最新バージョンを確認して再試行してください。",
+  "security.users.deleteError": "ユーザーを削除できませんでした。",
+  "security.users.deleteErrorHint": "無効状態、保護対象、最新バージョンを確認して再試行してください。",
   "security.users.deleteSuccess": "{name} を完全に削除しました。",
   "security.users.disable": "無効化",
   "security.users.disableConfirm":
     "このユーザーを無効化し、既存セッションを失効させます。続行しますか。",
+  "security.users.disableError": "ユーザーを無効化できませんでした。",
   "security.users.disableSuccess": "ユーザーを無効化しました。既存セッションは失効しました。",
   "security.users.displayName": "表示名",
   "security.users.displayNameRequired": "表示名を入力してください。",
   "security.users.editActions": "ユーザー編集操作",
   "security.users.enable": "有効化",
+  "security.users.enableError": "ユーザーを有効化できませんでした。",
   "security.users.enableSuccess": "ユーザーを有効化しました。次回ログインから利用できます。",
   "security.users.forceChange": "次回ログイン時に変更必須",
   "security.users.form.create": "ユーザーを作成",
@@ -168,6 +174,7 @@ export const USERS_ROLES_MESSAGES = {
   "security.users.resetConfirm":
     "一時パスワードを再発行し、既存セッションを失効させます。続行しますか。",
   "security.users.resetPassword": "パスワードをリセット",
+  "security.users.resetPasswordError": "パスワードをリセットできませんでした。",
   "security.users.roleRequired": "ロールを選択してください。",
   "security.users.roles": "割り当てるロール",
   "security.users.searchPlaceholder": "名前・ID・ロールで絞り込み",
@@ -177,6 +184,7 @@ export const USERS_ROLES_MESSAGES = {
     "システム管理者のロールは構成管理者（system_admin）だけが持つため、ここでは割り当てられません。",
   "security.users.tempPassword": "一時パスワード（空欄の場合は自動生成）",
   "security.users.unlock": "ロック解除",
+  "security.users.unlockError": "ユーザーのロックを解除できませんでした。",
 } as const;
 
 export type UsersRolesMessageKey = keyof typeof USERS_ROLES_MESSAGES;

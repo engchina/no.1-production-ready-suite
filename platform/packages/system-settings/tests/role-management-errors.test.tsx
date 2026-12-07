@@ -134,5 +134,90 @@ describe("ロール管理の読み込みと操作の失敗（#1038）", () => {
     await click(buttons("実行")[0]);
 
     expect(occurrences("アーカイブできません。")).toBe(1);
+    // 失敗した操作の文を見出しにして、操作のあるカード（見出しの右の ObjectActionBar）の中に出す（#6215）。
+    const failure = host.querySelector<HTMLElement>('[data-testid="security-roles-action-error"]');
+    expect(failure?.textContent).toBe("ロールをアーカイブできませんでした。アーカイブできません。");
+    expect(failure?.closest('[data-testid="security-roles-editor"]')).not.toBeNull();
+    // 保存の失敗の欄には重ねない。
+    expect(host.querySelector('[data-testid="security-roles-save-error"]')).toBeNull();
+  });
+});
+
+// #6215: 行のメニューの操作（アーカイブ・復元・削除）の失敗は、ページの先頭ではなく表の直上に、失敗した操作の文で出す。
+describe("ロールの行の操作の失敗の場所と文（#6215）", () => {
+  const ARCHIVED: SecurityRole = { ...ROLE, role_id: "role-2", role_code: "OLD", display_name: "旧分析者", archived: true };
+
+  function apiWith(overrides: Partial<RoleManagementApi>): RoleManagementApi {
+    return {
+      roles: () => Promise.resolve([ROLE, ARCHIVED]),
+      createRole: never,
+      updateRole: never,
+      archiveRole: never,
+      restoreRole: never,
+      deleteRole: never,
+      ...overrides,
+    };
+  }
+
+  async function runRowAction(roleId: string, action: string, confirmLabel: string) {
+    await click(host.querySelector<HTMLElement>(`[data-testid="security-roles-row-actions-${roleId}-trigger"]`) ?? undefined);
+    await click(buttons(action)[0]);
+    await click(buttons(confirmLabel).at(-1));
+  }
+
+  function failure() {
+    return host.querySelector<HTMLElement>('[data-testid="security-roles-action-error"]');
+  }
+
+  it("アーカイブの失敗は、アーカイブの文と backend の文を、ツールバーと表の間に出す", async () => {
+    await render(
+      <RoleManagementPage
+        api={apiWith({ archiveRole: () => Promise.reject(new Error("割り当て中のユーザーがいます。")) })}
+        canManage
+      />,
+    );
+    await runRowAction("role-1", "アーカイブ", "実行");
+
+    expect(failure()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "ロールをアーカイブできませんでした。割り当て中のユーザーがいます。",
+    );
+    // 一覧の区画の中の、ツールバーの後・表の前（ページの先頭ではない）。
+    const list = host.querySelector<HTMLElement>('[data-testid="security-roles-list"]');
+    const toolbar = host.querySelector<HTMLElement>('[data-testid="security-roles-toolbar"]');
+    const grid = host.querySelector<HTMLElement>('[data-testid="security-roles-grid"]');
+    expect(list?.contains(failure())).toBe(true);
+    expect(toolbar!.compareDocumentPosition(failure()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(failure()!.compareDocumentPosition(grid!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(host.textContent).not.toContain("保存に失敗しました");
+  });
+
+  it("復元の失敗の後に削除が失敗したら、削除の文だけを出す（最後に失敗した操作）", async () => {
+    await render(
+      <RoleManagementPage
+        api={apiWith({
+          restoreRole: () => Promise.reject(new Error("復元の条件を満たしていません。")),
+          deleteRole: () => Promise.reject(new Error("データ権限が残っています。")),
+        })}
+        canManage
+      />,
+    );
+    await runRowAction("role-2", "復元", "実行");
+    expect(failure()?.textContent).toBe("ロールを復元できませんでした。復元の条件を満たしていません。");
+
+    await runRowAction("role-2", "削除", "削除");
+    expect(failure()?.textContent).toBe("ロールを削除できませんでした。データ権限が残っています。");
+    expect(host.textContent).not.toContain("復元できませんでした");
+  });
+
+  it("backend の文が無い失敗（組み込みの例外）は、操作の文に確かめる点を続ける（英語の文を出さない）", async () => {
+    await render(
+      <RoleManagementPage api={apiWith({ archiveRole: () => Promise.reject(new TypeError("Failed to fetch")) })} canManage />,
+    );
+    await runRowAction("role-1", "アーカイブ", "実行");
+
+    expect(failure()?.textContent).toBe(
+      "ロールをアーカイブできませんでした。接続状態と権限を確認して再試行してください。",
+    );
+    expect(host.textContent).not.toContain("Failed to fetch");
   });
 });
