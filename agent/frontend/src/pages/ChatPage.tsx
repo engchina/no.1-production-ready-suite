@@ -634,6 +634,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     cancel.reset();
     decideConfirmation.reset();
     reask.reset();
+    decide.reset();
     // 新しい会話はすぐ書き始められるよう、入力欄へフォーカスする（RAG と同じ）。
     requestAnimationFrame(() => composerRef.current?.focus());
   }
@@ -648,6 +649,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     cancel.reset();
     decideConfirmation.reset();
     reask.reset();
+    decide.reset();
   }
 
   // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す（RAG と同じ。#664）。
@@ -798,6 +800,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                   setPending(null);
                   send.reset();
                   decideConfirmation.reset();
+                  decide.reset();
                 }}
                 width="full"
               />
