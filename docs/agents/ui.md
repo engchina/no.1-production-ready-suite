@@ -47,6 +47,7 @@ updated: 2026-12-01
 
 - この構成を外れた画面は review で差し戻す。`PageHeader` の `actions` は配列で渡す（JSX を渡さない。danger → utility → secondary → primary の順に並び、右端が primary）。画面を移るだけの操作は `ButtonLink`（`<Link className={buttonVariants(...)}>` に手書きしない）。
 - **詳細・作成・編集の画面**: 「一覧へ戻る」は `PageHeader` の `back`。「作成」「保存」（primary）と「変更を破棄」（その右）はフォームの末尾の `FormActionBar` に置き、左端を入力欄の左端にそろえる（`PageHeader` の右端に置かない。画面の下端に貼り付けない。#1786 / #2715）。一覧の「新規作成」は `PageHeader` のまま。対象への操作は最初のカードの `ObjectActionBar` 1 か所、保存の失敗は確定の行の直上の `SaveErrorBanner`。例外を含む正本は README §4「詳細・作成・編集の画面の操作」。
+- **画面の説明は消せるなら消し、残すなら短く書く**（#6264。D-6264）。読まなくても利用者が誤らない文は書かない。副題は見出しの言い換えなら無し、カードの説明は 1 文まで、欄の補足は 1 行。実装の説明・内部の処理の順序・毎回同じ免責・開発の経緯は書かない（[messaging.md §4.4](../../platform/docs/ux-contracts/messaging.md)）。
 - **フォームの操作の並びは「保存 → 変更を破棄 → 既定に戻す」**（#5458）。保存は `FormActionBar` の `primaryActions`、「変更を破棄」は `secondaryActions`、フォーム全体を既定に戻す操作（「既定に戻す」「全体の既定に戻す」など。文言は意味に合わせたまま）は `restoreDefaultsAction` に渡し、並びと間隔は部品に任せる（`secondaryActions` の並びや手書きのボタンで置き場所を決めない）。既定に戻すは既定値をフォームに入れるだけで、「保存」で確定する（確認のダイアログは出さない。戻す先を継承する画面は、戻した後に編集せずに保存したら写しではなく保存した定義を消す）。欄ごとの「既定に戻す」（言語資源の欄など）はフォームの操作ではないので対象外。
 - `PageHeader` と `PageBody` の `wide` は必ず同じ値にする（1920px で左端がずれる）。
 - **空の表示（`EmptyState`）は、箱（`Card`）を足さずにそのまま置く**（#6251）。白い面の外では自分で白い箱になり、中では枠も面も持たない。入れ物の面は `bg-surface` の utility で塗る（style 属性で塗らない）。3 製品の e2e はテストの終わりに自動で確かめる（`findEmptyStatesOffSurface`。正本は decisions-layout.md）。
