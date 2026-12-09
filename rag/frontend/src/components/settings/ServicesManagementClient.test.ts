@@ -78,8 +78,6 @@ describe("ServicesManagementClient service policy helpers", () => {
       "settings.services.overview.description",
       "settings.services.mode.local",
       "settings.services.mode.production",
-      "settings.services.mode.local.hint",
-      "settings.services.mode.deployed.hint",
       "settings.services.modelCache.hint",
     ] as const) {
       expect(t(key)).not.toMatch(/docker|compose|コンテナ/i);

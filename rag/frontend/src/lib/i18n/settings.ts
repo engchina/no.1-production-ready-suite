@@ -100,9 +100,9 @@ export const settingsJa = {
   "settings.parserAdapters.postParse.description":
     "文書解析の後に、次の順で処理します。ここで選ぶのは全体の既定です。文書のレシピで上書きできます。取込時の処理の変更は次の取込から、章節の抽出規則の変更は次に章節を表示するときから使います。",
   "settings.parserAdapters.postParse.step": "{index}. {name}",
-  "settings.parserAdapters.postParse.vision.concurrency": "同時に説明する図・表の数",
+  "settings.parserAdapters.postParse.vision.concurrency": "図・表の読み取りの最大同時実行数",
   "settings.parserAdapters.postParse.vision.concurrencyHint":
-    "{min}〜{max}。API の制限（429）を受けると自動で減らし、成功が続くとこの数まで戻します。同じページの図・表は順番に説明します。",
+    "{min}〜{max}。図・表は 1 つずつ AI に送ります。大きいほど速く、API の制限（429）を受けやすくなります（受けると自動で減らします）。",
   "settings.parserAdapters.postParse.vision.concurrencyError": "{min} から {max} までの整数を入力してください。",
   "settings.parserAdapters.postParse.vision.hint":
     "解析エンジンに関係なく、解析の後に図や画像を含む表を既定の画像対応モデルで説明し、検索できる本文にします。画像 1 枚ごとに画像対応モデルの呼び出しと時間がかかります。",
@@ -362,22 +362,6 @@ export const settingsJa = {
   "settings.services.mode.staging": "検証 (systemd)",
   "settings.services.mode.production":
     "本番 (systemd)",
-  "settings.services.mode.local.hint":
-    "開発モード(PLATFORM_ENVIRONMENT=local)です。unit と sudoers は rag/scripts/rag-services.sh install で登録します。起動/停止した状態は、PC の再起動後も保たれます。",
-  "settings.services.mode.deployed.hint":
-    "検証・本番環境です。起動は systemctl enable --now、停止は systemctl disable --now で行い、最後に操作した状態をサーバーの再起動・再配備後も保ちます。",
-  "settings.services.commands.title": "実行コマンド",
-  "settings.services.commands.description":
-    "サーバー上で実行します。状態とログの確認は、どの作業ディレクトリでも使えます。",
-  "settings.services.commands.status.label":
-    "ロード済みの RAG サービスの状態を確認",
-  "settings.services.commands.logs.label":
-    "Docling のログを追いかける",
-  "settings.services.commands.install.label":
-    "開発環境で unit と sudoers を登録（CPU サービス、rag/ で実行）",
-  "settings.services.commands.copy": "コピー",
-  "settings.services.commands.copied": "コマンドをコピーしました",
-  "settings.services.commands.copyFailed": "コマンドをコピーできませんでした。欄の文字を選択してコピーしてください。",
   "settings.services.refresh": "最新情報を取得",
   "settings.services.lastUpdated": "最終更新: {time}",
   "settings.services.cpuSuffix": "{stage}(CPU)",

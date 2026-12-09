@@ -3,8 +3,8 @@
 import {
   notifyRefreshSuccess,
   ApiErrorBanner,
-  Disclosure,
   PageBody,
+  PageHeader,
   Button,
   CopyButton,
   Card,
@@ -43,7 +43,6 @@ import {
   RefreshCw,
   RotateCw,
   Server,
-  SlidersHorizontal,
   Square,
   TerminalSquare,
   type LucideIcon,
@@ -155,6 +154,34 @@ const SERVICE_PROCESSING_LABEL_KEYS = {
 } as const satisfies Record<ServiceControlAction, I18nKey>;
 
 /** ファイル準備・文書解析などの工程のサービスの稼働可視化・起動/停止を行う設定画面。 */
+/**
+ * ページの見出し。「最新情報を取得」はページ全体（全サービスの状態）を取り直すので、カードではなく
+ * PageHeader の操作に置く（他の一覧・履歴の画面と同じ位置。説明の長さで位置が動かない。#6261）。
+ */
+function ServicesPageHeader({ refresh }: { refresh?: { loading: boolean; onClick: () => void } }) {
+  return (
+    <PageHeader
+      wide
+      title={t("nav.settingsServices")}
+      subtitle={t("settings.services.subtitle")}
+      actions={
+        refresh
+          ? [
+              {
+                id: "refresh",
+                kind: "utility",
+                label: t("settings.services.refresh"),
+                icon: RefreshCw,
+                loading: refresh.loading,
+                onClick: refresh.onClick,
+              },
+            ]
+          : []
+      }
+    />
+  );
+}
+
 export function ServicesManagementClient() {
   const query = useServiceCatalog();
   // 準備中（ロードマップ）のサービスは配備しないので、状態を問い合わせない（#3374）。
@@ -179,29 +206,35 @@ export function ServicesManagementClient() {
 
   if (query.isPending) {
     return (
-      <PageBody wide>
-        <TimedLoadingState
-          label={t("settings.loading")}
-          operationKey="settings-services-load"
-          placement="page"
-          testId="settings-services-loading"
-        >
-          <Skeleton className="h-40 w-full rounded-lg" />
-          <Skeleton className="h-40 w-full rounded-lg" />
-        </TimedLoadingState>
-      </PageBody>
+      <div>
+        <ServicesPageHeader />
+        <PageBody wide>
+          <TimedLoadingState
+            label={t("settings.loading")}
+            operationKey="settings-services-load"
+            placement="page"
+            testId="settings-services-loading"
+          >
+            <Skeleton className="h-40 w-full rounded-lg" />
+            <Skeleton className="h-40 w-full rounded-lg" />
+          </TimedLoadingState>
+        </PageBody>
+      </div>
     );
   }
 
   if (query.isError) {
     return (
-      <PageBody wide>
-        <ApiErrorState
-          error={query.error}
-          fallback={t("settings.services.loadError")}
-          onRetry={() => void query.refetch()}
-        />
-      </PageBody>
+      <div>
+        <ServicesPageHeader />
+        <PageBody wide>
+          <ApiErrorState
+            error={query.error}
+            fallback={t("settings.services.loadError")}
+            onRetry={() => void query.refetch()}
+          />
+        </PageBody>
+      </div>
     );
   }
 
@@ -305,7 +338,9 @@ export function ServicesManagementClient() {
   }
 
   return (
-    <PageBody wide>
+    <div>
+      <ServicesPageHeader refresh={{ loading: manualRefreshing, onClick: refreshServices }} />
+      <PageBody wide>
       <Card>
         <CardHeader>
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
@@ -323,32 +358,13 @@ export function ServicesManagementClient() {
             <div className="flex flex-wrap items-center gap-3">
               <ModeBadge mode={deploymentMode} />
               <ControlBadge enabled={controlEnabled} />
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={manualRefreshing}
-                onClick={refreshServices}
-                aria-label={t("settings.services.refresh")} icon={RefreshCw}>
-                {t("settings.services.refresh")}
-              </Button>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
-          {controlEnabled ? (
-            <FormStatus
-              tone="info"
-              message={t(
-                deploymentMode === "local"
-                  ? "settings.services.mode.local.hint"
-                  : "settings.services.mode.deployed.hint"
-              )}
-            />
-          ) : (
+          {controlEnabled ? null : (
             <FormStatus tone="info" message={t("settings.services.controlDisabled.hint")} />
           )}
-          <ServiceCommandsDisclosure mode={deploymentMode} />
           {lastUpdatedText ? (
             <p className="text-xs tabular-nums text-fg-muted">
               {t("settings.services.lastUpdated", { time: lastUpdatedText })}
@@ -392,76 +408,7 @@ export function ServicesManagementClient() {
           </Fragment>
         );
       })}
-    </PageBody>
-  );
-}
-
-/**
- * サーバー上で状態・ログを確かめるコマンドを、RAG 検索の詳細条件と同じ折りたたみで提示する(既定で閉じる)。
- * 開発環境では unit と sudoers を登録するコマンドも出す(rag/scripts/rag-services.sh)。
- */
-function ServiceCommandsDisclosure({ mode }: { mode: DeploymentMode }) {
-  const [open, setOpen] = useState(false);
-  const commands = [
-    {
-      label: t("settings.services.commands.status.label"),
-      command: "systemctl list-units --all 'production-ready-rag-*'",
-    },
-    {
-      label: t("settings.services.commands.logs.label"),
-      command: "sudo journalctl -u production-ready-rag-parser-docling.service -f",
-    },
-    ...(mode === "local"
-      ? [
-          {
-            label: t("settings.services.commands.install.label"),
-            command: "scripts/rag-services.sh install",
-          },
-        ]
-      : []),
-  ];
-  return (
-    // 共有の Disclosure（card・sunken）。見出しの高さは 40px・タッチ端末 44px（#1135）。
-    // コマンドは開いたときだけ描く（閉じている間はページ内検索・読み上げに出さない）。
-    <Disclosure
-      summary={t("settings.services.commands.title")}
-      icon={SlidersHorizontal}
-      surface="sunken"
-      open={open}
-      onOpenChange={setOpen}
-    >
-      {open ? (
-        <div id="service-commands" className="space-y-2">
-          <p className="text-xs leading-relaxed text-fg-muted">
-            {t("settings.services.commands.description")}
-          </p>
-          {commands.map((entry) => (
-            <CommandRow key={entry.label} label={entry.label} command={entry.command} />
-          ))}
-        </div>
-      ) : null}
-    </Disclosure>
-  );
-}
-
-/** ラベル付きコマンドを等幅表示し、ワンクリックでクリップボードへコピーする行。 */
-function CommandRow({ label, command }: { label: string; command: string }) {
-  return (
-    <div className="space-y-1">
-      <p className="text-xs font-medium text-fg">{label}</p>
-      <div className="flex items-stretch gap-2">
-        <code className="flex-1 overflow-x-auto whitespace-nowrap rounded-sm border border-border bg-surface px-3 py-2 font-mono text-xs text-fg">
-          {command}
-        </code>
-        <CopyButton
-          size="sm"
-          className="shrink-0 whitespace-nowrap"
-          text={command}
-          label={t("settings.services.commands.copy")}
-          copiedMessage={t("settings.services.commands.copied")}
-          failedMessage={t("settings.services.commands.copyFailed")}
-        />
-      </div>
+      </PageBody>
     </div>
   );
 }
