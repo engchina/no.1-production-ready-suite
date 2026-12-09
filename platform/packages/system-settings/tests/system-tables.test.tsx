@@ -327,7 +327,7 @@ describe("SystemTablesCard の状態ごとの表示", () => {
   it.each([
     ["missing", "未初期化", "主要テーブルがまだありません"],
     ["partial", "一部不足", "必須オブジェクトが 1 件不足しています"],
-    ["outdated", "更新必要", "migration version または checksum が古く"],
+    ["outdated", "更新必要", "テーブルの定義が最新ではありません"],
   ] as const)("%s は状態のバッジと対処の案内を出す", (status, label, hint) => {
     const html = renderCard(clientWith(statusData(status)));
     expect(html).toContain(label);
@@ -408,7 +408,7 @@ describe("SystemTablesCard の状態ごとの表示", () => {
     expect(html).toContain("初期化済み");
     expect(html).toContain('data-testid="system-tables-orphaned-foreign-keys"');
     expect(html).toContain("参照先のない既存の行があります");
-    expect(html).toContain("既存の行は自動では削除しません");
+    expect(html).toContain("参照先のない既存の行が残っています");
     expect(html).toContain("参照先のない行 3 件");
     expect(html).not.toContain('data-testid="system-tables-missing-foreign-keys"');
   });
@@ -506,7 +506,6 @@ describe("SystemTablesCard の状態ごとの表示", () => {
   it("権限が無い利用者には状態と再取得だけを出す", () => {
     const html = renderCard(clientWith(statusData("missing")), { canManage: false });
     // Banner は文ごとに分けて描くので、文単位で確かめる。
-    expect(html).toContain("状態は参照できます。");
     expect(html).toContain("作成・更新するにはシステムテーブル管理権限が必要です。");
     expect(html).toContain("最新情報を取得");
     expect(html).not.toContain("作成・更新</button>");

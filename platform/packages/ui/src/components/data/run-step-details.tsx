@@ -181,7 +181,6 @@ export interface RunStepDetailsLabels {
   input: string;
   output: string;
   schema: string;
-  schemaDescription: string;
   notRecorded: string;
   callDetails: string;
   withheld: string;
@@ -218,7 +217,6 @@ export const DEFAULT_RUN_STEP_DETAILS_LABELS: RunStepDetailsLabels = {
   input: "入力",
   output: "結果",
   schema: "入出力仕様",
-  schemaDescription: "入力・出力の項目、型、必須条件を確認します。",
   notRecorded: "この内容は記録されていません。",
   callDetails: "呼び出しの詳細",
   withheld: "現在の権限では、この内容を表示できません。",
@@ -344,7 +342,6 @@ export function RunStepDetailsView(props: RunStepDetailsViewProps) {
       ...(props.showTiming === false ? [] : [{ id: "timing", label: labels.timing }]),
     ]} />
     <TabPanel idPrefix={id} id={tab} value={tab}>
-      {tab === "schema" ? <p className="mb-2 text-xs text-fg-muted">{labels.schemaDescription}</p> : null}
       {tab === "overview" && overviewEmpty ? <p className="text-xs text-fg-muted">{props.stepStatus === "skipped" && !call ? labels.skipped : call?.capture_enabled === false ? labels.disabled : labels.notRecorded}</p> : tab === "overview" ? <RunStepDetailsBody {...props} details={{ ...props.details, fields: [...(props.details.fields ?? []), ...Object.entries(props.showStatistics === false ? {} : presentation?.stats ?? {}).flatMap(([key, value]) => callStatisticField(key, value, labels) ?? [])] }} testId={undefined} /> :
         tab === "timing" ? <RunStepDetailsBody details={{ fields: [
           { label: labels.startedAt, value: props.timing?.startedAt ? formatRunDateTime(props.timing.startedAt, { seconds: true, timeZone: true }) : labels.notRecorded, mono: Boolean(props.timing?.startedAt) },

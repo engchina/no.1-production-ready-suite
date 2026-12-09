@@ -370,7 +370,7 @@ test("不足している外部キーを更新必要として並べ、更新後�
   expect(mock.initializeCalls()).toBe(1);
   await expect(missing).toHaveCount(0);
   const orphaned = card.getByTestId("system-tables-orphaned-foreign-keys");
-  await expect(orphaned).toContainText("既存の行は自動では削除しません");
+  await expect(orphaned).toContainText("参照先のない既存の行が残っています");
   await expect(orphaned).toContainText("参照先のない行 240 件");
 
   const pageOverflow = await page.evaluate(
@@ -565,7 +565,7 @@ test("参照先のない行の削除は確認ダイアログで表・外部キ�
   await expect(dialog).toContainText("参照先のない行を 240 件削除しますか？");
   await expect(dialog).toContainText("表 RAG_CHUNK_SETS");
   await expect(dialog).toContainText("外部キー RAG_CHUNK_SETS_DOCUMENT_FK（DOCUMENT_ID → RAG_DOCUMENTS）");
-  await expect(dialog).toContainText("削除した行は復元できません");
+  await expect(dialog).toContainText("復元できません");
   await dialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(dialog).toHaveCount(0);
   expect(mock.orphanDeletePayloads()).toEqual([]);
@@ -1089,7 +1089,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(card.getByText("停止の可能性", { exact: true })).toBeVisible();
     const stale = card.getByTestId("system-tables-stale-operation");
     await expect(stale).toContainText("前回の操作が止まった可能性があります");
-    await expect(stale).toContainText("操作したプロセスが異常終了した可能性があります");
+    await expect(stale).toContainText("サーバーで処理が動いていないことを確かめてから");
     const initialize = card.getByRole("button", { name: "作成・更新", exact: true });
     await expect(initialize).not.toHaveAttribute("aria-busy", "true");
     await expect(initialize).toBeEnabled();

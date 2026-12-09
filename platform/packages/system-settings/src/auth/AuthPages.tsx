@@ -135,7 +135,6 @@ export function LoginPage({ brand, routes, entryRoute, messages, describeLoginEr
       <Card>
         <CardHeader>
           <CardTitle>{m.loginTitle}</CardTitle>
-          <p className="text-sm leading-6 text-fg-muted">{m.loginSubtitle}</p>
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit} noValidate>

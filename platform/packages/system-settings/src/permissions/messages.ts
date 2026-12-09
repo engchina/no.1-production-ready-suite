@@ -5,8 +5,7 @@
  */
 export const ROLE_PERMISSIONS_MESSAGES = {
   title: "権限管理",
-  subtitle:
-    "ロールごとに、使える画面（機能権限）と利用できる対象を設定します。ロールの作成・名称変更・アーカイブはロール管理で行います。",
+  subtitle: "ロールごとに、使える画面（機能権限）と利用できる対象を設定します。",
   actionsLabel: "権限管理表示切替",
   listTitle: "ロール一覧",
   searchPlaceholder: "ロール・権限・対象で絞り込み",
@@ -20,8 +19,7 @@ export const ROLE_PERMISSIONS_MESSAGES = {
   columnRole: "ロール",
   status: "状態",
   formTitle: "{role} の権限を編集",
-  formHint:
-    "機能権限と利用できる対象を設定します。保存すると、このロールのユーザーへ次回リクエストから反映されます。",
+  formHint: "保存すると、このロールのユーザーへ次回リクエストから反映されます。",
   permissions: "機能権限",
   permissionsHint:
     "メニュー権限は画面表示を許可します。一部の権限は、必要な参照権限を自動的に付与します。",
@@ -33,8 +31,7 @@ export const ROLE_PERMISSIONS_MESSAGES = {
   allPermissions: "すべての機能権限",
   permissionInherited: "{source}により付与",
   systemAdminNotice: "SYSTEM_ADMIN は現在および将来の全機能権限を自動的に持つ組み込みロールです。",
-  archivedPermissionNotice:
-    "このロールはアーカイブ済みです。保存済みの権限は利用者の実アクセス権には反映されません。",
+  archivedPermissionNotice: "このロールはアーカイブ済みのため、権限は利用者に反映されません。",
   refresh: "最新情報を取得",
   refreshed: "最新の状態に更新しました。",
   loading: "権限を読み込んでいます",

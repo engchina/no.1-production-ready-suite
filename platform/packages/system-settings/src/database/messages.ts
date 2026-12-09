@@ -7,14 +7,10 @@ export const DATABASE_MESSAGES = {
   "settings.adb.action.start": "起動",
   "settings.adb.action.stop": "停止",
   "settings.adb.actions.label": "Autonomous Database の操作",
-  "settings.adb.description":
-    "OCI Autonomous Database の情報取得・起動・停止を行います。リージョンと ADB OCID を指定してください。",
   "settings.adb.field.ocid": "ADB OCID",
   "settings.adb.field.region": "リージョン",
-  "settings.adb.helper.regionUnsupported":
-    "保存済みのリージョン {region} はサポートしていません。候補からリージョンを選んで保存してください。",
-  "settings.adb.helper.ocidReadonly":
-    "ADB OCID は platform/.env(PLATFORM_ORACLE_ADB_OCID)を正本とする読み取り専用項目です。",
+  "settings.adb.helper.regionUnsupported": "保存済みのリージョン {region} はサポートしていません。候補から選んで保存してください。",
+  "settings.adb.helper.ocidReadonly": "変えるときは platform/.env の PLATFORM_ORACLE_ADB_OCID を直します。",
   "settings.adb.lifecycle.AVAILABLE": "起動済み",
   "settings.adb.lifecycle.BACKUP_IN_PROGRESS": "バックアップ中",
   "settings.adb.lifecycle.FAILED": "失敗",
@@ -64,7 +60,7 @@ export const DATABASE_MESSAGES = {
   "settings.adb.title": "Autonomous Database 管理",
   "settings.aidp.action.refresh": "AIDP の最新情報を取得",
   "settings.aidp.catalog.description":
-    "External Catalog の登録は Oracle AI Data Platform の画面で行います（Master Catalog › Create catalog › External catalog）。次の値と、配備のときに指定した DB ユーザーのパスワードを入力してください。パスワードはこの画面に表示しません。",
+    "Oracle AI Data Platform の画面（Master Catalog › Create catalog › External catalog）で、次の値と配備のときに指定した DB ユーザーのパスワードを入力します。",
   "settings.aidp.catalog.title": "External Catalog の登録に使う値",
   "settings.aidp.dbUser.checkFailed":
     "データベースに接続できないため、DB ユーザーが在るかを確かめられませんでした。接続設定と Autonomous Database の状態を確認して、「AIDP の最新情報を取得」で取り直してください。",
@@ -76,16 +72,13 @@ export const DATABASE_MESSAGES = {
   "settings.aidp.dbUser.status.missing": "未作成",
   "settings.aidp.dbUser.status.unknown": "確認できません",
   "settings.aidp.dbUser.statusLabel": "DB ユーザー",
-  "settings.aidp.description":
-    "配備した Oracle AI Data Platform と、External Catalog の登録に使う値を表示します（読み取り専用）。",
   "settings.aidp.field.dbName": "データベース名",
   "settings.aidp.field.dbUser": "ユーザー名",
   "settings.aidp.field.ocid": "OCID",
   "settings.aidp.field.region": "リージョン",
   "settings.aidp.field.serviceName": "サービス名",
   "settings.aidp.field.url": "URL",
-  "settings.aidp.helper.ocidReadonly":
-    "この区画の値は platform/.env(PLATFORM_AIDP_*)を正本とする読み取り専用項目です。",
+  "settings.aidp.helper.ocidReadonly": "変えるときは platform/.env の PLATFORM_AIDP_* を直します。",
   "settings.aidp.helper.dbNameUnknown":
     "接続のサービス名から読み取れませんでした。OCI コンソールで Autonomous Database の名前を確認してください。",
   "settings.aidp.loadError":
@@ -105,31 +98,24 @@ export const DATABASE_MESSAGES = {
   "settings.database.actions.uploadingWallet": "アップロード中…",
   "settings.database.actions.walletUploaded":
     "Wallet ZIP をアップロードしました: {fileName}",
-  "settings.database.cardDescription":
-    "アプリが Oracle AI Database へ接続するユーザー・パスワード・Wallet・サービス名を設定します。",
   "settings.database.cardTitle": "データベース設定",
   "settings.database.connectionSecurity.walletMtlS": "Wallet mTLS",
   "settings.database.connectionSecurity.walletMtlS.description":
     "mTLS 必須 ADB / private endpoint",
-  "settings.database.connectionSecurity.wallet_mtls.helper":
-    "Thin mode でも mTLS 必須 ADB へ接続できます。Wallet ZIP と Wallet サービス名を使用します。",
+  "settings.database.connectionSecurity.wallet_mtls.helper": "Wallet ZIP と Wallet のサービス名で接続します。",
   "settings.database.connectionSecurity.walletlessTls": "Walletless TLS",
   "settings.database.connectionSecurity.walletlessTls.description":
     "mTLS 不要 ADB の一方向 TLS",
   "settings.database.connectionSecurity.walletless_tls.helper":
-    "mTLS が不要な ADB だけで使用します。Wallet は渡さず、ACL で許可された接続元から直接 DSN へ接続します。",
+    "mTLS が不要で、ACL で接続元を許可した ADB だけで使います。",
   "settings.database.field.connectionSecurity": "接続セキュリティ",
   "settings.database.field.dbPassword": "データベースパスワード",
   "settings.database.field.dbUser": "データベースユーザー",
   "settings.database.field.directDsn": "接続 DSN",
   "settings.database.field.serviceDsn": "サービス名 / DSN",
   "settings.database.field.walletPassword": "Wallet パスワード",
-  "settings.database.helper.directDsn":
-    "Walletless TLS では ADB の TCPS 接続文字列または host:port/service_name 形式を入力します。",
-  "settings.database.helper.dsnService":
-    "Wallet の tnsnames.ora から検出したサービス名を選択します。",
-  "settings.database.helper.dsnServiceManual":
-    "Wallet のサービス名を入力します。Wallet ZIP をアップロードすると候補から選べます。",
+  "settings.database.helper.directDsn": "ADB の TCPS 接続文字列か host:port/service_name の形で入力します。",
+  "settings.database.helper.dsnServiceManual": "Wallet ZIP をアップロードすると候補から選べます。",
   "settings.database.helper.walletPassword":
     "暗号化 Wallet を使う場合のみ入力します。",
   "settings.database.loadError": "データベース設定の取得に失敗しました。",
@@ -180,8 +166,6 @@ export const DATABASE_MESSAGES = {
   "settings.database.wallet.autoDownload.retryAria": "Wallet の取得を再試行",
   "settings.database.wallet.autoDownload.success":
     "Oracle Wallet を OCI から取得し、サーバーへ設定しました。",
-  "settings.database.wallet.help":
-    "Oracle Autonomous Database の Wallet ZIP をアップロードしてください。",
   "settings.database.wallet.location": "Wallet保存先",
   "settings.database.wallet.replaceCta": "Wallet ZIP を差し替える",
   "settings.database.wallet.statusConfigured": "設定済み",
@@ -191,7 +175,7 @@ export const DATABASE_MESSAGES = {
   "settings.database.walletUploadError":
     "Wallet ZIP のアップロードに失敗しました。ZIP 形式とファイルサイズを確認してください。",
   "settings.database.walletlessTls.walletSkipped":
-    "Walletless TLS では Wallet を接続 kwargs に渡しません。mTLS 必須 ADB では Wallet mTLS を選択してください。",
+    "Walletless TLS では Wallet を使いません。mTLS 必須の ADB では Wallet mTLS を選んでください。",
 } as const;
 
 export type DatabaseMessageKey = keyof typeof DATABASE_MESSAGES;

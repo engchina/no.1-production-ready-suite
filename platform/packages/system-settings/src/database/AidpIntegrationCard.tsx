@@ -2,7 +2,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   ErrorState,
@@ -108,7 +107,6 @@ export function AidpIntegrationCard({
                 />
               ) : null}
             </CardTitle>
-            <CardDescription>{t("settings.aidp.description")}</CardDescription>
           </div>
           <Button
             type="button"

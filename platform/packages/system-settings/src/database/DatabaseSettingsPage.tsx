@@ -3,7 +3,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   ErrorState,
@@ -497,9 +496,6 @@ export function DatabaseSettingsPage({
                     <Database size={16} className="text-accent-fg" aria-hidden />
                     {t("settings.database.cardTitle")}
                   </CardTitle>
-                  <CardDescription>
-                    {t("settings.database.cardDescription")}
-                  </CardDescription>
                 </div>
                 {canRefetchWallet ? (
                   <Button
@@ -1017,7 +1013,6 @@ function AdbManagementCard({
                 />
               ) : null}
             </CardTitle>
-            <CardDescription>{t("settings.adb.description")}</CardDescription>
           </div>
           <Button
             type="button"
@@ -1287,7 +1282,6 @@ function WalletServiceField({
         required
         error={error}
         placeholder={t("settings.database.placeholder.serviceDsn")}
-        helper={t("settings.database.helper.dsnService")}
         width="md"
       />
     );
@@ -1358,7 +1352,6 @@ function WalletUploadField({
             ? t("settings.database.wallet.replaceCta")
             : ""
         }
-        hint={t("settings.database.wallet.help")}
         // 状態は色だけで表さず、ラベルの行の右端の StatusBadge（アイコン + 文言）で出す（#722・#6255）。
         status={
           <StatusBadge

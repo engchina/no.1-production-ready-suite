@@ -2,14 +2,12 @@
 export const APPEARANCE_MESSAGES = {
   // 画面は配色テーマと、HTTPS の接続に使う証明書を扱う（#1316 で「外観」から改名）。
   title: "外観と証明書",
-  subtitle: "配色テーマ（ライト / ダーク）を切り替え、HTTPS の接続に使う証明書を取得します。",
   themeLabel: "配色テーマ",
   themeHint: "画面全体の配色を切り替えます。",
   themeLight: "ライト",
   themeDark: "ダーク",
   caCertificateTitle: "HTTPS の証明書",
-  caCertificateDescription:
-    "この環境の HTTPS は、配備したサーバーの中で作った認証局（ルート CA）が発行した証明書を使います。CA の証明書を端末に「信頼されたルート証明機関」として取り込むと、ブラウザの警告が出なくなります。",
+  caCertificateDescription: "CA の証明書を端末に「信頼されたルート証明機関」として取り込むと、ブラウザの警告が出なくなります。",
   caCertificateChecking: "HTTPS の証明書を確認しています",
   caCertificateDownload: "CA の証明書をダウンロード",
   caCertificateFileHint: "production-ready-root-ca.crt（CA の証明書だけで、秘密鍵は含みません）",

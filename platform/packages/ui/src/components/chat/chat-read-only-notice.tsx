@@ -21,7 +21,7 @@ export interface ChatReadOnlyNoticeLabels {
 export const DEFAULT_CHAT_READ_ONLY_NOTICE_LABELS: ChatReadOnlyNoticeLabels = {
   title: "他の利用者の会話です（閲覧のみ）",
   message:
-    "他の利用者の会話・実行には、続きの質問・実行・回答・評価を追加できません。閲覧・停止・削除はできます。調べ直すときは自分の会話で質問してください。",
+    "他の利用者の会話・実行には、続きの質問・実行・回答・評価を追加できません。調べ直すときは自分の会話で質問してください。",
   stop: "停止",
 };
 
