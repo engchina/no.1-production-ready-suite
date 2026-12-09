@@ -1147,7 +1147,7 @@ for (const viewport of [
     // 取消では消えない。
     await remove.click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("この操作は取り消せません");
+    await expect(dialog).toContainText("元に戻せません");
     await dialog.getByRole("button", { name: "キャンセル" }).click();
     await expect(sessions.getByRole("listitem")).toHaveCount(1);
 

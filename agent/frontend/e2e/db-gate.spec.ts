@@ -16,7 +16,7 @@ const VIEWPORTS = [
 ] as const;
 
 const SETTINGS_HINT =
-  "OCI 認証・アップロード保存先・モデル・データベース・外観と証明書の各設定ページは引き続き利用できます。";
+  "設定のページ（OCI 認証・モデル・データベースなど）は引き続き使えます。";
 
 type DbStatus = "ok" | "not_configured" | "unreachable" | "setup_required";
 
@@ -202,7 +202,7 @@ for (const viewport of VIEWPORTS) {
 
         await expectGate(page, "Autonomous Database が停止しています", "/settings/database#adb-management");
         const card = gateCard(page);
-        await expect(card.getByText(/^データベース設定の「Autonomous Database 管理」で起動してください。/)).toBeVisible();
+        await expect(card.getByText(/^データベース設定の「Autonomous Database 管理」で起動し、完了してから再試行してください/)).toBeVisible();
         await expect(card.getByText("Autonomous Database: 停止済み", { exact: true })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(theme === "dark");
         await saveScreenshot(page, `agent-${viewport.name}-${theme}-adb-stopped-admin`);
@@ -219,7 +219,7 @@ for (const viewport of VIEWPORTS) {
         await expect(
           card.getByRole("heading", { level: 1, name: "システムテーブルの作成・更新が必要です" })
         ).toBeVisible();
-        await expect(card.getByText(/^データベースには接続できています。/)).toBeVisible();
+        await expect(card.getByText(/^システムテーブルが作成されていないか、未適用の更新があります。/)).toBeVisible();
         await expect(card.getByRole("link", { name: "システムテーブルを開く" })).toHaveAttribute(
           "href",
           "/settings/system-tables"
@@ -269,7 +269,8 @@ for (const viewport of VIEWPORTS) {
           await expect(card.getByText(message)).toBeVisible();
           await expect(card.getByRole("link")).toHaveCount(0);
           await expect(card.getByText(SETTINGS_HINT, { exact: true })).toHaveCount(0);
-          await expect(card.getByText(CONTACT_ADMIN_FOOTER, { exact: true })).toBeVisible();
+          // 本文で連絡を案内するので、同じことをフッターに重ねない（D-6264）。
+          await expect(card.getByText(CONTACT_ADMIN_FOOTER, { exact: true })).toHaveCount(0);
           await expect(card.getByRole("button", { name: "再試行" })).toBeVisible();
           await expectNoPageHorizontalOverflow(page);
           await saveScreenshot(page, `agent-${viewport.name}-${theme}-${status}-${adb ?? "none"}-viewer`);

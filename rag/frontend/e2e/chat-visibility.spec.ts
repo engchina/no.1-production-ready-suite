@@ -14,7 +14,7 @@ import { mockLocalAuth, openChatHistory, selectSearchAnswerProfile } from "./_he
 // 3 製品共通の ChatReadOnlyNotice の文（backend の OTHERS_CONTENT_FORBIDDEN_MESSAGE と同じ）。
 const READ_ONLY_TITLE = "他の利用者の会話です（閲覧のみ）";
 const READ_ONLY_NOTICE =
-  "他の利用者の会話・実行には、続きの質問・実行・回答・評価を追加できません。閲覧・停止・削除はできます。調べ直すときは自分の会話で質問してください。";
+  "他の利用者の会話・実行には、続きの質問・実行・回答・評価を追加できません。調べ直すときは自分の会話で質問してください。";
 
 const searchAnswerProfile = {
   id: "bv-1",

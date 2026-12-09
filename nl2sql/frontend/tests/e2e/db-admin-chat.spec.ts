@@ -1248,7 +1248,7 @@ test("DB 管理チャットも読取省略と保存欠落の両理由を表示�
   const turn = page.getByTestId("db-admin-chat-turn").first();
   await turn.getByTestId("db-admin-chat-progress-summary").click();
   const notice = turn.getByTestId("db-admin-chat-progress-partial");
-  await expect(notice.getByText("取得件数の上限に達したため、一部の処理だけを表示しています。保存済みの記録がすべて表示されているとは限りません。", {exact: true})).toBeVisible();
+  await expect(notice.getByText("取得件数の上限に達したため、一部の処理だけを表示しています。", {exact: true})).toBeVisible();
   await expect(notice.getByText("一部の処理だけを記録しています。", {exact: true})).toBeVisible();
   expect(reads.length).toBeGreaterThan(0);
   expect(reads.every(method => method === "GET")).toBe(true);

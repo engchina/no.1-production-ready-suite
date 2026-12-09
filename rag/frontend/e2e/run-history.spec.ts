@@ -2410,7 +2410,7 @@ test("読取省略と保存欠落を空の記録も含めて履歴の経過と�
     droppedSpans: item.droppedSpans,
     readTruncated: item.readTruncated,
   }])));
-  const readerText = "取得件数の上限に達したため、一部の処理だけを表示しています。保存済みの記録がすべて表示されているとは限りません。";
+  const readerText = "取得件数の上限に達したため、一部の処理だけを表示しています。";
   const writerText = "一部の処理だけを記録しています。";
   for (const item of variants) {
     await page.goto(`/history/${item.row.run_id}`);

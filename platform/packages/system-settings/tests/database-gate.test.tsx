@@ -249,7 +249,6 @@ describe("DatabaseGate（表示）", () => {
       expect(html).not.toContain(DATABASE_GATE_MESSAGES["dbGate.openDatabaseSettings"]);
       expect(html).not.toContain(DATABASE_GATE_MESSAGES["dbGate.openSystemTables"]);
       expect(html).not.toContain(DATABASE_GATE_MESSAGES["dbGate.settingsHint"]);
-      expect(html).toContain(DATABASE_GATE_MESSAGES["dbGate.contactAdmin.footer"]);
       expect(html).toMatch(/<button[^>]*type="button"[^>]*>.*再試行/);
     }
     const failed = renderGate("/profiles", clientWith(undefined, true));

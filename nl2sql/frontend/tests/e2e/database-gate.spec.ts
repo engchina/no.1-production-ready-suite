@@ -208,7 +208,7 @@ async function mockProfilePage(page: Page, persistenceMode: "memory" | "oracle" 
 const DATABASE_UNAVAILABLE_MESSAGE =
   "データベースが停止しているか、ネットワーク経由で到達できません。データベース設定で起動状態と接続情報を確認してから、再試行してください。";
 const DATABASE_SETTINGS_HINT =
-  "OCI 認証・アップロード保存先・モデル・データベース・外観と証明書の各設定ページは引き続き利用できます。";
+  "設定のページ（OCI 認証・モデル・データベースなど）は引き続き使えます。";
 
 async function expectDatabaseGate(
   page: Page,

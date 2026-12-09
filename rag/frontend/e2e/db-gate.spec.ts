@@ -30,7 +30,7 @@ function dbStatus(status: DbStatus, check?: string, adbLifecycleState: string | 
 }
 
 const SETTINGS_HINT =
-  "OCI 認証・アップロード保存先・モデル・データベース・外観と証明書の各設定ページは引き続き利用できます。";
+  "設定のページ（OCI 認証・モデル・データベースなど）は引き続き使えます。";
 
 async function routeAuth(page: Page) {
   await mockLocalAuth(page);
@@ -372,7 +372,7 @@ for (const canManage of [true, false]) {
     await expect(notice).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("schema-updating.png") });
     await expect(notice.getByRole("heading", { name: "システムテーブルを更新中です" })).toBeVisible();
-    await expect(notice).toContainText("更新を重ねて実行する必要はありません。");
+    await expect(notice).toContainText("重ねて実行する必要はありません");
     await expect(notice.getByRole("button", { name: "状態を確認", exact: true })).toBeVisible();
     await expect(notice.getByRole("link", { name: "更新状況を確認", exact: true })).toHaveCount(canManage ? 1 : 0);
     await expect(notice).not.toContainText("診断コード:");

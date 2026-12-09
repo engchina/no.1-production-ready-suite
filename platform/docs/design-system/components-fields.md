@@ -39,7 +39,6 @@ API key・パスワード・token など、**保存済みの値を画面に出�
   notSetLabel="未設定"
   showLabel="API key を表示"
   hideLabel="API key を隠す"
-  helper="OpenAI-compatible gateway の Bearer 認証で使います。"
   clearOption={{ label: "保存済み API key を削除する", checked: draft.clear_api_key, onCheckedChange: updateClear }}
 />
 ```

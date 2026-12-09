@@ -836,7 +836,7 @@ test("読取打切りと書込欠落がある場合は、チャットと履歴�
   await page.goto(`/runs?id=${RUN_ID}`);
   await expect(page.getByTestId("run-summary")).toBeVisible();
   await page.getByTestId("run-timeline-section-summary").click();
-  await expect(page.getByTestId("run-timeline-section-partial-read-truncated")).toContainText("保存済みの記録がすべて表示されているとは限りません");
+  await expect(page.getByTestId("run-timeline-section-partial-read-truncated")).toContainText("取得件数の上限に達したため、一部の処理だけを表示しています。");
   await expect(page.getByTestId("run-timeline-section-partial-write-dropped")).toHaveText("一部の処理だけを記録しています。");
   await expect(page.getByTestId("run-timeline-legacy")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
