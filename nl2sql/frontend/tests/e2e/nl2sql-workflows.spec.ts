@@ -4981,7 +4981,7 @@ test("job ポーリングの通信断が続くと追跡を停止しエラー表�
   // 2.5s 間隔 × 連続 3 回失敗(即時 tick 含む)で追跡を断念する。
   const actionError = page.getByTestId("nl2sql-action-feedback-error");
   await pollWithClock(page, async () => (await actionError.count()) ? actionError.textContent() : "", 2_500)
-    .toContain("ジョブの状態確認に連続して失敗したため");
+    .toContain("ジョブの状態を確かめられず");
   await expect(page.getByTestId("nl2sql-job-progress")).toHaveCount(0);
   await expect(runButton).toBeEnabled();
   await expect(resetButton).toBeEnabled();
@@ -12906,7 +12906,7 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
   await expect(page.locator("#comment-management-panel-input").getByText("対象情報が未取得です")).toHaveCount(0);
   commentDetailGate.release();
   await expect(page.getByLabel("構造情報")).toHaveValue(/OBJECT: APP\.INVOICES/);
-  await expect(page.getByRole("region", { name: "通知" })).toContainText("対象情報を取得しました。1 件を確認できます。");
+  await expect(page.getByRole("region", { name: "通知" })).toContainText("対象情報を取得しました（1 件）。");
   const commentInputPanel = page.locator("#comment-management-panel-input");
   await expect(commentInputPanel).toBeVisible();
 
@@ -12939,7 +12939,7 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
   await annotationFetchButton.click();
   await expect(page.getByRole("tab", { name: "入力確認・SQL生成", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("構造情報")).toHaveValue(/OBJECT: APP\.INVOICES/);
-  await expect(page.getByRole("region", { name: "通知" })).toContainText("対象情報を取得しました。1 件を確認できます。");
+  await expect(page.getByRole("region", { name: "通知" })).toContainText("対象情報を取得しました（1 件）。");
   const annotationInputPanel = page.locator("#annotation-management-panel-input");
   await expect(annotationInputPanel).toBeVisible();
   const annotationGenerateGate = createRequestGate();
@@ -14055,7 +14055,7 @@ test("synthetic data table bulk selection and results use the shared skeleton pr
   await expect(syntheticPanel.getByText("対象テーブルが未取得です")).toHaveCount(0);
   tablesGate.release();
   await expect(syntheticPanel.getByTestId("data-synthetic-table").getByRole("option", { name: "APP.INVOICES", exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "通知" })).toContainText("対象テーブル一覧を取得しました。1 件を確認できます。");
+  await expect(page.getByRole("region", { name: "通知" })).toContainText("対象テーブル一覧を取得しました（1 件）。");
   // 一括選択は ListPicker の選択の行（左に「表示中をすべて選択」「選択をすべて解除」。#608）。
   const syntheticBulkActions = syntheticPanel.getByTestId("data-synthetic-table-bulk-actions");
   const syntheticTableList = syntheticPanel.getByTestId("data-synthetic-table-scroll-region");
@@ -20116,7 +20116,7 @@ test("query recovery: 状態取得の timeout が続くと追跡を解除する"
   await nl2sqlQuestionInput(page).fill("応答 timeout 時も入力を保持する");
   const run = page.getByRole("button", { name: "SQL を生成して実行", exact: true });
   await run.click();
-  await expect(page.getByTestId("nl2sql-action-feedback-error")).toContainText("ジョブの状態確認に連続して失敗したため", { timeout: 15_000 });
+  await expect(page.getByTestId("nl2sql-action-feedback-error")).toContainText("ジョブの状態を確かめられず", { timeout: 15_000 });
   await expect(run).toBeEnabled();
   await expect(nl2sqlQuestionInput(page)).toHaveValue("応答 timeout 時も入力を保持する");
   await expect(page.getByTestId("nl2sql-job-progress")).toHaveCount(0);

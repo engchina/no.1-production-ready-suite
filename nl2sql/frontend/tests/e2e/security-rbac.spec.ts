@@ -4140,7 +4140,7 @@ test("DeepSec は構成状態の確認中でも SQL plan を先に表示する",
   await expect(page.getByRole("button", { name: "基盤構成へ" })).toBeVisible();
   const verificationCard = page.getByTestId("security-deepsec-verification-card");
   await expect(verificationCard).toBeVisible();
-  await expect(verificationCard.getByText("検証を実行すると", { exact: false })).toBeVisible();
+  await expect(verificationCard.getByText("検証すると", { exact: false })).toBeVisible();
   const verifyButton = verificationCard.getByRole("button", { name: "Data Grant を検証" });
   await expect(verifyButton).toBeDisabled();
   await expectNoElementHorizontalOverflow(verifyButton);
@@ -4456,7 +4456,7 @@ test("DeepSec は DATA USER password をページから保存し再起動なし�
   await page.goto("/settings/security/deepsec");
 
   await expect(
-    page.getByText("API を再起動せずに次の適用・検証から使用できます。", {
+    page.getByText("保存すると、次の適用・検証から使います。", {
       exact: false,
     })
   ).toBeVisible();
@@ -6103,7 +6103,7 @@ test("DeepSec は版管理 SQL を読み取り専用で順次適用し、検証�
   const dataPermissionsHeader = dataPermissionsPanel.locator("xpath=./div[1]");
   const verificationCard = page.getByTestId("security-deepsec-verification-card");
   await expect(dataPermissionsHeader.getByRole("button", { name: "Data Grant を検証" })).toHaveCount(0);
-  await expect(verificationCard.getByText("検証を実行すると", { exact: false })).toBeVisible();
+  await expect(verificationCard.getByText("検証すると", { exact: false })).toBeVisible();
   const verifyButton = verificationCard.getByRole("button", { name: "Data Grant を検証" });
   await expect(verifyButton).toBeEnabled();
   await expectNoElementHorizontalOverflow(verifyButton);

@@ -949,7 +949,7 @@ test("desktop shows stale attempt diagnostics and cancels a running job", async 
   await page.goto("/evaluation?job=job-001");
 
   await expect(page.getByText("試行 timeout を検知しました")).toBeVisible();
-  await expect(page.getByText("実行中の試行が 300 秒を超過しています。")).toBeVisible();
+  await expect(page.getByText("実行中の試行が 300 秒を超えました。")).toBeVisible();
   await expect(page.getByTestId("quality-evaluation-job-diagnostics")).toContainText("300秒");
   // 並行の試行の数と上限（#2059）。
   await expect(page.getByTestId("quality-evaluation-running-attempts")).toHaveText(
