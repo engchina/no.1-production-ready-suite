@@ -384,7 +384,7 @@ function SettingsPipelineRoute() {
 function SettingsOciRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsOci")} subtitle={t("settings.oci.subtitle")} />
+      <PageHeader wide title={t("nav.settingsOci")} />
       <OciSettingsClient />
     </div>
   );
@@ -420,11 +420,7 @@ function SettingsChatAttachmentsRoute() {
 function SettingsUploadStorageRoute() {
   return (
     <div>
-      <PageHeader
-        wide
-        title={t("nav.settingsUploadStorage")}
-        subtitle={t("settings.uploadStorage.subtitle")}
-      />
+      <PageHeader wide title={t("nav.settingsUploadStorage")} />
       <UploadStorageSettingsClient />
     </div>
   );
@@ -569,7 +565,7 @@ function SettingsEntityIndexRoute() {
 function SettingsDatabaseRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsDatabase")} subtitle={t("settings.database.subtitle")} />
+      <PageHeader wide title={t("nav.settingsDatabase")} />
       <DatabaseSettingsClient />
     </div>
   );
@@ -579,11 +575,7 @@ function SettingsDatabaseRoute() {
 function SettingsSystemTablesRoute() {
   return (
     <div>
-      <PageHeader
-        wide
-        title={t("nav.settingsSystemTables")}
-        subtitle={t("settings.systemTables.subtitle")}
-      />
+      <PageHeader wide title={t("nav.settingsSystemTables")} />
       <PageBody wide>
         {/* カードの描画例外はカードだけに閉じ込め、見出しとナビを残す（#67）。 */}
         <RenderErrorBoundary serviceName="production-ready-rag" label={t("settings.database.systemTables.title")}>

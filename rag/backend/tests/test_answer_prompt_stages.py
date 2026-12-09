@@ -166,7 +166,6 @@ def test_every_stage_phase_and_part_has_screen_copy() -> None:
     keys = set(re.findall(r'^\s*"(settings\.answerPrompts\.[^"]+)":', frontend_i18n_text(), re.M))
     expected = {f"settings.answerPrompts.phase.{phase}" for phase in PROMPT_PHASES}
     for stage in PROMPT_STAGES:
-        expected.add(f"settings.answerPrompts.phase.{stage.phase}.description")
         expected.add(f"settings.answerPrompts.stage.{stage.id}")
         expected.add(f"settings.answerPrompts.stage.{stage.id}.condition")
         expected.update(f"settings.answerPrompts.part.{part_id}" for part_id, _ in stage.parts)

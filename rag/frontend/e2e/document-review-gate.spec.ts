@@ -385,7 +385,7 @@ test("承認すると chunk job を投入し成功 toast を出す", async ({ pa
   await page.getByRole("button", { name: "承認して Chunk 作成" }).click();
 
   await expect(
-    page.getByText("Chunk 作成を開始しました。完了まで状態を更新します。")
+    page.getByText("Chunk 作成を開始しました。")
   ).toBeVisible();
   expect(calls.approve).toBe(1);
 });
@@ -449,7 +449,7 @@ test("構造化要素の修正を保持し、保存後だけ承認できる", { 
   await expect(page.getByRole("button", { name: "承認して Chunk 作成" })).toBeEnabled();
   await page.getByRole("button", { name: "承認して Chunk 作成" }).click();
   await expect(
-    page.getByText("Chunk 作成を開始しました。完了まで状態を更新します。")
+    page.getByText("Chunk 作成を開始しました。")
   ).toBeVisible();
 
   expect(calls.approve).toBe(1);

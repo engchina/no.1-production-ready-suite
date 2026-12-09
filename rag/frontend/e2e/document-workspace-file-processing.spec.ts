@@ -617,7 +617,7 @@ test("抽出エクスポートに抽出結果と Chunk の書き出しをまと�
 
   await expect(exportPanel.getByTestId("document-extraction-export-json")).toContainText("抽出した本文・構造化要素・表・図");
   await expect(exportPanel.getByTestId("document-extraction-export-chunks")).toContainText("検索・引用に使う索引済み Chunk");
-  await expect(exportPanel).toContainText("左の表示範囲にかかわらず全体を出力");
+  await expect(exportPanel).toContainText("左の表示範囲にかかわらず、選択中のレシピの全体を出力");
   const copyChunks = exportPanel.getByRole("button", { name: "Chunk / Citation（JSON） をコピー" });
   await copyChunks.click();
   await expect(copyChunks).toHaveAttribute("data-copy-state", "copied");
@@ -746,7 +746,7 @@ test("PREPROCESSED で処理後ファイルが未保存なら危険バナーと�
   // 変換成功なのに保存パス欠落 → 危険バナーで明示。
   await expect(
     page.getByText(
-      "ファイル準備で変換した処理後ファイルを保存できませんでした。このままでは解析(抽出)へ進めません。ストレージ設定を確認し、ファイル準備を再実行してください。"
+      "処理後ファイルを保存できなかったため、解析(抽出)へ進めません。ストレージ設定を確認し、ファイル準備を再実行してください。"
     )
   ).toBeVisible();
   // 409 になる承認は出さず、復旧導線(再処理)を出す。
@@ -1439,9 +1439,9 @@ test(
     // 再試行の受付: 開始の文が同じ場所（押したボタンがあった位置の直下）に 1 つだけ出て、失敗の案内は消える。
     await retry.click();
     await page.getByRole("alertdialog").getByRole("button", { name: "再実行する" }).click();
-    const started = block.getByText("抽出を開始しました。完了まで状態を更新します。");
+    const started = block.getByText("抽出を開始しました。");
     await expect(started).toBeVisible();
-    await expect(page.getByText("抽出を開始しました。完了まで状態を更新します。")).toHaveCount(1);
+    await expect(page.getByText("抽出を開始しました。")).toHaveCount(1);
     await expect(page.getByText("抽出を開始できませんでした。", { exact: false })).toHaveCount(0);
     await expect(page.getByText("抽出で失敗しました")).toHaveCount(0, { timeout: 9_000 });
     // 案内が消えた後も、結果はカードの同じ場所（処理レシピの直下）に出る。
@@ -1512,9 +1512,6 @@ test("文書 workspace はこの文書の取込 job と時間線を表示する"
   const elapsed = panel.getByTestId("ingestion-job-elapsed-extract");
   const firstElapsed = await elapsed.textContent();
   await expect.poll(() => elapsed.textContent(), { timeout: 4_000 }).not.toBe(firstElapsed);
-  await expect(
-    panel.getByText("この job が完了するまで文書状態・segment・抽出結果を自動更新します。")
-  ).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 
@@ -1555,7 +1552,7 @@ test("失敗した取込 job は取込中 banner を残さず原因を表示す�
   await page.goto("/documents/doc-1");
 
   await expect(
-    page.getByText("抽出を実行しています。完了まで状態を更新します。")
+    page.getByText("抽出を実行しています。")
   ).toHaveCount(0);
   const panel = page
     .getByRole("heading", { name: "工程ごとの実行状況" })
@@ -2014,13 +2011,13 @@ test("ファイル準備の開始 message を操作欄に表示し、本文 expo
 
   await page.getByRole("button", { name: "ファイル準備を実行" }).click();
   const actionStatus = page.getByText(
-    "ファイル準備を開始しました。完了まで状態を更新します。"
+    "ファイル準備を開始しました。"
   );
   await expect(actionStatus).toBeVisible();
   await expect(page.getByText(/取込ジョブをキューに投入/)).toHaveCount(0);
   // 開始の文は押したボタンと同じ場所（状態の案内と工程の操作の枠）に 1 つだけ出す（#2034）。
   await expect(page.getByTestId("document-status-actions").getByText(
-    "ファイル準備を開始しました。完了まで状態を更新します。"
+    "ファイル準備を開始しました。"
   )).toBeVisible();
   await expect(actionStatus).toHaveCount(1);
 
@@ -2042,7 +2039,7 @@ test("バックグラウンド失敗後は開始 message を消し、失敗原�
   await page.goto("/documents/doc-1");
   await page.getByRole("button", { name: "ファイル準備を実行" }).click();
   const startedMessage = page.getByText(
-    "ファイル準備を開始しました。完了まで状態を更新します。"
+    "ファイル準備を開始しました。"
   );
   await expect(startedMessage).toBeVisible();
 
@@ -2076,7 +2073,7 @@ test("Docling で解析できない形式は、取込を始めずに理由と対
 
   await expect(page.getByText(detail, { exact: false }).first()).toBeVisible();
   await expect(
-    page.getByText("ファイル準備を開始しました。完了まで状態を更新します。")
+    page.getByText("ファイル準備を開始しました。")
   ).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
@@ -2289,7 +2286,7 @@ test("再処理の job が順番待ちの間は前回の失敗を出さず、ま
   // 順番待ちの間: 見出しは「Embedding / 索引の順番待ち」、前回の失敗は出さず、開始の結果を出す。
   await expect(page.getByText("Embedding / 索引の順番待ち").first()).toBeVisible();
   await expect(
-    page.getByText("Embedding / 索引を開始しました。完了まで状態を更新します。")
+    page.getByText("Embedding / 索引を開始しました。")
   ).toBeVisible();
   await expect(failureAlert).toHaveCount(0);
   await expect(page.getByText(previousCause)).toHaveCount(0);
@@ -3810,7 +3807,7 @@ for (const initialActive of [null, "old-active"] as const) {
     await expect(list).toContainText("先頭の合成本文。");
     await expect(page.getByRole("combobox", {name: "分割方式", exact: true})).toContainText("固定長");
     await expect(page.getByRole("spinbutton", {name: "chunk サイズ(文字)", exact: true})).toHaveValue("500");
-    await expect(page.getByRole("status").filter({hasText: "この版はまだ検索に使われていません"})).toContainText("検索に使う前の分割結果を確認しています。");
+    await expect(page.getByRole("status").filter({hasText: "この版はまだ検索に使われていません"})).toContainText("検索には索引作成に成功した版を使います。");
     await list.getByRole("button").first().click();
     await expect.poll(() => reads.some(read => read.phase === 0 && read.focus === "pending-0:0")).toBe(true);
     expect(reads.some(read => read.source === "source-revision")).toBe(true);

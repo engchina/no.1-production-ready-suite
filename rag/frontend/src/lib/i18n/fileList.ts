@@ -3,7 +3,7 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const fileListJa = {
-  "fileList.subtitle": "取込、chunking、embedding、Oracle の索引の状態を確認します。",
+  "fileList.subtitle": "文書ごとの取込と索引の状態を確かめます。",
   "fileList.refresh": "最新情報を取得",
   "fileList.searchPlaceholder": "ファイル名で検索",
   "fileList.filterAll": "すべて",
@@ -11,7 +11,7 @@ export const fileListJa = {
   "fileList.col.fileName": "ファイル名",
   "fileList.col.knowledgeBases": "ナレッジベース",
   "fileList.delete.confirmedAfterTransport": "文書が削除されたことを再取得で確認しました。原本・成果物の後始末の詳細は、この応答では確認できません。",
-  "fileList.delete.unconfirmed": "削除の最終結果を確認できませんでした。サーバーでは処理が続いている可能性があります。「最新情報を取得」で状態を確かめてください。",
+  "fileList.delete.unconfirmed": "削除の結果を確認できませんでした。「最新情報を取得」で状態を確かめてください。",
   "fileList.bulkDelete.toast.unconfirmed": "削除済み {deleted} 件・失敗 {failed} 件・結果未確認 {count} 件。未確認の文書は選択を残しました。",
   "fileList.col.category": "文書種別",
   "fileList.col.status": "状態",
@@ -45,7 +45,7 @@ export const fileListJa = {
   "fileList.bulkDeleteRunning": "削除中… ({done}/{total})",
   "fileList.bulkDelete.confirm.title": "選択した {count} 件を削除しますか？",
   "fileList.bulkDelete.confirm.description":
-    "原本ファイル、抽出結果、チャンク、索引、投入ジョブと segment を削除します。この操作は元に戻せません。",
+    "原本ファイル・抽出結果・チャンク・索引・処理の記録を削除します。この操作は元に戻せません。",
   "fileList.bulkDelete.confirm.confirm": "一括削除",
   // 正本の削除で重複文書の KB から検索対象が消えることを、削除の前に示す（#303）。
   "fileList.delete.impact.duplicates":

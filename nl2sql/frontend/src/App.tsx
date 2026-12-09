@@ -530,7 +530,7 @@ function decodeHashId(hash: string) {
 function SettingsOciRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsOci")} subtitle={t("settings.oci.subtitle")} />
+      <PageHeader wide title={t("nav.settingsOci")} />
       <OciSettingsClient />
     </>
   );
@@ -575,10 +575,7 @@ function SettingsAnswerNoticeRoute() {
 function SettingsUploadStorageRoute() {
   return (
     <>
-      <PageHeader wide
-        title={t("nav.settingsUploadStorage")}
-        subtitle={t("settings.uploadStorage.subtitle")}
-      />
+      <PageHeader wide title={t("nav.settingsUploadStorage")} />
       <UploadStorageSettingsClient />
     </>
   );
@@ -587,7 +584,7 @@ function SettingsUploadStorageRoute() {
 function SettingsDatabaseRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsDatabase")} subtitle={t("settings.database.subtitle")} />
+      <PageHeader wide title={t("nav.settingsDatabase")} />
       <DatabaseSettingsClient />
     </>
   );
@@ -611,10 +608,7 @@ function SettingsSelectAiCredentialRoute() {
 function SettingsSystemTablesRoute() {
   return (
     <>
-      <PageHeader wide
-        title={t("nav.settingsSystemTables")}
-        subtitle={t("settings.systemTables.subtitle")}
-      />
+      <PageHeader wide title={t("nav.settingsSystemTables")} />
       <PageBody wide>
         <SystemTablesCard />
       </PageBody>

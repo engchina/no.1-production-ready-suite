@@ -421,7 +421,6 @@ function ProfileList({
         headingId="profile-list-heading"
         icon={UserCog}
         title={t("profiles.list.title")}
-        description={t("profiles.list.hint")}
       />
       {/* 一覧のツールバー: 左に検索欄、右に件数（ListCount 1 か所。#600 / #1891）。絞り込み中は「N 件（全 M 件）」。 */}
       <ListToolbar
@@ -979,7 +978,6 @@ function ProfileEditor({
               ? t("profiles.editor.editNamed", { name: selectedProfile.name })
               : t("profiles.editor.new")
           }
-          description={t("profiles.editor.hint")}
           action={
             selectedProfile ? (
               <ObjectActionBar

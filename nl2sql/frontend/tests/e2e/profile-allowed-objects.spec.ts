@@ -1784,7 +1784,7 @@ test("既定の生成方式はこの環境で使える方式だけから選ん�
   const engine = page.getByRole("combobox", { name: "既定の生成方式" });
   // 既定の生成方式を持たない業務プロファイルは Select AI。
   await expectSelectFieldValue(engine, "select_ai");
-  await expect(page.getByText("方式を指定しない問い合わせ（Agent からの問い合わせ）もこの方式で SQL を生成します。", { exact: false })).toBeVisible();
+  await expect(page.getByText("方式を指定しない Agent からの問い合わせにも使います。", { exact: false })).toBeVisible();
   // 入力欄の高さは名称・カテゴリと同じ段（md）。
   const [engineBox, categoryBox] = await Promise.all([
     engine.boundingBox(),
@@ -2039,7 +2039,7 @@ test("Credential 不足からデータベース設定で作成し、履歴 job �
   await page.getByRole("button", { name: "保存", exact: true }).click();
 
   const failedStatus = page.getByTestId("profile-save-progress");
-  await expect(failedStatus).toContainText("現在の Oracle schema に NL2SQL_OCI_CRED がありません");
+  await expect(failedStatus).toContainText("Select AI Credential（NL2SQL_OCI_CRED）がありません");
   await expect(failedStatus).not.toContainText("ORA-06512");
   const settingsLink = failedStatus.getByRole("link", { name: "Select AI Credential を開く" });
   await settingsLink.click();
@@ -2522,12 +2522,9 @@ test("Select AI 設定は requested order で並び狭い幅でも重ならな�
   // AI profile に seed 属性を入れないので、seed の欄は無い（#3529）。
   await expect(page.locator("#profile-select-ai-seed")).toHaveCount(0);
   // 推論の量（共通のモデル設定）は Select AI・Select AI Agent に効かないことを常設で示す。
+  // Region・LLM Model は Select AI 用（#1684）。
   await expect(page.getByTestId("profile-select-ai-reasoning-note")).toHaveText(
-    /Select AI・Select AI Agent には、システム設定 › モデル の推論の量は効きません/
-  );
-  // Region・LLM Model は Select AI 用で、Enterprise AI Direct は既定のテキストモデルを使う（#1684）。
-  await expect(page.getByTestId("profile-select-ai-reasoning-note")).toContainText(
-    "Region・LLM Model は Select AI・Select AI Agent（Oracle の AI profile）にだけ使います。Enterprise AI Direct は、システム設定 › モデル の既定のテキストモデルを使います。"
+    "Region・LLM Model は Select AI・Select AI Agent にだけ使い、システム設定 › モデル の推論の量はこの 2 つに効きません。Enterprise AI Direct は既定のテキストモデルを使います。"
   );
 
   await page.setViewportSize({ width: 375, height: 900 });
@@ -3520,7 +3517,7 @@ test("保存の 409（ほかの更新）は文に合わせて「最新の内容�
   await page.getByRole("button", { name: "保存", exact: true }).click();
 
   const saveError = page.getByTestId("profile-save-error");
-  await expect(saveError.getByRole("alert")).toContainText("ほかの操作でこの業務プロファイルが更新された");
+  await expect(saveError.getByRole("alert")).toContainText("ほかの操作で更新されたため、保存できませんでした。");
   const reload = saveError.getByRole("button", { name: "最新の内容を読み込む" });
   await expect(reload).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("profile-save-conflict.png") });
@@ -3776,8 +3773,8 @@ test("Select AI Credential が無いと保存の前に事前条件を示して�
   const precondition = page.getByTestId("profile-save-credential-precondition");
   await expect(precondition).toBeVisible();
   await expect(precondition).toContainText("Select AI Credential が作成されていません");
-  await expect(precondition).toContainText("Select AI Credential（NL2SQL_OCI_CRED）が必要です");
-  await expect(precondition).toContainText("運用設定の「Select AI Credential」で作成してから、再試行してください。");
+  await expect(precondition).toContainText("Select AI Credential（NL2SQL_OCI_CRED）が必要で");
+  await expect(precondition).toContainText("運用設定の「Select AI Credential」で作成してから再試行してください。");
   const settingsLink = precondition.getByRole("link", { name: "Select AI Credential を開く" });
   await expect(settingsLink).toHaveAttribute("href", /\/settings\/select-ai-credential$/u);
 
@@ -3892,7 +3889,7 @@ test("Credential の画面の権限が無い利用者には、リンクの代わ
   await page.goto("/profiles?profile=default");
 
   const precondition = page.getByTestId("profile-save-credential-precondition");
-  await expect(precondition).toContainText("システム管理者に連絡して、Select AI Credential の作成を依頼してください。");
+  await expect(precondition).toContainText("システム管理者に作成を依頼してください。");
   await expect(precondition.getByRole("link")).toHaveCount(0);
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   await expect(page.getByRole("button", { name: "保存", exact: true })).toBeDisabled();

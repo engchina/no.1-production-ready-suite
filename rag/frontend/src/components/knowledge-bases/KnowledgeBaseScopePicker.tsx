@@ -66,7 +66,8 @@ export function KnowledgeBaseScopePicker({
   onChange: (ids: string[]) => void;
   disabled?: boolean;
   label?: string;
-  helper?: string;
+  /** 欄の補足。省略すると既定の文、`null` なら出さない。 */
+  helper?: string | null;
   emptySelectionText?: string;
   className?: string;
   /** 画面が既に持つ選択済みの参照（範囲外の KB の名前もチップに出すため）。 */
@@ -118,7 +119,7 @@ export function KnowledgeBaseScopePicker({
           <KnowledgeBaseMultiSelect
             id={inputId}
             label={label}
-            helper={helper}
+            helper={helper ?? undefined}
             required={required}
             invalid={Boolean(errorId)}
             describedBy={errorId}

@@ -20,7 +20,7 @@ for (const theme of ["light", "dark"]) {
     const clear = field.getByRole("button", { name: "SQL 入力・結果をリセット" });
     await expect(input).toBeVisible();
     await expect(input).toHaveAttribute("aria-required", "true");
-    await expect(input).toHaveAccessibleDescription(/非 SELECT/);
+    await expect(input).toHaveAccessibleDescription(/SELECT 以外と複数の文は ADMIN_EXECUTE/);
     await expect(field.getByText("入力条件: ADMIN_EXECUTE")).toBeVisible();
     await expect(field.getByText("未入力", { exact: true })).toBeVisible();
     await expect(run).toBeDisabled();

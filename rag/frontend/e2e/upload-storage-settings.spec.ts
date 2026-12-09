@@ -300,7 +300,7 @@ test("アップロード画面で原本の処理情報を確認できる", async
   await expect(page.getByText("処理の詳細(診断)")).toHaveCount(0);
   await expect(
     page.getByText(
-      "取込（ファイル準備・文書解析・文書分割・索引）は、文書インデックスか各文書の詳細から始めます。",
+      "取込は、文書インデックスか文書の詳細から始めます。",
     ),
   ).toBeVisible();
   await expect(

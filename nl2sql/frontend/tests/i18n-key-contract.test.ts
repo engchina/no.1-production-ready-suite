@@ -135,7 +135,6 @@ test("利用者の自然言語の入力とその実行を「検索」と呼ば�
 
   const questionKeys = [
     "nl2sql.workbench.title",
-    "nl2sql.workbench.description",
     "nl2sql.question.label",
     "nl2sql.action.run",
     "nl2sql.results.title",

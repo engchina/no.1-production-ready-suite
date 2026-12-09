@@ -294,7 +294,6 @@ function HistoryList({
       <PageHeader
         wide
         title={t("nav.history")}
-        subtitle={t("history.subtitle")}
         actions={[
           {
             id: "refresh",

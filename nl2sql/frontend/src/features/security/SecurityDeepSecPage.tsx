@@ -1661,7 +1661,6 @@ export function SecurityDeepSecPage() {
     <>
       <PageHeader wide
         title={t("nav.securityDeepSec")}
-        subtitle={t("security.deepsec.subtitle")}
         status={
           statusLoadError ? (
             <PageHeaderStatusBadge variant="danger" label={t("security.deepsec.statusLoadFailed")} />
@@ -1749,7 +1748,6 @@ export function SecurityDeepSecPage() {
           >
             <ManagementPanelHeader
               title={t("security.deepsec.config.title")}
-              description={t("security.deepsec.tabs.dataUserHint")}
               icon={KeyRound}
             />
             <form
@@ -1842,7 +1840,6 @@ export function SecurityDeepSecPage() {
           >
             <ManagementPanelHeader
               title={t("security.deepsec.tabs.foundation")}
-              description={t("security.deepsec.tabs.foundationHint")}
               icon={Settings2}
             />
             {plan && !plan.has_data_user_password ? (
@@ -2028,7 +2025,6 @@ export function SecurityDeepSecPage() {
           >
             <ManagementPanelHeader
               title={t("security.deepsec.tabs.dataPermissions")}
-              description={t("security.deepsec.tabs.dataPermissionsHint")}
               icon={ShieldCheck}
             />
             {plan && !foundationReady ? (
@@ -2745,9 +2741,6 @@ export function SecurityDeepSecPage() {
                 <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <CardTitle>{t("security.deepsec.result")}</CardTitle>
-                    <p className="mt-1 text-sm leading-6 text-fg-muted">
-                      {t("security.deepsec.resultEmpty")}
-                    </p>
                   </div>
                   <div className="flex shrink-0 flex-col gap-2 sm:items-end">
                     {verification ? (

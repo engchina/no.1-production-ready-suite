@@ -28,7 +28,6 @@ export const flowJa = {
   "flow.jobs.elapsedSeconds": "{seconds} 秒",
   "flow.jobs.elapsedMinutes": "{minutes} 分",
   "flow.jobs.elapsedMinutesSeconds": "{minutes} 分 {seconds} 秒",
-  "flow.jobs.activeHint": "この job が完了するまで文書状態・segment・抽出結果を自動更新します。",
   "flow.jobs.skipReason.superseded":
     "処理の間に新しい版が有効になったため、この結果は適用しませんでした。検索には新しい版を使います。",
   "flow.jobs.errorReason": "原因",
@@ -204,17 +203,16 @@ export const flowJa = {
   "flow.extraction.copied": "本文をコピーしました",
   "flow.extraction.copyFailed": "本文をコピーできませんでした。もう一度お試しください。",
   "flow.extractionExport.title": "抽出エクスポート",
-  "flow.extractionExport.description":
-    "選択中の処理レシピの抽出結果や Chunk を、ファイルに保存するかクリップボードにコピーします。左の表示範囲にかかわらず全体を出力します。",
+  "flow.extractionExport.description": "左の表示範囲にかかわらず、選択中のレシピの全体を出力します。",
   "flow.extractionExport.loading": "抽出結果を読み込んでいます",
   "flow.extractionExport.markdown": "抽出結果（Markdown）",
   "flow.extractionExport.markdownDescription": "見出し・本文・表を Markdown にした本文です。ページの区切りと図の情報を含みます。",
   "flow.extractionExport.html": "抽出結果（HTML）",
   "flow.extractionExport.htmlDescription": "要素・表・図を、ページと位置（bbox）の情報付きの HTML にしたものです。",
   "flow.extractionExport.json": "抽出結果（JSON）",
-  "flow.extractionExport.jsonDescription": "抽出した本文・構造化要素・表・図と、解析時の位置・属性を含む JSON です。抽出結果の確認やシステム連携に使います。",
+  "flow.extractionExport.jsonDescription": "抽出した本文・構造化要素・表・図と、解析時の位置・属性を含む JSON です。",
   "flow.extractionExport.chunks": "Chunk / Citation（JSON）",
-  "flow.extractionExport.chunksDescription": "検索・引用に使う索引済み Chunk の本文・位置・属性を含む JSON です。検索用の分割結果の確認やシステム連携に使います。",
+  "flow.extractionExport.chunksDescription": "検索・引用に使う索引済み Chunk の本文・位置・属性を含む JSON です。",
   "flow.extractionExport.fileExtension": "ファイル: {extension}",
   "flow.extractionExport.actions": "{format} の操作",
   "flow.extractionExport.copy": "コピー",
@@ -241,7 +239,7 @@ export const flowJa = {
   "flow.inspector.details": "処理の詳細(診断)",
   "flow.chunks.title": "Chunk / Citation",
   "flow.chunks.loading": "Chunk を読み込んでいます",
-  "flow.chunks.pendingVersion": "検索に使う前の分割結果を確認しています。この版はまだ検索に使われていません。検索には索引作成に成功した配信中の版を使います。",
+  "flow.chunks.pendingVersion": "この版はまだ検索に使われていません。検索には索引作成に成功した版を使います。",
   "flow.chunks.empty": "chunk はまだ作成されていません。",
   "flow.chunks.scopeEmpty": "現在の原本表示範囲に対応する Chunk はありません。",
   "flow.chunks.unlocatedRange": "位置未確認の Chunk: {start}–{end} / {total}",
@@ -249,8 +247,7 @@ export const flowJa = {
   "flow.chunks.unlocatedDescription": "原本上の位置を確認できません。現在表示している原本の範囲に対応するとは限りません。",
   "flow.chunks.listLabel": "chunk の一覧（{count} 件）。一覧の中で縦にスクロールできます。",
   "flow.chunks.smallToBigFallbackTitle": "親子階層で分割されていない Chunk です",
-  "flow.chunks.smallToBigFallback":
-    "この Chunk は、親子階層（small-to-big）を選んだときに構造認識で作られています（以前の版の分割）。Chunk を作り直すと、解析の結果の構造から親子階層で分割します。",
+  "flow.chunks.smallToBigFallback": "Chunk を作り直すと、解析の結果の構造から親子階層で分割します。",
   "flow.chunks.loadError": "chunk を取得できません",
   "flow.chunks.loadErrorHint": "索引状態を確認して再読み込みしてください。",
   "flow.chunks.noElements": "element 未紐付け",
@@ -280,21 +277,20 @@ export const flowJa = {
   "flow.error.atStep": "{step}で失敗しました",
   "flow.error.fallback":
     "文書処理に失敗しました。時間をおいて再実行し、解消しない場合は「処理の詳細(診断)」を確認してください。",
-  "flow.phase.started.preprocess": "ファイル準備を開始しました。完了まで状態を更新します。",
-  "flow.phase.started.extract": "抽出を開始しました。完了まで状態を更新します。",
-  "flow.phase.started.chunk": "Chunk 作成を開始しました。完了まで状態を更新します。",
-  "flow.phase.started.index": "Embedding / 索引を開始しました。完了まで状態を更新します。",
-  "flow.phase.running.preprocess": "ファイル準備を実行しています。完了まで状態を更新します。",
-  "flow.phase.running.extract": "抽出を実行しています。完了まで状態を更新します。",
-  "flow.phase.running.chunk": "Chunk 作成を実行しています。完了まで状態を更新します。",
-  "flow.phase.running.index": "Embedding / 索引を実行しています。完了まで状態を更新します。",
+  "flow.phase.started.preprocess": "ファイル準備を開始しました。",
+  "flow.phase.started.extract": "抽出を開始しました。",
+  "flow.phase.started.chunk": "Chunk 作成を開始しました。",
+  "flow.phase.started.index": "Embedding / 索引を開始しました。",
+  "flow.phase.running.preprocess": "ファイル準備を実行しています。",
+  "flow.phase.running.extract": "抽出を実行しています。",
+  "flow.phase.running.chunk": "Chunk 作成を実行しています。",
+  "flow.phase.running.index": "Embedding / 索引を実行しています。",
   "flow.phase.skipped": "{phase}はスキップされました。",
   "flow.phase.startFailed": "{phase}を開始できませんでした。",
   "flow.indexed": "索引が完了し、RAG 検索の対象になりました。",
   "flow.preprocessed.description":
     "ファイル準備が完了しました。処理後ファイルを確認し、問題なければ解析(抽出)へ進めてください。",
-  "flow.preprocessed.persistFailed":
-    "ファイル準備で変換した処理後ファイルを保存できませんでした。このままでは解析(抽出)へ進めません。ストレージ設定を確認し、ファイル準備を再実行してください。",
+  "flow.preprocessed.persistFailed": "処理後ファイルを保存できなかったため、解析(抽出)へ進めません。ストレージ設定を確認し、ファイル準備を再実行してください。",
   "flow.preprocessed.preparedMissing":
     "処理後ファイルが見つかりません。このままでは解析(抽出)へ進めません。ファイル準備を再実行してください。",
   "flow.review.description":
@@ -340,8 +336,7 @@ export const flowJa = {
     "保存済みの Chunk から Embedding / 索引を再実行します。",
   "flow.review.edit.structuredOpen": "構造化要素を修正",
   "flow.review.edit.close": "編集を閉じる",
-  "flow.review.edit.structuredHint":
-    "要素・表セルのテキストのみ修正できます(bbox・表構造・ページ情報は保持されます)。変更後に「変更を保存」で反映してください。",
+  "flow.review.edit.structuredHint": "要素・表セルのテキストだけを修正できます。",
   "flow.review.edit.pending":
     "未保存の変更があります。変更を保存してから承認してください。",
   "flow.review.edit.save": "変更を保存",
@@ -349,10 +344,7 @@ export const flowJa = {
   "flow.review.revisions.open": "修正の履歴",
   "flow.review.revisions.openWithCount": "修正の履歴（{count}）",
   "flow.review.revisions.title": "抽出の修正の履歴",
-  "flow.review.revisions.hint":
-    "保存のたびに新しい版を作り、過去の版は書き換えません。旧版に戻すと、その内容で新しい版を作ります。",
-  "flow.review.revisions.retention":
-    "直近 {count} 版を残します（今の版・基にした解析の版・検索に使用中の版は古くても残ります）。",
+  "flow.review.revisions.retention": "直近 {count} 版を残します。",
   "flow.review.revisions.restoreOnlyInReview":
     "旧版に戻せるのは確認待ちのレシピだけです。",
   "flow.review.revisions.loading": "修正の履歴を読み込んでいます",
@@ -374,8 +366,7 @@ export const flowJa = {
   "flow.review.revisions.baseChanged": "今とは別の解析の結果を基にしています",
   "flow.review.revisions.settingsChanged": "原本か解析の設定が今と違うため、戻せません",
   "flow.review.revisions.reparsedTitle": "解析をやり直したため、修正の前提が変わりました",
-  "flow.review.revisions.reparsedDescription":
-    "今の抽出結果に過去の修正は入っていません。過去の版は履歴に残っています。自動では取り込みません。",
+  "flow.review.revisions.reparsedDescription": "今の抽出結果に過去の修正は入っていません。過去の版は履歴に残っています。",
   "flow.review.revisions.unsavedBlocked":
     "保存していない修正があります。旧版に戻すには、先に保存するか破棄してください。",
   "flow.review.revisions.viewDiff": "差分を見る",
@@ -407,8 +398,7 @@ export const flowJa = {
     "変更を保存できませんでした。入力内容を確認して再試行してください。",
   "flow.review.edit.discard": "変更を破棄",
   "flow.review.edit.discardTitle": "未保存の変更を破棄しますか?",
-  "flow.review.edit.discardDescription":
-    "保存していない変更は元に戻せません。Oracle に保存済みの内容へ戻します。",
+  "flow.review.edit.discardDescription": "保存済みの内容へ戻します。保存していない変更は元に戻せません。",
   "flow.review.edit.discardConfirm": "変更を破棄",
   "flow.review.edit.leaveTitle": "未保存の変更を破棄しますか?",
   "flow.review.edit.leaveDescription":

@@ -900,7 +900,7 @@ async function expectNoPageOverflow(page: Page) {
     await expect(clarificationDescription).toBeHidden();
     await page.getByRole("button", { name: "回答前の確認の説明", exact: true }).click();
     await expect(clarificationDescription).toHaveText(
-      "質問と、データベースの Schema・業務プロファイル・用語集・オントロジーを合わせて、SQL を作るのに足りない情報・明確でない情報を 1 つずつ確認します。表のデータは読みません。"
+      "SQL を作るのに足りない情報・明確でない情報を 1 つずつ確認します。表のデータは読みません。"
     );
     await page.locator("#nl2sql-question-input").click();
 
@@ -958,7 +958,7 @@ async function expectNoPageOverflow(page: Page) {
     await expect(skeleton).toContainText("FROM APP.ORDERS");
     await expect(skeleton).toContainText("JOIN APP.CUSTOMERS ON ORDERS.CUSTOMER_ID = CUSTOMERS.CUSTOMER_ID");
     await expect(skeleton).toContainText("WHERE ORDERS.ORDER_DATE >= DATE '2026-04-01'");
-    await expect(summary).toContainText("実行はせず、生成する SQL そのものでもありません");
+    await expect(summary).toContainText("生成する SQL そのものではありません（実行しません）");
     await expect(panel.getByTestId("nl2sql-clarification-question")).toHaveCount(0);
     // 確認のカード（チャットと同じ部品・同じ文言。#1761）: 直す内容の欄と、確定・スキップの操作。
     // 選び直す対象が無い（選択肢の無い）カードなので「その他」と言わない（#3366）。

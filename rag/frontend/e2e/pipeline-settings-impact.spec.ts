@@ -12,17 +12,17 @@ test.beforeEach(async ({ page }) => {
 const PAGES = [
   {
     path: "/settings/preprocess",
-    text: "取込済みの文書は、文書の詳細で再処理するまで今の結果のまま検索されます。",
+    text: "保存した方式は、文書のレシピで上書きしていない文書の、次の取込と再処理から使います",
     mock: mockPreprocess,
   },
   {
     path: "/settings/parser-adapters",
-    text: "取込済みの文書は、文書の詳細で再処理するまで今の解析結果のまま検索されます。",
+    text: "保存したエンジンは、文書のレシピで上書きしていない文書の、次の取込と再処理から使います",
     mock: mockParserAdapters,
   },
   {
     path: "/settings/chunking",
-    text: "取込済みの文書の chunk は、文書の詳細で再処理するまで変わりません。",
+    text: "保存した方式とパラメータは、文書のレシピで上書きしていない文書の、次の取込と再処理から使います",
     mock: mockChunking,
   },
 ];
@@ -39,7 +39,8 @@ for (const viewport of [
       await target.mock(page);
       await page.goto(target.path);
       await expect(page.getByText(target.text, { exact: false })).toBeVisible();
-      await expect(page.getByText("文書のレシピで上書きしていない文書に、次の取込と再処理から使います。", { exact: false }).first()).toBeVisible();
+      // 取込済みの文書は再処理するまで変わらないことを、同じ文で案内する（#1001）。
+      await expect(page.getByText(target.text, { exact: false })).toContainText("取込済みの文書は再処理するまで変わりません");
       await expectNoPageOverflow(page);
     });
   }
