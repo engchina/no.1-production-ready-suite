@@ -3461,7 +3461,7 @@ test("業務プロファイル管理権限のロールは全業務プロファ�
 
   await expect(
     page.getByText(
-      "業務プロファイル管理権限により、すべての業務プロファイルを利用できます。個別選択は不要です。",
+      "業務プロファイル管理権限があるため、すべての業務プロファイルを利用できます。",
       { exact: true }
     )
   ).toBeVisible();
@@ -4066,7 +4066,6 @@ test("DeepSec は3つの管理タブで認証・基盤構成・データ権限�
   await expect(foundationTab).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "実行計画", exact: true })).toBeVisible();
   await expect(page.getByText("実行計画 V001.1–V001.2", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("共有 DATA USER とアプリケーションコンテキストを、定義済みの順序で準備します。", { exact: true })).toBeVisible();
   const step1 = page.getByTestId("security-deepsec-step-1");
   const step2 = page.getByTestId("security-deepsec-step-2");
   await expect(step1.getByText("V001.1", { exact: true })).toBeVisible();
@@ -4086,7 +4085,7 @@ test("DeepSec は3つの管理タブで認証・基盤構成・データ権限�
   await expect(dataPermissionsTab).toBeFocused();
   await expect(dataPermissionsTab).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "構造化データ権限" })).toBeVisible();
-  await expect(page.getByText(/システム管理者は別の接続で実行するため、Data Grant による行・列の制限は適用されません/)).toBeVisible();
+  await expect(page.getByText(/システム管理者には、Data Grant による行・列の制限は適用されません/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "ロール別 Data Grant ポリシー" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "実行計画", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("security-deepsec-step-3")).toHaveCount(0);
@@ -4411,7 +4410,7 @@ for (const driverMode of ["thin", "thick"] as const) {
     await expect(disabledBanner).toBeVisible();
     await expect(page.getByText("未構成", { exact: true }).first()).toBeVisible();
     await page.getByRole("tab", { name: "基盤構成" }).click();
-    await expect(page.getByText("基盤構成を始める前に、DATA USER パスワードを保存してください。V001.1 はこのパスワードで DATA USER（END USER）を作ります（既にあれば作り直しません）。", { exact: true })).toBeVisible();
+    await expect(page.getByText("基盤構成を始める前に、DATA USER パスワードを保存してください。", { exact: true })).toBeVisible();
     const applySection = page.getByTestId("security-deepsec-foundation-apply-section");
     await expect(applySection.getByRole("button", { name: "基盤構成を適用" })).toBeDisabled();
     await expectNoPageHorizontalScroll(page);
@@ -4463,7 +4462,7 @@ test("DeepSec は DATA USER password をページから保存し再起動なし�
   ).toBeVisible();
   await expect(page.getByText("未設定", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "基盤構成" }).click();
-  await expect(page.getByText("基盤構成を始める前に、DATA USER パスワードを保存してください。V001.1 はこのパスワードで DATA USER（END USER）を作ります（既にあれば作り直しません）。", { exact: true })).toBeVisible();
+  await expect(page.getByText("基盤構成を始める前に、DATA USER パスワードを保存してください。", { exact: true })).toBeVisible();
   await expect(page.getByTestId("security-deepsec-foundation-apply-section").getByRole("button", { name: "基盤構成を適用" })).toBeDisabled();
   await page.getByRole("button", { name: "DATA USER 認証へ" }).click();
 
@@ -4536,7 +4535,7 @@ test("DeepSec は DATA USER password をページから保存し再起動なし�
   await expect(syncButton).toBeEnabled();
   await expect(page.getByText("API を再起動")).toHaveCount(0);
   await page.getByRole("tab", { name: "基盤構成" }).click();
-  await expect(page.getByText("基盤構成を始める前に、DATA USER パスワードを保存してください。V001.1 はこのパスワードで DATA USER（END USER）を作ります（既にあれば作り直しません）。", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("基盤構成を始める前に、DATA USER パスワードを保存してください。", { exact: true })).toHaveCount(0);
   const applySection = page.getByTestId("security-deepsec-foundation-apply-section");
   const confirmationField = applySection.getByTestId("execution-confirmation-field");
   const confirmationInput = confirmationField.getByRole("textbox", { name: "実行確認語" });

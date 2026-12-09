@@ -246,7 +246,7 @@ test("送信のジョブが実行まで行い、結果の行を 1 回だけ受�
   // 空の状態の案内（#1176: SQL 生成の画面と同じく、送信で実行する）。
   await page.goto("/chat");
   await expect(
-    page.getByText("生成した SQL は安全性を確認してから実行し、結果を表で出します。", { exact: false }),
+    page.getByText("前の質問と SQL を踏まえて続けて質問できます", { exact: false }),
   ).toBeVisible();
   const turn = await sendQuestion(page);
   expect(state.jobRequests[0]).toMatchObject({ chat: true, profile_id: "sales" });
@@ -572,7 +572,7 @@ test("会話を開き直したときは前回の実行の要約と「もう一�
   const turn = page.getByTestId("sql-chat-turn");
   // 日時は既定の表示の時間帯（UTC。#3274・#3291）で書く。
   await expect(turn.getByTestId("sql-chat-last-execution")).toHaveText(
-    "前回の実行（10/5 05:03）: 12 行・8 列。結果の行は保存していないため、見るにはもう一度実行してください。",
+    "前回の実行（10/5 05:03）: 12 行・8 列。結果を見るにはもう一度実行してください。",
   );
   await expect(turn.getByText("安全検査済み・実行済み")).toBeVisible();
   // 受け取りを 1 回試み、受け取れなければ要約のまま（失敗の表示を出さない）。

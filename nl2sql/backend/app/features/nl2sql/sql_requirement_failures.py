@@ -130,9 +130,8 @@ def requirement_failure_message(
         if error.incomplete_reason == "max_output_tokens":
             message = (
                 f"{_SUBJECT}の{llm}の応答が、出力の上限{limit}に達して"
-                "途中で終わりました。推論の量が多いとき・応答の形式が崩れたときに起こります。"
-                "続くときは、管理者がシステム設定 › モデル の既定のテキストモデルの"
-                "「出力の上限（tokens）」と、回答前の確認の出力の上限"
+                "途中で終わりました。続くときは、管理者がシステム設定 › モデル の"
+                "既定のテキストモデルの「出力の上限（tokens）」と、回答前の確認の出力の上限"
                 "（NL2SQL_REQUIREMENT_MAX_OUTPUT_TOKENS）・モデルの推論の量を見直してください。"
             )
         else:

@@ -1002,7 +1002,7 @@ export function DataManagementPage() {
       <PageHeader wide
         // データの表示の全幅の詳細（#4645）は見出しを対象名にし、種類・行数のバッジとコメントを添える。
         title={showingPreviewDetail ? previewObject : t("nav.dataManagement")}
-        subtitle={showingPreviewDetail ? selectedPreviewObjectItem?.comment || undefined : t("dataMgmt.subtitle")}
+        subtitle={showingPreviewDetail ? selectedPreviewObjectItem?.comment || undefined : undefined}
         meta={
           !showingPreviewDetail && firstObjectPage?.refreshed_at
             ? t("common.schemaRefreshedAt", {
@@ -1111,7 +1111,6 @@ export function DataManagementPage() {
                 title: t("dataMgmt.preview.object"),
                 comment: t("dataMgmt.preview.objectComment"),
                 kind: t("dataMgmt.preview.kindFilter"),
-                hint: t("dataMgmt.preview.controlsHint"),
                 loading: t("dataMgmt.objectList.loading"),
                 emptyTitle: t("dataMgmt.preview.emptyObjectsTitle"),
                 emptyHint: t("dataMgmt.preview.emptyObjectsHint"),
@@ -1695,7 +1694,6 @@ function CsvUploadWorkspace({
         <DbObjectPanelHeader
           icon={Upload}
           title={t("dataMgmt.csv.title")}
-          description={t("dataMgmt.section.csvHint")}
         />
 
         <DbObjectStepIndicator
@@ -1708,16 +1706,12 @@ function CsvUploadWorkspace({
         {/* アップロード先の選択は検索・一覧・選択を束ねた複合入力なので fieldset にし、legend の「必須」を群の名前として読み上げる（#531）。 */}
         <fieldset
           className="min-w-0"
-          aria-describedby="data-csv-table-hint"
           data-testid="data-csv-table-section"
         >
           <FieldLegend id="data-csv-table-heading" required>
             {t("dataMgmt.csv.table")}
           </FieldLegend>
           <div data-fieldset-body className="grid gap-3">
-            <p id="data-csv-table-hint" className="mt-1 text-sm text-fg-muted">
-              {t("dataMgmt.csv.tableHint")}
-            </p>
             <DbObjectSelectionSummary label={t("objectSelector.selected")} value={table} />
             <DbObjectSelectorToolbar
               searchLabel={t("objectSelector.search")}
@@ -2095,7 +2089,6 @@ function SyntheticWorkspace({
       <DbObjectPanelHeader
         icon={Database}
         title={t("dataTools.synthetic.title")}
-        description={t("dataMgmt.section.syntheticHint")}
       />
       <DbObjectStepIndicator
         steps={[
@@ -2113,7 +2106,6 @@ function SyntheticWorkspace({
             headingId="synthetic-target-heading"
             icon={Database}
             title={t("dataTools.syntheticData.stepTarget")}
-            description={t("dataTools.syntheticData.targetHint")}
           />
 
           {dbProfileRefreshRequired || dbProfileListSync.view ? (
@@ -2347,7 +2339,6 @@ function SyntheticWorkspace({
           headingId="synthetic-results-heading"
           icon={Eye}
           title={t("dataTools.syntheticData.resultsActionTitle")}
-          description={t("dataTools.syntheticData.resultsActionDisabled")}
         />
 
         {/* 結果テーブル（表名なので md）と取得件数上限（xs）は FormGrid、ボタン行はその下の全幅（#1891）。 */}

@@ -2835,7 +2835,7 @@ test("OCI 認証材料不足を 375px で案内し、作成操作を無効化す
   await expect(readinessStatus).toContainText("Fingerprint");
   await expect(readinessStatus).toContainText("秘密鍵のファイル権限 (0600)");
   await expect(readinessStatus).toContainText(
-    "OCI 認証設定を確認して、修正後に状態を再取得してください。"
+    "OCI 認証設定を直してから、状態を再取得してください。"
   );
   await expect(card.getByRole("link", { name: "OCI 認証設定を開く" })).toHaveCount(0);
   const initialStatusRequests = statusRequests;

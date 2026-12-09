@@ -800,11 +800,6 @@ export function OntologyQueryPlayground({
         <EmptyState
           title={t("ontologyPlayground.emptyTitle")}
           hint={t("ontologyPlayground.emptyHint")}
-          action={
-            <p className="text-xs font-medium leading-5 text-fg-muted">
-              {t("ontologyPlayground.emptyFlow")}
-            </p>
-          }
         />
       ) : (
         <div className="grid gap-3">
@@ -836,7 +831,6 @@ export function OntologyQueryPlayground({
                     disabled={!canServerSearch || serverSearch.status === "loading"}
                     loading={serverSearch.status === "loading"}
                     onClick={() => void runServerSearch()}
-                    title={t("ontologyPlayground.serverSearch.hint")}
                     data-testid="ontology-playground-server-search" icon={ServerCog}>
                     <span>{t("ontologyPlayground.serverSearch.run")}</span>
                   </Button>

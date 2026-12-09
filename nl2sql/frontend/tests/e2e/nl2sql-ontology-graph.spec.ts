@@ -1193,7 +1193,6 @@ test("公開済み Ontology がない場合は準備手順を表示する", asyn
   await expect(
     playground.getByText("AI 構築の Markdown 下書きを確認して公開すると、質問がどの業務モデルに接地するかをここで確認できます。")
   ).toBeVisible();
-  await expect(playground.getByText("準備: AI 構築 → Markdown 下書き確認 → オントロジー公開")).toBeVisible();
   await expect(playground.getByTestId("ontology-playground-question")).toHaveCount(0);
   await expectNoHorizontalScroll(page);
 });

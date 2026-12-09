@@ -1399,7 +1399,6 @@ function ExecutableNl2SqlWorkbench() {
                   headingId="nl2sql-query-heading"
                   icon={Sparkles}
                   title={t("nl2sql.workbench.title")}
-                  description={t("nl2sql.workbench.description")}
                 />
                 <div className="space-y-5">
                   {profilesQuery.isPending ? (
