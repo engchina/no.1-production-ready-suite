@@ -72,6 +72,11 @@ export interface SecretFieldProps {
   /** 保存済みの値を削除する指定。hasSavedSecret のときだけ入力欄の下に出し、指定中は入力欄を無効にする。 */
   clearOption?: SecretFieldClearOption;
   autoComplete?: string;
+  /**
+   * 空欄で保存すると保存済みの値を保持する欄か（既定 true）。空欄では保存できない画面（保存ボタンが空欄で押せない）は
+   * false にし、`SECRET_KEEP_HINT` を出さない（#6255）。
+   */
+  keepsSavedOnBlank?: boolean;
   /** 入力できる最大の文字数（input の maxLength）。 */
   maxLength?: number;
   /** 高さ（既定 md = 36px）。同じ行の Button と同じ size にする（#613）。 */
@@ -113,6 +118,7 @@ export function SecretField({
   disabled = false,
   clearOption,
   autoComplete = "off",
+  keepsSavedOnBlank = true,
   maxLength,
   size = "md",
   width,
@@ -125,7 +131,7 @@ export function SecretField({
   const clearing = hasSavedSecret && Boolean(clearOption?.checked);
   const inputDisabled = disabled || clearing;
   // 空欄で保存したときの扱いは部品が書く（呼び出し側は書かない）。削除の指定中は保持しないので出さない（#6255）。
-  const keepHint = hasSavedSecret && !clearing;
+  const keepHint = keepsSavedOnBlank && hasSavedSecret && !clearing;
   const hasHint = Boolean(helper) || keepHint;
 
   const hintId = `${id}-hint`;

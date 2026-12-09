@@ -1781,6 +1781,8 @@ export function SecurityDeepSecPage() {
                       setConfigError("");
                     }}
                     hasSavedSecret={hasSavedDataUserPassword}
+                    // 空欄では保存できない（保存ボタンが押せない）ので、空欄で保存したときの説明は出さない。
+                    keepsSavedOnBlank={false}
                     savedLabel={t("security.deepsec.config.secretSaved")}
                     notSetLabel={t("security.deepsec.config.secretMissing")}
                     showLabel={t("security.deepsec.config.passwordShow")}

@@ -44,6 +44,8 @@ describe("SecretField", () => {
     expect(render({ hasSavedSecret: true })).toContain(keep);
     expect(render({ hasSavedSecret: true, clearOption: { ...clear, checked: true } })).not.toContain(keep);
     expect(render({ hasSavedSecret: false, helper: "Bearer 認証で使います。" })).not.toContain(keep);
+    // 空欄では保存できない欄は出さない。
+    expect(render({ hasSavedSecret: true, keepsSavedOnBlank: false })).not.toContain(keep);
   });
 
   it("maxLength を入力欄に渡す", () => {
