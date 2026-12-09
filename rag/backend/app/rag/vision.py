@@ -1176,7 +1176,7 @@ def _bbox_scale(
     - Dots.OCR: 描いたページ画像の px。寸法は ``pages``(PDF)。画像ファイルは元画像の px。
       モデルの出力は入力画像を smart_resize した寸法の px なので、``external_parser`` が
       受け取ったときに送った画像の px へ戻している(#502)。
-    - それ以外(OCI Document Understanding など): 不明。
+    - それ以外: 不明。
     """
     values = [abs(float(value)) for value in bbox[:4]]
     if len(values) < 4:

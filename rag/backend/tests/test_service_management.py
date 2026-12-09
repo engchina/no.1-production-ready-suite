@@ -98,6 +98,8 @@ def test_catalog_covers_preprocess_and_parser_without_gpu() -> None:
         "parser-unlimited-ocr",
         "parser-dots-ocr",
         "parser-glm-ocr",
+        # OCI Document Understanding は削除した(#6263)。
+        "parser-oci-document-understanding",
     ):
         assert get_catalog_entry(service_id) is None
         directory = service_id.removeprefix("parser-").replace("-", "_")
@@ -146,17 +148,17 @@ def test_model_cache_path_set_only_for_model_downloading_parsers() -> None:
     assert with_cache == {"parser-docling": "~/.cache"}
 
 
-def test_parser_catalog_order_lists_cpu_then_oci() -> None:
-    """サービス管理の文書解析の並び(#2042・#2457): CPU(Docling → Unstructured → 構造化レコード JSONL
-    → XML ツリー JSON)→ OCI。"""
+def test_parser_catalog_order_lists_cpu_parsers() -> None:
+    """サービス管理の文書解析の並び(#2042・#2457): Docling → Unstructured → 構造化レコード JSONL
+    → XML ツリー JSON。OCI Document Understanding の parser は削除した(#6263)。"""
     parsers = [entry.service_id for entry in SERVICE_CATALOG if entry.category == "parser"]
     assert parsers == [
         "parser-docling",
         "parser-unstructured",
         "parser-structured-records-jsonl",
         "parser-xml-tree-json",
-        "parser-oci-document-understanding",
     ]
+    assert {entry.profile for entry in SERVICE_CATALOG} == {"cpu"}
 
 
 def test_catalog_ports_are_unique_and_high() -> None:
@@ -1001,54 +1003,31 @@ def test_control_unknown_service_is_404(monkeypatch: MonkeyPatch) -> None:
     assert fake.calls == []
 
 
-ROADMAP_SERVICE_ID = "parser-oci-document-understanding"
+REMOVED_SERVICE_ID = "parser-oci-document-understanding"
 
 
-def test_catalog_marks_roadmap_service_as_unavailable() -> None:
-    """OCI Document Understanding は準備中(ロードマップ)。カタログが roadmap を返す(#3374)。"""
-    resp = client.get("/api/services/catalog")
-    assert resp.status_code == 200
-    by_id = {item["service_id"]: item for item in resp.json()["data"]["services"]}
-    assert by_id[ROADMAP_SERVICE_ID]["availability"] == "roadmap"
-    assert {item["availability"] for sid, item in by_id.items() if sid != ROADMAP_SERVICE_ID} == {
-        "available"
-    }
-
-
-def test_roadmap_service_status_is_roadmap_without_probe(monkeypatch: MonkeyPatch) -> None:
-    """準備中のサービスは systemd・/health を問い合わせず roadmap を返す(エラーにしない。#3374)。"""
-    fake = _FakeSystemd().install(monkeypatch)
-    resp = client.get(f"/api/services/{ROADMAP_SERVICE_ID}/status")
-    assert resp.status_code == 200
-    assert resp.json()["data"]["status"] == "roadmap"
-    assert resp.json()["data"]["availability"] == "roadmap"
-    assert fake.calls == []
-
-
-@pytest.mark.parametrize("action", ["start", "restart"], ids=["start", "restart"])
-def test_control_rejects_starting_roadmap_service(monkeypatch: MonkeyPatch, action: str) -> None:
-    """準備中のサービスは起動・再起動を 409 で拒否し、systemctl を実行しない(#3374)。"""
-    settings = get_settings()
-    monkeypatch.setattr(settings, "rag_service_control_enabled", True)
-    fake = _FakeSystemd().install(monkeypatch)
-    resp = client.post(f"/api/services/{ROADMAP_SERVICE_ID}/{action}")
-    assert resp.status_code == 409
-    assert "準備中（ロードマップ）" in resp.text
-    assert fake.calls == []
-
-
-def test_control_can_stop_roadmap_service_left_by_old_deployment(
+def test_removed_oci_document_understanding_service_is_not_in_catalog(
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """以前の配備に残った準備中のサービスの unit は止められる(disable --now。#3374)。"""
+    """削除した OCI Document Understanding の parser(#6263。D-6263)はカタログ・allowlist に無い。
+
+    以前の配備に残った unit は再配備(rag/init_script.sh)が止めて消すので、画面からは操作しない。
+    状態・操作の API は 404 にし、systemctl を実行しない。
+    """
     settings = get_settings()
     monkeypatch.setattr(settings, "rag_service_control_enabled", True)
     fake = _FakeSystemd().install(monkeypatch)
-    resp = client.post(f"/api/services/{ROADMAP_SERVICE_ID}/stop")
+    resp = client.get("/api/services/catalog")
     assert resp.status_code == 200
-    assert resp.json()["data"]["status"] == "roadmap"
-    unit = f"{SYSTEMD_UNIT_PREFIX}{ROADMAP_SERVICE_ID}.service"
-    assert systemctl_action_argv("stop", unit) in fake.calls
+    services = resp.json()["data"]["services"]
+    assert REMOVED_SERVICE_ID not in {item["service_id"] for item in services}
+    # 準備中(ロードマップ)のサービスの区分は無くした(#6263)。
+    assert all("availability" not in item for item in services)
+    assert not is_allowed_systemd_unit(f"{SYSTEMD_UNIT_PREFIX}{REMOVED_SERVICE_ID}.service")
+    assert client.get(f"/api/services/{REMOVED_SERVICE_ID}/status").status_code == 404
+    for action in ("start", "stop", "restart"):
+        assert client.post(f"/api/services/{REMOVED_SERVICE_ID}/{action}").status_code == 404
+    assert fake.calls == []
 
 
 def test_docker_build_and_remove_endpoints_are_gone(monkeypatch: MonkeyPatch) -> None:

@@ -42,10 +42,7 @@ export const PREPROCESS_OPTIONS: SelectFieldOption<PreprocessProfileName>[] = PR
 export const PARSER_VALUES = PARSER_BACKEND_ORDER;
 // 準備中（ロードマップ）の解析エンジン。
 // 選択肢には灰色で出し、選ばせない（backend も保存を 422 にする）。
-export const ROADMAP_PARSER_VALUES: readonly ParserAdapterBackend[] = [
-  "dots_ocr",
-  "oci_document_understanding",
-];
+export const ROADMAP_PARSER_VALUES: readonly ParserAdapterBackend[] = ["dots_ocr"];
 export const PARSER_OPTIONS: SelectFieldOption<ParserAdapterBackend>[] = PARSER_VALUES.map(
   (value) =>
     ROADMAP_PARSER_VALUES.includes(value)

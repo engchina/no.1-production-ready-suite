@@ -173,7 +173,6 @@ async function mockParserAdapters(page: Page) {
             configured: true,
           },
         ],
-        service_backends: [],
         backend_source_kind_matrix: {
           evidence_source: "runtime_routes",
           required_source_kinds: [],

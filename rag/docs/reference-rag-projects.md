@@ -1,10 +1,10 @@
 ---
 title: "参考 RAG プロジェクト一覧"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-07
+updated: 2026-12-09
 ---
 
 # 参考 RAG プロジェクト一覧
@@ -154,7 +154,7 @@ updated: 2026-12-07
 
 取込の品質の考え方（要素・表・図・章節・bbox を `StructuredExtraction` と chunk の metadata に残し、引用と画面の強調まで届かせる）は取り込み済みで、今の仕様はそれぞれの文書にある。
 
-- 解析エンジン: Docling（既定）・Unstructured・構造化レコード・XML の木（Dots.OCR・OCI Document Understanding は準備中で、まだ選べない。#3374）。parser のサービスへ HTTP で委ね、backend の中の解析と別の解析への切り替えは持たない。Marker の adapter・VLM に文書全体を読ませる解析は持たない（#270・#2042。[rag-architecture.md](./rag-architecture.md) の「2. 解析（本文の抽出）と索引」）。adapter の契約の検査は `app.rag.parser_adapter_contract_cli`（成果物 `rag/artifacts/parser-adapter-compatibility.json`）。
+- 解析エンジン: Docling（既定）・Unstructured・構造化レコード・XML の木（Dots.OCR は準備中で、まだ選べない。#3374。OCI Document Understanding は #6263 で削除した）。parser のサービスへ HTTP で委ね、backend の中の解析と別の解析への切り替えは持たない。Marker の adapter・VLM に文書全体を読ませる解析は持たない（#270・#2042。[rag-architecture.md](./rag-architecture.md) の「2. 解析（本文の抽出）と索引」）。adapter の契約の検査は `app.rag.parser_adapter_contract_cli`（成果物 `rag/artifacts/parser-adapter-compatibility.json`）。
 - 分割: 親子階層（既定）を含む 7 方式（[rag-architecture.md](./rag-architecture.md) の「3. チャンク分割」・[rag-engine.md](./rag-engine.md)）。
 - 検索精度: Vector Index のプロファイル `accurate`（既定）/ `balanced` / `fast`（[oracle-hnsw-vector-index.md](./oracle-hnsw-vector-index.md)）。
 - 評価: 評価の基準 `standard` / `strict`（検索 2・回答 1 の指標。[evaluation-observability-guardrails.md](./evaluation-observability-guardrails.md)）。

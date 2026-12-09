@@ -95,9 +95,6 @@ ADAPTER_BACKENDS: tuple[ParserAdapterBackend, ...] = (
     "structured_records_jsonl",
     "xml_tree_json",
     "dots_ocr",
-    # service 系 backend(OCI クラウドサービスを呼ぶ)。package readiness の対象外だが、
-    # 選択値の正規化では受理する。
-    "oci_document_understanding",
 )
 
 

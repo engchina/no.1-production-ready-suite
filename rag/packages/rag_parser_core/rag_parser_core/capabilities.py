@@ -50,8 +50,6 @@ _IMAGE_ONLY = ParserBackendCapability(
     content_type_prefixes=frozenset({"image/"}),
 )
 
-# OCI service backend の宣言。oci_document_understanding は PDF/PNG/JPEG(TIFF はアップロード時に
-# unsupported_tiff_image で遮断済み)で、実質 PDF+画像として宣言する。
 ADAPTER_CAPABILITIES: Mapping[str, ParserBackendCapability] = {
     # Docling の parser サービス(services/parsers/docling。Docling のレイアウト解析)は
     # PDF と画像だけを解析する(rag_engine.parsing.rendering.SUPPORTED_SOURCE_FILE_TYPES)。
@@ -120,7 +118,6 @@ ADAPTER_CAPABILITIES: Mapping[str, ParserBackendCapability] = {
     ),
     # 外部 API は画像入力。backend が PDF をページ画像へ変換して順序を維持する。
     "dots_ocr": _PDF_AND_IMAGE,
-    "oci_document_understanding": _PDF_AND_IMAGE,
 }
 
 # 表示用の modality 並び(SourceModality の定義順。UNKNOWN は表示しない)

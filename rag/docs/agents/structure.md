@@ -1,10 +1,10 @@
 ---
 title: "RAG のディレクトリ構成"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: rag
 created: 2026-10-18
-updated: 2026-12-07
+updated: 2026-12-09
 ---
 
 # RAG のディレクトリ構成
@@ -48,8 +48,7 @@ packages/                 backend と services が共有する Python の packag
   rag_parser_core/        parser・前処理サービスの共通の契約(抽出結果の型・HTTP の形)と言語資源(language)
   rag_pipeline_core/      文書分割・vector index・evaluation の設定を解決する決定論のロジック(backend の中で動く)
 services/                 backend から切り離した FastAPI のサービス(venv はサービスごと)
-  parsers/                docling / unstructured / structured_records_jsonl / xml_tree_json /
-                          oci_document_understanding(準備中)
+  parsers/                docling / unstructured / structured_records_jsonl / xml_tree_json
   preprocess/             office_to_pdf / excel_to_jsonl / csv_to_jsonl / word_to_jsonl
 artifacts/                DB の schema の正本(oracle-schema.sql)・migration・parser の互換の表
 evaluation/               評価の資料(合成の評価セット・fixture)

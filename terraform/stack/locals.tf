@@ -13,7 +13,7 @@ locals {
   #   3000・3001・3002: 各製品の frontend の開発・プレビュー（vite。Compute の上で調べるときにぶつからないように。#1747）/
   #   8000・8010・8020: 各製品の backend（127.0.0.1）
   reserved_ports = [22, 25, 53, 111, 1521, 1522, 3000, 3001, 3002, 3306, 5432, 6379, 9090, 8000, 8010, 8020]
-  # RAG の前処理 / parser（127.0.0.1:18010〜18028。rag/scripts/rag-systemd.sh）とその予備。
+  # RAG の前処理 / parser（127.0.0.1:18010〜18023。rag/scripts/rag-systemd.sh）とその予備。
   reserved_port_ranges = [[18000, 18099]]
   # 実際に公開する port（HTTPS が on なら https_port だけ、off なら http_port だけ。#1638）。
   public_ports = var.https_enabled ? [var.https_port] : [var.http_port]
@@ -54,11 +54,9 @@ locals {
     ],
     var.rag_enable_parser_unstructured ? ["parser-unstructured"] : [],
     ["parser-structured-records-jsonl", "parser-xml-tree-json"],
-    # parser-oci-document-understanding（OCI Document Understanding）は準備中（ロードマップ。#3374）で配備しない。
-    # 入力 rag_enable_oci_cloud_parsers は残すが（既定 false・画面に出さない）、今は使わない。
   )
 
-  # rag/backend/.env（RAG_*）。backend が python-dotenv で読み、OCI parser の unit も EnvironmentFile で読む。
+  # rag/backend/.env（RAG_*）。backend が python-dotenv で読む。
   # ログインは共通認証（構成管理者 system_admin と、ユーザー管理で作る DB ユーザー。#214）。
   # PLATFORM_ENVIRONMENT は init_script.sh が書く systemd の unit の Environment が正本、service URL と
   # PLATFORM_LOCAL_STORAGE_DIR / PLATFORM_OCI_CONFIG_FILE は Settings の既定値（127.0.0.1:<port>・
