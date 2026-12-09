@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type ReactNode,
 } from "react";
 import {
   FileSpreadsheet,
@@ -44,6 +45,8 @@ export interface FileDropzoneProps {
   clearText?: string;
   clearAriaLabel?: string;
   hint?: string;
+  /** ラベルの行の右端に出す状態（`StatusBadge`。SecretField の保存済みのバッジと同じ位置。#6255）。 */
+  status?: ReactNode;
   errorText?: string;
   icon?: FileDropzoneIcon;
   required?: boolean;
@@ -75,6 +78,7 @@ export function FileDropzone({
   clearText = t("common.fileDropzone.clear"),
   clearAriaLabel,
   hint = "",
+  status,
   errorText = "",
   icon = "upload",
   required = false,
@@ -181,7 +185,14 @@ export function FileDropzone({
       className={cn("grid min-w-0 gap-1 text-sm font-medium text-fg", className)}
       data-testid={dataTestId}
     >
-      <FieldLabel htmlFor={inputId} label={label} required={required} />
+      {status ? (
+        <div className="flex min-h-5 flex-wrap items-center justify-between gap-2">
+          <FieldLabel htmlFor={inputId} label={label} required={required} />
+          {status}
+        </div>
+      ) : (
+        <FieldLabel htmlFor={inputId} label={label} required={required} />
+      )}
       <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
         <label
           htmlFor={inputId}

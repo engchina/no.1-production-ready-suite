@@ -1015,13 +1015,9 @@ function PrivateKeyDropzoneField({
   const isConfigured = keyFileExists === true || fileState === "success";
   const warning =
     keyFileExists === false && fileState !== "success" ? t("settings.oci.keyFile.missing") : "";
-  const statusMessage =
-    fileState === "success"
-      ? t("settings.oci.privateKey.loaded")
-      : keyFileExists === true
-        ? t("settings.oci.privateKey.configuredOnServer")
-        : "";
-  // 説明は用途だけ（状態で変えない）。設定済みかどうかは下の状態の行が示す（#6255）。
+  // 読み込んだ直後の操作の結果だけを出す。設定済みかどうかはラベルの行のバッジが示す（#6255）。
+  const statusMessage = fileState === "success" ? t("settings.oci.privateKey.loaded") : "";
+  // 説明は用途だけ（状態で変えない）。
   const helper = t("settings.oci.privateKey.help");
   return (
     <div id={id} className="min-w-0 space-y-2">
@@ -1038,6 +1034,17 @@ function PrivateKeyDropzoneField({
           isConfigured ? t("settings.oci.privateKey.replaceCta") : ""
         }
         hint={helper}
+        status={
+          <StatusBadge
+            className="py-0"
+            variant={isConfigured ? "success" : "neutral"}
+            label={
+              isConfigured
+                ? t("settings.oci.privateKey.statusConfigured")
+                : t("settings.oci.privateKey.statusNotConfigured")
+            }
+          />
+        }
         errorText={
           fileState === "error"
             ? fileMessage || t("settings.oci.validation.invalidKeyFile")

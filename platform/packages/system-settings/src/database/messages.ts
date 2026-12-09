@@ -183,7 +183,6 @@ export const DATABASE_MESSAGES = {
     "Oracle Autonomous Database の Wallet ZIP をアップロードしてください。",
   "settings.database.wallet.location": "Wallet保存先",
   "settings.database.wallet.replaceCta": "Wallet ZIP を差し替える",
-  "settings.database.wallet.status": "Wallet状態",
   "settings.database.wallet.statusConfigured": "設定済み",
   "settings.database.wallet.statusNotConfigured": "未設定",
   "settings.database.wallet.title": "Wallet（ZIP）",

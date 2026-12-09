@@ -1307,6 +1307,18 @@ function WalletUploadField({
             : ""
         }
         hint={t("settings.database.wallet.help")}
+        // 状態は色だけで表さず、ラベルの行の右端の StatusBadge（アイコン + 文言）で出す（#722・#6255）。
+        status={
+          <StatusBadge
+            className="py-0"
+            variant={settings.wallet_uploaded ? "success" : "neutral"}
+            label={
+              settings.wallet_uploaded
+                ? t("settings.database.wallet.statusConfigured")
+                : t("settings.database.wallet.statusNotConfigured")
+            }
+          />
+        }
         errorText={validationError}
         loading={uploadPending}
         loadingText={t("settings.database.actions.uploadingWallet")}
@@ -1355,18 +1367,6 @@ function WalletUploadField({
       ) : null}
 
       <div className="space-y-1 text-xs leading-relaxed text-fg-muted">
-        {/* Wallet の状態は色だけで表さず、StatusBadge（アイコン + 文言）で出す（messaging.md §10。#722）。 */}
-        <p className="flex flex-wrap items-center gap-2">
-          <span>{t("settings.database.wallet.status")}:</span>
-          <StatusBadge
-            variant={settings.wallet_uploaded ? "success" : "warning"}
-            label={
-              settings.wallet_uploaded
-                ? t("settings.database.wallet.statusConfigured")
-                : t("settings.database.wallet.statusNotConfigured")
-            }
-          />
-        </p>
         <p>
           <span>{t("settings.database.wallet.location")}:</span>{" "}
           <span className="break-all text-fg">
