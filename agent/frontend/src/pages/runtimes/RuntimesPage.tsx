@@ -8,7 +8,6 @@ import {
   ButtonLink,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   Skeleton,
@@ -52,7 +51,6 @@ export function RuntimesPage() {
       <PageHeader
         wide
         title={t("nav.runtimes")}
-        subtitle={t("page.runtimes.subtitle")}
         actions={[
           {
             // 外部の状態（モデルの設定）の再確認。ページツールなので utility（buttons.md §5）。文言は製品のまま。
@@ -74,7 +72,6 @@ export function RuntimesPage() {
               <RuntimeCardSkeleton
                 icon={Server}
                 title={t("runtime.builtin.title")}
-                description={t("runtime.builtin.description")}
                 terms={[
                   t("runtime.builtin.sdk"),
                   t("runtime.builtin.provider"),
@@ -86,7 +83,6 @@ export function RuntimesPage() {
               <RuntimeCardSkeleton
                 icon={HardDrive}
                 title={t("storage.card.title")}
-                description={t("storage.card.description")}
                 terms={[t("storage.card.backend"), t("storage.card.database")]}
                 testId="runtime-storage-card-skeleton"
               />
@@ -103,7 +99,6 @@ export function RuntimesPage() {
                         <Server size={20} aria-hidden />
                         {t("runtime.builtin.title")}
                       </CardTitle>
-                      <CardDescription>{t("runtime.builtin.description")}</CardDescription>
                     </div>
                     <StatusBadge
                       variant={data.ready ? "success" : "warning"}
@@ -182,7 +177,6 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
             <HardDrive size={20} aria-hidden />
             {t("storage.card.title")}
           </CardTitle>
-          <CardDescription>{t("storage.card.description")}</CardDescription>
         </div>
         <StatusBadge
           variant={status.persistent ? "success" : "warning"}
@@ -271,13 +265,11 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
 function RuntimeCardSkeleton({
   icon: Icon,
   title,
-  description,
   terms,
   testId,
 }: {
   icon: LucideIcon;
   title: string;
-  description: string;
   /** 項目名（`dt`）の文。 */
   terms: string[];
   testId?: string;
@@ -290,7 +282,6 @@ function RuntimeCardSkeleton({
             <Icon size={20} aria-hidden />
             {title}
           </CardTitle>
-          <CardDescription>{description}</CardDescription>
         </div>
         <Skeleton className="h-[1lh] w-24 shrink-0 text-sm" />
       </CardHeader>

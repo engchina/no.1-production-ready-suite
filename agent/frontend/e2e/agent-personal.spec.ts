@@ -115,7 +115,7 @@ test("Agent 管理は共有の申請を承認し、組織の業務 Agent にす�
   await expect(review).toContainText("部署で使いたい");
   await review.getByRole("button", { name: "承認" }).click();
   const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
-  await expect(dialog).toContainText("ロールに割り当てるまで、申請した本人も使えなくなります");
+  await expect(dialog).toContainText("ロールに割り当てるまで、本人も使えません");
   await dialog.getByRole("button", { name: "承認", exact: true }).click();
   await expect(page.getByText("共有を承認しました。権限管理でロールに割り当ててください", { exact: true })).toBeVisible();
 

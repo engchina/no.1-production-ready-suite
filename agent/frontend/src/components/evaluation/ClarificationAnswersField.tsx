@@ -114,7 +114,6 @@ export function ClarificationAnswersField({
                   id={`${item.key}-other`}
                   rows={3}
                   label={t("evaluation.clarification.otherText")}
-                  helper={t("evaluation.clarification.otherTextHelper")}
                   maxLength={2000}
                   value={item.otherText}
                   onValueChange={(value) => update(item.key, { otherText: value })}

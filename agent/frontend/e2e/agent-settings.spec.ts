@@ -670,8 +670,7 @@ test.describe("Agent Runtime settings", () => {
     await expect(trust).not.toBeChecked();
     const helper = page.getByTestId("mcp-trust-annotations");
     await expect(helper).toContainText("オフ（既定）では");
-    await expect(helper).toContainText("MCP の仕様では");
-    await expect(helper).toContainText("信頼できる接続だけオンにしてください");
+    await expect(helper).toContainText("信頼できる接続だけオンにします");
     // オフの接続では、読み取り専用の注釈のツールも承認が必要と示す。
     await page.getByRole("button", { name: "ツールを取得" }).click();
     await expect(toolsList().getByText("読み取り専用の注釈（承認が必要）")).toBeVisible();
@@ -679,20 +678,20 @@ test.describe("Agent Runtime settings", () => {
     await page.goto("/settings/tool-policy");
     await page.getByRole("searchbox", { name: "ツール名・説明・接続で絞り込み" }).fill("wiki__lookup_customer");
     await expect(page.getByTestId("tool-policy-reason-wiki__lookup_customer")).toHaveText(
-      "読み取り専用の注釈はあるが、接続が注釈を信頼していないため未指定ツールの既定動作（外部の接続は既定で信頼しない）"
+      "注釈を信頼しない接続のため、未指定ツールの既定動作"
     );
     await expect(
       page.getByRole("combobox", { name: "wiki__lookup_customer のポリシー", exact: true })
     ).toContainText("既定に従う（承認を要求）");
 
-    // オンにする前に、MCP の仕様の注意を確認のダイアログで示す。キャンセルならオフのまま。
+    // オンにする前に、承認なしで変更されうることを確認のダイアログで示す。キャンセルならオフのまま。
     await page.goto("/settings/mcp-connections?id=wiki");
     await trust.click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText("ツールの注釈を信頼しますか？");
-    await expect(dialog).toContainText("Wiki が読み取り専用（readOnlyHint）と申告したツールは");
+    await expect(dialog).toContainText("Wiki が読み取り専用と申告したツールは");
     await expect(dialog).toContainText("承認なしで実行されます");
-    await expect(dialog).toContainText("MCP の仕様では");
+    await expect(dialog).toContainText("承認を経ずに変更が行われます");
     await expectNoHorizontalOverflow(page);
     await dialog.getByRole("button", { name: "キャンセル" }).click();
     await expect(dialog).toHaveCount(0);
@@ -768,7 +767,7 @@ test.describe("Agent Runtime settings", () => {
     // 標準の接続は「標準」の印と説明を出し、名前は変えられない。配備で URL が無い構成では URL を設定できる（#1325）。
     await expect(page.getByText("標準", { exact: true })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "標準の接続" })).toContainText(
-      "配備で URL が設定されていないため、URL はここで設定できます。"
+      "URL は配備で未設定のため、ここで設定できます。"
     );
     await expect(page.locator("#mcp-server-label")).toBeDisabled();
     await expect(page.locator("#mcp-server-base-url")).toBeEnabled();
@@ -843,7 +842,7 @@ test.describe("Agent Runtime settings", () => {
       await page.goto("/settings/mcp-connections?id=rag");
       await expect(page.getByRole("heading", { name: "ナレッジ検索（RAG）", level: 1 })).toBeVisible();
       const notice = page.getByRole("status").filter({ hasText: "標準の接続" });
-      await expect(notice).toContainText("配備で設定した接続です。削除と、名前・URL・認証方式の変更はできません。");
+      await expect(notice).toContainText("配備で設定した接続のため、変えられるのはタイムアウトだけです。");
       await expect(page.locator("#mcp-server-base-url")).toBeDisabled();
       await expect(page.locator("#mcp-server-base-url")).toHaveValue("http://127.0.0.1:8000/api/mcp");
       await expect(page.locator("#mcp-server-base-url")).toHaveAccessibleDescription(/AGENT_EXTERNAL_RAG_MCP_URL/);

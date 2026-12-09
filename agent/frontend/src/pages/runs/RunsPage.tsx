@@ -8,7 +8,6 @@ import {
   CombinedBanner,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   DEFAULT_RUN_PERIOD,
@@ -487,13 +486,7 @@ export function RunsPage() {
       <PageHeader
         wide
         title={isList ? t("nav.runs") : editor.target.kind === "new" ? t("run.form.submit") : t("run.detail")}
-        subtitle={
-          isList
-            ? t("page.runs.subtitle")
-            : editor.target.kind === "new"
-              ? t("run.form.runtimeHint")
-              : t("run.detailDescription")
-        }
+        subtitle={isList ? t("page.runs.subtitle") : undefined}
         back={
           !isList
             ? {
@@ -550,7 +543,6 @@ export function RunsPage() {
                 <Card className="min-w-0">
                   <CardHeader>
                     <CardTitle>{t("run.form.submit")}</CardTitle>
-                    <CardDescription>{t("run.form.runtimeHint")}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     {/* grid の外に単独で置く選択欄は値の長さの幅（業務 Agent の名前は lg。#613）。 */}
@@ -809,7 +801,6 @@ function RunFormSkeleton({ draftSwitch }: { draftSwitch: boolean }) {
     <Card className="min-w-0" aria-hidden="true" data-skeleton="form">
       <CardHeader>
         <CardTitle>{t("run.form.submit")}</CardTitle>
-        <CardDescription>{t("run.form.runtimeHint")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <FieldSkeleton width="lg" fieldLabel={t("run.form.agent")} />
@@ -881,7 +872,6 @@ function RunHistoryList({
     <Card className="min-w-0">
       <CardHeader>
         <CardTitle>{t("run.history")}</CardTitle>
-        <CardDescription>{t("run.historyDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {toolbar}
@@ -925,7 +915,6 @@ function RunHistorySkeleton() {
     <Card className="min-w-0">
       <CardHeader>
         <CardTitle>{t("run.history")}</CardTitle>
-        <CardDescription>{t("run.historyDescription")}</CardDescription>
       </CardHeader>
       <CardContent>
         <TableSkeleton columns={4} />

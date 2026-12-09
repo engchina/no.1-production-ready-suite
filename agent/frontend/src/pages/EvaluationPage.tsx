@@ -591,7 +591,6 @@ function EvaluationOverview({
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle>{t("evaluation.jobs.title")}</CardTitle>
-            <CardDescription>{t("evaluation.jobs.description")}</CardDescription>
           </CardHeader>
           <CardContent>
             {jobs.isLoading ? (
@@ -851,7 +850,6 @@ function JobView({
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle>{t("evaluation.capability.title")}</CardTitle>
-            <CardDescription>{t("evaluation.capability.description")}</CardDescription>
           </CardHeader>
           <CardContent>
             <CapabilityTable items={summary.capabilities} jobId={job.id} />
@@ -863,7 +861,7 @@ function JobView({
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle>{t("evaluation.stability.title")}</CardTitle>
-            <CardDescription>{t("evaluation.stability.description", { trials: summary.trials ?? 1 })}</CardDescription>
+            <CardDescription>{t("evaluation.stability.description")}</CardDescription>
           </CardHeader>
           <CardContent>
             <StabilityTable items={job.case_trials} jobId={job.id} />
@@ -874,7 +872,6 @@ function JobView({
       <Card className="min-w-0">
         <CardHeader>
           <CardTitle>{t("evaluation.results.title")}</CardTitle>
-          <CardDescription>{t("evaluation.results.description")}</CardDescription>
         </CardHeader>
         <CardContent>
           <ResultsTable

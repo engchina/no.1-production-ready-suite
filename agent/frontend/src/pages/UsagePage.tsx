@@ -156,7 +156,6 @@ function UsageContent({
       <Card className="min-w-0">
         <CardHeader>
           <CardTitle>{t("usage.breakdown.title")}</CardTitle>
-          <CardDescription>{t("usage.breakdown.description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <Tabs
@@ -212,7 +211,6 @@ function UsageContent({
                 />
               </TabPanel>
               <TabPanel idPrefix="usage" id="model" value={view} className="space-y-3">
-                <p className="text-xs text-fg-muted">{t("usage.model.description")}</p>
                 {models.length === 0 ? (
                   <EmptyState title={t("usage.model.empty.title")} hint={t("usage.model.empty.description")} />
                 ) : (
