@@ -204,3 +204,35 @@ def test_unknown_scope_does_not_fall_back_to_whole_document() -> None:
     )
     assert result["total"] == result["cell_total"] == 0
     assert result["payload"]["elements"] == result["payload"]["tables"] == []
+
+
+def test_summary_window_keeps_heading_level_inference_record() -> None:
+    """見出しの階層の推定の記録は、章節ナビゲーションの上に出すため概要でも返す（#6276）。"""
+    payload = {
+        "raw_text": "",
+        "elements": [],
+        "pages": [],
+        "parser_artifacts": {
+            "parser_backend": "docling",
+            "heading_level_inference": {
+                "status": "skipped",
+                "reason": "too_few_headings",
+                "headings": 2,
+                "unresolved_headings": 2,
+                "nested": {"ignored": True},
+            },
+        },
+    }
+    view = extraction_window(payload, mode="summary", offset=0, limit=25)
+    assert view["payload"]["parser_artifacts"]["heading_level_inference"] == {
+        "status": "skipped",
+        "reason": "too_few_headings",
+        "headings": 2,
+        "unresolved_headings": 2,
+    }
+
+
+def test_summary_window_omits_heading_level_inference_when_not_recorded() -> None:
+    payload = {"raw_text": "", "elements": [], "pages": [], "parser_artifacts": {}}
+    view = extraction_window(payload, mode="summary", offset=0, limit=25)
+    assert "heading_level_inference" not in view["payload"]["parser_artifacts"]

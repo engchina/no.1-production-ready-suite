@@ -7,6 +7,7 @@ import type {
   ExtractionTable,
   ExtractionTableCell,
 } from "./api";
+import { parseHeadingLevelInference, type HeadingLevelInferenceRecord } from "./heading-level-inference";
 
 export interface SourceDerivationView {
   derivationId: string;
@@ -37,6 +38,8 @@ export interface ParsedStructuredExtraction {
   fields: ExtractionField[];
   parserArtifacts: Record<string, JsonScalar>;
   sourceDerivation: SourceDerivationView | null;
+  /** 見出しの階層の推定の記録（`parser_artifacts.heading_level_inference`。無ければ null。#6276）。 */
+  headingLevelInference: HeadingLevelInferenceRecord | null;
 }
 
 export interface ExtractionElementStats {
@@ -78,6 +81,7 @@ export function parseStructuredExtraction(input: unknown): ParsedStructuredExtra
     fields,
     parserArtifacts: metadataValue(source.parser_artifacts),
     sourceDerivation: parseSourceDerivation(source.parser_artifacts),
+    headingLevelInference: parseHeadingLevelInference(source.parser_artifacts),
   };
 }
 

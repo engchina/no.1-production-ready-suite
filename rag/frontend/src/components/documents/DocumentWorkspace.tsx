@@ -33,6 +33,7 @@ import {
 } from "./DocumentClassificationFields";
 import { DocumentPreview } from "./DocumentPreview";
 import { DocumentSectionsPanel } from "./DocumentSectionsPanel";
+import { HeadingLevelInferenceNote } from "./HeadingLevelInferenceNote";
 import { DocumentSummaryPanel } from "./DocumentSummaryPanel";
 import { LanguagePackRecipeSummary, languagePackBuildText } from "./LanguagePackDocumentPanel";
 import { languagePackBuildNotice } from "./LanguagePackDocumentPanel.logic";
@@ -1744,6 +1745,7 @@ export function DocumentWorkspace({
             ) : null}
             {unaligned && inspectorTab !== "export" && inspectorTab !== "navigation" ? <Banner severity={scopeStatus === "version_mismatch" ? "warning" : "info"} className="mb-2">{t(scopeStatus === "version_mismatch" ? "flow.inspector.versionMismatch" : "flow.inspector.unmapped")}</Banner> : null}
             {inspectorTab === "navigation" ? <div role="tabpanel" id="inspector-panel-navigation" aria-labelledby="inspector-tab-navigation" tabIndex={0} className="relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]">
+              <HeadingLevelInferenceNote record={parsedExtraction.headingLevelInference} />
               <DocumentSectionsPanel documentId={documentId} recipeId={selectedRecipeId} onPageSelect={selectPage}
                 onSectionSelect={section => {
                   if (section.page_start !== null) { setSectionFocus(null); selectPage(section.page_start); }
