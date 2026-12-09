@@ -837,7 +837,6 @@ export function FeedbackManagementPage() {
     <>
       <PageHeader wide
         title={t("nav.feedbackManagement")}
-        subtitle={t("feedbackManagement.subtitle")}
         // フィードバック履歴の詳細を開いているときだけ、左上に「一覧へ戻る」（#2283・#5071）。
         back={
           activeView === "appFeedback" && selectedFeedbackId
@@ -1088,7 +1087,6 @@ export function FeedbackManagementPage() {
             >
               <DbObjectPanelHeader
                 title={t("feedbackManagement.index.title")}
-                description={t("feedbackManagement.index.hint")}
                 icon={DatabaseZap}
                 action={profileSelect}
               />
@@ -1799,7 +1797,6 @@ function FeedbackEntriesList({
       <DbObjectPanelHeader
         headingId="feedback-entries-list-heading"
         title={t("feedbackManagement.entries.listTitle")}
-        description={t("feedbackManagement.entries.listHint")}
         icon={MessageSquareText}
       />
       {/* 件数は一覧の上の 1 か所（ListCount。#1891）。総数は API の total（サーバー側のページング）。 */}
@@ -1895,7 +1892,6 @@ function FeedbackEntryDetail({
       <DbObjectPanelHeader
         headingId="feedback-entry-detail-heading"
         title={t("feedbackManagement.entries.selectedSql")}
-        description={entry ? t("feedbackManagement.entries.detailHint") : undefined}
         icon={Code2}
         action={
           actions.length > 0 ? (

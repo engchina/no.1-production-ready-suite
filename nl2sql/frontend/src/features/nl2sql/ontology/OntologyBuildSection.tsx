@@ -449,7 +449,6 @@ function sourceDocumentDeleteBusyKey(sourceDocumentId: string): string {
 function SavedSourceDocumentsList({
   documents,
   loading,
-  profileLabel,
   deletingSourceDocumentId = "",
   deleteDisabled = false,
   deleteDisabledTitle = "",
@@ -457,7 +456,6 @@ function SavedSourceDocumentsList({
 }: {
   documents: OntologySourceDocument[];
   loading: boolean;
-  profileLabel?: string;
   deletingSourceDocumentId?: string;
   deleteDisabled?: boolean;
   deleteDisabledTitle?: string;
@@ -474,13 +472,6 @@ function SavedSourceDocumentsList({
           <h4 className="text-sm font-semibold text-fg">
             {t("profiles.ontologyBuild.savedFiles")}
           </h4>
-          <p className="text-xs leading-5 text-fg-muted">
-            {profileLabel
-              ? t("profiles.ontologyBuild.savedFilesHintForProfile", {
-                  profile: profileLabel,
-                })
-              : t("profiles.ontologyBuild.savedFilesHint")}
-          </p>
         </div>
       </div>
       {/* 読み直しは一覧を残したまま、ほかの読み込み中と同じく一覧の先頭に全幅の行で出す（見出しの右のバッジにしない。#2510）。 */}
@@ -1584,7 +1575,6 @@ export function OntologyBuildSection({
         <DbObjectPanelHeader
           icon={UploadCloud}
           title={t("profiles.ontologyBuild.setupTitle")}
-          description={t("profiles.ontologyBuild.setupHint")}
         />
         <Banner severity="info">{t("profiles.ontologyBuild.longRunningHint")}</Banner>
         {/* 入力の並び（業務の説明・構築資料・Q/A ファイル）は FormGrid（最大 60rem・1 列。#1891）。 */}
@@ -1673,7 +1663,6 @@ export function OntologyBuildSection({
             <SavedSourceDocumentsList
               documents={savedSourceDocuments}
               loading={savedSourceDocumentsLoading}
-              profileLabel={profileLabel}
               deletingSourceDocumentId={deletingSourceDocumentId}
               deleteDisabled={savedSourceDocumentDeleteDisabled}
               deleteDisabledTitle={
@@ -1723,7 +1712,6 @@ export function OntologyBuildSection({
         {<DbObjectPanelHeader
           icon={FileText}
           title={t("profiles.ontologyBuild.reviewTitle")}
-          description={t("profiles.ontologyBuild.reviewHint")}
         />}
       {!job && busy === "start" ? (
         <TimedLoadingState
@@ -1945,7 +1933,6 @@ export function OntologyBuildSection({
               {draftDirty && <StatusBadge variant="warning" label={t("profiles.ontologyBuild.markdownUnsaved")} />}
             </span>
           }
-          description={t("profiles.ontologyBuild.markdownHint")}
           testId="ontology-build-markdown-actions"
         >
           <CopyButton

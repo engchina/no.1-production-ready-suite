@@ -434,7 +434,6 @@ export function EvaluationPage() {
           className={sectionClass}
           titleId="quality-evaluation-conditions"
           title={t("qualityEvaluation.conditions.title")}
-          description={t("qualityEvaluation.conditions.description")}
         >
           {pageLoading ? (
             // 読み込み中は条件のフォームの形の Skeleton で領域を予約する（messaging.md §3.6）。
@@ -747,7 +746,6 @@ export function EvaluationPage() {
             className={sectionClass}
             titleId="quality-evaluation-progress"
             title={t("qualityEvaluation.progress.title")}
-            description={t("qualityEvaluation.progress.description")}
           >
             <div>
               {!currentJobId ? (
@@ -787,7 +785,6 @@ export function EvaluationPage() {
             className={sectionClass}
             titleId="quality-evaluation-summary"
             title={t("qualityEvaluation.summary.title")}
-            description={t("qualityEvaluation.summary.description")}
             actions={
               currentJob && TERMINAL_STATUSES.has(currentJob.status) ? (
                 <Button
@@ -850,7 +847,6 @@ export function EvaluationPage() {
           className={sectionClass}
           titleId="quality-evaluation-details"
           title={t("qualityEvaluation.details.title")}
-          description={t("qualityEvaluation.details.description")}
         >
           {/* グリッドの子の最小幅を 0 にし、結果表（min-w 74rem）が枠と Pagination を横へ押し出さないようにする。 */}
           <div className="min-w-0">
@@ -911,7 +907,6 @@ export function EvaluationPage() {
           className={sectionClass}
           titleId="quality-evaluation-recent"
           title={t("qualityEvaluation.recent.title")}
-          description={t("qualityEvaluation.recent.description")}
         >
           {jobActionError?.origin === "recent" ? (
             <ApiErrorBanner

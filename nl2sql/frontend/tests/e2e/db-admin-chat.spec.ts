@@ -964,7 +964,7 @@ test("変更する文を含む「すべて実行」は確認語を 1 回入れ�
   await ask(page, "件数を見てから消す");
   const region = page.getByTestId("db-admin-chat-run-all-region");
   // トランザクションの扱い（上から順に・最初のエラーで止める・全部成功したときだけ commit）を示す。
-  await expect(region.getByText("1 つのトランザクションで上から順に実行します", { exact: false })).toBeVisible();
+  await expect(region.getByText("1 つのトランザクションで上から順に実行し", { exact: false })).toBeVisible();
   const runAll = region.getByTestId("db-admin-chat-run-all");
   await expect(runAll).toBeDisabled();
   await region.getByRole("textbox", { name: "実行確認語" }).fill("ADMIN_EXECUTE");

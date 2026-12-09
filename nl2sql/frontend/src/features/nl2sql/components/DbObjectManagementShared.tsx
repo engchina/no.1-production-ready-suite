@@ -116,7 +116,6 @@ export interface DbObjectGridLabels {
   kind?: string;
   /** 行の操作の列の読み上げ名（`rowActions` を渡すとき）。 */
   actions?: string;
-  hint: string;
   loading: string;
   emptyTitle: string;
   emptyHint: string;
