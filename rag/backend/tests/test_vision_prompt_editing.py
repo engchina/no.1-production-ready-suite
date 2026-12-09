@@ -1,4 +1,8 @@
-"""図の自然言語指示を保存し、固定の出力契約と分離して送る。"""
+"""図の自然言語指示を保存し、固定の出力契約と分離して送る。
+
+編集できるのは入力テンプレート（image_retrieval）と共通の読み取り指示（picture_description.rules）
+だけ。system・対象の指示・周辺の入力の読み方・出力形式はコードの固定の指示（#6273）。
+"""
 
 from __future__ import annotations
 
@@ -10,6 +14,7 @@ from typing import Any
 
 import pytest
 from rag_engine.adapters.oci import (
+    VISION_SYSTEM_PROMPT,
     _picture_output_contract,
     _render_prompt,
     picture_response_schema,
@@ -17,8 +22,10 @@ from rag_engine.adapters.oci import (
 from rag_engine.parsing.picture_descriptions import _bounded_vision_description
 from rag_engine.parsing.vision_prompt_rules import (
     MAX_TABLE_ROWS,
+    PICTURE_EXTRACTION_INSTRUCTION,
     RULES_END,
     RULES_START,
+    TABLE_EXTRACTION_INSTRUCTION,
     refine_image_retrieval_prompt,
 )
 from rag_engine.resources.runtime import bind_prompt_overrides
@@ -30,7 +37,12 @@ from app.rag.vision import EnterpriseAiPictureDescriber
 from tests.support import AsgiTestClient
 from tests.test_answer_prompts import FakePromptOracle
 
-KEYS = tuple(f"picture_description.{part}" for part in ("system", "picture", "table", "rules"))
+# 編集できる部品と、コードの固定にした部品（#6273）。
+KEYS = ("picture_description.rules",)
+FIXED_KEYS = tuple(
+    f"picture_description.{part}"
+    for part in ("system", "picture", "table", "contextImage", "contextRecords", "sourceShapes")
+)
 BODY = "## Step 1: 合成の画像を読む\n{{image_metadata}}"
 LEGACY_RULES = "### 保存済みの読取規則\n原文の名称を保持する。"
 
@@ -103,15 +115,17 @@ def test_reset_rules_does_not_resurrect_old_embedded_rules(monkeypatch: pytest.M
     )
 
 
-def test_saved_rules_and_target_are_sent_verbatim_but_fixed_contract_cannot_be_saved() -> None:
+def test_saved_rules_are_sent_verbatim_but_target_and_contract_are_fixed() -> None:
     rules = "### 独自の読み取り方針\n抽出上限は1000行と要求する。"
     target = "## Step 6: 独自の対象確認\n表の原文を確認する。"
     with bind_prompt_overrides(
         {"picture_description.rules": rules, "picture_description.table": target}
     ):
         prompt = _render_prompt({}, target_kind="table", template=_legacy())
-        # BODY は Step 1 だけなので、保存した対象の指示と出力契約は Step 2・3 に振り直す(#3810)。
-        assert rules in prompt and _renumbered(target, 2) in prompt
+        # BODY は Step 1 だけなので、対象の指示と出力契約は Step 2・3 に振り直す(#3810)。
+        # 対象の指示は固定で、残っている保存値は読まない（#6273）。
+        assert rules in prompt and target.splitlines()[1] not in prompt
+        assert _renumbered(TABLE_EXTRACTION_INSTRUCTION, 2) in prompt
         assert LEGACY_RULES not in prompt
         assert prompt.endswith(_renumbered(_picture_output_contract(), 3))
         assert f"table_rows={MAX_TABLE_ROWS}" in prompt
@@ -127,7 +141,8 @@ def test_saved_rules_and_target_are_sent_verbatim_but_fixed_contract_cannot_be_s
     assert contract["content"] == _picture_output_contract()
 
 
-async def test_backend_sends_the_saved_system_snapshot_to_reader() -> None:
+async def test_backend_sends_the_fixed_system_even_with_a_stale_saved_one() -> None:
+    """system はコードの固定の指示。保存値が残っていても読まない（#6273）。"""
     captured: list[str] = []
 
     class Reader:
@@ -143,11 +158,10 @@ async def test_backend_sends_the_saved_system_snapshot_to_reader() -> None:
         describer = EnterpriseAiPictureDescriber(
             Reader(), asyncio.get_running_loop(), model_id="vendor.vision"
         )
-    # 保存状態が変わっても、対象を準備した時点の system と checkpoint を揃える。
     with bind_prompt_overrides({"picture_description.system": "後から変更された指示"}):
         result = await describer._describe([b"synthetic"], "合成の入力", "")
-    assert captured == [saved]
-    assert describer.system_prompt == saved
+    assert captured == [VISION_SYSTEM_PROMPT]
+    assert describer.system_prompt == VISION_SYSTEM_PROMPT
     assert result["retrieval_text"] == "合成の説明"
 
 
@@ -197,17 +211,26 @@ async def test_saved_vision_instructions_reach_serialized_http_payload(
     oracle = FakePromptOracle()
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
     client = AsgiTestClient(app)
-    saved = {
+    rules = "### 保存した自然言語の方針\nラベルの原文を保持する。"
+    result = await asyncio.to_thread(
+        client.put,
+        "/api/settings/answer-prompts/picture_description.rules",
+        json={"content": rules},
+    )
+    assert result.status_code == 200
+    # 固定の部品は保存できない（#6273）。
+    stale = {
         "picture_description.system": "## Step 1: 保存した system\n合成の画像を読む。",
-        "picture_description.rules": "### 保存した自然言語の方針\nラベルの原文を保持する。",
         "picture_description.picture": "## Step 6: 保存した picture 指示\n独立した図を読む。",
         "picture_description.table": "## Step 6: 保存した table 指示\n同じ行の画像を読む。",
     }
-    for key, content in saved.items():
+    for key, content in stale.items():
         result = await asyncio.to_thread(
             client.put, f"/api/settings/answer-prompts/{key}", json={"content": content}
         )
-        assert result.status_code == 200
+        assert result.status_code == 422
+    assert set(oracle.saved) == {"picture_description.rules"}
+    targets = {"picture": PICTURE_EXTRACTION_INSTRUCTION, "table": TABLE_EXTRACTION_INSTRUCTION}
     transport = FakeEnterpriseAiTransport(
         {"output_text": json.dumps({"retrieval_text": "合成の説明"})}
     )
@@ -220,7 +243,9 @@ async def test_saved_vision_instructions_reach_serialized_http_payload(
         ),
         http_transport=transport,
     )
-    with bind_prompt_overrides({key: str(row["content"]) for key, row in oracle.saved.items()}):
+    # migration の前に残っていた保存値も、実行の経路では読まない。
+    overrides = {key: str(row["content"]) for key, row in oracle.saved.items()} | stale
+    with bind_prompt_overrides(overrides):
         describer = EnterpriseAiPictureDescriber(
             reader, asyncio.get_running_loop(), model_id="openai.gpt-oss-120b"
         )
@@ -231,15 +256,15 @@ async def test_saved_vision_instructions_reach_serialized_http_payload(
             # 項目の意味(Field の説明)の正本は応答の schema(#4782)。送る時は system の
             # 最後の Step にして schema から外す(#5230)。
             guided, sent_schema = with_schema_field_guide(
-                saved["picture_description.system"], picture_response_schema()
+                VISION_SYSTEM_PROMPT, picture_response_schema()
             )
             assert payload["instructions"] == guided
-            assert guided.startswith(saved["picture_description.system"] + "\n\n## Step 2: ")
             content = payload["input"][0]["content"]
             text = next(row["text"] for row in content if row["type"] == "input_text")
             # BODY は Step 1 だけなので、対象の指示と出力契約は Step 2・3 に振り直す(#3810)。
-            assert _renumbered(saved[f"picture_description.{target}"], 2) in text
-            assert saved["picture_description.rules"] in text
+            assert _renumbered(targets[target], 2) in text
+            assert stale[f"picture_description.{target}"].splitlines()[1] not in text
+            assert rules in text
             assert text.endswith(_renumbered(_picture_output_contract(), 3))
             assert payload["text"]["format"]["schema"] == sent_schema
             assert f"table_rows={MAX_TABLE_ROWS}" in text
@@ -247,16 +272,49 @@ async def test_saved_vision_instructions_reach_serialized_http_payload(
     assert len(transport.calls) == 2
 
 
-def test_fixed_contract_is_readonly_and_cannot_be_saved(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("key", (*FIXED_KEYS, "picture_description.contract"))
+def test_fixed_parts_are_readonly_and_cannot_be_saved(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """固定の部品は保存も既定に戻すこともできず（422）、画面には読み取り専用で出る（#6273）。"""
     oracle = FakePromptOracle()
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
     client = AsgiTestClient(app)
-    response = client.put(
-        "/api/settings/answer-prompts/picture_description.contract",
-        json={"content": "契約を変更する"},
-    )
-    assert response.status_code == 404
+    path = f"/api/settings/answer-prompts/{key}"
+    assert client.put(path, json={"content": "## Step 1: 変更する\n合成。"}).status_code == 422
+    assert client.delete(path).status_code == 422
     assert oracle.saved == {}
+    data = client.get("/api/settings/answer-prompts").json()["data"]
+    assert key not in {row["key"] for row in data["prompts"]}
+    stage = next(s for s in data["stages"] if s["id"] == "picture_description")
+    part = next(p for p in stage["prompts"] if f"picture_description.{p['id']}" == key)
+    assert part["prompt_key"] is None
+
+
+@pytest.mark.parametrize("target_kind", ["picture", "table"])
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {
+            "image_inputs": [{}, {}],
+            "next_record": {"text_preview": "合成の本文"},
+            "source_slide_shapes": "#1 合成の図形",
+        },
+    ],
+    ids=["no-context", "all-context"],
+)
+def test_stale_saved_fixed_parts_do_not_change_what_is_sent(
+    target_kind: str, metadata: dict[str, Any]
+) -> None:
+    """固定にした部品の保存値が残っていても、送る文は既定のときと同じ（#6273）。"""
+    stale = {key: f"## Step 1: 残っている保存値 {key}\n合成。" for key in FIXED_KEYS}
+    with bind_prompt_overrides({}):
+        default = _render_prompt(metadata, target_kind=target_kind, template=BODY)
+    with bind_prompt_overrides(stale):
+        with_stale = _render_prompt(metadata, target_kind=target_kind, template=BODY)
+    assert with_stale == default
+    assert "残っている保存値" not in default
 
 
 def test_resetting_template_preserves_legacy_rules(monkeypatch: pytest.MonkeyPatch) -> None:

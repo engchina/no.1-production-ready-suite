@@ -48,3 +48,25 @@ export function isRetrievalPromptStage(stage: { id?: string; phase: string }): b
   // 条件認識だけは回答前の確認の指示として「回答プロンプト」に置く。
   return stage.id !== "support_guide_conditions" && ["question", "retrieval"].includes(stage.phase);
 }
+
+/** 段の部品（backend の `readonly_prompt_stages` の 1 件）。 */
+export interface AnswerPromptPartLike {
+  id: string;
+  content: string;
+  prompt_key?: string | null;
+}
+
+/**
+ * 部品が 2 つ以上の段の読み取り専用の部品を、送る順に 1 つの文にまとめる（#6273）。
+ * 各部品の前に「## 部品の名前（使う条件）」の 1 行を置く。編集欄の部品は本文を別の欄に出すので、
+ * 送る順の位置が分かるよう見出しだけを置く。部品が 1 つの段と、読み取り専用の部品が無い段はまとめない（null）。
+ */
+export function combinedReadonlyPrompt(
+  parts: readonly AnswerPromptPartLike[],
+  heading: (partId: string) => string
+): string | null {
+  if (parts.length < 2 || parts.every((part) => part.prompt_key)) return null;
+  return parts
+    .map((part) => (part.prompt_key ? `## ${heading(part.id)}` : `## ${heading(part.id)}\n\n${part.content.trim()}`))
+    .join("\n\n");
+}

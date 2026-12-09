@@ -8,6 +8,7 @@ import { expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers"
 // 以前の system prompt の版（作成・有効化）は削除した。
 
 const ROLE_LABEL = "役割と回答の書き方";
+const READONLY_LABEL = "読み取り専用の指示（モデルへ送る順）";
 
 /** 生成の段を開き、役割の文の編集欄を返す。 */
 async function openRoleField(page: Page) {
@@ -41,12 +42,23 @@ for (const viewport of [
     await expect(page.getByRole("heading", { name: "回答プロンプト", exact: true, level: 1 })).toBeVisible();
     await expect(page.getByText("回答生成のプロンプト", { exact: true })).toHaveCount(0);
     await expect(await openRoleField(page)).toBeEditable();
-    // 固定の部分・入力テンプレートなど、ほかの部分は読み取り専用で、保存の操作は役割の文の 1 組だけ。
+    // 固定の部分・入力テンプレートなど、ほかの部分は 1 つの読み取り専用の欄に送る順でまとまり（#6273）、
+    // 保存の操作は役割の文の 1 組だけ。
     const stage = page.getByTestId("answer-prompt-stage-generation");
-    const fixed = stage.getByRole("textbox", { name: "必ず足す指示：信頼の境界・引用・出力の形（読み取り専用）", exact: true });
+    const fixed = stage.getByRole("textbox", { name: READONLY_LABEL, exact: true });
     await expect(fixed).toHaveAttribute("readonly", "");
-    await expect(stage.getByRole("textbox", { name: "入力テンプレート", exact: true })).toHaveAttribute("readonly", "");
+    await expect(stage.locator("textarea[readonly]")).toHaveCount(1);
     await expect(stage.locator("textarea:not([readonly])")).toHaveCount(1);
+    const headings = [
+      "## 根拠を分けて読む指示（根拠が 1 回の入力の上限を超えるとき）",
+      "## 役割と回答の書き方（上の編集欄の内容）",
+      "## 必ず足す指示：信頼の境界・引用・出力の形（常に）",
+      "## 前提を示す指示（「前提を示して回答する」のとき）",
+      "## 入力テンプレート（常に）",
+    ];
+    // 部品は送る順（backend の並び）に、見出しの後に本文を置く。
+    expect((await fixed.inputValue()).split("\n").filter((line) => headings.includes(line))).toEqual(headings);
+    await expect(fixed).not.toHaveValue(/合成の役割の文/);
     await expect(page.getByRole("button", { name: "プロンプトを保存", exact: true })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "版を作成" })).toHaveCount(0);
     await expect(page.getByTestId("prompt-version-list")).toHaveCount(0);
@@ -258,7 +270,7 @@ test("編集・読み取り専用のプロンプトは所属区画の全幅を�
   await page.route("**/api/settings/answer-prompts**", route => route.fulfill({ json: answerPromptsEnvelope(DEFAULT_ROLE, false) }));
   await page.goto("/settings/prompts");
   const role = await openRoleField(page);
-  const fixed = page.getByRole("textbox", { name: "必ず足す指示：信頼の境界・引用・出力の形（読み取り専用）", exact: true });
+  const fixed = page.getByRole("textbox", { name: READONLY_LABEL, exact: true });
   const widths = testInfo.project.name === "desktop" ? [1280, 1920] : [375];
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });

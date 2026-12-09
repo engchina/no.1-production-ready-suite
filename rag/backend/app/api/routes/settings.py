@@ -68,6 +68,7 @@ from app.config import (
 )
 from app.rag.answer_prompts import (
     EDITABLE_PROMPT_KEYS,
+    READONLY_PROMPT_KEYS,
     readonly_prompt_stages,
     required_tokens,
     stage_prompt_permission,
@@ -701,6 +702,7 @@ async def put_answer_prompt(
 ) -> ApiResponse[AnswerPromptsData]:
     """編集できるプロンプトを保存する(次の回答・次の解析から使う)。"""
     _require_answer_prompt_permission(request, key)
+    _reject_readonly_prompt(key)
     try:
         validate_answer_prompt(key, payload.content)
         if key == "image_retrieval":
@@ -732,6 +734,7 @@ async def put_answer_prompt(
 async def reset_answer_prompt(key: str, request: Request) -> ApiResponse[AnswerPromptsData]:
     """保存したプロンプトを消して既定値へ戻す。"""
     _require_answer_prompt_permission(request, key)
+    _reject_readonly_prompt(key)
     if key not in EDITABLE_PROMPT_KEYS:
         raise HTTPException(status_code=404, detail="プロンプトが見つかりません。")
     oracle = OracleClient()
@@ -749,6 +752,18 @@ async def reset_answer_prompt(key: str, request: Request) -> ApiResponse[AnswerP
                     await oracle.save_answer_prompt("image_retrieval", body)
     await oracle.delete_answer_prompt(key)
     return ApiResponse(data=_answer_prompts_data(await oracle.list_answer_prompts()))
+
+
+def _reject_readonly_prompt(key: str) -> None:
+    """画面に読み取り専用で出す部品は保存も既定に戻すこともできない（422。#6273）。
+
+    知らない key は 404 のまま。保存値は migration で消し、実行でも読まない。
+    """
+    if key in READONLY_PROMPT_KEYS:
+        raise HTTPException(
+            status_code=422,
+            detail="この指示は固定のため、保存も既定に戻すこともできません。",
+        )
 
 
 def _require_answer_prompt_permission(request: Request, key: str) -> None:

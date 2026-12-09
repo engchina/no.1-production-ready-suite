@@ -100,6 +100,9 @@ from app.rag.language_pack_retired_fields import (
     remove_retired_language_pack_fields,
 )
 from app.rag.prompt_overrides_4782_generation_migration import removed_prompt_overrides_sql
+from app.rag.prompt_overrides_6273_vision_migration import (
+    removed_prompt_overrides_sql as removed_vision_prompt_overrides_sql,
+)
 from app.rag.request_context import with_system_access
 from app.rag.runtime_rules_4799_migration import removed_runtime_rules_sql
 from app.rag.search_answer_profile_migration import rename_sql as search_answer_profile_rename_sql
@@ -1395,6 +1398,24 @@ END;
                 " unit.title）と、検索の文（SEARCH_TEXT）の 1 行目を書き換えます。前の題名"
                 "（文書のファイル名）は RAG_DOCUMENTS に残ります。案内の文・関係・参照・埋め込み・"
                 "文書・chunk は変えず、Wiki の作り直しは要りません。行は消しません。"
+            ),
+        )
+    )
+    # 図・画像の読み取りで編集欄を外した指示の保存値を消す（#6273。#4782 と同じ扱い）。
+    sections.append(
+        OracleSchemaSection(
+            name="20261209_6273_vision_prompt_overrides",
+            table_name="rag_answer_prompts",
+            sql=removed_vision_prompt_overrides_sql(),
+            destructive_note=(
+                "RAG_ANSWER_PROMPTS から、図・画像の読み取りで編集欄を外した指示の保存値"
+                "（PROMPT_KEY が picture_description.system・picture_description.picture・"
+                "picture_description.table・picture_description.contextImage・"
+                "picture_description.contextRecords・picture_description.sourceShapes の行）を"
+                "削除します。ほかの行（image_retrieval・picture_description.rules・generation.role・"
+                "evaluation.*・取込の指示）は変えません。編集した文を残す必要があれば、適用前に"
+                "該当の行の CONTENT を export してください。削除後は復元できず、ほかの編集欄へは"
+                "写しません。"
             ),
         )
     )

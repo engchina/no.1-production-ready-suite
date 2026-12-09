@@ -137,27 +137,16 @@ IMAGE_TEMPLATE_3 = (
     "## Step 2: 合成の入力を読む\n{{image_metadata}}\n\n"
     "## Step 3: 合成の説明を組み立てる\n見えている内容だけを書く。\n"
 )
-PICTURE_SAVED = "## Step 6: 合成の図を読む\n独立した図の文字を読む。"
-TABLE_SAVED = "## Step 6: 合成の表を読む\n同じ行の画像を読む。"
 RULES_SAVED = "### 合成の読取方針\nラベルの原文を保持する。"
-SYSTEM_SAVED = (
-    "## Step 1: 合成の画像説明を作る\n合成の役割。\n\n"
-    "## Step 2: 合成の結果を返す\nJSON だけを返す。\n"
-)
 
+# 図・画像の読み取りで編集できるのはテンプレートと共通の読み取り指示だけ（#6273）。
 VISION_CASES = [
     {},
-    {"picture_description.picture": PICTURE_SAVED, "picture_description.table": TABLE_SAVED},
-    {"picture_description.rules": RULES_SAVED, "picture_description.system": SYSTEM_SAVED},
+    {"picture_description.rules": RULES_SAVED},
     {IMAGE_RETRIEVAL_PROMPT_KEY: IMAGE_TEMPLATE_3},
-    {
-        IMAGE_RETRIEVAL_PROMPT_KEY: IMAGE_TEMPLATE_3,
-        "picture_description.picture": PICTURE_SAVED,
-        "picture_description.table": TABLE_SAVED,
-        "picture_description.rules": RULES_SAVED,
-    },
+    {IMAGE_RETRIEVAL_PROMPT_KEY: IMAGE_TEMPLATE_3, "picture_description.rules": RULES_SAVED},
 ]
-VISION_IDS = ["defaults", "target", "rules-and-system", "template-3-steps", "all"]
+VISION_IDS = ["defaults", "rules", "template-3-steps", "all"]
 
 
 @pytest.mark.parametrize("saved", VISION_CASES, ids=VISION_IDS)
@@ -174,19 +163,13 @@ async def test_ingestion_picture_prompt_keeps_continuous_steps(saved: dict[str, 
     system = str(reader.calls[0]["system_prompt"])
     assert_continuous_steps(prompt)
     assert_continuous_steps(system)
-    in_user = {
-        key: content
-        for key, content in saved.items()
-        if key not in {"picture_description.system", "picture_description.table"}
-    }
+    in_user = dict(saved)
     # テンプレートの差し込み口は値に置き換わるので、差し込み口の行は除いて比べる。
     if IMAGE_RETRIEVAL_PROMPT_KEY in in_user:
         in_user[IMAGE_RETRIEVAL_PROMPT_KEY] = in_user[IMAGE_RETRIEVAL_PROMPT_KEY].split(
             "{{image_metadata}}"
         )[1]
     assert_saved_text_is_sent(in_user, prompt)
-    if "picture_description.system" in saved:
-        assert system == saved["picture_description.system"]
 
 
 @pytest.mark.parametrize("saved", VISION_CASES, ids=VISION_IDS)
@@ -201,9 +184,4 @@ def test_table_prompt_keeps_continuous_steps(saved: dict[str, str]) -> None:
     with bind_prompt_overrides(vision):
         prompt = _render_prompt({}, target_kind="table", template=template)
     assert_continuous_steps(prompt)
-    in_user = {
-        key: content
-        for key, content in vision.items()
-        if key in {"picture_description.table", "picture_description.rules"}
-    }
-    assert_saved_text_is_sent(in_user, prompt)
+    assert_saved_text_is_sent(vision, prompt)

@@ -265,8 +265,8 @@ async def test_ingestion_skips_structure_when_not_applicable(
     assert storage.keys == []
 
 
-async def test_ingestion_vision_stage_passes_structure_and_saved_reading_instruction() -> None:
-    """取込の Vision の段が構造を読み取りへ渡し、画面で編集した読み方の指示を使う。"""
+async def test_ingestion_vision_stage_passes_structure_and_fixed_reading_instruction() -> None:
+    """取込の Vision の段が構造を読み取りへ渡し、読み方は固定の指示を使う（#6273）。"""
     reader = FakeReader()
     pipeline = _pipeline()
     pipeline._vlm = reader
@@ -285,7 +285,7 @@ async def test_ingestion_vision_stage_passes_structure_and_saved_reading_instruc
 
     assert len(reader.calls) == 1
     prompt = reader.calls[0]["prompt"]
-    assert "### 合成の読み方" in prompt and VISION_SOURCE_SHAPES_INSTRUCTION not in prompt
+    assert "### 合成の読み方" not in prompt and VISION_SOURCE_SHAPES_INSTRUCTION in prompt
     assert SOURCE_SLIDE_SHAPES_KEY in prompt
     figure = next(element for element in result.elements if element.element_id == "docling-p1-2")
     assert "■ 原ファイルの図形" in figure.text and "- #12: #3 " in figure.text

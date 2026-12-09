@@ -3028,8 +3028,9 @@ class IngestionPipeline:
         from app.rag.answer_prompts import default_prompt
 
         saved = await self._saved_prompt_snapshot()
+        # 図・画像の読み取りで編集できるのは、テンプレートと共通の読み取り指示だけ（#6273）。
         vision_overrides = {
-            key: value for key, value in saved.items() if key.startswith("picture_description.")
+            key: value for key, value in saved.items() if key == "picture_description.rules"
         }
         job = _VISION_JOB.get()
         override = saved.get(IMAGE_RETRIEVAL_PROMPT_KEY)

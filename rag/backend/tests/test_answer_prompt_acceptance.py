@@ -1,8 +1,8 @@
 """#3753 の受入: 工程の指示の保存・既定復帰の実行への反映、要求単位の解決、権限と差し込み口の検証。
 
-編集できる部分（生成の役割の文 generation.role、picture_description.contextImage /
-contextRecords）を、API の保存から実行の組み立てまで通す。
-生成の固定の部分と読み方は編集できない（#4782）。
+編集できる部分（生成の役割の文 generation.role、図・画像の共通の読み取り指示
+picture_description.rules）を、API の保存から実行の組み立てまで通す。
+生成の固定の部分と読み方は編集できない（#4782）。図・画像の周辺の入力の読み方も固定（#6273）。
 """
 
 from __future__ import annotations
@@ -27,17 +27,14 @@ from tests.test_answer_engine import FakeGenAi, FakeOracle, _fake_llm
 from tests.test_answer_prompts import FakePromptOracle, _prompt, client
 
 _ROLE = "generation.role"
-_IMAGE = "picture_description.contextImage"
-_RECORDS = "picture_description.contextRecords"
+_RULES = "picture_description.rules"
 _SAVED = {
     _ROLE: "## Step 1: 合成の役割\n合成の役割で回答する。",
-    _IMAGE: "### 合成の周辺の画像の案内\n枠を確認する。",
-    _RECORDS: "### 合成の周辺の記録の案内\n前後の記録を確認する。",
+    _RULES: "### 合成の読み取りの方針\n合成の原文を保持する。",
 }
 _OWNER = {
     _ROLE: "menu.settings_prompts",
-    _IMAGE: "menu.settings_parser_adapters",
-    _RECORDS: "menu.settings_parser_adapters",
+    _RULES: "menu.settings_parser_adapters",
 }
 
 
@@ -45,9 +42,7 @@ def _executed(key: str) -> str:
     """実行の経路でモデルへ渡す部分を組み立てる（該当する入力があるときの内容）。"""
     if key == _ROLE:
         return grounded.generation_system_prompt()
-    metadata: dict[str, Any] = (
-        {"image_inputs": [{}, {}]} if key == _IMAGE else {"next_record": {"text_preview": "合成"}}
-    )
+    metadata: dict[str, Any] = {"image_inputs": [{}, {}], "next_record": {"text_preview": "合成"}}
     return _render_prompt(metadata, template=DEFAULT_IMAGE_RETRIEVAL_PROMPT)
 
 

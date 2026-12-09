@@ -157,15 +157,19 @@ _CONTEXT_RECORD_KEYS = (
 
 
 def vision_context_instructions(metadata: dict[str, Any]) -> list[str]:
-    """周辺の画像・記録・原ファイルの図形の読み方を、その入力がある呼び出しの分だけ返す。"""
+    """周辺の画像・記録・原ファイルの図形の読み方を、その入力がある呼び出しの分だけ返す。
+
+    読み方はシステムが付ける入力（target_highlight の枠・metadata の key・接続線の座標）の契約と
+    1 対 1 で対応するので、保存した上書きは読まない（コードの固定の指示。#6273）。
+    """
     parts: list[str] = []
     image_inputs = metadata.get("image_inputs")
     if isinstance(image_inputs, list) and len(image_inputs) > 1:
-        parts.append(resolve_prompt("picture_description.contextImage", VISION_CONTEXT_IMAGE_INSTRUCTION))
+        parts.append(VISION_CONTEXT_IMAGE_INSTRUCTION)
     if any(metadata.get(key) for key in _CONTEXT_RECORD_KEYS):
-        parts.append(resolve_prompt("picture_description.contextRecords", VISION_CONTEXT_RECORDS_INSTRUCTION))
+        parts.append(VISION_CONTEXT_RECORDS_INSTRUCTION)
     if metadata.get(SOURCE_SLIDE_SHAPES_KEY):
-        parts.append(resolve_prompt("picture_description.sourceShapes", VISION_SOURCE_SHAPES_INSTRUCTION))
+        parts.append(VISION_SOURCE_SHAPES_INSTRUCTION)
     return parts
 
 

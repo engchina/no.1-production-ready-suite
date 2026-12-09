@@ -4,7 +4,9 @@ rag_poc はプロンプトをファイル(`prompts/<key>.txt`)へ保存したが
 (`rag_answer_prompts`)に保存し、rag_engine の runtime の ``prompt_overrides`` で渡す。
 回答生成・文書解析・文書分割の編集可能な指示は、それぞれの設定画面で管理する。
 生成は役割と回答の書き方だけを編集でき、信頼の境界・出力の形・引用の決まりと、質問・検索の
-内部の段の文はコードで管理する（画面には読み取り専用で出す。#4782）。
+内部の段の文はコードで管理する（画面には読み取り専用で出す。#4782）。図・画像の読み取りは
+入力テンプレートと共通の読み取り指示だけを編集でき、system・対象の指示・周辺の入力の読み方は
+コードの固定の指示にする（#6273）。
 """
 
 from __future__ import annotations
@@ -221,18 +223,28 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
 
 # 段の部分のうち編集できるもの（#4782）。生成は役割と回答の書き方だけ。
 # 信頼の境界・出力の形・引用の決まりと、質問・検索の内部の段の文は編集させない。
-_EDITABLE_STAGE_PARTS = frozenset({"generation.role"})
+# 図・画像の読み取りは共通の読み取り指示だけ（入力テンプレートは image_retrieval）。system・
+# 対象の指示・周辺の入力の読み方は、システムが付ける入力の契約と対応するので編集させない（#6273）。
+_EDITABLE_STAGE_PARTS = frozenset({"generation.role", "picture_description.rules"})
 
 # 実行の段に対応する、編集できる自然言語の指示。既存の解析設定の key は維持する。
 STAGE_PROMPT_REFS = {
     f"{stage.id}.{part_id}": ref
     for stage in PROMPT_STAGES
     for part_id, ref in stage.parts
-    if stage.id == "picture_description"
-    or stage.phase == "evaluation"
-    or f"{stage.id}.{part_id}" in _EDITABLE_STAGE_PARTS
+    if stage.phase == "evaluation" or f"{stage.id}.{part_id}" in _EDITABLE_STAGE_PARTS
 }
 EDITABLE_PROMPT_KEYS = (*EDITABLE_PROMPT_KEYS, *STAGE_PROMPT_REFS)
+
+# 画面に読み取り専用で出す部品の key（図・画像の読み取りのテンプレートと出力形式を含む）。
+# 保存・既定に戻す要求は、知らない key（404）と分けて 422 で断る（#6273）。
+READONLY_PROMPT_KEYS = frozenset(
+    {
+        *(f"{stage.id}.{part_id}" for stage in PROMPT_STAGES for part_id, _ref in stage.parts),
+        "picture_description.template",
+        "picture_description.contract",
+    }
+).difference(EDITABLE_PROMPT_KEYS)
 
 
 def required_tokens(key: str) -> tuple[str, ...]:
@@ -303,6 +315,7 @@ def readonly_prompt_stages(
         ]
         if stage.id == "picture_description":
             # 解析と同じ正規化を使い、保存済みのテンプレートに足す共通規則も含める。
+            # 編集する key は image_retrieval（画面の「プロンプト」の欄。#6273）。
             parts.insert(
                 1,
                 {
@@ -312,6 +325,7 @@ def readonly_prompt_stages(
                         if image_prompt is not None
                         else default_prompt(IMAGE_RETRIEVAL_PROMPT_KEY)
                     )[0],
+                    "prompt_key": IMAGE_RETRIEVAL_PROMPT_KEY,
                 },
             )
             from rag_engine.adapters.oci import _picture_output_contract
