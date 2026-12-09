@@ -96,7 +96,7 @@ type WalletDownloadSource = "auto" | "wallet-field" | "adb-refresh";
 type AdbManagementOperation = "save" | "refresh" | "start" | "stop";
 
 /**
- * ADB の操作の失敗の 1 文目（失敗した操作の文。messaging.md §10.3。#6215）。「ADB の最新情報を取得」は操作の文を持たない
+ * ADB の操作の失敗の 1 文目（失敗した操作の文。messaging.md §10.3。#6215）。「ADB の情報と Wallet を再取得」は操作の文を持たない
  * （backend の文か、汎用の文）。
  */
 const ADB_OPERATION_FAILURE_KEYS: Partial<
@@ -817,7 +817,7 @@ function AdbManagementCard({
     info && (info.lifecycle_state || info.status !== "success"),
   );
   const refreshWalletPending = refreshAttemptedWallet && walletEnsurePending;
-  // 「保存」と「ADB の最新情報を取得」は同じ保存の mutation と Wallet の取得を使うが、スピナーは
+  // 「保存」と「ADB の情報と Wallet を再取得」は同じ保存の mutation と Wallet の取得を使うが、スピナーは
   // 押したボタンだけが出す。もう一方は下の busy で disabled にするだけ（buttons.md §8。#819）。
   const saveOrRefreshPending = saveSettings.isPending || refreshWalletPending;
   const saveButtonLoading = activeOperation === "save" && saveOrRefreshPending;
@@ -919,7 +919,7 @@ function AdbManagementCard({
   const startButtonLoading = startPressed || lifecycle === "STARTING";
   const stopButtonLoading = stopPressed || lifecycle === "STOPPING";
 
-  // 押した操作の説明を優先する（STARTING / STOPPING の間に「ADB の最新情報を取得」を押したときなど）。
+  // 押した操作の説明を優先する（STARTING / STOPPING の間に「ADB の情報と Wallet を再取得」を押したときなど）。
   const adbProcessingLabel =
     saveButtonLoading || refreshButtonLoading
       ? t("settings.adb.processing.refresh")
@@ -951,7 +951,7 @@ function AdbManagementCard({
   return (
     <Card id="adb-management" className="scroll-mt-4">
       <CardHeader>
-        {/* 見出しの行の右端に、カード全体を対象にする「ADB の最新情報を取得」を置く。 */}
+        {/* 見出しの行の右端に、カード全体を対象にする「ADB の情報と Wallet を再取得」を置く。 */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <CardTitle className="flex flex-wrap items-center gap-2">

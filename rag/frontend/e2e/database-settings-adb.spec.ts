@@ -258,7 +258,7 @@ test("起動後に lifecycle がポーリングで自動更新される(STARTING
   await page.getByRole("button", { name: "起動", exact: true }).click();
   await expect(page.getByText("OCI ADB: 起動中")).toBeVisible();
 
-  // クリックや「ADB の最新情報を取得」なしで、ポーリングにより起動済みへ更新される。
+  // クリックや「ADB の情報と Wallet を再取得」なしで、ポーリングにより起動済みへ更新される。
   await expect(page.getByText("OCI ADB: 起動済み")).toBeVisible({ timeout: 15000 });
 });
 

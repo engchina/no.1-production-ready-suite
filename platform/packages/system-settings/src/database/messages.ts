@@ -3,7 +3,7 @@
  * key は NL2SQL の i18n key と同じにして、移設したコードをそのまま使えるようにしている。
  */
 export const DATABASE_MESSAGES = {
-  "settings.adb.action.refresh": "ADB の最新情報を取得",
+  "settings.adb.action.refresh": "ADB の情報と Wallet を再取得",
   "settings.adb.action.start": "起動",
   "settings.adb.action.stop": "停止",
   "settings.adb.actions.label": "Autonomous Database の操作",
