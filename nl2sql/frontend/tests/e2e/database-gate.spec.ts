@@ -289,7 +289,7 @@ test("未設定でも共通の起動案内から設定ページを Gate 外で�
   const settingsLink = await expectDatabaseGate(page, {
     title: "データベースの接続情報が未設定です",
     message:
-      "NL2SQL を使うには、データベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
+      "NL2SQL を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
     actionHref: "/settings/database",
   });
   await expect(page.getByText(/RAG 機能/)).toHaveCount(0);
@@ -543,7 +543,7 @@ test("接続設定の不備は診断コードと補足を示し、ok の診断�
   await expectDatabaseGate(page, {
     title: "データベースの接続情報が未設定です",
     message:
-      "NL2SQL を使うには、データベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
+      "NL2SQL を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
     actionHref: "/settings/database",
   });
   await expect(page.getByText("診断コード: walletless_tls_dsn_required", { exact: true })).toBeVisible();

@@ -246,7 +246,7 @@ test("送信のジョブが実行まで行い、結果の行を 1 回だけ受�
   // 空の状態の案内（#1176: SQL 生成の画面と同じく、送信で実行する）。
   await page.goto("/chat");
   await expect(
-    page.getByText("前の質問と SQL を踏まえて続けて質問できます", { exact: false }),
+    page.getByText("同じ会話の中では、前の質問と SQL を踏まえて SQL を生成します", { exact: false }),
   ).toBeVisible();
   const turn = await sendQuestion(page);
   expect(state.jobRequests[0]).toMatchObject({ chat: true, profile_id: "sales" });

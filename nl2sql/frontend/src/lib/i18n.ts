@@ -9,7 +9,7 @@ const CONFIRM_FEATURE = "回答前の確認";
 const nl2sqlJa = {
   ...TRACE_DETAILS_JA,
   "nav.chat": "チャット",
-  "chat.subtitle": "業務プロファイルのデータに質問し、SQL と結果を確かめながら会話する",
+  "chat.subtitle": "業務プロファイルのデータに質問し、SQL と結果を確かめながら会話を続ける",
   "chat.profile": "業務プロファイル",
   // 回答の注意書き（設定は製品ごと。#2405・#2449）
   "answer.notice.label": "回答の注意書き",
@@ -76,7 +76,7 @@ const nl2sqlJa = {
   "chat.loading": "会話を読み込んでいます",
   "chat.historyLoading": "会話の履歴を読み込んでいます",
   "chat.empty": "質問を入力して会話を始めます",
-  "chat.emptyHint": "同じ会話では、前の質問と SQL を踏まえて続けて質問できます（例: 「多い順にして」）。",
+  "chat.emptyHint": "同じ会話の中では、前の質問と SQL を踏まえて SQL を生成します（例: 「多い順にして」）。",
   "chat.historyEmpty": "会話はまだありません",
   // system_admin の会話の履歴の利用者（#1889）。
   "chat.historyOwner": "{date}・{name}",
@@ -171,9 +171,9 @@ const nl2sqlJa = {
     "前回の実行（{at}）: 先頭の {rows} 行を取得（さらに行があります）・{columns} 列。結果の行は保存していません。",
   "chat.execute.last.failed.readOnly": "前回の実行（{at}）は失敗しました。",
   // DB 管理チャット（#2264）。チャットと同じ部品・同じ書き方（副題・空の状態）にし、名詞だけを変える。
-  "dbAdminChat.subtitle": "データベースに質問し、SQL と実行の結果を確かめながら会話する",
+  "dbAdminChat.subtitle": "データベースに質問し、SQL と実行の結果を確かめながら会話を続ける",
   "dbAdminChat.conversation": "DB 管理の会話",
-  "dbAdminChat.emptyHint": "同じ会話では、前の質問を踏まえて続けて質問できます（例: 「使用率の高い順にして」）。生成した SQL は自動では実行しません。",
+  "dbAdminChat.emptyHint": "同じ会話の中では、前の質問と SQL を踏まえて SQL を生成します（例: 「使用率の高い順にして」）。生成した SQL は自動では実行しません。",
   "dbAdminChat.sendFailed": "SQL を生成できませんでした。",
   "dbAdminChat.noSql": "SQL は生成しませんでした。",
   // 文ごとの分類（#2333）。バッジはアイコンでも状態を示す（色だけにしない）。
@@ -542,7 +542,7 @@ const nl2sqlJa = {
   "security.permissions.listHint": "ロールを選ぶと、付与している機能権限の件数と業務プロファイルを確認できます。",
   // placeholder は欄の幅に収める（375px・狭い列。#1891）。機能権限・業務プロファイルの名前でも絞り込める。
   "security.permissions.searchPlaceholder": "ロール名・権限で検索",
-  "security.permissions.formHint": "保存すると、このロールのユーザーに次のリクエストから反映されます。",
+  "security.permissions.formHint": "保存すると、このロールのユーザーに次の操作から反映されます。",
   "security.roles.listHint": "検索・並び替え・行アクションから対象ロールを確認できます。",
   "security.roles.workspaceLabel": "ロール一覧と詳細作業領域",
   "security.roles.taskPanelLabel": "ロール管理タスク",
@@ -620,7 +620,7 @@ const nl2sqlJa = {
   "security.deepsec.driver": "Oracle ドライバーモード",
   "security.deepsec.connectionSecurity": "接続セキュリティ",
   "security.deepsec.dataUser": "共有 DATA USER",
-  "security.deepsec.banner.disabled": "Deep Data Security が無効です。DATA USER パスワードを保存すると、有効にする設定を反映します。",
+  "security.deepsec.banner.disabled": "Deep Data Security が無効です。DATA USER パスワードを保存すると、NL2SQL_ORACLE_DEEPSEC_ENABLED を true にして有効にします。",
   "security.deepsec.banner.passwordMissing": "DATA USER パスワードが未設定です。保存すると、次の適用・検証から使います。",
   "security.deepsec.config.title": "DATA USER 認証情報",
   "security.deepsec.config.password": "DATA USER パスワード",
@@ -1795,6 +1795,7 @@ const nl2sqlJa = {
   "ontologyPlayground.stage.aggregate": "集計質問の一致",
   "ontologyPlayground.stage.noMatch": "一致なし",
   "ontologyPlayground.serverSearch.run": "サーバ検索(埋め込み)",
+  "ontologyPlayground.serverSearch.hint": "「接地を確認」は名前・エイリアスだけで照合し、こちらは SQL 生成と同じ埋め込み検索で照合します。",
   "ontologyPlayground.serverSearch.progress": "埋め込みでオントロジーを検索しています",
   "ontologyPlayground.serverSearch.title": "サーバ検索結果(SQL 生成と同じ経路)",
   "ontologyPlayground.serverSearch.error": "サーバ検索に失敗しました。時間をおいて再試行してください。",
@@ -1904,7 +1905,7 @@ const nl2sqlJa = {
   "profiles.ontology.emptyHint":
     "上の「AI 構築 → Markdown 下書き確認 → オントロジーを公開」を完了すると、この Profile が許可した表・ビューと公開済みの関係が、関係グラフとしてここに表示されます。",
   "profiles.editor.selectAi": "Select AI 設定",
-  "profiles.selectAi.reasoningNote": "Region・LLM Model は Select AI・Select AI Agent にだけ使い、システム設定 › モデル の推論の量はこの 2 つに効きません。",
+  "profiles.selectAi.reasoningNote": "Region・LLM Model は Select AI・Select AI Agent にだけ使い、システム設定 › モデル の推論の量はこの 2 つに効きません。Enterprise AI Direct は既定のテキストモデルを使います。",
   "profiles.ontologyBuild.title": "オントロジー構築",
   "profiles.ontologyBuild.hint": "資料から Markdown 下書きを生成し、公開した版だけを SQL 生成に使います。",
   "profiles.ontologyBuild.profileScope": "対象: {profile}",
@@ -2456,7 +2457,7 @@ const nl2sqlJa = {
   "feedbackManagement.delete": "選択したフィードバックを削除",
   "feedbackManagement.deleted": "Select AI feedback を削除しました。",
   "feedbackManagement.deleteConfirmTitle": "フィードバックを削除しますか",
-  "feedbackManagement.deleteConfirmDescription": "選択した SQL_TEXT の Select AI feedback を Oracle 側から削除します。",
+  "feedbackManagement.deleteConfirmDescription": "選択した SQL_TEXT の Select AI feedback を Oracle 側から削除します。元に戻せません。",
   "feedbackManagement.index.title": "Select AI ベクトルインデックス",
   "feedbackManagement.index.threshold": "Similarity_Threshold",
   "feedbackManagement.index.matchLimit": "Match_Limit",
@@ -2608,7 +2609,7 @@ const nl2sqlJa = {
   "feedbackManagement.similarityIndex.noCandidatesTitle": "索引候補がありません",
   "feedbackManagement.similarityIndex.noCandidatesHint": "アプリ内フィードバックで管理者評価を「良い」にすると候補になります。",
   "questionLearning.subtitle": "質問から classifier 学習、プロファイル推薦、類似履歴検索を確認します。",
-  "qcm.subtitle": "質問から業務プロファイルを推薦する分類モデルを管理します。",
+  "qcm.subtitle": "質問を業務プロファイルに分類するモデルを、訓練データで学習・テストします。",
   "qcm.status.aria": "質問分類モデル管理ステータス",
   "qcm.metric.modelStatus": "モデル状態",
   "qcm.metric.updatedAt": "最終更新日時",

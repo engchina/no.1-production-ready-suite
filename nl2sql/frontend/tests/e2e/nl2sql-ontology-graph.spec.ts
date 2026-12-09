@@ -1110,7 +1110,7 @@ test("質問を接地すると分類とグラフ強調が表示され、入力�
   await expect(ontologyViewTab(playground, "全体")).toHaveAttribute("aria-selected", "true");
   await expect(playground.getByTestId("ontology-concept-graph-canvas")).toBeVisible();
   await expect(playground.getByTestId("ontology-selection-details-panel")).toContainText(
-    "グラフ上のノードや関係の線を選択"
+    "グラフのノードか関係の線を選ぶと"
   );
   await expect(playground.getByTestId("ontology-playground-clear")).toBeVisible();
   await expect(playground.getByTestId("ontology-playground-clear")).toBeDisabled();
@@ -1132,7 +1132,7 @@ test("質問を接地すると分類とグラフ強調が表示され、入力�
   await expect(ontologyViewTab(playground, "全体")).toHaveAttribute("aria-selected", "true");
   await expect(playground.getByTestId("ontology-concept-graph-canvas")).toBeVisible();
   await expect(playground.getByTestId("ontology-selection-details-panel")).toContainText(
-    "グラフ上のノードや関係の線を選択"
+    "グラフのノードか関係の線を選ぶと"
   );
   await expect(playground.getByTestId("ontology-playground-clear")).toBeVisible();
   await expect(playground.getByTestId("ontology-playground-clear")).toBeDisabled();
@@ -1879,7 +1879,7 @@ test("線をクリックすると関係の詳細をノードと同じ詳細の�
 
   const details = playground.getByTestId("ontology-selection-details-panel");
   await expect(details.getByRole("heading", { name: "詳細", exact: true })).toBeVisible();
-  await expect(details).toContainText("グラフ上のノードや関係の線を選択");
+  await expect(details).toContainText("グラフのノードか関係の線を選ぶと");
 
   const edge = playground.locator('.react-flow__edge[data-id="project-department"]');
   await expect(edge).toHaveCount(1);

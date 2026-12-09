@@ -2524,7 +2524,7 @@ test("Select AI 設定は requested order で並び狭い幅でも重ならな�
   // 推論の量（共通のモデル設定）は Select AI・Select AI Agent に効かないことを常設で示す。
   // Region・LLM Model は Select AI 用（#1684）。
   await expect(page.getByTestId("profile-select-ai-reasoning-note")).toHaveText(
-    "Region・LLM Model は Select AI・Select AI Agent にだけ使い、システム設定 › モデル の推論の量はこの 2 つに効きません。"
+    "Region・LLM Model は Select AI・Select AI Agent にだけ使い、システム設定 › モデル の推論の量はこの 2 つに効きません。Enterprise AI Direct は既定のテキストモデルを使います。"
   );
 
   await page.setViewportSize({ width: 375, height: 900 });
@@ -3517,7 +3517,7 @@ test("保存の 409（ほかの更新）は文に合わせて「最新の内容�
   await page.getByRole("button", { name: "保存", exact: true }).click();
 
   const saveError = page.getByTestId("profile-save-error");
-  await expect(saveError.getByRole("alert")).toContainText("ほかの操作でこの業務プロファイルが更新された");
+  await expect(saveError.getByRole("alert")).toContainText("ほかの操作で更新されたため、保存できませんでした。");
   const reload = saveError.getByRole("button", { name: "最新の内容を読み込む" });
   await expect(reload).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("profile-save-conflict.png") });
