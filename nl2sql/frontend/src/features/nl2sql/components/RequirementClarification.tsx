@@ -988,7 +988,7 @@ export function RequirementItemsList({ controller }: { controller: RequirementSe
         open={open}
         onOpenChange={setOpen}
         summaryProps={{ "data-testid": "nl2sql-clarification-requirements-toggle" }}
-        contentClassName="grid gap-2 p-3"
+        contentClassName="space-y-2 p-3"
       >
         <p className="text-xs leading-5 text-fg-muted">{t("nl2sql.clarification.requirementsHint")}</p>
         {overview.listed.length > 0 ? (

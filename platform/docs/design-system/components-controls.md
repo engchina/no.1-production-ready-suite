@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: ボタンと操作の部品"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-09
 ---
 
 # 共有 UI の部品の参照: ボタンと操作の部品
@@ -249,7 +249,7 @@ import { Wrench } from "lucide-react";
   open={diagnosticsOpen}
   onOpenChange={setDiagnosticsOpen}
   data-testid="document-diagnostics"
-  contentClassName="space-y-5"
+  contentClassName="space-y-5" // 子の間は既定で space-y-3（0.75rem）。space-y-N を渡すと置き換わる
 >
   <SourceProfilePanel … />
 </Disclosure>
@@ -265,6 +265,10 @@ import { Wrench } from "lucide-react";
 
 // 表のセルの中・回答の補足: plain + sm。summary に data-testid を付けるときは summaryProps
 <Disclosure variant="plain" size="sm" summary="分析" summaryProps={{ "data-testid": "analysis-toggle" }}>…</Disclosure>
+
+// ラベルと値の 2 行のように詰めるときは space-y-N で置き換える。grid の gap で空けるときは space-y-0 を足す
+<Disclosure variant="plain" size="sm" summary="確かめた質問" contentClassName="space-y-1">…</Disclosure>
+<Disclosure summary="エラーの詳細" contentClassName="grid gap-2 space-y-0">…</Disclosure>
 ```
 
 ### Disclosure の props
@@ -291,7 +295,7 @@ export interface DisclosureProps
   size?: DisclosureSize;         // 見出しの文字。md 14px / sm 12px
   summaryProps?: HTMLAttributes<HTMLElement>;  // data-testid など
   summaryClassName?: string;     // 見出しの局所的な調整（sticky・余白など）
-  contentClassName?: string;     // 内容の領域。card の既定は border-t + p-3、plain は pt-2
+  contentClassName?: string;     // 内容の領域。card の既定は border-t + p-3、plain は pt-2。子の間は既定で space-y-3（0.75rem。14px ルートで 10.5px）。space-y-N で置き換え、grid / flex の gap で空けるときは space-y-0 を足す（#6265）
   children?: ReactNode;
 }
 ```

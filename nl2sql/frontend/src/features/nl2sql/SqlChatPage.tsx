@@ -1157,6 +1157,8 @@ function SqlChatTurn({
               size="sm"
               summary={t("chat.requirement.applied")}
               summaryProps={{ "data-testid": "sql-chat-turn-requirement" }}
+              // ラベルと値の 2 行なので詰める（既定の 0.75rem にしない。#6265）。
+              contentClassName="space-y-1"
             >
               <p className="text-xs leading-5 text-fg-muted">{t("nl2sql.clarification.clarifiedQuestion")}</p>
               <p className="break-words text-sm leading-6 text-fg">{turn.requirement_question}</p>
