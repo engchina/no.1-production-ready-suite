@@ -145,8 +145,6 @@ export const DATABASE_MESSAGES = {
   "settings.database.placeholder.dbUser": "admin",
   "settings.database.placeholder.directDsn":
     "adb.example.oraclecloud.com:1522/service_name",
-  "settings.database.placeholder.password": "******",
-  "settings.database.placeholder.passwordSaved": "********",
   "settings.database.placeholder.secret": "更新する場合のみ入力",
   "settings.database.placeholder.serviceDsn": "DSN を選択してください",
   "settings.database.placeholder.serviceDsnManual": "ragdb_tp",

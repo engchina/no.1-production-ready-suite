@@ -18,6 +18,7 @@ API key・パスワード・token など、**保存済みの値を画面に出�
 | 決めたこと | 理由 |
 |---|---|
 | ラベルの行の右端に「保存済み / 未設定」を `StatusBadge`（`success` / `neutral`、アイコン付き）で出す | 保存済みかどうかは値を見せずに伝える必要がある。色だけに頼らない（`StatusBadge` の規約） |
+| placeholder に偽のマスク（`********` など）を置かない。保存済みのときは placeholder を出さないか、変更の手順を文で書く。値の形の例は `sk-xxxx…` のように `x` で書く（#6253） | `*` の字形は行の上の方に描かれ、欄の中央からずれて見える。偽のマスクは入力済みの値に見え、入力が要るかを誤解させる。保存済みかどうかはバッジ、空欄で保存したときの扱いは helper が示す |
 | 入力欄は `TextField` と同じ高さ（`--field-height`）・枠線・フォーカス表示。既定はマスク（`type="password"`）、`autoComplete="off"`・`spellCheck={false}` | 2 列の grid で隣の `TextField` と上端・高さをそろえる。secret をブラウザの補完・スペルチェックへ渡さない |
 | 表示の切り替えは入力欄の直後の共有 `Button`（`ghost` + `iconOnly`、`Eye` / `EyeOff`）。`aria-label` は「〜を表示 / 〜を隠す」 | アイコンだけのボタンには `aria-label` が要る。`#id + button` で引ける構造を 3 製品の E2E が使う |
 | 保存済みの値をサーバーから取り出す間（`revealPending`）は、切り替えが `loading`（共有 `Spinner`）になり押せない | ボタンの loading の規約と同じ。取得中の `aria-label`（例:「DB パスワードを取得中」）は `revealPendingLabel` で渡す |
