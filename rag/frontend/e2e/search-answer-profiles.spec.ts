@@ -1560,7 +1560,8 @@ for (const viewport of [
     await expect(contact).toHaveAccessibleDescription(/有効な窓口: 窓口 A/);
     expect(await findClippedPlaceholders(page)).toEqual([]);
     await expect(section.getByRole("switch")).toHaveCount(0);
-    await expect(section).toContainText("解決しない場合は、〈窓口〉へお問い合わせください。");
+    // 定型の文の〈窓口〉に入ることは、欄の補足の 1 行で示す（節の説明は 1 文のまま。D-6264）。
+    await expect(contact).toHaveAccessibleDescription(/「解決しない場合は、〈窓口〉へお問い合わせください。」の〈窓口〉に入る名前と連絡の方法を書きます。/);
 
     // システム設定と同じ値は、作業を止めずに「空にすると継承する」と案内する。
     const same = section.getByTestId("search-answer-profile-contact-same");
