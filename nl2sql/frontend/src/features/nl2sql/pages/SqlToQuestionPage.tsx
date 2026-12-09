@@ -417,7 +417,6 @@ export function SqlToQuestionPage() {
     <>
       <PageHeader wide
         title={t("nav.sqlToQuestion")}
-        subtitle={t("sqlToQuestion.subtitle")}
         actions={[
           {
             id: "refresh",
@@ -477,7 +476,6 @@ export function SqlToQuestionPage() {
                 headingId="sql-to-question-input-heading"
                 icon={ArrowRightLeft}
                 title={t("sqlToQuestion.input.title")}
-                description={t("sqlToQuestion.input.hint")}
               />
 
               {/* 業務プロファイル（対象の選択は lg）と対象 SQL（full）の並びは FormGrid の読みやすい幅まで（#1891）。 */}
@@ -645,7 +643,6 @@ export function SqlToQuestionPage() {
               headingId="sql-to-question-result-heading"
               icon={BookOpen}
               title={t("sqlToQuestion.result.title")}
-              description={t("sqlToQuestion.result.hint")}
             />
             {reverse ? (
               <section className="grid content-start gap-3 text-sm">

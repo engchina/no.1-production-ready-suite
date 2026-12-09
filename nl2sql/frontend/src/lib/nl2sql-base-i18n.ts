@@ -15,8 +15,7 @@ export const ja = {
   "common.action.downloaded": "ファイルをダウンロードしました。",
   "common.action.downloadFailed": "ファイルをダウンロードできませんでした。ブラウザのダウンロード設定を確認して再試行してください。",
   // DB ゲート（3製品共通の部品。#325）。既定の文言は platform が持ち、製品名の入る文言だけを上書きする（#820）。
-  "dbGate.notConfigured.message":
-    "NL2SQL の各機能（SQL 生成・データ準備・改善・運用）を利用するには、まずデータベースの接続情報を設定してください。設定が完了すると、この画面は自動的に利用できるようになります。",
+  "dbGate.notConfigured.message": "NL2SQL を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
   "dbGate.setupRequired.settingsHint":
     "OCI 認証・アップロード保存先・モデル・データベース・システムテーブル・外観と証明書の各設定ページは引き続き利用できます。",
   "dbGate.recovering": "保存済みの業務データを復元しています…",
@@ -50,34 +49,21 @@ export const ja = {
   "nav.settingsSelectAiCredential.sidebar": "Select AI Credential",
   "command.count": "{count} 件",
 
-  "settings.oci.subtitle": "OCI API キー認証情報を設定します。",
-  "settings.uploadStorage.subtitle":
-    "ドキュメントアップロード時の原本保存先を local または OCI Object Storage から選択します。",
 
-  "settings.model.subtitle":
-    "OCI Enterprise AI の LLM カタログと OCI Generative AI（埋め込み/リランク）のモデルを設定します。",
+  "settings.model.subtitle": "OCI Enterprise AI と OCI Generative AI（埋め込み・リランク）のモデルを設定します。",
 
-  "settings.database.subtitle": "Oracle AI Database への接続を設定します。",
-  "settings.systemTables.subtitle":
-    "NL2SQL 内部 schema、migration、保存領域の状態を確認・初期化します。",
-  "settings.selectAiCredential.subtitle":
-    "Select AI（DBMS_CLOUD_AI）が OCI を呼び出すための Credential を、データベースに作成・更新します。",
+  "settings.selectAiCredential.subtitle": "Select AI が OCI を呼び出すための Credential を、データベースに作成・更新します。",
   "settings.database.loading": "データベース設定を読み込んでいます",
   "settings.database.selectAiCredential.title": "Select AI Credential",
   "settings.database.selectAiCredential.loading": "Select AI Credential の状態を読み込んでいます",
-  "settings.database.selectAiCredential.description":
-    "Oracle DBMS_CLOUD_AI が OCI を呼び出すための署名鍵 Credential を、現在のデータベースユーザーに作成します。秘密鍵はブラウザへ返しません。",
   "settings.database.selectAiCredential.status.created": "作成済み",
   "settings.database.selectAiCredential.status.notCreated": "未作成",
   "settings.database.selectAiCredential.field.name": "Credential 名",
   "settings.database.selectAiCredential.field.schema": "Oracle schema",
   "settings.database.selectAiCredential.field.region": "Select AI 既定リージョン",
-  "settings.database.selectAiCredential.field.regionHelper":
-    "新しい業務プロファイルの初期値として使用します。Credential 自体の作成パラメータには含まれません。",
-  "settings.database.selectAiCredential.ociReady":
-    "サーバーの OCI 認証材料を利用できます。秘密鍵は Oracle の bind variable だけで渡されます。",
-  "settings.database.selectAiCredential.ociMissing":
-    "OCI 認証材料を準備できません。不足または修正が必要な項目: {fields}。OCI 認証設定を確認して、修正後に状態を再取得してください。",
+  "settings.database.selectAiCredential.field.regionHelper": "新しい業務プロファイルの初期値です。Credential の作成には使いません。",
+  "settings.database.selectAiCredential.ociReady": "サーバーの OCI 認証材料を利用できます。",
+  "settings.database.selectAiCredential.ociMissing": "OCI 認証材料を準備できません（不足・要修正: {fields}）。OCI 認証設定を直してから、状態を再取得してください。",
   "settings.database.selectAiCredential.missing.configFile": "OCI config",
   "settings.database.selectAiCredential.missing.user": "User OCID",
   "settings.database.selectAiCredential.missing.tenancy": "Tenancy OCID",

@@ -218,7 +218,6 @@ function ImportWizard({
       <DbObjectPanelHeader
         icon={Upload}
         title={t("dataTools.dbAdmin.importTitle")}
-        description={t("tableMgmt.import.note")}
       />
 
       <DbObjectStepIndicator
@@ -852,7 +851,7 @@ export function TableManagementPage() {
         // 全幅の詳細（#4645）は見出しを対象名にし、種類・列数・行数のバッジとコメントを添える。
         title={showingDetail ? selectedTableName : t("nav.tableManagement")}
         // コメントは一覧の行の値を使い、前へ / 次へで読み込む間も見出しの高さを変えない（押す位置を動かさない）。
-        subtitle={showingDetail ? selectedListItem?.comment || detail?.comment || undefined : t("tableMgmt.subtitle")}
+        subtitle={showingDetail ? selectedListItem?.comment || detail?.comment || undefined : undefined}
         meta={
           !showingDetail && firstTablePage?.refreshed_at
             ? t("common.schemaRefreshedAt", { date: formatDateTime(firstTablePage.refreshed_at) })
@@ -996,7 +995,6 @@ export function TableManagementPage() {
                 title: t("tableMgmt.list.title"),
                 comment: t("tableMgmt.grid.comment"),
                 actions: t("tableMgmt.grid.actions"),
-                hint: t("tableMgmt.grid.hint"),
                 loading: t("tableMgmt.list.loading"),
                 emptyTitle: t("tableMgmt.list.emptyTitle"),
                 emptyHint: t("tableMgmt.list.emptyHint"),

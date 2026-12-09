@@ -1228,7 +1228,6 @@ function ModelTrainPanel({
       <DbObjectPanelHeader
         icon={Play}
         title={t("qcm.train.title")}
-        description={t("qcm.train.hint")}
         action={
           <Button type="button" size="sm" loading={loading} disabled={!canTrain} onClick={onTrain} icon={BrainCircuit}>
             <span>{t("learning.classifier.train")}</span>
@@ -1318,7 +1317,6 @@ function ModelTestPanel({
         <DbObjectPanelHeader
           icon={Search}
           title={t("qcm.test.title")}
-          description={t("qcm.test.hint")}
           action={
             <Button type="button" size="sm" loading={loading} disabled={loading || !question.trim() || !ready} onClick={onPredict} icon={Search}>
               <span>{t("learning.classifier.predict")}</span>

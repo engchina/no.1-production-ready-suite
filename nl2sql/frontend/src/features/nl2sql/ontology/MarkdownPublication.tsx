@@ -162,10 +162,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
     {notPublished && <Banner severity="danger">{t("markdownOntology.notPublished")}</Banner>}
     {value && <section className="grid min-w-0 gap-3" aria-label={t("markdownOntology.check")}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-      <div className="grid min-w-0 gap-1">
-        <h3 className="text-sm font-semibold">{t("markdownOntology.check")}</h3>
-        <p className="text-xs leading-relaxed text-fg-muted">{t("markdownOntology.checkHint")}</p>
-      </div>
+      <h3 className="text-sm font-semibold">{t("markdownOntology.check")}</h3>
       <StatusBadge variant={hasErrors || dataValidationFailed || value.status === "failed" ? "danger" : value.status === "ready" ? hasWarnings ? "warning" : "success" : "info"} label={t(`markdownOntology.status.${hasErrors || dataValidationFailed ? "failed" : value.status}`)} />
       </div>
       {hasErrors && <Banner severity="danger">{t("markdownOntology.errorsBlockPublish")}</Banner>}

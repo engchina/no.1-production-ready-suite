@@ -366,8 +366,7 @@ def _oracle_error_hint(detail: str) -> str:
     return (
         "DATA USER（END USER）がまだ Oracle にありません。「DATA USER 認証」で "
         "DATA USER パスワードを保存して「Oracle へ同期」を実行するか、「基盤構成」で "
-        "V001.1 をもう一度適用してください"
-        "（V001.1 は保存済みのパスワードで DATA USER を作ります）。"
+        "V001.1 をもう一度適用してください。"
     )
 
 
@@ -1617,7 +1616,6 @@ class DeepSecService:
                     _statement_failure_message(
                         "Data Grant の適用が途中で止まりました。"
                         "DATA USER が行の制限なしに読める状態にはしていません。"
-                        "このロールの Data Grant は失敗として記録したため、"
                         "原因を解消してから、もう一度適用してください。",
                         errors[0],
                     ),
@@ -2120,8 +2118,8 @@ class DeepSecService:
             raise SecurityApiError(
                 409,
                 "Oracle の password reuse policy により、保存済み DATA USER パスワードを"
-                "再設定できませんでした。さらに保存済みパスワードで DATA USER ログインを"
-                "確認できなかったため、同期済みとは判断できません。Deep Data Security 画面で"
+                "再設定できず、そのパスワードでのログインも確認できませんでした。"
+                "Deep Data Security 画面で"
                 f"新しい DATA USER パスワードを保存してから同期してください: {login_error}",
             ) from exc
 

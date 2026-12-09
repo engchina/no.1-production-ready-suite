@@ -116,10 +116,7 @@ function SampleObjectSummary({ sampleInfo }: { sampleInfo: SampleDataInfo | null
 function SampleSqlPreview({ sql }: { sql: string }) {
   return (
     <section className="grid gap-2">
-      <div>
-        <p className="font-semibold text-fg">{t("dataTools.sample.sqlPreview")}</p>
-        <p className="mt-1 text-sm text-fg-muted">{t("dataTools.sample.sqlPreviewHint")}</p>
-      </div>
+      <p className="font-semibold text-fg">{t("dataTools.sample.sqlPreview")}</p>
       <pre data-surface="code" className="max-h-80 overflow-auto rounded-md border border-border bg-surface p-3 text-sm leading-6 text-fg">
         <code>{sql || "-"}</code>
       </pre>
@@ -504,7 +501,6 @@ export function SampleDataPage() {
               <DbObjectPanelHeader
                 icon={Database}
                 title={t("dataTools.sample.previewTitle")}
-                description={t("dataTools.sample.previewHint")}
               />
               <SampleObjectSummary sampleInfo={sampleInfo} />
               <SampleSqlPreview sql={sampleSqlPreview} />
