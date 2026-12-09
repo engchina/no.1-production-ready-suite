@@ -878,3 +878,19 @@ def test_worker_trace_survives_snapshot_and_does_not_invent_execution(
     finally:
         reset_trace_span_store()
         shutdown_tracing()
+
+
+def test_deepsec_enabled_after_start_requires_actor_without_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """画面で有効にした Deep Data Security は、再起動なしで投入の検査に効く（#6280）。"""
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
+    service = _worker(_repository())
+    monkeypatch.setattr(service, "_run_job_safely", lambda _job_id: None)
+    service.start_job(_request(), actor_user_uuid=None, actor_is_system_admin=True)
+
+    # 起動の後に画面から有効にした（Settings をその場で書き換える）。
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+
+    with pytest.raises(ValueError, match="認証済み actor"):
+        service.start_job(_request(), actor_user_uuid=None, actor_is_system_admin=True)
