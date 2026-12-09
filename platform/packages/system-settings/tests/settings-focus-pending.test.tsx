@@ -155,7 +155,7 @@ describe("データベース設定: 押したボタンがフォーカスを保�
     expect(host.querySelector<HTMLInputElement>("#oracle-user")?.matches(":disabled")).toBe(true);
     expect(host.querySelector<HTMLInputElement>("#oracle-password")?.matches(":disabled")).toBe(true);
     // ADB のカードの操作も無効にするだけ。
-    expectDisabledOnly(buttonByText("情報を再取得"));
+    expectDisabledOnly(buttonByText("ADB の最新情報を取得"));
     expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
   });
 
@@ -169,16 +169,34 @@ describe("データベース設定: 押したボタンがフォーカスを保�
     expect(host.querySelector<HTMLInputElement>("#oracle-user")?.matches(":disabled")).toBe(true);
   });
 
-  it("ADB の「情報を再取得」の Wallet の取得中も、押したボタンにフォーカスが残る（ページの fieldset で無効にしない）", async () => {
+  it("ADB の「保存」に続く Wallet の取得中も、押したボタンにフォーカスが残る（ページの fieldset で無効にしない）", async () => {
     await renderDatabasePage(databaseApi());
+    const adbSave = () => {
+      const button = host.querySelector<HTMLButtonElement>(
+        '[aria-label="Autonomous Database の操作"] button[data-form-action-id="save"]',
+      );
+      if (!button) throw new Error("ADB の「保存」が無い");
+      return button;
+    };
 
-    await press(buttonByText("情報を再取得"));
+    await press(adbSave());
     // ADB の設定の保存は解決済み。Wallet の取得（downloadDatabaseWallet）が続いている。
 
-    expectPressedKeepsFocus(buttonByText("情報を再取得"));
+    expectPressedKeepsFocus(adbSave());
     expectDisabledOnly(databaseFormButton("save"));
     expectDisabledOnly(databaseFormButton("test"));
     expect(host.querySelector<HTMLInputElement>("#oracle-user")?.matches(":disabled")).toBe(true);
+    expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
+  });
+
+  it("「OCI から Wallet を再取得」の取得中は、押したボタンにフォーカスが残り、DB 接続の操作は無効になる（#6257）", async () => {
+    await renderDatabasePage(databaseApi());
+
+    await press(buttonByText("OCI から Wallet を再取得"));
+
+    expectPressedKeepsFocus(buttonByText("OCI から Wallet を再取得"));
+    expectDisabledOnly(databaseFormButton("save"));
+    expectDisabledOnly(databaseFormButton("test"));
     expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
   });
 

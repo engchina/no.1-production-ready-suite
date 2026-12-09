@@ -955,9 +955,9 @@ export const api = {
       },
     );
   },
-  downloadDatabaseWallet: () =>
+  downloadDatabaseWallet: (options?: { force?: boolean }) =>
     settingsRequest<DatabaseWalletDownloadData>(
-      "/api/settings/database/wallet/download",
+      `/api/settings/database/wallet/download${options?.force ? "?force=true" : ""}`,
       { method: "POST" },
     ),
   revealDatabasePassword: () =>

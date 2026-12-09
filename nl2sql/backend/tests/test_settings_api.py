@@ -988,6 +988,41 @@ def test_download_database_wallet_is_idempotent_when_complete(
     assert resp.json()["data"]["status"] == "already_configured"
 
 
+def test_download_database_wallet_force_replaces_complete_wallet(
+    monkeypatch: MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """force=true は使える Wallet があっても OCI から取り直して置き換える（#6257）。"""
+    settings = _configure_wallet_download(monkeypatch, tmp_path)
+    shared_database.install_database_wallet(settings, _wallet_zip_bytes(), "wallet.zip")
+    calls: list[str] = []
+
+    class FakeDatabaseClient:
+        def __init__(self, settings: Settings) -> None:
+            self.settings = settings
+
+        async def get_autonomous_database(self, adb_ocid: str) -> AutonomousDatabaseInfo:
+            return _adb_info(adb_ocid, is_dedicated=False)
+
+        async def download_autonomous_database_wallet(
+            self,
+            adb_ocid: str,
+            password: str,
+            generate_type: str | None,
+            max_bytes: int,
+        ) -> bytes:
+            calls.append(adb_ocid)
+            return _wallet_zip_bytes()
+
+    monkeypatch.setattr(shared_database, "OciDatabaseClient", FakeDatabaseClient)
+
+    resp = client.post("/api/settings/database/wallet/download", params={"force": "true"})
+
+    assert resp.status_code == 200
+    assert resp.json()["data"]["status"] == "downloaded"
+    assert len(calls) == 1
+
+
 def test_download_database_wallet_refreshes_when_wallet_password_is_invalid(
     monkeypatch: MonkeyPatch,
     tmp_path: Path,

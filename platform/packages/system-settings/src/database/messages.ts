@@ -3,7 +3,7 @@
  * key は NL2SQL の i18n key と同じにして、移設したコードをそのまま使えるようにしている。
  */
 export const DATABASE_MESSAGES = {
-  "settings.adb.action.refresh": "情報を再取得",
+  "settings.adb.action.refresh": "ADB の最新情報を取得",
   "settings.adb.action.start": "起動",
   "settings.adb.action.stop": "停止",
   "settings.adb.actions.label": "Autonomous Database の操作",
@@ -57,17 +57,17 @@ export const DATABASE_MESSAGES = {
   "settings.adb.operationStatus.success": "成功",
   "settings.adb.operational.lifecycle": "OCI ADB",
   "settings.adb.placeholder.ocidEmpty": "未設定（platform/.env で設定）",
-  "settings.adb.processing.refresh": "Autonomous Database の情報と Wallet を取得しています",
+  "settings.adb.processing.save": "Autonomous Database の設定を保存し、情報と Wallet を確認しています",
   "settings.adb.processing.start": "Autonomous Database を起動しています",
   "settings.adb.processing.stop": "Autonomous Database を停止しています",
   "settings.adb.statusUnknown": "不明",
   "settings.adb.title": "Autonomous Database 管理",
-  "settings.aidp.action.refresh": "情報を再取得",
+  "settings.aidp.action.refresh": "AIDP の最新情報を取得",
   "settings.aidp.catalog.description":
     "External Catalog の登録は Oracle AI Data Platform の画面で行います（Master Catalog › Create catalog › External catalog）。次の値と、配備のときに指定した DB ユーザーのパスワードを入力してください。パスワードはこの画面に表示しません。",
   "settings.aidp.catalog.title": "External Catalog の登録に使う値",
   "settings.aidp.dbUser.checkFailed":
-    "データベースに接続できないため、DB ユーザーが在るかを確かめられませんでした。接続設定と Autonomous Database の状態を確認して、情報を再取得してください。",
+    "データベースに接続できないため、DB ユーザーが在るかを確かめられませんでした。接続設定と Autonomous Database の状態を確認して、「AIDP の最新情報を取得」で取り直してください。",
   "settings.aidp.dbUser.missing":
     "Autonomous Database に DB ユーザー {user} がありません。配備の手順（terraform/README.md「Oracle AI Data Platform」）で作成してください。",
   "settings.aidp.dbUser.notSet":
@@ -175,8 +175,9 @@ export const DATABASE_MESSAGES = {
     "ADB OCID が未設定のため自動取得は行いません。ADB OCID を設定するか、Wallet ZIP を手動でアップロードしてください。",
   "settings.database.wallet.autoDownload.pending":
     "OCI から Wallet を取得し、サーバーへ安全に設定しています…",
-  "settings.database.wallet.autoDownload.retry": "OCI から再取得",
-  "settings.database.wallet.autoDownload.retryAria": "OCI から Wallet を再取得",
+  "settings.database.wallet.autoDownload.retry": "再試行",
+  "settings.database.wallet.refetch": "OCI から Wallet を再取得",
+  "settings.database.wallet.autoDownload.retryAria": "Wallet の取得を再試行",
   "settings.database.wallet.autoDownload.success":
     "Oracle Wallet を OCI から取得し、サーバーへ設定しました。",
   "settings.database.wallet.help":

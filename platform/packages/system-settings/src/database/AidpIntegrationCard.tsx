@@ -94,7 +94,7 @@ export function AidpIntegrationCard({
       data-testid="settings-aidp-card"
     >
       <CardHeader>
-        {/* 見出しの行の右端に、カード全体を対象にする「情報を再取得」を置く（ADB の区画と同じ）。 */}
+        {/* 見出しの行の右端に、カード全体を対象にする「AIDP の最新情報を取得」を置く（ADB の区画と同じ）。 */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <CardTitle className="flex flex-wrap items-center gap-2">
