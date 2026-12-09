@@ -221,6 +221,8 @@ describe("DatabaseGate（表示）", () => {
     expect(html).toContain(DATABASE_GATE_MESSAGES["dbGate.openSystemTables"]);
     expect(html).not.toContain(DATABASE_GATE_MESSAGES["dbGate.openDatabaseSettings"]);
     expect(html).toContain("診断コード: migration_required");
+    // 開ける設定のページにシステムテーブルを挙げる（3 製品で同じ文。製品は上書きしない）。
+    expect(html).toContain(DATABASE_GATE_MESSAGES["dbGate.setupRequired.settingsHint"]);
     expect(renderGate("/settings/system-tables", client, <p>システムテーブル</p>)).toBe("<p>システムテーブル</p>");
   });
 
@@ -248,8 +250,9 @@ describe("DatabaseGate（表示）", () => {
       expect(html).not.toContain("<a");
       expect(html).not.toContain(DATABASE_GATE_MESSAGES["dbGate.openDatabaseSettings"]);
       expect(html).not.toContain(DATABASE_GATE_MESSAGES["dbGate.openSystemTables"]);
+      // フッターは出さない（本文の連絡の案内と重ねない。D-6264）。フッターに入る文は次の 2 つだけ。
       expect(html).not.toContain(DATABASE_GATE_MESSAGES["dbGate.settingsHint"]);
-      expect(html).toContain(DATABASE_GATE_MESSAGES["dbGate.contactAdmin.footer"]);
+      expect(html).not.toContain(DATABASE_GATE_MESSAGES["dbGate.setupRequired.settingsHint"]);
       expect(html).toMatch(/<button[^>]*type="button"[^>]*>.*再試行/);
     }
     const failed = renderGate("/profiles", clientWith(undefined, true));

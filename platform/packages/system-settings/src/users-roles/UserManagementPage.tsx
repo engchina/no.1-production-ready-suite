@@ -879,7 +879,6 @@ export function UserManagementPage({
         <PageHeader
           wide
           title={view === "edit" && editingUser ? userDisplayName(editingUser) : t("security.users.form.create")}
-          subtitle={view === "create" ? t("security.users.formHint") : undefined}
           status={view === "edit" && editingUser ? <UserStatusBadges user={editingUser} /> : undefined}
           // 一覧へ戻るは左上（#618）。確定（作成・保存）はフォームの末尾の FormActionBar（#1786）。
           back={back}
@@ -1133,7 +1132,6 @@ export function UserManagementPage({
       <PageHeader
         wide
         title={t("nav.securityUsers")}
-        subtitle={t("security.users.subtitle")}
         actions={[
           ...(canManage && !initialLoadFailed
             ? [

@@ -16,8 +16,6 @@ export const ja = {
   "common.action.downloadFailed": "ファイルをダウンロードできませんでした。ブラウザのダウンロード設定を確認して再試行してください。",
   // DB ゲート（3製品共通の部品。#325）。既定の文言は platform が持ち、製品名の入る文言だけを上書きする（#820）。
   "dbGate.notConfigured.message": "NL2SQL を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
-  "dbGate.setupRequired.settingsHint":
-    "OCI 認証・アップロード保存先・モデル・データベース・システムテーブル・外観と証明書の各設定ページは引き続き利用できます。",
   "dbGate.recovering": "保存済みの業務データを復元しています…",
   "dbGate.persistenceFailed.title": "保存済みの業務データを復元できません",
   "dbGate.persistenceFailed.message":

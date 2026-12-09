@@ -9,7 +9,6 @@ export const AUTH_MESSAGES = {
   required: "必須",
   requestId: "リクエストID",
   loginTitle: "システムにログイン",
-  loginSubtitle: "登録済みのアプリケーションユーザーで認証します。",
   loginUserId: "ログインユーザーID",
   loginPassword: "パスワード",
   loginSubmit: "ログイン",
@@ -41,12 +40,11 @@ export const AUTH_MESSAGES = {
   accountTabsLabel: "アカウントの設定",
   accountTabApiKeys: "API キー",
   accountTabPassword: "パスワード変更",
-  accountPasswordDescription: "新しいパスワードを設定します。変更すると、新しいパスワードでログインし直します。",
+  accountPasswordDescription: "変更すると、新しいパスワードでログインし直します。",
   accountPasswordLocal: "ローカルの認証（ログインの省略）ではパスワードを使いません。",
   // ログインの画面の「パスワードを忘れた場合」（#1873。メールの送信は無い）。
   loginForgotPassword: "パスワードを忘れた場合",
-  loginForgotPasswordHelp:
-    "管理者にパスワードのリセット（一時パスワードの発行）を依頼してください。一時パスワードでログインすると、新しいパスワードの設定に進みます。",
+  loginForgotPasswordHelp: "管理者にパスワードのリセット（一時パスワードの発行）を依頼してください。",
   sidebarLogout: "ログアウト",
   /** アカウント欄のロールの行の全文（title と読み上げ）。見える行はロールの表示名だけ（#1644）。 */
   sidebarRoles: "ロール: {roles}",

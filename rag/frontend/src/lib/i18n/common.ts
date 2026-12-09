@@ -29,8 +29,6 @@ export const commonJa = {
     "RAG を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
   "dbGate.setupRequired.message":
     "データベースには接続できています。RAG に必要なテーブル・索引が不足しているか、未適用の更新があります。運用設定の「システムテーブル」で「作成・更新」を実行してから、再試行してください。",
-  "dbGate.setupRequired.settingsHint":
-    "OCI 認証・アップロード保存先・モデル・データベース・システムテーブル・外観と証明書の各設定ページは引き続き利用できます。",
   "common.delete": "削除",
   "common.retry": "再試行",
   "common.listScrollLabel": "{list}。スクロールできます。",

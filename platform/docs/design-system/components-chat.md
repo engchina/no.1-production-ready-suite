@@ -438,7 +438,7 @@ const historyActions = useChatHistoryActions({
 | `canRename` が false の行は「名前の変更」を出さず（欄も開かない）、「削除」だけを出す。3 製品とも、他の利用者の会話（`owned=false`）の行で false を返す（#3244） | 名前の変更は持ち主だけ（backend も 403）。削除は運用の操作として system_admin もできる |
 | 名前の変更は行をその場の `TextField`（`maxLength` 80・`required`・ラベルは隠す）にし、Enter で保存・Esc で取り消し。空の名前は保存せず欄の下に「会話名を入力してください。」、保存の失敗も欄の下に API の文を出して欄へフォーカスを戻す | 一覧の位置を保ったまま直せる。入力の誤りは欄の直下（messaging.md §10） |
 | 削除は確認のダイアログ（danger・scrim では閉じない）を通し、結果は Toast。失敗は API の文を Toast | 取り消せない操作（buttons.md §5.1）。会話の一覧は残るので Toast で足りる |
-| 文言は `DEFAULT_CHAT_HISTORY_ACTION_LABELS`（RAG の文を正本にした）。確認の説明は「「{title}」を会話の履歴から削除します。削除した会話は開くことも続けることもできません。この操作は取り消せません。」 | 3 製品で同じ機能の文をそろえる（AGENTS.md「言語」）。Agent の Run・NL2SQL のジョブは監査のため残るので、「メッセージをすべて削除」とは書かない |
+| 文言は `DEFAULT_CHAT_HISTORY_ACTION_LABELS`（RAG の文を正本にした）。確認の説明は「「{title}」を会話の履歴から削除します。削除した会話は開くことも続けることもできず、元に戻せません。」 | 3 製品で同じ機能の文をそろえる（AGENTS.md「言語」）。Agent の Run・NL2SQL のジョブは監査のため残るので、「メッセージをすべて削除」とは書かない |
 | 削除の失敗の文は既定で共通の `apiErrorMessage`（RAG は `ApiError.messages` を「 / 」でつなぐ `errorMessage` を渡す） | 製品の `ApiError` の形に合わせる |
 
 - 単体テストは `packages/ui/tests/chat-history-actions.test.tsx`。e2e は RAG `e2e/chat.spec.ts`・Agent `e2e/chat-history-actions.spec.ts`・NL2SQL `tests/e2e/sql-chat-history-actions.spec.ts`（desktop と 375px）。

@@ -5,16 +5,13 @@ export const GUARDRAIL_SETTINGS_MESSAGES = {
   saveError: "安全チェックの設定を保存できませんでした。",
   retry: "再試行",
   ociLabel: "OCI Guardrails",
-  ociDescription: "入力と出力を個別に選択できます。選択したテキストだけを OCI Guardrails に送信します。",
+  ociDescription: "選択したテキストだけを OCI Guardrails に送信します。",
   selection: "検査するテキスト（既定は両方とも未選択）",
   input: "入力を検査する",
   output: "出力を検査する",
-  inputDescription:
-    "質問を OCI Guardrails に送信し、個人情報・プロンプト攻撃・不適切な内容を検査します。未選択のときは、この検査のために質問を OCI Guardrails へ送信しません。",
-  outputDescription:
-    "回答を OCI Guardrails に送信し、個人情報・プロンプト攻撃・不適切な内容を検査します。未選択のときは、この検査のために回答を OCI Guardrails へ送信しません。",
-  resultHandling:
-    "OCI の検出結果に基づき、個人情報として返された位置の文字をアプリでマスクします。プロンプト攻撃・不適切な内容を検出したとき、または検査を完了できないときは、処理・回答の表示を停止します。",
+  inputDescription: "質問を OCI Guardrails に送信し、個人情報・プロンプト攻撃・不適切な内容を検査します。",
+  outputDescription: "回答を OCI Guardrails に送信し、個人情報・プロンプト攻撃・不適切な内容を検査します。",
+  resultHandling: "個人情報はマスクし、プロンプト攻撃・不適切な内容を検出したときと検査を完了できないときは処理・回答の表示を停止します。",
   officialDocs: "OCI Guardrails の公式ドキュメント（新しいタブで開きます）",
   overview: "全体の設定です。保存すると次の質問・回答から使います。",
   ociSettingsLink: "OCI 認証設定を開く",

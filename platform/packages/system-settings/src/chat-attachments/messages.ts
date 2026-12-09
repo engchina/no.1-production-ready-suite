@@ -7,14 +7,12 @@ export const CHAT_ATTACHMENT_SETTINGS_MESSAGES = {
   saveError: "チャットの添付の設定の保存に失敗しました。",
   retry: "再試行",
   settingsTitle: "チャットの添付",
-  settingsDescription:
-    "この製品のチャットで、利用者が手元のファイルを会話に添付して質問できるようにします。添付は会話の期間だけ保存し、期限を過ぎると自動で消します。",
+  settingsDescription: "この製品のチャットで、利用者がファイルを添付して質問できるようにします。",
   enabledLabel: "チャットでファイルを添付できるようにする",
-  enabledHint:
-    "無効にすると、入力欄に「ファイルを添付」を出さず、添付を受け付けません。会話に残っている添付も回答に使いません。",
+  enabledHint: "無効にすると、会話に残っている添付も回答に使いません。",
   roadmapHint: "準備中のため、有効にできません。",
   limitsTitle: "上限",
-  limitsDescription: "上限はシステムの設定（platform/.env）で決まり、この画面では変えません。",
+  limitsDescription: "上限は platform/.env で決まり、この画面では変えません。",
   maxBytes: "1 つのファイルの大きさ",
   maxFiles: "1 つの会話の件数",
   ttl: "保存する期間",

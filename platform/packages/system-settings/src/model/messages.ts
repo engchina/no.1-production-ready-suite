@@ -27,30 +27,24 @@ export const MODEL_MESSAGES = {
   "settings.model.connection.removeConfirm.title":
     "{connection}を削除しますか？",
   "settings.model.connection.quaternary": "クォータナリ接続",
-  "settings.model.connection.quaternaryDescription":
-    "登録モデルの「接続」でクォータナリ接続を選んだモデルは、この接続で呼び出します。Anthropic Claude（Messages API）のモデル用です。",
+  "settings.model.connection.quaternaryDescription": "Anthropic Claude（Messages API）のモデルに使います。",
   "settings.model.connection.quaternaryEmpty.hint":
-    "Anthropic Claude（Messages API）のモデルを使うときに設定します。設定すると、API key は必須です。Endpoint URL は、Anthropic の公式の API 以外（ゲートウェイなど）を使うときだけ入力します。",
+    "Anthropic Claude（Messages API）のモデルを使うときに設定します。",
   "settings.model.connection.quaternaryEmpty.title":
     "クォータナリ接続は設定されていません。",
   "settings.model.connection.secondary": "セカンダリ接続",
-  "settings.model.connection.secondaryDescription":
-    "登録モデルの「接続」でセカンダリ接続を選んだモデルは、この接続で呼び出します。",
-  "settings.model.connection.secondaryEmpty.hint":
-    "別のリージョンや Project にあるモデルを使うときに設定します。設定すると、Endpoint URL と API key は必須です。Project OCID は任意です。",
+  "settings.model.connection.secondaryDescription": "別のリージョンや Project にあるモデルに使います。",
+  "settings.model.connection.secondaryEmpty.hint": "別のリージョンや Project にあるモデルを使うときに設定します。",
   "settings.model.connection.secondaryEmpty.title":
     "セカンダリ接続は設定されていません。",
   "settings.model.connection.tabs": "OCI Enterprise AI の接続",
   "settings.model.connection.tertiary": "ターシャリ接続",
-  "settings.model.connection.tertiaryDescription":
-    "登録モデルの「接続」でターシャリ接続を選んだモデルは、この接続で呼び出します。OpenAI や OpenAI 互換 API のモデルにも使えます。",
+  "settings.model.connection.tertiaryDescription": "OpenAI や OpenAI 互換 API のモデルにも使えます。",
   "settings.model.connection.tertiaryEmpty.hint":
-    "OpenAI や OpenAI 互換 API（OCI Enterprise AI も可）のモデルを使うときに設定します。設定すると、Endpoint URL と API key は必須です。Project OCID は OCI Enterprise AI を使うときだけ入力します。",
+    "OpenAI や OpenAI 互換 API（OCI Enterprise AI も可）のモデルを使うときに設定します。",
   "settings.model.connection.tertiaryEmpty.title":
     "ターシャリ接続は設定されていません。",
   "settings.model.connection.unsaved": "未保存",
-  "settings.model.defaults.description":
-    "処理の種類ごとに使うモデルを登録モデルから選びます。",
   "settings.model.defaults.error.judgeRemoved":
     "「{model}」は登録モデルにありません。登録モデルから選び直してください。",
   "settings.model.defaults.error.noVisionModel":
@@ -76,15 +70,11 @@ export const MODEL_MESSAGES = {
     "画像を扱わない処理（回答生成・要約・SQL 生成など）で使います。",
   "settings.model.defaults.title": "既定のモデル",
   "settings.model.defaults.vision": "既定の画像対応モデル",
-  "settings.model.defaults.visionHelp":
-    "画像を読み取る処理（文書解析の図・画像の読み取りなど）で使います。画像入力に対応したモデルだけを選べます。",
+  "settings.model.defaults.visionHelp": "画像を読み取る処理（文書解析の図・画像の読み取りなど）で使います。",
   "settings.model.actions.label": "{section} の操作",
   "settings.model.enterprise.addModel": "追加",
   "settings.model.enterprise.apiKey": "API key",
-  "settings.model.enterprise.apiKeyHelp":
-    "OpenAI-compatible gateway の Bearer 認証で使います。保存先はサーバーの .env のみで、JSON や API 応答には含めません。",
-  "settings.model.enterprise.apiKeyHelpQuaternary":
-    "Anthropic の API key です。保存先はサーバーの .env のみで、JSON や API 応答には含めません。保存済みの key を消すときは、クォータナリ接続を削除します。",
+  "settings.model.enterprise.apiKeyHelpQuaternary": "保存済みの key を消すときは、クォータナリ接続を削除します。",
   "settings.model.enterprise.apiKeyHide": "API key を隠す",
   "settings.model.enterprise.apiKeyNotSet": "未設定",
   "settings.model.enterprise.apiKeySaved": "保存済み",
@@ -92,48 +82,44 @@ export const MODEL_MESSAGES = {
   "settings.model.enterprise.clearApiKey": "保存済み API key を削除する",
   "settings.model.enterprise.connection": "接続",
   "settings.model.enterprise.connectionOfModel": "モデル {number} の接続",
-  "settings.model.enterprise.description":
-    "回答生成と画像・OCR の解析に使うモデルの接続情報を設定します。プライマリ接続（既定）に加えて、セカンダリ接続、OpenAI や OpenAI 互換 API にも使えるターシャリ接続、Anthropic Claude（Messages API）用のクォータナリ接続を設定でき、登録モデルごとに使う接続を選べます。",
+  "settings.model.enterprise.description": "回答生成と画像・OCR の解析に使うモデルの接続を設定します。",
   "settings.model.enterprise.displayName": "表示名",
   "settings.model.enterprise.endpoint": "Endpoint URL",
   "settings.model.enterprise.endpointDocs":
     "公式ドキュメント（新しいタブで開く）",
   "settings.model.enterprise.endpointHelp":
-    "公式 docs の OpenAI-compatible base URL を /openai/v1 まで指定します。入力した URL に Responses API の /responses を付けて呼び出し、path は補いません。",
+    "公式 docs の OpenAI-compatible base URL を /openai/v1 まで入力します。",
   "settings.model.enterprise.endpointHelpQuaternary":
-    "空にすると、Anthropic の公式の API（{url}）を使います。ゲートウェイなどを使うときだけ base URL を入力します（/v1/messages は付けて呼ぶので含めません）。",
+    "空なら Anthropic の公式の API（{url}）を使います。/v1/messages は含めません。",
   "settings.model.enterprise.endpointHelpTertiary":
-    "API の base URL を path まで指定します（OpenAI は https://api.openai.com/v1、OpenAI 互換 API は https://api.deepseek.com/v1 など、OCI Enterprise AI は …/openai/v1）。入力した URL に /responses を付けて呼び出し、path は補いません。",
+    "API の base URL を path まで入力します（OpenAI は https://api.openai.com/v1、OpenAI 互換 API は https://api.deepseek.com/v1 など、OCI Enterprise AI は …/openai/v1）。",
   "settings.model.enterprise.modelId": "モデル ID",
   "settings.model.enterprise.modelIdDuplicate":
     "モデル ID「{model}」はすでに登録されています。同じモデルは 1 行にまとめてください。",
   "settings.model.enterprise.models": "登録モデル",
   "settings.model.enterprise.modelsDescription":
-    "回答生成と画像の読み取りに使うモデルを登録し、画像入力に対応するかを指定します。画像入力に対応したモデルを、画面では「画像対応モデル」（Vision 対応のモデル）と呼びます。",
+    "回答生成と画像の読み取りに使うモデルを登録します（画像入力に対応したモデルを「画像対応モデル（Vision 対応のモデル）」と呼びます）。",
   "settings.model.enterprise.modelsSaved": "登録モデルを保存しました。",
   "settings.model.enterprise.project": "Project OCID",
-  "settings.model.enterprise.projectHelp":
-    "OCI の OpenAI-compatible API の Generative AI project OCID です。入力したときだけ OpenAI-Project ヘッダーで送ります。",
-  "settings.model.enterprise.projectHelpTertiary":
-    "OCI Enterprise AI を使うときだけ、Generative AI project OCID を入力します（入力したときだけ OpenAI-Project ヘッダーで送ります）。OpenAI や OpenAI 互換 API では空のままにします。",
+  "settings.model.enterprise.projectHelpTertiary": "OCI Enterprise AI を使うときだけ入力します。",
   "settings.model.enterprise.parameterHelp": "推論の量・入力と出力の上限・画像 1 枚の入力について",
   "settings.model.enterprise.modelDocs": "Oracle 公式: モデルの仕様",
   "settings.model.enterprise.apiDocs": "Oracle 公式: API の仕様",
   "settings.model.enterprise.reasoningEffort": "推論の量",
   "settings.model.enterprise.reasoningEffortOfModel": "モデル {number} の推論の量",
   "settings.model.enterprise.reasoningEffortHelp":
-    "推論に対応するモデルへ、回答の生成に使う推論の程度を指定します。対応する値や効果はモデル・API により異なり、応答時間や品質を保証する設定ではありません。このシステムの none は指定を送らず、モデル側の既定を使います。選択した接続と値は「テスト」で確認してください。NL2SQL の Select AI・Select AI Agent には、この画面の推論の量は送信しません。",
+    "推論に対応するモデルへ、回答の生成に使う推論の程度を指定します。none は指定を送らず、モデルの既定を使います。NL2SQL の Select AI・Select AI Agent には送りません。",
   "settings.model.enterprise.reasoningEffort.none": "none（送らない）",
   "settings.model.enterprise.maxInputTokens": "入力の上限（tokens）",
   "settings.model.enterprise.maxInputTokensOfModel": "モデル {number} の入力の上限（tokens）",
   "settings.model.enterprise.maxInputTokensHelp":
-    "この画面の「入力の上限」は、入力と出力を合わせたコンテキスト長を、このシステムの token 予算として設定するものです。指示・質問・会話履歴・資料などの入力と、出力のための余地を含めて扱います。選択したモデルのコンテキスト上限以下に設定してください。値を大きくしてもモデル自体の上限は増えません。出力の上限は別の設定です。",
+    "入力と出力を合わせたコンテキスト長の、このシステムでの上限です（出力の上限は別の設定です）。選択したモデルのコンテキスト上限以下にしてください。",
   "settings.model.enterprise.maxInputTokensInvalid":
     "入力の上限は 4096〜2000000 の整数で入力してください。",
   "settings.model.enterprise.maxOutputTokens": "出力の上限（tokens）",
   "settings.model.enterprise.maxOutputTokensOfModel": "モデル {number} の出力の上限（tokens）",
   "settings.model.enterprise.maxOutputTokensHelp":
-    "1 回の呼び出しで生成する token 数の上限です。モデル・API によっては、表示される回答だけでなく推論の token も含まれる場合があります。モデルの出力上限と、入力に使った分を除くコンテキストの残りに収まるよう設定してください。小さすぎると回答が途中で終わったり、本文が得られなかったりします。未完了時の再試行やエラーの扱いは、使用する機能によって異なります。",
+    "1 回の呼び出しで生成する token 数の上限です（モデルによっては推論の token を含みます）。小さすぎると回答が途中で終わります。",
   "settings.model.enterprise.maxOutputTokensInvalid":
     "出力の上限は 1〜2000000 の整数で入力してください。",
   "settings.model.enterprise.maxOutputTokensOverInput":
@@ -141,7 +127,7 @@ export const MODEL_MESSAGES = {
   "settings.model.enterprise.imageInputTokens": "画像 1 枚の入力（tokens）",
   "settings.model.enterprise.imageInputTokensOfModel": "モデル {number} の画像 1 枚の入力（tokens）",
   "settings.model.enterprise.imageInputTokensHelp":
-    "画像を添付してモデルを呼ぶときに、入力の上限の判定で画像 1 枚を何 token として数えるかの値です。画像の token の数え方はモデルごとに異なるため、選択したモデルの公式の文書にある画像 1 枚の最大の token 数を入れてください。画像を読まないモデルでは使いません。値を変えても、送る画像や画像の解像度は変わりません。",
+    "入力の上限の判定で、画像 1 枚を数える token 数です。選択したモデルの公式の文書にある、画像 1 枚の最大の token 数を入れてください。",
   "settings.model.enterprise.imageInputTokensDefaultHelp":
     "未入力のときは {value} を使います（OCI Generative AI の公式の文書にある、xAI Grok の画像 1 枚の上限）。",
   "settings.model.enterprise.imageInputTokensSourceDocs": "Oracle 公式: 画像 1 枚の token（xAI Grok）",
@@ -160,9 +146,8 @@ export const MODEL_MESSAGES = {
   "settings.model.genai.description":
     "埋め込みとリランクのみ Generative AI の Cohere モデルを使います。",
   "settings.model.genai.embeddingDim": "Embedding 次元",
-  "settings.model.genai.embeddingDimHelp":
-    "固定値です。Cohere Embed v4 と Oracle AI Database のベクトル列に合わせます。",
-  "settings.model.genai.regionReselect": "保存済みのリージョンは新しく選択できません。ap-osaka-1 または us-chicago-1 を選び直してから保存してください。既存の接続先は変更していません。",
+  "settings.model.genai.regionReselect":
+    "保存済みのリージョンは選べません。ap-osaka-1 か us-chicago-1 を選び直して保存してください。",
   "settings.model.genai.embeddingRegion": "埋め込みモデルのリージョン",
   "settings.model.genai.rerankRegion": "リランクモデルのリージョン",
   "settings.model.genai.embeddingModel": "埋め込みモデル ID",
@@ -170,7 +155,7 @@ export const MODEL_MESSAGES = {
   "settings.model.genai.saved": "OCI Generative AI 設定を保存しました。",
   "settings.model.genai.title": "OCI Generative AI",
   "settings.model.legacySecret.description":
-    "原因: 旧形式の model-settings.json に API Key が保存されています。復旧方法: この画面で保存すると API Key を .env へ移し、JSON から secret を削除します。移行後は接続テストを実行してください。",
+    "この画面で保存すると、API Key を .env へ移して JSON から削除します。保存の後に接続テストを実行してください。",
   "settings.model.legacySecret.title": "旧 JSON に API Key が残っています",
   "settings.model.loadError": "モデル設定の取得に失敗しました。",
   "settings.model.loading": "モデル設定を読み込んでいます",

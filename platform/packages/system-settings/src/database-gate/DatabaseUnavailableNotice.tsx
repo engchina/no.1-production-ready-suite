@@ -79,7 +79,8 @@ export interface DatabaseNoticeContent {
   tone: FeedbackTone;
   /** 設定の画面への導線（その画面を開けない利用者・状態を確認できないときは null）。 */
   action: DatabaseNoticeAction | null;
-  footer: DatabaseGateMessageKey;
+  /** 本文の下の補足（その画面を開けない利用者は本文で連絡を案内するので無し）。 */
+  footer: DatabaseGateMessageKey | null;
 }
 
 export interface DatabaseNoticeContentInput {
@@ -188,7 +189,7 @@ export function databaseNoticeContent({
       icon: Settings,
       tone: "warning",
       action: canManageDatabase ? databaseAction(false) : null,
-      footer: canManageDatabase ? "dbGate.settingsHint" : "dbGate.contactAdmin.footer",
+      footer: canManageDatabase ? "dbGate.settingsHint" : null,
     };
   }
   if (status === "unreachable") {
@@ -200,7 +201,7 @@ export function databaseNoticeContent({
       icon: copy.icon,
       tone: copy.tone,
       action: canManageDatabase ? databaseAction(copy.adbCard) : null,
-      footer: canManageDatabase ? "dbGate.settingsHint" : "dbGate.contactAdmin.footer",
+      footer: canManageDatabase ? "dbGate.settingsHint" : null,
     };
   }
   if (status === "setup_required" && reasonCode === "schema_update_running") {
@@ -232,7 +233,7 @@ export function databaseNoticeContent({
       icon: Wrench,
       tone: "warning",
       action,
-      footer: canManage ? "dbGate.setupRequired.settingsHint" : "dbGate.contactAdmin.footer",
+      footer: canManage ? "dbGate.setupRequired.settingsHint" : null,
     };
   }
   const admin = canManageDatabase || canManageSystemTables;
@@ -243,7 +244,7 @@ export function databaseNoticeContent({
     icon: ServerCrash,
     tone: "warning",
     action: null,
-    footer: admin ? "dbGate.settingsHint" : "dbGate.contactAdmin.footer",
+    footer: admin ? "dbGate.settingsHint" : null,
   };
 }
 
@@ -524,7 +525,7 @@ function DatabaseUnavailableGate({
           {retryButton}
         </>
       }
-      footer={m[content.footer]}
+      footer={content.footer ? m[content.footer] : undefined}
     />
   );
 }

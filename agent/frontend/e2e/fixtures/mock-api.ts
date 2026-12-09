@@ -1325,7 +1325,7 @@ function runViewerOf(state: MockApiState, run: Json): Json {
 
 /** system_admin でも他の利用者の会話・Run に内容を足す操作は 403（backend の `OTHERS_CONTENT_FORBIDDEN_MESSAGE`。#3244）。 */
 const OTHERS_CONTENT_FORBIDDEN_MESSAGE =
-  "他の利用者の会話・実行には、続きの質問・実行・回答・評価を追加できません。閲覧・停止・削除はできます。調べ直すときは自分の会話で質問してください。";
+  "他の利用者の会話・実行には、続きの質問・実行・回答・評価を追加できません。調べ直すときは自分の会話で質問してください。";
 
 /** Run の持ち主（会話の持ち主。会話の無い Run は実行した人）が見ている利用者か（#3244）。 */
 function ownsRunContent(state: MockApiState, run: Json): boolean {
