@@ -155,7 +155,7 @@ describe("データベース設定: 押したボタンがフォーカスを保�
     expect(host.querySelector<HTMLInputElement>("#oracle-user")?.matches(":disabled")).toBe(true);
     expect(host.querySelector<HTMLInputElement>("#oracle-password")?.matches(":disabled")).toBe(true);
     // ADB のカードの操作も無効にするだけ。
-    expectDisabledOnly(buttonByText("情報を再取得"));
+    expectDisabledOnly(buttonByText("ADB の最新情報を取得"));
     expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
   });
 
@@ -169,13 +169,13 @@ describe("データベース設定: 押したボタンがフォーカスを保�
     expect(host.querySelector<HTMLInputElement>("#oracle-user")?.matches(":disabled")).toBe(true);
   });
 
-  it("ADB の「情報を再取得」の Wallet の取得中も、押したボタンにフォーカスが残る（ページの fieldset で無効にしない）", async () => {
+  it("ADB の「ADB の最新情報を取得」の Wallet の取得中も、押したボタンにフォーカスが残る（ページの fieldset で無効にしない）", async () => {
     await renderDatabasePage(databaseApi());
 
-    await press(buttonByText("情報を再取得"));
+    await press(buttonByText("ADB の最新情報を取得"));
     // ADB の設定の保存は解決済み。Wallet の取得（downloadDatabaseWallet）が続いている。
 
-    expectPressedKeepsFocus(buttonByText("情報を再取得"));
+    expectPressedKeepsFocus(buttonByText("ADB の最新情報を取得"));
     expectDisabledOnly(databaseFormButton("save"));
     expectDisabledOnly(databaseFormButton("test"));
     expect(host.querySelector<HTMLInputElement>("#oracle-user")?.matches(":disabled")).toBe(true);

@@ -101,7 +101,7 @@ test(
     // 読み取り専用: パスワードの欄も、登録・編集の操作も無い（External Catalog の登録は AIDP の画面で行う）。
     await expect(card.getByText(AIDP_CATALOG_GUIDE)).toBeVisible();
     await expect(card.locator('input[type="password"]')).toHaveCount(0);
-    await expect(card.getByRole("button")).toHaveText(["情報を再取得"]);
+    await expect(card.getByRole("button")).toHaveText(["AIDP の最新情報を取得"]);
 
     await expectNoPageHorizontalOverflow(page);
   },

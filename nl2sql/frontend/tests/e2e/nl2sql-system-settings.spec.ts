@@ -2463,7 +2463,7 @@ test("ADB 情報の query error をカード内に表示する", async ({ page }
   await expectNoPageHorizontalOverflow(page);
 });
 
-test("情報を再取得は ADB 情報更新後に Wallet 取得も実行し進行メッセージは出さない", async ({
+test("ADB の最新情報を取得は ADB 情報更新後に Wallet 取得も実行し進行メッセージは出さない", async ({
   page,
 }) => {
   const walletGate = createRequestGate();
@@ -2489,12 +2489,12 @@ test("情報を再取得は ADB 情報更新後に Wallet 取得も実行し進�
   await expect.poll(() => walletDownloadCount).toBe(0);
 
   const adbCard = page.locator("#adb-management");
-  const refreshButton = adbCard.getByRole("button", { name: "情報を再取得" });
+  const refreshButton = adbCard.getByRole("button", { name: "ADB の最新情報を取得" });
   await refreshButton.click();
   await expect.poll(() => adbRefreshCount).toBe(1);
   await expect.poll(() => walletDownloadCount).toBe(1);
   await expectNoAdbWalletPendingStatus(page);
-  // スピナーは押した「情報を再取得」だけが出す。同じ保存と Wallet の取得を使う「保存」は無効にするだけ（#819）。
+  // スピナーは押した「ADB の最新情報を取得」だけが出す。同じ保存と Wallet の取得を使う「保存」は無効にするだけ（#819）。
   await expect(refreshButton).toHaveAttribute("aria-busy", "true");
   const adbSaveButton = adbCard.getByRole("button", { name: "保存", exact: true });
   await expect(adbSaveButton).toBeDisabled();
@@ -2567,7 +2567,7 @@ test("保存は ADB 情報更新後に Wallet 取得も実行し進行メッセ�
   await expectNoPageHorizontalOverflow(page);
 });
 
-test("情報を再取得の Wallet 取得失敗は ADB 操作フィードバックとして表示する", async ({
+test("ADB の最新情報を取得の Wallet 取得失敗は ADB 操作フィードバックとして表示する", async ({
   page,
 }) => {
   let adbRefreshCount = 0;
@@ -2607,7 +2607,7 @@ test("情報を再取得の Wallet 取得失敗は ADB 操作フィードバッ�
   });
 
   await page.goto("/settings/database");
-  await page.getByRole("button", { name: "情報を再取得" }).click();
+  await page.getByRole("button", { name: "ADB の最新情報を取得" }).click();
 
   await expect.poll(() => adbRefreshCount).toBe(1);
   await expect.poll(() => walletDownloadCount).toBe(1);

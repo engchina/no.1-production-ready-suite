@@ -15,7 +15,7 @@ import {
   type DatabaseSettingsData,
 } from "../src";
 
-// #819: スピナー（loading）は押したボタンだけが出す。「情報を再取得」と「保存」は同じ保存の
+// #819: スピナー（loading）は押したボタンだけが出す。「ADB の最新情報を取得」と「保存」は同じ保存の
 // mutation と Wallet の取得を使うが、押していない側は disabled にするだけで回さない。
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -74,7 +74,7 @@ function apiWith(updateAdbSettings: DatabaseSettingsApi["updateAdbSettings"]): D
     getDatabaseSettings: () => Promise.resolve(SETTINGS),
     updateDatabaseSettings: never,
     uploadDatabaseWallet: never,
-    // 「情報を再取得」の後半（Wallet の取得）を待ったままにする。
+    // 「ADB の最新情報を取得」の後半（Wallet の取得）を待ったままにする。
     downloadDatabaseWallet: never,
     testDatabaseSettings: never,
     getAdbInfo: () => Promise.resolve(AVAILABLE),
@@ -111,9 +111,9 @@ function adbButtons() {
     return element;
   };
   const refresh = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
-    (element) => element.textContent?.trim() === "情報を再取得",
+    (element) => element.textContent?.trim() === "ADB の最新情報を取得",
   );
-  if (!refresh) throw new Error("「情報を再取得」が無い");
+  if (!refresh) throw new Error("「ADB の最新情報を取得」が無い");
   return { refresh, save: button("save"), start: button("start"), stop: button("stop") };
 }
 
@@ -133,7 +133,7 @@ function isUnavailable(button: HTMLButtonElement) {
 }
 
 describe("Autonomous Database 管理の操作のスピナー（#819）", () => {
-  it("「情報を再取得」の処理中は「情報を再取得」だけが回り、「保存」「起動」「停止」は無効にするだけ", async () => {
+  it("「ADB の最新情報を取得」の処理中は「ADB の最新情報を取得」だけが回り、「保存」「起動」「停止」は無効にするだけ", async () => {
     const update = deferred<AdbInfoData>();
     await renderPage(apiWith(() => update.promise));
 
@@ -169,7 +169,7 @@ describe("Autonomous Database 管理の操作のスピナー（#819）", () => {
     expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
   });
 
-  it("「保存」の処理中は「保存」だけが回り、「情報を再取得」は無効にするだけ", async () => {
+  it("「保存」の処理中は「保存」だけが回り、「ADB の最新情報を取得」は無効にするだけ", async () => {
     const update = deferred<AdbInfoData>();
     await renderPage(apiWith(() => update.promise));
 

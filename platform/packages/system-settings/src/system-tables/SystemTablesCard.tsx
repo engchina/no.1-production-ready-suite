@@ -592,14 +592,29 @@ export function SystemTablesCard({
             </CardDescription>
           </div>
           {data ? (
-            <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-              <StatusBadge variant={STATUS_VARIANTS[data.status]} label={statusLabel(data.status)} />
-              {schemaOperationRunning ? (
-                <StatusBadge variant="info" label={text("settings.database.systemTables.operation.running")} />
-              ) : null}
-              {schemaOperationStale ? (
-                <StatusBadge variant="warning" label={text("settings.database.systemTables.operation.stale")} />
-              ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {/* 読み上げは状態の変化だけにする（ボタンを live 領域に入れない）。 */}
+              <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+                <StatusBadge variant={STATUS_VARIANTS[data.status]} label={statusLabel(data.status)} />
+                {schemaOperationRunning ? (
+                  <StatusBadge variant="info" label={text("settings.database.systemTables.operation.running")} />
+                ) : null}
+                {schemaOperationStale ? (
+                  <StatusBadge variant="warning" label={text("settings.database.systemTables.operation.stale")} />
+                ) : null}
+              </div>
+              {/* カード全体の表示の取り直しは、見出しの右の状態の隣に置く（buttons.md §7。#6257）。 */}
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => void refreshStatus()}
+                loading={manualRefresh.pending}
+                disabled={mutationPending}
+                icon={RefreshCw}
+              >
+                {text("settings.database.systemTables.action.refresh")}
+              </Button>
             </div>
           ) : null}
         </div>
@@ -670,8 +685,9 @@ export function SystemTablesCard({
 
             {statusUnavailable ? null : noticeBlock}
 
-            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-              {canManage ? (
+            {/* 末尾の操作行はデータを変える操作だけ。表示の取り直しは見出しの右（buttons.md §7。#6257）。 */}
+            {canManage ? (
+              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
                 <Button
                   type="button"
                   size="md"
@@ -683,19 +699,8 @@ export function SystemTablesCard({
                 >
                   {text("settings.database.systemTables.action.initialize")}
                 </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="md"
-                variant="secondary"
-                onClick={() => void refreshStatus()}
-                loading={manualRefresh.pending}
-                disabled={mutationPending}
-                icon={RefreshCw}
-              >
-                {text("settings.database.systemTables.action.refresh")}
-              </Button>
-            </div>
+              </div>
+            ) : null}
             {runningKind === "initialize" && operationState ? (
               <OperationProgress state={operationState} text={text} />
             ) : null}

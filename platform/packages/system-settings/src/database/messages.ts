@@ -3,7 +3,7 @@
  * key は NL2SQL の i18n key と同じにして、移設したコードをそのまま使えるようにしている。
  */
 export const DATABASE_MESSAGES = {
-  "settings.adb.action.refresh": "情報を再取得",
+  "settings.adb.action.refresh": "ADB の最新情報を取得",
   "settings.adb.action.start": "起動",
   "settings.adb.action.stop": "停止",
   "settings.adb.actions.label": "Autonomous Database の操作",
@@ -62,12 +62,12 @@ export const DATABASE_MESSAGES = {
   "settings.adb.processing.stop": "Autonomous Database を停止しています",
   "settings.adb.statusUnknown": "不明",
   "settings.adb.title": "Autonomous Database 管理",
-  "settings.aidp.action.refresh": "情報を再取得",
+  "settings.aidp.action.refresh": "AIDP の最新情報を取得",
   "settings.aidp.catalog.description":
     "External Catalog の登録は Oracle AI Data Platform の画面で行います（Master Catalog › Create catalog › External catalog）。次の値と、配備のときに指定した DB ユーザーのパスワードを入力してください。パスワードはこの画面に表示しません。",
   "settings.aidp.catalog.title": "External Catalog の登録に使う値",
   "settings.aidp.dbUser.checkFailed":
-    "データベースに接続できないため、DB ユーザーが在るかを確かめられませんでした。接続設定と Autonomous Database の状態を確認して、情報を再取得してください。",
+    "データベースに接続できないため、DB ユーザーが在るかを確かめられませんでした。接続設定と Autonomous Database の状態を確認して、「AIDP の最新情報を取得」で取り直してください。",
   "settings.aidp.dbUser.missing":
     "Autonomous Database に DB ユーザー {user} がありません。配備の手順（terraform/README.md「Oracle AI Data Platform」）で作成してください。",
   "settings.aidp.dbUser.notSet":

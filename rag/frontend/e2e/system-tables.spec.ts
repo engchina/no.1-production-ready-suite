@@ -999,7 +999,7 @@ for (const theme of ["light", "dark"] as const) {
     );
     expect(pageOverflow).toBeLessThanOrEqual(1);
     const width = testInfo.project.name === "mobile" ? 375 : 1280;
-    // 操作の行（「作成・更新」・「最新情報を取得」）と直下の実行中の表示を合わせて撮る。
+    // 操作の行（「作成・更新」）と直下の実行中の表示を合わせて撮る。
     // 画面の中に入れてから viewport の座標で撮る（boundingBox は viewport の座標）。
     await progress.scrollIntoViewIfNeeded();
     const shotRow = await initialize.locator("xpath=..").boundingBox();
