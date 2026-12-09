@@ -6,6 +6,8 @@ import hashlib
 from collections.abc import Mapping
 from typing import Any
 
+from app.rag.heading_levels import HEADING_LEVEL_ARTIFACT
+
 TEXT_WINDOW = 8192
 ELEMENT_WINDOW = 25
 
@@ -135,6 +137,15 @@ def extraction_window(
     lineage = artifacts.get("source_derivation")
     if isinstance(lineage, Mapping):
         view["parser_artifacts"]["source_derivation"] = dict(lineage)
+    # 見出しの階層の推定の記録（状態・理由・見出しの数。heading_levels.py）は、
+    # 章節ナビゲーションの上に出す（#6276）。
+    heading_levels = artifacts.get(HEADING_LEVEL_ARTIFACT)
+    if isinstance(heading_levels, Mapping):
+        view["parser_artifacts"][HEADING_LEVEL_ARTIFACT] = {
+            key: value
+            for key, value in heading_levels.items()
+            if isinstance(value, (str, int, float, bool, type(None)))
+        }
     tables = list(payload.get("tables") or []) if mode == "structure" else []
     if page is not None or scope_element_ids is not None:
         tables = [
