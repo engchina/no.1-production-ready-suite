@@ -38,9 +38,6 @@ export const settingsJa = {
   "settings.parserAdapters.backend.docling.description": "既定の解析エンジン。PDF と画像を解析",
   "settings.parserAdapters.backend.unstructured.description": "テキスト・HTML・Office・メールなども受ける汎用の解析。選んだ場合だけ使用",
   "settings.parserAdapters.backend.dots_ocr.description": "外部 Dots.OCR API による PDF・画像の文字の読み取りを予定",
-  "settings.parserAdapters.backend.oci_document_understanding": "OCI Document Understanding",
-  "settings.parserAdapters.backend.oci_document_understanding.description":
-    "OCI Document Understanding による OCR・表抽出を予定（未実装）",
   "settings.parserAdapters.capabilities": "対応形式",
   "settings.parserAdapters.legacyBackendNotice":
     "旧『local』設定です。未選択時は既定の Docling で解析します(内蔵フォールバックは廃止)。下から解析方式を選ぶと上書きされます。",
@@ -382,14 +379,10 @@ export const settingsJa = {
   "settings.services.lastUpdated": "最終更新: {time}",
   "settings.services.cpuSuffix": "{stage}(CPU)",
   "settings.services.gpuSuffix": "{stage}(GPU)",
-  "settings.services.ociSuffix": "{stage}(OCI)",
   "settings.services.profile.cpu": "CPU",
   "settings.services.profile.gpu": "GPU",
-  "settings.services.profile.oci": "OCI",
   "settings.services.cpuNote":
     "「既定で使用」は文書解析の全体設定で選んだエンジンです。処理レシピでエンジンを指定しない取込で使うため、取込時は起動してください。その他のエンジンは、処理レシピで選んだ場合に使います。",
-  "settings.services.ociNote":
-    "OCI クラウドサービスを呼ぶ軽量プロキシ(OCI 認証はメイン設定を継承・GPU 不要)。OCI Document Understanding は準備中（ロードマップ）のため、まだ配備・起動できません。",
   "settings.services.status.running": "稼働中",
   "settings.services.status.degraded": "縮退",
   "settings.services.status.starting":
@@ -400,9 +393,6 @@ export const settingsJa = {
   "settings.services.status.not_installed":
     "未登録",
   "settings.services.status.unconfigured": "未設定",
-  "settings.services.status.roadmap": "準備中（ロードマップ）",
-  "settings.services.roadmapHint":
-    "このサービスは準備中（ロードマップ）です。まだ配備・起動できません（実装は今後の版で使えるようにします）。",
   "settings.services.status.loading": "確認中",
   "settings.services.status.error": "取得失敗",
   "settings.services.modelCache.label": "モデルキャッシュ",
@@ -464,7 +454,6 @@ export const settingsJa = {
   "settings.services.item.parserUnstructured": "Unstructured",
   "settings.services.item.parserStructuredRecordsJsonl": "構造化レコード JSONL",
   "settings.services.item.parserXmlTreeJson": "XML ツリー JSON",
-  "settings.services.item.parserOciDocumentUnderstanding": "OCI Document Understanding",
   "settings.services.loadError": "サービス一覧を取得できませんでした。",
   "settings.retrieval.subtitle":
     "回答の検索方法と生成方式の全体設定、および検索に使うプロンプトを設定します。",

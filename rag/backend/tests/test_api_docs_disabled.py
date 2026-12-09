@@ -9,8 +9,7 @@ import pytest
 from fastapi import FastAPI
 from rag_parser_core.preprocess import ConvertHealth, ConvertOutcome
 from rag_parser_core.preprocess_service import create_preprocess_app
-from rag_parser_core.result import ParseResponse
-from rag_parser_core.service import create_parse_app, create_service_parse_app
+from rag_parser_core.service import create_parse_app
 from rag_parser_core.source import SourceProfile
 
 from app.main import app as backend_app
@@ -25,16 +24,9 @@ def _convert(
     raise AssertionError("呼ばれない")
 
 
-async def _service_parse(
-    _data: bytes, _filename: str, _source: SourceProfile | None, _document_id: str, _prompt: str
-) -> ParseResponse:
-    raise AssertionError("呼ばれない")
-
-
 def _service_apps() -> list[FastAPI]:
     return [
         create_parse_app(backend="docling", import_name="docling"),
-        create_service_parse_app(backend="oci_document_understanding", parse=_service_parse),
         create_preprocess_app(converter=_convert, health_probe=ConvertHealth),
     ]
 

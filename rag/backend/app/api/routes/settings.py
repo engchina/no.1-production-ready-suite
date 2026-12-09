@@ -46,7 +46,6 @@ from app.clients.external_parser import (
     ExternalParserClient,
     external_parser_connection,
 )
-from app.clients.oci_document_understanding import OciDocumentUnderstandingClient
 from app.clients.oci_enterprise_ai import OciEnterpriseAiClient
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import (
@@ -165,7 +164,6 @@ from app.schemas.settings import (
     ParserAdapterSourceRouteData,
     ParserAdapterStatusData,
     ParserBackendCapabilityData,
-    ParserServiceBackendData,
     PipelineSettingsData,
     PipelineSettingsUpdate,
     PreprocessProfileStatusData,
@@ -1052,34 +1050,6 @@ def _persist_huggingface_settings(settings: Settings) -> None:
     )
 
 
-def _parser_service_backends_data(settings: Settings) -> list[ParserServiceBackendData]:
-    """service 系 parser backend の選択状態と設定可用性を作る。
-
-    準備中(ロードマップ)のエンジン(#3374)は選べないため、``availability="roadmap"`` で返し、
-    選択中にも未設定の警告にもしない(エラーではなく「まだ使えない」状態)。
-    """
-    selected = str(getattr(settings, "rag_parser_adapter_backend", "local"))
-    backend = "oci_document_understanding"
-    du_configured = OciDocumentUnderstandingClient(settings=settings).is_configured()
-    if is_roadmap_parser_adapter_backend(backend):
-        return [
-            ParserServiceBackendData(
-                backend=backend,
-                availability="roadmap",
-                selected=False,
-                configured=du_configured,
-            ),
-        ]
-    return [
-        ParserServiceBackendData(
-            backend=backend,
-            selected=selected == backend,
-            configured=du_configured,
-            warning_code=(None if du_configured else "oci_document_understanding_unconfigured"),
-        ),
-    ]
-
-
 def _file_type_defaults_data(settings: Settings) -> FileTypeDefaultsSettingsData:
     rows: list[FileTypeDefaultRowData] = []
     saved = file_type_defaults(settings)
@@ -1124,7 +1094,6 @@ def _parser_adapter_settings_data(settings: Settings) -> ParserAdapterSettingsDa
     return ParserAdapterSettingsData(
         adapter_backend=runtime.adapter_backend,
         effective_order=list(runtime.effective_order),
-        service_backends=_parser_service_backends_data(settings),
         adapters=[
             ParserAdapterStatusData(
                 backend=adapter.backend,

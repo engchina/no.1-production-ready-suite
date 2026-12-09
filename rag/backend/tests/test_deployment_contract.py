@@ -236,25 +236,27 @@ def test_systemd_units_match_service_catalog() -> None:
     assert f'RAG_UNIT_PREFIX="{SYSTEMD_UNIT_PREFIX}"' in _systemd_script()
 
 
-def test_roadmap_services_match_service_catalog() -> None:
-    """準備中(ロードマップ)のサービスは、unit のスクリプトと backend のカタログで同じ(#3374)。
+def test_removed_oci_document_understanding_service_is_not_deployed() -> None:
+    """削除した OCI Document Understanding の parser(#6263)は、unit のスクリプト・
+    backend のカタログ・init_script.sh の配備してよい一覧のどれにも無い。
 
-    配備のスクリプトは配備・登録せず(RAG_ROADMAP_SERVICES)、画面は灰色にして起動させない
-    (catalog の availability="roadmap")。init_script.sh の配備してよい一覧にも入れない。
+    以前の配備の unit は、再配備で「提供しなくなったサービス」として止めて消す
+    (rag/scripts/tests/init-script-deployment.test.sh が確かめる)。準備中(ロードマップ)のサービスの
+    仕組み(RAG_ROADMAP_SERVICES)も、使うサービスが無くなったので消した。
     """
     import re
 
     from app.services.catalog import SERVICE_CATALOG
 
-    block = re.search(r"(?m)^RAG_ROADMAP_SERVICES=\(([^)]*)\)$", _systemd_script())
-    assert block is not None, "RAG_ROADMAP_SERVICES が見つからない"
-    script_roadmap = set(block.group(1).split())
-    catalog_roadmap = {entry.service_id for entry in SERVICE_CATALOG if entry.is_roadmap}
-    assert script_roadmap == catalog_roadmap == {"parser-oci-document-understanding"}
+    removed = "parser-oci-document-understanding"
+    script = _systemd_script()
+    assert removed not in script
+    assert "RAG_ROADMAP_SERVICES" not in script
+    assert removed not in {entry.service_id for entry in SERVICE_CATALOG}
     init_script = (REPO_ROOT / "init_script.sh").read_text(encoding="utf-8")
     allowed = re.search(r"(?ms)^ALLOWED_RAG_SERVICES=\(\n(.*?)^\)$", init_script)
     assert allowed is not None, "ALLOWED_RAG_SERVICES が見つからない"
-    assert not script_roadmap & set(allowed.group(1).split())
+    assert removed not in set(allowed.group(1).split())
 
 
 def test_systemd_sudoers_matches_backend_argv() -> None:

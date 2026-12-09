@@ -565,7 +565,6 @@ RAG は NL2SQL / Agent と同じく、Docker を使わずネイティブ（uv �
   | `parser-unstructured` | 配備する（#1559。文書解析の設定でも有効にする: `RAG_PARSER_UNSTRUCTURED_ENABLED`） | なし（入力 `rag_enable_parser_unstructured` は既定 true のまま画面に出しません。テキスト・HTML・Office・メールなど Docling が扱えない形式を、処理レシピで Unstructured を選んで取り込みます） |
   | `parser-structured-records-jsonl` | 常に配備（#2457） | 構造化レコード JSONL の解析エンジン（`RAG_PARSER_ADAPTER_BACKEND=structured_records_jsonl`。ファイル準備の CSV→JSON・Excel→JSON が作る構造化レコードの JSONL）。文書解析の既定か処理レシピの使用エンジンで選んだときだけ使います。CSV / Excel の前処理と同じく、初めて配備したときに起動します |
   | `parser-xml-tree-json` | 常に配備・既定は停止（#2453） | XML ツリー JSON の解析エンジン（`RAG_PARSER_ADAPTER_BACKEND=xml_tree_json`。対応する形の `.json`）。文書解析の既定か処理レシピの使用エンジンで選んだときだけ使います（#2042）。初めて配備しても起動しないので、使うときは「運用設定 > サービス管理」で起動します |
-  | `parser-oci-document-understanding` | 配備しない（準備中〔ロードマップ〕。#3374） | なし（入力 `rag_enable_oci_cloud_parsers` は既定 false のまま画面に出さず、値に関わらず配備しません） |
 
   Docling を配備するかを選ぶ入力（以前の `rag_enable_parser_docling`）は廃止しました（Docling は既定の解析エンジンのため常に配備します）。
   Marker の parser（`parser-marker`）と入力 `rag_enable_parser_marker` は削除しました（#270）。
@@ -573,8 +572,8 @@ RAG は NL2SQL / Agent と同じく、Docker を使わずネイティブ（uv �
   スキャン画像の補正（`preprocess-image-enhance`）と URL→Markdown（`preprocess-url-to-markdown`）は削除しました（#2042）。
   前処理の「PDF を画像として読み直す」（`preprocess-pdf-to-page-images`）も削除しました（#3347。スキャンの PDF は Docling が OCR で読みます）。
   取込時の「PIIマスク」（`preprocess-pii-redact`）と、その spaCy の日本語モデルの取得も削除しました（#3358）。
-  OCI Document Understanding の parser は準備中（ロードマップ。#3374）で、まだ使えません。入力 `rag_enable_oci_cloud_parsers` は残しますが、Resource Manager の画面には出さず、
-  値に関わらず配備しません（以前の配備で入れた unit は、再配備で止めて〔`disable --now`〕消し、sudoers からも外します）。既存の Compute は
+  OCI Document Understanding の parser（`parser-oci-document-understanding`）と入力 `rag_enable_oci_cloud_parsers` は削除しました（#6263。
+  以前の配備で入れた unit は、再配備で止めて〔`disable --now`〕消し、sudoers からも外します。既存の stack に残った入力の値は使いません）。既存の Compute は
   `sudo platform/deploy/suite-update.sh` の再配備で `parser-structured-records-jsonl`（起動します）と `parser-xml-tree-json`（起動はしません）の unit が入り、削除したサービスの unit は止めて消されます
   （以前の stack が書いた `/u01/aipoc/props/rag_services.txt` も今の一覧に書き戻します）。
 
@@ -587,7 +586,7 @@ RAG は NL2SQL / Agent と同じく、Docker を使わずネイティブ（uv �
 | 項目 | 値 |
 |---|---|
 | backend | `production-ready-rag-backend.service`（`127.0.0.1:8000`）と `production-ready-rag-ingestion-worker.service`。Nginx が `/rag/` で `frontend/dist` を配信し `/rag/api/` を proxy |
-| 前処理 / parser | `production-ready-rag-<service>.service`（`rag/services/*/*/.venv`、`127.0.0.1:18010〜18028`） |
+| 前処理 / parser | `production-ready-rag-<service>.service`（`rag/services/*/*/.venv`、`127.0.0.1:18010〜18023`） |
 | 実行ユーザー | `opc`（1 台の Compute。#1316・#1611） |
 | 設定 | `/u01/aipoc/no.1-production-ready-suite/rag/backend/.env` と `platform/.env`（`0600`） |
 | ログ | `/var/log/rag-init.log`、`sudo journalctl -u production-ready-rag-backend.service -f` |
@@ -1047,7 +1046,7 @@ root の [README.md](../README.md)「OCI へのデプロイ」のボタンも `r
 | 旧（製品ごとの stack） | 新（統合 stack） |
 |---|---|
 | RAG の `app_login_user` / `app_login_password` / `app_auth_cookie_secure` | 廃止（ログインは構成管理者 `app_admin_login_user_password` と DB ユーザー。#214） / 廃止 / `rag_app_auth_cookie_secure` |
-| RAG の `enable_parser_docling` / `enable_parser_marker` / `enable_oci_cloud_parsers` | 廃止（Docling は常に配備。#286） / 廃止（Marker は削除。#270） / `rag_enable_oci_cloud_parsers` |
+| RAG の `enable_parser_docling` / `enable_parser_marker` / `enable_oci_cloud_parsers` | 廃止（Docling は常に配備。#286） / 廃止（Marker は削除。#270） / 廃止（OCI Document Understanding の parser は削除。#6263） |
 | NL2SQL の `app_admin_login_user_password` / `oracle_deepsec_enabled` / `oracle_deepsec_data_user_password` | `app_admin_login_user_password`（RAG と共通） / `nl2sql_oracle_deepsec_enabled` / `nl2sql_oracle_deepsec_data_user_password` |
 | NL2SQL の `app_environment` / `app_auth_cookie_secure` / `app_admin_login_user_id` | `platform_environment` / `https_enabled` / `app_admin_login_user_id`（RAG と共通） |
 | Agent の `app_basic_auth_user` / `app_basic_auth_password` | 廃止（ログインは構成管理者 `app_admin_login_user_password` と DB ユーザー。#215） |

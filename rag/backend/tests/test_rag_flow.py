@@ -16,7 +16,6 @@ from app.clients.oracle import OracleClient
 from app.clients.parser_service import ParserServiceClient
 from app.config import Settings, get_settings
 from app.main import app
-from app.rag import ingestion as ingestion_module
 from app.rag.ingestion import INGESTION_INTERNAL_ERROR_MESSAGE, IngestionPipeline
 from app.rag.navigation import build_navigation_tree
 from app.rag.source_profile import UNSUPPORTED_UPLOAD_FORMAT_MESSAGE
@@ -368,37 +367,26 @@ async def test_ingestion_records_trace_spans_without_payload_text(
     assert indexing_attributes["vector_count"] == indexing_attributes["chunk_count"]
 
 
-def _allow_roadmap_parser_backends(monkeypatch: MonkeyPatch) -> None:
-    """準備中(ロードマップ)の解析エンジンの判定を外す(#3374)。
-
-    残している service 系の経路のテスト用。
-    """
-    monkeypatch.setattr(ingestion_module, "is_roadmap_parser_adapter_backend", lambda _value: False)
-
-
 @pytest.mark.usefixtures("single_pass_ingestion")
 async def test_ingestion_passes_source_parser_profile_to_extraction_strategy(
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """service 系の解析エンジン(Document Understanding)の呼び出しと品質レポートの解析エンジン。
-
-    OCI Document Understanding は準備中(ロードマップ。#3374)で取込が止めるが、service 系の
-    経路の実装は残すため、準備中の判定を外して経路を確かめる。
-    """
-    _allow_roadmap_parser_backends(monkeypatch)
-    monkeypatch.setattr(get_settings(), "rag_parser_adapter_backend", "oci_document_understanding")
+    """選んだ解析エンジンの呼び出しと品質レポートの解析エンジン。"""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rag_parser_adapter_backend", "docling")
+    # 原本全体を 1 回で解析する経路を確かめる(段ごとの解析は別のテスト。#2001)。
+    monkeypatch.setattr(settings, "rag_pdf_segmentation_enabled", False)
     captured: dict[str, str] = {}
 
-    def run_service_backend(
+    def runner(
         self: ParserServiceClient,
         backend: str,
         source_bytes: bytes,
-        *,
+        source_profile: SourceProfile | None,
         content_type: str,
-        document_id: str,
-        prompt: str = "",
+        **kwargs: object,
     ) -> ParserRegistryResult:
-        _ = self, source_bytes, document_id, prompt
+        _ = self, source_bytes, source_profile, kwargs
         captured.update(backend=backend, content_type=content_type)
         return ParserRegistryResult(
             extraction=StructuredExtraction(
@@ -407,11 +395,11 @@ async def test_ingestion_passes_source_parser_profile_to_extraction_strategy(
                 confidence=0.92,
             ),
             parser_backend=backend,
-            parser_version="oci_document_understanding_stub",
+            parser_version="docling_stub",
             template="enterprise_ai_layout",
         )
 
-    monkeypatch.setattr(ParserServiceClient, "run_service_backend", run_service_backend)
+    monkeypatch.setattr(ParserServiceClient, "runner", runner)
     oracle = OracleClient()
     document = await oracle.create_document(
         file_name="layout.pdf",
@@ -453,12 +441,12 @@ async def test_ingestion_passes_source_parser_profile_to_extraction_strategy(
     )
 
     assert detail.status == FileStatus.INDEXED
-    assert captured["backend"] == "oci_document_understanding"
+    assert captured["backend"] == "docling"
     assert captured["content_type"] == "application/pdf"
     saved = await _recipe_extraction(oracle, document.id)
     quality_report = cast(dict[str, object], saved["quality_report"])
     # 品質レポートには、strategy の profile ではなく実際に使った解析エンジンを残す。
-    assert quality_report["parser_profile"] == "oci_document_understanding"
+    assert quality_report["parser_profile"] == "docling"
 
 
 @pytest.mark.usefixtures("single_pass_ingestion")
@@ -1513,14 +1501,14 @@ def test_ingest_fails_job_when_vlm_parser_service_fails(
     caplog: LogCaptureFixture,
     error: httpx.HTTPError,
 ) -> None:
-    """OCI の解析サービスの timeout・未到達は FAILED job とレシピ ERROR にする。
+    """解析サービスの timeout・未到達は FAILED job とレシピ ERROR にする。
 
-    抽出は parser マイクロサービス(oci_document_understanding)が行う。backend は失敗を別経路へ
-    縮退させず、理由付きの利用者向けエラーで取込を止める。準備中(ロードマップ。#3374)の判定は外して、
-    残している service 系の経路を確かめる。
+    抽出は parser マイクロサービス(docling)が行う。backend は失敗を別経路へ縮退させず、
+    理由付きの利用者向けエラーで取込を止める。
     """
-    _allow_roadmap_parser_backends(monkeypatch)
-    monkeypatch.setattr(get_settings(), "rag_parser_adapter_backend", "oci_document_understanding")
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rag_parser_adapter_backend", "docling")
+    monkeypatch.setattr(settings, "rag_pdf_segmentation_enabled", False)
     monkeypatch.setattr(
         ParserServiceClient, "service_url", lambda self, backend: "http://parser.invalid"
     )
@@ -1540,8 +1528,8 @@ def test_ingest_fails_job_when_vlm_parser_service_fails(
         job = _run_ingestion_and_get_job(document_id)
 
     assert job["status"] == "FAILED"
-    assert "OCI Document Understanding" in job["error_message"]
-    assert "oci_document_understanding_adapter_service_unreachable" in job["error_message"]
+    assert "Docling" in job["error_message"]
+    assert "docling_adapter_service_unreachable" in job["error_message"]
     recipe = _default_recipe(document_id)
     assert recipe["status"] == "ERROR"
     assert recipe["error_message"] == job["error_message"]

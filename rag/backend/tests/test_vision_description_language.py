@@ -105,7 +105,6 @@ async def test_vision_call_receives_the_body_text_of_the_same_page(
         genai=unused,
         oracle=unused,
         object_storage=unused,
-        document_understanding=unused,
         recipe_id="synthetic-recipe-a",
         recipe_revision=1,
     )
