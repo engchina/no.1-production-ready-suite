@@ -12,7 +12,7 @@ export const sectionRulesJa = {
   "sectionRules.loading": "章節の抽出規則を読み込んでいます",
   "sectionRules.description":
     "章節ナビゲーションの章節を作る全体の既定で、次に章節を表示したときから反映します（文書レシピの指定が優先）。",
-  "sectionRules.scopeHint": "既存の文書は、抽出から再処理すると反映されます。",
+  "sectionRules.scopeHint": "既存の章節要約は、抽出から再処理すると作り直されます。",
   "sectionRules.mode.label": "方式",
   "sectionRules.parserHint": "保存済みの解析結果の見出しと階層を使います。見出しが無い文書は章節が 0 件になるため、番号の規則を試してください。",
   "sectionRules.presetHint": "各要素の 1 行目に上から規則を当て、合った規則の階層の章節にします。",

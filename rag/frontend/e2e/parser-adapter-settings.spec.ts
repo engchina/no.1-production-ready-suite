@@ -639,6 +639,9 @@ test("章節の抽出規則を独自の規則にして保存できる", { tag: "
   ]);
   const editor = page.getByTestId("section-rules-editor");
   await expect(editor).toContainText("保存済みの解析結果の見出しと階層を使います");
+  // 章節の表示は次に開いたときから反映し、再処理が要るのは章節要約の作り直しだけ（D-6264 で 1 文に絞った）。
+  await expect(editor).toContainText("次に章節を表示したときから反映します");
+  await expect(editor).toContainText("既存の章節要約は、抽出から再処理すると作り直されます。");
   // 既定に戻すは「その他の操作」に畳まず、保存 → 変更を破棄 の後ろに置く（#5458）。
   await expect(editor.locator("[data-form-action-bar]").getByRole("button")).toHaveText([
     "保存",
