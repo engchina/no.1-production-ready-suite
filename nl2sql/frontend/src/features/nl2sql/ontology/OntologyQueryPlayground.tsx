@@ -800,11 +800,6 @@ export function OntologyQueryPlayground({
         <EmptyState
           title={t("ontologyPlayground.emptyTitle")}
           hint={t("ontologyPlayground.emptyHint")}
-          action={
-            <p className="text-xs font-medium leading-5 text-fg-muted">
-              {t("ontologyPlayground.emptyFlow")}
-            </p>
-          }
         />
       ) : (
         <div className="grid gap-3">

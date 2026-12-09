@@ -378,7 +378,7 @@ test.describe("章節の修正の履歴", { tag: "@responsive" }, () => {
     const panel = await openPanel(page);
 
     await expect(panel.getByTestId("sections-base-changed")).toContainText("基にした抽出が変わりました");
-    await expect(panel.getByTestId("sections-base-changed")).toContainText("抽出の章節は同じです");
+    await expect(panel.getByTestId("sections-base-changed")).toContainText("抽出の章節は同じため");
   });
 
   test("修正の無い文書にも履歴の入口があり、版が無いと空の案内を出す", async ({ page }) => {

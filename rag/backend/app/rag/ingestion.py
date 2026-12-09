@@ -1251,7 +1251,7 @@ class IngestionPipeline:
         if result.extraction is None:
             raise IngestionUserError(
                 "選択した解析エンジンで抽出できませんでした。"
-                "別経路へ縮退せず取込を停止しました。"
+                "取込を止めました。"
                 "解析サービスの稼働と設定を確認してから再実行してください。"
             )
         return result.extraction
@@ -1637,7 +1637,7 @@ class IngestionPipeline:
                         if parser_result.unsupported_reason
                         else (
                             "選択した解析エンジンで抽出できませんでした。"
-                            "別経路へ縮退せず取込を停止しました。"
+                            "取込を止めました。"
                             "解析サービスの稼働と設定を確認してから再実行してください。"
                         )
                     )
@@ -2848,7 +2848,7 @@ class IngestionPipeline:
             )
             raise IngestionUserError(
                 "項目の定義（項目名・説明）が長く、項目抽出の 1 回の入力の予算に本文を入れる余地が"
-                "ありません。別経路には切り替えずに取込を停止しました。項目の数・説明を減らすか、"
+                "ありません。取込を止めました。項目の数・説明を減らすか、"
                 "システム設定 › モデル の既定のテキストモデルの「入力の上限（tokens）」と"
                 " RAG_FIELD_EXTRACTION_INPUT_TOKEN_PERCENT を確認してから再実行してください。"
             )
@@ -2927,9 +2927,7 @@ class IngestionPipeline:
                 "field_extraction_aborted",
                 extra={"trace_id": trace_id, "kind": exc.kind.value, "status": exc.status},
             )
-            raise IngestionUserError(
-                f"項目抽出を止めました。{exc} 別経路には切り替えずに取込を停止しました。"
-            ) from exc
+            raise IngestionUserError(f"項目抽出を止めました。{exc} 取込を止めました。") from exc
         except FieldExtractionFailed as exc:
             logger.warning(
                 "field_extraction_failed",
@@ -2955,7 +2953,7 @@ class IngestionPipeline:
                 extra={"trace_id": trace_id, "category": "unknown", **safe_exception_fields(exc)},
             )
             raise IngestionUserError(
-                "項目抽出に失敗しました。別経路には切り替えずに取込を停止しました。"
+                "項目抽出に失敗しました。取込を止めました。"
                 "項目抽出設定、field schema、Enterprise AI の応答形式を確認してから"
                 "再実行してください。"
             ) from exc
@@ -3449,7 +3447,7 @@ class IngestionPipeline:
             except BoundedCallAborted as exc:
                 logger.warning("navigation_summary_aborted", extra={"trace_id": trace_id})
                 raise IngestionUserError(
-                    f"章節の要約を止めました。{exc} 別経路には切り替えずに取込を停止しました。"
+                    f"章節の要約を止めました。{exc} 取込を止めました。"
                 ) from exc
             except IngestionCancelledError:
                 # job の取消・lease の喪失(実行器の関門。#5696)は失敗の文にせずそのまま止める。
@@ -3457,7 +3455,7 @@ class IngestionPipeline:
             except Exception as exc:
                 logger.warning("navigation_summary_failed", extra={"trace_id": trace_id})
                 raise IngestionUserError(
-                    "章節の要約に失敗しました。別経路には切り替えずに取込を停止しました。"
+                    "章節の要約に失敗しました。取込を止めました。"
                     "章節の要約設定と Enterprise AI の応答を確認してから"
                     "再実行してください。"
                 ) from exc
@@ -3879,7 +3877,7 @@ class IngestionPipeline:
                 extra={"document_id": document_id, "error_type": type(exc).__name__},
             )
             raise IngestionUserError(
-                "実体・別名索引の保存に失敗しました。別経路には切り替えずに取込を停止しました。"
+                "実体・別名索引の保存に失敗しました。取込を止めました。"
                 "システムテーブル(実体の層の表)が作成済みか、データベース保存先を確認してから"
                 "再実行してください。"
             ) from exc
@@ -4066,8 +4064,8 @@ def _selected_parser_failure_message(
     if warning == "xml_tree_json_unsupported_tree":
         return (
             f"選択した文書解析エンジン（{label}）は、XML の要素の木（tag / attr / children）の"
-            "形の JSON だけを解析できます。この JSON はその形ではないため、別の解析エンジンには"
-            "切り替えずに取込を停止しました。この文書の「処理レシピ」で「文書解析」を"
+            "形の JSON だけを解析できます。この JSON はその形ではないため、取込を止めました。"
+            "この文書の「処理レシピ」で「文書解析」を"
             f"Unstructured などに変えてから再実行してください。{warning_suffix}"
         )
     if warning == STRUCTURED_RECORDS_REQUIRES_JSONL_BACKEND_WARNING:
@@ -4076,15 +4074,15 @@ def _selected_parser_failure_message(
         return (
             f"選択した文書解析エンジン（{label}）は、ファイル準備の「CSV→JSONL」「Excel→JSONL」「Word→JSONL」が"
             "作る構造化レコードの JSONL だけを解析できます。このファイルはその形式に合わないか、"
-            "1 件の記録が大きすぎるため、別の解析エンジンには切り替えずに取込を停止しました。"
+            "1 件の記録が大きすぎるため、取込を止めました。"
             "この文書の「処理レシピ」でファイル準備と文書解析の組み合わせを確認してから"
             f"再実行してください。{warning_suffix}"
         )
     if warning and warning.endswith("_adapter_package_missing"):
         return (
             f"選択した文書解析エンジン（{label}）の実行に必要なパッケージが"
-            "parser サービス内に見つかりません。別の解析エンジンには切り替えずに"
-            f"取込を停止しました。サービス管理画面で parser-{selected_backend.replace('_', '-')} "
+            "parser サービス内に見つかりません。取込を止めました。"
+            f"サービス管理画面で parser-{selected_backend.replace('_', '-')} "
             f"のイメージと依存関係を確認してから再実行してください。{warning_suffix}"
         )
     if warning and warning.endswith("_adapter_feature_flag_disabled"):
@@ -4099,7 +4097,7 @@ def _selected_parser_failure_message(
         return (
             f"選択した文書解析エンジン（{label}）はこのファイル形式を処理できません"
             f"{formats_suffix}。"
-            "別の解析エンジンには切り替えずに取込を停止しました。対応形式に変換するか、"
+            "取込を止めました。対応形式に変換するか、"
             f"設定を変更してから再実行してください。{warning_suffix}"
         )
     if warning and warning.endswith("_adapter_invalid_input"):
@@ -4116,7 +4114,7 @@ def _selected_parser_failure_message(
     ):
         return (
             f"選択した文書解析エンジン（{label}）の parser サービスを実行できません。"
-            "Enterprise AI など別経路には切り替えずに取込を停止しました。"
+            "取込を止めました。"
             f"サービス管理画面で parser-{selected_backend.replace('_', '-')} の状態とログを"
             f"確認してから再実行してください。{warning_suffix}"
         )
@@ -4124,12 +4122,12 @@ def _selected_parser_failure_message(
         return (
             f"選択した文書解析エンジン（{label}）ではなく "
             f"{_parser_backend_label(result.parser_backend)} の結果になったため、"
-            "別経路には切り替えずに取込を停止しました。"
+            "取込を止めました。"
             f"{warning_suffix}"
         )
     return (
         f"選択した文書解析エンジン（{label}）で解析結果を作成できませんでした。"
-        "Enterprise AI など別経路には切り替えずに取込を停止しました。"
+        "取込を止めました。"
         f"サービス管理画面で parser-{selected_backend.replace('_', '-')} のログを確認し、"
         f"原因を修正してから再実行してください。{warning_suffix}"
     )
@@ -4145,7 +4143,7 @@ def record_boundary_failure_message(error: RecordBoundaryError) -> str:
         reason = "検索用テキストの記録の境界が壊れています"
     return (
         f"構造化レコード JSONL の抽出を記録の単位で分割できませんでした（{reason}）。"
-        "記録を結合・切り捨てずに取込を停止しました。抽出結果の確認で本文を編集した場合は、"
+        "取込を止めました。抽出結果の確認で本文を編集した場合は、"
         "記録の境界の行を消さずに保存し直すか、文書を再処理してください。"
         f" エラーコード: structured_records_boundary_invalid:{error.code}"
     )
@@ -4868,7 +4866,7 @@ def _field_extraction_failure_message(exc: FieldExtractionFailed, *, checkpoints
         counts += f"、{run.skipped} 部分は未実行"
     parts = [
         f"{_FIELD_FAILURE_REASONS[exc.category]}{status}（{counts}）。",
-        "別経路には切り替えずに取込を停止しました。",
+        "取込を止めました。",
         _FIELD_FAILURE_HINTS[exc.category],
     ]
     if source := exc.source_error:

@@ -216,7 +216,7 @@ for (const viewport of [
       page.getByText("文書解析の前にファイルを変換する方式を選択します。", { exact: true })
     ).toBeVisible();
     await expect(
-      page.getByText("文書解析に使う方式を選び、必要な解析エンジンの現在状態を確認します。", { exact: true })
+      page.getByText("文書解析のエンジンを選び、稼働状態を確認します。", { exact: true })
     ).toHaveCount(1);
     await expect(page.getByText("XML ツリー JSON", { exact: true })).toBeVisible();
     // GPU の文書解析（ASR）と OCI Generative AI (Vision) は削除した（#2042）。GPU の節は出さない。
@@ -237,7 +237,7 @@ for (const viewport of [
     // 単一プロファイルの工程は接尾辞なし（上の見出しの確認に含む）。
     await expect(page.getByText("選択時のみ使用").first()).toBeVisible();
     await expect(
-      page.getByText("ファイル準備・文書解析の設定か処理レシピでこのサービスを選んだ場合だけ", { exact: false }).first()
+      page.getByText("設定か処理レシピでこのサービスを選んだときだけ", { exact: false }).first()
     ).toBeVisible();
     // 稼働状態バッジ。
     await expect(page.getByText("稼働中").first()).toBeVisible();
@@ -678,10 +678,10 @@ test("既定の解析サービスには使用方針と停止の影響を表示�
   await page.getByRole("button", { name: "Docling 停止" }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("Docling は既定の解析エンジンです");
-  await expect(dialog).toContainText("全体設定を継承する取込の解析が失敗します");
+  await expect(dialog).toContainText("このエンジンを使う取込（既定で使う取込を含む）の解析が失敗します");
   await page.screenshot({ path: testInfo.outputPath("default-parser-stop.png"), fullPage: true });
   await dialog.getByRole("button", { name: "停止する", exact: true }).click();
-  await expect(row.getByText("停止中です。このエンジン", { exact: false })).toBeVisible();
+  await expect(row.getByText("停止中のため、このエンジンを使う取込", { exact: false })).toBeVisible();
   await expect(row).toContainText("取込前に起動してください");
   await expectNoPageOverflow(page);
 });

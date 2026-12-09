@@ -173,7 +173,6 @@ def test_every_stage_phase_and_part_has_screen_copy() -> None:
     for stage in readonly_prompt_stages():
         stage_id, parts = str(stage["id"]), stage["prompts"]
         assert isinstance(parts, list)
-        expected.add(f"settings.answerPrompts.phase.{stage['phase']}.description")
         expected.add(f"settings.answerPrompts.stage.{stage_id}")
         expected.add(f"settings.answerPrompts.stage.{stage_id}.condition")
         for part in parts:

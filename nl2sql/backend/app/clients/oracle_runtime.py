@@ -31,8 +31,7 @@ _ORACLE_INVALID_CREDENTIAL_RE = re.compile(r"\bORA-01017\b", re.IGNORECASE)
 _ORACLE_ACCOUNT_LOCKED_RE = re.compile(r"\bORA-28000\b", re.IGNORECASE)
 DEEPSEC_DATA_USER_INVALID_CREDENTIAL_MESSAGE = (
     "DeepSec DATA USER の Oracle ログインに失敗しました。Deep Data Security 画面で "
-    "DATA USER パスワードを保存し直し、Oracle END USER へ同期してください。"
-    "解消しない場合は DATA USER 認証の「Oracle へ同期」を再実行してください。"
+    "DATA USER パスワードを保存し直し、DATA USER 認証の「Oracle へ同期」を実行してください。"
 )
 DEEPSEC_DATA_USER_LOCKED_MESSAGE = (
     "DeepSec DATA USER の Oracle アカウントがロックされているため、業務データに接続できません。"

@@ -94,10 +94,6 @@ function joinWhereSourceLabel(source: string) {
     : t("viewMgmt.joinWhere.source.deterministic");
 }
 
-function joinWherePromptProfileDescription() {
-  return t("viewMgmt.joinWhere.profile.sqlStructureHint");
-}
-
 function ViewJoinWherePanel({
   detail,
   result,
@@ -132,31 +128,20 @@ function ViewJoinWherePanel({
 
   return (
     <div className="grid gap-4">
-      {/* 対象は詳細を開いているビュー（見出しは PageHeader）。抽出の説明だけを出す。 */}
-      <p className="text-sm text-fg-muted">{t("viewMgmt.joinWhere.subtitle")}</p>
-
       <section
         aria-label={t("viewMgmt.joinWhere.advancedSettings")}
         className="grid gap-3"
         data-testid="view-join-where-advanced-settings"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="grid min-w-0 gap-1">
-            <h3 className="text-sm font-semibold text-fg">
-              {t("viewMgmt.joinWhere.advancedSettings")}
-            </h3>
-            <p className="max-w-prose text-xs leading-5 text-fg-muted">
-              {t("viewMgmt.joinWhere.advancedSettingsHint")}
-            </p>
-          </div>
+          <h3 className="min-w-0 text-sm font-semibold text-fg">
+            {t("viewMgmt.joinWhere.advancedSettings")}
+          </h3>
           <StatusBadge icon={false} variant="info" label={joinWherePromptProfileLabel()} />
         </div>
         <div className="grid gap-2 rounded-md border border-border bg-surface p-3">
           <p className="text-sm font-medium text-fg">
             {t("viewMgmt.joinWhere.profileLabel")}
-          </p>
-          <p className="max-w-prose text-xs leading-5 text-fg-muted">
-            {joinWherePromptProfileDescription()}
           </p>
           <div
             role="list"
@@ -660,7 +645,7 @@ export function ViewManagementPage() {
         // 全幅の詳細（#4645）は見出しを対象名にし、種類・列数のバッジとコメントを添える。
         title={showingDetail ? selectedViewName : t("nav.viewManagement")}
         // コメントは一覧の行の値を使い、前へ / 次へで読み込む間も見出しの高さを変えない（押す位置を動かさない）。
-        subtitle={showingDetail ? selectedListItem?.comment || detail?.comment || undefined : t("viewMgmt.subtitle")}
+        subtitle={showingDetail ? selectedListItem?.comment || detail?.comment || undefined : undefined}
         meta={
           !showingDetail && firstViewPage?.refreshed_at
             ? t("common.schemaRefreshedAt", { date: formatDateTime(firstViewPage.refreshed_at) })
@@ -797,7 +782,6 @@ export function ViewManagementPage() {
                 title: t("viewMgmt.list.title"),
                 comment: t("viewMgmt.grid.comment"),
                 actions: t("viewMgmt.grid.actions"),
-                hint: t("viewMgmt.grid.hint"),
                 loading: t("viewMgmt.list.loading"),
                 emptyTitle: t("viewMgmt.list.emptyTitle"),
                 emptyHint: t("viewMgmt.list.emptyHint"),

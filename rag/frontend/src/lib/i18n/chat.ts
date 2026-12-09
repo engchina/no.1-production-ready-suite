@@ -33,7 +33,7 @@ export const chatJa = {
   "chat.searchAnswerProfile.required": "検索・回答プロファイルを選択するとチャットを始められます。",
   "chat.searchAnswerProfile.open": "検索・回答プロファイルを作成",
   "chat.searchAnswerProfile.noKnowledgeBases":
-    "この検索・回答プロファイルには参照するナレッジベースがありません。検索・回答プロファイルの設定でナレッジベースを追加すると、チャットできます。",
+    "この検索・回答プロファイルには参照するナレッジベースがありません。設定でナレッジベースを追加してください。",
   "chat.searchAnswerProfile.openSettings": "検索・回答プロファイルの設定を開く",
   "chat.sessions.title": "会話の履歴",
   "chat.sessions.close": "会話の履歴を閉じる",
@@ -69,12 +69,12 @@ export const chatJa = {
   "chat.send.failedHint": "サーバーに届きませんでした。通信の状態を確かめて、再送信してください。",
   "chat.send.retry": "再送信",
   "chat.fileScope.unavailable": "いまは送り直せません。回答の作成が終わってから、もう一度お試しください。",
-  "chat.stream.lost": "回答を受け取る途中で接続が切れ、回答を確かめられませんでした。回答の作成は続いているので、通信が戻ったら会話を開き直して確かめてください。回答が無ければ再送信してください。",
+  "chat.stream.lost": "回答の受信中に接続が切れました。通信が戻ったら会話を開き直し、回答が無ければ再送信してください。",
   "chat.stream.resumeUnavailable": "回答の配信を再開できません。保存済みの会話から回答を取り直します。",
   "chat.send.stopped": "回答の作成を停止しました。もう一度送ると、新しく回答を作成します。",
   "chat.faq.title": "質問に近い登録済みQ&Aがあります",
   "chat.faq.description":
-    "選んだQ&Aの回答をそのまま返します（資料の検索と回答の生成はしません）。当てはまるものが無ければ「どれでもない」を選ぶと、資料を検索して回答します。",
+    "選んだQ&Aの回答を、資料を検索せずにそのまま返します。",
   "chat.faq.score": "一致度 {value}%",
   "chat.faq.use": "このQ&Aで回答する",
   "chat.faq.skip": "どれでもない（資料を検索する）",

@@ -334,9 +334,6 @@ export function ServicesManagementClient() {
               </div>
               <div>
                 <CardTitle>{t("settings.services.overview.title")}</CardTitle>
-                <CardDescription>
-                  {t("settings.services.overview.description")}
-                </CardDescription>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-3">

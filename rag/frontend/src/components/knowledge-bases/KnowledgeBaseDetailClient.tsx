@@ -108,12 +108,6 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {isActive ? null : (
-            <p className="text-sm text-fg-muted">
-              {t("knowledgeBases.detail.archivedHint")}
-            </p>
-          )}
-
           <KnowledgeBaseDocuments knowledgeBase={kb} canAssign={isActive} />
         </CardContent>
       </Card>

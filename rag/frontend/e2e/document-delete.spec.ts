@@ -166,7 +166,7 @@ test("選択したドキュメントを一括削除できる", { tag: "@responsi
 
   const dialog = page.getByRole("alertdialog", { name: "選択した 2 件を削除しますか？" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("投入ジョブと segment");
+  await expect(dialog).toContainText("処理の記録");
   await dialog.getByRole("button", { name: "一括削除" }).click();
 
   // 後始末の警告は、1 件の削除と同じく成功として黙らせない（#699）。

@@ -937,7 +937,7 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   ).toBeVisible();
   await expect(
     page.getByText(
-      "PDF / DOCX / TXT / MD / CSV / XLSX / XLS / XLSM を Q/A ファイルと合わせて最大 5 件まで選択できます。原本と証拠位置を保持します。",
+      "Q/A ファイルと合わせて 5 件まで選択できます。",
       { exact: true }
     )
   ).toBeVisible();
@@ -946,7 +946,7 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
     ".csv,.xlsx,.xls,.xlsm"
   );
   await expect(
-    page.getByText("CSV / XLSX / XLS / XLSM（QUESTION 列と SQL 列）", { exact: true })
+    page.getByText("QUESTION 列と SQL 列を含めてください。", { exact: true })
   ).toBeVisible();
 
   // 実行 → ステップ進捗 → 完了
@@ -973,7 +973,7 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   );
   await expect(
     page.getByText(
-      "構築資料は Q/A ファイルと合わせて最大 5 件までアップロードできます。ファイルを減らして再度選択してください。",
+      "構築資料は Q/A ファイルと合わせて 5 件までです。ファイルを減らして選び直してください。",
       { exact: true }
     )
   ).toBeVisible();
@@ -1203,9 +1203,6 @@ test("オントロジー構築の保存済みファイルは選択プロファ�
     "対象: 販売分析（営業）"
   );
   const savedFiles = page.getByTestId("ontology-build-saved-files");
-  await expect(savedFiles).toContainText(
-    "販売分析（営業）で過去にオントロジー構築へ使用したファイルです。"
-  );
   await expect(savedFiles.getByText("sales-rules.md", { exact: true })).toBeVisible();
   await expect(savedFiles.getByText("finance-rules.xlsx", { exact: true })).toHaveCount(0);
 
@@ -1217,9 +1214,6 @@ test("オントロジー構築の保存済みファイルは選択プロファ�
   await loadOntologyBuildWorkspace(page);
   await expect(page.getByTestId("ontology-build-profile-scope")).toContainText(
     "対象: 経理分析（経理）"
-  );
-  await expect(savedFiles).toContainText(
-    "経理分析（経理）で過去にオントロジー構築へ使用したファイルです。"
   );
   await expect(savedFiles.getByText("finance-rules.xlsx", { exact: true })).toBeVisible();
   await expect(savedFiles.getByText("sales-rules.md", { exact: true })).toHaveCount(0);
@@ -1557,7 +1551,7 @@ test("構築資料の上限 5 件は Q/A ファイルを含む総数で判定す
   const qaDropzone = page.getByTestId("ontology-build-qa-file-dropzone");
   const sourceFileList = section.getByRole("list", { name: "選択した構築資料" });
   const limitMessage =
-    "構築資料は Q/A ファイルと合わせて最大 5 件までアップロードできます。ファイルを減らして再度選択してください。";
+    "構築資料は Q/A ファイルと合わせて 5 件までです。ファイルを減らして選び直してください。";
   const source = (index: number) => ({
     name: `source-${index}.md`,
     type: "text/markdown",
@@ -1716,7 +1710,7 @@ test("保存していない下書きがあるときの構築は確認し、新�
   );
   // 構築の結果が下書きを置き換えるまで、今の下書きは編集・保存できない。理由を欄の下に出す。
   await expect(draftEditor).toBeDisabled();
-  await expect(markdown.getByText("AI 構築が新しい下書きを作るまで、今の下書きは編集できません。", { exact: false })).toBeVisible();
+  await expect(markdown.getByText("AI 構築が新しい下書きを作るまで、下書きは編集できません。", { exact: false })).toBeVisible();
   await expect(markdown.getByRole("button", { name: "Markdown 下書きを保存" })).toBeDisabled();
 });
 
@@ -2508,7 +2502,7 @@ test("Markdown 下書き生成が長時間更新されない場合に警告を�
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   await expect(
-    page.getByText("60 分以上、Markdown 下書き生成の更新がありません。", { exact: false })
+    page.getByText("60 分以上、Markdown 下書きの生成に更新がありません。", { exact: false })
   ).toBeVisible();
   await expect(page.getByTestId("ontology-build-cancel")).toBeVisible();
 });
@@ -3743,7 +3737,6 @@ test("公開確認は標準の折りたたみ・フォーム・状態表示を�
   await loadOntologyBuildWorkspace(page);
   await page.getByRole("button", { name: "オントロジーを公開", exact: true }).click();
   const check = page.getByRole("region", { name: "公開前の確認", exact: true });
-  await expect(check.getByText("公開すると何が変わるかを確かめる所です。", { exact: false })).toBeVisible();
   // 概念ごとの差分は確認が要る変更だけを上に出し、問題の無い変更は「問題なし N 件」に畳む（#1729）。
   const changes = check.getByRole("region", { name: "概念ごとの差分", exact: true });
   await expect(changes.getByTestId("ontology-publication-change-summary")).toHaveText("追加 6 件・変更 1 件・削除 0 件");

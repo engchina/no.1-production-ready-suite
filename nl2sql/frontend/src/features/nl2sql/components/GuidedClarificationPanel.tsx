@@ -252,7 +252,6 @@ export function GuidedClarificationPanel({
         <RadioOptionGroup
           id="guided-profile"
           legend={t("nl2sql.clarification.profileQuestion")}
-          helper={t("nl2sql.clarification.profileReason")}
           options={recommendation.candidates.slice(0, 3).map((candidate, index) => ({
             value: candidate.profile_id,
             label: candidate.profile_name,

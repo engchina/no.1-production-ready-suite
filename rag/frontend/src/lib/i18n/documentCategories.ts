@@ -4,9 +4,8 @@
  */
 export const documentCategoriesJa = {
   // 文書の分類の一覧（大分類 → 中分類 → 小分類。#2131）。
-  "documentCategories.subtitle": "大分類・中分類・小分類の一覧を管理し、文書の詳細と RAG 検索で選べるようにします",
-  "documentCategories.description":
-    "大分類の下に中分類、中分類の下に小分類を作ります。文書の詳細と RAG 検索では、ここにある分類から選びます（どれも任意）。名前を変えると、その分類を使っている文書の分類も変わります。下に分類がある分類と、文書が使っている分類は削除できません。",
+  "documentCategories.subtitle": "文書の詳細と RAG 検索で選ぶ分類を、大分類・中分類・小分類の 3 段で管理します。",
+  "documentCategories.description": "名前を変えると、その分類を使っている文書の分類も変わります。",
   "documentCategories.loading": "文書の分類を読み込んでいます",
   "documentCategories.level.large": "大分類",
   "documentCategories.level.middle": "中分類",
