@@ -887,10 +887,10 @@ def test_deepsec_enabled_after_start_requires_actor_without_restart(
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
     service = _worker(_repository())
     monkeypatch.setattr(service, "_run_job_safely", lambda _job_id: None)
-    service.start_job(_request(), actor_user_uuid=None, actor_is_system_admin=True)
+    service.start_job(_request(), actor_user_uuid="", actor_is_system_admin=True)
 
     # 起動の後に画面から有効にした（Settings をその場で書き換える）。
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
 
     with pytest.raises(ValueError, match="認証済み actor"):
-        service.start_job(_request(), actor_user_uuid=None, actor_is_system_admin=True)
+        service.start_job(_request(), actor_user_uuid="", actor_is_system_admin=True)
