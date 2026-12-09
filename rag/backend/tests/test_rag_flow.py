@@ -37,6 +37,11 @@ NO_TENANT_HEADERS = {"X-Tenant-ID": "", "X-User-ID": ""}
 # 実 Oracle AI Database + OCI を用いる統合テスト（DB 未到達環境では自動 skip）。
 pytestmark = pytest.mark.usefixtures("oracle_db")
 
+# 本物の `ParserServiceClient.runner`。fixture `oracle_db` は runner を決定論スタブに差し替えるので
+# （`tests/_ai_stubs.py` の `patch_ai_clients`）、解析サービスへの HTTP の失敗を確かめるテストは
+# collect の時点で読んだ本物に戻してから、その下の `_post_parse_json` を差し替える。
+_SERVICE_RUNNER = ParserServiceClient.runner
+
 
 def _prepared_source_artifact(
     document: DocumentDetail, source: bytes, *, content_type: str
@@ -386,8 +391,13 @@ async def test_ingestion_passes_source_parser_profile_to_extraction_strategy(
         content_type: str,
         **kwargs: object,
     ) -> ParserRegistryResult:
-        _ = self, source_bytes, source_profile, kwargs
-        captured.update(backend=backend, content_type=content_type)
+        _ = self, source_bytes
+        captured.update(
+            backend=backend,
+            content_type=content_type,
+            parser_profile=source_profile.parser_profile if source_profile else "",
+            fail_fast=str(kwargs.get("fail_fast")),
+        )
         return ParserRegistryResult(
             extraction=StructuredExtraction(
                 raw_text="PDF 規程本文です。\n| 項目 | 値 |\n| 承認 | 部門長 |",
@@ -443,6 +453,9 @@ async def test_ingestion_passes_source_parser_profile_to_extraction_strategy(
     assert detail.status == FileStatus.INDEXED
     assert captured["backend"] == "docling"
     assert captured["content_type"] == "application/pdf"
+    # 原本の profile を解析エンジンへ渡し、失敗を別経路へ縮退させない(fail-fast)で呼ぶ。
+    assert captured["parser_profile"] == "enterprise_ai_pdf_layout"
+    assert captured["fail_fast"] == "True"
     saved = await _recipe_extraction(oracle, document.id)
     quality_report = cast(dict[str, object], saved["quality_report"])
     # 品質レポートには、strategy の profile ではなく実際に使った解析エンジンを残す。
@@ -1510,11 +1523,16 @@ def test_ingest_fails_job_when_vlm_parser_service_fails(
     settings = get_settings()
     monkeypatch.setattr(settings, "rag_parser_adapter_backend", "docling")
     monkeypatch.setattr(settings, "rag_pdf_segmentation_enabled", False)
+    # fixture のスタブを外し、本物の runner が HTTP の失敗を受け取る経路を通す。
+    monkeypatch.setattr(ParserServiceClient, "runner", _SERVICE_RUNNER)
     monkeypatch.setattr(
         ParserServiceClient, "service_url", lambda self, backend: "http://parser.invalid"
     )
 
+    posted: list[str] = []
+
     def failing_post(self: ParserServiceClient, backend: str, url: str, **_: object) -> object:
+        posted.append(backend)
         raise error
 
     monkeypatch.setattr(ParserServiceClient, "_post_parse_json", failing_post)
@@ -1528,6 +1546,8 @@ def test_ingest_fails_job_when_vlm_parser_service_fails(
     with caplog.at_level(logging.INFO, logger="app.audit"):
         job = _run_ingestion_and_get_job(document_id)
 
+    # 解析サービスを実際に呼んで失敗した(スタブの抽出で成功していない)。
+    assert posted == ["docling"]
     assert job["status"] == "FAILED"
     assert "Docling" in job["error_message"]
     assert reason in job["error_message"]
