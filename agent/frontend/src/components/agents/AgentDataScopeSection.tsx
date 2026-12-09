@@ -3,7 +3,6 @@ import {
   Banner,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   FormSkeleton,
@@ -32,11 +31,10 @@ export const DATA_SCOPE_CONNECTIONS: readonly AgentDataScopeConnection[] = ["nl2
 /** 接続ごとの文言の key（業務プロファイル / 検索・回答プロファイル）。 */
 const CONNECTION_KEYS: Record<
   AgentDataScopeConnection,
-  { title: I18nKey; description: I18nKey; label: I18nKey; defaultLabel: I18nKey; loading: I18nKey; loadError: I18nKey }
+  { title: I18nKey; label: I18nKey; defaultLabel: I18nKey; loading: I18nKey; loadError: I18nKey }
 > = {
   nl2sql: {
     title: "agent.dataScope.nl2sql.title",
-    description: "agent.dataScope.nl2sql.description",
     label: "agent.dataScope.nl2sql.label",
     defaultLabel: "agent.dataScope.nl2sql.default",
     loading: "agent.dataScope.nl2sql.loading",
@@ -44,7 +42,6 @@ const CONNECTION_KEYS: Record<
   },
   rag: {
     title: "agent.dataScope.rag.title",
-    description: "agent.dataScope.rag.description",
     label: "agent.dataScope.rag.label",
     defaultLabel: "agent.dataScope.rag.default",
     loading: "agent.dataScope.rag.loading",
@@ -187,7 +184,6 @@ function DataScopeCard({
             icon={false}
           />
         </div>
-        <CardDescription>{t(keys.description)}</CardDescription>
       </CardHeader>
       <CardContent className="grid min-w-0 gap-4">
         {candidates.isLoading ? (

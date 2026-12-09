@@ -76,7 +76,7 @@ test.describe("MCP 接続の URL の資格情報", () => {
     await page.goto("/settings/mcp-connections?id=legacy1056");
     const url = page.locator("#mcp-server-base-url");
     await expect(url).toHaveValue(MASKED_URL);
-    await expect(page.getByText("保存済みの URL の資格情報は「***」で伏せて表示しています。", { exact: false })).toBeVisible();
+    await expect(page.getByText("URL の資格情報は「***」で伏せています", { exact: false })).toBeVisible();
 
     // URL 以外を変えた保存は URL を送らず、保存済みの URL を使い続ける。
     await page.locator("#mcp-server-timeout").fill("20");

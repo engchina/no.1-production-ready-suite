@@ -156,10 +156,10 @@ test.describe("外部接続（MCP / A2A）", () => {
         "oauth_client_credentials",
         "oci_signature",
       ]);
-      // 信頼のスイッチは「承認なしで呼ぶ」の意味になり、送信後の失敗では送り直さないことを書く。
+      // 信頼のスイッチは「承認なしで呼ぶ」の意味になる（送信後の失敗では送り直さないことは、オンにする確認で示す）。
       const trust = page.getByTestId("mcp-trust-annotations");
       await expect(trust.getByRole("switch", { name: "この接続の Agent を承認なしで呼ぶ" })).not.toBeChecked();
-      await expect(trust).toContainText("送信後の失敗では送り直しません");
+      await expect(trust).toContainText("この接続の Agent を呼ぶ前に承認を求めます");
 
       // OCI 署名は接続ごとの資格情報の欄を持たない。
       await chooseSelectFieldOption(page.locator("#mcp-server-auth-mode"), "oci_signature");
@@ -254,7 +254,7 @@ test.describe("外部接続（MCP / A2A）", () => {
       await expect(page.getByRole("heading", { name: "AI Data Platform の Agent", level: 1 })).toBeVisible();
       // 概要は AIDP 用の文で、RAG / NL2SQL 用の文・配備の環境変数の名前を出さない。
       const banner = page.getByRole("status").filter({ hasText: "標準の接続" });
-      await expect(banner).toContainText("Oracle AI Data Platform に配備した Agent を呼ぶ標準の接続です。");
+      await expect(banner).toContainText("標準の接続のため、変えられるのは Agent の endpoint の URL とタイムアウトだけです。");
       await expect(page.locator("main")).not.toContainText("AGENT_EXTERNAL_");
       await expect(page.locator("main")).not.toContainText("RAG / NL2SQL");
       // 足りないもの: endpoint の URL と、OCI 認証の API キー。
@@ -361,6 +361,7 @@ test.describe("外部接続（MCP / A2A）", () => {
     const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
     await expect(dialog).toContainText("この接続の Agent を承認なしで呼びますか？");
     await expect(dialog).toContainText("合成の外部 Agent A の Agent は、ツール権限で指定しない限り承認なしで呼ばれます。");
+    await expect(dialog).toContainText("送信後の失敗では送り直しません");
     await dialog.getByRole("button", { name: "承認なしで呼ぶ" }).click();
     await expect(trust).toBeChecked();
     await page.getByRole("button", { name: "保存", exact: true }).click();

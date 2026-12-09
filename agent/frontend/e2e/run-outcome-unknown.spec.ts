@@ -67,7 +67,7 @@ for (const width of [1280, 1920]) {
     const notice = page.getByTestId("run-outcome-unknown");
     await expect(notice).toBeVisible();
     await expect(notice).toContainText("外部への書き込みの結果が不明です");
-    await expect(notice).toContainText("同じ操作を再実行すると重複する可能性があります");
+    await expect(notice).toContainText("再実行すると重複することがあります");
     await expect(notice.getByRole("listitem")).toHaveText([`起票（操作の ID: ${OPERATION_ID}）`]);
     // 状態は色だけに頼らない（共有の Banner のアイコン）。案内は概要の 1 つの枠の項目で、アイコンは枠に 1 つ（#5183）。
     // 失敗した Run の失敗のカード（§9.1）も同じ枠の項目で、枠は最も重い失敗の danger（alert）。失敗が先頭（#5226）。

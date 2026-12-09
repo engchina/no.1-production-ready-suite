@@ -69,7 +69,7 @@ test("保存していない変更があるあいだは公開できない", async
   await page.getByLabel("指示").fill("保存していない指示");
   await expect(publish).toBeDisabled();
   await expect(page.getByTestId("agent-save-before-publish")).toHaveText(
-    "保存していない変更があります。公開するには先に保存してください（公開するのは保存した下書きです）。"
+    "保存していない変更があります。公開するには先に保存してください。"
   );
 
   await page.getByRole("button", { name: "保存", exact: true }).click();

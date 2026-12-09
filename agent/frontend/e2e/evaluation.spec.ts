@@ -331,7 +331,7 @@ for (const viewport of VIEWPORTS) {
     const orderSwitch = page.getByTestId("evaluation-case-1-tools-order");
     await expect(orderSwitch).toHaveAttribute("aria-checked", "false");
     await expect(orderSwitch).toHaveAccessibleName("書いた順に呼ぶ");
-    await expect(orderSwitch).toHaveAccessibleDescription(/先頭が最初に呼ぶツール/);
+    await expect(orderSwitch).toHaveAccessibleDescription(/書いた順に呼んだかも判定します/);
     await orderSwitch.click();
     await expect(orderSwitch).toHaveAttribute("aria-checked", "true");
     await page.getByRole("button", { name: "保存", exact: true }).first().click();
@@ -471,7 +471,6 @@ for (const viewport of VIEWPORTS) {
     }
     await page.goto("/evaluation");
 
-    await expect(page.getByText("新しい順。終わった評価は削除せずに残します。")).toBeVisible();
     const pager = page.getByTestId("evaluation-jobs-pagination");
     await expect(pager).toContainText("1–25 / 29 件");
     await pager.getByRole("button", { name: "次へ" }).click();
@@ -692,7 +691,7 @@ for (const viewport of VIEWPORTS) {
     if (!agent) throw new Error("default agent missing");
     agent.template_id = "internal-policy-helpdesk";
     await page.goto("/evaluation");
-    await expect(page.getByText("この業務 Agent は業種テンプレートから作りました。")).toBeVisible();
+    await expect(page.getByText("テンプレートの評価ケースで評価セットを作るか、", { exact: false })).toBeVisible();
     await expectNoPageHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`evaluation-from-template-${viewport.name}.png`), fullPage: true });
     await page.getByTestId("evaluation-sets-from-template").click();

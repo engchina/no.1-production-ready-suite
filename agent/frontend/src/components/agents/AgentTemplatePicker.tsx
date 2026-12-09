@@ -103,16 +103,10 @@ export function AgentTemplatePicker({
                 type="checkbox"
                 checked={evaluationSet.checked}
                 onChange={(event) => evaluationSet.onChange(event.target.checked)}
-                aria-describedby="agent-template-evaluation-set-helper"
                 className="mt-0.5 h-4 w-4 shrink-0 accent-accent-emphasis"
               />
-              <span className="min-w-0">
-                <span className="block font-medium">
-                  {t("agent.template.evaluationSet", { count: selected.evaluation_cases.length })}
-                </span>
-                <span id="agent-template-evaluation-set-helper" className="mt-0.5 block text-xs text-fg-muted">
-                  {t("agent.template.evaluationSetHelper")}
-                </span>
+              <span className="min-w-0 font-medium">
+                {t("agent.template.evaluationSet", { count: selected.evaluation_cases.length })}
               </span>
             </label>
           ) : null}
