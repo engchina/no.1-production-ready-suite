@@ -331,8 +331,7 @@ test("migration 未適用では通常機能を止め、システムテーブル�
       "データベースには接続できています。NL2SQL のシステムテーブルが作成されていないか、未適用の更新（migration）があります。運用設定の「システムテーブル」で作成・更新してから、再試行してください。",
     actionName: "システムテーブルを開く",
     actionHref: "/settings/system-tables",
-    settingsHint:
-      "OCI 認証・アップロード保存先・モデル・データベース・システムテーブル・外観と証明書の各設定ページは引き続き利用できます。",
+    settingsHint: "設定のページ（システムテーブル・データベース・モデルなど）は引き続き使えます。",
   });
 
   await page.route("**/api/settings/database/system-tables", (route) =>

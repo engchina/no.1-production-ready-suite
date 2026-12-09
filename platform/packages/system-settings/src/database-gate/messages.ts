@@ -49,7 +49,7 @@ export const DATABASE_GATE_MESSAGES = {
   "dbGate.openDatabaseSettings": "データベース設定を開く",
   "dbGate.openSystemTables": "システムテーブルを開く",
   "dbGate.settingsHint": "設定のページ（OCI 認証・モデル・データベースなど）は引き続き使えます。",
-  "dbGate.setupRequired.settingsHint": "設定のページ（OCI 認証・モデル・データベースなど）は引き続き使えます。",
+  "dbGate.setupRequired.settingsHint": "設定のページ（システムテーブル・データベース・モデルなど）は引き続き使えます。",
   "dbGate.reasonCode": "診断コード: {code}",
   // 診断コード（`check`）ごとの補足。無いコードは診断コードだけを出す。
   "dbGate.check.missing": "接続ユーザーまたはサービス名（DSN）が設定されていません。",

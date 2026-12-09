@@ -226,6 +226,7 @@ for (const viewport of VIEWPORTS) {
         );
         await expect(card.getByRole("link", { name: "データベース設定を開く" })).toHaveCount(0);
         await expect(card.getByRole("button", { name: "再試行" })).toBeVisible();
+        await expect(card.getByText("設定のページ（システムテーブル・データベース・モデルなど）は引き続き使えます。", { exact: true })).toBeVisible();
         await expectNoPageHorizontalOverflow(page);
         await saveScreenshot(page, `agent-${viewport.name}-${theme}-setup-required-admin`);
 
