@@ -1516,10 +1516,12 @@ def test_admin_sql_single_select_uses_data_plane_without_statement_executor() ->
     assert result.statements[0].status == "executed"
 
 
-def test_admin_sql_system_admin_select_uses_oracle_plane_when_deepsec_enabled() -> None:
+def test_admin_sql_system_admin_select_uses_oracle_plane_when_deepsec_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     adapter = _FakeAdminSqlAdapter()
     service = _OracleRuntimeService(adapter)
-    service._deepsec_enabled = True
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
 
     with actor_scope("system-admin-id", is_system_admin=True):
         result = service.execute_db_admin_sql(DbAdminExecuteRequest(sql="SELECT ID FROM T1"))
@@ -1530,7 +1532,9 @@ def test_admin_sql_system_admin_select_uses_oracle_plane_when_deepsec_enabled() 
     assert result.vpd_context_enforced is False
 
 
-def test_admin_sql_non_admin_select_surfaces_deepsec_data_plane() -> None:
+def test_admin_sql_non_admin_select_surfaces_deepsec_data_plane(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     adapter = _FakeAdminSqlAdapter(
         select_result=QueryResults(
             columns=["ID"],
@@ -1541,7 +1545,7 @@ def test_admin_sql_non_admin_select_surfaces_deepsec_data_plane() -> None:
         )
     )
     service = _OracleRuntimeService(adapter)
-    service._deepsec_enabled = True
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
 
     with actor_scope("business-user-id", is_system_admin=False):
         result = service.execute_db_admin_sql(DbAdminExecuteRequest(sql="SELECT ID FROM T1"))
@@ -1552,14 +1556,16 @@ def test_admin_sql_non_admin_select_surfaces_deepsec_data_plane() -> None:
     assert result.vpd_context_enforced is True
 
 
-def test_admin_sql_deepsec_select_error_fails_closed_without_control_fallback() -> None:
+def test_admin_sql_deepsec_select_error_fails_closed_without_control_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     adapter = _FakeAdminSqlAdapter(
         select_error=OracleAdapterError(
             "DeepSec データ接続には認証済み application user が必要です。"
         )
     )
     service = _OracleRuntimeService(adapter)
-    service._deepsec_enabled = True
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
 
     result = service.execute_db_admin_sql(DbAdminExecuteRequest(sql="SELECT ID FROM T1"))
 
@@ -1603,12 +1609,14 @@ def test_admin_sql_mixed_select_and_dml_stays_blocked_control_plane() -> None:
         "WITH A AS (SELECT ID FROM T1) SELECT * FROM A WHERE",
     ],
 )
-def test_admin_sql_unverifiable_select_without_confirmation_reports_reason(sql: str) -> None:
+def test_admin_sql_unverifiable_select_without_confirmation_reports_reason(
+    sql: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """画面は確認語の欄を出さないので、確認語待ちにせず理由を返す（#933）。"""
 
     adapter = _FakeAdminSqlAdapter()
     service = _OracleRuntimeService(adapter)
-    service._deepsec_enabled = True
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
 
     with actor_scope("business-user-id", is_system_admin=False):
         result = service.execute_db_admin_sql(DbAdminExecuteRequest(sql=sql, row_limit=10))
@@ -1629,7 +1637,9 @@ def test_admin_sql_unverifiable_select_without_confirmation_reports_reason(sql: 
     assert result.warnings == [statement.error_message]
 
 
-def test_admin_sql_flashback_query_runs_as_read_only_select() -> None:
+def test_admin_sql_flashback_query_runs_as_read_only_select(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Oracle の flashback query（AS OF）は読み取り専用の SELECT として data plane で実行する。
 
     sqlglot 30.23 から解析でき、表の版の指定（`Table.version`）になる。以前は解析できず、
@@ -1638,7 +1648,7 @@ def test_admin_sql_flashback_query_runs_as_read_only_select() -> None:
 
     adapter = _FakeAdminSqlAdapter()
     service = _OracleRuntimeService(adapter)
-    service._deepsec_enabled = True
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
     sql = "SELECT * FROM T1 AS OF TIMESTAMP SYSTIMESTAMP"
 
     with actor_scope("business-user-id", is_system_admin=False):
@@ -6031,3 +6041,23 @@ def test_oracle_adapter_unbounded_select_stops_at_safety_cap(
     assert result.has_more is True
     assert result.truncated is True
     assert cursor.fetched == 100  # 上限を 1 行でも超えた時点で読むのをやめる
+
+
+def test_admin_sql_select_error_follows_deepsec_enabled_after_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """起動の後に有効にしても、DB 管理の失敗の応答は再起動なしで有効の値になる（#6280）。
+
+    成功の応答は adapter の結果の値を返す。service が決めるのは失敗の応答の値。
+    """
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
+    adapter = _FakeAdminSqlAdapter(select_error=OracleAdapterError("接続できません。"))
+    service = _OracleRuntimeService(adapter)
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+
+    with actor_scope("business-user-id", is_system_admin=False):
+        result = service.execute_db_admin_sql(DbAdminExecuteRequest(sql="SELECT ID FROM T1"))
+
+    assert result.executed is False
+    assert result.execution_context == "deepsec_data_plane"
+    assert result.vpd_context_enforced is True

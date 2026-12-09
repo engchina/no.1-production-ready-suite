@@ -747,7 +747,6 @@ def harness(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Harness]]
         service._persistence_writable = True  # noqa: SLF001
         service._catalog = MemoryIncrementalNl2SqlRepository.load_catalog(repository)  # noqa: SLF001
         service._enterprise_ai_client = _EnterpriseAiClient()  # noqa: SLF001
-        service._deepsec_enabled = settings.oracle_deepsec_enabled  # noqa: SLF001
         monkeypatch.setattr(
             ontology_router,
             "ontology_runtime",

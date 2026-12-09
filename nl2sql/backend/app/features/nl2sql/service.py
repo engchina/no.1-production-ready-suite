@@ -4909,7 +4909,6 @@ class Nl2SqlService:
 
     def __init__(self, store: Nl2SqlStore | None = None) -> None:
         settings = get_settings()
-        self._deepsec_enabled = settings.oracle_deepsec_enabled
         self._lock = threading.RLock()
         self._catalog = self._build_default_catalog()
         self._oracle_adapter = OracleNl2SqlAdapter(settings)
@@ -9144,7 +9143,8 @@ class Nl2SqlService:
             )
         elif request.attachments or request.attachment_ids:
             raise ValueError("添付ファイルはチャットの質問にだけ付けられます。")
-        if self._deepsec_enabled and not actor_user_uuid:
+        # 画面で有効にした値を再起動なしで使うため、写して持たずに毎回読む（#6280）。
+        if get_settings().oracle_deepsec_enabled and not actor_user_uuid:
             raise ValueError("DeepSec 有効時のジョブには認証済み actor が必要です。")
         # オントロジーの公開版（business_release_id）は worker の prepare_context で確定する。
         # 確定にはオントロジーの runtime の lock と DB の読み取りが要り、その lock は別の処理
@@ -19615,7 +19615,7 @@ class Nl2SqlService:
         select_vpd_context_enforced = (
             not chat
             and self._use_oracle_runtime()
-            and self._deepsec_enabled
+            and get_settings().oracle_deepsec_enabled
             and not current_actor_is_system_admin()
         )
         select_execution_context = (
