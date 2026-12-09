@@ -215,7 +215,7 @@ export function SecretField({
       <FieldError id={errorId} message={error} className={widthClasses.text} />
       {revealError ? (
         <div id={revealErrorId} className={widthClasses.text}>
-          <FormStatus tone="danger" className="text-xs" message={revealError} />
+          <FormStatus tone="danger" size="xs" message={revealError} />
         </div>
       ) : null}
       {hasSavedSecret && clearOption ? (

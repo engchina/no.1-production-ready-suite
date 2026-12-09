@@ -645,7 +645,7 @@ export function DatabaseSettingsPage({
                     />
                     <FormStatus
                       tone="info"
-                      className="text-xs lg:col-span-full"
+                      size="xs" className="lg:col-span-full"
                       message={t(
                         "settings.database.walletlessTls.walletSkipped",
                       )}
@@ -1051,7 +1051,7 @@ function AdbManagementCard({
             actionError ? (
               <FormStatus
                 tone="danger"
-                className="text-xs"
+                size="xs"
                 message={actionError}
               />
             ) : null
@@ -1085,7 +1085,7 @@ function AdbManagementCard({
         ) : null}
 
         {infoError ? (
-          <FormStatus tone="danger" className="text-xs" message={infoError} />
+          <FormStatus tone="danger" size="xs" message={infoError} />
         ) : null}
 
         {showInfoPanel && info ? <AdbInfoPanel info={info} /> : null}
@@ -1105,7 +1105,7 @@ function AdbInfoPanel({ info }: { info: AdbInfoData }) {
       {!known ? (
         <FormStatus
           tone={messageTone}
-          className="text-xs"
+          size="xs"
           message={info.message}
         />
       ) : null}
@@ -1326,18 +1326,27 @@ function WalletUploadField({
         dataTestId="oracle-wallet-upload"
         onFiles={([file]) => onUpload(file)}
       />
+      {/* 保存先は欄の情報なので先に置き、案内・エラーはその下に出す（#6255）。 */}
+      <div className="space-y-1 text-xs leading-relaxed text-fg-muted">
+        <p>
+          <span>{t("settings.database.wallet.location")}:</span>{" "}
+          <span className="break-all text-fg">
+            {settings.wallet_dir || "—"}
+          </span>
+        </p>
+      </div>
 
       {autoDownloadPending ? (
         <FormStatus
           tone="info"
-          className="text-xs"
+          size="xs"
           message={t("settings.database.wallet.autoDownload.pending")}
         />
       ) : null}
       {!settings.wallet_uploaded && !canAutoDownload ? (
         <FormStatus
           tone="info"
-          className="text-xs"
+          size="xs"
           message={t("settings.database.wallet.autoDownload.missingOcid")}
         />
       ) : null}
@@ -1345,7 +1354,7 @@ function WalletUploadField({
         <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
           <FormStatus
             tone="danger"
-            className="min-w-0 flex-1 text-xs"
+            size="xs" className="min-w-0 flex-1"
             message={autoDownloadError}
           />
           <Button
@@ -1363,17 +1372,8 @@ function WalletUploadField({
       ) : null}
 
       {uploadError ? (
-        <FormStatus tone="danger" className="text-xs" message={uploadError} />
+        <FormStatus tone="danger" size="xs" message={uploadError} />
       ) : null}
-
-      <div className="space-y-1 text-xs leading-relaxed text-fg-muted">
-        <p>
-          <span>{t("settings.database.wallet.location")}:</span>{" "}
-          <span className="break-all text-fg">
-            {settings.wallet_dir || "—"}
-          </span>
-        </p>
-      </div>
     </div>
   );
 }

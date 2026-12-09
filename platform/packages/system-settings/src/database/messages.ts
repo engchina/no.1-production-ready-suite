@@ -172,7 +172,7 @@ export const DATABASE_MESSAGES = {
   "settings.database.wallet.autoDownload.error":
     "OCI から Wallet を取得できませんでした。OCI 認証、ADB OCID、IAM 権限を確認して再試行するか、Wallet ZIP を手動アップロードしてください。",
   "settings.database.wallet.autoDownload.missingOcid":
-    "ADB OCID が未設定のため自動取得は行いません。ADB OCID を設定するか、下の領域から Wallet ZIP を手動アップロードしてください。",
+    "ADB OCID が未設定のため自動取得は行いません。ADB OCID を設定するか、Wallet ZIP を手動でアップロードしてください。",
   "settings.database.wallet.autoDownload.pending":
     "OCI から Wallet を取得し、サーバーへ安全に設定しています…",
   "settings.database.wallet.autoDownload.retry": "OCI から再取得",

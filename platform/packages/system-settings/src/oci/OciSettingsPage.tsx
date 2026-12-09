@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   Cloud,
   KeyRound,
   RefreshCw,
@@ -1056,31 +1055,24 @@ function PrivateKeyDropzoneField({
         dataTestId="oci-key-file-upload"
         onFiles={([file]) => void onFileChange(file)}
       />
-      {statusMessage ? (
-        <div id={statusId}>
-          <FormStatus
-            tone="success"
-            message={statusMessage}
-            className="text-xs"
-          />
-        </div>
-      ) : null}
       {value ? (
         <p className="break-all text-xs leading-relaxed text-fg-muted">
           {t("settings.oci.privateKey.path", { path: value })}
         </p>
       ) : null}
+      {statusMessage ? (
+        <div id={statusId}>
+          <FormStatus
+            tone="success"
+            message={statusMessage}
+            size="xs"
+          />
+        </div>
+      ) : null}
       {warning ? (
-        <p
-          id={warningId}
-          className="flex items-start gap-1.5 text-xs leading-relaxed text-warning-fg"
-          role="status"
-        >
-          <span className="pr-icon-line">
-            <AlertTriangle size={12} aria-hidden />
-          </span>
-          <span>{warning}</span>
-        </p>
+        <div id={warningId}>
+          <FormStatus tone="warning" size="xs" message={warning} />
+        </div>
       ) : null}
     </div>
   );

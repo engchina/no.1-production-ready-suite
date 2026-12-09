@@ -639,7 +639,7 @@ function SelectRow<T extends string>({
         />
       )}
       {hint ? <p className="text-xs text-fg-muted">{hint}</p> : null}
-      {warning ? <FormStatus tone="warning" className="text-xs" message={warning} /> : null}
+      {warning ? <FormStatus tone="warning" size="xs" message={warning} /> : null}
     </div>
   );
 }
@@ -707,7 +707,7 @@ function BooleanRow({
         <InheritResolved value={boolLabel(effectiveValue)} label={label} globalHref={globalHref} />
       )}
       {hint ? <p className="text-xs text-fg-muted">{hint}</p> : null}
-      {warning ? <FormStatus tone="warning" className="text-xs" message={warning} /> : null}
+      {warning ? <FormStatus tone="warning" size="xs" message={warning} /> : null}
     </div>
   );
 }
