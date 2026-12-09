@@ -1548,7 +1548,7 @@ test("画像の用途はレシピで上書きし全体の既定へ戻せる", {t
   for (const scheme of ["light", "dark"] as const) {
     await page.evaluate((theme) => document.documentElement.classList.toggle("dark", theme === "dark"), scheme);
     await row.scrollIntoViewIfNeeded();
-    await expect(row).toContainText("変更は再解析で反映されます");
+    await expect(row).toContainText("次の再解析から反映されます");
     await expectNoPageOverflow(page);
     await row.screenshot({path: testInfo.outputPath(`recipe-image-purpose-${testInfo.project.name}-${scheme}.png`)});
   }

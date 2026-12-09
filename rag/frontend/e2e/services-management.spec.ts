@@ -301,9 +301,6 @@ test("dev モードは systemd バッジと有効化された制御を表示す�
   await page.goto("/settings/services");
 
   await expect(page.getByText("開発 (systemd)")).toBeVisible();
-  await expect(
-    page.getByText("開発モード", { exact: false })
-  ).toBeVisible();
   // dev は制御が有効なので起動ボタンが押せる。
   await expect(
     page.getByRole("button", { name: "Docling 起動" })
@@ -354,44 +351,22 @@ test("unit が未登録・起動失敗のサービスは状態と案内を出す
 });
 
 for (const mode of ["local", "staging", "production"] as const) {
-test(`実行コマンドはディレクトリと対象範囲を正確に案内する（${mode}）`, { tag: "@responsive" }, async ({
+test(`利用者が実行しないコマンドと実装の説明は出さない（${mode}）`, { tag: "@responsive" }, async ({
   page,
 }) => {
   await mockServices(page, { controlEnabled: true, deploymentMode: mode });
 
   await page.goto("/settings/services");
 
-  const status = "systemctl list-units --all 'production-ready-rag-*'";
-  // 既定では閉じている(コマンドは描画されない)。
-  await expect(page.getByText(status, { exact: false })).toHaveCount(0);
-
-  // 開閉の見出しは共有の Disclosure の <summary>。高さは lg 40px・タッチ端末 44px（以前は手書きで 34px。#1135）。
-  const commandsSummary = page.locator("summary", { hasText: "実行コマンド" });
-  await expect(commandsSummary).toBeVisible();
-  expect(Math.round((await commandsSummary.boundingBox())?.height ?? 0)).toBe(
-    await expectedControlHeight(page, "lg")
-  );
-  await commandsSummary.click();
-
-  await expect(page.getByText(status, { exact: false }).first()).toBeVisible();
-  await expect(
-    page.getByText("sudo journalctl -u production-ready-rag-parser-docling.service -f").first()
-  ).toBeVisible();
-  // dev は unit と sudoers を登録するコマンドも出す。
-  const panel = page.locator("#service-commands");
-  await expect(panel).toContainText("状態とログの確認は、どの作業ディレクトリでも使えます。");
-  await expect(panel).toContainText("ロード済みの RAG サービスの状態を確認");
-  if (mode === "local") {
-    await expect(panel.getByText("scripts/rag-services.sh install", { exact: true })).toBeVisible();
-    await expect(panel).toContainText("CPU サービス、rag/ で実行");
-  } else {
-    await expect(panel.getByText("scripts/rag-services.sh install", { exact: true })).toHaveCount(0);
-    await expect(panel).not.toContainText("rag/ で実行");
-  }
-  await expectNoPageOverflow(page);
-  // GPU のサービスは無い（ASR は削除した。#2042）。
-  await expect(page.getByText("scripts/rag-services.sh install --gpu", { exact: true })).toHaveCount(0);
+  // 環境は見出しのバッジだけで示す。状態・ログ・未登録の案内は各行が出す（#6261）。
+  await expect(page.getByTestId("service-row-parser-docling")).toBeVisible();
+  await expect(page.getByText("実行コマンド")).toHaveCount(0);
+  await expect(page.getByText("systemctl", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("rag-services.sh", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("開発モード", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("検証・本番環境です", { exact: false })).toHaveCount(0);
   await expect(page.getByText("docker", { exact: false })).toHaveCount(0);
+  await expectNoPageOverflow(page);
 });
 
 }
