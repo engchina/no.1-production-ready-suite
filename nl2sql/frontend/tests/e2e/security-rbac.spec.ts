@@ -4470,7 +4470,7 @@ test("DeepSec は DATA USER password をページから保存し再起動なし�
   const dataUserPanel = page.locator("#security-deepsec-panel-data-user");
   const configFields = dataUserPanel.getByTestId("security-deepsec-config-fields");
   const configActions = dataUserPanel.getByTestId("security-deepsec-config-actions");
-  const password = page.getByLabel("DATA USER パスワード");
+  const password = page.locator("#deepsec-data-user-password");
   const saveButton = configActions.getByRole("button", { name: "保存", exact: true });
   const syncButton = configActions.getByRole("button", { name: "Oracle へ同期", exact: true });
   await expect(saveButton).toBeDisabled();
@@ -4478,7 +4478,14 @@ test("DeepSec は DATA USER password をページから保存し再起動なし�
   await expect(syncButton).toBeDisabled();
   await expect(syncButton).toHaveAttribute("type", "button");
 
+  // 入力の検証の誤りは欄に結び付けて出す（#6255）。
+  await password.fill("short");
+  await saveButton.click();
+  await expect(password).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("DATA USER パスワードは12〜256文字で入力してください。")).toBeVisible();
+
   await password.fill("DeepSecret!789");
+  await expect(password).not.toHaveAttribute("aria-invalid", "true");
   await expect(saveButton).toBeEnabled();
   await expect(syncButton).toBeDisabled();
 
@@ -4580,7 +4587,7 @@ test("DeepSec は保存済み DATA USER password を変更なしで Oracle へ�
 
   const dataUserPanel = page.locator("#security-deepsec-panel-data-user");
   const configActions = dataUserPanel.getByTestId("security-deepsec-config-actions");
-  const password = page.getByLabel("DATA USER パスワード");
+  const password = page.locator("#deepsec-data-user-password");
   const saveButton = configActions.getByRole("button", { name: "保存", exact: true });
   const syncButton = configActions.getByRole("button", { name: "Oracle へ同期", exact: true });
   await expect(saveButton).toBeDisabled();

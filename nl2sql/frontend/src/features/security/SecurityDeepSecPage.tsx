@@ -719,6 +719,8 @@ export function SecurityDeepSecPage() {
   const [configSaving, setConfigSaving] = useState(false);
   const [configSyncing, setConfigSyncing] = useState(false);
   const [configError, setConfigError] = useState("");
+  // 入力の検証の誤りは欄に結び付けて出す（aria-invalid・aria-describedby）。API の失敗は configError（#6255）。
+  const [passwordError, setPasswordError] = useState("");
   const [statusLoadError, setStatusLoadError] = useState("");
   const [planLoadError, setPlanLoadError] = useState("");
   const [entitlementLoadError, setEntitlementLoadError] = useState("");
@@ -1270,7 +1272,7 @@ export function SecurityDeepSecPage() {
     if (actionBlocked) return;
     const validationError = validateConfigForm();
     if (validationError) {
-      setConfigError(validationError);
+      setPasswordError(validationError);
       return;
     }
     setConfigSaving(true);
@@ -1779,6 +1781,7 @@ export function SecurityDeepSecPage() {
                     onValueChange={(value) => {
                       setDataUserPassword(value);
                       setConfigError("");
+                      setPasswordError("");
                     }}
                     hasSavedSecret={hasSavedDataUserPassword}
                     // 空欄では保存できない（保存ボタンが押せない）ので、空欄で保存したときの説明は出さない。
@@ -1788,6 +1791,7 @@ export function SecurityDeepSecPage() {
                     showLabel={t("security.deepsec.config.passwordShow")}
                     hideLabel={t("security.deepsec.config.passwordHide")}
                     helper={t("security.deepsec.config.passwordHelp")}
+                    error={passwordError}
                   />
                   {configError ? <FormStatus tone="danger" message={configError} /> : null}
                 </div>
