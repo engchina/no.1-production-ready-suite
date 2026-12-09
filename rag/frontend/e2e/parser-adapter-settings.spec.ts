@@ -395,7 +395,7 @@ test("図・表の説明を同時に呼ぶ数を検証して保存する（#2002
   await page.goto("/settings/parser-adapters");
 
   const card = page.getByRole("heading", { name: "解析後の処理", exact: true }).locator("xpath=ancestor::*[.//ol][1]");
-  const concurrency = card.getByLabel("同時に説明する図・表の数");
+  const concurrency = card.getByLabel("図・表の読み取りの最大同時実行数");
   await expect(concurrency).toHaveValue("4");
   await expect(card).toContainText("API の制限（429）を受けると自動で減らし");
 

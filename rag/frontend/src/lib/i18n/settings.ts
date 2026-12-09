@@ -100,9 +100,9 @@ export const settingsJa = {
   "settings.parserAdapters.postParse.description":
     "文書解析の後に、次の順で処理します。ここで選ぶのは全体の既定です。文書のレシピで上書きできます。取込時の処理の変更は次の取込から、章節の抽出規則の変更は次に章節を表示するときから使います。",
   "settings.parserAdapters.postParse.step": "{index}. {name}",
-  "settings.parserAdapters.postParse.vision.concurrency": "同時に説明する図・表の数",
+  "settings.parserAdapters.postParse.vision.concurrency": "図・表の読み取りの最大同時実行数",
   "settings.parserAdapters.postParse.vision.concurrencyHint":
-    "{min}〜{max}。API の制限（429）を受けると自動で減らし、成功が続くとこの数まで戻します。同じページの図・表は順番に説明します。",
+    "{min}〜{max}。図・表は 1 つずつ AI に送ります。大きいほど速く、API の制限（429）を受けやすくなります（受けると自動で減らします）。",
   "settings.parserAdapters.postParse.vision.concurrencyError": "{min} から {max} までの整数を入力してください。",
   "settings.parserAdapters.postParse.vision.hint":
     "解析エンジンに関係なく、解析の後に図や画像を含む表を既定の画像対応モデルで説明し、検索できる本文にします。画像 1 枚ごとに画像対応モデルの呼び出しと時間がかかります。",

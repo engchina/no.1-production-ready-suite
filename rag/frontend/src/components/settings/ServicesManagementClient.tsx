@@ -4,6 +4,7 @@ import {
   notifyRefreshSuccess,
   ApiErrorBanner,
   PageBody,
+  PageHeader,
   Button,
   CopyButton,
   Card,
@@ -153,6 +154,34 @@ const SERVICE_PROCESSING_LABEL_KEYS = {
 } as const satisfies Record<ServiceControlAction, I18nKey>;
 
 /** ファイル準備・文書解析などの工程のサービスの稼働可視化・起動/停止を行う設定画面。 */
+/**
+ * ページの見出し。「最新情報を取得」はページ全体（全サービスの状態）を取り直すので、カードではなく
+ * PageHeader の操作に置く（他の一覧・履歴の画面と同じ位置。説明の長さで位置が動かない。#6261）。
+ */
+function ServicesPageHeader({ refresh }: { refresh?: { loading: boolean; onClick: () => void } }) {
+  return (
+    <PageHeader
+      wide
+      title={t("nav.settingsServices")}
+      subtitle={t("settings.services.subtitle")}
+      actions={
+        refresh
+          ? [
+              {
+                id: "refresh",
+                kind: "utility",
+                label: t("settings.services.refresh"),
+                icon: RefreshCw,
+                loading: refresh.loading,
+                onClick: refresh.onClick,
+              },
+            ]
+          : []
+      }
+    />
+  );
+}
+
 export function ServicesManagementClient() {
   const query = useServiceCatalog();
   // 準備中（ロードマップ）のサービスは配備しないので、状態を問い合わせない（#3374）。
@@ -177,29 +206,35 @@ export function ServicesManagementClient() {
 
   if (query.isPending) {
     return (
-      <PageBody wide>
-        <TimedLoadingState
-          label={t("settings.loading")}
-          operationKey="settings-services-load"
-          placement="page"
-          testId="settings-services-loading"
-        >
-          <Skeleton className="h-40 w-full rounded-lg" />
-          <Skeleton className="h-40 w-full rounded-lg" />
-        </TimedLoadingState>
-      </PageBody>
+      <div>
+        <ServicesPageHeader />
+        <PageBody wide>
+          <TimedLoadingState
+            label={t("settings.loading")}
+            operationKey="settings-services-load"
+            placement="page"
+            testId="settings-services-loading"
+          >
+            <Skeleton className="h-40 w-full rounded-lg" />
+            <Skeleton className="h-40 w-full rounded-lg" />
+          </TimedLoadingState>
+        </PageBody>
+      </div>
     );
   }
 
   if (query.isError) {
     return (
-      <PageBody wide>
-        <ApiErrorState
-          error={query.error}
-          fallback={t("settings.services.loadError")}
-          onRetry={() => void query.refetch()}
-        />
-      </PageBody>
+      <div>
+        <ServicesPageHeader />
+        <PageBody wide>
+          <ApiErrorState
+            error={query.error}
+            fallback={t("settings.services.loadError")}
+            onRetry={() => void query.refetch()}
+          />
+        </PageBody>
+      </div>
     );
   }
 
@@ -303,7 +338,9 @@ export function ServicesManagementClient() {
   }
 
   return (
-    <PageBody wide>
+    <div>
+      <ServicesPageHeader refresh={{ loading: manualRefreshing, onClick: refreshServices }} />
+      <PageBody wide>
       <Card>
         <CardHeader>
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
@@ -321,15 +358,6 @@ export function ServicesManagementClient() {
             <div className="flex flex-wrap items-center gap-3">
               <ModeBadge mode={deploymentMode} />
               <ControlBadge enabled={controlEnabled} />
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={manualRefreshing}
-                onClick={refreshServices}
-                aria-label={t("settings.services.refresh")} icon={RefreshCw}>
-                {t("settings.services.refresh")}
-              </Button>
             </div>
           </div>
         </CardHeader>
@@ -380,7 +408,8 @@ export function ServicesManagementClient() {
           </Fragment>
         );
       })}
-    </PageBody>
+      </PageBody>
+    </div>
   );
 }
 

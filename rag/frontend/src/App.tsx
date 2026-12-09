@@ -457,16 +457,8 @@ function SettingsPreprocessRoute() {
 }
 
 function SettingsServicesRoute() {
-  return (
-    <div>
-      <PageHeader
-        wide
-        title={t("nav.settingsServices")}
-        subtitle={t("settings.services.subtitle")}
-      />
-      <ServicesManagementClient />
-    </div>
-  );
+  // 見出しは「最新情報を取得」と一緒に ServicesManagementClient が持つ（#6261）。
+  return <ServicesManagementClient />;
 }
 
 function SettingsChunkingRoute() {
