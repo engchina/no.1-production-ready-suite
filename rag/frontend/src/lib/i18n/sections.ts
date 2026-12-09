@@ -102,4 +102,12 @@ export const sectionsJa = {
   "sections.revisions.after": "この版",
   "sections.revisions.none": "（なし）",
   "sections.revisions.level": "階層 {level}",
+  // 見出しの階層の推定の結果（#6276。parser_artifacts.heading_level_inference の状態・理由ごと）。
+  "sections.headingLevels.applied": "見出しの階層: AI で推定（見出し {count} 件）",
+  "sections.headingLevels.outlineLevels": "見出しの階層: PDF のしおりを使用",
+  "sections.headingLevels.numberingResolves": "見出しの階層: 番号から判定",
+  "sections.headingLevels.engineNotSupported":
+    "見出しの階層: AI の推定の対象外（Docling 以外の解析エンジン）",
+  "sections.headingLevels.headingCount": "見出しの階層: AI の推定の対象外（見出し {count} 件）",
+  "sections.headingLevels.failed": "見出しの階層: AI の推定に失敗したため、解析の結果のまま",
 } as const;
