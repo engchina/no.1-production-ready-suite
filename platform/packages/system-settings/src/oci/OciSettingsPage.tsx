@@ -17,6 +17,8 @@ import {
   CardHeader,
   CardTitle,
   FormActionBar,
+  cn,
+  FIELD_BOX_AUTO_TEXT_CLASS,
   FIELD_WIDTH_CLASS,
   FormGrid,
   FormSkeleton,
@@ -1019,11 +1021,11 @@ function PrivateKeyDropzoneField({
   // 説明は用途だけ（状態で変えない）。
   const helper = t("settings.oci.privateKey.help");
   return (
-    <div id={id} className="min-w-0 space-y-2">
+    // FormGrid の行に 1 つの欄なので、補足・警告は行の幅で折り返す（外枠を行の幅まで広げる。#5817）。
+    <div id={id} className={cn("min-w-0 space-y-2", FIELD_BOX_AUTO_TEXT_CLASS)}>
       <FileDropzone
-        // FormGrid の最後の奇数番目の欄は行の全体にまたがるため、段の幅（lg）で止める。
-        // 2 列のセルに置いたデータベース設定の Wallet ZIP とほぼ同じ幅になる（#6255）。
-        className={FIELD_WIDTH_CLASS.lg}
+        // ドロップ領域とバッジの行だけ段の幅（lg）で止める。データベース設定の Wallet ZIP とほぼ同じ幅（#6255）。
+        controlClassName={FIELD_WIDTH_CLASS.lg}
         disabled={disabled}
         label={label}
         ariaLabel={t("settings.oci.keyFileInput.aria")}
