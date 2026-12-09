@@ -10,14 +10,15 @@ import { expectMainActionsClearOfToast } from "./_toast-placement";
  *
  * - 対象はサイドナビの全項目の画面（SCREENS。ナビとずれたら「ナビの全項目」のテストが失敗する）と、淡い色の面
  *   （選んだ行・状態の表示）が出る状態（STATES）。それぞれライトとダークで確かめる。
- * - 対象は WCAG 2.x の A / AA（2.0 と 2.1）。失敗にするのは impact が serious / critical の違反だけ。
+ * - 対象は WCAG 2.x の A / AA（2.0・2.1・2.2。#6290）。2.2 の tag で足される axe の規則は `target-size`（2.5.8。操作部品は 24px 以上か、
+ *   中心から 24px の円がほかの操作部品と重ならない）。失敗にするのは impact が serious / critical の違反だけ。
  * - 違反は rule id・impact・件数・対象（selector）を失敗の文と添付（axe-violations.json）に出す。
  * - API は mock。画面ごとの mock が無い GET は空の一覧を返す（未定義の API で画面が読み込み中のまま止まらない）。
  * - 既知の例外は KNOWN_EXCEPTIONS に rule id・画面・理由を書く（直すのに設計の判断が要るもの。別 Issue で直す）。
  * - 同じ SCREENS で、通知（Toast）の決まった置き場所が主操作と重ならないことも確かめる（#1728。ライトだけ、desktop と 375px）。
  */
 
-const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
 const BLOCKING_IMPACTS = new Set(["serious", "critical"]);
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
@@ -538,17 +539,17 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
 
   for (const theme of THEMES) {
     for (const screen of SCREENS) {
-      test(`${pathOf(screen)}（${theme}）に WCAG 2.1 A / AA の serious / critical の違反が無い`, async ({ page }, testInfo) => {
+      test(`${pathOf(screen)}（${theme}）に WCAG 2.2 A / AA の serious / critical の違反が無い`, async ({ page }, testInfo) => {
         await openAndCheck(page, testInfo, screen, theme);
       });
     }
     for (const screen of NON_NAV_SCREENS) {
-      test(`${screen.path}（${theme}）に WCAG 2.1 A / AA の serious / critical の違反が無い`, async ({ page }, testInfo) => {
+      test(`${screen.path}（${theme}）に WCAG 2.2 A / AA の serious / critical の違反が無い`, async ({ page }, testInfo) => {
         await openAndCheck(page, testInfo, screen, theme);
       });
     }
     for (const state of STATES) {
-      test(`${state.name}（${theme}）に WCAG 2.1 A / AA の serious / critical の違反が無い`, async ({ page }, testInfo) => {
+      test(`${state.name}（${theme}）に WCAG 2.2 A / AA の serious / critical の違反が無い`, async ({ page }, testInfo) => {
         await openAndCheck(page, testInfo, state, theme);
       });
     }
