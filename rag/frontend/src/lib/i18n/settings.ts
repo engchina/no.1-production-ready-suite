@@ -560,7 +560,7 @@ export const settingsJa = {
   "settings.huggingface.helper.endpoint":
     "公式 huggingface.co へ到達しづらい環境ではミラーを指定します。空欄なら公式 hub を使います。",
   "settings.huggingface.field.token": "ダウンロード token",
-  "settings.huggingface.placeholder.token": "hf_********************",
+  "settings.huggingface.placeholder.token": "hf_xxxxxxxxxxxxxxxx",
   "settings.huggingface.placeholder.tokenSaved": "保存済み(変更する場合だけ入力)",
   "settings.huggingface.helper.token":
     "gated モデルや rate limit 緩和のための HuggingFace アクセス token。各 parser コンテナへ env で渡します。",

@@ -100,6 +100,36 @@ describe("DatabaseSettingsPage", () => {
     expect(html).toMatch(/Wallet状態:<\/span><span data-status-variant="success"[^>]*><span class="pr-icon-line"><svg[\s\S]*?<\/svg><\/span><span[^>]*>設定済み<\/span><\/span>/);
   });
 
+  it("パスワードの欄は保存済み・未保存とも偽のマスク（*）の placeholder を出さない（#6253）", () => {
+    for (const saved of [true, false]) {
+      const settings: DatabaseSettingsData = {
+        user: "app",
+        dsn: "db_high",
+        driver_mode: "thin",
+        connection_security: "wallet_mtls",
+        client_lib_dir: "",
+        wallet_dir: "/wallet",
+        wallet_uploaded: true,
+        available_services: ["db_high"],
+        has_password: saved,
+        has_wallet_password: saved,
+        readiness: "ok",
+        embedding_dimension: 1536,
+        vector_column: "EMBEDDING",
+        adb_ocid: "",
+        region: "ap-osaka-1",
+        config_source: "runtime",
+      };
+      const client = new QueryClient();
+      client.setQueryData(DATABASE_SETTINGS_QUERY_KEY, settings);
+      const html = render(<DatabaseSettingsPage api={api} />, client);
+
+      const passwordInputs = html.match(/<input[^>]*type="password"[^>]*>/g) ?? [];
+      expect(passwordInputs.length).toBeGreaterThanOrEqual(2);
+      for (const input of passwordInputs) expect(input).not.toMatch(/placeholder="[^"]*\*/);
+    }
+  });
+
   it("ADB のリージョンの保存値がChicago のときは案内を出さず、候補に無い保存値だけ選び直しを案内する", () => {
     const settings: DatabaseSettingsData = {
       user: "app",

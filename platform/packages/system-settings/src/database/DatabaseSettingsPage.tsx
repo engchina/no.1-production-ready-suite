@@ -525,11 +525,6 @@ export function DatabaseSettingsPage({
                   notSetLabel={t("settings.database.secrets.notSet")}
                   showLabel={t("settings.database.secrets.show")}
                   hideLabel={t("settings.database.secrets.hide")}
-                  placeholder={
-                    settings.has_password
-                      ? t("settings.database.placeholder.passwordSaved")
-                      : t("settings.database.placeholder.password")
-                  }
                   helper={
                     settings.has_password
                       ? t("settings.database.helper.passwordSavedCompact")
@@ -615,9 +610,10 @@ export function DatabaseSettingsPage({
                       notSetLabel={t("settings.database.secrets.notSet")}
                       showLabel={t("settings.database.secrets.showWalletPassword")}
                       hideLabel={t("settings.database.secrets.hideWalletPassword")}
+                      // 保存済みは偽のマスク（`*`）を出さず、バッジと helper で示す（#6253）。
                       placeholder={
                         settings.has_wallet_password
-                          ? t("settings.database.placeholder.passwordSaved")
+                          ? undefined
                           : t("settings.database.placeholder.secret")
                       }
                       helper={
