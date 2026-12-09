@@ -842,7 +842,7 @@ test.describe("Agent Runtime settings", () => {
       await page.goto("/settings/mcp-connections?id=rag");
       await expect(page.getByRole("heading", { name: "ナレッジ検索（RAG）", level: 1 })).toBeVisible();
       const notice = page.getByRole("status").filter({ hasText: "標準の接続" });
-      await expect(notice).toContainText("配備で設定した接続のため、変えられるのはタイムアウトだけです。");
+      await expect(notice).toContainText("配備で設定した接続のため、名前・URL・認証方式は変えられません。");
       await expect(page.locator("#mcp-server-base-url")).toBeDisabled();
       await expect(page.locator("#mcp-server-base-url")).toHaveValue("http://127.0.0.1:8000/api/mcp");
       await expect(page.locator("#mcp-server-base-url")).toHaveAccessibleDescription(/AGENT_EXTERNAL_RAG_MCP_URL/);

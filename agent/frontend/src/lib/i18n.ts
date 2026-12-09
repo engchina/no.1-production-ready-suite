@@ -26,7 +26,7 @@ const agentJa = {
   "nav.section.containsActive": "現在地を含む",
 
   // DB ゲート（3製品共通の部品。#325）。既定の文言は platform が持ち、製品名の入る文言だけを上書きする。
-  "dbGate.notConfigured.message": "Agent を使うには、まずデータベースの接続情報を設定してください。設定が終わると自動で使えるようになります。",
+  "dbGate.notConfigured.message": "Agent を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
 
   // サイドナビの先頭は一般の利用者が毎日使う画面、その下に管理者が作る・運用する画面を置く（#791）。
   // 先頭のセクションは NL2SQL と同じ「AI 活用」、作る画面は RAG の「ナレッジ構築」・NL2SQL の「データ準備」に当たる。
@@ -662,14 +662,14 @@ const agentJa = {
   "nav.section.settings": "システム設定",
   "nav.settingsAppearance": "外観と証明書",
   "nav.settingsAnswerNotice": "回答の注意書き",
-  "settings.answerNotice.subtitle": "Agent の回答の末尾に毎回出す注意書きを設定します（RAG・NL2SQL は各製品で設定）。",
+  "settings.answerNotice.subtitle": "Agent の回答の末尾に毎回出す注意書きを設定します。",
   "settings.answerNotice.description": "確認の質問・エラー・停止には出しません。",
   "nav.settingsGuardrail": "安全チェック",
   "settings.guardrail.subtitle": "OCI Guardrails による質問と回答の安全チェックを有効・無効にします。",
   "nav.settingsTraceRecording": "軌跡の記録",
   "settings.traceRecording.subtitle": "軌跡に入力・結果の本文を残すかを3製品で共通に設定します。",
   "nav.settingsChatAttachments": "チャットの添付",
-  "settings.chatAttachments.subtitle": "チャットでファイルを添付して質問できるかを設定します（RAG・NL2SQL は各製品で設定）。",
+  "settings.chatAttachments.subtitle": "Agent のチャットで、利用者がファイルを添付して質問できるかを設定します。",
   "settings.chatAttachments.description": "添付は会話の期間だけ保存し、期限を過ぎると自動で消します。",
   // チャットの添付（#2517）。
   "chat.attachments.add": "ファイルを添付",
@@ -1037,7 +1037,7 @@ const agentJa = {
   "security.permissions.subtitle": "ロールごとに、使える画面と利用できる業務 Agent を設定します。",
   // 一覧の列（既定 20rem）の検索欄に収まる長さ（#1891 / #2282）。
   "security.permissions.searchPlaceholder": "ロール・権限・対象で絞り込み",
-  "security.permissions.formHint": "保存すると、このロールのユーザーへ次のリクエストから反映します。",
+  "security.permissions.formHint": "保存すると、このロールのユーザーに次の操作から反映されます。",
   "security.permissions.permissionsHint": "参照・実行・管理の権限は、関連する画面のメニュー権限も自動で付与します。",
   "security.permissions.agents": "利用できる業務 Agent",
   "security.permissions.agentsHint": "何も選ばないと、このロールでは業務 Agent を使えません。",
@@ -1443,7 +1443,7 @@ const agentJa = {
     "配備（{env}）で設定した URL です。変えるときは配備の設定を変えて、Agent を再起動します。",
   "settings.mcpConnections.labelHintBuiltin": "標準の接続の名前は変えられません。",
   "settings.mcpConnections.builtinTitle": "標準の接続",
-  "settings.mcpConnections.builtinLocked": "配備で設定した接続のため、変えられるのはタイムアウトだけです。",
+  "settings.mcpConnections.builtinLocked": "配備で設定した接続のため、名前・URL・認証方式は変えられません。",
   "settings.mcpConnections.builtinUnlocked": "削除と、名前・認証方式の変更はできません。URL は配備で未設定のため、ここで設定できます。",
   "settings.mcpConnections.source": "由来",
   "settings.mcpConnections.sourceBuiltin": "標準",
