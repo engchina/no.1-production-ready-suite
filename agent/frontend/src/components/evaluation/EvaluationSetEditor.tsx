@@ -423,7 +423,6 @@ export function EvaluationSetEditor({
       <PageHeader
         wide
         title={evaluationSet ? evaluationSet.name : t("evaluation.set.create")}
-        subtitle={t("evaluation.set.subtitle")}
         // 一覧へ戻るは左上（#618）。確定（作成・保存と変更を破棄）はフォームの末尾の FormActionBar（#1786）。
         back={{
           label: t("common.backToList"),

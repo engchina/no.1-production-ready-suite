@@ -71,7 +71,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("button", { name: "WebSocket" })).toHaveCount(0);
       await expect(page.getByRole("group", { name: "ストリーム方式" })).toHaveCount(0);
       // e2e の SSE は空の stream を返して閉じる（fixture）。状態は色だけでなく文字でも示す。
-      await expect(page.getByTestId("run-stream-stopped")).toContainText("SSE の接続が切れたため");
+      await expect(page.getByTestId("run-stream-stopped")).toContainText("接続が切れたため、イベントの自動更新を停止しました");
       await expect(page.getByTestId("run-summary").getByTestId("run-stream-stopped")).toBeVisible();
       const eventRequests = () =>
         mockApi.requests.filter((request) => request.path === "/api/runs/run-stream/events").length;

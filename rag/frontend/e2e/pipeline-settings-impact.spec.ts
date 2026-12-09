@@ -117,7 +117,6 @@ async function mockParserAdapters(page: Page) {
       json: envelope({
         adapter_backend: "docling",
         effective_order: ["docling"],
-        service_backends: [],
         adapters: [
           {
             backend: "docling",

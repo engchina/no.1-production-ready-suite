@@ -40,7 +40,6 @@ from rag_parser_core.oci_enterprise_ai import sdk_retries_disabled
 from rag_parser_core.preprocess import ConvertOutcome, SourceDerivation
 from rag_parser_core.result import (
     EXTERNAL_ADAPTER_PACKAGES,
-    SERVICE_ADAPTER_BACKENDS,
     ParserRegistryResult,
 )
 from rag_parser_core.source import template_for_source_profile
@@ -56,7 +55,6 @@ from rag_parser_core.structured_records import (
 
 from app.clients.ai_calls import attach_ingestion_progress, ingestion_ai_calls, make_ai_caller
 from app.clients.object_storage import ObjectStorageClient
-from app.clients.oci_document_understanding import OciDocumentUnderstandingClient
 from app.clients.oci_enterprise_ai import (
     EnterpriseAiIncompleteResponseError,
     EnterpriseAiTimeoutError,
@@ -636,7 +634,6 @@ class IngestionPipeline:
         genai: OciGenAiClient | None = None,
         oracle: OracleClient | None = None,
         object_storage: ObjectStorageClient | None = None,
-        document_understanding: OciDocumentUnderstandingClient | None = None,
         settings: Settings | None = None,
         recipe_id: str | None = None,
         recipe_revision: int | None = None,
@@ -659,10 +656,6 @@ class IngestionPipeline:
         self._parser_service = ParserServiceClient(settings=self._settings)
         # 前処理(parse 前の原本変換)。軽量正規化は in-process、重い変換はサービスへ委譲。
         self._preprocess = PreprocessServiceClient(self._settings)
-        # service 系 backend(OCI Document Understanding)を backend から直接呼ぶ。
-        self._document_understanding = document_understanding or OciDocumentUnderstandingClient(
-            settings=self._settings
-        )
 
     def _selected_parser_backend(self) -> str:
         """設定の解析エンジン(小文字)。廃止済みの local / local_partition は既定のエンジン。"""
@@ -697,8 +690,6 @@ class IngestionPipeline:
         in-process 解析・local fallback は一切持たない。
         - 非対応形式(outlook .msg / TIFF / 旧 Office バイナリ)は profiling 済みの
           ``source_profile.unsupported_reason`` を sentinel として返す。
-        - OCI service backend(Document Understanding)も sentinel を返し、
-          ``_extract_with_service_backend`` が直接 HTTP 呼び出しする。
         - それ以外(既定 ``docling`` 含む)は runner を fail-fast で実行する。
           抽出が空なら ``ParserServiceUnavailableError`` を送出し、別経路へ縮退しない。
         """
@@ -722,7 +713,7 @@ class IngestionPipeline:
                 PARSER_ENGINE_ROADMAP_REASON,
                 warning_code=PARSER_ENGINE_ROADMAP_WARNING,
             )
-        if backend not in ADAPTER_CAPABILITIES and backend not in SERVICE_ADAPTER_BACKENDS:
+        if backend not in ADAPTER_CAPABILITIES:
             raise ParserServiceUnavailableError(
                 backend,
                 "engine_removed",
@@ -740,7 +731,7 @@ class IngestionPipeline:
                 STRUCTURED_RECORDS_REQUIRES_JSONL_BACKEND_REASON,
                 warning_code=STRUCTURED_RECORDS_REQUIRES_JSONL_BACKEND_WARNING,
             )
-        # pre-flight: 宣言 matrix で非対応形式なら microservice/OCI を呼ぶ前に停止する
+        # pre-flight: 宣言 matrix で非対応形式なら microservice を呼ぶ前に停止する
         # (preprocess 変換後の content_type で判定するため、office_to_pdf 済み等は通る)。
         if not adapter_supports_source(
             backend, source_profile=source_profile, content_type=content_type
@@ -749,12 +740,6 @@ class IngestionPipeline:
                 backend,
                 "adapter_source_unsupported",
                 warning_code=f"{backend}_adapter_source_unsupported",
-            )
-        if backend in SERVICE_ADAPTER_BACKENDS:
-            return ParserRegistryResult(
-                extraction=None,
-                parser_backend=backend,
-                template="enterprise_ai_fallback",
             )
         return self._parser_service.runner(
             backend,
@@ -865,8 +850,7 @@ class IngestionPipeline:
         """段ごとに解析する PDF なら (解析エンジン, 段) を返す(#2001)。それ以外は None。
 
         対象は解析サービス(Docling・Unstructured など)・外部の解析 API で解析する 2 段以上の PDF。
-        OCI の解析サービス(Document Understanding・Vision)と、形式・設定で解析できない原本は
-        原本全体の経路に任せる(そちらが利用者向けの理由で止める)。
+        形式・設定で解析できない原本は原本全体の経路に任せる(そちらが利用者向けの理由で止める)。
         """
         settings = self._settings
         if not (
@@ -879,7 +863,7 @@ class IngestionPipeline:
         if source_profile is not None and source_profile.unsupported_reason:
             return None
         backend = self._selected_parser_backend()
-        if backend in SERVICE_ADAPTER_BACKENDS or backend not in ADAPTER_CAPABILITIES:
+        if backend not in ADAPTER_CAPABILITIES:
             return None
         if not adapter_supports_source(
             backend, source_profile=source_profile, content_type=content_type
@@ -1628,22 +1612,8 @@ class IngestionPipeline:
                 )
             await _raise_if_cancelled(cancel_checker)
             extraction: StructuredExtraction | None = None
-            service_backend = _service_parser_backend(parser_result.parser_backend)
             try:
-                if service_backend is not None:
-                    # 明示選択された service backend(OCI Document Understanding)は
-                    # ローカル/外部 adapter を飛ばして直接呼ぶ。
-                    extraction = await self._extract_with_service_backend(
-                        service_backend,
-                        trace_id=trace_id,
-                        document_id=document_id,
-                        source_bytes=parse_bytes,
-                        content_type=parse_content_type,
-                        parser_profile=parser_profile,
-                        checkpoint_segments=checkpoint_segments,
-                        cancel_checker=cancel_checker,
-                    )
-                if extraction is None and not segmented_parse:
+                if not segmented_parse:
                     # 後段失敗からの再開: cached full extraction artifact があれば再利用して復旧する
                     # (local fallback ではなく resume 最適化)。段ごとの解析(#2001)は段の artifact を
                     # 解析の前に読み戻すため、ここは原本全体を 1 回で解析する経路だけ。
@@ -1661,8 +1631,7 @@ class IngestionPipeline:
                     extraction = parser_result.extraction
                 else:
                     # local fallback / Office セグメント / 暗黙 VLM-OCR は持たない。
-                    # service backend は _extract_with_service_backend が抽出か例外を必ず返すため、
-                    # ここへ到達するのは設計上ありえない。防御的に fail-fast する。
+                    # 選択した解析エンジンが抽出を返さなければ fail-fast する。
                     raise IngestionUserError(
                         _unsupported_parser_message(parser_result)
                         if parser_result.unsupported_reason
@@ -3828,42 +3797,6 @@ class IngestionPipeline:
                 extra={"segment_id": segment_id, "error_type": type(exc).__name__},
             )
 
-    async def _extract_with_service_backend(
-        self,
-        service_backend: str,
-        *,
-        trace_id: str,
-        document_id: str,
-        source_bytes: bytes,
-        content_type: str,
-        parser_profile: str,
-        checkpoint_segments: Sequence[IngestionSegment],
-        cancel_checker: Callable[[], Awaitable[bool]] | None,
-    ) -> StructuredExtraction | None:
-        """明示選択された service backend で抽出する。
-
-        まず再開用の cached 抽出を再利用し、無ければ各 OCI クラウドサービスを直接呼ぶ。
-        選択した service backend が抽出できない場合は別経路へ切り替えず取込を止める。
-        """
-        cached_extraction = await self._load_cached_full_extraction(
-            checkpoint_segments, parse_key=self._segment_parse_key(source_bytes)
-        )
-        if cached_extraction is not None:
-            return cached_extraction
-        # OCI Document Understanding の parser microservice へ HTTP 委譲する。
-        # 未到達/未設定/失敗時は別経路へ切り替えない。
-        await _raise_if_cancelled(cancel_checker)
-        service_result = await asyncio.to_thread(
-            self._parser_service.run_service_backend,
-            service_backend,
-            source_bytes,
-            content_type=content_type,
-            document_id=document_id,
-        )
-        if service_result.extraction is not None:
-            return service_result.extraction
-        raise IngestionUserError(_selected_parser_failure_message(service_backend, service_result))
-
     async def _save_index(
         self,
         trace_id: str,
@@ -4222,7 +4155,6 @@ def _parser_backend_label(backend: str) -> str:
         "structured_records_jsonl": "構造化レコード JSONL",
         "xml_tree_json": "XML ツリー JSON",
         "dots_ocr": "Dots.OCR",
-        "oci_document_understanding": "OCI Document Understanding",
     }
     return labels.get(backend, backend)
 
@@ -4273,9 +4205,6 @@ def _checkpoint_parser_profile(
                 return artifact_value.strip()[:80]
     if _uses_external_adapter_extraction(parser_result):
         return parser_result.parser_backend[:80]
-    service_backend = _service_parser_backend(parser_result.parser_backend)
-    if service_backend is not None:
-        return service_backend[:80]
     return fallback[:80]
 
 
@@ -4294,11 +4223,6 @@ def _is_external_adapter_backend(parser_backend: str) -> bool:
         "xml_tree_json",
         "dots_ocr",
     }
-
-
-def _service_parser_backend(parser_backend: str) -> str | None:
-    """parser_result が service backend(OCI クラウド直接呼び出し)の sentinel か判定する。"""
-    return parser_backend if parser_backend in SERVICE_ADAPTER_BACKENDS else None
 
 
 def _extraction_with_parser_context(

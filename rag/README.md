@@ -120,11 +120,13 @@ RAG は専用の Compute 1 台に NL2SQL / Agent と同じネイティブ配備�
 
 ## ロードマップ
 
-準備中の機能は、画面に灰色の「準備中（ロードマップ）」で出し、選択・起動・配備はできません（#3374・#3359）。
+準備中の機能は、画面に灰色の「準備中（ロードマップ）」で出し、選択はできません（#3374・#3359）。
 
 | 機能 | 状態 | 今の扱い |
 |---|---|---|
-| OCI Document Understanding の解析（`oci_document_understanding`・サービス `parser-oci-document-understanding`） | 準備中（ロードマップ） | 「取込・検索・回答設定 › 文書解析」の使用エンジンと処理レシピの「文書解析」では選べず、API・`RAG_PARSER_ADAPTER_BACKEND` で選ぶと検証のエラーになります。「運用設定 › サービス管理」では起動できず、Terraform の stack・`rag/init_script.sh`・`scripts/rag-services.sh` も配備しません（既存の Compute の unit は再配備で止めて消します）。実装（`services/parsers/oci_document_understanding`・client）は今後の版のために残しています |
+| Dots.OCR の解析（`dots_ocr`。外部の GPU の解析 API） | 準備中（ロードマップ） | 「取込・検索・回答設定 › 文書解析」の使用エンジンと処理レシピの「文書解析」では選べず、API・`RAG_PARSER_ADAPTER_BACKEND` で選ぶと検証のエラーになります（保存済みの値は既定の Docling へ寄せます） |
+
+OCI Document Understanding の解析（`oci_document_understanding`・サービス `parser-oci-document-understanding`）は準備中でしたが、削除しました（#6263。[D-6263](./docs/decisions/D-6263-oci-document-understanding-removed.md)・[既存環境の更新手順](./docs/deployment/updates/6263-remove-oci-document-understanding.md)）。
 
 ## 外部の MCP クライアントから使う（Claude Code など）
 

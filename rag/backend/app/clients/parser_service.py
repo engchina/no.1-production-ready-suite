@@ -69,8 +69,6 @@ _SERVICE_URL_FIELDS: dict[str, str] = {
     "structured_records_jsonl": "rag_parser_structured_records_jsonl_service_url",
     # XML ツリー JSON(#2024)。tag / attr / children の木の JSON だけを解析する。
     "xml_tree_json": "rag_parser_xml_tree_json_service_url",
-    # OCI クラウド service 系 backend(薄いプロキシ microservice)。
-    "oci_document_understanding": "rag_parser_oci_document_understanding_service_url",
 }
 
 
@@ -80,7 +78,6 @@ _SERVICE_LABELS: dict[str, str] = {
     "structured_records_jsonl": "構造化レコード JSONL",
     "xml_tree_json": "XML ツリー JSON",
     "dots_ocr": "Dots.OCR",
-    "oci_document_understanding": "OCI Document Understanding",
 }
 
 _MODALITY_LABELS: dict[str, str] = {
@@ -382,91 +379,6 @@ class ParserServiceClient:
         if spec is None:
             return None
         return str(getattr(self._settings, spec.endpoint_field, "") or "").strip() or None
-
-    def run_service_backend(
-        self,
-        backend: str,
-        source_bytes: bytes,
-        *,
-        content_type: str,
-        document_id: str,
-        prompt: str = "",
-    ) -> ParserRegistryResult:
-        """OCI クラウド service 系 backend を microservice へ HTTP 委譲する。
-
-        ``runner`` と異なり source_profile 不要で document_id(OCI 入力 object 名の一意化用)
-        と prompt(VLM 抽出指示)を渡す。未到達/失敗/未設定時は extraction=None の fallback を
-        返し、呼び出し側で既存 in-process フローへ安全に縮退させる。
-        """
-        url = self.service_url(backend)
-        if url is None:
-            return _fallback(backend, f"{backend}_adapter_service_unconfigured")
-        files = {"file": ("upload", source_bytes, content_type or "application/octet-stream")}
-        data = {
-            "content_type": content_type,
-            "document_id": document_id,
-            "prompt": prompt,
-        }
-        sent = RetryAttempts()
-        try:
-            payload = self._post_parse_json(backend, url, files=files, data=data, sent=sent)
-        except httpx.HTTPStatusError as exc:
-            logger.warning(
-                "parser service returned error status",
-                extra={
-                    "parser_backend": backend,
-                    "service_url": safe_url(url),
-                    "status_code": exc.response.status_code,
-                    "attempts": sent.count,
-                    **safe_exception_fields(exc),
-                },
-            )
-            return _fallback(backend, f"{backend}_adapter_service_unreachable")
-        except httpx.TimeoutException as exc:
-            logger.warning(
-                "parser service call timed out",
-                extra={
-                    "parser_backend": backend,
-                    "service_url": safe_url(url),
-                    "attempts": sent.count,
-                    **safe_exception_fields(exc),
-                },
-            )
-            return _fallback(backend, f"{backend}_adapter_service_unreachable")
-        except httpx.HTTPError as exc:
-            logger.warning(
-                "parser service call failed",
-                extra={
-                    "parser_backend": backend,
-                    "service_url": safe_url(url),
-                    "attempts": sent.count,
-                    **safe_exception_fields(exc),
-                },
-            )
-            return _fallback(backend, f"{backend}_adapter_service_unreachable")
-        except (json.JSONDecodeError, ValueError) as exc:
-            logger.warning(
-                "parser service returned invalid JSON",
-                extra={
-                    "parser_backend": backend,
-                    "service_url": safe_url(url),
-                    "attempts": sent.count,
-                    **safe_exception_fields(exc),
-                },
-            )
-            return _fallback(backend, f"{backend}_adapter_service_invalid_response")
-        try:
-            return ParseResponse.model_validate(payload).to_result()
-        except ValueError as exc:
-            logger.warning(
-                "parser service returned invalid payload",
-                extra={
-                    "parser_backend": backend,
-                    "service_url": safe_url(url),
-                    **safe_exception_fields(exc),
-                },
-            )
-            return _fallback(backend, f"{backend}_adapter_service_invalid_response")
 
     def _post_parse_json(
         self,

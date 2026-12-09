@@ -187,7 +187,8 @@ for (const viewport of VIEWPORTS) {
     report.total = 53;
     await openRatings(page);
 
-    await expect(page.getByTestId("report-source")).toHaveText("保存した実行の履歴（データベース）から集計しています。");
+    // 履歴（データベース）を集計するときは集計元の説明を出さない（#6268。D-6264）。
+    await expect(page.getByTestId("report-source")).toHaveCount(0);
     const table = page.getByRole("table", { name: "フィードバックの一覧" });
     await expect(table.getByRole("row", { name: /run-00/ })).toBeVisible();
     const pager = page.getByTestId("feedback-pagination");

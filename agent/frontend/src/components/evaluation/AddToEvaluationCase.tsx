@@ -45,7 +45,6 @@ export function AddToEvaluationCase({ runId, testId = "add-evaluation-case" }: {
   return (
     <Disclosure
       summary={t("evaluation.add.title")}
-      description={t("evaluation.add.description")}
       icon={ClipboardPlus}
       open={open}
       onOpenChange={setOpen}
@@ -245,7 +244,7 @@ function CaseForm({
         <TextareaField
           id={`${testId}-expected`}
           label={t("evaluation.detail.expected")}
-          helper={draft.expected ? t("evaluation.add.expectedFromReview") : t("evaluation.add.expectedHelper")}
+          helper={draft.expected ? t("evaluation.add.expectedFromReview") : undefined}
           required
           rows={3}
           maxLength={EXPECTED_MAX_CHARS}

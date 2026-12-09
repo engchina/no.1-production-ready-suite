@@ -113,7 +113,7 @@ for (const viewport of VIEWPORTS) {
 
       // 保存後も編集を続けられる。Agent 管理を付けると業務 Agentは全件が対象になり、空の一覧を送る。
       await page.getByRole("checkbox", { name: /^Agent 管理/ }).check();
-      await expect(page.getByText("Agent 管理の権限により、すべての業務 Agentを利用できます。個別選択は不要です。")).toBeVisible();
+      await expect(page.getByText("Agent 管理の権限があるため、すべての業務 Agent を使えます。")).toBeVisible();
       await expect(page.getByTestId("security-roles-agent-access-list")).toHaveCount(0);
       await editActions(page).getByRole("button", { name: "保存" }).click();
 

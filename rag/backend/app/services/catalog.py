@@ -27,14 +27,9 @@ ServiceCategory = Literal[
     "preprocess",
     "parser",
 ]
-# cpu/gpu はローカル ML 依存の重さで分ける。oci は OCI クラウドサービスを呼ぶ薄い
-# プロキシ microservice(GPU 不要・OCI 認証はメイン設定を継承)。
-ServiceProfile = Literal["cpu", "gpu", "oci"]
+# cpu/gpu はローカル ML 依存の重さで分ける。
+ServiceProfile = Literal["cpu", "gpu"]
 ServiceExecutionPolicy = Literal["selected_adapter", "default_adapter"]
-# available=使える、roadmap=準備中(ロードマップ)。roadmap のサービスは実装を repo に残すが、
-# 配備しない(rag/scripts/rag-systemd.sh の RAG_ROADMAP_SERVICES と同じ。テストで照合する)。
-# 画面では灰色にし、状態を問い合わせず、起動・再起動を拒否する(#3374)。
-ServiceAvailability = Literal["available", "roadmap"]
 
 # systemd の unit 名の接頭辞。init_script.sh / scripts/rag-services.sh が作る unit と同じ。
 SYSTEMD_UNIT_PREFIX = "production-ready-rag-"
@@ -55,7 +50,6 @@ class ServiceCatalogEntry:
     - ``model_cache_path``: モデル DL を行うサービスのキャッシュ親(実行ユーザーの ``~/.cache``)。
       HF・docling など tool 別キャッシュをまとめて含めるため ``huggingface`` ではなく
       ``.cache`` 親を指す。None のサービスはモデル DL なし。
-    - ``availability``: ``roadmap`` は準備中(ロードマップ)で、配備・起動しない(#3374)。
     """
 
     service_id: str
@@ -67,12 +61,6 @@ class ServiceCatalogEntry:
     port: int
     execution_policy: ServiceExecutionPolicy = "selected_adapter"
     model_cache_path: str | None = None
-    availability: ServiceAvailability = "available"
-
-    @property
-    def is_roadmap(self) -> bool:
-        """準備中(ロードマップ)で、まだ使えないサービスか。"""
-        return self.availability == "roadmap"
 
     @property
     def systemd_unit(self) -> str:
@@ -85,7 +73,7 @@ class ServiceCatalogEntry:
         return f"http://127.0.0.1:{self.port}"
 
 
-# 工程の順に並べる(ファイル準備 → 文書解析 CPU / GPU / OCI → 文書分割以降の工程)。
+# 工程の順に並べる(ファイル準備 → 文書解析)。
 SERVICE_CATALOG: tuple[ServiceCatalogEntry, ...] = (
     ServiceCatalogEntry(
         service_id="preprocess-office-to-pdf",
@@ -163,20 +151,6 @@ SERVICE_CATALOG: tuple[ServiceCatalogEntry, ...] = (
         label_key="settings.services.item.parserXmlTreeJson",
         working_dir="services/parsers/xml_tree_json",
         port=18021,
-    ),
-    # ---- parser マイクロサービス(OCI クラウド・OCI 認証はメイン設定を継承)----
-    # OCI を呼ぶだけの軽量プロキシ。OCI 認証はメイン設定(共通 .env・backend/.env と、backend が書く
-    # サービス実行用の env ファイル)を systemd の EnvironmentFile で継承する。
-    # OCI Document Understanding は準備中(ロードマップ)。実装は残し、配備・起動しない(#3374)。
-    ServiceCatalogEntry(
-        service_id="parser-oci-document-understanding",
-        category="parser",
-        profile="oci",
-        url_field="rag_parser_oci_document_understanding_service_url",
-        label_key="settings.services.item.parserOciDocumentUnderstanding",
-        working_dir="services/parsers/oci_document_understanding",
-        port=18028,
-        availability="roadmap",
     ),
 )
 

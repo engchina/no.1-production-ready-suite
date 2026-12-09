@@ -19,10 +19,7 @@ for (const viewport of [
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     const serviceRequests: string[] = [];
     page.on("request", (request) => {
-      if (
-        request.url().includes("/api/services/parser-oci-document-understanding/") ||
-        request.url().includes("/parser-adapters/dots_ocr/status")
-      ) {
+      if (request.url().includes("/parser-adapters/dots_ocr/status")) {
         serviceRequests.push(request.url());
       }
     });
@@ -37,23 +34,15 @@ for (const viewport of [
     await expect(dots).toHaveAccessibleDescription(/準備中（ロードマップ）のため、まだ選べません。/);
     await expect(dotsCard.locator("[data-roadmap-badge]")).toHaveText("準備中（ロードマップ）");
     await expect(dotsCard.getByRole("button", { name: "設定" })).toHaveCount(0);
+    // 理由は説明の先頭の文で読み上げる（aria-describedby。#5343）。
+    await expect(dotsCard).toContainText("準備中（ロードマップ）のため、まだ選べません。");
+    // 押しても選ばれず、保存できる変更にならない。
     await dotsCard.click({ force: true });
     await expect(dots).not.toBeChecked();
-    const radio = page.getByRole("radio", { name: /OCI Document Understanding/ });
-    await expect(radio).toBeDisabled();
-    await expect(radio).toHaveAttribute("data-availability", "roadmap");
-    // 理由は説明の先頭の文で読み上げる（aria-describedby。#5343）。
-    await expect(radio).toHaveAccessibleDescription(/準備中（ロードマップ）のため、まだ選べません。/);
-    const card = page.locator('label[for="settings-parser-backend-oci_document_understanding"]');
-    await expect(card.locator("[data-roadmap-badge]")).toHaveText("準備中（ロードマップ）");
-    await expect(card).toContainText("準備中（ロードマップ）のため、まだ選べません。");
-    // 押しても選ばれず、保存できる変更にならない。
-    await card.click({ force: true });
-    await expect(radio).not.toBeChecked();
     await expect(page.getByRole("radio", { name: "Docling", exact: true })).toBeChecked();
     expect(serviceRequests).toEqual([]);
     await expectNoHorizontalOverflow(page);
-    await card.scrollIntoViewIfNeeded();
+    await dotsCard.scrollIntoViewIfNeeded();
     await page.screenshot({
       path: testInfo.outputPath(`parser-roadmap-${viewport.name}.png`),
       fullPage: true,
@@ -136,15 +125,15 @@ for (const viewport of [
         )
     ).map((text) => text.replace(/\s+/g, " ").trim());
     // 並びは PARSER_BACKEND_ORDER（#3359。利用者の判断）。CPU は Docling → Unstructured →
-    // 構造化レコード JSONL → XML ツリー JSON（#2457）、続いて Dots.OCR →
-    // OCI Document Understanding。処理レシピの選択肢も同じ順。
-    expect(engineNames).toHaveLength(6);
+    // 構造化レコード JSONL → XML ツリー JSON（#2457）、続いて Dots.OCR。処理レシピの選択肢も同じ順。
+    // OCI Document Understanding は削除した（#6263）。
+    expect(engineNames).toHaveLength(5);
     expect(engineNames[0]).toContain("Docling");
     expect(engineNames[1]).toContain("Unstructured");
     expect(engineNames[2]).toContain("構造化レコード JSONL");
     expect(engineNames[3]).toContain("XML ツリー JSON");
     expect(engineNames[4]).toContain("Dots.OCR");
-    expect(engineNames[5]).toContain("OCI Document Understanding");
+    expect(engineNames.join(" ")).not.toContain("OCI Document Understanding");
     // 列の数は置き場所の幅で決まる（共有の RadioOptionGroup。#5343）。desktop は複数の列に行の順（左から右、
     // 上から下）で並び、375px は 1 列で同じ順。
     const cardBoxes = await page
@@ -155,7 +144,7 @@ for (const viewport of [
           return { x: Math.round(box.left), y: Math.round(box.top) };
         })
       );
-    expect(cardBoxes).toHaveLength(6);
+    expect(cardBoxes).toHaveLength(5);
     if (viewport.name === "desktop") {
       expect(cardBoxes[1].y).toBe(cardBoxes[0].y);
       expect(cardBoxes[1].x).toBeGreaterThan(cardBoxes[0].x);
@@ -182,8 +171,8 @@ for (const viewport of [
     await expect(page.getByText("原本種別ごとの実行順")).toHaveCount(0);
     await expect(page.getByText("未導入", { exact: true })).toHaveCount(0);
     await expect(page.getByText("パッケージ未導入", { exact: true })).toHaveCount(0);
-    // OCI Document Understanding は準備中（ロードマップ。#3374）。灰色のカードで選べず、未設定の印も出さない。
-    const roadmapRadio = page.getByRole("radio", { name: /OCI Document Understanding/ });
+    // 準備中（ロードマップ。#3374）の Dots.OCR は灰色のカードで選べず、未設定の印も出さない。
+    const roadmapRadio = page.getByRole("radio", { name: "Dots.OCR", exact: true });
     await expect(roadmapRadio).toBeVisible();
     await expect(roadmapRadio).toBeDisabled();
     await expect(page.getByText("未設定", { exact: true })).toHaveCount(0);
@@ -1457,16 +1446,6 @@ function parserAdapterEnvelope(data: object) {
       vision_image_purpose: "record",
       source_routes: sourceRoutes,
       connections: defaultConnections(),
-      service_backends: [
-        {
-          backend: "oci_document_understanding",
-          // 準備中（ロードマップ。#3374）。backend は選択中・未設定の警告にしない。
-          availability: "roadmap",
-          selected: false,
-          configured: false,
-          warning_code: null,
-        },
-      ],
       capabilities: [
         { backend: "docling", modalities: ["pdf", "image"], extensions: [".pdf", ".png"] },
         // Unstructured の代表の拡張子（rag_parser_core.capabilities の一部。#3351 で .rst / .org を足し、
@@ -1558,7 +1537,7 @@ async function mockParserServiceStatuses(page: Page) {
           ? {
               service_id: serviceId,
               category: "parser",
-              profile: serviceProfileForId(serviceId),
+              profile: "cpu",
               label_key: "settings.services.item.parserDocling",
               execution_policy: "selected_adapter",
               configured: status !== "unconfigured",
@@ -1603,11 +1582,6 @@ function defaultConnections() {
       configured: true,
     },
   ] as const;
-}
-
-function serviceProfileForId(serviceId: string) {
-  if (serviceId.includes("oci")) return "oci";
-  return "cpu";
 }
 
 function disabledAdapter(

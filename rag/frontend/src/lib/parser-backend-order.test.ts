@@ -6,22 +6,21 @@ import { SERVICE_PROFILE_ORDER } from "@/components/settings/ServicesManagementC
 import { PARSER_BACKEND_ORDER, sortParserBackends } from "./parser-backend-order";
 
 describe("文書解析エンジンの並び", () => {
-  it("Dots.OCR → OCI Document Understanding の順（利用者の判断）", () => {
-    expect(PARSER_BACKEND_ORDER.slice(-2)).toEqual(["dots_ocr", "oci_document_understanding"]);
+  it("外部 GPU の Dots.OCR は CPU のエンジンの後ろ", () => {
+    expect(PARSER_BACKEND_ORDER.at(-1)).toBe("dots_ocr");
   });
 
   it("処理レシピの選択肢も同じ正本の順", () => {
     expect([...PARSER_VALUES]).toEqual([...PARSER_BACKEND_ORDER]);
   });
 
-  it("サービス管理の節も CPU → GPU → OCI", () => {
-    expect(SERVICE_PROFILE_ORDER).toEqual(["cpu", "gpu", "oci"]);
+  it("サービス管理の節も CPU → GPU", () => {
+    expect(SERVICE_PROFILE_ORDER).toEqual(["cpu", "gpu"]);
   });
 
   it("画面のカードの並びを正本の順にそろえ、知らないエンジンは後ろに残す", () => {
     expect(
       sortParserBackends([
-        "oci_document_understanding",
         "dots_ocr",
         "local",
         "docling",
@@ -35,7 +34,6 @@ describe("文書解析エンジンの並び", () => {
       "structured_records_jsonl",
       "xml_tree_json",
       "dots_ocr",
-      "oci_document_understanding",
       "local",
     ]);
   });

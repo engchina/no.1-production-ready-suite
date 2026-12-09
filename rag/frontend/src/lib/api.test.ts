@@ -828,14 +828,6 @@ describe("api.request envelope", () => {
           warning_code: null,
         },
       ],
-      service_backends: [
-        {
-          backend: "oci_document_understanding",
-          selected: false,
-          configured: false,
-          warning_code: "oci_document_understanding_unconfigured",
-        },
-      ],
       scorecard: {
         selected_backend: "docling",
         recommended_backend: "local",
@@ -899,7 +891,6 @@ describe("api.request envelope", () => {
     expect(result.effective_order).toEqual(["docling"]);
     expect(result.adapters[1].warning_code).toBe("adapter_flag_ignored_by_backend");
     expect(result.adapters.map((adapter) => adapter.backend)).toContain("dots_ocr");
-    expect(result.service_backends[0].backend).toBe("oci_document_understanding");
     expect(result.source_routes[0].candidate_order).toContain("dots_ocr");
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/settings/parser-adapters",
@@ -960,7 +951,6 @@ describe("api.request envelope", () => {
           warning_code: null,
         },
       ],
-      service_backends: [],
       scorecard: {
         selected_backend: "docling",
         recommended_backend: "local",
