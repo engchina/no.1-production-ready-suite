@@ -272,7 +272,7 @@ test("スキルを固定していない公開中の版は、公開で固定す�
   Object.assign(agent, { skills_pinned: false, skill_updates: [], unpublished_changes: false });
   (agent.versions as Record<string, unknown>[])[0].skills = null;
   await page.goto("/agents?id=agent-1855");
-  await expect(page.getByTestId("agent-skills-not-pinned")).toContainText("スキルの中身を固定していません");
+  await expect(page.getByTestId("agent-skills-not-pinned")).toContainText("スキルを固定していないため");
   await expect(page.getByRole("table", { name: "版の履歴" })).toContainText("固定なし（今のスキル）");
 });
 

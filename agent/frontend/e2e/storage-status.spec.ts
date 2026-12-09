@@ -54,7 +54,7 @@ test("保存先がメモリなら、各画面に案内を出し、実行環境�
   await expect(card).toContainText("設定済み");
   const fix = page.getByTestId("runtime-storage-fix");
   await expect(fix).toContainText("agent/backend/.env");
-  await expect(fix).toContainText("保存先にメモリを指定しています");
+  await expect(fix).toContainText("AGENT_RUNTIME_REPOSITORY_BACKEND を消す");
   await expect(fix).toContainText(SETTING);
   // DB は設定済みなので、データベースの設定へは案内しない。
   await expect(page.getByTestId("runtime-storage-open-database-settings")).toHaveCount(0);
@@ -121,7 +121,7 @@ test("実行環境のメニュー権限だけの運用担当も、保存先の�
   await expect(page).toHaveURL(/\/runtimes$/);
   await expect(page.getByRole("heading", { name: "実行環境", level: 1 })).toBeVisible();
   await expect(page.getByTestId("builtin-runtime-card")).toBeVisible();
-  await expect(page.getByTestId("runtime-storage-fix")).toContainText("保存先にメモリを指定しています");
+  await expect(page.getByTestId("runtime-storage-fix")).toContainText("AGENT_RUNTIME_REPOSITORY_BACKEND を消す");
   await expect(page.getByText("この画面のデータを表示する権限がありません")).toHaveCount(0);
   await expectNoPageHorizontalOverflow(page);
 });
@@ -171,11 +171,11 @@ test("checkpoint 全体が読めず memory で起動したときは、退避と�
     reason: "checkpoint_invalid",
   };
   await page.goto("/agents");
-  await expect(page.getByTestId("storage-not-persistent-notice")).toContainText("checkpoint");
+  await expect(page.getByTestId("storage-not-persistent-notice")).toContainText("保存済みの実行の記録を読み込めなかった");
 
   await page.goto("/runtimes");
   const fix = page.getByTestId("runtime-storage-fix");
-  await expect(fix).toContainText("全体を読み込めなかった");
+  await expect(fix).toContainText("保存済みの実行の記録を読み込めなかった");
   await expect(fix).toContainText("CHECKPOINT_KEY='default'");
   await expect(fix).not.toContainText(SETTING);
   await expectNoPageHorizontalOverflow(page);
