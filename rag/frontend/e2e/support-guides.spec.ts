@@ -719,7 +719,7 @@ test("参照する資料の頁と手順ごとの参照を入れて保存でき�
   const second = editor.getByRole("listitem", { name: "手順 2", exact: true });
   await second.getByLabel("題名").fill("画面 B で反映する");
   const stepReferences = second.getByRole("group", { name: "この手順が参照する資料" });
-  await expect(stepReferences).toHaveAccessibleDescription(/この頁に絞って根拠を探し/);
+  await expect(stepReferences).toHaveAccessibleDescription(/この手順の根拠の資料と頁です/);
   // 資料は、ナレッジベースの「文書を追加」と同じ選択で、プロファイルのナレッジベースの文書から選ぶ（#2749）。
   const stepOpener = stepReferences.getByRole("button", { name: "この手順の資料を足す" });
   await expect(stepOpener).toHaveAttribute("aria-haspopup", "dialog");
@@ -1286,7 +1286,7 @@ test("引き継ぎ先は継承する窓口を placeholder で示し、有効な�
   await expect(contact).toHaveValue("");
   await expect(contact).toHaveAttribute("placeholder", "未設定（窓口 A を継承）");
   await expect(effective).toHaveText(
-    "引き継ぎのときの窓口: 窓口 A（システム設定の窓口を継承）。回答の本文は「担当の窓口」と案内し、回答の注意書きでこの窓口を案内します。",
+    "引き継ぎのときの窓口: 窓口 A（システム設定の窓口を継承）。回答の注意書きでこの窓口を案内します。",
   );
   await expect(contact).toHaveAccessibleDescription(/引き継ぎのときの窓口: 窓口 A/);
   expect(await findClippedPlaceholders(page)).toEqual([]);
@@ -1300,7 +1300,7 @@ test("引き継ぎ先は継承する窓口を placeholder で示し、有効な�
   // ガイドの窓口は回答の本文で案内し、注意書きには窓口を出さない。
   await contact.fill("窓口 C");
   await expect(effective).toHaveText(
-    "引き継ぎのときの窓口: 窓口 C（この業務ガイド）。回答の本文でこの窓口を案内し、回答の注意書きには窓口を出しません。",
+    "引き継ぎのときの窓口: 窓口 C（この業務ガイド）。回答の本文でこの窓口を案内します。",
   );
   await expect(same).toHaveCount(0);
   await expectNoPageOverflow(page);
@@ -1337,7 +1337,7 @@ test("回答の注意書きが無効なら、引き継ぎ先が空のときは�
   const contact = editor.getByRole("textbox", { name: "引き継ぎ先（窓口の名前）" });
   await expect(contact).toHaveAttribute("placeholder", "未設定（窓口の案内なし）");
   await expect(editor.getByTestId("support-guide-handoff-contact-effective")).toHaveText(
-    "引き継ぎのときの窓口: なし。回答の本文は「担当の窓口」と案内します（システム設定で回答の注意書きが無効のため、窓口の案内を出しません）。",
+    "引き継ぎのときの窓口: なし（システム設定で回答の注意書きが無効です）。",
   );
 });
 

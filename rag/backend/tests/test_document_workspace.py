@@ -3635,7 +3635,7 @@ def test_delete_document_keeps_deleting_when_prefix_cleanup_fails(
     body = resp.json()
     assert body["data"]["object_deleted"] is True
     assert body["data"]["artifact_delete_failed_count"] == 2
-    assert any("artifact" in message for message in body["warning_messages"])
+    assert any("抽出結果のキャッシュ" in message for message in body["warning_messages"])
     assert document_id not in fake_document_dependencies.documents
 
 
@@ -3674,7 +3674,7 @@ def test_delete_document_retries_source_cleanup_after_storage_recovers(
     body = first.json()
     assert body["data"]["object_deleted"] is False
     assert any("原本ファイルの削除に失敗しました" in m for m in body["warning_messages"])
-    assert any("やり直します" in m for m in body["warning_messages"])
+    assert any("削除し直します" in m for m in body["warning_messages"])
     assert anyio.run(storage.get, source_path) == b"sample policy"
     [pending] = fake_cleanup_store.pending_for(document_id)
     assert pending.targets.source_uri == source_path
@@ -3756,7 +3756,7 @@ def test_delete_document_retries_artifact_and_prefix_cleanup_in_worker_sweep(
     body = resp.json()
     assert body["data"]["object_deleted"] is True
     assert body["data"]["artifact_delete_failed_count"] == 3
-    assert any("artifact" in message for message in body["warning_messages"])
+    assert any("抽出結果のキャッシュ" in message for message in body["warning_messages"])
     [pending] = fake_cleanup_store.pending_for(document_id)
     assert pending.targets.source_uri is None
     assert pending.targets.artifact_uris == (artifact_path,)

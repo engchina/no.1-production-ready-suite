@@ -81,9 +81,7 @@ for (const viewport of [
       const conditions = page.getByRole("form", { name: "評価の条件" });
       await expect(conditions.getByText("必須", { exact: true })).toHaveCount(2);
       await expect(page.getByRole("button", { name: "テンプレートをダウンロード" })).toBeVisible();
-      await expect(conditions).toContainText("評価に必要な入力や根拠が不足する指標は「未評価」となり、合格を意味しません。");
-      await expect(conditions).toContainText("同じ指標・閾値で比較します。");
-      await expect(conditions).toContainText("所要時間は設定や処理状況によって変わります。");
+      await expect(conditions).toContainText("評価は 2 回実行します");
       await expect(conditions).not.toContainText("約 2 倍");
       await expect(conditions.getByRole("switch", { name: "別の検索・回答プロファイルでも評価して比較する" })).toBeVisible();
       // 詳細な 5 列の記入ルールは Disclosure で開閉でき、デスクトップでは基準カードがコンパクトに収まる（#6114）。
@@ -161,7 +159,7 @@ for (const viewport of [
       await expect(ready).toContainText("cases.xlsx: 2 件のケースを評価できます。");
       const warnings = page.getByTestId("evaluation-import-warnings");
       await expect(warnings).toContainText("cases.xlsx に 2 件の警告があります。");
-      await expect(warnings).toContainText("評価は実行できます。");
+      await expect(warnings).toContainText("評価は実行できますが");
       const table = warnings.getByRole("table", { name: "Excel の警告。スクロールできます。" });
       await expect(table.getByRole("row", { name: /2 行目・期待する根拠/ })).toHaveCount(2);
       await expect(table).toContainText("表計算の文書で、ページがありません");

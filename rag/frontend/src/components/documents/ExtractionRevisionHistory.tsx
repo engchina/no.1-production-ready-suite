@@ -195,11 +195,12 @@ export function ExtractionRevisionHistory({
       id="extraction-revision-history"
     >
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto" data-testid="extraction-revision-history">
-        <p className="text-xs leading-relaxed text-fg-muted">
-          {t("flow.review.revisions.hint")}
-          {history ? t("flow.review.revisions.retention", { count: history.max_revisions }) : null}
-          {canRestore ? null : t("flow.review.revisions.restoreOnlyInReview")}
-        </p>
+        {history || !canRestore ? (
+          <p className="text-xs leading-relaxed text-fg-muted">
+            {history ? t("flow.review.revisions.retention", { count: history.max_revisions }) : null}
+            {canRestore ? null : t("flow.review.revisions.restoreOnlyInReview")}
+          </p>
+        ) : null}
         {history?.reparsed_since_last_revision ? <ReparsedNotice /> : null}
         {canRestore && hasUnsavedEdits ? (
           <Banner severity="warning" title={t("flow.review.revisions.unsavedBlocked")} />

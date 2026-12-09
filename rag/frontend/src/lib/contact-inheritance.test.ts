@@ -50,7 +50,7 @@ describe("業務ガイドの引き継ぎ先", () => {
     const inheritance = guideContactInheritance("", "窓口 B", SYSTEM);
     expect(contactInheritancePlaceholder(inheritance)).toBe("未設定（窓口 B を継承）");
     expect(guideEffectiveContactText(inheritance)).toBe(
-      "引き継ぎのときの窓口: 窓口 B（プロファイルの窓口の上書きを継承）。回答の本文は「担当の窓口」と案内し、回答の注意書きでこの窓口を案内します。"
+      "引き継ぎのときの窓口: 窓口 B（プロファイルの窓口の上書きを継承）。回答の注意書きでこの窓口を案内します。"
     );
   });
 
@@ -63,7 +63,7 @@ describe("業務ガイドの引き継ぎ先", () => {
   it("ガイドの窓口があれば本文で案内し、注意書きには窓口を出さない", () => {
     const inheritance = guideContactInheritance("窓口 C", "窓口 B", SYSTEM);
     expect(guideEffectiveContactText(inheritance)).toBe(
-      "引き継ぎのときの窓口: 窓口 C（この業務ガイド）。回答の本文でこの窓口を案内し、回答の注意書きには窓口を出しません。"
+      "引き継ぎのときの窓口: 窓口 C（この業務ガイド）。回答の本文でこの窓口を案内します。"
     );
     expect(inheritance.sameAs).toBeNull();
   });
@@ -83,7 +83,7 @@ describe("業務ガイドの引き継ぎ先", () => {
     const empty = guideContactInheritance("", "窓口 B", DISABLED);
     expect(empty.effective).toEqual({ source: "none", contact: "" });
     expect(guideEffectiveContactText(empty)).toBe(
-      "引き継ぎのときの窓口: なし。回答の本文は「担当の窓口」と案内します（システム設定で回答の注意書きが無効のため、窓口の案内を出しません）。"
+      "引き継ぎのときの窓口: なし（システム設定で回答の注意書きが無効です）。"
     );
   });
 });

@@ -37,9 +37,6 @@ export function AnswerPromptStages({
             <h3 id={headingId} className="text-sm font-semibold text-fg">
               {t(`settings.answerPrompts.phase.${group.phase}` as I18nKey)}
             </h3>
-            <p className="text-xs leading-relaxed text-fg-muted">
-              {t(`settings.answerPrompts.phase.${group.phase}.description` as I18nKey)}
-            </p>
             {group.stages.filter((stage) => stage.prompts.length > 0).map((stage) => (
               <Disclosure
                 key={stage.id}

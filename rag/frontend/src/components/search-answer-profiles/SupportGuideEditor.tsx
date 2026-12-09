@@ -843,7 +843,6 @@ function SupportGuideForm({
                       rows={3}
                       width="full"
                       label={t("supportGuides.field.question")}
-                      helper={t("supportGuides.field.questionHelp")}
                       value={row.question}
                       maxLength={200}
                       required={row.unknownHandling === "ask" && row.source === "user"}
@@ -1703,13 +1702,12 @@ function SupportGuideHistory({
         <h5 id="support-guide-history" className="text-sm font-semibold text-fg">
           {t("supportGuides.history.title")}
         </h5>
-        <p className="text-xs leading-relaxed text-fg-muted">
-          {t("supportGuides.history.hint")}
-          {/* 公開の履歴は直近 N 版（RAG_SUPPORT_GUIDE_MAX_PUBLISHED_REVISIONS。公開中の版は常に残る。#2356）。 */}
-          {detail.max_published_revisions
-            ? t("supportGuides.history.retention", { count: detail.max_published_revisions })
-            : null}
-        </p>
+        {/* 公開の履歴は直近 N 版（RAG_SUPPORT_GUIDE_MAX_PUBLISHED_REVISIONS。公開中の版は常に残る。#2356）。 */}
+        {detail.max_published_revisions ? (
+          <p className="text-xs leading-relaxed text-fg-muted">
+            {t("supportGuides.history.retention", { count: detail.max_published_revisions })}
+          </p>
+        ) : null}
       </div>
       {/* 件数は一覧の上の右に 1 か所（ListCount。#1891）。 */}
       <ListToolbar

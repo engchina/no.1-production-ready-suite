@@ -95,7 +95,7 @@ export function LanguagePackHistoryCard({ dirty, metadata, state }: { dirty: boo
       </CardContent>
     </Card>
     <Card>
-      <CardHeader><CardTitle className="flex items-center gap-2"><History size={16} aria-hidden />{t("settings.language.history.title")}</CardTitle><CardDescription>{t("settings.language.history.description")}</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><History size={16} aria-hidden />{t("settings.language.history.title")}</CardTitle></CardHeader>
       <CardContent className="space-y-4">
         {history.isPending ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="language-releases"><TableSkeleton columns={4} /></TimedLoadingState> : history.isError ? <ApiErrorState error={history.error} fallback={t("settings.language.history.loadError")} onRetry={() => void history.refetch()} /> : <>
           <ListToolbar count={{ total: history.data.total, labels: listCountLabels() }} />

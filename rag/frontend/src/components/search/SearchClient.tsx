@@ -801,7 +801,7 @@ export function SearchClient() {
           {phase === "idle" ? (
             <Card>
               <CardContent className="pt-5">
-                <EmptyState title={t("search.initial")} hint={t("search.initialHint")} />
+                <EmptyState title={t("search.initialPrompt")} />
               </CardContent>
             </Card>
           ) : phase === "error" ? (
@@ -937,10 +937,9 @@ export function SearchClient() {
               ) : citations.length > 0 && !answerMode ? (
                 // 回答を作らない検索は、検索結果が主な結果なので回答の枠の外に一覧で出す。
                 <section>
-                  <h2 className="mb-1 text-sm font-semibold text-fg">
+                  <h2 className="mb-3 text-sm font-semibold text-fg">
                     {`${t("search.results")}（${citations.length}）`}
                   </h2>
-                  <p className="mb-3 text-xs leading-relaxed text-fg-muted">{t("search.results.hint")}</p>
                   <CitationList
                     citations={citations}
                     idPrefix="search-results"
