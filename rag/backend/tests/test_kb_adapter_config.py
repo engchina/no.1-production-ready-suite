@@ -221,7 +221,7 @@ def test_recipe_input_rejects_roadmap_parser_engine_with_reason() -> None:
     """処理レシピの保存の入力で準備中のエンジンを選ぶと、理由の分かる検証のエラーにする(#3374)。"""
     with pytest.raises(ValidationError, match="準備中（ロードマップ）"):
         DocumentProcessingConfigInput.model_validate({"parser_adapter_backend": "dots_ocr"})
-    # 削除したエンジン(#6263)は、ほかの削除済みエンジンと同じく継承(None)へ寄せる。
+    # 削除したエンジン(#6263。D-6263)は、ほかの削除済みエンジンと同じく継承(None)へ寄せる。
     assert (
         DocumentProcessingConfigInput.model_validate(
             {"parser_adapter_backend": "oci_document_understanding"}

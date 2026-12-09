@@ -1009,7 +1009,7 @@ REMOVED_SERVICE_ID = "parser-oci-document-understanding"
 def test_removed_oci_document_understanding_service_is_not_in_catalog(
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """削除した OCI Document Understanding の parser(#6263)はカタログ・allowlist に無い。
+    """削除した OCI Document Understanding の parser(#6263。D-6263)はカタログ・allowlist に無い。
 
     以前の配備に残った unit は再配備(rag/init_script.sh)が止めて消すので、画面からは操作しない。
     状態・操作の API は 404 にし、systemctl を実行しない。

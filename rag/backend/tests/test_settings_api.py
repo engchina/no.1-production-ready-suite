@@ -185,7 +185,7 @@ def test_parser_adapter_settings_reports_flags_and_package_status(
 def test_update_parser_adapter_settings_rejects_removed_backend_without_saving(
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """削除した OCI Document Understanding(#6263)は選べない(422)。設定を変えない。"""
+    """削除した OCI Document Understanding(#6263。D-6263)は選べない(422)。設定を変えない。"""
     settings = get_settings()
     monkeypatch.setattr(settings, "rag_parser_adapter_backend", "docling")
     parser_file = PARSER_SETTINGS_STORE.path(settings)

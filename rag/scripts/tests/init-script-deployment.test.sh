@@ -587,7 +587,7 @@ for service in preprocess-csv-to-jsonl preprocess-excel-to-jsonl; do
     "${redeploy_dir}/sudoers.d/production-ready-rag-services" \
     || fail "再配備の sudoers が ${service} の操作を許可していない"
 done
-# parser-oci-document-understanding（#6263）は以前の配備（#3374 より前）で起動していた unit を、再配備で止めて消す。
+# parser-oci-document-understanding（#6263。D-6263）は以前の配備（#3374 より前）で起動していた unit を、再配備で止めて消す。
 for removed in preprocess-pdf-to-page-images preprocess-pii-redact preprocess-url-to-markdown preprocess-image-enhance parser-oci-genai-vision parser-asr parser-oci-document-understanding; do
   grep -Fqx "[rag-init] Skipping RAG service that is no longer provided: ${removed}" "${redeploy_dir}/load.log" \
     || fail "提供しなくなった ${removed} を読み飛ばしたことを log に出していない"

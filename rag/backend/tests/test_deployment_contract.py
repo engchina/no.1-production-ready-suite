@@ -237,7 +237,7 @@ def test_systemd_units_match_service_catalog() -> None:
 
 
 def test_removed_oci_document_understanding_service_is_not_deployed() -> None:
-    """削除した OCI Document Understanding の parser(#6263)は、unit のスクリプト・
+    """削除した OCI Document Understanding の parser(#6263。D-6263)は、unit のスクリプト・
     backend のカタログ・init_script.sh の配備してよい一覧のどれにも無い。
 
     以前の配備の unit は、再配備で「提供しなくなったサービス」として止めて消す

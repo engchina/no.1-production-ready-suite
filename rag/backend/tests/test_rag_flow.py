@@ -1489,10 +1489,10 @@ def test_ingest_chunks_locally_without_http_delegation(
 
 
 @pytest.mark.parametrize(
-    "error",
+    ("error", "reason"),
     [
-        httpx.ReadTimeout("VLM 解析サービスの応答がタイムアウトしました。"),
-        httpx.ConnectError("VLM 解析サービスに接続できません。"),
+        (httpx.ReadTimeout("VLM 解析サービスの応答がタイムアウトしました。"), "タイムアウト"),
+        (httpx.ConnectError("VLM 解析サービスに接続できません。"), "接続できません"),
     ],
     ids=["timeout", "unreachable"],
 )
@@ -1500,6 +1500,7 @@ def test_ingest_fails_job_when_vlm_parser_service_fails(
     monkeypatch: MonkeyPatch,
     caplog: LogCaptureFixture,
     error: httpx.HTTPError,
+    reason: str,
 ) -> None:
     """解析サービスの timeout・未到達は FAILED job とレシピ ERROR にする。
 
@@ -1529,7 +1530,7 @@ def test_ingest_fails_job_when_vlm_parser_service_fails(
 
     assert job["status"] == "FAILED"
     assert "Docling" in job["error_message"]
-    assert "docling_adapter_service_unreachable" in job["error_message"]
+    assert reason in job["error_message"]
     recipe = _default_recipe(document_id)
     assert recipe["status"] == "ERROR"
     assert recipe["error_message"] == job["error_message"]
