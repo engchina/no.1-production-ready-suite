@@ -1,4 +1,7 @@
-"""回答フローのプロンプト(生成の役割の文・画像検索)の編集と、回答・解析への反映。"""
+"""回答フローのプロンプト(生成の役割の文・画像検索)の編集と、回答・解析への反映。
+
+読み取り専用の部品の key は保存も既定に戻すこともできない（422。D-6273）。
+"""
 
 from __future__ import annotations
 
@@ -33,15 +36,23 @@ client = AsgiTestClient(app)
 ROLE_KEY = "generation.role"
 CUSTOM_ROLE = "## Step 1: 合成の役割\n合成の内容を返す。"
 CUSTOM_IMAGE = "独自 {{image_metadata}}"
-# 編集欄を外した key（固定の部分・入力テンプレート・内部の段）。保存も既定に戻す操作も受けない。
-FIXED_KEYS = (
-    "vlm_answer",
-    "generation.system",
-    "generation.fixed",
-    "generation.template",
-    "generation.evidenceReading",
-    "history_rewrite.system",
-)
+# 編集欄を外した key（固定の部分・入力テンプレート・内部の段）と、保存・既定に戻す要求の応答。
+# 画面に読み取り専用で出す部品は 422、画面に無い旧 key は 404（#4782・#6273）。
+FIXED_KEYS = {
+    "vlm_answer": 404,
+    "generation.system": 404,
+    "generation.fixed": 422,
+    "generation.template": 422,
+    "generation.evidenceReading": 422,
+    "history_rewrite.system": 422,
+    "picture_description.system": 422,
+    "picture_description.picture": 422,
+    "picture_description.table": 422,
+    "picture_description.contextImage": 422,
+    "picture_description.contextRecords": 422,
+    "picture_description.sourceShapes": 422,
+    "picture_description.contract": 422,
+}
 
 
 def test_saved_generation_prompt_does_not_need_the_language_placeholder() -> None:
@@ -124,14 +135,14 @@ def test_answer_prompts_api_saves_validates_and_resets(monkeypatch: pytest.Monke
 def test_answer_prompts_api_rejects_keys_without_an_edit_field(
     monkeypatch: pytest.MonkeyPatch, key: str
 ) -> None:
-    """固定の部分と内部の段は保存できず、残っている保存値も画面・実行に出ない（#4782）。"""
+    """固定の部分と内部の段は保存できず、残っている保存値も画面・実行に出ない（#4782・#6273）。"""
     fake = FakePromptOracle()
     fake.saved[key] = {"content": "## Step 1: 残っている保存値", "updated_at": None}
     monkeypatch.setattr(settings_routes, "OracleClient", lambda: fake)
     path = f"/api/settings/answer-prompts/{key}"
 
-    assert client.put(path, json={"content": CUSTOM_ROLE}).status_code == 404
-    assert client.delete(path).status_code == 404
+    assert client.put(path, json={"content": CUSTOM_ROLE}).status_code == FIXED_KEYS[key]
+    assert client.delete(path).status_code == FIXED_KEYS[key]
     assert fake.saved[key]["content"] == "## Step 1: 残っている保存値"
 
     data = client.get("/api/settings/answer-prompts").json()["data"]

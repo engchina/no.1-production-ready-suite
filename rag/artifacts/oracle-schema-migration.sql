@@ -5141,3 +5141,14 @@ BEGIN
   NULL; -- unit.title
 END;
 /
+
+-- migration: 20261209_6273_vision_prompt_overrides
+DELETE FROM RAG_ANSWER_PROMPTS
+WHERE PROMPT_KEY IN (
+    'picture_description.system',
+    'picture_description.picture',
+    'picture_description.table',
+    'picture_description.contextImage',
+    'picture_description.contextRecords',
+    'picture_description.sourceShapes'
+);

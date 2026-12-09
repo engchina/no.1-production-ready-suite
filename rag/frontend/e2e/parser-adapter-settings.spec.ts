@@ -1809,22 +1809,37 @@ test("章節の要約は実効の対象数上限を示し不要な比較文を�
   await expect(page.getByText(/先頭から 37 件の章節までです/)).toBeVisible();
 });
 
-test("画像の自然言語指示は保存・再読込でき、出力契約は読み取り専用", { tag: "@responsive" }, async ({ page }) => {
+// #6273: 編集できるのは「プロンプト」と「共通の読み取り指示」だけ。固定の指示と出力形式は、送る順に見出しを付けて
+// 1 つの読み取り専用の欄にまとめる。
+test("画像の共通の読み取り指示は保存・再読込でき、固定の指示は 1 つの読み取り専用の欄にまとまる", { tag: "@responsive" }, async ({ page }) => {
   await mockParserAdaptersWithPostParse(page, { vision_enabled: false, field_extraction_enabled: false, navigation_summary_enabled: false });
   await mockExtractionFields(page);
-  const parts = [["system", "システムプロンプト"], ["picture", "図・画像を読むときの対象の指示"], ["table", "表を読むときの対象の指示"], ["rules", "共通の読み取り指示"], ["contextImage", "周辺の画像があるときに足す指示"], ["contextRecords", "前後の記録や見出しがあるときに足す指示"], ["sourceShapes", "原ファイルの図形と接続線があるときに足す指示"]] as const;
+  const fixed = [
+    ["system", "システムプロンプト（常に）"],
+    ["picture", "図・画像の指示（対象が図・画像のとき）"],
+    ["table", "表の指示（対象が表のとき）"],
+    ["contextImage", "周辺の画像の読み方（周辺の画像を添えるとき）"],
+    ["contextRecords", "周辺の記録の読み方（見出し・章節・前後の記録・表・OCR の文があるとき）"],
+    ["sourceShapes", "原ファイルの図形の読み方（原ファイルの図形と接続線があるとき）"],
+  ] as const;
   const saved = new Map<string, string>();
   const requests: string[] = [];
   const builtin = "## Step 1: 合成の既定指示";
+  const rulesKey = "picture_description.rules";
   await page.route("**/api/settings/answer-prompts**", async (route) => {
     const method = route.request().method();
     const key = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)!);
     if (method === "PUT") saved.set(key, route.request().postDataJSON().content);
     if (method === "DELETE") saved.delete(key);
     if (method !== "GET") requests.push(`${method}:${key}`);
+    const part = (id: string, prompt_key: string | null = null) => ({ id, content: `## Step 1: 合成の${id}の指示`, prompt_key });
     await route.fulfill({ json: { data: {
-      prompts: ["image_retrieval", ...parts.map(([id]) => `picture_description.${id}`)].map(key => ({ key, content: saved.get(key) ?? builtin, default_content: builtin, customized: saved.has(key), required_placeholders: [], updated_at: null })),
-      stages: [{ id: "picture_description", phase: "ingestion", prompts: [...parts.map(([id]) => ({ id, content: builtin, prompt_key: `picture_description.${id}` })), { id: "contract", content: "## Step 7: 固定の出力契約", prompt_key: null }] }],
+      prompts: ["image_retrieval", rulesKey].map(key => ({ key, content: saved.get(key) ?? builtin, default_content: builtin, customized: saved.has(key), required_placeholders: [], updated_at: null })),
+      // 送る順: system → テンプレート → 共通の読み取り指示 → 対象の指示 → 周辺の読み方 → 出力形式（backend の readonly_prompt_stages）。
+      stages: [{ id: "picture_description", phase: "ingestion", prompts: [
+        part("system"), part("template", "image_retrieval"), { ...part("rules", rulesKey), content: saved.get(rulesKey) ?? builtin },
+        ...fixed.slice(1).map(([id]) => part(id)), part("contract"),
+      ] }],
     }, error_messages: [], warning_messages: [] } });
   });
   async function openInstructions() {
@@ -1834,49 +1849,56 @@ test("画像の自然言語指示は保存・再読込でき、出力契約は�
     await vision.locator("summary", { hasText: "図・画像の指示と出力形式" }).click();
     return vision.getByTestId("vision-prompt-parts");
   }
-  // 7 つの部分をそれぞれ保存・破棄・既定に戻すので、nightly の負荷（JS の coverage・再試行の trace）でも足りる時間にする。
-  test.setTimeout(70_000);
-  const fieldOf = (label: string) => instructions.getByRole("textbox", { name: label, exact: true });
-  const actionsOf = (label: string) => fieldOf(label).locator("xpath=ancestor::div[.//*[@role='group']][1]").getByRole("group");
-  const customOf = (part: string) => `## Step 1: 保存する合成の指示（${part}）`;
-  // 再読込は 1 回 3 秒ほどかかるので、部分ごとではなく、保存・既定に戻す・確かめるの段ごとに 1 回だけ行う（#4808）。
+  const custom = "## Step 1: 保存する合成の読み取り指示";
   let instructions = await openInstructions();
-  for (const [part, label] of parts) {
-    await fieldOf(label).fill(customOf(part));
-    await actionsOf(label).getByRole("button", { name: "プロンプトを保存", exact: true }).click();
-    await expect.poll(() => saved.get(`picture_description.${part}`)).toBe(customOf(part));
-  }
+  // 編集欄は共通の読み取り指示の 1 つだけ（入力テンプレートは上の「プロンプト」の欄）。
+  await expect(instructions.locator("textarea:not([readonly])")).toHaveCount(1);
+  const rules = instructions.getByRole("textbox", { name: "共通の読み取り指示", exact: true });
+  const actions = rules.locator("xpath=ancestor::div[.//*[@role='group']][1]").getByRole("group");
+  await rules.fill(custom);
+  await actions.getByRole("button", { name: "プロンプトを保存", exact: true }).click();
+  await expect.poll(() => saved.get(rulesKey)).toBe(custom);
+
   instructions = await openInstructions();
-  for (const [part, label] of parts) {
-    const key = `picture_description.${part}`;
-    const field = fieldOf(label);
-    const actions = actionsOf(label);
-    const custom = customOf(part);
-    await expect(field).toHaveValue(custom);
-    await field.fill("破棄する内容");
-    await actions.getByRole("button", { name: "変更を破棄", exact: true }).click();
-    await expect(field).toHaveValue(custom);
-    const count = requests.length;
-    await actions.getByRole("button", { name: "既定に戻す", exact: true }).click();
-    await expect(field).toHaveValue(builtin);
-    expect(requests).toHaveLength(count);
-    await actions.getByRole("button", { name: "変更を破棄", exact: true }).click();
-    await expect(field).toHaveValue(custom);
-    await actions.getByRole("button", { name: "既定に戻す", exact: true }).click();
-    await actions.getByRole("button", { name: "プロンプトを保存", exact: true }).click();
-    await expect.poll(() => saved.has(key)).toBe(false);
-    await expect(field).toHaveValue(builtin);
-  }
-  instructions = await openInstructions();
-  for (const [, label] of parts) await expect(fieldOf(label)).toHaveValue(builtin);
-  expect(saved.size).toBe(0);
-  await expect(instructions.getByRole("textbox", { name: "出力形式と上限（読み取り専用）", exact: true })).toHaveAttribute("readonly", "");
+  await expect(rules).toHaveValue(custom);
+  await rules.fill("破棄する内容");
+  await actions.getByRole("button", { name: "変更を破棄", exact: true }).click();
+  await expect(rules).toHaveValue(custom);
+  const count = requests.length;
+  await actions.getByRole("button", { name: "既定に戻す", exact: true }).click();
+  await expect(rules).toHaveValue(builtin);
+  expect(requests).toHaveLength(count);
+  await actions.getByRole("button", { name: "プロンプトを保存", exact: true }).click();
+  await expect.poll(() => saved.has(rulesKey)).toBe(false);
+  await expect(rules).toHaveValue(builtin);
+  expect(requests).toEqual([`PUT:${rulesKey}`, `DELETE:${rulesKey}`]);
+
+  // 固定の指示と出力形式は 1 つの読み取り専用の欄に、送る順に見出しを付けて並ぶ。編集欄の部品は見出しだけ。
+  const combined = instructions.getByRole("textbox", { name: "読み取り専用の指示（処理の順）", exact: true });
+  await expect(combined).toHaveAttribute("readonly", "");
+  const text = await combined.inputValue();
+  // 部品の見出しは本文の見出し（## Step 1: …）と違う形で、罫線の文字で挟む。部品と部品の間は空行 1 つ。
+  const headings = [
+    "━━ システムプロンプト（常に） ━━",
+    "━━ 入力テンプレート（上の「プロンプト」の内容） ━━",
+    "━━ 共通の読み取り指示（上の編集欄の内容） ━━",
+    ...fixed.slice(1).map(([, heading]) => `━━ ${heading} ━━`),
+    "━━ 出力形式と上限（常に） ━━",
+  ];
+  expect(text.split("\n").filter((line) => line.startsWith("━━"))).toEqual(headings);
+  expect(text).toContain("━━ システムプロンプト（常に） ━━\n## Step 1: 合成のsystemの指示\n\n━━ 入力テンプレート");
+  expect(text).not.toMatch(/\n\n\n/);
+  for (const [id] of [...fixed, ["contract"]]) expect(text).toContain(`## Step 1: 合成の${id}の指示`);
+  // 編集欄の部品の本文は、まとめた欄に重ねない。
+  expect(text).not.toContain("合成のtemplateの指示");
+  expect(text).not.toContain("合成のrulesの指示");
+  expect(text).not.toContain(builtin);
   await expect(instructions.getByText("既定値", { exact: true })).toHaveCount(0);
   await expectNoPageOverflow(page);
   await instructions.locator("summary").first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath("vision-editable-instructions.png") });
-  await instructions.getByRole("textbox", { name: "出力形式と上限（読み取り専用）", exact: true }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: test.info().outputPath("vision-contract-readonly.png") });
+  await combined.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("vision-fixed-readonly.png") });
 });
 
 // 全体の既定だけを保存し、既存の解析版を同じ用途に読み替えない。
