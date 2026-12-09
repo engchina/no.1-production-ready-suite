@@ -78,16 +78,16 @@ it("単一括弧の入力テンプレートの差し込み口も保存前に検�
 describe("読み取り専用の部品のまとめ", () => {
   const heading = (id: string) => `部品 ${id}（条件 ${id}）`;
 
-  it("送る順に並べ、各部品の前に見出しを置き、編集欄の部品は見出しだけにする", () => {
+  it("送る順に並べ、各部品の前に本文の見出しと違う形の見出しを置き、編集欄の部品は見出しだけにする", () => {
     const parts = [
       { id: "system", content: "## Step 1: 合成の system\n", prompt_key: null },
       { id: "role", content: "## Step 1: 合成の役割", prompt_key: "generation.role" },
       { id: "fixed", content: "## Step 2: 合成の固定" },
     ];
     expect(combinedReadonlyPrompt(parts, heading)).toBe(
-      "## 部品 system（条件 system）\n\n## Step 1: 合成の system\n\n" +
-        "## 部品 role（条件 role）\n\n" +
-        "## 部品 fixed（条件 fixed）\n\n## Step 2: 合成の固定"
+      "━━ 部品 system（条件 system） ━━\n## Step 1: 合成の system\n\n" +
+        "━━ 部品 role（条件 role） ━━\n\n" +
+        "━━ 部品 fixed（条件 fixed） ━━\n## Step 2: 合成の固定"
     );
   });
 

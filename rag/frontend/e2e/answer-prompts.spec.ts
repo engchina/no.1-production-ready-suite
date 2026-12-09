@@ -50,11 +50,11 @@ for (const viewport of [
     await expect(stage.locator("textarea[readonly]")).toHaveCount(1);
     await expect(stage.locator("textarea:not([readonly])")).toHaveCount(1);
     const headings = [
-      "## 根拠を分けて読む指示（根拠が 1 回の入力の上限を超えるとき）",
-      "## 役割と回答の書き方（上の編集欄の内容）",
-      "## 必ず足す指示：信頼の境界・引用・出力の形（常に）",
-      "## 前提を示す指示（「前提を示して回答する」のとき）",
-      "## 入力テンプレート（常に）",
+      "━━ 根拠を分けて読む指示（根拠が 1 回の入力の上限を超えるとき） ━━",
+      "━━ 役割と回答の書き方（上の編集欄の内容） ━━",
+      "━━ 必ず足す指示：信頼の境界・引用・出力の形（常に） ━━",
+      "━━ 前提を示す指示（「前提を示して回答する」のとき） ━━",
+      "━━ 入力テンプレート（常に） ━━",
     ];
     // 部品は送る順（backend の並び）に、見出しの後に本文を置く。
     expect((await fixed.inputValue()).split("\n").filter((line) => headings.includes(line))).toEqual(headings);

@@ -1877,14 +1877,17 @@ test("画像の共通の読み取り指示は保存・再読込でき、固定�
   const combined = instructions.getByRole("textbox", { name: "読み取り専用の指示（モデルへ送る順）", exact: true });
   await expect(combined).toHaveAttribute("readonly", "");
   const text = await combined.inputValue();
+  // 部品の見出しは本文の見出し（## Step 1: …）と違う形で、罫線の文字で挟む。部品と部品の間は空行 1 つ。
   const headings = [
-    "## システムプロンプト（常に）",
-    "## 入力テンプレート（上の「プロンプト」の内容）",
-    "## 共通の読み取り指示（上の編集欄の内容）",
-    ...fixed.slice(1).map(([, heading]) => `## ${heading}`),
-    "## 出力形式と上限（常に）",
+    "━━ システムプロンプト（常に） ━━",
+    "━━ 入力テンプレート（上の「プロンプト」の内容） ━━",
+    "━━ 共通の読み取り指示（上の編集欄の内容） ━━",
+    ...fixed.slice(1).map(([, heading]) => `━━ ${heading} ━━`),
+    "━━ 出力形式と上限（常に） ━━",
   ];
-  expect(text.split("\n").filter((line) => headings.includes(line))).toEqual(headings);
+  expect(text.split("\n").filter((line) => line.startsWith("━━"))).toEqual(headings);
+  expect(text).toContain("━━ システムプロンプト（常に） ━━\n## Step 1: 合成のsystemの指示\n\n━━ 入力テンプレート");
+  expect(text).not.toMatch(/\n\n\n/);
   for (const [id] of [...fixed, ["contract"]]) expect(text).toContain(`## Step 1: 合成の${id}の指示`);
   // 編集欄の部品の本文は、まとめた欄に重ねない。
   expect(text).not.toContain("合成のtemplateの指示");

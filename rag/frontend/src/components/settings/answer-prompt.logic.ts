@@ -58,15 +58,22 @@ export interface AnswerPromptPartLike {
 
 /**
  * 部品が 2 つ以上の段の読み取り専用の部品を、送る順に 1 つの文にまとめる（#6273）。
- * 各部品の前に「## 部品の名前（使う条件）」の 1 行を置く。編集欄の部品は本文を別の欄に出すので、
- * 送る順の位置が分かるよう見出しだけを置く。部品が 1 つの段と、読み取り専用の部品が無い段はまとめない（null）。
+ * 各部品の前に「━━ 部品の名前（使う条件） ━━」の 1 行を置く。本文の見出し（`## Step 1: …`）と
+ * 区別できるよう、Markdown に出てこない罫線の文字で挟む。部品と部品の間は空行 1 つ。編集欄の部品は
+ * 本文を別の欄に出すので、送る順の位置が分かるよう見出しの行だけを置く。部品が 1 つの段と、読み取り専用の部品が無い段はまとめない（null）。
  */
+/** まとめた欄の部品の見出しを挟む罫線の文字。 */
+export const PART_RULE = "━━";
+
 export function combinedReadonlyPrompt(
   parts: readonly AnswerPromptPartLike[],
   heading: (partId: string) => string
 ): string | null {
   if (parts.length < 2 || parts.every((part) => part.prompt_key)) return null;
   return parts
-    .map((part) => (part.prompt_key ? `## ${heading(part.id)}` : `## ${heading(part.id)}\n\n${part.content.trim()}`))
+    .map((part) => {
+      const line = `${PART_RULE} ${heading(part.id)} ${PART_RULE}`;
+      return part.prompt_key ? line : `${line}\n${part.content.trim()}`;
+    })
     .join("\n\n");
 }
