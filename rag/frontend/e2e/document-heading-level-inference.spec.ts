@@ -146,7 +146,7 @@ async function openNavigation(page: Page) {
   return panel;
 }
 
-test.describe("見出しの階層の推定の結果", () => {
+test.describe("見出しの階層の推定の結果", { tag: "@responsive" }, () => {
   test("AI で推定した文書は、章節ナビゲーションの上に見出しの数を添えて出す", async ({ page }) => {
     await mockDocument(page, { status: "applied", reason: "planned", headings: 12, unresolved_headings: 9 });
     const panel = await openNavigation(page);
