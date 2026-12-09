@@ -407,7 +407,6 @@ test("文書処理設定を保存し、手動再処理を案内する", async ({
     "構造化レコード JSONL",
     "XML ツリー JSON",
     /^Dots\.OCR準備中（ロードマップ）準備中（ロードマップ）のため、まだ選べません。$/,
-    /^OCI Document Understanding準備中（ロードマップ）準備中（ロードマップ）のため、まだ選べません。$/,
   ]);
   await expect(page.getByRole("option", { name: /^Dots\.OCR/ })).toBeDisabled();
   await page.getByRole("option", { name: "Unstructured" }).click();
@@ -878,8 +877,8 @@ for (const viewport of [
       await panel.getByRole("group", { name: "文書解析" }).getByText("上書き").click();
       const combobox = panel.getByRole("combobox", { name: "文書解析" });
       await combobox.click();
-      // OCI Document Understanding（#3374）は準備中の印と理由つきで選べない。
-      const roadmap = page.getByRole("option", { name: /OCI Document Understanding/ });
+      // Dots.OCR（#3374）は準備中の印と理由つきで選べない。
+      const roadmap = page.getByRole("option", { name: /^Dots\.OCR/ });
       await expect(roadmap).toHaveAttribute("aria-disabled", "true");
       await expect(roadmap).toContainText("準備中（ロードマップ）のため、まだ選べません。");
       await expect(page.getByRole("option", { name: "Docling", exact: true })).not.toHaveAttribute(
@@ -1549,7 +1548,7 @@ test("画像の用途はレシピで上書きし全体の既定へ戻せる", {t
   for (const scheme of ["light", "dark"] as const) {
     await page.evaluate((theme) => document.documentElement.classList.toggle("dark", theme === "dark"), scheme);
     await row.scrollIntoViewIfNeeded();
-    await expect(row).toContainText("変更は再解析で反映されます");
+    await expect(row).toContainText("次の再解析から反映されます");
     await expectNoPageOverflow(page);
     await row.screenshot({path: testInfo.outputPath(`recipe-image-purpose-${testInfo.project.name}-${scheme}.png`)});
   }

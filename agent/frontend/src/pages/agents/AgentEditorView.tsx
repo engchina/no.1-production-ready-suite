@@ -543,7 +543,7 @@ export function AgentEditorView({
       <PageBody wide className="space-y-6">
         {agent && canTry ? (
           <TabPanel idPrefix="agent-editor" id="try" value={activeTab} className="space-y-4">
-            <Section title={t("agent.try.title")} description={t("agent.try.description")}>
+            <Section title={t("agent.try.title")}>
               {tryBlockedReason ? (
                 <div data-testid="agent-try-blocked">
                   <Banner
@@ -598,16 +598,10 @@ export function AgentEditorView({
                         type="checkbox"
                         checked={saveDraftCases}
                         onChange={(event) => setSaveDraftCases(event.target.checked)}
-                        aria-describedby="agent-draft-evaluation-set-helper"
                         className="mt-0.5 h-4 w-4 shrink-0 accent-accent-emphasis"
                       />
-                      <span className="min-w-0">
-                        <span className="block font-medium">
-                          {t("agent.draftAssistant.saveCases", { count: draftCases.length })}
-                        </span>
-                        <span id="agent-draft-evaluation-set-helper" className="mt-0.5 block text-xs text-fg-muted">
-                          {t("agent.draftAssistant.saveCasesHelper")}
-                        </span>
+                      <span className="min-w-0 font-medium">
+                        {t("agent.draftAssistant.saveCases", { count: draftCases.length })}
                       </span>
                     </label>
                   ) : null}

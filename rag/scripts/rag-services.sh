@@ -18,11 +18,8 @@
 #           parser-xml-tree-json（XML ツリー JSON の .json。文書解析の使用エンジンに XML ツリー JSON を選んだときに
 #           使う。install は登録だけして起動しない）
 #   --unstructured  parser-unstructured（Docling が扱えないテキスト・Office・メール などを取り込む場合）
-#   --all   すべて（準備中〔ロードマップ〕のサービスは入れない）
+#   --all   すべて
 #   <service_id>  個別に指定（例: parser-docling）
-#
-# 準備中（ロードマップ）のサービス（rag-systemd.sh の RAG_ROADMAP_SERVICES。OCI Document Understanding の
-# parser-oci-document-understanding。#3374）は選べない（実装は repo に残すが、登録・起動しない）。
 #
 # torch を使うサービス（parser-docling・parser-unstructured）の lock は、PyTorch の CPU 版の index の torch を
 # 持ち、CUDA の wheel（triton・nvidia-* / cuda-*）を入れない（各 pyproject.toml の [[tool.uv.index]]。#1650）。
@@ -39,7 +36,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RAG_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-SUITE_DIR="$(cd "${RAG_DIR}/.." && pwd)"
 # shellcheck source-path=SCRIPTDIR source=rag-systemd.sh
 source "${SCRIPT_DIR}/rag-systemd.sh"
 
@@ -49,10 +45,8 @@ RUN_HOME="$(getent passwd "${RUN_USER}" | cut -d: -f6)"
 RUN_HOME="${RUN_HOME:-${HOME}}"
 SYSTEMD_UNIT_DIR="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}"
 SUDOERS_DIR="${SUDOERS_DIR:-/etc/sudoers.d}"
-# backend の既定値（RAG_SERVICE_RUNTIME_ENV_FILE / PLATFORM_ENV_FILE / backend/.env）と同じ場所。
+# backend の既定値（RAG_SERVICE_RUNTIME_ENV_FILE）と同じ場所。
 RUNTIME_ENV_FILE="${RAG_DIR}/backend/service-runtime.env"
-PLATFORM_ENV_FILE="${SUITE_DIR}/platform/.env"
-BACKEND_ENV_FILE="${RAG_DIR}/backend/.env"
 MODELS_VARIANT="${RAG_SERVICES_MODELS:-}"
 
 CPU_SERVICES=(
@@ -82,10 +76,6 @@ add_selected() {
       log "未知のサービスです: ${service}"
       return 1
     fi
-    if rag_service_roadmap "${service}"; then
-      log "${service} は準備中（ロードマップ）のため、まだ登録・起動できません。"
-      return 1
-    fi
     if [[ " ${SELECTED[*]} " != *" ${service} "* ]]; then
       SELECTED+=("${service}")
     fi
@@ -104,10 +94,6 @@ parse_targets() {
       --cpu) add_selected "${CPU_SERVICES[@]}" ;;
       --unstructured) add_selected "${UNSTRUCTURED_SERVICES[@]}" ;;
       --all) add_selected "${CPU_SERVICES[@]}" "${UNSTRUCTURED_SERVICES[@]}" ;;
-      --oci)
-        log "OCI の parser（parser-oci-document-understanding）は準備中（ロードマップ）のため、まだ登録・起動できません。"
-        return 1
-        ;;
       *) add_selected "${arg}" ;;
     esac
   done
@@ -170,7 +156,7 @@ render_units() {
   mkdir -p "${out_dir}"
   for service in "${SELECTED[@]}"; do
     rag_write_microservice_unit "${out_dir}/$(rag_unit_name "${service}")" "${service}" "${RAG_DIR}" \
-      "${RUN_USER}" "${RUN_GROUP}" "${RUN_HOME}" "${RUNTIME_ENV_FILE}" "${PLATFORM_ENV_FILE}" "${BACKEND_ENV_FILE}"
+      "${RUN_USER}" "${RUN_GROUP}" "${RUN_HOME}" "${RUNTIME_ENV_FILE}"
     units+=("$(rag_unit_name "${service}")")
   done
   rag_write_sudoers "${out_dir}/${RAG_SUDOERS_FILE_NAME}" "${RUN_USER}" "${units[@]}"

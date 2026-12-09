@@ -162,10 +162,19 @@ def test_saved_graph_profile_is_dropped_before_validation(value: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "removed", ["marker", "unlimited_ocr", "glm_ocr", "oci_genai_vision", "enterprise_ai_vlm"]
+    "removed",
+    [
+        "marker",
+        "unlimited_ocr",
+        "glm_ocr",
+        "oci_genai_vision",
+        "enterprise_ai_vlm",
+        "oci_document_understanding",
+    ],
 )
 def test_removed_parser_engine_in_saved_config_inherits_global_default(removed: str) -> None:
-    """削除したエンジン(#270)が保存済み KB 構築設定に残っていても壊れず、global 既定を継承する。
+    """削除したエンジン(#270・#2042・#6263)が保存済み KB 構築設定・取込ジョブの上書きに残っていても
+    壊れず、global 既定を継承する。
 
     backend の選択と旧 feature flag は捨て、他の上書き(分割など)は保つ。再保存で旧値は消える。
     """
@@ -193,9 +202,10 @@ def test_removed_parser_engine_in_saved_config_inherits_global_default(removed: 
 
 @pytest.mark.parametrize("backend", ["oci_document_understanding", "dots_ocr"])
 def test_saved_roadmap_parser_engine_inherits_global_default(backend: str) -> None:
-    """保存済みのレシピに準備中(ロードマップ)のエンジンが残っても global 既定を継承する(#3374)。
+    """保存済みのレシピに準備中(ロードマップ)のエンジン(#3374)・削除した OCI Document
+    Understanding(#6263)が残っても global 既定を継承する。
 
-    画面・取込を壊さず、取込の経路は準備中のエンジンを選ばない。他の上書きは保つ。
+    画面・取込を壊さず、取込の経路はそのエンジンを選ばない。他の上書きは保つ。
     """
     saved = DocumentProcessingConfig.model_validate(
         {"parser_adapter_backend": backend, "chunking_strategy": "page_level"}
@@ -207,11 +217,17 @@ def test_saved_roadmap_parser_engine_inherits_global_default(backend: str) -> No
     assert "rag_parser_adapter_backend" not in config.settings_overrides()
 
 
-@pytest.mark.parametrize("backend", ["oci_document_understanding", "dots_ocr"])
-def test_recipe_input_rejects_roadmap_parser_engine_with_reason(backend: str) -> None:
+def test_recipe_input_rejects_roadmap_parser_engine_with_reason() -> None:
     """処理レシピの保存の入力で準備中のエンジンを選ぶと、理由の分かる検証のエラーにする(#3374)。"""
     with pytest.raises(ValidationError, match="準備中（ロードマップ）"):
-        DocumentProcessingConfigInput.model_validate({"parser_adapter_backend": backend})
+        DocumentProcessingConfigInput.model_validate({"parser_adapter_backend": "dots_ocr"})
+    # 削除したエンジン(#6263。D-6263)は、ほかの削除済みエンジンと同じく継承(None)へ寄せる。
+    assert (
+        DocumentProcessingConfigInput.model_validate(
+            {"parser_adapter_backend": "oci_document_understanding"}
+        ).parser_adapter_backend
+        is None
+    )
     # 使える解析エンジンと継承(None)はそのまま受ける。
     assert (
         DocumentProcessingConfigInput.model_validate(
@@ -222,12 +238,11 @@ def test_recipe_input_rejects_roadmap_parser_engine_with_reason(backend: str) ->
     assert DocumentProcessingConfigInput.model_validate({}).parser_adapter_backend is None
 
 
-@pytest.mark.parametrize("backend", ["oci_document_understanding", "dots_ocr"])
-def test_recipe_put_rejects_roadmap_parser_engine_before_saving(backend: str) -> None:
+def test_recipe_put_rejects_roadmap_parser_engine_before_saving() -> None:
     """``PUT /api/documents/{id}/recipes/{recipe_id}`` は保存する前に 422 にする(#3374)。"""
     resp = AsgiTestClient(app).put(
         "/api/documents/doc-a/recipes/recipe-a",
-        json={"parser_adapter_backend": backend},
+        json={"parser_adapter_backend": "dots_ocr"},
     )
 
     assert resp.status_code == 422

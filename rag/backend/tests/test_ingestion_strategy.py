@@ -611,7 +611,6 @@ async def test_recipe_extraction_artifacts_are_isolated_and_pointer_switches_aft
         genai=cast(Any, object()),
         oracle=cast(Any, oracle),
         object_storage=cast(Any, FakeObjectStorage()),
-        document_understanding=cast(Any, object()),
         settings=settings,
         recipe_id="recipe-1",
         recipe_revision=2,
@@ -621,7 +620,6 @@ async def test_recipe_extraction_artifacts_are_isolated_and_pointer_switches_aft
         genai=cast(Any, object()),
         oracle=cast(Any, oracle),
         object_storage=cast(Any, FakeObjectStorage()),
-        document_understanding=cast(Any, object()),
         settings=settings,
         recipe_id="recipe-2",
         recipe_revision=2,
@@ -650,7 +648,6 @@ async def test_recipe_extraction_persistence_failure_is_fatal() -> None:
         genai=cast(Any, object()),
         oracle=cast(Any, FailingRecipeOracle()),
         object_storage=cast(Any, FakeObjectStorage()),
-        document_understanding=cast(Any, object()),
         settings=Settings(rag_parser_adapter_backend="local"),
         recipe_id="recipe-1",
         recipe_revision=1,
@@ -674,7 +671,6 @@ async def test_recipe_review_load_does_not_fall_back_to_document_extraction() ->
         genai=cast(Any, object()),
         oracle=cast(Any, oracle),
         object_storage=cast(Any, FakeObjectStorage()),
-        document_understanding=cast(Any, object()),
         settings=Settings(rag_parser_adapter_backend="local"),
         recipe_id="recipe-empty",
         recipe_revision=1,
@@ -1430,7 +1426,6 @@ def _preflight_pipeline(backend: str, monkeypatch: pytest.MonkeyPatch) -> Ingest
         genai=cast(Any, object()),
         oracle=cast(Any, FakeOracle()),
         object_storage=cast(Any, FakeObjectStorage()),
-        document_understanding=cast(Any, object()),
         settings=Settings().model_copy(update={"rag_parser_adapter_backend": backend}),
     )
 
@@ -1457,14 +1452,13 @@ def test_partition_source_preflight_blocks_unsupported_format(
 
 
 @pytest.mark.parametrize("content_kind", ["pdf", "office"], ids=["pdf", "office"])
-@pytest.mark.parametrize("backend", ["dots_ocr", "oci_document_understanding"])
 def test_partition_source_blocks_roadmap_engine_before_any_call(
-    monkeypatch: pytest.MonkeyPatch, content_kind: str, backend: str
+    monkeypatch: pytest.MonkeyPatch, content_kind: str
 ) -> None:
-    """準備中(ロードマップ)のエンジンは、対応形式でも呼ばずに止める(#3374)。"""
+    """準備中(ロードマップ)のエンジン(Dots.OCR)は、対応形式でも呼ばずに止める(#3374)。"""
     from app.clients.parser_service import ParserServiceUnavailableError
 
-    pipeline = _preflight_pipeline(backend, monkeypatch)
+    pipeline = _preflight_pipeline("dots_ocr", monkeypatch)
     profile = (
         _pdf_source_profile(file_size_bytes=10)
         if content_kind == "pdf"
@@ -1551,7 +1545,6 @@ def test_partition_source_maps_legacy_or_empty_backend_to_default_docling(
         genai=cast(Any, object()),
         oracle=cast(Any, FakeOracle()),
         object_storage=cast(Any, FakeObjectStorage()),
-        document_understanding=cast(Any, object()),
         # validator を通さず旧値・空値を直接入れる(保存済み snapshot 相当)。
         settings=Settings().model_copy(update={"rag_parser_adapter_backend": configured}),
     )

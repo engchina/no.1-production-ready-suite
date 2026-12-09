@@ -32,7 +32,6 @@ const PARSER_BACKEND_LABELS: Record<string, string> = {
   structured_records_jsonl: "構造化レコード JSONL",
   xml_tree_json: "XML ツリー JSON",
   dots_ocr: "Dots.OCR",
-  oci_document_understanding: "OCI Document Understanding",
   enterprise_ai: "OCI Enterprise AI",
   local: t("sourceProfile.backend.local"),
   local_partition: t("sourceProfile.backend.local"),

@@ -226,9 +226,7 @@ export type ParserAdapterBackend =
   | "unstructured"
   | "structured_records_jsonl"
   | "xml_tree_json"
-  | "dots_ocr"
-  | "oci_document_understanding";
-export type ParserServiceBackendName = "oci_document_understanding";
+  | "dots_ocr";
 export type ParserAdapterBackendName =
   | "docling"
   | "unstructured"
@@ -2355,7 +2353,7 @@ export interface HuggingFaceSettingsUpdate {
 export interface ParserAdapterStatusData {
   backend: ParserAdapterBackendName;
   /** roadmap = 準備中（ロードマップ）で、まだ選べない。省略は available。 */
-  availability?: ServiceAvailability;
+  availability?: ParserAvailability;
   package_name: string;
   import_name: string;
   distribution_name: string | null;
@@ -2412,15 +2410,6 @@ export interface ParserAdapterBackendSourceMatrixData {
   route_evidence: ParserAdapterSourceRouteData[];
 }
 
-export interface ParserServiceBackendData {
-  backend: ParserServiceBackendName;
-  /** roadmap = 準備中（ロードマップ）で、まだ選べない（#3374）。省略は available。 */
-  availability?: ServiceAvailability;
-  selected: boolean;
-  configured: boolean;
-  warning_code: string | null;
-}
-
 export interface ParserBackendCapabilityData {
   backend: string;
   modalities: string[];
@@ -2455,7 +2444,6 @@ export interface ParserAdapterSettingsData {
   adapter_backend: ParserAdapterBackend;
   effective_order: ParserAdapterBackendName[];
   adapters: ParserAdapterStatusData[];
-  service_backends: ParserServiceBackendData[];
   scorecard: ParserAdapterScorecardData;
   source_routes: ParserAdapterSourceRouteData[];
   backend_source_kind_matrix: ParserAdapterBackendSourceMatrixData;
@@ -2609,7 +2597,7 @@ export interface FileTypeDefaultsUpdate {
 // --- サービス管理（各工程のサービスの稼働可視化・起動/停止）---
 // カテゴリと工程の設定画面の対応は components/settings/service-stages.ts（並びはサイドナビ。#638）。
 export type ServiceCategory = "preprocess" | "parser";
-export type ServiceProfile = "cpu" | "gpu" | "oci";
+export type ServiceProfile = "cpu" | "gpu";
 // systemd の unit の状態 + /health（#286）。starting は unit が動いているが /health にまだ届かない、
 // failed は unit が失敗して止まった、not_installed は unit が登録されていない。
 export type ServiceRuntimeStatus =
@@ -2619,12 +2607,10 @@ export type ServiceRuntimeStatus =
   | "failed"
   | "stopped"
   | "not_installed"
-  | "unconfigured"
-  // 準備中（ロードマップ）のサービス。配備しないので問い合わせない（#3374。エラーではない）。
-  | "roadmap";
+  | "unconfigured";
 export type ServiceExecutionPolicy = "selected_adapter" | "default_adapter";
-// available = 使える、roadmap = 準備中（ロードマップ）。roadmap は配備・起動しない（#3374）。
-export type ServiceAvailability = "available" | "roadmap";
+// 解析エンジンの available = 使える、roadmap = 準備中（ロードマップ。Dots.OCR）で、まだ選べない。
+export type ParserAvailability = "available" | "roadmap";
 // 起動 = systemctl enable --now、停止 = systemctl disable --now、再起動 = systemctl restart。
 export type ServiceAction = "start" | "stop" | "restart";
 
@@ -2643,8 +2629,6 @@ export interface ServiceCatalogItemData {
   configured: boolean;
   /** 起動/停止・ログに使う systemd の unit 名。 */
   systemd_unit: string;
-  /** roadmap = 準備中（ロードマップ）で、灰色にして操作を出さない（#3374）。省略は available。 */
-  availability?: ServiceAvailability;
   model_cache: ServiceModelCacheData | null;
 }
 

@@ -3,8 +3,8 @@
 import {
   notifyRefreshSuccess,
   ApiErrorBanner,
-  Disclosure,
   PageBody,
+  PageHeader,
   Button,
   CopyButton,
   Card,
@@ -14,7 +14,6 @@ import {
   CardTitle,
   FormStatus,
   ProcessingIndicator,
-  RoadmapBadge,
   RowActionMenu,
   Skeleton,
   StatusBadge,
@@ -31,7 +30,6 @@ import { Fragment, useState } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  CalendarClock,
   CheckCircle2,
   CircleDashed,
   CircleSlash,
@@ -43,7 +41,6 @@ import {
   RefreshCw,
   RotateCw,
   Server,
-  SlidersHorizontal,
   Square,
   TerminalSquare,
   type LucideIcon,
@@ -81,11 +78,10 @@ type DisplayServiceData = ServiceCatalogItemData & {
 const PROFILE_META: Record<ServiceProfile, { className: string; labelKey: I18nKey }> = {
   cpu: { className: "bg-surface-hover text-fg-muted", labelKey: "settings.services.profile.cpu" },
   gpu: { className: "bg-accent-muted text-accent-fg-strong", labelKey: "settings.services.profile.gpu" },
-  oci: { className: "bg-info-subtle text-info-fg", labelKey: "settings.services.profile.oci" },
 };
-// 並びは CPU → GPU → OCI（#3359。文書解析のエンジンは Dots.OCR → OCI Document Understanding。
-// 正本は lib/parser-backend-order.ts の PARSER_BACKEND_ORDER）。サービス管理の工程の中の節の順。
-export const SERVICE_PROFILE_ORDER: ServiceProfile[] = ["cpu", "gpu", "oci"];
+// 並びは CPU → GPU（#3359。正本は lib/parser-backend-order.ts の PARSER_BACKEND_ORDER）。
+// サービス管理の工程の中の節の順。
+export const SERVICE_PROFILE_ORDER: ServiceProfile[] = ["cpu", "gpu"];
 const PROFILE_GROUP_META: Record<
   ServiceProfile,
   { suffixKey: I18nKey; noteKey: I18nKey | null }
@@ -93,7 +89,6 @@ const PROFILE_GROUP_META: Record<
   cpu: { suffixKey: "settings.services.cpuSuffix", noteKey: "settings.services.cpuNote" },
   // GPU のサービスは今は無い（ASR は削除した。#2042）。行が無ければ節ごと出さない。
   gpu: { suffixKey: "settings.services.gpuSuffix", noteKey: null },
-  oci: { suffixKey: "settings.services.ociSuffix", noteKey: "settings.services.ociNote" },
 };
 
 export function serviceExecutionPolicyLabelKey(policy: ServiceExecutionPolicy): I18nKey {
@@ -123,11 +118,6 @@ export function servicePrimaryAction(status: DisplayRuntimeStatus): "start" | "s
   return status === "running" || status === "degraded" || status === "starting" ? "stop" : "start";
 }
 
-/** 準備中（ロードマップ）で、まだ使えないサービスか（#3374）。灰色にし、状態を問い合わせず、操作を出さない。 */
-export function isRoadmapService(service: Pick<ServiceCatalogItemData, "availability">): boolean {
-  return service.availability === "roadmap";
-}
-
 /** 再起動を出す状態（unit が動いているときだけ。停止中は「起動」を使う）。 */
 export function serviceCanRestart(status: DisplayRuntimeStatus): boolean {
   return status === "running" || status === "degraded" || status === "starting";
@@ -155,13 +145,37 @@ const SERVICE_PROCESSING_LABEL_KEYS = {
 } as const satisfies Record<ServiceControlAction, I18nKey>;
 
 /** ファイル準備・文書解析などの工程のサービスの稼働可視化・起動/停止を行う設定画面。 */
+/**
+ * ページの見出し。「最新情報を取得」はページ全体（全サービスの状態）を取り直すので、カードではなく
+ * PageHeader の操作に置く（他の一覧・履歴の画面と同じ位置。説明の長さで位置が動かない。#6261）。
+ */
+function ServicesPageHeader({ refresh }: { refresh?: { loading: boolean; onClick: () => void } }) {
+  return (
+    <PageHeader
+      wide
+      title={t("nav.settingsServices")}
+      subtitle={t("settings.services.subtitle")}
+      actions={
+        refresh
+          ? [
+              {
+                id: "refresh",
+                kind: "utility",
+                label: t("settings.services.refresh"),
+                icon: RefreshCw,
+                loading: refresh.loading,
+                onClick: refresh.onClick,
+              },
+            ]
+          : []
+      }
+    />
+  );
+}
+
 export function ServicesManagementClient() {
   const query = useServiceCatalog();
-  // 準備中（ロードマップ）のサービスは配備しないので、状態を問い合わせない（#3374）。
-  const serviceIds =
-    query.data?.services
-      .filter((service) => !isRoadmapService(service))
-      .map((service) => service.service_id) ?? [];
+  const serviceIds = query.data?.services.map((service) => service.service_id) ?? [];
   const statusQueries = useServiceStatusQueries(serviceIds);
   const control = useControlService();
   const confirm = useConfirm();
@@ -179,29 +193,35 @@ export function ServicesManagementClient() {
 
   if (query.isPending) {
     return (
-      <PageBody wide>
-        <TimedLoadingState
-          label={t("settings.loading")}
-          operationKey="settings-services-load"
-          placement="page"
-          testId="settings-services-loading"
-        >
-          <Skeleton className="h-40 w-full rounded-lg" />
-          <Skeleton className="h-40 w-full rounded-lg" />
-        </TimedLoadingState>
-      </PageBody>
+      <div>
+        <ServicesPageHeader />
+        <PageBody wide>
+          <TimedLoadingState
+            label={t("settings.loading")}
+            operationKey="settings-services-load"
+            placement="page"
+            testId="settings-services-loading"
+          >
+            <Skeleton className="h-40 w-full rounded-lg" />
+            <Skeleton className="h-40 w-full rounded-lg" />
+          </TimedLoadingState>
+        </PageBody>
+      </div>
     );
   }
 
   if (query.isError) {
     return (
-      <PageBody wide>
-        <ApiErrorState
-          error={query.error}
-          fallback={t("settings.services.loadError")}
-          onRetry={() => void query.refetch()}
-        />
-      </PageBody>
+      <div>
+        <ServicesPageHeader />
+        <PageBody wide>
+          <ApiErrorState
+            error={query.error}
+            fallback={t("settings.services.loadError")}
+            onRetry={() => void query.refetch()}
+          />
+        </PageBody>
+      </div>
     );
   }
 
@@ -209,9 +229,6 @@ export function ServicesManagementClient() {
   if (!data) return null;
 
   const displayServices = data.services.map<DisplayServiceData>((service) => {
-    if (isRoadmapService(service)) {
-      return { ...service, status: "roadmap", statusReady: true };
-    }
     const statusQuery = statusQueries[serviceIds.indexOf(service.service_id)];
     const statusData = statusQuery?.data;
     if (statusData) {
@@ -230,8 +247,8 @@ export function ServicesManagementClient() {
   const controlEnabled = data.control_enabled;
   const deploymentMode = data.deployment_mode;
   // 工程の並び・名前・説明はサイドナビ（nav-config.ts の「取込・検索・回答設定」）と対応する設定画面の説明を正本にする
-  // （#638）。各工程は CPU/GPU/OCI のうち存在するプロファイルごとにグループを分けて表示する。
-  // プロファイル表示順と suffix/note。GPU/OCI は単独でも opt-in/要件を note で明示する。
+  // （#638）。各工程は CPU/GPU のうち存在するプロファイルごとにグループを分けて表示する。
+  // プロファイル表示順と suffix/note。GPU は単独でも suffix で明示する。
   const PROFILE_ORDER = SERVICE_PROFILE_ORDER.map((profile) => ({
     profile,
     ...PROFILE_GROUP_META[profile],
@@ -305,7 +322,9 @@ export function ServicesManagementClient() {
   }
 
   return (
-    <PageBody wide>
+    <div>
+      <ServicesPageHeader refresh={{ loading: manualRefreshing, onClick: refreshServices }} />
+      <PageBody wide>
       <Card>
         <CardHeader>
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
@@ -323,32 +342,13 @@ export function ServicesManagementClient() {
             <div className="flex flex-wrap items-center gap-3">
               <ModeBadge mode={deploymentMode} />
               <ControlBadge enabled={controlEnabled} />
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={manualRefreshing}
-                onClick={refreshServices}
-                aria-label={t("settings.services.refresh")} icon={RefreshCw}>
-                {t("settings.services.refresh")}
-              </Button>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
-          {controlEnabled ? (
-            <FormStatus
-              tone="info"
-              message={t(
-                deploymentMode === "local"
-                  ? "settings.services.mode.local.hint"
-                  : "settings.services.mode.deployed.hint"
-              )}
-            />
-          ) : (
+          {controlEnabled ? null : (
             <FormStatus tone="info" message={t("settings.services.controlDisabled.hint")} />
           )}
-          <ServiceCommandsDisclosure mode={deploymentMode} />
           {lastUpdatedText ? (
             <p className="text-xs tabular-nums text-fg-muted">
               {t("settings.services.lastUpdated", { time: lastUpdatedText })}
@@ -359,7 +359,7 @@ export function ServicesManagementClient() {
 
       {stageGroups.map((stage) => {
         // 単一プロファイルかつ CPU のときだけ suffix 無しのステージ名にする。
-        // 複数プロファイル、または GPU/OCI は suffix(+note)を付けて区別・要件を明示する。
+        // 複数プロファイル、または GPU は suffix(+note)を付けて区別・要件を明示する。
         const multi = stage.groups.length > 1;
         return (
           <Fragment key={stage.category}>
@@ -371,7 +371,7 @@ export function ServicesManagementClient() {
                     ? t(g.suffixKey, { stage: stage.label })
                     : stage.label
                 }
-                // 工程の説明（設定画面の説明と同じ文）は、工程の最初のグループにだけ出す（CPU/GPU/OCI で繰り返さない）。
+                // 工程の説明（設定画面の説明と同じ文）は、工程の最初のグループにだけ出す（CPU/GPU で繰り返さない）。
                 description={index === 0 ? stage.description : undefined}
                 note={
                   // CPU note(Docling 既定)は文書解析(parser)の工程のみ。ファイル準備の CPU には出さない。
@@ -392,76 +392,7 @@ export function ServicesManagementClient() {
           </Fragment>
         );
       })}
-    </PageBody>
-  );
-}
-
-/**
- * サーバー上で状態・ログを確かめるコマンドを、RAG 検索の詳細条件と同じ折りたたみで提示する(既定で閉じる)。
- * 開発環境では unit と sudoers を登録するコマンドも出す(rag/scripts/rag-services.sh)。
- */
-function ServiceCommandsDisclosure({ mode }: { mode: DeploymentMode }) {
-  const [open, setOpen] = useState(false);
-  const commands = [
-    {
-      label: t("settings.services.commands.status.label"),
-      command: "systemctl list-units --all 'production-ready-rag-*'",
-    },
-    {
-      label: t("settings.services.commands.logs.label"),
-      command: "sudo journalctl -u production-ready-rag-parser-docling.service -f",
-    },
-    ...(mode === "local"
-      ? [
-          {
-            label: t("settings.services.commands.install.label"),
-            command: "scripts/rag-services.sh install",
-          },
-        ]
-      : []),
-  ];
-  return (
-    // 共有の Disclosure（card・sunken）。見出しの高さは 40px・タッチ端末 44px（#1135）。
-    // コマンドは開いたときだけ描く（閉じている間はページ内検索・読み上げに出さない）。
-    <Disclosure
-      summary={t("settings.services.commands.title")}
-      icon={SlidersHorizontal}
-      surface="sunken"
-      open={open}
-      onOpenChange={setOpen}
-    >
-      {open ? (
-        <div id="service-commands" className="space-y-2">
-          <p className="text-xs leading-relaxed text-fg-muted">
-            {t("settings.services.commands.description")}
-          </p>
-          {commands.map((entry) => (
-            <CommandRow key={entry.label} label={entry.label} command={entry.command} />
-          ))}
-        </div>
-      ) : null}
-    </Disclosure>
-  );
-}
-
-/** ラベル付きコマンドを等幅表示し、ワンクリックでクリップボードへコピーする行。 */
-function CommandRow({ label, command }: { label: string; command: string }) {
-  return (
-    <div className="space-y-1">
-      <p className="text-xs font-medium text-fg">{label}</p>
-      <div className="flex items-stretch gap-2">
-        <code className="flex-1 overflow-x-auto whitespace-nowrap rounded-sm border border-border bg-surface px-3 py-2 font-mono text-xs text-fg">
-          {command}
-        </code>
-        <CopyButton
-          size="sm"
-          className="shrink-0 whitespace-nowrap"
-          text={command}
-          label={t("settings.services.commands.copy")}
-          copiedMessage={t("settings.services.commands.copied")}
-          failedMessage={t("settings.services.commands.copyFailed")}
-        />
-      </div>
+      </PageBody>
     </div>
   );
 }
@@ -539,7 +470,6 @@ function ServiceRow({
   onAct: (service: DisplayServiceData, action: ServiceControlAction) => void;
   onToggleLogs: (service: DisplayServiceData) => void;
 }) {
-  if (isRoadmapService(service)) return <RoadmapServiceRow service={service} />;
   const stopped = service.status === "stopped";
   const statusLoading = service.status === "loading";
   const statusError = service.status === "error";
@@ -660,35 +590,6 @@ function ServiceRow({
       {logsOpen ? (
         <ServiceLogPanel id={logsPanelId} service={service} logsQuery={logsQuery} />
       ) : null}
-    </li>
-  );
-}
-
-/**
- * 準備中（ロードマップ）のサービスの行（#3374）。名前を灰色にし、共有の `RoadmapBadge` と理由を出して、
- * 起動・停止・ログの操作を出さない（隠さずに、まだ使えないことを伝える）。
- */
-function RoadmapServiceRow({ service }: { service: DisplayServiceData }) {
-  const hintId = `service-roadmap-hint-${service.service_id}`;
-  return (
-    <li
-      className="py-3"
-      data-testid={`service-row-${service.service_id}`}
-      data-availability="roadmap"
-      aria-describedby={hintId}
-    >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-fg-disabled">{serviceLabel(service)}</p>
-          <p className="font-mono text-xs text-fg-muted">{service.service_id}</p>
-          <p id={hintId} className="mt-1 text-xs leading-relaxed text-fg-muted">
-            {t("settings.services.roadmapHint")}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <RoadmapBadge label={t("settings.services.status.roadmap")} />
-        </div>
-      </div>
     </li>
   );
 }
@@ -882,7 +783,6 @@ export const SERVICE_STATUS_BADGE: Record<
   stopped: { variant: "neutral", icon: CircleSlash },
   not_installed: { variant: "neutral", icon: CircleDashed },
   unconfigured: { variant: "neutral", icon: MinusCircle },
-  roadmap: { variant: "neutral", icon: CalendarClock },
   loading: { variant: "neutral", icon: Hourglass },
   error: { variant: "danger", icon: AlertTriangle },
 };

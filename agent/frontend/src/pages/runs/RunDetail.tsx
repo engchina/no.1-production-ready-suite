@@ -650,7 +650,7 @@ function ArtifactsSection({ runId, artifacts }: { runId: string; artifacts: Arti
   const collapsed = useCollapsedList(artifacts);
   const listId = useId();
   return (
-    <RunDetailSection title={t("run.artifacts")} description={t("run.artifactsDescription")} testId="run-artifacts-section">
+    <RunDetailSection title={t("run.artifacts")} testId="run-artifacts-section">
       <div id={listId} className="contents">
       {collapsed.visible.map(({ item: artifact }) =>
         artifact.kind === FILE_ARTIFACT_KIND ? (

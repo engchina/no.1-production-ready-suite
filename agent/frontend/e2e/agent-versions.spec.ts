@@ -37,7 +37,7 @@ for (const viewport of [
 
     await expect(page.getByRole("heading", { name: "経理の Agent", level: 1 })).toBeVisible();
     await expect(page.getByText("未公開", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("この業務 Agent はまだ公開していません。", { exact: false })).toBeVisible();
+    await expect(page.getByText("公開するまで利用者のチャット・実行には使えません。", { exact: false })).toBeVisible();
     await expect(page.getByText("まだ公開していません。", { exact: true })).toBeVisible();
     // 版が 0 件の案内は、灰色の地に直接置かず白い箱（共有の Card。1 重）に入れる（#6248）。
     await expect(
@@ -140,7 +140,7 @@ for (const viewport of [
 
     await page.goto("/agents?id=agent-1855");
     const banner = page.getByTestId("agent-skills-updated");
-    await expect(banner).toContainText("公開中の版（v1）に固定したスキルが、公開の後に変わりました: RAG チャット");
+    await expect(banner).toContainText("公開中の版（v1）に固定したスキルが変わりました: RAG チャット");
     await expect(page.getByTestId("agent-skills-not-pinned")).toHaveCount(0);
     const versions = page.getByRole("table", { name: "版の履歴" });
     await expect(versions.getByRole("columnheader", { name: "固定したスキル" })).toBeAttached();
@@ -272,7 +272,7 @@ test("スキルを固定していない公開中の版は、公開で固定す�
   Object.assign(agent, { skills_pinned: false, skill_updates: [], unpublished_changes: false });
   (agent.versions as Record<string, unknown>[])[0].skills = null;
   await page.goto("/agents?id=agent-1855");
-  await expect(page.getByTestId("agent-skills-not-pinned")).toContainText("スキルの中身を固定していません");
+  await expect(page.getByTestId("agent-skills-not-pinned")).toContainText("スキルを固定していないため");
   await expect(page.getByRole("table", { name: "版の履歴" })).toContainText("固定なし（今のスキル）");
 });
 

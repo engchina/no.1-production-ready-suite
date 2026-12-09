@@ -300,7 +300,7 @@ function Capability({
 function SettingsOciRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsOci")} subtitle={t("settings.oci.subtitle")} />
+      <PageHeader wide title={t("nav.settingsOci")} />
       <OciSettingsClient />
     </div>
   );
@@ -345,11 +345,7 @@ function SettingsChatAttachmentsRoute() {
 function SettingsUploadStorageRoute() {
   return (
     <div>
-      <PageHeader
-        wide
-        title={t("nav.settingsUploadStorage")}
-        subtitle={t("settings.uploadStorage.subtitle")}
-      />
+      <PageHeader wide title={t("nav.settingsUploadStorage")} />
       <UploadStorageSettingsClient />
     </div>
   );
@@ -359,7 +355,7 @@ function SettingsUploadStorageRoute() {
 function SettingsSystemTablesRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsSystemTables")} subtitle={t("settings.systemTables.subtitle")} />
+      <PageHeader wide title={t("nav.settingsSystemTables")} />
       <PageBody wide>
         {/* 保存先の案内はカードの案内の枠に並べる（同じ区画の案内の枠は 1 つ。#5183）。 */}
         <SystemTablesCard />
@@ -371,7 +367,7 @@ function SettingsSystemTablesRoute() {
 function SettingsDatabaseRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsDatabase")} subtitle={t("settings.database.subtitle")} />
+      <PageHeader wide title={t("nav.settingsDatabase")} />
       <DatabaseSettingsClient />
     </div>
   );

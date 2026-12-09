@@ -741,7 +741,6 @@ function AutomationEditor({
                       <TextareaField
                         id="automation-goal"
                         label={t("automation.goal")}
-                        helper={t("automation.goalHelper")}
                         width="full"
                         required
                         rows={4}

@@ -5,7 +5,7 @@
 # - 3 製品はこの suite でセットで配備する（単独では配備しない）。各製品の配備（uv の venv・systemd の unit・
 #   DB の初期化・frontend の build）は各製品の init_script.sh が持ち、ここから順に呼ぶ。Nginx の site は書かない。
 #   frontend は /<製品>/ を base に build させる（FRONTEND_BASE_PATH）。backend・worker・port は製品ごとに独立
-#   （RAG 8000・NL2SQL 8010・Agent 8020。RAG の前処理 / parser は 18010〜18028。すべて 127.0.0.1）。
+#   （RAG 8000・NL2SQL 8010・Agent 8020。RAG の前処理 / parser は 18010〜18023。すべて 127.0.0.1）。
 # - Nginx の site は 1 つだけ（platform/deploy/suite-nginx.sh）。/rag/ /nl2sql/ /agent/ と、/ → /agent/。
 # - HTTPS（既定 on）: 自作の Root CA と IP のサーバー証明書（platform/deploy/suite-tls.sh）で https_port（既定 443）。
 #   HTTPS が on のときは http_port（既定 80）を firewalld でも Nginx でも使わない（開けない・listen しない。#1638）。

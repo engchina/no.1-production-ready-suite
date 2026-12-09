@@ -8,18 +8,16 @@ type ServiceStatus =
   | "failed"
   | "stopped"
   | "not_installed"
-  | "unconfigured"
-  | "roadmap";
+  | "unconfigured";
 
 interface ServiceRow {
   service_id: string;
   category: "preprocess" | "parser";
-  profile: "cpu" | "gpu" | "oci";
+  profile: "cpu" | "gpu";
   label_key: string;
   execution_policy: "selected_adapter" | "default_adapter";
   status: ServiceStatus;
   configured: boolean;
-  availability?: "available" | "roadmap";
 }
 
 function defaultServices(): ServiceRow[] {
@@ -69,17 +67,6 @@ function defaultServices(): ServiceRow[] {
       status: "stopped",
       configured: true,
     },
-    {
-      service_id: "parser-oci-document-understanding",
-      category: "parser",
-      profile: "oci",
-      label_key: "settings.services.item.parserOciDocumentUnderstanding",
-      execution_policy: "selected_adapter",
-      // 準備中（ロードマップ。#3374）。backend は状態を問い合わせず roadmap を返す。
-      status: "roadmap",
-      configured: true,
-      availability: "roadmap",
-    },
   ];
 }
 
@@ -104,7 +91,6 @@ async function mockServices(
       label_key: service.label_key,
       execution_policy: service.execution_policy,
       configured: service.configured,
-      availability: service.availability ?? "available",
       systemd_unit: `production-ready-rag-${service.service_id}.service`,
       model_cache:
         service.service_id === "parser-docling"
@@ -209,7 +195,8 @@ for (const viewport of [
       await expect(page.getByRole("heading", { name: internal, exact: true })).toHaveCount(0);
     }
     await expect(page.getByText("backend 内処理", { exact: false })).toHaveCount(0);
-    const stageHeadings = ["ファイル準備", "文書解析(CPU)", "文書解析(OCI)"];
+    // 文書解析は CPU のサービスだけなので、接尾辞の無い 1 つの節（OCI Document Understanding は削除した。#6263）。
+    const stageHeadings = ["ファイル準備", "文書解析"];
     for (const name of stageHeadings) {
       await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
     }
@@ -244,11 +231,9 @@ for (const viewport of [
     ]) {
       await expect(page.getByText(removed, { exact: true })).toHaveCount(0);
     }
-    // OCI クラウド parser は CPU の次のグループ「文書解析(OCI)」として表示。
-    await expect(
-      page.getByText("OCI Document Understanding", { exact: true })
-    ).toBeVisible();
-    await expect(page.getByText("OCI 認証はメイン設定を継承", { exact: false })).toBeVisible();
+    // OCI Document Understanding は削除した（#6263）。OCI の節は出さない。
+    await expect(page.getByText("OCI Document Understanding", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "文書解析(OCI)", exact: true })).toHaveCount(0);
     // 単一プロファイルの工程は接尾辞なし（上の見出しの確認に含む）。
     await expect(page.getByText("選択時のみ使用").first()).toBeVisible();
     await expect(
@@ -316,9 +301,6 @@ test("dev モードは systemd バッジと有効化された制御を表示す�
   await page.goto("/settings/services");
 
   await expect(page.getByText("開発 (systemd)")).toBeVisible();
-  await expect(
-    page.getByText("開発モード", { exact: false })
-  ).toBeVisible();
   // dev は制御が有効なので起動ボタンが押せる。
   await expect(
     page.getByRole("button", { name: "Docling 起動" })
@@ -369,44 +351,22 @@ test("unit が未登録・起動失敗のサービスは状態と案内を出す
 });
 
 for (const mode of ["local", "staging", "production"] as const) {
-test(`実行コマンドはディレクトリと対象範囲を正確に案内する（${mode}）`, { tag: "@responsive" }, async ({
+test(`利用者が実行しないコマンドと実装の説明は出さない（${mode}）`, { tag: "@responsive" }, async ({
   page,
 }) => {
   await mockServices(page, { controlEnabled: true, deploymentMode: mode });
 
   await page.goto("/settings/services");
 
-  const status = "systemctl list-units --all 'production-ready-rag-*'";
-  // 既定では閉じている(コマンドは描画されない)。
-  await expect(page.getByText(status, { exact: false })).toHaveCount(0);
-
-  // 開閉の見出しは共有の Disclosure の <summary>。高さは lg 40px・タッチ端末 44px（以前は手書きで 34px。#1135）。
-  const commandsSummary = page.locator("summary", { hasText: "実行コマンド" });
-  await expect(commandsSummary).toBeVisible();
-  expect(Math.round((await commandsSummary.boundingBox())?.height ?? 0)).toBe(
-    await expectedControlHeight(page, "lg")
-  );
-  await commandsSummary.click();
-
-  await expect(page.getByText(status, { exact: false }).first()).toBeVisible();
-  await expect(
-    page.getByText("sudo journalctl -u production-ready-rag-parser-docling.service -f").first()
-  ).toBeVisible();
-  // dev は unit と sudoers を登録するコマンドも出す。
-  const panel = page.locator("#service-commands");
-  await expect(panel).toContainText("状態とログの確認は、どの作業ディレクトリでも使えます。");
-  await expect(panel).toContainText("ロード済みの RAG サービスの状態を確認");
-  if (mode === "local") {
-    await expect(panel.getByText("scripts/rag-services.sh install", { exact: true })).toBeVisible();
-    await expect(panel).toContainText("CPU サービス、rag/ で実行");
-  } else {
-    await expect(panel.getByText("scripts/rag-services.sh install", { exact: true })).toHaveCount(0);
-    await expect(panel).not.toContainText("rag/ で実行");
-  }
-  await expectNoPageOverflow(page);
-  // GPU のサービスは無い（ASR は削除した。#2042）。
-  await expect(page.getByText("scripts/rag-services.sh install --gpu", { exact: true })).toHaveCount(0);
+  // 環境は見出しのバッジだけで示す。状態・ログ・未登録の案内は各行が出す（#6261）。
+  await expect(page.getByTestId("service-row-parser-docling")).toBeVisible();
+  await expect(page.getByText("実行コマンド")).toHaveCount(0);
+  await expect(page.getByText("systemctl", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("rag-services.sh", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("開発モード", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("検証・本番環境です", { exact: false })).toHaveCount(0);
   await expect(page.getByText("docker", { exact: false })).toHaveCount(0);
+  await expectNoPageOverflow(page);
 });
 
 }
@@ -524,43 +484,7 @@ for (const viewport of [
   { name: "desktop", width: 1280, height: 760 },
   { name: "mobile", width: 375, height: 812 },
 ]) {
-  test(`準備中（ロードマップ）の OCI Document Understanding は灰色で、操作を出さず状態も問い合わせない (${viewport.name})`, async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    const statusRequests: string[] = [];
-    page.on("request", (request) => {
-      const match = request.url().match(/\/api\/services\/([^/]+)\/(status|start|stop|restart)/);
-      if (match) statusRequests.push(`${decodeURIComponent(match[1])}:${match[2]}`);
-    });
-    await mockServices(page, { controlEnabled: true, deploymentMode: "local" });
-
-    await page.goto("/settings/services");
-    const row = page.getByTestId("service-row-parser-oci-document-understanding");
-    await expect(row).toBeVisible();
-    await expect(row).toHaveAttribute("data-availability", "roadmap");
-    await expect(row.locator("[data-roadmap-badge]")).toHaveText("準備中（ロードマップ）");
-    await expect(row).toContainText("まだ配備・起動できません");
-    // 起動・停止・操作メニューを出さない。
-    await expect(row.getByRole("button")).toHaveCount(0);
-    await expect(page.getByTestId("service-row-parser-docling").getByRole("button")).toHaveCount(2);
-    expect(statusRequests.filter((entry) => entry.startsWith("parser-oci-document-understanding"))).toEqual(
-      []
-    );
-    await expectNoHorizontalOverflow(page);
-    await row.scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: testInfo.outputPath(`services-roadmap-${viewport.name}.png`),
-      fullPage: true,
-    });
-  });
-}
-
-for (const viewport of [
-  { name: "desktop", width: 1280, height: 760 },
-  { name: "mobile", width: 375, height: 812 },
-]) {
-  test(`文書解析の節は CPU → OCI の順で、CPU は Docling → Unstructured → 構造化レコード JSONL → XML ツリー JSON（#2042・#2457, ${viewport.name}）`, async ({
+  test(`文書解析の節は CPU だけで、Docling → Unstructured → 構造化レコード JSONL → XML ツリー JSON（#2042・#2457, ${viewport.name}）`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -582,7 +506,6 @@ for (const viewport of [
       "service-row-parser-unstructured",
       "service-row-parser-structured-records-jsonl",
       "service-row-parser-xml-tree-json",
-      "service-row-parser-oci-document-understanding",
     ]);
     await expect(
       page.getByTestId("service-row-parser-structured-records-jsonl")
@@ -590,13 +513,11 @@ for (const viewport of [
     for (let index = 1; index < parserRows.length; index += 1) {
       expect(parserRows[index].top).toBeGreaterThan(parserRows[index - 1].top);
     }
-    // 節の見出しは CPU → OCI。GPU の行は無いので、GPU の節は出さない。
-    const cpu = page.getByRole("heading", { name: "文書解析(CPU)", exact: true });
-    const oci = page.getByRole("heading", { name: "文書解析(OCI)", exact: true });
-    await expect(cpu).toBeVisible();
-    await expect(oci).toBeVisible();
-    expect((await cpu.boundingBox())!.y).toBeLessThan((await oci.boundingBox())!.y);
-    await expect(page.getByRole("heading", { name: "文書解析(GPU)", exact: true })).toHaveCount(0);
+    // 節は CPU だけなので接尾辞の無い見出し 1 つ。GPU・OCI の行は無いので、その節は出さない。
+    await expect(page.getByRole("heading", { name: "文書解析", exact: true })).toBeVisible();
+    for (const suffixed of ["文書解析(CPU)", "文書解析(GPU)", "文書解析(OCI)"]) {
+      await expect(page.getByRole("heading", { name: suffixed, exact: true })).toHaveCount(0);
+    }
     await expect(page.getByText(/ASR|OCI Generative AI/)).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
   });

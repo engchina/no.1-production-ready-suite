@@ -44,7 +44,6 @@ def pipeline(cfg: Settings, oracle: Any = None) -> IngestionPipeline:
         genai=unused,
         oracle=oracle or unused,
         object_storage=unused,
-        document_understanding=unused,
         recipe_id="synthetic-recipe-a",
         recipe_revision=3,
     )
@@ -329,7 +328,6 @@ async def test_pipeline_formal_vlm_and_saved_rules_precedence(
         genai=unused,
         oracle=cast(Any, store),
         object_storage=unused,
-        document_understanding=unused,
         recipe_id="synthetic-recipe-a",
         recipe_revision=3,
     )

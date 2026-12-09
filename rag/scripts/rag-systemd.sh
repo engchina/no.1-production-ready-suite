@@ -20,16 +20,11 @@ RAG_MICROSERVICES=(
   "parser-unstructured|services/parsers/unstructured|18022|300"
   "parser-structured-records-jsonl|services/parsers/structured_records_jsonl|18023|300"
   "parser-xml-tree-json|services/parsers/xml_tree_json|18021|300"
-  "parser-oci-document-understanding|services/parsers/oci_document_understanding|18028|300"
 )
 # 初めて配備・登録しても起動しない（既定は停止の）サービス。unit と sudoers は作るので、サービス管理画面の
 # 「起動」（enable --now）で起動でき、以後は最後に操作した状態（enable / disable）を保つ。
 # XML ツリー JSON は使用エンジンに選んだときだけ使う（RAG_PARSER_XML_TREE_JSON_ENABLED の既定 false と同じ。#2453）。
 RAG_DEFAULT_STOPPED_SERVICES=(parser-xml-tree-json)
-# 準備中（ロードマップ）のサービス（#3374）。実装は repo に残すが、配備・登録しない（init_script.sh は
-# rag_services.txt にあっても読み飛ばし、以前の配備の unit は「配備しなくなった unit」として止めて消す。
-# rag-services.sh も選べない）。backend の catalog の availability="roadmap" と同じ（テストで照合する）。
-RAG_ROADMAP_SERVICES=(parser-oci-document-understanding)
 RAG_UNIT_PREFIX="production-ready-rag-"
 # 画面から操作する unit に、systemctl / journalctl だけを許可する sudoers（backend の app.services.systemd と同じ argv）。
 RAG_SUDOERS_FILE_NAME="production-ready-rag-services"
@@ -70,18 +65,6 @@ rag_service_default_stopped() {
   local stopped
   for stopped in "${RAG_DEFAULT_STOPPED_SERVICES[@]}"; do
     if [ "${stopped}" = "${id}" ]; then
-      return 0
-    fi
-  done
-  return 1
-}
-
-# 準備中（ロードマップ）で配備しないサービスなら 0。
-rag_service_roadmap() {
-  local id="$1"
-  local roadmap
-  for roadmap in "${RAG_ROADMAP_SERVICES[@]}"; do
-    if [ "${roadmap}" = "${id}" ]; then
       return 0
     fi
   done
@@ -131,7 +114,6 @@ rag_service_environment() {
 # マイクロサービスの unit を書く。
 #   $1 unit のパス / $2 service_id / $3 rag/ の絶対パス / $4 実行ユーザー / $5 group / $6 HOME
 #   $7 サービス実行用の env ファイル（backend が書く。HF_* と実効 OCI Enterprise AI 設定）
-#   $8 共通 .env（platform/.env）/ $9 backend/.env（OCI parser だけが読む）
 rag_write_microservice_unit() {
   local unit_path="$1"
   local id="$2"
@@ -140,24 +122,13 @@ rag_write_microservice_unit() {
   local group="$5"
   local home="$6"
   local runtime_env="$7"
-  local platform_env="$8"
-  local backend_env="$9"
-  local dir port timeout workdir env_files extra_env assignment
+  local dir port timeout workdir extra_env assignment
 
   dir="$(rag_service_dir "${id}")" || return 1
   port="$(rag_service_port "${id}")"
   timeout="$(rag_service_timeout "${id}")"
   workdir="${rag_dir}/${dir}"
-  env_files=""
   extra_env=""
-  case "${id}" in
-    parser-oci-*)
-      # OCI parser は OCI 認証・Object Storage の設定を backend と同じ .env から読む。
-      env_files="EnvironmentFile=-${platform_env}
-EnvironmentFile=-${backend_env}
-"
-      ;;
-  esac
   while IFS= read -r assignment; do
     extra_env+="Environment=${assignment}
 "
@@ -178,7 +149,7 @@ WorkingDirectory=${workdir}
 Environment=HOME=${home}
 Environment=PYTHONUNBUFFERED=1
 Environment=PORT=${port}
-${extra_env}${env_files}EnvironmentFile=-${runtime_env}
+${extra_env}EnvironmentFile=-${runtime_env}
 ExecStart=${workdir}/.venv/bin/gunicorn app.main:app --worker-class uvicorn.workers.UvicornWorker --bind 127.0.0.1:${port} --workers 1 --timeout ${timeout} --graceful-timeout 30 --error-logfile -
 Restart=on-failure
 RestartSec=5

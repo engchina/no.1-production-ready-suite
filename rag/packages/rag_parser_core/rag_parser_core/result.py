@@ -46,10 +46,6 @@ EXTERNAL_ADAPTER_PACKAGES = {
     "xml_tree_json": "rag_parser_core.xml_tree_json",
 }
 
-# service 系 backend。backend が OCI クラウドサービス(Document Understanding)を呼ぶ
-# parser microservice へ委譲する。
-SERVICE_ADAPTER_BACKENDS = frozenset({"oci_document_understanding"})
-
 # 外部 adapter 実行の注入点。backend は HTTP runner を、service/test は in-process を渡す。
 ExternalAdapterRunner = Callable[[str, bytes, "SourceProfile | None", str], "ParserRegistryResult"]
 

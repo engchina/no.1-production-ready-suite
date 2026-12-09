@@ -384,24 +384,6 @@ class ParserAdapterBackendSourceMatrixData(BaseModel):
     route_evidence: list[ParserAdapterSourceRouteData] = Field(default_factory=list)
 
 
-class ParserServiceBackendData(BaseModel):
-    """service 系 parser backend(OCI クラウドサービス直呼び)の選択状態と可用性。
-
-    package readiness の対象外。OCI Document Understanding を呼ぶため、設定の完全性で
-    「利用可能か」を示す。準備中(ロードマップ)のエンジンは ``availability="roadmap"`` で、
-    選べない(``selected`` は常に False、未設定の警告も出さない。#3374)。
-    """
-
-    backend: Literal["oci_document_understanding"]
-    availability: Literal["available", "roadmap"] = Field(
-        default="available",
-        description="available=選べる、roadmap=準備中(ロードマップ)でまだ選べない(#3374)。",
-    )
-    selected: bool
-    configured: bool
-    warning_code: str | None = None
-
-
 class ParserBackendCapabilityData(BaseModel):
     """backend が処理できる原本形式の宣言(rag_parser_core.capabilities 正本)。"""
 
@@ -461,7 +443,6 @@ class ParserAdapterSettingsData(BaseModel):
     effective_order: list[ParserAdapterBackendName]
     adapters: list[ParserAdapterStatusData]
     connections: list[ExternalParserConnectionData] = Field(default_factory=list)
-    service_backends: list[ParserServiceBackendData] = Field(default_factory=list)
     scorecard: ParserAdapterScorecardData
     source_routes: list[ParserAdapterSourceRouteData] = Field(default_factory=list)
     backend_source_kind_matrix: ParserAdapterBackendSourceMatrixData
