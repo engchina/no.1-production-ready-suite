@@ -362,22 +362,6 @@ export const settingsJa = {
   "settings.services.mode.staging": "検証 (systemd)",
   "settings.services.mode.production":
     "本番 (systemd)",
-  "settings.services.mode.local.hint":
-    "開発モード(PLATFORM_ENVIRONMENT=local)です。unit と sudoers は rag/scripts/rag-services.sh install で登録します。起動/停止した状態は、PC の再起動後も保たれます。",
-  "settings.services.mode.deployed.hint":
-    "検証・本番環境です。起動は systemctl enable --now、停止は systemctl disable --now で行い、最後に操作した状態をサーバーの再起動・再配備後も保ちます。",
-  "settings.services.commands.title": "実行コマンド",
-  "settings.services.commands.description":
-    "サーバー上で実行します。状態とログの確認は、どの作業ディレクトリでも使えます。",
-  "settings.services.commands.status.label":
-    "ロード済みの RAG サービスの状態を確認",
-  "settings.services.commands.logs.label":
-    "Docling のログを追いかける",
-  "settings.services.commands.install.label":
-    "開発環境で unit と sudoers を登録（CPU サービス、rag/ で実行）",
-  "settings.services.commands.copy": "コピー",
-  "settings.services.commands.copied": "コマンドをコピーしました",
-  "settings.services.commands.copyFailed": "コマンドをコピーできませんでした。欄の文字を選択してコピーしてください。",
   "settings.services.refresh": "最新情報を取得",
   "settings.services.lastUpdated": "最終更新: {time}",
   "settings.services.cpuSuffix": "{stage}(CPU)",

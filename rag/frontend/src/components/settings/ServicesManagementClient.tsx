@@ -3,7 +3,6 @@
 import {
   notifyRefreshSuccess,
   ApiErrorBanner,
-  Disclosure,
   PageBody,
   Button,
   CopyButton,
@@ -43,7 +42,6 @@ import {
   RefreshCw,
   RotateCw,
   Server,
-  SlidersHorizontal,
   Square,
   TerminalSquare,
   type LucideIcon,
@@ -336,19 +334,9 @@ export function ServicesManagementClient() {
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
-          {controlEnabled ? (
-            <FormStatus
-              tone="info"
-              message={t(
-                deploymentMode === "local"
-                  ? "settings.services.mode.local.hint"
-                  : "settings.services.mode.deployed.hint"
-              )}
-            />
-          ) : (
+          {controlEnabled ? null : (
             <FormStatus tone="info" message={t("settings.services.controlDisabled.hint")} />
           )}
-          <ServiceCommandsDisclosure mode={deploymentMode} />
           {lastUpdatedText ? (
             <p className="text-xs tabular-nums text-fg-muted">
               {t("settings.services.lastUpdated", { time: lastUpdatedText })}
@@ -393,76 +381,6 @@ export function ServicesManagementClient() {
         );
       })}
     </PageBody>
-  );
-}
-
-/**
- * サーバー上で状態・ログを確かめるコマンドを、RAG 検索の詳細条件と同じ折りたたみで提示する(既定で閉じる)。
- * 開発環境では unit と sudoers を登録するコマンドも出す(rag/scripts/rag-services.sh)。
- */
-function ServiceCommandsDisclosure({ mode }: { mode: DeploymentMode }) {
-  const [open, setOpen] = useState(false);
-  const commands = [
-    {
-      label: t("settings.services.commands.status.label"),
-      command: "systemctl list-units --all 'production-ready-rag-*'",
-    },
-    {
-      label: t("settings.services.commands.logs.label"),
-      command: "sudo journalctl -u production-ready-rag-parser-docling.service -f",
-    },
-    ...(mode === "local"
-      ? [
-          {
-            label: t("settings.services.commands.install.label"),
-            command: "scripts/rag-services.sh install",
-          },
-        ]
-      : []),
-  ];
-  return (
-    // 共有の Disclosure（card・sunken）。見出しの高さは 40px・タッチ端末 44px（#1135）。
-    // コマンドは開いたときだけ描く（閉じている間はページ内検索・読み上げに出さない）。
-    <Disclosure
-      summary={t("settings.services.commands.title")}
-      icon={SlidersHorizontal}
-      surface="sunken"
-      open={open}
-      onOpenChange={setOpen}
-    >
-      {open ? (
-        <div id="service-commands" className="space-y-2">
-          <p className="text-xs leading-relaxed text-fg-muted">
-            {t("settings.services.commands.description")}
-          </p>
-          {commands.map((entry) => (
-            <CommandRow key={entry.label} label={entry.label} command={entry.command} />
-          ))}
-        </div>
-      ) : null}
-    </Disclosure>
-  );
-}
-
-/** ラベル付きコマンドを等幅表示し、ワンクリックでクリップボードへコピーする行。 */
-function CommandRow({ label, command }: { label: string; command: string }) {
-  return (
-    <div className="space-y-1">
-      <p className="text-xs font-medium text-fg">{label}</p>
-      <div className="flex items-stretch gap-2">
-        <code className="flex-1 overflow-x-auto whitespace-nowrap rounded-sm border border-border bg-surface px-3 py-2 font-mono text-xs text-fg">
-          {command}
-        </code>
-        <CopyButton
-          size="sm"
-          className="shrink-0 whitespace-nowrap"
-          text={command}
-          label={t("settings.services.commands.copy")}
-          copiedMessage={t("settings.services.commands.copied")}
-          failedMessage={t("settings.services.commands.copyFailed")}
-        />
-      </div>
-    </div>
   );
 }
 
