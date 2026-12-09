@@ -397,7 +397,7 @@ test("図・表の説明を同時に呼ぶ数を検証して保存する（#2002
   const card = page.getByRole("heading", { name: "解析後の処理", exact: true }).locator("xpath=ancestor::*[.//ol][1]");
   const concurrency = card.getByLabel("図・表の読み取りの最大同時実行数");
   await expect(concurrency).toHaveValue("4");
-  await expect(card).toContainText("API の制限（429）を受けると自動で減らし");
+  await expect(card).toContainText("API の制限（429）を受けやすくなります");
 
   // 範囲の外は保存せず、欄の直下に理由を出してその欄へ移る。
   await concurrency.fill("0");
@@ -1926,7 +1926,7 @@ test("画像の用途は全体の既定を保存し再読込できる", { tag: "
   for (const scheme of ["light", "dark"] as const) {
     await useTheme(page, scheme);
     await purpose.scrollIntoViewIfNeeded();
-    await expect(page.getByText(/変更は再解析で反映されます/)).toBeVisible();
+    await expect(page.getByText(/次の再解析から反映されます/)).toBeVisible();
     await expectNoPageOverflow(page);
     await purpose.locator("..").screenshot({path: testInfo.outputPath(`image-purpose-${testInfo.project.name}-${scheme}.png`)});
   }
