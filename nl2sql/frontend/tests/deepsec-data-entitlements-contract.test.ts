@@ -169,7 +169,7 @@ test("DeepSec object picker は総件数未取得時に loaded 件数のみ表�
 });
 
 test("DeepSec Data Grant editor は必須表示を共有の SelectField / FieldLegend で統一する (#531 / #631)", () => {
-  assert.match(pageSource, /SelectField,\s*TextField,\s*FieldLegend,\s*\} from "@production-ready\/ui"/u);
+  assert.match(pageSource, /SelectField,\s*SecretField,\s*FieldLegend,\s*\} from "@production-ready\/ui"/u);
   assert.doesNotMatch(pageSource, /required-field"|<RequiredBadge\b/u);
   // 対象 object は検索できる選択欄（Issue 608）。「必須」は選択欄の required（ラベルの読み上げる「必須」のタグ）で出す。
   assert.match(objectPicker, /<SearchableSelectField[\s\S]*\brequired\b/u);

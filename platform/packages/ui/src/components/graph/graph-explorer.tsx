@@ -625,12 +625,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     apply();
     const observer = new MutationObserver(apply);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
-    const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-    media?.addEventListener("change", apply);
-    return () => {
-      observer.disconnect();
-      media?.removeEventListener("change", apply);
-    };
+    return () => observer.disconnect();
   }, [nodeKinds, edgeKinds]);
 
   // 要素の差分を反映し、足したノードだけを配置する（既存のノードは動かさない）。

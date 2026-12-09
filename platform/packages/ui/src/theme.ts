@@ -1,13 +1,11 @@
 import type { ThemePreference } from "./store/ui-store";
 
 /**
- * テーマ選好（light / dark / system）を `<html>` に反映する。
+ * テーマ選好（light / dark）を `<html>` に反映する。
  *
  * 反映は `<html class="dark">`（デザインシステムの互換 API。`color-scheme` と `light-dark()` トークンを
  * 共有 CSS の `.dark` が切り替える）。NL2SQL の lib/theme.ts から移設した（#95）。
  */
-
-const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /**
  * テーマ切替の瞬間だけ CSS transition を止める。
@@ -23,17 +21,9 @@ export interface ThemeStore {
   subscribe: (listener: (state: { theme: ThemePreference }) => void) => unknown;
 }
 
-function prefersDark(): boolean {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia(DARK_QUERY).matches
-    : false;
-}
-
-/** テーマ選好を実効値（dark かどうか）へ解決する。"system" は OS 設定に追従。 */
+/** テーマ選好を実効値（dark かどうか）へ解決する。OS の設定は見ない（#6255）。 */
 export function resolveDark(pref: ThemePreference): boolean {
-  if (pref === "dark") return true;
-  if (pref === "light") return false;
-  return prefersDark();
+  return pref === "dark";
 }
 
 /** テーマ選好を `<html>` に反映する。実効値が変わらない場合は何もしない。 */
@@ -52,15 +42,10 @@ export function applyTheme(pref: ThemePreference): void {
 }
 
 /**
- * 永続化されたテーマ選好を即時適用し、ストアの変更と OS 設定の変更を購読する。
+ * 永続化されたテーマ選好を即時適用し、ストアの変更を購読する。
  * FOUC を避けるため、各アプリの main.tsx から React の描画前に1回だけ呼ぶ。
  */
 export function initTheme(store: ThemeStore): void {
   applyTheme(store.getState().theme);
   store.subscribe((state) => applyTheme(state.theme));
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    window.matchMedia(DARK_QUERY).addEventListener("change", () => {
-      if (store.getState().theme === "system") applyTheme("system");
-    });
-  }
 }

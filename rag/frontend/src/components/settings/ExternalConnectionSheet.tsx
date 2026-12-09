@@ -3,6 +3,7 @@ import {
   FormGrid,
   FormStatus,
   ProcessingIndicator,
+  SecretField,
   SideSheet,
   StatusBadge,
   TextField,
@@ -207,36 +208,26 @@ export function ExternalConnectionSheet({
               disabled={saving}
               onChange={(model) => update({ model })}
             />
-            <ConnectionTextField
+            {/* secret は共有の SecretField（保存済みのバッジ・空欄で保存したときの説明・削除の指定。#6255）。 */}
+            <SecretField
               id={`external-parser-${backend}-api-key`}
               label={t("settings.parserAdapters.connection.apiKey")}
               width="lg"
-              type="password"
               maxLength={EXTERNAL_CONNECTION_MAX_LENGTH.apiKey}
               value={form.api_key}
-              // 任意の欄は placeholder で「任意」と示さない（#531）。保存済みのときだけ保持の説明を出す。
-              placeholder={
-                connection?.api_key_configured
-                  ? t("settings.parserAdapters.connection.apiKeyRetained")
-                  : undefined
-              }
-              disabled={saving || form.clear_api_key}
-              onChange={(api_key) => update({ api_key, clear_api_key: false })}
+              onValueChange={(api_key) => update({ api_key, clear_api_key: false })}
+              hasSavedSecret={Boolean(connection?.api_key_configured)}
+              savedLabel={t("settings.parserAdapters.connection.apiKeySaved")}
+              notSetLabel={t("settings.parserAdapters.connection.apiKeyNotSet")}
+              showLabel={t("settings.parserAdapters.connection.apiKeyShow")}
+              hideLabel={t("settings.parserAdapters.connection.apiKeyHide")}
+              disabled={saving}
+              clearOption={{
+                label: t("settings.parserAdapters.connection.clearApiKey"),
+                checked: form.clear_api_key,
+                onCheckedChange: (checked) => update({ clear_api_key: checked, api_key: "" }),
+              }}
             />
-            <label
-              htmlFor={`external-parser-${backend}-clear-api-key`}
-              className="flex min-h-[var(--control-height-touch)] cursor-pointer items-center gap-2 rounded-md text-xs text-fg"
-            >
-              <input
-                id={`external-parser-${backend}-clear-api-key`}
-                type="checkbox"
-                checked={form.clear_api_key}
-                disabled={saving || !connection?.api_key_configured}
-                onChange={(event) => update({ clear_api_key: event.target.checked, api_key: "" })}
-                className="h-4 w-4 rounded-sm border-border accent-accent-emphasis"
-              />
-              {t("settings.parserAdapters.connection.clearApiKey")}
-            </label>
           </FormGrid>
 
           <FormActionBar
@@ -355,7 +346,7 @@ function ConnectionTextField({
   value: string;
   /** 値の種類の幅（URL は full、モデル名は md、API キーは lg。#1891）。 */
   width: FieldWidth;
-  type?: "text" | "url" | "password";
+  type?: "text" | "url";
   /** backend（ExternalParserConnectionUpdate）と同じ上限（#976）。 */
   maxLength: number;
   placeholder?: string;

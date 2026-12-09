@@ -13,7 +13,7 @@ updated: 2026-12-07
 
 ## SecretField — **新規**（#296）
 
-API key・パスワード・token など、**保存済みの値を画面に出さない** secret の入力欄です。システム設定のモデル設定（API key）・データベース設定（DB パスワード / Wallet パスワード）・RAG の HuggingFace 設定（token）が別々に持っていた実装を `packages/ui` にまとめました。製品で secret の入力欄を再実装しないでください。
+API key・パスワード・token など、**保存済みの値を画面に出さない** secret の入力欄です。システム設定のモデル設定（API key）・データベース設定（DB パスワード / Wallet パスワード）・RAG の HuggingFace 設定（token）・外部 parser の接続（API key）・Agent の MCP 接続（API キー / OAuth Client Secret）・NL2SQL の DeepSec（DATA USER パスワード）が使います（#296・#6255）。製品で secret の入力欄を再実装しないでください。
 
 | 決めたこと | 理由 |
 |---|---|
@@ -23,6 +23,7 @@ API key・パスワード・token など、**保存済みの値を画面に出�
 | 表示の切り替えは入力欄の直後の共有 `Button`（`ghost` + `iconOnly`、`Eye` / `EyeOff`）。`aria-label` は「〜を表示 / 〜を隠す」 | アイコンだけのボタンには `aria-label` が要る。`#id + button` で引ける構造を 3 製品の E2E が使う |
 | 保存済みの値をサーバーから取り出す間（`revealPending`）は、切り替えが `loading`（共有 `Spinner`）になり押せない | ボタンの loading の規約と同じ。取得中の `aria-label`（例:「DB パスワードを取得中」）は `revealPendingLabel` で渡す |
 | 保存済みの値の削除は `clearOption` のチェックボックスで、**入力欄の直下**に出す（保存済みのときだけ）。指定中は入力欄と切り替えを無効にする | 削除の指定と対象の入力欄を近くに置く。削除と新しい値の入力を同時に受け付けない |
+| 保存済み（`hasSavedSecret`）で削除の指定をしていないとき、helper の末尾に共通の 1 文「空欄のまま保存すると、保存済みの値を保持します。」（`SECRET_KEEP_HINT`）を部品が出す。呼び出し側は保持・状態の説明を書かず、`helper` には用途など**状態で変わらない文**だけを渡す。ラベルを繰り返すだけの説明は書かない（#6255） | 3 製品の 8 か所が保存済みの説明を別々に書き、詳しさ（状態・保持・削除の手順）、言い方（「保持します」「使い続けます」「変更する場合だけ入力」）、置き場所（helper・placeholder）がそろわず、書き忘れた欄もあった。保存済みかどうかはバッジ、削除は直下のチェックボックスが示す。削除の指定中は保持しないので出さない |
 | 削除の指定・取り出し・保存は呼び出し側が持つ | `packages/ui` は API と業務語彙を知らない。文言はすべて翻訳済みの文字列で渡す |
 
 ```tsx
@@ -80,9 +81,14 @@ export interface SecretFieldProps {
   /** hasSavedSecret のときだけ表示する。 */
   clearOption?: SecretFieldClearOption;
   autoComplete?: string;
+  /** input の maxLength。 */
+  maxLength?: number;
   className?: string;
   ref?: Ref<HTMLInputElement>;
 }
+
+/** 保存済みのとき helper の末尾に出す共通の 1 文（#6255）。 */
+export declare const SECRET_KEEP_HINT: string;
 
 /** @dsComponent */
 export declare function SecretField(props: SecretFieldProps): JSX.Element;

@@ -17,7 +17,7 @@ for (const viewport of [
   { name: "desktop", width: 1280, height: 800 },
   { name: "mobile", width: 375, height: 812 },
 ]) {
-  test(`外観と証明書でライト / ダーク / 自動を切り替え、再読込後も保持する (${viewport.name})`, { tag: "@responsive" }, async ({ page }) => {
+  test(`外観と証明書でライト / ダークを切り替え、再読込後も保持する (${viewport.name})`, { tag: "@responsive" }, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/settings/appearance");
@@ -38,11 +38,12 @@ for (const viewport of [
     );
     await expect.poll(() => isDark(page)).toBe(true);
 
-    // 自動は OS 設定に追従する
-    await page.getByTestId("appearance-theme-toggle").getByRole("button", { name: "自動（OS 設定）" }).click();
-    await expect.poll(() => isDark(page)).toBe(false);
+    // 選択肢はライト / ダークの 2 つだけで、OS の設定には追従しない（#6255）。
+    const reloaded = page.getByTestId("appearance-theme-toggle");
+    await expect(reloaded.getByRole("button")).toHaveCount(2);
+    await reloaded.getByRole("button", { name: "ライト" }).click();
     await page.emulateMedia({ colorScheme: "dark" });
-    await expect.poll(() => isDark(page)).toBe(true);
+    await expect.poll(() => isDark(page)).toBe(false);
 
     await expectNoPageOverflow(page);
   });

@@ -130,16 +130,8 @@ export const DATABASE_MESSAGES = {
     "Wallet の tnsnames.ora から検出したサービス名を選択します。",
   "settings.database.helper.dsnServiceManual":
     "Wallet のサービス名を入力します。Wallet ZIP をアップロードすると候補から選べます。",
-  "settings.database.helper.passwordRequired":
-    "Oracle Database の接続パスワードを入力します。",
-  "settings.database.helper.passwordSavedCompact":
-    "空欄のまま保存すると既存のパスワードを保持します。",
-  "settings.database.helper.walletPasswordEmpty":
+  "settings.database.helper.walletPassword":
     "暗号化 Wallet を使う場合のみ入力します。",
-  "settings.database.helper.walletPasswordSaved":
-    "保存済み Wallet パスワードがあります。空欄のまま保存すると既存値を保持し、削除する場合は下のチェックボックスをオンにします。",
-  "settings.database.hint":
-    "DB設定は `.env` の接続文字列に保存されます。Wallet と DSN が一致しているか確認してください。",
   "settings.database.loadError": "データベース設定の取得に失敗しました。",
   "settings.database.loading": "データベース設定を読み込んでいます",
   "settings.database.placeholder.dbUser": "admin",

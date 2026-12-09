@@ -20,7 +20,6 @@ export function AppearanceSettings() {
         themeHint: t("appearance.theme.hint"),
         themeLight: t("appearance.theme.light"),
         themeDark: t("appearance.theme.dark"),
-        themeSystem: t("appearance.theme.system"),
       }}
     />
   );

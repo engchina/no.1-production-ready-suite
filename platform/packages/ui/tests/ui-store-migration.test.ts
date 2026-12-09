@@ -21,3 +21,17 @@ it("ナビの旧 key を移し、現在の設定とテーマを保持する", ()
   store.getState().setSectionCollapsed("nav.section.use", false);
   expect(localStorage.getItem("rag-test")).not.toContain("nav.section.rag");
 });
+
+it("保存済みのテーマが dark 以外（以前の system など）ならライトとして読む（#6255）", () => {
+  for (const [saved, expected] of [["system", "light"], ["dark", "dark"], [undefined, "light"]] as const) {
+    const items = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => { items.set(key, value); },
+      removeItem: (key: string) => { items.delete(key); },
+    };
+    vi.stubGlobal("window", { localStorage, matchMedia: () => ({ matches: false }) });
+    localStorage.setItem("theme-test", JSON.stringify({ state: { theme: saved }, version: 0 }));
+    expect(createUiStore({ storageKey: "theme-test" }).getState().theme).toBe(expected);
+  }
+});

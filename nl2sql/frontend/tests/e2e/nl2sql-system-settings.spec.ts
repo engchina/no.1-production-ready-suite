@@ -1290,9 +1290,10 @@ test("データベース設定は Wallet パスワードを保存し、保存済
     "oracle-wallet-password"
   );
   expect(walletSavedSecretBadgeStyle.text).toBe("保存済み");
-  await expect(
-    page.getByText("保存済み Wallet パスワードがあります。", { exact: false })
-  ).toBeVisible();
+  // 空欄で保存したときの扱いは共有の SecretField が helper の末尾に出す（#6255）。
+  await expect(page.locator("#oracle-wallet-password-hint")).toContainText(
+    "空欄のまま保存すると、保存済みの値を保持します。"
+  );
 
   await walletPassword.fill("wallet-secret-fixture");
   await page.getByRole("button", { name: "Wallet パスワードを表示", exact: true }).click();
@@ -3043,18 +3044,13 @@ test("外観設定でダーク/ライト/自動テーマを切り替えられる
   await page.reload();
   await expect(page.locator("html")).toHaveClass(/dark/);
 
-  // 自動テーマは実行中の OS 設定変更にも追従する。
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.getByTestId("appearance-theme-toggle").getByRole("button", { name: "自動（OS 設定）" }).click();
-  await expect(page.locator("html")).toHaveClass(/dark/);
-  await expect.poll(bgVar).toBe(hexToRgb("#101318"));
-  await page.emulateMedia({ colorScheme: "light" });
-  await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await expect.poll(bgVar).toBe(hexToRgb("#f7f8fa"));
-
+  // 選択肢はライト / ダークの 2 つだけで、OS の設定には追従しない（#6255）。
+  await expect(page.getByTestId("appearance-theme-toggle").getByRole("button")).toHaveCount(2);
   await page.getByTestId("appearance-theme-toggle").getByRole("button", { name: "ライト" }).click();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await expect.poll(bgVar).toBe(hexToRgb("#f7f8fa"));
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
 });
 
 test("テーマ切替は transition で旧テーマの色から補間せず、一度で切り替える (#571)", async ({ page }) => {

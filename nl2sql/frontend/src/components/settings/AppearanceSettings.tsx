@@ -13,12 +13,10 @@ export function AppearanceSettings() {
       onThemeChange={setTheme}
       messages={{
         title: t("nav.settingsAppearance"),
-        subtitle: t("appearance.subtitle"),
         themeLabel: t("appearance.theme.label"),
         themeHint: t("appearance.theme.hint"),
         themeLight: t("appearance.theme.light"),
         themeDark: t("appearance.theme.dark"),
-        themeSystem: t("appearance.theme.system"),
       }}
     />
   );

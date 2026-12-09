@@ -30,7 +30,7 @@ import {
   INFORMATION_LIST_SCROLL_CLASS,
   INFORMATION_TABLE_FOCUS_CLASS,
   SelectField,
-  TextField,
+  SecretField,
   FieldLegend,
 } from "@production-ready/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -1766,12 +1766,10 @@ export function SecurityDeepSecPage() {
                   </dd>
                 </dl>
                 <div className="space-y-2">
-                  {/* 未保存のときは DeepSec の適用にパスワードの保存が必要。保存済みなら変更時だけ入力する（#531）。
-                      保存済みの状態は入力欄の補足（aria-describedby）で伝える。SecretField は表示の切り替えの文言キーが
-                      この画面に無いため、同じ見た目の TextField（type="password"）にする（#631）。 */}
-                  <TextField
+                  {/* 未保存のときは DeepSec の適用にパスワードの保存が必要（#531）。保存済みのバッジと、空欄で保存したときの
+                      説明は共有の SecretField が出す（#6255）。保存済みの値の削除はこの画面では扱わない。 */}
+                  <SecretField
                     id="deepsec-data-user-password"
-                    type="password"
                     label={t("security.deepsec.config.password")}
                     width="md"
                     required={!hasSavedDataUserPassword}
@@ -1782,17 +1780,12 @@ export function SecurityDeepSecPage() {
                       setDataUserPassword(value);
                       setConfigError("");
                     }}
-                    placeholder={
-                      hasSavedDataUserPassword
-                        ? t("security.deepsec.config.passwordPlaceholderSaved")
-                        : t("security.deepsec.config.passwordPlaceholderNew")
-                    }
-                    helper={
-                      hasSavedDataUserPassword
-                        ? t("security.deepsec.config.secretSaved")
-                        : t("security.deepsec.config.secretMissing")
-                    }
-                    aria-invalid={Boolean(configError)}
+                    hasSavedSecret={hasSavedDataUserPassword}
+                    savedLabel={t("security.deepsec.config.secretSaved")}
+                    notSetLabel={t("security.deepsec.config.secretMissing")}
+                    showLabel={t("security.deepsec.config.passwordShow")}
+                    hideLabel={t("security.deepsec.config.passwordHide")}
+                    helper={t("security.deepsec.config.passwordHelp")}
                   />
                   {configError ? <FormStatus tone="danger" message={configError} /> : null}
                 </div>

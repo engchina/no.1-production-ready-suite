@@ -16,7 +16,6 @@ import { APPEARANCE_MESSAGES, type AppearanceMessages } from "./messages";
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: keyof AppearanceMessages }> = [
   { value: "light", label: "themeLight" },
   { value: "dark", label: "themeDark" },
-  { value: "system", label: "themeSystem" },
 ];
 
 export interface AppearanceSettingsPageProps {

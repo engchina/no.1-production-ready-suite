@@ -525,11 +525,6 @@ export function DatabaseSettingsPage({
                   notSetLabel={t("settings.database.secrets.notSet")}
                   showLabel={t("settings.database.secrets.show")}
                   hideLabel={t("settings.database.secrets.hide")}
-                  helper={
-                    settings.has_password
-                      ? t("settings.database.helper.passwordSavedCompact")
-                      : t("settings.database.helper.passwordRequired")
-                  }
                   error={errors.password}
                   width="md"
                   clearOption={{
@@ -616,11 +611,7 @@ export function DatabaseSettingsPage({
                           ? undefined
                           : t("settings.database.placeholder.secret")
                       }
-                      helper={
-                        settings.has_wallet_password
-                          ? t("settings.database.helper.walletPasswordSaved")
-                          : t("settings.database.helper.walletPasswordEmpty")
-                      }
+                      helper={t("settings.database.helper.walletPassword")}
                       error={errors.walletPassword}
                       width="md"
                       clearOption={{
@@ -711,10 +702,6 @@ export function DatabaseSettingsPage({
                 error={test.error}
                 errorMessage={errorMessage}
               />
-
-              <p className="text-xs leading-relaxed text-fg-muted">
-                {t("settings.database.hint")}
-              </p>
             </CardContent>
           </Card>
         </form>

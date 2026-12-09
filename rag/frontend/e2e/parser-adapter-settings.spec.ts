@@ -1213,7 +1213,8 @@ for (const viewport of [
     // 保存済みの値は欄にも出さず、設定済みかどうかだけを示す。
     await expect(apiKey).toHaveValue("");
     await expect(apiKey).toHaveAttribute("type", "password");
-    await expect(apiKey).toHaveAttribute("placeholder", "設定済み（空欄なら保持）");
+    // 空欄で保存したときの扱いは共有の SecretField が helper に出す（#6255）。
+    await expect(sheet.getByText("空欄のまま保存すると、保存済みの値を保持します。")).toBeVisible();
     await expect(sheet.getByLabel("保存済み API key を削除")).toBeEnabled();
     const actions = dotsSheetActions(page);
     const testConnection = actions.getByRole("button", { name: "接続を確認", exact: true });
