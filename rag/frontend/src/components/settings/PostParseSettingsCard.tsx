@@ -232,7 +232,7 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
         {form.field_extraction_enabled && fieldCount === 0 ? (
           <FormStatus
             tone="warning"
-            className="text-xs"
+            size="xs"
             message={t("settings.parserAdapters.postParse.fieldExtraction.empty")}
           />
         ) : null}

@@ -9,6 +9,7 @@ import {
   FormSkeleton,
   SearchableMultiSelect,
   Section,
+  FormStatus,
   SelectField,
   StatusBadge,
   TimedLoadingState,
@@ -227,9 +228,13 @@ function DataScopeCard({
               />
             ) : null}
             {missing.length ? (
-              <p className="text-xs text-warning-fg" data-testid={`agent-data-scope-${connection}-missing`}>
-                {t("agent.dataScope.missing", { ids: missing.join("、") })}
-              </p>
+              <div data-testid={`agent-data-scope-${connection}-missing`}>
+                <FormStatus
+                  tone="warning"
+                  size="xs"
+                  message={t("agent.dataScope.missing", { ids: missing.join("、") })}
+                />
+              </div>
             ) : null}
             {ids.length > 1 && scope ? (
               <SelectField

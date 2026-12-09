@@ -1141,11 +1141,7 @@ function McpConnectionEditor({
                           notSetLabel={t("settings.mcpConnections.secretNotSet")}
                           showLabel={t("settings.mcpConnections.apiKeyShow")}
                           hideLabel={t("settings.mcpConnections.apiKeyHide")}
-                          helper={
-                            connection?.api_key_configured
-                              ? `${t("settings.mcpConnections.apiKeyHint")}${t("settings.mcpConnections.secretKeepHint")}`
-                              : t("settings.mcpConnections.apiKeyHint")
-                          }
+                          helper={t("settings.mcpConnections.apiKeyHint")}
                         />
                       ) : null}
                       {form.authMode === "oauth_client_credentials" ? (
@@ -1186,7 +1182,6 @@ function McpConnectionEditor({
                             notSetLabel={t("settings.mcpConnections.secretNotSet")}
                             showLabel={t("settings.mcpConnections.oauthSecretShow")}
                             hideLabel={t("settings.mcpConnections.oauthSecretHide")}
-                            helper={connection?.oauth_configured ? t("settings.mcpConnections.secretKeepHint") : undefined}
                           />
                         </>
                       ) : null}

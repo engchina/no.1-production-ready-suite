@@ -2378,12 +2378,15 @@ function PhaseJobRow({
         ) : null}
       </dl>
       {active ? (
-        <p className="mt-2 text-xs leading-relaxed text-info-fg">{t("flow.jobs.activeHint")}</p>
+        <FormStatus tone="info" size="xs" className="mt-2" message={t("flow.jobs.activeHint")} />
       ) : null}
       {job.skip_reason === INGESTION_SKIP_REASON_SUPERSEDED ? (
-        <p className="mt-2 text-xs leading-relaxed text-warning-fg">
-          {ingestionSkipReasonLabel(job.skip_reason)}
-        </p>
+        <FormStatus
+          tone="warning"
+          size="xs"
+          className="mt-2"
+          message={ingestionSkipReasonLabel(job.skip_reason)}
+        />
       ) : null}
       {progressSummary ? (
         <IngestionProgressSummaryView summary={progressSummary} strip={segmentStrip} />
@@ -3395,10 +3398,12 @@ function SourceProfilePanel({ documentId, profile }: { documentId: string; profi
         </div>
       </dl>
       {profile.unsupported_reason ? (
-        <p className="mt-3 text-xs text-warning-fg">
-          {t("sourceProfile.unsupportedReason")}:{" "}
-          {unsupportedReasonLabel(profile.unsupported_reason)}
-        </p>
+        <FormStatus
+          tone="warning"
+          size="xs"
+          className="mt-3"
+          message={`${t("sourceProfile.unsupportedReason")}: ${unsupportedReasonLabel(profile.unsupported_reason)}`}
+        />
       ) : null}
       {warnings.length > 0 ? (
         <ul className="mt-3 space-y-1 text-xs text-warning-fg">

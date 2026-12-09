@@ -150,7 +150,7 @@ export function AidpIntegrationCard({
           // 再取得の失敗は、前の内容を出したまま知らせる。
           <FormStatus
             tone="danger"
-            className="text-xs"
+            size="xs"
             message={errorMessage?.(query.error) ?? t("settings.aidp.loadError")}
           />
         ) : null}
@@ -252,7 +252,7 @@ export function AidpIntegrationCard({
             {notice ? (
               <FormStatus
                 tone={notice.tone}
-                className="text-xs"
+                size="xs"
                 message={notice.message}
               />
             ) : null}

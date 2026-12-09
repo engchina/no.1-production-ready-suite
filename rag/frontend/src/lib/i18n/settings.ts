@@ -60,12 +60,15 @@ export const settingsJa = {
     "保存されていない変更があります。閉じると編集内容は破棄されます。",
   "settings.parserAdapters.connection.discardConfirm": "破棄して閉じる",
   "settings.parserAdapters.connection.description":
-    "接続先とモデルを保存してから接続を確認します。API key は再表示されず、空欄のまま保存すると現在値を保持します。",
+    "接続先とモデルを保存してから接続を確認します。",
   "settings.parserAdapters.connection.endpoint": "Endpoint",
   "settings.parserAdapters.connection.model": "Model",
   "settings.parserAdapters.connection.apiKey": "API key",
-  "settings.parserAdapters.connection.apiKeyRetained": "設定済み（空欄なら保持）",
-  "settings.parserAdapters.connection.clearApiKey": "保存済み API key を削除",
+  "settings.parserAdapters.connection.apiKeySaved": "保存済み",
+  "settings.parserAdapters.connection.apiKeyNotSet": "未設定",
+  "settings.parserAdapters.connection.apiKeyShow": "API key を表示",
+  "settings.parserAdapters.connection.apiKeyHide": "API key を隠す",
+  "settings.parserAdapters.connection.clearApiKey": "保存済み API key を削除する",
   "settings.parserAdapters.connection.configured": "設定済み",
   "settings.parserAdapters.connection.test": "接続を確認",
   "settings.parserAdapters.connection.testing": "{backend} への接続を確認しています",
@@ -561,10 +564,8 @@ export const settingsJa = {
     "公式 huggingface.co へ到達しづらい環境ではミラーを指定します。空欄なら公式 hub を使います。",
   "settings.huggingface.field.token": "ダウンロード token",
   "settings.huggingface.placeholder.token": "hf_xxxxxxxxxxxxxxxx",
-  "settings.huggingface.placeholder.tokenSaved": "保存済み(変更する場合だけ入力)",
   "settings.huggingface.helper.token":
     "gated モデルや rate limit 緩和のための HuggingFace アクセス token。各 parser コンテナへ env で渡します。",
-  "settings.huggingface.helper.tokenSaved": "token は保存済みです。変更する場合だけ入力してください。",
   "settings.huggingface.secrets.saved": "保存済み",
   "settings.huggingface.secrets.notSet": "未設定",
   "settings.huggingface.secrets.clearToken": "保存済み token を削除する",
@@ -572,11 +573,7 @@ export const settingsJa = {
   "settings.huggingface.secrets.hide": "token を隠す",
   "settings.huggingface.actions.label": "HuggingFace 設定の操作",
   "settings.huggingface.actions.save": "保存",
-  "settings.huggingface.actions.saved": "HuggingFace 設定を保存しました",
-  "settings.huggingface.hint":
-    "保存した値は backend/.env(キー: RAG_HUGGINGFACE_TOKEN / RAG_HUGGINGFACE_ENDPOINT)に書き込まれ、サービス起動時に各 parser へ渡します。起動中のサービスは再起動で反映されます。",
-  "settings.huggingface.hintCache":
-    "モデルは各 parser の実行ユーザーのキャッシュ(~/.cache)へ保存します。本番は配備時にモデルを取得済みのため、この設定は実行時のダウンロードと認証にだけ使います。",
+  "settings.huggingface.actions.saved": "HuggingFace 設定を保存しました。起動中のサービスは再起動で反映されます。",
   "settings.database.subtitle": "Oracle AI Database への接続を設定します。",
   "settings.systemTables.subtitle":
     "RAG の内部 schema、migration、索引の状態を確認・初期化します。",

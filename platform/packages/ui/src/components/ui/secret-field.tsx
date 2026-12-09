@@ -18,6 +18,12 @@ import {
   labeledFieldWidthClasses,
 } from "./control-size";
 
+/**
+ * 保存済みのとき helper の末尾に出す、空欄で保存したときの扱い。3 製品の secret の欄で同じ文にそろえるため
+ * `packages/ui` が持つ（`DEFAULT_REQUIRED_LABEL` と同じ扱い。#6255）。
+ */
+export const SECRET_KEEP_HINT = "空欄のまま保存すると、保存済みの値を保持します。";
+
 /** 保存済みの値を削除する指定（保存済みの値があるときだけ表示する）。 */
 export interface SecretFieldClearOption {
   /** 翻訳済みの文言（例:「保存済みパスワードを削除する」）。 */
@@ -53,7 +59,7 @@ export interface SecretFieldProps {
   revealPendingLabel?: string;
   /** 保存済みの値を取り出せなかったときの文言。 */
   revealError?: string | null;
-  /** 翻訳済みの補足。 */
+  /** 翻訳済みの補足（用途など。保存済みかどうかで変えない）。保存済みのときは末尾に `SECRET_KEEP_HINT` が続く。 */
   helper?: ReactNode;
   /** 翻訳済みのエラー。指定時は aria-invalid と枠線の色が変わる。 */
   error?: string;
@@ -66,6 +72,13 @@ export interface SecretFieldProps {
   /** 保存済みの値を削除する指定。hasSavedSecret のときだけ入力欄の下に出し、指定中は入力欄を無効にする。 */
   clearOption?: SecretFieldClearOption;
   autoComplete?: string;
+  /**
+   * 空欄で保存すると保存済みの値を保持する欄か（既定 true）。空欄では保存できない画面（保存ボタンが空欄で押せない）は
+   * false にし、`SECRET_KEEP_HINT` を出さない（#6255）。
+   */
+  keepsSavedOnBlank?: boolean;
+  /** 入力できる最大の文字数（input の maxLength）。 */
+  maxLength?: number;
   /** 高さ（既定 md = 36px）。同じ行の Button と同じ size にする（#613）。 */
   size?: ControlSize;
   /** 幅（既定は親の幅いっぱい）。sm（640px）未満は全幅（#613）。 */
@@ -105,6 +118,8 @@ export function SecretField({
   disabled = false,
   clearOption,
   autoComplete = "off",
+  keepsSavedOnBlank = true,
+  maxLength,
   size = "md",
   width,
   className,
@@ -115,12 +130,15 @@ export function SecretField({
   const visible = visibleProp ?? visibleState;
   const clearing = hasSavedSecret && Boolean(clearOption?.checked);
   const inputDisabled = disabled || clearing;
+  // 空欄で保存したときの扱いは部品が書く（呼び出し側は書かない）。削除の指定中は保持しないので出さない（#6255）。
+  const keepHint = keepsSavedOnBlank && hasSavedSecret && !clearing;
+  const hasHint = Boolean(helper) || keepHint;
 
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   const revealErrorId = `${id}-reveal-error`;
   const describedBy =
-    [helper ? hintId : "", error ? errorId : "", revealError ? revealErrorId : ""]
+    [hasHint ? hintId : "", error ? errorId : "", revealError ? revealErrorId : ""]
       .filter(Boolean)
       .join(" ") || undefined;
 
@@ -136,7 +154,7 @@ export function SecretField({
     onVisibleChange?.(next);
   }
 
-  const widthClasses = labeledFieldWidthClasses(width, widthScope, Boolean(helper || error || revealError));
+  const widthClasses = labeledFieldWidthClasses(width, widthScope, hasHint || Boolean(error || revealError));
 
   return (
     // 段の幅（width）は入力欄に付け、ラベルと必須の印は入力欄の幅で折り返さない（#1746）。
@@ -168,6 +186,7 @@ export function SecretField({
           autoComplete={autoComplete}
           spellCheck={false}
           placeholder={placeholder}
+          maxLength={maxLength}
           onChange={(event) => onValueChange(event.target.value)}
           className={cn(fieldControlClass, CONTROL_MIN_HEIGHT_CLASS[size], "pr-11", error ? "border-danger-fg" : "border-border-control")}
         />
@@ -187,15 +206,16 @@ export function SecretField({
           className="absolute inset-y-0 right-0 h-full min-h-0 rounded-l-none disabled:border-transparent disabled:bg-transparent aria-disabled:border-transparent aria-disabled:bg-transparent"
         />
       </div>
-      {helper ? (
+      {hasHint ? (
         <p id={hintId} className={cn("text-xs leading-relaxed text-fg-muted", widthClasses.text)}>
           {helper}
+          {keepHint ? SECRET_KEEP_HINT : null}
         </p>
       ) : null}
       <FieldError id={errorId} message={error} className={widthClasses.text} />
       {revealError ? (
         <div id={revealErrorId} className={widthClasses.text}>
-          <FormStatus tone="danger" className="text-xs" message={revealError} />
+          <FormStatus tone="danger" size="xs" message={revealError} />
         </div>
       ) : null}
       {hasSavedSecret && clearOption ? (

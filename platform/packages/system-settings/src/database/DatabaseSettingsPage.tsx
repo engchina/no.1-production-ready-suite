@@ -525,11 +525,6 @@ export function DatabaseSettingsPage({
                   notSetLabel={t("settings.database.secrets.notSet")}
                   showLabel={t("settings.database.secrets.show")}
                   hideLabel={t("settings.database.secrets.hide")}
-                  helper={
-                    settings.has_password
-                      ? t("settings.database.helper.passwordSavedCompact")
-                      : t("settings.database.helper.passwordRequired")
-                  }
                   error={errors.password}
                   width="md"
                   clearOption={{
@@ -616,11 +611,7 @@ export function DatabaseSettingsPage({
                           ? undefined
                           : t("settings.database.placeholder.secret")
                       }
-                      helper={
-                        settings.has_wallet_password
-                          ? t("settings.database.helper.walletPasswordSaved")
-                          : t("settings.database.helper.walletPasswordEmpty")
-                      }
+                      helper={t("settings.database.helper.walletPassword")}
                       error={errors.walletPassword}
                       width="md"
                       clearOption={{
@@ -654,7 +645,7 @@ export function DatabaseSettingsPage({
                     />
                     <FormStatus
                       tone="info"
-                      className="text-xs lg:col-span-full"
+                      size="xs" className="lg:col-span-full"
                       message={t(
                         "settings.database.walletlessTls.walletSkipped",
                       )}
@@ -711,10 +702,6 @@ export function DatabaseSettingsPage({
                 error={test.error}
                 errorMessage={errorMessage}
               />
-
-              <p className="text-xs leading-relaxed text-fg-muted">
-                {t("settings.database.hint")}
-              </p>
             </CardContent>
           </Card>
         </form>
@@ -1064,7 +1051,7 @@ function AdbManagementCard({
             actionError ? (
               <FormStatus
                 tone="danger"
-                className="text-xs"
+                size="xs"
                 message={actionError}
               />
             ) : null
@@ -1098,7 +1085,7 @@ function AdbManagementCard({
         ) : null}
 
         {infoError ? (
-          <FormStatus tone="danger" className="text-xs" message={infoError} />
+          <FormStatus tone="danger" size="xs" message={infoError} />
         ) : null}
 
         {showInfoPanel && info ? <AdbInfoPanel info={info} /> : null}
@@ -1118,7 +1105,7 @@ function AdbInfoPanel({ info }: { info: AdbInfoData }) {
       {!known ? (
         <FormStatus
           tone={messageTone}
-          className="text-xs"
+          size="xs"
           message={info.message}
         />
       ) : null}
@@ -1320,6 +1307,18 @@ function WalletUploadField({
             : ""
         }
         hint={t("settings.database.wallet.help")}
+        // 状態は色だけで表さず、ラベルの行の右端の StatusBadge（アイコン + 文言）で出す（#722・#6255）。
+        status={
+          <StatusBadge
+            className="py-0"
+            variant={settings.wallet_uploaded ? "success" : "neutral"}
+            label={
+              settings.wallet_uploaded
+                ? t("settings.database.wallet.statusConfigured")
+                : t("settings.database.wallet.statusNotConfigured")
+            }
+          />
+        }
         errorText={validationError}
         loading={uploadPending}
         loadingText={t("settings.database.actions.uploadingWallet")}
@@ -1327,18 +1326,27 @@ function WalletUploadField({
         dataTestId="oracle-wallet-upload"
         onFiles={([file]) => onUpload(file)}
       />
+      {/* 保存先は欄の情報なので先に置き、案内・エラーはその下に出す（#6255）。 */}
+      <div className="space-y-1 text-xs leading-relaxed text-fg-muted">
+        <p>
+          <span>{t("settings.database.wallet.location")}:</span>{" "}
+          <span className="break-all text-fg">
+            {settings.wallet_dir || "—"}
+          </span>
+        </p>
+      </div>
 
       {autoDownloadPending ? (
         <FormStatus
           tone="info"
-          className="text-xs"
+          size="xs"
           message={t("settings.database.wallet.autoDownload.pending")}
         />
       ) : null}
       {!settings.wallet_uploaded && !canAutoDownload ? (
         <FormStatus
           tone="info"
-          className="text-xs"
+          size="xs"
           message={t("settings.database.wallet.autoDownload.missingOcid")}
         />
       ) : null}
@@ -1346,7 +1354,7 @@ function WalletUploadField({
         <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
           <FormStatus
             tone="danger"
-            className="min-w-0 flex-1 text-xs"
+            size="xs" className="min-w-0 flex-1"
             message={autoDownloadError}
           />
           <Button
@@ -1364,29 +1372,8 @@ function WalletUploadField({
       ) : null}
 
       {uploadError ? (
-        <FormStatus tone="danger" className="text-xs" message={uploadError} />
+        <FormStatus tone="danger" size="xs" message={uploadError} />
       ) : null}
-
-      <div className="space-y-1 text-xs leading-relaxed text-fg-muted">
-        {/* Wallet の状態は色だけで表さず、StatusBadge（アイコン + 文言）で出す（messaging.md §10。#722）。 */}
-        <p className="flex flex-wrap items-center gap-2">
-          <span>{t("settings.database.wallet.status")}:</span>
-          <StatusBadge
-            variant={settings.wallet_uploaded ? "success" : "warning"}
-            label={
-              settings.wallet_uploaded
-                ? t("settings.database.wallet.statusConfigured")
-                : t("settings.database.wallet.statusNotConfigured")
-            }
-          />
-        </p>
-        <p>
-          <span>{t("settings.database.wallet.location")}:</span>{" "}
-          <span className="break-all text-fg">
-            {settings.wallet_dir || "—"}
-          </span>
-        </p>
-      </div>
     </div>
   );
 }

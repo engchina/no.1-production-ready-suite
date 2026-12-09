@@ -87,12 +87,12 @@ test("データベース設定から Wallet ZIP をアップロードできる",
   await expect(page.getByLabel("データベースユーザー")).toHaveValue("rag_app");
   await expect(page.getByLabel("データベースパスワード")).toBeVisible();
   // 共有画面（NL2SQL と同じ。#108）は右側の構成状態・.env プレビュー・運用メモを持たない。
-  await expect(main.getByText("Wallet状態:")).toBeVisible();
-  // 「未設定」は secret の入力欄のバッジ（SecretField。#296）にも出るので、Wallet 状態の行に絞る。
-  const walletStatus = main.locator("p").filter({ hasText: "Wallet状態:" });
-  await expect(walletStatus).toContainText("未設定");
-  // 色の文字だけにせず、アイコン付きの StatusBadge で出す（#722）。
-  await expect(walletStatus.locator('[data-status-variant="warning"]')).toHaveText("未設定");
+  // 「未設定」は secret の入力欄のバッジ（SecretField。#296）にも出るので、Wallet の欄に絞る。
+  // 色の文字だけにせず、ラベルの行の右端のアイコン付きの StatusBadge で出す（#722・#6255）。
+  const walletStatus = main.getByTestId("oracle-wallet-upload").locator("[data-status-variant]");
+  await expect(walletStatus).toHaveText("未設定");
+  await expect(walletStatus).toHaveAttribute("data-status-variant", "neutral");
+  await expect(main.getByText("Wallet状態")).toHaveCount(0);
   await expect(main.getByText("/u01/aipoc/instantclient_23_26/network/admin")).toBeVisible();
   await expect(page.getByRole("heading", { name: ".env プレビュー" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "運用メモ" })).toHaveCount(0);

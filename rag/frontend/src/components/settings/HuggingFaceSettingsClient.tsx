@@ -174,16 +174,8 @@ export function HuggingFaceSettingsClient() {
                     notSetLabel={t("settings.huggingface.secrets.notSet")}
                     showLabel={t("settings.huggingface.secrets.show")}
                     hideLabel={t("settings.huggingface.secrets.hide")}
-                    placeholder={
-                      settings.token_configured
-                        ? t("settings.huggingface.placeholder.tokenSaved")
-                        : t("settings.huggingface.placeholder.token")
-                    }
-                    helper={
-                      settings.token_configured
-                        ? t("settings.huggingface.helper.tokenSaved")
-                        : t("settings.huggingface.helper.token")
-                    }
+                    placeholder={t("settings.huggingface.placeholder.token")}
+                    helper={t("settings.huggingface.helper.token")}
                     clearOption={{
                       label: t("settings.huggingface.secrets.clearToken"),
                       checked: form.clearToken,
@@ -207,11 +199,6 @@ export function HuggingFaceSettingsClient() {
                   ]}
                   status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
                 />
-
-                <div className="space-y-1 text-xs leading-relaxed text-fg-muted">
-                  <p>{t("settings.huggingface.hint")}</p>
-                  <p>{t("settings.huggingface.hintCache")}</p>
-                </div>
               </CardContent>
             </Card>
           </div>

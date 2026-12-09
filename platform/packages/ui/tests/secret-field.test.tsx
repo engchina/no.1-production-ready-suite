@@ -33,6 +33,25 @@ const secretInput = (html: string) => openingTag(html, /^<input\b[^>]*id="api-ke
 const toggleButton = (html: string) => openingTag(html, /^<button\b/);
 
 describe("SecretField", () => {
+  it("保存済みのときだけ helper の末尾に保持の 1 文を出し、削除の指定中と未設定では出さない（#6255）", () => {
+    const keep = "空欄のまま保存すると、保存済みの値を保持します。";
+    const clear = { label: "保存済み API key を削除する", onCheckedChange: noop };
+    const saved = render({ hasSavedSecret: true, helper: "Bearer 認証で使います。", clearOption: { ...clear, checked: false } });
+    expect(saved).toContain(`>Bearer 認証で使います。${keep}</p>`);
+    expect(secretInput(saved)).toContain('aria-describedby="api-key-hint"');
+    // helper が無くても保存済みなら出す（説明の段は aria-describedby で結ぶ）。
+    expect(secretInput(render({ hasSavedSecret: true }))).toContain('aria-describedby="api-key-hint"');
+    expect(render({ hasSavedSecret: true })).toContain(keep);
+    expect(render({ hasSavedSecret: true, clearOption: { ...clear, checked: true } })).not.toContain(keep);
+    expect(render({ hasSavedSecret: false, helper: "Bearer 認証で使います。" })).not.toContain(keep);
+    // 空欄では保存できない欄は出さない。
+    expect(render({ hasSavedSecret: true, keepsSavedOnBlank: false })).not.toContain(keep);
+  });
+
+  it("maxLength を入力欄に渡す", () => {
+    expect(secretInput(render({ maxLength: 512 }))).toContain('maxLength="512"');
+  });
+
   it("既定はマスク入力で、未設定のバッジ（アイコン付き）と表示の切り替えを入力欄の直後に出す", () => {
     const html = render({ helper: "Bearer 認証で使います。" });
     expect(html).toMatch(/<label for="api-key"[^>]*>API key<\/label>/);

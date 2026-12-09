@@ -84,7 +84,7 @@ export function ExtractionFieldsEditor() {
         usesStandard ? (
           <FormStatus
             tone="info"
-            className="text-xs"
+            size="xs"
             message={t("settings.extractionFields.usingStandard")}
           />
         ) : null

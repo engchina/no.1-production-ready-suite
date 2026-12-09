@@ -425,9 +425,6 @@ export function UploadStorageSettingsPage({
                     }
                   />
                 ) : null}
-                {form.backend === "oci" ? (
-                  <p className="text-xs leading-relaxed text-fg-muted">{m.testHint}</p>
-                ) : null}
               </CardContent>
             </Card>
           </div>

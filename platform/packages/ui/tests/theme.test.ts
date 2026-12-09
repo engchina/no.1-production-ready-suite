@@ -51,18 +51,15 @@ function createStore(initial: ThemePreference) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("resolveDark", () => {
-  it("light / dark は OS 設定に関係なく固定、system は OS 設定に追従する", () => {
+  it("light / dark は OS 設定に関係なく固定（OS に追従する「自動」は持たない。#6255）", () => {
     installDom(true);
     expect(resolveDark("light")).toBe(false);
     expect(resolveDark("dark")).toBe(true);
-    expect(resolveDark("system")).toBe(true);
-    installDom(false);
-    expect(resolveDark("system")).toBe(false);
   });
 });
 
 describe("initTheme", () => {
-  it("初期値を反映し、ストアの変更と OS 設定の変更（system のときだけ）に追従する", () => {
+  it("初期値を反映し、ストアの変更に追従する。OS 設定の変更には追従しない", () => {
     const dom = installDom(false);
     const store = createStore("dark");
     initTheme(store);
@@ -71,13 +68,8 @@ describe("initTheme", () => {
     store.setTheme("light");
     expect(dom.isDark()).toBe(false);
 
-    // light 固定中は OS がダークになっても変えない
+    // OS がダークになっても変えない
     dom.setSystemDark(true);
-    expect(dom.isDark()).toBe(false);
-
-    store.setTheme("system");
-    expect(dom.isDark()).toBe(true);
-    dom.setSystemDark(false);
     expect(dom.isDark()).toBe(false);
   });
 });

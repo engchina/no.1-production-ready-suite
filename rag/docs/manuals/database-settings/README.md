@@ -56,7 +56,7 @@ RAG は、文書の索引や会話などのデータを Oracle AI Database に�
 |---|---|
 | データベースユーザー | 管理者が用意したアプリ用ユーザー。架空の記入例は `SAMPLE_APP` |
 | データベースパスワード | 新しく設定・更新する場合に入力。保存済みなら空欄で既存値を保持 |
-| Wallet（ZIP） | 対象 DB の正しい Wallet ZIP。現在の状態は「Wallet状態: 設定済み」などで確認 |
+| Wallet（ZIP） | 対象 DB の正しい Wallet ZIP。現在の状態は「Wallet（ZIP）」の右端のバッジ（「設定済み」/「未設定」）で確認 |
 | Wallet パスワード | 暗号化 Wallet の利用に必要な値。保存済みなら空欄で既存値を保持 |
 | サービス名 / DSN | Wallet の `tnsnames.ora` から検出された接続サービスを選択。架空の名前の例は `sampledb_low` |
 

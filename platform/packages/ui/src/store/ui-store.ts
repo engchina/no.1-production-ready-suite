@@ -10,8 +10,8 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
  * このストアは「アプリ側の利便フック」という位置づけ。
  */
 
-/** 配色テーマ。"system" は OS の prefers-color-scheme に追従。既定は "light"。 */
-export type ThemePreference = "light" | "dark" | "system";
+/** 配色テーマ。既定は "light"（OS の設定に追従する「自動」は持たない。#6255）。 */
+export type ThemePreference = "light" | "dark";
 
 export interface UiState {
   sidebarCollapsed: boolean;
@@ -101,7 +101,9 @@ export function createUiStore(options: CreateUiStoreOptions) {
               delete collapsedSections[oldKey];
             }
           }
-          return { ...current, ...saved, collapsedSections };
+          // 保存済みの "dark" 以外（以前の "system" など）はライトとして読む（#6255）。
+          const theme: ThemePreference = saved.theme === "dark" ? "dark" : "light";
+          return { ...current, ...saved, collapsedSections, theme };
         },
         partialize: (state) => ({
           sidebarCollapsed: state.sidebarCollapsed,

@@ -200,11 +200,11 @@ updated: 2026-12-07
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
-| APP-001 | 初期表示 | 外観と証明書のページを開く | 「配色テーマ」に「ライト」「ダーク」「自動（OS 設定）」のボタンが表示され、保存値が無ければ「ライト」が選択済み（`aria-pressed`）（e2e: `nl2sql-system-settings.spec.ts`） | `appearance/theme-light.localstorage.json` |
+| APP-001 | 初期表示 | 外観と証明書のページを開く | 「配色テーマ」に「ライト」「ダーク」の 2 つのボタンだけが表示され、保存値が無ければ「ライト」が選択済み（`aria-pressed`）（e2e: `nl2sql-system-settings.spec.ts`） | `appearance/theme-light.localstorage.json` |
 | APP-002 | ダーク切替 | 「ダーク」を押し reload | `html` に `dark` の class が付き、reload 後も維持され、localStorage に `theme: "dark"` が残る（e2e: `nl2sql-system-settings.spec.ts`） | `appearance/theme-dark.localstorage.json` |
-| APP-003 | システム切替 | 「自動（OS 設定）」を押し OS preference を mock | prefers-color-scheme に応じて light/dark が適用される（e2e: `nl2sql-system-settings.spec.ts`） | `appearance/theme-system.localstorage.json` |
+| APP-003 | OS の配色に追従しない | 「ライト」を押し、OS preference を dark に mock する。以前の保存値 `theme: "system"` で開く | OS が dark でも `html` に `dark` の class が付かない。以前の `"system"` はライトとして読み、「ライト」が選択済み（e2e: `nl2sql-system-settings.spec.ts`、単体: `platform/packages/ui/tests/ui-store-migration.test.ts`。#6255） | `appearance/theme-legacy-system.localstorage.json` |
 | APP-004 | API 非依存 | Network tab を監視しながら切替 | theme 切替で settings API が呼ばれない | - |
-| APP-005 | サイドバー状態との共存 | sidebarCollapsed / collapsedSections を含む保存値で開く | theme と sidebar 状態が同じ storage key 内で維持される | `appearance/theme-system.localstorage.json` |
+| APP-005 | サイドバー状態との共存 | sidebarCollapsed / collapsedSections を含む保存値で開く | theme と sidebar 状態が同じ storage key 内で維持される | `appearance/theme-legacy-system.localstorage.json` |
 
 ## 10. 推奨 Playwright fixture 利用例
 

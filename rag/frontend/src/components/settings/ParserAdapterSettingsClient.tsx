@@ -391,9 +391,7 @@ function OverviewCard({
             disabled={saving}
           />
           {form.adapter_backend === "local" ? (
-            <p className="text-xs leading-relaxed text-warning-fg">
-              {t("settings.parserAdapters.legacyBackendNotice")}
-            </p>
+            <FormStatus tone="warning" size="xs" message={t("settings.parserAdapters.legacyBackendNotice")} />
           ) : null}
         </div>
         <dl className="grid grid-cols-1 gap-3 md:grid-cols-3">

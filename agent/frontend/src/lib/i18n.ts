@@ -722,10 +722,9 @@ const agentJa = {
   "chat.attachments.warning.columns_truncated": "列が多いため一部の列を読み取りました。",
   "chat.attachments.warning.pages_truncated": "ページが多いため途中までを読み取りました。",
   "appearance.theme.label": "配色テーマ",
-  "appearance.theme.hint": "画面全体の配色を切り替えます。「自動」は OS の設定に追従します。",
+  "appearance.theme.hint": "画面全体の配色を切り替えます。",
   "appearance.theme.light": "ライト",
   "appearance.theme.dark": "ダーク",
-  "appearance.theme.system": "自動（OS 設定）",
 
   "nav.chat": "チャット",
   "chat.title": "チャット",
@@ -1938,7 +1937,6 @@ const agentJa = {
   "settings.mcpConnections.apiKeyHide": "API キーを隠す",
   "settings.mcpConnections.oauthSecretShow": "OAuth Client Secret を表示",
   "settings.mcpConnections.oauthSecretHide": "OAuth Client Secret を隠す",
-  "settings.mcpConnections.secretKeepHint": "空のまま保存すると、保存済みの値を使い続けます。",
   "settings.mcpConnections.urlMaskedHint":
     "保存済みの URL の資格情報は「***」で伏せて表示しています。URL を変えずに保存すると、保存済みの URL を使い続けます。資格情報は「認証」の欄へ移してください。",
   "run.search": "質問・実行 ID・業務 Agent で絞り込み",

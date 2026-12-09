@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type ReactNode,
 } from "react";
 import {
   FileSpreadsheet,
@@ -44,6 +45,8 @@ export interface FileDropzoneProps {
   clearText?: string;
   clearAriaLabel?: string;
   hint?: string;
+  /** ラベルの行の右端に出す状態（`StatusBadge`。SecretField の保存済みのバッジと同じ位置。#6255）。 */
+  status?: ReactNode;
   errorText?: string;
   icon?: FileDropzoneIcon;
   required?: boolean;
@@ -52,6 +55,11 @@ export interface FileDropzoneProps {
   clearDisabled?: boolean;
   resetSignal?: string | number;
   className?: string;
+  /**
+   * ドロップ領域とラベルの行（状態のバッジ）だけに付けるクラス（段の幅など）。補足・エラーの文は外枠の幅で
+   * 折り返し、狭めない（FormGrid の行に 1 つの欄の補足は行の幅。#5817・#6255）。
+   */
+  controlClassName?: string;
   dataTestId?: string;
   onFiles: (files: File[]) => void | Promise<void>;
   onClear?: () => void;
@@ -75,6 +83,7 @@ export function FileDropzone({
   clearText = t("common.fileDropzone.clear"),
   clearAriaLabel,
   hint = "",
+  status,
   errorText = "",
   icon = "upload",
   required = false,
@@ -83,6 +92,7 @@ export function FileDropzone({
   clearDisabled,
   resetSignal = 0,
   className,
+  controlClassName,
   dataTestId,
   onFiles,
   onClear,
@@ -181,8 +191,15 @@ export function FileDropzone({
       className={cn("grid min-w-0 gap-1 text-sm font-medium text-fg", className)}
       data-testid={dataTestId}
     >
-      <FieldLabel htmlFor={inputId} label={label} required={required} />
-      <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+      {status ? (
+        <div className={cn("flex min-h-5 flex-wrap items-center justify-between gap-2", controlClassName)}>
+          <FieldLabel htmlFor={inputId} label={label} required={required} />
+          {status}
+        </div>
+      ) : (
+        <FieldLabel htmlFor={inputId} label={label} required={required} />
+      )}
+      <div className={cn("grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]", controlClassName)}>
         <label
           htmlFor={inputId}
           data-testid={dataTestId ? `${dataTestId}-dropzone` : undefined}

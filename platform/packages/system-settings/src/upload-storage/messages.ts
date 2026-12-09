@@ -39,8 +39,6 @@ export const UPLOAD_STORAGE_MESSAGES = {
   test: "接続を確認",
   testRunning: "OCI Object Storage の bucket と権限を確かめています。",
   testError: "接続を確認できませんでした。",
-  testHint:
-    "保存の前にも同じ確認を行います。bucket が無い・権限が足りないときは保存しません。確認では、確認用の小さな object を書き込んで削除します。",
   testStagesLabel: "確認の段階",
   testStageConfig: "OCI 認証の設定",
   testStageBucket: "bucket の確認",

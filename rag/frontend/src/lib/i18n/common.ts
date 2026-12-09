@@ -107,10 +107,9 @@ export const commonJa = {
   "security.permissions.knowledgeBasesSystemAdmin":
     "SYSTEM_ADMIN はすべてのナレッジベースを自動的に利用できます。個別設定は不要です。",
   "appearance.theme.label": "配色テーマ",
-  "appearance.theme.hint": "画面全体の配色を切り替えます。「自動」は OS の設定に追従します。",
+  "appearance.theme.hint": "画面全体の配色を切り替えます。",
   "appearance.theme.light": "ライト",
   "appearance.theme.dark": "ダーク",
-  "appearance.theme.system": "自動（OS 設定）",
   "imagePurpose.label": "画像の用途",
   "imagePurpose.record": "実データ・記録",
   "imagePurpose.example": "画面例・説明用",

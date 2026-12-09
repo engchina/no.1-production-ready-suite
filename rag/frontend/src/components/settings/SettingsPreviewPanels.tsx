@@ -72,7 +72,7 @@ export function SettingsPreviewCard({
         {copyFailed ? (
           <FormStatus
             tone="danger"
-            className="text-xs"
+            size="xs"
             message={t("settings.preview.copy.failed")}
           />
         ) : null}

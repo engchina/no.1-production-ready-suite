@@ -96,8 +96,9 @@ describe("DatabaseSettingsPage", () => {
     expect(html).not.toContain("保存中");
     // サポートするリージョンの保存値では案内を出さない（#660）。
     expect(html).not.toContain("はサポートしていません");
-    // Wallet の状態は色の文字ではなく StatusBadge（アイコン付き）で出す（#722）。
-    expect(html).toMatch(/Wallet状態:<\/span><span data-status-variant="success"[^>]*><span class="pr-icon-line"><svg[\s\S]*?<\/svg><\/span><span[^>]*>設定済み<\/span><\/span>/);
+    // Wallet の状態は色の文字ではなく StatusBadge（アイコン付き）で、ラベルの行の右端に出す（#722・#6255）。
+    expect(html).toMatch(/Wallet（ZIP）[\s\S]*?<\/label><span data-status-variant="success"[^>]*><span class="pr-icon-line"><svg[\s\S]*?<\/svg><\/span><span[^>]*>設定済み<\/span><\/span>/);
+    expect(html).not.toContain("Wallet状態");
   });
 
   it("パスワードの欄は保存済み・未保存とも偽のマスク（*）の placeholder を出さない（#6253）", () => {
@@ -159,11 +160,11 @@ describe("DatabaseSettingsPage", () => {
     expect(render(<DatabaseSettingsPage api={api} />, client)).toContain(
       "保存済みのリージョン xx-synthetic-1 はサポートしていません。",
     );
-    // Wallet が未設定のときは warning の StatusBadge（#722）。
+    // Wallet が未設定のときは neutral の StatusBadge（SecretField の「未設定」と同じ。#722・#6255）。
     const missingWallet = new QueryClient();
     missingWallet.setQueryData(DATABASE_SETTINGS_QUERY_KEY, { ...settings, wallet_uploaded: false });
     expect(render(<DatabaseSettingsPage api={api} />, missingWallet)).toMatch(
-      /Wallet状態:<\/span><span data-status-variant="warning"[^>]*>[\s\S]*?未設定<\/span>/,
+      /Wallet（ZIP）[\s\S]*?<\/label><span data-status-variant="neutral"[^>]*>[\s\S]*?未設定<\/span>/,
     );
   });
   it("欄は FormGrid に置き、値の種類の段の幅にする。OCID は全幅、placeholder は欄に収まる短い例（#1891）", () => {

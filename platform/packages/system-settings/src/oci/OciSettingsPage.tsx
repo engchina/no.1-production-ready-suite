@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   Cloud,
   KeyRound,
   RefreshCw,
@@ -18,6 +17,9 @@ import {
   CardHeader,
   CardTitle,
   FormActionBar,
+  cn,
+  FIELD_BOX_AUTO_TEXT_CLASS,
+  FIELD_WIDTH_CLASS,
   FormGrid,
   FormSkeleton,
   FormStatus,
@@ -536,26 +538,25 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
                 onValueChange={(value) => updateDraft("region", value)}
                 disabled={busy}
                 error={errorText(errors.region, "region")}
-                helper={t("settings.oci.helper.region")}
                 placeholder={t("settings.oci.placeholder.region")}
                 width="sm"
                 required
               />
+              {/* 秘密鍵も FormGrid の 1 つのセルに置く（最大 60rem の上限の外に出さない。Wallet ZIP と同じ幅。#6255）。 */}
+              <PrivateKeyDropzoneField
+                id="oci-key-file"
+                label={t("settings.oci.field.keyFile")}
+                value={draft.keyFile}
+                error={errorText(errors.keyFile, "keyFile")}
+                // 鍵のファイルの読み込み中は、その欄が loading でフォーカスを保つ（#835）。
+                disabled={busy && keyFileState !== "loading"}
+                fileState={keyFileState}
+                fileMessage={keyFileMessage}
+                keyFileExists={keyFileExists}
+                onFileChange={selectKeyFile}
+                required
+              />
             </FormGrid>
-
-            <PrivateKeyDropzoneField
-              id="oci-key-file"
-              label={t("settings.oci.field.keyFile")}
-              value={draft.keyFile}
-              error={errorText(errors.keyFile, "keyFile")}
-              // 鍵のファイルの読み込み中は、その欄が loading でフォーカスを保つ（#835）。
-              disabled={busy && keyFileState !== "loading"}
-              fileState={keyFileState}
-              fileMessage={keyFileMessage}
-              keyFileExists={keyFileExists}
-              onFileChange={selectKeyFile}
-              required
-            />
 
             <SectionActions
               ariaContext={t("nav.settingsOci")}
@@ -569,7 +570,6 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               onTest={() => void testAuthConfig()}
             />
             <ConfigTestContent state={configTestState} />
-            <p className="text-xs leading-relaxed text-fg-muted">{t("settings.oci.hint")}</p>
           </CardContent>
         </Card>
 
@@ -1016,18 +1016,16 @@ function PrivateKeyDropzoneField({
   const isConfigured = keyFileExists === true || fileState === "success";
   const warning =
     keyFileExists === false && fileState !== "success" ? t("settings.oci.keyFile.missing") : "";
-  const statusMessage =
-    fileState === "success"
-      ? t("settings.oci.privateKey.loaded")
-      : keyFileExists === true
-        ? t("settings.oci.privateKey.configuredOnServer")
-        : "";
-  const helper = isConfigured
-    ? t("settings.oci.privateKey.helpConfigured")
-    : t("settings.oci.privateKey.helpUpload");
+  // 読み込んだ直後の操作の結果だけを出す。設定済みかどうかはラベルの行のバッジが示す（#6255）。
+  const statusMessage = fileState === "success" ? t("settings.oci.privateKey.loaded") : "";
+  // 説明は用途だけ（状態で変えない）。
+  const helper = t("settings.oci.privateKey.help");
   return (
-    <div id={id} className="space-y-2">
+    // FormGrid の行に 1 つの欄なので、補足・警告は行の幅で折り返す（外枠を行の幅まで広げる。#5817）。
+    <div id={id} className={cn("min-w-0 space-y-2", FIELD_BOX_AUTO_TEXT_CLASS)}>
       <FileDropzone
+        // ドロップ領域とバッジの行だけ段の幅（lg）で止める。データベース設定の Wallet ZIP とほぼ同じ幅（#6255）。
+        controlClassName={FIELD_WIDTH_CLASS.lg}
         disabled={disabled}
         label={label}
         ariaLabel={t("settings.oci.keyFileInput.aria")}
@@ -1037,6 +1035,17 @@ function PrivateKeyDropzoneField({
           isConfigured ? t("settings.oci.privateKey.replaceCta") : ""
         }
         hint={helper}
+        status={
+          <StatusBadge
+            className="py-0"
+            variant={isConfigured ? "success" : "neutral"}
+            label={
+              isConfigured
+                ? t("settings.oci.privateKey.statusConfigured")
+                : t("settings.oci.privateKey.statusNotConfigured")
+            }
+          />
+        }
         errorText={
           fileState === "error"
             ? fileMessage || t("settings.oci.validation.invalidKeyFile")
@@ -1048,31 +1057,24 @@ function PrivateKeyDropzoneField({
         dataTestId="oci-key-file-upload"
         onFiles={([file]) => void onFileChange(file)}
       />
-      {statusMessage ? (
-        <div id={statusId}>
-          <FormStatus
-            tone="success"
-            message={statusMessage}
-            className="text-xs"
-          />
-        </div>
-      ) : null}
       {value ? (
         <p className="break-all text-xs leading-relaxed text-fg-muted">
           {t("settings.oci.privateKey.path", { path: value })}
         </p>
       ) : null}
+      {statusMessage ? (
+        <div id={statusId}>
+          <FormStatus
+            tone="success"
+            message={statusMessage}
+            size="xs"
+          />
+        </div>
+      ) : null}
       {warning ? (
-        <p
-          id={warningId}
-          className="flex items-start gap-1.5 text-xs leading-relaxed text-warning-fg"
-          role="status"
-        >
-          <span className="pr-icon-line">
-            <AlertTriangle size={12} aria-hidden />
-          </span>
-          <span>{warning}</span>
-        </p>
+        <div id={warningId}>
+          <FormStatus tone="warning" size="xs" message={warning} />
+        </div>
       ) : null}
     </div>
   );

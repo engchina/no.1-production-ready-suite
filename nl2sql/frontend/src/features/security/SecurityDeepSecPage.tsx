@@ -30,7 +30,7 @@ import {
   INFORMATION_LIST_SCROLL_CLASS,
   INFORMATION_TABLE_FOCUS_CLASS,
   SelectField,
-  TextField,
+  SecretField,
   FieldLegend,
 } from "@production-ready/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -719,6 +719,8 @@ export function SecurityDeepSecPage() {
   const [configSaving, setConfigSaving] = useState(false);
   const [configSyncing, setConfigSyncing] = useState(false);
   const [configError, setConfigError] = useState("");
+  // 入力の検証の誤りは欄に結び付けて出す（aria-invalid・aria-describedby）。API の失敗は configError（#6255）。
+  const [passwordError, setPasswordError] = useState("");
   const [statusLoadError, setStatusLoadError] = useState("");
   const [planLoadError, setPlanLoadError] = useState("");
   const [entitlementLoadError, setEntitlementLoadError] = useState("");
@@ -1270,7 +1272,7 @@ export function SecurityDeepSecPage() {
     if (actionBlocked) return;
     const validationError = validateConfigForm();
     if (validationError) {
-      setConfigError(validationError);
+      setPasswordError(validationError);
       return;
     }
     setConfigSaving(true);
@@ -1766,12 +1768,10 @@ export function SecurityDeepSecPage() {
                   </dd>
                 </dl>
                 <div className="space-y-2">
-                  {/* 未保存のときは DeepSec の適用にパスワードの保存が必要。保存済みなら変更時だけ入力する（#531）。
-                      保存済みの状態は入力欄の補足（aria-describedby）で伝える。SecretField は表示の切り替えの文言キーが
-                      この画面に無いため、同じ見た目の TextField（type="password"）にする（#631）。 */}
-                  <TextField
+                  {/* 未保存のときは DeepSec の適用にパスワードの保存が必要（#531）。保存済みのバッジと、空欄で保存したときの
+                      説明は共有の SecretField が出す（#6255）。保存済みの値の削除はこの画面では扱わない。 */}
+                  <SecretField
                     id="deepsec-data-user-password"
-                    type="password"
                     label={t("security.deepsec.config.password")}
                     width="md"
                     required={!hasSavedDataUserPassword}
@@ -1781,18 +1781,17 @@ export function SecurityDeepSecPage() {
                     onValueChange={(value) => {
                       setDataUserPassword(value);
                       setConfigError("");
+                      setPasswordError("");
                     }}
-                    placeholder={
-                      hasSavedDataUserPassword
-                        ? t("security.deepsec.config.passwordPlaceholderSaved")
-                        : t("security.deepsec.config.passwordPlaceholderNew")
-                    }
-                    helper={
-                      hasSavedDataUserPassword
-                        ? t("security.deepsec.config.secretSaved")
-                        : t("security.deepsec.config.secretMissing")
-                    }
-                    aria-invalid={Boolean(configError)}
+                    hasSavedSecret={hasSavedDataUserPassword}
+                    // 空欄では保存できない（保存ボタンが押せない）ので、空欄で保存したときの説明は出さない。
+                    keepsSavedOnBlank={false}
+                    savedLabel={t("security.deepsec.config.secretSaved")}
+                    notSetLabel={t("security.deepsec.config.secretMissing")}
+                    showLabel={t("security.deepsec.config.passwordShow")}
+                    hideLabel={t("security.deepsec.config.passwordHide")}
+                    helper={t("security.deepsec.config.passwordHelp")}
+                    error={passwordError}
                   />
                   {configError ? <FormStatus tone="danger" message={configError} /> : null}
                 </div>
