@@ -1699,6 +1699,8 @@ function ExecutableNl2SqlWorkbench() {
                                   size="sm"
                                   summary={t("chat.requirement.applied")}
                                   summaryProps={{ "data-testid": "nl2sql-requirement-question" }}
+                                  // ラベルと値の 2 行なので詰める（既定の 0.75rem にしない。#6265）。
+                                  contentClassName="space-y-1"
                                 >
                                   <p className="text-xs leading-5 text-fg-muted">
                                     {t("nl2sql.clarification.clarifiedQuestion")}

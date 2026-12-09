@@ -105,7 +105,7 @@ describe("CSV→JSONL・Excel→JSONL の選択", () => {
 
   it("準備中の解析エンジンは、バッジと理由つきで選べない", () => {
     const roadmap = PARSER_OPTIONS.filter((option) => option.disabled);
-    expect(roadmap.map((option) => option.value)).toEqual(["dots_ocr", "oci_document_understanding"]);
+    expect(roadmap.map((option) => option.value)).toEqual(["dots_ocr"]);
     for (const option of roadmap) {
       expect(option.badge).toBe("準備中（ロードマップ）");
       expect(option.disabledReason).toBe("準備中（ロードマップ）のため、まだ選べません。");

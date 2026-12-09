@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 入力欄・選択欄"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-09
 ---
 
 # 共有 UI の部品の参照: 入力欄・選択欄
@@ -207,7 +207,7 @@ import { DEFAULT_ROADMAP_LABEL, RoadmapBadge, SelectField } from "@production-re
 | `badge` は中立色の `StatusBadge`（アイコンなし）。カード・一覧の行の印は `RoadmapBadge`（中立色・`CalendarClock`） | 状態を色だけで表さない（文字で「準備中（ロードマップ）」）。3 製品で同じ語にそろえるため、既定の文言 `DEFAULT_ROADMAP_LABEL` を `packages/ui` が持つ（`DEFAULT_TAB_INVALID_LABEL` と同じ） |
 | 保存済みの値が選べない選択肢でも、閉じたボタンはそのラベルを出す | 以前に保存した値を消さずに見せ、別の値を選び直させる |
 
-- 使っている所: RAG の処理レシピの「文書解析」（OCI Document Understanding）。`RoadmapBadge` は RAG の文書解析の使用エンジンのカードとサービス管理の行。
+- 使っている所: RAG の処理レシピの「文書解析」（Dots.OCR）。`RoadmapBadge` は RAG の文書解析の使用エンジンのカード。
 - 単体テストは `packages/ui/tests/select-field.test.tsx`、動きは RAG の e2e（`document-processing-config.spec.ts`）。
 
 ---

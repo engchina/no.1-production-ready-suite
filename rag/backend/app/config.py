@@ -138,22 +138,25 @@ ParserAdapterBackend = Literal[
     # Docling・Unstructured と同じく、使用エンジンで選んだときだけ使う(#2042)。
     "xml_tree_json",
     "dots_ocr",
-    # service 系 backend。oci_document_understanding は OCI Document Understanding の
-    # 非同期 processor job で OCR/表抽出する(parser-oci-document-understanding へ委譲する)。
-    # 準備中(ロードマップ)で、まだ選べない(ROADMAP_PARSER_ADAPTER_BACKENDS。#3374)。
-    "oci_document_understanding",
 ]
 # 削除した文書解析エンジン(#270: Marker / Unlimited-OCR / GLM-OCR、#2042: OCI Generative AI
-# (Vision))。保存済みの設定(parser-settings.json・文書レシピ・KB 構築設定・取込ジョブ)に
-# 残っていても取込・画面を壊さないよう、読み込み時に既定エンジンへ寄せる(旧 ``auto`` と同じ扱い)。
-# 旧値は再保存時に消えるため、既存データを書き換える migration は持たない。
+# (Vision)、#6263: OCI Document Understanding)。保存済みの設定(parser-settings.json・
+# 文書レシピ・KB 構築設定・取込ジョブ)に残っていても取込・画面を壊さないよう、読み込み時に
+# 既定エンジンへ寄せる(旧 ``auto`` と同じ扱い)。旧値は再保存時に消えるため、既存データを
+# 書き換える migration は持たない。
 REMOVED_PARSER_ADAPTER_BACKENDS = frozenset(
-    {"marker", "unlimited_ocr", "glm_ocr", "oci_genai_vision", "enterprise_ai_vlm"}
+    {
+        "marker",
+        "unlimited_ocr",
+        "glm_ocr",
+        "oci_genai_vision",
+        "enterprise_ai_vlm",
+        "oci_document_understanding",
+    }
 )
 # 既定の文書解析エンジン(#286: Unstructured から Docling へ変更)。Unstructured は明示選択で使える。
 DEFAULT_PARSER_ADAPTER_BACKEND: Literal["docling"] = "docling"
-# 準備中(ロードマップ)の文書解析エンジン(#3374)。client・parser のサービスの実装は残すが、
-# まだ選べない。
+# 準備中(ロードマップ)の文書解析エンジン(#3374)。まだ選べない。
 # - 選ぶ操作(文書解析の全体設定の API・RAG_PARSER_ADAPTER_BACKEND・処理レシピの保存)は
 #   検証のエラーにする。
 # - 保存済みの値(parser-settings.json・文書レシピ・取込ジョブ)は読み込み時に既定エンジン /
@@ -161,7 +164,6 @@ DEFAULT_PARSER_ADAPTER_BACKEND: Literal["docling"] = "docling"
 #   (ingestion._partition_source)。
 ROADMAP_PARSER_ADAPTER_BACKENDS: dict[str, str] = {
     "dots_ocr": "Dots.OCR",
-    "oci_document_understanding": "OCI Document Understanding",
 }
 
 
@@ -943,7 +945,7 @@ class Settings(
         description=(
             "process isolation 時、進捗を出す段(解析のページ・図・表の説明)の途中で job の"
             "進捗(rag_ingestion_jobs.progress_json)がこの秒数変わらなければ止める(#2003)。"
-            "進捗を出さない 1 回の呼び出し(解析サービス・Document Understanding・"
+            "進捗を出さない 1 回の呼び出し(解析サービス・"
             "Vision の LLM。再試行を含む)の最長より長くする(起動時に検証する)。"
         ),
     )
@@ -2146,7 +2148,6 @@ class Settings(
             "Docling/Unstructured/構造化レコード JSONL/XML ツリー JSON/各 OCR は"
             "対応 parser マイクロサービスまたは API へ HTTP 委譲する。"
             "in-process 解析・local fallback は持たない。"
-            "OCI Document Understanding は準備中（ロードマップ）で、まだ選べない(#3374)。"
         ),
     )
     rag_parser_docling_enabled: bool = Field(
@@ -2229,13 +2230,6 @@ class Settings(
     rag_parser_dots_ocr_api_key: str = Field(default="", repr=False)
     rag_parser_dots_ocr_dpi: int = Field(default=200, ge=72, le=600)
     rag_parser_dots_ocr_pdf_workers: int = Field(default=4, ge=1, le=16)
-    rag_parser_oci_document_understanding_service_url: str = Field(
-        default="http://127.0.0.1:18028",
-        description=(
-            "OCI Document Understanding parser マイクロサービスの base URL。"
-            "OCI を呼ぶ薄いプロキシで、認証はメイン設定(OCI env)を継承する。"
-        ),
-    )
     rag_parser_service_timeout_seconds: float = Field(
         default=300.0,
         gt=0,
@@ -2308,69 +2302,6 @@ class Settings(
             "サービス管理画面が各マイクロサービスの /health を問い合わせる timeout(秒)。"
             "接続拒否/timeout は stopped、到達したが status!=ok は degraded として表示する。"
         ),
-    )
-    # --- OCI Document Understanding（service 系 parser backend）---
-    # 別 OCI サービス(oci.ai_document)。非同期 processor job で日本語 OCR/表抽出する。
-    # 入出力は Object Storage 経由。未設定/失敗時は安全に既存フローへ縮退する。
-    oci_document_understanding_compartment_id: str = Field(
-        default="",
-        description=(
-            "OCI Document Understanding の compartment OCID。空のときは oci_compartment_id を使う。"
-        ),
-    )
-    oci_document_understanding_namespace: str = Field(
-        default="",
-        description=(
-            "DU 入出力 Object Storage の namespace。空のときは object_storage_namespace を使う。"
-        ),
-    )
-    oci_document_understanding_object_storage_region: str = Field(
-        default="",
-        description=(
-            "DU 入出力 Object Storage の region。空のときは PLATFORM_OCI_REGION、"
-            "さらに空なら object_storage_region を使う。"
-        ),
-    )
-    oci_document_understanding_input_bucket: str = Field(
-        default="",
-        description=(
-            "DU 入力ファイルを置く Object Storage bucket。空のときは object_storage_bucket を使う。"
-        ),
-    )
-    oci_document_understanding_output_bucket: str = Field(
-        default="",
-        description="DU 結果 JSON の出力先 bucket。空のときは入力 bucket を使う。",
-    )
-    oci_document_understanding_input_prefix: str = Field(
-        default="document-understanding/input",
-        max_length=256,
-        description="DU 入力ファイルの Object Storage key prefix。",
-    )
-    oci_document_understanding_output_prefix: str = Field(
-        default="document-understanding/output",
-        max_length=256,
-        description="DU 結果 JSON の Object Storage key prefix。",
-    )
-    oci_document_understanding_language: str = Field(
-        default="ja",
-        max_length=8,
-        description="DU の言語ヒント(BCP 47。日本語は ja / ja-JP)。",
-    )
-    oci_document_understanding_features: list[str] = Field(
-        default_factory=lambda: ["DOCUMENT_TEXT_EXTRACTION", "TABLE_EXTRACTION"],
-        description="DU で要求する analysis feature 種別。",
-    )
-    oci_document_understanding_poll_interval_seconds: float = Field(
-        default=5.0,
-        gt=0,
-        le=60.0,
-        description="DU processor job の状態 poll 間隔(秒)。",
-    )
-    oci_document_understanding_timeout_seconds: float = Field(
-        default=600.0,
-        gt=0,
-        le=3600.0,
-        description="DU processor job 完了待ちの上限(秒)。超過時は安全に縮退する。",
     )
     rag_segment_checkpoint_enabled: bool = Field(
         default=True,
@@ -2640,9 +2571,6 @@ class Settings(
                 self.rag_parser_service_timeout_seconds * self.rag_http_service_retry_attempts
                 + self.rag_http_service_retry_max_delay_seconds
                 * max(self.rag_http_service_retry_attempts - 1, 0)
-            ),
-            "oci_document_understanding_timeout_seconds": (
-                self.oci_document_understanding_timeout_seconds
             ),
             "oci_enterprise_ai_timeout_seconds": (
                 self.oci_enterprise_ai_timeout_seconds * (self.oci_enterprise_ai_max_retries + 1)

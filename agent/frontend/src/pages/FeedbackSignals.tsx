@@ -172,7 +172,7 @@ export function SignalsContent({
                 }
               />
             ) : (
-              <EmptyState title={t("feedback.signals.none.title")} hint={t("feedback.signals.none.hint")} />
+              <EmptyState title={t("feedback.signals.none.title")} />
             )}
           </CardContent>
         </Card>

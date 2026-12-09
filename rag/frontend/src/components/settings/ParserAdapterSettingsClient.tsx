@@ -37,8 +37,6 @@ import {
   type ParserAdapterBackendName,
   type ParserAdapterSettingsData,
   type ParserAdapterSettingsUpdate,
-  type ParserServiceBackendData,
-  type ParserServiceBackendName,
   type ServiceProfile,
 } from "@/lib/api";
 import { sortParserBackends } from "@/lib/parser-backend-order";
@@ -82,39 +80,27 @@ const ADAPTER_FLAG_FIELDS: Record<ParserAdapterBackendName, ParserAdapterFlagFie
   dots_ocr: "dots_ocr_enabled",
 };
 
-const SERVICE_BACKENDS: ParserServiceBackendName[] = ["oci_document_understanding"];
-
-const PARSER_BACKEND_SERVICE_IDS: Partial<
-  Record<ParserAdapterBackendName | ParserServiceBackendName, string>
-> = {
+const PARSER_BACKEND_SERVICE_IDS: Partial<Record<ParserAdapterBackendName, string>> = {
   docling: "parser-docling",
   unstructured: "parser-unstructured",
   structured_records_jsonl: "parser-structured-records-jsonl",
   xml_tree_json: "parser-xml-tree-json",
-  oci_document_understanding: "parser-oci-document-understanding",
 };
 
 function isAdapterBackend(backend: ParserAdapterBackend): backend is ParserAdapterBackendName {
   return backend in ADAPTER_FLAG_FIELDS;
 }
 
-function isServiceBackend(backend: ParserAdapterBackend): backend is ParserServiceBackendName {
-  return (SERVICE_BACKENDS as ParserAdapterBackend[]).includes(backend);
-}
-
 /**
- * 準備中（ロードマップ）のエンジン（OCI Document Understanding。#3374）。
+ * 準備中（ロードマップ）のエンジン（Dots.OCR。#3374）。
  * カードを灰色にして選ばせず、状態も問い合わせない。外部の接続の欄も出さず、保存にも送らない。
  */
 function roadmapBackendsFromSettings(settings: ParserAdapterSettingsData): Set<ParserAdapterBackend> {
-  return new Set<ParserAdapterBackend>([
-    ...(settings.service_backends ?? [])
-      .filter((service) => service.availability === "roadmap")
-      .map((service) => service.backend),
-    ...settings.adapters
+  return new Set<ParserAdapterBackend>(
+    settings.adapters
       .filter((adapter) => adapter.availability === "roadmap")
-      .map((adapter) => adapter.backend),
-  ]);
+      .map((adapter) => adapter.backend)
+  );
 }
 
 function isExternalBackend(
@@ -247,7 +233,7 @@ function OverviewCard({
     [settings]
   );
   // 正本（PARSER_BACKEND_ORDER。#3359）の順（Docling・Unstructured・構造化レコード JSONL・XML ツリー JSON・
-  // Dots.OCR・OCI Document Understanding）。処理レシピの選択肢も同じ順。
+  // Dots.OCR）。処理レシピの選択肢も同じ順。
   const orderedBackends = useMemo(() => sortParserBackends(backendOptions), [backendOptions]);
   // 準備中（ロードマップ）のエンジン（#3374）。カードを灰色にして選ばせず、状態も問い合わせない。
   const roadmapBackends = useMemo(() => roadmapBackendsFromSettings(settings), [settings]);
@@ -277,13 +263,6 @@ function OverviewCard({
     });
     return services;
   }, [serviceIds, serviceStatusQueries]);
-  const serviceByName = useMemo(
-    () =>
-      new Map<ParserServiceBackendName, ParserServiceBackendData>(
-        (settings.service_backends ?? []).map((item) => [item.backend, item])
-      ),
-    [settings.service_backends]
-  );
   const connectionByBackend = useMemo(
     () =>
       new Map<ExternalParserBackendName, ExternalParserConnectionData>(
@@ -316,7 +295,6 @@ function OverviewCard({
             legend={t("settings.parserAdapters.backend")}
             options={orderedBackends.map((backend) => {
               const roadmap = roadmapBackends.has(backend);
-              const service = isServiceBackend(backend) ? serviceByName.get(backend) : undefined;
               const externalConnection = isExternalBackend(backend)
                 ? connectionByBackend.get(backend)
                 : undefined;
@@ -329,12 +307,9 @@ function OverviewCard({
               const supportedExtensions = formatSupportedExtensions(capability);
               // 外部 GPU のエンジンは、行の右の「設定」から接続を開く（準備中は出さない）。
               const connectionBackend = isExternalBackend(backend) && !roadmap ? backend : null;
-              // 未設定のサービス・外部の接続の印（準備中は出さない）。
-              const serviceUnconfigured = Boolean(service && !roadmap && !service.configured);
+              // 外部の接続の印（準備中は出さない）。
               const connection = externalConnection && !roadmap ? externalConnection : null;
-              const hasBadges = Boolean(
-                runtimeProfile || roadmap || runtimeStatus || serviceUnconfigured || connection
-              );
+              const hasBadges = Boolean(runtimeProfile || roadmap || runtimeStatus || connection);
               return {
                 value: backend,
                 label: backendLabel(backend),
@@ -346,7 +321,6 @@ function OverviewCard({
                     {runtimeProfile ? <ServiceProfileBadge profile={runtimeProfile} /> : null}
                     {roadmap ? <RoadmapBadge label={t("settings.parserAdapters.roadmap.badge")} /> : null}
                     {runtimeStatus ? <ServiceStatusBadge status={runtimeStatus} /> : null}
-                    {serviceUnconfigured ? <ConnectionConfiguredBadge configured={false} /> : null}
                     {connection ? <ConnectionConfiguredBadge configured={connection.configured} /> : null}
                   </>
                 ) : undefined,
@@ -473,16 +447,11 @@ function adapterLabel(adapter: ParserAdapterBackendName) {
 function backendLabel(backend: ParserAdapterBackend) {
   if (backend === "local") return t("settings.parserAdapters.backend.local");
   if (backend === "dots_ocr") return "Dots.OCR";
-  if (backend === "oci_document_understanding")
-    return t("settings.parserAdapters.backend.oci_document_understanding");
   return adapterLabel(backend);
 }
 
 function backendOptionsFromSettings(settings: ParserAdapterSettingsData): ParserAdapterBackend[] {
-  const ordered: ParserAdapterBackend[] = [
-    ...settings.adapters.map((adapter) => adapter.backend),
-    ...(settings.service_backends ?? []).map((service) => service.backend),
-  ];
+  const ordered: ParserAdapterBackend[] = settings.adapters.map((adapter) => adapter.backend);
   const selected = settings.adapter_backend;
   if (selected !== "local" && !ordered.includes(selected)) ordered.push(selected);
   return [...new Set(ordered)];
@@ -490,15 +459,12 @@ function backendOptionsFromSettings(settings: ParserAdapterSettingsData): Parser
 
 function serviceIdForBackend(backend: ParserAdapterBackend): string | null {
   if (backend === "local" || isExternalBackend(backend)) return null;
-  if (isAdapterBackend(backend) || isServiceBackend(backend)) {
-    return PARSER_BACKEND_SERVICE_IDS[backend] ?? null;
-  }
+  if (isAdapterBackend(backend)) return PARSER_BACKEND_SERVICE_IDS[backend] ?? null;
   return null;
 }
 
 function serviceProfileForBackend(backend: ParserAdapterBackend): ServiceProfile | null {
   if (backend === "dots_ocr") return "gpu";
-  if (isServiceBackend(backend)) return "oci";
   if (isAdapterBackend(backend)) return "cpu";
   return null;
 }

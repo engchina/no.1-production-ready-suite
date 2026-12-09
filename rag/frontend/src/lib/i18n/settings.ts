@@ -38,9 +38,6 @@ export const settingsJa = {
   "settings.parserAdapters.backend.docling.description": "既定の解析エンジン。PDF と画像を解析",
   "settings.parserAdapters.backend.unstructured.description": "テキスト・HTML・Office・メールなども受ける汎用の解析。選んだ場合だけ使用",
   "settings.parserAdapters.backend.dots_ocr.description": "外部 Dots.OCR API による PDF・画像の文字の読み取りを予定",
-  "settings.parserAdapters.backend.oci_document_understanding": "OCI Document Understanding",
-  "settings.parserAdapters.backend.oci_document_understanding.description":
-    "OCI Document Understanding による OCR・表抽出を予定（未実装）",
   "settings.parserAdapters.capabilities": "対応形式",
   "settings.parserAdapters.legacyBackendNotice":
     "旧『local』設定です。未選択時は既定の Docling で解析します(内蔵フォールバックは廃止)。下から解析方式を選ぶと上書きされます。",
@@ -100,9 +97,9 @@ export const settingsJa = {
   "settings.parserAdapters.postParse.description":
     "文書解析の後に、次の順で処理します。ここで選ぶのは全体の既定です。文書のレシピで上書きできます。取込時の処理の変更は次の取込から、章節の抽出規則の変更は次に章節を表示するときから使います。",
   "settings.parserAdapters.postParse.step": "{index}. {name}",
-  "settings.parserAdapters.postParse.vision.concurrency": "同時に説明する図・表の数",
+  "settings.parserAdapters.postParse.vision.concurrency": "図・表の読み取りの最大同時実行数",
   "settings.parserAdapters.postParse.vision.concurrencyHint":
-    "{min}〜{max}。API の制限（429）を受けると自動で減らし、成功が続くとこの数まで戻します。同じページの図・表は順番に説明します。",
+    "{min}〜{max}。図・表は 1 つずつ AI に送ります。大きいほど速く、API の制限（429）を受けやすくなります（受けると自動で減らします）。",
   "settings.parserAdapters.postParse.vision.concurrencyError": "{min} から {max} までの整数を入力してください。",
   "settings.parserAdapters.postParse.vision.hint":
     "解析エンジンに関係なく、解析の後に図や画像を含む表を既定の画像対応モデルで説明し、検索できる本文にします。画像 1 枚ごとに画像対応モデルの呼び出しと時間がかかります。",
@@ -362,34 +359,14 @@ export const settingsJa = {
   "settings.services.mode.staging": "検証 (systemd)",
   "settings.services.mode.production":
     "本番 (systemd)",
-  "settings.services.mode.local.hint":
-    "開発モード(PLATFORM_ENVIRONMENT=local)です。unit と sudoers は rag/scripts/rag-services.sh install で登録します。起動/停止した状態は、PC の再起動後も保たれます。",
-  "settings.services.mode.deployed.hint":
-    "検証・本番環境です。起動は systemctl enable --now、停止は systemctl disable --now で行い、最後に操作した状態をサーバーの再起動・再配備後も保ちます。",
-  "settings.services.commands.title": "実行コマンド",
-  "settings.services.commands.description":
-    "サーバー上で実行します。状態とログの確認は、どの作業ディレクトリでも使えます。",
-  "settings.services.commands.status.label":
-    "ロード済みの RAG サービスの状態を確認",
-  "settings.services.commands.logs.label":
-    "Docling のログを追いかける",
-  "settings.services.commands.install.label":
-    "開発環境で unit と sudoers を登録（CPU サービス、rag/ で実行）",
-  "settings.services.commands.copy": "コピー",
-  "settings.services.commands.copied": "コマンドをコピーしました",
-  "settings.services.commands.copyFailed": "コマンドをコピーできませんでした。欄の文字を選択してコピーしてください。",
   "settings.services.refresh": "最新情報を取得",
   "settings.services.lastUpdated": "最終更新: {time}",
   "settings.services.cpuSuffix": "{stage}(CPU)",
   "settings.services.gpuSuffix": "{stage}(GPU)",
-  "settings.services.ociSuffix": "{stage}(OCI)",
   "settings.services.profile.cpu": "CPU",
   "settings.services.profile.gpu": "GPU",
-  "settings.services.profile.oci": "OCI",
   "settings.services.cpuNote":
     "「既定で使用」は文書解析の全体設定で選んだエンジンです。処理レシピでエンジンを指定しない取込で使うため、取込時は起動してください。その他のエンジンは、処理レシピで選んだ場合に使います。",
-  "settings.services.ociNote":
-    "OCI クラウドサービスを呼ぶ軽量プロキシ(OCI 認証はメイン設定を継承・GPU 不要)。OCI Document Understanding は準備中（ロードマップ）のため、まだ配備・起動できません。",
   "settings.services.status.running": "稼働中",
   "settings.services.status.degraded": "縮退",
   "settings.services.status.starting":
@@ -400,9 +377,6 @@ export const settingsJa = {
   "settings.services.status.not_installed":
     "未登録",
   "settings.services.status.unconfigured": "未設定",
-  "settings.services.status.roadmap": "準備中（ロードマップ）",
-  "settings.services.roadmapHint":
-    "このサービスは準備中（ロードマップ）です。まだ配備・起動できません（実装は今後の版で使えるようにします）。",
   "settings.services.status.loading": "確認中",
   "settings.services.status.error": "取得失敗",
   "settings.services.modelCache.label": "モデルキャッシュ",
@@ -464,7 +438,6 @@ export const settingsJa = {
   "settings.services.item.parserUnstructured": "Unstructured",
   "settings.services.item.parserStructuredRecordsJsonl": "構造化レコード JSONL",
   "settings.services.item.parserXmlTreeJson": "XML ツリー JSON",
-  "settings.services.item.parserOciDocumentUnderstanding": "OCI Document Understanding",
   "settings.services.loadError": "サービス一覧を取得できませんでした。",
   "settings.retrieval.subtitle":
     "回答の検索方法と生成方式の全体設定、および検索に使うプロンプトを設定します。",

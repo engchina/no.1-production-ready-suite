@@ -68,7 +68,7 @@ for (const viewport of VIEWPORTS) {
       await expect(summary).toContainText("9,091");
       await expect(summary).toContainText("前の期間から +966");
       await expect(page.getByTestId("usage-unrecorded")).toContainText("利用量が未記録の実行が 1 件あります");
-      await expect(page.getByTestId("usage-unrecorded")).toContainText("未記録は利用量がゼロであることを意味しません");
+      await expect(page.getByTestId("usage-unrecorded")).toContainText("token の集計には含めません");
 
       // 業務 Agent ごと（既定のタブ）。token の割合を数字でも出す。
       const agents = page.getByRole("table", { name: "業務 Agent ごとの利用量" });
@@ -174,7 +174,8 @@ test("90 日を超える期間（180・365 日）を選べ、集計元を出す"
   await page.getByRole("option", { name: "直近 365 日" }).click();
 
   await expect(page.getByTestId("usage-summary")).toContainText("3,300");
-  await expect(page.getByTestId("report-source")).toHaveText("保存した実行の履歴（データベース）から集計しています。");
+  // 履歴（データベース）を集計するときは集計元の説明を出さない（#6268。D-6264）。
+  await expect(page.getByTestId("report-source")).toHaveCount(0);
   expect(mockApi.lastRequest("GET", "/api/usage")?.searchParams.get("days")).toBe("365");
   await page.getByRole("tab", { name: "日ごと" }).click();
   await expect(page.getByText("1–25 / 365 件")).toBeVisible();

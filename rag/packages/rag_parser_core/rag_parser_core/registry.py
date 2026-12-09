@@ -62,9 +62,6 @@ from rag_parser_core.result import (
     ExternalAdapterRunner,
 )
 from rag_parser_core.result import (
-    SERVICE_ADAPTER_BACKENDS as SERVICE_ADAPTER_BACKENDS,
-)
-from rag_parser_core.result import (
     ParserRegistryResult as ParserRegistryResult,
 )
 from rag_parser_core.source import (
@@ -703,17 +700,6 @@ def parse_with_registry(
             template="unsupported_odt_rtf",
             warnings=("unsupported_odt_rtf",),
             unsupported_reason="odt_rtf_not_supported",
-        )
-
-    normalized_backend = adapter_backend.strip().casefold()
-    if normalized_backend in SERVICE_ADAPTER_BACKENDS:
-        # 明示選択された service backend は core では実行せず、backend(ingestion)が
-        # OCI クラウドサービスを直接呼ぶ。fallback ではなく意図的な選択なので
-        # fallback_used は立てない。
-        return ParserRegistryResult(
-            extraction=None,
-            parser_backend=normalized_backend,
-            template="enterprise_ai_fallback",
         )
 
     adapter_warnings = _external_adapter_disabled_warnings(

@@ -211,7 +211,7 @@ def test_settings_read_platform_and_rag_env_names_only(monkeypatch: pytest.Monke
     monkeypatch.setenv("PLATFORM_ORACLE_DSN", "platform-dsn")
     monkeypatch.setenv("PLATFORM_AUTH_MODE", "authenticated")
     monkeypatch.setenv("RAG_HUGGINGFACE_ENDPOINT", "hf-mirror.com")
-    monkeypatch.setenv("RAG_OCI_DOCUMENT_UNDERSTANDING_LANGUAGE", "en")
+    monkeypatch.setenv("RAG_SERVICE_NAME", "rag-service")
     monkeypatch.setenv("HF_TOKEN", "legacy-token")
 
     settings = Settings(_env_file=None)
@@ -219,7 +219,7 @@ def test_settings_read_platform_and_rag_env_names_only(monkeypatch: pytest.Monke
     assert settings.oracle_dsn == "platform-dsn"
     assert settings.auth_mode == "authenticated"
     assert settings.huggingface_endpoint == "https://hf-mirror.com"
-    assert settings.oci_document_understanding_language == "en"
+    assert settings.service_name == "rag-service"
     assert settings.huggingface_token == ""
 
 
@@ -234,14 +234,15 @@ def test_settings_do_not_read_legacy_env_names(
     monkeypatch.delenv("RAG_LOG_LEVEL", raising=False)
     monkeypatch.delenv("LOG_LEVEL", raising=False)
     monkeypatch.setenv("ORACLE_DSN", "legacy-dsn")
-    monkeypatch.setenv("OCI_DOCUMENT_UNDERSTANDING_NAMESPACE", "legacy-namespace")
+    monkeypatch.delenv("RAG_TRACE_EXPORT_HTTP_ENDPOINT", raising=False)
+    monkeypatch.setenv("TRACE_EXPORT_HTTP_ENDPOINT", "http://legacy.invalid")
     backend_env = tmp_path / "backend.env"
     backend_env.write_text("LOG_LEVEL=WARN\nORACLE_USER=legacy-user\n", encoding="utf-8")
 
     settings = Settings(_env_file=backend_env)
 
     assert settings.oracle_dsn == ""
-    assert settings.oci_document_understanding_namespace == ""
+    assert settings.trace_export_http_endpoint == ""
     assert settings.log_level == "INFO"
     assert settings.oracle_user == ""
     # 属性名での生成（テストや設定画面の候補作成）は引き続き使える。
@@ -441,6 +442,12 @@ def test_ingestion_job_stall_timeout_exceeds_longest_silent_call() -> None:
     longest = max(settings.ingestion_silent_call_timeouts().values())
 
     assert settings.ingestion_job_stall_timeout_seconds > longest
+    # 進捗を出さない呼び出しは、解析サービスと Vision の LLM の 2 つ(OCI Document Understanding の
+    # 待ちは解析エンジンごと削除した。#6263)。
+    assert set(settings.ingestion_silent_call_timeouts()) == {
+        "RAG_PARSER_SERVICE_TIMEOUT_SECONDS",
+        "PLATFORM_OCI_ENTERPRISE_AI_TIMEOUT_SECONDS",
+    }
     # Vision の LLM は 1 回 600 秒を再試行込みで 4 回まで呼ぶ。
     assert settings.ingestion_silent_call_timeouts()[
         "PLATFORM_OCI_ENTERPRISE_AI_TIMEOUT_SECONDS"
@@ -537,22 +544,38 @@ def test_parser_adapter_default_is_docling(monkeypatch: pytest.MonkeyPatch) -> N
 
 @pytest.mark.parametrize(
     "removed",
-    ["marker", "unlimited_ocr", "glm_ocr", " Marker ", "oci_genai_vision", "enterprise_ai_vlm"],
+    [
+        "marker",
+        "unlimited_ocr",
+        "glm_ocr",
+        " Marker ",
+        "oci_genai_vision",
+        "enterprise_ai_vlm",
+        "oci_document_understanding",
+    ],
 )
 def test_removed_parser_backends_fall_back_to_default(
     monkeypatch: pytest.MonkeyPatch, removed: str
 ) -> None:
-    """削除したエンジン(#270)が env に残っていても既定の Docling(#286)として扱う。"""
+    """削除したエンジン(#270・#2042・#6263)が env に残っていても既定の Docling(#286)として扱う。"""
     assert Settings(rag_parser_adapter_backend=removed).rag_parser_adapter_backend == "docling"
     monkeypatch.setenv("RAG_PARSER_ADAPTER_BACKEND", removed)
     assert Settings(_env_file=None).rag_parser_adapter_backend == "docling"
 
 
 @pytest.mark.parametrize(
-    "removed", ["marker", "unlimited_ocr", "glm_ocr", "oci_genai_vision", "enterprise_ai_vlm"]
+    "removed",
+    [
+        "marker",
+        "unlimited_ocr",
+        "glm_ocr",
+        "oci_genai_vision",
+        "enterprise_ai_vlm",
+        "oci_document_understanding",
+    ],
 )
 def test_saved_parser_settings_with_removed_engine_load_as_default(removed: str) -> None:
-    """parser-settings.json に削除したエンジン(#270)が残っていても読み込みで既定へ寄せる。"""
+    """parser-settings.json に削除したエンジン(#270・#6263)が残っていても読み込みで既定へ寄せる。"""
     # 既定(docling)以外から始め、読み込みで既定エンジンへ寄ったことを区別できるようにする。
     settings = Settings(_env_file=None, rag_parser_adapter_backend="unstructured")
     config_module._load_parser_adapters(

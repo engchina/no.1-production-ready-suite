@@ -427,7 +427,9 @@ export function RunDetailSection({
         open={open}
         onOpenChange={onOpenChange}
         className="bg-surface shadow-[var(--shadow-card)]"
-        contentClassName="grid min-w-0 grid-cols-1 gap-3 border-t border-border p-5"
+        // 1 列の grid（minmax(0, 1fr)）で長い内容が区画の幅を押し広げないようにする。間隔は gap に任せ、Disclosure の
+        // 既定の space-y と重ねない（#6265）。
+        contentClassName="grid min-w-0 grid-cols-1 gap-3 space-y-0 border-t border-border p-5"
         data-run-detail-section=""
         data-testid={testId}
       >

@@ -493,7 +493,9 @@ export function DbAdminErrorNotice({
         </div>
         {error.examples.length > 0 ? <SqlRecoveryExamples examples={error.examples} /> : null}
         {hasDetail ? (
-          <Disclosure summary={t("dbAdmin.result.error.detail")} contentClassName="grid gap-2">
+          // 子に inline の要素（StatusBadge・リンク）があり、grid で 1 行ずつに並べる。間隔は gap に任せ、Disclosure の
+          // 既定の space-y と重ねない（#6265）。
+          <Disclosure summary={t("dbAdmin.result.error.detail")} contentClassName="grid gap-2 space-y-0">
               {error.code ? <StatusBadge variant="danger" label={error.code} /> : null}
               {requestId ? (
                 <p className="break-all text-xs text-fg-muted">

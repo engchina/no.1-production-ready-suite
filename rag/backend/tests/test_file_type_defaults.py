@@ -242,7 +242,7 @@ def test_options_only_list_what_the_type_supports() -> None:
     assert "docling" in word_pdf
     # テキストの一部の形式（.json）しか読めないエンジンはテキストの行に出さない。
     assert "xml_tree_json" not in file_type_parser_options("text", "passthrough", settings)[0]
-    # 準備中のエンジンはどの行にも出さない。
+    # 準備中のエンジン・削除したエンジン(#6263)はどの行にも出さない。
     for file_type in FILE_TYPE_EXTENSIONS:
         options, _ = file_type_parser_options(file_type, "passthrough", settings)
         assert "oci_document_understanding" not in options
@@ -271,11 +271,6 @@ def test_preprocess_needing_the_service_is_reported_as_unavailable() -> None:
         ("word", {"parser_adapter_backend": "docling"}, "Office→PDF"),
         ("html", {"parser_adapter_backend": "docling"}, "HTML"),
         ("text", {"parser_adapter_backend": "xml_tree_json"}, "テキスト"),
-        (
-            "pdf",
-            {"parser_adapter_backend": "oci_document_understanding"},
-            "OCI Document Understanding",
-        ),
         ("pdf", {"parser_adapter_backend": "dots_ocr"}, "Dots.OCR"),
     ],
 )
@@ -351,6 +346,8 @@ def test_broken_row_in_the_file_is_skipped(tmp_path: Path) -> None:
             {
                 "entries": {
                     "word": {"parser_adapter_backend": "removed_engine"},
+                    # 削除した OCI Document Understanding(#6263)の行も読み捨てる。
+                    "image": {"parser_adapter_backend": "oci_document_understanding"},
                     "unknown_type": {"chunking_strategy": "page_level"},
                     "pdf": {"chunking_strategy": "page_level"},
                 }

@@ -96,7 +96,7 @@ SUITE_AGENT_LONG_API_PATHS=(
 #   3000・3001・3002: 各製品の frontend の開発・プレビュー（vite。Compute の上で調べるときにぶつからないように。#1747）/
 #   8000・8010・8020: 各製品の backend（127.0.0.1）
 SUITE_RESERVED_PORTS=(22 25 53 111 1521 1522 3000 3001 3002 3306 5432 6379 9090 8000 8010 8020)
-# RAG の前処理 / parser（127.0.0.1:18010〜18028。rag/scripts/rag-systemd.sh）とその予備。
+# RAG の前処理 / parser（127.0.0.1:18010〜18023。rag/scripts/rag-systemd.sh）とその予備。
 SUITE_RESERVED_PORT_RANGES=("18000-18099")
 
 # 公開の port として使えるか（1〜65535 の整数で、予約していない）。使えなければ理由を stderr に書いて 1。
