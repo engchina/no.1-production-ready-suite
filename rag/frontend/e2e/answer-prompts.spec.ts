@@ -8,7 +8,7 @@ import { expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers"
 // 以前の system prompt の版（作成・有効化）は削除した。
 
 const ROLE_LABEL = "役割と回答の書き方";
-const READONLY_LABEL = "読み取り専用の指示（モデルへ送る順）";
+const READONLY_LABEL = "読み取り専用の指示（処理の順）";
 
 /** 生成の段を開き、役割の文の編集欄を返す。 */
 async function openRoleField(page: Page) {
@@ -50,7 +50,7 @@ for (const viewport of [
     await expect(stage.locator("textarea[readonly]")).toHaveCount(1);
     await expect(stage.locator("textarea:not([readonly])")).toHaveCount(1);
     const headings = [
-      "━━ 根拠を分けて読む指示（根拠が 1 回の入力の上限を超えるとき） ━━",
+      "━━ 回答候補にまとめる指示（分けて読んだ結果がまだ入らず、もう一度まとめるとき） ━━",
       "━━ 役割と回答の書き方（上の編集欄の内容） ━━",
       "━━ 必ず足す指示：信頼の境界・引用・出力の形（常に） ━━",
       "━━ 前提を示す指示（「前提を示して回答する」のとき） ━━",

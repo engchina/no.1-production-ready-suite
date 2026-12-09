@@ -1,7 +1,7 @@
 """図の自然言語指示を保存し、固定の出力契約と分離して送る。
 
 編集できるのは入力テンプレート（image_retrieval）と共通の読み取り指示（picture_description.rules）
-だけ。system・対象の指示・周辺の入力の読み方・出力形式はコードの固定の指示（#6273）。
+だけ。system・対象の指示・周辺の入力の読み方・出力形式はコードの固定の指示（#6273・D-6273）。
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from rag_engine.adapters.oci import (
     _render_prompt,
     picture_response_schema,
 )
+from rag_engine.knowledge.prompt_files import IMAGE_RETRIEVAL_PROMPT_KEY
 from rag_engine.parsing.picture_descriptions import _bounded_vision_description
 from rag_engine.parsing.vision_prompt_rules import (
     MAX_TABLE_ROWS,
@@ -272,11 +273,17 @@ async def test_saved_vision_instructions_reach_serialized_http_payload(
     assert len(transport.calls) == 2
 
 
-@pytest.mark.parametrize("key", (*FIXED_KEYS, "picture_description.contract"))
+@pytest.mark.parametrize(
+    "key", (*FIXED_KEYS, "picture_description.template", "picture_description.contract")
+)
 def test_fixed_parts_are_readonly_and_cannot_be_saved(
     monkeypatch: pytest.MonkeyPatch, key: str
 ) -> None:
-    """固定の部品は保存も既定に戻すこともできず（422）、画面には読み取り専用で出る（#6273）。"""
+    """固定の部品は保存も既定に戻すこともできず（422）、画面には読み取り専用で出る（#6273）。
+
+    入力テンプレートの部品は「プロンプト」の編集欄（``image_retrieval``）の写しなので、
+    その key を指す。
+    """
     oracle = FakePromptOracle()
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
     client = AsgiTestClient(app)
@@ -288,7 +295,7 @@ def test_fixed_parts_are_readonly_and_cannot_be_saved(
     assert key not in {row["key"] for row in data["prompts"]}
     stage = next(s for s in data["stages"] if s["id"] == "picture_description")
     part = next(p for p in stage["prompts"] if f"picture_description.{p['id']}" == key)
-    assert part["prompt_key"] is None
+    assert part["prompt_key"] == (IMAGE_RETRIEVAL_PROMPT_KEY if key.endswith(".template") else None)
 
 
 @pytest.mark.parametrize("target_kind", ["picture", "table"])

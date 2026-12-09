@@ -1,4 +1,4 @@
-"""図・画像の読み取りで編集欄を外した指示の保存値だけを消す migration を確かめる（#6273）。"""
+"""図・画像の読み取りで編集欄を外した指示の保存値だけを消す migration（#6273・D-6273）。"""
 
 from typing import Any
 from uuid import uuid4

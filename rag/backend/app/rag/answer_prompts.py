@@ -196,9 +196,12 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
         "generation",
         "generation",
         (
-            ("batchReading", "rag_engine.generation.batched_evidence:BATCH_READING_PROMPT"),
-            ("statedReason", "rag_engine.generation.batched_evidence:STATED_REASON_PROMPT"),
+            # 根拠が 1 回の入力に入らないときの分割読み。1 回目は原文の選択（計算の後に
+            # 理由だけが残ったときは理由の原文の選択）、まだ入らなければ 2 回目以降で
+            # 回答候補にまとめる（#6273）。
             ("instruction", "rag_engine.generation.batched_evidence:SELECTION_PROMPT"),
+            ("statedReason", "rag_engine.generation.batched_evidence:STATED_REASON_PROMPT"),
+            ("batchReading", "rag_engine.generation.batched_evidence:BATCH_READING_PROMPT"),
             # system = 編集できる役割の文 + 必ず足す固定の部分（+ 未確定の前提）（#4782）。
             ("role", "rag_engine.generation.grounded:GENERATION_ROLE_PROMPT"),
             # 検索・回答プロファイルの「回答の指示に足す文」があるときだけ、役割の文の後に足す

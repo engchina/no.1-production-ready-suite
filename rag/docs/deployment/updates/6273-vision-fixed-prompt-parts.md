@@ -6,7 +6,7 @@
   - `picture_description.system`
   - `picture_description.picture` / `picture_description.table`
   - `picture_description.contextImage` / `picture_description.contextRecords` / `picture_description.sourceShapes`
-- **影響**: 既定のままの環境では、LLM へ送る文は変わらない。上の 6 つを編集していた環境だけ、次の取込から既定の指示で読み取る（解析済みの文書は再解析するまで変わらない）。消した文は新しい編集欄へ写さない。独自の方針を残すなら、適用の前に控え、適用の後に「共通の読み取り指示」へ書き直す。
+- **影響**: 既定のままの環境では、LLM へ送る文は変わらない。上の 6 つを編集していた環境だけ、次の取込から既定の指示で読み取る（解析済みの文書は再解析するまで変わらない）。消した文は新しい編集欄へ写さない。独自の方針を残すなら、適用の前に控え、適用の後に「共通の読み取り指示」へ書き直す。編集できる key が減るため、既定のままでもプロンプトの版（`prompt_version`。回答の provenance・評価の manifest）の値が一度変わる（LLM へ送る文は同じ）。
 - **API**: `PUT` / `DELETE /api/settings/answer-prompts/{key}` に、画面に読み取り専用で出す部品の key（上の 6 つ・`picture_description.contract`・`generation.fixed` など）を送ると 422。知らない key は今までどおり 404。
 - **手順**:
   1. 編集した文を残すなら、適用の前に書き出す（例: `SELECT prompt_key, content FROM rag_answer_prompts WHERE prompt_key LIKE 'picture\_description.%' ESCAPE '\'`）。
@@ -25,3 +25,4 @@
   ```
 
 - **設定**: 変更なし。
+- **決定**: [D-6273](../../decisions/D-6273-vision-fixed-prompt-parts.md)。

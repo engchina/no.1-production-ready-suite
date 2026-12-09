@@ -1818,8 +1818,8 @@ test("画像の共通の読み取り指示は保存・再読込でき、固定�
     ["system", "システムプロンプト（常に）"],
     ["picture", "図・画像の指示（対象が図・画像のとき）"],
     ["table", "表の指示（対象が表のとき）"],
-    ["contextImage", "周辺の画像の読み方（ページ全体の画像を添えるとき）"],
-    ["contextRecords", "周辺の記録の読み方（前後の記録や見出しがあるとき）"],
+    ["contextImage", "周辺の画像の読み方（周辺の画像を添えるとき）"],
+    ["contextRecords", "周辺の記録の読み方（見出し・章節・前後の記録・表・OCR の文があるとき）"],
     ["sourceShapes", "原ファイルの図形の読み方（原ファイルの図形と接続線があるとき）"],
   ] as const;
   const saved = new Map<string, string>();
@@ -1874,7 +1874,7 @@ test("画像の共通の読み取り指示は保存・再読込でき、固定�
   expect(requests).toEqual([`PUT:${rulesKey}`, `DELETE:${rulesKey}`]);
 
   // 固定の指示と出力形式は 1 つの読み取り専用の欄に、送る順に見出しを付けて並ぶ。編集欄の部品は見出しだけ。
-  const combined = instructions.getByRole("textbox", { name: "読み取り専用の指示（モデルへ送る順）", exact: true });
+  const combined = instructions.getByRole("textbox", { name: "読み取り専用の指示（処理の順）", exact: true });
   await expect(combined).toHaveAttribute("readonly", "");
   const text = await combined.inputValue();
   // 部品の見出しは本文の見出し（## Step 1: …）と違う形で、罫線の文字で挟む。部品と部品の間は空行 1 つ。
