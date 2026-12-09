@@ -96,7 +96,7 @@ export function KnowledgeBaseWiki({ id, editable }: { id: string; editable: bool
           </div>
         )}
         {showRetry ? <div className="min-w-0 space-y-2" data-testid="knowledge-base-wiki-retry">
-          <p className="text-xs leading-relaxed text-fg-muted">{t(blocked ? "wiki.retryHelpBlocked" : "wiki.retryHelp")}</p>
+          {blocked ? <p className="text-xs leading-relaxed text-fg-muted">{t("wiki.retryHelpBlocked")}</p> : null}
           <div>
             <Button variant="secondary" size="sm" icon={RotateCcw} loading={retry.isPending} disabled={!editable || (failed === 0 && !blocked && !retry.isPending)} onClick={() => { update.reset(); setRetryStatus(null); retry.mutate(failed); }}>{t("wiki.retry")}</Button>
           </div>
@@ -121,7 +121,6 @@ function WikiDocuments({ page, paging, expanded }: { page: Page<KnowledgeBaseWik
     surface="sunken"
     icon={FileText}
     summary={t("wiki.documents.title")}
-    description={t("wiki.documents.hint")}
     meta={<span className="tnum text-xs text-fg-muted">{t("wiki.documents.count", { count: page.total })}</span>}
     data-testid="knowledge-base-wiki-documents"
   >

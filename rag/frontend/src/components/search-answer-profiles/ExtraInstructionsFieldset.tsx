@@ -51,7 +51,6 @@ export function ExtraInstructionsFieldset({
         {t("searchAnswerProfiles.extraInstructions.title")}
       </legend>
       <div data-fieldset-body className="space-y-3">
-        <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.extraInstructions.helper")}</p>
         <div>
           {/* 回答の生成に渡す指示の文なので、プロンプトの編集と同じく区画の全幅を使う（#4847）。 */}
           <FormGrid columns={1} width="full">

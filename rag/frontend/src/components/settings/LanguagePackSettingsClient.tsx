@@ -163,7 +163,6 @@ export function LanguagePackSettingsClient() {
             <Languages size={16} className="text-accent-fg" aria-hidden />
             {t("settings.language.fields.title")}
           </CardTitle>
-          <CardDescription>{t("settings.language.fields.description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <LanguagePackFieldsPanel

@@ -738,7 +738,7 @@ test(
       await expect(formats).not.toContainText(label);
     }
     await expect(page.getByTestId("upload-dropzone-unsupported")).toContainText(
-      "HEIC / HEIF の画像・EPUB・音声・動画のファイルは対応していません"
+      "HEIC / HEIF・EPUB・音声・動画は対応していません"
     );
     // 端末ごとの操作の手順は案内に書かない（#5541）。
     await expect(page.getByTestId("upload-dropzone-unsupported")).not.toContainText("iPhone");

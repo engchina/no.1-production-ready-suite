@@ -26,7 +26,7 @@ export const commonJa = {
   "common.dataLoad.staleOther": "最新の内容を読み取れませんでした。データは失われていません。再試行してください。",
   // DB ゲート（3製品共通の部品。#325）。既定の文言は platform が持ち、製品名の入る文言だけを上書きする（#820）。
   "dbGate.notConfigured.message":
-    "RAG 機能(取込・検索・索引)を使うには、まずデータベースの接続情報を設定してください。設定が完了すると、この画面は自動的に利用できるようになります。",
+    "RAG を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
   "dbGate.setupRequired.message":
     "データベースには接続できています。RAG に必要なテーブル・索引が不足しているか、未適用の更新があります。運用設定の「システムテーブル」で「作成・更新」を実行してから、再試行してください。",
   "dbGate.setupRequired.settingsHint":
@@ -65,20 +65,14 @@ export const commonJa = {
     "保存されていない変更があります。移動すると編集内容は破棄されます。",
   "common.leaveGuard.confirm": "破棄して移動",
   "common.required": "必須",
-  "security.permissions.subtitle":
-    "ロールごとに、使える画面（機能権限）と利用できる検索・回答プロファイル・ナレッジベースを設定します。ロールの作成・名称変更・アーカイブはロール管理で行います。",
-  "security.permissions.listHint":
-    "ロールを選ぶと、付与している機能権限の件数と利用できる検索・回答プロファイル・ナレッジベースを確認できます。",
-  // 一覧の列（既定 20rem）の検索欄に収まる長さ（#1891 / #2282）。検索の対象の説明は listHint にある。共通の既定と同じ文言。
+  "security.permissions.subtitle": "ロールごとに、使える画面（機能権限）と、利用できる検索・回答プロファイル・ナレッジベースを設定します。",
+  // 一覧の列（既定 20rem）の検索欄に収まる長さ（#1891 / #2282）。共通の既定と同じ文言。
   "security.permissions.searchPlaceholder": "ロール・権限・対象で絞り込み",
-  "security.permissions.formHint":
-    "機能権限と、利用できる検索・回答プロファイル・ナレッジベースを設定します。保存すると、このロールのユーザーへ次回リクエストから反映されます。",
-  "security.permissions.permissionsHint":
-    "メニュー権限は画面表示を許可します。管理権限は、関連する画面のメニュー権限を自動的に付与します。",
+  "security.permissions.formHint": "保存すると、このロールのユーザーに次の操作から反映されます。",
+  "security.permissions.permissionsHint": "管理権限は、関連する画面のメニュー権限も自動で付与します。",
   "security.permissions.targetArchived": "アーカイブ済み",
   "security.permissions.searchAnswerProfiles": "利用できる検索・回答プロファイル",
-  "security.permissions.searchAnswerProfilesHint":
-    "このロールの利用者が検索・チャット・品質評価・フィードバックで使える検索・回答プロファイルを選択します。何も選ばない場合、このロールでは検索・回答プロファイルを利用できません。",
+  "security.permissions.searchAnswerProfilesHint": "何も選ばないと、このロールでは検索・回答プロファイルを利用できません。",
   "security.permissions.searchAnswerProfilesAll": "すべての検索・回答プロファイル",
   "security.permissions.searchAnswerProfilesSearch": "検索・回答プロファイルを検索",
   "security.permissions.searchAnswerProfilesSearchPlaceholder": "検索・回答プロファイル名・説明で絞り込み",
@@ -87,13 +81,10 @@ export const commonJa = {
   "security.permissions.searchAnswerProfilesNoResults": "条件に一致する検索・回答プロファイルがありません。",
   "security.permissions.searchAnswerProfilesLoadWarning":
     "検索・回答プロファイルの候補を読み込めませんでした。ロール一覧は表示できます。詳細: {message}",
-  "security.permissions.searchAnswerProfilesManagedAll":
-    "検索・回答プロファイル管理の権限により、すべての検索・回答プロファイルを利用できます。個別選択は不要です。",
-  "security.permissions.searchAnswerProfilesSystemAdmin":
-    "SYSTEM_ADMIN はすべての検索・回答プロファイルを自動的に利用できます。個別設定は不要です。",
+  "security.permissions.searchAnswerProfilesManagedAll": "検索・回答プロファイル管理の権限により、すべての検索・回答プロファイルを利用できます。",
+  "security.permissions.searchAnswerProfilesSystemAdmin": "SYSTEM_ADMIN はすべての検索・回答プロファイルを自動で利用できます。",
   "security.permissions.knowledgeBases": "利用できるナレッジベース",
-  "security.permissions.knowledgeBasesHint":
-    "このロールの利用者が文書の登録・検索・回答で使えるナレッジベースを選択します。何も選ばない場合、このロールではナレッジベースを利用できません。",
+  "security.permissions.knowledgeBasesHint": "何も選ばないと、このロールではナレッジベースを利用できません。",
   "security.permissions.knowledgeBasesAll": "すべてのナレッジベース",
   "security.permissions.knowledgeBasesSearch": "ナレッジベースを検索",
   "security.permissions.knowledgeBasesSearchPlaceholder": "ナレッジベース名・説明で絞り込み",
@@ -102,10 +93,8 @@ export const commonJa = {
   "security.permissions.knowledgeBasesNoResults": "条件に一致するナレッジベースがありません。",
   "security.permissions.knowledgeBasesLoadWarning":
     "ナレッジベースの候補を読み込めませんでした。ロール一覧は表示できます。詳細: {message}",
-  "security.permissions.knowledgeBasesManagedAll":
-    "ナレッジベース管理の権限により、すべてのナレッジベースを利用できます。個別選択は不要です。",
-  "security.permissions.knowledgeBasesSystemAdmin":
-    "SYSTEM_ADMIN はすべてのナレッジベースを自動的に利用できます。個別設定は不要です。",
+  "security.permissions.knowledgeBasesManagedAll": "ナレッジベース管理の権限により、すべてのナレッジベースを利用できます。",
+  "security.permissions.knowledgeBasesSystemAdmin": "SYSTEM_ADMIN はすべてのナレッジベースを自動で利用できます。",
   "appearance.theme.label": "配色テーマ",
   "appearance.theme.hint": "画面全体の配色を切り替えます。",
   "appearance.theme.light": "ライト",

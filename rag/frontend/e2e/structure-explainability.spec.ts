@@ -1407,7 +1407,7 @@ for (const { summarized, ruleSummary, staleRules } of [{ summarized: false, rule
     else await expect(panel.getByText("保存済みの合成要約 A", { exact: true })).toHaveCount(0);
     const mismatch = panel.getByTestId("sections-summary-mismatch");
     if (summarized && (!ruleSummary || staleRules)) {
-      await expect(mismatch).toContainText("保存済みの要約 1 件は、現在の章節に対応していません。");
+      await expect(mismatch).toContainText("保存済みの要約 1 件は、今の章節に対応していません。");
       await expect(mismatch).toContainText("抽出から再処理");
     } else {
       await expect(mismatch).toHaveCount(0);

@@ -3,7 +3,7 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const sectionsJa = {
-  "sections.summaryMismatch": "保存済みの要約 {count} 件は、現在の章節に対応していません。現在の「章節の抽出規則」で要約を生成するには、文書の処理レシピで抽出から再処理してください。",
+  "sections.summaryMismatch": "保存済みの要約 {count} 件は、今の章節に対応していません。要約を作り直すには、処理レシピで抽出から再処理してください。",
   "sections.loading": "章節を読み込んでいます",
   "sections.error.load": "章節を取得できませんでした。再試行してください。",
   "sections.error.saveFailed": "章節を保存できませんでした。時間をおいて、もう一度お試しください。",
@@ -13,9 +13,9 @@ export const sectionsJa = {
   "sections.empty": "章節がありません。「編集」から追加できます。",
   "sections.hint.view": "押すと、プレビューをその章節の開始ページへ移します。",
   "sections.hint.edit":
-    "名前と開始・終了ページ（1〜{pages}）を直し、行のメニューで並び・階層を変えたり、追加・削除したりできます。修正はすべての処理レシピで共有します。",
+    "ページは 1〜{pages} です。修正はすべての処理レシピで共有します。",
   "sections.hint.editNoPages":
-    "名前と開始・終了ページを直し、行のメニューで並び・階層を変えたり、追加・削除したりできます。修正はすべての処理レシピで共有します。",
+    "修正はすべての処理レシピで共有します。",
   "sections.jump.aria": "{title}（{pages}）をプレビューで開く",
   "sections.editor.label": "編集中の章節",
   "sections.column.title": "名前",
@@ -51,14 +51,12 @@ export const sectionsJa = {
   "sections.toast.reset": "抽出結果の章節に戻しました。",
   "sections.base.changedTitle": "基にした抽出が変わりました",
   "sections.base.changedDescription":
-    "この修正を保存した後に抽出結果が変わりましたが、抽出の章節は同じです。修正はそのまま使えます。",
+    "抽出の章節は同じため、修正はそのまま使えます。",
   "sections.base.outlineChangedTitle": "抽出の章節が変わったため、修正の前提が変わりました",
   "sections.base.outlineChangedDescription":
-    "この修正を保存した後に、再解析などで抽出の章節が変わりました。保存した修正は自動では書き換えません（手で変えていない章節のページだけ今の抽出に合わせ、新しい章節は印を付けて足します）。内容を確かめて保存すると、今の抽出を基にした版になります。",
+    "保存した修正は自動では書き換えません。内容を確かめて保存すると、今の抽出を基にした版になります。",
   "sections.revisions.open": "修正の履歴",
   "sections.revisions.title": "章節の修正の履歴",
-  "sections.revisions.hint":
-    "保存のたびに新しい版を作り、過去の版は書き換えません。旧版に戻すと、その内容で新しい版を作ります。修正はすべての処理レシピで共有します。",
   "sections.revisions.retention": "直近 {count} 版を残します。",
   "sections.revisions.loading": "修正の履歴を読み込んでいます",
   "sections.revisions.loadError": "修正の履歴を読み込めませんでした。",
@@ -83,9 +81,9 @@ export const sectionsJa = {
   "sections.revisions.restore": "この版に戻す",
   "sections.revisions.restoreTitle": "版 {revision} に戻しますか？",
   "sections.revisions.restoreDescription":
-    "この版の内容で新しい版を作ります。今の版は履歴に残ります。章節と chunk の対応を作り直しますが、chunk は変えません。",
+    "この版の内容で新しい版を作ります。今の版は履歴に残ります。",
   "sections.revisions.restoreDescriptionBaseChanged":
-    "この版は今とは別の抽出を基にしています。この版の内容で新しい版を作ります。今の版は履歴に残ります。章節と chunk の対応を作り直しますが、chunk は変えません。",
+    "この版は今とは別の抽出を基にしています。この版の内容で新しい版を作ります。今の版は履歴に残ります。",
   "sections.revisions.restored": "版 {revision} の内容で新しい版を作りました。",
   "sections.revisions.restoreError": "旧版に戻せませんでした。",
   "sections.revisions.diffTitle": "版 {revision} の差分",

@@ -132,9 +132,9 @@ test("標準回答が空欄の項目は、個別でも一括でも確認済み�
   await page.getByRole("button", { name: "テストセットを保存", exact: true }).click();
   await page.getByRole("button", { name: "質問を追加", exact: true }).click();
   await page.locator("#testset-question").fill("手入力した合成の質問");
-  // 標準回答はすべての項目で必須。保留・確認の期待も標準回答に文で書く（#5068）。
+  // 標準回答はすべての項目で必須（#5068）。
   await expect(page.locator("#testset-standard")).toHaveAttribute("aria-required", "true");
-  await expect(page.getByText("保留・確認を期待する質問は、期待する返し方を文で書きます", { exact: false })).toBeVisible();
+  await expect(page.getByText("結論・数値・手順を書きます", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "保存して確認し、次へ" })).toBeDisabled();
   await page.getByText("詳細設定", { exact: true }).click();
   await expect(page.getByRole("combobox", { name: "期待する応答の判断" })).toHaveCount(0);

@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import { ErrorState } from "@/components/StateViews";
 import { ApiError, type AnswerPromptKey, type AnswerPromptView } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { t, type I18nKey } from "@/lib/i18n";
+import { ja, t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { useAnswerPrompts, useSaveAnswerPrompt } from "@/lib/queries";
 import { focusFirstInvalidField } from "@/lib/required-fields";
@@ -213,10 +213,12 @@ export function FeaturePromptDisclosure({
   promptKey: AnswerPromptKey;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  // 見出しの言い換えにしかならない説明は持たない（Wiki の案内など。D-6264）。
+  const descriptionKey = `settings.answerPrompts.${promptKey}.description`;
   return (
     <Disclosure
       summary={t(`settings.answerPrompts.${promptKey}.title` as I18nKey)}
-      description={t(`settings.answerPrompts.${promptKey}.description` as I18nKey)}
+      description={descriptionKey in ja ? t(descriptionKey as I18nKey) : undefined}
       surface="sunken"
     >
       <AnswerPromptPanel promptKey={promptKey} onDirtyChange={onDirtyChange} />
