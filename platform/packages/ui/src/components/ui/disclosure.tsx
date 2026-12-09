@@ -70,7 +70,10 @@ export interface DisclosureProps
   summaryProps?: HTMLAttributes<HTMLElement> & { [key: `data-${string}`]: string | undefined };
   /** summary の見た目の局所的な調整（tone 付きの面の hover を消す等）。 */
   summaryClassName?: string;
-  /** 内容の領域の class。card の既定は区切り線 + `p-3`、plain は `pt-2`。 */
+  /**
+   * 内容の領域の class。card の既定は区切り線 + `p-3`、plain は `pt-2`。子どうしの間は既定で `space-y-3`（0.75rem）で、
+   * `space-y-N` を渡すと置き換わる。`grid` / `flex` の `gap-N` で空けるときは `space-y-0` も渡す（#6265）。
+   */
   contentClassName?: string;
   children?: ReactNode;
 }
@@ -199,7 +202,10 @@ export function Disclosure({
       </summary>
       <div
         className={cn(
-          "min-w-0",
+          // 子どうしの間は既定で 0.75rem（space-y-3）空ける（並べたブロックが接しないように。#6265）。contentClassName の
+          // space-y-N は tailwind-merge でこれを置き換える。grid / flex にして gap で空けるときは space-y-0 を渡す
+          // （gap と margin が足し合わさるため）。
+          "min-w-0 space-y-3",
           card ? "border-t p-3" : "pt-2",
           card && (toned ? TONE_BORDER[tone as Exclude<DisclosureTone, "neutral">] : "border-border"),
           contentClassName

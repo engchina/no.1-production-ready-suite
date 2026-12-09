@@ -69,7 +69,7 @@ export function OntologyFindings({ findings, label, names }: {
     {improvementGroups.length > 0 && <Disclosure data-testid="ontology-improvement-findings"
       summary={t("markdownOntology.improvements")}
       meta={<span className="tnum text-xs text-fg-muted">{t("markdownOntology.occurrences", { count: improvements.length })}</span>}
-      summaryClassName="px-4 py-3 font-medium" contentClassName="grid gap-4 p-4">
+      summaryClassName="px-4 py-3 font-medium" contentClassName="space-y-4 p-4">
       <p className="text-xs leading-relaxed text-fg-muted">{t("markdownOntology.improvementsHint")}</p>
       <ListScrollRegion size="card" label={listScrollLabel(t("markdownOntology.improvements"))}>
       <ul className="grid min-w-0 gap-3">
