@@ -13,11 +13,11 @@ import {
   Disclosure,
   FieldError,
   FieldLabel,
+  FormStatus,
   Skeleton,
   TimedLoadingState,
 } from "@production-ready/ui";
 import {
-  AlertTriangle,
   Cloud,
   Database,
   FileText,
@@ -333,14 +333,16 @@ function BatchUploadSummary({
                       {t("sourceProfile.parser")}: {t(parserProfileKey(item.source_profile.parser_profile))}
                     </p>
                     {item.parser_notice ? (
-                      <p className="mt-1 flex items-center gap-1 text-xs text-warning-fg">
-                        <AlertTriangle size={14} className="shrink-0" aria-hidden />
-                        {t(
+                      <FormStatus
+                        tone="warning"
+                        size="xs"
+                        className="mt-1"
+                        message={t(
                           OFFICE_CONVERSION_NOTICE_CODES.has(item.parser_notice.code)
                             ? "upload.parserNotice.officeConversion"
                             : "upload.parserNotice.short"
                         )}
-                      </p>
+                      />
                     ) : null}
                   </div>
                 </div>
