@@ -38,7 +38,7 @@ OWNER_NOT_FOUND_STATUS = 404
 OTHERS_CONTENT_FORBIDDEN_STATUS = 403
 OTHERS_CONTENT_FORBIDDEN_MESSAGE = (
     "他の利用者の会話・実行には、続きの質問・実行・回答・評価を追加できません。"
-    "閲覧・停止・削除はできます。調べ直すときは自分の会話で質問してください。"
+    "調べ直すときは自分の会話で質問してください。"
 )
 # 外部の MCP（API キー・サービストークン）のツールのエラーの code（3 製品で同じ。#3244）。
 OTHERS_CONTENT_FORBIDDEN_CODE = "OTHERS_CONTENT_FORBIDDEN"

@@ -13,10 +13,9 @@ export const ANSWER_NOTICE_MESSAGES = {
   settingsDescription:
     "この製品の回答の末尾に、毎回同じ文を出します。確認の質問・エラー・停止には出しません。",
   enabledLabel: "回答の末尾に注意書きを出す",
-  enabledHint: "無効にすると、この製品の回答には注意書きを出しません。本文は残ります。",
+  enabledHint: "無効にしても本文は残ります。",
   fieldText: "本文",
-  helperText:
-    "プレーンテキストで書きます。改行はそのまま出し、URL は自動でリンクにします。HTML・Markdown の書式は使えません。連絡先は下の「窓口」に書きます。",
+  helperText: "プレーンテキストで書きます（URL は自動でリンクになり、HTML・Markdown の書式は使えません）。",
   fieldContact: "窓口",
   helperContact:
     "本文の後に「{line}」と出します。窓口の名前と連絡の方法（電話・URL など）を 1 行で書きます。",

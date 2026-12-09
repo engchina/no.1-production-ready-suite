@@ -3,7 +3,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   ErrorState,
@@ -287,7 +286,6 @@ export function UploadStorageSettingsPage({
                   )}
                   {m.destinationTitle}
                 </CardTitle>
-                <CardDescription>{m.destinationDescription}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
                 <RadioOptionGroup<UploadStorageBackend>
@@ -353,7 +351,6 @@ export function UploadStorageSettingsPage({
                         label={m.fieldObjectStorageBucket}
                         value={form.objectStorageBucket}
                         onValueChange={(value) => updateForm({ objectStorageBucket: value })}
-                        helper={m.helperObjectStorageBucket}
                         placeholder={placeholders?.objectStorageBucket}
                         error={errors.objectStorageBucket}
                         width="md"

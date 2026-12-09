@@ -10,7 +10,7 @@ export const TRACE_DETAILS_JA = {
   "trace.details.title": "トレースの詳細",
   "trace.details.empty": "実測の記録はありません。",
   "trace.details.partial": "一部の処理だけを記録しています。",
-  "trace.details.readTruncated": "取得件数の上限に達したため、一部の処理だけを表示しています。保存済みの記録がすべて表示されているとは限りません。",
+  "trace.details.readTruncated": "取得件数の上限に達したため、一部の処理だけを表示しています。",
   "trace.details.measured": "実測した処理の親子関係と所要時間です。",
   "trace.details.copy": "Trace ID をコピー",
   "trace.details.copied": "Trace ID をコピーしました。",

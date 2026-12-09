@@ -8,7 +8,7 @@ export const API_KEYS_MESSAGES = {
   // 自分のキー（アカウントの画面の「API キー」のタブ。#1873）
   "apiKeys.endpoint.title": "接続先",
   "apiKeys.endpoint.description":
-    "MCP クライアントに接続先の URL を登録し、Authorization ヘッダーに「Bearer <API キー>」を付けます。キーはあなたとして動き、あなたのロールの権限とデータの範囲で答えます。",
+    "MCP クライアントに接続先の URL を登録し、Authorization ヘッダーに「Bearer <API キー>」を付けます。",
   "apiKeys.endpoint.copy": "URL をコピー",
   "apiKeys.endpoint.copied": "URL をコピーしました",
   "apiKeys.endpoint.copyFailed": "コピーできませんでした。URL を選択してコピーしてください。",
@@ -20,16 +20,15 @@ export const API_KEYS_MESSAGES = {
     "https の URL が配備の自作の CA の証明書のときは、MCP クライアントにも CA を信頼させます（Claude Code は例の NODE_EXTRA_CA_CERTS）。CA の証明書:",
   "apiKeys.endpoint.example": "Claude Code の登録の例",
   "apiKeys.endpoint.exampleNote":
-    "PR_API_KEY に発行したキーを入れます（repo に書きません）。--header は単一引用符のまま登録し、キーの値を設定ファイルに書かせません。MCP のサーバー名は rag / nl2sql / agent にします（組み込みのスキルは rag / nl2sql を使います。agent は業務 Agent を呼ぶためのものです）。",
+    "PR_API_KEY に発行したキーを入れます。--header は単一引用符のまま登録し、キーの値を設定ファイルに書かせません。MCP のサーバー名は rag / nl2sql / agent にします（組み込みのスキルは rag / nl2sql を使います）。",
   "apiKeys.endpoint.exampleTimeoutNote":
     "MCP_TOOL_TIMEOUT は MCP のツールの待ち時間（ミリ秒）です。rag_search のサーバーの上限（設定で最大 1200 秒）より長くします。",
   "apiKeys.endpoint.exampleCaNote":
-    "curl は自作の CA の証明書を保存し、NODE_EXTRA_CA_CERTS はそのファイルを信頼させます。curl の -k は、信頼する前の自作の CA を取得するためのものです。正規の証明書に替えた環境では、この 2 行は要りません。",
+    "curl は自作の CA の証明書を保存し（-k は信頼する前の自作の CA を取得するため）、NODE_EXTRA_CA_CERTS はそれを信頼させます。正規の証明書の環境では、この 2 行は要りません。",
   "apiKeys.endpoint.exampleExportNote":
     "export はこのシェルだけで有効です。次回も使うなら、シェルの起動ファイルか ~/.claude/settings.json の env（パスは絶対パス）に置きます。",
   "apiKeys.create.title": "API キーを発行",
-  "apiKeys.create.description":
-    "キーは端末・用途ごとに分けて発行します（1 人 {max} 件まで）。秘密は発行の直後に 1 回だけ表示します。",
+  "apiKeys.create.description": "キーは端末・用途ごとに分けて発行します（1 人 {max} 件まで）。",
   "apiKeys.create.name": "名前（用途）",
   "apiKeys.create.namePlaceholder": "例: 会社の PC の Claude Code",
   "apiKeys.create.nameRequired": "名前を入力してください。",
@@ -38,8 +37,7 @@ export const API_KEYS_MESSAGES = {
   "apiKeys.create.agentScope": "使える業務 Agent",
   "apiKeys.create.agentScope.all": "すべての業務 Agent",
   "apiKeys.create.agentScope.selected": "選んだ業務 Agent だけ",
-  "apiKeys.create.agentScope.hint":
-    "キーで呼べる業務 Agent を絞ると、キーが漏れたときの影響を小さくできます。あなたが使えない業務 Agent は選んでも使えません。",
+  "apiKeys.create.agentScope.hint": "キーで呼べる業務 Agent を絞ると、キーが漏れたときの影響を小さくできます。",
   "apiKeys.create.agentScope.required": "業務 Agent を 1 つ以上選んでください。",
   "apiKeys.create.agentScope.empty": "選べる業務 Agent がありません。",
   "apiKeys.create.agentScope.loading": "使える業務 Agent を読み込んでいます",
@@ -54,8 +52,7 @@ export const API_KEYS_MESSAGES = {
   "apiKeys.create.limit":
     "API キーは 1 人 {max} 件までです。使わないキーを削除してから発行してください。",
   "apiKeys.created.title": "API キーを発行しました",
-  "apiKeys.created.description":
-    "このキーは今だけ表示します。コピーして MCP クライアントの設定（環境変数など）に保管してください。閉じると二度と表示できません。",
+  "apiKeys.created.description": "このキーは今だけ表示します。コピーして MCP クライアントの設定（環境変数など）に保管してください。",
   "apiKeys.created.label": "API キー",
   "apiKeys.created.copy": "コピー",
   "apiKeys.created.copied": "API キーをコピーしました",
@@ -98,8 +95,7 @@ export const API_KEYS_MESSAGES = {
   "apiKeys.operationFailed": "操作できませんでした。",
   "apiKeys.retry": "再試行",
   "apiKeys.admin.title": "API キー",
-  "apiKeys.admin.subtitle":
-    "全員の API キーを確かめ、不要なキーや漏れたおそれのあるキーを削除します。キーの発行は各利用者がアカウントの画面から行います。",
+  "apiKeys.admin.subtitle": "全員の API キーを確かめ、不要なキーや漏れたおそれのあるキーを削除します。",
   "apiKeys.product.rag": "RAG",
   "apiKeys.product.nl2sql": "NL2SQL",
   "apiKeys.product.agent": "Agent",

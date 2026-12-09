@@ -3736,7 +3736,7 @@ test("アーカイブ済みロールは権限が無効であることを明示�
   await permissionGrid.getByRole("link", { name: "データ管理者 を表示" }).click();
   await expect(
     page.getByText(
-      "このロールはアーカイブ済みです。保存済みの権限は利用者の実アクセス権には反映されません。",
+      "このロールはアーカイブ済みのため、権限は利用者に反映されません。",
       { exact: true }
     )
   ).toBeVisible();
@@ -3758,7 +3758,7 @@ test("アーカイブ済みロールは権限が無効であることを明示�
   await archivedRow.getByRole("link").click();
   await expect(
     page.getByText(
-      "このロールはアーカイブ済みです。保存済みの権限は利用者の実アクセス権には反映されません。",
+      "このロールはアーカイブ済みのため、権限は利用者に反映されません。",
       { exact: true }
     )
   ).toBeVisible();
@@ -3787,7 +3787,7 @@ test("アーカイブ済みロールは権限が無効であることを明示�
   await expect(restoreDialog).toBeVisible();
   await expect(
     restoreDialog.getByText(
-      "このロールを復元すると、このロールに紐づくユーザーへ、このロール由来の権限が次回リクエストから反映されます。",
+      "このロールを復元すると、割り当てたユーザーにこのロールの権限が再び反映されます。",
       { exact: true }
     )
   ).toBeVisible();
@@ -3795,7 +3795,7 @@ test("アーカイブ済みロールは権限が無効であることを明示�
   // エディタで復元すると、同じエディタのまま復元後の状態で入力を入れ直す。
   await expect(
     page.getByText(
-      "このロールはアーカイブ済みです。保存済みの権限は利用者の実アクセス権には反映されません。",
+      "このロールはアーカイブ済みのため、権限は利用者に反映されません。",
       { exact: true }
     )
   ).toHaveCount(0);

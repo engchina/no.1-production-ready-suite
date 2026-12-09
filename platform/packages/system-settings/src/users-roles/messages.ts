@@ -67,8 +67,7 @@ export const USERS_ROLES_MESSAGES = {
   // 一覧の列（狭い）の状態のバッジ（#2282）。詳細は archivedDisabled（権限が無効なことまで）を出す。
   "security.roles.archived": "アーカイブ済み",
   "security.roles.archivedDisabled": "アーカイブ済み・権限無効",
-  "security.roles.archivedPermissionNotice":
-    "このロールはアーカイブ済みです。保存済みの権限は利用者の実アクセス権には反映されません。",
+  "security.roles.archivedPermissionNotice": "このロールはアーカイブ済みのため、権限は利用者に反映されません。",
   "security.roles.builtIn": "組み込み",
   "security.roles.code": "ロールコード",
   // 削除済み等で参照できないロール。ID（UUID）は出さない（#1682）。
@@ -93,8 +92,7 @@ export const USERS_ROLES_MESSAGES = {
   "security.roles.editActions": "ロール編集操作",
   "security.roles.form.create": "ロールを作成",
   "security.roles.formActionsLabel": "ロールの確定",
-  "security.roles.formHint":
-    "ロールコード・ロール名・説明を管理します。ロールに付ける権限は権限管理で設定します。",
+  "security.roles.formHint": "ロールに付ける権限は権限管理で設定します。",
   "security.roles.list": "ロール一覧",
   "security.roles.name": "ロール名",
   "security.roles.nameRequired": "ロール名を入力してください。",
@@ -108,12 +106,10 @@ export const USERS_ROLES_MESSAGES = {
   "security.roles.permissionSummarySystemAdmin": "SYSTEM_ADMIN はすべての機能権限を持ちます。",
   "security.roles.restore": "復元",
   "security.roles.restoreError": "ロールを復元できませんでした。",
-  "security.roles.restoreConfirm":
-    "このロールを復元すると、このロールに紐づくユーザーへ、このロール由来の権限が次回リクエストから反映されます。",
+  "security.roles.restoreConfirm": "このロールを復元すると、割り当てたユーザーにこのロールの権限が再び反映されます。",
   "security.roles.searchPlaceholder": "ロール名・説明で絞り込み",
   "security.roles.showRole": "{name} を表示",
-  "security.roles.subtitle":
-    "ロールの作成・名称・説明・アーカイブを管理します。ロールに付ける権限は権限管理で設定します。",
+  "security.roles.subtitle": "ロールに付ける権限は権限管理で設定します。",
   "security.roles.systemAdminNotice":
     "SYSTEM_ADMIN は現在および将来の全機能権限を自動的に持つ組み込みロールです。",
   "security.users.column.roles": "割り当てロール",
@@ -149,7 +145,6 @@ export const USERS_ROLES_MESSAGES = {
   "security.users.forceChange": "次回ログイン時に変更必須",
   "security.users.form.create": "ユーザーを作成",
   "security.users.formActionsLabel": "ユーザーの確定",
-  "security.users.formHint": "ログインユーザーID・表示名・割り当てロールを管理します。",
   "security.users.list": "ユーザー一覧",
   "security.users.locked": "ロック中",
   "security.users.loginUserId": "ログインユーザーID",
@@ -179,7 +174,6 @@ export const USERS_ROLES_MESSAGES = {
   "security.users.roles": "割り当てるロール",
   "security.users.searchPlaceholder": "名前・ID・ロールで絞り込み",
   "security.users.showUser": "{name} を表示",
-  "security.users.subtitle": "ローカルユーザー、割り当てロール、ロック状態を管理します。",
   "security.users.systemAdminConfigOnly":
     "システム管理者のロールは構成管理者（system_admin）だけが持つため、ここでは割り当てられません。",
   "security.users.tempPassword": "一時パスワード（空欄の場合は自動生成）",

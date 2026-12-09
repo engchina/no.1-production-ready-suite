@@ -164,12 +164,9 @@ export function TraceRecordingSettingsPage({
                 />
               </div>
               <section className="space-y-2" aria-labelledby="trace-recording-scope-title">
-                <div className="space-y-1">
-                  <h3 id="trace-recording-scope-title" className="text-sm font-semibold text-fg">
-                    {m.scopeTitle}
-                  </h3>
-                  <p className="text-xs text-fg-muted">{m.scopeDescription}</p>
-                </div>
+                <h3 id="trace-recording-scope-title" className="text-sm font-semibold text-fg">
+                  {m.scopeTitle}
+                </h3>
                 <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)] [&_dd]:min-w-0 [&_dd]:[overflow-wrap:anywhere]" data-testid="trace-recording-scope">
                   {limits.map((item) => (
                     <div key={item.label} className="contents">

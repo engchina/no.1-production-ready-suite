@@ -993,7 +993,6 @@ export function ModelSettingsPage({
                     max={1536}
                     step={1}
                     readOnly
-                    helper={t("settings.model.genai.embeddingDimHelp")}
                     onChange={(value) => updateGenerative("embedding_dim", value)}
                   />
                 </FormGrid>
@@ -1233,7 +1232,7 @@ function ConnectionTabContent({
             helper={
               tertiary
                 ? t("settings.model.enterprise.projectHelpTertiary")
-                : t("settings.model.enterprise.projectHelp")
+                : undefined
             }
             error={errors?.project_ocid}
             onValueChange={(value) => onChange({ project_ocid: value })}
@@ -1258,7 +1257,7 @@ function ConnectionTabContent({
           helper={
             messagesApi
               ? t("settings.model.enterprise.apiKeyHelpQuaternary")
-              : t("settings.model.enterprise.apiKeyHelp")
+              : undefined
           }
           error={errors?.api_key}
           clearOption={
@@ -1841,14 +1840,9 @@ function DefaultModelFields({
       aria-labelledby={headingId}
       className="space-y-4 border-t border-border pt-5"
     >
-      <div className="space-y-1">
-        <h3 id={headingId} className="text-sm font-semibold text-fg">
-          {t("settings.model.defaults.title")}
-        </h3>
-        <p className="text-xs leading-relaxed text-fg-muted">
-          {t("settings.model.defaults.description")}
-        </p>
-      </div>
+      <h3 id={headingId} className="text-sm font-semibold text-fg">
+        {t("settings.model.defaults.title")}
+      </h3>
       <FormGrid>
         <SearchableSelectField
           id={DEFAULT_MODEL_FIELD_IDS.default_text_model_id}

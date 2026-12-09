@@ -192,7 +192,7 @@ describe("Oracle AI Data Platform の区画", () => {
       ),
     ).toEqual(["AIDP の最新情報を取得"]);
     expect(region?.textContent).toContain(
-      "External Catalog の登録は Oracle AI Data Platform の画面で行います",
+      "Oracle AI Data Platform の画面（Master Catalog › Create catalog › External catalog）で",
     );
   });
 
