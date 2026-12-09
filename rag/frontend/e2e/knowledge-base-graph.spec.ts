@@ -834,7 +834,7 @@ test("Wiki 検索が失敗したら、処理の経過は失敗で終わり、再
   await expect(progress).toContainText(WIKI_STAGES[5]);
 });
 
-test("検索前の案内は RAG 検索と同じ白い箱（見出しと補足）で、プロファイルが無いときは作成の導線を出す (#6243)", { tag: "@responsive" }, async ({ page }) => {
+test("検索前の案内は白い箱（見出しと補足）で、プロファイルが無いときは作成の導線を出す (#6243)", { tag: "@responsive" }, async ({ page }) => {
   await data(page);
   await page.goto("/wiki-search");
   // プロファイルが未選択でも、検索前の案内（見出し = 画面の説明、補足 = 原文を選ぶとできること）を白い箱の中に出す。

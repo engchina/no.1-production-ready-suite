@@ -158,6 +158,7 @@ export function SectionRulesEditor() {
   return (
     <div className="space-y-4" data-testid="section-rules-editor">
       <p className="text-xs text-fg-muted">{t("sectionRules.description")}</p>
+      <p className="text-xs text-fg-muted">{t("sectionRules.scopeHint")}</p>
       {/* 方式と規則の行はフォームの最大幅まで（パターンの欄が 1920px で伸びすぎない。#1891）。 */}
       <FormGrid columns={1}>
         <SelectField

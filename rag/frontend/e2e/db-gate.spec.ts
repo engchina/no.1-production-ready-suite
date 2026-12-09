@@ -114,7 +114,7 @@ test("DB 未設定時も再試行を出し、Wallet の不備は診断コード�
   await page.goto("/file-list");
 
   await expectGate(page, { title: "データベースの接続情報が未設定です", actionHref: "/settings/database" });
-  await expect(page.getByText(/RAG 機能\(取込・検索・索引\)を使うには/)).toBeVisible();
+  await expect(page.getByText(/RAG を使うには、まずデータベースの接続情報を設定してください。/)).toBeVisible();
   await expect(page.getByText("診断コード: wallet_password_invalid", { exact: true })).toBeVisible();
   await expect(
     page.getByText(

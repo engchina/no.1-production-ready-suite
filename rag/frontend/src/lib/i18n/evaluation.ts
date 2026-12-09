@@ -396,7 +396,7 @@ export const evaluationJa = {
   "evaluation.metric.required_evidence_recall": "必要な根拠の取得率",
   "evaluation.metric.required_evidence_recall.description": "指定した必要な根拠の段落・箇所のうち取得できた割合。正解文書の指定だけでは測りません。",
   "evaluation.metric.answer_correctness": "回答の正確性",
-  "evaluation.metric.answer_correctness.description": "質問への結論・数値・条件が標準回答と意味上合うかを判定します。標準回答がなければ未評価です。",
+  "evaluation.metric.answer_correctness.description": "質問への結論・数値・条件が標準回答と意味上合うかを判定します。標準回答がなければ未評価です。必須要点は合否に使いません。",
   "evaluation.metric.unassessed": "未評価",
   // 品質評価 › 評価の実行とテストセットの作成のタブ
   "evaluation.tabs.label": "品質評価の表示",

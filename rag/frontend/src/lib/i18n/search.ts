@@ -245,6 +245,8 @@ export const searchJa = {
   "search.clarificationHint": "回答の前に確認が必要です。上の確認事項への回答を質問に含めて、もう一度検索してください。",
   "search.noResultsHint": "キーワードを変える、条件を緩めるなどして再度お試しください。",
   "search.initial": "索引済みドキュメントを自然言語で検索します。",
+  // 検索前の空の状態は副題（`search.initial`）を繰り返さず、入力の案内だけを出す（D-6264）。
+  "search.initialPrompt": "質問を入力して「検索」を押してください。",
   "search.searchAnswerProfileRequired.title": "検索・回答プロファイルを作成してください",
   "search.searchAnswerProfileRequired.hint":
     "ナレッジベースを束ねた検索・回答プロファイルを作成すると検索できます。",

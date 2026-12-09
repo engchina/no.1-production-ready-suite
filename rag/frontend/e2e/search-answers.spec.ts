@@ -149,7 +149,7 @@ test("参照 KB が 0 件の検索・回答プロファイルでは理由を示�
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("交通費の上限は？");
   await page.getByRole("button", { name: "検索", exact: true }).click();
   // 送信せず、検索前の案内のまま（回答の生成を始めない）。
-  await expect(page.getByText("索引済みドキュメントを自然言語で検索します。").nth(1)).toBeVisible();
+  await expect(page.getByText("質問を入力して「検索」を押してください。")).toBeVisible();
   await expect(page.getByRole("button", { name: "停止" })).toHaveCount(0);
   expect(streamRequests).toBe(0);
   await expectNoPageOverflow(page);

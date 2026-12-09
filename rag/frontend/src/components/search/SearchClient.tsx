@@ -801,7 +801,7 @@ export function SearchClient() {
           {phase === "idle" ? (
             <Card>
               <CardContent className="pt-5">
-                <EmptyState title={t("search.initial")} />
+                <EmptyState title={t("search.initialPrompt")} />
               </CardContent>
             </Card>
           ) : phase === "error" ? (

@@ -230,7 +230,7 @@ export const searchAnswerProfilesJa = {
   // 回答の末尾の窓口の案内（#2400）
   "searchAnswerProfiles.contact.title": "回答の末尾の窓口の案内",
   "searchAnswerProfiles.contact.helper":
-    "回答の注意書き（システム設定）の窓口を、このプロファイルの回答だけ変えます（業務ガイドの「人への引き継ぎ」の窓口があれば、そちらを優先）。",
+    "回答の注意書き（システム設定）の窓口を、このプロファイルの回答だけ変えます（業務ガイドの「人への引き継ぎ」の窓口があれば、そちらを優先）。窓口は「解決しない場合は、〈窓口〉へお問い合わせください。」の〈窓口〉に入ります。",
   "searchAnswerProfiles.contact.override": "窓口の上書き",
   "searchAnswerProfiles.contact.overrideHelper": "窓口の名前と連絡の方法（電話・URL など）を 1 行で書きます。空ならシステム設定の窓口を継承します。",
   "searchAnswerProfiles.contact.effective": "有効な窓口: {contact}（{source}）",

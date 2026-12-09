@@ -348,7 +348,7 @@ for (const width of [1280, 375]) {
   await mockLocalAuth(page);
   await mockRetrievalCards(page);
   await page.goto("/settings/retrieval");
-  await expect(page.getByText("1〜5。親子分割でない根拠に、前と後からそれぞれ最大この数のチャンクを加えます。", {exact:true})).toBeVisible();
+  await expect(page.getByText("1〜5。親子分割でない根拠に、前と後からそれぞれ最大この数のチャンクを加えます（章節で補った根拠には加えません）。", {exact:true})).toBeVisible();
   // 選択肢は 1〜5（0 で前後を加えない設定は無い。#5168）。
   await page.getByRole("combobox", { name: "根拠の前後から加える数", exact: true }).click();
   await expect(page.getByRole("listbox", { name: "根拠の前後から加える数" }).getByRole("option")).toHaveText(["1", "2", "3", "4", "5"]);
@@ -596,6 +596,9 @@ test("回答の検索と生成の設定は処理の順の群ごとに枠と見�
   for (const name of switches) switchTops.push((await expansion.getByRole("switch", { name, exact: true }).boundingBox())?.y ?? 0);
   expect(switchTops).toEqual([...switchTops].sort((left, right) => left - right));
   await expect(expansion.getByRole("switch", { name: "文書構造による検索拡張" })).toHaveCount(0);
+  // 拡張と章節で広げる根拠は、チャット・品質評価・MCP の経路だけに効く（backend の schemas/settings.py。#5332）。
+  await expect(expansion.getByText(/チャット・品質評価・MCP だけに効きます。/)).toHaveCount(3);
+  await expect(card.getByRole("region", { name: "根拠の文脈の補完", exact: true }).getByText(/チャット・品質評価・MCP だけに効きます。/)).toHaveCount(1);
   await expect(card.getByRole("region", { name: "根拠の文脈の補完", exact: true }).getByRole("switch", { name: "章節で広げる根拠", exact: true })).toBeVisible();
   // 区切りの線は切り替えの行の上にだけあり、下限の欄は切り替えの行の続きとして余白を持つ。
   const rerankBlock = card.getByRole("region", { name: "検索候補の並べ替え（Rerank）", exact: true }).getByTestId("answering-rerank-block");
@@ -798,7 +801,7 @@ for (const viewport of [
     for (const name of ["参照先の目次の字数の上限", "参照先ごとに読む章節の数", "参照先ごとに読むチャンクの上限"]) {
       await expect(page.getByRole("combobox", { name, exact: true })).toHaveCount(0);
     }
-    await expect(page.getByText(/参照先の目次から要る章節をモデルに選ばせて根拠に加えます/)).toBeVisible();
+    await expect(page.getByText(/参照先の目次から要る章節をモデルに選ばせて根拠に加えます。チャット・品質評価・MCP だけに効きます。/)).toBeVisible();
     await documents.click();
     await page.getByRole("listbox", { name: "目次を渡す文書の数", exact: true }).getByRole("option", { name: "4", exact: true }).click();
     await expectNoPageOverflow(page);
@@ -851,7 +854,7 @@ for (const viewport of [
     for (const name of ["目次の字数の上限", "読む章節の字数の上限"]) {
       await expect(page.getByRole("combobox", { name, exact: true })).toHaveCount(0);
     }
-    await expect(page.getByText(/Rerank で選んだ文書の目次から、要る章節をモデルに選ばせて根拠に加えます/)).toBeVisible();
+    await expect(page.getByText(/Rerank で選んだ文書の目次から、要る章節をモデルに選ばせて根拠に加えます（呼び出しが 1 回増えます）。チャット・品質評価・MCP だけに効きます。/)).toBeVisible();
     await documents.click();
     await page.getByRole("listbox", { name: "目次を渡す文書の数", exact: true }).getByRole("option", { name: "5", exact: true }).click();
     await expectNoPageOverflow(page);

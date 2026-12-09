@@ -26,7 +26,7 @@ export const commonJa = {
   "common.dataLoad.staleOther": "最新の内容を読み取れませんでした。データは失われていません。再試行してください。",
   // DB ゲート（3製品共通の部品。#325）。既定の文言は platform が持ち、製品名の入る文言だけを上書きする（#820）。
   "dbGate.notConfigured.message":
-    "RAG 機能(取込・検索・索引)を使うには、まずデータベースの接続情報を設定してください。設定が完了すると、この画面は自動的に利用できるようになります。",
+    "RAG を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
   "dbGate.setupRequired.message":
     "データベースには接続できています。RAG に必要なテーブル・索引が不足しているか、未適用の更新があります。運用設定の「システムテーブル」で「作成・更新」を実行してから、再試行してください。",
   "dbGate.setupRequired.settingsHint":
@@ -68,7 +68,7 @@ export const commonJa = {
   "security.permissions.subtitle": "ロールごとに、使える画面（機能権限）と、利用できる検索・回答プロファイル・ナレッジベースを設定します。",
   // 一覧の列（既定 20rem）の検索欄に収まる長さ（#1891 / #2282）。共通の既定と同じ文言。
   "security.permissions.searchPlaceholder": "ロール・権限・対象で絞り込み",
-  "security.permissions.formHint": "保存すると、このロールの利用者へ次の操作から反映されます。",
+  "security.permissions.formHint": "保存すると、このロールのユーザーに次の操作から反映されます。",
   "security.permissions.permissionsHint": "管理権限は、関連する画面のメニュー権限も自動で付与します。",
   "security.permissions.targetArchived": "アーカイブ済み",
   "security.permissions.searchAnswerProfiles": "利用できる検索・回答プロファイル",
