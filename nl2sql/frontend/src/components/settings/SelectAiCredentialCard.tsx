@@ -127,9 +127,6 @@ export function SelectAiCredentialCard() {
                 {t("settings.database.selectAiCredential.title")}
               </CardTitle>
             </div>
-            <p className="mt-2 text-sm leading-6 text-fg-muted">
-              {t("settings.database.selectAiCredential.description")}
-            </p>
           </div>
           {data ? (
             <StatusBadge

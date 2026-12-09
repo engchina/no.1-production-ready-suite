@@ -670,7 +670,7 @@ test("生成方法は入力欄の直上で選び、Select AI Agent も送れる"
   if (isMobile) await page.keyboard.press("Enter");
   await expect(description).toBeVisible();
   await expect(description).toContainText(
-    "Select AI Agent が SQL 生成ツールを呼び出して",
+    "Select AI Agent で SQL を生成します。",
   );
   await page.keyboard.press("Escape");
   await expect(description).toBeHidden();

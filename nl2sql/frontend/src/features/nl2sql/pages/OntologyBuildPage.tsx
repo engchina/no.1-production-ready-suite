@@ -294,7 +294,6 @@ export function OntologyBuildPage() {
           <DbObjectPanelHeader
             icon={Target}
             title={t("ontologyBuild.profile.label")}
-            description={t("ontologyBuild.profile.hint")}
           />
           {profilesQuery.isLoading ? (
             <DbManagementLoadingSkeleton
