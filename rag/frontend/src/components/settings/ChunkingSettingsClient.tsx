@@ -418,7 +418,9 @@ function ParamsSection({
         </div>
         <div>
           <CardTitle>{t("settings.chunking.params.title")}</CardTitle>
-          <CardDescription>{paramsDescription(form.strategy)}</CardDescription>
+          {paramsDescription(form.strategy) ? (
+            <CardDescription>{paramsDescription(form.strategy)}</CardDescription>
+          ) : null}
         </div>
       </div>
       <FormGrid>
@@ -570,16 +572,10 @@ function paramsDescription(strategy: ChunkingStrategyName) {
   if (strategy === "page_level") {
     return t("settings.chunking.params.pageDescription");
   }
-  if (strategy === "fixed_delimiter") {
-    return t("settings.chunking.params.delimiterDescription");
-  }
-  if (strategy === "fixed_size") {
-    return t("settings.chunking.params.fixedSizeDescription");
-  }
   if (strategy === "small_to_big") {
     return t("settings.chunking.params.smallToBigDescription");
   }
-  return t("settings.chunking.params.description");
+  return null;
 }
 
 function paramLabel(field: ChunkingParamField) {

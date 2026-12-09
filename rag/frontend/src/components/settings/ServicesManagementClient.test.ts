@@ -75,7 +75,6 @@ describe("ServicesManagementClient service policy helpers", () => {
       })
     ).toBe("journalctl -u production-ready-rag-parser-docling.service / 最新 200 行");
     for (const key of [
-      "settings.services.overview.description",
       "settings.services.mode.local",
       "settings.services.mode.production",
       "settings.services.modelCache.hint",

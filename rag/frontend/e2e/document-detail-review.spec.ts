@@ -460,7 +460,7 @@ test("言語資源: 使用版が未記録の索引は「判定できません」
   await expect(panel).not.toContainText("言語資源 v");
   await expect(details).toHaveAttribute("data-state", "open");
   await details.getByRole("button", { name: "再処理を確認する" }).click();
-  await expect(details.getByText("使用版の情報がないため、現在版との関係を判定できません。文書内容の誤りを示すものではありません。")).toBeVisible();
+  await expect(details.getByText("使用版が記録されていないため、今の版との関係を判定できません。")).toBeVisible();
   await expect(details.getByRole("combobox", { name: "再処理を始める工程" })).toBeVisible();
   expect(comparisons).toHaveLength(0);
   await expectNoPageOverflow(page);

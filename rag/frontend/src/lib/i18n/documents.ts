@@ -5,7 +5,7 @@
 export const documentsJa = {
   "documents.detail.loading": "文書を読み込んでいます",
   "documents.processingConfig.fieldSchemaEmpty":
-    "全体の既定の項目の定義が 0 件で保存されているため、ナレッジベースで項目を定義していない文書では項目抽出は実行されません。文書解析の設定の「解析後の処理」で項目を追加するか、標準の項目に戻してください。",
+    "全体の既定の項目が 0 件のため、ナレッジベースで項目を定義していない文書では項目抽出をしません。文書解析の設定の「解析後の処理」で項目を追加するか、標準の項目に戻してください。",
   "documents.processingConfig.fieldSchemaStandard":
     "標準の項目（文書の種類・文書タイトル・発行日・作成日・発行元・作成部署）を抽出します。文書が属するナレッジベースで項目を定義していれば、その項目を使います。",
   "documents.processingConfig.sectionRules": "章節の抽出規則",
@@ -16,8 +16,7 @@ export const documentsJa = {
   "documents.entityIndex.columns.names.hint":
     "表の行の名前（同じ実体の別名）にする列名を「、」で区切って入力します。空欄なら列名で決めます（ID・正式名・名称・略称など）。",
   "documents.entityIndex.columns.attributes": "属性の列",
-  "documents.entityIndex.columns.attributes.hint":
-    "値を属性の実体にする列名（担当部署・重要度など）を「、」で区切って入力します。空欄なら、名前の列・説明や備考の列・日付や数値の列を除いた列です。",
+  "documents.entityIndex.columns.attributes.hint": "値を属性の実体にする列名を「、」で区切って入力します。空欄なら名前・説明・備考・日付・数値以外の列です。",
   "documents.entityIndex.columns.auto": "列名で決める",
   "documents.entityIndex.columns.summary.names": "名前の列: {names}",
   "documents.entityIndex.columns.summary.attributes": "属性の列: {names}",
@@ -26,8 +25,7 @@ export const documentsJa = {
   "documents.excelOptions.title": "Excel の読み方",
   "documents.excelOptions.inherited": "全体の既定に従う（{summary}）",
   "documents.excelOptions.mode": "読み方",
-  "documents.excelOptions.mode.hint":
-    "自動は、ラベルのすぐ右に値を置き、結合セルの多い帳票（普通の列幅の帳票も含む）なら項目ごと、番号と題名の列がある手順書なら手順ごと、項目の埋まった表なら 1 行ずつ読みます。空の行・列で分かれた表は表ごとに読みます。",
+  "documents.excelOptions.mode.hint": "自動は、帳票は項目ごと、手順書は手順ごと、表は 1 行ずつ読みます。",
   "documents.excelOptions.mode.auto": "自動",
   "documents.excelOptions.mode.table": "表（1 行ずつ）",
   "documents.excelOptions.mode.procedure": "手順書（手順ごと）",
@@ -49,23 +47,19 @@ export const documentsJa = {
   "documents.excelOptions.summary.sheets": "シート: {names}",
   "documents.excelOptions.summary.excludeColumns": "除外する列: {names}",
   "documents.excelOptions.ranges": "読む範囲",
-  "documents.excelOptions.ranges.hint":
-    "「A3:F200」（すべてのシート）か「シート名!A3:F200」を「、」で区切って入力します。範囲の外の行・列は読みません。空欄ならシート全体。",
+  "documents.excelOptions.ranges.hint": "「A3:F200」（全シート）か「シート名!A3:F200」を「、」で区切って入力します。空欄ならシート全体。",
   "documents.excelOptions.summary.ranges": "範囲: {ranges}",
   "documents.excelOptions.columnRoleDetection": "列の役割",
-  "documents.excelOptions.columnRoleDetection.hint":
-    "既定値・記入例・現在値などの列を表頭の語から見分け、回答で資料の既定値や例を今の値と取り違えないようにします。語があいまいな列には付けません。",
+  "documents.excelOptions.columnRoleDetection.hint": "既定値・記入例・現在値などの列を表頭の語から見分け、回答で例を今の値と取り違えないようにします。",
   "documents.excelOptions.columnRoleDetection.auto": "表頭の語から判定する",
   "documents.excelOptions.columnRoleDetection.off": "判定しない",
   "documents.excelOptions.columnRoles": "列の役割の指定",
-  "documents.excelOptions.columnRoles.hint":
-    "列名か列の記号と役割を「=」でつなぎ、「、」で区切ります（例: D=例示、設定値=現在値、E=なし）。役割は 説明・既定値・例示・現在値・推奨値・範囲・なし。指定は判定より優先します。",
+  "documents.excelOptions.columnRoles.hint": "「列=役割」を「、」で区切ります（例: D=例示、設定値=現在値）。役割: 説明・既定値・例示・現在値・推奨値・範囲・なし",
   "documents.excelOptions.columnRoles.invalid": "読めない指定があります: {items}",
   "documents.excelOptions.summary.columnRolesOff": "列の役割は判定しない",
   "documents.excelOptions.summary.columnRoles": "列の役割の指定: {roles}",
   "documents.excelOptions.formThreshold": "帳票と判定する下限",
-  "documents.excelOptions.formThreshold.hint":
-    "自動の読み方で、結合セル・ラベルのすぐ右の値・行ごとの位置の不揃い・列の狭さから計算した点数（0〜1）がこの値以上のシートを帳票として読みます。既定は 0.5。",
+  "documents.excelOptions.formThreshold.hint": "自動の読み方で、帳票らしさの点数（0〜1）がこの値以上のシートを帳票として読みます。既定は 0.5。",
   "documents.excelOptions.formThreshold.invalid": "0 から 1 までの数を入力してください。",
   "documents.excelOptions.splitTables": "1 つのシートの複数の表",
   "documents.excelOptions.splitTables.hint":
@@ -91,8 +85,7 @@ export const documentsJa = {
   "documents.excelWarning.reviewTitle": "Excel の表頭を確認してください",
   "documents.excelWarning.reviewBody":
     "表頭を推定できなかったシートがあるため、索引を作る前に止めました（{sheets}）。抽出の内容が正しければ承認し、違えば文書レシピの「Excel の読み方」で表頭の行か読む範囲を指定して処理し直してください。",
-  "documents.processingConfig.subtitle":
-    "選択中のレシピだけの処理設定です。個別設定がない項目は取込・検索・回答設定の既定値を使います。",
+  "documents.processingConfig.subtitle": "個別設定がない項目は、取込・検索・回答設定の既定値を使います。",
   "documents.processingConfig.editHint":
     "変更する項目だけ「上書き」を選んでください。保存しても現在の索引は自動で作り直しません。",
   "documents.processingConfig.actions.edit": "処理設定を編集",
@@ -180,8 +173,6 @@ export const documentsJa = {
   "documents.experiment.compare.run": "比較",
   "documents.experiment.compare.error": "比較検索に失敗しました。",
   "documents.knowledgeBases.title": "所属ナレッジベース",
-  "documents.knowledgeBases.description":
-    "この文書をどのナレッジベースの検索対象に含めるかを管理します。",
   "documents.knowledgeBases.pickerLabel": "所属先",
   "documents.knowledgeBases.helper":
     "文書は 1 件以上の有効なナレッジベースに所属させてください。",
@@ -192,7 +183,7 @@ export const documentsJa = {
   "documents.knowledgeBases.saveError":
     "所属ナレッジベースの保存に失敗しました。状態を確認して再試行してください。",
   "documents.summary.title": "文書の要約",
-  "documents.summary.description": "取込の後に AI が文書全体から作った説明です。原文ではありません。文書全体を問う質問の検索にも使います。",
+  "documents.summary.description": "AI が文書全体から作った説明です（原文ではありません）。",
   "documents.summary.loading": "文書の要約を読み込んでいます",
   "documents.summary.loadError": "文書の要約を読み込めませんでした。",
   "documents.summary.generating": "文書の要約を作成しています",
@@ -219,8 +210,7 @@ export const documentsJa = {
   "documents.summary.failure.interrupted": "作成の途中で処理が止まりました。",
   "documents.summary.failure.unknown": "作成に失敗しました。",
   "documents.classification.title": "文書の分類と有効期間",
-  "documents.classification.description":
-    "RAG 検索の「文書の分類」で絞り込むときに使います。分類は「文書の分類」の画面の一覧から選びます（どれも任意）。有効期間外の文書は、基準日（未指定なら今日）の検索に出ません。",
+  "documents.classification.description": "RAG 検索の絞り込みに使います。有効期間外の文書は、基準日（未指定なら今日）の検索に出ません。",
   "documents.classification.large_category": "大分類",
   "documents.classification.middle_category": "中分類",
   "documents.classification.small_category": "小分類",
@@ -235,8 +225,7 @@ export const documentsJa = {
   "documents.classification.saveError": "分類と有効期間の保存に失敗しました。入力を確認して再試行してください。",
   // 文書の版（#1248）。新しい版に置き換えた文書（旧版）は、既定で回答の検索の対象から外れる。
   "documents.version.title": "版",
-  "documents.version.description":
-    "この文書を新しい版に置き換えたときは、新しい版の文書を選んで保存します。置き換えた文書（旧版）は回答の検索の対象から外れ、回答に古い手順が混ざらなくなります。旧版は削除されず、一覧と詳細ではそのまま見られます。",
+  "documents.version.description": "新しい版の文書を選ぶと、この文書は回答の検索の対象から外れます（削除はしません）。",
   "documents.version.superseded": "旧版",
   "documents.version.current": "今有効な版です。回答の検索の対象です。",
   "documents.version.replacedBy": "新しい版:",

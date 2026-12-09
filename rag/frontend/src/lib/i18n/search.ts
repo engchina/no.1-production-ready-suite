@@ -40,7 +40,7 @@ export const searchJa = {
   "search.filters.contentKind.document_summary": "文書の要約",
   "search.filters.classificationGroup": "文書の分類で絞り込む",
   "search.filters.classificationHelper":
-    "文書詳細で設定した分類と一致する文書だけを検索します（どれも任意。先頭の番号（「10_」など）の違いは同じ分類として扱います）。基準日を指定すると、その日に有効期間内の文書だけを使います（未指定なら今日）。",
+    "文書詳細で設定した分類に一致し、基準日（未指定なら今日）に有効な文書だけを検索します。",
   "search.filters.large_category": "大分類",
   "search.filters.middle_category": "中分類",
   "search.filters.small_category": "小分類",
@@ -50,7 +50,7 @@ export const searchJa = {
   // 抽出項目の値で絞り込む（#549）。
   "search.filters.fields.group": "抽出項目の値で絞り込む",
   "search.filters.fields.helper":
-    "項目抽出で取り出した値で文書を絞り込みます。項目は選んだ検索・回答プロファイルのナレッジベースで定義されたものです。値の無い文書と、数値・日付として読めない値の文書は除かれます。条件はすべて満たす文書だけを使います。",
+    "項目抽出の値で絞り込み、条件をすべて満たす文書だけを使います（値が無い・読めない文書は除きます）。",
   "search.filters.fields.loading": "絞り込みに使える項目を読み込んでいます",
   "search.filters.fields.loadError": "絞り込みに使える項目を読み込めませんでした。",
   "search.filters.fields.none": "選んだ検索・回答プロファイルのナレッジベースには抽出する項目がありません。",
@@ -79,7 +79,6 @@ export const searchJa = {
   "search.filters.fields.applied.eq": "{name}: {value}",
   "search.filters.fields.applied.gte": "{name} ≥ {value}",
   "search.filters.fields.applied.lte": "{name} ≤ {value}",
-  "search.filters.knowledgeBaseHelper": "回答生成に使う検索対象をナレッジベース単位で絞り込みます。",
   "search.filters.clear": "クリア",
   "search.fileScope.unavailable": "いまは検索し直せません。検索が終わってから、もう一度お試しください。",
   "search.fileScope.restoreHelp": "戻した資料は、次に資料を選んで検索し直すときから使います。",
@@ -146,12 +145,11 @@ export const searchJa = {
   "search.answerDetails.model.embedding": "Embedding",
   "search.answerDetails.model.rerank": "Rerank",
   "search.generateAnswer.label": "LLM で回答を生成する",
-  "search.generateAnswer.help": "オフは検索結果（根拠）まで表示、オンは LLM で根拠付きの回答も生成します（登録済みQ&A・業務ガイド・根拠の拡張は RAG チャット専用）。",
+  "search.generateAnswer.help": "オフは検索結果（根拠）だけを出し、オンは根拠付きの回答も作ります。",
   "search.results": "検索結果",
-  "search.results.hint": "チャットと同じ工程（質問の理解・拡張、ハイブリッド検索、Rerank、前後の文脈の展開）で見つけた文書の箇所です。",
   "search.answerModel.label": "回答するモデル",
   "search.answerModel.infoLabel": "回答するモデルの説明",
-  "search.answerModel.help": "選んだモデルで回答全体を作ります（未選択なら既定のテキストモデル）。画像対応モデルを選ぶと根拠の図や画像も添付し、テキストモデルでは取り込み時に作った図の説明で答えます。",
+  "search.answerModel.help": "未選択なら既定のテキストモデルで回答します。画像対応モデルなら根拠の図や画像も添付します。",
   "search.answerDetails.confidence": "信頼度: {value}",
   "search.answerDetails.outcome.conditional": "条件付きの回答",
   "search.answerDetails.outcome.needs_clarification": "確認が必要",
@@ -187,7 +185,7 @@ export const searchJa = {
   "search.answerDetails.citationMissing.body": "この回答の本文には出典がありません。下の根拠の一覧で内容を確かめてください。",
   "search.answerDetails.faqDirect.title": "登録済みQ&Aの回答をそのまま表示しています",
   "search.answerDetails.faqDirect.body":
-    "選んだ登録済みQ&Aの回答をそのまま返しました。資料の検索と回答の生成はしていません。引用はありません。",
+    "資料の検索と回答の生成はしていないため、引用はありません。",
   "search.history.loadError": "保存された回答を読み込めませんでした。",
   "search.previewSource.loading": "引用した版のファイルを確認しています",
   "search.previewSource.error": "引用した版のファイルを確認できませんでした。",
@@ -247,11 +245,9 @@ export const searchJa = {
   "search.clarificationHint": "回答の前に確認が必要です。上の確認事項への回答を質問に含めて、もう一度検索してください。",
   "search.noResultsHint": "キーワードを変える、条件を緩めるなどして再度お試しください。",
   "search.initial": "索引済みドキュメントを自然言語で検索します。",
-  // 「 の直後で改行しないよう、「 と英字の間を word joiner（U+2060）でつなぐ。
-  "search.initialHint": "質問を入力すると、関連する文書の箇所を検索します。「\u2060LLM で回答を生成する」をオンにすると、根拠付きの回答も作ります。",
   "search.searchAnswerProfileRequired.title": "検索・回答プロファイルを作成してください",
   "search.searchAnswerProfileRequired.hint":
-    "RAG 検索は検索・回答プロファイル単位で行います。ナレッジベースを束ねた検索・回答プロファイルを作成すると検索できます。",
+    "ナレッジベースを束ねた検索・回答プロファイルを作成すると検索できます。",
   "search.searchAnswerProfileRequired.cta": "検索・回答プロファイルを作成",
   "search.searchAnswerProfileError": "検索・回答プロファイルを読み込めませんでした。",
   "search.searchAnswerProfileLoading": "検索・回答プロファイルを読み込んでいます",

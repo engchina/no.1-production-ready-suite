@@ -665,16 +665,6 @@ test("モデル設定で既定を変更してもチャットのモデル選択�
 });
 
 
-test("検索前の案内の開き括弧を次の文に付ける", {tag:"@responsive"}, async ({page}) => {
-  await page.goto("/search");
-  const sentences=page.locator('[data-message-sentence]');
-  await expect(sentences.first()).toBeVisible();
-  const text=await sentences.allTextContents();
-  expect(text.some(t=>/検索します。「$/.test(t))).toBe(false);
-  expect(text.some(t=>t.startsWith("「") && t.includes("LLM"))).toBe(true);
-  await expectNoPageOverflow(page);
-});
-
 // #3739: チャットと同じ選択部品を使う RAG 検索も、後続ページを検索対象にする。
 test("RAG検索で51件目以降のプロファイルを検索し、再読込後も選択を保持する", async ({ page }, testInfo) => {
   const profiles = Array.from({ length: 50 }, (_, i) => view(`profile-${i}`, `検証用_候補${i + 1}`, 1));

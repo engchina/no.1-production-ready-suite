@@ -620,7 +620,7 @@ def structured_records_requires_jsonl_backend_message(label: str) -> str:
     return (
         "ファイル準備の「CSV→JSONL」「Excel→JSONL」「Word→JSONL」が作る構造化レコードの JSONL は、"
         f"文書解析の「構造化レコード JSONL」だけが解析できます。選択中の解析エンジン（{label}）では"
-        "変換せずに取込を停止しました。この文書の「処理レシピ」で「文書解析」を"
+        "解析できないため、取込を止めました。この文書の「処理レシピ」で「文書解析」を"
         "「構造化レコード JSONL」に変えてから再実行してください。"
     )
 

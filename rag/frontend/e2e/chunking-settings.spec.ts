@@ -26,7 +26,7 @@ for (const viewport of [
 
     await expect(page.getByRole("heading", { name: "文書分割方式" })).toBeVisible();
     await expect(
-      page.getByText("取込済みの文書の chunk は、文書の詳細で再処理するまで変わりません。", { exact: false })
+      page.getByText("保存した方式とパラメータは、文書のレシピで上書きしていない文書の、次の取込と再処理から使います。", { exact: false })
     ).toBeVisible();
     // 実行の場所の説明（backend 内で実行）は出さない（#3007）。
     await expect(page.locator("main")).not.toContainText("backend 内で実行");

@@ -20,10 +20,10 @@ for (const viewport of [
     await mockEvaluation(page, "standard");
 
     await page.goto("/settings/evaluation");
-    await expect(page.getByText(/合否に使う指標は、MRR が 80%、それ以外が 100%/)).toBeVisible();
+    await expect(page.getByText(/MRR は 80%、それ以外は 100%/)).toBeVisible();
 
     await expect(page.getByText(
-      "検索 2 項目・回答 1 項目の三指標です。正解の根拠と、標準回答や必須要点を用意します。標準回答には期待する答えの結論・数値・手順を書きます。資料に答えがない場合、標準回答に期待する返答を書きます（例：「資料に記載がないため回答できません」）。必要な評価情報がない指標は未評価となり、0 点や合格にはしません。",
+      "検索 2 項目・回答 1 項目の三指標で、正解の根拠と、標準回答や必須要点を使います。",
       { exact: true }
     )).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText("ほかの三指標");
@@ -59,9 +59,6 @@ for (const viewport of [
     await expect(
       page.getByTestId("settings-evaluation-metric-answer_correctness")
     ).toContainText("標準回答が必要");
-    await expect(page.getByTestId("settings-evaluation-metric-answer_correctness")).toContainText(
-      "100% でも回答の完全性や標準回答にない補足の正しさは保証しません。"
-    );
     await expect(page.getByRole("main")).not.toContainText("標準回答または必須要点");
     // 変更が実行済みの評価に効かないことを案内する（#1029）。品質評価の画面に基準の選択欄は無いので、
     // そこで選ぶとは案内しない（#3738）。

@@ -357,7 +357,7 @@ export function RunHistoryClient() {
             ) : (
               <EmptyState
                 title={t("history.empty.title")}
-                hint={seesAllUsers ? t("history.empty.hint") : t("history.empty.ownHint")}
+                hint={t("history.empty.hint")}
               />
             )}
           </Card>
@@ -390,7 +390,6 @@ export function RunHistoryDetailClient({ runId }: { runId: string }) {
       <PageHeader
         wide
         title={t("history.detail.title")}
-        subtitle={t("history.detail.subtitle")}
         back={{
           label: t("common.backToList"),
           ariaLabel: t("editor.backToListOf", { list: t("nav.history") }),
@@ -761,7 +760,6 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
   return (
     <RunDetailSection
       title={t("history.feedback.title")}
-      description={t("history.feedback.description")}
       testId="run-history-feedback"
     >
       {/* 件数は表の上のツールバーの ListCount 1 か所（見出しのバッジにしない。#4636）。 */}

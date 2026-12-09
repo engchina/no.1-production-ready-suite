@@ -31,11 +31,9 @@ export const feedbackJa = {
   "feedback.page.title": "利用者フィードバック",
   "feedback.page.subtitle": "質問の解決状況と、再回答で解決した割合を確認できます。",
   "feedback.scope.allTitle": "すべての利用者のフィードバックを表示しています",
-  "feedback.scope.allDescription":
-    "一覧と集計には、すべての利用者が送った評価が入ります。SYSTEM_ADMIN 以外のロールの利用者には、自分が送ったフィードバックだけが表示されます。",
   "feedback.scope.ownTitle": "自分が送ったフィードバックだけを表示しています",
   "feedback.scope.ownDescription":
-    "一覧と集計には、自分が回答に付けた評価だけが表示されます。すべての利用者のフィードバックは、SYSTEM_ADMIN のロールの利用者だけが確認できます。",
+    "すべての利用者のフィードバックは、SYSTEM_ADMIN のロールの利用者だけが確認できます。",
   "feedback.page.loadError": "フィードバックを読み込めませんでした。",
   "feedback.filters.period": "期間",
   "feedback.filters.days": "過去 {count} 日",
@@ -81,7 +79,6 @@ export const feedbackJa = {
 
   "feedback.detail.title": "フィードバック詳細",
   "feedback.detail.emptyTitle": "フィードバックを選んでください",
-  "feedback.detail.emptyHint": "一覧の行を選ぶと、内容・根拠・実行情報をここに表示します。",
   "feedback.detail.tabsLabel": "詳細の表示内容",
   "feedback.detail.tab.content": "内容",
   "feedback.detail.tab.evidence": "根拠",
@@ -97,7 +94,7 @@ export const feedbackJa = {
   "feedback.promote.faq": "登録済みQ&Aに登録",
   "feedback.promote.faqConfirmTitle": "検索・回答プロファイルの登録済みQ&Aに登録しますか？",
   "feedback.promote.faqConfirmDescription":
-    "「解決した」と評価された回答はそのまま、それ以外は修正した回答を Q&A の回答として登録します。同じ質問の Q&A があれば置き換えます。",
+    "「解決した」回答はそのまま、それ以外は修正した回答を登録します。同じ質問の Q&A があれば置き換えます。",
   "feedback.promote.faqDone": "登録済みQ&Aに登録しました: {question}",
   "feedback.promote.evaluation": "品質評価のケースを書き出す",
   "feedback.promote.evaluationDone":
@@ -105,7 +102,7 @@ export const feedbackJa = {
   "feedback.promote.faqError": "登録済みQ&Aに登録できませんでした。",
   "feedback.promote.evaluationError": "品質評価のケースを書き出せませんでした。",
   "feedback.detail.legacyTitle": "本文は保存されていません",
-  "feedback.detail.legacyHint": "この評価は本文保存を開始する前の履歴です。分類情報と実行情報を確認してください。",
+  "feedback.detail.legacyHint": "分類情報と実行情報を確認してください。",
   "feedback.detail.page": "{count}ページ",
   "feedback.detail.noCitationPreview": "引用本文のプレビューは保存されていません。",
   "feedback.detail.noCitations": "保存された根拠はありません",

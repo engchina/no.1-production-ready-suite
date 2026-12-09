@@ -158,14 +158,6 @@ export function SectionRulesEditor() {
   return (
     <div className="space-y-4" data-testid="section-rules-editor">
       <p className="text-xs text-fg-muted">{t("sectionRules.description")}</p>
-      <p className="text-xs text-fg-muted">{t("sectionRules.scopeHint")}</p>
-      <Disclosure summary={t("sectionRules.example.title")}>
-        <div className="space-y-2 text-sm text-fg-muted">
-          <p>{t("sectionRules.example.input")}</p>
-          <pre className="whitespace-pre-wrap text-sm text-fg">{t("sectionRules.example.tree")}</pre>
-          <p>{t("sectionRules.example.output")}</p>
-        </div>
-      </Disclosure>
       {/* 方式と規則の行はフォームの最大幅まで（パターンの欄が 1920px で伸びすぎない。#1891）。 */}
       <FormGrid columns={1}>
         <SelectField

@@ -10,8 +10,7 @@ export const supportGuidesJa = {
 
   // 業務ガイド（SupportGuide。#1237）。下書きを検証して公開した版だけを回答に使う。
   "supportGuides.title": "業務ガイド",
-  "supportGuides.hint":
-    "答えそのものではなく、どの条件で・どの資料を・どの順で確かめれば答えに届くかを書きます。下書きを保存して検証し、公開した版だけを回答に使います。",
+  "supportGuides.hint": "答えそのものではなく、答えに届く条件・資料・順序を書きます。公開した版だけを回答に使います。",
   "supportGuides.loading": "業務ガイドを読み込んでいます",
   "supportGuides.loadError": "業務ガイドを読み込めませんでした。",
   "supportGuides.listAria": "業務ガイドの一覧",
@@ -44,8 +43,7 @@ export const supportGuidesJa = {
   "supportGuides.editor.editTitle": "編集中: {name}",
   "supportGuides.editor.loading": "業務ガイドを読み込んでいます",
   "supportGuides.editor.loadError": "業務ガイドを読み込めませんでした。",
-  "supportGuides.editor.archivedNotice":
-    "この業務ガイドはアーカイブしています。回答には使いません。編集・公開するには、アーカイブから戻してください。",
+  "supportGuides.editor.archivedNotice": "アーカイブ済みのため回答には使いません。編集・公開するには、アーカイブから戻してください。",
   "supportGuides.editor.actionsAria": "業務ガイドの操作",
   "supportGuides.editor.linesHelp": "1 行に 1 つ入れます。",
   "supportGuides.editor.idHelp": "英字で始め、英数字・_・- で 64 文字まで。手順の依存や分岐の行き先で使います。",
@@ -61,8 +59,7 @@ export const supportGuidesJa = {
   "supportGuides.section.branches": "分岐",
   "supportGuides.section.branchesHelp": "条件の値に応じて、次に進む手順を決めます。",
   "supportGuides.section.references": "参照する資料",
-  "supportGuides.section.referencesHelp":
-    "このガイドで確かめる文書です。公開の前に、このプロファイルのナレッジベースにあり索引済みかを確かめます。",
+  "supportGuides.section.referencesHelp": "公開の前に、このプロファイルのナレッジベースにあり索引済みかを確かめます。",
   "supportGuides.section.completion": "完了の条件",
   "supportGuides.section.completionHelp": "何が確かめられたら回答を終えてよいかを書きます。",
   "supportGuides.section.impact": "影響と引き継ぎ",
@@ -90,7 +87,6 @@ export const supportGuidesJa = {
   "supportGuides.field.source": "値の出所",
   "supportGuides.field.unknownHandling": "分からないとき",
   "supportGuides.field.question": "確かめる問い",
-  "supportGuides.field.questionHelp": "利用者に確かめるときの問いです。",
   "supportGuides.field.stepTitle": "題名",
   "supportGuides.field.purpose": "目的",
   "supportGuides.field.dependsOn": "依存する手順",
@@ -117,26 +113,21 @@ export const supportGuidesJa = {
     "表計算の資料だけ。1 行に 1 つ、「シート名!42-45」か「シート名!B3:D10」。シートの全体はシート名だけ。頁とは同時に入れません。",
   "supportGuides.view.sheetRows": "{sheet} 行 {rows}",
   "supportGuides.field.stepReferences": "この手順が参照する資料",
-  "supportGuides.field.stepReferencesHelp":
-    "この手順の根拠がある資料と頁です。回答では、手順ごとにこの頁に絞って根拠を探し、見つかった根拠を検索の順位に関係なく回答の材料に入れます。全手順に共通の資料は「参照する資料」に入れます。",
+  "supportGuides.field.stepReferencesHelp": "この手順の根拠の資料と頁です。全手順に共通の資料は「参照する資料」に入れます。",
   "supportGuides.field.completionDescription": "内容",
   "supportGuides.field.checkMethod": "確かめ方",
   "supportGuides.field.impactScope": "影響の範囲",
   "supportGuides.field.approvalRequired": "承認を求める",
   "supportGuides.field.approvalNote": "承認のメモ",
   "supportGuides.field.impactSteps": "影響範囲・承認が係る手順",
-  "supportGuides.field.impactStepsHelp":
-    "特定の分岐の手順だけに係るときに選びます。分かっている条件でこの手順がすべて外れる回答には、影響範囲・承認を求めません。選ばなければ、すべての場合に係ります。",
+  "supportGuides.field.impactStepsHelp": "特定の分岐の手順だけに係るときに選びます。選ばなければ、すべての場合に係ります。",
   "supportGuides.field.handoffConditions": "人へ引き継ぐ条件",
   "supportGuides.field.handoffContact": "引き継ぎ先（窓口の名前）",
   "supportGuides.field.handoffContactHelp":
     "空にすると、このプロファイルの窓口の上書き（無ければシステム設定の窓口）を継承します。",
-  "supportGuides.contact.effectiveGuide":
-    "引き継ぎのときの窓口: {contact}（この業務ガイド）。回答の本文でこの窓口を案内し、回答の注意書きには窓口を出しません。",
-  "supportGuides.contact.effectiveInherited":
-    "引き継ぎのときの窓口: {contact}（{source}）。回答の本文は「担当の窓口」と案内し、回答の注意書きでこの窓口を案内します。",
-  "supportGuides.contact.effectiveNone":
-    "引き継ぎのときの窓口: なし。回答の本文は「担当の窓口」と案内します（システム設定で回答の注意書きが無効のため、窓口の案内を出しません）。",
+  "supportGuides.contact.effectiveGuide": "引き継ぎのときの窓口: {contact}（この業務ガイド）。回答の本文でこの窓口を案内します。",
+  "supportGuides.contact.effectiveInherited": "引き継ぎのときの窓口: {contact}（{source}）。回答の注意書きでこの窓口を案内します。",
+  "supportGuides.contact.effectiveNone": "引き継ぎのときの窓口: なし（システム設定で回答の注意書きが無効です）。",
   "supportGuides.contact.source.profile": "プロファイルの窓口の上書きを継承",
   "supportGuides.contact.source.system": "システム設定の窓口を継承",
   "supportGuides.contact.sameAsProfile":
@@ -249,7 +240,6 @@ export const supportGuidesJa = {
   "supportGuides.path.schemaVersion": "形式の版",
   // 履歴
   "supportGuides.history.title": "公開の履歴",
-  "supportGuides.history.hint": "公開した版を新しい順に並べています。前の版の内容を見て、その版に戻せます。",
   "supportGuides.history.retention": "直近 {count} 版を保存します（公開中の版は常に残ります）。",
   "supportGuides.history.empty": "まだ公開していません",
   "supportGuides.history.aria": "公開の履歴",
@@ -285,8 +275,7 @@ export const supportGuidesJa = {
   "supportGuides.importPanel.tabsLabel": "取り込む元",
   "supportGuides.importPanel.tab.json": "JSON",
   "supportGuides.importPanel.tab.process": "回答の過程（Excel・テキスト）",
-  "supportGuides.importPanel.hint":
-    "書き出した JSON（または業務ガイドの配列）を貼り付けるか、ファイルを選びます。取り込んだガイドは下書きになり、公開は検証してから行います。",
+  "supportGuides.importPanel.hint": "書き出した JSON（または業務ガイドの配列）を貼り付けるか、ファイルを選びます。取り込んだガイドは下書きになります。",
   "supportGuides.importPanel.file": "JSON ファイル",
   "supportGuides.importPanel.text": "JSON",
   "supportGuides.importPanel.preview": "確認",
@@ -319,8 +308,7 @@ export const supportGuidesJa = {
   "supportGuides.importPanel.diff.counts": "追加 {added}・削除 {removed}・変更 {changed}",
   "supportGuides.importPanel.diff.new": "同じ ID・名前のガイドはありません。新しいガイドとして取り込みます。",
   // 回答の過程の表から下書きを作る（#2397）
-  "supportGuides.processImport.hint":
-    "問ごとの回答の過程（回答の手順・必要な確認事項・検索する資料と頁・検索の語・補足）から、AI で業務ガイドの下書きを作ります。行ごとに確かめ、選んだものだけを下書きにします。節の見出しの語は言語資源（回答の過程の見出し）で変えられます。",
+  "supportGuides.processImport.hint": "問ごとの回答の過程から、選んだ行だけを AI で業務ガイドの下書きにします。",
   "supportGuides.processImport.source": "回答の過程の入力",
   "supportGuides.processImport.source.excel": "Excel の列を選ぶ",
   "supportGuides.processImport.source.text": "テキストを貼り付ける",
@@ -373,8 +361,7 @@ export const supportGuidesJa = {
   "supportGuides.change.fieldSeparator": "、",
   // 下書きで試す（#1288）
   "supportGuides.try.title": "下書きで試す",
-  "supportGuides.try.hint":
-    "保存した下書き（版 {revision}）で回答を作り、公開する前に確かめます。公開中の版と、利用者の回答の履歴・フィードバック・評価は変わりません。",
+  "supportGuides.try.hint": "保存した下書き（版 {revision}）で回答を作り、公開する前に確かめます。公開中の版は変わりません。",
   "supportGuides.try.query": "質問",
   "supportGuides.try.queryPlaceholder": "利用者が送りそうな質問を入れます",
   "supportGuides.try.run": "試す",

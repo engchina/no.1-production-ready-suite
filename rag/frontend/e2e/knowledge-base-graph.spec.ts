@@ -837,11 +837,11 @@ test("Wiki 検索が失敗したら、処理の経過は失敗で終わり、再
 test("検索前の案内は RAG 検索と同じ白い箱（見出しと補足）で、プロファイルが無いときは作成の導線を出す (#6243)", { tag: "@responsive" }, async ({ page }) => {
   await data(page);
   await page.goto("/wiki-search");
-  // プロファイルが未選択でも、検索前の案内（見出し = 画面の説明、補足 = 入力すると起きること）を白い箱の中に出す。
+  // プロファイルが未選択でも、検索前の案内（見出し = 画面の説明、補足 = 原文を選ぶとできること）を白い箱の中に出す。
   const guide = page.locator("[data-card]").filter({ hasText: "プロファイル内の原文を検索し、関連する資料を確認します。" });
-  await expect(guide).toContainText("質問を入力すると、関連する原文を検索します。");
+  await expect(guide).toContainText("原文を選ぶと、関係を図で確かめたり、選んだ原文でチャットに質問したりできます。");
   await selectSearchAnswerProfile(page, profiles[0].name);
-  await expect(guide).toContainText("質問を入力すると、関連する原文を検索します。");
+  await expect(guide).toContainText("原文を選ぶと、関係を図で確かめたり、選んだ原文でチャットに質問したりできます。");
   // プロファイルが 1 件も無いときは、質問の欄を出さず、RAG 検索と同じ案内と作成の導線だけを出す。
   await page.route("**/api/search-answer-profiles**", (r) => r.fulfill({ json: ok(paged([])) }));
   await page.reload();

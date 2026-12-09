@@ -34,7 +34,6 @@ export const historyJa = {
   "history.notRecorded": "—",
   "history.empty.title": "実行はまだありません",
   "history.empty.hint": "チャット・RAG 検索・Wiki 検索で質問すると、ここに実行が残ります。",
-  "history.empty.ownHint": "自分が実行した実行と、自分の会話で他の人が実行した実行を表示します。チャット・RAG 検索・Wiki 検索で質問すると、ここに残ります。",
   "history.noMatch.title": "条件に一致する実行がありません",
   "history.noMatch.hint": "検索語や絞り込みを変えてください。",
   "history.clearFilters": "絞り込みをクリア",
@@ -43,7 +42,6 @@ export const historyJa = {
   "history.retention": "保存期間は「検索方法」の回答の記録の保存期間と同じです。",
   // 詳細
   "history.detail.title": "実行の詳細",
-  "history.detail.subtitle": "回答・根拠と、処理の段ごとの時間を確認します",
   "history.detail.loading": "実行を読み込んでいます",
   "history.detail.loadError": "実行を読み込めませんでした。",
   "history.detail.summary": "実行の概要",
@@ -91,7 +89,6 @@ export const historyJa = {
   "history.process.empty": "記録された段はありません。",
   "history.process.outcome.cancelled": "停止",
   "history.feedback.title": "この実行へのフィードバック",
-  "history.feedback.description": "各利用者がこの回答に付けた最新の評価です。",
   "history.feedback.open": "フィードバックを開く",
   "history.feedback.col.rating": "評価",
   "history.feedback.col.actions": "操作",

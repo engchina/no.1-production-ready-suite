@@ -120,10 +120,9 @@ for (const viewport of [
       'label[for="settings-parser-backend-structured_records_jsonl"]'
     );
     await expect(structuredRecordsCard).toContainText("記録の単位で解析");
-    await expect(structuredRecordsCard).toContainText("一般の JSONL ではなく");
-    await expect(structuredRecordsCard).toContainText("分割は「文書分割」の設定");
+    await expect(structuredRecordsCard).toContainText("一般の JSONL は対象外");
     // 構造化レコードの JSONL を作るファイル準備は 3 つとも挙げる（#2480）。
-    await expect(structuredRecordsCard).toContainText("CSV→JSONL・Excel→JSONL・Word→JSONL");
+    await expect(structuredRecordsCard).toContainText("CSV・Excel・Word→JSONL");
     await expect(structuredRecordsCard).toContainText("対応形式: JSONL");
     // 「形式で自動に回す解析エンジン」の節とスイッチは無い。
     await expect(page.getByText("形式で自動に回す解析エンジン")).toHaveCount(0);
@@ -327,27 +326,22 @@ for (const scheme of ["light", "dark"] as const) {
       "6. 文書の要約",
       "7. Wiki の構築",
     ]);
-    await expect(card).toContainText("Docling の解析結果のうち、PDF のしおりの階層を使えず");
-    await expect(card).toContainText("番号から階層を決められない見出しの割合と見出し数が設定の条件を満たす文書が対象です。");
-    await expect(card).toContainText("見出しの文字列だけ（長さの上限あり）");
-    await expect(card).toContainText("通常は対象の文書ごとに 1 回呼び出しますが");
-    await expect(card).toContainText("一時的な通信障害や流量制限などで再試行する場合があります。");
-    await expect(card).toContainText("今の階層のまま取り込みます。");
+    await expect(card).toContainText("しおりや番号から階層を決められない見出しの深さを");
+    await expect(card).toContainText("見出しの文字列だけを OCI Enterprise AI に送って推定します。");
     await expect(card).not.toContainText("PDF のしおりも見出しの番号も無い");
     // 見出しの階層の推定は既定で無効（#2277）。
     await expect(page.getByRole("switch", { name: "見出しの階層の推定（AI）" })).toHaveAttribute(
       "aria-checked",
       "false"
     );
-    await expect(card).toContainText("解析エンジンに関係なく");
+    await expect(card).toContainText("画像対応モデルで説明し、検索できる本文にします");
     await expect(card).toContainText("既定の画像対応モデル");
     await expect(card.getByRole("link", { name: "モデル設定を開く" })).toHaveAttribute("href", "/settings/model");
 
     const vision = page.getByRole("switch", { name: "図・画像を AI で読み取る" });
     const fieldExtraction = page.getByRole("switch", { name: "メタデータ/項目抽出" });
-    await expect(card).toContainText("解析した本文全体から");
-    await expect(card).toContainText("長い本文は分けて送り、部分ごとにモデルを呼び出します。");
-    await expect(card).toContainText("本文が長いほど入力トークンの総量と処理時間が増えます。");
+    await expect(card).toContainText("本文から下の項目を OCI Enterprise AI で抽出し");
+    await expect(card).toContainText("長い本文は分けて送り、呼び出しが増えます");
     await expect(card).not.toContainText("有効にすると、文書ごとにモデルの呼び出しが 1 回増えます。");
     const navigation = page.getByRole("switch", { name: "章節の要約" });
     await expect(vision).toHaveAttribute("aria-checked", "false");
@@ -355,7 +349,7 @@ for (const scheme of ["light", "dark"] as const) {
     await fieldExtraction.click();
     await expect(vision).toHaveAttribute("aria-checked", "true");
     // 項目の定義を 0 件で保存した環境で有効にすると、何も抽出しないことを知らせる（#556）。
-    await expect(card.getByText(/項目の定義が 0 件で保存されているため/)).toBeVisible();
+    await expect(card.getByText(/項目の定義が 0 件のため/)).toBeVisible();
     await expect(card.getByText("未保存の変更があります。")).toBeVisible();
 
     if (SCREENSHOT_DIR) {
@@ -521,11 +515,11 @@ for (const scheme of ["light", "dark"] as const) {
 
     const item = page.locator("#post-parse-field-extraction");
     // 長い本文は部分ごとにモデルを呼び出すことを明記する。
-    await expect(item).toContainText("長い本文は分けて送り、部分ごとにモデルを呼び出します。");
+    await expect(item).toContainText("長い本文は分けて送り、呼び出しが増えます");
     await expect(item.getByText("標準の項目", { exact: true })).toBeVisible();
     await expect(item.getByText("4 件", { exact: true })).toBeVisible();
     // 標準の項目は 0 件ではないので、何も抽出しない警告は出さない。
-    await expect(item.getByText(/0 件で保存されているため/)).toHaveCount(0);
+    await expect(item.getByText(/項目の定義が 0 件のため/)).toHaveCount(0);
 
     await item.getByText("抽出する項目の定義", { exact: true }).click();
     const editor = page.getByTestId("extraction-fields-editor");
@@ -644,7 +638,7 @@ test("章節の抽出規則を独自の規則にして保存できる", { tag: "
     "7. Wiki の構築",
   ]);
   const editor = page.getByTestId("section-rules-editor");
-  await expect(editor).toContainText("保存済みの解析結果にある見出しと階層を使います");
+  await expect(editor).toContainText("保存済みの解析結果の見出しと階層を使います");
   // 既定に戻すは「その他の操作」に畳まず、保存 → 変更を破棄 の後ろに置く（#5458）。
   await expect(editor.locator("[data-form-action-bar]").getByRole("button")).toHaveText([
     "保存",
@@ -734,7 +728,7 @@ test("図・画像の読み取りプロンプトは Vision の項目の中で編
 
   const visionItem = page.locator("#post-parse-vision");
   await visionItem.locator("summary", { hasText: "図・画像の読み取りプロンプト" }).click();
-  await expect(visionItem).toContainText("解析エンジンに関係なく");
+  await expect(visionItem).toContainText("解析済みの文書には再解析するまで反映しません。");
   await expect(visionItem.getByText("既定値", { exact: true })).toHaveCount(0);
   await expect(visionItem.getByRole("group", { name: "編集内容の操作" }).getByRole("button"))
     .toHaveText(["プロンプトを保存", "変更を破棄", "既定に戻す"]);
@@ -836,7 +830,7 @@ test("文書解析設定は使用エンジンを保存できる", async ({ page 
 
   // local は廃止。既定の Docling で解析する旨を出し、外部エンジン(Dots.OCR)を選択する。
   await expect(page.getByRole("radio", { name: /^Local/ })).toHaveCount(0);
-  await expect(page.getByText(/未選択時は既定の Docling で解析します/)).toBeVisible();
+  await expect(page.getByText(/旧『local』の設定のため、既定の Docling で解析します/)).toBeVisible();
   const dotsBackend = page.getByRole("radio", { name: /Dots\.OCR/ });
   await expect(dotsBackend).toBeEnabled();
   await dotsBackend.focus();
@@ -1817,7 +1811,7 @@ test("文書の要約は Wiki の構築の直前にあり、有効・無効を�
   const item = page.locator("#post-parse-document-summary");
   await expect(item.getByRole("heading", { name: "6. 文書の要約", exact: true })).toBeVisible();
   await expect(item.locator("xpath=following-sibling::li[1]").getByRole("heading", { name: "7. Wiki の構築" })).toBeVisible();
-  await expect(item.getByText(/モデルの呼び出しは 1 文書につき 1 回です/)).toBeVisible();
+  await expect(item.getByText(/1 文書に 1 回/)).toBeVisible();
   // 保存値が無い応答（既定）は有効。
   const toggle = item.getByRole("switch", { name: "文書の要約", exact: true });
   await expect(toggle).toBeChecked();
@@ -1835,8 +1829,7 @@ test("章節の要約は実効の対象数上限を示し不要な比較文を�
   await mockParserAdaptersWithPostParse(page, {vision_enabled: false, field_extraction_enabled: false, navigation_summary_enabled: false});
   await mockExtractionFields(page); await mockFeaturePrompts(page);
   await page.goto("/settings/parser-adapters");
-  await expect(page.getByText(/正常に処理した章節が最大 37 件/)).toBeVisible();
-  await expect(page.getByText(/モデルの呼び出し回数の上限ではありません/)).toBeVisible();
+  await expect(page.getByText(/先頭から 37 件の章節までです/)).toBeVisible();
 });
 
 test("画像の自然言語指示は保存・再読込でき、出力契約は読み取り専用", { tag: "@responsive" }, async ({ page }) => {

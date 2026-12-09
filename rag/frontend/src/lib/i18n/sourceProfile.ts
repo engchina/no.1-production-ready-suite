@@ -51,9 +51,9 @@ export const sourceProfileJa = {
   "sourceProfile.warning.largeFile": "大きなファイルのため、取込に時間がかかる可能性があります。",
   "sourceProfile.warning.unknown": "原本種別を判定できませんでした。",
   "sourceProfile.warning.unsupportedOutlookMsg":
-    "Outlook MSG は現在のメール parser では取込対象外です。",
+    "Outlook MSG は取込の対象外です。",
   "sourceProfile.warning.unsupportedTiffImage":
-    "TIFF 画像は現在の取込対象外です。PNG/JPEG/WEBP へ変換してください。",
+    "TIFF 画像は取込の対象外です。PNG/JPEG/WEBP へ変換してください。",
   "sourceProfile.warning.unsupportedLegacyOffice":
     "旧形式の Office は変換が必要です（文書レシピのファイル準備で変換を選択）。",
   "sourceProfile.warning.unsupportedMacroOffice":
@@ -70,9 +70,9 @@ export const sourceProfileJa = {
   "sourceProfile.warning.lowConfidenceElements": "低信頼度の構造要素があります。",
   "sourceProfile.warning.generic": "原本メタデータに確認事項があります。",
   "sourceProfile.unsupported.outlookMsgNotSupported":
-    "Outlook MSG 形式は現在未対応です。EML 形式に変換してください。",
+    "Outlook MSG 形式は未対応です。EML 形式に変換してください。",
   "sourceProfile.unsupported.tiffImageNotSupported":
-    "TIFF 画像は現在未対応です。PNG/JPEG/WEBP へ変換してください。",
+    "TIFF 画像は未対応です。PNG/JPEG/WEBP へ変換してください。",
   "sourceProfile.unsupported.legacyOfficeNotSupported":
     "旧形式の Office は変換が必要です（文書レシピのファイル準備で変換を選択）。",
   "sourceProfile.unsupported.macroOfficeNotSupported":

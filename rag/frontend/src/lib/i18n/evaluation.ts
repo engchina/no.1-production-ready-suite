@@ -50,7 +50,7 @@ export const evaluationJa = {
 
   "evaluation.testsets.inputExcel": "Excel をアップロード",
 
-  "evaluation.testsets.runHelp": "確認済み {confirmed} 問を使用します。未確認 {pending} 問は含めません。実行時の入力を結果と一緒に保存します。",
+  "evaluation.testsets.runHelp": "確認済み {confirmed} 問を使用します。未確認 {pending} 問は含めません。",
 
   "evaluation.testsets.runData": "評価するデータ",
 
@@ -117,7 +117,7 @@ export const evaluationJa = {
   "evaluation.export.error": "評価結果をダウンロードできませんでした。もう一度試してください。",
   "evaluation.cases": "ケース別結果",
   "evaluation.knowledgeBaseScope.helper":
-    "選んだ検索・回答プロファイルの設定で評価します。期待する根拠のファイル名は、参照するナレッジベースの文書と照合します。",
+    "期待する根拠のファイル名は、このプロファイルが参照するナレッジベースの文書と照合します。",
   "evaluation.error.run": "評価実行に失敗しました。",
   "evaluation.error.cancel": "評価を取り消せませんでした。時間をおいて、もう一度取り消してください。",
   "evaluation.actions.starting": "評価を開始しています",
@@ -160,7 +160,7 @@ export const evaluationJa = {
   "evaluation.answerMode.unrecorded": "未記録",
   "evaluation.history.title": "過去の評価",
   "evaluation.history.description":
-    "閲覧できる評価を新しい順に表示します。行を選ぶと、保存済みの結果を下に表示します（モデルは呼び直しません）。",
+    "行を選ぶと、保存済みの結果を下に表示します（モデルは呼び直しません）。",
   "evaluation.history.loading": "過去の評価を読み込んでいます",
   "evaluation.history.loadError": "過去の評価を取得できませんでした。再試行してください。",
   "evaluation.history.empty": "閲覧できる評価はまだありません。",
@@ -188,19 +188,14 @@ export const evaluationJa = {
   "evaluation.subtitle":
     "テストセットや Excel の質問で、検索・根拠・回答の品質を確かめます。",
   "evaluation.suite.title": "評価の基準",
-  "evaluation.suite.description":
-    "合否の判定に使う閾値です。設定の既定の基準を使います。",
   "evaluation.suite.thresholdsPreview": "適用される閾値",
   "evaluation.suite.noThresholds": "閾値を指定していないため、合否は失敗したケースの有無だけで判定します。",
   "evaluation.suite.settingsLink": "設定で既定の基準を変更",
   "evaluation.suite.applied": "評価の基準",
   "evaluation.input.description":
-    "1 行に 1 つの質問を書いた Excel をアップロードします（必須列は「質問」のみ）。評価に必要な入力や根拠が不足する指標は「未評価」となり、合格を意味しません。検索・回答プロファイルを選んでからダウンロードすると、参照する文書の一覧（ファイル名・文書 ID）が入ります。",
+    "1 行に 1 つの質問を書いた Excel をアップロードします（必須列は「質問」のみ）。検索・回答プロファイルを選んでからダウンロードすると、参照する文書の一覧が入ります。",
   "evaluation.knowledgeBaseScope.required": "評価する検索・回答プロファイルを 1 つ選んでください。",
-  "evaluation.knowledgeBaseScope.emptySelection": "未選択です。評価するナレッジベースを選んでください。",
   "evaluation.conditions.title": "評価の条件",
-  "evaluation.conditions.description":
-    "検索・回答プロファイルと評価するデータを選び、回答の方法・モデル・比較条件を確認して評価を実行します。",
   "evaluation.import.label": "評価リクエストの Excel",
   "evaluation.import.dropzone": "Excel ファイルをドラッグ＆ドロップするか、クリックして選択",
   "evaluation.import.dropzoneReplace": "{name} を選択中。別のファイルをドロップかクリックで置き換えます",
@@ -208,7 +203,7 @@ export const evaluationJa = {
   "evaluation.import.template": "テンプレートをダウンロード",
   "evaluation.import.guideSummary": "Excel の列構成と記入ルール",
   "evaluation.import.templateHint":
-    "列は「質問」「期待する根拠」「標準回答」「必須の回答要点」「回答の過程」の 5 つで、質問だけが必須です。「回答の過程」は担当者の記録用で、評価には使いません。標準回答には期待する答えの結論・数値・手順を書きます（「〜を提案できる」のような能力の説明は照合できません）。保留・確認を期待する質問は、標準回答に期待する返し方を文で書きます（例：資料に記載がないため答えられないと示す）。標準回答が空欄の行は、回答の正確性が未評価になります。詳しい記入例はテンプレートの「記入の説明」「記入例」シートにあります。",
+    "必須は「質問」だけです。標準回答には期待する答えの結論・数値・手順を書きます（空欄の行は回答の正確性が未評価です）。記入例はテンプレートにあります。",
   "evaluation.import.templateDone": "テンプレートをダウンロードしました。",
   "evaluation.import.storedNotice": "検証した Excel は、結果を足してダウンロードするために保存します（見られるのはアップロードした本人だけ）。",
   "evaluation.import.templateError":
@@ -220,7 +215,7 @@ export const evaluationJa = {
   "evaluation.import.needsKnowledgeBase":
     "検索・回答プロファイルを選ぶと、参照する文書で Excel の期待する根拠を照合します。",
   "evaluation.import.staleKnowledgeBase":
-    "検索・回答プロファイルを変えたため、Excel をもう一度アップロードしてください（参照する文書で期待する根拠を照合し直します）。",
+    "検索・回答プロファイルを変えたため、Excel をもう一度アップロードしてください。",
   "evaluation.import.invalidType": "Excel（.xlsx）のファイルを選んでください。",
   "evaluation.import.multiple": "ファイルは 1 つだけ選んでください。",
   "evaluation.import.ready": "{file}: {total} 件のケースを評価できます。",
@@ -241,7 +236,7 @@ export const evaluationJa = {
   "evaluation.import.errorsLabel": "Excel の誤り。スクロールできます。",
   "evaluation.import.warningsTitle": "{file} に {count} 件の警告があります。",
   "evaluation.import.warningsHint":
-    "評価は実行できます。書いた位置の条件が文書の形式に合わないと、根拠が見つからない結果になります。内容を確かめてください。",
+    "評価は実行できますが、位置の条件が文書の形式に合わないと根拠が見つからない結果になります。内容を確かめてください。",
   "evaluation.import.warningsLabel": "Excel の警告。スクロールできます。",
   "evaluation.import.previewLabel": "読み込んだケース。スクロールできます。",
   "evaluation.import.paginationLabel": "読み込んだケースのページ",
@@ -271,7 +266,7 @@ export const evaluationJa = {
   "evaluation.case.judgement.incomplete": "評価できず",
   "evaluation.case.judgement.legacy": "旧方式",
   "evaluation.case.judgement.reason": "判定の理由",
-  "evaluation.case.judgement.legacyNote": "主張ごとの判定の前の旧方式の評価です。網羅は出しません。再評価すると新しい方式になります。",
+  "evaluation.case.judgement.legacyNote": "旧方式の評価のため、網羅は出しません。再評価すると新しい方式になります。",
   "evaluation.case.judgement.coverage": "網羅の要点",
   "evaluation.case.judgement.covered": "述べた",
   "evaluation.case.judgement.notCovered": "述べていない",
@@ -301,7 +296,7 @@ export const evaluationJa = {
   "evaluation.metric.context_recall": "正解文書の再現率",
   "evaluation.metric.context_recall.description": "正解の文書のうち、回答の根拠に取れた割合(Context Recall)。",
   "evaluation.metric.mrr": "正解文書の順位（MRR）",
-  "evaluation.metric.mrr.description": "重複を除いた取得文書の順位列で、最初の正解文書が r 位なら 1/r、未取得は 0。relevant_document_ids が必要です。",
+  "evaluation.metric.mrr.description": "最初の正解文書が r 位なら 1/r、取得できなければ 0。",
   "evaluation.metric.faithfulness": "根拠との語句の一致率（参考）",
   "evaluation.metric.faithfulness.description":
     "回答の語句のうち、根拠の本文に含まれる割合。言い換えるだけで下がるため参考値にし、合否には使いません。",
@@ -354,7 +349,7 @@ export const evaluationJa = {
     "案内すべき画面をすべて回答の手順で案内したケースの割合。回答を控えたケースは一致しない扱いです。",
   "evaluation.metric.wrong_screen_rate": "別の画面への案内",
   "evaluation.metric.wrong_screen_rate.description":
-    "案内すべき画面のほかの画面（根拠に写っていた別の画面など）を回答が案内したケースの割合。低いほどよい値です。",
+    "案内すべき画面以外の画面を回答が案内したケースの割合。低いほどよい値です。",
   "evaluation.case.screens": "案内した画面",
   "evaluation.case.screenMatched": "一致",
   "evaluation.case.screenMissing": "不一致",
@@ -364,7 +359,7 @@ export const evaluationJa = {
   "evaluation.case.screenUnresolved": "回答に画面の名前が無く、判定できませんでした。",
   "evaluation.compare.toggle": "別の検索・回答プロファイルでも評価して比較する",
   "evaluation.compare.helper":
-    "同じケースを、選んだ 2 つの検索・回答プロファイルの設定でそれぞれ評価し、同じ指標・閾値で比較します。比べる対象は主条件と別のプロファイルを選びます。評価は 2 回実行します。所要時間は設定や処理状況によって変わります。",
+    "同じケースを 2 つの検索・回答プロファイルで評価して比べます（評価は 2 回実行します）。",
   "evaluation.compare.profileLabel": "比べる検索・回答プロファイル",
   "evaluation.compare.profileRequired": "比べる検索・回答プロファイルを選んでください。",
   "evaluation.compare.profilesLoadError": "検索・回答プロファイルを読み込めませんでした。",
@@ -386,7 +381,7 @@ export const evaluationJa = {
   "evaluation.compare.tab.compared": "検索・回答プロファイル: {name}",
   "evaluation.import.column.screens": "必須の回答要点",
   "evaluation.reference.title": "参考の指標",
-  "evaluation.reference.description": "合否と閾値には使いません。回答の網羅は必須の回答要点（無ければ標準回答の文）のうち回答が述べた割合です。順位の指標は引用した文書の順で、BLEU・ROUGE は標準回答との語の重なりで計算します。言い換えは低く、数値の誤りでも高く出ることがあります。",
+  "evaluation.reference.description": "合否と閾値には使わない参考値です（BLEU・ROUGE は標準回答との語の重なりで、言い換えは低く、数値の誤りでも高く出ます）。",
   "evaluation.reference.answer_coverage": "回答の網羅",
   "evaluation.reference.precision_at_10": "Precision@10",
   "evaluation.reference.ndcg_at_3": "NDCG@3",
@@ -399,9 +394,9 @@ export const evaluationJa = {
   "evaluation.reference.rouge_2": "ROUGE-2",
   "evaluation.reference.rouge_l": "ROUGE-L",
   "evaluation.metric.required_evidence_recall": "必要な根拠の取得率",
-  "evaluation.metric.required_evidence_recall.description": "指定した必要な根拠の段落・箇所のうち取得できた割合。required_evidence の位置・本文を照合します。正解文書の指定だけでは測定しません。",
+  "evaluation.metric.required_evidence_recall.description": "指定した必要な根拠の段落・箇所のうち取得できた割合。正解文書の指定だけでは測りません。",
   "evaluation.metric.answer_correctness": "回答の正確性",
-  "evaluation.metric.answer_correctness.description": "質問への結論・数値・条件が標準回答と意味上合うかを判定します。標準回答がなければ未評価です。100% でも回答の完全性や標準回答にない補足の正しさは保証しません。必須要点は参考の網羅率に使い、合否には使いません。",
+  "evaluation.metric.answer_correctness.description": "質問への結論・数値・条件が標準回答と意味上合うかを判定します。標準回答がなければ未評価です。",
   "evaluation.metric.unassessed": "未評価",
   // 品質評価 › 評価の実行とテストセットの作成のタブ
   "evaluation.tabs.label": "品質評価の表示",
@@ -410,7 +405,7 @@ export const evaluationJa = {
   "evaluation.testsets.noOriginalStandard": "元の標準回答はありません。",
   "evaluation.testsets.back": "一覧に戻る",
   "evaluation.testsets.title": "テストセット",
-  "evaluation.testsets.description": "確認済みの質問を繰り返し評価に使います。未確認の項目は評価に含めません。",
+  "evaluation.testsets.description": "確認済みの質問を繰り返し評価に使います。",
   "evaluation.testsets.new": "テストセットを作成",
   "evaluation.testsets.saveError": "下書きを保存できませんでした。入力内容を残したまま、接続を確認してもう一度保存してください。",
   "evaluation.testsets.name": "テストセット名",
@@ -418,7 +413,7 @@ export const evaluationJa = {
   "evaluation.testsets.updated": "更新日時",
   "evaluation.testsets.empty": "保存したテストセットはありません。",
   "evaluation.testsets.loading": "テストセットを読み込んでいます",
-  "evaluation.testsets.selectHelp": "本人の完了した評価を選び、整理する項目を選んでください。同じ質問も別々の項目として残します。",
+  "evaluation.testsets.selectHelp": "本人の完了した評価を選び、整理する項目を選んでください。",
   "evaluation.testsets.sources": "元にする品質評価",
   "evaluation.testsets.noSources": "本人が実行した完了済みの評価がありません。",
   "evaluation.testsets.select": "選択",
@@ -439,29 +434,25 @@ export const evaluationJa = {
   "evaluation.testsets.comparison": "（比較した結果）",
   "evaluation.testsets.create": "テストセットを保存",
   "evaluation.testsets.edit": "標準回答と根拠を整理する",
-  "evaluation.testsets.editHelp": "内容を確認して、項目ごとに収録を確認してください。変更すると確認が解除されます。",
   "evaluation.testsets.saved": "下書きを保存しました。",
   "evaluation.testsets.saveState.saved": "保存済みです。",
   "evaluation.testsets.saveState.unsaved": "未保存の変更があります。",
   "evaluation.testsets.saveState.saving": "保存しています。",
   "evaluation.testsets.saveState.failed": "保存に失敗しました。",
   "evaluation.testsets.downloadError": "テストデータを書き出せませんでした。",
-  "evaluation.testsets.questionHelp": "評価で AI に送る質問です。",
   "evaluation.testsets.standard": "標準回答",
-  "evaluation.testsets.standardHelp": "正しい回答として比較する内容です。結論・数値・手順を書きます。「〜を提案できる」のような能力の説明は、回答と照らし合わせられません。保留・確認を期待する質問は、期待する返し方を文で書きます（例：資料に記載がないため答えられないと示す）。空欄の場合、収録を確認できません。",
+  "evaluation.testsets.standardHelp": "結論・数値・手順を書きます（「〜を提案できる」のような能力の説明は照合できません）。",
   "evaluation.testsets.reference": "参考：生成された回答と根拠",
   "evaluation.testsets.noReference": "参考の回答は残っていません。",
   "evaluation.testsets.adopt": "標準回答に使う",
   "evaluation.testsets.evidence": "期待する根拠",
-  "evaluation.testsets.evidenceHelp": "1 行に 1 件ずつ、文書名や文書 ID、ページ・シート・行・章節・抜粋を記入します。例：合成資料.pdf | p.2。空欄の場合、根拠の取得率などを評価できません。",
+  "evaluation.testsets.evidenceHelp": "1 行に 1 件、文書名か文書 ID とページ・章節などを書きます（例：合成資料.pdf | p.2）。",
   "evaluation.testsets.advanced": "詳細設定",
   "evaluation.testsets.points": "必須の回答要点",
-  "evaluation.testsets.pointsHelp": "回答に必要な内容を 1 行ずつ記入します。正確性には標準回答が必要です。要点は参考の網羅率に使い、空欄の場合は標準回答の文を要点にします。",
   "evaluation.testsets.confirmItem": "保存して確認し、次へ",
   "evaluation.testsets.isConfirmed": "確認済み",
   "evaluation.testsets.unconfirmed": "未確認",
   "evaluation.testsets.save": "下書きだけ保存",
   "evaluation.testsets.download": "テストデータをダウンロード",
-  "evaluation.testsets.downloadHelp": "確認済みの項目だけを書き出します。変更後は保存してください。",
   "evaluation.tabs.testsets": "テストセット",
 } as const;

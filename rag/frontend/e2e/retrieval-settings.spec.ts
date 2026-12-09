@@ -25,7 +25,7 @@ for (const viewport of [
 
     await expect(page.getByRole("heading", { name: "検索方法", exact: true, level: 1 })).toBeVisible();
     await expect(page.getByTestId("answering-settings-card")).toBeVisible();
-    await expect(page.getByText("既定は 100 件です。5～200 件で指定します。検索経路（ベクトル・全文）ごとに取得する候補の数で、取得した候補は重複を除いてすべて再ランキングに渡します。回答に使う根拠数とは異なります。", { exact: true })).toBeVisible();
+    await expect(page.getByText("5～200 件（既定 100）。ベクトル・全文の検索ごとに取る候補の数で、回答に使う根拠の数とは別です。", { exact: true })).toBeVisible();
     await page.locator('[id^="answering-retrieval-query-limit-"][id$="-hint"]').screenshot({ path: testInfo.outputPath("retrieval-query-limit-hint.png") });
     await expect(page.getByRole("button", { name: "回答の設定を保存", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "保存期間を保存" })).toHaveCount(0);
@@ -348,7 +348,7 @@ for (const width of [1280, 375]) {
   await mockLocalAuth(page);
   await mockRetrievalCards(page);
   await page.goto("/settings/retrieval");
-  await expect(page.getByText("親子分割の根拠は親の本文で補い、それ以外の根拠に前と後からそれぞれ最大でこの数のチャンクを文脈として加えます（1〜5）。チャット・品質評価・MCP では、章節の対応がある根拠は章節で補い、前後のチャンクは加えません。", {exact:true})).toBeVisible();
+  await expect(page.getByText("1〜5。親子分割でない根拠に、前と後からそれぞれ最大この数のチャンクを加えます。", {exact:true})).toBeVisible();
   // 選択肢は 1〜5（0 で前後を加えない設定は無い。#5168）。
   await page.getByRole("combobox", { name: "根拠の前後から加える数", exact: true }).click();
   await expect(page.getByRole("listbox", { name: "根拠の前後から加える数" }).getByRole("option")).toHaveText(["1", "2", "3", "4", "5"]);
@@ -426,9 +426,7 @@ for (const theme of ["light", "dark"] as const) {
     const native = "Oracle Hybrid Vector Index（既定）";
     const individual = "ベクトル検索＋Oracle Text個別実行";
     await expect(method).toContainText(native);
-    await expect(section).toContainText("どちらもOracle AI Databaseを使用し、日本語の検索語は共通のSudachi処理で作成します。");
-    await expect(section).toContainText("違いは、使用する索引と検索の実行経路です。");
-    await expect(section).toContainText("別方式へ自動変更しません。");
+    await expect(section).toContainText("Hybrid Vector Index が未準備のときは検索を止め、個別実行へ自動で切り替えません。");
     await method.scrollIntoViewIfNeeded();
     await method.click();
     await expect(page.getByRole("option", { name: native, exact: true })).toBeVisible();
@@ -496,9 +494,8 @@ test(`RRF の比重が未指定の場合も新しい既定値と公式説明を�
   for (const [name,value] of [["ベクトル検索の比重","7"],["全文検索の比重","3"]]) {
     await expect(section.getByRole("spinbutton", {name,exact:true})).toHaveValue(value);
   }
-  await expect(section).toContainText("本システムの既定はベクトル 7・全文 3");
+  await expect(section).toContainText("既定はベクトル 7・全文 3 です");
   await expect(section).toContainText("Oracle 公式 API の既定はベクトル 10・全文 1");
-  await expect(section).toContainText("5:1 は計算例");
   await expect(section).not.toContainText("原質問と追加検索文");
   for (const [name, href] of [["Oracle 公式：検索 API の既定値", "https://docs.oracle.com/en/database/oracle/oracle-database/26/vecse/search.html"], ["Oracle 公式：重み付き RRF の計算", "https://docs.oracle.com/en/database/oracle/oracle-database/26/vecse/understand-hybrid-search.html"]]) {
     const link = section.getByRole("link", {name: new RegExp(name)});
@@ -530,8 +527,8 @@ for (const theme of ["light", "dark"] as const) {
     const save = page.getByRole("button", { name: "回答の設定を保存", exact: true });
     await expect(vector).toHaveValue("0.18");
     await expect(rerank).toHaveValue("0.27");
-    await expect(vector).toHaveAccessibleDescription(/全文検索で独立して一致した候補は保持/);
-    await expect(rerank).toHaveAccessibleDescription(/原質問と有効な追加質問の最高関連度/);
+    await expect(vector).toHaveAccessibleDescription(/全文検索で一致した候補は残します/);
+    await expect(rerank).toHaveAccessibleDescription(/関連度がこの下限以上の候補を使います/);
     await vector.fill("");
     await expect(vector).toHaveAttribute("aria-invalid", "true");
     await expect(save).toBeDisabled();
@@ -648,7 +645,7 @@ for (const viewport of [
     const save = card.getByRole("button", { name: "回答の設定を保存", exact: true });
     // 既定は 0（上限なし）。補足は欄の説明として読める。
     await expect(field).toHaveValue("0");
-    await expect(field).toHaveAccessibleDescription(/既定は 0（上限なし）です。0～200 件で指定します。/);
+    await expect(field).toHaveAccessibleDescription(/0～200 件（既定 0 は上限なし）。/);
     const group = card.getByRole("region", { name: "検索の実行", exact: true });
     await group.scrollIntoViewIfNeeded();
     await group.screenshot({ path: testInfo.outputPath("candidates-per-document.png") });
@@ -688,7 +685,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(card.getByRole("spinbutton", { name: "再ランキング後の採用件数（Top-N）", exact: true })).toHaveCount(0);
     await expect(card.getByRole("spinbutton", { name: "再ランキングの順から取る件数", exact: true })).toHaveCount(0);
     await expect(card.getByRole("spinbutton", { name: "検索の順から取る件数", exact: true })).toHaveCount(0);
-    await expect(score).toHaveAccessibleDescription(/下限を 1 回だけ下げて/);
+    await expect(score).toHaveAccessibleDescription(/1 回だけ下げて判断し直します/);
     const boxes = await Promise.all([search.boundingBox(), min.boundingBox()]);
     if ((page.viewportSize()?.width ?? 0) >= 1280) {
       expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThanOrEqual(2);
@@ -801,7 +798,7 @@ for (const viewport of [
     for (const name of ["参照先の目次の字数の上限", "参照先ごとに読む章節の数", "参照先ごとに読むチャンクの上限"]) {
       await expect(page.getByRole("combobox", { name, exact: true })).toHaveCount(0);
     }
-    await expect(page.getByText(/参照先の文書の目次を回答のモデルに渡して.*目次は「目次を渡す文書の数」までの文書に渡します。.*入力上限の 1\/2 以下なら全体を読み、超えるときは子の章節に縮めます/)).toBeVisible();
+    await expect(page.getByText(/参照先の目次から要る章節をモデルに選ばせて根拠に加えます/)).toBeVisible();
     await documents.click();
     await page.getByRole("listbox", { name: "目次を渡す文書の数", exact: true }).getByRole("option", { name: "4", exact: true }).click();
     await expectNoPageOverflow(page);
@@ -832,7 +829,6 @@ for (const viewport of [
     await expect(expansion.getByRole("switch", { name: "参照先の文書の目次から章節をモデルが選ぶ", exact: true })).toBeVisible();
     // 参照先の節は節の大きさ（回答モデルの入力上限の 1/2）で読むので、読む数の設定は無い。
     await expect(page.getByRole("combobox", { name: "番号で参照する節から読む数", exact: true })).toHaveCount(0);
-    await expect(expansion).toContainText("節の文字数が回答モデルの入力上限の 1/2 以下なら全体を、超えるときは子の節を読みます");
     await expectNoPageOverflow(page);
   });
 
@@ -855,7 +851,7 @@ for (const viewport of [
     for (const name of ["目次の字数の上限", "読む章節の字数の上限"]) {
       await expect(page.getByRole("combobox", { name, exact: true })).toHaveCount(0);
     }
-    await expect(page.getByText(/起点の文書のうち章節の構成を持つ文書の目次を.*目次は「目次を渡す文書の数」までの文書に渡します。.*入力上限の 1\/2 以下なら全体を読み、超えるときは子の章節に縮めます/)).toBeVisible();
+    await expect(page.getByText(/Rerank で選んだ文書の目次から、要る章節をモデルに選ばせて根拠に加えます/)).toBeVisible();
     await documents.click();
     await page.getByRole("listbox", { name: "目次を渡す文書の数", exact: true }).getByRole("option", { name: "5", exact: true }).click();
     await expectNoPageOverflow(page);

@@ -187,7 +187,7 @@ export function UploadWorkspace() {
 
   return (
     <div>
-      <PageHeader wide title={t("nav.upload")} subtitle={t("upload.subtitle")} />
+      <PageHeader wide title={t("nav.upload")} />
       <PageBody wide>
         {!uploaded ? (
           <>

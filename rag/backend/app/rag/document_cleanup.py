@@ -33,11 +33,8 @@ SOURCE_INVALID_MESSAGE = "原本ファイルの参照パスが不正なため削
 SOURCE_FAILED_MESSAGE = (
     "文書は削除しましたが、原本ファイルの削除に失敗しました。保存先を確認してください。"
 )
-ARTIFACT_FAILED_MESSAGE = "文書は削除しましたが、一部の抽出 artifact cache の削除に失敗しました。"
-RETRY_NOTICE_MESSAGE = (
-    "削除できなかったファイルは記録し、後で自動で削除をやり直します。"
-    "同じ文書の削除を実行しても、すぐにやり直せます。"
-)
+ARTIFACT_FAILED_MESSAGE = "文書は削除しましたが、抽出結果のキャッシュの一部を削除できませんでした。"
+RETRY_NOTICE_MESSAGE = "削除できなかったファイルは、後で自動で削除し直します。"
 
 
 class DocumentCleanupRecords(Protocol):

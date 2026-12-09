@@ -392,9 +392,8 @@ test("文書処理設定を保存し、手動再処理を案内する", async ({
 
   const headingLevelsRow = panel.getByTestId("document-processing-config-editor-items")
     .locator('[data-config-field="heading_level_inference_enabled"]');
-  await expect(headingLevelsRow).toContainText("Docling の解析結果で、しおりの階層を使えず");
-  await expect(headingLevelsRow).toContainText("番号から階層を決められない見出しの割合と見出し数が設定の条件を満たす場合");
-  await expect(headingLevelsRow).toContainText("通常は文書ごとに 1 回で、再試行する場合があります。");
+  await expect(headingLevelsRow).toContainText("見出しの階層を決められない文書で、見出しの文字列を");
+  await expect(headingLevelsRow).toContainText("変えると解析からやり直します。");
   await headingLevelsRow.screenshot({ path: test.info().outputPath("heading-level-description.png") });
 
   await panel.getByRole("group", { name: "文書解析" }).getByText("上書き").click();
@@ -417,7 +416,7 @@ test("文書処理設定を保存し、手動再処理を案内する", async ({
   const visionRow = panel
     .getByText("図・画像を AI で読み取る", { exact: true })
     .locator("../..")
-    .filter({ hasText: "どの解析エンジンでも使えます" });
+    .filter({ hasText: "検索できる本文にします" });
   await expect(visionRow).toBeVisible();
   await visionRow.getByText("上書き", { exact: true }).click();
   await visionRow.getByText("有効", { exact: true }).click();
@@ -565,7 +564,7 @@ test("実体・別名索引は全体が有効なら継承し、列の上書き�
   const editor = panel.getByTestId("document-processing-config-editor-items");
   const entityRow = editor.locator('[data-config-field="entity_index_enabled"]');
   await expect(entityRow).toContainText("グローバル設定に従う: 有効");
-  await expect(entityRow).toContainText("全体の既定は有効です。");
+  await expect(entityRow).toContainText("検索で使うかは「検索方法」で設定します。");
   // 有効（継承）のあいだは列の行を出し、列は全体の既定（列名で決める）に従う。
   const columns = panel.getByTestId("document-entity-columns");
   await expect(columns.getByTestId("document-entity-columns-inherited")).toContainText(
@@ -1074,7 +1073,7 @@ test("派生レイヤー状態チップ・項目の定義が 0 件の警告・�
   await fieldGroup.getByText("上書き", { exact: true }).click();
   await fieldGroup.getByText("有効", { exact: true }).click();
   await expect(panel).toContainText(
-    "全体の既定の項目の定義が 0 件で保存されているため、ナレッジベースで項目を定義していない文書では項目抽出は実行されません"
+    "全体の既定の項目が 0 件のため、ナレッジベースで項目を定義していない文書では項目抽出をしません"
   );
   await expect(panel).not.toContainText("標準の項目（");
   await expectNoPageOverflow(page);
@@ -1113,7 +1112,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(fieldRow).toContainText(
       "標準の項目（文書の種類・文書タイトル・発行日・作成日・発行元・作成部署）を抽出します。"
     );
-    await expect(panel).not.toContainText("0 件で保存されているため");
+    await expect(panel).not.toContainText("項目の定義が 0 件のため");
     await expect(panel).not.toContainText("未設定のため");
     if (process.env.RAG_E2E_SCREENSHOT_DIR) {
       await fieldRow.screenshot({
