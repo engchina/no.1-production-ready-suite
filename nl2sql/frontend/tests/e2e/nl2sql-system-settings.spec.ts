@@ -2177,7 +2177,8 @@ test("Wallet 自動取得の失敗を保持し、キーボードで再取得で�
   await page.route("**/api/settings/database", (route) =>
     fulfillJson(route, incompleteSettings)
   );
-  await page.route("**/api/settings/database/wallet/download", async (route) => {
+  // 「再試行」は force=true を付ける（#6257）ので、query 付きの URL も受ける。
+  await page.route("**/api/settings/database/wallet/download**", async (route) => {
     downloadCount += 1;
     if (downloadCount === 1) {
       await route.fulfill({
@@ -2198,7 +2199,7 @@ test("Wallet 自動取得の失敗を保持し、キーボードで再取得で�
 
   await page.goto("/settings/database");
 
-  const retry = page.getByRole("button", { name: "OCI から Wallet を再取得" });
+  const retry = page.getByRole("button", { name: "Wallet の取得を再試行" });
   await expect(retry).toBeVisible();
   await expect(
     page.getByRole("alert").filter({ hasText: /IAM 権限を確認して再試行/ })
@@ -2463,59 +2464,81 @@ test("ADB 情報の query error をカード内に表示する", async ({ page }
   await expectNoPageHorizontalOverflow(page);
 });
 
-test("ADB の情報と Wallet を再取得は ADB 情報更新後に Wallet 取得も実行し進行メッセージは出さない", async ({
+test("ADB の最新情報を取得は ADB の情報を読み直すだけで、設定の保存と Wallet の取得をしない（#6257）", async ({
   page,
 }) => {
-  const walletGate = createRequestGate();
-  let adbRefreshCount = 0;
+  const infoGate = createRequestGate();
+  // 押した後の読み直しだけを止めて数える（開いたときの読み込みは止めない）。
+  let clicked = false;
+  let adbInfoCount = 0;
+  let adbSaveCount = 0;
   let walletDownloadCount = 0;
 
+  await page.route("**/api/settings/database/adb", async (route) => {
+    if (clicked) {
+      adbInfoCount += 1;
+      await infoGate.promise;
+    }
+    await fulfillJson(route, adbInfoFixture());
+  });
   await page.unroute("**/api/settings/database/adb/settings");
   await page.route("**/api/settings/database/adb/settings", async (route) => {
-    adbRefreshCount += 1;
+    adbSaveCount += 1;
     await fulfillJson(route, adbInfoFixture());
   });
   await page.unroute("**/api/settings/database/wallet/download");
   await page.route("**/api/settings/database/wallet/download", async (route) => {
     walletDownloadCount += 1;
-    await walletGate.promise;
-    await fulfillJson(route, {
-      status: "downloaded",
-      settings: databaseSettingsFixture(),
-    });
+    await fulfillJson(route, { status: "downloaded", settings: databaseSettingsFixture() });
   });
 
   await page.goto("/settings/database");
-  await expect.poll(() => walletDownloadCount).toBe(0);
-
   const adbCard = page.locator("#adb-management");
-  const refreshButton = adbCard.getByRole("button", { name: "ADB の情報と Wallet を再取得" });
+  const refreshButton = adbCard.getByRole("button", { name: "ADB の最新情報を取得" });
+  await expect(refreshButton).toBeEnabled();
+  await expect(adbCard.getByText("起動済み").first()).toBeVisible();
+
+  clicked = true;
   await refreshButton.click();
-  await expect.poll(() => adbRefreshCount).toBe(1);
-  await expect.poll(() => walletDownloadCount).toBe(1);
-  await expectNoAdbWalletPendingStatus(page);
-  // スピナーは押した「ADB の情報と Wallet を再取得」だけが出す。同じ保存と Wallet の取得を使う「保存」は無効にするだけ（#819）。
+  await expect.poll(() => adbInfoCount).toBe(1);
+  // スピナーは押したボタンだけ。「保存」は無効にするだけ（#819）。
   await expect(refreshButton).toHaveAttribute("aria-busy", "true");
   const adbSaveButton = adbCard.getByRole("button", { name: "保存", exact: true });
   await expect(adbSaveButton).toBeDisabled();
-  await expect(adbSaveButton).not.toHaveAttribute("aria-busy", /.*/);
   await expect(adbCard.locator("svg.animate-spin:visible")).toHaveCount(1);
+  await expect(page.getByTestId("settings-adb-processing")).toHaveCount(0);
 
-  walletGate.release();
+  infoGate.release();
+  await expect(refreshButton).not.toHaveAttribute("aria-busy", "true");
+  expect(adbSaveCount).toBe(0);
+  expect(walletDownloadCount).toBe(0);
+  await expectNoPageHorizontalOverflow(page);
+});
 
-  await expectNoAdbWalletPendingStatus(page);
-  await expect(page.getByText("ADB OCID が設定されています。")).toBeVisible();
-  await expect(page.getByText("設定済み", { exact: true })).toBeVisible();
+test("OCI から Wallet を再取得は、使える Wallet があっても force で取り直す（#6257）", async ({
+  page,
+}) => {
+  const urls: string[] = [];
+  await page.unroute("**/api/settings/database/wallet/download");
+  await page.route("**/api/settings/database/wallet/download**", async (route) => {
+    urls.push(route.request().url());
+    await fulfillJson(route, { status: "downloaded", settings: databaseSettingsFixture() });
+  });
+
+  await page.goto("/settings/database");
+  const refetch = page.getByRole("button", { name: "OCI から Wallet を再取得", exact: true });
+  await expect(refetch).toBeVisible();
+  expect(urls).toHaveLength(0);
+
+  await refetch.click();
+  await expect.poll(() => urls.length).toBe(1);
+  expect(new URL(urls[0]).searchParams.get("force")).toBe("true");
   await expect(
     page.getByText("Oracle Wallet を OCI から取得し、サーバーへ設定しました。")
   ).toBeVisible();
-  await expect(
-    page.getByText("Oracle Wallet を OCI から取得し、サーバーへ設定しました。")
-  ).toHaveCount(1);
   await expectNoPageHorizontalOverflow(page);
-
   await page.setViewportSize({ width: 375, height: 812 });
-  await expectNoAdbWalletPendingStatus(page);
+  await expect(refetch).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 });
 
@@ -2567,7 +2590,7 @@ test("保存は ADB 情報更新後に Wallet 取得も実行し進行メッセ�
   await expectNoPageHorizontalOverflow(page);
 });
 
-test("ADB の情報と Wallet を再取得の Wallet 取得失敗は ADB 操作フィードバックとして表示する", async ({
+test("ADB の保存に続く Wallet 取得の失敗は ADB 操作フィードバックとして表示する", async ({
   page,
 }) => {
   let adbRefreshCount = 0;
@@ -2607,7 +2630,7 @@ test("ADB の情報と Wallet を再取得の Wallet 取得失敗は ADB 操作�
   });
 
   await page.goto("/settings/database");
-  await page.getByRole("button", { name: "ADB の情報と Wallet を再取得" }).click();
+  await page.locator("#adb-management").getByRole("button", { name: "保存", exact: true }).click();
 
   await expect.poll(() => adbRefreshCount).toBe(1);
   await expect.poll(() => walletDownloadCount).toBe(1);
@@ -2620,7 +2643,7 @@ test("ADB の情報と Wallet を再取得の Wallet 取得失敗は ADB 操作�
     page.getByRole("alert").filter({ hasText: /保存領域の書き込み権限を確認/ })
   ).toHaveCount(1);
   await expect(adbAlert).toContainText("リクエストID: wallet-storage-unavailable-request");
-  await expect(page.getByRole("button", { name: "OCI から Wallet を再取得" })).toHaveCount(
+  await expect(page.getByRole("button", { name: "Wallet の取得を再試行" })).toHaveCount(
     0
   );
   await expectNoPageHorizontalOverflow(page);

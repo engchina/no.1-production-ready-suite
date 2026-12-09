@@ -1061,10 +1061,19 @@ def install_uploaded_database_wallet(
 
 
 def prepare_database_wallet_download(
-    settings: Any, *, extra_readiness: ExtraReadiness | None = None
+    settings: Any,
+    *,
+    force: bool = False,
+    extra_readiness: ExtraReadiness | None = None,
 ) -> DatabaseWalletDownloadData | None:
-    """使える Wallet が既にあれば返す。取得に必要な設定が足りなければ 422。"""
+    """使える Wallet が既にあれば返す（force のときは返さず取り直す）。
+
+    取得に必要な設定が足りなければ 422。
+    """
     with database_wallet_install_lock(settings):
+        if force:
+            _require_wallet_download_configuration(settings)
+            return None
         target = _wallet_storage_root(settings)
         mode = driver_mode(settings)
         password = (
@@ -1428,11 +1437,21 @@ def build_database_router(
         response_model=ApiResponse[DatabaseWalletDownloadData],
         dependencies=write,
     )
-    async def download_database_wallet() -> ApiResponse[DatabaseWalletDownloadData]:
-        """OCI から Wallet を取得し、ブラウザへ ZIP を返さずサーバーへ設置する。"""
+    async def download_database_wallet(
+        force: bool = False,
+    ) -> ApiResponse[DatabaseWalletDownloadData]:
+        """OCI から Wallet を取得し、ブラウザへ ZIP を返さずサーバーへ設置する。
+
+        既定では使える Wallet があれば取得しない。`force=true`
+        （画面の「OCI から Wallet を再取得」）は取り直して置き換える。
+        置き換えは原子的で、失敗したら前の Wallet に戻す（#6257）。
+        """
         settings = get_settings()
         precheck = await run_in_threadpool(
-            prepare_database_wallet_download, settings, extra_readiness=extra_readiness
+            prepare_database_wallet_download,
+            settings,
+            force=force,
+            extra_readiness=extra_readiness,
         )
         if precheck is not None:
             return ApiResponse(data=precheck)

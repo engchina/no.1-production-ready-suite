@@ -15,8 +15,9 @@ import {
   type DatabaseSettingsData,
 } from "../src";
 
-// #819: スピナー（loading）は押したボタンだけが出す。「ADB の情報と Wallet を再取得」と「保存」は同じ保存の
-// mutation と Wallet の取得を使うが、押していない側は disabled にするだけで回さない。
+// #819: スピナー（loading）は押したボタンだけが出す。押していない側は disabled にするだけで回さない。
+// #6257: 「ADB の最新情報を取得」は ADB の情報を読み直すだけ（保存も Wallet の取得もしない）。
+// Wallet を取り直して置き換えるのは DB 接続のカードの「OCI から Wallet を再取得」（force）。
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -69,19 +70,20 @@ function deferred<T>() {
 
 const never = () => new Promise<never>(() => undefined);
 
-function apiWith(updateAdbSettings: DatabaseSettingsApi["updateAdbSettings"]): DatabaseSettingsApi {
+function apiWith(overrides: Partial<DatabaseSettingsApi> = {}): DatabaseSettingsApi {
   return {
     getDatabaseSettings: () => Promise.resolve(SETTINGS),
     updateDatabaseSettings: never,
     uploadDatabaseWallet: never,
-    // 「ADB の情報と Wallet を再取得」の後半（Wallet の取得）を待ったままにする。
+    // 「保存」の後半（Wallet の取得）を待ったままにする。
     downloadDatabaseWallet: never,
     testDatabaseSettings: never,
     getAdbInfo: () => Promise.resolve(AVAILABLE),
-    updateAdbSettings,
+    updateAdbSettings: never,
     startAdb: never,
     stopAdb: never,
     getAidpIntegration: never,
+    ...overrides,
   };
 }
 
@@ -111,9 +113,9 @@ function adbButtons() {
     return element;
   };
   const refresh = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
-    (element) => element.textContent?.trim() === "ADB の情報と Wallet を再取得",
+    (element) => element.textContent?.trim() === "ADB の最新情報を取得",
   );
-  if (!refresh) throw new Error("「ADB の情報と Wallet を再取得」が無い");
+  if (!refresh) throw new Error("「ADB の最新情報を取得」が無い");
   return { refresh, save: button("save"), start: button("start"), stop: button("stop") };
 }
 
@@ -132,56 +134,143 @@ function isUnavailable(button: HTMLButtonElement) {
   );
 }
 
+function buttonByText(text: string) {
+  const button = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
+    (element) => element.textContent?.trim() === text,
+  );
+  if (!button) throw new Error(`「${text}」が無い`);
+  return button;
+}
+
 describe("Autonomous Database 管理の操作のスピナー（#819）", () => {
-  it("「ADB の情報と Wallet を再取得」の処理中は「ADB の情報と Wallet を再取得」だけが回り、「保存」「起動」「停止」は無効にするだけ", async () => {
-    const update = deferred<AdbInfoData>();
-    await renderPage(apiWith(() => update.promise));
-
-    const before = adbButtons();
-    expect(isLoading(before.refresh)).toBe(false);
-    expect(isLoading(before.save)).toBe(false);
+  it("「ADB の最新情報を取得」は ADB の情報を読み直すだけで、保存と Wallet の取得をしない（#6257）", async () => {
+    const info = deferred<AdbInfoData>();
+    let infoCalls = 0;
+    const calls: string[] = [];
+    await renderPage(
+      apiWith({
+        getAdbInfo: () => {
+          infoCalls += 1;
+          return infoCalls === 1 ? Promise.resolve(AVAILABLE) : info.promise;
+        },
+        updateAdbSettings: () => {
+          calls.push("updateAdbSettings");
+          return never();
+        },
+        downloadDatabaseWallet: () => {
+          calls.push("downloadDatabaseWallet");
+          return never();
+        },
+      }),
+    );
+    const before = infoCalls;
 
     await act(async () => {
-      before.refresh.click();
+      adbButtons().refresh.click();
     });
 
-    // 前半: ADB の設定の保存（同じ mutation を「保存」も使う）。
-    let buttons = adbButtons();
+    const buttons = adbButtons();
+    expect(infoCalls).toBe(before + 1);
+    expect(calls).toEqual([]);
     expect(isLoading(buttons.refresh)).toBe(true);
     expect(isLoading(buttons.save)).toBe(false);
     expect(isUnavailable(buttons.save)).toBe(true);
-    expect(isLoading(buttons.start)).toBe(false);
     expect(isUnavailable(buttons.start)).toBe(true);
-    expect(isLoading(buttons.stop)).toBe(false);
-    expect(isUnavailable(buttons.stop)).toBe(true);
-    expect(host.textContent).toContain("Autonomous Database の情報と Wallet を取得しています");
-    // 動くスピナーは押したボタンの 1 つだけ（処理中の表示は activityIcon="none"）。
+    // 読み直すだけなので、処理中の文は出さない（スピナーは押したボタンだけ）。
+    expect(host.querySelector('[data-testid="settings-adb-processing"]')).toBeNull();
     expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
 
-    // 後半: Wallet の取得（DB 接続のカードの操作も無効になる。押したボタンはフォーカスを保つ。#835）。
     await act(async () => {
-      update.resolve(AVAILABLE);
+      info.resolve(AVAILABLE);
     });
-    buttons = adbButtons();
-    expect(isLoading(buttons.refresh)).toBe(true);
-    expect(isLoading(buttons.save)).toBe(false);
-    expect(isUnavailable(buttons.save)).toBe(true);
-    expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
+    for (let i = 0; i < 20 && isLoading(adbButtons().refresh); i += 1) {
+      await act(async () => {
+        await new Promise((done) => setTimeout(done, 0));
+      });
+    }
+    expect(isLoading(adbButtons().refresh)).toBe(false);
+    expect(calls).toEqual([]);
   });
 
-  it("「保存」の処理中は「保存」だけが回り、「ADB の情報と Wallet を再取得」は無効にするだけ", async () => {
+  it("「保存」は設定の保存と続く Wallet の取得の間だけ回り、「ADB の最新情報を取得」は無効にするだけ", async () => {
     const update = deferred<AdbInfoData>();
-    await renderPage(apiWith(() => update.promise));
+    await renderPage(apiWith({ updateAdbSettings: () => update.promise }));
 
     await act(async () => {
       adbButtons().save.click();
     });
 
-    const buttons = adbButtons();
+    // 前半: ADB の設定の保存。
+    let buttons = adbButtons();
     expect(isLoading(buttons.save)).toBe(true);
     expect(isLoading(buttons.refresh)).toBe(false);
     expect(isUnavailable(buttons.refresh)).toBe(true);
+    expect(isUnavailable(buttons.start)).toBe(true);
+    expect(isUnavailable(buttons.stop)).toBe(true);
+    expect(host.textContent).toContain("Autonomous Database の設定を保存し、情報と Wallet を確認しています");
+    // 動くスピナーは押したボタンの 1 つだけ（処理中の表示は activityIcon="none"）。
     expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
+
+    // 後半: Wallet の取得（使える Wallet が無いときだけ取得する）。押したボタンはフォーカスを保つ（#835）。
+    await act(async () => {
+      update.resolve(AVAILABLE);
+    });
+    buttons = adbButtons();
+    expect(isLoading(buttons.save)).toBe(true);
+    expect(isUnavailable(buttons.refresh)).toBe(true);
+    expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
+  });
+});
+
+describe("OCI から Wallet を再取得（#6257）", () => {
+  it("DB 接続のカードの見出しのボタンは、使える Wallet があっても取り直す force で呼ぶ", async () => {
+    const options: unknown[] = [];
+    await renderPage(
+      apiWith({
+        downloadDatabaseWallet: (option) => {
+          options.push(option);
+          return never();
+        },
+      }),
+    );
+
+    await act(async () => {
+      buttonByText("OCI から Wallet を再取得").click();
+    });
+
+    expect(options).toEqual([{ force: true }]);
+    expect(isLoading(buttonByText("OCI から Wallet を再取得"))).toBe(true);
+    // 実行中は Wallet の欄に出す。
+    expect(host.textContent).toContain("OCI から Wallet を取得し、サーバーへ安全に設定しています");
+  });
+
+  it("Wallet を使わない接続（walletless TLS）と、ADB OCID が無いときは出さない", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    for (const settings of [
+      { ...SETTINGS, connection_security: "walletless_tls" as const },
+      { ...SETTINGS, adb_ocid: "" },
+    ]) {
+      client.setQueryData(DATABASE_SETTINGS_QUERY_KEY, settings);
+      client.setQueryData(ADB_INFO_QUERY_KEY, AVAILABLE);
+      await act(async () => {
+        root.render(
+          <MemoryRouter>
+            <QueryClientProvider client={client}>
+              <ConfirmProvider>
+                <DatabaseSettingsPage
+                  api={apiWith({ getDatabaseSettings: () => Promise.resolve(settings) })}
+                  connectionSecurity
+                />
+              </ConfirmProvider>
+            </QueryClientProvider>
+          </MemoryRouter>,
+        );
+      });
+      const found = Array.from(host.querySelectorAll("button")).some(
+        (element) => element.textContent?.trim() === "OCI から Wallet を再取得",
+      );
+      expect(found).toBe(false);
+    }
   });
 });
 
@@ -195,7 +284,7 @@ describe("Autonomous Database の情報の読み込み中", () => {
         <MemoryRouter>
           <QueryClientProvider client={client}>
             <ConfirmProvider>
-              <DatabaseSettingsPage api={{ ...apiWith(never), getAdbInfo: () => info.promise }} />
+              <DatabaseSettingsPage api={apiWith({ getAdbInfo: () => info.promise })} />
             </ConfirmProvider>
           </QueryClientProvider>
         </MemoryRouter>,

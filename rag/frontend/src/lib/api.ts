@@ -4464,9 +4464,9 @@ export const api = {
       body: form,
     });
   },
-  downloadDatabaseWallet: () =>
+  downloadDatabaseWallet: (options?: { force?: boolean }) =>
     request<DatabaseWalletDownloadData>(
-      "/api/settings/database/wallet/download",
+      `/api/settings/database/wallet/download${options?.force ? "?force=true" : ""}`,
       {
         method: "POST",
       },

@@ -70,7 +70,9 @@ export function useDownloadDatabaseWallet(
 ) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.downloadDatabaseWallet(),
+    // force: 使える Wallet があっても取り直して置き換える（#6257）。
+    mutationFn: (force: boolean | void) =>
+      api.downloadDatabaseWallet(force ? { force: true } : undefined),
     onSuccess: (data) => {
       qc.setQueryData(DATABASE_SETTINGS_QUERY_KEY, data.settings);
       void onChanged?.();

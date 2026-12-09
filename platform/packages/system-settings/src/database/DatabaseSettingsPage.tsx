@@ -92,12 +92,16 @@ interface DatabaseSettingsFormErrors {
   wallet?: string;
 }
 
-type WalletDownloadSource = "auto" | "wallet-field" | "adb-refresh";
-type AdbManagementOperation = "save" | "refresh" | "start" | "stop";
+/**
+ * Wallet の取得を始めた所。結果（実行中・失敗）を出す場所を分ける。
+ * - auto / wallet-field / wallet-refetch: DB 接続のカードの Wallet の欄
+ * - adb-save: ADB 管理の「保存」の操作の行
+ */
+type WalletDownloadSource = "auto" | "wallet-field" | "wallet-refetch" | "adb-save";
+type AdbManagementOperation = "save" | "start" | "stop";
 
 /**
- * ADB の操作の失敗の 1 文目（失敗した操作の文。messaging.md §10.3。#6215）。「ADB の情報と Wallet を再取得」は操作の文を持たない
- * （backend の文か、汎用の文）。
+ * ADB の操作の失敗の 1 文目（失敗した操作の文。messaging.md §10.3。#6215）。
  */
 const ADB_OPERATION_FAILURE_KEYS: Partial<
   Record<AdbManagementOperation, DatabaseMessageKey>
@@ -388,7 +392,7 @@ export function DatabaseSettingsPage({
   }
 
   async function ensureWalletFromOci() {
-    setWalletDownloadSource("adb-refresh");
+    setWalletDownloadSource("adb-save");
     resetWalletDownload();
     resetTest();
     return await downloadWalletAsync();
@@ -406,9 +410,17 @@ export function DatabaseSettingsPage({
     errorMessage?.(passwordReveal.error) ??
     t("settings.database.secrets.revealError");
   const testResult = test.data;
-  const adbWalletDownloadActive = walletDownloadSource === "adb-refresh";
+  const adbWalletDownloadActive = walletDownloadSource === "adb-save";
   const walletFieldDownloadActive =
-    walletDownloadSource === "auto" || walletDownloadSource === "wallet-field";
+    walletDownloadSource === "auto" ||
+    walletDownloadSource === "wallet-field" ||
+    walletDownloadSource === "wallet-refetch";
+  const walletRefetchPending =
+    walletDownload.isPending && walletDownloadSource === "wallet-refetch";
+  // 「OCI から Wallet を再取得」は Wallet（mTLS）の接続で、ADB OCID があるときだけ出す（#6257）。
+  const canRefetchWallet =
+    form.connectionSecurity === "wallet_mtls" &&
+    Boolean((optimisticSettings ?? query.data)?.adb_ocid.trim());
 
   if (query.isPending) {
     return (
@@ -477,13 +489,36 @@ export function DatabaseSettingsPage({
         >
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Database size={16} className="text-accent-fg" aria-hidden />
-                {t("settings.database.cardTitle")}
-              </CardTitle>
-              <CardDescription>
-                {t("settings.database.cardDescription")}
-              </CardDescription>
+              {/* 見出しの行の右端に、カードの対象（Wallet）を OCI から取り直して置き換える操作を置く
+                  （buttons.md §7。#6257）。実行中・失敗は Wallet の欄に、成功は toast で出す。 */}
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <CardTitle className="flex items-center gap-2">
+                    <Database size={16} className="text-accent-fg" aria-hidden />
+                    {t("settings.database.cardTitle")}
+                  </CardTitle>
+                  <CardDescription>
+                    {t("settings.database.cardDescription")}
+                  </CardDescription>
+                </div>
+                {canRefetchWallet ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={walletRefetchPending}
+                    disabled={operationBusy && !walletRefetchPending}
+                    onClick={() => {
+                      setWalletDownloadSource("wallet-refetch");
+                      resetWalletDownload();
+                      downloadWallet(true);
+                    }}
+                    icon={RefreshCw}
+                  >
+                    {t("settings.database.wallet.refetch")}
+                  </Button>
+                ) : null}
+              </div>
             </CardHeader>
 
             <CardContent className="space-y-5">
@@ -584,7 +619,9 @@ export function DatabaseSettingsPage({
                         onRetryDownload={() => {
                           setWalletDownloadSource("wallet-field");
                           resetWalletDownload();
-                          downloadWallet();
+                          // 「OCI から Wallet を再取得」の失敗からの取り直しも置き換えるよう force にする。
+                          // 自動の取得の失敗（使える Wallet が無い）では force でも同じ（#6257）。
+                          downloadWallet(true);
                         }}
                       />
                     </div>
@@ -791,6 +828,8 @@ function AdbManagementCard({
   const [region, setRegion] = useState(settings.region || ADB_DEFAULT_REGION);
   const [log, setLog] = useState<AdbOperationLogEntry[]>([]);
   const [refreshAttemptedWallet, setRefreshAttemptedWallet] = useState(false);
+  // 「ADB の最新情報を取得」を押した取り直しの間だけ、そのボタンを回す（背景のポーリングでは回さない）。
+  const [manualInfoRefresh, setManualInfoRefresh] = useState(false);
   const [activeOperation, setActiveOperation] =
     useState<AdbManagementOperation | null>(null);
   // 最後に失敗した操作とその失敗。3 つの mutation の error を固定の順に並べて出すと、起動が失敗した後の
@@ -816,17 +855,17 @@ function AdbManagementCard({
   const showInfoPanel = Boolean(
     info && (info.lifecycle_state || info.status !== "success"),
   );
-  const refreshWalletPending = refreshAttemptedWallet && walletEnsurePending;
-  // 「保存」と「ADB の情報と Wallet を再取得」は同じ保存の mutation と Wallet の取得を使うが、スピナーは
-  // 押したボタンだけが出す。もう一方は下の busy で disabled にするだけ（buttons.md §8。#819）。
-  const saveOrRefreshPending = saveSettings.isPending || refreshWalletPending;
-  const saveButtonLoading = activeOperation === "save" && saveOrRefreshPending;
-  const refreshButtonLoading =
-    activeOperation === "refresh" && saveOrRefreshPending;
+  const saveWalletPending = refreshAttemptedWallet && walletEnsurePending;
+  // 「保存」は ADB の設定の保存と、続く Wallet の取得（使える Wallet が無いときだけ）の間回る。
+  const saveButtonLoading =
+    activeOperation === "save" && (saveSettings.isPending || saveWalletPending);
+  // 「ADB の最新情報を取得」は ADB の情報を読み直すだけ（保存も Wallet の取得もしない。#6257）。
+  const refreshButtonLoading = manualInfoRefresh;
   // 遷移中は useAdbInfo が背景ポーリングするため、その isFetching で操作ボタンを
   // 無効化しない(4 秒ごとのちらつき/無効化を避ける)。明示的な操作の最中だけ busy。
   const busy =
     activeOperation !== null ||
+    manualInfoRefresh ||
     saveSettings.isPending ||
     start.isPending ||
     stop.isPending ||
@@ -867,10 +906,22 @@ function AdbManagementCard({
     });
   }
 
-  async function handleRefresh(
-    operation: Extract<AdbManagementOperation, "save" | "refresh">,
-  ) {
-    beginOperation(operation);
+  /** ADB の情報を OCI から読み直す（保存も Wallet の取得もしない。#6257）。失敗は情報の欄の infoError に出る。 */
+  async function handleRefresh() {
+    setManualInfoRefresh(true);
+    try {
+      // 取れた結果は、保存・起動・停止と同じく操作の記録に残す（押した結果が見えるように）。
+      // 失敗のときは前の data が残るので、成功したときだけ残す（失敗は infoError に出る）。
+      const result = await infoQuery.refetch();
+      if (result.isSuccess) appendLog(result.data);
+    } finally {
+      setManualInfoRefresh(false);
+    }
+  }
+
+  /** リージョンを保存して ADB の情報を取り直し、使える Wallet が無ければ OCI から取得する。 */
+  async function handleSave() {
+    beginOperation("save");
     try {
       const result = await persist();
       if (!result) return;
@@ -882,7 +933,7 @@ function AdbManagementCard({
         /* Wallet 取得エラーは ADB 操作フィードバックの FormStatus が担う */
       }
     } catch (error) {
-      setOperationFailure({ operation, error });
+      setOperationFailure({ operation: "save", error });
     } finally {
       setActiveOperation(null);
     }
@@ -919,10 +970,11 @@ function AdbManagementCard({
   const startButtonLoading = startPressed || lifecycle === "STARTING";
   const stopButtonLoading = stopPressed || lifecycle === "STOPPING";
 
-  // 押した操作の説明を優先する（STARTING / STOPPING の間に「ADB の情報と Wallet を再取得」を押したときなど）。
+  // 押した操作の説明を優先する（STARTING / STOPPING の間に「保存」を押したときなど）。
+  // 「ADB の最新情報を取得」は読み直すだけなので、ボタンのスピナーだけにする。
   const adbProcessingLabel =
-    saveButtonLoading || refreshButtonLoading
-      ? t("settings.adb.processing.refresh")
+    saveButtonLoading
+      ? t("settings.adb.processing.save")
       : startButtonLoading
         ? t("settings.adb.processing.start")
         : stopButtonLoading
@@ -932,7 +984,7 @@ function AdbManagementCard({
   const apiMessage = (error: unknown) =>
     error ? errorMessage?.(error) : undefined;
   // 操作の行に出す失敗は 1 つ: 最後に失敗した操作（1 文目は失敗した操作の文、続けて backend の文か確かめる点）。
-  // 無ければ、保存・情報の再取得に続く Wallet の取得の失敗。
+  // 無ければ、保存に続く Wallet の取得の失敗。
   const operationFailureKey = operationFailure
     ? ADB_OPERATION_FAILURE_KEYS[operationFailure.operation]
     : undefined;
@@ -951,7 +1003,7 @@ function AdbManagementCard({
   return (
     <Card id="adb-management" className="scroll-mt-4">
       <CardHeader>
-        {/* 見出しの行の右端に、カード全体を対象にする「ADB の情報と Wallet を再取得」を置く。 */}
+        {/* 見出しの行の右端に、カード全体を読み直す「ADB の最新情報を取得」を置く（buttons.md §7）。 */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <CardTitle className="flex flex-wrap items-center gap-2">
@@ -973,7 +1025,7 @@ function AdbManagementCard({
             size="sm"
             loading={refreshButtonLoading}
             disabled={busy && !refreshButtonLoading}
-            onClick={() => void handleRefresh("refresh")}
+            onClick={() => void handleRefresh()}
             icon={RefreshCw}
           >
             {t("settings.adb.action.refresh")}
@@ -1026,7 +1078,7 @@ function AdbManagementCard({
               icon: Save,
               loading: saveButtonLoading,
               disabled: (busy && !saveButtonLoading) || !ocid.trim(),
-              onClick: () => void handleRefresh("save"),
+              onClick: () => void handleSave(),
             },
           ]}
           secondaryActions={[
@@ -1362,6 +1414,8 @@ function WalletUploadField({
             size="md"
             variant="secondary"
             className="w-full shrink-0 sm:w-auto"
+            // 失敗の通知の取り直しは「再試行」（buttons.md §7）。見出しの「OCI から Wallet を再取得」と
+            // 同じ名前にしない（#1868・#6257）。
             aria-label={t("settings.database.wallet.autoDownload.retryAria")}
             onClick={onRetryDownload}
             icon={CloudDownload}

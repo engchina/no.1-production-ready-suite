@@ -106,7 +106,13 @@ export interface DatabaseSettingsApi {
     payload: DatabaseSettingsUpdate,
   ) => Promise<DatabaseSettingsData>;
   uploadDatabaseWallet: (file: File) => Promise<DatabaseSettingsData>;
-  downloadDatabaseWallet: () => Promise<DatabaseWalletDownloadData>;
+  /**
+   * OCI から Wallet を取得してサーバーへ設置する。既定では使える Wallet があれば取得しない。
+   * `force` は取り直して置き換える（「OCI から Wallet を再取得」。#6257）。
+   */
+  downloadDatabaseWallet: (options?: {
+    force?: boolean;
+  }) => Promise<DatabaseWalletDownloadData>;
   /** 保存済み DB パスワードの表示（backend で有効な製品だけ渡す）。 */
   revealDatabasePassword?: () => Promise<DatabasePasswordRevealData>;
   testDatabaseSettings: (
