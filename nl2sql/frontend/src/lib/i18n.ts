@@ -1795,7 +1795,7 @@ const nl2sqlJa = {
   "ontologyPlayground.stage.aggregate": "集計質問の一致",
   "ontologyPlayground.stage.noMatch": "一致なし",
   "ontologyPlayground.serverSearch.run": "サーバ検索(埋め込み)",
-  "ontologyPlayground.serverSearch.hint": "「接地を確認」は名前・エイリアスだけで照合し、こちらは SQL 生成と同じ埋め込み検索で照合します。",
+  "ontologyPlayground.serverSearch.hint": "「接地を確認」は名前・エイリアスで照合し、こちらは SQL 生成と同じ検索（語彙・埋め込み・推論の展開）で照合します。",
   "ontologyPlayground.serverSearch.progress": "埋め込みでオントロジーを検索しています",
   "ontologyPlayground.serverSearch.title": "サーバ検索結果(SQL 生成と同じ経路)",
   "ontologyPlayground.serverSearch.error": "サーバ検索に失敗しました。時間をおいて再試行してください。",
