@@ -228,7 +228,6 @@ describe("AppShell のナビのドロワー（md 未満、#367）", () => {
     expect(document.activeElement).toBe(link);
     // ナビの項目が減る（権限の読み直しなど）。画面（path）は変わらないので、ドロワーは開いたまま。
     render(<Shell navSections={[{ ...sections[0], items: [sections[0].items[0]] }]} />);
-    // 項目の削除の通知（MutationObserver）の次のタスクで、フォーカスを確かめて戻す。
     // 戻すのは削除の通知（MutationObserver）・focusout の次のタスク。固定の時間を待つと、負荷のある CI で
     // 間に合わずに落ちる（#6259）。戻るまで待つ（上限付き）。
     expect(drawer().querySelector('a[href="/settings"]')).toBeNull();
