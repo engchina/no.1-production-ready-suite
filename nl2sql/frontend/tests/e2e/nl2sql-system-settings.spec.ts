@@ -3302,6 +3302,12 @@ test("レビュー補完: OCI config 反映・namespace 取得・保存の actio
     saved = route.request().postDataJSON();
     await fulfillJson(route, uploadStorageFixture(saved ?? {}));
   });
+  // 保存済みのネームスペースを空にし、取得した値を変更として保存する（変更が無いと保存は押せない。#6313）。
+  await page.route("**/api/settings/upload-storage", (route) =>
+    route.request().method() === "GET"
+      ? fulfillJson(route, uploadStorageFixture({ object_storage_namespace: "" }))
+      : route.fallback()
+  );
   await page.goto("/settings/oci");
   await page.locator("#oci-user-ocid").fill("ocid1.user.oc1..draft");
   await page.getByRole("button", { name: /config から反映/ }).click();

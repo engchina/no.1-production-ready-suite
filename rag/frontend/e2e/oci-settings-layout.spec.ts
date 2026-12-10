@@ -673,7 +673,8 @@ for (const viewport of [
     });
     const save = page.getByRole("button", { name: /Object Storage: 保存/ });
     await expect(save).toBeInViewport();
-    const box = (await save.boundingBox())!;
+    // 未保存の案内（#6313）は保存と同じ操作の行に入るので、行の下端で測る。
+    const box = (await save.locator("xpath=ancestor::*[@role='group'][1]").boundingBox())!;
     expect(viewport.height - (box.y + box.height) - (await pageEndToastReserve(save))).toBeLessThan(120);
 
     // 通知にポインタを乗せて止めたまま（一時停止は維持）、覆われていない保存ボタンを押せる。
