@@ -36,6 +36,37 @@ export interface TimingEnvelope {
   stage_timings: StageTiming[];
 }
 
+/** 表・ビュー・列に付いた Oracle の annotation（#6355）。 */
+export interface SchemaAnnotation {
+  name: string;
+  value: string;
+}
+
+export type ColumnSamplingStatus =
+  | "sampled"
+  | "pii"
+  | "excluded"
+  | "unsampled_type"
+  | "empty"
+  | "failed"
+  | "not_profiled";
+
+export type ColumnSamplingOverride = "include" | "exclude";
+
+/** 列の値の採取の結果（#6355）。`sampled` の列だけ値の例を持つ。 */
+export interface SchemaColumnProfile {
+  sampling: ColumnSamplingStatus;
+  pii_category?: string;
+  pii_source?: "" | "rules" | "llm";
+  sampling_override?: ColumnSamplingOverride | null;
+  distinct_ratio?: number | null;
+  is_unique?: boolean | null;
+  /** 値の例が、この列の全部の異なる値か。 */
+  complete_values?: boolean;
+  value_format?: string;
+  mixed_date_formats?: string[];
+}
+
 export interface SchemaColumn {
   column_name: string;
   logical_name: string;
@@ -45,6 +76,8 @@ export interface SchemaColumn {
   sample_values: string[];
   /** 列に関連付いた SQL ドメイン(OWNER.NAME)。SQL ドメインに対応したバージョンの dictionary から取得。無ければ空。 */
   domain_name?: string;
+  annotations?: SchemaAnnotation[];
+  profile?: SchemaColumnProfile | null;
 }
 
 export interface SchemaTable {
@@ -1582,22 +1615,6 @@ export interface MetadataSqlTarget {
   object_type: "table" | "view" | "materialized_view";
 }
 
-export interface MetadataSqlSampleTarget extends MetadataSqlTarget {
-  columns: string[];
-}
-
-export interface MetadataSqlSamplePayload {
-  targets: MetadataSqlSampleTarget[];
-  sample_limit: number;
-}
-
-export interface MetadataSqlSampleData {
-  sample_text: string;
-  sample_count: number;
-  runtime: string;
-  warnings: string[];
-}
-
 export type DomainOperation = "create" | "update" | "rebuild" | "delete";
 
 export interface DomainAnnotation {
@@ -1637,17 +1654,60 @@ export interface DomainInventoryData {
   warnings: string[];
 }
 
+/** データ準備の「情報を取得」（#6355）。選んだ表だけを共通の取得で取り直して保存する。 */
+export interface MetadataInputsPayload {
+  targets: MetadataSqlTarget[];
+  /** ドメイン管理だけ: 既存ドメインの定義も返す。 */
+  include_domains?: boolean;
+}
+
+export interface MetadataInputObject {
+  owner: string;
+  name: string;
+  qualified_name: string;
+  object_type: string;
+  comment: string;
+  row_count?: number | null;
+  columns: SchemaColumn[];
+  constraints: string[];
+  constraint_details?: SchemaTable["constraint_details"];
+  annotations: SchemaAnnotation[];
+  view_definition?: string;
+  profiled_at?: string;
+}
+
+export interface MetadataInputsData {
+  objects: MetadataInputObject[];
+  domains: DomainDefinition[];
+  domain_text: string;
+  runtime: string;
+  warnings: string[];
+}
+
+export interface SchemaSamplingRulePayload {
+  owner: string;
+  object_name: string;
+  column_name: string;
+  /** null は上書きを消して既定に戻す。 */
+  sampling: ColumnSamplingOverride | null;
+}
+
+/** 生成の材料は backend が保存したカタログから読む（#6355）。画面は対象と追加の指示だけを送る。 */
 export interface MetadataSqlGeneratePayload {
   targets: MetadataSqlTarget[];
-  structure_text: string;
-  primary_key_text: string;
-  foreign_key_text: string;
-  sample_text: string;
   extra_text: string;
   /** ドメイン管理だけが送る。 */
   operation?: DomainOperation;
-  domain_text?: string;
   domains?: DomainDefinition[];
+}
+
+/** 生成した annotation が、既に付いている値を上書きする所。 */
+export interface AnnotationOverwrite {
+  object_name: string;
+  column_name: string;
+  annotation_name: string;
+  current_value: string;
+  proposed_value: string;
 }
 
 export interface MetadataSqlGenerateData {
@@ -1662,6 +1722,8 @@ export interface MetadataSqlGenerateData {
   fallback_reason?: string;
   /** 「詳細」に出す失敗の元の文（理由・出力の上限・使った token）。 */
   fallback_detail?: string;
+  /** アノテーション管理だけ: 既存の annotation を別の値で上書きする所。 */
+  annotation_overwrites?: AnnotationOverwrite[];
   timing: TimingEnvelope;
 }
 

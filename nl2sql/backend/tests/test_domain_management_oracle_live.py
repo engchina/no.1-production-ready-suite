@@ -58,25 +58,12 @@ class _LiveService(Nl2SqlService):
         return SchemaRefreshMutationSync()
 
 
-def _structure_text(details: Sequence[DbAdminObjectDetail]) -> str:
-    """frontend の buildMetadataInputTexts と同じ構造テキスト(DOMAIN= は COMMENT= の前)。"""
-    blocks: list[str] = []
-    for detail in details:
-        lines = [
-            f"OBJECT: {detail.qualified_name}",
-            f"TYPE: {detail.object_type}",
-            f"COMMENT: {detail.comment or '-'}",
-            "COLUMNS:",
-        ]
-        for column in detail.columns:
-            domain = f"DOMAIN={column.domain_name} " if column.domain_name else ""
-            lines.append(
-                f"- {column.column_name}: {column.data_type} "
-                f"NULLABLE={'Y' if column.nullable else 'N'} "
-                f"{domain}COMMENT={column.comment or column.logical_name or '-'}"
-            )
-        blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
+def _use_catalog(
+    service: Nl2SqlService, adapter: OracleNl2SqlAdapter, owner: str, names: Sequence[str]
+) -> None:
+    """生成の材料は共通の取得（fetch_catalog）で読んだカタログ（#6355）。"""
+    catalog = adapter.fetch_catalog(object_keys={(owner, name) for name in names})
+    service._catalog = catalog.model_copy(update={"current_owner": owner})  # noqa: SLF001
 
 
 def _details(
@@ -212,10 +199,9 @@ def test_domain_management_lifecycle_on_oracle(live_settings: Any) -> None:
         assert empty.warnings == []
 
         # 1) 作成: 2 表で共通する CUST_ID(NUMBER(10)) と STAT_CD(CHAR(1)) がドメイン候補になる
+        _use_catalog(service, adapter, owner, [cust, orders])
         create = service.generate_domain_sql(
-            MetadataSqlGenerateRequest(
-                targets=targets, structure_text=_structure_text(details), operation="create"
-            )
+            MetadataSqlGenerateRequest(targets=targets, operation="create")
         )
         print("\n[create]\n" + create.sql)
         assert create.source == "deterministic"
@@ -257,13 +243,12 @@ def test_domain_management_lifecycle_on_oracle(live_settings: Any) -> None:
         assert ("DESCRIPTION", "顧客ID", "CUST_ID_D") in inherited
 
         # 3) 更新: ALTER DOMAIN のオブジェクトレベル ANNOTATIONS だけを生成し、実行できる
+        _use_catalog(service, adapter, owner, [cust, orders])
         update = service.generate_domain_sql(
             MetadataSqlGenerateRequest(
                 targets=targets,
-                structure_text=_structure_text(details),
                 operation="update",
                 domains=inventory.domains,
-                domain_text=inventory.domain_text,
             )
         )
         print("\n[update]\n" + update.sql)
@@ -276,13 +261,12 @@ def test_domain_management_lifecycle_on_oracle(live_settings: Any) -> None:
 
         # 4) 再作成: DROP FORCE → CREATE(定義引き継ぎ)→ 全関連付け列へ ADD DOMAIN が実行でき、
         #    関連付けと継承 annotation が戻る
+        _use_catalog(service, adapter, owner, [cust, orders])
         rebuild = service.generate_domain_sql(
             MetadataSqlGenerateRequest(
                 targets=[targets[0]],
-                structure_text=_structure_text(details[:1]),
                 operation="rebuild",
                 domains=inventory.domains,
-                domain_text=inventory.domain_text,
             )
         )
         print("\n[rebuild]\n" + rebuild.sql)
@@ -334,13 +318,12 @@ def test_domain_management_lifecycle_on_oracle(live_settings: Any) -> None:
         # 6) 削除: 片方の表だけ選ぶと解除を生成し、他表で使用中のドメイン(CUST_ID_D)は DROP しない。
         #    STAT_CD_D は 5) で cust 側を付け替えており、orders の解除だけで DROP される
         details = _details(adapter, owner, [cust, orders])
+        _use_catalog(service, adapter, owner, [cust, orders])
         partial = service.generate_domain_sql(
             MetadataSqlGenerateRequest(
                 targets=[targets[1]],
-                structure_text=_structure_text(details[1:]),
                 operation="delete",
                 domains=swapped.domains,
-                domain_text=swapped.domain_text,
             )
         )
         print("\n[delete: orders only]\n" + partial.sql)
@@ -361,13 +344,12 @@ def test_domain_management_lifecycle_on_oracle(live_settings: Any) -> None:
 
         # 7) 削除: 全ての関連付け先を選ぶと DROP DOMAIN まで生成し、dictionary から消える
         details = _details(adapter, owner, [cust, orders])
+        _use_catalog(service, adapter, owner, [cust, orders])
         full = service.generate_domain_sql(
             MetadataSqlGenerateRequest(
                 targets=targets,
-                structure_text=_structure_text(details),
                 operation="delete",
                 domains=remaining.domains,
-                domain_text=remaining.domain_text,
             )
         )
         print("\n[delete: all]\n" + full.sql)

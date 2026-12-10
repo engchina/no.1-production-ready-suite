@@ -156,10 +156,10 @@ from .models import (
     JobCreateRequest,
     JobData,
     LegacyLearningMaterialData,
+    MetadataInputsData,
+    MetadataInputsRequest,
     MetadataSqlGenerateData,
     MetadataSqlGenerateRequest,
-    MetadataSqlSampleData,
-    MetadataSqlSampleRequest,
     Nl2SqlEngine,
     Nl2SqlEnginesData,
     Nl2SqlProfile,
@@ -188,6 +188,8 @@ from .models import (
     SampleDataMutationData,
     SampleDataMutationRequest,
     SampleDataset,
+    SchemaSamplingRuleData,
+    SchemaSamplingRuleRequest,
     SelectAiAgentAssetsData,
     SelectAiCredentialReadinessData,
     SelectAiDbProfileDetailData,
@@ -3044,13 +3046,20 @@ def generate_comment_sql(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/metadata-samples", response_model=ApiResponse[MetadataSqlSampleData])
-def metadata_samples(
-    req: MetadataSqlSampleRequest,
-) -> ApiResponse[MetadataSqlSampleData]:
-    """コメント/アノテーション SQL 生成向けの列代表値を再取得する。"""
+@router.post("/metadata-inputs", response_model=ApiResponse[MetadataInputsData])
+def metadata_inputs(req: MetadataInputsRequest) -> ApiResponse[MetadataInputsData]:
+    """データ準備の「情報を取得」。選んだ表だけを共通の取得で取り直して保存し、返す（#6355）。"""
     try:
-        return ApiResponse(data=nl2sql_service.get_metadata_samples(req))
+        return ApiResponse(data=nl2sql_service.load_metadata_inputs(req))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/metadata-inputs/sampling-rules", response_model=ApiResponse[SchemaSamplingRuleData])
+def save_sampling_rule(req: SchemaSamplingRuleRequest) -> ApiResponse[SchemaSamplingRuleData]:
+    """列ごとの値の採取の上書き（採る / 採らない / 既定に戻す）を保存する（#6355）。"""
+    try:
+        return ApiResponse(data=nl2sql_service.save_schema_sampling_rule(req))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

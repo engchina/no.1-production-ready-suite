@@ -100,6 +100,7 @@ from app.security.request_actor import (
 )
 from app.settings import connection_label, enterprise_ai_connection_for_model, get_settings
 
+from . import metadata_statements
 from .admin_audit_store import AdminAuditRecord, AdminAuditStore
 from .ai_calls import BoundedEnterpriseAiClient, stage_concurrency, sync_ai_caller
 from .answer_notice import current_answer_notice
@@ -151,6 +152,14 @@ from .db_admin_chat_columns import (
     unknown_column_reason,
 )
 from .db_admin_chat_store import DbAdminChatStore
+from .db_profiling.catalog_profiling import profile_catalog_tables
+from .db_profiling.column_descriptions import (
+    DESCRIPTION_BATCH_SIZE,
+    ColumnDescriptionResult,
+    TableDescriptions,
+    describe_table_columns,
+)
+from .db_profiling.pii_detector import LlmPiiClassifier, PiiDetector, PiiResponse
 from .embedding_client import (
     EmbeddingClientError,
     FeedbackEmbeddingClient,
@@ -210,11 +219,9 @@ from .logical_steps import (
     build_logical_structure_items,
 )
 from .metadata_sql_batches import (
-    filter_object_blocks,
     metadata_fallback_detail,
     metadata_fallback_reason,
     metadata_sql_output_tokens,
-    plan_metadata_sql_batches,
 )
 from .models import (
     DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD,
@@ -236,6 +243,7 @@ from .models import (
     AnnotationApplyItem,
     AnnotationApplyRequest,
     AnnotationApplyStatement,
+    AnnotationOverwrite,
     AnnotationSuggestion,
     AnnotationSuggestionData,
     AssetCleanupData,
@@ -342,10 +350,11 @@ from .models import (
     JobStepData,
     JobStepStatus,
     LegacyLearningMaterialData,
+    MetadataInputObject,
+    MetadataInputsData,
+    MetadataInputsRequest,
     MetadataSqlGenerateData,
     MetadataSqlGenerateRequest,
-    MetadataSqlSampleData,
-    MetadataSqlSampleRequest,
     MetadataSqlTarget,
     Nl2SqlEngine,
     Nl2SqlEngineAvailability,
@@ -398,6 +407,9 @@ from .models import (
     SchemaRefreshMode,
     SchemaRefreshPhase,
     SchemaRefreshTargetObject,
+    SchemaSamplingRule,
+    SchemaSamplingRuleData,
+    SchemaSamplingRuleRequest,
     SchemaTable,
     SchemaViewDependency,
     SelectAiAgentAsset,
@@ -451,7 +463,6 @@ from .object_identity import (
     normalize_object_part,
     object_match_key,
     object_name_tokens,
-    object_part_name,
     parse_object_identity,
     qualified_object_name,
     split_match_key,
@@ -463,6 +474,7 @@ from .object_visibility import (
     filter_user_visible_object_page,
     is_user_visible_object_name,
     is_user_visible_schema_object,
+    shared_catalog_table,
 )
 from .ontology_models import SqlSemanticGraph, SqlTableReference
 from .ontology_service import BUSINESS_SCOPE_CHANGED_CODE, OntologyGateBlockedError
@@ -529,6 +541,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _SELECT_AI_DB_PROFILE_COLLECTION = "select_ai_db_profiles"
+# 列ごとの値の採取の上書き（#6355）。カタログの再取得で消えないよう、状態の文書に置く。
+_SCHEMA_SAMPLING_RULE_COLLECTION = "schema_sampling_rules"
 _SELECT_AI_DB_PROFILE_REFRESH_JOB_COLLECTION = "select_ai_db_profile_refresh_jobs"
 _SELECT_AI_DB_PROFILE_REFRESH_META_COLLECTION = "select_ai_db_profile_refresh_meta"
 _CLASSIFIER_MODEL_FORMAT = "logistic_regression_coefficients_v1"
@@ -3152,22 +3166,6 @@ def _annotation_clause_error(statement: str) -> str:
     return ""
 
 
-def _without_sample_annotations(statement: str) -> str:
-    """サンプル未取得時に sample_header / sample_data だけを安全に除外する。"""
-    filtered = statement
-    clauses = _annotation_clause_contents(statement)
-    for start, end, content in reversed(clauses):
-        kept = []
-        for item in _split_annotation_items(content):
-            name, _quoted = _annotation_item_name(item)
-            if name.lower() not in {"sample_header", "sample_data"}:
-                kept.append(item)
-        if not kept:
-            return ""
-        filtered = filtered[:start] + ", ".join(kept) + filtered[end:]
-    return filtered
-
-
 _ANNOTATION_ANY_OPERATION_RE = re.compile(
     r"^\s*(?:add(?:\s+(?:if\s+not\s+exists|or\s+replace))?|drop(?:\s+if\s+exists)?|replace)\s+",
     flags=re.IGNORECASE,
@@ -4959,6 +4957,7 @@ class Nl2SqlService:
         self._job_dispatch_lock = threading.Lock()
         self._job_active_worker_count = 0
         self._job_worker_id = f"api:{uuid.uuid4()}"
+        self._snapshot_sampling_rules: dict[str, dict[str, Any]] = {}
         self._refresh_job_repository: IncrementalNl2SqlRepository = (
             self._incremental_repository
             if self._incremental_repository is not None
@@ -5195,6 +5194,7 @@ class Nl2SqlService:
         )
         with self._lock:
             self._catalog = catalog
+            self._snapshot_sampling_rules = copy.deepcopy(snapshot.get("schema_sampling_rules", {}))
             self._profiles = {profile.id: profile for profile in profiles}
             self._jobs = jobs
             if recover_interrupted_jobs:
@@ -6043,6 +6043,7 @@ class Nl2SqlService:
         return {
             "schema_version": 1,
             "catalog": self._catalog.model_dump(mode="json"),
+            "schema_sampling_rules": copy.deepcopy(self._snapshot_sampling_rules),
             "profiles": [profile.model_dump(mode="json") for profile in self._profiles.values()],
             "jobs": [self._job_to_snapshot(job) for job in self._jobs.values()],
             "history": [item.model_dump(mode="json") for item in self._history],
@@ -6509,7 +6510,7 @@ class Nl2SqlService:
             )
             cached = self._schema_cache.get(cache_key)
         if isinstance(cached, SchemaObjectDetail):
-            return cached
+            return cached.model_copy(update={"table": shared_catalog_table(cached.table)})
         detail: SchemaObjectDetail | None
         repository = self._incremental_repository
         if repository is None:
@@ -6543,49 +6544,132 @@ class Nl2SqlService:
                     exc=exc,
                     operation_error_code="schema_object_detail_failed",
                 )
-        if detail is not None and self._use_oracle_runtime():
-            sample_limit = max(get_settings().nl2sql_schema_sample_rows, 0)
-            if sample_limit:
-                try:
-                    # adapter は Oracle の引用規則で解釈するため、カタログ上の名前を token で渡す。
-                    samples, _warnings = self._oracle_adapter.fetch_metadata_sample_values(
-                        [
-                            {
-                                "owner": format_object_part(detail.table.owner),
-                                "object_name": format_object_part(detail.table.table_name),
-                                "columns": [
-                                    format_object_part(column.column_name)
-                                    for column in detail.table.columns
-                                ],
-                            }
-                        ],
-                        sample_limit,
-                    )
-                    object_samples = samples.get(self._catalog_qualified_name(detail.table), {})
-                    detail = detail.model_copy(
-                        update={
-                            "table": detail.table.model_copy(
-                                update={
-                                    "columns": [
-                                        column.model_copy(
-                                            update={
-                                                "sample_values": object_samples.get(
-                                                    column.column_name, []
-                                                )
-                                            }
-                                        )
-                                        for column in detail.table.columns
-                                    ]
-                                }
-                            )
-                        }
-                    )
-                except OracleAdapterError:
-                    # 詳細 metadata は返し、サンプル取得失敗で object detail 全体を落とさない。
-                    pass
+        # 値の例は、DB 構造の再取得・データ準備の「情報を取得」で採って保存したもの（#6355）。
+        # 詳細を開くたびに Oracle から採り直さない。
         if detail is not None:
+            detail = detail.model_copy(update={"table": shared_catalog_table(detail.table)})
             self._schema_cache.put(cache_key, detail)
         return detail
+
+    def _profile_schema_catalog(
+        self, catalog: SchemaCatalog, *, on_table: Callable[[], None] | None = None
+    ) -> SchemaCatalog:
+        """取得した表に値の採取の結果を載せる（auto-ontology の取り方。#6355・D-6347）。"""
+        settings = get_settings()
+        if settings.oracle_deepsec_enabled:
+            return filter_user_visible_catalog(catalog)
+        tables, _ = self._profile_tables(catalog.tables, on_table=on_table)
+        return catalog.model_copy(update={"tables": tables})
+
+    def _profile_tables(
+        self, tables: list[SchemaTable], *, on_table: Callable[[], None] | None = None
+    ) -> tuple[list[SchemaTable], list[str]]:
+        settings = get_settings()
+        if not settings.nl2sql_schema_profiling_enabled or not tables:
+            return tables, []
+        backend = None
+        if (
+            settings.nl2sql_schema_profiling_pii_llm_enabled
+            and self._enterprise_ai_client.is_configured()
+        ):
+            client = self._enterprise_ai_client
+            backend = LlmPiiClassifier(
+                lambda system_prompt, prompt: call_with_model_purpose(
+                    "schema.comments",
+                    client.generate,
+                    response_format=response_format(PiiResponse),
+                    prompt=prompt,
+                    context="",
+                    system_prompt=system_prompt,
+                )
+            )
+        tables, warnings = profile_catalog_tables(
+            tables,
+            query_context=self._oracle_adapter.profiling_query,
+            rules=self._schema_sampling_rules(),
+            detector=PiiDetector(backend),
+            on_table=on_table,
+        )
+        if warnings:
+            logger.warning(
+                "schema_profiling_warnings",
+                extra={"warning_count": len(warnings), "table_count": len(tables)},
+            )
+        return tables, warnings
+
+    def _schema_sampling_rules(self) -> dict[tuple[str, str, str], str]:
+        """列ごとの値の採取の上書き（`include` / `exclude`）。"""
+        if self._incremental_repository is None:
+            with self._lock:
+                return {
+                    (item["owner"], item["object_name"], item["column_name"]): item["sampling"]
+                    for item in self._snapshot_sampling_rules.values()
+                }
+        rules: dict[tuple[str, str, str], str] = {}
+        cursor = None
+        while True:
+            documents, cursor, _ = self._refresh_job_repository.list_documents_page(
+                _SCHEMA_SAMPLING_RULE_COLLECTION, cursor=cursor, limit=500
+            )
+            for item in documents:
+                rules[(item["owner"], item["object_name"], item["column_name"])] = item["sampling"]
+            if cursor is None:
+                return rules
+
+    def save_schema_sampling_rule(
+        self, request: SchemaSamplingRuleRequest
+    ) -> SchemaSamplingRuleData:
+        """列ごとの値の採取の上書きを保存する（`sampling` が None なら消して既定に戻す）。
+
+        次の「情報を取得」・DB 構造の再取得から使う。
+        """
+        identity = self._db_admin_object_identity(request.object_name, request.owner)
+        table = self._metadata_catalog_table(identity)
+        if table is None or request.column_name not in {
+            column.column_name for column in table.columns
+        }:
+            raise ValueError(f"{identity.qualified_name} に列 {request.column_name} がありません。")
+        entity_id = json.dumps(
+            [identity.owner, identity.object_name, request.column_name], ensure_ascii=False
+        )
+        # 旧形式で保存できた短いキーはそのまま使う。長い識別子だけ固定長にする。
+        if len(entity_id.encode("utf-8")) > 128:
+            entity_id = _sha256_text(entity_id)
+        rule = None
+        payload = None
+        if request.sampling is not None:
+            rule = SchemaSamplingRule(
+                owner=identity.owner,
+                object_name=identity.object_name,
+                column_name=request.column_name,
+                sampling=request.sampling,
+                updated_at=_utc_now(),
+            )
+            payload = {
+                **rule.model_dump(mode="json"),
+                "updated_by": current_actor_context().user_uuid,
+            }
+        with self._lock:
+            self._refresh_job_repository.update_sampling_rule(
+                entity_id, identity.owner, identity.object_name, request.column_name, payload
+            )
+            self._schema_cache.clear()
+            if self._incremental_repository is None:
+                if payload is None:
+                    self._snapshot_sampling_rules.pop(entity_id, None)
+                else:
+                    self._snapshot_sampling_rules[entity_id] = payload
+                for current_table in self._catalog.tables:
+                    if (current_table.owner, current_table.table_name) == (
+                        identity.owner,
+                        identity.object_name,
+                    ):
+                        for column in current_table.columns:
+                            if column.column_name == request.column_name:
+                                column.sample_values = []
+                                column.profile = None
+                self._persist_state()
+        return SchemaSamplingRuleData(rule=rule)
 
     def start_schema_refresh_job(
         self,
@@ -6795,6 +6879,7 @@ class Nl2SqlService:
             job = repository.save_refresh_job(
                 job.model_copy(update={"phase": SchemaRefreshPhase.SCANNING}), expected_owner=job
             )
+            initial_version = repository.get_catalog_head().catalog_version
             stored_manifest = repository.schema_manifest()
             target_keys = self._schema_refresh_target_keys(job)
             expected_state_by_key = self._schema_refresh_expected_state_by_key(job)
@@ -6889,6 +6974,18 @@ class Nl2SqlService:
                 current_catalog = repository.load_catalog()
                 if self._use_oracle_runtime():
                     changed_catalog = self._oracle_adapter.fetch_catalog_objects(changed_keys)
+                    # 変わった表だけ値を採り直す（共通の取得。#6355）。採取の間も lease を延ばす。
+                    heartbeat_job = [job]
+
+                    def heartbeat() -> None:
+                        heartbeat_job[0] = self._heartbeat_schema_refresh_job(
+                            repository, heartbeat_job[0]
+                        )
+
+                    changed_catalog = self._profile_schema_catalog(
+                        changed_catalog, on_table=heartbeat
+                    )
+                    job = heartbeat_job[0]
                 else:
                     changed_catalog = self._build_default_catalog()
                 if job.mode == SchemaRefreshMode.TARGETED:
@@ -6965,6 +7062,7 @@ class Nl2SqlService:
                     changed_keys=changed_keys,
                     deleted_keys=deleted_keys,
                     execution=job,
+                    expected_version=initial_version,
                 )
                 SCHEMA_REFRESH_PHASE_SECONDS.labels(phase="persisting").observe(
                     time.monotonic() - phase_started
@@ -6972,7 +7070,7 @@ class Nl2SqlService:
                 self._schema_cache.clear()
                 if self._incremental_repository is None:
                     with self._lock:
-                        self._catalog = merged
+                        self._catalog = repository.load_catalog()
             repository.save_refresh_job(
                 job.model_copy(
                     update={
@@ -7519,10 +7617,7 @@ class Nl2SqlService:
         object_keys = {
             (current_owner, name) for name in (*definition.objects, *definition.legacy_names)
         }
-        catalog = self._oracle_adapter.fetch_catalog(
-            include_samples=False,
-            object_keys=object_keys,
-        )
+        catalog = self._oracle_adapter.fetch_catalog(object_keys=object_keys)
         return self._sample_object_state_from_catalog(
             catalog,
             dataset=dataset,
@@ -15119,306 +15214,619 @@ class Nl2SqlService:
                 )
         return AnnotationSuggestionData(suggestions=suggestions)
 
-    def generate_comment_sql(
-        self,
-        request: MetadataSqlGenerateRequest,
-    ) -> MetadataSqlGenerateData:
-        """SQL Assist コメント管理の SQL 生成を OCI Enterprise AI へ再マップする。"""
-        started = time.monotonic()
-        created_at = _utc_now()
-        deterministic_sql = self._deterministic_comment_sql(request)
-        deterministic = MetadataSqlGenerateData(
-            sql=deterministic_sql,
-            source="deterministic",
-            warnings=[] if deterministic_sql else ["COMMENT 対象がありません。"],
-            timing=self._timing(created_at, started, "comment_sql_generate"),
-        )
-        if not self._enterprise_ai_client.is_configured():
-            return deterministic.model_copy(
-                update={
-                    "warnings": deterministic.warnings
-                    + ["OCI Enterprise AI が未設定のため deterministic SQL を使用しました。"]
-                }
-            )
+    def load_metadata_inputs(self, request: MetadataInputsRequest) -> MetadataInputsData:
+        """データ準備の「情報を取得」（#6355）。選んだ表だけを共通の取得で取り直して保存する。
 
-        def call_llm(
-            batch: MetadataSqlGenerateRequest, previous_sql: str, client: EnterpriseAiDirectClient
-        ) -> str:
-            del previous_sql
-            return call_with_model_purpose(
-                "sql.generate",
-                client.generate,
-                response_format=response_format(SqlOutput),
-                max_output_tokens=self._metadata_sql_output_tokens(batch),
-                prompt=(
-                    "## Step 1: 対象の表と列からコメントを作る\n"
-                    "以下の情報に基づき、Oracle COMMENT ON 文のみを生成してください。"
-                    "説明文、前置き、markdown code fence は出力しないでください。\n\n"
-                    "\n\n## Step 2: コメントの根拠を確認する\n"
-                    "コメントの書き方(Select AI が業務用語を正しく SQL に変換できるようにする"
-                    "):\n"
-                    "- 表: 1 行が何を表すか"
-                    "(例: 'Customer master. One row represents one customer.')\n"
-                    "- 列: 業務上の意味に加え、コード値の意味"
-                    "(例: 'A means active and I means inactive.')、金額・数量の単位"
-                    "(例: 'in Japanese yen')、外部キー情報から分かる結合先"
-                    "(例: 'Join with ORD_TXN.CUST_ID.')を含める\n"
-                    "- コード値の意味はコメント・サンプル・追加入力に根拠がある場合だけ書き、"
-                    "推測しない\n"
-                    "- 利用者が質問で使う日本語の業務名(同義語)も併記する"
-                ),
-                context=self._metadata_generation_context(batch),
-                system_prompt=(
-                    "## Step 1: 指定された対象にコメントを付ける\n"
-                    "あなたはOracleデータベース専門家です。純粋なCOMMENT ON "
-                    "TABLE/COLUMN/MATERIALIZED VIEW ステートメントのみを出力してください。"
-                    "通常ビューへのコメントは COMMENT ON TABLE を使用してください。"
-                    "対象は必ず OWNER.OBJECT の owner 修飾を保持してください。"
-                    "\n\n## Step 2: 順序と長さを確認する\n"
-                    "表・ビューはA-Z順、列は定義順、各説明文は200字以内です。"
-                ),
-            )
-
-        def finish(raw: str, batch: MetadataSqlGenerateRequest) -> str:
-            sql = self._clean_generated_metadata_sql(
-                SqlOutput.model_validate_json(raw).sql, "comment_sql"
-            )
-            if not self._metadata_sql_preserves_targets(sql, batch):
-                raise ValueError("生成 SQL が owner 修飾を保持しませんでした。")
-            return sql
-
-        return self._generate_metadata_sql_with_ai(
-            request,
-            deterministic=deterministic,
-            stage="comment_sql_generate",
-            created_at=created_at,
-            started=started,
-            call_llm=call_llm,
-            finish=finish,
-            deterministic_for=self._deterministic_comment_sql,
-            sequential=False,
-            success_warnings=[],
-        )
-
-    def get_metadata_samples(self, request: MetadataSqlSampleRequest) -> MetadataSqlSampleData:
-        """コメント/アノテーション SQL 生成に使う列代表値を取得する。"""
-        # システム・共通基盤・他製品の表は、Oracle に問い合わせる前に拒否する（#943）。
+        DB 構造の再取得と同じ仕組み（対象の表だけの再取得の job。値の採取を含む）を、この要求の
+        中で実行してから、保存したカタログを返す。別の再取得が実行中なら、保存済みの情報を返す。
+        """
         self._require_visible_metadata_targets(request.targets)
-        if request.sample_limit == 0:
-            runtime = "oracle" if self._use_oracle_runtime() else "deterministic"
-            return MetadataSqlSampleData(runtime=runtime)
-
-        warnings: list[str] = []
-        samples: dict[str, dict[str, list[str]]]
         runtime = "oracle" if self._use_oracle_runtime() else "deterministic"
-        if self._use_oracle_runtime():
-            try:
-                samples, adapter_warnings = self._oracle_adapter.fetch_metadata_sample_values(
-                    [target.model_dump() for target in request.targets], request.sample_limit
+        warnings: list[str] = []
+        targets = [
+            SchemaRefreshTargetObject(
+                owner=identity.owner,
+                object_name=identity.object_name,
+                object_type=_metadata_object_kind(target.object_type),
+                expected_state="present",
+            )
+            for target in request.targets
+            for identity in [self._db_admin_object_identity(target.object_name, target.owner)]
+        ]
+        if targets and self._use_oracle_runtime():
+            warnings.extend(self._refresh_metadata_targets(targets))
+        tables: list[SchemaTable] = []
+        kinds = []
+        for target in request.targets:
+            identity = self._db_admin_object_identity(target.object_name, target.owner)
+            table = self._metadata_catalog_table(identity)
+            if table is None:
+                warnings.append(
+                    f"{identity.qualified_name}: カタログにありません。"
+                    "「DB 構造を再取得」を実行してから、もう一度取得してください。"
                 )
-                warnings.extend(adapter_warnings)
-            except OracleAdapterError as exc:
-                warnings.append(f"Oracle のサンプル再取得に失敗したため既存値を使用しました: {exc}")
-                samples = self._metadata_samples_from_catalog(request)
-        else:
-            warnings.append("deterministic runtime のため既存のサンプル値を使用しました。")
-            samples = self._metadata_samples_from_catalog(request)
-
-        sample_text, sample_count = self._format_metadata_samples(request, samples)
-        return MetadataSqlSampleData(
-            sample_text=sample_text,
-            sample_count=sample_count,
+                continue
+            tables.append(table)
+            kinds.append(
+                (identity.qualified_name, _catalog_metadata_object_kind(table, target.object_type))
+            )
+        if (
+            runtime == "oracle"
+            and get_settings().oracle_deepsec_enabled
+            and current_actor_context().user_uuid
+        ):
+            # ログイン中の利用者の接続で採り、この応答だけに載せる（D-904）。
+            tables, sampling_warnings = self._profile_tables(tables)
+            warnings.extend(sampling_warnings)
+        objects = [
+            MetadataInputObject(
+                owner=table.owner,
+                name=table.table_name,
+                qualified_name=qualified_name,
+                object_type=kind,
+                comment=metadata_statements.table_comment(table),
+                row_count=table.row_count,
+                columns=table.columns,
+                constraints=table.constraints,
+                constraint_details=table.constraint_details,
+                annotations=table.annotations,
+                view_definition=table.view_definition,
+                profiled_at=table.profiled_at,
+            )
+            for table, (qualified_name, kind) in zip(tables, kinds, strict=True)
+        ]
+        domains: list[DomainDefinition] = []
+        domain_text = ""
+        if request.include_domains:
+            inventory = self.get_domain_inventory(DomainInventoryRequest(targets=request.targets))
+            domains = inventory.domains
+            domain_text = inventory.domain_text
+            warnings.extend(inventory.warnings)
+        return MetadataInputsData(
+            objects=objects,
+            domains=domains,
+            domain_text=domain_text,
             runtime=runtime,
             warnings=warnings,
         )
 
-    def _require_visible_metadata_targets(self, targets: Sequence[MetadataSqlTarget]) -> None:
-        """業務データとして扱わない表（NL2SQL_・PLATFORM_ など）を含めば ValueError。"""
-        for target in targets:
-            self._db_admin_object_identity(target.object_name, target.owner)
-
-    def _metadata_samples_from_catalog(
-        self, request: MetadataSqlSampleRequest
-    ) -> dict[str, dict[str, list[str]]]:
-        samples: dict[str, dict[str, list[str]]] = {}
-        for target in request.targets:
-            table = self._find_catalog_table(
-                self._db_admin_object_identity(target.object_name, target.owner).qualified_name
+    def _refresh_metadata_targets(self, targets: Sequence[SchemaRefreshTargetObject]) -> list[str]:
+        """選んだ表だけの再取得の job をこの要求の中で実行する（完了を待つ）。"""
+        try:
+            job = self.start_schema_refresh_job(
+                dispatch=False,
+                mode=SchemaRefreshMode.TARGETED,
+                source="metadata_inputs",
+                target_objects=targets,
             )
+        except (SchemaRefreshFullRequired, Nl2SqlPersistenceUnavailable) as exc:
+            return [f"選んだ表を取り直せませんでした（保存済みの情報を表示します）: {exc}"]
+        if job.status == SchemaRefreshJobStatus.PENDING:
+            self._run_schema_refresh_job(job.job_id)
+        # ponytail: 別の worker が実行中なら、終わるまで短く待つ（上限は採取の時間の上限）。
+        deadline = time.monotonic() + get_settings().nl2sql_schema_profiling_query_timeout_seconds
+        current = self.get_schema_refresh_job(job.job_id) or job
+        while (
+            current.status in {SchemaRefreshJobStatus.PENDING, SchemaRefreshJobStatus.RUNNING}
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.5)
+            current = self.get_schema_refresh_job(job.job_id) or current
+        if current.status == SchemaRefreshJobStatus.DONE:
+            self._schema_cache.clear()
+            return []
+        if current.status in {SchemaRefreshJobStatus.PENDING, SchemaRefreshJobStatus.RUNNING}:
+            return [
+                "DB 構造の再取得が実行中のため、保存済みの情報を表示しています。"
+                "終わってから、もう一度「情報を取得」を押してください。"
+            ]
+        return [
+            "選んだ表を取り直せませんでした（保存済みの情報を表示します）: "
+            + (current.error_code or str(current.status.value))
+        ]
+
+    def _metadata_catalog_table(self, identity: OracleObjectIdentity) -> SchemaTable | None:
+        """保存したカタログの表（構造・注釈・値の採取の結果）。"""
+        try:
+            detail = self.get_schema_object(identity.owner, identity.object_name)
+        except Nl2SqlPersistenceUnavailable:
+            detail = None
+        if detail is not None:
+            return detail.table
+        return self._find_catalog_table(identity.qualified_name)
+
+    def _metadata_tables(
+        self, request: MetadataSqlGenerateRequest
+    ) -> tuple[list[tuple[SchemaTable, metadata_statements.MetadataObjectKind]], list[str]]:
+        """生成の材料（保存したカタログの表。A-Z 順）と、カタログに無い表の警告。"""
+        self._require_visible_metadata_targets(request.targets)
+        tables: list[tuple[SchemaTable, metadata_statements.MetadataObjectKind]] = []
+        warnings: list[str] = []
+        for target in request.targets:
+            identity = self._db_admin_object_identity(target.object_name, target.owner)
+            table = self._metadata_catalog_table(identity)
             if table is None:
+                warnings.append(
+                    f"{identity.qualified_name}: カタログにありません。"
+                    "「情報を取得」を押してから生成してください。"
+                )
                 continue
-            # 列は adapter（`fetch_metadata_sample_values`）と同じくカタログ上の名前で持つ。
-            # 入力は引用規則で解釈する（`"Amount"` と `AMOUNT` を同じ列にしない、#573）。
-            requested_columns = {
-                object_part_name(_column_identifier_token(column)) for column in target.columns
-            }
-            values = {
-                column.column_name: column.sample_values[: request.sample_limit]
-                for column in table.columns
-                if (not requested_columns or column.column_name in requested_columns)
-                and column.sample_values
-            }
-            if values:
-                samples[_qualified_display_name(table.owner, table.table_name)] = values
-        return samples
+            tables.append((table, _catalog_metadata_object_kind(table, target.object_type)))
+        tables.sort(key=lambda item: (item[0].owner.upper(), item[0].table_name.upper()))
+        return tables, warnings
 
-    def _format_metadata_samples(
+    def _metadata_llm_json(
         self,
-        request: MetadataSqlSampleRequest,
-        samples: dict[str, dict[str, list[str]]],
-    ) -> tuple[str, int]:
-        blocks: list[str] = []
-        sample_count = 0
-        for target in request.targets:
-            object_name = self._db_admin_object_identity(
-                target.object_name, target.owner
-            ).qualified_name
-            legacy_name = _normalize_identifier(target.object_name)
-            column_samples = samples.get(object_name, {}) or samples.get(legacy_name, {})
-            display_name = (
-                object_name
-                if target.owner.strip() or "." in target.object_name
-                else target.object_name
+        client: EnterpriseAiDirectClient,
+        model: type[BaseModel],
+        *,
+        system_prompt: str,
+        prompt: str,
+        extra_text: str,
+        columns: int,
+    ) -> str:
+        """値だけを返す構造化出力の呼び出し（文はコードが組み立てる。#6355）。"""
+        return call_with_model_purpose(
+            "schema.comments",
+            client.generate,
+            response_format=response_format(model),
+            max_output_tokens=metadata_sql_output_tokens(1, columns),
+            prompt=prompt,
+            context=("<利用者の追加の指示>\n" + extra_text.strip()) if extra_text.strip() else "",
+            system_prompt=system_prompt,
+        )
+
+    def _describe_metadata_table(
+        self, table: SchemaTable, client: EnterpriseAiDirectClient, extra_text: str
+    ) -> TableDescriptions:
+        """共通の列の説明の段（コメントの無い列だけ、15 列ずつ）。"""
+        return describe_table_columns(
+            metadata_statements.describe_table_input(table),
+            lambda system_prompt, prompt: self._metadata_llm_json(
+                client,
+                ColumnDescriptionResult,
+                system_prompt=system_prompt,
+                prompt=prompt,
+                extra_text=extra_text,
+                columns=DESCRIPTION_BATCH_SIZE,
+            ),
+        )
+
+    def _annotation_terms(
+        self,
+        table: SchemaTable,
+        generated: TableDescriptions,
+        client: EnterpriseAiDirectClient,
+        extra_text: str,
+    ) -> metadata_statements.AnnotationTerms:
+        """ "ALIASES"・"UNITS" の値（15 列ずつ）。MV の列は聞かない。"""
+        kind = _catalog_metadata_object_kind(table)
+        columns = (
+            [column for column in table.columns if not column.domain_name]
+            if kind != "materialized_view"
+            else []
+        )
+        descriptions = {
+            column.column_name: metadata_statements.column_description(column, generated)
+            for column in columns
+        }
+        table_description = metadata_statements.table_comment(table) or generated.table_description
+        terms = metadata_statements.AnnotationTerms()
+        batches = [
+            columns[index : index + DESCRIPTION_BATCH_SIZE]
+            for index in range(0, len(columns), DESCRIPTION_BATCH_SIZE)
+        ] or [[]]
+        for position, batch in enumerate(batches):
+            raw = self._metadata_llm_json(
+                client,
+                metadata_statements.AnnotationTermsResult,
+                system_prompt=metadata_statements.ANNOTATION_TERMS_SYSTEM_PROMPT,
+                prompt=metadata_statements.annotation_terms_prompt(
+                    table,
+                    batch,
+                    descriptions,
+                    ask_table_aliases=position == 0,
+                    table_description=table_description,
+                ),
+                extra_text=extra_text,
+                columns=len(batch),
             )
-            lines: list[str] = []
-            for column in target.columns:
-                values = column_samples.get(object_part_name(_column_identifier_token(column)), [])
-                if values:
-                    lines.append(f"{column}: {', '.join(values)}")
-                    sample_count += len(values)
-            if lines:
-                blocks.append(f"OBJECT: {display_name}\n" + "\n".join(lines))
-        return "\n\n".join(blocks), sample_count
+            parsed = metadata_statements.AnnotationTermsResult.model_validate_json(raw)
+            if position == 0:
+                terms.table_aliases = [
+                    item.strip() for item in parsed.table_aliases if item.strip()
+                ]
+            names = {column.column_name for column in batch}
+            for item in parsed.columns:
+                if item.column_name in names:
+                    terms.columns.setdefault(item.column_name, item)
+        return terms
+
+    def _run_metadata_llm_units[T, R](
+        self, units: Sequence[T], call: Callable[[T, EnterpriseAiDirectClient], R]
+    ) -> list[tuple[T, R | None, BaseException | None]]:
+        """表ごとの呼び出しを、共通の上限つきの並行の実行器で同時に行う（#2004）。
+
+        429 は全体で待って並行の数を下げ、5xx・接続・時間切れは種類ごとに再試行する。
+        失敗は表ごとに返し、呼び出し側が規則ベースに切り替える。
+        """
+        errors = (EnterpriseAiDirectError, ValueError, TypeError)
+        settings = get_settings()
+        results: list[tuple[T, R | None, BaseException | None]] = []
+        if not units:
+            return results
+        with sync_ai_caller(settings, "metadata_sql") as bridge:
+            client = cast(
+                EnterpriseAiDirectClient,
+                BoundedEnterpriseAiClient(self._enterprise_ai_client, bridge, unwrap_aborted=True),
+            )
+            workers = max(1, min(stage_concurrency(settings, "metadata_sql"), len(units)))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = [pool.submit(call, unit, client) for unit in units]
+                for unit, future in zip(units, futures, strict=True):
+                    try:
+                        results.append((unit, future.result(), None))
+                    except errors as exc:
+                        results.append((unit, None, exc))
+        return results
+
+    @staticmethod
+    def _metadata_fallback_fields(
+        failures: Sequence[tuple[str, BaseException]], *, stage: str, total: int
+    ) -> dict[str, Any]:
+        """失敗した表の規則ベースの理由（1 文）と「詳細」（#1719）。"""
+        if not failures:
+            return {}
+        for name, error in failures:
+            del name
+            logger.warning(
+                "metadata_sql_ai_fallback",
+                extra={
+                    "warning_code": "METADATA_SQL_AI_FALLBACK",
+                    "stage": stage,
+                    "objects": 1,
+                    "batches": total,
+                    "error_code": getattr(error, "code", type(error).__name__),
+                },
+            )
+        return {
+            "fallback": True,
+            "fallback_reason": metadata_fallback_reason(failures[0][1]),
+            "fallback_detail": "\n".join(
+                (f"{name}: " if total > 1 else "") + metadata_fallback_detail(error)
+                for name, error in failures
+            ),
+            "fallback_objects": [name for name, _error in failures]
+            if len(failures) < total
+            else [],
+        }
+
+    def _checked_metadata_sql(self, statements: Sequence[str], policy: str) -> str:
+        """コードが組み立てた文も、実行の前と同じ許可の確認（ORA-11548 など）を通す。"""
+        if not statements:
+            return ""
+        return self._clean_generated_metadata_sql("\n".join(statements), policy)
+
+    def generate_comment_sql(
+        self,
+        request: MetadataSqlGenerateRequest,
+    ) -> MetadataSqlGenerateData:
+        """コメントの無い表・列に COMMENT ON を作る（#6355）。
+
+        説明は共通の列の説明の段（LLM。構造化出力で値だけ）が書き、文はコードが組み立てる。
+        DB のコメントがある列は残す。LLM を使えない・失敗した表は名前をそのまま入れる。
+        """
+        started = time.monotonic()
+        created_at = _utc_now()
+        tables, warnings = self._metadata_tables(request)
+        use_ai = self._enterprise_ai_client.is_configured()
+        if not use_ai:
+            warnings.append("OCI Enterprise AI が未設定のため deterministic SQL を使用しました。")
+        generated: dict[str, TableDescriptions | None] = {}
+        failures: list[tuple[str, BaseException]] = []
+        if use_ai:
+            for (table, _kind), result, error in self._run_metadata_llm_units(
+                tables,
+                lambda unit, client: self._describe_metadata_table(
+                    unit[0], client, request.extra_text
+                ),
+            ):
+                name = _qualified_display_name(table.owner, table.table_name)
+                generated[name] = result
+                if error is not None:
+                    failures.append((name, error))
+        statements: list[str] = []
+        for table, kind in tables:
+            table_statements, table_warnings = metadata_statements.comment_statements(
+                table, kind, generated.get(_qualified_display_name(table.owner, table.table_name))
+            )
+            statements.extend(table_statements)
+            warnings.extend(table_warnings)
+        sql = self._checked_metadata_sql(statements, "comment_sql")
+        if not sql:
+            warnings.append("COMMENT 対象がありません（選んだ表・列にはコメントがあります）。")
+        return MetadataSqlGenerateData(
+            sql=sql,
+            source="oci_enterprise_ai"
+            if use_ai and len(failures) < len(tables)
+            else "deterministic",
+            warnings=warnings,
+            timing=self._timing(created_at, started, "comment_sql_generate"),
+            **self._metadata_fallback_fields(
+                failures, stage="comment_sql_generate", total=len(tables)
+            ),
+        )
 
     def generate_annotation_sql(
         self,
         request: MetadataSqlGenerateRequest,
     ) -> MetadataSqlGenerateData:
-        """アノテーション管理の SQL 生成を OCI Enterprise AI へ再マップする。
+        """表・ビュー・列の annotation の SQL を作る（#6355）。
 
         語彙は Select AI が業務用語を SQL に変換するのに効く "DESCRIPTION" / "ALIASES" /
-        "VALUES" / "UNITS" / "JOIN COLUMN"(Oracle AI Database の検証記事に準拠)。
+        "VALUES" / "UNITS" / "JOIN COLUMN"。"VALUES" は値の採取、"JOIN COLUMN" は宣言された
+        外部キー、"DESCRIPTION" は DB のコメントか共通の列の説明、"ALIASES"・"UNITS" は LLM。
+        既に付いた値と同じなら作らず、違えば上書きする所として返す。
         """
         started = time.monotonic()
         created_at = _utc_now()
-        deterministic_sql, deterministic_warnings = self._deterministic_annotation_sql(request)
-        deterministic = MetadataSqlGenerateData(
-            sql=deterministic_sql,
-            source="deterministic",
-            warnings=deterministic_warnings
-            + ([] if deterministic_sql else ["ANNOTATIONS 対象がありません。"]),
+        tables, warnings = self._metadata_tables(request)
+        use_ai = self._enterprise_ai_client.is_configured()
+        if not use_ai:
+            warnings.append("OCI Enterprise AI が未設定のため deterministic SQL を使用しました。")
+        values: dict[str, tuple[TableDescriptions, metadata_statements.AnnotationTerms] | None] = {}
+        failures: list[tuple[str, BaseException]] = []
+
+        def call(
+            unit: tuple[SchemaTable, metadata_statements.MetadataObjectKind],
+            client: EnterpriseAiDirectClient,
+        ) -> tuple[TableDescriptions, metadata_statements.AnnotationTerms]:
+            generated = self._describe_metadata_table(unit[0], client, request.extra_text)
+            return generated, self._annotation_terms(unit[0], generated, client, request.extra_text)
+
+        if use_ai:
+            for (table, _kind), result, error in self._run_metadata_llm_units(tables, call):
+                name = _qualified_display_name(table.owner, table.table_name)
+                values[name] = result
+                if error is not None:
+                    failures.append((name, error))
+        statements: list[str] = []
+        overwrites: list[AnnotationOverwrite] = []
+        for table, kind in tables:
+            result = values.get(_qualified_display_name(table.owner, table.table_name))
+            plan = metadata_statements.annotation_plan(
+                table,
+                kind,
+                result[0] if result else None,
+                result[1] if result else None,
+            )
+            statements.extend(plan.statements)
+            overwrites.extend(plan.overwrites)
+            warnings.extend(plan.warnings)
+        sql = self._checked_metadata_sql(statements, "annotation_sql")
+        if not sql:
+            warnings.append("ANNOTATIONS 対象がありません（付いている値と同じです）。")
+        if overwrites:
+            warnings.append(
+                f"既に付いている annotation を {len(overwrites)} 件上書きします。"
+                "実行の前に、上書きする所を確かめてください。"
+            )
+        return MetadataSqlGenerateData(
+            sql=sql,
+            source="oci_enterprise_ai"
+            if use_ai and len(failures) < len(tables)
+            else "deterministic",
+            warnings=warnings,
+            annotation_overwrites=overwrites,
             timing=self._timing(created_at, started, "annotation_sql_generate"),
+            **self._metadata_fallback_fields(
+                failures, stage="annotation_sql_generate", total=len(tables)
+            ),
         )
+
+    def generate_domain_sql(
+        self,
+        request: MetadataSqlGenerateRequest,
+    ) -> MetadataSqlGenerateData:
+        """ドメインの SQL（作成/更新/再作成/削除）を作る（#6355）。
+
+        作成: LLM がドメインの案（名前・説明・同義語・単位・列・採取した値に限るか）を返し、
+        コードが列・型・値の採取の結果で確かめて CREATE DOMAIN と関連付けの文を組み立てる。
+        更新: LLM が既存ドメインの注釈の値を返し、コードが ALTER DOMAIN を組み立てる。
+        再作成・削除: 既存ドメインの定義からコードだけで組み立てる（LLM を使わない）。
+        """
+        started = time.monotonic()
+        created_at = _utc_now()
+        tables, warnings = self._metadata_tables(request)
+        table_items = [table for table, kind in tables if kind == "table"]
+        deterministic_sql, deterministic_warnings = self._deterministic_domain_sql(
+            request, table_items
+        )
+        operation_warnings = [
+            warning
+            for warning in (
+                _DOMAIN_UPDATE_WARNING if request.operation == "update" else "",
+                _DOMAIN_REBUILD_WARNING if request.operation == "rebuild" else "",
+            )
+            if warning
+        ]
+
+        def deterministic(extra: Sequence[str] = (), **fields: Any) -> MetadataSqlGenerateData:
+            no_candidates = (
+                []
+                if deterministic_sql
+                else [
+                    "deterministic のドメイン候補はありません。"
+                    if request.operation != "create"
+                    else "複数テーブルで共通する列が無いため "
+                    "deterministic のドメイン候補はありません。"
+                    "共通列を持つ表を一緒に選ぶか、OCI Enterprise AI の生成を使ってください。"
+                ]
+            )
+            return MetadataSqlGenerateData(
+                sql=deterministic_sql,
+                source="deterministic",
+                warnings=[*warnings, *deterministic_warnings, *no_candidates, *extra],
+                timing=self._timing(created_at, started, "domain_sql_generate"),
+                **fields,
+            )
+
+        if request.operation in {"rebuild", "delete"}:
+            return deterministic()
         if not self._enterprise_ai_client.is_configured():
-            return deterministic.model_copy(
-                update={
-                    "warnings": deterministic.warnings
-                    + ["OCI Enterprise AI が未設定のため deterministic SQL を使用しました。"]
-                }
+            return deterministic(
+                ["OCI Enterprise AI が未設定のため deterministic SQL を使用しました。"]
             )
 
-        def call_llm(
-            batch: MetadataSqlGenerateRequest, previous_sql: str, client: EnterpriseAiDirectClient
-        ) -> str:
-            del previous_sql
-            has_samples = bool(batch.sample_text.strip())
-            return call_with_model_purpose(
-                "sql.generate",
-                client.generate,
-                response_format=response_format(SqlOutput),
-                max_output_tokens=self._metadata_sql_output_tokens(batch),
-                prompt=(
-                    "## Step 1: 注釈を付ける対象を読む\n"
-                    "以下の情報に基づき、Select AI(NL2SQL)が業務用語を正しく SQL に変換できる"
-                    "ように、Oracle ALTER TABLE/ALTER VIEW/ALTER MATERIALIZED VIEW の "
-                    "ANNOTATIONS 文のみを生成してください。\n\n"
-                    "出力ルール:\n"
-                    "- 純粋な ALTER TABLE/ALTER VIEW/ALTER MATERIALIZED VIEW "
-                    "ANNOTATIONS ステートメントのみを出力\n"
-                    "- Markdown 記号、説明文、前置きは出力しない\n"
-                    "- テーブル・ビューは A-Z 順、列は定義順で出力\n"
-                    "- 既存値を更新するため ADD OR REPLACE を使う\n"
-                    "- マテリアライズドビューの列の annotation は生成しない"
-                    "(表・ビューの列は生成する)\n\n"
-                    "\n\n## Step 2: 注釈の値を選ぶ\nannotation の語彙(名前は二重引用符で囲む):\n"
-                    '- "DESCRIPTION": 表なら「1 行が何を表すか」、列なら業務上の意味\n'
-                    '- "ALIASES": 利用者が質問で使う同義語を英語と日本語でカンマ区切り\n'
-                    "- \"VALUES\": コード値と意味(例: 'A = active (有効); I = inactive (休眠).')。"
-                    + (
-                        "サンプル・コメントに根拠がある場合だけ付け、推測しない\n"
-                        if has_samples
-                        else "サンプルが無いためコメントに根拠がある場合だけ付け、推測しない\n"
-                    )
-                    + '- "UNITS": 金額・数量・日時の単位や通貨\n'
-                    '- "JOIN COLUMN": 外部キー情報から結合先'
-                    "(例: 'Join with CUST_MST.CUST_ID.')\n"
-                    "- COMMENT: は入力メタデータの項目名であり、annotation 名として使用しない\n"
-                    "- data_type / nullable / sample_header / sample_data は Select AI が DDL から"
-                    "得るため生成しない\n"
-                    '- 構造情報で DOMAIN= が付いた列はドメインから "DESCRIPTION" 等を継承するため、'
-                    '表固有の "JOIN COLUMN" だけを付ける\n\n'
-                    "参考例:\n"
-                    'ALTER TABLE APP.CUST_MST ANNOTATIONS (ADD OR REPLACE "DESCRIPTION" '
-                    "'Customer master. One row represents one customer.', "
-                    "ADD OR REPLACE \"ALIASES\" 'customers, 顧客, 顧客マスター');\n"
-                    "ALTER TABLE APP.CUST_MST MODIFY (STAT_CD ANNOTATIONS ("
-                    "ADD OR REPLACE \"DESCRIPTION\" 'Customer status code.', "
-                    "ADD OR REPLACE \"ALIASES\" 'customer status, 顧客状態, 有効顧客', "
-                    "ADD OR REPLACE \"VALUES\" 'A = active (有効); I = inactive (休眠).'));\n"
-                    "ALTER TABLE APP.ORD_TXN MODIFY (CUST_ID ANNOTATIONS ("
-                    "ADD OR REPLACE \"JOIN COLUMN\" 'Join with CUST_MST.CUST_ID.'));\n"
-                    'ALTER VIEW APP.SALES_V ANNOTATIONS (ADD OR REPLACE "DESCRIPTION" '
-                    "'Confirmed sales per active customer. One row represents one customer.');\n"
-                    "ALTER VIEW APP.SALES_V MODIFY (CONFIRMED_AMT ANNOTATIONS ("
-                    "ADD OR REPLACE \"DESCRIPTION\" 'Total confirmed net sales amount.', "
-                    "ADD OR REPLACE \"UNITS\" 'Japanese yen (JPY).'));\n"
-                    "ALTER MATERIALIZED VIEW APP.SALES_MV ANNOTATIONS ("
-                    "ADD OR REPLACE \"DESCRIPTION\" 'Monthly sales summary.');"
-                ),
-                context=self._metadata_generation_context(batch),
-                system_prompt=(
-                    "## Step 1: 対象に応じた注釈文を作る\n"
-                    "あなたは Oracle Database の専門家です。純粋な annotation SQL のみを"
-                    "出力してください。\n"
-                    "テーブル: ALTER TABLE <表> ANNOTATIONS (<annotation>);\n"
-                    "列: ALTER TABLE <表> MODIFY (<列> ANNOTATIONS (<annotation>));\n"
-                    "ビュー: ALTER VIEW <ビュー> ANNOTATIONS (<annotation>);\n"
-                    "ビュー列: ALTER VIEW <ビュー> MODIFY (<列> ANNOTATIONS (<annotation>));\n"
-                    "マテリアライズドビュー: ALTER MATERIALIZED VIEW <MV> "
-                    "ANNOTATIONS (<annotation>);\n"
-                    "MV 列への annotation は生成しないでください。"
-                    "対象は必ず OWNER.OBJECT の owner 修飾を保持してください。"
-                    "更新を反映する生成 SQL では ADD OR REPLACE を使用してください。"
-                    "ADD / DROP / REPLACE も使用できます。annotation 名は Oracle 識別子です。"
-                    "予約語や空白を含む名前は二重引用符で囲み、未引用の COMMENT は禁止します。"
-                    "値は最大4000文字で、値内の単一引用符は '' にエスケープしてください。"
-                    "複数 annotation は同じ括弧内へカンマ区切りで指定できます。"
-                ),
-            )
+        def call(_unit: int, client: EnterpriseAiDirectClient) -> tuple[str, list[str]]:
+            if request.operation == "update":
+                return self._domain_update_sql(request, table_items, client)
+            return self._domain_create_sql(request, table_items, client)
 
-        def finish(raw: str, batch: MetadataSqlGenerateRequest) -> str:
-            # sample_header / sample_data は Select AI に不要なため常に除外する。
-            sql = self._clean_generated_metadata_sql(
-                SqlOutput.model_validate_json(raw).sql,
-                "annotation_sql",
-                has_annotation_samples=False,
+        [(_unit, result, error)] = self._run_metadata_llm_units([0], call)
+        if error is not None or result is None:
+            failure = error or ValueError("ドメインの案が返りませんでした。")
+            return deterministic(
+                **self._metadata_fallback_fields(
+                    [("domains", failure)], stage="domain_sql_generate", total=1
+                )
             )
-            if not self._metadata_sql_preserves_targets(sql, batch):
-                raise ValueError("生成 SQL が owner 修飾を保持しませんでした。")
-            return sql
-
-        return self._generate_metadata_sql_with_ai(
-            request,
-            deterministic=deterministic,
-            stage="annotation_sql_generate",
-            created_at=created_at,
-            started=started,
-            call_llm=call_llm,
-            finish=finish,
-            deterministic_for=lambda batch: self._deterministic_annotation_sql(batch)[0],
-            sequential=False,
-            success_warnings=[],
+        sql, proposal_warnings = result
+        return MetadataSqlGenerateData(
+            sql=sql,
+            source="oci_enterprise_ai",
+            warnings=[*warnings, *proposal_warnings, *operation_warnings]
+            + ([] if sql else ["ドメインの案はありませんでした。"]),
+            timing=self._timing(created_at, started, "domain_sql_generate"),
         )
+
+    def _domain_create_sql(
+        self,
+        request: MetadataSqlGenerateRequest,
+        tables: Sequence[SchemaTable],
+        client: EnterpriseAiDirectClient,
+    ) -> tuple[str, list[str]]:
+        prompt = "\n\n".join(metadata_statements.domain_table_lines(table) for table in tables)
+        raw = self._metadata_llm_json(
+            client,
+            metadata_statements.DomainProposalResult,
+            system_prompt=metadata_statements.DOMAIN_PROPOSAL_SYSTEM_PROMPT,
+            prompt=prompt,
+            extra_text=request.extra_text,
+            columns=sum(len(table.columns) for table in tables),
+        )
+        parsed = metadata_statements.DomainProposalResult.model_validate_json(raw)
+        domains, warnings = metadata_statements.validate_domain_proposals(
+            parsed.domains,
+            {_qualified_display_name(table.owner, table.table_name): table for table in tables},
+            data_type_for=_domain_data_type,
+        )
+        statements: list[str] = []
+        for domain in sorted(domains, key=lambda item: (item.owner, item.name)):
+            definition = DomainDefinition(
+                owner=domain.owner,
+                name=domain.name,
+                data_type=domain.data_type,
+                constraints=domain.constraints,
+                annotations=[
+                    DomainAnnotation(name=name, value=value) for name, value in domain.annotations
+                ],
+            )
+            statements.append(_domain_create_statement(definition, if_not_exists=True))
+            domain_identity = OracleObjectIdentity(owner=domain.owner, object_name=domain.name)
+            for identity, column_name in sorted(
+                domain.columns, key=lambda item: (item[0].qualified_name.upper(), item[1])
+            ):
+                statements.append(
+                    f"ALTER TABLE {_quote_object_identity(identity)} "
+                    f"MODIFY ({_quote_identifier(column_name)}) "
+                    f"ADD DOMAIN {_quote_object_identity(domain_identity)};"
+                )
+        return self._checked_metadata_sql(statements, "domain_sql"), warnings
+
+    def _domain_update_sql(
+        self,
+        request: MetadataSqlGenerateRequest,
+        tables: Sequence[SchemaTable],
+        client: EnterpriseAiDirectClient,
+    ) -> tuple[str, list[str]]:
+        columns = self._domain_target_columns(tables)
+        inventory = {domain.qualified_name: domain for domain in request.domains}
+        usage = self._selected_domain_usage(columns, inventory)
+        if not usage:
+            return "", ["選択した表の列に既存ドメインがありません。"]
+        by_name = {
+            _qualified_display_name(table.owner, table.table_name): table for table in tables
+        }
+        blocks: list[str] = []
+        for key in sorted(usage):
+            lines = [f"ドメイン: {key}"]
+            domain = inventory.get(key)
+            if domain is not None:
+                lines.append(_format_domain_inventory([domain]))
+            for identity, column_name, _label in usage[key]:
+                table = by_name.get(identity.qualified_name)
+                column = (
+                    next((c for c in table.columns if c.column_name == column_name), None)
+                    if table
+                    else None
+                )
+                if column is not None:
+                    description = metadata_statements.column_description(column, None)
+                    samples = ", ".join(metadata_statements.sampled_values(column)[:5])
+                    lines.append(
+                        f"  - 列 {identity.qualified_name}.{column_name} ({column.data_type})"
+                        + (f" — 説明: {description}" if description else "")
+                        + (f"; 値の例: {samples}" if samples else "")
+                    )
+            blocks.append("\n".join(lines))
+        raw = self._metadata_llm_json(
+            client,
+            metadata_statements.DomainTermsResult,
+            system_prompt=metadata_statements.DOMAIN_TERMS_SYSTEM_PROMPT,
+            prompt="\n\n".join(blocks),
+            extra_text=request.extra_text,
+            columns=len(usage),
+        )
+        parsed = metadata_statements.DomainTermsResult.model_validate_json(raw)
+        statements: list[str] = []
+        answered = {item.domain_name.strip(): item for item in parsed.domains}
+        for key in sorted(usage):
+            item = answered.get(key)
+            if item is None:
+                continue
+            clause = metadata_statements.domain_annotations_clause(
+                [
+                    ("DESCRIPTION", item.description.strip()),
+                    ("ALIASES", ", ".join(a.strip() for a in item.aliases if a.strip())),
+                    ("UNITS", item.units.strip()),
+                ]
+            )
+            if clause:
+                statements.append(
+                    f"ALTER DOMAIN {_quote_object_identity(self._db_admin_object_identity(key))} "
+                    f"{clause};"
+                )
+        return self._checked_metadata_sql(statements, "domain_sql"), []
+
+    def _domain_target_columns(
+        self, tables: Sequence[SchemaTable]
+    ) -> list[tuple[OracleObjectIdentity, str, str, str, str]]:
+        """選択した表（ビュー・MV を除く）の列を (表, 列名, 型, 説明, 既存ドメイン) で集める。"""
+        rows: list[tuple[OracleObjectIdentity, str, str, str, str]] = []
+        for table in tables:
+            identity = OracleObjectIdentity(owner=table.owner, object_name=table.table_name)
+            for column in table.columns:
+                label = column.comment or column.logical_name or column.column_name
+                rows.append(
+                    (identity, column.column_name, column.data_type, label, column.domain_name)
+                )
+        return rows
+
+    def _require_visible_metadata_targets(self, targets: Sequence[MetadataSqlTarget]) -> None:
+        """業務データとして扱わない表（NL2SQL_・PLATFORM_ など）を含めば ValueError。"""
+        for target in targets:
+            self._db_admin_object_identity(target.object_name, target.owner)
 
     def get_domain_inventory(self, request: DomainInventoryRequest) -> DomainInventoryData:
         """対象表の列に付いた既存ドメインを dictionary から集め、LLM 向けテキストも返す。"""
@@ -15451,234 +15859,6 @@ class Nl2SqlService:
             runtime=runtime,
             warnings=warnings,
         )
-
-    def generate_domain_sql(
-        self,
-        request: MetadataSqlGenerateRequest,
-    ) -> MetadataSqlGenerateData:
-        """ドメイン管理の SQL 生成(作成/更新/再作成/削除)を Enterprise AI へ再マップする。"""
-        started = time.monotonic()
-        created_at = _utc_now()
-        deterministic_sql, deterministic_warnings = self._deterministic_domain_sql(request)
-        if not deterministic_sql:
-            deterministic_warnings = deterministic_warnings + [
-                (
-                    "deterministic のドメイン候補はありません。"
-                    if request.operation != "create"
-                    else "複数テーブルで共通する列が無いため "
-                    "deterministic のドメイン候補はありません。"
-                    "共通列を持つ表を一緒に選ぶか、OCI Enterprise AI の生成を使ってください。"
-                )
-            ]
-        deterministic = MetadataSqlGenerateData(
-            sql=deterministic_sql,
-            source="deterministic",
-            warnings=deterministic_warnings,
-            timing=self._timing(created_at, started, "domain_sql_generate"),
-        )
-        if not self._enterprise_ai_client.is_configured():
-            return deterministic.model_copy(
-                update={
-                    "warnings": deterministic.warnings
-                    + ["OCI Enterprise AI が未設定のため deterministic SQL を使用しました。"]
-                }
-            )
-
-        def call_llm(
-            batch: MetadataSqlGenerateRequest, previous_sql: str, client: EnterpriseAiDirectClient
-        ) -> str:
-            has_samples = bool(batch.sample_text.strip())
-            return call_with_model_purpose(
-                "sql.generate",
-                client.generate,
-                response_format=response_format(SqlOutput),
-                max_output_tokens=self._metadata_sql_output_tokens(batch),
-                prompt=(
-                    "## Step 1: 対象の列のドメインを決める\n"
-                    "以下の情報に基づき、Oracle AI Database の SQL ドメイン"
-                    "(CREATE DOMAIN)と、その列への関連付け"
-                    "(ALTER TABLE ... MODIFY (<列>) ADD DOMAIN <ドメイン>)、"
-                    "および ALTER DOMAIN / DROP DOMAIN / MODIFY (<列>) DROP DOMAIN の SQL のみを"
-                    "生成してください。\n\n"
-                    "出力ルール:\n"
-                    "- 純粋な CREATE DOMAIN / ALTER DOMAIN / DROP DOMAIN / "
-                    "ALTER TABLE ... MODIFY (<列>) ADD|DROP DOMAIN ステートメントのみを出力\n"
-                    "- Markdown 記号、説明文、前置きは出力しない\n"
-                    "- ドメインは A-Z 順、ALTER TABLE はテーブル A-Z 順・列は定義順\n\n"
-                    f"{_DOMAIN_OPERATION_PROMPTS[request.operation]}\n\n"
-                    "ドメインの設計:\n"
-                    "- 顧客ID・地域・状態・金額のように業務上の意味を持つ値を "
-                    "1 ドメイン = 1 業務値として定義する\n"
-                    "- 複数テーブルで同じ意味を持つ列は同じドメインを共有させる\n"
-                    "- ドメインの型は列と同じ基本型にし、長さ・精度は列と同じか列より小さくする"
-                    "(STRICT は付けない)。文字型は必ず長さを付ける\n"
-                    + (
-                        "- サンプル値から取りうる値が明確に列挙できる場合のみ CHECK 制約を付け、"
-                        "確証がなければ制約は付けない\n"
-                        if has_samples
-                        else "- サンプルが無いため CHECK 制約は付けない\n"
-                    )
-                    + "- ANNOTATIONS は Select AI が読む語彙で付ける: "
-                    '"DESCRIPTION"(業務上の意味)、'
-                    '"ALIASES"(英語と日本語の同義語をカンマ区切り)、'
-                    '"VALUES"(コード値の意味。サンプルから明確な場合のみ)、'
-                    '"UNITS"(金額・数量の単位)。annotation 名は二重引用符で囲む\n'
-                    "- COMMENT: は入力メタデータの項目名であり、annotation 名として使用しない\n"
-                    "- ビュー/マテリアライズドビューの列にはドメインを関連付けない\n\n"
-                    "参考例(作成):\n"
-                    "CREATE DOMAIN IF NOT EXISTS APP.CUSTOMER_ID_D AS NUMBER(10) "
-                    "ANNOTATIONS (\"DESCRIPTION\" 'Unique identifier for a customer.', "
-                    "\"ALIASES\" 'customer id, customer number, 顧客ID, 顧客番号');\n"
-                    "CREATE DOMAIN IF NOT EXISTS APP.SALES_STATUS_D AS CHAR(1) "
-                    "CONSTRAINT SALES_STATUS_D_CK CHECK (VALUE IN ('P', 'C', 'X')) "
-                    "ANNOTATIONS (\"DESCRIPTION\" 'Sales order status code.', "
-                    "\"ALIASES\" 'order status, 受注状態, 売上状態', "
-                    '"VALUES" \'P = pending (処理中); C = confirmed (確定済み); '
-                    "X = cancelled (取消済み).');\n"
-                    "ALTER TABLE APP.CUST_MST MODIFY (CUST_ID) ADD DOMAIN APP.CUSTOMER_ID_D;\n"
-                    "ALTER TABLE APP.ORD_TXN MODIFY (CUST_ID) ADD DOMAIN APP.CUSTOMER_ID_D;"
-                ),
-                context=(
-                    self._metadata_generation_context(batch)
-                    + "\n\n<既存ドメイン>\n"
-                    + (batch.domain_text.strip() or "-")
-                    + (
-                        "\n\n<この生成の前の組で作るドメイン（同じ意味の列には再利用し、"
-                        "作り直さない）>\n" + previous_sql
-                        if previous_sql
-                        else ""
-                    )
-                ),
-                system_prompt=(
-                    "## Step 1: ドメインを定義して列に関連付ける\n"
-                    "あなたは Oracle Database の専門家です。純粋な SQL ドメイン定義と"
-                    "列への関連付け SQL のみを出力してください。\n"
-                    "定義: CREATE DOMAIN IF NOT EXISTS <OWNER>.<ドメイン> AS <型> "
-                    "[CONSTRAINT <名前> CHECK (VALUE ...)] [DISPLAY <式>] "
-                    "ANNOTATIONS (<annotation>);\n"
-                    "関連付け: ALTER TABLE <OWNER>.<表> MODIFY (<列>) ADD DOMAIN "
-                    "<OWNER>.<ドメイン>;\n"
-                    "更新: ALTER DOMAIN <OWNER>.<ドメイン> ANNOTATIONS (ADD OR REPLACE ...);\n"
-                    "解除: ALTER TABLE <OWNER>.<表> MODIFY (<列>) DROP DOMAIN; / "
-                    "DROP DOMAIN <OWNER>.<ドメイン> [FORCE];\n"
-                    "対象表は必ず OWNER.OBJECT の owner 修飾を保持し、ドメインも同じ owner で"
-                    "修飾してください。選択された表と <既存ドメイン> の COLUMNS 以外の "
-                    "ALTER TABLE は出力しないでください。"
-                    "annotation 名は Oracle 識別子で、未引用の COMMENT は禁止します。"
-                    "値内の単一引用符は '' にエスケープし、annotation 値は最大 4000 文字です。"
-                ),
-            )
-
-        def finish(raw: str, batch: MetadataSqlGenerateRequest) -> str:
-            sql = self._clean_generated_metadata_sql(
-                SqlOutput.model_validate_json(raw).sql, "domain_sql"
-            )
-            if not self._domain_sql_targets_allowed(sql, batch):
-                raise ValueError(
-                    "生成 SQL が選択した表以外を変更するか owner 修飾を保持しませんでした。"
-                )
-            return sql
-
-        return self._generate_metadata_sql_with_ai(
-            request,
-            deterministic=deterministic,
-            stage="domain_sql_generate",
-            created_at=created_at,
-            started=started,
-            call_llm=call_llm,
-            finish=finish,
-            deterministic_for=None,
-            sequential=True,
-            success_warnings=[
-                warning
-                for warning in (
-                    _DOMAIN_UPDATE_WARNING if request.operation == "update" else "",
-                    _DOMAIN_REBUILD_WARNING if request.operation == "rebuild" else "",
-                )
-                if warning
-            ],
-        )
-
-    def _domain_sql_targets_allowed(
-        self,
-        sql: str,
-        request: MetadataSqlGenerateRequest,
-    ) -> bool:
-        """ALTER TABLE の対象が、選択した表と既存ドメインの関連付け先(owner 解決済み)に収まるか。"""
-        if not request.targets:
-            return True
-        current_owner = self._current_schema_owner()
-        allowed = {
-            self._db_admin_object_identity(target.object_name, target.owner).qualified_name
-            for target in request.targets
-        }
-        for domain in request.domains:
-            for ref in domain.columns:
-                allowed.add(
-                    OracleObjectIdentity(
-                        owner=ref.owner or current_owner, object_name=ref.table_name
-                    ).qualified_name
-                )
-        for statement in _split_sql_statements(sql):
-            match = re.match(
-                rf"^alter\s+table\s+({_SQL_OBJECT_REF})",
-                _strip_leading_sql_comments(statement).strip(),
-                flags=re.IGNORECASE,
-            )
-            if match is None:
-                continue
-            try:
-                identity = self._db_admin_object_identity(_normalize_object_ref(match.group(1)))
-            except ValueError:
-                return False
-            if identity.qualified_name not in allowed:
-                return False
-        return True
-
-    def _domain_target_columns(
-        self, request: MetadataSqlGenerateRequest
-    ) -> list[tuple[OracleObjectIdentity, str, str, str, str]]:
-        """選択した表の列を (表, 列名, 型, 説明, 既存ドメイン) で集める。
-
-        列型は長さ付きの構造情報を優先し、無ければ catalog の型を使う。ビュー/MV は除く。
-        """
-        selected = {
-            self._db_admin_object_identity(target.object_name, target.owner).qualified_name
-            for target in request.targets
-        }
-        rows: list[tuple[OracleObjectIdentity, str, str, str, str]] = []
-        input_objects = self._metadata_input_objects(request)
-        if input_objects:
-            for item in input_objects:
-                if _metadata_object_kind(str(item["type"])) != "table":
-                    continue
-                identity = self._db_admin_object_identity(str(item["name"]))
-                if selected and identity.qualified_name not in selected:
-                    continue
-                for column in item["columns"]:
-                    name = str(column["name"])
-                    rows.append(
-                        (
-                            identity,
-                            name,
-                            str(column["data_type"]),
-                            str(column["comment"]) or name,
-                            str(column.get("domain_name") or ""),
-                        )
-                    )
-            return rows
-        target_types = self._metadata_target_types(request)
-        for table in self._selected_metadata_tables(request):
-            identity = OracleObjectIdentity(owner=table.owner, object_name=table.table_name)
-            object_type = target_types.get(identity.qualified_name, table.table_type)
-            if _metadata_object_kind(object_type) != "table":
-                continue
-            for column in table.columns:
-                label = column.comment or column.logical_name or column.column_name
-                rows.append(
-                    (identity, column.column_name, column.data_type, label, column.domain_name)
-                )
-        return rows
 
     def _selected_domain_usage(
         self,
@@ -15729,9 +15909,9 @@ class Nl2SqlService:
         return usage
 
     def _deterministic_domain_sql(
-        self, request: MetadataSqlGenerateRequest
+        self, request: MetadataSqlGenerateRequest, tables: Sequence[SchemaTable]
     ) -> tuple[str, list[str]]:
-        columns = self._domain_target_columns(request)
+        columns = self._domain_target_columns(tables)
         inventory = {domain.qualified_name: domain for domain in request.domains}
         if request.operation == "create":
             return self._deterministic_domain_create(columns)
@@ -15903,427 +16083,10 @@ class Nl2SqlService:
             statements.append(f"DROP DOMAIN {_quote_object_identity(identity)};")
         return "\n".join(statements), warnings
 
-    def _metadata_generation_context(self, request: MetadataSqlGenerateRequest) -> str:
-        targets = ", ".join(
-            (
-                f"{target.object_type}:"
-                f"{self._db_admin_object_identity(target.object_name, target.owner).qualified_name}"
-            )
-            for target in request.targets
-        )
-        return "\n\n".join(
-            [
-                f"targets: {targets or 'ALL'}",
-                "<構造>\n" + request.structure_text,
-                "<主キー>\n" + request.primary_key_text,
-                "<外部キー>\n" + request.foreign_key_text,
-                "<サンプル>\n" + request.sample_text,
-                "<追加入力>\n" + request.extra_text,
-            ]
-        )
-
-    def _metadata_sql_batches(
-        self, request: MetadataSqlGenerateRequest
-    ) -> list[MetadataSqlGenerateRequest]:
-        """選んだ表を、表の数と列の数で区切った組に分ける（#1719。1 組なら元の要求のまま）。
-
-        組ごとに、構造・主キー・外部キー・サンプルの文から、ほかの組の表の塊を除く。
-        """
-        if len(request.targets) <= 1:
-            return [request]
-        names = [
-            self._db_admin_object_identity(target.object_name, target.owner).qualified_name
-            for target in request.targets
-        ]
-        columns: dict[str, int] = {}
-        for item in self._metadata_input_objects(request):
-            name = self._metadata_block_identity(str(item["name"]))
-            if name:
-                columns[name] = len(item["columns"])
-        groups = plan_metadata_sql_batches([columns.get(name, 0) for name in names])
-        if len(groups) <= 1:
-            return [request]
-        batches: list[MetadataSqlGenerateRequest] = []
-        for group in groups:
-            others = {name for index, name in enumerate(names) if index not in group}
-
-            def keep(block_name: str, others: set[str] = others) -> bool:
-                return self._metadata_block_identity(block_name) not in others
-
-            batches.append(
-                request.model_copy(
-                    update={
-                        "targets": [request.targets[index] for index in group],
-                        "structure_text": filter_object_blocks(request.structure_text, keep),
-                        "primary_key_text": filter_object_blocks(request.primary_key_text, keep),
-                        "foreign_key_text": filter_object_blocks(request.foreign_key_text, keep),
-                        "sample_text": filter_object_blocks(request.sample_text, keep),
-                    }
-                )
-            )
-        return batches
-
-    def _metadata_block_identity(self, name: str) -> str:
-        """入力の文の `OBJECT:` の名前を、表の識別（owner 解決済み）にする（解けなければ空）。"""
-        try:
-            return self._db_admin_object_identity(name).qualified_name
-        except ValueError:
-            return ""
-
-    def _metadata_sql_output_tokens(self, request: MetadataSqlGenerateRequest) -> int:
-        """組の出力の量の見積もり（#1719。送る上限は共通の既定を下回らず、モデルの上限で抑える）。"""
-        objects = self._metadata_input_objects(request)
-        return metadata_sql_output_tokens(
-            max(len(request.targets), len(objects)),
-            sum(len(item["columns"]) for item in objects),
-        )
-
-    def _generate_metadata_sql_with_ai(
-        self,
-        request: MetadataSqlGenerateRequest,
-        *,
-        deterministic: MetadataSqlGenerateData,
-        stage: str,
-        created_at: str,
-        started: float,
-        call_llm: Callable[[MetadataSqlGenerateRequest, str, EnterpriseAiDirectClient], str],
-        finish: Callable[[str, MetadataSqlGenerateRequest], str],
-        deterministic_for: Callable[[MetadataSqlGenerateRequest], str] | None,
-        sequential: bool,
-        success_warnings: list[str],
-    ) -> MetadataSqlGenerateData:
-        """コメント・アノテーション・ドメインの SQL を、組ごとに OCI Enterprise AI で作る（#1719）。
-
-        - 表が多ければ組に分けて呼ぶ（1 回の出力を小さくし、出力の上限での未完了を避ける）。
-          コメント・アノテーションは組を同時に呼び（上限は `NL2SQL_METADATA_SQL_CONCURRENCY`）、
-          ドメイン（`sequential`）は前の組で作るドメインを次の組に渡して順に呼ぶ
-        - 呼び出しは共通の上限つきの並行の実行器を通す（#2004）。429 は全体で待って並行の数を
-          下げ、5xx・接続・時間切れは種類ごとに再試行する（client の再試行は切る）
-        - 失敗した組は規則ベース（名前をそのまま入れた SQL）にし、AI で作ったように見せないよう
-          `fallback`・理由・「詳細」を返す。`deterministic_for` が無い（ドメイン）ときは、1 組でも
-          失敗したら全体を規則ベースにする（組をまたぐドメインの共有を崩さない）
-        """
-        # ドメインは作成だけを組に分ける（更新・再作成・削除は既存ドメインの一覧から作るので
-        # 1 回で呼ぶ）。
-        split = not sequential or request.operation == "create"
-        batches = self._metadata_sql_batches(request) if split else [request]
-        results: list[tuple[MetadataSqlGenerateRequest, str, BaseException | None]] = []
-        errors = (EnterpriseAiDirectError, ValueError, TypeError)
-        settings = get_settings()
-        # 権限・設定の誤りで実行器が止まっても、元の例外で組ごとに規則ベースへ戻す（今までと同じ
-        # 案内。止まった後の組は呼ばずに同じ例外になる）。
-        with sync_ai_caller(settings, "metadata_sql") as bridge:
-            # 包みは generate だけを持ち、ほかは元の client に渡す（Protocol は満たす）。
-            client = cast(
-                EnterpriseAiDirectClient,
-                BoundedEnterpriseAiClient(self._enterprise_ai_client, bridge, unwrap_aborted=True),
-            )
-            if sequential or len(batches) == 1:
-                previous: list[str] = []
-                for batch in batches:
-                    try:
-                        sql = finish(call_llm(batch, "\n".join(previous), client), batch)
-                    except errors as exc:
-                        results.append((batch, "", exc))
-                        continue
-                    previous.append(sql)
-                    results.append((batch, sql, None))
-            else:
-                # LLM の呼び出し（HTTP）だけを同時に行い、SQL の検査は順に行う。
-                workers = min(stage_concurrency(settings, "metadata_sql"), len(batches))
-                with ThreadPoolExecutor(max_workers=workers) as pool:
-                    futures = [pool.submit(call_llm, batch, "", client) for batch in batches]
-                    for batch, future in zip(batches, futures, strict=True):
-                        try:
-                            results.append((batch, finish(future.result(), batch), None))
-                        except errors as exc:
-                            results.append((batch, "", exc))
-        timing = self._timing(created_at, started, stage)
-        failures = [(batch, exc) for batch, _sql, exc in results if exc is not None]
-        if not failures:
-            return MetadataSqlGenerateData(
-                sql="\n".join(sql for _batch, sql, _exc in results if sql),
-                source="oci_enterprise_ai",
-                warnings=success_warnings,
-                timing=timing,
-            )
-
-        def object_names(batch: MetadataSqlGenerateRequest) -> list[str]:
-            return [
-                self._db_admin_object_identity(target.object_name, target.owner).qualified_name
-                for target in batch.targets
-            ]
-
-        details = [
-            (f"{', '.join(object_names(batch))}: " if len(batches) > 1 else "")
-            + metadata_fallback_detail(error)
-            for batch, error in failures
-        ]
-        fallback = {
-            "fallback": True,
-            "fallback_reason": metadata_fallback_reason(failures[0][1]),
-            "fallback_detail": "\n".join(details),
-        }
-        for batch, error in failures:
-            logger.warning(
-                "metadata_sql_ai_fallback",
-                extra={
-                    "warning_code": "METADATA_SQL_AI_FALLBACK",
-                    "stage": stage,
-                    "objects": len(batch.targets),
-                    "batches": len(batches),
-                    "error_code": getattr(error, "code", type(error).__name__),
-                },
-            )
-        if deterministic_for is None or len(failures) == len(results):
-            return deterministic.model_copy(update={**fallback, "timing": timing})
-        parts = [
-            sql if failure is None else deterministic_for(batch) for batch, sql, failure in results
-        ]
-        return MetadataSqlGenerateData(
-            sql="\n".join(part for part in parts if part),
-            source="oci_enterprise_ai",
-            warnings=success_warnings,
-            fallback_objects=[name for batch, _error in failures for name in object_names(batch)],
-            timing=timing,
-            **fallback,
-        )
-
-    def _metadata_sql_preserves_targets(
-        self,
-        sql: str,
-        request: MetadataSqlGenerateRequest,
-    ) -> bool:
-        if not request.targets:
-            return True
-        identities = [
-            self._db_admin_object_identity(target.object_name, target.owner)
-            for target in request.targets
-        ]
-        current_owner = self._current_schema_owner()
-        if all(
-            identity.owner == current_owner
-            and not target.owner.strip()
-            and "." not in target.object_name
-            for identity, target in zip(identities, request.targets, strict=True)
-        ):
-            return True
-        normalized_sql = re.sub(r"\s*\.\s*", ".", sql.replace('"', "")).upper()
-        for identity in identities:
-            expected = re.sub(r"\s*\.\s*", ".", identity.qualified_name.replace('"', "")).upper()
-            pattern = rf"(?<![A-Z0-9_$#]){re.escape(expected)}(?![A-Z0-9_$#])"
-            if not re.search(pattern, normalized_sql):
-                return False
-        return True
-
-    def _selected_metadata_tables(self, request: MetadataSqlGenerateRequest) -> list[SchemaTable]:
-        if not request.targets:
-            return list(self._catalog.tables)
-        selected: list[SchemaTable] = []
-        for target in request.targets:
-            table = self._find_catalog_table(
-                self._db_admin_object_identity(target.object_name, target.owner).qualified_name
-            )
-            if table is not None:
-                selected.append(table)
-        return selected
-
-    def _metadata_target_types(self, request: MetadataSqlGenerateRequest) -> dict[str, str]:
-        target_types: dict[str, str] = {}
-        for target in request.targets:
-            identity = self._db_admin_object_identity(target.object_name, target.owner)
-            table = self._find_catalog_table(identity.qualified_name)
-            target_types[identity.qualified_name] = _catalog_metadata_object_kind(
-                table,
-                target.object_type,
-            )
-        return target_types
-
-    def _metadata_input_objects(self, request: MetadataSqlGenerateRequest) -> list[dict[str, Any]]:
-        objects: list[dict[str, Any]] = []
-        current: dict[str, Any] | None = None
-        for raw_line in request.structure_text.splitlines():
-            line = raw_line.strip()
-            if line.startswith("OBJECT:"):
-                current = {
-                    "name": line.removeprefix("OBJECT:").strip(),
-                    "type": "table",
-                    "comment": "",
-                    "columns": [],
-                }
-                objects.append(current)
-                continue
-            if current is None:
-                continue
-            if line.startswith("TYPE:"):
-                current["type"] = line.removeprefix("TYPE:").strip().lower() or "table"
-            elif line.startswith("COMMENT:"):
-                comment = line.removeprefix("COMMENT:").strip()
-                current["comment"] = "" if comment == "-" else comment
-            elif line.startswith("- "):
-                column_name, _sep, remainder = line[2:].partition(":")
-                # 最初の ` COMMENT=` の後ろ。`\sCOMMENT=(.*)$` の照合を、位置の検索と
-                # 切り出しに分ける（#1646）。
-                match = re.search(r"\sCOMMENT=", line)
-                comment = line[match.end() :].strip() if match else ""
-                data_type = re.split(r"\sNULLABLE=", remainder, maxsplit=1)[0].strip()
-                # DOMAIN= は COMMENT= より前に置かれる(コメント本文の DOMAIN= を拾わない)。
-                head = line.split(" COMMENT=", 1)[0]
-                domain_match = re.search(r"\sDOMAIN=(\S+)", head)
-                current["columns"].append(
-                    {
-                        "name": column_name.strip(),
-                        "data_type": data_type,
-                        "comment": "" if comment == "-" else comment,
-                        "domain_name": domain_match.group(1) if domain_match else "",
-                    }
-                )
-        return [item for item in objects if item.get("name")]
-
-    def _deterministic_comment_sql(self, request: MetadataSqlGenerateRequest) -> str:
-        statements: list[str] = []
-        target_types = self._metadata_target_types(request)
-        selected_tables = self._selected_metadata_tables(request)
-        for table in selected_tables:
-            identity = OracleObjectIdentity(owner=table.owner, object_name=table.table_name)
-            object_kind = _comment_ddl_kind_for_metadata(
-                _metadata_object_kind(target_types.get(identity.qualified_name, table.table_type))
-            )
-            object_comment = table.comment or table.logical_name or table.table_name
-            if object_comment:
-                statements.append(
-                    f"COMMENT ON {object_kind} {_quote_object_identity(identity)} "
-                    f"IS {_quote_sql_string(object_comment)};"
-                )
-            for column in table.columns:
-                column_comment = column.comment or column.logical_name or column.column_name
-                if column_comment:
-                    statements.append(
-                        f"COMMENT ON COLUMN {_quote_object_identity(identity)}."
-                        f"{_quote_identifier(column.column_name)} IS "
-                        f"{_quote_sql_string(column_comment)};"
-                    )
-        if selected_tables:
-            return "\n".join(statements)
-        for item in self._metadata_input_objects(request):
-            identity = self._db_admin_object_identity(str(item["name"]))
-            object_kind = _comment_ddl_kind_for_metadata(_metadata_object_kind(str(item["type"])))
-            object_comment = item["comment"] or item["name"]
-            statements.append(
-                f"COMMENT ON {object_kind} {_quote_object_identity(identity)} "
-                f"IS {_quote_sql_string(object_comment)};"
-            )
-            for column in item["columns"]:
-                column_comment = column["comment"] or column["name"]
-                statements.append(
-                    f"COMMENT ON COLUMN {_quote_object_identity(identity)}."
-                    f"{_quote_identifier(column['name'])} IS "
-                    f"{_quote_sql_string(column_comment)};"
-                )
-        return "\n".join(statements)
-
-    def _deterministic_annotation_sql(
-        self, request: MetadataSqlGenerateRequest
-    ) -> tuple[str, list[str]]:
-        """表・ビュー・列に "DESCRIPTION" を付ける決定論 SQL。
-
-        ビュー列は ALTER VIEW ... MODIFY で付け、MV 列は付けない。ドメインが付いた列は
-        ドメインから annotation を継承するため重複を避けて生成しない。
-        """
-
-        def object_statement(
-            identity: OracleObjectIdentity,
-            object_type: Literal["table", "view", "materialized_view"],
-            value: str,
-        ) -> str:
-            return (
-                f"ALTER {_annotation_ddl_kind_for_metadata(object_type)} "
-                f"{_quote_object_identity(identity)} "
-                f'ANNOTATIONS (ADD OR REPLACE "DESCRIPTION" {_quote_sql_string(value)});'
-            )
-
-        def column_statement(
-            identity: OracleObjectIdentity,
-            object_type: Literal["table", "view", "materialized_view"],
-            column_name: str,
-            value: str,
-        ) -> str:
-            return (
-                f"ALTER {_annotation_ddl_kind_for_metadata(object_type)} "
-                f"{_quote_object_identity(identity)} "
-                f"MODIFY ({_quote_identifier(column_name)} "
-                f'ANNOTATIONS (ADD OR REPLACE "DESCRIPTION" {_quote_sql_string(value)}));'
-            )
-
-        statements: list[str] = []
-        skipped: list[str] = []
-        target_types = self._metadata_target_types(request)
-        selected_tables = sorted(
-            self._selected_metadata_tables(request),
-            key=lambda table: (table.owner.upper(), table.table_name.upper()),
-        )
-        for table in selected_tables:
-            identity = OracleObjectIdentity(owner=table.owner, object_name=table.table_name)
-            object_type = _metadata_object_kind(
-                target_types.get(identity.qualified_name, table.table_type)
-            )
-            statements.append(
-                object_statement(
-                    identity, object_type, table.comment or table.logical_name or table.table_name
-                )
-            )
-            if object_type == "materialized_view":
-                continue
-            for column in table.columns:
-                if column.domain_name:
-                    skipped.append(f"{identity.qualified_name}.{column.column_name}")
-                    continue
-                statements.append(
-                    column_statement(
-                        identity,
-                        object_type,
-                        column.column_name,
-                        column.comment or column.logical_name or column.column_name,
-                    )
-                )
-        if not selected_tables:
-            for item in sorted(
-                self._metadata_input_objects(request),
-                key=lambda value: str(value["name"]).upper(),
-            ):
-                identity = self._db_admin_object_identity(str(item["name"]))
-                object_type = _metadata_object_kind(str(item["type"]))
-                statements.append(
-                    object_statement(identity, object_type, item["comment"] or item["name"])
-                )
-                if object_type == "materialized_view":
-                    continue
-                for column in item["columns"]:
-                    if column.get("domain_name"):
-                        skipped.append(f"{identity.qualified_name}.{column['name']}")
-                        continue
-                    statements.append(
-                        column_statement(
-                            identity,
-                            object_type,
-                            column["name"],
-                            column["comment"] or column["name"],
-                        )
-                    )
-        warnings: list[str] = []
-        if skipped:
-            warnings.append(
-                'ドメインが付いた列はドメインから annotation を継承するため "DESCRIPTION" を'
-                "生成しませんでした: " + ", ".join(skipped)
-            )
-        return "\n".join(statements), warnings
-
     def _clean_generated_metadata_sql(
         self,
         raw: str,
         policy: str,
-        *,
-        has_annotation_samples: bool = True,
     ) -> str:
         cleaned = self._strip_code_fence(raw)
         statements = []
@@ -16331,10 +16094,6 @@ class Nl2SqlService:
             candidate = statement
             if policy == "comment_sql":
                 candidate = _rewrite_comment_on_view_statement(candidate)
-            if policy == "annotation_sql" and not has_annotation_samples:
-                candidate = _without_sample_annotations(candidate)
-                if not candidate:
-                    continue
             policy_error = _db_admin_policy_error(candidate, policy)
             if policy_error:
                 if policy in {"annotation_sql", "domain_sql"}:
@@ -16759,7 +16518,7 @@ class Nl2SqlService:
             return None
         return next(
             (
-                table
+                shared_catalog_table(table)
                 for table in self._catalog.tables
                 if table.owner == normalized_owner and table.table_name == normalized
             ),
@@ -16770,7 +16529,7 @@ class Nl2SqlService:
         """DDL/COMMENT/ANNOTATION 管理画面から見せる可視 catalog。"""
 
         return [
-            table
+            shared_catalog_table(table)
             for table in self._catalog.tables
             if is_user_visible_schema_object(table.owner, table.table_name)
         ]
@@ -17967,17 +17726,27 @@ class Nl2SqlService:
             object_name=detail.name,
             object_type=normalized_type,
         )
-        samples: dict[str, list[str]] = {}
+        catalog_columns: dict[str, SchemaColumn] = {}
         if catalog_table is not None:
             # 列名はカタログ上の名前で照合する（`Amount` と `AMOUNT` を潰さない、#563）。
-            samples = {column.column_name: column.sample_values for column in catalog_table.columns}
+            # 値の例と採取の結果は、共通の取得で保存したもの（#6355）。
+            catalog_columns = {column.column_name: column for column in catalog_table.columns}
         updates: dict[str, Any] = {
             "constraints": catalog_table.constraints if catalog_table is not None else [],
             "columns": [
                 col.model_copy(
                     update={
                         "logical_name": names.get(col.column_name, ""),
-                        "sample_values": samples.get(col.column_name, col.sample_values),
+                        "sample_values": (
+                            catalog_columns[col.column_name].sample_values
+                            if col.column_name in catalog_columns
+                            else col.sample_values
+                        ),
+                        "profile": (
+                            catalog_columns[col.column_name].profile
+                            if col.column_name in catalog_columns
+                            else col.profile
+                        ),
                     }
                 )
                 for col in detail.columns
@@ -26860,7 +26629,7 @@ class Nl2SqlService:
                     )
             if detail is None:
                 continue
-            table = detail.table.model_copy(deep=True)
+            table = shared_catalog_table(detail.table).model_copy(deep=True)
             tables.append(table)
             dependencies.extend(detail.dependencies)
             seen.add(qualified)

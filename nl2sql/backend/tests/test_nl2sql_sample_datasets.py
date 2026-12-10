@@ -205,7 +205,6 @@ def test_oracle_uses_selected_sql_status_scope_and_refresh_targets(
     info = service.sample_data_info(dataset)
     assert info.imported_objects == list(definition.objects)
     adapter.fetch_catalog.assert_called_once_with(
-        include_samples=False,
         object_keys={("APP", name) for name in (*definition.objects, *definition.legacy_names)},
     )
     request = SampleDataMutationRequest(

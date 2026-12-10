@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL の機能とディレクトリ構成"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-10-18
-updated: 2026-11-02
+updated: 2026-12-11
 ---
 
 # NL2SQL の機能とディレクトリ構成
@@ -35,6 +35,8 @@ backend/                  FastAPI アプリ（uv の venv。pyproject.toml に r
     api/                  ルーターの集約・health / readiness・problem 応答・run_sync_io（concurrency.py）
     features/nl2sql/      NL2SQL の業務機能（SQL 生成・DB 管理・業務プロファイル・オントロジー・
                           フィードバック・評価・合成データ・job と worker）
+      db_profiling/       DB 構造の再取得とデータ準備で共有する値の採取・列の説明（D-6347）
+      metadata_statements.py  コメント・アノテーション・ドメインの SQL の組み立て
     features/schema/      DB 構造の API
     features/settings/    システム設定の API（platform の pr_system_settings の共通 API ＋
                           Select AI の資格情報・システムテーブル管理）

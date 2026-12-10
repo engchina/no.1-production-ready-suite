@@ -1,0 +1,20 @@
+Production Ready NL2SQL — DB から情報を取る共通の処理（#6355）
+
+このディレクトリの次のファイルは、NVIDIA/auto-ontology
+（https://github.com/NVIDIA/auto-ontology、コミット 70706112b7b5fee7df449798a913c152c63307eb）を
+利用者が改変した版（learn-auto-ontology の auto-ontology/）から写し、変更したものです。
+許諾は Apache License 2.0 で、全文は同じディレクトリの LICENSE です。
+上流の著作権表示: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+上流の OPEN_SOURCE_NOTICE: This distribution includes open source which is archived at the following
+URL: https://opensource.nvidia.com/oss/teams/nvidia
+
+| このディレクトリのファイル | 写した元（auto-ontology の path） | 主な変更 |
+|---|---|---|
+| date_format.py | auto_ontology/semantic/date_format.py | 変更なし（注記だけ） |
+| pii_rules.py | auto_ontology/pii_detection/models.py・rules.py | 2 つを 1 つにまとめた |
+| pii_detector.py | auto_ontology/pii_detection/detector.py | 指示を日本語に訳した。LLM の呼び出しをこの repo の Enterprise AI の構造化出力に差し替えた。並行の実行を外した |
+| profiling.py | auto_ontology/semantic/visit_enter.py の値の採取、auto_ontology/utils/sample_values.py、auto_ontology/connectors/oracle.py の unsampled_column_types | SQL を Oracle の形にし、oracledb の cursor で読む。結果を DB に書かず返す。JSON の入れ子の鍵の採取を外した。日付の形式は文字列の列だけ。表の全部の行を読んだときは異なる値が少ない列の全部の値とする |
+| column_descriptions.py | auto_ontology/semantic/deterministic.py の列の説明の段、auto_ontology/semantic/models.py、auto_ontology/semantic/attribute_descriptions.py の列の行 | 指示を日本語に訳した。LLM の呼び出しを差し替えた。値の形式・参照先を足した。表のコメントが無いときだけ表の説明も書かせる |
+
+各ファイルの先頭に、SPDX のヘッダ（上流のまま）と、写した元・変更点を書いています。
+このディレクトリのほかのファイル（__init__.py など）は、この repo の自前のコードです。

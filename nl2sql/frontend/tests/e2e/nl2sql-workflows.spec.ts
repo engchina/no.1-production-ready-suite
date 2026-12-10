@@ -524,7 +524,8 @@ interface MockApiState {
   profilePatchPayload: Record<string, unknown> | null;
   commentApplyPayload: Record<string, unknown> | null;
   commentGeneratePayload: Record<string, unknown> | null;
-  metadataSamplesPayload: Record<string, unknown> | null;
+  metadataInputsPayload: Record<string, unknown> | null;
+  samplingRulePayload: Record<string, unknown> | null;
   dbProfileDropPayload: Record<string, unknown> | null;
   dropTablePayload: Record<string, unknown> | null;
   truncateTablePayload: Record<string, unknown> | null;
@@ -757,6 +758,71 @@ function syntheticRunFixture(status: string) {
     targets: [{ table_name: "APP.INVOICES", requested_rows: 2, loaded_rows: status === "completed" ? 2 : status === "partial" ? 1 : terminal ? 0 : null, status: terminal ? (status === "failed" ? "failed" : "completed") : "running", error: status === "failed" ? "ORA-01031: 権限が不足しています。" : "" }] };
 }
 
+// 「情報を取得」（POST /api/nl2sql/metadata-inputs。#6355）の応答。選んだ対象ごとに、既存の詳細の fixture から作る。
+const metadataDomainFixture = {
+  owner: "APP",
+  name: "TOTAL_AMOUNT_D",
+  qualified_name: "APP.TOTAL_AMOUNT_D",
+  domain_type: "single",
+  data_type: "NUMBER",
+  strict: false,
+  nullable: true,
+  constraints: [],
+  display: "",
+  order: "",
+  annotations: [{ name: "DESCRIPTION", value: "税込請求金額" }],
+  columns: [{ owner: "APP", table_name: "INVOICES", column_name: "TOTAL_AMOUNT" }],
+};
+
+function metadataInputObjectFixture(target: { owner?: string; object_name: string; object_type: string }) {
+  const owner = target.owner || "APP";
+  const base = { owner, name: target.object_name, qualified_name: `${owner}.${target.object_name}`, annotations: [] };
+  if (target.object_name === "INVOICES") {
+    return {
+      ...base,
+      object_type: "TABLE",
+      comment: "請求情報",
+      row_count: 2,
+      constraints: ["PK_INVOICES P(CUSTOMER_NAME)"],
+      columns: [
+        {
+          ...schemaCatalog.tables[0].columns[0],
+          sample_values: ["架空商事", "見本商店"],
+          profile: { sampling: "sampled", complete_values: true },
+        },
+        { ...schemaCatalog.tables[0].columns[1], profile: { sampling: "sampled", is_unique: true } },
+      ],
+    };
+  }
+  const view = target.object_type !== "table";
+  return {
+    ...base,
+    object_type: view ? "VIEW" : "TABLE",
+    comment: target.object_name === "V_EMP_DEPT" ? "社員と部署" : "",
+    row_count: view ? null : 1,
+    constraints: [],
+    columns: [
+      target.object_name === "V_EMP_DEPT"
+        ? { column_name: "EMPLOYEE_NAME", logical_name: "社員名", data_type: "VARCHAR2(120)", nullable: false, comment: "社員名", sample_values: [] }
+        : { column_name: "ID", logical_name: "識別子", data_type: "NUMBER", nullable: false, comment: "識別子", sample_values: ["1"], profile: { sampling: "sampled" } },
+    ],
+  };
+}
+
+function metadataInputsFixture(payload: Record<string, unknown>, objects?: unknown[]) {
+  const targets = (payload.targets ?? []) as Array<{ owner?: string; object_name: string; object_type: string }>;
+  const domains = payload.include_domains ? [metadataDomainFixture] : [];
+  return {
+    objects: objects ?? targets.map(metadataInputObjectFixture),
+    domains,
+    domain_text: payload.include_domains
+      ? "DOMAIN: APP.TOTAL_AMOUNT_D\nTYPE: NUMBER\nANNOTATIONS: \"DESCRIPTION\"='税込請求金額'\nCOLUMNS: APP.INVOICES.TOTAL_AMOUNT"
+      : "",
+    runtime: "oracle",
+    warnings: [],
+  };
+}
+
 function createRequestGate() {
   let release: () => void = () => undefined;
   const promise = new Promise<void>((resolve) => {
@@ -794,7 +860,8 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
     profilePatchPayload: null,
     commentApplyPayload: null,
     commentGeneratePayload: null,
-    metadataSamplesPayload: null,
+    metadataInputsPayload: null,
+    samplingRulePayload: null,
     dbProfileDropPayload: null,
     dropTablePayload: null,
     truncateTablePayload: null,
@@ -2546,15 +2613,13 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       warnings: [],
     })
   );
-  await page.route("**/api/nl2sql/metadata-samples", (route) => {
-    state.metadataSamplesPayload = route.request().postDataJSON() as Record<string, unknown>;
-    const sampleLimit = state.metadataSamplesPayload.sample_limit;
-    return fulfillJson(route, {
-      sample_text: sampleLimit === 0 ? "" : "OBJECT: APP.INVOICES\nCUSTOMER_NAME: 架空商事, 見本商店",
-      sample_count: sampleLimit === 0 ? 0 : 2,
-      runtime: "oracle",
-      warnings: [],
-    });
+  await page.route("**/api/nl2sql/metadata-inputs", (route) => {
+    state.metadataInputsPayload = route.request().postDataJSON() as Record<string, unknown>;
+    return fulfillJson(route, metadataInputsFixture(state.metadataInputsPayload));
+  });
+  await page.route("**/api/nl2sql/metadata-inputs/sampling-rules", (route) => {
+    state.samplingRulePayload = route.request().postDataJSON() as Record<string, unknown>;
+    return fulfillJson(route, { saved: true });
   });
   await page.route("**/api/nl2sql/comments/generate-sql", (route) => {
     state.commentGeneratePayload = route.request().postDataJSON() as Record<string, unknown>;
@@ -2623,30 +2688,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       ],
       warnings: [],
       timing,
-    })
-  );
-  await page.route("**/api/nl2sql/domains/inventory", (route) =>
-    fulfillJson(route, {
-      domains: [
-        {
-          owner: "APP",
-          name: "TOTAL_AMOUNT_D",
-          qualified_name: "APP.TOTAL_AMOUNT_D",
-          domain_type: "single",
-          data_type: "NUMBER",
-          strict: false,
-          nullable: true,
-          constraints: [],
-          display: "",
-          order: "",
-          annotations: [{ name: "DESCRIPTION", value: "税込請求金額" }],
-          columns: [{ owner: "APP", table_name: "INVOICES", column_name: "TOTAL_AMOUNT" }],
-        },
-      ],
-      domain_text:
-        "DOMAIN: APP.TOTAL_AMOUNT_D\nTYPE: NUMBER\nANNOTATIONS: \"DESCRIPTION\"='税込請求金額'\nCOLUMNS: APP.INVOICES.TOTAL_AMOUNT",
-      runtime: "oracle",
-      warnings: [],
     })
   );
   await page.route("**/api/nl2sql/domains/generate-sql", (route) =>
@@ -12967,18 +13008,9 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
   await page.setViewportSize({ width: 1280, height: 900 });
 
   const commentDetailGate = createRequestGate();
-  await page.route("**/api/nl2sql/db-admin/tables/INVOICES*", async (route) => {
+  await page.route("**/api/nl2sql/metadata-inputs", async (route) => {
     await commentDetailGate.promise;
-    return fulfillJson(route, {
-      name: "INVOICES",
-      owner: "APP",
-      object_type: "table",
-      row_count: 2,
-      comment: "請求情報",
-      columns: schemaCatalog.tables[0].columns,
-      ddl: 'CREATE TABLE "INVOICES" ("CUSTOMER_NAME" VARCHAR2(120), "TOTAL_AMOUNT" NUMBER)',
-      warnings: [],
-    });
+    return fulfillJson(route, metadataInputsFixture(route.request().postDataJSON() as Record<string, unknown>));
   });
 
   await page.goto("/comment-management");
@@ -13026,13 +13058,13 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
   await expect(commentInputPanel).toBeVisible();
 
   const commentGenerateGate = createRequestGate();
-  await page.route("**/api/nl2sql/metadata-samples", async (route) => {
+  await page.route("**/api/nl2sql/comments/generate-sql", async (route) => {
     await commentGenerateGate.promise;
     return fulfillJson(route, {
-      sample_text: "OBJECT: APP.INVOICES\nCUSTOMER_NAME: 架空商事",
-      sample_count: 1,
-      runtime: "oracle",
+      sql: "COMMENT ON COLUMN \"APP\".\"INVOICES\".\"TOTAL_AMOUNT\" IS '税込請求金額';",
+      source: "deterministic",
       warnings: [],
+      timing,
     });
   });
   const commentGenerateButton = commentInputPanel.getByRole("button", { name: "SQL 生成" });
@@ -13152,16 +13184,6 @@ test("metadata management target lists load more tables and views before SQL gen
   const api = await mockNl2SqlApi(page);
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  const columns = [
-    {
-      column_name: "ID",
-      logical_name: "識別子",
-      data_type: "NUMBER",
-      nullable: false,
-      comment: "識別子",
-      sample_values: ["1"],
-    },
-  ];
   const baseItems = Array.from({ length: 100 }, (_, index) => {
     const suffix = String(index + 1).padStart(3, "0");
     return {
@@ -13210,31 +13232,6 @@ test("metadata management target lists load more tables and views before SQL gen
     });
   };
 
-  await page.route("**/api/nl2sql/db-admin/tables/PAGE_101_TABLE*", (route) =>
-    fulfillJson(route, {
-      name: "PAGE_101_TABLE",
-      owner: "APP",
-      object_type: "table",
-      row_count: 1,
-      comment: "101件目のテーブル",
-      columns,
-      ddl: "",
-      warnings: [],
-    })
-  );
-  await page.route("**/api/nl2sql/db-admin/views/V_PAGE_101_VIEW*", (route) =>
-    fulfillJson(route, {
-      name: "V_PAGE_101_VIEW",
-      owner: "APP",
-      object_type: "view",
-      row_count: null,
-      comment: "101件目のビュー",
-      columns,
-      ddl: "",
-      warnings: [],
-    })
-  );
-
   await routePagedObjects({
     name: "PAGE_101_TABLE",
     owner: "APP",
@@ -13269,14 +13266,10 @@ test("metadata management target lists load more tables and views before SQL gen
   await expect(page.getByLabel("構造情報")).toHaveValue(/OBJECT: APP\.PAGE_101_TABLE/);
   await page.getByRole("button", { name: "SQL 生成" }).click();
   await expect(page.locator("#comment-management-panel-execute").getByLabel("SQL(セミコロン区切りで複数文を入力可能)")).toHaveValue(/COMMENT ON COLUMN/);
-  expect(api.metadataSamplesPayload?.targets).toEqual([
-    {
-      object_name: "PAGE_101_TABLE",
-      owner: "APP",
-      object_type: "table",
-      columns: ["ID"],
-    },
-  ]);
+  // 「情報を取得」も SQL 生成も、選んだ 1 件だけを対象にする（生成の材料は backend が保存したカタログから読む。#6355）。
+  const page101Target = { owner: "APP", object_name: "PAGE_101_TABLE", object_type: "table" };
+  expect(api.metadataInputsPayload).toEqual({ targets: [page101Target], include_domains: false });
+  expect(api.commentGeneratePayload).toEqual({ targets: [page101Target], extra_text: "" });
 
   await routePagedObjects({
     name: "V_PAGE_101_VIEW",
@@ -13450,11 +13443,15 @@ test("comment-management は一部の表だけ規則ベースにした結果を�
 });
 
 test("ドメイン管理は SQL 実行後に構造と既存ドメインを取り直す", async ({ page }) => {
-  // 実行前の関連付けのまま更新/削除を生成しないよう、実行後に inventory を再取得する。
+  // 実行前の関連付けのまま更新/削除を生成しないよう、実行後に構造と既存ドメインを
+  // 「情報を取得」と同じ 1 回の呼び出し（include_domains つき。#6355）で取り直す。
   const api = await mockNl2SqlApi(page);
   let inventoryCount = 0;
   page.on("request", (request) => {
-    if (request.url().includes("/api/nl2sql/domains/inventory")) inventoryCount += 1;
+    if (new URL(request.url()).pathname === "/api/nl2sql/metadata-inputs" && request.method() === "POST") {
+      expect(request.postDataJSON()).toMatchObject({ include_domains: true });
+      inventoryCount += 1;
+    }
   });
   await page.goto("/domain-management");
   await page.getByRole("option", { name: /INVOICES/ }).check();
@@ -13514,6 +13511,210 @@ test("コメント管理は画面遷移後も生成 SQL と実行結果を保持
   ).toContainText("SQL 実行が完了しました。");
   await expect(restoredExecutePanel.getByText("実行済み", { exact: true }).first()).toBeVisible();
   await expectNoHorizontalScroll(page);
+});
+
+for (const pageId of ["comment-management", "annotation-management", "domain-management"] as const) {
+  test(`${pageId} の「情報を取得」は metadata-inputs を 1 回だけ呼び、表ごとの詳細を取りに行かない (#6355)`, async ({ page }) => {
+    const api = await mockNl2SqlApi(page);
+    const calls: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (
+        pathname === "/api/nl2sql/metadata-inputs" ||
+        pathname.startsWith("/api/nl2sql/db-admin/tables/") ||
+        pathname.startsWith("/api/nl2sql/db-admin/views/") ||
+        pathname === "/api/nl2sql/domains/inventory" ||
+        pathname === "/api/nl2sql/metadata-samples"
+      ) {
+        calls.push(`${request.method()} ${pathname}`);
+      }
+    });
+    await page.goto(`/${pageId}`);
+    await page.getByRole("option", { name: /INVOICES/ }).check();
+    await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+    const inputPanel = page.locator(`#${pageId}-panel-input`);
+    await expect(inputPanel.getByLabel("構造情報")).toHaveValue(/OBJECT: APP\.INVOICES/);
+    await expect(inputPanel.getByLabel("値の例と採取の状態", { exact: true })).toHaveValue(
+      "OBJECT: APP.INVOICES\nCUSTOMER_NAME: 架空商事, 見本商店 [ALL]\nTOTAL_AMOUNT: 1200000 [UNIQUE]"
+    );
+    await expect(inputPanel.getByLabel("主キー情報")).toHaveValue(/PK_INVOICES P\(CUSTOMER_NAME\)/);
+    await expect(inputPanel.getByLabel("既存のアノテーション")).toHaveValue("選択した表・列にアノテーションはありません。");
+    expect(calls).toEqual(["POST /api/nl2sql/metadata-inputs"]);
+    expect(api.metadataInputsPayload).toEqual({
+      targets: [{ owner: "APP", object_name: "INVOICES", object_type: "table" }],
+      include_domains: pageId === "domain-management",
+    });
+    // 取得の結果の列ごとの採取の状態は、表の 1 行ずつに出す。
+    const samplingTable = page.getByTestId(`${pageId}-sampling-table`);
+    await expect(inputPanel.getByRole("heading", { name: "列ごとの値の採取" })).toBeVisible();
+    const customerRow = samplingTable.getByRole("row", { name: /APP\.INVOICES\.CUSTOMER_NAME/ });
+    await expect(customerRow).toContainText("採取済み");
+    await expect(customerRow).toContainText("全部の値");
+    await expect(samplingTable.getByRole("row", { name: /APP\.INVOICES\.TOTAL_AMOUNT/ })).toContainText("一意");
+  });
+}
+
+test("値の採取の表は個人情報の列を示し、「採らない」を保存してから選んだ表を取り直す (#6355)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const api = await mockNl2SqlApi(page);
+  // 合成の fixture。長い列名で、狭い画面でも表の中だけが横に動くことを確かめる。
+  const longColumn = "CONTACT_MAIL_ADDRESS_WITH_A_VERY_LONG_SYNTHETIC_COLUMN_NAME_FOR_LAYOUT";
+  let excluded = false;
+  const objects = () => [
+    {
+      owner: "APP",
+      name: "INVOICES",
+      qualified_name: "APP.INVOICES",
+      object_type: "TABLE",
+      comment: "請求情報",
+      row_count: 2,
+      constraints: [],
+      annotations: [],
+      columns: [
+        {
+          ...schemaCatalog.tables[0].columns[0],
+          sample_values: excluded ? [] : ["架空商事", "見本商店"],
+          profile: excluded
+            ? { sampling: "excluded", sampling_override: "exclude" }
+            : { sampling: "sampled", complete_values: true },
+        },
+        {
+          column_name: longColumn,
+          logical_name: "連絡先",
+          data_type: "VARCHAR2(200)",
+          nullable: true,
+          comment: "",
+          sample_values: [],
+          profile: { sampling: "pii", pii_category: "email", pii_source: "detected" },
+        },
+      ],
+    },
+  ];
+  let inputCalls = 0;
+  await page.route("**/api/nl2sql/metadata-inputs", (route) => {
+    inputCalls += 1;
+    return fulfillJson(route, metadataInputsFixture(route.request().postDataJSON() as Record<string, unknown>, objects()));
+  });
+  await page.route("**/api/nl2sql/metadata-inputs/sampling-rules", (route) => {
+    api.samplingRulePayload = route.request().postDataJSON() as Record<string, unknown>;
+    excluded = api.samplingRulePayload.sampling === "exclude";
+    return fulfillJson(route, { saved: true });
+  });
+  const mobile = testInfo.project.name === "mobile-375";
+  await page.setViewportSize(mobile ? { width: 375, height: 812 } : { width: 1440, height: 900 });
+  await page.goto("/comment-management");
+  await page.getByRole("option", { name: /INVOICES/ }).check();
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  const inputPanel = page.locator("#comment-management-panel-input");
+  const sampleText = inputPanel.getByLabel("値の例と採取の状態", { exact: true });
+  await expect(sampleText).toHaveValue(new RegExp(`${longColumn}: \\[pii:email\\]`));
+  const samplingTable = page.getByTestId("comment-management-sampling-table");
+  const piiRow = samplingTable.getByRole("row", { name: new RegExp(longColumn) });
+  await expect(piiRow.getByText("個人情報のため採らない", { exact: true })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await samplingTable.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("metadata-sampling-pii.png") });
+  expect(inputCalls).toBe(1);
+
+  const customerOverride = page.getByTestId("comment-management-sampling-override-APP.INVOICES.CUSTOMER_NAME");
+  await expect(customerOverride).toHaveAccessibleName("APP.INVOICES.CUSTOMER_NAME の値の採取");
+  await expectSelectFieldValue(customerOverride, "default");
+  await chooseSelectFieldOption(customerOverride, "exclude");
+  await expect.poll(() => api.samplingRulePayload).toEqual({
+    owner: "APP",
+    object_name: "INVOICES",
+    column_name: "CUSTOMER_NAME",
+    sampling: "exclude",
+  });
+  await expect(page.getByRole("region", { name: "通知" })).toContainText(
+    "値の採取の設定を保存しました。選んだ表を取り直します。"
+  );
+  // 保存の後に選んだ表を取り直し、採らない列は値を出さない。
+  await expect.poll(() => inputCalls).toBe(2);
+  await expect(sampleText).toHaveValue(/CUSTOMER_NAME: \[excluded\]/);
+  await expect(
+    samplingTable.getByRole("row", { name: /APP\.INVOICES\.CUSTOMER_NAME/ }).getByText("除外", { exact: true })
+  ).toBeVisible();
+  await expectSelectFieldValue(customerOverride, "exclude");
+  await expectNoHorizontalScroll(page);
+
+  // 「既定」に戻すと、上書きを消す（null）を送る。
+  await chooseSelectFieldOption(customerOverride, "default");
+  await expect.poll(() => api.samplingRulePayload?.sampling).toBeNull();
+  await expect.poll(() => inputCalls).toBe(3);
+  await expectSelectFieldValue(customerOverride, "default");
+
+  // 保存に失敗したら、取り直さずに失敗を知らせる。
+  await page.unroute("**/api/nl2sql/metadata-inputs/sampling-rules");
+  await page.route("**/api/nl2sql/metadata-inputs/sampling-rules", (route) =>
+    route.fulfill({ status: 500, json: { detail: "合成の保存の失敗" } })
+  );
+  // 選択は保存した値に従うので、失敗したら「既定」のまま（共通の helper は選んだ値になることを確かめるので使わない）。
+  await customerOverride.click();
+  await page.locator(`[id="${await customerOverride.getAttribute("aria-controls")}"] [role="option"][data-value="include"]`).click();
+  await expect(page.getByRole("region", { name: "通知" })).toContainText("合成の保存の失敗");
+  await expectSelectFieldValue(customerOverride, "default");
+  expect(inputCalls).toBe(3);
+});
+
+test("アノテーション管理は既存の値を上書きする所を、実行の前に Banner の表で出す (#6355)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockNl2SqlApi(page);
+  await page.unroute("**/api/nl2sql/annotations/generate-sql");
+  await page.route("**/api/nl2sql/annotations/generate-sql", (route) =>
+    fulfillJson(route, {
+      sql: "ALTER TABLE \"APP\".\"INVOICES\" MODIFY (\"TOTAL_AMOUNT\" ANNOTATIONS (REPLACE \"DESCRIPTION\" '税込の請求金額'));",
+      source: "deterministic",
+      warnings: [],
+      timing,
+      annotation_overwrites: [
+        {
+          object_name: "APP.INVOICES",
+          column_name: "TOTAL_AMOUNT",
+          annotation_name: "DESCRIPTION",
+          current_value: "請求金額",
+          proposed_value: "税込の請求金額",
+        },
+        {
+          object_name: "APP.INVOICES",
+          column_name: "",
+          annotation_name: "DESCRIPTION",
+          current_value: "",
+          proposed_value: "請求の見出しと金額を持つ表。".repeat(6),
+        },
+      ],
+    })
+  );
+  const mobile = testInfo.project.name === "mobile-375";
+  await page.setViewportSize(mobile ? { width: 375, height: 812 } : { width: 1440, height: 900 });
+  await page.goto("/annotation-management");
+  await page.getByRole("option", { name: /INVOICES/ }).check();
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  await page.locator("#annotation-management-panel-input").getByRole("button", { name: "SQL 生成" }).click();
+  const executePanel = page.locator("#annotation-management-panel-execute");
+  const overwrites = executePanel.getByTestId("annotation-management-annotation-overwrites");
+  await expect(overwrites).toBeVisible();
+  await expect(overwrites).toContainText("既存のアノテーションを上書きします（2 件）");
+  await expect(overwrites).toContainText("残すときは、その行を SQL から消してから実行します。");
+  const columnRow = overwrites.getByRole("row", { name: /APP\.INVOICES\.TOTAL_AMOUNT/ });
+  await expect(columnRow).toContainText("DESCRIPTION");
+  await expect(columnRow).toContainText("請求金額");
+  await expect(columnRow).toContainText("税込の請求金額");
+  // 表そのものへの上書きは対象を表の名前だけで出し、今の値が無ければ「-」。
+  const tableRow = overwrites.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "APP.INVOICES", exact: true }) });
+  await expect(tableRow.getByRole("cell", { name: "-", exact: true })).toBeVisible();
+  await expect(executePanel.getByLabel("SQL(セミコロン区切りで複数文を入力可能)")).toHaveValue(/REPLACE "DESCRIPTION"/);
+  await expectNoHorizontalScroll(page);
+  await overwrites.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("annotation-overwrites.png") });
+
+  // 上書きが無ければ Banner は出さない。
+  await page.unroute("**/api/nl2sql/annotations/generate-sql");
+  await page.route("**/api/nl2sql/annotations/generate-sql", (route) =>
+    fulfillJson(route, { sql: "ALTER TABLE \"APP\".\"INVOICES\" ANNOTATIONS (ADD IF NOT EXISTS \"DESCRIPTION\" '請求');", source: "deterministic", warnings: [], timing, annotation_overwrites: [] })
+  );
+  await page.getByRole("tab", { name: "入力確認・SQL 生成", exact: true }).click();
+  await page.locator("#annotation-management-panel-input").getByRole("button", { name: "SQL 生成" }).click();
+  await expect(executePanel.getByLabel("SQL(セミコロン区切りで複数文を入力可能)")).toHaveValue(/ADD IF NOT EXISTS/);
+  await expect(overwrites).toHaveCount(0);
 });
 
 test("table and view management object lists load more and find unloaded objects", async ({ page }) => {
@@ -16970,12 +17171,17 @@ test("table and view management pages run guarded DDL and AI workflows", { tag: 
   await page.getByRole("option", { name: /INVOICES/ }).check();
   await page.getByRole("button", { name: "情報を取得", exact: true }).click();
   await expect(page.getByLabel("構造情報")).toHaveValue(/OBJECT: APP\.INVOICES/);
-  await page.getByLabel("サンプル件数").fill("10");
-  await page.getByRole("button", { name: "SQL 生成" }).click();
-  await expect.poll(() => api.metadataSamplesPayload?.sample_limit).toBe(10);
-  await expect.poll(() => api.commentGeneratePayload?.sample_text).toContain(
-    "CUSTOMER_NAME: 架空商事, 見本商店"
+  // 値の例は「情報を取得」で backend が採ったものを出すだけ（件数の欄は無い。#6355）。
+  await expect(page.getByLabel("サンプル件数")).toHaveCount(0);
+  await expect(page.getByLabel("値の例と採取の状態", { exact: true })).toHaveValue(
+    /CUSTOMER_NAME: 架空商事, 見本商店 \[ALL\]/
   );
+  await page.getByRole("button", { name: "SQL 生成" }).click();
+  // 生成の材料は backend が保存したカタログから読むので、画面の文（値の例など）は送らない。
+  await expect.poll(() => api.commentGeneratePayload).toEqual({
+    targets: [{ owner: "APP", object_name: "INVOICES", object_type: "table" }],
+    extra_text: "",
+  });
   const commentExecutePanel = page.locator("#comment-management-panel-execute");
   await expect(page.getByLabel("SQL(セミコロン区切りで複数文を入力可能)")).toHaveValue(
     /COMMENT ON COLUMN "APP"\."INVOICES"\."TOTAL_AMOUNT" IS '税込請求金額';/
@@ -17429,57 +17635,11 @@ test("未知の実行エラーでは SQL の修正例を推測表示しない", 
   await expect(panel.getByRole("region", { name: "具体的な対応例" })).toHaveCount(0);
 });
 
-test("metadata sample limit zero omits samples and reports retrieval errors", async ({ page }) => {
-  const api = await mockNl2SqlApi(page);
-
-  await page.goto("/comment-management");
-  await page.getByRole("option", { name: /INVOICES/ }).check();
-  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
-  await page.getByLabel("サンプル件数").fill("0");
-  const commentInputPanel = page.locator("#comment-management-panel-input");
-  await expect(commentInputPanel).toBeVisible();
-  await commentInputPanel.getByRole("button", { name: "SQL 生成" }).click();
-
-  await expect.poll(() => api.metadataSamplesPayload?.sample_limit).toBe(0);
-  await expect.poll(() => api.commentGeneratePayload?.sample_text).toBe("");
-
-  await page.route("**/api/nl2sql/metadata-samples", (route) =>
-    route.fulfill({
-      status: 500,
-      contentType: "application/json",
-      body: JSON.stringify({ detail: "取得失敗" }),
-    })
-  );
-  await page.goto("/annotation-management");
-  await page.getByRole("option", { name: /INVOICES/ }).check();
-  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
-  await expect(page.getByLabel("構造情報")).toHaveValue(/OBJECT: APP\.INVOICES/);
-  const annotationInputPanel = page.locator("#annotation-management-panel-input");
-  await expect(annotationInputPanel).toBeVisible();
-  await annotationInputPanel.getByRole("button", { name: "SQL 生成" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
-});
-
 test("件数の数値の欄は、空にしても入力中の文字を残し、範囲内の整数になったときだけ値を変える", async ({ page }) => {
   const api = await mockNl2SqlApi(page);
   await page.setViewportSize({ width: 375, height: 812 });
 
-  // コメント管理のサンプル件数（0〜100）。空にしても即 0 にせず、範囲外は欄を離れると直前の値に戻す。
-  await page.goto("/comment-management");
-  await page.getByRole("option", { name: /INVOICES/ }).check();
-  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
-  const sampleLimit = page.getByLabel("サンプル件数");
-  await sampleLimit.fill("");
-  await expect(sampleLimit).toHaveValue("");
-  await sampleLimit.pressSequentially("25");
-  await expect(sampleLimit).toHaveValue("25");
-  await sampleLimit.fill("150");
-  await expect(sampleLimit).toHaveValue("150");
-  await sampleLimit.blur();
-  await expect(sampleLimit).toHaveValue("25");
-  await page.locator("#comment-management-panel-input").getByRole("button", { name: "SQL 生成" }).click();
-  await expect.poll(() => api.metadataSamplesPayload?.sample_limit).toBe(25);
-
+  // 空にしても即 0 にせず、範囲外・整数でない値は欄を離れると直前の値に戻す。
   // 合成データ生成の生成件数（1〜100）とサンプル行数（0〜100）。
   await page.goto("/data-management");
   await page.getByRole("tab", { name: "合成データ生成" }).click();
@@ -18176,7 +18336,7 @@ test("workspace: コメントの手編集を保持して対象の失効を再検
   await sql.fill("COMMENT ON TABLE APP.INVOICES IS '作業中の説明';");
   await panel.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   await (await openSidebarNav(page)).locator('a[href="/table-management"]').first().click();
-  await page.route("**/api/nl2sql/db-admin/tables/INVOICES**", (route) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "対象が見つかりません。最新の対象を確認してください。" }) }));
+  await page.route("**/api/nl2sql/metadata-inputs", (route) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "対象が見つかりません。最新の対象を確認してください。" }) }));
   await (await openSidebarNav(page)).locator('a[href="/comment-management"]').first().click();
   await expect(sql).toHaveValue("COMMENT ON TABLE APP.INVOICES IS '作業中の説明';");
   // 画面へ戻ったときの取り直しは区画を移さないので、失敗は開いている「SQL 実行」の区画の先頭に、取得の文と理由で出す
@@ -19128,8 +19288,9 @@ test("データの管理は切り詰めの Oracle のエラーの原因をダイ
 });
 
 for (const mode of ["comment", "annotation"] as const) {
-  for (const phase of ["samples", "generation"] as const) {
-    test(`${mode} SQL生成の${phase}待機中に入力が変われば旧応答を破棄する`, async ({ page }) => {
+  // 生成の待機中に対象の選択か追加入力が変われば、旧応答を破棄する（値の例は「情報を取得」で取るので、生成の前の段は無い。#6355）。
+  for (const change of ["selection", "extra"] as const) {
+    test(`${mode} SQL生成の待機中に${change === "selection" ? "対象" : "追加入力"}が変われば旧応答を破棄する`, async ({ page }) => {
       await mockNl2SqlApi(page);
       await page.goto(`/${mode}-management`);
       await page.getByRole("option", { name: /INVOICES/ }).check();
@@ -19137,27 +19298,23 @@ for (const mode of ["comment", "annotation"] as const) {
       await expect(page.getByLabel("構造情報")).toHaveValue(/INVOICES/);
       const gate = createRequestGate();
       const generationPath = `/api/nl2sql/${mode === "comment" ? "comments" : "annotations"}/generate-sql`;
-      const delayedPath = phase === "samples" ? "/api/nl2sql/metadata-samples" : generationPath;
-      let calls = 0;
-      page.on("request", (request) => { if (request.url().endsWith(generationPath)) calls += 1; });
-      await page.route(`**${delayedPath}`, async (route) => { await gate.promise; await route.fallback(); });
-      const request = page.waitForRequest(`**${delayedPath}`);
+      await page.route(`**${generationPath}`, async (route) => { await gate.promise; await route.fallback(); });
+      const request = page.waitForRequest(`**${generationPath}`);
       await page.getByRole("button", { name: "SQL 生成", exact: true }).click();
       await request;
-      if (phase === "samples") {
+      if (change === "selection") {
         await page.getByRole("tab", { name: "対象選択", exact: true }).click();
         await page.getByRole("option", { name: /INVOICES/ }).uncheck();
       } else {
         await page.getByRole("tab", { name: "入力確認・SQL 生成", exact: true }).click();
         await page.getByLabel("追加入力").fill("入力を変更したので旧結果を採用しない");
       }
-      const response = page.waitForResponse(`**${delayedPath}`);
+      const response = page.waitForResponse(`**${generationPath}`);
       gate.release();
       await response;
       await page.getByRole("tab", { name: "SQL 実行", exact: true }).click();
       await expect(page.getByTestId(`${mode}-management-execute-result-detail-skeleton`)).toHaveCount(0);
       await expect(page.getByLabel("SQL(セミコロン区切りで複数文を入力可能)")).toHaveValue("");
-      if (phase === "samples") expect(calls).toBe(0);
       await expect(page.getByRole("button", { name: "SQL 実行", exact: true })).toBeDisabled();
     });
   }
@@ -21044,7 +21201,7 @@ test("コメント管理の取得・生成の失敗は、結果の区画に失�
   await page.setViewportSize({ width: 1280, height: 900 });
   let failDetails = true;
   await page.route(
-    (url) => url.pathname === "/api/nl2sql/db-admin/tables/INVOICES",
+    (url) => url.pathname === "/api/nl2sql/metadata-inputs",
     (route) => (failDetails ? route.fulfill({ status: 500, json: { detail: "合成の取得の失敗" } }) : route.fallback())
   );
   await page.goto("/comment-management");

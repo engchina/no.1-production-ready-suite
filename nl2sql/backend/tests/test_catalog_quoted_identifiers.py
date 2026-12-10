@@ -10,6 +10,11 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 
+from app.features.nl2sql.db_profiling.profiling import (
+    ProfilingColumn,
+    SamplingCircuitBreaker,
+    profile_table,
+)
 from app.features.nl2sql.incremental_store import (
     MemoryIncrementalNl2SqlRepository,
     OracleIncrementalNl2SqlRepository,
@@ -214,6 +219,8 @@ def test_refresh_target_keys_do_not_collapse_same_name_objects() -> None:
 
 
 class _Cursor:
+    description: list[tuple[str]] = []
+
     def __init__(self, results: list[list[tuple[Any, ...]]]) -> None:
         self.results = results
         self.executed: list[tuple[str, dict[str, Any]]] = []
@@ -343,9 +350,7 @@ def test_adapter_manifest_and_catalog_fetch_keep_catalog_case() -> None:
         ("SALES", "Mixed_Case", "", "Amount", "", "NUMBER", "Y", 1, 0, "TABLE"),
     ]
     cursor = _Cursor([rows, [], []])
-    catalog = _adapter(cursor).fetch_catalog(
-        include_samples=False, object_keys={("SALES", "Mixed_Case")}
-    )
+    catalog = _adapter(cursor).fetch_catalog(object_keys={("SALES", "Mixed_Case")})
 
     assert "Mixed_Case" in cursor.executed[0][1].values()
     assert "MIXED_CASE" not in cursor.executed[0][1].values()
@@ -355,16 +360,27 @@ def test_adapter_manifest_and_catalog_fetch_keep_catalog_case() -> None:
     ]
 
 
-def test_adapter_detail_samples_use_quoted_catalog_names() -> None:
-    cursor = _Cursor([[("AMOUNT",), ("Amount",)], [("10",)]])
-    samples, warnings = _adapter(cursor).fetch_metadata_sample_values(
-        [{"owner": "SALES", "object_name": '"Mixed_Case"', "columns": ['"Amount"']}], 3
+def test_profiling_uses_quoted_catalog_names() -> None:
+    # 値の採取（#6355）は catalog の名前を引用して読み、`Amount` と `AMOUNT` を取り違えない。
+    executed: list[str] = []
+
+    def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+        executed.append(sql)
+        return ["AMOUNT", "Amount"], [(1, 10), (2, 10)]
+
+    result = profile_table(
+        owner="SALES",
+        table_name="Mixed_Case",
+        columns=[ProfilingColumn("AMOUNT", "NUMBER"), ProfilingColumn("Amount", "NUMBER")],
+        query=query,
+        breaker=SamplingCircuitBreaker(),
     )
 
-    assert warnings == []
-    assert cursor.executed[0][1] == {"owner": "SALES", "object_name": "Mixed_Case"}
-    assert 'SELECT DISTINCT "Amount" FROM "SALES"."Mixed_Case"' in cursor.executed[1][0]
-    assert samples == {QUOTED: {"Amount": ["10"]}}
+    assert executed[0] == (
+        'SELECT "AMOUNT", "Amount" FROM "SALES"."Mixed_Case" FETCH FIRST 1000 ROWS ONLY'
+    )
+    assert result.columns["AMOUNT"].sample_values == ["1", "2"]
+    assert result.columns["Amount"].sample_values == ["10"]
 
 
 # --- オントロジー ----------------------------------------------------------------------

@@ -22,7 +22,13 @@ from pr_system_settings.model import ModelSettingsStore, estimate_input_tokens
 
 from app.features.nl2sql import enterprise_ai_client as module
 from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
-from app.features.nl2sql.models import MetadataSqlGenerateRequest
+from app.features.nl2sql.models import (
+    MetadataSqlGenerateRequest,
+    SchemaCatalog,
+    SchemaColumn,
+    SchemaColumnProfile,
+    SchemaTable,
+)
 from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.features.nl2sql.structured_outputs import SqlOutput, response_format
@@ -137,19 +143,123 @@ def _service(settings: Settings) -> Nl2SqlService:
 
 
 def _request(service: Nl2SqlService, count: int, columns: int = 10) -> MetadataSqlGenerateRequest:
+    """コメントの無い合成の表を catalog に置き、それを選んだ生成の要求を返す（#6355）。"""
     names = [f"T{index:02d}" for index in range(1, count + 1)]
-    blocks = [
-        "\n".join(
-            [f"OBJECT: {name}", "TYPE: table", "COMMENT: -", "COLUMNS:"]
-            + [f"- C{column}: NUMBER NULLABLE=Y COMMENT=-" for column in range(1, columns + 1)]
-        )
-        for name in names
-    ]
-    return MetadataSqlGenerateRequest(
-        targets=[{"object_name": name, "object_type": "table"} for name in names],
-        structure_text="\n\n".join(blocks),
-        primary_key_text="\n\n".join(f"OBJECT: {name}\n{name}_PK P(C1)" for name in names),
+    owner = service._db_admin_object_identity("T01").owner
+    service._catalog = SchemaCatalog(
+        refreshed_at="2026-12-11T00:00:00+00:00",
+        tables=[
+            SchemaTable(
+                owner=owner,
+                table_name=name,
+                logical_name=name,
+                table_type="table",
+                columns=[
+                    SchemaColumn(
+                        column_name=f"C{column}",
+                        logical_name=f"C{column}",
+                        data_type="NUMBER",
+                        sample_values=[str(column)],
+                        profile=SchemaColumnProfile(sampling="sampled"),
+                    )
+                    for column in range(1, columns + 1)
+                ],
+            )
+            for name in names
+        ],
     )
+    return MetadataSqlGenerateRequest(
+        targets=[{"object_name": name, "object_type": "table"} for name in names]
+    )
+
+
+_TABLE_LINE = re.compile(r"^表: (\S+?)(?:（|$)", flags=re.M)
+_COLUMN_LINE = re.compile(r"^  - (\S+) \(", flags=re.M)
+
+
+class _MetadataModel:
+    """値だけを返す構造化出力（#6355）のスタブ。推論 + 列ごとの token が上限を超えたら未完了。"""
+
+    def __init__(
+        self, *, tokens_per_column: int = 50, fail_tables: frozenset[str] = frozenset()
+    ) -> None:
+        self.tokens_per_column = tokens_per_column
+        self.fail_tables = fail_tables
+        self.payloads: list[dict[str, Any]] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        self.payloads.append(payload)
+        content = str(payload["input"][0]["content"])
+        tables = _TABLE_LINE.findall(content)
+        columns = _COLUMN_LINE.findall(content)
+        budget = int(payload["max_output_tokens"])
+        needed = _REASONING_TOKENS + self.tokens_per_column * len(columns)
+        if budget < needed or self.fail_tables.intersection(tables):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "incomplete",
+                    "incomplete_details": {"reason": "max_output_tokens"},
+                    "output": [
+                        {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "…"}]}
+                    ],
+                    "usage": {
+                        "input_tokens": 934,
+                        "output_tokens": budget,
+                        "output_tokens_details": {
+                            "reasoning_tokens": min(budget, _REASONING_TOKENS)
+                        },
+                    },
+                },
+            )
+        name = payload["text"]["format"]["name"]
+        body: dict[str, Any]
+        if name == "ColumnDescriptionResult":
+            body = {
+                "table_description": "AI の表" if "コメント: なし" in content else "",
+                "descriptions": [
+                    {"column_name": column, "description": "AI の説明"} for column in columns
+                ],
+            }
+        elif name == "AnnotationTermsResult":
+            body = {
+                "table_aliases": ["AI の別名"],
+                "columns": [
+                    {"column_name": column, "aliases": ["AI の別名"], "units": ""}
+                    for column in columns
+                ],
+            }
+        else:
+            assert name == "DomainProposalResult"
+            body = {
+                "domains": [
+                    {
+                        "name": "C1_D",
+                        "description": "AI のドメイン",
+                        "aliases": [],
+                        "units": "",
+                        "columns": [{"table_name": table, "column_name": "C1"} for table in tables],
+                        "restrict_to_observed_values": False,
+                    }
+                ]
+            }
+        text = json.dumps(body, ensure_ascii=False)
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [
+                    {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "…"}]},
+                    {"type": "message", "content": [{"type": "output_text", "text": text}]},
+                ],
+                "usage": {
+                    "input_tokens": 934,
+                    "output_tokens": needed,
+                    "output_tokens_details": {"reasoning_tokens": _REASONING_TOKENS},
+                },
+            },
+        )
 
 
 def test_old_common_limit_is_ignored_and_model_capacity_is_respected(
@@ -184,7 +294,7 @@ def test_old_common_limit_is_ignored_and_model_capacity_is_respected(
         env_file=lambda _settings: tmp_path / ".env",
     ).load(settings)
     assert settings.oci_enterprise_ai_models[0].max_output_tokens == 32_768
-    model = _ReasoningModel()
+    model = _MetadataModel()
     _mock_http(monkeypatch, model)
     service = _service(settings)
 
@@ -192,16 +302,18 @@ def test_old_common_limit_is_ignored_and_model_capacity_is_respected(
 
     assert result.source == "oci_enterprise_ai"
     assert result.fallback is False
-    assert [payload["max_output_tokens"] for payload in model.payloads] == [32_768]
-    assert model.payloads[0]["reasoning"] == {"effort": "medium"}
+    # 列の説明の段は表ごとに呼ぶ（#6355）。どの呼び出しも登録容量の予算で送る。
+    assert [payload["max_output_tokens"] for payload in model.payloads] == [32_768] * 5
+    assert all(payload["reasoning"] == {"effort": "medium"} for payload in model.payloads)
     assert result.sql.count("COMMENT ON TABLE") == 5
+    assert result.sql.count("'AI の表'") == 5
 
 
 def test_online_uses_single_budget_without_changing_reasoning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """オンライン生成はモデル容量とは別の単一予算で呼ぶ。"""
-    model = _ReasoningModel(tokens_per_target=8_000)
+    model = _MetadataModel(tokens_per_column=800)
     _mock_http(monkeypatch, model)
     service = _service(_settings(max_input_tokens=1_000_000, max_output_tokens=131_072))
 
@@ -209,73 +321,80 @@ def test_online_uses_single_budget_without_changing_reasoning(
 
     assert result.source == "oci_enterprise_ai"
     assert result.fallback is False
-    assert [payload["max_output_tokens"] for payload in model.payloads] == [65_536]
+    assert [payload["max_output_tokens"] for payload in model.payloads] == [65_536] * 5
 
 
-def test_many_tables_are_split_into_batches_and_succeed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """上限の小さいモデルでも、表を組に分けると 1 回の出力が上限に収まる。"""
-    model = _ReasoningModel(tokens_per_target=280)
+def test_columns_are_described_per_table_in_batches_of_fifteen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """上限の小さいモデルでも、表ごと・15 列ずつに分けると 1 回の出力が上限に収まる（#6355）。"""
+    model = _MetadataModel(tokens_per_column=180)
     _mock_http(monkeypatch, model)
-    # 12 表を 1 回で呼ぶと 1198 + 280 × 12 = 4558 > 4096 で未完了、10 表 + 2 表なら収まる。
+    # 20 列を 1 回で呼ぶと 1198 + 180 × 20 = 4798 > 4096 で未完了、15 列 + 5 列なら収まる。
     service = _service(_settings(max_output_tokens=4_096))
 
-    result = service.generate_comment_sql(_request(service, 12))
+    result = service.generate_comment_sql(_request(service, 3, columns=20))
 
     assert result.source == "oci_enterprise_ai"
     assert result.fallback is False
-    assert sorted(len(_targets_in(payload)) for payload in model.payloads) == [2, 10]
+    assert sorted(
+        len(_COLUMN_LINE.findall(str(p["input"][0]["content"]))) for p in model.payloads
+    ) == [
+        5,
+        5,
+        5,
+        15,
+        15,
+        15,
+    ]
     assert all(payload["max_output_tokens"] == 4_096 for payload in model.payloads)
-    assert result.sql.count("COMMENT ON TABLE") == 12
-    # 組ごとの入力には、ほかの組の表の塊を入れない。
-    for payload in model.payloads:
-        content = str(payload["input"][0]["content"])
-        targets = _targets_in(payload)
-        assert content.count("OBJECT: ") == 2 * len(targets)
-
-
-def test_annotation_and_domain_are_split_too(monkeypatch: pytest.MonkeyPatch) -> None:
-    annotation_model = _ReasoningModel(
-        tokens_per_target=280,
-        sql_for=lambda targets: "\n".join(
-            f"ALTER TABLE {name} ANNOTATIONS (ADD OR REPLACE \"DESCRIPTION\" 'AI の説明');"
-            for name in targets
-        ),
+    # 1 回の入力には 1 つの表だけを入れる。
+    assert all(
+        len(_TABLE_LINE.findall(str(payload["input"][0]["content"]))) == 1
+        for payload in model.payloads
     )
-    _mock_http(monkeypatch, annotation_model)
+    assert result.sql.count("'AI の説明'") == 60
+
+
+def test_annotation_and_domain_return_values_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = _MetadataModel(tokens_per_column=50)
+    _mock_http(monkeypatch, model)
     service = _service(_settings(max_output_tokens=4_096))
-    annotations = service.generate_annotation_sql(_request(service, 12))
+    annotations = service.generate_annotation_sql(_request(service, 3))
     assert annotations.source == "oci_enterprise_ai"
     assert annotations.fallback is False
-    assert annotations.sql.count("ANNOTATIONS") == 12
-
-    domain_model = _ReasoningModel(
-        tokens_per_target=280,
-        sql_for=lambda targets: f"CREATE DOMAIN IF NOT EXISTS D_{len(targets)} AS NUMBER;",
+    # 表ごとに説明の段と同義語・単位の段を呼び、文はコードが組み立てる。
+    assert (
+        sorted(p["text"]["format"]["name"] for p in model.payloads)
+        == ["AnnotationTermsResult"] * 3 + ["ColumnDescriptionResult"] * 3
     )
+    assert annotations.sql.count("ADD OR REPLACE \"ALIASES\" 'AI の別名'") == 33
+    assert annotations.sql.count("ADD OR REPLACE \"DESCRIPTION\" 'AI の説明'") == 30
+
+    domain_model = _MetadataModel(tokens_per_column=10)
     _mock_http(monkeypatch, domain_model)
-    domains = service.generate_domain_sql(_request(service, 12))
+    domains = service.generate_domain_sql(_request(service, 3))
     assert domains.source == "oci_enterprise_ai"
     assert domains.fallback is False
-    assert [len(_targets_in(payload)) for payload in domain_model.payloads] == [10, 2]
-    # ドメインは順に呼び、前の組で作るドメインを次の組に渡す（同じ意味の列で再利用させる）。
-    second = str(domain_model.payloads[1]["input"][0]["content"])
-    assert "この生成の前の組で作るドメイン" in second
-    assert "D_10" in second
+    # ドメインの案は全部の表を 1 回で聞く（表をまたいで同じ業務の値をまとめる）。
+    assert len(domain_model.payloads) == 1
+    assert domains.sql.count("CREATE DOMAIN IF NOT EXISTS") == 1
+    assert domains.sql.count("ADD DOMAIN") == 3
 
 
 def test_failure_shows_reason_limit_and_usage_without_secret(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """次の段階を送れない容量なら終了し、理由・上限・usageを失敗の詳細に残す。"""
-    model = _ReasoningModel(tokens_per_target=200)
+    model = _MetadataModel(tokens_per_column=200)
     _mock_http(monkeypatch, model)
     service = _service(_settings(max_output_tokens=1_200))
 
     result = service.generate_comment_sql(_request(service, 5))
 
-    # 同じ上限や推論量の変更での追加要求は送らない。
-    assert [payload["max_output_tokens"] for payload in model.payloads] == [1_200]
-    assert [payload["reasoning"] for payload in model.payloads] == [{"effort": "medium"}]
+    # 同じ上限や推論量の変更での追加要求は送らない（表ごとに 1 回）。
+    assert [payload["max_output_tokens"] for payload in model.payloads] == [1_200] * 5
+    assert [payload["reasoning"] for payload in model.payloads] == [{"effort": "medium"}] * 5
     assert result.source == "deterministic"
     assert result.fallback is True
     assert result.fallback_objects == []
@@ -283,27 +402,25 @@ def test_failure_shows_reason_limit_and_usage_without_secret(
     assert "理由=max_output_tokens" in result.fallback_detail
     assert "出力の上限=1200 tokens" in result.fallback_detail
     assert "使った出力=1200 tokens（うち推論 1198）" in result.fallback_detail
-    # 規則ベースの SQL の理由は warnings に重ねない。secret は出さない。
+    # 規則ベースは名前をそのまま入れる。理由は warnings に重ねない。secret は出さない。
+    assert result.sql.count("COMMENT ON TABLE") == 5
     assert not any("fallback" in warning for warning in result.warnings)
     assert _API_KEY not in result.model_dump_json()
 
 
-def test_partial_failure_marks_only_the_failed_batch(monkeypatch: pytest.MonkeyPatch) -> None:
-    model = _ReasoningModel(tokens_per_target=280, fail_targets=frozenset())
+def test_partial_failure_marks_only_the_failed_table(monkeypatch: pytest.MonkeyPatch) -> None:
     service = _service(_settings(max_output_tokens=4_096))
     failing = service._db_admin_object_identity("T11").qualified_name
-    model.fail_targets = frozenset({failing})
+    model = _MetadataModel(tokens_per_column=50, fail_tables=frozenset({failing}))
     _mock_http(monkeypatch, model)
 
     result = service.generate_comment_sql(_request(service, 12))
 
     assert result.source == "oci_enterprise_ai"
     assert result.fallback is True
-    assert result.fallback_objects == [
-        service._db_admin_object_identity(name).qualified_name for name in ("T11", "T12")
-    ]
-    assert result.sql.count("'AI のコメント'") == 10
-    assert "T11" in result.sql and "T12" in result.sql
+    assert result.fallback_objects == [failing]
+    assert result.sql.count("'AI の表'") == 11
+    assert "IS 'T11';" in result.sql
     assert result.fallback_detail.startswith(failing)
 
 

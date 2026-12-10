@@ -146,6 +146,7 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
     MigrationArtifact(
         24, "024_db_admin_chat_conversations.sql", "DB admin chat conversation history"
     ),
+    MigrationArtifact(25, "025_schema_profiling.sql", "schema annotations and value profiling"),
 )
 
 # DROP 対象は必ずこの manifest に明記する。NL2SQL_* の prefix scan は使用しない。

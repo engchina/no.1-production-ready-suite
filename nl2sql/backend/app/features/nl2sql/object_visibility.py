@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 
-from .models import SchemaCatalog, SchemaObjectPage
+from app.settings import get_settings
+
+from .models import SchemaCatalog, SchemaObjectPage, SchemaTable
 
 # 名前に含むと Oracle の内部 object とみなす文字（例: Oracle Text の索引の内部表 `DR$…$B`、
 # vector 索引の内部表 `VECTOR$…$HNSW_CHECKPOINTS`。owner 名にも使う）。
@@ -164,11 +166,27 @@ def is_user_visible_schema_object(owner: str, object_name: str) -> bool:
     return owner_visible and is_user_visible_object_name(object_name)
 
 
+def shared_catalog_table(table: SchemaTable) -> SchemaTable:
+    """DeepSec の行の可視範囲は actor ごとに異なるため、共有カタログに採取結果を載せない。"""
+    if not get_settings().oracle_deepsec_enabled:
+        return table
+    if not table.profiled_at and not any(c.sample_values or c.profile for c in table.columns):
+        return table
+    return table.model_copy(
+        update={
+            "columns": [
+                c.model_copy(update={"sample_values": [], "profile": None}) for c in table.columns
+            ],
+            "profiled_at": "",
+        }
+    )
+
+
 def filter_user_visible_catalog(catalog: SchemaCatalog) -> SchemaCatalog:
     """过滤旧 snapshot/cache 中残留的系统对象及其依赖。"""
 
     tables = [
-        table
+        shared_catalog_table(table)
         for table in catalog.tables
         if is_user_visible_schema_object(table.owner, table.table_name)
     ]
@@ -181,7 +199,11 @@ def filter_user_visible_catalog(catalog: SchemaCatalog) -> SchemaCatalog:
             dependency.referenced_name,
         )
     ]
-    if len(tables) == len(catalog.tables) and len(dependencies) == len(catalog.view_dependencies):
+    if (
+        len(tables) == len(catalog.tables)
+        and len(dependencies) == len(catalog.view_dependencies)
+        and all(left is right for left, right in zip(tables, catalog.tables, strict=True))
+    ):
         return catalog
     return catalog.model_copy(
         deep=True,

@@ -24,8 +24,10 @@ import {
   ListPicker,
   type ListPickerItem,
   TextareaField,
-  TextField,
   FormGrid,
+  DataTable,
+  type DataTableColumn,
+  SelectField,
   FilterSelect,
   FormStatus,
   isFilterActive,
@@ -33,7 +35,7 @@ import {
 } from "@production-ready/ui";
 
 import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
-import { apiGet, apiPost, isTimeoutError } from "@/lib/api";
+import { apiPost, apiPut, isTimeoutError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useValuesChanged } from "@/lib/render-sync";
 import { t } from "@/lib/i18n";
@@ -54,10 +56,9 @@ import {
 } from "../components/DbObjectManagementShared";
 import { DbObjectName } from "../components/DbObjectName";
 import { StatementRunnerCard } from "../components/DbAdminShared";
-import { buildMetadataInputTexts } from "../metadataSql";
+import { buildMetadataInputTexts, samplingRows, type SamplingRow } from "../metadataSql";
 import { useDbAdminObjects } from "../incrementalQueries";
 import { dbAdminObjectCountsFromPage } from "../dbAdminObjectCounts";
-import { useNumberDraft } from "../useNumberDraft";
 import { useSchemaRefreshCoordinator } from "../SchemaRefreshCoordinator";
 import {
   SchemaRefreshHeaderStatus,
@@ -67,20 +68,21 @@ import {
 import { useMutationSchemaSync, type MutationSchemaSync } from "../useMutationSchemaSync";
 
 const METADATA_TARGET_LIMIT = 100;
-const METADATA_DETAIL_FETCH_BATCH_SIZE = 10;
 import type {
-  DbAdminObjectDetail,
+  AnnotationOverwrite,
+  ColumnSamplingOverride,
   DbAdminExecuteData,
   DbAdminObjectSummary,
   DbAdminStatementPolicy,
   DomainInventoryData,
-  DomainInventoryPayload,
   DomainOperation,
+  MetadataInputObject,
+  MetadataInputsData,
+  MetadataInputsPayload,
   MetadataSqlGenerateData,
   MetadataSqlGeneratePayload,
-  MetadataSqlSampleData,
-  MetadataSqlSamplePayload,
   MetadataSqlTarget,
+  SchemaSamplingRulePayload,
 } from "../types";
 
 /** ヘッダーの「スキーマを更新」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
@@ -99,29 +101,6 @@ interface MetadataTargetItem extends MetadataSqlTarget {
   comment: string;
 }
 
-const ANNOTATION_EXTRA_TEXT =
-  "ANNOTATIONSの安全な適用ガイド:\n" +
-  "- 語彙は \"DESCRIPTION\"(意味)、\"ALIASES\"(英語・日本語の同義語)、\"VALUES\"(コード値の意味)、\"UNITS\"(単位)、\"JOIN COLUMN\"(結合先)。名前は二重引用符で囲む\n" +
-  "- COMMENT: は入力項目名であり、annotation名には使わない。data_type / nullable は生成しない\n" +
-  "- VALUESはコメント・サンプルに根拠がある場合だけ付け、推測しない\n" +
-  "- DROPとADDは同一文で混在させず、別々のALTER文に分割。既存値の更新はADD OR REPLACE、新規のみはADD IF NOT EXISTS\n" +
-  "- DOMAIN=が付いた列はドメインから継承されるため \"JOIN COLUMN\" など表固有の情報だけを付ける\n" +
-  "- Select AIで使うには業務プロファイルの「アノテーションを利用」を有効にする\n" +
-  "例(表): ALTER TABLE CUST_MST ANNOTATIONS (ADD OR REPLACE \"DESCRIPTION\" 'Customer master. One row represents one customer.', ADD OR REPLACE \"ALIASES\" 'customers, 顧客');\n" +
-  "例(列): ALTER TABLE CUST_MST MODIFY (STAT_CD ANNOTATIONS (ADD OR REPLACE \"VALUES\" 'A = active (有効); I = inactive (休眠).'));\n" +
-  "例(ビュー列): ALTER VIEW SALES_V MODIFY (AMT ANNOTATIONS (ADD OR REPLACE \"UNITS\" 'Japanese yen (JPY).'));";
-
-const DOMAIN_EXTRA_TEXT =
-  "SQLドメインの安全な適用ガイド:\n" +
-  "- 1ドメイン = 1業務値(顧客ID、地域、状態、金額など)。複数テーブルで同じ意味の列は同じドメインを共有する\n" +
-  "- ドメインの型は列と同じ基本型にし、長さ・精度は列以下にする(STRICTは付けない)。文字型は長さ必須\n" +
-  "- 既存データが違反しうるCHECK制約は付けない(サンプルから値集合が明確な場合のみ)\n" +
-  "- ANNOTATIONSは \"DESCRIPTION\"(意味)、\"ALIASES\"(英語・日本語の同義語)、\"VALUES\"(コード値の意味)、\"UNITS\"(単位)で付ける。annotation名COMMENTは使わない\n" +
-  "- ビュー/MVの列には関連付けない。既にドメインが付いた列は MODIFY (<列>) DROP DOMAIN で外してから付け替える\n" +
-  "- 継承されるannotationをSelect AIで使うには業務プロファイルの「アノテーションを利用」を有効にする\n" +
-  "例(定義): CREATE DOMAIN IF NOT EXISTS CUSTOMER_ID_D AS NUMBER(10) ANNOTATIONS (\"DESCRIPTION\" 'Unique identifier for a customer.', \"ALIASES\" 'customer id, 顧客ID, 顧客番号');\n" +
-  "例(関連付け): ALTER TABLE ORD_TXN MODIFY (CUST_ID) ADD DOMAIN CUSTOMER_ID_D;";
-
 const MODE_CONFIG = {
   comment: {
     pageId: "comment-management",
@@ -131,7 +110,6 @@ const MODE_CONFIG = {
     subtitleKey: "metadataSql.comment.subtitle",
     runnerKey: "metadataSql.comment.runner",
     placeholderKey: "metadataSql.comment.placeholder",
-    extraText: "",
   },
   annotation: {
     pageId: "annotation-management",
@@ -141,7 +119,6 @@ const MODE_CONFIG = {
     subtitleKey: "metadataSql.annotation.subtitle",
     runnerKey: "metadataSql.annotation.runner",
     placeholderKey: "metadataSql.annotation.placeholder",
-    extraText: ANNOTATION_EXTRA_TEXT,
   },
   domain: {
     pageId: "domain-management",
@@ -151,7 +128,6 @@ const MODE_CONFIG = {
     subtitleKey: "metadataSql.domain.subtitle",
     runnerKey: "metadataSql.domain.runner",
     placeholderKey: "metadataSql.domain.placeholder",
-    extraText: DOMAIN_EXTRA_TEXT,
   },
 } as const satisfies Record<
   MetadataMode,
@@ -163,7 +139,6 @@ const MODE_CONFIG = {
     subtitleKey: Parameters<typeof t>[0];
     runnerKey: Parameters<typeof t>[0];
     placeholderKey: Parameters<typeof t>[0];
-    extraText: string;
   }
 >;
 
@@ -193,12 +168,14 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
   useWorkspaceRevalidation();
   const [activePanel, setActivePanel] = useWorkspaceState<MetadataPanel>("activePanel", "targets");
   const [selectedKeys, setSelectedKeys] = useWorkspaceState<string[]>("selectedKeys", []);
-  const [details, setDetails] = useState<DbAdminObjectDetail[]>([]);
+  const [details, setDetails] = useState<MetadataInputObject[]>([]);
+  // 「情報を取得」の警告（取り直せなかった表・カタログに無い表など。#6355）。
+  const [inputWarnings, setInputWarnings] = useState<string[]>([]);
   const [domainInventory, setDomainInventory] = useState<DomainInventoryData | null>(null);
   const [domainOperation, setDomainOperation] = useWorkspaceState<DomainOperation>("domainOperation", "create");
-  const [sampleLimit, setSampleLimit] = useWorkspaceState("sampleLimit", 10);
-  const [refreshedSampleText, setRefreshedSampleText] = useState<string | null>(null);
-  const [extraText, setExtraText] = useWorkspaceState("extraText", MODE_CONFIG[mode].extraText);
+  // 値の採取の上書きを保存している列（その行の選択欄だけ無効にする）。
+  const [savingSamplingKey, setSavingSamplingKey] = useState("");
+  const [extraText, setExtraText] = useWorkspaceState<string>("extraText", "");
   const [generated, setGenerated] = useState<MetadataSqlGenerateData | null>(null);
   const [generationResetSignal, setGenerationResetSignal] = useWorkspaceState("generationResetSignal", 0);
   const [targetSearch, setTargetSearch] = useWorkspaceState("targetSearch", "");
@@ -269,15 +246,11 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     () => selectedKeys.map((key) => targetFromKey(key)).filter(Boolean) as MetadataSqlTarget[],
     [selectedKeys]
   );
-  const inputTexts = useMemo(
-    () => buildMetadataInputTexts(details, sampleLimit),
-    [details, sampleLimit]
-  );
+  const inputTexts = useMemo(() => buildMetadataInputTexts(details), [details]);
   const generationSequence = useRef(0);
   const generationSignature = JSON.stringify([
     selectionSignature,
     inputTexts,
-    sampleLimit,
     extraText,
     mode === "domain" ? [domainOperation, domainInventory?.domain_text ?? ""] : null,
   ]);
@@ -379,8 +352,8 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     );
     setValidated(false);
     setDetails([]);
+    setInputWarnings([]);
     setDomainInventory(null);
-    setRefreshedSampleText(null);
     setGenerated(null);
   };
 
@@ -406,8 +379,8 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     clearOperationResults();
     setValidated(false);
     setDetails([]);
+    setInputWarnings([]);
     setDomainInventory(null);
-    setRefreshedSampleText(null);
     setGenerated(null);
   };
 
@@ -418,8 +391,8 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     clearOperationResults();
     setValidated(false);
     setDetails([]);
+    setInputWarnings([]);
     setDomainInventory(null);
-    setRefreshedSampleText(null);
     setGenerated(null);
   };
 
@@ -446,43 +419,23 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     setSelectionNotice("");
     clearOperationResults();
     try {
-      const nextDetails: DbAdminObjectDetail[] = [];
-      for (let index = 0; index < selectedTargets.length; index += METADATA_DETAIL_FETCH_BATCH_SIZE) {
-        const batch = selectedTargets.slice(index, index + METADATA_DETAIL_FETCH_BATCH_SIZE);
-        const batchDetails = await Promise.all(batch.map((target) => {
-          const params = new URLSearchParams();
-          if (target.owner) params.set("owner", target.owner);
-          const suffix = params.toString() ? `?${params.toString()}` : "";
-          return apiGet<DbAdminObjectDetail>(
-            isViewLikeTarget(target.object_type)
-              ? `/api/nl2sql/db-admin/views/${encodeURIComponent(target.object_name)}${suffix}`
-              : `/api/nl2sql/db-admin/tables/${encodeURIComponent(target.object_name)}${suffix}`
-          );
-        }));
-        nextDetails.push(...batchDetails);
-      }
-      let nextInventory: DomainInventoryData | null = null;
-      if (mode === "domain") {
-        // 既存ドメイン(定義と関連付け先)は更新/再作成/削除の判断材料。取得失敗は warning として残し、作成は続行できる。
-        const inventoryPayload: DomainInventoryPayload = {
-          targets: selectedTargets.filter((target) => target.object_type === "table"),
-        };
-        try {
-          nextInventory = await apiPost<DomainInventoryData>("/api/nl2sql/domains/inventory", inventoryPayload);
-        } catch (err) {
-          nextInventory = {
-            domains: [],
-            domain_text: "",
-            runtime: "",
-            warnings: [apiErrorMessage(err, t("metadataSql.error.details"))],
-          };
-        }
-      }
+      // 選んだ表だけを DB から取り直して保存し（構造・注釈・値の採取。#6355）、保存したものを受け取る。
+      const payload: MetadataInputsPayload = {
+        targets: selectedTargets,
+        include_domains: mode === "domain",
+      };
+      const data = await apiPost<MetadataInputsData>("/api/nl2sql/metadata-inputs", payload);
+      const nextDetails = data.objects;
+      const nextInventory: DomainInventoryData | null =
+        mode === "domain"
+          ? { domains: data.domains, domain_text: data.domain_text, runtime: data.runtime, warnings: [] }
+          : null;
       if (sequence !== validationSequence.current || validatingSelection !== currentSelection.current) return;
       setDetails(nextDetails);
+      setInputWarnings(data.warnings);
       setDomainInventory(nextInventory);
       setValidated(true);
-      if (!preserveWork) { setRefreshedSampleText(null); setGenerated(null); }
+      if (!preserveWork) setGenerated(null);
       if (!preserveWork) toast.success(t("metadataSql.toast.detailsLoaded", { count: nextDetails.length }));
     } catch (err) {
       if (sequence !== validationSequence.current || validatingSelection !== currentSelection.current) return;
@@ -515,39 +468,17 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     setMessage("");
     setGenerateError(null);
     try {
-      const samplePayload: MetadataSqlSamplePayload = {
-        targets: details.map((detail) => ({
-          owner: detail.owner,
-          object_name: detail.name,
-          object_type: normalizeMetadataTargetType(detail.object_type),
-          columns: detail.columns.map((column) => column.column_name),
-        })),
-        sample_limit: sampleLimit,
-      };
-      const samples = await apiPost<MetadataSqlSampleData>("/api/nl2sql/metadata-samples", samplePayload);
-      if (!isCurrent()) return;
-      setRefreshedSampleText(samples.sample_text);
+      // 生成の材料（構造・注釈・値の採取の結果）は backend が保存したカタログから読む（#6355）。
       const payload: MetadataSqlGeneratePayload = {
         targets: selectedTargets,
-        structure_text: inputTexts.structureText,
-        primary_key_text: inputTexts.primaryKeyText,
-        foreign_key_text: inputTexts.foreignKeyText,
-        sample_text: samples.sample_text,
         extra_text: extraText,
         ...(mode === "domain"
-          ? {
-              operation: domainOperation,
-              domain_text: domainInventory?.domain_text ?? "",
-              domains: domainInventory?.domains ?? [],
-            }
+          ? { operation: domainOperation, domains: domainInventory?.domains ?? [] }
           : {}),
       };
       const generatedSql = await apiPost<MetadataSqlGenerateData>(generatePath, payload);
       if (!isCurrent()) return;
-      setGenerated({
-        ...generatedSql,
-        warnings: [...(domainInventory?.warnings ?? []), ...samples.warnings, ...generatedSql.warnings],
-      });
+      setGenerated(generatedSql);
       setGenerationResetSignal((value) => value + 1);
       // AI で作れずに規則ベースにした結果（#1719）は、SQL 実行の区画の danger の Banner だけで示す
       // （同じ結果を成功の Toast と重ねない。messaging.md §4.2）。
@@ -556,6 +487,26 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
       if (isCurrent()) setGenerateError(err);
     } finally {
       if (sequence === generationSequence.current) setLoading("");
+    }
+  };
+
+  const saveSamplingRule = async (row: SamplingRow, sampling: ColumnSamplingOverride | null) => {
+    const payload: SchemaSamplingRulePayload = {
+      owner: row.owner,
+      object_name: row.objectName,
+      column_name: row.column.column_name,
+      sampling,
+    };
+    setSavingSamplingKey(row.key);
+    try {
+      await apiPut("/api/nl2sql/metadata-inputs/sampling-rules", payload);
+      toast.success(t("metadataSql.sampling.saved"));
+      // 次の取得から使う設定なので、選んだ表を取り直して状態をそろえる。
+      await fetchDetails(true, "auto");
+    } catch (err) {
+      toast.error(apiErrorMessage(err, t("metadataSql.sampling.error")));
+    } finally {
+      setSavingSamplingKey("");
     }
   };
 
@@ -695,8 +646,10 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
             // スピナーは 1 つ。SQL 生成と同じ）。実行の後・画面へ戻ったときの取り直しは領域が出す（#819）。
             detailsButtonSpinning={detailsOrigin !== "auto"}
             selectedCount={selectedTargets.length}
-            sampleLimit={sampleLimit}
-            sampleText={refreshedSampleText ?? inputTexts.sampleText}
+            objects={details}
+            warnings={inputWarnings}
+            savingSamplingKey={savingSamplingKey}
+            onSamplingChange={(row, sampling) => void saveSamplingRule(row, sampling)}
             extraText={extraText}
             loading={loading === "generate"}
             generateError={generateError}
@@ -709,10 +662,6 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
                   }
                 : null
             }
-            onSampleLimitChange={(value) => {
-              setSampleLimit(value);
-              setRefreshedSampleText(null);
-            }}
             onExtraTextChange={setExtraText}
             onGenerate={() => void generateSql()}
           />
@@ -993,13 +942,14 @@ function MetadataInputPanel({
   detailsError,
   detailsButtonSpinning,
   selectedCount,
-  sampleLimit,
-  sampleText,
+  objects,
+  warnings,
+  savingSamplingKey,
+  onSamplingChange,
   extraText,
   loading,
   generateError,
   domain,
-  onSampleLimitChange,
   onExtraTextChange,
   onGenerate,
 }: {
@@ -1014,8 +964,11 @@ function MetadataInputPanel({
   /** 情報の取得を始めた「情報を取得」のボタンが回っているか。 */
   detailsButtonSpinning: boolean;
   selectedCount: number;
-  sampleLimit: number;
-  sampleText: string;
+  /** 「情報を取得」で取り直した表（列ごとの値の採取の表に使う）。 */
+  objects: MetadataInputObject[];
+  warnings: string[];
+  savingSamplingKey: string;
+  onSamplingChange: (row: SamplingRow, sampling: ColumnSamplingOverride | null) => void;
   extraText: string;
   loading: boolean;
   /** ドメイン管理だけ: 操作種別と既存ドメイン。 */
@@ -1024,17 +977,9 @@ function MetadataInputPanel({
     inventory: DomainInventoryData | null;
     onOperationChange: (value: DomainOperation) => void;
   } | null;
-  onSampleLimitChange: (value: number) => void;
   onExtraTextChange: (value: string) => void;
   onGenerate: () => void;
 }) {
-  // 入力中の文字を欄で持ち、0〜100 の整数のときだけ値を変える（空にしても即 0 にしない。#1103）。
-  const sampleLimitDraft = useNumberDraft(sampleLimit, {
-    min: 0,
-    max: 100,
-    integer: true,
-    onChange: onSampleLimitChange,
-  });
   return (
     <div className="grid gap-4">
       <DbObjectPanelHeader
@@ -1080,25 +1025,20 @@ function MetadataInputPanel({
                 onChange={domain.onOperationChange}
               />
             ) : null}
-            <TextField
-              id={`${pageId}-sample-limit`}
-              label={t("metadataSql.input.sampleLimit")}
-              type="number"
-              min={0}
-              max={100}
-              {...sampleLimitDraft}
-              width="xs"
-              className="min-w-0"
-            />
             <StatusBadge icon={false} variant={detailsReady ? "info" : "neutral"} label={t("metadataSql.targets.selected", { count: selectedCount })} />
           </div>
 
           {/* 生成の材料（読み取り専用）と追加の指示は FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
           <FormGrid>
             <MetadataTextarea label={t("metadataSql.input.structure")} value={inputTexts.structureText} rows={8} />
-            <MetadataTextarea label={t("metadataSql.input.sample")} value={sampleText} rows={8} />
+            <MetadataTextarea label={t("metadataSql.input.sample")} value={inputTexts.sampleText} rows={8} />
             <MetadataTextarea label={t("metadataSql.input.pk")} value={inputTexts.primaryKeyText} rows={5} />
             <MetadataTextarea label={t("metadataSql.input.fk")} value={inputTexts.foreignKeyText} rows={5} />
+            <MetadataTextarea
+              label={t("metadataSql.input.annotations")}
+              value={inputTexts.annotationText || (detailsReady ? t("metadataSql.input.annotationsEmpty") : "")}
+              rows={5}
+            />
             {domain ? (
               <MetadataTextarea
                 label={t("metadataSql.input.domains")}
@@ -1107,7 +1047,15 @@ function MetadataInputPanel({
               />
             ) : null}
           </FormGrid>
-          <WarningsBanner warnings={domain?.inventory?.warnings} />
+          <WarningsBanner warnings={[...warnings, ...(domain?.inventory?.warnings ?? [])]} />
+          {detailsReady ? (
+            <SamplingRulesTable
+              pageId={pageId}
+              objects={objects}
+              savingKey={savingSamplingKey}
+              onChange={onSamplingChange}
+            />
+          ) : null}
 
           <FormGrid columns={1}>
             <TextareaField
@@ -1115,7 +1063,8 @@ function MetadataInputPanel({
               label={t("metadataSql.input.extra")}
               value={extraText}
               onChange={(event) => onExtraTextChange(event.currentTarget.value)}
-              rows={6}
+              placeholder={t("metadataSql.input.extraPlaceholder")}
+              rows={4}
               width="full"
             />
           </FormGrid>
@@ -1225,6 +1174,9 @@ function MetadataExecutePanel({
 
           {generated?.fallback ? <MetadataFallbackBanner pageId={pageId} generated={generated} /> : null}
           <WarningsBanner warnings={generated?.warnings} />
+          {generated?.annotation_overwrites?.length ? (
+            <AnnotationOverwritesBanner pageId={pageId} overwrites={generated.annotation_overwrites} />
+          ) : null}
 
           <StatementRunnerCard
             policy={policy}
@@ -1301,6 +1253,163 @@ function MetadataFallbackBanner({
           {generated.fallback_reason ? <p>{generated.fallback_reason}</p> : null}
           <ApiErrorDetailList
             details={detail ? [{ label: t("metadataSql.fallback.detailLabel"), value: detail }] : []}
+          />
+        </div>
+      </Banner>
+    </div>
+  );
+}
+
+/**
+ * 列ごとの値の採取の状態と上書き（#6355）。個人情報と判定した列・「採らない」にした列は値を採らず、AI にも渡さない。
+ * 選んだ表の全部の列を 1 つの表に並べ、狭い置き場所では表の中で横にスクロールする（列一覧の表と同じ）。
+ */
+function SamplingRulesTable({
+  pageId,
+  objects,
+  savingKey,
+  onChange,
+}: {
+  pageId: string;
+  objects: MetadataInputObject[];
+  savingKey: string;
+  onChange: (row: SamplingRow, sampling: ColumnSamplingOverride | null) => void;
+}) {
+  const rows = useMemo(() => samplingRows(objects), [objects]);
+  const columns: Array<DataTableColumn<SamplingRow>> = [
+    {
+      key: "column",
+      header: t("metadataSql.sampling.column"),
+      rowHeader: true,
+      headerClassName: "w-[30%]",
+      className: "break-all font-mono",
+      render: (row) => `${row.qualifiedName}.${row.column.column_name}`,
+    },
+    {
+      key: "status",
+      header: t("metadataSql.sampling.status"),
+      // 最も長い状態の文言（個人情報のため採らない）を切らない幅（表の幅の割合だと 375px の画面で切れる）。
+      headerClassName: "w-[12rem]",
+      render: (row) => <SamplingStatusBadge row={row} />,
+    },
+    {
+      key: "values",
+      header: t("metadataSql.sampling.values"),
+      className: "break-words text-fg-muted",
+      render: (row) => row.column.sample_values.join(", ") || "-",
+    },
+    {
+      key: "override",
+      header: t("metadataSql.sampling.override"),
+      headerClassName: "w-[9rem]",
+      render: (row) => (
+        <SelectField<"default" | ColumnSamplingOverride>
+          id={`${pageId}-sampling-${row.key}`}
+          label={t("metadataSql.sampling.overrideLabel", { column: `${row.qualifiedName}.${row.column.column_name}` })}
+          labelHidden
+          size="sm"
+          value={row.column.profile?.sampling_override ?? "default"}
+          options={[
+            { value: "default", label: t("metadataSql.sampling.option.default") },
+            { value: "include", label: t("metadataSql.sampling.option.include") },
+            { value: "exclude", label: t("metadataSql.sampling.option.exclude") },
+          ]}
+          disabled={Boolean(savingKey)}
+          onValueChange={(value) => onChange(row, value === "default" ? null : value)}
+          data-testid={`${pageId}-sampling-override-${row.key}`}
+        />
+      ),
+    },
+  ];
+  return (
+    <section className="grid min-w-0 gap-2" aria-labelledby={`${pageId}-sampling-heading`}>
+      <div className="grid gap-1">
+        <h3 id={`${pageId}-sampling-heading`} className="text-sm font-semibold text-fg">
+          {t("metadataSql.sampling.title")}
+        </h3>
+        <p className="text-sm text-fg-muted">{t("metadataSql.sampling.hint")}</p>
+      </div>
+      <DataTable
+        columns={columns}
+        rows={rows}
+        getRowKey={(row) => row.key}
+        tableClassName="w-full min-w-[44rem] table-fixed"
+        scrollAriaLabel={t("metadataSql.sampling.scrollLabel")}
+        scrollTestId={`${pageId}-sampling-table`}
+        stickyHeader
+        visibleRows={8}
+        dense
+      />
+    </section>
+  );
+}
+
+function SamplingStatusBadge({ row }: { row: SamplingRow }) {
+  const profile = row.column.profile;
+  const status = profile?.sampling ?? "not_profiled";
+  const variant =
+    status === "sampled" ? "success" : status === "pii" || status === "excluded" ? "warning" : "neutral";
+  return (
+    <span className="flex flex-wrap gap-1">
+      <StatusBadge icon={false} variant={variant} label={t(`metadataSql.sampling.status.${status}`)} />
+      {profile?.complete_values ? (
+        <StatusBadge icon={false} variant="info" label={t("metadataSql.sampling.allValues")} />
+      ) : null}
+      {profile?.is_unique ? <StatusBadge icon={false} variant="neutral" label={t("metadataSql.sampling.unique")} /> : null}
+    </span>
+  );
+}
+
+/** 生成した annotation が既存の値を上書きする所（#6355）。実行の前に確かめられるよう、警告の Banner の中に表で出す。 */
+function AnnotationOverwritesBanner({
+  pageId,
+  overwrites,
+}: {
+  pageId: string;
+  overwrites: AnnotationOverwrite[];
+}) {
+  const columns: Array<DataTableColumn<AnnotationOverwrite>> = [
+    {
+      key: "target",
+      header: t("metadataSql.overwrites.target"),
+      rowHeader: true,
+      headerClassName: "w-[30%]",
+      className: "break-all font-mono",
+      render: (row) => (row.column_name ? `${row.object_name}.${row.column_name}` : row.object_name),
+    },
+    {
+      key: "name",
+      header: t("metadataSql.overwrites.name"),
+      headerClassName: "w-[16%]",
+      className: "break-all font-mono",
+      render: (row) => row.annotation_name,
+    },
+    {
+      key: "current",
+      header: t("metadataSql.overwrites.current"),
+      className: "break-words text-fg-muted",
+      render: (row) => row.current_value || "-",
+    },
+    {
+      key: "proposed",
+      header: t("metadataSql.overwrites.proposed"),
+      className: "break-words",
+      render: (row) => row.proposed_value,
+    },
+  ];
+  return (
+    <div className="min-w-0" data-testid={`${pageId}-annotation-overwrites`}>
+      <Banner severity="warning" title={t("metadataSql.overwrites.title", { count: overwrites.length })}>
+        <div className="grid min-w-0 gap-2">
+          <p>{t("metadataSql.overwrites.body")}</p>
+          <DataTable
+            columns={columns}
+            rows={overwrites}
+            getRowKey={(row) => `${row.object_name}.${row.column_name}.${row.annotation_name}`}
+            tableClassName="w-full min-w-[36rem] table-fixed"
+            scrollAriaLabel={t("metadataSql.overwrites.scrollLabel")}
+            visibleRows={6}
+            dense
           />
         </div>
       </Banner>

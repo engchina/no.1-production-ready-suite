@@ -941,7 +941,10 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/annotations/generate-sql"): _ANNOTATION_MANAGEMENT,
     ("POST", "/nl2sql/domains/generate-sql"): _allowed("menu.domain_management"),
     ("POST", "/nl2sql/domains/inventory"): _allowed("menu.domain_management"),
-    ("POST", "/nl2sql/metadata-samples"): _allowed(
+    ("POST", "/nl2sql/metadata-inputs"): _allowed(
+        "menu.annotation_management", "menu.comment_management", "menu.domain_management"
+    ),
+    ("PUT", "/nl2sql/metadata-inputs/sampling-rules"): _allowed(
         "menu.annotation_management", "menu.comment_management", "menu.domain_management"
     ),
     # ---- データ準備: サンプルデータ・合成データ ----

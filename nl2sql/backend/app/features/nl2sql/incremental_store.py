@@ -108,6 +108,39 @@ def _canonical_json(value: Any) -> str:
     )
 
 
+# 共通の取得（#6355）の結果のうち、専用の列を持たない項目（annotation・ビューの定義・値の採取の
+# 結果・列のドメイン）は DETAIL_JSON にまとめて保存する。
+_SCHEMA_OBJECT_DETAIL_FIELDS = ("annotations", "view_definition", "profiled_at")
+_SCHEMA_COLUMN_DETAIL_FIELDS = ("annotations", "profile", "domain_name")
+
+
+def _schema_object_detail_json(table: SchemaTable) -> str:
+    return _canonical_json(table.model_dump(mode="json", include=set(_SCHEMA_OBJECT_DETAIL_FIELDS)))
+
+
+def _schema_column_detail_json(column: SchemaColumn) -> str:
+    return _canonical_json(
+        column.model_dump(mode="json", include=set(_SCHEMA_COLUMN_DETAIL_FIELDS))
+    )
+
+
+def _schema_detail_fields(raw: Any) -> dict[str, Any]:
+    """DETAIL_JSON を SchemaTable / SchemaColumn の引数にする（無い行・壊れた値は既定のまま）。"""
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(value, dict):
+        return {}
+    return {
+        key: item
+        for key, item in value.items()
+        if key in _SCHEMA_OBJECT_DETAIL_FIELDS or key in _SCHEMA_COLUMN_DETAIL_FIELDS
+    }
+
+
 def _merge_refresh_targets(
     left: Sequence[SchemaRefreshTargetObject],
     right: Sequence[SchemaRefreshTargetObject],
@@ -854,6 +887,15 @@ class IncrementalNl2SqlRepository(Protocol):
 
     def get_schema_object(self, owner: str, object_name: str) -> SchemaObjectDetail | None: ...
 
+    def update_sampling_rule(
+        self,
+        entity_id: str,
+        owner: str,
+        object_name: str,
+        column_name: str,
+        payload: Mapping[str, Any] | None,
+    ) -> None: ...
+
     def schema_manifest(self) -> dict[tuple[str, str], str]: ...
 
     def apply_schema_refresh(
@@ -863,6 +905,7 @@ class IncrementalNl2SqlRepository(Protocol):
         manifest: Mapping[tuple[str, str], str],
         changed_keys: set[tuple[str, str]],
         deleted_keys: set[tuple[str, str]],
+        expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
     ) -> SchemaCatalogHead: ...
 
@@ -1304,6 +1347,29 @@ class MemoryIncrementalNl2SqlRepository:
                 etag=self._catalog.schema_fingerprint or f"schema-{self._catalog_version}",
             )
 
+    def update_sampling_rule(
+        self,
+        entity_id: str,
+        owner: str,
+        object_name: str,
+        column_name: str,
+        payload: Mapping[str, Any] | None,
+    ) -> None:
+        with self._lock:
+            if payload is None:
+                self.delete_document("schema_sampling_rules", entity_id)
+            else:
+                self.put_document("schema_sampling_rules", entity_id, payload)
+            for table in self._catalog.tables:
+                if (table.owner, table.table_name) == (owner, object_name):
+                    for column in table.columns:
+                        if column.column_name == column_name:
+                            column.sample_values = []
+                            column.profile = None
+                    self._manifest[(owner, object_name)] = ""
+            self._catalog_version += 1
+            self._tokens[SCHEMA_NAMESPACE] += 1
+
     def schema_manifest(self) -> dict[tuple[str, str], str]:
         with self._lock:
             return dict(self._manifest)
@@ -1315,12 +1381,15 @@ class MemoryIncrementalNl2SqlRepository:
         manifest: Mapping[tuple[str, str], str],
         changed_keys: set[tuple[str, str]],
         deleted_keys: set[tuple[str, str]],
+        expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
     ) -> SchemaCatalogHead:
         del changed_keys, deleted_keys
         with self._lock:
             if execution is not None:
                 _assert_schema_refresh_owner(self._refresh_jobs.get(execution.job_id), execution)
+            if expected_version is not None and expected_version != self._catalog_version:
+                raise RuntimeError("採取中にカタログが更新されました。再取得してください。")
             self._catalog = filter_user_visible_catalog(catalog).model_copy(deep=True)
             self._manifest = {
                 key: value
@@ -2112,14 +2181,16 @@ class OracleIncrementalNl2SqlRepository:
             configure_clob_fetch_as_text(cursor)
             cursor.execute(
                 "SELECT OWNER_NAME, OBJECT_NAME, OBJECT_TYPE, LOGICAL_NAME, COMMENTS, "  # nosec B608
-                "ROW_COUNT FROM NL2SQL_SCHEMA_OBJECTS WHERE "
+                "ROW_COUNT, DETAIL_JSON FROM NL2SQL_SCHEMA_OBJECTS WHERE "
                 + _VISIBLE_SNAPSHOT_OBJECT_SQL
                 + " ORDER BY OWNER_NAME, OBJECT_NAME"
             )
-            object_rows = cursor.fetchall()
+            object_rows = [
+                (*row[:6], _read_lob(row[6]) if row[6] else "") for row in cursor.fetchall()
+            ]
             cursor.execute(
                 "SELECT OWNER_NAME, OBJECT_NAME, COLUMN_NAME, LOGICAL_NAME, DATA_TYPE, "
-                "NULLABLE, COMMENTS, SAMPLE_VALUES_JSON FROM NL2SQL_SCHEMA_COLUMNS "
+                "NULLABLE, COMMENTS, SAMPLE_VALUES_JSON, DETAIL_JSON FROM NL2SQL_SCHEMA_COLUMNS "
                 "ORDER BY OWNER_NAME, OBJECT_NAME, COLUMN_POSITION"
             )
             column_rows = cursor.fetchall()
@@ -2135,7 +2206,14 @@ class OracleIncrementalNl2SqlRepository:
                 "ORDER BY OWNER_NAME, VIEW_NAME, REFERENCED_OWNER, REFERENCED_NAME"
             )
             dependency_rows = cursor.fetchall()
-            column_rows = [(*row[:7], _read_lob(row[7]) if row[7] else "") for row in column_rows]
+            column_rows = [
+                (
+                    *row[:7],
+                    _read_lob(row[7]) if row[7] else "",
+                    _read_lob(row[8]) if row[8] else "",
+                )
+                for row in column_rows
+            ]
             constraint_rows = [
                 (*row[:3], _read_lob(row[3]) if row[3] else "") for row in constraint_rows
             ]
@@ -2161,6 +2239,7 @@ class OracleIncrementalNl2SqlRepository:
                 logical_name=str(row[3] or key[1]),
                 comment=str(row[4] or ""),
                 row_count=int(row[5]) if row[5] is not None else None,
+                **_schema_detail_fields(row[6]),
             )
         for row in column_rows:
             table = tables.get((str(row[0]), str(row[1])))
@@ -2175,6 +2254,7 @@ class OracleIncrementalNl2SqlRepository:
                     nullable=bool(row[5]),
                     comment=str(row[6] or ""),
                     sample_values=samples,
+                    **_schema_detail_fields(row[8]),
                 )
             )
         for row in constraint_rows:
@@ -2373,6 +2453,59 @@ class OracleIncrementalNl2SqlRepository:
             etag=head.etag,
         )
 
+    def update_sampling_rule(
+        self,
+        entity_id: str,
+        owner: str,
+        object_name: str,
+        column_name: str,
+        payload: Mapping[str, Any] | None,
+    ) -> None:
+        binds = {"owner": owner, "object_name": object_name}
+        with self._connection_factory() as connection, connection.cursor() as cursor:
+            try:
+                cursor.execute(
+                    "UPDATE NL2SQL_SCHEMA_CATALOG_HEAD SET CATALOG_VERSION = CATALOG_VERSION + 1, "
+                    "ETAG = RAWTOHEX(SYS_GUID()), UPDATED_AT = SYSTIMESTAMP "
+                    "WHERE HEAD_KEY = 'active'"
+                )
+                cursor.execute(
+                    "DELETE FROM NL2SQL_STATE_DOCUMENTS WHERE COLLECTION = 'schema_sampling_rules' "
+                    "AND ENTITY_ID = :entity_id",
+                    {"entity_id": entity_id},
+                )
+                if payload is not None:
+                    raw = _canonical_json(dict(payload))
+                    _set_clob_bind(cursor, "payload")
+                    cursor.execute(
+                        "INSERT INTO NL2SQL_STATE_DOCUMENTS "
+                        "(COLLECTION, ENTITY_ID, VERSION_NO, ETAG, PAYLOAD_JSON) "
+                        "VALUES ('schema_sampling_rules', :entity_id, 1, :etag, :payload)",
+                        {
+                            "entity_id": entity_id,
+                            "etag": hashlib.sha256(raw.encode()).hexdigest(),
+                            "payload": raw,
+                        },
+                    )
+                cursor.execute(
+                    "UPDATE NL2SQL_SCHEMA_COLUMNS SET SAMPLE_VALUES_JSON = '[]', "
+                    "DETAIL_JSON = JSON_MERGEPATCH("
+                    "DETAIL_JSON, '{\"profile\":null}' RETURNING CLOB) "
+                    "WHERE OWNER_NAME = :owner AND OBJECT_NAME = :object_name "
+                    "AND COLUMN_NAME = :column_name",
+                    {**binds, "column_name": column_name},
+                )
+                cursor.execute(
+                    "UPDATE NL2SQL_SCHEMA_OBJECTS SET LAST_DDL_AT = NULL "
+                    "WHERE OWNER_NAME = :owner AND OBJECT_NAME = :object_name",
+                    binds,
+                )
+                self._bump_token(cursor, STATE_NAMESPACE)
+                self._bump_token_and_commit(connection, cursor, SCHEMA_NAMESPACE)
+            except Exception:
+                connection.rollback()
+                raise
+
     def schema_manifest(self) -> dict[tuple[str, str], str]:
         with self._connection_factory() as connection, connection.cursor() as cursor:
             cursor.execute(
@@ -2390,6 +2523,7 @@ class OracleIncrementalNl2SqlRepository:
         manifest: Mapping[tuple[str, str], str],
         changed_keys: set[tuple[str, str]],
         deleted_keys: set[tuple[str, str]],
+        expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
     ) -> SchemaCatalogHead:
         catalog = filter_user_visible_catalog(catalog)
@@ -2411,7 +2545,10 @@ class OracleIncrementalNl2SqlRepository:
                     "WHERE HEAD_KEY = 'active' FOR UPDATE"
                 )
                 current = cursor.fetchone()
-                version = int(current[0]) + 1 if current else 1
+                current_version = int(current[0]) if current else 0
+                if expected_version is not None and expected_version != current_version:
+                    raise RuntimeError("採取中にカタログが更新されました。再取得してください。")
+                version = current_version + 1
                 for key in sorted(changed_keys | deleted_keys):
                     binds = {"owner": key[0], "object_name": key[1]}
                     cursor.execute(
@@ -3262,16 +3399,18 @@ class OracleIncrementalNl2SqlRepository:
             configure_clob_fetch_as_text(cursor)
             cursor.execute(
                 "SELECT OWNER_NAME, OBJECT_NAME, OBJECT_TYPE, LOGICAL_NAME, COMMENTS, "
-                "ROW_COUNT FROM NL2SQL_SCHEMA_OBJECTS WHERE OWNER_NAME = :owner "
+                "ROW_COUNT, DETAIL_JSON FROM NL2SQL_SCHEMA_OBJECTS WHERE OWNER_NAME = :owner "
                 "AND OBJECT_NAME = :object_name",
                 binds,
             )
             object_row = cursor.fetchone()
             if object_row is None:
                 return SchemaCatalog(refreshed_at="", tables=[])
+            object_row = (*object_row[:6], _read_lob(object_row[6]) if object_row[6] else "")
             cursor.execute(
                 "SELECT COLUMN_NAME, LOGICAL_NAME, DATA_TYPE, NULLABLE, COMMENTS, "
-                "SAMPLE_VALUES_JSON FROM NL2SQL_SCHEMA_COLUMNS WHERE OWNER_NAME = :owner "
+                "SAMPLE_VALUES_JSON, DETAIL_JSON FROM NL2SQL_SCHEMA_COLUMNS "
+                "WHERE OWNER_NAME = :owner "
                 "AND OBJECT_NAME = :object_name ORDER BY COLUMN_POSITION",
                 binds,
             )
@@ -3290,7 +3429,14 @@ class OracleIncrementalNl2SqlRepository:
                 binds,
             )
             dependency_rows = cursor.fetchall()
-            column_rows = [(*row[:5], _read_lob(row[5]) if row[5] else "") for row in column_rows]
+            column_rows = [
+                (
+                    *row[:5],
+                    _read_lob(row[5]) if row[5] else "",
+                    _read_lob(row[6]) if row[6] else "",
+                )
+                for row in column_rows
+            ]
             constraint_rows = [
                 (row[0], _read_lob(row[1]) if row[1] else "") for row in constraint_rows
             ]
@@ -3319,9 +3465,11 @@ class OracleIncrementalNl2SqlRepository:
                     nullable=bool(row[3]),
                     comment=str(row[4] or ""),
                     sample_values=json.loads(row[5]) if row[5] else [],
+                    **_schema_detail_fields(row[6]),
                 )
                 for row in column_rows
             ],
+            **_schema_detail_fields(object_row[6]),
             constraints=[str(row[0] or "") for row in constraint_rows],
             constraint_details=[
                 SchemaConstraintDetail.model_validate(json.loads(row[1])) for row in constraint_rows
@@ -3342,9 +3490,9 @@ class OracleIncrementalNl2SqlRepository:
     def _insert_schema_table(self, cursor: Any, table: SchemaTable, last_ddl_at: str) -> None:
         cursor.execute(
             "INSERT INTO NL2SQL_SCHEMA_OBJECTS (OWNER_NAME, OBJECT_NAME, OBJECT_TYPE, "
-            "LOGICAL_NAME, COMMENTS, ROW_COUNT, COLUMN_COUNT, LAST_DDL_AT) VALUES "
+            "LOGICAL_NAME, COMMENTS, ROW_COUNT, COLUMN_COUNT, LAST_DDL_AT, DETAIL_JSON) VALUES "
             "(:owner, :object_name, :object_type, :logical_name, :comments, :row_count, "
-            ":column_count, :last_ddl_at)",
+            ":column_count, :last_ddl_at, :detail)",
             {
                 "owner": table.owner,
                 "object_name": table.table_name,
@@ -3354,14 +3502,15 @@ class OracleIncrementalNl2SqlRepository:
                 "row_count": table.row_count,
                 "column_count": len(table.columns),
                 "last_ddl_at": last_ddl_at,
+                "detail": _schema_object_detail_json(table),
             },
         )
         for position, column in enumerate(table.columns, start=1):
             cursor.execute(
                 "INSERT INTO NL2SQL_SCHEMA_COLUMNS (OWNER_NAME, OBJECT_NAME, COLUMN_NAME, "
                 "COLUMN_POSITION, LOGICAL_NAME, DATA_TYPE, NULLABLE, COMMENTS, "
-                "SAMPLE_VALUES_JSON) VALUES (:owner, :object_name, :column_name, :position, "
-                ":logical_name, :data_type, :nullable, :comments, :samples)",
+                "SAMPLE_VALUES_JSON, DETAIL_JSON) VALUES (:owner, :object_name, :column_name, "
+                ":position, :logical_name, :data_type, :nullable, :comments, :samples, :detail)",
                 {
                     "owner": table.owner,
                     "object_name": table.table_name,
@@ -3372,6 +3521,7 @@ class OracleIncrementalNl2SqlRepository:
                     "nullable": 1 if column.nullable else 0,
                     "comments": column.comment,
                     "samples": _canonical_json(column.sample_values),
+                    "detail": _schema_column_detail_json(column),
                 },
             )
         for detail_index, detail in enumerate(table.constraint_details):

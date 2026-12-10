@@ -93,6 +93,8 @@ class _FakeOracleDb:
         self.catalog_rows: list[tuple[object, ...]] = []
         self.constraint_rows: list[tuple[object, ...]] = []
         self.sample_values: dict[tuple[str, str], list[object]] = {}
+        # ALL_ANNOTATIONS_USAGE の行（#6355）。列は 26ai の辞書ビューと同じ。
+        self.annotation_rows: list[tuple[object, ...]] = []
         self.feedback_vector_rows: list[tuple[object, ...]] = []
         self.select_ai_feedback_rows: list[tuple[object, ...]] = []
         self.select_ai_feedback_missing = False
@@ -169,6 +171,22 @@ class _FakeOracleCursor:
             self._rows = self.db.catalog_rows
         elif "FROM all_constraints uc" in normalized_sql:
             self._rows = self.db.constraint_rows
+        elif normalized_sql == "SELECT * FROM all_annotations_usage WHERE 1 = 0":
+            self.description = [
+                (name,)
+                for name in (
+                    "OBJECT_NAME",
+                    "OBJECT_TYPE",
+                    "COLUMN_NAME",
+                    "DOMAIN_NAME",
+                    "DOMAIN_OWNER",
+                    "ANNOTATION_OWNER",
+                    "ANNOTATION_NAME",
+                    "ANNOTATION_VALUE",
+                )
+            ]
+        elif "FROM all_annotations_usage a" in normalized_sql:
+            self._rows = self.db.annotation_rows
         elif normalized_sql.startswith("SELECT DISTINCT"):
             from_target = normalized_sql.split(" FROM ", 1)[1].split(" WHERE ", 1)[0]
             table_name = from_target.replace('"', "").split(".")[-1]
@@ -435,10 +453,8 @@ class _SampleAdminOracleAdapter(_FakeRuntimeOracleAdapter):
     def fetch_catalog(
         self,
         *,
-        include_samples: bool = True,
         object_keys: set[tuple[str, str]] | None = None,
     ) -> SchemaCatalog:
-        _ = include_samples
         current_owner = get_settings().oracle_user.strip().upper() or "APP"
         # 導入判定は種類と列構成で行うため、人事サンプル DDL と同じ構成の object を返す。
         ddl = Nl2SqlService(store=MemoryNl2SqlStore())
@@ -3501,7 +3517,8 @@ def test_oracle_adapter_refresh_select_ai_profile_executes_dbms_cloud_ai() -> No
     assert any("DBMS_CLOUD_AI.CREATE_PROFILE" in sql for sql in fake_db.executed)
 
 
-def test_oracle_adapter_fetch_catalog_includes_constraints_row_counts_and_samples() -> None:
+def test_oracle_adapter_fetch_catalog_includes_constraints_row_counts_and_annotations() -> None:
+    # カタログの取得は構造と annotation だけを読み、値は採らない（値の採取は別。#6355）。
     fake_db = _FakeOracleDb()
     fake_db.catalog_rows = [
         (
@@ -3533,10 +3550,11 @@ def test_oracle_adapter_fetch_catalog_includes_constraints_row_counts_and_sample
         ("INVOICES", "PK_INVOICES", "P", "INVOICE_ID"),
         ("INVOICES", "UK_INVOICES_CUSTOMER", "U", "CUSTOMER_NAME"),
     ]
-    fake_db.sample_values = {
-        ("INVOICES", "INVOICE_ID"): ["INV-001", "INV-002"],
-        ("INVOICES", "CUSTOMER_NAME"): ["架空商事", "見本製作所"],
-    }
+    fake_db.annotation_rows = [
+        ("APP", "INVOICES", None, "DESCRIPTION", "請求の 1 行"),
+        ("APP", "INVOICES", "INVOICE_ID", "ALIASES", "請求番号"),
+        ("APP", "OTHER_TABLE", None, "DESCRIPTION", "対象外"),
+    ]
     adapter = _FakeRuntimeOracleAdapter(fake_db)
 
     catalog = adapter.fetch_catalog()
@@ -3550,11 +3568,21 @@ def test_oracle_adapter_fetch_catalog_includes_constraints_row_counts_and_sample
     ]
     assert table.columns[0].logical_name == "請求ID"
     assert table.columns[0].nullable is False
-    assert table.columns[0].sample_values == ["INV-001", "INV-002"]
-    assert table.columns[1].sample_values == ["架空商事", "見本製作所"]
+    assert table.columns[0].sample_values == []
+    assert [(item.name, item.value) for item in table.annotations] == [
+        ("DESCRIPTION", "請求の 1 行")
+    ]
+    assert [(item.name, item.value) for item in table.columns[0].annotations] == [
+        ("ALIASES", "請求番号")
+    ]
+    assert table.columns[1].annotations == []
     assert any("FROM all_tab_columns" in sql for sql in fake_db.executed)
     assert any("FROM all_constraints uc" in sql for sql in fake_db.executed)
-    assert any('SELECT DISTINCT "INVOICE_ID"' in sql for sql in fake_db.executed)
+    annotation_sql = next(sql for sql in fake_db.executed if "FROM all_annotations_usage a" in sql)
+    # 所有者の列は辞書ビューの列の一覧から選び、ドメインから継承した行は読まない。
+    assert "a.annotation_owner" in annotation_sql
+    assert "a.domain_name IS NULL" in annotation_sql
+    assert not any(sql.startswith("SELECT DISTINCT") for sql in fake_db.executed)
 
 
 def test_oracle_adapter_execute_select_coerces_lob_values() -> None:
