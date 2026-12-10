@@ -75,7 +75,7 @@ export function AidpIntegrationCard({
   errorMessage?: (error: unknown) => string | undefined;
 }) {
   const query = useAidpIntegration(api);
-  // ADB の DB 名は、上の「Autonomous Database 管理」が読んでいる ADB の情報（同じ query）を先に使い、
+  // ADB の DB 名は、「Autonomous Database 管理」の区画が読んでいる ADB の情報（同じ query）を先に使い、
   // 取れなければ接続のサービス名から読んだ値にする。この区画のために OCI の API は呼ばない。
   const adbInfo = useAdbInfo(api);
   const data = query.data;
@@ -176,12 +176,7 @@ export function AidpIntegrationCard({
                     >
                       {t("settings.aidp.openLink")}
                     </a>
-                  ) : (
-                    // 環境変数名は長い 1 語なので、375px でも折り返せるようにする。
-                    <span className="pr-break-anywhere">
-                      {t("settings.aidp.urlNotSet")}
-                    </span>
-                  )
+                  ) : undefined
                 }
               />
               <TextField
@@ -202,6 +197,15 @@ export function AidpIntegrationCard({
               />
             </FormGrid>
 
+            {/* 状態で変わる文は欄の説明（helper）に出さず、区画の警告にする（docs/agents/ui.md「欄の説明」。#6308）。 */}
+            {url ? null : (
+              <FormStatus
+                tone="warning"
+                size="xs"
+                message={t("settings.aidp.warning.urlNotSet")}
+              />
+            )}
+
             <div className="space-y-2">
               <span className="block text-sm font-medium text-fg">
                 {t("settings.aidp.catalog.title")}
@@ -219,9 +223,6 @@ export function AidpIntegrationCard({
                 readOnly
                 width="md"
                 placeholder={t("settings.aidp.placeholder.notSet")}
-                helper={
-                  dbName ? undefined : t("settings.aidp.helper.dbNameUnknown")
-                }
               />
               <TextField
                 id="aidp-catalog-service-name"
@@ -240,6 +241,14 @@ export function AidpIntegrationCard({
                 placeholder={t("settings.aidp.placeholder.notSet")}
               />
             </FormGrid>
+
+            {dbName ? null : (
+              <FormStatus
+                tone="warning"
+                size="xs"
+                message={t("settings.aidp.warning.dbNameUnknown")}
+              />
+            )}
 
             {notice ? (
               <FormStatus

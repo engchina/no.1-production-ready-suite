@@ -774,6 +774,8 @@ test("NL2SQL のシステム設定画面を表示できる", { tag: "@responsive
 
   await page.goto("/settings/model");
   await expect(page.getByRole("heading", { name: "モデル設定" }).first()).toBeVisible();
+  // 3 製品で共通の設定の画面は副題を持たない（見出しとカードの言い換えになるため。#6316。messaging.md §4.4）。
+  await expect(page.locator("[data-page-header] p")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "OCI Enterprise AI", exact: true })
   ).toBeVisible();
@@ -2671,7 +2673,7 @@ test("ADB の保存に続く Wallet 取得の失敗は ADB 操作フィードバ
   await expect(
     page.getByRole("alert").filter({ hasText: /保存領域の書き込み権限を確認/ })
   ).toHaveCount(1);
-  await expect(adbAlert).toContainText("リクエストID: wallet-storage-unavailable-request");
+  await expect(adbAlert).toContainText("リクエスト ID: wallet-storage-unavailable-request");
   await expect(page.getByRole("button", { name: "Wallet の取得を再試行" })).toHaveCount(
     0
   );

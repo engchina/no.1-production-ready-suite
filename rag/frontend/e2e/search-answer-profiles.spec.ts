@@ -25,7 +25,7 @@ const PROFILE_QUERY_FIELDS = ["max_anchors_per_document", "support_guide_enabled
 
 // #3719: 空・単一ページでも表示し、3一覧のページ操作と作業状態を確かめる。
 for (const [tab, paginationId, kind] of [
-  ["登録済みQ&A", "approved-faq-pagination", "faq"],
+  ["登録済み Q&A", "approved-faq-pagination", "faq"],
   ["用語・同義語", "runtime-knowledge-terms-pagination", "terms"],
   ["業務ガイド", "support-guides-pagination", "guides"],
 ]) {
@@ -65,7 +65,7 @@ for (const [tab, paginationId, kind] of [
     const panel = page.getByRole("tabpanel");
     await expect(pagination).toContainText("1–25 / 61 件");
     await expect(panel.getByRole("rowheader")).toHaveCount(25);
-    await expect(panel.getByRole("rowheader").first()).toHaveText(/^項目 001/); // 登録済みQ&Aは質問の下に対象・承認を出す（#4621）
+    await expect(panel.getByRole("rowheader").first()).toHaveText(/^項目 001/); // 登録済み Q&A は質問の下に対象・承認を出す（#4621）
     await jumpToPage(pagination, 3);
     await expect(pagination).toContainText("51–61 / 61 件");
     await expect(panel.getByRole("rowheader")).toHaveCount(11);
@@ -1389,7 +1389,7 @@ test("アーカイブ済みの検索・回答プロファイルは上書き中�
   await expectNoPageOverflow(page);
 });
 
-// 知識（登録済みQ&A・用語・ドメインキーワード・ルール）の読み込みに失敗したら、空（0 件）と見せずに
+// 知識（登録済み Q&A・用語・ドメインキーワード・ルール）の読み込みに失敗したら、空（0 件）と見せずに
 // 失敗と再試行を出す。空の一覧・既定のオンのスイッチ・空の編集欄を出すと、保存済みの知識が無いと誤解する。
 test("検索・回答プロファイルの知識の読み込みに失敗すると、空ではなく失敗と再試行を出す", async ({ page }) => {
   // 取得ごとに既定の再試行（3 回）を待つため長めにする。
@@ -1424,7 +1424,7 @@ test("検索・回答プロファイルの知識の読み込みに失敗する�
   // 既定の再試行（3 回）の後に失敗を出す。
   await expect(panel.getByText("知識を読み込めませんでした。")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("approved-faq-enabled")).toBeDisabled();
-  await expect(panel.getByText("登録済みQ&Aはまだありません")).toHaveCount(0);
+  await expect(panel.getByText("登録済み Q&A はまだありません")).toHaveCount(0);
 
   await page.getByRole("tab", { name: "用語・同義語" }).click();
   await expect(panel.getByText("知識を読み込めませんでした。")).toBeVisible({ timeout: 15_000 });
@@ -1658,7 +1658,7 @@ test("プロファイルの知識の Tab は段階順で、質問の理解を出
   await mockProfileLanguagePackSuccess(page);
   await page.goto("/search-answer-profiles?id=bv-default");
   const tabs = page.getByRole("tablist", { name: "プロファイルの知識", exact: true });
-  await expect(tabs.getByRole("tab")).toHaveText(["登録済みQ&A", "用語・同義語", "業務ガイド", "ドメインキーワード"]);
+  await expect(tabs.getByRole("tab")).toHaveText(["登録済み Q&A", "用語・同義語", "業務ガイド", "ドメインキーワード"]);
   await expect(page.getByTestId("search-answer-profile-language-pack")).toBeVisible();
   await expectNoPageOverflow(page);
   await page.screenshot({ path: test.info().outputPath("knowledge-tabs-without-question-understanding.png"), fullPage: true });

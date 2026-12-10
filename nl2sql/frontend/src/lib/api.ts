@@ -694,7 +694,7 @@ export class ApiError extends Error implements ApiErrorPresentable {
   readonly fieldErrors: ApiFieldProblem[];
   readonly requestId?: string;
   readonly retryable: boolean;
-  /** 応答に理由がなく、代用の文（「APIエラー (状態コード)」）にしたか。文の一致では判定しない。 */
+  /** 応答に理由がなく、代用の文（「API エラー (状態コード)」）にしたか。文の一致では判定しない。 */
   readonly isFallbackMessage: boolean;
 
   constructor(
@@ -706,14 +706,14 @@ export class ApiError extends Error implements ApiErrorPresentable {
     requestId?: string,
   ) {
     const isFallbackMessage = messages.length === 0;
-    const baseMessages = isFallbackMessage ? [`APIエラー (${status})`] : messages;
+    const baseMessages = isFallbackMessage ? [`API エラー (${status})`] : messages;
     const displayMessages = errorMessagesWithRequestId(
       status,
       baseMessages,
       problem?.request_id || requestId,
       problem?.code ?? errorCode,
     );
-    super(displayMessages[0] ?? `APIエラー (${status})`);
+    super(displayMessages[0] ?? `API エラー (${status})`);
     this.name = "ApiError";
     this.status = status;
     this.messages = displayMessages;

@@ -92,7 +92,7 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.stage.small_talk.condition": "会話を踏まえた質問の書き換えが、発話を挨拶・雑談と分けたとき（検索しない）",
   "settings.answerPrompts.stage.generation": "回答の生成",
   "settings.answerPrompts.stage.generation.condition":
-    "検索した根拠から回答を生成するとき。検索だけの実行、回答前の確認、登録済みQ&Aを選んだときは使いません",
+    "検索した根拠から回答を生成するとき。検索だけの実行、回答前の確認、登録済み Q&A を選んだときは使いません",
   "settings.answerPrompts.stage.evaluation": "回答の品質評価",
   "settings.answerPrompts.stage.evaluation.condition":
     "品質評価と保存した回答の評価。正確性には標準回答が必要です。必須要点は参考の網羅率に使います",
@@ -104,8 +104,8 @@ export const settingsAnswerPromptsJa = {
   // 部品が 2 つ以上の段で、読み取り専用の部品を 1 つの欄にまとめるときの各部品の見出し（部品の名前（使う条件）。#6273）。
   "settings.answerPrompts.readonlyParts": "読み取り専用の指示（処理の順）",
   "settings.answerPrompts.partHeading.picture_description.system": "システムプロンプト（常に）",
-  "settings.answerPrompts.partHeading.picture_description.template": "入力テンプレート（上の「プロンプト」の内容）",
-  "settings.answerPrompts.partHeading.picture_description.rules": "共通の読み取り指示（上の編集欄の内容）",
+  "settings.answerPrompts.partHeading.picture_description.template": "入力テンプレート（「プロンプト」の欄の内容）",
+  "settings.answerPrompts.partHeading.picture_description.rules": "共通の読み取り指示（編集欄の内容）",
   "settings.answerPrompts.partHeading.picture_description.picture": "図・画像の指示（対象が図・画像のとき）",
   "settings.answerPrompts.partHeading.picture_description.table": "表の指示（対象が表のとき）",
   "settings.answerPrompts.partHeading.picture_description.contextImage": "周辺の画像の読み方（周辺の画像を添えるとき）",
@@ -119,7 +119,7 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.partHeading.generation.instruction": "根拠を分けて読み、判断に使う原文を選ぶ指示（根拠が 1 回の入力の上限を超えるとき）",
   "settings.answerPrompts.partHeading.generation.statedReason": "理由を述べた原文を選ぶ指示（分けて読む前に比較の値を計算し、理由を尋ねる要求だけが残ったとき）",
   "settings.answerPrompts.partHeading.generation.batchReading": "回答候補にまとめる指示（分けて読んだ結果がまだ入らず、もう一度まとめるとき）",
-  "settings.answerPrompts.partHeading.generation.role": "役割と回答の書き方（上の編集欄の内容）",
+  "settings.answerPrompts.partHeading.generation.role": "役割と回答の書き方（編集欄の内容）",
   "settings.answerPrompts.partHeading.generation.answerInstruction": "回答の指示に足す文（検索・回答プロファイルに設定があるとき。{instruction} にその文が入る）",
   "settings.answerPrompts.partHeading.generation.fixed": "必ず足す指示：信頼の境界・引用・出力の形（常に）",
   "settings.answerPrompts.partHeading.generation.assumptionSystem": "前提を示す指示（「前提を示して回答する」のとき）",

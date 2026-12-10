@@ -182,8 +182,8 @@ export const searchJa = {
     "業務ガイドの条件を確かめずに、資料だけで回答しました。時間をおいて質問し直すと、業務ガイドに沿って回答します。",
   "search.answerDetails.humanReview": "人手確認が必要",
   "search.answerDetails.citationMissing.title": "本文と根拠を対応付けられませんでした",
-  "search.answerDetails.citationMissing.body": "この回答の本文には出典がありません。下の根拠の一覧で内容を確かめてください。",
-  "search.answerDetails.faqDirect.title": "登録済みQ&Aの回答をそのまま表示しています",
+  "search.answerDetails.citationMissing.body": "この回答の本文には出典がありません。根拠の一覧で内容を確かめてください。",
+  "search.answerDetails.faqDirect.title": "登録済み Q&A の回答をそのまま表示しています",
   "search.answerDetails.faqDirect.body":
     "資料の検索と回答の生成はしていないため、引用はありません。",
   "search.history.loadError": "保存された回答を読み込めませんでした。",
@@ -228,10 +228,10 @@ export const searchJa = {
   // 工程の名前は backend の時間切れの文言（app/rag/span_display.py の ANSWER_STAGE_LABELS）と揃える（#375）。
   "search.stage.processing": "処理中",
   "search.stage.historyRewrite": "質問を補い、検索が要るかを分ける",
-  "search.stage.approvedFaqCandidates": "登録済みQ&Aの候補を探す",
+  "search.stage.approvedFaqCandidates": "登録済み Q&A の候補を探す",
   "search.stage.clarificationCandidates": "確認の候補を作る",
   "search.stage.smallTalkReply": "検索せずに短く応じる",
-  "search.stage.approvedFaqAnswer": "選んだ登録済みQ&Aの回答を返す",
+  "search.stage.approvedFaqAnswer": "選んだ登録済み Q&A の回答を返す",
   "search.stage.attachmentEvidence": "会話の添付から根拠を選ぶ",
   "search.stage.answer": "質問の条件を整理して回答を作る",
   // 回答を作らない RAG 検索（回答と同じ流れを回答の生成の手前で止める。#3506）
@@ -242,7 +242,7 @@ export const searchJa = {
   "search.stage.answerRecordSave": "質問と回答と根拠の記録を保存する",
   "search.stage.chatMessageSave": "回答を会話に保存する",
   "search.noResults": "一致する根拠が見つかりませんでした。",
-  "search.clarificationHint": "回答の前に確認が必要です。上の確認事項への回答を質問に含めて、もう一度検索してください。",
+  "search.clarificationHint": "回答の前に確認が必要です。確認事項への回答を質問に含めて、もう一度検索してください。",
   "search.noResultsHint": "キーワードを変える、条件を緩めるなどして再度お試しください。",
   "search.initial": "索引済みドキュメントを自然言語で検索します。",
   // 検索前の空の状態は副題（`search.initial`）を繰り返さず、入力の案内だけを出す（D-6264）。

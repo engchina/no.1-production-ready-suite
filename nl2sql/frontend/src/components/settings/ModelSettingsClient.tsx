@@ -9,7 +9,7 @@ import { t } from "@/lib/i18n";
 export function ModelSettingsClient() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsModel")} subtitle={t("settings.model.subtitle")} />
+      <PageHeader wide title={t("nav.settingsModel")} />
       <ModelSettingsPage
         api={api}
         draftGuardMessages={draftGuardMessages()}

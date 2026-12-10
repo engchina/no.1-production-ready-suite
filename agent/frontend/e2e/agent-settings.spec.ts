@@ -292,6 +292,8 @@ test.describe("Agent Runtime settings", () => {
 
     await page.goto("/settings/model");
     await expect(page.getByRole("heading", { name: "モデル設定", level: 1 })).toBeVisible();
+    // 3 製品で共通の設定の画面は副題を持たない（見出しとカードの言い換えになるため。#6316。messaging.md §4.4）。
+    await expect(page.locator("[data-page-header] p")).toHaveCount(0);
     // OCI Enterprise AI の接続はプライマリ接続・セカンダリ接続・ターシャリ接続・クォータナリ接続のタブ（この順）。
     // 登録モデルごとに接続を選ぶ（#533 / #542 / #786 / #5546）。
     const connectionTabs = page.getByRole("tablist", { name: "OCI Enterprise AI の接続" });

@@ -230,7 +230,7 @@ export function FeaturePromptDisclosure({
 
 /**
  * 図・画像の読み取りの共通の読み取り指示と、固定の指示・出力形式を同じ場所で確認する。
- * 入力テンプレートは上の「プロンプト」の欄で編集する（#6273）。
+ * 入力テンプレートは「プロンプト」の欄で編集する（#6273）。
  */
 function VisionPromptRules() {
   const query = useAnswerPrompts();

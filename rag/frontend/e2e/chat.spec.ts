@@ -597,7 +597,7 @@ test("本文に引用を対応付けられなかった回答は、開き直し�
   const saved = page.getByTestId("answer-citation-missing");
   await expect(saved).toHaveCount(1);
   await expect(saved).toContainText("本文と根拠を対応付けられませんでした");
-  await expect(saved).toContainText("下の根拠の一覧で内容を確かめてください。");
+  await expect(saved).toContainText("根拠の一覧で内容を確かめてください。");
   await expectNoPageOverflow(page);
 });
 
@@ -2102,7 +2102,7 @@ for (const viewport of [
   { name: "desktop", width: 1280, height: 900 },
   { name: "mobile", width: 375, height: 812 },
 ]) {
-  test(`近い登録済みQ&Aがあれば、Q&Aか「どれでもない」を選んでから回答する（#684・#5107） (${viewport.name})`, async ({
+  test(`近い登録済み Q&A があれば、Q&Aか「どれでもない」を選んでから回答する（#684・#5107） (${viewport.name})`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -2145,7 +2145,7 @@ for (const viewport of [
     // 回答を作る前に、Q&A の候補と「どれでもない」を出す。選ぶまで送らない（飛ばす操作は無い）。
     const choice = page.getByTestId("chat-approved-faq-choice");
     await expect(choice).toContainText("経費の上限は？");
-    await expect(choice.getByRole("button", { name: "このQ&Aで回答する" })).toHaveCount(3);
+    await expect(choice.getByRole("button", { name: "この Q&A で回答する" })).toHaveCount(3);
     await expect(
       choice.getByRole("button", { name: "どれでもない（資料を検索する）" })
     ).toBeVisible();
@@ -2158,7 +2158,7 @@ for (const viewport of [
     // 選ぶ前に画面を離れて戻っても（再読込を含む）、同じ質問と候補が残る（作業状態。#702）。
     await page.reload();
     await expect(choice).toContainText("経費の上限は？");
-    await expect(choice.getByRole("button", { name: "このQ&Aで回答する" })).toHaveCount(3);
+    await expect(choice.getByRole("button", { name: "この Q&A で回答する" })).toHaveCount(3);
     expect(suggestQueries).toHaveLength(1);
 
     // 選んだ Q&A の id を、照会で済ませた補完の token と一緒に送る（確認の照会はしない）。
@@ -2188,8 +2188,8 @@ for (const viewport of [
   });
 }
 
-// #5107: 選んだ登録済みQ&Aの回答は原文のまま返り、案内と Q&A の段を出す（自動でそのまま返すことは無い）。
-test("選んだ登録済みQ&Aの回答は、案内と Q&A の段を出す（#5107）", { tag: "@responsive" }, async ({ page }) => {
+// #5107: 選んだ登録済み Q&A の回答は原文のまま返り、案内と Q&A の段を出す（自動でそのまま返すことは無い）。
+test("選んだ登録済み Q&A の回答は、案内と Q&A の段を出す（#5107）", { tag: "@responsive" }, async ({ page }) => {
   const at = (seconds: number) => new Date(Date.parse("2026-01-01T00:00:01Z") + seconds * 1000).toISOString();
   let seq = 0;
   const step = (stepId: string, kind: string, start: number, end: number, details?: Record<string, unknown>) => ({
@@ -2220,7 +2220,7 @@ test("選んだ登録済みQ&Aの回答は、案内と Q&A の段を出す（#51
     }),
     step("s2", "approved_faq_answer", 1.2, 1.5, {
       fields: [
-        { label: "結果", value: "選んだ登録済みQ&Aの回答をそのまま返しました（検索と回答の生成はしていません）" },
+        { label: "結果", value: "選んだ登録済み Q&A の回答をそのまま返しました（検索と回答の生成はしていません）" },
         { label: "選んだ Q&A", value: faqQuestion },
       ],
     }),
@@ -2284,22 +2284,22 @@ test("選んだ登録済みQ&Aの回答は、案内と Q&A の段を出す（#51
   // 保存済みの回答: 本文は登録された回答そのまま。見出しはモデル名ではなく Q&A の回答と示し、
   // 直下に、検索と生成をしていない案内を出す（色だけにしない: 見出しと文）。処理の経過に Q&A の段と結果を出す。
   await expect(page.getByText(faqAnswer).first()).toBeVisible();
-  await expect(page.getByRole("region", { name: "回答", exact: true })).not.toContainText("出典: 登録済みQ&A");
-  await expect(page.getByRole("heading", { name: "登録済みQ&Aの回答", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "回答", exact: true })).not.toContainText("出典: 登録済み Q&A");
+  await expect(page.getByRole("heading", { name: "登録済み Q&A の回答", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: /^回答モデル/ })).toHaveCount(0);
   await expect(page.getByText("この回答は AI が生成したものです。", { exact: false })).toHaveCount(0);
   const notice = page.getByTestId("answer-faq-direct");
-  await expect(notice).toContainText("登録済みQ&Aの回答をそのまま表示しています");
+  await expect(notice).toContainText("登録済み Q&A の回答をそのまま表示しています");
   await expect(notice).toContainText(
     "資料の検索と回答の生成はしていないため、引用はありません。",
   );
   const summary = page.getByTestId("chat-answer-progress-summary");
   await expect(summary).toHaveText("処理の経過（2 ステップ・1.5 秒）");
   await summary.click();
-  await expect(page.getByTestId("chat-answer-progress-step-s2")).toContainText("選んだ登録済みQ&Aの回答を返す");
+  await expect(page.getByTestId("chat-answer-progress-step-s2")).toContainText("選んだ登録済み Q&A の回答を返す");
   await expect(page.getByRole("region", { name: "処理の経過" }).locator("[data-run-result-summary]")).toHaveText([
     "書き換えなし（元の質問のまま）",
-    "選んだ登録済みQ&Aの回答をそのまま返しました（検索と回答の生成はしていません）",
+    "選んだ登録済み Q&A の回答をそのまま返しました（検索と回答の生成はしていません）",
   ]);
   // 検索していないので、根拠の一覧（AI に渡した件数）は出ない。
   await expect(page.locator("summary").filter({ hasText: /AI に渡した/ })).toHaveCount(0);
@@ -2309,14 +2309,14 @@ test("選んだ登録済みQ&Aの回答は、案内と Q&A の段を出す（#51
   await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の設定 A はどこ？");
   await page.getByRole("button", { name: "送信" }).click();
   const choice = page.getByTestId("chat-approved-faq-choice");
-  await expect(choice.getByRole("button", { name: "このQ&Aで回答する" })).toHaveCount(1);
+  await expect(choice.getByRole("button", { name: "この Q&A で回答する" })).toHaveCount(1);
   expect(streamBodies).toEqual([]);
   expect(suggestQueries).toEqual([{ query: "合成の設定 A はどこ？", conversation_id: expect.any(String) }]);
-  await choice.getByRole("button", { name: "このQ&Aで回答する" }).click();
+  await choice.getByRole("button", { name: "この Q&A で回答する" }).click();
   await expect.poll(() => streamBodies.length).toBe(1);
   await expect(choice).toHaveCount(0);
   // 届いた回答にも、同じ見出しと案内を出す（配信の診断から読む）。
-  await expect(page.getByRole("heading", { name: "登録済みQ&Aの回答", exact: true }).last()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登録済み Q&A の回答", exact: true }).last()).toBeVisible();
   await expect(page.getByTestId("answer-faq-direct").last()).toBeVisible();
   await expect(page.getByRole("heading", { name: /^回答モデル/ })).toHaveCount(0);
   await expect(page.getByText("この回答は AI が生成したものです。", { exact: false })).toHaveCount(0);
@@ -2329,12 +2329,12 @@ test("選んだ登録済みQ&Aの回答は、案内と Q&A の段を出す（#51
 });
 
 
-// #737・#5107: 登録済みQ&Aの回答は原文のまま返り、見出しで Q&A の回答と示す（根拠の構成は出さない）。
+// #737・#5107: 登録済み Q&A の回答は原文のまま返り、見出しで Q&A の回答と示す（根拠の構成は出さない）。
 for (const viewport of [
   { name: "desktop", width: 1280, height: 900 },
   { name: "mobile", width: 375, height: 812 },
 ]) {
-  test(`登録済みQ&Aの回答は原文のまま出し、見出しで示す (${viewport.name})`, async ({
+  test(`登録済み Q&A の回答は原文のまま出し、見出しで示す (${viewport.name})`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -2360,11 +2360,11 @@ for (const viewport of [
     await page.getByRole("button", { name: "送信" }).click();
 
     const panel = await openAnswerProcessDetails(page, "chat-answer-progress");
-    await expect(panel.getByText("登録済みQ&Aから回答")).toHaveCount(0);
-    await expect(panel.getByRole("region", { name: "回答の出典: 登録済みQ&A" })).toHaveCount(0);
+    await expect(panel.getByText("登録済み Q&A から回答")).toHaveCount(0);
+    await expect(panel.getByRole("region", { name: "回答の出典: 登録済み Q&A" })).toHaveCount(0);
     await expect(panel.locator("[data-process-identifier]")).toHaveCount(3);
     await expect(page.getByRole("region", {name: "回答", exact: true})).toContainText("1 回の申請の上限は 10 万円です。");
-    await expect(page.getByRole("heading", { name: "登録済みQ&Aの回答", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "登録済み Q&A の回答", exact: true })).toBeVisible();
     // 文書を検索していないので、空の「根拠の構成」は出さない。
     await expect(panel.getByText(/^根拠の構成/)).toHaveCount(0);
     await expectNoPageOverflow(page);

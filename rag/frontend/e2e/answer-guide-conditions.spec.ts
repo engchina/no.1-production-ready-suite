@@ -241,7 +241,7 @@ test("本文に引用を対応付けられなかった回答は、回答の下�
   await expect(notices).toHaveCount(1);
   const notice = notices.getByTestId("answer-citation-missing");
   await expect(notice).toContainText("本文と根拠を対応付けられませんでした");
-  await expect(notice).toContainText("下の根拠の一覧で内容を確かめてください。");
+  await expect(notice).toContainText("根拠の一覧で内容を確かめてください。");
   // 取得した資料は根拠の一覧に残る（引用には昇格させない）。
   await expect(page.locator("[data-testid=citation-main]")).toHaveCount(1);
   await expectNoPageOverflow(page);

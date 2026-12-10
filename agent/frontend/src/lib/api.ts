@@ -1901,15 +1901,15 @@ export class ApiError extends Error implements ApiErrorPresentable {
   readonly fieldErrors: ApiFieldError[];
   readonly requestId?: string;
   readonly rawMessage?: string;
-  /** 応答に理由がなく、代用の文（「APIエラー (状態コード)」）にしたか。文の一致では判定しない。 */
+  /** 応答に理由がなく、代用の文（「API エラー (状態コード)」）にしたか。文の一致では判定しない。 */
   readonly isFallbackMessage: boolean;
 
   constructor(status: number, messages: string[], details: ApiErrorDetails = {}) {
-    super(messages[0] ?? `APIエラー (${status})`);
+    super(messages[0] ?? `API エラー (${status})`);
     this.name = "ApiError";
     this.status = status;
     this.isFallbackMessage = messages.length === 0;
-    this.messages = messages.length > 0 ? messages : [`APIエラー (${status})`];
+    this.messages = messages.length > 0 ? messages : [`API エラー (${status})`];
     this.errorCode = details.errorCode;
     this.fieldErrors = details.fieldErrors ?? [];
     this.requestId = details.requestId;

@@ -569,7 +569,7 @@ def _quality_evaluation_job_for_access(
         if not access.actor_can_manage and job_for_access.actor_user_uuid != access.actor_user_uuid:
             raise HTTPException(
                 status_code=403,
-                detail="他のユーザーのSQL生成評価 job を操作する権限がありません。",
+                detail="他のユーザーの SQL 生成評価 job を操作する権限がありません。",
             )
     if not wake:
         try:
@@ -2823,7 +2823,7 @@ async def create_quality_evaluation(
     repeat_count: Annotated[int, Form()],
     file: Annotated[UploadFile, File()],
 ) -> ApiResponse[QualityEvaluationJobSummary]:
-    """Excel 入力を検証し、永続 SQL生成評価 job を投入する。"""
+    """Excel 入力を検証し、永続 SQL 生成評価 job を投入する。"""
     _assert_profile_access(request, profile_id)
     maximum = get_settings().nl2sql_quality_evaluation_max_file_bytes
     content = await file.read(maximum + 1)
@@ -2861,7 +2861,7 @@ def list_quality_evaluations(
         OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
     ],
 ) -> ApiResponse[QualityEvaluationJobPage]:
-    """最近の SQL生成評価 job をページ取得する（offset 型。#1891）。"""
+    """最近の SQL 生成評価 job をページ取得する（offset 型。#1891）。"""
     page = quality_evaluation_service.list_jobs(
         offset=paging.offset,
         limit=paging.limit,
@@ -2881,7 +2881,7 @@ def quality_evaluation_results(
         OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
     ],
 ) -> ApiResponse[QualityEvaluationResultPage]:
-    """SQL生成評価結果の明細をページ取得する（offset 型。#1891）。"""
+    """SQL 生成評価結果の明細をページ取得する（offset 型。#1891）。"""
     _quality_evaluation_job_for_access(job_id, request)
     try:
         return ApiResponse(
@@ -2895,7 +2895,7 @@ def quality_evaluation_results(
 
 @router.get("/quality-evaluations/{job_id}/results.xlsx")
 def quality_evaluation_results_xlsx(job_id: str, request: Request) -> Response:
-    """完了した SQL生成評価の全結果を Excel で返す。"""
+    """完了した SQL 生成評価の全結果を Excel で返す。"""
     _quality_evaluation_job_for_access(job_id, request)
     try:
         filename, content = quality_evaluation_service.results_workbook(job_id)
@@ -2918,7 +2918,7 @@ def cancel_quality_evaluation(
     job_id: str,
     request: Request,
 ) -> ApiResponse[QualityEvaluationJobSummary]:
-    """待機中または実行中の SQL生成評価 job を中止する。"""
+    """待機中または実行中の SQL 生成評価 job を中止する。"""
     try:
         _quality_evaluation_job_for_access(job_id, request, require_actor_owner=True)
         return ApiResponse(data=quality_evaluation_service.cancel_job(job_id))
@@ -2936,7 +2936,7 @@ def delete_quality_evaluation(
     job_id: str,
     request: Request,
 ) -> ApiResponse[QualityEvaluationJobSummary]:
-    """完了済みの SQL生成評価 job と結果明細を削除する。"""
+    """完了済みの SQL 生成評価 job と結果明細を削除する。"""
     try:
         _quality_evaluation_job_for_access(job_id, request, require_actor_owner=True)
         return ApiResponse(data=quality_evaluation_service.delete_job(job_id))
@@ -2954,7 +2954,7 @@ def get_quality_evaluation(
     job_id: str,
     request: Request,
 ) -> ApiResponse[QualityEvaluationJobSummary]:
-    """SQL生成評価 job の進捗と集計を返す。"""
+    """SQL 生成評価 job の進捗と集計を返す。"""
     try:
         return ApiResponse(data=_quality_evaluation_job_for_access(job_id, request, wake=True))
     except ValueError as exc:

@@ -121,7 +121,7 @@ describe("presentApiError", () => {
       summary: "モデルへ接続できません。",
       details: [
         { label: "HTTP ステータス", value: "503" },
-        { label: "リクエストID", value: "req-1" },
+        { label: "リクエスト ID", value: "req-1" },
       ],
     });
   });
@@ -161,7 +161,7 @@ describe("presentApiError", () => {
           value:
             "body.cases.0.query: Field required (missing)\nbody.cases: Value error, ケースの id が重複しています。 (value_error)",
         },
-        { label: "リクエストID", value: "req-422" },
+        { label: "リクエスト ID", value: "req-422" },
       ],
     });
     const html = renderToStaticMarkup(<ApiErrorDetailList details={presented.details} />);
@@ -190,8 +190,8 @@ describe("presentApiError", () => {
   });
 
   it("apiErrorMessage は製品の ApiError の message をそのまま、組み込みの例外は既定の文にする", () => {
-    expect(apiErrorMessage(new ProductApiError(500, ["失敗しました。（リクエストID: r1）"]), "既定")).toBe(
-      "失敗しました。（リクエストID: r1）",
+    expect(apiErrorMessage(new ProductApiError(500, ["失敗しました。（リクエスト ID: r1）"]), "既定")).toBe(
+      "失敗しました。（リクエスト ID: r1）",
     );
     expect(apiErrorMessage(new SyntaxError("Unexpected token"), "既定")).toBe("既定");
     expect(apiErrorMessage(undefined, "既定")).toBe("既定");

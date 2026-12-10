@@ -13,7 +13,7 @@ export const MODEL_MESSAGES = {
   "settings.model.connection.error.missing":
     "「{model}」の接続がありません。登録されている接続から選び直してください。",
   "settings.model.connection.error.unsaved":
-    "{connection} はまだ保存されていません。上の「OCI Enterprise AI」で接続を保存してから、登録モデルを保存してください。",
+    "{connection} はまだ保存されていません。「OCI Enterprise AI」の区画で接続を保存してから、登録モデルを保存してください。",
   "settings.model.connection.primary": "プライマリ接続",
   "settings.model.connection.primaryDescription":
     "登録モデルで接続を選ばなければ、プライマリ接続を使います。",
@@ -180,8 +180,6 @@ export const MODEL_MESSAGES = {
   "settings.model.conflict.reloaded": "最新のモデル設定を読み込みました。",
   "settings.model.saveError":
     "モデル設定を保存できませんでした。入力内容とバックエンド接続を確認して再試行してください。",
-  "settings.model.subtitle":
-    "OCI Enterprise AI の LLM カタログと OCI Generative AI（埋め込み/リランク）のモデルを設定します。",
   "settings.model.test.action": "テスト",
   "settings.model.test.apiFailed":
     "モデルテスト API の呼び出しに失敗しました。バックエンドのログとネットワークを確認してください。",

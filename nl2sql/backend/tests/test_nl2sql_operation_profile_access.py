@@ -130,7 +130,9 @@ class _QualityEvaluationService:
     def peek_job(self, job_id: str) -> QualityEvaluationJobSummary:
         job = self.jobs.get(job_id)
         if job is None:
-            raise QualityEvaluationJobNotFoundError("指定されたSQL生成評価 job が見つかりません。")
+            raise QualityEvaluationJobNotFoundError(
+                "指定された SQL 生成評価 job が見つかりません。"
+            )
         return job
 
     def peek_job_record(self, job_id: str) -> SimpleNamespace:

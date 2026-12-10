@@ -32,7 +32,7 @@ updated: 2026-12-10
 - スクロールする `<pre>`（className に `overflow-auto` / `overflow-x-auto` / `overflow-y-auto` / `overflow-scroll`）を `tabIndex={0}`・`role="region"`・`aria-label` なしで書く（中身が枠に収まらないとキーボードで続きを読めない。WCAG 2.1.1。lint が止める。#6293）。
 - 必須の印の手書き（`*`・独自のバッジ・`RequiredBadge` の直置き）と「(任意)」。必須の欄だけに部品の `required`（入力は `TextField` / `SelectField` / `SecretField`、それ以外は `FieldLabel` / `FieldLegend` / `Fieldset`。README §4「必須の表示」）。
 - CSS で見た目の順を DOM の順と変える（`order-*`・`flex-*-reverse`・`grid-flow-dense`・style の `order`）。読み上げと Tab の順が食い違う（WCAG 1.3.2。lint が止める。例外は名前の付いた独立の領域どうしの並べ替えだけ。components-layout.md「見た目の順と DOM の順」。#6303）。
-- ドラッグだけでできる操作（クリック・ボタンの代わりが無い分割線・図のパン・並べ替え・ファイルの投入。WCAG 2.5.7。components-layout.md「ドラッグの代わりの操作」。#6303）。
+- ドラッグだけでできる操作（クリック・ボタンの代わりが無い分割線・図のパン・図の範囲選択・並べ替え・ファイルの投入。WCAG 2.5.7。components-layout.md「ドラッグの代わりの操作」。#6303・#6317）。
 - 製品ごとのアクセント色（製品は wordmark・ナビ・内容で区別する）。
 - 絵文字と手描き SVG。アイコンは `lucide-react`（14 / 16 / 20 / 24px）。
 - 共有 UI の内部パス（`dist/components/**`・`dist/tokens/*.css`）の import・テストでの読み込み。パッケージのルートと `styles.css` だけを使う。
@@ -68,7 +68,8 @@ updated: 2026-12-10
 - **欄の説明（`helper`）は用途だけを書き、状態で変えない**（#6255）。保存済みかどうかはバッジ（`SecretField` は空欄で保存したときの扱いも部品が出す）、ファイルの設定済みは状態の行で示す。書かないもの: 読み取り専用・選択欄で分かること（「手入力では変更できません」「〜固定です」・選択欄の値の例）、実装の詳細（`.env` のキー・保存先・確認の内部の手順）を操作の行の下の注記に置くこと。保存しても反映に再起動が要るなど操作に効くことは、保存の結果の通知に書く。ファイルのドロップ領域も `FormGrid` のセルに置く（最大 60rem の外に出さない）。
   - **配置に頼る語（「右の」「左の」「上の」「下の」「右側」など）と、隣のボタンの名前の繰り返し（「取得ボタンで取得します」）を書かない**（#6301）。画面の幅で並びが変わり（375px では欄の横のボタンが欄の下へ回る）、文が事実と合わなくなる。対象を指すときはラベル・ボタンの名前で指す。
   - **読み取り専用の値の直し方（`.env` の変数）の置き場所**（#6301）: 常設の `helper` には書かない。未設定で操作できない状態のときだけ、その状態の警告（「何が起きたか + どうするか」の `FormStatus`）に変数の名前を書き、設定済みの値を変える手順は配備の文書（[terraform/README.md](../../terraform/README.md)「設定ファイル」）に書く。サーバーの中の保存先（秘密鍵・Wallet の path）は画面に出さない。
-  - **検査**: 共有の設定の画面（`platform/packages/system-settings`）の文言の定義は、単体テスト `tests/copy-rules.test.ts` が確かめる（説明の key〔helper / help / hint〕に配置の語・`.env`・環境変数の名前が無い）。製品の辞書は文書の構造を指す「章より上の区分」のような語を含むので機械では確かめず、`helper` を足す・直すときに読んで確かめる。
+  - **状態で変わる文の置き場所**（#6308）: 保存値が候補に無い（選び直しが要る）ときは欄のエラー（`SelectField` の `error`。モデルの設定のリージョンと同じ）、読み取り専用の値が未設定・読み取れないときは区画の警告（`FormStatus` の warning）に出す。`helper` を値の有無で出し分けない。
+  - **検査**: 共有の設定の画面（`platform/packages/system-settings` の `tests/copy-rules.test.ts`）と 3 製品の i18n の辞書の単体テストが、すべての文に配置の語が無いこと（`@production-ready/ui` の `PLACEMENT_WORDS`。文書の構造を指す「節の下の区分」のような語を除く判定は [messaging.md §4.4](../../platform/docs/ux-contracts/messaging.md#44-説明の長さと中身6264d-6264)「配置の語の判定」）と和欧の空き（§4）を確かめる。共有の設定の画面は、説明の key〔helper / help / hint〕に `.env`・環境変数の名前が無いことも確かめる。
 - **コンパクトなファイルの選択欄は共有の `FileDropzone`（`@production-ready/system-settings`）1 つで、中の文を切らない**（#6296）（アイコン・主な文・形式／操作の表示を 1 行に並べたコンパクトなファイルの選択欄。RAG の文書のアップロード・評価の Excel のような縦に積む大きなアップロード領域は対象外）。製品で別の実装を作らない。主な文と形式・操作の表示は、1 行に入る幅では 1 行（入力欄と同じ md の高さ）、入らない幅（375px・狭い列・長いファイル名）では形式・操作の表示を主な文の下へ回し、それでも入らない文は枠の中で折り返して高さを伸ばす（画面の幅ではなく、置いた場所の幅と文の長さで決まる）。`truncate`・固定の高さ・固定の最大幅を付けない。3 製品の e2e はテストの終わりに自動で確かめる（`findClippedFileDropzoneTexts`。正本は decisions-controls.md「ファイルのドロップ領域」）。
 - **placeholder は欄の幅に収める**（収まらなければ短い例にし、説明は `helper` へ）。e2e は共通の `findClippedPlaceholders`（`platform/packages/ui/e2e/layout-checks.ts`）で確かめる。
 - **製品で書かない**: `touchTarget`、操作部品への `h-*` / `min-h-*`、欄への `w-*` / `max-w-*`（lint が検出する）。

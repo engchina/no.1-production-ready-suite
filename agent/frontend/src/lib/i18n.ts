@@ -192,7 +192,7 @@ const agentJa = {
   "chat.feedback.reasonLegend": "解決しなかった理由を選択してください",
   "chat.feedback.commentLabel": "コメント",
   "chat.feedback.commentPlaceholder": "どこが問題だったかを入力してください。",
-  "chat.feedback.commentCount": "{count}/{max}文字",
+  "chat.feedback.commentCount": "{count}/{max} 文字",
   "chat.feedback.save": "フィードバックを保存",
   "chat.feedback.saved": "フィードバックを保存しました。",
   "chat.feedback.saveFailed": "フィードバックを保存できませんでした。もう一度お試しください。",
@@ -665,9 +665,7 @@ const agentJa = {
   "settings.answerNotice.subtitle": "Agent の回答の末尾に毎回出す注意書きを設定します。",
   "settings.answerNotice.description": "確認の質問・エラー・停止には出しません。",
   "nav.settingsGuardrail": "安全チェック",
-  "settings.guardrail.subtitle": "OCI Guardrails による質問と回答の安全チェックを有効・無効にします。",
   "nav.settingsTraceRecording": "軌跡の記録",
-  "settings.traceRecording.subtitle": "軌跡に入力・結果の本文を残すかを3製品で共通に設定します。",
   "nav.settingsChatAttachments": "チャットの添付",
   "settings.chatAttachments.subtitle": "Agent のチャットで、利用者がファイルを添付して質問できるかを設定します。",
   "settings.chatAttachments.description": "添付は会話の期間だけ保存し、期限を過ぎると自動で消します。",
@@ -780,7 +778,7 @@ const agentJa = {
   "chat.clarificationCancel.note.nl2sql": "データベースを使わずに回答を続けます",
   "chat.clarificationCancel.note.rag": "資料を使わずに回答を続けます",
   "evidence.page": "p.{page}",
-  "evidence.approvedFaqSource": "登録済みQ&A",
+  "evidence.approvedFaqSource": "登録済み Q&A",
   "evidence.pageRange": "p.{start}–{end}",
   "evidence.pageWithLabel": "{page}（資料の表記: {label}）",
   "evidence.chip.sheet": "シート",
@@ -1042,12 +1040,12 @@ const agentJa = {
   "security.permissions.agents": "利用できる業務 Agent",
   "security.permissions.agentsHint": "何も選ばないと、このロールでは業務 Agent を使えません。",
   "security.permissions.agentsAll": "すべての業務 Agent",
-  "security.permissions.agentsSearch": "業務 Agentを検索",
-  "security.permissions.agentsSearchPlaceholder": "業務 Agent名・ID・説明で絞り込み",
-  "security.permissions.agentsEmpty": "利用範囲を設定できる業務 Agentがありません。先に業務 Agent を作成してください。",
-  "security.permissions.agentsNoResults": "条件に一致する業務 Agentがありません。",
+  "security.permissions.agentsSearch": "業務 Agent を検索",
+  "security.permissions.agentsSearchPlaceholder": "業務 Agent 名・ID・説明で絞り込み",
+  "security.permissions.agentsEmpty": "利用範囲を設定できる業務 Agent がありません。先に業務 Agent を作成してください。",
+  "security.permissions.agentsNoResults": "条件に一致する業務 Agent がありません。",
   "security.permissions.agentsLoadWarning":
-    "業務 Agentの候補を読み込めませんでした。ロール一覧は表示できます。詳細: {message}",
+    "業務 Agent の候補を読み込めませんでした。ロール一覧は表示できます。詳細: {message}",
   "security.permissions.agentsManagedAll": "Agent 管理の権限があるため、すべての業務 Agent を使えます。",
   "security.permissions.agentsSystemAdmin": "SYSTEM_ADMIN はすべての業務 Agent を使えます。",
   "security.permissions.agentDisabled": "無効",
@@ -1457,7 +1455,7 @@ const agentJa = {
   "settings.mcpConnections.audienceHint": "呼び先の製品名です。空なら接続 ID を使います。",
   "settings.mcpConnections.apiKeyHint": "Authorization: Bearer で送ります。保存後は値を表示しません。",
   "settings.mcpConnections.notReady": "この接続はまだ使えません",
-  "settings.mcpConnections.missingUrl": "MCP の URL が未設定です。下のフォームで入力して保存してください。",
+  "settings.mcpConnections.missingUrl": "MCP の URL が未設定です。URL を入力して保存してください。",
   "settings.mcpConnections.missingSecret":
     "署名鍵（PLATFORM_SERVICE_TOKEN_SECRET）が未設定か 32 文字未満です。3 製品の共通 .env に同じ値を設定してください。",
   "settings.mcpConnections.missingApiKey": "API キーが未設定です。認証の欄で入力して保存してください。",
@@ -1500,7 +1498,7 @@ const agentJa = {
   "settings.mcpConnections.agentCardUrl": "Agent card の URL",
   "settings.mcpConnections.agentCardUrlHint":
     "空なら endpoint の URL から決まります。Agent card を別の場所に置いている Agent だけ入力します。",
-  "settings.mcpConnections.missingUrlA2a": "Agent の endpoint の URL が未設定です。下のフォームで入力して保存してください。",
+  "settings.mcpConnections.missingUrlA2a": "Agent の endpoint の URL が未設定です。URL を入力して保存してください。",
   "settings.mcpConnections.preset": "既定値",
   "settings.mcpConnections.presetNone": "指定なし",
   "settings.mcpConnections.presetHint": "選ぶと、プロトコル・認証・タイムアウトと URL の先頭が入ります。",
@@ -1854,7 +1852,7 @@ const agentJa = {
   "run.form.submitShortcut": "Ctrl+Enter（Mac は ⌘+Enter）でも実行を作成できます。",
   "run.form.failed": "実行を作成できませんでした。{reason}",
   "run.form.actions": "実行の作成の操作",
-  "approval.search": "ツール名・目標・IDで絞り込み",
+  "approval.search": "ツール名・目標・ID で絞り込み",
   "approval.filter.label": "判断の状態で絞り込み",
   "approval.filter.pending": "保留中",
   "approval.filter.decided": "判断済み",
@@ -1884,7 +1882,7 @@ const agentJa = {
   "settings.mcpConnections.fetchFailedHintAuth": "認証方式と、API キー・クライアントシークレット・サービストークンの設定を確かめてください。",
 } as const;
 
-const ja = {
+export const ja = {
   ...ragJa,
   ...agentJa,
 } as const;

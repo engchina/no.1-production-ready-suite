@@ -285,7 +285,7 @@ _MANAGED_FOREIGN_KEYS_BY_NAME = {constraint.name: constraint for constraint in M
 class SystemSchemaActiveJobsError(_SharedActiveJobsError):
     def __init__(self) -> None:
         super().__init__(
-            "実行中の schema refresh、Ontology、または SQL生成評価 job があります。"
+            "実行中の schema refresh、Ontology、または SQL 生成評価 job があります。"
             "完了または停止してから再実行してください。"
         )
 
@@ -466,7 +466,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
     recreate_confirmation = RECREATE_CONFIRMATION
     log_prefix = "nl2sql"
     lock_timeout_guidance = (
-        "実行中の schema refresh、Ontology、SQL生成評価 job を完了または停止してから、"
+        "実行中の schema refresh、Ontology、SQL 生成評価 job を完了または停止してから、"
     )
     ignored_drop_codes = _IGNORED_DROP_CODES
     logger = logger

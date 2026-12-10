@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api";
  * 操作の失敗の面で、失敗した操作の文（要約）の次の行に出す理由（#6212）。
  *
  * API が返した利用者向けの文（timeout・通信断は「何が起きたか + 次の操作」の文）を返す。理由の無い応答（既定の
- * 「APIエラー (状態コード)」）・組み込みの例外（英語の文）・要約と同じ文は返さない（状態コードなどは「詳細」に出る）。
+ * 「API エラー (状態コード)」）・組み込みの例外（英語の文）・要約と同じ文は返さない（状態コードなどは「詳細」に出る）。
  */
 export function operationErrorReason(error: unknown, operation: string): string | undefined {
   if (error instanceof ApiError && error.isFallbackMessage) return undefined;

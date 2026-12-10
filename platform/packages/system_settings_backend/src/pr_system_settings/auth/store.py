@@ -67,7 +67,7 @@ PRODUCT_ROLE_PERMISSION_TABLES = {
 SYSTEM_ADMIN_ROLE_DESCRIPTION = "すべてのアプリケーション機能を管理する組み込みロールです。"
 
 _LOGIN_USER_ID_CONFLICT_MESSAGE = (
-    "このログインユーザーIDは既に使用されています。別のIDを入力してください。"
+    "このログインユーザー ID は既に使用されています。別の ID を入力してください。"
 )
 _ROLE_CODE_CONFLICT_MESSAGE = (
     "このロールコードは既に使用されています。別のコードを入力してください。"
