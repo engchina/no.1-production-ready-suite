@@ -34,6 +34,7 @@ import {
   INFORMATION_TABLE_ROW_CLASS,
   SourceVersionStaleNotice,
   isSourceVersionStale,
+  MetricTile,
 } from "@production-ready/ui";
 import {
   BookmarkPlus,
@@ -575,10 +576,10 @@ function SummaryPanel({ summary, previous }: { summary: FeedbackSummary; previou
             {t("feedback.summary.title")}
           </h2>
           <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
-            <Metric label={t("feedback.summary.total")} value={formatNumber(summary.total)} delta={countDelta(summary.total, previous?.total)} />
-            <Metric label={t("feedback.summary.questionRate")} value={summary.question_total ? formatRate((summary.resolved_questions ?? 0)/summary.question_total) : "—"} delta={summary.question_total && previous?.question_total ? rateDelta((summary.resolved_questions ?? 0)/summary.question_total,(previous.resolved_questions ?? 0)/previous.question_total) : null} />
-            <Metric label={t("feedback.summary.unretried")} value={formatNumber(summary.unretried_unresolved ?? 0)} />
-            <Metric label={t("feedback.summary.retryRate")} value={summary.regenerated_questions ? formatRate((summary.resolved_after_retry ?? 0)/summary.regenerated_questions) : "—"} />
+            <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous?.total)} />
+            <MetricTile label={t("feedback.summary.questionRate")} value={summary.question_total ? formatRate((summary.resolved_questions ?? 0)/summary.question_total) : "—"} detail={summary.question_total && previous?.question_total ? rateDelta((summary.resolved_questions ?? 0)/summary.question_total,(previous.resolved_questions ?? 0)/previous.question_total) : null} />
+            <MetricTile label={t("feedback.summary.unretried")} value={formatNumber(summary.unretried_unresolved ?? 0)} />
+            <MetricTile label={t("feedback.summary.retryRate")} value={summary.regenerated_questions ? formatRate((summary.resolved_after_retry ?? 0)/summary.regenerated_questions) : "—"} />
           </div>
         </section>
         <section aria-labelledby="feedback-reasons-heading">
@@ -614,16 +615,6 @@ function SummaryPanel({ summary, previous }: { summary: FeedbackSummary; previou
   );
 }
 
-function Metric({ label, value, detail, delta }: { label: string; value: string; detail?: string; delta?: string | null }) {
-  return (
-    <div className="min-w-0 border-l-2 border-accent-emphasis pl-3">
-      <p className="truncate text-xs text-fg-muted" title={label}>{label}</p>
-      <p className="mt-0.5 text-xl font-semibold tabular-nums text-fg">{value}</p>
-      <p className="mt-0.5 min-h-4 text-xs tabular-nums text-fg-muted">{detail ?? delta ?? "\u00a0"}</p>
-      {detail && delta ? <p className="text-xs tabular-nums text-fg-muted">{delta}</p> : null}
-    </div>
-  );
-}
 
 /**
  * 回答 feedback の還流（rag_poc の FAQ 昇格・eval case 昇格）。対象の操作なので ObjectActionBar に置く。
