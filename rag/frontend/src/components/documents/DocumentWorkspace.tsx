@@ -24,7 +24,7 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
-import { InfoChip, InfoChipIdentifier } from "@/components/InfoChip";
+import { InfoChip } from "@/components/InfoChip";
 import { ChunkDelimiterSelect } from "@/components/settings/ChunkDelimiterSelect";
 import {
   DocumentClassificationFields,
@@ -3260,12 +3260,10 @@ function DocumentChunksPanel({
                 <ExtractedText text={chunk.text} clamp={!showFullText} />
               </div>
               <div className="mt-2 flex">
-                {/* 要素 ID は識別子なので、ID の間と区切りの位置でだけ折る（IdentifierList。ボタンの読み上げ名は元の値。#6344）。 */}
+                {/* 要素 ID は識別子なので、ID の間と区切りの位置でだけ折る（IdentifierList。ボタンの読み上げ名は元の値〔inAccessibleName〕。#6344・#6353）。 */}
                 <InfoChip icon={ListTree}>
                   {chunk.element_ids.length ? (
-                    <InfoChipIdentifier label={chunk.element_ids.join(", ")}>
-                      <IdentifierList values={chunk.element_ids} />
-                    </InfoChipIdentifier>
+                    <IdentifierList values={chunk.element_ids} inAccessibleName />
                   ) : (
                     t("flow.chunks.noElements")
                   )}

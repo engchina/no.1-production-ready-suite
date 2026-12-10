@@ -13,6 +13,11 @@ import { expectSingleSpinner, visibleSpinners } from "./_helpers/single-spinner"
 import { chooseSelectFieldOption, expectSelectFieldValue } from "./_helpers/select-field";
 import { remToPx, SUBPIXEL_TOLERANCE } from "./_helpers/spacing";
 import {
+  chromiumAccessibleNames,
+  countIdentifiers,
+  findIdentifierWrapViolations,
+} from "../../../../platform/packages/ui/e2e/identifier-checks";
+import {
   findClippedPlaceholders,
   findFieldsOffWidthScale,
   findSizeContainersInFieldsetBox,
@@ -6879,6 +6884,44 @@ test("DeepSec 修正回帰: 新規草稿を復元した後もルールを独立�
   await page.getByRole("button", { name: "データ権限を削除", exact: true }).click();
   await expect(page.getByTestId("security-deepsec-entitlement-rule-tab-2")).toHaveCount(0);
   await expect(page.getByTestId("security-deepsec-entitlement-rule-1")).toBeVisible();
+  await expectNoPageHorizontalScroll(page);
+});
+
+test("DeepSec の規則のボタンの読み上げ名は、対象の識別子を元の値のまま持つ（#6353）", { tag: "@responsive" }, async ({ page }) => {
+  // 規則のボタンの中の対象（DbObjectName）は区切りの後ろに <wbr> を挟む。Chromium は <wbr> の位置ごとに読み上げ名へ空白を
+  // 入れる（`HR. EMPLOYEES`）ので、Playwright の getByRole の名前（空白を再現しない）ではなく CDP の AX tree の名前で確かめる。
+  await mockReviewedDeepSec(page);
+  await page.goto("/settings/security/deepsec");
+  await page.getByRole("tab", { name: "データ権限", exact: true }).click();
+  const ruleTab = page.getByTestId("security-deepsec-entitlement-rule-tab-0");
+  await expect(ruleTab).toBeVisible();
+  await expect(ruleTab).toContainText("未生成");
+  // 規則のボタンの名前は対象の識別子で始まる（対象の選択欄のボタンは「対象 table/view …」で始まるので数えない）。
+  const names = (await chromiumAccessibleNames(page, "button")).filter((name) => /^HR\.\s*EMPLOYEES/.test(name));
+  expect(names).toHaveLength(1);
+  const [name] = names;
+  // 元の値がそのまま 1 回だけ入り、空白で切れない。
+  expect(name).not.toMatch(/HR\.\s+EMPLOYEES/);
+  expect(name.split("HR.EMPLOYEES")).toHaveLength(2);
+  // ボタン全体の aria-label にしない: 中のほかの本文（Data Grant の名前の欄）も読み上げ名に残る。
+  expect(name).toMatch(/^HR\.EMPLOYEES\s/);
+  expect(name).toContain("未生成");
+  // 範囲選択のコピーには値を 1 回だけ入れる（読み上げ用の値は select-none。DOM の文字には 2 回残る）。
+  const copied = await ruleTab.evaluate((button) => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const text = selection?.toString() ?? "";
+    selection?.removeAllRanges();
+    return text;
+  });
+  expect(copied.split("HR.EMPLOYEES")).toHaveLength(2);
+  // 見た目は区切りの位置でだけ折る識別子のまま（読み上げ用の値は見た目の検査に数えない）。
+  const rulesList = "[data-testid='security-deepsec-entitlement-rules-list']";
+  expect(await countIdentifiers(page, rulesList)).toBe(1);
+  expect(await findIdentifierWrapViolations(page, rulesList)).toEqual([]);
   await expectNoPageHorizontalScroll(page);
 });
 

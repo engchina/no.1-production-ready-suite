@@ -579,21 +579,5 @@ export async function expectInfoChipsFit(container: Locator, longTexts: readonly
   }
 }
 
-/**
- * Chromium の読み上げ名（CDP の `Accessibility.getFullAXTree`）で、`role` の要素の名前を返す（#6344）。Playwright の
- * `getByRole` の名前は自前の計算で、Chromium が `<wbr>` の位置ごとに入れる空白を再現しないので、読み上げ名はこちらで確かめる。
- */
-export async function chromiumAccessibleNames(page: Page, role: string): Promise<string[]> {
-  const client = await page.context().newCDPSession(page);
-  try {
-    await client.send("Accessibility.enable");
-    const { nodes } = (await client.send("Accessibility.getFullAXTree")) as {
-      nodes: Array<{ ignored?: boolean; role?: { value?: string }; name?: { value?: string } }>;
-    };
-    return nodes
-      .filter((node) => !node.ignored && node.role?.value === role)
-      .map((node) => String(node.name?.value ?? ""));
-  } finally {
-    await client.detach();
-  }
-}
+/** Chromium の読み上げ名（CDP の AX tree）。3 製品で共有の helper を使う（#6344・#6353）。 */
+export { chromiumAccessibleNames } from "../../../platform/packages/ui/e2e/identifier-checks";

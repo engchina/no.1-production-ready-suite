@@ -2300,7 +2300,7 @@ export function SecurityDeepSecPage() {
                                     <span className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                                       <span className="min-w-0">
                                         {targetKey ? (
-                                          <DbObjectName value={targetKey} size="sm" interactive className="block" />
+                                          <DbObjectName value={targetKey} size="sm" interactive inAccessibleName className="block" />
                                         ) : (
                                           <span className="block break-all text-sm font-semibold">{ruleTitle}</span>
                                         )}

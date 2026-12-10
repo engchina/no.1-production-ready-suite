@@ -71,6 +71,36 @@ describe("IdentifierText", () => {
   });
 });
 
+describe("名前を持つ要素の中の識別子（inAccessibleName。#6353）", () => {
+  // Chromium は <wbr> の位置ごとに読み上げ名へ空白を入れる（`server__ tool_ name`）。見た目の識別子を読み上げから外し、
+  // 元の値を sr-only で残す（実ブラウザの読み上げ名は NL2SQL の security-rbac.spec.ts が CDP の AX tree で確かめる）。
+  it("IdentifierText は見た目の識別子を aria-hidden にし、元の値を sr-only で残す", () => {
+    const html = renderToStaticMarkup(<IdentifierText value="OWNER.TABLE_NAME" inAccessibleName className="block" />);
+    expect(html).toBe(
+      '<span data-identifier="wrap" class="font-mono [overflow-wrap:break-word] relative block">' +
+        '<span aria-hidden="true">OWNER.<wbr/>TABLE_<wbr/>NAME</span>' +
+        '<span class="sr-only select-none" data-identifier-label="">OWNER.TABLE_NAME</span>' +
+        "</span>"
+    );
+  });
+
+  it("truncate は <wbr> を挟まないので、指定しても見せ方を変えない", () => {
+    const plain = renderToStaticMarkup(<IdentifierText value="run_0123" truncate />);
+    expect(renderToStaticMarkup(<IdentifierText value="run_0123" truncate inAccessibleName />)).toBe(plain);
+  });
+
+  it("IdentifierList は並びを aria-hidden にし、元の値を「, 」でつないだ 1 つの文を sr-only で残す", () => {
+    const html = renderToStaticMarkup(<IdentifierList values={["rag__search", "echo"]} inAccessibleName />);
+    expect(html).toBe(
+      '<span class="flex min-w-0 flex-wrap gap-x-1.5 font-mono relative">' +
+        '<span class="min-w-0" aria-hidden="true"><span data-identifier="wrap" class="font-mono [overflow-wrap:break-word]">rag__<wbr/>search</span>,</span>' +
+        '<span class="min-w-0" aria-hidden="true"><span data-identifier="wrap" class="font-mono [overflow-wrap:break-word]">echo</span></span>' +
+        '<span class="sr-only select-none" data-identifier-label="">rag__search, echo</span>' +
+        "</span>"
+    );
+  });
+});
+
 describe("IdentifierList", () => {
   it("識別子ごとに分け、区切りの「,」を直前の識別子から離さない", () => {
     const html = renderToStaticMarkup(<IdentifierList values={["rag__search", "echo"]} className="text-fg-muted" />);

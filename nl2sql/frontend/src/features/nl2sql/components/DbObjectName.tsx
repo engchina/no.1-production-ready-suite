@@ -25,6 +25,11 @@ type DbObjectNameProps = {
    * 高さを中身に合わせられる行（スキーマ参照の表の行など）では使わず、既定の区切りの位置で折る形にする（#6321）。
    */
   truncate?: boolean;
+  /**
+   * 名前を持つ要素（ボタン・リンク）の中に置き、その要素の読み上げ名に中の文字が入るときに true にする（共有の
+   * `IdentifierText` の `inAccessibleName`。Chromium が `<wbr>` の位置ごとに入れる空白を読み上げ名に出さない。#6353）。
+   */
+  inAccessibleName?: boolean;
   className?: string;
   "data-testid"?: string;
 } & (
@@ -42,6 +47,7 @@ export function DbObjectName({
   size = "sm",
   interactive = false,
   truncate = false,
+  inAccessibleName = false,
   className = "",
   "data-testid": testId,
 }: DbObjectNameProps) {
@@ -62,5 +68,5 @@ export function DbObjectName({
       </span>
     );
   }
-  return <IdentifierText value={text} data-testid={testId} className={classes} />;
+  return <IdentifierText value={text} inAccessibleName={inAccessibleName} data-testid={testId} className={classes} />;
 }

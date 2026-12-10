@@ -37,7 +37,7 @@ import { tableCellKey, tableCellRef } from "@/lib/table-cell-focus";
 
 import { DocumentSectionsPanel } from "./DocumentSectionsPanel";
 import { ExtractedText } from "./extraction-bits";
-import { InfoChip, InfoChipIdentifier } from "@/components/InfoChip";
+import { InfoChip } from "@/components/InfoChip";
 
 /**
  * 要素の本文の表示。表の HTML を含むときだけ、根拠の抜粋と同じ共通の関数で「セル | セル」の行にする（#2387）。
@@ -529,11 +529,9 @@ function ElementItem({
           {vision?.excluded ? (
             <InfoChip icon={ImageIcon}>{t("flow.extraction.vision.excluded")}</InfoChip>
           ) : null}
-          {/* 要素 ID と解析名は識別子なので、区切りの位置でだけ折る（IdentifierText。ボタンの読み上げ名は元の値。#6344）。 */}
+          {/* 要素 ID と解析名は識別子なので、区切りの位置でだけ折る（IdentifierText。ボタンの読み上げ名は元の値〔inAccessibleName〕。#6344・#6353）。 */}
           <InfoChip icon={Hash}>
-            <InfoChipIdentifier label={elementIdentifier}>
-              <IdentifierText value={elementIdentifier} />
-            </InfoChipIdentifier>
+            <IdentifierText value={elementIdentifier} inAccessibleName />
           </InfoChip>
         </div>
       </button>

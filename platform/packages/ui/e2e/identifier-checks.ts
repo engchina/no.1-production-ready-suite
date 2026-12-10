@@ -6,6 +6,7 @@
  *     （省略する識別子は置き場所の幅を広げないので、置き場所に幅が無いとつぶれる）
  *   - 折る識別子（既定）: 語（英数字の並び）の途中で折れた（区切り `IDENTIFIER_WRAP_DELIMITERS`・空白の直後は折ってよい）
  * - `countIdentifiers`: 検査の対象になる識別子の数（0 件のまま検査が通らないように、spec で数を確かめる）
+ * - `chromiumAccessibleNames`: Chromium の読み上げ名（名前を持つ要素の中の識別子が `<wbr>` で空白に切れないか。#6353）
  *
  * 製品の spec は相対パスで import し、結果を製品の `expect` で確かめる:
  *
@@ -56,7 +57,17 @@ export async function findIdentifierWrapViolations(
         for (const element of Array.from(root.querySelectorAll<HTMLElement>("[data-identifier]"))) {
           if (seen.has(element) || element.getClientRects().length === 0) continue;
           seen.add(element);
-          const text = element.textContent ?? "";
+          // 読み上げ用の元の値（`inAccessibleName` の `sr-only`。#6353）は見た目の文字ではないので数えない。
+          const isLabel = (node: Node) => Boolean(node.parentElement?.closest("[data-identifier-label]"));
+          const visibleText = (root: HTMLElement) => {
+            let value = "";
+            const textWalker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            for (let node = textWalker.nextNode(); node; node = textWalker.nextNode()) {
+              if (!isLabel(node)) value += node.nodeValue ?? "";
+            }
+            return value;
+          };
+          const text = visibleText(element);
           if (element.dataset.identifier === "truncate") {
             const style = getComputedStyle(element);
             const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
@@ -78,6 +89,7 @@ export async function findIdentifierWrapViolations(
           let previous: { char: string; top: number; height: number } | null = null;
           let before = "";
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (isLabel(node)) continue;
             const value = node.nodeValue ?? "";
             for (let index = 0; index < value.length; index += 1) {
               range.setStart(node, index);
@@ -107,4 +119,34 @@ export async function findIdentifierWrapViolations(
     },
     { selector: scope, delimiters: IDENTIFIER_WRAP_DELIMITERS }
   );
+}
+
+/** CDP の session（Playwright の `CDPSession`）。 */
+interface AccessibilityCdpSession {
+  send(method: "Accessibility.enable"): Promise<unknown>;
+  send(method: "Accessibility.getFullAXTree"): Promise<unknown>;
+  detach(): Promise<void>;
+}
+
+/** CDP の session を開けるもの（Playwright の `Page`。`page.context().newCDPSession(page)`）。 */
+export interface CdpPage {
+  context(): { newCDPSession(page: never): Promise<AccessibilityCdpSession> };
+}
+
+/**
+ * Chromium の読み上げ名（CDP の `Accessibility.getFullAXTree`）で、`role` の要素の名前を返す（#6344・#6353）。
+ * Playwright の `getByRole` の名前は自前の計算で、Chromium が `<wbr>` の位置ごとに入れる空白を再現しないので、
+ * 名前を持つ要素の中の識別子（`IdentifierText` の `inAccessibleName`）の読み上げ名はこちらで確かめる。
+ */
+export async function chromiumAccessibleNames(page: CdpPage, role: string): Promise<string[]> {
+  const client = await page.context().newCDPSession(page as never);
+  try {
+    await client.send("Accessibility.enable");
+    const { nodes } = (await client.send("Accessibility.getFullAXTree")) as {
+      nodes: Array<{ ignored?: boolean; role?: { value?: string }; name?: { value?: string } }>;
+    };
+    return nodes.filter((node) => !node.ignored && node.role?.value === role).map((node) => String(node.name?.value ?? ""));
+  } finally {
+    await client.detach();
+  }
 }
