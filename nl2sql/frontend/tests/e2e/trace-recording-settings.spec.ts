@@ -19,7 +19,9 @@ test("軌跡の本文記録を既定の無効から切り替えて保存する",
     await expect(toggle).toHaveAttribute("aria-checked",String(state));
     await page.getByRole("button",{name:"保存",exact:true}).click();
     await expect.poll(()=>enabled).toBe(state);
-    await expect(page.getByRole("button",{name:"保存",exact:true})).toBeEnabled();
+    // 保存の後は変更が無いので押せない（#6313）。押したボタンはフォーカスを保つ（aria-disabled）。
+    await expect(page.getByRole("button",{name:"保存",exact:true})).toBeDisabled();
+    await expect(page.getByRole("button",{name:"保存",exact:true})).toBeFocused();
     await page.reload();await expect(toggle).toHaveAttribute("aria-checked",String(state));
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     for(const theme of ["light","dark"]) {
