@@ -267,12 +267,6 @@ export function UploadStorageSettingsPage({
           submit();
         }}
       >
-        <fieldset
-          disabled={save.isPending}
-          aria-busy={save.isPending}
-          className="min-w-0"
-        >
-          <div data-fieldset-body className="space-y-5">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -285,6 +279,10 @@ export function UploadStorageSettingsPage({
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-5">
+                {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                    フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
+                  <div data-fieldset-body className="space-y-5">
                 <RadioOptionGroup<UploadStorageBackend>
                   id="upload-storage"
                   name="upload-storage-backend"
@@ -378,6 +376,8 @@ export function UploadStorageSettingsPage({
                     ) : null}
                   </div>
                 )}
+                  </div>
+                </fieldset>
 
                 <FormActionBar
                   ariaLabel={m.actionsLabel}
@@ -434,8 +434,6 @@ export function UploadStorageSettingsPage({
                 ) : null}
               </CardContent>
             </Card>
-          </div>
-        </fieldset>
       </form>
     </PageBody>
   );

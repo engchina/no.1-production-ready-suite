@@ -251,8 +251,6 @@ export function AnswerNoticeSettingsPage({
             submit();
           }}
         >
-          <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
-            <div data-fieldset-body>
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -262,6 +260,10 @@ export function AnswerNoticeSettingsPage({
                   <CardDescription>{m.settingsDescription}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
+                  {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                      フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                  <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
+                    <div data-fieldset-body className="space-y-5">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0 space-y-1">
                       <p id={enabledLabelId} className="text-sm font-medium text-fg">
@@ -316,6 +318,8 @@ export function AnswerNoticeSettingsPage({
                       width="full"
                     />
                   </FormGrid>
+                    </div>
+                  </fieldset>
                   <FormActionBar
                     ariaLabel={m.actionsLabel}
                     // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
@@ -343,8 +347,6 @@ export function AnswerNoticeSettingsPage({
                   />
                 </CardContent>
               </Card>
-            </div>
-          </fieldset>
         </form>
         <Card>
           <CardHeader>

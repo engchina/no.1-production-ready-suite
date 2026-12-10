@@ -831,12 +831,7 @@ export function ModelSettingsPage({
           {t("settings.model.legacySecret.description")}
         </Banner>
       ) : null}
-      <fieldset
-        disabled={operationBusy}
-        aria-busy={operationBusy}
-        className="min-w-0"
-      >
-        <div data-fieldset-body className="space-y-6">
+      <div aria-busy={operationBusy} className="min-w-0 space-y-6">
           <form
             // セカンダリ接続の API key（SecretField の required）でブラウザの既定の検証を出さない。
             // 未入力は保存の操作で欄の直下に出し、最初のエラーの欄へフォーカスする（messaging.md §3.2.1）。
@@ -856,6 +851,10 @@ export function ModelSettingsPage({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
+                {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                    フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
+                  <div data-fieldset-body className="space-y-5">
                 {/* プライマリ接続・セカンダリ接続・ターシャリ接続・クォータナリ接続は同じ設定（接続）の別の枠なので、
                     共有の Tabs でこの順に切り替える（#542 / #786 / #5546。README §4「Tabs」）。エラーのあるタブは
                     invalid、保存していない入力は「未保存」で示す。 */}
@@ -902,11 +901,13 @@ export function ModelSettingsPage({
                     }
                   />
                 </TabPanel>
+                  </div>
+                </fieldset>
                 <ModelFormActions
                   sectionLabel={t("settings.model.enterprise.title")}
                   canSubmit={canSubmit}
                   saving={activeSaveSection === "enterprise_connection"}
-                  disabled={saveInProgress}
+                  disabled={operationBusy}
                   dirty={sectionDirty("enterprise_connection")}
                   onDiscard={() => discardSection("enterprise_connection")}
                   // 旧 JSON の API key は、変更が無くても保存すると .env へ移す（保存を押せるままにする）。
@@ -940,6 +941,10 @@ export function ModelSettingsPage({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
+                {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                    フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
+                  <div data-fieldset-body className="space-y-5">
                 <ModelCatalogEditor
                   models={draft.enterprise_ai.models}
                   connections={draft.enterprise_ai.connections}
@@ -965,11 +970,13 @@ export function ModelSettingsPage({
                   errors={showDefaultErrors ? defaultModelErrors : {}}
                   onChange={(field, value) => updateEnterprise(field, value)}
                 />
+                  </div>
+                </fieldset>
                 <ModelFormActions
                   sectionLabel={t("settings.model.enterprise.models")}
                   canSubmit={canSubmit}
                   saving={activeSaveSection === "enterprise_models"}
-                  disabled={saveInProgress}
+                  disabled={operationBusy}
                   dirty={sectionDirty("enterprise_models")}
                   onDiscard={() => discardSection("enterprise_models")}
                   errorText={saveErrors.enterprise_models}
@@ -996,6 +1003,10 @@ export function ModelSettingsPage({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
+                {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                    フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
+                  <div data-fieldset-body className="space-y-5">
                 {/* 値の長さの段（モデル ID は md、次元数は xs）で FormGrid に並べる（#1891）。テストの結果は、操作した欄の
                     行のすぐ下にカードの全幅で出す（messaging.md §10。#705）。Embedding の結果を Rerank の欄の下に出さない。 */}
                 <FormGrid>
@@ -1082,11 +1093,13 @@ export function ModelSettingsPage({
                     t("settings.model.genai.rerankModel")
                   }
                 />
+                  </div>
+                </fieldset>
                 <ModelFormActions
                   sectionLabel={t("settings.model.genai.title")}
                   canSubmit={canSubmit}
                   saving={activeSaveSection === "generative_ai"}
-                  disabled={saveInProgress}
+                  disabled={operationBusy}
                   dirty={sectionDirty("generative_ai")}
                   onDiscard={() => discardSection("generative_ai")}
                   errorText={saveErrors.generative_ai}
@@ -1100,8 +1113,7 @@ export function ModelSettingsPage({
               </CardContent>
             </Card>
           </form>
-        </div>
-      </fieldset>
+      </div>
     </PageBody>
   );
 }
@@ -1379,7 +1391,8 @@ function ModelFormActions({
                 label: t("settings.model.conflict.reload"),
                 icon: RefreshCw,
                 loading: reloading,
-                disabled: disabled || reloading,
+                // 押した読み込み直しは loading でフォーカスを保つ（disabled と重ねない。#355）。
+                disabled: disabled && !reloading,
                 onClick: onReload,
               },
             ]
