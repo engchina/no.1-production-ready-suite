@@ -472,6 +472,8 @@ class QualityEvaluationService:
         content: bytes,
         filename: str,
         actor_user_uuid: str = "",
+        use_ontology_context: bool = True,
+        use_glossary: bool = False,
     ) -> QualityEvaluationJobSummary:
         capabilities = self.capabilities(profile_id=profile_id)
         if not capabilities.judge.available:
@@ -519,6 +521,8 @@ class QualityEvaluationService:
             input_filename=Path(filename).name[:255],
             created_at=now,
             attempt_timeout_seconds=capabilities.limits.attempt_timeout_seconds,
+            use_ontology_context=use_ontology_context,
+            use_glossary=use_glossary,
             updated_at=now,
         )
         self._repository.save_job(job)
@@ -950,6 +954,11 @@ class QualityEvaluationService:
             worker_id = job.worker_id
             attempt_no = job.attempt_no
             try:
+                pinned = self._pin_ontology_release(job)
+                if pinned is None:
+                    return
+                job = pinned
+                ontology_context = self._generation_ontology_context(job)
                 done = {
                     (item.case_no, item.engine.value, item.repetition_no)
                     for item in self._repository.all_results(job.job_id)
@@ -970,6 +979,7 @@ class QualityEvaluationService:
                         pending,
                         bridge=bridge,
                         concurrency=concurrency,
+                        ontology_context=ontology_context,
                     )
                 if not finished:
                     return
@@ -1061,6 +1071,85 @@ class QualityEvaluationService:
                         attempt_no=attempt_no,
                     )
 
+    def _pin_ontology_release(
+        self, job: QualityEvaluationJobRecord
+    ) -> QualityEvaluationJobRecord | None:
+        """評価が測る ontology の公開版を固定して job に残す（#6348）。
+
+        SQL の生成のジョブと同じく、worker が受け取ったときに公開版を確定し
+        （``published_generation_release_id``）、再実行（lease の接管）でも同じ版を使う。
+        別の worker へ移った・終わった job は None。
+        """
+
+        if job.ontology_release_id is not None:
+            return job
+        # None（#6348 より前の記録）は渡さない評価として続ける。途中から版を固定すると、
+        # 渡した試行と渡していない試行が 1 つの評価に混ざる。
+        release_id = self._nl2sql.published_generation_release_id(
+            job.profile_id, use_ontology_context=job.use_ontology_context is True
+        )
+        display_version = self._nl2sql.published_ontology_display_version(
+            job.profile_id, release_id
+        )
+        with self._record_lock:
+            latest = self._repository.get_job(job.job_id)
+            if latest is None or latest.status in _TERMINAL_STATUSES:
+                return None
+            if not self._worker_fence_matches(
+                latest, worker_id=job.worker_id, attempt_no=job.attempt_no
+            ):
+                return None
+            if latest.ontology_release_id is not None:
+                return latest
+            saved = self._repository.save_job_if_worker_current(
+                latest.model_copy(
+                    update={
+                        "ontology_release_id": release_id,
+                        "ontology_display_version": display_version,
+                        "updated_at": _utc_now(),
+                    },
+                    deep=True,
+                ),
+                worker_id=job.worker_id,
+                attempt_no=job.attempt_no,
+            )
+        if saved is None:
+            self._log_worker_fence_lost(
+                job_id=job.job_id,
+                profile_id=job.profile_id,
+                worker_id=job.worker_id,
+                attempt_no=job.attempt_no,
+                operation="ontology_release",
+            )
+            return None
+        logger.info(
+            "quality_evaluation_ontology_release_pinned",
+            extra={
+                "job_id": job.job_id,
+                "profile_id": job.profile_id,
+                "ontology_release_id": release_id,
+                "ontology_display_version": display_version,
+            },
+        )
+        return saved
+
+    def _generation_ontology_context(self, job: QualityEvaluationJobRecord) -> str | None:
+        """固定した公開版から、SQL の生成のジョブと同じ組み立てで ontology の文脈を作る（#6348）。
+
+        文脈は業務プロファイルの許可範囲と公開版で決まり、ケースごとに変わらないため、
+        job の実行ごとに 1 回だけ作る。
+        """
+
+        profile = self._nl2sql.get_profile(job.profile_id)
+        allowed = self._nl2sql.resolve_allowed_objects(job.profile_id, AllowedObjects())
+        return self._nl2sql.published_generation_ontology_context(
+            profile=profile,
+            business_release_id=job.ontology_release_id or "",
+            allowed=allowed,
+            # None（#6348 より前の記録）は渡さない。
+            use_ontology_context=job.use_ontology_context is True,
+        )
+
     def _run_attempts(
         self,
         job: QualityEvaluationJobRecord,
@@ -1068,6 +1157,7 @@ class QualityEvaluationService:
         *,
         bridge: SyncBoundedCaller,
         concurrency: int,
+        ontology_context: str | None = None,
     ) -> bool:
         """試行を ``concurrency`` まで並べて実行する（#2059）。
 
@@ -1090,7 +1180,13 @@ class QualityEvaluationService:
                 case, engine, repetition = item
                 try:
                     if not self._run_attempt(
-                        job, case, engine, repetition, bridge=bridge, concurrency=concurrency
+                        job,
+                        case,
+                        engine,
+                        repetition,
+                        bridge=bridge,
+                        concurrency=concurrency,
+                        ontology_context=ontology_context,
                     ):
                         stop.set()
                         return
@@ -1127,6 +1223,7 @@ class QualityEvaluationService:
         *,
         bridge: SyncBoundedCaller,
         concurrency: int,
+        ontology_context: str | None = None,
     ) -> bool:
         """1 つの試行を始めて結果を保存する。続けてよければ True。"""
         started = self._start_running_attempt(
@@ -1134,7 +1231,14 @@ class QualityEvaluationService:
         )
         if started is None:
             return False
-        result = self._evaluate_attempt(started, case, engine, repetition, bridge=bridge)
+        result = self._evaluate_attempt(
+            started,
+            case,
+            engine,
+            repetition,
+            bridge=bridge,
+            ontology_context=ontology_context,
+        )
         return self._save_attempt_result(started, result)
 
     def _start_running_attempt(
@@ -1393,6 +1497,7 @@ class QualityEvaluationService:
         repetition: int,
         *,
         bridge: SyncBoundedCaller | None = None,
+        ontology_context: str | None = None,
     ) -> QualityEvaluationResult:
         total_started = time.perf_counter()
         generated_sql = ""
@@ -1415,6 +1520,8 @@ class QualityEvaluationService:
                         profile_id=job.profile_id,
                         timeout_seconds=timeout_seconds,
                         max_retries=0,
+                        ontology_context=ontology_context,
+                        use_glossary=job.use_glossary,
                     )
                 ),
                 label=f"generate:{case.case_no}:{engine.value}:{repetition}",
@@ -1654,6 +1761,20 @@ class QualityEvaluationService:
             ["ケース数", len(job.cases)],
             ["繰り返し回数", job.repeat_count],
             ["総試行回数", job.total_attempts],
+            [
+                "オントロジーの文脈",
+                "記録なし（渡していない）"
+                if job.use_ontology_context is None
+                else "渡す"
+                if job.use_ontology_context
+                else "渡さない",
+            ],
+            ["オントロジーの公開版ID", job.ontology_release_id or ""],
+            [
+                "オントロジーの公開版",
+                job.ontology_display_version if job.ontology_display_version is not None else "",
+            ],
+            ["用語集", "使う" if job.use_glossary else "使わない"],
             ["注記", "LLM 判定は補助意見であり、SQL のデータベース実行結果ではありません。"],
         ]
         for row in summary_rows:

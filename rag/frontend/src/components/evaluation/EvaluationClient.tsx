@@ -44,6 +44,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
+import { InfoChip } from "@/components/InfoChip";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
 import {
@@ -1077,10 +1078,9 @@ function EvaluationResult({
         </CardTitle>
         <div className="flex flex-wrap items-center gap-2">
           {metrics.evaluation_suite ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-sunken px-2.5 py-1 text-xs font-medium text-fg-muted">
-              <ClipboardCheck size={14} aria-hidden />
+            <InfoChip icon={ClipboardCheck} className="font-medium">
               {t("evaluation.suite.applied")}: {suiteLabel(metrics.evaluation_suite)}
-            </span>
+            </InfoChip>
           ) : null}
           {metrics.error_count > 0 ? (
             <StatusBadge
@@ -1114,13 +1114,11 @@ function EvaluationResult({
           <div className="text-sm">
             <p className="font-medium text-fg">{t("evaluation.failureReasons")}</p>
             <ul className="mt-3 flex flex-wrap gap-2" data-testid="evaluation-failure-reasons">
+              {/* 未知の理由は原文のまま出るので、長い値もチップの中で折り返す（#6344）。 */}
               {failureReasons.map(([reason, count]) => (
-                <li
-                  key={reason}
-                  className="rounded-full border border-border bg-surface-sunken px-2.5 py-1 text-xs text-fg-muted"
-                >
+                <InfoChip key={reason} as="li">
                   {failureReasonLabel(reason)}: <span className="tnum">{count}</span>
-                </li>
+                </InfoChip>
               ))}
             </ul>
           </div>

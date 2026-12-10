@@ -1,7 +1,16 @@
 import { findLoadingStandardViolations } from "../../../platform/packages/ui/e2e/loading-checks";
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth, openRecipeActionMenu } from "./_helpers";
+import {
+  chromiumAccessibleNames,
+  expectInfoChipsFit,
+  expectNoPageOverflow,
+  LONG_CHIP_EN,
+  LONG_CHIP_JA,
+  mockDatabaseReady,
+  mockLocalAuth,
+  openRecipeActionMenu,
+} from "./_helpers";
 
 test.beforeEach(async ({ page }) => {
   await mockDatabaseReady(page);
@@ -416,6 +425,50 @@ test("Chunk 作成と Embedding/索引の工程行に chunk 数・ベクトル�
   // 未実行行は無い(4工程すべて成功ジョブあり)。
   await expect(jobsPanel.getByText("未実行")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
+});
+
+test("文書の詳細のチップは長い値を「…」で切らず、カードの中で折り返す（#6344）", { tag: "@responsive" }, async ({ page }) => {
+  await mockDocumentWorkspace(page, { jobsForAllPhases: true, preparedArtifact: true, longChipValues: true });
+  await page.goto("/documents/doc-1");
+  const panel = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
+
+  // 構造化要素: 要素 ID と解析名（識別子。区切りの位置でだけ折り、区切りの無い値は最後の手段で折る）。
+  await page.getByRole("tab", { name: "構造化要素" }).click();
+  const longElement = panel.getByRole("button", { name: /合成の長い要素です。/ });
+  await expect(longElement).toBeVisible();
+  await expectInfoChipsFit(longElement, [LONG_CHIP_EN]);
+  await expect(longElement.locator("[data-info-chip] [data-identifier='wrap']")).toHaveCount(1);
+  const japaneseParser = panel.getByRole("button", { name: /交通費は1000円/ });
+  await expectInfoChipsFit(japaneseParser, [LONG_CHIP_JA]);
+  // ボタンの読み上げ名（Chromium の AX tree）には、識別子を元の値のまま 1 回だけ残す（<wbr> の空白を入れない）。
+  const elementNames = await chromiumAccessibleNames(page, "button");
+  expect(elementNames.find((name) => name.includes("経費申請") && name.includes("el-0000"))).toContain(
+    "el-0000 / local_text_structure"
+  );
+  const longElementName = elementNames.find((name) => name.includes("合成の長い要素です。")) ?? "";
+  expect(longElementName).toContain(`${LONG_CHIP_EN} / ${LONG_CHIP_EN}`);
+  expect(longElementName.split(LONG_CHIP_EN).length - 1, "識別子を読み上げ名に二重に入れない").toBe(2);
+  expect(elementNames.join("\n"), "読み上げ名に <wbr> の空白を入れない").not.toMatch(/(?:el|tbl)- \d|local_ text/);
+
+  // Chunk: 章節の経路（名前は折り返す）と要素 ID の並び（IdentifierList）。
+  await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
+  const chunk = panel.getByRole("button", { name: /交通費は1000円/ });
+  await expect(chunk).toBeVisible();
+  await expectInfoChipsFit(chunk, [LONG_CHIP_JA, LONG_CHIP_EN]);
+  const chunkNames = await chromiumAccessibleNames(page, "button");
+  expect(chunkNames.find((name) => name.includes("交通費は1000円"))).toContain(`${LONG_CHIP_EN}, tbl-1`);
+  expect(chunkNames.find((name) => name.includes("経費申請の概要です。"))).toContain("el-0000");
+  expect(chunkNames.join("\n"), "読み上げ名に <wbr> の空白を入れない").not.toMatch(/(?:el|tbl)- \d/);
+
+  // 工程ごとの実行状況の印: 解析の版・埋め込みモデルの長い値も行の外へ出ない。
+  await page.getByText("処理の詳細(診断)").click();
+  const jobsPanel = page.getByRole("heading", { name: "工程ごとの実行状況" }).locator("xpath=ancestor::section[1]");
+  const extractJob = jobsPanel.getByRole("listitem").filter({ hasText: LONG_CHIP_EN }).first();
+  await expect(extractJob).toBeVisible();
+  await expectInfoChipsFit(extractJob, [LONG_CHIP_EN]);
+  const indexJob = jobsPanel.getByRole("listitem").filter({ hasText: `${LONG_CHIP_EN} · 1536 次元` }).first();
+  await expectInfoChipsFit(indexJob, [`${LONG_CHIP_EN} · 1536 次元`]);
+  await expectNoPageOverflow(page);
 });
 
 test("狭い画面幅(375px)でも文書 workspace がページを横スクロール(崩れ)させない", async ({ page }) => {
@@ -2450,6 +2503,8 @@ async function mockDocumentWorkspace(
     recipeFailedPhase?: "PREPROCESS" | "EXTRACT" | "CHUNK" | "INDEX";
     /** 索引の前の保存済み chunk_set（CHUNKED）を持つ（#2467）。 */
     pendingChunkSet?: boolean;
+    /** チップに出る値（要素 ID・解析名・章節の経路・解析の版・埋め込みモデル）を区切りの無い長い合成の値にする（#6344）。 */
+    longChipValues?: boolean;
   } = {}
 ) {
   const state: {
@@ -2475,18 +2530,20 @@ async function mockDocumentWorkspace(
   const segmentFailureMessage =
     "OCI Enterprise AI VLM response が StructuredExtraction schema と一致しません。失敗項目: confidence: less_than_equal。";
   await page.route("**/api/documents/doc-1", async (route) => {
+    const detail = documentDetail({
+      imagePreview: options.imagePreview,
+      pdfPreview: options.pdfPreview,
+      status: currentDocumentStatus(options, state),
+      duplicate: options.duplicate,
+      preparedArtifact: options.preparedArtifact || options.documentOnlyPreparedArtifact,
+      brokenPreparedArtifact: options.brokenPreparedArtifact,
+      errorMessage:
+        options.sharedErrorMessage ?? (options.segmentError ? segmentFailureMessage : undefined),
+    });
+    if (options.longChipValues) detail.source_profile.parser_version = LONG_CHIP_EN;
     await fulfillDocumentInspection(route, {
       json: {
-        data: documentDetail({
-          imagePreview: options.imagePreview,
-          pdfPreview: options.pdfPreview,
-          status: currentDocumentStatus(options, state),
-          duplicate: options.duplicate,
-          preparedArtifact: options.preparedArtifact || options.documentOnlyPreparedArtifact,
-          brokenPreparedArtifact: options.brokenPreparedArtifact,
-          errorMessage:
-            options.sharedErrorMessage ?? (options.segmentError ? segmentFailureMessage : undefined),
-        }),
+        data: detail,
         error_messages: [],
         warning_messages: [],
       },
@@ -2692,7 +2749,7 @@ async function mockDocumentWorkspace(
           settings: {
             enterprise_ai: {},
             generative_ai: {
-              embedding_model: "cohere.embed-v4.0",
+              embedding_model: options.longChipValues ? LONG_CHIP_EN : "cohere.embed-v4.0",
               embedding_dim: 1536,
               rerank_model: "cohere.rerank-v4.0-fast",
             },
@@ -2871,11 +2928,11 @@ async function mockDocumentWorkspace(
               options.chunkBboxMode === "xywh" || options.chunkBboxUnit
                 ? [25, 10, 50, 40]
                 : [0, 0, 100, 40],
-            section_path: "経費申請 > 料金表",
+            section_path: options.longChipValues ? `経費申請 > ${LONG_CHIP_JA}` : "経費申請 > 料金表",
             content_kind: "table",
             chunk_group_id: "grp-2",
             source_parser: "local_text_structure",
-            element_ids: ["tbl-1"],
+            element_ids: options.longChipValues ? [LONG_CHIP_EN, "tbl-1"] : ["tbl-1"],
             metadata:
               options.chunkBboxMode === "xywh" || options.chunkBboxUnit
                 ? {
@@ -2953,6 +3010,16 @@ async function mockDocumentWorkspace(
             asset_count: 0,
           }
         : extractionExport(format);
+    if (options.longChipValues) {
+      // 区切りの無い長い要素 ID と解析名の要素、長い日本語の解析名の要素を足す（#6344）。
+      const payload = exportData.payload as { elements?: Array<Record<string, unknown>> };
+      const [first, second] = payload.elements ?? [];
+      payload.elements = [
+        first,
+        { ...second, source_parser: LONG_CHIP_JA },
+        { ...first, element_id: LONG_CHIP_EN, order: 2, text: "合成の長い要素です。", source_parser: LONG_CHIP_EN },
+      ];
+    }
     await fulfillDocumentInspection(route, {
       json: {
         data: exportData,

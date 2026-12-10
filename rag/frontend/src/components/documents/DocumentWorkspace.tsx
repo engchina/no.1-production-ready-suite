@@ -24,6 +24,7 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
+import { InfoChip, InfoChipIdentifier } from "@/components/InfoChip";
 import { ChunkDelimiterSelect } from "@/components/settings/ChunkDelimiterSelect";
 import {
   DocumentClassificationFields,
@@ -41,7 +42,7 @@ import { DocumentRecipeManager } from "./DocumentRecipeManager";
 import { DocumentVersionEditor } from "./DocumentVersionEditor";
 import { DocumentExtraction, DocumentRawText } from "./DocumentExtraction";
 import { DocumentExtractionExportPanel } from "./DocumentExtractionExportPanel";
-import { ExtractedText, IndexBadge, InfoChip } from "./extraction-bits";
+import { ExtractedText, IndexBadge } from "./extraction-bits";
 import {
   type ChunkPreviewForm,
   type IngestionParserDisplay,
@@ -199,6 +200,7 @@ import {
   bboxUnitFromMetadata,
   buildPreviewHighlights,
   displayRegionsFromMetadata,
+  IdentifierList,
   withBboxPageRotation,
 } from "@production-ready/ui";
 import {
@@ -2327,36 +2329,29 @@ function PhaseJobRow({
         >
           {t(step ? recipeStepStatusKey(step.status) : jobStatusKey(job.status))}
         </span>
+        {/* 工程の印は値を省略せず、チップの中で折り返す（区切りの無い長いエンジン名・版・モデル名も行の外へ出ない。#6344）。 */}
         {preprocessConverted != null ? (
-          <span className="rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+          <InfoChip size="sm">
             {preprocessConverted ? t("provenance.converted") : t("provenance.passthrough")}
-          </span>
+          </InfoChip>
         ) : null}
-        {engineLabel ? (
-          <span className="rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
-            {engineLabel}
-          </span>
-        ) : null}
+        {engineLabel ? <InfoChip size="sm">{engineLabel}</InfoChip> : null}
         {chunkCount != null ? (
-          <span className="tnum rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+          <InfoChip size="sm" className="tnum">
             {t("flow.jobs.chunkCount", { count: chunkCount })}
-          </span>
+          </InfoChip>
         ) : null}
         {chunkSetCreatedAt ? (
-          <span className="tnum rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+          <InfoChip size="sm" className="tnum">
             {t("flow.jobs.chunkSetCreatedAt", { time: formatDateTime(chunkSetCreatedAt) })}
-          </span>
+          </InfoChip>
         ) : null}
         {vectorCount != null ? (
-          <span className="tnum rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+          <InfoChip size="sm" className="tnum">
             {t("flow.jobs.vectorCount", { count: vectorCount })}
-          </span>
+          </InfoChip>
         ) : null}
-        {embeddingLabel ? (
-          <span className="rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
-            {embeddingLabel}
-          </span>
-        ) : null}
+        {embeddingLabel ? <InfoChip size="sm">{embeddingLabel}</InfoChip> : null}
         <span className="ml-auto break-all font-mono text-xs text-fg-muted" title={job.id}>
           {t("flow.jobs.jobId", { id: shortJobId(job.id) })}
         </span>
@@ -3258,21 +3253,23 @@ function DocumentChunksPanel({
               </div>
               {chunk.section_path ? (
                 <div className="mt-2 flex">
-                  <InfoChip icon={Route} label={chunk.section_path} />
+                  <InfoChip icon={Route}>{chunk.section_path}</InfoChip>
                 </div>
               ) : null}
               <div className="mt-2">
                 <ExtractedText text={chunk.text} clamp={!showFullText} />
               </div>
               <div className="mt-2 flex">
-                <InfoChip
-                  icon={ListTree}
-                  label={
-                    chunk.element_ids.length
-                      ? chunk.element_ids.join(", ")
-                      : t("flow.chunks.noElements")
-                  }
-                />
+                {/* 要素 ID は識別子なので、ID の間と区切りの位置でだけ折る（IdentifierList。ボタンの読み上げ名は元の値。#6344）。 */}
+                <InfoChip icon={ListTree}>
+                  {chunk.element_ids.length ? (
+                    <InfoChipIdentifier label={chunk.element_ids.join(", ")}>
+                      <IdentifierList values={chunk.element_ids} />
+                    </InfoChipIdentifier>
+                  ) : (
+                    t("flow.chunks.noElements")
+                  )}
+                </InfoChip>
               </div>
             </button>
           </li>
