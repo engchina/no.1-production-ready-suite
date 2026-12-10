@@ -276,12 +276,17 @@ test.describe("Agent Runtime settings", () => {
 
     await page.goto("/settings/upload-storage");
     await expect(page.getByRole("heading", { name: "アップロード保存先", level: 1 })).toBeVisible();
-    await page.getByLabel("ローカル保存ディレクトリ").fill("/u01/data/production-ready-agent");
-    await page.getByRole("button", { name: "保存" }).click();
+    // 変更が無いと保存と変更を破棄は押せない（#6312・#6313）。
+    const uploadSave = page.getByRole("button", { name: "保存", exact: true });
+    await expect(uploadSave).toBeDisabled();
+    await expect(page.getByRole("button", { name: "変更を破棄" })).toBeDisabled();
+    await page.getByLabel("ローカル保存ディレクトリ").fill("/u01/data/uploads-b");
+    await expect(page.getByText("未保存の変更があります。")).toBeVisible();
+    await uploadSave.click();
     await expect(page.getByText("保存しました")).toBeVisible();
     expect(mockApi.lastRequest("PATCH", "/api/settings/upload-storage")?.body).toMatchObject({
       backend: "local",
-      local_storage_dir: "/u01/data/production-ready-agent",
+      local_storage_dir: "/u01/data/uploads-b",
     });
     await expectNoHorizontalOverflow(page);
 
@@ -327,11 +332,13 @@ test.describe("Agent Runtime settings", () => {
     // プライマリ接続の Endpoint URL と API key は必須（#5546）。Project OCID は空のままでよい。
     await expect(page.locator("#enterprise-endpoint")).toHaveAttribute("aria-required", "true");
     await expect(page.locator("#enterprise-project-ocid")).not.toHaveAttribute("aria-required", "true");
+    // 変更が無いと保存は押せない（#6313）。API key だけ入れて保存すると、空の Endpoint URL へ移す。
+    await expect(page.getByRole("button", { name: "OCI Enterprise AI: 保存" })).toBeDisabled();
+    await page.getByRole("textbox", { name: "API key" }).fill("test-api-key");
     await page.getByRole("button", { name: "OCI Enterprise AI: 保存" }).click();
     await expect(page.locator("#enterprise-endpoint")).toBeFocused();
     await expect(page.locator("#enterprise-endpoint")).toHaveAttribute("aria-invalid", "true");
     await page.locator("#enterprise-endpoint").fill("https://primary.example/openai/v1");
-    await page.getByRole("textbox", { name: "API key" }).fill("test-api-key");
     await page.getByRole("button", { name: "OCI Enterprise AI: 保存" }).click();
     await expect(page.getByText("OCI Enterprise AI 接続設定を保存しました。").first()).toBeVisible();
     expect(mockApi.lastRequest("PATCH", "/api/settings/model")?.body).toMatchObject({

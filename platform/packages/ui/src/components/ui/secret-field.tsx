@@ -14,6 +14,7 @@ import {
   type ControlSize,
   FIELD_ROW_UNEXTENDED_CLASS,
   type FieldWidth,
+  type FieldWidthScope,
   fieldControlClass,
   labeledFieldWidthClasses,
 } from "./control-size";
@@ -23,6 +24,29 @@ import {
  * `packages/ui` が持つ（`DEFAULT_REQUIRED_LABEL` と同じ扱い。#6255）。
  */
 export const SECRET_KEEP_HINT = "空欄のまま保存すると、保存済みの値を保持します。";
+
+/**
+ * ラベルの行（ラベル・必須の印・状態のバッジ）の幅。段の幅の欄は「入力欄の段の幅」と「行の中身の 1 行の幅」の
+ * 広いほうにし、状態のバッジを入力欄の右端の上に置く。補足（`helper`・保存済みの `SECRET_KEEP_HINT`）があると外枠は
+ * 置き場所の幅まで広がる（`FIELD_BOX_TEXT_WIDTH_CLASS`）が、ラベルの行は広げない（補足の有無・保存済みかどうかで
+ * バッジの位置を変えない。秘密鍵・Wallet のファイルの欄のバッジも入力欄の右端。#6315）。
+ */
+const LABEL_ROW_WIDTH_CLASS: Record<FieldWidthScope, Record<FieldWidth, string | undefined>> = {
+  viewport: {
+    xs: "sm:w-fit sm:min-w-[min(var(--field-width-xs),100%)] sm:max-w-full",
+    sm: "sm:w-fit sm:min-w-[min(var(--field-width-sm),100%)] sm:max-w-full",
+    md: "sm:w-fit sm:min-w-[min(var(--field-width-md),100%)] sm:max-w-full",
+    lg: "sm:w-fit sm:min-w-[min(var(--field-width-lg),100%)] sm:max-w-full",
+    full: undefined,
+  },
+  container: {
+    xs: "@md:w-fit @md:min-w-[min(var(--field-width-xs),100%)] @md:max-w-full",
+    sm: "@md:w-fit @md:min-w-[min(var(--field-width-sm),100%)] @md:max-w-full",
+    md: "@md:w-fit @md:min-w-[min(var(--field-width-md),100%)] @md:max-w-full",
+    lg: "@md:w-fit @md:min-w-[min(var(--field-width-lg),100%)] @md:max-w-full",
+    full: undefined,
+  },
+};
 
 /** 保存済みの値を削除する指定（保存済みの値があるときだけ表示する）。 */
 export interface SecretFieldClearOption {
@@ -161,7 +185,14 @@ export function SecretField({
     <div className={cn("min-w-0 space-y-1.5", widthClasses.box, className)}>
       {/* 隣の TextField とラベル行の高さ（20px）をそろえ、2 列の入力欄の上端を一致させる。 */}
       {/* 外枠を行の幅まで広げた欄（FormGrid の行に 1 つの欄。#5817）でも、状態は広げる前の右端に残す。 */}
-      <div className={cn("flex min-h-5 flex-wrap items-center justify-between gap-2", FIELD_ROW_UNEXTENDED_CLASS)}>
+      <div
+        className={cn(
+          "flex min-h-5 flex-wrap items-center justify-between gap-2",
+          FIELD_ROW_UNEXTENDED_CLASS,
+          width ? LABEL_ROW_WIDTH_CLASS[widthScope][width] : undefined
+        )}
+        data-secret-field-label-row=""
+      >
         <label htmlFor={id} className="flex items-center gap-2 text-sm font-medium text-fg">
           {label}
           {required && requiredLabel ? <RequiredBadge label={requiredLabel} aria-hidden /> : null}

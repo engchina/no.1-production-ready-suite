@@ -235,8 +235,9 @@ describe("幅の段（width）", () => {
   });
 
   it("外枠を行の幅まで広げても、ラベルの行の状態・文字数は広げる前の右端に残す（#5817）", () => {
+    // 段の幅の欄は、ラベルの行を入力欄の段の幅にする（バッジを入力欄の右端にそろえる。#6315）。
     expect(secretField({ width: "lg", helper: "補足" })).toContain(
-      'class="flex min-h-5 flex-wrap items-center justify-between gap-2 mr-[var(--field-row-extend,0px)]"'
+      'class="flex min-h-5 flex-wrap items-center justify-between gap-2 mr-[var(--field-row-extend,0px)] sm:w-fit sm:min-w-[min(var(--field-width-lg),100%)] sm:max-w-full"'
     );
     const textarea = renderToStaticMarkup(
       <TextareaField id="t" label="メモ" value="" onChange={noop} width="full" helper="補足" maxLength={20} showCount />
