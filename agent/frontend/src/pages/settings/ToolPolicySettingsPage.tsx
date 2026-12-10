@@ -243,7 +243,7 @@ export function ToolPolicySettingsPage() {
         <div className="min-w-0 space-y-1">
           <p className="break-all text-sm font-medium text-fg">{tool.name}</p>
           {tool.description ? (
-            <p className="break-words text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">{tool.description}</p>
+            <p className="text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">{tool.description}</p>
           ) : null}
           {tool.available ? null : (
             <StatusBadge variant="neutral" label={t("settings.toolPolicy.unavailable")} icon={false} />
@@ -254,41 +254,55 @@ export function ToolPolicySettingsPage() {
     {
       key: "connection",
       header: t("settings.toolPolicy.connection"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "text-xs text-fg",
       render: (tool) => connectionLabel(tool),
     },
     {
       key: "permission",
       header: t("common.permission"),
+      narrow: "summary",
       render: (tool) =>
         tool.permission_level ? <StatusBadge {...permissionView(tool.permission_level)} icon={false} /> : "-",
+      renderSummary: (tool) =>
+        tool.permission_level ? <StatusBadge {...permissionView(tool.permission_level)} icon={false} /> : null,
     },
     {
       key: "side_effects",
       header: t("settings.toolPolicy.sideEffects"),
+      narrow: "summary",
       render: (tool) =>
         tool.side_effects ? <StatusBadge variant="warning" label={t("status.sideEffects")} icon={false} /> : "-",
+      renderSummary: (tool) =>
+        tool.side_effects ? <StatusBadge variant="warning" label={t("status.sideEffects")} icon={false} /> : null,
     },
     {
       key: "policy",
       header: t("settings.toolPolicy.policy"),
-      className: "w-56",
+      // 行の操作（方針の選択）なので狭い画面でも列で出す。狭い画面は欄の幅を固定して（選んだ値は省略）、
+      // 名前の列に幅を残す。選択欄は選んだ値の文言の幅を最小の幅に持つので、セルの幅だけでは縮まない（#6297）。
+      className: "md:w-56",
       render: (tool) => (
-        <SelectField<ToolPolicyChoice>
-          id={`tool-policy-${tool.name}`}
-          label={t("settings.toolPolicy.policyFor", { name: tool.name })}
-          labelHidden
-          size="sm"
-          value={toolPolicies[tool.name] ?? "default"}
-          options={toolPolicyOptions(tool)}
-          onValueChange={(value) => setPolicy(tool.name, value)}
-        />
+        <div className="w-36 md:w-auto">
+          <SelectField<ToolPolicyChoice>
+            id={`tool-policy-${tool.name}`}
+            label={t("settings.toolPolicy.policyFor", { name: tool.name })}
+            labelHidden
+            size="sm"
+            value={toolPolicies[tool.name] ?? "default"}
+            options={toolPolicyOptions(tool)}
+            onValueChange={(value) => setPolicy(tool.name, value)}
+          />
+        </div>
       ),
     },
     {
       // 判定の理由（ツール権限の指定 / 注釈 / 既定。#1832）。選んだ値に合わせて変わる。
       key: "reason",
       header: t("settings.toolPolicy.reasonHeader"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "text-xs leading-5 text-fg-muted",
       render: (tool) => (
         <span data-testid={`tool-policy-reason-${tool.name}`}>{policyReasonLabel(tool, toolPolicies[tool.name])}</span>
@@ -384,7 +398,7 @@ export function ToolPolicySettingsPage() {
                   columns={toolPolicyColumns}
                   getRowKey={(tool) => tool.name}
                   rowProps={() => ({ className: "align-top" })}
-                  tableClassName="w-full min-w-[68rem]"
+                  tableClassName="w-full md:min-w-[68rem]"
                   ariaLabel={t("nav.settingsToolPolicy")}
                   resetKey={toolQuery}
                   empty={

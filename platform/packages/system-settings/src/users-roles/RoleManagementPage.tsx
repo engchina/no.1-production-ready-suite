@@ -561,7 +561,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
         ]
       : [];
 
-  // 全幅の表（#4635）。md 未満は先頭の列だけを残し、ロールコードと種類は名前の下の補足 1 行に畳む。
+  // 全幅の表（#4635）。md 未満は先頭の列と行の操作だけを残し、ロールコードと種類は名前の下の補足 1 行に畳む（#6297）。
   const roleColumns: Array<DataTableColumn<R>> = [
     {
       key: "role",
@@ -575,9 +575,6 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
           subtitle={
             <>
               {role.description ? <span className="line-clamp-1 break-all">{role.description}</span> : null}
-              <span className="block md:hidden" data-testid="security-roles-row-summary">
-                {`${role.role_code} · ${roleKindText(role)}`}
-              </span>
             </>
           }
           href={selection.hrefFor(role.role_id)}
@@ -594,17 +591,21 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
       key: "code",
       header: t("security.roles.code"),
       sortable: true,
-      headerClassName: "hidden w-[16rem] md:table-cell",
-      className: "hidden align-top md:table-cell",
+      narrow: "summary",
+      headerClassName: "w-[16rem]",
+      className: "align-top",
       render: (role) => <code className="break-all font-mono text-xs">{role.role_code}</code>,
+      renderSummary: (role) => role.role_code,
     },
     {
       key: "kind",
       header: t("security.roles.column.kind"),
       sortable: true,
-      headerClassName: "hidden w-[10rem] md:table-cell",
-      className: "hidden align-top md:table-cell",
+      narrow: "summary",
+      headerClassName: "w-[10rem]",
+      className: "align-top",
       render: (role) => <RoleListStatusBadge role={role} />,
+      renderSummary: (role) => roleKindText(role),
     },
     // 行のメニューは実際の操作だけ（開くのは行と名前のリンク。page-archetypes.md §0-7）。管理の権限が無ければ列を出さない。
     ...(canManage

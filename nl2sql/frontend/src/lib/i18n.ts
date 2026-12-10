@@ -353,7 +353,7 @@ const nl2sqlJa = {
   "listDetail.previous": "前へ",
   "listDetail.next": "次へ",
   "listDetail.resize": "一覧の幅",
-  "listDetail.resizeHint": "ドラッグ・左右の矢印キーで一覧の幅を変更・ダブルクリックか Home で既定の幅に戻す",
+  "listDetail.resizeHint": "ドラッグ・左右の矢印キーで一覧の幅を変更・クリックか Enter で幅を段で切り替え・Home で既定の幅に戻す",
   "common.list.loadUnavailable": "読み取れなかったため、一覧を表示できません。",
   // 読み取りの失敗（3 製品で同じ文。messaging.md §3.6.1。#4817）。
   "common.dataLoad.timeout":

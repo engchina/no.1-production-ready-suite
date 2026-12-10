@@ -1323,6 +1323,8 @@ function CaseTable({
         {...paging}
         pageSizeOptions={PAGE_SIZE_OPTIONS}
         paginationAriaLabel={t("evaluation.case.paginationLabel")}
+        // ケースごとの指標を列で見比べる表なので、狭い画面でも横にスクロールさせる（#6297）。
+        horizontalScroll
         columns={[
           {
             key: "question",
@@ -1363,8 +1365,8 @@ function CaseTable({
           {
             key: "failures",
             header: t("evaluation.case.failures"),
-            headerClassName: "hidden md:table-cell",
-            className: "hidden break-words text-xs text-fg-muted md:table-cell",
+            narrow: "hidden",
+            className: "break-words text-xs text-fg-muted",
             render: (result) =>
               result.failure_reasons.length
                 ? result.failure_reasons.map(failureReasonLabel).join("、")
@@ -1373,8 +1375,9 @@ function CaseTable({
           {
             key: "trace",
             header: t("evaluation.case.trace"),
-            headerClassName: "hidden xl:table-cell",
-            className: "tnum hidden whitespace-nowrap text-xs text-fg-muted xl:table-cell",
+            narrow: "hidden",
+            wideFrom: "xl",
+            className: "tnum whitespace-nowrap text-xs text-fg-muted",
             render: (result) => result.trace_id.slice(0, 12),
           },
         ]}

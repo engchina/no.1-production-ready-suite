@@ -56,7 +56,7 @@ export const commonJa = {
   "listDetail.previous": "前へ",
   "listDetail.next": "次へ",
   "listDetail.resize": "一覧の幅",
-  "listDetail.resizeHint": "ドラッグ・左右の矢印キーで一覧の幅を変更・ダブルクリックか Home で既定の幅に戻す",
+  "listDetail.resizeHint": "ドラッグ・左右の矢印キーで一覧の幅を変更・クリックか Enter で幅を段で切り替え・Home で既定の幅に戻す",
   // 未保存変更の離脱ガード（platform ux-contracts/workspace-state.md）
   "common.leaveGuard.title": "変更を破棄しますか",
   "common.leaveGuard.description":

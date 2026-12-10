@@ -41,6 +41,7 @@ const PX_SPACING = "余白（gap / space / p / m）を任意の px";
 const BARE_OUTLINE_NONE = "focus-visible:outline-* の無い outline-none";
 const TEXT_LG = "text-lg を使わない";
 const BARE_ROUNDED_BOLD = "接尾辞なしの rounded と font-bold";
+const VISUAL_ORDER = "見た目の順を CSS";
 const METRIC_TILE = "集計の指標のタイル";
 
 async function lint(code: string) {
@@ -585,6 +586,21 @@ const g = <b className="font-[700]" />;
 const h = <span className="rounded-[inherit] group-hover:rounded-md rounded-l-none font-mono font-[450]" />;
 `);
     expect(linesWith(messages, BARE_ROUNDED_BOLD)).toEqual([2, 3, 4, 5, 7, 8]);
+  });
+
+  it("見た目の順を変える order・*-reverse・grid-flow-dense・style の order を検出し、並びを変えない class は許す（#6303）", async () => {
+    const messages = await lint(`
+const a = <div className="order-2 min-w-0 @4xl:order-1" />;
+const b = <div className={\`flex flex-col-reverse \${tone}\`} />;
+const c = <div className="sm:flex-row-reverse" />;
+const d = <div className="grid grid-flow-row-dense" />;
+const e = <div className="[order:3] -order-1 order-last" />;
+const f = <div style={{ order: 2 }} />;
+const g = <div style={{ flexDirection: "column-reverse" }} />;
+const h = <div className="border-border border-b flex-row flex-col grid-flow-col space-x-2 sort-order-1" />;
+const i = <div style={{ flexDirection: "row" }} data-order="2" />;
+`);
+    expect(linesWith(messages, VISUAL_ORDER)).toEqual([2, 3, 4, 5, 6, 7, 8]);
   });
 
   it("集計の指標のタイルの手書きを検出し、ほかの左の縦線（引用など）は許す（#6319）", async () => {

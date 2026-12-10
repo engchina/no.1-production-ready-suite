@@ -679,7 +679,7 @@ function SetsTable({
       key: "name",
       header: t("evaluation.set.name"),
       rowHeader: true,
-      className: "min-w-56",
+      className: "md:min-w-56",
       render: (item) => (
         <RowTitleButton
           title={item.name}
@@ -692,6 +692,8 @@ function SetsTable({
     {
       key: "cases",
       header: t("evaluation.jobs.cases"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "tabular-nums text-fg",
       render: (item) => formatNumber(item.case_count),
@@ -699,6 +701,8 @@ function SetsTable({
     {
       key: "last",
       header: t("evaluation.sets.last"),
+      narrow: "summary",
+      summaryLabel: true,
       render: (item) =>
         item.last_job_status ? (
           <span className="inline-flex flex-wrap items-center gap-2">
@@ -715,6 +719,8 @@ function SetsTable({
     {
       key: "updated",
       header: t("common.updatedAt"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
       render: (item) => formatDateTime(item.updated_at),
     },
@@ -755,7 +761,7 @@ function SetsTable({
         columns={columns}
         getRowKey={(item) => item.id}
         ariaLabel={t("evaluation.sets.label")}
-        tableClassName="w-full min-w-[51rem]"
+        tableClassName="w-full md:min-w-[51rem]"
       />
     </div>
   );
@@ -1022,7 +1028,7 @@ function ResultsTable({
       key: "case",
       header: t("evaluation.column.case"),
       rowHeader: true,
-      className: "min-w-56 max-w-96",
+      className: "md:min-w-56 md:max-w-96",
       render: (result) => (
         <RowTitleButton
           title={result.case.question}
@@ -1037,6 +1043,7 @@ function ResultsTable({
           {
             key: "trial",
             header: t("evaluation.column.trial"),
+            narrow: "summary" as const,
             align: "right" as const,
             className: "whitespace-nowrap tabular-nums text-fg",
             render: (result: EvaluationCaseResult) => t("evaluation.trial.number", { trial: result.trial ?? 1, trials }),
@@ -1057,6 +1064,8 @@ function ResultsTable({
     {
       key: "score",
       header: t("evaluation.column.score"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "tabular-nums text-fg",
       render: (result) => (result.judgement ? result.judgement.score.toFixed(2) : "—"),
@@ -1064,6 +1073,8 @@ function ResultsTable({
     {
       key: "tools",
       header: t("evaluation.column.tools"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "max-w-64 text-xs",
       render: (result) => <ToolSelection result={result} />,
     },
@@ -1073,6 +1084,8 @@ function ResultsTable({
           {
             key: "output",
             header: t("evaluation.column.output"),
+            narrow: "summary" as const,
+            summaryLabel: true,
             className: "whitespace-nowrap text-xs",
             render: (result: EvaluationCaseResult) => <OutputBadge result={result} />,
           },
@@ -1081,6 +1094,8 @@ function ResultsTable({
     {
       key: "duration",
       header: t("evaluation.column.duration"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "whitespace-nowrap tabular-nums text-xs text-fg-muted",
       render: (result) => (result.duration_ms === null ? "—" : `${(result.duration_ms / 1000).toFixed(1)} 秒`),
@@ -1095,7 +1110,7 @@ function ResultsTable({
         columns={columns}
         getRowKey={resultKey}
         ariaLabel={t("evaluation.results.label")}
-        tableClassName="w-full min-w-[54rem]"
+        tableClassName="w-full md:min-w-[54rem]"
         resetKey={jobId}
       />
     </div>
@@ -1114,12 +1129,14 @@ function CapabilityTable({ items, jobId }: { items: EvaluationCapabilitySummary[
       key: "capability",
       header: t("evaluation.capability.column"),
       rowHeader: true,
-      className: "min-w-40 break-words font-medium text-fg",
+      className: "break-words font-medium text-fg md:min-w-40",
       render: (item) => capabilityLabel(item.capability),
     },
     {
       key: "cases",
       header: t("evaluation.jobs.cases"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "whitespace-nowrap tabular-nums text-fg",
       render: (item) => formatNumber(item.cases),
@@ -1138,6 +1155,8 @@ function CapabilityTable({ items, jobId }: { items: EvaluationCapabilitySummary[
     {
       key: "judged",
       header: t("evaluation.capability.judged"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "whitespace-nowrap tabular-nums text-fg",
       render: (item) => t("evaluation.capability.judgedValue", { judged: item.judged_trials, missing: item.missing_trials }),
@@ -1145,6 +1164,7 @@ function CapabilityTable({ items, jobId }: { items: EvaluationCapabilitySummary[
     {
       key: "safety",
       header: t("evaluation.summary.safetyViolations"),
+      narrow: "summary",
       render: (item) =>
         item.safety_violations ? (
           <StatusBadge variant="danger" label={t("evaluation.safety.count", { count: item.safety_violations })} />
@@ -1162,7 +1182,7 @@ function CapabilityTable({ items, jobId }: { items: EvaluationCapabilitySummary[
         columns={columns}
         getRowKey={(item) => item.capability}
         ariaLabel={t("evaluation.capability.label")}
-        tableClassName="w-full min-w-[40rem]"
+        tableClassName="w-full md:min-w-[40rem]"
         resetKey={jobId}
       />
     </div>
@@ -1184,7 +1204,7 @@ function StabilityTable({ items, jobId }: { items: EvaluationCaseTrials[]; jobId
       key: "case",
       header: t("evaluation.column.case"),
       rowHeader: true,
-      className: "min-w-56 max-w-96",
+      className: "md:min-w-56 md:max-w-96",
       render: (item) => (
         <span className="flex min-w-0 flex-col">
           <span className="break-words font-medium text-fg">{item.question}</span>
@@ -1202,6 +1222,8 @@ function StabilityTable({ items, jobId }: { items: EvaluationCaseTrials[]; jobId
     {
       key: "passed",
       header: t("evaluation.stability.passed"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "whitespace-nowrap tabular-nums text-fg",
       render: (item) => t("evaluation.stability.passedValue", { passed: item.passed, judged: item.judged }),
@@ -1209,6 +1231,8 @@ function StabilityTable({ items, jobId }: { items: EvaluationCaseTrials[]; jobId
     {
       key: "missing",
       header: t("evaluation.stability.missing"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "whitespace-nowrap tabular-nums text-fg",
       render: (item) => formatNumber(item.missing),
@@ -1223,7 +1247,7 @@ function StabilityTable({ items, jobId }: { items: EvaluationCaseTrials[]; jobId
         columns={columns}
         getRowKey={(item) => item.case_id}
         ariaLabel={t("evaluation.stability.label")}
-        tableClassName="w-full min-w-[40rem]"
+        tableClassName="w-full md:min-w-[40rem]"
         resetKey={jobId}
       />
     </div>
@@ -1282,6 +1306,8 @@ function OutputFieldTable({ items }: { items: EvaluationFieldResult[] }) {
         getRowKey={(item) => `${item.row}-${item.field}`}
         ariaLabel={t("evaluation.detail.output")}
         scrollAriaLabel={listScrollLabel(t("evaluation.detail.output"))}
+        // 期待した値と出力を見比べる表なので、狭い画面でも列を畳まず横にスクロールさせる（#6297）。
+        horizontalScroll
         tableClassName="w-full min-w-[32rem] text-xs"
       />
     </div>
@@ -1572,14 +1598,16 @@ function JobsTable({
         />
       ),
     },
-    { key: "set", header: t("evaluation.jobs.set"), className: "text-xs text-fg", render: (item) => item.set_name || "—" },
+    { key: "set", header: t("evaluation.jobs.set"), narrow: "summary", className: "text-xs text-fg", render: (item) => item.set_name || "—" },
     {
       key: "version",
       header: t("evaluation.version.column"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg",
       render: (item) => evaluatedVersionLabel(item.agent_version),
     },
-    { key: "agent", header: t("evaluation.form.agent"), className: "text-xs text-fg", render: (item) => item.agent_name || item.agent_id },
+    { key: "agent", header: t("evaluation.form.agent"), narrow: "summary", summaryLabel: true, className: "text-xs text-fg", render: (item) => item.agent_name || item.agent_id },
     {
       key: "status",
       header: t("evaluation.jobs.status"),
@@ -1590,6 +1618,8 @@ function JobsTable({
     {
       key: "passRate",
       header: t("evaluation.summary.passRate"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "tabular-nums text-fg",
       render: (item) => formatRate(item.summary.pass_rate),
@@ -1628,7 +1658,7 @@ function JobsTable({
       rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
       ariaLabel={t("evaluation.jobs.label")}
       scrollAriaLabel={listScrollLabel(t("evaluation.jobs.label"))}
-      tableClassName="w-full min-w-[51rem]"
+      tableClassName="w-full md:min-w-[51rem]"
       stickyHeader
       visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
     />

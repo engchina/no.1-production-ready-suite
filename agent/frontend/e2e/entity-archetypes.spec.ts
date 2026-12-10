@@ -120,8 +120,8 @@ for (const viewport of VIEWPORTS) {
       await page.getByTestId("editor-back").click();
       await expect(page).toHaveURL(/\/skills$/);
 
-      // 行の操作以外の領域（状態のセル）をクリックしても開く。
-      await page.getByTestId("skill-row-structured-data-query").getByRole("cell").nth(2).click();
+      // 行の操作以外の領域（名前の後の最初のセル）をクリックしても開く。狭い画面は畳んだ列が無いので、見えるセルで数える（#6297）。
+      await page.getByTestId("skill-row-structured-data-query").getByRole("cell").first().click();
       await expect(page).toHaveURL(/\/skills\?id=structured-data-query$/);
 
       // ?id=new は新規作成のエディタ。
@@ -252,6 +252,10 @@ for (const viewport of VIEWPORTS) {
         await divider.focus();
         await page.keyboard.press("ArrowRight");
         await expect(divider).not.toHaveAttribute("aria-valuenow", before ?? "");
+        // ドラッグの代わり（WCAG 2.2 の 2.5.7。#6303）: 動かさずにクリックすると表示比率の段が切り替わる。
+        const beforeClick = await divider.getAttribute("aria-valuenow");
+        await divider.click();
+        await expect(divider).not.toHaveAttribute("aria-valuenow", beforeClick ?? "");
         await expect
           .poll(() =>
             page.evaluate(() => window.localStorage.getItem("production-ready-agent.fixedSplitPane.tools-list"))

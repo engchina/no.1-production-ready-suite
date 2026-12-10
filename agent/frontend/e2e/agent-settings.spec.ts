@@ -487,7 +487,7 @@ test.describe("Agent Runtime settings", () => {
     await expect(page.getByText("sandbox_command_run")).toHaveCount(0);
     // 権限レベルと side_effects は tool の分類（状態ではない）なので、StatusBadge のアイコンを付けない
     const badges = page.locator("main [data-status-variant]");
-    await expect(badges.filter({ hasText: /^(読み取り|書き込み|機密|副作用あり)$/ }).first()).toBeVisible();
+    await expect(badges.filter({ hasText: /^(読み取り|書き込み|機密|副作用あり)$/ }).filter({ visible: true }).first()).toBeVisible();
     await expect(badges.filter({ hasText: /^(読み取り|書き込み|機密|副作用あり)$/ }).locator("svg")).toHaveCount(0);
 
     // ツールは検索・ページングの表（#818）。ポリシーの読み上げ名はツール名を含む。
@@ -528,7 +528,7 @@ test.describe("Agent Runtime settings", () => {
     const table = page.getByRole("table", { name: "外部接続" });
     await expect(table.getByRole("link", { name: /ナレッジ検索（RAG） rag/ })).toBeVisible();
     await expect(table.getByRole("link", { name: /データ問い合わせ（NL2SQL） nl2sql/ })).toBeVisible();
-    await expect(table.getByRole("row", { name: /ナレッジ検索（RAG）/ }).getByText("標準", { exact: true })).toBeVisible();
+    await expect(table.getByRole("row", { name: /ナレッジ検索（RAG）/ }).getByText("標準", { exact: true }).filter({ visible: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
     await page.getByRole("button", { name: "接続を追加" }).click();
@@ -863,7 +863,7 @@ test.describe("Agent Runtime settings", () => {
       await page.goto("/settings/mcp-connections");
       const table = page.getByRole("table", { name: "外部接続" });
       const ragRow = table.getByRole("row", { name: /ナレッジ検索（RAG）/ });
-      await expect(ragRow.getByText("標準", { exact: true })).toBeVisible();
+      await expect(ragRow.getByText("標準", { exact: true }).filter({ visible: true })).toBeVisible();
       // 削除できないので、行の操作メニューは使えない。
       await expect(ragRow.locator('[aria-haspopup="menu"]')).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
