@@ -93,7 +93,9 @@ test("データベース設定から Wallet ZIP をアップロードできる",
   await expect(walletStatus).toHaveText("未設定");
   await expect(walletStatus).toHaveAttribute("data-status-variant", "neutral");
   await expect(main.getByText("Wallet状態")).toHaveCount(0);
-  await expect(main.getByText("/u01/aipoc/instantclient_23_26/network/admin")).toBeVisible();
+  // サーバーの中の Wallet の保存先（path）は画面に出さない（#6301）。設定済みかどうかはバッジで出す。
+  await expect(main.getByText("/u01/aipoc/instantclient_23_26/network/admin")).toHaveCount(0);
+  await expect(main).not.toContainText("保存先");
   await expect(page.getByRole("heading", { name: ".env プレビュー" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "運用メモ" })).toHaveCount(0);
   await expect(page.getByText("認証方式")).toHaveCount(0);
@@ -203,7 +205,7 @@ test("保存済み DB 認証 secret をチェックボックスで削除でき�
   await page.getByLabel("保存済みパスワードを削除する").check();
   await expect(password).toBeDisabled();
 
-  await page.getByRole("button", { name: "DB設定を保存", exact: true }).click();
+  await page.getByRole("button", { name: "データベース設定: 保存" }).click();
 
   expect(savedPayload).toMatchObject({
     clear_password: true,
@@ -237,7 +239,7 @@ test("接続テストのタイムアウト診断を表示できる", async ({ pa
   );
 
   await page.goto("/settings/database");
-  await page.getByRole("button", { name: "DB接続テスト" }).click();
+  await page.getByRole("button", { name: "DB 接続テスト" }).click();
 
   await expect(page.getByText("Oracle AI Database の接続テストが 15 秒でタイムアウトしました。")).toBeVisible();
   await expect(page.getByText(/所要時間: 15001 ms/)).toBeVisible();
@@ -276,7 +278,7 @@ for (const viewport of [
     );
 
     await page.goto("/settings/database");
-    await page.getByRole("button", { name: "DB接続テスト" }).click();
+    await page.getByRole("button", { name: "DB 接続テスト" }).click();
 
     const processing = page.getByTestId("settings-database-test-processing");
     await expect(processing).toContainText("データベースへの接続を確認しています");

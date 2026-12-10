@@ -19,7 +19,7 @@ export const AUTH_MESSAGES = {
   passwordCurrent: "現在のパスワード",
   passwordNew: "新しいパスワード",
   passwordConfirm: "新しいパスワード（確認）",
-  passwordRule: "12～128文字で、大文字・小文字・数字・記号をすべて含めてください。",
+  passwordRule: "12～128 文字で、大文字・小文字・数字・記号をすべて含めてください。",
   passwordRequired: "現在のパスワードと新しいパスワード（確認を含む）を入力してください。",
   passwordMismatch: "新しいパスワードが一致しません。再入力してください。",
   passwordChanged: "パスワードを変更しました。新しいパスワードでログインしてください。",

@@ -191,12 +191,6 @@ export function AidpIntegrationCard({
                 readOnly
                 width="full"
                 className="col-span-full"
-                helper={
-                  // 環境変数名は長い 1 語なので、375px でも折り返せるようにする。
-                  <span className="pr-break-anywhere">
-                    {t("settings.aidp.helper.ocidReadonly")}
-                  </span>
-                }
               />
               <TextField
                 id="aidp-region"

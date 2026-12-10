@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
 import {
+  ADB_INFO_QUERY_KEY,
   DATABASE_SETTINGS_QUERY_KEY,
   DatabaseSettingsPage,
   type DatabaseSettingsApi,
@@ -187,6 +188,17 @@ describe("DatabaseSettingsPage", () => {
     };
     const client = new QueryClient();
     client.setQueryData(DATABASE_SETTINGS_QUERY_KEY, settings);
+    client.setQueryData(ADB_INFO_QUERY_KEY, {
+      status: "not_configured",
+      message: "ADB OCID が設定されていません。",
+      id: null,
+      display_name: null,
+      lifecycle_state: null,
+      db_name: null,
+      cpu_core_count: null,
+      data_storage_size_in_tbs: null,
+      region: "ap-osaka-1",
+    });
     const html = render(<DatabaseSettingsPage api={api} />, client);
 
     // 接続カードと ADB カードの欄の並びはどちらも FormGrid。
@@ -197,6 +209,17 @@ describe("DatabaseSettingsPage", () => {
     expect(html).toMatch(/<div class="[^"]*field-width-md[^"]*"><input[^>]*id="oracle-wallet-service"/);
     // ADB OCID は長い値なので全幅（2 列にまたがる）。
     expect(html).toMatch(/<div class="[^"]*col-span-full[^"]*"[^>]*><label[^>]*for="adb-ocid"/);
-    expect(html).toContain('placeholder="未設定（platform/.env で設定）"');
+    // 未設定の欄の placeholder は状態だけ。設定の場所（.env の変数）は欄の説明に書かない（#6301）。
+    expect(html).toMatch(/<input[^>]*id="adb-ocid"[^>]*placeholder="未設定"/);
+    expect(html).toContain("起動・停止と Wallet の取得の対象にする Autonomous Database です。");
+    // 設定の場所は、未設定のときの警告（何が起きたか + どうするか）にだけ書く。
+    const helper = html.match(/起動・停止と Wallet の取得の対象にする Autonomous Database です。/g);
+    expect(helper).toHaveLength(1);
+    expect(html.match(/PLATFORM_ORACLE_ADB_OCID/g)).toHaveLength(1);
+    expect(html).toContain("ADB OCID が未設定です。");
+    expect(html).toContain("platform/.env の PLATFORM_ORACLE_ADB_OCID に設定してください");
+    expect(html).not.toContain("ADB OCID が設定されていません。");
+    // サーバーの中の保存先は出さない。
+    expect(html).not.toContain("保存先");
   });
 });

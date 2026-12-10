@@ -64,7 +64,7 @@ export const API_KEYS_MESSAGES = {
   "apiKeys.list.loading": "API キーを読み込んでいます",
   "apiKeys.list.loadFailed": "API キーを読み込めませんでした。",
   "apiKeys.list.empty": "API キーはまだありません。",
-  "apiKeys.list.emptyHint": "上の「API キーを発行」から、MCP クライアントごとにキーを発行します。",
+  "apiKeys.list.emptyHint": "「API キーを発行」から、MCP クライアントごとにキーを発行します。",
   "apiKeys.list.emptyAll": "API キーはまだありません。",
   "apiKeys.list.emptyAllHint": "各利用者が、アカウントの画面の「API キー」から自分のキーを発行します。",
   "apiKeys.list.noMatch": "条件に合う API キーはありません。",

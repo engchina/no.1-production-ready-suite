@@ -426,7 +426,7 @@ async function expectAdbActionButtonsStableDuringOperation(
   operation: "start" | "stop"
 ) {
   const adbCard = page.locator("#adb-management");
-  const saveButton = adbCard.getByRole("button", { name: "保存", exact: true });
+  const saveButton = adbCard.getByRole("button", { name: "Autonomous Database 管理: 保存" });
   // 共有 Button の loading はラベルを差し替えない（DS ルール: 「起動中…」「停止中…」にしない）。
   // 操作中のボタンは同じラベルのまま先頭アイコンがスピナーになり aria-busy + disabled になる。
   const startButton = adbCard.getByRole("button", { name: "起動", exact: true });
@@ -735,7 +735,7 @@ test("NL2SQL のシステム設定画面を表示できる", { tag: "@responsive
   await page.goto("/settings/oci");
   await expect(page.getByRole("heading", { name: "OCI 認証設定" }).first()).toBeVisible();
   await expect(page.getByLabel("ユーザー OCID")).toBeVisible();
-  await expect(page.getByRole("button", { name: "OCI 設定を保存" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "OCI 認証設定: 保存" })).toBeVisible();
   await expect(page.getByRole("button", { name: "接続テスト" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "設定チェック" })).toHaveCount(0);
   await expect(page.getByLabel(".env プレビュー")).toHaveCount(0);
@@ -806,14 +806,14 @@ test("NL2SQL のシステム設定画面を表示できる", { tag: "@responsive
   const databaseSavedSecretBadgeStyle = await getSavedSecretBadgeStyle(page, "oracle-password");
   expect(databaseSavedSecretBadgeStyle).toEqual(modelSavedSecretBadgeStyle);
   await expectNoOperationsMemoOrReadiness(page);
-  await page.getByRole("button", { name: "DB接続テスト" }).click();
+  await page.getByRole("button", { name: "DB 接続テスト" }).click();
   await expect(page.getByText("Oracle AI Database への接続に成功しました。")).toBeVisible();
   await expect(page.getByTestId("settings-database-test-result")).toHaveAttribute(
     "data-tone",
     "success"
   );
   await expectNoOperationsMemoOrReadiness(page);
-  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("button", { name: "Autonomous Database 管理: 保存" }).click();
   await expect(page.getByText("操作履歴")).toBeVisible();
   await expect(page.getByText("ADB OCID が設定されています。")).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
@@ -866,7 +866,7 @@ test("OCI 認証設定は保存前に必須値と形式を検証する", async (
   });
 
   await page.goto("/settings/oci");
-  await page.getByRole("button", { name: "OCI 認証設定: OCI 設定を保存" }).click();
+  await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
 
   await expect(page.getByLabel("ユーザー OCID")).toHaveAttribute("aria-invalid", "true");
   // 未入力の文言は欄のラベルを主語にする（「〇〇を入力してください。」。#541）。
@@ -876,7 +876,7 @@ test("OCI 認証設定は保存前に必須値と形式を検証する", async (
   await page.getByLabel("ユーザー OCID").fill("not-a-user-ocid");
   await page.getByLabel("フィンガープリント").fill("not-a-fingerprint");
   await page.getByLabel("テナンシ OCID").fill("not-a-tenancy-ocid");
-  await page.getByRole("button", { name: "OCI 認証設定: OCI 設定を保存" }).click();
+  await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
 
   await expect(page.getByText(/ユーザー OCID は ocid1\.user\./)).toBeVisible();
   await expect(page.getByText(/fingerprint は 16 進数/)).toBeVisible();
@@ -1019,7 +1019,7 @@ test("システム設定のテスト成功結果を共通パネルで表示す�
     })
   );
   await page.goto("/settings/database");
-  await page.getByRole("button", { name: "DB接続テスト" }).click();
+  await page.getByRole("button", { name: "DB 接続テスト" }).click();
   const databaseResult = page.getByTestId("settings-database-test-result");
   await expect(databaseResult.getByRole("status")).toBeVisible();
   await expect(databaseResult).toHaveAttribute("data-tone", "success");
@@ -1105,7 +1105,7 @@ test("システム設定の失敗と API エラーを共通 danger パネルで�
     })
   );
   await page.goto("/settings/database");
-  await page.getByRole("button", { name: "DB接続テスト" }).click();
+  await page.getByRole("button", { name: "DB 接続テスト" }).click();
   const databaseResult = page.getByTestId("settings-database-test-result");
   await expect(databaseResult.getByRole("alert")).toBeVisible();
   await expect(databaseResult).toHaveAttribute("data-tone", "danger");
@@ -1301,7 +1301,7 @@ test("データベース設定は Wallet パスワードを保存し、保存済
   await page.getByRole("button", { name: "Wallet パスワードを隠す", exact: true }).click();
   await expect(walletPassword).toHaveAttribute("type", "password");
 
-  await page.getByRole("button", { name: "DB設定を保存" }).click();
+  await page.getByRole("button", { name: "データベース設定: 保存" }).click();
   await expect.poll(() => savedRequests.length).toBe(1);
   expect(savedRequests[0]).toMatchObject({
     connection_security: "wallet_mtls",
@@ -1312,7 +1312,7 @@ test("データベース設定は Wallet パスワードを保存し、保存済
   const clearWalletPassword = page.getByLabel("保存済み Wallet パスワードを削除する");
   await clearWalletPassword.check();
   await expect(walletPassword).toBeDisabled();
-  await page.getByRole("button", { name: "DB設定を保存" }).click();
+  await page.getByRole("button", { name: "データベース設定: 保存" }).click();
   await expect.poll(() => savedRequests.length).toBe(2);
   expect(savedRequests[1]).toMatchObject({
     connection_security: "wallet_mtls",
@@ -1575,7 +1575,7 @@ test("非正常な readiness 値も設定画面には表示しない", async ({ 
   await page.goto("/settings/database");
   await expectDatabaseSupplementalPanelsAbsent(page);
   await expectNoOperationsMemoOrReadiness(page);
-  await page.getByRole("button", { name: "DB接続テスト" }).click();
+  await page.getByRole("button", { name: "DB 接続テスト" }).click();
   await expect(page.getByText("接続設定を確認してください。")).toBeVisible();
   await expect(page.getByText("所要時間: 3 ms")).toBeVisible();
   await expect(page.getByTestId("settings-database-test-result")).toHaveAttribute(
@@ -2393,7 +2393,11 @@ test("ADB 情報の not_configured は lifecycle がなくても表示する", a
   await page.goto("/settings/database");
 
   const adbCard = page.locator("#adb-management");
-  await expect(adbCard.getByRole("status")).toContainText("ADB OCID が設定されていません。");
+  // 未設定の警告は「何が起きたか + どうするか」。設定の場所（.env の変数）はここにだけ出し、欄の説明には出さない（#6301）。
+  await expect(adbCard.getByRole("status")).toContainText(
+    "ADB OCID が未設定です。platform/.env の PLATFORM_ORACLE_ADB_OCID に設定してください"
+  );
+  await expect(adbCard.getByText(/PLATFORM_/)).toHaveCount(1);
   await expectNoPageHorizontalOverflow(page);
 });
 
@@ -2503,7 +2507,7 @@ test("ADB の最新情報を取得は ADB の情報を読み直すだけで、�
   await expect.poll(() => adbInfoCount).toBe(1);
   // スピナーは押したボタンだけ。「保存」は無効にするだけ（#819）。
   await expect(refreshButton).toHaveAttribute("aria-busy", "true");
-  const adbSaveButton = adbCard.getByRole("button", { name: "保存", exact: true });
+  const adbSaveButton = adbCard.getByRole("button", { name: "Autonomous Database 管理: 保存" });
   await expect(adbSaveButton).toBeDisabled();
   await expect(adbCard.locator("svg.animate-spin:visible")).toHaveCount(1);
   await expect(page.getByTestId("settings-adb-processing")).toHaveCount(0);
@@ -2568,7 +2572,7 @@ test("保存は ADB 情報更新後に Wallet 取得も実行し進行メッセ�
   await expect.poll(() => walletDownloadCount).toBe(0);
 
   const adbCard = page.locator("#adb-management");
-  await adbCard.getByRole("button", { name: "保存", exact: true }).click();
+  await adbCard.getByRole("button", { name: "Autonomous Database 管理: 保存" }).click();
   await expect.poll(() => adbRefreshCount).toBe(1);
   await expect.poll(() => walletDownloadCount).toBe(1);
   await expectNoAdbWalletPendingStatus(page);
@@ -2630,7 +2634,7 @@ test("ADB の保存に続く Wallet 取得の失敗は ADB 操作フィードバ
   });
 
   await page.goto("/settings/database");
-  await page.locator("#adb-management").getByRole("button", { name: "保存", exact: true }).click();
+  await page.locator("#adb-management").getByRole("button", { name: "Autonomous Database 管理: 保存" }).click();
 
   await expect.poll(() => adbRefreshCount).toBe(1);
   await expect.poll(() => walletDownloadCount).toBe(1);
@@ -3130,7 +3134,7 @@ test("OCI 初期取得失敗は編集を許可せず、再試行後の遅延保�
   await page.getByRole("button", { name: /再試行/ }).click();
   const user = page.locator("#oci-user-ocid");
   await user.fill("ocid1.user.oc1..edited");
-  await page.getByRole("button", { name: "OCI 認証設定: OCI 設定を保存" }).click();
+  await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
   await expect.poll(() => saves).toBe(1);
   await expect(user).toBeDisabled();
   await expect(page.locator("#oci-object-storage-region")).toBeDisabled();
@@ -3224,7 +3228,7 @@ test("Wallet 更新は未保存 DB ユーザーとパスワードを保持し、
   await expect(page.getByText(/review.zip.*アップロード|Wallet.*アップロードしました/)).toBeVisible();
   await expect(user).toHaveValue("REVIEW_DRAFT_USER");
   await expect(password).toHaveValue("new-draft-secret-fixture");
-  await page.getByRole("button", { name: "DB接続テスト", exact: true }).click();
+  await page.getByRole("button", { name: "DB 接続テスト", exact: true }).click();
   await expect.poll(() => tests).toBe(1);
   await expect(user).toBeDisabled();
   await expect(password).toBeDisabled();

@@ -323,6 +323,18 @@ for (const viewport of [
     await expect(page.getByLabel("テナンシ OCID")).toHaveValue(VALID_AUTH.tenancy);
     await expect(page.getByRole("textbox", { name: "Object Storage ネームスペース" })).toHaveValue("env-namespace");
     await expect(page.getByRole("button", { name: ".env をコピー" })).toHaveCount(0);
+    // 保存は 2 つとも見える文言が「保存」で、読み上げ名の区画の見出しで区別する（#6300）。
+    for (const section of ["OCI 認証設定", "Object Storage"]) {
+      const save = page.getByRole("button", { name: `${section}: 保存`, exact: true });
+      await expect(save).toHaveCount(1);
+      await expect(save).toHaveText("保存");
+    }
+    await expect(page.getByRole("button", { name: /保存$/ })).toHaveCount(2);
+    // 欄の説明は用途だけ。配置に頼る語・隣のボタンの名前の繰り返し・サーバーの中の保存先を出さない（#6301）。
+    const main = page.getByRole("main");
+    await expect(main).toContainText("OCI 設定ファイルの中で使うプロファイルの名前です。");
+    await expect(main).toContainText("テナンシごとに決まる Object Storage の識別名です。");
+    await expect(main).not.toContainText(/右のボタン|取得ボタンで|保存先:/);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth
     );
@@ -341,7 +353,7 @@ test("OCI 認証設定を保存すると入力値を PATCH で送る", async ({ 
 
   await page.goto("/settings/oci");
   await page.getByLabel("ユーザー OCID").fill("ocid1.user.oc1..bbbbbbbb");
-  await page.getByRole("button", { name: "OCI 認証設定: OCI 設定を保存" }).click();
+  await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
 
   await expect.poll(() => saved).toMatchObject({
     user: "ocid1.user.oc1..bbbbbbbb",
@@ -361,7 +373,7 @@ test("OCI 認証設定は必須項目が空なら保存前に止める", async (
 
   await page.goto("/settings/oci");
   await expect(page.getByLabel("ユーザー OCID")).toHaveValue("");
-  await page.getByRole("button", { name: "OCI 認証設定: OCI 設定を保存" }).click();
+  await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
 
   await expect(page.getByText("ユーザー OCID を入力してください。")).toBeVisible();
   await expect(page.getByLabel("ユーザー OCID")).toBeFocused();
@@ -459,7 +471,7 @@ test("OCI 設定の保存の API の失敗は理由を操作の行に出す", as
   await page.goto("/settings/oci");
   await expect(page.getByLabel("ユーザー OCID")).toHaveValue(VALID_AUTH.user);
 
-  await page.getByRole("button", { name: "OCI 認証設定: OCI 設定を保存" }).click();
+  await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
   const authActions = page.getByRole("group", { name: "OCI 認証設定 の操作" });
   await expect(authActions).toContainText(authError);
   await expect(authActions).not.toContainText("入力内容を確認してください。");
@@ -485,7 +497,7 @@ test("OCI 設定の保存の検証エラーは入力の確認を促し、PATCH �
 
   await page.goto("/settings/oci");
   await expect(page.getByLabel("ユーザー OCID")).toHaveValue(VALID_AUTH.user);
-  await page.getByRole("button", { name: "OCI 認証設定: OCI 設定を保存" }).click();
+  await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
 
   await expect(page.getByRole("group", { name: "OCI 認証設定 の操作" })).toContainText(
     "入力内容を確認してください。"
@@ -568,15 +580,16 @@ test("秘密鍵ファイルは固定 path へ上書きアップロードでき�
   });
   await page.goto("/settings/oci");
 
-  await expect(page.locator("#oci-key-file")).toContainText("~/.oci/oci_api_key.pem");
+  // 「保存先: 〈path〉」の行は欄に出さない（#6301）。path が出るのは、鍵が無いときの警告だけ。
+  await expect(page.locator("#oci-key-file")).not.toContainText("保存先");
   await page.getByLabel("秘密鍵ファイルを選択").setInputFiles({
     name: "oci_api_key.pem",
     mimeType: "application/x-pem-file",
     buffer: Buffer.from("-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"),
   });
 
-  await expect(page.locator("#oci-key-file")).toContainText("~/.oci/oci_api_key.pem");
   await expect(page.getByText("秘密鍵を読み込みました")).toBeVisible();
+  await expect(page.locator("#oci-key-file")).not.toContainText("~/.oci/");
   expect(uploadContentType).toContain("multipart/form-data");
 });
 
@@ -613,7 +626,7 @@ for (const viewport of [
     await page.goto("/settings/oci");
     await expect(page.getByLabel("ユーザー OCID")).toHaveValue(VALID_AUTH.user);
 
-    await page.getByRole("button", { name: "OCI 認証設定: OCI 設定を保存" }).click();
+    await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
     const notice = page.getByRole("region", { name: "通知" }).getByRole("status").first();
     await expect(notice).toBeVisible();
     await expectToastPlacement(page);

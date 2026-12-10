@@ -147,6 +147,17 @@ test("ADB 管理パネルが情報を表示し起動操作できる", async ({ p
   ).toBeVisible();
   await expect(page.getByLabel("ADB OCID")).toHaveValue("ocid1.autonomousdatabase.oc1..rag");
   await expect(page.getByText("OCI ADB: 停止済み")).toBeVisible();
+  // 保存は 2 つとも見える文言が「保存」で、読み上げ名の区画の見出しで区別する（#6300）。
+  for (const section of ["Autonomous Database 管理", "データベース設定"]) {
+    const save = page.getByRole("button", { name: `${section}: 保存`, exact: true });
+    await expect(save).toHaveCount(1);
+    await expect(save).toHaveText("保存");
+  }
+  await expect(page.getByRole("button", { name: "DB 接続テスト", exact: true })).toBeVisible();
+  // 欄の説明は用途だけ。設定の場所（.env の変数）とサーバーの中の保存先を出さない（#6301）。
+  const main = page.getByRole("main");
+  await expect(main).toContainText("起動・停止と Wallet の取得の対象にする Autonomous Database です。");
+  await expect(main).not.toContainText(/\.env|PLATFORM_|保存先/);
 
   await page.getByRole("button", { name: "起動", exact: true }).click();
 
@@ -213,7 +224,7 @@ test("ADB 管理パネルで Chicago を保存し再表示できる", async ({ p
   await expect(page.getByRole("option")).toHaveText(["ap-tokyo-1", "ap-osaka-1", "us-chicago-1"]);
   await page.screenshot({ path: testInfo.outputPath("chicago-options.png") });
   await page.getByRole("option", { name: "us-chicago-1" }).click();
-  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("button", { name: "Autonomous Database 管理: 保存" }).click();
 
   await expect.poll(() => saveCalls).toBe(1);
   expect(savedPayload).toEqual({
@@ -312,7 +323,7 @@ test("ADB の起動・停止・保存の失敗は、操作の行に失敗した�
   await expect(failureStatus).toContainText("Autonomous Database を起動できませんでした。");
   await expect(failureStatus).toContainText("合成の失敗: start の要求を受け付けられません。");
   await expect(card.getByText("ADB の操作に失敗しました。")).toHaveCount(0);
-  const saveBox = await actions.getByRole("button", { name: "保存", exact: true }).boundingBox();
+  const saveBox = await actions.getByRole("button", { name: "Autonomous Database 管理: 保存" }).boundingBox();
   const stopBox = await actions.getByRole("button", { name: "停止", exact: true }).boundingBox();
   const failureBox = await failureStatus.boundingBox();
   const actionsBox = await actions.boundingBox();
@@ -328,7 +339,7 @@ test("ADB の起動・停止・保存の失敗は、操作の行に失敗した�
   // 別の操作（保存）が成功したら、起動の失敗を残さない。
   failing = null;
   lifecycle = "AVAILABLE";
-  await actions.getByRole("button", { name: "保存", exact: true }).click();
+  await actions.getByRole("button", { name: "Autonomous Database 管理: 保存" }).click();
   await expect(card.getByText("OCI ADB: 起動済み")).toBeVisible();
   await expect(card.getByText("Autonomous Database を起動できませんでした。")).toHaveCount(0);
   await expect(card.getByRole("alert")).toHaveCount(0);
@@ -342,7 +353,7 @@ test("ADB の起動・停止・保存の失敗は、操作の行に失敗した�
 
   // 保存の失敗: 保存の文だけを出す（停止の文を残さない）。
   failing = "settings";
-  await actions.getByRole("button", { name: "保存", exact: true }).click();
+  await actions.getByRole("button", { name: "Autonomous Database 管理: 保存" }).click();
   await expect(failureStatus).toContainText("Autonomous Database の設定を保存できませんでした。");
   await expect(failureStatus).toContainText("合成の失敗: settings の要求を受け付けられません。");
   await expect(card.getByText("Autonomous Database を停止できませんでした。")).toHaveCount(0);
@@ -388,4 +399,11 @@ test("OCID 未入力では起動 / 停止できない", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "起動", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "停止", exact: true })).toBeDisabled();
+  // 設定の場所（.env の変数）は、未設定で操作できないときの警告にだけ出す（#6301）。
+  const adbCard = page.locator("#adb-management");
+  await expect(adbCard.getByRole("status")).toContainText(
+    "ADB OCID が未設定です。platform/.env の PLATFORM_ORACLE_ADB_OCID に設定してください"
+  );
+  await expect(adbCard.getByText(/PLATFORM_/)).toHaveCount(1);
+  await expect(page.getByLabel("ADB OCID")).toHaveAttribute("placeholder", "未設定");
 });
