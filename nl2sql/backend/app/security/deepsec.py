@@ -571,7 +571,7 @@ def _scope_filter_predicate(
         if value_type not in {"TEXT", "NUMBER"} or operator != "EQ":
             raise SecurityApiError(
                 400,
-                "ログインユーザーID scope 値は文字列列または NUMBER 列の "
+                "ログインユーザー ID scope 値は文字列列または NUMBER 列の "
                 "EQ 条件でのみ指定できます。",
             )
         context_value = _DEEPSEC_LOGIN_USER_ID_CONTEXT_EXPR

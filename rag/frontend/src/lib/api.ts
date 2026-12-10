@@ -2969,7 +2969,7 @@ export class ApiError extends Error implements ApiErrorPresentable {
   readonly fieldErrors: ApiFieldError[];
   readonly requestId?: string;
   readonly extraDetails: ApiErrorDetail[];
-  /** 応答に理由がなく、既定の文言（「APIエラー (状態コード)」）にしたか。文言の一致で判定しない。 */
+  /** 応答に理由がなく、既定の文言（「API エラー (状態コード)」）にしたか。文言の一致で判定しない。 */
   readonly isFallbackMessage: boolean;
 
   constructor(status: number, messages: string[], details: ApiErrorDetails = {}) {
@@ -2990,7 +2990,7 @@ export class ApiError extends Error implements ApiErrorPresentable {
 
   /** 失敗の面の要約と「詳細」（共通の `ApiErrorBanner` / `presentApiError`。#906）。 */
   toApiErrorPresentation(labels?: ApiErrorDetailLabels): ApiErrorPresentation {
-    // 理由の無い応答の代用の文（「APIエラー (状態コード)」）は要約にしない。要約は画面の既定の文になり、状態コードは
+    // 理由の無い応答の代用の文（「API エラー (状態コード)」）は要約にしない。要約は画面の既定の文になり、状態コードは
     // 「詳細」にだけ出る（要約と詳細で同じ値を二重に出さない。messaging.md §10.3 の 4。#6223）。
     const presentation = httpApiErrorPresentation(
       this.isFallbackMessage ? { ...this, messages: [] } : this,

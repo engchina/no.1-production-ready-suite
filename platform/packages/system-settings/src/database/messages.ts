@@ -7,9 +7,9 @@ export const DATABASE_MESSAGES = {
   "settings.adb.action.start": "起動",
   "settings.adb.action.stop": "停止",
   "settings.adb.actions.label": "Autonomous Database の操作",
+  "settings.adb.error.regionUnsupported": "保存済みのリージョン {region} はサポートしていません。候補から選んで保存してください。",
   "settings.adb.field.ocid": "ADB OCID",
   "settings.adb.field.region": "リージョン",
-  "settings.adb.helper.regionUnsupported": "保存済みのリージョン {region} はサポートしていません。候補から選んで保存してください。",
   "settings.adb.helper.ocid": "起動・停止と Wallet の取得の対象にする Autonomous Database です。",
   "settings.adb.lifecycle.AVAILABLE": "起動済み",
   "settings.adb.lifecycle.BACKUP_IN_PROGRESS": "バックアップ中",
@@ -81,8 +81,6 @@ export const DATABASE_MESSAGES = {
   "settings.aidp.field.region": "リージョン",
   "settings.aidp.field.serviceName": "サービス名",
   "settings.aidp.field.url": "URL",
-  "settings.aidp.helper.dbNameUnknown":
-    "接続のサービス名から読み取れませんでした。OCI コンソールで Autonomous Database の名前を確認してください。",
   "settings.aidp.loadError":
     "Oracle AI Data Platform の連携の情報を取得できませんでした。",
   "settings.aidp.loading":
@@ -90,7 +88,9 @@ export const DATABASE_MESSAGES = {
   "settings.aidp.openLink": "Oracle AI Data Platform を開く（新しいタブ）",
   "settings.aidp.placeholder.notSet": "未設定",
   "settings.aidp.title": "Oracle AI Data Platform",
-  "settings.aidp.urlNotSet":
+  "settings.aidp.warning.dbNameUnknown":
+    "データベース名を接続のサービス名から読み取れませんでした。OCI コンソールで Autonomous Database の名前を確認してください。",
+  "settings.aidp.warning.urlNotSet":
     "URL（PLATFORM_AIDP_URL）が未設定か、https の URL ではありません。",
   "settings.database.actions.save": "保存",
   "settings.database.actions.label": "データベース設定の操作",

@@ -20,7 +20,7 @@ const labels: FeedbackControlsLabels = {
   savedInline: "保存済み・変更できます",
   reasonLegend: "解決しなかった理由",
   commentLabel: "コメント",
-  commentCount: (count, max) => `${count}/${max}文字`,
+  commentCount: (count, max) => `${count}/${max} 文字`,
   correctedAnswerLabel: "修正した回答",
   save: "フィードバックを保存",
   cancel: "キャンセル",
@@ -134,7 +134,7 @@ describe("FeedbackControls（#805）", () => {
     await click(button("情報が足りない"));
     const comment = host.querySelector<HTMLTextAreaElement>("#fb-comment")!;
     await type(comment, "  手順が抜けている  ");
-    expect(host.textContent).toContain("12/1000文字");
+    expect(host.textContent).toContain("12/1000 文字");
     await click(button(labels.save));
     expect(onSubmit).toHaveBeenCalledWith({
       rating: "not_helpful",

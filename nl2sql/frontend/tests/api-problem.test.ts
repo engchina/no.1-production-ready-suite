@@ -17,7 +17,7 @@ const conflictProblem: ApiProblem = {
   type: "urn:nl2sql:problem:security-user-login-id-conflict",
   title: "ユーザーを作成できません",
   status: 409,
-  detail: "このログインユーザーIDは既に使用されています。別のIDを入力してください。",
+  detail: "このログインユーザー ID は既に使用されています。別の ID を入力してください。",
   code: "SECURITY_USER_LOGIN_ID_CONFLICT",
   request_id: "request-123",
   retryable: false,
@@ -25,7 +25,7 @@ const conflictProblem: ApiProblem = {
     {
       pointer: "/login_user_id",
       code: "already_exists",
-      message: "別のログインユーザーIDを入力してください。",
+      message: "別のログインユーザー ID を入力してください。",
     },
   ],
 };
@@ -89,7 +89,7 @@ test("401 keeps the request id out of baseMessages so the login banner can hide 
     type: "urn:nl2sql:problem:security-login-failed",
     title: "ログインできません",
     status: 401,
-    detail: "ログインユーザーIDまたはパスワードを確認してください。",
+    detail: "ログインユーザー ID またはパスワードを確認してください。",
     code: "SECURITY_LOGIN_FAILED",
     request_id: "login-failed-request",
     retryable: false,
@@ -115,11 +115,11 @@ test("401 keeps the request id out of baseMessages so the login banner can hide 
       assert.ok(cause instanceof ApiError);
       assert.equal(cause.requestId, "login-failed-request");
       // 既定の表示文言(他画面向け)にはリクエスト ID が残る
-      assert.ok(cause.message.includes("リクエストID: login-failed-request"));
-      assert.ok(cause.messages[0]?.includes("リクエストID: login-failed-request"));
+      assert.ok(cause.message.includes("リクエスト ID: login-failed-request"));
+      assert.ok(cause.messages[0]?.includes("リクエスト ID: login-failed-request"));
       // ログイン画面が使う元文言には含まれない
       assert.equal(cause.baseMessages[0], loginFailedProblem.detail);
-      assert.ok(!cause.baseMessages[0]?.includes("リクエストID"));
+      assert.ok(!cause.baseMessages[0]?.includes("リクエスト ID"));
       return true;
     });
   } finally {
@@ -147,7 +147,7 @@ test("security migration 409 includes request id in recovery UI message", () => 
     migrationProblem
   );
 
-  assert.ok(cause.message.includes("リクエストID: security-migration-request"));
+  assert.ok(cause.message.includes("リクエスト ID: security-migration-request"));
   assert.equal(cause.baseMessages[0], migrationProblem.detail);
 });
 
@@ -156,7 +156,7 @@ test("field mapping, de-duplication, and local clear are deterministic", () => {
   const pointerMap = { "/login_user_id": "loginUserId", "/display_name": "displayName" } as const;
   const mapped = mapApiFieldErrors(cause, pointerMap);
 
-  assert.deepEqual(mapped, { loginUserId: "別のログインユーザーIDを入力してください。" });
+  assert.deepEqual(mapped, { loginUserId: "別のログインユーザー ID を入力してください。" });
   assert.equal(unmappedApiErrorMessage(cause, pointerMap, "fallback"), "");
   const multiple = { ...mapped, displayName: "表示名を入力してください。" };
   assert.deepEqual(withoutFieldError(multiple, "loginUserId"), {

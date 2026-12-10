@@ -14,7 +14,7 @@ import {
 // #4796: 表を求めた質問の答えは、回答エンジンが題の行の直後に表を組み立てる。
 // #4812: その表は冒頭の回答に 1 回だけ出し、右端の出典の列の印（[1][2]）から表の下の番号つきの根拠の行へ移れる。
 // 回答の表はセルの全文を折り返して出し（省略しない）、「すべての行を見る」を出さず、CSV は残す。
-// 「資料をもとに導いた結論」には表の題と上の表の案内だけを出す。
+// 「資料をもとに導いた結論」には表の題と表の前の案内だけを出す。
 // #5489: 根拠の行の番号は回答全体の通し番号。同じ根拠の行はどの段落・表でも同じ番号、印の移り先は最初に出る行。
 
 const PROFILE = {
@@ -230,7 +230,7 @@ test.describe("回答の本文の表（issue 4734・4812・4822・5489）", { ta
     await expect(tables.nth(1)).toContainText("長い列の名前 8");
     await expect(tables.nth(2)).toContainText("行 2 の列");
     await expect(tables.nth(3)).toContainText("条件 A");
-    // 結論の表の項目は題と上の表の案内だけ（表も根拠の行も重ねない）。
+    // 結論の表の項目は題と表の前の案内だけ（表も根拠の行も重ねない）。
     const tableItem = answer.getByRole("listitem").filter({ hasText: "表の題です。" });
     await expect(tableItem).toContainText(TABLE_NOTE);
     await expect(tableItem.getByRole("table")).toHaveCount(0);

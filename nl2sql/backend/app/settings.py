@@ -232,7 +232,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
         ge=0,
         le=120,
     )
-    # SQL生成評価は local で inprocess、Oracle 運用で external worker を使う。
+    # SQL 生成評価は local で inprocess、Oracle 運用で external worker を使う。
     nl2sql_quality_evaluation_worker_mode: str = "inprocess"
     nl2sql_quality_evaluation_worker_poll_seconds: float = 1.0
     nl2sql_quality_evaluation_lease_seconds: float = 900.0
@@ -240,7 +240,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_quality_evaluation_max_file_bytes: int = 10 * 1024 * 1024
     nl2sql_quality_evaluation_max_cases: int = 100
     nl2sql_quality_evaluation_max_attempts: int = 1000
-    # SQL生成評価の試行（ケース × engine × 繰り返し）を同時に実行する数の上限（#2059。共通の
+    # SQL 生成評価の試行（ケース × engine × 繰り返し）を同時に実行する数の上限（#2059。共通の
     # 上限つきの並行の実行器）。SQL の生成と判定の呼び出しは 1 つの実行器を共有し、429 を受けたら
     # 全体で待って並行の数を下げる（最小 1）。結果はケース・engine・繰り返しの位置に書く。
     # 1 は 1 件ずつ。

@@ -203,7 +203,7 @@ export const flowJa = {
   "flow.extraction.copied": "本文をコピーしました",
   "flow.extraction.copyFailed": "本文をコピーできませんでした。もう一度お試しください。",
   "flow.extractionExport.title": "抽出エクスポート",
-  "flow.extractionExport.description": "左の表示範囲にかかわらず、選択中のレシピの全体を出力します。",
+  "flow.extractionExport.description": "表示している範囲にかかわらず、選択中のレシピの全体を出力します。",
   "flow.extractionExport.loading": "抽出結果を読み込んでいます",
   "flow.extractionExport.markdown": "抽出結果（Markdown）",
   "flow.extractionExport.markdownDescription": "見出し・本文・表を Markdown にした本文です。ページの区切りと図の情報を含みます。",

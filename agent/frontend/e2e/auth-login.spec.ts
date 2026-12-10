@@ -65,7 +65,7 @@ for (const viewport of VIEWPORTS) {
       await expect(sidebar(page)).toHaveCount(0);
       await expectNoPageHorizontalOverflow(page);
 
-      await page.getByLabel("ログインユーザーID").fill("admin.user");
+      await page.getByLabel("ログインユーザー ID").fill("admin.user");
       await page.getByLabel("パスワード").fill("CorrectPass!123");
       await page.getByRole("button", { name: "ログイン" }).click();
 
@@ -84,16 +84,16 @@ for (const viewport of VIEWPORTS) {
       await page.goto("/login");
       // 未入力の送信は API を呼ばずに案内する。
       await page.getByRole("button", { name: "ログイン" }).click();
-      await expect(page.getByText("ログインユーザーIDとパスワードを入力してください。")).toBeVisible();
+      await expect(page.getByText("ログインユーザー ID とパスワードを入力してください。")).toBeVisible();
       expect(mockApi.lastRequest("POST", "/api/auth/login")).toBeUndefined();
 
-      await page.getByLabel("ログインユーザーID").fill("admin.user");
+      await page.getByLabel("ログインユーザー ID").fill("admin.user");
       await page.getByLabel("パスワード").fill("WrongPass!123");
       await page.getByRole("button", { name: "ログイン" }).click();
 
-      await expect(page.getByText("ログインユーザーIDまたはパスワードを確認してください。")).toBeVisible();
+      await expect(page.getByText("ログインユーザー ID またはパスワードを確認してください。")).toBeVisible();
       await expect(page).toHaveURL(/\/login$/);
-      await expect(page.getByLabel("ログインユーザーID")).toHaveValue("admin.user");
+      await expect(page.getByLabel("ログインユーザー ID")).toHaveValue("admin.user");
     });
 
     test("ログインの試行が多すぎるときは 429 の文をそのまま出し、再送しない", async ({ page, mockApi }) => {
@@ -115,7 +115,7 @@ for (const viewport of VIEWPORTS) {
       });
 
       await page.goto("/login");
-      await page.getByLabel("ログインユーザーID").fill("system_admin");
+      await page.getByLabel("ログインユーザー ID").fill("system_admin");
       await page.getByLabel("パスワード").fill("WrongPass!123");
       await page.getByRole("button", { name: "ログイン" }).click();
 
@@ -137,7 +137,7 @@ for (const viewport of VIEWPORTS) {
       await context.addCookies([{ name: "pr_csrf", value: CSRF_TOKEN, url: baseURL ?? "http://127.0.0.1:3042" }]);
 
       await page.goto("/login");
-      await page.getByLabel("ログインユーザーID").fill("first.user");
+      await page.getByLabel("ログインユーザー ID").fill("first.user");
       await page.getByLabel("パスワード").fill("TemporaryPass!123");
       await page.getByRole("button", { name: "ログイン" }).click();
 

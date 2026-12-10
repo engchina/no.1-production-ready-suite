@@ -406,7 +406,7 @@ export const settingsJa = {
   "settings.vectorIndex.subtitle":
     "検索時の精度とレイテンシのバランスを選択します。",
   "settings.vectorIndex.overview.title": "検索インデックス",
-  "settings.vectorIndex.overview.description": "検索時の target accuracy は保存後すぐ反映され、推奨ビルドは下の再作成 SQL を DBA が実行すると反映されます。",
+  "settings.vectorIndex.overview.description": "検索時の target accuracy は保存後すぐ反映され、推奨ビルドは「索引再作成 SQL」を DBA が実行すると反映されます。",
   "settings.vectorIndex.profile": "検索精度",
   "settings.vectorIndex.targetAccuracy": "検索時 target accuracy",
   "settings.vectorIndex.neighbors": "NEIGHBORS",
@@ -415,8 +415,8 @@ export const settingsJa = {
   "settings.vectorIndex.build": "推奨ビルド",
   "settings.vectorIndex.currentIndex": "現在の索引",
   "settings.vectorIndex.currentIndex.unknown": "確認できません",
-  "settings.vectorIndex.reprovision": "推奨ビルドを適用するには索引の再作成が必要です。下の再作成 SQL を DBA が実行してください。",
-  "settings.vectorIndex.reprovisionUnknown": "現在の索引の値を確認できないため、再作成が要るかを判断できません。推奨ビルドを適用するときは、下の再作成 SQL を DBA が実行してください。",
+  "settings.vectorIndex.reprovision": "推奨ビルドを適用するには索引の再作成が必要です。「索引再作成 SQL」を DBA が実行してください。",
+  "settings.vectorIndex.reprovisionUnknown": "現在の索引の値を確認できないため、再作成が要るかを判断できません。推奨ビルドを適用するときは、「索引再作成 SQL」を DBA が実行してください。",
   "settings.vectorIndex.profile.balanced": "バランス",
   "settings.vectorIndex.profile.balanced.description":
     "現行設定の target accuracy を使用",
@@ -539,7 +539,7 @@ export const settingsJa = {
   "settings.answering.rrfHint": "比重は順位を統合するときの重みで、結果の件数がこの比率になるとは限りません。",
   "settings.answering.hybridBackend": "検索の実行方式",
   "settings.answering.hybridBackend.hybridIndex": "Oracle Hybrid Vector Index（既定）",
-  "settings.answering.hybridBackend.separateSql": "ベクトル検索＋Oracle Text個別実行",
+  "settings.answering.hybridBackend.separateSql": "ベクトル検索＋Oracle Text 個別実行",
   "settings.answering.hybridBackendHint": "Hybrid Vector Index が未準備のときは検索を止め、個別実行へ自動で切り替えません。",
   "settings.answering.rrf_method_ratio": "ベクトル検索と全文検索の比重",
   "settings.answering.rrf_method_ratio.0": "ベクトル検索の比重",
@@ -578,7 +578,7 @@ export const settingsJa = {
   "settings.answering.minSimilarityHint": "0〜1。ベクトル検索の候補を選ぶ下限で、全文検索で一致した候補は残します。",
   "settings.answering.rerankMinScore": "再ランキングの関連度スコア下限",
   "settings.answering.rerankMinScoreHint": "0〜1。関連度がこの下限以上の候補を使います（0 は除外しません。無いときは 1 回だけ下げて判断し直します）。",
-  "settings.answering.thresholdInvalid": "類似度と関連度の下限は、0から1までの数値で入力してください。",
+  "settings.answering.thresholdInvalid": "類似度と関連度の下限は、0 から 1 までの数値で入力してください。",
   "settings.answering.rerankHint":
     "OCI Generative AI の Rerank で、検索候補を質問との関連の強さの順に並べ替えます。",
   "settings.answering.save": "回答の設定を保存",

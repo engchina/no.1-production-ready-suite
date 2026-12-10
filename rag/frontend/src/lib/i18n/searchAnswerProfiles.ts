@@ -5,7 +5,7 @@
 export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.knowledge.loading": "ナレッジの設定を読み込んでいます",
   "searchAnswerProfiles.paginationLabel": "検索・回答プロファイル一覧のページ",
-  "searchAnswerProfiles.faq.paginationLabel": "登録済みQ&Aのページ",
+  "searchAnswerProfiles.faq.paginationLabel": "登録済み Q&A のページ",
   "searchAnswerProfiles.runtime.termsPaginationLabel": "用語のページ",
 
   "searchAnswerProfiles.field.neighborChildCount": "根拠の前後から加える数",
@@ -28,14 +28,14 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.field.answerModel": "回答モデル",
   "searchAnswerProfiles.field.answerModelHelper": "質問でモデルを選んだ場合は、その選択を優先します。",
   "searchAnswerProfiles.field.unavailableModel": "{model}（登録を確認できません）",
-  "searchAnswerProfiles.faq.title": "登録済みQ&A",
-  "searchAnswerProfiles.faq.enabled.label": "回答の前に関連するQ&Aを提示する",
+  "searchAnswerProfiles.faq.title": "登録済み Q&A",
+  "searchAnswerProfiles.faq.enabled.label": "回答の前に関連する Q&A を提示する",
   "searchAnswerProfiles.faq.enabled.help":
-    "チャット（MCP を含む）で、質問に近いQ&A（一致度 {min}% 以上・最大 {count} 件）を回答の前に提示し、選んだQ&Aの回答をそのまま返します。",
-  "searchAnswerProfiles.faq.enabled.helpLoading": "チャット（MCP を含む）で、質問に近いQ&Aを回答の前に提示し、選んだQ&Aの回答をそのまま返します。",
+    "チャット（MCP を含む）で、質問に近い Q&A（一致度 {min}% 以上・最大 {count} 件）を回答の前に提示し、選んだ Q&A の回答をそのまま返します。",
+  "searchAnswerProfiles.faq.enabled.helpLoading": "チャット（MCP を含む）で、質問に近い Q&A を回答の前に提示し、選んだ Q&A の回答をそのまま返します。",
   // 見える範囲（#5107）。プロファイルの権限だけで判定し、ナレッジベースの権限では見せ分けない。
   "searchAnswerProfiles.faq.visibility":
-    "この検索・回答プロファイルの権限を持つ人は、全員ここのQ&Aを見られます。ナレッジベースの権限で見せ分けたい内容は、文書としてナレッジベースに登録してください。",
+    "この検索・回答プロファイルの権限を持つ人は、全員ここの Q&A を見られます。ナレッジベースの権限で見せ分けたい内容は、文書としてナレッジベースに登録してください。",
   "searchAnswerProfiles.faq.enabled.error": "Q&A の提示の設定を保存できませんでした。",
   "searchAnswerProfiles.faq.question": "質問（QUESTION）",
   "searchAnswerProfiles.faq.answer": "回答（ANSWER）",
@@ -46,14 +46,14 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.faq.deleted": "Q&A を削除しました。",
   "searchAnswerProfiles.faq.deleteConfirm.title": "この Q&A を削除しますか？",
   "searchAnswerProfiles.faq.deleteConfirm.description":
-    "「{question}」を登録済みQ&Aから削除します。チャットの候補に出なくなります。",
+    "「{question}」を登録済み Q&A から削除します。チャットの候補に出なくなります。",
   "searchAnswerProfiles.faq.add": "追加",
   "searchAnswerProfiles.faq.added": "Q&A を追加しました。",
   "searchAnswerProfiles.faq.addTitle": "Q&A を追加",
   "searchAnswerProfiles.faq.addError": "Q&A を追加できませんでした。",
   "searchAnswerProfiles.faq.deleteError": "Q&A を削除できませんでした。",
   "searchAnswerProfiles.faq.importError": "Q&A を取り込めませんでした。",
-  "searchAnswerProfiles.faq.empty": "登録済みQ&Aはまだありません",
+  "searchAnswerProfiles.faq.empty": "登録済み Q&A はまだありません",
   "searchAnswerProfiles.faq.emptyHint":
     "追加または Excel 取込で登録すると、チャット（MCP を含む）で回答の前に候補として提示されます。",
   "searchAnswerProfiles.faq.importTitle": "Excel 取込",
@@ -127,7 +127,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.domainKeywords.importing": "キーワードを取り込んでいます",
   "searchAnswerProfiles.domainKeywords.previewing": "Excel のキーワードを確認しています",
   "searchAnswerProfiles.domainKeywords.previewCount": "有効なキーワード {count} 件（先頭 10 件を表示）",
-  "searchAnswerProfiles.domainKeywords.dirtyImportHelp": "左の変更を保存してから取り込んでください。",
+  "searchAnswerProfiles.domainKeywords.dirtyImportHelp": "未保存の変更を保存してから取り込んでください。",
   "searchAnswerProfiles.domainKeywords.importError": "キーワードを取り込めませんでした。",
   "searchAnswerProfiles.domainKeywords.previewError": "Excel のキーワードを確認できませんでした。",
   "searchAnswerProfiles.leaveGuard.description": "このタブで検索・回答プロファイルに戻れば、下書きから再開できます。",
@@ -173,11 +173,11 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.actions.archive": "アーカイブ",
   "searchAnswerProfiles.actions.newView": "新規作成",
   "searchAnswerProfiles.list.aria": "検索・回答プロファイルの一覧",
-  "searchAnswerProfiles.faq.loading": "登録済みQ&Aを読み込んでいます",
+  "searchAnswerProfiles.faq.loading": "登録済み Q&A を読み込んでいます",
   // 知識の読み込みの失敗（応答に理由が無いとき）。空（0 件）と見せずに再試行を出す。
-  "searchAnswerProfiles.faq.loadError": "登録済みQ&Aを読み込めませんでした。再試行してください。",
-  "searchAnswerProfiles.faq.listAria": "登録済みQ&Aの一覧",
-  "searchAnswerProfiles.faq.scrollLabel": "登録済みQ&Aの一覧。スクロールできます。",
+  "searchAnswerProfiles.faq.loadError": "登録済み Q&A を読み込めませんでした。再試行してください。",
+  "searchAnswerProfiles.faq.listAria": "登録済み Q&A の一覧",
+  "searchAnswerProfiles.faq.scrollLabel": "登録済み Q&A の一覧。スクロールできます。",
   "searchAnswerProfiles.runtime.loading": "用語・同義語を読み込んでいます",
   "searchAnswerProfiles.runtime.loadError":
     "用語・同義語を読み込めませんでした。再試行してください。",

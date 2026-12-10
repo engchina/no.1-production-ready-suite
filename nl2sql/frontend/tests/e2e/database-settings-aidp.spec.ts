@@ -130,3 +130,28 @@ test("Oracle AI Data Platform が未設定なら、区画を出さず API も呼
   await expect(page.getByTestId(AIDP_CARD_TEST_ID)).toHaveCount(0);
   expect(aidpCalls()).toBe(0);
 });
+
+test(
+  "URL が未設定で DB 名を読み取れないときは、欄の説明ではなく区画の警告で知らせる（#6308）",
+  { tag: "@responsive" },
+  async ({ page }) => {
+    await mockDatabase(page, {
+      aidpConfigured: true,
+      aidp: { ...AIDP_INTEGRATION, url: "", adb_db_name: "" },
+    });
+    await page.goto("/settings/database");
+
+    const card = page.getByTestId(AIDP_CARD_TEST_ID);
+    await expect(card.locator("#aidp-url")).toHaveValue("");
+
+    // 状態で変わる文は欄の説明（helper）に出さず、警告（FormStatus）に出す（docs/agents/ui.md「欄の説明」）。
+    const urlWarning = card.getByText("URL（PLATFORM_AIDP_URL）が未設定か、https の URL ではありません。");
+    const dbNameWarning = card.getByText("データベース名を接続のサービス名から読み取れませんでした。");
+    await expect(urlWarning).toBeVisible();
+    await expect(dbNameWarning).toBeVisible();
+    await expect(card.locator("#aidp-url")).not.toHaveAttribute("aria-describedby", /.+/);
+    await expect(card.locator("#aidp-catalog-db-name")).not.toHaveAttribute("aria-describedby", /.+/);
+    await expect(card.getByTestId(AIDP_OPEN_LINK_TEST_ID)).toHaveCount(0);
+    await expectNoPageHorizontalOverflow(page);
+  },
+);

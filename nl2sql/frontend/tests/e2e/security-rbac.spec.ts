@@ -438,7 +438,7 @@ test("ユーザー管理の migration 未適用は初回 ErrorState、再取得�
   await expect(initialError).toContainText(
     "アプリケーション認証/RBAC の schema migration が未適用です。"
   );
-  await expect(initialError).toContainText("リクエストID: users-migration-initial-request");
+  await expect(initialError).toContainText("リクエスト ID: users-migration-initial-request");
   await expect(page.getByTestId("security-users-grid")).toHaveCount(0);
   await expect(page.getByText("データがありません", { exact: true })).toHaveCount(0);
   await expectNoPageHorizontalScroll(page);
@@ -793,7 +793,7 @@ test("外観と証明書のページは専用権限だけで表示でき、権�
   // 375px ではナビがドロワー（#367）。開いてから読む。
   const sidebar = await openSidebarNav(page);
   await expect(sidebar.getByRole("link", { name: "外観と証明書" })).toBeVisible();
-  await expect(sidebar.getByRole("link", { name: "SQL 生成" })).toHaveCount(0);
+  await expect(sidebar.getByRole("link", { name: "SQL 生成", exact: true })).toHaveCount(0);
   await page.setViewportSize({ width: 375, height: 812 });
   await expectNoPageHorizontalScroll(page);
 
@@ -831,7 +831,7 @@ test("ログイン失敗を一般化して表示し、初回パスワード変�
             status: 401,
             code: "SECURITY_LOGIN_FAILED",
             title: "ログインできません",
-            detail: "ログインユーザーIDまたはパスワードを確認してください。",
+            detail: "ログインユーザー ID またはパスワードを確認してください。",
             requestId: "login-failed-request",
           })
         ),
@@ -843,12 +843,12 @@ test("ログイン失敗を一般化して表示し、初回パスワード変�
   await page.route("**/api/auth/password/change", (route) => fulfill(route, { changed: true }));
 
   await page.goto("/login");
-  await page.getByLabel("ログインユーザーID").fill("SYSTEM");
+  await page.getByLabel("ログインユーザー ID").fill("SYSTEM");
   await page.getByLabel("パスワード").fill("WrongPass!123");
   await page.getByRole("button", { name: "ログイン" }).click();
-  const loginError = page.getByText("ログインユーザーIDまたはパスワードを確認してください。", { exact: true });
+  const loginError = page.getByText("ログインユーザー ID またはパスワードを確認してください。", { exact: true });
   await expect(loginError).toBeVisible();
-  await expect(loginError).not.toContainText("リクエストID");
+  await expect(loginError).not.toContainText("リクエスト ID");
   await expect(loginError).not.toContainText("login-failed-request");
 
   await page.getByLabel("パスワード").fill("BootstrapPass!123");
@@ -888,12 +888,12 @@ test("ログインの試行が多すぎるときは 429 の文をそのまま出
   });
 
   await page.goto("/login");
-  await page.getByLabel("ログインユーザーID").fill("system_admin");
+  await page.getByLabel("ログインユーザー ID").fill("system_admin");
   await page.getByLabel("パスワード").fill("WrongPass!123");
   await page.getByRole("button", { name: "ログイン" }).click();
   const loginError = page.getByText("ログインの試行が多すぎます。しばらく待ってから、もう一度お試しください。", { exact: true });
   await expect(loginError).toBeVisible();
-  await expect(loginError).not.toContainText("リクエストID");
+  await expect(loginError).not.toContainText("リクエスト ID");
   await expect(page).toHaveURL(/\/login$/);
   expect(loginAttempts).toBe(1);
 });
@@ -1174,7 +1174,7 @@ test("SQL 生成だけのユーザーは profile を利用できるが管理メ�
   await page.goto("/query");
   // 375px ではナビがドロワー（#367）。開いてから読む。
   const sidebar = await openSidebarNav(page);
-  await expect(sidebar.getByRole("link", { name: "SQL 生成" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "SQL 生成", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "SQL を生成して実行" })).toBeVisible();
   await expect(page.locator("#nl2sql-profile-select")).toContainText("標準プロファイル");
   await expect(page).toHaveURL(/\/query$/);
@@ -1843,8 +1843,8 @@ test("管理者がユーザーを作成して単一ロールを割り当て、�
 
   await page.goto("/settings/security/users");
   await page.getByTestId("security-users-actions").getByRole("button", { name: "新規作成" }).click();
-  await page.getByLabel("ログインユーザーID").fill("001");
-  await page.getByLabel("表示名").fill("短いログインユーザーIDユーザー");
+  await page.getByLabel("ログインユーザー ID").fill("001");
+  await page.getByLabel("表示名").fill("短いログインユーザー ID ユーザー");
   await expect(page.getByTestId("security-users-role-selection-actions")).toHaveCount(0);
   // システム管理者のロールは選択肢に出さず、理由を添える（#1792）。
   await expect(page.getByRole("radio", { name: /システム管理者/ })).toHaveCount(0);
@@ -1875,7 +1875,7 @@ test("管理者がユーザーを作成して単一ロールを割り当て、�
   expect(createRequestCount).toBe(1);
   releaseHeldCreate();
 
-  const loginInput = page.getByLabel("ログインユーザーID");
+  const loginInput = page.getByLabel("ログインユーザー ID");
   const displayNameInput = page.getByLabel("表示名");
   const temporaryPasswordInput = page.getByLabel("一時パスワード", { exact: true });
   const copyButton = page.getByRole("button", { name: "一時パスワードをコピー" });
@@ -1883,12 +1883,12 @@ test("管理者がユーザーを作成して単一ロールを割り当て、�
   await expect(page).toHaveURL(/[?&]user=new-user-1$/u);
   await expect(page.getByRole("heading", { level: 1, name: "ユーザーを作成" })).toHaveCount(0);
   await expect(page.getByTestId("security-users-editor")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "短いログインユーザーIDユーザー" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "短いログインユーザー ID ユーザー" })).toBeVisible();
   await expect(page.getByTestId("security-users-one-time-password")).toHaveCount(0);
   await expect(loginInput).toHaveValue("001");
   await expect(loginInput).toBeDisabled();
   await expect(loginInput).toHaveClass(/disabled:bg-surface-disabled/u);
-  await expect(displayNameInput).toHaveValue("短いログインユーザーIDユーザー");
+  await expect(displayNameInput).toHaveValue("短いログインユーザー ID ユーザー");
   await expect(temporaryPasswordInput).toHaveValue(generatedPasswords[0]);
   await expect(temporaryPasswordInput).toHaveAttribute("readonly", "");
   await expect(temporaryPasswordInput).toHaveClass(/read-only:bg-surface-sunken/u);
@@ -2012,13 +2012,13 @@ test("ユーザー作成の problem field error は入力直下だけに表示�
             status: 409,
             code: "SECURITY_USER_LOGIN_ID_CONFLICT",
             title: "ユーザーを作成できません",
-            detail: "このログインユーザーIDは既に使用されています。別のIDを入力してください。",
+            detail: "このログインユーザー ID は既に使用されています。別の ID を入力してください。",
             requestId: "user-conflict-request",
             fieldErrors: [
               {
                 pointer: "/login_user_id",
                 code: "already_exists",
-                message: "別のログインユーザーIDを入力してください。",
+                message: "別のログインユーザー ID を入力してください。",
               },
             ],
           })
@@ -2052,7 +2052,7 @@ test("ユーザー作成の problem field error は入力直下だけに表示�
 
   await page.goto("/settings/security/users");
   await page.getByTestId("security-users-actions").getByRole("button", { name: "新規作成" }).click();
-  const loginInput = page.getByLabel("ログインユーザーID");
+  const loginInput = page.getByLabel("ログインユーザー ID");
   const displayNameInput = page.getByLabel("表示名");
   await loginInput.fill("duplicate.user");
   await displayNameInput.fill("重複ユーザー");
@@ -2060,11 +2060,11 @@ test("ユーザー作成の problem field error は入力直下だけに表示�
   const submit = page.getByTestId("security-users-submit");
   await submit.click();
 
-  const conflictMessage = "このログインユーザーIDは既に使用されています。別のIDを入力してください。";
+  const conflictMessage = "このログインユーザー ID は既に使用されています。別の ID を入力してください。";
   await expect(page.getByText(conflictMessage, { exact: true })).toHaveCount(1);
   await expect(loginInput).toHaveAttribute("aria-invalid", "true");
   // エラーは共有の TextField が欄の下に出し、aria-describedby で結び付ける（id は useId を含む。#631）。
-  await expect(loginInput).toHaveAccessibleDescription(/このログインユーザーIDは既に使用されています。/);
+  await expect(loginInput).toHaveAccessibleDescription(/このログインユーザー ID は既に使用されています。/);
   await expect(loginInput).toBeFocused();
   await expect(page.getByTestId("security-users-save-error").getByText(conflictMessage, { exact: true })).toHaveCount(0);
 
@@ -2090,7 +2090,7 @@ test("ユーザー作成の problem field error は入力直下だけに表示�
     "ユーザーを作成できません。時間をおいて再試行してください。"
   );
   await expect(page.getByTestId("security-users-save-error")).toContainText(
-    "リクエストID: user-service-request"
+    "リクエスト ID: user-service-request"
   );
   expect(submitCount).toBe(3);
 });
@@ -2184,8 +2184,8 @@ test("ユーザー一覧の行のメニューとエディタのパスワード�
     .click();
   await expect(page).toHaveURL(/[?&]user=sales-user$/u);
   await expect(page.getByTestId("security-users-editor")).toBeVisible();
-  await expect(page.getByLabel("ログインユーザーID")).toHaveValue("sales.user");
-  await expect(page.getByLabel("ログインユーザーID")).toBeDisabled();
+  await expect(page.getByLabel("ログインユーザー ID")).toHaveValue("sales.user");
+  await expect(page.getByLabel("ログインユーザー ID")).toBeDisabled();
   await expect(page.getByLabel("一時パスワード", { exact: true })).toHaveValue(
     "ListResetStrong!Pass-1"
   );
@@ -3205,13 +3205,13 @@ test("ロールコード競合はコード欄へ結び付き、403 は安全な�
   await expect(page.getByText(conflictMessage, { exact: true })).toHaveCount(0);
   await submitRole.click();
   await expect(saveError).toContainText("サーバー内部でエラーが発生しました。時間をおいて再試行してください。");
-  await expect(saveError).toContainText("リクエストID: role-internal-request");
+  await expect(saveError).toContainText("リクエスト ID: role-internal-request");
   await expect(saveError).not.toContainText("ORA-");
   await page.getByLabel("ロール名").fill("再試行ロール");
   await submitRole.click();
   await expect(page.getByRole("heading", { name: "この機能を利用する権限がありません" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("必要なロールが付与されているか、システム管理者に確認してください。");
-  await expect(page.getByRole("status")).toContainText("リクエストID: role-forbidden-request");
+  await expect(page.getByRole("status")).toContainText("リクエスト ID: role-forbidden-request");
   await page.setViewportSize({ width: 375, height: 812 });
   await expectNoPageHorizontalScroll(page);
   expect(submitCount).toBe(3);
@@ -4293,7 +4293,7 @@ test("DeepSec 実行計画の取得失敗は標準 ErrorState で余白と再試
   await expect(errorState).toContainText(
     "アプリケーション認証/RBAC の schema migration が未適用です。"
   );
-  await expect(errorState).toContainText("リクエストID: deepsec-plan-error-request");
+  await expect(errorState).toContainText("リクエスト ID: deepsec-plan-error-request");
   // 見出しとエラーの間は区画の gap-4（1rem。14px ルートで 14px）。px で書かず rem から求める（#800）。
   const sectionGap = (await remToPx(page, 1)) - SUBPIXEL_TOLERANCE;
   await expect
@@ -4513,7 +4513,7 @@ test("DeepSec は DATA USER password をページから保存し再起動なし�
   await password.fill("short");
   await saveButton.click();
   await expect(password).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByText("DATA USER パスワードは12〜256文字で入力してください。")).toBeVisible();
+  await expect(page.getByText("DATA USER パスワードは 12〜256 文字で入力してください。")).toBeVisible();
 
   await password.fill("DeepSecret!789");
   await expect(password).not.toHaveAttribute("aria-invalid", "true");
@@ -5352,7 +5352,7 @@ test("DeepSec は構造化データ権限をロール別に編集する", { tag:
   );
   await chooseSelectFieldOption(filterRow.locator("#deepsec-scope-filter-column-0-0"), "REGION_CODE");
   const valueSourceSelect = filterRow.locator("#deepsec-scope-filter-value-source-0-0");
-  expect(await selectFieldOptionLabels(valueSourceSelect)).toContain("ログインユーザーID");
+  expect(await selectFieldOptionLabels(valueSourceSelect)).toContain("ログインユーザー ID");
   await chooseSelectFieldOption(valueSourceSelect, "LOGIN_USER_ID");
   await expect(
     filterRow.getByTestId("security-deepsec-scope-filter-login-user-id-0-0")
@@ -5431,7 +5431,7 @@ test("DeepSec は構造化データ権限をロール別に編集する", { tag:
   const numberValueSourceSelect = numberFilterRow.locator(
     "#deepsec-scope-filter-value-source-0-1"
   );
-  expect(await selectFieldOptionLabels(numberValueSourceSelect)).toContain("ログインユーザーID");
+  expect(await selectFieldOptionLabels(numberValueSourceSelect)).toContain("ログインユーザー ID");
   await expect(numberFilterRow.locator("#deepsec-scope-filter-value-0-1")).toHaveAttribute(
     "inputmode",
     "numeric"
@@ -6327,7 +6327,7 @@ test("ユーザー管理レビュー: リセット待機中は編集対象と入
   await expect(page.getByLabel("表示名", { exact: false })).toBeDisabled();
   await fulfill(pending!, { user, temporary_password: "SyntheticOnly!123" });
   await expect(page.getByLabel("一時パスワード", { exact: true })).toHaveValue("SyntheticOnly!123");
-  await expect(page.getByLabel("ログインユーザーID")).toHaveValue("review.user");
+  await expect(page.getByLabel("ログインユーザー ID")).toHaveValue("review.user");
   await expect(page.getByRole("button", { name: "一覧へ戻る" })).toBeEnabled();
 });
 

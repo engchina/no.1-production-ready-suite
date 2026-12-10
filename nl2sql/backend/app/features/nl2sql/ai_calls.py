@@ -41,7 +41,7 @@ STAGE_LABELS: dict[str, str] = {
     "ontology_build": "業務プロファイルの AI 構築",
     "metadata_sql": "メタデータ SQL の生成",
     "embedding": "埋め込み（Embedding）",
-    "quality_evaluation": "SQL生成評価",
+    "quality_evaluation": "SQL 生成評価",
 }
 
 _CONCURRENCY_SETTINGS: dict[str, str] = {
@@ -51,7 +51,7 @@ _CONCURRENCY_SETTINGS: dict[str, str] = {
     "quality_evaluation": "nl2sql_quality_evaluation_concurrency",
 }
 
-# SQL生成評価の試行（SQL の生成・判定）の規則（#2059。RAG・Agent の品質評価と同じ）。
+# SQL 生成評価の試行（SQL の生成・判定）の規則（#2059。RAG・Agent の品質評価と同じ）。
 # 評価は試行ごとの結果（時間切れ・応答の誤りを含む）を記録するため、流量の制限（429）だけを
 # 全体で待って送り直す。
 # 時間切れ・5xx などはその試行の失敗のまま送り直さない（#2059 より前と同じ）。権限・認証・モデルの

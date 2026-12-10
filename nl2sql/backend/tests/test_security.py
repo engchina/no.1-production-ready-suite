@@ -1763,7 +1763,7 @@ def test_user_create_request_rejects_empty_or_punctuation_only_login_user_ids(
     with pytest.raises(ValueError):
         UserCreateRequest(
             login_user_id=login_user_id,
-            display_name="短いログインユーザーID",
+            display_name="短いログインユーザー ID",
             role_ids=["role-user"],
             temporary_password="ShortLoginPass!789",
         )
@@ -1813,7 +1813,7 @@ def test_security_users_api_accepts_one_character_login_user_id(
                 headers={"X-CSRF-Token": csrf},
                 json={
                     "role_code": "SHORT_LOGIN_USER",
-                    "display_name": "短いログインユーザーID",
+                    "display_name": "短いログインユーザー ID",
                 },
             )
             assert role_response.status_code == 200
@@ -1907,7 +1907,7 @@ def test_login_lockout_is_generic() -> None:
         with pytest.raises(SecurityApiError) as error:
             service.login("ADMIN", "wrong")
         assert (
-            error.value.public_message == "ログインユーザーIDまたはパスワードを確認してください。"
+            error.value.public_message == "ログインユーザー ID またはパスワードを確認してください。"
         )
     user = service.store.get_user_by_login_user_id("admin")
     assert user is not None
@@ -4294,7 +4294,7 @@ def test_security_conflicts_and_validation_use_problem_contract(
                 pointer="/login_user_id",
             )
             assert duplicate_user.json()["problem"]["detail"] == (
-                "このログインユーザーIDは既に使用されています。別のIDを入力してください。"
+                "このログインユーザー ID は既に使用されています。別の ID を入力してください。"
             )
 
             invalid_user = await client.post(

@@ -218,7 +218,7 @@ describe("認証画面", () => {
       />,
     );
     expect(html).toContain("RAG コンソールにログイン");
-    expect(html).toContain("ログインユーザーID");
+    expect(html).toContain("ログインユーザー ID");
   });
 
   it("パスワード変更画面は 3 つの入力を共通の TextField で出す", () => {

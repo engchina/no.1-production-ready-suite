@@ -470,7 +470,7 @@ test.describe("操作の失敗は起点の直下に出す（ページ先頭の�
     await page.getByTestId("table-management-row-actions-APP.TABLE_03-trigger").click();
     await page.getByRole("menuitem", { name: "列情報を XLSX ダウンロード" }).click();
     const failure = page.getByTestId("table-management-operation-error");
-    await expect(failure).toContainText("列情報XLSXのダウンロードに失敗しました。");
+    await expect(failure).toContainText("列情報 XLSX のダウンロードに失敗しました。");
     await expectBelow(page.getByTestId("table-management-toolbar"), failure);
     await expectBelow(failure, page.getByTestId("table-management-grid"));
     // 一覧の読み込みの失敗ではないので、ページ先頭の「再試行」（一覧の取り直し）は出さない。
@@ -506,7 +506,7 @@ test.describe("操作の失敗は起点の直下に出す（ページ先頭の�
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("APP.VIEW_02");
     await page.getByTestId("view-management-detail-actions").getByRole("button", { name: "ビュー列情報を XLSX ダウンロード" }).click();
     const failure = page.getByTestId("view-management-operation-error");
-    await expect(failure).toContainText("ビュー列情報XLSXのダウンロードに失敗しました。");
+    await expect(failure).toContainText("ビュー列情報 XLSX のダウンロードに失敗しました。");
     await expectBelow(page.getByTestId("view-management-detail-header"), failure);
     await expect(page.getByTestId("view-management-notice-retry")).toHaveCount(0);
   });

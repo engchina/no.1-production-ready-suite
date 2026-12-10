@@ -70,10 +70,10 @@ type DisplayParams = dict[str, str | int | float | bool]
 ANSWER_STAGE_LABELS: dict[str, str] = {
     "retrieval": "文書から根拠の候補を検索する",
     "history_rewrite": "質問を補い、検索が要るかを分ける",
-    "approved_faq_candidates": "登録済みQ&Aの候補を探す",
+    "approved_faq_candidates": "登録済み Q&A の候補を探す",
     "clarification_candidates": "確認の候補を作る",
     "small_talk_reply": "検索せずに短く応じる",
-    "approved_faq_answer": "選んだ登録済みQ&Aの回答を返す",
+    "approved_faq_answer": "選んだ登録済み Q&A の回答を返す",
     "attachment_evidence": "会話の添付から根拠を選ぶ",
     "answer": "質問の条件を整理して回答を作る",
     "evidence": "質問の条件を整理して根拠を探す",

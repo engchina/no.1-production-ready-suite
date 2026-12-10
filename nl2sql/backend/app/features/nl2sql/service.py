@@ -25750,7 +25750,7 @@ class Nl2SqlService:
     def quality_evaluation_engine_readiness(
         self, profile_id: str | None = None
     ) -> dict[Nl2SqlEngine, tuple[bool, str]]:
-        """SQL生成評価で strict 実行を試行できる engine を公開する。"""
+        """SQL 生成評価で strict 実行を試行できる engine を公開する。"""
 
         settings = get_settings()
         profile, profile_error = self._quality_evaluation_profile(profile_id)

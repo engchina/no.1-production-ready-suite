@@ -543,7 +543,7 @@ class AuthService:
         self._assert_actor_can_assign_roles(actor, normalized_role_ids)
         normalized_login_user_id = login_user_id.strip()
         if normalized_login_user_id.casefold() == FIXED_ADMIN_LOGIN_USER_ID:
-            raise SecurityApiError(409, "system_admin は構成管理者専用のログインユーザーIDです。")
+            raise SecurityApiError(409, "system_admin は構成管理者専用のログインユーザー ID です。")
         password = temporary_password or generate_temporary_password()
         self._validate_new_password(password, normalized_login_user_id)
         user = UserRecord(

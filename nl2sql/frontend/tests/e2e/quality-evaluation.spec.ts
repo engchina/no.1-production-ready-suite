@@ -142,7 +142,7 @@ function job(
     job_id: overrides.job_id ?? "job-001",
     profile_id: "default",
     profile_name: overrides.profile_name ?? "標準プロファイル",
-    profile_category: overrides.profile_category ?? "SQL生成評価",
+    profile_category: overrides.profile_category ?? "SQL 生成評価",
     engines: ["select_ai", "enterprise_ai_direct"],
     repeat_count: 2,
     case_count: 1,
@@ -188,7 +188,7 @@ function job(
       status === "failed"
         ? "worker の初期化に失敗しました。"
         : status === "cancelled"
-          ? "利用者の操作で SQL生成評価 job を中止しました。"
+          ? "利用者の操作で SQL 生成評価 job を中止しました。"
           : "",
     heartbeat_at:
       overrides.heartbeat_at ?? (status === "running" ? "2026-07-22T08:00:02Z" : null),
@@ -319,7 +319,7 @@ async function mockQualityApi(
         {
           id: "default",
           name: "標準プロファイル",
-          category: "SQL生成評価",
+          category: "SQL 生成評価",
           description: "",
           allowed_tables: [],
           allowed_views: [],
@@ -394,7 +394,7 @@ async function mockQualityApi(
         return route.fulfill({
           status: 404,
           contentType: "application/json",
-          body: JSON.stringify({ detail: "指定されたSQL生成評価 job が見つかりません。" }),
+          body: JSON.stringify({ detail: "指定された SQL 生成評価 job が見つかりません。" }),
         });
       }
       deletedJobIds.push(jobId);
@@ -420,7 +420,7 @@ async function mockQualityApi(
         lease_expires_at: null,
         finished_at: "2026-07-22T08:06:01Z",
         updated_at: "2026-07-22T08:06:01Z",
-        error_message: "利用者の操作で SQL生成評価 job を中止しました。",
+        error_message: "利用者の操作で SQL 生成評価 job を中止しました。",
       };
       if (!cancelledJobIds.includes(jobId)) cancelledJobIds.push(jobId);
       cancelledJobs.set(jobId, cancelled);
@@ -484,7 +484,7 @@ async function mockQualityApi(
   };
 }
 
-test("SQL生成評価の読込状態は利用者向けの日本語ラベルを表示する", async ({ page }) => {
+test("SQL 生成評価の読込状態は利用者向けの日本語ラベルを表示する", async ({ page }) => {
   await mockQualityApi(page);
   const capabilitiesGate = createRequestGate();
   await page.route("**/api/nl2sql/quality-evaluations/capabilities**", async (route) => {
@@ -512,7 +512,7 @@ test("節の見出しは共有の Section で、見出しの横に独自の印�
     ["quality-evaluation-progress", "実行状況"],
     ["quality-evaluation-summary", "評価概要"],
     ["quality-evaluation-details", "結果明細"],
-    ["quality-evaluation-recent", "最近の SQL生成評価 job"],
+    ["quality-evaluation-recent", "最近の SQL 生成評価 job"],
   ] as const;
   for (const [id, title] of sections) {
     // 節の名前は見出しを指す（aria-labelledby）。
@@ -608,9 +608,9 @@ test("desktop executes two engines twice, restores the job URL and downloads Exc
   expect(footerBox.y).toBeGreaterThanOrEqual(estimateBox.y + estimateBox.height - 1);
   const profileSelect = page.locator("#quality-evaluation-profile");
   await expectSelectFieldValue(profileSelect, "default");
-  await expect(profileSelect).toContainText("標準プロファイル（SQL生成評価）");
+  await expect(profileSelect).toContainText("標準プロファイル（SQL 生成評価）");
   await expect(
-    page.getByText("標準プロファイル（SQL生成評価）").filter({ visible: true }).first()
+    page.getByText("標準プロファイル（SQL 生成評価）").filter({ visible: true }).first()
   ).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
   const checkboxes = page.getByRole("checkbox");
@@ -756,7 +756,7 @@ test("結果明細と最近の job は、offset 型の API を共通の Paginati
   await page.goto("/evaluation?job=job-001");
 
   const recentLoading = page.getByTestId("quality-evaluation-recent-jobs-loading");
-  await expect(recentLoading).toContainText("最近の SQL生成評価 job を読み込んでいます");
+  await expect(recentLoading).toContainText("最近の SQL 生成評価 job を読み込んでいます");
   await expect(recentLoading.getByRole("timer")).toBeVisible();
   await expect(recentLoading.locator('[data-skeleton="list"]')).toBeVisible();
   const resultsLoading = page.getByTestId("quality-evaluation-results-loading");
@@ -863,7 +863,7 @@ test("desktop constrains result details and recent jobs to internal scroll regio
   await expect(recentRegion).toHaveAttribute("role", "region");
   await expect(recentRegion).toHaveAttribute(
     "aria-label",
-    "最近の SQL生成評価 job 一覧。必要に応じて縦方向にスクロールできます。"
+    "最近の SQL 生成評価 job 一覧。必要に応じて縦方向にスクロールできます。"
   );
   await expect(recentRegion.locator("article")).toHaveCount(8);
   const recentMetrics = await recentRegion.evaluate((node) => {
@@ -917,7 +917,7 @@ test("quality evaluation job detail stops polling after the job is deleted", asy
     return route.fulfill({
       status: 404,
       contentType: "application/json",
-      body: JSON.stringify({ detail: "指定されたSQL生成評価 job が見つかりません。" }),
+      body: JSON.stringify({ detail: "指定された SQL 生成評価 job が見つかりません。" }),
     });
   });
 
@@ -925,7 +925,7 @@ test("quality evaluation job detail stops polling after the job is deleted", asy
 
   await expect(page.getByText("実行中", { exact: true })).toBeVisible();
   await expect.poll(() => jobReads, { timeout: 6_000 }).toBe(2);
-  await expect(page.getByText("SQL生成評価データを読み込めませんでした。")).toBeVisible();
+  await expect(page.getByText("SQL 生成評価データを読み込めませんでした。")).toBeVisible();
   await page.waitForTimeout(2_200);
   expect(jobReads).toBe(2);
 });
@@ -959,14 +959,14 @@ test("desktop shows stale attempt diagnostics and cancels a running job", async 
     .getByRole("button", { name: "中止" })
     .first()
     .click();
-  const dialog = page.getByRole("alertdialog", { name: "SQL生成評価 job を中止しますか" });
+  const dialog = page.getByRole("alertdialog", { name: "SQL 生成評価 job を中止しますか" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "job を中止" }).click();
 
   await expect.poll(() => state.cancelledJobIds()).toEqual(["job-001"]);
-  await expect(page.getByText("SQL生成評価 job を中止しました。", { exact: true })).toBeVisible();
+  await expect(page.getByText("SQL 生成評価 job を中止しました。", { exact: true })).toBeVisible();
   await expect(
-    page.getByText("利用者の操作で SQL生成評価 job を中止しました。", { exact: true }).first()
+    page.getByText("利用者の操作で SQL 生成評価 job を中止しました。", { exact: true }).first()
   ).toBeVisible();
   await expect(page.getByText("中止").first()).toBeVisible();
 });
@@ -1021,7 +1021,7 @@ test("desktop keeps view inline, puts cancel/delete in the row menu and cancels 
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitem", { name: /削除対象.*を削除/ })).toBeFocused();
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("alertdialog", { name: "SQL生成評価 job を削除しますか" });
+  const dialog = page.getByRole("alertdialog", { name: "SQL 生成評価 job を削除しますか" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("削除対象");
   await dialog.getByRole("button", { name: "キャンセル" }).click();
@@ -1050,14 +1050,14 @@ test("desktop confirms delete, removes the current job URL and clears the page s
   const recentRegion = page.getByTestId("quality-evaluation-recent-jobs-scroll-region");
   const currentRow = recentRegion.locator("article").filter({ hasText: "現在 job" });
   await (await openJobActions(page, "job-001")).getByRole("menuitem", { name: /現在 job.*を削除/ }).click();
-  const dialog = page.getByRole("alertdialog", { name: "SQL生成評価 job を削除しますか" });
+  const dialog = page.getByRole("alertdialog", { name: "SQL 生成評価 job を削除しますか" });
   await dialog.getByRole("button", { name: "削除" }).click();
 
   await expect.poll(() => state.deletedJobIds()).toEqual(["job-001"]);
-  await expect(page.getByText("SQL生成評価 job を削除しました。")).toBeVisible();
+  await expect(page.getByText("SQL 生成評価 job を削除しました。")).toBeVisible();
   await expect(page).not.toHaveURL(/\?job=/);
   await expect(currentRow).toHaveCount(0);
-  await expect(page.getByText("SQL生成評価 job はまだありません")).toBeVisible();
+  await expect(page.getByText("SQL 生成評価 job はまだありません")).toBeVisible();
   await expect(page.getByText("結果明細はまだありません")).toBeVisible();
 });
 
@@ -1264,7 +1264,7 @@ test("form errors, unavailable engines, Judge readiness and failed jobs are expl
   await page.goto("/evaluation");
   await page.getByRole("button", { name: "評価を開始" }).click();
   await expect(page.getByText(".xlsx ファイルを選択してください。")).toBeVisible();
-  await expect(page.getByText("利用可能な実行エンジンを1つ以上選択してください。")).toBeVisible();
+  await expect(page.getByText("利用可能な実行エンジンを 1 つ以上選択してください。")).toBeVisible();
   await expect(page.getByTestId("quality-evaluation-file-input")).toHaveAttribute(
     "accept",
     ".xlsx"
@@ -1332,7 +1332,7 @@ test("業務プロファイルを切り替えても評価条件のフォーム�
   page,
 }) => {
   await mockQualityApi(page);
-  const profile = (id: string, name: string) => ({ id, name, category: "SQL生成評価", description: "", archived: false });
+  const profile = (id: string, name: string) => ({ id, name, category: "SQL 生成評価", description: "", archived: false });
   await page.route("**/api/nl2sql/profiles/search**", (route) =>
     envelope(route, {
       items: [profile("default", "標準プロファイル"), profile("sales", "売上プロファイル")],
@@ -1393,11 +1393,11 @@ test("job の削除・中止の失敗は backend の理由を起点の近くに�
     });
   await page.route("**/api/nl2sql/quality-evaluations/other-user-job", (route) =>
     route.request().method() === "DELETE"
-      ? apiFailure(route, 403, "FORBIDDEN", "他のユーザーのSQL生成評価 job を操作する権限がありません。")
+      ? apiFailure(route, 403, "FORBIDDEN", "他のユーザーのSQL 生成評価 job を操作する権限がありません。")
       : route.fallback()
   );
   await page.route("**/api/nl2sql/quality-evaluations/job-001/cancel", (route) =>
-    apiFailure(route, 409, "CONFLICT", "SQL生成評価 job はすでに完了しています。")
+    apiFailure(route, 409, "CONFLICT", "SQL 生成評価 job はすでに完了しています。")
   );
   await page.goto("/evaluation?job=job-001");
 
@@ -1405,24 +1405,24 @@ test("job の削除・中止の失敗は backend の理由を起点の近くに�
     .getByRole("menuitem", { name: /他の利用者の job.*を削除/ })
     .click();
   await page
-    .getByRole("alertdialog", { name: "SQL生成評価 job を削除しますか" })
+    .getByRole("alertdialog", { name: "SQL 生成評価 job を削除しますか" })
     .getByRole("button", { name: "削除" })
     .click();
   const recentSection = page.locator("section[aria-labelledby='quality-evaluation-recent']");
   await expect(
-    recentSection.getByText("他のユーザーのSQL生成評価 job を操作する権限がありません。")
+    recentSection.getByText("他のユーザーのSQL 生成評価 job を操作する権限がありません。")
   ).toBeVisible();
-  await expect(page.getByText("SQL生成評価 job を削除できませんでした。", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("SQL 生成評価 job を削除できませんでした。", { exact: false })).toHaveCount(0);
 
   const progress = page.locator("section[aria-labelledby='quality-evaluation-progress']");
   await progress.getByRole("button", { name: "中止" }).click();
   await page
-    .getByRole("alertdialog", { name: "SQL生成評価 job を中止しますか" })
+    .getByRole("alertdialog", { name: "SQL 生成評価 job を中止しますか" })
     .getByRole("button", { name: "job を中止" })
     .click();
-  await expect(progress.getByText("SQL生成評価 job はすでに完了しています。")).toBeVisible();
+  await expect(progress.getByText("SQL 生成評価 job はすでに完了しています。")).toBeVisible();
   // 次の操作を始めたので、一覧の削除の失敗は消す。
-  await expect(page.getByText("他のユーザーのSQL生成評価 job を操作する権限がありません。")).toHaveCount(0);
+  await expect(page.getByText("他のユーザーのSQL 生成評価 job を操作する権限がありません。")).toHaveCount(0);
   await progress.screenshot({ path: testInfo.outputPath("evaluation-cancel-failure.png") });
 });
 

@@ -36,7 +36,7 @@ test("ユーザーは表示名だけを出して表示名で並べ、ロール�
   const roles = sharedSource("RoleManagementPage.tsx");
   const deepsec = source("SecurityDeepSecPage.tsx");
 
-  // 一覧の行の題名はユーザーの表示名（空ならログイン ID）だけ。ログイン ID は「ログインユーザーID」の項目にだけ出す（#1696）。
+  // 一覧の行の題名はユーザーの表示名（空ならログイン ID）だけ。ログイン ID は「ログインユーザー ID」の項目にだけ出す（#1696）。
   assert.match(users, /<RowTitleButton\s+title=\{userDisplayName\(user\)\}/u);
   assert.match(users, /compareText\(userDisplayName\(left\), userDisplayName\(right\), sort\.direction\)/u);
   assert.doesNotMatch(users, /<SecurityIdentityRowTitleButton/u);

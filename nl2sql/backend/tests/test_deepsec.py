@@ -1239,7 +1239,7 @@ def test_data_entitlement_validation_rejects_app_user_id_without_eq() -> None:
         OraclePoolManager(_settings()),
     )
 
-    with pytest.raises(SecurityApiError, match="ログインユーザーID"):
+    with pytest.raises(SecurityApiError, match="ログインユーザー ID"):
         service._validate_data_entitlement(FakeCursor(), entitlement)  # noqa: SLF001
 
 

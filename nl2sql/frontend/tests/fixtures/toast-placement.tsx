@@ -37,7 +37,7 @@ function ToastPlacement() {
         ]}
       />
       <PageBody>
-        <Section title="入力確認・SQL生成" description="取得した構造情報を確認して SQL を生成します。">
+        <Section title="入力確認・SQL 生成" description="取得した構造情報を確認して SQL を生成します。">
           <ContentActionBar ariaLabel="構造情報の操作" title="構造情報">
             <Button variant="secondary" icon={Copy} onClick={() => setCopied((value) => value + 1)}>
               コピー

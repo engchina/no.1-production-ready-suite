@@ -3106,8 +3106,8 @@ for (const scenario of metadataScenarios) {
     await expect(page.locator(`#${scenario.idPrefix}-panel-execute`)).toBeHidden();
 
     for (const target of [
-      { id: "input", tabName: "入力確認・SQL生成" },
-      { id: "execute", tabName: "SQL実行" },
+      { id: "input", tabName: "入力確認・SQL 生成" },
+      { id: "execute", tabName: "SQL 実行" },
     ] as const) {
       await page.getByRole("tab", { name: target.tabName, exact: true }).click();
       const panel = page.locator(`#${scenario.idPrefix}-panel-${target.id}`);
@@ -3116,7 +3116,7 @@ for (const scenario of metadataScenarios) {
       await expect(page.locator(`#${scenario.idPrefix}-panel-targets`)).toBeHidden();
     }
 
-    await page.getByRole("tab", { name: "SQL実行", exact: true }).click();
+    await page.getByRole("tab", { name: "SQL 実行", exact: true }).click();
     const executePanel = page.locator(`#${scenario.idPrefix}-panel-execute`);
     await expect(executePanel.getByRole("button", { name: "SQL プレビュー" })).toHaveCount(0);
     await expect(executePanel.getByLabel("Oracle に実行する")).toHaveCount(0);

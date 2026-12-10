@@ -485,7 +485,7 @@ def test_login_rejects_invalid_credentials(auth: ProductionAuth) -> None:
     )
     assert response.status_code == 401
     assert response.json()["error_messages"] == [
-        "ログインユーザーIDまたはパスワードを確認してください。"
+        "ログインユーザー ID またはパスワードを確認してください。"
     ]
 
 

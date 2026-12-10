@@ -1163,7 +1163,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     const notice = answer.getByTestId("answer-citation-missing");
     // 色だけにしない: 見出しと文で示す。回答の本文の下に、畳まずに出す。
     await expect(notice).toContainText("本文と根拠を対応付けられませんでした");
-    await expect(notice).toContainText("下の根拠の一覧で内容を確かめてください。");
+    await expect(notice).toContainText("根拠の一覧で内容を確かめてください。");
     await expect(answer.getByTestId("answer-notices")).toHaveCount(1);
     await expectNoPageOverflow(page);
     await notice.screenshot({ path: testInfo.outputPath("citation-missing.png") });

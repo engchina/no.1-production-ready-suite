@@ -5,7 +5,7 @@
 export const sectionRulesJa = {
   "sectionRules.mode.parser": "解析済みの見出しを使う",
   "sectionRules.mode.legal": "番号の規則：編・章・節・款・目・条",
-  "sectionRules.mode.official": "番号の規則：第1・1・(1)・ア・(ア)",
+  "sectionRules.mode.official": "番号の規則：「第1・1・(1)・ア・(ア)」",
   "sectionRules.mode.numbered": "番号の規則：1.・1.1・1.1.1",
   "sectionRules.mode.custom": "独自の規則で章節を作る",
   "sectionRules.title": "章節の抽出規則",
@@ -17,7 +17,7 @@ export const sectionRulesJa = {
   "sectionRules.parserHint": "保存済みの解析結果の見出しと階層を使います。見出しが無い文書は章節が 0 件になるため、番号の規則を試してください。",
   "sectionRules.presetHint": "各要素の 1 行目に上から規則を当て、合った規則の階層の章節にします。",
   "sectionRules.customHint":
-    "各要素の 1 行目に上の規則から行頭で当て、最初に合った階層にします。80 字を超える行と文で終わる行は除きます。",
+    "各要素の 1 行目に、並べた規則を先頭から順に行頭で当て、最初に合った階層にします。80 字を超える行と文で終わる行は除きます。",
   "sectionRules.customDetails": "独自規則の詳細を編集する",
   "sectionRules.level": "階層 {level}",
   "sectionRules.list.label": "独自の規則",
