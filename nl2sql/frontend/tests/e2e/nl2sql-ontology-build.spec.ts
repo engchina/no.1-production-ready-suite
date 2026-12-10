@@ -4144,6 +4144,8 @@ test("意味層の概念と結合の詳細を図内検索とキーボードで�
   const details = panel.getByTestId("ontology-edge-details");
   await expect(details).toContainText("APP.A.ID = APP.B.A_ID");
   await expect(details).toContainText("確認済み");
+  await expect(details).not.toContainText("未検証");
+  await expect(panel.getByTestId("ontology-inspector-relationships")).toContainText("実データ確認済み");
   await expect(details).toContainText("異なるキーの含有率 100%");
   await expect(details).toContainText("名前と説明が対応");
   await details.scrollIntoViewIfNeeded();

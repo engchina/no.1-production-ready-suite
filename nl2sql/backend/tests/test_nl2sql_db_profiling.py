@@ -944,6 +944,7 @@ def test_sampling_options_denied_profile_does_not_query_catalog(
     from fastapi import HTTPException, Request
 
     from app.features.nl2sql import router
+    from app.features.nl2sql.service import nl2sql_service
     from app.security.domain import Principal
 
     request = Request({"type": "http"})
@@ -963,7 +964,7 @@ def test_sampling_options_denied_profile_does_not_query_catalog(
     def unexpected(*args: Any, **kwargs: Any) -> None:
         pytest.fail("許可外のプロファイルでカタログを参照しました。")
 
-    monkeypatch.setattr(router.nl2sql_service, "get_sampling_options", unexpected)
+    monkeypatch.setattr(nl2sql_service, "get_sampling_options", unexpected)
     for profile_id in ("other", "unknown"):
         with pytest.raises(HTTPException) as failed:
             router.get_sampling_options(profile_id, "APP.A", request)
