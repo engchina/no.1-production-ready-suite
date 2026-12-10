@@ -483,6 +483,8 @@ export function ResultTable({
           // 表頭を固定し、md 未満 5 行・md 以上 8 行を超える行と横に広い列は表の中でスクロールする
           // （吹き出し・会話の欄を伸ばさない）。
           stickyHeader
+          // 列を比べる表なので、狭い画面でも列を畳まない（#6297）。
+          horizontalScroll
           visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
           scrollAriaLabel={labels.scrollLabel}
           scrollTestId={testIdOf("scroll")}
@@ -542,6 +544,7 @@ export function ResultTable({
               {/* ページで描く行を絞る（仮想化はしない。読み上げ・ブラウザの検索・印刷がそのまま使える）。 */}
               <PagedDataTable<IndexedRow>
                 viewport="bounded"
+                horizontalScroll
                 columns={fullColumns}
                 rows={indexedRows}
                 getRowKey={(row) => row.index}

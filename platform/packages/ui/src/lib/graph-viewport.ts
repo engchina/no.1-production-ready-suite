@@ -71,3 +71,24 @@ export function graphReadableViewport({
     zoom,
   };
 }
+
+/** 移動のボタン 1 回で動かす量（画布の幅・高さに対する割合）。 */
+export const GRAPH_PAN_STEP_RATIO = 0.25;
+
+/**
+ * 移動のボタン（ドラッグの代わり。WCAG 2.2 の 2.5.7。#6303）で、表示の範囲を `direction` の方へ動かすときの
+ * 図の平行移動の量（画面の px）。React Flow の viewport の `x` / `y` と Cytoscape の `panBy` に同じ向きで足す
+ * （「上へ」は上にあった部分を見せるので、図を下へずらす）。
+ */
+export function graphPanOffset(
+  direction: "left" | "right" | "up" | "down",
+  frame: { width: number; height: number },
+  ratio = GRAPH_PAN_STEP_RATIO
+): GraphPoint {
+  const dx = Math.round(Math.max(0, frame.width) * ratio);
+  const dy = Math.round(Math.max(0, frame.height) * ratio);
+  if (direction === "left") return { x: dx, y: 0 };
+  if (direction === "right") return { x: -dx, y: 0 };
+  if (direction === "up") return { x: 0, y: dy };
+  return { x: 0, y: -dy };
+}

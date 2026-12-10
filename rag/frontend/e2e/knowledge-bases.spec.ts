@@ -896,7 +896,8 @@ test("行のクリックで詳細を開き、詳細の PageHeader に 一覧へ�
   await page.goto("/knowledge-bases");
 
   // 行の操作以外の領域（文書数の列）のクリックで開く。
-  await page.getByTestId("knowledge-base-row-kb-1").getByRole("cell").nth(2).click();
+  // 375px は畳んだ列が無いので、見えるセルの先頭（行の操作ではない）を押す（#6297）。
+  await page.getByTestId("knowledge-base-row-kb-1").getByRole("cell").first().click();
   await expect(page).toHaveURL(/\/knowledge-bases\/kb-1$/);
   await expect(page.getByRole("heading", { name: "社内規程", level: 1 })).toBeVisible();
   await expect(page.getByTestId("editor-back")).toBeVisible();

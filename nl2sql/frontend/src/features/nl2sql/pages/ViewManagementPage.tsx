@@ -49,7 +49,6 @@ import {
   parseDbAdminObjectTarget,
   type DbObjectDetailTab,
   type DbObjectOwnerPrefix,
-  type DbObjectSortKey,
   type DbObjectSortState,
 } from "../components/DbObjectManagementShared";
 import { StatementRunnerCard, downloadBlob } from "../components/DbAdminShared";
@@ -485,13 +484,6 @@ export function ViewManagementPage() {
     else void loadDetail(selectedViewName);
   }, [workspaceActive, selectedViewName, clearDetail, loadDetail]);
 
-  const toggleSort = (key: DbObjectSortKey) => {
-    setViewSort((current) => ({
-      key,
-      direction: current.key === key && current.direction === "asc" ? "desc" : "asc",
-    }));
-  };
-
   const downloadColumnsXlsx = async (name: string) => {
     const target = parseDbAdminObjectTarget(name);
     const params = new URLSearchParams();
@@ -794,7 +786,7 @@ export function ViewManagementPage() {
               }}
               onSearchChange={setViewSearch}
               onOwnerPrefixChange={setViewOwnerPrefix}
-              onSortChange={toggleSort}
+              onSortChange={setViewSort}
               showRowCount={false}
               rowActions={viewRowActions}
               // 選んでいる行をもう一度押すと詳細を取り直す（取消・失敗の後の読み直し）。

@@ -1285,12 +1285,15 @@ function McpConnectionTable({
     {
       key: "base_url",
       header: t("settings.mcpConnections.url"),
+      narrow: "summary",
       className: "max-w-xs break-all text-fg-muted",
       render: (connection) => (connection.base_url ? <span className="font-mono">{connection.base_url}</span> : "-"),
+      renderSummary: (connection) => (connection.base_url ? <span className="font-mono">{connection.base_url}</span> : null),
     },
     {
       key: "protocol",
       header: t("settings.mcpConnections.protocol"),
+      narrow: "summary",
       render: (connection) => (
         <StatusBadge variant="neutral" label={mcpProtocolLabel(connection.protocol)} icon={false} />
       ),
@@ -1298,12 +1301,15 @@ function McpConnectionTable({
     {
       key: "auth_mode",
       header: t("settings.mcpServers.auth"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "text-fg-muted",
       render: (connection) => mcpAuthLabel(connection.auth_mode),
     },
     {
       key: "source",
       header: t("settings.mcpConnections.source"),
+      narrow: "summary",
       render: (connection) => (
         <StatusBadge variant="neutral" label={mcpSourceLabel(connection.source)} icon={false} />
       ),
@@ -1343,7 +1349,8 @@ function McpConnectionTable({
       getRowKey={(connection) => connection.server_id}
       onRowClick={onOpen}
       rowProps={() => ({ className: "align-top" })}
-      tableClassName="w-full min-w-[54rem]"
+      // 狭い画面は接続・状態・操作だけを列で出し、ほかは接続の下の補足に畳む（#6297）。表の最小の幅は md 以上だけ。
+      tableClassName="w-full md:min-w-[54rem]"
       ariaLabel={t("settings.mcpConnections.title")}
       empty={empty}
     />

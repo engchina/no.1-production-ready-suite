@@ -410,7 +410,12 @@ test("権限管理の対象が大量でもサーバー側で検索し、50 件�
 
   await page.goto("/settings/security/permissions");
   // 一覧では選択済みの対象の名前だけを ids で読み、件数を列に出す。
-  await expect(page.getByTestId("security-permissions-target-summary").last()).toContainText("1 件");
+  // 狭い画面は対象の列を名前の下の補足に畳む（#6297）。
+  const targetSummary =
+    (page.viewportSize()?.width ?? 0) >= 768
+      ? page.getByTestId("security-permissions-target-summary").last()
+      : page.getByTestId("security-permissions-grid").locator("[data-table-narrow-summary]").last();
+  await expect(targetSummary).toContainText("1 件");
   expect(requests.map((url) => url.searchParams.getAll("ids"))).toContainEqual(["kb-2999"]);
   expect(requests.every((url) => url.searchParams.getAll("ids").length > 0)).toBe(true);
 
@@ -648,12 +653,16 @@ async function runRowAction(page: Page, triggerTestId: string, action: string, c
   }
 }
 
-/** 失敗の表示が、一覧のツールバーの下・表の上（表の直上）にあり、表の幅に収まること。 */
+/**
+ * 失敗の表示が、一覧のツールバーの下・表の上（表の直上）にあり、表の幅に収まること。
+ * 表は、狭い画面で見出しの代わりに出す「並べ替え」の選択と 1 つのかたまり（`data-data-table-group`）なので、
+ * かたまりの上端で測る（#6297）。
+ */
 async function expectFailureAboveTable(page: Page, kind: "users" | "roles") {
   const [toolbar, failure, grid] = await Promise.all([
     page.getByTestId(`security-${kind}-toolbar`).boundingBox(),
     page.getByTestId(`security-${kind}-action-error`).boundingBox(),
-    page.getByTestId(`security-${kind}-scroll-region`).boundingBox(),
+    page.locator("[data-data-table-group]").filter({ has: page.getByTestId(`security-${kind}-scroll-region`) }).boundingBox(),
   ]);
   expect(toolbar && failure && grid).toBeTruthy();
   expect(failure!.y).toBeGreaterThanOrEqual(toolbar!.y + toolbar!.height);

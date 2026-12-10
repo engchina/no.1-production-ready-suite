@@ -597,7 +597,8 @@ export function DbSingleObjectPickerList({
   selectAriaLabel?: (item: DbObjectPickerItem) => string;
   selectDisabled?: (item: DbObjectPickerItem) => boolean;
   sort?: DbObjectPickerSortState;
-  onSortChange?: (key: DbObjectPickerSortKey) => void;
+  /** 並べ替え（列と向き。見出しの押下は DataTable が向きを切り替えて渡す。狭い画面の選択は向きも選ぶ。#6297）。 */
+  onSortChange?: (sort: DbObjectPickerSortState) => void;
   action?: {
     id: string;
     label: string;
@@ -660,8 +661,9 @@ export function DbSingleObjectPickerList({
       key: "kind",
       header: t("objectSelector.column.kind"),
       sortable,
-      headerClassName: "hidden w-[6.75rem] md:table-cell",
-      className: "hidden whitespace-nowrap align-top md:table-cell",
+      narrow: "hidden",
+      headerClassName: "w-[6.75rem]",
+      className: "whitespace-nowrap align-top",
       render: (item) =>
         item.kindLabel ? (
           <StatusBadge icon={false} variant={item.kindVariant ?? "neutral"} label={item.kindLabel} />
@@ -673,16 +675,18 @@ export function DbSingleObjectPickerList({
       key: "row_count",
       header: t("objectSelector.column.rows"),
       sortable,
-      headerClassName: "hidden w-[6.75rem] md:table-cell",
-      className: "hidden whitespace-nowrap align-top font-sans md:table-cell",
+      narrow: "hidden",
+      headerClassName: "w-[6.75rem]",
+      className: "whitespace-nowrap align-top font-sans",
       render: (item) => item.rowCountLabel || "-",
     },
     {
       key: "owner",
       header: t("objectSelector.column.owner"),
       sortable,
-      headerClassName: "hidden w-[22%] md:table-cell",
-      className: "hidden min-w-0 align-top font-mono text-fg-muted md:table-cell",
+      narrow: "hidden",
+      headerClassName: "w-[22%]",
+      className: "min-w-0 align-top font-mono text-fg-muted",
       render: (item) => <IdentifierText value={item.owner || "-"} />,
     },
   ];
@@ -728,7 +732,7 @@ export function DbSingleObjectPickerList({
       rows={items}
       getRowKey={(item) => item.key}
       sort={sort ?? null}
-      onSortChange={onSortChange ? (next) => onSortChange(next.key as DbObjectPickerSortKey) : undefined}
+      onSortChange={onSortChange ? (next) => onSortChange({ key: next.key as DbObjectPickerSortKey, direction: next.direction }) : undefined}
       selectedRowKey={selectedItem?.key ?? null}
       onRowClick={(item) => {
         if (selectDisabled?.(item)) return;
@@ -948,7 +952,8 @@ export function DbObjectListDetail({
   rowActions?: (item: DbAdminObjectSummary) => EntityAction[];
   onSearchChange: (value: string) => void;
   onOwnerPrefixChange: (value: DbObjectOwnerPrefix) => void;
-  onSortChange: (key: DbObjectSortKey) => void;
+  /** 並べ替え（列と向き。#6297）。 */
+  onSortChange: (sort: DbObjectSortState) => void;
   onSelect: (name: string) => void;
   onLoadMore?: () => void;
   onRetryLoadMore?: () => void;
@@ -1080,8 +1085,9 @@ export function DbObjectListDetail({
                       {
                         key: "kind",
                         header: labels.kind ?? "",
-                        headerClassName: "hidden w-[7rem] md:table-cell",
-                        className: "hidden align-top md:table-cell",
+                        narrow: "hidden",
+                        headerClassName: "w-[7rem]",
+                        className: "align-top",
                         render: (item: DbAdminObjectSummary) => (
                           <StatusBadge
                             icon={false}
@@ -1097,8 +1103,8 @@ export function DbObjectListDetail({
                       {
                         key: "comment",
                         header: labels.comment ?? "",
-                        headerClassName: "hidden md:table-cell",
-                        className: "hidden align-top md:table-cell",
+                        narrow: "hidden",
+                        className: "align-top",
                         render: (item: DbAdminObjectSummary, index: number) => (
                           <DbObjectCommentText id={`${idPrefix}-comment-cell-${index}`} comment={item.comment} />
                         ),
@@ -1112,8 +1118,9 @@ export function DbObjectListDetail({
                         header: labels.rows,
                         sortable: true,
                         align: "right",
-                        headerClassName: "hidden w-[8rem] md:table-cell",
-                        className: "hidden whitespace-nowrap align-top font-sans tabular-nums md:table-cell",
+                        narrow: "hidden",
+                        headerClassName: "w-[8rem]",
+                        className: "whitespace-nowrap align-top font-sans tabular-nums",
                         render: (item: DbAdminObjectSummary) => formatRowCount(item.row_count),
                       } satisfies DataTableColumn<DbAdminObjectSummary>,
                     ]
@@ -1141,7 +1148,7 @@ export function DbObjectListDetail({
               rows={items}
               getRowKey={(item) => formatDbObjectName(item)}
               sort={sort}
-              onSortChange={(nextSort) => onSortChange(nextSort.key as DbObjectSortKey)}
+              onSortChange={(nextSort) => onSortChange({ key: nextSort.key as DbObjectSortKey, direction: nextSort.direction })}
               selectedRowKey={selectedName || null}
               onRowClick={(item) => onSelect(formatDbObjectName(item))}
               rowProps={() => ({ className: DB_OBJECT_GRID_ROW_CLASS })}

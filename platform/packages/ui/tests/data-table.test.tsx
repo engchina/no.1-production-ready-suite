@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   DataTable,
@@ -27,7 +30,9 @@ describe("DataTable の既定出力", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} />);
     // relative: 行の中の sr-only（absolute）のラベルを表のスクロール領域の中に閉じ込める（#1116）。
     // 外枠と角丸を持つ白い箱（灰色の地・ほかの箱の上で表の範囲が分かるように。#6241）。
-    expect(html).toMatch(/^<div class="relative rounded-md border border-border bg-surface overflow-x-auto">/);
+    // data-data-table: e2e の共通の検査（findNarrowTableViolations）が表を見つける印（#6297）。畳む列が無ければ見せ方の印は付けない。
+    expect(html).toMatch(/^<div class="relative rounded-md border border-border bg-surface overflow-x-auto" data-data-table="">/);
+    expect(html).not.toContain("data-narrow-layout");
     expect(html).not.toContain('role="region"');
     expect(html).not.toContain("data-selected");
     expect(html).not.toContain("aria-current");
@@ -219,5 +224,158 @@ describe("行クリックの対象判定", () => {
     } finally {
       (globalThis as { Element?: unknown }).Element = original;
     }
+  });
+});
+
+describe("狭い画面の列の見せ方（narrow。#6297）", () => {
+  type Item = { id: string; name: string; owner: string; size: number; status: string };
+  const items: Item[] = [{ id: "a", name: "合成の名前", owner: "利用者 A", size: 3, status: "有効" }];
+  const narrowColumns: DataTableColumn<Item>[] = [
+    { key: "name", header: "名前", rowHeader: true },
+    { key: "owner", header: "所有者", narrow: "summary" },
+    { key: "size", header: "件数", narrow: "summary", summaryLabel: true, wideFrom: "lg" },
+    { key: "status", header: "状態" },
+    { key: "note", header: "メモ", narrow: "hidden", render: () => "隠すだけ" },
+  ];
+  const render = (columns: DataTableColumn<Item>[], props: { horizontalScroll?: boolean } = {}) => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(
+      <DataTable columns={columns} rows={items} getRowKey={(item) => item.id} {...props} />
+    );
+    return host;
+  };
+
+  it("畳む列は見出しとセルを出し始める幅まで隠し、表に data-narrow-layout=collapse を付ける", () => {
+    const host = render(narrowColumns);
+    expect(host.querySelector("[data-data-table]")?.getAttribute("data-narrow-layout")).toBe("collapse");
+    const headers = Array.from(host.querySelectorAll("thead th"));
+    expect(headers.map((th) => th.className.includes("hidden"))).toEqual([false, true, true, false, true]);
+    expect(headers[1].className).toContain("md:table-cell");
+    expect(headers[2].className).toContain("lg:table-cell");
+    const cells = Array.from(host.querySelectorAll("tbody tr")[0].children);
+    expect(cells[1].className).toContain("hidden md:table-cell");
+    expect(cells[3].className).not.toContain("hidden");
+  });
+
+  it("summary の列は主な列の下の補足に並べ、出し始める幅の広い列を先に置く。hidden の列は補足に出さない", () => {
+    const host = render(narrowColumns);
+    const summary = host.querySelector("tbody th[scope='row'] [data-table-narrow-summary]");
+    expect(summary).not.toBeNull();
+    // 補足は最も広い幅（lg）で隠す。項目は自分の列が見える幅で隠す。
+    expect(summary?.className).toContain("lg:hidden");
+    const itemsInSummary = Array.from(summary!.querySelectorAll("[data-table-narrow-summary-item]"));
+    expect(itemsInSummary.map((item) => item.getAttribute("data-table-narrow-summary-item"))).toEqual(["size", "owner"]);
+    expect(itemsInSummary[0].className).toBe("lg:hidden");
+    expect(itemsInSummary[1].className).toBe("md:hidden");
+    // 見出しつきの項目と、区切り（読み上げない）を持つ 2 つ目以降の項目。
+    expect(summary?.textContent).toBe("件数 3 · 利用者 A");
+    expect(itemsInSummary[1].querySelector('[aria-hidden="true"]')?.textContent).toBe(" · ");
+    expect(summary?.textContent).not.toContain("隠すだけ");
+  });
+
+  it("renderSummary があれば補足はそれを使い、空の値は補足に出さない", () => {
+    const host = render([
+      { key: "name", header: "名前" },
+      { key: "owner", header: "所有者", narrow: "summary", renderSummary: () => null },
+      { key: "size", header: "件数", narrow: "summary", renderSummary: (item) => `${item.size} 件` },
+    ]);
+    // rowHeader が無ければ、畳まない最初の列に補足を出す。
+    const firstCell = host.querySelector("tbody td");
+    expect(firstCell?.querySelector("[data-table-narrow-summary]")?.textContent).toBe("3 件");
+  });
+
+  it("画面の幅が分かると、隠す側を描かない（狭い幅は補足だけ、広い幅は列だけ）", () => {
+    let width = 375;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: width >= Number(/([\d.]+)rem/.exec(query)![1]) * 16,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      act(() => root.render(<DataTable columns={narrowColumns} rows={items} getRowKey={(item) => item.id} />));
+      expect(Array.from(host.querySelectorAll("thead th")).map((th) => th.textContent)).toEqual(["名前", "状態"]);
+      expect(host.querySelector("[data-table-narrow-summary]")?.textContent).toBe("件数 3 · 利用者 A");
+      expect(host.textContent).not.toContain("隠すだけ");
+      // md 以上 lg 未満: 所有者・メモは列、件数（lg から）は補足。
+      width = 900;
+      act(() => root.render(<DataTable columns={[...narrowColumns]} rows={items} getRowKey={(item) => item.id} />));
+      expect(Array.from(host.querySelectorAll("thead th")).map((th) => th.textContent)).toEqual(["名前", "所有者", "状態", "メモ"]);
+      expect(host.querySelector("[data-table-narrow-summary]")?.textContent).toBe("件数 3");
+      width = 1440;
+      act(() => root.render(<DataTable columns={[...narrowColumns]} rows={items} getRowKey={(item) => item.id} />));
+      expect(host.querySelectorAll("thead th")).toHaveLength(5);
+      expect(host.querySelector("[data-table-narrow-summary]")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("並べ替えできる列を畳んだ幅では、表の上に今の並べ替えを出す選択を置き、補足の項目に向きの印を付ける", () => {
+    let width = 375;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: width >= Number(/([\d.]+)rem/.exec(query)![1]) * 16,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const sortable: DataTableColumn<Item>[] = [
+      { key: "name", header: "名前", rowHeader: true, sortable: true },
+      { key: "size", header: "件数", narrow: "summary", summaryLabel: true, sortable: true },
+      { key: "status", header: "状態" },
+    ];
+    const changes: unknown[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const draw = () =>
+      act(() =>
+        root.render(
+          <DataTable
+            columns={[...sortable]}
+            rows={items}
+            getRowKey={(item) => item.id}
+            sort={{ key: "size", direction: "desc" }}
+            onSortChange={(next) => changes.push(next)}
+          />
+        )
+      );
+    try {
+      draw();
+      const control = host.querySelector("[data-table-narrow-sort]");
+      expect(control?.textContent).toContain("件数（降順）");
+      // 選択と表は 1 つのかたまり（表の直上に置く失敗の文などは、かたまりの直上に来る）。
+      const group = host.querySelector("[data-data-table-group]");
+      expect(group?.firstElementChild).toBe(control);
+      expect(group?.querySelector("[data-data-table]")).not.toBeNull();
+      expect(host.querySelector("[data-table-narrow-summary-item='size'] [data-table-narrow-sort-mark]")?.getAttribute("data-table-narrow-sort-mark")).toBe("desc");
+      // 選択肢から選ぶと、列と向きを onSortChange に渡す。
+      act(() => (control?.querySelector("button") as HTMLButtonElement).click());
+      const option = Array.from(document.querySelectorAll("[role='option']")).find((element) => element.textContent?.includes("件数（昇順）"));
+      act(() => (option as HTMLElement).click());
+      expect(changes).toEqual([{ key: "size", direction: "asc" }]);
+      // 列が見える幅では選択を出さない（見出しで並べ替える）。
+      width = 1440;
+      draw();
+      expect(host.querySelector("[data-table-narrow-sort]")).toBeNull();
+      // かたまりは幅に関わらず置く（幅が変わっても表を作り直さない）。
+      expect(host.querySelector("[data-data-table-group] [data-data-table]")).not.toBeNull();
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("畳む列が無い表は印を付けず、horizontalScroll の表は scroll の印を付ける", () => {
+    expect(render([{ key: "name", header: "名前" }]).querySelector("[data-data-table]")?.hasAttribute("data-narrow-layout")).toBe(false);
+    expect(
+      render([{ key: "name", header: "名前" }], { horizontalScroll: true })
+        .querySelector("[data-data-table]")
+        ?.getAttribute("data-narrow-layout")
+    ).toBe("scroll");
   });
 });

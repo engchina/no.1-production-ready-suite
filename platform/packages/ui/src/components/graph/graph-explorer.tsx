@@ -26,9 +26,10 @@ import {
   wrapGraphLabel,
   type GraphDirection,
 } from "../../lib/graph-explorer-model";
-import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphReadableViewport, type GraphViewport } from "../../lib/graph-viewport";
+import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphPanOffset, graphReadableViewport, type GraphViewport } from "../../lib/graph-viewport";
 import { Button } from "../ui/button";
 import { GraphLegend, GraphLegendSwatch } from "./graph-legend";
+import { GraphPanButtons, type GraphPanLabels } from "./graph-pan-buttons";
 
 let registered = false;
 function ensureLayout() {
@@ -109,6 +110,8 @@ export interface GraphExplorerLabels {
   selectKindHint: (kind: string) => string;
   zoomIn: string;
   zoomOut: string;
+  /** 表示の範囲を動かすボタン（ドラッグの代わり。#6303）。既定は共有の日本語。 */
+  pan?: Partial<GraphPanLabels>;
   fit: string;
   focus: string;
   previous: string;
@@ -787,6 +790,14 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     cy.zoom({ level: Math.min(cy.maxZoom(), Math.max(cy.minZoom(), cy.zoom() * factor)), renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
   }
 
+  // ドラッグで図を動かす操作の代わり（WCAG 2.2 の 2.5.7。#6303）。前の表示に戻れるよう履歴に残す。
+  function panTo(direction: "left" | "right" | "up" | "down") {
+    const cy = cyRef.current;
+    if (!cy) return;
+    remember();
+    cy.panBy(graphPanOffset(direction, { width: cy.width(), height: cy.height() }));
+  }
+
   function relayout() {
     const cy = cyRef.current;
     if (!cy || !cy.nodes().length) return;
@@ -904,6 +915,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         <div ref={controls} className="absolute right-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 overflow-x-auto rounded-md border border-border bg-surface p-1 shadow-sm max-sm:bottom-3 max-sm:top-auto">
           <Button type="button" size="sm" variant="ghost" iconOnly icon={Plus} aria-label={labels.zoomIn} onClick={() => zoomBy(1.2)} />
           <Button type="button" size="sm" variant="ghost" iconOnly icon={Minus} aria-label={labels.zoomOut} onClick={() => zoomBy(1 / 1.2)} />
+          <GraphPanButtons labels={labels.pan} onPan={panTo} testId={testId ? `${testId}-pan` : undefined} />
           <Button type="button" size="sm" variant="ghost" iconOnly icon={Maximize2} aria-label={labels.fit} onClick={() => { remember(); fitAll(true); }} />
           <Button type="button" size="sm" variant="ghost" iconOnly icon={Focus} aria-label={labels.focus} disabled={!selectedNodes.length}
             onClick={() => { remember(); fitTo(selectedNodes); }} />

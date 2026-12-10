@@ -625,7 +625,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
     setTargetLoadWarnings((current) => (current[key] === warning ? current : { ...current, [key]: warning }));
   }, []);
 
-  // 全幅の表（#4635）。md 未満は先頭の列だけを残し、機能権限と利用できる対象の件数は名前の下の補足に畳む。
+  // 全幅の表（#4635）。md 未満は先頭の列だけを残し、機能権限と利用できる対象の件数は名前の下の補足に畳む（#6297）。
   const roleColumns: Array<DataTableColumn<R>> = [
     {
       key: "role",
@@ -639,9 +639,6 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
           subtitle={
             <>
               <span className="block">{roleKindLabel(role)}</span>
-              <span className="block md:hidden" data-testid="security-permissions-row-summary">
-                {[permissionCountText(role), ...targetSummaries(role).map(targetSummaryText)].join(" · ")}
-              </span>
             </>
           }
           href={selection.hrefFor(role.role_id)}
@@ -658,8 +655,9 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
       key: "permissions",
       header: m.permissions,
       sortable: true,
-      headerClassName: "hidden w-[12rem] md:table-cell",
-      className: "hidden align-top tabular-nums md:table-cell",
+      narrow: "summary",
+      headerClassName: "w-[12rem]",
+      className: "align-top tabular-nums",
       render: (role) => permissionCountText(role),
     },
     // 利用できる対象は種類ごとの列（見出しは対象の名前、値は件数か「すべて」）。
@@ -668,8 +666,9 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
         ({
           key: `target-${target.key}`,
           header: target.messages.title,
-          headerClassName: "hidden md:table-cell",
-          className: "hidden align-top tabular-nums md:table-cell",
+          narrow: "summary",
+          className: "align-top tabular-nums",
+          renderSummary: (role: R) => targetSummaryText(targetSummaries(role)[index]),
           render: (role: R) => {
             const summary = targetSummaries(role)[index];
             return (

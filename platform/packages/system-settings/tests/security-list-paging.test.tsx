@@ -3,7 +3,7 @@ import { ConfirmProvider } from "@production-ready/ui";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   RoleManagementPage,
@@ -230,10 +230,22 @@ describe("ユーザー管理の一覧の件数とページ（#1891）", () => {
     expect(focusedRowId()).toBe("user-27");
   });
 
-  it("行の名前は ?user= のリンクで、狭い画面ではロールと状態を名前の下に畳む（#4635）", async () => {
-    await render(<UserManagementPage api={userApi} canManage />);
-    expect(rowTitleLink("security-users-grid", 0)?.getAttribute("href")).toBe("?user=user-01");
-    expect(host.querySelector('[data-testid="security-users-row-summary"]')?.className).toContain("md:hidden");
+  it("行の名前は ?user= のリンクで、狭い画面ではロールと状態を名前の下に畳む（#4635・#6297）", async () => {
+    // 狭い画面（48rem 未満）。畳んだ列は描かず、補足だけを描く（#6297）。
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      await render(<UserManagementPage api={userApi} canManage />);
+      expect(rowTitleLink("security-users-grid", 0)?.getAttribute("href")).toBe("?user=user-01");
+      expect(host.querySelector("[data-testid='security-users-grid'] [data-table-narrow-summary]")).not.toBeNull();
+      expect(host.querySelectorAll("[data-testid='security-users-grid'] thead th")).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

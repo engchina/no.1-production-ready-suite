@@ -944,7 +944,7 @@ test("公開の履歴から前の版を見て、その版に戻せる", async ({
     base_revision: 3,
   });
   await expect(page.getByRole("rowheader", { name: "版 3 公開中" })).toBeVisible();
-  await expect(page.getByText("版 1 に戻した")).toBeVisible();
+  await expect(page.getByText("版 1 に戻した").filter({ visible: true })).toBeVisible();
   await expect(editor.getByLabel("タイトル")).toHaveValue("パスワードの再設定");
   await expectNoPageOverflow(page);
 });
