@@ -112,14 +112,24 @@ for (const product of targets) {
       await page.goto(base + screen, { waitUntil: "networkidle", timeout: 60_000 }).catch(() => {});
       await page.waitForTimeout(1500);
       // axe は通常の viewport で（広げると画面の外の要素の判定が変わる）。
-      const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      const runAxe = () => new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
         .then((r) => r.violations.filter((v) => ["serious", "critical"].includes(v.impact)).map((v) => `${v.id}×${v.nodes.length}`))
         .catch((e) => [`axe-error: ${String(e).slice(0, 80)}`]);
+      // 読み込みの途中（skeleton・遷移の途中の色）でだけ出る違反があるので、出たら待って測り直し、残るものだけを違反とする。
+      let axe = await runAxe();
+      let axeTransient = [];
+      if (axe.length) {
+        await page.waitForTimeout(3000);
+        const again = await runAxe();
+        const ids = new Set(again.map((x) => x.split("×")[0]));
+        axeTransient = axe.filter((x) => !ids.has(x.split("×")[0]));
+        axe = again;
+      }
       const m = await measure(page).catch((e) => ({ evalError: String(e).slice(0, 120) }));
       await expandToContent(page, viewport);
       const file = `${vpName}-${screen.replace(/[^a-zA-Z0-9]+/g, "_")}.png`;
       await page.screenshot({ path: path.join(out, file) });
-      report.push({ viewport: vpName, path: screen, file, ...m, axe, apiFailed: [...new Set(failed)] });
+      report.push({ viewport: vpName, path: screen, file, ...m, axe, axeTransient, apiFailed: [...new Set(failed)] });
       console.log(product, vpName, screen, axe.join(" ") || "axe ok", failed.length ? `api-fail ${failed.length}` : "");
     }
     await ctx.close();
@@ -136,6 +146,8 @@ for (const { product, report } of summary) {
   lines.push(`## ${product}（${report.length} 画面）`, "");
   lines.push(`- axe の違反（serious / critical）: ${pick((r) => r.axe?.length).length} 件`);
   for (const r of report.filter((r) => r.axe?.length)) lines.push(`  - ${r.viewport} ${r.path}: ${r.axe.join(" ")}`);
+  lines.push(`- axe の違反のうち読み込みの途中だけ出たもの（測り直すと消えた。続けて出るなら確かめる）: ${pick((r) => r.axeTransient?.length).length} 件`);
+  for (const r of report.filter((r) => r.axeTransient?.length)) lines.push(`  - ${r.viewport} ${r.path}: ${r.axeTransient.join(" ")}`);
   lines.push(`- 横あふれ: ${pick((r) => r.hOverflow > 0).join(" / ") || "なし"}`);
   lines.push(`- 見出し（h1）が 1 つでない: ${pick((r) => r.h1Count !== 1).join(" / ") || "なし"}`);
   lines.push(`- API の失敗: ${pick((r) => r.apiFailed?.length).join(" / ") || "なし"}`);
