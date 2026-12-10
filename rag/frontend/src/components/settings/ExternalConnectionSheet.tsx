@@ -242,7 +242,15 @@ export function ExternalConnectionSheet({
                 onClick: submit,
               },
             ]}
+            // 変更を破棄は保存のすぐ右、接続テストはその後ろ（#6314）。
             secondaryActions={[
+              {
+                id: "reset",
+                label: t("settings.parserAdapters.actions.reset"),
+                icon: RotateCcw,
+                disabled: !connectionDirty || saving,
+                onClick: discardConnection,
+              },
               {
                 id: "test-connection",
                 label: t("settings.parserAdapters.connection.test"),
@@ -250,13 +258,6 @@ export function ExternalConnectionSheet({
                 loading: statusQuery.isFetching,
                 disabled: saving || connectionDirty || !connection?.configured,
                 onClick: () => void runConnectionTest(),
-              },
-              {
-                id: "reset",
-                label: t("settings.parserAdapters.actions.reset"),
-                icon: RotateCcw,
-                disabled: !connectionDirty || saving,
-                onClick: discardConnection,
               },
             ]}
             status={

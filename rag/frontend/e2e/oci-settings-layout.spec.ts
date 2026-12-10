@@ -299,6 +299,12 @@ async function mockApi(page: Page, options: MockApiOptions = {}) {
 // 画面は platform の共有パッケージ（NL2SQL と同じ画面。#100）。画面の詳細な挙動は NL2SQL の e2e が確認するため、
 // ここでは RAG の API mock とつないだときの主要な流れと、desktop / 375px のレイアウトを確認する。
 
+/** Object Storage のリージョンを選び直す（変更が無いと保存を押せない。#6313）。 */
+async function chooseObjectStorageRegion(page: Page, region: string) {
+  await page.getByRole("combobox", { name: "Object Storage リージョン" }).click();
+  await page.getByRole("option", { name: region }).first().click();
+}
+
 const VALID_AUTH = {
   user: "ocid1.user.oc1..aaaaaaaa",
   fingerprint: "12:34:56:78:90:ab:cd:ef",
@@ -374,6 +380,9 @@ test("OCI 認証設定は必須項目が空なら保存前に止める", async (
 
   await page.goto("/settings/oci");
   await expect(page.getByLabel("ユーザー OCID")).toHaveValue("");
+  // 変更が無いと保存は押せない（#6313）。ほかの欄だけ入れて保存すると、空の必須の欄で止める。
+  await expect(page.getByRole("button", { name: "OCI 認証設定: 保存" })).toBeDisabled();
+  await page.getByLabel("フィンガープリント").fill("12:34:56:78:90:ab:cd:ef");
   await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
 
   await expect(page.getByText("ユーザー OCID を入力してください。")).toBeVisible();
@@ -472,16 +481,19 @@ test("OCI 設定の保存の API の失敗は理由を操作の行に出す", as
   await page.goto("/settings/oci");
   await expect(page.getByLabel("ユーザー OCID")).toHaveValue(VALID_AUTH.user);
 
+  const editedUser = "ocid1.user.oc1..bbbbbbbb";
+  await page.getByLabel("ユーザー OCID").fill(editedUser);
   await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
   const authActions = page.getByRole("group", { name: "OCI 認証設定 の操作" });
   await expect(authActions).toContainText(authError);
   await expect(authActions).not.toContainText("入力内容を確認してください。");
 
+  await chooseObjectStorageRegion(page, "ap-tokyo-1");
   await page.getByRole("button", { name: "Object Storage: 保存" }).click();
   const storageActions = page.getByRole("group", { name: "Object Storage の操作" });
   await expect(storageActions).toContainText(storageError);
   // 入力は残り、失敗の文は入力を変えると消える。
-  await expect(page.getByLabel("ユーザー OCID")).toHaveValue(VALID_AUTH.user);
+  await expect(page.getByLabel("ユーザー OCID")).toHaveValue(editedUser);
   await page.getByLabel("ユーザー OCID").fill("ocid1.user.oc1..cccccccc");
   await expect(authActions).not.toContainText(authError);
   await expectNoPageOverflow(page);
@@ -498,6 +510,8 @@ test("OCI 設定の保存の検証エラーは入力の確認を促し、PATCH �
 
   await page.goto("/settings/oci");
   await expect(page.getByLabel("ユーザー OCID")).toHaveValue(VALID_AUTH.user);
+  // 変更が無いと保存は押せない（#6313）。ほかの欄を変えて保存すると、空のフィンガープリントで止める。
+  await page.getByLabel("ユーザー OCID").fill("ocid1.user.oc1..bbbbbbbb");
   await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
 
   await expect(page.getByRole("group", { name: "OCI 認証設定 の操作" })).toContainText(
@@ -644,6 +658,9 @@ for (const viewport of [
     await page.goto("/settings/oci");
     await expect(page.getByLabel("ユーザー OCID")).toHaveValue(VALID_AUTH.user);
 
+    // 変更が無いと保存は押せない（#6313）。両方の区画を変えてから押す。
+    await page.getByLabel("ユーザー OCID").fill("ocid1.user.oc1..bbbbbbbb");
+    await chooseObjectStorageRegion(page, "ap-osaka-1");
     await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
     const notice = page.getByRole("region", { name: "通知" }).getByRole("status").first();
     await expect(notice).toBeVisible();
@@ -656,7 +673,8 @@ for (const viewport of [
     });
     const save = page.getByRole("button", { name: /Object Storage: 保存/ });
     await expect(save).toBeInViewport();
-    const box = (await save.boundingBox())!;
+    // 未保存の案内（#6313）は保存と同じ操作の行に入るので、行の下端で測る。
+    const box = (await save.locator("xpath=ancestor::*[@role='group'][1]").boundingBox())!;
     expect(viewport.height - (box.y + box.height) - (await pageEndToastReserve(save))).toBeLessThan(120);
 
     // 通知にポインタを乗せて止めたまま（一時停止は維持）、覆われていない保存ボタンを押せる。

@@ -154,6 +154,28 @@ test("保存に成功すると Toast で知らせ、送った値と token の状
   await expectNoPageOverflow(page);
 });
 
+test("変更が無いと保存と変更を破棄を押せず、変更を破棄で保存済みの値へ戻す（#6312・#6313）", async ({ page }) => {
+  await mockHuggingFace(page, { current: { ...initial, endpoint: "https://hf-mirror.com" }, patches: [] });
+
+  await page.goto("/settings/huggingface");
+  const discard = actionBar(page).getByRole("button", { name: "変更を破棄", exact: true });
+  await expect(actionBar(page).getByRole("button")).toHaveText(["保存", "変更を破棄"]);
+  await expect(saveButton(page)).toBeDisabled();
+  await expect(discard).toBeDisabled();
+
+  await page.locator("#hf-endpoint").fill("https://hf-mirror.example");
+  await expect(actionBar(page)).toContainText("未保存の変更があります。");
+  await expect(saveButton(page)).toBeEnabled();
+
+  await discard.click();
+  await expect(page.locator("#hf-endpoint")).toHaveValue("https://hf-mirror.com");
+  await expect(actionBar(page)).not.toContainText("未保存の変更があります。");
+  await expect(saveButton(page)).toBeDisabled();
+  // 押した変更を破棄は押せなくなってもフォーカスを残す（#6313）。
+  await expect(discard).toBeFocused();
+  await expectNoPageOverflow(page);
+});
+
 test("保存に失敗すると操作行に原因を出し、入力を残す。入力を直すと失敗の表示を消す", async ({ page }) => {
   const state: MockState = {
     current: { ...initial },

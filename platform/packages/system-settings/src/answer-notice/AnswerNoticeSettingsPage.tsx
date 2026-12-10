@@ -12,7 +12,6 @@ import {
   FormActionBar,
   FormGrid,
   FormSkeleton,
-  FormStatus,
   PageBody,
   Switch,
   TextField,
@@ -26,6 +25,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { formatMessage } from "../auth/messages";
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
+import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
 import { ANSWER_NOTICE_MESSAGES, type AnswerNoticeMessages } from "./messages";
 import {
   ANSWER_NOTICE_QUERY_KEY,
@@ -131,13 +131,11 @@ export function AnswerNoticeSettingsPage({
   const [contactError, setContactError] = useState<string | undefined>();
   const baseline = useRef(EMPTY_FORM);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  useSettingsDraftGuard(
+  const dirty =
     form.enabled !== baseline.current.enabled ||
-      normalizeAnswerNoticeText(form.text) !== normalizeAnswerNoticeText(baseline.current.text) ||
-      normalizeAnswerNoticeContact(form.contact) !== normalizeAnswerNoticeContact(baseline.current.contact),
-    save.isPending,
-    draftGuardMessages,
-  );
+    normalizeAnswerNoticeText(form.text) !== normalizeAnswerNoticeText(baseline.current.text) ||
+    normalizeAnswerNoticeContact(form.contact) !== normalizeAnswerNoticeContact(baseline.current.contact);
+  useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
 
   useEffect(() => {
     if (!query.data) return;
@@ -253,8 +251,6 @@ export function AnswerNoticeSettingsPage({
             submit();
           }}
         >
-          <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
-            <div data-fieldset-body>
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -264,6 +260,10 @@ export function AnswerNoticeSettingsPage({
                   <CardDescription>{m.settingsDescription}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
+                  {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                      フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                  <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
+                    <div data-fieldset-body className="space-y-5">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0 space-y-1">
                       <p id={enabledLabelId} className="text-sm font-medium text-fg">
@@ -318,9 +318,24 @@ export function AnswerNoticeSettingsPage({
                       width="full"
                     />
                   </FormGrid>
+                    </div>
+                  </fieldset>
                   <FormActionBar
                     ariaLabel={m.actionsLabel}
-                    primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending }]}
+                    // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
+                    primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending, disabled: !dirty }]}
+                    secondaryActions={[
+                      discardChangesAction({
+                        dirty,
+                        busy: save.isPending,
+                        onDiscard: () => {
+                          save.reset();
+                          setError(undefined);
+                          setContactError(undefined);
+                          setForm(baseline.current);
+                        },
+                      }),
+                    ]}
                     restoreDefaultsAction={{
                       id: "reset",
                       label: m.resetToDefault,
@@ -328,12 +343,10 @@ export function AnswerNoticeSettingsPage({
                       disabled: isDefaultText || save.isPending,
                       onClick: () => updateForm({ text: data.default_text, contact: defaultContact }),
                     }}
-                    status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
+                    status={settingsFormStatus({ dirty, error: save.isError ? saveError : null })}
                   />
                 </CardContent>
               </Card>
-            </div>
-          </fieldset>
         </form>
         <Card>
           <CardHeader>

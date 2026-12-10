@@ -9,7 +9,6 @@ import {
   ErrorState,
   FormActionBar,
   FormSkeleton,
-  FormStatus,
   PageBody,
   RoadmapBadge,
   Switch,
@@ -23,6 +22,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { formatMessage } from "../auth/messages";
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
+import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
 import { CHAT_ATTACHMENT_SETTINGS_MESSAGES, type ChatAttachmentSettingsMessages } from "./messages";
 import { CHAT_ATTACHMENT_SETTINGS_QUERY_KEY, type ChatAttachmentSettingsApi } from "./types";
 
@@ -62,15 +62,19 @@ export function ChatAttachmentSettingsPage({
     queryKey: CHAT_ATTACHMENT_SETTINGS_QUERY_KEY,
     queryFn: ({ signal }) => api.get({ signal }),
   });
+  const baseline = useRef(false);
   const save = useMutation({
     mutationFn: (enabled: boolean) => api.update({ enabled }),
     onSuccess: (data) => {
+      // 基準は描き直しを起こす更新（setQueryData）より先に変える。値が同じ setEnabled は描き直さないので、
+      // 後で変えると保存の後も「変更あり」のまま残る（#6313）。
+      baseline.current = data.enabled;
       queryClient.setQueryData(CHAT_ATTACHMENT_SETTINGS_QUERY_KEY, data);
     },
   });
   const [enabled, setEnabled] = useState(false);
-  const baseline = useRef(false);
-  useSettingsDraftGuard(enabled !== baseline.current, save.isPending, draftGuardMessages);
+  const dirty = enabled !== baseline.current;
+  useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
 
   useEffect(() => {
     if (!query.data) return;
@@ -144,15 +148,13 @@ export function ChatAttachmentSettingsPage({
           if (save.isPending) return;
           save.mutate(enabled, {
             onSuccess: (saved) => {
-              baseline.current = saved.enabled;
               setEnabled(saved.enabled);
               toast.success(m.saved);
             },
           });
         }}
       >
-        <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
-          <Card>
+        <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Paperclip size={16} className="text-accent-fg" aria-hidden />
@@ -162,6 +164,10 @@ export function ChatAttachmentSettingsPage({
               <CardDescription>{m.settingsDescription}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
+              {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                  フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+              <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
+                <div data-fieldset-body className="space-y-5">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 space-y-1">
                   <p id={enabledLabelId} className="text-sm font-medium text-fg">
@@ -200,16 +206,28 @@ export function ChatAttachmentSettingsPage({
                   ))}
                 </dl>
               </section>
+                </div>
+              </fieldset>
               {CHAT_ATTACHMENTS_ROADMAP ? null : (
                 <FormActionBar
                   ariaLabel={m.actionsLabel}
-                  primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending }]}
-                  status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
+                  // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
+                  primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending, disabled: !dirty }]}
+                  secondaryActions={[
+                    discardChangesAction({
+                      dirty,
+                      busy: save.isPending,
+                      onDiscard: () => {
+                        save.reset();
+                        setEnabled(baseline.current);
+                      },
+                    }),
+                  ]}
+                  status={settingsFormStatus({ dirty, error: save.isError ? saveError : null })}
                 />
               )}
             </CardContent>
-          </Card>
-        </fieldset>
+        </Card>
       </form>
     </PageBody>
   );

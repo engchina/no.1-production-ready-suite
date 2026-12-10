@@ -522,9 +522,11 @@ async function expectModelSaveButtonsUsePrimaryStyle(page: Page) {
     await Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
   })));
   const styles = await Promise.all(buttons.map((button) => getActionButtonStyle(button)));
-  const baseline = styles[0];
+  // 変更が無い区画の保存は押せない（#6313）。色は押せるかどうかが同じボタンどうしで比べる。
+  const disabled = await Promise.all(buttons.map((button) => button.isDisabled()));
 
-  for (const style of styles) {
+  for (const [index, style] of styles.entries()) {
+    const baseline = styles[disabled.findIndex((value) => value === disabled[index])];
     // 共有 Button primary variant（旧 bg-primary-fill → bg-accent-emphasis、
     // text-primary-fill-foreground → text-fg-on-accent）。secondary の枠線クラスは持たない。
     const classes = style.className.split(/\s+/);
@@ -868,6 +870,9 @@ test("OCI 認証設定は保存前に必須値と形式を検証する", async (
   });
 
   await page.goto("/settings/oci");
+  // 変更が無いと保存は押せない（#6313）。テナンシ OCID だけ入れて保存すると、空の必須の欄で止める。
+  await expect(page.getByRole("button", { name: "OCI 認証設定: 保存" })).toBeDisabled();
+  await page.getByLabel("テナンシ OCID").fill("not-a-tenancy-ocid");
   await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
 
   await expect(page.getByLabel("ユーザー OCID")).toHaveAttribute("aria-invalid", "true");
@@ -885,16 +890,15 @@ test("OCI 認証設定は保存前に必須値と形式を検証する", async (
   await expect(page.getByText(/テナンシ OCID は ocid1\.tenancy\./)).toBeVisible();
   expect(authPatchRequests).toBe(0);
 
+  // Object Storage も変更が無いと保存を押せない（#6313）。リージョンだけ選んで保存すると、空のネームスペースで止める。
+  await expect(page.getByRole("button", { name: "Object Storage: 保存" })).toBeDisabled();
+  await page.getByRole("combobox", { name: "Object Storage リージョン" }).click();
+  await page.getByRole("option", { name: "ap-osaka-1" }).first().click();
   await page.getByRole("button", { name: "Object Storage: 保存" }).click();
 
-  await expect(page.getByLabel("Object Storage リージョン")).toHaveAttribute(
-    "aria-invalid",
-    "true"
-  );
   await expect(
     page.getByRole("textbox", { name: /Object Storage ネームスペース/ })
   ).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByText("Object Storage リージョンを選択してください。")).toBeVisible();
   await expect(page.getByText("Object Storage ネームスペースを入力してください。")).toBeVisible();
   expect(storagePatchRequests).toBe(0);
   await expectNoPageHorizontalOverflow(page);
@@ -3298,6 +3302,12 @@ test("レビュー補完: OCI config 反映・namespace 取得・保存の actio
     saved = route.request().postDataJSON();
     await fulfillJson(route, uploadStorageFixture(saved ?? {}));
   });
+  // 保存済みのネームスペースを空にし、取得した値を変更として保存する（変更が無いと保存は押せない。#6313）。
+  await page.route("**/api/settings/upload-storage", (route) =>
+    route.request().method() === "GET"
+      ? fulfillJson(route, uploadStorageFixture({ object_storage_namespace: "" }))
+      : route.fallback()
+  );
   await page.goto("/settings/oci");
   await page.locator("#oci-user-ocid").fill("ocid1.user.oc1..draft");
   await page.getByRole("button", { name: /config から反映/ }).click();
