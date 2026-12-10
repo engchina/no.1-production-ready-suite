@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: 入力欄・選択欄"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -383,6 +383,23 @@ export type TextFieldProps = {
 - テストは `packages/ui/tests/text-field-slots.test.tsx`（datalist との結び付き・`autocomplete`）、実ブラウザは RAG の `e2e/structure-explainability.spec.ts`（文書詳細の分類、desktop / 375px、light / dark）。
 
 ---
+
+## 入力の目的（`autocomplete`）と認証の入力（WCAG 1.3.5・3.3.7・3.3.8、#6303）
+
+利用者が自分の情報を入れる欄には入力の目的を `autoComplete` で渡し、ブラウザ・パスワード管理ツール・支援技術が値を補えるようにする（1.3.5）。ログインと流れの中の入力で、覚えている値の書き写し・同じ値の再入力を求めない（3.3.7・3.3.8）。共有の `TextField` / `SecretField` は渡した `autoComplete` をそのまま `<input>` に付ける。
+
+| 欄 | `autoComplete` | 理由 |
+|---|---|---|
+| ログインのユーザー ID | `username` | 利用者自身のアカウントの ID。パスワード管理ツールが ID とパスワードを組で入れる |
+| ログインのパスワード・パスワード変更の「現在のパスワード」 | `current-password` | 保存したパスワードを入れられる（覚えて書き写させない。3.3.8） |
+| パスワード変更の新しいパスワードと確認 | `new-password` | 管理ツールが強いパスワードを作って両方に入れられる。確認の再入力はセキュリティのための例外（3.3.7） |
+| 管理者がほかの利用者の ID を入れる欄（ユーザーの作成） | `off` | 管理者自身の ID・パスワードを補完させない（1.3.5 は入れる人自身の情報だけが対象） |
+| 管理者が決める一時パスワード | `new-password` | 管理者自身の保存したパスワードを入れさせない |
+| secret（API キー・トークン・接続のパスワード。`SecretField`）・候補のある欄（`suggestions`）・一覧の検索欄 | `off`（部品の既定） | 秘密の値と入力履歴をブラウザの補完に渡さない |
+
+- **認証の欄で貼り付け・自動入力を止めない**（3.3.8）。`onPaste` / `onCopy` で `preventDefault` しない、`readOnly` を外すまで入力させない仕掛けを作らない、パスワードの欄を `type="password"` 以外（文字を 1 つずつ入れる欄など）で作らない。パズル・画像の文字の書き写しなどの認知の確認を足さない。
+- **同じ流れで入れた値をもう一度入れさせない**（3.3.7）。段を分けた操作では、前の段で入れた値・選んだファイルを次の段で再入力させない（NL2SQL の表の取込は段の表示があっても欄を 1 つの画面に並べ、値を残したまま確認と実行へ進む）。送信の失敗・検証のエラーでも入力を消さない（[messaging.md](../ux-contracts/messaging.md) の保存の失敗と同じ）。危険な操作の確認語（`ExecutionConfirmationField`）は前に入れた値の再入力ではない。
+- **検査**: 単体テスト `platform/packages/system-settings/tests/auth-input-purpose.test.tsx`（ログインとパスワード変更の欄の `autocomplete`、貼り付けを止めないこと）。
 
 ## TextareaField — 新規（#584）
 

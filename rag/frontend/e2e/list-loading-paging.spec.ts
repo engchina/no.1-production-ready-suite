@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "./fixtures/test";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth, openChatHistory } from "./_helpers";
+import { findObscuredFocus } from "../../../platform/packages/ui/e2e/focus-checks";
 import { jumpToPage, measureHorizontalOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 
 // Issue 265: 読み込み中・一覧の縦スクロール・ページングを NL2SQL の基準にそろえる。
@@ -306,3 +307,15 @@ async function mockConversations(page: Page, count: number) {
   });
   return { release, requests };
 }
+// WCAG 2.2 の 2.4.11（#6303）: 表の中でスクロールする一覧で、Shift+Tab で上から入る行の操作が貼り付いた表頭の下に
+// 入らない（DataTable の表頭が表のスクロール領域に余白を空ける）。見出しの貼り付く desktop で、行を往復する。
+test("文書一覧: Tab で進めた行の操作が貼り付いた表頭・見出しに隠れない (desktop)", async ({ page }) => {
+  // キーを 80 回押して毎回測るので、既定の 30 秒より長く待つ。
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 760 });
+  const release = await mockDocuments(page, 55);
+  release();
+  await page.goto("/file-list");
+  await expect(page.getByRole("link", { name: "doc-25.txt" })).toBeAttached();
+  expect(await findObscuredFocus(page, { steps: 40 })).toEqual([]);
+});

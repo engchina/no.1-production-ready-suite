@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Navigate, useHref, useLocation, useNavigate } from "react-router-dom";
-import { ApiErrorState, PageLoadingState, type SidebarAccountLink } from "@production-ready/ui";
+import { ApiErrorState, PageLoadingState, useDocumentTitle, type SidebarAccountLink } from "@production-ready/ui";
 
 import { ACCOUNT_PATH } from "../paths";
 
@@ -14,6 +14,29 @@ export interface RequireAuthProps {
   requiredPermission?: string;
   messages?: Partial<Pick<AuthMessages, "loading" | "sessionCheckError" | "sessionCheckErrorFallback">>;
   children: ReactNode;
+}
+
+/** セッションの確認の失敗。document の `<title>` も見出しにする（WCAG 2.4.2。#6303）。 */
+function SessionCheckError({
+  title,
+  error,
+  fallback,
+  onRetry,
+}: {
+  title: string;
+  error: unknown;
+  fallback: string;
+  onRetry: () => void;
+}) {
+  useDocumentTitle(title);
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-canvas p-4">
+      <div className="grid w-full max-w-lg gap-3" data-testid="auth-session-error">
+        <h1 className="text-base font-semibold text-fg">{title}</h1>
+        <ApiErrorState error={error} fallback={fallback} onRetry={onRetry} layout="page" />
+      </div>
+    </main>
+  );
 }
 
 /**
@@ -38,17 +61,12 @@ export function RequireAuth({ routes, requiredPermission, messages, children }: 
     // ログイン済みかどうかが分からないため、ログイン画面へ移さず、失敗と再試行を出す（#1061）。
     // AppShell の外で画面にこの失敗しか無いので、領域の帯ではなく画面全体の形（中央寄せ）で出す（#5929）。
     return (
-      <main className="flex min-h-screen items-center justify-center bg-canvas p-4">
-        <div className="grid w-full max-w-lg gap-3" data-testid="auth-session-error">
-          <h1 className="text-base font-semibold text-fg">{m.sessionCheckError}</h1>
-          <ApiErrorState
-            error={auth.error}
-            fallback={m.sessionCheckErrorFallback}
-            onRetry={() => void auth.refresh()}
-            layout="page"
-          />
-        </div>
-      </main>
+      <SessionCheckError
+        title={m.sessionCheckError}
+        error={auth.error}
+        fallback={m.sessionCheckErrorFallback}
+        onRetry={() => void auth.refresh()}
+      />
     );
   }
   if (auth.status === "unauthenticated") {

@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/mock-api";
 
 import { APP_ROUTES, AUTH_ROUTE_PATHS } from "../src/lib/routes";
+import { findObscuredFocus, readDocumentTitle } from "../../../platform/packages/ui/e2e/focus-checks";
 import { findEscapedAbsoluteElements, measureShellHiddenOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
@@ -32,7 +33,21 @@ async function measureLayout(page: Page) {
   });
 }
 
+/** document の <title> は「画面の見出し - 製品の名前」（WCAG 2.4.2。共有の PageHeader が付ける。#6303）。 */
+async function expectDocumentTitle(page: Page, route: string) {
+  await expect
+    .poll(
+      async () => {
+        const { title, heading } = await readDocumentTitle(page);
+        return heading ? title === `${heading} - Production Ready Agent` : `見出しがありません（${title}）`;
+      },
+      { message: `${route} の <title>` }
+    )
+    .toBe(true);
+}
+
 // 全 route で、ページ全体（documentElement と main）が横にあふれない（#4806）。desktop と 375px の project で回す。
+// 同じ全 route で、document の <title> が画面の見出しと製品の名前であることも確かめる（#6303）。
 test.describe("全画面の横あふれ", { tag: "@responsive" }, () => {
   test("AppShell の中の全画面が横にあふれない", async ({ page }) => {
     test.setTimeout(120_000);
@@ -40,6 +55,7 @@ test.describe("全画面の横あふれ", { tag: "@responsive" }, () => {
       await page.goto(route);
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
       await expectNoPageHorizontalOverflow(page, `${route} の横あふれ`);
+      await expectDocumentTitle(page, route);
     }
   });
 
@@ -97,4 +113,19 @@ test.describe("操作前の案内", { tag: "@responsive" }, () => {
     await expect(fetchTools).toBeDisabled();
     await expect(fetchTools).toHaveAccessibleDescription("接続を使えるように設定すると、ツールを取得できます。");
   });
+});
+
+// WCAG 2.2 の 2.4.11（#6303）: 見出し（PageHeader）が上端に貼り付く幅（lg 以上）で、本文の最初から Tab、最後から Shift+Tab で
+// 進めても、フォーカスした部品が貼り付いた見出し・表頭の下に入らない。変更前に隠れていた画面（欄の多い設定・タブの画面）を測る。
+test.describe("フォーカスが固定の帯に隠れない", () => {
+  for (const route of ["/settings/model", "/settings/database", "/account"]) {
+    test(`${route} は Tab で進めた部品が貼り付いた見出しに隠れない (desktop)`, async ({ page }) => {
+      // キーを 50 回押して毎回測るので、既定の 30 秒より長く待つ。
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width: 1280, height: 760 });
+      await page.goto(route);
+      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+      expect(await findObscuredFocus(page, { steps: 25 })).toEqual([]);
+    });
+  }
 });

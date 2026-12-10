@@ -17,7 +17,7 @@ updated: 2026-12-10
 | 記号 | 確かめ方 | 走る時 | どこ |
 |---|---|---|---|
 | L | 遵守の lint（違反は CI で止まる） | commit の前・PR | [adherence.oxlintrc.json](./adherence.oxlintrc.json)。規則のテストは `rag/frontend/src/design-system-adherence.test.ts` |
-| E | e2e の共通の検査（合成のデータ。desktop / 375px） | PR（影響する spec）・nightly（全件） | `platform/packages/ui/e2e/`（`layout-checks.ts`・`loading-checks.ts`・`field-load-failure.ts`・`font-checks.ts` など）と各製品の spec |
+| E | e2e の共通の検査（合成のデータ。desktop / 375px） | PR（影響する spec）・nightly（全件） | `platform/packages/ui/e2e/`（`layout-checks.ts`・`loading-checks.ts`・`field-load-failure.ts`・`font-checks.ts`・`focus-checks.ts` など）と各製品の spec |
 | X | axe（WCAG 2.2 の A・AA の tag。serious / critical を失敗。[D-6302](../../../docs/decisions/D-6302-wcag-aa.md)） | nightly | 3 製品の `a11y.nightly.spec.ts`（ナビの全画面。ライト / ダーク） |
 | U | 単体テスト（部品の属性・トークンの値） | PR | `platform/packages/ui/tests/` |
 | R | 実データの巡回（文字の切れ・横あふれ・小さい操作・axe。画像は人が見る） | 月次・大きな UI の変更の後 | [platform/scripts/ui-audit/audit.mjs](../../scripts/ui-audit/audit.mjs) |
@@ -37,7 +37,7 @@ updated: 2026-12-10
 | 1.3.2 意味のある順序 | （規則なし） | A・M | #6303 |
 | 1.3.3 感覚的な特徴（「右のボタン」と位置で指さない） | （規則なし） | A・M | #6301（規則と文言の検査を足す） |
 | 1.3.4 表示の向き・1.4.10 リフロー（375px で横にスクロールしない） | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」 | E（`measureHorizontalOverflow`）・R | #6297（表の狭い画面の見せ方） |
-| 1.3.5 入力の目的（`autocomplete`） | （規則なし。[components-fields.md](./components-fields.md) は secret と候補の欄を `off` にする規則だけ） | A | #6303 |
+| 1.3.5 入力の目的（`autocomplete`） | [components-fields.md](./components-fields.md)「入力の目的（`autocomplete`）と認証の入力」（自分の ID・パスワードは目的の値、secret・候補・ほかの利用者の欄は `off`） | U（`auth-input-purpose.test.tsx`）・A | — |
 | 1.4.1 色だけで示さない | [README §9](./README.md)（`StatusBadge` のアイコン） | U・M（グレースケール） | — |
 | 1.4.3 文字のコントラスト 4.5:1・1.4.11 非テキストのコントラスト 3:1 | [tokens.md](./tokens.md)（トークンごとの比） | U（`tokens-css.test.ts`）・X・L（生の色を止める） | — |
 | 1.4.4 文字の拡大 200%・1.4.12 文字の間隔 | [tokens.md](./tokens.md)（rem の型のスケール） | L（px の文字サイズを止める）・M | 200% の確認の手順が無い（月次の巡回で 1 画面ずつ） |
@@ -47,10 +47,10 @@ updated: 2026-12-10
 | 2.2.1 時間の調整（自動で消える通知） | [messaging.md](../ux-contracts/messaging.md) | U・M | — |
 | 2.3.1 点滅・2.3.3 相当の動きの抑制（`prefers-reduced-motion`） | [decisions-layout.md](./decisions-layout.md)・[decisions-controls.md](./decisions-controls.md) | M | — |
 | 2.4.1 ブロックのスキップ（本文へスキップ） | [README §9](./README.md) | E・M | — |
-| 2.4.2 ページのタイトル（document の `<title>`） | （規則なし） | X | #6303 |
+| 2.4.2 ページのタイトル（document の `<title>`） | [decisions-layout.md](./decisions-layout.md)「`PageHeader`（変更）」11（「画面の見出し - 製品の名前」。`useDocumentTitle`） | E（全画面の spec の `readDocumentTitle`）・U・X | — |
 | 2.4.6 見出しとラベル | [page-archetypes.md](../ux-contracts/page-archetypes.md) | X・R（h1 が 1 つ） | — |
 | 2.4.7 フォーカスの表示 | [README §9](./README.md)・[ui.md](../../../docs/agents/ui.md)「禁止事項」 | L（ring・`outline-none` の単独を止める）・M | — |
-| 2.4.11 フォーカスが隠れない（固定のヘッダー・下部の固定の行の下に隠れない） | （規則なし） | M | 抜け: 規則と確かめ方が無い（`PageHeader` は sticky。#6303） |
+| 2.4.11 フォーカスが隠れない（固定のヘッダー・下部の固定の行の下に隠れない） | [decisions-layout.md](./decisions-layout.md)「`PageHeader`（変更）」10（貼り付いた帯の高さだけ `scroll-padding`。`useStickyScrollPadding`） | E（`findObscuredFocus`。3 製品の spec）・U・M | — |
 | 2.5.3 名前に見えている文字を含む | [components-lists.md](./components-lists.md)（ListPicker。#6292） | X（`label-content-name-mismatch`）・R | — |
 | 2.5.7 ドラッグの代わりの操作 | （規則なし） | M | 抜け: 図・分割の境界・ファイルのドロップの代わりの操作の確認（#6303） |
 | 2.5.8 操作の大きさ 24px（24×24 未満でも、中心の 24px の円がほかの操作と重ならない間隔なら合格。文の中のリンク・ブラウザの既定のままの部品は例外。タッチ端末は `Button` などが 44px） | [README §9](./README.md)・[decisions-controls.md](./decisions-controls.md)（タッチ端末の当たり判定） | X（`target-size`）・R（間隔の例外と `sr-only` を除いて数える。#6322） | — |
@@ -60,7 +60,7 @@ updated: 2026-12-10
 | 3.3.1 エラーの特定・3.3.3 エラーの直し方の提案 | [messaging.md](../ux-contracts/messaging.md)・[decisions-controls.md](./decisions-controls.md)（欄の直下） | L（`role="alert"` の手書きを止める）・U・A | — |
 | 3.3.2 ラベルと説明（必須の表示） | [decisions-controls.md](./decisions-controls.md) | L（「(任意)」・必須の手書きを止める）・X | — |
 | 3.3.4 誤りの防止（消す・戻せない操作の確認） | [buttons.md](../ux-contracts/buttons.md) | A・M | — |
-| 3.3.7 入力の重複・3.3.8 認証の手間（貼り付けを止めない） | （規則なし） | M | 抜け: ログインとウィザードの確認（#6303） |
+| 3.3.7 入力の重複・3.3.8 認証の手間（貼り付けを止めない） | [components-fields.md](./components-fields.md)「入力の目的（`autocomplete`）と認証の入力」 | U（`auth-input-purpose.test.tsx`）・A・M | — |
 | 4.1.2 名前・役割・値 | [components-*.md](./components-reference.md) | X・U | — |
 | 4.1.3 状態のメッセージ（`role="status"`・`aria-live`） | [messaging.md](../ux-contracts/messaging.md) | U・L・A | — |
 

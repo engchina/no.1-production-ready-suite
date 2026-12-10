@@ -232,6 +232,9 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 - [ ] サイドバー内を Tab 移動してフォーカスリングが視認できる
 - [ ] フォーカスの表示が outline 1 つ（ring との二重表示が 0 件。adherence の lint の違反 0 件）
 - [ ] Tab キーで最初に「本文へスキップ」に到達する
+- [ ] Tab・Shift+Tab でフォーカスした部品が、貼り付いた `PageHeader`・表頭・通知の下に入らない（WCAG 2.2 の 2.4.11。e2e の `findObscuredFocus`。#6303）
+- [ ] document の `<title>` が「画面の見出し - 製品の名前」で、画面ごとに違う（2.4.2。e2e の `readDocumentTitle`。#6303）
+- [ ] ログイン・パスワードの欄が目的の `autocomplete`（`username` / `current-password` / `new-password`）を持ち、貼り付けと自動入力を止めない（1.3.5・3.3.8。#6303）
 - [ ] Windows ハイコントラストモードでボタン・入力・アクティブ nav が消えない
 - [ ] `StatusBadge` をグレースケールにしても状態が判別できる
 - [ ] 必須表示が状態色（warning / danger）を使わず、テキストで示されている（アプリ独自の `*` や色付きバッジが0件）
