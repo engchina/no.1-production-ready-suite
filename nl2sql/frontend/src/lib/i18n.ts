@@ -447,17 +447,11 @@ const nl2sqlJa = {
   "common.selection.clearVisible": "表示中の選択をすべて解除",
   "common.selection.selectGroup": "{name} をすべて選択",
   "common.selection.clearGroup": "{name} の選択をすべて解除",
+  // ファイルのドロップ領域は共有の部品（`@production-ready/system-settings` の `FileDropzone`）で、既定の文言も
+  // 共有の側が持つ（#6296）。ここに残すのは、画面が自分で渡す文だけ。
   "common.fileDropzone.action": "ドラッグ＆ドロップまたは選択",
-  "common.fileDropzone.active": "ここにドロップして選択",
-  "common.fileDropzone.replace": "クリックして差し替え",
-  "common.fileDropzone.add": "クリックして追加",
-  "common.fileDropzone.loading": "アップロード中…",
-  "common.fileDropzone.clear": "ファイル選択を解除",
-  "common.fileDropzone.selectedCount": "{count} 件のファイルを選択中",
   "common.fileDropzone.error.multiple":
     "一度に選択できるファイルは 1 件です。{formats} ファイルを 1 件だけ選択してください。",
-  "common.fileDropzone.error.unsupported":
-    "このファイル形式は使用できません。{formats} ファイルを選択してください。",
   "qualityEvaluation.progress.processing": "SQL生成評価を実行しています",
 
   "security.common.save": "保存",

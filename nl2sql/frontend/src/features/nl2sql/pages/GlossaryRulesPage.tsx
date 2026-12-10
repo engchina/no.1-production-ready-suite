@@ -18,7 +18,7 @@ import {
 } from "@production-ready/ui";
 
 import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
-import { FileDropzone } from "@/components/ui/file-dropzone";
+import { FileDropzone } from "@production-ready/system-settings";
 import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { listCountLabels, listScrollLabel, paginationLabels } from "@/lib/pagination-labels";

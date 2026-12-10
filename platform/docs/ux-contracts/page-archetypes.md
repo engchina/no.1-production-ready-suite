@@ -1,10 +1,10 @@
 ---
 title: "ページの型と共有プリミティブ（Page archetypes）"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-12-07
+updated: 2026-12-10
 ---
 
 # ページの型と共有プリミティブ（Page archetypes）
@@ -398,9 +398,10 @@ Carbon・Material は「表への操作が主で、検索は操作の 1 つ」�
    - grid の外に単独で置く欄（カードの先頭の対象の選択・ツールバーの絞り込み・表示件数・操作の横の選択）も必ず指定し、カードや行の幅いっぱいに伸ばさない。
    - 例外: RAG の検索・3 製品のチャットの対象の選択（検索・回答プロファイル / 業務プロファイル / 業務 Agent）は、すぐ下の問い合わせの入力欄と端をそろえる `full`（#635）。
    - **placeholder は欄の幅に収める。** 収まらないときは短い例にし、説明は欄の下の補足（`helper`）に移す（placeholder は入力を始めると消え、ラベル・説明の代わりにならない）。e2e は共通の `findClippedPlaceholders` で切れを検出する。
+   - **ファイルのドロップ領域（共有の `FileDropzone`）は、中の文を切らない**（#6296）。主な文と形式・操作の表示は、1 行に入る幅では 1 行（入力欄と同じ md の高さ）、入らない幅（375px・狭い列・長いファイル名）では形式・操作の表示を主な文の下へ回し、長い文は枠の中で折り返して高さを伸ばす。製品で別のドロップ領域を作らない・高さを固定しない。
 4. **入力欄と、その値への操作（送信・実行・取得）の行は `FieldActionRow`。** 操作は入力欄の下端にそろえ、375px では入力欄の下に全幅で置く。補足・エラーは行の下（`footer`）に出す。
 5. 一覧のツールバー（`ListToolbar`）の絞り込みの選択欄も `width` を渡す。検索欄は部品が `lg` で固定する（上の「一覧のツールバー」）。
-6. 画面の検証（Playwright）は共通の helper（`platform/packages/ui/e2e/layout-checks.ts`）を使う: 横あふれ（`measureHorizontalOverflow`）・placeholder の切れ（`findClippedPlaceholders`）・ページ番号の入力で移る（`jumpToPage`）・欄の幅が段のどれかで `FormGrid` のセルからはみ出さない（`findFieldsOffWidthScale`、sm 以上で任意）・補足が狭く折り返さない（`findNarrowFieldTexts`）。`FormGrid` の置き場所の幅は `setFormGridMaxWidth` で狭めて確かめる。
+6. 画面の検証（Playwright）は共通の helper（`platform/packages/ui/e2e/layout-checks.ts`）を使う: 横あふれ（`measureHorizontalOverflow`）・placeholder の切れ（`findClippedPlaceholders`）・ページ番号の入力で移る（`jumpToPage`）・欄の幅が段のどれかで `FormGrid` のセルからはみ出さない（`findFieldsOffWidthScale`、sm 以上で任意）・補足が狭く折り返さない（`findNarrowFieldTexts`）・ファイルのドロップ領域の文が切れない（`findClippedFileDropzoneTexts`。3 製品の `test` がテストの終わりに自動で確かめる。#6296）。`FormGrid` の置き場所の幅は `setFormGridMaxWidth` で狭めて確かめる。
 
 ### 操作の置き場所
 
