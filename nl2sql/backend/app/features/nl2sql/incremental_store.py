@@ -887,6 +887,15 @@ class IncrementalNl2SqlRepository(Protocol):
 
     def get_schema_object(self, owner: str, object_name: str) -> SchemaObjectDetail | None: ...
 
+    def update_sampling_rule(
+        self,
+        entity_id: str,
+        owner: str,
+        object_name: str,
+        column_name: str,
+        payload: Mapping[str, Any] | None,
+    ) -> None: ...
+
     def schema_manifest(self) -> dict[tuple[str, str], str]: ...
 
     def apply_schema_refresh(
@@ -896,6 +905,7 @@ class IncrementalNl2SqlRepository(Protocol):
         manifest: Mapping[tuple[str, str], str],
         changed_keys: set[tuple[str, str]],
         deleted_keys: set[tuple[str, str]],
+        expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
     ) -> SchemaCatalogHead: ...
 
@@ -1337,6 +1347,29 @@ class MemoryIncrementalNl2SqlRepository:
                 etag=self._catalog.schema_fingerprint or f"schema-{self._catalog_version}",
             )
 
+    def update_sampling_rule(
+        self,
+        entity_id: str,
+        owner: str,
+        object_name: str,
+        column_name: str,
+        payload: Mapping[str, Any] | None,
+    ) -> None:
+        with self._lock:
+            if payload is None:
+                self.delete_document("schema_sampling_rules", entity_id)
+            else:
+                self.put_document("schema_sampling_rules", entity_id, payload)
+            for table in self._catalog.tables:
+                if (table.owner, table.table_name) == (owner, object_name):
+                    for column in table.columns:
+                        if column.column_name == column_name:
+                            column.sample_values = []
+                            column.profile = None
+                    self._manifest[(owner, object_name)] = ""
+            self._catalog_version += 1
+            self._tokens[SCHEMA_NAMESPACE] += 1
+
     def schema_manifest(self) -> dict[tuple[str, str], str]:
         with self._lock:
             return dict(self._manifest)
@@ -1348,12 +1381,15 @@ class MemoryIncrementalNl2SqlRepository:
         manifest: Mapping[tuple[str, str], str],
         changed_keys: set[tuple[str, str]],
         deleted_keys: set[tuple[str, str]],
+        expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
     ) -> SchemaCatalogHead:
         del changed_keys, deleted_keys
         with self._lock:
             if execution is not None:
                 _assert_schema_refresh_owner(self._refresh_jobs.get(execution.job_id), execution)
+            if expected_version is not None and expected_version != self._catalog_version:
+                raise RuntimeError("採取中にカタログが更新されました。再取得してください。")
             self._catalog = filter_user_visible_catalog(catalog).model_copy(deep=True)
             self._manifest = {
                 key: value
@@ -2417,6 +2453,59 @@ class OracleIncrementalNl2SqlRepository:
             etag=head.etag,
         )
 
+    def update_sampling_rule(
+        self,
+        entity_id: str,
+        owner: str,
+        object_name: str,
+        column_name: str,
+        payload: Mapping[str, Any] | None,
+    ) -> None:
+        binds = {"owner": owner, "object_name": object_name}
+        with self._connection_factory() as connection, connection.cursor() as cursor:
+            try:
+                cursor.execute(
+                    "UPDATE NL2SQL_SCHEMA_CATALOG_HEAD SET CATALOG_VERSION = CATALOG_VERSION + 1, "
+                    "ETAG = RAWTOHEX(SYS_GUID()), UPDATED_AT = SYSTIMESTAMP "
+                    "WHERE HEAD_KEY = 'active'"
+                )
+                cursor.execute(
+                    "DELETE FROM NL2SQL_STATE_DOCUMENTS WHERE COLLECTION = 'schema_sampling_rules' "
+                    "AND ENTITY_ID = :entity_id",
+                    {"entity_id": entity_id},
+                )
+                if payload is not None:
+                    raw = _canonical_json(dict(payload))
+                    _set_clob_bind(cursor, "payload")
+                    cursor.execute(
+                        "INSERT INTO NL2SQL_STATE_DOCUMENTS "
+                        "(COLLECTION, ENTITY_ID, VERSION_NO, ETAG, PAYLOAD_JSON) "
+                        "VALUES ('schema_sampling_rules', :entity_id, 1, :etag, :payload)",
+                        {
+                            "entity_id": entity_id,
+                            "etag": hashlib.sha256(raw.encode()).hexdigest(),
+                            "payload": raw,
+                        },
+                    )
+                cursor.execute(
+                    "UPDATE NL2SQL_SCHEMA_COLUMNS SET SAMPLE_VALUES_JSON = '[]', "
+                    "DETAIL_JSON = JSON_MERGEPATCH("
+                    "DETAIL_JSON, '{\"profile\":null}' RETURNING CLOB) "
+                    "WHERE OWNER_NAME = :owner AND OBJECT_NAME = :object_name "
+                    "AND COLUMN_NAME = :column_name",
+                    {**binds, "column_name": column_name},
+                )
+                cursor.execute(
+                    "UPDATE NL2SQL_SCHEMA_OBJECTS SET LAST_DDL_AT = NULL "
+                    "WHERE OWNER_NAME = :owner AND OBJECT_NAME = :object_name",
+                    binds,
+                )
+                self._bump_token(cursor, STATE_NAMESPACE)
+                self._bump_token_and_commit(connection, cursor, SCHEMA_NAMESPACE)
+            except Exception:
+                connection.rollback()
+                raise
+
     def schema_manifest(self) -> dict[tuple[str, str], str]:
         with self._connection_factory() as connection, connection.cursor() as cursor:
             cursor.execute(
@@ -2434,6 +2523,7 @@ class OracleIncrementalNl2SqlRepository:
         manifest: Mapping[tuple[str, str], str],
         changed_keys: set[tuple[str, str]],
         deleted_keys: set[tuple[str, str]],
+        expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
     ) -> SchemaCatalogHead:
         catalog = filter_user_visible_catalog(catalog)
@@ -2455,7 +2545,10 @@ class OracleIncrementalNl2SqlRepository:
                     "WHERE HEAD_KEY = 'active' FOR UPDATE"
                 )
                 current = cursor.fetchone()
-                version = int(current[0]) + 1 if current else 1
+                current_version = int(current[0]) if current else 0
+                if expected_version is not None and expected_version != current_version:
+                    raise RuntimeError("採取中にカタログが更新されました。再取得してください。")
+                version = current_version + 1
                 for key in sorted(changed_keys | deleted_keys):
                     binds = {"owner": key[0], "object_name": key[1]}
                     cursor.execute(

@@ -6585,20 +6585,16 @@ class Nl2SqlService:
 
     def _schema_sampling_rules(self) -> dict[tuple[str, str, str], str]:
         """列ごとの値の採取の上書き（`include` / `exclude`）。"""
-        try:
-            documents = self._refresh_job_repository.list_documents(
-                _SCHEMA_SAMPLING_RULE_COLLECTION, limit=10000
+        rules: dict[tuple[str, str, str], str] = {}
+        cursor = None
+        while True:
+            documents, cursor, _ = self._refresh_job_repository.list_documents_page(
+                _SCHEMA_SAMPLING_RULE_COLLECTION, cursor=cursor, limit=500
             )
-        except Exception:
-            logger.warning("schema_sampling_rules_unavailable")
-            return {}
-        return {
-            (str(item["owner"]), str(item["object_name"]), str(item["column_name"])): str(
-                item["sampling"]
-            )
-            for item in documents
-            if item.get("sampling") in {"include", "exclude"}
-        }
+            for item in documents:
+                rules[(item["owner"], item["object_name"], item["column_name"])] = item["sampling"]
+            if cursor is None:
+                return rules
 
     def save_schema_sampling_rule(
         self, request: SchemaSamplingRuleRequest
@@ -6609,29 +6605,36 @@ class Nl2SqlService:
         """
         identity = self._db_admin_object_identity(request.object_name, request.owner)
         table = self._metadata_catalog_table(identity)
-        if table is not None and request.column_name not in {
+        if table is None or request.column_name not in {
             column.column_name for column in table.columns
         }:
             raise ValueError(f"{identity.qualified_name} に列 {request.column_name} がありません。")
         entity_id = json.dumps(
             [identity.owner, identity.object_name, request.column_name], ensure_ascii=False
         )
-        repository = self._refresh_job_repository
-        if request.sampling is None:
-            repository.delete_document(_SCHEMA_SAMPLING_RULE_COLLECTION, entity_id)
-            return SchemaSamplingRuleData(rule=None)
-        rule = SchemaSamplingRule(
-            owner=identity.owner,
-            object_name=identity.object_name,
-            column_name=request.column_name,
-            sampling=request.sampling,
-            updated_at=_utc_now(),
+        # 旧形式で保存できた短いキーはそのまま使う。長い識別子だけ固定長にする。
+        if len(entity_id.encode("utf-8")) > 128:
+            entity_id = _sha256_text(entity_id)
+        rule = None
+        payload = None
+        if request.sampling is not None:
+            rule = SchemaSamplingRule(
+                owner=identity.owner,
+                object_name=identity.object_name,
+                column_name=request.column_name,
+                sampling=request.sampling,
+                updated_at=_utc_now(),
+            )
+            payload = {
+                **rule.model_dump(mode="json"),
+                "updated_by": current_actor_context().user_uuid,
+            }
+        self._refresh_job_repository.update_sampling_rule(
+            entity_id, identity.owner, identity.object_name, request.column_name, payload
         )
-        repository.put_document(
-            _SCHEMA_SAMPLING_RULE_COLLECTION,
-            entity_id,
-            {**rule.model_dump(mode="json"), "updated_by": current_actor_context().user_uuid},
-        )
+        self._schema_cache.clear()
+        if self._incremental_repository is None:
+            self._catalog = self._refresh_job_repository.load_catalog()
         return SchemaSamplingRuleData(rule=rule)
 
     def start_schema_refresh_job(
@@ -6842,6 +6845,7 @@ class Nl2SqlService:
             job = repository.save_refresh_job(
                 job.model_copy(update={"phase": SchemaRefreshPhase.SCANNING}), expected_owner=job
             )
+            initial_version = repository.get_catalog_head().catalog_version
             stored_manifest = repository.schema_manifest()
             target_keys = self._schema_refresh_target_keys(job)
             expected_state_by_key = self._schema_refresh_expected_state_by_key(job)
@@ -7024,6 +7028,7 @@ class Nl2SqlService:
                     changed_keys=changed_keys,
                     deleted_keys=deleted_keys,
                     execution=job,
+                    expected_version=initial_version,
                 )
                 SCHEMA_REFRESH_PHASE_SECONDS.labels(phase="persisting").observe(
                     time.monotonic() - phase_started

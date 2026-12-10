@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL データ準備 全機能テスト仕様・テストデータ"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-12-07
+updated: 2026-12-11
 ---
 
 # NL2SQL データ準備 全機能テスト仕様・テストデータ
@@ -137,7 +137,7 @@ DB 管理チャットを対象外にする理由: 会話・生成・文ごとの
 | DP-COMMENT-002 | 同上 | 「入力確認・SQL生成」で「SQL 生成」 | policy `comment_sql` の文（`COMMENT ON TABLE` / `COMMENT ON COLUMN`。ビューも `COMMENT ON TABLE`、MV は `COMMENT ON MATERIALIZED VIEW`）だけが生成される（e2e: `nl2sql-workflows.spec.ts`） |
 | DP-COMMENT-003 | 生成 SQL | 「SQL実行」で `ADMIN_EXECUTE` を入れ「SQL 実行」 | success、DB 構造の再取得の job が投入される（e2e: `nl2sql-workflows.spec.ts`。送る内容だけ） |
 | DP-COMMENT-004 | `DROP TABLE TD_NL2SQL_CUSTOMERS` | 「SQL実行」の「SQL(セミコロン区切りで複数文を入力可能)」へ貼り付けて実行 | policy `comment_sql` で「ブロック」。`禁止された操作です。COMMENT ON TABLE/COLUMN/MATERIALIZED VIEW のみ実行できます。` |
-| DP-COMMENT-005 | 「サンプル件数」=0 | 「SQL 生成」 | sample なしでも構造から規則ベース/AI で生成できる |
+| DP-COMMENT-005 | 行がなくコメントもない合成の表 | 「情報を取得」して「SQL 生成」 | 値の例が空でも、表・列の構造からコメントの SQL を生成できる |
 
 ## アノテーション管理
 

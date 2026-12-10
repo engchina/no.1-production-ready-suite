@@ -952,6 +952,91 @@ def test_sampling_rule_is_saved_used_by_profiling_and_reset() -> None:
         )
 
 
+def test_rule_change_clears_samples_and_invalidates_in_flight_refresh() -> None:
+    adapter = _ProfilingRefreshAdapter(
+        {("APP", "A"): "v1", ("APP", "B"): "v1"},
+        SchemaCatalog(refreshed_at="next", tables=[_profiling_table("A")]),
+    )
+    service, repository = _profiling_service(adapter)
+    data = service.load_metadata_inputs(MetadataInputsRequest(targets=_targets("A")))
+    assert data.objects[0].columns[0].sample_values
+    stale_catalog = repository.load_catalog()
+    stale_manifest = repository.schema_manifest()
+    version = repository.get_catalog_head().catalog_version
+    service.save_schema_sampling_rule(
+        SchemaSamplingRuleRequest(
+            owner="APP", object_name="A", column_name="STATUS", sampling="exclude"
+        )
+    )
+    detail = service.get_schema_object("APP", "A")
+    assert detail and not detail.table.columns[0].sample_values
+    with pytest.raises(RuntimeError, match="採取中"):
+        repository.apply_schema_refresh(
+            catalog=stale_catalog,
+            manifest=stale_manifest,
+            changed_keys={("APP", "A")},
+            deleted_keys=set(),
+            expected_version=version,
+        )
+    job = service.start_schema_refresh_job(dispatch=False)
+    service._run_schema_refresh_job(job.job_id)  # noqa: SLF001
+    detail = service.get_schema_object("APP", "A")
+    assert detail and detail.table.columns[0].profile
+    assert detail.table.columns[0].profile.sampling == "excluded"
+
+
+def test_sampling_rules_handle_long_keys_and_multiple_pages() -> None:
+    name = "A" * 125
+    table = _profiling_table(name)
+    catalog = SchemaCatalog(refreshed_at="next", tables=[table])
+    adapter = _ProfilingRefreshAdapter({("APP", name): "v1"}, catalog)
+    service, repo = _profiling_service(adapter)
+    repo.apply_schema_refresh(
+        catalog=catalog,
+        manifest={("APP", name): "v1"},
+        changed_keys={("APP", name)},
+        deleted_keys=set(),
+    )
+    request = SchemaSamplingRuleRequest(
+        owner="APP", object_name=name, column_name="STATUS", sampling="exclude"
+    )
+    service.save_schema_sampling_rule(request)
+    for index in range(500):
+        repo.put_document(
+            "schema_sampling_rules",
+            str(index),
+            {
+                "owner": "APP",
+                "object_name": "B",
+                "column_name": f"C{index}",
+                "sampling": "exclude",
+            },
+        )
+    assert service._schema_sampling_rules()[("APP", name, "STATUS")] == "exclude"  # noqa: SLF001
+    assert all(
+        len(key.encode()) <= 128
+        for collection, key in repo._documents
+        if collection == "schema_sampling_rules"
+    )  # noqa: SLF001
+    service.save_schema_sampling_rule(request.model_copy(update={"sampling": None}))
+    assert ("APP", name, "STATUS") not in service._schema_sampling_rules()  # noqa: SLF001
+
+
+def test_rule_read_failure_prevents_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
+    table = _profiling_table("A")
+    catalog = SchemaCatalog(refreshed_at="next", tables=[table])
+    adapter = _ProfilingRefreshAdapter({("APP", "A"): "v1"}, catalog)
+    service, repo = _profiling_service(adapter)
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("読み込み失敗")
+
+    monkeypatch.setattr(repo, "list_documents_page", fail)
+    with pytest.raises(RuntimeError, match="読み込み失敗"):
+        service._profile_schema_catalog(catalog)  # noqa: SLF001
+    assert not adapter.profiled_sql
+
+
 def test_select_ai_profile_passes_comments_annotations_and_constraints_by_default() -> None:
     config = ProfileSelectAiConfig()
     assert (config.comments, config.annotations, config.constraints) == (True, True, True)
