@@ -211,8 +211,9 @@ test("データ管理の対象ピッカーはヘッダーソート契約を持�
   assert.match(dbObjectSharedSource, /export interface DbObjectPickerSortState/u);
   assert.match(dbObjectSharedSource, /rowCount\?: number \| null/u);
   // 並べ替えの aria-sort は共有 DataTable の <th> が持つ（#530）。
-  assert.match(dbObjectSharedSource, /<DataTable[\s\S]{0,400}onSortChange=\{onSortChange \? \(next\) => onSortChange\(next\.key as DbObjectPickerSortKey\)/u);
-  assert.match(dbObjectSharedSource, /onSortChange\?: \(key: DbObjectPickerSortKey\) => void/u);
+  // 並べ替えは列と向きを渡す（狭い画面の並べ替えの選択は向きも選ぶ。#6297）。
+  assert.match(dbObjectSharedSource, /<DataTable[\s\S]{0,400}onSortChange=\{onSortChange \? \(next\) => onSortChange\(\{ key: next\.key as DbObjectPickerSortKey, direction: next\.direction \}\)/u);
+  assert.match(dbObjectSharedSource, /onSortChange\?: \(sort: DbObjectPickerSortState\) => void/u);
   assert.match(dataManagementSource, /previewObjectSort/u);
   assert.match(dataManagementSource, /csvTableSort/u);
   assert.equal(t("objectSelector.sort.button", { label: "対象名", direction: "昇順" }), "対象名: 昇順");

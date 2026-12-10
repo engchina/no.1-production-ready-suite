@@ -1,5 +1,5 @@
 import { countIdentifiers, findIdentifierWrapViolations } from "../../../../platform/packages/ui/e2e/identifier-checks";
-import { expect, test, type Page, type Route, type TestInfo } from "./_helpers/test";
+import { expect, test, type Locator, type Page, type Route, type TestInfo } from "./_helpers/test";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
 import { measuredVisibleRowsHeight } from "./_helpers/data-table";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
@@ -341,6 +341,13 @@ test("状態取得中は aria status を表示し、完了後に操作を有効�
   await expect(page.locator("#system-tables").getByRole("button", { name: "作成・更新" })).toBeEnabled();
 });
 
+/** 詳細表の種類の値。desktop は列のセル、狭い画面（md 未満）は名前の下の補足の項目（#6297）。 */
+function objectTypes(page: Page, card: Locator, name: string) {
+  return (page.viewportSize()?.width ?? 0) >= 768
+    ? card.getByRole("cell", { name, exact: true })
+    : card.locator('[data-table-narrow-summary-item="type"]').filter({ hasText: new RegExp(`^${name}$`) });
+}
+
 test("四つの schema 状態を再取得し、詳細表を局所スクロールで表示する", async ({ page }) => {
   let status: SchemaStatus = "missing";
   await page.route("**/api/settings/database/system-tables", (route) =>
@@ -376,11 +383,11 @@ test("四つの schema 状態を再取得し、詳細表を局所スクロール
   ).toBeVisible();
   const objectRows = card.getByTestId("system-tables-scroll-region").locator("tbody tr");
   await expect(objectRows).toHaveCount(EXPECTED_OBJECT_COUNT);
-  await expect(card.getByRole("cell", { name: "テーブル", exact: true })).toHaveCount(27);
-  await expect(card.getByRole("cell", { name: "索引", exact: true })).toHaveCount(23);
-  await expect(card.getByRole("cell", { name: "シーケンス", exact: true })).toHaveCount(1);
-  await expect(card.getByRole("cell", { name: "パッケージ（Package）", exact: true })).toHaveCount(1);
-  await expect(card.getByRole("cell", { name: "パッケージ本体（Package Body）", exact: true })).toHaveCount(1);
+  await expect(objectTypes(page, card, "テーブル")).toHaveCount(27);
+  await expect(objectTypes(page, card, "索引")).toHaveCount(23);
+  await expect(objectTypes(page, card, "シーケンス")).toHaveCount(1);
+  await expect(objectTypes(page, card, "パッケージ（Package）")).toHaveCount(1);
+  await expect(objectTypes(page, card, "パッケージ本体（Package Body）")).toHaveCount(1);
   await expectNoPageHorizontalOverflow(page);
 });
 
@@ -395,7 +402,13 @@ test("不足した索引を全管理オブジェクト一覧で特定できる",
   const missingIndex = card.getByRole("row", { name: /IX_NL2SQL_EVAL_JOB_STATE/ });
   await expect(missingIndex).toContainText("索引");
   await expect(missingIndex).toContainText("不足");
-  await expect(missingIndex.getByText("対象外", { exact: true })).toHaveCount(2);
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    await expect(missingIndex.getByText("対象外", { exact: true })).toHaveCount(2);
+  } else {
+    // 狭い画面は推定行数・最終統計日時を名前の下の補足に見出しつきで畳む（#6297）。
+    await expect(missingIndex).toContainText("推定行数 対象外");
+    await expect(missingIndex).toContainText("最終統計日時 対象外");
+  }
   await expectNoPageHorizontalOverflow(page);
 });
 
@@ -412,7 +425,7 @@ test("旧API応答では既存のテーブル一覧へ安全にフォールバ�
   await expect(
     card.getByTestId("system-tables-scroll-region").locator("tbody tr")
   ).toHaveCount(EXPECTED_TABLE_COUNT);
-  await expect(card.getByRole("cell", { name: "テーブル", exact: true })).toHaveCount(
+  await expect(objectTypes(page, card, "テーブル")).toHaveCount(
     EXPECTED_TABLE_COUNT
   );
   await expectNoPageHorizontalOverflow(page);
@@ -504,7 +517,8 @@ test("詳細表はデスクトップ8行・モバイル5行の高さに収め、
   expect(overflowing.visibleRowCount).toBe(expectedRows);
   expect(overflowing.headerPosition).toBe("sticky");
   if (testInfo.project.name === "mobile-375") {
-    expect(overflowing.scrollWidth).toBeGreaterThan(overflowing.clientWidth);
+    // 狭い画面は列を名前の下の補足に畳み、横にスクロールさせない（#6297。前は横スクロールで見せていた）。
+    expect(overflowing.scrollWidth).toBeLessThanOrEqual(overflowing.clientWidth + 1);
   }
 
   await scrollRegion.focus();

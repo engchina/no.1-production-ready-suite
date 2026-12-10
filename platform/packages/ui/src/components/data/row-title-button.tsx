@@ -162,13 +162,15 @@ export function RowTitleButton({
     "group/row-title pr-touch-target relative block min-w-0 max-w-full cursor-pointer rounded-sm text-left text-fg disabled:cursor-not-allowed disabled:text-fg-disabled",
     className
   );
+  // 題名・補足は語の途中でも折り、長い ID でも列の最小の幅を広げない。`break-words` を併せて書くと、
+  // 生成される CSS の順で `overflow-wrap: break-word` が勝ち、列の最小の幅が縮まない（#6297）。
   const content = (
     <>
       <span
         id={contentId}
         ref={titleRef}
         className={cn(
-          "block break-words text-sm font-medium leading-5 underline-offset-2 [overflow-wrap:anywhere]",
+          "block text-sm font-medium leading-5 underline-offset-2 [overflow-wrap:anywhere]",
           asLink ? "group-hover/row-title:underline" : "group-enabled/row-title:group-hover/row-title:underline",
           maxLines && LINE_CLAMP_CLASS[maxLines]
         )}
@@ -182,7 +184,7 @@ export function RowTitleButton({
       */}
       {subtitle ? " " : null}
       {subtitle ? (
-        <span id={subtitleId} className="mt-0.5 block break-words text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">
+        <span id={subtitleId} className="mt-0.5 block text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">
           {subtitle}
         </span>
       ) : null}

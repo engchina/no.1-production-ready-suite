@@ -25,4 +25,6 @@ export { aggregateGraphEdges, applyGraphNodePositionChanges, GRAPH_EDGE_LABEL_PR
 export { graphPathLabel, type GraphPathLabel } from "./lib/graph-path-label";
 export { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphBounds, graphReadableViewport, type GraphRect, type GraphViewport, type GraphViewportPadding } from "./lib/graph-viewport";
 export { normalizeGraphSearch } from "./lib/graph-search";
+export { DEFAULT_GRAPH_PAN_LABELS, GraphPanButtons, type GraphPanDirection, type GraphPanLabels } from "./components/graph/graph-pan-buttons";
+export { GRAPH_PAN_STEP_RATIO, graphPanOffset } from "./lib/graph-viewport";
 export { directedGraphBundles, expandedGraphNeighborhood, graphNeighborGroups, reachableGraphBranches, type GraphNeighborGroup } from "./lib/graph-exploration";

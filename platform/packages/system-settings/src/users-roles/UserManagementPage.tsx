@@ -767,7 +767,7 @@ export function UserManagementPage({
     updateDraftField("selectedRoleId", roleId);
   };
 
-  // 全幅の表（#4635）。md 未満は先頭の列だけを残し、割り当てロールと状態は名前の下の補足 1 行に畳む（横にスクロールさせない）。
+  // 全幅の表（#4635）。md 未満は先頭の列と行の操作だけを残し、割り当てロールと状態は名前の下の補足 1 行に畳む（横にスクロールさせない。#6297）。
   const userColumns: Array<DataTableColumn<SecurityUser>> = [
     {
       key: "user",
@@ -782,9 +782,6 @@ export function UserManagementPage({
             <>
               {/* ログイン ID は ID の書体で 2 行目に出す（一覧で見分ける。#4635）。 */}
               <code className="block break-all font-mono">{user.login_user_id}</code>
-              <span className="block md:hidden" data-testid="security-users-row-summary">
-                {`${roleSummary(user)} · ${userStatusSummary(user)}`}
-              </span>
             </>
           }
           href={selection.hrefFor(user.user_uuid)}
@@ -801,17 +798,20 @@ export function UserManagementPage({
       key: "roles",
       header: t("security.users.column.roles"),
       sortable: true,
-      headerClassName: "hidden md:table-cell",
-      className: "hidden align-top md:table-cell",
+      narrow: "summary",
+      className: "align-top",
       render: (user) => <span className="break-words text-sm">{roleSummary(user)}</span>,
+      renderSummary: (user) => roleSummary(user),
     },
     {
       key: "status",
       header: t("security.common.status"),
       sortable: true,
-      headerClassName: "hidden w-[16rem] md:table-cell",
-      className: "hidden align-top md:table-cell",
+      narrow: "summary",
+      headerClassName: "w-[16rem]",
+      className: "align-top",
       render: (user) => <UserStatusBadges user={user} />,
+      renderSummary: (user) => userStatusSummary(user),
     },
     // 行のメニューは実際の操作だけ（開くのは行と名前のリンク。page-archetypes.md §0-7）。管理の権限が無ければ列を出さない。
     ...(canManage
