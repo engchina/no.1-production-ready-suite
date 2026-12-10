@@ -4080,7 +4080,8 @@ test("構築入力の指定幅での表示", { tag: "@responsive" }, async ({ pa
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
   const input = page.locator("#ontology-build-business-text");
-  await input.scrollIntoViewIfNeeded();
+  await input.evaluate(el => el.parentElement!.scrollIntoView({ block: "start" }));
+  await page.evaluate(() => window.scrollBy(0, -80));
   await expect(input).toBeVisible();
   await page.screenshot({ scale: "css", path: testInfo.outputPath("build-input.png") });
 });

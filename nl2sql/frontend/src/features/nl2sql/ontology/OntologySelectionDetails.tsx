@@ -166,7 +166,9 @@ function OntologyEdgeDetails({ graph, edge }: { graph: OntologyGraph; edge: Onto
     <div className="grid gap-2" data-testid="ontology-edge-details">
       <div className="flex flex-wrap gap-2">
         <StatusBadge icon={false} variant="info" label={edgeKindLabel(edge, definition)} />
-        <StatusBadge variant={ontologyValidationVariant(validationStatus)} label={ontologyValidationLabel(validationStatus)} />
+        {(typeof edge.metadata?.verified !== "boolean" || validationStatus === "blocked" || validationStatus === "warning") && (
+          <StatusBadge variant={ontologyValidationVariant(validationStatus)} label={ontologyValidationLabel(validationStatus)} />
+        )}
       </div>
       <p className="break-words text-sm font-semibold text-fg">{edge.relationship_name_ja}</p>
       <DetailFieldList items={summary} />
