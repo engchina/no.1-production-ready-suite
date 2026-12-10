@@ -1,3 +1,5 @@
+import { expectFileDropzoneKeepsText } from "../../../../platform/packages/system-settings/e2e/file-dropzone-layout";
+import { findClippedFileDropzoneTexts } from "../../../../platform/packages/ui/e2e/layout-checks";
 import { progressCardLayout } from "../../../../platform/packages/ui/e2e/progress-card-checks";
 import { inspectTraceStep } from "../../../../platform/packages/ui/e2e/trace-explorer";
 import {timelineSnapshot, timelineTypography} from "../../../../platform/packages/ui/e2e/timeline-snapshot";
@@ -9780,7 +9782,9 @@ test("SQL ファイル入力は入力欄と同じ高さのまま選択とドラ�
   await page.setViewportSize({ width: 375, height: 812 });
   const mobileBox = await dropzone.boundingBox();
   expect(mobileBox).not.toBeNull();
-  expect(mobileBox!.height).toBe(await expectedControlHeight(page));
+  // 375px では文を切らず、1 行に入らなければ操作の表示を主な文の下へ回して高さを伸ばす（最小は入力欄と同じ。#6296）。
+  expect(mobileBox!.height).toBeGreaterThanOrEqual(await expectedControlHeight(page));
+  expect(await findClippedFileDropzoneTexts(page)).toEqual([]);
   await expect(dropzone.getByText(".SQL / .TXT", { exact: true })).toBeHidden();
   await expectNoHorizontalScroll(page);
 
@@ -9792,6 +9796,37 @@ test("SQL ファイル入力は入力欄と同じ高さのまま選択とドラ�
     .poll(() => dropzone.evaluate((element) => getComputedStyle(element).backgroundColor))
     .not.toBe(lightBackground);
 });
+
+// #6296: ドロップ領域の文（主な文と、形式・操作の表示）は切らない。1 行に入る幅は今までどおり 1 行で入力欄と同じ高さ、
+// 入らない幅（375px）は形式・操作の表示を主な文の下へ回し、高さを中身に合わせて伸ばす。
+for (const target of [
+  { path: "/direct-sql", scope: "nl2sql-direct-sql" },
+  { path: "/admin-sql", scope: "nl2sql-admin-sql" },
+]) {
+  test(`SQL ファイルのドロップ領域は狭い幅でも文を切らない（${target.path}）`, async ({ page }) => {
+    await mockNl2SqlApi(page);
+    await page.goto(target.path);
+    const scope = page.getByTestId(target.scope);
+    await expect(scope.getByTestId("sql-file-input-dropzone")).toBeVisible();
+
+    await expectFileDropzoneKeepsText(page, expect, "sql-file-input-dropzone", {
+      main: "ドラッグ＆ドロップまたは選択",
+      action: ".SQL / .TXT",
+    });
+
+    // 選んだファイルの名前も切らない（長い名前は枠の中で折り返す）。
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await scope.getByTestId("sql-file-input-input").setInputFiles({
+      name: "synthetic-monthly-summary-query.sql",
+      mimeType: "text/plain",
+      buffer: Buffer.from("SELECT 1 FROM DUAL"),
+    });
+    await expectFileDropzoneKeepsText(page, expect, "sql-file-input-dropzone", {
+      main: "synthetic-monthly-summary-query.sql",
+      action: "クリックして差し替え",
+    });
+  });
+}
 
 test("AI 活用の 4 画面はナビ切替で入力を保持し、リセットで消える", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await mockNl2SqlApi(page);

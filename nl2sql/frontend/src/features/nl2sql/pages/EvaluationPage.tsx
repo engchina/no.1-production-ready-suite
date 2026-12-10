@@ -48,7 +48,7 @@ import { enginesUseSelectAiCredential } from "../selectAiCredentialReadiness";
 import { useSelectAiCredentialReadiness } from "../useSelectAiCredentialReadiness";
 
 import { ErrorState, LoadingState } from "@/components/StateViews";
-import { FileDropzone } from "@/components/ui/file-dropzone";
+import { FileDropzone } from "@production-ready/system-settings";
 import { ApiError, apiDelete, apiFetch, apiGet, apiPost, apiPostForm } from "@/lib/api";
 import { downloadBlob, downloadFilename } from "@/lib/download";
 import { t } from "@/lib/i18n";

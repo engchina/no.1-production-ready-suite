@@ -13,7 +13,8 @@ test("required labels use the shared FieldLabel / FieldLegend instead of an app-
     false
   );
   for (const path of [
-    "../src/components/ui/file-dropzone.tsx",
+    // ファイルのドロップ領域は共有の部品（NL2SQL に別の実装を置かない。#6296）。
+    "../../../platform/packages/system-settings/src/oci/FileDropzone.tsx",
     "../src/features/nl2sql/pages/DataManagementPage.tsx",
     "../src/features/security/SecurityDeepSecPage.tsx",
   ]) {
@@ -48,7 +49,7 @@ test("app source has no legacy asterisk required indicator or legend note", () =
 });
 
 test("file dropzone propagates required semantics to its native input", () => {
-  const component = source("../src/components/ui/file-dropzone.tsx");
+  const component = source("../../../platform/packages/system-settings/src/oci/FileDropzone.tsx");
 
   assert.match(component, /<FieldLabel htmlFor=\{inputId\} label=\{label\} required=\{required\}/u);
   assert.match(component, /required=\{required\}/u);
