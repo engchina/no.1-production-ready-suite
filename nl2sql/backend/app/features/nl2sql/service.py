@@ -6558,8 +6558,15 @@ class Nl2SqlService:
         settings = get_settings()
         if settings.oracle_deepsec_enabled:
             return filter_user_visible_catalog(catalog)
-        if not settings.nl2sql_schema_profiling_enabled or not catalog.tables:
-            return catalog
+        tables, _ = self._profile_tables(catalog.tables, on_table=on_table)
+        return catalog.model_copy(update={"tables": tables})
+
+    def _profile_tables(
+        self, tables: list[SchemaTable], *, on_table: Callable[[], None] | None = None
+    ) -> tuple[list[SchemaTable], list[str]]:
+        settings = get_settings()
+        if not settings.nl2sql_schema_profiling_enabled or not tables:
+            return tables, []
         backend = None
         if (
             settings.nl2sql_schema_profiling_pii_llm_enabled
@@ -6577,7 +6584,7 @@ class Nl2SqlService:
                 )
             )
         tables, warnings = profile_catalog_tables(
-            catalog.tables,
+            tables,
             query_context=self._oracle_adapter.profiling_query,
             rules=self._schema_sampling_rules(),
             detector=PiiDetector(backend),
@@ -6588,7 +6595,7 @@ class Nl2SqlService:
                 "schema_profiling_warnings",
                 extra={"warning_count": len(warnings), "table_count": len(tables)},
             )
-        return catalog.model_copy(update={"tables": tables})
+        return tables, warnings
 
     def _schema_sampling_rules(self) -> dict[tuple[str, str, str], str]:
         """列ごとの値の採取の上書き（`include` / `exclude`）。"""
@@ -15228,7 +15235,8 @@ class Nl2SqlService:
         ]
         if targets and self._use_oracle_runtime():
             warnings.extend(self._refresh_metadata_targets(targets))
-        objects: list[MetadataInputObject] = []
+        tables: list[SchemaTable] = []
+        kinds = []
         for target in request.targets:
             identity = self._db_admin_object_identity(target.object_name, target.owner)
             table = self._metadata_catalog_table(identity)
@@ -15238,22 +15246,35 @@ class Nl2SqlService:
                     "「DB 構造を再取得」を実行してから、もう一度取得してください。"
                 )
                 continue
-            objects.append(
-                MetadataInputObject(
-                    owner=table.owner,
-                    name=table.table_name,
-                    qualified_name=identity.qualified_name,
-                    object_type=_catalog_metadata_object_kind(table, target.object_type),
-                    comment=metadata_statements.table_comment(table),
-                    row_count=table.row_count,
-                    columns=table.columns,
-                    constraints=table.constraints,
-                    constraint_details=table.constraint_details,
-                    annotations=table.annotations,
-                    view_definition=table.view_definition,
-                    profiled_at=table.profiled_at,
-                )
+            tables.append(table)
+            kinds.append(
+                (identity.qualified_name, _catalog_metadata_object_kind(table, target.object_type))
             )
+        if (
+            runtime == "oracle"
+            and get_settings().oracle_deepsec_enabled
+            and current_actor_context().user_uuid
+        ):
+            # ログイン中の利用者の接続で採り、この応答だけに載せる（D-904）。
+            tables, sampling_warnings = self._profile_tables(tables)
+            warnings.extend(sampling_warnings)
+        objects = [
+            MetadataInputObject(
+                owner=table.owner,
+                name=table.table_name,
+                qualified_name=qualified_name,
+                object_type=kind,
+                comment=metadata_statements.table_comment(table),
+                row_count=table.row_count,
+                columns=table.columns,
+                constraints=table.constraints,
+                constraint_details=table.constraint_details,
+                annotations=table.annotations,
+                view_definition=table.view_definition,
+                profiled_at=table.profiled_at,
+            )
+            for table, (qualified_name, kind) in zip(tables, kinds, strict=True)
+        ]
         domains: list[DomainDefinition] = []
         domain_text = ""
         if request.include_domains:

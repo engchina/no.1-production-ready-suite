@@ -1092,6 +1092,40 @@ def test_deepsec_hides_persisted_and_cached_samples_before_refresh(
     assert not adapter.profiled_sql
 
 
+def test_deepsec_metadata_samples_stay_in_actor_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.security.request_actor import actor_scope, current_actor_context
+
+    class ActorAdapter(_ProfilingRefreshAdapter):
+        @contextmanager
+        def profiling_query(self) -> Iterator[Any]:
+            actor = current_actor_context().user_uuid
+            assert actor
+
+            def query(sql: str) -> tuple[list[str], list[tuple[str]]]:
+                self.profiled_sql.append(sql)
+                return _quoted_names(sql), [(actor,)]
+
+            yield query
+
+    catalog = SchemaCatalog(refreshed_at="next", tables=[_profiling_table("A")])
+    adapter = ActorAdapter({("APP", "A"): "v1"}, catalog)
+    service, repo = _profiling_service(adapter)
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    request = MetadataInputsRequest(targets=_targets("A"))
+    for actor in ("user-a", "user-b"):
+        with actor_scope(actor):
+            response = service.load_metadata_inputs(request)
+        status, email = response.objects[0].columns
+        assert status.sample_values == [actor]
+        assert not email.sample_values
+        assert email.profile and email.profile.sampling == "pii"
+        stored = repo.get_schema_object("APP", "A")
+        assert stored and not stored.table.profiled_at
+        assert not service.get_catalog().tables[0].columns[0].sample_values
+    assert not service.load_metadata_inputs(request).objects[0].columns[0].sample_values
+    assert len(adapter.profiled_sql) == 2
+
+
 def test_rule_read_failure_prevents_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
     table = _profiling_table("A")
     catalog = SchemaCatalog(refreshed_at="next", tables=[table])
