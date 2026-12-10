@@ -594,6 +594,7 @@ function SkillTable({
     {
       key: "source",
       header: t("skills.source"),
+      narrow: "summary",
       render: (skill) => (
         <StatusBadge variant={skillSourceVariant(skill.source)} label={skillSourceLabel(skill.source)} icon={false} />
       ),
@@ -611,8 +612,10 @@ function SkillTable({
     {
       key: "tags",
       header: t("skills.tags"),
+      narrow: "summary",
       className: "text-xs text-fg-muted",
       render: (skill) => (skill.tags.length ? skill.tags.join(", ") : "-"),
+      renderSummary: (skill) => (skill.tags.length ? skill.tags.join(", ") : null),
     },
     {
       key: "actions",
@@ -639,7 +642,8 @@ function SkillTable({
       getRowKey={(skill) => skill.id}
       onRowClick={onOpen}
       rowProps={(skill) => ({ className: "align-top", "data-testid": `skill-row-${skill.id}` })}
-      tableClassName="w-full min-w-[44rem]"
+      // 狭い画面は名前・状態・操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。表の最小の幅は md 以上だけ。
+      tableClassName="w-full md:min-w-[44rem]"
       ariaLabel={t("skills.list")}
       empty={empty}
     />

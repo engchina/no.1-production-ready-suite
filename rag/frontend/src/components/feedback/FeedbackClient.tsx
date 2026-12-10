@@ -496,10 +496,10 @@ function FeedbackList({
             />
           ),
         },
-        { key: "rating", header: t("feedback.filters.rating"), headerClassName: "hidden lg:table-cell lg:w-[18%]", className: "hidden lg:table-cell align-top", render: (item) => <RatingBadge rating={item.rating} /> },
-        { key: "reason", header: t("feedback.detail.reason"), headerClassName: "hidden lg:table-cell lg:w-[16%]", className: "hidden lg:table-cell align-top", render: (item) => item.reason ? <span className="line-clamp-2" title={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}>{t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}</span> : "—" },
-        { key: "comment", header: t("feedback.detail.comment"), headerClassName: "hidden lg:table-cell lg:w-[16%]", className: "hidden lg:table-cell align-top", render: (item) => <span className="line-clamp-2" title={item.comment_preview ?? undefined}>{item.comment_preview ?? (item.has_comment ? t("feedback.list.hasComment") : "—")}</span> },
-        { key: "date", header: t("feedback.table.date"), headerClassName: "hidden lg:table-cell lg:w-[14%]", className: "hidden lg:table-cell align-top tabular-nums", render: (item) => formatDateTime(item.created_at) },
+        { key: "rating", header: t("feedback.filters.rating"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[18%]", className: "align-top", render: (item) => <RatingBadge rating={item.rating} /> },
+        { key: "reason", header: t("feedback.detail.reason"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.reason ? <span className="line-clamp-2" title={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}>{t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}</span> : "—" },
+        { key: "comment", header: t("feedback.detail.comment"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => <span className="line-clamp-2" title={item.comment_preview ?? undefined}>{item.comment_preview ?? (item.has_comment ? t("feedback.list.hasComment") : "—")}</span> },
+        { key: "date", header: t("feedback.table.date"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[14%]", className: "align-top tabular-nums", render: (item) => formatDateTime(item.created_at) },
       ]}
       rows={items}
       getRowKey={(item) => item.feedback_id}

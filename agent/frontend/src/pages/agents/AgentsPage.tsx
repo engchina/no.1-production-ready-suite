@@ -445,9 +445,10 @@ export function AgentVersionsSection({ agent, readOnly }: { agent: AgentProfile;
             resetKey={agent.id}
             paginationTestId="agent-version-pagination"
             rowProps={() => ({ className: "align-top" })}
-            tableClassName="w-full min-w-[40rem]"
+            // 狭い画面は版と操作だけを列で出し、ほかは版の下の補足に畳む（#6297）。表の最小の幅は md 以上だけ。
+            tableClassName="w-full md:min-w-[40rem]"
             ariaLabel={t("agent.version.title")}
-            // 375px では横にスクロールする（min-w-[40rem]）。キーボードでも届くよう、スクロール領域に名前と Tab を付ける
+            // 表の中の縦スクロールにキーボードでも届くよう、スクロール領域に名前と Tab を付ける
             // （WCAG 2.1.1。axe の scrollable-region-focusable。#1671）。
             scrollAriaLabel={listScrollLabel(t("agent.version.title"))}
           />
@@ -487,12 +488,16 @@ function AgentTable({
     {
       key: "description",
       header: t("agent.description"),
+      // 長い文なので、狭い画面では補足に畳まず隠す（詳細の画面で読む。#6297）。
+      narrow: "hidden",
       className: "max-w-xs text-fg-muted",
       render: (agent) => agent.description || "-",
     },
     {
       key: "skills",
       header: t("agent.skillCount"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "tabular-nums",
       render: (agent) => agent.skill_ids.length,
@@ -500,6 +505,8 @@ function AgentTable({
     {
       key: "model",
       header: t("agent.model"),
+      narrow: "summary",
+      summaryLabel: true,
       // モデルの ID の代表的な長さ（30 文字ほど）の幅。表が狭いときは縮んで、ID の省略が増える。
       className: "w-64 min-w-40",
       // 空は「既定のテキストモデル」（システム設定 > モデル）。モデルの ID は 1 行に収め、長い ID は省略して title で見せる（#6299）。
@@ -509,6 +516,9 @@ function AgentTable({
         ) : (
           <span className="text-xs text-fg">{t("agent.modelDefault")}</span>
         ),
+      // 補足では省略せず、区切りの位置で折る（1 行に省略すると補足の行の幅を決められない）。
+      renderSummary: (agent) =>
+        agent.model_id ? <IdentifierText value={agent.model_id} className="text-xs" /> : t("agent.modelDefault"),
     },
     {
       key: "enabled",
@@ -523,6 +533,7 @@ function AgentTable({
     {
       key: "version",
       header: t("agent.version.column"),
+      narrow: "summary",
       render: (agent) => <AgentVersionBadges agent={agent} />,
     },
     {
@@ -550,7 +561,8 @@ function AgentTable({
       getRowKey={(agent) => agent.id}
       onRowClick={onOpen}
       rowProps={(agent) => ({ className: "align-top", "data-testid": `agent-row-${agent.id}` })}
-      tableClassName="w-full min-w-[46rem]"
+      // 狭い画面は名前・状態・操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。表の最小の幅は md 以上だけ。
+      tableClassName="w-full md:min-w-[46rem]"
       ariaLabel={t("agent.list")}
       paginationTestId="agent-list-pagination"
       empty={empty}

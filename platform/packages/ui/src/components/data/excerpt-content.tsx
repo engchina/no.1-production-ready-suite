@@ -101,7 +101,7 @@ function ExcerptTable({
           {highlightedText(block.caption,block.captionSourceRanges,highlights)}
         </figcaption>
       ) : null}
-      <DataTable columns={columns} rows={rows} getRowKey={(row) => row.key} dense ariaLabel={block.caption || label} />
+      <DataTable columns={columns} rows={rows} getRowKey={(row) => row.key} dense horizontalScroll ariaLabel={block.caption || label} />
     </figure>
   );
 }

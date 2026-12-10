@@ -321,6 +321,8 @@ function EvaluationImportPreview({ rows, cases }: { rows: EvaluationImportRow[];
       scrollAriaLabel={t("evaluation.import.previewLabel")}
       scrollTestId="evaluation-import-preview"
       paginationTestId="evaluation-import-pagination"
+      // 取り込む前の行のプレビュー（元の表の列を見比べる）なので、狭い画面でも横にスクロールさせる（#6297）。
+      horizontalScroll
       tableClassName="w-full min-w-[90rem] text-sm"
       columns={[
         {

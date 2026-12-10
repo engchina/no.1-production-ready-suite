@@ -514,7 +514,8 @@ function SearchAnswerProfileList({
               growToViewport
               scrollAriaLabel={t("searchAnswerProfiles.list.scrollLabel")}
               scrollTestId="search-answer-profiles-scroll-region"
-              tableClassName="w-full min-w-[51.43rem] text-sm"
+              // 狭い画面は名前・状態・操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。
+              tableClassName="w-full text-sm md:min-w-[51.43rem]"
               ariaLabel={t("searchAnswerProfiles.list.aria")}
             />
             <OffsetPagination
@@ -536,6 +537,29 @@ function SearchAnswerProfileList({
 }
 
 /** 一覧の列定義。名前列を行見出しにし、操作列は右寄せにする。 */
+/** 参照するナレッジベースの数（アーカイブ・見つからないものがあれば警告のバッジを添える）。 */
+function knowledgeBaseCount(view: SearchAnswerProfileSummary, testId?: string) {
+  const archived = view.archived_knowledge_base_count ?? 0;
+  const missing = view.missing_knowledge_base_count ?? 0;
+  // アーカイブ済みの検索・回答プロファイルは検索に使われないため、参照 KB の警告は出さない。
+  if (view.status === "ARCHIVED" || archived + missing === 0) {
+    return formatNumber(view.knowledge_base_count);
+  }
+  return (
+    <span className="inline-flex items-center justify-end gap-2" data-testid={testId}>
+      <StatusBadge variant="warning" label={t("searchAnswerProfiles.knowledgeBaseIssues.badge")} />
+      <span aria-hidden>{formatNumber(view.knowledge_base_count)}</span>
+      <span className="sr-only">
+        {t("searchAnswerProfiles.knowledgeBaseIssues.badgeAria", {
+          total: view.knowledge_base_count,
+          archived,
+          missing,
+        })}
+      </span>
+    </span>
+  );
+}
+
 function searchAnswerProfileColumns({
   onOpen,
   itemHref,
@@ -550,7 +574,7 @@ function searchAnswerProfileColumns({
       key: "name",
       header: t("searchAnswerProfiles.col.name"),
       rowHeader: true,
-      className: "max-w-[22rem]",
+      className: "md:max-w-[22rem]",
       render: (view) =>
         view.status === "ARCHIVED" ? (
           <div className="min-w-0">
@@ -582,36 +606,17 @@ function searchAnswerProfileColumns({
     {
       key: "knowledgeBases",
       header: t("searchAnswerProfiles.col.knowledgeBases"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "tnum text-fg-muted",
-      render: (view) => {
-        const archived = view.archived_knowledge_base_count ?? 0;
-        const missing = view.missing_knowledge_base_count ?? 0;
-        // アーカイブ済みの検索・回答プロファイルは検索に使われないため、参照 KB の警告は出さない。
-        if (view.status === "ARCHIVED" || archived + missing === 0) {
-          return formatNumber(view.knowledge_base_count);
-        }
-        return (
-          <span
-            className="inline-flex items-center justify-end gap-2"
-            data-testid={`search-answer-profile-kb-issues-${view.id}`}
-          >
-            <StatusBadge variant="warning" label={t("searchAnswerProfiles.knowledgeBaseIssues.badge")} />
-            <span aria-hidden>{formatNumber(view.knowledge_base_count)}</span>
-            <span className="sr-only">
-              {t("searchAnswerProfiles.knowledgeBaseIssues.badgeAria", {
-                total: view.knowledge_base_count,
-                archived,
-                missing,
-              })}
-            </span>
-          </span>
-        );
-      },
+      render: (view) => knowledgeBaseCount(view, `search-answer-profile-kb-issues-${view.id}`),
     },
     {
       key: "updated",
       header: t("searchAnswerProfiles.col.updated"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "tnum whitespace-nowrap text-fg-muted",
       render: (view) => formatDateTime(view.updated_at),
     },

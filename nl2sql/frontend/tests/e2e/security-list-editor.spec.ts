@@ -191,7 +191,7 @@ test.describe("ユーザー・ロール・権限管理の一覧 → 全幅のエ
     await page.goto("/settings/security/users");
     const usersGrid = page.getByTestId("security-users-grid");
     await expect(userLink(page, "01")).toBeVisible();
-    const userSummary = page.getByTestId("security-users-row-summary").first();
+    const userSummary = usersGrid.locator("[data-table-narrow-summary]").first();
     const rolesHeader = usersGrid.getByRole("columnheader", { name: "割り当てロール" });
     const statusHeader = usersGrid.getByRole("columnheader", { name: "状態" });
     if (narrow) {
@@ -209,7 +209,7 @@ test.describe("ユーザー・ロール・権限管理の一覧 → 全幅のエ
     await page.goto("/settings/security/roles");
     const rolesGrid = page.getByTestId("security-roles-grid");
     await expect(rolesGrid.getByRole("link", { name: "一覧閲覧 を表示" })).toBeVisible();
-    const roleSummary = page.getByTestId("security-roles-row-summary").first();
+    const roleSummary = rolesGrid.locator("[data-table-narrow-summary]").first();
     if (narrow) {
       await expect(roleSummary).toBeVisible();
       await expect(roleSummary).toHaveText("LIST_VIEWER · カスタム");
@@ -225,7 +225,7 @@ test.describe("ユーザー・ロール・権限管理の一覧 → 全幅のエ
     await page.goto("/settings/security/permissions");
     const permissionsGrid = page.getByTestId("security-permissions-grid");
     await expect(permissionsGrid.getByRole("link", { name: "一覧閲覧 を表示" })).toBeVisible();
-    const permissionSummary = page.getByTestId("security-permissions-row-summary").first();
+    const permissionSummary = permissionsGrid.locator("[data-table-narrow-summary]").first();
     if (narrow) {
       await expect(permissionSummary).toBeVisible();
       await expect(permissionSummary).toHaveText("1 / 1 件 · 使用可能な業務プロファイル: 0 件");

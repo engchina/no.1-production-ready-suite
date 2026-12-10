@@ -190,7 +190,7 @@ test.describe("AI Agent Control Plane", () => {
 
     await expect(page.getByRole("heading", { name: "業務 Agent", level: 1 })).toBeVisible();
     // 一覧はモデル（空は既定のテキストモデル）を示す（#754）。
-    await expect(page.getByRole("table", { name: "業務 Agent 一覧" }).getByText("既定のテキストモデル")).toBeVisible();
+    await expect(page.getByRole("table", { name: "業務 Agent 一覧" }).getByText("既定のテキストモデル").filter({ visible: true })).toBeVisible();
     await page.getByRole("link", { name: "RAG チャット＋データアシスタント default", exact: true }).click();
     await expect(page).toHaveURL(/\/agents\?id=default$/);
     await expect(page.getByRole("heading", { name: "RAG チャット＋データアシスタント", level: 1 })).toBeVisible();

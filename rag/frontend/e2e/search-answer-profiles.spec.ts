@@ -873,8 +873,8 @@ test("検索・回答プロファイルは行のクリックで ?id= の全画�
   await page.goto("/search-answer-profiles");
 
   const row = page.getByTestId("search-answer-profile-row-bv-1");
-  // 行の操作以外の領域（参照 KB の列）のクリックで開く。
-  await row.getByRole("cell").nth(2).click();
+  // 行の操作以外の領域（名前の後の最初の見えるセル。375px は参照 KB の列を補足に畳む。#6297）のクリックで開く。
+  await row.getByRole("cell").first().click();
   await expect(page).toHaveURL(/\/search-answer-profiles\?id=bv-1$/);
   await expect(page.getByRole("heading", { name: "経理ビュー", level: 1 })).toBeVisible();
   await expect(page.getByTestId("editor-back")).toBeVisible();

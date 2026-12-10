@@ -116,7 +116,8 @@ test("保存したスケジュールを編集し、次回と一覧のスケジ�
   await page.getByRole("button", { name: "一覧へ戻る" }).last().click();
   const row = page.getByRole("table", { name: "自動実行の一覧" }).getByRole("row", { name: /毎朝の売上の要約/ });
   await expect(row).toContainText("毎時 15 分");
-  await expect(page.getByRole("columnheader", { name: "スケジュール" })).toBeVisible();
+  // 列は desktop で出し、狭い画面は名前の下の補足に「スケジュール 毎時 15 分」と畳む（#6297）。
+  await expect(page.getByRole("table", { name: "自動実行の一覧" })).toContainText("スケジュール");
 });
 
 test("一覧から今すぐ実行し、実行履歴に出す。未保存の離脱を確かめ、削除できる", async ({ page, mockApi }) => {
