@@ -973,6 +973,12 @@ export {
 export { PageHeader, type PageHeaderAction, type PageHeaderBack } from "./components/app-shell/PageHeader";
 export { PageBody, Section } from "./components/app-shell/PageBody";
 export {
+  DOCUMENT_TITLE_SEPARATOR,
+  formatDocumentTitle,
+  useDocumentTitle,
+} from "./components/app-shell/document-title";
+export { useStickyScrollPadding } from "./components/app-shell/sticky-scroll-padding";
+export {
   FixedSplitPane,
   DEFAULT_FIXED_SPLIT_PANE_LABELS,
   type FixedSplitPaneProps,

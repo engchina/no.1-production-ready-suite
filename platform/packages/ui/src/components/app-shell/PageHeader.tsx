@@ -13,7 +13,9 @@ import {
 import { cn } from "../../lib/utils";
 import { Button, type ButtonVariantToneProps } from "../ui/button";
 import { contextualMenuLabel, FloatingActionMenu } from "../ui/floating-menu";
+import { useDocumentTitle } from "./document-title";
 import { measureClass } from "./PageBody";
+import { useStickyScrollPadding } from "./sticky-scroll-padding";
 
 export interface PageHeaderAction {
   id: string;
@@ -244,6 +246,8 @@ function OverflowMenu({ actions, label, context }: { actions: PageHeaderAction[]
  * 画面共通ヘッダー。lg 以上ではスクロールしても上端に貼り付き（sticky）、タイトルと主要操作に常に手が届く。
  * `<header>` は画面幅いっぱい（背景と罫線）、中身は PageBody と同じ計測コンテナに入れる。
  * `wide` は PageBody と必ず同じ値にする（ずらすと 1920px でタイトルと本文の左端がずれる）。
+ * 貼り付いている間はスクロール領域の上の余白をヘッダーの高さにし、Tab でフォーカスした部品をヘッダーの下に隠さない
+ * （WCAG 2.4.11。`useStickyScrollPadding`）。document の `<title>` を「`title` - 製品の名前」にする（2.4.2。`useDocumentTitle`。#6303）。
  */
 export function PageHeader({
   title,
@@ -293,6 +297,9 @@ export function PageHeader({
   className?: string;
 }) {
   const compact = useCompact();
+  const headerRef = useRef<HTMLElement>(null);
+  useStickyScrollPadding(headerRef);
+  useDocumentTitle(title);
   let actionNodes: ReactNode = null;
   if (actions && actions.length > 0) {
     const list = actions;
@@ -318,6 +325,7 @@ export function PageHeader({
 
   return (
     <header
+      ref={headerRef}
       // e2e がページの見出しの面を見分ける目印（通知は右下に固定し、この面を覆わない。#1728）。
       data-page-header=""
       className={cn(

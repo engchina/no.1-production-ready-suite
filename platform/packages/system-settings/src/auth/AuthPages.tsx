@@ -11,6 +11,7 @@ import {
   Disclosure,
   TextField,
   toast,
+  useDocumentTitle,
   type FieldWidth,
 } from "@production-ready/ui";
 
@@ -33,7 +34,12 @@ export interface AuthPageProps {
   messages?: Partial<AuthMessages>;
 }
 
-function AuthSurface({ brand, children }: { brand: AuthBrand; children: ReactNode }) {
+/**
+ * 認証の画面の面。`title` はカードの見出しと同じ文字で、document の `<title>` を「`title` - 製品の名前」にする
+ * （WCAG 2.4.2。認証の画面は `PageHeader` を持たないので、ここで付ける。#6303）。
+ */
+function AuthSurface({ brand, title, children }: { brand: AuthBrand; title: string; children: ReactNode }) {
+  useDocumentTitle(title);
   return (
     <main className="flex min-h-screen items-center justify-center bg-canvas px-4 py-10">
       <div className="w-full max-w-md space-y-5">
@@ -131,7 +137,7 @@ export function LoginPage({ brand, routes, entryRoute, messages, describeLoginEr
   };
 
   return (
-    <AuthSurface brand={brand}>
+    <AuthSurface brand={brand} title={m.loginTitle}>
       <Card>
         <CardHeader>
           <CardTitle>{m.loginTitle}</CardTitle>
@@ -336,7 +342,7 @@ export function PasswordChangePage({ brand, routes, entryRoute, messages, descri
 
   if (!canChangePassword) {
     return (
-      <AuthSurface brand={brand}>
+      <AuthSurface brand={brand} title={m.passwordTitle}>
         <Card>
           <CardHeader>
             <CardTitle>{m.passwordTitle}</CardTitle>
@@ -359,7 +365,7 @@ export function PasswordChangePage({ brand, routes, entryRoute, messages, descri
   }
 
   return (
-    <AuthSurface brand={brand}>
+    <AuthSurface brand={brand} title={m.passwordTitle}>
       <Card>
         <CardHeader>
           <CardTitle>{m.passwordTitle}</CardTitle>
@@ -406,7 +412,7 @@ export function ForbiddenPage({ brand, entryRoute, messages }: ForbiddenPageProp
   const location = useLocation();
   const requestId = (location.state as { requestId?: unknown } | null)?.requestId;
   return (
-    <AuthSurface brand={brand}>
+    <AuthSurface brand={brand} title={m.forbiddenTitle}>
       <Card>
         <CardHeader>
           <CardTitle>{m.forbiddenTitle}</CardTitle>
