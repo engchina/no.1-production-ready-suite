@@ -836,7 +836,7 @@ function JobView({
                 <p>{t("evaluation.summary.failedHint")}</p>
                 {job.error ? (
                   <Disclosure variant="plain" size="sm" summary={t("evaluation.summary.failedDetails")} defaultOpen>
-                    <p className="break-words text-xs text-fg-muted [overflow-wrap:anywhere]">{job.error}</p>
+                    <p className="text-xs text-fg-muted [overflow-wrap:anywhere]">{job.error}</p>
                   </Disclosure>
                 ) : null}
               </div>

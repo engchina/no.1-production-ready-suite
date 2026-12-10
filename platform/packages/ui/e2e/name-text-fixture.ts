@@ -4,6 +4,8 @@
  * - 集計の指標のタイル（`MetricTile`）のラベルは切らない（入らなければ折り返す）。
  * - 候補の一覧（`ListPicker`）の行の名前は 1 行で省略してよいが、右端の状態・理由のバッジに幅を奪われて、行の幅の
  *   半分より狭く切れてはいけない（狭い一覧ではバッジを補足の行へ回す）。
+ * - 一覧の表（`DataTable`）のセルで省略した文は、全体を見る手段（`title`・行の題名の Tooltip・`ClampedText`）を持つ
+ *   （#6320）。名前は省略せずに折り返す。詳細で全文を読める長い文（説明・コメント）は `ClampedText` で省略する。
  *
  * 長い名前・狭い幅は画面ごとの test で作らないと通らないので、画面ごとに test を書かず、すべてのテストの終わりの画面で
  * `findClippedNameTexts` を見る（desktop と 375px の両方の project で実行される）。
@@ -49,7 +51,8 @@ export function withNameTextCheck<T>(base: T): T {
       if (found.length === 0) return;
       throw new Error(
         "切れてはいけない名前が切れています（#6318・#6319）。集計の指標のタイルは MetricTile を使い、ラベルに truncate を" +
-          "付けないでください。候補の一覧（ListPicker）の行の並びを製品の class で上書きしないでください: " +
+          "付けないでください。候補の一覧（ListPicker）の行の並びを製品の class で上書きしないでください。一覧の表のセルの" +
+          "名前は truncate で切らずに折り返し、詳細で全文を読める説明は ClampedText で省略してください（#6320）: " +
           JSON.stringify(found)
       );
     },

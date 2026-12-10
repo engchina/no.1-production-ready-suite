@@ -228,6 +228,10 @@
             "message": "text-lg を使わない（型のスケールの外。tokens.css の --text-lg は仕様外）。本文・ラベルは text-sm、セクションの見出しは text-base、ページの見出しは text-2xl（PageHeader が持つ）を使う（docs/design-system/README.md §3、#5522）。"
           },
           {
+            "selector": ":matches(Literal[value=/^(?=[\\s\\S]*(?:^|\\s)(?:\\S+:)*!?break-words(?![\\w-]))(?=[\\s\\S]*(?:overflow-wrap:anywhere|(?:^|\\s)(?:\\S+:)*!?(?:wrap-anywhere|pr-break-anywhere)(?![\\w-])))/], TemplateElement[value.raw=/^(?=[\\s\\S]*(?:^|\\s)(?:\\S+:)*!?break-words(?![\\w-]))(?=[\\s\\S]*(?:overflow-wrap:anywhere|(?:^|\\s)(?:\\S+:)*!?(?:wrap-anywhere|pr-break-anywhere)(?![\\w-])))/])",
+            "message": "break-words（overflow-wrap: break-word）と [overflow-wrap:anywhere]・wrap-anywhere・pr-break-anywhere を同じ要素に併せて書かない。生成される CSS の順で break-word が勝ち、anywhere が効かない（表・flex の列の最小の幅が長い語の幅から縮まず、表が横にあふれる）。どこでも折るなら break-words を消し、語の区切りで折る（列を縮めない）なら anywhere を消して 1 つにする（#6310。docs/agents/ui.md「切れてはいけない文字」）。"
+          },
+          {
             "selector": ":matches(Literal[value=/(?:^|\\s)(?:\\S+:)*!?(?:rounded(?:-[trblse]{1,2})?|font-(?:bold|extrabold|black|\\[[7-9]00\\]))(?![\\w-])/], TemplateElement[value.raw=/(?:^|\\s)(?:\\S+:)*!?(?:rounded(?:-[trblse]{1,2})?|font-(?:bold|extrabold|black|\\[[7-9]00\\]))(?![\\w-])/])",
             "message": "接尾辞なしの rounded と font-bold（太さ 700 以上）を使わない。角丸は rounded-sm / -md / -lg / -xl（radius.css の整数の px のトークン。接尾辞なしは Tailwind の固定値 0.25rem でトークンを通らない）、太さは font-normal / font-medium / font-semibold の 3 段を使う（docs/design-system/README.md §3、#6164）。"
           },

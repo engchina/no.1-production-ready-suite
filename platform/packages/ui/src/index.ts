@@ -768,6 +768,11 @@ export {
   type RowTitleButtonMaxLines,
 } from "./components/data/row-title-button";
 export {
+  ClampedText,
+  type ClampedTextProps,
+  type ClampedTextMaxLines,
+} from "./components/data/clamped-text";
+export {
   RowActionMenu,
   ObjectActionBar,
   splitObjectActions,

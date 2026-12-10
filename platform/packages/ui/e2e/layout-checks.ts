@@ -28,7 +28,7 @@
  * - `findNarrowTableViolations`: 狭い画面（48rem 未満）で、列を畳む一覧の表（`DataTable` の列の `narrow`）が横にあふれる・
  *   行の最後の列（行の操作・状態）が表か画面の外に出る（#6297）
  * - `findClippedNameTexts`: 共有の部品の中で切れてはいけない名前（集計の指標のラベル・候補の一覧の行の名前が
- *   バッジに幅を奪われたもの）の切れ（#6318・#6319）
+ *   バッジに幅を奪われたもの）の切れ（#6318・#6319）と、一覧の表のセルで全体を見る手段の無い省略（#6320）
  *
  * 製品の spec は相対パスで import し（RAG・Agent `../../platform/packages/ui/e2e/layout-checks`、NL2SQL
  * `../../../../platform/packages/ui/e2e/layout-checks`）、結果を製品の `expect` で確かめる:
@@ -1345,13 +1345,16 @@ export async function measureFileDropzones(page: EvaluatePage): Promise<FileDrop
 
 /** 切れてはいけない名前（`findClippedNameTexts`）。 */
 export interface ClippedNameText {
-  /** 名前の種類（`metric-label`: 集計の指標のラベル。`list-picker-label`: 候補の一覧の行の名前）。 */
-  kind: "metric-label" | "list-picker-label";
+  /**
+   * 名前の種類（`metric-label`: 集計の指標のラベル。`list-picker-label`: 候補の一覧の行の名前。
+   * `table-cell-text`: 一覧の表のセルで、全体を見る手段の無いまま省略した文）。
+   */
+  kind: "metric-label" | "list-picker-label" | "table-cell-text";
   /** 切れた名前（先頭 40 文字）。 */
   text: string;
-  /** 名前の箱の幅（px）。 */
+  /** 名前の箱の幅（px。`table-cell-text` で行数の省略なら箱の高さ）。 */
   clientWidth: number;
-  /** 名前そのものの幅（px）。 */
+  /** 名前そのものの幅（px。`table-cell-text` で行数の省略なら文の高さ）。 */
   scrollWidth: number;
   /** 行の幅（px。`list-picker-label` だけ。ほかは 0）。 */
   rowWidth: number;
@@ -1365,11 +1368,16 @@ export interface ClippedNameText {
  * - 候補の一覧（`ListPicker`。`[data-list-picker-label]`）の行の名前は、行の高さが固定なので 1 行で省略してよい
  *   （全体は `title`）が、右端の状態・理由のバッジに幅を奪われて行の幅の半分より狭く切れていれば返す
  *   （狭い一覧ではバッジを補足の行へ回し、名前に行の幅をすべて渡す）。
+ * - 一覧の表（`DataTable`。`[data-data-table]`）のセルの中で、`text-overflow: ellipsis`（`truncate`）か行数
+ *   （`line-clamp-*`）で実際に省略している文のうち、全体を見る手段の無いものを返す（#6320）。手段があるとみなすのは、
+ *   自分か祖先（セルの中）に `title` がある・行の題名（`RowTitleButton`。切り詰めると Tooltip）の中・共有の
+ *   `ClampedText`（省略したときだけ `title`。全文は詳細）・選択欄（`role="combobox"`・`select`。開くと全体が見える）の
+ *   中のもの。名前は省略せずに折り返す。
  */
 export async function findClippedNameTexts(page: EvaluatePage): Promise<ClippedNameText[]> {
   return page.evaluate(() => {
     const results: {
-      kind: "metric-label" | "list-picker-label";
+      kind: "metric-label" | "list-picker-label" | "table-cell-text";
       text: string;
       clientWidth: number;
       scrollWidth: number;
@@ -1397,6 +1405,29 @@ export async function findClippedNameTexts(page: EvaluatePage): Promise<ClippedN
         scrollWidth: el.scrollWidth,
         rowWidth,
       });
+    }
+    for (const cell of Array.from(document.querySelectorAll<HTMLElement>("[data-data-table] td, [data-data-table] tbody th"))) {
+      for (const el of Array.from(cell.querySelectorAll<HTMLElement>("*"))) {
+        const style = getComputedStyle(el);
+        const ellipsis = style.textOverflow === "ellipsis" && style.overflowX !== "visible" && el.scrollWidth > el.clientWidth + 1;
+        const clampValue = style.getPropertyValue("-webkit-line-clamp");
+        const lineClamped = clampValue !== "" && clampValue !== "none" && el.scrollHeight > el.clientHeight + 1;
+        if (!ellipsis && !lineClamped) continue;
+        if (!el.checkVisibility() || !(el.textContent ?? "").trim()) continue;
+        // 選択欄の値（開くと全体が見える）は省略してよい（docs/agents/ui.md「切れてはいけない文字」）。
+        if (el.closest("[data-row-title-button], [data-clamped-text], [role='combobox'], select")) continue;
+        let titled: HTMLElement | null = el;
+        while (titled && titled !== cell && !titled.getAttribute("title")) titled = titled.parentElement;
+        if (titled && titled !== cell) continue;
+        if (cell.getAttribute("title")) continue;
+        results.push({
+          kind: "table-cell-text",
+          text: (el.textContent ?? "").trim().slice(0, 40),
+          clientWidth: ellipsis ? el.clientWidth : el.clientHeight,
+          scrollWidth: ellipsis ? el.scrollWidth : el.scrollHeight,
+          rowWidth: 0,
+        });
+      }
     }
     return results;
   }, undefined);

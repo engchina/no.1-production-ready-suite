@@ -40,6 +40,7 @@ const RAW_HEX = "生の hex 色は使わない";
 const PX_SPACING = "余白（gap / space / p / m）を任意の px";
 const BARE_OUTLINE_NONE = "focus-visible:outline-* の無い outline-none";
 const TEXT_LG = "text-lg を使わない";
+const MIXED_OVERFLOW_WRAP = "break-words（overflow-wrap: break-word）と";
 const BARE_ROUNDED_BOLD = "接尾辞なしの rounded と font-bold";
 const VISUAL_ORDER = "見た目の順を CSS";
 const METRIC_TILE = "集計の指標のタイル";
@@ -572,6 +573,20 @@ const c = <h2 className="text-base font-semibold" />;
 const d = <h1 className="text-xl text-lg-custom" />;
 `);
     expect(linesWith(messages, TEXT_LG)).toEqual([2, 3]);
+  });
+
+  it("break-words と anywhere の折り返しの併記を検出し、どちらか 1 つは許す（#6310）", async () => {
+    const messages = await lint(`
+const a = <p className="break-words text-sm [overflow-wrap:anywhere]" />;
+const b = <p className={\`[overflow-wrap:anywhere] md:break-words \${tone}\`} />;
+const c = <p className="wrap-anywhere break-words" />;
+const d = <p className="pr-break-anywhere break-words" />;
+const e = <p className="break-words text-sm" />;
+const f = <p className="text-sm [overflow-wrap:anywhere]" />;
+const g = <p className="break-words-x [overflow-wrap:anywhere]" />;
+const h = cn("break-words", "[overflow-wrap:anywhere]");
+`);
+    expect(linesWith(messages, MIXED_OVERFLOW_WRAP)).toEqual([2, 3, 4, 5]);
   });
 
   it("接尾辞なしの rounded と太さ 700 以上を検出し、トークンの角丸と 3 段の太さは許す（#6164）", async () => {

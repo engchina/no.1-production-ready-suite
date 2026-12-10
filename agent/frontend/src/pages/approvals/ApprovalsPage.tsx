@@ -555,7 +555,7 @@ function ApprovalFact({
   return (
     <div className={className}>
       <dt className="text-xs text-fg-muted">{label}</dt>
-      <dd className={`break-words text-sm text-fg [overflow-wrap:anywhere]${mono ? " font-mono" : ""}`}>{value}</dd>
+      <dd className={`text-sm text-fg [overflow-wrap:anywhere]${mono ? " font-mono" : ""}`}>{value}</dd>
     </div>
   );
 }

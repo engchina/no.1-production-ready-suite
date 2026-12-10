@@ -24,7 +24,7 @@ updated: 2026-12-10
 | ファイル / フォルダ | 何か | 扱い |
 |---|---|---|
 | `ARCHITECTURE.md` | **3アプリがこの DS をどう使うかの契約書。3チーム全員が読む** | 最初にこれを読む |
-| `adherence.oxlintrc.json` + `design-system-plugin.mjs` | 生の hex / 余白の任意の px / focus-visible の無い outline-none / text-lg / inline style の生の px / 書体 / 型・角丸の任意値 / 旧トークン名 / 内部パス import / loading 中のラベル差し替え / 任意の表示（「(任意)」・placeholder の「任意」）/ 手書きの必須表示 / 淡い色の面の `data-surface-tint` の付け忘れを検出する lint ルール | 各製品の lint 設定から相対パス（`../../platform/…`）で参照する（`platform/AGENTS.md`「lint」節） |
+| `adherence.oxlintrc.json` + `design-system-plugin.mjs` | 生の hex / 余白の任意の px / focus-visible の無い outline-none / text-lg / `break-words` と `[overflow-wrap:anywhere]` の併記 / inline style の生の px / 書体 / 型・角丸の任意値 / 旧トークン名 / 内部パス import / loading 中のラベル差し替え / 任意の表示（「(任意)」・placeholder の「任意」）/ 手書きの必須表示 / 淡い色の面の `data-surface-tint` の付け忘れを検出する lint ルール | 各製品の lint 設定から相対パス（`../../platform/…`）で参照する（`platform/AGENTS.md`「lint」節） |
 | `components-reference.md` | 部品ごとの props の型・使い方・製品の分担の参照 | 正は `platform/packages/ui/src` の型と実装。最初の参照実装（React + インラインスタイルの jsx）は [保管した記録](../archive/design-system-initial-reference-implementation.md) へ移した |
 | `reference/` | **目視確認用の HTML**（色のトークンと文字の見本） | ブラウザで開いて、今の値（ライト / ダーク）とコントラスト比を確かめる。製品コードではない |
 
@@ -111,6 +111,7 @@ updated: 2026-12-10
 | 識別子の見せ方: `IdentifierText` / `IdentifierList`（新規）— ★ 等幅の識別子は語の途中で折らない（#6299） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
 | `ListToolbar` / `ListPicker` / `LoadMoreFooter`（新規）— ★ 検索欄は左、大量の候補は一覧で選ぶ（#600） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
 | 集計の指標のタイル: `MetricTile`（新規）— ★ 指標の名前は切らない（#6319） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
+| 一覧の表のセルの文字: `ClampedText`（新規）— ★ 名前は折り返し、詳細で読める長い文だけを省略する（#6320） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
 | `ColumnBrowser`（新規）— ★ 階層の一覧は列で見て、ページ全体を伸ばさない（#2141） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
 | 一覧の絞り込み: `FilterSelect` / `FilterChipGroup` / 条件のクリア（新規）— ★ ツールバーの部品は同じ高さで中心をそろえ、欄の上にラベルを置かない（#1933） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
 | 実行履歴: `RunHistoryTable` / `RunHistoryToolbar` / `RunStatusBadge` / `RunSummary` / `RunTimeline`（新規）— ★ 3 製品の実行履歴を同じ列・状態・詳細の順にする（#1955） | [decisions-lists-chat.md](./decisions-lists-chat.md) |

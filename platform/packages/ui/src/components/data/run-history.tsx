@@ -718,7 +718,7 @@ export function RunHistoryTable<T>({
     columns.push({
       key: "models",
       header: labels.columns.models,
-      className: cn(WIDE_ONLY, "min-w-[10rem] max-w-[18rem] break-words text-fg [overflow-wrap:anywhere]"),
+      className: cn(WIDE_ONLY, "min-w-[10rem] max-w-[18rem] text-fg [overflow-wrap:anywhere]"),
       headerClassName: WIDE_ONLY,
       render: (row) => {
         const models = toItem(row).models;

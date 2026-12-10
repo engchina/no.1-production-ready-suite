@@ -256,10 +256,10 @@ function RunStepDetailsBody({ details, labels: labelsInput, className, testId }:
         <dl className="grid min-w-0 items-center gap-x-3 gap-y-1 @md:grid-cols-[10rem_minmax(0,1fr)]">
           {fields.map((field, index) => (
             <div key={`${field.label}-${index}`} className="contents">
-              <dt className={cn("min-w-0 break-words text-fg-muted [overflow-wrap:anywhere]", "flex items-center")}>{field.label}</dt>
+              <dt className={cn("min-w-0 text-fg-muted [overflow-wrap:anywhere]", "flex items-center")}>{field.label}</dt>
               <dd
                 className={cn(
-                  "flex min-w-0 flex-wrap items-center gap-2 whitespace-pre-wrap break-words text-fg [overflow-wrap:anywhere]",
+                  "flex min-w-0 flex-wrap items-center gap-2 whitespace-pre-wrap text-fg [overflow-wrap:anywhere]",
                   field.mono && "font-mono",
                   field.tabular && "tnum",
                   field.copyValue && "flex flex-wrap items-center gap-2"
@@ -393,6 +393,6 @@ function CallBody({ text }: { text: string }) {
   if (/^\s*[[{]/.test(text)) {
     try { json = JSON.stringify(JSON.parse(text), null, 2); } catch { /* 不完全な記録は本文のまま表示する。 */ }
   }
-  return json ? <pre className="min-w-0 whitespace-pre-wrap break-words font-mono text-xs leading-5 text-fg [overflow-wrap:anywhere]">{json}</pre> :
+  return json ? <pre className="min-w-0 whitespace-pre-wrap font-mono text-xs leading-5 text-fg [overflow-wrap:anywhere]">{json}</pre> :
     <MarkdownText text={text} className="text-xs leading-5 [&_h3]:text-xs [&_h4]:text-xs [&_h5]:text-xs [&_h6]:text-xs" />;
 }

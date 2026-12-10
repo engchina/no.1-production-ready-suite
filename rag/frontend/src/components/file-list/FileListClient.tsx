@@ -1046,9 +1046,8 @@ function documentColumns({
       render: (doc) => (
         <Link
           to={`${APP_ROUTES.documents}/${doc.id}`}
-          // 狭い画面は折り返して全体を見せ、列のある画面では 1 行に省略する（#6297）。
-          className="block font-medium text-accent-fg [overflow-wrap:anywhere] hover:underline md:truncate"
-          title={doc.file_name}
+          // ファイル名は切らずに列の幅で折り返す（#6320。title はタッチ・キーボードで出ないので、省略しない）。
+          className="block font-medium text-accent-fg [overflow-wrap:anywhere] hover:underline"
         >
           {doc.file_name}
         </Link>
