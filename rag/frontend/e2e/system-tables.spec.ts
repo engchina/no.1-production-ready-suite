@@ -1,3 +1,4 @@
+import { countIdentifiers, findIdentifierWrapViolations } from "../../../platform/packages/ui/e2e/identifier-checks";
 import { expect, test, type Page } from "./fixtures/test";
 import { mockAuthUser, mockLocalAuth } from "./_helpers";
 
@@ -1269,4 +1270,55 @@ test("vector memory を取得できない環境では取れない値を「—」
   await page.goto("/settings/system-tables");
   const section = page.getByTestId("system-tables-vector-memory");
   await expect(section).toContainText("— / — / —");
+});
+
+// #6299: 上段のカード・一覧の識別子（migration の名前・索引名・オブジェクト名）は、語の途中で折らない（合成の長い名前）。
+test("システムテーブルの識別子は区切りの位置でだけ折る（#6299）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name === "mobile";
+  if (!mobile) await page.setViewportSize({ width: 1440, height: 900 });
+  const migration = "20261101_014_synthetic_long_migration_name_for_wrap_check";
+  await mockSettings(page, {
+    initialStatus: "outdated",
+    statusExtra: {
+      schema_head: migration,
+      applied_versions: ["20261101_013_synthetic_previous_migration"],
+      pending_versions: [migration],
+      vector_memory: {
+        available: true,
+        error_code: null,
+        pool_allocated_bytes: 128 * 1048576,
+        pool_used_bytes: 96 * 1048576,
+        pool_free_bytes: 32 * 1048576,
+        indexes: [
+          {
+            name: "RAG_SYNTHETIC_CHUNK_EMBEDDINGS_FOR_WRAP_CHECK_HNSW_IDX",
+            table_name: "RAG_CHUNK_EMBEDDINGS",
+            column_name: "EMBEDDING",
+            loaded: false,
+            estimated_bytes: 57.1 * 1048576,
+            used_bytes: null,
+            error_code: null,
+          },
+        ],
+      },
+    },
+  });
+  await page.goto("/settings/system-tables");
+  const card = page.locator("#system-tables");
+  await expect(card.getByText(migration, { exact: true }).first()).toBeVisible();
+  await card.getByText(/管理オブジェクトの詳細を表示/).click();
+  await expect(card.getByRole("table")).toBeVisible();
+  const screenshotDir = process.env.IDENTIFIER_SCREENSHOT_DIR;
+  if (screenshotDir) {
+    await page.screenshot({
+      path: `${screenshotDir}/rag-system-tables-${mobile ? "mobile-375" : "desktop"}.png`,
+      animations: "disabled",
+    });
+  }
+  expect(await countIdentifiers(page, "#system-tables")).toBeGreaterThanOrEqual(4);
+  expect(await findIdentifierWrapViolations(page, "#system-tables")).toEqual([]);
+  const pageOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  );
+  expect(pageOverflow).toBeLessThanOrEqual(1);
 });

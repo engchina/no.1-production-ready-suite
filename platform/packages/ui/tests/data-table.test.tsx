@@ -107,6 +107,17 @@ describe("DataTable の一覧向け機能", () => {
     expect(html.match(/data-row-kind="detail"/g)).toHaveLength(1);
   });
 
+  it("rowHeaderLabel は行見出しに元の値の読み上げ名を付ける（<wbr> の空白を避ける。#6299）", () => {
+    const html = renderToStaticMarkup(
+      <DataTable
+        columns={[{ ...columns[0], sortable: false, rowHeader: true, rowHeaderLabel: (row) => `X_${row.name}` }, columns[1]]}
+        rows={rows}
+        getRowKey={(row) => row.id}
+      />
+    );
+    expect(html).toContain('<th scope="row" aria-label="X_ALPHA"');
+  });
+
   it("読込中は loadingRows 行のスケルトンを出す", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={[]} getRowKey={(row) => row.id} loading loadingRows={5} />);
     expect(html.match(/data-row-kind="skeleton"/g)).toHaveLength(5);

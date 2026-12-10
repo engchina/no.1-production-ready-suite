@@ -37,6 +37,7 @@ import {
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
   ExecutionConfirmationField,
+  IdentifierText,
   RowTitleButton,
   LoadMoreFooter,
   ListToolbar,
@@ -55,7 +56,6 @@ import {
 import { listCountLabels, listToolbarLabels } from "@/lib/pagination-labels";
 import { FIXED_SPLIT_STORAGE_PREFIX, LIST_DETAIL_STORAGE_PREFIX } from "@/lib/ui-store";
 import { ErrorState } from "@/components/StateViews";
-import { IdentifierText } from "@/components/IdentifierText";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -650,7 +650,7 @@ export function DbSingleObjectPickerList({
             <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted md:hidden" data-testid="db-object-picker-row-meta">
               {item.kindLabel ? <StatusBadge icon={false} variant={item.kindVariant ?? "neutral"} label={item.kindLabel} /> : null}
               <span className="whitespace-nowrap font-sans text-fg">{item.rowCountLabel || "-"}</span>
-              <IdentifierText value={item.owner || "-"} className="font-mono" />
+              <IdentifierText value={item.owner || "-"} />
             </span>
           </div>
         );

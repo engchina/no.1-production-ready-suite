@@ -220,7 +220,7 @@ import { DEFAULT_ROADMAP_LABEL, RoadmapBadge, SelectField } from "@production-re
 |---|---|
 | 面は中立（`--color-surface-sunken` + `--color-border`）。入力前は danger 色を使わない | 操作前から赤いと、エラーが起きているように見える（README §4「確認語欄（実行確認語）の色」、UX 契約 messaging §3.5） |
 | 見出しの行に「入力条件: `{phrase}`」と状態のバッジ（未入力 / 不一致 / 確認済み）。バッジは `aria-live="polite"` | 状態を色だけで示さない。入力の結果を読み上げで知らせる |
-| 確認語は等幅・太字で、`.` / `_` / `$` / `#` の直後で折り返す（`<wbr>`） | 識別子（`ADMIN_EXECUTE`・`OWNER.OBJECT`）を読み違えない。375px でも横にはみ出さない |
+| 確認語は等幅・太字で、区切り（`.` / `_` / `$` / `#` など）の直後で折り返す（共有の `IdentifierText`。#6299） | 識別子（`ADMIN_EXECUTE`・`OWNER.OBJECT`）を読み違えない。375px でも横にはみ出さない |
 | 一致しない語を入れたときだけ `aria-invalid="true"`、説明文とバッジを danger 色にする | 空白だけの入力は未入力として扱う |
 | 入力欄は下の操作行（実行・取消）と同じ lg（`--control-height-lg` の 40px、タッチ端末は 44px。#613 で 44px 固定から変更）、`required` / `aria-required`、説明を `aria-describedby`。自動補完・自動修正・スペルチェックをしない。フォーカス中は枠線を `--color-danger-fg` にする（ring は重ねない） | 操作行と同じ高さの段にそろえる（README §4「操作部品の高さと幅」）。確認語は手で入力させる |
 | 実行 / キャンセル等の操作は `actions` で渡し、区切り線（`border-t`）の下に置く。640px 未満は縦に並べる | 確認語と実行を 1 つの区画にまとめる（README §4「カード内の操作行」） |

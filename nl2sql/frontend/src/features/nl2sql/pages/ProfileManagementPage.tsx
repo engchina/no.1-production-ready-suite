@@ -35,6 +35,7 @@ import {
   TableSkeleton,
   FormSkeleton,
   ExecutionConfirmationField,
+  IdentifierText,
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
   RowTitleButton,
@@ -47,7 +48,6 @@ import {
 } from "@production-ready/ui";
 import { RoleNameBadges } from "@production-ready/system-settings";
 import { ErrorState } from "@/components/StateViews";
-import { IdentifierText } from "@/components/IdentifierText";
 
 import { PageHeaderStatusBadge } from "@/components/PageHeaderStatusBadge";
 import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
@@ -475,7 +475,8 @@ function ProfileList({
                 <RowTitleButton
                   // 375px では名前列が狭く、区切りのない名前（PROFILE_EMP 等）の min-content が隣の列へはみ出すため、
                   // `_` の位置を優先して折り返し、最後の手段として任意位置で折り返す。
-                  title={<IdentifierText value={profile.name} />}
+                  // プロファイルの名前は利用者が付けた名前なので、等幅にしない（題名の書体のまま）。
+                  title={<IdentifierText value={profile.name} className="font-sans" />}
                   subtitle={<span className="line-clamp-2">{profile.category || "-"}</span>}
                   current={profile.id === selectedProfileId}
                   aria-label={t("profiles.action.selectProfile", { name: profile.name })}

@@ -148,6 +148,88 @@ export interface RowTitleButtonProps
 
 ---
 
+## IdentifierText / IdentifierList — **新規**（#6299）
+
+等幅の識別子（ID・ツール名・モデルの ID・DB のオブジェクト名・migration の名前など）の表示です。どの見せ方をどこで使うかと理由は README §4「識別子の見せ方」。
+
+```tsx
+import { DataTable, IdentifierList, IdentifierText } from "@production-ready/ui";
+
+<DataTable<AuditRecord>
+  columns={[
+    {
+      key: "tool_name",
+      header: t("audit.toolName"),
+      // 折る名前の列: 代表的な長さの幅と、1〜2 区間が 1 行に入る下限
+      className: "w-80 min-w-40",
+      render: (record) => <IdentifierText value={record.tool_name} className="block font-medium text-fg" />,
+    },
+    {
+      key: "trace_id",
+      header: t("run.auditTrace"),
+      // 省略する ID の列: 列の幅は列の定義が決める（識別子は列を広げない）
+      className: "w-44 min-w-32",
+      render: (record) => (
+        <IdentifierText
+          value={record.trace_id}
+          truncate
+          copy={identifierCopyLabels(t("run.auditTrace"))} // 文言は製品の i18n（{ label, copiedMessage, failedMessage }）
+        />
+      ),
+    },
+    // …
+  ]}
+  rows={records}
+  getRowKey={(record) => record.id}
+/>
+
+// 識別子の並び。識別子の間で先に折り、長い識別子だけ区切りの位置で折る
+<IdentifierList values={result.tool_calls} className="text-xs text-fg-muted" />
+```
+
+```ts
+export const IDENTIFIER_WRAP_DELIMITERS = "._$#-/:";
+/** 区切りの並びの直後で分ける（連結すると元の値に戻る）。 */
+export function identifierWrapSegments(value: string): string[];
+
+export interface IdentifierCopyLabels {
+  label: string;
+  copiedMessage: string;
+  failedMessage: string;
+}
+
+export interface IdentifierTextProps {
+  /** 識別子の全体。コピー・検索・読み上げの文字は、どの見せ方でもこの値のまま。 */
+  value: string;
+  /** 1 行に収め、収まらない分を末尾の「…」で省略する（全体は title）。既定は区切りの位置でだけ折る。 */
+  truncate?: boolean;
+  /** 渡すと、値をコピーするボタン（行内・アイコンだけ）を後ろに置く。 */
+  copy?: IdentifierCopyLabels;
+  /** 文字の追加 class（大きさ・色・太さ）。既定は等幅で、大きさと色は置き場所から受け継ぐ。 */
+  className?: string;
+  "data-testid"?: string;
+}
+
+export interface IdentifierListProps {
+  values: readonly string[];
+  className?: string;
+  "data-testid"?: string;
+}
+```
+
+| 決めたこと | 理由 |
+|---|---|
+| 既定は `<span data-identifier="wrap">` に、区切り（`IDENTIFIER_WRAP_DELIMITERS`）の直後の `<wbr>` と `overflow-wrap: break-word` | 区切りの位置でだけ折る。`break-word` は中身の最小の幅を縮めないので、表の列が最も長い区間より狭くならない（`anywhere` は列を 1 文字の幅まで縮める） |
+| `truncate` は `<span data-identifier="truncate" title={value}>` に `block w-0 min-w-full truncate`（`copy` つきは flex の行の中の `w-0 min-w-0 flex-1 truncate`）。`<wbr>` は挟まない | 自分の幅を 0 として数えさせ、置き場所の幅いっぱいに出す。折らない長い値が表の列を広げない。**置き場所に幅が要る**（表の列は `w-*`。幅が中身で決まる入れ物に置くと幅が 0 になる） |
+| `copy` は共有の `CopyButton`（`inline`・`iconOnly`・`variant="ghost"`）。文言は製品の i18n から渡す | 読み取り専用の識別子の行内コピーの形（「CopyButton」）。ポインターでは 24px、タッチ端末では 44px |
+| `IdentifierList` は `flex flex-wrap` で、識別子ごとの入れ物（`min-w-0`）に「,」まで入れる | 識別子の間で先に折り、1 つの識別子が置き場所より長いときだけその中の区切りで折る。「,」が行頭に来ない |
+| `className` は文字の要素に付く（`tailwind-merge` で既定を上書きできる。`font-sans` など） | 大きさ・色・太さは置き場所で違う。識別子だけの行は `block` を渡して、行そのものを等幅にする |
+
+- 製品の置き換え（#6299）: Agent（品質評価のケース別結果・評価の比較のツールの列、業務 Agent の一覧のモデルの列、監査ログの実行 ID・ツール名・エラーコード・トレース ID）、system-settings（システムテーブルのカードの migration の名前・索引名・不足している列・外部キー・オブジェクト名）、NL2SQL（製品の `components/IdentifierText.tsx` と `identifierWrapSegments` を消して共有の部品へ。`DbObjectName` は表示の形（`OWNER.OBJECT`・大きさ・色）を持つ製品の部品のまま、折り返しに共有の部品を使う）、`ExecutionConfirmationField` の確認語。
+- 単体テストは `packages/ui/tests/identifier-text.test.tsx`。実ブラウザは Agent `e2e/identifier-columns.spec.ts`・3 製品の `system-tables.spec.ts`（desktop 1440px / 375px。共有の `e2e/identifier-checks.ts` の `findIdentifierWrapViolations`）。
+
+---
+
 ## SearchField — **新規**（#535）
 
 一覧の絞り込み（画面上の一覧・表を名前などで絞る）の検索欄。入力に合わせて絞り込み（debounce 300ms、Enter はすぐ）、IME の変換中は絞り込まず、消去と件数の読み上げを持ちます。検索ボタンは置きません。決めたことの表は README §4「`SearchField`」、どの検索に使うか（重い検索は明示実行）は UX 契約 [page-archetypes.md「一覧の絞り込みの検索」](../ux-contracts/page-archetypes.md#一覧の絞り込みの検索535)。

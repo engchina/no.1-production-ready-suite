@@ -1,4 +1,4 @@
-import { IdentifierText } from "@/components/IdentifierText";
+import { IdentifierText } from "@production-ready/ui";
 
 import { formatDbObjectName, type DbObjectNameSource } from "../dbObjectIdentity";
 

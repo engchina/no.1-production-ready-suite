@@ -4,7 +4,7 @@ version: 1.2.0
 status: approved
 owner: platform
 created: 2026-09-13
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 # デザインシステムの正本（トークン・部品ごとの決定・見た目の変更・検収基準）
@@ -108,6 +108,7 @@ updated: 2026-12-09
 | 操作部品の角丸（新設）— `--radius-control`（#384） | [decisions-controls.md](./decisions-controls.md) |
 | `DataTable`（変更） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
 | `RowTitleButton`（新規）— ★ 一覧の行の題名のボタンは 1 つの実装（#421） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
+| 識別子の見せ方: `IdentifierText` / `IdentifierList`（新規）— ★ 等幅の識別子は語の途中で折らない（#6299） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
 | `ListToolbar` / `ListPicker` / `LoadMoreFooter`（新規）— ★ 検索欄は左、大量の候補は一覧で選ぶ（#600） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
 | `ColumnBrowser`（新規）— ★ 階層の一覧は列で見て、ページ全体を伸ばさない（#2141） | [decisions-lists-chat.md](./decisions-lists-chat.md) |
 | 一覧の絞り込み: `FilterSelect` / `FilterChipGroup` / 条件のクリア（新規）— ★ ツールバーの部品は同じ高さで中心をそろえ、欄の上にラベルを置かない（#1933） | [decisions-lists-chat.md](./decisions-lists-chat.md) |

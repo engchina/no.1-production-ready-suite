@@ -12,6 +12,7 @@ import {
   CardTitle,
   DataTable,
   EmptyState,
+  IdentifierText,
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
   ListToolbar,
@@ -24,6 +25,7 @@ import {
   StatusBadge,
   toast,
   type DataTableColumn,
+  type IdentifierCopyLabels,
   PageBody,
   isSubmitEnter,
   SearchableSelectField,
@@ -373,16 +375,29 @@ export function AuditPage() {
   );
 }
 
+/** ID のコピーのボタンの文言（実行の詳細の ID のコピーと同じ文）。 */
+function identifierCopyLabels(label: string): IdentifierCopyLabels {
+  return {
+    label: t("trace.details.copyIdentifier", { label }),
+    copiedMessage: t("trace.details.identifierCopied", { label }),
+    failedMessage: t("trace.details.identifierCopyFailed", { label }),
+  };
+}
+
 function AuditRecordsTable({ records }: { records: ToolCallAuditRecord[] }) {
   const columns: DataTableColumn<ToolCallAuditRecord>[] = [
     {
       key: "run_goal",
       header: t("audit.runGoal"),
-      className: "max-w-72",
+      // 実行 ID（省略する）は列を広げないので、列の幅をここで決める。表が狭いときは下限まで縮む。
+      className: "w-72 min-w-48 max-w-72",
       render: (record) => (
         <>
           <p className="break-words text-sm font-medium text-fg [overflow-wrap:anywhere]">{record.run_goal}</p>
-          <p className="mt-1 break-all font-mono text-xs text-fg-muted">{record.run_id}</p>
+          {/* ID は 1 行に収めて省略し、全体は title とコピーで見せる（#6299）。 */}
+          <div className="mt-1 text-xs text-fg-muted">
+            <IdentifierText value={record.run_id} truncate copy={identifierCopyLabels(t("audit.runId"))} />
+          </div>
           <p className="mt-1 text-xs text-fg-muted">{formatDate(record.run_created_at)}</p>
         </>
       ),
@@ -396,11 +411,14 @@ function AuditRecordsTable({ records }: { records: ToolCallAuditRecord[] }) {
     {
       key: "tool_name",
       header: t("audit.toolName"),
+      // 長いツール名（40 文字ほど）が 1 行に入る幅。表が狭いときは下限（区切りの 1〜2 区間が 1 行に入る幅）まで縮む。
+      className: "w-80 min-w-40",
       render: (record) => (
         <>
-          <p className="break-all font-mono font-medium text-fg">{record.tool_name}</p>
+          {/* 名前として読む識別子は、区切りの位置でだけ折る（#6299）。 */}
+          <IdentifierText value={record.tool_name} className="block font-medium text-fg" />
           {record.error_code ? (
-            <p className="mt-1 break-words font-mono text-xs text-danger-fg [overflow-wrap:anywhere]">{record.error_code}</p>
+            <IdentifierText value={record.error_code} className="mt-1 block text-xs text-danger-fg" />
           ) : null}
         </>
       ),
@@ -470,10 +488,17 @@ function AuditRecordsTable({ records }: { records: ToolCallAuditRecord[] }) {
     {
       key: "trace_id",
       header: t("run.auditTrace"),
-      className: "max-w-48",
+      // ID の先頭の 12 文字ほどとコピーのボタンが入る幅。表が狭いときは下限まで縮んで、ID の省略が増える。
+      className: "w-44 min-w-32",
       render: (record) => (
         <>
-          <p className={`break-all text-xs text-fg-muted${record.trace_id ? " font-mono" : ""}`}>{record.trace_id ?? "-"}</p>
+          {record.trace_id ? (
+            <div className="text-xs text-fg-muted">
+              <IdentifierText value={record.trace_id} truncate copy={identifierCopyLabels(t("run.auditTrace"))} />
+            </div>
+          ) : (
+            <p className="text-xs text-fg-muted">-</p>
+          )}
           {record.artifact_ids.length ? (
             <p className="mt-1 text-xs text-fg-muted">{`${t("run.auditArtifacts")}: ${record.artifact_ids.length}`}</p>
           ) : null}

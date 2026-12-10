@@ -17,6 +17,8 @@ import {
   DEFAULT_PAGE_SIZE,
   Disclosure,
   EmptyState,
+  IdentifierList,
+  IdentifierText,
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
   ListSkeleton,
@@ -1312,10 +1314,21 @@ function ToolSelection({ result }: { result: EvaluationCaseResult }) {
           }
         />
       )}
-      <span className="break-all font-mono text-fg-muted">
-        {result.tool_calls.length ? result.tool_calls.join(", ") : t("evaluation.tools.none")}
-        {result.blocked_tool_calls?.length ? <span className="block text-warning-fg">{t("evaluation.tools.blocked", { tools: result.blocked_tool_calls.join(", ") })}</span> : null}
-        {result.executed_tool_calls ? <span className="block text-fg-muted">{t("evaluation.tools.executed", { tools: result.executed_tool_calls.join(", ") || t("evaluation.tools.none") })}</span> : null}
+      {/* ツール名は語の途中で折らない。名前の間で先に折り、長い名前だけ区切りの位置で折る（#6299）。 */}
+      <span className="min-w-0 font-mono text-fg-muted">
+        {result.tool_calls.length ? <IdentifierList values={result.tool_calls} /> : t("evaluation.tools.none")}
+        {result.blocked_tool_calls?.length ? (
+          <IdentifierText
+            className="block text-warning-fg"
+            value={t("evaluation.tools.blocked", { tools: result.blocked_tool_calls.join(", ") })}
+          />
+        ) : null}
+        {result.executed_tool_calls ? (
+          <IdentifierText
+            className="block"
+            value={t("evaluation.tools.executed", { tools: result.executed_tool_calls.join(", ") || t("evaluation.tools.none") })}
+          />
+        ) : null}
       </span>
     </span>
   );
