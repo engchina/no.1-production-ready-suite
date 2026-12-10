@@ -4082,36 +4082,9 @@ test("構築入力の指定幅での表示", { tag: "@responsive" }, async ({ pa
   const input = page.locator("#ontology-build-business-text");
   await input.evaluate(el => el.parentElement!.scrollIntoView({ block: "start" }));
   await page.evaluate(() => window.scrollBy(0, -80));
+  await expect(page.getByRole("combobox", { name: "値の採取を設定する表・ビュー" })).toHaveCount(0);
   await expect(input).toBeVisible();
   await page.screenshot({ scale: "css", path: testInfo.outputPath("build-input.png") });
-});
-
-test("構築前に対象表の採取設定を確認し、値の採取をせずに列を除外する", { tag: "@responsive" }, async ({ page }) => {
-  await mockApi(page);
-  let policy: string | null = null;
-  let writes = 0;
-  let samples = 0;
-  await page.route("**/api/nl2sql/metadata-inputs", route => { samples++; return fulfillJson(route, { objects: [] }); });
-  await page.route("**/api/nl2sql/metadata-inputs/sampling-rules", async route => {
-      const body = route.request().postDataJSON();
-      expect(body).toEqual({ owner: "APP", object_name: "ORDERS", column_name: "STATUS", sampling: "exclude" });
-      policy = body.sampling;
-      writes++;
-      return fulfillJson(route, { rule: body });
-  });
-  await page.route("**/api/nl2sql/profiles/default/sampling-options?*", async route => {
-    expect(new URL(route.request().url()).searchParams.get("object_name")).toBe("ORDERS");
-    return fulfillJson(route, { owner: "APP", object_name: "ORDERS", columns: { STATUS: policy } });
-  });
-  await page.goto("/ontology-build?profile=default");
-  await loadOntologyBuildWorkspace(page);
-  await chooseSelectFieldOption(page.getByRole("combobox", { name: "値の採取を設定する表・ビュー" }), "ORDERS");
-  await chooseSelectFieldOption(page.getByRole("combobox", { name: "列", exact: true }), "STATUS");
-  const picker = page.getByRole("combobox", { name: "値の採取", exact: true });
-  await chooseSelectFieldOption(picker, "exclude");
-  await expectSelectFieldValue(picker, "exclude");
-  expect(writes).toBe(1);
-  expect(samples).toBe(0);
 });
 
 test("意味層の概念と結合の詳細を図内検索とキーボードで確認する", { tag: "@responsive" }, async ({ page }, testInfo) => {

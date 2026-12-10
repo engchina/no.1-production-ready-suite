@@ -1,5 +1,4 @@
 import { buildEventStage, orderedBuildProgress } from "./unifiedConcepts";
-import { OntologySamplingSettings } from "./OntologySamplingSettings";
 import { MarkdownPublication } from "./MarkdownPublication";
 import { appendToBusinessText } from "./publicationSummary";
 import { PublishedOntologyDiagnostics } from "./PublishedOntologyDiagnostics";
@@ -559,7 +558,7 @@ function SavedSourceDocumentsList({
 export interface OntologyBuildSectionProps {
   profileId: string | null;
   profileLabel?: string;
-  profileObjects: string[];
+  hasProfileSchemaInput: boolean;
   onPublished?: () => void | Promise<void>;
   onMarkdownStateChange?: (state: OntologyMarkdownState | null) => void;
   markdownRefreshVersion?: number;
@@ -573,7 +572,7 @@ export interface OntologyBuildSectionProps {
 export function OntologyBuildSection({
   profileId,
   profileLabel,
-  profileObjects,
+  hasProfileSchemaInput,
   onPublished,
   onMarkdownStateChange,
   markdownRefreshVersion = 0,
@@ -1279,7 +1278,7 @@ export function OntologyBuildSection({
       const started = await startOntologyBuild(targetProfileId, {
         businessText,
         qaFile,
-        runSchemaNaming: profileObjects.length > 0,
+        runSchemaNaming: hasProfileSchemaInput,
         runQaExtraction: qaFile !== null,
         runTextExtraction: hasBusinessTextInput,
       });
@@ -1550,7 +1549,6 @@ export function OntologyBuildSection({
                 setQaFile(null);
               }}
             />
-            <OntologySamplingSettings key={profileId} profileId={profileId} objects={profileObjects} />
             <SavedSourceDocumentsList
               documents={savedSourceDocuments}
               loading={savedSourceDocumentsLoading}

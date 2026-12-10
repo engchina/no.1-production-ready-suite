@@ -188,7 +188,6 @@ from .models import (
     SampleDataMutationData,
     SampleDataMutationRequest,
     SampleDataset,
-    SchemaSamplingOptions,
     SchemaSamplingRuleData,
     SchemaSamplingRuleRequest,
     SelectAiAgentAssetsData,
@@ -3054,26 +3053,6 @@ def metadata_inputs(req: MetadataInputsRequest) -> ApiResponse[MetadataInputsDat
         return ApiResponse(data=nl2sql_service.load_metadata_inputs(req))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.get(
-    "/profiles/{profile_id}/sampling-options", response_model=ApiResponse[SchemaSamplingOptions]
-)
-def get_sampling_options(
-    profile_id: str, object_name: str, request: Request
-) -> ApiResponse[SchemaSamplingOptions]:
-    try:
-        _assert_profile_access(request, profile_id)
-        principal = _principal_from_request(request)
-        grants = None
-        if get_settings().oracle_deepsec_enabled and not (principal and principal.is_system_admin):
-            grants = principal.data_entitlements if principal else []
-        return ApiResponse(
-            data=nl2sql_service.get_sampling_options(profile_id, object_name, grants=grants)
-        )
-    except (HTTPException, ValueError) as exc:
-        # 未登録と許可外を同じ応答にし、他のプロファイルや表の存在を知らせない。
-        raise HTTPException(status_code=404, detail="採取設定を確認できません。") from exc
 
 
 @router.put("/metadata-inputs/sampling-rules", response_model=ApiResponse[SchemaSamplingRuleData])

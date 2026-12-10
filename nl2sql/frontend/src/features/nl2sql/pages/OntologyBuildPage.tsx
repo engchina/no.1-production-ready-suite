@@ -435,7 +435,10 @@ export function OntologyBuildPage() {
               profileLabel={
                 selectedProfileSummary ? profileDisplayLabel(selectedProfileSummary) : ""
               }
-              profileObjects={[...(selectedProfile?.allowed_tables ?? []), ...(selectedProfile?.allowed_views ?? [])]}
+              hasProfileSchemaInput={
+                (selectedProfile?.allowed_tables?.length ?? 0) > 0 ||
+                (selectedProfile?.allowed_views?.length ?? 0) > 0
+              }
               markdownRefreshVersion={markdownRefreshVersion}
               workspaceFetching={workspaceButtonLoading}
               onPublished={handleOntologyPublished}

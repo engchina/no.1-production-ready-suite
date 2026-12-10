@@ -93,7 +93,6 @@ from app.features.nl2sql.db_admin_chat_corrections import (
     sql_identity,
 )
 from app.features.nl2sql.profile_schema import ProfileSchemaInput, ProfileSchemaPage, schema_page
-from app.security.domain import DataEntitlementRecord
 from app.security.request_actor import (
     actor_scope,
     current_actor_context,
@@ -408,7 +407,6 @@ from .models import (
     SchemaRefreshMode,
     SchemaRefreshPhase,
     SchemaRefreshTargetObject,
-    SchemaSamplingOptions,
     SchemaSamplingRule,
     SchemaSamplingRuleData,
     SchemaSamplingRuleRequest,
@@ -6599,78 +6597,24 @@ class Nl2SqlService:
             )
         return tables, warnings
 
-    def _schema_sampling_rules(
-        self, table: OracleObjectIdentity | None = None
-    ) -> dict[tuple[str, str, str], str]:
+    def _schema_sampling_rules(self) -> dict[tuple[str, str, str], str]:
         """列ごとの値の採取の上書き（`include` / `exclude`）。"""
         if self._incremental_repository is None:
             with self._lock:
                 return {
                     (item["owner"], item["object_name"], item["column_name"]): item["sampling"]
                     for item in self._snapshot_sampling_rules.values()
-                    if table is None
-                    or (item["owner"], item["object_name"]) == (table.owner, table.object_name)
                 }
         rules: dict[tuple[str, str, str], str] = {}
         cursor = None
         while True:
             documents, cursor, _ = self._refresh_job_repository.list_documents_page(
-                _SCHEMA_SAMPLING_RULE_COLLECTION,
-                cursor=cursor,
-                limit=500,
-                payload_filters={"owner": table.owner, "object_name": table.object_name}
-                if table is not None
-                else None,
+                _SCHEMA_SAMPLING_RULE_COLLECTION, cursor=cursor, limit=500
             )
             for item in documents:
                 rules[(item["owner"], item["object_name"], item["column_name"])] = item["sampling"]
             if cursor is None:
                 return rules
-
-    def get_sampling_options(
-        self,
-        profile_id: str,
-        object_name: str,
-        *,
-        grants: Sequence[DataEntitlementRecord] | None,
-    ) -> SchemaSamplingOptions:
-        """許可プロファイルと有効な Data Grant の両方に含まれる列の採取設定だけを返す。"""
-        unavailable = ValueError("採取設定を確認できません。")
-        profile = self.get_profile(profile_id)
-        identity = self._db_admin_object_identity(object_name)
-        if identity.qualified_name not in self.profile_allowed_object_names(profile):
-            raise unavailable
-        visible_columns = None
-        if grants is not None:
-            visible_columns = {
-                column
-                for grant in grants
-                if grant.apply_status == "APPLIED"
-                and grant.capability == "SELECT"
-                and (grant.target_owner, grant.target_object)
-                == (format_object_part(identity.owner), format_object_part(identity.object_name))
-                for column in grant.column_names
-            }
-            if not visible_columns:
-                raise unavailable
-        table = self._metadata_catalog_table(identity)
-        if table is None:
-            raise unavailable
-        rules = self._schema_sampling_rules(identity)
-        options = SchemaSamplingOptions(owner=table.owner, object_name=table.table_name, columns={})
-        for column in table.columns:
-            if (
-                visible_columns is not None
-                and format_object_part(column.column_name) not in visible_columns
-            ):
-                continue
-            rule = rules.get((table.owner, table.table_name, column.column_name))
-            options.columns[column.column_name] = (
-                "include" if rule == "include" else "exclude" if rule == "exclude" else None
-            )
-        if visible_columns is not None and not options.columns:
-            raise unavailable
-        return options
 
     def save_schema_sampling_rule(
         self, request: SchemaSamplingRuleRequest
