@@ -2808,7 +2808,7 @@ class OntologyApiRuntime:
         from .ontology_retrieval import RetrievedContext
 
         ontology, view, scope, complete = self._actor_graph_scope(profile_id, ontology, view)
-        business_release_id = str(MarkdownOntologyWorkspace(self).head(profile_id)["snapshot_id"])
+        business_release_id = MarkdownOntologyWorkspace(self).published_snapshot_id(profile_id)
         if business_release_id and business_release_id != ontology.revision.id:
             raise OntologyVersionConflictError(
                 "ONTOLOGY_CONTEXT_REVISION_CHANGED",
@@ -3110,8 +3110,8 @@ class OntologyApiRuntime:
             ontology = self._query_ontology(request.profile_id)
             # 公開 head は ontology を取った後に読み、同じ版を指すことを確かめる。
             # 別々に読むと、間に公開が入ったとき新しい版のグラフと古い版の公開文脈が混ざる。
-            business_release_id = str(
-                MarkdownOntologyWorkspace(self).head(request.profile_id)["snapshot_id"]
+            business_release_id = MarkdownOntologyWorkspace(self).published_snapshot_id(
+                request.profile_id
             )
             if business_release_id and business_release_id != ontology.revision.id:
                 raise OntologyVersionConflictError(

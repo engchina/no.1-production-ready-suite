@@ -122,7 +122,10 @@ def test_enabling_deepsec_hides_shared_draft_job_preparation_and_cached_release(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.features.nl2sql.models import Nl2SqlOntologyGraphSnapshot, SchemaColumnProfile
-    from app.features.nl2sql.ontology_router import OntologyMarkdownDraftPatch
+    from app.features.nl2sql.ontology_router import (
+        OntologyMarkdownDraftPatch,
+        QuerySessionApiCreate,
+    )
     from app.features.nl2sql.ontology_service import OntologyNotFoundError
 
     marker = "合成サンプルの印"
@@ -172,6 +175,14 @@ def test_enabling_deepsec_hides_shared_draft_job_preparation_and_cached_release(
     assert not runtime.draft_markdown_for_revision(job.draft_revision_id, profile_id="sales")
     assert marker not in build.list_profile_jobs("sales")[0].model_dump_json()
     assert marker not in graph.model_dump_json()
+    service.resolve_allowed_objects = lambda profile_id, allowed: allowed
+    session = runtime.create_session(
+        QuerySessionApiCreate(profile_id="sales", question="件数を確認"),
+        profile_confirmed=True,
+        input_checked=True,
+    ).session
+    assert session.ontology_revision_id != rid
+    assert not session.business_release_id
     for read in (
         lambda: workspace.preparation("sales", prep["id"]),
         lambda: workspace.snapshot("sales", rid),
