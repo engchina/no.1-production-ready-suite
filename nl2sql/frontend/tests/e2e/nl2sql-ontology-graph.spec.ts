@@ -1219,11 +1219,22 @@ test("Ontology グラフはデスクトップとモバイルで主要ノード�
 
   // ドラッグの代わり（WCAG 2.2 の 2.5.7。#6303）: 移動のボタンで表示の範囲が動き、「前の表示に戻る」で戻る。
   const viewport = playground.locator(".react-flow__viewport");
-  const initial = await viewport.getAttribute("style");
+  // 開いた直後の全体表示の動きが止まってから、元の表示を読む。
+  let initial = "";
+  await expect
+    .poll(
+      async () => {
+        const previous = initial;
+        initial = (await viewport.getAttribute("style")) ?? "";
+        return previous === initial;
+      },
+      { intervals: [300] }
+    )
+    .toBe(true);
   await playground.getByRole("button", { name: "右へ移動" }).click();
-  await expect(viewport).not.toHaveAttribute("style", initial ?? "");
+  await expect(viewport).not.toHaveAttribute("style", initial);
   await playground.getByRole("button", { name: "前の表示に戻る" }).click();
-  await expect(viewport).toHaveAttribute("style", initial ?? "");
+  await expect(viewport).toHaveAttribute("style", initial);
 });
 
 test("業務概念→物理表の対応エッジは縦ハンドルで自己ループしない + FK はカーディナリティ常時表示", async ({ page }) => {
