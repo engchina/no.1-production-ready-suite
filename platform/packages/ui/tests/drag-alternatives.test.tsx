@@ -249,6 +249,36 @@ describe("GraphExplorer の複数選択のモード（範囲選択と修飾キ�
     expect($('[data-testid="g-announcement"]').textContent).toBe(DEFAULT_GRAPH_MULTI_SELECT_LABELS.removed("種類 Y、ノード C"));
   });
 
+  it("選択があるときは操作の行のボタンで、右クリックと同じメニューを開ける（2 本指のタップの代わり。2.5.1。#6331）", async () => {
+    const onConnect = vi.fn();
+    const cy = mount({ onConnect });
+    const button = $('[data-testid="g-selection-menu"]') as HTMLButtonElement;
+    expect(button.getAttribute("aria-label")).toBe(DEFAULT_GRAPH_MULTI_SELECT_LABELS.menu);
+    expect(button.getAttribute("aria-haspopup")).toBe("menu");
+    // 何も選んでいない間は押せない。
+    expect(button.disabled).toBe(true);
+    act(() => $('[data-testid="g-multi-select"]').click());
+    act(() => $('[data-testid="g-kind-y"]').click());
+    act(() => $('[data-testid="g-kind-x"]').click());
+    await flush();
+    expect(selected(cy)).toEqual(["a", "b", "c"]);
+    expect(button.disabled).toBe(false);
+    act(() => button.click());
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    const menu = $('[data-testid="g-menu"]');
+    expect(menu.getAttribute("role")).toBe("menu");
+    const items = [...menu.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
+    expect(items.map((item) => item.textContent)).toEqual(expect.arrayContaining(["中心", "3 件を外す", "つなぐ"]));
+    // 開くと先頭の項目へフォーカスが移り、Escape で閉じるとボタンへ戻る。
+    expect(document.activeElement).toBe(items[0]);
+    act(() => { menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[data-testid="g-menu"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    act(() => button.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="g-menu"] [role=menuitem]')].find((item) => item.textContent === "つなぐ")!.click());
+    expect(onConnect).toHaveBeenCalledWith(expect.arrayContaining(["a", "b", "c"]));
+  });
+
   it("オフのときは矢印キーで移ると、そのノードだけを選ぶ（今までどおり）", async () => {
     const cy = mount();
     act(() => canvas().focus());

@@ -389,3 +389,4 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 - 分割線の案内（`hint` / `resizeHint`）は `Tooltip` で出し、説明として結び付ける（クリックで切り替えられることを見える文で知らせる）。
 - 新しくドラッグの操作を足すときは、共有の部品に代わりの操作と一緒に入れ、`packages/ui/tests/drag-alternatives.test.tsx` に確認を足す。並べ替えのドラッグ（`draggable`）は 3 製品に無い。足すなら行ごとの「上へ」「下へ」のボタンを一緒に置く。
 - 確かめ方: U（`drag-alternatives.test.tsx`・`list-detail-layout.test.tsx`）・M（[quality-standards.md](./quality-standards.md)）。
+- **複数の指の操作（2 本指のタップ・ピンチ）にも、1 本のポインタの 1 回の押下の代わりを置く**（WCAG 2.2 の 2.5.1。#6331）。`GraphExplorer` のノードのメニュー（右クリック・ContextMenu・Shift＋F10。タッチの端末では Cytoscape の `cxttap` が 2 本指のタップ）は、操作の行の「選択したノードの操作」（`Ellipsis`。選択が無い間は disabled。`aria-haspopup="menu"`・`aria-expanded`）でも開く。項目と呼び出しは右クリックと同じで、選んだノードがまとめて対象になる。閉じるとボタンへフォーカスを戻す。ピンチの拡大・縮小は操作の行の拡大 / 縮小のボタンで代える。長押しだけの入口は見つけにくいので主にしない。

@@ -51,6 +51,7 @@ updated: 2026-12-10
 | 2.4.6 見出しとラベル | [page-archetypes.md](../ux-contracts/page-archetypes.md) | X・R（h1 が 1 つ） | — |
 | 2.4.7 フォーカスの表示 | [README §9](./README.md)・[ui.md](../../../docs/agents/ui.md)「禁止事項」 | L（ring・`outline-none` の単独を止める）・M | — |
 | 2.4.11 フォーカスが隠れない（固定のヘッダー・下部の固定の行の下に隠れない） | [decisions-layout.md](./decisions-layout.md)「`PageHeader`（変更）」10（貼り付いた帯の高さだけ `scroll-padding`。`useStickyScrollPadding`） | E（`findObscuredFocus`。3 製品の spec）・U・M | — |
+| 2.5.1 ポインタのジェスチャ（2 本指のタップ・ピンチに 1 本のポインタの代わり） | [components-layout.md](./components-layout.md)「ドラッグの代わりの操作」（`GraphExplorer` のメニューのボタン。#6331） | U（`drag-alternatives.test.tsx`）・E（RAG の `knowledge-base-graph.spec.ts` の 375px のタップ）・M | — |
 | 2.5.3 名前に見えている文字を含む | [components-lists.md](./components-lists.md)（ListPicker。#6292） | X（`label-content-name-mismatch`）・R | — |
 | 2.5.7 ドラッグの代わりの操作（分割線・図のパン・図の範囲選択・ファイルの投入） | [components-layout.md](./components-layout.md)「ドラッグの代わりの操作」 | U（`drag-alternatives.test.tsx`）・E（RAG の `knowledge-base-graph.spec.ts`）・M | — |
 | 2.5.8 操作の大きさ 24px（24×24 未満でも、中心の 24px の円がほかの操作と重ならない間隔なら合格。文の中のリンク・ブラウザの既定のままの部品は例外。タッチ端末は `Button` などが 44px） | [README §9](./README.md)・[decisions-controls.md](./decisions-controls.md)（タッチ端末の当たり判定） | X（`target-size`）・R（間隔の例外と `sr-only` を除いて数える。#6322） | — |

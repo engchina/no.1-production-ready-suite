@@ -13,7 +13,7 @@ import {
 } from "react";
 import cytoscape, { type Core, type ElementDefinition, type LayoutOptions, type NodeSingular, type StylesheetJson } from "cytoscape";
 import fcose from "cytoscape-fcose";
-import { ChevronRight, CopyCheck, Focus, Maximize2, Minus, Plus, RotateCcw, Undo2 } from "lucide-react";
+import { ChevronRight, CopyCheck, Ellipsis, Focus, Maximize2, Minus, Plus, RotateCcw, Undo2 } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { isImeComposing } from "../../lib/keyboard";
@@ -103,7 +103,8 @@ export interface GraphExplorerOption {
 }
 
 /**
- * 複数選択のモードの文言（範囲選択のドラッグと修飾キーのクリックの代わり。WCAG 2.2 の 2.5.7。#6317）。
+ * 複数選択のモードの文言（範囲選択のドラッグと修飾キーのクリックの代わり。WCAG 2.2 の 2.5.7。#6317）と、
+ * 選んだノードのメニューを開くボタンの文言（右クリック・2 本指のタップの代わり。2.5.1。#6331）。
  * 既定は日本語（3 製品で同じ）。
  */
 export interface GraphMultiSelectLabels {
@@ -115,6 +116,8 @@ export interface GraphMultiSelectLabels {
   selectedState: string;
   /** オンの間に Space で選択から外したときの読み上げ。 */
   removed: (text: string) => string;
+  /** 選んだノードのメニュー（右クリックと同じ）を開くボタンの名前。 */
+  menu: string;
 }
 
 export const DEFAULT_GRAPH_MULTI_SELECT_LABELS: GraphMultiSelectLabels = {
@@ -122,6 +125,7 @@ export const DEFAULT_GRAPH_MULTI_SELECT_LABELS: GraphMultiSelectLabels = {
   hint: "オンの間は、ノードを押すと選択に加え、もう一度押すと外します",
   selectedState: "選択中",
   removed: (text) => `${text}を選択から外しました`,
+  menu: "選択したノードの操作",
 };
 
 export interface GraphExplorerLabels {
@@ -367,6 +371,8 @@ interface MenuState {
   x: number;
   y: number;
   submenu?: boolean;
+  /** 操作の行のボタンから開いた（閉じたらボタンへフォーカスを戻す）。 */
+  fromButton?: boolean;
 }
 
 /**
@@ -420,6 +426,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   // 複数選択のモード（ドラッグと修飾キーの代わり。WCAG 2.2 の 2.5.7。#6317）。
   const [multiSelect, setMultiSelect] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   // Cytoscape の購読は作り直さないので、最新の値とコールバックを読む。
@@ -889,8 +897,25 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   }
 
   function closeMenu() {
+    const back = menu?.fromButton ? menuButton.current : focusTarget.current;
     setMenu(null);
-    focusTarget.current?.focus();
+    back?.focus();
+  }
+
+  /**
+   * 選んだノードのメニュー（右クリックと同じ項目）を、操作の行のボタンの下（入らなければ画布の中）に開く。
+   * タッチの端末では右クリックが 2 本指のタップになるので、1 本の指で届く入口にする（WCAG 2.2 の 2.5.1。#6331）。
+   */
+  function openSelectionMenu() {
+    if (menu?.fromButton) { setMenu(null); return; }
+    const button = menuButton.current;
+    const box = frame.current;
+    const id = active && selectedNodes.includes(active) ? active : selectedNodes[0];
+    if (!button || !box || !id) return;
+    const at = button.getBoundingClientRect();
+    const origin = box.getBoundingClientRect();
+    setHover(null);
+    setMenu({ id, x: at.left - origin.left, y: at.bottom - origin.top + 4, fromButton: true });
   }
 
   function selectKind(kind: string) {
@@ -968,7 +993,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
           )}
         </div>
       )}
-      <div className={cn("relative min-h-80 overflow-hidden rounded-md border border-border bg-surface-sunken", compact ? "h-[26rem]" : "h-[40rem] max-sm:h-[65dvh]")}>
+      <div ref={frame} className={cn("relative min-h-80 overflow-hidden rounded-md border border-border bg-surface-sunken", compact ? "h-[26rem]" : "h-[40rem] max-sm:h-[65dvh]")}>
         <div
           ref={focusTarget}
           role="application"
@@ -991,6 +1016,9 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
           {/* 選択の仕方を変えるモードは行の先頭（狭い画面で横にスクロールしなくても届く）。 */}
           <Button type="button" size="sm" variant="ghost" iconOnly icon={CopyCheck} aria-label={multiText.toggle} tooltip={multiText.hint}
             pressed={multiSelect} onClick={() => setMultiSelect((on) => !on)} data-testid={testId ? `${testId}-multi-select` : undefined} />
+          <Button ref={menuButton} type="button" size="sm" variant="ghost" iconOnly icon={Ellipsis} aria-label={multiText.menu}
+            aria-haspopup="menu" aria-expanded={Boolean(menu?.fromButton)} disabled={!selectedNodes.length} onClick={openSelectionMenu}
+            data-testid={testId ? `${testId}-selection-menu` : undefined} />
           <Button type="button" size="sm" variant="ghost" iconOnly icon={Plus} aria-label={labels.zoomIn} onClick={() => zoomBy(1.2)} />
           <Button type="button" size="sm" variant="ghost" iconOnly icon={Minus} aria-label={labels.zoomOut} onClick={() => zoomBy(1 / 1.2)} />
           <GraphPanButtons labels={labels.pan} onPan={panTo} testId={testId ? `${testId}-pan` : undefined} />

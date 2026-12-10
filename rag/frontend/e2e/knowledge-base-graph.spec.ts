@@ -997,7 +997,7 @@ test("詳細の「選択を中心に表示」は、見えているノードも�
   expect(byToolbar.zoom).toBeCloseTo(byDetail.zoom, 2);
 });
 
-test("「複数選択」をオンにすると、修飾キーもドラッグも使わずに違う種類の 2 つのノードを選び、その間の関係を表示できる (#6317)", { tag: "@responsive" }, async ({ page }, info) => {
+test("「複数選択」をオンにすると、修飾キーもドラッグも使わずに違う種類の 2 つのノードを選び、メニューから間の関係を表示できる（375px はタップだけ） (#6317・#6331)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
   const control = await data(page);
   await begin(page);
@@ -1047,15 +1047,30 @@ test("「複数選択」をオンにすると、修飾キーもドラッグも�
   if (phone) await page.touchscreen.tap(frame.x + again.x, frame.y + again.y);
   else await page.mouse.click(frame.x + again.x, frame.y + again.y);
   await expect.poll(selectedIds).toEqual([picked]);
-  // キーボード: 矢印キーでは選択を変えずに移り、Space で加える・外す。
-  await canvas.focus();
-  await page.keyboard.press("Space");
-  await expect.poll(selectedIds).toEqual([picked, neighbor].sort());
-  await page.keyboard.press("ArrowRight");
-  await expect.poll(async () => (await selectedIds()).length).toBe(2);
-  // 右クリック（修飾キーなしのクリック）のメニューは、選んだ 2 つをまとめて操作する。
-  const p = await at(neighbor);
-  await page.mouse.click(frame.x + p.x, frame.y + p.y, { button: "right" });
+  if (phone) {
+    // 狭い画面はタップだけで進める（もう一度タップして加える）。
+    await page.touchscreen.tap(frame.x + again.x, frame.y + again.y);
+    await expect.poll(selectedIds).toEqual([picked, neighbor].sort());
+  } else {
+    // キーボード: 矢印キーでは選択を変えずに移り、Space で加える・外す。
+    await canvas.focus();
+    await page.keyboard.press("Space");
+    await expect.poll(selectedIds).toEqual([picked, neighbor].sort());
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => (await selectedIds()).length).toBe(2);
+  }
+  // 選んだ 2 つをまとめて操作するメニュー。狭い画面は操作の行のボタンをタップして開き（2 本指のタップの代わり。
+  // #6331）、広い画面は右クリック（修飾キーなしのクリック）。項目は同じ。
+  const menuButton = page.getByTestId("wiki-graph-selection-menu");
+  await expect(menuButton).toBeEnabled();
+  if (phone) {
+    const box = (await menuButton.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(menuButton).toHaveAttribute("aria-expanded", "true");
+  } else {
+    const p = await at(neighbor);
+    await page.mouse.click(frame.x + p.x, frame.y + p.y, { button: "right" });
+  }
   const menu = page.getByRole("menu", { name: "ノードの操作" });
   await expect(menu.getByRole("menuitem", { name: "選択した 2 件を外す" })).toBeVisible();
   await shot(page, info, "multi-select-menu");
