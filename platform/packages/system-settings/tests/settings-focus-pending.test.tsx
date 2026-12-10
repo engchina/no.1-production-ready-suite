@@ -73,6 +73,15 @@ function buttonByText(text: string, scope: ParentNode = host) {
   return button;
 }
 
+/** 読み上げ名（aria-label）でボタンを取る。同じ文言のボタンが 2 つある画面で使う。 */
+function buttonByName(name: string, scope: ParentNode = host) {
+  const button = Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
+    (element) => element.getAttribute("aria-label") === name,
+  );
+  if (!button) throw new Error(`読み上げ名「${name}」のボタンが無い`);
+  return button;
+}
+
 /** 押したボタンの期待: loading（aria-busy / aria-disabled）で、ネイティブの disabled ではなく、フォーカスがある。 */
 function expectPressedKeepsFocus(button: HTMLButtonElement) {
   expect(button.getAttribute("aria-busy")).toBe("true");
@@ -143,10 +152,13 @@ function databaseFormButton(id: "save" | "test") {
 }
 
 describe("データベース設定: 押したボタンがフォーカスを保つ（#835）", () => {
-  it("「DB設定を保存」の処理中は保存のボタンにフォーカスが残り、他の操作と入力欄は無効になる", async () => {
+  it("データベース設定の「保存」の処理中は保存のボタンにフォーカスが残り、他の操作と入力欄は無効になる", async () => {
     await renderDatabasePage(databaseApi());
     const save = databaseFormButton("save");
-    expect(save.textContent?.trim()).toBe("DB設定を保存");
+    // 見える文言は「保存」で、読み上げ名は区画の見出しつき（同じ画面の ADB の「保存」と区別する。#6300）。
+    expect(save.textContent?.trim()).toBe("保存");
+    expect(save.getAttribute("aria-label")).toBe("データベース設定: 保存");
+    expect(buttonByName("Autonomous Database 管理: 保存").textContent?.trim()).toBe("保存");
 
     await press(save);
 
@@ -159,7 +171,7 @@ describe("データベース設定: 押したボタンがフォーカスを保�
     expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
   });
 
-  it("「DB接続テスト」の処理中は接続テストのボタンにフォーカスが残り、保存は無効になる", async () => {
+  it("「DB 接続テスト」の処理中は接続テストのボタンにフォーカスが残り、保存は無効になる", async () => {
     await renderDatabasePage(databaseApi());
 
     await press(databaseFormButton("test"));
@@ -255,7 +267,10 @@ describe("OCI 認証: 押したボタンがフォーカスを保つ（#835）", 
     await press(buttonByText("接続テスト"));
 
     expectPressedKeepsFocus(buttonByText("接続テスト"));
-    expectDisabledOnly(buttonByText("OCI 設定を保存"));
+    // 保存は 2 つとも見える文言が「保存」なので、読み上げ名（区画の見出しつき）で取る（#6300）。
+    expect(buttonByName("OCI 認証設定: 保存").textContent?.trim()).toBe("保存");
+    expect(buttonByName("Object Storage: 保存").textContent?.trim()).toBe("保存");
+    expectDisabledOnly(buttonByName("OCI 認証設定: 保存"));
     expect(host.querySelector<HTMLInputElement>("#oci-user-ocid")?.matches(":disabled")).toBe(true);
     expect(host.querySelectorAll('button[aria-busy="true"]')).toHaveLength(1);
   });

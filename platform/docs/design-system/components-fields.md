@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: 入力欄・選択欄"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -695,7 +695,7 @@ import { FormGrid, ListCount, ListToolbar, SearchField, TextareaField, TextField
 
 // 一覧のツールバー: 検索欄は lg（28rem）で固定し、件数は count（ListCount）
 <ListToolbar
-  search={<SearchField id="q" label="名前で検索" labelHidden value={q} onSearch={setQ} clearLabel="検索語をクリア" />}
+  search={<SearchField id="q" label="名前で検索" value={q} onSearch={setQ} clearLabel="検索語をクリア" />}
   filters={<SelectField id="state" label="状態" labelHidden width="sm" … />}
   count={{ total, matched: q ? matched : undefined, labels: listCountLabels() }}   // 「全 123 件」「12 件（全 123 件）」
   actions={…}
@@ -759,3 +759,39 @@ import { RadioOptionGroup } from "@production-ready/ui";
 - `options` の項目: `value`・`label`（読み上げの名前はこれだけ）・`description`（複数の行・選べない理由を含めてよい）・`disabled`（この選択肢だけ）・`icon`（名前の左の lucide）・`badges`（名前の横。説明の前に `aria-describedby` で結ぶ）・`trailing`（行の右の独立した操作。label の外で、押しても選ばない）・`inputData`（input の `data-*`）（#5343）。
 - 読み込み中は `<RadioOptionGroupSkeleton legend helper count />`（`aria-busy` と名前は置く側の要素に付ける）。
 - 製品でラジオの行・選んだ行の枠と地・44px を手書きしない。
+
+---
+
+## FileDropzone — 3 製品で 1 つの実装（#6296）
+
+コンパクトなファイルの選択とドラッグ＆ドロップの欄。**`@production-ready/system-settings` が持つ**（`packages/system-settings/src/oci/FileDropzone.tsx`。共有の設定画面の秘密鍵・Wallet ZIP と、製品の画面のファイルの選択が同じ部品を使う）。製品に別の実装を置かない。決定と理由は [decisions-controls.md](./decisions-controls.md)「ファイルのドロップ領域」。
+
+```tsx
+import { FileDropzone, mergeUniqueFiles } from "@production-ready/system-settings";
+
+<FileDropzone
+  label="取込ファイル"
+  accept=".csv,.xlsx"
+  formatLabel=".CSV / .XLSX"
+  selectedText={filename}
+  required
+  dataTestId="sample-file"
+  onFiles={([file]) => onPick(file)}
+  onClear={onClear}
+/>
+```
+
+| prop | 内容 |
+|---|---|
+| `label` / `ariaLabel` / `required` | 欄のラベル（共有の `FieldLabel`）と、ファイル入力の名前・必須 |
+| `accept` / `formatLabel` / `multiple` | 受け付ける形式（`<input accept>` と同じ規則）と、未選択のときに右に出す形式の表示。対象外・複数のファイルは部品が断り、欄の下にエラーを出す（`onReject` を渡すと呼び出し側が出す） |
+| `selectedText` / `selectedCount` | 選択済みの主な文（ファイル名など）。複数選択は件数 |
+| `actionText` / `activeText` / `replaceText` / `addText` / `loadingText` / `clearText` | 既定の文言の差し替え（既定は `OCI_MESSAGES` の `common.fileDropzone.*`） |
+| `status` | ラベルの行の右端の状態（`StatusBadge`） |
+| `hint` / `errorText` | 欄の下の補足・エラー |
+| `loading` / `disabled` / `resetSignal` | 読み込み中（欄の下に `ProcessingIndicator`）・無効・外からの解除 |
+| `onFiles` / `onClear` / `onReject` | 選んだファイル・解除（渡すと「クリア」のボタンが出る）・断った理由 |
+
+- **中の文は切らない**: 主な文（`data-file-dropzone-text="main"`）と形式・操作の表示（`"action"`）は、1 行に入る幅では 1 行（高さは入力欄と同じ md）、入らない幅では表示が主な文の下へ回り、長い文は枠の中で折り返す。高さは中身に合わせて伸びる。`className` / `controlClassName` で高さ・`truncate` を足さない。
+- ファイルの判定の関数（`fileMatchesAccept`・`validateFileDropzoneSelection`・`mergeUniqueFiles`）も同じ package から出す。
+- e2e: 共通の `findClippedFileDropzoneTexts`（切れた・枠の外へ出た文）と `measureFileDropzones`（高さ・並び）。3 製品の `test` がテストの終わりに自動で確かめる（`platform/packages/ui/e2e/file-dropzone-text-fixture.ts`）。1280px と 375px を続けて確かめるシナリオは `platform/packages/system-settings/e2e/file-dropzone-layout.ts` の `expectFileDropzoneKeepsText`。

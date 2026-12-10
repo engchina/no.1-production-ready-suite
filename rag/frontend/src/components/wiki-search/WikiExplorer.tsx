@@ -367,7 +367,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   const toolbar = knowledgeBase && !searchMode ? (
     <>
       <div className="w-full min-w-0 sm:w-auto" data-testid="wiki-graph-find">
-        <SearchField id="wiki-graph-find" label={t("wiki.graph.search")} labelHidden width="lg" value={find}
+        <SearchField id="wiki-graph-find" label={t("wiki.graph.search")} width="lg" value={find}
           onSearch={(value) => { setFind(value.trim()); added.current = ""; }} debounceMs={400}
           placeholder={t("wiki.graph.search")} clearLabel={t("wiki.search.clearFind")} aria-describedby="wiki-graph-find-scope" />
       </div>

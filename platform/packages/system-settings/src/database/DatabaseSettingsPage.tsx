@@ -693,7 +693,9 @@ export function DatabaseSettingsPage({
                   {
                     id: "save",
                     type: "submit",
-                    label: t("settings.database.actions.saveDb"),
+                    label: t("settings.database.actions.save"),
+                    // この画面には保存が 2 つあるので、読み上げ名に区画の見出しを付けて区別する（buttons.md §7。#6300）。
+                    ariaLabel: `${t("settings.database.cardTitle")}: ${t("settings.database.actions.save")}`,
                     icon: Save,
                     loading: save.isPending,
                     // 押したボタンはネイティブの disabled にせず loading（aria-disabled）でフォーカスを保つ（#355 / #835）。
@@ -1055,12 +1057,8 @@ function AdbManagementCard({
             width="full"
             className="col-span-full"
             placeholder={t("settings.adb.placeholder.ocidEmpty")}
-            helper={
-              // 環境変数名（PLATFORM_ORACLE_ADB_OCID）は長い 1 語なので、375px でも折り返せるようにする。
-              <span className="pr-break-anywhere">
-                {t("settings.adb.helper.ocidReadonly")}
-              </span>
-            }
+            // 用途だけを書く。設定の場所（.env の変数）は、未設定のときの警告と配備の文書に置く（#6301）。
+            helper={t("settings.adb.helper.ocid")}
           />
         </FormGrid>
 
@@ -1070,6 +1068,8 @@ function AdbManagementCard({
             {
               id: "save",
               label: t("settings.database.actions.save"),
+              // この画面には保存が 2 つあるので、読み上げ名に区画の見出しを付けて区別する（buttons.md §7。#6300）。
+              ariaLabel: `${t("settings.adb.title")}: ${t("settings.database.actions.save")}`,
               icon: Save,
               loading: saveButtonLoading,
               disabled: (busy && !saveButtonLoading) || !ocid.trim(),
@@ -1153,7 +1153,15 @@ function AdbInfoPanel({ info }: { info: AdbInfoData }) {
         <FormStatus
           tone={messageTone}
           size="xs"
-          message={info.message}
+          // 未設定のときは、どこで設定するかまで書く（環境変数名は長い 1 語なので、375px でも折り返せるようにする。#6301）。
+          className={
+            info.status === "not_configured" ? "pr-break-anywhere" : undefined
+          }
+          message={
+            info.status === "not_configured"
+              ? t("settings.adb.notify.notConfigured")
+              : info.message
+          }
         />
       ) : null}
     </div>
@@ -1371,16 +1379,6 @@ function WalletUploadField({
         dataTestId="oracle-wallet-upload"
         onFiles={([file]) => onUpload(file)}
       />
-      {/* 保存先は欄の情報なので先に置き、案内・エラーはその下に出す（#6255）。 */}
-      <div className="space-y-1 text-xs leading-relaxed text-fg-muted">
-        <p>
-          <span>{t("settings.database.wallet.location")}:</span>{" "}
-          <span className="break-all text-fg">
-            {settings.wallet_dir || "—"}
-          </span>
-        </p>
-      </div>
-
       {autoDownloadPending ? (
         <FormStatus
           tone="info"

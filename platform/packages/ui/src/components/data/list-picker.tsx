@@ -41,12 +41,12 @@ export interface ListPickerItem {
   textValue: string;
   /** 名前の下の補足（1 行で省略表示。例: 論理名・種類・更新日）。 */
   description?: ReactNode;
-  /** 行の右端の補足（例: 状態の StatusBadge）。右端に固定し、行をまたいで列をそろえる。読み上げでは選択肢の説明になる。 */
+  /** 行の右端の補足（例: 状態の StatusBadge）。右端に固定し、行をまたいで列をそろえる。読み上げ名の末尾に入る（#6292）。 */
   meta?: ReactNode;
   /** 選べない候補（例: すでに追加済み）。フォーカスは移れるが、選択は切り替わらない。 */
   disabled?: boolean;
   /**
-   * 選べない理由（例:「追加済み」）。中立の灰色のバッジ（リンクのアイコン付き）で `meta` の左に出し、読み上げの説明にもする。
+   * 選べない理由（例:「追加済み」）。中立の灰色のバッジ（リンクのアイコン付き）で `meta` の左に出す。読み上げ名にも入る（#6292）。
    * 行は元の位置のまま（並べ替えない・隠さない）。
    */
   disabledReason?: string;
@@ -912,13 +912,11 @@ function PickerOption({
   const descriptionId = `${id}-description`;
   const reasonId = `${id}-reason`;
   const metaId = `${id}-meta`;
-  const describedBy = [
-    item.description ? descriptionId : "",
-    item.disabled && item.disabledReason ? reasonId : "",
-    item.meta ? metaId : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  // 読み上げ名は中身から取る（aria-labelledby / aria-describedby で上書きしない）。名前だけを読み上げ名にすると、見えている
+  // 補足・状態が読み上げ名に入らない（WCAG 2.5.3 Label in Name。axe の label-content-name-mismatch。候補に補足か状態が
+  // あるときだけ出るので、候補の無い画面の検査では見つからない。#6292）。見えている部分を aria-labelledby に並べても、
+  // スクロールの端で補足だけが隠れた行を axe は不一致と判定するので、属性を持たない形にする（RowTitleButton と同じ。#4571）。
+  // 部品の間の空白の文字は、読み上げで語がつながらないようにする区切り（flex / grid の中の空白だけの文字は描かれない）。
   return (
     <div
       id={id}
@@ -927,8 +925,6 @@ function PickerOption({
       aria-disabled={disabled || undefined}
       aria-posinset={position}
       aria-setsize={setSize}
-      aria-labelledby={labelId}
-      aria-describedby={describedBy || undefined}
       // 淡青の面の上の補足（description / meta）を 4.5:1 にする（tokens/colors.css。#1671）。
       data-surface-tint={selected && !disabled ? "accent" : undefined}
       className={cn(
@@ -970,6 +966,7 @@ function PickerOption({
           >
             {item.label}
           </span>
+          {item.description ? " " : null}
           {item.description ? (
             <span
               id={descriptionId}
@@ -982,11 +979,13 @@ function PickerOption({
         </span>
       </span>
       {/* 選べない理由は中立の灰色のバッジで状態（meta）の左に置き、状態は右端に固定して行をまたいで列をそろえる（#5279）。 */}
+      {item.disabled && item.disabledReason ? " " : null}
       {item.disabled && item.disabledReason ? (
         <span id={reasonId} className="flex shrink-0 items-center" data-list-picker-reason="">
           <StatusBadge variant="neutral" icon={Link} label={item.disabledReason} />
         </span>
       ) : null}
+      {item.meta ? " " : null}
       {item.meta ? (
         <span id={metaId} className="flex shrink-0 items-center gap-2">
           {item.meta}

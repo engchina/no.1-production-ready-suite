@@ -253,7 +253,6 @@ export function RunHistoryClient() {
             <SearchField
               id="run-history-search"
               label={t("history.search.label")}
-              labelHidden
               value={view.q}
               onSearch={(value) => update({ q: value })}
               clearLabel={t("common.clearSearch")}

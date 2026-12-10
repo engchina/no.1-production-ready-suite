@@ -474,7 +474,6 @@ export function AnswerFileReview({
                 disabled={busy}
                 onSearch={setQuery}
                 label={t("fileReview.filename")}
-                labelHidden
                 placeholder={t("fileReview.placeholder")}
                 clearLabel={t("fileReview.clear")}
                 aria-controls={selectionId}

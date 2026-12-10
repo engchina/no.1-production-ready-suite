@@ -398,7 +398,6 @@ function SearchAnswerProfileList({
             <SearchField
               id="search-answer-profile-search"
               label={t("searchAnswerProfiles.search.placeholder")}
-              labelHidden
               value={q}
               onSearch={(next) => {
                 if (next !== q) setQ(next);

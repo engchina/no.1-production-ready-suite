@@ -22,7 +22,7 @@ updated: 2026-12-10
 import { SearchField } from "@production-ready/ui";
 
 // value には作業状態に保存している「適用中」の検索語を渡す。入力中の文字は部品が持つ。
-<SearchField id="search-answer-profile-search" label="名前・説明で検索" labelHidden
+<SearchField id="search-answer-profile-search" label="名前・説明で検索"
   value={q} onSearch={(next) => setView({ ...view, q: next, offset: 0 })}
   clearLabel="検索語をクリア" resultCountLabel={`${total} 件が一致しました`}
   placeholder="名前・説明で検索" className="w-full sm:w-64" />
@@ -38,8 +38,10 @@ import { SearchField } from "@production-ready/ui";
 | 入力欄が外れるとき（一覧 ⇄ 作成の切り替え・読込中の表示）に待っている分があれば、その場で確定する | 消した・入力した検索語が、一覧に戻ったときに元に戻らない |
 | `resultCountLabel` は、検索語があるときだけ入力欄の後ろの `role="status"`（`aria-live="polite"`、`sr-only`）に入れる。領域は最初から置く | 絞り込んだ結果を画面を見ずに知る（WCAG 2.2 SC 4.1.3）。後から足した live region は読まれないことがある |
 | `formatInput` で入力中の文字の見せ方を変えられる（例: 所有者名を大文字）。IME の変換中は変えない | 未確定の文字を書き換えない |
+| **見えるラベルを持たない**（#6298）。`label` は読み上げの名前（`sr-only` の `<label>`）で、絞り込む対象は `placeholder` に書く（省くと `label` を出す）。`labelHidden` は受け取らない | 出すかどうかを包む部品がそれぞれ決めていて、system-settings のユーザー・ロール・権限管理、権限の対象の候補、軌跡の調査、Agent のスキルの候補だけ欄の上にラベルが出ていた（ほかの一覧は placeholder だけ）。ラベルのある一覧は検索欄が 1 行ぶん下がり、同じ行の `FilterSelect` と中心がそろわない。部品が決めれば、画面ごとに分かれない |
 | 既定で `autocomplete="off"`・`enterkeyhint="search"` | ブラウザの入力履歴の候補を一覧の上に重ねない。モバイルのキーボードの Enter を「検索」にする |
 
+- **e2e が、一覧のツールバーの中の見えるラベルを検出します（#6298）。** 3 製品の `test` の fixture（`packages/ui/e2e/toolbar-label-fixture.ts`）が、すべてのテストの終わりの画面で `findToolbarLabelViolations`（`[data-list-toolbar]` の中の、入力欄・選択欄に結び付いた見える `<label>` と、読み上げの名前・placeholder の無い検索欄）を確かめます。包む部品・手書きの欄・`SearchField` 以外の入力欄がツールバーへ見えるラベルを持ち込んでも止まります。
 - **adherence の lint が、`type="search"` の `TextField` / `<input>` を検出します。** 一覧の絞り込みは `SearchField` で作ってください。重い検索（LLM・ベクトル検索・SQL の生成）の質問欄は `type="search"` にせず、`TextField` と明示的な実行（ボタンと `isSubmitEnter` の Enter）で作ります。
 - IME 対応の Enter の判定 `isImeComposing` / `isSubmitEnter` も `@production-ready/ui` から使います（RAG の `@/lib/keyboard` は再 export）。
 
@@ -107,7 +109,7 @@ ID・ツール名・モデルの ID・DB のオブジェクト名・migration �
 | 省略する識別子の幅 | 自分の幅を 0 として数えさせ（`w-0`）、置き場所の幅いっぱいに出す（`min-w-full`。コピーつきは `flex-1`）。**列の幅は列の定義が決める**: 代表的な長さを `w-*`、読める下限を `min-w-*` で渡す | 折らない長い値は、そのままだと列を値の長さまで広げ、ほかの列を最小の幅に押しつぶす・表を横スクロールにする。列が幅を決めれば、広い画面では代表的な長さが入り、狭い画面では列が縮んで省略が増える（表は広がらない） |
 | 列の幅 | 中身の代表的な長さに合わせる。省略する ID だけの列は `w-*`（＋ `min-w-*`）、折る名前の列は 1〜2 区間が 1 行に入る `min-w-*`（必要なら代表的な長さの `w-*`） | 幅の指定が無い列は、ほかの列の残りで決まり、値より狭くなる |
 | 書体・大きさ・色 | 等幅（`font-mono`）。大きさと色は置き場所から受け継ぎ、`className` で渡す（表の中は 12px）。識別子だけの行は、行の要素そのものを等幅にする（`className="block …"` を渡すか、親に `font-mono` を付ける） | 本文の書体の行に等幅の文字だけを入れると、2 つの書体の高さが合わさって行の高さが変わる |
-| コピー・検索・読み上げの文字 | どの見せ方でも元の値のまま（`<wbr>` と CSS の省略は文字を変えない） | 省略・折り返しは見た目だけ |
+| コピー・検索・読み上げの文字 | textContent・選択してコピーした文字・ページ内検索は、どの見せ方でも元の値のまま（`<wbr>` と CSS の省略は文字を変えない）。**読み上げ名は、Chromium が `<wbr>` の位置ごとに空白を入れる**（`server__ tool_ name`）ので、名前を持つ要素（行見出し・ボタン・リンク）に置くときは元の値の `aria-label` を付ける（`DataTable` の列は `rowHeaderLabel`） | 省略・折り返しは見た目だけ。空白を入れない書き方（inline-block・U+200B）も Chromium では空白か U+200B が入る |
 
 - 製品で識別子のセルに `break-all`・`[overflow-wrap:anywhere]`・`<wbr>` を手書きしない。新しい画面は最初から、既存の画面は触るときにこの部品へ移す（#6299 で移したのは、症状のあった Agent の 3 画面と共有のシステムテーブルのカード、NL2SQL の `IdentifierText`）。
 - 利用者が付けた名前（NL2SQL のプロファイル名など）を区切りで折りたいときも使ってよい。等幅にしないなら `className="font-sans"` を渡す。

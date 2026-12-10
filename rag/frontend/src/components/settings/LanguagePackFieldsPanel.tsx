@@ -132,7 +132,6 @@ export function LanguagePackFieldsPanel({
       <SearchField
         id={`${idPrefix}-field-search`}
         label={t("settings.language.search.label")}
-        labelHidden
         value={state.query}
         width="lg"
         onSearch={state.setQuery}

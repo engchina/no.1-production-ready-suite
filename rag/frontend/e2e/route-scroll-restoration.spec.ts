@@ -62,6 +62,10 @@ test("sidebar route changes reset the main pane while browser back restores it",
   page,
 }) => {
   await mockApi(page);
+  // 画面の中身の高さ（文言の行数）に頼らずにスクロールできるよう、高さを 600px にする
+  // （#6301 で欄の下の行が減り、900px の高さではスクロールの量が 100px に届かなくなった）。
+  const viewport = page.viewportSize();
+  if (viewport) await page.setViewportSize({ width: viewport.width, height: 600 });
   await page.goto("/settings/oci");
 
   const main = page.getByRole("main");

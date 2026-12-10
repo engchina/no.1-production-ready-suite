@@ -1,6 +1,6 @@
 ---
 title: "ページの型と共有プリミティブ（Page archetypes）"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-09-26
@@ -257,7 +257,7 @@ Carbon・Material は「表への操作が主で、検索は操作の 1 つ」�
 
 規則（推奨で確定。根拠は下の表）:
 
-1. **1 行の揃え**: ツールバーの中の部品（検索欄・選択・チップ・条件のクリア・操作）はすべて同じ `size`（既定 md 36px、タッチ端末 44px）で、縦の中心をそろえる（`ListToolbar` が `items-center`）。件数と操作の群れは 1 行目（検索欄の行）にそろえ、絞り込みが折り返しても上に残す。**ツールバーの中では欄の上にラベルを置かない。** 上のラベルの欄（`data-field-label="top"`）が入っているときだけ、`ListToolbar` は入力欄の下端でそろえる（互換。`filters` の中の上のラベルの欄は adherence の lint が止める）。
+1. **1 行の揃え**: ツールバーの中の部品（検索欄・選択・チップ・条件のクリア・操作）はすべて同じ `size`（既定 md 36px、タッチ端末 44px）で、縦の中心をそろえる（`ListToolbar` が `items-center`）。件数と操作の群れは 1 行目（検索欄の行）にそろえ、絞り込みが折り返しても上に残す。**ツールバーの中では欄の上にラベルを置かない**（検索欄も同じ。下の「一覧の絞り込みの検索」の規則 8。#6298）。上のラベルの欄（`data-field-label="top"`）が入っているときだけ、`ListToolbar` は入力欄の下端でそろえる（互換。`filters` の中の上のラベルの欄は adherence の lint が止め、包む部品・手書きの欄を含めて画面に出た見えるラベルは e2e の `findToolbarLabelViolations` が止める）。
 2. **選択の絞り込みは `FilterSelect`**: ラベルをボタンの中の先頭に入れる（「種類: すべて」）。読み上げ名はラベル（「種類」）、値はボタンの中の値で読む。既定の値（「すべて」。既定は選択肢の先頭）以外を選ぶと、値を太字・アクセントの文字、枠をアクセントの線にする（値の文字が変わるので色だけで伝えない）。幅は「ラベル: 値」の長さで `sm`（既定。状態・種類・期間）/ `md`（名前・長い選択肢）/ `lg`（対象の選択）。数百件から選ぶ対象（ナレッジベースなど）は `SearchableSelectField` に `labelPlacement="inline"` と `active` を渡す（「ナレッジベース: すべて」。選んだ名前は 1 行で切り、全文は `title`。#1933 段 2 で足した）。選択肢がデータから来る絞り込み（プロファイル・業務 Agent など。API から来る・利用者が増やせるもの）は `FilterSelect` の `searchable` で検索して選ぶ（同じ「ラベル: 値」の形。#5266）。コードの固定の列挙（状態・期間・評価）は検索を付けない。
 3. **少数の排他の状態は `FilterChipGroup`**: 「すべて」を含めて 5 つまで（`FILTER_CHIP_MAX_OPTIONS`）。チップの高さは欄と同じ。選んだチップは塗り（`aria-pressed="true"`）。件数を添えられる（「完了 112」。等幅数字・桁区切り、読み上げは説明）。6 つ以上か、文言が長く 1 行に入らない状態は `FilterSelect`。複数を同時に選ぶ絞り込み（チェックの付くチップ）は今は作らない（要る画面が出たら決める）。`ToggleChip` は一覧のツールバーの外の切り替え（表示のオン / オフ・回答のモデルなど）に使う。
 4. **条件のクリア**: 検索語か既定と違う絞り込みがあるときだけ、絞り込みの後ろに「条件をクリア」（ghost・`X`）を 1 か所出す（`ListToolbar` の `onClearFilters` + `activeFilterCount` / `searchActive`）。検索語と絞り込みをすべて既定に戻し、ページを 1 ページ目へ戻す。0 件の空の状態の「検索語をクリア」（`ClearActionButton`）は残す（一覧の場所から戻せる）。
@@ -346,11 +346,13 @@ Carbon・Material は「表への操作が主で、検索は操作の 1 つ」�
 5. **作業状態**: 検索語は作業状態として残す（[workspace-state.md](./workspace-state.md)）。`SearchField` の `value` には保存している**適用中**の検索語を渡し、入力中の文字は部品が持つ。検索語が変わったらページングを 1 ページ目へ戻し、選択を解除する（変わらない Enter・blur ではページと選択を失わない）。
 6. **サーバー側で絞り込む一覧**: 古い応答で新しい結果を上書きしない。TanStack Query は検索語を query key に入れ、`placeholderData: keepPreviousData` で前の一覧を出したまま取り直す。手で取得する一覧は、要求の連番か `AbortController` で最後の要求の応答だけを使う。読込中は一覧の領域で示す（操作したボタンが無いので、`ProcessingIndicator` / `TimedLoadingState` のスピナーを出す）。
 7. **親で遅延させない**: debounce は `SearchField` の 1 か所だけにする。親で `useDebouncedValue` などを重ねない（反映が遅れる）。
+8. **見えるラベルを出さない（#6298）**: 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」。欄の上に「検索」などのラベルを置かない（ラベルのある一覧だけ検索欄が 1 行ぶん下がり、同じ一覧の型で見た目が分かれる）。`SearchField` の `label` は読み上げの名前で、画面には出ない（`labelHidden` は受け取らない）。絞り込む対象は placeholder に書く（「名前・ID・ロールで絞り込み」「スキルの名前・ID・説明で絞り込み」）。ページの一覧も、候補の一覧（`ListPicker`・`ListPickerSheet`）も、軌跡の調査も同じ。欄の上に見出しが要る場所（フォームの値として見せる `ListPicker`）は、検索欄のラベルではなく見出し（`ListPicker` の `title`・カードの題名）で出す。
 
 レビューのチェックリスト（lint が見るのは 1 だけ）:
 
 - [ ] 一覧の絞り込みの検索欄が `SearchField`（adherence の lint が `type="search"` の `TextField` / `<input>` を検出する）
 - [ ] 検索欄の隣に「検索」「絞り込み」「適用」のボタンが無い
+- [ ] 検索欄の上に見えるラベルが無く、placeholder に絞り込む対象があり、読み上げの名前がある（3 製品の e2e が、すべてのテストの終わりの画面で `findToolbarLabelViolations` を見る。`platform/packages/ui/e2e/toolbar-label-fixture.ts`。#6298）
 - [ ] IME の変換中に問い合わせ・絞り込みをしない（e2e で `compositionstart` → `isComposing` の `input` → `compositionend` を確かめる）
 - [ ] 0 件の空の状態に「検索語をクリア」がある
 - [ ] 検索語が作業状態に残り、変えるとページが 1 ページ目に戻る
@@ -399,9 +401,10 @@ Carbon・Material は「表への操作が主で、検索は操作の 1 つ」�
    - grid の外に単独で置く欄（カードの先頭の対象の選択・ツールバーの絞り込み・表示件数・操作の横の選択）も必ず指定し、カードや行の幅いっぱいに伸ばさない。
    - 例外: RAG の検索・3 製品のチャットの対象の選択（検索・回答プロファイル / 業務プロファイル / 業務 Agent）は、すぐ下の問い合わせの入力欄と端をそろえる `full`（#635）。
    - **placeholder は欄の幅に収める。** 収まらないときは短い例にし、説明は欄の下の補足（`helper`）に移す（placeholder は入力を始めると消え、ラベル・説明の代わりにならない）。e2e は共通の `findClippedPlaceholders` で切れを検出する。
+   - **コンパクトなファイルの選択欄（共有の `FileDropzone`）は、中の文を切らない**（#6296）（アイコン・主な文・形式／操作の表示を 1 行に並べたコンパクトなファイルの選択欄。RAG の文書のアップロード・評価の Excel のような縦に積む大きなアップロード領域は対象外）。主な文と形式・操作の表示は、1 行に入る幅では 1 行（入力欄と同じ md の高さ）、入らない幅（375px・狭い列・長いファイル名）では形式・操作の表示を主な文の下へ回し、長い文は枠の中で折り返して高さを伸ばす。製品でこの型の別の実装を作らない・高さを固定しない。
 4. **入力欄と、その値への操作（送信・実行・取得）の行は `FieldActionRow`。** 操作は入力欄の下端にそろえ、375px では入力欄の下に全幅で置く。補足・エラーは行の下（`footer`）に出す。
 5. 一覧のツールバー（`ListToolbar`）の絞り込みの選択欄も `width` を渡す。検索欄は部品が `lg` で固定する（上の「一覧のツールバー」）。
-6. 画面の検証（Playwright）は共通の helper（`platform/packages/ui/e2e/layout-checks.ts`）を使う: 横あふれ（`measureHorizontalOverflow`）・placeholder の切れ（`findClippedPlaceholders`）・ページ番号の入力で移る（`jumpToPage`）・欄の幅が段のどれかで `FormGrid` のセルからはみ出さない（`findFieldsOffWidthScale`、sm 以上で任意）・補足が狭く折り返さない（`findNarrowFieldTexts`）。`FormGrid` の置き場所の幅は `setFormGridMaxWidth` で狭めて確かめる。
+6. 画面の検証（Playwright）は共通の helper（`platform/packages/ui/e2e/layout-checks.ts`）を使う: 横あふれ（`measureHorizontalOverflow`）・placeholder の切れ（`findClippedPlaceholders`）・ページ番号の入力で移る（`jumpToPage`）・欄の幅が段のどれかで `FormGrid` のセルからはみ出さない（`findFieldsOffWidthScale`、sm 以上で任意）・補足が狭く折り返さない（`findNarrowFieldTexts`）・ファイルのドロップ領域の文が切れない（`findClippedFileDropzoneTexts`。3 製品の `test` がテストの終わりに自動で確かめる。#6296）。`FormGrid` の置き場所の幅は `setFormGridMaxWidth` で狭めて確かめる。
 
 ### 操作の置き場所
 

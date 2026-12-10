@@ -248,7 +248,6 @@ export function FeedbackClient() {
             <SearchField
               id="feedback-search"
               label={t("feedback.filters.search")}
-              labelHidden
               value={urlState.q}
               maxLength={200}
               placeholder={t("feedback.filters.search")}

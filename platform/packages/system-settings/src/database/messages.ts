@@ -10,7 +10,7 @@ export const DATABASE_MESSAGES = {
   "settings.adb.field.ocid": "ADB OCID",
   "settings.adb.field.region": "リージョン",
   "settings.adb.helper.regionUnsupported": "保存済みのリージョン {region} はサポートしていません。候補から選んで保存してください。",
-  "settings.adb.helper.ocidReadonly": "変えるときは platform/.env の PLATFORM_ORACLE_ADB_OCID を直します。",
+  "settings.adb.helper.ocid": "起動・停止と Wallet の取得の対象にする Autonomous Database です。",
   "settings.adb.lifecycle.AVAILABLE": "起動済み",
   "settings.adb.lifecycle.BACKUP_IN_PROGRESS": "バックアップ中",
   "settings.adb.lifecycle.FAILED": "失敗",
@@ -34,6 +34,9 @@ export const DATABASE_MESSAGES = {
   // 無いときは、続けて確かめる点（actionHint）を出す。
   "settings.adb.notify.actionHint":
     "OCI 認証、リージョン、ADB OCID を確認して再試行してください。",
+  // ADB OCID が未設定のときの警告（何が起きたか + どうするか）。設定の場所は常設の helper ではなくここに書く（#6301）。
+  "settings.adb.notify.notConfigured":
+    "ADB OCID が未設定です。platform/.env の PLATFORM_ORACLE_ADB_OCID に設定してください（手順は terraform/README.md「設定ファイル」）。",
   "settings.adb.notify.infoFailed":
     "ADB 情報を取得できませんでした。OCI 認証、リージョン、ADB OCID を確認して再試行してください。",
   "settings.adb.notify.saveFailed":
@@ -52,7 +55,7 @@ export const DATABASE_MESSAGES = {
   "settings.adb.operationStatus.not_configured": "未設定",
   "settings.adb.operationStatus.success": "成功",
   "settings.adb.operational.lifecycle": "OCI ADB",
-  "settings.adb.placeholder.ocidEmpty": "未設定（platform/.env で設定）",
+  "settings.adb.placeholder.ocidEmpty": "未設定",
   "settings.adb.processing.save": "Autonomous Database の設定を保存し、情報と Wallet を確認しています",
   "settings.adb.processing.start": "Autonomous Database を起動しています",
   "settings.adb.processing.stop": "Autonomous Database を停止しています",
@@ -78,7 +81,6 @@ export const DATABASE_MESSAGES = {
   "settings.aidp.field.region": "リージョン",
   "settings.aidp.field.serviceName": "サービス名",
   "settings.aidp.field.url": "URL",
-  "settings.aidp.helper.ocidReadonly": "変えるときは platform/.env の PLATFORM_AIDP_* を直します。",
   "settings.aidp.helper.dbNameUnknown":
     "接続のサービス名から読み取れませんでした。OCI コンソールで Autonomous Database の名前を確認してください。",
   "settings.aidp.loadError":
@@ -92,9 +94,8 @@ export const DATABASE_MESSAGES = {
     "URL（PLATFORM_AIDP_URL）が未設定か、https の URL ではありません。",
   "settings.database.actions.save": "保存",
   "settings.database.actions.label": "データベース設定の操作",
-  "settings.database.actions.saveDb": "DB設定を保存",
   "settings.database.actions.saved": "保存しました",
-  "settings.database.actions.testDb": "DB接続テスト",
+  "settings.database.actions.testDb": "DB 接続テスト",
   "settings.database.actions.uploadingWallet": "アップロード中…",
   "settings.database.actions.walletUploaded":
     "Wallet ZIP をアップロードしました: {fileName}",
@@ -150,7 +151,7 @@ export const DATABASE_MESSAGES = {
   "settings.database.validation.invalidWalletZip":
     "ZIP 形式の Wallet ファイルを選択してください。",
   "settings.database.validation.passwordRequired":
-    "DB設定を保存するにはデータベースパスワードを入力してください。",
+    "データベースパスワードを入力してください。",
   "settings.database.validation.directDsnRequired": "接続 DSN を入力してください。",
   "settings.database.validation.serviceDsnRequired": "サービス名 / DSN を入力してください。",
   "settings.database.validation.serviceDsnSelectRequired": "サービス名 / DSN を選択してください。",
@@ -166,7 +167,6 @@ export const DATABASE_MESSAGES = {
   "settings.database.wallet.autoDownload.retryAria": "Wallet の取得を再試行",
   "settings.database.wallet.autoDownload.success":
     "Oracle Wallet を OCI から取得し、サーバーへ設定しました。",
-  "settings.database.wallet.location": "Wallet保存先",
   "settings.database.wallet.replaceCta": "Wallet ZIP を差し替える",
   "settings.database.wallet.statusConfigured": "設定済み",
   "settings.database.wallet.statusNotConfigured": "未設定",

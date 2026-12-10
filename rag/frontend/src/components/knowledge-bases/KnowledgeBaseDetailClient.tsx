@@ -285,7 +285,6 @@ function KnowledgeBaseDocuments({
           <SearchField
             id="knowledge-base-documents-search"
             label={t("knowledgeBases.documents.search")}
-            labelHidden
             placeholder={t("knowledgeBases.documents.searchPlaceholder")}
             value={query}
             onSearch={setQuery}

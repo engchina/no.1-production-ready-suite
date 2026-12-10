@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "./fixtures/test";
 
 import { expectedControlHeight, expectNoPageOverflow, SYSTEM_TABLES_STATUS_OK, LOCAL_AUTH_ME } from "./_helpers";
+import { expectFileDropzoneKeepsText } from "../../../platform/packages/system-settings/e2e/file-dropzone-layout";
 
 interface DatabaseSettingsData {
   user: string;
@@ -93,7 +94,9 @@ test("データベース設定から Wallet ZIP をアップロードできる",
   await expect(walletStatus).toHaveText("未設定");
   await expect(walletStatus).toHaveAttribute("data-status-variant", "neutral");
   await expect(main.getByText("Wallet状態")).toHaveCount(0);
-  await expect(main.getByText("/u01/aipoc/instantclient_23_26/network/admin")).toBeVisible();
+  // サーバーの中の Wallet の保存先（path）は画面に出さない（#6301）。設定済みかどうかはバッジで出す。
+  await expect(main.getByText("/u01/aipoc/instantclient_23_26/network/admin")).toHaveCount(0);
+  await expect(main).not.toContainText("保存先");
   await expect(page.getByRole("heading", { name: ".env プレビュー" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "運用メモ" })).toHaveCount(0);
   await expect(page.getByText("認証方式")).toHaveCount(0);
@@ -203,7 +206,7 @@ test("保存済み DB 認証 secret をチェックボックスで削除でき�
   await page.getByLabel("保存済みパスワードを削除する").check();
   await expect(password).toBeDisabled();
 
-  await page.getByRole("button", { name: "DB設定を保存", exact: true }).click();
+  await page.getByRole("button", { name: "データベース設定: 保存" }).click();
 
   expect(savedPayload).toMatchObject({
     clear_password: true,
@@ -237,7 +240,7 @@ test("接続テストのタイムアウト診断を表示できる", async ({ pa
   );
 
   await page.goto("/settings/database");
-  await page.getByRole("button", { name: "DB接続テスト" }).click();
+  await page.getByRole("button", { name: "DB 接続テスト" }).click();
 
   await expect(page.getByText("Oracle AI Database の接続テストが 15 秒でタイムアウトしました。")).toBeVisible();
   await expect(page.getByText(/所要時間: 15001 ms/)).toBeVisible();
@@ -276,7 +279,7 @@ for (const viewport of [
     );
 
     await page.goto("/settings/database");
-    await page.getByRole("button", { name: "DB接続テスト" }).click();
+    await page.getByRole("button", { name: "DB 接続テスト" }).click();
 
     const processing = page.getByTestId("settings-database-test-processing");
     await expect(processing).toContainText("データベースへの接続を確認しています");
@@ -322,6 +325,22 @@ for (const viewport of [
     expect(metrics.offsetHeight).toBeGreaterThanOrEqual(await expectedControlHeight(page));
     expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
     expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  });
+}
+
+// #6296: ドロップ領域の文は切らない（1 行に入らない幅では、形式・操作の表示を主な文の下へ回す）。
+for (const state of [
+  { name: "未設定", walletUploaded: false, main: "ドラッグ＆ドロップまたは選択", action: ".ZIP" },
+  { name: "設定済み", walletUploaded: true, main: "Wallet ZIP を差し替える", action: "クリックして差し替え" },
+]) {
+  test(`Wallet ZIP のドロップ領域は狭い幅でも文を切らない（${state.name}）`, async ({ page }) => {
+    await mockDatabaseSettings(page, () => ({ ...databaseSettings, wallet_uploaded: state.walletUploaded }));
+    await page.goto("/settings/database");
+
+    await expectFileDropzoneKeepsText(page, expect, "oracle-wallet-upload-dropzone", {
+      main: state.main,
+      action: state.action,
+    });
   });
 }
 

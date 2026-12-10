@@ -30,7 +30,11 @@ export interface IdentifierCopyLabels {
 }
 
 export interface IdentifierTextProps {
-  /** 識別子の全体。コピー・検索・読み上げの文字は、どの見せ方でもこの値のまま。 */
+  /**
+   * 識別子の全体。textContent・選択してコピーした文字・ページ内検索は、どの見せ方でもこの値のまま。ただし Chromium は
+   * `<wbr>` の位置ごとに読み上げ名へ空白を入れるので、名前を持つ要素（行見出し・ボタン・リンク）に置くときは、その要素に
+   * 元の値の `aria-label` を付ける（DataTable は列の `rowHeaderLabel`。#6299）。
+   */
   value: string;
   /**
    * 1 行に収め、収まらない分を末尾の「…」で省略する（全体は `title`）。照合・コピーに使う ID（実行 ID・トレース ID など）と、

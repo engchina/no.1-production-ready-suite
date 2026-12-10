@@ -1128,6 +1128,7 @@ function SystemTablesDetails({
               key: "name",
               header: text("settings.database.systemTables.table.name"),
               rowHeader: true,
+              rowHeaderLabel: (object) => object.qualified_name || object.name,
               render: (object) =>
                 renderObjectName ? (
                   renderObjectName(object)

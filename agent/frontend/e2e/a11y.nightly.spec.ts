@@ -11,7 +11,7 @@ import { expectMainActionsClearOfToast } from "./fixtures/toast-placement";
  *
  * - 対象はサイドナビの全項目の画面（SCREENS。ナビとずれたら「ナビの全項目」のテストが失敗する）と、淡い色の面
  *   （選んだ行・状態の表示）が出る状態（STATES）。それぞれライトとダークで確かめる。API は mock-api の fixture。
- * - 対象は WCAG 2.x の A / AA（2.0・2.1・2.2。#6290）。2.2 の tag で足される axe の規則は `target-size`（2.5.8。操作部品は 24px 以上か、
+ * - 対象は WCAG 2.x の A / AA（2.0・2.1・2.2。#6290。基準の決定は D-6302: AAA は目標にしない）。2.2 の tag で足される axe の規則は `target-size`（2.5.8。操作部品は 24px 以上か、
  *   中心から 24px の円がほかの操作部品と重ならない）。失敗にするのは impact が serious / critical の違反だけ。
  * - 違反は rule id・impact・件数・対象（selector）を失敗の文と添付（axe-violations.json）に出す。
  * - 既知の例外は KNOWN_EXCEPTIONS に rule id・画面・理由を書く（直すのに設計の判断が要るもの。別 Issue で直す）。

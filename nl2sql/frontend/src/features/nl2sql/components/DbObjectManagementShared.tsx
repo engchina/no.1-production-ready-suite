@@ -1489,7 +1489,7 @@ export function DbObjectDetailPanel({
               <span>{t("dbAdmin.detail.download")}</span>
             </Button>
           </ContentActionBar>
-          <pre data-surface="code" className="max-h-96 overflow-auto rounded-md border border-border bg-surface p-3 text-sm leading-6 text-fg">
+          <pre tabIndex={0} role="region" aria-label={t("dbAdmin.detail.ddl")} data-surface="code" className="max-h-96 overflow-auto rounded-md border border-border bg-surface p-3 text-sm leading-6 text-fg">
             <code>{detail.ddl || "-"}</code>
           </pre>
         </section>

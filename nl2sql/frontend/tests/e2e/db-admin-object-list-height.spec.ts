@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
+import { pickerOption } from "./_helpers/list-picker";
 import { expectedControlHeight } from "./_helpers/control-height";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { expectSingleSpinner } from "./_helpers/single-spinner";
@@ -15,6 +16,7 @@ import {
   findClippedPlaceholders,
   findFieldsOffWidthScale,
   findToolbarFieldWidthMismatch,
+  findToolbarLabelViolations,
   findToolbarMisalignment,
   measureHorizontalOverflow,
 } from "../../../../platform/packages/ui/e2e/layout-checks";
@@ -897,6 +899,31 @@ test("コメント付きテーブル一覧でも読込・取得エラー・再�
   await expectNoHorizontalScroll(page);
 });
 
+// 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」（#6298）。
+// 検索欄と並ぶ所有者・種類の絞り込みも欄の上にラベルを持たず、ツールバーの部品の縦の中心がそろう。
+test("DB 管理の一覧（表・ビュー・メタデータ SQL の対象）の検索欄は見えるラベルを出さず、読み上げの名前と placeholder を持つ（#6298）", { tag: "@responsive" }, async ({ page }) => {
+  test.setTimeout(60_000);
+  for (const scenario of scenarios) {
+    await mockObjectManagementApi(page, scenario);
+    await page.goto(scenario.path);
+    await expect(page.getByTestId(`${scenario.objectType}-management-grid`)).toBeVisible();
+    const toolbar = await openListToolbarFilters(page.getByTestId(`${scenario.objectType}-management-toolbar`));
+    await expect(page.getByRole("searchbox", { name: "検索", exact: true })).toHaveAttribute("placeholder", "名前・コメントを入力");
+    await expect(toolbar.getByRole("searchbox", { name: "所有者", exact: true })).toHaveAttribute("placeholder", /所有者の先頭/);
+    expect(await findToolbarLabelViolations(page), scenario.path).toEqual([]);
+    await closeListToolbarFilters(page);
+    expect(await findToolbarMisalignment(page), scenario.path).toEqual([]);
+  }
+  await mockMetadataManagementApi(page);
+  for (const scenario of metadataScenarios) {
+    await page.goto(scenario.path);
+    await expect(page.getByTestId(`${scenario.idPrefix}-target`).getByRole("option").first()).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "検索", exact: true })).toHaveAttribute("placeholder", "名前・コメントを入力");
+    expect(await findToolbarLabelViolations(page), scenario.path).toEqual([]);
+    expect(await findToolbarMisalignment(page), scenario.path).toEqual([]);
+  }
+});
+
 for (const scenario of scenarios) {
   test(`${scenario.title}はコメントを md 以上はコメントの列に、md 未満は名前の下の 1 行に Profile 一覧と同じ補足表示で出す`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     const shortComment = "請求書の金額と支払期日を管理します。";
@@ -1218,8 +1245,9 @@ for (const scenario of metadataScenarios) {
       ["NO_COMMENT", "", "テーブル"],
       ["ORDER_SUMMARY_V", "受注サマリ", "ビュー"],
     ]) {
-      const option = picker.getByRole("option", { name: `ADMIN.${name}`, exact: true });
-      await expect(option).toHaveAccessibleDescription(comment ? `${comment} ${kind}` : kind);
+      const option = pickerOption(picker, `ADMIN.${name}`);
+      // 読み上げ名は見えている文字のすべて（名前 → コメント → 種類。#6292）。
+      await expect(option).toHaveAccessibleName(comment ? `ADMIN.${name} ${comment} ${kind}` : `ADMIN.${name} ${kind}`);
       const layout = await option.evaluate((node) => {
         const box = node.getBoundingClientRect();
         const parts = Array.from(node.querySelectorAll(":scope > span")).map((part) => part.getBoundingClientRect());
@@ -1242,7 +1270,7 @@ for (const scenario of metadataScenarios) {
       await expectNoStatusIcon(picker.locator("[data-status-variant]").filter({ hasText: kind }).first());
     }
     await picker.getByText("伝票の処理履歴", { exact: true }).click();
-    await expect(picker.getByRole("option", { name: "ADMIN.DENPYO_ACTIVITY_LOG", exact: true })).toHaveAttribute(
+    await expect(pickerOption(picker, "ADMIN.DENPYO_ACTIVITY_LOG")).toHaveAttribute(
       "aria-checked",
       "true"
     );
@@ -1735,7 +1763,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Space");
     await expect(footer).toContainText("選択 1 件");
-    await expect(picker.getByRole("option", { name: "APP.PAGED_TABLE_002", exact: true })).toHaveAttribute(
+    await expect(pickerOption(picker, "APP.PAGED_TABLE_002")).toHaveAttribute(
       "aria-checked",
       "true"
     );
@@ -1750,7 +1778,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(picker.getByRole("option")).toHaveCount(2);
     await picker.getByTestId("comment-management-target-show-selected").click();
     await expect(picker.getByRole("option")).toHaveCount(1);
-    await expect(picker.getByRole("option", { name: "APP.PAGED_TABLE_002", exact: true })).toBeVisible();
+    await expect(pickerOption(picker, "APP.PAGED_TABLE_002")).toBeVisible();
 
     const colors = await picker.evaluate((node) => {
       const style = getComputedStyle(node);

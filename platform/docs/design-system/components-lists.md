@@ -236,6 +236,13 @@ export interface IdentifierListProps {
 
 一覧の絞り込み（画面上の一覧・表を名前などで絞る）の検索欄。入力に合わせて絞り込み（debounce 300ms、Enter はすぐ）、IME の変換中は絞り込まず、消去と件数の読み上げを持ちます。検索ボタンは置きません。決めたことの表は README §4「`SearchField`」、どの検索に使うか（重い検索は明示実行）は UX 契約 [page-archetypes.md「一覧の絞り込みの検索」](../ux-contracts/page-archetypes.md#一覧の絞り込みの検索535)。
 
+**見えるラベルは出しません（#6298）。** 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」で、3 製品のどの一覧でも同じ形にします。
+
+- `label` は読み上げの名前（`<label>` を `sr-only` で置く。`getByRole("searchbox", { name })` / `getByLabel` で引ける）。画面には出ず、`labelHidden` は受け取りません（出すかどうかを呼び出し側・包む部品で選べない）。
+- 絞り込む対象は `placeholder` に書きます（「名前・ID・ロールで絞り込み」）。省くと `label` を placeholder に出します。欄の幅（一覧のツールバーは lg 28rem）に収まる長さにします。
+- 欄の上に見出しが要る場所（フォームの値として常に見せる `ListPicker` など）は、検索欄のラベルではなく見出し（`ListPicker` の `title`・カードの題名）で出します。
+- e2e は `platform/packages/ui/e2e/toolbar-label-fixture.ts` が、すべてのテストの終わりの画面で `findToolbarLabelViolations`（一覧のツールバーの中の見えるラベルの付いた欄・読み上げの名前か placeholder の無い検索欄）を確かめます。
+
 ```tsx
 import { ClearActionButton, EmptyState, SearchField } from "@production-ready/ui";
 
@@ -246,8 +253,7 @@ const query = useSearchAnswerProfiles({ q: view.q || undefined, limit, offset: v
 
 <SearchField
   id="search-answer-profile-search"
-  label={t("searchAnswerProfiles.search.placeholder")}
-  labelHidden
+  label={t("searchAnswerProfiles.search.placeholder")}   // 読み上げの名前（画面には出ない）
   value={view.q}
   onSearch={(next) => setView((current) => ({ ...current, q: next, offset: 0 }))} // 変わったら 1 ページ目
   clearLabel={t("common.clearSearch")}
@@ -278,7 +284,10 @@ export const SEARCH_FIELD_DEBOUNCE_MS = 300;
 export type SearchFieldProps = Omit<
   TextFieldProps,
   "type" | "value" | "defaultValue" | "onChange" | "onValueChange" | "onClear" | "leadingIcon" | "required" | "requiredLabel"
+  | "label" | "labelHidden"
 > & {
+  /** 読み上げの名前（翻訳済み）。画面には出さない（#6298）。絞り込む対象は placeholder に書き、省くと label を placeholder に出す。 */
+  label: string;
   /** 適用中の検索語（作業状態・URL に保存している値）。外から変わったときだけ入力欄を合わせる。 */
   value: string;
   /** 確定した検索語（正規化済み）。入力が止まって debounceMs・Enter・消去・入力欄が外れるときに呼ぶ。IME の変換中は呼ばない。前回と同じなら呼ばない。 */
@@ -308,9 +317,10 @@ export function isSubmitEnter(event: KeyboardEventLike): boolean;  // key === "E
 | debounce のタイマーは部品の中の 1 つ。親で `useDebouncedValue` などを重ねない（NL2SQL の 5 ページの 250ms を外した） | 反映が 550ms に遅れない。debounce と IME の判定を 1 か所にする |
 | `compositionstart` で待っている分を取り消す。`compositionend` で確定した値を予約する（ブラウザにより確定後の `input` が来ないため） | 変換の途中の読みで絞り込まない。確定した値を取りこぼさない |
 | Enter は `preventDefault` して囲む form を送信しない。変換を確定する Enter は既定の動作も止めない | 一覧の絞り込みは form の送信ではない。IME の確定を妨げない |
+| 見えるラベルを持たない（`labelHidden` を受け取らず、`TextField` へ常に渡す）。`placeholder` を省いたら `label` を出す（#6298） | 出すかどうかを包む部品（system-settings の `SecuritySearchField` など）がそれぞれ決めていて、同じ一覧の型でラベルの有無が分かれ、ラベルのある一覧だけ 1 行ぶん下がっていた。部品が決めれば分かれない。虫眼鏡と placeholder で用途が分かる |
 | 入力欄が外れるときは待っている分を確定する。部品の外の状態（作業状態）が同じ画面に残るとき、消した・入力した検索語が戻らない。画面ごと外れる（別のページへ移る）ときは親の状態も消えるので、残したい e2e は Enter で確定してから移る | 一覧 ⇄ 作成の切り替えで、消したはずの検索語が一覧に戻っていた |
 
-- 単体テストは `packages/ui/tests/search-field.test.tsx`（debounce・Enter・trim・正規化・`formatInput`・IME の `compositionstart` 〜 `compositionend` と確定の Enter・消去・外からの変更・外れるときの確定・件数の読み上げ。fake timers）。
+- 単体テストは `packages/ui/tests/search-field.test.tsx`（見えるラベルを出さないこと・placeholder の既定・debounce・Enter・trim・正規化・`formatInput`・IME の `compositionstart` 〜 `compositionend` と確定の Enter・消去・外からの変更・外れるときの確定・件数の読み上げ。fake timers）。
 - 実ブラウザは RAG `e2e/list-search.spec.ts`（検索・回答プロファイル・ナレッジベース。ボタンなし・入力に合わせた問い合わせ・IME・0 件の「検索語をクリア」、desktop / 375px、ライト / ダーク）、Agent `e2e/list-search.spec.ts`（メモリ）、NL2SQL `tests/e2e/nl2sql-workflows.spec.ts`（学習候補・アプリ内フィードバック）。IME は `compositionstart` → `isComposing` の `input` → `compositionend` の DOM event を出して確かめる（Playwright の keyboard は IME を通さない）。
 - 製品の置き換え: RAG（ナレッジベース・検索・回答プロファイル・文書・フィードバック・ナレッジベース詳細の追加する文書）、NL2SQL（`DbManagementSearchField` / `DbOwnerPrefixFilterField` を使う全一覧・DB 管理のオブジェクト一覧・スキーマ参照・アプリ内フィードバック・学習候補）、Agent（メモリ）、system-settings（`SecuritySearchField`: ユーザー・ロール・権限管理・権限の対象。NL2SQL の Deep Data Security も使う）。
 
@@ -325,7 +335,7 @@ import { FormActionBar, FormStatus, ListPicker, ListPickerSheet, ListToolbar, Se
 
 // 一覧のツールバー: 左に検索（先頭・lg 28rem）→ 絞り込み、右に件数 → 一覧への操作。検索欄に幅の class を付けない。
 <ListToolbar
-  search={<SearchField id="kb-docs-search" label="所属文書を検索" labelHidden value={q} onSearch={setQ} clearLabel="検索語をクリア" />}
+  search={<SearchField id="kb-docs-search" label="所属文書を検索" value={q} onSearch={setQ} clearLabel="検索語をクリア" />}
   filters={<FilterSelect id="kb-docs-kind" label="種類" … />}   // 絞り込みは FilterSelect / FilterChipGroup（#1933。下の「一覧の絞り込み」）
   count={{ total: 25 }}                  // 「全 25 件」（#1891。以前は summary="25 件"）
   actions={<Button ref={openerRef} variant="secondary" icon={FilePlus2} aria-haspopup="dialog" aria-controls="kb-add-documents" onClick={() => setOpen(true)}>文書を追加</Button>}
@@ -359,6 +369,7 @@ import { FormActionBar, FormStatus, ListPicker, ListPickerSheet, ListToolbar, Se
 />
 
 // フォームの値として常に見せる選択は、ページの中に ListPicker を置く（NL2SQL の許可する表・ビュー、権限管理の「利用できる対象」）。
+// 検索欄は見えるラベルを持たない（SearchField。#6298）。一覧の名前を画面に出すなら title（カードの題名があれば不要）。
 // サーバーの検索（q）と追加読み込み（total / hasMore / loadingMore / onLoadMore は #578 の remote と同じ名前）
 <ListPicker
   id="profile-allowed-objects"
@@ -386,7 +397,7 @@ import { FormActionBar, FormStatus, ListPicker, ListPickerSheet, ListToolbar, Se
 |---|---|
 | 候補の一覧は listbox（`aria-multiselectable`・`aria-checked`）。Tab で listbox に入り、↑↓ / Home / End / PageUp / PageDown で移り、Space（Enter。IME の変換中は無視）で切り替える。グループの端の ↑↓ で隣のグループの listbox へフォーカスを移す | APG の multi-select listbox。候補の数だけ Tab を押させない。仮想スクロールで外れたグループにも矢印で届く |
 | グループは見出し（件数・「すべて選択」「選択をすべて解除」。非同期でよく、実行中は同じピッカーの一括操作を止める）と listbox を分ける | listbox の子は選択肢だけ（ボタンを入れない） |
-| 行の名前は `aria-labelledby`、補足・選べない理由は `aria-describedby` | Playwright の `getByLabel` / `getByRole("option", { name })`、読み上げで名前が短く伝わる |
+| 行の読み上げ名は中身から取る（`aria-labelledby` / `aria-describedby` で上書きしない。見えている順は 名前 → 補足 → 選べない理由 → 状態 で、間に空白の文字を置く。#6292） | 見えている文字が読み上げ名に入り、音声操作で補足・状態を言っても行に当たる（WCAG 2.5.3。axe の `label-content-name-mismatch`）。`aria-labelledby` に並べる形は、スクロールの端で補足だけが隠れた行を axe が不一致と判定するので採らない。Playwright は `getByRole("option", { name })` で探す（`getByLabel` は当たらない。補足・状態のある行は名前の完全一致にせず、行の先頭に合わせる正規表現を使う） |
 | 100 行を超えたら見えている行と、キーボードの位置の行だけを描く（行の高さは描いた行から測る。`lib/list-window.ts`） | 数千件でも重くならない。スクロールしてもフォーカスが body に落ちない |
 | 検索語・「選択中だけ表示」を変えたら一覧の先頭へ戻す。「選択中だけ表示」は `selectedItems` を検索語で画面側で絞る | 読み込みの範囲の外にある選択も確かめられる |
 | `LoadMoreFooter` は失敗中は「さらに読み込む」を出さず、Banner の「再試行」だけにする | 同じ処理のスピナー・ボタンを 1 つにする（messaging §3.7） |
@@ -448,7 +459,7 @@ const activeFilterCount = [isFilterActive(kind, "all"), isFilterActive(status, "
 
 <ListToolbar
   testId="run-history-toolbar"
-  search={<SearchField id="run-q" label={t("history.search")} labelHidden value={q} onSearch={setQ} clearLabel={t("search.clear")} />}
+  search={<SearchField id="run-q" label={t("history.search")} value={q} onSearch={setQ} clearLabel={t("search.clear")} />}
   filters={
     <>
       {/* ボタンの中に「種類: すべて」。上のラベルは出さない。読み上げ名は「種類」 */}
@@ -506,5 +517,6 @@ const activeFilterCount = [isFilterActive(kind, "all"), isFilterActive(status, "
 - 単体テストは `packages/ui/tests/list-filters.test.tsx`（inline のラベルと読み上げ名・絞り込み中の強調・`defaultValue`・上のラベルの目印・チップの `aria-pressed` と高さと件数の説明・条件のクリアの出し分けと位置・狭い置き場所のシートと「N 件を表示」・文言の上書き）。
 - ツールバーの中の欄の幅の段は container（ツールバーの幅 28rem）で切り替わる（`ListToolbar` が `FieldWidthScopeProvider scope="container"` で包む）。container query で並べ方を決める自前の区画で同じことをするときは `<FieldWidthScopeProvider scope="container">` で包み、ネイティブの欄は `fieldControlClassName({ width, scope: useFieldWidthScope() })`。
 - e2e は `findToolbarFieldWidthMismatch(page)`（縦に積んだツールバーで、検索欄と幅のそろわない欄）も使う。
+- e2e は `findToolbarLabelViolations(page)`（ツールバーの中の見えるラベルの付いた欄と、読み上げの名前・placeholder の無い検索欄。#6298）を、3 製品の `test` の fixture（`platform/packages/ui/e2e/toolbar-label-fixture.ts`）がすべてのテストの終わりの画面で確かめる。
 - e2e は `platform/packages/ui/e2e/layout-checks.ts` の `findToolbarMisalignment(page)`（ツールバーの同じ行の部品の高さと縦の中心のずれ。`expect(await findToolbarMisalignment(page)).toEqual([])`）。移行前の画面（上のラベルの欄・`ToggleChip`）では、ずれた行が返る。
 - 製品の置き換え（#1933 の段 2〜4）: `SelectField`（上のラベル）→ `FilterSelect`、`role="group"` の `ToggleChip` の並び（Agent の局所の `FilterChipGroup` を含む）→ 共通の `FilterChipGroup`、空の状態だけにあった条件のクリア → `onClearFilters`、`summary` の件数 → `count`。3 製品に適用済みで、`adherence.oxlintrc.json` の lint が `ListToolbar` の `filters` の中の `SelectField`・`ToggleChip`・`labelPlacement="inline"` の無い `SearchableSelectField` を検出する。

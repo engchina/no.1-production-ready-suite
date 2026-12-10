@@ -29,6 +29,7 @@ updated: 2026-12-10
 - `loading` 中のボタンのラベルの差し替え。アイコンは `icon={Upload}` で渡し、`loading` を渡す `Button` は必ず `icon` を持つ。
 - `Spinner` 以外の回転するアイコン（`animate-spin` / `animate-[spin…]`・inline style の `animation: spin`・lucide の `Loader` / `Loader2` / `LoaderCircle` / `LoaderPinwheel`）。処理中は `Spinner`、ボタンは `loading`、領域は `ProcessingIndicator` / `TimedLoadingState`。`Spinner` の形と箱は変えない（README §4「`Spinner`」、e2e の `expectSpinnerStable`）。
 - `focus(-visible|-within):ring-*` のフォーカス表示と `focus(-visible):outline-none`。表示はグローバルの `:focus-visible` に任せ、調整は `focus-visible:outline-*` / `-outline-offset-*`。
+- スクロールする `<pre>`（className に `overflow-auto` / `overflow-x-auto` / `overflow-y-auto` / `overflow-scroll`）を `tabIndex={0}`・`role="region"`・`aria-label` なしで書く（中身が枠に収まらないとキーボードで続きを読めない。WCAG 2.1.1。lint が止める。#6293）。
 - 必須の印の手書き（`*`・独自のバッジ・`RequiredBadge` の直置き）と「(任意)」。必須の欄だけに部品の `required`（入力は `TextField` / `SelectField` / `SecretField`、それ以外は `FieldLabel` / `FieldLegend` / `Fieldset`。README §4「必須の表示」）。
 - 製品ごとのアクセント色（製品は wordmark・ナビ・内容で区別する）。
 - 絵文字と手描き SVG。アイコンは `lucide-react`（14 / 16 / 20 / 24px）。
@@ -63,6 +64,10 @@ updated: 2026-12-10
 - 幅は入る値の種類で `width`（`xs` 数値・短いコード・表示件数 / `sm` 日付・期間・短い選択 / `md` 名前・ID・一般の選択 / `lg` 長い名前・対象の選択・一覧の検索欄 / `full` URL・OCID・文章・SQL・`TextareaField`）。**grid のセルの欄にも、grid の外の単独の欄にも渡す**（段の幅が上限。#1891）。通常フォームの本文は `FormGrid`（最大 60rem）に置く。**補足・エラーの文は置いた枠の幅で折り返す: 同じ行に 2 つ並ぶ欄はセルの幅、行に 1 つしか無い欄（2 列の奇数番目の最後・唯一・`col-span-full`）は行の全体にまたがり、補足は置き場所（カード）の行の幅（60rem で止めない。同じカードの切り替えの行の説明と同じ幅）。欄そのものは広げない（段の幅、`full` は 60rem）。行に 1 つの欄のために製品で `col-span-full`・補足の幅を足さない**（#2063・#5817）。prompt・Agent / Skill の指示は別区画の `FormGrid columns={1} width="full"` で所属容器の全幅を使う。検索付きの選択欄はボタンと候補一覧を同じ幅（最大 40rem）にそろえ、20rem 未満のボタンでは一覧だけ 20rem まで広げる（#5893）。入力欄とその操作の行は `FieldActionRow`、複数行の高さは `rows`。
 - **container query の入れ物（`FormGrid` など）を持つ `<fieldset>` は、直下を `<legend>` と `<div data-fieldset-body>` 1 つだけにする**（#6065・#6083）。並びのクラス（`grid`・`space-y-*`）と中身はその `div` に置き、`div` は常に描く（`display: contents` にしない）。枠も `legend` も持たない無効化の fieldset は `className="contents"` でもよい。fieldset の箱の直下で要素が出し入れされると、Chromium で入れ物の中身が描かれなくなることがある。共有の `Fieldset` はこの形で、3 製品の e2e はテストの終わりに自動で確かめる（`findSizeContainersInFieldsetBox`）。
 - **欄の説明（`helper`）は用途だけを書き、状態で変えない**（#6255）。保存済みかどうかはバッジ（`SecretField` は空欄で保存したときの扱いも部品が出す）、ファイルの設定済みは状態の行で示す。書かないもの: 読み取り専用・選択欄で分かること（「手入力では変更できません」「〜固定です」・選択欄の値の例）、実装の詳細（`.env` のキー・保存先・確認の内部の手順）を操作の行の下の注記に置くこと。保存しても反映に再起動が要るなど操作に効くことは、保存の結果の通知に書く。ファイルのドロップ領域も `FormGrid` のセルに置く（最大 60rem の外に出さない）。
+  - **配置に頼る語（「右の」「左の」「上の」「下の」「右側」など）と、隣のボタンの名前の繰り返し（「取得ボタンで取得します」）を書かない**（#6301）。画面の幅で並びが変わり（375px では欄の横のボタンが欄の下へ回る）、文が事実と合わなくなる。対象を指すときはラベル・ボタンの名前で指す。
+  - **読み取り専用の値の直し方（`.env` の変数）の置き場所**（#6301）: 常設の `helper` には書かない。未設定で操作できない状態のときだけ、その状態の警告（「何が起きたか + どうするか」の `FormStatus`）に変数の名前を書き、設定済みの値を変える手順は配備の文書（[terraform/README.md](../../terraform/README.md)「設定ファイル」）に書く。サーバーの中の保存先（秘密鍵・Wallet の path）は画面に出さない。
+  - **検査**: 共有の設定の画面（`platform/packages/system-settings`）の文言の定義は、単体テスト `tests/copy-rules.test.ts` が確かめる（説明の key〔helper / help / hint〕に配置の語・`.env`・環境変数の名前が無い）。製品の辞書は文書の構造を指す「章より上の区分」のような語を含むので機械では確かめず、`helper` を足す・直すときに読んで確かめる。
+- **コンパクトなファイルの選択欄は共有の `FileDropzone`（`@production-ready/system-settings`）1 つで、中の文を切らない**（#6296）（アイコン・主な文・形式／操作の表示を 1 行に並べたコンパクトなファイルの選択欄。RAG の文書のアップロード・評価の Excel のような縦に積む大きなアップロード領域は対象外）。製品で別の実装を作らない。主な文と形式・操作の表示は、1 行に入る幅では 1 行（入力欄と同じ md の高さ）、入らない幅（375px・狭い列・長いファイル名）では形式・操作の表示を主な文の下へ回し、それでも入らない文は枠の中で折り返して高さを伸ばす（画面の幅ではなく、置いた場所の幅と文の長さで決まる）。`truncate`・固定の高さ・固定の最大幅を付けない。3 製品の e2e はテストの終わりに自動で確かめる（`findClippedFileDropzoneTexts`。正本は decisions-controls.md「ファイルのドロップ領域」）。
 - **placeholder は欄の幅に収める**（収まらなければ短い例にし、説明は `helper` へ）。e2e は共通の `findClippedPlaceholders`（`platform/packages/ui/e2e/layout-checks.ts`）で確かめる。
 - **製品で書かない**: `touchTarget`、操作部品への `h-*` / `min-h-*`、欄への `w-*` / `max-w-*`（lint が検出する）。
 - **フォームの入力は共有の部品**（`SelectField` / `SearchableSelectField` / `TextField` / `SecretField` / `SearchField` / `TextareaField`）。ネイティブで残すのは checkbox / radio / file / range / hidden / color と部品で表せない所だけで、理由を添えて lint を局所的に除外し `fieldControlClassName({ size, width })` を使う。e2e は combobox を押して選び（`chooseSelectFieldOption`）、高さは入力方式で期待する（`expectedControlHeight`）。
@@ -82,8 +87,8 @@ updated: 2026-12-10
 - **識別子**: 等幅の識別子（ID・ツール名・モデルの ID・DB のオブジェクト名など）は共有の `IdentifierText`（並びは `IdentifierList`）で出し、語の途中で折らない（#6299）。照合・コピーに使う ID と 1 行にそろえる列は `truncate`（1 行・末尾を省略・全体は `title`。貼って使う ID は `copy`）、名前として読む識別子は既定（区切りの位置でだけ折る）。省略する識別子は列を広げないので、列の幅は列の定義の `w-*` / `min-w-*` で代表的な長さに合わせる。製品で識別子に `break-all`・`[overflow-wrap:anywhere]`・`<wbr>` を手書きしない（正本は README §4「識別子の見せ方」。e2e は `findIdentifierWrapViolations`）。
 - **件数**: 一覧の件数は `ListToolbar` の `count`（`ListCount`。「全 N 件」/「N 件（全 M 件）」）1 か所。1 ページでも出し、見出しのバッジと二重にしない。一覧の検索欄は `ListToolbar` が `lg` で固定する（#1891）。
 - **ページング**: 共通の `Pagination` / `usePagination`（既定 25 件。#1952）を表の直下に置き、1 ページならページ送りを出さない。形は advanced（「1–25 / 123 件」・表示件数・最初へ / 前へ / ページ番号の入力 / 次へ / 最後へ。#1891）。サーバー側は `OffsetPagination`、カーソル型は `useCursorPages` + `CursorPagination`（前へ・N / M ページ・次への縮約版）、表示件数の選択は `onPageSizeChange`（10 / 25 / 50 / 100。既定 25）、文言は `paginationLabels()`。製品でページングのつなぎを書かない。ページ番号と表示件数は作業状態に残す。backend は `pr_backend_core.api` の helper（backend-standard.md「一覧のページング」）。
-- **一覧の絞り込み**は `SearchField`（検索ボタンを置かない）。重い検索（LLM・ベクトル検索・SQL の生成）は `type="search"` にせず、ボタンと Enter（`isSubmitEnter`）で実行する（`page-archetypes.md`「一覧の絞り込みの検索」）。
-- **一覧のツールバーの絞り込み**は、部品を同じ高さ（md）で縦の中心にそろえ、欄の上にラベルを置かない: 選択は `FilterSelect`（「種類: すべて」）、「すべて」を含め 5 つまでの排他の状態は `FilterChipGroup`（件数つき可）、条件があるときだけ `ListToolbar` の `onClearFilters`（「条件をクリア」）。375px は検索欄を先頭に全幅、絞り込みが 3 つ以上なら `filtersLayout="sheet"`（「絞り込み（N）」→ シート）。期間はプリセットの `FilterSelect`、状態は作業状態に残す。ツールバーの中の欄の幅の段は画面ではなくツールバーの幅（container）で切り替わる（`ListToolbar` が包む）。e2e は `findToolbarMisalignment` / `findToolbarFieldWidthMismatch`（`page-archetypes.md`「一覧の絞り込みの部品」。#1933）。
+- **一覧の絞り込み**は `SearchField`（検索ボタンを置かない）。**検索欄は見えるラベルを持たない**（`label` は読み上げの名前、絞り込む対象は placeholder。欄の上に「検索」のラベルを置かない・包む部品で出し分けない。#6298）。重い検索（LLM・ベクトル検索・SQL の生成）は `type="search"` にせず、ボタンと Enter（`isSubmitEnter`）で実行する（`page-archetypes.md`「一覧の絞り込みの検索」）。
+- **一覧のツールバーの絞り込み**は、部品を同じ高さ（md）で縦の中心にそろえ、欄の上にラベルを置かない: 選択は `FilterSelect`（「種類: すべて」）、「すべて」を含め 5 つまでの排他の状態は `FilterChipGroup`（件数つき可）、条件があるときだけ `ListToolbar` の `onClearFilters`（「条件をクリア」）。375px は検索欄を先頭に全幅、絞り込みが 3 つ以上なら `filtersLayout="sheet"`（「絞り込み（N）」→ シート）。期間はプリセットの `FilterSelect`、状態は作業状態に残す。ツールバーの中の欄の幅の段は画面ではなくツールバーの幅（container）で切り替わる（`ListToolbar` が包む）。e2e は `findToolbarMisalignment` / `findToolbarFieldWidthMismatch`（`page-archetypes.md`「一覧の絞り込みの部品」。#1933）。ツールバーの中の見えるラベルと、読み上げの名前・placeholder の無い検索欄は、3 製品の e2e がテストの終わりに自動で確かめる（`findToolbarLabelViolations`。#6298）。
 - 基準から外す一覧は、`page-archetypes.md` の例外の表に理由を書く。
 - Playwright で読み込み中・行が多いとき・2 ページ以上（ページ番号を入れて移る `jumpToPage`）を desktop と 375px で確かめる。
 
@@ -105,6 +110,17 @@ updated: 2026-12-10
 
 - 部品の見た目と振る舞い（サイズ・variant・アイコン・loading・ヘッダーの並び・フォーカス・ダークテーマ）は、`ui-ux-pro-max` skill の一般論や製品の `docs/` より `platform/docs/design-system/` を優先する。
 - 画面の振る舞いは `platform/docs/ux-contracts/` が 3 製品共通の正本。製品の `docs/frontend-*.md` には、それらが決めない製品固有の差分（割り当て・例外）だけを書く。
+
+## UI の作業の流れ
+
+基準と確かめ方の対応は [quality-standards.md](../../platform/docs/design-system/quality-standards.md)（以下 対応表）。「UI を良くする」のような範囲の無い依頼は、対応表の行に落としてから始める。
+
+1. **Issue**: ひな形の「UI の作業」の節（使う部品と規則の文書・対応表の行・状態・幅とテーマ・エラーの出し方・同じ型の画面）と、画面で確かめられる `完了条件` を書く。見た目の不統一は、同じ型の画面を全部挙げてから 1 つの Issue にする。
+2. **実装**: 共有の部品とトークンだけで作る。足りない部品は `packages/ui` に足す（同じ PR）。新しい規則を足したら対応表の行も直す。
+3. **検証**: 下の「UI 変更の検証」。見た目が変わる PR は影響度に関係なく、変更前後の撮影を利用者に見せて確認を取ってから merge する（[change-control.md](./change-control.md)「レビューの段階」の例外）。
+4. **レビュー**: AI のレビューは [review-rules.md](./review-rules.md) の「UI の観点」も見る。
+5. **知見**: 同じ指摘が 3 回出たら、対応表の確かめ方を機械（lint・e2e・axe）に寄せる Issue を作る。
+6. **月次の巡回**: 実データの画面を `node platform/scripts/ui-audit/audit.mjs` で撮って測り（出力は `./tmp`。commit しない）、画像を見て、見つけた不具合を Issue にし、対応表の `抜け` を直す（[knowledge.md](./knowledge.md)「月次の確認」）。合成のデータの e2e と nightly の axe が通らない状態（候補のある選択肢・あふれる長い文字・mock していない API）を補う。
 
 ## UI 変更の検証
 

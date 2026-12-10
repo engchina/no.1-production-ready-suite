@@ -30,7 +30,15 @@ export type SearchFieldProps = Omit<
   | "leadingIcon"
   | "required"
   | "requiredLabel"
+  | "label"
+  | "labelHidden"
 > & {
+  /**
+   * 読み上げの名前（翻訳済み。例:「ナレッジベースを検索」）。**画面には出さない**（#6298）。一覧の絞り込みの検索欄は
+   * 見えるラベルを持たず、先頭の虫眼鏡と placeholder で用途を伝える（画面ごとにラベルの有無が分かれないよう、
+   * 出すかどうかを呼び出し側で選べない）。
+   */
+  label: string;
   /**
    * 適用中の検索語（一覧の絞り込みに使っている値）。作業状態・URL に保存している値をそのまま渡す。
    * 入力中の文字（下書き）は SearchField が持ち、ここが外から変わったとき（条件のリセット・復元）だけ入力欄を合わせる。
@@ -73,6 +81,9 @@ export type SearchFieldProps = Omit<
  * - 日本語入力の変換中（compositionstart〜compositionend / isComposing / keyCode 229）は、入力でも Enter でも絞り込まない。
  *   変換を確定した値で絞り込む。
  * - `type="search"`・先頭の虫眼鏡（16px）・値があるときの消去（×。Escape でも消す）は TextField の仕組みを使う。
+ * - 見えるラベルは出さない（#6298）。`label` は読み上げの名前で、絞り込む対象は `placeholder` に書く
+ *   （省くと `label` を placeholder に出す）。欄の上に見出しが要る場所（フォームの中の選択）は、見出しを別に置く
+ *   （`ListPicker` の `title` など）。
  * - `resultCountLabel` で結果の件数を aria-live で伝える。
  *
  * LLM・ベクトル検索などを呼ぶ重い検索・問い合わせ（RAG の検索・チャット・NL2SQL の質問）には使わない。
@@ -92,6 +103,8 @@ export function SearchField({
   onCompositionEnd,
   autoComplete = "off",
   enterKeyHint = "search",
+  label,
+  placeholder,
   ...props
 }: SearchFieldProps) {
   const [draft, setDraft] = useState(value);
@@ -223,6 +236,10 @@ export function SearchField({
       <TextField
         {...props}
         type="search"
+        label={label}
+        // 見えるラベルは持たない（#6298）。用途は虫眼鏡と placeholder で伝え、placeholder が無ければ読み上げの名前を出す。
+        labelHidden
+        placeholder={placeholder ?? label}
         value={draft}
         onChange={handleChange}
         onKeyDown={handleKeyDown}

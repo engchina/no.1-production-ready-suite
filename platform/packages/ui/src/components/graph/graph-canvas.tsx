@@ -337,7 +337,7 @@ export function GraphSearchNavigation({
     <div className="grid w-full min-w-0 max-w-full gap-1 sm:w-auto">
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         <div className="w-full min-w-0 max-w-full sm:w-auto" data-testid={testId ? `${testId}-field` : undefined}>
-          <SearchField id={searchId} label={labels.search} labelHidden size="lg" width="md" value={value} onSearch={onChange} debounceMs={debounceMs}
+          <SearchField id={searchId} label={labels.search} size="lg" width="md" value={value} onSearch={onChange} debounceMs={debounceMs}
             aria-label={labels.search} placeholder={labels.search} clearLabel={labels.clear}
             aria-describedby={scopeId} data-testid={testId} />
         </div>

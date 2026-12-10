@@ -28,6 +28,11 @@ export interface DataTableColumn<T> {
   /** 行を識別する列。`<th scope="row">` として描画する（スクリーンリーダーが行見出しとして読む）。 */
   rowHeader?: boolean;
   /**
+   * 行見出しの読み上げ名（`rowHeader` の列だけ）。中身に `IdentifierText` の `<wbr>` があると、Chromium は読み上げ名の
+   * 区切りの後に空白を入れる（`server__ tool_ name`）ので、識別子の行見出しは元の値を渡す（#6299）。
+   */
+  rowHeaderLabel?: (row: T) => string;
+  /**
    * 狭い画面（`wideFrom` 未満）での見せ方（#6297）。省略すると常に列で出す（主な列・状態・行の操作）。
    * - `"summary"`: 列を隠し、値を主な列（`rowHeader` の列。無ければ畳まない最初の列）の下の補足に畳む。
    * - `"hidden"`: 列を隠すだけ（主な列が同じ内容を自分で出す列）。
@@ -578,7 +583,7 @@ export function DataTable<T>({
                           );
                         const cellClass = cn(cellPad, alignClass, column.rowHeader && "font-normal", narrowCellClass(column), column.className);
                         return column.rowHeader ? (
-                          <th key={column.key} scope="row" className={cellClass}>
+                          <th key={column.key} scope="row" aria-label={column.rowHeaderLabel?.(row)} className={cellClass}>
                             {content}
                           </th>
                         ) : (
