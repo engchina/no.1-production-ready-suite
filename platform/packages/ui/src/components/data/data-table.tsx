@@ -27,6 +27,11 @@ export interface DataTableColumn<T> {
   headerClassName?: string;
   /** 行を識別する列。`<th scope="row">` として描画する（スクリーンリーダーが行見出しとして読む）。 */
   rowHeader?: boolean;
+  /**
+   * 行見出しの読み上げ名（`rowHeader` の列だけ）。中身に `IdentifierText` の `<wbr>` があると、Chromium は読み上げ名の
+   * 区切りの後に空白を入れる（`server__ tool_ name`）ので、識別子の行見出しは元の値を渡す（#6299）。
+   */
+  rowHeaderLabel?: (row: T) => string;
 }
 
 /** 表示行数。`{ base, md }` は md（48rem）以上で `md` を使う。 */
@@ -464,7 +469,7 @@ export function DataTable<T>({
                           : String((row as Record<string, unknown>)[column.key] ?? "");
                         const cellClass = cn(cellPad, alignClass, column.rowHeader && "font-normal", column.className);
                         return column.rowHeader ? (
-                          <th key={column.key} scope="row" className={cellClass}>
+                          <th key={column.key} scope="row" aria-label={column.rowHeaderLabel?.(row)} className={cellClass}>
                             {content}
                           </th>
                         ) : (
