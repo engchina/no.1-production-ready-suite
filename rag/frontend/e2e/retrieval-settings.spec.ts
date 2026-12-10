@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "./fixtures/test";
 import { FLOW_STAGES } from "./_prompt-stage-fixtures";
 import { apiEnvelope, expectNoPageOverflow, mockAuthUser, mockLocalAuth, openSidebarNav } from "./_helpers";
+import { findObscuredFocus, readDocumentTitle } from "../../../platform/packages/ui/e2e/focus-checks";
 import { findLoadingStandardViolations } from "../../../platform/packages/ui/e2e/loading-checks";
 
 // 検索方法の画面。検索・回答の既定、検索関連プロンプトを持つ。
@@ -570,6 +571,21 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: testInfo.outputPath("threshold-rerank-settings.png") });
   });
 }
+
+// WCAG 2.2 の 2.4.11（#6303）: 見出し（PageHeader）が上端に貼り付く幅（lg 以上）で、Tab / Shift+Tab でフォーカスした部品が
+// 貼り付いた見出しの下に入らない（AppShell の本文が見出しの高さだけスクロールの余白を空ける）。
+// document の <title> は「画面の見出し - 製品の名前」（2.4.2）。
+test("検索方法の画面はフォーカスした部品が貼り付いた見出しに隠れず、タイトルに画面の名前を出す (desktop)", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await mockRetrievalCards(page);
+  await mockAnsweringSettings(page, []);
+  await page.goto("/settings/retrieval");
+  await expect(page.getByTestId("answering-settings-card")).toBeVisible();
+
+  expect(await readDocumentTitle(page)).toEqual({ title: "検索方法 - Production Ready RAG", heading: "検索方法" });
+  expect(await findObscuredFocus(page, { steps: 12 })).toEqual([]);
+});
 
 test("回答の検索と生成の設定は処理の順の群ごとに枠と見出しがあり、Rerank の下限は切り替えと同じ塊に入る (#4238・#5389)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockRetrievalCards(page);

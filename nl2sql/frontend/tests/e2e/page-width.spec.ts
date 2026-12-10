@@ -7,10 +7,13 @@ import {
   measureShellHiddenOverflow,
 } from "../../../../platform/packages/ui/e2e/layout-checks";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
+import { readDocumentTitle } from "../../../../platform/packages/ui/e2e/focus-checks";
+import { openSidebarNav } from "./_helpers/sidebar-nav";
 
 // NL2SQL は全画面が画面幅いっぱい（#566）。タイトルと本文の左端がそろう。
 // 本文の幅が変わるのは main が 1440px + ガターより広いときだけなので、広い画面で計測する。
 // ログイン・パスワード変更・権限なし（AppShell 外）と、別ルートへ転送するだけの旧 URL は対象外。
+// 同じ全画面で、document の <title> が画面の見出しと製品の名前であることも確かめる（WCAG 2.4.2。#6303）。
 const NON_PAGE_ROUTES = new Set<string>([
   APP_ROUTES.login,
   APP_ROUTES.passwordChange,
@@ -47,6 +50,19 @@ async function openPage(page: Page, route: string) {
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
 }
 
+/** document の <title> は「画面の見出し - 製品の名前」（WCAG 2.4.2。共有の PageHeader が付ける。#6303）。 */
+async function expectDocumentTitle(page: Page, route: string) {
+  await expect
+    .poll(
+      async () => {
+        const { title, heading } = await readDocumentTitle(page);
+        return heading ? title === `${heading} - Production Ready NL2SQL` : `見出しがありません（${title}）`;
+      },
+      { message: `${route} の <title>` }
+    )
+    .toBe(true);
+}
+
 test.describe("本文幅", { tag: "@responsive" }, () => {
   test.beforeEach(async ({ page }) => {
     await page.route("**/api/**", (route) =>
@@ -77,9 +93,26 @@ test.describe("本文幅", { tag: "@responsive" }, () => {
         // 全 route で、ページ全体（documentElement と main）が横にあふれない（#4806）。
         await expect.poll(() => measureHorizontalOverflow(page), { message: `${route} の横あふれ`, timeout: 2000 }).toBeLessThanOrEqual(1);
         expect(await findEscapedAbsoluteElements(page), `${route} スクロール領域から抜け出した absolute の要素`).toEqual([]);
+        await expectDocumentTitle(page, route);
       }
     });
   }
+
+  test("常時マウントの画面をサイドナビで行き来しても、<title> は見えている画面の見出しになる", async ({ page }) => {
+    // SQL 生成・SELECT SQL 実行は開いた画面を消さずに hidden で隠す（KeepAlivePages）。後から開いた画面が隠れても、
+    // その見出しを <title> に残さない（WCAG 2.4.2。#6303）。
+    await openPage(page, APP_ROUTES.query);
+    await expectDocumentTitle(page, APP_ROUTES.query);
+    for (const [name, route] of [
+      ["SELECT SQL を実行", APP_ROUTES.directSql],
+      [/SQL 生成/, APP_ROUTES.query],
+      ["SELECT SQL を実行", APP_ROUTES.directSql],
+    ] as const) {
+      await (await openSidebarNav(page)).getByRole("link", { name }).first().click();
+      await expect(page).toHaveURL(new RegExp(`${route}$`));
+      await expectDocumentTitle(page, route);
+    }
+  });
 
   test("375px でも全画面のタイトルと本文の左端がそろい、横にあふれない", async ({ page, isMobile }) => {
     test.skip(!isMobile, "モバイル幅の計測");
@@ -91,6 +124,7 @@ test.describe("本文幅", { tag: "@responsive" }, () => {
       for (const body of metrics.bodies) expect(body.left, `${route} のタイトルと本文の左端`).toBe(metrics.header.left);
       // 全 route で、375px でもページ全体（documentElement と main）が横にあふれない（#4806）。
       await expect.poll(() => measureHorizontalOverflow(page), { message: `${route} の横あふれ`, timeout: 2000 }).toBeLessThanOrEqual(1);
+      await expectDocumentTitle(page, route);
     }
   });
 });
