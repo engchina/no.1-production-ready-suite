@@ -106,7 +106,6 @@ export function SearchablePopover({
           ref={search.inputRef}
           id={search.id}
           label={search.label}
-          labelHidden
           value={search.value}
           onSearch={search.onSearch}
           onDraftChange={search.onDraftChange}

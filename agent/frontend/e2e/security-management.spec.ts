@@ -4,6 +4,7 @@ import { closeSidebarNav, openSidebarNav } from "./fixtures/nav";
 import { ALL_PERMISSION_CODES, dbUser } from "./fixtures/auth";
 import { expect, test } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
+import { findToolbarLabelViolations } from "../../../platform/packages/ui/e2e/layout-checks";
 
 // ユーザー管理・ロール管理（3製品共通の画面）と Agent の権限管理（#215）。
 // 権限管理は機能権限に加えて、利用できる業務 Agentを PUT /api/security/roles/{id}/access で保存する。
@@ -201,6 +202,26 @@ test("API キーの管理は専用権限で開け、削除を確定できる", {
   await expect(page).toHaveURL(/\/forbidden$/);
 });
 
+
+// 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」（#6298）。
+test("ユーザー・ロール・権限管理の一覧の検索欄は見えるラベルを出さず、読み上げの名前と placeholder を持つ（#6298）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  mockApi.setCurrentUser(SECURITY_ADMIN);
+  for (const [kind, placeholder] of [
+    ["users", "名前・ID・ロールで絞り込み"],
+    ["roles", "ロール名・説明で絞り込み"],
+    ["permissions", "ロール・権限・対象で絞り込み"],
+  ] as const) {
+    await page.goto(`/settings/security/${kind}`);
+    const toolbar = page.getByTestId(`security-${kind}-toolbar`);
+    const search = toolbar.getByRole("searchbox", { name: "検索", exact: true });
+    await expect(search).toBeVisible();
+    await expect(search).toHaveAttribute("placeholder", placeholder);
+    // 読み上げの名前のラベルは 1px の箱（sr-only）で、欄の上に行を作らない。
+    const label = await toolbar.locator("label").boundingBox();
+    expect(label?.height, kind).toBeLessThanOrEqual(1);
+    expect(await findToolbarLabelViolations(page), kind).toEqual([]);
+  }
+});
 
 test("管理画面の読込表示は対象を短く示して一覧の幅に収まる", { tag: "@responsive" }, async ({ page, mockApi }) => {
   mockApi.setCurrentUser(SECURITY_ADMIN);

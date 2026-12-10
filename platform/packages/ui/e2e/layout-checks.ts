@@ -20,6 +20,8 @@
  * - `findSizeContainersInFieldsetBox`: 中に container query の入れ物（`FormGrid` など）があり、直下が常設の入れ物 1 つに
  *   なっていない `<fieldset>`（#6065・#6083）
  * - `findEmptyStatesOffSurface`: 白い面の上に無い・箱が二重の空の表示（`EmptyState`。#6251）
+ * - `findToolbarLabelViolations`: 一覧のツールバー（`ListToolbar`）の中の見えるラベルの付いた欄と、読み上げの名前・
+ *   placeholder の無い検索欄（#6298）
  *
  * 製品の spec は相対パスで import し（RAG・Agent `../../platform/packages/ui/e2e/layout-checks`、NL2SQL
  * `../../../../platform/packages/ui/e2e/layout-checks`）、結果を製品の `expect` で確かめる:
@@ -1106,6 +1108,74 @@ export async function findEmptyStatesOffSurface(page: EvaluatePage): Promise<Emp
         behind: label(behind),
       });
     }
+    return results;
+  }, undefined);
+}
+
+/** 一覧のツールバーの欄のラベルの規則に合わない欄（`findToolbarLabelViolations`）。 */
+export interface ToolbarLabelViolation {
+  /** ツールバーの `data-testid`（無ければ何番目か「#2」）。 */
+  toolbar: string;
+  /** 欄の名前（ラベルの文・placeholder・id の先頭 40 文字）。 */
+  field: string;
+  /**
+   * `visible-label`: 欄に見えるラベルが付いている。`no-name`: 検索欄に読み上げの名前が無い。
+   * `no-placeholder`: 検索欄に placeholder（絞り込む対象）が無い。
+   */
+  problem: "visible-label" | "no-name" | "no-placeholder";
+}
+
+/**
+ * 見えている一覧のツールバー（`[data-list-toolbar]`）の中で、欄のラベルの規則に合わないものを返す（#6298）。
+ *
+ * 規則（UX 契約 page-archetypes.md「一覧のツールバー」「一覧の絞り込みの検索」）: ツールバーの中の欄は見えるラベルを
+ * 持たない。検索欄（`SearchField`）は読み上げの名前（`label`）と、絞り込む対象を書いた placeholder を持ち、選択は
+ * 欄の中に「ラベル: 値」を出す（`FilterSelect`）。ラベルの有無が画面ごとに分かれると、同じ一覧の型で検索欄の位置が
+ * 1 行ずれる。
+ *
+ * - 見えるラベル: 入力欄・選択欄に結び付いた `<label>` のうち、箱が 1px より大きいもの（`sr-only` は 1px）。共有の部品を
+ *   使わない手書きの欄も DOM で見つける。チェックボックス・ラジオ・ファイルの選択の `<label>` は欄の横の文なので数えない。
+ * - 検索欄: `ListToolbar` の `search` に入れた入力欄（`[data-list-toolbar-search]`）。
+ * - 直し方: 検索欄は `SearchField`（見えるラベルを持たない）、選択は `FilterSelect` / `FilterChipGroup`。欄の上に見出しが
+ *   要るなら、ツールバーの外に見出しを置く（`ListPicker` は `title`）。
+ */
+export async function findToolbarLabelViolations(page: EvaluatePage): Promise<ToolbarLabelViolation[]> {
+  return page.evaluate(() => {
+    const visible = (element: Element) => {
+      if (!(element as HTMLElement).checkVisibility()) return false;
+      const rect = element.getBoundingClientRect();
+      return rect.width > 1 && rect.height > 1;
+    };
+    const text = (value: string | null | undefined) => (value ?? "").trim().slice(0, 40);
+    const BESIDE_LABEL_TYPES = ["checkbox", "radio", "file", "range", "color", "hidden"];
+    const results: { toolbar: string; field: string; problem: "visible-label" | "no-name" | "no-placeholder" }[] = [];
+    const toolbars = Array.from(document.querySelectorAll<HTMLElement>("[data-list-toolbar]"));
+    toolbars.forEach((toolbar, index) => {
+      if (!visible(toolbar)) return;
+      const name = toolbar.getAttribute("data-testid") || `#${index + 1}`;
+      for (const label of Array.from(toolbar.querySelectorAll("label"))) {
+        if (!visible(label)) continue;
+        const control = label.control;
+        if (!control) continue;
+        if (control instanceof HTMLInputElement && BESIDE_LABEL_TYPES.includes(control.type)) continue;
+        if (control.getAttribute("role") === "switch") continue;
+        results.push({ toolbar: name, field: text(label.textContent), problem: "visible-label" });
+      }
+      for (const input of Array.from(toolbar.querySelectorAll<HTMLInputElement>("[data-list-toolbar-search] input"))) {
+        if (!visible(input) || BESIDE_LABEL_TYPES.includes(input.type)) continue;
+        const labelledBy = (input.getAttribute("aria-labelledby") ?? "")
+          .split(/\s+/)
+          .map((id) => (id ? document.getElementById(id)?.textContent : ""))
+          .join("");
+        const accessibleName =
+          text(input.getAttribute("aria-label")) ||
+          text(labelledBy) ||
+          text(Array.from(input.labels ?? []).map((label) => label.textContent).join(""));
+        const field = accessibleName || text(input.placeholder) || input.id || "input";
+        if (!accessibleName) results.push({ toolbar: name, field, problem: "no-name" });
+        if (!text(input.placeholder)) results.push({ toolbar: name, field, problem: "no-placeholder" });
+      }
+    });
     return results;
   }, undefined);
 }

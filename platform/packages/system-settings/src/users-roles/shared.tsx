@@ -504,7 +504,9 @@ export function SecuritySearchField({
   resultCountLabel,
   onChange,
 }: {
+  /** 読み上げの名前。画面には出ない（検索欄は見えるラベルを持たない。#6298）。 */
   label: string;
+  /** 絞り込む対象（「名前・ID・ロールで絞り込み」）。 */
   placeholder: string;
   /** 適用中の検索語。 */
   value: string;

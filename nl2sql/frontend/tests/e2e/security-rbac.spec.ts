@@ -15,6 +15,7 @@ import { remToPx, SUBPIXEL_TOLERANCE } from "./_helpers/spacing";
 import {
   findClippedPlaceholders,
   findFieldsOffWidthScale,
+  findToolbarLabelViolations,
   measureHorizontalOverflow,
 } from "../../../../platform/packages/ui/e2e/layout-checks";
 
@@ -476,6 +477,31 @@ test("ユーザー管理の migration 未適用は初回 ErrorState、再取得�
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(refreshError).toBeVisible();
   await expectNoPageHorizontalScroll(page);
+});
+
+// 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」（#6298）。
+test("ユーザー・ロール・権限管理の一覧の検索欄は見えるラベルを出さず、読み上げの名前と placeholder を持つ（#6298）", { tag: "@responsive" }, async ({
+  page,
+}) => {
+  await mockDatabaseGateReady(page);
+  await page.route("**/api/security/roles?include_archived=*", (route) => fulfill(route, [systemRole]));
+  await page.route("**/api/security/users", (route) => fulfill(route, []));
+  await page.route("**/api/security/permissions", (route) => fulfill(route, []));
+  for (const [kind, placeholder] of [
+    ["users", "名前・ID・ロールで絞り込み"],
+    ["roles", "ロール名・説明で絞り込み"],
+    ["permissions", "ロール・権限・対象で絞り込み"],
+  ] as const) {
+    await page.goto(`/settings/security/${kind}`);
+    const toolbar = page.getByTestId(`security-${kind}-toolbar`);
+    const search = toolbar.getByRole("searchbox", { name: "検索", exact: true });
+    await expect(search).toBeVisible();
+    await expect(search).toHaveAttribute("placeholder", placeholder);
+    // 読み上げの名前のラベルは 1px の箱（sr-only）で、欄の上に行を作らない。
+    const label = await toolbar.locator("label").boundingBox();
+    expect(label?.height, kind).toBeLessThanOrEqual(1);
+    expect(await findToolbarLabelViolations(page), kind).toEqual([]);
+  }
 });
 
 test("ユーザー・ロール一覧は全幅の表（画面の高さまで）の中で固定表頭の内部スクロールになる", { tag: "@responsive" }, async ({

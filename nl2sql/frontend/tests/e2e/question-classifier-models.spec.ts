@@ -6,6 +6,7 @@ import { chooseSelectFieldOption } from "./_helpers/select-field";
 import {
   findClippedPlaceholders,
   findToolbarFieldWidthMismatch,
+  findToolbarLabelViolations,
   findToolbarMisalignment,
   measureHorizontalOverflow,
 } from "../../../../platform/packages/ui/e2e/layout-checks";
@@ -206,6 +207,9 @@ test("候補の絞り込みは FilterSelect で 1 行にそろい、狭い画面
       // 検索・状態・業務プロファイルの 3 つ。ツールバーが 28rem 未満ならシートにまとめる。
       expect(await listToolbarUsesSheet(toolbar), `${width}px`).toBe(isMobile);
       expect(await findToolbarMisalignment(page), `${width}px・${theme}`).toEqual([]);
+      // 検索欄は見えるラベルを出さず、読み上げの名前と placeholder を持つ（#6298）。
+      await expect(toolbar.getByRole("searchbox", { name: "候補検索", exact: true })).toHaveAttribute("placeholder", /.+/);
+      expect(await findToolbarLabelViolations(page), `${width}px・${theme}`).toEqual([]);
       expect(await findToolbarFieldWidthMismatch(page), `${width}px・${theme}`).toEqual([]);
       expect(await findClippedPlaceholders(page), `${width}px・${theme}`).toEqual([]);
       expect(await measureHorizontalOverflow(page), `${width}px・${theme}`).toBeLessThanOrEqual(1);

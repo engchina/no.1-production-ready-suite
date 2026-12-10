@@ -10,17 +10,22 @@
  * （platform/packages/ui/e2e/fieldset-box-fixture.ts。#6083）。
  * 同じくテストの終わりに、空の表示（`EmptyState`）が白い面の上にあり、箱が二重でないことを確かめる
  * （platform/packages/ui/e2e/empty-state-surface-fixture.ts。#6251）。
+ * 同じくテストの終わりに、一覧のツールバーの欄に見えるラベルが無く、検索欄が読み上げの名前と placeholder を持つことを
+ * 確かめる（platform/packages/ui/e2e/toolbar-label-fixture.ts。#6298）。
  */
 import { test as base } from "@playwright/test";
 
 import { withEmptyStateSurfaceCheck } from "../../../../../platform/packages/ui/e2e/empty-state-surface-fixture";
 import { withFieldsetBoxCheck } from "../../../../../platform/packages/ui/e2e/fieldset-box-fixture";
+import { withToolbarLabelCheck } from "../../../../../platform/packages/ui/e2e/toolbar-label-fixture";
 import { withImpactCoverage } from "../../../../../platform/scripts/e2e-impact/fixture";
 import { withViewportProject } from "../../../../../platform/scripts/e2e-impact/viewport-project";
 import { isTraceRequest, resetMockTraces, routeMockTraces } from "./job-progress";
 
 export * from "@playwright/test";
-export const test = withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base)))).extend<{ mockTraces: void }>({
+export const test = withToolbarLabelCheck(
+  withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base))))
+).extend<{ mockTraces: void }>({
   mockTraces: [
     async ({ context, page }, use) => {
       resetMockTraces();

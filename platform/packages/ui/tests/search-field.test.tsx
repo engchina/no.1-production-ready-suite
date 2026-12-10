@@ -102,6 +102,27 @@ describe("SearchField の見た目と属性", () => {
     // 値が空のときは消去ボタンもない（ボタンは reset だけ）。
     expect(host.querySelectorAll("button")).toHaveLength(1);
   });
+
+  it("見えるラベルを出さず、読み上げの名前だけを持つ（上のラベルの目印を付けない。#6298）", () => {
+    mount(<Harness onSearch={vi.fn()} placeholder="名前・ID で絞り込み" />);
+    const label = host.querySelector('label[for="q"]') as HTMLLabelElement;
+    expect(label.textContent).toBe("名前で検索");
+    expect(label.className).toContain("sr-only");
+    // 一覧のツールバーが中心でそろえる（上のラベルの欄として扱わせない）。
+    expect(host.querySelector("[data-field-label]")).toBeNull();
+  });
+
+  it("labelHidden は受け取らない（出すかどうかを呼び出し側で選べない。#6298）", () => {
+    const props: SearchFieldProps = { id: "q", label: "名前で検索", clearLabel: "検索語をクリア", value: "", onSearch: vi.fn() };
+    // @ts-expect-error SearchField は見えるラベルを持たないので、labelHidden の指定は型で止める。
+    mount(<SearchField {...props} labelHidden={false} />);
+    expect(host.querySelector('label[for="q"]')?.className).toContain("sr-only");
+  });
+
+  it("placeholder に絞り込む対象を出し、省いたら読み上げの名前を出す（#6298）", () => {
+    expect(mount(<Harness onSearch={vi.fn()} placeholder="名前・ID で絞り込み" />).placeholder).toBe("名前・ID で絞り込み");
+    expect(mount(<Harness onSearch={vi.fn()} />).placeholder).toBe("名前で検索");
+  });
 });
 
 describe("SearchField の debounce と Enter", () => {
