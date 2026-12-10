@@ -3482,7 +3482,12 @@ test("業務プロファイル管理権限のロールは全業務プロファ�
   const grid = page.getByTestId("security-permissions-grid");
   const managerRow = grid.locator("tbody tr").filter({ hasText: "業務プロファイル管理ロール" });
   // 一覧の業務プロファイルの列は、管理権限で全件が対象なら「すべて」（A 型。#4635）。
-  await expect(managerRow.getByTestId("security-permissions-target-summary")).toHaveText("すべて");
+  // 狭い画面は名前の下の補足に「業務プロファイル: すべて」と畳む（#6297）。
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    await expect(managerRow.getByTestId("security-permissions-target-summary")).toHaveText("すべて");
+  } else {
+    await expect(managerRow.locator("[data-table-narrow-summary]")).toContainText("すべて");
+  }
   await managerRow.getByRole("link").click();
   await expect(page.getByTestId("security-permissions-editor")).toBeVisible();
 

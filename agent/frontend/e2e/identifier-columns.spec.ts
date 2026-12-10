@@ -199,11 +199,11 @@ for (const viewport of VIEWPORTS) {
       const longModel = MODEL_IDS[MODEL_IDS.length - 1];
       if (viewport.width >= 768) {
         await expectSingleLine(page, 'table[aria-label="業務 Agent 一覧"] [data-identifier="truncate"]');
+        await expect(table.locator(`[data-identifier="truncate"][title="${longModel}"]`).first()).toHaveText(longModel);
       } else {
         // 375px はモデルの列を名前の下の補足に畳み、ID を省略せずに出す（#6297）。
         await expect(table.locator("[data-table-narrow-summary]").filter({ hasText: longModel }).first()).toBeVisible();
       }
-      await expect(table.locator(`[data-identifier="truncate"][title="${longModel}"]`).first()).toHaveText(longModel);
       expect(await findIdentifierWrapViolations(page, 'table[aria-label="業務 Agent 一覧"]')).toEqual([]);
       await expectNoPageHorizontalOverflow(page);
     });

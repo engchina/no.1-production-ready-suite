@@ -113,6 +113,17 @@ export function lastResultView(item: Automation): LastResultView | null {
   return { variant: "neutral", label: t("automation.result.runMissing"), runId: null };
 }
 
+/** 一覧の「前回」の列の値（状態と日時）。前回が無ければ null。 */
+function renderLastResult(item: Automation) {
+  const view = lastResultView(item);
+  return view ? (
+    <span className="inline-flex flex-wrap items-center gap-2" data-testid={`automation-last-${item.id}`}>
+      <StatusBadge variant={view.variant} label={view.label} />
+      <span className="text-xs tabular-nums text-fg-muted">{formatDateTime(item.last_run_at)}</span>
+    </span>
+  ) : null;
+}
+
 /** 「前回」の文（Run の回は日時、作れなかった回は理由）。 */
 function lastResultMessage(item: Automation, view: LastResultView): string {
   if (item.last_result !== "created") return t("automation.lastResult", { message: item.last_message ?? "" });
@@ -318,27 +329,9 @@ function AutomationList({
       header: t("automation.column.last"),
       narrow: "summary",
       summaryLabel: true,
-      render: (item) => {
-        const view = lastResultView(item);
-        return view ? (
-          <span className="inline-flex flex-wrap items-center gap-2" data-testid={`automation-last-${item.id}`}>
-            <StatusBadge variant={view.variant} label={view.label} />
-            <span className="text-xs tabular-nums text-fg-muted">{formatDateTime(item.last_run_at)}</span>
-          </span>
-        ) : (
-          <span className="text-xs text-fg-muted">—</span>
-        );
-      },
-      // 補足には testid を付けない（列の値と同じ testid を 2 つにしない）。
-      renderSummary: (item) => {
-        const view = lastResultView(item);
-        return view ? (
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <StatusBadge variant={view.variant} label={view.label} />
-            <span className="tabular-nums">{formatDateTime(item.last_run_at)}</span>
-          </span>
-        ) : null;
-      },
+      render: (item) => renderLastResult(item) ?? <span className="text-xs text-fg-muted">—</span>,
+      // 補足では値の無い「—」を出さない。
+      renderSummary: renderLastResult,
     },
   ];
   if (canManage) {

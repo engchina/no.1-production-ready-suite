@@ -289,8 +289,6 @@ export function ToolPolicySettingsPage() {
       render: (tool) => (
         <span data-testid={`tool-policy-reason-${tool.name}`}>{policyReasonLabel(tool, toolPolicies[tool.name])}</span>
       ),
-      // 補足には testid を付けない（列の値と同じ testid を 2 つにしない）。
-      renderSummary: (tool) => policyReasonLabel(tool, toolPolicies[tool.name]),
     },
   ];
 

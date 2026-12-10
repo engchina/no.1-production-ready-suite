@@ -611,8 +611,6 @@ function searchAnswerProfileColumns({
       align: "right",
       className: "tnum text-fg-muted",
       render: (view) => knowledgeBaseCount(view, `search-answer-profile-kb-issues-${view.id}`),
-      // 補足には testid を付けない（列の値と同じ testid を 2 つにしない）。
-      renderSummary: (view) => knowledgeBaseCount(view),
     },
     {
       key: "updated",

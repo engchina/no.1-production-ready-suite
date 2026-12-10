@@ -1101,7 +1101,7 @@ test("業務プロファイルは表とビューを固定高リストで管理�
   await expect(page.getByTestId("profile-oracle-result")).toHaveCount(0);
   await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
   const profileRow = page.getByRole("row").filter({ hasText: "既定プロファイル" });
-  await profileRow.locator("td").nth(1).click();
+  await profileRow.locator("td").last().click();
   await expect(
     page.getByRole("heading", { name: "プロファイル編集: 既定プロファイル" })
   ).toBeVisible();
@@ -1354,7 +1354,7 @@ test("Oracle 反映失敗を明示し Ontology に触れず再試行できる", 
 
   await page.goto("/profiles");
   const profileRow = page.getByRole("row").filter({ hasText: "既定プロファイル" });
-  await profileRow.locator("td").nth(1).click();
+  await profileRow.locator("td").last().click();
   await page.getByLabel("名称").fill("DEFAULT_PROFILE");
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   const save = page.getByRole("button", { name: "保存", exact: true });
@@ -1442,7 +1442,7 @@ test("Oracle 反映の再起動・期限切れを表示して明示的に再試�
 
   await page.goto("/profiles");
   const profileRow = page.getByRole("row").filter({ hasText: "既定プロファイル" });
-  await profileRow.locator("td").nth(1).click();
+  await profileRow.locator("td").last().click();
   await page.getByLabel("名称").fill("DEFAULT_PROFILE");
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   const save = page.getByRole("button", { name: "保存", exact: true });
@@ -2034,7 +2034,7 @@ test("Credential 不足からデータベース設定で作成し、履歴 job �
   );
 
   await page.goto("/profiles");
-  await page.getByRole("row").filter({ hasText: "既定プロファイル" }).locator("td").nth(1).click();
+  await page.getByRole("row").filter({ hasText: "既定プロファイル" }).locator("td").last().click();
   await page.getByLabel("名称").fill("DEFAULT_PROFILE");
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   await page.getByRole("button", { name: "保存", exact: true }).click();
@@ -3179,6 +3179,8 @@ test("業務プロファイル一覧の初回ロード中は空状態ではな�
 });
 
 test("業務プロファイル一覧の並べ替えはサーバ順をそのまま表示する", async ({ page }) => {
+  // 許可表の列は md 以上で出す（狭い画面は補足に畳み、見出しで並べ替えられない。#6297）。
+  await page.setViewportSize({ width: 1280, height: 800 });
   await mockProfileApi(page);
 
   const requestedSorts: string[] = [];
