@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useId,
   useSyncExternalStore,
   type CSSProperties,
   type MouseEvent,
@@ -14,6 +15,7 @@ import {
 import { pageBodyRestingBottomInset } from "../app-shell/PageBody";
 import { stabilizeMeasuredSize } from "../../lib/measured-size";
 import { cn } from "../../lib/utils";
+import { SelectField } from "../ui/select-field";
 import { SKELETON_CLASS } from "../ui/skeleton";
 
 export type SortDirection = "asc" | "desc";
@@ -124,6 +126,8 @@ export interface DataTableProps<T> {
   scrollAriaLabel?: string;
   /** スクロール領域（外枠）の data-testid。 */
   scrollTestId?: string;
+  /** 狭い画面で畳んだ列を並べ替える選択の文言（既定 `DEFAULT_DATA_TABLE_SORT_LABELS`）。 */
+  sortLabels?: Partial<DataTableSortLabels>;
   /**
    * 列を比べる表（結果の表・プレビュー・比較）。狭い画面でも列を畳まず、表の中で横にスクロールさせる（#6297）。
    * 一覧の表は渡さず、列の `narrow` で畳む。
@@ -148,6 +152,19 @@ const SELECTED_ROW_CLASS = "bg-accent-subtle [&>:first-child]:shadow-[inset_0.25
 /** 行クリックを発火させない行内の操作要素。 */
 const INTERACTIVE_SELECTOR =
   'a,button,input,select,textarea,label,summary,[role="button"],[role="checkbox"],[role="link"],[role="menuitem"],[role="switch"],[contenteditable="true"],[data-row-action]';
+
+/** 狭い画面の並べ替えの選択の文言（#6297）。製品の i18n で上書きする。 */
+export interface DataTableSortLabels {
+  /** 欄のラベル（既定「並べ替え」）。 */
+  label: string;
+  /** 選択肢の文言（列の見出しと向き）。 */
+  option: (header: string, direction: SortDirection) => string;
+}
+
+export const DEFAULT_DATA_TABLE_SORT_LABELS: DataTableSortLabels = {
+  label: "並べ替え",
+  option: (header, direction) => `${header}（${direction === "asc" ? "昇順" : "降順"}）`,
+};
 
 /**
  * 列を出し始める幅ごとの class（#6297）。Tailwind が class を見つけられるよう、文字列のまま書く。
@@ -363,6 +380,7 @@ export function DataTable<T>({
   testId,
   scrollAriaLabel,
   scrollTestId,
+  sortLabels: sortLabelOverrides,
   horizontalScroll = false,
 }: DataTableProps<T>) {
   // 行の高さはトークンの最小の高さで決め、上下の余白は詰める（#6150）。`<td>` の height は最小の高さとして働く。
@@ -384,6 +402,11 @@ export function DataTable<T>({
   // 今の幅で出す列と、補足に畳む列（隠した側は描かない）。
   const visibleColumns = columns.filter(columnShown);
   const summaryColumns = summaryKey ? narrowSummaryColumns(columns).filter(inSummary) : [];
+  // 並べ替えできる列を畳んだ幅では、見出しの代わりに表の上の選択で並べ替える（今の並べ替えもここに出す）。
+  const sortSelectId = useId();
+  const sortLabelsResolved = { ...DEFAULT_DATA_TABLE_SORT_LABELS, ...sortLabelOverrides };
+  const sortableColumns = onSortChange ? columns.filter((column) => column.sortable) : [];
+  const showSortSelect = sortableColumns.some((column) => !columnShown(column));
   // 補足は、畳む列のうち最も広い幅で出し始める列が見える幅から隠す（並びの先頭がその列）。
   const summaryHideClass = summaryColumns[0] ? WIDE_FROM_CLASS[summaryColumns[0].wideFrom ?? "md"].summary : undefined;
 
@@ -415,6 +438,10 @@ export function DataTable<T>({
             {itemIndex > 0 ? <span aria-hidden="true">{" · "}</span> : null}
             {column.summaryLabel ? <>{column.header}{" "}</> : null}
             {value}
+            {/* 並べ替えの基準の列は、向きの印を添える（読み上げは表の上の選択が持つ）。 */}
+            {sort?.key === column.key ? (
+              <SortMark direction={sort.direction} />
+            ) : null}
           </span>
         ))}
       </div>
@@ -513,7 +540,30 @@ export function DataTable<T>({
   // sticky の表頭はスクロールすると tbody の上罫線が離れるため、罫線を th の内側に持たせる。
   const headerCellSticky = stickyHeader ? "shadow-[inset_0_-1px_0_var(--color-border)]" : undefined;
 
-  return (
+  const sortControl = showSortSelect ? (
+    <div className="mb-2" data-table-narrow-sort="">
+      <SelectField
+        id={sortSelectId}
+        label={sortLabelsResolved.label}
+        labelPlacement="inline"
+        width="full"
+        value={sort ? `${sort.key}:${sort.direction}` : ""}
+        placeholder={sortLabelsResolved.label}
+        options={sortableColumns.flatMap((column) =>
+          (["asc", "desc"] as const).map((direction) => ({
+            value: `${column.key}:${direction}`,
+            label: sortLabelsResolved.option(typeof column.header === "string" ? column.header : column.key, direction),
+          }))
+        )}
+        onValueChange={(next) => {
+          const separator = next.lastIndexOf(":");
+          onSortChange?.({ key: next.slice(0, separator), direction: next.slice(separator + 1) as SortDirection });
+        }}
+      />
+    </div>
+  ) : null;
+
+  const table = (
     <div
       ref={scrollRef}
       role={scrollAriaLabel ? "region" : undefined}
@@ -671,4 +721,18 @@ export function DataTable<T>({
       </table>
     </div>
   );
+  return sortControl ? (
+    <>
+      {sortControl}
+      {table}
+    </>
+  ) : (
+    table
+  );
+}
+
+/** 補足の中の並べ替えの向きの印。 */
+function SortMark({ direction }: { direction: SortDirection }) {
+  const Icon = direction === "asc" ? ArrowUp : ArrowDown;
+  return <Icon size={12} className="ml-0.5 inline-block align-[-2px]" aria-hidden="true" data-table-narrow-sort-mark={direction} />;
 }

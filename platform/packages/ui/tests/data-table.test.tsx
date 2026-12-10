@@ -314,6 +314,56 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
     }
   });
 
+  it("並べ替えできる列を畳んだ幅では、表の上に今の並べ替えを出す選択を置き、補足の項目に向きの印を付ける", () => {
+    let width = 375;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: width >= Number(/([\d.]+)rem/.exec(query)![1]) * 16,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const sortable: DataTableColumn<Item>[] = [
+      { key: "name", header: "名前", rowHeader: true, sortable: true },
+      { key: "size", header: "件数", narrow: "summary", summaryLabel: true, sortable: true },
+      { key: "status", header: "状態" },
+    ];
+    const changes: unknown[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const draw = () =>
+      act(() =>
+        root.render(
+          <DataTable
+            columns={[...sortable]}
+            rows={items}
+            getRowKey={(item) => item.id}
+            sort={{ key: "size", direction: "desc" }}
+            onSortChange={(next) => changes.push(next)}
+          />
+        )
+      );
+    try {
+      draw();
+      const control = host.querySelector("[data-table-narrow-sort]");
+      expect(control?.textContent).toContain("件数（降順）");
+      expect(host.querySelector("[data-table-narrow-summary-item='size'] [data-table-narrow-sort-mark]")?.getAttribute("data-table-narrow-sort-mark")).toBe("desc");
+      // 選択肢から選ぶと、列と向きを onSortChange に渡す。
+      act(() => (control?.querySelector("button") as HTMLButtonElement).click());
+      const option = Array.from(document.querySelectorAll("[role='option']")).find((element) => element.textContent?.includes("件数（昇順）"));
+      act(() => (option as HTMLElement).click());
+      expect(changes).toEqual([{ key: "size", direction: "asc" }]);
+      // 列が見える幅では選択を出さない（見出しで並べ替える）。
+      width = 1440;
+      draw();
+      expect(host.querySelector("[data-table-narrow-sort]")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("畳む列が無い表は印を付けず、horizontalScroll の表は scroll の印を付ける", () => {
     expect(render([{ key: "name", header: "名前" }]).querySelector("[data-data-table]")?.hasAttribute("data-narrow-layout")).toBe(false);
     expect(

@@ -59,7 +59,6 @@ import {
   parseDbAdminObjectTarget,
   type DbObjectDetailTab,
   type DbObjectOwnerPrefix,
-  type DbObjectSortKey,
   type DbObjectSortState,
 } from "../components/DbObjectManagementShared";
 import { DbObjectName } from "../components/DbObjectName";
@@ -565,13 +564,6 @@ export function TableManagementPage() {
       });
   }, [tableItems, tableOwnerPrefix, tableSearch, tableSort]);
 
-  const toggleSort = (key: DbObjectSortKey) => {
-    setTableSort((current) => ({
-      key,
-      direction: current.key === key && current.direction === "asc" ? "desc" : "asc",
-    }));
-  };
-
   const importReadSequence = useRef(0);
   useEffect(() => {
     return () => { importReadSequence.current += 1; };
@@ -1007,7 +999,7 @@ export function TableManagementPage() {
               }}
               onSearchChange={setTableSearch}
               onOwnerPrefixChange={setTableOwnerPrefix}
-              onSortChange={toggleSort}
+              onSortChange={setTableSort}
               rowActions={tableRowActions}
               // 選んでいる行をもう一度押すと詳細を取り直す（取消・失敗の後の読み直し）。
               onSelect={(name) => (name === selectedTableName ? void fetchDetail(name) : selection.select(name))}

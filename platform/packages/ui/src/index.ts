@@ -784,6 +784,8 @@ export {
   type DataTableVisibleRows,
   type DataTableNarrow,
   type DataTableBreakpoint,
+  type DataTableSortLabels,
+  DEFAULT_DATA_TABLE_SORT_LABELS,
   type SortDirection,
 } from "./components/data/data-table";
 export {
