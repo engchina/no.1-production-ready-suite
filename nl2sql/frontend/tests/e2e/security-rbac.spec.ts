@@ -490,7 +490,8 @@ test("ユーザー・ロール・権限管理の一覧の検索欄は見える�
   for (const [kind, placeholder] of [
     ["users", "名前・ID・ロールで絞り込み"],
     ["roles", "ロール名・説明で絞り込み"],
-    ["permissions", "ロール・権限・対象で絞り込み"],
+    // NL2SQL の権限管理は製品の画面で、絞り込む対象が共通の画面と違う。
+    ["permissions", "ロール名・権限で検索"],
   ] as const) {
     await page.goto(`/settings/security/${kind}`);
     const toolbar = page.getByTestId(`security-${kind}-toolbar`);
