@@ -1851,7 +1851,7 @@ test("画像の共通の読み取り指示は保存・再読込でき、固定�
   }
   const custom = "## Step 1: 保存する合成の読み取り指示";
   let instructions = await openInstructions();
-  // 編集欄は共通の読み取り指示の 1 つだけ（入力テンプレートは上の「プロンプト」の欄）。
+  // 編集欄は共通の読み取り指示の 1 つだけ（入力テンプレートは「プロンプト」の欄）。
   await expect(instructions.locator("textarea:not([readonly])")).toHaveCount(1);
   const rules = instructions.getByRole("textbox", { name: "共通の読み取り指示", exact: true });
   const actions = rules.locator("xpath=ancestor::div[.//*[@role='group']][1]").getByRole("group");
@@ -1880,8 +1880,8 @@ test("画像の共通の読み取り指示は保存・再読込でき、固定�
   // 部品の見出しは本文の見出し（## Step 1: …）と違う形で、罫線の文字で挟む。部品と部品の間は空行 1 つ。
   const headings = [
     "━━ システムプロンプト（常に） ━━",
-    "━━ 入力テンプレート（上の「プロンプト」の内容） ━━",
-    "━━ 共通の読み取り指示（上の編集欄の内容） ━━",
+    "━━ 入力テンプレート（「プロンプト」の欄の内容） ━━",
+    "━━ 共通の読み取り指示（編集欄の内容） ━━",
     ...fixed.slice(1).map(([, heading]) => `━━ ${heading} ━━`),
     "━━ 出力形式と上限（常に） ━━",
   ];

@@ -1512,7 +1512,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       warnings: [],
       prompt_profile: "sql_structure",
       structure_markdown:
-        "## SQL構造分析\n\n### JOIN句\n- JOIN: EMPLOYEE(e) JOIN DEPARTMENT(d)\n\n### WHERE句\n- EMPLOYEE(e).STATUS = 'A'",
+        "## SQL 構造分析\n\n### JOIN句\n- JOIN: EMPLOYEE(e) JOIN DEPARTMENT(d)\n\n### WHERE句\n- EMPLOYEE(e).STATUS = 'A'",
     });
   });
   await page.route("**/api/nl2sql/profiles", (route) => fulfillJson(route, profiles));
@@ -3752,7 +3752,7 @@ for (const theme of ["light", "dark"]) {
       const templates = [
         ["項目抽出", "対象テーブル：\n抽出項目：\n抽出条件："],
         ["集計・グループ化", "対象テーブル：\n集計内容（件数・合計・平均など）：\n集計単位（グループ化）：\n抽出条件："],
-        ["上位N件・並び替え", "対象テーブル：\n抽出項目：\n並び替え（項目と昇順／降順）：\n表示件数（上位N件）：\n抽出条件："],
+        ["上位 N 件・並び替え", "対象テーブル：\n抽出項目：\n並び替え（項目と昇順／降順）：\n表示件数（上位N件）：\n抽出条件："],
         ["複数テーブル結合", "対象テーブル（複数可）：\nテーブル間の関連：\n抽出項目：\n抽出条件："],
       ];
       for (const [label, body] of templates) {
@@ -6543,7 +6543,7 @@ test("保存警告がある完了 job は結果を表示し、赤エラーでは
   await page.goto("/query");
   const loginHeading = page.getByRole("heading", { name: "システムにログイン" });
   if (await loginHeading.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await page.getByLabel("ログインユーザーID").fill("SYSTEM");
+    await page.getByLabel("ログインユーザー ID").fill("SYSTEM");
     await page.getByLabel("パスワード").fill("password");
     await page.getByRole("button", { name: "ログイン" }).click();
   }
@@ -10159,10 +10159,10 @@ test("sql to question page reverse-generates a business question with one primar
   await expect(sqlToQuestionInput(page)).toHaveValue("SELECT TOTAL_AMOUNT FROM INVOICES");
   await generateButton.click();
   await expect(page.locator("#sql-to-question-panel-structure")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "SQL分析・質問候補" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tab", { name: "SQL分析・質問候補" })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "SQL 分析・質問候補" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "SQL 分析・質問候補" })).toBeFocused();
 
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   const structurePanel = page.locator("#sql-to-question-panel-structure");
   await expect(structurePanel.getByText("SQL 論理構造").first()).toBeVisible();
   // SQL 論理構造は「見出し + 業務者向け説明 + 技術詳細」で併記する。
@@ -10271,26 +10271,26 @@ test("sql to question page uses shared tabs, panel styling and a step indicator"
   expect(inputPanelStyle).toEqual(tablePanelStyle);
 
   const tabs = page.getByRole("tab");
-  await expect(tabs).toHaveText(["SQL入力・生成", "SQL分析・質問候補"]);
-  await expect(page.getByRole("tab", { name: "SQL入力・生成" })).toHaveAttribute("aria-selected", "true");
+  await expect(tabs).toHaveText(["SQL 入力・生成", "SQL 分析・質問候補"]);
+  await expect(page.getByRole("tab", { name: "SQL 入力・生成" })).toHaveAttribute("aria-selected", "true");
 
   const steps = page.getByTestId("sql-to-question-steps");
   await expect(steps).toBeVisible();
-  await expect(steps.getByText("SQL入力・生成")).toBeVisible();
-  await expect(steps.getByText("SQL分析・質問候補")).toBeVisible();
+  await expect(steps.getByText("SQL 入力・生成")).toBeVisible();
+  await expect(steps.getByText("SQL 分析・質問候補")).toBeVisible();
   await expect(steps.locator(":scope > li")).toHaveCount(2);
   await expect(page.getByRole("tab", { name: "質問候補", exact: true })).toHaveCount(0);
   await expect(page.locator("#sql-to-question-panel-structure")).toBeHidden();
   await expect(page.getByRole("region", { name: "質問候補", exact: true })).toBeHidden();
 
-  await page.getByRole("tab", { name: "SQL入力・生成" }).focus();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "SQL分析・質問候補" })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "SQL 分析・質問候補" })).toBeFocused();
   await expect(page.locator("#sql-to-question-panel-structure")).toBeVisible();
   await expect(page.locator("#sql-to-question-panel-input")).toBeHidden();
   await expect(page.getByText("SQL 構造は未分析です")).toBeVisible();
 
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(page.getByRole("region", { name: "質問候補", exact: true })).toBeVisible();
   await expect(page.locator("#sql-to-question-panel-input")).toBeHidden();
   await expect(page.locator("#sql-to-question-panel-structure")).toBeVisible();
@@ -10298,9 +10298,9 @@ test("sql to question page uses shared tabs, panel styling and a step indicator"
   await expectMainScrollDoesNotExposeTrailingBlank(page.locator("#sql-to-question-panel-structure"));
   await expect(page.locator('[role="tabpanel"][id^="sql-to-question-panel-"]')).toHaveCount(2);
   await expect(page.locator("#sql-to-question-panel-result")).toHaveCount(0);
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).focus();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "SQL入力・生成" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "SQL 入力・生成" })).toHaveAttribute("aria-selected", "true");
   await expectNoHorizontalScroll(page);
 });
 
@@ -10484,34 +10484,34 @@ test("sql to question page invalidates stale results when inputs change", async 
   await sqlToQuestionInput(page).fill("SELECT TOTAL_AMOUNT FROM INVOICES");
   await page.getByRole("button", { name: "SQL 分析・質問生成" }).click();
   await expect(page.locator("#sql-to-question-panel-structure")).toBeVisible();
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(page.getByText("請求金額を条件付きで一覧確認したい")).toBeVisible();
 
   // 入力を変えると生成済み結果は無効化され、質問セクションは空状態へ戻る。
-  await page.getByRole("tab", { name: "SQL入力・生成" }).click();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
   await chooseSelectFieldOption(page.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ }), "alternate");
   await expect(sqlToQuestionInput(page)).toHaveValue("");
   await sqlToQuestionInput(page).fill("SELECT TOTAL_AMOUNT FROM INVOICES");
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(page.getByText("質問候補は未生成です")).toBeVisible();
 
-  await page.getByRole("tab", { name: "SQL入力・生成" }).click();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
   await page.getByRole("button", { name: "SQL 分析・質問生成" }).click();
   await expect(page.locator("#sql-to-question-panel-structure")).toBeVisible();
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(page.getByText("請求金額を条件付きで一覧確認したい")).toBeVisible();
-  await page.getByRole("tab", { name: "SQL入力・生成" }).click();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
   await sqlToQuestionInput(page).fill("SELECT TOTAL_AMOUNT FROM INVOICES WHERE TOTAL_AMOUNT > 0");
   await expect(page.getByRole("button", { name: "SQL 分析・質問生成" })).toBeEnabled();
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(page.getByText("SQL 構造は未分析です")).toBeVisible();
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(page.getByText("質問候補は未生成です")).toBeVisible();
   // 別 Profile の編集で、元 Profile の候補を消去しない。
-  await page.getByRole("tab", { name: "SQL入力・生成" }).click();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
   await chooseSelectFieldOption(page.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ }), "default");
   await expect(sqlToQuestionInput(page)).toHaveValue("SELECT TOTAL_AMOUNT FROM INVOICES");
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(page.getByRole("region", { name: "質問候補", exact: true })).toContainText("請求金額を条件付きで一覧確認したい");
   await page.reload();
   await expect(page.getByRole("region", { name: "質問候補", exact: true })).toContainText("請求金額を条件付きで一覧確認したい");
@@ -10546,7 +10546,7 @@ test("sql to question page remains usable at 150 percent zoom", async ({ page })
   await sqlToQuestionInput(page).fill("SELECT TOTAL_AMOUNT FROM INVOICES");
   await expect(page.getByLabel("用語・同義語を使う")).toHaveCount(0);
   const steps = page.getByTestId("sql-to-question-steps");
-  for (const label of ["SQL入力・生成", "SQL分析・質問候補"]) {
+  for (const label of ["SQL 入力・生成", "SQL 分析・質問候補"]) {
     await expect(steps.getByText(label)).toBeVisible();
   }
   const generateButton = page.getByRole("button", { name: "SQL 分析・質問生成" });
@@ -10578,7 +10578,7 @@ test("sql to question page reports generation errors beside the action bar", asy
   await sqlToQuestionInput(inputPanel).fill("SELECT TOTAL_AMOUNT FROM INVOICES");
   await inputPanel.getByRole("button", { name: "SQL 分析・質問生成" }).click();
   await expect(page.getByTestId("sql-to-question-analysis-loading")).toBeVisible();
-  await page.getByRole("tab", { name: "SQL入力・生成" }).click();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
   await expect(sqlToQuestionInput(inputPanel)).toBeDisabled();
   await expect(inputPanel.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ })).toBeDisabled();
   await expect(inputPanel.getByLabel("用語・同義語を使う")).toHaveCount(0);
@@ -12840,7 +12840,7 @@ for (const pageId of ["comment-management", "annotation-management", "domain-man
     await expect(inputPanel.getByLabel("構造情報")).toHaveValue(/APP\.INVOICES/);
 
     await page.reload();
-    await expect(page.getByRole("tab", { name: "入力確認・SQL生成", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "入力確認・SQL 生成", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(inputPanel.getByLabel("構造情報")).toHaveValue(/APP\.INVOICES/, { timeout: 15_000 });
     await expect(page.getByTestId(`${pageId}-input-detail-skeleton`)).toHaveCount(0);
     await expect(page.getByText("選択対象は未確認です")).toHaveCount(0);
@@ -12856,9 +12856,9 @@ for (const pageId of ["comment-management", "annotation-management", "domain-man
       await expect(page.getByRole("button", { name: "選択対象の最新情報を取得" })).toHaveCount(0);
     };
 
-    // 対象を選んだだけ（詳細は未取得）で「SQL実行」へ移っても Banner は出さない。実行は押せず、理由は確認語の欄の説明に出す。
+    // 対象を選んだだけ（詳細は未取得）で「SQL 実行」へ移っても Banner は出さない。実行は押せず、理由は確認語の欄の説明に出す。
     await page.getByRole("option", { name: /INVOICES/ }).check();
-    await page.getByRole("tab", { name: "SQL実行", exact: true }).click();
+    await page.getByRole("tab", { name: "SQL 実行", exact: true }).click();
     const executePanel = page.locator(`#${pageId}-panel-execute`);
     await expectNoTargetBanner();
     await executePanel.getByLabel("SQL(セミコロン区切りで複数文を入力可能)").fill("COMMENT ON TABLE APP.INVOICES IS 'x'");
@@ -12873,7 +12873,7 @@ for (const pageId of ["comment-management", "annotation-management", "domain-man
     const inputPanel = page.locator(`#${pageId}-panel-input`);
     await expect(inputPanel.getByLabel("構造情報")).toHaveValue(/APP\.INVOICES/);
     await expectNoTargetBanner();
-    await page.getByRole("tab", { name: "SQL実行", exact: true }).click();
+    await page.getByRole("tab", { name: "SQL 実行", exact: true }).click();
     await expectNoTargetBanner();
     await expect(executePanel.getByText("ADMIN_EXECUTE を入力すると実行できます。", { exact: true })).toBeVisible();
     await expect(executePanel.getByText("対象情報を取得し、ADMIN_EXECUTE を入力すると実行できます。")).toHaveCount(0);
@@ -12935,7 +12935,7 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
   await expectButtonBelowInput(page.getByTestId("comment-management-target-footer"), commentFetchButton);
   await commentFetchButton.click();
   const commentInputSkeleton = page.getByTestId("comment-management-input-detail-skeleton");
-  await expect(page.getByRole("tab", { name: "入力確認・SQL生成", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "入力確認・SQL 生成", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(commentInputSkeleton).toBeVisible();
   await expect(commentInputSkeleton.locator("svg.animate-spin")).toHaveCount(0);
   await expect(page.locator("#comment-management-panel-input").getByText("対象情報が未取得です")).toHaveCount(0);
@@ -12959,7 +12959,7 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
   await expectButtonBelowInput(commentInputPanel.getByLabel("追加入力"), commentGenerateButton);
   await commentGenerateButton.click();
   const commentExecuteSkeleton = page.getByTestId("comment-management-execute-result-detail-skeleton");
-  await expect(page.getByRole("tab", { name: "SQL実行", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "SQL 実行", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(commentExecuteSkeleton).toBeVisible();
   await expect(commentExecuteSkeleton.locator("svg.animate-spin")).toHaveCount(0);
   await expect(page.locator("#comment-management-panel-execute").getByText("生成済み SQL がありません")).toHaveCount(0);
@@ -12972,7 +12972,7 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
   const annotationFetchButton = page.getByRole("button", { name: "情報を取得", exact: true });
   await expectButtonBelowInput(page.getByTestId("annotation-management-target-footer"), annotationFetchButton);
   await annotationFetchButton.click();
-  await expect(page.getByRole("tab", { name: "入力確認・SQL生成", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "入力確認・SQL 生成", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("構造情報")).toHaveValue(/OBJECT: APP\.INVOICES/);
   await expect(page.getByRole("region", { name: "通知" })).toContainText("対象情報を取得しました（1 件）。");
   const annotationInputPanel = page.locator("#annotation-management-panel-input");
@@ -12991,7 +12991,7 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
   await expectButtonBelowInput(annotationInputPanel.getByLabel("追加入力"), annotationGenerateButton);
   await annotationGenerateButton.click();
   const annotationExecuteSkeleton = page.getByTestId("annotation-management-execute-result-detail-skeleton");
-  await expect(page.getByRole("tab", { name: "SQL実行", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "SQL 実行", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(annotationExecuteSkeleton).toBeVisible();
   await expect(annotationExecuteSkeleton.locator("svg.animate-spin")).toHaveCount(0);
   annotationGenerateGate.release();
@@ -13024,7 +13024,7 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
       warnings: [],
       prompt_profile: "sql_structure",
       structure_markdown:
-        "## SQL構造分析\n\n### JOIN句\n- JOIN: EMPLOYEE(e) JOIN DEPARTMENT(d)\n\n### WHERE句\n- EMPLOYEE(e).STATUS = 'A'",
+        "## SQL 構造分析\n\n### JOIN句\n- JOIN: EMPLOYEE(e) JOIN DEPARTMENT(d)\n\n### WHERE句\n- EMPLOYEE(e).STATUS = 'A'",
     });
   });
   const joinWhereButton = page.getByRole("button", { name: "AI で抽出" });
@@ -13248,9 +13248,9 @@ test("metadata SQL regeneration resets the edited execution SQL", async ({ page 
   );
   await expect(sqlTextarea).toHaveValue(generatedSql);
   await sqlTextarea.fill("COMMENT ON TABLE BROKEN IS '手編集';");
-  await page.getByRole("tab", { name: "入力確認・SQL生成", exact: true }).click();
+  await page.getByRole("tab", { name: "入力確認・SQL 生成", exact: true }).click();
   await page.getByRole("button", { name: "SQL 生成" }).click();
-  await expect(page.getByRole("tab", { name: "SQL実行", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "SQL 実行", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect.poll(() => generationCount).toBe(2);
   await expect(sqlTextarea).toHaveValue(generatedSql);
 });
@@ -13661,7 +13661,7 @@ for (const uuidAvailable of [false, true]) {
     await page.getByRole("tab", { name: "合成データ生成" }).click();
     const workspace = page.locator("#data-management-panel-synthetic");
     const panel = page.getByTestId("synthetic-run-panel");
-    await expect(panel).toContainText("確認用データは生成終了から24時間で破棄します。生成記録と適用済みのデータは残ります。");
+    await expect(panel).toContainText("確認用データは生成終了から 24 時間で破棄します。生成記録と適用済みのデータは残ります。");
     await workspace.getByRole("button", { name: "テーブル一覧を取得" }).click();
     await workspace.getByTestId("data-synthetic-table").getByRole("option", { name: "APP.INVOICES", exact: true }).check();
     await workspace.getByLabel("実行確認語").fill("APP.INVOICES");
@@ -15529,7 +15529,7 @@ test("DB 構造再取得は旧30秒上限を超えても三つの管理画面で
       await page.goto(target.path);
       const loginHeading = page.getByRole("heading", { name: "システムにログイン" });
       if (await loginHeading.isVisible({ timeout: 1_000 }).catch(() => false)) {
-        await page.getByLabel("ログインユーザーID").fill("SYSTEM");
+        await page.getByLabel("ログインユーザー ID").fill("SYSTEM");
         await page.getByLabel("パスワード").fill("password");
         await page.getByRole("button", { name: "ログイン", exact: true }).click();
       }
@@ -16964,10 +16964,10 @@ test("table and view management pages run guarded DDL and AI workflows", { tag: 
   await expect(page.getByText("提示詞プロファイル")).toHaveCount(0);
   await expect(page.getByText("標準: JOIN/WHERE のみ抽出")).toHaveCount(0);
   await expect(advancedSettings.getByText("解析設定")).toBeVisible();
-  await expect(advancedSettings.getByText("詳細解析: SQL構造も解析")).toBeVisible();
+  await expect(advancedSettings.getByText("詳細解析: SQL 構造も解析")).toBeVisible();
   await expect(advancedSettings.getByRole("list", { name: "出力範囲" })).toContainText("JOIN");
   await expect(advancedSettings.getByRole("list", { name: "出力範囲" })).toContainText("WHERE");
-  await expect(advancedSettings.getByRole("list", { name: "出力範囲" })).toContainText("SQL構造");
+  await expect(advancedSettings.getByRole("list", { name: "出力範囲" })).toContainText("SQL 構造");
   await expect(page.getByRole("combobox", { name: "抽出モード" })).toHaveCount(0);
   await page.getByRole("button", { name: "AI で抽出" }).click();
   await expect.poll(() => api.extractJoinWherePayload?.prompt_profile).toBe("sql_structure");
@@ -16977,8 +16977,8 @@ test("table and view management pages run guarded DDL and AI workflows", { tag: 
   const joinWhereResult = page.getByRole("region", { name: "JOIN/WHERE 条件抽出結果" });
   await expect(joinWhereResult.getByText("規則ベース（AI 未使用）", { exact: true })).toBeVisible();
   await expect(joinWhereResult.getByText("deterministic", { exact: true })).toHaveCount(0);
-  await page.getByText("SQL構造解析結果").click();
-  await expect(page.getByText("## SQL構造分析")).toBeVisible();
+  await page.getByText("SQL 構造解析結果").click();
+  await expect(page.getByText("## SQL 構造分析")).toBeVisible();
 
   // 削除は詳細の操作（ObjectActionBar）。一覧の行の操作のメニューにも同じ操作がある（#4645）。
   await clickObjectDetailAction(page, "view-management-detail-actions", "削除");
@@ -17288,7 +17288,7 @@ for (const scenario of [
       });
     });
     await page.goto(`/${scenario.pageId}`);
-    await page.getByRole("tab", { name: "SQL実行", exact: true }).click();
+    await page.getByRole("tab", { name: "SQL 実行", exact: true }).click();
     const panel = page.locator(`#${scenario.pageId}-panel-execute`);
     const sqlInput = panel.getByLabel("SQL(セミコロン区切りで複数文を入力可能)");
     await sqlInput.fill(scenario.sql);
@@ -17340,7 +17340,7 @@ test("未知の実行エラーでは SQL の修正例を推測表示しない", 
     timing,
   }));
   await page.goto("/comment-management");
-  await page.getByRole("tab", { name: "SQL実行", exact: true }).click();
+  await page.getByRole("tab", { name: "SQL 実行", exact: true }).click();
   const panel = page.locator("#comment-management-panel-execute");
   await panel.getByLabel("SQL(セミコロン区切りで複数文を入力可能)").fill("SELECT 1 FROM DUAL");
   await panel.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
@@ -18538,7 +18538,7 @@ test("synthetic history keeps finished runs after the review window and reads ex
   await chooseSelectFieldOption(history, "expired-preview");
   const review = page.getByTestId("synthetic-review");
   await expect(panel.getByTestId("synthetic-run-status")).toHaveText("確認用データの保持期間を過ぎました（未適用）");
-  await expect(review).toContainText("確認用データの保持期間（生成終了から24時間）を過ぎたため");
+  await expect(review).toContainText("確認用データの保持期間（生成終了から 24 時間）を過ぎたため");
   await expect(review.getByRole("button", { name: "確認したデータを適用", exact: true })).toHaveCount(0);
   await expect(review.getByRole("button", { name: "確認用データを破棄", exact: true })).toHaveCount(0);
   expect(resultRequests).toBe(0);
@@ -18591,7 +18591,7 @@ test("sql to question roundtrip uses the edited structure and preserves drafts o
   await page.screenshot({ path: testInfo.outputPath("sql-structure-roundtrip.png"), fullPage: true });
   await page.getByRole("region", { name: "質問候補", exact: true }).scrollIntoViewIfNeeded();
   await expect(page.getByText("論理構造が編集されています。この質問候補は編集前の SQL から生成したものです。")).toBeVisible();
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await page.reload();
   await expect(editor).toHaveValue(edited + " AND 請求金額 < 500");
   await expect(generate).toBeEnabled();
@@ -18619,7 +18619,7 @@ test("sql to question merges candidates after structure and restores the legacy 
   const panel = page.locator("#sql-to-question-panel-structure");
   const candidates = panel.getByRole("region", { name: "質問候補", exact: true });
   const editor = panel.getByRole("textbox", { name: "再生成に使う SQL 論理構造" });
-  await expect(page.getByRole("tab")).toHaveText(["SQL入力・生成", "SQL分析・質問候補"]);
+  await expect(page.getByRole("tab")).toHaveText(["SQL 入力・生成", "SQL 分析・質問候補"]);
   await expect(candidates).toContainText("請求金額を条件付きで一覧確認したい");
   await expect(page.getByRole("button", { name: "質問候補を確認" })).toHaveCount(0);
   expect(await candidates.evaluate((element) => {
@@ -18634,8 +18634,8 @@ test("sql to question merges candidates after structure and restores the legacy 
 
   const draft = "SELECT: 請求金額\nFROM: INVOICES\nWHERE: 請求金額 >= 100";
   await editor.fill(draft);
-  await page.getByRole("tab", { name: "SQL入力・生成" }).click();
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(editor).toHaveValue(draft);
   await expect.poll(() => page.evaluate(() => {
     const prefix = "production-ready-nl2sql.draft.v1:";
@@ -18652,7 +18652,7 @@ test("sql to question merges candidates after structure and restores the legacy 
   let generationRequests = 0;
   page.on("request", (request) => { if (/\/api\/nl2sql\/reverse\/(deep|sql)$/.test(request.url())) generationRequests += 1; });
   await page.reload();
-  await expect(page.getByRole("tab", { name: "SQL分析・質問候補" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "SQL 分析・質問候補" })).toHaveAttribute("aria-selected", "true");
   await expect(editor).toHaveValue(draft);
   await expect(candidates).toContainText("請求金額を条件付きで一覧確認したい");
   await expect(candidates).toContainText("前回の実行結果");
@@ -19068,13 +19068,13 @@ for (const mode of ["comment", "annotation"] as const) {
         await page.getByRole("tab", { name: "対象選択", exact: true }).click();
         await page.getByRole("option", { name: /INVOICES/ }).uncheck();
       } else {
-        await page.getByRole("tab", { name: "入力確認・SQL生成", exact: true }).click();
+        await page.getByRole("tab", { name: "入力確認・SQL 生成", exact: true }).click();
         await page.getByLabel("追加入力").fill("入力を変更したので旧結果を採用しない");
       }
       const response = page.waitForResponse(`**${delayedPath}`);
       gate.release();
       await response;
-      await page.getByRole("tab", { name: "SQL実行", exact: true }).click();
+      await page.getByRole("tab", { name: "SQL 実行", exact: true }).click();
       await expect(page.getByTestId(`${mode}-management-execute-result-detail-skeleton`)).toHaveCount(0);
       await expect(page.getByLabel("SQL(セミコロン区切りで複数文を入力可能)")).toHaveValue("");
       if (phase === "samples") expect(calls).toBe(0);
@@ -19655,8 +19655,8 @@ test("classifier refresh retains the applied candidate filter and current page",
 for (const questionFailed of [false, true]) {
   test(`sql to question displays SQL Assist logical structure and natural question when later generation ${questionFailed ? "fails" : "succeeds"}`, async ({ page }, testInfo) => {
     await mockNl2SqlApi(page);
-    const analysis = "## 📊 SQL構造分析\n\n### 📋 SELECT句\n- *\n\n### 📁 FROM句\n- employee";
-    const logical = analysis.replace("SQL構造分析", "SQL論理構造").replace("employee", "[従業員情報]");
+    const analysis = "## 📊 SQL 構造分析\n\n### 📋 SELECT句\n- *\n\n### 📁 FROM句\n- employee";
+    const logical = analysis.replace("SQL 構造分析", "SQL論理構造").replace("employee", "[従業員情報]");
     const warning = "業務質問の生成を完了できませんでした。完成した SQL 論理構造を表示しています。再試行してください。";
     await page.route("**/api/nl2sql/reverse/deep", (route) => fulfillJson(route, {
       question: "従業員情報を取得したい", explanation: "従業員を参照します。", referenced_tables: ["employee"],
@@ -19747,13 +19747,13 @@ test("sql to question generates SQL independently from the natural question and 
   await questionResult.scrollIntoViewIfNeeded();
   await expectNoHorizontalScroll(page);
   await page.screenshot({ path: testInfo.outputPath("question-to-sql.png"), fullPage: true });
-  await page.getByRole("tab", { name: "SQL入力・生成" }).click();
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(questionResult).toContainText("SELECT TOTAL_AMOUNT FROM APP.INVOICES");
   expect(payloads).toHaveLength(3);
-  await page.getByRole("tab", { name: "SQL入力・生成" }).click();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
   await sqlToQuestionInput(page).fill("SELECT ID FROM INVOICES");
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(questionResult).toHaveCount(0);
   await expect(questionAction).toHaveCount(0);
   await page.reload();
@@ -19833,7 +19833,7 @@ test("sql to question isolates candidate snapshots by DB and account and clears 
   database = "question-db-b";
   await page.reload();
   await expect(sqlToQuestionInput(page)).toHaveValue("");
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(candidates).toContainText("質問候補は未生成です");
   database = "question-db-a";
   await page.reload();
@@ -19842,9 +19842,9 @@ test("sql to question isolates candidate snapshots by DB and account and clears 
   user = { ...systemAdminMe, user_uuid: "other-question-user", login_user_id: "OTHER" };
   await page.reload();
   await expect(sqlToQuestionInput(page)).toHaveValue("");
-  await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+  await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
   await expect(candidates).toContainText("質問候補は未生成です");
-  await page.getByRole("tab", { name: "SQL入力・生成" }).click();
+  await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
   await fillSqlAndGenerateQuestions(page, "SELECT TOTAL_AMOUNT FROM INVOICES");
   await expect(candidates).toContainText("請求金額を条件付きで一覧確認したい");
   await page.evaluate(() => window.dispatchEvent(new Event("app-auth-unauthorized")));
@@ -19889,7 +19889,7 @@ for (const existing of [false, true]) {
       await generate.click();
       await expect(candidates).toContainText("請求金額を条件付きで一覧確認したい");
       await editor.fill("SELECT: 手編集した請求金額\nFROM: INVOICES");
-      await page.getByRole("tab", { name: "SQL入力・生成" }).click();
+      await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
     }
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -19902,7 +19902,7 @@ for (const existing of [false, true]) {
     await generate.focus();
     await generate.press("Enter");
     const loading = page.getByTestId("sql-to-question-analysis-loading");
-    await expect(page.getByRole("tab", { name: "SQL分析・質問候補" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "SQL 分析・質問候補" })).toHaveAttribute("aria-selected", "true");
     await expect(loading).toBeVisible();
     await expect(page.getByTestId("sql-to-question-analysis-content")).toHaveAttribute("aria-busy", "true");
     await expect(editor).not.toBeVisible();
@@ -19911,14 +19911,14 @@ for (const existing of [false, true]) {
     await expect(page.getByRole("button", { name: "自然言語の質問から SQL を生成" })).toHaveCount(0);
     await expectNoHorizontalScroll(page);
     await loading.screenshot({ path: testInfo.outputPath("sql-analysis-gray-loading.png") });
-    await page.getByRole("tab", { name: "SQL入力・生成" }).click();
+    await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
     await expect(generate).toBeDisabled();
     await expect(sqlToQuestionInput(page)).toBeDisabled();
-    await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+    await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
     release();
     await expect(page.locator("#sql-to-question-panel-input").getByRole("alert")).toContainText("接続を確認");
     await expect(generate).toBeEnabled();
-    await page.getByRole("tab", { name: "SQL分析・質問候補" }).click();
+    await page.getByRole("tab", { name: "SQL 分析・質問候補" }).click();
     await expect(loading).toHaveCount(0);
     if (existing) {
       await expect(editor).toHaveValue("SELECT: 手編集した請求金額\nFROM: INVOICES");
@@ -20976,7 +20976,7 @@ test("コメント管理の取得・生成の失敗は、結果の区画に失�
   const detailsError = inputPanel.getByTestId("comment-management-details-error");
   await expect(detailsError).toContainText("対象情報の取得に失敗しました。");
   await expect(detailsError).toContainText("合成の取得の失敗");
-  await expectStackedBelow(page.getByRole("tab", { name: "入力確認・SQL生成", exact: true }), detailsError);
+  await expectStackedBelow(page.getByRole("tab", { name: "入力確認・SQL 生成", exact: true }), detailsError);
   // 一覧の読み込みの失敗ではないので、ページ先頭の「再試行」（一覧の取り直し）は出さない。
   await expect(page.getByTestId("metadata-sql-notice-retry")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("comment-details-error.png"), fullPage: true });
@@ -20995,11 +20995,11 @@ test("コメント管理の取得・生成の失敗は、結果の区画に失�
   const generateError = page.locator("#comment-management-panel-execute").getByTestId("comment-management-generate-error");
   await expect(generateError).toContainText("SQL 生成に失敗しました。");
   await expect(generateError).toContainText("合成の生成の失敗");
-  await expectStackedBelow(page.getByRole("tab", { name: "SQL実行", exact: true }), generateError);
+  await expectStackedBelow(page.getByRole("tab", { name: "SQL 実行", exact: true }), generateError);
   await expect(page.getByTestId("metadata-sql-notice-retry")).toHaveCount(0);
 
   // 入力の区画へ戻っても、生成の失敗は押した「SQL 生成」の直下に見える（区画を移っても失敗を見失わない）。
-  await page.getByRole("tab", { name: "入力確認・SQL生成", exact: true }).click();
+  await page.getByRole("tab", { name: "入力確認・SQL 生成", exact: true }).click();
   const inputGenerateError = inputPanel.getByTestId("comment-management-input-generate-error");
   await expect(inputGenerateError).toContainText("SQL 生成に失敗しました。");
   await expectStackedBelow(inputPanel.getByRole("button", { name: "SQL 生成" }), inputGenerateError);

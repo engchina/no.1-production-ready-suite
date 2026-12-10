@@ -223,7 +223,7 @@ export const wikiJa = {
   "wiki.graph.moreDetail": "まだ図に出していない隣接が {count} 件あります。",
   "wiki.graph.expandMore": "さらに展開",
   "wiki.graph.clearCanvas": "画面をクリア",
-  "wiki.graph.cleared": "図は空です。上の欄でナレッジベースの中を検索すると、当たった原文を図に足します。",
+  "wiki.graph.cleared": "図は空です。ナレッジベースの中を検索すると、当たった原文を図に足します。",
   "wiki.graph.loadingSample": "参照の多い文書を読み込んでいます",
   "wiki.graph.sampleHint": "参照の多い {count} 件の文書と、その間の参照を表示しています（全 {total} 件）。ダブルクリックで隣接を展開します。",
   "wiki.graph.references": "参照 {count} 件",

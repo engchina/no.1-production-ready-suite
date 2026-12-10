@@ -61,7 +61,7 @@ export const DEFAULT_API_ERROR_DETAIL_LABELS: ApiErrorDetailLabels = {
   errorCode: "エラーコード",
   errorType: "エラー種別",
   rawMessage: "元のメッセージ",
-  requestId: "リクエストID",
+  requestId: "リクエスト ID",
   validationErrors: "入力の検証の原文",
 };
 

@@ -186,7 +186,7 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
   }
   expect(adminSqlBox.y).toBeLessThan(tableManagementBox.y);
 
-  for (const label of ["フィードバック管理", "質問分類モデル管理", "SQL生成評価"]) {
+  for (const label of ["フィードバック管理", "質問分類モデル管理", "SQL 生成評価"]) {
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
   }
   await expect(sidebar.getByRole("link", { name: "安全境界" })).toHaveCount(0);
@@ -535,7 +535,7 @@ test("375px 幅ではナビがドロワーになり、開くと主要リンク�
   await expect(sidebar.getByRole("link", { name: "SQL から質問を生成" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "サンプルデータ管理" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "検証用サンプルデータ" })).toHaveCount(0);
-  await expect(sidebar.getByRole("link", { name: "SQL生成評価" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "SQL 生成評価" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "安全境界" })).toHaveCount(0);
   await expect(sidebar.getByRole("link", { name: "ユーザー管理" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "ロール管理" })).toBeVisible();

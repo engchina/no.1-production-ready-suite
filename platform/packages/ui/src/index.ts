@@ -1060,6 +1060,17 @@ export {
 export { TraceDetails } from "./components/data/trace-details";
 export { traceSpanDisplayName, traceSpanFields, traceTimeline } from "./lib/trace-tree";
 
+// 文言の書き方の規則の検査（共有の設定の画面と 3 製品の辞書の単体テストが使う。#6308）。
+export {
+  NO_SPACE_BETWEEN_SCRIPTS,
+  PLACEMENT_WORDS,
+  copyEntriesFrom,
+  findMissingScriptSpaces,
+  findPlacementWordViolations,
+  isExplanationKey,
+  withoutQuotations,
+  type CopyEntry,
+} from "./lib/copy-rules";
 export { TRACE_DETAILS_JA, createTraceDetailsLabels, type TraceDetailsLabels, type TraceSpanNames, type TraceSpanStatus, type TraceStageName } from "./lib/trace-labels";
 export { TraceDetailsLabelsProvider, useTraceDetailsLabels } from "./components/data/trace-labels-provider";
 export {

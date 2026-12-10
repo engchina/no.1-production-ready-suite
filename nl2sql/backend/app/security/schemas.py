@@ -179,7 +179,7 @@ class DataEntitlementScopeFilterInput(BaseModel):
         if self.value_source == LOGIN_USER_ID_SCOPE_VALUE_SOURCE:
             if self.operator != "EQ" or self.value_type not in {"TEXT", "NUMBER"}:
                 raise ValueError(
-                    "ログインユーザーID は文字列列または NUMBER 列の EQ 条件でのみ指定できます。"
+                    "ログインユーザー ID は文字列列または NUMBER 列の EQ 条件でのみ指定できます。"
                 )
             self.value = ""
             self.value_to = ""

@@ -2667,7 +2667,7 @@ test("ADB の保存に続く Wallet 取得の失敗は ADB 操作フィードバ
   await expect(
     page.getByRole("alert").filter({ hasText: /保存領域の書き込み権限を確認/ })
   ).toHaveCount(1);
-  await expect(adbAlert).toContainText("リクエストID: wallet-storage-unavailable-request");
+  await expect(adbAlert).toContainText("リクエスト ID: wallet-storage-unavailable-request");
   await expect(page.getByRole("button", { name: "Wallet の取得を再試行" })).toHaveCount(
     0
   );

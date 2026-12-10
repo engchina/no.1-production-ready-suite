@@ -72,14 +72,14 @@ export const chatJa = {
   "chat.stream.lost": "回答の受信中に接続が切れました。通信が戻ったら会話を開き直し、回答が無ければ再送信してください。",
   "chat.stream.resumeUnavailable": "回答の配信を再開できません。保存済みの会話から回答を取り直します。",
   "chat.send.stopped": "回答の作成を停止しました。もう一度送ると、新しく回答を作成します。",
-  "chat.faq.title": "質問に近い登録済みQ&Aがあります",
+  "chat.faq.title": "質問に近い登録済み Q&A があります",
   "chat.faq.description":
-    "選んだQ&Aの回答を、資料を検索せずにそのまま返します。",
+    "選んだ Q&A の回答を、資料を検索せずにそのまま返します。",
   "chat.faq.score": "一致度 {value}%",
-  "chat.faq.use": "このQ&Aで回答する",
+  "chat.faq.use": "この Q&A で回答する",
   "chat.faq.skip": "どれでもない（資料を検索する）",
   "chat.column.model": "回答モデル: {name}",
   "chat.column.modelWithImages": "回答モデル: {name}（画像も参照）",
   "chat.column.respondedModels": "（応答のモデル: {models}）",
-  "chat.column.faqDirect": "登録済みQ&Aの回答",
+  "chat.column.faqDirect": "登録済み Q&A の回答",
 } as const;

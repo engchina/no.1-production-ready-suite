@@ -154,7 +154,7 @@ export const evaluationJa = {
   "evaluation.job.answerMode": "回答の方法: {mode}",
   "evaluation.answerMode.legend": "回答の方法",
   "evaluation.answerMode.chat": "チャット",
-  "evaluation.answerMode.chatDescription": "RAG チャットと同じ方法で答えます（登録済みQ&A・業務ガイド・根拠の拡張を使います）。",
+  "evaluation.answerMode.chatDescription": "RAG チャットと同じ方法で答えます（登録済み Q&A・業務ガイド・根拠の拡張を使います）。",
   "evaluation.answerMode.search": "RAG 検索",
   "evaluation.answerMode.searchDescription": "RAG 検索と同じ基本の方法で答えます（拡張を使わず、往復の質問は 1 問にまとめます）。",
   "evaluation.answerMode.unrecorded": "未記録",

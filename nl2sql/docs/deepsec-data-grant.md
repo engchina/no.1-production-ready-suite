@@ -101,21 +101,21 @@ END USER、DATA ROLE、context、Data Grant は DROP/上書きしない。
 
 Data Grant SQL は backend が固定生成する。`NL2SQL_DEEPSEC_CTX_PKG.SET_APP_USER_UUID` は現在の
 内部 application user UUID を検証し、DDS policy evaluator から参照できる `CLIENT_IDENTIFIER` へ設定する。
-同時に、ユーザー管理で登録したログインユーザーIDを `NL2SQL_APP_USER_CTX.LOGIN_USER_ID` へ設定する。predicate は
+同時に、ユーザー管理で登録したログインユーザー ID を `NL2SQL_APP_USER_CTX.LOGIN_USER_ID` へ設定する。predicate は
 `ORA_END_USER_CONTEXT.CLIENT_IDENTIFIER` で現在の内部 application user UUID を取得し、
 `PLATFORM_USER_ROLES` / `PLATFORM_ROLES` /
 `NL2SQL_APP_DATA_ENTITLEMENTS` から、その user に割り当てられた active role の policy を解決する。
 権限設定そのものは user id 単位ではなく `ROLE_ID` 単位であり、複数 role の policy は加法的に合成される。
-行 scope で値ソース「ログインユーザーID」を選んだ場合は、
+行 scope で値ソース「ログインユーザー ID」を選んだ場合は、
 `SYS_CONTEXT('NL2SQL_APP_USER_CTX', 'LOGIN_USER_ID')` を業務列と比較する。
 
 capability は SELECT Data Grant のみを対象にする。行 scope の UI は `ALL` と条件ツリー
 (`EXPRESSION`) で指定する。従来の structured filter (`FILTERS`) は互換読み取りする。旧 UI の文字列系 column 値一致 (`COLUMN_EQUALS`) は互換入力として backend に
 残すが、画面では AND グループ内の `EQ + 固定値` 条件へ統合する。`FILTERS` は UI/API から列・operator・
 値ソース・値を JSON として受け付け、backend が AND predicate へ固定生成する。`EQ` の文字列列と
-NUMBER 列では、値ソースとして固定値またはログインユーザーIDを選べる。ログインユーザーIDは
+NUMBER 列では、値ソースとして固定値またはログインユーザー ID を選べる。ログインユーザー ID は
 `ORA_END_USER_CONTEXT.CLIENT_IDENTIFIER` を使い、現在の application user id と対象列を比較する。
-NUMBER 列の `EQ` 値は正整数のみ許可し、ログインユーザーIDが正整数へ変換できない場合は
+NUMBER 列の `EQ` 値は正整数のみ許可し、ログインユーザー ID が正整数へ変換できない場合は
 一致なしになる。対応列型は文字列、数値、日付/時刻の主要型と NULL 判定に限定し、任意 SQL や raw predicate
 は受け付けない。列 scope は選択した column list から生成する。適用時は対象 object に
 `SET USE DATA GRANTS ONLY ... ENABLED` を設定するため、対象 object は管理対象であることを UI と preview
@@ -195,7 +195,7 @@ Data Grant は非 system_admin の利用者に適用される。非 system_admin
 各グループが括弧に相当し、文字要約と読み取り専用 SQL preview で確認できる。
 根を含む 3 階層、ルール全体で 20 フィールド条件・3 関連カード、関連キーは 8 組を製品上限とする。
 関連カード内の条件グループも階層数に含める。空グループ、空値、未完了の関連は保存・preview・apply
-できず、最後の条件を削除しても `ALL` に切り替わらない。既存の型別 operator とログインユーザーIDを継続する。
+できず、最後の条件を削除しても `ALL` に切り替わらない。既存の型別 operator とログインユーザー ID を継続する。
 
 関連カードは同じ DB の Profile、関連テーブル、等値キー、関連レコードの条件を指定する。
 確認済み外部キー（enabled / validated）と公開 revision / view の承認済み Ontology edge を候補にし、

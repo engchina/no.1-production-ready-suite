@@ -230,7 +230,7 @@ describe("ロールの行の操作の失敗の場所と文（#6215）", () => {
 
   it("理由の無い API の失敗は、確かめる点を本文に、状態コードを「詳細」に出す（Issue 6228）", async () => {
     // 製品の ApiError と同じ形（`toApiErrorPresentation`）。理由が無いので要約は空。
-    const reasonless = Object.assign(new Error("APIエラー (502)"), {
+    const reasonless = Object.assign(new Error("API エラー (502)"), {
       name: "ApiError",
       toApiErrorPresentation: () => ({ summary: "", details: [{ label: "状態コード", value: "502" }] }),
     });

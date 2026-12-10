@@ -46,7 +46,7 @@ test("ApiError は backend の理由を要約に、code・LLM の失敗・reques
   assert.equal(presentation.summary, "回答前の確認で OCI Enterprise AI がサーバーのエラーを返しました（HTTP 500、2 回試行）。");
   const labels = presentation.details.map((item) => item.label);
   assert.deepEqual(labels.slice(0, 2), ["HTTP ステータス", "エラーコード"]);
-  assert.equal(labels.at(-1), "リクエストID");
+  assert.equal(labels.at(-1), "リクエスト ID");
   assert.ok(labels.includes("モデル"));
   // 同じ値を要約と詳細で二重に出さない（要約に code を付けない）。
   assert.equal(presentation.summary.includes("REQUIREMENT_AI_FAILED"), false);

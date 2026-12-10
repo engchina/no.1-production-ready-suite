@@ -12,7 +12,7 @@ export const commonJa = {
   "common.cancel": "キャンセル",
   "common.dismiss": "閉じる",
   "common.notifications": "通知",
-  "common.apiError": "APIエラー ({status})",
+  "common.apiError": "API エラー ({status})",
   "common.clearSearch": "検索語をクリア",
   // 一覧の絞り込みの件数の読み上げ（SearchField の resultCountLabel。#535）。
   "common.searchResultCount": "{count} 件が一致しました",

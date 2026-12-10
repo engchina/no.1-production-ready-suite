@@ -1042,11 +1042,12 @@ function AdbManagementCard({
             onValueChange={setRegion}
             disabled={busy}
             width="sm"
-            helper={
-              // 候補に無い保存値はそのまま出し、選び直すよう案内する（#660）。
+            // 候補に無い保存値はそのまま出し、選び直すよう欄のエラーで案内する（#660。モデルの設定のリージョンと同じ）。
+            // 状態で変わる文は欄の説明（helper）に出さない（docs/agents/ui.md「欄の説明」。#6308）。
+            error={
               regionSupported
                 ? undefined
-                : t("settings.adb.helper.regionUnsupported", { region })
+                : t("settings.adb.error.regionUnsupported", { region })
             }
           />
           <TextField
