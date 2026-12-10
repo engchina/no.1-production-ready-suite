@@ -188,11 +188,16 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             or record.get("artifact_type") != HEAD
         ):
             raise OntologyNotFoundError("ONTOLOGY_ARTIFACT_NOT_FOUND", "成果物が見つかりません。")
-        return str(json.loads(record["content"]).get("snapshot_id") or "")
+        from .ontology_sample_scope import shared_output_hidden
+
+        identity = str(json.loads(record["content"]).get("snapshot_id") or "")
+        return "" if shared_output_hidden(identity) else identity
 
     def snapshot(self, profile_id: str, snapshot_id: str = "") -> dict[str, Any] | None:
         identity = snapshot_id or self.head(profile_id)["snapshot_id"]
-        if not identity:
+        from .ontology_sample_scope import shared_output_hidden
+
+        if not identity or (not snapshot_id and shared_output_hidden(identity)):
             return None
         return self._read(profile_id, identity, SNAPSHOT)
 
@@ -232,6 +237,9 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
 
     @staticmethod
     def _value(record: dict[str, Any]) -> dict[str, Any]:
+        from .ontology_sample_scope import require_visible_output
+
+        require_visible_output(str(record.get("artifact_id") or ""))
         value = dict(json.loads(record["content"]))
         if definition_fingerprint(value) != record["content_hash"]:
             raise OntologyGateBlockedError(
@@ -318,21 +326,16 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             )
         return state
 
-    def save_semantic_source(
-        self, profile_id: str, revision: str, fingerprints: dict[str, str]
-    ) -> None:
-        kind = "ontology_semantic_source"
-        self._write(
-            profile_id,
-            stable_ontology_id(kind, profile_id, revision),
-            kind,
-            {"table_fingerprints": fingerprints},
-        )
-
     def prepare(self, profile_id: str, etag: str, key: str, actor: Any) -> dict[str, Any]:
         who = authorize_definition_operation(profile_id, actor)
         state = self._draft(profile_id, etag)
-        identity = stable_ontology_id(PREPARATION, profile_id, who, key)
+        doc = self.runtime._markdown_artifact_for_revision(
+            profile_id=profile_id,
+            revision_id=state.draft_revision.id,
+            artifact_type="ontology_markdown_draft",
+        )
+        kind = PREPARATION + "_shared" if doc and doc.get("shared_sample_source") else PREPARATION
+        identity = stable_ontology_id(kind, profile_id, who, key)
         previous = self.store.get_artifact(identity)
         if previous:
             value = self.preparation(profile_id, identity)
@@ -369,15 +372,11 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             coverage=[],
             error_message_ja="",
         )
-        kind = "ontology_semantic_source"
-        semantic_id = stable_ontology_id(kind, profile_id, source.revision.id)
-        if self.store.get_artifact(semantic_id):
+        if doc and "semantic_table_fingerprints" in doc:
             from app.security.request_actor import current_actor_user_uuid
 
             value["semantic_actor"] = current_actor_user_uuid()
-            value["semantic_table_fingerprints"] = self._read(profile_id, semantic_id, kind)[
-                "table_fingerprints"
-            ]
+            value["semantic_table_fingerprints"] = doc["semantic_table_fingerprints"]
         generated_id = stable_ontology_id(GENERATED, profile_id, source.revision.id)
         if self.store.get_artifact(generated_id):
             generated = self._read(profile_id, generated_id, GENERATED)
@@ -1273,7 +1272,15 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         self, profile_id: str, request: MarkdownConfirmRequest, key: str, actor: Any
     ) -> OntologyPublishJob:
         who = authorize_definition_operation(profile_id, actor)
-        identity = stable_ontology_id(SNAPSHOT, profile_id, who, key)
+        from .ontology_sample_scope import require_visible_output
+
+        require_visible_output(request.preparation_id)
+        kind = (
+            SNAPSHOT + "_shared"
+            if request.preparation_id.startswith(PREPARATION + "_shared_")
+            else SNAPSHOT
+        )
+        identity = stable_ontology_id(kind, profile_id, who, key)
         prior = self.store.get_artifact(identity)
         if prior:
             snapshot = self.snapshot(profile_id, identity)

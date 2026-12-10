@@ -1587,6 +1587,12 @@ class Nl2SqlOntologyGraphSnapshot(BaseModel):
     nodes: list[dict[str, Any]] = Field(default_factory=list)
     edges: list[dict[str, Any]] = Field(default_factory=list)
 
+    @field_serializer("nodes", "edges")
+    def visible_graph_items(self, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        from .ontology_sample_scope import shared_output_hidden
+
+        return [] if shared_output_hidden(self.revision_id) else value
+
 
 # 接地確認を有効にしたが行わなかった理由（空は行った、または無効）。#1168
 OntologyGroundingSkipReason = Literal["", "no_published_ontology"]

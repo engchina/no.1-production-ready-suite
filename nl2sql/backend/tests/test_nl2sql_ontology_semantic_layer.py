@@ -75,3 +75,133 @@ def test_qa_composite_join_and_containment() -> None:
     assert verified_containment(*pairs[0], fields, query)
     assert not verified_containment(*pairs[0], fields, lambda sql: ([], [(10, 8)]))
     assert not verified_containment(*pairs[0], fields, lambda sql: ([], [(2, 2)]))
+
+
+def test_incompatible_or_excluded_candidate_never_executes_sql() -> None:
+    service = _FakeLegacyNl2SqlService()
+    fields = catalog_fields(service.catalog.tables)
+    key = "APP.ORDERS.CUSTOMER_ID"
+    target = "APP.CUSTOMERS.ID"
+    col = next(c for c in fields[key][0].columns if c.column_name == "CUSTOMER_ID")
+    for data_type in ("VARCHAR2(100)", "CLOB", "XMLTYPE"):
+        col.data_type = data_type
+        assert verified_containment([key], [target], fields, lambda sql: pytest.fail(sql)) is None
+    from app.features.nl2sql.models import SchemaColumnProfile
+
+    col.data_type = "NUMBER"
+    col.profile = SchemaColumnProfile(sampling="excluded")
+    assert verified_containment([key], [target], fields, lambda sql: pytest.fail(sql)) is None
+
+
+def test_removed_qa_cannot_supply_an_incremental_join() -> None:
+    from app.features.nl2sql.ontology_models import QaPair
+    from app.features.nl2sql.ontology_semantic_build import build_layer
+    from app.features.nl2sql.ontology_semantic_layer import SemanticJoin
+
+    service: Any = _FakeLegacyNl2SqlService()
+    service._use_oracle_runtime = lambda: False
+    service._enterprise_ai_client = SimpleNamespace(is_configured=lambda: False)
+    runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    qa = QaPair(
+        question="合成の照合", sql="select * from app.orders a join app.customers b on a.id=b.id"
+    )
+    layer, fingerprints = build_layer(runtime, "sales", "", [qa], lambda: None)
+    old_join = SemanticJoin(
+        source=["APP.ORDERS.ID"], target=["APP.CUSTOMERS.ID"], evidence=["Q/A の SQL の JOIN"]
+    )
+    layer.joins.append(old_join)
+    previous = {
+        "semantic_layer": layer.model_dump(mode="json"),
+        "semantic_table_fingerprints": fingerprints,
+    }
+    updated, _ = build_layer(runtime, "sales", "", [], lambda: None, previous)
+    assert [j.source for j in updated.joins] == [["APP.ORDERS.CUSTOMER_ID"]]
+
+
+def test_enabling_deepsec_hides_shared_draft_job_preparation_and_cached_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.features.nl2sql.models import Nl2SqlOntologyGraphSnapshot, SchemaColumnProfile
+    from app.features.nl2sql.ontology_router import OntologyMarkdownDraftPatch
+    from app.features.nl2sql.ontology_service import OntologyNotFoundError
+
+    marker = "合成サンプルの印"
+    settings = get_settings()
+    monkeypatch.setattr(settings, "oracle_deepsec_enabled", False)
+    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
+    monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
+    service: Any = _FakeLegacyNl2SqlService()
+    service._use_oracle_runtime = lambda: False
+    service._enterprise_ai_client = SimpleNamespace(is_configured=lambda: False)
+    service._embedding_client = SimpleNamespace(is_configured=lambda: False)
+    col = service.catalog.tables[0].columns[0]
+    col.profile = SchemaColumnProfile(sampling="sampled")
+    col.sample_values = [marker]
+    runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    build = OntologyBuildService(runtime)
+    job = build.run_persisted(build.start("sales").id)
+    assert marker in job.markdown_output
+    workspace = MarkdownOntologyWorkspace(runtime)
+    prep = workspace.prepare("sales", job.draft_etag, "test-prep", None)
+    workspace.run_preparation("sales", prep["id"])
+    confirm = MarkdownConfirmRequest(
+        preparation_id=prep["id"], draft_etag=job.draft_etag, confirmed=True
+    )
+    rid = workspace.publish("sales", confirm, "test-publish", None).revision_id
+    assert marker in runtime._published_release_graph(rid, profile_id="sales").model_dump_json()  # noqa: SLF001
+    assert marker in runtime.published_markdown_for_revision(rid, profile_id="sales")
+    state = runtime.save_ontology_markdown_draft(
+        "sales",
+        OntologyMarkdownDraftPatch(
+            base_etag=runtime.ontology_markdown_state("sales").draft_etag,
+            markdown=job.markdown_output + "\n",
+        ),
+    )
+    assert marker in state.draft_markdown
+    assert (
+        state.draft_revision
+        and marker not in runtime.ontology_revision(state.draft_revision.id).model_dump_json()
+    )
+    graph = Nl2SqlOntologyGraphSnapshot(revision_id=rid, nodes=[{"examples": [marker]}])
+    assert marker in graph.model_dump_json()
+
+    monkeypatch.setattr(settings, "oracle_deepsec_enabled", True)
+    assert not workspace.snapshot("sales")
+    assert not workspace.published_snapshot_id("sales")
+    assert marker not in runtime.ontology_markdown_state("sales").model_dump_json()
+    assert not runtime.draft_markdown_for_revision(job.draft_revision_id, profile_id="sales")
+    assert marker not in build.list_profile_jobs("sales")[0].model_dump_json()
+    assert marker not in graph.model_dump_json()
+    for read in (
+        lambda: workspace.preparation("sales", prep["id"]),
+        lambda: workspace.snapshot("sales", rid),
+        lambda: workspace.publish("sales", confirm, "test-publish", None),
+        lambda: runtime.published_markdown_for_revision(rid, profile_id="sales"),
+        lambda: runtime.ontology_revision(rid),
+        lambda: runtime._published_release_graph(rid, profile_id="sales"),  # noqa: SLF001
+        lambda: published_context(runtime, "sales", rid),
+    ):
+        with pytest.raises(OntologyNotFoundError):
+            read()
+
+
+def test_containment_quotes_identifiers_from_the_catalog() -> None:
+    from app.features.nl2sql.models import SchemaColumn, SchemaTable
+    from app.features.nl2sql.object_identity import catalog_match_key
+
+    name = 'A"B'
+    table = SchemaTable(
+        owner="space owner",
+        table_name="table.A",
+        logical_name="合成",
+        columns=[SchemaColumn(column_name=name, logical_name="合成", data_type="NUMBER")],
+    )
+    fields = catalog_fields([table])
+    key = catalog_match_key(table.owner, table.table_name, name)
+
+    def query(sql: str) -> tuple[list[str], list[tuple[int, int]]]:
+        assert '"space owner"."table.A"' in sql and '"A""B"' in sql
+        return [], [(4, 4)]
+
+    assert verified_containment([key], [key], fields, query) == 1
+    assert verified_containment(["表に無い列"], [key], fields, lambda sql: pytest.fail(sql)) is None

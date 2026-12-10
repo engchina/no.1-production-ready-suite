@@ -821,7 +821,9 @@ class OntologyApiRuntime:
 
     @staticmethod
     def _artifact_content(document: Mapping[str, Any] | None) -> str:
-        if document is None:
+        if document is None or (
+            document.get("shared_sample_source") and get_settings().oracle_deepsec_enabled
+        ):
             return ""
         content = document.get("content")
         if isinstance(content, str):
@@ -979,6 +981,7 @@ class OntologyApiRuntime:
         markdown: str,
         expected_etag: str | None = None,
         profile_version: int | None = None,
+        semantic_table_fingerprints: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         artifact_id = self._markdown_artifact_id(
             artifact_type=artifact_type,
@@ -986,6 +989,14 @@ class OntologyApiRuntime:
             revision_id=revision.id,
         )
         current = self.store.get_artifact(artifact_id)
+        if (
+            get_settings().oracle_deepsec_enabled
+            and current
+            and current.get("shared_sample_source")
+        ):
+            raise OntologyStateConflictError(
+                "ONTOLOGY_REBUILD_REQUIRED", "DeepSec の下で意味層を再構築してください。"
+            )
         if expected_etag and current is None:
             # クライアントが etag を提示しているのに artifact 行が無い場合、黙って
             # 無条件上書きすると並行編集の lost update になるため conflict にする。
@@ -999,6 +1010,8 @@ class OntologyApiRuntime:
             or self._profile_markdown_revision_version(profile_id, current)
             or self._next_profile_markdown_revision_version(profile_id)
         )
+        if semantic_table_fingerprints is None and current:
+            semantic_table_fingerprints = current.get("semantic_table_fingerprints")
         document = {
             "artifact_id": artifact_id,
             "session_id": revision.id,
@@ -1012,6 +1025,9 @@ class OntologyApiRuntime:
             "created_at": current.get("created_at") if current is not None else now,
             "updated_at": now,
         }
+        if semantic_table_fingerprints is not None:
+            document["semantic_table_fingerprints"] = semantic_table_fingerprints
+            document["shared_sample_source"] = not get_settings().oracle_deepsec_enabled
         return self.store.save_artifact(
             document,
             expected_etag=expected_etag if current is not None else None,
@@ -1200,13 +1216,20 @@ class OntologyApiRuntime:
                 and request.markdown != state.draft_markdown
             ):
                 # 公開済み本文の出典 artifact は固定し、以後の自由編集は次の草稿版へ保存する。
+                physical_base = None
+                if "semantic_layer" in published:
+                    _, physical_base = self.build_proposal_scope(profile_id, schema_fingerprint="")
                 self.create_build_markdown_draft(
                     profile_id=profile_id,
-                    base_revision_id=published["id"],
+                    base_revision_id=physical_base.revision.id
+                    if physical_base
+                    else published["id"],
+                    prepared_base=physical_base,
                     payloads=[],
                     titles=[],
                     markdown=request.markdown,
                     note="公開 Markdown から次の下書きを作成",
+                    semantic_table_fingerprints=published.get("semantic_table_fingerprints"),
                 )
                 return self.ontology_markdown_state(profile_id)
             if (
@@ -1239,6 +1262,9 @@ class OntologyApiRuntime:
         if snapshot_doc and snapshot_doc.get("artifact_type") == "ontology_markdown_snapshot":
             if profile_id and snapshot_doc.get("profile_id") != profile_id:
                 return ""
+            from .ontology_sample_scope import require_visible_output
+
+            require_visible_output(revision_id)
             return str(json.loads(snapshot_doc["content"])["markdown"])
         if profile_id:
             published_document = self._markdown_artifact_for_revision(
@@ -1359,6 +1385,7 @@ class OntologyApiRuntime:
                         revision=ontology.revision,
                         artifact_type=_MARKDOWN_PUBLISHED_ARTIFACT_TYPE,
                         markdown=self._artifact_content(document),
+                        semantic_table_fingerprints=document.get("semantic_table_fingerprints"),
                         profile_version=self._profile_markdown_revision_version(
                             document_profile_id,
                             document,
@@ -2137,7 +2164,10 @@ class OntologyApiRuntime:
 
             snapshot = MarkdownOntologyWorkspace(self).snapshot(profile_id)
             source = None
-            if snapshot and (
+            if snapshot and "semantic_layer" in snapshot:
+                # サンプル由来の意味層は公開 snapshot にだけ保持する。通常の revision に複製しない。
+                source = None
+            elif snapshot and (
                 not state.draft_revision
                 or state.draft_revision.id == snapshot["source_revision_id"]
             ):
@@ -3460,6 +3490,9 @@ class OntologyApiRuntime:
     def _published_release_graph(self, release_id: str, *, profile_id: str) -> SchemaOntology:
         """公開版のグラフ（版は不変なのでキャッシュする。runtime の lock は取らない）。"""
 
+        from .ontology_sample_scope import require_visible_output
+
+        require_visible_output(release_id)
         with self._release_graph_lock:
             cached = self._release_graph_cache.get(release_id)
             if cached is not None:
@@ -5118,6 +5151,7 @@ class OntologyApiRuntime:
         markdown: str,
         note: str,
         prepared_base: SchemaOntology | None = None,
+        semantic_table_fingerprints: dict[str, str] | None = None,
         unified_definitions: list[Any] | None = None,
         on_progress: Callable[[str], None] | None = None,
         definition_conflicts: list[str] | None = None,
@@ -5199,6 +5233,7 @@ class OntologyApiRuntime:
                 revision=draft.revision,
                 artifact_type=_MARKDOWN_DRAFT_ARTIFACT_TYPE,
                 markdown=markdown,
+                semantic_table_fingerprints=semantic_table_fingerprints,
             )
             if unified_definitions is not None:
                 from .ontology_markdown_workspace import MarkdownOntologyWorkspace
@@ -5614,6 +5649,9 @@ class OntologyApiRuntime:
         return context
 
     def _session_data(self, session: QuerySession) -> QuerySessionData:
+        from .ontology_sample_scope import require_visible_output
+
+        require_visible_output(session.ontology_revision_id)
         view = self._session_views.get(session.id)
         if view is None:
             view = self.sessions.get_profile_view(session.profile_view_id)
@@ -5735,6 +5773,9 @@ class OntologyApiRuntime:
         self._revision_headers_loaded = True
 
     def _load_ontology_revision(self, revision_id: str) -> SchemaOntology | None:
+        from .ontology_sample_scope import require_visible_output
+
+        require_visible_output(revision_id)
         snapshot_doc = self.store.get_artifact(revision_id)
         if snapshot_doc and snapshot_doc.get("artifact_type") == "ontology_markdown_snapshot":
             snapshot_graph = SchemaOntology.model_validate(

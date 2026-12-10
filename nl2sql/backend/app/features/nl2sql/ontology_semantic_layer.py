@@ -124,6 +124,24 @@ def _quoted(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def _comparison_type(field: tuple[SchemaTable, str]) -> str:
+    table, name = field
+    column = next(col for col in table.columns if col.column_name == name)
+    if column.profile and column.profile.sampling in {"excluded", "pii"}:
+        return ""
+    # Oracle の暗黙の文字列→数値変換や LOB の等値比較を行わない。
+    data_type = column.data_type.upper().partition("(")[0].strip()
+    if data_type in {"NUMBER", "FLOAT", "BINARY_FLOAT", "BINARY_DOUBLE", "INTEGER", "DECIMAL"}:
+        return "NUMBER"
+    if data_type in {"CHAR", "VARCHAR", "VARCHAR2"}:
+        return "CHAR"
+    if data_type in {"NCHAR", "NVARCHAR2"}:
+        return "NCHAR"
+    if data_type in {"RAW", "DATE"} or data_type.startswith("TIMESTAMP"):
+        return data_type
+    return ""
+
+
 def verified_containment(
     source: list[str],
     target: list[str],
@@ -138,6 +156,10 @@ def verified_containment(
         fields[k][0] is not t_table for k in target
     ):
         return None
+    for left_col, right_col in zip(source, target, strict=True):
+        family = _comparison_type(fields[left_col])
+        if not family or family != _comparison_type(fields[right_col]):
+            return None
     left = ", ".join(f"{_quoted(fields[k][1])} AS K{i}" for i, k in enumerate(source))
     present = " AND ".join(f"{_quoted(fields[k][1])} IS NOT NULL" for k in source)
     terms = " AND ".join(f"T.{_quoted(fields[k][1])} = S.K{i}" for i, k in enumerate(target))
@@ -145,7 +167,8 @@ def verified_containment(
     t_name = f"{_quoted(t_table.owner)}.{_quoted(t_table.table_name)}"
     # distinct key と EXISTS により target の重複行で一致数が水増しされない。
     sql = (
-        f"WITH S AS (SELECT DISTINCT {left} FROM {s_name} WHERE {present}) "
+        # 辞書から解決し個別に二重引用した識別子と固定の式だけを差し込む。
+        f"WITH S AS (SELECT DISTINCT {left} FROM {s_name} WHERE {present}) "  # nosec B608
         f"SELECT COUNT(*), COUNT(CASE WHEN EXISTS (SELECT 1 FROM {t_name} T WHERE {terms}) "
         "THEN 1 END) FROM S"
     )
