@@ -15,6 +15,7 @@ import { remToPx, SUBPIXEL_TOLERANCE } from "./_helpers/spacing";
 import {
   findClippedPlaceholders,
   findFieldsOffWidthScale,
+  findSizeContainersInFieldsetBox,
   findToolbarLabelViolations,
   measureHorizontalOverflow,
 } from "../../../../platform/packages/ui/e2e/layout-checks";
@@ -4493,6 +4494,9 @@ test("DeepSec は DATA USER password をページから保存し再起動なし�
     })
   ).toBeVisible();
   await expect(page.getByText("未設定", { exact: true })).toBeVisible();
+  // 案内の出し入れが無効化の fieldset の直下で起きると、Chromium が DATA USER の欄（FormGrid の中身）を描かないことが
+  // ある（375px で約 1 割。#6339）。起きるかは時機しだいなので、原因の構造が無いことを確かめる。
+  expect(await findSizeContainersInFieldsetBox(page)).toEqual([]);
   await page.getByRole("tab", { name: "基盤構成" }).click();
   await expect(page.getByText("基盤構成を始める前に、DATA USER パスワードを保存してください。", { exact: true })).toBeVisible();
   await expect(page.getByTestId("security-deepsec-foundation-apply-section").getByRole("button", { name: "基盤構成を適用" })).toBeDisabled();

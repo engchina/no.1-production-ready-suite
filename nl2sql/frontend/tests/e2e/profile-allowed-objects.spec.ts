@@ -3860,7 +3860,7 @@ test("編集のフォームは fieldset の箱の中に container query の入�
   expect(await findSizeContainersInFieldsetBox(page)).toEqual([]);
 });
 
-test("fieldset の検査は、直下が legend と常設の入れ物 1 つでない fieldset だけを拾う (#6083)", async ({ page }) => {
+test("fieldset の検査は、直下が legend と常設の入れ物 1 つでない fieldset だけを拾う (#6083・#6339)", async ({ page }) => {
   const container = '<div style="container-type: inline-size"></div>';
   await page.setContent(`
     <fieldset id="direct">${container}</fieldset>
@@ -3868,13 +3868,16 @@ test("fieldset の検査は、直下が legend と常設の入れ物 1 つでな
     <fieldset id="body-and-sibling"><div data-fieldset-body>${container}</div><p>後から足す案内</p></fieldset>
     <fieldset id="body-without-box"><div data-fieldset-body style="display: contents">${container}</div></fieldset>
     <fieldset id="no-box" style="display: contents">${container}</fieldset>
+    <fieldset id="no-box-with-body" style="display: contents"><div data-fieldset-body>${container}</div></fieldset>
     <fieldset id="no-container"><p>入れ物なし</p></fieldset>
   `);
 
+  // 箱を作らない fieldset（`contents`）でも、直下で要素を出し入れすると中身が消える（#6339）ので拾う。
   expect(await findSizeContainersInFieldsetBox(page)).toEqual([
     { fieldset: "direct", container: "div." },
     { fieldset: "body-and-sibling", container: "div." },
     { fieldset: "body-without-box", container: "div." },
+    { fieldset: "no-box", container: "div." },
   ]);
   // テストの終わりの自動の検査（fixture）に掛からないよう、確かめた後に画面を空にする。
   await page.setContent("");

@@ -1,15 +1,16 @@
 /**
  * テストの終わりに、container query の入れ物を持つ `<fieldset>` が安全な形であることを確かめる（#6083）。
  *
- * Chromium は、`<fieldset>` の箱の直下にレイアウトの箱が足される・外れると、fieldset の中のレイアウトを作り直す。
+ * Chromium は、`<fieldset>` の直下にレイアウトの箱が足される・外れると、fieldset の中のレイアウトを作り直す。
  * それがフォントの読み込みによるスタイルの再計算と重なると、中の container query の入れ物（`FormGrid` など）の中身が
- * 作り直されず、欄が画面から消える（#6065）。起きるかは読み込みの時機しだいなので、原因の構造（`layout-checks.ts` の
- * `findSizeContainersInFieldsetBox`）が無いことを、すべてのテストの終わりの画面で確かめる。
+ * 作り直されず、欄が画面から消える（#6065。箱を作らない `contents` の fieldset でも起きる。#6339）。起きるかは読み込みの
+ * 時機しだいなので、原因の構造（`layout-checks.ts` の `findSizeContainersInFieldsetBox`）が無いことを、すべてのテストの
+ * 終わりの画面で確かめる。
  *
  * - 見るのはテストの `page` の、終わったときの画面だけ（途中の画面は、その画面で終わるテストが見る）。
  * - 失敗したテストには重ねない（元の失敗を隠さない）。閉じたページ・遷移の途中は見ない。
- * - 直し方: fieldset の直下を `<legend>` と `<div data-fieldset-body>` 1 つだけにして並びと中身をその `div` に置くか、
- *   枠も `legend` も持たない無効化の fieldset を `className="contents"` にする（`docs/agents/ui.md`）。
+ * - 直し方: fieldset の直下を `<legend>` と `<div data-fieldset-body>` 1 つだけにして並びと中身をその `div` に置く。
+ *   無効化だけの fieldset を `className="contents"` にするときも同じ（`docs/agents/ui.md`）。
  *
  * 3 製品の `test`（RAG・Agent `e2e/fixtures/test.ts`、NL2SQL `tests/e2e/_helpers/test.ts`）がこの関数で包む。
  * 置き場所は `layout-checks.ts` と同じ package にする（`platform/scripts/` は CommonJS として読まれ、そこから読むと
@@ -56,8 +57,8 @@ export function withFieldsetBoxCheck<T>(base: T): T {
       if (found.length === 0) return;
       throw new Error(
         "container query の入れ物を持つ <fieldset> の直下が、<legend> と <div data-fieldset-body> 1 つになっていません" +
-          "（#6065・#6083。Chromium で中身が描かれなくなることがあります）。並びと中身を <div data-fieldset-body> に" +
-          "置くか、無効化だけの fieldset は className=\"contents\" にしてください: " +
+          "（#6065・#6083・#6339。Chromium で中身が描かれなくなることがあります）。並びと中身を常に描く" +
+          " <div data-fieldset-body> に置いてください（className=\"contents\" の fieldset も同じ）: " +
           JSON.stringify(found)
       );
     },

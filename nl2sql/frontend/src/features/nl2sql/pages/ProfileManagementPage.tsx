@@ -973,11 +973,12 @@ function ProfileEditor({
 }) {
   const oracleConfirmed = oracleConfirmation.trim() === "ADMIN_EXECUTE";
   return (
-    // fieldset は箱を作らない（`contents`）。並びは中の div が持つ。fieldset の箱の中に container query の入れ物
-    // （FormGrid）があると、fieldset の直下の要素（保存の事前条件の案内など）の出し入れがフォントの読み込みと重なった
-    // ときに、Chromium が入れ物の中身を描かないことがある（「基本情報」の欄が消える。#6065）。
+    // fieldset は箱を作らない（`contents`）。並びは中の常設の div（`data-fieldset-body`）が持つ。fieldset の中に
+    // container query の入れ物（FormGrid）があると、fieldset の直下の要素（保存の事前条件の案内など）の出し入れが
+    // フォントの読み込みと重なったときに、Chromium が入れ物の中身を描かないことがある（「基本情報」の欄が消える。
+    // #6065。箱を作らない fieldset でも直下で出し入れすると起きる。#6339）。
     <fieldset disabled={busy} className="contents" aria-labelledby="profile-editor-heading">
-      <div className="grid min-w-0 content-start gap-4">
+      <div data-fieldset-body className="grid min-w-0 content-start gap-4">
         <DbObjectPanelHeader
           headingId="profile-editor-heading"
           icon={FileJson}
