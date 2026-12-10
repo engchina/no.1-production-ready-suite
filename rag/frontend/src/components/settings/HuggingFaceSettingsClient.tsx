@@ -15,7 +15,7 @@ import {
   TextField,
   TimedLoadingState,
 } from "@production-ready/ui";
-import { HardDriveDownload, Save } from "lucide-react";
+import { HardDriveDownload, RotateCcw, Save } from "lucide-react";
 import { useState } from "react";
 
 import { ApiErrorState } from "@/components/StateViews";
@@ -133,12 +133,6 @@ export function HuggingFaceSettingsClient() {
           submit();
         }}
       >
-        <fieldset
-          disabled={save.isPending}
-          aria-busy={save.isPending}
-          className="min-w-0"
-        >
-          <div data-fieldset-body className="space-y-6">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -148,6 +142,10 @@ export function HuggingFaceSettingsClient() {
                 <CardDescription>{t("settings.huggingface.cardDescription")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
+                {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                    フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
+                  <div data-fieldset-body className="space-y-5">
                 {/* ミラー endpoint は URL なので全幅（full）、token は長い値の段（lg）で次の行に置く（#1891）。 */}
                 <FormGrid>
                   <TextField
@@ -184,6 +182,8 @@ export function HuggingFaceSettingsClient() {
                     }}
                   />
                 </FormGrid>
+                  </div>
+                </fieldset>
 
                 <FormActionBar
                   ariaLabel={t("settings.huggingface.actions.label")}
@@ -195,14 +195,34 @@ export function HuggingFaceSettingsClient() {
                       loading: save.isPending,
                       testId: "settings-huggingface-save",
                       type: "submit",
+                      // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
+                      disabled: !isDirty,
                     },
                   ]}
-                  status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
+                  secondaryActions={[
+                    {
+                      id: "discard",
+                      label: t("settings.huggingface.actions.reset"),
+                      icon: RotateCcw,
+                      disabled: !isDirty || save.isPending,
+                      testId: "settings-huggingface-discard",
+                      onClick: () => {
+                        save.reset();
+                        setForm(formFromSettings(settings));
+                        setTokenVisible(false);
+                      },
+                    },
+                  ]}
+                  status={
+                    save.isError ? (
+                      <FormStatus tone="danger" message={saveError} />
+                    ) : isDirty ? (
+                      <FormStatus tone="warning" message={t("settings.huggingface.actions.unsaved")} />
+                    ) : null
+                  }
                 />
               </CardContent>
             </Card>
-          </div>
-        </fieldset>
       </form>
     </PageBody>
   );

@@ -1204,7 +1204,8 @@ for (const viewport of [
     await expect(sheet.getByLabel("保存済み API key を削除")).toBeEnabled();
     const actions = dotsSheetActions(page);
     const testConnection = actions.getByRole("button", { name: "接続を確認", exact: true });
-    await expect(actions.getByRole("button")).toHaveText(["保存", "接続を確認", "変更を破棄"]);
+    // 変更を破棄は保存のすぐ右、接続の確認はその後ろ（#6314）。
+    await expect(actions.getByRole("button")).toHaveText(["保存", "変更を破棄", "接続を確認"]);
     await expect(testConnection).toBeEnabled();
     const actionBoxes = await actions.getByRole("button").evaluateAll((buttons) => buttons.map((button) => {
       const box = button.getBoundingClientRect();

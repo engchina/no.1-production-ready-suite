@@ -45,6 +45,7 @@ import {
   type DraftGuardMessages,
 } from "../guards/useSettingsDraftGuard";
 import { FileDropzone } from "../oci/FileDropzone";
+import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
 import {
   SettingsTestResultPanel,
   toSettingsTestResultDetails,
@@ -197,17 +198,23 @@ export function DatabaseSettingsPage({
   const resetPasswordReveal = passwordReveal.reset;
 
   const baseline = useRef(EMPTY_FORM);
+  // 「表示」で取り出した保存済みのパスワード。欄に入っても変更として数えない（#6313）。
+  const [revealedPassword, setRevealedPassword] = useState<string | null>(null);
   const operationBusy =
     save.isPending ||
     test.isPending ||
     walletUpload.isPending ||
     walletDownload.isPending ||
     passwordReveal.isPending;
-  useSettingsDraftGuard(
-    JSON.stringify(form) !== JSON.stringify(baseline.current),
-    operationBusy,
-    draftGuardMessages,
-  );
+  const dirty =
+    JSON.stringify({
+      ...form,
+      password:
+        revealedPassword !== null && form.password === revealedPassword
+          ? ""
+          : form.password,
+    }) !== JSON.stringify(baseline.current);
+  useSettingsDraftGuard(dirty, operationBusy, draftGuardMessages);
   const acceptSettings = useCallback(
     (data: DatabaseSettingsData, saved = false) => {
       const next = formFromSettings(data);
@@ -299,6 +306,7 @@ export function DatabaseSettingsPage({
       try {
         const data = await passwordReveal.mutateAsync();
         updateForm({ password: data.password });
+        setRevealedPassword(data.password);
         setPasswordVisible(true);
       } catch {
         setPasswordVisible(false);
@@ -316,12 +324,26 @@ export function DatabaseSettingsPage({
         acceptSettings(data, true);
         setPasswordVisible(false);
         setWalletPasswordVisible(false);
+        setRevealedPassword(null);
         resetPasswordReveal();
         setOptimisticSettings(data);
         setErrors({});
         toast.success(t("settings.database.actions.saved"));
       },
     });
+  }
+
+  /** 接続の欄を最後に保存した値へ戻す（#6312）。 */
+  function discard() {
+    if (operationBusy) return;
+    setForm(baseline.current);
+    setErrors({});
+    setPasswordVisible(false);
+    setWalletPasswordVisible(false);
+    setRevealedPassword(null);
+    resetPasswordReveal();
+    save.reset();
+    resetTest();
   }
 
   function runTest(settings: DatabaseSettingsData) {
@@ -699,10 +721,18 @@ export function DatabaseSettingsPage({
                     icon: Save,
                     loading: save.isPending,
                     // 押したボタンはネイティブの disabled にせず loading（aria-disabled）でフォーカスを保つ（#355 / #835）。
-                    disabled: operationBusy && !save.isPending,
+                    // 変更が無いときは押せない（#6313）。
+                    disabled: !save.isPending && (operationBusy || !dirty),
                   },
                 ]}
+                // 変更を破棄は保存のすぐ右、接続テストはその後ろ（#6314）。
                 secondaryActions={[
+                  discardChangesAction({
+                    dirty,
+                    busy: operationBusy,
+                    onDiscard: discard,
+                    ariaContext: t("settings.database.cardTitle"),
+                  }),
                   {
                     id: "test",
                     label: t("settings.database.actions.testDb"),
@@ -712,11 +742,10 @@ export function DatabaseSettingsPage({
                     onClick: () => runTest(settings),
                   },
                 ]}
-                status={
-                  save.isError ? (
-                    <FormStatus tone="danger" message={saveError} />
-                  ) : null
-                }
+                status={settingsFormStatus({
+                  dirty,
+                  error: save.isError ? saveError : null,
+                })}
               />
 
               {test.isPending ? (
@@ -843,6 +872,8 @@ function AdbManagementCard({
     setRefreshAttemptedWallet(false);
   }, [settings.region]);
 
+  // 変更を破棄・未保存の表示は、利用者が選び直したときだけ（既定のリージョンは戻す先が無い。#6312）。
+  const regionDirty = region !== (settings.region || ADB_DEFAULT_REGION);
   const regionSupported = ADB_REGION_OPTIONS.some(
     (option) => option.value === region,
   );
@@ -1073,11 +1104,22 @@ function AdbManagementCard({
               ariaLabel: `${t("settings.adb.title")}: ${t("settings.database.actions.save")}`,
               icon: Save,
               loading: saveButtonLoading,
+              // 保存は Wallet の取得し直しも兼ねるので、変更が無くても押せる（#6313 の例外）。
               disabled: (busy && !saveButtonLoading) || !ocid.trim(),
               onClick: () => void handleSave(),
             },
           ]}
+          // 変更を破棄は保存のすぐ右、起動・停止はその後ろ（#6314）。
           secondaryActions={[
+            discardChangesAction({
+              dirty: regionDirty,
+              busy,
+              onDiscard: () => {
+                setRegion(settings.region || ADB_DEFAULT_REGION);
+                setOperationFailure(null);
+              },
+              ariaContext: t("settings.adb.title"),
+            }),
             {
               id: "start",
               label: t("settings.adb.action.start"),
@@ -1102,7 +1144,9 @@ function AdbManagementCard({
                 size="xs"
                 message={actionError}
               />
-            ) : null
+            ) : (
+              settingsFormStatus({ dirty: regionDirty })
+            )
           }
         />
 

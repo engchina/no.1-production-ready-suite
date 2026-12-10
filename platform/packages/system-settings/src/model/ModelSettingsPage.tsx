@@ -13,7 +13,6 @@ import {
   FormGrid,
   type FieldWidth,
   FormSkeleton,
-  FormStatus,
   PageBody,
   ProcessingIndicator,
   RequiredBadge,
@@ -52,6 +51,7 @@ import {
   useSettingsDraftGuard,
   type DraftGuardMessages,
 } from "../guards/useSettingsDraftGuard";
+import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
 import { GENERATIVE_AI_REGION_OPTIONS, isSelectableGenerativeAiRegion } from "./regions";
 import { InputActionField } from "../oci/InputActionField";
 import { useFocusAfterCommit } from "../users-roles/shared";
@@ -255,6 +255,17 @@ export function ModelSettingsPage({
       JSON.stringify(cloneSettings(baselineData.settings)),
   );
   useSettingsDraftGuard(dirty, operationBusy, draftGuardMessages);
+  // 区画ごとの未保存の変更（区画ごとに保存する。保存と変更を破棄の活性・未保存の表示。#6312・#6313）。
+  // その区画だけを保存済みの値に戻した下書きと今の下書きが違えば、その区画に変更がある。
+  const sectionDirty = (section: ModelSaveSection): boolean => {
+    if (!draft || !baselineData) return false;
+    const reverted = mergeSavedSectionIntoDraft(
+      draft,
+      cloneSettings(baselineData.settings),
+      section,
+    );
+    return JSON.stringify(reverted) !== JSON.stringify(draft);
+  };
   const legacySecretDetected =
     checkData?.legacy_secret_detected ??
     baselineData?.legacy_secret_detected ??
@@ -505,6 +516,31 @@ export function ModelSettingsPage({
   function clearSaveError(section: ModelSaveSection) {
     setSaveErrors((current) => ({ ...current, [section]: undefined }));
   }
+
+  /** 区画の入力を最後に保存した値へ戻す（ほかの区画の入力は残す。#6312）。 */
+  const discardSection = (section: ModelSaveSection) => {
+    if (!draft || !baselineData || operationBusy) return;
+    const reverted = mergeSavedSectionIntoDraft(
+      draft,
+      cloneSettings(baselineData.settings),
+      section,
+    );
+    setDraft(reverted);
+    clearSaveError(section);
+    setTestResults({});
+    if (section === "enterprise_connection") {
+      setShowConnectionErrors(false);
+      setApiKeyVisible({});
+    }
+    if (section === "enterprise_models") {
+      // 開いた時点と同じく、保存済みの値の誤りだけを案内する。
+      const flags = savedSettingsErrorFlags(reverted);
+      setShowDefaultErrors(flags.defaults);
+      setShowModelConnectionErrors(flags.modelConnections);
+      setShowModelIdErrors(flags.modelIds);
+      setShowMaxInputTokensErrors(false);
+    }
+  };
 
   const handleTestModel = async (
     key: ModelTestKey,
@@ -795,12 +831,7 @@ export function ModelSettingsPage({
           {t("settings.model.legacySecret.description")}
         </Banner>
       ) : null}
-      <fieldset
-        disabled={operationBusy}
-        aria-busy={operationBusy}
-        className="min-w-0"
-      >
-        <div data-fieldset-body className="space-y-6">
+      <div aria-busy={operationBusy} className="min-w-0 space-y-6">
           <form
             // セカンダリ接続の API key（SecretField の required）でブラウザの既定の検証を出さない。
             // 未入力は保存の操作で欄の直下に出し、最初のエラーの欄へフォーカスする（messaging.md §3.2.1）。
@@ -820,6 +851,10 @@ export function ModelSettingsPage({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
+                {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                    フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
+                  <div data-fieldset-body className="space-y-5">
                 {/* プライマリ接続・セカンダリ接続・ターシャリ接続・クォータナリ接続は同じ設定（接続）の別の枠なので、
                     共有の Tabs でこの順に切り替える（#542 / #786 / #5546。README §4「Tabs」）。エラーのあるタブは
                     invalid、保存していない入力は「未保存」で示す。 */}
@@ -866,11 +901,17 @@ export function ModelSettingsPage({
                     }
                   />
                 </TabPanel>
+                  </div>
+                </fieldset>
                 <ModelFormActions
                   sectionLabel={t("settings.model.enterprise.title")}
                   canSubmit={canSubmit}
                   saving={activeSaveSection === "enterprise_connection"}
-                  disabled={saveInProgress}
+                  disabled={operationBusy}
+                  dirty={sectionDirty("enterprise_connection")}
+                  onDiscard={() => discardSection("enterprise_connection")}
+                  // 旧 JSON の API key は、変更が無くても保存すると .env へ移す（保存を押せるままにする）。
+                  allowCleanSave={legacySecretDetected}
                   errorText={saveErrors.enterprise_connection}
                   onReload={
                     conflictSection === "enterprise_connection"
@@ -900,6 +941,10 @@ export function ModelSettingsPage({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
+                {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                    フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
+                  <div data-fieldset-body className="space-y-5">
                 <ModelCatalogEditor
                   models={draft.enterprise_ai.models}
                   connections={draft.enterprise_ai.connections}
@@ -925,11 +970,15 @@ export function ModelSettingsPage({
                   errors={showDefaultErrors ? defaultModelErrors : {}}
                   onChange={(field, value) => updateEnterprise(field, value)}
                 />
+                  </div>
+                </fieldset>
                 <ModelFormActions
                   sectionLabel={t("settings.model.enterprise.models")}
                   canSubmit={canSubmit}
                   saving={activeSaveSection === "enterprise_models"}
-                  disabled={saveInProgress}
+                  disabled={operationBusy}
+                  dirty={sectionDirty("enterprise_models")}
+                  onDiscard={() => discardSection("enterprise_models")}
                   errorText={saveErrors.enterprise_models}
                   onReload={
                     conflictSection === "enterprise_models"
@@ -954,6 +1003,10 @@ export function ModelSettingsPage({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
+                {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                    フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
+                  <div data-fieldset-body className="space-y-5">
                 {/* 値の長さの段（モデル ID は md、次元数は xs）で FormGrid に並べる（#1891）。テストの結果は、操作した欄の
                     行のすぐ下にカードの全幅で出す（messaging.md §10。#705）。Embedding の結果を Rerank の欄の下に出さない。 */}
                 <FormGrid>
@@ -1040,11 +1093,15 @@ export function ModelSettingsPage({
                     t("settings.model.genai.rerankModel")
                   }
                 />
+                  </div>
+                </fieldset>
                 <ModelFormActions
                   sectionLabel={t("settings.model.genai.title")}
                   canSubmit={canSubmit}
                   saving={activeSaveSection === "generative_ai"}
-                  disabled={saveInProgress}
+                  disabled={operationBusy}
+                  dirty={sectionDirty("generative_ai")}
+                  onDiscard={() => discardSection("generative_ai")}
                   errorText={saveErrors.generative_ai}
                   onReload={
                     conflictSection === "generative_ai"
@@ -1056,8 +1113,7 @@ export function ModelSettingsPage({
               </CardContent>
             </Card>
           </form>
-        </div>
-      </fieldset>
+      </div>
     </PageBody>
   );
 }
@@ -1282,6 +1338,9 @@ function ModelFormActions({
   canSubmit,
   saving,
   disabled,
+  dirty,
+  onDiscard,
+  allowCleanSave = false,
   errorText,
   onReload,
   reloading = false,
@@ -1290,6 +1349,11 @@ function ModelFormActions({
   canSubmit: boolean;
   saving: boolean;
   disabled: boolean;
+  /** 区画に未保存の変更がある。無いときは保存と変更を破棄を押せない（#6312・#6313）。 */
+  dirty: boolean;
+  onDiscard: () => void;
+  /** 変更が無くても保存を押せる（保存し直すことに意味がある状態）。 */
+  allowCleanSave?: boolean;
   errorText?: string;
   /** 保存が競合したときだけ渡す。「最新の設定を読み込む」を保存の左に出す（#1037）。 */
   onReload?: () => void;
@@ -1308,26 +1372,33 @@ function ModelFormActions({
           ariaLabel: `${sectionLabel}: ${saveLabel}`,
           icon: Save,
           loading: saving,
-          disabled: !canSubmit || disabled,
+          // 押した保存はネイティブの disabled にせず loading でフォーカスを保つ（#355 / #835）。
+          disabled: !saving && (!canSubmit || disabled || (!dirty && !allowCleanSave)),
         },
       ]}
-      secondaryActions={
-        onReload
+      // 変更を破棄は保存のすぐ右、最新の設定を読み込むはその後ろ（#6314）。
+      secondaryActions={[
+        discardChangesAction({
+          dirty,
+          busy: disabled || reloading,
+          onDiscard,
+          ariaContext: sectionLabel,
+        }),
+        ...(onReload
           ? [
               {
                 id: "reload-latest",
                 label: t("settings.model.conflict.reload"),
                 icon: RefreshCw,
                 loading: reloading,
-                disabled: disabled || reloading,
+                // 押した読み込み直しは loading でフォーカスを保つ（disabled と重ねない。#355）。
+                disabled: disabled && !reloading,
                 onClick: onReload,
               },
             ]
-          : undefined
-      }
-      status={
-        errorText ? <FormStatus tone="danger" message={errorText} /> : null
-      }
+          : []),
+      ]}
+      status={settingsFormStatus({ dirty, error: errorText })}
     />
   );
 }

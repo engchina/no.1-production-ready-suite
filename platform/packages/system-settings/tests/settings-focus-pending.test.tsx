@@ -145,6 +145,16 @@ async function renderDatabasePage(api: DatabaseSettingsApi) {
   await render(<DatabaseSettingsPage api={api} />, client);
 }
 
+async function typeInto(selector: string, value: string) {
+  const element = host.querySelector<HTMLInputElement>(selector);
+  if (!element) throw new Error(`${selector} が無い`);
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 function databaseFormButton(id: "save" | "test") {
   const button = host.querySelector<HTMLButtonElement>(`form button[data-form-action-id="${id}"]`);
   if (!button) throw new Error(`DB 接続の操作 ${id} が無い`);
@@ -159,8 +169,11 @@ describe("データベース設定: 押したボタンがフォーカスを保�
     expect(save.textContent?.trim()).toBe("保存");
     expect(save.getAttribute("aria-label")).toBe("データベース設定: 保存");
     expect(buttonByName("Autonomous Database 管理: 保存").textContent?.trim()).toBe("保存");
+    // 変更が無いと保存は押せない（#6313）。ユーザー名を変えてから押す。
+    expect(save.matches(":disabled")).toBe(true);
+    await typeInto("#oracle-user", "app_user_2");
 
-    await press(save);
+    await press(databaseFormButton("save"));
 
     expectPressedKeepsFocus(databaseFormButton("save"));
     expectDisabledOnly(databaseFormButton("test"));

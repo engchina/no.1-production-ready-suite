@@ -492,6 +492,8 @@ export const settingsJa = {
   "settings.huggingface.secrets.hide": "token を隠す",
   "settings.huggingface.actions.label": "HuggingFace 設定の操作",
   "settings.huggingface.actions.save": "保存",
+  "settings.huggingface.actions.reset": "変更を破棄",
+  "settings.huggingface.actions.unsaved": "未保存の変更があります。",
   "settings.huggingface.actions.saved": "HuggingFace 設定を保存しました。起動中のサービスは再起動で反映されます。",
   // システムテーブルのカードは 3 製品共通（#325）。ここには RAG 固有の文言だけを置き、
   // それ以外は共通の既定（SYSTEM_TABLES_MESSAGES）を使う。

@@ -396,14 +396,15 @@ export function DocumentSectionsPanel({
                 onClick: submit,
               },
             ]}
+            // 変更を破棄は保存のすぐ右、ほかの操作（章節を追加）はその後ろ（#6314）。
             secondaryActions={[
+              { id: "discard", label: t("sections.action.discard"), icon: Undo2, onClick: discard },
               {
                 id: "add",
                 label: t("sections.action.addLast"),
                 icon: Plus,
                 onClick: () => change([...draft, newSection(newSectionId(), 1)]),
               },
-              { id: "discard", label: t("sections.action.discard"), icon: Undo2, onClick: discard },
             ]}
             dangerActions={
               manual
