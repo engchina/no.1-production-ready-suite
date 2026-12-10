@@ -20,7 +20,7 @@ export const DEFAULT_RENDER_ERROR_BOUNDARY_LABELS: RenderErrorBoundaryLabels = {
   title: "この項目を表示できません",
   titleWithLabel: (label) => `「${label}」を表示できません`,
   description:
-    "画面の描画中に問題が発生しました。再試行しても解消しない場合は、ページを再読み込みしてください。他の項目は引き続き利用できます。",
+    "画面の描画中に問題が発生しました。再試行しても解消しない場合は、ページを再読み込みしてください。",
   retry: "再試行",
 };
 

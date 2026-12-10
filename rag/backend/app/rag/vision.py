@@ -209,9 +209,9 @@ class EnterpriseAiPictureDescriber:
         caller: BoundedCaller | None = None,
     ) -> None:
         from rag_engine.adapters.oci import VISION_SYSTEM_PROMPT
-        from rag_engine.resources.runtime import resolve_prompt
 
-        self.system_prompt = resolve_prompt("picture_description.system", VISION_SYSTEM_PROMPT)
+        # 図・画像の読み取りの system はコードの固定の指示（#6273）。
+        self.system_prompt = VISION_SYSTEM_PROMPT
         self._reader = reader
         self._loop = loop
         self._caller = caller

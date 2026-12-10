@@ -335,7 +335,7 @@ test("モデル・継承する窓口・言語資源の読み取りの失敗は�
   const answerModel = page.getByTestId("search-answer-profile-answer-model-load-failed");
   await expect(answerModel.getByRole("alert")).toHaveText("回答モデルの候補を読み込めませんでした。", { timeout: 15_000 });
   // 欄の説明はそのまま出す（読み取りの失敗を説明の文に差し替えない）。
-  await expect(page.getByText("この回答設定で使うモデルです。質問でモデルを選んだ場合は、その選択を優先します。")).toBeVisible();
+  await expect(page.getByText("質問でモデルを選んだ場合は、その選択を優先します。")).toBeVisible();
   const contact = page.getByTestId("search-answer-profile-contact-load-failed");
   await expect(contact.getByRole("alert")).toHaveText("継承するシステム設定の窓口を読み込めませんでした。");
   await expect(page.locator("#search-answer-profile-contact-override")).toBeEditable();
@@ -371,7 +371,7 @@ test("業務ガイドは既定 OFF の単一スイッチで保存・再表示す
   const toggle = panel.getByRole("switch", { name: "業務ガイドを使用する" });
   const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await expect(panel).toContainText("既定値は OFF です");
+  await expect(panel).toContainText("質問に合う業務ガイドの条件と手順に沿って回答します");
   await expect(panel.getByRole("switch")).toHaveCount(1);
   await expect(page.getByRole("group", { name: "業務ガイドの手順ごとに探す", exact: true })).toHaveCount(0);
   await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の設定の検証用");
@@ -395,10 +395,8 @@ test("Wiki の使用は既定 OFF の単一スイッチで保存・再表示す�
   const toggle = panel.getByRole("switch", { name: "Wiki を使用する" });
   const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await expect(toggle).toHaveAccessibleDescription(/既定値は OFF です/);
-  await expect(toggle).toHaveAccessibleDescription(/公開済み Wiki の索引とリンク/);
-  await expect(toggle).toHaveAccessibleDescription(/Wiki の検索でファイルや章節を選ぶ生成モデルの呼び出しは 0 回/);
-  await expect(toggle).toHaveAccessibleDescription(/RAG 検索と rag_search は ON の場合も通常検索だけ/);
+  await expect(toggle).toHaveAccessibleDescription(/公開済み Wiki の関連する原文を回答の根拠に加えます/);
+  await expect(toggle).toHaveAccessibleDescription(/RAG 検索では使いません/);
   await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の設定の検証用");
   for (const enabled of [true, false]) {
     await toggle.click();
@@ -1562,7 +1560,8 @@ for (const viewport of [
     await expect(contact).toHaveAccessibleDescription(/有効な窓口: 窓口 A/);
     expect(await findClippedPlaceholders(page)).toEqual([]);
     await expect(section.getByRole("switch")).toHaveCount(0);
-    await expect(section).toContainText("解決しない場合は、〈窓口〉へお問い合わせください。");
+    // 定型の文の〈窓口〉に入ることは、欄の補足の 1 行で示す（節の説明は 1 文のまま。D-6264）。
+    await expect(contact).toHaveAccessibleDescription(/「解決しない場合は、〈窓口〉へお問い合わせください。」の〈窓口〉に入る名前と連絡の方法を書きます。/);
 
     // システム設定と同じ値は、作業を止めずに「空にすると継承する」と案内する。
     const same = section.getByTestId("search-answer-profile-contact-same");

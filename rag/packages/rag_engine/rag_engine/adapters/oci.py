@@ -95,7 +95,6 @@ from rag_engine.resources.rerank_diagnostics import (
     current_rerank_receipt,
     use_rerank_receipt,
 )
-from rag_engine.resources.runtime import resolve_prompt
 from rag_engine.resources.structured_failures import structured_failure_details
 from rag_engine.resources.structured_output_retry import FINAL_ATTEMPT_CONTEXT_KEY, notify_invalid_output, structured_output_prompt
 from rag_engine.resources.tracing import observe_call
@@ -249,11 +248,8 @@ def _render_prompt(metadata: dict[str, Any], *, target_kind: str = "picture", te
         },
     )
     # 保存済みテンプレートを書き換えず、古い JSON 例にも現在の API 出力契約を補います。
-    instruction = (
-        resolve_prompt("picture_description.table", TABLE_EXTRACTION_INSTRUCTION)
-        if target_kind == "table"
-        else resolve_prompt("picture_description.picture", PICTURE_EXTRACTION_INSTRUCTION)
-    )
+    # 対象の指示はコードの固定の指示（編集できるのはテンプレートと共通の読み取り指示だけ。#6273）。
+    instruction = TABLE_EXTRACTION_INSTRUCTION if target_kind == "table" else PICTURE_EXTRACTION_INSTRUCTION
     # 周辺の画像・記録の読み方は、その入力があるときだけ対象の指示の後ろに足す。
     instruction = "\n\n".join([instruction, *vision_context_instructions(metadata)])
     # 保存したテンプレートの Step の数が既定と違っても、対象の指示と出力契約の番号を続けます（#3810）。
@@ -2016,7 +2012,7 @@ def describe_picture(
     """
     if target_kind not in {"picture", "table"}:
         raise ValueError(f"Unknown Vision target kind: {target_kind}")
-    system_prompt = system_prompt if system_prompt is not None else resolve_prompt("picture_description.system", VISION_SYSTEM_PROMPT)
+    system_prompt = system_prompt if system_prompt is not None else VISION_SYSTEM_PROMPT
     prompt = rendered_prompt if rendered_prompt is not None else _render_prompt(metadata, target_kind=target_kind)
     image_paths = [Path(image_path)]
     image_paths.extend(Path(path) for path in context_image_paths if Path(path).is_file())

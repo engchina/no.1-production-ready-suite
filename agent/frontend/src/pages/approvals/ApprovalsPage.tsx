@@ -342,7 +342,7 @@ export function ApprovalsPage() {
       <PageHeader
         wide
         title={isList ? t("nav.approvals") : t("approval.detail")}
-        subtitle={isList ? t("page.approvals.subtitle") : t("approval.detailDescription")}
+        subtitle={isList ? t("page.approvals.subtitle") : undefined}
         back={!isList ? { label: t("common.backToList"), onClick: () => editor.backToList() } : undefined}
         actions={[
           {
@@ -366,7 +366,6 @@ export function ApprovalsPage() {
               <Card className="min-w-0">
                 <CardHeader>
                   <CardTitle>{t("approval.list")}</CardTitle>
-                  <CardDescription>{t("approval.listDescription")}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <ListToolbar

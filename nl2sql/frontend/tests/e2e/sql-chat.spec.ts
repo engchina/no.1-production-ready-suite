@@ -670,7 +670,7 @@ test("生成方法は入力欄の直上で選び、Select AI Agent も送れる"
   if (isMobile) await page.keyboard.press("Enter");
   await expect(description).toBeVisible();
   await expect(description).toContainText(
-    "Select AI Agent が SQL 生成ツールを呼び出して",
+    "Select AI Agent で SQL を生成します。",
   );
   await page.keyboard.press("Escape");
   await expect(description).toBeHidden();
@@ -2564,7 +2564,7 @@ test("読取打切りと書込欠落がある場合は、チャットと履歴�
   await page.goto(`/history?id=${targetId}`);
   await expect(page.getByTestId("history-detail-summary")).toBeVisible();
   await page.getByTestId("history-detail-timeline-summary").click();
-  await expect(page.getByTestId("history-detail-timeline-partial-read-truncated")).toContainText("保存済みの記録がすべて表示されているとは限りません");
+  await expect(page.getByTestId("history-detail-timeline-partial-read-truncated")).toContainText("取得件数の上限に達したため、一部の処理だけを表示しています。");
   await expect(page.getByTestId("history-detail-timeline-partial-write-dropped")).toHaveText("一部の処理だけを記録しています。");
   await expectChatNoOverflow(page);
   await page.getByTestId("history-detail-timeline").screenshot({ path: testInfo.outputPath("history-read-and-write.png") });

@@ -16,12 +16,8 @@ export const ja = {
   "nav.section.toggle.collapse": "{section} を折りたたむ",
   "nav.section.toggle.expand": "{section} を展開",
 
-  "settings.oci.subtitle": "OCI API キー認証情報を設定します。",
-  "settings.uploadStorage.subtitle":
-    "ドキュメントアップロード時の原本保存先を local または OCI Object Storage から選択します。",
   "settings.model.subtitle":
     "OCI Enterprise AI の LLM カタログと OCI Generative AI（埋め込み/リランク）のモデルを設定します。",
-  "settings.database.subtitle": "Oracle AI Database への接続を設定します。",
 
   "pager.prev": "前へ",
   "pager.next": "次へ",

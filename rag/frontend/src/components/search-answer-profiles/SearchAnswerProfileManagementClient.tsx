@@ -942,11 +942,7 @@ function SearchAnswerProfileEditor({
                   // 対象の選択（ナレッジベース）は lg（#1891）。
                   width="lg"
                   label={t("searchAnswerProfiles.field.knowledgeBases")}
-                  helper={
-                    isDefault
-                      ? t("searchAnswerProfiles.default.knowledgeBaseFixed")
-                      : t("searchAnswerProfiles.field.knowledgeBasesHelper")
-                  }
+                  helper={isDefault ? t("searchAnswerProfiles.default.knowledgeBaseFixed") : null}
                   emptySelectionText={t("searchAnswerProfiles.knowledgeBasesRequired")}
                   required={!isDefault}
                   errorId={scopeError ? SCOPE_ERROR_ID : undefined}

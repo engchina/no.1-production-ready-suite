@@ -238,7 +238,7 @@ export function FeedbackClient() {
           severity="info"
           title={t(seesAllUsers ? "feedback.scope.allTitle" : "feedback.scope.ownTitle")}
         >
-          {t(seesAllUsers ? "feedback.scope.allDescription" : "feedback.scope.ownDescription")}
+          {seesAllUsers ? null : t("feedback.scope.ownDescription")}
         </Banner>
         {/* 一覧のツールバー: 左に検索、その右に期間・対象・評価・理由の絞り込み（#1933）。条件は集計にも明細にも効き、
             選んだらすぐ URL に入れて適用する（「適用」のボタンを持たない）ので、分析の条件のフォームではなく一覧の
@@ -407,7 +407,7 @@ export function FeedbackClient() {
                 hasSelection={selectedId !== null}
                 detail={selectedId ? <FeedbackDetailPanel feedbackId={selectedId} /> : null}
                 emptyDetail={
-                  <EmptyState title={t("feedback.detail.emptyTitle")} hint={t("feedback.detail.emptyHint")} />
+                  <EmptyState title={t("feedback.detail.emptyTitle")} />
                 }
                 detailToolbar={
                   selectedId ? (

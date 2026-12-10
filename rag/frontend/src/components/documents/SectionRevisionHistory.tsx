@@ -178,10 +178,11 @@ export function SectionRevisionHistory({
       id="section-revision-history"
     >
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto" data-testid="section-revision-history">
-        <p className="text-xs leading-relaxed text-fg-muted">
-          {t("sections.revisions.hint")}
-          {history ? t("sections.revisions.retention", { count: history.max_revisions }) : null}
-        </p>
+        {history ? (
+          <p className="text-xs leading-relaxed text-fg-muted">
+            {t("sections.revisions.retention", { count: history.max_revisions })}
+          </p>
+        ) : null}
         {restore.isError ? (
           <ApiErrorState error={restore.error} fallback={t("sections.revisions.restoreError")} />
         ) : null}

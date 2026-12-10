@@ -496,7 +496,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       state.conversationFails = true;
       await send(page);
       const failure = page.getByTestId("chat-send-failure");
-      await expect(failure).toContainText("回答を受け取る途中で接続が切れ", { timeout: 20_000 });
+      await expect(failure).toContainText("回答の受信中に接続が切れました。", { timeout: 20_000 });
       await expect(failure.getByRole("button", { name: "再送信" })).toBeVisible();
       await expect(page.getByTestId("chat-answer-progress-current")).toHaveCount(0);
       await applyTheme(page, colorScheme);

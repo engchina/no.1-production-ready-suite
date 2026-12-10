@@ -939,10 +939,17 @@
       "sha256": "2264e707710cf4153414888a0bb769ffd53167ecbf9a1d329a2fb8267ddd1816",
       "statement_count": 1,
       "table_name": "rag_wiki_pages"
+    },
+    {
+      "destructive": true,
+      "name": "20261209_6273_vision_prompt_overrides",
+      "sha256": "6b3b9f7d6b88cc91497d484fd4d6d08dad807100d3af102c92d3e1931c20018e",
+      "statement_count": 1,
+      "table_name": "rag_answer_prompts"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "d6731b24fa83d0c97c0e16c14ccb01fffa23016a49c9a9033aefd8675c0c3ee6",
-  "statement_count": 199
+  "sha256": "84dea84fc44d7767d1943a64514d8cc5441c04beb0f494ac371f2062f34dd457",
+  "statement_count": 200
 }

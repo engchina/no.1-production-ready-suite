@@ -46,7 +46,7 @@ test("会話を開き直したときは前回の実行の要約と「もう一�
   };
   assert.equal(
     lastExecutionText(summary, "10/5 14:03"),
-    "前回の実行（10/5 14:03）: 1,200 行・5 列。結果の行は保存していないため、見るにはもう一度実行してください。",
+    "前回の実行（10/5 14:03）: 1,200 行・5 列。結果を見るにはもう一度実行してください。",
   );
   assert.match(lastExecutionText({ ...summary, has_more: true }, "10/5 14:03"), /先頭の 1,200 行を取得（さらに行があります）/u);
   assert.match(lastExecutionText({ ...summary, status: "error" }, "10/5 14:03"), /失敗しました/u);

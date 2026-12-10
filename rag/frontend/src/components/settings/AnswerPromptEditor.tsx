@@ -12,15 +12,15 @@ import { History, RotateCcw, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { ErrorState } from "@/components/StateViews";
-import { ApiError, type AnswerPromptKey, type AnswerPromptView } from "@/lib/api";
+import { ApiError, type AnswerPromptKey, type AnswerPromptStage, type AnswerPromptView } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { t, type I18nKey } from "@/lib/i18n";
+import { ja, t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { useAnswerPrompts, useSaveAnswerPrompt } from "@/lib/queries";
 import { focusFirstInvalidField } from "@/lib/required-fields";
 import { toast } from "@/lib/toast";
 
-import { answerPromptError } from "./answer-prompt.logic";
+import { answerPromptError, combinedReadonlyPrompt } from "./answer-prompt.logic";
 
 const PROMPT_MAX = 50000;
 
@@ -213,10 +213,12 @@ export function FeaturePromptDisclosure({
   promptKey: AnswerPromptKey;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  // 見出しの言い換えにしかならない説明は持たない（Wiki の案内など。D-6264）。
+  const descriptionKey = `settings.answerPrompts.${promptKey}.description`;
   return (
     <Disclosure
       summary={t(`settings.answerPrompts.${promptKey}.title` as I18nKey)}
-      description={t(`settings.answerPrompts.${promptKey}.description` as I18nKey)}
+      description={descriptionKey in ja ? t(descriptionKey as I18nKey) : undefined}
       surface="sunken"
     >
       <AnswerPromptPanel promptKey={promptKey} onDirtyChange={onDirtyChange} />
@@ -226,26 +228,73 @@ export function FeaturePromptDisclosure({
 }
 
 
-/** 画像の編集可能な指示と、固定の出力契約を同じ場所で確認する。 */
+/**
+ * 図・画像の読み取りの共通の読み取り指示と、固定の指示・出力形式を同じ場所で確認する。
+ * 入力テンプレートは上の「プロンプト」の欄で編集する（#6273）。
+ */
 function VisionPromptRules() {
   const query = useAnswerPrompts();
-  const parts = query.data?.stages.find((stage) => stage.id === "picture_description")?.prompts.filter((part) => part.id !== "template") ?? [];
-  if (!parts.length) return null;
+  const stage = query.data?.stages.find((item) => item.id === "picture_description");
+  if (!stage?.prompts.length) return null;
   return (
     <Disclosure summary={t("settings.answerPrompts.fixedRules")} surface="sunken" contentClassName="space-y-3" data-testid="vision-prompt-parts">
       <p className="text-sm text-fg-muted">{t("settings.answerPrompts.visionInstructions.description")}</p>
-      {parts.map((part) => (
-        part.prompt_key ? <AnswerPromptPanel
-          key={part.id}
-          promptKey={part.prompt_key}
-          fieldLabel={t(`settings.answerPrompts.part.${part.id}` as I18nKey)}
-        /> : (
+      <StagePromptParts stageId={stage.id} parts={stage.prompts} editorsShownAbove={["image_retrieval"]} />
+    </Disclosure>
+  );
+}
+
+/**
+ * 1 つの段の部品を出す（#6273）。編集できる部品は編集欄にし、読み取り専用の部品は送る順に
+ * 「━━ 部品の名前（使う条件） ━━」の見出しを付けて 1 つの欄にまとめる。部品が 1 つの段は、その部品の欄だけを出す。
+ * `editorsShownAbove` の key は、同じ画面のほかの場所に編集欄があるので、ここには編集欄を出さない。
+ */
+export function StagePromptParts({
+  stageId,
+  parts,
+  editorsShownAbove = [],
+}: {
+  stageId: string;
+  parts: AnswerPromptStage["prompts"];
+  editorsShownAbove?: readonly AnswerPromptKey[];
+}) {
+  const combined = combinedReadonlyPrompt(parts, (partId) =>
+    t(`settings.answerPrompts.partHeading.${stageId}.${partId}` as I18nKey)
+  );
+  const partLabel = (partId: string) => t(`settings.answerPrompts.part.${partId}` as I18nKey);
+  return (
+    <>
+      {parts.map((part) =>
+        part.prompt_key ? (
+          editorsShownAbove.includes(part.prompt_key) ? null : (
+            <AnswerPromptPanel key={part.id} promptKey={part.prompt_key} fieldLabel={partLabel(part.id)} />
+          )
+        ) : combined === null ? (
           // 読み取り専用の指示の文も、編集の欄と同じく区画の全幅を使う（#4847・#5851）。
           <FormGrid key={part.id} columns={1} width="full">
-            <TextareaField id={`picture-prompt-rule-${part.id}`} label={t(`settings.answerPrompts.part.${part.id}` as I18nKey)} value={part.content} readOnly monospace rows={12} />
+            <TextareaField
+              id={`answer-prompt-${stageId}-${part.id}`}
+              label={partLabel(part.id)}
+              value={part.content}
+              readOnly
+              monospace
+              rows={12}
+            />
           </FormGrid>
-        )
-      ))}
-    </Disclosure>
+        ) : null
+      )}
+      {combined === null ? null : (
+        <FormGrid columns={1} width="full">
+          <TextareaField
+            id={`answer-prompt-${stageId}-readonly`}
+            label={t("settings.answerPrompts.readonlyParts")}
+            value={combined}
+            readOnly
+            monospace
+            rows={16}
+          />
+        </FormGrid>
+      )}
+    </>
   );
 }

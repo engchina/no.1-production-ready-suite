@@ -150,13 +150,14 @@ def test_context_instructions_are_sent_only_when_the_input_exists():
     )
 
 
-def test_saved_context_instruction_replaces_the_builtin_only_when_the_input_exists():
+def test_context_instruction_is_fixed_and_ignores_a_saved_override():
+    # 周辺の入力の読み方はシステムが付ける入力の契約と対応するので、保存値を読まない（#6273）。
     with bind_prompt_overrides({"picture_description.contextImage": "### 合成の周辺の画像の案内\n枠を確認する。"}):
         with_image = _prompt({"image_inputs": [{}, {}]})
         without_image = _prompt({})
-    assert "### 合成の周辺の画像の案内" in with_image
-    assert VISION_CONTEXT_IMAGE_INSTRUCTION not in with_image
-    assert "### 合成の周辺の画像の案内" not in without_image
+    assert "### 合成の周辺の画像の案内" not in with_image
+    assert VISION_CONTEXT_IMAGE_INSTRUCTION in with_image
+    assert VISION_CONTEXT_IMAGE_INSTRUCTION not in without_image
 
 
 def test_required_rules_stay_in_every_default_prompt():

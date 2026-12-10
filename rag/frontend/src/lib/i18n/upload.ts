@@ -5,13 +5,12 @@
 export const uploadJa = {
   "upload.selection.listLabel": "選んだファイルの一覧",
 
-  "upload.subtitle": "検索対象にするドキュメントをアップロードします。",
   "upload.dropzone":
     "PDF・Office・テキスト・HTML・画像をここにドラッグ＆ドロップ",
   "upload.dropzoneHint":
-    "複数ファイルをまとめて選択できます（最大 {size} / ファイル）。選んだファイルは下の一覧で確かめてから送ります。",
+    "複数選択できます（最大 {size} / ファイル）。",
   "upload.dropzoneFiles": "ファイルをここにドラッグ＆ドロップ",
-  "upload.dropzoneExtensions": "対応拡張子: {formats}（受け付ける MIME タイプは環境の設定に従います）",
+  "upload.dropzoneExtensions": "対応拡張子: {formats}",
   "upload.dropzoneContentTypes": "この環境で許可されている MIME タイプ: {formats}",
   "upload.dropzoneNoContentTypes": "この環境で許可されている MIME タイプはありません。",
   "upload.selection.problem.mimeNotAllowed":
@@ -19,7 +18,7 @@ export const uploadJa = {
   "upload.policy.loadError": "受け付ける形式の設定を読み込めませんでした。",
   "upload.dropzoneFormats": "対応形式: {formats}",
   "upload.dropzoneUnsupported":
-    "HEIC / HEIF の画像・EPUB・音声・動画のファイルは対応していません。画像は JPEG / PNG、EPUB は PDF に変換し、音声・動画は内容をテキストに書き起こしてからアップロードしてください。",
+    "HEIC / HEIF・EPUB・音声・動画は対応していません。JPEG / PNG・PDF・書き起こしたテキストに変換してください。",
   "upload.rejected.unsupported":
     "この形式は対応していません。PDF・Word・PowerPoint・Excel・CSV・テキスト・Markdown・HTML・JPEG / PNG のいずれかに変換してからアップロードしてください。",
   "upload.rejected.heicImage":
@@ -73,7 +72,7 @@ export const uploadJa = {
   "upload.batch.open": "{name} の文書詳細を開く",
   "upload.batch.openShort": "文書詳細を開く",
   "upload.result.nextHint":
-    "取込（ファイル準備・文書解析・文書分割・索引）は、文書インデックスか各文書の詳細から始めます。",
+    "取込は、文書インデックスか文書の詳細から始めます。",
   "upload.parserNotice.short": "既定の Docling では解析できない形式です（処理レシピで Unstructured を選択）",
   "upload.parserNotice.officeConversion":
     "原本のままでは解析できない形式です（処理レシピのファイル準備で変換を選択）",
@@ -87,7 +86,7 @@ export const uploadJa = {
   "upload.storageNotice.unset": "未設定",
   "upload.knowledgeBases.title": "所属させるナレッジベース",
   "upload.classification.description":
-    "RAG 検索の「文書の分類」での絞り込みと基準日の検索に使います（どれも任意）。この回のすべてのファイルに同じ値を設定します。後から各文書の詳細で変えられます。",
+    "RAG 検索の絞り込みに使う分類を、この回のすべてのファイルに設定します。",
   "upload.knowledgeBases.loading": "ナレッジベースを読み込んでいます",
   "upload.knowledgeBases.loadError": "登録先のナレッジベースの候補を読み込めませんでした。",
   "upload.knowledgeBases.loadErrorHint":

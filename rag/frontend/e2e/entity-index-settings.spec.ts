@@ -16,14 +16,14 @@ test("実体・別名索引は既定 ON で、切り替え・保存・再読込�
     await route.fulfill({ json: { data: { enabled }, error_messages: [], warning_messages: [] } });
   });
   await page.goto("/settings/entity-index");
-  await expect(page.getByText(/検索で利用するかは、検索方法の「実体・別名による検索拡張」/)).toBeVisible();
+  await expect(page.getByText(/検索で使うかは、検索方法の「実体・別名による検索拡張」/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "実体・別名索引", exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "実体・別名索引の構築", exact: true })).toBeVisible();
   const toggle = page.getByRole("radio", { name: /^構築する/ });
   const off = page.getByRole("radio", { name: /^構築しない/ });
   const save = page.getByRole("button", { name: "保存", exact: true });
   await expect(toggle).toBeChecked();
-  await expect(page.getByText(/^既定は有効です。/)).toBeVisible();
+  await expect(page.getByText(/^文書レシピで上書きできます。/)).toBeVisible();
   // 「既定」のバッジは全体の既定(構築する)に付ける(#5447)。
   await expect(toggle).toHaveAccessibleDescription(/^既定/);
   await expect(off).not.toHaveAccessibleDescription(/既定/);

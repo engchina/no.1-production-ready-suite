@@ -218,7 +218,7 @@ export function SkillsPage() {
         />
         <PageBody wide>
           <NonPersistentStorageNotice />
-          <Section title={t("skills.list")} description={t("skills.description")}>
+          <Section title={t("skills.list")}>
             <ListToolbar
               search={
                 <ListSearchField

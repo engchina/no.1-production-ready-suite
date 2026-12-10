@@ -4,8 +4,7 @@
  */
 export const SYSTEM_TABLES_MESSAGES = {
   "settings.database.systemTables.title": "システムテーブル",
-  "settings.database.systemTables.description":
-    "製品が使う Oracle のテーブル・索引と migration の状態を確認し、管理者の明示操作で準備します。アプリ起動時に DDL は実行しません。",
+  "settings.database.systemTables.description": "製品が使うテーブル・索引と migration の状態を確認し、準備します。",
   "settings.database.systemTables.loading": "システムテーブルの状態を読み込んでいます",
   "settings.database.systemTables.status.ready": "初期化済み",
   "settings.database.systemTables.status.missing": "未初期化",
@@ -19,8 +18,7 @@ export const SYSTEM_TABLES_MESSAGES = {
   "settings.database.systemTables.statusHint.missing": "「作成・更新」で必要なオブジェクトを作成します。",
   "settings.database.systemTables.statusHint.partial":
     "「作成・更新」で既存データを保持したまま不足分を補います。",
-  "settings.database.systemTables.statusHint.outdated":
-    "migration version または checksum が古くなっているか、定義と異なるオブジェクトがあります。「作成・更新」で既存データを保持したまま更新します。",
+  "settings.database.systemTables.statusHint.outdated": "「作成・更新」で既存データを保持したまま更新します。",
   "settings.database.systemTables.destructive.title": "データを削除する更新があります",
   // データを削除する migration があるときの「作成・更新」ですること（状態ごと。#5183）。
   "settings.database.systemTables.destructive.plan.missing":
@@ -37,27 +35,25 @@ export const SYSTEM_TABLES_MESSAGES = {
   "settings.database.systemTables.destructive.confirmDescription":
     "データを削除する migration {count} 件（{names}）を適用します。削除したテーブルと行は元に戻せません。残すデータを書き出してから実行してください。",
   "settings.database.systemTables.destructive.confirmLabel": "削除して更新",
-  "settings.database.systemTables.columns.missing":
-    "既存のテーブルに必須の列が {count} 件ありません。「作成・更新」で、列を補う migration を適用します。適用した後も不足するときは、配備手順の既存環境の更新手順を確認してください。",
+  "settings.database.systemTables.columns.missing": "既存のテーブルに必須の列が {count} 件ありません。「作成・更新」で列を補います。",
   "settings.database.systemTables.foreignKeys.missing":
-    "既存のテーブルに外部キーが {count} 件ありません。「作成・更新」で追加します。参照先のない既存の行がある外部キーは、既存の行を検査せずに追加し（新しい行から適用）、既存の行は削除しません。",
+    "既存のテーブルに外部キーが {count} 件ありません。「作成・更新」で追加します（既存の行は削除しません）。",
   "settings.database.systemTables.foreignKeys.orphanedTitle": "参照先のない既存の行があります",
   "settings.database.systemTables.foreignKeys.orphaned":
-    "次の外部キーは既存の行を検査せずに追加したため、参照先のない行が残っています。新しい行には外部キーが適用されます。既存の行は自動では削除しません。",
+    "次の外部キーには、参照先のない既存の行が残っています。新しい行には外部キーが適用されます。",
   "settings.database.systemTables.foreignKeys.mismatched":
-    "削除規則が正本と異なる外部キーが {count} 件あります。「作成・更新」で外部キーを正本の定義で作り直します。既存の行は削除しません。",
+    "削除規則が正本と異なる外部キーが {count} 件あります。「作成・更新」で作り直します（既存の行は削除しません）。",
   "settings.database.systemTables.foreignKeys.disabled":
-    "無効になっている外部キーが {count} 件あります。「作成・更新」で有効にします。参照先のない既存の行がある外部キーは、既存の行を検査せずに有効にし（新しい行から適用）、既存の行は削除しません。",
+    "無効になっている外部キーが {count} 件あります。「作成・更新」で有効にします（既存の行は削除しません）。",
   "settings.database.systemTables.foreignKeys.deleteRule": "削除規則 {current} → {expected}",
-  "settings.database.systemTables.foreignKeys.orphanedDeleteHint":
-    "件数を確認してから「参照先のない行を削除」で削除できます。削除した後に、外部キーで既存の行も検査します。",
+  "settings.database.systemTables.foreignKeys.orphanedDeleteHint": "件数を確かめてから「参照先のない行を削除」で削除できます。",
   "settings.database.systemTables.foreignKeys.item": "{table} ({columns}) → {referenced}",
   "settings.database.systemTables.foreignKeys.orphanRows": "参照先のない行 {count} 件",
   "settings.database.systemTables.action.deleteOrphans": "参照先のない行を削除",
   "settings.database.systemTables.action.deleteOrphansLabel": "参照先のない行を削除 {name}",
   "settings.database.systemTables.deleteOrphans.confirmTitle": "参照先のない行を {count} 件削除しますか？",
   "settings.database.systemTables.deleteOrphans.confirmDescription":
-    "表 {table} の行のうち、外部キー {name}（{columns} → {referenced}）の参照先がない {count} 件を削除し、外部キーで既存の行を検査します。これらの行を ON DELETE CASCADE の外部キーで参照している他の表の行も削除されます。削除した行は復元できません。",
+    "表 {table} の、外部キー {name}（{columns} → {referenced}）の参照先がない行 {count} 件を削除します。これらの行を ON DELETE CASCADE で参照する他の表の行も削除され、復元できません。",
   "settings.database.systemTables.deleteOrphans.done":
     "{table} の参照先のない行を {count} 件削除し、外部キー {name} を検査済みにしました。",
   "settings.database.systemTables.deleteOrphans.noOp":
@@ -80,7 +76,7 @@ export const SYSTEM_TABLES_MESSAGES = {
   "settings.database.systemTables.operation.inProgress": "{operation}を実行中",
   "settings.database.systemTables.stale.title": "前回の操作が止まった可能性があります",
   "settings.database.systemTables.stale.detail":
-    "{operation}（開始 {startedAt}）が、処理中の印の期限（{expiresAt}）を過ぎても終わっていません。操作したプロセスが異常終了した可能性があります。サーバーで処理が動いていないことを確かめてから、もう一度実行してください。",
+    "{operation}（開始 {startedAt}）が期限（{expiresAt}）を過ぎても終わっていません。サーバーで処理が動いていないことを確かめてから、もう一度実行してください。",
   "settings.database.systemTables.vectorMemory.estimated": "見込みの必要量",
   "settings.database.systemTables.vectorMemory.free": "今の空き",
   "settings.database.systemTables.vectorMemory.used": "使用中",
@@ -91,8 +87,7 @@ export const SYSTEM_TABLES_MESSAGES = {
   "settings.database.systemTables.operation.recreated": "システムテーブルをすべて再作成しました。",
   "settings.database.systemTables.restartRequired.title": "{operation}再起動が必要なプロセスがあります",
   "settings.database.systemTables.restartRequired.processes": "再起動するプロセス",
-  "settings.database.systemTables.readOnly":
-    "状態は参照できます。作成・更新するにはシステムテーブル管理権限が必要です。",
+  "settings.database.systemTables.readOnly": "作成・更新するにはシステムテーブル管理権限が必要です。",
   "settings.database.systemTables.previousFailure": "前回の操作が完了していません",
   "settings.database.systemTables.previousFailureDetail":
     "状態を再取得し、「作成・更新」で再試行してください。",

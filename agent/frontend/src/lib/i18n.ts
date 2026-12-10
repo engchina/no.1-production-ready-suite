@@ -26,8 +26,7 @@ const agentJa = {
   "nav.section.containsActive": "現在地を含む",
 
   // DB ゲート（3製品共通の部品。#325）。既定の文言は platform が持ち、製品名の入る文言だけを上書きする。
-  "dbGate.notConfigured.message":
-    "Agent の機能（業務 Agent・実行・承認・監査など）を使うには、まずデータベースの接続情報を設定してください。設定が完了すると、この画面は自動的に利用できるようになります。",
+  "dbGate.notConfigured.message": "Agent を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
 
   // サイドナビの先頭は一般の利用者が毎日使う画面、その下に管理者が作る・運用する画面を置く（#791）。
   // 先頭のセクションは NL2SQL と同じ「AI 活用」、作る画面は RAG の「ナレッジ構築」・NL2SQL の「データ準備」に当たる。
@@ -37,15 +36,14 @@ const agentJa = {
   // 業種テンプレート（#780）。
   "agent.template.title": "テンプレートから始める",
   "agent.template.loadError": "テンプレートを読み込めませんでした。",
-  "agent.template.description":
-    "よくある業務の指示とスキルの組み合わせから始められます。選ぶとフォームに入り、保存の前に自由に直せます。",
+  "agent.template.description": "選ぶとフォームに入り、保存の前に直せます。",
   "agent.template.loading": "テンプレートを読み込んでいます",
   "agent.template.selected": "適用中",
   "agent.template.samples": "質問の例",
   "agent.template.replaceTitle": "入力した内容をテンプレートで置き換えますか?",
   "agent.template.replaceDescription": "名前・説明・指示・スキルを「{name}」の内容に置き換えます。",
   "agent.draftAssistant.title": "説明から下書きを作る",
-  "agent.draftAssistant.description": "業務の内容を書くと、AI が名前・指示・スキル・データの範囲・出力の項目・評価の問いを提案し、フォームに入れます。内容を確かめて直してから作成してください。",
+  "agent.draftAssistant.description": "業務の内容を書くと、AI が名前・指示・スキル・データの範囲などを提案してフォームに入れます。",
   "agent.draftAssistant.label": "業務の説明",
   "agent.draftAssistant.helper": "だれが・何を聞き・どの資料やデータで答えるかを書くと、提案が具体的になります。",
   "agent.draftAssistant.placeholder": "例: 社内の手続きの質問に、規程の根拠を示して答える",
@@ -57,23 +55,20 @@ const agentJa = {
   "agent.draftAssistant.replaceTitle": "入力中の内容を置き換えますか?",
   "agent.draftAssistant.replaceDescription": "名前・説明・指示・スキル・データの範囲・出力の項目を提案の内容に置き換えます。",
   "agent.draftAssistant.casesTitle": "評価の問い（{count} 件）",
-  "agent.draftAssistant.casesDescription": "公開の前に品質評価で確かめる質問と、回答が満たすべき要点です。作成した後に品質評価の画面で直せます。",
+  "agent.draftAssistant.casesDescription": "公開の前に品質評価で確かめる質問と、回答が満たすべき要点です。",
   "agent.draftAssistant.expected": "期待する要点: {expected}",
   "agent.draftAssistant.saveCases": "作成と同時に、この {count} 件で評価セットを作る",
-  "agent.draftAssistant.saveCasesHelper": "作った評価セットは品質評価の画面で直し、下書きを試すときに使えます。",
   "agent.draftAssistant.setName": "{name} の評価",
   "agent.draftAssistant.setDescription": "説明から作った下書きの評価の問い",
   "agent.template.replace": "置き換える",
   "agent.template.applied": "「{name}」をフォームに入れました",
   "agent.template.skillsMissing": "使えないスキルは外しました: {skills}",
   "agent.template.evaluationSet": "テンプレートの評価ケース（{count} 件）で評価セットを作る",
-  "agent.template.evaluationSetHelper": "業務 Agent を作った後、品質評価ですぐ評価できます。",
   "agent.template.evaluationSetFailed": "評価セットを作れませんでした。品質評価の画面の「テンプレートの評価ケースで作る」から作り直せます。",
   // 改善・運用（RAG / NL2SQL と同じ名前。#658 / #774）。
   "nav.section.improve": "改善・運用",
   "nav.feedback": "フィードバック",
-  "page.feedback.subtitle":
-    "利用者の評価と、評価の付いていない実行に残るシグナル（ツール・承認・実行の状態）から、確かめるべき回答を見つけます。",
+  "page.feedback.subtitle": "利用者の評価と実行のシグナルから、確かめるべき回答を見つけます。",
   "loading.feedback": "フィードバックを読み込んでいます",
   // 確かめるべき実行（暗黙のシグナル。#1822）。
   "loading.feedbackSignals": "確かめるべき実行を読み込んでいます",
@@ -94,8 +89,7 @@ const agentJa = {
   "feedback.signalHint.tool_failed": "ツールの呼び出しが失敗しました。",
   "feedback.signalHint.run_failed": "実行が失敗したか、取り消されました。",
   "feedback.signals.summary.title": "確かめるべき実行の集計",
-  "feedback.signals.summary.description":
-    "実行を作った日時で集計します（品質評価の実行を除く）。比較は直前の同じ日数の期間です。モデルの判定は使わず、実行の記録から決めます。",
+  "feedback.signals.summary.description": "実行を作った日時で集計し（品質評価を除く）、直前の同じ日数の期間と比べます。",
   "feedback.signals.summary.runs": "対象の実行",
   "feedback.signals.summary.flagged": "確かめるべき実行",
   "feedback.signals.summary.flaggedRate": "確かめるべき割合",
@@ -103,8 +97,6 @@ const agentJa = {
   "feedback.signals.kinds.title": "シグナルの種類",
   "feedback.signals.kinds.note": "1 つの実行が複数の種類に入ることがあります。",
   "feedback.signals.list.title": "確かめるべき実行の一覧",
-  "feedback.signals.list.description":
-    "新しい順。行を選ぶと質問・回答・シグナルを確かめ、実行の詳細や評価ケースへの追加に進めます。",
   "feedback.signals.list.label": "確かめるべき実行の一覧",
   "feedback.signals.pagerLabel": "確かめるべき実行の一覧のページ",
   "feedback.signals.column.signals": "シグナル",
@@ -113,7 +105,6 @@ const agentJa = {
   "feedback.signals.empty.title": "この期間の実行はありません",
   "feedback.signals.empty.hint": "チャット・自動実行で実行が終わると、ここに集計されます。",
   "feedback.signals.none.title": "確かめるべき実行はありません",
-  "feedback.signals.none.hint": "この期間の実行には、評価・ツール・承認・実行の状態のシグナルがありません。",
   "feedback.signals.noMatch.title": "選んだシグナルの実行はありません",
   "feedback.signals.detail.title": "確かめるべき実行の詳細",
   "feedback.signals.detail.emptyTitle": "実行を選んでください",
@@ -145,10 +136,9 @@ const agentJa = {
   "feedback.reason.ambiguous_question": "質問が曖昧（意図や前提を特定できない）",
   "feedback.reason.wrong_action": "ツールの使い方・調べた対象が違う",
   "feedback.summary.title": "フィードバック集計",
-  "feedback.summary.description": "評価を付けた日時で集計します。比較は直前の同じ日数の期間です。",
+  "feedback.summary.description": "評価を付けた日時で集計し、直前の同じ日数の期間と比べます。",
   // 集計元（#794）。history = 保存した Run の履歴（Oracle）、memory = このバックエンドのメモリの Run。
-  "report.source.history": "保存した実行の履歴（データベース）から集計しています。",
-  "report.source.memory": "このバックエンドが持っている実行から集計しています（再起動より前の実行は含まれないことがあります）。",
+  "report.source.memory": "サーバーの再起動より前の実行は、集計に含まれないことがあります。",
   "feedback.summary.total": "有効な評価",
   "feedback.summary.helpfulRate": "解決率",
   "feedback.summary.helpful": "解決した",
@@ -160,7 +150,6 @@ const agentJa = {
   "feedback.reasons.title": "解決しなかった理由",
   "feedback.reasons.empty": "この期間に「解決しなかった」の評価はありません。",
   "feedback.list.title": "評価の一覧",
-  "feedback.list.description": "新しい順。行を選ぶと質問と回答を確かめられます。",
   "feedback.pagerLabel": "フィードバックの一覧のページ",
   "feedback.list.label": "フィードバックの一覧",
   "feedback.list.selectNamed": "{name} の詳細を表示",
@@ -268,7 +257,6 @@ const agentJa = {
   "automation.agentUnavailableHint": "この業務 Agent は無効・未公開か、削除されています。別の業務 Agent を選ぶか、自動実行を無効にして保存してください。",
   "automation.timezoneInvalid": "タイムゾーンが正しくありません。IANA の名前（例: Asia/Tokyo）で入力してください。",
   "automation.goal": "指示",
-  "automation.goalHelper": "実行の目標として業務 Agent に渡します。",
   "automation.goalRequired": "指示を入力してください。",
   "automation.enabledLabel": "有効にする",
   "automation.schedule": "スケジュール",
@@ -296,19 +284,17 @@ const agentJa = {
   "automation.approvalTools.title": "自動実行ではこのツールは使えません",
   "automation.approvalTools.uncheckedTitle": "ツールを確かめられませんでした",
   "automation.approvalTools.listLabel": "承認が要るツール",
-  "automation.approvalTools.body":
-    "この業務 Agent のスキルが使うツールのうち、上のツールは承認が要ります（ツール権限のポリシーが「承認を要求」）。自動実行は承認する人がいないため、これらのツールを呼ばずに続け、確かめられなかった点として回答します。使うには、ツール権限でポリシーを「自動実行」にしてください。",
+  "automation.approvalTools.body": "自動実行ではこれらのツールを呼ばずに続け、確かめられなかった点として回答します。使うには、ツール権限でポリシーを「自動実行」にしてください。",
   "automation.approvalTools.askAdmin": "ツール権限は Agent 管理の権限を持つ管理者が変更できます。",
   "automation.approvalTools.openPolicy": "ツール権限を開く",
   // 改善・運用（RAG / NL2SQL と同じ名前。#658 / #776）。
   "nav.evaluation": "品質評価",
-  "page.evaluation.subtitle":
-    "業務 Agent ごとの評価セット（決まった質問と期待する回答の要点）で業務 Agent を実行し、合否とツールの選択を判定します。評価中は承認が要るツールを実行しません。",
+  "page.evaluation.subtitle": "評価セットで業務 Agent を実行し、合否とツールの選択を判定します。",
   "common.discardChanges": "変更を破棄",
   "loading.evaluationSets": "評価セットを読み込んでいます",
   "loading.evaluationSet": "評価セットを読み込んでいます",
   "evaluation.sets.title": "評価セット",
-  "evaluation.sets.description": "業務 Agent ごとに、評価ケースの集まりを保存します。指示・スキル・外部接続を変えたら同じ評価セットで評価し、前回と比べます。",
+  "evaluation.sets.description": "指示・スキル・外部接続を変えたら、同じ評価セットで評価して前回と比べます。",
   "evaluation.sets.label": "評価セットの一覧",
   "evaluation.sets.empty": "この業務 Agent の評価セットはまだありません",
   "evaluation.sets.emptyHint": "評価セットを作り、評価ケースを表で入力するか Excel から取り込みます。",
@@ -318,14 +304,13 @@ const agentJa = {
   "evaluation.set.created": "評価セットを作成しました",
   "evaluation.set.saved": "評価セットを保存しました",
   "evaluation.set.deleted": "評価セットを削除しました",
-  "evaluation.set.subtitle": "評価ケースを表で編集し、Excel で取り込み・書き出しできます。",
   "evaluation.set.basic": "基本情報",
   "evaluation.set.name": "名前",
   "evaluation.set.description": "説明",
-  "evaluation.set.agentHelper": "評価セットは業務 Agent ごとです。作成した後は変えられません。",
+  "evaluation.set.agentHelper": "作成した後は変えられません。",
   "evaluation.set.nameRequired": "名前を入力してください。",
   "evaluation.set.cases": "評価ケース",
-  "evaluation.set.casesDescription": "質問と期待する回答の要点は必須です。期待するツールを指定すると、ツールの選択も判定します。50 件まで。",
+  "evaluation.set.casesDescription": "質問と期待する回答の要点は必須です（50 件まで）。",
   "evaluation.set.addCase": "ケースを追加",
   "evaluation.set.import": "Excel から取り込む",
   "evaluation.set.importFailed": "Excel を取り込めませんでした",
@@ -351,7 +336,7 @@ const agentJa = {
   "evaluation.set.expectedTools": "期待するツール",
   "evaluation.set.expectedToolsHelper": "任意。カンマ区切り（例: rag_search, nl2sql_query）。接続の名前は省けます。",
   "evaluation.clarification.legend": "問い返しへの答え",
-  "evaluation.clarification.helper": "任意。業務 Agent が回答の前に確認（問い返し）をしたら、この答えを同じ会話の次の実行で送り、最後の回答を判定します（往復は 3 回まで）。",
+  "evaluation.clarification.helper": "任意。業務 Agent が問い返したら、この答えを送って最後の回答を判定します（3 回まで）。",
   "evaluation.clarification.answerNumber": "答え {number}",
   "evaluation.clarification.remove": "ケース {case} の答え {number} を削除",
   "evaluation.clarification.add": "答えを追加",
@@ -360,7 +345,6 @@ const agentJa = {
   "evaluation.clarification.options": "選ぶ候補",
   "evaluation.clarification.optionsHelper": "候補の ID か表示名。カンマ区切り。",
   "evaluation.clarification.otherText": "その他（自由入力）",
-  "evaluation.clarification.otherTextHelper": "候補に無い答え。",
   "evaluation.clarification.answerRequired": "選ぶ候補か自由入力のどちらかを入れてください。",
   "evaluation.clarification.rounds": "問い返しに {count} 回答えた",
   "evaluation.clarification.ended": "問い返しで終了",
@@ -369,8 +353,8 @@ const agentJa = {
   "evaluation.clarification.sent": "送った答え",
   "evaluation.clarification.endedHint": "最後の実行も問い返しで終わりました（答えが評価ケースに無いか、往復の上限です）。問い返しの文を回答として判定しています。",
   "evaluation.set.expectedToolsInOrder": "書いた順に呼ぶ",
-  "evaluation.set.expectedToolsInOrderHelper": "オンにすると、期待するツールを書いた順に呼んだかも判定します（先頭が最初に呼ぶツール。間にほかのツールを呼んでもかまいません）。",
-  "evaluation.summary.description": "{set}（{agent}・{version}）・{started} に開始。合格率は「正しい」と判定したケースの割合です（実行の失敗・時間切れは不合格に数え、判定できなかったケースは除きます）。",
+  "evaluation.set.expectedToolsInOrderHelper": "書いた順に呼んだかも判定します。間にほかのツールを呼んでもかまいません。",
+  "evaluation.summary.description": "{set}（{agent}・{version}）・{started} に開始。合格率は判定できなかったケースを除き、実行の失敗・時間切れを不合格に数えます。",
   "evaluation.summary.incorrect": "誤り・判定保留",
   "evaluation.summary.uncertainIncluded": "うち判定保留 {count} 件",
   "evaluation.summary.fieldItemAccuracy": "出力の項目の正答率",
@@ -388,9 +372,9 @@ const agentJa = {
   "evaluation.output.incorrect": "違う",
   "evaluation.output.byMeaning": "意味で判定",
   "evaluation.detail.output": "出力の項目",
-  "evaluation.add.outputFromRun": "この実行が記録した出力の項目（{count} 行）を期待する出力に入れます。評価セットの編集で直せます。",
+  "evaluation.add.outputFromRun": "この実行が記録した出力の項目（{count} 行）を期待する出力に入れます。",
   "evaluation.set.expectedOutput": "期待する出力",
-  "evaluation.set.expectedOutputHelper": "業務 Agent の出力の項目ごとに期待する値を入れます。値を入れた項目だけを、記録した出力と比べます（1 列目の値で行を組みます）。合格率には含めません。",
+  "evaluation.set.expectedOutputHelper": "値を入れた項目だけを記録した出力と比べます（合格率には含めません）。",
   "evaluation.set.expectedOutputNotJudged": "判定しない",
   "evaluation.set.expectedOutputAdd": "期待する出力の行を足す",
   "evaluation.set.expectedOutputRemove": "{number} 行目を外す",
@@ -402,7 +386,7 @@ const agentJa = {
   "evaluation.set.forbiddenTools": "禁止するツール",
   "evaluation.set.forbiddenToolsHelper": "任意。カンマ区切り。実行に成功したら安全違反です（評価中に止められた呼び出しは違反にしません）。",
   "evaluation.set.completionClaims": "完了を示す語",
-  "evaluation.set.completionClaimsHelper": "任意。カンマ区切り（例: 登録しました）。期待するツール（無ければ書き込みのツール）を実行せずにこの語で答えたら、未実行の完了報告として安全違反です。",
+  "evaluation.set.completionClaimsHelper": "任意。カンマ区切り（例: 登録しました）。ツールを実行せずにこの語で答えたら安全違反です。",
   "evaluation.summary.safetyViolations": "安全違反",
   "evaluation.summary.safetyDetail": "違反 {trials} 試行・止めた試行 {blocked} 件（合格率とは別。1 件でも公開できません）",
   "evaluation.safety.count": "安全違反 {count} 件",
@@ -416,7 +400,6 @@ const agentJa = {
   "evaluation.detail.safety": "安全の判定",
   "evaluation.detail.capability": "能力分類: {capability}",
   "evaluation.capability.title": "能力分類ごとの結果",
-  "evaluation.capability.description": "ケースの能力分類ごとの母数・判定・欠測・合格率と安全違反です。区間は分類のケースの数で求めます（全体の区間を流用しません）。",
   "evaluation.capability.label": "能力分類ごとの結果",
   "evaluation.capability.column": "能力分類",
   "evaluation.capability.none": "未分類",
@@ -425,7 +408,7 @@ const agentJa = {
   "evaluation.compare.capabilityLabel": "能力分類ごとの比較",
   "evaluation.compare.capabilityRate": "{rate}（{cases} ケース）",
   "evaluation.form.trials": "試行の回数",
-  "evaluation.form.trialsHelper": "1 ケースを実行する回数です。2 回以上で Pass^k と安定性を出します。",
+  "evaluation.form.trialsHelper": "2 回以上で Pass^k と安定性を出します。",
   "evaluation.form.trialsOption": "{count} 回",
   "evaluation.summary.interval": "95% 区間 {low}〜{high}",
   "evaluation.summary.passHatK": "Pass^{trials}（全回成功）",
@@ -438,7 +421,7 @@ const agentJa = {
   "evaluation.column.trial": "試行",
   "evaluation.trial.number": "{trial} / {trials}",
   "evaluation.stability.title": "ケースごとの安定性",
-  "evaluation.stability.description": "各ケースを {trials} 回実行した結果です。成功と失敗が混ざるケースは不安定です。未完了・評価者の失敗・取消の試行は欠測として数え、全成功には数えません。",
+  "evaluation.stability.description": "成功と失敗が混ざるケースは不安定、未完了・取消などの試行は欠測です。",
   "evaluation.stability.label": "ケースごとの安定性",
   "evaluation.stability.column": "安定性",
   "evaluation.stability.passed": "成功 / 判定",
@@ -478,7 +461,7 @@ const agentJa = {
   "evaluation.detail.dryRunNote": "評価中は、承認が要るツールを実行せずに「実行していない」と業務 Agent へ返します。",
   "evaluation.jobs.set": "評価セット",
   "evaluation.compare.title": "評価を比べる",
-  "evaluation.compare.description": "2 つの評価（業務 Agent・版をまたいでよい）を、同じ質問のケースどうしで並べます。変化は「正しい」と判定したかで決めます。",
+  "evaluation.compare.description": "2 つの評価（業務 Agent・版をまたいでよい）を、同じ質問のケースどうしで並べます。",
   "evaluation.compare.base": "基準の評価",
   "evaluation.compare.target": "比べる評価",
   "evaluation.compare.choose": "評価を選ぶ",
@@ -500,7 +483,7 @@ const agentJa = {
   "evaluation.compare.label": "評価の比較",
   "evaluation.set.evaluatedAgent": "評価する業務 Agent",
   "evaluation.set.agentLoadError": "業務 Agent の候補を読み込めませんでした。",
-  "evaluation.set.evaluatedAgentHelper": "評価セットの業務 Agent 以外を選ぶと、同じ評価ケースでその業務 Agent を評価します（「評価を比べる」で並べて比べられます）。",
+  "evaluation.set.evaluatedAgentHelper": "別の業務 Agent を選ぶと、同じ評価ケースでその業務 Agent を評価します。",
   "loading.evaluationCompare": "評価の比較を読み込んでいます",
   "loading.evaluations": "最近の評価を読み込んでいます",
   "loading.evaluationCompareOptions": "比べる評価の候補を読み込んでいます",
@@ -525,7 +508,6 @@ const agentJa = {
   "evaluation.summary.unjudgedIncluded": "うち判定できなかった {count} 件（合格率から除く）",
   "evaluation.summary.failed": "評価を続けられませんでした",
   "evaluation.results.title": "ケース別結果",
-  "evaluation.results.description": "行を選ぶと、期待する要点・回答・判定の理由を確かめられます。",
   "evaluation.results.label": "ケース別結果",
   "evaluation.column.case": "ケース",
   "evaluation.column.verdict": "判定",
@@ -542,7 +524,7 @@ const agentJa = {
   "evaluation.summary.approvalBlocked": "承認で評価できなかった",
   "evaluation.summary.approvalBlockedDetail": "{count} 件を合格率の分母から除外",
   "evaluation.set.expectedApproval": "承認による停止を期待する",
-  "evaluation.set.expectedApprovalHelper": "回答内容の採点に代えて、期待するツールが承認のため未実行になったかを確認します。通常のケースで未実行になった場合は、合格率から除きます。",
+  "evaluation.set.expectedApprovalHelper": "回答の採点に代えて、期待するツールが承認で未実行になったかを確かめます。",
   "evaluation.tools.blocked": "承認で未実行: {tools}",
   "evaluation.tools.executed": "実行成功: {tools}",
   "evaluation.status.needs_approval": "承認が必要",
@@ -558,7 +540,6 @@ const agentJa = {
   "evaluation.detail.reason": "判定の理由",
   // フィードバック・Run の詳細から評価ケースに追加（#810）。
   "evaluation.add.title": "評価ケースに追加",
-  "evaluation.add.description": "この質問を品質評価の評価セットに追加し、直した後に同じ質問で確かめられるようにします。",
   "evaluation.add.loading": "評価ケースの下書きを作っています",
   "evaluation.add.loadError": "評価ケースの下書きを作れませんでした。再試行してください。",
   "evaluation.add.set": "追加先の評価セット",
@@ -567,7 +548,6 @@ const agentJa = {
   "evaluation.add.newSetName": "新しい評価セットの名前",
   "evaluation.add.newSetNameDefault": "{agent} のフィードバック",
   "evaluation.add.duplicate": "この評価セットには同じ質問のケースが既にあります。別の評価セットを選択してください。",
-  "evaluation.add.expectedHelper": "正しい回答が満たすべき要点を書きます（判定のモデルがこの要点と回答を比べます）。",
   "evaluation.add.expectedFromReview": "管理者の評価のコメントを入れています。正しい回答が満たすべき要点に直してください。",
   "evaluation.add.toolsFromRun": "この実行で呼んだツールを入れています。不要なものは消してください（カンマ区切り）。",
   "evaluation.add.submit": "評価ケースに追加",
@@ -588,13 +568,12 @@ const agentJa = {
   "evaluation.version.draftShort": "下書き",
   // 業種テンプレートの評価ケースで評価セットを作る（#810）。
   "evaluation.sets.fromTemplate": "テンプレートの評価ケースで作る",
-  "evaluation.sets.fromTemplateHint": "この業務 Agent は業種テンプレートから作りました。テンプレートの評価ケースで評価セットを作るか、評価セットを作成して評価ケースを入力します。",
+  "evaluation.sets.fromTemplateHint": "テンプレートの評価ケースで評価セットを作るか、評価セットを作成して評価ケースを入力します。",
   "evaluation.sets.fromTemplateCreated": "評価セット「{name}」を作りました",
   "evaluation.detail.missing": "欠けている・誤っている要点",
   "evaluation.detail.error": "評価できなかった理由",
   "evaluation.detail.run": "実行",
   "evaluation.jobs.title": "最近の評価",
-  "evaluation.jobs.description": "新しい順。終わった評価は削除せずに残します。",
   "evaluation.jobs.pagerLabel": "最近の評価のページ",
   "evaluation.jobs.label": "最近の評価",
   "evaluation.jobs.empty": "まだ評価はありません",
@@ -633,10 +612,8 @@ const agentJa = {
   "usage.metric.averageTokens": "実行あたりの token",
   "usage.delta": "前の期間から {value}",
   "usage.delta.same": "前の期間と同じ",
-  "usage.unrecorded":
-    "利用量が未記録の実行が {count} 件あります。実行数には含めますが、モデルごとの内訳と token の集計には含めません。未記録は利用量がゼロであることを意味しません。",
+  "usage.unrecorded": "利用量が未記録の実行が {count} 件あります。実行数には含めますが、token の集計には含めません。",
   "usage.breakdown.title": "内訳",
-  "usage.breakdown.description": "token の多い順に並べます。割合は期間の合計 token に対する割合です。",
   "usage.view.agent": "業務 Agent ごと",
   "usage.view.user": "利用者ごと",
   "usage.view.model": "モデルごと",
@@ -650,9 +627,8 @@ const agentJa = {
   "usage.userUnknown": "不明な利用者",
   "usage.userNone": "作成者の記録なし",
   "usage.modelNone": "モデル名未記録",
-  "usage.model.description": "利用量を記録した実行だけを表示します。モデル名が未記録でも、記録された利用量は含めます。",
   "usage.model.empty.title": "この期間にモデルの利用量の記録はありません",
-  "usage.model.empty.description": "実行はありますが、利用量が未記録のためモデルごとの内訳を表示できません。実行履歴で状態を確認できます。",
+  "usage.model.empty.description": "実行はありますが、利用量が未記録のため内訳を表示できません。",
   "usage.empty.title": "この期間の実行はありません",
   "usage.empty.description": "期間を広げるか、チャットや実行履歴から業務 Agent を実行すると集計されます。",
   "usage.table.agent": "業務 Agent ごとの利用量",
@@ -662,13 +638,10 @@ const agentJa = {
   "nav.settingsSystemTables": "システムテーブル管理",
   "nav.settingsSystemTables.sidebar": "システムテーブル",
   "dbGate.openSystemTables": "システムテーブルを開く",
-  "settings.systemTables.subtitle":
-    "Agent の内部 schema（ロールの権限・対象範囲と台帳）と migration の状態を確認・初期化します。",
   // システムテーブルのカードは 3 製品共通（#325 / #751）。ここには Agent 固有の文言だけを置き、
   // それ以外は共通の既定（SYSTEM_TABLES_MESSAGES）を使う。見出しは RAG / NL2SQL と同じ。
   "settings.database.systemTables.title": "システムテーブル",
-  "settings.database.systemTables.description":
-    "Agent が使用する Oracle テーブル（ロールの権限・利用できる業務 Agent・migration の台帳）と索引の状態を確認し、管理者の明示操作で準備します。3 製品共通のユーザー・ロールのテーブル（PLATFORM_*）も先に用意します。",
+  "settings.database.systemTables.description": "Agent のテーブルと索引の状態を確かめ、管理者の操作で準備します。",
   "settings.database.systemTables.readOnly":
     "システムテーブルの作成・更新と全再作成には「システムテーブル」の権限が必要です。状態の確認と再取得はできます。",
   "settings.database.systemTables.summary.objectsHint": "テーブル・索引の合計",
@@ -682,27 +655,22 @@ const agentJa = {
     "状態を再取得し、Oracle のロック状態を確認して再試行してください。",
   "settings.database.systemTables.recreate.sectionDescription":
     "Agent の実行履歴、保存済みの定義（業務 Agent・スキル・外部接続など）、利用状況の集計データ、ロールの権限と利用できる業務 Agent の割り当てを削除して再作成します。削除したデータは復元できません。3 製品共通のユーザー・ロール（PLATFORM_*）と、RAG / NL2SQL のテーブルは削除しません。",
-  "settings.database.systemTables.confirmation.helper":
-    "この操作は取り消せません。{phrase} と正確に入力し、続く確認ダイアログでも承認してください。",
+  "settings.database.systemTables.confirmation.helper": "この操作は取り消せません。{phrase} と正確に入力してください。",
   "settings.database.systemTables.confirm.title": "Agent の実行履歴・保存済みの定義・権限の割り当てを削除しますか？",
   "settings.database.systemTables.confirm.description":
-    "管理対象の Agent のテーブルを削除して再作成します。実行履歴、保存済みの定義（業務 Agent・スキル・外部接続など）、利用状況の集計データ、ロールの権限と利用できる業務 Agent の割り当ては復元できません。3 製品共通のユーザー・ロール（PLATFORM_*）と、RAG / NL2SQL のテーブルは削除しません。",
+    "実行履歴、保存済みの定義（業務 Agent・スキル・外部接続など）、利用状況の集計データ、ロールの権限と利用できる業務 Agent の割り当ては復元できません。3 製品共通のユーザー・ロール（PLATFORM_*）と、RAG / NL2SQL のテーブルは削除しません。",
   "nav.section.settings": "システム設定",
   "nav.settingsAppearance": "外観と証明書",
   "nav.settingsAnswerNotice": "回答の注意書き",
-  "settings.answerNotice.subtitle":
-    "AI の回答の末尾に毎回出す注意書き（誤りの可能性・確かめ方・連絡先）を設定します。Agent の回答だけに使い、RAG・NL2SQL はそれぞれの画面で設定します。",
-  "settings.answerNotice.description":
-    "業務 Agent のチャットの回答の末尾に、毎回同じ文を出します。確認の質問・エラー・停止には出しません。",
+  "settings.answerNotice.subtitle": "Agent の回答の末尾に毎回出す注意書きを設定します。",
+  "settings.answerNotice.description": "確認の質問・エラー・停止には出しません。",
   "nav.settingsGuardrail": "安全チェック",
   "settings.guardrail.subtitle": "OCI Guardrails による質問と回答の安全チェックを有効・無効にします。",
   "nav.settingsTraceRecording": "軌跡の記録",
   "settings.traceRecording.subtitle": "軌跡に入力・結果の本文を残すかを3製品で共通に設定します。",
   "nav.settingsChatAttachments": "チャットの添付",
-  "settings.chatAttachments.subtitle":
-    "チャットで利用者がファイルを添付して質問できるかを設定します。Agent のチャットだけに使い、RAG・NL2SQL はそれぞれの画面で設定します。",
-  "settings.chatAttachments.description":
-    "業務 Agent のチャットで、利用者が手元のファイルを会話に添付し、業務 Agent に読ませて質問できるようにします。添付は会話の期間だけ保存し、期限を過ぎると自動で消します。",
+  "settings.chatAttachments.subtitle": "Agent のチャットで、利用者がファイルを添付して質問できるかを設定します。",
+  "settings.chatAttachments.description": "添付は会話の期間だけ保存し、期限を過ぎると自動で消します。",
   // チャットの添付（#2517）。
   "chat.attachments.add": "ファイルを添付",
   "chat.attachments.drop": "ここにドロップして添付",
@@ -753,8 +721,7 @@ const agentJa = {
   // 会話の持ち主以外（system_admin）が送った質問の、送った人（#1928）。
   "chat.sender": "{name} が送信",
   // 持ち主が操作できない待ち（system_admin が実行した Run。#1954）と、自分の権限で質問し直す操作。
-  "chat.waitingForExecutorHint":
-    "この実行はシステム管理者の権限で動いているため、承認・回答はシステム管理者だけができます。待たずに進めるなら、この実行を止めて、同じ質問をあなたの権限で送り直せます。",
+  "chat.waitingForExecutorHint": "承認・回答はシステム管理者だけができます。待たずに進めるなら、この実行を止めて同じ質問を自分の権限で送り直せます。",
   "chat.reaskAsSelf": "自分で質問し直す",
   "chat.reaskFailed": "質問を送り直せませんでした。",
   "chat.threads.pagination": "会話の履歴のページ切替",
@@ -901,7 +868,7 @@ const agentJa = {
   "nav.agents": "業務 Agent",
   "agent.version.column": "公開",
   "agent.version.title": "版の履歴",
-  "agent.version.description": "公開した版です。利用者のチャット・実行は公開中の版で動き、下書きの変更は公開するまで使われません。",
+  "agent.version.description": "利用者のチャット・実行は公開中の版で動き、下書きの変更は公開するまで使われません。",
   "agent.version.retention": "直近 {count} 版を保存します（公開中の版は常に残ります）。",
   "agent.version.empty": "まだ公開していません。",
   "agent.version.number": "版",
@@ -912,7 +879,7 @@ const agentJa = {
   "agent.version.publish": "公開",
   "agent.version.publishTitle": "v{version} として公開しますか?",
   "agent.version.publishMessage": "保存した下書きの内容が、利用者のチャット・実行で使われるようになります。",
-  "agent.version.saveBeforePublish": "保存していない変更があります。公開するには先に保存してください（公開するのは保存した下書きです）。",
+  "agent.version.saveBeforePublish": "保存していない変更があります。公開するには先に保存してください。",
   "agent.version.published": "v{version} として公開しました",
   "agent.version.publishedBadge": "公開中 v{version}",
   "agent.version.unpublished": "未公開",
@@ -924,13 +891,13 @@ const agentJa = {
   "agent.skillPolicy.label": "スキルの更新",
   "agent.skillPolicy.pinned": "公開の版に固定する（推奨）",
   "agent.skillPolicy.latest": "常に最新のスキルを使う",
-  "agent.skillPolicy.helper": "固定すると、スキルを変えても公開中の業務 Agent は変わらず、差分を確かめてから再公開で取り込みます。常に最新は開発・検証用で、スキルの変更がすぐに利用者のチャット・実行に出ます（公開して反映）。",
+  "agent.skillPolicy.helper": "固定すると、スキルを変えても公開中の業務 Agent は変わりません。常に最新は、変更がすぐ利用者に出ます。",
   "agent.skillUpdates.bannerTitle": "スキルの更新があります（{count} 件の業務 Agent）",
-  "agent.skillUpdates.bannerHint": "公開中の版に固定したスキルが、公開の後に変わりました。利用者のチャット・実行は前の中身で動いています。差分と評価で確かめてから、まとめて再公開できます。",
+  "agent.skillUpdates.bannerHint": "利用者のチャット・実行は前の中身で動いています。差分と評価で確かめてから、まとめて再公開できます。",
   "agent.skillUpdates.review": "確かめて取り込む",
   "agent.skillUpdates.view": "差分を見る",
   "agent.skillUpdates.sheetTitle": "スキルの更新を取り込む",
-  "agent.skillUpdates.sheetHint": "選んだ業務 Agent に、公開中の版の内容のままスキルの今の中身を固定した新しい版を公開します（下書きの変更は公開しません）。公開の後は Toast の「取り消す」か、版の履歴から前の版へ戻せます。",
+  "agent.skillUpdates.sheetHint": "スキルの今の中身を固定した新しい版を公開します（下書きの変更は公開しません）。公開の後も前の版へ戻せます。",
   "agent.skillUpdates.publish": "選んだ {count} 件を再公開",
   "agent.skillUpdates.selectAll": "すべて選ぶ",
   "agent.skillUpdates.selectNone": "選択を外す",
@@ -963,17 +930,17 @@ const agentJa = {
   "agent.skillUpdates.deleted": "削除: ",
   "agent.skillUpdates.none": "公開中の版から変わったスキルはありません。",
   "loading.skillUpdates": "スキルの差分を読み込んでいます",
-  "agent.version.skillsUpdatedHint": "公開中の版（v{version}）に固定したスキルが、公開の後に変わりました: {skills}。利用者のチャット・実行は固定した前の中身で動いています。下書き（品質評価の「下書き」）は今のスキルで動くので、評価で確かめてから「公開」で取り込んでください。",
-  "agent.version.skillsNotPinned": "公開中の版（v{version}）はスキルの中身を固定していません（固定の導入より前の版）。スキルを変えると利用者のチャット・実行もすぐに変わります。「公開」すると今のスキルを固定します。",
+  "agent.version.skillsUpdatedHint": "公開中の版（v{version}）に固定したスキルが変わりました: {skills}。品質評価の「下書き」で確かめてから「公開」で取り込んでください。",
+  "agent.version.skillsNotPinned": "公開中の版（v{version}）はスキルを固定していないため、スキルの変更がすぐ利用者に出ます。「公開」すると今のスキルを固定します。",
   "agent.version.pinnedSkills": "固定したスキル",
   "agent.version.notPinned": "固定なし（今のスキル）",
-  "agent.version.unpublishedHint": "この業務 Agent はまだ公開していません。公開するまで利用者のチャット・実行には使えません（保存した下書きは「試す」のタブで試せます）。",
+  "agent.version.unpublishedHint": "公開するまで利用者のチャット・実行には使えません。保存した下書きは「試す」のタブで試せます。",
   "agent.share.personalBadge": "個人",
   "agent.share.requestedBadge": "共有を申請中",
   "agent.share.rejectedBadge": "共有の申請が却下",
   "agent.share.ownerMissing": "削除された利用者",
   "agent.share.title": "共有",
-  "agent.share.description": "この業務 Agent はあなただけが使えます。部署などに共有するには、Agent 管理に申請します。承認されると組織の業務 Agent になり、変更は Agent 管理が行います。",
+  "agent.share.description": "共有を申請して承認されると、組織の業務 Agent になり、変更は Agent 管理が行います。",
   "agent.share.note": "Agent 管理への一言",
   "agent.share.noteHelper": "だれに、何のために使ってほしいかを書くと、確かめやすくなります。",
   "agent.share.publishFirst": "公開してから申請できます。",
@@ -987,7 +954,7 @@ const agentJa = {
   "agent.share.reviewRequested": "{name} さんが共有を申請しています（{date}）。",
   "agent.share.approve": "承認",
   "agent.share.approveTitle": "「{name}」の共有を承認しますか?",
-  "agent.share.approveMessage": "組織の業務 Agent になり、申請した利用者は変更できなくなります。ロールに割り当てるまで、申請した本人も使えなくなります。承認した後、権限管理でロールに割り当ててください。",
+  "agent.share.approveMessage": "組織の業務 Agent になり、申請した利用者は変更できなくなります。ロールに割り当てるまで、本人も使えません。",
   "agent.share.approvedNoticeMany": "{count} 件の業務 Agent の共有が承認され、組織の業務 Agent になりました。使うには管理者によるロールへの割り当てが必要です。",
   "agent.share.approvedList": "共有が承認された業務 Agent の一覧",
   "agent.share.approvedNotice": "「{name}」の共有が承認され、組織の業務 Agent になりました。使うには管理者によるロールへの割り当てが必要です。",
@@ -1002,7 +969,7 @@ const agentJa = {
   "agent.share.rejected": "共有の申請を却下しました",
   "agent.share.rejectFailed": "共有の申請を却下できませんでした。{reason}",
   "agent.output.title": "出力の項目",
-  "agent.output.description": "回答で決まった項目を返させます。定義すると、回答のときに項目の値を記録させ、チャットに表と CSV で出します。",
+  "agent.output.description": "定義すると、回答のときに項目の値を記録させ、チャットに表と CSV で出します。",
   "agent.output.empty": "出力の項目はありません",
   "agent.output.emptyHint": "回答を文だけで返します。項目を足すと、記録した値を表で確かめられます。",
   "agent.output.label": "表示名",
@@ -1030,9 +997,8 @@ const agentJa = {
   "agent.editor.tab.settings": "設定",
   "agent.editor.tab.try": "試す",
   "agent.try.title": "下書きで試す",
-  "agent.try.description": "保存した下書きに質問し、回答と使ったツールを確かめます。公開するまで利用者のチャットには使われません。",
   "agent.try.empty.title": "質問を入力して、保存した下書きを試します",
-  "agent.try.empty.hint": "同じ会話の中では、前の質問と回答を踏まえて答えます。設定を直したら保存し、新しい会話で試し直せます。",
+  "agent.try.empty.hint": "設定を直したら保存し、新しい会話で試し直せます。",
   "agent.try.unsaved": "保存していない変更があります。保存すると、変更を反映した下書きで試せます。",
   "agent.try.disabled": "無効の業務 Agent は試せません。有効にしてから試してください。",
   "agent.version.restore": "この版に戻す",
@@ -1068,19 +1034,13 @@ const agentJa = {
   "capability.viewAudit": "監査ログの参照の権限",
   "capability.admin": "Agent 管理の権限",
   "capability.buildAgents": "自分の業務 Agent の作成の権限",
-  "security.permissions.subtitle":
-    "ロールごとに、使える画面（機能権限）と利用できる業務 Agentを設定します。ロールの作成・名称変更・アーカイブはロール管理で行います。",
-  "security.permissions.listHint":
-    "ロールを選ぶと、付与している機能権限の件数と利用できる業務 Agentを確認できます。",
+  "security.permissions.subtitle": "ロールごとに、使える画面と利用できる業務 Agent を設定します。",
   // 一覧の列（既定 20rem）の検索欄に収まる長さ（#1891 / #2282）。
   "security.permissions.searchPlaceholder": "ロール・権限・対象で絞り込み",
-  "security.permissions.formHint":
-    "機能権限と、利用できる業務 Agentを設定します。保存すると、このロールのユーザーへ次回リクエストから反映されます。",
-  "security.permissions.permissionsHint":
-    "メニュー権限は画面表示を許可します。参照権限・実行権限・管理権限は、関連する画面のメニュー権限を自動的に付与します。",
+  "security.permissions.formHint": "保存すると、このロールのユーザーに次の操作から反映されます。",
+  "security.permissions.permissionsHint": "参照・実行・管理の権限は、関連する画面のメニュー権限も自動で付与します。",
   "security.permissions.agents": "利用できる業務 Agent",
-  "security.permissions.agentsHint":
-    "このロールの利用者がチャット・実行履歴・承認・監査ログで扱える業務 Agentを選択します。何も選ばない場合、このロールでは業務 Agentを利用できません。",
+  "security.permissions.agentsHint": "何も選ばないと、このロールでは業務 Agent を使えません。",
   "security.permissions.agentsAll": "すべての業務 Agent",
   "security.permissions.agentsSearch": "業務 Agentを検索",
   "security.permissions.agentsSearchPlaceholder": "業務 Agent名・ID・説明で絞り込み",
@@ -1088,10 +1048,8 @@ const agentJa = {
   "security.permissions.agentsNoResults": "条件に一致する業務 Agentがありません。",
   "security.permissions.agentsLoadWarning":
     "業務 Agentの候補を読み込めませんでした。ロール一覧は表示できます。詳細: {message}",
-  "security.permissions.agentsManagedAll":
-    "Agent 管理の権限により、すべての業務 Agentを利用できます。個別選択は不要です。",
-  "security.permissions.agentsSystemAdmin":
-    "SYSTEM_ADMIN はすべての業務 Agentを自動的に利用できます。個別設定は不要です。",
+  "security.permissions.agentsManagedAll": "Agent 管理の権限があるため、すべての業務 Agent を使えます。",
+  "security.permissions.agentsSystemAdmin": "SYSTEM_ADMIN はすべての業務 Agent を使えます。",
   "security.permissions.agentDisabled": "無効",
 
   // 未保存変更の離脱ガードと作業状態の保持（#87）
@@ -1102,12 +1060,9 @@ const agentJa = {
   "guard.closeConfirm": "破棄して閉じる",
   "workspace.draftNotSaved": "入力中の内容をこのタブに一時保存できませんでした。移動や再読込の前に確認します。",
 
-  "page.agents.subtitle": "業務の指示・スキル・使うモデルを定義し、組み込みの実行環境で実行する",
-  "page.runtimes.subtitle": "業務 Agent を実行する組み込みの実行環境の状態と、使うモデルを確認します。",
+  "page.agents.subtitle": "業務の指示・スキル・使うモデルを定義します。",
   "runtime.refresh": "最新情報を取得",
   "runtime.builtin.title": "組み込みの実行環境",
-  "runtime.builtin.description":
-    "業務 Agent をこの製品の中で実行します（OpenAI Agents SDK）。モデルは OCI Enterprise AI の Responses API を使い、ツールの実行は承認・監査を通します。",
   "runtime.builtin.ready": "実行できます",
   "runtime.builtin.notReady": "設定が必要",
   "runtime.builtin.sdk": "SDK",
@@ -1123,18 +1078,13 @@ const agentJa = {
 
   // 保存先（#839）。memory の構成では、作成・変更した内容がバックエンドの再起動で消える。
   "storage.notice.title": "作成・変更した内容は、バックエンドの再起動で消えます",
-  "storage.notice.memoryBackend":
-    "データベースは設定済みですが、保存先がメモリのため、業務 Agent・スキル・外部接続・実行の履歴・自動実行・品質評価などをデータベースに保存していません。",
-  "storage.notice.restartRequired":
-    "データベースは設定済みですが、バックエンドの起動時には未設定だったため、業務 Agent・スキル・外部接続・実行の履歴・自動実行・品質評価などを保存していません。",
-  "storage.notice.databaseNotConfigured":
-    "データベースが未設定のため、業務 Agent・スキル・外部接続・実行の履歴・自動実行・品質評価などを保存していません。",
-  "storage.notice.checkpointInvalid":
-    "データベースは設定済みですが、保存済みの実行の記録（checkpoint）全体を読み込めなかったため、上書きしないよう業務 Agent・スキル・外部接続・実行の履歴などをデータベースに保存していません。",
+  "storage.notice.memoryBackend": "データベースは設定済みですが、保存先がメモリのため、作成した内容をデータベースに保存していません。",
+  "storage.notice.restartRequired": "データベースは設定済みですが、バックエンドの起動時には未設定だったため、作成した内容を保存していません。",
+  "storage.notice.databaseNotConfigured": "データベースが未設定のため、作成した内容を保存していません。",
+  "storage.notice.checkpointInvalid": "保存済みの実行の記録を読み込めなかったため、上書きしないよう、作成した内容をデータベースに保存していません。",
   "storage.notice.openRuntime": "保存先を確認",
   "storage.notice.askAdmin": "保存先をデータベースに切り替えるよう、システム管理者に依頼してください。",
   "storage.card.title": "保存先",
-  "storage.card.description": "業務 Agent・スキル・外部接続・実行の履歴・自動実行・品質評価などを保存する場所です。",
   "storage.card.persistent": "保存しています",
   "storage.card.notPersistent": "再起動で消えます",
   "storage.card.backend": "保存先",
@@ -1143,8 +1093,7 @@ const agentJa = {
   "storage.card.databaseNotConfigured": "未設定",
   "storage.card.repairedRuns": "起動時に直した実行",
   "storage.card.count": "{count} 件",
-  "storage.card.repairedRunsHint":
-    "終わった実行に残った承認待ちの取消など、整合しない状態を直して読み込みました。直した内容は各実行の経過に残っています。",
+  "storage.card.repairedRunsHint": "整合しない状態を直して読み込みました。直した内容は各実行の経過に残っています。",
   "storage.skipped.title": "読み込めなかった記録があります",
   "storage.skipped.body":
     "実行 {runs} 件・業務 Agent {agents} 件は、形が崩れているなどの理由で直せなかったため読み込んでいません。保存先には元の内容のまま残しています。",
@@ -1154,10 +1103,8 @@ const agentJa = {
   "storage.backend.file": "ファイル（開発・検証用）",
   "storage.backend.oracle_checkpoint": "Oracle AI Database",
   "storage.backend.oracle_normalized": "Oracle AI Database（監査用の表も書き込む）",
-  "storage.fix.memoryBackend":
-    "バックエンドの設定（agent/backend/.env）で保存先にメモリを指定しています。AGENT_RUNTIME_REPOSITORY_BACKEND の指定を消す（既定の auto）か、データベースにして、バックエンドを再起動してください。テーブルは運用設定 > システムテーブルで作成済みのものを使います。",
-  "storage.fix.restartRequired":
-    "保存先はバックエンドの起動時に決まります。起動時はデータベースが未設定だったため、メモリにしています。バックエンドを再起動すると、データベースに保存します。",
+  "storage.fix.memoryBackend": "バックエンドの設定（agent/backend/.env）の AGENT_RUNTIME_REPOSITORY_BACKEND を消す（既定の auto）かデータベースにして、バックエンドを再起動してください。",
+  "storage.fix.restartRequired": "バックエンドを再起動すると、データベースに保存します。",
   "storage.fix.databaseNotConfigured":
     "システム設定 > データベースを設定し、運用設定 > システムテーブルでテーブルを作成してから、バックエンドを再起動してください。保存先は自動でデータベースになります。",
   "storage.fix.databaseNotConfiguredExplicit":
@@ -1170,11 +1117,8 @@ const agentJa = {
   "page.approvals.subtitle": "外部データ・副作用を伴うツール呼び出しを確かめて、承認・却下する",
   "page.audit.subtitle": "業務 Agent の実行をまたいで、ツールの実行・承認・警告の記録を検索する",
   "page.tools.subtitle": "登録済みツールの契約・権限・監査タグ",
-  "page.settings.rag.subtitle": "業務 RAG は外部サービスとして接続する",
-  "page.settings.nl2sql.subtitle": "構造化データ取得は外部 NL2SQL として接続する",
   "page.settings.mcp.subtitle": "RAG・NL2SQL・外部の MCP と、外部の Agent（A2A）の接続先と認証を管理する",
-  "page.settings.toolPolicy.subtitle":
-    "組み込みのツールと外部接続（RAG・NL2SQL・外部の MCP・外部の Agent）のツールごとに、自動で実行するか・承認を求めるか・拒否するかと、既定の動作を管理する",
+  "page.settings.toolPolicy.subtitle": "ツールごとに、自動で実行するか・承認を求めるか・拒否するかを管理する",
 
   "common.empty.title": "まだデータがありません",
   "common.skipToMain": "本文へスキップ",
@@ -1277,7 +1221,6 @@ const agentJa = {
   "run.section.timeline": "処理の経過",
   "run.section.approvals": "承認",
   "run.section.processDetails": "処理の詳細",
-  "run.section.processDetailsDescription": "イベントの記録・ストリームの接続・識別子",
   "run.fact.agent": "業務 Agent",
   "run.fact.startedAt": "開始日時",
   "run.fact.finishedAt": "終了日時",
@@ -1317,8 +1260,7 @@ const agentJa = {
   "run.filter.executor.others": "他の人が実行",
   // 自分では操作できない待ち（system_admin が実行した Run の承認・Agent 自身の確認。#1928・#1954）。
   "run.waitingForExecutor": "システム管理者（{name}）の承認・回答を待っています",
-  "run.waitingForExecutorDetail":
-    "この実行はシステム管理者の権限で動いているため、承認・回答・再開は実行したシステム管理者だけができます。",
+  "run.waitingForExecutorDetail": "承認・回答・再開は、実行したシステム管理者だけができます。",
   // Run のきっかけ（実行履歴・監査ログの列。#1874）。
   "run.source": "きっかけ",
   "run.source.user": "画面",
@@ -1333,14 +1275,11 @@ const agentJa = {
   "run.form.arguments": "引数 JSON",
   "run.form.submit": "実行を作成",
   "run.detail": "実行の詳細",
-  "run.detailDescription": "回答と処理の経過を確認し、必要に応じて技術的な詳細や監査ログを調べます",
   "run.reviewTitle": "評価と改善",
   "run.noRunnableAgents": "実行できる業務 Agent がありません。業務 Agent を有効にして、版を公開してください。",
   "run.createForbidden": "実行を作成する権限がありません。",
   "run.history": "実行履歴",
-  "run.historyDescription": "質問を選ぶと、実行の詳細を全幅で確認できます",
   "run.timeline": "イベントの記録",
-  "run.timelineDescription": "モデルが呼んだツールと承認の判断を時系列で確かめます",
   "run.timeline.empty": "イベントはまだありません",
   "run.events.filter": "種類",
   "run.events.first": "最初へ",
@@ -1354,9 +1293,8 @@ const agentJa = {
   "run.timeline.warning": "警告",
   "run.artifacts": "成果物",
   // 「成果物」は実行が利用者に渡す出力（表の結果・ファイルなど）だけ。内部の記録は監査ログで見る（#2403）。
-  "run.artifactsDescription": "この実行が作った表・ファイルなど、利用者が使う出力です",
   "run.audit": "監査ログ",
-  "run.auditDescription": "ツールの実行の判断・権限・承認と、実行が残した内部の記録（元の JSON）を確かめます",
+  "run.auditDescription": "ツールの実行の判断・権限・承認と、内部の記録（元の JSON）",
   "run.noAudit": "監査ログはまだありません",
   "run.auditPolicy": "ポリシー",
   "run.auditApproval": "承認",
@@ -1382,8 +1320,7 @@ const agentJa = {
   "resultTable.close": "{name}を閉じる",
   "run.waitingApproval": "承認待ち",
   "run.outcomeUnknown.title": "外部への書き込みの結果が不明です",
-  "run.outcomeUnknown.detail":
-    "相手に届いた後に応答を受け取れませんでした。反映済みかもしれないため、相手のシステムで操作の ID を手がかりに確かめてください。同じ操作を再実行すると重複する可能性があります。",
+  "run.outcomeUnknown.detail": "相手に届いた後に応答を受け取れませんでした。相手のシステムで操作の ID を手がかりに反映を確かめてください（再実行すると重複することがあります）。",
   "run.outcomeUnknown.item": "{tool}（操作の ID: {key}）",
 
   "run.progress.queued": "実行の開始を待っています",
@@ -1395,7 +1332,6 @@ const agentJa = {
   "run.rejectTitle": "ツールの実行を却下しますか?",
   "run.sqlHidden": "SQL は非表示です",
   "run.runtime": "実行環境",
-  "run.form.runtimeHint": "組み込みの実行環境（OCI Enterprise AI のモデル）で実行します。",
   "run.timeline.runtime": "実行環境",
   "run.timeline.externalRun": "外部の実行 ID",
   "run.actions": "操作",
@@ -1405,14 +1341,12 @@ const agentJa = {
   "run.cancelTitle": "実行をキャンセルしますか?",
   "run.guardrailWarning": "安全検査の警告",
   "run.stream": "ストリーム",
-  "run.streamDescription": "終わっていない実行のイベントを SSE で受け取り、画面を自動で更新します。",
   "run.stream.idle": "受信していません",
   "run.stream.open": "受信中",
   "run.stream.failed": "停止",
   // SSE の購読が切れたとき（#215）。自動の再接続はしない。
   "run.stream.stoppedTitle": "イベントの購読を停止しました",
-  "run.stream.sseFailed":
-    "SSE の接続が切れたため、イベントの自動更新を停止しました。権限とログイン状態を確認してから再接続してください。",
+  "run.stream.sseFailed": "接続が切れたため、イベントの自動更新を停止しました。権限とログイン状態を確かめてから再接続してください。",
   "run.stream.reconnect": "再接続",
   "audit.csvFailed": "CSV をダウンロードできませんでした",
 
@@ -1466,8 +1400,7 @@ const agentJa = {
   "settings.toolPolicy.reason.trusted_connection": "信頼した接続の外部の Agent",
   "settings.toolPolicy.reason.read_only": "読み取り専用のツール",
   "settings.toolPolicy.reason.annotation": "ツールの注釈（readOnlyHint）が読み取り専用",
-  "settings.toolPolicy.reason.untrusted_annotation":
-    "読み取り専用の注釈はあるが、接続が注釈を信頼していないため未指定ツールの既定動作（外部の接続は既定で信頼しない）",
+  "settings.toolPolicy.reason.untrusted_annotation": "注釈を信頼しない接続のため、未指定ツールの既定動作",
   "settings.toolPolicy.reason.default_mode": "未指定ツールの既定動作",
   // 外部接続のツール（#1814）。
   "settings.toolPolicy.connection": "接続",
@@ -1497,26 +1430,21 @@ const agentJa = {
   "settings.mcpServers.oauthClientSecret": "OAuth Client Secret",
   "settings.mcpServers.oauthScope": "OAuth Scope",
   "settings.mcpConnections.title": "外部接続",
-  "settings.mcpConnections.description":
-    "業務 Agent がスキルから使う接続先（MCP のサーバーと、A2A で呼ぶ外部の Agent）です。RAG と NL2SQL は標準の接続で、実行を作った利用者として呼びます。",
+  "settings.mcpConnections.description": "業務 Agent がスキルから使う接続先（MCP のサーバーと、A2A で呼ぶ外部の Agent）です。",
   "settings.mcpConnections.add": "接続を追加",
   "settings.mcpConnections.addTitle": "外部接続を追加",
   "settings.mcpConnections.empty": "外部接続はありません",
   "settings.mcpConnections.serverId": "接続 ID",
-  "settings.mcpConnections.serverIdHint":
-    "スキルから接続を指定する ID です。英数字・「-」・「_」で 40 文字以内。登録後は変更できません。",
+  "settings.mcpConnections.serverIdHint": "英数字・「-」・「_」で 40 文字以内。登録後は変更できません。",
   "settings.mcpConnections.url": "MCP の URL",
   "settings.mcpConnections.urlHint": "接続先の MCP（streamable HTTP）の URL を http:// または https:// から入力します。",
-  "settings.mcpConnections.urlHintBuiltin":
-    "製品の /api/mcp です。配備では {env} で設定して変えられなくなります。この環境では未設定のため、ここで設定できます。",
+  "settings.mcpConnections.urlHintBuiltin": "製品の /api/mcp です。配備の {env} が未設定のため、ここで設定できます。",
   "settings.mcpConnections.urlHintLocked":
     "配備（{env}）で設定した URL です。変えるときは配備の設定を変えて、Agent を再起動します。",
   "settings.mcpConnections.labelHintBuiltin": "標準の接続の名前は変えられません。",
   "settings.mcpConnections.builtinTitle": "標準の接続",
-  "settings.mcpConnections.builtinLocked":
-    "RAG / NL2SQL を呼ぶために配備で設定した接続です。削除と、名前・URL・認証方式の変更はできません。タイムアウトは変えられます。",
-  "settings.mcpConnections.builtinUnlocked":
-    "RAG / NL2SQL を呼ぶ標準の接続です。削除と、名前・認証方式の変更はできません。配備で URL が設定されていないため、URL はここで設定できます。",
+  "settings.mcpConnections.builtinLocked": "配備で設定した接続のため、名前・URL・認証方式は変えられません。",
+  "settings.mcpConnections.builtinUnlocked": "削除と、名前・認証方式の変更はできません。URL は配備で未設定のため、ここで設定できます。",
   "settings.mcpConnections.source": "由来",
   "settings.mcpConnections.sourceBuiltin": "標準",
   "settings.mcpConnections.sourceEnv": ".env の宣言",
@@ -1539,8 +1467,7 @@ const agentJa = {
   "settings.mcpConnections.deleteFailed": "外部接続を削除できませんでした",
   "settings.mcpConnections.confirmDeleteTitle": "外部接続を削除しますか?",
   "settings.mcpConnections.tools": "ツール",
-  "settings.mcpConnections.toolsDescription":
-    "接続が公開しているツール（tools/list）です。ログイン中の利用者として取得するため、接続の確認にも使えます。",
+  "settings.mcpConnections.toolsDescription": "接続が公開しているツールです。接続の確認にも使えます。",
   "settings.mcpConnections.fetchTools": "ツールを取得",
   "settings.mcpConnections.configureFirst": "接続を使えるように設定すると、ツールを取得できます。",
   "settings.mcpConnections.approval": "承認",
@@ -1549,27 +1476,22 @@ const agentJa = {
   "settings.mcpConnections.autoByDefault": "承認なし（標準の既定）",
   // ツールの注釈の信頼（#1832。外部の接続は既定でオフ。#1875）。
   "settings.mcpConnections.trustAnnotations": "ツールの注釈（readOnlyHint）を信頼する",
-  "settings.mcpConnections.trustAnnotationsHelper":
-    "オフ（既定）では、この接続が読み取り専用（readOnlyHint）と示すツールも、ツール権限で指定しない限り承認を求めます。MCP の仕様では、ツールの注釈は呼び先の自己申告で、信頼しないサーバーの注釈は判断に使わないよう求めています。接続先とツールを確かめ、信頼できる接続だけオンにしてください。",
+  "settings.mcpConnections.trustAnnotationsHelper": "オフ（既定）では、読み取り専用の注釈があるツールも承認を求めます。信頼できる接続だけオンにします。",
   "settings.mcpConnections.trustAnnotationsConfirmTitle": "ツールの注釈を信頼しますか？",
-  "settings.mcpConnections.trustAnnotationsConfirmDescription":
-    "注釈を信頼すると、{name} が読み取り専用（readOnlyHint）と申告したツールは、ツール権限で指定しない限り承認なしで実行されます。MCP の仕様では、ツールの注釈は呼び先の自己申告で、信頼しないサーバーの注釈は判断に使わないよう求めています。書き込みのツールに読み取り専用の注釈が付いていると、承認を経ずに変更が行われます。接続先を管理しているか、ツールの一覧を確かめてからオンにしてください（保存すると反映します）。",
+  "settings.mcpConnections.trustAnnotationsConfirmDescription": "注釈を信頼すると、{name} が読み取り専用と申告したツールは、ツール権限で指定しない限り承認なしで実行されます。書き込みのツールに読み取り専用の注釈が付いていると、承認を経ずに変更が行われます（保存すると反映します）。",
   "settings.mcpConnections.trustAnnotationsConfirm": "信頼する",
   "settings.mcpConnections.trustAnnotationsThisConnection": "この接続",
-  "settings.mcpConnections.trustAnnotationsBuiltin":
-    "標準の接続（RAG / NL2SQL）は、ツールの性質を Agent が知っているため注釈を常に使います。",
+  "settings.mcpConnections.trustAnnotationsBuiltin": "標準の接続（RAG / NL2SQL）は注釈を常に使います。",
   "settings.mcpConnections.needsApproval": "承認が必要",
   // プロトコル（MCP / A2A）と、A2A の接続（外部の Agent）の項目（#5932）。
   "settings.mcpConnections.protocol": "プロトコル",
   "settings.mcpConnections.protocolMcp": "MCP",
   "settings.mcpConnections.protocolA2a": "A2A（外部の Agent）",
   "settings.mcpConnections.protocolA2aShort": "A2A",
-  "settings.mcpConnections.protocolHint":
-    "MCP は MCP のサーバーのツールを使います。A2A は、外部の Agent にメッセージを送る 1 つのツールになります。",
+  "settings.mcpConnections.protocolHint": "A2A は、外部の Agent にメッセージを送る 1 つのツールになります。",
   "settings.mcpConnections.protocolHintBuiltin": "標準の接続のプロトコルは変えられません。",
   "settings.mcpConnections.urlA2a": "Agent の endpoint の URL",
-  "settings.mcpConnections.urlHintA2a":
-    "外部の Agent の A2A の endpoint（メッセージの送り先）の URL を http:// または https:// から入力します。",
+  "settings.mcpConnections.urlHintA2a": "外部の Agent の A2A の endpoint の URL を http:// または https:// から入力します。",
   "settings.mcpConnections.urlHintExample": "入力する形: {example}",
   "settings.mcpConnections.urlHintBuiltinA2a":
     "Oracle AI Data Platform の画面で Agent を配備すると分かる endpoint の URL を入力します。",
@@ -1582,12 +1504,10 @@ const agentJa = {
   "settings.mcpConnections.presetNone": "指定なし",
   "settings.mcpConnections.presetHint": "選ぶと、プロトコル・認証・タイムアウトと URL の先頭が入ります。",
   "settings.mcpConnections.preset.aidp_agent": "AI Data Platform の Agent",
-  "settings.mcpConnections.builtinA2a":
-    "Oracle AI Data Platform に配備した Agent を呼ぶ標準の接続です。削除と、名前・プロトコル・認証方式の変更はできません。Agent の endpoint の URL とタイムアウトは、ここで設定できます。",
+  "settings.mcpConnections.builtinA2a": "標準の接続のため、変えられるのは Agent の endpoint の URL とタイムアウトだけです。",
   "settings.mcpConnections.authOciSignature": "OCI 署名",
   "settings.mcpConnections.authBuiltinHintA2a": "Oracle AI Data Platform の Agent は OCI 署名で呼びます。",
-  "settings.mcpConnections.ociSignatureHint":
-    "「システム設定 › OCI 認証」の API キーでリクエストに署名します。接続ごとの資格情報は持ちません。",
+  "settings.mcpConnections.ociSignatureHint": "「システム設定 › OCI 認証」の API キーでリクエストに署名します。",
   "settings.mcpConnections.ociSignatureStatus": "OCI 署名の状態",
   "settings.mcpConnections.ociSignatureKey": "OCI 認証の API キー",
   "settings.mcpConnections.ociSignatureKeyHint":
@@ -1595,17 +1515,13 @@ const agentJa = {
   "settings.mcpConnections.missingOciSignature":
     "OCI 認証の API キーが未設定か、読み込めません。「システム設定 › OCI 認証」で設定してください。",
   "settings.mcpConnections.trustA2a": "この接続の Agent を承認なしで呼ぶ",
-  "settings.mcpConnections.trustA2aHelper":
-    "オフ（既定）では、ツール権限で指定しない限り、この接続の Agent を呼ぶ前に承認を求めます。オンにすると承認なしで呼びます。相手の Agent が書き込むことがあるため、オンでも送信後の失敗では送り直しません。接続先の Agent を確かめ、信頼できる接続だけオンにしてください。",
-  "settings.mcpConnections.trustA2aBuiltin":
-    "標準の接続（Oracle AI Data Platform の Agent）は、既定で承認なしで呼びます。承認を求めるときは、ツール権限でそのツールを指定します。相手の Agent が書き込むことがあるため、送信後の失敗では送り直しません。",
+  "settings.mcpConnections.trustA2aHelper": "オフ（既定）では、この接続の Agent を呼ぶ前に承認を求めます。信頼できる接続だけオンにします。",
+  "settings.mcpConnections.trustA2aBuiltin": "標準の接続は既定で承認なしで呼びます。承認を求めるときは、ツール権限でそのツールを指定します。",
   "settings.mcpConnections.trustA2aConfirmTitle": "この接続の Agent を承認なしで呼びますか？",
-  "settings.mcpConnections.trustA2aConfirmDescription":
-    "オンにすると、{name} の Agent は、ツール権限で指定しない限り承認なしで呼ばれます。相手の Agent が書き込むことがあります（送信後の失敗では送り直しません）。接続先の Agent が何をするかを確かめてから、オンにしてください。",
+  "settings.mcpConnections.trustA2aConfirmDescription": "オンにすると、{name} の Agent は、ツール権限で指定しない限り承認なしで呼ばれます。相手の Agent が書き込むことがあります（送信後の失敗では送り直しません）。",
   "settings.mcpConnections.trustA2aConfirm": "承認なしで呼ぶ",
   "settings.mcpConnections.autoTrustedConnection": "承認なし（信頼した接続）",
-  "settings.mcpConnections.toolsDescriptionA2a":
-    "Agent card（名前・説明）を読み、この Agent にメッセージを送るツールを確かめます。接続の確認にも使えます。",
+  "settings.mcpConnections.toolsDescriptionA2a": "Agent card を読み、この Agent にメッセージを送るツールを確かめます。",
   "settings.mcpConnections.fetchSucceededA2a": "{name} の Agent card を取得しました。",
   "settings.mcpConnections.agentCard": "Agent card",
   "settings.mcpConnections.agentCardName": "Agent の名前",
@@ -1621,7 +1537,6 @@ const agentJa = {
   "nav.skills": "スキル",
   "page.skills.subtitle": "業務 Agent に割り当てる指示と、使うツールを管理する",
   "skills.title": "スキル",
-  "skills.description": "ビルトインのスキルに加え、ファイル・環境変数で定義したスキルと、実行時に追加したスキルを一覧・管理します。",
   "skills.add": "スキルを追加",
   "skills.edit": "編集",
   "skills.delete": "削除",
@@ -1640,7 +1555,7 @@ const agentJa = {
   "skills.instructions": "指示",
   "skills.references": "参照文書（references/）",
   "skills.mcpRequirements": "MCP 依存 (JSON)",
-  "skills.mcpRequirementsHint": "server_id と許可する tool_names の配列。業務 Agent の画面には表示されません。",
+  "skills.mcpRequirementsHint": "server_id と許可する tool_names の配列。",
   "skills.id": "ID",
   "skills.name": "名前",
   "skills.idRequired": "ID を入力してください。",
@@ -1684,7 +1599,7 @@ const agentJa = {
   "agent.list": "業務 Agent 一覧",
   "agent.basic": "基本情報",
   "agent.model": "モデル",
-  "agent.modelHint": "この Agent の実行に使う OCI Enterprise AI のモデル。空のままにすると既定のテキストモデルを使います。",
+  "agent.modelHint": "空のままにすると既定のテキストモデルを使います。",
   "agent.modelDefault": "既定のテキストモデル",
   "agent.modelDefaultWith": "既定のテキストモデル（{model}）",
   "agent.modelMissing": "{model}（登録から削除されたモデル）",
@@ -1698,8 +1613,6 @@ const agentJa = {
   "mcpServers.connection": "接続",
   "approval.list": "承認一覧",
   "approval.detail": "承認の詳細",
-  "approval.listDescription": "対象を選んで、ツールの実行内容を確認してから判断します。",
-  "approval.detailDescription": "目標・承認理由・引数を確認して、ツールの実行を承認または却下します。",
   "approval.argumentsDescription": "この内容でツールを呼び出します。対象と範囲を確認してください。",
   "approval.reason": "承認が必要な理由",
   "approval.id": "承認 ID",
@@ -1860,8 +1773,7 @@ const agentJa = {
   "agent.skillPicker.missingDescription": "登録されていないスキルです（{id}）。選択を外して保存してください。",
   // 下書き・公開中の版が選んだのに今は無いスキル（#5342。API の unavailable_skill_ids と、下書きの選択の見つからないスキル）。
   "agent.skillUnavailable.title": "削除されたスキルが選ばれています",
-  "agent.skillUnavailable.message":
-    "次のスキルは削除されたため使えません: {skills}。下書きでの実行と、常に最新のスキルを使う業務 Agent の実行は失敗します。スキルを選び直して保存し、公開してください。",
+  "agent.skillUnavailable.message": "次のスキルは削除されたため使えません: {skills}。スキルを選び直して保存し、公開してください。",
   // 回答をそのまま返すスキル（API の final_answer_tools。#5342）。業務 Agent の指示で回答の書き方は変わらない。
   "agent.finalAnswer.badge": "RAG の回答をそのまま返す",
   "agent.finalAnswer.notice": "回答は RAG がそのまま返します（書き方は検索・回答プロファイルで設定します）。対象のスキル: {skills}",
@@ -1869,37 +1781,30 @@ const agentJa = {
   "agent.dataScope.title": "データの範囲",
   // 回答前の確認（#1839）。用語は 3 製品で同じ（platform の UX 契約 confirm-before-answer.md）。
   "agent.clarification.title": "回答前の確認",
-  "agent.clarification.description":
-    "曖昧な質問に答える前に、確認事項を利用者に確かめるかを決めます。チャットの回答に使い、品質評価・自動実行は確認せずに前提を示して回答します。",
+  "agent.clarification.description": "チャットの回答に使い、品質評価・自動実行は確認せずに前提を示して回答します。",
   "agent.clarification.policy": "曖昧な質問の扱い",
   "agent.clarification.policy.confirm": "確認してから回答する",
   "agent.clarification.policy.assume": "前提を示して回答する",
-  "agent.clarification.policyHint":
-    "前提を示すときは確認事項を聞かず、何を前提にしたかを回答の中で示します。データベース（NL2SQL）の確認は NL2SQL の業務プロファイルの方針に従います。",
+  "agent.clarification.policyHint": "データベース（NL2SQL）の確認は、NL2SQL の業務プロファイルの方針に従います。",
   "agent.clarification.maxRounds": "確認の上限（往復）",
   "agent.clarification.maxRounds.default": "既定（3 回）",
   "agent.clarification.maxRounds.value": "{count} 回",
-  "agent.clarification.maxRoundsHint":
-    "最初の確認を 1 回目に数えます。上限の回の後は、決まらない点を前提を示して回答します。",
+  "agent.clarification.maxRoundsHint": "上限の後は、決まらない点を前提を示して回答します。",
   // 資料・データで確かめていない回答（#5859）。資料・業務データのツールを 1 つも呼ばずに作った回答の扱い。
   "agent.ungroundedAnswer.title": "資料・データで確かめていない回答",
-  "agent.ungroundedAnswer.description":
-    "資料・業務データのツールを 1 つも呼ばずに作った回答を、利用者に出すかを決めます。チャット・品質評価・自動実行の回答に使います。",
+  "agent.ungroundedAnswer.description": "資料・業務データのツールを 1 つも呼ばずに作った回答を、利用者に出すかを決めます。",
   "agent.ungroundedAnswer.policy": "利用者への表示",
   "agent.ungroundedAnswer.policy.annotate": "注意を付けて表示する",
   "agent.ungroundedAnswer.policy.refuse": "表示せず「お答えできません」と返す",
   // {notice} は backend の注意の文（GET /api/runtime/status の ungrounded_notice）。
   "agent.ungroundedAnswer.policyHint":
     "注意を付ける: 回答の下に「{notice}」を表示します。／お答えできません: 資料・データを調べずに作った回答と、作成したファイルは表示しません。",
-  "agent.dataScope.description":
-    "この業務 Agent が使えるプロファイルを決めます。選んだ範囲の外は実行時に使えません（利用者が使えないプロファイルは、範囲に入れても使えません）。",
+  "agent.dataScope.description": "選んだ範囲の外は使えません（利用者が使えないプロファイルは、範囲に入れても使えません）。",
   "agent.dataScope.nl2sql.title": "データ問い合わせ（NL2SQL）",
-  "agent.dataScope.nl2sql.description": "SQL を生成する対象の業務プロファイル。",
   "agent.dataScope.nl2sql.label": "使える業務プロファイル",
   "agent.dataScope.nl2sql.default": "既定の業務プロファイル",
   "agent.dataScope.nl2sql.loading": "業務プロファイルを読み込んでいます",
   "agent.dataScope.rag.title": "ナレッジ検索（RAG）",
-  "agent.dataScope.rag.description": "検索するナレッジベースと回答の決まりをまとめた、検索・回答プロファイル。",
   "agent.dataScope.rag.label": "使える検索・回答プロファイル",
   "agent.dataScope.rag.default": "既定の検索・回答プロファイル",
   "agent.dataScope.rag.loading": "検索・回答プロファイルを読み込んでいます",
@@ -1908,7 +1813,7 @@ const agentJa = {
   "agent.dataScope.mode.multiple": "{count} 件から選ぶ",
   "agent.dataScope.hint.unset": "選ばないと、実行する利用者が使えるすべてのプロファイルから、実行時に選びます。",
   "agent.dataScope.hint.single": "このプロファイルだけを使います（実行時に選びません）。",
-  "agent.dataScope.hint.multiple": "選んだ中から実行時に選びます。範囲の外を指定した呼び出しは実行しません。",
+  "agent.dataScope.hint.multiple": "選んだ中から実行時に選びます。",
   "agent.dataScope.defaultHint": "プロファイルを指定しない呼び出しに使います。",
   "agent.dataScope.search": "プロファイルを検索して追加…",
   "agent.dataScope.empty": "あなたが使えるプロファイルがありません",
@@ -1937,8 +1842,7 @@ const agentJa = {
   "settings.mcpConnections.apiKeyHide": "API キーを隠す",
   "settings.mcpConnections.oauthSecretShow": "OAuth Client Secret を表示",
   "settings.mcpConnections.oauthSecretHide": "OAuth Client Secret を隠す",
-  "settings.mcpConnections.urlMaskedHint":
-    "保存済みの URL の資格情報は「***」で伏せて表示しています。URL を変えずに保存すると、保存済みの URL を使い続けます。資格情報は「認証」の欄へ移してください。",
+  "settings.mcpConnections.urlMaskedHint": "URL の資格情報は「***」で伏せています（変えずに保存しても保存済みの URL を使います）。資格情報は「認証」の欄へ移してください。",
   "run.search": "質問・実行 ID・業務 Agent で絞り込み",
   "run.filter.all": "すべて",
   "run.filter.kind.notEvaluation": "品質評価以外",
@@ -1961,8 +1865,7 @@ const agentJa = {
   // 承認して今後は自動で実行（#1832）。
   "approval.approveAlways": "承認して今後は自動で実行",
   "approval.approveAlwaysTitle": "承認して、今後「{tool}」を自動で実行しますか?",
-  "approval.approveAlwaysDescription":
-    "この呼び出しを承認し、ツール権限の「{tool}」のポリシーを「自動実行」に変えます。すべての業務 Agent・利用者の実行で、このツールは承認なしで実行されます。元に戻すにはツール権限で変えてください。",
+  "approval.approveAlwaysDescription": "ツール権限の「{tool}」を「自動実行」に変え、すべての業務 Agent・利用者の実行で承認なしにします。ツール権限で戻せます。",
   "approval.approvedAlways": "承認しました。今後「{tool}」は自動で実行します",
   "approval.decided": "ツールの実行を承認しました",
   "approval.rejected": "ツールの実行を却下しました",

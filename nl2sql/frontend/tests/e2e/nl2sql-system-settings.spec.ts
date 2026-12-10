@@ -1612,7 +1612,7 @@ test("Endpoint URL の公式ドキュメントをキーボードで開き、未�
   await expect(docsLink).toHaveAttribute("target", "_blank");
   await expect(docsLink).toHaveAttribute("rel", "noopener noreferrer");
   await expect(endpoint).toHaveAccessibleDescription(
-    /OpenAI-compatible base URL を \/openai\/v1 まで.*\/responses.*path は補いません.*公式ドキュメント/,
+    /OpenAI-compatible base URL を \/openai\/v1 まで入力します.*公式ドキュメント/,
   );
   await endpoint.fill("https://unsaved.example.com/openai/v1");
   await endpoint.press("Tab");
@@ -1956,7 +1956,7 @@ test("登録モデルは入力の上限の隣に出力の上限を持ち、入�
   await expect(output).toHaveValue("32768");
   // 入力の上限と取り違えないよう、両方の説明に違いを書く。
   await expect(page.locator("#enterprise-model-max-output-tokens-help")).toContainText(
-    "推論の token も含まれる場合があります"
+    "モデルによっては推論の token を含みます"
   );
   await expect(page.locator("#enterprise-model-max-input-tokens-help")).toContainText(
     "入力と出力を合わせたコンテキスト長"
@@ -2045,7 +2045,7 @@ test("ターシャリ接続は Endpoint URL と API key だけで設定し、登
   await expect(endpoint).toHaveAttribute("placeholder", "https://api.openai.com/v1");
   // Endpoint URL は入力どおり使う（#1440）。書き方（path まで）と例を説明に出す。
   await expect(endpoint).toHaveAccessibleDescription(
-    /base URL を path まで.*https:\/\/api\.openai\.com\/v1.*https:\/\/api\.deepseek\.com\/v1.*path は補いません/,
+    /base URL を path まで.*https:\/\/api\.openai\.com\/v1.*https:\/\/api\.deepseek\.com\/v1/,
   );
   await expect(apiKey).toHaveAttribute("placeholder", /^sk-/);
 
@@ -2099,7 +2099,7 @@ test("legacy JSON の原因と復旧方法を表示し、保存時に既存 Key 
 
   await page.goto("/settings/model");
   await expect(page.getByText("旧 JSON に API Key が残っています")).toBeVisible();
-  await expect(page.getByText(/原因: 旧形式の model-settings.json/)).toBeVisible();
+  await expect(page.getByText(/この画面で保存すると、API Key を .env へ移して/)).toBeVisible();
   await page.getByRole("button", { name: "OCI Enterprise AI: 保存" }).click();
 
   expect(savedRequests).toHaveLength(1);
@@ -2422,7 +2422,7 @@ test("ADB のリージョンの保存値が xx-synthetic-1 でも画面を出し
   const adbCard = page.locator("#adb-management");
   const region = adbCard.getByRole("combobox", { name: "リージョン", exact: true });
   const unsupported = adbCard.getByText(
-    "保存済みのリージョン xx-synthetic-1 はサポートしていません。候補からリージョンを選んで保存してください。"
+    "保存済みのリージョン xx-synthetic-1 はサポートしていません。候補から選んで保存してください。"
   );
   await expect(region).toContainText("xx-synthetic-1");
   await expect(unsupported).toBeVisible();
@@ -2835,7 +2835,7 @@ test("OCI 認証材料不足を 375px で案内し、作成操作を無効化す
   await expect(readinessStatus).toContainText("Fingerprint");
   await expect(readinessStatus).toContainText("秘密鍵のファイル権限 (0600)");
   await expect(readinessStatus).toContainText(
-    "OCI 認証設定を確認して、修正後に状態を再取得してください。"
+    "OCI 認証設定を直してから、状態を再取得してください。"
   );
   await expect(card.getByRole("link", { name: "OCI 認証設定を開く" })).toHaveCount(0);
   const initialStatusRequests = statusRequests;

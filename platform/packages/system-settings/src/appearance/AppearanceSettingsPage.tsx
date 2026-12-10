@@ -36,7 +36,7 @@ export function AppearanceSettingsPage({ theme, onThemeChange, messages, probeCa
   const m = { ...APPEARANCE_MESSAGES, ...messages };
   return (
     <>
-      <PageHeader wide title={m.title} subtitle={m.subtitle} />
+      <PageHeader wide title={m.title} />
       <PageBody wide className="grid gap-4">
         <Card>
           <CardHeader>

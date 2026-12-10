@@ -163,14 +163,26 @@ def test_stages_follow_processing_order_with_content() -> None:
 
 
 def test_every_stage_phase_and_part_has_screen_copy() -> None:
+    """部品が 2 つ以上の段は、送る順に 1 つの欄にまとめるときの見出しを部品ごとに持つ（#6273）。
+
+    欄のラベル（part.<id>）が要るのは、編集欄の部品と、部品が 1 つの段の部品だけ。
+    """
     keys = set(re.findall(r'^\s*"(settings\.answerPrompts\.[^"]+)":', frontend_i18n_text(), re.M))
     expected = {f"settings.answerPrompts.phase.{phase}" for phase in PROMPT_PHASES}
-    for stage in PROMPT_STAGES:
-        expected.add(f"settings.answerPrompts.phase.{stage.phase}.description")
-        expected.add(f"settings.answerPrompts.stage.{stage.id}")
-        expected.add(f"settings.answerPrompts.stage.{stage.id}.condition")
-        expected.update(f"settings.answerPrompts.part.{part_id}" for part_id, _ in stage.parts)
-    assert sorted(expected - keys) == []
+    headings: set[str] = set()
+    for stage in readonly_prompt_stages():
+        stage_id, parts = str(stage["id"]), stage["prompts"]
+        assert isinstance(parts, list)
+        expected.add(f"settings.answerPrompts.stage.{stage_id}")
+        expected.add(f"settings.answerPrompts.stage.{stage_id}.condition")
+        for part in parts:
+            if part.get("prompt_key") in STAGE_PROMPT_REFS or len(parts) == 1:
+                expected.add(f"settings.answerPrompts.part.{part['id']}")
+            if len(parts) > 1:
+                headings.add(f"settings.answerPrompts.partHeading.{stage_id}.{part['id']}")
+    assert sorted((expected | headings) - keys) == []
+    # 使われない見出しを残さない。
+    assert sorted({key for key in keys if ".partHeading." in key} - headings) == []
 
 
 def test_all_runtime_instructions_use_markdown_sections() -> None:

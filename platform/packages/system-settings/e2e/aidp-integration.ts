@@ -29,4 +29,4 @@ export const AIDP_OPEN_LINK_TEST_ID = "settings-aidp-open-link";
 export const AIDP_DB_USER_EXISTS_BADGE = "DB ユーザー: 作成済み";
 export const AIDP_DB_USER_UNKNOWN_BADGE = "DB ユーザー: 確認できません";
 export const AIDP_CATALOG_GUIDE =
-  "External Catalog の登録は Oracle AI Data Platform の画面で行います";
+  "Oracle AI Data Platform の画面（Master Catalog › Create catalog › External catalog）で";

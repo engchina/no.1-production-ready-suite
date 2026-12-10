@@ -116,7 +116,6 @@ export function Nl2SqlExecutionOptionsPanel({
         hidden={!open}
         className={open ? "grid gap-3 border-t border-border p-3" : "hidden"}
       >
-        <p className="text-xs leading-5 text-fg-muted">{t("nl2sql.executionOptions.hint")}</p>
         <div className="grid gap-3 md:grid-cols-2">
           <OptionCheckbox
             checked={rewriteUseGlossary}

@@ -422,7 +422,7 @@ test("承認して今後は自動で実行すると、確認でポリシーの�
   await detailAction(page, "承認して今後は自動で実行");
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("今後「crm__update_order」を自動で実行しますか?");
-  await expect(dialog).toContainText("ツール権限の「crm__update_order」のポリシーを「自動実行」に変えます");
+  await expect(dialog).toContainText("ツール権限の「crm__update_order」を「自動実行」に変え");
   await expect(dialog).toContainText("承認 ID: approval-layout");
   await page.screenshot({ path: testInfo.outputPath("approval-always-allow-dialog.png") });
   await dialog.getByRole("button", { name: "承認して今後は自動で実行", exact: true }).click();

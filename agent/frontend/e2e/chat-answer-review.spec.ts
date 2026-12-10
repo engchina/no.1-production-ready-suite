@@ -260,7 +260,7 @@ test("実行の詳細は内部の記録を成果物に出さず、監査ログ�
   // 出すものが無いので「成果物」の節ごと出さない。
   await expect(page.getByTestId("run-artifacts-section")).toHaveCount(0);
   await expect(page.getByTestId("run-audit-section")).toContainText(
-    "ツールの実行の判断・権限・承認と、実行が残した内部の記録（元の JSON）を確かめます"
+    "ツールの実行の判断・権限・承認と、内部の記録（元の JSON）"
   );
 
   // 管理者（既定のローカル利用者）は監査ログを開いて、内部の記録を 1 行ずつ見る。

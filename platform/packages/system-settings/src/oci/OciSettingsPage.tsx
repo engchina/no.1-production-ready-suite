@@ -13,7 +13,6 @@ import {
   TextField,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   FormActionBar,
@@ -454,7 +453,6 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               <KeyRound size={16} className="text-accent-fg" aria-hidden />
               {t("settings.oci.auth.cardTitle")}
             </CardTitle>
-            <CardDescription>{t("settings.oci.auth.cardDescription")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             {configError ? (
@@ -498,7 +496,6 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
                 onValueChange={(value) => updateDraft("userOcid", value)}
                 disabled={busy}
                 error={errorText(errors.userOcid, "userOcid")}
-                helper={t("settings.oci.helper.userOcid")}
                 placeholder="ocid1.user.oc1.."
                 width="full"
                 className="col-span-full"
@@ -511,7 +508,6 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
                 onValueChange={(value) => updateDraft("tenancyOcid", value)}
                 disabled={busy}
                 error={errorText(errors.tenancyOcid, "tenancyOcid")}
-                helper={t("settings.oci.helper.tenancyOcid")}
                 placeholder="ocid1.tenancy.oc1.."
                 width="full"
                 className="col-span-full"
@@ -524,7 +520,6 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
                 onValueChange={(value) => updateDraft("fingerprint", value)}
                 disabled={busy}
                 error={errorText(errors.fingerprint, "fingerprint")}
-                helper={t("settings.oci.helper.fingerprint")}
                 placeholder="12:34:56:78:90:ab:cd:ef"
                 // フィンガープリントは 47 文字（16 バイトのコロン区切り）が入る lg。
                 width="lg"
@@ -579,7 +574,6 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               <Cloud size={16} className="text-accent-fg" aria-hidden />
               {t("settings.oci.storage.title")}
             </CardTitle>
-            <CardDescription>{t("settings.oci.storage.description")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <FormGrid>
@@ -1018,8 +1012,6 @@ function PrivateKeyDropzoneField({
     keyFileExists === false && fileState !== "success" ? t("settings.oci.keyFile.missing") : "";
   // 読み込んだ直後の操作の結果だけを出す。設定済みかどうかはラベルの行のバッジが示す（#6255）。
   const statusMessage = fileState === "success" ? t("settings.oci.privateKey.loaded") : "";
-  // 説明は用途だけ（状態で変えない）。
-  const helper = t("settings.oci.privateKey.help");
   return (
     // FormGrid の行に 1 つの欄なので、補足・警告は行の幅で折り返す（外枠を行の幅まで広げる。#5817）。
     <div id={id} className={cn("min-w-0 space-y-2", FIELD_BOX_AUTO_TEXT_CLASS)}>
@@ -1034,7 +1026,6 @@ function PrivateKeyDropzoneField({
         selectedText={
           isConfigured ? t("settings.oci.privateKey.replaceCta") : ""
         }
-        hint={helper}
         status={
           <StatusBadge
             className="py-0"

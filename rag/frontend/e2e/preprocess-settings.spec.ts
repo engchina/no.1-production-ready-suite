@@ -28,20 +28,18 @@ for (const viewport of [
     await expect(page.getByRole("radio", { name: "変換なし", exact: true })).toHaveAccessibleDescription(/原本をそのまま解析/);
     // text_normalize は廃止(in-process 正規化撤去)。radio として出ないことを確認する。
     await expect(page.getByRole("radio", { name: /文字コード→UTF-8/ })).toHaveCount(0);
-    await expect(page.getByRole("radio", { name: "Office→PDF", exact: true })).toHaveAccessibleDescription(/Word・PowerPoint の文書.*PDF にしてから解析/);
+    await expect(page.getByRole("radio", { name: "Office→PDF", exact: true })).toHaveAccessibleDescription(/Word・PowerPoint.*PDF にしてから解析/);
     // CSV→JSONL・Excel→JSONL の順で、使う解析エンジンも説明に出す（#2457）。
     const csv = page.getByRole("radio", { name: "CSV→JSONL", exact: true });
     const excel = page.getByRole("radio", { name: "Excel→JSONL", exact: true });
     const word = page.getByRole("radio", { name: "Word→JSONL", exact: true });
-    await expect(csv).toHaveAccessibleDescription(/表頭を除くデータの 1 記録/);
-    await expect(excel).toHaveAccessibleDescription(
-      /Excel ファイル\(\.xls・\.xlsx・マクロ付きの \.xlsm、テンプレートの \.xltx・\.xltm\)/
-    );
+    await expect(csv).toHaveAccessibleDescription(/CSV の 1 行を、列名と値の組の記録/);
+    await expect(excel).toHaveAccessibleDescription(/Excel の表の 1 行を、列名と値の組の記録/);
     await expect(csv).toHaveAccessibleDescription(/構造化レコード JSONL/);
-    await expect(excel).toHaveAccessibleDescription(/保存済みの計算結果/);
-    await expect(word).toHaveAccessibleDescription(/ページ番号は付けません/);
+    await expect(excel).toHaveAccessibleDescription(/マクロは実行しません/);
+    await expect(word).toHaveAccessibleDescription(/画像・ヘッダー・フッターは読みません/);
     // Word→JSONL は Excel→JSONL の直後（#2457）。
-    await expect(word).toHaveAccessibleDescription(/見出しの下の段落・リスト・表のまとまり/);
+    await expect(word).toHaveAccessibleDescription(/見出しの下の段落・リスト・表を 1 件の記録/);
     const values = await page
       .getByRole("radio")
       .evaluateAll((items) => items.map((item) => (item as HTMLInputElement).value));

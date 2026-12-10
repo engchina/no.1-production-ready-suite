@@ -214,10 +214,10 @@ describe("認証画面", () => {
         brand={brand}
         routes={routes}
         entryRoute={() => "/"}
-        messages={{ loginSubtitle: "RAG コンソールにサインインします。" }}
+        messages={{ loginTitle: "RAG コンソールにログイン" }}
       />,
     );
-    expect(html).toContain("RAG コンソールにサインインします。");
+    expect(html).toContain("RAG コンソールにログイン");
     expect(html).toContain("ログインユーザーID");
   });
 

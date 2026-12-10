@@ -1,10 +1,10 @@
 ---
 title: "回答フロー・親子階層・解析の仕様と設定"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: rag
 created: 2026-09-25
-updated: 2026-12-07
+updated: 2026-12-10
 ---
 
 # 回答フロー・親子階層・解析の仕様と設定
@@ -237,7 +237,7 @@ LLM と VLM は、プロジェクト全体で openai SDK（OCI OpenAI 互換の 
 | 分類フィルタ・基準日 | 検索要求 | RAG 検索 > 詳細条件 >「文書の分類で絞り込む」（`filters` の `large_category` / `middle_category` / `small_category` / `as_of`） |
 | 旧版を含める | 検索要求 | `filters` の `include_superseded=true`（既定は含めない。#1248）。MCP の `rag_search` / `rag_chat` は真偽値の引数 `include_superseded: true`（#1392） |
 | 回答生成の役割と回答の書き方（`generation.role`） | global | 取込・検索・回答設定 > 回答プロンプト（生成の指示のうち、信頼の境界・引用・出力の形の固定の部分はコードが必ず足し、編集できない。検索・回答の内部の段の指示は、使われる条件とともに各設定画面で読むだけ。一覧は `app/rag/answer_prompts.py` の `PROMPT_STAGES`。#4782。生成の system は 役割の文 →（検索・回答プロファイルの「回答の指示に足す文」があれば、その Step）→ 固定の部分 の順に組み立てる。#5848） |
-| 図・画像の読み取りプロンプト（`image_retrieval`） | global | 取込・検索・回答設定 > 文書解析（常に表示。文書のレシピで Vision を有効にしたとき、解析エンジンに関係なく使う） |
+| 図・画像の読み取りプロンプト（`image_retrieval`）と共通の読み取り指示（`picture_description.rules`） | global | 取込・検索・回答設定 > 文書解析（常に表示。文書のレシピで Vision を有効にしたとき、解析エンジンに関係なく使う）。system・対象（図 / 表）の指示・周辺の入力（画像・記録・原ファイルの図形）の読み方・出力形式はコードの固定の指示で、送る順に 1 つの読み取り専用の欄で示す（システムが付ける入力の契約と対応するため。#6273） |
 
 KB（ナレッジベース）は検索対象の範囲を決めるだけで、上記のどれも持たない。
 

@@ -208,7 +208,7 @@ async function mockProfilePage(page: Page, persistenceMode: "memory" | "oracle" 
 const DATABASE_UNAVAILABLE_MESSAGE =
   "データベースが停止しているか、ネットワーク経由で到達できません。データベース設定で起動状態と接続情報を確認してから、再試行してください。";
 const DATABASE_SETTINGS_HINT =
-  "OCI 認証・アップロード保存先・モデル・データベース・外観と証明書の各設定ページは引き続き利用できます。";
+  "設定のページ（OCI 認証・モデル・データベースなど）は引き続き使えます。";
 
 async function expectDatabaseGate(
   page: Page,
@@ -289,7 +289,7 @@ test("未設定でも共通の起動案内から設定ページを Gate 外で�
   const settingsLink = await expectDatabaseGate(page, {
     title: "データベースの接続情報が未設定です",
     message:
-      "NL2SQL の各機能（SQL 生成・データ準備・改善・運用）を利用するには、まずデータベースの接続情報を設定してください。設定が完了すると、この画面は自動的に利用できるようになります。",
+      "NL2SQL を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
     actionHref: "/settings/database",
   });
   await expect(page.getByText(/RAG 機能/)).toHaveCount(0);
@@ -328,11 +328,10 @@ test("migration 未適用では通常機能を止め、システムテーブル�
   const systemTablesLink = await expectDatabaseGate(page, {
     title: "システムテーブルの作成・更新が必要です",
     message:
-      "データベースには接続できています。NL2SQL のシステムテーブルが作成されていないか、未適用の更新（migration）があります。運用設定の「システムテーブル」で作成・更新してから、再試行してください。",
+      "データベースには接続できていますが、システムテーブルが未作成か未適用の更新があります。運用設定の「システムテーブル」で作成・更新してから再試行してください。",
     actionName: "システムテーブルを開く",
     actionHref: "/settings/system-tables",
-    settingsHint:
-      "OCI 認証・アップロード保存先・モデル・データベース・システムテーブル・外観と証明書の各設定ページは引き続き利用できます。",
+    settingsHint: "設定のページ（システムテーブル・データベース・モデルなど）は引き続き使えます。",
   });
 
   await page.route("**/api/settings/database/system-tables", (route) =>
@@ -543,7 +542,7 @@ test("接続設定の不備は診断コードと補足を示し、ok の診断�
   await expectDatabaseGate(page, {
     title: "データベースの接続情報が未設定です",
     message:
-      "NL2SQL の各機能（SQL 生成・データ準備・改善・運用）を利用するには、まずデータベースの接続情報を設定してください。設定が完了すると、この画面は自動的に利用できるようになります。",
+      "NL2SQL を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
     actionHref: "/settings/database",
   });
   await expect(page.getByText("診断コード: walletless_tls_dsn_required", { exact: true })).toBeVisible();

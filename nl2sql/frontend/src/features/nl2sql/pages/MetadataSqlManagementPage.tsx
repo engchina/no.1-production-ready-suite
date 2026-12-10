@@ -833,7 +833,6 @@ function MetadataTargetGrid({
         headingId={`${pageId}-targets-heading`}
         icon={Table2}
         title={t("metadataSql.targets.title")}
-        description={t("metadataSql.targets.hint")}
         // 件数は見出しのバッジではなく、ツールバーの右の ListCount 1 か所に出す（#1891）。選択の数は状態なので見出しに残す。
         action={<StatusBadge icon={false} variant="info" label={t("metadataSql.targets.selected", { count: selectedKeys.length })} />}
       />
@@ -1041,7 +1040,6 @@ function MetadataInputPanel({
       <DbObjectPanelHeader
         icon={FileText}
         title={t("metadataSql.input.title")}
-        description={t("metadataSql.input.hint")}
       />
 
       {detailsLoading ? (
@@ -1193,7 +1191,6 @@ function MetadataExecutePanel({
       <DbObjectPanelHeader
         icon={Code2}
         title={t("metadataSql.execute.title")}
-        description={t("metadataSql.execute.hint")}
         action={
           generated ? (
             <StatusBadge icon={false} variant={metadataSourceVariant(generated)} label={metadataSourceLabel(generated)} />

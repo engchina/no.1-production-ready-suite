@@ -33,6 +33,7 @@ import {
 } from "./DocumentClassificationFields";
 import { DocumentPreview } from "./DocumentPreview";
 import { DocumentSectionsPanel } from "./DocumentSectionsPanel";
+import { HeadingLevelInferenceNote } from "./HeadingLevelInferenceNote";
 import { DocumentSummaryPanel } from "./DocumentSummaryPanel";
 import { LanguagePackRecipeSummary, languagePackBuildText } from "./LanguagePackDocumentPanel";
 import { languagePackBuildNotice } from "./LanguagePackDocumentPanel.logic";
@@ -1744,6 +1745,7 @@ export function DocumentWorkspace({
             ) : null}
             {unaligned && inspectorTab !== "export" && inspectorTab !== "navigation" ? <Banner severity={scopeStatus === "version_mismatch" ? "warning" : "info"} className="mb-2">{t(scopeStatus === "version_mismatch" ? "flow.inspector.versionMismatch" : "flow.inspector.unmapped")}</Banner> : null}
             {inspectorTab === "navigation" ? <div role="tabpanel" id="inspector-panel-navigation" aria-labelledby="inspector-tab-navigation" tabIndex={0} className="relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]">
+              <HeadingLevelInferenceNote record={parsedExtraction.headingLevelInference} />
               <DocumentSectionsPanel documentId={documentId} recipeId={selectedRecipeId} onPageSelect={selectPage}
                 onSectionSelect={section => {
                   if (section.page_start !== null) { setSectionFocus(null); selectPage(section.page_start); }
@@ -2377,9 +2379,6 @@ function PhaseJobRow({
           />
         ) : null}
       </dl>
-      {active ? (
-        <FormStatus tone="info" size="xs" className="mt-2" message={t("flow.jobs.activeHint")} />
-      ) : null}
       {job.skip_reason === INGESTION_SKIP_REASON_SUPERSEDED ? (
         <FormStatus
           tone="warning"
@@ -3498,12 +3497,9 @@ function DocumentKnowledgeBaseEditor({
       aria-labelledby="document-knowledge-bases-title"
       data-testid="document-knowledge-bases"
     >
-      <div>
-        <h3 id="document-knowledge-bases-title" className="text-sm font-semibold text-fg">
-          {t("documents.knowledgeBases.title")}
-        </h3>
-        <p className="mt-1 text-xs text-fg-muted">{t("documents.knowledgeBases.description")}</p>
-      </div>
+      <h3 id="document-knowledge-bases-title" className="text-sm font-semibold text-fg">
+        {t("documents.knowledgeBases.title")}
+      </h3>
 
       {membership.isError ? (
         // 欄の値（今の所属先）を読み取れなかった。欄は文書詳細に含まれる所属情報で出し、失敗と再試行を添える（#4817）。

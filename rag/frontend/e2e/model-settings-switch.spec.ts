@@ -163,9 +163,10 @@ for (const viewport of [
     await expect(page.getByRole("heading", { name: ".env プレビュー" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "JSON プレビュー" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "運用メモ" })).toHaveCount(0);
+    // API key の欄は実装の説明を出さない（D-6264）。
     await expect(
       page.getByText("OpenAI-compatible gateway の Bearer 認証で使います。")
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(page.getByPlaceholder("業務 RAG 標準").first()).toBeVisible();
 
     await expectControlContentToBeVerticallyCentered(
@@ -905,7 +906,7 @@ for (const viewport of [
       expect(Math.abs(effortBox!.y - connectionBox!.y)).toBeLessThan(1);
     }
     // 説明（none は送らない・保存の前にテスト）を欄から読める。
-    await expect(effort1).toHaveAccessibleDescription(/none は指定を送らず.*「テスト」で確認/);
+    await expect(effort1).toHaveAccessibleDescription(/none は指定を送らず、モデルの既定を使います/);
     await effort1.click();
     await expect(
       page.getByRole("listbox", { name: "モデル 1 の推論の量" }).getByRole("option")
@@ -955,7 +956,7 @@ for (const viewport of [
     const limit1 = page.getByRole("spinbutton", { name: "モデル 1 の入力の上限（tokens）" });
     // 値の無い保存済みのモデルは既定の 128000。
     await expect(limit1).toHaveValue("128000");
-    await expect(limit1).toHaveAccessibleDescription(/入力と出力を合わせたコンテキスト長.*token 予算/);
+    await expect(limit1).toHaveAccessibleDescription(/入力と出力を合わせたコンテキスト長.*出力の上限は別の設定です/);
     if (viewport.name === "desktop") {
       // xl〜2xl は 1 つのモデルの欄を 2 列に並べる（表の形は 2xl から）。入力の上限は接続の下の左の列。
       const connectionBox = await page.getByRole("combobox", { name: "モデル 1 の接続" }).boundingBox();
@@ -1022,7 +1023,7 @@ for (const viewport of [
     // 値の無い保存済みのモデルは空欄で、使う値（API の既定）を placeholder と説明に出す（#5334）。
     await expect(image2).toHaveValue("");
     await expect(image2).toHaveAttribute("placeholder", "1792");
-    await expect(image2).toHaveAccessibleDescription(/画像 1 枚を何 token として数えるか/);
+    await expect(image2).toHaveAccessibleDescription(/画像 1 枚を数える token 数/);
     await expect(image2).toHaveAccessibleDescription(/未入力のときは 1792 を使います/);
     // placeholder は欄の幅に収める（#5395）。
     expect(await findClippedPlaceholders(page, { root: "#enterprise-model-catalog" })).toEqual([]);
@@ -1077,7 +1078,7 @@ for (const viewport of [
     // 推論の量が Select AI に効かない注記は読める。
     await expect(
       page.getByRole("combobox", { name: "モデル 1 の推論の量" })
-    ).toHaveAccessibleDescription(/Select AI・Select AI Agent には、この画面の推論の量は送信しません/);
+    ).toHaveAccessibleDescription(/Select AI・Select AI Agent には送りません/);
 
     await page.getByRole("button", { name: "登録モデル: 保存" }).click();
     await expect(page.getByText("登録モデルを保存しました。").first()).toBeVisible();
@@ -1148,7 +1149,7 @@ for (const viewport of [
     await page.goto("/settings/model");
     const embedding = page.getByRole("combobox", { name: "埋め込みモデルのリージョン", exact: true });
     await expect(embedding).toContainText("ap-tokyo-1");
-    await expect(page.getByText("既存の接続先は変更していません。", { exact: false })).toBeVisible();
+    await expect(page.getByText("ap-osaka-1 か us-chicago-1 を選び直して保存してください。", { exact: false }).first()).toBeVisible();
     await embedding.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`genai-old-tokyo-${viewport.name}.png`), fullPage: true });
     await page.locator("#genai-rerank-model").fill("draft-rerank");
@@ -1299,8 +1300,8 @@ test("モデルの説明は初期状態で閉じ、クリックとキーボー�
   await expect(help).toHaveAttribute("data-state", "open");
   await expect(inputHelp).toBeVisible();
   await expect(inputHelp).toContainText("入力と出力を合わせたコンテキスト長");
-  await expect(help).toContainText("対応する値や効果はモデル・API により異なり");
-  await expect(help).toContainText("推論の token も含まれる場合があります");
+  await expect(help).toContainText("none は指定を送らず、モデルの既定を使います");
+  await expect(help).toContainText("モデルによっては推論の token を含みます");
   await expect(help).not.toContainText(/xai\.|openai\.|claude-|128000|32768/);
   await expect(help.getByRole("link", { name: "Oracle 公式: モデルの仕様" })).toHaveAttribute("href", "https://docs.oracle.com/en-us/iaas/Content/generative-ai/models.htm");
   // 画像 1 枚の入力の既定は API の値と出典で示す（#5334。画面に値を書き写さない）。

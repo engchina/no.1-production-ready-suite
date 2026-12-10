@@ -417,7 +417,6 @@ export function EvaluationClient() {
               <ClipboardCheck size={16} className="text-accent-fg" aria-hidden />
               {t("evaluation.conditions.title")}
             </CardTitle>
-            <CardDescription>{t("evaluation.conditions.description")}</CardDescription>
           </CardHeader>
           <CardContent>
             <form

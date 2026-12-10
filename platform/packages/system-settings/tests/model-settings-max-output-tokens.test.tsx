@@ -162,7 +162,7 @@ describe("ModelSettingsPage の登録モデルの出力の上限（#1719）", ()
     expect(help?.open).toBe(true);
     // 入力の上限と取り違えないよう、両方の説明に違いを書く。
     expect(host.querySelector("#enterprise-model-max-output-tokens-help")?.textContent).toContain(
-      "推論の token も含まれる場合があります",
+      "モデルによっては推論の token を含みます",
     );
     expect(host.querySelector("#enterprise-model-max-input-tokens-help")?.textContent).toContain(
       "出力の上限は別の設定です",

@@ -48,7 +48,7 @@ export const DEFAULT_CHAT_HISTORY_ACTION_LABELS: ChatHistoryActionLabels = {
   delete: (title) => `「${title}」を削除`,
   deleteConfirmTitle: "会話を削除しますか？",
   deleteConfirmDescription: (title) =>
-    `「${title}」を会話の履歴から削除します。削除した会話は開くことも続けることもできません。この操作は取り消せません。`,
+    `「${title}」を会話の履歴から削除します。削除した会話は開くことも続けることもできず、元に戻せません。`,
   deleteConfirm: "削除",
   deleted: "会話を削除しました。",
   deleteError: "会話を削除できませんでした。時間をおいて再試行してください。",

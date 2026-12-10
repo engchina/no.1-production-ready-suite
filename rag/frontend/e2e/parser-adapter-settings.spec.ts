@@ -109,10 +109,9 @@ for (const viewport of [
       'label[for="settings-parser-backend-structured_records_jsonl"]'
     );
     await expect(structuredRecordsCard).toContainText("記録の単位で解析");
-    await expect(structuredRecordsCard).toContainText("一般の JSONL ではなく");
-    await expect(structuredRecordsCard).toContainText("分割は「文書分割」の設定");
+    await expect(structuredRecordsCard).toContainText("一般の JSONL は対象外");
     // 構造化レコードの JSONL を作るファイル準備は 3 つとも挙げる（#2480）。
-    await expect(structuredRecordsCard).toContainText("CSV→JSONL・Excel→JSONL・Word→JSONL");
+    await expect(structuredRecordsCard).toContainText("CSV・Excel・Word→JSONL");
     await expect(structuredRecordsCard).toContainText("対応形式: JSONL");
     // 「形式で自動に回す解析エンジン」の節とスイッチは無い。
     await expect(page.getByText("形式で自動に回す解析エンジン")).toHaveCount(0);
@@ -316,27 +315,22 @@ for (const scheme of ["light", "dark"] as const) {
       "6. 文書の要約",
       "7. Wiki の構築",
     ]);
-    await expect(card).toContainText("Docling の解析結果のうち、PDF のしおりの階層を使えず");
-    await expect(card).toContainText("番号から階層を決められない見出しの割合と見出し数が設定の条件を満たす文書が対象です。");
-    await expect(card).toContainText("見出しの文字列だけ（長さの上限あり）");
-    await expect(card).toContainText("通常は対象の文書ごとに 1 回呼び出しますが");
-    await expect(card).toContainText("一時的な通信障害や流量制限などで再試行する場合があります。");
-    await expect(card).toContainText("今の階層のまま取り込みます。");
+    await expect(card).toContainText("しおりや番号から階層を決められない見出しの深さを");
+    await expect(card).toContainText("見出しの文字列だけを OCI Enterprise AI に送って推定します。");
     await expect(card).not.toContainText("PDF のしおりも見出しの番号も無い");
     // 見出しの階層の推定は既定で無効（#2277）。
     await expect(page.getByRole("switch", { name: "見出しの階層の推定（AI）" })).toHaveAttribute(
       "aria-checked",
       "false"
     );
-    await expect(card).toContainText("解析エンジンに関係なく");
+    await expect(card).toContainText("画像対応モデルで説明し、検索できる本文にします");
     await expect(card).toContainText("既定の画像対応モデル");
     await expect(card.getByRole("link", { name: "モデル設定を開く" })).toHaveAttribute("href", "/settings/model");
 
     const vision = page.getByRole("switch", { name: "図・画像を AI で読み取る" });
     const fieldExtraction = page.getByRole("switch", { name: "メタデータ/項目抽出" });
-    await expect(card).toContainText("解析した本文全体から");
-    await expect(card).toContainText("長い本文は分けて送り、部分ごとにモデルを呼び出します。");
-    await expect(card).toContainText("本文が長いほど入力トークンの総量と処理時間が増えます。");
+    await expect(card).toContainText("本文から下の項目を OCI Enterprise AI で抽出し");
+    await expect(card).toContainText("長い本文は分けて送り、呼び出しが増えます");
     await expect(card).not.toContainText("有効にすると、文書ごとにモデルの呼び出しが 1 回増えます。");
     const navigation = page.getByRole("switch", { name: "章節の要約" });
     await expect(vision).toHaveAttribute("aria-checked", "false");
@@ -344,7 +338,7 @@ for (const scheme of ["light", "dark"] as const) {
     await fieldExtraction.click();
     await expect(vision).toHaveAttribute("aria-checked", "true");
     // 項目の定義を 0 件で保存した環境で有効にすると、何も抽出しないことを知らせる（#556）。
-    await expect(card.getByText(/項目の定義が 0 件で保存されているため/)).toBeVisible();
+    await expect(card.getByText(/項目の定義が 0 件のため/)).toBeVisible();
     await expect(card.getByText("未保存の変更があります。")).toBeVisible();
 
     if (SCREENSHOT_DIR) {
@@ -510,11 +504,11 @@ for (const scheme of ["light", "dark"] as const) {
 
     const item = page.locator("#post-parse-field-extraction");
     // 長い本文は部分ごとにモデルを呼び出すことを明記する。
-    await expect(item).toContainText("長い本文は分けて送り、部分ごとにモデルを呼び出します。");
+    await expect(item).toContainText("長い本文は分けて送り、呼び出しが増えます");
     await expect(item.getByText("標準の項目", { exact: true })).toBeVisible();
     await expect(item.getByText("4 件", { exact: true })).toBeVisible();
     // 標準の項目は 0 件ではないので、何も抽出しない警告は出さない。
-    await expect(item.getByText(/0 件で保存されているため/)).toHaveCount(0);
+    await expect(item.getByText(/項目の定義が 0 件のため/)).toHaveCount(0);
 
     await item.getByText("抽出する項目の定義", { exact: true }).click();
     const editor = page.getByTestId("extraction-fields-editor");
@@ -633,7 +627,10 @@ test("章節の抽出規則を独自の規則にして保存できる", { tag: "
     "7. Wiki の構築",
   ]);
   const editor = page.getByTestId("section-rules-editor");
-  await expect(editor).toContainText("保存済みの解析結果にある見出しと階層を使います");
+  await expect(editor).toContainText("保存済みの解析結果の見出しと階層を使います");
+  // 章節の表示は次に開いたときから反映し、再処理が要るのは章節要約の作り直しだけ（D-6264 で 1 文に絞った）。
+  await expect(editor).toContainText("次に章節を表示したときから反映します");
+  await expect(editor).toContainText("既存の章節要約は、抽出から再処理すると作り直されます。");
   // 既定に戻すは「その他の操作」に畳まず、保存 → 変更を破棄 の後ろに置く（#5458）。
   await expect(editor.locator("[data-form-action-bar]").getByRole("button")).toHaveText([
     "保存",
@@ -723,7 +720,7 @@ test("図・画像の読み取りプロンプトは Vision の項目の中で編
 
   const visionItem = page.locator("#post-parse-vision");
   await visionItem.locator("summary", { hasText: "図・画像の読み取りプロンプト" }).click();
-  await expect(visionItem).toContainText("解析エンジンに関係なく");
+  await expect(visionItem).toContainText("解析済みの文書には再解析するまで反映しません。");
   await expect(visionItem.getByText("既定値", { exact: true })).toHaveCount(0);
   await expect(visionItem.getByRole("group", { name: "編集内容の操作" }).getByRole("button"))
     .toHaveText(["プロンプトを保存", "変更を破棄", "既定に戻す"]);
@@ -825,7 +822,7 @@ test("文書解析設定は使用エンジンを保存できる", async ({ page 
 
   // local は廃止。既定の Docling で解析する旨を出し、外部エンジン(Dots.OCR)を選択する。
   await expect(page.getByRole("radio", { name: /^Local/ })).toHaveCount(0);
-  await expect(page.getByText(/未選択時は既定の Docling で解析します/)).toBeVisible();
+  await expect(page.getByText(/旧『local』の設定のため、既定の Docling で解析します/)).toBeVisible();
   const dotsBackend = page.getByRole("radio", { name: /Dots\.OCR/ });
   await expect(dotsBackend).toBeEnabled();
   await dotsBackend.focus();
@@ -1791,7 +1788,7 @@ test("文書の要約は Wiki の構築の直前にあり、有効・無効を�
   const item = page.locator("#post-parse-document-summary");
   await expect(item.getByRole("heading", { name: "6. 文書の要約", exact: true })).toBeVisible();
   await expect(item.locator("xpath=following-sibling::li[1]").getByRole("heading", { name: "7. Wiki の構築" })).toBeVisible();
-  await expect(item.getByText(/モデルの呼び出しは 1 文書につき 1 回です/)).toBeVisible();
+  await expect(item.getByText(/1 文書に 1 回/)).toBeVisible();
   // 保存値が無い応答（既定）は有効。
   const toggle = item.getByRole("switch", { name: "文書の要約", exact: true });
   await expect(toggle).toBeChecked();
@@ -1809,26 +1806,40 @@ test("章節の要約は実効の対象数上限を示し不要な比較文を�
   await mockParserAdaptersWithPostParse(page, {vision_enabled: false, field_extraction_enabled: false, navigation_summary_enabled: false});
   await mockExtractionFields(page); await mockFeaturePrompts(page);
   await page.goto("/settings/parser-adapters");
-  await expect(page.getByText(/正常に処理した章節が最大 37 件/)).toBeVisible();
-  await expect(page.getByText(/モデルの呼び出し回数の上限ではありません/)).toBeVisible();
+  await expect(page.getByText(/先頭から 37 件の章節までです/)).toBeVisible();
 });
 
-test("画像の自然言語指示は保存・再読込でき、出力契約は読み取り専用", { tag: "@responsive" }, async ({ page }) => {
+// #6273: 編集できるのは「プロンプト」と「共通の読み取り指示」だけ。固定の指示と出力形式は、送る順に見出しを付けて
+// 1 つの読み取り専用の欄にまとめる。
+test("画像の共通の読み取り指示は保存・再読込でき、固定の指示は 1 つの読み取り専用の欄にまとまる", { tag: "@responsive" }, async ({ page }) => {
   await mockParserAdaptersWithPostParse(page, { vision_enabled: false, field_extraction_enabled: false, navigation_summary_enabled: false });
   await mockExtractionFields(page);
-  const parts = [["system", "システムプロンプト"], ["picture", "図・画像を読むときの対象の指示"], ["table", "表を読むときの対象の指示"], ["rules", "共通の読み取り指示"], ["contextImage", "周辺の画像があるときに足す指示"], ["contextRecords", "前後の記録や見出しがあるときに足す指示"], ["sourceShapes", "原ファイルの図形と接続線があるときに足す指示"]] as const;
+  const fixed = [
+    ["system", "システムプロンプト（常に）"],
+    ["picture", "図・画像の指示（対象が図・画像のとき）"],
+    ["table", "表の指示（対象が表のとき）"],
+    ["contextImage", "周辺の画像の読み方（周辺の画像を添えるとき）"],
+    ["contextRecords", "周辺の記録の読み方（見出し・章節・前後の記録・表・OCR の文があるとき）"],
+    ["sourceShapes", "原ファイルの図形の読み方（原ファイルの図形と接続線があるとき）"],
+  ] as const;
   const saved = new Map<string, string>();
   const requests: string[] = [];
   const builtin = "## Step 1: 合成の既定指示";
+  const rulesKey = "picture_description.rules";
   await page.route("**/api/settings/answer-prompts**", async (route) => {
     const method = route.request().method();
     const key = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)!);
     if (method === "PUT") saved.set(key, route.request().postDataJSON().content);
     if (method === "DELETE") saved.delete(key);
     if (method !== "GET") requests.push(`${method}:${key}`);
+    const part = (id: string, prompt_key: string | null = null) => ({ id, content: `## Step 1: 合成の${id}の指示`, prompt_key });
     await route.fulfill({ json: { data: {
-      prompts: ["image_retrieval", ...parts.map(([id]) => `picture_description.${id}`)].map(key => ({ key, content: saved.get(key) ?? builtin, default_content: builtin, customized: saved.has(key), required_placeholders: [], updated_at: null })),
-      stages: [{ id: "picture_description", phase: "ingestion", prompts: [...parts.map(([id]) => ({ id, content: builtin, prompt_key: `picture_description.${id}` })), { id: "contract", content: "## Step 7: 固定の出力契約", prompt_key: null }] }],
+      prompts: ["image_retrieval", rulesKey].map(key => ({ key, content: saved.get(key) ?? builtin, default_content: builtin, customized: saved.has(key), required_placeholders: [], updated_at: null })),
+      // 送る順: system → テンプレート → 共通の読み取り指示 → 対象の指示 → 周辺の読み方 → 出力形式（backend の readonly_prompt_stages）。
+      stages: [{ id: "picture_description", phase: "ingestion", prompts: [
+        part("system"), part("template", "image_retrieval"), { ...part("rules", rulesKey), content: saved.get(rulesKey) ?? builtin },
+        ...fixed.slice(1).map(([id]) => part(id)), part("contract"),
+      ] }],
     }, error_messages: [], warning_messages: [] } });
   });
   async function openInstructions() {
@@ -1838,49 +1849,56 @@ test("画像の自然言語指示は保存・再読込でき、出力契約は�
     await vision.locator("summary", { hasText: "図・画像の指示と出力形式" }).click();
     return vision.getByTestId("vision-prompt-parts");
   }
-  // 7 つの部分をそれぞれ保存・破棄・既定に戻すので、nightly の負荷（JS の coverage・再試行の trace）でも足りる時間にする。
-  test.setTimeout(70_000);
-  const fieldOf = (label: string) => instructions.getByRole("textbox", { name: label, exact: true });
-  const actionsOf = (label: string) => fieldOf(label).locator("xpath=ancestor::div[.//*[@role='group']][1]").getByRole("group");
-  const customOf = (part: string) => `## Step 1: 保存する合成の指示（${part}）`;
-  // 再読込は 1 回 3 秒ほどかかるので、部分ごとではなく、保存・既定に戻す・確かめるの段ごとに 1 回だけ行う（#4808）。
+  const custom = "## Step 1: 保存する合成の読み取り指示";
   let instructions = await openInstructions();
-  for (const [part, label] of parts) {
-    await fieldOf(label).fill(customOf(part));
-    await actionsOf(label).getByRole("button", { name: "プロンプトを保存", exact: true }).click();
-    await expect.poll(() => saved.get(`picture_description.${part}`)).toBe(customOf(part));
-  }
+  // 編集欄は共通の読み取り指示の 1 つだけ（入力テンプレートは上の「プロンプト」の欄）。
+  await expect(instructions.locator("textarea:not([readonly])")).toHaveCount(1);
+  const rules = instructions.getByRole("textbox", { name: "共通の読み取り指示", exact: true });
+  const actions = rules.locator("xpath=ancestor::div[.//*[@role='group']][1]").getByRole("group");
+  await rules.fill(custom);
+  await actions.getByRole("button", { name: "プロンプトを保存", exact: true }).click();
+  await expect.poll(() => saved.get(rulesKey)).toBe(custom);
+
   instructions = await openInstructions();
-  for (const [part, label] of parts) {
-    const key = `picture_description.${part}`;
-    const field = fieldOf(label);
-    const actions = actionsOf(label);
-    const custom = customOf(part);
-    await expect(field).toHaveValue(custom);
-    await field.fill("破棄する内容");
-    await actions.getByRole("button", { name: "変更を破棄", exact: true }).click();
-    await expect(field).toHaveValue(custom);
-    const count = requests.length;
-    await actions.getByRole("button", { name: "既定に戻す", exact: true }).click();
-    await expect(field).toHaveValue(builtin);
-    expect(requests).toHaveLength(count);
-    await actions.getByRole("button", { name: "変更を破棄", exact: true }).click();
-    await expect(field).toHaveValue(custom);
-    await actions.getByRole("button", { name: "既定に戻す", exact: true }).click();
-    await actions.getByRole("button", { name: "プロンプトを保存", exact: true }).click();
-    await expect.poll(() => saved.has(key)).toBe(false);
-    await expect(field).toHaveValue(builtin);
-  }
-  instructions = await openInstructions();
-  for (const [, label] of parts) await expect(fieldOf(label)).toHaveValue(builtin);
-  expect(saved.size).toBe(0);
-  await expect(instructions.getByRole("textbox", { name: "出力形式と上限（読み取り専用）", exact: true })).toHaveAttribute("readonly", "");
+  await expect(rules).toHaveValue(custom);
+  await rules.fill("破棄する内容");
+  await actions.getByRole("button", { name: "変更を破棄", exact: true }).click();
+  await expect(rules).toHaveValue(custom);
+  const count = requests.length;
+  await actions.getByRole("button", { name: "既定に戻す", exact: true }).click();
+  await expect(rules).toHaveValue(builtin);
+  expect(requests).toHaveLength(count);
+  await actions.getByRole("button", { name: "プロンプトを保存", exact: true }).click();
+  await expect.poll(() => saved.has(rulesKey)).toBe(false);
+  await expect(rules).toHaveValue(builtin);
+  expect(requests).toEqual([`PUT:${rulesKey}`, `DELETE:${rulesKey}`]);
+
+  // 固定の指示と出力形式は 1 つの読み取り専用の欄に、送る順に見出しを付けて並ぶ。編集欄の部品は見出しだけ。
+  const combined = instructions.getByRole("textbox", { name: "読み取り専用の指示（処理の順）", exact: true });
+  await expect(combined).toHaveAttribute("readonly", "");
+  const text = await combined.inputValue();
+  // 部品の見出しは本文の見出し（## Step 1: …）と違う形で、罫線の文字で挟む。部品と部品の間は空行 1 つ。
+  const headings = [
+    "━━ システムプロンプト（常に） ━━",
+    "━━ 入力テンプレート（上の「プロンプト」の内容） ━━",
+    "━━ 共通の読み取り指示（上の編集欄の内容） ━━",
+    ...fixed.slice(1).map(([, heading]) => `━━ ${heading} ━━`),
+    "━━ 出力形式と上限（常に） ━━",
+  ];
+  expect(text.split("\n").filter((line) => line.startsWith("━━"))).toEqual(headings);
+  expect(text).toContain("━━ システムプロンプト（常に） ━━\n## Step 1: 合成のsystemの指示\n\n━━ 入力テンプレート");
+  expect(text).not.toMatch(/\n\n\n/);
+  for (const [id] of [...fixed, ["contract"]]) expect(text).toContain(`## Step 1: 合成の${id}の指示`);
+  // 編集欄の部品の本文は、まとめた欄に重ねない。
+  expect(text).not.toContain("合成のtemplateの指示");
+  expect(text).not.toContain("合成のrulesの指示");
+  expect(text).not.toContain(builtin);
   await expect(instructions.getByText("既定値", { exact: true })).toHaveCount(0);
   await expectNoPageOverflow(page);
   await instructions.locator("summary").first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath("vision-editable-instructions.png") });
-  await instructions.getByRole("textbox", { name: "出力形式と上限（読み取り専用）", exact: true }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: test.info().outputPath("vision-contract-readonly.png") });
+  await combined.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("vision-fixed-readonly.png") });
 });
 
 // 全体の既定だけを保存し、既存の解析版を同じ用途に読み替えない。

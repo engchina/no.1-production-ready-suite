@@ -1147,7 +1147,7 @@ for (const viewport of [
     // 取消では消えない。
     await remove.click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("この操作は取り消せません");
+    await expect(dialog).toContainText("元に戻せません");
     await dialog.getByRole("button", { name: "キャンセル" }).click();
     await expect(sessions.getByRole("listitem")).toHaveCount(1);
 
@@ -2291,7 +2291,7 @@ test("選んだ登録済みQ&Aの回答は、案内と Q&A の段を出す（#51
   const notice = page.getByTestId("answer-faq-direct");
   await expect(notice).toContainText("登録済みQ&Aの回答をそのまま表示しています");
   await expect(notice).toContainText(
-    "選んだ登録済みQ&Aの回答をそのまま返しました。資料の検索と回答の生成はしていません。引用はありません。",
+    "資料の検索と回答の生成はしていないため、引用はありません。",
   );
   const summary = page.getByTestId("chat-answer-progress-summary");
   await expect(summary).toHaveText("処理の経過（2 ステップ・1.5 秒）");

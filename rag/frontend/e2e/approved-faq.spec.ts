@@ -69,9 +69,9 @@ test.describe("登録済みQ&Aの管理（質問と回答だけ）", { tag: "@re
     await page.goto("/search-answer-profiles?id=bv-1");
 
     await expect(page.getByTestId("approved-faq-visibility")).toHaveText(
-      /この検索・回答プロファイルの権限を持つ人は、全員ここのQ&Aを見られます（ナレッジベースの権限では判定しません）。/,
+      /この検索・回答プロファイルの権限を持つ人は、全員ここのQ&Aを見られます。/,
     );
-    await expect(page.getByTestId("approved-faq-visibility")).toContainText("文書としてナレッジベースに登録");
+    await expect(page.getByTestId("approved-faq-visibility")).toContainText("文書としてナレッジベースに登録してください");
     await expect(page.locator("#approved-faq-enabled-help")).toContainText("一致度 92% 以上・最大 3 件");
     await expect(page.locator("#approved-faq-enabled-help")).toContainText("選んだQ&Aの回答をそのまま返し");
     await expect(page.locator("#approved-faq-enabled-help")).not.toContainText("LLM に渡します");

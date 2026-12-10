@@ -30,7 +30,7 @@ function dbStatus(status: DbStatus, check?: string, adbLifecycleState: string | 
 }
 
 const SETTINGS_HINT =
-  "OCI 認証・アップロード保存先・モデル・データベース・外観と証明書の各設定ページは引き続き利用できます。";
+  "設定のページ（OCI 認証・モデル・データベースなど）は引き続き使えます。";
 
 async function routeAuth(page: Page) {
   await mockLocalAuth(page);
@@ -70,8 +70,7 @@ test("DB 接続済みでも schema 未作成ならシステムテーブルへ案
     title: "システムテーブルの作成・更新が必要です",
     actionName: "システムテーブルを開く",
     actionHref: "/settings/system-tables",
-    settingsHint:
-      "OCI 認証・アップロード保存先・モデル・データベース・システムテーブル・外観と証明書の各設定ページは引き続き利用できます。",
+    settingsHint: "設定のページ（システムテーブル・データベース・モデルなど）は引き続き使えます。",
   });
 
   // システムテーブルの画面（運用設定。#658）は未初期化でもゲートに塞がれずに開ける。
@@ -114,7 +113,7 @@ test("DB 未設定時も再試行を出し、Wallet の不備は診断コード�
   await page.goto("/file-list");
 
   await expectGate(page, { title: "データベースの接続情報が未設定です", actionHref: "/settings/database" });
-  await expect(page.getByText(/RAG 機能\(取込・検索・索引\)を使うには/)).toBeVisible();
+  await expect(page.getByText(/RAG を使うには、まずデータベースの接続情報を設定してください。/)).toBeVisible();
   await expect(page.getByText("診断コード: wallet_password_invalid", { exact: true })).toBeVisible();
   await expect(
     page.getByText(
@@ -372,7 +371,7 @@ for (const canManage of [true, false]) {
     await expect(notice).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("schema-updating.png") });
     await expect(notice.getByRole("heading", { name: "システムテーブルを更新中です" })).toBeVisible();
-    await expect(notice).toContainText("更新を重ねて実行する必要はありません。");
+    await expect(notice).toContainText("重ねて実行する必要はありません");
     await expect(notice.getByRole("button", { name: "状態を確認", exact: true })).toBeVisible();
     await expect(notice.getByRole("link", { name: "更新状況を確認", exact: true })).toHaveCount(canManage ? 1 : 0);
     await expect(notice).not.toContainText("診断コード:");

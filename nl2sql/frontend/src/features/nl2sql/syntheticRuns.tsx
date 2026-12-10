@@ -177,7 +177,6 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
       {run.message && !run.failure_phase && <Banner severity={run.status === "failed" ? "danger" : "warning"}>{run.message}</Banner>}
       {run.finished_at && <p className="text-sm text-fg-muted">{t("syntheticRun.finishedAt", { time: formatDateTime(run.finished_at) })}</p>}
     </>}
-    {runs.some((item) => !runFinished(item)) && <p className="text-sm text-fg-muted">{t("syntheticRun.independentRuns")}</p>}
     {runs.length > 0 && <SearchableSelectField
       labels={searchableSelectLabels()}
       id="synthetic-run-history"
@@ -191,7 +190,7 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
       width="lg"
       className="min-w-0"
     />}
-    <p className="text-xs text-fg-muted">{t(!run || run.preview ? "syntheticPreview.retention" : "syntheticRun.retention")}</p>
+    {(!run || run.preview) && <p className="text-xs text-fg-muted">{t("syntheticPreview.retention")}</p>}
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="secondary" size="sm" loading={feedback?.pending} icon={RefreshCw} onClick={() => void refreshStatus()}>{t("syntheticRun.refresh")}</Button>
     </div>
