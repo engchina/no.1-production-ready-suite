@@ -1915,7 +1915,7 @@ const nl2sqlJa = {
   "profiles.ontologyBuild.businessText": "プロファイル全体の指示",
   "profiles.ontologyBuild.businessTextPlaceholder": "業務用語の意味、概念や属性の命名規則、SQL を生成するときに守る条件を入力してください。",
   "profiles.ontologyBuild.qaFile": "Q/A ファイル（質問と正解 SQL）",
-  "profiles.ontologyBuild.qaFileEmpty": "QUESTION 列に質問、SQL 列に正解 SQL を記入してください。実際の表・列に対応する別名の候補や、検証済みの結合の根拠として使います。似た質問では SQL の例として参照します。使えない行は理由を表示し、ほかの行で構築を続けます。",
+  "profiles.ontologyBuild.qaFileEmpty": "QUESTION 列に質問、SQL 列に正解 SQL を記入してください。実際の表・列に対応する別名の候補を取り出します。SQL の JOIN は結合の候補として取り出し、データベースで確認します。似た質問では SQL の例として参照します。使えない行は理由を表示し、ほかの行で構築を続けます。",
   "profiles.ontologyBuild.qaFilePick": "Q/A ファイルを選択",
   "profiles.ontologyBuild.sourceFiles": "構築資料",
   "profiles.ontologyBuild.sourceFilesHint": "Q/A ファイルと合わせて {count} 件まで選択できます。",

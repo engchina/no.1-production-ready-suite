@@ -1522,7 +1522,7 @@ export function OntologyBuildSection({
           title={t("profiles.ontologyBuild.setupTitle")}
         />
         <Banner severity="info">{t("profiles.ontologyBuild.longRunningHint")}</Banner>
-        {/* 入力の並び（個別の指示・Q/A ファイル）は FormGrid（最大 60rem・1 列。#1891）。 */}
+        {/* 入力の並び（プロファイル全体の指示・Q/A ファイル）は FormGrid（最大 60rem・1 列。#1891）。 */}
         <FormGrid columns={1}>
           <TextareaField
             id="ontology-build-business-text"
