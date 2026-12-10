@@ -9,6 +9,8 @@ test("軌跡の本文記録を既定の無効から切り替えて保存する",
   });
   await page.goto("/settings/trace-recording");
   await expect(page.getByRole("heading",{name:"軌跡の記録",level:1})).toBeVisible();
+  // 3 製品で共通の設定の画面は副題を持たない（見出しとカードの言い換えになるため。#6316。messaging.md §4.4）。
+  await expect(page.locator("[data-page-header] p")).toHaveCount(0);
   const toggle=page.getByRole("switch",{name:"入力・結果の本文を軌跡に記録する"});
   await expect(toggle).toHaveAttribute("aria-checked","false");
   await expect(page.getByText("通常の質問・回答の履歴や業務の結果は変わりません。既存の軌跡の本文も削除しません。",{exact:true})).toBeVisible();
