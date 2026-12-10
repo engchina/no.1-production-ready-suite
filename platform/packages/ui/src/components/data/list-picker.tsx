@@ -236,6 +236,18 @@ const OVERSCAN_ROWS = 6;
  */
 const VIRTUALIZE_ABOVE_ROWS = 100;
 const ITEM_ROW_CLASS = "h-[3.5rem]";
+/**
+ * 候補の行の並び（#6318）。広い一覧（32rem 以上）は「印・名前と補足・理由・状態」を横に並べ、理由と状態は 2 行の中央。
+ * 狭い一覧（32rem 未満。375px の画面・横の狭い列）は、名前に行の幅をすべて渡し、理由と状態を補足の行の右へ回す。
+ * 理由と状態のバッジは縮まないので、横に並べたままだと狭い一覧で名前が 1〜2 文字まで押しつぶされる。
+ * 行の高さは変えない（仮想スクロールは 1 行の高さで位置を決める）。DOM の順（名前・補足・理由・状態）は変えない。
+ */
+const ITEM_ROW_LAYOUT_CLASS = cn(
+  // 列と行の間は項目の margin で空ける（gap だと、理由・状態・補足の無い行にも空の列・行の間が残り、名前が狭くなる・上へずれる）。
+  "grid grid-cols-[auto_minmax(0,1fr)_auto_auto] content-center items-center",
+  "[grid-template-areas:'check_label_reason_meta''check_description_reason_meta']",
+  "@max-lg/list-picker:[grid-template-areas:'check_label_label_label''check_description_reason_meta']"
+);
 const FIXED_VIEWPORT_CLASS = "h-[17.5rem] overflow-auto md:h-[28rem]";
 /**
  * 領域を埋める一覧（`fill`）。高さは候補の分（少なければ短く、空の枠を残さない）で、残りの高さを超えたら縮めて中をスクロールする。
@@ -765,7 +777,8 @@ export function ListPicker({
       <div
         ref={viewportRef}
         className={cn(
-          "relative min-w-0 rounded-md border border-border bg-surface overscroll-contain [scrollbar-gutter:stable]",
+          // 候補の行の並びは一覧の幅で切り替える（ITEM_ROW_LAYOUT_CLASS。#6318）。
+          "@container/list-picker relative min-w-0 rounded-md border border-border bg-surface overscroll-contain [scrollbar-gutter:stable]",
           fill ? FILL_VIEWPORT_CLASS : fixedHeight ? FIXED_VIEWPORT_CLASS : INFORMATION_LIST_SCROLL_CLASS,
           (loading || error || rows.length === 0) && "p-2"
         )}
@@ -928,7 +941,8 @@ function PickerOption({
       // 淡青の面の上の補足（description / meta）を 4.5:1 にする（tokens/colors.css。#1671）。
       data-surface-tint={selected && !disabled ? "accent" : undefined}
       className={cn(
-        "absolute inset-x-0 flex items-center gap-3 border-b border-border px-3",
+        "absolute inset-x-0 border-b border-border px-3",
+        ITEM_ROW_LAYOUT_CLASS,
         ITEM_ROW_CLASS,
         disabled ? "cursor-not-allowed" : "cursor-pointer hover:bg-surface-hover",
         selected && !disabled && "bg-accent-subtle hover:bg-accent-subtle",
@@ -941,53 +955,51 @@ function PickerOption({
       data-active={active || undefined}
       onClick={onSelect}
     >
-      {/* 選択の印は名前の 1 行目の中心にそろえる（補足のある行でも 2 行のまとまりの中央にしない。#2371）。 */}
-      <span className="flex min-w-0 flex-1 items-start gap-3">
-        <span className="pr-icon-line text-sm leading-5">
-          <span
-            aria-hidden="true"
-            className={cn(
-              "flex size-4 shrink-0 items-center justify-center rounded-sm border",
-              disabled
-                ? "border-border-strong bg-surface-sunken text-fg-muted"
-                : selected
-                  ? "border-accent-emphasis bg-accent-emphasis text-fg-on-accent"
-                  : "border-border-control bg-surface"
-            )}
-          >
-            {selected ? <Check size={14} strokeWidth={3} /> : null}
-          </span>
-        </span>
-        <span className="grid min-w-0 flex-1 gap-0.5">
-          <span
-            id={labelId}
-            className={cn("block truncate text-sm leading-5", disabled ? "text-fg-muted" : "text-fg")}
-            title={item.textValue}
-          >
-            {item.label}
-          </span>
-          {item.description ? " " : null}
-          {item.description ? (
-            <span
-              id={descriptionId}
-              className="block truncate text-xs leading-4 text-fg-muted"
-              title={typeof item.description === "string" ? item.description : undefined}
-            >
-              {item.description}
-            </span>
-          ) : null}
+      {/* 選択の印は名前の 1 行目の中心にそろえる（補足のある行でも 2 行のまとまりの中央にしない。#2371）。
+          印・名前・補足・理由・状態は行の grid の直下の項目（ITEM_ROW_LAYOUT_CLASS の area）。 */}
+      <span className="pr-icon-line mr-3 self-start text-sm leading-5 [grid-area:check]">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "flex size-4 shrink-0 items-center justify-center rounded-sm border",
+            disabled
+              ? "border-border-strong bg-surface-sunken text-fg-muted"
+              : selected
+                ? "border-accent-emphasis bg-accent-emphasis text-fg-on-accent"
+                : "border-border-control bg-surface"
+          )}
+        >
+          {selected ? <Check size={14} strokeWidth={3} /> : null}
         </span>
       </span>
+      <span
+        id={labelId}
+        className={cn("block min-w-0 truncate text-sm leading-5 [grid-area:label]", disabled ? "text-fg-muted" : "text-fg")}
+        title={item.textValue}
+        data-list-picker-label=""
+      >
+        {item.label}
+      </span>
+      {item.description ? " " : null}
+      {item.description ? (
+        <span
+          id={descriptionId}
+          className="mt-0.5 block min-w-0 truncate text-xs leading-4 text-fg-muted [grid-area:description]"
+          title={typeof item.description === "string" ? item.description : undefined}
+        >
+          {item.description}
+        </span>
+      ) : null}
       {/* 選べない理由は中立の灰色のバッジで状態（meta）の左に置き、状態は右端に固定して行をまたいで列をそろえる（#5279）。 */}
       {item.disabled && item.disabledReason ? " " : null}
       {item.disabled && item.disabledReason ? (
-        <span id={reasonId} className="flex shrink-0 items-center" data-list-picker-reason="">
+        <span id={reasonId} className="ml-3 flex items-center [grid-area:reason]" data-list-picker-reason="">
           <StatusBadge variant="neutral" icon={Link} label={item.disabledReason} />
         </span>
       ) : null}
       {item.meta ? " " : null}
       {item.meta ? (
-        <span id={metaId} className="flex shrink-0 items-center gap-2">
+        <span id={metaId} className="ml-3 flex items-center gap-2 [grid-area:meta]" data-list-picker-meta="">
           {item.meta}
         </span>
       ) : null}

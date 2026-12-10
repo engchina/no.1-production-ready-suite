@@ -9,7 +9,7 @@ import {
   mockDatabaseReady,
   mockLocalAuth,
 } from "./_helpers";
-import { jumpToPage } from "../../../platform/packages/ui/e2e/layout-checks";
+import { findClippedNameTexts, jumpToPage } from "../../../platform/packages/ui/e2e/layout-checks";
 
 test.beforeEach(async ({ page }) => {
   await mockDatabaseReady(page);
@@ -477,6 +477,27 @@ for (const width of [1280, 1920]) {
     await expectNoPageOverflow(page);
   });
 }
+
+test("フィードバック集計の指標のラベルは切れず、入らない幅では折り返す（#6319）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await clearListDetailStorage(page);
+  await mockFeedback(page, []);
+  await page.goto("/feedback?period=30");
+  const summary = page.locator("section[aria-labelledby='feedback-summary-heading']");
+  const tiles = summary.locator("[data-metric-tile]");
+  await expect(tiles).toHaveCount(4);
+  const labels = await summary.locator("[data-metric-label]").evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      text: node.textContent ?? "",
+      clipped: node.scrollWidth > node.clientWidth + 1,
+      overflow: getComputedStyle(node).textOverflow,
+    }))
+  );
+  // 4 つのラベルがすべて全文で見え、省略の「…」にならない（以前は truncate で「解決しなかった・再…」）。
+  expect(labels.map((label) => label.text)).toEqual(["有効な評価", "質問の解決率", "解決しなかった・再回答なし", "再回答後の解決率"]);
+  expect(labels.every((label) => !label.clipped && label.overflow !== "ellipsis")).toBe(true);
+  expect(await findClippedNameTexts(page)).toEqual([]);
+  await summary.screenshot({ path: testInfo.outputPath(`feedback-summary-${testInfo.project.name}.png`) });
+});
 
 test("375pxの一覧の行は評価バッジや値が行の外にはみ出さない", { tag: "@responsive" }, async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "mobile list contract");

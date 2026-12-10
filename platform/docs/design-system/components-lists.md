@@ -400,11 +400,38 @@ import { FormActionBar, FormStatus, ListPicker, ListPickerSheet, ListToolbar, Se
 | 検索語・「選択中だけ表示」を変えたら一覧の先頭へ戻す。「選択中だけ表示」は `selectedItems` を検索語で画面側で絞る | 読み込みの範囲の外にある選択も確かめられる |
 | `LoadMoreFooter` は失敗中は「さらに読み込む」を出さず、Banner の「再試行」だけにする | 同じ処理のスピナー・ボタンを 1 つにする（messaging §3.7） |
 | 選べない理由（`disabledReason`）は中立の灰色の `StatusBadge`（`Link` のアイコン）で `meta` の左に置き、`meta` は右端に固定する。行の位置は変えない（#5279） | 理由の有無で状態の列がずれない。名前の順を保つ |
+| 一覧の幅が 32rem 未満のときは、名前を行の幅いっぱいにし、理由と `meta` を補足の行の右へ回す（行は grid。`@container/list-picker` の幅で切り替える。行の高さと DOM の順は同じ。#6318） | 縮まないバッジに名前の幅を奪われない（375px で名前が「R…」になっていた） |
 | `ListPickerSheet` は `SideSheet`（`side="right"`・`size="md"`・`fullScreenBelowSm`）の中に `ListPicker`（`fill`・枠なし）を置き、`footer` に「N 件を追加 / キャンセル」と `status`、`initialFocusRef` で検索欄へフォーカスする。確定の処理中は閉じない。開くたびに一覧の中の状態を作り直す（選択と検索語は製品が開くときに空にする）（#5279） | 追加の操作をページに差し込まない。確定の操作を常に見せ、結果をモーダルの中に出す |
 
 - 単体テストは `packages/ui/tests/list-picker.test.tsx`（読み上げの属性・↑↓ / Home / End / Space / Enter・IME の確定の Enter・グループ間の移動・3,000 件の仮想スクロール・検索欄の IME と件数の読み上げ・0 件・追加読み込みと再試行・一括選択と「選択中だけ表示」・無効・`list-window` の計算）。
 - 実ブラウザは RAG `e2e/knowledge-bases.spec.ts`（モックで 3,000 件から検索して複数を追加、desktop / 375px、ライト / ダーク、キーボード。所属文書の検索とページング）と NL2SQL `tests/e2e/profile-allowed-objects.spec.ts`（許可する表・ビュー）。
 - 製品の置き換え: RAG（ナレッジベースの「文書を追加」、所属文書・ナレッジベース・検索・回答プロファイル・文書の一覧のツールバー）、NL2SQL（業務プロファイルの許可する表・ビュー、`DbObjectSelectorFooter`）、system-settings（権限管理の「利用できる対象」。`RolePermissionTargetOption` は削除）。
+
+---
+
+## MetricTile — **新規**（#6319）
+
+集計の指標のタイルです。決めたことと理由は README §4「集計の指標のタイル」（decisions-lists-chat.md）。
+
+```tsx
+import { MetricTile } from "@production-ready/ui";
+
+<div className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">
+  <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous.total)} />
+  <MetricTile label={t("feedback.summary.retryRate")} value={formatRate(rate)} />
+</div>
+```
+
+| prop | 型 | 説明 |
+|---|---|---|
+| `label` | `ReactNode` | 指標の名前。切らずに折り返す（`data-metric-label`） |
+| `value` | `ReactNode` | 値（書式は製品が決める） |
+| `detail` | `ReactNode?` | 値の下の補足（前回との差・内訳）。無くても 1 行分の高さを取る |
+| `secondaryDetail` | `ReactNode?` | 補足の 2 行目 |
+| `className` / `testId` | | 置き場所の調整・`data-testid` |
+
+- 製品で同じ形（`border-l-2 border-accent-emphasis pl-3`）を手書きしない（adherence の lint）。
+- 使う画面: RAG の利用者フィードバックの集計、Agent の品質評価の評価概要・利用状況・フィードバック（利用者の評価・確かめるべき実行）。
 
 ---
 

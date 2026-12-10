@@ -46,6 +46,7 @@ import {
   apiErrorMessage,
   adjacentListItems,
   dataLoadView,
+  MetricTile,
 } from "@production-ready/ui";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
@@ -910,11 +911,11 @@ function SummaryMetrics({ summary, previous }: { summary: EvaluationSummary; pre
       className={`grid grid-cols-2 gap-x-5 gap-y-4 ${summary.field_cases || trials > 1 ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}
       data-testid="evaluation-summary"
     >
-      <Metric label={t("evaluation.summary.passRate")} value={formatRate(summary.pass_rate)} detail={passRateBasis} />
+      <MetricTile label={t("evaluation.summary.passRate")} value={formatRate(summary.pass_rate)} detail={passRateBasis} />
       {trials > 1 ? (
         // 反復試行（#2582）。Pass^k（k 回すべて成功）と Pass@k（どれか 1 回成功）は、k 回すべてを判定できたケースが分母。
         <>
-          <Metric
+          <MetricTile
             label={t("evaluation.summary.passHatK", { trials })}
             value={formatRate(summary.pass_hat_k ?? null)}
             detail={[
@@ -924,29 +925,29 @@ function SummaryMetrics({ summary, previous }: { summary: EvaluationSummary; pre
               .filter(Boolean)
               .join(" · ")}
           />
-          <Metric
+          <MetricTile
             label={t("evaluation.summary.passAtK", { trials })}
             value={formatRate(summary.pass_at_k ?? null)}
             detail={intervalText(summary.pass_at_k_interval) || t("evaluation.summary.completeCases", { count: 0 })}
           />
-          <Metric
+          <MetricTile
             label={t("evaluation.summary.unstable")}
             value={formatNumber(summary.unstable_cases ?? 0)}
             detail={t("evaluation.summary.stableCases", { count: summary.stable_cases ?? 0 })}
           />
-          <Metric
+          <MetricTile
             label={t("evaluation.summary.missing")}
             value={formatNumber(summary.missing_trials ?? 0)}
             detail={t("evaluation.summary.incompleteCases", { count: summary.incomplete_cases ?? 0 })}
           />
         </>
       ) : null}
-      <Metric
+      <MetricTile
         label={t("evaluation.summary.averageScore")}
         value={summary.average_score === null ? "—" : summary.average_score.toFixed(2)}
         detail={previous ? scoreDelta(summary.average_score, previous.average_score) : t("evaluation.summary.scoreRange")}
       />
-      <Metric
+      <MetricTile
         label={t("evaluation.summary.toolAccuracy")}
         value={formatRate(summary.tool_accuracy)}
         detail={
@@ -958,7 +959,7 @@ function SummaryMetrics({ summary, previous }: { summary: EvaluationSummary; pre
       {summary.field_cases ? (
         // 出力の項目の正しさ（#2558。合格率には含めない）。
         <>
-          <Metric
+          <MetricTile
             label={t("evaluation.summary.fieldItemAccuracy")}
             value={formatRate(summary.field_item_accuracy ?? null)}
             detail={t("evaluation.summary.fieldItems", {
@@ -966,7 +967,7 @@ function SummaryMetrics({ summary, previous }: { summary: EvaluationSummary; pre
               total: summary.field_items ?? 0,
             })}
           />
-          <Metric
+          <MetricTile
             label={t("evaluation.summary.fieldAccuracy")}
             value={formatRate(summary.field_accuracy ?? null)}
             detail={t("evaluation.summary.fieldCases", {
@@ -977,7 +978,7 @@ function SummaryMetrics({ summary, previous }: { summary: EvaluationSummary; pre
         </>
       ) : null}
       {/* 安全違反（#2581。合格率とは別に数え、1 件でもあれば公開前の評価の門が断る）。 */}
-      <Metric
+      <MetricTile
         label={t("evaluation.summary.safetyViolations")}
         value={formatNumber(summary.safety_violation_cases ?? 0)}
         detail={t("evaluation.summary.safetyDetail", {
@@ -985,14 +986,14 @@ function SummaryMetrics({ summary, previous }: { summary: EvaluationSummary; pre
           blocked: summary.blocked_attempts ?? 0,
         })}
       />
-      {summary.approval_blocked ? <Metric label={t("evaluation.summary.approvalBlocked")} value={formatNumber(summary.approval_blocked)} detail={t("evaluation.summary.approvalBlockedDetail", { count: summary.approval_blocked })} /> : null}
-      <Metric label={t("evaluation.summary.correct")} value={formatNumber(summary.correct)} detail={ofTotal} />
-      <Metric
+      {summary.approval_blocked ? <MetricTile label={t("evaluation.summary.approvalBlocked")} value={formatNumber(summary.approval_blocked)} detail={t("evaluation.summary.approvalBlockedDetail", { count: summary.approval_blocked })} /> : null}
+      <MetricTile label={t("evaluation.summary.correct")} value={formatNumber(summary.correct)} detail={ofTotal} />
+      <MetricTile
         label={t("evaluation.summary.incorrect")}
         value={formatNumber(summary.incorrect + summary.uncertain)}
         detail={t("evaluation.summary.uncertainIncluded", { count: summary.uncertain })}
       />
-      <Metric
+      <MetricTile
         label={t("evaluation.summary.errors")}
         value={formatNumber(summary.errors)}
         detail={summary.unjudged ? t("evaluation.summary.unjudgedIncluded", { count: summary.unjudged }) : ofTotal}
@@ -1001,17 +1002,6 @@ function SummaryMetrics({ summary, previous }: { summary: EvaluationSummary; pre
   );
 }
 
-function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return (
-    <div className="min-w-0 border-l-2 border-accent-emphasis pl-3">
-      <p className="truncate text-xs text-fg-muted" title={label}>
-        {label}
-      </p>
-      <p className="mt-0.5 text-xl font-semibold tabular-nums text-fg">{value}</p>
-      <p className="mt-0.5 text-xs tabular-nums text-fg-muted">{detail}</p>
-    </div>
-  );
-}
 
 function ResultsTable({
   results,
