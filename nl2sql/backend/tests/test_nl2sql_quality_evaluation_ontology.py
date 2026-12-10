@@ -26,6 +26,7 @@ from app.features.nl2sql.models import (
     SampleDataStep,
 )
 from app.features.nl2sql.quality_evaluation_models import (
+    QualityEvaluationJobRecord,
     QualityEvaluationJudge,
     QualityEvaluationStatus,
     QualityEvaluationVerdict,
@@ -345,3 +346,79 @@ def test_published_display_version_reads_snapshot_of_the_same_profile() -> None:
     assert runtime.published_display_version(_PROFILE_ID, "snapshot-synthetic-1") == 4
     assert runtime.published_display_version("other_profile", "snapshot-synthetic-1") is None
     assert runtime.published_display_version(_PROFILE_ID, "") is None
+
+
+def _legacy_record(evaluation: QualityEvaluationService, job_id: str) -> None:
+    """#6348 より前の記録（PAYLOAD_JSON に新しい項目が無い）に戻して保存する。"""
+
+    payload = evaluation.peek_job_record(job_id).model_dump(mode="json")
+    for key in (
+        "use_ontology_context",
+        "use_glossary",
+        "ontology_release_id",
+        "ontology_display_version",
+    ):
+        payload.pop(key)
+    evaluation._repository.save_job(  # noqa: SLF001 - 古い記録を再現する
+        QualityEvaluationJobRecord.model_validate(payload)
+    )
+
+
+def test_legacy_evaluation_record_reads_as_without_ontology(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-6347: #6348 より前の記録は「渡した」と読まず、記録なし（渡していない）と出す。"""
+
+    nl2sql, _calls = _nl2sql(monkeypatch)
+    _Published(monkeypatch, nl2sql, "snapshot-synthetic-1")
+    evaluation = _evaluation(nl2sql)
+    submitted = evaluation.submit(
+        profile_id=_PROFILE_ID,
+        engines=[Nl2SqlEngine.SELECT_AI],
+        repeat_count=1,
+        content=_xlsx([["A", "社員の一覧", "SELECT 1 FROM dual"]]),
+        filename="cases.xlsx",
+    )
+    assert evaluation.get_job(submitted.job_id).use_ontology_context is True
+    _legacy_record(evaluation, submitted.job_id)
+    record = evaluation.peek_job_record(submitted.job_id)
+    evaluation._repository.save_job(  # noqa: SLF001 - 完了した古い記録を再現する
+        record.model_copy(update={"status": QualityEvaluationStatus.COMPLETED})
+    )
+
+    job = evaluation.get_job(submitted.job_id)
+    assert job.use_ontology_context is None
+    assert job.ontology_release_id is None
+    _filename, content = evaluation.results_workbook(submitted.job_id)
+    summary = load_workbook(io.BytesIO(content))["概要"]
+    rows = {row[0]: row[1] for row in summary.iter_rows(values_only=True) if row and row[0]}
+    assert rows["オントロジーの文脈"] == "記録なし（渡していない）"
+    assert rows["オントロジーの公開版ID"] in ("", None)
+
+
+def test_legacy_running_evaluation_continues_without_ontology(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-6347: 配備のときに実行中・待ちだった古い job は、版を固定せず渡さないまま続ける。"""
+
+    nl2sql, calls = _nl2sql(monkeypatch)
+    published = _Published(monkeypatch, nl2sql, "snapshot-synthetic-1")
+    evaluation = _evaluation(nl2sql)
+    submitted = evaluation.submit(
+        profile_id=_PROFILE_ID,
+        engines=_ENGINES,
+        repeat_count=1,
+        content=_xlsx([["A", "社員の一覧", "SELECT 1 FROM dual"]]),
+        filename="cases.xlsx",
+    )
+    _legacy_record(evaluation, submitted.job_id)
+
+    evaluation.run_job(job_id=submitted.job_id)
+
+    assert [call["ontology_context"] for call in calls] == [None, None, None]
+    assert published.context_calls == []
+    job = evaluation.get_job(submitted.job_id)
+    assert job.status == QualityEvaluationStatus.COMPLETED
+    assert job.use_ontology_context is None
+    assert job.ontology_release_id == ""
+    assert job.ontology_display_version is None

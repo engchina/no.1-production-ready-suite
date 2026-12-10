@@ -1083,8 +1083,10 @@ class QualityEvaluationService:
 
         if job.ontology_release_id is not None:
             return job
+        # None（#6348 より前の記録）は渡さない評価として続ける。途中から版を固定すると、
+        # 渡した試行と渡していない試行が 1 つの評価に混ざる。
         release_id = self._nl2sql.published_generation_release_id(
-            job.profile_id, use_ontology_context=job.use_ontology_context
+            job.profile_id, use_ontology_context=job.use_ontology_context is True
         )
         display_version = self._nl2sql.published_ontology_display_version(
             job.profile_id, release_id
@@ -1144,7 +1146,8 @@ class QualityEvaluationService:
             profile=profile,
             business_release_id=job.ontology_release_id or "",
             allowed=allowed,
-            use_ontology_context=job.use_ontology_context,
+            # None（#6348 より前の記録）は渡さない。
+            use_ontology_context=job.use_ontology_context is True,
         )
 
     def _run_attempts(
@@ -1758,7 +1761,14 @@ class QualityEvaluationService:
             ["ケース数", len(job.cases)],
             ["繰り返し回数", job.repeat_count],
             ["総試行回数", job.total_attempts],
-            ["オントロジーの文脈", "渡す" if job.use_ontology_context else "渡さない"],
+            [
+                "オントロジーの文脈",
+                "記録なし（渡していない）"
+                if job.use_ontology_context is None
+                else "渡す"
+                if job.use_ontology_context
+                else "渡さない",
+            ],
             ["オントロジーの公開版ID", job.ontology_release_id or ""],
             [
                 "オントロジーの公開版",

@@ -179,9 +179,11 @@ class QualityEvaluationJobRecord(BaseModel):
     lease_expires_at: str | None = None
     attempt_no: int = 0
     attempt_timeout_seconds: float = Field(default=300.0, ge=1.0)
-    # 生成に渡す文脈の設定（#6348）。既定は SQL の生成のジョブ（チャット・SQL 生成の画面）の
-    # 既定と同じ（公開版の ontology を渡す・用語集は使わない）。渡さない評価は明示して選ぶ。
-    use_ontology_context: bool = True
+    # 生成に渡す文脈の設定（#6348）。投入（submit）が必ず明示の値を入れる（既定は SQL の生成の
+    # ジョブと同じく渡す）。None は #6348 より前の記録で、ontology を渡さずに測った評価を表す
+    # （古い記録を「渡した」と読まない。実行中だった古い job も渡さないまま続ける）。
+    use_ontology_context: bool | None = None
+    # 用語集は #6348 より前も使っていない（False のまま正しい）。
     use_glossary: bool = False
     # 測った ontology の公開版（#6348）。worker が最初に受け取ったときに固定し、再実行でも
     # 同じ版を使う。None は未確定、空は公開版が無い・渡さない評価。
@@ -222,7 +224,8 @@ class QualityEvaluationJobSummary(BaseModel):
     lease_expires_at: str | None = None
     attempt_no: int = 0
     attempt_timeout_seconds: float = 300.0
-    use_ontology_context: bool = True
+    # None は #6348 より前の記録（ontology を渡していない）。
+    use_ontology_context: bool | None = None
     use_glossary: bool = False
     ontology_release_id: str | None = None
     ontology_display_version: int | None = None
