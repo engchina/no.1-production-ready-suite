@@ -90,7 +90,8 @@ export function nextListWidthPreset(
   minRem = LIST_DETAIL_MIN_LIST_WIDTH_REM,
   defaultRem = LIST_DETAIL_DEFAULT_LIST_WIDTH_REM
 ) {
-  const widest = Math.max(minRem, maxRem);
+  // 保存の幅は 0.25rem 刻み（clampListWidthRem）。最も広い段も刻みに切り捨て、次に押したときに保存の幅と一致させる。
+  const widest = Math.max(minRem, Math.floor(maxRem * 4) / 4);
   const base = clampListWidthRem(defaultRem, minRem, widest);
   if (currentRem === base && widest > base) return widest;
   if (currentRem === widest && minRem < widest) return minRem;

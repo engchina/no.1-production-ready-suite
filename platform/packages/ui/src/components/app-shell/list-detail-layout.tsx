@@ -8,6 +8,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -412,11 +413,13 @@ export function ListDetailLayout({
   }
 
   // ドラッグの代わり（WCAG 2.2 の 2.5.7。#6303）: 動かさずに押して離したら、既定 → 最も広い → 最も狭いの段で切り替える。
-  function onResizeClick() {
+  function onResizeClick(event: MouseEvent<HTMLDivElement>) {
     if (draggedRef.current) {
       draggedRef.current = false;
       return;
     }
+    // ダブルクリックの 2 回目（detail 2 以上）は無視する（2 段進めない。run-stop.ts と同じ）。キーボード・支援技術の click は 0。
+    if (event.detail > 1) return;
     setWidth(nextListWidthPreset(listWidthRem, maxWidthRem));
   }
 

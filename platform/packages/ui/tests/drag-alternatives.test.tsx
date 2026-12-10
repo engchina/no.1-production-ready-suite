@@ -52,6 +52,11 @@ describe("ドラッグの代わりの操作（2.5.7）", () => {
     act(() => divider.click());
     expect(root$.dataset.splitRatio).not.toBe("equal");
     const afterClick = root$.dataset.splitRatio;
+    // ダブルクリックの 2 回目（detail 2）は比率を進めない。
+    act(() => {
+      divider.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+    });
+    expect(root$.dataset.splitRatio).toBe(afterClick);
     act(() => {
       divider.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 100, pointerId: 1 }));
       window.dispatchEvent(new PointerEvent("pointermove", { clientX: 102, pointerId: 1 }));

@@ -196,6 +196,11 @@ describe("ListDetailLayout（#2281）", () => {
     expect(resizer.getAttribute("aria-describedby")).toBeTruthy();
     click(resizer);
     expect(resizer.getAttribute("aria-valuenow")).toBe("32");
+    // ダブルクリックの 2 回目（detail 2）は段を進めない。
+    act(() => {
+      resizer.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+    });
+    expect(resizer.getAttribute("aria-valuenow")).toBe("32");
     click(resizer);
     expect(resizer.getAttribute("aria-valuenow")).toBe("16");
     key(resizer, { key: "Enter" });
@@ -220,6 +225,10 @@ describe("ListDetailLayout（#2281）", () => {
     // 置き場所が狭く最も広い幅が既定より狭いときも、範囲の中で回る。
     expect(nextListWidthPreset(18, 18)).toBe(16);
     expect(nextListWidthPreset(16, 16)).toBe(16);
+    // 最も広い幅が 0.25rem 刻みでないときは、保存の幅（刻みに丸めた値）にそろえて次の段へ進む。
+    expect(nextListWidthPreset(20, 26.3125)).toBe(26.25);
+    expect(nextListWidthPreset(26.25, 26.3125)).toBe(16);
+    expect(nextListWidthPreset(20, 20.0625)).toBe(16);
   });
 
   it("↑ / ↓ / Home / End で一覧の項目の間をフォーカスが移り、検索欄の矢印キーは奪わない", () => {
