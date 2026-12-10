@@ -2792,8 +2792,8 @@ test("ユーザー管理は全幅の一覧 → 全幅のエディタで、作成
   await expect(grid).toBeVisible();
   await page.setViewportSize({ width: 375, height: 812 });
   // md 未満は名前の列だけを出し、割り当てロールと状態は名前の下の 1 行に畳む（横にスクロールさせない）。
-  await expect(salesUserRow.getByTestId("security-users-row-summary")).toBeVisible();
-  await expect(salesUserRow.getByTestId("security-users-row-summary")).toContainText("無効");
+  await expect(salesUserRow.locator("[data-table-narrow-summary]")).toBeVisible();
+  await expect(salesUserRow.locator("[data-table-narrow-summary]")).toContainText("無効");
   await expect(grid.getByRole("columnheader", { name: "割り当てロール" })).toBeHidden();
   await expectNoPageHorizontalScroll(page);
 });
@@ -3111,7 +3111,7 @@ test("ロール管理は全幅の一覧 → 全幅のエディタで表示し、
   await expect(grid).toBeVisible();
   await page.setViewportSize({ width: 375, height: 812 });
   // md 未満は名前の列だけを出し、ロールコードと種類は名前の下の 1 行に畳む（横にスクロールさせない）。
-  await expect(viewerRoleRow.getByTestId("security-roles-row-summary")).toHaveText("SECURITY_VIEWER · カスタム");
+  await expect(viewerRoleRow.locator("[data-table-narrow-summary]")).toHaveText("SECURITY_VIEWER · カスタム");
   await expect(grid.getByRole("columnheader", { name: "ロールコード" })).toBeHidden();
   await expectNoPageHorizontalScroll(page);
 });
@@ -3482,7 +3482,12 @@ test("業務プロファイル管理権限のロールは全業務プロファ�
   const grid = page.getByTestId("security-permissions-grid");
   const managerRow = grid.locator("tbody tr").filter({ hasText: "業務プロファイル管理ロール" });
   // 一覧の業務プロファイルの列は、管理権限で全件が対象なら「すべて」（A 型。#4635）。
-  await expect(managerRow.getByTestId("security-permissions-target-summary")).toHaveText("すべて");
+  // 狭い画面は名前の下の補足に「業務プロファイル: すべて」と畳む（#6297）。
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    await expect(managerRow.getByTestId("security-permissions-target-summary")).toHaveText("すべて");
+  } else {
+    await expect(managerRow.locator("[data-table-narrow-summary]")).toContainText("すべて");
+  }
   await managerRow.getByRole("link").click();
   await expect(page.getByTestId("security-permissions-editor")).toBeVisible();
 

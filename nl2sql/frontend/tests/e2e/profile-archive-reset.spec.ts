@@ -322,7 +322,7 @@ test("一覧の編集ボタンでエディタを開き、一覧に戻るで戻�
   await expect(listPanel.getByRole("heading", { name: /プロファイル編集/ })).toHaveCount(0);
 
   const salesRow = page.getByRole("row").filter({ hasText: "営業プロファイル" });
-  await salesRow.locator("td").nth(1).click();
+  await salesRow.locator("td").last().click();
   await expect(page).toHaveURL(/\/profiles\?profile=sales$/);
   await expect(
     page.getByRole("heading", { name: "プロファイル編集: 営業プロファイル" })
@@ -579,7 +579,8 @@ test("標準プロファイルも一覧と編集画面から確認付きで削�
 
   const grid = page.getByTestId("profile-management-grid");
   await expect(grid.getByRole("columnheader", { name: "操作", exact: true })).toHaveCount(0);
-  await expect(grid.locator("thead th").last()).toContainText("許可ビュー");
+  // 列は desktop で出し、狭い画面は名前の下の補足に畳む（#6297）。
+  if ((page.viewportSize()?.width ?? 0) >= 768) await expect(grid.locator("thead th").last()).toContainText("許可ビュー");
   await expect(grid.getByRole("button", { name: /操作:/ })).toHaveCount(0);
   await expectProfileListNoHorizontalOverflow(page);
 

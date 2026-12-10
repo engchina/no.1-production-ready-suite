@@ -265,7 +265,8 @@ function KnowledgeBaseList({
               growToViewport
               scrollAriaLabel={t("knowledgeBases.scrollLabel")}
               scrollTestId="knowledge-bases-scroll-region"
-              tableClassName="w-full min-w-[54.29rem] text-sm"
+              // 狭い画面は名前・状態・操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。
+              tableClassName="w-full text-sm md:min-w-[54.29rem]"
               ariaLabel={t("knowledgeBases.list.aria")}
             />
             <OffsetPagination
@@ -327,17 +328,18 @@ function knowledgeBaseColumns({
       key: "name",
       header: t("knowledgeBases.col.name"),
       rowHeader: true,
-      className: "max-w-[18rem]",
+      className: "md:max-w-[18rem]",
       render: (knowledgeBase) => (
         <>
           <Link
             to={`${APP_ROUTES.knowledgeBases}/${knowledgeBase.id}`}
             className="block max-w-full font-medium text-accent-fg hover:underline"
           >
-            <span className="block truncate">{knowledgeBase.name}</span>
+            {/* 狭い画面は折り返して全体を見せ、列のある画面では 1 行に省略する（#6297）。 */}
+            <span className="block [overflow-wrap:anywhere] md:truncate">{knowledgeBase.name}</span>
           </Link>
           {knowledgeBase.description ? (
-            <p className="mt-1 truncate text-xs text-fg-muted">{knowledgeBase.description}</p>
+            <p className="mt-1 line-clamp-1 text-xs text-fg-muted [overflow-wrap:anywhere]">{knowledgeBase.description}</p>
           ) : null}
         </>
       ),
@@ -350,6 +352,8 @@ function knowledgeBaseColumns({
     {
       key: "documents",
       header: t("knowledgeBases.col.documents"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "tnum text-fg-muted",
       render: (knowledgeBase) => formatNumber(knowledgeBase.document_count),
@@ -357,6 +361,8 @@ function knowledgeBaseColumns({
     {
       key: "indexed",
       header: t("knowledgeBases.col.indexed"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "tnum text-fg-muted",
       render: (knowledgeBase) => formatNumber(knowledgeBase.indexed_document_count),
@@ -364,6 +370,8 @@ function knowledgeBaseColumns({
     {
       key: "updated",
       header: t("knowledgeBases.col.updated"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "tnum text-fg-muted",
       render: (knowledgeBase) => formatDateTime(knowledgeBase.updated_at),
     },

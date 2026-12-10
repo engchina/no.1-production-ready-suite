@@ -33,7 +33,8 @@ export interface PublishedVersionColumnsOptions<T> {
 /**
  * 公開した版の履歴（Agent の業務 Agent・RAG の業務ガイド）の表の列（#2356）。
  *
- * 版（公開中のバッジ）→ 公開日時 → 公開者 → 製品の列 → メモ → 操作 の順を 2 製品でそろえる。表そのものは
+ * 版（公開中のバッジ）→ 公開日時 → 公開者 → 製品の列 → メモ → 操作 の順を 2 製品でそろえる。狭い画面では版と操作だけを
+ * 列で出し、ほかの列（製品の列も、`narrow` を指定していなければ）は版の下の補足に見出しつきで畳む（#6297）。表そのものは
  * 製品の `PagedDataTable`（ページ送りの文言・表示件数の作業状態）に渡す。保存する版の数の案内
  * （「直近 N 版を保存します」）は、表の見出しの説明に製品の i18n で書く（N は API の値）。
  */
@@ -67,19 +68,25 @@ export function publishedVersionColumns<T>({
     {
       key: "published_at",
       header: labels.publishedAt,
+      narrow: "summary",
+      summaryLabel: true,
       className: "tnum text-fg-muted",
       render: (row) => renderPublishedAt(row),
     },
     {
       key: "published_by",
       header: labels.publishedBy,
+      narrow: "summary",
+      summaryLabel: true,
       className: "break-words text-fg-muted",
       render: (row) => renderPublishedBy(row),
     },
-    ...extraColumns,
+    ...extraColumns.map((column) => ({ narrow: "summary" as const, summaryLabel: true, ...column })),
     {
       key: "note",
       header: labels.note,
+      narrow: "summary",
+      summaryLabel: true,
       className: "max-w-sm break-words text-fg-muted",
       render: (row) => renderNote(row),
     },

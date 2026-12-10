@@ -322,8 +322,11 @@ function SignalList({
     {
       key: "signals",
       header: t("feedback.signals.column.signals"),
-      headerClassName: "hidden lg:table-cell lg:w-[32%]",
-      className: "hidden lg:table-cell align-top",
+      // 狭い画面（lg 未満）は質問の列の補足に出すので、列は隠す（#6297）。
+      narrow: "hidden",
+      wideFrom: "lg",
+      headerClassName: "lg:w-[32%]",
+      className: "align-top",
       render: (item) => (
         <span className="flex flex-wrap gap-1">
           {item.signals.map((kind) => <SignalBadge key={kind} kind={kind} />)}
@@ -333,8 +336,10 @@ function SignalList({
     {
       key: "created_at",
       header: t("feedback.signals.column.createdAt"),
-      headerClassName: "hidden lg:table-cell lg:w-[18%]",
-      className: "hidden lg:table-cell align-top tabular-nums",
+      narrow: "hidden",
+      wideFrom: "lg",
+      headerClassName: "lg:w-[18%]",
+      className: "align-top tabular-nums",
       render: (item) => formatDateTime(item.created_at),
     },
   ];

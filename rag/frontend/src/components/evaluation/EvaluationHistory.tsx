@@ -154,22 +154,24 @@ export function EvaluationHistory({
                 {
                   key: "profile",
                   header: t("evaluation.history.column.profile"),
-                  headerClassName: "hidden lg:table-cell",
-                  className: "hidden break-words align-top lg:table-cell",
+                  narrow: "hidden",
+                  wideFrom: "lg",
+                  className: "break-words align-top",
                   render: (job) => evaluationHistoryProfileLabel(job),
                 },
                 {
                   key: "answerMode",
                   header: t("evaluation.history.column.answerMode"),
-                  headerClassName: "hidden lg:table-cell",
-                  className: "hidden whitespace-nowrap align-top lg:table-cell",
+                  narrow: "hidden",
+                  wideFrom: "lg",
+                  className: "whitespace-nowrap align-top",
                   render: (job) => evaluationAnswerModeLabel(job.answer_mode),
                 },
                 {
                   key: "status",
                   header: t("evaluation.history.column.status"),
-                  headerClassName: "hidden md:table-cell",
-                  className: "hidden whitespace-nowrap align-top md:table-cell",
+                  narrow: "hidden",
+                  className: "whitespace-nowrap align-top",
                   render: (job) => (
                     <StatusBadge
                       variant={EVALUATION_JOB_STATUS_VARIANT[job.status]}
@@ -180,15 +182,15 @@ export function EvaluationHistory({
                 {
                   key: "cases",
                   header: t("evaluation.history.column.cases"),
-                  headerClassName: "hidden md:table-cell",
-                  className: "tnum hidden whitespace-nowrap align-top md:table-cell",
+                  narrow: "hidden",
+                  className: "tnum whitespace-nowrap align-top",
                   render: (job) => t("evaluation.history.cases", { count: job.case_count }),
                 },
                 {
                   key: "passed",
                   header: t("evaluation.history.column.passed"),
-                  headerClassName: "hidden md:table-cell",
-                  className: "hidden whitespace-nowrap align-top md:table-cell",
+                  narrow: "hidden",
+                  className: "whitespace-nowrap align-top",
                   // 比べた評価は、比べた条件の判定（技術エラー・閾値の不合格）も並べる（#5074）。
                   render: (job) =>
                     job.passed === null ? (
@@ -211,8 +213,9 @@ export function EvaluationHistory({
                 {
                   key: "actor",
                   header: t("evaluation.history.column.actor"),
-                  headerClassName: "hidden lg:table-cell",
-                  className: "hidden break-words align-top lg:table-cell",
+                  narrow: "hidden",
+                  wideFrom: "lg",
+                  className: "break-words align-top",
                   render: (job) => job.actor_display_name ?? "—",
                 },
               ]}

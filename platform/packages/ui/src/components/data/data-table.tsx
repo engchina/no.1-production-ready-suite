@@ -1,10 +1,22 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import { Fragment, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useId,
+  useSyncExternalStore,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import { pageBodyRestingBottomInset } from "../app-shell/PageBody";
 import { useStickyScrollPadding } from "../app-shell/sticky-scroll-padding";
 import { stabilizeMeasuredSize } from "../../lib/measured-size";
 import { cn } from "../../lib/utils";
+import { SelectField } from "../ui/select-field";
 import { SKELETON_CLASS } from "../ui/skeleton";
 
 export type SortDirection = "asc" | "desc";
@@ -33,7 +45,24 @@ export interface DataTableColumn<T> {
    * 区切りの後に空白を入れる（`server__ tool_ name`）ので、識別子の行見出しは元の値を渡す（#6299）。
    */
   rowHeaderLabel?: (row: T) => string;
+  /**
+   * 狭い画面（`wideFrom` 未満）での見せ方（#6297）。省略すると常に列で出す（主な列・状態・行の操作）。
+   * - `"summary"`: 列を隠し、値を主な列（`rowHeader` の列。無ければ畳まない最初の列）の下の補足に畳む。
+   * - `"hidden"`: 列を隠すだけ（主な列が同じ内容を自分で出す列）。
+   */
+  narrow?: DataTableNarrow;
+  /** 列を出し始める幅（既定 `md` = 48rem）。主な列の横に詳細を開く一覧など、列の多い表だけ `lg` / `xl`。 */
+  wideFrom?: DataTableBreakpoint;
+  /** 補足に出す内容（省略時は `render`）。 */
+  renderSummary?: (row: T, index: number) => ReactNode;
+  /** 補足に列の見出しを添える（数・日時など、値だけでは何か分からない列）。 */
+  summaryLabel?: boolean;
 }
+
+/** 狭い画面での列の見せ方（`DataTableColumn.narrow`）。 */
+export type DataTableNarrow = "summary" | "hidden";
+/** 列を出し始める幅（Tailwind の md = 48rem / lg = 64rem / xl = 80rem）。 */
+export type DataTableBreakpoint = "md" | "lg" | "xl";
 
 /** 表示行数。`{ base, md }` は md（48rem）以上で `md` を使う。 */
 export type DataTableVisibleRows = number | { base: number; md?: number };
@@ -98,6 +127,13 @@ export interface DataTableProps<T> {
   scrollAriaLabel?: string;
   /** スクロール領域（外枠）の data-testid。 */
   scrollTestId?: string;
+  /** 狭い画面で畳んだ列を並べ替える選択の文言（既定 `DEFAULT_DATA_TABLE_SORT_LABELS`）。 */
+  sortLabels?: Partial<DataTableSortLabels>;
+  /**
+   * 列を比べる表（結果の表・プレビュー・比較）。狭い画面でも列を畳まず、表の中で横にスクロールさせる（#6297）。
+   * 一覧の表は渡さず、列の `narrow` で畳む。
+   */
+  horizontalScroll?: boolean;
 }
 
 const ALIGN_CLASS: Record<NonNullable<DataTableColumn<unknown>["align"]>, string> = {
@@ -117,6 +153,98 @@ const SELECTED_ROW_CLASS = "bg-accent-subtle [&>:first-child]:shadow-[inset_0.25
 /** 行クリックを発火させない行内の操作要素。 */
 const INTERACTIVE_SELECTOR =
   'a,button,input,select,textarea,label,summary,[role="button"],[role="checkbox"],[role="link"],[role="menuitem"],[role="switch"],[contenteditable="true"],[data-row-action]';
+
+/** 狭い画面の並べ替えの選択の文言（#6297）。製品の i18n で上書きする。 */
+export interface DataTableSortLabels {
+  /** 欄のラベル（既定「並べ替え」）。 */
+  label: string;
+  /** 選択肢の文言（列の見出しと向き）。 */
+  option: (header: string, direction: SortDirection) => string;
+}
+
+export const DEFAULT_DATA_TABLE_SORT_LABELS: DataTableSortLabels = {
+  label: "並べ替え",
+  option: (header, direction) => `${header}（${direction === "asc" ? "昇順" : "降順"}）`,
+};
+
+/**
+ * 列を出し始める幅ごとの class（#6297）。Tailwind が class を見つけられるよう、文字列のまま書く。
+ * `cell` は列の見出しとセル、`summary` は補足の項目（列が見える幅では隠す）。
+ */
+const WIDE_FROM_CLASS: Record<DataTableBreakpoint, { cell: string; summary: string }> = {
+  md: { cell: "hidden md:table-cell", summary: "md:hidden" },
+  lg: { cell: "hidden lg:table-cell", summary: "lg:hidden" },
+  xl: { cell: "hidden xl:table-cell", summary: "xl:hidden" },
+};
+const BREAKPOINT_ORDER: Record<DataTableBreakpoint, number> = { md: 0, lg: 1, xl: 2 };
+const WIDE_FROM_QUERY: Record<DataTableBreakpoint, string> = {
+  md: "(min-width: 48rem)",
+  lg: "(min-width: 64rem)",
+  xl: "(min-width: 80rem)",
+};
+const BREAKPOINTS = Object.keys(WIDE_FROM_QUERY) as DataTableBreakpoint[];
+/** 画面の幅が分からない（サーバーの描画・hydration の前）。 */
+const WIDTH_UNKNOWN = "unknown";
+
+function subscribeWideFrom(onChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const lists = BREAKPOINTS.map((breakpoint) => window.matchMedia(WIDE_FROM_QUERY[breakpoint]));
+  for (const list of lists) list.addEventListener("change", onChange);
+  return () => {
+    for (const list of lists) list.removeEventListener("change", onChange);
+  };
+}
+
+/** 今の画面の幅で列を出せる幅（「md lg」のように空白で区切る）。matchMedia が無い環境は広い画面として扱う。 */
+function wideFromSnapshot() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return BREAKPOINTS.join(" ");
+  return BREAKPOINTS.filter((breakpoint) => window.matchMedia(WIDE_FROM_QUERY[breakpoint]).matches).join(" ");
+}
+
+/**
+ * 畳む列（`narrow`）を今の画面の幅で列に出すか・補足に出すかを決める（#6297）。
+ * 隠した側の複製を DOM に置かない（読み上げ・検索・テストの locator が同じ値に 2 回当たらない）。画面の幅が分からない
+ * サーバーの描画では両方を描き、CSS（`WIDE_FROM_CLASS`）で片方を隠す。
+ */
+function useNarrowVisibility() {
+  const wide = useSyncExternalStore(subscribeWideFrom, wideFromSnapshot, () => WIDTH_UNKNOWN);
+  const known = wide !== WIDTH_UNKNOWN;
+  const wideSet = new Set(wide.split(" "));
+  const columnShown = <T,>(column: DataTableColumn<T>) =>
+    !column.narrow || !known || wideSet.has(column.wideFrom ?? "md");
+  const inSummary = <T,>(column: DataTableColumn<T>) =>
+    column.narrow === "summary" && (!known || !wideSet.has(column.wideFrom ?? "md"));
+  return { columnShown, inSummary };
+}
+
+/** 狭い画面で隠す列の class（`narrow` の無い列は空）。 */
+function narrowCellClass<T>(column: DataTableColumn<T>) {
+  return column.narrow ? WIDE_FROM_CLASS[column.wideFrom ?? "md"].cell : undefined;
+}
+
+/**
+ * 補足を出す主な列の key（#6297）。`rowHeader` の列、無ければ畳まない最初の列。
+ * 補足に畳む列が無ければ undefined。
+ */
+export function narrowSummaryColumnKey<T>(columns: readonly DataTableColumn<T>[]) {
+  if (!columns.some((column) => column.narrow === "summary")) return undefined;
+  return (columns.find((column) => column.rowHeader && !column.narrow) ?? columns.find((column) => !column.narrow))?.key;
+}
+
+/**
+ * 補足に畳む列を、出し始める幅の広い順に並べる（同じ幅の中は列の順）。
+ * 幅の広い列ほど狭い画面の長い範囲で補足に出るので、見えている項目が常に先頭に並び、区切りの「·」が先頭に残らない。
+ */
+export function narrowSummaryColumns<T>(columns: readonly DataTableColumn<T>[]) {
+  return columns
+    .map((column, index) => ({ column, index }))
+    .filter(({ column }) => column.narrow === "summary")
+    .sort(
+      (a, b) =>
+        BREAKPOINT_ORDER[b.column.wideFrom ?? "md"] - BREAKPOINT_ORDER[a.column.wideFrom ?? "md"] || a.index - b.index
+    )
+    .map(({ column }) => column);
+}
 
 /** md ブレークポイント（Tailwind v4 の md = 48rem。メディアクエリの rem はルート文字サイズに依存しない）。 */
 const MD_QUERY = "(min-width: 48rem)";
@@ -253,6 +381,8 @@ export function DataTable<T>({
   testId,
   scrollAriaLabel,
   scrollTestId,
+  sortLabels: sortLabelOverrides,
+  horizontalScroll = false,
 }: DataTableProps<T>) {
   // 行の高さはトークンの最小の高さで決め、上下の余白は詰める（#6150）。`<td>` の height は最小の高さとして働く。
   // dense（根拠の抜粋・原文の表など、文章の中の小さな表）は最小の高さを持たず、今までどおり内容の高さにする。
@@ -269,6 +399,62 @@ export function DataTable<T>({
   const skeletonRows = loadingRows ?? rowLimit ?? 3;
   const [measuredHeight, setMeasuredHeight] = useState<number>();
   const selectable = selectedRowKey !== undefined || Boolean(isRowSelected);
+  // 狭い画面の見せ方（#6297）: 列を畳む表か、列を比べるので横にスクロールさせる表か。
+  const narrowLayout = horizontalScroll ? "scroll" : columns.some((column) => column.narrow) ? "collapse" : undefined;
+  const summaryKey = narrowSummaryColumnKey(columns);
+  const { columnShown, inSummary } = useNarrowVisibility();
+  // 今の幅で出す列と、補足に畳む列（隠した側は描かない）。
+  const visibleColumns = columns.filter(columnShown);
+  const summaryColumns = summaryKey ? narrowSummaryColumns(columns).filter(inSummary) : [];
+  // 並べ替えできる列を畳んだ幅では、見出しの代わりに表の上の選択で並べ替える（今の並べ替えもここに出す）。
+  const sortSelectId = useId();
+  const sortLabelsResolved = { ...DEFAULT_DATA_TABLE_SORT_LABELS, ...sortLabelOverrides };
+  const sortableColumns = onSortChange ? columns.filter((column) => column.sortable) : [];
+  const showSortSelect = sortableColumns.some((column) => !columnShown(column));
+  // 選択を出しうる表（並べ替えできる列を畳む表）は、選択と表を 1 つのかたまり（`data-data-table-group`）に入れる。
+  // 選択は表の見出しの代わりなので、表の直上に置く失敗の文などはかたまりの直上に来る。かたまりは幅に関わらず置き、
+  // 幅が変わっても表を作り直さない。
+  const narrowSortGroup = sortableColumns.some((column) => column.narrow);
+  // 補足は、畳む列のうち最も広い幅で出し始める列が見える幅から隠す（並びの先頭がその列）。
+  const summaryHideClass = summaryColumns[0] ? WIDE_FROM_CLASS[summaryColumns[0].wideFrom ?? "md"].summary : undefined;
+
+  function renderNarrowSummary(row: T, index: number) {
+    const items = summaryColumns.flatMap((column) => {
+      const value = column.renderSummary
+        ? column.renderSummary(row, index)
+        : column.render
+          ? column.render(row, index)
+          : String((row as Record<string, unknown>)[column.key] ?? "");
+      if (value == null || value === false || value === "") return [];
+      return [{ column, value }];
+    });
+    if (items.length === 0) return null;
+    return (
+      // 補足は主な列の下に、値を「·」で区切って並べる（RowTitleButton の補足と同じ 12px・副次の色）。
+      // 区切りは項目の中に持たせ、項目ごとに列が見える幅で隠す（見えている項目が先頭に並ぶ順にしてある）。
+      // 主な列が 1 行（whitespace-nowrap）でも補足は折り返し、長い ID・長い文言の StatusBadge でも表の幅を広げない。
+      <div
+        className={cn("mt-0.5 whitespace-normal text-xs font-normal leading-5 text-fg-muted [overflow-wrap:anywhere] [&_[data-status-variant]]:whitespace-normal", summaryHideClass)}
+        data-table-narrow-summary=""
+      >
+        {items.map(({ column, value }, itemIndex) => (
+          <span
+            key={column.key}
+            data-table-narrow-summary-item={column.key}
+            className={WIDE_FROM_CLASS[column.wideFrom ?? "md"].summary}
+          >
+            {itemIndex > 0 ? <span aria-hidden="true">{" · "}</span> : null}
+            {column.summaryLabel ? <>{column.header}{" "}</> : null}
+            {value}
+            {/* 並べ替えの基準の列は、向きの印を添える（読み上げは表の上の選択が持つ）。 */}
+            {sort?.key === column.key ? (
+              <SortMark direction={sort.direction} />
+            ) : null}
+          </span>
+        ))}
+      </div>
+    );
+  }
 
   const measure = useCallback(() => {
     const scroller = scrollRef.current;
@@ -362,7 +548,30 @@ export function DataTable<T>({
   // sticky の表頭はスクロールすると tbody の上罫線が離れるため、罫線を th の内側に持たせる。
   const headerCellSticky = stickyHeader ? "shadow-[inset_0_-1px_0_var(--color-border)]" : undefined;
 
-  return (
+  const sortControl = showSortSelect ? (
+    <div data-table-narrow-sort="">
+      <SelectField
+        id={sortSelectId}
+        label={sortLabelsResolved.label}
+        labelPlacement="inline"
+        width="full"
+        value={sort ? `${sort.key}:${sort.direction}` : ""}
+        placeholder={sortLabelsResolved.label}
+        options={sortableColumns.flatMap((column) =>
+          (["asc", "desc"] as const).map((direction) => ({
+            value: `${column.key}:${direction}`,
+            label: sortLabelsResolved.option(typeof column.header === "string" ? column.header : column.key, direction),
+          }))
+        )}
+        onValueChange={(next) => {
+          const separator = next.lastIndexOf(":");
+          onSortChange?.({ key: next.slice(0, separator), direction: next.slice(separator + 1) as SortDirection });
+        }}
+      />
+    </div>
+  ) : null;
+
+  const table = (
     <div
       ref={scrollRef}
       role={scrollAriaLabel ? "region" : undefined}
@@ -379,6 +588,8 @@ export function DataTable<T>({
         scrollAriaLabel && "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
         className
       )}
+      data-data-table=""
+      data-narrow-layout={narrowLayout}
     >
       <table
         ref={tableRef}
@@ -389,7 +600,7 @@ export function DataTable<T>({
         {/* 表頭は窪みの地で、行と色で分ける（#6239）。 */}
         <thead ref={theadRef} className={cn("bg-surface-sunken text-fg-muted", stickyHeader && "sticky top-0 z-10")}>
           <tr>
-            {columns.map((column) => {
+            {visibleColumns.map((column) => {
               const alignClass = column.align ? ALIGN_CLASS[column.align] : "text-left";
               if (column.sortable && onSortChange) {
                 const active = sort?.key === column.key;
@@ -399,7 +610,7 @@ export function DataTable<T>({
                     key={column.key}
                     scope="col"
                     aria-sort={ariaSortValue(sort, column.key)}
-                    className={cn("p-0", alignClass, "font-semibold", headerCellSticky, column.headerClassName)}
+                    className={cn("p-0", alignClass, "font-semibold", headerCellSticky, narrowCellClass(column), column.headerClassName)}
                   >
                     {/* 当たり判定は <th> 全体（文字高だけのボタンは 24px の最小タップ領域を割る）。タッチ端末では 44px。 */}
                     <button
@@ -422,7 +633,7 @@ export function DataTable<T>({
                 <th
                   key={column.key}
                   scope="col"
-                  className={cn(headerPad, alignClass, "font-semibold", "whitespace-nowrap", headerCellSticky, column.headerClassName)}
+                  className={cn(headerPad, alignClass, "font-semibold", "whitespace-nowrap", headerCellSticky, narrowCellClass(column), column.headerClassName)}
                 >
                   {column.header}
                 </th>
@@ -434,8 +645,8 @@ export function DataTable<T>({
           {loading
             ? Array.from({ length: skeletonRows }).map((_, rowIndex) => (
                 <tr key={`skeleton-${rowIndex}`} aria-hidden="true" data-row-kind="skeleton">
-                  {columns.map((column) => (
-                    <td key={column.key} className={cellPad}>
+                  {visibleColumns.map((column) => (
+                    <td key={column.key} className={cn(cellPad, narrowCellClass(column))}>
                       <span className={cn(SKELETON_CLASS, "block h-4 w-full rounded-sm")} />
                     </td>
                   ))}
@@ -466,12 +677,21 @@ export function DataTable<T>({
                         extra?.className
                       )}
                     >
-                      {columns.map((column) => {
+                      {visibleColumns.map((column) => {
                         const alignClass = column.align ? ALIGN_CLASS[column.align] : "text-left";
-                        const content = column.render
+                        const value = column.render
                           ? column.render(row, index)
                           : String((row as Record<string, unknown>)[column.key] ?? "");
-                        const cellClass = cn(cellPad, alignClass, column.rowHeader && "font-normal", column.className);
+                        const content =
+                          column.key === summaryKey ? (
+                            <>
+                              {value}
+                              {renderNarrowSummary(row, index)}
+                            </>
+                          ) : (
+                            value
+                          );
+                        const cellClass = cn(cellPad, alignClass, column.rowHeader && "font-normal", narrowCellClass(column), column.className);
                         return column.rowHeader ? (
                           <th key={column.key} scope="row" aria-label={column.rowHeaderLabel?.(row)} className={cellClass}>
                             {content}
@@ -490,7 +710,7 @@ export function DataTable<T>({
                         className={selected ? SELECTED_ROW_CLASS : undefined}
                       >
                         {/* 行の下に開く詳細は一覧の行ではないので、行の最小の高さと詰めた余白を使わない（#6150）。 */}
-                        <td colSpan={Math.max(columns.length, 1)} className={dense ? cellPad : "px-3 py-2"}>
+                        <td colSpan={Math.max(visibleColumns.length, 1)} className={dense ? cellPad : "px-3 py-2"}>
                           {detail}
                         </td>
                       </tr>
@@ -500,7 +720,7 @@ export function DataTable<T>({
               })}
           {showEmpty ? (
             <tr>
-              <td colSpan={Math.max(columns.length, 1)} className="px-3 py-6 text-center text-fg-muted">
+              <td colSpan={Math.max(visibleColumns.length, 1)} className="px-3 py-6 text-center text-fg-muted">
                 {empty}
               </td>
             </tr>
@@ -509,4 +729,18 @@ export function DataTable<T>({
       </table>
     </div>
   );
+  return narrowSortGroup ? (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" data-data-table-group="">
+      {sortControl}
+      {table}
+    </div>
+  ) : (
+    table
+  );
+}
+
+/** 補足の中の並べ替えの向きの印。 */
+function SortMark({ direction }: { direction: SortDirection }) {
+  const Icon = direction === "asc" ? ArrowUp : ArrowDown;
+  return <Icon size={12} className="ml-0.5 inline-block align-[-2px]" aria-hidden="true" data-table-narrow-sort-mark={direction} />;
 }

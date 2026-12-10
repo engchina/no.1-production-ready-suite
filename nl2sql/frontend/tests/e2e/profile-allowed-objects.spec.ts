@@ -1103,7 +1103,7 @@ test("業務プロファイルは表とビューを固定高リストで管理�
   await expect(page.getByTestId("profile-oracle-result")).toHaveCount(0);
   await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
   const profileRow = page.getByRole("row").filter({ hasText: "既定プロファイル" });
-  await profileRow.locator("td").nth(1).click();
+  await profileRow.locator("td").last().click();
   await expect(
     page.getByRole("heading", { name: "プロファイル編集: 既定プロファイル" })
   ).toBeVisible();
@@ -1356,7 +1356,7 @@ test("Oracle 反映失敗を明示し Ontology に触れず再試行できる", 
 
   await page.goto("/profiles");
   const profileRow = page.getByRole("row").filter({ hasText: "既定プロファイル" });
-  await profileRow.locator("td").nth(1).click();
+  await profileRow.locator("td").last().click();
   await page.getByLabel("名称").fill("DEFAULT_PROFILE");
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   const save = page.getByRole("button", { name: "保存", exact: true });
@@ -1444,7 +1444,7 @@ test("Oracle 反映の再起動・期限切れを表示して明示的に再試�
 
   await page.goto("/profiles");
   const profileRow = page.getByRole("row").filter({ hasText: "既定プロファイル" });
-  await profileRow.locator("td").nth(1).click();
+  await profileRow.locator("td").last().click();
   await page.getByLabel("名称").fill("DEFAULT_PROFILE");
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   const save = page.getByRole("button", { name: "保存", exact: true });
@@ -2036,7 +2036,7 @@ test("Credential 不足からデータベース設定で作成し、履歴 job �
   );
 
   await page.goto("/profiles");
-  await page.getByRole("row").filter({ hasText: "既定プロファイル" }).locator("td").nth(1).click();
+  await page.getByRole("row").filter({ hasText: "既定プロファイル" }).locator("td").last().click();
   await page.getByLabel("名称").fill("DEFAULT_PROFILE");
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   await page.getByRole("button", { name: "保存", exact: true }).click();
@@ -3180,10 +3180,8 @@ test("業務プロファイル一覧の初回ロード中は空状態ではな�
   await expect(page.getByTestId("profile-list-skeleton")).toHaveCount(0);
 });
 
-test("業務プロファイル一覧の並べ替えはサーバ順をそのまま表示する", async ({ page }) => {
-  await mockProfileApi(page);
-
-  const requestedSorts: string[] = [];
+/** 名前の順と違うサーバ順の業務プロファイル 3 件を返し、要求された並べ替えを記録する。 */
+async function routeServerOrderedProfiles(page: Page, requestedSorts: string[]) {
   // mockProfileApi より後に登録した route が優先される。
   // サーバ順が client 再ソートで崩れないよう、意図的に名前順と異なる順序を返す。
   await page.route("**/api/nl2sql/profiles/search?*", async (route) => {
@@ -3213,6 +3211,15 @@ test("業務プロファイル一覧の並べ替えはサーバ順をそのま�
       change_token: 1,
     });
   });
+}
+
+test("業務プロファイル一覧の並べ替えはサーバ順をそのまま表示する", async ({ page }) => {
+  // 許可表の列は md 以上で出す（狭い画面は補足に畳み、見出しで並べ替えられない。#6297）。
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockProfileApi(page);
+
+  const requestedSorts: string[] = [];
+  await routeServerOrderedProfiles(page, requestedSorts);
 
   await page.goto("/profiles");
 
@@ -3232,6 +3239,27 @@ test("業務プロファイル一覧の並べ替えはサーバ順をそのま�
   await expect
     .poll(() => requestedSorts.at(-1))
     .toBe("tables:desc");
+});
+
+test("375px の業務プロファイル一覧は、畳んだ許可表の件数の順に表の上の選択で並べ替えられる", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await mockProfileApi(page);
+  const requestedSorts: string[] = [];
+  await routeServerOrderedProfiles(page, requestedSorts);
+  await page.goto("/profiles");
+
+  const grid = page.getByTestId("profile-management-grid");
+  await expect(grid.locator("tbody tr")).toHaveCount(3);
+  // 許可表の列は名前の下の補足に畳む（#6297）。見出しの代わりに表の上の選択で並べ替え、今の並べ替えを出す。
+  await expect(grid.getByRole("button", { name: "許可表" })).toHaveCount(0);
+  const sortSelect = page.getByRole("combobox", { name: "並べ替え" });
+  await expect(sortSelect).toContainText("名称（昇順）");
+  await sortSelect.click();
+  await page.getByRole("option", { name: "許可表（降順）" }).click();
+  await expect.poll(() => requestedSorts.at(-1)).toBe("tables:desc");
+  await expect(sortSelect).toContainText("許可表（降順）");
+  // 補足の許可表の項目に向きの印が付く。
+  await expect(grid.locator('[data-table-narrow-summary-item="tables"] [data-table-narrow-sort-mark="desc"]').first()).toBeAttached();
 });
 
 test("業務プロファイル検索は打鍵ごとに API を呼ばない", async ({ page }) => {

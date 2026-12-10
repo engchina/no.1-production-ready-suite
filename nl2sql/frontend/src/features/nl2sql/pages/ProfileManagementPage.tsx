@@ -405,7 +405,8 @@ function ProfileList({
   search: string;
   sort: ProfileListSortState;
   onSearchChange: (value: string) => void;
-  onSortChange: (key: ProfileListSortKey) => void;
+  /** 並べ替え（列と向き。#6297）。 */
+  onSortChange: (sort: ProfileListSortState) => void;
   onSelect: (profile: ProfileSummary) => void;
   /** プロファイルの編集画面の URL（名前のリンク。新しいタブで開ける。#583）。 */
   profileHref: (profile: ProfileSummary) => string;
@@ -489,6 +490,9 @@ function ProfileList({
               key: "tables",
               header: t("profiles.field.allowedTables"),
               sortable: true,
+              // 狭い画面は名前の下の補足に見出しつきで畳む（#6297）。
+              narrow: "summary",
+              summaryLabel: true,
               align: "right",
               headerClassName: "w-[7rem]",
               className: "align-top font-sans",
@@ -498,6 +502,9 @@ function ProfileList({
               key: "views",
               header: t("profiles.field.allowedViews"),
               sortable: true,
+              // 狭い画面は名前の下の補足に見出しつきで畳む（#6297）。
+              narrow: "summary",
+              summaryLabel: true,
               align: "right",
               headerClassName: "w-[7rem]",
               className: "align-top font-sans",
@@ -507,7 +514,7 @@ function ProfileList({
           rows={profiles}
           getRowKey={(profile) => profile.id}
           sort={sort}
-          onSortChange={(next) => onSortChange(next.key as ProfileListSortKey)}
+          onSortChange={(next) => onSortChange({ key: next.key as ProfileListSortKey, direction: next.direction })}
           selectedRowKey={selectedProfileId}
           onRowClick={onSelect}
           rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
@@ -2047,12 +2054,6 @@ export function ProfileManagementPage() {
     }
   };
 
-  const toggleSort = (key: ProfileListSortKey) => {
-    setProfileSort((current) => ({
-      key,
-      direction: current.key === key && current.direction === "asc" ? "desc" : "asc",
-    }));
-  };
   const clearRequiredError = useCallback((field: ProfileRequiredField) => {
     setRequiredErrors((current) => {
       if (!current[field]) return current;
@@ -2342,7 +2343,7 @@ export function ProfileManagementPage() {
                 search={profileSearch}
                 sort={profileSort}
                 onSearchChange={setProfileSearch}
-                onSortChange={toggleSort}
+                onSortChange={setProfileSort}
                 onSelect={selectProfile}
                 profileHref={(profile) => appPath(`${location.pathname}?${new URLSearchParams({ profile: profile.id })}`)}
                 hasNextPage={Boolean(profilesQuery.hasNextPage)}
