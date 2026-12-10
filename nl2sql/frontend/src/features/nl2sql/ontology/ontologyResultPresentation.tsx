@@ -12,7 +12,7 @@ export function TechnicalDetails({
   return (
     <Disclosure surface="sunken" summary={t("ontologyUi.technicalDetails")}>
       {children ?? (
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">
+        <pre tabIndex={0} role="region" aria-label={t("ontologyUi.technicalDetails")} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">
           {JSON.stringify(value, null, 2)}
         </pre>
       )}

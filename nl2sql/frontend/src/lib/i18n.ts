@@ -351,6 +351,7 @@ const nl2sqlJa = {
 
 
   "common.backToList": "一覧へ戻る",
+  "common.sqlText": "SQL 文",
   "listDetail.previous": "前へ",
   "listDetail.next": "次へ",
   "listDetail.resize": "一覧の幅",

@@ -29,6 +29,7 @@ updated: 2026-12-01
 - `loading` 中のボタンのラベルの差し替え。アイコンは `icon={Upload}` で渡し、`loading` を渡す `Button` は必ず `icon` を持つ。
 - `Spinner` 以外の回転するアイコン（`animate-spin` / `animate-[spin…]`・inline style の `animation: spin`・lucide の `Loader` / `Loader2` / `LoaderCircle` / `LoaderPinwheel`）。処理中は `Spinner`、ボタンは `loading`、領域は `ProcessingIndicator` / `TimedLoadingState`。`Spinner` の形と箱は変えない（README §4「`Spinner`」、e2e の `expectSpinnerStable`）。
 - `focus(-visible|-within):ring-*` のフォーカス表示と `focus(-visible):outline-none`。表示はグローバルの `:focus-visible` に任せ、調整は `focus-visible:outline-*` / `-outline-offset-*`。
+- スクロールする `<pre>`（className に `overflow-auto` / `overflow-x-auto` / `overflow-y-auto` / `overflow-scroll`）を `tabIndex={0}`・`role="region"`・`aria-label` なしで書く（中身が枠に収まらないとキーボードで続きを読めない。WCAG 2.1.1。lint が止める。#6293）。
 - 必須の印の手書き（`*`・独自のバッジ・`RequiredBadge` の直置き）と「(任意)」。必須の欄だけに部品の `required`（入力は `TextField` / `SelectField` / `SecretField`、それ以外は `FieldLabel` / `FieldLegend` / `Fieldset`。README §4「必須の表示」）。
 - 製品ごとのアクセント色（製品は wordmark・ナビ・内容で区別する）。
 - 絵文字と手描き SVG。アイコンは `lucide-react`（14 / 16 / 20 / 24px）。

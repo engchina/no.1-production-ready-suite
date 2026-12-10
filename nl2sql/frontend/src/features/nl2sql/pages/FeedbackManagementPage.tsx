@@ -1918,6 +1918,8 @@ function FeedbackEntryDetail({
           <section className="grid min-w-0 gap-2">
             <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.entries.sqlText")}</p>
             <pre data-surface="code"
+              tabIndex={0}
+              role="region"
               aria-label={t("feedbackManagement.entries.selectedSql")}
               data-testid="feedback-management-entry-sql"
               className="max-h-[30.5rem] min-h-44 overflow-auto rounded-md border border-border bg-surface p-3 font-mono text-sm leading-6 text-fg"
