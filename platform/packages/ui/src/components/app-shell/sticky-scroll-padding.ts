@@ -43,7 +43,8 @@ function setBand(scroller: HTMLElement, band: HTMLElement, height: number | null
  * （1 つの領域に帯が複数あれば最も高い帯。lg 以上の `PageHeader` と、`DataTable` の `stickyHeader` の表頭が使う）
  * （フォーカス・`scrollIntoView`・ページ内リンクの移動が帯の下に止まる）。帯の高さ（タブ・折り返し）と
  * 貼り付きの有無（画面の幅）の変化に従う。製品は帯ごとに余白を書かない。下端の通知（Toast）の分は
- * `useToastBottomReserve` が `scroll-padding-bottom` に書く。
+ * `useToastBottomReserve` が `scroll-padding-bottom` に書く。`position: sticky` の上端の帯だけを測るので、`fixed` の帯・
+ * 下端の帯には使えない（別に余白を作る）。
  */
 export function useStickyScrollPadding(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {

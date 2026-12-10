@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Database } from "lucide-react";
 
@@ -68,5 +68,47 @@ describe("document の <title>（2.4.2）", () => {
   it("業務画面の代わりのページの差し止め（BlockedPageNotice）も見出しから付ける", () => {
     act(() => root.render(<BlockedPageNotice title="データベースが未設定です" titleId="blocked-title" icon={Database} />));
     expect(document.title).toBe("データベースが未設定です - Production Ready RAG");
+  });
+
+  it("開いた画面を hidden で隠すときは、見えている画面の見出しを使い、見える・隠れるの変化で付け直す", () => {
+    // happy-dom の ResizeObserver は何もしないので、呼び出しを手で起こす。
+    const callbacks: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          callbacks.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const notifyResize = () => callbacks.forEach((callback) => callback([], {} as ResizeObserver));
+    // NL2SQL の常時マウント（開いた画面を消さず、hidden で隠す）と同じ形。
+    const Pages = ({ visited, active }: { visited: string[]; active: string }) => (
+      <>
+        {visited.map((title) => (
+          // happy-dom は hidden に display: none を当てないので、style でも隠す。
+          <div key={title} hidden={title !== active} style={title === active ? undefined : { display: "none" }}>
+            <PageHeader title={title} />
+          </div>
+        ))}
+      </>
+    );
+    try {
+      act(() => root.render(<Pages visited={["SQL 生成"]} active="SQL 生成" />));
+      expect(document.title).toBe("SQL 生成 - Production Ready RAG");
+      act(() => root.render(<Pages visited={["SQL 生成", "チャット"]} active="チャット" />));
+      expect(document.title).toBe("チャット - Production Ready RAG");
+      // 前の画面へ戻る: 後から出た「チャット」は隠れたまま残る。
+      act(() => root.render(<Pages visited={["SQL 生成", "チャット"]} active="SQL 生成" />));
+      act(() => notifyResize());
+      expect(document.title).toBe("SQL 生成 - Production Ready RAG");
+      act(() => root.render(<Pages visited={["SQL 生成", "チャット"]} active="チャット" />));
+      act(() => notifyResize());
+      expect(document.title).toBe("チャット - Production Ready RAG");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

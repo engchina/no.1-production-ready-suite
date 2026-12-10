@@ -8,6 +8,7 @@ import {
 } from "../../../../platform/packages/ui/e2e/layout-checks";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { readDocumentTitle } from "../../../../platform/packages/ui/e2e/focus-checks";
+import { openSidebarNav } from "./_helpers/sidebar-nav";
 
 // NL2SQL は全画面が画面幅いっぱい（#566）。タイトルと本文の左端がそろう。
 // 本文の幅が変わるのは main が 1440px + ガターより広いときだけなので、広い画面で計測する。
@@ -96,6 +97,22 @@ test.describe("本文幅", { tag: "@responsive" }, () => {
       }
     });
   }
+
+  test("常時マウントの画面をサイドナビで行き来しても、<title> は見えている画面の見出しになる", async ({ page }) => {
+    // SQL 生成・SELECT SQL 実行は開いた画面を消さずに hidden で隠す（KeepAlivePages）。後から開いた画面が隠れても、
+    // その見出しを <title> に残さない（WCAG 2.4.2。#6303）。
+    await openPage(page, APP_ROUTES.query);
+    await expectDocumentTitle(page, APP_ROUTES.query);
+    for (const [name, route] of [
+      ["SELECT SQL を実行", APP_ROUTES.directSql],
+      [/SQL 生成/, APP_ROUTES.query],
+      ["SELECT SQL を実行", APP_ROUTES.directSql],
+    ] as const) {
+      await (await openSidebarNav(page)).getByRole("link", { name }).first().click();
+      await expect(page).toHaveURL(new RegExp(`${route}$`));
+      await expectDocumentTitle(page, route);
+    }
+  });
 
   test("375px でも全画面のタイトルと本文の左端がそろい、横にあふれない", async ({ page, isMobile }) => {
     test.skip(!isMobile, "モバイル幅の計測");
