@@ -77,7 +77,7 @@ export function OriginalSourcePanel({readingKey, elementId, revision, loadWindow
         <p className="break-all font-mono text-xs">{data.pointer}</p>
         <p className="text-xs text-fg-muted">{labels.note}</p>
         {data.chunk_revision && data.anchor_status === "element" ? <p className="text-sm text-fg-muted" role="status">{labels.citationElement}</p> : null}
-        <pre lang={resolveContentLang(undefined, data.text)} className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-sunken p-3 font-mono text-sm leading-relaxed"><CodepointHighlight text={data.text} ranges={data.highlights} /></pre>
+        <pre tabIndex={0} lang={resolveContentLang(undefined, data.text)} className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-sunken p-3 font-mono text-sm leading-relaxed"><CodepointHighlight text={data.text} ranges={data.highlights} /></pre>
         <div className="flex flex-wrap gap-2">
           {(data.source_count ?? 0) > 1 ? <><Button variant="secondary" size="sm" disabled={pending || !data.source_index} onClick={() => read((data.source_index ?? 0)-1)}>{labels.previousNode}</Button>
           <Button variant="secondary" size="sm" disabled={pending || (data.source_index ?? 0)+1 >= (data.source_count ?? 0)} onClick={() => read((data.source_index ?? 0)+1)}>{labels.nextNode}</Button></> : null}

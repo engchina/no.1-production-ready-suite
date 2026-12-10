@@ -105,6 +105,10 @@
             "message": "選択欄はネイティブの <select> を手書きせず SelectField（@production-ready/ui。候補が数十件を超えるなら SearchableSelectField）を使う。開いた一覧の見た目・キーボード操作・typeahead・ダークテーマの一覧の面・ラベル・補足・エラーの関連付け・無効（disabled）を 1 つの実装にそろえる（#631）。<optgroup> や選べない選択肢（<option disabled>）が要るなど SelectField で表せない所だけ、理由を添えて局所的に除外し、fieldControlClassName({ size, width }) で見た目をそろえる。"
           },
           {
+            "selector": "JSXOpeningElement[name.name='pre']:has(JSXAttribute[name.name='className'] :matches(Literal[value=/(?:^|\\s)(?:[\\w-]+:)*overflow-(?:[xy]-)?(?:auto|scroll)(?:\\s|$)/], TemplateElement[value.raw=/(?:^|\\s)(?:[\\w-]+:)*overflow-(?:[xy]-)?(?:auto|scroll)(?:\\s|$)/])):not(:has(> JSXAttribute[name.name='tabIndex'])):not(:has(> JSXSpreadAttribute))",
+            "message": "スクロールする <pre>（className に overflow-auto / overflow-x-auto / overflow-y-auto / overflow-scroll）には tabIndex={0}・role=\"region\"・aria-label を付ける。付けないと、中身が枠に収まらないときにキーボードで続きを読めない（WCAG 2.1.1。axe の scrollable-region-focusable。中身があふれたときだけ検出されるので、合成の短いデータの検査では見つからない。#6293）。"
+          },
+          {
             "selector": "JSXOpeningElement[name.name='details']",
             "message": "開閉できる領域は <details> / <summary> を手書きせず Disclosure（@production-ready/ui）を使う。手書きすると開閉の Chevron・見出し全体の押せる領域・フォーカスの表示が漏れる（#397）。Disclosure で表せない所（展開できる表の行など）だけ理由を添えて局所的に除外し、状態は DisclosureChevron で示す。"
           },

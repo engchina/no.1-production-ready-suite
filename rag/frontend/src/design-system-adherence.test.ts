@@ -10,6 +10,7 @@ const LOADING_ICON = "loading を渡す Button には icon を渡す";
 const FOCUS_RING = "フォーカスの表示を ring";
 const HANDWRITTEN_SEARCH = "アイコン付きの入力欄（検索欄）を手書きしない";
 const HANDWRITTEN_DISCLOSURE = "開閉できる領域は <details> / <summary> を手書きせず";
+const SCROLLABLE_PRE = "スクロールする <pre>";
 const HANDWRITTEN_ALERT = "エラーの表示に role=\"alert\" を手書きしない";
 const DISCLOSURE_SUMMARY_TERNARY = "Disclosure の summary を三項式で切り替えない";
 const DISCLOSURE_SUMMARY_FOOTER = "製品で Disclosure の summaryFooter を使わない";
@@ -140,6 +141,23 @@ const d = <button aria-expanded={open}>詳細<DisclosureChevron expanded={open} 
 const e = <div data-details="x">詳細</div>;
 `);
     expect(linesWith(messages, HANDWRITTEN_DISCLOSURE)).toEqual([2, 3]);
+  });
+});
+
+describe("adherence: キーボードで届かないスクロールする pre（#6293）", () => {
+  it("overflow-auto / -x-auto / -y-auto / -scroll の pre に tabIndex が無ければ検出し、tabIndex つき・スクロールしない pre・div は許す", async () => {
+    const messages = await lint(`
+const a = <pre className="max-h-80 overflow-auto rounded-md">{sql}</pre>;
+const b = <pre className={"overflow-x-auto whitespace-pre"}>{sql}</pre>;
+const c = <pre className={cn("max-h-64 overflow-y-auto", extra)}>{sql}</pre>;
+const d = <pre className={\`sm:overflow-scroll \${extra}\`}>{sql}</pre>;
+const e = <pre tabIndex={0} role="region" aria-label="SQL" className="max-h-80 overflow-auto">{sql}</pre>;
+const f = <pre className="whitespace-pre-wrap break-words">{sql}</pre>;
+const g = <pre className="overflow-hidden">{sql}</pre>;
+const h = <div className="overflow-auto">{sql}</div>;
+const i = <pre {...rest} className="overflow-auto">{sql}</pre>;
+`);
+    expect(linesWith(messages, SCROLLABLE_PRE)).toEqual([2, 3, 4, 5]);
   });
 });
 

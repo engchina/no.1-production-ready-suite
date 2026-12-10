@@ -367,9 +367,9 @@ for (const theme of ["light", "dark"] as const) {
       ["navigation_summary_enabled", "章節の要約", "無効"],
     ]) {
       const card = items.locator(`[data-config-field="${field}"]`);
-      await expect(card.locator("dt")).toHaveText(title);
-      await expect(card.locator("dd")).toHaveCount(1);
-      await expect(card.locator("dd").first()).toHaveText(value);
+      await expect(card.locator("[data-config-name]")).toHaveText(title);
+      await expect(card.locator("[data-config-value]")).toHaveCount(1);
+      await expect(card.locator("[data-config-value]").first()).toHaveText(value);
       await expect(card.getByRole("link")).toBeVisible();
     }
     const vision = items.locator('[data-config-field="vision_enabled"]').getByRole("link");
@@ -393,7 +393,7 @@ for (const [profile, label] of [["fast", "高速"], ["balanced", "バランス"]
     await mockPipelineSettings(page, undefined, { vectorIndexProfile: () => profile });
     await page.goto("/settings/pipeline");
     const card = page.locator('[data-config-field="vector_index"]');
-    await expect(card.locator("dd").first()).toHaveText(label);
+    await expect(card.locator("[data-config-value]").first()).toHaveText(label);
     await expect(card.getByRole("link")).toHaveAttribute("href", "/settings/vector-index");
     await expectNoPageOverflow(page);
   });
@@ -408,13 +408,13 @@ test("検索インデックスを詳細で保存して概要へ戻ると選択�
   });
   await page.goto("/settings/pipeline");
   const card = page.locator('[data-config-field="vector_index"]');
-  await expect(card.locator("dd").first()).toHaveText("バランス");
+  await expect(card.locator("[data-config-value]").first()).toHaveText("バランス");
   await card.getByRole("link").click();
   await page.getByRole("radio", { name: /高精度/ }).check();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
   await page.goto("/settings/pipeline");
-  await expect(card.locator("dd").first()).toHaveText("高精度");
+  await expect(card.locator("[data-config-value]").first()).toHaveText("高精度");
   await expectNoPageOverflow(page);
 });
 
@@ -441,7 +441,10 @@ test("取込の流れの設定カードリンクが WCAG 2.5.3（label-content-n
   const vision = items.locator('[data-config-field="vision_enabled"]').getByRole("link");
   await expect(vision).toBeVisible();
   await expect(vision).toHaveAttribute("href", "/settings/parser-adapters#post-parse-vision");
-  const axe = await new AxeBuilder({ page }).withRules(["label-content-name-mismatch"]).analyze();
+  // リンクの読み上げ名と、タイルの並びのリストの構造（#6294）。
+  const axe = await new AxeBuilder({ page })
+    .withRules(["label-content-name-mismatch", "definition-list", "dlitem", "list", "listitem"])
+    .analyze();
   expect(axe.violations.flatMap((violation) => violation.nodes.map((node) => node.target.join(" ")))).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("pipeline-setting-links.png"), fullPage: true });
 });
