@@ -784,7 +784,8 @@ test("業務プロファイル基本情報は名称とカテゴリの行を揃�
     expect(Math.abs(layout.nameInput!.width - layout.categoryInput!.width)).toBeLessThanOrEqual(1);
     // 補足は名称の欄の直下で、名称の列の中に収まる（カテゴリの列にまたがらない。#6303）。
     expect(layout.helper!.y).toBeGreaterThan(layout.nameInput!.bottom - 1);
-    expect(layout.helper!.right).toBeLessThanOrEqual(layout.nameInput!.right + 1);
+    expect(layout.helper!.x).toBeGreaterThanOrEqual(layout.nameInput!.x - 1);
+    expect(layout.helper!.right).toBeLessThanOrEqual(layout.categoryInput!.x);
   } else {
     expect(layout.nameLabel!.y).toBeLessThan(layout.nameInput!.y);
     expect(layout.nameInput!.y).toBeLessThan(layout.helper!.y);
