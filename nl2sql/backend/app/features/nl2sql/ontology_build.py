@@ -2974,8 +2974,15 @@ class OntologyBuildService:
         # 未知 profile を非同期 error に隠さない。重いオントロジー同期は worker 側の
         # 「スキーマ情報の準備」ステップで行い、POST は即時に job を返す。
         self._runtime.ensure_profile(profile_id)
+        from app.security.request_actor import current_actor_user_uuid
+
         pairs = qa_pairs or []
         sources = source_documents or []
+        if (
+            any(s.source_role.value != "qa" for s in sources)
+            and get_settings().nl2sql_ontology_build_mode == "auto"
+        ):
+            raise ValueError("意味層の構築には個別の指示と Q/A だけを指定できます。")
         request_hash = hashlib.sha256(
             canonical_json(
                 {
@@ -3060,6 +3067,8 @@ class OntologyBuildService:
                     "run_qa_extraction": run_qa_extraction,
                     "run_text_extraction": run_text_extraction,
                     "checkpoint_job_ids": list(checkpoint_job_ids),
+                    "semantic_actor": current_actor_user_uuid(),
+                    "build_mode": get_settings().nl2sql_ontology_build_mode,
                 }
             self._persist_job(job)
             if idempotency_key:
@@ -4477,6 +4486,57 @@ class OntologyBuildService:
             )
             return None
 
+    def _build_semantic_layer(
+        self, job: OntologyBuildJob, instructions: str, pairs: list[QaPair]
+    ) -> None:
+        from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+        from .ontology_semantic_build import build_layer
+        from .ontology_semantic_layer import render_layer
+
+        workspace = MarkdownOntologyWorkspace(self._runtime)
+        prior = workspace.snapshot(job.profile_id)
+        prepared = self._runtime.prepare_build_schema_context(job.profile_id)
+        layer, fingerprints = build_layer(
+            self._runtime,
+            job.profile_id,
+            instructions,
+            pairs,
+            lambda: self._assert_execution(job.id),
+            prior,
+        )
+        self._assert_execution(job.id)
+        _, base = self._runtime.build_proposal_scope(
+            job.profile_id, schema_fingerprint=prepared.schema_fingerprint
+        )
+        markdown = render_layer(layer)
+        draft, artifact = self._runtime.create_build_markdown_draft(
+            profile_id=job.profile_id,
+            base_revision_id=base.revision.id,
+            prepared_base=base,
+            payloads=[],
+            titles=[],
+            markdown=markdown,
+            note="DB の意味層を構築",
+        )
+        workspace.save_semantic_source(job.profile_id, draft.revision.id, fingerprints)
+
+        def finish(current: OntologyBuildJob) -> None:
+            current.finished_at = utc_now()
+            current.status = OntologyBuildStatus.SUCCEEDED
+            current.draft_revision_id = draft.revision.id
+            current.draft_etag = str(artifact["etag"])
+            current.markdown_output = markdown
+            for step in current.steps:
+                step.status = OntologyBuildStepStatus.SUCCEEDED
+                step.finished_at = current.finished_at
+            for phase in current.definition_phases:
+                phase.status = "succeeded"
+
+        self._update(job.id, finish)
+        self._emit(
+            job.id, "意味層の Markdown 下書きを保存しました。", code="MARKDOWN_DRAFT_UPDATED"
+        )
+
     def _run(self, job_id: str, business_text: str, qa_pairs: list[QaPair]) -> None:
         if self._is_cancelled(job_id):
             return
@@ -4502,6 +4562,23 @@ class OntologyBuildService:
                 "業務プロファイルの範囲が変更されたため再構築してください。",
                 error_code="PROFILE_SCOPE_CHANGED",
             )
+            return
+        document = self._runtime.store.get_document("jobs", {"job_id": job_id}) or {}
+        inputs = document.get("input_payload") or {}
+        if inputs.get("build_mode") == "auto":
+            from .ontology_semantic_build import semantic_worker_actor
+
+            pairs = list(qa_pairs)
+            for source_id in job.source_document_ids:
+                qa_source = self._get_source_document(source_id, profile_id=job.profile_id)
+                if qa_source.source_role.value != "qa":
+                    raise ValueError("Q/A ファイルを指定してください。")
+                extracted = extract_ontology_source(qa_source, self._source_storage.load(qa_source))
+                if not extracted.qa_pairs:
+                    raise ValueError("Q/A ファイルに質問と SQL がありません。")
+                pairs.extend(extracted.qa_pairs)
+            with semantic_worker_actor(job.profile_id, str(inputs.get("semantic_actor") or "")):
+                self._build_semantic_layer(job, business_text, pairs)
             return
         self._set_definition_phase(job_id, "evidence", "running")
 

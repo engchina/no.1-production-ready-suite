@@ -1,0 +1,357 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+# SPDX-License-Identifier: Apache-2.0
+"""auto-ontology（7070611）の表内の命名・属性化と表間の FK 選定を Oracle 用に変更。"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from pr_backend_core.observability.model_purpose import call_with_model_purpose
+from pydantic import BaseModel
+
+from app.security.request_actor import current_actor_user_uuid
+from app.settings import get_settings
+
+from .models import SchemaTable
+from .object_identity import catalog_match_key
+from .ontology_models import QaPair
+from .ontology_semantic_layer import (
+    Attribute,
+    Candidates,
+    Concept,
+    ConceptLabels,
+    ExampleQuestion,
+    SemanticJoin,
+    SemanticLayer,
+    catalog_fields,
+    qa_join_pairs,
+    validate_layer,
+    verified_containment,
+)
+from .structured_outputs import response_format
+
+
+@contextmanager
+def semantic_worker_actor(profile_id: str, actor: str) -> Iterator[None]:
+    """受付時の認証済み利用者を、worker で権限を再確認してから使う。"""
+    from app.security.request_actor import actor_scope
+    from app.security.service import get_security_service
+
+    from .ontology_definition_workspace import authorize_definition_operation
+
+    if not actor:
+        with actor_scope(""):
+            yield
+        return
+    principal = get_security_service().principal_for_worker(actor)
+    authorize_definition_operation(profile_id, principal)
+    with actor_scope(principal.user_uuid, is_system_admin=principal.is_system_admin):
+        yield
+
+
+def scoped_tables(runtime: Any, profile_id: str) -> tuple[list[SchemaTable], dict[str, Any]]:
+    prepared = runtime.prepare_build_schema_context(profile_id)
+    if prepared.errors:
+        raise ValueError("業務プロファイルの表を解決できません。")
+    schema = json.loads(prepared.schema_context)
+    names = {obj["object"] for obj in schema["objects"]}
+    tables = [
+        t
+        for t in runtime.legacy_service.get_catalog().tables
+        if catalog_match_key(t.owner, t.table_name) in names
+    ]
+    if not names or len(tables) != len(names):
+        raise ValueError("業務プロファイルの表がカタログから変わりました。")
+    return tables, schema
+
+
+def _ask(client: Any, model: type[BaseModel], instruction: str, facts: Any) -> Any:
+    result = call_with_model_purpose(
+        "ontology.build",
+        client.generate,
+        response_format=response_format(model),
+        system_prompt=instruction,
+        prompt=json.dumps(facts, ensure_ascii=False),
+        context="",
+    )
+    return model.model_validate_json(result)
+
+
+def _concept(table: SchemaTable, service: Any, client: Any, instructions: str) -> Concept:
+    table_key = catalog_match_key(table.owner, table.table_name)
+    generated = (
+        service._describe_metadata_table(table, client, instructions)
+        if client.is_configured()
+        else None
+    )
+    attrs = [
+        Attribute(
+            column=catalog_match_key(c.column_name),
+            name=c.logical_name or c.column_name,
+            description=c.comment
+            or (generated.columns.get(c.column_name, "") if generated else ""),
+            examples=c.sample_values if c.profile and c.profile.sampling == "sampled" else [],
+            format=c.profile.value_format if c.profile and c.profile.sampling == "sampled" else "",
+        )
+        for c in table.columns
+    ]
+    concept = Concept(
+        table=table_key,
+        name=table.logical_name or table.table_name,
+        description=table.comment or (generated.table_description if generated else ""),
+        attributes=attrs,
+    )
+    if client.is_configured():
+        labels = _ask(
+            client,
+            ConceptLabels,
+            "表が表す業務概念と各属性の日本語名、同義語を返してください。物理列の識別子は正確に写し、"
+            "DB コメントと値の形式を根拠にしてください。個別の指示は命名の手がかりです。",
+            {"concept": concept.model_dump(exclude_defaults=True), "instructions": instructions},
+        )
+        concept.name, concept.synonyms = labels.name, labels.synonyms
+        named = {a.column: a for a in labels.attributes}
+        for attr in attrs:
+            if attr.column in named:
+                attr.name, attr.synonyms = named[attr.column].name, named[attr.column].synonyms
+    return concept
+
+
+def declared_joins(schema: dict[str, Any]) -> list[SemanticJoin]:
+    return [
+        SemanticJoin(
+            source=[p["left"] for p in r["join_conditions"]],
+            target=[p["right"] for p in r["join_conditions"]],
+            evidence=["Oracle の宣言外部キー"],
+            is_default=False,
+        )
+        for r in schema["relationships"]
+        if r["kind"] == "foreign_key" and r["join_conditions"]
+    ]
+
+
+def _pair_key(join: SemanticJoin) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        sorted((min(s, t), max(s, t)) for s, t in zip(join.source, join.target, strict=True))
+    )
+
+
+def _can_verify(service: Any) -> bool:
+    return bool(
+        service._use_oracle_runtime()
+        and (not get_settings().oracle_deepsec_enabled or current_actor_user_uuid())
+    )
+
+
+def check_confirmed_joins(
+    layer: SemanticLayer, tables: list[SchemaTable], schema: dict[str, Any], service: Any
+) -> None:
+    """編集後の結合を現行の辞書または業務データでもう一度照合する。"""
+    validate_layer(layer, tables)
+    declared = {_pair_key(j) for j in declared_joins(schema)}
+    remaining = [j for j in layer.joins if _pair_key(j) not in declared]
+    if not remaining:
+        return
+    if not _can_verify(service):
+        raise ValueError("宣言されていない結合の確認には認証済みのデータ接続が必要です。")
+    fields = catalog_fields(tables)
+    with service._oracle_adapter.profiling_query() as query:
+        for j in remaining:
+            if verified_containment(j.source, j.target, fields, query) is None:
+                raise ValueError("結合の両端にある値の対応を確認できません。")
+
+
+def build_layer(
+    runtime: Any,
+    profile_id: str,
+    instructions: str,
+    pairs: list[QaPair],
+    checkpoint: Callable[[], None],
+    previous: dict[str, Any] | None = None,
+) -> tuple[SemanticLayer, dict[str, str]]:
+    from .ontology_definition_service import definition_fingerprint
+
+    tables, schema = scoped_tables(runtime, profile_id)
+    service = runtime.legacy_service
+    client = service._enterprise_ai_client
+    signatures = {}
+    previous = previous or {}
+    cached = {c["table"]: c for c in previous.get("semantic_layer", {}).get("concepts", [])}
+    reused = set()
+    concepts = []
+    for t in tables:
+        checkpoint()
+        name = catalog_match_key(t.owner, t.table_name)
+        signatures[name] = definition_fingerprint(
+            [t.model_dump(mode="json", exclude={"profiled_at"}), instructions]
+        )
+        if name in cached and signatures[name] == previous.get(
+            "semantic_table_fingerprints", {}
+        ).get(name):
+            reused.add(name)
+            concepts.append(Concept.model_validate(cached[name]))
+        else:
+            concepts.append(_concept(t, service, client, instructions))
+    joins = declared_joins(schema)
+    fields = catalog_fields(tables)
+    known = {_pair_key(j): j for j in joins}
+
+    def field_table(key: str) -> str:
+        table = fields[key][0]
+        return catalog_match_key(table.owner, table.table_name)
+
+    for prior_join in previous.get("semantic_layer", {}).get("joins", []):
+        join = SemanticJoin.model_validate(prior_join)
+        if (
+            all(k in fields and field_table(k) in reused for k in [*join.source, *join.target])
+            and _pair_key(join) not in known
+        ):
+            join.is_default = False
+            known[_pair_key(join)] = join
+            joins.append(join)
+    proposed = []
+    for pair in pairs:
+        for source, target in qa_join_pairs(pair.sql, fields):
+            proposed.append(
+                SemanticJoin(source=source, target=target, evidence=["Q/A の SQL の JOIN"])
+            )
+    if client.is_configured() and _can_verify(service):
+        keys = {
+            catalog_match_key(t.owner, t.table_name, constraint.columns[0])
+            for t in tables
+            for constraint in t.constraint_details
+            if constraint.constraint_type in {"P", "U"} and len(constraint.columns) == 1
+        }
+        keys.update(
+            catalog_match_key(t.owner, t.table_name, c.column_name)
+            for t in tables
+            for c in t.columns
+            if c.profile and c.profile.is_unique
+        )
+        targets = {
+            f"{c.table}.{a.column}": a.description or a.name
+            for c in concepts
+            for a in c.attributes
+            if f"{c.table}.{a.column}" in keys
+        }
+        for c in concepts:
+            checkpoint()
+            other_targets = {
+                k: v
+                for k, v in targets.items()
+                if c.table not in reused or field_table(k) not in reused
+            }
+            if not other_targets:
+                continue
+            choices = _ask(
+                client,
+                Candidates,
+                "表の列の名前と説明から参照先の主キー候補を選んでください。"
+                "source と target に完全修飾列名を写し、選んだ理由を日本語で書いてください。"
+                "不明なら候補を返さず、値が似るだけで選ばないでください。",
+                {
+                    "table": c.table,
+                    "description": c.description,
+                    "columns": {
+                        f"{c.table}.{a.column}": a.description or a.name for a in c.attributes
+                    },
+                    "target_keys": other_targets,
+                },
+            )
+            selected = {f"{c.table}.{a.column}" for a in c.attributes}
+            for candidate in choices.joins:
+                if (
+                    candidate.source in selected
+                    and candidate.target in other_targets
+                    and candidate.source != candidate.target
+                ):
+                    proposed.append(
+                        SemanticJoin(
+                            source=[candidate.source],
+                            target=[candidate.target],
+                            evidence=["名前と説明から選定: " + candidate.reason],
+                        )
+                    )
+    if _can_verify(service) and proposed:
+        with service._oracle_adapter.profiling_query() as query:
+            for j in proposed:
+                checkpoint()
+                key = _pair_key(j)
+                if key in known:
+                    known[key].evidence = list(dict.fromkeys(known[key].evidence + j.evidence))
+                    continue
+                share = verified_containment(j.source, j.target, fields, query)
+                if share is not None:
+                    j.evidence.append(
+                        "Oracle で結合と含有率の下限を確認"
+                        if get_settings().oracle_deepsec_enabled
+                        else f"Oracle で結合を確認。異なるキーの含有率 {share:.1%}"
+                    )
+                    joins.append(j)
+                    known[key] = j
+    # 上流と同じく、表の組ごとに宣言 FK を優先し、同順位なら安定した列順で既定を決める。
+    groups: dict[tuple[str, ...], list[SemanticJoin]] = defaultdict(list)
+    for j in joins:
+        group = tuple(
+            sorted(
+                catalog_match_key(fields[k][0].owner, fields[k][0].table_name)
+                for k in (j.source[0], j.target[0])
+            )
+        )
+        groups[group].append(j)
+    for group_joins in groups.values():
+        selected_join = min(
+            group_joins, key=lambda j: ("Oracle の宣言外部キー" not in j.evidence, _pair_key(j))
+        )
+        selected_join.is_default = True
+    layer = SemanticLayer(
+        concepts=concepts,
+        joins=joins,
+        business_text=instructions,
+        qa_pairs=[ExampleQuestion(question=p.question, sql=p.sql) for p in pairs],
+    )
+    validate_layer(layer, tables)
+    return layer, signatures
+
+
+def rebuild_changed_profiles(service: Any, changed: set[tuple[str, str]], refresh_id: str) -> None:
+    """公開版があり DB 構造が変わったプロファイルだけ下書きを作り直す。編集中の版は残す。"""
+    from .object_identity import object_match_key, split_match_key
+    from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+    from .ontology_router import ontology_build_service, ontology_runtime
+
+    if service is not ontology_runtime.legacy_service:
+        return
+    workspace = MarkdownOntologyWorkspace(ontology_runtime)
+    changed_names = {catalog_match_key(owner, name) for owner, name in changed}
+    changed_parts = {split_match_key(k)[-1] for k in changed_names}
+    for profile in service.list_profiles():
+        keys = {
+            object_match_key(name) for name in [*profile.allowed_tables, *profile.allowed_views]
+        }
+        if not any(
+            k in changed_names or (len(split_match_key(k)) == 1 and k in changed_parts)
+            for k in keys
+        ):
+            continue
+        snapshot = workspace.snapshot(profile.id)
+        if not snapshot or "semantic_layer" not in snapshot:
+            continue
+        state = ontology_runtime.ontology_markdown_state(profile.id)
+        if state.draft_markdown and (
+            not state.draft_revision
+            or state.draft_revision.id != snapshot["source_revision_id"]
+            or state.draft_markdown != snapshot["markdown"]
+        ):
+            continue
+        layer = SemanticLayer.model_validate(snapshot["semantic_layer"])
+        ontology_build_service.start(
+            profile.id,
+            business_text=layer.business_text,
+            qa_pairs=[QaPair(question=q.question, sql=q.sql) for q in layer.qa_pairs],
+            idempotency_key=f"schema-refresh:{refresh_id}:{profile.id}",
+        )

@@ -144,6 +144,10 @@ def published_context(
 
         columns = schema_objects(json.loads(schema_context))
         allowed = _allowed_scope(allowed_columns if allowed_columns is not None else columns)
+        if "semantic_layer" in snapshot:
+            from .ontology_semantic_layer import full_context
+
+            return full_context(snapshot["semantic_layer"], allowed, columns)
         definitions = {d.api_name: d for d in DEFINITIONS.validate_python(snapshot["definitions"])}
         selected = {
             name: d

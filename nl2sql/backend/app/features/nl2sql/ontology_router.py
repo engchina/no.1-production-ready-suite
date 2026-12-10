@@ -7185,6 +7185,14 @@ async def start_ontology_build(
     """資料を保存し、永続 AI オントロジー構築 job を投入する。"""
 
     assert_profile_access(http_request, profile_id)
+    if source_files and get_settings().nl2sql_ontology_build_mode == "auto":
+        raise HTTPException(
+            400,
+            {
+                "code": "UNSUPPORTED_SOURCE",
+                "message_ja": "構築には Q/A ファイルだけを添付できます。",
+            },
+        )
     # 互換 qa_file も source_files と同じ永続資料として保存し、解析は worker だけで行う。
     # 上限判定は qa_file を含む総数で行う(qa_file による上限回避を防ぐ)。
     uploads: list[tuple[UploadFile, OntologySourceRole]] = [
