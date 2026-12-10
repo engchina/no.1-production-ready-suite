@@ -10,6 +10,8 @@ export {
   type GraphExplorerNodeKind,
   type GraphExplorerOption,
   type GraphExplorerProps,
+  type GraphMultiSelectLabels,
+  DEFAULT_GRAPH_MULTI_SELECT_LABELS,
 } from "./components/graph/graph-explorer";
 export { GraphLegend, GraphLegendSwatch } from "./components/graph/graph-legend";
 export { firstGraphNode, nearestGraphNodeInDirection, seedGraphPositions, wrapGraphLabel, type GraphDirection } from "./lib/graph-explorer-model";

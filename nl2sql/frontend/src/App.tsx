@@ -539,7 +539,7 @@ function SettingsOciRoute() {
 function SettingsGuardrailRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsGuardrail")} subtitle={t("settings.guardrail.subtitle")} />
+      <PageHeader wide title={t("nav.settingsGuardrail")} />
       <GuardrailSettingsClient />
     </>
   );
@@ -548,7 +548,7 @@ function SettingsGuardrailRoute() {
 function SettingsTraceRecordingRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsTraceRecording")} subtitle={t("settings.traceRecording.subtitle")} />
+      <PageHeader wide title={t("nav.settingsTraceRecording")} />
       <TraceRecordingSettingsClient />
     </>
   );

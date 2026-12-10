@@ -1,4 +1,5 @@
 import { expectFileDropzoneKeepsText } from "../../../../platform/packages/system-settings/e2e/file-dropzone-layout";
+import { countIdentifiers, findIdentifierWrapViolations } from "../../../../platform/packages/ui/e2e/identifier-checks";
 import { findClippedFileDropzoneTexts } from "../../../../platform/packages/ui/e2e/layout-checks";
 import { progressCardLayout } from "../../../../platform/packages/ui/e2e/progress-card-checks";
 import { inspectTraceStep } from "../../../../platform/packages/ui/e2e/trace-explorer";
@@ -3147,15 +3148,26 @@ async function expectQuerySingleColumnLayout(page: Page) {
   expect(shellBox).not.toBeNull();
   expect(tableBox).not.toBeNull();
   expect(tableBox!.x + tableBox!.width).toBeLessThanOrEqual(shellBox!.x + shellBox!.width + 1);
-  // 表の行の開閉と挿入のボタンは同じ高さ・同じ縦の中心で、間を空ける（行の枠がボタンより高くならない。#5522）。
-  const tableRow = await firstTable.getByRole("button").evaluateAll((buttons) => {
-    const [toggle, insert] = buttons.slice(0, 2).map((button) => button.getBoundingClientRect());
-    const row = buttons[0].parentElement!.getBoundingClientRect();
-    return { toggle, insert, rowHeight: row.height };
-  });
-  expect(tableRow.insert.left - tableRow.toggle.right).toBeGreaterThanOrEqual(3.5);
-  expect(Math.abs(tableRow.toggle.height - tableRow.insert.height)).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(tableRow.rowHeight - tableRow.toggle.height)).toBeLessThanOrEqual(0.5);
+  // 表の行の開閉と挿入のボタンは上端をそろえ、間を空ける（行の枠がボタンより高くならない。#5522）。挿入のボタンは
+  // 長い名前を折り返して高さが伸びる（#6321）ので、開閉のボタンは先頭の行にそろう。1 行の表は同じ高さのまま。
+  const tableRows = await page.getByTestId("nl2sql-schema-table-item").evaluateAll((items) =>
+    items.map((item) => {
+      const [toggle, insert] = Array.from(item.querySelectorAll("button"))
+        .slice(0, 2)
+        .map((button) => button.getBoundingClientRect());
+      const row = item.querySelector("button")!.parentElement!.getBoundingClientRect();
+      return { toggle, insert, rowHeight: row.height };
+    })
+  );
+  expect(tableRows.length).toBeGreaterThanOrEqual(2);
+  for (const tableRow of tableRows) {
+    expect(tableRow.insert.left - tableRow.toggle.right).toBeGreaterThanOrEqual(3.5);
+    expect(Math.abs(tableRow.toggle.top - tableRow.insert.top)).toBeLessThanOrEqual(0.5);
+    expect(tableRow.insert.height).toBeGreaterThanOrEqual(tableRow.toggle.height - 0.5);
+    expect(Math.abs(tableRow.rowHeight - tableRow.insert.height)).toBeLessThanOrEqual(0.5);
+  }
+  const shortRow = tableRows.at(-1)!;
+  expect(Math.abs(shortRow.toggle.height - shortRow.insert.height)).toBeLessThanOrEqual(0.5);
   await expectNoHorizontalScroll(page);
 }
 
@@ -3462,6 +3474,74 @@ test("query workbench keeps the schema picker inside a single column with long i
     await expect(page.getByText("スキーマ参照")).toBeVisible();
     await expectQuerySingleColumnLayout(page);
   }
+});
+
+test("スキーマ参照の表と列の行は、長い論理名と修飾名を切らずに折り返し、行を押すと挿入する (#6321)", { tag: "@responsive" }, async ({ page }) => {
+  await mockNl2SqlApi(page);
+  await useOverflowSchemaCatalog(page);
+  await page.goto("/query");
+  const schemaScope = '[data-testid="nl2sql-schema-reference"]';
+  const [longTable] = overflowSchemaCatalog.tables;
+  const items = page.getByTestId("nl2sql-schema-table-item");
+  const longItem = items.first();
+  // 表の枠（角を切り抜く）は、折り返して伸びた中身より低くならない（一覧の grid が行を低く見積もって下が切れない）。
+  const clippedItems = () =>
+    items.evaluateAll((elements) =>
+      elements
+        .filter((element) => element.scrollHeight > element.clientHeight + 1)
+        .map((element) => `${(element.textContent ?? "").slice(0, 20)}: ${element.clientHeight}/${element.scrollHeight}`)
+    );
+  await expect(longItem).toBeVisible();
+  expect(await clippedItems()).toEqual([]);
+  const toggle = longItem.getByRole("button", { name: `${longTable.logical_name} を開閉` });
+  await toggle.click();
+  await expect(longItem.getByRole("listitem")).toHaveCount(longTable.columns.length);
+  expect(await clippedItems()).toEqual([]);
+
+  // 挿入のボタンの中の文字は、どれも横に切れず（truncate しない）、ボタンの外にはみ出さない。
+  const clipped = await longItem.evaluate((item) => {
+    const results: string[] = [];
+    for (const button of Array.from(item.querySelectorAll<HTMLButtonElement>("button:not([aria-expanded])"))) {
+      if (button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1) {
+        results.push(`button: ${(button.textContent ?? "").slice(0, 20)}`);
+      }
+      for (const span of Array.from(button.querySelectorAll<HTMLElement>("span"))) {
+        if (span.scrollWidth > span.clientWidth + 1 || getComputedStyle(span).textOverflow === "ellipsis" && getComputedStyle(span).overflow === "hidden") {
+          results.push(`span: ${(span.textContent ?? "").slice(0, 20)}`);
+        }
+      }
+    }
+    return results;
+  });
+  expect(clipped).toEqual([]);
+
+  // 修飾名と物理名は区切りの位置でだけ折る（語の途中で折らない）。長い修飾名は複数の行になる。
+  expect(await countIdentifiers(page, schemaScope)).toBeGreaterThanOrEqual(longTable.columns.length + 1);
+  expect(await findIdentifierWrapViolations(page, schemaScope)).toEqual([]);
+  const qualified = longItem.getByTestId("nl2sql-schema-table-qualified-name");
+  await expect(qualified).toHaveAttribute("data-identifier", "wrap");
+  await expect(qualified).toHaveText(`${longTable.owner}.${longTable.table_name}`);
+  const qualifiedLines = await qualified.evaluate((element) =>
+    Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight))
+  );
+  expect(qualifiedLines).toBeGreaterThan(1);
+
+  // 読み上げ名は元の値（`<wbr>` の位置に空白が入らない）。行を押すと表名を挿入する。
+  const insert = longItem.getByRole("button", {
+    name: `${longTable.logical_name} ${longTable.owner}.${longTable.table_name} ${longTable.row_count} 行`,
+    exact: true,
+  });
+  await expect(insert).toBeVisible();
+  await insert.click();
+  await expect(nl2sqlQuestionInput(page)).toHaveValue(`"${longTable.logical_name}"`);
+  const [longColumn] = longTable.columns;
+  await longItem
+    .getByRole("button", { name: `${longColumn.logical_name} ${longColumn.column_name} · ${longColumn.data_type}`, exact: true })
+    .click();
+  await expect(nl2sqlQuestionInput(page)).toHaveValue(
+    `"${longTable.logical_name}"\n"${longTable.logical_name}"."${longColumn.logical_name}"`
+  );
+  await expectNoHorizontalScroll(page);
 });
 
 test("実行エンジンは選び方と各方式を説明し Select AI を既定にする", async ({ page }, testInfo) => {

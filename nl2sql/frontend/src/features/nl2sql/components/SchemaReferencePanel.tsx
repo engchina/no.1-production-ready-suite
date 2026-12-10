@@ -9,6 +9,7 @@ import {
   Skeleton,
   TimedLoadingState,
   DisclosureChevron,
+  IdentifierText,
   ListToolbar,
   SearchField,
   INFORMATION_LIST_SCROLL_CLASS,
@@ -34,7 +35,7 @@ type SchemaInsertMode = "logical" | "physical";
 
 /**
  * クエリ/SQL への挿入補助に特化した compact なスキーマピッカー。
- * 業界のスキーマブラウザ慣行に合わせ、1 行密度のツリー + 行クリック=挿入 +
+ * 業界のスキーマブラウザ慣行に合わせ、密なツリー（名前は切らずに折り返す。#6321） + 行クリック=挿入 +
  * 詳細（型・サンプル・コメント）は tooltip、検索時は一致テーブルを自動展開する。
  */
 export function SchemaReferencePanel({
@@ -411,13 +412,19 @@ function SchemaTableItem({
 }) {
   const tableInsertText =
     insertMode === "physical" ? buildTableSqlIdentifierText(table) : buildTableInsertText(table);
+  const qualifiedName = schemaTableQualifiedName(table);
+  const rowsLabel = t("schema.table.rows", { count: formatSchemaCount(table.row_count) });
   return (
+    // overflow-hidden ではなく overflow-clip: hidden はスクロールの入れ物になり、grid の行の最小の高さが 0 になる。名前を
+    // 折り返して高さが幅で変わる行では、最大の高さとスクロールの溝（scrollbar-gutter）を持つ一覧の grid が行を中身より
+    // 低く見積もり、下の行（修飾名の末尾）が切れていた（#6321）。clip は角の切り抜きだけをして、行の高さは中身に合う。
     <article
-      className="min-w-0 max-w-full overflow-hidden rounded-md border border-border bg-surface"
+      className="min-w-0 max-w-full overflow-clip rounded-md border border-border bg-surface"
       data-testid="nl2sql-schema-table-item"
     >
-      {/* 開閉と挿入のボタンは同じ size（sm）で、行の高さはボタンに任せ、間を gap-1 空ける（#5522）。 */}
-      <div className="flex w-full min-w-0 items-center gap-1">
+      {/* 開閉と挿入のボタンは同じ size（sm）で、行の高さはボタンに任せ、間を gap-1 空ける（#5522）。挿入のボタンは名前を
+          切らずに折り返して高さを伸ばす（`wrap`）ので、開閉のボタンは先頭の行にそろえる（items-start。#6321）。 */}
+      <div className="flex w-full min-w-0 items-start gap-1">
         {/* chevron=展開/折りたたみ、表名クリック=挿入（列行と同じ「クリック=挿入」で一貫）。 */}
         <Button
           variant="ghost"
@@ -431,29 +438,33 @@ function SchemaTableItem({
         >
           <DisclosureChevron expanded={expanded} size={16} />
         </Button>
+        {/* 論理名と修飾名は名前として読む値なので末尾を省略しない（#6321）。1 行に入らなければ修飾名を次の行へ回し、
+            それでも入らなければ論理名は折り返し、修飾名は区切りの位置でだけ折る（DbObjectName の既定 = IdentifierText。
+            decisions-lists-chat.md「識別子の見せ方」）。読み上げ名は `<wbr>` の空白が入らない元の文字にする。 */}
         <Button
           variant="ghost"
           size="sm"
+          wrap
           type="button"
           disabled={disabled}
-          title={table.comment || schemaTableQualifiedName(table)}
+          title={table.comment || qualifiedName}
+          aria-label={`${table.logical_name} ${qualifiedName} ${rowsLabel}`}
           onClick={() => onInsert(tableInsertText)}
-          className="group w-full min-w-0 flex-1 justify-between"
+          className="group w-full min-w-0 flex-1"
         >
-          <span className="min-w-0 truncate text-sm font-medium text-fg">
-            {table.logical_name}
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+            <span className="min-w-0 text-sm font-medium text-fg">{table.logical_name}</span>
+            {/* 所有者は修飾名に含まれるため、別の owner バッジは置かない（#555）。 */}
+            <DbObjectName
+              value={qualifiedName}
+              size="xs"
+              interactive
+              className="min-w-0"
+              data-testid="nl2sql-schema-table-qualified-name"
+            />
           </span>
-          {/* 所有者は修飾名に含まれるため、別の owner バッジは置かない（#555）。 */}
-          <DbObjectName
-            value={schemaTableQualifiedName(table)}
-            size="xs"
-            interactive
-            truncate
-            className="min-w-0"
-            data-testid="nl2sql-schema-table-qualified-name"
-          />
-          <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-fg-muted">
-            {t("schema.table.rows", { count: formatSchemaCount(table.row_count) })}
+          <span className="flex shrink-0 items-center gap-1.5 text-xs text-fg-muted">
+            {rowsLabel}
             <Plus
               size={14}
               className="text-accent-fg opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
@@ -508,19 +519,23 @@ function SchemaColumnItem({
     insertMode === "physical"
       ? buildSchemaSqlIdentifierText(table, column)
       : buildSchemaInsertText(table, column);
+  const physicalLabel = `${column.column_name} · ${column.data_type}`;
   return (
     <li className="min-w-0">
+      {/* 表の行と同じく、論理名と物理名を切らずに折り返す（#6321）。1 行に入れば論理名を左、物理名を右に置く。 */}
       <Button
         variant="ghost"
         size="sm"
+        wrap
         type="button"
         disabled={disabled}
         title={columnTooltip(table, column)}
+        aria-label={`${column.logical_name} ${physicalLabel}`}
         onClick={() => onInsert(insertText)}
-        className="group w-full min-w-0 flex-1 justify-between" trailingIcon={Plus}>
-        <span className="min-w-0 truncate text-sm text-fg">{column.logical_name}</span>
-        <span className="min-w-0 truncate font-mono text-xs text-fg-muted">
-          {column.column_name} · {column.data_type}
+        className="group w-full min-w-0" trailingIcon={Plus}>
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2">
+          <span className="min-w-0 text-sm text-fg">{column.logical_name}</span>
+          <IdentifierText value={physicalLabel} className="min-w-0 text-xs text-fg-muted" />
         </span>
       </Button>
     </li>
