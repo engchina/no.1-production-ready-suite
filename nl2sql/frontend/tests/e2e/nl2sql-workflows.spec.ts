@@ -10096,7 +10096,7 @@ test("dark theme keeps the SQL workbench text, controls and active states legibl
   const executeButton = page.getByRole("button", { name: "SQL を生成して実行" });
   const activeQueryLink = page
     .getByRole("complementary", { name: "サイドナビゲーション" })
-    .getByRole("link", { name: "SQL 生成" });
+    .getByRole("link", { name: "SQL 生成", exact: true });
 
   // 期待値は packages/ui tokens/colors.css + palette.css の dark 側:
   // --color-fg = neutral-100 #f2f4f7 / 入力の輪郭 --color-border-control = neutral-650 #5d6878 (3:1, WCAG 1.4.11)

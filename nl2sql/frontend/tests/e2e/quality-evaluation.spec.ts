@@ -394,7 +394,7 @@ async function mockQualityApi(
         return route.fulfill({
           status: 404,
           contentType: "application/json",
-          body: JSON.stringify({ detail: "指定されたSQL 生成評価 job が見つかりません。" }),
+          body: JSON.stringify({ detail: "指定されたSQL生成評価 job が見つかりません。" }),
         });
       }
       deletedJobIds.push(jobId);
@@ -917,7 +917,7 @@ test("quality evaluation job detail stops polling after the job is deleted", asy
     return route.fulfill({
       status: 404,
       contentType: "application/json",
-      body: JSON.stringify({ detail: "指定されたSQL 生成評価 job が見つかりません。" }),
+      body: JSON.stringify({ detail: "指定されたSQL生成評価 job が見つかりません。" }),
     });
   });
 

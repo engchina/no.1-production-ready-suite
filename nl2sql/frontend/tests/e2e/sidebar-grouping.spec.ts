@@ -99,7 +99,7 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
       "false"
     );
   }
-  const activeQueryLink = sidebar.getByRole("link", { name: "SQL 生成" });
+  const activeQueryLink = sidebar.getByRole("link", { name: "SQL 生成", exact: true });
   await expect(activeQueryLink).toHaveAttribute("aria-current", "page");
   const [activeBackground, inactiveBackground] = await Promise.all([
     activeQueryLink.evaluate((element) => getComputedStyle(element).backgroundColor),
@@ -289,7 +289,7 @@ test("管理 SQL 画面からサイドバーを操作しても表示が空白に
   await expect(page.locator("#admin-sql-input")).toHaveValue("SELECT 1 FROM DUAL");
 
   await openSidebarNav(page);
-  await sidebar.getByRole("link", { name: "SQL 生成" }).click();
+  await sidebar.getByRole("link", { name: "SQL 生成", exact: true }).click();
 
   await expect(page).toHaveURL(/\/query$/);
   await expect(page.getByRole("heading", { level: 1, name: "SQL 生成" })).toBeVisible();
@@ -318,7 +318,7 @@ test("管理 SQL 権限だけの既定入口は管理 SQL 画面へ振り分け�
     "aria-current",
     "page"
   );
-  await expect(sidebar.getByRole("link", { name: "SQL 生成" })).toHaveCount(0);
+  await expect(sidebar.getByRole("link", { name: "SQL 生成", exact: true })).toHaveCount(0);
 });
 
 test("共通ルールは用語・同義語の直下に独立メニューとして並び、専用ページへ遷移する", { tag: "@responsive" }, async ({
@@ -460,7 +460,7 @@ test("SQL 生成権限がない既定入口は root から最初の許可画面�
     "aria-current",
     "page"
   );
-  await expect(sidebar.getByRole("link", { name: "SQL 生成" })).toHaveCount(0);
+  await expect(sidebar.getByRole("link", { name: "SQL 生成", exact: true })).toHaveCount(0);
 });
 
 test("settings_upload_storage 権限だけの既定入口は保存先設定へ振り分ける", { tag: "@responsive" }, async ({
@@ -486,7 +486,7 @@ test("settings_upload_storage 権限だけの既定入口は保存先設定へ�
     "aria-current",
     "page"
   );
-  await expect(sidebar.getByRole("link", { name: "SQL 生成" })).toHaveCount(0);
+  await expect(sidebar.getByRole("link", { name: "SQL 生成", exact: true })).toHaveCount(0);
 });
 
 test("メニュー権限がない root は無権限画面へ移動し、再転送を繰り返さない", { tag: "@responsive" }, async ({ page }) => {
@@ -531,7 +531,7 @@ test("375px 幅ではナビがドロワーになり、開くと主要リンク�
     await sidebar.getByRole("button", { name: `${section} を展開`, exact: true }).click();
     await expect(sidebar.getByRole("button", { name: `${section} を折りたたむ`, exact: true })).toBeVisible();
   }
-  await expect(sidebar.getByRole("link", { name: "SQL 生成" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "SQL 生成", exact: true })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "SQL から質問を生成" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "サンプルデータ管理" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "検証用サンプルデータ" })).toHaveCount(0);

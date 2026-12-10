@@ -793,7 +793,7 @@ test("外観と証明書のページは専用権限だけで表示でき、権�
   // 375px ではナビがドロワー（#367）。開いてから読む。
   const sidebar = await openSidebarNav(page);
   await expect(sidebar.getByRole("link", { name: "外観と証明書" })).toBeVisible();
-  await expect(sidebar.getByRole("link", { name: "SQL 生成" })).toHaveCount(0);
+  await expect(sidebar.getByRole("link", { name: "SQL 生成", exact: true })).toHaveCount(0);
   await page.setViewportSize({ width: 375, height: 812 });
   await expectNoPageHorizontalScroll(page);
 
@@ -1174,7 +1174,7 @@ test("SQL 生成だけのユーザーは profile を利用できるが管理メ�
   await page.goto("/query");
   // 375px ではナビがドロワー（#367）。開いてから読む。
   const sidebar = await openSidebarNav(page);
-  await expect(sidebar.getByRole("link", { name: "SQL 生成" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "SQL 生成", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "SQL を生成して実行" })).toBeVisible();
   await expect(page.locator("#nl2sql-profile-select")).toContainText("標準プロファイル");
   await expect(page).toHaveURL(/\/query$/);
