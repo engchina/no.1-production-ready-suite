@@ -26,10 +26,11 @@ import { isImeComposing } from "../../lib/keyboard";
 import { graphParallelEdgeGeometry } from "../../lib/graph-edges";
 import { arrangeOverviewLabels } from "../../lib/graph-overview-labels";
 import { GRAPH_CANVAS_JA } from "../../lib/graph-labels";
-import { GRAPH_OVERVIEW_MIN_ZOOM, graphReadableViewport, type GraphRect, type GraphViewportPadding } from "../../lib/graph-viewport";
+import { GRAPH_OVERVIEW_MIN_ZOOM, graphPanOffset, graphReadableViewport, type GraphRect, type GraphViewportPadding } from "../../lib/graph-viewport";
 import { Button } from "../ui/button";
 import { SearchField } from "../ui/search-field";
 import { StatusBadge } from "../data/status-badge";
+import { GraphPanButtons, type GraphPanLabels } from "./graph-pan-buttons";
 
 export { ReactFlowProvider as GraphCanvasProvider };
 
@@ -225,6 +226,8 @@ export interface GraphControlsLabels {
   focus?: string;
   /** 前の表示に戻る（視点の履歴。`selectedId` を渡すときに出す）。 */
   previous?: string;
+  /** 表示の範囲を動かすボタン（ドラッグの代わり。#6303）。既定は共有の日本語。 */
+  pan?: Partial<GraphPanLabels>;
 }
 
 export function GraphCanvasControls({
@@ -249,6 +252,7 @@ export function GraphCanvasControls({
   selectedEdgeId?: string | null;
 }) {
   const flow = useReactFlow();
+  const { viewportStore } = useReactFlowStoreApi();
   const fit = useGraphReadableFit();
   const [history, setHistory] = useState<Viewport[]>([]);
   function remember() {
@@ -281,6 +285,14 @@ export function GraphCanvasControls({
     setHistory(history.slice(0, -1));
     void flow.setViewport(viewport);
   }
+  // ドラッグで図を動かす操作の代わり（WCAG 2.2 の 2.5.7。#6303）。前の表示に戻れるよう履歴に残す。
+  function pan(direction: "left" | "right" | "up" | "down") {
+    const { width, height } = viewportStore.getState();
+    const offset = graphPanOffset(direction, { width, height });
+    const viewport = flow.getViewport();
+    remember();
+    void flow.setViewport({ x: viewport.x + offset.x, y: viewport.y + offset.y, zoom: viewport.zoom });
+  }
   useImperativeHandle(controlsRef, () => ({ focusSelection: focus, focusNode }));
   const bottom = placement === "bottom";
   const zoomOut = <Button type="button" size="sm" variant="ghost" iconOnly icon={Minus} aria-label={labels.zoomOut} tooltip={labels.zoomOut} onClick={() => void flow.zoomOut({ duration: 0 })} />;
@@ -289,6 +301,7 @@ export function GraphCanvasControls({
       {bottom && zoomOut}
       <Button type="button" size="sm" variant="ghost" iconOnly icon={Plus} aria-label={labels.zoomIn} tooltip={labels.zoomIn} onClick={() => void flow.zoomIn({ duration: 0 })} />
       {!bottom && zoomOut}
+      <GraphPanButtons labels={labels.pan} onPan={pan} testId="graph-pan" />
       <Button type="button" size="sm" variant="ghost" iconOnly={!bottom} icon={Maximize2} aria-label={labels.fit} tooltip={labels.fit} onClick={() => { remember(); if (onFit) onFit(); else fit(); }}>{bottom && labels.fit}</Button>
       {selectedId !== undefined && labels.focus && <Button type="button" size="sm" variant="ghost" iconOnly icon={Focus} aria-label={labels.focus} tooltip={labels.focus} disabled={!selectedId && !selectedEdgeId} onClick={focus} />}
       {selectedId !== undefined && labels.previous && <Button type="button" size="sm" variant="ghost" iconOnly={!bottom} icon={Undo2} aria-label={labels.previous} tooltip={labels.previous} disabled={!history.length} onClick={previous}>{bottom && <span className="hidden @min-lg:inline">{labels.previous}</span>}</Button>}

@@ -914,6 +914,7 @@ export function OntologyQueryPlayground({
           ) : null}
           {graph ? (
             <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)] xl:items-start">
+              {/* oxlint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
               <section className="order-2 grid gap-2 xl:order-1" aria-label={t("ontologyPlayground.graphSection")}>
                 <div className="flex items-center justify-between gap-2 xl:hidden">
                   <h3 className="text-sm font-semibold text-fg">
@@ -971,6 +972,7 @@ export function OntologyQueryPlayground({
                 </div>
               </section>
               <aside
+                // oxlint-disable-next-line design-system/ui-tokens -- 上と同じ（図と選択の詳細の並べ替え）。
                 className="order-1 grid gap-3 xl:order-2"
                 aria-label={t("ontologyPlayground.inspector.title")}
                 data-testid="ontology-playground-inspector"
