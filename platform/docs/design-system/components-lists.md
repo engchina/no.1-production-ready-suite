@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 
 # 共有 UI の部品の参照: 一覧
@@ -207,6 +207,8 @@ export interface IdentifierTextProps {
   truncate?: boolean;
   /** 渡すと、値をコピーするボタン（行内・アイコンだけ）を後ろに置く。 */
   copy?: IdentifierCopyLabels;
+  /** 名前を持つ要素（ボタン・リンク）の中に置き、読み上げ名に中の文字が入るときに渡す（#6353）。 */
+  inAccessibleName?: boolean;
   /** 文字の追加 class（大きさ・色・太さ）。既定は等幅で、大きさと色は置き場所から受け継ぐ。 */
   className?: string;
   "data-testid"?: string;
@@ -214,6 +216,8 @@ export interface IdentifierTextProps {
 
 export interface IdentifierListProps {
   values: readonly string[];
+  /** IdentifierText の inAccessibleName と同じ。元の値は「, 」でつないで 1 つの文で残す。 */
+  inAccessibleName?: boolean;
   className?: string;
   "data-testid"?: string;
 }
@@ -225,10 +229,11 @@ export interface IdentifierListProps {
 | `truncate` は `<span data-identifier="truncate" title={value}>` に `block w-0 min-w-full truncate`（`copy` つきは flex の行の中の `w-0 min-w-0 flex-1 truncate`）。`<wbr>` は挟まない | 自分の幅を 0 として数えさせ、置き場所の幅いっぱいに出す。折らない長い値が表の列を広げない。**置き場所に幅が要る**（表の列は `w-*`。幅が中身で決まる入れ物に置くと幅が 0 になる） |
 | `copy` は共有の `CopyButton`（`inline`・`iconOnly`・`variant="ghost"`）。文言は製品の i18n から渡す | 読み取り専用の識別子の行内コピーの形（「CopyButton」）。ポインターでは 24px、タッチ端末では 44px |
 | `IdentifierList` は `flex flex-wrap` で、識別子ごとの入れ物（`min-w-0`）に「,」まで入れる | 識別子の間で先に折り、1 つの識別子が置き場所より長いときだけその中の区切りで折る。「,」が行頭に来ない |
+| `inAccessibleName` は、見た目の識別子（`<wbr>` 入り）を `aria-hidden` にし、元の値を `<span class="sr-only" data-identifier-label>` で残す。識別子の要素は `relative`（`IdentifierList` は並びの入れ物）。`truncate` には効かない | Chromium は `<wbr>` の位置ごとに読み上げ名へ空白を入れる（`OWNER. TABLE_ NAME`）。要素全体の `aria-label` は中のほかの本文を読み上げ名から消すので、本文のあるボタン（DeepSec の規則のボタン）にはこちらを使う。`relative` は `sr-only`（absolute）の包含ブロックを識別子にし、スクロールする一覧の外へ置かない。`findIdentifierWrapViolations` は `data-identifier-label` の文字を見た目の文字に数えない |
 | `className` は文字の要素に付く（`tailwind-merge` で既定を上書きできる。`font-sans` など） | 大きさ・色・太さは置き場所で違う。識別子だけの行は `block` を渡して、行そのものを等幅にする |
 
 - 製品の置き換え（#6299）: Agent（品質評価のケース別結果・評価の比較のツールの列、業務 Agent の一覧のモデルの列、監査ログの実行 ID・ツール名・エラーコード・トレース ID）、system-settings（システムテーブルのカードの migration の名前・索引名・不足している列・外部キー・オブジェクト名）、NL2SQL（製品の `components/IdentifierText.tsx` と `identifierWrapSegments` を消して共有の部品へ。`DbObjectName` は表示の形（`OWNER.OBJECT`・大きさ・色）を持つ製品の部品のまま、折り返しに共有の部品を使う）、`ExecutionConfirmationField` の確認語。
-- 単体テストは `packages/ui/tests/identifier-text.test.tsx`。実ブラウザは Agent `e2e/identifier-columns.spec.ts`・3 製品の `system-tables.spec.ts`（desktop 1440px / 375px。共有の `e2e/identifier-checks.ts` の `findIdentifierWrapViolations`）。
+- 単体テストは `packages/ui/tests/identifier-text.test.tsx`。実ブラウザは Agent `e2e/identifier-columns.spec.ts`・3 製品の `system-tables.spec.ts`（desktop 1440px / 375px。共有の `e2e/identifier-checks.ts` の `findIdentifierWrapViolations`）。`inAccessibleName` の読み上げ名は NL2SQL `tests/e2e/security-rbac.spec.ts`（DeepSec の規則のボタン。同じファイルの `chromiumAccessibleNames`）。
 
 ---
 

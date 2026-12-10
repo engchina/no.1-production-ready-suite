@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 
 # 部品ごとの決定: 一覧・実行履歴・チャット・通知（README §4）
@@ -113,12 +113,12 @@ ID・ツール名・モデルの ID・DB のオブジェクト名・migration �
 | 省略する識別子の幅 | 自分の幅を 0 として数えさせ（`w-0`）、置き場所の幅いっぱいに出す（`min-w-full`。コピーつきは `flex-1`）。**列の幅は列の定義が決める**: 代表的な長さを `w-*`、読める下限を `min-w-*` で渡す | 折らない長い値は、そのままだと列を値の長さまで広げ、ほかの列を最小の幅に押しつぶす・表を横スクロールにする。列が幅を決めれば、広い画面では代表的な長さが入り、狭い画面では列が縮んで省略が増える（表は広がらない） |
 | 列の幅 | 中身の代表的な長さに合わせる。省略する ID だけの列は `w-*`（＋ `min-w-*`）、折る名前の列は 1〜2 区間が 1 行に入る `min-w-*`（必要なら代表的な長さの `w-*`） | 幅の指定が無い列は、ほかの列の残りで決まり、値より狭くなる |
 | 書体・大きさ・色 | 等幅（`font-mono`）。大きさと色は置き場所から受け継ぎ、`className` で渡す（表の中は 12px）。識別子だけの行は、行の要素そのものを等幅にする（`className="block …"` を渡すか、親に `font-mono` を付ける） | 本文の書体の行に等幅の文字だけを入れると、2 つの書体の高さが合わさって行の高さが変わる |
-| コピー・検索・読み上げの文字 | textContent・選択してコピーした文字・ページ内検索は、どの見せ方でも元の値のまま（`<wbr>` と CSS の省略は文字を変えない）。**読み上げ名は、Chromium が `<wbr>` の位置ごとに空白を入れる**（`server__ tool_ name`）ので、名前を持つ要素（行見出し・ボタン・リンク）に置くときは元の値の `aria-label` を付ける（`DataTable` の列は `rowHeaderLabel`） | 省略・折り返しは見た目だけ。空白を入れない書き方（inline-block・U+200B）も Chromium では空白か U+200B が入る |
+| コピー・検索・読み上げの文字 | textContent・選択してコピーした文字・ページ内検索は、どの見せ方でも元の値のまま（`<wbr>` と CSS の省略は文字を変えない）。**読み上げ名は、Chromium が `<wbr>` の位置ごとに空白を入れる**（`server__ tool_ name`）ので、名前を持つ要素（行見出し・ボタン・リンク）に置くときは元の値を読み上げ名に残す: 要素の中の文がこの識別子だけなら元の値の `aria-label`（`DataTable` の列は `rowHeaderLabel`）、ほかの本文（補足・状態の印）もあるなら `IdentifierText` / `IdentifierList` の `inAccessibleName`（見た目の識別子を `aria-hidden` にし、元の値を `sr-only` で残す。#6353） | 省略・折り返しは見た目だけ。空白を入れない書き方（inline-block・U+200B）も Chromium では空白か U+200B が入る。要素全体の `aria-label` は中のほかの本文を読み上げ名から消すので、本文のある要素には使わない |
 
 - 製品で識別子のセルに `break-all`・`[overflow-wrap:anywhere]`・`<wbr>` を手書きしない。新しい画面は最初から、既存の画面は触るときにこの部品へ移す（#6299 で移したのは、症状のあった Agent の 3 画面と共有のシステムテーブルのカード、NL2SQL の `IdentifierText`）。
 - 利用者が付けた名前（NL2SQL のプロファイル名など）を区切りで折りたいときも使ってよい。等幅にしないなら `className="font-sans"` を渡す。
 - 文の中の識別子（「承認で未実行: a_b, c_d」のように文言と識別子が 1 つの文字列になっているもの）は、文字列ごと `IdentifierText` に渡してよい（区切りの後と空白で折れる）。
-- e2e は共有の `findIdentifierWrapViolations` / `countIdentifiers`（`platform/packages/ui/e2e/identifier-checks.ts`）で、1 行の識別子が 1 行のままか・省略したときに全体が `title` にあるか・幅がつぶれていないか・折る識別子が語の途中で折れていないかを確かめる。
+- e2e は共有の `findIdentifierWrapViolations` / `countIdentifiers`（`platform/packages/ui/e2e/identifier-checks.ts`）で、1 行の識別子が 1 行のままか・省略したときに全体が `title` にあるか・幅がつぶれていないか・折る識別子が語の途中で折れていないかを確かめる。名前を持つ要素の中の識別子の読み上げ名は、同じファイルの `chromiumAccessibleNames`（CDP の `Accessibility.getFullAXTree`）で確かめる（Playwright の `getByRole` の名前は `<wbr>` の空白を再現しない。#6353）。
 
 ### 一覧の表のセルの文字: `ClampedText`（新規）— ★ 名前は折り返し、詳細で読める長い文だけを省略する（#6320）
 

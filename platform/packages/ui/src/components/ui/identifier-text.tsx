@@ -33,9 +33,16 @@ export interface IdentifierTextProps {
   /**
    * 識別子の全体。textContent・選択してコピーした文字・ページ内検索は、どの見せ方でもこの値のまま。ただし Chromium は
    * `<wbr>` の位置ごとに読み上げ名へ空白を入れるので、名前を持つ要素（行見出し・ボタン・リンク）に置くときは、その要素に
-   * 元の値の `aria-label` を付ける（DataTable は列の `rowHeaderLabel`。#6299）。
+   * 元の値の `aria-label` を付けるか（DataTable は列の `rowHeaderLabel`。#6299）、`inAccessibleName` を渡す。
    */
   value: string;
+  /**
+   * 名前を持つ要素（ボタン・リンク）の中に置き、その要素の読み上げ名に中の文字（この識別子と、ほかの本文）が入るときに渡す（#6353）。
+   * 見た目の識別子（`<wbr>` 入り）を読み上げから外し（`aria-hidden`）、元の値を `sr-only` で残す。要素の `aria-label` は、
+   * 中のほかの本文（補足・状態の印など）が読み上げ名から消えるので、本文がこの識別子だけのときに使う。
+   * `truncate` は `<wbr>` を挟まないので、この指定は効かない（要らない）。
+   */
+  inAccessibleName?: boolean;
   /**
    * 1 行に収め、収まらない分を末尾の「…」で省略する（全体は `title`）。照合・コピーに使う ID（実行 ID・トレース ID など）と、
    * 1 行の高さをそろえる表の列に使う。省略する識別子は置き場所の幅を広げない（置き場所の幅いっぱいに出す）ので、
@@ -63,7 +70,20 @@ export interface IdentifierTextProps {
  *
  * どちらをどこで使うかは decisions-lists-chat.md「識別子の見せ方」。
  */
-export function IdentifierText({ value, truncate = false, copy, className, "data-testid": testId }: IdentifierTextProps) {
+export function IdentifierText({
+  value,
+  truncate = false,
+  copy,
+  inAccessibleName = false,
+  className,
+  "data-testid": testId,
+}: IdentifierTextProps) {
+  const segments = identifierWrapSegments(value).map((segment, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {segment}
+    </Fragment>
+  ));
   const text = truncate ? (
     <span
       data-identifier="truncate"
@@ -77,14 +97,24 @@ export function IdentifierText({ value, truncate = false, copy, className, "data
     <span
       data-identifier="wrap"
       data-testid={testId}
-      className={cn("font-mono [overflow-wrap:break-word]", copy && "min-w-0", className)}
+      className={cn(
+        "font-mono [overflow-wrap:break-word]",
+        copy && "min-w-0",
+        // relative: 読み上げ用の `sr-only`（absolute）の包含ブロックを識別子にする（スクロールする一覧の外へ置かない）。
+        inAccessibleName && "relative",
+        className
+      )}
     >
-      {identifierWrapSegments(value).map((segment, index) => (
-        <Fragment key={index}>
-          {index > 0 && <wbr />}
-          {segment}
-        </Fragment>
-      ))}
+      {inAccessibleName ? (
+        <>
+          <span aria-hidden="true">{segments}</span>
+          <span className="sr-only" data-identifier-label="">
+            {value}
+          </span>
+        </>
+      ) : (
+        segments
+      )}
     </span>
   );
   if (!copy) return text;
@@ -110,6 +140,11 @@ export function IdentifierText({ value, truncate = false, copy, className, "data
 export interface IdentifierListProps {
   /** 識別子の並び（ツール名の呼び出しの順など）。 */
   values: readonly string[];
+  /**
+   * 名前を持つ要素（ボタン・リンク）の中に置くときに渡す（`IdentifierText` の `inAccessibleName` と同じ。#6353）。
+   * 見た目の並びを読み上げから外し、元の値を「, 」でつないだ 1 つの文を `sr-only` で残す。
+   */
+  inAccessibleName?: boolean;
   /** 並びの追加 class（大きさ・色）。既定は等幅で、大きさと色は置き場所から受け継ぐ。 */
   className?: string;
   "data-testid"?: string;
@@ -119,15 +154,23 @@ export interface IdentifierListProps {
  * 識別子の並び（「a_b, c_d」）。識別子の間で先に折り、1 つの識別子が置き場所より長いときだけ、その中の区切りの位置で折る。
  * 区切りの「,」は直前の識別子から離さない。
  */
-export function IdentifierList({ values, className, "data-testid": testId }: IdentifierListProps) {
+export function IdentifierList({ values, inAccessibleName = false, className, "data-testid": testId }: IdentifierListProps) {
   return (
-    <span className={cn("flex min-w-0 flex-wrap gap-x-1.5 font-mono", className)} data-testid={testId}>
+    <span
+      className={cn("flex min-w-0 flex-wrap gap-x-1.5 font-mono", inAccessibleName && "relative", className)}
+      data-testid={testId}
+    >
       {values.map((value, index) => (
-        <span key={`${index}-${value}`} className="min-w-0">
+        <span key={`${index}-${value}`} className="min-w-0" aria-hidden={inAccessibleName || undefined}>
           <IdentifierText value={value} />
           {index < values.length - 1 ? "," : null}
         </span>
       ))}
+      {inAccessibleName ? (
+        <span className="sr-only" data-identifier-label="">
+          {values.join(", ")}
+        </span>
+      ) : null}
     </span>
   );
 }

@@ -4,7 +4,7 @@ version: 1.1.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 
 # デザインシステム / UI の規則
@@ -87,7 +87,7 @@ updated: 2026-12-10
   - **検査**: `packages/ui` の外で `<Spinner>` を直接置くことを lint が止める（項目の状態の印だけ理由を添えて除外）。e2e は `platform/packages/ui/e2e/loading-checks.ts` の `findLoadingStandardViolations`（灰色の枠・経過時間・全幅・あふれ・Skeleton・数）で desktop と 375px を確かめる。
 - **一覧**: `DataTable` の `stickyHeader` と `visibleRows`（共通の定数）で表の中を縦スクロールにし、製品で行数・高さを書かない。表ではない行リストは `ListScrollRegion`（高い行は `size="card"`）。詳細・評価・サイドの領域の中の小さな一覧も同じ。会話・実行の詳細の流れの中で増えるブロックは入れ子のスクロールにせず `useCollapsedList`（10 件を超えたら畳む）。lint が高さの無い `DataTable` と行リストの手書きの `max-h-*` を止める（#4636）。
 - **狭い画面の表**: 一覧の表は 375px で横にスクロールさせない。主な列・状態・行の操作は列のまま、ほかの列は `DataTable` の列の `narrow: "summary"`（数・日時は `summaryLabel`）で主な列の下の補足に畳み、表の `min-w-[…]` は `md:` 以上だけにする。製品で `hidden md:table-cell` と補足の `md:hidden` を手書きしない。横スクロールは列を見比べる表（結果の表・プレビュー・比較）だけで `horizontalScroll` を渡す。3 製品の e2e はテストの終わりに自動で確かめる（`findNarrowTableViolations`。正本は decisions-lists-chat.md「一覧の表の狭い画面の見せ方」。#6297）。
-- **識別子**: 等幅の識別子（ID・ツール名・モデルの ID・DB のオブジェクト名など）は共有の `IdentifierText`（並びは `IdentifierList`）で出し、語の途中で折らない（#6299）。照合・コピーに使う ID と 1 行にそろえる列は `truncate`（1 行・末尾を省略・全体は `title`。貼って使う ID は `copy`）、名前として読む識別子は既定（区切りの位置でだけ折る）。省略する識別子は列を広げないので、列の幅は列の定義の `w-*` / `min-w-*` で代表的な長さに合わせる。製品で識別子に `break-all`・`[overflow-wrap:anywhere]`・`<wbr>` を手書きしない（正本は README §4「識別子の見せ方」。e2e は `findIdentifierWrapViolations`）。
+- **識別子**: 等幅の識別子（ID・ツール名・モデルの ID・DB のオブジェクト名など）は共有の `IdentifierText`（並びは `IdentifierList`）で出し、語の途中で折らない（#6299）。照合・コピーに使う ID と 1 行にそろえる列は `truncate`（1 行・末尾を省略・全体は `title`。貼って使う ID は `copy`）、名前として読む識別子は既定（区切りの位置でだけ折る）。省略する識別子は列を広げないので、列の幅は列の定義の `w-*` / `min-w-*` で代表的な長さに合わせる。製品で識別子に `break-all`・`[overflow-wrap:anywhere]`・`<wbr>` を手書きしない（正本は README §4「識別子の見せ方」。e2e は `findIdentifierWrapViolations`）。ボタン・リンクの中の折る識別子は、要素に元の値の `aria-label` を付けるか（中の文が識別子だけ）、`inAccessibleName` を渡す（ほかの本文もある。Chromium は `<wbr>` ごとに読み上げ名へ空白を入れる。e2e は `chromiumAccessibleNames`。#6353）。
 - **切れてはいけない文字**: ボタンの名前・見出し・状態の印・欄のラベル・集計の指標の名前は `truncate` で切らない（入らなければ折り返す）。省略してよいのは、全体を見る手段（`title`〔照合・コピー用の識別子と `ListPicker` の行だけ。タッチ・キーボードで出ないので、表のセルの名前・文の手段にしない〕・Tooltip・詳細・選択欄を開く・その場で開く）があり、規則で決めた所だけ（照合・コピー用の ID、1 行にそろえる列、`ListPicker` の行の名前と補足、選択欄の値）。一覧の表のセルの名前は折り返し（セルの中のチップも名前をチップの中で折り返す。#6337）、詳細で全文を読める長い文（説明・コメント）は共有の `ClampedText` で省略する（製品でセルに `truncate` / `line-clamp-*` を手書きしない。#6320。正本は decisions-lists-chat.md「一覧の表のセルの文字」）。`break-words` と `[overflow-wrap:anywhere]` を同じ要素に併せて書かない（`anywhere` が打ち消され、列が縮まない。lint が止める。#6310）。集計の指標のタイルは共有の `MetricTile`（#6319）。`ListPicker` は狭い一覧で状態のバッジを補足の行へ回し、名前を押しつぶさない（#6318）。3 製品の e2e がテストの終わりに `findClippedNameTexts` で確かめる（表のセルで、規則で許した所〔`IdentifierText` の省略・行の題名・`ClampedText`・選択欄・理由を書いて `data-clip-allowed` を付けた所〕の外の省略を含む）。
 - **件数**: 一覧の件数は `ListToolbar` の `count`（`ListCount`。「全 N 件」/「N 件（全 M 件）」）1 か所。1 ページでも出し、見出しのバッジと二重にしない。一覧の検索欄は `ListToolbar` が `lg` で固定する（#1891）。
 - **ページング**: 共通の `Pagination` / `usePagination`（既定 25 件。#1952）を表の直下に置き、1 ページならページ送りを出さない。形は advanced（「1–25 / 123 件」・表示件数・最初へ / 前へ / ページ番号の入力 / 次へ / 最後へ。#1891）。サーバー側は `OffsetPagination`、カーソル型は `useCursorPages` + `CursorPagination`（前へ・N / M ページ・次への縮約版）、表示件数の選択は `onPageSizeChange`（10 / 25 / 50 / 100。既定 25）、文言は `paginationLabels()`。製品でページングのつなぎを書かない。ページ番号と表示件数は作業状態に残す。backend は `pr_backend_core.api` の helper（backend-standard.md「一覧のページング」）。
