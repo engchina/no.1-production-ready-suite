@@ -402,7 +402,7 @@ function SettingsAnswerNoticeRoute() {
 function SettingsTraceRecordingRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsTraceRecording")} subtitle={t("settings.traceRecording.subtitle")} />
+      <PageHeader wide title={t("nav.settingsTraceRecording")} />
       <TraceRecordingSettingsClient />
     </div>
   );
@@ -517,11 +517,7 @@ function SettingsPromptsRoute() {
 function SettingsGuardrailRoute() {
   return (
     <div>
-      <PageHeader
-        wide
-        title={t("nav.settingsGuardrail")}
-        subtitle={t("settings.guardrail.subtitle")}
-      />
+      <PageHeader wide title={t("nav.settingsGuardrail")} />
       <GuardrailSettingsClient />
     </div>
   );

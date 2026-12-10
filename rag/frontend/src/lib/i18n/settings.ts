@@ -5,7 +5,6 @@
 export const settingsJa = {
   "settings.preview.copy.copied": "コピーしました",
   "settings.preview.copy.failed": "コピーできませんでした",
-  "settings.traceRecording.subtitle": "軌跡に入力・結果の本文を残すかを 3 製品で共通に設定します。",
   "settings.entityIndex.subtitle": "文書中の対象を名称・ID・別名で識別し、根拠と結び付ける索引を作るかを選びます。",
   "settings.entityIndex.title": "実体・別名索引の構築",
   "settings.entityIndex.description": "検索で使うかは、検索方法の「実体・別名による検索拡張」で設定します。",
@@ -404,8 +403,6 @@ export const settingsJa = {
   "settings.retrieval.actions.unsaved": "未保存の変更があります。",
   "settings.retrieval.actions.reset": "変更を破棄",
   "settings.prompts.subtitle": "回答生成の各工程の指示を編集します（検索の指示は「検索方法」、評価の指示は「評価の基準」）。",
-  "settings.guardrail.subtitle":
-    "OCI Guardrails による質問と回答の安全チェックを有効・無効にします。",
   "settings.vectorIndex.subtitle":
     "検索時の精度とレイテンシのバランスを選択します。",
   "settings.vectorIndex.overview.title": "検索インデックス",
@@ -465,8 +462,6 @@ export const settingsJa = {
   "settings.uploadStorage.backend.local": "ローカルディレクトリ",
   "settings.uploadStorage.backend.oci": "OCI Object Storage",
 
-  "settings.model.subtitle":
-    "OCI Enterprise AI の LLM カタログと OCI Generative AI（埋め込み/リランク）のモデルを設定します。",
   "settings.model.displayNamePlaceholder": "業務 RAG 標準",
 
   "settings.huggingface.subtitle":
