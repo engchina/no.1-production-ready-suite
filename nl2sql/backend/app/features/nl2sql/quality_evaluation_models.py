@@ -179,6 +179,14 @@ class QualityEvaluationJobRecord(BaseModel):
     lease_expires_at: str | None = None
     attempt_no: int = 0
     attempt_timeout_seconds: float = Field(default=300.0, ge=1.0)
+    # 生成に渡す文脈の設定（#6348）。既定は SQL の生成のジョブ（チャット・SQL 生成の画面）の
+    # 既定と同じ（公開版の ontology を渡す・用語集は使わない）。渡さない評価は明示して選ぶ。
+    use_ontology_context: bool = True
+    use_glossary: bool = False
+    # 測った ontology の公開版（#6348）。worker が最初に受け取ったときに固定し、再実行でも
+    # 同じ版を使う。None は未確定、空は公開版が無い・渡さない評価。
+    ontology_release_id: str | None = None
+    ontology_display_version: int | None = None
     error_message: str = ""
     created_at: str
     started_at: str | None = None
@@ -214,6 +222,10 @@ class QualityEvaluationJobSummary(BaseModel):
     lease_expires_at: str | None = None
     attempt_no: int = 0
     attempt_timeout_seconds: float = 300.0
+    use_ontology_context: bool = True
+    use_glossary: bool = False
+    ontology_release_id: str | None = None
+    ontology_display_version: int | None = None
     created_at: str
     started_at: str | None = None
     finished_at: str | None = None
@@ -311,6 +323,10 @@ def job_summary(job: QualityEvaluationJobRecord) -> QualityEvaluationJobSummary:
         lease_expires_at=job.lease_expires_at,
         attempt_no=job.attempt_no,
         attempt_timeout_seconds=job.attempt_timeout_seconds,
+        use_ontology_context=job.use_ontology_context,
+        use_glossary=job.use_glossary,
+        ontology_release_id=job.ontology_release_id,
+        ontology_display_version=job.ontology_display_version,
         created_at=job.created_at,
         started_at=job.started_at,
         finished_at=job.finished_at,

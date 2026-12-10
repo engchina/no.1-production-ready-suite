@@ -1108,6 +1108,24 @@ class OntologyApiRuntime:
             ),
         )[1].id
 
+    def published_display_version(self, profile_id: str, release_id: str) -> int | None:
+        """公開版の ID（`published_release_id`）の利用者向けの版番号（無ければ None）。
+
+        SQL 生成の評価が、測った公開版を記録に残すために使う（#6348）。`published_release_id`
+        と同じく store を読むだけで、runtime の lock を取らない。
+        """
+
+        if not release_id:
+            return None
+        self._ensure_store()
+        record = self.store.get_artifact(release_id)
+        if record and record.get("artifact_type") == "ontology_markdown_snapshot":
+            if record.get("profile_id") != profile_id:
+                return None
+            version = json.loads(record["content"]).get("display_version")
+            return version if type(version) is int and version > 0 else None
+        return self._profile_markdown_revision_versions(profile_id).get(release_id)
+
     def ontology_markdown_state(self, profile_id: str) -> OntologyMarkdownState:
         with self._lock:
             self._ensure_store()
