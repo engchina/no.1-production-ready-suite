@@ -252,6 +252,10 @@ for (const viewport of VIEWPORTS) {
         await divider.focus();
         await page.keyboard.press("ArrowRight");
         await expect(divider).not.toHaveAttribute("aria-valuenow", before ?? "");
+        // ドラッグの代わり（WCAG 2.2 の 2.5.7。#6303）: 動かさずにクリックすると表示比率の段が切り替わる。
+        const beforeClick = await divider.getAttribute("aria-valuenow");
+        await divider.click();
+        await expect(divider).not.toHaveAttribute("aria-valuenow", beforeClick ?? "");
         await expect
           .poll(() =>
             page.evaluate(() => window.localStorage.getItem("production-ready-agent.fixedSplitPane.tools-list"))

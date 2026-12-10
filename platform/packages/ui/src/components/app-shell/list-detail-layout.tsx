@@ -8,6 +8,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -27,21 +28,24 @@ import {
   listDetailStorageKey,
   maxListWidthForContainer,
   nextListItemIndex,
+  nextListWidthPreset,
   parseListDetailStoredState,
   serializeListDetailStoredState,
   type ListDetailStoredState,
 } from "../../lib/list-detail";
+import { SPLIT_DIVIDER_CLICK_SLOP_PX } from "../../lib/fixed-split-pane";
 import { cn } from "../../lib/utils";
 import { useMediaQuery } from "../chat/use-chat-history-panel";
 import { pageBodyRestingBottomInset } from "./PageBody";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { Tooltip } from "../ui/tooltip";
 
 /** 一覧 + 詳細の文言。製品の i18n で上書きできる。 */
 export interface ListDetailLayoutLabels {
   /** 一覧の列の幅を変える分割線（role="separator"）の読み上げ名。 */
   resize: string;
-  /** 分割線の操作の案内。 */
+  /** 分割線の操作の案内（分割線の Tooltip と説明。ドラッグの代わりのクリックを知らせる。#6303）。 */
   resizeHint: string;
   /** 分割線の今の値の読み上げ（`{width}` は rem の幅）。 */
   widthValue: (widthRem: number) => string;
@@ -49,7 +53,7 @@ export interface ListDetailLayoutLabels {
 
 export const DEFAULT_LIST_DETAIL_LAYOUT_LABELS: ListDetailLayoutLabels = {
   resize: "一覧の幅",
-  resizeHint: "ドラッグ・左右の矢印キーで一覧の幅を変更・ダブルクリックか Home で既定の幅に戻す",
+  resizeHint: "ドラッグ・左右の矢印キーで一覧の幅を変更・クリックか Enter で幅を段で切り替え・Home で既定の幅に戻す",
   widthValue: (widthRem) => `${widthRem}rem`,
 };
 
@@ -259,11 +263,12 @@ export function ListDetailLayout({
   const detailRef = useRef<HTMLElement>(null);
   const generatedId = useId();
   const listId = `${generatedId}-list`;
-  const hintId = `${generatedId}-resize-hint`;
   const [containerRem, setContainerRem] = useState(0);
   const [fit, setFit] = useState<ListColumnFit | null>(null);
   const [dragging, setDragging] = useState(false);
   const cleanupDragRef = useRef<(() => void) | null>(null);
+  // 直前の押下が分割線を動かしたか（動かしたら続く click で幅を切り替えない）。
+  const draggedRef = useRef(false);
   // 1 ペインで詳細へ入るときの、本文のスクロールの位置と一覧の中のフォーカス（戻ると戻す）。
   const returnRef = useRef<{ scrollTop: number; focus: HTMLElement | null } | null>(null);
   const lastListFocusRef = useRef<HTMLElement | null>(null);
@@ -397,10 +402,25 @@ export function ListDetailLayout({
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
       setWidth(listWidthRem + step);
-    } else if (event.key === "Home" || event.key === "Enter" || event.key === " ") {
+    } else if (event.key === "Enter" || event.key === " ") {
+      // クリックと同じ段の切り替え（FixedSplitPane の Enter と同じ）。
+      event.preventDefault();
+      setWidth(nextListWidthPreset(listWidthRem, maxWidthRem));
+    } else if (event.key === "Home") {
       event.preventDefault();
       setWidth(LIST_DETAIL_DEFAULT_LIST_WIDTH_REM);
     }
+  }
+
+  // ドラッグの代わり（WCAG 2.2 の 2.5.7。#6303）: 動かさずに押して離したら、既定 → 最も広い → 最も狭いの段で切り替える。
+  function onResizeClick(event: MouseEvent<HTMLDivElement>) {
+    if (draggedRef.current) {
+      draggedRef.current = false;
+      return;
+    }
+    // ダブルクリックの 2 回目（detail 2 以上）は無視する（2 段進めない。run-stop.ts と同じ）。キーボード・支援技術の click は 0。
+    if (event.detail > 1) return;
+    setWidth(nextListWidthPreset(listWidthRem, maxWidthRem));
   }
 
   function onResizePointerDown(event: PointerEvent<HTMLDivElement>) {
@@ -415,13 +435,18 @@ export function ListDetailLayout({
     cleanupDragRef.current?.();
     const startX = event.clientX;
     const startWidth = listWidthRem;
+    draggedRef.current = false;
     const fontSize = rootFontSizePx();
     const previousCursor = document.body.style.cursor;
     const previousUserSelect = document.body.style.userSelect;
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     setDragging(true);
-    const onMove = (move: globalThis.PointerEvent) => setWidth(startWidth + (move.clientX - startX) / fontSize);
+    const onMove = (move: globalThis.PointerEvent) => {
+      if (!draggedRef.current && Math.abs(move.clientX - startX) < SPLIT_DIVIDER_CLICK_SLOP_PX) return;
+      draggedRef.current = true;
+      setWidth(startWidth + (move.clientX - startX) / fontSize);
+    };
     const finish = (updateState = true) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onEnd);
@@ -510,32 +535,30 @@ export function ListDetailLayout({
         ) : listContent}
       </section>
       {split && !collapsed ? (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={labels.resize}
-          aria-describedby={hintId}
-          aria-controls={listId}
-          aria-valuemin={LIST_DETAIL_MIN_LIST_WIDTH_REM}
-          aria-valuemax={Math.max(LIST_DETAIL_MIN_LIST_WIDTH_REM, Math.min(LIST_DETAIL_MAX_LIST_WIDTH_REM, maxWidthRem))}
-          aria-valuenow={listWidthRem}
-          aria-valuetext={labels.widthValue(listWidthRem)}
-          tabIndex={0}
-          className="group relative flex w-3 cursor-col-resize touch-none select-none justify-center self-stretch"
-          data-dragging={dragging ? "true" : "false"}
-          data-testid={`list-detail-${id}-resizer`}
-          onDoubleClick={() => setWidth(LIST_DETAIL_DEFAULT_LIST_WIDTH_REM)}
-          onKeyDown={onResizeKeyDown}
-          onPointerDown={onResizePointerDown}
-        >
-          <span
-            className="my-3 w-0.5 rounded-full bg-transparent transition-colors group-hover:bg-accent-fg group-focus-visible:bg-accent-fg group-data-[dragging=true]:bg-accent-fg motion-reduce:transition-none"
-            aria-hidden="true"
-          />
-          <span id={hintId} className="sr-only">
-            {labels.resizeHint}
-          </span>
-        </div>
+        <Tooltip content={labels.resizeHint}>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={labels.resize}
+            aria-controls={listId}
+            aria-valuemin={LIST_DETAIL_MIN_LIST_WIDTH_REM}
+            aria-valuemax={Math.max(LIST_DETAIL_MIN_LIST_WIDTH_REM, Math.min(LIST_DETAIL_MAX_LIST_WIDTH_REM, maxWidthRem))}
+            aria-valuenow={listWidthRem}
+            aria-valuetext={labels.widthValue(listWidthRem)}
+            tabIndex={0}
+            className="group relative flex w-3 cursor-col-resize touch-none select-none justify-center self-stretch"
+            data-dragging={dragging ? "true" : "false"}
+            data-testid={`list-detail-${id}-resizer`}
+            onClick={onResizeClick}
+            onKeyDown={onResizeKeyDown}
+            onPointerDown={onResizePointerDown}
+          >
+            <span
+              className="my-3 w-0.5 rounded-full bg-transparent transition-colors group-hover:bg-accent-fg group-focus-visible:bg-accent-fg group-data-[dragging=true]:bg-accent-fg motion-reduce:transition-none"
+              aria-hidden="true"
+            />
+          </div>
+        </Tooltip>
       ) : null}
       <section
         ref={detailRef}

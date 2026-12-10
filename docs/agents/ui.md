@@ -31,6 +31,8 @@ updated: 2026-12-10
 - `focus(-visible|-within):ring-*` のフォーカス表示と `focus(-visible):outline-none`。表示はグローバルの `:focus-visible` に任せ、調整は `focus-visible:outline-*` / `-outline-offset-*`。
 - スクロールする `<pre>`（className に `overflow-auto` / `overflow-x-auto` / `overflow-y-auto` / `overflow-scroll`）を `tabIndex={0}`・`role="region"`・`aria-label` なしで書く（中身が枠に収まらないとキーボードで続きを読めない。WCAG 2.1.1。lint が止める。#6293）。
 - 必須の印の手書き（`*`・独自のバッジ・`RequiredBadge` の直置き）と「(任意)」。必須の欄だけに部品の `required`（入力は `TextField` / `SelectField` / `SecretField`、それ以外は `FieldLabel` / `FieldLegend` / `Fieldset`。README §4「必須の表示」）。
+- CSS で見た目の順を DOM の順と変える（`order-*`・`flex-*-reverse`・`grid-flow-dense`・style の `order`）。読み上げと Tab の順が食い違う（WCAG 1.3.2。lint が止める。例外は名前の付いた独立の領域どうしの並べ替えだけ。components-layout.md「見た目の順と DOM の順」。#6303）。
+- ドラッグだけでできる操作（クリック・ボタンの代わりが無い分割線・図のパン・並べ替え・ファイルの投入。WCAG 2.5.7。components-layout.md「ドラッグの代わりの操作」。#6303）。
 - 製品ごとのアクセント色（製品は wordmark・ナビ・内容で区別する）。
 - 絵文字と手描き SVG。アイコンは `lucide-react`（14 / 16 / 20 / 24px）。
 - 共有 UI の内部パス（`dist/components/**`・`dist/tokens/*.css`）の import・テストでの読み込み。パッケージのルートと `styles.css` だけを使う。
