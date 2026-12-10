@@ -18,7 +18,7 @@
  * - `findFloatingFormActionBars`: 本文を上から下へスクロールして、画面に貼り付く・`PageHeader` の上に描かれる
  *   フォームの確定の行（`FormActionBar`。#2715）
  * - `findSizeContainersInFieldsetBox`: 中に container query の入れ物（`FormGrid` など）があり、直下が常設の入れ物 1 つに
- *   なっていない `<fieldset>`（#6065・#6083）
+ *   なっていない `<fieldset>`（箱を作らない `contents` の fieldset も含む。#6065・#6083・#6339）
  * - `findEmptyStatesOffSurface`: 白い面の上に無い・箱が二重の空の表示（`EmptyState`。#6251）
  * - `findClippedFileDropzoneTexts`: ファイルのドロップ領域（`FileDropzone`）の中で、切れた・枠の外へ出た文（#6296）
  * - `measureFileDropzones`: 見えているファイルのドロップ領域の高さ・最小の高さと、形式・操作の表示が主な文の下へ
@@ -1011,7 +1011,7 @@ export async function findFloatingFormActionBars(page: EvaluatePage): Promise<Fl
   }, undefined);
 }
 
-/** 中に container query の入れ物があり、直下が常設の入れ物 1 つになっていない `<fieldset>`（#6065・#6083）。 */
+/** 中に container query の入れ物があり、直下が常設の入れ物 1 つになっていない `<fieldset>`（#6065・#6083・#6339）。 */
 export interface SizeContainerInFieldsetBox {
   /** fieldset の目印（`data-testid` → `aria-labelledby` → `id` → class の先頭）。 */
   fieldset: string;
@@ -1020,25 +1020,24 @@ export interface SizeContainerInFieldsetBox {
 }
 
 /**
- * 箱を作る `<fieldset>`（`display: contents` 以外）のうち、中に container query の入れ物（`container-type` が `normal`
- * 以外。`FormGrid` など）があり、直下が「`<legend>` と、箱を作る常設の入れ物（`data-fieldset-body`）1 つ」に
- * なっていないものを探す（fieldset ごとに最初の入れ物 1 つ。#6065・#6083）。
+ * `<fieldset>` のうち、中に container query の入れ物（`container-type` が `normal` 以外。`FormGrid` など）があり、
+ * 直下が「`<legend>` と、箱を作る常設の入れ物（`data-fieldset-body`）1 つ」になっていないものを探す（fieldset ごとに
+ * 最初の入れ物 1 つ。#6065・#6083・#6339）。
  *
- * Chromium は、fieldset の箱の直下にレイアウトの箱が足される・外れると、fieldset の中のレイアウトを作り直す。それが
+ * Chromium は、fieldset の直下にレイアウトの箱が足される・外れると、fieldset の中のレイアウトを作り直す。それが
  * フォントの読み込み（初回の表示・新しい字の subset の読み込み）によるスタイルの再計算と重なると、中の入れ物の中身が
- * 作り直されず、欄が画面から消える（DOM にはあり、何かが描き直すまで戻らない）。直し方は次のどちらか:
- *
- * - fieldset の直下を `<legend>` と `<div data-fieldset-body>` 1 つだけにし、並びのクラス（`grid`・`space-y-*`）と
- *   中身はその `div` に置く（条件つきの要素の出し入れが `div` の中で起きる）。`div` は常に描き、`display: contents`
- *   にしない（箱が無いと、中の要素が fieldset の箱の直下に足される）。共有の `Fieldset` はこの形。
- * - 枠も `legend` も持たない無効化の fieldset は `className="contents"` にして箱を作らない。
+ * 作り直されず、欄が画面から消える（DOM にはあり、何かが描き直すまで戻らない）。fieldset が箱を作らない
+ * （`display: contents`）ときも、直下で要素を出し入れすると起きる（DeepSec の DATA USER の欄で 120 回中 12 回。#6339）。
+ * 直し方: fieldset の直下を `<legend>` と `<div data-fieldset-body>` 1 つだけにし、並びのクラス（`grid`・`space-y-*`）と
+ * 中身はその `div` に置く（条件つきの要素の出し入れが `div` の中で起きる）。`div` は常に描き、`display: contents`
+ * にしない（箱が無いと、中の要素が fieldset の直下に足される）。共有の `Fieldset` はこの形。枠も `legend` も持たない
+ * 無効化の fieldset は `className="contents"` にしてよいが、直下はこの `div` 1 つにする。
  */
 export async function findSizeContainersInFieldsetBox(page: EvaluatePage): Promise<SizeContainerInFieldsetBox[]> {
   return page.evaluate(() => {
     const classHead = (el: Element) => `${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").split(/\s+/)[0]}`;
     const results: { fieldset: string; container: string }[] = [];
     for (const fieldset of Array.from(document.querySelectorAll("fieldset"))) {
-      if (getComputedStyle(fieldset).display === "contents") continue;
       const children = Array.from(fieldset.children).filter((el) => el.tagName !== "LEGEND");
       const body = children.length === 1 && children[0].hasAttribute("data-fieldset-body") ? children[0] : null;
       const bodyDisplay = body ? getComputedStyle(body).display : "";

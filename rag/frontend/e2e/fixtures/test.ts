@@ -4,8 +4,8 @@
  * 記録は `E2E_IMPACT_DIR` があるときだけで、それ以外は `@playwright/test` と同じ。
  * 名前の末尾で画面幅を決めるテスト（`(desktop)` / `(mobile)` / `(375px)` など）は、合わない project で
  * skip する（platform/scripts/e2e-impact/viewport-project.ts。#1488）。
- * テストの終わりに、箱を作る `<fieldset>` の中に container query の入れ物が無いことを確かめる
- * （platform/packages/ui/e2e/fieldset-box-fixture.ts。#6083）。
+ * テストの終わりに、container query の入れ物を持つ `<fieldset>`（`contents` を含む）の直下が `<legend>` と
+ * `<div data-fieldset-body>` 1 つであることを確かめる（platform/packages/ui/e2e/fieldset-box-fixture.ts。#6083・#6339）。
  * 同じくテストの終わりに、空の表示（`EmptyState`）が白い面の上にあり、箱が二重でないことを確かめる
  * （platform/packages/ui/e2e/empty-state-surface-fixture.ts。#6251）。
  * 同じくテストの終わりに、ファイルのドロップ領域（`FileDropzone`）の文が切れていないことを確かめる

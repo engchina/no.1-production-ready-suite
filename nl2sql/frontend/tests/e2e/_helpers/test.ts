@@ -6,8 +6,8 @@
  * skip する（platform/scripts/e2e-impact/viewport-project.ts。#1488）。
  * 処理の経過の API（`.../trace`。#3226 の案 A）は、mock の span の表（`job-progress.ts`）から答える route を
  * context ごとに入れる（spec の mock が記録の応答を作るときに span の表へ書く）。
- * テストの終わりに、箱を作る `<fieldset>` の中に container query の入れ物が無いことを確かめる
- * （platform/packages/ui/e2e/fieldset-box-fixture.ts。#6083）。
+ * テストの終わりに、container query の入れ物を持つ `<fieldset>`（`contents` を含む）の直下が `<legend>` と
+ * `<div data-fieldset-body>` 1 つであることを確かめる（platform/packages/ui/e2e/fieldset-box-fixture.ts。#6083・#6339）。
  * 同じくテストの終わりに、空の表示（`EmptyState`）が白い面の上にあり、箱が二重でないことを確かめる
  * （platform/packages/ui/e2e/empty-state-surface-fixture.ts。#6251）。
  * 同じくテストの終わりに、ファイルのドロップ領域（`FileDropzone`）の文が切れていないことを確かめる

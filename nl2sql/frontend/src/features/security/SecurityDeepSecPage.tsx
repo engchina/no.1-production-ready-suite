@@ -1690,7 +1690,11 @@ export function SecurityDeepSecPage() {
         ]}
       />
       <PageBody wide className="grid gap-4">
+        {/* fieldset は箱を作らない（`contents`）が、直下は常設の入れ物 1 つにし、並びはその div が持つ。箱を作らない
+            fieldset でも、直下の要素（ページの案内）の出し入れがスタイルの再計算と重なると、Chromium が中の container query
+            の入れ物（FormGrid）の中身を描かないことがある（DATA USER の欄が消える。#6339・#6083）。 */}
         <fieldset disabled={operationBusy} className="contents" aria-busy={operationBusy} data-testid="security-deepsec-controls">
+        <div data-fieldset-body className="grid min-w-0 gap-4">
         {/* ページの案内（状態の読み込みの失敗・無効・パスワード未設定）は 1 つの枠（messaging.md §3.4.3。#5192）。 */}
         <CombinedBanner
           testId="security-deepsec-page-notice"
@@ -2812,6 +2816,7 @@ export function SecurityDeepSecPage() {
             ) : null}
           </ManagementPanelShell>
         ) : null}
+        </div>
         </fieldset>
       </PageBody>
     </>
