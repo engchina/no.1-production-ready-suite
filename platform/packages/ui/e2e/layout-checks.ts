@@ -20,6 +20,8 @@
  * - `findSizeContainersInFieldsetBox`: 中に container query の入れ物（`FormGrid` など）があり、直下が常設の入れ物 1 つに
  *   なっていない `<fieldset>`（#6065・#6083）
  * - `findEmptyStatesOffSurface`: 白い面の上に無い・箱が二重の空の表示（`EmptyState`。#6251）
+ * - `findNarrowTableViolations`: 狭い画面（48rem 未満）で、列を畳む一覧の表（`DataTable` の列の `narrow`）が横にあふれる・
+ *   行の最後の列（行の操作・状態）が表か画面の外に出る（#6297）
  *
  * 製品の spec は相対パスで import し（RAG・Agent `../../platform/packages/ui/e2e/layout-checks`、NL2SQL
  * `../../../../platform/packages/ui/e2e/layout-checks`）、結果を製品の `expect` で確かめる:
@@ -1105,6 +1107,53 @@ export async function findEmptyStatesOffSurface(page: EvaluatePage): Promise<Emp
         problem: boxed ? "double" : "canvas",
         behind: label(behind),
       });
+    }
+    return results;
+  }, undefined);
+}
+
+/** 狭い画面で崩れた一覧の表（`findNarrowTableViolations`）。 */
+export interface NarrowTableViolation {
+  /** 表の名前（`aria-label` か、表頭の文字の先頭）。 */
+  table: string;
+  /** `overflow`: 表が横にあふれる（px）。`cell-outside`: 行の最後の列が表のスクロール領域か画面の右端の外にある（px）。 */
+  problem: "overflow" | "cell-outside";
+  px: number;
+}
+
+/**
+ * 狭い画面（画面幅 48rem 未満）で、列を畳む一覧の表（`DataTable` の列に `narrow` があり、`data-narrow-layout="collapse"`）
+ * のうち、横にあふれるもの・行の最後の列（行の操作・状態）が見えないものを返す（#6297）。
+ * 一覧の表は主な列と行の操作を必ず見せ、残りの列は主な列の補足に畳む。横にスクロールさせてよいのは列を比べる表
+ * （`horizontalScroll`。`data-narrow-layout="scroll"`）だけ。48rem 以上の画面では何も返さない。
+ */
+export async function findNarrowTableViolations(page: EvaluatePage): Promise<NarrowTableViolation[]> {
+  return page.evaluate(() => {
+    if (window.matchMedia("(min-width: 48rem)").matches) return [];
+    const results: { table: string; problem: "overflow" | "cell-outside"; px: number }[] = [];
+    for (const scroller of Array.from(document.querySelectorAll<HTMLElement>('[data-narrow-layout="collapse"]'))) {
+      if (!scroller.checkVisibility()) continue;
+      const table = scroller.querySelector("table");
+      if (!table) continue;
+      const name =
+        table.getAttribute("aria-label") ??
+        Array.from(table.querySelectorAll("thead th"))
+          .map((th) => (th.textContent ?? "").trim())
+          .filter(Boolean)
+          .join("|")
+          .slice(0, 40);
+      const overflow = Math.round(table.scrollWidth - scroller.clientWidth);
+      if (overflow > 1) results.push({ table: name, problem: "overflow", px: overflow });
+      const box = scroller.getBoundingClientRect();
+      const right = Math.min(box.left + scroller.clientWidth, window.innerWidth);
+      let outside = 0;
+      for (const row of Array.from(table.querySelectorAll<HTMLTableRowElement>('tbody > tr[data-row-kind="data"]'))) {
+        const cells = Array.from(row.cells).filter((cell) => cell.checkVisibility());
+        const last = cells[cells.length - 1];
+        if (!last) continue;
+        outside = Math.max(outside, Math.round(last.getBoundingClientRect().right + scroller.scrollLeft - right));
+      }
+      if (outside > 1) results.push({ table: name, problem: "cell-outside", px: outside });
     }
     return results;
   }, undefined);

@@ -49,7 +49,7 @@ test.describe("削除されたスキルと RAG の回答をそのまま返すス
 
     const row = page.getByTestId(`agent-row-${AGENT_ID}`);
     await expect(row).toBeVisible();
-    const badge = row.locator('[data-status-variant="warning"]', { hasText: "削除されたスキルあり" });
+    const badge = row.locator('[data-status-variant="warning"]', { hasText: "削除されたスキルあり" }).filter({ visible: true });
     await expect(badge).toBeVisible();
     // 色だけで表さない（警告のアイコンを添える）。
     await expect(badge.locator("svg")).toHaveCount(1);

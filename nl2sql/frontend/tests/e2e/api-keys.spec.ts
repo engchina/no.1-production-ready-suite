@@ -130,7 +130,7 @@ test.describe("API キー", { tag: "@responsive" }, () => {
     await page.goto("/settings/security/api-keys");
     await expect(page.getByRole("heading", { name: "API キー", level: 1 })).toBeVisible();
     const list = page.getByRole("table", { name: "API キーの一覧" });
-    await expect(list.getByText("運用 花子")).toBeVisible();
+    await expect(list.getByText("運用 花子").filter({ visible: true })).toBeVisible();
     await expect(page.getByTestId("api-key-create")).toHaveCount(0);
 
     await page.getByTestId("api-key-row-actions-fedcba9876543210-trigger").click();

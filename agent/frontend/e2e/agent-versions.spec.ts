@@ -143,7 +143,8 @@ for (const viewport of [
     await expect(banner).toContainText("公開中の版（v1）に固定したスキルが変わりました: RAG チャット");
     await expect(page.getByTestId("agent-skills-not-pinned")).toHaveCount(0);
     const versions = page.getByRole("table", { name: "版の履歴" });
-    await expect(versions.getByRole("columnheader", { name: "固定したスキル" })).toBeAttached();
+    // 列は desktop で出し、狭い画面は版の下の補足に畳む（#6297）。どちらも列の定義はある。
+    await expect(versions.getByRole("columnheader", { name: "固定したスキル", includeHidden: true })).toBeAttached();
     await expect(versions).toContainText("RAG チャット");
     await expectNoPageHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`agent-skills-updated-${viewport.name}.png`), fullPage: true });
@@ -280,8 +281,8 @@ test("一覧に公開の状態を出す", async ({ page, mockApi }) => {
   seedDraftAgent(mockApi);
   await page.goto("/agents");
   const table = page.getByRole("table");
-  await expect(table.getByRole("row", { name: /経理の Agent/ }).getByText("未公開")).toBeVisible();
-  await expect(table.getByRole("row", { name: /RAG チャット＋データアシスタント/ }).getByText("公開中 v1")).toBeVisible();
+  await expect(table.getByRole("row", { name: /経理の Agent/ }).getByText("未公開").filter({ visible: true })).toBeVisible();
+  await expect(table.getByRole("row", { name: /RAG チャット＋データアシスタント/ }).getByText("公開中 v1").filter({ visible: true })).toBeVisible();
 });
 
 // #5937: スキルの一覧の読み取りの失敗は、ほかの読み取りの失敗と同じ領域の失敗の表示（帯・「再試行」・閉じた「詳細」）。

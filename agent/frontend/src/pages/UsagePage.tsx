@@ -187,7 +187,7 @@ function UsageContent({
                   resetKey={`agent:${report.days}`}
                   name={(row) => (
                     <>
-                      <span className="block break-words font-medium text-fg [overflow-wrap:anywhere]">
+                      <span className="block font-medium text-fg [overflow-wrap:anywhere]">
                         {row.agent_name || t("usage.agentDeleted")}
                       </span>
                       <span className="block break-all font-mono text-xs text-fg-muted">{row.agent_id}</span>
@@ -204,7 +204,7 @@ function UsageContent({
                   nameHeader={t("usage.column.user")}
                   resetKey={`user:${report.days}`}
                   name={(row) => (
-                    <span className="break-words font-medium text-fg [overflow-wrap:anywhere]">
+                    <span className="font-medium text-fg [overflow-wrap:anywhere]">
                       {row.user_uuid ? row.display_name || t("usage.userUnknown") : t("usage.userNone")}
                     </span>
                   )}
@@ -291,19 +291,38 @@ function BreakdownTable<T extends UsageTotals>({
   name: (row: T) => ReactNode;
   resetKey: string;
 }) {
+  // 狭い画面は名前と合計 token だけを列で出し、ほかの数は名前の下の補足に見出しつきで畳む（#6297）。
   const columns: DataTableColumn<T>[] = [
-    { key: "name", header: nameHeader, rowHeader: true, className: "min-w-40", render: name },
-    { key: "runs", header: t("usage.metric.runs"), align: "right", render: (row) => numberCell(row.runs) },
-    { key: "requests", header: t("usage.metric.requests"), align: "right", render: (row) => numberCell(row.requests) },
+    { key: "name", header: nameHeader, rowHeader: true, className: "md:min-w-40", render: name },
+    {
+      key: "runs",
+      header: t("usage.metric.runs"),
+      narrow: "summary",
+      summaryLabel: true,
+      align: "right",
+      render: (row) => numberCell(row.runs),
+    },
+    {
+      key: "requests",
+      header: t("usage.metric.requests"),
+      narrow: "summary",
+      summaryLabel: true,
+      align: "right",
+      render: (row) => numberCell(row.requests),
+    },
     {
       key: "input_tokens",
       header: t("usage.metric.inputTokens"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       render: (row) => numberCell(row.input_tokens),
     },
     {
       key: "output_tokens",
       header: t("usage.metric.outputTokens"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       render: (row) => numberCell(row.output_tokens),
     },
@@ -316,8 +335,11 @@ function BreakdownTable<T extends UsageTotals>({
     {
       key: "share",
       header: t("usage.column.share"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "w-40",
       render: (row) => <ShareBar value={row.total_tokens} total={total} />,
+      renderSummary: (row) => <span className="tabular-nums">{`${sharePercent(row.total_tokens, total)}%`}</span>,
     },
   ];
   return (
@@ -328,7 +350,7 @@ function BreakdownTable<T extends UsageTotals>({
         columns={columns}
         getRowKey={rowKey}
         ariaLabel={label}
-        tableClassName="w-full min-w-[54rem]"
+        tableClassName="w-full md:min-w-[54rem]"
         resetKey={resetKey}
       />
     </div>
@@ -339,10 +361,15 @@ function numberCell(value: number) {
   return <span className="tabular-nums text-fg">{formatNumber(value)}</span>;
 }
 
+/** 期間の合計 token に対する割合（%。小数 1 桁）。 */
+function sharePercent(value: number, total: number) {
+  const ratio = total > 0 ? value / total : 0;
+  return Math.round(ratio * 1000) / 10;
+}
+
 /** 期間の合計 token に対する割合（数字を併記し、棒だけに頼らない）。 */
 function ShareBar({ value, total }: { value: number; total: number }) {
-  const ratio = total > 0 ? value / total : 0;
-  const percent = Math.round(ratio * 1000) / 10;
+  const percent = sharePercent(value, total);
   return (
     <div className="grid grid-cols-[minmax(3rem,1fr)_auto] items-center gap-2 text-xs">
       <span data-surface-tint="neutral" className="h-1.5 overflow-hidden rounded-full bg-surface-hover" aria-hidden>

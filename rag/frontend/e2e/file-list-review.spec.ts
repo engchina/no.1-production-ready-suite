@@ -930,7 +930,7 @@ for (const admin of [true, false]) {
     await page.getByRole("row").filter({ hasText: "sample-a.txt" }).getByRole("checkbox").check();
     await expect(bulkActions.getByRole("button", { name: /一括投入/ })).toBeVisible();
     // 権限の無い利用者にも、列のバッジと絞り込みは同じに出す。
-    await expect(page.getByRole("row").filter({ hasText: "sample-a.txt" }).getByText("再処理を推奨", { exact: true })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "sample-a.txt" }).getByText("再処理を推奨", { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(bulkActions.getByRole("button", { name: "一括再処理" })).toHaveCount(admin ? 1 : 0);
     await expectNoPageOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`language-pack-bulk-${admin ? "admin" : "user"}.png`), fullPage: true });

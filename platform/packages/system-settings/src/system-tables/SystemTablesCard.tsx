@@ -1138,6 +1138,7 @@ function SystemTablesDetails({
             {
               key: "type",
               header: text("settings.database.systemTables.table.type"),
+              narrow: "summary",
               className: "whitespace-nowrap",
               render: (object) => objectTypeLabel(object.object_type),
             },
@@ -1158,6 +1159,8 @@ function SystemTablesDetails({
             {
               key: "rows",
               header: text("settings.database.systemTables.table.rows"),
+              narrow: "summary",
+              summaryLabel: true,
               align: "right",
               className: "tabular-nums",
               render: (object) =>
@@ -1170,12 +1173,16 @@ function SystemTablesDetails({
             {
               key: "created",
               header: text("settings.database.systemTables.table.created"),
+              narrow: "summary",
+              summaryLabel: true,
               className: "whitespace-nowrap text-fg-muted",
               render: (object) => formatDateTime(object.created_at),
             },
             {
               key: "analyzed",
               header: text("settings.database.systemTables.table.analyzed"),
+              narrow: "summary",
+              summaryLabel: true,
               className: "whitespace-nowrap text-fg-muted",
               render: (object) =>
                 object.object_type === "TABLE" ? formatDateTime(object.last_analyzed_at) : notApplicable,
@@ -1184,7 +1191,8 @@ function SystemTablesDetails({
           rows={objects}
           getRowKey={(object) => `${object.object_type}:${object.name}`}
           rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
-          tableClassName="w-full min-w-[60rem]"
+          // 狭い画面は名前と状態だけを列で出し、ほかは名前の下の補足に畳む（#6297）。表の最小の幅は md 以上だけ。
+          tableClassName="w-full md:min-w-[60rem]"
           scrollAriaLabel={text("settings.database.systemTables.table.scrollLabel", counts)}
           scrollTestId="system-tables-scroll-region"
           stickyHeader

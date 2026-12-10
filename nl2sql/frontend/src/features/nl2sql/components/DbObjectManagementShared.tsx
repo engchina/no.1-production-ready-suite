@@ -660,8 +660,9 @@ export function DbSingleObjectPickerList({
       key: "kind",
       header: t("objectSelector.column.kind"),
       sortable,
-      headerClassName: "hidden w-[6.75rem] md:table-cell",
-      className: "hidden whitespace-nowrap align-top md:table-cell",
+      narrow: "hidden",
+      headerClassName: "w-[6.75rem]",
+      className: "whitespace-nowrap align-top",
       render: (item) =>
         item.kindLabel ? (
           <StatusBadge icon={false} variant={item.kindVariant ?? "neutral"} label={item.kindLabel} />
@@ -673,16 +674,18 @@ export function DbSingleObjectPickerList({
       key: "row_count",
       header: t("objectSelector.column.rows"),
       sortable,
-      headerClassName: "hidden w-[6.75rem] md:table-cell",
-      className: "hidden whitespace-nowrap align-top font-sans md:table-cell",
+      narrow: "hidden",
+      headerClassName: "w-[6.75rem]",
+      className: "whitespace-nowrap align-top font-sans",
       render: (item) => item.rowCountLabel || "-",
     },
     {
       key: "owner",
       header: t("objectSelector.column.owner"),
       sortable,
-      headerClassName: "hidden w-[22%] md:table-cell",
-      className: "hidden min-w-0 align-top font-mono text-fg-muted md:table-cell",
+      narrow: "hidden",
+      headerClassName: "w-[22%]",
+      className: "min-w-0 align-top font-mono text-fg-muted",
       render: (item) => <IdentifierText value={item.owner || "-"} />,
     },
   ];
@@ -1080,8 +1083,9 @@ export function DbObjectListDetail({
                       {
                         key: "kind",
                         header: labels.kind ?? "",
-                        headerClassName: "hidden w-[7rem] md:table-cell",
-                        className: "hidden align-top md:table-cell",
+                        narrow: "hidden",
+                        headerClassName: "w-[7rem]",
+                        className: "align-top",
                         render: (item: DbAdminObjectSummary) => (
                           <StatusBadge
                             icon={false}
@@ -1097,8 +1101,8 @@ export function DbObjectListDetail({
                       {
                         key: "comment",
                         header: labels.comment ?? "",
-                        headerClassName: "hidden md:table-cell",
-                        className: "hidden align-top md:table-cell",
+                        narrow: "hidden",
+                        className: "align-top",
                         render: (item: DbAdminObjectSummary, index: number) => (
                           <DbObjectCommentText id={`${idPrefix}-comment-cell-${index}`} comment={item.comment} />
                         ),
@@ -1112,8 +1116,9 @@ export function DbObjectListDetail({
                         header: labels.rows,
                         sortable: true,
                         align: "right",
-                        headerClassName: "hidden w-[8rem] md:table-cell",
-                        className: "hidden whitespace-nowrap align-top font-sans tabular-nums md:table-cell",
+                        narrow: "hidden",
+                        headerClassName: "w-[8rem]",
+                        className: "whitespace-nowrap align-top font-sans tabular-nums",
                         render: (item: DbAdminObjectSummary) => formatRowCount(item.row_count),
                       } satisfies DataTableColumn<DbAdminObjectSummary>,
                     ]

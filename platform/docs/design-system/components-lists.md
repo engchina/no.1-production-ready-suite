@@ -71,6 +71,8 @@ updated: 2026-12-10
 > | `rowProps` | 行の `className` / `aria-label` / `data-testid` |
 > | `renderRowDetail` | 行の直後に全幅の補足行（分析結果など）。`visibleRows` の計測では直前の行に含める |
 > | `columns[].rowHeader` | `<th scope="row">` で描画する |
+> | `columns[].narrow` / `wideFrom` / `renderSummary` / `summaryLabel` | 狭い画面の見せ方（#6297）。`narrow: "summary"` は `wideFrom`（既定 `md`。`lg` / `xl`）未満で列を隠し、値（`renderSummary` があればそれ）を主な列の下の補足に「·」で区切って出す。`summaryLabel` で見出しを添える。`narrow: "hidden"` は隠すだけ。規則は decisions-lists-chat.md「一覧の表の狭い画面の見せ方」 |
+> | `horizontalScroll` | 列を見比べる表（結果の表・プレビュー・比較）。狭い画面でも列を畳まず横にスクロールさせる（`data-narrow-layout="scroll"`） |
 > | `tableClassName` / `loadingRows` | `table-fixed` や `min-w-*`、スケルトン行数 |
 >
 > 並べ替えヘッダーは折り返さず（`white-space: nowrap`）、当たり判定の高さは `--button-height-sm`（タッチ端末では 44px）です。

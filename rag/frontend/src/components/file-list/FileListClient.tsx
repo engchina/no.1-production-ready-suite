@@ -834,7 +834,8 @@ export function FileListClient() {
               growToViewport
               scrollAriaLabel={t("fileList.scrollLabel")}
               scrollTestId="file-list-scroll-region"
-              tableClassName="w-full min-w-[70rem] text-sm"
+              // 狭い画面は選択・ファイル名・状態・操作だけを列で出し、ほかはファイル名の下の補足に畳む（#6297）。
+              tableClassName="w-full text-sm md:min-w-[70rem]"
             />
             <OffsetPagination
               offset={offset}
@@ -1042,11 +1043,12 @@ function documentColumns({
       key: "fileName",
       header: t("fileList.col.fileName"),
       rowHeader: true,
-      className: "max-w-[18.57rem]",
+      className: "md:max-w-[18.57rem]",
       render: (doc) => (
         <Link
           to={`${APP_ROUTES.documents}/${doc.id}`}
-          className="block truncate font-medium text-accent-fg hover:underline"
+          // 狭い画面は折り返して全体を見せ、列のある画面では 1 行に省略する（#6297）。
+          className="block font-medium text-accent-fg [overflow-wrap:anywhere] hover:underline md:truncate"
           title={doc.file_name}
         >
           {doc.file_name}
@@ -1056,12 +1058,16 @@ function documentColumns({
     {
       key: "knowledgeBases",
       header: t("fileList.col.knowledgeBases"),
+      narrow: "summary",
       className: "max-w-[17.14rem]",
       render: (doc) => <KnowledgeBaseChips knowledgeBases={doc.knowledge_bases ?? []} />,
+      // 補足は 1 行の文に並べる（チップは列の中だけ）。
+      renderSummary: (doc) => (doc.knowledge_bases ?? []).map((knowledgeBase) => knowledgeBase.name).join("、") || null,
     },
     {
       key: "category",
       header: t("fileList.col.category"),
+      narrow: "summary",
       className: "text-fg-muted",
       render: (doc) => documentFileTypeLabel(doc),
     },
@@ -1092,10 +1098,18 @@ function documentColumns({
         </div>
       ),
     },
-    { key: "language_pack", header: t("settings.language.release.usedVersion"), render: (doc) => <LanguagePackUseSummary use={doc.language_pack} /> },
+    {
+      key: "language_pack",
+      header: t("settings.language.release.usedVersion"),
+      narrow: "summary",
+      summaryLabel: true,
+      render: (doc) => <LanguagePackUseSummary use={doc.language_pack} />,
+    },
     {
       key: "size",
       header: t("fileList.col.size"),
+      narrow: "summary",
+      summaryLabel: true,
       align: "right",
       className: "tnum text-fg-muted",
       render: (doc) => formatBytes(doc.file_size_bytes),
@@ -1103,6 +1117,8 @@ function documentColumns({
     {
       key: "uploadedAt",
       header: t("fileList.col.uploadedAt"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "tnum text-fg-muted",
       render: (doc) => formatDateTime(doc.uploaded_at),
     },

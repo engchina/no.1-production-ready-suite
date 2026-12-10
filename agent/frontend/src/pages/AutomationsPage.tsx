@@ -284,7 +284,7 @@ function AutomationList({
       key: "name",
       header: t("automation.column.name"),
       rowHeader: true,
-      className: "min-w-56",
+      className: "md:min-w-56",
       render: (item) => (
         <RowTitleButton
           title={item.name}
@@ -294,7 +294,7 @@ function AutomationList({
         />
       ),
     },
-    { key: "schedule", header: t("automation.column.schedule"), className: "text-xs text-fg", render: (item) => describeSchedule(item.schedule) },
+    { key: "schedule", header: t("automation.column.schedule"), narrow: "summary", summaryLabel: true, className: "text-xs text-fg", render: (item) => describeSchedule(item.schedule) },
     {
       key: "status",
       header: t("automation.column.status"),
@@ -308,12 +308,16 @@ function AutomationList({
     {
       key: "next",
       header: t("automation.column.next"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg",
       render: (item) => (item.next_run_at ? formatDateTime(item.next_run_at) : "—"),
     },
     {
       key: "last",
       header: t("automation.column.last"),
+      narrow: "summary",
+      summaryLabel: true,
       render: (item) => {
         const view = lastResultView(item);
         return view ? (
@@ -324,6 +328,16 @@ function AutomationList({
         ) : (
           <span className="text-xs text-fg-muted">—</span>
         );
+      },
+      // 補足には testid を付けない（列の値と同じ testid を 2 つにしない）。
+      renderSummary: (item) => {
+        const view = lastResultView(item);
+        return view ? (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <StatusBadge variant={view.variant} label={view.label} />
+            <span className="tabular-nums">{formatDateTime(item.last_run_at)}</span>
+          </span>
+        ) : null;
       },
     },
   ];
@@ -429,7 +443,7 @@ function AutomationList({
                   columns={columns}
                   getRowKey={(item) => item.id}
                   ariaLabel={t("automation.list.label")}
-                  tableClassName="w-full min-w-[54rem]"
+                  tableClassName="w-full md:min-w-[54rem]"
                   empty={<NoMatchState title={t("automation.noMatch")} onClear={() => setQuery("")} />}
                 />
               </div>
@@ -890,7 +904,7 @@ function AutomationEditor({
                       getRowKey={(run) => run.run_id}
                       ariaLabel={t("automation.history.label")}
                       scrollAriaLabel={listScrollLabel(t("automation.history.label"))}
-                      tableClassName="w-full min-w-[40rem]"
+                      tableClassName="w-full md:min-w-[40rem]"
                       stickyHeader
                       visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
                     />
@@ -976,6 +990,8 @@ function historyColumns(): DataTableColumn<AutomationRun>[] {
     {
       key: "trigger",
       header: t("automation.history.trigger"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "text-xs text-fg",
       render: (run) => t(`automation.history.trigger.${run.trigger || "schedule"}` as I18nKey),
     },
@@ -987,6 +1003,8 @@ function historyColumns(): DataTableColumn<AutomationRun>[] {
     {
       key: "run",
       header: t("automation.history.run"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "break-all font-mono text-xs text-fg-muted",
       render: (run) => run.run_id,
     },

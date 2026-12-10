@@ -489,6 +489,9 @@ function ProfileList({
               key: "tables",
               header: t("profiles.field.allowedTables"),
               sortable: true,
+              // 狭い画面は名前の下の補足に見出しつきで畳む（#6297）。
+              narrow: "summary",
+              summaryLabel: true,
               align: "right",
               headerClassName: "w-[7rem]",
               className: "align-top font-sans",
@@ -498,6 +501,9 @@ function ProfileList({
               key: "views",
               header: t("profiles.field.allowedViews"),
               sortable: true,
+              // 狭い画面は名前の下の補足に見出しつきで畳む（#6297）。
+              narrow: "summary",
+              summaryLabel: true,
               align: "right",
               headerClassName: "w-[7rem]",
               className: "align-top font-sans",

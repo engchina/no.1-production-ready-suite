@@ -691,7 +691,7 @@ function WikiHitsSection({ run, withheld }: { run: RunDetail; withheld: number }
   const columns: DataTableColumn<{ chunk: RetrievedChunk; rank: number }>[] = [
     { key: "rank", header: t("history.wikiHits.col.rank"), className: "tnum w-16 text-fg-muted", render: (row) => formatNumber(row.rank) },
     { key: "title", header: t("history.wikiHits.col.title"), rowHeader: true, render: (row) => row.chunk.text },
-    { key: "file", header: t("history.wikiHits.col.file"), className: "text-fg-muted", render: (row) => row.chunk.file_name ?? row.chunk.document_id },
+    { key: "file", header: t("history.wikiHits.col.file"), narrow: "summary", className: "text-fg-muted", render: (row) => row.chunk.file_name ?? row.chunk.document_id },
   ];
   return (
     <RunDetailSection title={t("history.result.wikiHits")} testId="run-history-wiki-hits">
@@ -706,7 +706,7 @@ function WikiHitsSection({ run, withheld }: { run: RunDetail; withheld: number }
             rows={rows}
             getRowKey={(row) => row.chunk.chunk_id}
             ariaLabel={t("history.result.wikiHits")}
-            tableClassName="w-full min-w-[32rem] text-sm"
+            tableClassName="w-full text-sm md:min-w-[32rem]"
           />
         </>
       ) : (
@@ -734,6 +734,7 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
     {
       key: "createdAt",
       header: t("history.col.createdAt"),
+      narrow: "summary",
       className: "tnum text-fg-muted",
       render: (item) => formatRunDateTime(item.created_at),
     },
@@ -769,7 +770,7 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
         rows={feedback}
         getRowKey={(item) => item.feedback_id}
         ariaLabel={t("history.feedback.title")}
-        tableClassName="w-full min-w-[32rem] text-sm"
+        tableClassName="w-full text-sm md:min-w-[32rem]"
       />
     </RunDetailSection>
   );
