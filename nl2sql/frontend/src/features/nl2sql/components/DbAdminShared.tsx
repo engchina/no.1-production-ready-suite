@@ -48,7 +48,7 @@ import {
   ExecutionActivityPanel,
   type ExecutionActivityStatus,
 } from "@/components/ExecutionActivityPanel";
-import { FileDropzone } from "@/components/ui/file-dropzone";
+import { FileDropzone } from "@production-ready/system-settings";
 import { ApiError, apiPost, type ApiErrorDetails } from "@/lib/api";
 import { downloadBlob } from "@/lib/download";
 import { t } from "@/lib/i18n";

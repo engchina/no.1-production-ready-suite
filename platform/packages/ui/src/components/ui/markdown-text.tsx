@@ -12,10 +12,13 @@ import { cn } from "../../lib/utils";
 export interface MarkdownTextLabels {
   /** 新しいタブで開くリンクの読み上げの補足（画面には出さない）。 */
   newTab: string;
+  /** コードのブロック（横にスクロールする領域）の読み上げ名。 */
+  code: string;
 }
 
 const DEFAULT_LABELS: MarkdownTextLabels = {
   newTab: "（新しいタブで開きます）",
+  code: "コード",
 };
 
 export interface MarkdownTextProps {
@@ -120,6 +123,8 @@ function Block({ block, context }: { block: MarkdownBlock; context: RenderContex
         // 長いコードは枠の中だけで横にスクロールする。スクロールする領域はキーボードでも動かせるようにフォーカスを受ける。
         <pre
           tabIndex={0}
+          role="region"
+          aria-label={block.language ? `${context.labels.code}（${block.language}）` : context.labels.code}
           className="max-w-full overflow-x-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-xs leading-5 text-fg [overflow-wrap:normal]"
           data-language={block.language || undefined}
         >

@@ -32,7 +32,6 @@ test("business pages do not create raw alert live regions", () => {
 test("handwritten danger surfaces stay limited to structured state and field controls", () => {
   const allowedOccurrenceCounts = new Map<string, number>([
     ["src/components/ExecutionActivityPanel.tsx", 1],
-    ["src/components/ui/file-dropzone.tsx", 1],
     // 確認語欄の不一致バッジは packages/ui の ExecutionConfirmationField に移した（#379）。
     // 危険な操作の区画（WorkSection の tone="danger"）は packages/ui の Disclosure の tone に移した（#397）。
     ["src/features/nl2sql/components/WorkflowProgressStrip.tsx", 1],

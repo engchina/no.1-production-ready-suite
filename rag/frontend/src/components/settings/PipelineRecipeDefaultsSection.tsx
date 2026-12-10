@@ -222,7 +222,9 @@ function PhaseCard({
       <h3 id={headingId} className="text-sm font-semibold text-fg">
         {t("documents.processingConfig.phaseHeading", { index: group.index, phase: t(group.label) })}
       </h3>
-      <dl className={gridClass}>
+      {/* タイルの全体がリンクなので、定義リスト（dl > dt + dd）にしない（dt / dd をリンクで包めない。axe の definition-list・
+          dlitem。#6294）。名前と値はリンクの中身として続けて読まれる。 */}
+      <ul className={gridClass}>
         {group.phase === "INDEX" ? (
           <SettingDefaultCard
             field="vector_index"
@@ -248,7 +250,7 @@ function PhaseCard({
             />
           );
         })}
-      </dl>
+      </ul>
     </section>
   );
 }
@@ -267,8 +269,8 @@ function SettingDefaultCard({
   const content = (
     <>
       <div className="min-w-0 flex-1">
-        <dt className="text-xs text-fg-muted">{name}</dt>
-        <dd className="mt-0.5 break-words text-sm font-medium text-fg">{value}</dd>
+        <p data-config-name="" className="text-xs text-fg-muted">{name}</p>
+        <p data-config-value="" className="mt-0.5 break-words text-sm font-medium text-fg">{value}</p>
       </div>
       {href ? (
         <ChevronRight
@@ -281,16 +283,16 @@ function SettingDefaultCard({
   );
   if (!href) {
     return (
-      <div
+      <li
         data-config-field={field}
         className="flex min-w-0 items-start justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2"
       >
         {content}
-      </div>
+      </li>
     );
   }
   return (
-    <div data-config-field={field} className="min-w-0">
+    <li data-config-field={field} className="min-w-0">
       <Link
         to={href}
         title={t("settings.pipeline.openStage", { name })}
@@ -298,7 +300,7 @@ function SettingDefaultCard({
       >
         {content}
       </Link>
-    </div>
+    </li>
   );
 }
 

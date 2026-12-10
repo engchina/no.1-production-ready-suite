@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "./fixtures/test";
 import { expectMainScrollEndsAtContent, expectNoPageOverflow, LOCAL_AUTH_ME } from "./_helpers";
 import { expectToastPlacement, overlaps, pageEndToastReserve } from "./_toast-placement";
+import { expectFileDropzoneKeepsText } from "../../../platform/packages/system-settings/e2e/file-dropzone-layout";
 
 type OciStageStatus = "success" | "failed" | "skipped";
 const OCI_STAGE_KEYS = ["config_format", "key_file", "region", "authentication"] as const;
@@ -592,6 +593,23 @@ test("秘密鍵ファイルは固定 path へ上書きアップロードでき�
   await expect(page.locator("#oci-key-file")).not.toContainText("~/.oci/");
   expect(uploadContentType).toContain("multipart/form-data");
 });
+
+// #6296: ドロップ領域の文（主な文と、形式・操作の表示）は切らない。1 行に入る幅は今までどおり 1 行で入力欄と同じ高さ、
+// 入らない幅（375px）は形式・操作の表示を主な文の下へ回し、高さを中身に合わせて伸ばす。
+for (const state of [
+  { name: "未設定", keyFileExists: false, main: "ドラッグ＆ドロップまたは選択", action: ".PEM / .KEY" },
+  { name: "設定済み", keyFileExists: true, main: "秘密鍵ファイルを差し替える", action: "クリックして差し替え" },
+]) {
+  test(`秘密鍵のドロップ領域は狭い幅でも文を切らない（${state.name}）`, async ({ page }) => {
+    await mockApi(page, { ociSettings: { ...VALID_AUTH, key_file_exists: state.keyFileExists } });
+    await page.goto("/settings/oci");
+
+    await expectFileDropzoneKeepsText(page, expect, "oci-key-file-upload-dropzone", {
+      main: state.main,
+      action: state.action,
+    });
+  });
+}
 
 // #1728: 通知は画面幅ごとに決まった 1 か所（desktop は画面の右下で下端から 8rem、375px は上端のバー）に出し、
 // 主操作を覆わない。ページの末尾（スクロールしきると画面の下端）の保存ボタンは通知より下に来るので、

@@ -29,6 +29,7 @@ updated: 2026-12-01
 - `loading` 中のボタンのラベルの差し替え。アイコンは `icon={Upload}` で渡し、`loading` を渡す `Button` は必ず `icon` を持つ。
 - `Spinner` 以外の回転するアイコン（`animate-spin` / `animate-[spin…]`・inline style の `animation: spin`・lucide の `Loader` / `Loader2` / `LoaderCircle` / `LoaderPinwheel`）。処理中は `Spinner`、ボタンは `loading`、領域は `ProcessingIndicator` / `TimedLoadingState`。`Spinner` の形と箱は変えない（README §4「`Spinner`」、e2e の `expectSpinnerStable`）。
 - `focus(-visible|-within):ring-*` のフォーカス表示と `focus(-visible):outline-none`。表示はグローバルの `:focus-visible` に任せ、調整は `focus-visible:outline-*` / `-outline-offset-*`。
+- スクロールする `<pre>`（className に `overflow-auto` / `overflow-x-auto` / `overflow-y-auto` / `overflow-scroll`）を `tabIndex={0}`・`role="region"`・`aria-label` なしで書く（中身が枠に収まらないとキーボードで続きを読めない。WCAG 2.1.1。lint が止める。#6293）。
 - 必須の印の手書き（`*`・独自のバッジ・`RequiredBadge` の直置き）と「(任意)」。必須の欄だけに部品の `required`（入力は `TextField` / `SelectField` / `SecretField`、それ以外は `FieldLabel` / `FieldLegend` / `Fieldset`。README §4「必須の表示」）。
 - 製品ごとのアクセント色（製品は wordmark・ナビ・内容で区別する）。
 - 絵文字と手描き SVG。アイコンは `lucide-react`（14 / 16 / 20 / 24px）。
@@ -66,6 +67,7 @@ updated: 2026-12-01
   - **配置に頼る語（「右の」「左の」「上の」「下の」「右側」など）と、隣のボタンの名前の繰り返し（「取得ボタンで取得します」）を書かない**（#6301）。画面の幅で並びが変わり（375px では欄の横のボタンが欄の下へ回る）、文が事実と合わなくなる。対象を指すときはラベル・ボタンの名前で指す。
   - **読み取り専用の値の直し方（`.env` の変数）の置き場所**（#6301）: 常設の `helper` には書かない。未設定で操作できない状態のときだけ、その状態の警告（「何が起きたか + どうするか」の `FormStatus`）に変数の名前を書き、設定済みの値を変える手順は配備の文書（[terraform/README.md](../../terraform/README.md)「設定ファイル」）に書く。サーバーの中の保存先（秘密鍵・Wallet の path）は画面に出さない。
   - **検査**: 共有の設定の画面（`platform/packages/system-settings`）の文言の定義は、単体テスト `tests/copy-rules.test.ts` が確かめる（説明の key〔helper / help / hint〕に配置の語・`.env`・環境変数の名前が無い）。製品の辞書は文書の構造を指す「章より上の区分」のような語を含むので機械では確かめず、`helper` を足す・直すときに読んで確かめる。
+- **コンパクトなファイルの選択欄は共有の `FileDropzone`（`@production-ready/system-settings`）1 つで、中の文を切らない**（#6296）（アイコン・主な文・形式／操作の表示を 1 行に並べたコンパクトなファイルの選択欄。RAG の文書のアップロード・評価の Excel のような縦に積む大きなアップロード領域は対象外）。製品で別の実装を作らない。主な文と形式・操作の表示は、1 行に入る幅では 1 行（入力欄と同じ md の高さ）、入らない幅（375px・狭い列・長いファイル名）では形式・操作の表示を主な文の下へ回し、それでも入らない文は枠の中で折り返して高さを伸ばす（画面の幅ではなく、置いた場所の幅と文の長さで決まる）。`truncate`・固定の高さ・固定の最大幅を付けない。3 製品の e2e はテストの終わりに自動で確かめる（`findClippedFileDropzoneTexts`。正本は decisions-controls.md「ファイルのドロップ領域」）。
 - **placeholder は欄の幅に収める**（収まらなければ短い例にし、説明は `helper` へ）。e2e は共通の `findClippedPlaceholders`（`platform/packages/ui/e2e/layout-checks.ts`）で確かめる。
 - **製品で書かない**: `touchTarget`、操作部品への `h-*` / `min-h-*`、欄への `w-*` / `max-w-*`（lint が検出する）。
 - **フォームの入力は共有の部品**（`SelectField` / `SearchableSelectField` / `TextField` / `SecretField` / `SearchField` / `TextareaField`）。ネイティブで残すのは checkbox / radio / file / range / hidden / color と部品で表せない所だけで、理由を添えて lint を局所的に除外し `fieldControlClassName({ size, width })` を使う。e2e は combobox を押して選び（`chooseSelectFieldOption`）、高さは入力方式で期待する（`expectedControlHeight`）。

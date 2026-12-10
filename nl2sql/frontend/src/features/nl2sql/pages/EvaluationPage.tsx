@@ -48,7 +48,7 @@ import { enginesUseSelectAiCredential } from "../selectAiCredentialReadiness";
 import { useSelectAiCredentialReadiness } from "../useSelectAiCredentialReadiness";
 
 import { ErrorState, LoadingState } from "@/components/StateViews";
-import { FileDropzone } from "@/components/ui/file-dropzone";
+import { FileDropzone } from "@production-ready/system-settings";
 import { ApiError, apiDelete, apiFetch, apiGet, apiPost, apiPostForm } from "@/lib/api";
 import { downloadBlob, downloadFilename } from "@/lib/download";
 import { t } from "@/lib/i18n";
@@ -1304,13 +1304,13 @@ function ResultTable({ results }: { results: QualityEvaluationResult[] }) {
             key: "expectedSql",
             header: t("qualityEvaluation.details.expectedSql"),
             className: "max-w-72 py-3 align-top",
-            render: (result) => <SqlBlock sql={result.expected_sql} />,
+            render: (result) => <SqlBlock sql={result.expected_sql} label={t("qualityEvaluation.details.expectedSql")} />,
           },
           {
             key: "generatedSql",
             header: t("qualityEvaluation.details.generatedSql"),
             className: "max-w-72 py-3 align-top",
-            render: (result) => <SqlBlock sql={result.generated_sql} error={result.generation_error} />,
+            render: (result) => <SqlBlock sql={result.generated_sql} error={result.generation_error} label={t("qualityEvaluation.details.generatedSql")} />,
           },
           {
             key: "judgement",
@@ -1370,13 +1370,13 @@ function ResultTable({ results }: { results: QualityEvaluationResult[] }) {
               <div className="mb-1 text-xs font-medium text-fg-muted">
                 {t("qualityEvaluation.details.expectedSql")}
               </div>
-              <SqlBlock sql={result.expected_sql} />
+              <SqlBlock sql={result.expected_sql} label={t("qualityEvaluation.details.expectedSql")} />
             </div>
             <div>
               <div className="mb-1 text-xs font-medium text-fg-muted">
                 {t("qualityEvaluation.details.generatedSql")}
               </div>
-              <SqlBlock sql={result.generated_sql} error={result.generation_error} />
+              <SqlBlock sql={result.generated_sql} error={result.generation_error} label={t("qualityEvaluation.details.generatedSql")} />
             </div>
             <ResultJudgement result={result} />
           </article>
@@ -1498,7 +1498,8 @@ function AnalysisList({
   );
 }
 
-function SqlBlock({ sql, error }: { sql: string; error?: string }) {
+/** スクロールする SQL の表示。キーボードで届くよう focus 可能にし、`label`（列の名前）で読み上げる（WCAG 2.1.1。#6293）。 */
+function SqlBlock({ sql, error, label }: { sql: string; error?: string; label: string }) {
   if (!sql) {
     return (
       <span className={`break-words text-xs ${error ? "text-danger-fg" : "text-fg-muted"}`}>
@@ -1507,7 +1508,7 @@ function SqlBlock({ sql, error }: { sql: string; error?: string }) {
     );
   }
   return (
-    <pre data-surface-tint="neutral" className="max-h-32 min-w-0 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-hover p-2 font-mono text-xs leading-5 text-fg">
+    <pre tabIndex={0} role="region" aria-label={label} data-surface-tint="neutral" className="max-h-32 min-w-0 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-hover p-2 font-mono text-xs leading-5 text-fg">
       {sql}
     </pre>
   );

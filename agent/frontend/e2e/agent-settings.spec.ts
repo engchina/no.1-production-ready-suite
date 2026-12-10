@@ -1,3 +1,4 @@
+import { expectFileDropzoneKeepsText } from "../../../platform/packages/system-settings/e2e/file-dropzone-layout";
 import { exerciseModelKeyDeletion } from "../../../platform/packages/system-settings/e2e/model-key-deletion";
 import type { Locator, Page } from "@playwright/test";
 
@@ -211,6 +212,25 @@ async function mockMissingOciRuntimeSettings(page: Page) {
 }
 
 test.describe("Agent Runtime settings", () => {
+  // #6296: ドロップ領域の文（主な文と、形式・操作の表示）は切らない。1 行に入る幅は今までどおり 1 行で入力欄と同じ高さ、
+  // 入らない幅（375px）は形式・操作の表示を主な文の下へ回し、高さを中身に合わせて伸ばす。
+  test("秘密鍵と Wallet ZIP のドロップ領域は狭い幅でも文を切らない", async ({ page }) => {
+    // 秘密鍵は未設定、Wallet ZIP は設定済みの応答。
+    await mockMissingOciRuntimeSettings(page);
+
+    await page.goto("/settings/oci");
+    await expectFileDropzoneKeepsText(page, expect, "oci-key-file-upload-dropzone", {
+      main: "ドラッグ＆ドロップまたは選択",
+      action: ".PEM / .KEY",
+    });
+
+    await page.goto("/settings/database");
+    await expectFileDropzoneKeepsText(page, expect, "oracle-wallet-upload-dropzone", {
+      main: "Wallet ZIP を差し替える",
+      action: "クリックして差し替え",
+    });
+  });
+
   test("RAG 由来のシステム設定 4 画面を表示・保存できる", { tag: "@responsive" }, async ({ page, mockApi }) => {
     await mockMissingOciRuntimeSettings(page);
     await page.goto("/settings/oci");

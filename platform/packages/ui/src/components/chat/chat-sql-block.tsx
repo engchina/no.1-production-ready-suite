@@ -21,6 +21,8 @@ export interface SqlBlockLabels {
   uncheckedExecuted: string;
   /** 安全検査で止めた。 */
   blocked: string;
+  /** SQL の表示（横にスクロールする領域）の読み上げ名。 */
+  sql: string;
 }
 
 export function sqlBlockLabels(overrides: Partial<SqlBlockLabels> = {}): SqlBlockLabels {
@@ -33,6 +35,7 @@ export function sqlBlockLabels(overrides: Partial<SqlBlockLabels> = {}): SqlBloc
     unchecked: "安全確認を省略・未実行",
     uncheckedExecuted: "安全確認を省略・実行済み",
     blocked: "安全検査でブロック",
+    sql: "SQL",
     ...overrides,
   };
 }
@@ -97,7 +100,11 @@ export function ChatSqlBlock({
           {actions}
         </div>
       </div>
+      {/* 長い 1 行の SQL は横にあふれる。キーボードで届くようにする（WCAG 2.1.1。#6293）。 */}
       <pre
+        tabIndex={0}
+        role="region"
+        aria-label={labels.sql}
         className="max-w-full overflow-x-auto rounded-md border border-border bg-canvas p-3 text-sm [scrollbar-gutter:stable]"
         data-testid={testId}
       >

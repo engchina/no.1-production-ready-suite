@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "./fixtures/test";
 
 import { expectedControlHeight, expectNoPageOverflow, SYSTEM_TABLES_STATUS_OK, LOCAL_AUTH_ME } from "./_helpers";
+import { expectFileDropzoneKeepsText } from "../../../platform/packages/system-settings/e2e/file-dropzone-layout";
 
 interface DatabaseSettingsData {
   user: string;
@@ -324,6 +325,22 @@ for (const viewport of [
     expect(metrics.offsetHeight).toBeGreaterThanOrEqual(await expectedControlHeight(page));
     expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
     expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  });
+}
+
+// #6296: ドロップ領域の文は切らない（1 行に入らない幅では、形式・操作の表示を主な文の下へ回す）。
+for (const state of [
+  { name: "未設定", walletUploaded: false, main: "ドラッグ＆ドロップまたは選択", action: ".ZIP" },
+  { name: "設定済み", walletUploaded: true, main: "Wallet ZIP を差し替える", action: "クリックして差し替え" },
+]) {
+  test(`Wallet ZIP のドロップ領域は狭い幅でも文を切らない（${state.name}）`, async ({ page }) => {
+    await mockDatabaseSettings(page, () => ({ ...databaseSettings, wallet_uploaded: state.walletUploaded }));
+    await page.goto("/settings/database");
+
+    await expectFileDropzoneKeepsText(page, expect, "oracle-wallet-upload-dropzone", {
+      main: state.main,
+      action: state.action,
+    });
   });
 }
 

@@ -426,7 +426,7 @@ function McpEndpointsCard({
         ) : null}
         <Disclosure summary={t("apiKeys.endpoint.example")} surface="sunken">
           <div className="grid min-w-0 gap-2">
-            <pre className="overflow-x-auto whitespace-pre font-mono text-xs leading-5 text-fg" data-testid="api-keys-example">
+            <pre tabIndex={0} role="region" aria-label={t("apiKeys.endpoint.example")} className="overflow-x-auto whitespace-pre font-mono text-xs leading-5 text-fg" data-testid="api-keys-example">
               {example}
             </pre>
             <div className="grid min-w-0 gap-1 break-words text-xs leading-5 text-fg-muted" data-testid="api-keys-example-note">

@@ -1,3 +1,5 @@
+import AxeBuilder from "@axe-core/playwright";
+
 import { editThreeLineProse } from "./_multiline-prose";
 import { expectGrowingList } from "./_list-viewport";
 import { expect, type Page, type Route, test } from "./fixtures/test";
@@ -609,7 +611,13 @@ for (const viewport of [
     // すでに所属している文書は「追加済み」のバッジ（中立の灰色）で選べない。元の位置（名前の順の先頭）のまま。
     const assigned = listbox.getByRole("option", { name: "policy.txt" });
     await expect(assigned).toHaveAttribute("aria-disabled", "true");
-    await expect(listbox.getByRole("option").first()).toHaveAccessibleName("policy.txt");
+    // 読み上げ名は見えている文字のすべて（名前 → 補足 → 選べない理由 → 状態）で、名前から始まる（WCAG 2.5.3。#6292）。
+    await expect(listbox.getByRole("option").first()).toHaveAccessibleName(/^policy\.txt .+ 追加済み 索引済み$/);
+    const nameMismatch = await new AxeBuilder({ page })
+      .include('[role="listbox"]')
+      .withRules(["label-content-name-mismatch"])
+      .analyze();
+    expect(nameMismatch.violations.flatMap((violation) => violation.nodes.map((node) => node.target.join(" ")))).toEqual([]);
     const reasonBadge = assigned.locator("[data-list-picker-reason] [data-status-variant]");
     await expect(reasonBadge).toHaveText("追加済み");
     await expect(reasonBadge).toHaveAttribute("data-status-variant", "neutral");
