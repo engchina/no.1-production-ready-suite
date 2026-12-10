@@ -4,7 +4,7 @@ version: 1.1.0
 status: approved
 owner: platform
 created: 2026-09-13
-updated: 2026-12-07
+updated: 2026-12-10
 ---
 
 # 共有 UI の部品の参照（props の型・使い方・製品の分担）
@@ -66,6 +66,7 @@ updated: 2026-12-07
 | Disclosure — **新規** / DisclosureChevron — 変更（#397） | [components-controls.md](./components-controls.md) |
 | RowTitleButton — **新規**（#421） | [components-lists.md](./components-lists.md) |
 | 必須の表示: RequiredBadge — 変更 / FieldLabel・FieldLegend・Fieldset — **新規**（#531） | [components-fields.md](./components-fields.md) |
+| IdentifierText / IdentifierList — **新規**（#6299） | [components-lists.md](./components-lists.md) |
 | SearchField — **新規**（#535） | [components-lists.md](./components-lists.md) |
 | SearchableSelectField / SearchableMultiSelect — **新規**（#578） | [components-fields.md](./components-fields.md) |
 | DataLoadFailureState / StaleDataNotice / dataLoadView（#4217） | [components-feedback.md](./components-feedback.md) |

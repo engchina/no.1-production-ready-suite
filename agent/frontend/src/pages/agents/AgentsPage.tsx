@@ -8,6 +8,7 @@ import {
   CardContent,
   EmptyState,
   FormSkeleton,
+  IdentifierText,
   ListToolbar,
   TableSkeleton,
   PageHeader,
@@ -499,10 +500,15 @@ function AgentTable({
     {
       key: "model",
       header: t("agent.model"),
-      // 空は「既定のテキストモデル」（システム設定 > モデル）。
-      render: (agent) => (
-        <span className="break-all text-xs text-fg">{agent.model_id || t("agent.modelDefault")}</span>
-      ),
+      // モデルの ID の代表的な長さ（30 文字ほど）の幅。表が狭いときは縮んで、ID の省略が増える。
+      className: "w-64 min-w-40",
+      // 空は「既定のテキストモデル」（システム設定 > モデル）。モデルの ID は 1 行に収め、長い ID は省略して title で見せる（#6299）。
+      render: (agent) =>
+        agent.model_id ? (
+          <IdentifierText value={agent.model_id} truncate className="text-xs text-fg" />
+        ) : (
+          <span className="text-xs text-fg">{t("agent.modelDefault")}</span>
+        ),
     },
     {
       key: "enabled",

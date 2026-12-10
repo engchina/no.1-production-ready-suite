@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-01
+updated: 2026-12-10
 ---
 
 # デザインシステム / UI の規則
@@ -78,6 +78,7 @@ updated: 2026-12-01
   - **すぐ終わる送信（#5495）**: ログイン・パスワード変更のように通常 1 秒ほどで終わるフォームの送信は、ボタンの `loading` だけにし、`ProcessingIndicator` と経過時間を足さない。
   - **検査**: `packages/ui` の外で `<Spinner>` を直接置くことを lint が止める（項目の状態の印だけ理由を添えて除外）。e2e は `platform/packages/ui/e2e/loading-checks.ts` の `findLoadingStandardViolations`（灰色の枠・経過時間・全幅・あふれ・Skeleton・数）で desktop と 375px を確かめる。
 - **一覧**: `DataTable` の `stickyHeader` と `visibleRows`（共通の定数）で表の中を縦スクロールにし、製品で行数・高さを書かない。表ではない行リストは `ListScrollRegion`（高い行は `size="card"`）。詳細・評価・サイドの領域の中の小さな一覧も同じ。会話・実行の詳細の流れの中で増えるブロックは入れ子のスクロールにせず `useCollapsedList`（10 件を超えたら畳む）。lint が高さの無い `DataTable` と行リストの手書きの `max-h-*` を止める（#4636）。
+- **識別子**: 等幅の識別子（ID・ツール名・モデルの ID・DB のオブジェクト名など）は共有の `IdentifierText`（並びは `IdentifierList`）で出し、語の途中で折らない（#6299）。照合・コピーに使う ID と 1 行にそろえる列は `truncate`（1 行・末尾を省略・全体は `title`。貼って使う ID は `copy`）、名前として読む識別子は既定（区切りの位置でだけ折る）。省略する識別子は列を広げないので、列の幅は列の定義の `w-*` / `min-w-*` で代表的な長さに合わせる。製品で識別子に `break-all`・`[overflow-wrap:anywhere]`・`<wbr>` を手書きしない（正本は README §4「識別子の見せ方」。e2e は `findIdentifierWrapViolations`）。
 - **件数**: 一覧の件数は `ListToolbar` の `count`（`ListCount`。「全 N 件」/「N 件（全 M 件）」）1 か所。1 ページでも出し、見出しのバッジと二重にしない。一覧の検索欄は `ListToolbar` が `lg` で固定する（#1891）。
 - **ページング**: 共通の `Pagination` / `usePagination`（既定 25 件。#1952）を表の直下に置き、1 ページならページ送りを出さない。形は advanced（「1–25 / 123 件」・表示件数・最初へ / 前へ / ページ番号の入力 / 次へ / 最後へ。#1891）。サーバー側は `OffsetPagination`、カーソル型は `useCursorPages` + `CursorPagination`（前へ・N / M ページ・次への縮約版）、表示件数の選択は `onPageSizeChange`（10 / 25 / 50 / 100。既定 25）、文言は `paginationLabels()`。製品でページングのつなぎを書かない。ページ番号と表示件数は作業状態に残す。backend は `pr_backend_core.api` の helper（backend-standard.md「一覧のページング」）。
 - **一覧の絞り込み**は `SearchField`（検索ボタンを置かない）。重い検索（LLM・ベクトル検索・SQL の生成）は `type="search"` にせず、ボタンと Enter（`isSubmitEnter`）で実行する（`page-archetypes.md`「一覧の絞り込みの検索」）。

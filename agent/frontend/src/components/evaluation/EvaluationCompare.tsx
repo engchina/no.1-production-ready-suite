@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  IdentifierList,
   ListToolbar,
   SearchableSelectField,
   StatusBadge,
@@ -170,9 +171,12 @@ function Outcome({ outcome }: { outcome: EvaluationComparisonOutcome | null }) {
       <span className="text-xs tabular-nums text-fg-muted">
         {t("evaluation.compare.score", { score: outcome.score === null ? "—" : outcome.score.toFixed(2) })}
       </span>
-      <span className="break-all font-mono text-xs text-fg-muted">
-        {outcome.tool_calls.length ? outcome.tool_calls.join(", ") : t("evaluation.tools.none")}
-      </span>
+      {/* 結果の表のツールの列と同じ見せ方（#6299）。 */}
+      {outcome.tool_calls.length ? (
+        <IdentifierList values={outcome.tool_calls} className="text-xs text-fg-muted" />
+      ) : (
+        <span className="font-mono text-xs text-fg-muted">{t("evaluation.tools.none")}</span>
+      )}
     </span>
   );
 }

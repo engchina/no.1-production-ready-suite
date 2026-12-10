@@ -112,7 +112,7 @@ describe("ExecutionConfirmationField", () => {
   it("入力条件の確認語を等幅で出し、識別子の区切りの後で折り返せる", () => {
     const html = render({ expectedLabel: "ADMIN.DENPYO_ACTIVITY_LOG", confirmed: false });
     expect(html).toContain(
-      '入力条件: <span class="font-mono font-semibold [overflow-wrap:anywhere]">ADMIN.<wbr/>DENPYO_<wbr/>ACTIVITY_<wbr/>LOG</span>'
+      '入力条件: <span data-identifier="wrap" class="font-mono [overflow-wrap:break-word] font-semibold">ADMIN.<wbr/>DENPYO_<wbr/>ACTIVITY_<wbr/>LOG</span>'
     );
   });
 
@@ -122,7 +122,7 @@ describe("ExecutionConfirmationField", () => {
       value: "x",
     });
     expect(html).toMatch(/<label[^>]*>確認入力<span[^>]*>必須<\/span><\/label>/);
-    expect(html).toContain('「<span class="font-mono font-semibold [overflow-wrap:anywhere]">ADMIN_<wbr/>EXECUTE</span>」と入力');
+    expect(html).toContain('「<span data-identifier="wrap" class="font-mono [overflow-wrap:break-word] font-semibold">ADMIN_<wbr/>EXECUTE</span>」と入力');
     expect(html).toContain(">違います</span>");
     expect(DEFAULT_EXECUTION_CONFIRMATION_LABELS.confirmed).toBe("確認済み");
   });

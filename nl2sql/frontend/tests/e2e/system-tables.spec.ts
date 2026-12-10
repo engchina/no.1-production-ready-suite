@@ -1,3 +1,4 @@
+import { countIdentifiers, findIdentifierWrapViolations } from "../../../../platform/packages/ui/e2e/identifier-checks";
 import { expect, test, type Page, type Route, type TestInfo } from "./_helpers/test";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
 import { measuredVisibleRowsHeight } from "./_helpers/data-table";
@@ -1056,5 +1057,50 @@ test("HNSW 索引の vector memory の見込みの必要量・今の空き・使
   const section = page.getByTestId("system-tables-vector-memory");
   // 上段の数値のカードの行に、索引名と 3 つの値のカードとして並ぶ（#5473）。
   await expect(section).toHaveText("IX_NL2SQL_ONT_NODE_EMBED" + "12.0 MB / 48.0 MB / 10.0 MB" + "見込みの必要量 / 今の空き / 使用中" + "今の空きは目安です（Vector Pool は自動で増減）。");
+  await expectNoPageHorizontalOverflow(page);
+});
+
+// #6299: 上段のカード・一覧の識別子（索引名・オブジェクト名）は、語の途中で折らない（合成の長い名前）。
+test("システムテーブルの識別子は区切りの位置でだけ折る（#6299）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name === "mobile-375";
+  if (!mobile) await page.setViewportSize({ width: 1440, height: 900 });
+  const indexName = "IX_NL2SQL_SYNTHETIC_ONTOLOGY_NODES_FOR_WRAP_CHECK_EMBED";
+  await page.route("**/api/settings/database/system-tables", (route) =>
+    fulfill(route, {
+      ...systemTables("partial"),
+      vector_memory: {
+        available: true,
+        error_code: null,
+        pool_allocated_bytes: 64 * 1048576,
+        pool_used_bytes: 16 * 1048576,
+        pool_free_bytes: 48 * 1048576,
+        indexes: [
+          {
+            name: indexName,
+            table_name: "NL2SQL_ONTOLOGY_NODES",
+            column_name: "EMBEDDING",
+            loaded: true,
+            estimated_bytes: 12 * 1048576,
+            used_bytes: 10 * 1048576,
+            error_code: null,
+          },
+        ],
+      },
+    })
+  );
+  await page.goto("/settings/system-tables");
+  const card = page.locator("#system-tables");
+  await expect(card.getByTestId("system-tables-vector-memory")).toContainText(indexName);
+  await card.getByText(/管理オブジェクトの詳細を表示/).click();
+  await expect(card.getByRole("table")).toBeVisible();
+  const screenshotDir = process.env.IDENTIFIER_SCREENSHOT_DIR;
+  if (screenshotDir) {
+    await page.screenshot({
+      path: `${screenshotDir}/nl2sql-system-tables-${mobile ? "mobile-375" : "desktop"}.png`,
+      animations: "disabled",
+    });
+  }
+  expect(await countIdentifiers(page, "#system-tables")).toBeGreaterThanOrEqual(4);
+  expect(await findIdentifierWrapViolations(page, "#system-tables")).toEqual([]);
   await expectNoPageHorizontalOverflow(page);
 });

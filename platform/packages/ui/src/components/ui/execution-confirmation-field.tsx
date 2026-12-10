@@ -1,9 +1,10 @@
-import { Fragment, type ReactNode, useId } from "react";
+import { type ReactNode, useId } from "react";
 
 import { surfaceTintFor } from "../../lib/surface-tint";
 import { cn } from "../../lib/utils";
 
 import { fieldControlClassName } from "./control-size";
+import { IdentifierText } from "./identifier-text";
 import { RequiredBadge } from "./required-badge";
 
 /** 確認語欄の文言。製品は翻訳済みの文字列を渡す（未指定の項目は既定の日本語）。 */
@@ -48,21 +49,6 @@ const STATUS_CLASS: Record<ExecutionConfirmationStatus, string> = {
 
 
 const PHRASE_TOKEN = "{phrase}";
-
-/**
- * DB 識別子（`ADMIN_EXECUTE`・`OWNER.OBJECT`）を `.` / `_` / `$` / `#` の直後で優先的に折り返す。
- * 区切りのない長い区間だけ `overflow-wrap:anywhere` で折り返す。コピー・読み上げの文字は元のまま。
- */
-function identifierSegments(value: string): string[] {
-  // 区切りの連続を捕獲して分け、直前の区間に付け直す（1 回の走査で終わる。CodeQL の多項式 ReDoS を避ける）。
-  const parts = value.split(/([._$#]+)/);
-  const segments: string[] = [];
-  for (let index = 0; index < parts.length; index += 2) {
-    const segment = (parts[index] ?? "") + (parts[index + 1] ?? "");
-    if (segment) segments.push(segment);
-  }
-  return segments.length > 0 ? segments : [value];
-}
 
 export interface ExecutionConfirmationFieldProps {
   value: string;
@@ -133,14 +119,7 @@ export function ExecutionConfirmationField({
           <span className="max-w-full rounded-md bg-surface px-2 py-1 font-sans text-xs text-fg">
             {expectedPrefix}
             {/* 確認語は識別子なので、入力する文字を読み違えないよう等幅で示す。 */}
-            <span className="font-mono font-semibold [overflow-wrap:anywhere]">
-              {identifierSegments(expectedLabel).map((segment, index) => (
-                <Fragment key={index}>
-                  {index > 0 && <wbr />}
-                  {segment}
-                </Fragment>
-              ))}
-            </span>
+            <IdentifierText value={expectedLabel} className="font-semibold" />
             {expectedSuffix}
           </span>
           <span

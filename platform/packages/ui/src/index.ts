@@ -534,6 +534,15 @@ export {
   type ClearActionButtonProps,
 } from "./components/ui/clear-action-button";
 export { COPY_FEEDBACK_MS, CopyButton, type CopyButtonProps } from "./components/ui/copy-button";
+export {
+  IDENTIFIER_WRAP_DELIMITERS,
+  IdentifierList,
+  IdentifierText,
+  identifierWrapSegments,
+  type IdentifierCopyLabels,
+  type IdentifierListProps,
+  type IdentifierTextProps,
+} from "./components/ui/identifier-text";
 export { copyTextToClipboard } from "./lib/clipboard";
 export {
   toneIcon,

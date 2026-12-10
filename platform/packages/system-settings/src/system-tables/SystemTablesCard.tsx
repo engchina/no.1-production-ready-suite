@@ -16,6 +16,7 @@ import {
   DataTable,
   Disclosure,
   ExecutionConfirmationField,
+  IdentifierText,
   ListScrollRegion,
   ListToolbar,
   ProcessingIndicator,
@@ -651,7 +652,7 @@ export function SystemTablesCard({
                 label={text("settings.database.systemTables.summary.head")}
                 value={schemaHead?.value ?? ""}
                 description={schemaHead?.name}
-                descriptionClassName="font-mono [overflow-wrap:anywhere]"
+                descriptionIdentifier
               />
               <SummaryItem
                 label={text("settings.database.systemTables.summary.epoch")}
@@ -665,7 +666,7 @@ export function SystemTablesCard({
                   // 4 列の幅では目安の注記が折り返すため、2 列分を使って 1 行に収める（#5501）。
                   className="xl:col-span-2"
                   label={index.name}
-                  labelClassName="font-mono [overflow-wrap:anywhere]"
+                  labelIdentifier
                   value={[
                     index.estimated_bytes,
                     data.vector_memory?.available ? data.vector_memory.pool_free_bytes : null,
@@ -864,11 +865,8 @@ function schemaNoticeItem({
           >
             <ul className="space-y-1">
               {missingColumns.map((column) => (
-                <li
-                  key={`${column.table_name}.${column.column_name}`}
-                  className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]"
-                >
-                  {column.table_name}.{column.column_name}
+                <li key={`${column.table_name}.${column.column_name}`} className="min-w-0 font-mono text-xs">
+                  <IdentifierText value={`${column.table_name}.${column.column_name}`} />
                 </li>
               ))}
             </ul>
@@ -982,13 +980,14 @@ function ForeignKeyList({
               )}
             >
               <span className="min-w-0">
-                <span className="font-mono text-xs [overflow-wrap:anywhere]">
-                  {text("settings.database.systemTables.foreignKeys.item", {
+                <IdentifierText
+                  className="text-xs"
+                  value={text("settings.database.systemTables.foreignKeys.item", {
                     table: foreignKey.table_name,
                     columns: foreignKey.columns.join(", "),
                     referenced: foreignKey.referenced_table_name,
                   })}
-                </span>
+                />
                 {showDeleteRule && foreignKey.current_delete_rule ? (
                   <span className="ml-2 text-xs font-medium">
                     {text("settings.database.systemTables.foreignKeys.deleteRule", {
@@ -1023,7 +1022,7 @@ function DestructiveMigrationList({ migrations }: { migrations: SystemTableDestr
     <ul className="mt-1.5 space-y-1.5">
       {migrations.map((migration) => (
         <li key={migration.name} className="min-w-0">
-          <span className="block font-mono text-xs font-medium [overflow-wrap:anywhere]">{migration.name}</span>
+          <IdentifierText value={migration.name} className="block text-xs font-medium" />
           <span className="block text-xs leading-relaxed">{migration.description}</span>
         </li>
       ))}
@@ -1033,19 +1032,21 @@ function DestructiveMigrationList({ migrations }: { migrations: SystemTableDestr
 
 function SummaryItem({
   label,
-  labelClassName,
+  labelIdentifier = false,
   value,
   description,
-  descriptionClassName,
+  descriptionIdentifier = false,
   note,
   testId,
   className,
 }: {
   label: string;
-  labelClassName?: string;
+  /** 見出しが識別子（索引名など）。等幅で、区切りの位置でだけ折る（#6299）。 */
+  labelIdentifier?: boolean;
   value: string;
   description?: string;
-  descriptionClassName?: string;
+  /** 補足が識別子（migration の名前など）。等幅で、区切りの位置でだけ折る（#6299）。 */
+  descriptionIdentifier?: boolean;
   /** description の下に同じ書式で足す 1 行（例: 今の空きは目安であること）。 */
   note?: string;
   testId?: string;
@@ -1058,10 +1059,15 @@ function SummaryItem({
       data-surface-tint="neutral"
       className={cn("min-w-0 rounded-md border border-border bg-surface-hover p-3", className)}
     >
-      <p className={cn("text-xs text-fg-muted", labelClassName)}>{label}</p>
+      {/* 識別子の行は、行そのものを等幅にする（本文の書体の行に等幅の文字だけを入れると、行の高さが変わる）。 */}
+      <p className={cn("text-xs text-fg-muted", labelIdentifier && "font-mono")}>
+        {labelIdentifier ? <IdentifierText value={label} /> : label}
+      </p>
       <p className="mt-1 break-words font-sans text-sm font-semibold text-fg">{value}</p>
       {description ? (
-        <p className={cn("mt-1 text-xs leading-relaxed text-fg-muted", descriptionClassName)}>{description}</p>
+        <p className={cn("mt-1 text-xs leading-relaxed text-fg-muted", descriptionIdentifier && "font-mono")}>
+          {descriptionIdentifier ? <IdentifierText value={description} /> : description}
+        </p>
       ) : null}
       {note ? <p className="mt-1 text-xs leading-relaxed text-fg-muted">{note}</p> : null}
     </div>
@@ -1100,11 +1106,12 @@ function SystemTablesDetails({
             pending: formatNumber(data.pending_versions.length),
           })}
           {data.pending_versions.length > 0 ? (
-            <span className="block font-mono [overflow-wrap:anywhere]">
-              {text("settings.database.systemTables.details.pendingVersions", {
+            <IdentifierText
+              className="block"
+              value={text("settings.database.systemTables.details.pendingVersions", {
                 versions: data.pending_versions.map(formatVersion).join(", "),
               })}
-            </span>
+            />
           ) : null}
         </p>
         {/* 一覧の件数はツールバーの右の ListCount（#1891）。見出しの「存在 / 必須」は状態の数で、一覧の件数とは別。
@@ -1125,9 +1132,7 @@ function SystemTablesDetails({
                 renderObjectName ? (
                   renderObjectName(object)
                 ) : (
-                  <span className="font-mono text-xs font-semibold text-fg [overflow-wrap:anywhere]">
-                    {object.qualified_name || object.name}
-                  </span>
+                  <IdentifierText value={object.qualified_name || object.name} className="text-xs font-semibold text-fg" />
                 ),
             },
             {

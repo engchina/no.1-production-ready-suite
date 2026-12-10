@@ -97,7 +97,8 @@ function renderCard(client: QueryClient, props: Partial<SystemTablesCardProps> =
         />
       </MemoryRouter>
     </QueryClientProvider>,
-  );
+    // 識別子は区切りの後に折り返しの位置（<wbr>）を持つ（IdentifierText。#6299）。文字は変わらないので、文の照合では取り除く。
+  ).replaceAll("<wbr/>", "");
 }
 
 describe("判定の helper", () => {
@@ -344,7 +345,7 @@ describe("SystemTablesCard の状態ごとの表示", () => {
     expect(html).toContain("作成・更新");
     expect(html).toContain("最新情報を取得");
     expect(html).toContain('data-testid="execution-confirmation-field"');
-    expect(html).toContain(`入力条件: <span class="font-mono`);
+    expect(html).toContain(`入力条件: <span data-identifier="wrap" class="font-mono`);
     expect(html).toContain(`placeholder="${PHRASE}"`);
     // 確認語が未入力の間は全再作成を押せない。
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?すべて再作成/s);

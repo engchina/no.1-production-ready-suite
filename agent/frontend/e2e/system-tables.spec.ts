@@ -1,4 +1,5 @@
 
+import { countIdentifiers, findIdentifierWrapViolations } from "../../../platform/packages/ui/e2e/identifier-checks";
 import { expect, test } from "./fixtures/mock-api";
 import { openSidebarNav } from "./fixtures/nav";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
@@ -318,3 +319,31 @@ test(
     await expect(card.getByTestId("system-tables-vector-memory")).toHaveCount(0);
   },
 );
+
+// #6299: 上段のカード・一覧の識別子（migration の名前・オブジェクト名）は、語の途中で折らない（合成の長い名前）。
+for (const viewport of [
+  { name: "desktop", width: 1440, height: 900 },
+  { name: "mobile-375", width: 375, height: 812 },
+] as const) {
+  test(`システムテーブルの識別子は区切りの位置でだけ折る (${viewport.name})`, async ({ page, mockApi }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    const migration = "20261101_014_synthetic_long_migration_name_for_wrap_check";
+    mockApi.state.systemTables = {
+      ...mockApi.state.systemTables,
+      schema_head: migration,
+      pending_versions: ["20261101_013_synthetic_previous_migration", migration],
+    };
+    await page.goto("/settings/system-tables");
+    const card = page.locator("#system-tables");
+    await expect(card.getByText(migration, { exact: true }).first()).toBeVisible();
+    await card.getByText(/管理オブジェクトの詳細を表示/).click();
+    await expect(card.getByRole("table")).toBeVisible();
+    const screenshotDir = process.env.IDENTIFIER_SCREENSHOT_DIR;
+    if (screenshotDir) {
+      await page.screenshot({ path: `${screenshotDir}/agent-system-tables-${viewport.name}.png`, animations: "disabled" });
+    }
+    expect(await countIdentifiers(page, "#system-tables")).toBeGreaterThanOrEqual(4);
+    expect(await findIdentifierWrapViolations(page, "#system-tables")).toEqual([]);
+    await expectNoPageHorizontalOverflow(page);
+  });
+}
