@@ -545,7 +545,6 @@ export function FileListClient() {
             <SearchField
               id="file-list-search"
               label={t("fileList.searchPlaceholder")}
-              labelHidden
               value={q}
               onSearch={applySearch}
               clearLabel={t("common.clearSearch")}

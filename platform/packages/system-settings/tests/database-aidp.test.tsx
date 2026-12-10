@@ -182,6 +182,9 @@ describe("Oracle AI Data Platform の区画", () => {
     const badge = region?.querySelector('[data-status-variant="success"]');
     expect(badge?.textContent).toBe("DB ユーザー: 作成済み");
     expect(region?.querySelector('[role="status"], [role="alert"]')).toBeNull();
+    // 欄の説明に、設定の場所（.env の変数）を書かない（#6301）。
+    expect(region?.textContent).not.toContain("PLATFORM_AIDP");
+    expect(region?.textContent).not.toContain(".env");
 
     // 読み取り専用: パスワードの欄も、登録・編集の操作も無い（あるのは再取得だけ）。
     expect(region?.querySelector('input[type="password"]')).toBeNull();

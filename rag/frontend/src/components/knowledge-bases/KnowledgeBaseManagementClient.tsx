@@ -195,7 +195,6 @@ function KnowledgeBaseList({
             <SearchField
               id="knowledge-base-search"
               label={t("knowledgeBases.search.placeholder")}
-              labelHidden
               value={q}
               onSearch={applySearch}
               clearLabel={t("common.clearSearch")}

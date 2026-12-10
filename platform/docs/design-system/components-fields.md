@@ -695,7 +695,7 @@ import { FormGrid, ListCount, ListToolbar, SearchField, TextareaField, TextField
 
 // 一覧のツールバー: 検索欄は lg（28rem）で固定し、件数は count（ListCount）
 <ListToolbar
-  search={<SearchField id="q" label="名前で検索" labelHidden value={q} onSearch={setQ} clearLabel="検索語をクリア" />}
+  search={<SearchField id="q" label="名前で検索" value={q} onSearch={setQ} clearLabel="検索語をクリア" />}
   filters={<SelectField id="state" label="状態" labelHidden width="sm" … />}
   count={{ total, matched: q ? matched : undefined, labels: listCountLabels() }}   // 「全 123 件」「12 件（全 123 件）」
   actions={…}

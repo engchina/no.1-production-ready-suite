@@ -22,7 +22,7 @@ updated: 2026-12-10
 import { SearchField } from "@production-ready/ui";
 
 // value には作業状態に保存している「適用中」の検索語を渡す。入力中の文字は部品が持つ。
-<SearchField id="search-answer-profile-search" label="名前・説明で検索" labelHidden
+<SearchField id="search-answer-profile-search" label="名前・説明で検索"
   value={q} onSearch={(next) => setView({ ...view, q: next, offset: 0 })}
   clearLabel="検索語をクリア" resultCountLabel={`${total} 件が一致しました`}
   placeholder="名前・説明で検索" className="w-full sm:w-64" />
@@ -38,8 +38,10 @@ import { SearchField } from "@production-ready/ui";
 | 入力欄が外れるとき（一覧 ⇄ 作成の切り替え・読込中の表示）に待っている分があれば、その場で確定する | 消した・入力した検索語が、一覧に戻ったときに元に戻らない |
 | `resultCountLabel` は、検索語があるときだけ入力欄の後ろの `role="status"`（`aria-live="polite"`、`sr-only`）に入れる。領域は最初から置く | 絞り込んだ結果を画面を見ずに知る（WCAG 2.2 SC 4.1.3）。後から足した live region は読まれないことがある |
 | `formatInput` で入力中の文字の見せ方を変えられる（例: 所有者名を大文字）。IME の変換中は変えない | 未確定の文字を書き換えない |
+| **見えるラベルを持たない**（#6298）。`label` は読み上げの名前（`sr-only` の `<label>`）で、絞り込む対象は `placeholder` に書く（省くと `label` を出す）。`labelHidden` は受け取らない | 出すかどうかを包む部品がそれぞれ決めていて、system-settings のユーザー・ロール・権限管理、権限の対象の候補、軌跡の調査、Agent のスキルの候補だけ欄の上にラベルが出ていた（ほかの一覧は placeholder だけ）。ラベルのある一覧は検索欄が 1 行ぶん下がり、同じ行の `FilterSelect` と中心がそろわない。部品が決めれば、画面ごとに分かれない |
 | 既定で `autocomplete="off"`・`enterkeyhint="search"` | ブラウザの入力履歴の候補を一覧の上に重ねない。モバイルのキーボードの Enter を「検索」にする |
 
+- **e2e が、一覧のツールバーの中の見えるラベルを検出します（#6298）。** 3 製品の `test` の fixture（`packages/ui/e2e/toolbar-label-fixture.ts`）が、すべてのテストの終わりの画面で `findToolbarLabelViolations`（`[data-list-toolbar]` の中の、入力欄・選択欄に結び付いた見える `<label>` と、読み上げの名前・placeholder の無い検索欄）を確かめます。包む部品・手書きの欄・`SearchField` 以外の入力欄がツールバーへ見えるラベルを持ち込んでも止まります。
 - **adherence の lint が、`type="search"` の `TextField` / `<input>` を検出します。** 一覧の絞り込みは `SearchField` で作ってください。重い検索（LLM・ベクトル検索・SQL の生成）の質問欄は `type="search"` にせず、`TextField` と明示的な実行（ボタンと `isSubmitEnter` の Enter）で作ります。
 - IME 対応の Enter の判定 `isImeComposing` / `isSubmitEnter` も `@production-ready/ui` から使います（RAG の `@/lib/keyboard` は再 export）。
 

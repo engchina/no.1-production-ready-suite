@@ -253,7 +253,7 @@ test.describe("Agent Runtime settings", () => {
     await page.getByLabel("フィンガープリント").fill("12:34:56:78:90:ab:cd:ef");
     await page.getByRole("combobox", { name: "リージョン", exact: true }).click();
     await page.getByRole("option", { name: "ap-osaka-1" }).click();
-    await page.getByRole("button", { name: /OCI 設定を保存/ }).click();
+    await page.getByRole("button", { name: "OCI 認証設定: 保存" }).click();
     await expect(page.getByText("保存しました").first()).toBeVisible();
     expect(mockApi.lastRequest("PATCH", "/api/settings/oci")?.body).toMatchObject({
       user: "ocid1.user.oc1..aaaaaaaa",
@@ -364,9 +364,9 @@ test.describe("Agent Runtime settings", () => {
     await page.getByLabel("データベースユーザー").fill("rag_app");
     await fillOrSelectDsn(page, "ragdb_high");
     await page.getByLabel("データベースパスワード").fill("secret-password");
-    await page.getByRole("button", { name: /DB設定を保存/ }).click();
+    await page.getByRole("button", { name: "データベース設定: 保存" }).click();
     await expect(page.getByText("保存しました")).toBeVisible();
-    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("button", { name: "Autonomous Database 管理: 保存" }).click();
     await expect(page.getByText("操作履歴")).toBeVisible();
     await expect(page.getByText("ADB OCID を保存しました。")).toBeVisible();
     await expectNoHorizontalOverflow(page);

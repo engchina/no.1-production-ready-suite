@@ -541,7 +541,6 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               <PrivateKeyDropzoneField
                 id="oci-key-file"
                 label={t("settings.oci.field.keyFile")}
-                value={draft.keyFile}
                 error={errorText(errors.keyFile, "keyFile")}
                 // 鍵のファイルの読み込み中は、その欄が loading でフォーカスを保つ（#835）。
                 disabled={busy && keyFileState !== "loading"}
@@ -554,11 +553,10 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
             </FormGrid>
 
             <SectionActions
-              ariaContext={t("nav.settingsOci")}
+              ariaContext={t("settings.oci.auth.cardTitle")}
               busy={busy}
               saveState={authSaveState}
               saveError={authSaveError}
-              saveLabel={t("settings.oci.actions.saveAuth")}
               onSave={() => void saveAuthDraft()}
               testState={configTestState.phase}
               testLabel={t("settings.oci.actions.test")}
@@ -610,7 +608,6 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               busy={busy}
               saveState={storageSaveState}
               saveError={storageSaveError}
-              saveLabel={t("settings.oci.actions.save")}
               onSave={saveStorageDraft}
             />
           </CardContent>
@@ -623,25 +620,26 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
 /**
  * カード末尾の操作行（UX 契約 buttons §5.2.1 の FormActionBar）。
  * 保存中・接続テスト中もラベルは変えず、先頭アイコンだけが Button の loading でスピナーになる。
+ * この画面には保存が 2 つあるので、見える文言はどちらも「保存」にし、読み上げ名に区画の見出し
+ * （`ariaContext`。カードの見出しと同じ文言）を付けて区別する（buttons.md §7。#6300）。
  */
 function SectionActions({
   ariaContext,
   busy,
   saveState,
   saveError,
-  saveLabel,
   onSave,
   testState,
   testLabel,
   onTest,
 }: {
+  /** 区画（カード）の見出しと同じ文言。操作の行と各ボタンの読み上げ名に使う。 */
   ariaContext: string;
   /** ページのいずれかの操作の処理中。押したボタン以外を無効にする。 */
   busy: boolean;
   saveState: FeedbackState;
   /** 保存の失敗の文（検証エラー・API の失敗の理由）。 */
   saveError: string;
-  saveLabel: string;
   onSave: () => void;
   testState?: ConfigTestState["phase"];
   testLabel?: string;
@@ -649,6 +647,7 @@ function SectionActions({
 }) {
   const isSaving = saveState === "loading";
   const isTesting = testState === "loading";
+  const saveLabel = t("settings.oci.actions.save");
 
   return (
     <FormActionBar
@@ -986,7 +985,6 @@ function PrivateKeyDropzoneField({
   disabled,
   id,
   label,
-  value,
   error,
   fileState,
   fileMessage,
@@ -997,7 +995,6 @@ function PrivateKeyDropzoneField({
   disabled?: boolean;
   id: string;
   label: string;
-  value: string;
   error?: string;
   fileState: FeedbackState;
   fileMessage: string;
@@ -1048,11 +1045,6 @@ function PrivateKeyDropzoneField({
         dataTestId="oci-key-file-upload"
         onFiles={([file]) => void onFileChange(file)}
       />
-      {value ? (
-        <p className="break-all text-xs leading-relaxed text-fg-muted">
-          {t("settings.oci.privateKey.path", { path: value })}
-        </p>
-      ) : null}
       {statusMessage ? (
         <div id={statusId}>
           <FormStatus

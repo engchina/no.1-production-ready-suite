@@ -48,7 +48,6 @@ export function ListSearchField({
     <SearchField
       id={id}
       label={label}
-      labelHidden
       placeholder={label}
       value={value}
       onSearch={onSearch}

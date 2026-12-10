@@ -142,7 +142,7 @@ export function ListPickerSheet({
         id={`${id}-list`}
         selectedKeys={selectedKeys}
         disabled={disabled || submitting}
-        search={search ? { ...search, ref: searchRef, labelHidden: true } : undefined}
+        search={search ? { ...search, ref: searchRef } : undefined}
         fill
         // シートの面がそのまま入れ物になるので、ListPicker の枠（カード）は描かない。
         className="rounded-none border-0 bg-transparent p-0"

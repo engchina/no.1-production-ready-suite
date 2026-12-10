@@ -541,6 +541,15 @@ Compute には `platform/.env` を 1 つと、製品ごとの `backend/.env` を
 
 変数名の規則と既存環境の移行は [AGENTS.md](../AGENTS.md) の「設定（`.env`）とデータベース object の命名」と各製品の配備ドキュメントを参照してください。
 
+**画面で読み取り専用の値（#6301）**: 「システム設定 › データベース」の ADB OCID と、「Oracle AI Data Platform」の区画の値は、`platform/.env` が正本で、画面では変えられません（画面の欄の説明にも変数の名前は出しません。ADB OCID が未設定のときだけ、警告に変数の名前が出ます）。変えるときは、Compute の repo の `platform/.env` の次の変数を直し、`sudo -n ./platform/deploy/suite-restart.sh` で反映します（backend は起動のときに読みます）。
+
+| 画面の欄 | 変数 |
+|---|---|
+| Autonomous Database 管理 › ADB OCID | `PLATFORM_ORACLE_ADB_OCID`（stack が書く） |
+| Oracle AI Data Platform › URL / OCID / リージョン / ユーザー名 | `PLATFORM_AIDP_URL` / `PLATFORM_AIDP_OCID` / `PLATFORM_AIDP_REGION` / `PLATFORM_AIDP_DB_USER`（上の「Oracle AI Data Platform」の「配備済みの環境で使うとき」） |
+
+画面からアップロードした OCI 認証の秘密鍵は `opc` の `~/.oci/oci_api_key.pem`、Wallet は `platform/.env` の `PLATFORM_ORACLE_WALLET_DIR` の場所に置かれます（保存先の path は画面に出しません）。
+
 **LLM の出力の上限（#1719）**: 出力の上限は「システム設定 › モデル」の登録モデルごとの「出力の上限（tokens）」（既定 32768、入力の上限以下）です。
 #1719 より前の共通の上限（`llm_max_output_tokens`。既定 1200）は読み捨て、`PLATFORM_OCI_ENTERPRISE_AI_LLM_MAX_OUTPUT_TOKENS` /
 `_VLM_MAX_OUTPUT_TOKENS` も読みません。既存の環境を更新したら、システム設定 › モデル で各モデルの出力の上限が 32768（以上・入力の上限以下）
