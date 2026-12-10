@@ -6,6 +6,7 @@ issue: 6347
 guards:
   - nl2sql/backend/tests/test_nl2sql_db_profiling.py
   - nl2sql/backend/tests/test_nl2sql_quality_evaluation_ontology.py
+  - nl2sql/backend/tests/test_ontology_semantic_retrieval.py
 ---
 
 # D-6347 ontology の構築と AI への渡し方を auto-ontology の方式に置き換える
@@ -43,6 +44,7 @@ guards:
 **AI への渡し方**
 
 - 全文を渡すのをやめ、質問ごとに引く: 概念・属性のベクトル検索と名前の部分一致 → OCI Cohere の rerank → 当たった表どうしの結合の経路 → 上限の字数の中で表・列・値の例・結合条件の形にまとめ、3 エンジン（Select AI / Select AI Agent / Enterprise AI Direct）の今の入口へ渡す。
+- 質問の候補は公開した版から選び、表と列の許可を適用してから rerank へ送る。個別の指示と Q/A は自由記述を含むため、業務プロファイル全体を許可されたときに渡す。評価では同じ質問の検索結果を全エンジンで共用する（#6350）。
 - Select AI の `object_list` は絞らない（評価を見てから決める）。
 - 回答前の確認・問い合わせの試し・生成後の照合も、同じ 1 つの検索にそろえる。
 

@@ -2730,28 +2730,58 @@ class OntologyApiRuntime:
                     "指定した公開オントロジー revision は現在有効ではありません。",
                 )
             view = self._base_profile_view(profile, ontology)
-        retrieval_hits = retrieve_ontology_nodes(
-            request.question,
-            ontology,
-            view,
-            profile=profile,
-            embedding_callback=lambda text, candidates, limit: self._embedding_hits(
-                ontology.revision.id, text, candidates, limit
-            ),
-            limit=request.top_k,
+        from .ontology_catalog import OntologyRetrievalHit
+        from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+        from .ontology_published_context import published_context
+        from .ontology_retrieval import RetrievedContext
+
+        business_release_id = str(MarkdownOntologyWorkspace(self).head(profile_id)["snapshot_id"])
+        if business_release_id and business_release_id != ontology.revision.id:
+            raise OntologyVersionConflictError(
+                "ONTOLOGY_CONTEXT_REVISION_CHANGED",
+                "公開版が変わりました。もう一度実行してください。",
+            )
+        published_markdown = (
+            published_context(self, profile_id, business_release_id, question=request.question)
+            if business_release_id
+            else self.published_markdown_for_revision(ontology.revision.id, profile_id=profile_id)
         )
+        if isinstance(published_markdown, RetrievedContext):
+            visible = set(view.node_ids)
+            retrieval_hits = [
+                OntologyRetrievalHit(node_id=node.id, score=1.0, sources=["embedding"])
+                for node in ontology.nodes
+                if node.id in visible and published_markdown.matches_node(node)
+            ]
+        else:
+            retrieval_hits = retrieve_ontology_nodes(
+                request.question,
+                ontology,
+                view,
+                profile=profile,
+                embedding_callback=lambda text, candidates, limit: self._embedding_hits(
+                    ontology.revision.id, text, candidates, limit
+                ),
+                limit=request.top_k,
+            )
         node_by_id = {node.id: node for node in ontology.nodes}
         selected_node_ids = {hit.node_id for hit in retrieval_hits}
-        inferred_node_ids = self._inferred_context_node_ids(
-            profile.id,
-            ontology.revision.id,
-            selected_node_ids,
-            allowed_node_ids=set(view.node_ids),
-            max_hops=request.max_hops,
+        inferred_node_ids = (
+            set()
+            if isinstance(published_markdown, RetrievedContext)
+            else self._inferred_context_node_ids(
+                profile.id,
+                ontology.revision.id,
+                selected_node_ids,
+                allowed_node_ids=set(view.node_ids),
+                max_hops=request.max_hops,
+            )
         )
         selected_node_ids.update(inferred_node_ids)
         selected_edge_ids: set[str] = set()
-        hit_ids = sorted(selected_node_ids)
+        hit_ids = (
+            [] if isinstance(published_markdown, RetrievedContext) else sorted(selected_node_ids)
+        )
         for index, source_id in enumerate(hit_ids):
             for target_id in hit_ids[index + 1 :]:
                 for path in find_bounded_shortest_paths(
@@ -2776,6 +2806,10 @@ class OntologyApiRuntime:
             if (
                 edge.id in view.edge_ids
                 and edge.review_status == OntologyReviewStatus.APPROVED
+                and (
+                    not isinstance(published_markdown, RetrievedContext)
+                    or published_markdown.matches_edge(edge)
+                )
                 and edge.source_node_id in selected_node_ids
                 and edge.target_node_id in selected_node_ids
                 and (edge.id in view.allowed_path_ids or edge.kind in semantic_kinds)
@@ -2826,16 +2860,6 @@ class OntologyApiRuntime:
             for node_id in sorted(inferred_node_ids - existing_hit_ids)
             if node_id in node_by_id
         )
-        published_markdown = self.published_markdown_for_revision(
-            ontology.revision.id,
-            profile_id=profile_id,
-        )
-        from .ontology_markdown_workspace import MarkdownOntologyWorkspace
-        from .ontology_published_context import published_context
-
-        business_release_id = str(MarkdownOntologyWorkspace(self).head(profile_id)["snapshot_id"])
-        if business_release_id:
-            published_markdown = published_context(self, profile_id, business_release_id)
         context_hash = hashlib.sha256(
             canonical_json(
                 {
@@ -2862,7 +2886,9 @@ class OntologyApiRuntime:
             nodes=nodes,
             edges=edges,
             mermaid=artifacts.mermaid,
-            llm_markdown=published_markdown or artifacts.llm_markdown,
+            llm_markdown=published_markdown
+            if isinstance(published_markdown, RetrievedContext)
+            else published_markdown or artifacts.llm_markdown,
             owl_turtle=artifacts.owl_turtle,
             shacl_turtle=artifacts.shacl_turtle,
             context_hash=context_hash,
@@ -3115,6 +3141,7 @@ class OntologyApiRuntime:
         ontology: SchemaOntology,
         view: ProfileOntologyView,
         allowed: AllowedObjects,
+        business_release_id: str = "",
         conversation: list[RequirementConversationTurn] | None = None,
         attachments: AttachmentContext | None = None,
     ) -> RequirementContext:
@@ -3132,6 +3159,16 @@ class OntologyApiRuntime:
                 "REQUIREMENT_SCHEMA_UNAVAILABLE",
                 "データベースの Schema を読み込めないため、回答前の確認を開始できません。",
             ) from exc
+
+        def retrieve_concepts(scope: dict[str, list[str]]) -> str | None:
+            from .ontology_published_context import published_context
+            from .ontology_retrieval import RetrievedContext
+
+            selected = published_context(
+                self, profile.id, business_release_id, scope, question=question
+            )
+            return str(selected) if isinstance(selected, RetrievedContext) else None
+
         return build_requirement_context(
             question=question,
             profile=profile,
@@ -3142,6 +3179,7 @@ class OntologyApiRuntime:
             today=self._requirement_today(),
             conversation=[turn.model_dump(mode="json") for turn in conversation or []],
             attachments=attachments,
+            retrieve_concepts=retrieve_concepts if business_release_id else None,
         )
 
     def _requirement_conversation(
@@ -3261,6 +3299,7 @@ class OntologyApiRuntime:
             view=view,
             allowed=allowed,
             conversation=conversation,
+            business_release_id=business_release_id if ontology_current else "",
             attachments=self._requirement_attachments(
                 request,
                 actor_user_uuid=actor_user_uuid,
@@ -3820,7 +3859,11 @@ class OntologyApiRuntime:
             from .ontology_published_context import published_context
 
             published_markdown = published_context(
-                self, session.profile_id, session.business_release_id, allowed_column_names
+                self,
+                session.profile_id,
+                session.business_release_id,
+                allowed_column_names,
+                question=intent.question_effective,
             )
         payload["business_release_id"] = session.business_release_id
         qa_sql_examples = select_qa_sql_examples_from_markdown(
@@ -4236,6 +4279,9 @@ class OntologyApiRuntime:
             view=view,
             allowed=allowed,
             conversation=current.conversation_history,
+            business_release_id=current.business_release_id
+            if runtime_context and runtime_context.requirement_ontology_current
+            else "",
             attachments=self._requirement_attachments(
                 QuerySessionApiCreate(
                     question=current.original_question,

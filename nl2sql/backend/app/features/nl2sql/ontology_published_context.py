@@ -121,6 +121,8 @@ def published_context(
     profile_id: str,
     release_id: str,
     allowed_columns: dict[str, list[str]] | None = None,
+    *,
+    question: str = "",
 ) -> str:
     # 空 ID は旧 session。最新公開版で過去の問い合わせを再解釈しない。
     if not release_id:
@@ -144,6 +146,16 @@ def published_context(
 
         columns = schema_objects(json.loads(schema_context))
         allowed = _allowed_scope(allowed_columns if allowed_columns is not None else columns)
+        # 自由記述に隠れた物理参照を漏らさないよう、scope を絞った場合は Q/A の節を渡さない。
+        full_scope = all(
+            name in allowed and set(cols) <= allowed[name] for name, cols in columns.items()
+        )
+        if isinstance(layer := snapshot.get("semantic_layer"), dict):
+            from .ontology_retrieval import published_semantic_context
+
+            return published_semantic_context(
+                layer, allowed, full_scope=full_scope, question=question
+            )
         definitions = {d.api_name: d for d in DEFINITIONS.validate_python(snapshot["definitions"])}
         selected = {
             name: d
@@ -160,10 +172,6 @@ def published_context(
                 if any(ref not in selected for ref in refs):
                     selected.pop(name)
                     changed = True
-        # 自由記述に隠れた物理参照を漏らさないよう、scope を絞った場合は Q/A の節を渡さない。
-        full_scope = all(
-            name in allowed and set(cols) <= allowed[name] for name, cols in columns.items()
-        )
         # LLM には公開した定義から作る業務の知識だけを渡す（下書きの Markdown の書き方・
         # 内部の情報・中身の無い節を渡さない。#1720）。
         from .ontology_build import qa_markdown_sections

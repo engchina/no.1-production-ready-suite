@@ -958,7 +958,6 @@ class QualityEvaluationService:
                 if pinned is None:
                     return
                 job = pinned
-                ontology_context = self._generation_ontology_context(job)
                 done = {
                     (item.case_no, item.engine.value, item.repetition_no)
                     for item in self._repository.all_results(job.job_id)
@@ -970,6 +969,10 @@ class QualityEvaluationService:
                     for repetition in range(1, job.repeat_count + 1)
                     if (case.case_no, engine.value, repetition) not in done
                 ]
+                contexts = {
+                    question: self._generation_ontology_context(job, question)
+                    for question in dict.fromkeys(case.question for case, _, _ in pending)
+                }
                 settings = get_settings()
                 concurrency = stage_concurrency(settings, "quality_evaluation")
                 # SQL の生成と判定の呼び出しは 1 つの実行器を共有する（429 は全体で待つ。#2059）。
@@ -979,7 +982,7 @@ class QualityEvaluationService:
                         pending,
                         bridge=bridge,
                         concurrency=concurrency,
-                        ontology_context=ontology_context,
+                        contexts=contexts,
                     )
                 if not finished:
                     return
@@ -1133,11 +1136,12 @@ class QualityEvaluationService:
         )
         return saved
 
-    def _generation_ontology_context(self, job: QualityEvaluationJobRecord) -> str | None:
+    def _generation_ontology_context(
+        self, job: QualityEvaluationJobRecord, question: str
+    ) -> str | None:
         """固定した公開版から、SQL の生成のジョブと同じ組み立てで ontology の文脈を作る（#6348）。
 
-        文脈は業務プロファイルの許可範囲と公開版で決まり、ケースごとに変わらないため、
-        job の実行ごとに 1 回だけ作る。
+        同じ質問の試行は全エンジンで同じ検索結果を使う。
         """
 
         profile = self._nl2sql.get_profile(job.profile_id)
@@ -1145,6 +1149,7 @@ class QualityEvaluationService:
         return self._nl2sql.published_generation_ontology_context(
             profile=profile,
             business_release_id=job.ontology_release_id or "",
+            question=question,
             allowed=allowed,
             # None（#6348 より前の記録）は渡さない。
             use_ontology_context=job.use_ontology_context is True,
@@ -1157,7 +1162,7 @@ class QualityEvaluationService:
         *,
         bridge: SyncBoundedCaller,
         concurrency: int,
-        ontology_context: str | None = None,
+        contexts: dict[str, str | None],
     ) -> bool:
         """試行を ``concurrency`` まで並べて実行する（#2059）。
 
@@ -1186,7 +1191,7 @@ class QualityEvaluationService:
                         repetition,
                         bridge=bridge,
                         concurrency=concurrency,
-                        ontology_context=ontology_context,
+                        ontology_context=contexts[case.question],
                     ):
                         stop.set()
                         return

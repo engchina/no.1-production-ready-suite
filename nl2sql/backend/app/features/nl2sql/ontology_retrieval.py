@@ -1,0 +1,255 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024-2026, NVIDIA CORPORATION & AFFILIATES.
+# All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""auto-ontology 7070611 の質問検索を、公開時のベクトルと OCI Cohere 用に変更した。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from dataclasses import dataclass
+from typing import Any
+
+from app.clients.oci_genai import OciGenAiClient
+from app.settings import get_settings
+
+from .object_identity import catalog_match_key, object_match_key, split_match_key
+from .ontology_models import OntologyEdge, OntologyNode
+
+
+class RetrievedContext(str):
+    """生成に渡したテキストと、その行が参照する物理名を同じ要求内で使う。"""
+
+    references: frozenset[str]
+
+    def __new__(cls, text: str, references: set[str]) -> RetrievedContext:
+        value = super().__new__(cls, text)
+        value.references = frozenset(references)
+        return value
+
+    def matches_node(self, node: OntologyNode) -> bool:
+        meta = node.metadata
+        parts = [str(meta[key]) for key in ("owner", "object_name", "column_name") if meta.get(key)]
+        refs = {catalog_match_key(*parts)} if parts else set()
+        for mapping in node.physical_mappings:
+            obj = mapping.object_ref
+            if mapping.column_refs:
+                refs.update(
+                    catalog_match_key(c.owner, c.object_name, c.column_name)
+                    for c in mapping.column_refs
+                )
+            else:
+                refs.add(catalog_match_key(obj.owner, obj.object_name))
+        if not refs and node.technical_name:
+            refs.add(object_match_key(node.technical_name))
+        return bool(refs) and refs <= self.references
+
+    def matches_edge(self, edge: OntologyEdge) -> bool:
+        return all(
+            catalog_match_key(ref.owner, ref.object_name, ref.column_name) in self.references
+            for condition in edge.join_conditions
+            for ref in (condition.left, condition.right)
+        )
+
+
+@dataclass
+class Candidate:
+    table: str
+    text: str
+    names: list[str]
+    embedding: list[float]
+    physical: str = ""
+
+
+def _similarity(left: list[float], right: list[float]) -> float:
+    if not left or len(left) != len(right):
+        return -1.0
+    norm = math.hypot(*left) * math.hypot(*right)
+    return sum(a * b for a, b in zip(left, right, strict=True)) / norm if norm else -1.0
+
+
+async def _rank(
+    question: str,
+    vector: list[float],
+    candidates: list[Candidate],
+    client: OciGenAiClient,
+    limit: int,
+) -> list[Candidate]:
+    if not candidates:
+        return []
+    # ベクトルと名前のどちらかに当たったものを rerank の候補にする。
+    size = limit * 3
+    scores = [_similarity(vector, item.embedding) for item in candidates]
+    nearest = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:size]
+    folded = question.casefold()
+    matches = [
+        i
+        for i, item in enumerate(candidates)
+        if any(
+            name and (name.casefold() in folded or folded in name.casefold()) for name in item.names
+        )
+    ]
+    matches.sort(key=lambda i: scores[i], reverse=True)
+    pool = list(dict.fromkeys([*matches[:size], *nearest]))
+    ranked = await client.rerank(
+        question, [candidates[i].text for i in pool], min(limit, len(pool))
+    )
+    return [candidates[pool[index]] for index, _score in ranked]
+
+
+def _visible_candidates(layer: dict[str, Any], allowed: dict[str, set[str]]) -> list[Candidate]:
+    rows = []
+    for concept in layer["concepts"]:
+        table = object_match_key(concept["table"])
+        if table not in allowed:
+            continue
+        for item in [concept, *concept["attributes"]]:
+            column = item.get("column", "")
+            if column and object_match_key(column) not in allowed[table]:
+                continue
+            names = [item["name"], *item.get("synonyms", []), column or table]
+            physical = f"{table}.{column}" if column else table
+            text = " ".join(
+                filter(
+                    None,
+                    [physical, *names[:-1], item.get("description", ""), item.get("format", "")],
+                )
+            )
+            if not get_settings().oracle_deepsec_enabled and (examples := item.get("examples")):
+                text += " 値の例 " + json.dumps(examples, ensure_ascii=False)
+            rows.append(Candidate(table, text, names, item.get("embedding", []), physical))
+    return rows
+
+
+def _endpoint(refs: list[str], allowed: dict[str, set[str]]) -> str:
+    tables = set()
+    for ref in refs:
+        parts = split_match_key(object_match_key(ref))
+        if len(parts) != 3:
+            return ""
+        table = ".".join(parts[:-1])
+        if parts[-1] not in allowed.get(table, set()):
+            return ""
+        tables.add(table)
+    return next(iter(tables)) if len(tables) == 1 else ""
+
+
+def _join_paths(
+    layer: dict[str, Any], allowed: dict[str, set[str]], hits: list[Candidate], *, all_edges: bool
+) -> dict[str, set[str]]:
+    graph: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    endpoints: dict[str, set[str]] = {}
+    for edge in sorted(layer["joins"], key=lambda e: not e.get("is_default")):
+        source = _endpoint(edge["source"], allowed)
+        target = _endpoint(edge["target"], allowed)
+        if not source or not target or len(edge["source"]) != len(edge["target"]):
+            continue
+        terms = [f"{a} = {b}" for a, b in zip(edge["source"], edge["target"], strict=True)]
+        condition = " AND ".join(terms)
+        if not edge.get("verified", False):
+            condition += "（未確認）"
+        endpoints[condition] = {
+            source,
+            target,
+            *(object_match_key(ref) for ref in [*edge["source"], *edge["target"]]),
+        }
+        graph[source].append((target, condition))
+        graph[target].append((source, condition))
+    if all_edges:
+        return endpoints
+    targets = list(dict.fromkeys(hit.table for hit in hits))
+    selected: dict[str, None] = {}
+    for i, start in enumerate(targets[:-1]):
+        pending = set(targets[i + 1 :])
+        queue = deque([start])
+        parents: dict[str, tuple[str, str]] = {start: ("", "")}
+        while pending and queue:
+            node = queue.popleft()
+            for neighbor, condition in graph[node]:
+                if neighbor in parents:
+                    continue
+                parents[neighbor] = (node, condition)
+                queue.append(neighbor)
+                if neighbor in pending:
+                    pending.remove(neighbor)
+                    step = neighbor
+                    while step != start:
+                        step, term = parents[step]
+                        selected[term] = None
+    return {term: endpoints[term] for term in selected}
+
+
+async def semantic_context(
+    layer: dict[str, Any],
+    allowed: dict[str, set[str]],
+    *,
+    full_scope: bool,
+    question: str,
+    client: OciGenAiClient,
+    max_chars: int,
+    top_k: int,
+) -> str:
+    rows = _visible_candidates(layer, allowed)
+    pairs = [
+        Candidate(
+            "",
+            json.dumps({"question": p["question"], "sql": p["sql"]}, ensure_ascii=False),
+            [p["question"]],
+            p.get("embedding", []),
+        )
+        for p in layer.get("qa_pairs", [])
+        if full_scope
+    ]
+    if question.strip():
+        [vector] = await client.embed([question], input_type="SEARCH_QUERY")
+        rows, pairs = await asyncio.gather(
+            _rank(question, vector, rows, client, top_k),
+            _rank(question, vector, pairs, client, min(3, top_k)),
+        )
+    lines: list[tuple[str, set[str]]] = []
+    if full_scope and layer.get("business_text"):
+        text = "個別の指示 " + layer["business_text"]
+        lines.append((text[:max_chars] if question else text, set()))
+    paths = _join_paths(layer, allowed, rows, all_edges=not question.strip())
+    lines.extend(("結合 " + line, refs) for line, refs in paths.items())
+    lines.extend(("質問と SQL の例 " + pair.text, set()) for pair in pairs)
+    lines.extend(("表・列 " + row.text, {row.table, row.physical}) for row in rows)
+    remaining = max_chars
+    selected: list[str] = []
+    references: set[str] = set()
+    for line, refs in lines:
+        size = len(line) + bool(selected)
+        if not question or size <= remaining:
+            selected.append(line)
+            references.update(refs)
+            remaining -= size
+    return RetrievedContext("\n".join(selected), references)
+
+
+def published_semantic_context(
+    layer: dict[str, Any],
+    allowed: dict[str, set[str]],
+    *,
+    full_scope: bool,
+    question: str,
+) -> str:
+    settings = get_settings()
+    action = semantic_context(
+        layer,
+        allowed,
+        full_scope=full_scope,
+        question=question if settings.nl2sql_ontology_context_mode == "retrieve" else "",
+        client=OciGenAiClient(settings=settings),
+        max_chars=settings.nl2sql_ontology_context_max_chars,
+        top_k=settings.nl2sql_ontology_retrieval_top_k,
+    )
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(action)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(copy_context().run, asyncio.run, action).result()

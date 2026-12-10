@@ -96,9 +96,13 @@ class _Published:
             profile_id: str,
             release_id: str,
             allowed_columns: dict[str, list[str]] | None = None,
+            *,
+            question: str = "",
         ) -> str:
             self.context_calls.append((profile_id, release_id, allowed_columns))
-            return f"# 公開版 {release_id}\n" + json.dumps(allowed_columns, sort_keys=True)
+            return f"# 公開版 {release_id} {question}\n" + json.dumps(
+                allowed_columns, sort_keys=True
+            )
 
         monkeypatch.setattr(ontology_published_context, "published_context", published_context)
 
@@ -211,6 +215,27 @@ def test_evaluation_passes_production_ontology_context_to_each_engine(
     assert job.use_ontology_context is True
     assert job.ontology_release_id == "snapshot-synthetic-1"
     assert job.ontology_display_version == 7
+
+
+def test_each_question_retrieves_once_for_three_engines(monkeypatch: pytest.MonkeyPatch) -> None:
+    nl2sql, calls = _nl2sql(monkeypatch)
+    published = _Published(monkeypatch, nl2sql, "snapshot-synthetic")
+    evaluation = _evaluation(nl2sql)
+    submitted = evaluation.submit(
+        profile_id=_PROFILE_ID,
+        engines=_ENGINES,
+        repeat_count=1,
+        content=_xlsx(
+            [["A", "合成の質問A", "SELECT 1 FROM dual"], ["B", "合成の質問B", "SELECT 2 FROM dual"]]
+        ),
+        filename="cases.xlsx",
+    )
+    evaluation.run_job(job_id=submitted.job_id)
+    assert len(published.context_calls) == 2
+    for question in ("合成の質問A", "合成の質問B"):
+        assert {call["engine"] for call in calls if question in call["ontology_context"]} == set(
+            _ENGINES
+        )
 
 
 def test_evaluation_without_published_release_passes_no_context_like_production(

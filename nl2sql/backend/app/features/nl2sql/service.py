@@ -24073,6 +24073,7 @@ class Nl2SqlService:
             allowed=allowed,
             use_ontology_context=request.use_ontology_context,
             engine=request.engine,
+            question=request.generation_question,
         )
 
     def published_generation_ontology_context(
@@ -24083,6 +24084,7 @@ class Nl2SqlService:
         allowed: AllowedObjects | None,
         use_ontology_context: bool,
         engine: Nl2SqlEngine | None = None,
+        question: str = "",
     ) -> str | None:
         """SQL の生成の prompt に入れる公開版の ontology の文脈（無ければ None）。
 
@@ -24143,6 +24145,7 @@ class Nl2SqlService:
                 profile.id,
                 business_release_id,
                 {name: list(cols) for name, cols in columns.items()},
+                question=question,
             )
         try:
             # ontology_router imports nl2sql_service at module load time, so keep this lazy.
@@ -24660,6 +24663,29 @@ class Nl2SqlService:
                             started=step_started,
                             attempt=attempt,
                             skip_reason=grounding_skip_reason,
+                        )
+                    from .ontology_retrieval import RetrievedContext
+
+                    if ontology_graph is not None and isinstance(
+                        ontology_context, RetrievedContext
+                    ):
+                        from .ontology_models import OntologyEdge, OntologyNode
+
+                        nodes = [
+                            node
+                            for node in ontology_graph.nodes
+                            if ontology_context.matches_node(OntologyNode.model_validate(node))
+                        ]
+                        node_ids = {node["id"] for node in nodes}
+                        edges = [
+                            edge
+                            for edge in ontology_graph.edges
+                            if edge["source_node_id"] in node_ids
+                            and edge["target_node_id"] in node_ids
+                            and ontology_context.matches_edge(OntologyEdge.model_validate(edge))
+                        ]
+                        ontology_graph = ontology_graph.model_copy(
+                            update={"nodes": nodes, "edges": edges}
                         )
                     interpretation = self._build_interpretation_artifact(
                         request=request,

@@ -354,6 +354,7 @@ Copyright 2019 Kenneth Reitz
 
 | 場所 | ライセンス | 注記 |
 |---|---|---|
+| `nl2sql/backend/app/features/nl2sql/ontology_retrieval.py` | Apache-2.0 | NVIDIA/auto-ontology（commit `70706112b7b5fee7df449798a913c152c63307eb`）の質問の埋め込みと候補検索を OCI Cohere と Oracle の公開スナップショット向けに変更。[LICENSE](nl2sql/backend/app/features/nl2sql/db_profiling/LICENSE) |
 | `nl2sql/backend/app/features/nl2sql/db_profiling/` | Apache-2.0 | NL2SQL の DB 情報の取得（#6355）は、NVIDIA/auto-ontology（commit `70706112b7b5fee7df449798a913c152c63307eb`）の改変版を使用します。再配布時は Apache-2.0 の[原文](nl2sql/backend/app/features/nl2sql/db_profiling/LICENSE)と、出典・著作権表示・ファイルごとの変更点を記した[通知](nl2sql/backend/app/features/nl2sql/db_profiling/NOTICE)を同梱してください。 |
 | `nl2sql/backend/app/features/nl2sql/prompts/sql_assist/` | Apache-2.0 | 外部の repo のプロンプトの文を元にした部分。原文の `LICENSE` と、出典・変更点を書いた `NOTICE` を同じディレクトリに置く |
 | `skills/xlsx-create/` | Apache-2.0 | 組み込みのスキル「Excel 作成」（#5837）。`anthropics/skills` の `skills/xlsx/SKILL.md`（commit `e4bb5d960d87126ff3b3a8af1a104b7db67560ba`）の指針を元に、Agent のツール `xlsx_create` 向けに日本語で書き直した。スクリプト・コードの実行の記述は含まない。許諾の全文 `LICENSE.txt` と、出典・変更点を書いた `NOTICE` を同じディレクトリに置く（スキルの書き出しの zip と、Claude Code の plugin の配布にも入る） |
