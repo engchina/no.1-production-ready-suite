@@ -2793,13 +2793,30 @@ class OntologyApiRuntime:
             if not complete
             else self.published_markdown_for_revision(ontology.revision.id, profile_id=profile_id)
         )
-        if isinstance(published_markdown, RetrievedContext):
+        semantic_nodes: set[str] | None = None
+        if (
+            isinstance(published_markdown, RetrievedContext)
+            and published_markdown.scores is not None
+        ):
             visible = set(view.node_ids)
-            retrieval_hits = [
-                OntologyRetrievalHit(node_id=node.id, score=1.0, sources=["embedding"])
-                for node in ontology.nodes
-                if node.id in visible and published_markdown.matches_node(node)
-            ]
+            semantic_nodes = set()
+            retrieval_hits = []
+            for node in ontology.nodes:
+                if node.id not in visible or not published_markdown.matches_node(node):
+                    continue
+                semantic_nodes.add(node.id)
+                refs = published_markdown.node_references(node)
+                scores = [
+                    published_markdown.scores[key]
+                    for key in refs
+                    if key in published_markdown.scores
+                ]
+                if scores:
+                    retrieval_hits.append(
+                        OntologyRetrievalHit(node_id=node.id, score=max(scores), sources=["rerank"])
+                    )
+            retrieval_hits.sort(key=lambda hit: hit.score, reverse=True)
+            retrieval_hits = retrieval_hits[: request.top_k]
         else:
             retrieval_hits = retrieve_ontology_nodes(
                 request.question,
@@ -2812,10 +2829,14 @@ class OntologyApiRuntime:
                 limit=request.top_k,
             )
         node_by_id = {node.id: node for node in ontology.nodes}
-        selected_node_ids = {hit.node_id for hit in retrieval_hits}
+        selected_node_ids = (
+            semantic_nodes
+            if semantic_nodes is not None
+            else {hit.node_id for hit in retrieval_hits}
+        )
         inferred_node_ids = (
             set()
-            if isinstance(published_markdown, RetrievedContext)
+            if semantic_nodes is not None
             else self._inferred_context_node_ids(
                 profile.id,
                 ontology.revision.id,

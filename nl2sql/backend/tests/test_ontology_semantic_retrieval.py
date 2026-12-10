@@ -20,7 +20,7 @@ class RecordingClient:
     async def rerank(self, query: str, documents: list[str], top_n: int) -> list[tuple[int, float]]:
         self.prompts.extend(documents)
         return [
-            (i, 1.0)
+            (i, 0.84)
             for i in sorted(range(len(documents)), key=lambda i: "対象" not in documents[i])[:top_n]
         ]
 
@@ -184,6 +184,9 @@ def test_playground_filters_actor_before_rerank_and_in_response(
             "sales",
             OntologyContextSearchRequest(question="番号", ontology_revision_id=release.revision_id),
         )
+    assert result.hits and all(
+        hit.sources == ["rerank"] and hit.score == 0.84 for hit in result.hits
+    )
     assert "APP.ORDERS.ID" in result.llm_markdown
     for value in [result.model_dump_json(), *client.prompts]:
         assert (

@@ -11,7 +11,7 @@ import math
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from app.clients.oci_genai import OciGenAiClient
@@ -25,13 +25,18 @@ class RetrievedContext(str):
     """生成に渡したテキストと、その行が参照する物理名を同じ要求内で使う。"""
 
     references: frozenset[str]
+    scores: dict[str, float] | None
 
-    def __new__(cls, text: str, references: set[str]) -> RetrievedContext:
+    def __new__(
+        cls, text: str, references: set[str], scores: dict[str, float] | None = None
+    ) -> RetrievedContext:
         value = super().__new__(cls, text)
         value.references = frozenset(references)
+        value.scores = scores
         return value
 
-    def matches_node(self, node: OntologyNode) -> bool:
+    @staticmethod
+    def node_references(node: OntologyNode) -> set[str]:
         meta = node.metadata
         parts = [str(meta[key]) for key in ("owner", "object_name", "column_name") if meta.get(key)]
         refs = {catalog_match_key(*parts)} if parts else set()
@@ -46,6 +51,10 @@ class RetrievedContext(str):
                 refs.add(catalog_match_key(obj.owner, obj.object_name))
         if not refs and node.technical_name:
             refs.add(object_match_key(node.technical_name))
+        return refs
+
+    def matches_node(self, node: OntologyNode) -> bool:
+        refs = self.node_references(node)
         return bool(refs) and refs <= self.references
 
     def matches_edge(self, edge: OntologyEdge) -> bool:
@@ -63,6 +72,7 @@ class Candidate:
     names: list[str]
     embedding: list[float]
     physical: str = ""
+    score: float = 0.0
 
 
 def _similarity(left: list[float], right: list[float]) -> float:
@@ -98,7 +108,7 @@ async def _rank(
     ranked = await client.rerank(
         question, [candidates[i].text for i in pool], min(limit, len(pool))
     )
-    return [candidates[pool[index]] for index, _score in ranked]
+    return [replace(candidates[pool[index]], score=score) for index, score in ranked]
 
 
 def _visible_candidates(layer: dict[str, Any], allowed: dict[str, set[str]]) -> list[Candidate]:
@@ -237,7 +247,11 @@ async def semantic_context(
             selected.append(line)
             references.update(refs)
             remaining -= size
-    return RetrievedContext("\n".join(selected), references)
+    return RetrievedContext(
+        "\n".join(selected),
+        references,
+        {r.physical: r.score for r in rows if r.physical in references},
+    )
 
 
 def published_semantic_context(

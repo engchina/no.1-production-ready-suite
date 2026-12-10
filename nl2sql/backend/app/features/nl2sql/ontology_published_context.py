@@ -187,7 +187,7 @@ def published_context(
             from .ontology_semantic_layer import full_context
 
             if not allowed:
-                return RetrievedContext("", set())
+                return RetrievedContext("", set(), {})
             complete = bool(columns) and all(
                 set(cols) <= allowed.get(name, set()) for name, cols in columns.items()
             )
