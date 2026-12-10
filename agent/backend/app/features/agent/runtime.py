@@ -6966,6 +6966,26 @@ _PREVIOUS_RAG_RESEARCH_CONTENT: dict[str, Any] = {
 }
 
 
+# 説明の和欧の空きを直す前（#6323）の rag-chat・rag-search の説明。保存済みの組み込みの Agent は
+# 読み込んだ内容（snapshot）を使うので、下書きと公開中の版がこの説明のままなら新しい説明にする。
+_PREVIOUS_BUILTIN_DESCRIPTIONS: dict[str, str] = {
+    RAG_CHAT_AGENT_ID: (
+        "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で"
+        "調べ、RAG の回答と根拠をそのまま返す業務 Agent。"
+    ),
+    RAG_SEARCH_AGENT_ID: (
+        "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
+        "回答と根拠をそのまま返す業務 Agent。"
+    ),
+}
+# 移行で足す版の注記（default は #5342 の見直し、ほかは説明の表記の見直し）。
+_BUILTIN_MIGRATION_NOTES: dict[str, str] = {
+    DEFAULT_AGENT_ID: "組み込みの業務 Agent の見直し（RAG チャット＋データ）",
+    RAG_CHAT_AGENT_ID: "組み込みの業務 Agent の説明の表記の見直し",
+    RAG_SEARCH_AGENT_ID: "組み込みの業務 Agent の説明の表記の見直し",
+}
+
+
 def _builtin_agents() -> list[AgentProfile]:
     """組み込みの業務 Agent（#5342・#5837）。並びは BUILTIN_AGENT_IDS と同じ。
 
@@ -6990,7 +7010,7 @@ def _builtin_agents() -> list[AgentProfile]:
             id=RAG_CHAT_AGENT_ID,
             name="RAG チャットアシスタント",
             description=(
-                "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で"
+                "社内の資料を RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張）で"
                 "調べ、RAG の回答と根拠をそのまま返す業務 Agent。"
             ),
             instructions=_RAG_CHAT_STEP,
@@ -7001,7 +7021,7 @@ def _builtin_agents() -> list[AgentProfile]:
             id=RAG_SEARCH_AGENT_ID,
             name="RAG 検索アシスタント",
             description=(
-                "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
+                "社内の資料を基本の検索（登録済み Q&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
                 "回答と根拠をそのまま返す業務 Agent。"
             ),
             instructions=_RAG_SEARCH_STEP,
@@ -7053,8 +7073,20 @@ def _content_of(item: AgentProfile | AgentVersion) -> dict[str, Any]:
     return {field: getattr(item, field) for field in _BUILTIN_CONTENT_FIELDS}
 
 
-def _is_previous_default(item: AgentProfile | AgentVersion) -> bool:
-    return item.name == _LEGACY_DEFAULT_AGENT_NAME or _content_of(item) == _PREVIOUS_DEFAULT_CONTENT
+def _is_previous_builtin(
+    agent_id: str, item: AgentProfile | AgentVersion, builtin: AgentProfile
+) -> bool:
+    """`item` が組み込みの Agent の前の内容のまま（利用者が変えていない）か。"""
+    if agent_id == DEFAULT_AGENT_ID:
+        return (
+            item.name == _LEGACY_DEFAULT_AGENT_NAME
+            or _content_of(item) == _PREVIOUS_DEFAULT_CONTENT
+        )
+    previous_description = _PREVIOUS_BUILTIN_DESCRIPTIONS.get(agent_id)
+    return previous_description is not None and _content_of(item) == {
+        **_content_of(builtin),
+        "description": previous_description,
+    }
 
 
 def _migrate_loaded_agents(
@@ -7079,6 +7111,8 @@ def _migrate_builtin_agent(agent: AgentProfile) -> AgentProfile | None:
     - default（#1573・#5342）: 下書きが前の組み込みの内容（「汎用業務 Agent」の名前のままか、#5342
       より前の「資料・データ横断アシスタント」の内容）のままなら、新しい内容にし、公開中の版も前の
       内容なら次の版として公開する（前の版は残す）。利用者が変えた内容・モデル・データの範囲は残す。
+    - rag-chat・rag-search（#6323）: 下書きが説明の表記を直す前の組み込みの内容のままなら、default
+      と同じ形で新しい説明にし、公開中の版も前の内容なら次の版として公開する。
     - rag-research（#5342 で廃止）: 下書きとすべての版が前の組み込みの内容のままなら外し、変えて
       いたら組織の業務 Agent（由来 runtime）として残す（消えたスキルは画面が示す）。
     """
@@ -7087,20 +7121,20 @@ def _migrate_builtin_agent(agent: AgentProfile) -> AgentProfile | None:
             _content_of(item) == _PREVIOUS_RAG_RESEARCH_CONTENT for item in agent.versions
         )
         return None if unchanged else agent.model_copy(deep=True, update={"source": "runtime"})
-    if agent.id != DEFAULT_AGENT_ID or not _is_previous_default(agent):
+    builtin = next((item for item in _builtin_agents() if item.id == agent.id), None)
+    if builtin is None or not _is_previous_builtin(agent.id, agent, builtin):
         return agent
-    builtin = next(item for item in _builtin_agents() if item.id == DEFAULT_AGENT_ID)
     content = _content_of(builtin)
     published = agent.published()
     versions = [item.model_copy(deep=True) for item in agent.versions]
     published_version = agent.published_version
-    if published is None or _is_previous_default(published):
+    if published is None or _is_previous_builtin(agent.id, published, builtin):
         published_version = max((item.version for item in versions), default=0) + 1
         base = published if published is not None else agent
         versions.append(
             AgentVersion(
                 version=published_version,
-                note="組み込みの業務 Agent の見直し（RAG チャット＋データ）",
+                note=_BUILTIN_MIGRATION_NOTES[agent.id],
                 model_id=base.model_id,
                 data_scopes=deepcopy(base.data_scopes),
                 **content,

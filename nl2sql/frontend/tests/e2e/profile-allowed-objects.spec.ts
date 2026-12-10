@@ -1696,7 +1696,7 @@ test("新規作成の最初の保存で、保存・Oracle 反映の経過を出�
   await expect(page).toHaveURL(/profile=created-profile/);
   const status = page.getByTestId("profile-save-progress");
   await expect(status).toBeVisible();
-  await expect(status).toContainText("業務プロファイル保存・Oracle反映");
+  await expect(status).toContainText("業務プロファイル保存・Oracle 反映");
   await expect(page.getByTestId("profile-save-step-rebuild_agent_assets")).toBeVisible();
   await expect(status).toHaveAttribute("data-job-status", "succeeded", { timeout: 15_000 });
   for (const step of ["save_profile", "sync_oracle_profile", "rebuild_agent_assets", "verify"]) {
@@ -3762,7 +3762,7 @@ test("DBMS_CLOUD_AI Profile の反映後に Agent アセットの再構築だけ
   );
   // DBMS_CLOUD_AI Profile は反映済みなので、「Oracle 反映に失敗」とは書かない。
   await expect(status).not.toContainText("Oracle 反映に失敗しました");
-  await expect(status).not.toContainText("Oracleへの反映を完了できませんでした");
+  await expect(status).not.toContainText("Oracle への反映を完了できませんでした");
   await expect(status).toContainText("DBMS_CLOUD_AI Profile への反映は完了しました");
   await expect(status).toContainText("Select AI Agent アセットの再構築に失敗しました");
   await expect(status.getByRole("button", { name: "Oracle 反映を再試行" })).toBeVisible();

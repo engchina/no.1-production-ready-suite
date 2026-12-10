@@ -658,7 +658,7 @@ def _oci_invalid_config_message(error: Exception) -> str:
         return (
             "OCI 認証設定の fingerprint が不正です。"
             "システム設定 > OCI 認証で API key fingerprint を"
-            "16 進数のコロン区切り形式に修正してください。"
+            " 16 進数のコロン区切り形式に修正してください。"
         )
     return "OCI 認証設定が不正です。システム設定 > OCI 認証で設定を確認してください。"
 

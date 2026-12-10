@@ -45,7 +45,7 @@ MAX_APPROVED_FAQ_ANSWER_LENGTH = 20000
 
 @dataclass(frozen=True)
 class ApprovedFaqRecord:
-    """登録済みQ&A 1 件（質問と回答。status・source・timestamps は保存の管理の値）。"""
+    """登録済み Q&A 1 件（質問と回答。status・source・timestamps は保存の管理の値）。"""
 
     id: str
     question: str
@@ -155,7 +155,7 @@ def load_approved_faq_excel_rows(path: str | Path) -> list[ApprovedFaqImportRow]
     """Excel の先頭のシートの QUESTION / ANSWER 列から FAQ 取込行を読み込みます（ほかの列は読まない）。"""
     file_path = Path(path)
     if not file_path.exists():
-        raise ValueError("Excelファイルが見つかりません。")
+        raise ValueError("Excel ファイルが見つかりません。")
     try:
         import pandas as pd
     except ImportError as exc:  # pragma: no cover - depends on deployment packaging
@@ -169,11 +169,11 @@ def load_approved_faq_excel_rows(path: str | Path) -> list[ApprovedFaqImportRow]
         raise ValueError(f"Excel の読み込みに失敗しました: {exc}") from exc
 
     if frame.empty:
-        raise ValueError("Excelファイルにデータがありません。")
+        raise ValueError("Excel ファイルにデータがありません。")
 
     columns = {_column_key(column): column for column in frame.columns}
     if any(name not in columns for name in APPROVED_FAQ_EXCEL_COLUMNS):
-        raise ValueError("Excelには QUESTION と ANSWER 列が必要です。")
+        raise ValueError("Excel には QUESTION と ANSWER 列が必要です。")
 
     question_column = columns["QUESTION"]
     answer_column = columns["ANSWER"]
@@ -620,13 +620,13 @@ def approved_faq_feedback_skip_reason(record: dict[str, Any]) -> str:
     )
     if str(record.get("feedback_type") or "").strip() != "correct":
         has_answer = _clean_multiline_text(record.get("corrected_answer"), MAX_APPROVED_FAQ_ANSWER_LENGTH)
-        return "" if question and has_answer else "FAQへ反映する回答がありません。"
+        return "" if question and has_answer else "FAQ へ反映する回答がありません。"
     # ponytail: 「回答できない」の判定は insufficient_reason と confidence=low の組で近似する。
     # 一部だけ不足する回答も insufficient_reason を持つため、これだけでは除外しない。
     if str(answer_trace.get("insufficient_reason") or "").strip() and str(answer_trace.get("confidence") or "").strip() == "low":
         return "根拠不足の回答は FAQ 化しません。登録する内容がある場合は修正回答を入力してください。"
     if not question or not _clean_multiline_text(answer_trace.get("answer_text"), MAX_APPROVED_FAQ_ANSWER_LENGTH):
-        return "FAQへ反映する回答がありません。"
+        return "FAQ へ反映する回答がありません。"
     return ""
 
 

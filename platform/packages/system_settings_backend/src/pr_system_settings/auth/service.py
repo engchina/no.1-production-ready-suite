@@ -543,7 +543,7 @@ class AuthService:
         self._assert_actor_can_assign_roles(actor, normalized_role_ids)
         normalized_login_user_id = login_user_id.strip()
         if normalized_login_user_id.casefold() == FIXED_ADMIN_LOGIN_USER_ID:
-            raise SecurityApiError(409, "system_admin は構成管理者専用のログインユーザーIDです。")
+            raise SecurityApiError(409, "system_admin は構成管理者専用のログインユーザー ID です。")
         password = temporary_password or generate_temporary_password()
         self._validate_new_password(password, normalized_login_user_id)
         user = UserRecord(
@@ -1283,7 +1283,7 @@ class AuthService:
         ):
             raise SecurityApiError(
                 400,
-                "新しいパスワードは12〜30文字で、大文字・小文字・数字を含め、"
+                "新しいパスワードは 12〜30 文字で、大文字・小文字・数字を含め、"
                 "admin と二重引用符を含めないでください。",
             )
 

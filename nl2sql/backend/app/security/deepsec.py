@@ -206,7 +206,7 @@ def _validate_data_user_password(value: str) -> str:
     if len(value) < 12 or len(value) > 256 or _has_forbidden_password_char(value) or "${" in value:
         raise SecurityApiError(
             400,
-            "NL2SQL_ORACLE_DEEPSEC_DATA_USER_PASSWORD は12〜256文字で、"
+            "NL2SQL_ORACLE_DEEPSEC_DATA_USER_PASSWORD は 12〜256 文字で、"
             "二重引用符・「${」・制御文字を含めずに指定してください。",
         )
     return value
@@ -571,7 +571,7 @@ def _scope_filter_predicate(
         if value_type not in {"TEXT", "NUMBER"} or operator != "EQ":
             raise SecurityApiError(
                 400,
-                "ログインユーザーID scope 値は文字列列または NUMBER 列の "
+                "ログインユーザー ID scope 値は文字列列または NUMBER 列の "
                 "EQ 条件でのみ指定できます。",
             )
         context_value = _DEEPSEC_LOGIN_USER_ID_CONTEXT_EXPR

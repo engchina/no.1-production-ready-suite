@@ -40,7 +40,7 @@ APPROVED_FAQ_ANSWER_STAGE = "approved_faq_answer"
 # 回答の診断の ``answer_source`` の値。
 APPROVED_FAQ_ANSWER_SOURCE = "approved_faq"
 APPROVED_FAQ_NOT_FOUND_MESSAGE = (
-    "選んだQ&Aが見つかりません。Q&Aの提示がオフになったか、削除された可能性があります。"
+    "選んだ Q&A が見つかりません。Q&A の提示がオフになったか、削除された可能性があります。"
     "もう一度送信して選び直してください。"
 )
 
@@ -70,7 +70,7 @@ def approved_faq_outcome(selected: Mapping[str, str]) -> AnswerOutcome:
             "models": {"embedding": "", "rerank": ""},
         },
         # 回答の安全チェックが照合する根拠は、選んだ FAQ だけ。
-        context_text=f"登録済みQ&Aの質問: {question}\n登録済みQ&Aの回答: {answer}",
+        context_text=f"登録済み Q&A の質問: {question}\n登録済み Q&A の回答: {answer}",
     )
 
 

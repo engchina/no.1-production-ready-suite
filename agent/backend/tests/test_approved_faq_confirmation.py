@@ -249,7 +249,7 @@ def test_the_chosen_faq_is_sent_by_the_runtime_in_the_next_run(
     assert calls[1]["arguments"]["skip_approved_faq"] is True
     assert "approved_faq_id" not in calls[1]["arguments"]
     instructions = str(model.calls[0].system_instructions)
-    assert f"登録済みQ&A「{CANDIDATES[1][1]}」を選びました" in instructions
+    assert f"登録済み Q&A「{CANDIDATES[1][1]}」を選びました" in instructions
     assert "faq-2" not in instructions
     assert second.confirmations == []
     state = run_support_task(second)
@@ -501,7 +501,7 @@ def test_chat_chosen_faq_answer_is_the_final_answer(
     assert calls[0]["arguments"]["approved_faq_id"] == "faq-2"
     assert calls[0]["arguments"]["search_answer_profile_id"] == PROFILE
     instructions = str(model.calls[0].system_instructions)
-    assert f"登録済みQ&A「{CANDIDATES[1][1]}」を選びました" in instructions
+    assert f"登録済み Q&A「{CANDIDATES[1][1]}」を選びました" in instructions
     # 登録済みの回答が、そのまま Run の回答になる（モデルは書かない）。
     assert _answer_text(second) == FAQ_ANSWER
     assert second.confirmations == []

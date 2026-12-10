@@ -59,7 +59,7 @@ test("security create forms bind server field errors without parsing Japanese st
   assert.match(users, /id="security-user-login-user-id"[^>]*?error=\{fieldErrors\.loginUserId\}/u);
   assert.match(roles, /"\/role_code": "roleCode"/u);
   assert.match(roles, /id="security-role-code"[^>]*?error=\{fieldErrors\.roleCode\}/u);
-  assert.doesNotMatch(users, /このログインユーザーIDは既に使用されています/u);
+  assert.doesNotMatch(users, /このログインユーザー ID は既に使用されています/u);
   assert.doesNotMatch(roles, /このロールコードは既に使用されています/u);
 });
 

@@ -3085,7 +3085,7 @@ class SelectAiFeedbackAddRequest(BaseModel):
     @model_validator(mode="after")
     def validate_feedback_payload(self) -> SelectAiFeedbackAddRequest:
         if self.feedback_type == "negative" and not self.response.strip():
-            raise ValueError("negative feedback では修正SQL(response)が必須です。")
+            raise ValueError("negative feedback では修正 SQL(response)が必須です。")
         return self
 
 

@@ -5730,7 +5730,7 @@ async def _run_pinned_ingestion_job(
 
     async def write_attempt_receipt(payload: dict[str, Any]) -> None:
         if job.recipe_id is None or job.recipe_revision is None:
-            raise RuntimeError("受理記録をjobの処理レシピへ束縛できません。")
+            raise RuntimeError("受理記録を job の処理レシピへ束縛できません。")
         receipt = AttemptReceipt.model_validate(
             {
                 **payload,
@@ -5745,7 +5745,7 @@ async def _run_pinned_ingestion_job(
         if not await oracle.save_ingestion_attempt_receipt(
             job.id, receipt, attempt_count=job.attempt_count, lease_owner=lease_owner
         ):
-            raise RuntimeError("取込jobの試行又はleaseが変わったため受理記録を保存できません。")
+            raise RuntimeError("取込 job の試行又は lease が変わったため受理記録を保存できません。")
 
     # レシピ経路で「現在ジョブ完了後に自動投入すべき次フェーズ」を受け取る。投入は現在ジョブが
     # SUCCEEDED になった後(レシピ行ロックのガードを通過できる状態)に行う。
@@ -6271,7 +6271,7 @@ def _require_recipe_for_prepared(variant: str) -> None:
     if variant == "prepared":
         raise HTTPException(
             status_code=400,
-            detail="処理後ファイルを取得するには、処理レシピを指定したURLを使用してください。",
+            detail="処理後ファイルを取得するには、処理レシピを指定した URL を使用してください。",
         )
 
 

@@ -200,8 +200,8 @@ NEXT_STEP_RETRY_WITHOUT_CLARIFICATION = "retry_without_clarification"
 # 登録済みQ&Aの候補を利用者が選ぶ確認のカードを待つ（#5134）。
 NEXT_STEP_WAIT_APPROVED_FAQ_CHOICE = "wait_for_approved_faq_choice"
 APPROVED_FAQ_CHOICE_INSTRUCTION = (
-    "## Step 1: 登録済みQ&Aの選択を待つ\n"
-    "質問に近い登録済みQ&Aの候補があり、利用者がその中から選ぶ確認のカードが出ます。"
+    "## Step 1: 登録済み Q&A の選択を待つ\n"
+    "質問に近い登録済み Q&A の候補があり、利用者がその中から選ぶ確認のカードが出ます。"
     "候補を本文に並べず、自分で選ばず、ほかのツールも呼ばずに、候補から選んでほしいことを"
     "1 文で伝えて回答を終えてください。"
 )

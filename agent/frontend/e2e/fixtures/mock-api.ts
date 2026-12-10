@@ -1594,7 +1594,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     if (method === "POST" && at("auth", "login")) {
       const account = state.auth.accounts[String(body.login_user_id ?? "")];
       if (!account || account.password !== body.password) {
-        throw new HttpError(401, "ログインユーザーIDまたはパスワードを確認してください。", "auth.invalid_credentials");
+        throw new HttpError(401, "ログインユーザー ID またはパスワードを確認してください。", "auth.invalid_credentials");
       }
       state.auth.currentUser = clone(account.user);
       return state.auth.currentUser;

@@ -4,8 +4,8 @@ Production Ready RAG・NL2SQL の MCP を使って調べるスキルと、Agent 
 
 | スキル | 使う MCP サーバー | 使う場面 |
 |---|---|---|
-| [`rag-chat`](./rag-chat/SKILL.md)（RAG チャット） | `rag` | 社内の資料に、RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で答える。RAG の回答をそのまま返す |
-| [`rag-search`](./rag-search/SKILL.md)（RAG 検索） | `rag` | 社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べる。RAG の回答をそのまま返す |
+| [`rag-chat`](./rag-chat/SKILL.md)（RAG チャット） | `rag` | 社内の資料に、RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張）で答える。RAG の回答をそのまま返す |
+| [`rag-search`](./rag-search/SKILL.md)（RAG 検索） | `rag` | 社内の資料を基本の検索（登録済み Q&A・業務ガイド・根拠の拡張なし）で調べる。RAG の回答をそのまま返す |
 | [`rag-chat-and-data`](./rag-chat-and-data/SKILL.md)（RAG チャット＋データ） | `rag`・`nl2sql` | 資料（`rag_chat`）と業務データの両方が要る調査。RAG の回答と業務データの値を合わせて答える |
 | [`rag-search-and-data`](./rag-search-and-data/SKILL.md)（RAG 検索＋データ） | `rag`・`nl2sql` | 資料（`rag_search`）と業務データの両方が要る調査 |
 | [`structured-data-query`](./structured-data-query/SKILL.md)（構造化データ照会） | `nl2sql` | 業務データの件数・金額・一覧を SQL で照会する |
@@ -15,7 +15,7 @@ Production Ready RAG・NL2SQL の MCP を使って調べるスキルと、Agent 
 | [`markdown-create`](./markdown-create/SKILL.md)（Markdown 作成） | なし（Agent の業務 Agent のツール `markdown_create`） | 利用者の依頼に応じて Markdown のファイル（.md。表・コードブロック・脚注・Mermaid の図を含む）を新しく作る。**Agent の業務 Agent だけで使える**（#5867） |
 | [`aidp-agent`](./aidp-agent/SKILL.md)（AI Data Platform の Agent） | なし（Agent の接続 `aidp` のツール `send_message`。A2A） | Oracle AI Data Platform に配備した Agent にテキストの依頼を送り、その応答で答える。**Agent の業務 Agent だけで使える**。Oracle AI Data Platform を配備した構成（`PLATFORM_AIDP_OCID` がある）にだけ登録され、接続 `aidp` に Agent の endpoint の URL を設定するまでは使えない（#5932） |
 
-RAG だけのスキル（`rag-chat`・`rag-search`）は metadata の `production-ready-final-answer-tools` に回答のツールを宣言し、組み込みの Agent はそのツールの回答（登録済みQ&Aの候補・業務ガイドの確認を含む）をそのまま Run の回答にする（回答の書き方は RAG の検索・回答プロファイルで設定する）。
+RAG だけのスキル（`rag-chat`・`rag-search`）は metadata の `production-ready-final-answer-tools` に回答のツールを宣言し、組み込みの Agent はそのツールの回答（登録済み Q&A の候補・業務ガイドの確認を含む）をそのまま Run の回答にする（回答の書き方は RAG の検索・回答プロファイルで設定する）。
 
 `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create` が使うツール（`xlsx_create`・`docx_create`・`pptx_create`・`markdown_create`）は Agent の中にだけあり、MCP サーバーでは提供しない。Agent の組み込みの業務 Agent では「ファイル作成アシスタント」（この 4 つだけ。内容は会話と添付から取る）がこの 4 つを使い、どの形式で作るかはモデルが選ぶ。調べるスキルと組み合わせるときは、利用者が業務 Agent にスキルを選ぶ。plugin で外部の Agent に入っても、そこでは使えない（`compatibility` に書いてある）。`aidp-agent` が使う `send_message` も Agent の中の接続（A2A）のツールで、外部の Agent では使えない。`xlsx-create`・`docx-create`・`pptx-create` は [anthropics/skills](https://github.com/anthropics/skills) の `skills/xlsx`・`skills/docx`・`skills/pptx`（Apache License 2.0）の指針を元にしており、`markdown-create` は [K-Dense-AI/claude-scientific-skills](https://github.com/K-Dense-AI/claude-scientific-skills) の `skills/markdown-mermaid-writing`（Apache License 2.0。元の出典は SuperiorByteWorks-LLC/agent-project）と [github/awesome-copilot](https://github.com/github/awesome-copilot) の Markdown の instructions（MIT License）を元にしている。許諾の全文（`LICENSE.txt`。MIT License の全文は `NOTICE`）と出典・変更点（`NOTICE`）をそれぞれのフォルダに置く。
 
@@ -111,7 +111,7 @@ claude -p "経費の精算の申請期限はいつまでですか？期限を過
 
 ### 長くかかるツール
 
-- `rag_chat`・`rag_search` は回答を作るので、モデルを 1 回以上呼ぶ（回答文の生成。根拠が長いときは分割して読む）。#1864 の計測（`openai.gpt-oss-120b`、代表の 9 問）では 1 回 18〜112 秒（平均 47 秒）。ツールの処理の全体（登録済みQ&Aの照会・プロファイルの自動の選択・回答・根拠の整形）をサーバーの上限（設定で最大 1200 秒、既定 600 秒。`RAG_ANSWER_TIMEOUT_SECONDS`）の 1 つの期限で終え、超えると `isError: true`（`HTTP_504`）を返す。
+- `rag_chat`・`rag_search` は回答を作るので、モデルを 1 回以上呼ぶ（回答文の生成。根拠が長いときは分割して読む）。#1864 の計測（`openai.gpt-oss-120b`、代表の 9 問）では 1 回 18〜112 秒（平均 47 秒）。ツールの処理の全体（登録済み Q&A の照会・プロファイルの自動の選択・回答・根拠の整形）をサーバーの上限（設定で最大 1200 秒、既定 600 秒。`RAG_ANSWER_TIMEOUT_SECONDS`）の 1 つの期限で終え、超えると `isError: true`（`HTTP_504`）を返す。
 - **推奨の待ち時間は 1260 秒**（`MCP_TOOL_TIMEOUT=1260000`）。サーバーの上限（設定で最大 1200 秒）より長くし、時間切れはサーバーのエラー（どの工程で切れたか付き）で受け取る。配備の Nginx の待ち時間（1260 秒）と同じ。
 - **Claude Code の待ち時間**: `MCP_TOOL_TIMEOUT` の全体の既定は `100000000` ミリ秒（約 28 時間）。60 秒なのは HTTP の 1 要求の最初の応答までのタイマーで、`MCP_TOOL_TIMEOUT` を 60000 より大きくするとこのタイマーも延びる。SSE の進み具合があれば、既定でも 60 秒では切れない。`MCP_TOOL_TIMEOUT` は進み具合では延びない固定の上限。
 - **進み具合の通知（progress）**: client が `tools/call` に `_meta.progressToken` を付け、`Accept` に `text/event-stream` を含めると、応答は SSE になり、10 秒ごとと工程が変わるたびに `notifications/progress`（`message` は「経過 30 秒: 根拠確認（1回目）」の形）を送ってから結果を送る。進み具合を受けて待ち時間を延ばす client（MCP の SDK の `resetTimeoutOnProgress`）なら、待ち時間が短くても切れない。

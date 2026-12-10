@@ -1163,7 +1163,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     const notice = answer.getByTestId("answer-citation-missing");
     // 色だけにしない: 見出しと文で示す。回答の本文の下に、畳まずに出す。
     await expect(notice).toContainText("本文と根拠を対応付けられませんでした");
-    await expect(notice).toContainText("下の根拠の一覧で内容を確かめてください。");
+    await expect(notice).toContainText("根拠の一覧で内容を確かめてください。");
     await expect(answer.getByTestId("answer-notices")).toHaveCount(1);
     await expectNoPageOverflow(page);
     await notice.screenshot({ path: testInfo.outputPath("citation-missing.png") });
@@ -1572,7 +1572,7 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       {key: "root", spec: ragSpan.root(), at: [0, 2]},
       {key: "search", spec: ragSpan.step("文書検索"), at: [0, 2]},
       {key: "native", spec: ragSpan.step("原質問をベクトル検索と全文検索で探す", "search"), at: [.1,1], details: {fields: [
-        {label: "目的", value: "原質問の埋め込みと本文を使い、Oracle の1回の呼び出しでベクトル・全文検索と WRRF の融合を行います。"},
+        {label: "目的", value: "原質問の埋め込みと本文を使い、Oracle の 1 回の呼び出しでベクトル・全文検索と WRRF の融合を行います。"},
         {label: "検索 1 の入力", value: "合成の質問"},
         {label: "指標", value: "Oracle WRRF（大きい順・確率ではありません）"},
       ], lines: ["ベクトル順位: 1 / 全文順位: 2"]}},
@@ -1586,7 +1586,7 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       await inspectTraceStep(page, timeline, spanStepId(key));
       const inspector = page.locator("[data-trace-inspector]");
       if (key === "native") {
-        await expect(inspector).toContainText("Oracle の1回の呼び出し");
+        await expect(inspector).toContainText("Oracle の 1 回の呼び出し");
         await expect(inspector).toContainText("ベクトル順位: 1 / 全文順位: 2");
       } else {
         await expect(inspector).toContainText("10：1");

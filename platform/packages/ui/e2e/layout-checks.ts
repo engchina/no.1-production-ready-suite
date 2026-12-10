@@ -1369,10 +1369,11 @@ export interface ClippedNameText {
  *   （全体は `title`）が、右端の状態・理由のバッジに幅を奪われて行の幅の半分より狭く切れていれば返す
  *   （狭い一覧ではバッジを補足の行へ回し、名前に行の幅をすべて渡す）。
  * - 一覧の表（`DataTable`。`[data-data-table]`）のセルの中で、`text-overflow: ellipsis`（`truncate`）か行数
- *   （`line-clamp-*`）で実際に省略している文のうち、全体を見る手段の無いものを返す（#6320）。手段があるとみなすのは、
- *   自分か祖先（セルの中）に `title` がある・行の題名（`RowTitleButton`。切り詰めると Tooltip）の中・共有の
- *   `ClampedText`（省略したときだけ `title`。全文は詳細）・選択欄（`role="combobox"`・`select`。開くと全体が見える）の
- *   中のもの。名前は省略せずに折り返す。
+ *   （`line-clamp-*`）で実際に省略している文のうち、規則で省略を許した所の外にあるものを返す（#6320）。許すのは、
+ *   照合・コピー用の識別子（`IdentifierText` の `data-identifier="truncate"`）・行の題名（`RowTitleButton`。切り詰めると
+ *   Tooltip、全文は詳細）・共有の `ClampedText`（全文は詳細）・選択欄（`role="combobox"`・`select`。開くと全体が見える）・
+ *   理由を書いて印を付けた所（`data-clip-allowed`。その場で開ける・別の画面で全件を見る など）の中だけ。`title` が
+ *   あるだけでは許さない（タッチ・キーボードで出ない）。名前は省略せずに折り返す。
  */
 export async function findClippedNameTexts(page: EvaluatePage): Promise<ClippedNameText[]> {
   return page.evaluate(() => {
@@ -1414,12 +1415,14 @@ export async function findClippedNameTexts(page: EvaluatePage): Promise<ClippedN
         const lineClamped = clampValue !== "" && clampValue !== "none" && el.scrollHeight > el.clientHeight + 1;
         if (!ellipsis && !lineClamped) continue;
         if (!el.checkVisibility() || !(el.textContent ?? "").trim()) continue;
-        // 選択欄の値（開くと全体が見える）は省略してよい（docs/agents/ui.md「切れてはいけない文字」）。
-        if (el.closest("[data-row-title-button], [data-clamped-text], [role='combobox'], select")) continue;
-        let titled: HTMLElement | null = el;
-        while (titled && titled !== cell && !titled.getAttribute("title")) titled = titled.parentElement;
-        if (titled && titled !== cell) continue;
-        if (cell.getAttribute("title")) continue;
+        // 規則で省略を許した所だけを外す（docs/agents/ui.md「切れてはいけない文字」）。title だけでは許さない。
+        if (
+          el.closest(
+            "[data-identifier='truncate'], [data-row-title-button], [data-clamped-text], [role='combobox'], select, [data-clip-allowed]"
+          )
+        ) {
+          continue;
+        }
         results.push({
           kind: "table-cell-text",
           text: (el.textContent ?? "").trim().slice(0, 40),

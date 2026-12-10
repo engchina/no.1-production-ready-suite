@@ -1318,18 +1318,16 @@ _QUESTION_SLOT_LABELS = (
     "抽出項目",
     "抽出条件",
     "条件",
-    "WHERE条件",
     "WHERE 条件",
     "検索条件",
     "集計内容（件数・合計・平均など）",
     "集計単位（グループ化）",
     "並び替え（項目と昇順／降順）",
-    "表示件数（上位N件）",
+    "表示件数（上位 N 件）",
 )
 _QUESTION_FILTER_SLOT_LABELS = (
     "抽出条件",
     "条件",
-    "WHERE条件",
     "WHERE 条件",
     "検索条件",
 )
@@ -22435,7 +22433,9 @@ class Nl2SqlService:
                 sql_text=sql_text,
                 stored_feedback_type=stored_feedback_type,
                 plsql_preview=plsql_preview,
-                warnings=["feedback response が空です。生成SQLまたは修正SQLを入力してください。"],
+                warnings=[
+                    "feedback response が空です。生成 SQL または修正 SQL を入力してください。"
+                ],
             )
         if not self._use_oracle_runtime():
             return SelectAiFeedbackAddData(
@@ -25750,7 +25750,7 @@ class Nl2SqlService:
     def quality_evaluation_engine_readiness(
         self, profile_id: str | None = None
     ) -> dict[Nl2SqlEngine, tuple[bool, str]]:
-        """SQL生成評価で strict 実行を試行できる engine を公開する。"""
+        """SQL 生成評価で strict 実行を試行できる engine を公開する。"""
 
         settings = get_settings()
         profile, profile_error = self._quality_evaluation_profile(profile_id)

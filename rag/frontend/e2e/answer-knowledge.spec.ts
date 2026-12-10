@@ -9,7 +9,7 @@ import {
   selectSearchAnswerProfile,
 } from "./_helpers";
 
-// rag_poc からの移植: プロファイルの知識(登録済みQ&A / 用語・同義語 / ドメインキーワード)、
+// rag_poc からの移植: プロファイルの知識(登録済み Q&A / 用語・同義語 / ドメインキーワード)、
 // 検索前の類似問提示、回答の根拠パネル。
 
 const envelope = (data: unknown) => ({ data, error_messages: [], warning_messages: [] });
@@ -45,7 +45,7 @@ const faqSuggestion = {
   score: 0.97,
 };
 
-// 登録済みQ&Aの一覧の 1 件（質問と回答だけ。#5107）。
+// 登録済み Q&A の一覧の 1 件（質問と回答だけ。#5107）。
 const faqRecord = {
   id: "faq-1",
   question: faqSuggestion.question,
@@ -154,22 +154,22 @@ for (const viewport of [
 
     const panel = page.getByRole("heading", { name: "プロファイルの知識" });
     await expect(panel).toBeVisible();
-    // 登録済みQ&Aを既定とし、主な利用段階に沿って並べる。
+    // 登録済み Q&A を既定とし、主な利用段階に沿って並べる。
     const tabs = page.getByRole("tablist", { name: "プロファイルの知識" }).getByRole("tab");
     await expect(tabs).toHaveText([
-      "登録済みQ&A",
+      "登録済み Q&A",
       "用語・同義語",
       "業務ガイド",
       "ドメインキーワード",
     ]);
-    await expect(page.getByRole("tab", { name: "登録済みQ&A" })).toHaveAttribute(
+    await expect(page.getByRole("tab", { name: "登録済み Q&A" })).toHaveAttribute(
       "aria-selected",
       "true"
     );
     await expect(page.getByRole("rowheader", { name: faqSuggestion.question })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Excel 取込" })).toBeVisible();
-    await expect(page.getByRole("switch", { name: "回答の前に関連するQ&Aを提示する" })).toBeVisible();
-    await page.getByRole("switch", { name: "回答の前に関連するQ&Aを提示する" }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole("switch", { name: "回答の前に関連する Q&A を提示する" })).toBeVisible();
+    await page.getByRole("switch", { name: "回答の前に関連する Q&A を提示する" }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("registered-qa.png") });
 
     await page.getByRole("tab", { name: "ドメインキーワード" }).click();
@@ -224,13 +224,13 @@ test("質問履歴の候補を取得せず、質問欄から検索できる", as
   expect(candidateRequests).toEqual([]);
   await expectNoPageOverflow(page);
 });
-test("RAG 検索は登録済みQ&Aを提示せずに回答と根拠パネルを表示する（#5332）", { tag: "@responsive" }, async ({ page }) => {
+test("RAG 検索は登録済み Q&A を提示せずに回答と根拠パネルを表示する（#5332）", { tag: "@responsive" }, async ({ page }) => {
   await mockCommon(page);
   await mockSearchAnswerProfileApi(page, { suggestions: [faqSuggestion] });
   await mockAnswerStream(page);
 
   await selectSearchAnswerProfileAndAsk(page, "受注を取り消すには？");
-  await expect(page.getByRole("heading", { name: "質問に近い登録済みQ&Aがあります" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "質問に近い登録済み Q&A があります" })).toHaveCount(0);
 
   // 回答の記録の詳細は、処理の経過の中の「処理の詳細」に畳む（#2096 / #2325。旧「回答の根拠と実行記録」）。
   const process = page.getByRole("region", { name: "処理の経過" });
@@ -361,7 +361,7 @@ test("FAQ の追加と用語・同義語の保存は、未入力を欄の下に�
   });
 
   await page.goto("/search-answer-profiles?id=bv-1");
-  await page.getByRole("tab", { name: "登録済みQ&A" }).click();
+  await page.getByRole("tab", { name: "登録済み Q&A" }).click();
   const add = page.getByRole("button", { name: "追加", exact: true });
   await expect(add).toBeEnabled();
   await add.click();
@@ -405,7 +405,7 @@ test("検索・回答プロファイルごとに類似問の提示をオン / �
   });
 
   await page.goto("/search-answer-profiles?id=bv-1");
-  const toggle = page.getByRole("switch", { name: "回答の前に関連するQ&Aを提示する" });
+  const toggle = page.getByRole("switch", { name: "回答の前に関連する Q&A を提示する" });
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -441,7 +441,7 @@ test("キーワードの Excel 取込はプレビュー・未保存保護・追�
   const button = page.getByRole("button", { name: "取込", exact: true });
   await editor.fill("未保存語");
   await expect(button).toBeDisabled();
-  await expect(page.getByText("左の変更を保存してから取り込んでください。")).toBeVisible();
+  await expect(page.getByText("未保存の変更を保存してから取り込んでください。")).toBeVisible();
   await editor.fill("既存語");
   await button.click();
   await expect(editor).toHaveValue("既存語\n追加語\n条件語");
@@ -570,7 +570,7 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
     route.fulfill(failed(422, ["合成の取り込みの失敗の理由。"])),
   );
   await page.goto("/search-answer-profiles?id=bv-1");
-  await page.getByRole("tab", { name: "登録済みQ&A" }).click();
+  await page.getByRole("tab", { name: "登録済み Q&A" }).click();
 
   // 追加: 入力を残したまま、「追加」の直下に出す（Toast だけにしない）。
   await page.locator("#approved-faq-question").fill("合成の質問 B");

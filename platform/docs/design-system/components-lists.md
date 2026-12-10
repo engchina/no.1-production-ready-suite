@@ -460,7 +460,7 @@ import { ClampedText } from "@production-ready/ui";
 - 語の途中でも折り返す（`[overflow-wrap:anywhere]`。`break-words` を併せない）。`maxLines` 行を超えたら末尾を「…」で省略する。
 - 実際に省略しているときだけ全文を `title` に入れる（幅が変わるたびに測り直す）。キーボード・タッチの利用者は、同じ行の名前のリンク・行の題名のボタンで開く詳細で全文を読む。
 - 印は `data-clamped-text`（e2e の `findClippedNameTexts` が、表のセルの省略の手段として数える）。
-- 使う画面: RAG のナレッジベースの一覧の説明、利用者フィードバックの一覧の低評価の理由・利用者コメント。単体テストは `packages/ui/tests/clamped-text.test.tsx`、実ブラウザは RAG `e2e/table-cell-text.spec.ts`。
+- 使う画面: RAG のナレッジベースの一覧の説明、利用者フィードバックの一覧の低評価の理由・利用者コメント、NL2SQL の Select AI のフィードバックの SQL。単体テストは `packages/ui/tests/clamped-text.test.tsx`、実ブラウザは RAG `e2e/table-cell-text.spec.ts`。
 
 ---
 

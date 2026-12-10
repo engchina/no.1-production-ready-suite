@@ -4066,7 +4066,7 @@ def _selected_parser_failure_message(
             f"選択した文書解析エンジン（{label}）は、XML の要素の木（tag / attr / children）の"
             "形の JSON だけを解析できます。この JSON はその形ではないため、取込を止めました。"
             "この文書の「処理レシピ」で「文書解析」を"
-            f"Unstructured などに変えてから再実行してください。{warning_suffix}"
+            f" Unstructured などに変えてから再実行してください。{warning_suffix}"
         )
     if warning == STRUCTURED_RECORDS_REQUIRES_JSONL_BACKEND_WARNING:
         return structured_records_requires_jsonl_backend_message(label) + warning_suffix
@@ -4081,7 +4081,7 @@ def _selected_parser_failure_message(
     if warning and warning.endswith("_adapter_package_missing"):
         return (
             f"選択した文書解析エンジン（{label}）の実行に必要なパッケージが"
-            "parser サービス内に見つかりません。取込を止めました。"
+            " parser サービス内に見つかりません。取込を止めました。"
             f"サービス管理画面で parser-{selected_backend.replace('_', '-')} "
             f"のイメージと依存関係を確認してから再実行してください。{warning_suffix}"
         )

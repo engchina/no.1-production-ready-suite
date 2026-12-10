@@ -32,7 +32,7 @@ class VisionTextSource:
             object.__setattr__(self, "record_id", self.element_id)
         if self.element_body_sha256 == "":
             if self.role != "image_description":
-                raise ValueError("画像本文の元要素hashが未記録です。")
+                raise ValueError("画像本文の元要素 hash が未記録です。")
             object.__setattr__(
                 self, "element_body_sha256", text_sha256(self.projection.answer_description)
             )
@@ -48,7 +48,7 @@ class VisionTextSource:
             or self.occurrence < 0
             or self.role not in ("image_description", "image_ocr", "image_table_supplement")
         ):
-            raise ValueError("画像本文の出現IDが不正です。")
+            raise ValueError("画像本文の出現 ID が不正です。")
 
 
 @dataclass(frozen=True)
@@ -219,7 +219,7 @@ def bind_element_vision(
 ) -> str:
     """producerが保持するIDと追加時点の位置を保存する。本文から位置を推定しない。"""
     if not element_id or not record_id:
-        raise ValueError("画像本文の結び付けに出所IDが必要です。")
+        raise ValueError("画像本文の結び付けに出所 ID が必要です。")
     source = VisionTextSource(element_id, 0, projection, role, record_id, text_sha256(body))
     ProjectedVisionText(body, tuple(VisionTextRange(start, end, source) for start, end in ranges))
     return json.dumps(

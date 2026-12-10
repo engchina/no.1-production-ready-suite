@@ -167,7 +167,7 @@ def test_promote_helpful_feedback_uses_saved_answer(monkeypatch: pytest.MonkeyPa
 @pytest.mark.parametrize(
     ("detail", "answer_record", "status", "message"),
     [
-        (_detail(corrected_answer=None), None, 409, "FAQへ反映する回答がありません"),
+        (_detail(corrected_answer=None), None, 409, "FAQ へ反映する回答がありません"),
         (
             _detail(rating="helpful", reason=None, comment=None, corrected_answer=None),
             {"diagnostics_json": {"confidence": "low", "insufficient_reason": "根拠がない"}},

@@ -3027,8 +3027,8 @@ test("構築段階は一般状態を日本語だけで表示し専門概念の�
   await expect(page.getByTestId("ontology-build-step-progress")).toContainText("5/5");
   expect(text!.indexOf("Markdown 下書き生成")).toBeLessThan(text!.indexOf("保存・最終確認"));
   await phases.getByText("関連概念の構築",{exact:true}).click();
-  await phases.getByText("主要概念（6種類）",{exact:true}).click();
-  await phases.getByText("補助概念（7種類）",{exact:true}).click();
+  await phases.getByText("主要概念（6 種類）",{exact:true}).click();
+  await phases.getByText("補助概念（7 種類）",{exact:true}).click();
   await expect(phases.getByText(/オブジェクト型（Object Type）/)).toBeVisible();
   await expect(phases.getByText(/オブジェクト集合（Object Set）/)).toBeVisible();
   await expect(page.getByTestId("ontology-typed-results")).toHaveCount(0);
@@ -3372,7 +3372,7 @@ for (const theme of ["light", "dark"]) {
       await expect(concepts.getByText("13種類の関連概念を抽出しています。",{exact:true})).toBeVisible();
       // 共有の Disclosure は見出しの文言を summary の中の span に置く（#397）。getByText は focus できない span を指すため、
       // キーボード操作は focus できる summary に対して行う（#424）。
-      const mainConcepts = concepts.locator("summary").filter({hasText:"主要概念（6種類）"});
+      const mainConcepts = concepts.locator("summary").filter({hasText:"主要概念（6 種類）"});
       await mainConcepts.focus(); await expect(mainConcepts).toBeFocused(); await page.keyboard.press("Enter");
       await expect(concepts.getByText(/オブジェクト型（Object Type）/)).toBeVisible();
       await progress.screenshot({path:testInfo.outputPath(`unified-progress-${theme}-${width}.png`)});

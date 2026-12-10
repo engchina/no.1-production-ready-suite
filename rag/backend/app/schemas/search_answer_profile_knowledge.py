@@ -48,7 +48,7 @@ class DomainKeywordSuggestionData(BaseModel):
 
 
 class ApprovedFaqRecordData(BaseModel):
-    """登録済みQ&A 1 件(質問と回答。#5107)。"""
+    """登録済み Q&A 1 件(質問と回答。#5107)。"""
 
     id: str
     question: str
@@ -208,7 +208,7 @@ class GuideConditionClarification(BaseModel):
     @model_validator(mode="after")
     def _unique_options(self) -> "GuideConditionClarification":
         if len(self.options) == 1 or (not self.options and not self.allow_other):
-            raise ValueError("選択肢は2つ以上、または自由入力だけの確認にしてください。")
+            raise ValueError("選択肢は 2 つ以上、または自由入力だけの確認にしてください。")
         ids = [option.id for option in self.options]
         if len(ids) != len(set(ids)):
             raise ValueError("選択肢の id が重複しています。")

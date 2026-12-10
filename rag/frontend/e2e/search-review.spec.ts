@@ -22,7 +22,7 @@ import {
 /**
  * RAG 検索のレビューで直した不具合の回帰テスト（#285）。
  * stream の途中の失敗・回答の評価先の検索・回答プロファイル・IME の確定の Enter・画面を離れたときの中断。
- * RAG 検索は登録済みQ&Aを提示しない（#5332）。
+ * RAG 検索は登録済み Q&A を提示しない（#5332）。
  */
 
 const envelope = (data: unknown) => ({ json: { data, error_messages: [], warning_messages: [] } });
@@ -134,10 +134,10 @@ for (const outcome of ["needs_clarification", "needs_human", "insufficient_evide
     await search(page, "対象の操作方法");
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
     await expect(page.getByText("一致する根拠が見つかりませんでした。")).toHaveCount(outcome === "insufficient_evidence" ? 1 : 0);
-    await expect(page.getByText("回答の前に確認が必要です。上の確認事項への回答を質問に含めて、もう一度検索してください。"))
+    await expect(page.getByText("回答の前に確認が必要です。確認事項への回答を質問に含めて、もう一度検索してください。"))
       .toHaveCount(outcome === "needs_clarification" ? 1 : 0);
     if (outcome === "needs_clarification") {
-      const hint = page.getByText("回答の前に確認が必要です。上の確認事項への回答を質問に含めて、もう一度検索してください。");
+      const hint = page.getByText("回答の前に確認が必要です。確認事項への回答を質問に含めて、もう一度検索してください。");
       await hint.scrollIntoViewIfNeeded();
       await expect(hint).toBeVisible();
     }
@@ -492,7 +492,7 @@ for (const viewport of [
 }
 
 
-test("RAG 検索は登録済みQ&Aを照会・提示せず、そのまま資料を検索する（#5332）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("RAG 検索は登録済み Q&A を照会・提示せず、そのまま資料を検索する（#5332）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const suggestCalls: string[] = [];
   await page.route("**/api/search-answer-profiles/*/approved-faq/suggest", (route) => {
     suggestCalls.push(route.request().url());
@@ -516,7 +516,7 @@ test("RAG 検索は登録済みQ&Aを照会・提示せず、そのまま資料�
   expect(requests[0]).toMatchObject({ query: "合成の設定 A", generate_answer: true });
   expect(requests[0]).not.toHaveProperty("approved_faq_id");
   await expect(page.getByText("合成の回答 A", { exact: true })).toBeVisible();
-  await expect(page.getByText("質問に近い登録済みQ&Aがあります")).toHaveCount(0);
+  await expect(page.getByText("質問に近い登録済み Q&A があります")).toHaveCount(0);
   expect(suggestCalls).toEqual([]);
   await expectNoPageOverflow(page);
   await page.screenshot({ path: testInfo.outputPath("search-basic-no-faq.png"), fullPage: true });

@@ -80,7 +80,7 @@ ATTACHMENT_EXCERPT_CHARACTERS = 2_000
 # 利用者が選んだ登録済みQ&Aの根拠（#5136）。
 APPROVED_FAQ_DOCUMENT_PREFIX = "approved_faq:"
 APPROVED_FAQ_EVIDENCE_TYPE = "approved_faq"
-APPROVED_FAQ_SOURCE_NAME = "登録済みQ&A"
+APPROVED_FAQ_SOURCE_NAME = "登録済み Q&A"
 # RAG の文書ではない根拠の document_id の接頭辞（RAG の文書・chunk の ID として扱わない）。
 NON_RAG_DOCUMENT_PREFIXES = (ATTACHMENT_DOCUMENT_PREFIX, APPROVED_FAQ_DOCUMENT_PREFIX)
 _ANSWER_USES = frozenset({"confirmed", "reference"})

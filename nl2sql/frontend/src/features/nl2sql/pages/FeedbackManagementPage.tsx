@@ -24,6 +24,7 @@ import { useSearchParams } from "react-router-dom";
 import {
   apiErrorMessage,
   Button,
+  ClampedText,
   Banner,
   EmptyState,
   FormSkeleton,
@@ -1785,9 +1786,8 @@ function FeedbackEntriesList({
       className: "align-top",
       headerClassName: "w-[58%] uppercase",
       render: (entry) => (
-        <p className="line-clamp-3 break-words font-mono text-xs leading-5 text-fg">
-          {entry.sql_text || "-"}
-        </p>
+        // 3 行で省略する。全文は行を選んだ右の詳細の SQL で読める（#6320）。
+        <ClampedText text={entry.sql_text || "-"} maxLines={3} className="font-mono text-xs leading-5 text-fg" />
       ),
     },
   ];

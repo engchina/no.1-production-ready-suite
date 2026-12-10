@@ -3133,7 +3133,7 @@ def _text_search_details(info: QuestionTextSearchInfo) -> list[str]:
     if info.error:
         return [f"全文検索のキーワード: 抽出に失敗（{info.error}）"]
     if info.tokenizer == "oracle_hybrid_index":
-        return ["全文検索の入力: 共通の検索語処理で全文式を作り、Oracle Hybrid Vector Indexへ渡します"]
+        return ["全文検索の入力: 共通の検索語処理で全文式を作り、Oracle Hybrid Vector Index へ渡します"]
     tokens = dict.fromkeys(info.tokens)
     for trace in info.tokenization_traces:
         tokens.update(dict.fromkeys(trace.get("tokens", ())))
@@ -3158,7 +3158,8 @@ def _add_text_search_details(step: _ExecutionStep, info: QuestionTextSearchInfo)
             step.field(f"検索文 {index} の全文検索入力", trace.get("native_search_text", ""))
             step.field(f"検索文 {index} の分割方法", "共通の検索語処理＋Oracle Hybrid Vector Index")
             step.add(
-                "全文式は共通の検索語処理で作成します（Sudachi、利用できない場合は文字種分割）。Oracle内部の展開結果はAPIから返されません。"
+                "全文式は共通の検索語処理で作成します（Sudachi、利用できない場合は文字種分割）。"
+                "Oracle 内部の展開結果は API から返されません。"
             )
             continue
         method = "Sudachi＋文字種による補完" if mode == "sudachi+script" else "文字種による分割"
@@ -3326,7 +3327,7 @@ def answer_question_result(
                 expansion=base_expansion,
                 answer=(
                     "ADB hybrid search に必要な chunk run がありません。"
-                    "チャンキング tab でチャンキングを実行してから、Embedding作成・ADB保存を実行してください。"
+                    "チャンキング tab でチャンキングを実行してから、「Embedding作成・ADB保存」を実行してください。"
                 ),
                 text_search_info=text_search_info,
                 question_plan=question_plan,

@@ -416,7 +416,7 @@ def parse_oracle_sql(
             sql,
             code="SQL_MULTIPLE_STATEMENTS",
             message_ja=(
-                "複数の SQL 文は実行できません。SELECT / WITH の文を1つだけ入力してください。"
+                "複数の SQL 文は実行できません。SELECT / WITH の文を 1 つだけ入力してください。"
             ),
             intent_version=intent_version,
             ontology_revision_id=ontology_revision_id,
@@ -478,7 +478,7 @@ def parse_oracle_sql(
                     code="SQL_WINDOW_PLACEMENT_INVALID",
                     message_ja=(
                         "分析関数は SELECT または ORDER BY で使用してください。"
-                        "絞り込みや集約には派生表・CTEの出力列を使用してください。"
+                        "絞り込みや集約には派生表・CTE の出力列を使用してください。"
                     ),
                     intent_version=intent_version,
                     ontology_revision_id=ontology_revision_id,

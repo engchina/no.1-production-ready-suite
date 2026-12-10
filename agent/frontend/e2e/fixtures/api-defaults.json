@@ -42,7 +42,7 @@
     {
       "id": "rag-chat",
       "name": "RAG チャットアシスタント",
-      "description": "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で調べ、RAG の回答と根拠をそのまま返す業務 Agent。",
+      "description": "社内の資料を RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張）で調べ、RAG の回答と根拠をそのまま返す業務 Agent。",
       "instructions": "資料の質問に、RAG のチャットの流れで答える。",
       "skill_ids": [
         "rag-chat"
@@ -55,7 +55,7 @@
         {
           "version": 1,
           "name": "RAG チャットアシスタント",
-          "description": "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で調べ、RAG の回答と根拠をそのまま返す業務 Agent。",
+          "description": "社内の資料を RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張）で調べ、RAG の回答と根拠をそのまま返す業務 Agent。",
           "instructions": "資料の質問に、RAG のチャットの流れで答える。",
           "skill_ids": [
             "rag-chat"
@@ -75,7 +75,7 @@
     {
       "id": "rag-search",
       "name": "RAG 検索アシスタント",
-      "description": "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の回答と根拠をそのまま返す業務 Agent。",
+      "description": "社内の資料を基本の検索（登録済み Q&A・業務ガイド・根拠の拡張なし）で調べ、RAG の回答と根拠をそのまま返す業務 Agent。",
       "instructions": "資料の質問に、RAG の基本の検索で答える。",
       "skill_ids": [
         "rag-search"
@@ -88,7 +88,7 @@
         {
           "version": 1,
           "name": "RAG 検索アシスタント",
-          "description": "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の回答と根拠をそのまま返す業務 Agent。",
+          "description": "社内の資料を基本の検索（登録済み Q&A・業務ガイド・根拠の拡張なし）で調べ、RAG の回答と根拠をそのまま返す業務 Agent。",
           "instructions": "資料の質問に、RAG の基本の検索で答える。",
           "skill_ids": [
             "rag-search"
@@ -176,7 +176,7 @@
     {
       "id": "rag-chat",
       "name": "RAG チャット",
-      "description": "RAG のチャットの流れ（rag_chat）で、登録済みQ&A・業務ガイド・根拠の拡張を使って作った回答をそのまま返す。",
+      "description": "RAG のチャットの流れ（rag_chat）で、登録済み Q&A・業務ガイド・根拠の拡張を使って作った回答をそのまま返す。",
       "instructions": "利用者の質問を `rag_chat` の `question` としてそのまま渡し、RAG の回答をそのまま返す。\n\n## 使う MCP ツール\n\n- MCP サーバー `rag`: `rag_chat`・`rag_recommend_search_answer_profile`・`rag_list_search_answer_profiles`\n\n## 手順\n\n### Step 1: 検索・回答プロファイルを決める\n\n- 対象の検索・回答プロファイルが分からなければ `rag_list_search_answer_profiles` で確かめる。\n- 次へ進む:\n  - プロファイルが 1 つに決まる → Step 3\n  - 候補が複数ある → Step 2\n\n### Step 2: プロファイルを選ぶ\n\n`rag_recommend_search_answer_profile` で質問に合うプロファイルを選ぶ。\n\n### Step 3: `rag_chat` で答えを得る\n\n`rag_chat` を呼び、`outcome` で答え方を決める（「結果ごとの対応」）。\n\n## 結果ごとの対応\n\n`rag_chat` の `outcome`:\n\n- `answered`: RAG の回答をそのまま返す。\n- `needs_clarification`: `clarifications` の問いを利用者にそのまま確かめ、推測で選ばない。\n  1. 答えを得たら `conditions`（条件の id → 値）に入れる。\n  2. `rag_chat` を呼び直す。",
       "mcp_requirements": [
         {
@@ -210,7 +210,7 @@
     {
       "id": "rag-search",
       "name": "RAG 検索",
-      "description": "RAG の検索（rag_search）で、登録済みQ&A・業務ガイド・根拠の拡張を使わない基本の検索の回答をそのまま返す。",
+      "description": "RAG の検索（rag_search）で、登録済み Q&A・業務ガイド・根拠の拡張を使わない基本の検索の回答をそのまま返す。",
       "instructions": "利用者の質問を `rag_search` の `query` としてそのまま渡し、RAG の回答をそのまま返す。",
       "mcp_requirements": [
         {

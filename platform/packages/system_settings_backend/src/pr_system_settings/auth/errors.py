@@ -53,7 +53,7 @@ class SecurityApiError(RuntimeError):
 
 class LoginFailed(SecurityApiError):
     def __init__(self) -> None:
-        super().__init__(401, "ログインユーザーIDまたはパスワードを確認してください。")
+        super().__init__(401, "ログインユーザー ID またはパスワードを確認してください。")
 
 
 LOGIN_RATE_LIMITED_MESSAGE = (

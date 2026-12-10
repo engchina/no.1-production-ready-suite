@@ -209,6 +209,16 @@ describe("Oracle AI Data Platform の区画", () => {
       },
     });
     expect(fieldValue("aidp-catalog-db-name").value).toBe("APPDB");
+    expect(card()?.textContent).not.toContain("読み取れませんでした");
+  });
+
+  it("DB 名を読み取れないときは、欄の説明ではなく区画の警告で知らせる（#6308）", async () => {
+    await renderPage(apiWith(() => Promise.resolve({ ...AIDP, adb_db_name: "" })));
+    expect(fieldValue("aidp-catalog-db-name").value).toBe("");
+    expect(fieldValue("aidp-catalog-db-name").getAttribute("aria-describedby")).toBeNull();
+    expect(card()?.textContent).toContain(
+      "データベース名を接続のサービス名から読み取れませんでした。OCI コンソールで Autonomous Database の名前を確認してください。",
+    );
   });
 
   it("DB ユーザーが無い・確かめられないときは、状態と案内を出す", async () => {
@@ -245,6 +255,9 @@ describe("Oracle AI Data Platform の区画", () => {
       host.querySelector('[data-testid="settings-aidp-open-link"]'),
     ).toBeNull();
     expect(card()?.textContent).toContain("PLATFORM_AIDP_URL");
+    // 未設定は欄の説明（helper）ではなく、区画の警告に出す（docs/agents/ui.md「欄の説明」。#6308）。
+    expect(fieldValue("aidp-url").getAttribute("aria-describedby")).toBeNull();
+    expect(card()?.textContent).toContain("URL（PLATFORM_AIDP_URL）が未設定か、https の URL ではありません。");
 
     // API は https 以外を返さないが、画面でもリンクにしない。
     await renderPage(

@@ -2792,7 +2792,7 @@ class OracleClient:
                 {"document_id": document_id},
             )
             if len(rows) >= 3:
-                raise ValueError("レシピは最大3件です。")
+                raise ValueError("レシピは最大 3 件です。")
             used = {_int_value(row.get("slot_no")) for row in rows}
             slot_no = next(slot for slot in (1, 2, 3) if slot not in used)
             processing_config: dict[str, object] = {}
@@ -2909,7 +2909,7 @@ class OracleClient:
                 {"document_id": document_id},
             )
             if _int_value((count_row or {}).get("cnt")) <= 1:
-                raise ValueError("レシピは少なくとも1件必要です。")
+                raise ValueError("レシピは少なくとも 1 件必要です。")
             active = _fetch_one(
                 connection,
                 """
@@ -5885,7 +5885,7 @@ class OracleClient:
 
         checked = AttemptReceipt.model_validate(receipt)
         if checked.job_id != job_id or checked.attempt_count != attempt_count:
-            raise ValueError("受理記録とjob試行が一致しません。")
+            raise ValueError("受理記録と job 試行が一致しません。")
         lease_clause = (
             "lease_owner IS NULL" if lease_owner is None else "lease_owner = :lease_owner"
         )
@@ -7936,9 +7936,9 @@ class OracleClient:
             scope=filters,
             limit=top_k,
             metric=(
-                "Oracle原生 vector_score（大きい順・確率ではありません）"
+                "Oracle 原生 vector_score（大きい順・確率ではありません）"
                 if kind == "vector"
-                else "Oracle原生 text_score（大きい順）"
+                else "Oracle 原生 text_score（大きい順）"
             )
             if self._settings.rag_hybrid_search_backend == "oracle_hybrid_index"
             else "コサイン類似度（1 − COSINE 距離・大きい順）"
@@ -8003,7 +8003,8 @@ class OracleClient:
             )
         if not rows:
             raise NativeHybridUnavailable(
-                "Oracle原生hybrid索引が未準備です。システムテーブルの更新と索引の同期を確認してください。"
+                "Oracle 原生 hybrid 索引が未準備です。"
+                "システムテーブルの更新と索引の同期を確認してください。"
             )
 
     async def _native_search_hits(
@@ -8411,7 +8412,8 @@ class OracleClient:
                 raise
             except Exception as exc:
                 raise NativeHybridUnavailable(
-                    "範囲の行を距離順に読めませんでした。管理CLIで索引と同期状態を確認してください。"
+                    "範囲の行を距離順に読めませんでした。"
+                    "管理 CLI で索引と同期状態を確認してください。"
                 ) from exc
         # 同じ全文式を許可範囲の各batchで再利用する。語が無い場合は原質問を保つ。
         text_contains = (
@@ -8499,7 +8501,8 @@ class OracleClient:
                 logger.info("native_search_filter_batches", extra={"filter_batches": len(specs)})
         except Exception as exc:
             raise NativeHybridUnavailable(
-                "Oracle原生hybrid索引を使用できません。管理CLIで索引と同期状態を確認してください。"
+                "Oracle 原生 hybrid 索引を使用できません。"
+                "管理 CLI で索引と同期状態を確認してください。"
             ) from exc
         retrieval: dict[str, object] = {}
         if channel != "keyword":
@@ -8548,7 +8551,8 @@ class OracleClient:
             selected = _apply_native_search_threshold(rows, channel, self._settings)
         except Exception as exc:
             raise NativeHybridUnavailable(
-                "Oracle原生hybrid索引を使用できません。管理CLIで索引と同期状態を確認してください。"
+                "Oracle 原生 hybrid 索引を使用できません。"
+                "管理 CLI で索引と同期状態を確認してください。"
             ) from exc
         selected.filter_batches = len(specs)
         selected.vector_retrieval = retrieval

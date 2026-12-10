@@ -51,7 +51,7 @@ def _assert_login_failed(service: object, login_user_id: str) -> None:
     with pytest.raises(SecurityApiError) as exc:
         service.login(login_user_id, WRONG_PASSWORD)  # type: ignore[attr-defined]
     assert exc.value.status_code == 401
-    assert exc.value.public_message == "ログインユーザーIDまたはパスワードを確認してください。"
+    assert exc.value.public_message == "ログインユーザー ID またはパスワードを確認してください。"
 
 
 def test_unknown_user_login_runs_argon2_with_dummy_hash(hashes_checked: list[str]) -> None:
