@@ -437,6 +437,33 @@ import { MetricTile } from "@production-ready/ui";
 
 ---
 
+## ClampedText — **新規**（#6320）
+
+一覧の行の説明・コメントなど、**詳細で全文を読める長い文**を行数で省略して出します。決めたことと理由は README §4「一覧の表のセルの文字」（decisions-lists-chat.md）。名前・見出し・ラベルには使わない（切らずに折り返す）。
+
+```tsx
+import { ClampedText } from "@production-ready/ui";
+
+<Link to={`/knowledge-bases/${kb.id}`} className="block font-medium text-accent-fg [overflow-wrap:anywhere] hover:underline">
+  {kb.name}
+</Link>
+{kb.description ? <ClampedText text={kb.description} className="mt-1 text-xs text-fg-muted" /> : null}
+```
+
+| prop | 型 | 説明 |
+|---|---|---|
+| `text` | `string` | 全文 |
+| `maxLines` | `1 \| 2 \| 3` | 省略するまでの行数（既定 2） |
+| `as` | `"p" \| "span"` | 要素（既定 `p`。ボタン・リンクの中は `span`） |
+| `className` ほか | | 文字の大きさ・色・余白と、`data-*` などの属性 |
+
+- 語の途中でも折り返す（`[overflow-wrap:anywhere]`。`break-words` を併せない）。`maxLines` 行を超えたら末尾を「…」で省略する。
+- 実際に省略しているときだけ全文を `title` に入れる（幅が変わるたびに測り直す）。キーボード・タッチの利用者は、同じ行の名前のリンク・行の題名のボタンで開く詳細で全文を読む。
+- 印は `data-clamped-text`（e2e の `findClippedNameTexts` が、表のセルの省略の手段として数える）。
+- 使う画面: RAG のナレッジベースの一覧の説明、利用者フィードバックの一覧の低評価の理由・利用者コメント、NL2SQL の Select AI のフィードバックの SQL。単体テストは `packages/ui/tests/clamped-text.test.tsx`、実ブラウザは RAG `e2e/table-cell-text.spec.ts`。
+
+---
+
 ## ColumnBrowser — **新規**（#2141）
 
 段の決まった階層の一覧を列で見る（Miller columns）。規則と理由は README §4「`ColumnBrowser`」、見た目の変更は README §7 の 136。

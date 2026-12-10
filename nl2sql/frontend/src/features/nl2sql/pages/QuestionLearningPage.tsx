@@ -1687,7 +1687,7 @@ function TrainingCandidatesPanel({
                         />
                       </div>
                       {item.feedback_comment && (
-                        <p className="mt-1 break-words border-l-2 border-accent-emphasis pl-2 text-sm leading-6 text-fg [overflow-wrap:anywhere]">
+                        <p className="mt-1 border-l-2 border-accent-emphasis pl-2 text-sm leading-6 text-fg [overflow-wrap:anywhere]">
                           {item.feedback_comment}
                         </p>
                       )}
@@ -1695,7 +1695,7 @@ function TrainingCandidatesPanel({
                         {formatDateTime(item.created_at)}
                       </p>
                       {item.conflict_profile_ids.length > 0 && (
-                        <p className="mt-1 break-words text-sm text-warning-fg [overflow-wrap:anywhere]">
+                        <p className="mt-1 text-sm text-warning-fg [overflow-wrap:anywhere]">
                           {t("qcm.candidates.conflicts", { profiles: conflictProfileLabels.join(", ") })}
                         </p>
                       )}

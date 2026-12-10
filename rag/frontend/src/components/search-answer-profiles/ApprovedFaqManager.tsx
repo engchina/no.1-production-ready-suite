@@ -225,7 +225,8 @@ export function ApprovedFaqManager({
             key: "answer",
             header: t("searchAnswerProfiles.faq.answer"),
             render: (row) => (
-              <span className="line-clamp-3 whitespace-pre-wrap break-words">
+              // 回答は詳細の画面が無く、ほかで全文を読めないので省略せずに折り返す（#6320）。
+              <span className="whitespace-pre-wrap break-words">
                 {row.answer}
               </span>
             ),

@@ -580,7 +580,8 @@ function searchAnswerProfileColumns({
           <div className="min-w-0">
             <p className="break-words font-medium text-fg-muted">{view.name}</p>
             {view.description ? (
-              <p className="mt-0.5 line-clamp-2 text-xs text-fg-muted">{view.description}</p>
+              // アーカイブ済みは行を開けず、ほかで説明を読めないので省略せずに折り返す（#6320）。
+              <p className="mt-0.5 text-xs text-fg-muted [overflow-wrap:anywhere]">{view.description}</p>
             ) : null}
           </div>
         ) : (

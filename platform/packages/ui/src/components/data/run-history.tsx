@@ -718,11 +718,11 @@ export function RunHistoryTable<T>({
     columns.push({
       key: "models",
       header: labels.columns.models,
-      className: cn(WIDE_ONLY, "min-w-[10rem] max-w-[18rem] break-words text-fg [overflow-wrap:anywhere]"),
+      className: cn(WIDE_ONLY, "min-w-[10rem] max-w-[18rem] text-fg [overflow-wrap:anywhere]"),
       headerClassName: WIDE_ONLY,
       render: (row) => {
         const models = toItem(row).models;
-        return models?.length ? <span className="grid gap-1">{models.map((model, index) => <span key={`${index}-${model}`} className="line-clamp-2" title={model}>{model}</span>)}</span> : labels.modelNotRecorded;
+        return models?.length ? <span className="grid gap-1">{models.map((model, index) => <span key={`${index}-${model}`} className="line-clamp-2" title={model} data-clip-allowed="">{model}</span>)}</span> : labels.modelNotRecorded;
       },
     });
   }
