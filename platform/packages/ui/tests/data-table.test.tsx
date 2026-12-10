@@ -347,6 +347,10 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
       draw();
       const control = host.querySelector("[data-table-narrow-sort]");
       expect(control?.textContent).toContain("件数（降順）");
+      // 選択と表は 1 つのかたまり（表の直上に置く失敗の文などは、かたまりの直上に来る）。
+      const group = host.querySelector("[data-data-table-group]");
+      expect(group?.firstElementChild).toBe(control);
+      expect(group?.querySelector("[data-data-table]")).not.toBeNull();
       expect(host.querySelector("[data-table-narrow-summary-item='size'] [data-table-narrow-sort-mark]")?.getAttribute("data-table-narrow-sort-mark")).toBe("desc");
       // 選択肢から選ぶと、列と向きを onSortChange に渡す。
       act(() => (control?.querySelector("button") as HTMLButtonElement).click());
@@ -357,6 +361,8 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
       width = 1440;
       draw();
       expect(host.querySelector("[data-table-narrow-sort]")).toBeNull();
+      // かたまりは幅に関わらず置く（幅が変わっても表を作り直さない）。
+      expect(host.querySelector("[data-data-table-group] [data-data-table]")).not.toBeNull();
     } finally {
       act(() => root.unmount());
       host.remove();

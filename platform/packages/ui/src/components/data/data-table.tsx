@@ -411,6 +411,10 @@ export function DataTable<T>({
   const sortLabelsResolved = { ...DEFAULT_DATA_TABLE_SORT_LABELS, ...sortLabelOverrides };
   const sortableColumns = onSortChange ? columns.filter((column) => column.sortable) : [];
   const showSortSelect = sortableColumns.some((column) => !columnShown(column));
+  // 選択を出しうる表（並べ替えできる列を畳む表）は、選択と表を 1 つのかたまり（`data-data-table-group`）に入れる。
+  // 選択は表の見出しの代わりなので、表の直上に置く失敗の文などはかたまりの直上に来る。かたまりは幅に関わらず置き、
+  // 幅が変わっても表を作り直さない。
+  const narrowSortGroup = sortableColumns.some((column) => column.narrow);
   // 補足は、畳む列のうち最も広い幅で出し始める列が見える幅から隠す（並びの先頭がその列）。
   const summaryHideClass = summaryColumns[0] ? WIDE_FROM_CLASS[summaryColumns[0].wideFrom ?? "md"].summary : undefined;
 
@@ -545,7 +549,7 @@ export function DataTable<T>({
   const headerCellSticky = stickyHeader ? "shadow-[inset_0_-1px_0_var(--color-border)]" : undefined;
 
   const sortControl = showSortSelect ? (
-    <div className="mb-2" data-table-narrow-sort="">
+    <div data-table-narrow-sort="">
       <SelectField
         id={sortSelectId}
         label={sortLabelsResolved.label}
@@ -725,11 +729,11 @@ export function DataTable<T>({
       </table>
     </div>
   );
-  return sortControl ? (
-    <>
+  return narrowSortGroup ? (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" data-data-table-group="">
       {sortControl}
       {table}
-    </>
+    </div>
   ) : (
     table
   );
