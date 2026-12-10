@@ -8,6 +8,7 @@ import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { dropFiles } from "./_helpers/file-dropzone";
 import { expectLargeActionButton } from "./_helpers/action-button";
 import {
+  findClippedFileDropzoneTexts,
   findClippedPlaceholders,
   findFieldsOffWidthScale,
   measureHorizontalOverflow,
@@ -1471,8 +1472,11 @@ test("OCI 秘密鍵と Wallet ZIP をドラッグ＆ドロップで即時アッ�
 
   await page.goto("/settings/oci");
   const keyDropzone = page.getByTestId("oci-key-file-upload-dropzone");
-  // ファイルの選択は入力欄と同じ md（タッチ端末は 44px。#613）。
-  await expect(keyDropzone).toHaveCSS("height", `${await expectedControlHeight(page)}px`);
+  // ファイルの選択は入力欄と同じ md（タッチ端末は 44px。#613）が最小の高さ。文が 1 行に入らない幅では、
+  // 文を切らずに形式・操作の表示を下へ回すので、高さは md より伸びる（#6296）。
+  await expect(keyDropzone).toHaveCSS("min-height", `${await expectedControlHeight(page)}px`);
+  expect((await keyDropzone.boundingBox())!.height).toBeGreaterThanOrEqual(await expectedControlHeight(page));
+  expect(await findClippedFileDropzoneTexts(page)).toEqual([]);
   await dropFiles(page, keyDropzone, [
     {
       name: "private.pem",
