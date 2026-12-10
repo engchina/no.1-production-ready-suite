@@ -447,3 +447,54 @@ def test_legacy_running_evaluation_continues_without_ontology(
     assert job.use_ontology_context is None
     assert job.ontology_release_id == ""
     assert job.ontology_display_version is None
+
+
+def test_cancel_during_retrieval_stops_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    nl2sql, calls = _nl2sql(monkeypatch)
+    _Published(monkeypatch, nl2sql, "snapshot-synthetic")
+    evaluation = _evaluation(nl2sql)
+    submitted = evaluation.submit(
+        profile_id=_PROFILE_ID,
+        engines=_ENGINES,
+        repeat_count=1,
+        content=_xlsx([["A", "合成の質問", "SELECT 1 FROM dual"]]),
+        filename="cases.xlsx",
+    )
+    queries = []
+
+    def cancel(job: Any, question: str) -> str:
+        queries.append(question)
+        evaluation.cancel_job(job.job_id)
+        return "中止"
+
+    monkeypatch.setattr(evaluation, "_generation_ontology_context", cancel)
+    evaluation.run_job(job_id=submitted.job_id)
+    assert evaluation.get_job(submitted.job_id).status == QualityEvaluationStatus.CANCELLED
+    assert queries == ["合成の質問"] and not calls
+
+
+def test_one_retrieval_error_is_recorded_only_for_its_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    nl2sql, calls = _nl2sql(monkeypatch)
+    _Published(monkeypatch, nl2sql, "snapshot-synthetic")
+    evaluation = _evaluation(nl2sql)
+    submitted = evaluation.submit(
+        profile_id=_PROFILE_ID,
+        engines=_ENGINES,
+        repeat_count=1,
+        content=_xlsx([["A", "合成A", "SELECT 1 FROM dual"], ["B", "合成B", "SELECT 2 FROM dual"]]),
+        filename="cases.xlsx",
+    )
+
+    def context(job: Any, question: str) -> str:
+        if question == "合成A":
+            raise RuntimeError("取得に失敗")
+        return question
+
+    monkeypatch.setattr(evaluation, "_generation_ontology_context", context)
+    evaluation.run_job(job_id=submitted.job_id)
+    results = evaluation.list_results(job_id=submitted.job_id, limit=10).items
+    assert len(results) == 6
+    assert {r.case_no for r in results if r.generation_error} == {1}
+    assert len(calls) == 3

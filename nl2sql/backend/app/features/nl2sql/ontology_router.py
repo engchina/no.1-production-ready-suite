@@ -2710,6 +2710,48 @@ class OntologyApiRuntime:
             "推薦された業務プロファイルを確認してから問い合わせを開始してください。",
         )
 
+    def _actor_graph_scope(
+        self, profile_id: str, ontology: SchemaOntology, view: ProfileOntologyView
+    ) -> tuple[SchemaOntology, ProfileOntologyView, dict[str, list[str]] | None, bool]:
+        """列権限を検索・グラフ描画の前に反映し、旧 Markdown を丸ごと読めるかも返す。"""
+        from .ontology_retrieval import RetrievedContext
+
+        if not get_settings().oracle_deepsec_enabled:
+            return ontology, view, None, True
+        from .ontology_definition_validation import schema_objects
+        from .ontology_published_context import actor_columns
+        from .sql_requirement import _column_policies
+
+        schema = schema_objects(
+            json.loads(self.prepare_build_schema_context(profile_id).schema_context)
+        )
+        allowed = actor_columns({name: set(cols) for name, cols in schema.items()})
+        for (owner, table, column), policy in _column_policies(ontology, view).items():
+            if not policy.queryable or policy.masked:
+                allowed.get(catalog_match_key(owner, table), set()).discard(
+                    catalog_match_key(column)
+                )
+        scope = {key: sorted(cols) for key, cols in allowed.items() if cols}
+        refs = set(scope) | {f"{key}.{col}" for key, cols in scope.items() for col in cols}
+        authorized = RetrievedContext("", refs)
+        permitted_nodes = [node for node in ontology.nodes if authorized.matches_node(node)]
+        ids = {node.id for node in permitted_nodes}
+        permitted_edges = [
+            edge
+            for edge in ontology.edges
+            if edge.source_node_id in ids
+            and edge.target_node_id in ids
+            and authorized.matches_edge(edge)
+        ]
+        ontology = ontology.model_copy(update={"nodes": permitted_nodes, "edges": permitted_edges})
+        view = view.model_copy(
+            update={
+                "node_ids": [i for i in view.node_ids if i in ids],
+                "edge_ids": [e.id for e in permitted_edges if e.id in view.edge_ids],
+            }
+        )
+        return ontology, view, scope, scope == {key: sorted(cols) for key, cols in schema.items()}
+
     def search_ontology_context(
         self,
         profile_id: str,
@@ -2735,6 +2777,7 @@ class OntologyApiRuntime:
         from .ontology_published_context import published_context
         from .ontology_retrieval import RetrievedContext
 
+        ontology, view, scope, complete = self._actor_graph_scope(profile_id, ontology, view)
         business_release_id = str(MarkdownOntologyWorkspace(self).head(profile_id)["snapshot_id"])
         if business_release_id and business_release_id != ontology.revision.id:
             raise OntologyVersionConflictError(
@@ -2742,8 +2785,12 @@ class OntologyApiRuntime:
                 "公開版が変わりました。もう一度実行してください。",
             )
         published_markdown = (
-            published_context(self, profile_id, business_release_id, question=request.question)
+            published_context(
+                self, profile_id, business_release_id, scope, question=request.question
+            )
             if business_release_id
+            else ""
+            if not complete
             else self.published_markdown_for_revision(ontology.revision.id, profile_id=profile_id)
         )
         if isinstance(published_markdown, RetrievedContext):
@@ -2832,7 +2879,9 @@ class OntologyApiRuntime:
             },
             deep=True,
         )
-        artifacts = build_semantic_artifacts(ontology, narrowed)
+        artifacts = build_semantic_artifacts(
+            ontology.model_copy(update={"nodes": nodes, "edges": edges}), narrowed
+        )
         hits = [
             OntologyContextHit(
                 node=node_by_id[hit.node_id],
@@ -3483,6 +3532,7 @@ class OntologyApiRuntime:
                 self._profile_view_migration_profile(profile), ontology, strict=False
             )
             view = self._narrow_profile_view(base_view, ontology, allowed)
+            ontology, view, _, _ = self._actor_graph_scope(profile.id, ontology, view)
             node_ids = set(view.node_ids)
             edge_ids = set(view.edge_ids)
             return {
@@ -7231,6 +7281,14 @@ async def start_ontology_build(
     """資料を保存し、永続 AI オントロジー構築 job を投入する。"""
 
     assert_profile_access(http_request, profile_id)
+    if source_files and get_settings().nl2sql_ontology_build_mode == "auto":
+        raise HTTPException(
+            400,
+            {
+                "code": "UNSUPPORTED_SOURCE",
+                "message_ja": "構築には Q/A ファイルだけを添付できます。",
+            },
+        )
     # 互換 qa_file も source_files と同じ永続資料として保存し、解析は worker だけで行う。
     # 上限判定は qa_file を含む総数で行う(qa_file による上限回避を防ぐ)。
     uploads: list[tuple[UploadFile, OntologySourceRole]] = [

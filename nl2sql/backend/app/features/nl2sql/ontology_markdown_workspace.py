@@ -318,6 +318,17 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             )
         return state
 
+    def save_semantic_source(
+        self, profile_id: str, revision: str, fingerprints: dict[str, str]
+    ) -> None:
+        kind = "ontology_semantic_source"
+        self._write(
+            profile_id,
+            stable_ontology_id(kind, profile_id, revision),
+            kind,
+            {"table_fingerprints": fingerprints},
+        )
+
     def prepare(self, profile_id: str, etag: str, key: str, actor: Any) -> dict[str, Any]:
         who = authorize_definition_operation(profile_id, actor)
         state = self._draft(profile_id, etag)
@@ -358,6 +369,15 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             coverage=[],
             error_message_ja="",
         )
+        kind = "ontology_semantic_source"
+        semantic_id = stable_ontology_id(kind, profile_id, source.revision.id)
+        if self.store.get_artifact(semantic_id):
+            from app.security.request_actor import current_actor_user_uuid
+
+            value["semantic_actor"] = current_actor_user_uuid()
+            value["semantic_table_fingerprints"] = self._read(profile_id, semantic_id, kind)[
+                "table_fingerprints"
+            ]
         generated_id = stable_ontology_id(GENERATED, profile_id, source.revision.id)
         if self.store.get_artifact(generated_id):
             generated = self._read(profile_id, generated_id, GENERATED)
@@ -508,246 +528,13 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                 authorize_definition_operation(
                     profile_id, get_security_service().principal_for_worker(value["actor"])
                 )
-            generated = value.get("generated")
-            notes: list[dict[str, Any]] = []
-            parse_warnings: list[str] = []
-            if generated:
-                parsed = MarkdownExtraction(
-                    definitions=DEFINITIONS.validate_python(generated["definitions"]),
-                    coverage=[],
-                    issues_ja=generated["conflicts"],
-                    lines=[
-                        MarkdownLineDecision(
-                            start_line=1,
-                            end_line=len(value["markdown"].splitlines()),
-                            disposition="definition",
-                            definition_api_names=[d["api_name"] for d in generated["definitions"]],
-                        )
-                    ],
-                )
+            if "semantic_table_fingerprints" in value:
+                from .ontology_semantic_build import semantic_worker_actor
+
+                with semantic_worker_actor(profile_id, str(value.get("semantic_actor") or "")):
+                    self._prepare_semantic(profile_id, value)
             else:
-                # 下書きの決まった形（`render_concepts`）は常に決定論で読み、LLM には読めなかった
-                # 行（自由な行）だけを渡す（下書き全体を LLM に渡さない。#1729・#1735）。
-                parsed, notes, parse_warnings = self._parse_with_rules(profile_id, value)
-            definitions, conflicts = merge_definitions(profile_id, parsed.definitions)
-            definitions = self._keep_generated_origin(profile_id, value, definitions)
-            # 同じ列名のプロパティを複数のオブジェクトで共有した参照は、オブジェクトごとに分ける
-            # （#1720）。分けたプロパティは元のオブジェクトの行に対応する。
-            # 同じ表を指すオブジェクト型は 1 つにまとめ、表が決まらないものは外す（#1729）。
-            merged_names = {d.api_name for d in definitions}
-            repair = repair_definitions_report(profile_id, definitions, json.loads(value["schema"]))
-            definitions = repair.definitions
-            repaired_names = {d.api_name for d in definitions} - merged_names
-            # まとめた・外した概念の名前は、Markdown の行・見出しが解析結果にあるものとして扱う。
-            absorbed_keys = {
-                concept_name_key(n) for n in [*repair.remap, *(d.api_name for d in repair.dropped)]
-            }
-            conflict_targets = dict((generated or {}).get("conflict_targets") or {})
-            # 根拠の可否は機械検証が判定する。LLM の補足を error に格上げしない。
-            reported = [
-                issue
-                for issue in parsed.issues_ja
-                if not is_evidence_note(issue)
-                and not is_reconciled_spelling_issue(issue, parsed.definitions, definitions)
-            ]
-            # 同じ概念の値の食い違い（統合の競合）は先の値で graph を作れるため、公開を止めず
-            # 警告にする。Markdown の解析が報告した矛盾・不正だけを、公開を止めるエラーにする。#1720
-            issues = [] if generated else reported
-            merge_conflicts = [
-                *(reported if generated else []),
-                *schema_resolved_conflicts(
-                    conflicts, definitions, json.loads(value["schema"]), repair.remap
-                ),
-            ]
-            developer_lines: set[int] = {
-                i
-                for i, line in enumerate(value["markdown"].splitlines(), 1)
-                if is_developer_note(line)
-                # 節・種類の見出し（`##`〜`####`）と空行は構造だけで定義ではない。
-                # LLM が「見出しのみ」と未解決にしても公開を止めない
-                # （概念の見出し `#####` は検査を続ける。#1729）。
-                or re.match(r"^#{1,4}\s", line)
-                or not line.strip()
-            }
-            covered = set(developer_lines)
-            names = {d.api_name for d in definitions}
-            labels = {d.api_name: d.name_ja for d in [*definitions, *repair.dropped]}
-
-            def known(name: str) -> bool:
-                return (
-                    resolve_concept_name(name, definitions) in names
-                    or concept_name_key(name) in absorbed_keys
-                )
-
-            linked_names: set[str] = set(repaired_names)
-            for line in parsed.lines:
-                # 旧診断だけの行は本文として再解釈しない。定義を含む範囲は検査を続ける。
-                if (
-                    line.end_line >= line.start_line
-                    and set(range(line.start_line, line.end_line + 1)) <= developer_lines
-                ):
-                    continue
-                if line.disposition == "unresolved" and is_evidence_note(line.reason_ja):
-                    section = "\n".join(
-                        value["markdown"].splitlines()[line.start_line - 1 : line.end_line]
-                    )
-                    headings = re.findall(r"^##### .+? \(`([^`]+)`\)", section, re.M)
-                    linked_names.update(
-                        resolve_concept_name(n, definitions)
-                        for n in [*line.definition_api_names, *headings]
-                        if resolve_concept_name(n, definitions) in names
-                    )
-                if line.disposition == "definition":
-                    linked_names.update(
-                        resolve_concept_name(n, definitions) for n in line.definition_api_names
-                    )
-                elif line.disposition == "context" and not line.reason_ja.strip():
-                    issues.append(
-                        f"Markdown の {line.start_line} 行目が定義にも説明にもなっていません。"
-                        "定義の項目に書き直すか、不要なら削除してください。"
-                    )
-                if line.end_line < line.start_line or line.end_line > len(
-                    value["markdown"].splitlines()
-                ):
-                    issues.append(
-                        f"Markdown の {line.start_line} 行目を読み取れませんでした。"
-                        "もう一度「オントロジーを公開」を押して確認し直してください。"
-                    )
-                covered.update(range(line.start_line, line.end_line + 1))
-                if (line.disposition == "unresolved" and not is_evidence_note(line.reason_ja)) or (
-                    line.disposition == "definition"
-                    and (
-                        not line.definition_api_names
-                        or not all(known(n) for n in line.definition_api_names)
-                    )
-                ):
-                    reason = line.reason_ja.strip().rstrip("。")
-                    issues.append(
-                        f"Markdown の {line.start_line}–{line.end_line} 行目を定義として"
-                        f"読み取れませんでした{f'（{reason}）' if reason else ''}。"
-                        "行の書き方を見直すか、不要なら削除してください。"
-                    )
-            uncovered = [
-                i
-                for i, line in enumerate(value["markdown"].splitlines(), 1)
-                if line.strip() and i not in covered
-            ]
-            if uncovered:
-                issues.append(
-                    f"Markdown の {', '.join(map(str, uncovered))} 行目を読み取れませんでした。"
-                    "「##### 名前 (`API 名`)」の見出しと「- 項目: 値」の形に直すか、"
-                    "不要なら削除してください。"
-                )
-            if not definitions:
-                issues.append(
-                    "公開するオブジェクト型やプロパティがありません。"
-                    "「AI 構築を実行」で下書きを作るか、Markdown に定義を書いてください。"
-                )
-            for name in names - linked_names:
-                issues.append(
-                    f"『{labels.get(name, name)}』が Markdown のどの行から作られたか分かりません。"
-                    "もう一度「オントロジーを公開」を押して確認し直してください。"
-                )
-            for heading, name in re.findall(r"^##### (.+?) \(`([^`]+)`\)", value["markdown"], re.M):
-                if not known(name):
-                    issues.append(
-                        f"Markdown の『{heading}』を定義として読み取れませんでした。"
-                        "見出しの下の項目の書き方を確かめ、もう一度確認してください。"
-                    )
-            for definition in definitions:
-                if getattr(definition, "implementation_key", ""):
-                    issues.append(
-                        f"『{definition.name_ja}』の実装（Implementation）は公開できません。"
-                        "Markdown から実装の行を削除してください。"
-                    )
-            bundle = self._bundle(value, definitions)
-            from .ontology_definition_validation import validate_definitions
-
-            findings = validate_definitions(bundle, json.loads(value["schema"]))
-            value["findings"] = [f.model_dump(mode="json") for f in findings]
-            value["findings"].extend({"severity": "error", "message_ja": issue} for issue in issues)
-            value["findings"].extend(
-                {
-                    "severity": "warning",
-                    "code": "DEFINITION_CONFLICT",
-                    "definition_id": repair.remap.get(
-                        detail.get("api_name", ""), detail.get("api_name", "")
-                    ),
-                    "field": detail.get("field", ""),
-                    "detail": detail,
-                    "message_ja": str(conflict),
-                }
-                for conflict in merge_conflicts
-                for detail in [
-                    conflict.detail()
-                    if isinstance(conflict, ConflictNote)
-                    else dict(conflict_targets.get(str(conflict)) or {})
-                ]
-            )
-            value["findings"].extend(
-                {"severity": "warning", "code": "MARKDOWN_FREE_LINES_UNREAD", "message_ja": text}
-                for text in parse_warnings
-            )
-            value["notes"] = notes
-            if notes:
-                value["findings"].append(business_note_finding(notes))
-            value["findings"].extend(
-                {
-                    "severity": "warning",
-                    "code": "OBJECT_EXCLUDED_WITHOUT_TABLE",
-                    "definition_id": d.api_name,
-                    "message_ja": f"『{d.name_ja}』は対応する表・ビューが分からないため、"
-                    "今回の公開には含めません。含める場合は、業務プロファイルに表・ビューを足すか、"
-                    f"Markdown の『{d.name_ja}』に「対応する表・列」を書いてください。",
-                }
-                for d in repair.dropped
-                if d.kind == "object_type"
-            )
-            value["definitions"] = [d.model_dump(mode="json") for d in definitions]
-            # 業務説明に追記する改善案（残ったエラー・警告から決定論で作る。#1729）。
-            from .ontology_improvement_suggestion import improvement_suggestions
-
-            value["suggestions"] = improvement_suggestions(
-                definitions,
-                value["findings"],
-                json.loads(value["schema"]),
-                excluded=repair.dropped,
-            )
-            declared = {c.kind: c for c in parsed.coverage}
-            value["coverage"] = [
-                dict(
-                    kind=kind,
-                    count=sum(d.kind == kind for d in definitions),
-                    status=(
-                        "generated"
-                        if any(d.kind == kind for d in definitions)
-                        else (
-                            declared[kind].status
-                            if kind in declared and declared[kind].status != "generated"
-                            else "insufficient_evidence"
-                        )
-                    ),
-                    reason_ja=(
-                        declared[kind].reason_ja
-                        if kind in declared
-                        else "Markdown に対応する定義がありません。"
-                    ),
-                )
-                for kind in CONCEPT_ORDER
-            ]
-            old = self.snapshot(profile_id)
-            prior = {d["id"]: d for d in old["definitions"]} if old else {}
-            current = {d["id"]: d for d in value["definitions"]}
-            value["differences"] = [
-                dict(id=k, before=prior.get(k), after=current.get(k))
-                for k in sorted(prior.keys() | current.keys())
-                if prior.get(k) != current.get(k)
-            ]
-            value["status"] = (
-                "ready"
-                if not any(f["severity"] == "error" for f in value["findings"])
-                else "failed"
-            )
+                self._prepare_definitions(profile_id, value)
         except Exception as exc:
             value["status"] = "failed"
             value["error_code"] = getattr(exc, "code", "PREPARATION_FAILED")
@@ -799,6 +586,258 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                     datetime.now(UTC) - datetime.fromisoformat(value["started_at"])
                 ).total_seconds(),
             },
+        )
+
+    def _prepare_semantic(self, profile_id: str, value: dict[str, Any]) -> None:
+        from .ontology_semantic_build import check_confirmed_joins, scoped_tables
+        from .ontology_semantic_layer import embed_layer, parse_layer
+
+        layer = parse_layer(value["markdown"])
+        tables, schema = scoped_tables(self.runtime, profile_id)
+        check_confirmed_joins(layer, tables, schema, self.runtime.legacy_service)
+        embedding = self.runtime.legacy_service._embedding_client
+        if embedding.is_configured():
+            embed_layer(layer, embedding.embed_texts)
+        value.update(semantic_layer=layer.model_dump(mode="json"), status="ready")
+
+    def _prepare_definitions(self, profile_id: str, value: dict[str, Any]) -> None:
+        generated = value.get("generated")
+        notes: list[dict[str, Any]] = []
+        parse_warnings: list[str] = []
+        if generated:
+            parsed = MarkdownExtraction(
+                definitions=DEFINITIONS.validate_python(generated["definitions"]),
+                coverage=[],
+                issues_ja=generated["conflicts"],
+                lines=[
+                    MarkdownLineDecision(
+                        start_line=1,
+                        end_line=len(value["markdown"].splitlines()),
+                        disposition="definition",
+                        definition_api_names=[d["api_name"] for d in generated["definitions"]],
+                    )
+                ],
+            )
+        else:
+            # 下書きの決まった形（`render_concepts`）は常に決定論で読み、LLM には読めなかった
+            # 行（自由な行）だけを渡す（下書き全体を LLM に渡さない。#1729・#1735）。
+            parsed, notes, parse_warnings = self._parse_with_rules(profile_id, value)
+        definitions, conflicts = merge_definitions(profile_id, parsed.definitions)
+        definitions = self._keep_generated_origin(profile_id, value, definitions)
+        # 同じ列名のプロパティを複数のオブジェクトで共有した参照は、オブジェクトごとに分ける
+        # （#1720）。分けたプロパティは元のオブジェクトの行に対応する。
+        # 同じ表を指すオブジェクト型は 1 つにまとめ、表が決まらないものは外す（#1729）。
+        merged_names = {d.api_name for d in definitions}
+        repair = repair_definitions_report(profile_id, definitions, json.loads(value["schema"]))
+        definitions = repair.definitions
+        repaired_names = {d.api_name for d in definitions} - merged_names
+        # まとめた・外した概念の名前は、Markdown の行・見出しが解析結果にあるものとして扱う。
+        absorbed_keys = {
+            concept_name_key(n) for n in [*repair.remap, *(d.api_name for d in repair.dropped)]
+        }
+        conflict_targets = dict((generated or {}).get("conflict_targets") or {})
+        # 根拠の可否は機械検証が判定する。LLM の補足を error に格上げしない。
+        reported = [
+            issue
+            for issue in parsed.issues_ja
+            if not is_evidence_note(issue)
+            and not is_reconciled_spelling_issue(issue, parsed.definitions, definitions)
+        ]
+        # 同じ概念の値の食い違い（統合の競合）は先の値で graph を作れるため、公開を止めず
+        # 警告にする。Markdown の解析が報告した矛盾・不正だけを、公開を止めるエラーにする。#1720
+        issues = [] if generated else reported
+        merge_conflicts = [
+            *(reported if generated else []),
+            *schema_resolved_conflicts(
+                conflicts, definitions, json.loads(value["schema"]), repair.remap
+            ),
+        ]
+        developer_lines: set[int] = {
+            i
+            for i, line in enumerate(value["markdown"].splitlines(), 1)
+            if is_developer_note(line)
+            # 節・種類の見出し（`##`〜`####`）と空行は構造だけで定義ではない。
+            # LLM が「見出しのみ」と未解決にしても公開を止めない
+            # （概念の見出し `#####` は検査を続ける。#1729）。
+            or re.match(r"^#{1,4}\s", line)
+            or not line.strip()
+        }
+        covered = set(developer_lines)
+        names = {d.api_name for d in definitions}
+        labels = {d.api_name: d.name_ja for d in [*definitions, *repair.dropped]}
+
+        def known(name: str) -> bool:
+            return (
+                resolve_concept_name(name, definitions) in names
+                or concept_name_key(name) in absorbed_keys
+            )
+
+        linked_names: set[str] = set(repaired_names)
+        for line in parsed.lines:
+            # 旧診断だけの行は本文として再解釈しない。定義を含む範囲は検査を続ける。
+            if (
+                line.end_line >= line.start_line
+                and set(range(line.start_line, line.end_line + 1)) <= developer_lines
+            ):
+                continue
+            if line.disposition == "unresolved" and is_evidence_note(line.reason_ja):
+                section = "\n".join(
+                    value["markdown"].splitlines()[line.start_line - 1 : line.end_line]
+                )
+                headings = re.findall(r"^##### .+? \(`([^`]+)`\)", section, re.M)
+                linked_names.update(
+                    resolve_concept_name(n, definitions)
+                    for n in [*line.definition_api_names, *headings]
+                    if resolve_concept_name(n, definitions) in names
+                )
+            if line.disposition == "definition":
+                linked_names.update(
+                    resolve_concept_name(n, definitions) for n in line.definition_api_names
+                )
+            elif line.disposition == "context" and not line.reason_ja.strip():
+                issues.append(
+                    f"Markdown の {line.start_line} 行目が定義にも説明にもなっていません。"
+                    "定義の項目に書き直すか、不要なら削除してください。"
+                )
+            if line.end_line < line.start_line or line.end_line > len(
+                value["markdown"].splitlines()
+            ):
+                issues.append(
+                    f"Markdown の {line.start_line} 行目を読み取れませんでした。"
+                    "もう一度「オントロジーを公開」を押して確認し直してください。"
+                )
+            covered.update(range(line.start_line, line.end_line + 1))
+            if (line.disposition == "unresolved" and not is_evidence_note(line.reason_ja)) or (
+                line.disposition == "definition"
+                and (
+                    not line.definition_api_names
+                    or not all(known(n) for n in line.definition_api_names)
+                )
+            ):
+                reason = line.reason_ja.strip().rstrip("。")
+                issues.append(
+                    f"Markdown の {line.start_line}–{line.end_line} 行目を定義として"
+                    f"読み取れませんでした{f'（{reason}）' if reason else ''}。"
+                    "行の書き方を見直すか、不要なら削除してください。"
+                )
+        uncovered = [
+            i
+            for i, line in enumerate(value["markdown"].splitlines(), 1)
+            if line.strip() and i not in covered
+        ]
+        if uncovered:
+            issues.append(
+                f"Markdown の {', '.join(map(str, uncovered))} 行目を読み取れませんでした。"
+                "「##### 名前 (`API 名`)」の見出しと「- 項目: 値」の形に直すか、"
+                "不要なら削除してください。"
+            )
+        if not definitions:
+            issues.append(
+                "公開するオブジェクト型やプロパティがありません。"
+                "「AI 構築を実行」で下書きを作るか、Markdown に定義を書いてください。"
+            )
+        for name in names - linked_names:
+            issues.append(
+                f"『{labels.get(name, name)}』が Markdown のどの行から作られたか分かりません。"
+                "もう一度「オントロジーを公開」を押して確認し直してください。"
+            )
+        for heading, name in re.findall(r"^##### (.+?) \(`([^`]+)`\)", value["markdown"], re.M):
+            if not known(name):
+                issues.append(
+                    f"Markdown の『{heading}』を定義として読み取れませんでした。"
+                    "見出しの下の項目の書き方を確かめ、もう一度確認してください。"
+                )
+        for definition in definitions:
+            if getattr(definition, "implementation_key", ""):
+                issues.append(
+                    f"『{definition.name_ja}』の実装（Implementation）は公開できません。"
+                    "Markdown から実装の行を削除してください。"
+                )
+        bundle = self._bundle(value, definitions)
+        from .ontology_definition_validation import validate_definitions
+
+        findings = validate_definitions(bundle, json.loads(value["schema"]))
+        value["findings"] = [f.model_dump(mode="json") for f in findings]
+        value["findings"].extend({"severity": "error", "message_ja": issue} for issue in issues)
+        value["findings"].extend(
+            {
+                "severity": "warning",
+                "code": "DEFINITION_CONFLICT",
+                "definition_id": repair.remap.get(
+                    detail.get("api_name", ""), detail.get("api_name", "")
+                ),
+                "field": detail.get("field", ""),
+                "detail": detail,
+                "message_ja": str(conflict),
+            }
+            for conflict in merge_conflicts
+            for detail in [
+                conflict.detail()
+                if isinstance(conflict, ConflictNote)
+                else dict(conflict_targets.get(str(conflict)) or {})
+            ]
+        )
+        value["findings"].extend(
+            {"severity": "warning", "code": "MARKDOWN_FREE_LINES_UNREAD", "message_ja": text}
+            for text in parse_warnings
+        )
+        value["notes"] = notes
+        if notes:
+            value["findings"].append(business_note_finding(notes))
+        value["findings"].extend(
+            {
+                "severity": "warning",
+                "code": "OBJECT_EXCLUDED_WITHOUT_TABLE",
+                "definition_id": d.api_name,
+                "message_ja": f"『{d.name_ja}』は対応する表・ビューが分からないため、"
+                "今回の公開には含めません。含める場合は、業務プロファイルに表・ビューを足すか、"
+                f"Markdown の『{d.name_ja}』に「対応する表・列」を書いてください。",
+            }
+            for d in repair.dropped
+            if d.kind == "object_type"
+        )
+        value["definitions"] = [d.model_dump(mode="json") for d in definitions]
+        # 業務説明に追記する改善案（残ったエラー・警告から決定論で作る。#1729）。
+        from .ontology_improvement_suggestion import improvement_suggestions
+
+        value["suggestions"] = improvement_suggestions(
+            definitions,
+            value["findings"],
+            json.loads(value["schema"]),
+            excluded=repair.dropped,
+        )
+        declared = {c.kind: c for c in parsed.coverage}
+        value["coverage"] = [
+            dict(
+                kind=kind,
+                count=sum(d.kind == kind for d in definitions),
+                status=(
+                    "generated"
+                    if any(d.kind == kind for d in definitions)
+                    else (
+                        declared[kind].status
+                        if kind in declared and declared[kind].status != "generated"
+                        else "insufficient_evidence"
+                    )
+                ),
+                reason_ja=(
+                    declared[kind].reason_ja
+                    if kind in declared
+                    else "Markdown に対応する定義がありません。"
+                ),
+            )
+            for kind in CONCEPT_ORDER
+        ]
+        old = self.snapshot(profile_id)
+        prior = {d["id"]: d for d in old["definitions"]} if old else {}
+        current = {d["id"]: d for d in value["definitions"]}
+        value["differences"] = [
+            dict(id=k, before=prior.get(k), after=current.get(k))
+            for k in sorted(prior.keys() | current.keys())
+            if prior.get(k) != current.get(k)
+        ]
+        value["status"] = (
+            "ready" if not any(f["severity"] == "error" for f in value["findings"]) else "failed"
         )
 
     def _parse_with_rules(
@@ -1200,6 +1239,36 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                 "公開条件が変更されました。Markdown を再確認してください。",
             )
 
+    def _definition_graph(
+        self, source: Any, value: dict[str, Any], identity: str
+    ) -> tuple[Any, dict[str, str]]:
+        graph = project_graph(source, DEFINITIONS.validate_python(value["definitions"]), identity)
+        from .ontology_reasoning import LocalOwl2RlMaterializer
+        from .ontology_semantics import build_semantic_artifacts, validate_shacl_core
+
+        artifacts = build_semantic_artifacts(graph)
+        inferred = LocalOwl2RlMaterializer().materialize(
+            asserted_turtle=artifacts.owl_turtle,
+            rdf_graph_name=f"urn:{identity}",
+            inferred_graph_name=f"urn:{identity}:inferred",
+        )
+        report = validate_shacl_core(
+            asserted_turtle=artifacts.owl_turtle,
+            inferred_turtle=inferred,
+            shapes_turtle=artifacts.shacl_turtle,
+        )
+        if not report.conforms:
+            raise OntologyGateBlockedError(
+                "ONTOLOGY_SHACL_VIOLATION",
+                "グラフの検証に失敗しました。Markdown を確認してください。",
+            )
+        return graph, {
+            "owl_turtle": artifacts.owl_turtle,
+            "inferred_turtle": inferred,
+            "shacl_turtle": artifacts.shacl_turtle,
+            "shacl_report": report.report_turtle,
+        }
+
     def publish(  # type: ignore[override]
         self, profile_id: str, request: MarkdownConfirmRequest, key: str, actor: Any
     ) -> OntologyPublishJob:
@@ -1229,26 +1298,19 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             )
         self._validate_confirmation(profile_id, value, request.draft_etag)
         source = self.runtime.ontology_revision(value["source_revision_id"])
-        graph = project_graph(source, DEFINITIONS.validate_python(value["definitions"]), identity)
-        from .ontology_reasoning import LocalOwl2RlMaterializer
-        from .ontology_semantics import build_semantic_artifacts, validate_shacl_core
+        semantic = value.get("semantic_layer")
+        if semantic:
+            from .ontology_semantic_build import check_confirmed_joins, scoped_tables
+            from .ontology_semantic_graph import semantic_graph
+            from .ontology_semantic_layer import SemanticLayer
 
-        artifacts = build_semantic_artifacts(graph)
-        inferred = LocalOwl2RlMaterializer().materialize(
-            asserted_turtle=artifacts.owl_turtle,
-            rdf_graph_name=f"urn:{identity}",
-            inferred_graph_name=f"urn:{identity}:inferred",
-        )
-        report = validate_shacl_core(
-            asserted_turtle=artifacts.owl_turtle,
-            inferred_turtle=inferred,
-            shapes_turtle=artifacts.shacl_turtle,
-        )
-        if not report.conforms:
-            raise OntologyGateBlockedError(
-                "ONTOLOGY_SHACL_VIOLATION",
-                "グラフの検証に失敗しました。Markdown を確認してください。",
-            )
+            layer = SemanticLayer.model_validate(semantic)
+            tables, schema = scoped_tables(self.runtime, profile_id)
+            check_confirmed_joins(layer, tables, schema, self.runtime.legacy_service)
+            graph = semantic_graph(source, layer, identity)
+            artifact_values: dict[str, str] = {}
+        else:
+            graph, artifact_values = self._definition_graph(source, value, identity)
         graph = graph.model_copy(
             update={
                 "revision": graph.revision.model_copy(
@@ -1292,13 +1354,13 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             source_revision_id=value["source_revision_id"],
             request=request.model_dump(),
             publish_job=job.model_dump(mode="json"),
-            artifacts={
-                "owl_turtle": artifacts.owl_turtle,
-                "inferred_turtle": inferred,
-                "shacl_turtle": artifacts.shacl_turtle,
-                "shacl_report": report.report_turtle,
-            },
+            artifacts=artifact_values,
         )
+        if semantic:
+            snapshot.update(
+                semantic_layer=semantic,
+                semantic_table_fingerprints=value["semantic_table_fingerprints"],
+            )
         # expensive 検証後に再確認。draft artifact も CAS に含めて別 process の編集を検出。
         self._validate_confirmation(profile_id, value, request.draft_etag)
         head = self.head(profile_id)

@@ -211,13 +211,23 @@ async def semantic_context(
             _rank(question, vector, pairs, client, min(3, top_k)),
         )
     lines: list[tuple[str, set[str]]] = []
+    ranked_rows = [("表・列 " + row.text, {row.table, row.physical}) for row in rows]
+    paths = _join_paths(layer, allowed, rows, all_edges=not question.strip())
+    if question and ranked_rows:
+        # 最初の表・列の行を先に入れ、長い指示や SQL 例で候補が全部消えることを防ぐ。
+        first, refs = ranked_rows.pop(0)
+        lines.append((first[:max_chars], refs))
     if full_scope and layer.get("business_text"):
         text = "個別の指示 " + layer["business_text"]
-        lines.append((text[:max_chars] if question else text, set()))
-    paths = _join_paths(layer, allowed, rows, all_edges=not question.strip())
+        if question:
+            available = max(0, max_chars - sum(len(line) + 1 for line, _ in lines))
+            reserve = available // 2 if paths or ranked_rows or pairs else 0
+            text = text[: available - reserve]
+        if text:
+            lines.append((text, set()))
     lines.extend(("結合 " + line, refs) for line, refs in paths.items())
     lines.extend(("質問と SQL の例 " + pair.text, set()) for pair in pairs)
-    lines.extend(("表・列 " + row.text, {row.table, row.physical}) for row in rows)
+    lines.extend(ranked_rows)
     remaining = max_chars
     selected: list[str] = []
     references: set[str] = set()

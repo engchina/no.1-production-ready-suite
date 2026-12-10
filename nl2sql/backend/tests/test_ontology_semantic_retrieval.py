@@ -100,3 +100,92 @@ async def test_deepsec_hides_older_samples_before_rerank_and_applies_budget(
     assert len(text) <= 70 and "全範囲の指示" in text
     assert any("保存した質問" in document for document in client.prompts)
     assert all("合成値" not in document for document in client.prompts)
+
+
+@pytest.mark.asyncio
+async def test_long_instructions_leave_room_for_retrieved_columns() -> None:
+    layer = _layer()
+    layer["business_text"] = "合成の長い指示" * 500
+    selected = await semantic_context(
+        layer,
+        {"S.A": {"ID"}},
+        full_scope=True,
+        question="対象",
+        client=cast(OciGenAiClient, RecordingClient()),
+        max_chars=80,
+        top_k=2,
+    )
+    assert "S.A.ID" in selected and "個別の指示" in selected and len(selected) <= 80
+
+
+def test_playground_filters_actor_before_rerank_and_in_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from test_nl2sql_ontology_build import _FakeLegacyNl2SqlService
+
+    from app.features.nl2sql import ontology_retrieval
+    from app.features.nl2sql.ontology_build import OntologyBuildService
+    from app.features.nl2sql.ontology_markdown_workspace import (
+        MarkdownConfirmRequest,
+        MarkdownOntologyWorkspace,
+    )
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime, OntologyContextSearchRequest
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
+    from app.security import service as security
+    from app.security.domain import DataEntitlementRecord
+    from app.security.request_actor import actor_scope
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
+    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
+    monkeypatch.setattr(settings, "nl2sql_ontology_context_mode", "retrieve")
+    monkeypatch.setattr(settings, "oracle_deepsec_enabled", True)
+    legacy: Any = _FakeLegacyNl2SqlService()
+    legacy._use_oracle_runtime = lambda: False
+    legacy._enterprise_ai_client = SimpleNamespace(is_configured=lambda: False)
+    legacy._embedding_client = SimpleNamespace(is_configured=lambda: False)
+    runtime = OntologyApiRuntime(legacy_service=legacy, store=InMemoryOntologyStore())
+    builder = OntologyBuildService(runtime)
+    job = builder.run_persisted(builder.start("sales", business_text="全範囲の指示").id)
+    workspace = MarkdownOntologyWorkspace(runtime)
+    prep = workspace.prepare("sales", job.draft_etag, "synthetic", None)
+    workspace.run_preparation("sales", prep["id"])
+    release = workspace.publish(
+        "sales",
+        MarkdownConfirmRequest(
+            preparation_id=prep["id"], draft_etag=job.draft_etag, confirmed=True
+        ),
+        "synthetic",
+        None,
+    )
+    record = DataEntitlementRecord(
+        "grant",
+        "role",
+        "APP.ORDERS",
+        "*",
+        "SELECT",
+        target_owner="APP",
+        target_object="ORDERS",
+        column_names=["ID"],
+        apply_status="APPLIED",
+    )
+    principal = SimpleNamespace(is_system_admin=False, data_entitlements=[record])
+    monkeypatch.setattr(
+        security,
+        "get_security_service",
+        lambda: SimpleNamespace(principal_for_worker=lambda user: principal),
+    )
+    client = RecordingClient()
+    monkeypatch.setattr(ontology_retrieval, "OciGenAiClient", lambda **kwargs: client)
+    with actor_scope("limited"):
+        result = runtime.search_ontology_context(
+            "sales",
+            OntologyContextSearchRequest(question="番号", ontology_revision_id=release.revision_id),
+        )
+    assert "APP.ORDERS.ID" in result.llm_markdown
+    for value in [result.model_dump_json(), *client.prompts]:
+        assert (
+            "CUSTOMER_ID" not in value and "全範囲の指示" not in value and "CUSTOMERS" not in value
+        )

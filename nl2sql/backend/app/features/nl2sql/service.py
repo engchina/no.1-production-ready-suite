@@ -7101,6 +7101,19 @@ class Nl2SqlService:
                     "deleted_objects": len(deleted_keys),
                 },
             )
+            if get_settings().nl2sql_ontology_build_mode == "auto" and (
+                changed_keys or deleted_keys
+            ):
+                from .ontology_semantic_build import rebuild_changed_profiles
+
+                try:
+                    rebuild_changed_profiles(self, changed_keys | deleted_keys, job.job_id)
+                except Exception as exc:
+                    # カタログの保存はすでに完了した。意味層の再構築だけを個別に再実行できる。
+                    logger.warning(
+                        "semantic_rebuild_dispatch_failed",
+                        extra={"job_id": job.job_id, "error_type": type(exc).__name__},
+                    )
             return True
         except SchemaRefreshExecutionLost:
             logger.info("schema_refresh_execution_lost", extra={"job_id": claimed_job_id})
@@ -24104,17 +24117,27 @@ class Nl2SqlService:
             markdown = ontology_runtime.published_markdown_for_revision(
                 business_release_id, profile_id=profile.id
             )
-            if allowed is not None:
+            schema_columns = None
+            if get_settings().oracle_deepsec_enabled:
+                from .ontology_definition_validation import schema_objects
+
+                schema_columns = schema_objects(
+                    json.loads(
+                        ontology_runtime.prepare_build_schema_context(profile.id).schema_context
+                    )
+                )
+            if allowed is not None or schema_columns is not None:
                 markdown = legacy_markdown_in_scope(
                     markdown,
                     profile_objects=self.profile_allowed_object_names(profile),
-                    allowed_tables=allowed.table_names,
-                    allowed_columns=allowed.columns,
+                    allowed_tables=allowed.table_names
+                    if allowed
+                    else self.profile_allowed_object_names(profile),
+                    allowed_columns=allowed.columns if allowed else {},
+                    schema_columns=schema_columns,
                 )
             return markdown or None
         if business_release_id:
-            import json
-
             from .ontology_definition_validation import schema_objects
             from .ontology_published_context import published_context
             from .ontology_router import ontology_runtime
@@ -24145,6 +24168,18 @@ class Nl2SqlService:
                 profile.id,
                 business_release_id,
                 {name: list(cols) for name, cols in columns.items()},
+                question=question,
+            )
+        if get_settings().oracle_deepsec_enabled:
+            current = self.published_generation_release_id(profile.id, use_ontology_context=True)
+            if not current:
+                return None
+            return self.published_generation_ontology_context(
+                profile=profile,
+                business_release_id=current,
+                allowed=allowed,
+                use_ontology_context=True,
+                engine=engine,
                 question=question,
             )
         try:
