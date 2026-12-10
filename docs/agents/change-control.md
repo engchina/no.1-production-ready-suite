@@ -51,7 +51,7 @@ HIGH はこれに加えて、戻し方（何を見て戻すと決めるか・手
 
 - **AI のレビュー（MEDIUM 以上）**: 見る観点と報告の形は [review-rules.md](./review-rules.md)（commit の前の hook も同じ文書を使う）。実装した文脈とは別の文脈（subagent・別の session・レビュー用の command）で、PR の差分を Issue の `完了条件`・影響する経路・関係する決定・その領域の文書に照らして読む。指摘ごとに確信度を 0〜100 で付け、**80 以上だけを報告する**（80〜90 は重要、91 以上は重大。既存の問題と、文書に根拠の無い好みは報告しない）。指摘は同じ PR で直すか、直さない理由を書く。採否は実装した側が決める（指摘をそのまま当てない）。結果は PR 本文の `AI レビュー` に、指摘の数・直したもの・直さなかったものと理由を書く。指摘が無ければ「指摘なし」と確かめた観点を書く。
 - **利用者の承認（HIGH）**: PR を draft で作る。`CI OK` と AI のレビューの後に、影響する経路・戻し方・確かめた結果を利用者へ伝える。利用者が会話か PR のコメントで承認と明示したら、`gh pr ready <PR>` で draft を外し、label `human-approved` を付けて merge する。**利用者の明示の承認なしにこの label を付けない。** 利用者がいなければ draft のまま置き、報告に書く。**承認の後に commit を足したら（main の取り込みを含む）、label を外し、変えた点を伝えて承認を取り直す**（`pr-merge-check.sh` は、label を付けた後の commit があれば `needs-human-approval` を出す）。
-- HIGH 以外は今までどおり、`CI OK` の後に利用者の確認を求めず merge する。
+- HIGH 以外は今までどおり、`CI OK` の後に利用者の確認を求めず merge する。**例外は見た目が変わる PR**: 影響度に関係なく、変更前後の撮影を利用者に見せて確認を取ってから merge する（実データの撮影は PR に貼らず会話で見せる）。利用者がいなければ draft のまま置き、報告に書く。`pr-merge-check.sh` はこの確認を判定しないので、エージェントが merge の前に確かめる。
 - 判定は `scripts/pr-merge-check.sh` が出す: `needs-impact-label`（5）/ `needs-ai-review`（6）/ `needs-human-approval`（7）/ `needs-decision-check`（8）。Dependabot の自動 merge はこの script を通らない。
 
 ## 決定の正本
