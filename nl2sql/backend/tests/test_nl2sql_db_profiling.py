@@ -985,6 +985,26 @@ def test_rule_change_clears_samples_and_invalidates_in_flight_refresh() -> None:
     assert detail.table.columns[0].profile.sampling == "excluded"
 
 
+def test_snapshot_rule_change_preserves_catalog_and_survives_reload() -> None:
+    service = _service(_orders(), _profiling_table("B"))
+    before = service.get_catalog()
+    service.save_schema_sampling_rule(
+        SchemaSamplingRuleRequest(
+            owner="APP", object_name="ORDERS", column_name="STATUS", sampling="exclude"
+        )
+    )
+    restored = Nl2SqlService(store=service._store)  # noqa: SLF001
+    assert [t.table_name for t in restored.get_catalog().tables] == [
+        t.table_name for t in before.tables
+    ]
+    detail = restored.get_schema_object("APP", "ORDERS")
+    assert (
+        detail
+        and not next(c for c in detail.table.columns if c.column_name == "STATUS").sample_values
+    )
+    assert restored._schema_sampling_rules()[("APP", "ORDERS", "STATUS")] == "exclude"  # noqa: SLF001
+
+
 def test_sampling_rules_handle_long_keys_and_multiple_pages() -> None:
     name = "A" * 125
     table = _profiling_table(name)

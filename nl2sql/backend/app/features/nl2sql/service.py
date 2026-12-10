@@ -4956,6 +4956,7 @@ class Nl2SqlService:
         self._job_dispatch_lock = threading.Lock()
         self._job_active_worker_count = 0
         self._job_worker_id = f"api:{uuid.uuid4()}"
+        self._snapshot_sampling_rules: dict[str, dict[str, Any]] = {}
         self._refresh_job_repository: IncrementalNl2SqlRepository = (
             self._incremental_repository
             if self._incremental_repository is not None
@@ -5192,6 +5193,7 @@ class Nl2SqlService:
         )
         with self._lock:
             self._catalog = catalog
+            self._snapshot_sampling_rules = copy.deepcopy(snapshot.get("schema_sampling_rules", {}))
             self._profiles = {profile.id: profile for profile in profiles}
             self._jobs = jobs
             if recover_interrupted_jobs:
@@ -6040,6 +6042,7 @@ class Nl2SqlService:
         return {
             "schema_version": 1,
             "catalog": self._catalog.model_dump(mode="json"),
+            "schema_sampling_rules": copy.deepcopy(self._snapshot_sampling_rules),
             "profiles": [profile.model_dump(mode="json") for profile in self._profiles.values()],
             "jobs": [self._job_to_snapshot(job) for job in self._jobs.values()],
             "history": [item.model_dump(mode="json") for item in self._history],
@@ -6585,6 +6588,12 @@ class Nl2SqlService:
 
     def _schema_sampling_rules(self) -> dict[tuple[str, str, str], str]:
         """列ごとの値の採取の上書き（`include` / `exclude`）。"""
+        if self._incremental_repository is None:
+            with self._lock:
+                return {
+                    (item["owner"], item["object_name"], item["column_name"]): item["sampling"]
+                    for item in self._snapshot_sampling_rules.values()
+                }
         rules: dict[tuple[str, str, str], str] = {}
         cursor = None
         while True:
@@ -6629,12 +6638,26 @@ class Nl2SqlService:
                 **rule.model_dump(mode="json"),
                 "updated_by": current_actor_context().user_uuid,
             }
-        self._refresh_job_repository.update_sampling_rule(
-            entity_id, identity.owner, identity.object_name, request.column_name, payload
-        )
-        self._schema_cache.clear()
-        if self._incremental_repository is None:
-            self._catalog = self._refresh_job_repository.load_catalog()
+        with self._lock:
+            self._refresh_job_repository.update_sampling_rule(
+                entity_id, identity.owner, identity.object_name, request.column_name, payload
+            )
+            self._schema_cache.clear()
+            if self._incremental_repository is None:
+                if payload is None:
+                    self._snapshot_sampling_rules.pop(entity_id, None)
+                else:
+                    self._snapshot_sampling_rules[entity_id] = payload
+                for current_table in self._catalog.tables:
+                    if (current_table.owner, current_table.table_name) == (
+                        identity.owner,
+                        identity.object_name,
+                    ):
+                        for column in current_table.columns:
+                            if column.column_name == request.column_name:
+                                column.sample_values = []
+                                column.profile = None
+                self._persist_state()
         return SchemaSamplingRuleData(rule=rule)
 
     def start_schema_refresh_job(
@@ -7036,7 +7059,7 @@ class Nl2SqlService:
                 self._schema_cache.clear()
                 if self._incremental_repository is None:
                     with self._lock:
-                        self._catalog = merged
+                        self._catalog = repository.load_catalog()
             repository.save_refresh_job(
                 job.model_copy(
                     update={
