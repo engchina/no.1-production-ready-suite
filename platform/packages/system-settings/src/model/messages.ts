@@ -180,8 +180,6 @@ export const MODEL_MESSAGES = {
   "settings.model.conflict.reloaded": "最新のモデル設定を読み込みました。",
   "settings.model.saveError":
     "モデル設定を保存できませんでした。入力内容とバックエンド接続を確認して再試行してください。",
-  "settings.model.subtitle":
-    "OCI Enterprise AI の LLM カタログと OCI Generative AI（埋め込み/リランク）のモデルを設定します。",
   "settings.model.test.action": "テスト",
   "settings.model.test.apiFailed":
     "モデルテスト API の呼び出しに失敗しました。バックエンドのログとネットワークを確認してください。",

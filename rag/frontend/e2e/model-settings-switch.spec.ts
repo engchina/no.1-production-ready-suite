@@ -107,6 +107,8 @@ for (const viewport of [
     await page.goto("/settings/model");
 
     await expect(page.getByPlaceholder("https://…oraclecloud.com/openai/v1")).toBeVisible();
+    // 3 製品で共通の設定の画面は副題を持たない（見出しとカードの言い換えになるため。#6316。messaging.md §4.4）。
+    await expect(page.locator("[data-page-header] p")).toHaveCount(0);
     await expect(page.getByLabel("Project OCID")).toHaveValue(
       "ocid1.generativeaiproject.oc1.us-chicago-1.example"
     );
