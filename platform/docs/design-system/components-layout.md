@@ -381,11 +381,12 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 | `FixedSplitPane` の divider | 左右の比率を変える | 動かさずに押して離す（クリック）・Enter / Space で 1:1 → 左を広く → 右を広くの段を切り替える。Home で 1:1。押してから `SPLIT_DIVIDER_CLICK_SLOP_PX`（4px）より動かしたらドラッグで、続く click では切り替えない |
 | `ListDetailLayout` の分割線 | 一覧の列の幅を変える | クリック・Enter / Space で既定（20rem）→ 最も広い → 最も狭い（16rem）の段を切り替える（`nextListWidthPreset`）。Home で既定。開閉ボタンで一覧を畳む |
 | `GraphCanvasControls`（React Flow）・`GraphExplorer`（Cytoscape） | 図の表示の範囲を動かす（パン） | 操作の行の移動のボタン（`GraphPanButtons`。左・上・下・右。1 回で画布の 25%。前の表示に戻るの履歴に残す）・拡大 / 縮小・全体表示・選択を中心に表示 |
-| 同上 | ノードの位置を動かす | 位置は内容・保存の結果を変えない見え方の調整なので、配置し直す（`relayout` / `reset`）と選択を中心に表示で代える（位置そのものを決める操作は持たない） |
+| `GraphExplorer`（Cytoscape） | 背景のドラッグの範囲選択（と、修飾キー + クリックの複数選択）で、任意の複数のノードを選ぶ | 操作の行の先頭の「複数選択」（`aria-pressed` の切り替え）。オンの間は、修飾キーなしのクリック・タップでノードを選択に加える・外す（Cytoscape の `selectionType: "additive"`）。凡例の種類は今の選択に加え、右クリックのメニューは押したノードを加えて開く。キーボードは矢印で選択を変えずに移り（いまのノードを破線の外枠で示す）、Space で加える・外す。オフに戻しても今の選択は残す（#6317） |
+| `GraphCanvasControls`・`GraphExplorer` | ノードの位置を動かす | 位置は内容・保存の結果を変えない見え方の調整なので、配置し直す（`relayout` / `reset`）と選択を中心に表示で代える（位置そのものを決める操作は持たない） |
 | `FileDropzone`・`ChatComposerAttachmentArea`・RAG の `Dropzone`・`EvaluationRequestUpload` | ファイルを置く | 領域（またはボタン）を押してファイルの選択を開く |
 | 文書のプレビュー（`PreviewViewer`） | 拡大した頁をつかんで動かす | 表示の領域のスクロールバー・ホイール・拡大 / 縮小のボタン |
 
 - 分割線の案内（`hint` / `resizeHint`）は `Tooltip` で出し、説明として結び付ける（クリックで切り替えられることを見える文で知らせる）。
 - 新しくドラッグの操作を足すときは、共有の部品に代わりの操作と一緒に入れ、`packages/ui/tests/drag-alternatives.test.tsx` に確認を足す。並べ替えのドラッグ（`draggable`）は 3 製品に無い。足すなら行ごとの「上へ」「下へ」のボタンを一緒に置く。
-- 残り: `GraphExplorer` の範囲選択（背景のドラッグ）と、修飾キー + クリックの複数選択には、ポインタだけで任意の複数のノードを選ぶ代わりが無い（種類の凡例で同じ種類をまとめて選ぶ・1 つずつメニューで操作する、はある。#6317）。
 - 確かめ方: U（`drag-alternatives.test.tsx`・`list-detail-layout.test.tsx`）・M（[quality-standards.md](./quality-standards.md)）。
+- **複数の指の操作（2 本指のタップ・ピンチ）にも、1 本のポインタの 1 回の押下の代わりを置く**（WCAG 2.2 の 2.5.1。#6331）。`GraphExplorer` のノードのメニュー（右クリック・ContextMenu・Shift＋F10。タッチの端末では Cytoscape の `cxttap` が 2 本指のタップ）は、操作の行の「選択したノードの操作」（`Ellipsis`。選択が無い間は disabled。メニューの「外す」などで選択が空になっても、フォーカスを持つ間は `aria-disabled` で止めてフォーカスを残す。`aria-haspopup="menu"`・`aria-expanded`）でも開く。複数選択のオンの間は、右クリック・ContextMenu・Shift＋F10 とも、押した・いまのノードを選択に加えてから開く。項目と呼び出しは右クリックと同じで、選んだノードがまとめて対象になる。閉じるとボタンへフォーカスを戻す。ピンチの拡大・縮小は操作の行の拡大 / 縮小のボタンで代える。長押しだけの入口は見つけにくいので主にしない。

@@ -200,7 +200,7 @@ export const wikiJa = {
   "wiki.graph.locate": "図で位置を確認",
   "wiki.graph.browseTitle": "文書と関係",
   "wiki.graph.canvas": "Wiki の関係図",
-  "wiki.graph.keyboardHint": "矢印キーでノードを移り、Enter で隣接を展開し、Shift＋F10 でノードの操作を開きます。Shift を押しながらドラッグすると範囲で選べます。",
+  "wiki.graph.keyboardHint": "矢印キーでノードを移り、Enter で隣接を展開し、Shift＋F10 でノードの操作を開きます。Shift を押しながらドラッグすると範囲で選べます。「複数選択」をオンにすると、矢印キーでは選択を変えずに移り、ノードを押すか Space キーで選択に加える・外すを切り替えます。",
   "wiki.graph.nodeKinds": "ノードの種類",
   "wiki.graph.selectKind": "{kind}をすべて選択",
   "wiki.graph.focusSelection": "選択を中心に表示",
