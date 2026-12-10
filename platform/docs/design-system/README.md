@@ -255,6 +255,7 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 | `tokens.md` | この文書の §2・§3・§5・§6 の本文（色の 3 層・タイプスケール・トークン名の対応表・新規トークン） |
 | `decisions-layout.md` / `decisions-controls.md` / `decisions-lists-chat.md` | この文書の §4 の本文（部品ごとの決定。群ごと） |
 | `visual-changes.md` | この文書の §7 の本文（意図的な見た目の変更・API の非互換） |
+| `quality-standards.md` | UI の品質の基準（WCAG 2.2 の A・AA・操作・状態・文言）と確かめ方・抜けの対応表（#6302） |
 | `components-reference.md` と `components-*.md` | 部品ごとの props の型・使い方・製品の分担の参照（親は目次、本文は群ごとの `components-*.md`。正は `platform/packages/ui/src`） |
 | `reference/colors-*.html` / `reference/type-scale.html` | 目視確認用の見本。正本のトークンを直接読み、ライト／ダーク並びで今の値とコントラスト比を出す（§0） |
 | `reference/reference.css` | 見本のページの配置だけ（トークンは定義しない） |

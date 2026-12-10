@@ -106,6 +106,17 @@ updated: 2026-12-10
 - 部品の見た目と振る舞い（サイズ・variant・アイコン・loading・ヘッダーの並び・フォーカス・ダークテーマ）は、`ui-ux-pro-max` skill の一般論や製品の `docs/` より `platform/docs/design-system/` を優先する。
 - 画面の振る舞いは `platform/docs/ux-contracts/` が 3 製品共通の正本。製品の `docs/frontend-*.md` には、それらが決めない製品固有の差分（割り当て・例外）だけを書く。
 
+## UI の作業の流れ
+
+基準と確かめ方の対応は [quality-standards.md](../../platform/docs/design-system/quality-standards.md)（以下 対応表）。「UI を良くする」のような範囲の無い依頼は、対応表の行に落としてから始める。
+
+1. **Issue**: ひな形の「UI の作業」の節（使う部品と規則の文書・対応表の行・状態・幅とテーマ・エラーの出し方・同じ型の画面）と、画面で確かめられる `完了条件` を書く。見た目の不統一は、同じ型の画面を全部挙げてから 1 つの Issue にする。
+2. **実装**: 共有の部品とトークンだけで作る。足りない部品は `packages/ui` に足す（同じ PR）。新しい規則を足したら対応表の行も直す。
+3. **検証**: 下の「UI 変更の検証」。見た目が変わる PR は影響度に関係なく、変更前後の撮影を利用者に見せて確認を取ってから merge する（[change-control.md](./change-control.md)「レビューの段階」の例外）。
+4. **レビュー**: AI のレビューは [review-rules.md](./review-rules.md) の「UI の観点」も見る。
+5. **知見**: 同じ指摘が 3 回出たら、対応表の確かめ方を機械（lint・e2e・axe）に寄せる Issue を作る。
+6. **月次の巡回**: 実データの画面を `node platform/scripts/ui-audit/audit.mjs` で撮って測り（出力は `./tmp`。commit しない）、画像を見て、見つけた不具合を Issue にし、対応表の `抜け` を直す（[knowledge.md](./knowledge.md)「月次の確認」）。合成のデータの e2e と nightly の axe が通らない状態（候補のある選択肢・あふれる長い文字・mock していない API）を補う。
+
 ## UI 変更の検証
 
 - **UI/UX の作業（設計・実装・レビュー・改善）は必ず `ui-ux-pro-max` skill を使う。**
