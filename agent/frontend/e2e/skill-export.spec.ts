@@ -126,7 +126,12 @@ for (const theme of ["light","dark"] as const) {
     const region=page.getByRole("region",{name:"指示",exact:true});await expect(region).toBeVisible();expect(await region.evaluate(e=>e.scrollHeight>e.clientHeight)).toBe(true);
     await region.focus();await expect(region).toBeFocused();await page.keyboard.press("Control+End");
     await expect.poll(()=>region.evaluate(e=>e.scrollTop+e.clientHeight>=e.scrollHeight-2)).toBe(true);
-    await expect(region.getByRole("heading",{name:"合成段落 80",exact:true})).toBeInViewport();
+    // 指示の欄は最後まで読める（欄の見える範囲に最後の見出しが入る）。見出しが高いとき（この合成の名前は 260px ほど）は、
+    // フォーカスで欄の上端を貼り付いた見出しの下に出すため（WCAG 2.4.11。#6303）欄の下端が画面の外に出ることがあり、
+    // 画面の中に入れるのはページのスクロールで行う。
+    const lastHeading=region.getByRole("heading",{name:"合成段落 80",exact:true});
+    expect(await lastHeading.evaluate(h=>{const r=h.closest("[role=region]")!.getBoundingClientRect(),b=h.getBoundingClientRect();return b.top>=r.top&&b.bottom<=r.bottom;})).toBe(true);
+    await lastHeading.scrollIntoViewIfNeeded();await expect(lastHeading).toBeInViewport();
     await page.screenshot({path:testInfo.outputPath(`skill-instructions-end-${theme}.png`)});
     await button.focus();await expect(button).toBeFocused();const downloading=page.waitForEvent("download");await page.keyboard.press("Enter");const download=await downloading;
     expect(requested).toBe(`/api/skills/${SYNTHETIC_SKILL_ID}/export`);expect(download.suggestedFilename()).toBe("synthetic-skill.zip");
