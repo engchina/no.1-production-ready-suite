@@ -16,9 +16,6 @@ export const ja = {
   "nav.section.toggle.collapse": "{section} を折りたたむ",
   "nav.section.toggle.expand": "{section} を展開",
 
-  "settings.model.subtitle":
-    "OCI Enterprise AI の LLM カタログと OCI Generative AI（埋め込み/リランク）のモデルを設定します。",
-
   "pager.prev": "前へ",
   "pager.next": "次へ",
   "pager.range": "{start}–{end} / {total} 件",

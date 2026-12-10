@@ -774,6 +774,8 @@ test("NL2SQL のシステム設定画面を表示できる", { tag: "@responsive
 
   await page.goto("/settings/model");
   await expect(page.getByRole("heading", { name: "モデル設定" }).first()).toBeVisible();
+  // 3 製品で共通の設定の画面は副題を持たない（見出しとカードの言い換えになるため。#6316。messaging.md §4.4）。
+  await expect(page.locator("[data-page-header] p")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "OCI Enterprise AI", exact: true })
   ).toBeVisible();
