@@ -108,6 +108,8 @@ function CapabilityComparison({ rows }: { rows: CapabilityRow[] }) {
         getRowKey={(row) => row.capability}
         ariaLabel={t("evaluation.compare.capabilityLabel")}
         scrollAriaLabel={t("evaluation.compare.capabilityLabel")}
+        // 2 つの評価を列で見比べる表なので、狭い画面でも列を畳まず横にスクロールさせる（#6297）。
+        horizontalScroll
         tableClassName="w-full min-w-[36rem]"
       />
     </div>
@@ -323,6 +325,8 @@ export function EvaluationCompare({
                   columns={columns}
                   getRowKey={(row) => `${row.base?.case_id ?? ""}|${row.target?.case_id ?? ""}|${row.question}`}
                   ariaLabel={t("evaluation.compare.label")}
+                  // 2 つの評価を列で見比べる表なので、狭い画面でも列を畳まず横にスクロールさせる（#6297）。
+                  horizontalScroll
                   tableClassName="w-full min-w-[54rem]"
                   resetKey={`${base}|${target}`}
                 />

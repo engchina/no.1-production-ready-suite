@@ -67,7 +67,7 @@ export function ApiKeysTable({
       key: "name",
       header: t("apiKeys.column.name"),
       rowHeader: true,
-      className: "min-w-48",
+      className: "md:min-w-48",
       render: (key) => (
         <>
           <span className="block break-words font-medium text-fg">{key.name}</span>
@@ -80,6 +80,7 @@ export function ApiKeysTable({
     columns.push({
       key: "owner",
       header: t("apiKeys.column.owner"),
+      narrow: "summary",
       className: "text-xs text-fg",
       render: (key) => key.owner_display_name || t("apiKeys.deletedUser"),
     });
@@ -88,6 +89,7 @@ export function ApiKeysTable({
     {
       key: "products",
       header: t("apiKeys.column.products"),
+      narrow: "summary",
       className: "whitespace-nowrap text-xs text-fg",
       // 対象を絞った製品は件数を添える（#1874。例: 「Agent（2 件に限定）」）。
       render: (key) =>
@@ -102,6 +104,8 @@ export function ApiKeysTable({
     {
       key: "expires",
       header: t("apiKeys.column.expires"),
+      narrow: "summary",
+      summaryLabel: true,
       render: (key) =>
         key.expired ? (
           <StatusBadge variant="danger" label={t("apiKeys.expired")} />
@@ -114,12 +118,16 @@ export function ApiKeysTable({
     {
       key: "lastUsed",
       header: t("apiKeys.column.lastUsed"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
       render: (key) => (key.last_used_at ? formatApiKeyDateTime(key.last_used_at) : t("apiKeys.neverUsed")),
     },
     {
       key: "created",
       header: t("apiKeys.column.created"),
+      narrow: "summary",
+      summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
       render: (key) => formatApiKeyDateTime(key.created_at),
     },
@@ -152,7 +160,8 @@ export function ApiKeysTable({
       columns={columns}
       getRowKey={(key) => key.id}
       ariaLabel={t("apiKeys.list.label")}
-      tableClassName={showOwner ? "w-full min-w-[56rem]" : "w-full min-w-[48rem]"}
+      // 狭い画面は名前・行の操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。表の最小の幅は md 以上だけ。
+      tableClassName={showOwner ? "w-full md:min-w-[56rem]" : "w-full md:min-w-[48rem]"}
       empty={empty}
     />
   );

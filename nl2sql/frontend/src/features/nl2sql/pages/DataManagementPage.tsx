@@ -91,7 +91,6 @@ import {
   parseDbAdminObjectTarget,
   rowCountLabel,
   sortDbObjectPickerItems,
-  type DbObjectPickerSortKey,
   type DbObjectPickerSortState,
   type DbObjectSortKey,
   type DbObjectSortState,
@@ -150,22 +149,6 @@ const PREVIEW_OBJECT_PARAM = "object";
 function resolveBusinessSelectAiProfileName(current: string, profiles: SelectAiDbProfile[]) {
   if (current && profiles.some((profile) => profile.name === current)) return current;
   return profiles[0]?.name ?? "";
-}
-
-function nextPreviewObjectSort(current: DbObjectSortState, key: DbObjectSortKey): DbObjectSortState {
-  // 一覧の並べ替えは名前・行数の列見出し（狭い列で種類・所有者の列は持たない）。
-  if (current.key === key) return { key, direction: current.direction === "asc" ? "desc" : "asc" };
-  return { key, direction: "asc" };
-}
-
-function nextObjectPickerSort(
-  current: DbObjectPickerSortState,
-  key: DbObjectPickerSortKey
-): DbObjectPickerSortState {
-  if (current.key === key) {
-    return { key, direction: current.direction === "asc" ? "desc" : "asc" };
-  }
-  return { key, direction: "asc" };
 }
 
 /** 合成データの「生成」の aria-describedby が指す、Select AI の Credential の事前条件（#1688）。 */
@@ -1143,7 +1126,7 @@ export function DataManagementPage() {
               onClearFilters={() => setPreviewObjectKindFilter("all")}
               onSearchChange={setPreviewObjectSearch}
               onOwnerPrefixChange={setPreviewObjectOwnerPrefix}
-              onSortChange={(key) => setPreviewObjectSort((current) => nextPreviewObjectSort(current, key))}
+              onSortChange={setPreviewObjectSort}
               // 選んでいる行をもう一度押すとデータを取り直す（取消・失敗の後の読み直し）。
               onSelect={(name) => (name === previewObject ? void showPreview(name) : previewSelection.select(name))}
               onLoadMore={() => void previewObjectsQuery.fetchNextPage()}
@@ -1214,9 +1197,7 @@ export function DataManagementPage() {
               loadingNextPage={csvTablesQuery.isFetchingNextPage}
               loadMoreError={csvTablesLoadMoreError}
               onTableSearchChange={setCsvTableSearch}
-              onTableSortChange={(key) =>
-                setCsvTableSort((current) => nextObjectPickerSort(current, key))
-              }
+              onTableSortChange={setCsvTableSort}
               onTableChange={(value) => {
                 csvTableManualSelection.current = true;
                 setCsvTable(value);
@@ -1675,7 +1656,7 @@ function CsvUploadWorkspace({
   loadingNextPage: boolean;
   loadMoreError: string;
   onTableSearchChange: (value: string) => void;
-  onTableSortChange: (key: DbObjectPickerSortKey) => void;
+  onTableSortChange: (sort: DbObjectPickerSortState) => void;
   onTableChange: (value: string) => void;
   onModeChange: (value: CsvMode) => void;
   onFilePick: (file: File) => void;

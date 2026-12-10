@@ -38,7 +38,7 @@ export function SourceRecordView({record,cited,highlight,fallback}:{record:Sourc
         </section>)}</div>;
       }
       const columns:DataTableColumn<Row>[]=[{key:"row",header:"行",rowHeader:true,className:"align-top",render:row=>row.label},...part.columns.map((label,column)=>({key:`column-${column}`,header:label,className:longColumns.has(column) ? "align-top min-w-[20rem]" : "align-top",render:(row:Row)=><span lang={resolveContentLang(undefined,row.cells[column] ?? "")} className="whitespace-pre-wrap break-words">{mark(row.cells[column] ?? "")}</span>}))];
-      return <DataTable key={index} columns={columns} rows={part.rows} getRowKey={(_,row)=>row} dense stickyHeader visibleRows={INFORMATION_TABLE_FIXED_VISIBLE_ROWS} scrollAriaLabel="原文の表" ariaLabel="原文の表"/>;
+      return <DataTable key={index} columns={columns} rows={part.rows} getRowKey={(_,row)=>row} dense horizontalScroll stickyHeader visibleRows={INFORMATION_TABLE_FIXED_VISIBLE_ROWS} scrollAriaLabel="原文の表" ariaLabel="原文の表"/>;
     }) : <p lang={resolveContentLang(undefined,fallback)} className="whitespace-pre-wrap break-words text-sm leading-relaxed">{mark(excerptPlainText(fallback))}</p>}
   </div>;
 }

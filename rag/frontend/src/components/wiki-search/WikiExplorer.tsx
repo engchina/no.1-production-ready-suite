@@ -477,14 +477,15 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
               />
             ),
           },
-          { key: "kind", header: t("wiki.graph.kind"), headerClassName: "hidden md:table-cell", className: "hidden whitespace-nowrap md:table-cell", render: (row) => kindLabel(row.node) },
+          { key: "kind", header: t("wiki.graph.kind"), narrow: "hidden", className: "whitespace-nowrap", render: (row) => kindLabel(row.node) },
           {
             key: "document",
             header: t("wiki.graph.memberDocument"),
             // 原文・章節の行がある一覧では、文書の名前が語の途中で折り返さない幅を取る（文書だけの一覧は
             // 全行「—」なので取らない。#5976）。
-            headerClassName: `hidden md:table-cell${listPaging.pageItems.some((row) => row.node.kind !== "document") ? " md:w-[40%]" : ""}`,
-            className: "hidden md:table-cell [overflow-wrap:anywhere]",
+            narrow: "hidden",
+            headerClassName: listPaging.pageItems.some((row) => row.node.kind !== "document") ? "md:w-[40%]" : undefined,
+            className: "[overflow-wrap:anywhere]",
             render: (row) => (row.node.kind === "document" ? "—" : row.node.document_name),
           },
           { key: "relations", header: t("wiki.graph.relationCount"), align: "right", className: "tnum whitespace-nowrap", render: (row) => row.relations },
