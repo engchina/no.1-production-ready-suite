@@ -148,7 +148,7 @@ def test_review_window_expiry_keeps_record_read_only(service: Any, monkeypatch: 
         with pytest.raises(HTTPException) as error:
             service.review(run.run_id, actor(), **kwargs)
         assert error.value.status_code == 409
-        assert "24時間" in error.value.detail
+        assert "24 時間" in error.value.detail
     insert.assert_not_called()
     kept = service.get(run.run_id, actor())
     assert kept.public()["review_expired"] is True
