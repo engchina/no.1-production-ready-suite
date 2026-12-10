@@ -24298,7 +24298,30 @@ class Nl2SqlService:
     ) -> str | None:
         """選択中 Profile の公開版 Markdown を SQL 生成 prompt 用に返す。"""
 
-        if not request.use_ontology_context:
+        return self.published_generation_ontology_context(
+            profile=profile,
+            business_release_id=business_release_id,
+            allowed=allowed,
+            use_ontology_context=request.use_ontology_context,
+            engine=request.engine,
+        )
+
+    def published_generation_ontology_context(
+        self,
+        *,
+        profile: Nl2SqlProfile,
+        business_release_id: str | None,
+        allowed: AllowedObjects | None,
+        use_ontology_context: bool,
+        engine: Nl2SqlEngine | None = None,
+    ) -> str | None:
+        """SQL の生成の prompt に入れる公開版の ontology の文脈（無ければ None）。
+
+        SQL の生成のジョブ（チャット・SQL 生成・MCP）と SQL 生成の評価が共有する（#6348）。
+        評価が本番と同じ文脈で測るため、組み立てをここ 1 か所に置き、写しを作らない。
+        """
+
+        if not use_ontology_context:
             return None
         # Queue 時点で未公開だった task に、後から公開された内容を適用しない。
         if business_release_id == "":
@@ -24366,7 +24389,7 @@ class Nl2SqlService:
                 exc_info=True,
                 extra={
                     "profile_id": profile.id,
-                    "engine": request.engine.value,
+                    "engine": engine.value if engine is not None else "",
                 },
             )
             return None
@@ -25179,21 +25202,43 @@ class Nl2SqlService:
             job = self._execution_job_locked(job_id)
             if not job.business_release_pending:
                 return job.business_release_id
-        release_id = ""
-        if request.use_ontology_context:
-            from .ontology_router import ontology_runtime
-
-            if ontology_runtime.legacy_service is self:
-                # 成果物と版の header だけを読み、runtime の lock を取らない。
-                # `ontology_markdown_state` は版のグラフ（nodes / edges / embedding）を
-                # 版ごとに読み、lock を持ったまま待つため、共有の DB では準備の段階だけで
-                # 数分かかった（#1155）。
-                release_id = ontology_runtime.published_release_id(request.profile_id or "default")
+        release_id = self.published_generation_release_id(
+            request.profile_id, use_ontology_context=request.use_ontology_context
+        )
         with self._lock:
             job = self._execution_job_locked(job_id)
             job.business_release_id = release_id
             job.business_release_pending = False
         return release_id
+
+    def published_generation_release_id(
+        self, profile_id: str | None, *, use_ontology_context: bool
+    ) -> str:
+        """SQL の生成が固定する、業務プロファイルの ontology の公開版の ID（無ければ空）。
+
+        SQL の生成のジョブと SQL 生成の評価が共有する（#6348）。
+        """
+
+        if not use_ontology_context:
+            return ""
+        from .ontology_router import ontology_runtime
+
+        if ontology_runtime.legacy_service is not self:
+            return ""
+        # 成果物と版の header だけを読み、runtime の lock を取らない。
+        # `ontology_markdown_state` は版のグラフ（nodes / edges / embedding）を
+        # 版ごとに読み、lock を持ったまま待つため、共有の DB では準備の段階だけで
+        # 数分かかった（#1155）。
+        return str(ontology_runtime.published_release_id(profile_id or "default"))
+
+    def published_ontology_display_version(self, profile_id: str, release_id: str) -> int | None:
+        """公開版の ID の利用者向けの版番号（無ければ None）。評価の記録に残す（#6348）。"""
+
+        if not release_id:
+            return None
+        from .ontology_router import ontology_runtime
+
+        return ontology_runtime.published_display_version(profile_id, release_id)
 
     def _generate_selected_engine(
         self,
@@ -25824,8 +25869,14 @@ class Nl2SqlService:
         profile_id: str,
         timeout_seconds: float | None = None,
         max_retries: int | None = None,
+        ontology_context: str | None = None,
+        use_glossary: bool = False,
     ) -> GeneratedSql:
-        """fallback を一切許さず、選択された engine だけで SQL を生成する。"""
+        """fallback を一切許さず、選択された engine だけで SQL を生成する。
+
+        ``ontology_context`` は SQL の生成のジョブと同じ組み立て
+        （``published_generation_ontology_context``）で作った公開版の文脈を渡す（#6348）。
+        """
 
         ready, reason = self.quality_evaluation_engine_readiness(profile_id=profile_id).get(
             engine, (False, "未対応の engine です。")
@@ -25842,6 +25893,9 @@ class Nl2SqlService:
             allowed,
             row_limit,
             [],
+            None,
+            ontology_context,
+            use_glossary=use_glossary,
             allow_deterministic_fallback=False,
             runtime_timeout_seconds=timeout_seconds,
             runtime_max_retries=max_retries,

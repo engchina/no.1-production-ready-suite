@@ -18,6 +18,7 @@ from app.features.nl2sql.models import (
     AllowedObjects,
     MetadataSqlSampleRequest,
     MetadataSqlSampleTarget,
+    Nl2SqlEngine,
     Nl2SqlProfile,
     SchemaCatalog,
     SchemaColumn,
@@ -509,7 +510,9 @@ def test_job_published_context_scope_does_not_uppercase_allowed_objects(
         lambda _runtime, _profile_id, _release_id, columns: captured.update(columns) or "md",
     )
     service = Nl2SqlService(store=MemoryNl2SqlStore())
-    request = type("Request", (), {"use_ontology_context": True})()
+    request = type(
+        "Request", (), {"use_ontology_context": True, "engine": Nl2SqlEngine.SELECT_AI}
+    )()
 
     result = service._job_published_ontology_markdown(  # noqa: SLF001 - unit boundary
         request=request,

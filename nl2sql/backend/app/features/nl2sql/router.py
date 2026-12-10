@@ -2822,8 +2822,14 @@ async def create_quality_evaluation(
     engines: Annotated[list[Nl2SqlEngine], Form()],
     repeat_count: Annotated[int, Form()],
     file: Annotated[UploadFile, File()],
+    use_ontology_context: Annotated[bool, Form()] = True,
+    use_glossary: Annotated[bool, Form()] = False,
 ) -> ApiResponse[QualityEvaluationJobSummary]:
-    """Excel 入力を検証し、永続 SQL 生成評価 job を投入する。"""
+    """Excel 入力を検証し、永続 SQL 生成評価 job を投入する。
+
+    生成には SQL の生成のジョブと同じ公開版の ontology の文脈を渡す（#6348）。渡さない評価・
+    用語集を使う評価は ``use_ontology_context`` / ``use_glossary`` で明示して選ぶ。
+    """
     _assert_profile_access(request, profile_id)
     maximum = get_settings().nl2sql_quality_evaluation_max_file_bytes
     content = await file.read(maximum + 1)
@@ -2842,6 +2848,8 @@ async def create_quality_evaluation(
             content=content,
             filename=file.filename or "evaluation.xlsx",
             actor_user_uuid=actor_user_uuid,
+            use_ontology_context=use_ontology_context,
+            use_glossary=use_glossary,
         )
         return ApiResponse(data=data)
     except QualityEvaluationValidationError as exc:
