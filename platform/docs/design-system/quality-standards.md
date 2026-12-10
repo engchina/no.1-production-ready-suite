@@ -53,7 +53,7 @@ updated: 2026-12-10
 | 2.4.11 フォーカスが隠れない（固定のヘッダー・下部の固定の行の下に隠れない） | （規則なし） | M | 抜け: 規則と確かめ方が無い（`PageHeader` は sticky。#6303） |
 | 2.5.3 名前に見えている文字を含む | [components-lists.md](./components-lists.md)（ListPicker。#6292） | X（`label-content-name-mismatch`）・R | — |
 | 2.5.7 ドラッグの代わりの操作（分割線・図のパン・ファイルの投入） | [components-layout.md](./components-layout.md)「ドラッグの代わりの操作」 | U（`drag-alternatives.test.tsx`）・M | `GraphExplorer` の範囲選択の代わり（#6317） |
-| 2.5.8 操作の大きさ 24px | [README §9](./README.md) | X（`target-size`）・R | — |
+| 2.5.8 操作の大きさ 24px（24×24 未満でも、中心の 24px の円がほかの操作と重ならない間隔なら合格。文の中のリンク・ブラウザの既定のままの部品は例外。タッチ端末は `Button` などが 44px） | [README §9](./README.md)・[decisions-controls.md](./decisions-controls.md)（タッチ端末の当たり判定） | X（`target-size`）・R（間隔の例外と `sr-only` を除いて数える。#6322） | — |
 | 3.1.1 ページの言語・3.1.2 部分の言語 | [tokens.md](./tokens.md)・[components-evidence.md](./components-evidence.md)（`lang`） | X・U | — |
 | 3.2.1〜3.2.2 フォーカス・入力で勝手に移らない・3.2.3〜3.2.4 ナビと名前の一貫性 | [page-archetypes.md](../ux-contracts/page-archetypes.md)・[shared-features.md](../../../docs/agents/shared-features.md) | A・M | — |
 | 3.2.6 同じ場所の助け | [page-archetypes.md](../ux-contracts/page-archetypes.md) §0 の 10 | A・M | — |
@@ -72,7 +72,7 @@ updated: 2026-12-10
 | 操作部品の高さと幅（トークン） | [ui.md](../../../docs/agents/ui.md)「操作部品の高さと幅」 | L・E | — |
 | 画面の型（一覧・詳細・作成・編集・設定）と確定の行の置き場所 | [page-archetypes.md](../ux-contracts/page-archetypes.md)・[buttons.md](../ux-contracts/buttons.md) | L（`PageHeader` の actions）・A | — |
 | 狭い画面（375px）で主な情報と操作が画面の中にある | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」 | E（横あふれ）・R | #6297（表）・#6296（ドロップ領域） |
-| 文字を切らない（省略するなら全体を見る手段がある） | [ui.md](../../../docs/agents/ui.md) | R | #6299（識別子の折り返し）・#6296 |
+| 文字を切らない（省略するなら全体を見る手段がある） | [ui.md](../../../docs/agents/ui.md)「切れてはいけない文字」・[decisions-lists-chat.md](./decisions-lists-chat.md)（識別子の見せ方・`MetricTile`・`ListPicker`） | E（`findClippedNameTexts`・`findClippedFileDropzoneTexts`・`findIdentifierWrapViolations`）・L（指標のタイルの手書き）・R（`sr-only` を除いて数える。#6322） | #6320（一覧の表のセルの名前・説明。#6297 の後）・#6321（NL2SQL のスキーマ参照） |
 | 一覧の並び・件数・ページング | [D-1952](../../../docs/decisions/D-1952-list-default-page-size-25.md)・[components-lists.md](./components-lists.md) | U・L（一覧の高さ） | — |
 | 一覧のツールバー（検索欄・絞り込み） | [components-lists.md](./components-lists.md) | L（`SearchField`）・E（ツールバーの高さと幅） | #6298（検索欄のラベル） |
 

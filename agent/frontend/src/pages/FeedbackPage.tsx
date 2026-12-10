@@ -33,6 +33,7 @@ import {
   adjacentListItems,
   useActionPending,
   useUrlSelection,
+  MetricTile,
 } from "@production-ready/ui";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
@@ -69,7 +70,7 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { isOneOf, isString, useWorkspaceState, type WorkspaceValidator } from "@/lib/workspace-state";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
-import { countDelta, formatRate, Metric, rateDelta } from "@/pages/feedbackMetrics";
+import { countDelta, formatRate, rateDelta } from "@/pages/feedbackMetrics";
 import { signalLabel, SignalsContent, SignalsSkeleton } from "@/pages/FeedbackSignals";
 
 // フィードバック（#774）。2 つの見方を `Tabs` で切り替える（#1822）。
@@ -479,17 +480,17 @@ function FeedbackContent({
         </CardHeader>
         <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <div className="grid grid-cols-2 gap-x-5 gap-y-4 self-start sm:grid-cols-4 lg:grid-cols-2" data-testid="feedback-summary">
-            <Metric label={t("feedback.summary.total")} value={formatNumber(summary.total)} delta={countDelta(summary.total, previous.total)} />
-            <Metric
+            <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous.total)} />
+            <MetricTile
               label={t("feedback.summary.helpfulRate")}
               value={formatRate(summary.helpful_rate)}
-              delta={rateDelta(summary.helpful_rate, previous.helpful_rate)}
+              detail={rateDelta(summary.helpful_rate, previous.helpful_rate)}
             />
-            <Metric label={t("feedback.summary.helpful")} value={formatNumber(summary.helpful)} delta={countDelta(summary.helpful, previous.helpful)} />
-            <Metric
+            <MetricTile label={t("feedback.summary.helpful")} value={formatNumber(summary.helpful)} detail={countDelta(summary.helpful, previous.helpful)} />
+            <MetricTile
               label={t("feedback.summary.notHelpful")}
               value={formatNumber(summary.not_helpful)}
-              delta={countDelta(summary.not_helpful, previous.not_helpful)}
+              detail={countDelta(summary.not_helpful, previous.not_helpful)}
             />
           </div>
           <ReasonCounts summary={summary} />

@@ -1,6 +1,7 @@
 
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
+import { findClippedNameTexts } from "../../../platform/packages/ui/e2e/layout-checks";
 
 // #925: 業務 Agent のエディタ。登録から消えたスキルを外せること、未保存の変更があるあいだは公開できないこと。
 
@@ -105,4 +106,35 @@ test("Agent の指示は全幅、通常の名前欄は既定幅を保つ", { tag
       await field.screenshot({ path: testInfo.outputPath(`agent-instructions-${width}-${theme}.png`) });
     }
   }
+});
+
+test("スキルの候補の名前は状態のバッジに押しつぶされず、狭い一覧ではバッジが補足の行へ回る（#6318）", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  seedAgent(mockApi, { name: "合成の Agent" });
+  await page.goto(`/agents?id=${AGENT_ID}`);
+  const picker = page.getByTestId("agent-skill-picker");
+  await expect(picker.getByRole("option").first()).toBeVisible();
+  const rows = await picker.locator("[data-list-picker-row='item']").evaluateAll((nodes) =>
+    nodes
+      .filter((row) => row.querySelector("[data-list-picker-meta]"))
+      .map((row) => {
+        const label = row.querySelector<HTMLElement>("[data-list-picker-label]")!.getBoundingClientRect();
+        const meta = row.querySelector<HTMLElement>("[data-list-picker-meta]")!.getBoundingClientRect();
+        return { rowWidth: row.clientWidth, labelWidth: label.width, labelRight: label.right, labelBottom: label.bottom, metaLeft: meta.left, metaTop: meta.top };
+      })
+  );
+  // 状態のバッジの付いた合成のスキル（ビルトイン・RAG の回答をそのまま返す）がある。
+  expect(rows.length).toBeGreaterThan(0);
+  const narrow = testInfo.project.name !== "desktop";
+  for (const row of rows) {
+    if (narrow) {
+      // 375px: 名前は行の幅いっぱい（左右の余白と印の分を除く）、バッジは名前の下の行。
+      expect(row.labelWidth).toBeGreaterThan(row.rowWidth * 0.75);
+      expect(row.metaTop).toBeGreaterThanOrEqual(row.labelBottom - 1);
+    } else {
+      // desktop: 今までどおり、バッジは名前の右。
+      expect(row.metaLeft).toBeGreaterThanOrEqual(row.labelRight);
+    }
+  }
+  expect(await findClippedNameTexts(page)).toEqual([]);
+  await picker.screenshot({ path: testInfo.outputPath(`agent-skill-picker-${testInfo.project.name}.png`) });
 });

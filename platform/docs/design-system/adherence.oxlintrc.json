@@ -195,6 +195,10 @@
           {
             "selector": "JSXOpeningElement[name.name=/^(?:SelectField|SearchableSelectField|SearchableMultiSelect|FilterSelect)$/] > JSXAttribute[name.name=/^(?:helper|error)$/] :matches(MemberExpression[property.name='isError'], Identifier[name=/[lL]oad(?:Failed|Error)$/], MemberExpression[property.name=/[lL]oad(?:Failed|Error)$/])",
             "message": "選択欄の候補の読み取りの失敗を、欄の helper / error の文で出さない（候補なしと区別できず、再試行も無い）。欄の直下に共有の DataLoadFailureState の layout=\"field\"（製品の components/DataLoadStates.tsx の DataLoadFailure）を置き、fallback に欄ごとの文を渡す（docs/ux-contracts/messaging.md §3.6.1「欄の候補・欄の値」、#4817）。"
+          },
+          {
+            "selector": ":matches(Literal[value=/^(?=.*(?:^|\\s)border-l-2(?:\\s|$))(?=.*(?:^|\\s)border-accent-emphasis(?:\\s|$))(?=.*(?:^|\\s)pl-3(?:\\s|$))/], TemplateElement[value.raw=/^(?=.*(?:^|\\s)border-l-2(?:\\s|$))(?=.*(?:^|\\s)border-accent-emphasis(?:\\s|$))(?=.*(?:^|\\s)pl-3(?:\\s|$))/])",
+            "message": "集計の指標のタイル（左の縦線・ラベル・数値・補足）を製品で手書きしない。共有の MetricTile を使う（ラベルを truncate で切らず、入らなければ折り返す。#6319）。"
           }
         ],
         "design-system/ui-tokens": [

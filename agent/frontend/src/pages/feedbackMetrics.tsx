@@ -1,19 +1,7 @@
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
-// フィードバックの 2 つの見方（利用者の評価・確かめるべき実行。#774 / #1822）で共通の、集計のタイルと増減の文言。
-
-export function Metric({ label, value, delta }: { label: string; value: string; delta: string }) {
-  return (
-    <div className="min-w-0 border-l-2 border-accent-emphasis pl-3">
-      <p className="truncate text-xs text-fg-muted" title={label}>
-        {label}
-      </p>
-      <p className="mt-0.5 text-xl font-semibold tabular-nums text-fg">{value}</p>
-      <p className="mt-0.5 text-xs tabular-nums text-fg-muted">{delta}</p>
-    </div>
-  );
-}
+// フィードバックの 2 つの見方（利用者の評価・確かめるべき実行。#774 / #1822）で共通の、集計の増減の文言。タイルは共有の MetricTile（#6319）。
 
 export function formatRate(value: number | null): string {
   return value === null ? "—" : `${Math.round(value * 100)}%`;
