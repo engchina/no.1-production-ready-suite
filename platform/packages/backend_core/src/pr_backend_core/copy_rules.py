@@ -7,7 +7,7 @@
 集まり（HTTP のエラーの `detail`・権限の一覧・MCP の instructions など）を集めて確かめる。
 
 ```python
-entries = keyword_string_literals(Path("app").rglob("*.py"), {"detail"})
+entries = call_string_literals(Path("app").rglob("*.py"))
 assert find_missing_script_spaces(entries) == []
 ```
 """
@@ -86,35 +86,87 @@ def _literal_text(node: ast.expr) -> str | None:
     return None
 
 
-def keyword_string_literals(paths: Iterable[Path], keywords: Iterable[str]) -> list[CopyEntry]:
-    """Python のソースから、名前が `keywords` のキーワード引数に直接書いた文字列を集める。
+# 画面に出す文を 2 番目の位置引数で受ける HTTP の例外（`HTTPException(403, "…")`・
+# `SecurityApiError(409, "…")`）。呼び出しの形だけで決め、文の中身は見ない。
+HTTP_ERROR_CALLEES = frozenset({"HTTPException", "SecurityApiError", "ChatAttachmentError"})
+HTTP_ERROR_KEYWORDS = frozenset({"detail", "public_message"})
 
-    例: `HTTPException(status_code=409, detail="…")` の `detail`。条件式・連結の中の文字列も含む。
-    名前は `<path>:<行>`。
+
+def _callee_name(func: ast.expr) -> str | None:
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
+
+
+def _is_super_init(call: ast.Call) -> bool:
+    func = call.func
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "__init__"
+        and isinstance(func.value, ast.Call)
+        and _callee_name(func.value.func) == "super"
+    )
+
+
+def _message_arguments(
+    tree: ast.AST, keywords: frozenset[str], callees: frozenset[str]
+) -> list[ast.expr]:
+    """呼び出しの中で画面に出す文を渡す引数（`keywords` の名前のキーワード引数と、`callees` の
+    2 番目の位置引数。`callees` を継いだクラスの中の `super().__init__(status, "…")` も含む）。"""
+
+    super_inits: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and any(
+            _callee_name(base) in callees for base in node.bases
+        ):
+            super_inits.update(
+                id(call)
+                for call in ast.walk(node)
+                if isinstance(call, ast.Call) and _is_super_init(call)
+            )
+    arguments: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        arguments.extend(keyword.value for keyword in node.keywords if keyword.arg in keywords)
+        positional = _callee_name(node.func) in callees or id(node) in super_inits
+        if positional and len(node.args) >= 2:
+            arguments.append(node.args[1])
+    return arguments
+
+
+def call_string_literals(
+    paths: Iterable[Path],
+    keywords: Iterable[str] = HTTP_ERROR_KEYWORDS,
+    positional_callees: Iterable[str] = HTTP_ERROR_CALLEES,
+) -> list[CopyEntry]:
+    """Python のソースから、呼び出しに文を渡す引数に直接書いた文字列を集める。
+
+    例: `HTTPException(status_code=409, detail="…")` の `detail` と、
+    `HTTPException(403, "…")`・`SecurityApiError(409, "…")` の 2 番目の位置引数。
+    条件式・連結の中の文字列も含む。名前は `<path>:<行>`。
     """
 
     wanted = frozenset(keywords)
+    callees = frozenset(positional_callees)
     entries: list[CopyEntry] = []
     for path in sorted(paths):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            for keyword in node.keywords:
-                if keyword.arg not in wanted:
+        for argument in _message_arguments(tree, wanted, callees):
+            children = list(ast.walk(argument))
+            # f-string の中の定数は f-string の文として 1 回だけ数える。
+            inside_fstring = {
+                id(part)
+                for child in children
+                if isinstance(child, ast.JoinedStr)
+                for part in child.values
+            }
+            for child in children:
+                if not isinstance(child, ast.expr) or id(child) in inside_fstring:
                     continue
-                children = list(ast.walk(keyword.value))
-                # f-string の中の定数は f-string の文として 1 回だけ数える。
-                inside_fstring = {
-                    id(part)
-                    for child in children
-                    if isinstance(child, ast.JoinedStr)
-                    for part in child.values
-                }
-                for child in children:
-                    if not isinstance(child, ast.expr) or id(child) in inside_fstring:
-                        continue
-                    text = _literal_text(child)
-                    if text is not None:
-                        entries.append((f"{path}:{child.lineno}", text))
+                text = _literal_text(child)
+                if text is not None:
+                    entries.append((f"{path}:{child.lineno}", text))
     return entries
