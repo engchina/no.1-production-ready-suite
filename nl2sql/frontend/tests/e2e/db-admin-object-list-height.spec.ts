@@ -1254,8 +1254,17 @@ for (const scenario of metadataScenarios) {
         const description = node.querySelector("[id$='-description']");
         return {
           partsInside: parts.every((part) => part.left >= box.left - 1 && part.right <= box.right + 1),
+          // 狭い一覧（375px）では種類のバッジが補足の行へ回る（#6318）ので、横だけでなく縦も見て重ならないことを確かめる。
           partsDoNotOverlap: parts.every((part, index) =>
-            parts.slice(index + 1).every((other) => other.left >= part.right - 1 || other.right <= part.left + 1)
+            parts
+              .slice(index + 1)
+              .every(
+                (other) =>
+                  other.left >= part.right - 1 ||
+                  other.right <= part.left + 1 ||
+                  other.top >= part.bottom - 1 ||
+                  other.bottom <= part.top + 1
+              )
           ),
           descriptionTruncated: description
             ? getComputedStyle(description).textOverflow === "ellipsis" && getComputedStyle(description).whiteSpace === "nowrap"

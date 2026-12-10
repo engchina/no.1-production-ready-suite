@@ -51,14 +51,41 @@ function screenPaths(product) {
 
 async function measure(page) {
   return page.evaluate(() => {
-    const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    // 読み上げ専用の要素（sr-only。1px の箱を clip で隠す）は見えないので数えない（#6322。以前は文字の切れ・小さい操作の
+    // 大部分がこれだった）。
+    const visible = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== "hidden";
+    };
     // 文字の中身は記録しない（実データを含む）。要素の種類と、何番目かだけを残す。
     const describe = (el) => `${el.tagName.toLowerCase()}${el.getAttribute("role") ? `[role=${el.getAttribute("role")}]` : ""}`;
     const clipped = [...document.querySelectorAll("main :is(button,a,th,td,span,p,h1,h2,h3,label,dd,dt)")]
       .filter((el) => visible(el) && el.childElementCount === 0 && el.scrollWidth > el.clientWidth + 1 && /hidden|clip/.test(getComputedStyle(el).overflowX))
       .map(describe);
+    // 24px 未満の操作は WCAG 2.2 の 2.5.8 で数える（#6322）: 24×24 未満でも、中心に置いた直径 24px の円が、ほかの操作の箱にも
+    // （相手が小さくても大きくても）、ほかの小さい操作の円にも重ならなければ合格（間隔の例外。axe の target-size と同じ考え方）。
+    // チェックボックス・ラジオ（ブラウザの既定の大きさ）は除く。
+    const targets = [...document.querySelectorAll("main :is(button,a[href],input,select,textarea,[role=button],[role=tab],[role=checkbox],[role=switch],[role=link])")]
+      .filter((el) => visible(el) && el.type !== "hidden");
+    const isSmall = (r) => Math.min(r.width, r.height) < 24;
+    const center = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+    const overlaps = (el) => {
+      const [cx, cy] = center(el.getBoundingClientRect());
+      return targets.some((other) => {
+        if (other === el || other.contains(el) || el.contains(other)) return false;
+        const q = other.getBoundingClientRect();
+        // 自分の円（半径 12px）が相手の箱に重なる。
+        const nx = Math.max(q.left, Math.min(cx, q.right));
+        const ny = Math.max(q.top, Math.min(cy, q.bottom));
+        if (Math.hypot(nx - cx, ny - cy) < 12) return true;
+        // 相手も小さいときは、円どうしが重なる。
+        if (!isSmall(q)) return false;
+        const [ox, oy] = center(q);
+        return Math.hypot(ox - cx, oy - cy) < 24;
+      });
+    };
     const small = [...document.querySelectorAll("main :is(button,a[href],input,select,[role=button],[role=tab])")]
-      .filter((el) => { if (!visible(el)) return false; const r = el.getBoundingClientRect(); return Math.min(r.width, r.height) < 24 && !["checkbox", "radio", "hidden"].includes(el.type); })
+      .filter((el) => visible(el) && isSmall(el.getBoundingClientRect()) && !["checkbox", "radio", "hidden"].includes(el.type) && overlaps(el))
       .map(describe);
     const count = (list) => Object.entries(list.reduce((acc, k) => ({ ...acc, [k]: (acc[k] ?? 0) + 1 }), {})).map(([k, n]) => `${k}×${n}`);
     return {
@@ -152,7 +179,7 @@ for (const { product, report } of summary) {
   lines.push(`- 見出し（h1）が 1 つでない: ${pick((r) => r.h1Count !== 1).join(" / ") || "なし"}`);
   lines.push(`- API の失敗: ${pick((r) => r.apiFailed?.length).join(" / ") || "なし"}`);
   lines.push(`- 文字の切れ（要素の種類×数。省略の表示が設計どおりかは画像で確かめる）: ${report.filter((r) => r.clipped?.length).length} 画面`);
-  lines.push(`- 24px 未満の操作: ${report.filter((r) => r.small?.length).length} 画面`, "");
+  lines.push(`- 24px 未満の操作（WCAG 2.2 の 2.5.8。間隔の例外に当たるものは数えない）: ${report.filter((r) => r.small?.length).length} 画面`, "");
 }
 fs.writeFileSync(path.join(OUT_ROOT, "summary.md"), lines.join("\n"));
 console.log("done", path.relative(ROOT, OUT_ROOT));

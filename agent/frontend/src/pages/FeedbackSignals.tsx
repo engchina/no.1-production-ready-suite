@@ -26,6 +26,7 @@ import {
   type DataTableColumn,
   type StatusVariant,
   adjacentListItems,
+  MetricTile,
 } from "@production-ready/ui";
 
 import { AnswerBody } from "@/components/chat/ResultTables";
@@ -40,7 +41,7 @@ import { t, type I18nKey } from "@/lib/i18n";
 import { useCapabilities } from "@/lib/permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { runStatusView } from "@/lib/status-labels";
-import { countDelta, formatRate, Metric, rateDelta } from "@/pages/feedbackMetrics";
+import { countDelta, formatRate, rateDelta } from "@/pages/feedbackMetrics";
 
 // 確かめるべき実行（暗黙のシグナル。#1822）。評価の付いていない実行も、回答の対応・ツール・承認・
 // 実行の状態から集め、評価ケースに足して直す流れ（feedback → triage → eval → fix）の入口にする。
@@ -139,20 +140,20 @@ export function SignalsContent({
         </CardHeader>
         <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
           <div className="grid grid-cols-2 gap-x-5 gap-y-4 self-start sm:grid-cols-3 lg:grid-cols-2" data-testid="signals-summary">
-            <Metric
+            <MetricTile
               label={t("feedback.signals.summary.flagged")}
               value={formatNumber(summary.flagged)}
-              delta={countDelta(summary.flagged, previous.flagged)}
+              detail={countDelta(summary.flagged, previous.flagged)}
             />
-            <Metric
+            <MetricTile
               label={t("feedback.signals.summary.flaggedRate")}
               value={formatRate(summary.flagged_rate)}
-              delta={rateDelta(summary.flagged_rate, previous.flagged_rate, t("feedback.signals.summary.noPrevious"))}
+              detail={rateDelta(summary.flagged_rate, previous.flagged_rate, t("feedback.signals.summary.noPrevious"))}
             />
-            <Metric
+            <MetricTile
               label={t("feedback.signals.summary.runs")}
               value={formatNumber(summary.runs)}
-              delta={countDelta(summary.runs, previous.runs)}
+              detail={countDelta(summary.runs, previous.runs)}
             />
           </div>
           <SignalCounts summary={summary} previous={previous} />

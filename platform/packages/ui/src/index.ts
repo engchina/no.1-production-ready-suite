@@ -927,6 +927,7 @@ export {
   type ListCountLabels,
 } from "./components/data/list-count";
 export { LoadMoreFooter, loadMoreErrorMessage, type LoadMoreFooterProps } from "./components/data/load-more-footer";
+export { MetricTile, type MetricTileProps } from "./components/data/metric-tile";
 export {
   COLLAPSED_LIST_LIMIT,
   CollapsedListToggle,
