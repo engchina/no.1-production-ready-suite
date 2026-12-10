@@ -468,8 +468,8 @@ def test_stale_published_ontology_is_skipped_but_schema_is_still_checked(
     revision_id = runtime._query_ontology("sales").revision.id
     monkeypatch.setattr(
         ontology_markdown_workspace.MarkdownOntologyWorkspace,
-        "head",
-        lambda self, profile_id: {"snapshot_id": revision_id},
+        "published_snapshot_id",
+        lambda self, profile_id: revision_id,
     )
     monkeypatch.setattr(
         ontology_markdown_workspace.MarkdownOntologyWorkspace,
