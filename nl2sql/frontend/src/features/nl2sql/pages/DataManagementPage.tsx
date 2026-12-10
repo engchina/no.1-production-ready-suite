@@ -2206,6 +2206,8 @@ function SyntheticWorkspace({
               ListPicker にする（#608）。候補はプロファイルから全件を読んでいるので、検索は画面側で絞る。 */}
           <ListPicker
             id="data-synthetic-table-picker"
+            // 一覧の名前は見出しで出す（検索欄は見えるラベルを持たない。#6298）。
+            title={t("dataTools.syntheticData.tables")}
             label={t("dataTools.syntheticData.tables")}
             items={filteredSyntheticTables.map(syntheticTablePickerItem)}
             selectedKeys={selectedSyntheticTableSet}

@@ -99,8 +99,10 @@ test("対象画面の検索・所有者・種類フィルタを共通化する",
     assert.match(source, /onClearFilters=\{/u);
     assert.match(source, /filtersLayout="sheet"/u);
   }
-  // ツールバーの中の検索欄・所有者は欄の上にラベルを置かない（読み上げ名だけ。#1933）。
-  assert.match(dbObjectFilterFieldsSource, /labelHidden = true/u);
+  // ツールバーの中の検索欄・所有者は欄の上にラベルを置かない（読み上げ名だけ。#1933）。共有の SearchField が見えるラベルを
+  // 持たないので、包む部品は出すかどうかを受け取らない（#6298）。
+  assert.match(dbObjectFilterFieldsSource, /<SearchField/u);
+  assert.doesNotMatch(dbObjectFilterFieldsSource, /labelHidden/u);
   assert.match(dbObjectFilterFieldsSource, /onClearFilters=\{onClearFilters\}/u);
   assert.doesNotMatch(dbObjectSharedSource, /md:grid-cols-\[minmax\(0,1fr\)_13rem\]/u);
 });

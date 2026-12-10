@@ -355,7 +355,6 @@ export function DocumentCategoriesClient() {
                 <SearchField
                   id="document-category-search"
                   label={t("documentCategories.search.label")}
-                  labelHidden
                   value={search}
                   onSearch={setSearch}
                   clearLabel={t("common.clearSearch")}

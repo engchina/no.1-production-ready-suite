@@ -256,7 +256,6 @@ export function SchemaReferencePanel({
           <SearchField
             id={`nl2sql-schema-search-${searchId}`}
             label={t("nl2sql.schema.search")}
-            labelHidden
             value={query}
             onSearch={setQuery}
             clearLabel={t("common.clearSearch")}

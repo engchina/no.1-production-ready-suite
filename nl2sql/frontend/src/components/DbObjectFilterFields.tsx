@@ -11,7 +11,9 @@ import { t } from "@/lib/i18n";
 import { listCountLabels, listToolbarLabels } from "@/lib/pagination-labels";
 
 export interface DbObjectFilterFieldProps {
+  /** 読み上げの名前。画面には出さない（共有の SearchField は見えるラベルを持たない。#6298）。 */
   label: string;
+  /** 絞り込む対象（「名前・コメントを入力」など）。 */
   placeholder: string;
   /** 適用中の値。 */
   value: string;
@@ -23,11 +25,6 @@ export interface DbObjectFilterFieldProps {
    * ツールバーの外に単独で置く検索欄は lg、所有者の接頭辞は名前なので md（既定）。
    */
   width?: FieldWidth;
-  /**
-   * ラベルを読み上げだけにする（既定 true）。一覧のツールバーの中では欄の上にラベルを置かない（#1933）ので、
-   * 意味は placeholder と読み上げ名で伝える。
-   */
-  labelHidden?: boolean;
   testId?: string;
   className?: string;
 }
@@ -90,7 +87,6 @@ export function DbManagementSearchField({
   onChange,
   disabled = false,
   width,
-  labelHidden = true,
   testId,
   className = "",
 }: DbObjectFilterFieldProps) {
@@ -100,7 +96,6 @@ export function DbManagementSearchField({
     <SearchField
       id={`db-object-search-${id}`}
       label={label}
-      labelHidden={labelHidden}
       data-testid={testId}
       value={value}
       disabled={disabled}
@@ -126,7 +121,6 @@ export function DbOwnerPrefixFilterField({
   onChange,
   disabled = false,
   width = "md",
-  labelHidden = true,
   testId,
   className = "",
 }: DbObjectFilterFieldProps) {
@@ -136,7 +130,6 @@ export function DbOwnerPrefixFilterField({
     <SearchField
       id={`db-owner-prefix-${id}`}
       label={label}
-      labelHidden={labelHidden}
       data-testid={testId}
       value={value}
       disabled={disabled}

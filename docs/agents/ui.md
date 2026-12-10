@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-01
+updated: 2026-12-10
 ---
 
 # デザインシステム / UI の規則
@@ -85,8 +85,8 @@ updated: 2026-12-01
 - **一覧**: `DataTable` の `stickyHeader` と `visibleRows`（共通の定数）で表の中を縦スクロールにし、製品で行数・高さを書かない。表ではない行リストは `ListScrollRegion`（高い行は `size="card"`）。詳細・評価・サイドの領域の中の小さな一覧も同じ。会話・実行の詳細の流れの中で増えるブロックは入れ子のスクロールにせず `useCollapsedList`（10 件を超えたら畳む）。lint が高さの無い `DataTable` と行リストの手書きの `max-h-*` を止める（#4636）。
 - **件数**: 一覧の件数は `ListToolbar` の `count`（`ListCount`。「全 N 件」/「N 件（全 M 件）」）1 か所。1 ページでも出し、見出しのバッジと二重にしない。一覧の検索欄は `ListToolbar` が `lg` で固定する（#1891）。
 - **ページング**: 共通の `Pagination` / `usePagination`（既定 25 件。#1952）を表の直下に置き、1 ページならページ送りを出さない。形は advanced（「1–25 / 123 件」・表示件数・最初へ / 前へ / ページ番号の入力 / 次へ / 最後へ。#1891）。サーバー側は `OffsetPagination`、カーソル型は `useCursorPages` + `CursorPagination`（前へ・N / M ページ・次への縮約版）、表示件数の選択は `onPageSizeChange`（10 / 25 / 50 / 100。既定 25）、文言は `paginationLabels()`。製品でページングのつなぎを書かない。ページ番号と表示件数は作業状態に残す。backend は `pr_backend_core.api` の helper（backend-standard.md「一覧のページング」）。
-- **一覧の絞り込み**は `SearchField`（検索ボタンを置かない）。重い検索（LLM・ベクトル検索・SQL の生成）は `type="search"` にせず、ボタンと Enter（`isSubmitEnter`）で実行する（`page-archetypes.md`「一覧の絞り込みの検索」）。
-- **一覧のツールバーの絞り込み**は、部品を同じ高さ（md）で縦の中心にそろえ、欄の上にラベルを置かない: 選択は `FilterSelect`（「種類: すべて」）、「すべて」を含め 5 つまでの排他の状態は `FilterChipGroup`（件数つき可）、条件があるときだけ `ListToolbar` の `onClearFilters`（「条件をクリア」）。375px は検索欄を先頭に全幅、絞り込みが 3 つ以上なら `filtersLayout="sheet"`（「絞り込み（N）」→ シート）。期間はプリセットの `FilterSelect`、状態は作業状態に残す。ツールバーの中の欄の幅の段は画面ではなくツールバーの幅（container）で切り替わる（`ListToolbar` が包む）。e2e は `findToolbarMisalignment` / `findToolbarFieldWidthMismatch`（`page-archetypes.md`「一覧の絞り込みの部品」。#1933）。
+- **一覧の絞り込み**は `SearchField`（検索ボタンを置かない）。**検索欄は見えるラベルを持たない**（`label` は読み上げの名前、絞り込む対象は placeholder。欄の上に「検索」のラベルを置かない・包む部品で出し分けない。#6298）。重い検索（LLM・ベクトル検索・SQL の生成）は `type="search"` にせず、ボタンと Enter（`isSubmitEnter`）で実行する（`page-archetypes.md`「一覧の絞り込みの検索」）。
+- **一覧のツールバーの絞り込み**は、部品を同じ高さ（md）で縦の中心にそろえ、欄の上にラベルを置かない: 選択は `FilterSelect`（「種類: すべて」）、「すべて」を含め 5 つまでの排他の状態は `FilterChipGroup`（件数つき可）、条件があるときだけ `ListToolbar` の `onClearFilters`（「条件をクリア」）。375px は検索欄を先頭に全幅、絞り込みが 3 つ以上なら `filtersLayout="sheet"`（「絞り込み（N）」→ シート）。期間はプリセットの `FilterSelect`、状態は作業状態に残す。ツールバーの中の欄の幅の段は画面ではなくツールバーの幅（container）で切り替わる（`ListToolbar` が包む）。e2e は `findToolbarMisalignment` / `findToolbarFieldWidthMismatch`（`page-archetypes.md`「一覧の絞り込みの部品」。#1933）。ツールバーの中の見えるラベルと、読み上げの名前・placeholder の無い検索欄は、3 製品の e2e がテストの終わりに自動で確かめる（`findToolbarLabelViolations`。#6298）。
 - 基準から外す一覧は、`page-archetypes.md` の例外の表に理由を書く。
 - Playwright で読み込み中・行が多いとき・2 ページ以上（ページ番号を入れて移る `jumpToPage`）を desktop と 375px で確かめる。
 
@@ -108,6 +108,17 @@ updated: 2026-12-01
 
 - 部品の見た目と振る舞い（サイズ・variant・アイコン・loading・ヘッダーの並び・フォーカス・ダークテーマ）は、`ui-ux-pro-max` skill の一般論や製品の `docs/` より `platform/docs/design-system/` を優先する。
 - 画面の振る舞いは `platform/docs/ux-contracts/` が 3 製品共通の正本。製品の `docs/frontend-*.md` には、それらが決めない製品固有の差分（割り当て・例外）だけを書く。
+
+## UI の作業の流れ
+
+基準と確かめ方の対応は [quality-standards.md](../../platform/docs/design-system/quality-standards.md)（以下 対応表）。「UI を良くする」のような範囲の無い依頼は、対応表の行に落としてから始める。
+
+1. **Issue**: ひな形の「UI の作業」の節（使う部品と規則の文書・対応表の行・状態・幅とテーマ・エラーの出し方・同じ型の画面）と、画面で確かめられる `完了条件` を書く。見た目の不統一は、同じ型の画面を全部挙げてから 1 つの Issue にする。
+2. **実装**: 共有の部品とトークンだけで作る。足りない部品は `packages/ui` に足す（同じ PR）。新しい規則を足したら対応表の行も直す。
+3. **検証**: 下の「UI 変更の検証」。見た目が変わる PR は影響度に関係なく、変更前後の撮影を利用者に見せて確認を取ってから merge する（[change-control.md](./change-control.md)「レビューの段階」の例外）。
+4. **レビュー**: AI のレビューは [review-rules.md](./review-rules.md) の「UI の観点」も見る。
+5. **知見**: 同じ指摘が 3 回出たら、対応表の確かめ方を機械（lint・e2e・axe）に寄せる Issue を作る。
+6. **月次の巡回**: 実データの画面を `node platform/scripts/ui-audit/audit.mjs` で撮って測り（出力は `./tmp`。commit しない）、画像を見て、見つけた不具合を Issue にし、対応表の `抜け` を直す（[knowledge.md](./knowledge.md)「月次の確認」）。合成のデータの e2e と nightly の axe が通らない状態（候補のある選択肢・あふれる長い文字・mock していない API）を補う。
 
 ## UI 変更の検証
 
