@@ -1685,8 +1685,11 @@ class OracleNl2SqlAdapter:
                     {**owner_binds, **target_binds},
                 )
                 rows = cursor.fetchall()
-            except Exception:  # nosec B110 - 定義を読めない（権限）ビューは空のまま
-                continue
+            except Exception as exc:
+                # 辞書ビューが存在しないか参照権限がない場合だけ定義を省く。
+                if exc.args and getattr(exc.args[0], "code", None) in {942, 1031}:
+                    continue
+                raise
             for owner, object_name, definition in rows:
                 table = tables.get(f"{owner}.{object_name}")
                 if table is not None:
