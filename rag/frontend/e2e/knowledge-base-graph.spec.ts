@@ -997,6 +997,98 @@ test("詳細の「選択を中心に表示」は、見えているノードも�
   expect(byToolbar.zoom).toBeCloseTo(byDetail.zoom, 2);
 });
 
+test("「複数選択」をオンにすると、修飾キーもドラッグも使わずに違う種類の 2 つのノードを選び、メニューから間の関係を表示できる（375px はタップだけ） (#6317・#6331)", { tag: "@responsive" }, async ({ page }, info) => {
+  const phone = info.project.name === "mobile";
+  const control = await data(page);
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const canvas = canvasOf(page);
+  await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThan(5);
+  const host = page.locator("[data-graph-explorer] > div").first();
+  type Point = { x: number; y: number };
+  type Node = { id(): string; renderedPosition(): Point; selected(): boolean };
+  type Cy = { width(): number; height(): number; getElementById(id: string): Node; nodes(selector?: string): Node[] & { map<T>(f: (n: Node) => T): T[] } };
+  // 選んだ原文（種類「選んだ原文」）と、その次の段の原文（種類「原文」）。画布の中は DOM に無いので、位置は図から読む。
+  const at = (id: string) => host.evaluate((el, wanted) => {
+    const cy = (el as unknown as { _cyreg: { cy: Cy } })._cyreg.cy;
+    const node = cy.getElementById(wanted);
+    return { ...node.renderedPosition(), selected: node.selected(), width: cy.width(), height: cy.height() };
+  }, id);
+  const selectedIds = () => host.evaluate((el) => (el as unknown as { _cyreg: { cy: Cy } })._cyreg.cy.nodes(":selected").map((n) => n.id()).sort());
+  const [picked, neighbor] = [hash(1), hash(2)];
+  // 配置が落ち着いてから、全体を収めて押す（操作の行・端に重ならない位置）。
+  let last = await at(neighbor);
+  await expect.poll(async () => { const next = await at(neighbor); const same = Math.hypot(next.x - last.x, next.y - last.y) < 0.5; last = next; return same; }).toBe(true);
+  await page.getByRole("button", { name: "全体表示", exact: true }).click();
+  // 広い画面は選んだ原文を選んだ状態で開くので、選択を外してから始める（Escape）。
+  await canvas.focus();
+  await page.keyboard.press("Escape");
+  await expect.poll(selectedIds).toEqual([]);
+  const toggle = page.getByTestId("wiki-graph-multi-select");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await shot(page, info, "multi-select-off");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  const frame = (await host.boundingBox())!;
+  for (const id of [picked, neighbor]) {
+    const p = await at(id);
+    expect(p.x).toBeGreaterThan(8);
+    expect(p.y).toBeGreaterThan(8);
+    // 狭い画面はタップ（タッチ）、広い画面は修飾キーなしのクリック。
+    if (phone) await page.touchscreen.tap(frame.x + p.x, frame.y + p.y);
+    else await page.mouse.click(frame.x + p.x, frame.y + p.y);
+  }
+  await expect.poll(selectedIds).toEqual([picked, neighbor].sort());
+  await expect(page.getByTestId("wiki-graph-selected-count")).toHaveText("2 件を選択");
+  await shot(page, info, "multi-select-two");
+  // もう一度押すと選択から外す（ほかの選択は残す）。
+  const again = await at(neighbor);
+  if (phone) await page.touchscreen.tap(frame.x + again.x, frame.y + again.y);
+  else await page.mouse.click(frame.x + again.x, frame.y + again.y);
+  await expect.poll(selectedIds).toEqual([picked]);
+  if (phone) {
+    // 狭い画面はタップだけで進める（もう一度タップして加える）。
+    await page.touchscreen.tap(frame.x + again.x, frame.y + again.y);
+    await expect.poll(selectedIds).toEqual([picked, neighbor].sort());
+  } else {
+    // キーボード: 矢印キーでは選択を変えずに移り、Space で加える・外す。
+    await canvas.focus();
+    await page.keyboard.press("Space");
+    await expect.poll(selectedIds).toEqual([picked, neighbor].sort());
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => (await selectedIds()).length).toBe(2);
+  }
+  // 選んだ 2 つをまとめて操作するメニュー。狭い画面は操作の行のボタンをタップして開き（2 本指のタップの代わり。
+  // #6331）、広い画面は右クリック（修飾キーなしのクリック）。項目は同じ。
+  const menuButton = page.getByTestId("wiki-graph-selection-menu");
+  await expect(menuButton).toBeEnabled();
+  if (phone) {
+    const box = (await menuButton.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(menuButton).toHaveAttribute("aria-expanded", "true");
+  } else {
+    const p = await at(neighbor);
+    await page.mouse.click(frame.x + p.x, frame.y + p.y, { button: "right" });
+  }
+  const menu = page.getByRole("menu", { name: "ノードの操作" });
+  await expect(menu.getByRole("menuitem", { name: "選択した 2 件を外す" })).toBeVisible();
+  await shot(page, info, "multi-select-menu");
+  const connections = () => control.calls.filter((u) => u.pathname.endsWith("/connections")).map((u) => u.searchParams.get("ids")!.split(",").sort().join(","));
+  const before = (await connections()).length;
+  await menu.getByRole("menuitem", { name: "選択したノードの間の関係を表示" }).click();
+  // 押した後の照会が、選んだ 2 つの間の関係を求める。
+  await expect.poll(async () => (await connections()).slice(before)).toEqual([[picked, neighbor].sort().join(",")]);
+  // オフに戻すと、押したノードだけを選ぶ（今までどおり）。
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  const one = await at(picked);
+  if (phone) await page.touchscreen.tap(frame.x + one.x, frame.y + one.y);
+  else await page.mouse.click(frame.x + one.x, frame.y + one.y);
+  await expect.poll(selectedIds).toEqual([picked]);
+  await expectNoPageOverflow(page);
+});
+
 test("関係の読み込みの表示が消えて図が上へ動いた後も、ノードを見えている位置でつかんで動かせる", async ({ page }, info) => {
   test.skip(info.project.name === "mobile", "マウスのドラッグで確かめる");
   // 図の全体をスクロールなしで出す（スクロールすると Cytoscape が図の枠の位置を取り直すので、ずれが隠れる。#6056）。
