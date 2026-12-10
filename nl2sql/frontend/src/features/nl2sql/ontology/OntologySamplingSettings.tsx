@@ -55,13 +55,17 @@ export function OntologySamplingSettings({ profileId, objects }: { profileId: st
         value={target} disabled={saving} options={[placeholder, ...objects.map(name => ({ value: name, label: name }))]}
         onValueChange={name => { setTarget(name); setColumn(""); setError(null); }} />
       {options.isFetching && <ProcessingIndicator active label={t("profiles.ontologyBuild.samplingLoading")} />}
-      {options.error && <ApiErrorBanner error={options.error} fallback={t("metadataSql.error.load")} action={<Button icon={RefreshCw} variant="secondary" onClick={() => void options.refetch()}>{t("common.action.retry")}</Button>} />}
+      {options.error && <ApiErrorBanner error={options.error} fallback={t("metadataSql.error.load")} action={<Button type="button" icon={RefreshCw} variant="secondary" onClick={() => void options.refetch()}>{t("common.action.retry")}</Button>} />}
       {data && <SelectField id={id + "-column"} label={t("profiles.ontologyBuild.samplingColumn")} width="full"
         value={column} disabled={saving} onValueChange={name => { setColumn(name); setError(null); }}
         options={[placeholder, ...Object.keys(data.columns).map(name => ({ value: name, label: name }))]} />}
       {data && column && <SelectField id={id + "-policy"} label={t("profiles.ontologyBuild.samplingPolicy")} width="full"
         helper={t("profiles.ontologyBuild.samplingHint")} value={policy} disabled={saving || !canSave} onValueChange={value => void save(value)}
-        options={["default", "include", "exclude"].map(value => ({ value, label: t("metadataSql.sampling.option." + value) }))} />}
+        options={[
+          { value: "default", label: t("metadataSql.sampling.option.default") },
+          ...(policy === "include" ? [{ value: "include", label: t("metadataSql.sampling.option.include") }] : []),
+          { value: "exclude", label: t("metadataSql.sampling.option.exclude") },
+        ]} />}
       {error != null && <ApiErrorBanner error={error} fallback={t("metadataSql.sampling.saveFailed")} />}
     </div>
   );

@@ -4082,7 +4082,7 @@ test("構築入力の指定幅での表示", { tag: "@responsive" }, async ({ pa
   const input = page.locator("#ontology-build-business-text");
   await input.scrollIntoViewIfNeeded();
   await expect(input).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("build-input.png") });
+  await page.screenshot({ scale: "css", path: testInfo.outputPath("build-input.png") });
 });
 
 test("構築前に対象表の採取設定を確認し、値の採取をせずに列を除外する", { tag: "@responsive" }, async ({ page }) => {
@@ -4146,6 +4146,6 @@ test("意味層の概念と結合の詳細を図内検索とキーボードで�
   await expect(details).toContainText("異なるキーの含有率 100%");
   await expect(details).toContainText("名前と説明が対応");
   await details.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath("join-detail.png") });
+  await page.screenshot({ scale: "css", path: testInfo.outputPath("join-detail.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
