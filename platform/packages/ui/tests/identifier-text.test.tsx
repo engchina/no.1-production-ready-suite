@@ -79,7 +79,7 @@ describe("名前を持つ要素の中の識別子（inAccessibleName。#6353）"
     expect(html).toBe(
       '<span data-identifier="wrap" class="font-mono [overflow-wrap:break-word] relative block">' +
         '<span aria-hidden="true">OWNER.<wbr/>TABLE_<wbr/>NAME</span>' +
-        '<span class="sr-only" data-identifier-label="">OWNER.TABLE_NAME</span>' +
+        '<span class="sr-only select-none" data-identifier-label="">OWNER.TABLE_NAME</span>' +
         "</span>"
     );
   });
@@ -95,7 +95,7 @@ describe("名前を持つ要素の中の識別子（inAccessibleName。#6353）"
       '<span class="flex min-w-0 flex-wrap gap-x-1.5 font-mono relative">' +
         '<span class="min-w-0" aria-hidden="true"><span data-identifier="wrap" class="font-mono [overflow-wrap:break-word]">rag__<wbr/>search</span>,</span>' +
         '<span class="min-w-0" aria-hidden="true"><span data-identifier="wrap" class="font-mono [overflow-wrap:break-word]">echo</span></span>' +
-        '<span class="sr-only" data-identifier-label="">rag__search, echo</span>' +
+        '<span class="sr-only select-none" data-identifier-label="">rag__search, echo</span>' +
         "</span>"
     );
   });

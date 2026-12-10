@@ -31,7 +31,7 @@ export interface IdentifierCopyLabels {
 
 export interface IdentifierTextProps {
   /**
-   * 識別子の全体。textContent・選択してコピーした文字・ページ内検索は、どの見せ方でもこの値のまま。ただし Chromium は
+   * 識別子の全体。textContent・選択してコピーした文字・ページ内検索は、どの見せ方でもこの値のまま（`inAccessibleName` を除く）。ただし Chromium は
    * `<wbr>` の位置ごとに読み上げ名へ空白を入れるので、名前を持つ要素（行見出し・ボタン・リンク）に置くときは、その要素に
    * 元の値の `aria-label` を付けるか（DataTable は列の `rowHeaderLabel`。#6299）、`inAccessibleName` を渡す。
    */
@@ -41,6 +41,9 @@ export interface IdentifierTextProps {
    * 見た目の識別子（`<wbr>` 入り）を読み上げから外し（`aria-hidden`）、元の値を `sr-only` で残す。要素の `aria-label` は、
    * 中のほかの本文（補足・状態の印など）が読み上げ名から消えるので、本文がこの識別子だけのときに使う。
    * `truncate` は `<wbr>` を挟まないので、この指定は効かない（要らない）。
+   * DOM には見た目と読み上げ用の 2 つの文字が残るので、textContent・ページ内検索には値が 2 回入る。範囲選択のコピーは、
+   * 読み上げ用の側を `select-none` にして 1 回にする。e2e は読み上げ名を `chromiumAccessibleNames`、見た目の文字を
+   * `aria-hidden` の側（読み上げ用の側は `data-identifier-label`）で確かめる。
    */
   inAccessibleName?: boolean;
   /**
@@ -108,7 +111,7 @@ export function IdentifierText({
       {inAccessibleName ? (
         <>
           <span aria-hidden="true">{segments}</span>
-          <span className="sr-only" data-identifier-label="">
+          <span className="sr-only select-none" data-identifier-label="">
             {value}
           </span>
         </>
@@ -142,7 +145,7 @@ export interface IdentifierListProps {
   values: readonly string[];
   /**
    * 名前を持つ要素（ボタン・リンク）の中に置くときに渡す（`IdentifierText` の `inAccessibleName` と同じ。#6353）。
-   * 見た目の並びを読み上げから外し、元の値を「, 」でつないだ 1 つの文を `sr-only` で残す。
+   * 見た目の並びを読み上げから外し、元の値を「, 」でつないだ 1 つの文を `sr-only`（`select-none`）で残す。
    */
   inAccessibleName?: boolean;
   /** 並びの追加 class（大きさ・色）。既定は等幅で、大きさと色は置き場所から受け継ぐ。 */
@@ -167,7 +170,7 @@ export function IdentifierList({ values, inAccessibleName = false, className, "d
         </span>
       ))}
       {inAccessibleName ? (
-        <span className="sr-only" data-identifier-label="">
+        <span className="sr-only select-none" data-identifier-label="">
           {values.join(", ")}
         </span>
       ) : null}

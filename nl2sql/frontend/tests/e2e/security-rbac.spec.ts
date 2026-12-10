@@ -6906,6 +6906,18 @@ test("DeepSec の規則のボタンの読み上げ名は、対象の識別子を
   // ボタン全体の aria-label にしない: 中のほかの本文（Data Grant の名前の欄）も読み上げ名に残る。
   expect(name).toMatch(/^HR\.EMPLOYEES\s/);
   expect(name).toContain("未生成");
+  // 範囲選択のコピーには値を 1 回だけ入れる（読み上げ用の値は select-none。DOM の文字には 2 回残る）。
+  const copied = await ruleTab.evaluate((button) => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const text = selection?.toString() ?? "";
+    selection?.removeAllRanges();
+    return text;
+  });
+  expect(copied.split("HR.EMPLOYEES")).toHaveLength(2);
   // 見た目は区切りの位置でだけ折る識別子のまま（読み上げ用の値は見た目の検査に数えない）。
   const rulesList = "[data-testid='security-deepsec-entitlement-rules-list']";
   expect(await countIdentifiers(page, rulesList)).toBe(1);
