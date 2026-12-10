@@ -160,6 +160,27 @@ describe("ListPicker", () => {
     expect(option("doc-0001")!.querySelector("[data-list-picker-reason]")).toBeNull();
   });
 
+  it("行は grid で、狭い一覧（32rem 未満）では名前を行の幅いっぱいにし、理由と状態を補足の行へ回す（#6318）", () => {
+    const items = makeItems(2).map((item) => ({ ...item, description: "補足", meta: <span>索引済み</span> }));
+    items[1] = { ...items[1], disabled: true, disabledReason: "追加済み" };
+    render(<Harness items={items} total={2} />);
+
+    // 並べ方は一覧の幅（container query）で切り替える。行の高さは固定のまま。
+    const viewport = host.querySelector<HTMLElement>('[data-testid="picker-scroll-region"]')!;
+    expect(viewport.className.split(/\s+/)).toContain("@container/list-picker");
+    const row = option("doc-0002")!;
+    const classes = row.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["grid", "h-[3.5rem]"]));
+    expect(classes).toContain("[grid-template-areas:'check_label_reason_meta''check_description_reason_meta']");
+    expect(classes).toContain("@max-lg/list-picker:[grid-template-areas:'check_label_label_label''check_description_reason_meta']");
+    // 名前・補足・理由・状態はそれぞれの area に置き、バッジは縮めない代わりに名前の行を奪わない。
+    expect(row.querySelector("[data-list-picker-label]")!.className).toContain("[grid-area:label]");
+    expect(row.querySelector("[data-list-picker-reason]")!.className).toContain("[grid-area:reason]");
+    expect(row.querySelector("[data-list-picker-meta]")!.className).toContain("[grid-area:meta]");
+    // DOM の順（読み上げの順）は変えない。
+    expect(row.textContent).toBe("doc-0002 補足 追加済み 索引済み");
+  });
+
   it("fill は一覧の高さを行数で決めず、残りの高さまで候補の分だけ伸ばす（#5279）", () => {
     render(<Harness items={makeItems(3)} fill />);
     const section = host.querySelector<HTMLElement>('[data-testid="picker"]')!;

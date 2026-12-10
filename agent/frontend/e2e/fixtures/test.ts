@@ -10,16 +10,21 @@
  * （platform/packages/ui/e2e/file-dropzone-text-fixture.ts。#6296）。
  * 同じくテストの終わりに、一覧のツールバーの欄に見えるラベルが無く、検索欄が読み上げの名前と placeholder を持つことを
  * 確かめる（platform/packages/ui/e2e/toolbar-label-fixture.ts。#6298）。
+ * 同じくテストの終わりに、集計の指標のラベルと候補の一覧の行の名前が切れていないことを確かめる
+ * （platform/packages/ui/e2e/name-text-fixture.ts。#6318・#6319）。
  */
 import { test as base } from "@playwright/test";
 
 import { withEmptyStateSurfaceCheck } from "../../../../platform/packages/ui/e2e/empty-state-surface-fixture";
 import { withFieldsetBoxCheck } from "../../../../platform/packages/ui/e2e/fieldset-box-fixture";
 import { withFileDropzoneTextCheck } from "../../../../platform/packages/ui/e2e/file-dropzone-text-fixture";
+import { withNameTextCheck } from "../../../../platform/packages/ui/e2e/name-text-fixture";
 import { withToolbarLabelCheck } from "../../../../platform/packages/ui/e2e/toolbar-label-fixture";
 import { withImpactCoverage } from "../../../../platform/scripts/e2e-impact/fixture";
 
 export * from "@playwright/test";
-export const test = withToolbarLabelCheck(
-  withFileDropzoneTextCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withImpactCoverage(base))))
+export const test = withNameTextCheck(
+  withToolbarLabelCheck(
+    withFileDropzoneTextCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withImpactCoverage(base))))
+  )
 );

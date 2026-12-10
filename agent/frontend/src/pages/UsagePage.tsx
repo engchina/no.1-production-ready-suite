@@ -21,6 +21,7 @@ import {
   useActionPending,
   displayTimeZone,
   formatDisplayCalendarDate,
+  MetricTile,
 } from "@production-ready/ui";
 
 import { listTotal } from "@/components/ListFilters";
@@ -138,12 +139,12 @@ function UsageContent({
         <CardContent className="space-y-4">
           {/* 統計のタイルはカードの幅を等分する（6 個なので 2 / 3 列。design-system README §4）。 */}
           <div className="grid grid-cols-2 gap-x-5 gap-y-4 xl:grid-cols-3" data-testid="usage-summary">
-            <Metric label={t("usage.metric.totalTokens")} value={totals.total_tokens} previous={previous.total_tokens} />
-            <Metric label={t("usage.metric.inputTokens")} value={totals.input_tokens} previous={previous.input_tokens} />
-            <Metric label={t("usage.metric.outputTokens")} value={totals.output_tokens} previous={previous.output_tokens} />
-            <Metric label={t("usage.metric.averageTokens")} value={averageTokens(totals)} previous={averageTokens(previous)} />
-            <Metric label={t("usage.metric.requests")} value={totals.requests} previous={previous.requests} />
-            <Metric label={t("usage.metric.runs")} value={totals.runs} previous={previous.runs} />
+            <MetricTile label={t("usage.metric.totalTokens")} value={formatNumber(totals.total_tokens)} detail={deltaLabel(totals.total_tokens, previous.total_tokens)} />
+            <MetricTile label={t("usage.metric.inputTokens")} value={formatNumber(totals.input_tokens)} detail={deltaLabel(totals.input_tokens, previous.input_tokens)} />
+            <MetricTile label={t("usage.metric.outputTokens")} value={formatNumber(totals.output_tokens)} detail={deltaLabel(totals.output_tokens, previous.output_tokens)} />
+            <MetricTile label={t("usage.metric.averageTokens")} value={formatNumber(averageTokens(totals))} detail={deltaLabel(averageTokens(totals), averageTokens(previous))} />
+            <MetricTile label={t("usage.metric.requests")} value={formatNumber(totals.requests)} detail={deltaLabel(totals.requests, previous.requests)} />
+            <MetricTile label={t("usage.metric.runs")} value={formatNumber(totals.runs)} detail={deltaLabel(totals.runs, previous.runs)} />
           </div>
           {unrecorded > 0 ? (
             <p className="text-xs text-fg-muted" data-testid="usage-unrecorded">
@@ -251,17 +252,6 @@ function UsageContent({
   );
 }
 
-function Metric({ label, value, previous }: { label: string; value: number; previous: number }) {
-  return (
-    <div className="min-w-0 border-l-2 border-accent-emphasis pl-3">
-      <p className="truncate text-xs text-fg-muted" title={label}>
-        {label}
-      </p>
-      <p className="mt-0.5 text-xl font-semibold tabular-nums text-fg">{formatNumber(value)}</p>
-      <p className="mt-0.5 text-xs tabular-nums text-fg-muted">{deltaLabel(value, previous)}</p>
-    </div>
-  );
-}
 
 /** 利用量を記録した Run 1 件あたりの合計 token（四捨五入）。 */
 function averageTokens(totals: UsageTotals): number {
