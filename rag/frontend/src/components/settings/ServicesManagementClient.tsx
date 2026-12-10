@@ -703,7 +703,7 @@ function ServiceLogPanel({
           />
         </div>
       ) : content ? (
-        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words px-3 py-3 font-mono text-xs leading-relaxed text-fg">
+        <pre tabIndex={0} role="region" aria-label={t("settings.services.logs.title", { service: serviceLabel(service) })} className="max-h-80 overflow-auto whitespace-pre-wrap break-words px-3 py-3 font-mono text-xs leading-relaxed text-fg">
           {content}
         </pre>
       ) : (

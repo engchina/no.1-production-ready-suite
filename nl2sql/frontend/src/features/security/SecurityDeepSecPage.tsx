@@ -648,6 +648,7 @@ function DeepSecPlanSteps({
                     data-surface="code"
                     className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-3 text-fg text-xs leading-5"
                     tabIndex={0}
+                    role="region"
                     aria-label={`${step.title} SQL ${index + 1}`}
                   >
                     {sql}
@@ -2620,6 +2621,7 @@ export function SecurityDeepSecPage() {
                                           data-surface="code"
                     className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-danger-border bg-surface p-3 text-fg text-xs leading-5"
                                           tabIndex={0}
+                                          role="region"
                                           aria-label={t("security.deepsec.entitlements.sqlCleanupAria", {
                                             index: index + 1,
                                           })}
@@ -2656,6 +2658,7 @@ export function SecurityDeepSecPage() {
                                                 data-surface="code"
                     className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-3 text-fg text-xs leading-5"
                                                 tabIndex={0}
+                                                role="region"
                                                 aria-label={t("security.deepsec.entitlements.sqlGrantAria", {
                                                   target,
                                                   index: index + 1,

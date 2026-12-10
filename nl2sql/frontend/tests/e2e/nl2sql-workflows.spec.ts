@@ -14634,6 +14634,8 @@ for (const sample of domainSamples) {
     await expect(confirmation).toHaveValue("");
     await expect(confirmation).toHaveAttribute("placeholder", "ADMIN_EXECUTE");
     await expect(page.locator("pre")).toContainText(`CREATE TABLE ${sample.object}`);
+    // スクロールする SQL の表示にキーボードで届く（WCAG 2.1.1。#6293）。
+    await expect(page.getByRole("region", { name: "SQL プレビュー" })).toHaveAttribute("tabindex", "0");
     await expect(page.locator("pre")).not.toContainText("DEPARTMENT");
     await expect(page.getByText(`dataTools.sample.dataset.${sample.dataset}`)).toHaveCount(0);
     await expectNoHorizontalScroll(page);

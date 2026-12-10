@@ -90,7 +90,7 @@ function focus(target: HTMLElement) {
 const listboxes = () => Array.from(host.querySelectorAll<HTMLElement>('[role="listbox"]'));
 const options = () => Array.from(host.querySelectorAll<HTMLElement>('[role="option"]'));
 const option = (name: string) =>
-  options().find((node) => node.querySelector(`[id="${node.getAttribute("aria-labelledby")}"]`)?.textContent === name);
+  options().find((node) => node.querySelector(`[id="${node.id}-label"]`)?.textContent === name);
 
 describe("list-window（仮想スクロールの計算）", () => {
   it("行の上端・位置の行・描く範囲・見せるための scrollTop を求める", () => {
@@ -130,7 +130,10 @@ describe("ListPicker", () => {
     const second = option("doc-0002")!;
     expect(second.getAttribute("aria-checked")).toBe("false");
     expect(second.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(second.getAttribute("aria-describedby") ?? "")?.textContent).toBe("追加済み");
+    // 読み上げ名は中身（見えている文字のすべて。名前 → 選べない理由）から取り、属性で上書きしない（#6292）。
+    expect(second.textContent).toBe("doc-0002 追加済み");
+    expect(second.hasAttribute("aria-labelledby")).toBe(false);
+    expect(second.hasAttribute("aria-describedby")).toBe(false);
     expect(host.querySelector('[data-testid="picker-footer"]')?.textContent).toContain("3 / 3 件を表示、選択 1 件");
   });
 
@@ -151,9 +154,8 @@ describe("ListPicker", () => {
     const meta = host.querySelector('[data-testid="meta-doc-0002"]')!.parentElement!;
     expect(second.lastElementChild).toBe(meta);
     expect(meta.previousElementSibling).toBe(reason);
-    // 読み上げの説明は見た目の順（理由 → 状態）。
-    const describedBy = (second.getAttribute("aria-describedby") ?? "").split(" ");
-    expect(describedBy).toEqual([reason.id, meta.id]);
+    // 読み上げ名は中身から取り、見た目の順（名前 → 理由 → 状態）に空白で区切る（#6292）。
+    expect(second.textContent).toBe("doc-0002 追加済み 索引済み");
     // 選べる行には理由のバッジを出さない。
     expect(option("doc-0001")!.querySelector("[data-list-picker-reason]")).toBeNull();
   });
@@ -179,7 +181,7 @@ describe("ListPicker", () => {
     const activeName = () => {
       const id = listboxes()[0].getAttribute("aria-activedescendant");
       const node = id ? document.getElementById(id) : null;
-      return node?.querySelector(`[id="${node.getAttribute("aria-labelledby")}"]`)?.textContent;
+      return node?.querySelector(`[id="${node.id}-label"]`)?.textContent;
     };
     // フォーカスが入ると、見えている最初の候補が位置になる。
     expect(activeName()).toBe("doc-0001");
