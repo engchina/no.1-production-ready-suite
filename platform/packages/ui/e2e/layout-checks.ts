@@ -27,6 +27,8 @@
  *   placeholder の無い検索欄（#6298）
  * - `findNarrowTableViolations`: 狭い画面（48rem 未満）で、列を畳む一覧の表（`DataTable` の列の `narrow`）が横にあふれる・
  *   行の最後の列（行の操作・状態）が表か画面の外に出る（#6297）
+ * - `findClippedNameTexts`: 共有の部品の中で切れてはいけない名前（集計の指標のラベル・候補の一覧の行の名前が
+ *   バッジに幅を奪われたもの）の切れ（#6318・#6319）
  *
  * 製品の spec は相対パスで import し（RAG・Agent `../../platform/packages/ui/e2e/layout-checks`、NL2SQL
  * `../../../../platform/packages/ui/e2e/layout-checks`）、結果を製品の `expect` で確かめる:
@@ -1335,6 +1337,65 @@ export async function measureFileDropzones(page: EvaluatePage): Promise<FileDrop
         stacked: action.getBoundingClientRect().top >= main.getBoundingClientRect().bottom - 1,
         main: (main.textContent ?? "").trim(),
         action: (action.textContent ?? "").trim(),
+      });
+    }
+    return results;
+  }, undefined);
+}
+
+/** 切れてはいけない名前（`findClippedNameTexts`）。 */
+export interface ClippedNameText {
+  /** 名前の種類（`metric-label`: 集計の指標のラベル。`list-picker-label`: 候補の一覧の行の名前）。 */
+  kind: "metric-label" | "list-picker-label";
+  /** 切れた名前（先頭 40 文字）。 */
+  text: string;
+  /** 名前の箱の幅（px）。 */
+  clientWidth: number;
+  /** 名前そのものの幅（px）。 */
+  scrollWidth: number;
+  /** 行の幅（px。`list-picker-label` だけ。ほかは 0）。 */
+  rowWidth: number;
+}
+
+/**
+ * 共有の部品の中で、切れてはいけない名前が切れているものを返す（#6318・#6319）。
+ *
+ * - 集計の指標のタイル（`MetricTile`。`[data-metric-label]`）のラベルは切らない（入らなければ折り返す）。
+ *   横に切れていれば返す。
+ * - 候補の一覧（`ListPicker`。`[data-list-picker-label]`）の行の名前は、行の高さが固定なので 1 行で省略してよい
+ *   （全体は `title`）が、右端の状態・理由のバッジに幅を奪われて行の幅の半分より狭く切れていれば返す
+ *   （狭い一覧ではバッジを補足の行へ回し、名前に行の幅をすべて渡す）。
+ */
+export async function findClippedNameTexts(page: EvaluatePage): Promise<ClippedNameText[]> {
+  return page.evaluate(() => {
+    const results: {
+      kind: "metric-label" | "list-picker-label";
+      text: string;
+      clientWidth: number;
+      scrollWidth: number;
+      rowWidth: number;
+    }[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-metric-label]"))) {
+      if (!el.checkVisibility() || el.scrollWidth <= el.clientWidth + 1) continue;
+      results.push({
+        kind: "metric-label",
+        text: (el.textContent ?? "").trim().slice(0, 40),
+        clientWidth: el.clientWidth,
+        scrollWidth: el.scrollWidth,
+        rowWidth: 0,
+      });
+    }
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-list-picker-label]"))) {
+      if (!el.checkVisibility() || el.scrollWidth <= el.clientWidth + 1) continue;
+      const row = el.closest<HTMLElement>("[data-list-picker-row]");
+      const rowWidth = row?.clientWidth ?? 0;
+      if (rowWidth === 0 || el.clientWidth >= rowWidth / 2) continue;
+      results.push({
+        kind: "list-picker-label",
+        text: (el.textContent ?? "").trim().slice(0, 40),
+        clientWidth: el.clientWidth,
+        scrollWidth: el.scrollWidth,
+        rowWidth,
       });
     }
     return results;

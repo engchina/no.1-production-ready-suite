@@ -14,6 +14,8 @@
  * 確かめる（platform/packages/ui/e2e/toolbar-label-fixture.ts。#6298）。
  * 同じくテストの終わりに、狭い画面の一覧の表が横にあふれず、行の操作・状態が見えることを確かめる
  * （platform/packages/ui/e2e/narrow-table-fixture.ts。#6297）。
+ * 同じくテストの終わりに、集計の指標のラベルと候補の一覧の行の名前が切れていないことを確かめる
+ * （platform/packages/ui/e2e/name-text-fixture.ts。#6318・#6319）。
  */
 import { test as base } from "@playwright/test";
 
@@ -21,13 +23,16 @@ import { withEmptyStateSurfaceCheck } from "../../../../platform/packages/ui/e2e
 import { withFieldsetBoxCheck } from "../../../../platform/packages/ui/e2e/fieldset-box-fixture";
 import { withNarrowTableCheck } from "../../../../platform/packages/ui/e2e/narrow-table-fixture";
 import { withFileDropzoneTextCheck } from "../../../../platform/packages/ui/e2e/file-dropzone-text-fixture";
+import { withNameTextCheck } from "../../../../platform/packages/ui/e2e/name-text-fixture";
 import { withToolbarLabelCheck } from "../../../../platform/packages/ui/e2e/toolbar-label-fixture";
 import { withImpactCoverage } from "../../../../platform/scripts/e2e-impact/fixture";
 import { withViewportProject } from "../../../../platform/scripts/e2e-impact/viewport-project";
 
 export * from "@playwright/test";
-export const test = withNarrowTableCheck(
-  withToolbarLabelCheck(
-    withFileDropzoneTextCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base)))))
+export const test = withNameTextCheck(
+  withNarrowTableCheck(
+    withToolbarLabelCheck(
+      withFileDropzoneTextCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base)))))
+    )
   )
 );
