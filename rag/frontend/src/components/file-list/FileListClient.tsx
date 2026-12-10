@@ -1191,8 +1191,10 @@ function KnowledgeBaseChips({ knowledgeBases }: { knowledgeBases: KnowledgeBaseR
   return (
     <div className="flex flex-wrap gap-1.5">
       {knowledgeBases.map((knowledgeBase) => (
+        // 省略の例外（#6320 で残した。全体を見る手段は #6337 で直し、そのときに data-clip-allowed を外す）。
         <span
           key={knowledgeBase.id}
+          data-clip-allowed=""
           className="max-w-[12rem] truncate rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs font-medium text-fg"
           title={knowledgeBase.name}
         >

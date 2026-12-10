@@ -109,3 +109,57 @@ test("利用者フィードバックの一覧は、質問の下の検索・回�
   await expect(comment).toHaveAttribute("title", "合成のコメントです。".repeat(10));
   expect(await findClippedNameTexts(page)).toEqual([]);
 });
+
+test("詳細で全文を読めない承認済み FAQ の回答とアーカイブ済みのプロファイルの説明は、省略せずに折り返す", { tag: "@responsive" }, async ({ page }) => {
+  const longAnswer = "合成の回答の長い文です。".repeat(14) + "最後の文。";
+  const longDescription = "合成の説明です。".repeat(14) + "最後の文。";
+  const base = { description: null, status: "ACTIVE", knowledge_base_count: 1, created_at: "2026-09-25T00:00:00Z", updated_at: "2026-09-25T00:00:00Z", archived_at: null };
+  const profiles = [
+    { ...base, id: "bv-1", name: "合成のプロファイル A" },
+    { ...base, id: "bv-2", name: "合成のプロファイル B", status: "ARCHIVED", archived_at: "2026-09-26T00:00:00Z", description: longDescription },
+  ];
+  await page.route("**/api/search-answer-profiles**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/approved-faq")) {
+      return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", records: [{ id: "faq-1", question: "合成の質問 A", answer: longAnswer }], enabled: true, min_score: 0.92, max_suggestions: 3 }) });
+    }
+    if (path.endsWith("/domain-keywords")) return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", keywords: [] }) });
+    if (path.endsWith("/runtime-knowledge")) return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", terms: [] }) });
+    if (path.endsWith("/bv-1")) {
+      return route.fulfill({ json: envelope({ ...profiles[0], config: { version: 1, knowledge_base_ids: ["kb-1"], query: { answer_engine: "grounded" } }, knowledge_bases: [{ id: "kb-1", name: "合成のナレッジベース" }] }) });
+    }
+    return route.fulfill({ json: firstPage(profiles) });
+  });
+
+  await page.goto("/search-answer-profiles?id=bv-1");
+  const answer = page.getByRole("table").getByText(longAnswer, { exact: true });
+  await expect(answer).toBeVisible();
+  await expectNotClipped(answer, "承認済み FAQ の回答");
+
+  await page.goto("/search-answer-profiles");
+  await page.getByRole("button", { name: "すべて", exact: true }).click();
+  const description = page.getByRole("table").getByText(longDescription, { exact: true });
+  await expect(description).toBeVisible();
+  await expectNotClipped(description, "アーカイブ済みのプロファイルの説明");
+  expect(await findClippedNameTexts(page)).toEqual([]);
+});
+
+test("表のセルの検査は title だけの省略を見つけ、規則で許した所の省略は外す", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "検査の関数は画面の幅に依らない");
+  const long = "合成の長い文。".repeat(20);
+  const ellipsis = "display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+  const clamp = "overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1";
+  await page.setContent(`<div data-data-table><table style="width:420px;table-layout:fixed"><tbody><tr>
+    <td><span title="${long}" style="${ellipsis}" id="titled">${long}</span></td>
+    <td title="${long}"><p style="${clamp}" id="cell-titled">${long}</p></td>
+    <td><span data-identifier="truncate" title="${long}" style="${ellipsis}">${long}</span></td>
+    <td><p data-clamped-text style="${clamp}">${long}</p></td>
+    <td><button data-row-title-button><span style="${clamp}">${long}</span></button></td>
+    <td><button role="combobox"><span style="${ellipsis}">${long}</span></button></td>
+    <td><span data-clip-allowed style="${ellipsis}">${long}</span></td>
+  </tr></tbody></table></div>`);
+  const found = await findClippedNameTexts(page);
+  expect(found.map((item) => item.kind)).toEqual(["table-cell-text", "table-cell-text"]);
+  // 終わりの共通の検査（withNameTextCheck）に、この合成の表を見せない。
+  await page.setContent("<main></main>");
+});

@@ -1285,7 +1285,8 @@ function ResultTable({ results }: { results: QualityEvaluationResult[] }) {
             render: (result) => (
               <>
                 <div className="break-all font-mono font-semibold text-fg">{result.case_id}</div>
-                <QuestionText value={result.question} variant="compact" maxLines={2} className="mt-1 text-fg-muted" />
+                {/* 結果の行には詳細が無いので、質問は省略せずに折り返す（decisions-lists-chat.md。#6320）。 */}
+                <QuestionText value={result.question} variant="compact" maxLines={0} className="mt-1 text-fg-muted" />
               </>
             ),
           },
@@ -1354,12 +1355,8 @@ function ResultTable({ results }: { results: QualityEvaluationResult[] }) {
             <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="break-all font-mono font-semibold text-fg">{result.case_id}</h3>
-                <QuestionText
-                  value={result.question}
-                  variant="compact"
-                  maxLines={2}
-                  className="mt-1 text-fg-muted"
-                />
+                {/* 表と同じく、詳細が無いので質問は省略せずに折り返す（#6320）。 */}
+                <QuestionText value={result.question} variant="compact" maxLines={0} className="mt-1 text-fg-muted" />
               </div>
               <VerdictBadge verdict={result.verdict} />
             </div>

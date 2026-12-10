@@ -722,7 +722,7 @@ export function RunHistoryTable<T>({
       headerClassName: WIDE_ONLY,
       render: (row) => {
         const models = toItem(row).models;
-        return models?.length ? <span className="grid gap-1">{models.map((model, index) => <span key={`${index}-${model}`} className="line-clamp-2" title={model}>{model}</span>)}</span> : labels.modelNotRecorded;
+        return models?.length ? <span className="grid gap-1">{models.map((model, index) => <span key={`${index}-${model}`} className="line-clamp-2" title={model} data-clip-allowed="">{model}</span>)}</span> : labels.modelNotRecorded;
       },
     });
   }

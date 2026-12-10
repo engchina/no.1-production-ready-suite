@@ -254,7 +254,8 @@ export function ResultCell({
   if (variant === "preview")
     return (
       // 省略する幅は sm 以上で 32rem（全角で約 37 字。シートの最大幅と同じ）。狭い画面は表の中の横スクロールを短くするため 20rem のまま（#4822）。
-      <span className="block max-w-[20rem] truncate sm:max-w-[32rem]" title={text}>
+      // data-clip-allowed: 先頭の行だけを見せる下見。全文は「全件を見る」の結果の表で読める（#6320）。
+      <span className="block max-w-[20rem] truncate sm:max-w-[32rem]" title={text} data-clip-allowed="">
         {text}
       </span>
     );
@@ -282,6 +283,8 @@ function FullResultCell({ text, expandLabel, collapseLabel }: { text: string; ex
       <span
         id={id}
         ref={textRef}
+        // data-clip-allowed: 6 行を超えたセルはその場の「全文を表示」で開ける（#6320）。
+        data-clip-allowed=""
         className={cn(
           "block max-w-[32rem] [overflow-wrap:anywhere]",
           text.length > SHORT_VALUE_CHARS ? "whitespace-pre-wrap" : "whitespace-pre",
