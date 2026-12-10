@@ -30,6 +30,7 @@ import {
 } from "@production-ready/ui";
 
 import { useSettingsDraftGuard } from "../guards/useSettingsDraftGuard";
+import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
 import type { UploadStorageSettingsData } from "../upload-storage/types";
 import { OCI_REGION_OPTIONS } from "./regions";
 import { FileDropzone } from "./FileDropzone";
@@ -162,6 +163,9 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
   const busy = [authSaveState, storageSaveState, configImportState, keyFileState,
     namespaceFetchState, configTestState.phase].includes("loading");
   useSettingsDraftGuard(Boolean(baseline && !sameDraft(draft, baseline)), busy);
+  // 区画ごとの未保存の変更（区画ごとに保存する。保存と変更を破棄の活性・未保存の表示。#6312・#6313）。
+  const authDirty = Boolean(baseline && !sameSection(draft, baseline, AUTH_PROFILE_FIELDS));
+  const storageDirty = Boolean(baseline && !sameSection(draft, baseline, OBJECT_STORAGE_FIELDS));
 
   useEffect(() => {
     setLoadState("loading");
@@ -204,6 +208,29 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
     setKeyFileState("idle");
     setKeyFileMessage("");
     if (field === "objectStorageRegion" || field === "objectStorageNamespace") {
+      setNamespaceFetchState("idle");
+      setNamespaceFetchMessage("");
+    }
+  }
+
+  /** 区画の欄を最後に保存した値へ戻す（ほかの区画の入力は残す。#6312）。 */
+  function discardSection(fields: readonly OciSettingsField[]) {
+    if (busy || !baseline) return;
+    setDraft((current) => {
+      const next = { ...current };
+      for (const field of fields) Object.assign(next, { [field]: baseline[field] });
+      return next;
+    });
+    setErrors((current) => clearSectionErrors(current, fields));
+    if (fields === AUTH_PROFILE_FIELDS) {
+      setAuthSaveState("idle");
+      setAuthSaveError("");
+      setConfigTestState({ phase: "idle" });
+      setConfigImportState("idle");
+      setConfigImportMessage("");
+    } else {
+      setStorageSaveState("idle");
+      setStorageSaveError("");
       setNamespaceFetchState("idle");
       setNamespaceFetchMessage("");
     }
@@ -558,6 +585,8 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               saveState={authSaveState}
               saveError={authSaveError}
               onSave={() => void saveAuthDraft()}
+              dirty={authDirty}
+              onDiscard={() => discardSection(AUTH_PROFILE_FIELDS)}
               testState={configTestState.phase}
               testLabel={t("settings.oci.actions.test")}
               onTest={() => void testAuthConfig()}
@@ -609,6 +638,8 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               saveState={storageSaveState}
               saveError={storageSaveError}
               onSave={saveStorageDraft}
+              dirty={storageDirty}
+              onDiscard={() => discardSection(OBJECT_STORAGE_FIELDS)}
             />
           </CardContent>
         </Card>
@@ -629,6 +660,8 @@ function SectionActions({
   saveState,
   saveError,
   onSave,
+  dirty,
+  onDiscard,
   testState,
   testLabel,
   onTest,
@@ -641,6 +674,9 @@ function SectionActions({
   /** 保存の失敗の文（検証エラー・API の失敗の理由）。 */
   saveError: string;
   onSave: () => void;
+  /** 区画に未保存の変更がある。無いときは保存と変更を破棄を押せない（#6312・#6313）。 */
+  dirty: boolean;
+  onDiscard: () => void;
   testState?: ConfigTestState["phase"];
   testLabel?: string;
   onTest?: () => void;
@@ -660,12 +696,15 @@ function SectionActions({
           icon: Save,
           loading: isSaving,
           // 押したボタンはネイティブの disabled にせず loading（aria-disabled）でフォーカスを保つ（#355 / #835）。
-          disabled: busy && !isSaving,
+          // 変更が無いときは押せない（#6313）。
+          disabled: !isSaving && (busy || !dirty),
           onClick: onSave,
         },
       ]}
-      secondaryActions={
-        onTest && testLabel
+      // 変更を破棄は保存のすぐ右、接続テストはその後ろ（#6314）。
+      secondaryActions={[
+        discardChangesAction({ dirty, busy, onDiscard, ariaContext }),
+        ...(onTest && testLabel
           ? [
               {
                 id: "test",
@@ -677,13 +716,12 @@ function SectionActions({
                 onClick: onTest,
               },
             ]
-          : []
-      }
-      status={
-        saveState === "error" ? (
-          <FormStatus tone="danger" message={saveError || t("settings.oci.status.invalid")} />
-        ) : null
-      }
+          : []),
+      ]}
+      status={settingsFormStatus({
+        dirty,
+        error: saveState === "error" ? saveError || t("settings.oci.status.invalid") : null,
+      })}
     />
   );
 }
@@ -1151,4 +1189,13 @@ function hasValidationErrors(errors: OciValidationResult): boolean {
 
 function sameDraft(left: OciSettingsDraft, right: OciSettingsDraft): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** 区画の欄だけを比べる（区画ごとの保存と変更を破棄。#6312）。 */
+function sameSection(
+  left: OciSettingsDraft,
+  right: OciSettingsDraft,
+  fields: readonly OciSettingsField[]
+): boolean {
+  return fields.every((field) => left[field] === right[field]);
 }

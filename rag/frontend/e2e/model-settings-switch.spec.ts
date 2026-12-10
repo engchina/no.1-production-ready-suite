@@ -433,9 +433,8 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(text).toHaveAttribute("aria-invalid", "true");
     await expectFieldErrorBelow(text, "既定のテキストモデルを選択してください。");
 
-    // 保存は送信せず、テキストの欄へフォーカスする。
-    await page.getByRole("button", { name: "登録モデル: 保存" }).click();
-    await expect(text).toBeFocused();
+    // 変更が無いので保存は押せない（#6313）。誤りは開いた時点で欄の直下に出ている。
+    await expect(page.getByRole("button", { name: "登録モデル: 保存" })).toBeDisabled();
     expect(patches).toHaveLength(0);
 
     await text.click();
@@ -1080,6 +1079,8 @@ for (const viewport of [
       page.getByRole("combobox", { name: "モデル 1 の推論の量" })
     ).toHaveAccessibleDescription(/Select AI・Select AI Agent には送りません/);
 
+    // 変更が無いと保存は押せない（#6313）。
+    await page.getByLabel("表示名 1").fill("標準 LLM（更新）");
     await page.getByRole("button", { name: "登録モデル: 保存" }).click();
     await expect(page.getByText("登録モデルを保存しました。").first()).toBeVisible();
     expect(savedEnterprise).toHaveLength(1);

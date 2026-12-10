@@ -9,7 +9,6 @@ import {
   FormActionBar,
   FormGrid,
   FormSkeleton,
-  FormStatus,
   PageBody,
   ProcessingIndicator,
   RadioOptionGroup,
@@ -25,6 +24,7 @@ import { Cloud, HardDrive, RefreshCw, Save, Settings2, ShieldCheck } from "lucid
 import { useEffect, useRef, useState } from "react";
 
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
+import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
 import {
   SettingsTestResultPanel,
   toSettingsTestResultDetails,
@@ -126,11 +126,8 @@ export function UploadStorageSettingsPage({
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const baseline = useRef(EMPTY_FORM);
-  const confirmLeave = useSettingsDraftGuard(
-    JSON.stringify(form) !== JSON.stringify(baseline.current),
-    save.isPending,
-    draftGuardMessages,
-  );
+  const dirty = JSON.stringify(form) !== JSON.stringify(baseline.current);
+  const confirmLeave = useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
 
   useEffect(() => {
     if (!query.data) return;
@@ -270,12 +267,6 @@ export function UploadStorageSettingsPage({
           submit();
         }}
       >
-        <fieldset
-          disabled={save.isPending}
-          aria-busy={save.isPending}
-          className="min-w-0"
-        >
-          <div data-fieldset-body className="space-y-5">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -288,6 +279,10 @@ export function UploadStorageSettingsPage({
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-5">
+                {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
+                    フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
+                <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
+                  <div data-fieldset-body className="space-y-5">
                 <RadioOptionGroup<UploadStorageBackend>
                   id="upload-storage"
                   name="upload-storage-backend"
@@ -381,6 +376,8 @@ export function UploadStorageSettingsPage({
                     ) : null}
                   </div>
                 )}
+                  </div>
+                </fieldset>
 
                 <FormActionBar
                   ariaLabel={m.actionsLabel}
@@ -392,11 +389,24 @@ export function UploadStorageSettingsPage({
                       icon: Save,
                       loading: save.isPending,
                       // 押したボタンはネイティブの disabled にせず loading でフォーカスを保つ（#355）。
-                      disabled: check.isPending,
+                      // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
+                      disabled: check.isPending || !dirty,
                     },
                   ]}
-                  secondaryActions={
-                    form.backend === "oci"
+                  // 変更を破棄は保存のすぐ右、接続テストはその後ろ（#6314）。
+                  secondaryActions={[
+                    discardChangesAction({
+                      dirty,
+                      busy: save.isPending || check.isPending,
+                      onDiscard: () => {
+                        save.reset();
+                        check.reset();
+                        setUnverifiedCheck(null);
+                        setErrors({});
+                        setForm(baseline.current);
+                      },
+                    }),
+                    ...(form.backend === "oci"
                       ? [
                           {
                             id: "test",
@@ -407,9 +417,9 @@ export function UploadStorageSettingsPage({
                             onClick: runCheck,
                           },
                         ]
-                      : []
-                  }
-                  status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
+                      : []),
+                  ]}
+                  status={settingsFormStatus({ dirty, error: save.isError ? saveError : null })}
                 />
                 {form.backend === "oci" ? (
                   <UploadStorageCheckContent
@@ -424,8 +434,6 @@ export function UploadStorageSettingsPage({
                 ) : null}
               </CardContent>
             </Card>
-          </div>
-        </fieldset>
       </form>
     </PageBody>
   );

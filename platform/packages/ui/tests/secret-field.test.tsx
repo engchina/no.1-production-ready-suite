@@ -125,4 +125,13 @@ describe("SecretField", () => {
     expect(html).toMatch(/<p id="api-key-error" role="alert"[^>]*>/);
     expect(html).toContain('<div id="api-key-reveal-error">');
   });
+
+  it("段の幅の欄はラベルの行を入力欄の段の幅にし、補足の有無でバッジの位置を変えない（#6315）", () => {
+    const labelRow = (html: string) => openingTag(html, /data-secret-field-label-row/);
+    const plain = labelRow(render({ width: "md" }));
+    const withHelper = labelRow(render({ width: "md", helper: "用途の説明", hasSavedSecret: true }));
+    expect(plain).toContain("sm:min-w-[min(var(--field-width-md),100%)]");
+    expect(withHelper).toBe(plain);
+    expect(labelRow(render({ width: "full" }))).not.toContain("min-w-[");
+  });
 });

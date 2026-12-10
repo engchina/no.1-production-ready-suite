@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { PlugZap, Save } from "lucide-react";
+import { PlugZap, RotateCcw, Save } from "lucide-react";
 import {
   FieldSkeleton,
   Banner,
@@ -40,22 +40,39 @@ import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
 
 type ToolPolicyChoice = "default" | "allow" | "ask" | "deny";
 
+/**
+ * 設定のカードのフォームの確定の行。変更が無いと保存と変更を破棄を押せず、変更があると状態に未保存を出す
+ * （共有の設定の画面と同じ形。#6312・#6313）。
+ */
 function SettingsSaveBar({
   section,
   onSave,
+  onDiscard,
+  dirty,
   saving,
   error,
 }: {
   section: string;
   onSave: () => void;
+  onDiscard: () => void;
+  dirty: boolean;
   saving: boolean;
   error: Error | null;
 }) {
   return (
     <FormActionBar
       ariaLabel={t("settings.saveActions", { section })}
-      primaryActions={[{ id: "save", label: t("common.save"), icon: Save, loading: saving, onClick: onSave }]}
-      status={error ? <FormStatus tone="danger" message={t("settings.saveFailed", { reason: apiErrorMessage(error, t("common.error.retryLater")) })} /> : null}
+      primaryActions={[{ id: "save", label: t("common.save"), icon: Save, loading: saving, disabled: !dirty, onClick: onSave }]}
+      secondaryActions={[
+        { id: "discard", label: t("common.discardChanges"), icon: RotateCcw, disabled: !dirty || saving, onClick: onDiscard },
+      ]}
+      status={
+        error ? (
+          <FormStatus tone="danger" message={t("settings.saveFailed", { reason: apiErrorMessage(error, t("common.error.retryLater")) })} />
+        ) : dirty ? (
+          <FormStatus tone="warning" message={t("settings.unsavedChanges")} />
+        ) : null
+      }
     />
   );
 }
@@ -189,7 +206,8 @@ export function ToolPolicySettingsPage() {
   }
 
   const draft = toolPolicyDraftOf(defaultMode, toolPolicies);
-  useSettingsLeaveGuard(baseline !== null && !sameDraft(draft, baseline), mutation.isPending);
+  const dirty = baseline !== null && !sameDraft(draft, baseline);
+  useSettingsLeaveGuard(dirty, mutation.isPending);
 
   // ツールは件数が増えるので、他の一覧と同じく検索・ページングの表にする（page-archetypes.md §0-4 / #535。#818）。
   const [toolQuery, setToolQuery] = useListSearch("toolPolicy");
@@ -396,6 +414,13 @@ export function ToolPolicySettingsPage() {
               <SettingsSaveBar
                 section={t("nav.settingsToolPolicy")}
                 onSave={save}
+                dirty={dirty}
+                onDiscard={() => {
+                  if (!baseline) return;
+                  mutation.reset();
+                  setDefaultMode(baseline.defaultMode);
+                  setToolPolicies(Object.fromEntries(baseline.policies));
+                }}
                 saving={mutation.isPending}
                 error={mutation.error}
               />
