@@ -106,11 +106,13 @@ test.describe("外部接続（MCP / A2A）", () => {
     }
 
     const table = page.getByRole("table", { name: "外部接続" });
-    await expect(table.getByRole("columnheader", { name: "プロトコル" })).toBeVisible();
+    // プロトコルは desktop では列、375px は名前の下の補足に畳む（#6297）。
+    if (isDesktop(page)) await expect(table.getByRole("columnheader", { name: "プロトコル" })).toBeVisible();
     const aidpRow = table.getByRole("row", { name: /AI Data Platform の Agent/ });
     await expect(aidpRow.getByText("A2A", { exact: true })).toBeVisible();
-    await expect(aidpRow.getByText("OCI 署名", { exact: true })).toBeVisible();
-    await expect(aidpRow.getByText("標準", { exact: true })).toBeVisible();
+    // 375px の補足は「認証 OCI 署名」と見出しつきで並ぶので、行の文で確かめる。
+    await expect(aidpRow).toContainText("OCI 署名");
+    await expect(aidpRow).toContainText("標準");
     await expect(table.getByRole("row", { name: /合成の外部 Agent A/ }).getByText("A2A", { exact: true })).toBeVisible();
     await expect(table.getByRole("row", { name: /ナレッジ検索（RAG）/ }).getByText("MCP", { exact: true })).toBeVisible();
     // 表の横スクロールは表の箱の中に閉じ、ページは横にはみ出さない。

@@ -143,8 +143,8 @@ for (const viewport of [
     await expect(banner).toContainText("公開中の版（v1）に固定したスキルが変わりました: RAG チャット");
     await expect(page.getByTestId("agent-skills-not-pinned")).toHaveCount(0);
     const versions = page.getByRole("table", { name: "版の履歴" });
-    // 列は desktop で出し、狭い画面は版の下の補足に畳む（#6297）。どちらも列の定義はある。
-    await expect(versions.getByRole("columnheader", { name: "固定したスキル", includeHidden: true })).toBeAttached();
+    // 列は desktop で出し、狭い画面は版の下の補足に見出しつきで畳む（#6297）。
+    await expect(versions).toContainText("固定したスキル");
     await expect(versions).toContainText("RAG チャット");
     await expectNoPageHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`agent-skills-updated-${viewport.name}.png`), fullPage: true });

@@ -1,5 +1,15 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import { Fragment, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import { pageBodyRestingBottomInset } from "../app-shell/PageBody";
 import { stabilizeMeasuredSize } from "../../lib/measured-size";
@@ -149,6 +159,45 @@ const WIDE_FROM_CLASS: Record<DataTableBreakpoint, { cell: string; summary: stri
   xl: { cell: "hidden xl:table-cell", summary: "xl:hidden" },
 };
 const BREAKPOINT_ORDER: Record<DataTableBreakpoint, number> = { md: 0, lg: 1, xl: 2 };
+const WIDE_FROM_QUERY: Record<DataTableBreakpoint, string> = {
+  md: "(min-width: 48rem)",
+  lg: "(min-width: 64rem)",
+  xl: "(min-width: 80rem)",
+};
+const BREAKPOINTS = Object.keys(WIDE_FROM_QUERY) as DataTableBreakpoint[];
+/** 画面の幅が分からない（サーバーの描画・hydration の前）。 */
+const WIDTH_UNKNOWN = "unknown";
+
+function subscribeWideFrom(onChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const lists = BREAKPOINTS.map((breakpoint) => window.matchMedia(WIDE_FROM_QUERY[breakpoint]));
+  for (const list of lists) list.addEventListener("change", onChange);
+  return () => {
+    for (const list of lists) list.removeEventListener("change", onChange);
+  };
+}
+
+/** 今の画面の幅で列を出せる幅（「md lg」のように空白で区切る）。matchMedia が無い環境は広い画面として扱う。 */
+function wideFromSnapshot() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return BREAKPOINTS.join(" ");
+  return BREAKPOINTS.filter((breakpoint) => window.matchMedia(WIDE_FROM_QUERY[breakpoint]).matches).join(" ");
+}
+
+/**
+ * 畳む列（`narrow`）を今の画面の幅で列に出すか・補足に出すかを決める（#6297）。
+ * 隠した側の複製を DOM に置かない（読み上げ・検索・テストの locator が同じ値に 2 回当たらない）。画面の幅が分からない
+ * サーバーの描画では両方を描き、CSS（`WIDE_FROM_CLASS`）で片方を隠す。
+ */
+function useNarrowVisibility() {
+  const wide = useSyncExternalStore(subscribeWideFrom, wideFromSnapshot, () => WIDTH_UNKNOWN);
+  const known = wide !== WIDTH_UNKNOWN;
+  const wideSet = new Set(wide.split(" "));
+  const columnShown = <T,>(column: DataTableColumn<T>) =>
+    !column.narrow || !known || wideSet.has(column.wideFrom ?? "md");
+  const inSummary = <T,>(column: DataTableColumn<T>) =>
+    column.narrow === "summary" && (!known || !wideSet.has(column.wideFrom ?? "md"));
+  return { columnShown, inSummary };
+}
 
 /** 狭い画面で隠す列の class（`narrow` の無い列は空）。 */
 function narrowCellClass<T>(column: DataTableColumn<T>) {
@@ -331,7 +380,10 @@ export function DataTable<T>({
   // 狭い画面の見せ方（#6297）: 列を畳む表か、列を比べるので横にスクロールさせる表か。
   const narrowLayout = horizontalScroll ? "scroll" : columns.some((column) => column.narrow) ? "collapse" : undefined;
   const summaryKey = narrowSummaryColumnKey(columns);
-  const summaryColumns = summaryKey ? narrowSummaryColumns(columns) : [];
+  const { columnShown, inSummary } = useNarrowVisibility();
+  // 今の幅で出す列と、補足に畳む列（隠した側は描かない）。
+  const visibleColumns = columns.filter(columnShown);
+  const summaryColumns = summaryKey ? narrowSummaryColumns(columns).filter(inSummary) : [];
   // 補足は、畳む列のうち最も広い幅で出し始める列が見える幅から隠す（並びの先頭がその列）。
   const summaryHideClass = summaryColumns[0] ? WIDE_FROM_CLASS[summaryColumns[0].wideFrom ?? "md"].summary : undefined;
 
@@ -490,7 +542,7 @@ export function DataTable<T>({
         {/* 表頭は窪みの地で、行と色で分ける（#6239）。 */}
         <thead className={cn("bg-surface-sunken text-fg-muted", stickyHeader && "sticky top-0 z-10")}>
           <tr>
-            {columns.map((column) => {
+            {visibleColumns.map((column) => {
               const alignClass = column.align ? ALIGN_CLASS[column.align] : "text-left";
               if (column.sortable && onSortChange) {
                 const active = sort?.key === column.key;
@@ -535,7 +587,7 @@ export function DataTable<T>({
           {loading
             ? Array.from({ length: skeletonRows }).map((_, rowIndex) => (
                 <tr key={`skeleton-${rowIndex}`} aria-hidden="true" data-row-kind="skeleton">
-                  {columns.map((column) => (
+                  {visibleColumns.map((column) => (
                     <td key={column.key} className={cn(cellPad, narrowCellClass(column))}>
                       <span className={cn(SKELETON_CLASS, "block h-4 w-full rounded-sm")} />
                     </td>
@@ -567,7 +619,7 @@ export function DataTable<T>({
                         extra?.className
                       )}
                     >
-                      {columns.map((column) => {
+                      {visibleColumns.map((column) => {
                         const alignClass = column.align ? ALIGN_CLASS[column.align] : "text-left";
                         const value = column.render
                           ? column.render(row, index)
@@ -600,7 +652,7 @@ export function DataTable<T>({
                         className={selected ? SELECTED_ROW_CLASS : undefined}
                       >
                         {/* 行の下に開く詳細は一覧の行ではないので、行の最小の高さと詰めた余白を使わない（#6150）。 */}
-                        <td colSpan={Math.max(columns.length, 1)} className={dense ? cellPad : "px-3 py-2"}>
+                        <td colSpan={Math.max(visibleColumns.length, 1)} className={dense ? cellPad : "px-3 py-2"}>
                           {detail}
                         </td>
                       </tr>
@@ -610,7 +662,7 @@ export function DataTable<T>({
               })}
           {showEmpty ? (
             <tr>
-              <td colSpan={Math.max(columns.length, 1)} className="px-3 py-6 text-center text-fg-muted">
+              <td colSpan={Math.max(visibleColumns.length, 1)} className="px-3 py-6 text-center text-fg-muted">
                 {empty}
               </td>
             </tr>

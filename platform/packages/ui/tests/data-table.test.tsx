@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   DataTable,
@@ -280,6 +282,36 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
     // rowHeader が無ければ、畳まない最初の列に補足を出す。
     const firstCell = host.querySelector("tbody td");
     expect(firstCell?.querySelector("[data-table-narrow-summary]")?.textContent).toBe("3 件");
+  });
+
+  it("画面の幅が分かると、隠す側を描かない（狭い幅は補足だけ、広い幅は列だけ）", () => {
+    let width = 375;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: width >= Number(/([\d.]+)rem/.exec(query)![1]) * 16,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      act(() => root.render(<DataTable columns={narrowColumns} rows={items} getRowKey={(item) => item.id} />));
+      expect(Array.from(host.querySelectorAll("thead th")).map((th) => th.textContent)).toEqual(["名前", "状態"]);
+      expect(host.querySelector("[data-table-narrow-summary]")?.textContent).toBe("件数 3 · 利用者 A");
+      expect(host.textContent).not.toContain("隠すだけ");
+      // md 以上 lg 未満: 所有者・メモは列、件数（lg から）は補足。
+      width = 900;
+      act(() => root.render(<DataTable columns={[...narrowColumns]} rows={items} getRowKey={(item) => item.id} />));
+      expect(Array.from(host.querySelectorAll("thead th")).map((th) => th.textContent)).toEqual(["名前", "所有者", "状態", "メモ"]);
+      expect(host.querySelector("[data-table-narrow-summary]")?.textContent).toBe("件数 3");
+      width = 1440;
+      act(() => root.render(<DataTable columns={[...narrowColumns]} rows={items} getRowKey={(item) => item.id} />));
+      expect(host.querySelectorAll("thead th")).toHaveLength(5);
+      expect(host.querySelector("[data-table-narrow-summary]")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
   });
 
   it("畳む列が無い表は印を付けず、horizontalScroll の表は scroll の印を付ける", () => {

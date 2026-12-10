@@ -80,7 +80,9 @@ test("文書種別は未分類でも原本の PDF・Word・Excel を表示する
   await mockFileListApi(page, documents);
   await page.goto("/file-list");
   // 列は desktop で出し、375px はファイル名の下の補足に畳む（#6297）。
-  await expect(page.getByRole("columnheader", { name: "文書種別", exact: true, includeHidden: true })).toBeAttached();
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    await expect(page.getByRole("columnheader", { name: "文書種別", exact: true })).toBeVisible();
+  }
   for (const [index, label] of ["PDF", "Word", "Excel", "PowerPoint", "不明"].entries()) {
     const row = page.getByRole("row").filter({ has: page.getByRole("link", {name: documents[index].file_name, exact: true}) });
     await expect(row.locator('td, [data-table-narrow-summary-item="category"]').filter({ visible: true, hasText: label })).toBeVisible();
