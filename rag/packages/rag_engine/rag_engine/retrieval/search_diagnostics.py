@@ -68,7 +68,7 @@ def search_diagnostics(
             "label": "目的",
             "value": "原質問の埋め込みと本文を使い、範囲の行の距離順と Oracle の全文検索を読み、順位で融合します。"
             if stage == HYBRID_SEARCH_STAGE and exact_scope
-            else "原質問の埋め込みと本文を使い、Oracle の1回の呼び出しでベクトル・全文検索と WRRF の融合を行います。"
+            else "原質問の埋め込みと本文を使い、Oracle の 1 回の呼び出しでベクトル・全文検索と WRRF の融合を行います。"
             if stage == HYBRID_SEARCH_STAGE
             else "検索文の埋め込みを使い、意味の近い文書の箇所を探します。"
             if vector
@@ -117,7 +117,10 @@ def search_diagnostics(
             )
         if not vector and branch.get("native"):
             fields.append(
-                {"label": f"全文検索入力 {index}", "value": "Oracle原生hybridのsearch_text。内部の検索語・検索式はAPIから返されません。"}
+                {
+                    "label": f"全文検索入力 {index}",
+                    "value": "Oracle 原生 hybrid の search_text。内部の検索語・検索式は API から返されません。",
+                }
             )
         elif not vector:
             fields.append({"label": f"Oracle Text 検索式 {index}", "value": str(branch.get("expression") or "なし（未実行）")})

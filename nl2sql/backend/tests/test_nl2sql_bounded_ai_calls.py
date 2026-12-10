@@ -190,7 +190,7 @@ def test_embedding_permission_error_raises_client_error(monkeypatch: pytest.Monk
 def test_quality_evaluation_stage_retries_only_rate_limits_and_stops_on_permission(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """SQL生成評価の段（#2059）: 429 だけを送り直し、権限・設定の誤りは評価を止める。"""
+    """SQL 生成評価の段（#2059）: 429 だけを送り直し、権限・設定の誤りは評価を止める。"""
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_concurrency", 3)
     policy = ai_calls.make_ai_caller(settings, "quality_evaluation").policy

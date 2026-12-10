@@ -134,7 +134,7 @@ async def test_invisible_document_stops_before_recipe_read(recipe_id: str) -> No
 async def test_last_existing_recipe_stays_protected(recipe_id: str) -> None:
     row = _recipe_row(recipe_id=recipe_id)
     client, connection = client_for([row])
-    with pytest.raises(ValueError, match="少なくとも1件"):
+    with pytest.raises(ValueError, match="少なくとも 1 件"):
         await client.delete_document_recipe("doc-1", recipe_id)
     assert connection.recipes == [row]
     assert all(call.statement.lstrip().startswith("SELECT") for call in connection.calls)

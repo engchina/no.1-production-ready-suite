@@ -739,5 +739,5 @@ def _rrf_ratio(raw: str) -> tuple[float, float]:
 
 def _hybrid_backend(value: str) -> str:
     if value not in {"oracle_hybrid_index", "oracle_separate_sql"}:
-        raise ValueError("検索方式はoracle_hybrid_indexまたはoracle_separate_sqlを指定してください。")
+        raise ValueError("検索方式は oracle_hybrid_index または oracle_separate_sql を指定してください。")
     return value

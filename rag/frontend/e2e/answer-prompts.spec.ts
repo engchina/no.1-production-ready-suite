@@ -4,7 +4,7 @@ import { DEFAULT_STAGES, FLOW_STAGES, type StageFixture } from "./_prompt-stage-
 import { expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers";
 
 // 回答プロンプトの画面（#595）。回答の各工程の指示を出す。編集できるのは生成の「役割と回答の書き方」と
-// 登録済みQ&Aの指示だけで、固定の部分と内部の段は読み取り専用（#4782）。
+// 登録済み Q&A の指示だけで、固定の部分と内部の段は読み取り専用（#4782）。
 // 以前の system prompt の版（作成・有効化）は削除した。
 
 const ROLE_LABEL = "役割と回答の書き方";
@@ -51,7 +51,7 @@ for (const viewport of [
     await expect(stage.locator("textarea:not([readonly])")).toHaveCount(1);
     const headings = [
       "━━ 回答候補にまとめる指示（分けて読んだ結果がまだ入らず、もう一度まとめるとき） ━━",
-      "━━ 役割と回答の書き方（上の編集欄の内容） ━━",
+      "━━ 役割と回答の書き方（編集欄の内容） ━━",
       "━━ 必ず足す指示：信頼の境界・引用・出力の形（常に） ━━",
       "━━ 前提を示す指示（「前提を示して回答する」のとき） ━━",
       "━━ 入力テンプレート（常に） ━━",

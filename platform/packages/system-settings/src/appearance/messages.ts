@@ -26,13 +26,13 @@ export const APPEARANCE_MESSAGES = {
     "「設定 > セキュリティ > 暗号化と認証情報 > 証明書のインストール > CA 証明書」からファイルを選びます（項目の名前は機種によって異なります）。",
   // ブラウザの項（#1662）: どの OS の証明書ストアを使うかを書く。確かめられた組み合わせだけを書く（出典は PR #1662 の本文）。
   caCertificateStepsEdgeLabel: "Edge",
-  caCertificateStepsEdge: "Windows・macOS・iPhone / iPad では、上の OS への取り込みだけで使えます（ブラウザでの操作は不要です）。",
+  caCertificateStepsEdge: "Windows・macOS・iPhone / iPad では、OS への取り込みだけで使えます（ブラウザでの操作は不要です）。",
   caCertificateStepsChromeLabel: "Chrome",
   caCertificateStepsChrome:
-    "Windows・macOS・iPhone / iPad・Android では、上の OS への取り込みだけで使えます（ブラウザでの操作は不要です）。Linux では、Chrome の「証明書の管理」（chrome://certificate-manager）で取り込みます。",
+    "Windows・macOS・iPhone / iPad・Android では、OS への取り込みだけで使えます（ブラウザでの操作は不要です）。Linux では、Chrome の「証明書の管理」（chrome://certificate-manager）で取り込みます。",
   caCertificateStepsFirefoxLabel: "Firefox",
   caCertificateStepsFirefox:
-    "Windows・macOS・Android では、バージョン 120 以降は上の OS への取り込みを既定で使います。Linux のときや、OS の証明書を使わない設定のときは、「設定 > プライバシーとセキュリティ > 証明書を表示 > 認証局証明書 > インポート」で取り込み、「この認証局によるウェブサイトの識別を信頼する」を選びます。",
+    "Windows・macOS・Android では、バージョン 120 以降は OS への取り込みを既定で使います。Linux のときや、OS の証明書を使わない設定のときは、「設定 > プライバシーとセキュリティ > 証明書を表示 > 認証局証明書 > インポート」で取り込み、「この認証局によるウェブサイトの識別を信頼する」を選びます。",
   caCertificateStepsAfter:
     "取り込んだ後は、ブラウザを開き直してください。取り込むのは、この環境の管理者から受け取った証明書であることを確かめてからにしてください。",
   caCertificateUnavailable: "この環境では HTTPS の自己署名の証明書を使っていません。",

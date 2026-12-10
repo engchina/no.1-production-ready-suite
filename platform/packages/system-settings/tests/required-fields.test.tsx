@@ -174,7 +174,7 @@ describe("ロールコードの検証（#540）", () => {
 });
 
 describe("UserManagementPage の必須の欄", () => {
-  it("未入力で送信すると欄の下にエラーを出し、ログインユーザーIDへフォーカスする", async () => {
+  it("未入力で送信すると欄の下にエラーを出し、ログインユーザー ID へフォーカスする", async () => {
     const createUser = vi.fn(pending);
     const api: UserManagementApi = {
       users: async () => [],
@@ -190,7 +190,7 @@ describe("UserManagementPage の必須の欄", () => {
     await act(async () => buttonByText("新規作成").click());
 
     expect(host.querySelector('label[for="security-user-login-user-id"]')?.textContent).toBe(
-      "ログインユーザーID必須",
+      "ログインユーザー ID必須",
     );
     // 一時パスワードは任意（空なら backend が発行する）なので、タグを付けない。
     expect(host.querySelector('label[for="security-user-temporary-password"]')?.textContent).not.toContain(
@@ -205,7 +205,7 @@ describe("UserManagementPage の必須の欄", () => {
     await submitForm("security-users-form-heading");
 
     expect(fieldError("security-user-login-user-id")?.textContent).toContain(
-      "ログインユーザーIDを入力してください。",
+      "ログインユーザー ID を入力してください。",
     );
     expect(fieldError("security-user-display-name")?.textContent).toContain(
       "表示名を入力してください。",

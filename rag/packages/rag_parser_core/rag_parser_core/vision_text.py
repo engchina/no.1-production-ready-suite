@@ -82,7 +82,7 @@ def answer_text_from_projection(metadata: object, body: str) -> str:
         and "answer_text_projection" in metadata
         and not has_answer_text_projection(metadata, body)
     ):
-        raise ValueError("回答本文の投影の版またはhashが一致しません。再分割してください。")
+        raise ValueError("回答本文の投影の版または hash が一致しません。再分割してください。")
     return body
 
 

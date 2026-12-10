@@ -617,7 +617,7 @@ test("抽出エクスポートに抽出結果と Chunk の書き出しをまと�
 
   await expect(exportPanel.getByTestId("document-extraction-export-json")).toContainText("抽出した本文・構造化要素・表・図");
   await expect(exportPanel.getByTestId("document-extraction-export-chunks")).toContainText("検索・引用に使う索引済み Chunk");
-  await expect(exportPanel).toContainText("左の表示範囲にかかわらず、選択中のレシピの全体を出力");
+  await expect(exportPanel).toContainText("表示している範囲にかかわらず、選択中のレシピの全体を出力");
   const copyChunks = exportPanel.getByRole("button", { name: "Chunk / Citation（JSON） をコピー" });
   await copyChunks.click();
   await expect(copyChunks).toHaveAttribute("data-copy-state", "copied");

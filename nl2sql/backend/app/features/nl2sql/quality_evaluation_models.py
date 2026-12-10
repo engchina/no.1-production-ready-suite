@@ -1,4 +1,4 @@
-"""NL2SQL SQL生成評価の公開契約と永続レコード。"""
+"""NL2SQL SQL 生成評価の公開契約と永続レコード。"""
 
 from __future__ import annotations
 
@@ -221,11 +221,11 @@ class QualityEvaluationJobSummary(BaseModel):
 
 
 class QualityEvaluationJobPage(Page[QualityEvaluationJobSummary]):
-    """最近の SQL生成評価 job のページ（任意のページへ移る offset 型。#1891）。"""
+    """最近の SQL 生成評価 job のページ（任意のページへ移る offset 型。#1891）。"""
 
 
 class QualityEvaluationResultPage(Page[QualityEvaluationResult]):
-    """SQL生成評価の結果明細のページ（任意のページへ移る offset 型。#1891）。"""
+    """SQL 生成評価の結果明細のページ（任意のページへ移る offset 型。#1891）。"""
 
 
 class QualityEvaluationEngineCapability(BaseModel):

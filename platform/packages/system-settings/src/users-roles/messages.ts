@@ -147,10 +147,10 @@ export const USERS_ROLES_MESSAGES = {
   "security.users.formActionsLabel": "ユーザーの確定",
   "security.users.list": "ユーザー一覧",
   "security.users.locked": "ロック中",
-  "security.users.loginUserId": "ログインユーザーID",
-  "security.users.loginUserIdRequired": "ログインユーザーIDを入力してください。",
+  "security.users.loginUserId": "ログインユーザー ID",
+  "security.users.loginUserIdRequired": "ログインユーザー ID を入力してください。",
   "security.users.loginUserIdConflict":
-    "このログインユーザーIDは既に使用されています。別のIDを入力してください。",
+    "このログインユーザー ID は既に使用されています。別の ID を入力してください。",
   "security.users.noResultsHint": "検索語を変更してください。",
   "security.users.noResultsTitle": "条件に一致するユーザーがありません",
   "security.users.pagination": "ユーザー一覧のページ",

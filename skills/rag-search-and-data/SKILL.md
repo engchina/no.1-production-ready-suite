@@ -1,6 +1,6 @@
 ---
 name: rag-search-and-data
-description: "業務 RAG の検索（MCP サーバー rag の rag_search）と業務データの照会（MCP サーバー nl2sql の nl2sql_query）を、順序を決めずに必要なだけ往復して調べ、RAG の回答と業務データの値を合わせて答える。規程の基準・期限で業務データを絞る、業務データで見つかった区分・コードの意味を規程で確かめる、など資料と業務データの両方が要るかもしれない調査に使う。資料は登録済みQ&A・業務ガイド・根拠の拡張を使わない基本の検索で調べる（使うなら rag-chat-and-data）。資料だけなら rag-search、業務データだけなら structured-data-query を使う。"
+description: "業務 RAG の検索（MCP サーバー rag の rag_search）と業務データの照会（MCP サーバー nl2sql の nl2sql_query）を、順序を決めずに必要なだけ往復して調べ、RAG の回答と業務データの値を合わせて答える。規程の基準・期限で業務データを絞る、業務データで見つかった区分・コードの意味を規程で確かめる、など資料と業務データの両方が要るかもしれない調査に使う。資料は登録済み Q&A・業務ガイド・根拠の拡張を使わない基本の検索で調べる（使うなら rag-chat-and-data）。資料だけなら rag-search、業務データだけなら structured-data-query を使う。"
 compatibility: "MCP サーバー rag（Production Ready RAG）と nl2sql（Production Ready NL2SQL）の POST /api/mcp に接続していること。"
 license: MIT
 metadata:

@@ -117,7 +117,7 @@ for (const viewport of VIEWPORTS) {
     await expect(save).toBeDisabled();
     await feedback.getByRole("button", { name: "情報が足りない" }).click();
     await feedback.getByLabel("コメント").fill("  先月との比較も欲しい  ");
-    await expect(feedback.getByText("14/1000文字")).toBeVisible();
+    await expect(feedback.getByText("14/1000 文字")).toBeVisible();
     await feedback.screenshot({ path: testInfo.outputPath(`chat-feedback-${viewport.name}.png`) });
     await save.click();
     await expect(feedback.getByRole("button", { name: "解決しなかった" })).toHaveAttribute("aria-pressed", "true");

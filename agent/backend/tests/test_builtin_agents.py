@@ -90,7 +90,8 @@ SOURCE_CHOICE_STEP = (
     "## Step 1: 必要な情報源を選ぶ\n"
     "問いと途中の結果から、資料と業務データのどちらが要るかを判断してツールを呼ぶ。"
 )
-# #5837 より前からある 5 つ（名前・説明・指示・スキルを変えない）。
+# #5837 より前からある 5 つ（名前・指示・スキルを変えない。rag-chat・rag-search の説明は #6323 で
+# 和欧の空きを直し、保存済みの前の説明は読み込みで移す。下の移行のテスト）。
 ORIGINAL_BUILTIN: dict[str, dict[str, Any]] = {
     "default": {
         "name": "RAG チャット＋データアシスタント",
@@ -104,7 +105,7 @@ ORIGINAL_BUILTIN: dict[str, dict[str, Any]] = {
     "rag-chat": {
         "name": "RAG チャットアシスタント",
         "description": (
-            "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で"
+            "社内の資料を RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張）で"
             "調べ、RAG の回答と根拠をそのまま返す業務 Agent。"
         ),
         "instructions": (
@@ -115,7 +116,7 @@ ORIGINAL_BUILTIN: dict[str, dict[str, Any]] = {
     "rag-search": {
         "name": "RAG 検索アシスタント",
         "description": (
-            "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
+            "社内の資料を基本の検索（登録済み Q&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
             "回答と根拠をそのまま返す業務 Agent。"
         ),
         "instructions": "## Step 1: 資料を検索する\n資料の質問に、RAG の基本の検索で答える。",
@@ -498,6 +499,44 @@ def test_retired_rag_research_is_removed_unless_changed() -> None:
     assert kept.name == "利用者が付けた名前"
     assert kept.unavailable_skill_ids == ["business-rag-research"]
     repository.delete_agent(RETIRED_RAG_RESEARCH_AGENT_ID)
+
+
+def _previous_rag_agent(agent_id: str) -> dict[str, Any]:
+    """#6323 で説明の和欧の空きを直す前の rag-chat・rag-search（「登録済みQ&A」）。"""
+    current = ORIGINAL_BUILTIN[agent_id]
+    return {**current, "description": current["description"].replace(" Q&A", "Q&A")}
+
+
+@pytest.mark.parametrize("agent_id", ["rag-chat", "rag-search"])
+def test_unchanged_rag_agent_is_published_with_the_new_description(agent_id: str) -> None:
+    previous = _previous_rag_agent(agent_id)
+    assert previous["description"] != ORIGINAL_BUILTIN[agent_id]["description"]
+    repository = AgentRuntimeRepository()
+    load_state(repository, AgentRuntimeSnapshot(agents=[_builtin(agent_id, previous)]))
+
+    agent = _agent(repository, agent_id)
+    assert _content(agent) == ORIGINAL_BUILTIN[agent_id]
+    assert agent.published_version == 2
+    assert [item.description for item in agent.versions] == [
+        previous["description"],
+        ORIGINAL_BUILTIN[agent_id]["description"],
+    ]
+    assert agent.unpublished_changes is False
+    # 保存し直して読み込んでも、版は増えない（冪等）。
+    load_state(repository, export_state(repository))
+    assert _agent(repository, agent_id).published_version == 2
+
+
+@pytest.mark.parametrize("agent_id", ["rag-chat", "rag-search"])
+def test_changed_rag_agent_keeps_user_content(agent_id: str) -> None:
+    changed = {**_previous_rag_agent(agent_id), "instructions": "利用者が変えた指示。"}
+    repository = AgentRuntimeRepository()
+    load_state(repository, AgentRuntimeSnapshot(agents=[_builtin(agent_id, changed)]))
+
+    agent = _agent(repository, agent_id)
+    assert _content(agent) == changed
+    assert agent.published_version == 1
+    assert len(agent.versions) == 1
 
 
 @pytest.mark.parametrize("agent_id", BUILTIN_AGENT_IDS)

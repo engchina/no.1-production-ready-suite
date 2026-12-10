@@ -157,9 +157,10 @@ describe("DatabaseSettingsPage", () => {
     expect(html).toMatch(/<button\b[^>]*id="adb-region"[^>]*>[\s\S]*?us-chicago-1/);
     expect(html).not.toContain("はサポートしていません");
     client.setQueryData(DATABASE_SETTINGS_QUERY_KEY, { ...settings, region: "xx-synthetic-1" });
-    expect(render(<DatabaseSettingsPage api={api} />, client)).toContain(
-      "保存済みのリージョン xx-synthetic-1 はサポートしていません。",
-    );
+    const unsupported = render(<DatabaseSettingsPage api={api} />, client);
+    expect(unsupported).toContain("保存済みのリージョン xx-synthetic-1 はサポートしていません。");
+    // 状態で変わる文は欄の説明（helper）ではなく、欄のエラーにする（モデルの設定のリージョンと同じ。#6308）。
+    expect(unsupported).toMatch(/<button\b[^>]*id="adb-region"[^>]*aria-invalid="true"/);
     // Wallet が未設定のときは neutral の StatusBadge（SecretField の「未設定」と同じ。#722・#6255）。
     const missingWallet = new QueryClient();
     missingWallet.setQueryData(DATABASE_SETTINGS_QUERY_KEY, { ...settings, wallet_uploaded: false });

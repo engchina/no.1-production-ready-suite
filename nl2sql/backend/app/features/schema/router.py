@@ -141,7 +141,8 @@ def start_refresh_job(payload: SchemaRefreshRequest | None = None) -> ApiRespons
             detail={
                 "code": exc.code,
                 "message_ja": (
-                    "DB構造の再取得が進行中です。完了を待ってから指定対象の再取得をお試しください。"
+                    "DB 構造の再取得が進行中です。"
+                    "完了を待ってから指定対象の再取得をお試しください。"
                 ),
             },
         ) from exc

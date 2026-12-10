@@ -463,7 +463,7 @@ INSTRUCTIONS = (
     " rag_list_search_answer_profiles を使います。\n\n"
     # 登録済みQ&Aの候補（#5134・#5339）。引数の意味は approved_faq_id・skip_approved_faq の説明に
     # ある。
-    "## Step 2: 登録済みQ&Aの候補を利用者に選んでもらう\n"
+    "## Step 2: 登録済み Q&A の候補を利用者に選んでもらう\n"
     f"rag_chat が status={APPROVED_FAQ_CANDIDATES_STATUS} を返したら、approved_faq_candidates の"
     "質問を利用者に示して選んでもらってから呼び直してください（候補を自分で選ばない）。"
     "選ばれた Q&A は approved_faq_id に、どれでもなければ skip_approved_faq に渡します。\n\n"
@@ -718,8 +718,8 @@ class ChatInput(BaseModel):
     skip_approved_faq: bool = Field(
         default=False,
         description=(
-            "true なら登録済みQ&Aの候補を返さずに答える（利用者が候補のどれも選ばなかった"
-            "とき）。既定（false）は、質問に近い登録済みQ&Aがあれば、回答の前にその候補だけを"
+            "true なら登録済み Q&A の候補を返さずに答える（利用者が候補のどれも選ばなかった"
+            "とき）。既定（false）は、質問に近い登録済み Q&A があれば、回答の前にその候補だけを"
             "返す。"
         ),
     )
@@ -1346,7 +1346,7 @@ class EvidenceLocator(BaseModel):
 class EvidenceReference(BaseModel):
     """根拠の本文が参照する節・文書（「第3章を参照」など）。"""
 
-    label: str = Field(description="本文の参照の表記（例: 第3章、別紙1、「権限」）。")
+    label: str = Field(description="本文の参照の表記（例: 「第3章」「別紙1」「権限」）。")
     document_title: str | None = Field(
         default=None, description="他の文書への参照の文書名（同じ文書なら null）。"
     )
@@ -1794,7 +1794,7 @@ GUARDRAIL_DEGRADED_DESCRIPTION = (
 
 
 class ApprovedFaqCandidate(BaseModel):
-    """回答の前に利用者に示す登録済みQ&Aの候補（rag_chat）。"""
+    """回答の前に利用者に示す登録済み Q&A の候補（rag_chat）。"""
 
     id: str = Field(description="Q&A の id（利用者が選んだら approved_faq_id に渡す）。")
     question: str = Field(description="登録済みの質問。")
@@ -1802,14 +1802,14 @@ class ApprovedFaqCandidate(BaseModel):
 
 
 class ApprovedFaqRef(BaseModel):
-    """回答に使った登録済みQ&A（回答は登録済みの回答をそのまま返したもの）。"""
+    """回答に使った登録済み Q&A（回答は登録済みの回答をそのまま返したもの）。"""
 
     id: str
     question: str = Field(description="登録済みの質問。")
 
 
 APPROVED_FAQ_CANDIDATES_DESCRIPTION = (
-    "status=approved_faq_candidates のとき、登録済みQ&Aの候補（一致度の順）。"
+    "status=approved_faq_candidates のとき、登録済み Q&A の候補（一致度の順）。"
 )
 
 
@@ -1893,7 +1893,7 @@ class ChatOutput(AnswerToolOutput):
     status: SearchStatus = Field(
         default="completed",
         description=(
-            "completed=回答した / approved_faq_candidates=質問に近い登録済みQ&Aの"
+            "completed=回答した / approved_faq_candidates=質問に近い登録済み Q&A の"
             "候補（approved_faq_candidates）だけを返した（回答していない。answer は空、"
             "outcome は null）。"
         ),
@@ -4392,7 +4392,7 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                     # （回答は作らず、LLM も呼ばない）。
                     "質問に合う検索・回答プロファイルを推薦します（回答は作りません）。"
                     "候補が違う資料に割れたとき・当たりが無いときは recommended_profile_id が null"
-                    "です。profile_ids を渡すと、その中からだけ推薦します。"
+                    " です。profile_ids を渡すと、その中からだけ推薦します。"
                     # 会話の続きは前のターンのプロファイルを使う（#1880。指示語のままの質問で
                     # 推薦し直さない。question の書き方は question の説明にある）。
                     "同じ会話の続きの質問では前のターンと同じプロファイルを使い、推薦し直すのは"
@@ -4408,7 +4408,7 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 title="ナレッジベースの検索",
                 description=(
                     "検索・回答プロファイル（またはナレッジベース）を基本の検索で調べ、回答と根拠"
-                    "（evidence。場所・版・回答に使ったか付き）を返します。登録済みQ&A・業務"
+                    "（evidence。場所・版・回答に使ったか付き）を返します。登録済み Q&A・業務"
                     "ガイド・根拠の拡張は使いません（使うときは rag_chat）。"
                 ),
                 input_model=SearchInput,
@@ -4422,9 +4422,9 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 name="rag_chat",
                 title="ナレッジベースへの質問（チャット）",
                 description=(
-                    "RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張を含む）で、"
+                    "RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張を含む）で、"
                     "1 つの質問に答え、回答と根拠（evidence）を返します。会話の履歴は使いません。"
-                    "質問に近い登録済みQ&Aがあるときは、回答の前にその候補だけを返し"
+                    "質問に近い登録済み Q&A があるときは、回答の前にその候補だけを返し"
                     "（status=approved_faq_candidates）、業務ガイドの条件を確かめる必要があるときは"
                     "確認を返します（outcome=needs_clarification）。"
                 ),

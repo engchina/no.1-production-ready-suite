@@ -99,11 +99,16 @@ async function typeInto(selector: string, value: string) {
   });
 }
 
-/** キーボードで押したのと同じく、フォーカスしてから押す。 */
+/**
+ * キーボードで押したのと同じく、フォーカスしてから押す。
+ * TanStack Query は mutation の状態の通知を setTimeout(0) で配るので、押した後に 1 回まわして保存中の描き直しまで待つ
+ * （待たないと、CI の遅い実行で保存中の aria-disabled が付く前に確かめてしまう。#6335）。
+ */
 async function press(button: HTMLButtonElement) {
   await act(async () => {
     button.focus();
     button.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 

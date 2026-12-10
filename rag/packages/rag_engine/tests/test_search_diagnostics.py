@@ -163,7 +163,7 @@ def test_native_trace_shows_vector_read_method_and_shortage() -> None:
     fields = {entry["label"]: entry["value"] for entry in short["fields"]}
     assert fields["ベクトルの読み方 1"].startswith("原生索引の近似検索 /")
     assert fields["ベクトルの読み方 1"].endswith("取得 0 件 / 候補不足")
-    assert "Oracle の1回の呼び出し" in fields["目的"]
+    assert "Oracle の 1 回の呼び出し" in fields["目的"]
 
     retried = search_diagnostics(
         HYBRID_SEARCH_STAGE,

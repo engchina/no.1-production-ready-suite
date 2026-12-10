@@ -109,7 +109,7 @@ class MemoryTraceSpans:
     ) -> TraceSpanPage:
         """認可済みの最新試行を選んでから、上限と読取打切りを返す。"""
         if not 1 <= limit <= FETCH_LIMIT:
-            raise ValueError("traceの読取上限は1〜1000件で指定してください。")
+            raise ValueError("trace の読取上限は 1〜1000 件で指定してください。")
         with self._lock:
             spans = list(self._traces.get(trace_id, {}).values())
         if viewer_user_uuid is not None:

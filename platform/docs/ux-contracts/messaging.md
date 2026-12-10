@@ -375,7 +375,9 @@ if (!query.data?.length) return <EmptyState title={…} hint={…} />;          
   - ✗ 「保存に失敗しました。」
   - ✓ 「保存に失敗しました。接続情報を確認して再試行してください。」
 - 数値・日時はロケールに合わせて整形する。データの列は等幅数字（`tnum`）。
-- **日本語と英数字の間は半角の空白を 1 つ空ける**（#6300。`DB 接続テスト`・`OCI 設定`・`3 製品`・`12 文字`。`DB接続テスト`・`3製品` としない）。句読点・括弧・「」・`/`・`{placeholder}` との間は空けない。識別子・path・固有の表記はそのまま書く。共有の設定の画面（`platform/packages/system-settings`）の文言は単体テスト `tests/copy-rules.test.ts` が確かめる（まだ直していない文は、同じテストの一覧に理由つきで載せる）。
+- **日本語と英数字の間は半角の空白を 1 つ空ける**（#6300。`DB 接続テスト`・`OCI 設定`・`3 製品`・`12 文字`。`DB接続テスト`・`3製品` としない）。句読点・括弧・「」・`/`・`{placeholder}` との間は空けない。識別子・path・固有の表記はそのまま書く。**「」の中（引用）は、利用者の文書・入力の表記をそのまま写すので空けない**（「第1条」「令和6年度」のような表記の例。#6308）。例を書くときは「」で括る（`（例: 「第3章」「第7条第1項」）`）。backend が画面に返す文（エラーの文・`problem.detail`）も同じ書き方にし、画面とテストの期待をそろえる（「ログインユーザー ID」「リクエスト ID」。#6308）。
+  - 検査: 共有の設定の画面（`platform/packages/system-settings` の `tests/copy-rules.test.ts`）と 3 製品の i18n の辞書（RAG `src/lib/i18n.test.ts`・NL2SQL `tests/i18n-copy-rules.test.ts`・Agent `src/lib/i18n.test.ts`）の単体テストが、`@production-ready/ui` の `findMissingScriptSpaces` で確かめる。例外の一覧は持たない（直すか、引用として「」で括る）。
+  - backend の文の検査（#6323）: `pr_backend_core.copy_rules`（画面の辞書の検査と同じ判定）で、platform の `backend_core/tests/test_copy_rules.py` が共通の API の HTTP の例外の文を、各製品の `tests/test_copy_rules.py` がその製品の MCP のツールの定義（`platform/contracts/mcp/<製品>-tools.json` の `description` / `title`。契約を書き直す PR で動くのは製品の job なので、製品が自分の契約だけを読む）と画面に出る文の集まり（HTTP の例外に直接書いた文（`detail=` と `HTTPException(403, "…")`・`SecurityApiError(409, "…")` の 2 番目の位置引数）・権限の一覧・MCP の instructions、RAG の回答の工程の名前とデータを消す migration の説明、Agent の組み込みの業務 Agent とスキルの名前と説明、NL2SQL の質問のテンプレートの欄名）を確かめる。LLM に渡すプロンプトの本文・Excel の見出し・trace の項目名・内部の例外の文は対象外（プロンプトを変えるときは [prompts.md](../../../docs/agents/prompts.md) に従う）。
 - **モデルの呼び名**（#677）：画像を入力できるモデルは「画像対応モデル」、それ以外は「テキストモデル」と書き、日本語の文に英字の「Vision」を混ぜない。英字は定義の場所（システム設定 > モデルの登録モデルの説明）に 1 回だけ「画像対応モデル（Vision 対応のモデル）」と書く。モデルの選択肢は「{モデル名}（テキスト）」「{モデル名}（画像対応）」の形にする。サービス名（「OCI Generative AI (Vision)」など）とコードの識別子・設定 key は変えない。
 
 ### 4.1 文末を優先した折り返し
@@ -421,7 +423,7 @@ if (!query.data?.length) return <EmptyState title={…} hint={…} />;          
     "request_id": "...",
     "retryable": false,
     "field_errors": [
-      { "pointer": "/login_user_id", "code": "already_exists", "message": "別のIDを入力してください。" }
+      { "pointer": "/login_user_id", "code": "already_exists", "message": "別の ID を入力してください。" }
     ]
   }
 }
@@ -442,7 +444,8 @@ if (!query.data?.length) return <EmptyState title={…} hint={…} />;          
    - 内部の処理の順序・方式（「同じページの図は順番に読む」など）。
    - どこにでも当てはまる免責（「正確さを保証しません」など）。必要なら定義の場所に 1 回だけ。
    - 見出し・ラベルの言い換え（見出しと同じことしか言わない副題・説明）。
-   - 欄の補足（helper）では、画面の配置に頼る語（「右の」「左の」「上の」「下の」）と隣のボタンの名前の繰り返し（#6301。画面の幅で並びが変わる。対象はラベル・ボタンの名前で指す。[docs/agents/ui.md](../../../docs/agents/ui.md)「操作部品の高さと幅」）。
+   - 画面の配置に頼る語（「右の」「左の」「上の」「下の」「右側」「右上」など）。欄の補足（helper）に限らず、案内・エラー・見出しの文にも書かない（#6301・#6308。画面の幅で並びが変わり、375px では横の区画が下へ回る）。対象はラベル・ボタン・区画の名前で指す（「上の「最新情報を取得」で」ではなく「「最新情報を取得」で」、「上の「OCI Enterprise AI」で」ではなく「「OCI Enterprise AI」の区画で」）。欄の補足では、隣のボタンの名前の繰り返しも書かない（[docs/agents/ui.md](../../../docs/agents/ui.md)「操作部品の高さと幅」）。
+     - **配置の語の判定**（#6308。検査は `@production-ready/ui` の `PLACEMENT_WORDS`。語の一覧を持たず、前の字で決める）: 漢字・カタカナに続く「上の」「下の」は熟語の一部なので配置の語ではない（「以上の」「業務上の」「原本上の」「却下の」）。「の」に続く「上の」「下の」は、名前を挙げた対象との上下の関係（文書・階層の構造）なので対象外（「見出しの下の段落」「節の下の区分」「その下の階層」）。「右」「左」は前の字に関わらず配置の語とする（「画面右上のメニュー」「画面の右側」「一覧右端の操作」は画面の幅で位置が変わる。「左右の矢印」の「右の」だけは除く）。名前を挙げても画面の部品の上下を指す書き方（「一覧の上の欄」）は判定をすり抜けるので、読んで確かめる。
    - 開発の経緯・Issue 番号・「以前は」「今後の版で」。
 3. **長さ**:
 
@@ -625,7 +628,7 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
   - 要約・次の操作・詳細を自分で並べる所: `presentApiError(error, 既定の文)`。
 - **応答が届かなかった失敗**（画面側の待ち時間の上限を超えた timeout・サーバーに接続できない通信断）は、各製品の API のラッパー（fetch を直接呼ぶ stream の client を含む）が `ApiTransportError` にする。要約は「サーバーの応答が N 秒以内に返りませんでした。」「サーバーに接続できませんでした。」、次の操作は「画面を更新して結果を確かめ…」「ネットワークの接続とサーバーの起動状態を確かめてから…」。ブラウザの英語の文（`Failed to fetch`・`signal timed out`・`NetworkError when attempting to fetch resource.` など）は「詳細」の「元のメッセージ」にだけ出す。利用者の中止（`AbortError`）は変換しない。
   - RAG は画面の多くが `error instanceof ApiError` で分けるため、`ApiTransportError` を `cause` に包んだ `ApiError`（timeout は 408、通信断は 0）で投げる。NL2SQL・Agent は `ApiTransportError` をそのまま投げる。どちらも `presentApiError` が同じ形で出す。
-- **backend の失敗**は、製品の `ApiError` が `toApiErrorPresentation()`（`httpApiErrorPresentation`）で、backend の利用者向けの文を要約に、HTTP ステータス・エラーコード・request ID を「詳細」に分ける。応答に理由が無いときの代用の文（「APIエラー (502)」）は要約にしない（要約は画面の既定の文になり、状態コードは「詳細」にだけ出る。§10.3 の 4。#6223）。1 つの文しか出せない所の `apiErrorMessage` は代用の文のまま（「詳細」が無いため）。
+- **backend の失敗**は、製品の `ApiError` が `toApiErrorPresentation()`（`httpApiErrorPresentation`）で、backend の利用者向けの文を要約に、HTTP ステータス・エラーコード・request ID を「詳細」に分ける。応答に理由が無いときの代用の文（「API エラー (502)」）は要約にしない（要約は画面の既定の文になり、状態コードは「詳細」にだけ出る。§10.3 の 4。#6223）。1 つの文しか出せない所の `apiErrorMessage` は代用の文のまま（「詳細」が無いため）。
 - JavaScript の組み込みの例外（`TypeError` / `SyntaxError` など。文が英語）は、画面の既定の文（「〜を読み込めませんでした。」）にし、元の文は「詳細」に出す。
 
 ### 10.4 消す時期

@@ -51,7 +51,7 @@ async def run_maintenance_once(
     失うため、取得したIDのsnapshotとlease tokenを完了時にも照合する。
     """
     if not math.isfinite(heartbeat_seconds) or heartbeat_seconds <= 0:
-        raise ValueError("索引整理のheartbeat間隔は有限の正数で指定してください。")
+        raise ValueError("索引整理の heartbeat 間隔は有限の正数で指定してください。")
     lease = await store.claim(owner)
     if lease is None:
         return "idle"

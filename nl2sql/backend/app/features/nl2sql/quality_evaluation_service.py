@@ -1,4 +1,4 @@
-"""NL2SQL SQL生成評価の Excel 検証、非同期実行、集計、出力。"""
+"""NL2SQL SQL 生成評価の Excel 検証、非同期実行、集計、出力。"""
 
 from __future__ import annotations
 
@@ -70,6 +70,7 @@ _HEADER_ALIASES = {
     "question": {"質問", "QUESTION"},
     "expected_sql": {"期待SQL", "EXPECTED_SQL", "EXPECTEDSQL"},
 }
+_JOB_NOT_FOUND = "指定された SQL 生成評価 job が見つかりません。"
 _TERMINAL_STATUSES = {
     QualityEvaluationStatus.COMPLETED,
     QualityEvaluationStatus.COMPLETED_WITH_ERRORS,
@@ -210,11 +211,11 @@ class QualityEvaluationValidationError(ValueError):
 
 
 class QualityEvaluationJobNotFoundError(ValueError):
-    """SQL生成評価 job が見つからない場合のエラー。"""
+    """SQL 生成評価 job が見つからない場合のエラー。"""
 
 
 class QualityEvaluationJobStateError(ValueError):
-    """SQL生成評価 job の状態が要求された操作に合わない場合のエラー。"""
+    """SQL 生成評価 job の状態が要求された操作に合わない場合のエラー。"""
 
 
 class _QualityEvaluationWorkerFenceLost(RuntimeError):
@@ -320,7 +321,7 @@ class QualityEvaluationService:
             ]
         )
         readme = workbook.create_sheet("記入方法", 0)
-        readme.append(["NL2SQL SQL生成評価テンプレート"])
+        readme.append(["NL2SQL SQL 生成評価テンプレート"])
         readme.append(["必須列", "質問、期待SQL"])
         readme.append(["任意列", "ケースID（空欄時は自動付与）"])
         readme.append(["注意", "期待SQLは SELECT/WITH のみ。数式セルは使用できません。"])
@@ -479,7 +480,7 @@ class QualityEvaluationService:
             raise QualityEvaluationValidationError(["繰り返し回数は 1〜10 で指定してください。"])
         deduplicated_engines = list(dict.fromkeys(engines))
         if not deduplicated_engines:
-            raise QualityEvaluationValidationError(["実行エンジンを1つ以上選択してください。"])
+            raise QualityEvaluationValidationError(["実行エンジンを 1 つ以上選択してください。"])
         if any(engine not in _ALLOWED_ENGINES for engine in deduplicated_engines):
             raise QualityEvaluationValidationError(["未対応の実行エンジンが指定されています。"])
         readiness = {item.engine: item for item in capabilities.engines}
@@ -566,7 +567,7 @@ class QualityEvaluationService:
     def get_job(self, job_id: str) -> QualityEvaluationJobSummary:
         job = self._repository.get_job(job_id)
         if job is None:
-            raise QualityEvaluationJobNotFoundError("指定されたSQL生成評価 job が見つかりません。")
+            raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         self._wake_quality_evaluation_job_if_needed(job)
         return job_summary(job)
 
@@ -576,7 +577,7 @@ class QualityEvaluationService:
     def peek_job_record(self, job_id: str) -> QualityEvaluationJobRecord:
         job = self._repository.get_job(job_id)
         if job is None:
-            raise QualityEvaluationJobNotFoundError("指定されたSQL生成評価 job が見つかりません。")
+            raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         return job
 
     def list_jobs(
@@ -604,7 +605,7 @@ class QualityEvaluationService:
     ) -> QualityEvaluationResultPage:
         """結果明細の任意のページ（offset。#1891）。"""
         if self._repository.get_job(job_id) is None:
-            raise QualityEvaluationJobNotFoundError("指定されたSQL生成評価 job が見つかりません。")
+            raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         results, total = self._repository.list_results(job_id=job_id, offset=offset, limit=limit)
         page = paginate(results, total=total, limit=limit, offset=offset)
         return QualityEvaluationResultPage.model_validate(dict(page))
@@ -612,31 +613,31 @@ class QualityEvaluationService:
     def delete_job(self, job_id: str) -> QualityEvaluationJobSummary:
         job = self._repository.get_job(job_id)
         if job is None:
-            raise QualityEvaluationJobNotFoundError("指定されたSQL生成評価 job が見つかりません。")
+            raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         if job.status not in _TERMINAL_STATUSES:
             raise QualityEvaluationJobStateError(
-                "実行中または待機中の SQL生成評価 job は削除できません。完了後に削除してください。"
+                "実行中または待機中の SQL 生成評価 job は削除できません。完了後に削除してください。"
             )
         deleted = self._repository.delete_job(job_id)
         if deleted is None:
-            raise QualityEvaluationJobNotFoundError("指定されたSQL生成評価 job が見つかりません。")
+            raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         return job_summary(deleted)
 
     def cancel_job(self, job_id: str) -> QualityEvaluationJobSummary:
         job = self._repository.get_job(job_id)
         if job is None:
-            raise QualityEvaluationJobNotFoundError("指定されたSQL生成評価 job が見つかりません。")
+            raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         if job.status == QualityEvaluationStatus.CANCELLED:
             return job_summary(job)
         if job.status in _TERMINAL_STATUSES:
             raise QualityEvaluationJobStateError(
-                "このSQL生成評価 job は既に完了しているため中止できません。"
+                "この SQL 生成評価 job は既に完了しているため中止できません。"
             )
         now = _utc_now()
         cancelled = job.model_copy(
             update={
                 "status": QualityEvaluationStatus.CANCELLED,
-                "error_message": "利用者の操作で SQL生成評価 job を中止しました。",
+                "error_message": "利用者の操作で SQL 生成評価 job を中止しました。",
                 "running_attempts": [],
                 "heartbeat_at": now,
                 "lease_expires_at": None,
@@ -649,17 +650,15 @@ class QualityEvaluationService:
         if saved is None:
             latest = self._repository.get_job(job_id)
             if latest is None:
-                raise QualityEvaluationJobNotFoundError(
-                    "指定されたSQL生成評価 job が見つかりません。"
-                )
+                raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
             if latest.status == QualityEvaluationStatus.CANCELLED:
                 return job_summary(latest)
             if latest.status in _TERMINAL_STATUSES:
                 raise QualityEvaluationJobStateError(
-                    "このSQL生成評価 job は既に完了しているため中止できません。"
+                    "この SQL 生成評価 job は既に完了しているため中止できません。"
                 )
             raise QualityEvaluationJobStateError(
-                "SQL生成評価 job の状態が更新されたため中止できませんでした。"
+                "SQL 生成評価 job の状態が更新されたため中止できませんでした。"
             )
         logger.info(
             "quality_evaluation_cancelled",
@@ -1638,7 +1637,7 @@ class QualityEvaluationService:
     def results_workbook(self, job_id: str) -> tuple[str, bytes]:
         job = self._repository.get_job(job_id)
         if job is None:
-            raise QualityEvaluationJobNotFoundError("指定されたSQL生成評価 job が見つかりません。")
+            raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         if job.status not in _TERMINAL_STATUSES:
             raise QualityEvaluationJobStateError(
                 "評価が完了していないため Excel をダウンロードできません。"

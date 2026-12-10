@@ -425,7 +425,7 @@ for (const theme of ["light", "dark"] as const) {
     const section = page.locator("section", { has: page.getByRole("heading", { name: "検索の実行", exact: true }) });
     const method = section.getByRole("combobox", { name: "検索の実行方式", exact: true });
     const native = "Oracle Hybrid Vector Index（既定）";
-    const individual = "ベクトル検索＋Oracle Text個別実行";
+    const individual = "ベクトル検索＋Oracle Text 個別実行";
     await expect(method).toContainText(native);
     await expect(section).toContainText("Hybrid Vector Index が未準備のときは検索を止め、個別実行へ自動で切り替えません。");
     await method.scrollIntoViewIfNeeded();

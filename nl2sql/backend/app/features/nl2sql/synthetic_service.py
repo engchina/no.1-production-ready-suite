@@ -34,7 +34,7 @@ from .synthetic_store import SyntheticConflict, SyntheticStore
 logger = logging.getLogger(__name__)
 
 REVIEW_EXPIRED_MESSAGE = (
-    "確認用データの保持期間（生成終了から24時間）を過ぎたため、適用・破棄できません。"
+    "確認用データの保持期間（生成終了から 24 時間）を過ぎたため、適用・破棄できません。"
     "生成記録は履歴に残ります。"
 )
 

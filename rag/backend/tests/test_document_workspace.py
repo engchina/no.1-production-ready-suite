@@ -3211,7 +3211,7 @@ def test_document_prepared_requires_recipe_after_visibility(
     assert response.status_code == (400 if visible else 404)
     if visible:
         assert response.json()["error_messages"] == [
-            "処理後ファイルを取得するには、処理レシピを指定したURLを使用してください。"
+            "処理後ファイルを取得するには、処理レシピを指定した URL を使用してください。"
         ]
     else:
         assert "処理レシピを指定" not in response.text
