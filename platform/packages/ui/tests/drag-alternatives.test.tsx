@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FixedSplitPane } from "../src/components/app-shell/fixed-split-pane";
 import { GraphCanvasControls, GraphCanvasProvider } from "../src/components/graph/graph-canvas";
-import { GraphExplorer } from "../src/components/graph/graph-explorer";
+import { DEFAULT_GRAPH_MULTI_SELECT_LABELS, GraphExplorer, type GraphExplorerLabels } from "../src/components/graph/graph-explorer";
 import { DEFAULT_GRAPH_PAN_LABELS, GraphPanButtons } from "../src/components/graph/graph-pan-buttons";
 import { GRAPH_PAN_STEP_RATIO, graphPanOffset } from "../src/lib/graph-viewport";
 
@@ -100,27 +100,166 @@ describe("ドラッグの代わりの操作（2.5.7）", () => {
     }
   });
 
-  it("Cytoscape の図（GraphExplorer）の操作の行に移動のボタンがある", () => {
-    const text = (value: string) => value;
-    const html = renderToStaticMarkup(
-      <GraphExplorer
-        nodes={[]}
-        edges={[]}
-        nodeKinds={[]}
-        edgeKinds={[]}
-        testId="explorer"
-        labels={{
-          canvas: "図", keyboardHint: "案内", nodeKinds: "種類", edgeKinds: "関係", selectKindHint: text,
-          zoomIn: "拡大", zoomOut: "縮小", fit: "全体表示", focus: "選択を中心", previous: "前の表示", relayout: "配置し直す",
-          menu: "メニュー", expand: "展開", expandByKind: "種類で展開", collapse: "畳む", details: "詳細", remove: "外す",
-          removeSelected: (count) => `${count} 件を外す`, keepSelected: "残す", connectSelected: "つなぐ", center: "中心",
-          announce: text, expandableState: "展開できる", expandedState: "展開済み", selectedCount: (count) => `${count} 件`,
-        }}
-      />
-    );
+  it("Cytoscape の図（GraphExplorer）の操作の行に移動のボタンと、先頭に複数選択の切り替えがある", () => {
+    const html = renderToStaticMarkup(<GraphExplorer nodes={[]} edges={[]} nodeKinds={[]} edgeKinds={[]} testId="explorer" labels={EXPLORER_LABELS} />);
     expect(html).toContain('data-testid="explorer-pan"');
     for (const direction of ["left", "up", "down", "right"] as const) {
       expect(html).toContain(`aria-label="${DEFAULT_GRAPH_PAN_LABELS[direction]}"`);
     }
+    // 範囲選択（ドラッグ）と修飾キーのクリックの代わり（#6317）。狭い画面で横にスクロールしなくても届く行の先頭。
+    expect(html).toMatch(new RegExp(`^.*?<button[^>]*aria-pressed="false"[^>]*aria-label="${DEFAULT_GRAPH_MULTI_SELECT_LABELS.toggle}"[^>]*data-testid="explorer-multi-select"`));
+    expect(html.indexOf('data-testid="explorer-multi-select"')).toBeLessThan(html.indexOf(`aria-label="${EXPLORER_LABELS.zoomIn}"`));
+  });
+});
+
+const EXPLORER_LABELS: GraphExplorerLabels = {
+  canvas: "図", keyboardHint: "案内", nodeKinds: "種類", edgeKinds: "関係", selectKindHint: (kind) => `${kind}を選ぶ`,
+  zoomIn: "拡大", zoomOut: "縮小", fit: "全体表示", focus: "選択を中心", previous: "前の表示", relayout: "配置し直す",
+  menu: "メニュー", expand: "展開", expandByKind: "種類で展開", collapse: "畳む", details: "詳細", remove: "外す",
+  removeSelected: (count) => `${count} 件を外す`, keepSelected: "残す", connectSelected: "つなぐ", center: "中心",
+  announce: (text) => `${text}を選択しました`, expandableState: "展開できる", expandedState: "展開済み", selectedCount: (count) => `${count} 件`,
+};
+
+interface ProbeCy {
+  selectionType(): string;
+  getElementById(id: string): { position(p: { x: number; y: number }): void; selected(): boolean; hasClass(name: string): boolean };
+  elements(selector: string): { map<T>(f: (element: { id(): string }) => T): T[] };
+}
+
+/*
+ * happy-dom には canvas の描画が無いので、Cytoscape が画布を作れるだけの代わりを置く（描画は呼ばない）。
+ * 選択・キーボード・メニューは Cytoscape の状態と DOM で確かめ、実際のクリック・タップは各製品の e2e で確かめる。
+ */
+function stubCanvas() {
+  const context: object = new Proxy({}, {
+    get: (_target, key) => (key === "measureText" ? () => ({ width: 10 }) : () => undefined),
+    set: () => true,
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => context) as never);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  const computed = window.getComputedStyle.bind(window);
+  vi.stubGlobal("getComputedStyle", (element: Element) => {
+    const style = computed(element);
+    return new Proxy(style, {
+      get: (target, key) => (key === "getPropertyValue"
+        ? (name: string) => target.getPropertyValue(name) || (name.startsWith("padding") ? "0px" : "")
+        : Reflect.get(target, key)),
+    });
+  });
+  vi.stubGlobal("requestAnimationFrame", () => 0);
+  // 色のトークンは happy-dom では解けない（空の色の警告を出さない）。
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+}
+
+describe("GraphExplorer の複数選択のモード（範囲選択と修飾キーの代わり。2.5.7。#6317）", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function mount(handlers: { onConnect?: (ids: readonly string[]) => void } = {}) {
+    stubCanvas();
+    const kinds = [
+      { id: "x", label: "種類 X", color: "--color-graph-1", lineColor: "--color-graph-1", size: 40 },
+      { id: "y", label: "種類 Y", color: "--color-graph-2", lineColor: "--color-graph-2", size: 40 },
+    ];
+    act(() => root.render(
+      <GraphExplorer
+        nodes={[{ id: "a", label: "ノード A", kind: "x" }, { id: "b", label: "ノード B", kind: "y" }, { id: "c", label: "ノード C", kind: "y" }]}
+        edges={[]}
+        nodeKinds={kinds}
+        edgeKinds={[]}
+        labels={EXPLORER_LABELS}
+        onConnect={handlers.onConnect}
+        onRemove={() => {}}
+        testId="g"
+      />
+    ));
+    const cy = ($("[data-graph-explorer] > div") as unknown as { _cyreg: { cy: ProbeCy } })._cyreg.cy;
+    // 左から A・B・C（矢印キーの移り先を決める）。
+    act(() => {
+      cy.getElementById("a").position({ x: 0, y: 0 });
+      cy.getElementById("b").position({ x: 200, y: 0 });
+      cy.getElementById("c").position({ x: 400, y: 0 });
+    });
+    return cy;
+  }
+  const canvas = () => $('[data-testid="g-canvas"]');
+  const press = (key: string, init: KeyboardEventInit = {}) => act(() => {
+    canvas().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+  });
+  const selected = (cy: ProbeCy) => cy.elements(":selected").map((element) => element.id()).sort();
+  const flush = () => act(async () => { await Promise.resolve(); });
+
+  it("切り替えると押す（タップ）たびに選択に加える・外す選び方になり、戻しても今の選択は残す", async () => {
+    const cy = mount();
+    const toggle = $('[data-testid="g-multi-select"]');
+    expect(toggle.getAttribute("aria-label")).toBe(DEFAULT_GRAPH_MULTI_SELECT_LABELS.toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(cy.selectionType()).toBe("single");
+    act(() => toggle.click());
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    // Cytoscape の additive: 修飾キーなしのクリック・タップで、押したノードの選択を切り替える（ほかは外さない）。
+    expect(cy.selectionType()).toBe("additive");
+    // 凡例（種類をまとめて選ぶ）は、オンの間は今の選択に加える。
+    act(() => $('[data-testid="g-kind-x"]').click());
+    act(() => $('[data-testid="g-kind-y"]').click());
+    await flush();
+    expect(selected(cy)).toEqual(["a", "b", "c"]);
+    expect($('[data-testid="g-selected-count"]').textContent).toBe("3 件");
+    act(() => toggle.click());
+    expect(cy.selectionType()).toBe("single");
+    expect(selected(cy)).toEqual(["a", "b", "c"]);
+    // オフの凡例は今までどおり、その種類だけに置き換える。
+    act(() => $('[data-testid="g-kind-x"]').click());
+    await flush();
+    expect(selected(cy)).toEqual(["a"]);
+  });
+
+  it("オンの間は矢印キーで移っても選択を変えず、Space で加える・外し、違う種類の 2 つの間の関係をメニューから出せる", async () => {
+    const onConnect = vi.fn();
+    const cy = mount({ onConnect });
+    act(() => $('[data-testid="g-multi-select"]').click());
+    act(() => canvas().focus());
+    // いまのノード（A）に破線の外枠が付く（選択とは別に、キーボードの位置を見せる）。
+    expect(cy.getElementById("a").hasClass("active")).toBe(true);
+    press(" ");
+    await flush();
+    expect(selected(cy)).toEqual(["a"]);
+    expect($('[data-testid="g-announcement"]').textContent).toContain("を選択しました");
+    press("ArrowRight");
+    press("ArrowRight");
+    await flush();
+    expect(cy.getElementById("c").hasClass("active")).toBe(true);
+    expect(cy.getElementById("a").hasClass("active")).toBe(false);
+    expect(selected(cy)).toEqual(["a"]);
+    press(" ");
+    await flush();
+    expect(selected(cy)).toEqual(["a", "c"]);
+    expect($('[data-testid="g-selected-count"]').textContent).toBe("2 件");
+    // ノードのメニュー（右クリック・ContextMenu・Shift＋F10）は、選んだ 2 つをまとめて操作する。
+    press("F10", { shiftKey: true });
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="g-menu"] [role=menuitem]')];
+    expect(items.map((item) => item.textContent)).toEqual(expect.arrayContaining(["2 件を外す", "つなぐ"]));
+    act(() => items.find((item) => item.textContent === "つなぐ")!.click());
+    expect(onConnect).toHaveBeenCalledWith(expect.arrayContaining(["a", "c"]));
+    // もう一度 Space で外す。
+    act(() => canvas().focus());
+    press(" ");
+    await flush();
+    expect(selected(cy)).toEqual(["a"]);
+    expect($('[data-testid="g-announcement"]').textContent).toBe(DEFAULT_GRAPH_MULTI_SELECT_LABELS.removed("種類 Y、ノード C"));
+  });
+
+  it("オフのときは矢印キーで移ると、そのノードだけを選ぶ（今までどおり）", async () => {
+    const cy = mount();
+    act(() => canvas().focus());
+    // 画布に入ると A がいまのノード。右へ 2 回で C。
+    press("ArrowRight");
+    press("ArrowRight");
+    await flush();
+    expect(selected(cy)).toEqual(["c"]);
+    expect(cy.getElementById("c").hasClass("active")).toBe(false);
+    press(" ");
+    await flush();
+    expect(selected(cy)).toEqual(["c"]);
   });
 });
