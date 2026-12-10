@@ -101,6 +101,11 @@ function VisibleAction({
   className?: string;
 }) {
   const className = cn("w-full whitespace-nowrap sm:w-auto", extraClassName);
+  const [focused, setFocused] = useState(false);
+  // 押した後に押せなくなる操作（保存して変更が無くなった「保存」、押した「変更を破棄」）は、フォーカスを持つ間は
+  // ネイティブの disabled にせず aria-disabled で止め、フォーカスをボタンに残す（body へ外さない。buttons.md §8・#355。
+  // #6313）。フォーカスが離れたら disabled に戻り、Tab の順から外れる。
+  const holdFocus = Boolean(action.disabled) && !action.loading && focused;
 
   if (action.href) {
     const enabled = actionEnabled(action);
@@ -134,16 +139,24 @@ function VisibleAction({
       className={className}
       icon={action.icon}
       loading={action.loading}
-      disabled={action.disabled}
+      disabled={action.disabled && !holdFocus}
+      aria-disabled={holdFocus || undefined}
       aria-label={action.ariaLabel}
       data-testid={action.testId}
       data-form-action-id={action.id}
       data-form-action-kind={variant}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       // フォームの末尾の確定（#1786）: 押した瞬間（mousedown）に入力欄の blur の検証が走って欄の下にエラーが出ると、
       // 下にあるこの行が押している間に動き、クリックが外れて送信されない（375px で欄が縦に積まれるとき）。
       // mousedown ではフォーカスを動かさず、click でボタンへフォーカスを移してから操作する（blur の検証は click の後）。
       onMouseDown={(event: ReactMouseEvent<HTMLButtonElement>) => event.preventDefault()}
       onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
+        if (holdFocus) {
+          // 押せない間の click・Enter・Space（submit を含む）は何もしない。
+          event.preventDefault();
+          return;
+        }
         event.currentTarget.focus({ preventScroll: true });
         void action.onClick?.();
       }}

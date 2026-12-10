@@ -9,7 +9,6 @@ import {
   ErrorState,
   FormActionBar,
   FormSkeleton,
-  FormStatus,
   PageBody,
   RoadmapBadge,
   Switch,
@@ -23,6 +22,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { formatMessage } from "../auth/messages";
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
+import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
 import { CHAT_ATTACHMENT_SETTINGS_MESSAGES, type ChatAttachmentSettingsMessages } from "./messages";
 import { CHAT_ATTACHMENT_SETTINGS_QUERY_KEY, type ChatAttachmentSettingsApi } from "./types";
 
@@ -70,7 +70,8 @@ export function ChatAttachmentSettingsPage({
   });
   const [enabled, setEnabled] = useState(false);
   const baseline = useRef(false);
-  useSettingsDraftGuard(enabled !== baseline.current, save.isPending, draftGuardMessages);
+  const dirty = enabled !== baseline.current;
+  useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
 
   useEffect(() => {
     if (!query.data) return;
@@ -203,8 +204,19 @@ export function ChatAttachmentSettingsPage({
               {CHAT_ATTACHMENTS_ROADMAP ? null : (
                 <FormActionBar
                   ariaLabel={m.actionsLabel}
-                  primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending }]}
-                  status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
+                  // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
+                  primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending, disabled: !dirty }]}
+                  secondaryActions={[
+                    discardChangesAction({
+                      dirty,
+                      busy: save.isPending,
+                      onDiscard: () => {
+                        save.reset();
+                        setEnabled(baseline.current);
+                      },
+                    }),
+                  ]}
+                  status={settingsFormStatus({ dirty, error: save.isError ? saveError : null })}
                 />
               )}
             </CardContent>

@@ -9,7 +9,6 @@ import {
   ErrorState,
   FormActionBar,
   FormSkeleton,
-  FormStatus,
   PageBody,
   Switch,
   TimedLoadingState,
@@ -20,6 +19,7 @@ import { Waypoints, RefreshCw, Save } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
+import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
 import { TRACE_RECORDING_SETTINGS_MESSAGES, type TraceRecordingSettingsMessages } from "./messages";
 import { TRACE_RECORDING_SETTINGS_QUERY_KEY, type TraceRecordingSettingsApi } from "./types";
 
@@ -57,7 +57,8 @@ export function TraceRecordingSettingsPage({
   });
   const [enabled, setEnabled] = useState(false);
   const baseline = useRef(false);
-  useSettingsDraftGuard(enabled !== baseline.current, save.isPending, draftGuardMessages);
+  const dirty = enabled !== baseline.current;
+  useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
 
   useEffect(() => {
     if (!query.data) return;
@@ -179,8 +180,19 @@ export function TraceRecordingSettingsPage({
               <p className="text-xs leading-relaxed text-fg-muted">{m.historyHint}</p>
               <FormActionBar
                 ariaLabel={m.actionsLabel}
-                primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending }]}
-                status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
+                // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
+                primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending, disabled: !dirty }]}
+                secondaryActions={[
+                  discardChangesAction({
+                    dirty,
+                    busy: save.isPending,
+                    onDiscard: () => {
+                      save.reset();
+                      setEnabled(baseline.current);
+                    },
+                  }),
+                ]}
+                status={settingsFormStatus({ dirty, error: save.isError ? saveError : null })}
               />
             </CardContent>
           </Card>

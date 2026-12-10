@@ -152,6 +152,25 @@ describe("AnswerNoticeSettingsPage", () => {
     expect(buttonByText("既定の文に戻す").disabled).toBe(true);
   });
 
+  it("変更が無いと保存と変更を破棄を押せず、変更を破棄で最後に保存した値へ戻す（#6312・#6313）", async () => {
+    await renderPage({ get: async () => settings({ text: "保存した文" }), update: vi.fn() });
+    expect(buttonByText("保存").disabled).toBe(true);
+    expect(buttonByText("変更を破棄").disabled).toBe(true);
+    // 並びは「保存 → 変更を破棄 → 既定に戻す」（#5458）。
+    expect(
+      [...host.querySelectorAll('[aria-label="回答の注意書きの操作"] button')].map((button) => button.textContent?.trim()),
+    ).toEqual(["保存", "変更を破棄", "既定の文に戻す"]);
+
+    await typeText("書き換えた文");
+    expect(buttonByText("保存").disabled).toBe(false);
+    expect(host.textContent).toContain("未保存の変更があります。");
+
+    await act(async () => buttonByText("変更を破棄").click());
+    expect(textarea().value).toBe("保存した文");
+    expect(host.textContent).not.toContain("未保存の変更があります。");
+    expect(buttonByText("保存").disabled).toBe(true);
+  });
+
   it("入力した文を保存し、表示の確認も入力中の値に変わる", async () => {
     const update = vi.fn(async (payload: AnswerNoticeSettingsUpdate) => settings({ text: payload.text }));
     await renderPage({ get: async () => settings(), update });

@@ -1377,6 +1377,7 @@ const agentJa = {
 
   "settings.saveActions": "{section} の保存",
   "settings.saveFailed": "保存できませんでした。{reason}",
+  "settings.unsavedChanges": "未保存の変更があります。",
   "settings.productMcp.authStatus": "サービス間認証の状態",
   "settings.productMcp.secret": "署名鍵（PLATFORM_SERVICE_TOKEN_SECRET）",
   "settings.productMcp.secretHint": "3 製品の共通 .env に同じ値（32 文字以上）を設定します。未設定のあいだ、呼び出しは失敗します。",

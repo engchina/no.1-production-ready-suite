@@ -15,7 +15,7 @@ import {
   TextField,
   TimedLoadingState,
 } from "@production-ready/ui";
-import { HardDriveDownload, Save } from "lucide-react";
+import { HardDriveDownload, RotateCcw, Save } from "lucide-react";
 import { useState } from "react";
 
 import { ApiErrorState } from "@/components/StateViews";
@@ -195,9 +195,31 @@ export function HuggingFaceSettingsClient() {
                       loading: save.isPending,
                       testId: "settings-huggingface-save",
                       type: "submit",
+                      // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
+                      disabled: !isDirty,
                     },
                   ]}
-                  status={save.isError ? <FormStatus tone="danger" message={saveError} /> : null}
+                  secondaryActions={[
+                    {
+                      id: "discard",
+                      label: t("settings.huggingface.actions.reset"),
+                      icon: RotateCcw,
+                      disabled: !isDirty || save.isPending,
+                      testId: "settings-huggingface-discard",
+                      onClick: () => {
+                        save.reset();
+                        setForm(formFromSettings(settings));
+                        setTokenVisible(false);
+                      },
+                    },
+                  ]}
+                  status={
+                    save.isError ? (
+                      <FormStatus tone="danger" message={saveError} />
+                    ) : isDirty ? (
+                      <FormStatus tone="warning" message={t("settings.huggingface.actions.unsaved")} />
+                    ) : null
+                  }
                 />
               </CardContent>
             </Card>
