@@ -239,6 +239,7 @@ function SqlOntologyGroundingPanel({
           {/* 選んだノード・線の詳細は、オントロジー構築の接地確認と同じく、広い幅ではグラフの右、狭い幅ではグラフの上に出す（#1788）。 */}
           <div className="@container min-w-0">
             <div className="grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] @4xl:items-start">
+              {/* oxlint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
               <div className="order-2 min-w-0 overflow-hidden @4xl:order-1" data-testid="nl2sql-sql-grounding-graph">
                 <Suspense
                   fallback={
@@ -267,6 +268,7 @@ function SqlOntologyGroundingPanel({
                   />
                 </Suspense>
               </div>
+              {/* oxlint-disable-next-line design-system/ui-tokens -- 上と同じ（図と選択の詳細の並べ替え）。 */}
               <div className="order-1 grid min-w-0 gap-3 @4xl:order-2">
                 <OntologySelectionDetailsPanel
                   graph={ontologyGraph}

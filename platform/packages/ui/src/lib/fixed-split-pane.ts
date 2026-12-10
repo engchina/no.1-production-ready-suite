@@ -18,6 +18,11 @@ export const FIXED_SPLIT_LAYOUT_HYSTERESIS_PX = 24;
 export function nextFixedSplitWideEnough(current: boolean, width: number, threshold: number): boolean {
   return current ? width >= threshold - FIXED_SPLIT_LAYOUT_HYSTERESIS_PX : width >= threshold;
 }
+/**
+ * 分割線を押してから離すまでにこの距離より動かなければ、ドラッグではなくクリック（段の切り替え）として扱う
+ * （WCAG 2.2 の 2.5.7 ドラッグの代わり。`FixedSplitPane` と `ListDetailLayout` で同じ値。#6303）。
+ */
+export const SPLIT_DIVIDER_CLICK_SLOP_PX = 4;
 export const FIXED_SPLIT_KEYBOARD_STEP_PX = 24;
 export const FIXED_SPLIT_KEYBOARD_FAST_STEP_PX = 72;
 

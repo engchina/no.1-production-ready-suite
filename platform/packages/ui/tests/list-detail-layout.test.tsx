@@ -12,6 +12,7 @@ import {
   listDetailStorageKey,
   maxListWidthForContainer,
   nextListItemIndex,
+  nextListWidthPreset,
   parseListDetailStoredState,
   serializeListDetailStoredState,
 } from "../src/lib/list-detail";
@@ -187,6 +188,47 @@ describe("ListDetailLayout（#2281）", () => {
     expect(resizer.getAttribute("aria-valuenow")).toBe("16");
     key(resizer, { key: "Home" });
     expect(resizer.getAttribute("aria-valuenow")).toBe(String(LIST_DETAIL_DEFAULT_LIST_WIDTH_REM));
+  });
+
+  it("分割線はドラッグの代わりにクリック・Enter で既定 → 最も広い → 最も狭いの段を切り替え、動かした押下では切り替えない（2.5.7。#6303）", () => {
+    act(() => root.render(<Harness />));
+    const resizer = $('[data-testid="list-detail-things-resizer"]');
+    expect(resizer.getAttribute("aria-describedby")).toBeTruthy();
+    click(resizer);
+    expect(resizer.getAttribute("aria-valuenow")).toBe("32");
+    // ダブルクリックの 2 回目（detail 2）は段を進めない。
+    act(() => {
+      resizer.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+    });
+    expect(resizer.getAttribute("aria-valuenow")).toBe("32");
+    click(resizer);
+    expect(resizer.getAttribute("aria-valuenow")).toBe("16");
+    key(resizer, { key: "Enter" });
+    expect(resizer.getAttribute("aria-valuenow")).toBe(String(LIST_DETAIL_DEFAULT_LIST_WIDTH_REM));
+    // 押して動かした（ドラッグした）後の click は段を切り替えない。
+    act(() => {
+      resizer.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 100, pointerId: 1 }));
+      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 128, pointerId: 1 }));
+      window.dispatchEvent(new PointerEvent("pointerup", { clientX: 128, pointerId: 1 }));
+    });
+    const dragged = resizer.getAttribute("aria-valuenow");
+    expect(dragged).not.toBe(String(LIST_DETAIL_DEFAULT_LIST_WIDTH_REM));
+    click(resizer);
+    expect(resizer.getAttribute("aria-valuenow")).toBe(dragged);
+  });
+
+  it("段の切り替えの次の幅は、途中の幅と既定から既定・最も広いへ進む", () => {
+    expect(nextListWidthPreset(20, 32)).toBe(32);
+    expect(nextListWidthPreset(32, 32)).toBe(16);
+    expect(nextListWidthPreset(16, 32)).toBe(20);
+    expect(nextListWidthPreset(24.5, 32)).toBe(20);
+    // 置き場所が狭く最も広い幅が既定より狭いときも、範囲の中で回る。
+    expect(nextListWidthPreset(18, 18)).toBe(16);
+    expect(nextListWidthPreset(16, 16)).toBe(16);
+    // 最も広い幅が 0.25rem 刻みでないときは、保存の幅（刻みに丸めた値）にそろえて次の段へ進む。
+    expect(nextListWidthPreset(20, 26.3125)).toBe(26.25);
+    expect(nextListWidthPreset(26.25, 26.3125)).toBe(16);
+    expect(nextListWidthPreset(20, 20.0625)).toBe(16);
   });
 
   it("↑ / ↓ / Home / End で一覧の項目の間をフォーカスが移り、検索欄の矢印キーは奪わない", () => {

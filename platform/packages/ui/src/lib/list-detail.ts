@@ -80,6 +80,24 @@ export function serializeListDetailStoredState(state: ListDetailStoredState) {
   return JSON.stringify({ listWidthRem: clampListWidthRem(state.listWidthRem), collapsed: state.collapsed });
 }
 
+/**
+ * 分割線をクリック（動かさずに押して離す）・Enter / Space で押したときの次の幅（WCAG 2.2 の 2.5.7 ドラッグの代わり。
+ * #6303）。既定 → 最も広い → 最も狭い → 既定の順に回す。ドラッグ・矢印キーで決めた途中の幅からは既定に戻す。
+ */
+export function nextListWidthPreset(
+  currentRem: number,
+  maxRem: number,
+  minRem = LIST_DETAIL_MIN_LIST_WIDTH_REM,
+  defaultRem = LIST_DETAIL_DEFAULT_LIST_WIDTH_REM
+) {
+  // 保存の幅は 0.25rem 刻み（clampListWidthRem）。最も広い段も刻みに切り捨て、次に押したときに保存の幅と一致させる。
+  const widest = Math.max(minRem, Math.floor(maxRem * 4) / 4);
+  const base = clampListWidthRem(defaultRem, minRem, widest);
+  if (currentRem === base && widest > base) return widest;
+  if (currentRem === widest && minRem < widest) return minRem;
+  return base;
+}
+
 /** ↑ / ↓ / Home / End で一覧の中のフォーカスを移す先の位置。移さないキーは null。 */
 export function nextListItemIndex(key: string, currentIndex: number, count: number): number | null {
   if (count <= 0) return null;
