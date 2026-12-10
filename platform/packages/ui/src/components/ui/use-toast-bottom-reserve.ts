@@ -20,7 +20,8 @@ export const TOAST_RESERVE_BOTTOM_VAR = "--toast-reserve-bottom";
 const INTERACTIVE_SELECTOR =
   'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [tabindex]:not([tabindex="-1"])';
 
-function scrollContainerOf(element: HTMLElement): HTMLElement {
+/** 要素を含むスクロール領域（無ければ文書）。 */
+export function scrollContainerOf(element: HTMLElement): HTMLElement {
   for (let node = element.parentElement; node; node = node.parentElement) {
     if (/(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY)) return node;
   }
@@ -70,11 +71,23 @@ export function toastBottomReserve(region: HTMLElement): number {
   return reserve;
 }
 
+/**
+ * 通知の表示中、本文のスクロール領域の下の余白（`scroll-padding-bottom`）を通知の上端 + 1rem までにする高さ（px）。
+ * Tab で下から入る要素は領域の下端に合わせて置かれるので、通知の下に隠れないよう通知の上で止める（WCAG 2.4.11。#6303）。
+ */
+export function toastScrollPaddingBottom(scroller: HTMLElement, zone: DOMRect, gap: number): number {
+  if (zone.height <= 0) return 0;
+  const bottom = Math.min(scroller.getBoundingClientRect().bottom, window.innerHeight);
+  return Math.max(0, Math.ceil(bottom - zone.top + gap));
+}
+
 export function useToastBottomReserve(ref: RefObject<HTMLElement | null>, enabled: boolean) {
   useLayoutEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
     const root = document.documentElement;
+    // scroll-padding-bottom を書いたスクロール領域（通知が消えたら外す）。
+    const padded = new Set<HTMLElement>();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => update());
     function update() {
       // 通知の表示中は本文の高さの変化（読み込みの完了など）にも従う。`observe` は同じ要素には 1 回だけ効く。
@@ -85,6 +98,23 @@ export function useToastBottomReserve(ref: RefObject<HTMLElement | null>, enable
       const reserve = toastBottomReserve(element!);
       if (reserve > 0) root.style.setProperty(TOAST_RESERVE_BOTTOM_VAR, `${reserve}px`);
       else root.style.removeProperty(TOAST_RESERVE_BOTTOM_VAR);
+      const zone = element!.getBoundingClientRect();
+      const gap = Number.parseFloat(getComputedStyle(root).fontSize) || 14;
+      const scrollers = new Set<HTMLElement>();
+      for (const body of document.querySelectorAll<HTMLElement>("[data-page-body]")) scrollers.add(scrollContainerOf(body));
+      for (const scroller of padded) {
+        if (!scrollers.has(scroller)) scroller.style.removeProperty("scroll-padding-bottom");
+      }
+      padded.clear();
+      for (const scroller of scrollers) {
+        const padding = toastScrollPaddingBottom(scroller, zone, gap);
+        if (padding > 0) {
+          scroller.style.setProperty("scroll-padding-bottom", `${padding}px`);
+          padded.add(scroller);
+        } else {
+          scroller.style.removeProperty("scroll-padding-bottom");
+        }
+      }
     }
     update();
     // ResizeObserver の通知は描画の前に 1 回にまとまるので、そのまま測る（requestAnimationFrame を挟まない。
@@ -95,6 +125,7 @@ export function useToastBottomReserve(ref: RefObject<HTMLElement | null>, enable
       observer?.disconnect();
       window.removeEventListener("resize", update);
       root.style.removeProperty(TOAST_RESERVE_BOTTOM_VAR);
+      for (const scroller of padded) scroller.style.removeProperty("scroll-padding-bottom");
     };
   }, [ref, enabled]);
 }

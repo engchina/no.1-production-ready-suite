@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { useDocumentTitle } from "../app-shell/document-title";
 import { toneText, type FeedbackTone } from "../ui/feedback-tone";
 
 const TONE_CHIP: Record<FeedbackTone, string> = {
@@ -37,6 +38,7 @@ export interface BlockedPageNoticeProps {
  * DB の未設定・未起動・初期化待ちなど、業務画面の代わりに主領域の中央へ出し、
  * 原因と復旧の導線（設定を開く・再試行）を示す。エラー画面ではなく落ち着いた案内にする。
  * 文言はすべて翻訳済みの文字列で渡す（パッケージは i18n を持たない）。
+ * document の `<title>` は「`title` - 製品の名前」になる（`useDocumentTitle`）。
  */
 export function BlockedPageNotice({
   title,
@@ -50,6 +52,8 @@ export function BlockedPageNotice({
   testId,
   className,
 }: BlockedPageNoticeProps) {
+  // 業務画面の代わりに出すので、document の <title> も見出しにする（WCAG 2.4.2。#6303）。
+  useDocumentTitle(title);
   return (
     <div className={cn("grid min-h-dvh place-items-center p-4 sm:p-6", className)} data-testid={testId}>
       <section

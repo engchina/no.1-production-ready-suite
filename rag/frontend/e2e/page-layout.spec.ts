@@ -2,9 +2,11 @@ import { expect, test, type Page } from "./fixtures/test";
 
 import { APP_ROUTES } from "../src/lib/routes";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { readDocumentTitle } from "../../../platform/packages/ui/e2e/focus-checks";
 
 // RAG の全画面は画面幅いっぱい（共有 PageHeader / PageBody の `wide`）で統一する（#107。#96 の作業画面だけの wide を置き換え）。
 // PageHeader と PageBody の wide がずれると、1920px 以上でタイトルと本文の左端がずれる。
+// 同じ全画面で、document の <title> が「画面の見出し - 製品の名前」であることも確かめる（WCAG 2.4.2。#6303）。
 
 const CONTENT_MAX_WIDTH = 1440;
 
@@ -71,6 +73,16 @@ async function openPage(page: Page, path: string) {
   await expect(page.locator("main").getByRole("heading", { level: 1 })).toBeVisible();
 }
 
+/** document の <title> は「画面の見出し - 製品の名前」（WCAG 2.4.2。共有の PageHeader が付ける。#6303）。 */
+async function expectDocumentTitle(page: Page) {
+  await expect
+    .poll(async () => {
+      const { title, heading } = await readDocumentTitle(page);
+      return heading ? title === `${heading} - Production Ready RAG` : `見出しがありません（${title}）`;
+    })
+    .toBe(true);
+}
+
 for (const width of [1920, 2560]) {
   for (const path of PATHS) {
     test(`${width}px: ${path} は画面幅いっぱいで、タイトルと本文の左端が一致する`, { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -80,6 +92,7 @@ for (const width of [1920, 2560]) {
 
       await expect.poll(() => layoutProblems(page, { wide: true })).toEqual([]);
       await expectNoPageOverflow(page);
+      await expectDocumentTitle(page);
     });
   }
 }
@@ -91,5 +104,6 @@ for (const path of PATHS) {
 
     await expect.poll(() => layoutProblems(page, { wide: false })).toEqual([]);
     await expectNoPageOverflow(page);
+    await expectDocumentTitle(page);
   });
 }

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
+import { findObscuredFocus, readDocumentTitle } from "../../../../platform/packages/ui/e2e/focus-checks";
 import {
   findClippedPlaceholders,
   findFieldsOffWidthScale,
@@ -51,6 +52,20 @@ const LISTS = [
     rowNumber: "global-rules-row-number",
   },
 ] as const;
+
+// WCAG 2.2 の 2.4.11（#6303）: 見出し（PageHeader）が上端に貼り付く幅で、本文の最初から Tab、最後から Shift+Tab で
+// 行を往復しても、フォーカスした部品が貼り付いた見出し・表頭の下に入らない。<title> は画面の見出しと製品の名前（2.4.2）。
+test("/glossary-rules は Tab で進めた行の操作が貼り付いた見出し・表頭に隠れない (desktop)", async ({ page }) => {
+  // キーを 80 回押して毎回測るので、既定の 30 秒より長く待つ。
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await mockMaterial(page);
+  await page.goto("/glossary-rules");
+  await expect(page.getByTestId("glossary-terms-pagination")).toBeVisible();
+  const { title, heading } = await readDocumentTitle(page);
+  expect(title).toBe(`${heading} - Production Ready NL2SQL`);
+  expect(await findObscuredFocus(page, { steps: 40 })).toEqual([]);
+});
 
 for (const list of LISTS) {
   test(`${list.path} は件数を ListCount に出し、ページ番号の入力・表示件数で移り、作業状態に残す`, async ({ page }) => {
