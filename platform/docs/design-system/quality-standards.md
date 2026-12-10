@@ -34,9 +34,10 @@ updated: 2026-12-10
 |---|---|---|---|
 | 1.1.1 非テキスト（アイコンだけのボタンの名前・装飾のアイコンを隠す） | [components-controls.md](./components-controls.md)（`Button` の `iconOnly` は `aria-label` 必須） | X・U・A | — |
 | 1.3.1 情報と関係（見出し・リスト・表・欄とラベルの結び付き） | [README §9](./README.md)・[components-fields.md](./components-fields.md)・[components-lists.md](./components-lists.md) | X・L（`<table>`・`<select>`・`<details>` の手書きを止める）・A | — |
-| 1.3.2 意味のある順序・1.3.3 感覚的な特徴（「右のボタン」と位置で指さない） | [ui.md](../../../docs/agents/ui.md)（欄の説明。#6255） | A・M | #6301（文言の検査） |
+| 1.3.2 意味のある順序 | （規則なし） | A・M | #6303 |
+| 1.3.3 感覚的な特徴（「右のボタン」と位置で指さない） | （規則なし） | A・M | #6301（規則と文言の検査を足す） |
 | 1.3.4 表示の向き・1.4.10 リフロー（375px で横にスクロールしない） | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」 | E（`measureHorizontalOverflow`）・R | #6297（表の狭い画面の見せ方） |
-| 1.3.5 入力の目的（`autocomplete`） | [components-fields.md](./components-fields.md) | A | — |
+| 1.3.5 入力の目的（`autocomplete`） | （規則なし。[components-fields.md](./components-fields.md) は secret と候補の欄を `off` にする規則だけ） | A | #6303 |
 | 1.4.1 色だけで示さない | [README §9](./README.md)（`StatusBadge` のアイコン） | U・M（グレースケール） | — |
 | 1.4.3 文字のコントラスト 4.5:1・1.4.11 非テキストのコントラスト 3:1 | [tokens.md](./tokens.md)（トークンごとの比） | U（`tokens-css.test.ts`）・X・L（生の色を止める） | — |
 | 1.4.4 文字の拡大 200%・1.4.12 文字の間隔 | [tokens.md](./tokens.md)（rem の型のスケール） | L（px の文字サイズを止める）・M | 200% の確認の手順が無い（月次の巡回で 1 画面ずつ） |
@@ -46,7 +47,8 @@ updated: 2026-12-10
 | 2.2.1 時間の調整（自動で消える通知） | [messaging.md](../ux-contracts/messaging.md) | U・M | — |
 | 2.3.1 点滅・2.3.3 相当の動きの抑制（`prefers-reduced-motion`） | [decisions-layout.md](./decisions-layout.md)・[decisions-controls.md](./decisions-controls.md) | M | — |
 | 2.4.1 ブロックのスキップ（本文へスキップ） | [README §9](./README.md) | E・M | — |
-| 2.4.2 ページのタイトル・2.4.6 見出しとラベル | [page-archetypes.md](../ux-contracts/page-archetypes.md) | X・R（h1 が 1 つ） | — |
+| 2.4.2 ページのタイトル（document の `<title>`） | （規則なし） | X | #6303 |
+| 2.4.6 見出しとラベル | [page-archetypes.md](../ux-contracts/page-archetypes.md) | X・R（h1 が 1 つ） | — |
 | 2.4.7 フォーカスの表示 | [README §9](./README.md)・[ui.md](../../../docs/agents/ui.md)「禁止事項」 | L（ring・`outline-none` の単独を止める）・M | — |
 | 2.4.11 フォーカスが隠れない（固定のヘッダー・下部の固定の行の下に隠れない） | （規則なし） | M | 抜け: 規則と確かめ方が無い（`PageHeader` は sticky。#6303） |
 | 2.5.3 名前に見えている文字を含む | [components-lists.md](./components-lists.md)（ListPicker。#6292） | X（`label-content-name-mismatch`）・R | — |
@@ -89,7 +91,8 @@ updated: 2026-12-10
 |---|---|---|---|
 | 文言は i18n 経由・日本語が主 | [AGENTS.md](../../../AGENTS.md)「言語」 | A | — |
 | 3 製品で同じ機能は同じ書き方（「質問」など） | [shared-features.md](../../../docs/agents/shared-features.md) | A | — |
-| 欄の説明は用途だけ（状態・実装の詳細・位置を書かない） | [ui.md](../../../docs/agents/ui.md)（欄の説明。#6255） | A・M | #6301 |
+| 欄の説明は用途だけ（状態・実装の詳細を書かない） | [ui.md](../../../docs/agents/ui.md)（欄の説明。#6255） | A・M | — |
+| 位置に頼る語（「右の」「下の」）を使わない | （規則なし） | A・M | #6301 |
 | 確定のボタンの文言 | [buttons.md](../ux-contracts/buttons.md) | A | #6300 |
 
 ## 5. 更新の手順

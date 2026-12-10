@@ -63,7 +63,11 @@ async function measure(page) {
     const count = (list) => Object.entries(list.reduce((acc, k) => ({ ...acc, [k]: (acc[k] ?? 0) + 1 }), {})).map(([k, n]) => `${k}×${n}`);
     return {
       h1Count: document.querySelectorAll("h1").length,
-      hOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      // AppShell の外枠は overflow: hidden で本文は main の中でスクロールするので、main も測る（e2e の measureHorizontalOverflow と同じ式）。
+      hOverflow: Math.max(
+        document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        (() => { const m = document.querySelector("main"); return m ? m.scrollWidth - m.clientWidth : 0; })(),
+      ),
       clipped: count(clipped),
       small: count(small),
     };
