@@ -16,6 +16,7 @@ import {
   findClippedPlaceholders,
   findFieldsOffWidthScale,
   findToolbarFieldWidthMismatch,
+  findToolbarLabelViolations,
   findToolbarMisalignment,
   measureHorizontalOverflow,
 } from "../../../../platform/packages/ui/e2e/layout-checks";
@@ -896,6 +897,31 @@ test("コメント付きテーブル一覧でも読込・取得エラー・再�
   await page.getByRole("button", { name: "再試行", exact: true }).click();
   await expect(page.getByText("テーブルがありません", { exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page);
+});
+
+// 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」（#6298）。
+// 検索欄と並ぶ所有者・種類の絞り込みも欄の上にラベルを持たず、ツールバーの部品の縦の中心がそろう。
+test("DB 管理の一覧（表・ビュー・メタデータ SQL の対象）の検索欄は見えるラベルを出さず、読み上げの名前と placeholder を持つ（#6298）", { tag: "@responsive" }, async ({ page }) => {
+  test.setTimeout(60_000);
+  for (const scenario of scenarios) {
+    await mockObjectManagementApi(page, scenario);
+    await page.goto(scenario.path);
+    await expect(page.getByTestId(`${scenario.objectType}-management-grid`)).toBeVisible();
+    const toolbar = await openListToolbarFilters(page.getByTestId(`${scenario.objectType}-management-toolbar`));
+    await expect(page.getByRole("searchbox", { name: "検索", exact: true })).toHaveAttribute("placeholder", "名前・コメントを入力");
+    await expect(toolbar.getByRole("searchbox", { name: "所有者", exact: true })).toHaveAttribute("placeholder", /所有者の先頭/);
+    expect(await findToolbarLabelViolations(page), scenario.path).toEqual([]);
+    await closeListToolbarFilters(page);
+    expect(await findToolbarMisalignment(page), scenario.path).toEqual([]);
+  }
+  await mockMetadataManagementApi(page);
+  for (const scenario of metadataScenarios) {
+    await page.goto(scenario.path);
+    await expect(page.getByTestId(`${scenario.idPrefix}-target`).getByRole("option").first()).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "検索", exact: true })).toHaveAttribute("placeholder", "名前・コメントを入力");
+    expect(await findToolbarLabelViolations(page), scenario.path).toEqual([]);
+    expect(await findToolbarMisalignment(page), scenario.path).toEqual([]);
+  }
 });
 
 for (const scenario of scenarios) {

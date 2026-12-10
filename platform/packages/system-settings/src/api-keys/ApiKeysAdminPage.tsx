@@ -100,7 +100,6 @@ export function ApiKeysAdminPage({ api, messages }: ApiKeysAdminPageProps) {
                     <SearchField
                       id="api-key-search"
                       label={t("apiKeys.list.search")}
-                      labelHidden
                       placeholder={t("apiKeys.list.search")}
                       value={query}
                       onSearch={setQuery}

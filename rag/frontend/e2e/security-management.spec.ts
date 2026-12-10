@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "./fixtures/test";
-import { findFloatingFormActionBars } from "../../../platform/packages/ui/e2e/layout-checks";
+import { findFloatingFormActionBars, findToolbarLabelViolations } from "../../../platform/packages/ui/e2e/layout-checks";
 
 import {
   ALL_PERMISSION_CODES,
@@ -512,6 +512,43 @@ test("ユーザー・ロールの作成と編集の確定は、フォームの�
   await expectNoPageOverflow(page);
 });
 
+
+// 一覧の絞り込みの検索欄は「見えるラベルなし・placeholder に絞り込む対象・読み上げの名前あり」（#6298）。
+// 以前は 3 つの一覧だけ欄の上に「検索」のラベルが出て、ほかの一覧より 1 行ぶん下がっていた。
+test("ユーザー・ロール・権限管理の一覧の検索欄は見えるラベルを出さず、読み上げの名前と placeholder を持つ（#6298）", { tag: "@responsive" }, async ({ page }) => {
+  await mockSecurityApi(page);
+  for (const [kind, placeholder] of [
+    ["users", "名前・ID・ロールで絞り込み"],
+    ["roles", "ロール名・説明で絞り込み"],
+    ["permissions", "ロール・権限・対象で絞り込み"],
+  ] as const) {
+    await page.goto(`/settings/security/${kind}`);
+    const toolbar = page.getByTestId(`security-${kind}-toolbar`);
+    const search = toolbar.getByRole("searchbox", { name: "検索", exact: true });
+    await expect(search).toBeVisible();
+    await expect(search).toHaveAttribute("placeholder", placeholder);
+    // 読み上げの名前のラベルは 1px の箱（sr-only）で、欄の上に行を作らない。
+    const label = await toolbar.locator("label").boundingBox();
+    expect(label?.height, kind).toBeLessThanOrEqual(1);
+    expect(await findToolbarLabelViolations(page), kind).toEqual([]);
+  }
+
+  // 権限管理のロールのエディタの「利用できる対象」の候補の検索欄も同じ（見出しはカードが持つ）。
+  await page.goto("/settings/security/permissions?role=role-hr");
+  await expect(page.getByTestId("security-permissions-editor")).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "検索・回答プロファイルを検索", exact: true })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "ナレッジベースを検索", exact: true })).toBeVisible();
+  expect(await findToolbarLabelViolations(page)).toEqual([]);
+
+  // 検査は見えるラベルを見つける（読み上げだけのラベルを見えるようにすると返る）。
+  const pickerLabel = page.locator("[data-list-picker] [data-list-toolbar] label").first();
+  await pickerLabel.evaluate((element) => element.classList.remove("sr-only"));
+  expect(await findToolbarLabelViolations(page)).toEqual([
+    expect.objectContaining({ field: "検索・回答プロファイルを検索", problem: "visible-label" }),
+  ]);
+  await pickerLabel.evaluate((element) => element.classList.add("sr-only"));
+  expect(await findToolbarLabelViolations(page)).toEqual([]);
+});
 
 test("管理画面の読込表示は対象を短く示して一覧の幅に収まる", { tag: "@responsive" }, async ({ page }) => {
   await mockSecurityApi(page);

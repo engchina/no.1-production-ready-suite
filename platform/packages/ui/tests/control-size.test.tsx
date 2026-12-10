@@ -95,7 +95,7 @@ describe("高さの段（size）: 入力欄・選択欄・ボタンで同じト�
 
   it("SearchField も TextField と同じ size を受け取る（一覧のツールバーの欄を隣のボタンとそろえる）", () => {
     const html = renderToStaticMarkup(
-      <SearchField id="f" label="検索" labelHidden value="" onSearch={noop} clearLabel="クリア" size="sm" />
+      <SearchField id="f" label="検索" value="" onSearch={noop} clearLabel="クリア" size="sm" />
     );
     expect(classesOf(openingTag(html, /^<input\b/))).toContain("min-h-[var(--control-height-sm)]");
   });
