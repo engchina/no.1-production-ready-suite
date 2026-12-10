@@ -909,12 +909,12 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
     ".csv,.xlsx,.xls,.xlsm"
   );
   await expect(
-    page.getByText("QUESTION 列と SQL 列を含めてください。", { exact: true })
+    page.getByText(/QUESTION 列に質問、SQL 列に正解 SQL/)
   ).toBeVisible();
 
   // 実行 → ステップ進捗 → 完了
   await section
-    .getByLabel("個別の指示")
+    .getByLabel("プロファイル全体の指示")
     .fill("受注は顧客に紐づく。売上は受注金額の合計。");
   const qaClear = page
     .getByTestId("ontology-build-qa-file")
@@ -1306,7 +1306,7 @@ test("オントロジー構築の処理状況は折りたたみでき、再実�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
+  await section.getByLabel("プロファイル全体の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   const steps = page.getByTestId("ontology-build-steps");
@@ -1350,7 +1350,7 @@ test("実行する抽出 UI は表示せず、入力有無から抽出対象を�
     const section = page.getByTestId("profile-ontology-build");
     await expect(section.getByRole("heading", { name: "オントロジー構築" })).toBeVisible();
     await expectExtractionTargetsHidden(page);
-    await section.getByLabel("個別の指示").clear();
+    await section.getByLabel("プロファイル全体の指示").clear();
     return section;
   }
 
@@ -1366,7 +1366,7 @@ test("実行する抽出 UI は表示せず、入力有無から抽出対象を�
 
   await test.step("業務説明があれば text extraction を実行する", async () => {
     const section = await openBuildForm();
-    await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
+    await section.getByLabel("プロファイル全体の指示").fill("受注は顧客に紐づく。");
     await submitAndExpect(section, {
       ...expectedSchemaOnly,
       runTextExtraction: true,
@@ -1390,7 +1390,7 @@ test("実行する抽出 UI は表示せず、入力有無から抽出対象を�
 
   await test.step("すべて入力されていればすべて実行する", async () => {
     const section = await openBuildForm();
-    await section.getByLabel("個別の指示").fill("売上は確定済み受注の受注金額の合計。");
+    await section.getByLabel("プロファイル全体の指示").fill("売上は確定済み受注の受注金額の合計。");
 
     await dropFiles(page, page.getByTestId("ontology-build-qa-file-dropzone"), [
       {
@@ -2246,7 +2246,7 @@ test("実行中の構築ジョブを確認ダイアログ経由で中止でき�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
+  await section.getByLabel("プロファイル全体の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   await page.getByTestId("ontology-build-cancel").click();
@@ -2281,7 +2281,7 @@ test("中止が 409(既に完了)でもポーリングの完了処理で Markdow
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
+  await section.getByLabel("プロファイル全体の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
   await page.getByTestId("ontology-build-cancel").click();
   const markdownLoadsBeforeCancel = state.markdownProfileIds.length;
@@ -2319,7 +2319,7 @@ test("Markdown 下書き生成が長時間更新されない場合に警告を�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
+  await section.getByLabel("プロファイル全体の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   await expect(
@@ -2351,7 +2351,7 @@ test("完了 job に実行中 step が混在しても Markdown 下書き生成�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
+  await section.getByLabel("プロファイル全体の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   const proposalStep = page.getByTestId("ontology-build-step-proposal_registration");
@@ -2559,7 +2559,7 @@ test("失敗した構築後は主ボタンで現在の入力を再送信でき�
 
   // 主ボタンで現在の入力を再送信 → 新ジョブがポーリングで完了まで進む
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
+  await section.getByLabel("プロファイル全体の指示").fill("受注は顧客に紐づく。");
   await dropFiles(page, page.getByTestId("ontology-build-qa-file-dropzone"), [
     {
       name: "qa_cases.csv",
@@ -2824,7 +2824,7 @@ test("構築段階は一般状態を日本語だけで表示し専門概念の�
   await page.route("**/api/nl2sql/ontology-build/*", route => fulfillJson(route, payload));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
-  await page.getByLabel("個別の指示").fill("受注と顧客の関係を構築してください。");
+  await page.getByLabel("プロファイル全体の指示").fill("受注と顧客の関係を構築してください。");
   await page.getByRole("button", { name: "AI 構築を実行", exact: true }).click();
   const phases = page.getByTestId("ontology-build-steps");
   await expect(phases).toContainText("範囲・資料の準備");
@@ -3432,7 +3432,8 @@ for (const operationalWarning of [false, true]) {
     state.draftMarkdown = generatedDraftMarkdown + "\n\n## 記述範囲と補足\n" + notes.map(note => `- ${note}`).join("\n");
     const payload = buildJob("succeeded", "succeeded");
     payload.job.markdown_output = state.draftMarkdown;
-    payload.job.warnings_ja = [...notes, ...(operationalWarning ? ["資料の一部で抽出に失敗しました。"] : [])];
+    const rowWarning = "qa.csv / 3 行目: SQL が空です。";
+    payload.job.warnings_ja = [...notes, ...(operationalWarning ? ["資料の一部で抽出に失敗しました。", rowWarning] : [])];
     await page.route("**/api/nl2sql/profiles/*/ontology-build-jobs**", route => fulfillJson(route, { jobs: [payload.job] }));
     await page.route("**/api/nl2sql/ontology-build/*", route => fulfillJson(route, payload));
     await page.goto("/ontology-build?profile=default");
@@ -3444,8 +3445,9 @@ for (const operationalWarning of [false, true]) {
     const summary = progress.locator("summary").filter({ hasText: "警告" });
     await expect(summary).toHaveCount(operationalWarning ? 1 : 0);
     if (operationalWarning) {
-      await expect(summary).toContainText("(1)");
+      await expect(summary).toContainText("(2)");
       await summary.press("Enter");
+      await expect(progress.getByText(rowWarning, { exact: true })).toBeVisible();
       await expect(progress.getByText("資料の一部で抽出に失敗しました。", { exact: true })).toBeVisible();
     }
     for (const note of notes) await expect(progress.getByText(note, { exact: true })).toHaveCount(0);
@@ -3709,7 +3711,7 @@ test("公開を止める問題があるときは、業務説明に追記する�
   await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
-  const businessText = page.getByRole("textbox", { name: "個別の指示", exact: true });
+  const businessText = page.getByRole("textbox", { name: "プロファイル全体の指示", exact: true });
   await businessText.fill("受注の業務です。");
   await page.getByRole("button", { name: "オントロジーを公開", exact: true }).click();
   const check = page.getByRole("region", { name: "公開前の確認", exact: true });
@@ -3771,7 +3773,7 @@ test("一意でない列でつなぐリンク型の警告は具体の結合の�
   await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
-  const businessText = page.getByRole("textbox", { name: "個別の指示", exact: true });
+  const businessText = page.getByRole("textbox", { name: "プロファイル全体の指示", exact: true });
   await businessText.fill("従業員の業務です。");
   await page.getByRole("button", { name: "オントロジーを公開", exact: true }).click();
   const check = page.getByRole("region", { name: "公開前の確認", exact: true });
@@ -4008,7 +4010,7 @@ test("AI 構築の開始・中止の失敗は、押したボタンの直下に�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
+  await section.getByLabel("プロファイル全体の指示").fill("受注は顧客に紐づく。");
   const start = section.getByRole("button", { name: "AI 構築を実行" });
   await start.click();
   const startError = page.getByTestId("ontology-build-start-error");
