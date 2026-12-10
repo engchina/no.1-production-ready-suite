@@ -90,7 +90,8 @@ test("文書インデックスとナレッジベースの一覧は、長い名�
   // 375px は列を畳み、名前はファイル名の下の補足の文に全部出る。
   const table = page.getByRole("table");
   if (await table.getByRole("columnheader", { name: "ナレッジベース", exact: true }).isVisible()) {
-    const chip = table.getByText(LONG_KB_NAME, { exact: true });
+    // チップは RAG の共有の InfoChip（#6344）。名前は中の要素にあるので、チップの外枠を印で取る。
+    const chip = table.locator("[data-info-chip]").filter({ hasText: LONG_KB_NAME });
     await expect(chip).toBeVisible();
     await expectNotClipped(chip, "ナレッジベースのチップ");
     await expect(chip).not.toHaveAttribute("title", /.*/);
@@ -104,7 +105,7 @@ test("文書インデックスとナレッジベースの一覧は、長い名�
     expect(shape.radius, "折り返したチップの角は 12px の角丸（両端を半円にしない）").toBe("12px");
     expect(shape.right, "チップがセルの外へ出ない").toBeLessThanOrEqual(shape.cellRight + 1);
     // 短い名前のチップは 1 行で、角丸は高さの半分（丸のまま）。
-    const shortChip = table.getByText("合成のナレッジベース 2", { exact: true }).first();
+    const shortChip = table.locator("[data-info-chip]").filter({ hasText: "合成のナレッジベース 2" }).first();
     const shortShape = await shortChip.evaluate((el) => ({ height: el.getBoundingClientRect().height }));
     expect(shortShape.height, "短い名前のチップは 1 行").toBeLessThanOrEqual(24);
   } else {

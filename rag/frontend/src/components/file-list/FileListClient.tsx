@@ -36,6 +36,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { LanguagePackBulkReprocess } from "@/components/documents/LanguagePackBulkReprocess";
 import { LanguagePackUseSummary } from "@/components/documents/LanguagePackDocumentPanel";
+import { InfoChip } from "@/components/InfoChip";
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -1191,15 +1192,10 @@ function KnowledgeBaseChips({ knowledgeBases }: { knowledgeBases: KnowledgeBaseR
   return (
     <div className="flex flex-wrap gap-1.5">
       {knowledgeBases.map((knowledgeBase) => (
-        // 名前は切らずにチップの中で折り返す（#6337。title はタッチ・キーボードで出ないので、省略しない）。
-        // 角は rounded-xl（12px）: 1 行のチップ（高さ 22px）は半分の 11px に収まって丸のまま、折り返したチップは
-        // 角だけが丸い四角になる（rounded-full だと 2 行以上で両端が半円になり、行の端の文字が角の外へ出る）。
-        <span
-          key={knowledgeBase.id}
-          className="max-w-full rounded-xl border border-border bg-surface-sunken px-2 py-0.5 text-xs font-medium text-fg [overflow-wrap:anywhere]"
-        >
+        // 名前は切らずにチップの中で折り返す（#6337。共有のチップは #6344）。
+        <InfoChip key={knowledgeBase.id} size="sm" className="font-medium text-fg">
           {knowledgeBase.name}
-        </span>
+        </InfoChip>
       ))}
     </div>
   );

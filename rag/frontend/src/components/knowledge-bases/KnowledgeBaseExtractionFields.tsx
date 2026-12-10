@@ -12,6 +12,7 @@ import {
 import { CopyPlus, ListChecks } from "lucide-react";
 
 import { ExtractionFieldsForm } from "@/components/settings/ExtractionFieldsEditor";
+import { InfoChip } from "@/components/InfoChip";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError, type ExtractionFieldDefinition } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -80,16 +81,13 @@ export function KnowledgeBaseExtractionFields({
             className="flex flex-wrap gap-1.5"
           >
             {fields.map((field) => (
-              <li
-                key={field.name}
-                className="max-w-full break-all rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs text-fg"
-              >
+              <InfoChip key={field.name} as="li" size="sm" className="text-fg">
                 {field.name}
                 <span className="text-fg-muted">
                   {" "}
                   ({t(`settings.extractionFields.valueType.${field.value_type}`)})
                 </span>
-              </li>
+              </InfoChip>
             ))}
           </ul>
         ) : null}
