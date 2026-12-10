@@ -428,6 +428,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const menuRef = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const [menuButtonFocused, setMenuButtonFocused] = useState(false);
 
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   // Cytoscape の購読は作り直さないので、最新の値とコールバックを読む。
@@ -854,6 +855,9 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     }
     if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && current) {
       event.preventDefault();
+      // 複数選択のモードでは、右クリック（cxttap）と同じく、いまのノードを選択に加えてから開く。
+      const node = cy.getElementById(current);
+      if (multiSelect && !node.selected()) node.select();
       openMenuAt(current);
       return;
     }
@@ -1016,8 +1020,14 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
           {/* 選択の仕方を変えるモードは行の先頭（狭い画面で横にスクロールしなくても届く）。 */}
           <Button type="button" size="sm" variant="ghost" iconOnly icon={CopyCheck} aria-label={multiText.toggle} tooltip={multiText.hint}
             pressed={multiSelect} onClick={() => setMultiSelect((on) => !on)} data-testid={testId ? `${testId}-multi-select` : undefined} />
+          {/*
+            メニューの「外す」などで選択が空になっても、フォーカスを持つ間はネイティブの disabled にせず aria-disabled で
+            止め、フォーカスをボタンに残す（body へ外さない。buttons.md §8・FormActionBar と同じ）。離れたら disabled に戻る。
+          */}
           <Button ref={menuButton} type="button" size="sm" variant="ghost" iconOnly icon={Ellipsis} aria-label={multiText.menu}
-            aria-haspopup="menu" aria-expanded={Boolean(menu?.fromButton)} disabled={!selectedNodes.length} onClick={openSelectionMenu}
+            aria-haspopup="menu" aria-expanded={Boolean(menu?.fromButton)}
+            disabled={!selectedNodes.length && !menuButtonFocused} aria-disabled={(!selectedNodes.length && menuButtonFocused) || undefined}
+            onFocus={() => setMenuButtonFocused(true)} onBlur={() => setMenuButtonFocused(false)} onClick={openSelectionMenu}
             data-testid={testId ? `${testId}-selection-menu` : undefined} />
           <Button type="button" size="sm" variant="ghost" iconOnly icon={Plus} aria-label={labels.zoomIn} onClick={() => zoomBy(1.2)} />
           <Button type="button" size="sm" variant="ghost" iconOnly icon={Minus} aria-label={labels.zoomOut} onClick={() => zoomBy(1 / 1.2)} />

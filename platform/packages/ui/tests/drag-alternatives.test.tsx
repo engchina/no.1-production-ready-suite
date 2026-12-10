@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -161,18 +161,23 @@ describe("GraphExplorer の複数選択のモード（範囲選択と修飾キ�
       { id: "x", label: "種類 X", color: "--color-graph-1", lineColor: "--color-graph-1", size: 40 },
       { id: "y", label: "種類 Y", color: "--color-graph-2", lineColor: "--color-graph-2", size: 40 },
     ];
-    act(() => root.render(
-      <GraphExplorer
-        nodes={[{ id: "a", label: "ノード A", kind: "x" }, { id: "b", label: "ノード B", kind: "y" }, { id: "c", label: "ノード C", kind: "y" }]}
-        edges={[]}
-        nodeKinds={kinds}
-        edgeKinds={[]}
-        labels={EXPLORER_LABELS}
-        onConnect={handlers.onConnect}
-        onRemove={() => {}}
-        testId="g"
-      />
-    ));
+    // 「外す」は製品と同じく図からノードを消す（選択も空になる）。
+    function Harness() {
+      const [nodes, setNodes] = useState([{ id: "a", label: "ノード A", kind: "x" }, { id: "b", label: "ノード B", kind: "y" }, { id: "c", label: "ノード C", kind: "y" }]);
+      return (
+        <GraphExplorer
+          nodes={nodes}
+          edges={[]}
+          nodeKinds={kinds}
+          edgeKinds={[]}
+          labels={EXPLORER_LABELS}
+          onConnect={handlers.onConnect}
+          onRemove={(ids) => setNodes((old) => old.filter((node) => !ids.includes(node.id)))}
+          testId="g"
+        />
+      );
+    }
+    act(() => root.render(<Harness />));
     const cy = ($("[data-graph-explorer] > div") as unknown as { _cyreg: { cy: ProbeCy } })._cyreg.cy;
     // 左から A・B・C（矢印キーの移り先を決める）。
     act(() => {
@@ -277,6 +282,44 @@ describe("GraphExplorer の複数選択のモード（範囲選択と修飾キ�
     act(() => button.click());
     act(() => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="g-menu"] [role=menuitem]')].find((item) => item.textContent === "つなぐ")!.click());
     expect(onConnect).toHaveBeenCalledWith(expect.arrayContaining(["a", "b", "c"]));
+  });
+
+  it("ボタンから開いたメニューで選択をすべて外しても、フォーカスはボタンに残る（disabled で body へ外さない）", async () => {
+    const cy = mount();
+    act(() => $('[data-testid="g-multi-select"]').click());
+    act(() => $('[data-testid="g-kind-y"]').click());
+    await flush();
+    expect(selected(cy)).toEqual(["b", "c"]);
+    const button = $('[data-testid="g-selection-menu"]') as HTMLButtonElement;
+    act(() => button.focus());
+    act(() => button.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="g-menu"] [role=menuitem]')].find((item) => item.textContent === "2 件を外す")!.click());
+    await flush();
+    expect(selected(cy)).toEqual([]);
+    expect(document.activeElement).toBe(button);
+    expect(document.activeElement).not.toBe(document.body);
+    // 押せない状態は aria-disabled で示し、押しても何も開かない。離れたらネイティブの disabled に戻る。
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    act(() => button.click());
+    expect(document.querySelector('[data-testid="g-menu"]')).toBeNull();
+    act(() => button.blur());
+    expect(button.disabled).toBe(true);
+  });
+
+  it("オンの間の ContextMenu・Shift＋F10 は、右クリックと同じく、いまのノードを選択に加えてから開く", async () => {
+    const cy = mount();
+    act(() => $('[data-testid="g-multi-select"]').click());
+    act(() => $('[data-testid="g-kind-y"]').click());
+    await flush();
+    expect(selected(cy)).toEqual(["b", "c"]);
+    // 画布に入ると A（選んでいない）がいまのノード。
+    act(() => canvas().focus());
+    press("F10", { shiftKey: true });
+    await flush();
+    expect(selected(cy)).toEqual(["a", "b", "c"]);
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="g-menu"] [role=menuitem]')];
+    expect(items.map((item) => item.textContent)).toContain("3 件を外す");
   });
 
   it("オフのときは矢印キーで移ると、そのノードだけを選ぶ（今までどおり）", async () => {
