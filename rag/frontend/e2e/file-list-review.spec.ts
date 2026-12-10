@@ -79,14 +79,15 @@ test("文書種別は未分類でも原本の PDF・Word・Excel を表示する
   documents[1].category_name = "カテゴリ A";
   await mockFileListApi(page, documents);
   await page.goto("/file-list");
-  await expect(page.getByRole("columnheader", { name: "文書種別", exact: true })).toBeVisible();
+  // 列は desktop で出し、375px はファイル名の下の補足に畳む（#6297）。
+  await expect(page.getByRole("columnheader", { name: "文書種別", exact: true, includeHidden: true })).toBeAttached();
   for (const [index, label] of ["PDF", "Word", "Excel", "PowerPoint", "不明"].entries()) {
     const row = page.getByRole("row").filter({ has: page.getByRole("link", {name: documents[index].file_name, exact: true}) });
-    await expect(row.getByRole("cell", { name: label, exact: true })).toBeVisible();
+    await expect(row.locator('td, [data-table-narrow-summary-item="category"]').filter({ visible: true, hasText: label })).toBeVisible();
     await expect(row).not.toContainText("カテゴリ A");
   }
   await expectNoPageOverflow(page);
-  await page.getByRole("columnheader", { name: "文書種別", exact: true }).scrollIntoViewIfNeeded();
+  await page.getByRole("columnheader", { name: "ファイル名", exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({path: testInfo.outputPath("document-types.png"), fullPage: true});
 });
 
@@ -819,8 +820,9 @@ test("言語資源の対象条件を維持し、使用版の判定を単一ラ�
   await expect.poll(() => requests.some(url => url.searchParams.get("language_pack_status") === "different" && url.searchParams.get("current_release_id") === "release-current")).toBe(true);
   const firstRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "sample-0.txt", exact: true }) });
   // 有効なレシピに差分があれば、文書の詳細と同じ「再処理を推奨」を目立つ形（warning）で 1 つだけ出す（#4566）。
-  const relationCell = firstRow.getByRole("cell").filter({ hasText: "再処理を推奨" });
-  await expect(relationCell).toHaveText("再処理を推奨");
+  // desktop は列のセル、375px はファイル名の下の補足の項目（#6297）。
+  const relationCell = firstRow.locator('td, [data-table-narrow-summary-item="language_pack"]').filter({ visible: true, hasText: "再処理を推奨" });
+  await expect(relationCell).toContainText("再処理を推奨");
   await expect(relationCell.locator("[data-status-variant]")).toHaveCount(1);
   await expect(relationCell.locator("[data-status-variant]")).toHaveAttribute("data-status-variant", "warning");
   await expect(page.getByText("複数の版", { exact: true })).toHaveCount(0);
@@ -850,8 +852,9 @@ test("判定できない・未構築・構築中・最新を区別し、文書�
   await page.goto("/file-list");
   for (const document of documents) {
     const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: document.file_name, exact: true }) });
-    const cell = row.getByRole("cell", { name: document.expected, exact: true });
-    await expect(cell).toHaveText(document.expected);
+    // desktop は列のセル、375px はファイル名の下の補足の項目（#6297）。
+    const cell = row.locator('td, [data-table-narrow-summary-item="language_pack"]').filter({ visible: true, hasText: document.expected });
+    await expect(cell).toContainText(document.expected);
     await expect(cell.locator("[data-status-variant]")).toHaveCount(1);
     // 「最新」は控えめ（neutral）、対応が要る状態は warning。色だけにしない（アイコン）。
     await expect(cell.locator("[data-status-variant]")).toHaveAttribute("data-status-variant", document.variant);
@@ -876,8 +879,9 @@ test("旧版の文書は言語資源の列に「対象外」を出し、絞り�
   await mockFileListApi(page, documents, { filterLanguagePackStatus: true }, url => requests.push(url));
   await page.goto("/file-list");
   const oldRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "sample-old.txt", exact: true }) });
-  const cell = oldRow.getByRole("cell", { name: "対象外（新しい版に置き換え済み）", exact: true });
-  await expect(cell).toHaveText("対象外（新しい版に置き換え済み）");
+  // desktop は列のセル、375px はファイル名の下の補足の項目（#6297）。
+  const cell = oldRow.locator('td, [data-table-narrow-summary-item="language_pack"]').filter({ visible: true, hasText: "対象外（新しい版に置き換え済み）" });
+  await expect(cell).toContainText("対象外（新しい版に置き換え済み）");
   // 対応の要らない状態（neutral）。色だけにしない（アイコン）。
   await expect(cell.locator("[data-status-variant]")).toHaveCount(1);
   await expect(cell.locator("[data-status-variant]")).toHaveAttribute("data-status-variant", "neutral");
@@ -895,7 +899,7 @@ test("旧版の文書は言語資源の列に「対象外」を出し、絞り�
   await expect.poll(() => requests.some(url => url.searchParams.get("language_pack_status") === "unrecorded")).toBe(true);
   // 「判定できません」で絞ると、その状態のバッジの文書だけが出て、旧版は出ない。
   const unrecordedRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "sample-unrecorded.txt", exact: true }) });
-  await expect(unrecordedRow.getByRole("cell", { name: "判定できません", exact: true })).toBeVisible();
+  await expect(unrecordedRow.locator('td, [data-table-narrow-summary-item="language_pack"]').filter({ visible: true, hasText: "判定できません" })).toBeVisible();
   await expect(page.getByRole("link", { name: "sample-old.txt", exact: true })).toHaveCount(0);
 });
 

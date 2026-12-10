@@ -1073,6 +1073,9 @@ function documentColumns({
     {
       key: "status",
       header: t("fileList.col.status"),
+      // 375px は選択・ファイル名・状態・行の操作が並ぶので、長い状態（「ファイル準備確認待ち」など）は印の中で折り返す。
+      // 短い状態が 1 文字ずつに折れないよう、印の最小の幅を 5 文字ぶん残す（#6297）。
+      className: "max-md:[&_[data-status-variant]]:min-w-[5em] max-md:[&_[data-status-variant]]:whitespace-normal",
       render: (doc) => (
         <div className="flex flex-wrap items-center gap-1.5">
           {/* 取込の job が worker の空きを待っている間は「〈工程〉の順番待ち」と前の件数・理由（#2026）。 */}
