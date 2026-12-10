@@ -73,7 +73,7 @@ updated: 2026-12-10
 | 操作部品の高さと幅（トークン） | [ui.md](../../../docs/agents/ui.md)「操作部品の高さと幅」 | L・E | — |
 | 画面の型（一覧・詳細・作成・編集・設定）と確定の行の置き場所 | [page-archetypes.md](../ux-contracts/page-archetypes.md)・[buttons.md](../ux-contracts/buttons.md)・[decisions-layout.md](./decisions-layout.md)「フォームの操作の並び」 | L（`PageHeader` の actions）・U（設定のカードの保存と変更を破棄の活性）・E（並び）・A | — |
 | 狭い画面（375px）で主な情報と操作が画面の中にある | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」 | E（横あふれ）・R | #6297（表）・#6296（ドロップ領域） |
-| 文字を切らない（省略するなら全体を見る手段がある） | [ui.md](../../../docs/agents/ui.md)「切れてはいけない文字」・[decisions-lists-chat.md](./decisions-lists-chat.md)（識別子の見せ方・`MetricTile`・`ListPicker`） | E（`findClippedNameTexts`・`findClippedFileDropzoneTexts`・`findIdentifierWrapViolations`）・L（指標のタイルの手書き）・R（`sr-only` を除いて数える。#6322） | #6320（一覧の表のセルの名前・説明。#6297 の後）・#6321（NL2SQL のスキーマ参照） |
+| 文字を切らない（省略するなら全体を見る手段がある） | [ui.md](../../../docs/agents/ui.md)「切れてはいけない文字」・[decisions-lists-chat.md](./decisions-lists-chat.md)（識別子の見せ方・`MetricTile`・`ListPicker`） | E（`findClippedNameTexts`・`findClippedFileDropzoneTexts`・`findIdentifierWrapViolations`）・L（指標のタイルの手書き）・R（`sr-only` を除いて数える。#6322） | #6320（一覧の表のセルの名前・説明。#6297 の後） |
 | 一覧の並び・件数・ページング | [D-1952](../../../docs/decisions/D-1952-list-default-page-size-25.md)・[components-lists.md](./components-lists.md) | U・L（一覧の高さ） | — |
 | 一覧のツールバー（検索欄・絞り込み） | [components-lists.md](./components-lists.md) | L（`SearchField`）・E（ツールバーの高さと幅） | #6298（検索欄のラベル） |
 
