@@ -634,7 +634,7 @@ def nl2sql_context(pending: Mapping[str, Any]) -> JsonObject:
 APPROVED_FAQ_ITEM_ID = "approved_faq"
 APPROVED_FAQ_NONE_OPTION_ID = "approved_faq_none"
 APPROVED_FAQ_NONE_LABEL = "どれでもない（通常どおり回答）"
-APPROVED_FAQ_PROMPT = "質問に近い登録済みQ&Aがあります。当てはまるものを選んでください。"
+APPROVED_FAQ_PROMPT = "質問に近い登録済み Q&A があります。当てはまるものを選んでください。"
 APPROVED_FAQ_REASON = "選んだ Q&A は、登録済みの回答をそのまま示します。"
 # 確認の context の key（画面には出さない。次の Run で RAG の回答のツールに渡す値を引き直す）。
 APPROVED_FAQ_CONTEXT_KEY = "approved_faq"
@@ -851,11 +851,12 @@ def response_instructions(response: Mapping[str, Any] | None) -> str:
 
 
 APPROVED_FAQ_CHOSEN_INSTRUCTION = (
-    "- 利用者は登録済みQ&A「{label}」を選びました。前の質問のまま {tool} を呼び、"
+    "- 利用者は登録済み Q&A「{label}」を選びました。前の質問のまま {tool} を呼び、"
     "結果の answer（登録済みの回答）を言い換えずに使って答えてください。"
 )
 APPROVED_FAQ_NONE_INSTRUCTION = (
-    "- 利用者は登録済みQ&Aのどれも選びませんでした。前の質問に、いつもどおり調べて答えてください。"
+    "- 利用者は登録済み Q&A のどれも選びませんでした。"
+    "前の質問に、いつもどおり調べて答えてください。"
 )
 APPROVED_FAQ_NOTE_INSTRUCTION = "- 利用者の補足:「{text}」"
 

@@ -82,7 +82,7 @@ def normalize_document_metadata(value: Mapping[str, Any] | None, *, source_file_
                 raise ValueError
             _ = parts.port
         except ValueError as exc:
-            raise ValueError("出典URLは認証情報・署名tokenのない永続的な HTTP(S) URL を指定してください。") from exc
+            raise ValueError("出典 URL は認証情報・署名 token のない永続的な HTTP(S) URL を指定してください。") from exc
         result["source_uri"] = urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, parts.fragment))
     if "source_document_id" in result:
         # 保存済み由来ラベルを引き継ぐが、未知のラベルを監査情報として採用しない。

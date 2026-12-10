@@ -89,13 +89,13 @@ def analyze_pdf(
     document_classification = classification_from_metadata(classification).to_metadata()
 
     if resume_run_id is not None and (selected != ["docling"] or not re.fullmatch(r"[0-9a-f]{16}", resume_run_id)):
-        raise ValueError("再開は16桁run IDを持つDocling単独解析だけに対応します。")
+        raise ValueError("再開は 16 桁 run ID を持つ Docling 単独解析だけに対応します。")
     count_source = source_path
     if not source_available:
         # run 内の source.pdf は元 PDF のコピー、または画像から作った 1 ページ PDF で、ページ数は元と一致する。
         count_source = settings.output_dir / str(resume_run_id) / "source.pdf"
         if not count_source.is_file():
-            raise CheckpointError("元ファイルと保存済みsource PDFのどちらもありません。")
+            raise CheckpointError("元ファイルと保存済み source PDF のどちらもありません。")
     page_count = get_source_page_count(count_source)
     pages_to_run = (
         list(range(1, page_count + 1)) if parse_entire_file else parse_page_range(page_range, page_count, settings.max_default_pages)
@@ -148,7 +148,7 @@ def analyze_pdf(
             }
         if checkpoint is not None:
             if checkpoint["identity"] != identity:
-                raise CheckpointError("入力または解析設定がcheckpointと一致しません。新規解析を実行してください。")
+                raise CheckpointError("入力または解析設定が checkpoint と一致しません。新規解析を実行してください。")
             pages = [PageImage(**page) for page in checkpoint["pages"]]
             hashes = checkpoint["page_hashes"]
             for page in pages:
@@ -158,7 +158,7 @@ def analyze_pdf(
                 page.image_path = str(image)
             run_pdf_path = str(_resumed_path(checkpoint["pdf_path"], run_dir / "source.pdf"))
             if not Path(run_pdf_path).is_file() or file_sha256(Path(run_pdf_path)) != checkpoint["pdf_sha256"]:
-                raise CheckpointError("保存済みsource PDFが欠落または変更されています。")
+                raise CheckpointError("保存済み source PDF が欠落または変更されています。")
         else:
             run_pdf_path, pages = prepare_source_for_analysis(
                 source_path,
@@ -246,7 +246,7 @@ def analyze_pdf(
                     )
                     message = f"解析が完了しました。 Vision 説明: 成功 {vision.succeeded}/{vision.targets} 件 / 失敗 {vision.failed} 件。"
                     if vision.discovery_failed:
-                        message += " Table画像検出が失敗したため対象総数は未確定です。"
+                        message += " Table 画像検出が失敗したため対象総数は未確定です。"
                 except CheckpointError:
                     raise
                 except Exception as exc:

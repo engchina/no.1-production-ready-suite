@@ -82,7 +82,7 @@ class UserCreateRequest(BaseModel):
         if not _LOGIN_USER_ID_RE.fullmatch(normalized):
             raise ValueError(
                 "ログインユーザー ID は英数字を 1 文字以上含め、英数字と . _ - を使い"
-                "1～64 文字で入力してください。"
+                " 1～64 文字で入力してください。"
             )
         return normalized
 

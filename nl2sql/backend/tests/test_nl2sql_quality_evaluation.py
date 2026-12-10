@@ -426,7 +426,7 @@ def test_submit_validates_engines_repeat_profile_and_attempt_limit(
 ) -> None:
     service = _service(engine_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
     workbook = _xlsx([["A", "質問", "SELECT 1 FROM dual"]])
-    with pytest.raises(QualityEvaluationValidationError, match="1つ以上"):
+    with pytest.raises(QualityEvaluationValidationError, match="1 つ以上"):
         service.submit(
             profile_id="default",
             engines=[],

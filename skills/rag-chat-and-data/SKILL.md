@@ -1,6 +1,6 @@
 ---
 name: rag-chat-and-data
-description: "業務 RAG のチャットの流れ（MCP サーバー rag の rag_chat）と業務データの照会（MCP サーバー nl2sql の nl2sql_query）を、順序を決めずに必要なだけ往復して調べ、RAG の回答と業務データの値を合わせて答える。規程の基準・期限で業務データを絞る、業務データで見つかった区分・コードの意味を規程で確かめる、など資料と業務データの両方が要るかもしれない調査に使う。資料は登録済みQ&A・業務ガイド・根拠の拡張を含むチャットと同じ流れで調べる。資料だけなら rag-chat、業務データだけなら structured-data-query を使う。"
+description: "業務 RAG のチャットの流れ（MCP サーバー rag の rag_chat）と業務データの照会（MCP サーバー nl2sql の nl2sql_query）を、順序を決めずに必要なだけ往復して調べ、RAG の回答と業務データの値を合わせて答える。規程の基準・期限で業務データを絞る、業務データで見つかった区分・コードの意味を規程で確かめる、など資料と業務データの両方が要るかもしれない調査に使う。資料は登録済み Q&A・業務ガイド・根拠の拡張を含むチャットと同じ流れで調べる。資料だけなら rag-chat、業務データだけなら structured-data-query を使う。"
 compatibility: "MCP サーバー rag（Production Ready RAG）と nl2sql（Production Ready NL2SQL）の POST /api/mcp に接続していること。"
 license: MIT
 metadata:
@@ -50,7 +50,7 @@ metadata:
 
 ## Step 5: 結果ごとの対応
 
-- `rag_chat` の結果の `status` が `approved_faq_candidates`（登録済みQ&Aの候補）か、`outcome` が `needs_clarification`（業務ガイドの条件の確認）なら、利用者に選んでもらうか答えてもらってから、同じ `query` と `search_answer_profile_id` で呼び直す（渡す引数は `approved_faq_id`・`skip_approved_faq`・`conditions`・`skip_clarification` の説明のとおり）。候補・選択肢を自分で選ばない。
+- `rag_chat` の結果の `status` が `approved_faq_candidates`（登録済み Q&A の候補）か、`outcome` が `needs_clarification`（業務ガイドの条件の確認）なら、利用者に選んでもらうか答えてもらってから、同じ `query` と `search_answer_profile_id` で呼び直す（渡す引数は `approved_faq_id`・`skip_approved_faq`・`conditions`・`skip_clarification` の説明のとおり）。候補・選択肢を自分で選ばない。
 - 資料の回答だけでは確定できない現場の値・記録（件数・状態・設定値）は、`nl2sql_query` で確かめてから答える。
 - `nl2sql_query` が `pending` / `running` を返した: `nl2sql_get_job` で続きを取る。
 - `nl2sql_query` か `nl2sql_get_job` が `needs_clarification` を返した: SQL はまだ作っていない。

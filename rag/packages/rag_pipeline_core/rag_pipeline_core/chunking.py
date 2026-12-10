@@ -1171,7 +1171,7 @@ def _extraction_vision_projection(extraction: StructuredExtraction) -> Projected
             current[element.element_id] = element
         for item in value.ranges:
             if item.source.element_id in ambiguous:
-                raise ValueError("画像本文の出所IDが重複しています。再解析してください。")
+                raise ValueError("画像本文の出所 ID が重複しています。再解析してください。")
             element = current.get(item.source.element_id)
             if (
                 element is None

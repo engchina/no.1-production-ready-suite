@@ -674,7 +674,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
         if any("INPROGRS" in row["reason"] for row in before.get("invalid_objects", [])):
             raise SystemSchemaError(
                 "NATIVE_INDEX_BUILD_IN_PROGRESS",
-                "Oracle原生索引を構築中です。完了を待ってから再実行してください。",
+                "Oracle 原生索引を構築中です。完了を待ってから再実行してください。",
                 status_code=409,
             )
         if any(
@@ -682,7 +682,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
         ):
             raise SystemSchemaError(
                 "NATIVE_INDEX_METADATA_INVALID",
-                "Oracle原生索引の種類・状態を確認できません。管理者が索引を確認してください。",
+                "Oracle 原生索引の種類・状態を確認できません。管理者が索引を確認してください。",
                 status_code=409,
             )
         if before["status"] == "ready" and not recreate:
@@ -1036,13 +1036,13 @@ class SystemSchemaManager(SystemSchemaManagerBase):
             if invalid["reason"] == "MISSING_OR_INVALID_TYPE":
                 raise SystemSchemaError(
                     "NATIVE_INDEX_METADATA_INVALID",
-                    "Oracle原生索引の種類・状態を確認できません。管理者が索引を確認してください。",
+                    "Oracle 原生索引の種類・状態を確認できません。管理者が索引を確認してください。",
                     status_code=409,
                 )
             if "INPROGRS" in invalid["reason"]:
                 raise SystemSchemaError(
                     "NATIVE_INDEX_BUILD_IN_PROGRESS",
-                    "Oracle原生索引を構築中です。",
+                    "Oracle 原生索引を構築中です。",
                     status_code=409,
                 )
             # 元の本文・vector・従来索引には触らず、失敗した派生索引だけを再作成する。

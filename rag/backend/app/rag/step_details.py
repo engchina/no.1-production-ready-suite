@@ -87,7 +87,7 @@ def approved_faq_answer_details(selected: Mapping[str, str]) -> dict[str, Any] |
 
     return pipeline_step_details(
         fields=[
-            ("結果", "選んだ登録済みQ&Aの回答をそのまま返しました（検索と回答の生成なし）"),
+            ("結果", "選んだ登録済み Q&A の回答をそのまま返しました（検索と回答の生成なし）"),
             ("選んだ Q&A", selected.get("question", "")),
         ]
     )

@@ -1,6 +1,6 @@
 ---
 name: rag-search
-description: "業務 RAG（MCP サーバー rag。Production Ready RAG）の検索（rag_search）で、社内の規程・手順書・台帳などの資料を検索し、RAG が根拠（文書名と節・頁）から作った回答をそのまま返す。登録済みQ&A・業務ガイド・根拠の拡張を使わない基本の検索と回答で、資料の内容を早く確かめたいときに使う。登録済みQ&A・業務ガイドの確認を含むチャットと同じ回答は rag-chat、業務データの値も要る調査は rag-search-and-data を使う。"
+description: "業務 RAG（MCP サーバー rag。Production Ready RAG）の検索（rag_search）で、社内の規程・手順書・台帳などの資料を検索し、RAG が根拠（文書名と節・頁）から作った回答をそのまま返す。登録済み Q&A・業務ガイド・根拠の拡張を使わない基本の検索と回答で、資料の内容を早く確かめたいときに使う。登録済み Q&A・業務ガイドの確認を含むチャットと同じ回答は rag-chat、業務データの値も要る調査は rag-search-and-data を使う。"
 compatibility: "MCP サーバー rag（Production Ready RAG の POST /api/mcp）に接続していること。"
 license: MIT
 metadata:
