@@ -3019,8 +3019,13 @@ class OntologyBuildService:
         if run_text_extraction and (business_text.strip() or sources):
             steps.append(OntologyBuildStep(name=OntologyBuildStepName.TEXT_EXTRACTION))
         steps.append(OntologyBuildStep(name=OntologyBuildStepName.PROPOSAL_REGISTRATION))
+        shared = (
+            get_settings().nl2sql_ontology_build_mode == "auto"
+            and not get_settings().oracle_deepsec_enabled
+        )
+        prefix = "ontology_build_shared" if shared else "ontology_build"
         job = OntologyBuildJob(
-            id=f"ontology_build_{uuid4().hex}",
+            id=f"{prefix}_{uuid4().hex}",
             profile_id=profile_id,
             steps=steps,
             definition_phases=[
@@ -3818,7 +3823,15 @@ class OntologyBuildService:
             self._jobs[job_id] = updated
 
     def _normalize_job_for_response(self, job: OntologyBuildJob) -> OntologyBuildJob:
+        from .ontology_sample_scope import shared_output_hidden
+
         normalized = job.model_copy(deep=True)
+        if shared_output_hidden(job.id):
+            normalized.markdown_output = ""
+            normalized.error_message_ja = ""
+            normalized.warnings_ja = []
+            normalized.events = []
+            return normalized
         if normalized.status not in {
             OntologyBuildStatus.SUCCEEDED,
             OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS,
@@ -4517,8 +4530,8 @@ class OntologyBuildService:
             titles=[],
             markdown=markdown,
             note="DB の意味層を構築",
+            semantic_table_fingerprints=fingerprints,
         )
-        workspace.save_semantic_source(job.profile_id, draft.revision.id, fingerprints)
 
         def finish(current: OntologyBuildJob) -> None:
             current.finished_at = utc_now()
@@ -4566,6 +4579,8 @@ class OntologyBuildService:
         document = self._runtime.store.get_document("jobs", {"job_id": job_id}) or {}
         inputs = document.get("input_payload") or {}
         if inputs.get("build_mode") == "auto":
+            if job.id.startswith("ontology_build_shared_") == get_settings().oracle_deepsec_enabled:
+                raise ValueError("DeepSec の設定が変更されたため、構築を新しく実行してください。")
             from .ontology_semantic_build import semantic_worker_actor
 
             pairs = list(qa_pairs)

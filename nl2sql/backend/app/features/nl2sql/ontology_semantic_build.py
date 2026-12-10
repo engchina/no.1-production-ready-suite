@@ -204,10 +204,18 @@ def build_layer(
         table = fields[key][0]
         return catalog_match_key(table.owner, table.table_name)
 
+    # Q/A は結合の証拠。削除・更新されたら古い結合と候補選定を使い回さない。
+    prior_pairs = [
+        (q["question"], q["sql"]) for q in previous.get("semantic_layer", {}).get("qa_pairs", [])
+    ]
+    reusable_join_tables = reused if prior_pairs == [(p.question, p.sql) for p in pairs] else set()
     for prior_join in previous.get("semantic_layer", {}).get("joins", []):
         join = SemanticJoin.model_validate(prior_join)
         if (
-            all(k in fields and field_table(k) in reused for k in [*join.source, *join.target])
+            all(
+                k in fields and field_table(k) in reusable_join_tables
+                for k in [*join.source, *join.target]
+            )
             and _pair_key(join) not in known
         ):
             join.is_default = False
@@ -243,7 +251,7 @@ def build_layer(
             other_targets = {
                 k: v
                 for k, v in targets.items()
-                if c.table not in reused or field_table(k) not in reused
+                if c.table not in reusable_join_tables or field_table(k) not in reusable_join_tables
             }
             if not other_targets:
                 continue
