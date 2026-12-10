@@ -1191,12 +1191,12 @@ function KnowledgeBaseChips({ knowledgeBases }: { knowledgeBases: KnowledgeBaseR
   return (
     <div className="flex flex-wrap gap-1.5">
       {knowledgeBases.map((knowledgeBase) => (
-        // 省略の例外（#6320 で残した。全体を見る手段は #6337 で直し、そのときに data-clip-allowed を外す）。
+        // 名前は切らずにチップの中で折り返す（#6337。title はタッチ・キーボードで出ないので、省略しない）。
+        // 角は rounded-xl（12px）: 1 行のチップ（高さ 22px）は半分の 11px に収まって丸のまま、折り返したチップは
+        // 角だけが丸い四角になる（rounded-full だと 2 行以上で両端が半円になり、行の端の文字が角の外へ出る）。
         <span
           key={knowledgeBase.id}
-          data-clip-allowed=""
-          className="max-w-[12rem] truncate rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs font-medium text-fg"
-          title={knowledgeBase.name}
+          className="max-w-full rounded-xl border border-border bg-surface-sunken px-2 py-0.5 text-xs font-medium text-fg [overflow-wrap:anywhere]"
         >
           {knowledgeBase.name}
         </span>

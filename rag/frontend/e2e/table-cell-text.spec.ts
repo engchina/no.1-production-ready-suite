@@ -3,7 +3,8 @@ import { mockDatabaseReady, mockLocalAuth } from "./_helpers";
 import { findClippedNameTexts, measureHorizontalOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 
 // #6320: 一覧の表のセルの名前は truncate で切らずに折り返し、詳細で全文を読める説明は共有の ClampedText で省略して、
-// 省略したときは全文を title に持つ（全文はタッチ・キーボードでも名前のリンク先の詳細で読める）。データは合成。
+// 省略したときは全文を title に持つ（全文はタッチ・キーボードでも名前のリンク先の詳細で読める）。
+// #6337: 文書インデックスのナレッジベースのチップも名前を省略せず、チップの中で折り返す。データは合成。
 
 const envelope = <T,>(data: T) => ({ data, error_messages: [], warning_messages: [] });
 const firstPage = <T,>(items: T[]) => envelope({ items, total: items.length, limit: 25, offset: 0, has_next: false });
@@ -26,7 +27,12 @@ async function mockLists(page: Page) {
     id: `doc-${index + 1}`, file_name: fileName, status: "INDEXED",
     category_name: null, content_type: "application/pdf", file_size_bytes: 128_000, content_sha256: "a".repeat(64),
     duplicate_of_document_id: null, uploaded_at: "2026-09-28T00:00:00Z", indexed_at: "2026-09-28T00:01:00Z",
-    knowledge_bases: [{ id: "kb-2", name: "合成のナレッジベース 2" }], source_profile: null,
+    // 1 件目は長い名前のナレッジベースにも属する（#6337。チップの中で名前を折り返す）。
+    knowledge_bases: [
+      ...(index === 0 ? [{ id: "kb-1", name: LONG_KB_NAME }] : []),
+      { id: "kb-2", name: "合成のナレッジベース 2" },
+    ],
+    source_profile: null,
   }));
   const list = (path: string, items: unknown[]) => async (route: Parameters<Parameters<Page["route"]>[1]>[0]) =>
     new URL(route.request().url()).pathname === path ? route.fulfill({ json: firstPage(items) }) : route.fulfill({ json: envelope([]) });
@@ -79,6 +85,32 @@ test("文書インデックスとナレッジベースの一覧は、長い名�
     const link = page.getByRole("link", { name: fileName, exact: true });
     await expect(link).toBeVisible();
     await expectNotClipped(link, `ファイル名 ${fileName.slice(0, 12)}`);
+  }
+  // ナレッジベースのチップは名前を省略せずにチップの中で折り返し、title に頼らない（#6337。title はタッチ・キーボードで出ない）。
+  // 375px は列を畳み、名前はファイル名の下の補足の文に全部出る。
+  const table = page.getByRole("table");
+  if (await table.getByRole("columnheader", { name: "ナレッジベース", exact: true }).isVisible()) {
+    const chip = table.getByText(LONG_KB_NAME, { exact: true });
+    await expect(chip).toBeVisible();
+    await expectNotClipped(chip, "ナレッジベースのチップ");
+    await expect(chip).not.toHaveAttribute("title", /.*/);
+    const shape = await chip.evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      radius: getComputedStyle(el).borderTopLeftRadius,
+      cellRight: el.closest("td")?.getBoundingClientRect().right ?? 0,
+      right: el.getBoundingClientRect().right,
+    }));
+    expect(shape.height, "長い名前のチップは折り返して 2 行以上").toBeGreaterThan(30);
+    expect(shape.radius, "折り返したチップの角は 12px の角丸（両端を半円にしない）").toBe("12px");
+    expect(shape.right, "チップがセルの外へ出ない").toBeLessThanOrEqual(shape.cellRight + 1);
+    // 短い名前のチップは 1 行で、角丸は高さの半分（丸のまま）。
+    const shortChip = table.getByText("合成のナレッジベース 2", { exact: true }).first();
+    const shortShape = await shortChip.evaluate((el) => ({ height: el.getBoundingClientRect().height }));
+    expect(shortShape.height, "短い名前のチップは 1 行").toBeLessThanOrEqual(24);
+  } else {
+    await expect(page.locator("[data-table-narrow-summary-item='knowledgeBases']:visible").first()).toHaveText(
+      `${LONG_KB_NAME}、合成のナレッジベース 2`
+    );
   }
   expect(await measureHorizontalOverflow(page), "文書インデックスの横あふれ").toBeLessThanOrEqual(1);
   expect(await findClippedNameTexts(page)).toEqual([]);
