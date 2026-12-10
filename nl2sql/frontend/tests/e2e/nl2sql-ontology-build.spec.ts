@@ -105,26 +105,6 @@ async function expectBuildPanelsStackedFullWidth(page: Page) {
   expect(reviewBox!.width).toBeGreaterThanOrEqual(sectionBox!.width - 40);
 }
 
-async function expectSourceDropzoneMatchesQaStyle(page: Page) {
-  const sourcePanel = page.getByTestId("ontology-build-source-panel");
-  await expect(sourcePanel).toHaveClass(/grid min-w-0 gap-2/);
-  await expect(sourcePanel).not.toHaveClass(/rounded-md/);
-  await expect(sourcePanel).not.toHaveClass(/border/);
-
-  const [sourceRootClass, qaRootClass] = await Promise.all([
-    page.getByTestId("ontology-build-source-files").getAttribute("class"),
-    page.getByTestId("ontology-build-qa-file").getAttribute("class"),
-  ]);
-  expect(sourceRootClass).not.toBeNull();
-  expect(sourceRootClass).toBe(qaRootClass);
-
-  await expect(page.getByTestId("ontology-build-source-files-input")).toHaveAttribute(
-    "aria-required",
-    "false"
-  );
-  await expect(page.locator("label").filter({ hasText: /^構築資料$/ })).toHaveCount(1);
-}
-
 /** 上の要素の下端より下に、下の要素の上端があること（操作の失敗が起点の下に出ることを確かめる。#6213）。 */
 async function expectStackedBelow(upper: Locator, lower: Locator) {
   const [upperBox, lowerBox] = await Promise.all([upper.boundingBox(), lower.boundingBox()]);
@@ -911,7 +891,7 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   );
   await expect(page.getByText("60 分以上かかることがあります", { exact: false })).toBeVisible();
   await expectBuildPanelsStackedFullWidth(page);
-  await expectSourceDropzoneMatchesQaStyle(page);
+  await expect(page.getByTestId("ontology-build-source-panel")).toHaveCount(0);
   await expectExtractionTargetsHidden(page);
   await expect(page.getByTestId("ontology-view-fetch")).toBeVisible();
   await expectLargeActionButton(page.getByTestId("ontology-view-fetch"));
@@ -924,23 +904,6 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   await section.getByRole("tab", { name: "公開済み Markdown オントロジー" }).click();
   await expect(section.getByText("公開済み Markdown はまだありません。")).toBeVisible();
   await section.getByRole("tab", { name: "Markdown オントロジー下書き" }).click();
-  await expect(page.getByTestId("ontology-build-source-files-input")).toHaveAttribute(
-    "accept",
-    ".pdf,.docx,.txt,.md,.csv,.xlsx,.xls,.xlsm"
-  );
-  await expect(
-    page
-      .getByTestId("ontology-build-source-files")
-      .getByText(".PDF / .DOCX / .TXT / .MD / .CSV / .XLSX / .XLS / .XLSM", {
-        exact: true,
-      })
-  ).toBeVisible();
-  await expect(
-    page.getByText(
-      "Q/A ファイルと合わせて 5 件まで選択できます。",
-      { exact: true }
-    )
-  ).toBeVisible();
   await expect(page.getByTestId("ontology-build-qa-file-input")).toHaveAttribute(
     "accept",
     ".csv,.xlsx,.xls,.xlsm"
@@ -951,74 +914,11 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
 
   // 実行 → ステップ進捗 → 完了
   await section
-    .getByLabel("業務説明(自然言語)")
+    .getByLabel("個別の指示")
     .fill("受注は顧客に紐づく。売上は受注金額の合計。");
-  const sourceClear = page
-    .getByTestId("ontology-build-source-files")
-    .getByRole("button", { name: "ファイル選択を解除" });
   const qaClear = page
     .getByTestId("ontology-build-qa-file")
     .getByRole("button", { name: "ファイル選択を解除" });
-  await expect(sourceClear).toBeDisabled();
-  await expect(qaClear).toBeDisabled();
-  await dropFiles(
-    page,
-    page.getByTestId("ontology-build-source-files-dropzone"),
-    Array.from({ length: 6 }, (_, index) => ({
-      name: `source-${index + 1}.md`,
-      type: "text/markdown",
-      content: `# 資料 ${index + 1}`,
-      lastModified: 1_700_000_010_000 + index,
-    }))
-  );
-  await expect(
-    page.getByText(
-      "構築資料は Q/A ファイルと合わせて 5 件までです。ファイルを減らして選び直してください。",
-      { exact: true }
-    )
-  ).toBeVisible();
-  await expect(section.getByRole("list", { name: "選択した構築資料" })).toHaveCount(0);
-  await expect(sourceClear).toBeDisabled();
-  await dropFiles(page, page.getByTestId("ontology-build-source-files-dropzone"), [
-    {
-      name: "rules.md",
-      type: "text/markdown",
-      content: "# 受注ルール",
-      lastModified: 1_700_000_000_000,
-    },
-    {
-      name: "terms.csv",
-      type: "text/csv",
-      content: "用語,説明\n受注,顧客からの注文",
-      lastModified: 1_700_000_001_000,
-    },
-  ]);
-  await expect(sourceClear).toBeEnabled();
-  await sourceClear.click();
-  await expect(section.getByRole("list", { name: "選択した構築資料" })).toHaveCount(0);
-  await expect(sourceClear).toBeDisabled();
-  await dropFiles(page, page.getByTestId("ontology-build-source-files-dropzone"), [
-    {
-      name: "rules.md",
-      type: "text/markdown",
-      content: "# 受注ルール",
-      lastModified: 1_700_000_000_000,
-    },
-    {
-      name: "terms.csv",
-      type: "text/csv",
-      content: "用語,説明\n受注,顧客からの注文",
-      lastModified: 1_700_000_001_000,
-    },
-  ]);
-  await dropFiles(page, page.getByTestId("ontology-build-source-files-dropzone"), [
-    {
-      name: "rules.md",
-      type: "text/markdown",
-      content: "# 受注ルール",
-      lastModified: 1_700_000_000_000,
-    },
-  ]);
   await dropFiles(page, page.getByTestId("ontology-build-qa-file-dropzone"), [
     {
       name: "qa_cases.csv",
@@ -1026,20 +926,6 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
       content: "QUESTION,SQL\n受注件数は,SELECT COUNT(*) FROM ORDERS",
     },
   ]);
-  const sourceFileList = section.getByRole("list", { name: "選択した構築資料" });
-  await expect(sourceFileList.getByText("rules.md", { exact: true })).toHaveCount(1);
-  await expect(sourceFileList.getByText("terms.csv", { exact: true })).toBeVisible();
-  await section.getByRole("button", { name: "terms.csv を資料一覧から削除" }).click();
-  await expect(sourceFileList.getByText("terms.csv", { exact: true })).toHaveCount(0);
-  await dropFiles(page, page.getByTestId("ontology-build-source-files-dropzone"), [
-    {
-      name: "terms.csv",
-      type: "text/csv",
-      content: "用語,説明\n受注,顧客からの注文",
-      lastModified: 1_700_000_001_000,
-    },
-  ]);
-  await expect(sourceFileList.getByText("terms.csv", { exact: true })).toBeVisible();
   await expect(section.getByText("選択済み: qa_cases.csv")).toBeVisible();
   await expect(qaClear).toBeEnabled();
   await expectButtonLabelFits(qaClear);
@@ -1072,7 +958,7 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
     runQaExtraction: true,
     runTextExtraction: true,
   });
-  expect(state.sourceFilesSeen).toBe(true);
+  expect(state.sourceFilesSeen).toBe(false);
   expect(state.qaFileSeen).toBe(true);
   // 時刻付きイベントは独立ログ枠ではなく、関連する構築ステップ内の詳細ログとして表示される
   const schemaStep = page.getByTestId("ontology-build-step-schema_context");
@@ -1420,7 +1306,7 @@ test("オントロジー構築の処理状況は折りたたみでき、再実�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("業務説明(自然言語)").fill("受注は顧客に紐づく。");
+  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   const steps = page.getByTestId("ontology-build-steps");
@@ -1464,7 +1350,7 @@ test("実行する抽出 UI は表示せず、入力有無から抽出対象を�
     const section = page.getByTestId("profile-ontology-build");
     await expect(section.getByRole("heading", { name: "オントロジー構築" })).toBeVisible();
     await expectExtractionTargetsHidden(page);
-    await section.getByLabel("業務説明(自然言語)").clear();
+    await section.getByLabel("個別の指示").clear();
     return section;
   }
 
@@ -1480,22 +1366,7 @@ test("実行する抽出 UI は表示せず、入力有無から抽出対象を�
 
   await test.step("業務説明があれば text extraction を実行する", async () => {
     const section = await openBuildForm();
-    await section.getByLabel("業務説明(自然言語)").fill("受注は顧客に紐づく。");
-    await submitAndExpect(section, {
-      ...expectedSchemaOnly,
-      runTextExtraction: true,
-    });
-  });
-
-  await test.step("構築資料があれば text extraction を実行する", async () => {
-    const section = await openBuildForm();
-    await dropFiles(page, page.getByTestId("ontology-build-source-files-dropzone"), [
-      {
-        name: "rules.md",
-        type: "text/markdown",
-        content: "# 受注ルール",
-      },
-    ]);
+    await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
     await submitAndExpect(section, {
       ...expectedSchemaOnly,
       runTextExtraction: true,
@@ -1519,14 +1390,8 @@ test("実行する抽出 UI は表示せず、入力有無から抽出対象を�
 
   await test.step("すべて入力されていればすべて実行する", async () => {
     const section = await openBuildForm();
-    await section.getByLabel("業務説明(自然言語)").fill("売上は確定済み受注の受注金額の合計。");
-    await dropFiles(page, page.getByTestId("ontology-build-source-files-dropzone"), [
-      {
-        name: "rules.md",
-        type: "text/markdown",
-        content: "# 受注ルール",
-      },
-    ]);
+    await section.getByLabel("個別の指示").fill("売上は確定済み受注の受注金額の合計。");
+
     await dropFiles(page, page.getByTestId("ontology-build-qa-file-dropzone"), [
       {
         name: "qa_cases.csv",
@@ -1542,50 +1407,6 @@ test("実行する抽出 UI は表示せず、入力有無から抽出対象を�
   });
 });
 
-test("構築資料の上限 5 件は Q/A ファイルを含む総数で判定する", async ({ page }) => {
-  const state = await mockApi(page);
-  await page.goto("/ontology-build?profile=default");
-  await loadOntologyBuildWorkspace(page);
-  const section = page.getByTestId("profile-ontology-build");
-  const sourceDropzone = page.getByTestId("ontology-build-source-files-dropzone");
-  const qaDropzone = page.getByTestId("ontology-build-qa-file-dropzone");
-  const sourceFileList = section.getByRole("list", { name: "選択した構築資料" });
-  const limitMessage =
-    "構築資料は Q/A ファイルと合わせて 5 件までです。ファイルを減らして選び直してください。";
-  const source = (index: number) => ({
-    name: `source-${index}.md`,
-    type: "text/markdown",
-    content: `# 資料 ${index}`,
-    lastModified: 1_700_000_020_000 + index,
-  });
-  const qa = { name: "qa_cases.csv", type: "text/csv", content: "QUESTION,SQL\n受注件数は,SELECT COUNT(*) FROM ORDERS" };
-
-  // 構築資料 4 件 + Q/A 1 件 = 5 件は選択できる
-  await dropFiles(page, sourceDropzone, [1, 2, 3, 4].map(source));
-  await dropFiles(page, qaDropzone, [qa]);
-  await expect(section.getByText("選択済み: qa_cases.csv")).toBeVisible();
-  // Q/A ありで構築資料を 5 件にすると 6 件になるため拒否する
-  await dropFiles(page, sourceDropzone, [source(5)]);
-  await expect(page.getByTestId("ontology-build-source-files").getByText(limitMessage, { exact: true })).toBeVisible();
-  await expect(sourceFileList.getByRole("listitem")).toHaveCount(4);
-
-  // 構築資料 5 件のときは Q/A ファイルの選択も同じ上限で拒否する
-  await page.getByTestId("ontology-build-qa-file").getByRole("button", { name: "ファイル選択を解除" }).click();
-  await dropFiles(page, sourceDropzone, [source(5)]);
-  await expect(sourceFileList.getByRole("listitem")).toHaveCount(5);
-  await dropFiles(page, qaDropzone, [qa]);
-  await expect(page.getByTestId("ontology-build-qa-file").getByText(limitMessage, { exact: true })).toBeVisible();
-  await expect(section.getByText("選択済み: qa_cases.csv")).toHaveCount(0);
-
-  // 構築資料 5 件だけなら backend と同じく受け付ける
-  await section.getByRole("button", { name: "AI 構築を実行" }).click();
-  await expect.poll(() => state.latestRunOptions).toEqual({
-    runSchemaNaming: true,
-    runQaExtraction: false,
-    runTextExtraction: true,
-  });
-  expect(state.startCalls).toBe(1);
-});
 
 test("送信直後にプレースホルダーが出て、完了後は Markdown 下書きを表示する", async ({ page }) => {
   await mockApi(page);
@@ -2425,7 +2246,7 @@ test("実行中の構築ジョブを確認ダイアログ経由で中止でき�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("業務説明(自然言語)").fill("受注は顧客に紐づく。");
+  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   await page.getByTestId("ontology-build-cancel").click();
@@ -2460,7 +2281,7 @@ test("中止が 409(既に完了)でもポーリングの完了処理で Markdow
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("業務説明(自然言語)").fill("受注は顧客に紐づく。");
+  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
   await page.getByTestId("ontology-build-cancel").click();
   const markdownLoadsBeforeCancel = state.markdownProfileIds.length;
@@ -2498,7 +2319,7 @@ test("Markdown 下書き生成が長時間更新されない場合に警告を�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("業務説明(自然言語)").fill("受注は顧客に紐づく。");
+  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   await expect(
@@ -2530,7 +2351,7 @@ test("完了 job に実行中 step が混在しても Markdown 下書き生成�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("業務説明(自然言語)").fill("受注は顧客に紐づく。");
+  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   const proposalStep = page.getByTestId("ontology-build-step-proposal_registration");
@@ -2738,19 +2559,7 @@ test("失敗した構築後は主ボタンで現在の入力を再送信でき�
 
   // 主ボタンで現在の入力を再送信 → 新ジョブがポーリングで完了まで進む
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("業務説明(自然言語)").fill("受注は顧客に紐づく。");
-  await dropFiles(page, page.getByTestId("ontology-build-source-files-dropzone"), [
-    {
-      name: "rules.md",
-      type: "text/markdown",
-      content: "# 受注ルール",
-    },
-    {
-      name: "terms.csv",
-      type: "text/csv",
-      content: "用語,説明\n受注,顧客からの注文",
-    },
-  ]);
+  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
   await dropFiles(page, page.getByTestId("ontology-build-qa-file-dropzone"), [
     {
       name: "qa_cases.csv",
@@ -2761,7 +2570,7 @@ test("失敗した構築後は主ボタンで現在の入力を再送信でき�
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
   await expect.poll(() => state.startCalls).toBe(1);
   expect(state.latestBusinessText).toBe("受注は顧客に紐づく。");
-  expect(state.sourceFilesSeen).toBe(true);
+  expect(state.sourceFilesSeen).toBe(false);
   expect(state.qaFileSeen).toBe(true);
   expect(state.latestRunOptions).toEqual({
     runSchemaNaming: true,
@@ -3015,7 +2824,7 @@ test("構築段階は一般状態を日本語だけで表示し専門概念の�
   await page.route("**/api/nl2sql/ontology-build/*", route => fulfillJson(route, payload));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
-  await page.getByLabel("業務説明(自然言語)").fill("受注と顧客の関係を構築してください。");
+  await page.getByLabel("個別の指示").fill("受注と顧客の関係を構築してください。");
   await page.getByRole("button", { name: "AI 構築を実行", exact: true }).click();
   const phases = page.getByTestId("ontology-build-steps");
   await expect(phases).toContainText("範囲・資料の準備");
@@ -3900,7 +3709,7 @@ test("公開を止める問題があるときは、業務説明に追記する�
   await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
-  const businessText = page.getByRole("textbox", { name: "業務説明(自然言語)", exact: true });
+  const businessText = page.getByRole("textbox", { name: "個別の指示", exact: true });
   await businessText.fill("受注の業務です。");
   await page.getByRole("button", { name: "オントロジーを公開", exact: true }).click();
   const check = page.getByRole("region", { name: "公開前の確認", exact: true });
@@ -3962,7 +3771,7 @@ test("一意でない列でつなぐリンク型の警告は具体の結合の�
   await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
-  const businessText = page.getByRole("textbox", { name: "業務説明(自然言語)", exact: true });
+  const businessText = page.getByRole("textbox", { name: "個別の指示", exact: true });
   await businessText.fill("従業員の業務です。");
   await page.getByRole("button", { name: "オントロジーを公開", exact: true }).click();
   const check = page.getByRole("region", { name: "公開前の確認", exact: true });
@@ -4020,11 +3829,11 @@ test("取得済みの業務プロファイルの再取得が失敗しても、�
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
   await expect(page.getByTestId("ontology-build-steps")).toHaveAttribute("data-job-status", "running");
-  await dropFiles(page, page.getByTestId("ontology-build-source-files-dropzone"), [
-    { name: "rules.md", type: "text/markdown", content: "# 受注ルール", lastModified: 1_700_000_000_000 },
+  await dropFiles(page, page.getByTestId("ontology-build-qa-file-dropzone"), [
+    { name: "sample.csv", type: "text/csv", content: "QUESTION,SQL", lastModified: 1_700_000_000_000 },
   ]);
-  const selectedFiles = page.getByRole("list", { name: "選択した構築資料" });
-  await expect(selectedFiles).toContainText("rules.md");
+  const selectedFiles = page.getByTestId("ontology-build-qa-file");
+  await expect(selectedFiles).toContainText("sample.csv");
 
   // 「オントロジーを取得」での取り直しが一時的に失敗する。
   failProfileDetail = true;
@@ -4034,7 +3843,7 @@ test("取得済みの業務プロファイルの再取得が失敗しても、�
   // 構築の作業領域（実行中の job の進行・選んだ資料）は消さない。
   await expect(page.getByTestId("profile-ontology-build")).toBeVisible();
   await expect(page.getByTestId("ontology-build-steps")).toHaveAttribute("data-job-status", "running");
-  await expect(selectedFiles).toContainText("rules.md");
+  await expect(selectedFiles).toContainText("sample.csv");
   // 案内は取得の操作（対象プロファイルの欄）の中に出す（messaging.md §10）。
   const profilePanel = page.getByRole("region", { name: "対象プロファイル" });
   await expect(profilePanel.getByText("一時的な接続エラー", { exact: false })).toBeVisible();
@@ -4045,7 +3854,7 @@ test("取得済みの業務プロファイルの再取得が失敗しても、�
   failProfileDetail = false;
   await profilePanel.getByRole("button", { name: "再試行", exact: true }).click();
   await expect(page.getByText("一時的な接続エラー", { exact: false })).toHaveCount(0);
-  await expect(selectedFiles).toContainText("rules.md");
+  await expect(selectedFiles).toContainText("sample.csv");
 });
 
 test("業務プロファイルの追加読み込みが失敗しても、選択欄を残して追加読み込みだけを再試行できる", async ({ page }) => {
@@ -4199,7 +4008,7 @@ test("AI 構築の開始・中止の失敗は、押したボタンの直下に�
   await loadOntologyBuildWorkspace(page);
 
   const section = page.getByTestId("profile-ontology-build");
-  await section.getByLabel("業務説明(自然言語)").fill("受注は顧客に紐づく。");
+  await section.getByLabel("個別の指示").fill("受注は顧客に紐づく。");
   const start = section.getByRole("button", { name: "AI 構築を実行" });
   await start.click();
   const startError = page.getByTestId("ontology-build-start-error");
@@ -4263,4 +4072,80 @@ test("Markdown 下書きの保存の失敗は、保存のボタンの直下に�
   await expect(page.getByTestId("markdown-prepare-error")).toHaveCount(0);
   await expect(page.getByText("合成の保存の失敗")).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath("ontology-save-draft-error.png"), fullPage: true });
+});
+
+test("構築入力の指定幅での表示", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockApi(page);
+  await page.setViewportSize({ width: testInfo.project.name === "desktop" ? 1440 : 375, height: testInfo.project.name === "desktop" ? 900 : 812 });
+  await page.goto("/ontology-build?profile=default");
+  await loadOntologyBuildWorkspace(page);
+  const input = page.locator("#ontology-build-business-text");
+  await input.scrollIntoViewIfNeeded();
+  await expect(input).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("build-input.png") });
+});
+
+test("構築前に対象表の採取設定を確認し、値の採取をせずに列を除外する", { tag: "@responsive" }, async ({ page }) => {
+  await mockApi(page);
+  let policy: string | null = null;
+  let writes = 0;
+  let samples = 0;
+  await page.route("**/api/nl2sql/metadata-inputs", route => { samples++; return fulfillJson(route, { objects: [] }); });
+  await page.route("**/api/nl2sql/metadata-inputs/sampling-rules", async route => {
+      const body = route.request().postDataJSON();
+      expect(body).toEqual({ owner: "APP", object_name: "ORDERS", column_name: "STATUS", sampling: "exclude" });
+      policy = body.sampling;
+      writes++;
+      return fulfillJson(route, { rule: body });
+  });
+  await page.route("**/api/nl2sql/profiles/default/sampling-options?*", async route => {
+    expect(new URL(route.request().url()).searchParams.get("object_name")).toBe("ORDERS");
+    return fulfillJson(route, { owner: "APP", object_name: "ORDERS", columns: { STATUS: policy } });
+  });
+  await page.goto("/ontology-build?profile=default");
+  await loadOntologyBuildWorkspace(page);
+  await chooseSelectFieldOption(page.getByRole("combobox", { name: "値の採取を設定する表・ビュー" }), "ORDERS");
+  await chooseSelectFieldOption(page.getByRole("combobox", { name: "列", exact: true }), "STATUS");
+  const picker = page.getByRole("combobox", { name: "値の採取", exact: true });
+  await chooseSelectFieldOption(picker, "exclude");
+  await expectSelectFieldValue(picker, "exclude");
+  expect(writes).toBe(1);
+  expect(samples).toBe(0);
+});
+
+test("意味層の概念と結合の詳細を図内検索とキーボードで確認する", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockApi(page);
+  await unifiedGraphFixture(page);
+  const nodes = [
+    { id: "concept-a", kind: "business_entity", technical_name: "APP.A", business_name_ja: "概念 A" },
+    { id: "concept-b", kind: "business_entity", technical_name: "APP.B", business_name_ja: "概念 B" },
+    { id: "property-a", kind: "property", technical_name: "STATUS", business_name_ja: "状態", metadata: { examples: ["有効", "保留"] } },
+  ];
+  const edges = [
+    { id: "join", kind: "joins", source_node_id: "concept-a", target_node_id: "concept-b", relationship_name_ja: "結合", metadata: { source_columns: ["APP.A.ID"], target_columns: ["APP.B.A_ID"], verified: true, evidence: ["異なるキーの含有率 100%", "名前と説明が対応"] } },
+    { id: "attr", kind: "contains", source_node_id: "concept-a", target_node_id: "property-a", relationship_name_ja: "属性" },
+  ];
+  await page.route("**/api/nl2sql/profiles/*/ontology-view", route => fulfillJson(route, {
+    ...ontologyView, materialized: true, stale: false,
+    profile_ontology_view: { ...ontologyView.profile_ontology_view, node_ids: nodes.map(n => n.id), edge_ids: edges.map(e => e.id) },
+    ontology_graph: { ...ontologyView.ontology_graph, nodes, edges },
+  }));
+  await page.setViewportSize({ width: testInfo.project.name === "desktop" ? 1440 : 375, height: testInfo.project.name === "desktop" ? 900 : 812 });
+  await page.goto("/ontology-build?profile=default");
+  await loadOntologyBuildWorkspace(page);
+  const panel = await openUnifiedGraph(page);
+  await panel.getByTestId("ontology-graph-search").fill("APP.A");
+  await panel.getByTestId("ontology-graph-search-next").click();
+  await expect(panel.getByTestId("ontology-node-details")).toContainText("有効、保留");
+  const canvas = panel.getByTestId("ontology-concept-graph-canvas");
+  await canvas.focus();
+  await canvas.press("e");
+  const details = panel.getByTestId("ontology-edge-details");
+  await expect(details).toContainText("APP.A.ID = APP.B.A_ID");
+  await expect(details).toContainText("確認済み");
+  await expect(details).toContainText("異なるキーの含有率 100%");
+  await expect(details).toContainText("名前と説明が対応");
+  await details.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("join-detail.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

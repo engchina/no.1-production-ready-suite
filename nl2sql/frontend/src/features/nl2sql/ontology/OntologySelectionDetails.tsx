@@ -50,7 +50,13 @@ function definitionString(definition: Record<string, unknown> | null, key: strin
 // 見出し・種類のバッジ・説明の段落に出す項目は、定義の項目の並びに重ねて出さない。
 const TITLE_DEFINITION_KEYS = ["name_ja", "description_ja", "kind"];
 
-function OntologyNodeDetails({ node }: { node: OntologyNode }) {
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function OntologyNodeDetails({ node, graph }: { node: OntologyNode; graph: OntologyGraph }) {
+  const children = new Set(graph.edges.filter((edge) => edge.kind === "contains" && edge.source_node_id === node.id).map((edge) => edge.target_node_id));
+  const attributes = graph.nodes.filter((item) => children.has(item.id) && item.kind === "property");
   const display = ontologyNodeDisplay(node);
   const definition = plainDefinition(node);
   const description = node.description_ja || node.description || definitionString(definition, "description_ja");
@@ -71,6 +77,22 @@ function OntologyNodeDetails({ node }: { node: OntologyNode }) {
         <DefinitionFields definition={definition} hideEmpty omitKeys={TITLE_DEFINITION_KEYS} />
       ) : null}
       {description ? <p className="text-sm leading-6 text-fg-muted">{description}</p> : null}
+      {attributes.length > 0 && (
+        <div>
+          <h4 className="text-sm font-semibold text-fg">{t("ontologyPlayground.inspector.attributes")}</h4>
+          <dl className="grid gap-2">
+            {attributes.map((attribute) => (
+              <div key={attribute.id}>
+                <dt className="break-words text-sm">{attribute.business_name_ja}</dt>
+                <dd className="break-all text-xs text-fg-muted">{ontologyNodeDisplay(attribute).secondaryLabel}</dd>
+                {strings(attribute.metadata?.examples).length > 0 && (
+                  <dd className="break-words text-xs text-fg-muted">{t("ontologyPlayground.inspector.examples")}{strings(attribute.metadata?.examples).join("、")}</dd>
+                )}
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
       {node.aliases?.length ? (
         <p className="text-xs leading-5 text-fg-muted">
           {t("ontologyPlayground.inspector.aliases")}: {node.aliases.join("、")}
@@ -97,7 +119,11 @@ function edgeKindLabel(edge: OntologyEdge, definition: Record<string, unknown> |
 function OntologyEdgeDetails({ graph, edge }: { graph: OntologyGraph; edge: OntologyEdge }) {
   const row = useMemo(() => ontologyRelationshipRows({ ...graph, edges: [edge] })[0], [graph, edge]);
   const definition = plainDefinition(edge);
-  const joinKey = definitionString(definition, "join_expression_sql") || row?.join_condition || "";
+  const left = strings(edge.metadata?.source_columns);
+  const right = strings(edge.metadata?.target_columns);
+  const columns = left.length === right.length ? left.map((name, index) => name + " = " + right[index]).join(" AND ") : "";
+  const evidence = strings(edge.metadata?.evidence);
+  const joinKey = columns || definitionString(definition, "join_expression_sql") || row?.join_condition || "";
   const cardinality = cardinalityShortLabel(
     edge.cardinality ?? (definitionString(definition, "cardinality") as OntologyCardinality)
   );
@@ -119,6 +145,13 @@ function OntologyEdgeDetails({ graph, edge }: { graph: OntologyGraph; edge: Onto
     { key: "source", label: t("ontologyPlayground.inspector.edgeSource"), value: row?.source_label ?? edge.source_node_id },
     { key: "target", label: t("ontologyPlayground.inspector.edgeTarget"), value: row?.target_label ?? edge.target_node_id }
   );
+  if (typeof edge.metadata?.verified === "boolean") {
+    summary.push({
+      key: "verified",
+      label: t("ontologyPlayground.inspector.verification"),
+      value: t(edge.metadata.verified ? "ontologyPlayground.inspector.verified" : "ontologyPlayground.inspector.unverified"),
+    });
+  }
   if (cardinality) {
     summary.push({ key: "cardinality", label: t("ontologyResults.field.cardinality"), value: cardinality });
   }
@@ -137,6 +170,14 @@ function OntologyEdgeDetails({ graph, edge }: { graph: OntologyGraph; edge: Onto
       </div>
       <p className="break-words text-sm font-semibold text-fg">{edge.relationship_name_ja}</p>
       <DetailFieldList items={summary} />
+      {evidence.length > 0 && (
+        <div>
+          <h4 className="text-sm font-semibold text-fg">{t("ontologyPlayground.inspector.joinEvidence")}</h4>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-fg-muted">
+            {evidence.map((entry, index) => <li key={index} className="break-words">{entry}</li>)}
+          </ul>
+        </div>
+      )}
       {definition ? (
         <DefinitionFields definition={definition} hideEmpty omitKeys={EDGE_SUMMARY_DEFINITION_KEYS} />
       ) : null}
@@ -199,7 +240,7 @@ export function OntologySelectionDetailsPanel({
           value: item.id, label: [item.relationship_name_ja, cardinalityShortLabel(item.cardinality), sqlMatches ? sqlLabel(item.id) : null].filter(Boolean).join(" · "),
         }))} />}
       {node ? (
-        <OntologyNodeDetails node={node} />
+        <OntologyNodeDetails node={node} graph={graph} />
       ) : edge ? (
         <OntologyEdgeDetails graph={graph} edge={edge} />
       ) : (

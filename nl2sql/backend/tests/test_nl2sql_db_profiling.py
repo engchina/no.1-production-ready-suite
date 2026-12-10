@@ -938,6 +938,72 @@ def test_metadata_inputs_refresh_only_selected_tables_and_return_profiles() -> N
     assert email.sample_values == []
 
 
+def test_sampling_options_denied_profile_does_not_query_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import HTTPException, Request
+
+    from app.features.nl2sql import router
+    from app.security.domain import Principal
+
+    request = Request({"type": "http"})
+    request.state.principal = Principal(
+        user_uuid="tester",
+        login_user_id="tester",
+        display_name="",
+        status="ACTIVE",
+        force_password_change=False,
+        role_codes=[],
+        permissions=set(),
+        session_id="s",
+        csrf_token_hash="",
+        allowed_profile_ids={"allowed"},
+    )
+
+    def unexpected(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("許可外のプロファイルでカタログを参照しました。")
+
+    monkeypatch.setattr(router.nl2sql_service, "get_sampling_options", unexpected)
+    for profile_id in ("other", "unknown"):
+        with pytest.raises(HTTPException) as failed:
+            router.get_sampling_options(profile_id, "APP.A", request)
+        assert failed.value.status_code == 404
+        assert failed.value.detail == "採取設定を確認できません。"
+
+
+def test_sampling_options_apply_profile_and_grant_column_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.security.domain import DataEntitlementRecord
+
+    adapter = _ProfilingRefreshAdapter(
+        {("APP", "A"): "v1", ("APP", "B"): "v1"},
+        SchemaCatalog(refreshed_at="next", tables=[_profiling_table("A")]),
+    )
+    service, _repository = _profiling_service(adapter)
+    profile = Nl2SqlProfile(id="p", name="P", allowed_tables=["APP.A"], object_scope_version=2)
+    monkeypatch.setattr(service, "get_profile", lambda _profile_id: profile)
+    grant = DataEntitlementRecord(
+        entitlement_id="g",
+        role_id="r",
+        resource_code="APP.A",
+        scope_code="*",
+        capability="SELECT",
+        target_owner="APP",
+        target_object="A",
+        column_names=["STATUS"],
+        apply_status="APPLIED",
+    )
+    assert service.get_sampling_options("p", "APP.A", grants=[grant]).columns == {"STATUS": None}
+    for denied in ("APP.B", "APP.UNKNOWN"):
+        with pytest.raises(ValueError, match="採取設定を確認できません"):
+            service.get_sampling_options("p", denied, grants=None)
+    grant.apply_status = "PENDING"
+    with pytest.raises(ValueError, match="採取設定を確認できません"):
+        service.get_sampling_options("p", "APP.A", grants=[grant])
+    assert not adapter.profiled_sql
+
+
 def test_sampling_rule_is_saved_used_by_profiling_and_reset() -> None:
     adapter = _ProfilingRefreshAdapter(
         {("APP", "A"): "v1"},

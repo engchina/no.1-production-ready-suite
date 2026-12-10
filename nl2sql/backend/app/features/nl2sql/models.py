@@ -3585,6 +3585,12 @@ class SchemaSamplingRule(BaseModel):
     updated_at: str = ""
 
 
+class SchemaSamplingOptions(BaseModel):
+    owner: str
+    object_name: str
+    columns: dict[str, ColumnSamplingOverride | None]
+
+
 class SchemaSamplingRuleData(BaseModel):
     rule: SchemaSamplingRule | None = None
     """保存した上書き（既定に戻したときは None）。"""

@@ -821,6 +821,22 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     const directions: Record<string, GraphDirection> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
     const direction = directions[event.key];
     const current = active && cy.getElementById(active).length ? active : null;
+    // ノードにつながる表示中の辺を順に選ぶ。始点のノードにフォーカスを保ち、逆順にもたどれる。
+    if (event.key.toLowerCase() === "e" && !event.ctrlKey && !event.altKey && !event.metaKey && current) {
+      const incident = cy.getElementById(current).connectedEdges().not(".hidden");
+      if (!incident.length) return;
+      event.preventDefault();
+      const index = incident.toArray().findIndex((edge) => edge.selected());
+      const next = index < 0 ? (event.shiftKey ? incident.length - 1 : 0)
+        : (index + (event.shiftKey ? -1 : 1) + incident.length) % incident.length;
+      const edge = incident[next];
+      cy.elements(":selected").unselect();
+      edge.select();
+      const data = edges.find((item) => item.id === edge.id());
+      const relation = edgeKinds.find((kind) => kind.id === data?.kind)?.label;
+      setAnnouncement(labels.announce(data?.title || [describe(edge.source().id()), relation, describe(edge.target().id())].filter(Boolean).join("、")));
+      return;
+    }
     if (direction) {
       event.preventDefault();
       const points = visiblePoints();

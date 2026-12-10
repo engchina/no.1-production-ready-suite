@@ -944,6 +944,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/metadata-inputs"): _allowed(
         "menu.annotation_management", "menu.comment_management", "menu.domain_management"
     ),
+    ("GET", "/nl2sql/profiles/{profile_id}/sampling-options"): _ONTOLOGY_BUILD,
     ("PUT", "/nl2sql/metadata-inputs/sampling-rules"): _allowed(
         "menu.annotation_management", "menu.comment_management", "menu.domain_management"
     ),

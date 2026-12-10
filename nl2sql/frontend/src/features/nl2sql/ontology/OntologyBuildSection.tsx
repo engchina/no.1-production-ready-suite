@@ -1,4 +1,5 @@
 import { buildEventStage, orderedBuildProgress } from "./unifiedConcepts";
+import { OntologySamplingSettings } from "./OntologySamplingSettings";
 import { MarkdownPublication } from "./MarkdownPublication";
 import { appendToBusinessText } from "./publicationSummary";
 import { PublishedOntologyDiagnostics } from "./PublishedOntologyDiagnostics";
@@ -44,12 +45,11 @@ import {
   Sparkles,
   Trash2,
   UploadCloud,
-  X,
 } from "lucide-react";
 
 
 
-import { FileDropzone, mergeUniqueFiles } from "@production-ready/system-settings";
+import { FileDropzone } from "@production-ready/system-settings";
 import { OperationErrorBanner, PageNotice, usePageNotice } from "@/components/page-notice";
 import { isAbortError, isTimeoutError } from "@/lib/api";
 import { useValuesChanged } from "@/lib/render-sync";
@@ -59,7 +59,6 @@ import { elapsedMsBetween, formatElapsedClock } from "@/lib/operationTiming";
 import { API_TIMEOUT_MS } from "@/lib/requestPolicy";
 import {
   tabularFileFormatConfig,
-  type TabularFileFormatConfig,
 } from "@/lib/tabular-file-formats";
 import { ManagementTabs } from "../components/DbAdminShared";
 import { SchemaSyncNotice } from "../components/SchemaRefreshFeedback";
@@ -106,12 +105,6 @@ const ONTOLOGY_BUILD_LONG_RUNNING_GRACE_MS = API_TIMEOUT_MS.longRunningJob;
 // 長時間 job は一時的な状態取得失敗でも監視を継続する(404 は即終端)。
 const MAX_POLL_FAILURES = Math.ceil(ONTOLOGY_BUILD_LONG_RUNNING_GRACE_MS / POLL_INTERVAL_MS);
 const MARKDOWN_DRAFT_STALE_MS = ONTOLOGY_BUILD_LONG_RUNNING_GRACE_MS;
-const ONTOLOGY_SOURCE_FILE_FORMATS: TabularFileFormatConfig = {
-  accept: ".pdf,.docx,.txt,.md,.csv,.xlsx,.xls,.xlsm",
-  formatLabel: ".PDF / .DOCX / .TXT / .MD / .CSV / .XLSX / .XLS / .XLSM",
-};
-// backend の ONTOLOGY_SOURCE_FILE_MAX_COUNT と同じ。上限は Q/A ファイルを含む総数で判定する。
-const ONTOLOGY_SOURCE_FILE_MAX_COUNT = 5;
 const ONTOLOGY_QA_FILE_FORMATS = tabularFileFormatConfig([".xlsm"]);
 type MarkdownTab = "draft" | "published";
 type MarkdownStateApplyReason = "profile-load" | "background" | "build" | "save" | "publish";
@@ -566,7 +559,7 @@ function SavedSourceDocumentsList({
 export interface OntologyBuildSectionProps {
   profileId: string | null;
   profileLabel?: string;
-  hasProfileSchemaInput: boolean;
+  profileObjects: string[];
   onPublished?: () => void | Promise<void>;
   onMarkdownStateChange?: (state: OntologyMarkdownState | null) => void;
   markdownRefreshVersion?: number;
@@ -580,7 +573,7 @@ export interface OntologyBuildSectionProps {
 export function OntologyBuildSection({
   profileId,
   profileLabel,
-  hasProfileSchemaInput,
+  profileObjects,
   onPublished,
   onMarkdownStateChange,
   markdownRefreshVersion = 0,
@@ -592,9 +585,6 @@ export function OntologyBuildSection({
   // 最新の一時保存を commit 時に入れる（render 中に ref を書かない）。
   useLayoutEffect(() => { retainedDraftRef.current = retainedDraft; });
   const [qaFile, setQaFile] = useState<File | null>(null);
-  const [sourceFiles, setSourceFiles] = useState<File[]>([]);
-  const [sourceFilesError, setSourceFilesError] = useState("");
-  const [qaFileError, setQaFileError] = useState("");
   const [savedSourceDocuments, setSavedSourceDocuments] = useState<OntologySourceDocument[]>([]);
   const [savedSourceDocumentsLoading, setSavedSourceDocumentsLoading] = useState(false);
   const [job, setJob] = useState<OntologyBuildJob | null>(null);
@@ -1051,9 +1041,6 @@ export function OntologyBuildSection({
     setMarkdownLoading(Boolean(profileId));
     setMarkdownError("");
     setQaFile(null);
-    setSourceFiles([]);
-    setSourceFilesError("");
-    setQaFileError("");
     setSavedSourceDocuments([]);
     setSavedSourceDocumentsLoading(Boolean(profileId));
   }
@@ -1282,15 +1269,6 @@ export function OntologyBuildSection({
     }
     const targetProfileId = profileId;
     const hasBusinessTextInput = businessText.trim().length > 0;
-    const hasSourceFilesInput = sourceFiles.length > 0;
-    if (sourceFiles.length + (qaFile ? 1 : 0) > ONTOLOGY_SOURCE_FILE_MAX_COUNT) {
-      setSourceFilesError(
-        t("profiles.ontologyBuild.sourceFilesMaxExceeded", {
-          count: ONTOLOGY_SOURCE_FILE_MAX_COUNT,
-        })
-      );
-      return;
-    }
     buildMarkdownRefreshSignatureRef.current = "";
     setProgressCollapsed(false);
     setBusy("start");
@@ -1301,10 +1279,9 @@ export function OntologyBuildSection({
       const started = await startOntologyBuild(targetProfileId, {
         businessText,
         qaFile,
-        sourceFiles,
-        runSchemaNaming: hasProfileSchemaInput,
+        runSchemaNaming: profileObjects.length > 0,
         runQaExtraction: qaFile !== null,
-        runTextExtraction: hasBusinessTextInput || hasSourceFilesInput,
+        runTextExtraction: hasBusinessTextInput,
       });
       // プロファイル切替後に旧プロファイルの job を表示しない
       if (profileIdRef.current === targetProfileId) {
@@ -1448,36 +1425,6 @@ export function OntologyBuildSection({
     }
   };
 
-  const handleSourceFiles = (picked: File[]) => {
-    const next = mergeUniqueFiles(sourceFiles, picked);
-    if (next.length + (qaFile ? 1 : 0) > ONTOLOGY_SOURCE_FILE_MAX_COUNT) {
-      setSourceFilesError(
-        t("profiles.ontologyBuild.sourceFilesMaxExceeded", {
-          count: ONTOLOGY_SOURCE_FILE_MAX_COUNT,
-        })
-      );
-      return;
-    }
-    setSourceFilesError("");
-    setQaFileError("");
-    setSourceFiles(next);
-  };
-
-  const handleQaFile = (file: File | undefined) => {
-    if (!file) return;
-    if (sourceFiles.length + 1 > ONTOLOGY_SOURCE_FILE_MAX_COUNT) {
-      setQaFileError(
-        t("profiles.ontologyBuild.sourceFilesMaxExceeded", {
-          count: ONTOLOGY_SOURCE_FILE_MAX_COUNT,
-        })
-      );
-      return;
-    }
-    setQaFileError("");
-    setSourceFilesError("");
-    setQaFile(file);
-  };
-
   const stageEvents: Parameters<typeof orderedBuildProgress>[2] = {};
   if (job) {
     const assignments = new Map<string, BuildEventAssignment[]>();
@@ -1576,7 +1523,7 @@ export function OntologyBuildSection({
           title={t("profiles.ontologyBuild.setupTitle")}
         />
         <Banner severity="info">{t("profiles.ontologyBuild.longRunningHint")}</Banner>
-        {/* 入力の並び（業務の説明・構築資料・Q/A ファイル）は FormGrid（最大 60rem・1 列。#1891）。 */}
+        {/* 入力の並び（個別の指示・Q/A ファイル）は FormGrid（最大 60rem・1 列。#1891）。 */}
         <FormGrid columns={1}>
           <TextareaField
             id="ontology-build-business-text"
@@ -1588,59 +1535,6 @@ export function OntologyBuildSection({
             onChange={(event) => setBusinessText(event.currentTarget.value)}
           />
           <div className="grid min-w-0 content-start gap-3">
-            <div
-              className="grid min-w-0 gap-2"
-              data-testid="ontology-build-source-panel"
-            >
-              <FileDropzone
-                label={t("profiles.ontologyBuild.sourceFiles")}
-                accept={ONTOLOGY_SOURCE_FILE_FORMATS.accept}
-                formatLabel={ONTOLOGY_SOURCE_FILE_FORMATS.formatLabel}
-                multiple
-                selectedCount={sourceFiles.length}
-                hint={t("profiles.ontologyBuild.sourceFilesHint", {
-                  count: ONTOLOGY_SOURCE_FILE_MAX_COUNT,
-                })}
-                errorText={sourceFilesError}
-                icon="file"
-                dataTestId="ontology-build-source-files"
-                onFiles={handleSourceFiles}
-                onClear={() => {
-                  setSourceFiles([]);
-                  setSourceFilesError("");
-                  setQaFileError("");
-                }}
-              />
-              {sourceFiles.length > 0 ? (
-                <ul className="grid gap-1" aria-label={t("profiles.ontologyBuild.sourceFilesList")}>
-                  {sourceFiles.map((file) => (
-                    <li
-                      key={`${file.name}:${file.size}:${file.lastModified}`}
-                      className="flex min-w-0 items-center gap-2 rounded-md bg-surface px-3 py-1.5 text-sm"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-fg">{file.name}</span>
-                      <span className="shrink-0 text-xs tabular-nums text-fg-muted">
-                        {Math.max(1, Math.ceil(file.size / 1024))} KB
-                      </span>
-                      <Button
-                        iconOnly
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={t("profiles.ontologyBuild.sourceFileRemove", {
-                          name: file.name,
-                        })}
-                        onClick={() => {
-                          setSourceFilesError("");
-                          setQaFileError("");
-                          setSourceFiles((current) => current.filter((item) => item !== file));
-                        }} icon={X}>
-                        </Button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
             <FileDropzone
               label={t("profiles.ontologyBuild.qaFile")}
               accept={ONTOLOGY_QA_FILE_FORMATS.accept}
@@ -1650,15 +1544,13 @@ export function OntologyBuildSection({
               }
               formatLabel={ONTOLOGY_QA_FILE_FORMATS.formatLabel}
               hint={t("profiles.ontologyBuild.qaFileEmpty")}
-              errorText={qaFileError}
               dataTestId="ontology-build-qa-file"
-              onFiles={([file]) => handleQaFile(file)}
+              onFiles={([file]) => { if (file) setQaFile(file); }}
               onClear={() => {
                 setQaFile(null);
-                setQaFileError("");
-                setSourceFilesError("");
               }}
             />
+            <OntologySamplingSettings key={profileId} profileId={profileId} objects={profileObjects} />
             <SavedSourceDocumentsList
               documents={savedSourceDocuments}
               loading={savedSourceDocumentsLoading}
