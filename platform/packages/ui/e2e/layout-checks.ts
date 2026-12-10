@@ -20,6 +20,9 @@
  * - `findSizeContainersInFieldsetBox`: 中に container query の入れ物（`FormGrid` など）があり、直下が常設の入れ物 1 つに
  *   なっていない `<fieldset>`（#6065・#6083）
  * - `findEmptyStatesOffSurface`: 白い面の上に無い・箱が二重の空の表示（`EmptyState`。#6251）
+ * - `findClippedFileDropzoneTexts`: ファイルのドロップ領域（`FileDropzone`）の中で、切れた・枠の外へ出た文（#6296）
+ * - `measureFileDropzones`: 見えているファイルのドロップ領域の高さ・最小の高さと、形式・操作の表示が主な文の下へ
+ *   回っているか（#6296）
  *
  * 製品の spec は相対パスで import し（RAG・Agent `../../platform/packages/ui/e2e/layout-checks`、NL2SQL
  * `../../../../platform/packages/ui/e2e/layout-checks`）、結果を製品の `expect` で確かめる:
@@ -1104,6 +1107,115 @@ export async function findEmptyStatesOffSurface(page: EvaluatePage): Promise<Emp
         text: (el.textContent ?? "").trim().slice(0, 40),
         problem: boxed ? "double" : "canvas",
         behind: label(behind),
+      });
+    }
+    return results;
+  }, undefined);
+}
+
+/** ファイルのドロップ領域の中で、切れた・枠の外へ出た文（`findClippedFileDropzoneTexts`）。 */
+export interface ClippedFileDropzoneText {
+  /** ドロップ領域の目印（`data-testid`。無ければ空）。 */
+  dropzone: string;
+  /** 文の種類（`main`: 主な文。`action`: 形式・操作の表示）。 */
+  part: string;
+  /** 切れた文（先頭 40 文字）。 */
+  text: string;
+  /** `clipped`: 文が自分の箱より広い（「…」で切れる・隠れる）。`outside`: 文の箱がドロップ領域の枠の外へ出ている。 */
+  problem: "clipped" | "outside";
+  /** 文の箱の内側の幅（px）。 */
+  clientWidth: number;
+  /** 文そのものの幅（px）。 */
+  scrollWidth: number;
+}
+
+/**
+ * 見えているファイルのドロップ領域（共有の `FileDropzone`。`[data-file-dropzone]`）の中の文
+ * （`[data-file-dropzone-text]`。主な文と、形式・操作の表示）のうち、切れているもの・枠の外へ出たものを返す（#6296）。
+ *
+ * ドロップ領域の文は切らない: 1 行に入らない幅（375px・狭い列・長いファイル名）では、形式・操作の表示を主な文の下へ
+ * 回し、それでも入らない文は枠の中で折り返す（高さは中身に合わせて伸びる）。`truncate`・固定の高さ・固定の最大幅を
+ * 戻すと、ここで見つかる。
+ */
+export async function findClippedFileDropzoneTexts(page: EvaluatePage): Promise<ClippedFileDropzoneText[]> {
+  return page.evaluate(() => {
+    const results: {
+      dropzone: string;
+      part: string;
+      text: string;
+      problem: "clipped" | "outside";
+      clientWidth: number;
+      scrollWidth: number;
+    }[] = [];
+    for (const zone of Array.from(document.querySelectorAll<HTMLElement>("[data-file-dropzone]"))) {
+      if (!zone.checkVisibility()) continue;
+      const frame = zone.getBoundingClientRect();
+      for (const el of Array.from(zone.querySelectorAll<HTMLElement>("[data-file-dropzone-text]"))) {
+        if (!el.checkVisibility()) continue;
+        const rect = el.getBoundingClientRect();
+        const clipped = el.scrollWidth > el.clientWidth + 1;
+        const outside =
+          rect.left < frame.left - 1 ||
+          rect.right > frame.right + 1 ||
+          rect.top < frame.top - 1 ||
+          rect.bottom > frame.bottom + 1;
+        if (!clipped && !outside) continue;
+        results.push({
+          dropzone: zone.getAttribute("data-testid") ?? "",
+          part: el.getAttribute("data-file-dropzone-text") ?? "",
+          text: (el.textContent ?? "").trim().slice(0, 40),
+          problem: clipped ? "clipped" : "outside",
+          clientWidth: el.clientWidth,
+          scrollWidth: el.scrollWidth,
+        });
+      }
+    }
+    return results;
+  }, undefined);
+}
+
+/** 見えているファイルのドロップ領域の大きさと並び（`measureFileDropzones`）。 */
+export interface FileDropzoneLayout {
+  /** ドロップ領域の目印（`data-testid`。無ければ空）。 */
+  dropzone: string;
+  /** ドロップ領域の高さ（px）。 */
+  height: number;
+  /** 最小の高さ（px。入力欄と同じ md。タッチ端末は 44px）。1 行のときの高さ。 */
+  minHeight: number;
+  /** 形式・操作の表示が、主な文の下へ回っている（1 行に入らない幅）。 */
+  stacked: boolean;
+  /** 主な文と、形式・操作の表示の文。 */
+  main: string;
+  action: string;
+}
+
+/**
+ * 見えているファイルのドロップ領域（共有の `FileDropzone`。`[data-file-dropzone]`）の高さと並びを返す（#6296）。
+ * 1 行に入る幅では `stacked` が false で、高さは `minHeight`（入力欄と同じ）。入らない幅では形式・操作の表示が主な文の
+ * 下へ回り（`stacked`）、高さが伸びる。
+ */
+export async function measureFileDropzones(page: EvaluatePage): Promise<FileDropzoneLayout[]> {
+  return page.evaluate(() => {
+    const results: {
+      dropzone: string;
+      height: number;
+      minHeight: number;
+      stacked: boolean;
+      main: string;
+      action: string;
+    }[] = [];
+    for (const zone of Array.from(document.querySelectorAll<HTMLElement>("[data-file-dropzone]"))) {
+      if (!zone.checkVisibility()) continue;
+      const main = zone.querySelector<HTMLElement>('[data-file-dropzone-text="main"]');
+      const action = zone.querySelector<HTMLElement>('[data-file-dropzone-text="action"]');
+      if (!main || !action) continue;
+      results.push({
+        dropzone: zone.getAttribute("data-testid") ?? "",
+        height: zone.getBoundingClientRect().height,
+        minHeight: Number.parseFloat(getComputedStyle(zone).minHeight) || 0,
+        stacked: action.getBoundingClientRect().top >= main.getBoundingClientRect().bottom - 1,
+        main: (main.textContent ?? "").trim(),
+        action: (action.textContent ?? "").trim(),
       });
     }
     return results;

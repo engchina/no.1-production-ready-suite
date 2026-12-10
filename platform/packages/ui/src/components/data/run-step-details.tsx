@@ -288,7 +288,8 @@ function RunStepDetailsBody({ details, labels: labelsInput, className, testId }:
           <pre
             className="max-h-64 w-full min-w-0 max-w-full overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs leading-5 text-fg"
             tabIndex={0}
-            aria-label={block.ariaLabel ?? block.label}
+            role="region"
+            aria-label={block.ariaLabel ?? block.label ?? labels.raw}
             data-language={block.language ?? "text"}
           >
             {block.text}

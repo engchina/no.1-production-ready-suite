@@ -200,6 +200,10 @@
         "design-system/ui-tokens": [
           "error",
           {
+            "selector": "JSXOpeningElement[name.name='pre']:has(JSXAttribute[name.name='className'] :matches(Literal[value=/(?:^|\\s)!?(?:[\\w-]+:)*!?overflow-(?:[xy]-)?(?:auto|scroll)!?(?:\\s|$)/], TemplateElement[value.raw=/(?:^|\\s)!?(?:[\\w-]+:)*!?overflow-(?:[xy]-)?(?:auto|scroll)!?(?:\\s|$)/])):matches(:not(:has(> JSXAttribute[name.name='tabIndex'])), :not(:has(> JSXAttribute[name.name='role'])), :not(:has(> JSXAttribute[name.name=/^aria-label(?:ledby)?$/]))):not(:has(> JSXSpreadAttribute))",
+            "message": "スクロールする <pre>（className に overflow-auto / overflow-x-auto / overflow-y-auto / overflow-scroll）には tabIndex={0}・role=\"region\"・aria-label の 3 つを付ける。付けないと、中身が枠に収まらないときにキーボードで続きを読めない（WCAG 2.1.1。axe の scrollable-region-focusable。中身があふれたときだけ検出されるので、合成の短いデータの検査では見つからない）。読み上げ名は中身を表す語にし、外側の region と同じ名前にしない（#6293）。"
+          },
+          {
             "selector": "Literal[value=/#[0-9a-fA-F]{3,8}(?![\\w-])/]",
             "message": "生の hex 色は使わない（color-mix(…, #000) の混ぜる色も）。色トークン（bg-surface / text-fg-muted / var(--color-*)）を使い、暗く・明るくするなら専用のトークン（--color-accent-emphasis-hover 等）か color-mix(in srgb, var(--color-*) …) にする（生の色はダークテーマで切り替わらない。#5522）。"
           },

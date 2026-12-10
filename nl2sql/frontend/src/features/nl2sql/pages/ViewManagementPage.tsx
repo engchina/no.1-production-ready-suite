@@ -261,7 +261,7 @@ function ViewJoinWherePanel({
           </div>
           {result.structure_markdown ? (
             <Disclosure summary={t("viewMgmt.joinWhere.structureResult")}>
-              <pre data-surface="code" className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-3 font-mono text-sm leading-6 text-fg">
+              <pre tabIndex={0} role="region" aria-label={t("viewMgmt.joinWhere.structureResult")} data-surface="code" className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-3 font-mono text-sm leading-6 text-fg">
                 {result.structure_markdown}
               </pre>
             </Disclosure>

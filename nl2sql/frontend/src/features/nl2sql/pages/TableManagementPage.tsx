@@ -29,7 +29,7 @@ import {
 } from "@production-ready/ui";
 
 import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
-import { FileDropzone } from "@/components/ui/file-dropzone";
+import { FileDropzone } from "@production-ready/system-settings";
 import { apiFetch, apiGet, apiPost, isTimeoutError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -125,7 +125,7 @@ function ImportResultPanel({ result }: { result: DbAdminImportTabularData }) {
         <StatusBadge icon={false} variant="neutral" label={importModeLabel(result.mode)} />
       </div>
       <WarningsBanner warnings={result.warnings} />
-      <pre className="overflow-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-sm leading-6 text-fg">
+      <pre tabIndex={0} role="region" aria-label={t("common.sqlText")} className="overflow-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-sm leading-6 text-fg">
         <code>{`${result.ddl}\n\n${result.insert_sql}`}</code>
       </pre>
       {result.sample_rows.length > 0 && (
