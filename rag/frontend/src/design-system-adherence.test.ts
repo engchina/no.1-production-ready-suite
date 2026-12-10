@@ -41,6 +41,7 @@ const PX_SPACING = "余白（gap / space / p / m）を任意の px";
 const BARE_OUTLINE_NONE = "focus-visible:outline-* の無い outline-none";
 const TEXT_LG = "text-lg を使わない";
 const BARE_ROUNDED_BOLD = "接尾辞なしの rounded と font-bold";
+const METRIC_TILE = "集計の指標のタイル";
 
 async function lint(code: string) {
   const eslint = new ESLint({
@@ -584,6 +585,17 @@ const g = <b className="font-[700]" />;
 const h = <span className="rounded-[inherit] group-hover:rounded-md rounded-l-none font-mono font-[450]" />;
 `);
     expect(linesWith(messages, BARE_ROUNDED_BOLD)).toEqual([2, 3, 4, 5, 7, 8]);
+  });
+
+  it("集計の指標のタイルの手書きを検出し、ほかの左の縦線（引用など）は許す（#6319）", async () => {
+    const messages = await lint(`
+const a = <div className="min-w-0 border-l-2 border-accent-emphasis pl-3" />;
+const b = <div className={\`border-l-2 pl-3 border-accent-emphasis \${tone}\`} />;
+const c = <p className="mt-1 border-l-2 border-accent-emphasis pl-2 text-xs" />;
+const d = <div className="border-l-2 border-border pl-3" />;
+const e = <div className="border-l-2 border-accent-emphasis pl-3.5" />;
+`);
+    expect(linesWith(messages, METRIC_TILE)).toEqual([2, 3]);
   });
 });
 
