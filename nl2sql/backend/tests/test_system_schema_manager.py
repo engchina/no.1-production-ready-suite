@@ -115,6 +115,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         22,
         23,
         24,
+        25,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -123,6 +124,19 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
     assert "NL2SQL_FEEDBACK_VECTORS" not in MANAGED_TABLES
     assert "NL2SQL_STATE_STORE" not in MANAGED_TABLES
     assert "USER_BUSINESS_SENTINEL" not in MANAGED_TABLES
+
+
+def test_schema_profiling_migration_only_adds_detail_columns() -> None:
+    # 共通の取得（#6355）の保存先。列を足すだけで行を消さず、次の再取得で全部の表を取り直す。
+    migration = next(item for item in MIGRATIONS if item.version == 25)
+    assert migration.created_objects == frozenset()
+    statements = split_migration_sql(migration.path.read_text())
+    assert len(statements) == 3
+    assert all("DROP" not in statement.upper() for statement in statements)
+    assert "DELETE" not in migration.path.read_text().upper()
+    assert MANAGED_COLUMNS["NL2SQL_SCHEMA_OBJECTS"][-1] == "DETAIL_JSON"
+    assert MANAGED_COLUMNS["NL2SQL_SCHEMA_COLUMNS"][-1] == "DETAIL_JSON"
+    assert statements[2] == "UPDATE NL2SQL_SCHEMA_OBJECTS SET LAST_DDL_AT = NULL"
 
 
 def test_admin_audit_migration_creates_named_table_and_indexes() -> None:
@@ -595,7 +609,7 @@ class _IncrementalWorkflowManager(_WorkflowManager):
         super().__init__("partial")
         self.before = _partial_status(
             applied_versions=[0, 1, 2, 3, 5, 6],
-            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24],
+            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
                 ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
@@ -614,7 +628,7 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
 
     result = manager.initialize()
 
-    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24]
+    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
     assert result["existing_object_count"] == len(MANAGED_OBJECTS)

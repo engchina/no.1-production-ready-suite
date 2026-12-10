@@ -34,10 +34,9 @@ from app.features.nl2sql.models import (
     DbAdminJoinWhereRequest,
     DbAdminStatementsRequest,
     DbAdminTruncateTableRequest,
-    DomainDefinition,
     DomainInventoryRequest,
+    MetadataInputsRequest,
     MetadataSqlGenerateRequest,
-    MetadataSqlSampleRequest,
     Nl2SqlEngine,
     Nl2SqlProfile,
     ProfileSelectAiProfileRequest,
@@ -46,6 +45,7 @@ from app.features.nl2sql.models import (
     SampleDataStep,
     SchemaCatalog,
     SchemaColumn,
+    SchemaSamplingRuleRequest,
     SchemaTable,
     SelectAiDbProfileRefreshMode,
     SelectAiDbProfileRefreshTarget,
@@ -141,8 +141,7 @@ class _FakeStatementsAdapter:
         self.calls.append((statements, atomic))
         return self.results
 
-    def fetch_catalog(self, *, include_samples: bool = True) -> SchemaCatalog:
-        del include_samples
+    def fetch_catalog(self) -> SchemaCatalog:
         return SchemaCatalog(refreshed_at="2026-07-10T00:00:00+00:00", tables=[])
 
 
@@ -183,20 +182,6 @@ class _FakeObjectTypeAdapter(_FakeStatementsAdapter):
     def find_db_admin_object_type(self, object_name: str, owner: str = "") -> str | None:
         self.object_type_calls.append(f"{owner}.{object_name}" if owner else object_name)
         return self.object_type
-
-
-class _FakeMetadataSamplesAdapter:
-    def __init__(self, *, fail: bool = False) -> None:
-        self.fail = fail
-        self.calls: list[tuple[list[dict[str, Any]], int]] = []
-
-    def fetch_metadata_sample_values(
-        self, targets: list[dict[str, Any]], sample_limit: int
-    ) -> tuple[dict[str, dict[str, list[str]]], list[str]]:
-        self.calls.append((targets, sample_limit))
-        if self.fail:
-            raise OracleAdapterError("接続できません")
-        return {"EMPLOYEE": {"EMPLOYEE_NAME": ["山田", "佐藤"]}}, []
 
 
 def _issue71_create_table_sql() -> str:
@@ -2147,248 +2132,6 @@ def test_admin_sql_keeps_plsql_and_with_dml_atomic() -> None:
     assert with_dml_result.execution_context == "admin_control_plane"
 
 
-def test_metadata_sql_generation_fallback_and_fence_cleanup() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    cast(Any, service)._enterprise_ai_client = FakeEnterpriseAiClient(configured=False)
-    fallback = service.generate_comment_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "EMPLOYEE", "object_type": "table"}],
-            structure_text="OBJECT: EMPLOYEE",
-        )
-    )
-    assert "COMMENT ON TABLE" in fallback.sql
-    assert fallback.source == "deterministic"
-    assert any("OCI Enterprise AI" in warning for warning in fallback.warnings)
-
-    service._enterprise_ai_client = FakeEnterpriseAiClient(
-        "```sql\nCOMMENT ON VIEW V_EMP IS '社員ビュー';\n```"
-    )
-    comment_ai = service.generate_comment_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "V_EMP", "object_type": "view"}],
-            structure_text="OBJECT: V_EMP",
-        )
-    )
-    assert comment_ai.source == "oci_enterprise_ai"
-    assert comment_ai.sql == "COMMENT ON TABLE V_EMP IS '社員ビュー';"
-
-    service._enterprise_ai_client = FakeEnterpriseAiClient(
-        "```sql\n"
-        "ALTER TABLE EMPLOYEE MODIFY (EMPLOYEE_NAME ANNOTATIONS (UI_Display '社員名'));\n"
-        "```"
-    )
-    annotation_ai = service.generate_annotation_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "EMPLOYEE", "object_type": "table"}],
-            structure_text="OBJECT: EMPLOYEE",
-        )
-    )
-    assert annotation_ai.source == "oci_enterprise_ai"
-    assert annotation_ai.sql == (
-        "ALTER TABLE EMPLOYEE MODIFY "
-        "(EMPLOYEE_NAME ANNOTATIONS (ADD IF NOT EXISTS UI_Display '社員名'));"
-    )
-
-
-def test_annotation_generation_ports_reference_prompt_and_filters_sample_annotations() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    enterprise_ai = FakeEnterpriseAiClient(
-        "```sql\n"
-        "ALTER TABLE T1 ANNOTATIONS "
-        "(UI_Display 'T, One', sample_header 'ID,NAME', sample_data '1,A');\n"
-        "```"
-    )
-    service._enterprise_ai_client = enterprise_ai
-
-    result = service.generate_annotation_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "T1", "object_type": "table"}],
-            structure_text="OBJECT: T1\nTYPE: table\nCOMMENT: T One",
-            sample_text="",
-        )
-    )
-
-    assert result.source == "oci_enterprise_ai"
-    assert result.sql == "ALTER TABLE T1 ANNOTATIONS (ADD IF NOT EXISTS UI_Display 'T, One');"
-    assert "COMMENT: は入力メタデータ" in enterprise_ai.calls[0]["prompt"]
-    assert (
-        "sample_header / sample_data は Select AI が DDL から得るため生成しない"
-        in (enterprise_ai.calls[0]["prompt"])
-    )
-    assert '"JOIN COLUMN": 外部キー情報から結合先' in enterprise_ai.calls[0]["prompt"]
-    assert "サンプルが無いためコメントに根拠がある場合だけ付け" in enterprise_ai.calls[0]["prompt"]
-    assert "未引用の COMMENT は禁止" in enterprise_ai.calls[0]["system_prompt"]
-    assert "ビュー列: ALTER VIEW <ビュー> MODIFY" in enterprise_ai.calls[0]["system_prompt"]
-
-    with_samples_ai = FakeEnterpriseAiClient(
-        "ALTER TABLE T1 ANNOTATIONS "
-        "(UI_Display 'T One', sample_header 'ID,NAME', sample_data '1,A');"
-    )
-    service._enterprise_ai_client = with_samples_ai
-    with_samples = service.generate_annotation_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "T1", "object_type": "table"}],
-            structure_text="OBJECT: T1\nTYPE: table\nCOMMENT: T One",
-            sample_text="OBJECT: T1\nID: 1\nNAME: A",
-        )
-    )
-
-    # サンプルがあっても sample_header / sample_data は Select AI に不要なため常に除外する。
-    assert "sample_header" not in with_samples.sql
-    assert "sample_data" not in with_samples.sql
-    assert with_samples.sql == "ALTER TABLE T1 ANNOTATIONS (ADD IF NOT EXISTS UI_Display 'T One');"
-    assert "サンプル・コメントに根拠がある場合だけ付け" in with_samples_ai.calls[0]["prompt"]
-
-
-def test_invalid_ai_comment_annotation_falls_back_to_idempotent_ui_display_sql() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = FakeEnterpriseAiClient(
-        "ALTER TABLE DEPARTMENT ANNOTATIONS "
-        "(ADD IF NOT EXISTS COMMENT '部署情報を管理するテーブル');"
-    )
-
-    result = service.generate_annotation_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "DEPARTMENT", "object_type": "table"}],
-            structure_text=("OBJECT: DEPARTMENT\nTYPE: table\nCOMMENT: 部署情報を管理するテーブル"),
-        )
-    )
-
-    assert result.source == "deterministic"
-    assert 'ADD OR REPLACE "DESCRIPTION"' in result.sql
-    assert "ADD IF NOT EXISTS COMMENT" not in result.sql
-    # AI の失敗は warnings ではなく fallback の理由・詳細に出す（#1719）。
-    assert result.fallback is True
-    assert "ORA-11548" in result.fallback_detail
-
-
-def test_multi_annotation_generation_preserves_explicit_add_and_normalizes_omitted_items() -> None:
-    # 操作句省略だけを ADD IF NOT EXISTS に補い、明示 ADD は no-op 化しない。
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = FakeEnterpriseAiClient(
-        "ALTER TABLE EMPLOYEE MODIFY (EMPLOYEE_ID ANNOTATIONS "
-        "(ADD UI_Display '従業員ID', data_type 'NUMBER', nullable 'N'));"
-    )
-
-    result = service.generate_annotation_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "EMPLOYEE", "object_type": "table"}],
-            structure_text=(
-                "OBJECT: EMPLOYEE\nTYPE: table\nCOMMENT: 従業員\n"
-                "- EMPLOYEE_ID: NUMBER NULLABLE=N COMMENT=従業員ID"
-            ),
-        )
-    )
-
-    assert "ADD UI_Display '従業員ID'" in result.sql
-    assert result.sql.count("ADD IF NOT EXISTS") == 2
-    assert "data_type 'NUMBER'" in result.sql
-    assert "ADD IF NOT EXISTS data_type 'NUMBER'" in result.sql
-    assert "ADD IF NOT EXISTS nullable 'N'" in result.sql
-
-
-def test_deterministic_annotation_sql_sorts_objects_and_escapes_values() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = FakeEnterpriseAiClient(configured=False)
-
-    result = service.generate_annotation_sql(
-        MetadataSqlGenerateRequest(
-            targets=[
-                {"object_name": "B_TABLE", "object_type": "table"},
-                {"object_name": "A_TABLE", "object_type": "table"},
-                {"object_name": "V_TABLE", "object_type": "view"},
-            ],
-            structure_text=(
-                "OBJECT: B_TABLE\nTYPE: table\nCOMMENT: B\n"
-                "- B_ID: NUMBER NULLABLE=N COMMENT=B's ID\n\n"
-                "OBJECT: A_TABLE\nTYPE: table\nCOMMENT: O'Brien\n"
-                "- A_ID: NUMBER NULLABLE=N COMMENT=A ID\n\n"
-                "OBJECT: V_TABLE\nTYPE: view\nCOMMENT: View\n"
-                "- V_ID: NUMBER NULLABLE=Y COMMENT=View ID"
-            ),
-        )
-    )
-
-    assert result.sql.index('ALTER TABLE "APP"."A_TABLE"') < result.sql.index(
-        'ALTER TABLE "APP"."B_TABLE"'
-    )
-    assert "O''Brien" in result.sql
-    assert 'ADD OR REPLACE "DESCRIPTION"' in result.sql
-    # ビュー列は ALTER VIEW ... MODIFY で annotation する(記事パターン 5)。
-    assert (
-        'ALTER VIEW "APP"."V_TABLE" MODIFY ("V_ID" ANNOTATIONS '
-        "(ADD OR REPLACE \"DESCRIPTION\" 'View ID'));"
-    ) in result.sql
-
-
-def test_metadata_sql_uses_oracle_view_and_materialized_view_syntax() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._catalog = SchemaCatalog(
-        refreshed_at="2026-07-11T00:00:00+00:00",
-        tables=[
-            SchemaTable(
-                table_name="SALES_V",
-                logical_name="売上ビュー",
-                table_type="view",
-                comment="売上ビュー",
-                columns=[
-                    SchemaColumn(
-                        column_name="SALES_ID",
-                        logical_name="売上ID",
-                        data_type="NUMBER",
-                    )
-                ],
-            ),
-            SchemaTable(
-                table_name="SALES_MV",
-                logical_name="売上MV",
-                table_type="materialized view",
-                comment="売上MV",
-                columns=[
-                    SchemaColumn(
-                        column_name="SALES_ID",
-                        logical_name="売上ID",
-                        data_type="NUMBER",
-                    )
-                ],
-            ),
-        ],
-    )
-    service._enterprise_ai_client = FakeEnterpriseAiClient(configured=False)
-
-    comments = service.generate_comment_sql(
-        MetadataSqlGenerateRequest(
-            targets=[
-                {"object_name": "SALES_V", "object_type": "view"},
-                {"object_name": "SALES_MV", "object_type": "view"},
-            ],
-            structure_text=(
-                "OBJECT: SALES_V\nTYPE: view\n\nOBJECT: SALES_MV\nTYPE: materialized view"
-            ),
-        )
-    )
-    annotations = service.generate_annotation_sql(
-        MetadataSqlGenerateRequest(
-            targets=[
-                {"object_name": "SALES_V", "object_type": "view"},
-                {"object_name": "SALES_MV", "object_type": "view"},
-            ],
-            structure_text=(
-                "OBJECT: SALES_V\nTYPE: view\n\nOBJECT: SALES_MV\nTYPE: materialized view"
-            ),
-        )
-    )
-
-    assert 'COMMENT ON TABLE "APP"."SALES_V"' in comments.sql
-    assert 'COMMENT ON MATERIALIZED VIEW "APP"."SALES_MV"' in comments.sql
-    assert "COMMENT ON VIEW" not in comments.sql
-    assert 'ALTER VIEW "APP"."SALES_V"' in annotations.sql
-    assert 'ALTER MATERIALIZED VIEW "APP"."SALES_MV"' in annotations.sql
-    assert 'ADD OR REPLACE "DESCRIPTION"' in annotations.sql
-    # ビュー列は MODIFY で annotation し、MV 列は生成しない。
-    assert 'ALTER MATERIALIZED VIEW "APP"."SALES_MV" MODIFY' not in annotations.sql
-
-
 def test_comment_apply_reports_partial_oracle_execution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2654,25 +2397,6 @@ def test_comment_apply_rejects_over_4000_byte_comment() -> None:
     assert any("4000 バイト" in warning for warning in result.warnings)
 
 
-def test_metadata_sql_target_preservation_uses_object_boundaries() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = FakeEnterpriseAiClient(
-        "COMMENT ON TABLE APP.EMPLOYEE IS '社員';"
-    )
-
-    result = service.generate_comment_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"owner": "APP", "object_name": "EMP", "object_type": "table"}],
-            structure_text="OBJECT: APP.EMP\nTYPE: table\nCOMMENT: EMP",
-        )
-    )
-
-    assert result.source == "deterministic"
-    assert 'COMMENT ON TABLE "APP"."EMP"' in result.sql
-    assert result.fallback is True
-    assert "owner 修飾を保持しません" in result.fallback_detail
-
-
 def test_metadata_sql_router_returns_400_for_invalid_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2682,7 +2406,10 @@ def test_metadata_sql_router_returns_400_for_invalid_target(
         def generate_comment_sql(self, _request: MetadataSqlGenerateRequest) -> None:
             raise ValueError("識別子が不正です。")
 
-        def get_metadata_samples(self, _request: MetadataSqlSampleRequest) -> None:
+        def load_metadata_inputs(self, _request: MetadataInputsRequest) -> None:
+            raise ValueError("識別子が不正です。")
+
+        def save_schema_sampling_rule(self, _request: SchemaSamplingRuleRequest) -> None:
             raise ValueError("識別子が不正です。")
 
         def generate_annotation_sql(self, _request: MetadataSqlGenerateRequest) -> None:
@@ -2696,11 +2423,19 @@ def test_metadata_sql_router_returns_400_for_invalid_target(
         )
     assert exc_info.value.status_code == 400
 
-    with pytest.raises(HTTPException) as samples_exc_info:
-        nl2sql_router.metadata_samples(
-            MetadataSqlSampleRequest(targets=[{"object_name": "EMP", "object_type": "table"}])
+    with pytest.raises(HTTPException) as inputs_exc_info:
+        nl2sql_router.metadata_inputs(
+            MetadataInputsRequest(targets=[{"object_name": "EMP", "object_type": "table"}])
         )
-    assert samples_exc_info.value.status_code == 400
+    assert inputs_exc_info.value.status_code == 400
+
+    with pytest.raises(HTTPException) as rule_exc_info:
+        nl2sql_router.save_sampling_rule(
+            SchemaSamplingRuleRequest(
+                owner="APP", object_name="EMP", column_name="X", sampling="exclude"
+            )
+        )
+    assert rule_exc_info.value.status_code == 400
 
     with pytest.raises(HTTPException) as annotation_exc_info:
         nl2sql_router.generate_annotation_sql(
@@ -2709,70 +2444,44 @@ def test_metadata_sql_router_returns_400_for_invalid_target(
     assert annotation_exc_info.value.status_code == 400
 
 
-def test_metadata_samples_use_requested_limit_and_generation_context() -> None:
-    adapter = _FakeMetadataSamplesAdapter()
-    service = _OracleRuntimeService(adapter)
-    request = MetadataSqlSampleRequest(
-        targets=[
-            {
-                "object_name": "EMPLOYEE",
-                "object_type": "table",
-                "columns": ["EMPLOYEE_NAME"],
-            },
-            {
-                "object_name": "V_EMPLOYEE",
-                "object_type": "view",
-                "columns": ["EMPLOYEE_NAME"],
-            },
-        ],
-        sample_limit=10,
-    )
-
-    samples = service.get_metadata_samples(request)
-
-    assert adapter.calls[0][1] == 10
-    assert adapter.calls[0][0][1]["object_type"] == "view"
-    assert samples.sample_count == 2
-    assert "EMPLOYEE_NAME: 山田, 佐藤" in samples.sample_text
-
-    enterprise_ai = FakeEnterpriseAiClient("COMMENT ON TABLE EMPLOYEE IS '社員';")
-    service._enterprise_ai_client = enterprise_ai
-    service.generate_comment_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "EMPLOYEE", "object_type": "table"}],
-            structure_text="OBJECT: EMPLOYEE",
-            sample_text=samples.sample_text,
-        )
-    )
-    assert "<サンプル>" in enterprise_ai.calls[0]["context"]
-    assert "EMPLOYEE_NAME: 山田, 佐藤" in enterprise_ai.calls[0]["context"]
-
-    empty = service.get_metadata_samples(request.model_copy(update={"sample_limit": 0}))
-    assert empty.sample_text == ""
-    assert empty.sample_count == 0
-    assert len(adapter.calls) == 1
-
-
 @pytest.mark.parametrize(
     "object_name", ["PLATFORM_USERS", "RAG_DOCUMENTS", "AGENT_RUNS", "NL2SQL_JOBS", "V$SESSION"]
 )
-def test_metadata_samples_and_domain_inventory_reject_hidden_targets_before_oracle(
+def test_metadata_inputs_and_domain_inventory_reject_hidden_targets_before_oracle(
     monkeypatch: pytest.MonkeyPatch, object_name: str
 ) -> None:
-    """システム・共通基盤・他製品の表は、Oracle に問い合わせる前に 400 にする（#943）。"""
-    samples_adapter = _FakeMetadataSamplesAdapter()
-    samples_service = _OracleRuntimeService(samples_adapter)
+    """システム・共通基盤・他製品の表は、Oracle に問い合わせる前に 400 にする（#943・#6355）。"""
+
+    class _UntouchableAdapter:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def __getattr__(self, name: str) -> Any:
+            self.calls.append(name)
+            raise AssertionError(f"Oracle must not be queried: {name}")
+
+    inputs_adapter = _UntouchableAdapter()
+    inputs_service = _OracleRuntimeService(inputs_adapter)
+    targets = [
+        {"object_name": "EMPLOYEE", "object_type": "table"},
+        {"object_name": object_name, "object_type": "table"},
+    ]
     with pytest.raises(ValueError, match=re.escape(object_name)):
-        samples_service.get_metadata_samples(
-            MetadataSqlSampleRequest(
-                targets=[
-                    {"object_name": "EMPLOYEE", "object_type": "table", "columns": []},
-                    {"object_name": object_name, "object_type": "table", "columns": ["X"]},
-                ],
-                sample_limit=5,
+        inputs_service.load_metadata_inputs(MetadataInputsRequest(targets=targets))
+    for generate in (
+        inputs_service.generate_comment_sql,
+        inputs_service.generate_annotation_sql,
+        inputs_service.generate_domain_sql,
+    ):
+        with pytest.raises(ValueError, match=re.escape(object_name)):
+            generate(MetadataSqlGenerateRequest(targets=targets))
+    with pytest.raises(ValueError, match=re.escape(object_name)):
+        inputs_service.save_schema_sampling_rule(
+            SchemaSamplingRuleRequest(
+                owner="APP", object_name=object_name, column_name="X", sampling="include"
             )
         )
-    assert samples_adapter.calls == []
+    assert inputs_adapter.calls == []
 
     domain_adapter = _FakeDomainInventoryAdapter(([], []))
     domain_service = _OracleRuntimeService(domain_adapter)
@@ -2790,44 +2499,6 @@ def test_metadata_samples_and_domain_inventory_reject_hidden_targets_before_orac
         )
     assert exc_info.value.status_code == 400
     assert domain_adapter.calls == []
-
-
-def test_metadata_samples_fall_back_to_catalog_when_oracle_fails() -> None:
-    service = _OracleRuntimeService(_FakeMetadataSamplesAdapter(fail=True))
-    service._catalog = SchemaCatalog(
-        refreshed_at="2026-07-11T00:00:00+00:00",
-        tables=[
-            SchemaTable(
-                table_name="EMPLOYEE",
-                logical_name="社員",
-                columns=[
-                    SchemaColumn(
-                        column_name="EMPLOYEE_NAME",
-                        logical_name="社員名",
-                        data_type="VARCHAR2(100)",
-                        sample_values=["山田", "佐藤", "鈴木"],
-                    )
-                ],
-            )
-        ],
-    )
-
-    samples = service.get_metadata_samples(
-        MetadataSqlSampleRequest(
-            targets=[
-                {
-                    "object_name": "EMPLOYEE",
-                    "object_type": "table",
-                    "columns": ["EMPLOYEE_NAME"],
-                }
-            ],
-            sample_limit=2,
-        )
-    )
-
-    assert samples.sample_text == "OBJECT: EMPLOYEE\nEMPLOYEE_NAME: 山田, 佐藤"
-    assert samples.sample_count == 2
-    assert any("既存値" in warning for warning in samples.warnings)
 
 
 def test_drop_view_confirmation_and_requires_oracle() -> None:
@@ -3172,9 +2843,10 @@ def test_oracle_adapter_uses_oracle_comment_syntax_for_view_ddl(
 
         def execute(self, sql: str, binds: dict[str, object] | None = None) -> None:
             if "FROM all_tab_columns" in sql:
-                self.rows = [("ID", "NUMBER", "N", "識別子")]
-            elif "FROM all_tab_comments" in sql:
-                self.rows = [("ビューコメント",)]
+                # 構造はカタログと同じ共通の取得（fetch_catalog）で読む（#6355）。
+                self.rows = [
+                    ("APP", "V1", "ビューコメント", "ID", "識別子", "NUMBER", "N", 1, None, "VIEW")
+                ]
             elif "FROM all_objects" in sql:
                 self.rows = [(actual_type,)]
             elif "DBMS_METADATA.GET_DDL" in sql:
@@ -3188,6 +2860,9 @@ def test_oracle_adapter_uses_oracle_comment_syntax_for_view_ddl(
 
         def fetchone(self) -> tuple[Any, ...] | None:
             return self.rows[0] if self.rows else None
+
+        def fetchall(self) -> list[tuple[Any, ...]]:
+            return list(self.rows)
 
     class _Connection:
         def __init__(self, cursor: _Cursor) -> None:
@@ -3215,6 +2890,10 @@ def test_oracle_adapter_uses_oracle_comment_syntax_for_view_ddl(
     assert cursor.ddl_binds["object_type"] == expected_ddl_type
     assert f"COMMENT ON {expected_comment_object_type}" in detail["ddl"]
     assert "COMMENT ON VIEW" not in detail["ddl"]
+    assert detail["comment"] == "ビューコメント"
+    assert [(item["column_name"], item["comment"]) for item in detail["columns"]] == [
+        ("ID", "識別子")
+    ]
 
 
 def test_oracle_adapter_system_admin_select_uses_normal_connection(
@@ -3783,14 +3462,17 @@ def test_oracle_adapter_explain_uses_normal_connection_when_deepsec_enabled(
     assert calls[-1] == "COMMIT"
 
 
-def test_oracle_adapter_generation_samples_use_normal_connection_when_deepsec_enabled(
+def test_oracle_adapter_profiling_uses_normal_connection_when_deepsec_enabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # 値の採取（#6355）は catalog を読む管理の接続で読み、DeepSec のデータの接続を使わない。
     calls: list[str] = []
+    timeouts: list[object] = []
 
     class _Cursor:
         def __init__(self) -> None:
             self.rows: list[tuple[str]] = []
+            self.description: list[tuple[str]] = []
 
         def __enter__(self) -> _Cursor:
             return self
@@ -3800,13 +3482,11 @@ def test_oracle_adapter_generation_samples_use_normal_connection_when_deepsec_en
 
         def execute(self, sql: str, *_args: object) -> None:
             calls.append(sql)
-            if "SELECT column_name FROM all_tab_columns" in sql:
-                self.rows = [("ID",)]
-            else:
-                self.rows = [("sample-value",)]
+            self.description = [("ID",)]
+            self.rows = [("sample-value",)]
 
-        def __iter__(self) -> Iterator[tuple[str]]:
-            return iter(self.rows)
+        def fetchall(self) -> list[tuple[str]]:
+            return list(self.rows)
 
     class _Connection:
         def __init__(self) -> None:
@@ -3816,26 +3496,24 @@ def test_oracle_adapter_generation_samples_use_normal_connection_when_deepsec_en
             return self.cursor_instance
 
     @contextmanager
-    def normal_connection() -> Iterator[_Connection]:
+    def normal_connection(**kwargs: object) -> Iterator[_Connection]:
+        timeouts.append(kwargs.get("call_timeout_seconds"))
         yield _Connection()
 
     def forbidden_data_connection() -> Iterator[_Connection]:
-        raise AssertionError("generation samples must not use DeepSec data connection")
+        raise AssertionError("profiling must not use DeepSec data connection")
 
     settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
     adapter = OracleNl2SqlAdapter(settings)
     monkeypatch.setattr(adapter, "connection", normal_connection)
     monkeypatch.setattr(adapter, "user_data_connection", forbidden_data_connection)
 
-    with actor_scope("business-user", is_system_admin=False):
-        samples, warnings = adapter.fetch_metadata_sample_values(
-            [{"owner": "APP", "object_name": "T1", "columns": ["ID"]}],
-            1,
-        )
+    with actor_scope("business-user", is_system_admin=False), adapter.profiling_query() as query:
+        labels, rows = query('SELECT "ID" FROM "APP"."T1" FETCH FIRST 1000 ROWS ONLY')
 
-    assert samples == {"APP.T1": {"ID": ["sample-value"]}}
-    assert warnings == []
-    assert any("all_tab_columns" in sql for sql in calls)
+    assert (labels, rows) == (["ID"], [("sample-value",)])
+    assert calls == ['SELECT "ID" FROM "APP"."T1" FETCH FIRST 1000 ROWS ONLY']
+    assert timeouts == [settings.nl2sql_schema_profiling_query_timeout_seconds]
 
 
 def test_preview_data_exports_xlsx() -> None:
@@ -4085,18 +3763,18 @@ def test_cross_schema_mutations_and_metadata_sql_use_qualified_targets() -> None
     comment = service.generate_comment_sql(
         MetadataSqlGenerateRequest(
             targets=[{"owner": "SH", "object_name": "ORDERS", "object_type": "TABLE"}],
-            structure_text="OBJECT: SH.ORDERS",
         )
     )
-    assert 'COMMENT ON TABLE "SH"."ORDERS"' in comment.sql
+    # 表のコメントは残し、コメントの無い列だけを owner 修飾で作る（#6355）。
+    assert 'COMMENT ON COLUMN "SH"."ORDERS"."ORDER_ID"' in comment.sql
+    assert "COMMENT ON TABLE" not in comment.sql
 
     annotation = service.generate_annotation_sql(
         MetadataSqlGenerateRequest(
             targets=[{"owner": "SH", "object_name": "ORDERS", "object_type": "table"}],
-            structure_text="OBJECT: SH.ORDERS",
         )
     )
-    assert 'ALTER TABLE "SH"."ORDERS"' in annotation.sql
+    assert 'ALTER TABLE "SH"."ORDERS" ANNOTATIONS' in annotation.sql
 
 
 def test_table_export_xlsx_contains_column_information_only() -> None:
@@ -5483,37 +5161,6 @@ def test_named_target_confirmation_rejects_admin_execute_master_word() -> None:
     assert synthetic_named.status == "requires_oracle"
 
 
-_DOMAIN_STRUCTURE_TEXT = (
-    "OBJECT: APP.SALES\nTYPE: table\nCOMMENT: 売上\n"
-    "COLUMNS:\n"
-    "- SALES_ID: NUMBER NULLABLE=N COMMENT=売上ID\n"
-    "- CUSTOMER_ID: NUMBER NULLABLE=N COMMENT=顧客ID\n"
-    "- STATUS: VARCHAR2(10) NULLABLE=Y COMMENT=売上状態\n"
-    "- REGION: VARCHAR2(20 CHAR) NULLABLE=Y COMMENT=O'Brien 地域\n\n"
-    "OBJECT: APP.CUSTOMERS\nTYPE: table\nCOMMENT: 顧客\n"
-    "COLUMNS:\n"
-    "- CUSTOMER_ID: NUMBER NULLABLE=N COMMENT=顧客ID\n"
-    "- STATUS: VARCHAR2(20) NULLABLE=Y COMMENT=顧客状態\n"
-    "- REGION: VARCHAR2(20 CHAR) NULLABLE=Y COMMENT=地域\n\n"
-    "OBJECT: APP.SALES_V\nTYPE: view\nCOMMENT: 売上ビュー\n"
-    "COLUMNS:\n"
-    "- CUSTOMER_ID: NUMBER NULLABLE=Y COMMENT=顧客ID\n"
-)
-
-
-def _domain_request(**overrides: Any) -> MetadataSqlGenerateRequest:
-    payload: dict[str, Any] = {
-        "targets": [
-            {"object_name": "SALES", "object_type": "table"},
-            {"object_name": "CUSTOMERS", "object_type": "table"},
-            {"object_name": "SALES_V", "object_type": "view"},
-        ],
-        "structure_text": _DOMAIN_STRUCTURE_TEXT,
-    }
-    payload.update(overrides)
-    return MetadataSqlGenerateRequest.model_validate(payload)
-
-
 def test_statement_policy_domain_sql() -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     allowed = service.execute_db_admin_statements(
@@ -5584,120 +5231,6 @@ def test_domain_ddl_skips_schema_refresh_but_column_association_targets_table() 
     assert [(target.owner, target.object_name) for target in targets] == [("APP", "SALES")]
 
 
-def test_deterministic_domain_sql_groups_shared_columns_across_tables() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = FakeEnterpriseAiClient(configured=False)
-
-    result = service.generate_domain_sql(_domain_request())
-
-    assert result.source == "deterministic"
-    assert result.sql.splitlines() == [
-        'CREATE DOMAIN IF NOT EXISTS "APP"."CUSTOMER_ID_D" AS NUMBER '
-        "ANNOTATIONS (\"DESCRIPTION\" '顧客ID');",
-        'ALTER TABLE "APP"."CUSTOMERS" MODIFY ("CUSTOMER_ID") ADD DOMAIN "APP"."CUSTOMER_ID_D";',
-        'ALTER TABLE "APP"."SALES" MODIFY ("CUSTOMER_ID") ADD DOMAIN "APP"."CUSTOMER_ID_D";',
-        'CREATE DOMAIN IF NOT EXISTS "APP"."REGION_D" AS VARCHAR2(20 CHAR) '
-        "ANNOTATIONS (\"DESCRIPTION\" 'O''Brien 地域');",
-        'ALTER TABLE "APP"."CUSTOMERS" MODIFY ("REGION") ADD DOMAIN "APP"."REGION_D";',
-        'ALTER TABLE "APP"."SALES" MODIFY ("REGION") ADD DOMAIN "APP"."REGION_D";',
-    ]
-    # 型が違う同名列は共有せず、単一表だけの列とビュー列は候補にしない。
-    assert "STATUS" not in result.sql
-    assert "SALES_ID" not in result.sql
-    assert "SALES_V" not in result.sql
-    assert any("Enterprise AI が未設定" in warning for warning in result.warnings)
-
-    single = service.generate_domain_sql(
-        _domain_request(targets=[{"object_name": "SALES", "object_type": "table"}])
-    )
-    assert single.sql == ""
-    assert any("複数テーブルで共通する列" in warning for warning in single.warnings)
-
-    # 長さ無しの文字型(catalog の生の型)はドメイン定義に使えないため候補から外す。
-    service._catalog = SchemaCatalog(
-        refreshed_at="2026-09-22T00:00:00+00:00",
-        tables=[
-            SchemaTable(
-                table_name="A_TABLE",
-                logical_name="A",
-                columns=[
-                    SchemaColumn(column_name="CODE", logical_name="コード", data_type="VARCHAR2"),
-                    SchemaColumn(column_name="QTY", logical_name="数量", data_type="NUMBER"),
-                ],
-            ),
-            SchemaTable(
-                table_name="B_TABLE",
-                logical_name="B",
-                columns=[
-                    SchemaColumn(column_name="CODE", logical_name="コード", data_type="VARCHAR2"),
-                    SchemaColumn(column_name="QTY", logical_name="数量", data_type="NUMBER"),
-                ],
-            ),
-        ],
-    )
-    from_catalog = service.generate_domain_sql(
-        _domain_request(
-            targets=[
-                {"object_name": "A_TABLE", "object_type": "table"},
-                {"object_name": "B_TABLE", "object_type": "table"},
-            ],
-            structure_text="",
-        )
-    )
-    assert 'CREATE DOMAIN IF NOT EXISTS "APP"."QTY_D" AS NUMBER' in from_catalog.sql
-    assert "CODE_D" not in from_catalog.sql
-
-
-def test_domain_generation_uses_enterprise_ai_and_falls_back_on_violations() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    request = _domain_request(sample_text="OBJECT: APP.SALES\nSTATUS: NEW, CLOSED")
-    enterprise_ai = FakeEnterpriseAiClient(
-        "```sql\n"
-        "CREATE DOMAIN IF NOT EXISTS APP.CUSTOMER_ID_DOM AS NUMBER "
-        "ANNOTATIONS (UI_Display '顧客ID', Description '顧客番号');\n"
-        "ALTER TABLE APP.CUSTOMERS MODIFY (CUSTOMER_ID DOMAIN APP.CUSTOMER_ID_DOM);\n"
-        "ALTER TABLE APP.SALES MODIFY (CUSTOMER_ID DOMAIN APP.CUSTOMER_ID_DOM)\n"
-        "```"
-    )
-    service._enterprise_ai_client = enterprise_ai
-
-    result = service.generate_domain_sql(request)
-
-    assert result.source == "oci_enterprise_ai"
-    assert result.sql == (
-        "CREATE DOMAIN IF NOT EXISTS APP.CUSTOMER_ID_DOM AS NUMBER "
-        "ANNOTATIONS (UI_Display '顧客ID', Description '顧客番号');\n"
-        "ALTER TABLE APP.CUSTOMERS MODIFY (CUSTOMER_ID DOMAIN APP.CUSTOMER_ID_DOM);\n"
-        "ALTER TABLE APP.SALES MODIFY (CUSTOMER_ID DOMAIN APP.CUSTOMER_ID_DOM);"
-    )
-    assert "CHECK 制約を付け" in enterprise_ai.calls[0]["prompt"]
-    assert "ALTER TABLE APP.ORD_TXN MODIFY (CUST_ID) ADD DOMAIN" in enterprise_ai.calls[0]["prompt"]
-    assert "COLUMNS 以外の ALTER TABLE は出力しない" in enterprise_ai.calls[0]["system_prompt"]
-
-    no_samples = FakeEnterpriseAiClient("CREATE DOMAIN APP.X_DOM AS NUMBER;")
-    service._enterprise_ai_client = no_samples
-    service.generate_domain_sql(_domain_request())
-    assert "サンプルが無いため CHECK 制約は付けない" in no_samples.calls[0]["prompt"]
-
-    service._enterprise_ai_client = FakeEnterpriseAiClient(
-        "ALTER TABLE APP.SALES MODIFY (STATUS VARCHAR2(40));"
-    )
-    policy_fallback = service.generate_domain_sql(request)
-    assert policy_fallback.source == "deterministic"
-    assert 'CREATE DOMAIN IF NOT EXISTS "APP"."CUSTOMER_ID_D"' in policy_fallback.sql
-    assert policy_fallback.fallback is True
-    assert policy_fallback.fallback_reason
-
-    service._enterprise_ai_client = FakeEnterpriseAiClient(
-        "CREATE DOMAIN IF NOT EXISTS APP.CUSTOMER_ID_DOM AS NUMBER;\n"
-        "ALTER TABLE APP.ORDERS MODIFY (CUSTOMER_ID DOMAIN APP.CUSTOMER_ID_DOM);"
-    )
-    outside = service.generate_domain_sql(request)
-    assert outside.source == "deterministic"
-    assert outside.fallback is True
-    assert "選択した表以外" in outside.fallback_detail
-
-
 _DOMAIN_INVENTORY: dict[str, Any] = {
     "owner": "APP",
     "name": "CUSTOMER_ID_D",
@@ -5719,11 +5252,6 @@ _DOMAIN_INVENTORY: dict[str, Any] = {
     ],
 }
 
-_DOMAIN_STRUCTURE_WITH_DOMAIN = _DOMAIN_STRUCTURE_TEXT.replace(
-    "- CUSTOMER_ID: NUMBER NULLABLE=N COMMENT=顧客ID",
-    "- CUSTOMER_ID: NUMBER NULLABLE=N DOMAIN=APP.CUSTOMER_ID_D COMMENT=顧客ID",
-)
-
 
 class _FakeDomainInventoryAdapter:
     def __init__(self, result: tuple[list[dict[str, Any]], list[str]] | Exception) -> None:
@@ -5737,33 +5265,6 @@ class _FakeDomainInventoryAdapter:
         if isinstance(self.result, Exception):
             raise self.result
         return self.result
-
-
-def test_metadata_input_objects_parse_domain_before_comment() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    objects = service._metadata_input_objects(
-        MetadataSqlGenerateRequest(
-            structure_text=(
-                "OBJECT: APP.SALES\nTYPE: table\nCOMMENT: 売上\nCOLUMNS:\n"
-                "- STAT_CD: CHAR(1) NULLABLE=N DOMAIN=APP.SALES_STATUS_D COMMENT=状態 DOMAIN=偽\n"
-                "- AMT: NUMBER(12,2) NULLABLE=Y COMMENT=金額 DOMAIN=APP.NOT_A_DOMAIN"
-            )
-        )
-    )
-    assert objects[0]["columns"] == [
-        {
-            "name": "STAT_CD",
-            "data_type": "CHAR(1)",
-            "comment": "状態 DOMAIN=偽",
-            "domain_name": "APP.SALES_STATUS_D",
-        },
-        {
-            "name": "AMT",
-            "data_type": "NUMBER(12,2)",
-            "comment": "金額 DOMAIN=APP.NOT_A_DOMAIN",
-            "domain_name": "",
-        },
-    ]
 
 
 def test_domain_inventory_uses_oracle_adapter_and_degrades_without_oracle() -> None:
@@ -5805,180 +5306,6 @@ def test_domain_inventory_uses_oracle_adapter_and_degrades_without_oracle() -> N
         DomainInventoryRequest(targets=[{"object_name": "SALES_V", "object_type": "view"}])
     )
     assert views_only.domains == [] and views_only.warnings == []
-
-
-def test_deterministic_domain_create_skips_columns_with_existing_domain() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = FakeEnterpriseAiClient(configured=False)
-
-    result = service.generate_domain_sql(
-        _domain_request(structure_text=_DOMAIN_STRUCTURE_WITH_DOMAIN)
-    )
-
-    assert "CUSTOMER_ID_D" not in result.sql
-    assert 'CREATE DOMAIN IF NOT EXISTS "APP"."REGION_D"' in result.sql
-    assert any(
-        "既にドメインが付いた列" in warning and "APP.SALES.CUSTOMER_ID" in warning
-        for warning in result.warnings
-    )
-
-
-def test_deterministic_domain_update_rebuild_and_delete() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = FakeEnterpriseAiClient(configured=False)
-    inventory = DomainDefinition.model_validate(_DOMAIN_INVENTORY)
-
-    update = service.generate_domain_sql(
-        _domain_request(
-            structure_text=_DOMAIN_STRUCTURE_WITH_DOMAIN,
-            operation="update",
-            domains=[inventory],
-        )
-    )
-    assert update.sql == (
-        'ALTER DOMAIN "APP"."CUSTOMER_ID_D" ANNOTATIONS (ADD OR REPLACE "DESCRIPTION" \'顧客ID\');'
-    )
-    assert any("再作成を使ってください" in warning for warning in update.warnings)
-
-    rebuild = service.generate_domain_sql(
-        _domain_request(
-            structure_text=_DOMAIN_STRUCTURE_WITH_DOMAIN,
-            operation="rebuild",
-            domains=[inventory],
-        )
-    )
-    assert rebuild.sql.splitlines() == [
-        'DROP DOMAIN "APP"."CUSTOMER_ID_D" FORCE;',
-        'CREATE DOMAIN "APP"."CUSTOMER_ID_D" AS NUMBER(10) STRICT NOT NULL '
-        "CONSTRAINT CHECK (VALUE > 0) "
-        "ANNOTATIONS (\"DESCRIPTION\" 'Unique identifier for a customer.', "
-        "\"ALIASES\" 'customer id, 顧客ID');",
-        'ALTER TABLE "APP"."CUSTOMERS" MODIFY ("CUSTOMER_ID") ADD DOMAIN "APP"."CUSTOMER_ID_D";',
-        'ALTER TABLE "APP"."ORDERS" MODIFY ("CUSTOMER_ID") ADD DOMAIN "APP"."CUSTOMER_ID_D";',
-        'ALTER TABLE "APP"."SALES" MODIFY ("CUSTOMER_ID") ADD DOMAIN "APP"."CUSTOMER_ID_D";',
-    ]
-    assert rebuild.warnings[0].startswith("再作成は DROP DOMAIN FORCE")
-    assert any("選択外の列 APP.ORDERS.CUSTOMER_ID" in warning for warning in rebuild.warnings)
-
-    enumerated = inventory.model_copy(
-        update={"name": "STATUS_D", "domain_type": "enumerated", "data_type": ""}
-    )
-    skipped = service.generate_domain_sql(
-        _domain_request(
-            structure_text=_DOMAIN_STRUCTURE_WITH_DOMAIN.replace(
-                "APP.CUSTOMER_ID_D", "APP.STATUS_D"
-            ),
-            operation="rebuild",
-            domains=[enumerated],
-        )
-    )
-    assert skipped.sql == ""
-    assert any("enumerated ドメインは自動で再作成できません" in w for w in skipped.warnings)
-
-    delete = service.generate_domain_sql(
-        _domain_request(
-            structure_text=_DOMAIN_STRUCTURE_WITH_DOMAIN,
-            operation="delete",
-            domains=[inventory],
-        )
-    )
-    assert delete.sql.splitlines() == [
-        'ALTER TABLE "APP"."CUSTOMERS" MODIFY ("CUSTOMER_ID") DROP DOMAIN;',
-        'ALTER TABLE "APP"."SALES" MODIFY ("CUSTOMER_ID") DROP DOMAIN;',
-    ]
-    assert any("他の列(APP.ORDERS.CUSTOMER_ID)で使用中" in warning for warning in delete.warnings)
-
-    only_selected = inventory.model_copy(update={"columns": inventory.columns[::2]})
-    dropped = service.generate_domain_sql(
-        _domain_request(
-            structure_text=_DOMAIN_STRUCTURE_WITH_DOMAIN,
-            operation="delete",
-            domains=[only_selected],
-        )
-    )
-    assert dropped.sql.splitlines()[-1] == 'DROP DOMAIN "APP"."CUSTOMER_ID_D";'
-
-    # inventory が無く構造情報の DOMAIN= だけの場合は、関連付け解除だけを生成する。
-    blind = service.generate_domain_sql(
-        _domain_request(structure_text=_DOMAIN_STRUCTURE_WITH_DOMAIN, operation="delete")
-    )
-    assert "DROP DOMAIN;" in blind.sql and 'DROP DOMAIN "APP"' not in blind.sql
-    assert any("関連付け先を取得できない" in warning for warning in blind.warnings)
-
-
-def test_domain_generation_prompt_carries_operation_and_allows_inventory_tables() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    inventory = DomainDefinition.model_validate(_DOMAIN_INVENTORY)
-    request = _domain_request(
-        structure_text=_DOMAIN_STRUCTURE_WITH_DOMAIN,
-        operation="rebuild",
-        domains=[inventory],
-        domain_text="DOMAIN: APP.CUSTOMER_ID_D\nCOLUMNS: APP.ORDERS.CUSTOMER_ID",
-    )
-    enterprise_ai = FakeEnterpriseAiClient(
-        "DROP DOMAIN APP.CUSTOMER_ID_D FORCE;\n"
-        "CREATE DOMAIN APP.CUSTOMER_ID_D AS NUMBER(10) "
-        "ANNOTATIONS (\"DESCRIPTION\" 'Unique identifier for a customer.');\n"
-        "ALTER TABLE APP.ORDERS MODIFY (CUSTOMER_ID) ADD DOMAIN APP.CUSTOMER_ID_D;\n"
-        "ALTER TABLE APP.SALES MODIFY (CUSTOMER_ID) ADD DOMAIN APP.CUSTOMER_ID_D;"
-    )
-    service._enterprise_ai_client = enterprise_ai
-
-    result = service.generate_domain_sql(request)
-
-    assert result.source == "oci_enterprise_ai"
-    assert result.sql.startswith("DROP DOMAIN APP.CUSTOMER_ID_D FORCE;")
-    assert "ALTER TABLE APP.ORDERS MODIFY (CUSTOMER_ID) ADD DOMAIN APP.CUSTOMER_ID_D;" in result.sql
-    assert result.warnings == [
-        "再作成は DROP DOMAIN FORCE で関連付けと制約を一旦外してから作り直します。"
-        "途中で失敗した場合は残りの文を確認して再実行してください。"
-        "DEFAULT / COLLATE は復元しません。"
-    ]
-    assert "操作: 再作成" in enterprise_ai.calls[0]["prompt"]
-    assert "<既存ドメイン>\nDOMAIN: APP.CUSTOMER_ID_D" in enterprise_ai.calls[0]["context"]
-
-    service._enterprise_ai_client = FakeEnterpriseAiClient(
-        "ALTER TABLE APP.OTHER MODIFY (CUSTOMER_ID) DROP DOMAIN;"
-    )
-    outside = service.generate_domain_sql(request.model_copy(update={"operation": "delete"}))
-    assert outside.source == "deterministic"
-    assert outside.fallback is True
-    assert "選択した表以外" in outside.fallback_detail
-
-
-def test_deterministic_annotation_skips_domain_columns_and_comment_prompt_guides_codes() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = FakeEnterpriseAiClient(configured=False)
-
-    result = service.generate_annotation_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "SALES", "object_type": "table"}],
-            structure_text=(
-                "OBJECT: APP.SALES\nTYPE: table\nCOMMENT: 売上\nCOLUMNS:\n"
-                "- CUST_ID: NUMBER(10) NULLABLE=N DOMAIN=APP.CUSTOMER_ID_D COMMENT=顧客ID\n"
-                "- AMT: NUMBER(12,2) NULLABLE=N COMMENT=売上金額"
-            ),
-        )
-    )
-    assert result.sql.splitlines() == [
-        'ALTER TABLE "APP"."SALES" ANNOTATIONS (ADD OR REPLACE "DESCRIPTION" \'売上\');',
-        'ALTER TABLE "APP"."SALES" MODIFY ("AMT" ANNOTATIONS '
-        "(ADD OR REPLACE \"DESCRIPTION\" '売上金額'));",
-    ]
-    assert any("APP.SALES.CUST_ID" in warning for warning in result.warnings)
-
-    enterprise_ai = FakeEnterpriseAiClient("COMMENT ON TABLE APP.SALES IS 'Sales orders.';")
-    service._enterprise_ai_client = enterprise_ai
-    comments = service.generate_comment_sql(
-        MetadataSqlGenerateRequest(
-            targets=[{"object_name": "SALES", "object_type": "table"}],
-            structure_text="OBJECT: APP.SALES\nTYPE: table\nCOMMENT: 売上",
-        )
-    )
-    assert comments.source == "oci_enterprise_ai"
-    assert "コード値の意味" in enterprise_ai.calls[0]["prompt"]
-    assert "Join with ORD_TXN.CUST_ID." in enterprise_ai.calls[0]["prompt"]
-    assert "推測しない" in enterprise_ai.calls[0]["prompt"]
 
 
 def test_domain_column_type_keeps_char_length_semantics() -> None:

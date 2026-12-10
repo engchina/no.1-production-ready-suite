@@ -541,6 +541,7 @@ class _ShadowStateRepository(MemoryIncrementalNl2SqlRepository):
                     table.logical_name,
                     table.comment,
                     table.row_count,
+                    None,
                 )
             ]
         if "FROM NL2SQL_SCHEMA_COLUMNS" in text:
@@ -552,6 +553,7 @@ class _ShadowStateRepository(MemoryIncrementalNl2SqlRepository):
                     1 if column.nullable else 0,
                     column.comment,
                     Clob(json.dumps(column.sample_values)) if column.sample_values else None,
+                    None,
                 )
                 for column in table.columns
             ]

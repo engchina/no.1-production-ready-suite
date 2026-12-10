@@ -1850,7 +1850,15 @@ def test_oracle_schema_lobs_are_materialized_before_connection_closes() -> None:
             "columns": ["DEPARTMENT_ID"],
         }
     )
-    object_row = ("ADMIN", "DEPARTMENT", "TABLE", "部署", "部署情報", 10)
+    object_row = (
+        "ADMIN",
+        "DEPARTMENT",
+        "TABLE",
+        "部署",
+        "部署情報",
+        10,
+        _LobPayload('{"annotations":[{"name":"DESCRIPTION","value":"部署"}]}'),
+    )
     column_row = (
         "ADMIN",
         "DEPARTMENT",
@@ -1860,6 +1868,7 @@ def test_oracle_schema_lobs_are_materialized_before_connection_closes() -> None:
         False,
         "主キー",
         _LobPayload('["10"]'),
+        _LobPayload('{"profile":{"sampling":"sampled","is_unique":true},"domain_name":""}'),
     )
     constraint_row = (
         "ADMIN",
@@ -1875,7 +1884,7 @@ def test_oracle_schema_lobs_are_materialized_before_connection_closes() -> None:
     detail_repository, detail_connections = _oracle_repository(
         [
             [object_row],
-            [(*column_row[2:7], column_row[7])],
+            [column_row[2:9]],
             [(constraint_row[2], constraint_row[3])],
             [],
         ],
@@ -1890,6 +1899,12 @@ def test_oracle_schema_lobs_are_materialized_before_connection_closes() -> None:
     assert detail is not None
     assert detail.table.columns[0].sample_values == ["10"]
     assert detail.table.constraint_details[0].constraint_name == "PK_DEPARTMENT"
+    # 共通の取得の結果（DETAIL_JSON。#6355）も接続を閉じる前に読み、表と列に戻す。
+    for table in (catalog.tables[0], detail.table):
+        assert table.annotations[0].name == "DESCRIPTION"
+        assert table.columns[0].profile is not None
+        assert table.columns[0].profile.sampling == "sampled"
+        assert table.columns[0].profile.is_unique is True
     assert all(connection.closed for connection in catalog_connections + detail_connections)
 
 
@@ -2906,6 +2921,7 @@ class _RefreshAdapter:
         self.fail = fail
         self.requested_keys: set[tuple[str, str]] = set()
         self.manifest_requested_keys: set[tuple[str, str]] | None = None
+        self.profiled_sql: list[str] = []
 
     def fetch_schema_manifest(
         self,
@@ -2921,6 +2937,16 @@ class _RefreshAdapter:
     def fetch_catalog_objects(self, keys: set[tuple[str, str]]) -> SchemaCatalog:
         self.requested_keys = set(keys)
         return self.changed_catalog.model_copy(deep=True)
+
+    @contextmanager
+    def profiling_query(self) -> Iterator[Any]:
+        """値の採取（#6355）。行の無い結果を返し、問い合わせを記録する。"""
+
+        def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+            self.profiled_sql.append(sql)
+            return [], []
+
+        yield query
 
     def catalog_fingerprint(self, catalog: SchemaCatalog) -> str:
         return "fingerprint:" + ",".join(sorted(table.table_name for table in catalog.tables))

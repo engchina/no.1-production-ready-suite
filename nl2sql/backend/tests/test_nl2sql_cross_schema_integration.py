@@ -29,7 +29,7 @@ def test_cross_schema_select_ai_profile_and_agent_round_trip() -> None:
     if not external_owners:
         pytest.skip("現在ユーザーから参照可能な外部 schema がありません。")
 
-    catalog = adapter.fetch_catalog(include_samples=False)
+    catalog = adapter.fetch_catalog()
     preferred_owners: list[str] = [
         owner for owner in ("SH", "SSB", "OML_USER") if owner in external_owners
     ]

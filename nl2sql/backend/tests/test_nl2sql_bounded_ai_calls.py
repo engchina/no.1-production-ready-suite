@@ -15,8 +15,8 @@ import httpx
 import pytest
 from pr_backend_core.bounded_calls import ErrorKind
 from test_enterprise_ai_output_budget import (
+    _MetadataModel,
     _mock_http,
-    _ReasoningModel,
     _request,
     _service,
     _settings,
@@ -57,7 +57,7 @@ class _Peak:
             self.now -= 1
 
 
-class _ThrottledModel(_ReasoningModel):
+class _ThrottledModel(_MetadataModel):
     """最初の ``throttled`` 回は 429（または ``status``）を返し、少し待ってから応答する。"""
 
     def __init__(self, *, throttled: int = 0, status: int = 429, **kwargs: Any) -> None:
@@ -87,9 +87,9 @@ class _ThrottledModel(_ReasoningModel):
 def test_metadata_sql_429_waits_globally_and_keeps_every_batch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """組を上限まで同時に呼び、429 は実行器が再試行して、規則ベースに戻さずに終わる。"""
+    """表を上限まで同時に呼び、429 は実行器が再試行して、規則ベースに戻さずに終わる。"""
     monkeypatch.setattr(get_settings(), "nl2sql_metadata_sql_concurrency", 2)
-    model = _ThrottledModel(throttled=2, tokens_per_target=280)
+    model = _ThrottledModel(throttled=2, tokens_per_column=50)
     _mock_http(monkeypatch, model)
     service = _service(_settings(max_output_tokens=4_096))
 
@@ -98,8 +98,9 @@ def test_metadata_sql_429_waits_globally_and_keeps_every_batch(
     assert result.source == "oci_enterprise_ai"
     assert result.fallback is False
     assert result.sql.count("COMMENT ON TABLE") == 25
-    # 3 組（10・10・5 表）と、429 の 2 回の再試行。client の再試行は切っている。
-    assert len(model.payloads) == 3
+    assert result.sql.count("'AI の表'") == 25
+    # 表ごとの 25 回と、429 の 2 回の再試行。client の再試行は切っている。
+    assert len(model.payloads) == 25
     assert model.failed == 2
     assert model.peak.peak <= 2
 
@@ -116,8 +117,9 @@ def test_metadata_sql_permission_error_falls_back_without_retry(
     result = service.generate_comment_sql(_request(service, 12))
 
     assert result.fallback is True
-    # 最初の組の 1 回で実行器が止まり、次の組は呼ばずに同じ失敗になる。
+    # 最初の表の 1 回で実行器が止まり、次の表は呼ばずに同じ失敗になる。
     assert model.failed == 1
+    assert result.fallback_objects == []
 
 
 def test_nl2sql_error_kind_maps_non_http_codes() -> None:

@@ -33,11 +33,13 @@ from pr_backend_core.timezones import session_time_zone_offset
 from app.clients.oracle_diagnostics import oracle_connection_diagnostics
 from app.settings import Settings
 
+from .db_profiling.profiling import QueryFunction
 from .models import (
     CsvImportColumn,
     ExplainPlanData,
     ExplainPlanOperation,
     QueryResults,
+    SchemaAnnotation,
     SchemaCatalog,
     SchemaColumn,
     SchemaConstraintDetail,
@@ -1126,9 +1128,14 @@ class OracleNl2SqlAdapter:
     def fetch_catalog(
         self,
         *,
-        include_samples: bool = True,
         object_keys: set[tuple[str, str]] | None = None,
     ) -> SchemaCatalog:
+        """DB の構造を読む共通の取得（#6355）。
+
+        表・ビュー・列・型・NULL・制約（主キー・外部キー）・ビューの定義・コメント・列のドメイン・
+        表と列の annotation を読む。値の採取は別（`profiling_query` と `db_profiling`）。
+        カタログの読み込み・DB 構造の再取得・データ準備の「情報を取得」・管理画面の詳細が通る。
+        """
         owner_filter, owner_binds = self._schema_owner_filter("c.owner")
         target_filter = ""
         target_binds: dict[str, str] = {}
@@ -1217,10 +1224,9 @@ class OracleNl2SqlAdapter:
                 )
             self._load_constraints(cursor, tables, object_keys=object_keys)
             view_dependencies = self._load_view_dependencies(cursor, object_keys=object_keys)
-            # 全 catalog refresh で全表を走査しない。sample は profile 選択時または
-            # object detail 展開時に fetch_metadata_sample_values から遅延取得する。
-            if include_samples:
-                self._load_sample_values(cursor, tables)
+            self._load_column_domains(cursor, tables, object_keys=object_keys)
+            self._load_annotations(cursor, tables, object_keys=object_keys)
+            self._load_view_definitions(cursor, tables, object_keys=object_keys)
         catalog = filter_user_visible_catalog(
             SchemaCatalog(
                 refreshed_at=datetime.now(UTC).isoformat(),
@@ -1296,10 +1302,7 @@ class OracleNl2SqlAdapter:
         dependencies: dict[tuple[str, str, str, str], SchemaViewDependency] = {}
         ordered = sorted(object_keys)
         for offset in range(0, len(ordered), 250):
-            partial = self.fetch_catalog(
-                include_samples=False,
-                object_keys=set(ordered[offset : offset + 250]),
-            )
+            partial = self.fetch_catalog(object_keys=set(ordered[offset : offset + 250]))
             tables.extend(partial.tables)
             for dependency in partial.view_dependencies:
                 key = (
@@ -1555,36 +1558,156 @@ class OracleNl2SqlAdapter:
         normalized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
-    def _load_sample_values(self, cursor: Any, tables: dict[str, SchemaTable]) -> None:
-        sample_rows = max(self.settings.nl2sql_schema_sample_rows, 0)
-        sample_columns = max(self.settings.nl2sql_schema_sample_columns_per_table, 0)
-        if sample_rows == 0 or sample_columns == 0:
-            return
-        for table in tables.values():
-            quoted_table = (
-                f"{_quote_identifier(table.owner)}.{_quote_identifier(table.table_name)}"
-                if table.owner
-                else _quote_identifier(table.table_name)
+    def _load_column_domains(
+        self,
+        cursor: Any,
+        tables: dict[str, SchemaTable],
+        *,
+        object_keys: set[tuple[str, str]] | None = None,
+    ) -> None:
+        """列に関連付いた SQL ドメイン（ALL_TAB_COLS.DOMAIN_OWNER / DOMAIN_NAME）。
+
+        SQL ドメインに対応しない版は列が無い（ORA-00904）ので、読まずに空のままにする。
+        """
+        owner_filter, owner_binds = self._schema_owner_filter("c.owner")
+        target_filter, target_binds = self._object_key_filter(
+            "c.owner", "c.table_name", object_keys, prefix="domain_target"
+        )
+        try:
+            cursor.execute(
+                "SELECT c.owner, c.table_name, c.column_name, c.domain_owner, c.domain_name\n"  # nosec B608
+                "FROM all_tab_cols c\n"
+                f"WHERE {owner_filter}\n"
+                "  AND c.domain_name IS NOT NULL\n"
+                f"  {target_filter}",
+                {**owner_binds, **target_binds},
             )
-            for column in table.columns[:sample_columns]:
-                quoted_column = _quote_identifier(column.column_name)
-                try:
-                    # Safe: identifiers come from Oracle catalog metadata and are quoted.
-                    sample_sql = (
-                        f"SELECT DISTINCT {quoted_column} "  # nosec B608
-                        f"FROM {quoted_table} "
-                        f"WHERE {quoted_column} IS NOT NULL "
-                        "FETCH FIRST :sample_rows ROWS ONLY"
+            rows = cursor.fetchall()
+        except Exception:  # nosec B110 - SQL ドメインの無い版（ORA-00904）は関連付けが無い
+            return
+        for owner, table_name, column_name, domain_owner, domain_name in rows:
+            table = tables.get(f"{owner}.{table_name}")
+            if table is None:
+                continue
+            for column in table.columns:
+                if column.column_name == str(column_name):
+                    column.domain_name = _domain_display_name(
+                        str(domain_owner or ""), str(domain_name or "")
                     )
-                    cursor.execute(
-                        sample_sql,
-                        {"sample_rows": sample_rows},
-                    )
-                    column.sample_values = [
-                        _coerce_text(row[0]) for row in cursor if _coerce_text(row[0])
-                    ]
-                except Exception:
-                    column.sample_values = []
+
+    def _load_annotations(
+        self,
+        cursor: Any,
+        tables: dict[str, SchemaTable],
+        *,
+        object_keys: set[tuple[str, str]] | None = None,
+    ) -> None:
+        """表・ビュー・列に直接付いた annotation（ALL_ANNOTATIONS_USAGE。#6355）。
+
+        ドメインから継承した annotation（DOMAIN_NAME のある行）は列の値に入れない（ドメインは
+        列の `domain_name` とドメインの定義で示す）。annotation の無い版（ORA-00942）は読まない。
+        所有者の列の名前は版で異なりうるため、列の一覧を見てから組み立てる。
+        """
+        try:
+            cursor.execute("SELECT * FROM all_annotations_usage WHERE 1 = 0")
+            names = [str(item[0]).upper() for item in cursor.description or []]
+        except Exception:  # nosec B110 - annotation の無い版は読まない
+            return
+        owner_column = next(
+            (name for name in ("OWNER", "OBJECT_OWNER", "ANNOTATION_OWNER") if name in names), ""
+        )
+        if not owner_column:
+            return
+        owner_sql = f"a.{owner_column.lower()}"
+        owner_filter, owner_binds = self._schema_owner_filter(owner_sql)
+        target_filter, target_binds = self._object_key_filter(
+            owner_sql, "a.object_name", object_keys, prefix="annotation_target"
+        )
+        try:
+            # 列の名前は辞書ビューの列の一覧から選んだ固定の値、条件は bind で組み立てる。
+            cursor.execute(
+                f"SELECT {owner_sql}, a.object_name, a.column_name, a.annotation_name,\n"  # nosec B608
+                "       a.annotation_value\n"
+                "FROM all_annotations_usage a\n"
+                "WHERE a.object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW')\n"
+                "  AND a.domain_name IS NULL\n"
+                f"  AND {owner_filter}\n"
+                f"  {target_filter}\n"
+                f"ORDER BY {owner_sql}, a.object_name, a.column_name, a.annotation_name",
+                {**owner_binds, **target_binds},
+            )
+            rows = cursor.fetchall()
+        except Exception:  # nosec B110 - annotation を読めない版・権限は空のまま
+            return
+        for owner, object_name, column_name, annotation_name, annotation_value in rows:
+            table = tables.get(f"{owner}.{object_name}")
+            if table is None or not annotation_name:
+                continue
+            annotation = SchemaAnnotation(
+                name=str(annotation_name), value=_coerce_text(annotation_value)
+            )
+            if not column_name:
+                table.annotations.append(annotation)
+                continue
+            for column in table.columns:
+                if column.column_name == str(column_name):
+                    column.annotations.append(annotation)
+
+    def _load_view_definitions(
+        self,
+        cursor: Any,
+        tables: dict[str, SchemaTable],
+        *,
+        object_keys: set[tuple[str, str]] | None = None,
+    ) -> None:
+        """ビューの定義（ALL_VIEWS.TEXT）とマテリアライズドビューの問い合わせ（ALL_MVIEWS.QUERY）。
+
+        どちらも LONG の列なので UNION にせず 2 回に分けて読む。
+        """
+        if not any(table.table_type.lower() != "table" for table in tables.values()):
+            return
+        for view_sql, owner_sql, name_sql, prefix in (
+            ("SELECT v.owner, v.view_name, v.text FROM all_views v", "v.owner", "v.view_name", "v"),
+            (
+                "SELECT m.owner, m.mview_name, m.query FROM all_mviews m",
+                "m.owner",
+                "m.mview_name",
+                "mv",
+            ),
+        ):
+            owner_filter, owner_binds = self._schema_owner_filter(owner_sql)
+            target_filter, target_binds = self._object_key_filter(
+                owner_sql, name_sql, object_keys, prefix=f"{prefix}_definition_target"
+            )
+            try:
+                cursor.execute(
+                    f"{view_sql}\nWHERE {owner_filter}\n  {target_filter}",  # nosec B608
+                    {**owner_binds, **target_binds},
+                )
+                rows = cursor.fetchall()
+            except Exception:  # nosec B110 - 定義を読めない（権限）ビューは空のまま
+                continue
+            for owner, object_name, definition in rows:
+                table = tables.get(f"{owner}.{object_name}")
+                if table is not None:
+                    table.view_definition = _coerce_text(definition).strip()
+
+    @contextmanager
+    def profiling_query(self) -> Iterator[QueryFunction]:
+        """値の採取の問い合わせ（#6355）。1 つの表ごとに接続を開き、時間の上限を付ける。
+
+        管理の接続（catalog を読む接続と同じ）で読む。時間切れで使えなくなった接続を次の表に
+        持ち越さない。
+        """
+        timeout = self.settings.nl2sql_schema_profiling_query_timeout_seconds
+        with self.connection(call_timeout_seconds=timeout) as conn, conn.cursor() as cursor:
+
+            def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+                cursor.execute(sql)
+                labels = [str(item[0]) for item in cursor.description or []]
+                return labels, [tuple(row) for row in cursor.fetchall()]
+
+            yield query
 
     def fetch_domain_inventory(
         self, targets: list[dict[str, Any]]
@@ -1765,85 +1888,6 @@ class OracleNl2SqlAdapter:
             seen.add(annotation_name.upper())
             annotations.append({"name": annotation_name, "value": _coerce_text(row[value_index])})
         return annotations
-
-    def fetch_metadata_sample_values(
-        self, targets: list[dict[str, Any]], sample_limit: int
-    ) -> tuple[dict[str, dict[str, list[str]]], list[str]]:
-        """選択済み table/view の列代表値を、生成時の指定件数で取得する。"""
-        if sample_limit <= 0:
-            return {}, []
-
-        samples: dict[str, dict[str, list[str]]] = {}
-        warnings: list[str] = []
-        try:
-            with self.connection() as conn, conn.cursor() as cursor:
-                for target in targets:
-                    raw_object_name = str(target.get("object_name") or "")
-                    raw_owner = str(target.get("owner") or "")
-                    # owner / object / column は Oracle の引用規則で解釈する（引用なしは大文字、
-                    # `"Mixed_Case"` は大文字小文字を保持）。引用符を外して大文字化すると、
-                    # 大文字の同名表・同名列の代表値を取得する（#563）。
-                    identity = parse_object_identity(
-                        raw_object_name,
-                        default_owner=raw_owner or self.settings.oracle_user,
-                    )
-                    owner = _sample_catalog_name(identity.owner)
-                    object_name = _sample_catalog_name(identity.object_name)
-                    requested_columns = [
-                        _sample_catalog_name(normalize_object_part(str(column)))
-                        for column in target.get("columns", [])
-                        if str(column).strip()
-                    ]
-                    cursor.execute(
-                        """
-                        SELECT column_name FROM all_tab_columns
-                        WHERE owner = :owner AND table_name = :object_name
-                        ORDER BY column_id
-                        """,
-                        {"owner": owner, "object_name": object_name},
-                    )
-                    available_columns = {str(row[0]) for row in cursor}
-                    columns = requested_columns or list(available_columns)
-                    columns = [column for column in columns if column in available_columns]
-                    skipped_columns = set(requested_columns) - available_columns
-                    if skipped_columns:
-                        warnings.append(
-                            f"{object_name}: 存在しない列を除外しました: "
-                            + ", ".join(sorted(skipped_columns))
-                        )
-                    if not columns:
-                        warnings.append(f"{object_name}: サンプル取得可能な列がありません。")
-                        continue
-                    object_samples: dict[str, list[str]] = {}
-                    qualified_name = qualified_object_name(owner, object_name)
-                    quoted_object = f"{_quote_identifier(owner)}.{_quote_identifier(object_name)}"
-                    for column in columns:
-                        try:
-                            quoted_column = _quote_identifier(column)
-                            cursor.execute(
-                                (
-                                    f"SELECT DISTINCT {quoted_column} "  # nosec B608
-                                    f"FROM {quoted_object} "
-                                    f"WHERE {quoted_column} IS NOT NULL "
-                                    "FETCH FIRST :sample_rows ROWS ONLY"
-                                ),
-                                {"sample_rows": sample_limit},
-                            )
-                            values = [_coerce_text(row[0]) for row in cursor]
-                            values = [value for value in values if value]
-                            if values:
-                                object_samples[column] = values
-                        except Exception as exc:
-                            warnings.append(
-                                f"{qualified_name}.{column}: サンプル取得に失敗しました: {exc}"
-                            )
-                    if object_samples:
-                        samples[qualified_name] = object_samples
-        except Exception as exc:
-            if isinstance(exc, OracleAdapterError):
-                raise
-            raise OracleAdapterError(f"生成用サンプルの取得に失敗しました: {exc}") from exc
-        return samples, warnings
 
     def read_native_keyword_metadata(self, keyword: str) -> NativeKeywordMetadata:
         """同じ actor のデータ接続で native の事実だけを読む。別の権限へ切り替えない。"""
@@ -2177,77 +2221,16 @@ class OracleNl2SqlAdapter:
         safe_name = identity.object_name
         quoted_object = _quote_object_identity(identity)
         normalized_type = "VIEW" if object_type.lower() == "view" else "TABLE"
-        columns: list[SchemaColumn] = []
         warnings: list[str] = []
-        comment = ""
         row_count: int | None = None
         ddl = ""
+        # 構造（列・型・NULL・コメント・ドメイン・annotation・制約）は、カタログと同じ共通の取得で
+        # 読む（#6355）。DDL と正確な件数だけ、ここで読む。
+        catalog = self.fetch_catalog(object_keys={(identity.owner, safe_name)})
+        table = next(iter(catalog.tables), None)
+        columns: list[SchemaColumn] = list(table.columns) if table else []
+        comment = table.comment if table and table.comment != table.table_name else ""
         with self.connection() as conn, conn.cursor() as cursor:
-            domain_names: dict[str, str] = {}
-            try:
-                cursor.execute(
-                    """
-                    SELECT column_name, domain_owner, domain_name
-                    FROM all_tab_cols
-                    WHERE owner = :owner AND table_name = :object_name
-                      AND domain_name IS NOT NULL
-                    """,
-                    {"owner": identity.owner, "object_name": safe_name},
-                )
-                for column_name, domain_owner, domain_name in cursor.fetchall():
-                    domain_names[str(column_name or "")] = _domain_display_name(
-                        str(domain_owner or ""), str(domain_name or "")
-                    )
-            except Exception:  # nosec B110 - SQL ドメイン非対応のバージョンは DOMAIN_NAME 列が無い(ORA-00904)
-                domain_names = {}
-            cursor.execute(
-                """
-                SELECT c.column_name,
-                       c.data_type ||
-                       CASE
-                         WHEN c.data_type IN ('VARCHAR2','CHAR') AND c.char_used = 'C'
-                         THEN '(' || c.char_length || ' CHAR)'
-                         WHEN c.data_type IN ('NVARCHAR2','NCHAR')
-                         THEN '(' || c.char_length || ')'
-                         WHEN c.data_type IN ('VARCHAR2','CHAR')
-                         THEN '(' || c.data_length || ')'
-                         WHEN c.data_type = 'NUMBER' AND c.data_precision IS NOT NULL
-                         THEN '(' || c.data_precision ||
-                              CASE WHEN c.data_scale > 0 THEN ',' || c.data_scale ELSE '' END || ')'
-                         ELSE ''
-                       END AS data_type,
-                       c.nullable,
-                       NVL(cc.comments, ' ')
-                FROM all_tab_columns c
-                LEFT JOIN all_col_comments cc
-                  ON cc.owner = c.owner
-                 AND cc.table_name = c.table_name
-                 AND cc.column_name = c.column_name
-                WHERE c.owner = :owner AND c.table_name = :object_name
-                ORDER BY c.column_id
-                """,
-                {"owner": identity.owner, "object_name": safe_name},
-            )
-            for column_name, data_type, nullable, column_comment in cursor:
-                columns.append(
-                    SchemaColumn(
-                        column_name=str(column_name or ""),
-                        logical_name=_coerce_text(column_comment) or str(column_name or ""),
-                        data_type=str(data_type or ""),
-                        nullable=str(nullable or "Y").upper() == "Y",
-                        comment=_coerce_text(column_comment),
-                        domain_name=domain_names.get(str(column_name or ""), ""),
-                    )
-                )
-            cursor.execute(
-                """
-                SELECT comments FROM all_tab_comments
-                WHERE owner = :owner AND table_name = :object_name
-                """,
-                {"owner": identity.owner, "object_name": safe_name},
-            )
-            row = cursor.fetchone()
-            comment = _coerce_text(row[0]) if row and row[0] else ""
             if normalized_type == "TABLE" and exact_count:
                 try:
                     cursor.execute(f"SELECT COUNT(*) FROM {quoted_object}")  # nosec B608
@@ -2317,6 +2300,12 @@ class OracleNl2SqlAdapter:
             "row_count": row_count,
             "comment": comment,
             "columns": [column.model_dump(mode="json") for column in columns],
+            "annotations": (
+                [item.model_dump(mode="json") for item in table.annotations] if table else []
+            ),
+            "constraint_details": (
+                [item.model_dump(mode="json") for item in table.constraint_details] if table else []
+            ),
             "ddl": ddl,
             "warnings": warnings,
         }

@@ -2376,8 +2376,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # menu.settings_chat_attachments。軌跡の本文記録は menu.settings_trace_recording。安全チェック
     # （#5063）は menu.settings_guardrail。Oracle AI Data Platform の連携の情報（#5931）は
     # menu.settings_database。
-    assert len(mounted) == 313
-    assert len(ROUTE_PERMISSIONS) == 301
+    assert len(mounted) == 314
+    assert len(ROUTE_PERMISSIONS) == 302
     assert ROUTE_PERMISSIONS[("GET", "/nl2sql/select-ai/credential-readiness")] == frozenset(
         {
             "nl2sql.profiles.manage",
@@ -2506,7 +2506,12 @@ _LEGACY_PREFIX_RULE_RESULTS: tuple[tuple[str, str, set[str]], ...] = (
     ("POST", "/nl2sql/domains/inventory", {"menu.domain_management"}),
     (
         "POST",
-        "/nl2sql/metadata-samples",
+        "/nl2sql/metadata-inputs",
+        {"menu.annotation_management", "menu.comment_management", "menu.domain_management"},
+    ),
+    (
+        "PUT",
+        "/nl2sql/metadata-inputs/sampling-rules",
         {"menu.annotation_management", "menu.comment_management", "menu.domain_management"},
     ),
     (

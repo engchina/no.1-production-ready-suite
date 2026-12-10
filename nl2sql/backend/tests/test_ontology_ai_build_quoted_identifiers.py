@@ -16,8 +16,7 @@ from test_nl2sql_ontology_core import _session_ready_for_sql
 
 from app.features.nl2sql.models import (
     AllowedObjects,
-    MetadataSqlSampleRequest,
-    MetadataSqlSampleTarget,
+    MetadataSqlGenerateRequest,
     Nl2SqlEngine,
     Nl2SqlProfile,
     SchemaCatalog,
@@ -627,24 +626,27 @@ def test_reverse_labels_use_exact_quoted_table_and_column() -> None:
     assert upper_column is not None and upper_column.logical_name == "大文字の金額"
 
 
-def test_metadata_samples_use_catalog_column_names() -> None:
+def test_metadata_generation_uses_catalog_object_and_column_names() -> None:
+    # データ準備の材料（#6355）は catalog の名前で引く。`"Mixed_Case"` を大文字の同名表と
+    # 取り違えず、`Amount` と `AMOUNT` を別の列のまま SQL にする。
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     service._catalog = _catalog()  # noqa: SLF001 - unit boundary
-    request = MetadataSqlSampleRequest(
-        targets=[
-            MetadataSqlSampleTarget(
-                owner="SALES", object_name='"Mixed_Case"', columns=['"Amount"', "amount"]
-            )
-        ],
-        sample_limit=1,
+
+    class _NotConfigured:
+        def is_configured(self) -> bool:
+            return False
+
+    service._enterprise_ai_client = _NotConfigured()  # type: ignore[assignment]  # noqa: SLF001
+    result = service.generate_comment_sql(
+        MetadataSqlGenerateRequest(
+            targets=[{"owner": "SALES", "object_name": '"Mixed_Case"', "object_type": "table"}]
+        )
     )
 
-    samples = service._metadata_samples_from_catalog(request)  # noqa: SLF001
-    text, count = service._format_metadata_samples(request, samples)  # noqa: SLF001
-
-    assert samples == {QUOTED: {"Amount": ["Amount-sample"], "AMOUNT": ["AMOUNT-sample"]}}
-    assert text == (f'OBJECT: {QUOTED}\n"Amount": Amount-sample\namount: AMOUNT-sample')
-    assert count == 2
+    assert 'COMMENT ON TABLE "SALES"."Mixed_Case"' in result.sql
+    assert 'COMMENT ON COLUMN "SALES"."Mixed_Case"."Amount"' in result.sql
+    assert 'COMMENT ON COLUMN "SALES"."Mixed_Case"."AMOUNT"' in result.sql
+    assert '"MIXED_CASE"' not in result.sql
     assert object_part_name('"Amount"') == "Amount"
 
 

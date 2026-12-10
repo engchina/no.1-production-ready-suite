@@ -292,8 +292,12 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_select_ai_region: str = "us-chicago-1"
     nl2sql_select_ai_model: str = ""
     nl2sql_schema_owner_allowlist: list[str] = Field(default_factory=list)
-    nl2sql_schema_sample_rows: int = 3
-    nl2sql_schema_sample_columns_per_table: int = 6
+    # DB 構造の再取得・データ準備の「情報を取得」で、表の値を採取する（auto-ontology の取り方。
+    # #6355）。個人情報の列は規則で判定して採らない。規則で決まらない列を LLM でも判定するかは
+    # `..._PII_LLM_ENABLED`（既定オフ）。1 つの問い合わせの時間の上限は秒。
+    nl2sql_schema_profiling_enabled: bool = True
+    nl2sql_schema_profiling_pii_llm_enabled: bool = False
+    nl2sql_schema_profiling_query_timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
     oracle_db_test_timeout_seconds: float = 15.0
     oracle_tcp_connect_timeout_seconds: float = 10.0
     nl2sql_oracle_connect_timeout_seconds: int = 5

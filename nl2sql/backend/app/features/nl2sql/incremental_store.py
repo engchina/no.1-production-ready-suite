@@ -108,6 +108,39 @@ def _canonical_json(value: Any) -> str:
     )
 
 
+# 共通の取得（#6355）の結果のうち、専用の列を持たない項目（annotation・ビューの定義・値の採取の
+# 結果・列のドメイン）は DETAIL_JSON にまとめて保存する。
+_SCHEMA_OBJECT_DETAIL_FIELDS = ("annotations", "view_definition", "profiled_at")
+_SCHEMA_COLUMN_DETAIL_FIELDS = ("annotations", "profile", "domain_name")
+
+
+def _schema_object_detail_json(table: SchemaTable) -> str:
+    return _canonical_json(table.model_dump(mode="json", include=set(_SCHEMA_OBJECT_DETAIL_FIELDS)))
+
+
+def _schema_column_detail_json(column: SchemaColumn) -> str:
+    return _canonical_json(
+        column.model_dump(mode="json", include=set(_SCHEMA_COLUMN_DETAIL_FIELDS))
+    )
+
+
+def _schema_detail_fields(raw: Any) -> dict[str, Any]:
+    """DETAIL_JSON を SchemaTable / SchemaColumn の引数にする（無い行・壊れた値は既定のまま）。"""
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(value, dict):
+        return {}
+    return {
+        key: item
+        for key, item in value.items()
+        if key in _SCHEMA_OBJECT_DETAIL_FIELDS or key in _SCHEMA_COLUMN_DETAIL_FIELDS
+    }
+
+
 def _merge_refresh_targets(
     left: Sequence[SchemaRefreshTargetObject],
     right: Sequence[SchemaRefreshTargetObject],
@@ -2112,14 +2145,16 @@ class OracleIncrementalNl2SqlRepository:
             configure_clob_fetch_as_text(cursor)
             cursor.execute(
                 "SELECT OWNER_NAME, OBJECT_NAME, OBJECT_TYPE, LOGICAL_NAME, COMMENTS, "  # nosec B608
-                "ROW_COUNT FROM NL2SQL_SCHEMA_OBJECTS WHERE "
+                "ROW_COUNT, DETAIL_JSON FROM NL2SQL_SCHEMA_OBJECTS WHERE "
                 + _VISIBLE_SNAPSHOT_OBJECT_SQL
                 + " ORDER BY OWNER_NAME, OBJECT_NAME"
             )
-            object_rows = cursor.fetchall()
+            object_rows = [
+                (*row[:6], _read_lob(row[6]) if row[6] else "") for row in cursor.fetchall()
+            ]
             cursor.execute(
                 "SELECT OWNER_NAME, OBJECT_NAME, COLUMN_NAME, LOGICAL_NAME, DATA_TYPE, "
-                "NULLABLE, COMMENTS, SAMPLE_VALUES_JSON FROM NL2SQL_SCHEMA_COLUMNS "
+                "NULLABLE, COMMENTS, SAMPLE_VALUES_JSON, DETAIL_JSON FROM NL2SQL_SCHEMA_COLUMNS "
                 "ORDER BY OWNER_NAME, OBJECT_NAME, COLUMN_POSITION"
             )
             column_rows = cursor.fetchall()
@@ -2135,7 +2170,14 @@ class OracleIncrementalNl2SqlRepository:
                 "ORDER BY OWNER_NAME, VIEW_NAME, REFERENCED_OWNER, REFERENCED_NAME"
             )
             dependency_rows = cursor.fetchall()
-            column_rows = [(*row[:7], _read_lob(row[7]) if row[7] else "") for row in column_rows]
+            column_rows = [
+                (
+                    *row[:7],
+                    _read_lob(row[7]) if row[7] else "",
+                    _read_lob(row[8]) if row[8] else "",
+                )
+                for row in column_rows
+            ]
             constraint_rows = [
                 (*row[:3], _read_lob(row[3]) if row[3] else "") for row in constraint_rows
             ]
@@ -2161,6 +2203,7 @@ class OracleIncrementalNl2SqlRepository:
                 logical_name=str(row[3] or key[1]),
                 comment=str(row[4] or ""),
                 row_count=int(row[5]) if row[5] is not None else None,
+                **_schema_detail_fields(row[6]),
             )
         for row in column_rows:
             table = tables.get((str(row[0]), str(row[1])))
@@ -2175,6 +2218,7 @@ class OracleIncrementalNl2SqlRepository:
                     nullable=bool(row[5]),
                     comment=str(row[6] or ""),
                     sample_values=samples,
+                    **_schema_detail_fields(row[8]),
                 )
             )
         for row in constraint_rows:
@@ -3262,16 +3306,18 @@ class OracleIncrementalNl2SqlRepository:
             configure_clob_fetch_as_text(cursor)
             cursor.execute(
                 "SELECT OWNER_NAME, OBJECT_NAME, OBJECT_TYPE, LOGICAL_NAME, COMMENTS, "
-                "ROW_COUNT FROM NL2SQL_SCHEMA_OBJECTS WHERE OWNER_NAME = :owner "
+                "ROW_COUNT, DETAIL_JSON FROM NL2SQL_SCHEMA_OBJECTS WHERE OWNER_NAME = :owner "
                 "AND OBJECT_NAME = :object_name",
                 binds,
             )
             object_row = cursor.fetchone()
             if object_row is None:
                 return SchemaCatalog(refreshed_at="", tables=[])
+            object_row = (*object_row[:6], _read_lob(object_row[6]) if object_row[6] else "")
             cursor.execute(
                 "SELECT COLUMN_NAME, LOGICAL_NAME, DATA_TYPE, NULLABLE, COMMENTS, "
-                "SAMPLE_VALUES_JSON FROM NL2SQL_SCHEMA_COLUMNS WHERE OWNER_NAME = :owner "
+                "SAMPLE_VALUES_JSON, DETAIL_JSON FROM NL2SQL_SCHEMA_COLUMNS "
+                "WHERE OWNER_NAME = :owner "
                 "AND OBJECT_NAME = :object_name ORDER BY COLUMN_POSITION",
                 binds,
             )
@@ -3290,7 +3336,14 @@ class OracleIncrementalNl2SqlRepository:
                 binds,
             )
             dependency_rows = cursor.fetchall()
-            column_rows = [(*row[:5], _read_lob(row[5]) if row[5] else "") for row in column_rows]
+            column_rows = [
+                (
+                    *row[:5],
+                    _read_lob(row[5]) if row[5] else "",
+                    _read_lob(row[6]) if row[6] else "",
+                )
+                for row in column_rows
+            ]
             constraint_rows = [
                 (row[0], _read_lob(row[1]) if row[1] else "") for row in constraint_rows
             ]
@@ -3319,9 +3372,11 @@ class OracleIncrementalNl2SqlRepository:
                     nullable=bool(row[3]),
                     comment=str(row[4] or ""),
                     sample_values=json.loads(row[5]) if row[5] else [],
+                    **_schema_detail_fields(row[6]),
                 )
                 for row in column_rows
             ],
+            **_schema_detail_fields(object_row[6]),
             constraints=[str(row[0] or "") for row in constraint_rows],
             constraint_details=[
                 SchemaConstraintDetail.model_validate(json.loads(row[1])) for row in constraint_rows
@@ -3342,9 +3397,9 @@ class OracleIncrementalNl2SqlRepository:
     def _insert_schema_table(self, cursor: Any, table: SchemaTable, last_ddl_at: str) -> None:
         cursor.execute(
             "INSERT INTO NL2SQL_SCHEMA_OBJECTS (OWNER_NAME, OBJECT_NAME, OBJECT_TYPE, "
-            "LOGICAL_NAME, COMMENTS, ROW_COUNT, COLUMN_COUNT, LAST_DDL_AT) VALUES "
+            "LOGICAL_NAME, COMMENTS, ROW_COUNT, COLUMN_COUNT, LAST_DDL_AT, DETAIL_JSON) VALUES "
             "(:owner, :object_name, :object_type, :logical_name, :comments, :row_count, "
-            ":column_count, :last_ddl_at)",
+            ":column_count, :last_ddl_at, :detail)",
             {
                 "owner": table.owner,
                 "object_name": table.table_name,
@@ -3354,14 +3409,15 @@ class OracleIncrementalNl2SqlRepository:
                 "row_count": table.row_count,
                 "column_count": len(table.columns),
                 "last_ddl_at": last_ddl_at,
+                "detail": _schema_object_detail_json(table),
             },
         )
         for position, column in enumerate(table.columns, start=1):
             cursor.execute(
                 "INSERT INTO NL2SQL_SCHEMA_COLUMNS (OWNER_NAME, OBJECT_NAME, COLUMN_NAME, "
                 "COLUMN_POSITION, LOGICAL_NAME, DATA_TYPE, NULLABLE, COMMENTS, "
-                "SAMPLE_VALUES_JSON) VALUES (:owner, :object_name, :column_name, :position, "
-                ":logical_name, :data_type, :nullable, :comments, :samples)",
+                "SAMPLE_VALUES_JSON, DETAIL_JSON) VALUES (:owner, :object_name, :column_name, "
+                ":position, :logical_name, :data_type, :nullable, :comments, :samples, :detail)",
                 {
                     "owner": table.owner,
                     "object_name": table.table_name,
@@ -3372,6 +3428,7 @@ class OracleIncrementalNl2SqlRepository:
                     "nullable": 1 if column.nullable else 0,
                     "comments": column.comment,
                     "samples": _canonical_json(column.sample_values),
+                    "detail": _schema_column_detail_json(column),
                 },
             )
         for detail_index, detail in enumerate(table.constraint_details):

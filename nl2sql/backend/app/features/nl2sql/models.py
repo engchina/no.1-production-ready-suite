@@ -142,6 +142,41 @@ class TimingEnvelope(BaseModel):
     stage_timings: list[StageTiming] = Field(default_factory=list)
 
 
+class SchemaAnnotation(BaseModel):
+    """表・ビュー・列に付いた Oracle の annotation（ALL_ANNOTATIONS_USAGE。#6355）。"""
+
+    name: str
+    value: str = ""
+
+
+ColumnSamplingStatus = Literal[
+    "sampled", "pii", "excluded", "unsampled_type", "empty", "failed", "not_profiled"
+]
+ColumnSamplingOverride = Literal["include", "exclude"]
+
+
+class SchemaColumnProfile(BaseModel):
+    """列の値の採取の結果（auto-ontology の取り方。#6355・D-6347）。
+
+    `sampling` が `sampled` の列だけ値の例（`SchemaColumn.sample_values`）を持つ。個人情報と
+    判定した列（`pii`）・利用者が除外した列（`excluded`）は値を採らず、LLM にも渡さない。
+    """
+
+    sampling: ColumnSamplingStatus = "not_profiled"
+    pii_category: str = ""
+    """個人情報の規則（または LLM の判定）が付けた種類。個人情報でなければ空。"""
+    pii_source: Literal["", "rules", "llm"] = ""
+    sampling_override: ColumnSamplingOverride | None = None
+    """利用者の上書き（`include` は個人情報の判定より優先して採る、`exclude` は採らない）。"""
+    distinct_ratio: float | None = None
+    is_unique: bool | None = None
+    complete_values: bool = False
+    """値の例が、この列の NULL 以外の全部の異なる値か（異なる値が少ない列）。"""
+    value_format: str = ""
+    """文字列の列の日付などの形式（全部の値が同じ形式のときだけ。例: `YYYY-MM-DD`）。"""
+    mixed_date_formats: list[str] = Field(default_factory=list)
+
+
 class SchemaColumn(BaseModel):
     """Oracle column metadata for UI schema picking."""
 
@@ -156,6 +191,8 @@ class SchemaColumn(BaseModel):
 
     SQL ドメインに対応したバージョンの dictionary から取得する。
     """
+    annotations: list[SchemaAnnotation] = Field(default_factory=list)
+    profile: SchemaColumnProfile | None = None
 
 
 class SchemaConstraintDetail(BaseModel):
@@ -196,6 +233,11 @@ class SchemaTable(BaseModel):
     columns: list[SchemaColumn] = Field(default_factory=list)
     constraints: list[str] = Field(default_factory=list)
     constraint_details: list[SchemaConstraintDetail] = Field(default_factory=list)
+    annotations: list[SchemaAnnotation] = Field(default_factory=list)
+    view_definition: str = ""
+    """ビュー・マテリアライズドビューの定義（ALL_VIEWS.TEXT / ALL_MVIEWS.QUERY）。表は空。"""
+    profiled_at: str = ""
+    """値の採取の時刻（採っていなければ空）。"""
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -315,9 +357,11 @@ class ProfileSelectAiConfig(BaseModel):
         le=SELECT_AI_MAX_TOKENS_MAX,
     )
     enforce_object_list: bool = True
+    # Select AI に DB のコメント・アノテーション・制約を渡す。既定はどれもオン（#6355。画面・
+    # Oracle の adapter と同じ）。
     comments: bool = True
-    annotations: bool = False
-    constraints: bool = False
+    annotations: bool = True
+    constraints: bool = True
     role: str = ""
     additional_instructions: str = ""
 
@@ -847,6 +891,8 @@ class DbAdminObjectDetail(BaseModel):
     comment: str = ""
     columns: list[SchemaColumn] = Field(default_factory=list)
     constraints: list[str] = Field(default_factory=list)
+    constraint_details: list[SchemaConstraintDetail] = Field(default_factory=list)
+    annotations: list[SchemaAnnotation] = Field(default_factory=list)
     ddl: str = ""
     warnings: list[str] = Field(default_factory=list)
 
@@ -3485,41 +3531,88 @@ class DomainInventoryData(BaseModel):
 DomainOperation = Literal["create", "update", "rebuild", "delete"]
 
 
-class MetadataSqlSampleTarget(MetadataSqlTarget):
-    """対象オブジェクトから代表値を取得するための列指定。"""
+class MetadataInputsRequest(BaseModel):
+    """データ準備の「情報を取得」（#6355）。選んだ表だけを共通の取得で取り直して保存する。"""
 
-    columns: list[str] = Field(default_factory=list, max_length=1000)
-
-
-class MetadataSqlSampleRequest(BaseModel):
-    """コメント/アノテーション SQL 生成前のサンプル再取得要求。"""
-
-    targets: list[MetadataSqlSampleTarget] = Field(default_factory=list, max_length=100)
-    sample_limit: int = Field(default=10, ge=0, le=100)
+    targets: list[MetadataSqlTarget] = Field(default_factory=list, max_length=100)
+    include_domains: bool = False
+    """ドメイン管理だけ: 選んだ表の列に付いた既存ドメインの定義も返す。"""
 
 
-class MetadataSqlSampleData(BaseModel):
-    """SQL 生成に渡す再取得済みサンプル。"""
+class MetadataInputObject(BaseModel):
+    """「情報を取得」で取り直した 1 つの表・ビュー（構造・注釈・値の採取の結果）。"""
 
-    sample_text: str = ""
-    sample_count: int = 0
+    owner: str
+    name: str
+    qualified_name: str
+    object_type: str = "table"
+    comment: str = ""
+    row_count: int | None = None
+    columns: list[SchemaColumn] = Field(default_factory=list)
+    constraints: list[str] = Field(default_factory=list)
+    constraint_details: list[SchemaConstraintDetail] = Field(default_factory=list)
+    annotations: list[SchemaAnnotation] = Field(default_factory=list)
+    view_definition: str = ""
+    profiled_at: str = ""
+
+
+class MetadataInputsData(BaseModel):
+    """データ準備の生成の材料（共通の取得の結果。カタログに保存したものと同じ）。"""
+
+    objects: list[MetadataInputObject] = Field(default_factory=list)
+    domains: list[DomainDefinition] = Field(default_factory=list)
+    domain_text: str = ""
     runtime: str = "deterministic"
     warnings: list[str] = Field(default_factory=list)
 
 
-class MetadataSqlGenerateRequest(BaseModel):
-    """SQL Assist comment / annotation generation input."""
+class SchemaSamplingRuleRequest(BaseModel):
+    """列ごとの値の採取の上書き（#6355）。`sampling` が None なら上書きを消して既定に戻す。"""
 
-    targets: list[MetadataSqlTarget] = Field(default_factory=list)
-    structure_text: str = ""
-    primary_key_text: str = ""
-    foreign_key_text: str = ""
-    sample_text: str = ""
-    extra_text: str = ""
+    owner: str = Field(min_length=1, max_length=128)
+    object_name: str = Field(min_length=1, max_length=128)
+    column_name: str = Field(min_length=1, max_length=128)
+    sampling: ColumnSamplingOverride | None = None
+
+
+class SchemaSamplingRule(BaseModel):
+    """保存した列ごとの値の採取の上書き。"""
+
+    owner: str
+    object_name: str
+    column_name: str
+    sampling: ColumnSamplingOverride
+    updated_at: str = ""
+
+
+class SchemaSamplingRuleData(BaseModel):
+    rule: SchemaSamplingRule | None = None
+    """保存した上書き（既定に戻したときは None）。"""
+
+
+class MetadataSqlGenerateRequest(BaseModel):
+    """コメント・アノテーション・ドメインの SQL の生成（#6355）。
+
+    材料（構造・注釈・値の採取の結果）は、画面が送る文ではなく、「情報を取得」で保存した
+    カタログから backend が読む。
+    """
+
+    targets: list[MetadataSqlTarget] = Field(default_factory=list, max_length=100)
+    extra_text: str = Field(default="", max_length=20000)
+    """利用者の追加の指示（LLM に渡す）。"""
     operation: DomainOperation = "create"
     """ドメイン管理だけが使う操作種別。コメント/アノテーションでは無視する。"""
-    domain_text: str = ""
     domains: list[DomainDefinition] = Field(default_factory=list, max_length=200)
+
+
+class AnnotationOverwrite(BaseModel):
+    """生成した annotation が、既に付いている値を上書きする所（#6355。画面で実行の前に見せる）。"""
+
+    object_name: str
+    column_name: str = ""
+    annotation_name: str
+    current_value: str = ""
+    proposed_value: str = ""
 
 
 class MetadataSqlGenerateData(BaseModel):
@@ -3536,6 +3629,8 @@ class MetadataSqlGenerateData(BaseModel):
     # 利用者向けの理由（1 文）と、「詳細」に出す失敗の元の文（理由・上限・使った token）。
     fallback_reason: str = ""
     fallback_detail: str = ""
+    annotation_overwrites: list[AnnotationOverwrite] = Field(default_factory=list)
+    """アノテーション管理だけ: 既存の annotation を別の値で上書きする所。"""
     timing: TimingEnvelope
 
 
