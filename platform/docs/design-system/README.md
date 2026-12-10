@@ -236,6 +236,7 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 - [ ] 必須の欄だけに「必須」のタグがあり、入力（または radiogroup）に `aria-required`、任意の欄と placeholder に「(任意)」が無い（adherence の lint の違反 0 件）
 - [ ] タブが ← → / Home / End で操作できる
 - [ ] タッチ端末（`pointer: coarse`）で `ToggleChip` / `Switch` の当たり判定が 44px 以上、見た目の大きさとマウス環境の当たり判定は変わらない
+- [ ] マウス環境でも、操作部品が 24px 以上か、中心から 24px の円がほかの操作部品と重ならない（WCAG 2.2 の 2.5.8。3 製品の nightly の axe の `target-size` の違反 0 件。#6290）
 - [ ] 縦に積んだ（28rem 未満の）一覧のツールバーで、検索欄と絞り込みの欄の幅がそろう（e2e の `findToolbarFieldWidthMismatch`。#1933）
 - [ ] 一覧のツールバー（`ListToolbar`）の同じ行の部品の高さと縦の中心のずれが 1px 以内（e2e の `findToolbarMisalignment`）。ツールバーの中に上のラベルの欄・`ToggleChip` が無い（`FilterSelect` / `FilterChipGroup`。#1933）
 - [ ] 375px でタブが入りきらないとき、スクロールできる方向の端だけがフェードし、キーボードで選んだタブがフェードに隠れない
