@@ -672,6 +672,33 @@ test("原文の関係は 1 回で取り切り、選んだ原文の次の段は 1
   await expectNoPageOverflow(page);
 });
 
+test("種類を選んで展開した続きを開いても別の種類は増えない", { tag: "@responsive" }, async ({ page }) => {
+  await data(page);
+  const items = Array.from({ length: 48 }, (_, i) => ({
+    unit: unit(i + 1), scope: "same_document", direction: "outgoing", relation: i === 47 ? "exception" : "reference",
+  }));
+  await page.route(/\/relations(?:\?.*)?$/, (route) => route.fulfill({ json: ok({ items, total: items.length, offset: 0, counts: {}, preview: [], has_more: false }) }));
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const canvas = canvasOf(page);
+  await expect.poll(() => graphCount(canvas, "nodes")).toBe(12);
+  const host = page.locator("[data-graph-explorer] > div").first();
+  await host.evaluate((el, id) => {
+    const cy = (el as HTMLElement & { _cyreg: { cy: { getElementById(id: string): { select(): void } } } })._cyreg.cy;
+    cy.getElementById(id).select();
+  }, hash(1));
+  await page.getByTestId("wiki-graph-selection-menu").click();
+  await page.getByRole("menuitem", { name: "関係の種類を選んで展開" }).click();
+  await page.getByRole("menuitem", { name: "参照", exact: true }).click();
+  await expect.poll(() => graphCount(canvas, "nodes")).toBe(37);
+  await host.evaluate((el, id) => {
+    const cy = (el as HTMLElement & { _cyreg: { cy: { getElementById(id: string): { emit(event: string): void } } } })._cyreg.cy;
+    cy.getElementById("more:" + id).emit("dbltap");
+  }, hash(1));
+  await expect.poll(() => graphCount(canvas, "nodes")).toBe(48);
+});
+
 test("関係の読み込みの失敗は詳細の同じ場所で再試行でき、Wiki 権限の無い利用者は開けない", async ({ page }, info) => {
   const control = await data(page, { calls: [], failRelations: true });
   await begin(page);
@@ -855,7 +882,7 @@ test("関係の詳細の長い名前は欄の幅で折り返し、画面に横�
   // 関係の先の原文の見出しとファイル名を長くする（合わせて 100 字を超える。#6054）。
   const long = { label: "第三条（" + "合成の長い見出し".repeat(8) + "）", document_name: "A".repeat(24) + "_" + "合成の長い資料名".repeat(8) + ".json" };
   await page.route(/\/relations(?:\?.*)?$/, (r) =>
-    r.fulfill({ json: ok({ items: related.slice(0, 3).map((item) => ({ ...item, unit: { ...item.unit, ...long } })), total: 3, offset: 0, counts: {}, preview: [], has_more: false }) }),
+    r.fulfill({ json: ok({ items: [...related.slice(0, 3), { ...related[0], relation: "warning" }].map((item) => ({ ...item, unit: { ...item.unit, ...long } })), total: 4, offset: 0, counts: {}, preview: [], has_more: false }) }),
   );
   await begin(page);
   await rowCheckbox(page, 1).check();
@@ -872,7 +899,8 @@ test("関係の詳細の長い名前は欄の幅で折り返し、画面に横�
   if (info.project.name === "mobile") await page.getByRole("button", { name: "詳細を開く", exact: true }).click();
   const edgeDetail = page.getByTestId("wiki-edge-detail");
   await expect(edgeDetail).toBeVisible();
-  await expect(edgeDetail.getByRole("region", { name: "関係の始点の原文", exact: true }).first()).toContainText("照合済みの合成原文");
+  await expect(edgeDetail.getByRole("region", { name: "関係の始点の原文", exact: true })).toContainText("照合済みの合成原文");
+  await expect(edgeDetail.getByRole("heading", { name: "例外・警告" })).toBeVisible();
   const name = long.label + "（" + long.document_name + "）";
   const end = edgeDetail.getByRole("button", { name, exact: true });
   await expect(end).toBeVisible();

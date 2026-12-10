@@ -55,7 +55,7 @@ export function RelationInspector({ scope, edge, edges, nodes, onPick }: { scope
         })}
       </dl>
       {relation && source?.kind === "unit" && (
-        <section className="grid min-w-0 gap-2" aria-label={t("wiki.graph.relationSource")}>
+        <div className="grid min-w-0 gap-2">
           <h4 className="text-sm font-semibold">{t("wiki.graph.relationSource")}</h4>
           {original.isPending ? <Skeleton className="h-8" /> : original.isError ? (
             <ApiErrorState error={original.error} fallback={t("wiki.graph.sourceError")} onRetry={() => void original.refetch()} />
@@ -69,7 +69,7 @@ export function RelationInspector({ scope, edge, edges, nodes, onPick }: { scope
               </ul>
             </ListScrollRegion>
           ) : <p className="text-sm text-fg-muted">{t("wiki.graph.noRelationSource")}</p>}
-        </section>
+        </div>
       )}
     </div>
   );
