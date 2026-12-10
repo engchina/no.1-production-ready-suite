@@ -15,6 +15,7 @@ import {
   ListToolbar,
   OffsetPagination,
   offsetForPage,
+  ClampedText,
   RowTitleButton,
   FilterSelect,
   isFilterActive,
@@ -483,10 +484,10 @@ function FeedbackList({
               title={questionSummary(item)}
               maxLines={2}
               subtitle={<>
-                <span className="hidden lg:block truncate text-xs text-fg-muted">{item.search_answer_profile_name ?? t("feedback.list.unknownSearchAnswerProfile")}</span>
+                <span className="hidden text-xs text-fg-muted lg:block">{item.search_answer_profile_name ?? t("feedback.list.unknownSearchAnswerProfile")}</span>
                 <span className="lg:hidden"><QuestionMeta item={item} />
                   <span className="mt-1 block text-xs text-fg-muted">{item.reason ? t(FEEDBACK_REASON_LABEL_KEYS[item.reason]) : ""}</span>
-                  {item.comment_preview ? <span className="mt-1 line-clamp-2 text-xs text-fg-muted">{item.comment_preview}</span> : null}
+                  {item.comment_preview ? <ClampedText as="span" text={item.comment_preview} className="mt-1 text-xs text-fg-muted" /> : null}
                 </span>
               </>}
               current={item.feedback_id === selectedId}
@@ -497,8 +498,8 @@ function FeedbackList({
           ),
         },
         { key: "rating", header: t("feedback.filters.rating"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[18%]", className: "align-top", render: (item) => <RatingBadge rating={item.rating} /> },
-        { key: "reason", header: t("feedback.detail.reason"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.reason ? <span className="line-clamp-2" title={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}>{t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}</span> : "—" },
-        { key: "comment", header: t("feedback.detail.comment"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => <span className="line-clamp-2" title={item.comment_preview ?? undefined}>{item.comment_preview ?? (item.has_comment ? t("feedback.list.hasComment") : "—")}</span> },
+        { key: "reason", header: t("feedback.detail.reason"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.reason ? <ClampedText as="span" text={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])} /> : "—" },
+        { key: "comment", header: t("feedback.detail.comment"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.comment_preview ? <ClampedText as="span" text={item.comment_preview} /> : (item.has_comment ? t("feedback.list.hasComment") : "—") },
         { key: "date", header: t("feedback.table.date"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[14%]", className: "align-top tabular-nums", render: (item) => formatDateTime(item.created_at) },
       ]}
       rows={items}

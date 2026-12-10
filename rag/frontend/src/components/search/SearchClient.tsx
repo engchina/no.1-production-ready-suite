@@ -832,7 +832,7 @@ export function SearchClient() {
                   <CardContent className="space-y-3 pt-4">
                     {answerModel ? (
                       <h3
-                        className="min-w-0 break-words border-b border-border pb-2 text-sm font-semibold text-fg [overflow-wrap:anywhere]"
+                        className="min-w-0 border-b border-border pb-2 text-sm font-semibold text-fg [overflow-wrap:anywhere]"
                         title={answerModel}
                         data-testid="search-answer-model-heading"
                       >

@@ -13,6 +13,7 @@ import {
   SearchField,
   TableSkeleton,
   TimedLoadingState,
+  ClampedText,
   FilterChipGroup,
   isFilterActive,
   DEFAULT_PAGE_SIZE,
@@ -335,11 +336,12 @@ function knowledgeBaseColumns({
             to={`${APP_ROUTES.knowledgeBases}/${knowledgeBase.id}`}
             className="block max-w-full font-medium text-accent-fg hover:underline"
           >
-            {/* 狭い画面は折り返して全体を見せ、列のある画面では 1 行に省略する（#6297）。 */}
-            <span className="block [overflow-wrap:anywhere] md:truncate">{knowledgeBase.name}</span>
+            {/* 名前は切らずに列の幅で折り返す（#6320）。 */}
+            <span className="block [overflow-wrap:anywhere]">{knowledgeBase.name}</span>
           </Link>
+          {/* 説明は 2 行で省略する。全文は名前のリンク先の詳細で読める（#6320）。 */}
           {knowledgeBase.description ? (
-            <p className="mt-1 line-clamp-1 text-xs text-fg-muted [overflow-wrap:anywhere]">{knowledgeBase.description}</p>
+            <ClampedText text={knowledgeBase.description} className="mt-1 text-xs text-fg-muted" />
           ) : null}
         </>
       ),

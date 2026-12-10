@@ -237,7 +237,7 @@ export function RunFactList({ facts, className, testId }: { facts: readonly RunF
           <dt className="text-xs text-fg-muted">{fact.label}</dt>
           <dd
             className={cn(
-              "mt-0.5 break-words text-fg [overflow-wrap:anywhere]",
+              "mt-0.5 text-fg [overflow-wrap:anywhere]",
               fact.mono && cn(RUN_FACT_IDENTIFIER_CLASS, "leading-5"),
               fact.tabular && "tnum"
             )}
@@ -365,7 +365,7 @@ export function RunSummary({
         {alert}
         <div className="min-w-0" data-run-question="">
           <p className="text-xs text-fg-muted">{labels.question}</p>
-          <div className="mt-1 whitespace-pre-wrap break-words text-sm text-fg [overflow-wrap:anywhere]">{question}</div>
+          <div className="mt-1 whitespace-pre-wrap text-sm text-fg [overflow-wrap:anywhere]">{question}</div>
         </div>
         <RunFactList facts={facts} />
       </CardContent>

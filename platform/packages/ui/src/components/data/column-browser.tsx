@@ -225,7 +225,7 @@ export function ColumnBrowser({
                                 className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
                               >
                                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                  <span className="break-words text-sm font-medium text-fg [overflow-wrap:anywhere]">
+                                  <span className="text-sm font-medium text-fg [overflow-wrap:anywhere]">
                                     {item.label}
                                   </span>
                                   {item.meta ? (

@@ -65,6 +65,7 @@ updated: 2026-12-10
 | Tabs — 変更（#542）: エラーのあるタブ | [components-layout.md](./components-layout.md) |
 | Disclosure — **新規** / DisclosureChevron — 変更（#397） | [components-controls.md](./components-controls.md) |
 | RowTitleButton — **新規**（#421） | [components-lists.md](./components-lists.md) |
+| ClampedText — **新規**（#6320） | [components-lists.md](./components-lists.md) |
 | 必須の表示: RequiredBadge — 変更 / FieldLabel・FieldLegend・Fieldset — **新規**（#531） | [components-fields.md](./components-fields.md) |
 | IdentifierText / IdentifierList — **新規**（#6299） | [components-lists.md](./components-lists.md) |
 | SearchField — **新規**（#535） | [components-lists.md](./components-lists.md) |

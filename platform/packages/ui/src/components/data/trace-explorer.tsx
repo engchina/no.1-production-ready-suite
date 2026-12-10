@@ -161,7 +161,7 @@ export function TraceExplorer({ steps: inputSteps, hierarchyOrdered = false, for
               <Button variant="ghost" size="sm" className="@4xl:hidden" icon={ArrowLeft} onClick={() => { setMobileDetail(false); requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()); }}>{labels.backToList}</Button>
               <div className="flex gap-1"><Button variant="ghost" size="sm" icon={ArrowUp} iconOnly aria-label={labels.previous} disabled={selectedIndex <= 0} onClick={() => move(-1)} /><Button variant="ghost" size="sm" icon={ArrowDown} iconOnly aria-label={labels.next} disabled={selectedIndex < 0 || selectedIndex >= filtered.length - 1} onClick={() => move(1)} /></div>
             </div>
-            <h4 id={`${id}-selected`} ref={titleRef} tabIndex={-1} className={cn("break-words font-normal leading-5 text-fg [overflow-wrap:anywhere]", runTimelineNameClass(size))}>{selected?.label ?? labels.choose}</h4>
+            <h4 id={`${id}-selected`} ref={titleRef} tabIndex={-1} className={cn("font-normal leading-5 text-fg [overflow-wrap:anywhere]", runTimelineNameClass(size))}>{selected?.label ?? labels.choose}</h4>
             {selected ? <>
               <p className="my-2 flex min-w-0 items-center gap-2 text-xs leading-5 text-fg-muted"><RunStepStatusIcon status={selected.status} retry={selected.retry} spin={isLeaf(selected)} size={RUN_TIMELINE_CHEVRON_SIZE[size]} />{runLabels.stepStatus[selected.retry ?? selected.status]} · <span data-trace-duration="" className={stepDurationMs(selected) != null ? "tnum" : undefined}>{formatRunDuration(stepDurationMs(selected), runLabels.notRecorded)}</span></p>
               <div className="grid min-w-0 gap-1" data-trace-inspector-content="">

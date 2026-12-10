@@ -393,7 +393,7 @@ function AuditRecordsTable({ records }: { records: ToolCallAuditRecord[] }) {
       className: "w-72 min-w-48 max-w-72",
       render: (record) => (
         <>
-          <p className="break-words text-sm font-medium text-fg [overflow-wrap:anywhere]">{record.run_goal}</p>
+          <p className="text-sm font-medium text-fg [overflow-wrap:anywhere]">{record.run_goal}</p>
           {/* ID は 1 行に収めて省略し、全体は title とコピーで見せる（#6299）。 */}
           <div className="mt-1 text-xs text-fg-muted">
             <IdentifierText value={record.run_id} truncate copy={identifierCopyLabels(t("audit.runId"))} />
@@ -469,7 +469,7 @@ function AuditRecordsTable({ records }: { records: ToolCallAuditRecord[] }) {
         record.guardrail_warnings.length ? (
           <div className="space-y-1">
             {record.guardrail_warnings.map((warning) => (
-              <p key={warning} className="break-words text-xs text-warning-fg [overflow-wrap:anywhere]">
+              <p key={warning} className="text-xs text-warning-fg [overflow-wrap:anywhere]">
                 {warning}
               </p>
             ))}
