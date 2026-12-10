@@ -94,6 +94,7 @@ test.describe("「AI 活用」のデータの見え方（#1889）", { tag: "@res
   test("system_admin は他の利用者の会話を利用者つきで見られるが、閲覧だけで入力欄と評価を出さない", async ({
     page,
     mockApi,
+    isMobile,
   }) => {
     mockApi.state.creatorDisplayNames[OTHER_USER] = "アリス";
     seedRun(mockApi, "run-alice", "アリスの質問", OTHER_USER);
@@ -118,14 +119,21 @@ test.describe("「AI 活用」のデータの見え方（#1889）", { tag: "@res
     await expect(page.getByTestId("chat-feedback-run-alice")).toHaveCount(0);
     // 回答の作成中ではないので停止も出さない。送る前の案内（#1954）は出さない。
     await expect(page.getByTestId("chat-read-only-stop")).toHaveCount(0);
-    // 削除は運用の操作として出し、名前の変更は持ち主だけなので出さない（共通の canRename）。
-    await expect(page.getByRole("button", { name: /「アリスの質問」を削除/ })).toHaveCount(1);
-    await expect(page.getByRole("button", { name: /「アリスの質問」の名前を変更/ })).toHaveCount(0);
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth
     );
     expect(overflow).toBeLessThanOrEqual(0);
+
+    // 削除は運用の操作として出し、名前の変更は持ち主だけなので出さない（共通の canRename）。行の操作は履歴の中で数える。
+    // 375px のシートは会話を選ぶと閉じる。閉じる動きの途中の行を数えると、動きの速さで結果が変わる（#6340）ので、
+    // 閉じ終わってから開き直す（desktop の履歴は開いたまま）。
+    if (isMobile) {
+      await expect(history).toBeHidden();
+      await toggle.click();
+    }
+    await expect(history.getByRole("button", { name: /「アリスの質問」を削除/ })).toBeVisible();
+    await expect(history.getByRole("button", { name: /「アリスの質問」の名前を変更/ })).toHaveCount(0);
   });
 
   test("system_admin は他の利用者の会話の確認に答えず、停止と承認の判断はできる", async ({
