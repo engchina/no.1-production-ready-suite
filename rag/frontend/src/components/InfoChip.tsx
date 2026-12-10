@@ -26,7 +26,8 @@ export interface InfoChipProps {
  *   （`rounded-full` のまま折り返すと両端が半円になり、行の端の文字が角の外へ出る。decisions-lists-chat.md
  *   「一覧の表のセルの文字」#6337）。
  * - 識別子は呼ぶ側が `IdentifierText`（区切りの位置でだけ折る）に包む。`IdentifierText` は自分の `overflow-wrap` を持つので、
- *   このチップの `anywhere` は識別子の語の途中の折り返しにならない。
+ *   このチップの `anywhere` は識別子の語の途中の折り返しにならない。ボタン・リンクの中に置くときは `InfoChipIdentifier` で包む。
+ * - `relative`: 中の `sr-only`（absolute）の包含ブロックをチップにする（画面の外枠をはみ出させない）。
  */
 export function InfoChip({
   children,
@@ -41,7 +42,7 @@ export function InfoChip({
       data-info-chip=""
       data-testid={testId}
       className={cn(
-        "inline-flex min-w-0 max-w-full items-start gap-1 rounded-xl border border-border bg-surface-sunken text-xs text-fg-muted [overflow-wrap:anywhere]",
+        "relative inline-flex min-w-0 max-w-full items-start gap-1 rounded-xl border border-border bg-surface-sunken text-xs text-fg-muted [overflow-wrap:anywhere]",
         size === "sm" ? "px-2 py-0.5" : "px-2.5 py-1",
         className
       )}
@@ -50,5 +51,22 @@ export function InfoChip({
       {Icon ? <Icon size={14} className="mt-px shrink-0" aria-hidden /> : null}
       <span className="min-w-0">{children}</span>
     </Tag>
+  );
+}
+
+/**
+ * 名前を持つ要素（ボタン・リンク）の中のチップに置く識別子（#6344）。Chromium は `<wbr>` の位置ごとに読み上げ名へ空白を入れる
+ * （`tbl- 1 / local_ text_ structure`）ので、見た目の `IdentifierText` / `IdentifierList`（`children`）を読み上げから外し、
+ * 元の値（`label`。並びは「, 」でつなぐ）を `sr-only` で読み上げ名に残す（decisions-lists-chat.md「識別子の見せ方」）。
+ * ボタン全体の `aria-label` にすると、ボタンの中の本文などほかの文字が読み上げ名から消えるので使わない。
+ */
+export function InfoChipIdentifier({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <span aria-hidden="true" className="block">
+        {children}
+      </span>
+      <span className="sr-only">{label}</span>
+    </>
   );
 }

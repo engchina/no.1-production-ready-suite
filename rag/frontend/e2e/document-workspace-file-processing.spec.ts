@@ -2,6 +2,7 @@ import { findLoadingStandardViolations } from "../../../platform/packages/ui/e2e
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
 import {
+  chromiumAccessibleNames,
   expectInfoChipsFit,
   expectNoPageOverflow,
   LONG_CHIP_EN,
@@ -439,12 +440,25 @@ test("文書の詳細のチップは長い値を「…」で切らず、カー�
   await expect(longElement.locator("[data-info-chip] [data-identifier='wrap']")).toHaveCount(1);
   const japaneseParser = panel.getByRole("button", { name: /交通費は1000円/ });
   await expectInfoChipsFit(japaneseParser, [LONG_CHIP_JA]);
+  // ボタンの読み上げ名（Chromium の AX tree）には、識別子を元の値のまま 1 回だけ残す（<wbr> の空白を入れない）。
+  const elementNames = await chromiumAccessibleNames(page, "button");
+  expect(elementNames.find((name) => name.includes("経費申請") && name.includes("el-0000"))).toContain(
+    "el-0000 / local_text_structure"
+  );
+  const longElementName = elementNames.find((name) => name.includes("合成の長い要素です。")) ?? "";
+  expect(longElementName).toContain(`${LONG_CHIP_EN} / ${LONG_CHIP_EN}`);
+  expect(longElementName.split(LONG_CHIP_EN).length - 1, "識別子を読み上げ名に二重に入れない").toBe(2);
+  expect(elementNames.join("\n"), "読み上げ名に <wbr> の空白を入れない").not.toMatch(/(?:el|tbl)- \d|local_ text/);
 
   // Chunk: 章節の経路（名前は折り返す）と要素 ID の並び（IdentifierList）。
   await page.getByRole("tab", { name: /Chunk \/ Citation/ }).click();
   const chunk = panel.getByRole("button", { name: /交通費は1000円/ });
   await expect(chunk).toBeVisible();
   await expectInfoChipsFit(chunk, [LONG_CHIP_JA, LONG_CHIP_EN]);
+  const chunkNames = await chromiumAccessibleNames(page, "button");
+  expect(chunkNames.find((name) => name.includes("交通費は1000円"))).toContain(`${LONG_CHIP_EN}, tbl-1`);
+  expect(chunkNames.find((name) => name.includes("経費申請の概要です。"))).toContain("el-0000");
+  expect(chunkNames.join("\n"), "読み上げ名に <wbr> の空白を入れない").not.toMatch(/(?:el|tbl)- \d/);
 
   // 工程ごとの実行状況の印: 解析の版・埋め込みモデルの長い値も行の外へ出ない。
   await page.getByText("処理の詳細(診断)").click();

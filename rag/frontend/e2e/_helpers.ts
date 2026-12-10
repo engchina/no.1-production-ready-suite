@@ -519,26 +519,47 @@ export const LONG_CHIP_JA = "合成の長い値" + "あいうえおかきくけ�
  * `container` の中の RAG のチップ（`InfoChip`。`[data-info-chip]`）が、値を「…」で省略せず・`title` に頼らず、
  * `container` の外へはみ出さないこと。`longTexts` を含むチップは折り返して 2 行以上で、角は 12px の角丸
  * （rounded-full の半円にしない）（#6344。decisions-lists-chat.md「一覧の表のセルの文字」）。
+ *
+ * チップの外枠の位置だけでなく、中の文字（テキストノードの描かれる範囲）がチップと置き場所の右端を越えないこと、
+ * チップ自身に横のあふれ（`scrollWidth > clientWidth`）が無いことも見る（`overflow` の値に関係なく。枠は収まっていて
+ * 文字だけが枠の外へ描かれる崩れを見逃さない）。読み上げだけの `sr-only` は除く。
  */
 export async function expectInfoChipsFit(container: Locator, longTexts: readonly string[]): Promise<void> {
   await expect(container.locator("[data-info-chip]").first()).toBeVisible();
   const result = await container.evaluate((root, texts) => {
     const box = root.getBoundingClientRect();
+    const visible = (element: Element) => !element.closest(".sr-only");
     return Array.from(root.querySelectorAll<HTMLElement>("[data-info-chip]"))
       .filter((chip) => chip.getClientRects().length > 0)
       .map((chip) => {
         const rect = chip.getBoundingClientRect();
-        const text = (chip.textContent ?? "").trim();
-        const clipped = [chip, ...Array.from(chip.querySelectorAll<HTMLElement>("*"))].some(
+        // 見えている文字（読み上げだけの sr-only を除く）。
+        const shown = chip.cloneNode(true) as HTMLElement;
+        shown.querySelectorAll(".sr-only").forEach((element) => element.remove());
+        const fullText = (shown.textContent ?? "").trim();
+        const descendants = Array.from(chip.querySelectorAll<HTMLElement>("*")).filter(visible);
+        const clipped = descendants.some(
           (element) => element.scrollWidth - element.clientWidth > 1 && getComputedStyle(element).overflowX !== "visible"
         );
+        // 中の文字が描かれる範囲の右端（テキストノードごと）。
+        let textRight = 0;
+        const walker = document.createTreeWalker(chip, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.parentElement || !visible(node.parentElement) || !(node.textContent ?? "").trim()) continue;
+          range.selectNodeContents(node);
+          textRight = Math.max(textRight, range.getBoundingClientRect().right);
+        }
+        const elementRight = Math.max(0, ...descendants.map((element) => element.getBoundingClientRect().right));
         return {
-          text: text.slice(0, 24),
-          fullText: text,
-          long: texts.some((value) => text.includes(value)),
+          text: fullText.slice(0, 24),
+          fullText,
+          long: texts.some((value) => fullText.includes(value)),
           title: chip.hasAttribute("title") || chip.querySelector("[title]") ? "title" : null,
           clipped,
+          selfOverflow: chip.scrollWidth - chip.clientWidth,
           outside: rect.left < box.left - 1 || rect.right > box.right + 1,
+          contentOutside: Math.max(textRight, elementRight) > Math.min(rect.right, box.right) + 1,
           height: rect.height,
           radius: getComputedStyle(chip).borderTopLeftRadius,
         };
@@ -551,7 +572,28 @@ export async function expectInfoChipsFit(container: Locator, longTexts: readonly
     expect(chip.clipped, `${chip.text} を「…」で切らない`).toBe(false);
     expect(chip.title, `${chip.text} は title に頼らない`).toBeNull();
     expect(chip.outside, `${chip.text} が置き場所の外へ出ない`).toBe(false);
+    expect(chip.selfOverflow, `${chip.text} の中身がチップの横にあふれない`).toBeLessThanOrEqual(1);
+    expect(chip.contentOutside, `${chip.text} の文字がチップ・置き場所の右端を越えない`).toBe(false);
     expect(chip.radius, `${chip.text} の角は 12px の角丸`).toBe("12px");
     if (chip.long) expect(chip.height, `${chip.text} は折り返して 2 行以上`).toBeGreaterThan(30);
+  }
+}
+
+/**
+ * Chromium の読み上げ名（CDP の `Accessibility.getFullAXTree`）で、`role` の要素の名前を返す（#6344）。Playwright の
+ * `getByRole` の名前は自前の計算で、Chromium が `<wbr>` の位置ごとに入れる空白を再現しないので、読み上げ名はこちらで確かめる。
+ */
+export async function chromiumAccessibleNames(page: Page, role: string): Promise<string[]> {
+  const client = await page.context().newCDPSession(page);
+  try {
+    await client.send("Accessibility.enable");
+    const { nodes } = (await client.send("Accessibility.getFullAXTree")) as {
+      nodes: Array<{ ignored?: boolean; role?: { value?: string }; name?: { value?: string } }>;
+    };
+    return nodes
+      .filter((node) => !node.ignored && node.role?.value === role)
+      .map((node) => String(node.name?.value ?? ""));
+  } finally {
+    await client.detach();
   }
 }

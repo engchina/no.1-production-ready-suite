@@ -37,7 +37,7 @@ import { tableCellKey, tableCellRef } from "@/lib/table-cell-focus";
 
 import { DocumentSectionsPanel } from "./DocumentSectionsPanel";
 import { ExtractedText } from "./extraction-bits";
-import { InfoChip } from "@/components/InfoChip";
+import { InfoChip, InfoChipIdentifier } from "@/components/InfoChip";
 
 /**
  * 要素の本文の表示。表の HTML を含むときだけ、根拠の抜粋と同じ共通の関数で「セル | セル」の行にする（#2387）。
@@ -466,6 +466,7 @@ function ElementItem({
   originalSource?: ReactNode;
 }) {
   const id = elementKey(element);
+  const elementIdentifier = element.source_parser ? `${id} / ${element.source_parser}` : id;
   const lowConfidence = typeof element.confidence === "number" && element.confidence < 0.65;
   const vision = elementVision(element);
   return (
@@ -528,9 +529,11 @@ function ElementItem({
           {vision?.excluded ? (
             <InfoChip icon={ImageIcon}>{t("flow.extraction.vision.excluded")}</InfoChip>
           ) : null}
-          {/* 要素 ID と解析名は識別子なので、区切りの位置でだけ折る（IdentifierText。#6344）。 */}
+          {/* 要素 ID と解析名は識別子なので、区切りの位置でだけ折る（IdentifierText。ボタンの読み上げ名は元の値。#6344）。 */}
           <InfoChip icon={Hash}>
-            <IdentifierText value={element.source_parser ? `${id} / ${element.source_parser}` : id} />
+            <InfoChipIdentifier label={elementIdentifier}>
+              <IdentifierText value={elementIdentifier} />
+            </InfoChipIdentifier>
           </InfoChip>
         </div>
       </button>
