@@ -1,0 +1,99 @@
+---
+title: "UI の品質の基準と確かめ方の対応表"
+version: 1.0.0
+status: approved
+owner: platform
+created: 2026-12-10
+updated: 2026-12-10
+---
+
+# UI の品質の基準と確かめ方の対応表
+
+> 扱う範囲: 3 製品と共通の画面が満たす品質の基準（アクセシビリティ・操作・狭い画面・状態・文言・統一）ごとに、規則の正本・確かめ方・抜けを 1 行で対応させる表（#6302）。規則の本文は書かない（各行の正本にある）。
+> 使い方: UI の Issue を書くとき・UI の PR をレビューするときに、触る行を選んで `完了条件` と `検証結果` に書く（[ui.md](../../../docs/agents/ui.md)「UI の作業の流れ」）。月次の巡回（[ui-audit](../../scripts/ui-audit/audit.mjs)）の結果でこの表を直す。
+
+## 確かめ方の種類
+
+| 記号 | 確かめ方 | 走る時 | どこ |
+|---|---|---|---|
+| L | 遵守の lint（違反は CI で止まる） | commit の前・PR | [adherence.oxlintrc.json](./adherence.oxlintrc.json)。規則のテストは `rag/frontend/src/design-system-adherence.test.ts` |
+| E | e2e の共通の検査（合成のデータ。desktop / 375px） | PR（影響する spec）・nightly（全件） | `platform/packages/ui/e2e/`（`layout-checks.ts`・`loading-checks.ts`・`field-load-failure.ts`・`font-checks.ts` など）と各製品の spec |
+| X | axe（WCAG 2.2 の A・AA の tag。serious / critical を失敗。[D-6302](../../../docs/decisions/D-6302-wcag-aa.md)） | nightly | 3 製品の `a11y.nightly.spec.ts`（ナビの全画面。ライト / ダーク） |
+| U | 単体テスト（部品の属性・トークンの値） | PR | `platform/packages/ui/tests/` |
+| R | 実データの巡回（文字の切れ・横あふれ・小さい操作・axe。画像は人が見る） | 月次・大きな UI の変更の後 | [platform/scripts/ui-audit/audit.mjs](../../scripts/ui-audit/audit.mjs) |
+| A | AI のレビュー（UI の観点） | commit の前・MEDIUM 以上の PR | [review-rules.md](../../../docs/agents/review-rules.md)「UI の観点」 |
+| M | 手の確認（PR の `検証結果` に書く） | UI の PR | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」・[README §9](./README.md) |
+
+**機械で確かめられる行は L・E・X・U に寄せる。** 同じ指摘が A・M・R で 3 回出たら、機械の検査を足す Issue を作る（[knowledge.md](../../../docs/agents/knowledge.md)「知見の蓄積」と同じ基準）。合成のデータの検査（E・X）は、候補のある選択肢・あふれる長い文字・mock していない API の画面を通らないので、R で補う（#6292〜#6294 は R で見つかった）。
+
+## 1. アクセシビリティ（WCAG 2.2 の A・AA）
+
+時間のあるメディア（1.2.x の字幕・音声解説）は、製品に動画・音声が無いので対象外。
+
+| 達成基準 | 規則の正本 | 確かめ方 | 抜け |
+|---|---|---|---|
+| 1.1.1 非テキスト（アイコンだけのボタンの名前・装飾のアイコンを隠す） | [components-controls.md](./components-controls.md)（`Button` の `iconOnly` は `aria-label` 必須） | X・U・A | — |
+| 1.3.1 情報と関係（見出し・リスト・表・欄とラベルの結び付き） | [README §9](./README.md)・[components-fields.md](./components-fields.md)・[components-lists.md](./components-lists.md) | X・L（`<table>`・`<select>`・`<details>` の手書きを止める）・A | — |
+| 1.3.2 意味のある順序・1.3.3 感覚的な特徴（「右のボタン」と位置で指さない） | [ui.md](../../../docs/agents/ui.md)（欄の説明。#6255） | A・M | #6301（文言の検査） |
+| 1.3.4 表示の向き・1.4.10 リフロー（375px で横にスクロールしない） | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」 | E（`measureHorizontalOverflow`）・R | #6297（表の狭い画面の見せ方） |
+| 1.3.5 入力の目的（`autocomplete`） | [components-fields.md](./components-fields.md) | A | — |
+| 1.4.1 色だけで示さない | [README §9](./README.md)（`StatusBadge` のアイコン） | U・M（グレースケール） | — |
+| 1.4.3 文字のコントラスト 4.5:1・1.4.11 非テキストのコントラスト 3:1 | [tokens.md](./tokens.md)（トークンごとの比） | U（`tokens-css.test.ts`）・X・L（生の色を止める） | — |
+| 1.4.4 文字の拡大 200%・1.4.12 文字の間隔 | [tokens.md](./tokens.md)（rem の型のスケール） | L（px の文字サイズを止める）・M | 200% の確認の手順が無い（月次の巡回で 1 画面ずつ） |
+| 1.4.13 ホバー・フォーカスで出る内容（Esc で消せる・消えない） | [decisions-controls.md](./decisions-controls.md)（Tooltip） | U・M | — |
+| 2.1.1 キーボード（スクロールする領域に届く・全操作がキーで） | [components-lists.md](./components-lists.md)・[ui.md](../../../docs/agents/ui.md)「禁止事項」 | X（`scrollable-region-focusable`）・L（スクロールする `<pre>`。#6293）・M | — |
+| 2.1.2 キーボードの罠が無い・2.4.3 フォーカスの順序 | [components-layout.md](./components-layout.md)（ダイアログ・シート） | U・M | — |
+| 2.2.1 時間の調整（自動で消える通知） | [messaging.md](../ux-contracts/messaging.md) | U・M | — |
+| 2.3.1 点滅・2.3.3 相当の動きの抑制（`prefers-reduced-motion`） | [decisions-layout.md](./decisions-layout.md)・[decisions-controls.md](./decisions-controls.md) | M | — |
+| 2.4.1 ブロックのスキップ（本文へスキップ） | [README §9](./README.md) | E・M | — |
+| 2.4.2 ページのタイトル・2.4.6 見出しとラベル | [page-archetypes.md](../ux-contracts/page-archetypes.md) | X・R（h1 が 1 つ） | — |
+| 2.4.7 フォーカスの表示 | [README §9](./README.md)・[ui.md](../../../docs/agents/ui.md)「禁止事項」 | L（ring・`outline-none` の単独を止める）・M | — |
+| 2.4.11 フォーカスが隠れない（固定のヘッダー・下部の固定の行の下に隠れない） | （規則なし） | M | 抜け: 規則と確かめ方が無い（`PageHeader` は sticky。#6303） |
+| 2.5.3 名前に見えている文字を含む | [components-lists.md](./components-lists.md)（ListPicker。#6292） | X（`label-content-name-mismatch`）・R | — |
+| 2.5.7 ドラッグの代わりの操作 | （規則なし） | M | 抜け: 図・分割の境界・ファイルのドロップの代わりの操作の確認（#6303） |
+| 2.5.8 操作の大きさ 24px | [README §9](./README.md) | X（`target-size`）・R | — |
+| 3.1.1 ページの言語・3.1.2 部分の言語 | [tokens.md](./tokens.md)・[components-evidence.md](./components-evidence.md)（`lang`） | X・U | — |
+| 3.2.1〜3.2.2 フォーカス・入力で勝手に移らない・3.2.3〜3.2.4 ナビと名前の一貫性 | [page-archetypes.md](../ux-contracts/page-archetypes.md)・[shared-features.md](../../../docs/agents/shared-features.md) | A・M | — |
+| 3.2.6 同じ場所の助け | （規則なし） | M | 抜け: 助けの導線の置き場所の規則（#6303） |
+| 3.3.1 エラーの特定・3.3.3 エラーの直し方の提案 | [messaging.md](../ux-contracts/messaging.md)・[decisions-controls.md](./decisions-controls.md)（欄の直下） | L（`role="alert"` の手書きを止める）・U・A | — |
+| 3.3.2 ラベルと説明（必須の表示） | [decisions-controls.md](./decisions-controls.md) | L（「(任意)」・必須の手書きを止める）・X | — |
+| 3.3.4 誤りの防止（消す・戻せない操作の確認） | [buttons.md](../ux-contracts/buttons.md) | A・M | — |
+| 3.3.7 入力の重複・3.3.8 認証の手間（貼り付けを止めない） | （規則なし） | M | 抜け: ログインとウィザードの確認（#6303） |
+| 4.1.2 名前・役割・値 | [components-*.md](./components-reference.md) | X・U | — |
+| 4.1.3 状態のメッセージ（`role="status"`・`aria-live`） | [messaging.md](../ux-contracts/messaging.md) | U・L・A | — |
+
+## 2. 操作と配置
+
+| 基準 | 規則の正本 | 確かめ方 | 抜け |
+|---|---|---|---|
+| 共有の部品を使う（部品・トークンを製品で作らない） | [ARCHITECTURE.md](./ARCHITECTURE.md)・[ui.md](../../../docs/agents/ui.md) | L・A | — |
+| 操作部品の高さと幅（トークン） | [ui.md](../../../docs/agents/ui.md)「操作部品の高さと幅」 | L・E | — |
+| 画面の型（一覧・詳細・作成・編集・設定）と確定の行の置き場所 | [page-archetypes.md](../ux-contracts/page-archetypes.md)・[buttons.md](../ux-contracts/buttons.md) | L（`PageHeader` の actions）・A | — |
+| 狭い画面（375px）で主な情報と操作が画面の中にある | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」 | E（横あふれ）・R | #6297（表）・#6296（ドロップ領域） |
+| 文字を切らない（省略するなら全体を見る手段がある） | [ui.md](../../../docs/agents/ui.md) | R | #6299（識別子の折り返し）・#6296 |
+| 一覧の並び・件数・ページング | [D-1952](../../../docs/decisions/D-1952-list-default-page-size-25.md)・[components-lists.md](./components-lists.md) | U・L（一覧の高さ） | — |
+| 一覧のツールバー（検索欄・絞り込み） | [components-lists.md](./components-lists.md) | L（`SearchField`）・E（ツールバーの高さと幅） | #6298（検索欄のラベル） |
+
+## 3. 状態とメッセージ
+
+| 基準 | 規則の正本 | 確かめ方 | 抜け |
+|---|---|---|---|
+| 読み込み中（領域の先頭に 1 つ・時間で段階） | [ui.md](../../../docs/agents/ui.md)「読み込み中」 | E（`loading-checks.ts`）・L（Spinner の直置き） | — |
+| 空・取得の失敗・再試行 | [messaging.md](../ux-contracts/messaging.md) | E（`field-load-failure.ts`）・L・X（失敗の画面） | — |
+| 操作の結果（成功・失敗の置き場所） | [messaging.md](../ux-contracts/messaging.md)・[buttons.md](../ux-contracts/buttons.md) | L・A | — |
+| ライト / ダーク | [tokens.md](./tokens.md) | X（両方）・M | — |
+
+## 4. 文言
+
+| 基準 | 規則の正本 | 確かめ方 | 抜け |
+|---|---|---|---|
+| 文言は i18n 経由・日本語が主 | [AGENTS.md](../../../AGENTS.md)「言語」 | A | — |
+| 3 製品で同じ機能は同じ書き方（「質問」など） | [shared-features.md](../../../docs/agents/shared-features.md) | A | — |
+| 欄の説明は用途だけ（状態・実装の詳細・位置を書かない） | [ui.md](../../../docs/agents/ui.md)（欄の説明。#6255） | A・M | #6301 |
+| 確定のボタンの文言 | [buttons.md](../ux-contracts/buttons.md) | A | #6300 |
+
+## 5. 更新の手順
+
+- 新しい規則を足したら、この表に行を足すか、既存の行の `規則の正本` と `確かめ方` を直す（同じ PR）。
+- 月次の巡回・レビューで抜けを見つけたら Issue を作り、`抜け` に番号を書く。直したら `抜け` を「—」に戻し、確かめ方の記号を足す。
+- 確かめ方が `M` だけの行は、機械の検査にできないかを月次の確認で見直す。

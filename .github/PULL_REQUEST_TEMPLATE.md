@@ -54,6 +54,8 @@ LOW / MEDIUM / HIGH。MEDIUM 以上は、確かめた経路（同じ関数・部
 - UI/UX 変更では、対象 Playwright spec、desktop / 375px viewport、主要導線と
   空 / 読込 / エラー / ブロック状態の結果を書く。見た目を変えた場合は必要に応じて screenshot または
   visual check の結果を添え、意図的な見た目の変更は design-system README §7 と照合した結果を書く。
+  触った基準の行（platform/docs/design-system/quality-standards.md）と、その確かめ方の結果を書く。
+  見た目が変わる PR は変更前後の撮影を利用者に見せ、確認を取ってから merge する（実データの撮影は PR に貼らない）。
 - OCI / Oracle / LLM を呼ぶ範囲は、CI 上の決定論スタブ確認と手動 / ステージングでの
   実サービス確認を区別して書く。
 - docs-only など test 対象外でも省略せず、`git diff --check` 等の実施結果と、
