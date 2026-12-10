@@ -12,7 +12,7 @@ import {
   prepareEvaluationRun,
   uploadEvaluationExcel,
 } from "./_evaluation-jobs";
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { expectInfoChipsFit, expectNoPageOverflow, LONG_CHIP_EN, LONG_CHIP_JA, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 test.beforeEach(async ({ page }) => {
   await mockDatabaseReady(page);
@@ -910,6 +910,22 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
  });
 }
 
+
+test("失敗の理由のチップは長い理由を「…」で切らず、カードの中で折り返す（#6344）", { tag: "@responsive" }, async ({ page }) => {
+  const base = evaluationMetrics("standard");
+  // 未知の理由は原文のまま出る。区切りの無い長い英数字と長い日本語（合成）。
+  await mockEvaluationJobs(page, {
+    autoComplete: true,
+    runResult: () => ({ ...base, passed: false, failure_reason_counts: { retrieval_miss: 1, [LONG_CHIP_EN]: 2, [LONG_CHIP_JA]: 3 } }),
+  });
+  await page.goto("/evaluation");
+  await prepareEvaluationRun(page);
+  await page.getByRole("button", { name: "評価実行", exact: true }).click();
+  const reasons = page.getByTestId("evaluation-failure-reasons");
+  await expect(reasons).toContainText(`${LONG_CHIP_EN}: 2`);
+  await expectInfoChipsFit(page.getByTestId("evaluation-result-card"), [LONG_CHIP_EN, LONG_CHIP_JA]);
+  await expectNoPageOverflow(page);
+});
 
 test("Excel の四列を全幅で表示し、長い 1 行も表の中で縦横スクロールする", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const evidence = Array.from({length:30}, (_, i) => ({id:`e-${i}`,document_id:"doc-a",label:`資料 A.pdf | p.${i+1}`,page_start:i+1}));

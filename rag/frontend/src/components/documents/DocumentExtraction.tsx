@@ -10,7 +10,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, type ReactNode, type Ref } from "react";
 
-import { OriginalSourcePanel, type OriginalSourceInput, Banner, CopyButton, Disclosure, excerptHasTable, excerptPlainText, INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS, cn } from "@production-ready/ui";
+import { OriginalSourcePanel, type OriginalSourceInput, Banner, CopyButton, Disclosure, excerptHasTable, excerptPlainText, IdentifierText, INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS, cn } from "@production-ready/ui";
 import { api } from "@/lib/api";
 import type {
   DocumentElement,
@@ -36,7 +36,8 @@ import { t, type I18nKey } from "@/lib/i18n";
 import { tableCellKey, tableCellRef } from "@/lib/table-cell-focus";
 
 import { DocumentSectionsPanel } from "./DocumentSectionsPanel";
-import { ExtractedText, InfoChip } from "./extraction-bits";
+import { ExtractedText } from "./extraction-bits";
+import { InfoChip } from "@/components/InfoChip";
 
 /**
  * 要素の本文の表示。表の HTML を含むときだけ、根拠の抜粋と同じ共通の関数で「セル | セル」の行にする（#2387）。
@@ -520,19 +521,17 @@ function ElementItem({
         ) : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {vision && (vision.status !== null || !vision.excluded) ? (
-            <InfoChip
-              icon={ImageIcon}
-              label={t("flow.extraction.vision.status", { status: visionStatusLabel(vision.status) })}
-            />
+            <InfoChip icon={ImageIcon}>
+              {t("flow.extraction.vision.status", { status: visionStatusLabel(vision.status) })}
+            </InfoChip>
           ) : null}
           {vision?.excluded ? (
-            <InfoChip icon={ImageIcon} label={t("flow.extraction.vision.excluded")} />
+            <InfoChip icon={ImageIcon}>{t("flow.extraction.vision.excluded")}</InfoChip>
           ) : null}
-          <InfoChip
-            icon={Hash}
-            mono
-            label={element.source_parser ? `${id} / ${element.source_parser}` : id}
-          />
+          {/* 要素 ID と解析名は識別子なので、区切りの位置でだけ折る（IdentifierText。#6344）。 */}
+          <InfoChip icon={Hash}>
+            <IdentifierText value={element.source_parser ? `${id} / ${element.source_parser}` : id} />
+          </InfoChip>
         </div>
       </button>
       {originalSource}

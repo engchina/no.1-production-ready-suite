@@ -36,6 +36,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
+import { InfoChip } from "@/components/InfoChip";
 import { CategorySelectFields } from "@/components/documents/CategorySelectFields";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations, CitationList } from "./CitationList";
@@ -987,12 +988,9 @@ function ActiveFilterChips({ filters }: { filters: Record<string, string> }) {
       <p className="text-xs font-medium text-fg-muted">{t("search.filters.applied")}</p>
       <div className="flex flex-wrap gap-1.5">
         {chips.map((chip) => (
-          <span
-            key={chip.key}
-            className="max-w-full break-all rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs font-medium leading-snug text-fg"
-          >
+          <InfoChip key={chip.key} size="sm" className="font-medium text-fg">
             {chip.label}
-          </span>
+          </InfoChip>
         ))}
       </div>
     </div>

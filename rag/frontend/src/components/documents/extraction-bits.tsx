@@ -1,6 +1,7 @@
-import { FileImage, type LucideIcon } from "lucide-react";
+import { FileImage } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { InfoChip } from "@/components/InfoChip";
 import { splitExtractedText, type ExtractedMedia } from "@/lib/extracted-text";
 import { formatBytes } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -31,9 +32,7 @@ export function ExtractedText({ text, clamp = false }: { text: string; clamp?: b
             <MediaItem key={index} media={item} />
           ))}
           {overflow > 0 ? (
-            <span className="tnum rounded-full border border-border bg-surface-sunken px-2.5 py-1 text-xs text-fg-muted">
-              {t("flow.extraction.embeddedMore", { count: overflow })}
-            </span>
+            <InfoChip className="tnum">{t("flow.extraction.embeddedMore", { count: overflow })}</InfoChip>
           ) : null}
         </div>
       ) : null}
@@ -65,31 +64,7 @@ function MediaItem({ media }: { media: ExtractedMedia }) {
   const label = media.fragment
     ? t("flow.extraction.embeddedAssetFragment")
     : t("flow.extraction.embeddedAsset", { size: formatBytes(media.approxBytes) });
-  return <InfoChip icon={FileImage} label={label} />;
-}
-
-/** ラベル(+任意アイコン)の丸チップ。CitationCard の MetadataChip と同じ視覚。 */
-export function InfoChip({
-  icon: Icon,
-  label,
-  title,
-  mono = false,
-}: {
-  icon?: LucideIcon;
-  label: string;
-  title?: string;
-  /** ID などの識別子を等幅（`font-mono`）で出す。 */
-  mono?: boolean;
-}) {
-  return (
-    <span
-      className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-border bg-surface-sunken px-2.5 py-1 text-xs text-fg-muted"
-      title={title ?? label}
-    >
-      {Icon ? <Icon size={14} className="shrink-0" aria-hidden /> : null}
-      <span className={mono ? "truncate font-mono" : "truncate"}>{label}</span>
-    </span>
-  );
+  return <InfoChip icon={FileImage}>{label}</InfoChip>;
 }
 
 /** 連番(#N など)を表す小さな丸バッジ。 */
