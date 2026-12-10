@@ -872,6 +872,7 @@ test("関係の詳細の長い名前は欄の幅で折り返し、画面に横�
   if (info.project.name === "mobile") await page.getByRole("button", { name: "詳細を開く", exact: true }).click();
   const edgeDetail = page.getByTestId("wiki-edge-detail");
   await expect(edgeDetail).toBeVisible();
+  await expect(edgeDetail.getByRole("region", { name: "関係の始点の原文", exact: true }).first()).toContainText("照合済みの合成原文");
   const name = long.label + "（" + long.document_name + "）";
   const end = edgeDetail.getByRole("button", { name, exact: true });
   await expect(end).toBeVisible();

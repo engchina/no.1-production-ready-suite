@@ -338,7 +338,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   const outsideGraph = Boolean(searchMode && view !== "results" && node && node.kind === "unit" && !nodes.has(node.id));
 
   const detail = selectedEdge ? (
-    <RelationInspector edge={selectedEdge} nodes={nodes} onPick={pick} />
+    <RelationInspector scope={scope} edge={selectedEdge} edges={graph.state.edges} nodes={nodes} onPick={pick} />
   ) : node ? (
     <WikiInspector
       key={node.id}

@@ -166,6 +166,8 @@ export const wikiJa = {
   "wiki.graph.document": "文書",
   "wiki.graph.sectionPath": "章節",
   "wiki.graph.noSection": "章節なし",
+  "wiki.graph.relationSource": "関係の始点の原文",
+  "wiki.graph.noRelationSource": "表示できる原文がありません。",
   "wiki.graph.from": "関係の始点",
   "wiki.graph.to": "関係の終点",
   "wiki.graph.zoomIn": "拡大",

@@ -58,16 +58,17 @@ export function useWikiGraph(scope: WikiScope) {
     if (!node) return;
     void run(async () => {
       const known = current.current.expansions.get(owner);
-      const sameKinds = known && JSON.stringify(known.kinds ?? null) === JSON.stringify(kinds ?? null);
+      const selectedKinds = id.startsWith("more:") ? known?.kinds : kinds;
+      const sameKinds = known && JSON.stringify(known.kinds ?? null) === JSON.stringify(selectedKinds ?? null);
       const known_remaining = sameKinds ? remainingNeighbors(current.current, owner) : 0;
       const loadedMissing = sameKinds ? known!.neighbors.filter((item) => !current.current.nodes.has(item.node.id)).length : 0;
       if (!sameKinds || (loadedMissing === 0 && !known!.complete)) {
-        const loaded = await loadNeighbors(client, scope, node, sameKinds ? known : undefined, kinds);
-        update((old) => recordNeighbors(old, owner, loaded.neighbors, loaded.complete, kinds, loaded.total));
+        const loaded = await loadNeighbors(client, scope, node, sameKinds ? known : undefined, selectedKinds);
+        update((old) => recordNeighbors(old, owner, loaded.neighbors, loaded.complete, selectedKinds, loaded.total));
       } else if (!known_remaining) {
         return;
       }
-      update((old) => showNeighbors(old, owner, WIKI_GRAPH_SETTINGS.expandBatch));
+      update((old) => showNeighbors(old, owner, WIKI_GRAPH_SETTINGS.expandBatch, true));
     });
   }, [client, run, scope, update]);
 

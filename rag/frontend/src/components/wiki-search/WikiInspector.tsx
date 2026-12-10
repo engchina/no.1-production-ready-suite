@@ -25,15 +25,24 @@ function edgeName(edge: WikiGraphEdge) {
 }
 
 /** 選んだ関係の詳細（種類・範囲・始点と終点）。 */
-export function RelationInspector({ edge, nodes, onPick }: { edge: WikiGraphEdge; nodes: ReadonlyMap<string, WikiGraphNode>; onPick: (node: WikiGraphNode) => void }) {
+export function RelationInspector({ scope, edge, edges, nodes, onPick }: { scope: WikiScope; edges: ReadonlyMap<string, WikiGraphEdge>; edge: WikiGraphEdge; nodes: ReadonlyMap<string, WikiGraphNode>; onPick: (node: WikiGraphNode) => void }) {
   const ends = [[t("wiki.graph.from"), edge.source], [t("wiki.graph.to"), edge.target]] as const;
+  const relation = edge.kind !== "contains" && edge.kind !== "more";
+  const group = relation ? [...edges.values()].filter((item) => item.source === edge.source && item.target === edge.target && item.kind !== "contains" && item.kind !== "more") : [edge];
+  const source = nodes.get(edge.source);
+  const original = useQuery({
+    queryKey: ["wiki-explorer", scope, "original", edge.source],
+    queryFn: ({ signal }) => wikiApi.original(scope, edge.source, signal),
+    enabled: relation && source?.kind === "unit",
+    retry: false,
+  });
   return (
     <div className="grid gap-3 p-3" data-testid="wiki-edge-detail">
       <p className="text-xs text-fg-muted">{t("wiki.graph.relation")}</p>
-      <h3 className="text-base font-semibold">{edgeName(edge)}</h3>
+      <h3 className="text-base font-semibold">{group.map(edgeName).join("・")}</h3>
       <dl className="grid min-w-0 gap-2 text-sm">
         {edge.scope && <div className="grid gap-1"><dt className="text-fg-muted">{t("wiki.graph.scope")}</dt><dd>{t(`wiki.graph.scope.${edge.scope}`)}</dd></div>}
-        {edge.count !== undefined && <div className="grid gap-1"><dt className="text-fg-muted">{t("wiki.graph.relation")}</dt><dd>{t("wiki.graph.linkCount", { count: edge.count })}</dd></div>}
+        {group.map((item) => item.count !== undefined && <div key={item.id} className="grid gap-1"><dt className="text-fg-muted">{edgeName(item)}</dt><dd>{t("wiki.graph.linkCount", { count: item.count })}</dd></div>)}
         {ends.map(([label, id]) => {
           const node = nodes.get(id);
           return node ? (
@@ -45,6 +54,23 @@ export function RelationInspector({ edge, nodes, onPick }: { edge: WikiGraphEdge
           ) : null;
         })}
       </dl>
+      {relation && source?.kind === "unit" && (
+        <section className="grid min-w-0 gap-2" aria-label={t("wiki.graph.relationSource")}>
+          <h4 className="text-sm font-semibold">{t("wiki.graph.relationSource")}</h4>
+          {original.isPending ? <Skeleton className="h-8" /> : original.isError ? (
+            <ApiErrorState error={original.error} fallback={t("wiki.graph.sourceError")} onRetry={() => void original.refetch()} />
+          ) : original.data.chunks.length ? (
+            <ListScrollRegion label={t("wiki.graph.relationSource")}>
+              <ul className="grid gap-2 text-sm">
+                {original.data.chunks.map((chunk) => <li key={chunk.chunk_id} className="min-w-0">
+                  <p className="text-xs text-fg-muted">{sourceLocation(chunk, original.data.label)}</p>
+                  <ExcerptContent text={chunk.text} />
+                </li>)}
+              </ul>
+            </ListScrollRegion>
+          ) : <p className="text-sm text-fg-muted">{t("wiki.graph.noRelationSource")}</p>}
+        </section>
+      )}
     </div>
   );
 }

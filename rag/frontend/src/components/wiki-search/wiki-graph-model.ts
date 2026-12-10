@@ -146,21 +146,25 @@ export function remainingNeighbors(state: WikiGraphState, owner: string): number
  * 次の `batch` 件の隣接を出す。図にある隣接への線は件数に数えずに足す（つながりを常に見せる）。
  * 足したノードの展開元は `owner`。
  */
-export function showNeighbors(state: WikiGraphState, owner: string, batch: number): WikiGraphState {
+export function showNeighbors(state: WikiGraphState, owner: string, batch: number, limitByKind = false): WikiGraphState {
   const expansion = state.expansions.get(owner);
   if (!expansion) return state;
   const nodes: WikiGraphNode[] = [];
-  const edges: WikiGraphEdge[] = [];
   const added = new Set<string>();
-  for (const item of expansion.neighbors) {
-    const present = state.nodes.has(item.node.id) || added.has(item.node.id);
-    if (!present) {
-      if (added.size >= batch) continue;
-      added.add(item.node.id);
-      nodes.push(item.node);
-    }
-    edges.push(item.edge);
+  const byKind = new Map<WikiEdgeKind, number>();
+  const pendingKinds = new Set(expansion.neighbors.filter(({ node }) => !state.nodes.has(node.id)).map(({ edge }) => edge.kind));
+  const kindLimit = limitByKind ? Math.ceil(batch / Math.max(1, pendingKinds.size)) : batch;
+  for (const { node, edge } of expansion.neighbors) {
+    if (added.size >= batch) break;
+    if (state.nodes.has(node.id) || added.has(node.id)) continue;
+    const count = byKind.get(edge.kind) ?? 0;
+    if (count >= kindLimit) continue;
+    added.add(node.id);
+    byKind.set(edge.kind, count + 1);
+    nodes.push(node);
   }
+  // 同じ隣接へ異なる種類の線があるときは、表示順に関係なくすべて残す。
+  const edges = expansion.neighbors.filter(({ node }) => state.nodes.has(node.id) || added.has(node.id)).map(({ edge }) => edge);
   const next = addToWikiGraph(state, nodes, edges, { owner });
   next.expansions.set(owner, { ...expansion, shown: expansion.shown + added.size });
   return next;

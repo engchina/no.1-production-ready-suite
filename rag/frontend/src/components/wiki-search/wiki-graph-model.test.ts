@@ -36,6 +36,18 @@ describe("wiki graph model", () => {
     expect(drawnWikiGraph(state).nodes.some((item) => item.kind === "more")).toBe(false);
   });
 
+  it("種類ごとに展開の枠を分け、続きで残りを表示する", () => {
+    let state = replaceWikiGraph(emptyWikiGraph(), [node("root")], []);
+    const neighbors = Array.from({ length: 5 }, (_, i) => neighbor("root", "n" + i));
+    const extra = neighbor("root", "other");
+    extra.edge.kind = "exception";
+    state = recordNeighbors(state, "root", [...neighbors, extra], true);
+    state = showNeighbors(state, "root", 4, true);
+    expect([...state.nodes.keys()]).toEqual(["root", "n0", "n1", "other"]);
+    state = showNeighbors(state, "root", 4, true);
+    expect(remainingNeighbors(state, "root")).toBe(0);
+  });
+
   it("adds edges to neighbors already on the canvas without counting them", () => {
     let state = replaceWikiGraph(emptyWikiGraph(), [node("root"), node("n0")], []);
     state = recordNeighbors(state, "root", [neighbor("root", "n0"), neighbor("root", "n1")], true);
