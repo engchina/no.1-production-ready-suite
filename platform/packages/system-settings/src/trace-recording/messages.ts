@@ -10,6 +10,6 @@ export const TRACE_RECORDING_SETTINGS_MESSAGES = {
   bodyLabel: "有効なときに記録", bodyValue: "モデルの入力・出力・返却された思考・Schema、ツールの引数と結果、検索の本文、embedding のベクトル、rerank の内容、SQL と結果行、本文を含む診断の詳細。",
   metadataLabel: "無効でも記録", metadataValue: "処理の親子関係、開始・終了時刻、所要時間、状態、モデル、token の使用量、内容を含まないエラーの種類。",
   historyHint: "通常の質問・回答の履歴や業務の結果は変わりません。既存の軌跡の本文も削除しません。",
-  save: "保存", saved: "保存しました。3製品の新しい呼び出しに反映されます。", actionsLabel: "軌跡の記録設定の操作",
+  save: "保存", saved: "保存しました。3 製品の新しい呼び出しに反映されます。", actionsLabel: "軌跡の記録設定の操作",
 };
 export type TraceRecordingSettingsMessages = typeof TRACE_RECORDING_SETTINGS_MESSAGES;

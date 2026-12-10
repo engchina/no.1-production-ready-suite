@@ -100,7 +100,7 @@ export const settingsJa = {
   "settings.parserAdapters.postParse.vision.openModel": "モデル設定を開く",
   "settings.parserAdapters.postParse.vision.prompt": "図・画像の読み取りプロンプト",
   "settings.parserAdapters.postParse.headingLevels.hint": "しおりや番号から階層を決められない見出しの深さを、見出しの文字列だけを OCI Enterprise AI に送って推定します。",
-  "settings.parserAdapters.postParse.fieldExtraction.hint": "本文から下の項目を OCI Enterprise AI で抽出し、検索の絞り込みに使えるようにします（長い本文は分けて送り、呼び出しが増えます）。",
+  "settings.parserAdapters.postParse.fieldExtraction.hint": "本文から、定義した項目を OCI Enterprise AI で抽出し、検索の絞り込みに使えるようにします（長い本文は分けて送り、呼び出しが増えます）。",
   "settings.parserAdapters.postParse.fieldExtraction.definitions": "抽出する項目の定義",
   "settings.parserAdapters.postParse.fieldExtraction.count": "{count} 件",
   "settings.parserAdapters.postParse.fieldExtraction.standard": "標準の項目",

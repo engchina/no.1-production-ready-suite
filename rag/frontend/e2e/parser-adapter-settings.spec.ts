@@ -329,7 +329,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     const vision = page.getByRole("switch", { name: "図・画像を AI で読み取る" });
     const fieldExtraction = page.getByRole("switch", { name: "メタデータ/項目抽出" });
-    await expect(card).toContainText("本文から下の項目を OCI Enterprise AI で抽出し");
+    await expect(card).toContainText("本文から、定義した項目を OCI Enterprise AI で抽出し");
     await expect(card).toContainText("長い本文は分けて送り、呼び出しが増えます");
     await expect(card).not.toContainText("有効にすると、文書ごとにモデルの呼び出しが 1 回増えます。");
     const navigation = page.getByRole("switch", { name: "章節の要約" });
