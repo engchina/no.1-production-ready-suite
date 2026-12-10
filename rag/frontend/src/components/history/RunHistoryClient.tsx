@@ -721,6 +721,8 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
       key: "rating",
       header: t("history.feedback.col.rating"),
       rowHeader: true,
+      // 375px は評価・行の操作（「フィードバックを開く」）が並ぶので、評価の印は折り返す（最小の幅は 5 文字ぶん。#6297）。
+      className: "max-md:[&_[data-status-variant]]:min-w-[5em] max-md:[&_[data-status-variant]]:whitespace-normal",
       render: (item) => (
         <StatusBadge
           variant={item.rating === "helpful" ? "success" : "warning"}
