@@ -474,6 +474,7 @@ from .object_visibility import (
     filter_user_visible_object_page,
     is_user_visible_object_name,
     is_user_visible_schema_object,
+    shared_catalog_table,
 )
 from .ontology_models import SqlSemanticGraph, SqlTableReference
 from .ontology_service import BUSINESS_SCOPE_CHANGED_CODE, OntologyGateBlockedError
@@ -6509,7 +6510,7 @@ class Nl2SqlService:
             )
             cached = self._schema_cache.get(cache_key)
         if isinstance(cached, SchemaObjectDetail):
-            return cached
+            return cached.model_copy(update={"table": shared_catalog_table(cached.table)})
         detail: SchemaObjectDetail | None
         repository = self._incremental_repository
         if repository is None:
@@ -6546,6 +6547,7 @@ class Nl2SqlService:
         # 値の例は、DB 構造の再取得・データ準備の「情報を取得」で採って保存したもの（#6355）。
         # 詳細を開くたびに Oracle から採り直さない。
         if detail is not None:
+            detail = detail.model_copy(update={"table": shared_catalog_table(detail.table)})
             self._schema_cache.put(cache_key, detail)
         return detail
 
@@ -6554,6 +6556,8 @@ class Nl2SqlService:
     ) -> SchemaCatalog:
         """取得した表に値の採取の結果を載せる（auto-ontology の取り方。#6355・D-6347）。"""
         settings = get_settings()
+        if settings.oracle_deepsec_enabled:
+            return filter_user_visible_catalog(catalog)
         if not settings.nl2sql_schema_profiling_enabled or not catalog.tables:
             return catalog
         backend = None
@@ -16493,7 +16497,7 @@ class Nl2SqlService:
             return None
         return next(
             (
-                table
+                shared_catalog_table(table)
                 for table in self._catalog.tables
                 if table.owner == normalized_owner and table.table_name == normalized
             ),
@@ -16504,7 +16508,7 @@ class Nl2SqlService:
         """DDL/COMMENT/ANNOTATION 管理画面から見せる可視 catalog。"""
 
         return [
-            table
+            shared_catalog_table(table)
             for table in self._catalog.tables
             if is_user_visible_schema_object(table.owner, table.table_name)
         ]
@@ -26604,7 +26608,7 @@ class Nl2SqlService:
                     )
             if detail is None:
                 continue
-            table = detail.table.model_copy(deep=True)
+            table = shared_catalog_table(detail.table).model_copy(deep=True)
             tables.append(table)
             dependencies.extend(detail.dependencies)
             seen.add(qualified)

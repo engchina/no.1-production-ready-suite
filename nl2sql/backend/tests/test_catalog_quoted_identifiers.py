@@ -219,6 +219,8 @@ def test_refresh_target_keys_do_not_collapse_same_name_objects() -> None:
 
 
 class _Cursor:
+    description: list[tuple[str]] = []
+
     def __init__(self, results: list[list[tuple[Any, ...]]]) -> None:
         self.results = results
         self.executed: list[tuple[str, dict[str, Any]]] = []

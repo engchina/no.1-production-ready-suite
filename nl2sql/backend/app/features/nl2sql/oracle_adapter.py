@@ -1558,6 +1558,11 @@ class OracleNl2SqlAdapter:
         normalized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
+    @staticmethod
+    def _optional_dictionary_unavailable(exc: Exception, *, missing_column: bool = False) -> bool:
+        code = getattr(exc.args[0], "code", None) if exc.args else None
+        return code in {942, 1031} or (missing_column and code == 904)
+
     def _load_column_domains(
         self,
         cursor: Any,
@@ -1583,8 +1588,10 @@ class OracleNl2SqlAdapter:
                 {**owner_binds, **target_binds},
             )
             rows = cursor.fetchall()
-        except Exception:  # nosec B110 - SQL ドメインの無い版（ORA-00904）は関連付けが無い
-            return
+        except Exception as exc:
+            if self._optional_dictionary_unavailable(exc, missing_column=True):
+                return
+            raise
         for owner, table_name, column_name, domain_owner, domain_name in rows:
             table = tables.get(f"{owner}.{table_name}")
             if table is None:
@@ -1611,8 +1618,10 @@ class OracleNl2SqlAdapter:
         try:
             cursor.execute("SELECT * FROM all_annotations_usage WHERE 1 = 0")
             names = [str(item[0]).upper() for item in cursor.description or []]
-        except Exception:  # nosec B110 - annotation の無い版は読まない
-            return
+        except Exception as exc:
+            if self._optional_dictionary_unavailable(exc):
+                return
+            raise
         owner_column = next(
             (name for name in ("OWNER", "OBJECT_OWNER", "ANNOTATION_OWNER") if name in names), ""
         )
@@ -1637,8 +1646,10 @@ class OracleNl2SqlAdapter:
                 {**owner_binds, **target_binds},
             )
             rows = cursor.fetchall()
-        except Exception:  # nosec B110 - annotation を読めない版・権限は空のまま
-            return
+        except Exception as exc:
+            if self._optional_dictionary_unavailable(exc, missing_column=True):
+                return
+            raise
         for owner, object_name, column_name, annotation_name, annotation_value in rows:
             table = tables.get(f"{owner}.{object_name}")
             if table is None or not annotation_name:
@@ -1687,7 +1698,7 @@ class OracleNl2SqlAdapter:
                 rows = cursor.fetchall()
             except Exception as exc:
                 # 辞書ビューが存在しないか参照権限がない場合だけ定義を省く。
-                if exc.args and getattr(exc.args[0], "code", None) in {942, 1031}:
+                if self._optional_dictionary_unavailable(exc):
                     continue
                 raise
             for owner, object_name, definition in rows:
@@ -1697,20 +1708,22 @@ class OracleNl2SqlAdapter:
 
     @contextmanager
     def profiling_query(self) -> Iterator[QueryFunction]:
-        """値の採取の問い合わせ（#6355）。1 つの表ごとに接続を開き、時間の上限を付ける。
+        """値の採取は業務データの SELECT と同じ actor の接続で実行する（D-904）。"""
+        timeout_ms = int(self.settings.nl2sql_schema_profiling_query_timeout_seconds * 1000)
+        with self.user_data_connection(read_only=True) as conn:
+            previous_timeout = conn.call_timeout
+            try:
+                conn.call_timeout = max(1, timeout_ms)
+                with conn.cursor() as cursor:
 
-        管理の接続（catalog を読む接続と同じ）で読む。時間切れで使えなくなった接続を次の表に
-        持ち越さない。
-        """
-        timeout = self.settings.nl2sql_schema_profiling_query_timeout_seconds
-        with self.connection(call_timeout_seconds=timeout) as conn, conn.cursor() as cursor:
+                    def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+                        cursor.execute(sql)
+                        labels = [str(item[0]) for item in cursor.description or []]
+                        return labels, [tuple(row) for row in cursor.fetchall()]
 
-            def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
-                cursor.execute(sql)
-                labels = [str(item[0]) for item in cursor.description or []]
-                return labels, [tuple(row) for row in cursor.fetchall()]
-
-            yield query
+                    yield query
+            finally:
+                conn.call_timeout = previous_timeout
 
     def fetch_domain_inventory(
         self, targets: list[dict[str, Any]]

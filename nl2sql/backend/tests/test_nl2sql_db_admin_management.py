@@ -2831,6 +2831,8 @@ def test_oracle_adapter_uses_oracle_comment_syntax_for_view_ddl(
     expected_ddl_type: str,
 ) -> None:
     class _Cursor:
+        description: list[tuple[str]] = []
+
         def __init__(self) -> None:
             self.rows: list[tuple[Any, ...]] = []
             self.ddl_binds: dict[str, object] = {}
@@ -3462,12 +3464,11 @@ def test_oracle_adapter_explain_uses_normal_connection_when_deepsec_enabled(
     assert calls[-1] == "COMMIT"
 
 
-def test_oracle_adapter_profiling_uses_normal_connection_when_deepsec_enabled(
+def test_oracle_adapter_profiling_uses_actor_connection_and_restores_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 値の採取（#6355）は catalog を読む管理の接続で読み、DeepSec のデータの接続を使わない。
+    # D-904。値の採取も actor の読み取り接続を借り、返却前に上限を元に戻す。
     calls: list[str] = []
-    timeouts: list[object] = []
 
     class _Cursor:
         def __init__(self) -> None:
@@ -3490,30 +3491,32 @@ def test_oracle_adapter_profiling_uses_normal_connection_when_deepsec_enabled(
 
     class _Connection:
         def __init__(self) -> None:
+            self.call_timeout = 3333
             self.cursor_instance = _Cursor()
 
         def cursor(self) -> _Cursor:
             return self.cursor_instance
 
-    @contextmanager
-    def normal_connection(**kwargs: object) -> Iterator[_Connection]:
-        timeouts.append(kwargs.get("call_timeout_seconds"))
-        yield _Connection()
+    connection = _Connection()
 
-    def forbidden_data_connection() -> Iterator[_Connection]:
-        raise AssertionError("profiling must not use DeepSec data connection")
+    @contextmanager
+    def data_connection(*, read_only: bool) -> Iterator[_Connection]:
+        assert read_only
+        yield connection
 
     settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
     adapter = OracleNl2SqlAdapter(settings)
-    monkeypatch.setattr(adapter, "connection", normal_connection)
-    monkeypatch.setattr(adapter, "user_data_connection", forbidden_data_connection)
+    monkeypatch.setattr(adapter, "user_data_connection", data_connection)
 
     with actor_scope("business-user", is_system_admin=False), adapter.profiling_query() as query:
+        assert connection.call_timeout == int(
+            settings.nl2sql_schema_profiling_query_timeout_seconds * 1000
+        )
         labels, rows = query('SELECT "ID" FROM "APP"."T1" FETCH FIRST 1000 ROWS ONLY')
 
     assert (labels, rows) == (["ID"], [("sample-value",)])
     assert calls == ['SELECT "ID" FROM "APP"."T1" FETCH FIRST 1000 ROWS ONLY']
-    assert timeouts == [settings.nl2sql_schema_profiling_query_timeout_seconds]
+    assert connection.call_timeout == 3333
 
 
 def test_preview_data_exports_xlsx() -> None:

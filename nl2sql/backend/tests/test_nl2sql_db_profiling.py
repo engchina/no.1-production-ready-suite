@@ -10,6 +10,7 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -36,9 +37,11 @@ from app.features.nl2sql.incremental_store import (
     _schema_detail_fields,
 )
 from app.features.nl2sql.models import (
+    AllowedObjects,
     DomainDefinition,
     MetadataInputsRequest,
     MetadataSqlGenerateRequest,
+    Nl2SqlProfile,
     ProfileSelectAiConfig,
     SchemaAnnotation,
     SchemaCatalog,
@@ -746,11 +749,28 @@ def test_oracle_adapter_loads_column_domains_and_view_definitions() -> None:
 
     # SQL ドメインの無い版（ORA-00904）と、表だけのときは何もしない。
     only_tables = {"APP.T1": _adapter_tables()["APP.T1"]}
-    failing = _DictionaryCursor({"FROM all_tab_cols c": RuntimeError("ORA-00904")})
+    failing = _DictionaryCursor({"FROM all_tab_cols c": RuntimeError(SimpleNamespace(code=904))})
     adapter._load_column_domains(failing, only_tables)  # noqa: SLF001
     adapter._load_view_definitions(failing, only_tables)  # noqa: SLF001
     assert len(failing.executed) == 1
     assert all(not column.domain_name for column in only_tables["APP.T1"].columns)
+
+
+@pytest.mark.parametrize(
+    ("loader", "marker"),
+    [
+        ("_load_column_domains", "FROM all_tab_cols c"),
+        ("_load_annotations", "SELECT * FROM all_annotations_usage WHERE 1 = 0"),
+        ("_load_annotations", "FROM all_annotations_usage a"),
+        ("_load_view_definitions", "FROM all_views v"),
+    ],
+)
+def test_catalog_dictionary_query_failure_aborts_refresh(loader: str, marker: str) -> None:
+    probe = "SELECT * FROM all_annotations_usage WHERE 1 = 0"
+    cursor = _DictionaryCursor({probe: ["OWNER"], marker: TimeoutError("合成の時間切れ")})
+    adapter = OracleNl2SqlAdapter(get_settings())
+    with pytest.raises(TimeoutError):
+        getattr(adapter, loader)(cursor, _adapter_tables())
 
 
 def test_oracle_adapter_loads_annotations_with_the_available_owner_column() -> None:
@@ -1040,6 +1060,36 @@ def test_sampling_rules_handle_long_keys_and_multiple_pages() -> None:
     )  # noqa: SLF001
     service.save_schema_sampling_rule(request.model_copy(update={"sampling": None}))
     assert ("APP", name, "STATUS") not in service._schema_sampling_rules()  # noqa: SLF001
+
+
+def test_deepsec_hides_persisted_and_cached_samples_before_refresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    table = _profiling_table("A")
+    table.columns[0].sample_values = ["synthetic"]
+    table.columns[0].profile = _profile("sampled", complete=True)
+    catalog = SchemaCatalog(refreshed_at="previous", tables=[table])
+    adapter = _ProfilingRefreshAdapter({("APP", "A"): "v1"}, catalog)
+    service, repo = _profiling_service(adapter)
+    repo.apply_schema_refresh(
+        catalog=catalog,
+        manifest={("APP", "A"): "v1"},
+        changed_keys={("APP", "A")},
+        deleted_keys=set(),
+    )
+    old = service.get_schema_object("APP", "A")
+    assert old and old.table.columns[0].sample_values
+    assert service.get_catalog().tables[0].columns[0].sample_values
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    detail = service.get_schema_object("APP", "A")
+    assert detail and not detail.table.columns[0].sample_values
+    assert service.get_catalog().tables[0].columns[0].profile is None
+    generated = service._generation_schema_catalog(  # noqa: SLF001
+        Nl2SqlProfile(id="a", name="A", allowed_tables=["APP.A"]), AllowedObjects()
+    )
+    assert not generated.tables[0].columns[0].sample_values
+    assert not service._profile_schema_catalog(catalog).tables[0].columns[0].sample_values  # noqa: SLF001
+    assert not adapter.profiled_sql
 
 
 def test_rule_read_failure_prevents_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
