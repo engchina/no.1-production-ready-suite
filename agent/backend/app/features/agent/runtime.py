@@ -6990,7 +6990,7 @@ def _builtin_agents() -> list[AgentProfile]:
             id=RAG_CHAT_AGENT_ID,
             name="RAG チャットアシスタント",
             description=(
-                "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で"
+                "社内の資料を RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張）で"
                 "調べ、RAG の回答と根拠をそのまま返す業務 Agent。"
             ),
             instructions=_RAG_CHAT_STEP,
@@ -7001,7 +7001,7 @@ def _builtin_agents() -> list[AgentProfile]:
             id=RAG_SEARCH_AGENT_ID,
             name="RAG 検索アシスタント",
             description=(
-                "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
+                "社内の資料を基本の検索（登録済み Q&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
                 "回答と根拠をそのまま返す業務 Agent。"
             ),
             instructions=_RAG_SEARCH_STEP,

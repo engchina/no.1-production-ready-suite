@@ -314,7 +314,7 @@ class NativeMaintenanceStore:
                     )
                     before_call()
                     if cursor.fetchone() is None:
-                        raise RuntimeError("索引整理のleaseが失効しています。")
+                        raise RuntimeError("索引整理の lease が失効しています。")
                     before_call()
                     plan = self._plan(cursor, lease)
                     before_call()

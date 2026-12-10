@@ -207,7 +207,7 @@ def enterprise_ai_failure_actions(
         return [
             f"接続{connection}でモデル{model}の呼び出しが認可されませんでした（HTTP {status}）。",
             "OCI の IAM で、この API key（request.principal.type = 'generativeaiapikey'）に"
-            "Generative AI の推論を許す policy が、Project の compartment にあるか"
+            " Generative AI の推論を許す policy が、Project の compartment にあるか"
             "確かめてください。",
             "システム設定の「モデル」で、接続の Project OCID が Endpoint URL と同じリージョンの"
             " Project か確かめてください。OpenAI 互換の別の API では、Endpoint URL と API パスも"

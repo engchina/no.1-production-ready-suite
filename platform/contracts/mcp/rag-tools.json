@@ -4,7 +4,7 @@
     {
       "name": "rag_chat",
       "title": "ナレッジベースへの質問（チャット）",
-      "description": "RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張を含む）で、1 つの質問に答え、回答と根拠（evidence）を返します。会話の履歴は使いません。質問に近い登録済みQ&Aがあるときは、回答の前にその候補だけを返し（status=approved_faq_candidates）、業務ガイドの条件を確かめる必要があるときは確認を返します（outcome=needs_clarification）。",
+      "description": "RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張を含む）で、1 つの質問に答え、回答と根拠（evidence）を返します。会話の履歴は使いません。質問に近い登録済み Q&A があるときは、回答の前にその候補だけを返し（status=approved_faq_candidates）、業務ガイドの条件を確かめる必要があるときは確認を返します（outcome=needs_clarification）。",
       "inputSchema": {
         "$defs": {
           "FileSelection": {
@@ -135,7 +135,7 @@
           },
           "skip_approved_faq": {
             "default": false,
-            "description": "true なら登録済みQ&Aの候補を返さずに答える（利用者が候補のどれも選ばなかったとき）。既定（false）は、質問に近い登録済みQ&Aがあれば、回答の前にその候補だけを返す。",
+            "description": "true なら登録済み Q&A の候補を返さずに答える（利用者が候補のどれも選ばなかったとき）。既定（false）は、質問に近い登録済み Q&A があれば、回答の前にその候補だけを返す。",
             "title": "Skip Approved Faq",
             "type": "boolean"
           },
@@ -248,7 +248,7 @@
             "type": "object"
           },
           "ApprovedFaqCandidate": {
-            "description": "回答の前に利用者に示す登録済みQ&Aの候補（rag_chat）。",
+            "description": "回答の前に利用者に示す登録済み Q&A の候補（rag_chat）。",
             "properties": {
               "id": {
                 "description": "Q&A の id（利用者が選んだら approved_faq_id に渡す）。",
@@ -275,7 +275,7 @@
             "type": "object"
           },
           "ApprovedFaqRef": {
-            "description": "回答に使った登録済みQ&A（回答は登録済みの回答をそのまま返したもの）。",
+            "description": "回答に使った登録済み Q&A（回答は登録済みの回答をそのまま返したもの）。",
             "properties": {
               "id": {
                 "title": "Id",
@@ -672,7 +672,7 @@
             "description": "根拠の本文が参照する節・文書（「第3章を参照」など）。",
             "properties": {
               "label": {
-                "description": "本文の参照の表記（例: 第3章、別紙1、「権限」）。",
+                "description": "本文の参照の表記（例: 「第3章」「別紙1」「権限」）。",
                 "title": "Label",
                 "type": "string"
               },
@@ -1597,7 +1597,7 @@
           },
           "status": {
             "default": "completed",
-            "description": "completed=回答した / approved_faq_candidates=質問に近い登録済みQ&Aの候補（approved_faq_candidates）だけを返した（回答していない。answer は空、outcome は null）。",
+            "description": "completed=回答した / approved_faq_candidates=質問に近い登録済み Q&A の候補（approved_faq_candidates）だけを返した（回答していない。answer は空、outcome は null）。",
             "enum": [
               "completed",
               "approved_faq_candidates"
@@ -1606,7 +1606,7 @@
             "type": "string"
           },
           "approved_faq_candidates": {
-            "description": "status=approved_faq_candidates のとき、登録済みQ&Aの候補（一致度の順）。",
+            "description": "status=approved_faq_candidates のとき、登録済み Q&A の候補（一致度の順）。",
             "items": {
               "$ref": "#/$defs/ApprovedFaqCandidate"
             },
@@ -3704,7 +3704,7 @@
             "description": "根拠の本文が参照する節・文書（「第3章を参照」など）。",
             "properties": {
               "label": {
-                "description": "本文の参照の表記（例: 第3章、別紙1、「権限」）。",
+                "description": "本文の参照の表記（例: 「第3章」「別紙1」「権限」）。",
                 "title": "Label",
                 "type": "string"
               },
@@ -4077,7 +4077,7 @@
     {
       "name": "rag_recommend_search_answer_profile",
       "title": "検索・回答プロファイルの推薦",
-      "description": "質問に合う検索・回答プロファイルを推薦します（回答は作りません）。候補が違う資料に割れたとき・当たりが無いときは recommended_profile_id が nullです。profile_ids を渡すと、その中からだけ推薦します。同じ会話の続きの質問では前のターンと同じプロファイルを使い、推薦し直すのは話題が変わったときだけです。",
+      "description": "質問に合う検索・回答プロファイルを推薦します（回答は作りません）。候補が違う資料に割れたとき・当たりが無いときは recommended_profile_id が null です。profile_ids を渡すと、その中からだけ推薦します。同じ会話の続きの質問では前のターンと同じプロファイルを使い、推薦し直すのは話題が変わったときだけです。",
       "inputSchema": {
         "additionalProperties": false,
         "description": "質問から検索・回答プロファイルを推薦する条件（question・profile_ids）。",
@@ -4224,7 +4224,7 @@
     {
       "name": "rag_search",
       "title": "ナレッジベースの検索",
-      "description": "検索・回答プロファイル（またはナレッジベース）を基本の検索で調べ、回答と根拠（evidence。場所・版・回答に使ったか付き）を返します。登録済みQ&A・業務ガイド・根拠の拡張は使いません（使うときは rag_chat）。",
+      "description": "検索・回答プロファイル（またはナレッジベース）を基本の検索で調べ、回答と根拠（evidence。場所・版・回答に使ったか付き）を返します。登録済み Q&A・業務ガイド・根拠の拡張は使いません（使うときは rag_chat）。",
       "inputSchema": {
         "$defs": {
           "FileSelection": {
@@ -4828,7 +4828,7 @@
             "description": "根拠の本文が参照する節・文書（「第3章を参照」など）。",
             "properties": {
               "label": {
-                "description": "本文の参照の表記（例: 第3章、別紙1、「権限」）。",
+                "description": "本文の参照の表記（例: 「第3章」「別紙1」「権限」）。",
                 "title": "Label",
                 "type": "string"
               },

@@ -49,7 +49,7 @@ def atomic_json(path: Path, value: Any) -> None:
             finally:
                 os.close(descriptor)
     except (OSError, TypeError, ValueError) as exc:
-        raise CheckpointError(f"checkpointの保存に失敗しました: {path}") from exc
+        raise CheckpointError(f"checkpoint の保存に失敗しました: {path}") from exc
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -81,7 +81,7 @@ def checkpoint_lock(directory: Path, name: str = ".analysis.lock"):
                 def unlock():
                     fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
         except OSError as exc:
-            raise CheckpointError(f"run lockを取得できません（使用中またはI/O失敗）: {directory}") from exc
+            raise CheckpointError(f"run lock を取得できません（使用中または I/O 失敗）: {directory}") from exc
         try:
             yield
         finally:
@@ -112,4 +112,4 @@ def load_base_checkpoint(path: Path) -> dict:
             raise ValueError("checksum/schema mismatch")
         return body
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise CheckpointError(f"有効な基礎解析checkpointがありません: {path}") from exc
+        raise CheckpointError(f"有効な基礎解析 checkpoint がありません: {path}") from exc

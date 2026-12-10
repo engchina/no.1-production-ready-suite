@@ -1929,7 +1929,7 @@ class OracleNl2SqlAdapter:
                 conn.cursor() as cursor,
             ):
                 if binds and scalar_binds and set(binds) & set(scalar_binds):
-                    raise OracleAdapterError("CLOBと通常値のbind名が重複しています。")
+                    raise OracleAdapterError("CLOB と通常値の bind 名が重複しています。")
                 if binds:
                     clob = self._load_oracledb().DB_TYPE_CLOB
                     cursor.setinputsizes(**{name: clob for name in binds})

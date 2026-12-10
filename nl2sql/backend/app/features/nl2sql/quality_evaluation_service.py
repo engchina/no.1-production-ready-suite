@@ -479,7 +479,7 @@ class QualityEvaluationService:
             raise QualityEvaluationValidationError(["繰り返し回数は 1〜10 で指定してください。"])
         deduplicated_engines = list(dict.fromkeys(engines))
         if not deduplicated_engines:
-            raise QualityEvaluationValidationError(["実行エンジンを1つ以上選択してください。"])
+            raise QualityEvaluationValidationError(["実行エンジンを 1 つ以上選択してください。"])
         if any(engine not in _ALLOWED_ENGINES for engine in deduplicated_engines):
             raise QualityEvaluationValidationError(["未対応の実行エンジンが指定されています。"])
         readiness = {item.engine: item for item in capabilities.engines}

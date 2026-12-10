@@ -13,8 +13,8 @@ from app.main import http_exception_problem_handler
 async def test_validation_error_keeps_input_guidance() -> None:
     request = Request({"type": "http", "method": "POST", "path": "/api/test", "headers": []})
     response = await http_exception_problem_handler(
-        request, HTTPException(400, "SELECT の文を1つだけ入力してください。")
+        request, HTTPException(400, "SELECT の文を 1 つだけ入力してください。")
     )
     text = json.dumps(json.loads(bytes(response.body)), ensure_ascii=False)
     assert "データベースの状態と実行権限" not in text
-    assert "SELECT の文を1つだけ" in text
+    assert "SELECT の文を 1 つだけ" in text

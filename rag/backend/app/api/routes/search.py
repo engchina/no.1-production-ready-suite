@@ -671,7 +671,7 @@ async def _selected_approved_faq(
     if not request.generate_answer or request.retrieval_only:
         raise HTTPException(
             status_code=422,
-            detail="選んだQ&Aの回答は、回答を作る検索でだけ返せます。",
+            detail="選んだ Q&A の回答は、回答を作る検索でだけ返せます。",
         )
     record = await find_approved_faq(oracle, search_answer_profile_id, faq_id)
     if record is None:
@@ -755,7 +755,7 @@ SEARCH_ANSWER_PROFILE_KNOWLEDGE_BASES_FORBIDDEN_MESSAGE = (
 # 見分けて、プロファイルを自動で選ぶ（app.mcp.tools._with_profile_selection）。
 SEARCH_ANSWER_PROFILE_NOT_FOUND_PREFIX = "指定した検索・回答プロファイルが見つかりません: "
 # 基本の RAG の経路（画面の RAG 検索。#5332）で登録済みQ&Aを選んだ要求の 422 の文。
-APPROVED_FAQ_BASIC_FLOW_MESSAGE = "選んだQ&Aの回答は、RAG チャットでだけ返せます。"
+APPROVED_FAQ_BASIC_FLOW_MESSAGE = "選んだ Q&A の回答は、RAG チャットでだけ返せます。"
 REQUEST_KNOWLEDGE_BASES_FORBIDDEN_MESSAGE = (
     "指定したナレッジベースを利用する権限がありません。管理者に権限を依頼してください。"
 )

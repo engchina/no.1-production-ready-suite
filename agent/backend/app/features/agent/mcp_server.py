@@ -1572,7 +1572,7 @@ def build_agent_mcp_server(request: Request) -> McpServer:
             "## Step 2: 結果に応じて続ける\n"
             "- in_progress なら agent_get_run で続きを読む。\n- confirmation が返ったら、"
             "確認事項に agent_answer_confirmation で答える。\n- 続きの質問は返った thread_id を"
-            "agent_chat に渡す。\n\n"
+            " agent_chat に渡す。\n\n"
             "## Step 3: 回答の根拠を読む\n"
             "回答の根拠は sources にある。"
         ),

@@ -33,6 +33,16 @@ def test_question_slot_line_splits_at_first_colon() -> None:
     assert slots.slots == {"対象テーブル": "ORDERS", "抽出条件": "金額が 100 以上"}
 
 
+def test_question_slot_labels_ignore_spaces_between_scripts() -> None:
+    """テンプレートの欄名は和欧の間に空白を入れて書く（#6323）。空白の無い入力も同じ欄になる。"""
+    for text in (
+        "表示件数（上位 N 件）: 10\nWHERE 条件: 金額が 100 以上",
+        "表示件数（上位N件）: 10\nWHERE条件: 金額が 100 以上",
+    ):
+        slots = _parse_structured_question_slots(text)
+        assert slots.slots == {"表示件数（上位 N 件）": "10", "WHERE 条件": "金額が 100 以上"}, text
+
+
 def test_comment_on_column_ref_reads_target_before_is() -> None:
     assert _comment_on_column_ref("COMMENT ON COLUMN T1.ID IS 'ID'") == "T1.ID"
     assert _comment_on_column_ref("comment  on\ncolumn  S.T.C\n  is 'x'") == "S.T.C"

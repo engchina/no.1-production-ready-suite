@@ -551,7 +551,7 @@ def fetch_trace_span_page(
 ) -> TraceSpanPage:
     """認可・実行範囲・最新試行を先に適用し、上限超過の1行だけを追加確認する。"""
     if not 1 <= limit <= 1000:
-        raise ValueError("traceの読取上限は1〜1000件で指定してください。")
+        raise ValueError("trace の読取上限は 1〜1000 件で指定してください。")
     rows = _fetch_trace_rows(
         connection,
         trace_id,

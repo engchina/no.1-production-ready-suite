@@ -208,7 +208,7 @@ def check_authenticated_api(config: Mapping[str, Any]) -> OciApiCheckResult:
                     ),
                     action=(
                         "時間をおいて再試行してください。続く場合はプロキシ設定と"
-                        "OCI のステータスページを確認してください。"
+                        " OCI のステータスページを確認してください。"
                     ),
                 ),
                 error_type="ReadTimeout",

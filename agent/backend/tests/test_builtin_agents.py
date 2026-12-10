@@ -104,7 +104,7 @@ ORIGINAL_BUILTIN: dict[str, dict[str, Any]] = {
     "rag-chat": {
         "name": "RAG チャットアシスタント",
         "description": (
-            "社内の資料を RAG のチャットと同じ流れ（登録済みQ&A・業務ガイド・根拠の拡張）で"
+            "社内の資料を RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張）で"
             "調べ、RAG の回答と根拠をそのまま返す業務 Agent。"
         ),
         "instructions": (
@@ -115,7 +115,7 @@ ORIGINAL_BUILTIN: dict[str, dict[str, Any]] = {
     "rag-search": {
         "name": "RAG 検索アシスタント",
         "description": (
-            "社内の資料を基本の検索（登録済みQ&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
+            "社内の資料を基本の検索（登録済み Q&A・業務ガイド・根拠の拡張なし）で調べ、RAG の"
             "回答と根拠をそのまま返す業務 Agent。"
         ),
         "instructions": "## Step 1: 資料を検索する\n資料の質問に、RAG の基本の検索で答える。",

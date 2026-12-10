@@ -127,7 +127,7 @@ class StagingRecipeOracle(OracleClient):
 
 
 class RecipeStagingIngestion:
-    """候補構築・切替は正式jobへ委譲し、確認待ちを自動承認しない。"""
+    """候補構築・切替は正式 job へ委譲し、確認待ちを自動承認しない。"""
 
     def __init__(self, *, oracle: OracleClient, settings: Settings | None = None) -> None:
         self._oracle = oracle
@@ -186,7 +186,7 @@ class RecipeStagingIngestion:
             ]
             if unsupported:
                 raise ValueError(
-                    "正式jobへ引き継げない明示設定があります: " + ", ".join(unsupported)
+                    "正式 job へ引き継げない明示設定があります: " + ", ".join(unsupported)
                 )
             if changes:
                 if (
@@ -227,13 +227,13 @@ class RecipeStagingIngestion:
                     )
             current = await self._oracle.get_ingestion_job(job.id)
             if current is None:
-                raise RuntimeError("検証対象の取込jobが見つかりません。")
+                raise RuntimeError("検証対象の取込 job が見つかりません。")
             if current.status in {
                 IngestionJobStatus.FAILED,
                 IngestionJobStatus.CANCELLED,
                 IngestionJobStatus.SKIPPED,
             }:
-                raise RuntimeError(f"検証の取込jobは成功しませんでした: {current.status.value}")
+                raise RuntimeError(f"検証の取込 job は成功しませんでした: {current.status.value}")
             if current.status == IngestionJobStatus.SUCCEEDED:
                 jobs = [
                     j
@@ -242,7 +242,7 @@ class RecipeStagingIngestion:
                     and j.status in {IngestionJobStatus.QUEUED, IngestionJobStatus.RUNNING}
                 ]
                 if len(jobs) > 1:
-                    raise RuntimeError("検証レシピに複数の実行中jobがあります。")
+                    raise RuntimeError("検証レシピに複数の実行中 job があります。")
                 if not jobs:
                     state = await read_staging_recipe(self._oracle, document_id)
                     if (
@@ -256,5 +256,5 @@ class RecipeStagingIngestion:
                     return detail.model_copy(update={"status": state.status})
                 job = jobs[0]
             if monotonic() >= deadline:
-                raise TimeoutError("検証の取込jobの完了待ちが上限を超えました。")
+                raise TimeoutError("検証の取込 job の完了待ちが上限を超えました。")
             await asyncio.sleep(0.1)

@@ -828,7 +828,7 @@ def search_adb_hybrid_chunks(
         from rag_engine.adapters.oracle.native_hybrid import NativeHybridUnavailable
 
         raise NativeHybridUnavailable(
-            "Oracle原生hybrid検索はRAG backendの検索入口を使用してください。旧独立schemaのadapterへは切り替えません。"
+            "Oracle 原生 hybrid 検索は RAG backend の検索入口を使用してください。旧独立 schema の adapter へは切り替えません。"
         )
     queries = dedupe_queries(retrieval_queries)
     if not queries:
