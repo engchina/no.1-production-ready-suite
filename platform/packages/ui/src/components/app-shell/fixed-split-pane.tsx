@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -19,6 +18,7 @@ import {
   FIXED_SPLIT_DEFAULT_MIN_PANE_WIDTH_PX,
   FIXED_SPLIT_KEYBOARD_FAST_STEP_PX,
   FIXED_SPLIT_KEYBOARD_STEP_PX,
+  SPLIT_DIVIDER_CLICK_SLOP_PX,
   adjustFixedSplitFraction,
   clampFixedSplitFractionToPaneWidths,
   fixedSplitFractionBounds,
@@ -34,12 +34,13 @@ import {
   type FixedSplitRatio,
 } from "../../lib/fixed-split-pane";
 import { cn } from "../../lib/utils";
+import { Tooltip } from "../ui/tooltip";
 
 /** 分割ペインの文言。製品の i18n で上書きできる。 */
 export interface FixedSplitPaneLabels {
   /** divider（role="separator"）の読み上げ名。 */
   separator: string;
-  /** divider の操作の案内。 */
+  /** divider の操作の案内（divider の Tooltip と説明。ドラッグの代わりのクリックを知らせる。#6303）。 */
   hint: string;
   equal: string;
   leftWide: string;
@@ -48,7 +49,7 @@ export interface FixedSplitPaneLabels {
 
 export const DEFAULT_FIXED_SPLIT_PANE_LABELS: FixedSplitPaneLabels = {
   separator: "左右ペインの表示比率",
-  hint: "ドラッグで調整・ダブルクリックで表示比率を切替",
+  hint: "ドラッグ・左右の矢印キーで調整・クリックか Enter で表示比率を切替・Home で 1:1 に戻す",
   equal: "左右 1:1",
   leftWide: "左を広く表示",
   rightWide: "右を広く表示",
@@ -101,11 +102,12 @@ export function FixedSplitPane({
 }: FixedSplitPaneProps) {
   const labels = { ...DEFAULT_FIXED_SPLIT_PANE_LABELS, ...labelOverrides };
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const hintId = useId();
   const dragStartXRef = useRef(0);
   const dragStartFractionRef = useRef(0.5);
   const dragAvailableWidthRef = useRef(1);
   const cleanupDragRef = useRef<(() => void) | null>(null);
+  // 直前の押下が divider を動かしたか（動かしたら続く click で比率を切り替えない）。
+  const draggedRef = useRef(false);
   const previousBodyCursorRef = useRef("");
   const previousBodyUserSelectRef = useRef("");
   const [splitState, setSplitState] = useState<FixedSplitPaneState>(() =>
@@ -253,11 +255,14 @@ export function FixedSplitPane({
     dragStartXRef.current = event.clientX;
     dragStartFractionRef.current = constrainedLeftFraction;
     dragAvailableWidthRef.current = availableWidth();
+    draggedRef.current = false;
     applyDragDocumentState();
     setIsDragging(true);
 
     const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
       const deltaPx = moveEvent.clientX - dragStartXRef.current;
+      if (!draggedRef.current && Math.abs(deltaPx) < SPLIT_DIVIDER_CLICK_SLOP_PX) return;
+      draggedRef.current = true;
       const nextFraction = adjustFixedSplitFraction(
         dragStartFractionRef.current,
         deltaPx,
@@ -285,6 +290,15 @@ export function FixedSplitPane({
     window.addEventListener("pointerup", handlePointerEnd);
     window.addEventListener("pointercancel", handlePointerEnd);
     cleanupDragRef.current = () => finishDrag(false);
+  }
+
+  // ドラッグの代わり（WCAG 2.2 の 2.5.7。#6303）: 動かさずに押して離したら、Enter と同じく表示比率を切り替える。
+  function handleClick() {
+    if (draggedRef.current) {
+      draggedRef.current = false;
+      return;
+    }
+    cycleRatio();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -326,33 +340,31 @@ export function FixedSplitPane({
       >
         {left}
       </div>
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={labels.separator}
-        aria-describedby={hintId}
-        aria-valuemin={Math.ceil(fractionBounds.minFraction * 100)}
-        aria-valuemax={Math.floor(fractionBounds.maxFraction * 100)}
-        aria-valuenow={Math.round(constrainedLeftFraction * 100)}
-        aria-valuetext={`${valueText(splitState.ratio, labels)} ${Math.round(constrainedLeftFraction * 100)}%`}
-        tabIndex={0}
-        className="fixed-split-pane__divider"
-        data-dragging={isDragging ? "true" : "false"}
-        data-testid={`fixed-split-pane-${splitId}-divider`}
-        onDoubleClick={cycleRatio}
-        onKeyDown={handleKeyDown}
-        onPointerDown={handlePointerDown}
-      >
-        <span className="fixed-split-pane__line" aria-hidden="true" />
-        <span className="fixed-split-pane__grip" aria-hidden="true">
-          <span className="fixed-split-pane__dot" />
-          <span className="fixed-split-pane__dot" />
-          <span className="fixed-split-pane__dot" />
-        </span>
-        <span id={hintId} className="sr-only">
-          {labels.hint}
-        </span>
-      </div>
+      <Tooltip content={labels.hint}>
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={labels.separator}
+          aria-valuemin={Math.ceil(fractionBounds.minFraction * 100)}
+          aria-valuemax={Math.floor(fractionBounds.maxFraction * 100)}
+          aria-valuenow={Math.round(constrainedLeftFraction * 100)}
+          aria-valuetext={`${valueText(splitState.ratio, labels)} ${Math.round(constrainedLeftFraction * 100)}%`}
+          tabIndex={0}
+          className="fixed-split-pane__divider"
+          data-dragging={isDragging ? "true" : "false"}
+          data-testid={`fixed-split-pane-${splitId}-divider`}
+          onClick={handleClick}
+          onKeyDown={handleKeyDown}
+          onPointerDown={handlePointerDown}
+        >
+          <span className="fixed-split-pane__line" aria-hidden="true" />
+          <span className="fixed-split-pane__grip" aria-hidden="true">
+            <span className="fixed-split-pane__dot" />
+            <span className="fixed-split-pane__dot" />
+            <span className="fixed-split-pane__dot" />
+          </span>
+        </div>
+      </Tooltip>
       <div
         className={cn("fixed-split-pane__panel fixed-split-pane__panel--right min-w-0", rightClassName)}
         data-split-pane-side="right"

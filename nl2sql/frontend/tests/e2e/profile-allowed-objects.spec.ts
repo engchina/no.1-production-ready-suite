@@ -763,7 +763,8 @@ test("業務プロファイル基本情報は名称とカテゴリの行を揃�
       categoryLabel: box('label[for="profile-category"]'),
       nameInput: box("#profile-name"),
       categoryInput: box("#profile-category"),
-      helper: box("#profile-name-helper"),
+      // 名称の補足は欄の helper（id は TextField が付ける。#6303）。
+      helper: box(`#${CSS.escape(document.querySelector("#profile-name")?.getAttribute("aria-describedby")?.split(" ")[0] ?? "")}`),
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
     };
@@ -781,9 +782,9 @@ test("業務プロファイル基本情報は名称とカテゴリの行を揃�
     expect(Math.abs(layout.nameInput!.y - layout.categoryInput!.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(layout.nameInput!.height - layout.categoryInput!.height)).toBeLessThanOrEqual(1);
     expect(Math.abs(layout.nameInput!.width - layout.categoryInput!.width)).toBeLessThanOrEqual(1);
+    // 補足は名称の欄の直下で、名称の列の中に収まる（カテゴリの列にまたがらない。#6303）。
     expect(layout.helper!.y).toBeGreaterThan(layout.nameInput!.bottom - 1);
-    expect(layout.helper!.height).toBeLessThanOrEqual(22);
-    expect(layout.helper!.right).toBeGreaterThanOrEqual(layout.categoryInput!.right - 1);
+    expect(layout.helper!.right).toBeLessThanOrEqual(layout.nameInput!.right + 1);
   } else {
     expect(layout.nameLabel!.y).toBeLessThan(layout.nameInput!.y);
     expect(layout.nameInput!.y).toBeLessThan(layout.helper!.y);

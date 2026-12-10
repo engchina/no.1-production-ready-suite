@@ -233,6 +233,8 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 - [ ] Tab キーで最初に「本文へスキップ」に到達する
 - [ ] Windows ハイコントラストモードでボタン・入力・アクティブ nav が消えない
 - [ ] `StatusBadge` をグレースケールにしても状態が判別できる
+- [ ] ドラッグでする操作（分割線・図のパン・ファイルの投入）が、ドラッグしないクリック・ボタンでもできる（WCAG 2.2 の 2.5.7。`packages/ui/tests/drag-alternatives.test.tsx`。components-layout.md「ドラッグの代わりの操作」。#6303）
+- [ ] CSS で見た目の順を DOM の順と変えていない（WCAG 1.3.2。adherence の lint の違反 0 件。例外は名前の付いた独立の領域どうしだけ。#6303）
 - [ ] 必須表示が状態色（warning / danger）を使わず、テキストで示されている（アプリ独自の `*` や色付きバッジが0件）
 - [ ] 必須の欄だけに「必須」のタグがあり、入力（または radiogroup）に `aria-required`、任意の欄と placeholder に「(任意)」が無い（adherence の lint の違反 0 件）
 - [ ] タブが ← → / Home / End で操作できる

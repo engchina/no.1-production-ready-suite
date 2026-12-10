@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-10
 ---
 
 # 共有 UI の部品の参照: ページの骨格
@@ -362,3 +362,29 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 - 共通のユーザー・ロール・権限管理（`@production-ready/system-settings`）はこの部品を使わず、全幅の一覧 → 全幅のエディタ（A 型。#4635）。開いている対象は `useSecurityEditorSelection`（`users-roles/shared.tsx`。共有の `useUrlSelection` を 1 ペインで使い、`?user=` / `?role=`、`new` は新規作成。「一覧へ戻る」の履歴の戻りは router の `navigate(-1)`）。
 - NL2SQL のテーブル・ビューの管理とデータの表示（`DbObjectListDetail`）は `layout="single"` / `listVariant="table"` の全幅の一覧 → 全幅の詳細（A 型。#4645）。前へ / 次へは詳細の操作の行の右端（`detail` を関数で渡す）。
 - 単体テストは `packages/ui/tests/list-detail-layout.test.tsx`・`url-selection.test.tsx`。実ブラウザは、2 ペイン（幅・開閉・↑ / ↓・一覧の列の高さ。1280px / 1920px で本文がスクロールしない・詳細が長いと列の高さが変わらず見出しの下に貼り付く。判定は `tests/e2e/_helpers/list-detail-fit.ts`。#2330）が NL2SQL の `tests/e2e/feedback-management.spec.ts`、`layout="single"` / `listVariant="table"`（全幅の表・戻るとページとフォーカス・前へ / 次へ）が `table-management-list-detail.spec.ts`・`data-management-list-detail.spec.ts`。
+
+## 見た目の順と DOM の順 — 規則（WCAG 2.2 の 1.3.2・2.4.3。#6303）
+
+- **DOM を意味の順（読み上げ・Tab の順）に並べ、CSS で見た目の順を変えない。** `order-*`・`flex-row-reverse` / `flex-col-reverse`・`grid-flow-dense`・style の `order` / `*-reverse` は adherence の lint（`design-system/ui-tokens`）が止める。
+- 欄の説明は欄の `helper`（欄の直下・`aria-describedby`）に置き、ほかの欄の後ろへ回してから CSS で戻さない（NL2SQL のプロファイルの名称の補足は、この規則で欄の `helper` に直した）。
+- 例外は、名前の付いた独立の領域（`section` / `aside` の `aria-label`）どうしを幅で並べ替えるときだけ。領域の中の順は変えず、その行に `oxlint-disable-next-line` / `eslint-disable-next-line` と理由を書く（NL2SQL の SQL の根拠の図と選択の詳細・オントロジーの問い合わせの図と詳細。狭い幅で詳細を図の上に出す。#1788）。
+- grid の位置（`row-start-*`・`col-start-*`・`grid-template-areas`）で置き直すときも同じ基準で、読み上げの順で意味が通る（ラベル → 値 → 操作など）ことを確かめる。重ねて大きさを確保する（`RunStopButton` の 2 つの文言）・装飾の層は対象外。
+- 確かめ方: L（上の lint）・A・M（[quality-standards.md](./quality-standards.md)）。
+
+## ドラッグの代わりの操作 — 規則（WCAG 2.2 の 2.5.7。#6303）
+
+ドラッグ（押したまま動かす）でする操作には、ドラッグしない 1 回の押下（クリック・タップ）で同じ結果にする手段を、同じ画面に置く。キーボードの操作だけでは足りない（2.5.7 はポインタで代わりがあること）。
+
+| 部品 | ドラッグでする操作 | 代わりの操作 |
+|---|---|---|
+| `FixedSplitPane` の divider | 左右の比率を変える | 動かさずに押して離す（クリック）・Enter / Space で 1:1 → 左を広く → 右を広くの段を切り替える。Home で 1:1。押してから `SPLIT_DIVIDER_CLICK_SLOP_PX`（4px）より動かしたらドラッグで、続く click では切り替えない |
+| `ListDetailLayout` の分割線 | 一覧の列の幅を変える | クリック・Enter / Space で既定（20rem）→ 最も広い → 最も狭い（16rem）の段を切り替える（`nextListWidthPreset`）。Home で既定。開閉ボタンで一覧を畳む |
+| `GraphCanvasControls`（React Flow）・`GraphExplorer`（Cytoscape） | 図の表示の範囲を動かす（パン） | 操作の行の移動のボタン（`GraphPanButtons`。左・上・下・右。1 回で画布の 25%。前の表示に戻るの履歴に残す）・拡大 / 縮小・全体表示・選択を中心に表示 |
+| 同上 | ノードの位置を動かす | 位置は内容・保存の結果を変えない見え方の調整なので、配置し直す（`relayout` / `reset`）と選択を中心に表示で代える（位置そのものを決める操作は持たない） |
+| `FileDropzone`・`ChatComposerAttachmentArea`・RAG の `Dropzone`・`EvaluationRequestUpload` | ファイルを置く | 領域（またはボタン）を押してファイルの選択を開く |
+| 文書のプレビュー（`PreviewViewer`） | 拡大した頁をつかんで動かす | 表示の領域のスクロールバー・ホイール・拡大 / 縮小のボタン |
+
+- 分割線の案内（`hint` / `resizeHint`）は `Tooltip` で出し、説明として結び付ける（クリックで切り替えられることを見える文で知らせる）。
+- 新しくドラッグの操作を足すときは、共有の部品に代わりの操作と一緒に入れ、`packages/ui/tests/drag-alternatives.test.tsx` に確認を足す。並べ替えのドラッグ（`draggable`）は 3 製品に無い。足すなら行ごとの「上へ」「下へ」のボタンを一緒に置く。
+- 残り: `GraphExplorer` の範囲選択（背景のドラッグ）と、修飾キー + クリックの複数選択には、ポインタだけで任意の複数のノードを選ぶ代わりが無い（種類の凡例で同じ種類をまとめて選ぶ・1 つずつメニューで操作する、はある。#6317）。
+- 確かめ方: U（`drag-alternatives.test.tsx`・`list-detail-layout.test.tsx`）・M（[quality-standards.md](./quality-standards.md)）。

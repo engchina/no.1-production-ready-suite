@@ -1011,10 +1011,9 @@ function ProfileEditor({
         <section className="grid gap-3">
           <h3 className="text-sm font-semibold text-fg">{t("profiles.editor.basic")}</h3>
           {/* フォームの本文は FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
-          <FormGrid className="gap-y-1.5">
-            {/* 名称の補足は 2 列（名称・カテゴリ）にまたがる 1 行で出すため、欄の helper ではなく下の行に置き、
-                aria-describedby で名称の欄につなぐ。1 列のときは名称 → 補足 → カテゴリの順に積む（#631）。
-                並びの切り替えは FormGrid の段組みと同じ container query（@2xl）で行う。 */}
+          <FormGrid>
+            {/* 名称の補足は欄の helper（欄の直下。読み上げと Tab の順でも名称の欄の次。WCAG 2.2 の 1.3.2。#6303）。
+                以前は 2 列にまたがる行に置いて CSS の order で並べ替えていた（#631）。 */}
             <TextField
               id="profile-name"
               label={t("profiles.field.name")}
@@ -1030,9 +1029,9 @@ function ProfileEditor({
                 const value = normalizeProfileName(event.currentTarget.value);
                 onFormChange((current) => ({ ...current, name: value }));
               }}
+              helper={t("profiles.field.nameHint")}
               error={nameError ? profileNameErrorMessage(nameError) : undefined}
-              aria-describedby="profile-name-helper"
-              className="order-1 min-w-0 @2xl:order-none"
+              className="min-w-0"
             />
             <TextField
               id="profile-category"
@@ -1046,14 +1045,8 @@ function ProfileEditor({
                 if (requiredErrors.category) onRequiredErrorClear("category");
               }}
               error={requiredErrors.category ? t("profiles.error.categoryRequired") : undefined}
-              className="order-3 min-w-0 @2xl:order-none"
+              className="min-w-0"
             />
-            <p
-              id="profile-name-helper"
-              className="order-2 col-span-full text-xs font-normal leading-5 text-fg-muted @2xl:order-none"
-            >
-              {t("profiles.field.nameHint")}
-            </p>
             {/* 既定の生成方式（#1524）。SQL 生成・チャットの初期の選択と、方式を指定しない問い合わせ（Agent の MCP）が使う。 */}
             <SelectField
               id="profile-default-engine"
@@ -1063,11 +1056,11 @@ function ProfileEditor({
               width="md"
               helper={t("profiles.field.defaultEngineHint")}
               onValueChange={(value) => onFormChange((current) => ({ ...current, defaultEngine: value }))}
-              className="order-4 mt-2 min-w-0 @2xl:order-none"
+              className="min-w-0"
             />
             {/* この環境で使える方式を読み取れなかった（Select AI と今の値だけを候補なしと見せない。#4817）。 */}
             {engineLoadFailure ? (
-              <div className="order-5 col-span-full min-w-0 @2xl:order-none">{engineLoadFailure}</div>
+              <div className="col-span-full min-w-0">{engineLoadFailure}</div>
             ) : null}
           </FormGrid>
         </section>

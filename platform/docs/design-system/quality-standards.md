@@ -34,7 +34,7 @@ updated: 2026-12-10
 |---|---|---|---|
 | 1.1.1 非テキスト（アイコンだけのボタンの名前・装飾のアイコンを隠す） | [components-controls.md](./components-controls.md)（`Button` の `iconOnly` は `aria-label` 必須） | X・U・A | — |
 | 1.3.1 情報と関係（見出し・リスト・表・欄とラベルの結び付き） | [README §9](./README.md)・[components-fields.md](./components-fields.md)・[components-lists.md](./components-lists.md) | X・L（`<table>`・`<select>`・`<details>` の手書きを止める）・A | — |
-| 1.3.2 意味のある順序 | （規則なし） | A・M | #6303 |
+| 1.3.2 意味のある順序（CSS で見た目の順を DOM の順と変えない） | [components-layout.md](./components-layout.md)「見た目の順と DOM の順」 | L（`order-*`・`*-reverse`・`grid-flow-dense`）・A・M | — |
 | 1.3.3 感覚的な特徴（「右のボタン」と位置で指さない） | （規則なし） | A・M | #6301（規則と文言の検査を足す） |
 | 1.3.4 表示の向き・1.4.10 リフロー（375px で横にスクロールしない） | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」 | E（`measureHorizontalOverflow`）・R | #6297（表の狭い画面の見せ方） |
 | 1.3.5 入力の目的（`autocomplete`） | （規則なし。[components-fields.md](./components-fields.md) は secret と候補の欄を `off` にする規則だけ） | A | #6303 |
@@ -52,11 +52,11 @@ updated: 2026-12-10
 | 2.4.7 フォーカスの表示 | [README §9](./README.md)・[ui.md](../../../docs/agents/ui.md)「禁止事項」 | L（ring・`outline-none` の単独を止める）・M | — |
 | 2.4.11 フォーカスが隠れない（固定のヘッダー・下部の固定の行の下に隠れない） | （規則なし） | M | 抜け: 規則と確かめ方が無い（`PageHeader` は sticky。#6303） |
 | 2.5.3 名前に見えている文字を含む | [components-lists.md](./components-lists.md)（ListPicker。#6292） | X（`label-content-name-mismatch`）・R | — |
-| 2.5.7 ドラッグの代わりの操作 | （規則なし） | M | 抜け: 図・分割の境界・ファイルのドロップの代わりの操作の確認（#6303） |
+| 2.5.7 ドラッグの代わりの操作（分割線・図のパン・ファイルの投入） | [components-layout.md](./components-layout.md)「ドラッグの代わりの操作」 | U（`drag-alternatives.test.tsx`）・M | `GraphExplorer` の範囲選択の代わり（#6317） |
 | 2.5.8 操作の大きさ 24px | [README §9](./README.md) | X（`target-size`）・R | — |
 | 3.1.1 ページの言語・3.1.2 部分の言語 | [tokens.md](./tokens.md)・[components-evidence.md](./components-evidence.md)（`lang`） | X・U | — |
 | 3.2.1〜3.2.2 フォーカス・入力で勝手に移らない・3.2.3〜3.2.4 ナビと名前の一貫性 | [page-archetypes.md](../ux-contracts/page-archetypes.md)・[shared-features.md](../../../docs/agents/shared-features.md) | A・M | — |
-| 3.2.6 同じ場所の助け | （規則なし） | M | 抜け: 助けの導線の置き場所の規則（#6303） |
+| 3.2.6 同じ場所の助け | [page-archetypes.md](../ux-contracts/page-archetypes.md) §0 の 10 | A・M | — |
 | 3.3.1 エラーの特定・3.3.3 エラーの直し方の提案 | [messaging.md](../ux-contracts/messaging.md)・[decisions-controls.md](./decisions-controls.md)（欄の直下） | L（`role="alert"` の手書きを止める）・U・A | — |
 | 3.3.2 ラベルと説明（必須の表示） | [decisions-controls.md](./decisions-controls.md) | L（「(任意)」・必須の手書きを止める）・X | — |
 | 3.3.4 誤りの防止（消す・戻せない操作の確認） | [buttons.md](../ux-contracts/buttons.md) | A・M | — |
