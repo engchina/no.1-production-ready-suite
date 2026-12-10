@@ -48,7 +48,7 @@ import { SyntheticReview } from "../SyntheticReview";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { ErrorState } from "@/components/StateViews";
 import { OperationErrorBanner } from "@/components/page-notice";
-import { FileDropzone } from "@/components/ui/file-dropzone";
+import { FileDropzone } from "@production-ready/system-settings";
 import { apiFetch, apiGet, apiPost, isTimeoutError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { randomUuid } from "@/lib/randomUuid";

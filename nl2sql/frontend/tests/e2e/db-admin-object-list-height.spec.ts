@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
+import { pickerOption } from "./_helpers/list-picker";
 import { expectedControlHeight } from "./_helpers/control-height";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { expectSingleSpinner } from "./_helpers/single-spinner";
@@ -1244,8 +1245,9 @@ for (const scenario of metadataScenarios) {
       ["NO_COMMENT", "", "テーブル"],
       ["ORDER_SUMMARY_V", "受注サマリ", "ビュー"],
     ]) {
-      const option = picker.getByRole("option", { name: `ADMIN.${name}`, exact: true });
-      await expect(option).toHaveAccessibleDescription(comment ? `${comment} ${kind}` : kind);
+      const option = pickerOption(picker, `ADMIN.${name}`);
+      // 読み上げ名は見えている文字のすべて（名前 → コメント → 種類。#6292）。
+      await expect(option).toHaveAccessibleName(comment ? `ADMIN.${name} ${comment} ${kind}` : `ADMIN.${name} ${kind}`);
       const layout = await option.evaluate((node) => {
         const box = node.getBoundingClientRect();
         const parts = Array.from(node.querySelectorAll(":scope > span")).map((part) => part.getBoundingClientRect());
@@ -1268,7 +1270,7 @@ for (const scenario of metadataScenarios) {
       await expectNoStatusIcon(picker.locator("[data-status-variant]").filter({ hasText: kind }).first());
     }
     await picker.getByText("伝票の処理履歴", { exact: true }).click();
-    await expect(picker.getByRole("option", { name: "ADMIN.DENPYO_ACTIVITY_LOG", exact: true })).toHaveAttribute(
+    await expect(pickerOption(picker, "ADMIN.DENPYO_ACTIVITY_LOG")).toHaveAttribute(
       "aria-checked",
       "true"
     );
@@ -1761,7 +1763,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Space");
     await expect(footer).toContainText("選択 1 件");
-    await expect(picker.getByRole("option", { name: "APP.PAGED_TABLE_002", exact: true })).toHaveAttribute(
+    await expect(pickerOption(picker, "APP.PAGED_TABLE_002")).toHaveAttribute(
       "aria-checked",
       "true"
     );
@@ -1776,7 +1778,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(picker.getByRole("option")).toHaveCount(2);
     await picker.getByTestId("comment-management-target-show-selected").click();
     await expect(picker.getByRole("option")).toHaveCount(1);
-    await expect(picker.getByRole("option", { name: "APP.PAGED_TABLE_002", exact: true })).toBeVisible();
+    await expect(pickerOption(picker, "APP.PAGED_TABLE_002")).toBeVisible();
 
     const colors = await picker.evaluate((node) => {
       const style = getComputedStyle(node);

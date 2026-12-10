@@ -1,5 +1,6 @@
 import { findFieldLoadFailureViolations } from "../../../../platform/packages/ui/e2e/field-load-failure";
 import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
+import { pickerOption } from "./_helpers/list-picker";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import { expectSingleSpinner } from "./_helpers/single-spinner";
@@ -1182,16 +1183,16 @@ test("業務プロファイルは表とビューを固定高リストで管理�
   // 検索の帯は枠も内側の余白も持たない（#6182）。検索欄は帯の左端から始まる。
   expect(Math.abs(searchBox!.x - toolbarBox!.x)).toBeLessThanOrEqual(1);
 
-  await expect(tableList.getByLabel("APP.TABLE_01")).toBeChecked();
-  await expect(viewList.getByLabel("APP.VIEW_02")).toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_01")).toBeChecked();
+  await expect(pickerOption(viewList, "APP.VIEW_02")).toBeChecked();
   await objectSearch.fill("03");
   await expect(tableList.getByText("APP.TABLE_03", { exact: true })).toBeVisible();
   await expect(viewList.getByText("APP.VIEW_03", { exact: true })).toBeVisible();
   await expect(tableList.getByText("APP.TABLE_01", { exact: true })).toHaveCount(0);
   await expect(viewList.getByText("APP.VIEW_02", { exact: true })).toHaveCount(0);
   await objectSearch.clear();
-  await expect(tableList.getByLabel("APP.TABLE_01")).toBeChecked();
-  await expect(viewList.getByLabel("APP.VIEW_02")).toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_01")).toBeChecked();
+  await expect(pickerOption(viewList, "APP.VIEW_02")).toBeChecked();
 
   // 行は共通の ListPicker の選択肢（role=option。#600）。表とビューの一覧は同じ高さ（28rem）で中をスクロールする。
   const tableScrollRegion = page.getByTestId("profile-allowed-table-list-scroll-region");
@@ -1224,8 +1225,8 @@ test("業務プロファイルは表とビューを固定高リストで管理�
   expect(scrollMetrics.overflowY).toBe("auto");
   expect(fit.noHorizontalOverflow).toBe(true);
 
-  await tableList.getByLabel("APP.TABLE_03").check();
-  await viewList.getByLabel("APP.VIEW_04").check();
+  await pickerOption(tableList, "APP.TABLE_03").check();
+  await pickerOption(viewList, "APP.VIEW_04").check();
   const roleField = page.getByLabel("アシスタントロール");
   const instructionsField = page.getByLabel("追加指示", { exact: true });
   const roleBox = await roleField.boundingBox();
@@ -2104,28 +2105,28 @@ test("異なる schema の同名表を別々に選択できる", async ({ page }
   await page.goto("/profiles?profile=default");
 
   const tableList = page.getByTestId("profile-allowed-table-list");
-  await expect(tableList.getByLabel("APP.ORDERS")).toBeChecked();
-  await expect(tableList.getByLabel("SH.ORDERS")).toBeChecked();
+  await expect(pickerOption(tableList, "APP.ORDERS")).toBeChecked();
+  await expect(pickerOption(tableList, "SH.ORDERS")).toBeChecked();
   await expect(tableList.getByText("APP", { exact: true })).toBeVisible();
   await expect(tableList.getByText("SH", { exact: true })).toBeVisible();
 
-  await tableList.getByLabel("SH.ORDERS").uncheck();
-  await expect(tableList.getByLabel("APP.ORDERS")).toBeChecked();
-  await expect(tableList.getByLabel("SH.ORDERS")).not.toBeChecked();
+  await pickerOption(tableList, "SH.ORDERS").uncheck();
+  await expect(pickerOption(tableList, "APP.ORDERS")).toBeChecked();
+  await expect(pickerOption(tableList, "SH.ORDERS")).not.toBeChecked();
 
   const shBulkActions = tableList.getByTestId("profile-allowed-table-list-sh-schema-bulk-actions");
   await expect(shBulkActions.getByRole("button", { name: "SH の選択をすべて解除" })).toBeDisabled();
   await shBulkActions.getByRole("button", { name: "SH をすべて選択" }).click();
-  await expect(tableList.getByLabel("SH.ORDERS")).toBeChecked();
+  await expect(pickerOption(tableList, "SH.ORDERS")).toBeChecked();
   await expect(shBulkActions.getByRole("button", { name: "SH の選択をすべて解除" })).toBeEnabled();
   await shBulkActions.getByRole("button", { name: "SH の選択をすべて解除" }).click();
-  await expect(tableList.getByLabel("SH.ORDERS")).not.toBeChecked();
+  await expect(pickerOption(tableList, "SH.ORDERS")).not.toBeChecked();
   await shBulkActions.getByRole("button", { name: "SH をすべて選択" }).click();
-  await expect(tableList.getByLabel("SH.ORDERS")).toBeChecked();
+  await expect(pickerOption(tableList, "SH.ORDERS")).toBeChecked();
 
   await page.getByRole("searchbox", { name: "オブジェクト検索" }).fill("SH.ORDERS");
-  await expect(tableList.getByLabel("SH.ORDERS")).toBeVisible();
-  await expect(tableList.getByLabel("APP.ORDERS")).toHaveCount(0);
+  await expect(pickerOption(tableList, "SH.ORDERS")).toBeVisible();
+  await expect(pickerOption(tableList, "APP.ORDERS")).toHaveCount(0);
 });
 
 test("引用が必要な表名は大文字化せず、大文字の同名表と別に選択・保存し Oracle へ反映する (#561, #564)", async ({ page }) => {
@@ -2169,8 +2170,8 @@ test("引用が必要な表名は大文字化せず、大文字の同名表と�
   await page.goto("/profiles?profile=default");
 
   const tableList = page.getByTestId("profile-allowed-table-list");
-  const quoted = tableList.getByLabel('SALES."Mixed_Case"', { exact: true });
-  const upper = tableList.getByLabel("SALES.MIXED_CASE", { exact: true });
+  const quoted = pickerOption(tableList, 'SALES."Mixed_Case"');
+  const upper = pickerOption(tableList, "SALES.MIXED_CASE");
   await expect(quoted).toBeVisible();
   await expect(upper).toBeVisible();
   await expect(tableList.getByText("引用名の受注", { exact: true })).toBeVisible();
@@ -2262,12 +2263,8 @@ test("小文字を含む owner は大文字の同名 owner と別のスキーマ
   const upperGroup = tableList.getByTestId("profile-allowed-table-list-sales-schema");
   await expect(mixedGroup).toBeVisible();
   await expect(upperGroup).toBeVisible();
-  const mixed = tableList
-    .getByRole("listbox", { name: 'テーブル選択: "Sales"', exact: true })
-    .getByLabel('"Sales".ORDERS', { exact: true });
-  const upper = tableList
-    .getByRole("listbox", { name: "テーブル選択: SALES", exact: true })
-    .getByLabel("SALES.ORDERS", { exact: true });
+  const mixed = pickerOption(tableList.getByRole("listbox", { name: 'テーブル選択: "Sales"', exact: true }), '"Sales".ORDERS');
+  const upper = pickerOption(tableList.getByRole("listbox", { name: "テーブル選択: SALES", exact: true }), "SALES.ORDERS");
   await expect(mixed).toBeVisible();
   await expect(upper).toBeVisible();
 
@@ -2409,9 +2406,9 @@ test("$ と NL2SQL_ のシステム object は業務プロファイルの対象�
 
   const tableList = page.getByTestId("profile-allowed-table-list");
   const viewList = page.getByTestId("profile-allowed-view-list");
-  await expect(tableList.getByLabel("APP.ORDERS", { exact: true })).toBeChecked();
-  await expect(tableList.getByLabel("NL2SQL_APP.ORDERS", { exact: true })).toBeChecked();
-  await expect(viewList.getByLabel("APP.V_ORDERS", { exact: true })).toBeChecked();
+  await expect(pickerOption(tableList, "APP.ORDERS")).toBeChecked();
+  await expect(pickerOption(tableList, "NL2SQL_APP.ORDERS")).toBeChecked();
+  await expect(pickerOption(viewList, "APP.V_ORDERS")).toBeChecked();
   await expect(tableList.getByText("RMAN$CATALOG")).toHaveCount(0);
   await expect(viewList.getByText("RMAN$CATALOG")).toHaveCount(0);
   await expect(tableList.getByText("APP.NL2SQL_SCHEMA_OBJECTS", { exact: true })).toHaveCount(0);
@@ -3063,32 +3060,32 @@ test("検索フィルタ適用中のスキーマ一括操作はヒットした o
     "profile-allowed-table-list-app-schema-bulk-actions",
   );
 
-  await expect(tableList.getByLabel("APP.TABLE_01")).not.toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_01")).not.toBeChecked();
 
   // 絞り込み中の「すべて選択」はスキーマ全体へ波及しない。
   await objectSearch.fill("TABLE_01");
-  await expect(tableList.getByLabel("APP.TABLE_02")).toHaveCount(0);
+  await expect(pickerOption(tableList, "APP.TABLE_02")).toHaveCount(0);
   await appBulkActions.getByRole("button", { name: "APP をすべて選択" }).click();
-  await expect(tableList.getByLabel("APP.TABLE_01")).toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_01")).toBeChecked();
 
   await objectSearch.fill("");
   // 検索はデバウンスされるため、絞り込み解除後の一覧描画を待ってから検証する。
-  await expect(tableList.getByLabel("APP.TABLE_02")).toBeVisible();
-  await expect(tableList.getByLabel("APP.TABLE_01")).toBeChecked();
-  await expect(tableList.getByLabel("APP.TABLE_02")).not.toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_02")).toBeVisible();
+  await expect(pickerOption(tableList, "APP.TABLE_01")).toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_02")).not.toBeChecked();
 
   // 絞り込み中の「すべて解除」もヒットした object だけを外す。
   await appBulkActions.getByRole("button", { name: "APP をすべて選択" }).click();
-  await expect(tableList.getByLabel("APP.TABLE_02")).toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_02")).toBeChecked();
   await objectSearch.fill("TABLE_01");
-  await expect(tableList.getByLabel("APP.TABLE_02")).toHaveCount(0);
+  await expect(pickerOption(tableList, "APP.TABLE_02")).toHaveCount(0);
   await appBulkActions.getByRole("button", { name: "APP の選択をすべて解除" }).click();
-  await expect(tableList.getByLabel("APP.TABLE_01")).not.toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_01")).not.toBeChecked();
 
   await objectSearch.fill("");
-  await expect(tableList.getByLabel("APP.TABLE_02")).toBeVisible();
-  await expect(tableList.getByLabel("APP.TABLE_01")).not.toBeChecked();
-  await expect(tableList.getByLabel("APP.TABLE_02")).toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_02")).toBeVisible();
+  await expect(pickerOption(tableList, "APP.TABLE_01")).not.toBeChecked();
+  await expect(pickerOption(tableList, "APP.TABLE_02")).toBeChecked();
 });
 
 test("50 件超のスキーマでも仮想スクロールの行位置がずれない", { tag: "@responsive" }, async ({ page }) => {
@@ -3124,7 +3121,7 @@ test("50 件超のスキーマでも仮想スクロールの行位置がずれ�
     element.scrollTop = element.scrollHeight;
   });
 
-  const lastRow = virtualList.getByLabel("APP.TABLE_120", { exact: true });
+  const lastRow = pickerOption(virtualList, "APP.TABLE_120");
   await expect(lastRow).toBeVisible();
 
   // 行高の定数と実描画が一致していれば、末尾までスクロールした時点で
@@ -3254,7 +3251,7 @@ test("業務プロファイル検索は打鍵ごとに API を呼ばない", asy
   await page.getByRole("searchbox", { name: "オブジェクト検索" }).pressSequentially("TABLE_01", {
     delay: 20,
   });
-  await expect(page.getByTestId("profile-allowed-table-list").getByLabel("APP.TABLE_01")).toBeVisible();
+  await expect(pickerOption(page.getByTestId("profile-allowed-table-list"), "APP.TABLE_01")).toBeVisible();
 
   // 8 打鍵に対して TABLE / VIEW 各 1 回(= 2 リクエスト)程度に収まる。
   expect(objectRequests - initialObjectRequests).toBeLessThanOrEqual(6);
@@ -3277,8 +3274,8 @@ test("引用符付きで保存された許可オブジェクトもチェック�
 
   const tableList = page.getByTestId("profile-allowed-table-list");
   const viewList = page.getByTestId("profile-allowed-view-list");
-  const table01 = tableList.getByLabel("APP.TABLE_01");
-  const view02 = viewList.getByLabel("APP.VIEW_02");
+  const table01 = pickerOption(tableList, "APP.TABLE_01");
+  const view02 = pickerOption(viewList, "APP.VIEW_02");
 
   await expect(table01).toBeChecked();
   await expect(view02).toBeChecked();
@@ -3414,7 +3411,7 @@ test("チェックを付け外しして元に戻したら未保存確認を出�
   await page.goto("/profiles?profile=default");
 
   const tableList = page.getByTestId("profile-allowed-table-list");
-  const table01 = tableList.getByLabel("APP.TABLE_01");
+  const table01 = pickerOption(tableList, "APP.TABLE_01");
 
   // 先頭の選択を外して付け直すと末尾へ回る。内容は読込時と同じ。
   await table01.uncheck();
@@ -3548,7 +3545,7 @@ test("スキーマ一括選択中は保存と対象切替を固定する", async
   await mockProfileApi(page, { profileItems: [{ ...profiles[0], allowed_tables: [], allowed_views: [] }] });
   await page.goto("/profiles?profile=default");
   const list = page.getByTestId("profile-allowed-table-list");
-  await expect(list.getByLabel("APP.TABLE_01")).not.toBeChecked();
+  await expect(pickerOption(list, "APP.TABLE_01")).not.toBeChecked();
   let release: (() => void) | undefined;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/api/schema/objects?*", async (route) => {
@@ -3560,9 +3557,9 @@ test("スキーマ一括選択中は保存と対象切替を固定する", async
   try {
     await expect(page.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "一覧へ戻る", exact: true })).toBeDisabled();
-    await expect(list.getByLabel("APP.TABLE_01")).toBeDisabled();
+    await expect(pickerOption(list, "APP.TABLE_01")).toBeDisabled();
   } finally { release?.(); }
-  await expect(list.getByLabel("APP.TABLE_01")).toBeChecked();
+  await expect(pickerOption(list, "APP.TABLE_01")).toBeChecked();
   await expect(page.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
 });
 

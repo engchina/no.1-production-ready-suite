@@ -49,12 +49,11 @@ import {
 
 
 
-import { FileDropzone } from "@/components/ui/file-dropzone";
+import { FileDropzone, mergeUniqueFiles } from "@production-ready/system-settings";
 import { OperationErrorBanner, PageNotice, usePageNotice } from "@/components/page-notice";
 import { isAbortError, isTimeoutError } from "@/lib/api";
 import { useValuesChanged } from "@/lib/render-sync";
 import { t } from "@/lib/i18n";
-import { mergeUniqueFiles } from "@/lib/file-dropzone";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { elapsedMsBetween, formatElapsedClock } from "@/lib/operationTiming";
 import { API_TIMEOUT_MS } from "@/lib/requestPolicy";

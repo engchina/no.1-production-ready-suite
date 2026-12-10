@@ -313,7 +313,7 @@ import { FormActionBar, FormStatus, ListPicker, ListPickerSheet, ListToolbar, Se
 |---|---|
 | 候補の一覧は listbox（`aria-multiselectable`・`aria-checked`）。Tab で listbox に入り、↑↓ / Home / End / PageUp / PageDown で移り、Space（Enter。IME の変換中は無視）で切り替える。グループの端の ↑↓ で隣のグループの listbox へフォーカスを移す | APG の multi-select listbox。候補の数だけ Tab を押させない。仮想スクロールで外れたグループにも矢印で届く |
 | グループは見出し（件数・「すべて選択」「選択をすべて解除」。非同期でよく、実行中は同じピッカーの一括操作を止める）と listbox を分ける | listbox の子は選択肢だけ（ボタンを入れない） |
-| 行の名前は `aria-labelledby`、補足・選べない理由は `aria-describedby` | Playwright の `getByLabel` / `getByRole("option", { name })`、読み上げで名前が短く伝わる |
+| 行の読み上げ名は中身から取る（`aria-labelledby` / `aria-describedby` で上書きしない。見えている順は 名前 → 補足 → 選べない理由 → 状態 で、間に空白の文字を置く。#6292） | 見えている文字が読み上げ名に入り、音声操作で補足・状態を言っても行に当たる（WCAG 2.5.3。axe の `label-content-name-mismatch`）。`aria-labelledby` に並べる形は、スクロールの端で補足だけが隠れた行を axe が不一致と判定するので採らない。Playwright は `getByRole("option", { name })` で探す（`getByLabel` は当たらない。補足・状態のある行は名前の完全一致にせず、行の先頭に合わせる正規表現を使う） |
 | 100 行を超えたら見えている行と、キーボードの位置の行だけを描く（行の高さは描いた行から測る。`lib/list-window.ts`） | 数千件でも重くならない。スクロールしてもフォーカスが body に落ちない |
 | 検索語・「選択中だけ表示」を変えたら一覧の先頭へ戻す。「選択中だけ表示」は `selectedItems` を検索語で画面側で絞る | 読み込みの範囲の外にある選択も確かめられる |
 | `LoadMoreFooter` は失敗中は「さらに読み込む」を出さず、Banner の「再試行」だけにする | 同じ処理のスピナー・ボタンを 1 つにする（messaging §3.7） |

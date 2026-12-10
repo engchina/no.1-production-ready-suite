@@ -66,7 +66,13 @@ export interface FileDropzoneProps {
   onReject?: (reason: FileDropzoneRejectReason) => void;
 }
 
-/** 全画面共通のコンパクトなファイル選択 / drag & drop 入力。 */
+/**
+ * 全画面共通のコンパクトなファイル選択 / drag & drop 入力（3 製品で 1 つの実装。#6296）。
+ *
+ * 中の文（主な文と、右の形式・操作の表示）は切らない。1 行に入る幅では今までどおり 1 行（入力欄と同じ md の高さ）で、
+ * 入らない幅（375px・狭い列・長いファイル名）では、形式・操作の表示を主な文の下へ回し、それでも入らない文は
+ * 枠の中で折り返す。高さは中身に合わせて伸びる（最小は md）。画面の幅ではなく、置いた場所の幅と文の長さで決まる。
+ */
 export function FileDropzone({
   label,
   ariaLabel = label,
@@ -203,6 +209,8 @@ export function FileDropzone({
         <label
           htmlFor={inputId}
           data-testid={dataTestId ? `${dataTestId}-dropzone` : undefined}
+          // e2e の共通の検査（`findClippedFileDropzoneTexts`）が、中の文が切れていないことを確かめる目印（#6296）。
+          data-file-dropzone=""
           data-drag-active={String(isDragActive)}
           // 淡い面（ドラッグ中・選択済みは accent、エラーは danger）の上の文字を 4.5:1 にする（#1671）。
           data-surface-tint={
@@ -220,8 +228,9 @@ export function FileDropzone({
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           className={cn(
-            // 入力欄と同じ md の高さ（タッチ端末は 44px）。隣のクリアも同じ size（#613）。
-            "group flex h-[var(--control-height-md)] min-w-0 touch-manipulation items-center gap-2 rounded-md border border-dashed bg-surface-sunken px-3 py-1 text-left",
+            // 1 行のときは入力欄と同じ md の高さ（タッチ端末は 44px）。隣のクリアも同じ size（#613）。
+            // 文が 1 行に入らない幅では、高さを中身に合わせて伸ばす（文を切らない。#6296）。
+            "group flex min-h-[var(--control-height-md)] min-w-0 touch-manipulation items-center gap-2 rounded-md border border-dashed bg-surface-sunken px-3 py-1 text-left",
             "transition-[border-color,background-color,box-shadow] duration-200 ease-out motion-reduce:transition-none",
             "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring",
             interactionDisabled
@@ -253,25 +262,28 @@ export function FileDropzone({
               <Icon size={16} />
             )}
           </span>
-          <span className="min-w-0 flex-1">
+          {/* 主な文と、形式・操作の表示。2 つが 1 行に入らなければ、表示を主な文の下へ回す（flex-wrap。#6296）。
+              主な文の基準の幅は文の長さ（flex-auto）なので、文を 2 行に割る前に表示が下へ回る。 */}
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
             <span
-              className="block truncate text-sm font-semibold text-fg"
-              title={displayText}
+              data-file-dropzone-text="main"
+              // 文節で折り返し、長いファイル名は枠の中で折り返す（切らない。`.pr-message-text`）。
+              className="pr-message-text min-w-0 flex-auto text-sm font-semibold text-fg"
             >
               {displayText}
             </span>
-          </span>
-          <span
-            data-surface-tint={hasSelection ? "accent" : undefined}
-            className={cn(
-              "inline-block max-w-24 shrink-0 truncate rounded-md border px-2 py-1 text-xs font-semibold sm:max-w-56",
-              hasSelection
-                ? "border-accent-emphasis bg-accent-subtle text-accent-fg"
-                : "border-border bg-surface-sunken text-fg-muted"
-            )}
-            title={hasSelection ? (multiple ? addText : replaceText) : formatLabel}
-          >
-            {hasSelection ? (multiple ? addText : replaceText) : formatLabel}
+            <span
+              data-file-dropzone-text="action"
+              data-surface-tint={hasSelection ? "accent" : undefined}
+              className={cn(
+                "pr-message-text min-w-0 max-w-full rounded-md border px-2 py-1 text-xs font-semibold",
+                hasSelection
+                  ? "border-accent-emphasis bg-accent-subtle text-accent-fg"
+                  : "border-border bg-surface-sunken text-fg-muted"
+              )}
+            >
+              {hasSelection ? (multiple ? addText : replaceText) : formatLabel}
+            </span>
           </span>
           <input
             id={inputId}

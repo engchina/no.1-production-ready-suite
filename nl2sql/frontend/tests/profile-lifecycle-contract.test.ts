@@ -26,8 +26,9 @@ const ontologyQueryPlayground = readFileSync(
   new URL("../src/features/nl2sql/ontology/OntologyQueryPlayground.tsx", import.meta.url),
   "utf8",
 );
+// ファイルのドロップ領域は共有の部品（NL2SQL に別の実装を置かない。#6296）。
 const fileDropzone = readFileSync(
-  new URL("../src/components/ui/file-dropzone.tsx", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/oci/FileDropzone.tsx", import.meta.url),
   "utf8",
 );
 const clearActionButton = readFileSync(
