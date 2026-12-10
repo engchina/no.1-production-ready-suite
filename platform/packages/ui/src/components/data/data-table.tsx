@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { pageBodyRestingBottomInset } from "../app-shell/PageBody";
+import { useStickyScrollPadding } from "../app-shell/sticky-scroll-padding";
 import { stabilizeMeasuredSize } from "../../lib/measured-size";
 import { cn } from "../../lib/utils";
 import { SKELETON_CLASS } from "../ui/skeleton";
@@ -260,6 +261,9 @@ export function DataTable<T>({
   const headerPad = "h-[var(--button-height-sm)] px-3 py-1";
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  // 表の中でスクロールするとき、Tab でフォーカスした行の操作を貼り付いた表頭の下に隠さない（WCAG 2.4.11。#6303）。
+  const theadRef = useRef<HTMLTableSectionElement>(null);
+  useStickyScrollPadding(theadRef);
   const isMd = useMediaQuery(MD_QUERY);
   const rowLimit = resolveVisibleRows(visibleRows, isMd);
   const skeletonRows = loadingRows ?? rowLimit ?? 3;
@@ -383,7 +387,7 @@ export function DataTable<T>({
         data-testid={testId}
       >
         {/* 表頭は窪みの地で、行と色で分ける（#6239）。 */}
-        <thead className={cn("bg-surface-sunken text-fg-muted", stickyHeader && "sticky top-0 z-10")}>
+        <thead ref={theadRef} className={cn("bg-surface-sunken text-fg-muted", stickyHeader && "sticky top-0 z-10")}>
           <tr>
             {columns.map((column) => {
               const alignClass = column.align ? ALIGN_CLASS[column.align] : "text-left";
