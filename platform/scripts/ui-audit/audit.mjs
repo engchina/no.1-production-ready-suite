@@ -62,9 +62,9 @@ async function measure(page) {
     const clipped = [...document.querySelectorAll("main :is(button,a,th,td,span,p,h1,h2,h3,label,dd,dt)")]
       .filter((el) => visible(el) && el.childElementCount === 0 && el.scrollWidth > el.clientWidth + 1 && /hidden|clip/.test(getComputedStyle(el).overflowX))
       .map(describe);
-    // 24px 未満の操作は WCAG 2.2 の 2.5.8 で数える（#6322）: 24×24 未満でも、中心に置いた直径 24px の円が、ほかの操作の箱にも、
-    // ほかの小さい操作の円にも重ならなければ合格（間隔の例外。axe の target-size と同じ考え方）。チェックボックス・ラジオ
-    // （ブラウザの既定の大きさ）は除く。
+    // 24px 未満の操作は WCAG 2.2 の 2.5.8 で数える（#6322）: 24×24 未満でも、中心に置いた直径 24px の円が、ほかの操作の箱にも
+    // （相手が小さくても大きくても）、ほかの小さい操作の円にも重ならなければ合格（間隔の例外。axe の target-size と同じ考え方）。
+    // チェックボックス・ラジオ（ブラウザの既定の大きさ）は除く。
     const targets = [...document.querySelectorAll("main :is(button,a[href],input,select,textarea,[role=button],[role=tab],[role=checkbox],[role=switch],[role=link])")]
       .filter((el) => visible(el) && el.type !== "hidden");
     const isSmall = (r) => Math.min(r.width, r.height) < 24;
@@ -74,13 +74,14 @@ async function measure(page) {
       return targets.some((other) => {
         if (other === el || other.contains(el) || el.contains(other)) return false;
         const q = other.getBoundingClientRect();
-        if (isSmall(q)) {
-          const [ox, oy] = center(q);
-          return Math.hypot(ox - cx, oy - cy) < 24;
-        }
+        // 自分の円（半径 12px）が相手の箱に重なる。
         const nx = Math.max(q.left, Math.min(cx, q.right));
         const ny = Math.max(q.top, Math.min(cy, q.bottom));
-        return Math.hypot(nx - cx, ny - cy) < 12;
+        if (Math.hypot(nx - cx, ny - cy) < 12) return true;
+        // 相手も小さいときは、円どうしが重なる。
+        if (!isSmall(q)) return false;
+        const [ox, oy] = center(q);
+        return Math.hypot(ox - cx, oy - cy) < 24;
       });
     };
     const small = [...document.querySelectorAll("main :is(button,a[href],input,select,[role=button],[role=tab])")]
