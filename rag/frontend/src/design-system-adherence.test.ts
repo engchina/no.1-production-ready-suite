@@ -145,7 +145,7 @@ const e = <div data-details="x">詳細</div>;
 });
 
 describe("adherence: キーボードで届かないスクロールする pre（#6293）", () => {
-  it("overflow-auto / -x-auto / -y-auto / -scroll の pre に tabIndex が無ければ検出し、tabIndex つき・スクロールしない pre・div は許す", async () => {
+  it("overflow-auto / -x-auto / -y-auto / -scroll の pre に tabIndex・role・aria-label のどれかが無ければ検出し、3 つそろった pre・スクロールしない pre・div は許す", async () => {
     const messages = await lint(`
 const a = <pre className="max-h-80 overflow-auto rounded-md">{sql}</pre>;
 const b = <pre className={"overflow-x-auto whitespace-pre"}>{sql}</pre>;
@@ -156,8 +156,13 @@ const f = <pre className="whitespace-pre-wrap break-words">{sql}</pre>;
 const g = <pre className="overflow-hidden">{sql}</pre>;
 const h = <div className="overflow-auto">{sql}</div>;
 const i = <pre {...rest} className="overflow-auto">{sql}</pre>;
+const j = <pre tabIndex={0} className="overflow-auto">{sql}</pre>;
+const k = <pre tabIndex={0} aria-label="SQL" className="overflow-auto">{sql}</pre>;
+const l = <pre className="max-h-80 overflow-auto!">{sql}</pre>;
+const m = <pre className="!overflow-x-auto">{sql}</pre>;
+const n = <pre tabIndex={0} role="region" aria-labelledby={headingId} className="overflow-y-auto">{sql}</pre>;
 `);
-    expect(linesWith(messages, SCROLLABLE_PRE)).toEqual([2, 3, 4, 5]);
+    expect(linesWith(messages, SCROLLABLE_PRE)).toEqual([2, 3, 4, 5, 11, 12, 13, 14]);
   });
 });
 

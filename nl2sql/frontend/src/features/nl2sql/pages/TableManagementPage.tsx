@@ -125,7 +125,7 @@ function ImportResultPanel({ result }: { result: DbAdminImportTabularData }) {
         <StatusBadge icon={false} variant="neutral" label={importModeLabel(result.mode)} />
       </div>
       <WarningsBanner warnings={result.warnings} />
-      <pre tabIndex={0} role="region" aria-label={t(result.preview ? "tableMgmt.importWizard.previewResult" : "tableMgmt.importWizard.result")} className="overflow-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-sm leading-6 text-fg">
+      <pre tabIndex={0} role="region" aria-label={t("common.sqlText")} className="overflow-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-sm leading-6 text-fg">
         <code>{`${result.ddl}\n\n${result.insert_sql}`}</code>
       </pre>
       {result.sample_rows.length > 0 && (
