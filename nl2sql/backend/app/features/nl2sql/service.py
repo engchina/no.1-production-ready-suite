@@ -3232,14 +3232,19 @@ def _elapsed_ms(started: float) -> int:
 _SELECT_AI_AGENT_RUN_TOOL_PREFIX = "run_tool:"
 
 
+_SELECT_AI_VALUE_COMPARISON = (
+    "## Step 1: 文字列の比較条件を確認する\n"
+    "- 質問で指定した名称や値で対象を特定するときは、格納値と指定値をそのまま比較し、"
+    "値全体が一致する行を選びます。質問や業務プロファイルで部分一致を求めている場合は、"
+    "指定された範囲（包含、前方一致、後方一致）で比較します。\n"
+    "- 質問や業務プロファイルで大文字と小文字を区別しない照合が求められた場合は、"
+    "その指定に従って比較してください。"
+)
+
+
 def _select_ai_comparison_question(question: str) -> str:
     """既存の Agent の SHOWSQL ツールにも、元の質問と比較の基準を一緒に渡す。"""
-    return (
-        f"{question}\n\n## Step 1: 文字列の比較条件を確認する\n"
-        "- 文字列の値を等しいかどうかで絞るときは、格納値と指定値をそのまま比較します。"
-        "質問や業務プロファイルで大文字と小文字を区別しない照合が求められた場合は、"
-        "その指定に従って比較してください。"
-    )
+    return f"{question}\n\n{_SELECT_AI_VALUE_COMPARISON}"
 
 
 def _select_ai_agent_run_mode(conversation_id: str) -> tuple[str, str]:
@@ -8338,15 +8343,18 @@ class Nl2SqlService:
         request_instructions: str = "",
         *,
         ontology_instructions: str = "",
+        include_value_comparison: bool = False,
     ) -> str:
         """業務 profile の文脈を Select AI 用の決定論的な指示へまとめる。"""
-        sections: list[str] = []
+        sections = [_SELECT_AI_VALUE_COMPARISON] if include_value_comparison else []
 
         rule_lines = [
             f"- {rule.strip()}" for rule in self._effective_sql_rules(profile) if rule.strip()
         ]
         if rule_lines:
-            sections.append("## Step 1: SQL 生成ルールを適用する\n" + "\n".join(rule_lines))
+            sections.append(
+                f"## Step {len(sections) + 1}: SQL 生成ルールを適用する\n" + "\n".join(rule_lines)
+            )
 
         persistent = profile.select_ai_config.additional_instructions.strip()
         if persistent:
@@ -8395,10 +8403,10 @@ class Nl2SqlService:
             profile,
             request_instructions,
             ontology_instructions=ontology_instructions,
+            include_value_comparison=True,
         )
         if role:
             attributes["role"] = role
-        # 空も明示し、保存済み profile の古い共通ルールを残さない。
         attributes["additional_instructions"] = instructions
         if sql_requirement is not None and sql_requirement.tables:
             # object_list を回答前の確認で選んだ表に絞る（#1439。業務プロファイルの範囲の中だけ）。

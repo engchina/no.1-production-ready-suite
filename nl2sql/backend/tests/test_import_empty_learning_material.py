@@ -51,4 +51,7 @@ def test_select_ai_uses_current_rules_without_profile_resync() -> None:
     service.import_legacy_rules(filename="empty.xlsx", content=workbook("RULE"))
     attributes = service._select_ai_generate_attributes(profile, None)
     assert attributes is not None
-    assert attributes["additional_instructions"] == ""
+    instructions = attributes["additional_instructions"]
+    assert "合成の規則" not in instructions
+    assert "SQL 生成ルールを適用する" not in instructions
+    assert "値全体が一致する行" in instructions

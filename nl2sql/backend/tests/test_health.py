@@ -1543,6 +1543,8 @@ def test_select_ai_showprompt_uses_ontology_attributes(
         assert attributes is not None
         instructions = attributes["additional_instructions"]
         assert "今回の追加指示を適用する" not in instructions
+        assert "値全体が一致する行" in instructions
+        assert "包含、前方一致、後方一致" in instructions
         assert "確認済み Ontology コンテキスト" in instructions
         assert published_markdown in instructions
         assert "question_effective:" not in instructions
@@ -1623,6 +1625,8 @@ def test_select_ai_agent_receives_published_markdown_in_user_prompt() -> None:
     assert generated.engine == Nl2SqlEngine.SELECT_AI_AGENT
     assert len(adapter.questions) == 1
     assert adapter.questions[0].startswith("請求金額を確認したい\n\n")
+    assert "値全体が一致する行" in adapter.questions[0]
+    assert "包含、前方一致、後方一致" in adapter.questions[0]
     assert "格納値と指定値をそのまま比較" in adapter.questions[0]
     assert "大文字と小文字を区別しない照合が求められた場合" in adapter.questions[0]
     assert adapter.questions[0].endswith("確認済み Ontology コンテキスト:\n\n" + published_markdown)
