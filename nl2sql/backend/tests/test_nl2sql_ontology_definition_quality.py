@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
-from test_nl2sql_ontology_build import _FakeEnterpriseAiClient, _wait_for_job
-from test_nl2sql_ontology_definitions import definition_payload, runtime
+from test_nl2sql_ontology_definitions import runtime
 
-from app.features.nl2sql.ontology_build import OntologyBuildService, _OntologyBuildLlmTask
 from app.features.nl2sql.ontology_definition_quality import inspect_definition_quality
 from app.features.nl2sql.ontology_definition_service import (
     ProfileOntologyDefinitionService,
@@ -20,8 +16,6 @@ from app.features.nl2sql.ontology_definitions import (
     MetricDefinitionV2,
     ObjectTypeDefinition,
 )
-from app.features.nl2sql.ontology_models import OntologyBuildStepName
-from app.settings import get_settings
 
 
 def test_evidence_must_match_profile_source_location_hash_and_verbatim_excerpt() -> None:
@@ -174,54 +168,3 @@ def test_rebuild_keeps_reviewed_identity_and_manual_edits_even_when_unchanged() 
     assert third.definitions[0].id == first.definitions[0].id
     assert third.definitions[0].name_ja == "契約"
     assert len(third.conflicts) == 1
-
-
-@pytest.mark.usefixtures("legacy_ontology_build")
-def test_staged_worker_and_checkpoint_reuse_after_service_restart(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rt, legacy = runtime()
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(
-        json.dumps({"definitions": definition_payload()})
-    )
-    service = OntologyBuildService(rt)
-    job = _wait_for_job(service, service.start("sales", business_text="受注を承認する。").id)
-    assert [p.name for p in job.definition_phases] == [
-        "freeze",
-        "evidence",
-        "concepts",
-        "validation",
-        "markdown",
-        "save",
-    ]
-    assert all(phase.status == "succeeded" for phase in job.definition_phases)
-    task = _OntologyBuildLlmTask(
-        name=OntologyBuildStepName.TEXT_EXTRACTION,
-        prompt="検査",
-        context="固定入力",
-        progress_ja="検査",
-    )
-    # 完了済み実行には追記せず、所有権を持つ実行の checkpoint を明示 retry へ継承する。
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    checkpoint_job = service.start("sales", business_text="検査用入力")
-    assert service._claim_execution(checkpoint_job.id)
-    results, warnings = service._execute_llm_task(
-        checkpoint_job.id, legacy._enterprise_ai_client, task, label="検査"
-    )
-    service.cancel(checkpoint_job.id)
-    assert results and not warnings
-    restarted = OntologyBuildService(rt)
-
-    def forbidden(*args: object, **kwargs: object) -> str:
-        raise AssertionError("saved batch must not invoke LLM")
-
-    monkeypatch.setattr(restarted, "_generate_extraction", forbidden)
-    retried = restarted.retry(checkpoint_job.id)
-    assert restarted._claim_execution(retried.id)
-    restored, warnings = restarted._execute_llm_task(
-        retried.id, legacy._enterprise_ai_client, task, label="検査"
-    )
-    assert restored[0].extraction == results[0].extraction
-    assert not warnings
-    bundle = ProfileOntologyDefinitionService(rt).get("sales", job.result_bundle_id)
-    assert any(source.kind == "manual" for source in bundle.sources)

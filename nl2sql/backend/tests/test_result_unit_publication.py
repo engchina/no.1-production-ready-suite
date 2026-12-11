@@ -25,12 +25,21 @@ def test_active_prepare_confirm_load_and_restart_preserve_explicit_unit(
 ) -> None:
     monkeypatch.setattr(get_settings(), "auth_mode", "local")
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    rt, _ = runtime()
-    defs = model()
-    defs[1].unit = "absolute-unit"
-    defs[1].difference_unit = "difference-unit"
-    markdown = render_concepts(defs)
-    assert "差分の単位（Difference Unit）: difference-unit" in markdown
+    from test_nl2sql_ontology_build import _FakeEnterpriseAiClient
+
+    from app.features.nl2sql.ontology_semantic_build import build_layer
+    from app.features.nl2sql.ontology_semantic_layer import render_layer
+    from app.features.nl2sql.result_units import public_result_units, semantic_unit_review
+
+    rt, legacy = runtime()
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient("", configured=False)
+    layer, fingerprints = build_layer(
+        rt, "sales", "単位は absolute-unit、差分は difference-unit。", [], lambda: None
+    )
+    order = next(c for c in layer.concepts if c.table == "APP.ORDERS")
+    column = next(a for a in order.attributes if a.column == "ID")
+    column.unit, column.difference_unit = "absolute-unit", "difference-unit"
+    markdown = render_layer(layer)
     base = rt.management_profile_view("sales")[1]
     rt.create_build_markdown_draft(
         profile_id="sales",
@@ -39,16 +48,21 @@ def test_active_prepare_confirm_load_and_restart_preserve_explicit_unit(
         titles=[],
         markdown=markdown,
         note="確認",
-        published_instructions="単位は absolute-unit、差分は difference-unit。",
+        semantic_table_fingerprints=fingerprints,
     )
-    from app.features.nl2sql.result_units import public_result_units
-
     schema = json.loads(rt.prepare_build_schema_context("sales").schema_context)
-    assert (
-        public_result_units(defs, confirmed_unit_records(markdown, defs, "actor"), "", [], schema)
-        == []
-    )
-    parser = Parser(defs)
+    definitions, records = semantic_unit_review(markdown, layer, "actor")
+    assert public_result_units(definitions, records, "", [], schema) == []
+    changed = layer.model_copy(deep=True)
+    next(
+        a
+        for c in changed.concepts
+        if c.table == order.table
+        for a in c.attributes
+        if a.column == "ID"
+    ).unit = "other"
+    assert semantic_unit_review(markdown, changed, "actor") == ([], [])
+    parser = Parser(model())
     rt.legacy_service._enterprise_ai_client = parser
     svc = MarkdownOntologyWorkspace(rt)
     state = rt.ontology_markdown_state("sales")

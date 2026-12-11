@@ -1,0 +1,356 @@
+[
+  {
+    "title_ja": "業務エンティティ命名: 受注",
+    "description_ja": "受注トランザクション",
+    "kind": "mapping",
+    "proposal_payload": {
+      "kind": "mapping",
+      "values": {
+        "node_upserts": [
+          {
+            "id": "business_entity_06a05da667908312660207f2",
+            "revision_id": "ontology_revision_90b60cb1280e381ace1f9560",
+            "kind": "business_entity",
+            "technical_name": "APP.ORDERS",
+            "business_name_ja": "受注",
+            "description_ja": "受注トランザクション",
+            "aliases": [
+              "注文",
+              "オーダー"
+            ],
+            "physical_mappings": [
+              {
+                "object_ref": {
+                  "node_id": "physical_405fecedfec4aaf5d2fdba11",
+                  "owner": "APP",
+                  "object_name": "ORDERS",
+                  "object_type": "table"
+                },
+                "column_refs": [],
+                "expression_sql": "",
+                "lineage_source_ids": []
+              }
+            ],
+            "provenance": {
+              "source_kind": "inferred",
+              "source_id": "ontology_build:seed-job",
+              "source_detail": "受注トランザクション",
+              "inferred_by": "test",
+              "observed_at": "2026-12-11T09:16:03.632101Z",
+              "evidence": []
+            },
+            "confidence": 0.9,
+            "review_status": "proposed",
+            "embedding_ref": "",
+            "metadata": {
+              "owner": "APP",
+              "object_name": "ORDERS"
+            },
+            "business_rule_definition": null,
+            "enum_value_definition": null
+          }
+        ],
+        "edge_upserts": [
+          {
+            "id": "maps_to_4971b9b221edf00f0699cc5f",
+            "revision_id": "ontology_revision_90b60cb1280e381ace1f9560",
+            "kind": "maps_to",
+            "source_node_id": "business_entity_06a05da667908312660207f2",
+            "target_node_id": "physical_405fecedfec4aaf5d2fdba11",
+            "relationship_name_ja": "物理マッピング",
+            "description_ja": "",
+            "direction": "directed",
+            "cardinality": "unknown",
+            "join_conditions": [],
+            "allowed_join_types": [
+              "inner"
+            ],
+            "provenance": {
+              "source_kind": "inferred",
+              "source_id": "ontology_build:seed-job",
+              "source_detail": "受注トランザクション",
+              "inferred_by": "test",
+              "observed_at": "2026-12-11T09:16:03.632101Z",
+              "evidence": []
+            },
+            "confidence": 1.0,
+            "review_status": "proposed",
+            "metadata": {}
+          }
+        ]
+      }
+    }
+  },
+  {
+    "title_ja": "業務関係の提案: 顧客を参照",
+    "description_ja": "Q/A の JOIN 句",
+    "kind": "relationship",
+    "proposal_payload": {
+      "kind": "relationship",
+      "values": {
+        "node_upserts": [
+          {
+            "id": "business_entity_06a05da667908312660207f2",
+            "revision_id": "ontology_revision_90b60cb1280e381ace1f9560",
+            "kind": "business_entity",
+            "technical_name": "APP.ORDERS",
+            "business_name_ja": "受注",
+            "description_ja": "",
+            "aliases": [
+              "ORDERS",
+              "APP.ORDERS"
+            ],
+            "physical_mappings": [
+              {
+                "object_ref": {
+                  "node_id": "physical_405fecedfec4aaf5d2fdba11",
+                  "owner": "APP",
+                  "object_name": "ORDERS",
+                  "object_type": "table"
+                },
+                "column_refs": [],
+                "expression_sql": "",
+                "lineage_source_ids": []
+              }
+            ],
+            "provenance": {
+              "source_kind": "inferred",
+              "source_id": "ontology_build:seed-job",
+              "source_detail": "Q/A の JOIN 句",
+              "inferred_by": "test",
+              "observed_at": "2026-12-11T09:16:03.632286Z",
+              "evidence": []
+            },
+            "confidence": 0.8,
+            "review_status": "proposed",
+            "embedding_ref": "",
+            "metadata": {
+              "owner": "APP",
+              "object_name": "ORDERS",
+              "synthetic_endpoint": true
+            },
+            "business_rule_definition": null,
+            "enum_value_definition": null
+          },
+          {
+            "id": "business_entity_1189b5c6749bbc7470bfeb34",
+            "revision_id": "ontology_revision_90b60cb1280e381ace1f9560",
+            "kind": "business_entity",
+            "technical_name": "APP.CUSTOMERS",
+            "business_name_ja": "顧客",
+            "description_ja": "",
+            "aliases": [
+              "CUSTOMERS",
+              "APP.CUSTOMERS"
+            ],
+            "physical_mappings": [
+              {
+                "object_ref": {
+                  "node_id": "physical_38dff424de2133aa36842dab",
+                  "owner": "APP",
+                  "object_name": "CUSTOMERS",
+                  "object_type": "table"
+                },
+                "column_refs": [],
+                "expression_sql": "",
+                "lineage_source_ids": []
+              }
+            ],
+            "provenance": {
+              "source_kind": "inferred",
+              "source_id": "ontology_build:seed-job",
+              "source_detail": "Q/A の JOIN 句",
+              "inferred_by": "test",
+              "observed_at": "2026-12-11T09:16:03.632286Z",
+              "evidence": []
+            },
+            "confidence": 0.8,
+            "review_status": "proposed",
+            "embedding_ref": "",
+            "metadata": {
+              "owner": "APP",
+              "object_name": "CUSTOMERS",
+              "synthetic_endpoint": true
+            },
+            "business_rule_definition": null,
+            "enum_value_definition": null
+          }
+        ],
+        "edge_upserts": [
+          {
+            "id": "maps_to_4971b9b221edf00f0699cc5f",
+            "revision_id": "ontology_revision_90b60cb1280e381ace1f9560",
+            "kind": "maps_to",
+            "source_node_id": "business_entity_06a05da667908312660207f2",
+            "target_node_id": "physical_405fecedfec4aaf5d2fdba11",
+            "relationship_name_ja": "物理マッピング",
+            "description_ja": "",
+            "direction": "directed",
+            "cardinality": "unknown",
+            "join_conditions": [],
+            "allowed_join_types": [
+              "inner"
+            ],
+            "provenance": {
+              "source_kind": "inferred",
+              "source_id": "ontology_build:seed-job",
+              "source_detail": "Q/A の JOIN 句",
+              "inferred_by": "test",
+              "observed_at": "2026-12-11T09:16:03.632286Z",
+              "evidence": []
+            },
+            "confidence": 1.0,
+            "review_status": "proposed",
+            "metadata": {}
+          },
+          {
+            "id": "maps_to_cb37199666118c5d86ee5e3d",
+            "revision_id": "ontology_revision_90b60cb1280e381ace1f9560",
+            "kind": "maps_to",
+            "source_node_id": "business_entity_1189b5c6749bbc7470bfeb34",
+            "target_node_id": "physical_38dff424de2133aa36842dab",
+            "relationship_name_ja": "物理マッピング",
+            "description_ja": "",
+            "direction": "directed",
+            "cardinality": "unknown",
+            "join_conditions": [],
+            "allowed_join_types": [
+              "inner"
+            ],
+            "provenance": {
+              "source_kind": "inferred",
+              "source_id": "ontology_build:seed-job",
+              "source_detail": "Q/A の JOIN 句",
+              "inferred_by": "test",
+              "observed_at": "2026-12-11T09:16:03.632286Z",
+              "evidence": []
+            },
+            "confidence": 1.0,
+            "review_status": "proposed",
+            "metadata": {}
+          },
+          {
+            "id": "business_relationship_3c39cf3ee1e007ad6376b3f9",
+            "revision_id": "ontology_revision_90b60cb1280e381ace1f9560",
+            "kind": "business_relationship",
+            "source_node_id": "business_entity_06a05da667908312660207f2",
+            "target_node_id": "business_entity_1189b5c6749bbc7470bfeb34",
+            "relationship_name_ja": "顧客を参照",
+            "description_ja": "Q/A の JOIN 句",
+            "direction": "directed",
+            "cardinality": "many_to_one",
+            "join_conditions": [
+              {
+                "left": {
+                  "node_id": "physical_26b9ca3b2a5cb861190a050d",
+                  "owner": "APP",
+                  "object_name": "ORDERS",
+                  "column_name": "CUSTOMER_ID",
+                  "ordinal": 2
+                },
+                "right": {
+                  "node_id": "physical_a18142b96fe44c6f06cf63f2",
+                  "owner": "APP",
+                  "object_name": "CUSTOMERS",
+                  "column_name": "ID",
+                  "ordinal": 1
+                },
+                "operator": "=",
+                "ordinal": 1
+              }
+            ],
+            "allowed_join_types": [
+              "inner"
+            ],
+            "provenance": {
+              "source_kind": "inferred",
+              "source_id": "ontology_build:seed-job",
+              "source_detail": "Q/A の JOIN 句",
+              "inferred_by": "test",
+              "observed_at": "2026-12-11T09:16:03.632286Z",
+              "evidence": []
+            },
+            "confidence": 0.8,
+            "review_status": "proposed",
+            "metadata": {}
+          }
+        ]
+      }
+    }
+  },
+  {
+    "title_ja": "指標定義の提案: 受注金額合計",
+    "description_ja": "受注金額の合計",
+    "kind": "metric_definition",
+    "proposal_payload": {
+      "kind": "metric_definition",
+      "values": {
+        "node_upserts": [
+          {
+            "id": "metric_b6604e5d96eec1b6a483f954",
+            "revision_id": "ontology_revision_90b60cb1280e381ace1f9560",
+            "kind": "metric",
+            "technical_name": "受注金額合計",
+            "business_name_ja": "受注金額合計",
+            "description_ja": "受注金額の合計",
+            "aliases": [],
+            "physical_mappings": [
+              {
+                "object_ref": {
+                  "node_id": "physical_405fecedfec4aaf5d2fdba11",
+                  "owner": "APP",
+                  "object_name": "ORDERS",
+                  "object_type": "table"
+                },
+                "column_refs": [
+                  {
+                    "node_id": "physical_fcb701be90c0ccc22b01faf6",
+                    "owner": "APP",
+                    "object_name": "ORDERS",
+                    "column_name": "AMOUNT",
+                    "ordinal": 3
+                  }
+                ],
+                "expression_sql": "",
+                "lineage_source_ids": []
+              }
+            ],
+            "provenance": {
+              "source_kind": "inferred",
+              "source_id": "ontology_build:seed-job",
+              "source_detail": "",
+              "inferred_by": "test",
+              "observed_at": "2026-12-11T09:16:03.632491Z",
+              "evidence": []
+            },
+            "confidence": 0.7,
+            "review_status": "proposed",
+            "embedding_ref": "",
+            "metadata": {
+              "metric_definition": {
+                "id": "metric_definition_bb82cc214a3ccd6d26fd0e9d",
+                "metric_node_id": "metric_b6604e5d96eec1b6a483f954",
+                "expression_sql": "SUM(AMOUNT)",
+                "filter_sql": "",
+                "aggregation": "sum",
+                "base_column_node_ids": [
+                  "physical_fcb701be90c0ccc22b01faf6"
+                ],
+                "grain_node_ids": [],
+                "distinct_key_node_ids": [],
+                "unit": "円",
+                "currency": "",
+                "additivity": "unknown",
+                "null_policy_ja": "",
+                "description_ja": "受注金額の合計"
+              }
+            },
+            "business_rule_definition": null,
+            "enum_value_definition": null
+          }
+        ],
+        "edge_upserts": []
+      }
+    }
+  }
+]

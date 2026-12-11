@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import sqlglot
 from pydantic import BaseModel, Field
@@ -14,6 +14,9 @@ from sqlglot.optimizer.scope import Scope, traverse_scope
 from .models import AllowedObjects, ResultColumnMetadata
 from .object_identity import format_object_part, object_match_key
 from .ontology_definitions import DefinitionMapping
+
+if TYPE_CHECKING:
+    from .ontology_semantic_layer import SemanticLayer
 
 
 @dataclass(frozen=True)
@@ -351,6 +354,52 @@ class _ResultUnitDefinition(BaseModel):
     review_status: Literal["reviewed"] = "reviewed"
 
 
+def semantic_unit_review(
+    markdown: str, layer: SemanticLayer, actor: str
+) -> tuple[list[_ResultUnitDefinition], list[dict[str, str]]]:
+    """確認した原文と準備済みの属性が一致する物理列だけを表示単位の候補にする。"""
+    from .object_identity import split_match_key
+    from .ontology_definition_service import definition_fingerprint
+    from .ontology_semantic_layer import parse_layer
+
+    declared = {
+        (concept.table, attr.column): (attr.unit, attr.difference_unit)
+        for concept in parse_layer(markdown).concepts
+        for attr in concept.attributes
+    }
+    definitions = []
+    records = []
+    for concept in layer.concepts:
+        table = split_match_key(concept.table)
+        if len(table) != 2:
+            continue
+        owner, name = table
+        for attr in concept.attributes:
+            key = (concept.table, attr.column)
+            if not attr.unit.strip() or declared.get(key) != (attr.unit, attr.difference_unit):
+                continue
+            identity = definition_fingerprint(list(key))
+            definition = _ResultUnitDefinition(
+                api_name=identity,
+                kind="property",
+                unit=attr.unit.strip(),
+                difference_unit=attr.difference_unit.strip(),
+                mappings=[
+                    DefinitionMapping(owner=owner, object_name=name, column_name=attr.column)
+                ],
+            )
+            definitions.append(definition)
+            records.append(
+                {
+                    "definition_id": identity,
+                    "api_name": identity,
+                    "hash": definition_fingerprint(definition.model_dump(mode="json")),
+                    "actor": actor,
+                }
+            )
+    return definitions, records
+
+
 def public_result_units(
     definitions: Sequence[Any],
     records: list[dict[str, str]],
@@ -403,7 +452,7 @@ def public_result_units(
         ):
             continue
         minimal = _ResultUnitDefinition(
-            api_name=definition_fingerprint(d.id),
+            api_name=definition_fingerprint(getattr(d, "id", d.api_name)),
             kind=d.kind,
             unit=unit,
             difference_unit=difference,

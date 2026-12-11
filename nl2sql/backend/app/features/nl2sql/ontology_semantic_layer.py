@@ -37,6 +37,8 @@ class ConceptLabels(Label):
 
 
 class Attribute(ColumnLabel):
+    unit: str = ""
+    difference_unit: str = ""
     qa_synonyms: list[str] = Field(default_factory=list)
     description: str = ""
     examples: list[str] = Field(default_factory=list)
@@ -370,39 +372,3 @@ def embed_layer(layer: SemanticLayer, embed: Callable[[list[str]], list[list[flo
         batch = entries[i : i + 32]
         for (item, _), vector in zip(batch, embed([text for _, text in batch]), strict=True):
             item.embedding = vector
-
-
-def full_context(
-    payload: dict[str, Any], allowed: dict[str, set[str]], columns: dict[str, set[str]]
-) -> str:
-
-    layer = SemanticLayer.model_validate(payload)
-    complete = all(name in allowed and set(cols) <= allowed[name] for name, cols in columns.items())
-    layer.concepts = [
-        c.model_copy(
-            update={"attributes": [a for a in c.attributes if a.column in allowed[c.table]]}
-        )
-        for c in layer.concepts
-        if c.table in allowed
-    ]
-    layer.concepts = [c for c in layer.concepts if c.attributes]
-    if not layer.concepts:
-        return ""
-    visible = {f"{c.table}.{a.column}" for c in layer.concepts for a in c.attributes}
-    layer.joins = [j for j in layer.joins if all(k in visible for k in [*j.source, *j.target])]
-    if not complete:
-        for c in layer.concepts:
-            c.qa_synonyms = []
-            for attribute in c.attributes:
-                attribute.qa_synonyms = []
-        layer.qa_pairs = []
-        layer.business_text = ""
-
-    for concept in layer.concepts:
-        for attribute in concept.attributes:
-            attribute.examples = []
-    return (
-        "business_text は許可範囲内の全質問に適用する個別指示です。"
-        "qa_pairs は参考例であり、例の結合条件や絞り込みを別の質問の規則にしないでください。\n"
-        + render_layer(layer, for_generation=True)
-    )

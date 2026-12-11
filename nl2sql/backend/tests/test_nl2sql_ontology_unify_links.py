@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -557,8 +556,7 @@ def test_previous_draft_format_is_read_back() -> None:
 
 
 @pytest.mark.rule_parser
-def test_preparation_reads_the_rendered_draft_without_llm() -> None:
-    """公開前の確認は、下書きの決まった形を LLM を呼ばずに読み、同じ表の概念を 1 つにまとめる。"""
+def test_retired_13_type_draft_remains_readable_without_llm() -> None:
 
     from test_nl2sql_markdown_unification import Parser
     from test_nl2sql_ontology_definitions import runtime
@@ -587,19 +585,12 @@ def test_preparation_reads_the_rendered_draft_without_llm() -> None:
     rt.legacy_service._enterprise_ai_client = parser
     svc = MarkdownOntologyWorkspace(rt)
     state = rt.ontology_markdown_state("sales")
-    preparation = svc.prepare("sales", state.draft_etag, "rule", None)
-    svc.run_preparation("sales", preparation["id"])
-    result = svc.preparation("sales", preparation["id"])
-    for _ in range(200):  # worker が先に取ったときは、終わるまで待つ
-        if result["status"] not in {"queued", "running"}:
-            break
-        threading.Event().wait(0.05)
-        result = svc.preparation("sales", preparation["id"])
-    assert parser.calls == 0 and result.get("parser") == "rule"
-    assert result["status"] == "ready", result["findings"]
-    objects = [d for d in result["definitions"] if d["kind"] == "object_type"]
-    assert [(o["api_name"], o["name_ja"]) for o in objects] == [("order", "注文")]
-    assert "受注" in objects[0]["aliases"]
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+
+    with pytest.raises(OntologyGateBlockedError):
+        svc.prepare("sales", state.draft_etag, "legacy", None)
+    assert parser.calls == 0
+    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
 
 
 def test_conflicts_resolved_by_merging_the_same_column_and_wrong_shared_references() -> None:

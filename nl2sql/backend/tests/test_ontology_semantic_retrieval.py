@@ -123,9 +123,8 @@ async def test_long_instructions_leave_room_for_retrieved_columns(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("deepsec", [False, True])
-@pytest.mark.parametrize("full_schema", [None, "公開済みの表と列"])
-async def test_instructions_and_only_relevant_examples_in_both_modes(
-    monkeypatch: pytest.MonkeyPatch, full_schema: str | None, deepsec: bool
+async def test_instructions_and_only_relevant_examples_in_profile_scope(
+    monkeypatch: pytest.MonkeyPatch, deepsec: bool
 ) -> None:
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
     layer = _layer()
@@ -152,7 +151,6 @@ async def test_instructions_and_only_relevant_examples_in_both_modes(
             client=cast(OciGenAiClient, client),
             max_chars=1200,
             top_k=3,
-            full_schema=full_schema,
         )
         assert ("全範囲の指示" in text) == complete
         assert ("SELECT PRIVATE FROM S.A" in text) == complete
@@ -161,8 +159,7 @@ async def test_instructions_and_only_relevant_examples_in_both_modes(
         assert all("SELECT " not in doc for doc in client.prompts)
         if complete:
             assert "例の WHERE 条件" in text
-        if full_schema is None:
-            assert any("合成の同義語" in doc for doc in client.prompts) == complete
+        assert any("合成の同義語" in doc for doc in client.prompts) == complete
 
 
 def test_playground_uses_published_profile_before_rerank_and_in_response(
@@ -387,6 +384,7 @@ def test_session_restores_profile_scope_independently_of_execution_grants(
         cold.generate_sql(sid, _generate_request(recovered))
         ctx = legacy.preview_requests[-1].ontology_context
         assert ctx and ctx.allowed_column_names == expected
+        assert not ctx.mermaid_er
         principal.data_entitlements.clear()
         second = cold.create_session(request, profile_confirmed=True)
         assert cold._require_context(second.session.id).allowed_objects.columns == expected
@@ -545,3 +543,19 @@ async def test_old_release_vectors_rank_late_visible_column_without_feedback(
     assert "S.T.C39" in again
     assert sum(len(batch) for batch in batches[2:]) == max(0, 41 - capacity)
     assert columns[-2]["embedding"] == [1.0, 0.0]
+
+
+@pytest.mark.asyncio
+async def test_blank_question_omits_all_context_without_searching() -> None:
+    client = RecordingClient()
+    result = await semantic_context(
+        _layer(),
+        {"S.A": {"ID"}},
+        full_scope=True,
+        question="  ",
+        client=cast(OciGenAiClient, client),
+        max_chars=100,
+        top_k=3,
+    )
+    assert isinstance(result, RetrievedContext)
+    assert not result and not result.references and not client.prompts

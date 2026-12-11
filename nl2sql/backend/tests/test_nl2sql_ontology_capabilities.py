@@ -385,11 +385,12 @@ def test_published_context_is_frozen_and_filters_physical_columns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     svc, _, release, _ = ready(monkeypatch)
-    context = published_context(svc.runtime, "sales", release["id"], {"APP.ORDERS": ["ID"]})
-    # 許可されない列（STATUS）のプロパティと、SQL に使わないアクションは渡さない（#1720）。
-    assert context.startswith("# 業務オントロジー\n")
-    assert "状態" not in context and "STATUS" not in context
-    assert "承認" not in context
+    assert (
+        published_context(
+            svc.runtime, "sales", release["id"], {"APP.ORDERS": ["ID"]}, question="受注"
+        )
+        == ""
+    )
     assert published_context(svc.runtime, "sales", "") == ""
     assert svc.release("sales", release["id"])["id"] == release["id"]
 
@@ -422,8 +423,8 @@ def test_two_profiles_share_schema_without_sharing_releases_bindings_or_calls(
     second = svc.publish("support", bundle.id, bundle.etag, "", "publish", None)
     assert second["id"] != release["id"]
     assert svc.head("sales")["release_id"] == release["id"]
-    assert "サポート" in published_context(svc.runtime, "support", second["id"])
-    assert "サポート" not in published_context(svc.runtime, "sales", release["id"])
+    assert "サポート" in str(svc.release("support", second["id"])["bundle"])
+    assert "サポート" not in str(svc.release("sales", release["id"])["bundle"])
     from app.features.nl2sql.ontology_service import OntologyNotFoundError
 
     with pytest.raises(OntologyNotFoundError):

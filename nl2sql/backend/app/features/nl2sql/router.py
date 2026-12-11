@@ -165,7 +165,6 @@ from .models import (
     Nl2SqlProfile,
     PersistenceStatusData,
     PreviewData,
-    PreviewRequest,
     ProfileDeleteData,
     ProfileLearningMaterialImportData,
     ProfilePatchRequest,
@@ -178,6 +177,7 @@ from .models import (
     ProfileSyncJobRequest,
     ProfileUpsertRequest,
     ProfileUsageContext,
+    PublicPreviewRequest,
     QueryResults,
     QuestionToSqlRequest,
     ReverseSqlData,
@@ -616,7 +616,7 @@ def is_select_only(sql: str) -> bool:
 
 
 @router.post("/preview", response_model=ApiResponse[PreviewData])
-def preview(req: PreviewRequest, request: Request) -> ApiResponse[PreviewData]:
+def preview(req: PublicPreviewRequest, request: Request) -> ApiResponse[PreviewData]:
     """自然言語から SQL を生成して実行せずに safety / engine meta を返す。"""
     _assert_profile_access(request, req.profile_id, default_profile=True)
     # 質問を使う最初の処理は安全チェック（#5110。止めたら 422）。

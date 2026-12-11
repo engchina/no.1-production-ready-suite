@@ -264,7 +264,7 @@ def test_max_entities_and_max_chars_degrade_gracefully() -> None:
     assert len(truncated) <= 120 + len("\n    %% truncated")
 
 
-def test_generation_context_prompt_includes_er_diagram_and_hash_ignores_it() -> None:
+def test_generation_context_accepts_historical_er_diagram_without_sending_it_to_model() -> None:
     from app.features.nl2sql.ontology_models import OntologySqlGenerationContext
     from app.features.nl2sql.service import nl2sql_service
 
@@ -288,6 +288,4 @@ def test_generation_context_prompt_includes_er_diagram_and_hash_ignores_it() -> 
     )
     assert enriched.context_hash == legacy.context_hash
     prompt_with = nl2sql_service._ontology_generation_context_prompt(enriched)
-    assert "er_diagram(mermaid):" in prompt_with
-    assert '"SALES.ORDERS"' in prompt_with
-    assert prompt_with.index("er_diagram(mermaid):") < prompt_with.index("rules:")
+    assert prompt_with == prompt_without

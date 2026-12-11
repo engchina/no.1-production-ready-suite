@@ -8,15 +8,11 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from test_nl2sql_ontology_build import (
-    _FakeEnterpriseAiClient,
     _FakeLegacyNl2SqlService,
-    _wait_for_job,
 )
 
-from app.features.nl2sql.ontology_build import OntologyBuildService, parse_extraction
 from app.features.nl2sql.ontology_definition_service import ProfileOntologyDefinitionService
 from app.features.nl2sql.ontology_definitions import (
-    DEFINITION_KINDS,
     FunctionDefinition,
     ObjectTypeDefinition,
 )
@@ -74,27 +70,6 @@ def definition_payload() -> list[dict[str, Any]]:
 def runtime() -> tuple[OntologyApiRuntime, _FakeLegacyNl2SqlService]:
     legacy = _FakeLegacyNl2SqlService()
     return OntologyApiRuntime(legacy_service=legacy, store=InMemoryOntologyStore()), legacy
-
-
-@pytest.mark.usefixtures("legacy_ontology_build")
-def test_full_concepts_flow_through_real_build_worker() -> None:
-    rt, legacy = runtime()
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(
-        json.dumps({"definitions": definition_payload()})
-    )
-    service = OntologyBuildService(rt)
-    job = _wait_for_job(service, service.start("sales", business_text="受注を承認する。").id)
-    assert job.status == "succeeded", job.error_message_ja
-    bundle = ProfileOntologyDefinitionService(rt).get("sales", job.result_bundle_id)
-    assert len(bundle.definitions) == 6
-    assert len(bundle.coverage) == len(DEFINITION_KINDS)
-    assert all(item.review_status == "unreviewed" for item in bundle.definitions)
-    assert sum(item.count for item in bundle.coverage) == 6
-    assert (
-        next(item for item in bundle.coverage if item.kind == "metric").status
-        == "insufficient_evidence"
-    )
-    assert job.draft_revision_id  # 旧成果物も生成する
 
 
 def test_profile_identity_and_artifact_access_are_isolated(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -162,7 +137,7 @@ def test_model_forbids_arbitrary_executable_code_and_unknown_fields() -> None:
             {"api_name": "bad", "name_ja": "不正", "python_code": "print(1)"}
         )
     with pytest.raises(ValidationError):
-        parse_extraction(
+        OntologyBuildExtraction.model_validate_json(
             json.dumps({"definitions": [{"kind": "unknown", "api_name": "x", "name_ja": "不明"}]})
         )
 

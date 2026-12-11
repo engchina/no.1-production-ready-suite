@@ -1647,7 +1647,7 @@ def _validate_select_ai_request_overrides(
         raise ValueError("select_ai_overrides は engine=select_ai の場合のみ指定できます。")
 
 
-class PreviewRequest(BaseModel):
+class PublicPreviewRequest(BaseModel):
     """自然言語から SQL を生成し、実行せずに safety を返す。"""
 
     question: str = Field(min_length=1)
@@ -1656,13 +1656,18 @@ class PreviewRequest(BaseModel):
     allowed_objects: AllowedObjects = Field(default_factory=AllowedObjects)
     row_limit: int | None = Field(default=None, ge=1, le=5000)
     select_ai_overrides: SelectAiRequestOverrides | None = None
-    ontology_context: OntologySqlGenerationContext | None = None
     use_glossary: bool = False
 
     @model_validator(mode="after")
-    def validate_select_ai_overrides(self) -> PreviewRequest:
+    def validate_select_ai_overrides(self) -> PublicPreviewRequest:
         _validate_select_ai_request_overrides(self.engine, self.select_ai_overrides)
         return self
+
+
+class PreviewRequest(PublicPreviewRequest):
+    """確認済みの会話から生成するときだけ、サーバーが構成した条件を受け取る。"""
+
+    ontology_context: OntologySqlGenerationContext | None = None
 
 
 class PreviewData(BaseModel):

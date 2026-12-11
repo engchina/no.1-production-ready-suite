@@ -185,7 +185,6 @@ _EXPIRABLE_QUERY_SESSION_STATUSES = (
 _QUERY_SESSION_SWEEP_INTERVAL_SECONDS = 900.0
 
 
-ONTOLOGY_SOURCE_FILE_MAX_COUNT = 5
 _EXPECTED_ETAG_UNSET = object()
 
 _STORE_IDENTITY_FIELDS: dict[OntologyCollection, tuple[str, ...]] = {
@@ -1221,6 +1220,17 @@ class OntologyApiRuntime:
                 )
             from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 
+            if state.draft_revision:
+                draft = self._markdown_artifact_for_revision(
+                    profile_id=profile_id,
+                    revision_id=state.draft_revision.id,
+                    artifact_type=_MARKDOWN_DRAFT_ARTIFACT_TYPE,
+                )
+                if not draft or "semantic_table_fingerprints" not in draft:
+                    raise OntologyGateBlockedError(
+                        "ONTOLOGY_REBUILD_REQUIRED",
+                        "旧形式の下書きは、再構築してから編集してください。",
+                    )
             published = MarkdownOntologyWorkspace(self).management_snapshot(profile_id)
             if (
                 state.draft_revision
@@ -1268,11 +1278,7 @@ class OntologyApiRuntime:
             return self.ontology_markdown_state(profile_id)
 
     def published_markdown_for_revision(self, revision_id: str, *, profile_id: str = "") -> str:
-        """公開版の Markdown を返す（store を読むだけ。runtime の lock を取らない）。
-
-        SQL の生成のジョブの準備の段階が使う。lock を持ったまま DB を読む別の処理を
-        待たない（#1155）。
-        """
+        """履歴の表示に使う公開版の Markdown を、runtime の lock を取らずに読む。"""
 
         self._ensure_store()
         snapshot_doc = self.store.get_artifact(revision_id)
@@ -2915,7 +2921,7 @@ class OntologyApiRuntime:
         from .ontology_published_context import published_context
         from .ontology_retrieval import RetrievedContext
 
-        ontology, view, scope, complete = self._profile_graph_scope(profile_id, ontology, view)
+        ontology, view, scope, _ = self._profile_graph_scope(profile_id, ontology, view)
         business_release_id = MarkdownOntologyWorkspace(self).published_snapshot_id(profile_id)
         if business_release_id and business_release_id != ontology.revision.id:
             raise OntologyVersionConflictError(
@@ -2928,8 +2934,6 @@ class OntologyApiRuntime:
             )
             if business_release_id
             else ""
-            if not complete
-            else self.published_markdown_for_revision(ontology.revision.id, profile_id=profile_id)
         )
         semantic_nodes: set[str] | None = None
         if (
@@ -4054,35 +4058,15 @@ class OntologyApiRuntime:
             "metric_definitions": [item.model_dump(mode="json") for item in metric_definitions],
             "warnings_ja": warnings,
         }
-        from .ontology_published_context import legacy_markdown_in_scope
+        from .ontology_published_context import published_context
 
-        profile = self._strict_profile(session.profile_id)
-        profile_object_names = getattr(self.legacy_service, "profile_allowed_object_names", None)
-        profile_objects = (
-            profile_object_names(profile)
-            if callable(profile_object_names)
-            else [*profile.allowed_tables, *profile.allowed_views]
+        published_markdown = published_context(
+            self,
+            session.profile_id,
+            session.business_release_id,
+            allowed_column_names,
+            question=intent.question_effective,
         )
-        published_markdown = legacy_markdown_in_scope(
-            self.published_markdown_for_revision(
-                ontology.revision.id,
-                profile_id=session.profile_id,
-            ),
-            # session の view は今回の範囲に絞り込み済みなので、Profile 全体の許可 object と比べる。
-            profile_objects=profile_objects,
-            allowed_tables=runtime_context.allowed_objects.table_names,
-            allowed_columns=runtime_context.allowed_objects.columns,
-        )
-        if session.business_release_id:
-            from .ontology_published_context import published_context
-
-            published_markdown = published_context(
-                self,
-                session.profile_id,
-                session.business_release_id,
-                allowed_column_names,
-                question=intent.question_effective,
-            )
         payload["business_release_id"] = session.business_release_id
         qa_sql_examples = select_qa_sql_examples_from_markdown(
             published_markdown,
@@ -4093,18 +4077,10 @@ class OntologyApiRuntime:
             qa_sql_patterns = qa_sql_patterns_from_pairs(qa_sql_examples)
         payload["qa_sql_examples"] = [item.model_dump(mode="json") for item in qa_sql_examples]
         payload["qa_sql_patterns"] = qa_sql_patterns
-        payload["llm_markdown"] = (
-            published_markdown
-            or build_semantic_artifacts(
-                ontology,
-                view,
-            ).llm_markdown
-        )
+        payload["llm_markdown"] = published_markdown
         payload["context_hash"] = hashlib.sha256(
             canonical_json(payload).encode("utf-8")
         ).hexdigest()
-        # hash 計算後に追加する(mermaid は表現であり契約ではないため hash 非対象)。
-        payload["mermaid_er"] = render_mermaid_er(ontology, view)
         return OntologySqlGenerationContext.model_validate(payload)
 
     def _interpret_question(
@@ -5407,12 +5383,9 @@ class OntologyApiRuntime:
         note: str,
         prepared_base: SchemaOntology | None = None,
         semantic_table_fingerprints: dict[str, str] | None = None,
-        unified_definitions: list[Any] | None = None,
         on_progress: Callable[[str], None] | None = None,
         published_instructions: str = "",
         published_examples: list[dict[str, str]] | None = None,
-        definition_conflicts: list[str] | None = None,
-        definition_diagnostics: list[Any] | None = None,
     ) -> tuple[SchemaOntology, dict[str, Any]]:
         """AI 構築結果を proposal 登録せず、承認済み draft revision として保存する。"""
 
@@ -5437,42 +5410,6 @@ class OntologyApiRuntime:
                 titles=titles,
                 note=note or "AI 構築から Markdown 下書きを生成",
             )
-            if unified_definitions is not None:
-                from .ontology_unified_model import project_graph
-
-                candidates = base.model_copy(
-                    update={
-                        "nodes": list(
-                            {n.id: n for n in [*base.nodes, *request.node_upserts]}.values()
-                        ),
-                        "edges": list(
-                            {e.id: e for e in [*base.edges, *request.edge_upserts]}.values()
-                        ),
-                    }
-                )
-                unified = project_graph(candidates, unified_definitions)
-                ids = {n.id for n in unified.nodes}
-                edge_ids = {e.id for e in unified.edges}
-                request = request.model_copy(
-                    update={
-                        "node_upserts": [
-                            n for n in unified.nodes if n.kind in _BUSINESS_NODE_KINDS
-                        ],
-                        "edge_upserts": [
-                            e for e in unified.edges if e.kind in _BUSINESS_EDGE_KINDS
-                        ],
-                        "remove_node_ids": [
-                            n.id
-                            for n in base.nodes
-                            if n.kind in _BUSINESS_NODE_KINDS and n.id not in ids
-                        ],
-                        "remove_edge_ids": [
-                            e.id
-                            for e in base.edges
-                            if e.kind in _BUSINESS_EDGE_KINDS and e.id not in edge_ids
-                        ],
-                    }
-                )
             if on_progress is not None:
                 on_progress("下書き revision を保存しています…")
             draft = self.create_ontology_draft(
@@ -5496,17 +5433,6 @@ class OntologyApiRuntime:
                     "examples": published_examples or [],
                 },
             )
-            if unified_definitions is not None:
-                from .ontology_markdown_workspace import MarkdownOntologyWorkspace
-
-                MarkdownOntologyWorkspace(self).save_generated(
-                    profile_id,
-                    draft.revision.id,
-                    markdown,
-                    unified_definitions,
-                    definition_conflicts or [],
-                    definition_diagnostics or [],
-                )
             if on_progress is not None:
                 on_progress("Markdown 成果物を保存しました。")
             return draft, artifact
@@ -6761,18 +6687,10 @@ def publish_ontology_revision(
                 "REVISION_ETAG_MISMATCH",
                 "If-Match と request etag が一致しません。",
             )
-        if request.profile_id.strip():
-            raise OntologyGateBlockedError(
-                "MARKDOWN_PREPARATION_REQUIRED", "Markdown の公開前確認を実行してください。"
-            )
-        job = _run_runtime_sync(
-            ontology_publish_service.start,
-            revision_id,
-            etag=request.etag,
-            idempotency_key=idempotency_key,
-            profile_id=request.profile_id,
+        raise OntologyGateBlockedError(
+            "MARKDOWN_PREPARATION_REQUIRED",
+            "業務プロファイルで Markdown の公開前確認を実行してください。",
         )
-        return ApiResponse(data=OntologyPublishJobData(job=job))
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -7482,29 +7400,14 @@ async def start_ontology_build(
     run_qa_extraction: Annotated[bool, Form()] = False,
     run_text_extraction: Annotated[bool, Form()] = False,
     qa_file: Annotated[UploadFile | None, File()] = None,
-    source_files: Annotated[list[UploadFile] | None, File()] = None,
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
 ) -> ApiResponse[OntologyBuildJobData]:
     """資料を保存し、永続 AI オントロジー構築 job を投入する。"""
 
     assert_profile_access(http_request, profile_id)
-    # 互換 qa_file も source_files と同じ永続資料として保存し、解析は worker だけで行う。
-    # 上限判定は qa_file を含む総数で行う(qa_file による上限回避を防ぐ)。
-    uploads: list[tuple[UploadFile, OntologySourceRole]] = [
-        (source_file, OntologySourceRole.SOURCE) for source_file in source_files or []
-    ]
-    if qa_file is not None:
-        uploads.append((qa_file, OntologySourceRole.QA))
-    if len(uploads) > ONTOLOGY_SOURCE_FILE_MAX_COUNT:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "code": "ONTOLOGY_SOURCE_FILE_COUNT_EXCEEDED",
-                "message_ja": (
-                    f"構築資料は最大 {ONTOLOGY_SOURCE_FILE_MAX_COUNT} 件までアップロードできます。"
-                    "ファイルを減らして再度実行してください。"
-                ),
-            },
+    if "source_files" in await http_request.form():
+        _raise_domain_error(
+            UnsupportedOntologyBuildSource("構築には Q/A ファイルだけを添付できます。")
         )
 
     from .ontology_semantic_build import require_management_scope
@@ -7515,28 +7418,14 @@ async def start_ontology_build(
         _raise_domain_error(exc)
 
     stored_sources = []
-    for source_file, source_role in uploads:
+    if qa_file is not None:
         try:
             stored_sources.append(
                 await ontology_source_storage.save_upload(
-                    profile_id=profile_id,
-                    upload=source_file,
-                    source_role=source_role,
+                    profile_id=profile_id, upload=qa_file, source_role=OntologySourceRole.QA
                 )
             )
         except Exception as exc:
-            # 後続ファイルが不正でも、先に保存した資料の実体を孤児として残さない
-            if stored_sources:
-                try:
-                    await run_sync_io(
-                        ontology_build_service.discard_source_documents, stored_sources
-                    )
-                except Exception:
-                    logger.warning(
-                        "ontology_build_source_cleanup_failed",
-                        exc_info=True,
-                        extra={"profile_id": profile_id},
-                    )
             code = str(getattr(exc, "code", "ONTOLOGY_SOURCE_INVALID"))
             message = str(getattr(exc, "message_ja", str(exc)))
             raise HTTPException(

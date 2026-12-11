@@ -1,10 +1,8 @@
 """従業員属性の表記差、整形 Markdown と公開の往復を検証する。"""
 
-import json
 from typing import Any
 
 import pytest
-from test_nl2sql_markdown_unification import Parser
 from test_nl2sql_ontology_build import (
     _FakeEnterpriseAiClient,
     _FakeLegacyNl2SqlService,
@@ -149,12 +147,9 @@ def test_same_column_with_distinct_meanings_or_scopes_is_not_merged() -> None:
     assert len(merged) == 2
 
 
-@pytest.mark.usefixtures("legacy_ontology_build")
 def test_real_build_clean_markdown_publishes_without_second_llm() -> None:
     rt, legacy = employee_runtime()
-    client = _FakeEnterpriseAiClient(
-        json.dumps({"definitions": [d.model_dump(mode="json") for d in employees()]})
-    )
+    client = _FakeEnterpriseAiClient("{}", configured=False)
     legacy._enterprise_ai_client = client
     service = OntologyBuildService(rt)
     queued = service.start("sales", business_text="従業員の基本情報を管理する。")
@@ -166,13 +161,12 @@ def test_real_build_clean_markdown_publishes_without_second_llm() -> None:
     assert "source_id" not in job.markdown_output
     workspace = MarkdownOntologyWorkspace(rt)
     prep = workspace.prepare("sales", job.draft_etag, "clean-build", None)
-    assert prep.get("generated")
     # 公開に LLM の設定・応答を要求しない。
     legacy._enterprise_ai_client = None
     workspace.run_preparation("sales", prep["id"])
     prep = workspace.preparation("sales", prep["id"])
     assert prep["status"] == "ready", prep["findings"]
-    assert len(prep["definitions"]) == 7
+    assert prep["semantic_layer"]["concepts"]
     assert len(client.calls) == calls
     workspace.publish(
         "sales",
@@ -187,11 +181,11 @@ def test_real_build_clean_markdown_publishes_without_second_llm() -> None:
     snapshot = workspace.management_snapshot("sales")
     assert snapshot is not None
     assert snapshot["markdown"] == job.markdown_output
-    assert any(d["evidence"] for d in snapshot["definitions"])
+    assert snapshot["semantic_layer"]["concepts"]
 
 
-def test_edited_generated_draft_is_reparsed_and_removed_properties_stay_removed() -> None:
-    rt, legacy = employee_runtime()
+def test_legacy_generated_draft_is_immutable() -> None:
+    rt, _ = employee_runtime()
     definitions, _ = merge_definitions("sales", employees())
     base = rt.management_profile_view("sales")[1]
     rt.create_build_markdown_draft(
@@ -200,28 +194,16 @@ def test_edited_generated_draft_is_reparsed_and_removed_properties_stay_removed(
         payloads=[],
         titles=[],
         markdown=render_concepts(definitions),
-        unified_definitions=definitions,
         note="生成",
     )
-    kept = [d for d in definitions if d.api_name in {"Employee", "EmployeeId"}]
-    kept[0] = kept[0].model_copy(update={"properties": ["EmployeeId"]})
-    edited = "従業員を従業員番号で識別する。"
-    state = rt.save_ontology_markdown_draft(
-        "sales",
-        OntologyMarkdownDraftPatch(
-            markdown=edited, base_etag=rt.ontology_markdown_state("sales").draft_etag
-        ),
-    )
-    parser = Parser(kept)
-    legacy._enterprise_ai_client = parser
-    workspace = MarkdownOntologyWorkspace(rt)
-    prep = workspace.prepare("sales", state.draft_etag, "edited", None)
-    assert not prep.get("generated")
-    workspace.run_preparation("sales", prep["id"])
-    prep = workspace.preparation("sales", prep["id"])
-    assert prep["status"] == "ready", prep["findings"]
-    assert parser.calls == 1
-    assert {d["api_name"] for d in prep["definitions"]} == {"Employee", "EmployeeId"}
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+
+    state = rt.ontology_markdown_state("sales")
+    with pytest.raises(OntologyGateBlockedError):
+        rt.save_ontology_markdown_draft(
+            "sales", OntologyMarkdownDraftPatch(markdown="変更", base_etag=state.draft_etag)
+        )
+    assert rt.ontology_markdown_state("sales") == state
 
 
 @pytest.mark.parametrize(
@@ -237,8 +219,8 @@ def test_only_evidence_diagnostics_are_nonblocking(message: str, expected: bool)
     assert is_evidence_note(message) is expected
 
 
-def test_old_markdown_naming_and_evidence_reports_do_not_block_resolved_definitions() -> None:
-    rt, legacy = employee_runtime()
+def test_historical_diagnostics_are_preserved_without_new_publication() -> None:
+    rt, _ = employee_runtime()
     original = employees()
     markdown = render_concepts(original)
     # 模擬旧稿の開発診断は入力から除外し、行番号の網羅性は保持する。
@@ -253,39 +235,16 @@ def test_old_markdown_naming_and_evidence_reports_do_not_block_resolved_definiti
         note="旧稿",
     )
 
-    class LegacyParser(Parser):
-        def generate(self, **kwargs: Any) -> str:
-            assert "profile_concept_abc" not in kwargs["context"]
-            value = json.loads(super().generate(**kwargs))
-            value["issues_ja"] = [
-                "Employee / プロパティ命名競合: snake_case vs PascalCase",
-                "employee_id / データ型: number vs integer",
-                "profile_concept_* 各IDのevidence検証不能",
-            ]
-            return json.dumps(value)
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
 
-    parser = LegacyParser(original)
-    parser.lines = [
-        {
-            "start_line": 1,
-            "end_line": len(markdown.splitlines()) - 1,
-            "disposition": "unresolved",
-            "reason_ja": "profile_concept_* 各IDのevidence検証不能",
-            "definition_api_names": [d.api_name for d in original],
-        }
-    ]
-    legacy._enterprise_ai_client = parser
-    workspace = MarkdownOntologyWorkspace(rt)
-    prep = workspace.prepare(
-        "sales", rt.ontology_markdown_state("sales").draft_etag, "legacy", None
-    )
-    workspace.run_preparation("sales", prep["id"])
-    result = workspace.preparation("sales", prep["id"])
-    assert result["status"] == "ready", result["findings"]
-    assert len(result["definitions"]) == 7
+    state = rt.ontology_markdown_state("sales")
+    assert state.draft_markdown == markdown
+    with pytest.raises(OntologyGateBlockedError):
+        MarkdownOntologyWorkspace(rt).prepare("sales", state.draft_etag, "legacy", None)
+    assert rt.ontology_markdown_state("sales") == state
 
 
-def test_generated_definition_reuse_still_checks_current_schema() -> None:
+def test_schema_change_does_not_reactivate_old_definition_publication() -> None:
     rt, legacy = employee_runtime()
     definitions, _ = merge_definitions("sales", employees())
     base = rt.management_profile_view("sales")[1]
@@ -295,21 +254,18 @@ def test_generated_definition_reuse_still_checks_current_schema() -> None:
         payloads=[],
         titles=[],
         markdown=render_concepts(definitions),
-        unified_definitions=definitions,
         note="生成",
     )
     legacy.catalog.tables[0].columns = [
         c for c in legacy.catalog.tables[0].columns if c.column_name != "SALARY"
     ]
     workspace = MarkdownOntologyWorkspace(rt)
-    prep = workspace.prepare(
-        "sales", rt.ontology_markdown_state("sales").draft_etag, "schema-changed", None
-    )
-    assert prep.get("generated")
-    workspace.run_preparation("sales", prep["id"])
-    result = workspace.preparation("sales", prep["id"])
-    assert result["status"] == "failed"
-    assert any(f["severity"] == "error" and "SALARY" in f["message_ja"] for f in result["findings"])
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+
+    state = rt.ontology_markdown_state("sales")
+    with pytest.raises(OntologyGateBlockedError):
+        workspace.prepare("sales", state.draft_etag, "schema-changed", None)
+    assert not workspace.head("sales")["snapshot_id"]
 
 
 def test_normalization_preserves_known_identity_and_unspecified_defaults() -> None:

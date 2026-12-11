@@ -475,9 +475,17 @@ class OntologyPublishService:
         )
 
     def run_persisted(self, job_id: str) -> OntologyPublishJob:
-        job = self.get(job_id)
+        job = self.peek(job_id)
         if job is None:
             raise RuntimeError("Ontology publish job が見つかりません。")
+        # 従来の OWL 公開ジョブだけを回復する。新方式の受領 ID は snapshot の ID である。
+        if job.id.startswith("ontology_publish_"):
+            if job.status not in _IN_FLIGHT_PUBLISH_STATUSES:
+                return job
+            recovered = self._recover(job_id, interrupted=True)
+            if recovered is None:
+                raise RuntimeError("Ontology publish job が見つかりません。")
+            return recovered
         self._run_safely(job_id, job.requested_etag)
         result = self.get(job_id)
         if result is None:

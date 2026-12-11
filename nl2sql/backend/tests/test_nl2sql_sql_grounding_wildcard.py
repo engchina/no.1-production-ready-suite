@@ -10,8 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.features.nl2sql.ontology_build import _qa_pair_context_payload
-from app.features.nl2sql.ontology_models import QaPair
+from app.features.nl2sql.ontology_semantic_layer import bind_qa_sql
 from app.features.nl2sql.sql_semantics import parse_oracle_sql
 
 SCHEMA_CONTEXT = {
@@ -80,19 +79,12 @@ def test_count_star_is_neither_a_column_nor_a_wildcard_projection() -> None:
     ids=["alias-star", "owner-table-star", "star", "count-star"],
 )
 def test_qa_context_does_not_report_star_as_unresolved_column(sql: str) -> None:
-    payload = _qa_pair_context_payload(SCHEMA_CONTEXT, QaPair(question="部門の全列", sql=sql))
-
-    assert payload["schema_unresolved_references"] == []
-    assert [item["object"] for item in payload["schema_resolved_objects"]] == [
-        "ADB_APP_USER.DEPARTMENT"
-    ]
-    assert payload["schema_resolved_columns"] == []
+    bound = bind_qa_sql(sql, {"ADB_APP_USER.DEPARTMENT": {"ID"}})
+    assert bound.tables == {"ADB_APP_USER.DEPARTMENT"}
 
 
 def test_qa_context_reports_star_on_unknown_table_only_as_the_table() -> None:
-    payload = _qa_pair_context_payload(
-        SCHEMA_CONTEXT,
-        QaPair(question="不明な表の全列", sql="SELECT u.* FROM ADB_APP_USER.UNKNOWN_TABLE u"),
-    )
-
-    assert payload["schema_unresolved_references"] == ["ADB_APP_USER.UNKNOWN_TABLE u"]
+    with pytest.raises(ValueError, match="対象外"):
+        bind_qa_sql(
+            "SELECT u.* FROM ADB_APP_USER.UNKNOWN_TABLE u", {"ADB_APP_USER.DEPARTMENT": {"ID"}}
+        )

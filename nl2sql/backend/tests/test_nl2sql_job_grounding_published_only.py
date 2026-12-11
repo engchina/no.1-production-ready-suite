@@ -40,6 +40,9 @@ _SNAPSHOT_ID = "ontology_markdown_snapshot_split_grounding_v1"
 _PREPARATION_CALLS = ("_query_ontology", "_sync_ontology", "ontology_markdown_state")
 
 
+pytestmark = pytest.mark.usefixtures("local_ontology_ranking")
+
+
 @pytest.fixture
 def service(monkeypatch: pytest.MonkeyPatch) -> Nl2SqlService:
     # in-process の worker を起こさず、テストが worker を明示的に動かす。
@@ -110,8 +113,6 @@ def _publish_markdown_snapshot(
     このテストの snapshot は接地確認のグラフだけを持つ（業務定義・範囲の hash を持たない）ため、
     準備の段階の prompt の文脈（`published_context`、#1155 のテストが検証する）は使わない。
     """
-
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_context_mode", "full")
 
     built = _built_graph(service, store)
     graph = built.model_copy(

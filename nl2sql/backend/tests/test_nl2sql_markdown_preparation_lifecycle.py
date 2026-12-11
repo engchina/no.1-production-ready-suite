@@ -30,24 +30,25 @@ def queued() -> tuple[Any, MarkdownOntologyWorkspace, Any, dict[str, Any]]:
     return rt, svc, parser, value
 
 
-def test_running_job_is_persisted_and_provider_retry_is_disabled(
+def test_running_job_is_persisted_and_redelivery_skips_validation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rt, svc, parser, value = queued()
-    original = parser.generate
+    original = svc._prepare_semantic
+    calls = 0
 
-    def generate(**kwargs: Any) -> str:
-        assert 0 < kwargs["timeout_seconds"] <= 600
-        assert kwargs["max_retries"] == 0
+    def validate(profile_id: str, preparation: dict[str, Any]) -> None:
+        nonlocal calls
+        calls += 1
         job = rt.store.get_job(value["id"])
         assert job and job["status"] == job["payload"]["status"] == "running"
         # 別 workspace に届いた再配送でも同じ LLM 呼び出しを実行しない。
         MarkdownOntologyWorkspace(rt).run_preparation("sales", value["id"])
-        return str(original(**kwargs))
+        original(profile_id, preparation)
 
-    monkeypatch.setattr(parser, "generate", generate)
+    monkeypatch.setattr(svc, "_prepare_semantic", validate)
     svc.run_preparation("sales", value["id"])
-    assert parser.calls == 1
+    assert calls == 1 and parser.calls == 0
     assert svc.preparation("sales", value["id"])["status"] == "ready"
     job = rt.store.get_job(value["id"])
     assert job and job["status"] == "succeeded"
@@ -88,9 +89,9 @@ def test_interrupted_worker_cannot_overwrite_failure_with_late_result(
     monkeypatch: pytest.MonkeyPatch,
     interrupt: str,
 ) -> None:
-    rt, svc, parser, previous = prepared_workspace()
+    rt, svc, _, previous = prepared_workspace()
     started, release = threading.Event(), threading.Event()
-    original = parser.generate
+    original = svc._prepare_semantic
     threads: list[threading.Thread] = []
     real_start = threading.Thread.start
 
@@ -98,12 +99,12 @@ def test_interrupted_worker_cannot_overwrite_failure_with_late_result(
         threads.append(thread)
         real_start(thread)
 
-    def generate(**kwargs: Any) -> str:
+    def validate(profile_id: str, preparation: dict[str, Any]) -> None:
         started.set()
         assert release.wait(5)
-        return str(original(**kwargs))
+        original(profile_id, preparation)
 
-    monkeypatch.setattr(parser, "generate", generate)
+    monkeypatch.setattr(svc, "_prepare_semantic", validate)
     monkeypatch.setattr(threading.Thread, "start", start)
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "inprocess")
     value = svc.prepare("sales", previous["draft_etag"], "blocked", None)
@@ -141,12 +142,12 @@ def test_provider_failure_is_actionable_without_logging_source_or_raw_error(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    _, svc, parser, value = queued()
+    _, svc, _, value = queued()
 
-    def generate(**kwargs: Any) -> str:
+    def validate(*args: Any) -> None:
         raise RuntimeError("private-response-content")
 
-    monkeypatch.setattr(parser, "generate", generate)
+    monkeypatch.setattr(svc, "_prepare_semantic", validate)
     with caplog.at_level(logging.INFO):
         svc.run_preparation("sales", value["id"])
     failed = svc.preparation("sales", value["id"])

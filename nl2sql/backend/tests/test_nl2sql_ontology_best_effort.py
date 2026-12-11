@@ -7,9 +7,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
-from app.features.nl2sql.ontology_build import qa_markdown_sections
 from app.features.nl2sql.ontology_definition_validation import validate_definitions
 from app.features.nl2sql.ontology_definitions import (
     DefinitionEvidence,
@@ -276,22 +273,6 @@ def test_draft_markdown_drops_defaults_redundant_expressions_and_notes() -> None
     assert "（式: ADMIN.DEPARTMENT.DEPARTMENT_NAME）" not in markdown
     assert "補足:" not in markdown
     assert "ADMIN.DEPARTMENT.DEPARTMENT_NAME" in markdown
-
-
-@pytest.mark.parametrize(
-    "markdown,expected",
-    [
-        ("## Q/A 由来 SQL 生成ルール\n- なし\n\n## Q/A SQL 構造パターン\n- なし\n", ""),
-        (
-            "## Q/A 由来 SQL 生成ルール\n- 受注は APP.ORDERS を使う。\n\n"
-            "## Q/A SQL 構造パターン\n- なし\n\n## オントロジーの概念定義\n",
-            "## Q/A 由来 SQL 生成ルール\n- 受注は APP.ORDERS を使う。",
-        ),
-    ],
-    ids=["empty", "rules-only"],
-)
-def test_qa_sections_are_kept_only_when_they_have_content(markdown: str, expected: str) -> None:
-    assert qa_markdown_sections(markdown) == expected
 
 
 def test_ai_placeholders_duplicates_and_structural_notes_are_pruned() -> None:

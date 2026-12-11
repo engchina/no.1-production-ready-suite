@@ -201,7 +201,7 @@ def _endpoint(refs: list[str], allowed: dict[str, set[str]]) -> str:
 
 
 def _join_paths(
-    layer: dict[str, Any], allowed: dict[str, set[str]], hits: list[Candidate], *, all_edges: bool
+    layer: dict[str, Any], allowed: dict[str, set[str]], hits: list[Candidate]
 ) -> dict[str, set[str]]:
     graph: dict[str, list[tuple[str, str]]] = defaultdict(list)
     endpoints: dict[str, set[str]] = {}
@@ -221,8 +221,6 @@ def _join_paths(
         }
         graph[source].append((target, condition))
         graph[target].append((source, condition))
-    if all_edges:
-        return endpoints
     targets = list(dict.fromkeys(hit.table for hit in hits))
     selected: dict[str, None] = {}
     for i, start in enumerate(targets[:-1]):
@@ -254,10 +252,11 @@ async def semantic_context(
     client: OciGenAiClient,
     max_chars: int,
     top_k: int,
-    full_schema: str | None = None,
 ) -> str:
-    rows = _visible_candidates(layer, allowed, include_qa=full_scope) if full_schema is None else []
-    examples = layer.get("qa_pairs", []) if full_scope and question.strip() else []
+    if not question.strip() or not allowed:
+        return RetrievedContext("", set(), {})
+    rows = _visible_candidates(layer, allowed, include_qa=full_scope)
+    examples = layer.get("qa_pairs", []) if full_scope else []
     # rerank には質問文だけを送る。SQL は採用した質問に対応するものだけを生成器に渡す。
     pairs = [
         Candidate("", p["question"], [p["question"]], p.get("embedding", []), str(index))
@@ -266,7 +265,7 @@ async def semantic_context(
     if layer.get("embedding_model") != get_settings().oci_genai_embedding_model:
         for candidate in [*rows, *pairs]:
             candidate.embedding = []
-    if question.strip() and (rows or pairs):
+    if rows or pairs:
         [vector] = await client.embed([question], input_type="SEARCH_QUERY")
         rows, pairs = await asyncio.gather(
             _rank(question, vector, rows, client, top_k),
@@ -279,8 +278,8 @@ async def semantic_context(
     ]
     lines: list[tuple[str, set[str]]] = []
     ranked_rows = [("表・列 " + row.text, {row.table, row.physical}) for row in rows]
-    paths = _join_paths(layer, allowed, rows, all_edges=not question.strip()) if rows else {}
-    if question and ranked_rows:
+    paths = _join_paths(layer, allowed, rows) if rows else {}
+    if ranked_rows:
         first, refs = ranked_rows.pop(0)
         lines.append((first[:max_chars], refs))
     lines.extend(("結合 " + line, refs) for line, refs in paths.items())
@@ -293,13 +292,10 @@ async def semantic_context(
     references: set[str] = set()
     for line, refs in lines:
         size = len(line) + bool(selected)
-        if not question or size <= remaining:
+        if size <= remaining:
             selected.append(line)
             references.update(refs)
             remaining -= size
-    if full_schema is not None:
-        selected.insert(0, full_schema)
-        references = set(allowed) | {f"{t}.{c}" for t, cols in allowed.items() for c in cols}
     instructions = layer.get("business_text", "") if full_scope else ""
     # 字数枠は検索する資料にだけ適用する。指示を途中で切り、条件や例外の意味を変えない。
     if instructions or accepted:
@@ -319,9 +315,7 @@ async def semantic_context(
     return RetrievedContext(
         "\n".join(selected),
         references,
-        None
-        if full_schema is not None
-        else {r.physical: r.score for r in rows if r.physical in references},
+        {r.physical: r.score for r in rows if r.physical in references},
     )
 
 
@@ -331,7 +325,6 @@ def published_semantic_context(
     *,
     full_scope: bool,
     question: str,
-    full_schema: str | None = None,
 ) -> str:
     settings = get_settings()
     action = semantic_context(
@@ -339,7 +332,6 @@ def published_semantic_context(
         allowed,
         full_scope=full_scope,
         question=question,
-        full_schema=full_schema,
         client=OciGenAiClient(settings=settings),
         max_chars=settings.nl2sql_ontology_context_max_chars,
         top_k=settings.nl2sql_ontology_retrieval_top_k,

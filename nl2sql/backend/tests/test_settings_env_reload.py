@@ -172,18 +172,10 @@ def test_online_output_budget_rejects_zero() -> None:
         app_settings.Settings(_env_file=None, online_max_output_tokens=0)
 
 
-def test_ontology_defaults_and_explicit_legacy_modes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """D-6347: 新規構築と質問別検索を既定にし、明示した旧設定も読める。"""
-    monkeypatch.delenv("NL2SQL_ONTOLOGY_BUILD_MODE", raising=False)
-    monkeypatch.delenv("NL2SQL_ONTOLOGY_CONTEXT_MODE", raising=False)
-
-    settings = app_settings.Settings(_env_file=None)
-
-    assert settings.nl2sql_ontology_build_mode == "auto"
-    assert settings.nl2sql_ontology_context_mode == "retrieve"
-
+def test_retired_ontology_modes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-6394: 旧版の環境設定が残っていても起動でき、旧処理を選ぶ設定は公開しない。"""
     monkeypatch.setenv("NL2SQL_ONTOLOGY_BUILD_MODE", "legacy")
     monkeypatch.setenv("NL2SQL_ONTOLOGY_CONTEXT_MODE", "full")
     settings = app_settings.Settings(_env_file=None)
-    assert settings.nl2sql_ontology_build_mode == "legacy"
-    assert settings.nl2sql_ontology_context_mode == "full"
+    assert not hasattr(settings, "nl2sql_ontology_build_mode")
+    assert not hasattr(settings, "nl2sql_ontology_context_mode")

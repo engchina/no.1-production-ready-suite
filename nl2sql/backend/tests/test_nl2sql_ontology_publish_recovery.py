@@ -221,12 +221,39 @@ def test_copy_failure_reports_committed_revision_and_can_reconcile_later(
         raise OSError("temporary artifact storage failure")
 
     monkeypatch.setattr(rt, "copy_draft_markdown_to_published", unavailable)
+    # 旧アプリが revision の公開を commit してから停止した時点を復元する。
+    saved = rt.store.get_revision(job.revision_id)
+    rt.store.save_document(
+        "revisions",
+        {
+            **saved,
+            "status": "published",
+            "payload": {
+                **saved["payload"],
+                "status": "published",
+                "reasoning_status": "ready",
+                "publish_job_id": job.id,
+            },
+        },
+        expected_etag=saved["etag"],
+    )
     failed = svc.run_persisted(job.id)
     assert failed.error_code == "ONTOLOGY_PUBLISH_RECOVERY_REQUIRED"
     assert "版の公開は完了" in failed.error_message_ja
     revision = rt.store.get_revision(job.revision_id)
     assert revision["payload"]["status"] == "published"
     monkeypatch.setattr(rt, "copy_draft_markdown_to_published", copy)
-    assert required_job(OntologyPublishService(rt), job.id).status.value == "succeeded"
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime
+
+    restarted = OntologyApiRuntime(legacy_service=rt.legacy_service, store=rt.store)
+    assert required_job(OntologyPublishService(restarted), job.id).status.value == "succeeded"
     assert rt.store.get_revision(job.revision_id) == revision
-    assert rt.ontology_markdown_state("sales").published_markdown == "# 保存済みの下書き"
+    assert restarted.ontology_markdown_state("sales").published_markdown == "# 保存済みの下書き"
+
+
+def test_worker_does_not_publish_pending_legacy_job() -> None:
+    rt, svc, job = setup_job()
+    result = svc.run_persisted(job.id)
+    assert result.status == OntologyPublishStatus.FAILED
+    assert rt.ontology_revision(job.revision_id).revision.status.value == "draft"
+    assert not rt.ontology_markdown_state("sales").published_markdown

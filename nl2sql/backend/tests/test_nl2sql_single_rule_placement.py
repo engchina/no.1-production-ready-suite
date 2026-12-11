@@ -12,8 +12,6 @@ import pytest
 
 from app.features.nl2sql import db_admin_chat
 from app.features.nl2sql.enterprise_ai_client import _with_field_guide
-from app.features.nl2sql.ontology_build import _EXTRACTION_SYSTEM_PROMPT
-from app.features.nl2sql.ontology_models import OntologyConceptExtraction
 from app.features.nl2sql.structured_outputs import (
     DbAdminChatAnalysisOutput,
     DbAdminChatRepairOutput,
@@ -62,20 +60,6 @@ CASES = [
         "空文字列",
         "description",
     ),
-    (
-        "オントロジーの構築（title_property を設定するとき）",
-        _EXTRACTION_SYSTEM_PROMPT,
-        response_format(OntologyConceptExtraction),
-        "根拠のある表示用の property があれば設定し",
-        "description",
-    ),
-    (
-        "オントロジーの構築（title_property の未設定）",
-        _EXTRACTION_SYSTEM_PROMPT,
-        response_format(OntologyConceptExtraction),
-        "未設定を資料不足・必須項目不足として報告しない",
-        "description",
-    ),
 ]
 
 
@@ -102,11 +86,6 @@ def test_analysis_body_keeps_only_the_cross_field_handling_of_unfixable_statemen
     # 直せないときに conclusion へ書くこと（項目をまたぐ判断）は本文、corrected_sql の値は説明。
     assert "corrected_sql" not in db_admin_chat.ANALYSIS_SYSTEM_PROMPT
     assert "conclusion に理由と代わりの方法を書きます" in db_admin_chat.ANALYSIS_SYSTEM_PROMPT
-
-
-def test_ontology_body_does_not_repeat_the_title_property_rule() -> None:
-    assert "title_property は任意" not in _EXTRACTION_SYSTEM_PROMPT
-    assert "title_property の未設定" not in _EXTRACTION_SYSTEM_PROMPT
 
 
 def test_repair_body_does_not_redefine_the_statement_fields() -> None:

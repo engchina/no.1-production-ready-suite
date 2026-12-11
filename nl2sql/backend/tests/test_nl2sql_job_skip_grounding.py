@@ -36,6 +36,9 @@ _GRAPH_CALLS = (
 )
 
 
+pytestmark = pytest.mark.usefixtures("local_ontology_ranking")
+
+
 @pytest.fixture
 def service(monkeypatch: pytest.MonkeyPatch) -> Nl2SqlService:
     # in-process の worker を起こさず、テストが worker を明示的に動かす。
