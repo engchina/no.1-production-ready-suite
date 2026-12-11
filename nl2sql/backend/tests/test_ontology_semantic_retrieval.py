@@ -444,7 +444,18 @@ def test_deepsec_guided_answer_uses_current_columns_before_model_request(
     )
     llm = _ScriptedLlm(_ambiguous_status_output(), _output(_from_orders()))
     runtime = _runtime(llm)
-    runtime.legacy_service.catalog.tables[0].columns[0].comment = "合成の管理辞書"
+    status = next(
+        col
+        for col in runtime.legacy_service.catalog.tables[0].columns
+        if col.column_name == "STATUS"
+    )
+    status.comment = "合成の管理辞書"
+    monkeypatch.setattr(
+        runtime.legacy_service,
+        "_generation_schema_catalog",
+        lambda profile, allowed: runtime.legacy_service.catalog,
+        raising=False,
+    )
     with actor_scope("restricted"):
         created = _create(runtime, actor_user_uuid="restricted")
         grant.column_names = ["STATUS"]

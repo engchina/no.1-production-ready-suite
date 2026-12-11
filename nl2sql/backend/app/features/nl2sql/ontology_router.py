@@ -3386,8 +3386,9 @@ class OntologyApiRuntime:
             tables = (
                 profile_catalog(profile, allowed).tables
                 if callable(profile_catalog)
-                else [runtime_catalog_table(t) for t in self.legacy_service.get_catalog().tables]
+                else self.legacy_service.get_catalog().tables
             )
+            tables = [runtime_catalog_table(table) for table in tables]
         except Exception as exc:
             raise RequirementAiUnavailableError(
                 "REQUIREMENT_SCHEMA_UNAVAILABLE",
