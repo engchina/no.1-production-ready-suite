@@ -6993,10 +6993,9 @@ class Nl2SqlService:
                             repository, heartbeat_job[0]
                         )
 
-                    if job.source != "metadata_inputs":
-                        changed_catalog = self._profile_schema_catalog(
-                            changed_catalog, on_table=heartbeat
-                        )
+                    changed_catalog = self._profile_schema_catalog(
+                        changed_catalog, on_table=heartbeat
+                    )
                     job = heartbeat_job[0]
                 else:
                     changed_catalog = self._build_default_catalog()
