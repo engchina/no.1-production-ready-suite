@@ -4516,6 +4516,7 @@ def test_oracle_adapter_refresh_select_ai_agent_assets_executes_dbms_cloud_ai_ag
     assert meta["agent_attributes"]["profile_name"] == "NL2SQL_DEFAULT_PROFILE"
     assert meta["agent_attributes"]["role"]
     assert meta["task_attributes"]["tools"] == ["NL2SQL_DEFAULT_TOOL"]
+    assert "最終回答だけ" in meta["task_attributes"]["instruction"]
     assert meta["task_attributes"]["enable_human_tool"] is False
     assert meta["team_attributes"] == {
         "agents": [{"name": "NL2SQL_DEFAULT_AGENT", "task": "NL2SQL_DEFAULT_TASK"}],
@@ -5171,7 +5172,10 @@ def test_select_ai_call_snapshot_records_database_boundary_only() -> None:
             question=question,
         )
     request = next(params for params in db.executed_params if params and "user_prompt" in params)
-    assert question not in str(request["user_prompt"])
+    prompt = str(request["user_prompt"])
+    assert "Action: NL2SQL_DEFAULT_TOOL\nAction Input: {}\n" in prompt
+    assert "```" not in prompt
+    assert question not in prompt
     assert json.loads(str(request["params"]))["state_variables"] == {"nl2sql_question": question}
     span = next(s for s in trace.spans if s.operation_name == "oracle.select_ai")
     assert span.display and span.display.details and span.display.details.call

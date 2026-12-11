@@ -4234,10 +4234,10 @@ class OracleNl2SqlAdapter:
         task_attributes = {
             "instruction": (
                 "## Step 1: SQL ツールで質問を処理する\n"
-                f"引数なしで {tool_name} を呼び出してください。"
+                f"登録済みの {tool_name} を引数なしで呼び出してください。"
                 "この実行に渡された元の質問と資料は、ツールがそのまま読み取ります。"
                 "\n\n## Step 2: SQL と説明を返す\n"
-                "Return strict JSON only with keys sql and explanation.\n"
+                "ツールが成功した後の最終回答だけを、sql と explanation の JSON で返します。\n"
                 "- sql must be a single SELECT/WITH statement without markdown, comments, "
                 "or trailing narration.\n- explanation must be concise and written in Japanese."
             ),
@@ -4415,9 +4415,15 @@ class OracleNl2SqlAdapter:
                 ).strip() or self._new_agent_conversation(cursor)
                 run_params: dict[str, Any] = {"conversation_id": active_conversation_id}
                 prompt = question
-                if expected_profile:
+                if expected_profile and tool_name:
                     run_params["state_variables"] = {"nl2sql_question": question}
-                    prompt = "現在の質問に対して SQL 生成ツールを引数なしで実行してください。"
+                    prompt = (
+                        "## Step 1: 登録済みの SQL 生成ツールを呼ぶ\n"
+                        "次の2行をそれぞれ独立した行として使い、コードフェンスを付けません。\n"
+                        f"Action: {tool_name}\nAction Input: {{}}\n\n"
+                        "## Step 2: ツールの結果を返す\n"
+                        "ツールが成功した後の最終回答だけをタスク指定の JSON で返します。"
+                    )
                     cursor.setinputsizes(params=self._load_oracledb().DB_TYPE_CLOB)
                 params = json.dumps(run_params, ensure_ascii=False, separators=(",", ":"))
                 team_trace.set_call_input({"team_name": team_name, "input_chars": len(question)})
