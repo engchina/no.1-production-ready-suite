@@ -44,6 +44,7 @@ from app.features.nl2sql.models import (
     SchemaAnnotation,
     SchemaCatalog,
     SchemaColumn,
+    SchemaConstraintDetail,
     SchemaRefreshJob,
     SchemaRefreshJobStatus,
     SchemaRefreshMode,
@@ -1054,14 +1055,24 @@ def test_enterprise_ai_direct_uses_incremental_schema_when_legacy_catalog_is_emp
 @pytest.mark.parametrize("deepsec", [False, True])
 @pytest.mark.parametrize("comments", [False, True])
 @pytest.mark.parametrize("annotations", [False, True])
+@pytest.mark.parametrize("constraints", [False, True])
 def test_direct_prompt_uses_profile_dictionary_switches(
-    monkeypatch: pytest.MonkeyPatch, deepsec: bool, comments: bool, annotations: bool
+    monkeypatch: pytest.MonkeyPatch,
+    deepsec: bool,
+    comments: bool,
+    annotations: bool,
+    constraints: bool,
 ) -> None:
     from app.settings import get_settings
 
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
     repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
     table = _table("T1", comment="table_comment_value")
+    table.constraint_details = [
+        SchemaConstraintDetail(
+            constraint_name="T1_PK", constraint_type="P", table_name="T1", columns=["ID"]
+        )
+    ]
     table.annotations = [SchemaAnnotation(name="table_note", value="table_annotation_value")]
     table.columns[0].comment = "column_comment_value"
     table.columns[0].annotations = [
@@ -1072,6 +1083,7 @@ def test_direct_prompt_uses_profile_dictionary_switches(
     profile = Nl2SqlProfile(id="profile-a", name="A", allowed_tables=["APP.T1"])
     profile.select_ai_config.comments = comments
     profile.select_ai_config.annotations = annotations
+    profile.select_ai_config.constraints = constraints
     repository.save_profile(profile, expected_etag=None)
     service = _incremental_service(repository)
     client = _FakeEnterpriseAiClient('{"sql":"SELECT ID FROM APP.T1","explanation":"一覧"}')
@@ -1082,6 +1094,7 @@ def test_direct_prompt_uses_profile_dictionary_switches(
         )
     )
     context = client.calls[0]["context"]
+    assert ("primary_key" in context) == constraints
     assert ("table_comment_value" in context) == comments
     assert ("column_comment_value" in context) == comments
     assert ("table_annotation_value" in context) == annotations
