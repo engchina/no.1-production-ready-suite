@@ -4128,7 +4128,7 @@ test("意味層の概念と結合の詳細を図内検索とキーボードで�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("構築対象が空のプロファイルは選択案内を表示して実行を止める", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("構築対象が空のプロファイルは未設定の状態を表示して実行を止める", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockApi(page);
   await page.route("**/api/nl2sql/profiles/default", route =>
     fulfillJson(route, { ...profiles[0], allowed_tables: [], allowed_views: [] })
@@ -4137,7 +4137,7 @@ test("構築対象が空のプロファイルは選択案内を表示して実�
   await loadOntologyBuildWorkspace(page);
   const run = page.getByRole("button", { name: "AI 構築を実行" });
   await expect(run).toBeDisabled();
-  await expect(run).toHaveAccessibleDescription("構築する表またはビューを業務プロファイルで選択してください。");
+  await expect(run).toHaveAccessibleDescription("選択中の業務プロファイルには、対象の表もビューも設定されていません。");
   await run.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("empty-profile.png") });
 });

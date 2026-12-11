@@ -1945,7 +1945,7 @@ const nl2sqlJa = {
   "profiles.ontologyBuild.savedFileDeleted":
     "「{name}」を保存済みファイルから削除しました。",
   "profiles.ontologyBuild.qaFileSelected": "選択済み: {name}",
-  "profiles.ontologyBuild.emptyScope": "構築する表またはビューを業務プロファイルで選択してください。",
+  "profiles.ontologyBuild.emptyScope": "選択中の業務プロファイルには、対象の表もビューも設定されていません。",
   "profiles.ontologyBuild.run": "AI 構築を実行",
   "profiles.ontologyBuild.submitting": "構築リクエストを送信しています…",
   "profiles.ontologyBuild.acceptAll": "一括適用（{count} 件）",
