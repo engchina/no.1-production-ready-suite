@@ -26165,6 +26165,7 @@ class Nl2SqlService:
         catalog: SchemaCatalog,
         learning_examples: list[LearningExample] | None = None,
         use_glossary: bool = True,
+        include_constraint_evidence: bool = False,
     ) -> str:
         allowed_tables = {
             self._resolve_profile_object_name(table)
@@ -26223,6 +26224,8 @@ class Nl2SqlService:
                     f"{column_token} logical={column.logical_name} "
                     f"type={column.data_type} comment={column.comment}"
                 )
+                if include_constraint_evidence and profile.select_ai_config.constraints:
+                    lines[-1] += f" nullable={'YES' if column.nullable else 'NO'}"
                 if column.annotations:
                     lines.append(
                         "    annotations="
@@ -26232,7 +26235,11 @@ class Nl2SqlService:
                     )
             visible_tables.append(table.model_copy(update={"columns": visible_columns}))
         if profile.select_ai_config.constraints:
-            lines.extend(schema_constraint_context(visible_tables))
+            lines.extend(
+                schema_constraint_context(
+                    visible_tables, include_validation=include_constraint_evidence
+                )
+            )
         learning_context = self._learning_examples_context(learning_examples or [])
         if learning_context:
             lines.append(learning_context)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,7 @@ from app.features.nl2sql.models import (
     SampleDataMutationRequest,
     SampleDataStep,
     SchemaAnnotation,
+    SchemaConstraintDetail,
 )
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationCase,
@@ -1536,11 +1538,24 @@ def test_default_judge_uses_profile_schema_catalog_without_argument_error(
     )
     profile = _create_sample_profile(nl2sql)
     monkeypatch.setattr(settings, "oracle_deepsec_enabled", True)
+    profile.select_ai_config.constraints = comments
     profile.select_ai_config.comments = comments
     profile.select_ai_config.annotations = annotations
     nl2sql.update_profile(profile.id, lambda _: profile)
     catalog = nl2sql.get_catalog().model_copy(deep=True)
     table = next(t for t in catalog.tables if t.table_name == "EMPLOYEE")
+    table.columns[0].nullable = False
+    table.columns[1].nullable = True
+    table.constraint_details = [
+        SchemaConstraintDetail(
+            table_name=table.table_name,
+            owner=table.owner,
+            constraint_name="PK_A",
+            constraint_type="P",
+            columns=[table.columns[0].column_name],
+            validated="VALIDATED",
+        )
+    ]
     table.comment = "judge_table_comment"
     table.columns[0].annotations = [SchemaAnnotation(name="NOTE", value="judge_column_annotation")]
     monkeypatch.setattr(nl2sql, "get_catalog", lambda: catalog)
@@ -1552,14 +1567,24 @@ def test_default_judge_uses_profile_schema_catalog_without_argument_error(
     service = QualityEvaluationService(
         nl2sql,
         repository=MemoryQualityEvaluationRepository(),
-        engine_runner=lambda *_args: "SELECT EMPLOYEE_ID FROM EMPLOYEE",
+        engine_runner=lambda *_args: (
+            "SELECT EMPLOYEE_ID FROM EMPLOYEE ORDER BY LAST_NAME DESC, EMPLOYEE_ID ASC"
+        ),
     )
 
     submitted = service.submit(
         profile_id="sql_assist_sample",
         engines=[Nl2SqlEngine.ENTERPRISE_AI_DIRECT],
         repeat_count=1,
-        content=_xlsx([["A", "社員IDを取得してください", "SELECT EMPLOYEE_ID FROM EMPLOYEE"]]),
+        content=_xlsx(
+            [
+                [
+                    "A",
+                    "社員IDを取得してください",
+                    "SELECT EMPLOYEE_ID FROM EMPLOYEE ORDER BY LAST_NAME DESC, EMPLOYEE_ID",
+                ]
+            ]
+        ),
         filename="cases.xlsx",
     )
     service.run_job(job_id=submitted.job_id)
@@ -1571,6 +1596,18 @@ def test_default_judge_uses_profile_schema_catalog_without_argument_error(
     assert fake_client.calls
     assert fake_client.calls[0]["timeout_seconds"] == 300.0
     assert fake_client.calls[0]["max_retries"] == 0
+    order = json.loads(fake_client.calls[0]["prompt"])["outer_order_by"]
+    assert (
+        order["generated"]
+        == order["expected"]
+        == [
+            {"expression": "LAST_NAME", "direction": "DESC", "nulls": "FIRST"},
+            {"expression": "EMPLOYEE_ID", "direction": "ASC", "nulls": "LAST"},
+        ]
+    )
+    assert ("nullable=NO" in fake_client.calls[0]["context"]) == comments
+    assert ("nullable=YES" in fake_client.calls[0]["context"]) == comments
+    assert ('"validated": "VALIDATED"' in fake_client.calls[0]["context"]) == comments
     assert "schema:" in fake_client.calls[0]["context"]
     assert "EMPLOYEE" in fake_client.calls[0]["context"]
     assert ("judge_table_comment" in fake_client.calls[0]["context"]) == comments
@@ -2014,3 +2051,18 @@ def test_openapi_exposes_new_quality_flow_and_removes_legacy_evaluation_routes()
         "/api/nl2sql/synthetic-data/operations/{operation_id}",
     }
     assert removed.isdisjoint(paths)
+
+
+def test_judge_orders_distinguish_outer_and_inner_keys() -> None:
+    from app.features.nl2sql.quality_evaluation_service import _outer_order_by
+
+    source = "SELECT X, Y FROM (SELECT X, Y FROM T ORDER BY Y DESC)"
+    assert _outer_order_by(source) == []
+    expected = _outer_order_by(source + " ORDER BY X ASC NULLS FIRST, Y DESC")
+    assert expected == [
+        {"expression": "X", "direction": "ASC", "nulls": "FIRST"},
+        {"expression": "Y", "direction": "DESC", "nulls": "FIRST"},
+    ]
+    assert expected != _outer_order_by(source + " ORDER BY Y DESC")
+    assert expected != _outer_order_by(source + " ORDER BY X, Y DESC")
+    assert _outer_order_by("SELECT (") is None

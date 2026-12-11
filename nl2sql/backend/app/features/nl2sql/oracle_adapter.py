@@ -1443,7 +1443,7 @@ class OracleNl2SqlAdapter:
             "        AS referenced_columns,\n"
             "    uc.delete_rule,\n"
             "    uc.status,\n"
-            "    uc.deferrable\n"
+            "    uc.deferrable, uc.validated\n"
             "FROM all_constraints uc\n"
             "LEFT JOIN all_cons_columns ucc\n"
             "  ON ucc.owner = uc.owner\n"
@@ -1462,7 +1462,7 @@ class OracleNl2SqlAdapter:
             "  AND uc.constraint_type IN ('P', 'R', 'U', 'C')\n"
             "GROUP BY uc.table_name, uc.constraint_name, uc.constraint_type,\n"
             "         uc.owner, ruc.owner, ruc.table_name,\n"
-            "         uc.delete_rule, uc.status, uc.deferrable\n"
+            "         uc.delete_rule, uc.status, uc.deferrable, uc.validated\n"
             "ORDER BY uc.table_name, uc.constraint_name"
         )
         cursor.execute(constraint_sql, {**owner_binds, **target_binds})
@@ -1494,6 +1494,7 @@ class OracleNl2SqlAdapter:
                     ],
                     delete_rule=str(row[8]) if len(row) > 8 and row[8] else "NO ACTION",
                     status=str(row[9]) if len(row) > 9 and row[9] else "ENABLED",
+                    validated=str(row[11]) if len(row) > 11 and row[11] else None,
                     deferrable=(str(row[10]) if len(row) > 10 and row[10] else "NOT DEFERRABLE"),
                 )
             )

@@ -121,6 +121,31 @@ def _select_only_label(analysis: QualityEvaluationDeterministicAnalysis) -> str:
     return "OK" if analysis.is_select_only else "NG"
 
 
+def _outer_order_by(sql: str) -> list[dict[str, str]] | None:
+    """最終結果の整列キーを SQL の優先順で返す。構文不明と整列指定なしを分ける。"""
+    import sqlglot
+    from sqlglot import exp
+    from sqlglot.errors import SqlglotError
+
+    try:
+        statements = sqlglot.parse(sql, read="oracle")
+        if len(statements) != 1 or not isinstance(statements[0], exp.Query):
+            return None
+        order = statements[0].args.get("order")
+        if order is None:
+            return []
+        return [
+            {
+                "expression": key.this.sql(dialect="oracle"),
+                "direction": "DESC" if key.args.get("desc") else "ASC",
+                "nulls": "FIRST" if key.args.get("nulls_first") else "LAST",
+            }
+            for key in order.expressions
+        ]
+    except SqlglotError:
+        return None
+
+
 def _normalized_sql(sql: str) -> str:
     text = str(sql or "")
     out: list[str] = []
@@ -1697,6 +1722,7 @@ class QualityEvaluationService:
             profile=profile,
             allowed=allowed,
             catalog=catalog,
+            include_constraint_evidence=True,
         )
         system_prompt = (
             "## Step 1: 期待 SQL と生成 SQL を照合する\n"
@@ -1704,7 +1730,14 @@ class QualityEvaluationService:
             "- SQL を実行せず、質問に対する期待 SQL "
             "と生成 SQL の意味が等価かを判定してください。\n"
             "- 表現の違いではなく、結合、条件、集計、"
-            "NULL、重複、順序、行数制限の意味を比較します。\n\n## Step 2: 判定結果を返す\n"
+            "NULL、重複、順序、行数制限の意味を比較します。\n"
+            "- 結合や集計の差は、提示された列の NULL 可否、有効な主キー・一意キーと"
+            "外部キーの全列の対応を根拠に、行を落とすか、重複させるかを確かめます。"
+            "既存行を保証する根拠は ENABLED かつ VALIDATED の制約です。"
+            "未検証・不明な制約は保証としません。\n"
+            "- 最終結果の ORDER BY は両 SQL の全キーを左から順に、式・方向・NULL の位置まで"
+            "照合し、行数制限の前にどの行が選ばれるかを確かめます。"
+            "判断の根拠には元の SQL を使います。\n\n## Step 2: 判定結果を返す\n"
             "- 必ず JSON object だけを返す。\n"
             "- verdict は correct / incorrect / uncertain のいずれか、confidence は 0〜1、"
             "summary は日本語、differences と risks は日本語文字列配列、"
@@ -1715,6 +1748,10 @@ class QualityEvaluationService:
                 "question": question,
                 "expected_sql": expected_sql,
                 "generated_sql": generated_sql,
+                "outer_order_by": {
+                    "expected": _outer_order_by(expected_sql),
+                    "generated": _outer_order_by(generated_sql),
+                },
                 "deterministic_analysis": analysis.model_dump(mode="json"),
             },
             ensure_ascii=False,
