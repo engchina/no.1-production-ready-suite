@@ -63,6 +63,7 @@ from .object_identity import (
 )
 from .ontology_build import (
     OntologyBuildService,
+    UnsupportedOntologyBuildSource,
     build_schema_context_from_catalog,
     qa_sql_patterns_from_markdown,
     qa_sql_patterns_from_pairs,
@@ -6616,6 +6617,10 @@ def _raise_domain_error(exc: Exception) -> NoReturn:
         # 安全チェックの停止は app の exception handler が code（GUARDRAIL_BLOCKED）を残した 422 に
         # する（#5191）。ここで文字列の detail にすると code が落ちる。
         raise exc
+    if isinstance(exc, UnsupportedOntologyBuildSource):
+        raise HTTPException(
+            status_code=400, detail={"code": "UNSUPPORTED_SOURCE", "message_ja": str(exc)}
+        ) from exc
     if isinstance(exc, OthersContentForbiddenError):
         # 他の利用者の会話の続きで確認を始めた system_admin（#3244）。
         raise HTTPException(
@@ -7483,14 +7488,6 @@ async def start_ontology_build(
     """資料を保存し、永続 AI オントロジー構築 job を投入する。"""
 
     assert_profile_access(http_request, profile_id)
-    if source_files and get_settings().nl2sql_ontology_build_mode == "auto":
-        raise HTTPException(
-            400,
-            {
-                "code": "UNSUPPORTED_SOURCE",
-                "message_ja": "構築には Q/A ファイルだけを添付できます。",
-            },
-        )
     # 互換 qa_file も source_files と同じ永続資料として保存し、解析は worker だけで行う。
     # 上限判定は qa_file を含む総数で行う(qa_file による上限回避を防ぐ)。
     uploads: list[tuple[UploadFile, OntologySourceRole]] = [

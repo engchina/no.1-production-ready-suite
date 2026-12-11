@@ -76,6 +76,7 @@ def runtime() -> tuple[OntologyApiRuntime, _FakeLegacyNl2SqlService]:
     return OntologyApiRuntime(legacy_service=legacy, store=InMemoryOntologyStore()), legacy
 
 
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_full_concepts_flow_through_real_build_worker() -> None:
     rt, legacy = runtime()
     legacy._enterprise_ai_client = _FakeEnterpriseAiClient(

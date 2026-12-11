@@ -347,7 +347,9 @@ def test_profile_delete_cancels_queued_build_and_worker_cannot_restart_it(
 
 
 @pytest.fixture
-def harness() -> tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService]:
+def harness(
+    legacy_ontology_build: None,
+) -> tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService]:
     store = InMemoryOntologyStore()
     legacy = _FakeLegacyNl2SqlService()
     return OntologyApiRuntime(legacy_service=legacy, store=store), store, legacy
@@ -1729,6 +1731,7 @@ def test_cancel_finished_or_missing_job_raises(
 
 def test_retry_reuses_persisted_inputs_and_toggles(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime, _store, legacy = harness
     # 1 回目は Enterprise AI 未設定で失敗させる
@@ -1742,6 +1745,7 @@ def test_retry_reuses_persisted_inputs_and_toggles(
     assert finished.status == OntologyBuildStatus.FAILED
 
     # 設定を直して retry → 保存済み入力(業務テキスト・トグル)で新規 job が成功する
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "auto")
     legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
     retried = service.retry(failed.id)
     assert retried.id != failed.id
@@ -1750,6 +1754,25 @@ def test_retry_reuses_persisted_inputs_and_toggles(
     step_names = {step.name for step in result.steps}
     assert OntologyBuildStepName.SCHEMA_NAMING not in step_names
     assert OntologyBuildStepName.TEXT_EXTRACTION in step_names
+
+
+def test_retry_keeps_auto_build_after_restoring_legacy_default(
+    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, store, _legacy = harness
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "auto")
+    service = OntologyBuildService(runtime)
+    original = service.start("sales")
+    assert service.cancel(original.id).status == OntologyBuildStatus.CANCELLED
+
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "legacy")
+    retried = service.retry(original.id)
+    assert retried.id.startswith("ontology_build_management_")
+    persisted = store.get_job(retried.id)
+    assert persisted is not None
+    assert persisted["input_payload"]["build_mode"] == "auto"
 
 
 def test_failed_retry_job_can_be_retried_again_as_new_job(
@@ -2384,6 +2407,8 @@ def test_external_worker_rehydrates_persisted_build_input(
     assert persisted is not None
     assert persisted["input_payload"]["business_text"] == "受注は顧客に紐づく。"
 
+    assert persisted["input_payload"]["build_mode"] == "legacy"
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "auto")
     worker_service = OntologyBuildService(runtime)
     finished = worker_service.run_persisted(queued.id)
     assert finished.status == OntologyBuildStatus.SUCCEEDED

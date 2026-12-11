@@ -1,6 +1,6 @@
 ---
 id: D-6347
-status: approved
+status: superseded
 decided: 2026-12-11
 issue: 6347
 guards:
@@ -13,6 +13,8 @@ guards:
 ---
 
 # D-6347 ontology の構築と AI への渡し方を auto-ontology の方式に置き換える
+
+2026-12-11、既定と切替手順は [D-6394](D-6394-ontology-rollout.md) に引き継いだ。
 
 ## 決定
 

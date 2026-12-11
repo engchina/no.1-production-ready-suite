@@ -75,8 +75,8 @@ class PafFormTests(unittest.TestCase):
             _schema_variable(schema, "paf_ssh_public_key"),
         )
 
-    def test_image_users_passwords_and_private_endpoint_inputs(self) -> None:
-        """#6379・D-6379: イメージは一覧と手入力、利用者とパスワードはフォームで入力し、private endpoint は一覧から選ぶ。"""
+    def test_image_users_and_passwords_inputs(self) -> None:
+        """#6379・D-6379: イメージは一覧と手入力、利用者とパスワードはフォームで入力する。D-6371: RM private endpoint は使わない。"""
         schema = (STACK / "schema.yaml").read_text()
         variables = (STACK / "variables.tf").read_text()
         ocr = "container-registry.oracle.com/database/applied-ai:26.10.1.0.0"
@@ -105,10 +105,17 @@ class PafFormTests(unittest.TestCase):
                 self.assertIn("sensitive   = true", _terraform_variable(variables, name))
         self.assertNotIn("oci:kms:", schema)
         self.assertIn("deploy_paf", _schema_variable(schema, "existing_adb_admin_password"))
-        endpoint = _schema_variable(schema, "paf_rm_private_endpoint_id")
-        self.assertIn("type: oci:resourcemanager:privateendpoint:id", endpoint)
-        self.assertIn("required: false", endpoint)
-        self.assertIn("visible: deploy_paf", endpoint)
+        self.assertNotIn("privateendpoint", schema)
+
+    def test_iam_resources_use_home_region_provider(self) -> None:
+        """#6401: IAM の資源はホーム・リージョンでしか作れない。"""
+        source = (STACK / "paf.tf").read_text()
+        for name in ('oci_identity_dynamic_group" "paf"', 'oci_identity_policy" "paf"'):
+            with self.subTest(name=name):
+                block = re.search(r'(?ms)^resource "' + re.escape(name) + r' \{(.*?)^\}', source)
+                assert block
+                self.assertRegex(block[1], r"(?m)^\s*provider\s*=\s*oci\.home\s*$")
+        self.assertIn("home_region_key", (STACK / "provider.tf").read_text())
 
     def test_form_explains_irreversible_changes_and_network_paths(self) -> None:
         schema = (STACK / "schema.yaml").read_text()
@@ -311,38 +318,50 @@ class PafCleanupTests(unittest.TestCase):
             ],
         )
 
-    def test_external_dependency_preserves_vm_and_schemas(self) -> None:
+    def test_external_dependency_preserves_schemas(self) -> None:
         self.foreign_constraints = 1
-        stop = Mock()
         with self.assertRaises(ValueError):
-            self.manage.database_action(self.db, self.cfg, "delete", None, stop)
-        stop.assert_not_called()
+            self.manage.database_action(self.db, self.cfg, "delete", None, wait=True)
         self.assertEqual(self.ddl, [])
 
-    def test_live_sessions_after_vm_stops_block_drop(self) -> None:
+    def wait_with(self, change=None) -> None:
+        # 置換前の VM のセッションが残る間に change が起き、その後セッションが切れる。
         self.active_sessions = 1
-        stop = Mock()
+
+        def sleep(_):
+            if change:
+                change()
+            self.active_sessions = 0
+
+        with patch.object(self.manage.time, "sleep", side_effect=sleep):
+            self.manage.database_action(self.db, self.cfg, "delete", None, wait=True)
+
+    def test_live_sessions_block_drop(self) -> None:
+        self.active_sessions = 1
         with patch.object(self.manage.time, "sleep"), self.assertRaises(ValueError):
-            self.manage.database_action(self.db, self.cfg, "delete", None, stop)
-        stop.assert_called_once_with()
+            self.manage.database_action(self.db, self.cfg, "delete", None, wait=True)
         self.assertEqual(self.ddl, [])
 
-    def test_rechecks_recreated_user_after_host_stops(self) -> None:
+    def test_drops_after_previous_sessions_end(self) -> None:
+        self.wait_with()
+        self.assertEqual(len(self.ddl), 4)
+
+    def test_rechecks_recreated_user_after_wait(self) -> None:
         def recreate_user():
             name = self.names[1]
             original_id, profile = self.rows[name]
             self.rows[name] = (original_id + 1, profile)
 
         with self.assertRaises(ValueError):
-            self.manage.database_action(self.db, self.cfg, "delete", None, recreate_user)
+            self.wait_with(recreate_user)
         self.assertEqual(self.ddl, [])
 
-    def test_rechecks_new_external_reference_after_host_stops(self) -> None:
+    def test_rechecks_new_external_reference_after_wait(self) -> None:
         def add_reference():
             self.foreign_constraints = 1
 
         with self.assertRaises(ValueError):
-            self.manage.database_action(self.db, self.cfg, "delete", None, add_reference)
+            self.wait_with(add_reference)
         self.assertEqual(self.ddl, [])
 
     def test_changed_identity_rejects_before_either_drop(self) -> None:

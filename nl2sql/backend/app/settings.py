@@ -248,12 +248,12 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_quality_evaluation_concurrency: int = Field(default=2, ge=1, le=8)
     # Ontology worker / reasoning。typo(例: "in-process")だと job が誰にも処理されず
     # queued のまま沈黙するため、起動時に Literal で検証する。
-    nl2sql_ontology_context_mode: Literal["full", "retrieve"] = "full"
+    nl2sql_ontology_context_mode: Literal["full", "retrieve"] = "retrieve"
     nl2sql_ontology_context_max_chars: int = Field(default=12000, ge=1)
     nl2sql_ontology_qa_min_relevance_score: float = Field(default=0.3, ge=0, le=1)
     nl2sql_ontology_document_vector_cache_max_entries: int = Field(default=512, ge=1)
     nl2sql_ontology_retrieval_top_k: int = Field(default=12, ge=1, le=100)
-    nl2sql_ontology_build_mode: Literal["legacy", "auto"] = "legacy"
+    nl2sql_ontology_build_mode: Literal["legacy", "auto"] = "auto"
     nl2sql_ontology_worker_mode: Literal["inprocess", "external"] = "inprocess"
     # AI 構築の抽出/命名呼び出しが要る出力トークンの量（#1719 で 8000 から 32768）。送る上限は
     # モデルの出力の上限と入力の上限の残りで抑える（enterprise_ai_output_token_budget）。推論のある

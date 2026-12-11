@@ -1713,6 +1713,7 @@ async def test_http_contract_accepts_frontend_confirmation_and_draft_payloads(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_persists_current_form_inputs(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -1847,6 +1848,7 @@ async def test_http_delete_profile_source_document_removes_only_matching_profile
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_cleans_uploaded_sources_when_start_fails(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -1926,6 +1928,7 @@ async def test_http_ontology_build_cleans_uploaded_sources_when_start_fails(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -1971,12 +1974,12 @@ async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
     monkeypatch.setattr(ontology_router_module, "ontology_source_storage", source_storage)
     monkeypatch.setattr(ontology_router_module, "ontology_build_service", build_service)
 
-    async def post_build() -> httpx.Response:
+    async def post_build(key: str = "test-ontology-build-replay") -> httpx.Response:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             return await client.post(
                 "/api/nl2sql/profiles/sales/ontology-build",
-                headers={"Idempotency-Key": "test-ontology-build-replay"},
+                headers={"Idempotency-Key": key},
                 data={
                     "business_text": "受注は顧客に紐づく。",
                     "run_schema_naming": "true",
@@ -1992,6 +1995,7 @@ async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
             )
 
     first = await post_build()
+    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
     second = await post_build()
 
     assert first.status_code == 202
@@ -2003,12 +2007,16 @@ async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
         "ontology_source_1",
         "ontology_source_2",
     ]
-    assert source_storage.deleted == ["ontology_source_2"]
+    rejected = await post_build("test-ontology-build-new")
+    assert rejected.status_code == 400
+    assert "UNSUPPORTED_SOURCE" in rejected.text
+    assert source_storage.deleted == ["ontology_source_2", "ontology_source_3"]
     stored_sources = store.list_documents("source_documents", {"profile_id": "sales"})
     assert [document["source_document_id"] for document in stored_sources] == ["ontology_source_1"]
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_replay_race_discards_uploads_not_used_by_returned_job(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -2113,6 +2121,7 @@ async def test_http_ontology_build_discards_earlier_uploads_when_later_file_is_i
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_rejects_too_many_source_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

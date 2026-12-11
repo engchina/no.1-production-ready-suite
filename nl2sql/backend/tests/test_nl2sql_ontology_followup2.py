@@ -285,6 +285,7 @@ def test_removals_come_first_in_prior_findings(monkeypatch: pytest.MonkeyPatch) 
     assert "前回の構築で下書きから外したもの" in PRIOR_PROMPT
 
 
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_removed_definitions_reach_the_next_build_llm_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
