@@ -1907,8 +1907,6 @@ def run_select_ai_agent_team(
     req = checked_fields(req, "prompt")
     try:
         return ApiResponse(data=nl2sql_service.run_select_ai_agent_team(req))
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except OracleAdapterError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -1922,8 +1920,6 @@ def run_select_ai_agent_tool(
     req = checked_fields(req, "prompt")
     try:
         return ApiResponse(data=nl2sql_service.run_select_ai_agent_tool(req))
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except OracleAdapterError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
