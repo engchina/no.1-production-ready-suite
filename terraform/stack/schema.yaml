@@ -1128,7 +1128,7 @@ variables:
     required: true
     visible: deploy_paf
     title: "PAF の可用性ドメイン"
-    description: "専用 VM の可用性ドメイン。既定は主 Compute と同じです。"
+    description: "専用 VM の可用性ドメイン。既定は主 Compute と同じです。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
     default: availability_domain
     dependsOn:
       region: ${region}
@@ -1226,7 +1226,7 @@ variables:
     required: true
     visible: deploy_paf
     title: "PAF のコンテナイメージ"
-    description: "既定は Oracle Container Registry の版（ユーザー名と Auth Token が必要。版は https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai の Tags で確かめます）。iad.ocir.io は Marketplace の stack と同じ公開リポジトリで、ログインは不要です。kix・nrt は 2026-12-11 時点でログインなしでは取得できません。一覧に無い版は「手入力」を選びます。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
+    description: "既定は Oracle Container Registry の版（ユーザー名と Auth Token が必要。版は https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai の Tags で確かめます）。iad.ocir.io は Marketplace の stack と同じ公開リポジトリで、ログインは不要です。kix・nrt は 2026-12-11 時点でログインなしでは取得できないため、ユーザー名と Auth Token が必要です。一覧に無い版は「手入力」を選びます。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
     enum:
       - "container-registry.oracle.com/database/applied-ai:26.10.1.0.0"
       - "kix.ocir.io/intdouglashood/oracle-ai-database-private-agent-factory:26.10.1.0.0"

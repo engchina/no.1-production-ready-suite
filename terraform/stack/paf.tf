@@ -45,8 +45,9 @@ resource "terraform_data" "paf_preflight" {
       error_message = "PAF の管理者パスワードと専用 DB パスワードを入力してください。"
     }
     precondition {
-      condition     = !startswith(local.paf_container_image, "container-registry.oracle.com/") || (trimspace(var.paf_registry_username) != "" && var.paf_registry_token != "")
-      error_message = "container-registry.oracle.com のイメージには、Oracle Container Registry のユーザー名と Auth Token を入力してください。"
+      # 2026-12-11 時点でログインなしに取得できないレジストリ（D-6379）。
+      condition     = !can(regex("^(container-registry\\.oracle\\.com|kix\\.ocir\\.io|nrt\\.ocir\\.io)/", local.paf_container_image)) || (trimspace(var.paf_registry_username) != "" && var.paf_registry_token != "")
+      error_message = "container-registry.oracle.com・kix.ocir.io・nrt.ocir.io のイメージには、コンテナレジストリのユーザー名と Auth Token を入力してください。"
     }
     precondition {
       condition     = (trimspace(var.paf_registry_username) == "") == (var.paf_registry_token == "")

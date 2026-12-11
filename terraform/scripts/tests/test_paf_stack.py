@@ -210,6 +210,8 @@ class PafPreflightTests(unittest.TestCase):
             [
                 ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, **no_login}, True),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, "paf_registry_token": ""}, False),
+                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": "kix.ocir.io/example/paf:26.10.1.0.0", **no_login}, False),
+                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": "nrt.ocir.io/example/paf:26.10.1.0.0", **no_login}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": public, **no_login}, True),
                 ({"deploy_paf": True, **self.valid, **admin, **manual}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf:latest"}, False),
