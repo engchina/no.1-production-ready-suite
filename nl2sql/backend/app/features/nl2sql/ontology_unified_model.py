@@ -2219,6 +2219,9 @@ def repair_definitions_report(
             obj.title_property = repair.resolve(obj.title_property) or ""
     values = [*values, *added]
     if ai_output:
+        from .ontology_build_grounding import remove_repeated_join_mappings
+
+        remove_repeated_join_mappings(values, schema)
         _recover_property_mappings(values, columns, previous)
     values, property_remap = _dedupe_properties(values, previous)
     values, link_remap = _dedupe_links(values, previous)

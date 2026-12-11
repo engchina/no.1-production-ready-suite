@@ -749,3 +749,67 @@ def test_object_properties_pointing_to_a_shared_property_get_their_own_column() 
     )
     findings = validate_definitions(bundle(report.definitions), SCHEMA)
     assert [f.code for f in findings if f.severity == "error"] == []
+
+
+@pytest.mark.rule_parser
+def test_generated_link_keeps_join_separate_from_local_column_mappings() -> None:
+    from app.features.nl2sql.ontology_markdown_parser import parse_rendered_markdown
+
+    join = "ADMIN.EMPLOYEE.DEPARTMENT_ID = ADMIN.DEPARTMENT.DEPARTMENT_ID"
+    local = "ADMIN.EMPLOYEE.SALARY * 2"
+    link = LinkTypeDefinition(
+        api_name="assigned_to",
+        name_ja="所属",
+        source="employee",
+        target="department",
+        origin="ai",
+        join_expression_sql=join,
+        mappings=[
+            DefinitionMapping(
+                owner="ADMIN", object_name=table, column_name="DEPARTMENT_ID", expression_sql=join
+            )
+            for table in ("EMPLOYEE", "DEPARTMENT")
+        ]
+        + [
+            DefinitionMapping(
+                owner="ADMIN", object_name="EMPLOYEE", column_name="SALARY", expression_sql=local
+            )
+        ],
+    )
+    definitions = [
+        obj("employee", "社員", "EMPLOYEE"),
+        obj("department", "部門", "DEPARTMENT"),
+        link,
+    ]
+
+    def findings(items):
+        return [
+            f
+            for f in validate_definitions(bundle(items), SCHEMA)
+            if f.code == "SQL_EXPRESSION_INVALID"
+        ]
+
+    assert {f.field for f in findings(definitions)} == {
+        "mappings.0.expression_sql",
+        "mappings.1.expression_sql",
+    }
+    draft = repair_definitions_report("sample", definitions, SCHEMA, ai_output=True)
+    parsed = parse_rendered_markdown(render_concepts(draft.definitions))
+    assert parsed is not None
+    prepared = parsed["definitions"]
+    result = next(d for d in prepared if d.api_name == "assigned_to")
+    assert result.join_expression_sql == join
+    assert [(m.object_name, m.column_name, m.expression_sql) for m in result.mappings] == [
+        ("EMPLOYEE", "DEPARTMENT_ID", ""),
+        ("DEPARTMENT", "DEPARTMENT_ID", ""),
+        ("EMPLOYEE", "SALARY", local),
+    ]
+    assert findings(prepared) == []
+
+    # プロファイル外の列の参照は、列対応・結合のキーの両方で従来どおり公開を妨げる。
+    outside = join.replace("ADMIN.DEPARTMENT.", "OTHER.DEPARTMENT.")
+    link.join_expression_sql = outside
+    link.mappings[0].expression_sql = outside
+    draft = repair_definitions_report("sample", definitions, SCHEMA, ai_output=True)
+    fields = {f.field for f in findings(draft.definitions)}
+    assert {"join_expression_sql", "mappings.0.expression_sql"} <= fields
