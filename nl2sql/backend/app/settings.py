@@ -251,6 +251,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_ontology_context_mode: Literal["full", "retrieve"] = "retrieve"
     nl2sql_ontology_context_max_chars: int = Field(default=12000, ge=1)
     nl2sql_ontology_qa_min_relevance_score: float = Field(default=0.3, ge=0, le=1)
+    nl2sql_ontology_document_vector_cache_max_entries: int = Field(default=512, ge=1)
     nl2sql_ontology_retrieval_top_k: int = Field(default=12, ge=1, le=100)
     nl2sql_ontology_build_mode: Literal["legacy", "auto"] = "auto"
     nl2sql_ontology_worker_mode: Literal["inprocess", "external"] = "inprocess"
