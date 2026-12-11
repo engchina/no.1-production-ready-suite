@@ -17,6 +17,7 @@ from app.features.nl2sql.models import (
     Nl2SqlProfile,
     SampleDataMutationRequest,
     SampleDataStep,
+    SchemaAnnotation,
 )
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationCase,
@@ -1521,8 +1522,11 @@ def test_worker_records_empty_engine_output_as_generation_error(
     assert service.get_job(submitted.job_id).status == QualityEvaluationStatus.COMPLETED_WITH_ERRORS
 
 
+@pytest.mark.parametrize(("comments", "annotations"), [(True, False), (False, True)])
 def test_default_judge_uses_profile_schema_catalog_without_argument_error(
     monkeypatch: pytest.MonkeyPatch,
+    comments: bool,
+    annotations: bool,
 ) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
@@ -1530,7 +1534,16 @@ def test_default_judge_uses_profile_schema_catalog_without_argument_error(
     nl2sql.import_sample_data(
         SampleDataMutationRequest(step=SampleDataStep.ALL, confirmation="ADMIN_EXECUTE")
     )
-    _create_sample_profile(nl2sql)
+    profile = _create_sample_profile(nl2sql)
+    monkeypatch.setattr(settings, "oracle_deepsec_enabled", True)
+    profile.select_ai_config.comments = comments
+    profile.select_ai_config.annotations = annotations
+    nl2sql.update_profile(profile.id, lambda _: profile)
+    catalog = nl2sql.get_catalog().model_copy(deep=True)
+    table = next(t for t in catalog.tables if t.table_name == "EMPLOYEE")
+    table.comment = "judge_table_comment"
+    table.columns[0].annotations = [SchemaAnnotation(name="NOTE", value="judge_column_annotation")]
+    monkeypatch.setattr(nl2sql, "get_catalog", lambda: catalog)
     fake_client = _FakeEnterpriseAiClient(
         '{"verdict":"correct","confidence":0.91,"summary":"意味が一致します。",'
         '"differences":[],"risks":[],"correction_suggestion":""}'
@@ -1560,6 +1573,8 @@ def test_default_judge_uses_profile_schema_catalog_without_argument_error(
     assert fake_client.calls[0]["max_retries"] == 0
     assert "schema:" in fake_client.calls[0]["context"]
     assert "EMPLOYEE" in fake_client.calls[0]["context"]
+    assert ("judge_table_comment" in fake_client.calls[0]["context"]) == comments
+    assert ("judge_column_annotation" in fake_client.calls[0]["context"]) == annotations
 
 
 def test_judge_accepts_case_variants_and_percent_confidence() -> None:

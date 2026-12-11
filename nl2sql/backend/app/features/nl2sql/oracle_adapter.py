@@ -1709,21 +1709,34 @@ class OracleNl2SqlAdapter:
     @contextmanager
     def profiling_query(self) -> Iterator[QueryFunction]:
         """値の採取は業務データの SELECT と同じ actor の接続で実行する（D-904）。"""
+        with (
+            self.user_data_connection(read_only=True) as conn,
+            self._profiling_cursor(conn) as query,
+        ):
+            yield query
+
+    @contextmanager
+    def management_profiling_query(self) -> Iterator[QueryFunction]:
+        """管理画面で選択済みの対象だけをサービス接続で採取する（#6368）。"""
+        with self.connection() as conn, self._profiling_cursor(conn) as query:
+            yield query
+
+    @contextmanager
+    def _profiling_cursor(self, conn: Any) -> Iterator[QueryFunction]:
         timeout_ms = int(self.settings.nl2sql_schema_profiling_query_timeout_seconds * 1000)
-        with self.user_data_connection(read_only=True) as conn:
-            previous_timeout = conn.call_timeout
-            try:
-                conn.call_timeout = max(1, timeout_ms)
-                with conn.cursor() as cursor:
+        previous_timeout = conn.call_timeout
+        try:
+            conn.call_timeout = max(1, timeout_ms)
+            with conn.cursor() as cursor:
 
-                    def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
-                        cursor.execute(sql)
-                        labels = [str(item[0]) for item in cursor.description or []]
-                        return labels, [tuple(row) for row in cursor.fetchall()]
+                def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+                    cursor.execute(sql)
+                    labels = [str(item[0]) for item in cursor.description or []]
+                    return labels, [tuple(row) for row in cursor.fetchall()]
 
-                    yield query
-            finally:
-                conn.call_timeout = previous_timeout
+                yield query
+        finally:
+            conn.call_timeout = previous_timeout
 
     def fetch_domain_inventory(
         self, targets: list[dict[str, Any]]

@@ -6,7 +6,7 @@ import re
 
 from app.settings import get_settings
 
-from .models import SchemaCatalog, SchemaObjectPage, SchemaTable
+from .models import SchemaCatalog, SchemaColumn, SchemaObjectPage, SchemaTable
 
 # 名前に含むと Oracle の内部 object とみなす文字（例: Oracle Text の索引の内部表 `DR$…$B`、
 # vector 索引の内部表 `VECTOR$…$HNSW_CHECKPOINTS`。owner 名にも使う）。
@@ -179,6 +179,37 @@ def shared_catalog_table(table: SchemaTable) -> SchemaTable:
             ],
             "profiled_at": "",
         }
+    )
+
+
+def runtime_catalog_table(table: SchemaTable) -> SchemaTable:
+    """問い合わせ用の辞書には物理構造だけを渡し、管理者が採取した値の派生物を隔離する。"""
+    if not get_settings().oracle_deepsec_enabled:
+        return table
+    return physical_catalog_table(table)
+
+
+def physical_catalog_table(table: SchemaTable) -> SchemaTable:
+    """公開時の物理構造は構築時の DeepSec 設定に依存しない。"""
+    return SchemaTable(
+        owner=table.owner,
+        table_name=table.table_name,
+        logical_name=table.table_name,
+        table_type=table.table_type,
+        columns=[
+            SchemaColumn(
+                column_name=column.column_name,
+                logical_name=column.column_name,
+                data_type=column.data_type,
+                nullable=column.nullable,
+            )
+            for column in table.columns
+        ],
+        constraint_details=[
+            detail
+            for detail in table.constraint_details
+            if detail.constraint_type in {"P", "U", "R"}
+        ],
     )
 
 

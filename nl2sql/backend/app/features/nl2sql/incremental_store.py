@@ -52,6 +52,7 @@ from .object_identity import catalog_match_key, normalize_object_part, object_na
 from .object_visibility import (
     filter_user_visible_catalog,
     is_user_visible_schema_object,
+    physical_catalog_table,
     user_visible_object_sql_filters,
     user_visible_object_sql_predicate,
 )
@@ -60,6 +61,7 @@ from .trace_bodies import confirm_saved_body, register_state_document, release_d
 
 PROFILE_NAMESPACE = "profiles"
 SCHEMA_NAMESPACE = "schema"
+MANAGEMENT_SAMPLE_COLLECTION = "management_table_samples"
 STATE_NAMESPACE = "state"
 REQUIRED_MIGRATION_VERSIONS = (3, 5, 6)
 # schema snapshot（NL2SQL_SCHEMA_OBJECTS）から業務の object だけを読む条件（#1710）。
@@ -92,6 +94,10 @@ class IncrementalVersionConflict(IncrementalStoreError):
     def __init__(self, current_etag: str = "") -> None:
         super().__init__("保存対象が別のリクエストで更新されています。")
         self.current_etag = current_etag
+
+
+def management_sample_id(owner: str, object_name: str) -> str:
+    return hashlib.sha256(_canonical_json([owner, object_name]).encode()).hexdigest()
 
 
 def _utc_now() -> str:
@@ -887,6 +893,10 @@ class IncrementalNl2SqlRepository(Protocol):
 
     def get_schema_object(self, owner: str, object_name: str) -> SchemaObjectDetail | None: ...
 
+    def save_management_samples(
+        self, samples: Mapping[str, Mapping[str, Any]], *, expected_version: int
+    ) -> bool: ...
+
     def update_sampling_rule(
         self,
         entity_id: str,
@@ -1247,9 +1257,12 @@ class MemoryIncrementalNl2SqlRepository:
         type_key = object_type.upper().strip()
         row_state_key = row_state.lower().strip()
         with self._lock:
+            candidates: Iterable[SchemaTable] = self._catalog.tables
+            if query_scope_key == "physical":
+                candidates = map(physical_catalog_table, candidates)
             tables = [
                 table
-                for table in self._catalog.tables
+                for table in candidates
                 if is_user_visible_schema_object(table.owner, table.table_name)
                 and (not owner_key or table.owner == owner_key)
                 and (not owner_prefix_key or table.owner.upper().startswith(owner_prefix_key))
@@ -1347,6 +1360,16 @@ class MemoryIncrementalNl2SqlRepository:
                 etag=self._catalog.schema_fingerprint or f"schema-{self._catalog_version}",
             )
 
+    def save_management_samples(
+        self, samples: Mapping[str, Mapping[str, Any]], *, expected_version: int
+    ) -> bool:
+        with self._lock:
+            if self._catalog_version != expected_version:
+                return False
+            for entity_id, payload in samples.items():
+                self.put_document(MANAGEMENT_SAMPLE_COLLECTION, entity_id, payload)
+            return True
+
     def update_sampling_rule(
         self,
         entity_id: str,
@@ -1356,6 +1379,9 @@ class MemoryIncrementalNl2SqlRepository:
         payload: Mapping[str, Any] | None,
     ) -> None:
         with self._lock:
+            self.delete_document(
+                MANAGEMENT_SAMPLE_COLLECTION, management_sample_id(owner, object_name)
+            )
             if payload is None:
                 self.delete_document("schema_sampling_rules", entity_id)
             else:
@@ -1384,12 +1410,15 @@ class MemoryIncrementalNl2SqlRepository:
         expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
     ) -> SchemaCatalogHead:
-        del changed_keys, deleted_keys
         with self._lock:
             if execution is not None:
                 _assert_schema_refresh_owner(self._refresh_jobs.get(execution.job_id), execution)
             if expected_version is not None and expected_version != self._catalog_version:
                 raise RuntimeError("採取中にカタログが更新されました。再取得してください。")
+            for owner, name in changed_keys | deleted_keys:
+                self.delete_document(
+                    MANAGEMENT_SAMPLE_COLLECTION, management_sample_id(owner, name)
+                )
             self._catalog = filter_user_visible_catalog(catalog).model_copy(deep=True)
             self._manifest = {
                 key: value
@@ -2318,7 +2347,15 @@ class OracleIncrementalNl2SqlRepository:
                 where.append("o.OBJECT_TYPE = :object_type")
                 binds["object_type"] = normalized_type
         if query.strip():
-            if query_scope.lower().strip() == "name_comment":
+            if query_scope == "physical":
+                where.append(
+                    "(UPPER(o.OWNER_NAME) LIKE :query OR "
+                    "UPPER(o.OWNER_NAME || '.' || o.OBJECT_NAME) LIKE :query OR "
+                    "UPPER(o.OBJECT_NAME) LIKE :query OR EXISTS (SELECT 1 "
+                    "FROM NL2SQL_SCHEMA_COLUMNS c WHERE c.OWNER_NAME = o.OWNER_NAME "
+                    "AND c.OBJECT_NAME = o.OBJECT_NAME AND UPPER(c.COLUMN_NAME) LIKE :query))"
+                )
+            elif query_scope.lower().strip() == "name_comment":
                 where.append("(UPPER(o.OBJECT_NAME) LIKE :query OR UPPER(o.COMMENTS) LIKE :query)")
             else:
                 where.append(
@@ -2332,7 +2369,10 @@ class OracleIncrementalNl2SqlRepository:
                 )
             binds["query"] = f"%{query.strip().upper()}%"
         normalized_row_state = row_state.strip().lower()
-        if normalized_row_state == "with_rows":
+        if query_scope == "physical":
+            if normalized_row_state in {"with_rows", "empty_rows"}:
+                where.append("1 = 0")
+        elif normalized_row_state == "with_rows":
             where.append("o.ROW_COUNT > 0")
         elif normalized_row_state == "empty_rows":
             where.append("o.ROW_COUNT = 0")
@@ -2453,6 +2493,24 @@ class OracleIncrementalNl2SqlRepository:
             etag=head.etag,
         )
 
+    def save_management_samples(
+        self, samples: Mapping[str, Mapping[str, Any]], *, expected_version: int
+    ) -> bool:
+        with self._connection_factory() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT CATALOG_VERSION FROM NL2SQL_SCHEMA_CATALOG_HEAD "
+                "WHERE HEAD_KEY = 'active' FOR UPDATE"
+            )
+            current = cursor.fetchone()
+            if not current or int(current[0]) != expected_version:
+                return False
+            for entity_id, payload in samples.items():
+                _write_state_document(
+                    cursor, MANAGEMENT_SAMPLE_COLLECTION, entity_id, payload, "", ""
+                )
+            self._bump_token_and_commit(connection, cursor, STATE_NAMESPACE)
+            return True
+
     def update_sampling_rule(
         self,
         entity_id: str,
@@ -2468,6 +2526,14 @@ class OracleIncrementalNl2SqlRepository:
                     "UPDATE NL2SQL_SCHEMA_CATALOG_HEAD SET CATALOG_VERSION = CATALOG_VERSION + 1, "
                     "ETAG = RAWTOHEX(SYS_GUID()), UPDATED_AT = SYSTIMESTAMP "
                     "WHERE HEAD_KEY = 'active'"
+                )
+                cursor.execute(
+                    "DELETE FROM NL2SQL_STATE_DOCUMENTS WHERE COLLECTION=:collection "
+                    "AND ENTITY_ID=:id",
+                    {
+                        "collection": MANAGEMENT_SAMPLE_COLLECTION,
+                        "id": management_sample_id(owner, object_name),
+                    },
                 )
                 cursor.execute(
                     "DELETE FROM NL2SQL_STATE_DOCUMENTS WHERE COLLECTION = 'schema_sampling_rules' "
@@ -2550,6 +2616,14 @@ class OracleIncrementalNl2SqlRepository:
                     raise RuntimeError("採取中にカタログが更新されました。再取得してください。")
                 version = current_version + 1
                 for key in sorted(changed_keys | deleted_keys):
+                    cursor.execute(
+                        "DELETE FROM NL2SQL_STATE_DOCUMENTS WHERE COLLECTION=:collection "
+                        "AND ENTITY_ID=:id",
+                        {
+                            "collection": MANAGEMENT_SAMPLE_COLLECTION,
+                            "id": management_sample_id(*key),
+                        },
+                    )
                     binds = {"owner": key[0], "object_name": key[1]}
                     cursor.execute(
                         "DELETE FROM NL2SQL_SCHEMA_COLUMNS WHERE OWNER_NAME = :owner "
