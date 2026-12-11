@@ -114,6 +114,7 @@ class FakeOracleGenerator:
         *,
         team_name: str,
         question: str,
+        expected_profile: str | None = None,
         tool_name: str,
         call_timeout_seconds: float | None = None,
     ) -> tuple[str, str]:

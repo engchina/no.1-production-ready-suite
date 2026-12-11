@@ -103,6 +103,22 @@ class _FakeOracleDb:
         self.run_team_signature_failures = 0
         self.run_team_calls = 0
         self.run_team_profile_loss = False
+        function, definition = OracleNl2SqlAdapter._showsql_function(
+            "NL2SQL_DEFAULT_PROFILE", "NL2SQL_DEFAULT_TOOL"
+        )
+        self.showsql_name = function
+        self.showsql_source = definition
+        self.agent_attributes = {
+            "user_ai_agent_team_attributes": {
+                "agents": '[{"name":"NL2SQL_DEFAULT_AGENT","task":"NL2SQL_DEFAULT_TASK"}]'
+            },
+            "user_ai_agent_attributes": {
+                "profile_name": "NL2SQL_DEFAULT_PROFILE",
+                "tools": '["NL2SQL_DEFAULT_TOOL"]',
+            },
+            "user_ai_agent_task_attributes": {"tools": '["NL2SQL_DEFAULT_TOOL"]'},
+            "user_ai_agent_tool_attributes": {"function": function},
+        }
         self.agent_conversation_id = "conversation-001"
         self.create_conversation_error = ""
         self.run_tool_error = ""
@@ -162,6 +178,17 @@ class _FakeOracleCursor:
             self.db.create_team_calls += 1
             if self.db.create_team_calls <= self.db.create_team_profile_exists_failures:
                 raise RuntimeError("ORA-20046: Profile AGENT$NL2SQL_DEFAULT_TEAM already exists.")
+        if normalized_sql.startswith("SELECT attribute_name, attribute_value FROM user_ai_agent"):
+            attrs = self.db.agent_attributes[normalized_sql.split(" FROM ")[1].split()[0]]
+            self._rows = list(attrs.items())
+            return
+        if normalized_sql.startswith("SELECT text FROM user_source"):
+            self._rows = (
+                [(self.db.showsql_source,)]
+                if params and params.get("name") == self.db.showsql_name
+                else []
+            )
+            return
         if normalized_sql.startswith("MERGE INTO"):
             if params is not None and "state_json" in params:
                 self.db.state_json = str(params["state_json"])
@@ -382,6 +409,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         *,
         team_name: str,
         question: str,
+        expected_profile: str | None = None,
         tool_name: str | None = None,
         conversation_id: str | None = None,
         call_timeout_seconds: float | None = None,
@@ -1766,6 +1794,7 @@ def test_select_ai_job_returns_interpretation_and_showprompt_artifacts(
         )
     )
     ontology_graph = Nl2SqlOntologyGraphSnapshot(
+        generation_projection=True,
         revision_id="revision-artifact",
         revision={"id": "revision-artifact", "version": 1, "status": "published"},
         nodes=[
@@ -4454,8 +4483,11 @@ def test_oracle_adapter_refresh_select_ai_agent_assets_executes_dbms_cloud_ai_ag
     assert meta["runtime"] == "oracle"
     assert meta["select_ai_profile_meta"]["package"] == "DBMS_CLOUD_AI"
     assert meta["profile_attributes"]["object_list"] == [{"owner": "SH", "name": "INVOICES"}]
-    assert meta["tool_attributes"]["tool_type"] == "SQL"
-    assert meta["tool_attributes"]["tool_params"] == {"profile_name": "NL2SQL_DEFAULT_PROFILE"}
+    assert (
+        meta["tool_attributes"]["function"]
+        == adapter._showsql_function("NL2SQL_DEFAULT_PROFILE", "NL2SQL_DEFAULT_TOOL")[0]
+    )
+    assert "tool_inputs" not in meta["tool_attributes"]
     assert meta["agent_attributes"]["tools"] == ["NL2SQL_DEFAULT_TOOL"]
     assert meta["agent_attributes"]["profile_name"] == "NL2SQL_DEFAULT_PROFILE"
     assert meta["agent_attributes"]["role"]
@@ -4582,7 +4614,7 @@ def test_oracle_adapter_run_select_ai_agent_team_applies_call_timeout_override()
 
     assert sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
     assert conversation_id == "conversation-001"
-    assert fake_db.call_timeouts == [300000, 300000]
+    assert fake_db.call_timeouts == [300000]
 
 
 def test_oracle_adapter_run_select_ai_agent_team_reports_signature_error_without_retry() -> None:
@@ -4666,6 +4698,69 @@ def test_service_run_select_ai_agent_team_does_not_fallback_when_conversation_fa
         )
 
     assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
+
+
+@pytest.mark.parametrize(
+    "mismatch", ["legacy_tool", "another_profile", "additional_tool", "function", "team"]
+)
+def test_agent_rejects_unverified_assets_before_submitting_question(mismatch: str) -> None:
+    db = _FakeOracleDb()
+    if mismatch == "legacy_tool":
+        db.agent_attributes["user_ai_agent_tool_attributes"] = {"tool_type": "SQL"}
+    elif mismatch == "another_profile":
+        db.agent_attributes["user_ai_agent_attributes"]["profile_name"] = "ANOTHER"
+    elif mismatch == "additional_tool":
+        db.agent_attributes["user_ai_agent_task_attributes"]["tools"] = (
+            '["NL2SQL_DEFAULT_TOOL","EXTRA"]'
+        )
+    elif mismatch == "function":
+        db.showsql_source = ""
+    else:
+        db.agent_attributes["user_ai_agent_team_attributes"]["agents"] = "[]"
+    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(db))
+    with pytest.raises(OracleAdapterError, match="再同期"):
+        service.run_select_ai_agent_team(AgentTeamRunRequest(prompt="合成の質問"))
+    assert not any(
+        "RUN_TEAM(" in sql or "RUN_TOOL(" in sql or "CREATE_CONVERSATION" in sql
+        for sql in db.executed
+    )
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected", "clear_calls"),
+    [
+        ("set", "original-set-error", 0),
+        ("run", "original-tool-error", 1),
+        ("clear", "一時状態を解除できなかった", 1),
+    ],
+)
+def test_standalone_tool_preserves_its_first_error(
+    monkeypatch: pytest.MonkeyPatch, failure: str, expected: str, clear_calls: int
+) -> None:
+    db = _FakeOracleDb()
+    adapter = _FakeRuntimeOracleAdapter(db)
+    execute = _FakeOracleCursor.execute
+    cleared = []
+
+    def simulate(
+        cursor: _FakeOracleCursor, sql: str, params: dict[str, object] | None = None
+    ) -> None:
+        if "SET_VARIABLE" in sql and "value=>NULL" in sql:
+            cleared.append(True)
+            raise RuntimeError("cleanup-error")
+        if "SET_VARIABLE" in sql and failure == "set":
+            raise RuntimeError("original-set-error")
+        if "RUN_TOOL" in sql and failure == "run":
+            raise RuntimeError("original-tool-error")
+        execute(cursor, sql, params)
+
+    monkeypatch.setattr(_FakeOracleCursor, "execute", simulate)
+    with pytest.raises(OracleAdapterError, match=expected):
+        adapter.run_select_ai_agent_tool(
+            tool_name="NL2SQL_DEFAULT_TOOL", question="合成", generation_only=True
+        )
+    assert len(cleared) == clear_calls
+    assert not db.connection_open
 
 
 def test_service_run_select_ai_agent_team_passes_request_conversation_id() -> None:
@@ -5041,12 +5136,23 @@ async def test_schema_refresh_sync_route_was_removed_from_runtime_and_openapi() 
 def test_select_ai_call_snapshot_records_database_boundary_only() -> None:
     from pr_backend_core.observability.tracing import operation_trace
 
-    adapter = _FakeRuntimeOracleAdapter(_FakeOracleDb())
+    db = _FakeOracleDb()
+    adapter = _FakeRuntimeOracleAdapter(db)
+    question = '複数行の合成資料。\n{"example":"SQL"}' * 280
     with operation_trace("synthetic", operation_id="a") as trace:
-        adapter.run_select_ai_agent_team(team_name="SYNTHETIC_TEAM", question="synthetic-input")
+        adapter.run_select_ai_agent_team(
+            team_name="NL2SQL_DEFAULT_TEAM",
+            tool_name="NL2SQL_DEFAULT_TOOL",
+            expected_profile="NL2SQL_DEFAULT_PROFILE",
+            question=question,
+        )
+    request = next(params for params in db.executed_params if params and "user_prompt" in params)
+    assert question not in str(request["user_prompt"])
+    assert json.loads(str(request["params"]))["state_variables"] == {"nl2sql_question": question}
     span = next(s for s in trace.spans if s.operation_name == "oracle.select_ai")
     assert span.display and span.display.details and span.display.details.call
-    assert "synthetic-input" in span.display.details.call.input.text
+    assert "合成資料" not in span.display.details.call.input.text
+    assert json.loads(span.display.details.call.input.text)["input_chars"] == len(question)
     assert span.display.details.call.output.status == "recorded"
     assert span.display.details.call.schema_.status == "not_recorded"
 

@@ -100,7 +100,7 @@ def test_all_thirteen_types_share_identity_in_markdown_and_graph() -> None:
     assert not conflicts
     assert tuple(d.kind for d in definitions) == CONCEPT_ORDER
     markdown = render_concepts(definitions)
-    graph = project_graph(rt.profile_view("sales")[1], definitions)
+    graph = project_graph(rt.management_profile_view("sales")[1], definitions)
     for d in definitions:
         assert d.api_name in markdown
         if d.kind == "link_type":
@@ -137,7 +137,7 @@ def test_legacy_names_sharing_a_physical_table_remain_distinct_and_order_indepen
     from app.features.nl2sql.ontology_unified_model import legacy_definitions
 
     rt, _ = runtime()
-    base = rt.profile_view("sales")[1]
+    base = rt.management_profile_view("sales")[1]
     definitions, _ = merge_definitions("sales", model())
     graph = project_graph(base, definitions)
     obj = next(n for n in graph.nodes if n.kind.value == "object_type")
@@ -210,11 +210,11 @@ class Parser:
         )
 
 
-def prepared_workspace() -> tuple[
-    OntologyApiRuntime, MarkdownOntologyWorkspace, Parser, dict[str, Any]
-]:
+def prepared_workspace(
+    *, with_example: bool = False
+) -> tuple[OntologyApiRuntime, MarkdownOntologyWorkspace, Parser, dict[str, Any]]:
     rt, _ = runtime()
-    base = rt.profile_view("sales")[1]
+    base = rt.management_profile_view("sales")[1]
     rt.create_build_markdown_draft(
         profile_id="sales",
         base_revision_id=base.revision.id,
@@ -222,6 +222,10 @@ def prepared_workspace() -> tuple[
         titles=[],
         markdown="受注を受注番号で識別する。",
         note="確認",
+        published_instructions="受注番号を表示する。",
+        published_examples=[{"question": "受注番号", "sql": "SELECT ID FROM APP.ORDERS"}]
+        if with_example
+        else [],
     )
     parser = Parser(model())
     rt.legacy_service._enterprise_ai_client = parser
@@ -244,16 +248,16 @@ def test_publish_uses_confirmed_snapshot_without_second_llm_and_keeps_history() 
     assert svc.publish("sales", req, "publish-one", None).id == job.id
     state = rt.ontology_markdown_state("sales")
     assert state.published_markdown == preparation["markdown"]
-    view, graph = rt.profile_view("sales")
+    view, graph = rt.management_profile_view("sales")
     assert graph.revision.id == job.revision_id
     assert any(n.kind.value == "object_type" for n in graph.nodes)
     # LLM には下書きの本文ではなく、公開した定義から作る業務の知識だけを渡す（#1720）。
     context = published_context(rt, "sales", job.revision_id)
-    assert context.startswith("# 業務オントロジー\n") and "受注" in context
+    assert "APP.ORDERS" in context and "受注番号を表示する。" in context
     assert preparation["markdown"] not in context
-    for internal in ("verified", "source_id", "なし", "未設定", "下書き", "根拠"):
+    for internal in ("source_id", "未設定", "下書き"):
         assert internal not in context
-    assert rt.profile_view("sales")[1].revision.id == job.revision_id  # repeated read
+    assert rt.management_profile_view("sales")[1].revision.id == job.revision_id  # repeated read
     assert rt.ontology_revision(job.revision_id).revision.id == job.revision_id
     with pytest.raises(OntologyNotFoundError):
         svc.snapshot("support", job.id)
@@ -304,7 +308,7 @@ def test_legacy_snapshot_recovers_saved_warning_diagnostics() -> None:
         "legacy-diagnostics",
         None,
     )
-    snapshot = svc.snapshot("sales", job.id)
+    snapshot = svc.management_snapshot("sales", job.id)
     assert snapshot is not None
     snapshot.pop("findings")
     snapshot.pop("data_report")
@@ -532,7 +536,7 @@ def test_concept_references_ground_function_and_link_names_in_same_profile() -> 
         "references-publish",
         None,
     )
-    view, graph = rt.profile_view("sales")
+    view, graph = rt.management_profile_view("sales")
     for question in ["Calculate", "Related"]:
         hits = retrieve_ontology_nodes(question, graph, view)
         object_ids = {n.id for n in graph.nodes if n.kind.value == "object_type"}
@@ -627,7 +631,7 @@ def test_all_types_publish_edit_and_keep_the_original_snapshot() -> None:
     )
     first = svc.publish("sales", request, "all-publish", None)
     old = svc.snapshot("sales", first.id)
-    graph = rt.profile_view("sales")[1]
+    graph = rt.management_profile_view("sales")[1]
     assert len([n for n in graph.nodes if n.metadata.get("definition")]) == 12
     assert len([e for e in graph.edges if e.kind.value == "link_type"]) == 1
     changed = rt.save_ontology_markdown_draft(
@@ -643,7 +647,7 @@ def test_all_types_publish_edit_and_keep_the_original_snapshot() -> None:
     assert changed.draft_version > changed.published_version
     assert svc.snapshot("sales", first.id) == old
     context = published_context(rt, "sales", first.id)
-    assert context.startswith("# 業務オントロジー\n")
+    assert "APP.ORDERS" in context
     assert original["markdown"] not in context
     assert "APP." not in published_context(rt, "sales", first.id, {})
 
@@ -728,7 +732,7 @@ def test_build_content_notes_are_saved_without_becoming_conflicts_or_job_warning
 
 
 def test_content_notes_can_be_published_as_context_without_losing_definitions() -> None:
-    rt, svc, parser, _ = prepared_workspace()
+    rt, svc, parser, _ = prepared_workspace(with_example=True)
     markdown = (
         "受注を受注番号で識別する。\n\n## 記述範囲と補足\n"
         "- Order.id / evidence: 証拠の資料・位置・原文を照合できません。"
@@ -760,9 +764,12 @@ def test_content_notes_can_be_published_as_context_without_losing_definitions() 
         None,
     )
     assert rt.ontology_markdown_state("sales").published_markdown == markdown
-    snapshot = svc.snapshot("sales")
+    snapshot = svc.management_snapshot("sales")
     assert snapshot is not None
     assert len(snapshot["definitions"]) == len(parser.definitions)
+    public = svc.snapshot("sales")
+    assert public and public["semantic_layer"]["business_text"] == "受注番号を表示する。"
+    assert [q["question"] for q in public["semantic_layer"]["qa_pairs"]] == ["受注番号"]
 
 
 def test_guided_confirmation_uses_the_profile_markdown_publication(
@@ -793,7 +800,7 @@ def test_guided_confirmation_uses_the_profile_markdown_publication(
         lambda *_: AllowedObjects(table_names=["APP.ORDERS"], enforce_table_scope=True),
         raising=False,
     )
-    question = "受注の一覧"
+    question = "APP.ORDERS の一覧"
     recommendation = rt.recommend_profiles(
         OntologyProfileRecommendationRequest(question=question, limit=3)
     )
@@ -816,8 +823,8 @@ def test_guided_confirmation_uses_the_profile_markdown_publication(
     assert created.session.ontology_revision_id == job.revision_id
 
 
-def test_context_search_reads_inferred_closure_from_markdown_snapshot() -> None:
-    """Markdown 公開版は推論結果を snapshot に固定しており、検索拡張もそれを使う。"""
+def test_context_search_excludes_management_inference_from_markdown_snapshot() -> None:
+    """管理側の推論結果を保持し、問い合わせ用の検索拡張には使わない。"""
     rt, svc, _parser, preparation = prepared_workspace()
     job = svc.publish(
         "sales",
@@ -827,14 +834,14 @@ def test_context_search_reads_inferred_closure_from_markdown_snapshot() -> None:
         "publish-inferred",
         None,
     )
-    graph = rt._query_ontology("sales")
+    graph = rt.management_profile_view("sales")[1]
     assert graph.revision.id == job.revision_id
     from urllib.parse import unquote
 
     from rdflib import Graph, URIRef
     from rdflib.namespace import RDF, RDFS
 
-    snapshot = svc.snapshot("sales", job.id)
+    snapshot = svc.management_snapshot("sales", job.id)
     assert snapshot is not None
     inferred = Graph().parse(data=snapshot["artifacts"]["inferred_turtle"], format="turtle")
     prefix = "urn:nl2sql:ontology:node:"
@@ -853,7 +860,8 @@ def test_context_search_reads_inferred_closure_from_markdown_snapshot() -> None:
     expanded = rt._inferred_context_node_ids(
         "sales", graph.revision.id, {seed}, allowed_node_ids=node_ids, max_hops=2
     )
-    assert expanded
+    assert not expanded
+    assert (svc.snapshot("sales", job.id) or {})["artifacts"] == {}
 
 
 def test_column_scope_on_one_table_keeps_published_definitions_of_other_tables(
@@ -886,7 +894,7 @@ def test_column_scope_on_one_table_keeps_published_definitions_of_other_tables(
 
     tables = ["APP.ORDERS", "APP.CUSTOMERS"]
     partial = render(AllowedObjects(table_names=tables, columns={"APP.CUSTOMERS": ["ID"]}))
-    assert partial and "### 受注（APP.ORDERS）" in partial
+    assert partial and "APP.ORDERS" in partial and "CUSTOMER_ID" in partial
 
 
 @pytest.mark.parametrize("change", ["row_count", "comment", "glossary", "allowed_tables"])
@@ -964,7 +972,7 @@ def test_publication_with_legacy_full_scope_fingerprint_stays_usable() -> None:
     )
     snapshot["schema_hash"] = definition_fingerprint(schema)
     svc._write("sales", job.id, SNAPSHOT, snapshot)
-    assert published_context(rt, "sales", job.revision_id).startswith("# 業務オントロジー\n")
+    assert "APP.ORDERS" in published_context(rt, "sales", job.revision_id)
 
 
 @pytest.mark.parametrize(

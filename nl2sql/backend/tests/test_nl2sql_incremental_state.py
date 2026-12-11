@@ -1097,8 +1097,8 @@ def test_direct_prompt_uses_profile_dictionary_switches(
     )
     context = client.calls[0]["context"]
     assert ("primary_key" in context) == constraints
-    assert ("legacy_table_label" in context) == (comments and not deepsec)
-    assert ("legacy_column_label" in context) == (comments and not deepsec)
+    assert "legacy_table_label" not in context
+    assert "legacy_column_label" not in context
     assert ("table_comment_value" in context) == comments
     assert ("column_comment_value" in context) == comments
     assert ("table_annotation_value" in context) == annotations

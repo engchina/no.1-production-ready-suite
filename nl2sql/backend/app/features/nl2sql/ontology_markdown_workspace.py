@@ -68,6 +68,9 @@ def _schema_scope_value(value: Any) -> Any:
 
 
 GENERATED = "ontology_markdown_generated"
+REPUBLISH_NOTICE = (
+    "旧公開版の業務情報を使用するには、管理画面で公開の準備と再公開を行ってください。"
+)
 PREPARATION = "ontology_markdown_preparation"
 SNAPSHOT = "ontology_markdown_snapshot"
 HEAD = "ontology_markdown_head"
@@ -116,6 +119,15 @@ def _line_ranges(numbers: list[int]) -> list[tuple[int, int]]:
         else:
             ranges.append((number, number))
     return ranges
+
+
+def republish_finding() -> dict[str, str]:
+    return {
+        "severity": "info",
+        "code": "ONTOLOGY_REPUBLISH_RECOMMENDED",
+        "field": "markdown",
+        "message_ja": REPUBLISH_NOTICE,
+    }
 
 
 def business_note_finding(notes: list[dict[str, Any]]) -> dict[str, Any]:
@@ -188,16 +200,11 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             or record.get("artifact_type") != HEAD
         ):
             raise OntologyNotFoundError("ONTOLOGY_ARTIFACT_NOT_FOUND", "成果物が見つかりません。")
-        from .ontology_sample_scope import shared_output_hidden
-
-        identity = str(json.loads(record["content"]).get("snapshot_id") or "")
-        return "" if shared_output_hidden(identity) else identity
+        return str(json.loads(record["content"]).get("snapshot_id") or "")
 
     def snapshot(self, profile_id: str, snapshot_id: str = "") -> dict[str, Any] | None:
         identity = snapshot_id or self.head(profile_id)["snapshot_id"]
-        from .ontology_sample_scope import shared_output_hidden
-
-        if not identity or (not snapshot_id and shared_output_hidden(identity)):
+        if not identity:
             return None
         return self.snapshot_from_record(profile_id, self.document(profile_id, identity, SNAPSHOT))
 
@@ -226,12 +233,15 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             and self.store.get_artifact(snapshot["preparation_id"])
         ):
             source = self._read(profile_id, snapshot["preparation_id"], PREPARATION)
+        findings = list(source.get("findings", []))
+        if not snapshot["id"].startswith(SNAPSHOT + "_split_"):
+            findings.append(republish_finding())
         return {
             "snapshot_id": snapshot["id"],
             "display_version": snapshot["display_version"],
             "published_at": snapshot["published_at"],
-            "available": "findings" in source,
-            "findings": source.get("findings", []),
+            "available": "findings" in source or bool(findings),
+            "findings": findings,
             "data_report": source.get("data_report"),
         }
 
@@ -242,14 +252,73 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         種類の判定と本文で 2 回読まないため（#1155）。
         """
 
-        from .ontology_sample_scope import require_visible_output
+        from .models import SchemaCatalog, SchemaColumn, SchemaTable
+        from .object_identity import normalize_object_part
+        from .ontology_catalog import build_schema_ontology
+        from .ontology_semantic_build import legacy_public_layer, runtime_projection
+        from .ontology_semantic_graph import semantic_graph
+        from .ontology_semantic_layer import render_layer
 
         checked = self.checked_document(profile_id, record, SNAPSHOT)
-        require_visible_output(str(checked["artifact_id"]))
         value = self._value(checked)
+        if value["id"] != checked["artifact_id"] or value.get("profile_id") != profile_id:
+            raise OntologyNotFoundError("ONTOLOGY_ARTIFACT_NOT_FOUND", "成果物が見つかりません。")
         if value["id"].startswith(SNAPSHOT + "_split_"):
             return self._runtime_fields(value)
-        return value
+        schema_text = self.scope_is_current(
+            profile_id, value.get("profile_hash", ""), value.get("schema_hash", "")
+        )
+        if not schema_text:
+            raise OntologyGateBlockedError("ONTOLOGY_REBUILD_REQUIRED", REPUBLISH_NOTICE)
+        schema = json.loads(schema_text)
+        objects = schema.get("objects", [])
+        if not objects:
+            raise OntologyGateBlockedError("ONTOLOGY_REBUILD_REQUIRED", REPUBLISH_NOTICE)
+        layer = runtime_projection(legacy_public_layer(schema, [], "", []), schema)
+        tables = [
+            SchemaTable(
+                owner=normalize_object_part(obj["owner"]),
+                table_name=normalize_object_part(obj["object_name"]),
+                logical_name=normalize_object_part(obj["object_name"]),
+                table_type=obj["object_type"].lower(),
+                columns=[
+                    SchemaColumn(
+                        column_name=normalize_object_part(c["column"]),
+                        logical_name=normalize_object_part(c["column"]),
+                        data_type=c["data_type"],
+                        nullable=c["nullable"],
+                    )
+                    for c in obj["columns"]
+                ],
+            )
+            for obj in objects
+        ]
+        physical = build_schema_ontology(
+            SchemaCatalog(refreshed_at="", tables=tables), revision_id=value["id"]
+        )
+        graph = semantic_graph(physical, layer, value["id"])
+        published_at = datetime.fromisoformat(value["published_at"])
+        for item in [*graph.nodes, *graph.edges]:
+            item.provenance.observed_at = published_at
+        graph.revision = graph.revision.model_copy(
+            update={
+                "status": OntologyRevisionStatus.PUBLISHED,
+                "version": value["display_version"],
+                "published_at": published_at,
+                "created_at": published_at,
+            }
+        )
+        return {
+            **self._runtime_fields(
+                {
+                    **value,
+                    "graph": graph.model_dump(mode="json"),
+                    "semantic_layer": layer.model_dump(mode="json"),
+                    "markdown": render_layer(layer, for_generation=True),
+                }
+            ),
+            "republish_notice": REPUBLISH_NOTICE,
+        }
 
     @staticmethod
     def _runtime_fields(value: dict[str, Any]) -> dict[str, Any]:
@@ -367,12 +436,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             revision_id=state.draft_revision.id,
             artifact_type="ontology_markdown_draft",
         )
-        kind = (
-            PREPARATION + "_management"
-            if (doc and "semantic_table_fingerprints" in doc)
-            or get_settings().oracle_deepsec_enabled
-            else PREPARATION
-        )
+        kind = PREPARATION + "_management"
         identity = stable_ontology_id(kind, profile_id, who, key)
         previous = self.store.get_artifact(identity)
         if previous:
@@ -397,6 +461,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             profile_hash=profile_hash,
             schema_hash=schema_hash,
             schema=schema,
+            published_inputs=(doc or {}).get("published_inputs", {}),
             expected_head=self.head(profile_id)["snapshot_id"],
             created_at=now(),
             deadline_at=(
@@ -1321,6 +1386,10 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                     "IDEMPOTENCY_KEY_REUSED", "同じキーを別の公開に使用できません。"
                 )
             return OntologyPublishJob.model_validate(snapshot["publish_job"])
+        if kind != SNAPSHOT + "_split":
+            raise OntologyGateBlockedError(
+                "ONTOLOGY_REBUILD_REQUIRED", "管理用の下書きから公開の準備をやり直してください。"
+            )
         value = self.preparation(profile_id, request.preparation_id)
         preparation_record = self.document(profile_id, request.preparation_id, PREPARATION)
         if preparation_record["content_hash"] != definition_fingerprint(value):
@@ -1371,7 +1440,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             status="succeeded",
             finished_at=datetime.now(UTC),
         )
-        from .result_units import confirmed_unit_records
+        from .result_units import confirmed_unit_records, public_result_units
 
         snapshot = dict(
             unit_review_records=confirmed_unit_records(
@@ -1391,79 +1460,75 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             findings=value.get("findings", []),
             data_report=value.get("data_report"),
             source_revision_id=value["source_revision_id"],
+            published_inputs=value.get("published_inputs", {}),
             request=request.model_dump(),
             publish_job=job.model_dump(mode="json"),
             artifacts=artifact_values,
         )
-        if (semantic or get_settings().oracle_deepsec_enabled) and kind != SNAPSHOT + "_split":
-            raise OntologyGateBlockedError(
-                "ONTOLOGY_REBUILD_REQUIRED", "管理用の下書きから公開の準備をやり直してください。"
-            )
-        if kind == SNAPSHOT + "_split":
-            from .models import SchemaCatalog
-            from .object_identity import catalog_match_key
-            from .object_visibility import physical_catalog_table
-            from .ontology_catalog import build_schema_ontology
-            from .ontology_semantic_build import runtime_projection, scoped_tables
-            from .ontology_semantic_graph import semantic_graph
-            from .ontology_semantic_layer import (
-                Attribute,
-                Concept,
-                SemanticLayer,
-                embed_layer,
-                render_layer,
-            )
+        from .models import SchemaCatalog
+        from .object_visibility import physical_catalog_table
+        from .ontology_catalog import build_schema_ontology
+        from .ontology_semantic_build import (
+            legacy_public_layer,
+            runtime_projection,
+            scoped_tables,
+        )
+        from .ontology_semantic_graph import semantic_graph
+        from .ontology_semantic_layer import (
+            ExampleQuestion,
+            SemanticLayer,
+            embed_layer,
+            render_layer,
+        )
 
-            if semantic:
-                snapshot.update(
-                    semantic_layer=semantic,
-                    semantic_table_fingerprints=value["semantic_table_fingerprints"],
-                )
-            else:
-                tables, schema = scoped_tables(self.runtime, profile_id)
-                layer = SemanticLayer(
-                    concepts=[
-                        Concept(
-                            table=catalog_match_key(t.owner, t.table_name),
-                            name=t.table_name,
-                            attributes=[
-                                Attribute(
-                                    column=catalog_match_key(c.column_name), name=c.column_name
-                                )
-                                for c in t.columns
-                            ],
-                        )
-                        for t in tables
-                    ],
-                    joins=[],
-                )
-            safe = runtime_projection(layer, schema)
-            embedding = getattr(self.runtime.legacy_service, "_embedding_client", None)
-            if embedding and embedding.is_configured():
-                embed_layer(safe, embedding.embed_texts)
-            physical = build_schema_ontology(
-                SchemaCatalog(refreshed_at="", tables=[physical_catalog_table(t) for t in tables]),
-                revision_id=identity,
+        if semantic:
+            snapshot.update(
+                semantic_layer=semantic,
+                semantic_table_fingerprints=value["semantic_table_fingerprints"],
             )
-            runtime_graph = semantic_graph(physical, safe, identity)
-            runtime_graph.revision = runtime_graph.revision.model_copy(
-                update={
-                    "status": graph.revision.status,
-                    "version": graph.revision.version,
-                    "published_at": graph.revision.published_at,
-                    "reasoning_status": graph.revision.reasoning_status,
-                }
+        else:
+            tables, schema = scoped_tables(self.runtime, profile_id)
+            inputs = value.get("published_inputs", {})
+            layer = legacy_public_layer(
+                schema,
+                DEFINITIONS.validate_python(value["definitions"]),
+                inputs.get("instructions", ""),
+                [ExampleQuestion.model_validate(q) for q in inputs.get("examples", [])],
             )
-            management = snapshot
-            snapshot = self._runtime_fields(
-                {
-                    **management,
-                    "graph": runtime_graph.model_dump(mode="json"),
-                    "markdown": render_layer(safe, for_generation=True),
-                    "semantic_layer": safe.model_dump(mode="json"),
-                }
-            )
-            snapshot["management"] = management
+        safe = runtime_projection(layer, schema)
+        embedding = getattr(self.runtime.legacy_service, "_embedding_client", None)
+        if embedding and embedding.is_configured():
+            embed_layer(safe, embedding.embed_texts)
+        physical = build_schema_ontology(
+            SchemaCatalog(refreshed_at="", tables=[physical_catalog_table(t) for t in tables]),
+            revision_id=identity,
+        )
+        runtime_graph = semantic_graph(physical, safe, identity)
+        runtime_graph.revision = runtime_graph.revision.model_copy(
+            update={
+                "status": graph.revision.status,
+                "version": graph.revision.version,
+                "published_at": graph.revision.published_at,
+                "reasoning_status": graph.revision.reasoning_status,
+            }
+        )
+        management = snapshot
+        snapshot = self._runtime_fields(
+            {
+                **management,
+                "graph": runtime_graph.model_dump(mode="json"),
+                "markdown": render_layer(safe, for_generation=True),
+                "semantic_layer": safe.model_dump(mode="json"),
+            }
+        )
+        snapshot["result_format_units"] = public_result_units(
+            DEFINITIONS.validate_python(value["definitions"]),
+            management["unit_review_records"],
+            safe.business_text,
+            safe.qa_pairs,
+            schema,
+        )
+        snapshot["management"] = management
         # expensive 検証後に再確認。draft artifact も CAS に含めて別 process の編集を検出。
         self._validate_confirmation(profile_id, value, request.draft_etag)
         head = self.head(profile_id)

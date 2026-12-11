@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import sqlglot
+from pydantic import BaseModel, Field
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from .models import AllowedObjects, ResultColumnMetadata
 from .object_identity import format_object_part, object_match_key
+from .ontology_definitions import DefinitionMapping
 
 
 @dataclass(frozen=True)
@@ -339,6 +341,79 @@ def confirmed_unit_records(
     return records
 
 
+class _ResultUnitDefinition(BaseModel):
+    api_name: str
+    kind: Literal["property", "shared_property", "value_type", "metric"]
+    unit: str = Field(min_length=1)
+    difference_unit: str = ""
+    mappings: list[DefinitionMapping]
+    expression_sql: str = ""
+    review_status: Literal["reviewed"] = "reviewed"
+
+
+def public_result_units(
+    definitions: Sequence[Any],
+    records: list[dict[str, str]],
+    instructions: str,
+    examples: Sequence[Any],
+    schema: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """公開確認した単位と人工入力を照合し、結果列の書式に必要な項目だけを残す。"""
+    from .ontology_definition_service import definition_fingerprint
+    from .ontology_definition_validation import (
+        mapping_column_key,
+        mapping_object_key,
+        schema_objects,
+    )
+    from .ontology_semantic_layer import bind_qa_sql
+
+    physical = schema_objects(schema)
+    verified_columns = {f"{name}.{col}" for name, cols in physical.items() for col in cols}
+    reviewed = {r["hash"] for r in records if r.get("actor")}
+    if not reviewed:
+        return []
+    questions = [(q, bind_qa_sql(q.sql, physical)) for q in examples]
+    result = []
+    for d in definitions:
+        if d.kind not in {"property", "shared_property", "value_type", "metric"}:
+            continue
+        if definition_fingerprint(d.model_dump(mode="json")) not in reviewed:
+            continue
+        if not d.unit or any(m.expression_sql for m in d.mappings):
+            continue
+        targets = {
+            f"{mapping_object_key(m)}.{mapping_column_key(m)}" for m in d.mappings if m.column_name
+        }
+        if not targets <= verified_columns or any(
+            mapping_object_key(m) not in physical for m in d.mappings
+        ):
+            continue
+        sources = [instructions]
+        if targets:
+            sources.extend(q.question for q, bound in questions if targets <= bound.columns)
+        unit = d.unit.strip()
+        if not unit or not any(unit in text for text in sources):
+            continue
+        difference = d.difference_unit.strip()
+        if difference and not any(difference in text for text in sources):
+            difference = ""
+        expression = getattr(d, "expression_sql", "")
+        if expression and not (
+            expression in instructions or any(expression in q.sql for q, _ in questions)
+        ):
+            continue
+        minimal = _ResultUnitDefinition(
+            api_name=definition_fingerprint(d.id),
+            kind=d.kind,
+            unit=unit,
+            difference_unit=difference,
+            mappings=d.mappings,
+            expression_sql=expression,
+        ).model_dump(mode="json")
+        result.append({"definition": minimal, "hash": definition_fingerprint(minimal)})
+    return result
+
+
 def published_unit_definitions(runtime: Any, profile_id: str, release_id: str) -> list[Any]:
     """ジョブが固定した公開版だけを読み、旧自由記述や現在の下書きは使わない。"""
     if not release_id or release_id.startswith("ontology_revision_"):
@@ -351,26 +426,21 @@ def published_unit_definitions(runtime: Any, profile_id: str, release_id: str) -
     record = runtime.store.get_artifact(release_id)
     if record and record.get("artifact_type") == "ontology_markdown_snapshot":
         from .ontology_markdown_workspace import MarkdownOntologyWorkspace
-        from .ontology_unified_model import DEFINITIONS
 
         workspace = MarkdownOntologyWorkspace(runtime)
-        snapshot = workspace.snapshot_from_record(profile_id, record)
-        if snapshot.get("request", {}).get(
-            "confirmed"
-        ) is not True or not workspace.scope_is_current(
-            profile_id, snapshot["profile_hash"], snapshot["schema_hash"]
+        checked = workspace.checked_document(profile_id, record, "ontology_markdown_snapshot")
+        value = workspace._value(checked)
+        if value.get("id") != release_id or value.get("profile_id") != profile_id:
+            return []
+        units = value.get("result_format_units", [])
+        if not units or not workspace.scope_is_current(
+            profile_id, value["profile_hash"], value["schema_hash"]
         ):
             return []
         return [
-            definition.model_copy(update={"review_status": "reviewed"})
-            for definition in DEFINITIONS.validate_python(snapshot["definitions"])
-            if any(
-                review.get("definition_id") == definition.id
-                and review.get("api_name") == definition.api_name
-                and review.get("actor")
-                and review.get("hash") == definition_fingerprint(definition.model_dump(mode="json"))
-                for review in snapshot.get("unit_review_records", [])
-            )
+            _ResultUnitDefinition.model_validate(r["definition"])
+            for r in units
+            if r.get("definition") and r.get("hash") == definition_fingerprint(r["definition"])
         ]
     if not record or record.get("artifact_type") != "ontology_release_v2":
         return []

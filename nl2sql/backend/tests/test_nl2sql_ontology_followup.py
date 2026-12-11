@@ -417,7 +417,7 @@ def _free_line_workspace(
     markdown = "\n".join([*base, "", *extra]) + "\n"
     rt.create_build_markdown_draft(
         profile_id="sales",
-        base_revision_id=rt.profile_view("sales")[1].revision.id,
+        base_revision_id=rt.management_profile_view("sales")[1].revision.id,
         payloads=[],
         titles=[],
         markdown=markdown,

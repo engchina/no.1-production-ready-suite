@@ -304,7 +304,7 @@ def _wait_for_job(service: OntologyBuildService, job_id: str) -> Any:
 def _seed_build_proposals(runtime: OntologyApiRuntime) -> list[Any]:
     from app.features.nl2sql.ontology_build import convert_extraction_to_proposals, parse_extraction
 
-    view, ontology = runtime.profile_view("sales")
+    view, ontology = runtime.management_profile_view("sales")
     drafts, warnings = convert_extraction_to_proposals(
         parse_extraction(_STRUCTURED_PAYLOAD),
         ontology=ontology,
@@ -358,7 +358,7 @@ def test_markdown_state_does_not_show_global_published_revision_before_profile_w
 ) -> None:
     runtime, _store, _legacy = harness
 
-    _view, ontology = runtime.profile_view("sales")
+    _view, ontology = runtime.management_profile_view("sales")
     state = runtime.ontology_markdown_state("sales")
 
     assert ontology.revision.status == OntologyRevisionStatus.PUBLISHED
@@ -648,7 +648,7 @@ def test_convert_extraction_resolves_alias_columns_from_qa_sql(
     from app.features.nl2sql.ontology_models import OntologyBuildExtraction
 
     runtime, _store, _legacy = harness
-    view, ontology = runtime.profile_view("sales")
+    view, ontology = runtime.management_profile_view("sales")
     extraction = OntologyBuildExtraction.model_validate(
         {
             "relationships": [
@@ -1349,7 +1349,7 @@ def test_convert_extraction_warns_on_unknown_cardinality(
     from app.features.nl2sql.ontology_models import OntologyBuildExtraction
 
     runtime, _store, _legacy = harness
-    view, ontology = runtime.profile_view("sales")
+    view, ontology = runtime.management_profile_view("sales")
     extraction = OntologyBuildExtraction.model_validate(
         {
             "relationships": [
@@ -2019,7 +2019,7 @@ def test_build_job_uses_latest_schema_when_published_profile_scope_is_stale(
     """published Ontology が古くても AI input は DB catalog から作る。"""
 
     runtime, _store, legacy = harness
-    _view, published_base = runtime.profile_view("sales")
+    _view, published_base = runtime.management_profile_view("sales")
     table_node = next(
         node
         for node in published_base.nodes
@@ -2061,7 +2061,7 @@ def test_build_job_uses_latest_schema_when_published_profile_scope_is_stale(
     )
     legacy.profile = legacy.profile.model_copy(update={"allowed_tables": ["APP.INVOICES"]})
 
-    pinned_view, pinned_ontology = runtime.profile_view("sales")
+    pinned_view, pinned_ontology = runtime.management_profile_view("sales")
     assert pinned_ontology.revision.id == published_with_business.revision.id
     pinned_node_ids = set(pinned_view.node_ids)
     assert not any(
@@ -2115,7 +2115,7 @@ def test_build_job_uses_latest_schema_when_published_profile_scope_is_stale(
         published_with_business.revision.schema_fingerprint
     )
 
-    query_view_after, query_ontology_after = runtime.profile_view("sales")
+    query_view_after, query_ontology_after = runtime.management_profile_view("sales")
     assert query_ontology_after.revision.id == published_with_business.revision.id
     assert query_view_after.ontology_revision_id == published_with_business.revision.id
 
@@ -2231,7 +2231,7 @@ def test_accept_ignores_stale_drafts_from_previous_schema_generations(
     # 旧世代 draft(business 定義持ち)が store に残っていても、新提案の accept は成功する
     review = runtime.accept_proposal(new_proposals[0].id)
     assert review.draft is not None
-    _view, published_graph = runtime.profile_view("sales")
+    _view, published_graph = runtime.management_profile_view("sales")
     assert published_graph is not None
     published_fp = published_graph.revision.schema_fingerprint
     assert review.draft.revision.schema_fingerprint == published_fp

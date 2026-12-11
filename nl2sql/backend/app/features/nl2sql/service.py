@@ -22670,6 +22670,7 @@ class Nl2SqlService:
             self._assert_select_ai_scope_ready(profile)
             sql, conversation_id = self._oracle_adapter.run_select_ai_agent_team(
                 team_name=team_name,
+                expected_profile=self._select_ai_profile_name(profile),
                 question=request.prompt,
                 tool_name=self._select_ai_agent_asset_names(profile)["tool"],
                 conversation_id=request.conversation_id.strip() or None,
@@ -22756,6 +22757,10 @@ class Nl2SqlService:
             sql, conversation_id = self._oracle_adapter.run_select_ai_agent_tool(
                 tool_name=request.tool_name,
                 question=request.prompt,
+                generation_only=(
+                    self._select_ai_agent_asset_names(profile)["tool"].upper()
+                    == request.tool_name.strip().upper()
+                ),
             )
             return AgentTeamRunData(
                 team_name="",
@@ -24215,24 +24220,12 @@ class Nl2SqlService:
             markdown = ontology_runtime.published_markdown_for_revision(
                 business_release_id, profile_id=profile.id
             )
-            schema_columns = None
-            if get_settings().oracle_deepsec_enabled:
-                from .ontology_definition_validation import schema_objects
-
-                schema_columns = schema_objects(
-                    json.loads(
-                        ontology_runtime.prepare_build_schema_context(profile.id).schema_context
-                    )
-                )
-            if allowed is not None or schema_columns is not None:
+            if allowed is not None:
                 markdown = legacy_markdown_in_scope(
                     markdown,
                     profile_objects=self.profile_allowed_object_names(profile),
-                    allowed_tables=allowed.table_names
-                    if allowed
-                    else self.profile_allowed_object_names(profile),
-                    allowed_columns=allowed.columns if allowed else {},
-                    schema_columns=schema_columns,
+                    allowed_tables=allowed.table_names,
+                    allowed_columns=allowed.columns,
                 )
             return markdown or None
         if business_release_id:
@@ -24268,18 +24261,6 @@ class Nl2SqlService:
                 {name: list(cols) for name, cols in columns.items()},
                 question=question,
             )
-        if get_settings().oracle_deepsec_enabled:
-            current = self.published_generation_release_id(profile.id, use_ontology_context=True)
-            if not current:
-                return None
-            return self.published_generation_ontology_context(
-                profile=profile,
-                business_release_id=current,
-                allowed=allowed,
-                use_ontology_context=True,
-                engine=engine,
-                question=question,
-            )
         try:
             # ontology_router imports nl2sql_service at module load time, so keep this lazy.
             from app.features.nl2sql.ontology_router import ontology_runtime
@@ -24293,6 +24274,7 @@ class Nl2SqlService:
                 allowed=allowed,
                 use_ontology_context=True,
                 engine=engine,
+                question=question,
             )
         except Exception:
             logger.info(
@@ -26136,19 +26118,17 @@ class Nl2SqlService:
         """公開する構造に、選択したプロファイルが許す辞書項目だけを加える。"""
         table = physical_catalog_table(source)
         config = profile.select_ai_config
-        # 旧カタログでは辞書コメントと独立に保存した業務名もある。
-        use_catalog_names = config.comments and not get_settings().oracle_deepsec_enabled
-        if use_catalog_names:
-            table.logical_name = source.logical_name
         if config.comments:
             table.comment = source.comment
+            if source.logical_name == source.comment:
+                table.logical_name = source.logical_name
         if config.annotations:
             table.annotations = source.annotations
         for column, original in zip(table.columns, source.columns, strict=True):
-            if use_catalog_names:
-                column.logical_name = original.logical_name
             if config.comments:
                 column.comment = original.comment
+                if original.logical_name == original.comment:
+                    column.logical_name = original.logical_name
             if config.annotations:
                 column.annotations = original.annotations
         return table
@@ -26367,6 +26347,7 @@ class Nl2SqlService:
                 runtime_question = "\n\n".join([runtime_question, sql_requirement.prompt_block()])
             agent_kwargs: dict[str, Any] = {
                 "team_name": team_name,
+                "expected_profile": expected_profile_name,
                 "question": runtime_question,
                 "tool_name": tool_name,
             }

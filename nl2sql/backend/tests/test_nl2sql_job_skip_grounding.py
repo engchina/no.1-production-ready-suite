@@ -16,6 +16,7 @@ from test_nl2sql_job_grounding_published_only import (
     _bind_runtime,
     _chat_request,
     _publish_legacy_revision,
+    _publish_markdown_snapshot,
     _record_calls,
     _run,
 )
@@ -114,7 +115,7 @@ def test_grounding_off_keeps_published_ontology_in_generation_prompt(
 ) -> None:
     """接地確認を省いても、生成の prompt には公開版のオントロジーの文脈が入る（未指定と同じ）。"""
 
-    _publish_legacy_revision(service, store)
+    _publish_markdown_snapshot(monkeypatch, service, store)
     _bind_runtime(monkeypatch, service, store)
     contexts = _record_generation_context(monkeypatch, service)
 
@@ -177,7 +178,7 @@ def test_unspecified_grounding_keeps_current_behavior(
 ) -> None:
     """未指定（SQL 生成の画面・MCP）は今と同じく、公開版のグラフで接地確認する。"""
 
-    release_id = _publish_legacy_revision(service, store)
+    release_id = _publish_markdown_snapshot(monkeypatch, service, store)
     runtime = _bind_runtime(monkeypatch, service, store)
     calls = _record_calls(monkeypatch, runtime, ("published_graph_snapshot_for_job",))
 

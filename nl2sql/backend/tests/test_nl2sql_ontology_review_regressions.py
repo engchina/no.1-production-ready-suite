@@ -130,7 +130,7 @@ def test_published_snapshot_session_loads_without_global_revision_cache(
     )
     assert created.session.ontology_revision_id == job.revision_id
     assert created.requirement_state is not None
-    assert any(n.kind.value == "object_type" for n in created.ontology_graph.nodes)
+    assert any(n.kind.value == "business_entity" for n in created.ontology_graph.nodes)
     restored = OntologyApiRuntime(legacy_service=rt.legacy_service, store=rt.store)
     loaded = restored.get_session(created.session.id)
     assert loaded.ontology_graph == created.ontology_graph
@@ -149,10 +149,10 @@ def test_published_snapshot_session_loads_without_global_revision_cache(
         ),
         raising=False,
     )
-    concept = next(n for n in loaded.ontology_graph.nodes if n.kind.value == "object_type")
+    concept = next(n for n in loaded.ontology_graph.nodes if n.kind.value == "business_entity")
     assert restored._embedding_hits(job.revision_id, "受注", [concept], 5)
     assert restored.store.list_documents("nodes", {"revision_id": global_id}) == global_nodes_before
-    assert restored.store.get_document(
+    assert not restored.store.get_document(
         "nodes", {"revision_id": job.revision_id, "node_id": concept.id}
     )
     assert restored.store.get_artifact(job.revision_id) == snapshot_before

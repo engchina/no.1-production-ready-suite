@@ -561,6 +561,7 @@ class ProfileOntologyViewPatch(OntologyContract):
 
 
 class QueryRuntimeContext(OntologyContract):
+    generation_projection: bool = False
     allowed_objects: AllowedObjects
     row_limit: int | None = Field(default=None, ge=1, le=5000)
     engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
@@ -639,7 +640,7 @@ class OntologyApiRuntime:
         # 分け、lock を持ったまま DB を読む別の処理をジョブが待たない（#1168）。
         # 値は（所有する業務プロファイルの ID。旧方式の共有の版は空、グラフ）。
         self._release_graph_lock = RLock()
-        self._release_graph_cache: OrderedDict[tuple[str, bool], tuple[str, SchemaOntology]] = (
+        self._release_graph_cache: OrderedDict[tuple[str, str], tuple[str, SchemaOntology]] = (
             OrderedDict()
         )
         self._release_graph_cache_generation = 0
@@ -650,6 +651,7 @@ class OntologyApiRuntime:
         self._ontology: SchemaOntology | None = None
         self._ontologies: dict[str, SchemaOntology] = {}
         self._synced_catalog_signature: tuple[int, str] | None = None
+        self._query_structure_signature: tuple[int, str] | None = None
         self._query_structure_cache: SchemaOntology | None = None
         settings = get_settings()
         self._ontology_cache_order: OrderedDict[str, None] = OrderedDict()
@@ -700,6 +702,7 @@ class OntologyApiRuntime:
             self._release_graph_cache.clear()
             self._release_graph_cache_generation += 1
         self._query_structure_cache = None
+        self._query_structure_signature = None
 
     @staticmethod
     def _default_store(legacy_service: Any) -> OntologyStore:
@@ -833,11 +836,7 @@ class OntologyApiRuntime:
 
     @staticmethod
     def _artifact_content(document: Mapping[str, Any] | None, *, management: bool = False) -> str:
-        if document is None or (
-            not management
-            and document.get("shared_sample_source")
-            and get_settings().oracle_deepsec_enabled
-        ):
+        if document is None or (not management and document.get("shared_sample_source")):
             return ""
         content = document.get("content")
         if isinstance(content, str):
@@ -996,6 +995,7 @@ class OntologyApiRuntime:
         expected_etag: str | None = None,
         profile_version: int | None = None,
         semantic_table_fingerprints: dict[str, str] | None = None,
+        published_inputs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         artifact_id = self._markdown_artifact_id(
             artifact_type=artifact_type,
@@ -1031,6 +1031,10 @@ class OntologyApiRuntime:
             "created_at": current.get("created_at") if current is not None else now,
             "updated_at": now,
         }
+        if published_inputs is None and current:
+            published_inputs = current.get("published_inputs")
+        if published_inputs:
+            document["published_inputs"] = published_inputs
         if semantic_table_fingerprints is not None:
             document["semantic_table_fingerprints"] = semantic_table_fingerprints
             document["shared_sample_source"] = True
@@ -1090,7 +1094,7 @@ class OntologyApiRuntime:
         from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 
         snapshot_id = MarkdownOntologyWorkspace(self).published_snapshot_id(profile_id)
-        if snapshot_id or get_settings().oracle_deepsec_enabled:
+        if snapshot_id:
             return snapshot_id
         self._ensure_store()
         published = {
@@ -1175,11 +1179,13 @@ class OntologyApiRuntime:
             if published_match is not None:
                 published_document, published_revision = published_match
 
-            from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+            from .ontology_markdown_workspace import MarkdownOntologyWorkspace, republish_finding
 
             workspace = MarkdownOntologyWorkspace(self)
             snapshot = workspace.management_snapshot(profile_id)
             diagnostics = workspace._snapshot_diagnostics(profile_id, snapshot) if snapshot else {}
+            if not snapshot and published_match:
+                diagnostics = {"available": True, "findings": [republish_finding()]}
             if snapshot:
                 published_document = {"content": snapshot["markdown"]}
                 published_revision = SchemaOntology.model_validate(snapshot["graph"]).revision
@@ -1236,6 +1242,10 @@ class OntologyApiRuntime:
                     markdown=request.markdown,
                     note="公開 Markdown から次の下書きを作成",
                     semantic_table_fingerprints=published.get("semantic_table_fingerprints"),
+                    published_instructions=published.get("published_inputs", {}).get(
+                        "instructions", ""
+                    ),
+                    published_examples=published.get("published_inputs", {}).get("examples", []),
                 )
                 return self.ontology_markdown_state(profile_id)
             if (
@@ -1275,57 +1285,7 @@ class OntologyApiRuntime:
                 snapshot_doc,
             )
             return str(snapshot["markdown"])
-        if get_settings().oracle_deepsec_enabled:
-            return ""
-        if profile_id:
-            published_document = self._markdown_artifact_for_revision(
-                profile_id=profile_id,
-                revision_id=revision_id,
-                artifact_type=_MARKDOWN_PUBLISHED_ARTIFACT_TYPE,
-            )
-            markdown = self._artifact_content(published_document)
-            if markdown:
-                return markdown
-        artifacts = self.store.list_artifacts(revision_id)
-        if profile_id:
-            # 他 profile の published markdown を fallback で返さない
-            # (cross-profile リーク防止)。
-            # profile 非依存(profile_id 空)の artifact のみ fallback を許す。
-            artifacts = [
-                document
-                for document in artifacts
-                if self._artifact_profile_id(document) in ("", profile_id)
-            ]
-        published_documents = [
-            document
-            for document in artifacts
-            if document.get("artifact_type") == _MARKDOWN_PUBLISHED_ARTIFACT_TYPE
-        ]
-        if published_documents:
-            return self._artifact_content(
-                max(
-                    published_documents,
-                    key=lambda item: (
-                        str(item.get("updated_at") or item.get("created_at") or ""),
-                        str(item.get("artifact_id") or ""),
-                    ),
-                )
-            )
-        fallback_documents = [
-            document
-            for document in artifacts
-            if document.get("artifact_type") == _MARKDOWN_LLM_ARTIFACT_TYPE
-        ]
-        if fallback_documents:
-            return self._artifact_content(
-                max(
-                    fallback_documents,
-                    key=lambda item: (
-                        str(item.get("updated_at") or item.get("created_at") or ""),
-                        str(item.get("artifact_id") or ""),
-                    ),
-                )
-            )
+        # 公開元と scope を検証できない旧 artifact は管理側に保存したままにする。
         return ""
 
     def draft_markdown_for_revision(self, revision_id: str, *, profile_id: str = "") -> str:
@@ -1346,7 +1306,8 @@ class OntologyApiRuntime:
                         str(item.get("updated_at") or item.get("created_at") or ""),
                         str(item.get("artifact_id") or ""),
                     ),
-                )
+                ),
+                management=True,
             )
 
     def copy_draft_markdown_to_published(
@@ -1975,22 +1936,29 @@ class OntologyApiRuntime:
         )
 
     def _query_structure_catalog(self) -> SchemaCatalog:
-        from .object_visibility import runtime_catalog_table
+        from .object_visibility import physical_catalog_table
 
         catalog: SchemaCatalog = self.legacy_service.get_catalog()
         return catalog.model_copy(
-            update={"tables": [runtime_catalog_table(table) for table in catalog.tables]}
+            update={"tables": [physical_catalog_table(table) for table in catalog.tables]}
         )
 
     def _runtime_structure_graph(self) -> SchemaOntology:
         """実行用の公開版がないときは旧管理グラフを読まず、物理構造から問い合わせ版を作る。"""
         from .ontology_catalog import catalog_schema_fingerprint
 
+        signature = None
+        if getattr(self.legacy_service, "uses_incremental_store", False):
+            head = self.legacy_service.get_catalog_head()
+            signature = (head.catalog_version, head.schema_fingerprint)
+            if self._query_structure_cache and signature == self._query_structure_signature:
+                return self._query_structure_cache
         structural = self._query_structure_catalog()
         revision_id = stable_ontology_id(
             "ontology_query_structure", catalog_schema_fingerprint(structural)
         )
         if self._query_structure_cache and self._query_structure_cache.revision.id == revision_id:
+            self._query_structure_signature = signature
             return self._query_structure_cache
         graph = build_schema_ontology(structural, revision_id=revision_id)
         graph.revision.status = OntologyRevisionStatus.PUBLISHED
@@ -1998,6 +1966,16 @@ class OntologyApiRuntime:
             self.sessions.get_revision(revision_id)
         except OntologyNotFoundError:
             self.sessions.register_revision(graph.revision, nodes=graph.nodes, edges=graph.edges)
+        if self.store.get_artifact(revision_id) is None:
+            self.store.save_artifact(
+                {
+                    "artifact_id": revision_id,
+                    "session_id": revision_id,
+                    "artifact_type": "ontology_query_structure",
+                    "content": graph.model_dump_json(),
+                }
+            )
+        self._query_structure_signature = signature
         self._query_structure_cache = graph
         return graph
 
@@ -2022,8 +2000,7 @@ class OntologyApiRuntime:
                         graph.revision, nodes=graph.nodes, edges=graph.edges
                     )
                 return graph
-            if get_settings().oracle_deepsec_enabled:
-                return self._runtime_structure_graph()
+            return self._runtime_structure_graph()
         latest = self._sync_ontology()
         published = [
             item
@@ -2142,7 +2119,10 @@ class OntologyApiRuntime:
         profile = self._strict_profile(profile_id)
         release = MarkdownOntologyWorkspace(self).management_snapshot(profile_id)
         if not release:
-            return self.profile_view(profile_id)
+            with self._lock:
+                ontology = self._query_ontology()
+                view = self._base_profile_view(profile, ontology)
+                return view.model_copy(deep=True), ontology.model_copy(deep=True)
         ontology = SchemaOntology.model_validate(release["graph"])
         return migrate_profile_ontology_view(profile, ontology, strict=False), ontology
 
@@ -2337,8 +2317,7 @@ class OntologyApiRuntime:
 
         with self._lock:
             profile = self._strict_profile(profile_id)
-            ontology = self._query_ontology(profile_id)
-            current = self._base_profile_view(profile, ontology)
+            current, ontology = self.management_profile_view(profile_id)
             if request.base_etag != current.etag:
                 raise OntologyVersionConflictError(
                     "PROFILE_VIEW_ETAG_MISMATCH",
@@ -2465,11 +2444,7 @@ class OntologyApiRuntime:
         actor_user_uuid: str = "",
     ) -> ProfileRecommendation:
         with self._lock:
-            ontology = (
-                self._runtime_structure_graph()
-                if get_settings().oracle_deepsec_enabled
-                else self._query_ontology()
-            )
+            ontology = self._runtime_structure_graph()
             question_key = self._recommendation_key(request.question)
             entries: list[tuple[Nl2SqlProfile, ProfileOntologyView, list[str], list[str]]] = []
             revision_by_profile: dict[str, str] = {}
@@ -2478,10 +2453,16 @@ class OntologyApiRuntime:
                     continue
                 # Markdown 公開版がある profile は、問い合わせ(create_session)と
                 # 同じ公開版を基準にする。
-                profile_ontology = self._query_ontology(profile.id)
+                try:
+                    profile_ontology = self._query_ontology(profile.id)
+                except OntologyGateBlockedError as exc:
+                    if exc.code != "ONTOLOGY_REBUILD_REQUIRED":
+                        raise
+                    # この旧公開版の再公開は他のプロファイルの推薦を妨げない。
+                    continue
                 revision_by_profile[profile.id] = profile_ontology.revision.id
                 view = self._base_profile_view(profile, profile_ontology)
-                profile_ontology, view, _, _ = self._actor_graph_scope(
+                profile_ontology, view, _, _ = self._profile_graph_scope(
                     profile.id, profile_ontology, view
                 )
                 node_by_id = {node.id: node for node in profile_ontology.nodes}
@@ -2628,9 +2609,7 @@ class OntologyApiRuntime:
         """互換 API から active revision のプロファイル範囲を明示的に再生成する。"""
 
         with self._lock:
-            ontology = self._query_ontology(profile_id)
-            profile = self._strict_profile(profile_id)
-            view = self._base_profile_view(profile, ontology)
+            view, _ = self.management_profile_view(profile_id)
             self._persist_profile_view(view)
             return view.model_copy(deep=True)
 
@@ -2738,11 +2717,7 @@ class OntologyApiRuntime:
                 current_revision_id = ontology.revision.id
             else:
                 expected_revision_id = recommendation.ontology_revision_id
-                current_revision_id = (
-                    self._runtime_structure_graph()
-                    if get_settings().oracle_deepsec_enabled
-                    else self._query_ontology()
-                ).revision.id
+                current_revision_id = self._runtime_structure_graph().revision.id
             if (
                 request.selected_revision_id != expected_revision_id
                 or request.selected_revision_id != current_revision_id
@@ -2809,23 +2784,19 @@ class OntologyApiRuntime:
             "推薦された業務プロファイルを確認してから問い合わせを開始してください。",
         )
 
-    def _actor_graph_scope(
+    def _profile_graph_scope(
         self, profile_id: str, ontology: SchemaOntology, view: ProfileOntologyView
     ) -> tuple[SchemaOntology, ProfileOntologyView, dict[str, list[str]] | None, bool]:
-        """列権限を検索・グラフ描画の前に反映し、旧 Markdown を丸ごと読めるかも返す。"""
-        from .ontology_retrieval import RetrievedContext
-
-        if not get_settings().oracle_deepsec_enabled:
-            return ontology, view, None, True
+        """業務プロファイルと明示した列ポリシーを検索・描画の前に適用する。"""
         from .ontology_definition_validation import schema_objects
-        from .ontology_published_context import actor_columns
+        from .ontology_retrieval import RetrievedContext
         from .sql_requirement import _column_policies
 
         profile_schema = build_schema_context_from_catalog(
             self._strict_profile(profile_id), self._query_structure_catalog()
         )
         schema = schema_objects(json.loads(profile_schema.schema_context))
-        allowed = actor_columns({name: set(cols) for name, cols in schema.items()})
+        allowed = {name: set(cols) for name, cols in schema.items()}
         for (owner, table, column), policy in _column_policies(ontology, view).items():
             if not policy.queryable or policy.masked:
                 allowed.get(catalog_match_key(owner, table), set()).discard(
@@ -2867,7 +2838,7 @@ class OntologyApiRuntime:
         complete = scope == {key: sorted(cols) for key, cols in schema.items()}
         view = ProfileOntologyView(
             id=stable_ontology_id(
-                "query_actor_view",
+                "query_profile_view",
                 profile_id,
                 ontology.revision.id,
                 *sorted(node_ids),
@@ -2943,7 +2914,7 @@ class OntologyApiRuntime:
         from .ontology_published_context import published_context
         from .ontology_retrieval import RetrievedContext
 
-        ontology, view, scope, complete = self._actor_graph_scope(profile_id, ontology, view)
+        ontology, view, scope, complete = self._profile_graph_scope(profile_id, ontology, view)
         business_release_id = MarkdownOntologyWorkspace(self).published_snapshot_id(profile_id)
         if business_release_id and business_release_id != ontology.revision.id:
             raise OntologyVersionConflictError(
@@ -2956,7 +2927,7 @@ class OntologyApiRuntime:
             )
             if business_release_id
             else ""
-            if not complete or get_settings().oracle_deepsec_enabled
+            if not complete
             else self.published_markdown_for_revision(ontology.revision.id, profile_id=profile_id)
         )
         semantic_nodes: set[str] | None = None
@@ -3002,11 +2973,12 @@ class OntologyApiRuntime:
         )
         inferred_node_ids = (
             set()
-            if semantic_nodes is not None or get_settings().oracle_deepsec_enabled
+            if semantic_nodes is not None
             else self._inferred_context_node_ids(
                 profile.id,
                 ontology.revision.id,
                 selected_node_ids,
+                runtime_ontology=ontology,
                 allowed_node_ids=set(view.node_ids),
                 max_hops=request.max_hops,
             )
@@ -3139,36 +3111,43 @@ class OntologyApiRuntime:
         seed_node_ids: set[str],
         *,
         allowed_node_ids: set[str],
+        runtime_ontology: SchemaOntology | None = None,
         max_hops: int,
     ) -> set[str]:
         """物化 closure を Profile 内の検索拡張だけに利用する。"""
 
         if not seed_node_ids:
             return set()
-        inferred_documents = [
-            document
-            for document in self.store.list_documents("artifacts", {"session_id": revision_id})
-            if document.get("artifact_type") == "ontology_inferred_turtle"
-        ]
-        content = ""
-        if inferred_documents:
-            inferred_documents.sort(
-                key=lambda document: (
-                    str(document.get("updated_at") or document.get("created_at") or ""),
-                    str(document.get("artifact_id") or ""),
-                )
-            )
-            content = str(inferred_documents[-1].get("content") or "")
-        else:
-            # Markdown 公開版は推論結果を別 artifact にせず、公開 snapshot 本体に固定している。
-            from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+        if runtime_ontology is not None:
+            # 問い合わせでは管理用に永続化した RDF を読まず、同じ実行用グラフから推論する。
+            from .ontology_semantics import materialize_local_owl2rl, serialize_owl_turtle
 
-            try:
-                snapshot = MarkdownOntologyWorkspace(self).snapshot(profile_id, revision_id)
-            except OntologyNotFoundError:
-                snapshot = None
-            if snapshot:
-                content = str((snapshot.get("artifacts") or {}).get("inferred_turtle") or "")
+            content = materialize_local_owl2rl(serialize_owl_turtle(runtime_ontology))
+        else:
+            inferred_documents = [
+                document
+                for document in self.store.list_documents("artifacts", {"session_id": revision_id})
+                if document.get("artifact_type") == "ontology_inferred_turtle"
+            ]
+            content = ""
+            if inferred_documents:
+                inferred_documents.sort(
+                    key=lambda document: (
+                        str(document.get("updated_at") or document.get("created_at") or ""),
+                        str(document.get("artifact_id") or ""),
+                    )
+                )
+                content = str(inferred_documents[-1].get("content") or "")
+            else:
+                # Markdown 公開版は推論結果を別 artifact にせず、公開 snapshot 本体に固定している。
+                from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+
+                try:
+                    snapshot = MarkdownOntologyWorkspace(self).snapshot(profile_id, revision_id)
+                except OntologyNotFoundError:
+                    snapshot = None
+                if snapshot:
+                    content = str((snapshot.get("artifacts") or {}).get("inferred_turtle") or "")
         if not content:
             return set()
         try:
@@ -3283,8 +3262,8 @@ class OntologyApiRuntime:
                     "今回指定した object は業務プロファイルの許可範囲に含まれていません。",
                 )
             view = self._narrow_profile_view(base_view, ontology, allowed)
-            ontology, view, actor_scope, _ = self._actor_graph_scope(profile.id, ontology, view)
-            allowed = self._permitted_query_objects(allowed, actor_scope)
+            ontology, view, profile_scope, _ = self._profile_graph_scope(profile.id, ontology, view)
+            allowed = self._permitted_query_objects(allowed, profile_scope)
             self.sessions.register_profile_view(view)
         if request.clarification_mode == ClarificationMode.GUIDED:
             return self._create_requirement_session(
@@ -3331,6 +3310,7 @@ class OntologyApiRuntime:
                 )
             )
             context = QueryRuntimeContext(
+                generation_projection=True,
                 allowed_objects=allowed,
                 row_limit=row_limit,
                 engine=request.engine,
@@ -3387,14 +3367,15 @@ class OntologyApiRuntime:
             # SQL の生成と同じく、業務プロファイルの範囲の Schema を読む（増分の store では表ごとの
             # 詳細。全体の catalog の cache は範囲の表を含まないことがある）。
             profile_catalog = getattr(self.legacy_service, "_generation_schema_catalog", None)
-            from .object_visibility import runtime_catalog_table
+            if callable(profile_catalog):
+                tables = profile_catalog(profile, allowed, for_model=True).tables
+            else:
+                from .service import Nl2SqlService
 
-            tables = (
-                profile_catalog(profile, allowed).tables
-                if callable(profile_catalog)
-                else self.legacy_service.get_catalog().tables
-            )
-            tables = [runtime_catalog_table(table) for table in tables]
+                tables = [
+                    Nl2SqlService._model_dictionary_table(table, profile)
+                    for table in self.legacy_service.get_catalog().tables
+                ]
         except Exception as exc:
             raise RequirementAiUnavailableError(
                 "REQUIREMENT_SCHEMA_UNAVAILABLE",
@@ -3595,6 +3576,7 @@ class OntologyApiRuntime:
                 usage=usage.summary(),
             )
             runtime_context = QueryRuntimeContext(
+                generation_projection=True,
                 allowed_objects=allowed,
                 row_limit=request.row_limit,
                 engine=request.engine,
@@ -3724,11 +3706,12 @@ class OntologyApiRuntime:
                 self._profile_view_migration_profile(profile), ontology, strict=False
             )
             view = self._narrow_profile_view(base_view, ontology, allowed)
-            ontology, view, _, _ = self._actor_graph_scope(profile.id, ontology, view)
+            ontology, view, _, _ = self._profile_graph_scope(profile.id, ontology, view)
             node_ids = set(view.node_ids)
             edge_ids = set(view.edge_ids)
             return {
                 "revision_id": ontology.revision.id,
+                "generation_projection": True,
                 "revision": ontology.revision.model_dump(mode="json"),
                 "nodes": [
                     node.model_dump(mode="json") for node in ontology.nodes if node.id in node_ids
@@ -3741,10 +3724,7 @@ class OntologyApiRuntime:
     def _published_release_graph(self, release_id: str, *, profile_id: str) -> SchemaOntology:
         """公開版のグラフ（版は不変なのでキャッシュする。runtime の lock は取らない）。"""
 
-        from .ontology_sample_scope import require_visible_output
-
-        require_visible_output(release_id)
-        cache_key = (release_id, get_settings().oracle_deepsec_enabled)
+        cache_key = (release_id, profile_id)
         with self._release_graph_lock:
             cached = self._release_graph_cache.get(cache_key)
             if cached is not None:
@@ -3777,32 +3757,15 @@ class OntologyApiRuntime:
         if record and record.get("artifact_type") == SNAPSHOT:
             snapshot = MarkdownOntologyWorkspace(self).snapshot_from_record(profile_id, record)
             return profile_id, SchemaOntology.model_validate(snapshot["graph"])
-        if get_settings().oracle_deepsec_enabled:
-            if release_id.startswith("ontology_query_structure_"):
-                current = self._runtime_structure_graph()
-                if current.revision.id == release_id:
-                    return "", current
-            raise OntologyNotFoundError(
-                "ONTOLOGY_REBUILD_REQUIRED", "問い合わせ用の公開版で新しい質問を開始してください。"
-            )
-        document = self.store.get_document("revisions", {"revision_id": release_id})
-        if document is None:
-            raise OntologyNotFoundError(
-                "ONTOLOGY_REVISION_NOT_FOUND",
-                "指定された Ontology revision が見つかりません。",
-            )
-        header = OntologyRevision.model_validate(
-            self._stored_payload(document, collection="revision")
+        if release_id.startswith("ontology_query_structure_"):
+            if record and record.get("artifact_type") == "ontology_query_structure":
+                return "", SchemaOntology.model_validate_json(record["content"])
+            current = self._runtime_structure_graph()
+            if current.revision.id == release_id:
+                return "", current
+        raise OntologyNotFoundError(
+            "ONTOLOGY_REBUILD_REQUIRED", "問い合わせ用の公開版で新しい質問を開始してください。"
         )
-        nodes = [
-            OntologyNode.model_validate(self._stored_payload(item, collection="node"))
-            for item in self.store.list_documents("nodes", {"revision_id": release_id})
-        ]
-        edges = [
-            OntologyEdge.model_validate(self._stored_payload(item, collection="edge"))
-            for item in self.store.list_documents("edges", {"revision_id": release_id})
-        ]
-        return "", SchemaOntology(revision=header, nodes=nodes, edges=edges)
 
     def confirm_sql_idempotent(
         self,
@@ -4326,8 +4289,7 @@ class OntologyApiRuntime:
             return []
         candidate_list = list(candidates)
         # 同じ公開版でも管理側の永続ベクトルと利用者に渡るノード本文は一致しない。
-        shared_vectors = not get_settings().oracle_deepsec_enabled
-        cache = self._embeddings if shared_vectors else self._query_embeddings
+        cache = self._query_embeddings
         texts = {
             node.id: "\n".join(
                 filter(
@@ -4342,10 +4304,9 @@ class OntologyApiRuntime:
             )
             for node in candidate_list
         }
-        # 問い合わせ側のベクトルは列権限を適用した後の本文が一致する場合だけメモリで再利用する。
+        # 問い合わせ側のベクトルは公開範囲を適用した後の本文が一致する場合だけメモリで再利用する。
         keys = {
-            node_id: node_id if shared_vectors else hashlib.sha256(text.encode()).hexdigest()
-            for node_id, text in texts.items()
+            node_id: hashlib.sha256(text.encode()).hexdigest() for node_id, text in texts.items()
         }
         max_revisions = max(1, int(get_settings().nl2sql_ontology_graph_cache_max_revisions))
         with self._release_graph_lock:
@@ -4365,30 +4326,10 @@ class OntologyApiRuntime:
                             for node, vector in zip(missing, embedded, strict=True)
                         }
                     )
-                # Profile snapshot の埋め込みを全域 revision に誤保存しない。
-                persisted_ontology = (
-                    self._load_ontology_revision(revision_id) if shared_vectors else None
-                )
-                if persisted_ontology is not None:
-                    for node in missing:
-                        self._persist_node(persisted_ontology, node)
             query_vector = embed([question])[0]
         except Exception:
             logger.warning("ontology_embedding_retrieval_failed", exc_info=True)
             return []
-
-        if shared_vectors:
-            try:
-                store_hits = self.store.search_node_embeddings(
-                    revision_id=revision_id,
-                    query_embedding=query_vector,
-                    candidate_node_ids=[node.id for node in candidate_list],
-                    limit=limit,
-                )
-                if store_hits:
-                    return store_hits
-            except Exception:
-                logger.warning("ontology_oracle_vector_search_failed", exc_info=True)
 
         def cosine(left: list[float], right: list[float]) -> float:
             denominator = math.sqrt(sum(value * value for value in left)) * math.sqrt(
@@ -4428,17 +4369,28 @@ class OntologyApiRuntime:
         session = QuerySession.model_validate(
             self._stored_payload(document, collection="query session")
         )
-        ontology = (
-            self._published_release_graph(
-                session.ontology_revision_id, profile_id=session.profile_id
+        context_raw = document.get("runtime_context")
+        if (
+            session.ontology_revision_id.startswith("ontology_markdown_snapshot_")
+            and not session.ontology_revision_id.startswith("ontology_markdown_snapshot_split_")
+            and not (
+                isinstance(context_raw, Mapping)
+                and context_raw.get("generation_projection") is True
             )
-            if get_settings().oracle_deepsec_enabled
-            else self._load_ontology_revision(session.ontology_revision_id)
+        ):
+            raise OntologyGateBlockedError(
+                "QUERY_SESSION_RESTART_REQUIRED",
+                "旧版の会話には生成資料の出所が記録されていません。"
+                "同じ業務プロファイルを選び、最初の質問から新しい会話を開始してください。",
+            )
+        ontology = self._published_release_graph(
+            session.ontology_revision_id, profile_id=session.profile_id
         )
-        if ontology is None:
-            raise OntologyIntegrityError(
-                "RESTORED_SESSION_REVISION_MISSING",
-                "永続化 query session の Ontology revision を復元できません。",
+        try:
+            self.sessions.get_revision(ontology.revision.id)
+        except OntologyNotFoundError:
+            self.sessions.register_revision(
+                ontology.revision, nodes=ontology.nodes, edges=ontology.edges
             )
         snapshot_raw = document.get("profile_view_snapshot")
         if isinstance(snapshot_raw, Mapping):
@@ -4461,7 +4413,6 @@ class OntologyApiRuntime:
             )
         self.sessions.register_profile_view(view)
         self._session_views[session.id] = view
-        context_raw = document.get("runtime_context")
         if isinstance(context_raw, Mapping):
             self._contexts[session.id] = QueryRuntimeContext.model_validate(context_raw)
         else:
@@ -4536,7 +4487,7 @@ class OntologyApiRuntime:
             if view is None:
                 view = self.sessions.get_profile_view(current.profile_view_id)
             ontology = self._query_session_graph(current)
-            ontology, view, scope, _ = self._actor_graph_scope(current.profile_id, ontology, view)
+            ontology, view, scope, _ = self._profile_graph_scope(current.profile_id, ontology, view)
             profile = self._strict_profile(current.profile_id)
             runtime_context = self._contexts.get(session_id)
             allowed = runtime_context.allowed_objects if runtime_context else AllowedObjects()
@@ -4887,7 +4838,9 @@ class OntologyApiRuntime:
             if view is None:
                 view = self.sessions.get_profile_view(confirmed.profile_view_id)
             ontology = self._query_session_graph(confirmed)
-            ontology, view, scope, _ = self._actor_graph_scope(confirmed.profile_id, ontology, view)
+            ontology, view, scope, _ = self._profile_graph_scope(
+                confirmed.profile_id, ontology, view
+            )
             if scope is not None:
                 context = context.model_copy(
                     update={
@@ -5283,7 +5236,7 @@ class OntologyApiRuntime:
                         "提案の基準 Ontology revision が見つかりません。",
                     )
             else:
-                ontology = self._query_ontology(profile_id)
+                _, ontology = self.management_profile_view(profile_id)
             proposal = self.sessions.create_build_proposal(
                 session_id=f"ontology_build:{job_id}",
                 profile_id=profile.id,
@@ -5312,7 +5265,7 @@ class OntologyApiRuntime:
 
         fingerprint = ""
         if proposals:
-            self._sync_ontology()
+            current_management = self._sync_ontology()
             base_fingerprints: set[str] = set()
             for proposal in proposals:
                 ontology = self._ontologies.get(proposal.base_revision_id)
@@ -5323,7 +5276,15 @@ class OntologyApiRuntime:
                         "ONTOLOGY_REVISION_NOT_FOUND",
                         "提案の基準 Ontology revision が見つかりません。",
                     )
-                base_fingerprints.add(ontology.revision.schema_fingerprint)
+                if proposal.base_revision_id.startswith("ontology_query_structure_"):
+                    if self._runtime_structure_graph().revision.id != proposal.base_revision_id:
+                        raise OntologyStateConflictError(
+                            "ONTOLOGY_PROPOSAL_SCHEMA_CHANGED",
+                            "提案時の物理構造が変更されています。",
+                        )
+                    base_fingerprints.add(current_management.revision.schema_fingerprint)
+                else:
+                    base_fingerprints.add(ontology.revision.schema_fingerprint)
             if len(base_fingerprints) != 1:
                 raise OntologyStateConflictError(
                     "ONTOLOGY_PROPOSAL_SCHEMA_MIXED",
@@ -5447,6 +5408,8 @@ class OntologyApiRuntime:
         semantic_table_fingerprints: dict[str, str] | None = None,
         unified_definitions: list[Any] | None = None,
         on_progress: Callable[[str], None] | None = None,
+        published_instructions: str = "",
+        published_examples: list[dict[str, str]] | None = None,
         definition_conflicts: list[str] | None = None,
         definition_diagnostics: list[Any] | None = None,
     ) -> tuple[SchemaOntology, dict[str, Any]]:
@@ -5527,6 +5490,10 @@ class OntologyApiRuntime:
                 artifact_type=_MARKDOWN_DRAFT_ARTIFACT_TYPE,
                 markdown=markdown,
                 semantic_table_fingerprints=semantic_table_fingerprints,
+                published_inputs={
+                    "instructions": published_instructions,
+                    "examples": published_examples or [],
+                },
             )
             if unified_definitions is not None:
                 from .ontology_markdown_workspace import MarkdownOntologyWorkspace
@@ -5933,12 +5900,8 @@ class OntologyApiRuntime:
             ) from exc
 
     def _query_session_graph(self, session: QuerySession) -> SchemaOntology:
-        if get_settings().oracle_deepsec_enabled:
-            return self._published_release_graph(
-                session.ontology_revision_id, profile_id=session.profile_id
-            )
-        return self._ontologies.get(session.ontology_revision_id) or self.ontology_revision(
-            session.ontology_revision_id
+        return self._published_release_graph(
+            session.ontology_revision_id, profile_id=session.profile_id
         )
 
     def _require_context(self, session_id: str) -> QueryRuntimeContext:
@@ -5951,28 +5914,11 @@ class OntologyApiRuntime:
         return context
 
     def _session_data(self, session: QuerySession) -> QuerySessionData:
-        from .ontology_sample_scope import require_visible_output
-
-        require_visible_output(session.ontology_revision_id)
         view = self._session_views.get(session.id)
         if view is None:
             view = self.sessions.get_profile_view(session.profile_view_id)
-        ontology: SchemaOntology | None
-        if get_settings().oracle_deepsec_enabled:
-            ontology = self._published_release_graph(
-                session.ontology_revision_id, profile_id=session.profile_id
-            )
-            ontology, view, _, _ = self._actor_graph_scope(session.profile_id, ontology, view)
-        else:
-            self._sync_ontology()
-            ontology = self._ontologies.get(session.ontology_revision_id)
-            if ontology is None:
-                ontology = self._load_ontology_revision(session.ontology_revision_id)
-        if ontology is None:
-            raise OntologyNotFoundError(
-                "SESSION_ONTOLOGY_REVISION_NOT_FOUND",
-                "query session が固定した Ontology revision を読み込めません。",
-            )
+        ontology = self._query_session_graph(session)
+        ontology, view, _, _ = self._profile_graph_scope(session.profile_id, ontology, view)
         artifact = session.sql_artifacts[-1] if session.sql_artifacts else None
         report = artifact.validation_report if artifact is not None else None
         context = self._contexts.get(session.id)
@@ -6080,10 +6026,9 @@ class OntologyApiRuntime:
         self._revision_headers_loaded = True
 
     def _load_ontology_revision(self, revision_id: str) -> SchemaOntology | None:
-        from .ontology_sample_scope import require_visible_output
-
-        require_visible_output(revision_id)
         snapshot_doc = self.store.get_artifact(revision_id)
+        if snapshot_doc and snapshot_doc.get("artifact_type") == "ontology_query_structure":
+            return SchemaOntology.model_validate_json(snapshot_doc["content"])
         if snapshot_doc and snapshot_doc.get("artifact_type") == "ontology_markdown_snapshot":
             from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 

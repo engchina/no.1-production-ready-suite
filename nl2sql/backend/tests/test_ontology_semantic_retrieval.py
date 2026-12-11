@@ -74,7 +74,7 @@ async def test_rank_only_permitted_columns_and_resolve_join_bridge(
         top_k=2,
     )
     assert "S.A.ID = S.B.ID" in text and "S.B.ID = S.C.ID（未確認）" in text
-    assert "合成値" in text and "全範囲" not in text
+    assert "合成値" not in text and "全範囲" not in text
     assert all(
         "PRIVATE" not in document and "保存した質問" not in document for document in client.prompts
     )
@@ -165,7 +165,7 @@ async def test_instructions_and_only_relevant_examples_in_both_modes(
             assert any("合成の同義語" in doc for doc in client.prompts) == complete
 
 
-def test_playground_filters_actor_before_rerank_and_in_response(
+def test_playground_uses_published_profile_before_rerank_and_in_response(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from types import SimpleNamespace
@@ -235,10 +235,9 @@ def test_playground_filters_actor_before_rerank_and_in_response(
         hit.sources == ["rerank"] and hit.score == 0.84 for hit in result.hits
     )
     assert "APP.ORDERS.ID" in result.llm_markdown
-    for value in [result.model_dump_json(), *client.prompts]:
-        assert (
-            "CUSTOMER_ID" not in value and "全範囲の指示" not in value and "CUSTOMERS" not in value
-        )
+    assert "CUSTOMER_ID" in result.model_dump_json()
+    assert "全範囲の指示" in result.llm_markdown
+    assert any("CUSTOMER_ID" in prompt for prompt in client.prompts)
 
 
 def test_deepsec_legacy_graph_rebuilt_from_structure_and_scoped_before_search(
@@ -262,11 +261,7 @@ def test_deepsec_legacy_graph_rebuilt_from_structure_and_scoped_before_search(
     table.columns[0].comment = "管理の列説明"
     runtime = OntologyApiRuntime(legacy_service=legacy, store=InMemoryOntologyStore())
     old = runtime._query_ontology("sales")
-    assert "管理の列説明" in old.model_dump_json()
-    assert (
-        "管理の列説明"
-        in runtime._published_release_graph(old.revision.id, profile_id="sales").model_dump_json()
-    )
+    assert "管理の列説明" not in old.model_dump_json()
     monkeypatch.setattr(settings, "oracle_deepsec_enabled", True)
     grant = DataEntitlementRecord(
         "grant",
@@ -287,7 +282,7 @@ def test_deepsec_legacy_graph_rebuilt_from_structure_and_scoped_before_search(
     )
     with actor_scope("restricted"):
         graph = runtime._query_ontology("sales")
-        assert graph.revision.id != old.revision.id
+        assert graph.revision.id == old.revision.id
         assert "管理の列説明" not in graph.model_dump_json()
         assert "管理の名前" not in graph.model_dump_json()
         request = OntologyContextSearchRequest(
@@ -296,12 +291,9 @@ def test_deepsec_legacy_graph_rebuilt_from_structure_and_scoped_before_search(
         response = runtime.search_ontology_context("sales", request)
         body = response.model_dump_json()
         assert "ORDERS" in body
-        for value in ("CUSTOMER_ID", "CUSTOMERS", "管理の列説明", "管理の名前"):
+        for value in ("管理の列説明", "管理の名前"):
             assert value not in body
-        from app.features.nl2sql.ontology_service import OntologyNotFoundError
-
-        with pytest.raises(OntologyNotFoundError, match="問い合わせ用"):
-            runtime._published_release_graph(old.revision.id, profile_id="sales")
+        assert runtime._published_release_graph(old.revision.id, profile_id="sales") == graph
 
 
 def test_deepsec_embeddings_are_built_from_query_projection_and_never_persisted(
@@ -351,7 +343,7 @@ def test_runtime_query_scope_respects_requested_table_subset() -> None:
     assert result.table_names == ["APP.A"] and result.columns == {"APP.A": ["ID"]}
 
 
-def test_deepsec_session_restores_only_actor_columns_for_generation(
+def test_session_restores_profile_scope_independently_of_execution_grants(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from types import SimpleNamespace
@@ -359,7 +351,6 @@ def test_deepsec_session_restores_only_actor_columns_for_generation(
     from test_nl2sql_ontology_router import _FakeLegacyNl2SqlService, _generate_request
 
     from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
-    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
     from app.features.nl2sql.ontology_store import InMemoryOntologyStore
     from app.security import service as security
     from app.security.domain import DataEntitlementRecord
@@ -386,24 +377,24 @@ def test_deepsec_session_restores_only_actor_columns_for_generation(
     legacy = _FakeLegacyNl2SqlService()
     store = InMemoryOntologyStore()
     api = OntologyApiRuntime(legacy_service=legacy, store=store)
-    request = QuerySessionApiCreate(question="ID の件数", profile_id="sales")
+    request = QuerySessionApiCreate(question="ORDERS の件数", profile_id="sales")
     with actor_scope("restricted"):
         created = api.create_session(request, profile_confirmed=True)
         sid = created.session.id
-        assert api._require_context(sid).allowed_objects.columns == {"APP.ORDERS": ["ID"]}
+        expected = {"APP.ORDERS": ["AMOUNT", "CUSTOMER_ID", "ID"]}
+        assert api._require_context(sid).allowed_objects.columns == expected
         cold = OntologyApiRuntime(legacy_service=legacy, store=store)
         recovered = cold.get_session(sid)
         assert recovered.session.ontology_revision_id == created.session.ontology_revision_id
         cold.generate_sql(sid, _generate_request(recovered))
         ctx = legacy.preview_requests[-1].ontology_context
-        assert ctx and ctx.allowed_column_names == {"APP.ORDERS": ["ID"]}
-        assert "AMOUNT" not in ctx.model_dump_json()
+        assert ctx and ctx.allowed_column_names == expected
         principal.data_entitlements.clear()
-        with pytest.raises(OntologyGateBlockedError, match="使える表・列"):
-            cold.create_session(request, profile_confirmed=True)
+        second = cold.create_session(request, profile_confirmed=True)
+        assert cold._require_context(second.session.id).allowed_objects.columns == expected
 
 
-def test_deepsec_guided_answer_uses_current_columns_before_model_request(
+def test_guided_answer_uses_profile_columns_independently_of_execution_grants(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from types import SimpleNamespace
@@ -418,7 +409,6 @@ def test_deepsec_guided_answer_uses_current_columns_before_model_request(
         _ScriptedLlm,
     )
 
-    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
     from app.security import service as security
     from app.security.domain import DataEntitlementRecord
     from app.security.request_actor import actor_scope
@@ -453,7 +443,7 @@ def test_deepsec_guided_answer_uses_current_columns_before_model_request(
     monkeypatch.setattr(
         runtime.legacy_service,
         "_generation_schema_catalog",
-        lambda profile, allowed: runtime.legacy_service.catalog,
+        lambda profile, allowed, **kwargs: runtime.legacy_service.catalog,
         raising=False,
     )
     with actor_scope("restricted"):
@@ -468,9 +458,35 @@ def test_deepsec_guided_answer_uses_current_columns_before_model_request(
 
         monkeypatch.setattr(runtime, "_requirement_context", observe)
         _answer(runtime, created)
-        assert seen[-1]["allowed"].columns == {"APP.ORDERS": ["STATUS"]}
-        assert all(n.technical_name != "AMOUNT" for n in seen[-1]["ontology"].nodes)
-        assert "合成の管理辞書" not in llm.calls[-1]["raw_context"]
+        assert {"STATUS", "AMOUNT"} <= set(seen[-1]["allowed"].columns["APP.ORDERS"])
+        assert any("AMOUNT" in n.technical_name for n in seen[-1]["ontology"].nodes)
+        assert "AMOUNT" in llm.calls[-1]["raw_context"]
         principal.data_entitlements.clear()
-        with pytest.raises(OntologyGateBlockedError, match="使える表・列"):
-            _create(runtime, actor_user_uuid="restricted")
+        assert (
+            runtime._require_context(created.session.id).allowed_objects.columns
+            == seen[-1]["allowed"].columns
+        )
+
+
+def test_unverified_legacy_session_requires_a_new_question() -> None:
+    from test_nl2sql_ontology_router import _FakeLegacyNl2SqlService
+
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
+
+    legacy = _FakeLegacyNl2SqlService()
+    store = InMemoryOntologyStore()
+    rt = OntologyApiRuntime(legacy_service=legacy, store=store)
+    created = rt.create_session(
+        QuerySessionApiCreate(profile_id="sales", question="ORDERS"), profile_confirmed=True
+    )
+    doc = store.get_query_session(created.session.id)
+    assert doc
+    doc["payload"]["ontology_revision_id"] = "ontology_markdown_snapshot_shared_synthetic"
+    doc["runtime_context"].pop("generation_projection")
+    store.save_query_session(doc, expected_etag=doc["etag"])
+    cold = OntologyApiRuntime(legacy_service=legacy, store=store)
+    with pytest.raises(OntologyGateBlockedError, match="最初の質問から"):
+        cold.get_session(created.session.id)
+    assert not cold._contexts and not legacy.preview_requests

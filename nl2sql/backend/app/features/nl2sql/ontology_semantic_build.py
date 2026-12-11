@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 
 from .models import SchemaTable
 from .object_identity import catalog_match_key, split_match_key
+from .ontology_definition_validation import mapping_column_key, mapping_object_key, schema_objects
+from .ontology_definitions import BusinessDefinition
 from .ontology_models import QaPair
 from .ontology_semantic_layer import (
     Attribute,
@@ -270,29 +272,87 @@ def _pair_key(join: SemanticJoin) -> tuple[tuple[str, str], ...]:
     )
 
 
+def legacy_public_layer(
+    schema: dict[str, Any],
+    definitions: list[BusinessDefinition],
+    business_text: str,
+    examples: list[ExampleQuestion],
+) -> SemanticLayer:
+    """管理の説明はコピーせず、物理対応のある概念・属性の名称を公開元の検査に渡す。"""
+    concepts = {
+        table: Concept(
+            table=table,
+            name=table,
+            attributes=[Attribute(column=column, name=column) for column in sorted(columns)],
+        )
+        for table, columns in schema_objects(schema).items()
+    }
+    attributes = {(c.table, a.column): a for c in concepts.values() for a in c.attributes}
+    for definition in definitions:
+        if definition.kind not in {"object_type", "property"}:
+            continue
+        for mapping in definition.mappings:
+            table = mapping_object_key(mapping)
+            if mapping.expression_sql or table not in concepts:
+                continue
+            target: Attribute | Concept | None = (
+                concepts[table]
+                if definition.kind == "object_type"
+                else attributes.get((table, mapping_column_key(mapping)))
+            )
+            if target is not None:
+                target.synonyms.extend([definition.name_ja, *definition.aliases])
+    return SemanticLayer(
+        concepts=list(concepts.values()), joins=[], business_text=business_text, qa_pairs=examples
+    )
+
+
 def runtime_projection(layer: SemanticLayer, schema: dict[str, Any]) -> SemanticLayer:
-    """管理の実データを使った名前・説明・結合の検証結果を問い合わせへ持ち出さない。"""
+    """物理構造、宣言 FK、公開した人工入力に根拠のある用語だけで生成用表現を作る。"""
+    physical = schema_objects(schema)
+    questions: dict[str, list[str]] = defaultdict(list)
+    examples = []
+    for q in layer.qa_pairs:
+        try:
+            bindings = bind_qa_sql(q.sql, physical)
+        except ValueError:
+            continue
+        for key in bindings.tables | bindings.columns:
+            questions[key].append(q.question)
+        examples.append(ExampleQuestion(question=q.question, sql=q.sql))
+
+    def terms(key: str, candidate: Attribute | Concept) -> list[str]:
+        sources = [layer.business_text, *questions[key]]
+        return list(
+            dict.fromkeys(
+                term
+                for term in [candidate.name, *candidate.synonyms, *candidate.qa_synonyms]
+                if term and any(term in source for source in sources)
+            )
+        )
+
     concepts = [
         Concept(
             table=c.table,
             name=c.table,
-            qa_synonyms=c.qa_synonyms,
+            qa_synonyms=terms(c.table, c),
             attributes=[
-                Attribute(column=a.column, name=a.column, qa_synonyms=a.qa_synonyms)
+                Attribute(
+                    column=a.column, name=a.column, qa_synonyms=terms(f"{c.table}.{a.column}", a)
+                )
                 for a in c.attributes
+                if a.column in physical[c.table]
             ],
         )
         for c in layer.concepts
+        if c.table in physical
     ]
     refs = {f"{c.table}.{a.column}" for c in concepts for a in c.attributes}
     return SemanticLayer(
         concepts=concepts,
         joins=[j for j in declared_joins(schema) if set(j.source + j.target) <= refs],
         business_text=layer.business_text,
-        qa_pairs=[
-            q.model_copy(update={"source_file": "", "sheet": "", "row": None, "embedding": []})
-            for q in layer.qa_pairs
-        ],
+        qa_pairs=examples,
     )
 
 

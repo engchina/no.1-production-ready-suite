@@ -4096,6 +4096,87 @@ class OracleNl2SqlAdapter:
             "profile_name": profile_name,
         }
 
+    @staticmethod
+    def _showsql_function(profile_name: str, tool_name: str) -> tuple[str, str]:
+        digest = hashlib.sha256(
+            f"state:{profile_name.upper()}:{tool_name.upper()}".encode()
+        ).hexdigest()
+        name = "NL2SQL_SHOW_" + digest[:18].upper()
+        profile_literal = profile_name.replace("'", "''")
+        source = (
+            f"FUNCTION {name} RETURN CLOB AUTHID CURRENT_USER IS\n"
+            "  question CLOB;\n"
+            "BEGIN\n"
+            "  question := DBMS_CLOUD_AI_AGENT.GET_VARIABLE("
+            "namespace => 'state_variables', name => 'nl2sql_question');\n"
+            "  IF question IS NULL THEN RAISE_APPLICATION_ERROR(-20001, "
+            "'Missing SQL generation request'); END IF;\n"
+            "  RETURN DBMS_CLOUD_AI.GENERATE(prompt => question, "
+            f"profile_name => '{profile_literal}', action => 'showsql');\n"
+            "END;"
+        )
+        return name, source
+
+    @staticmethod
+    def _installed_function(cursor: Any, name: str) -> str:
+        cursor.execute(
+            "SELECT text FROM user_source WHERE name = :name AND type = 'FUNCTION' ORDER BY line",
+            {"name": name},
+        )
+        return "".join(_coerce_text(row[0]) for row in cursor.fetchall()).strip()
+
+    def _require_generation_team(
+        self, cursor: Any, team_name: str, tool_name: str, profile_name: str
+    ) -> None:
+        """管理側で同期した、指定 profile の SQL 生成だけを許す team を確かめる。"""
+
+        def attributes(sql: str, name: str) -> dict[str, str]:
+            cursor.execute(sql, {"name": name.upper()})
+            return {str(k).lower(): _coerce_text(v) for k, v in cursor.fetchall()}
+
+        message = "SQL 生成専用の Agent 資産を業務プロファイルの管理画面から再同期してください。"
+        try:
+            team = attributes(
+                "SELECT attribute_name, attribute_value FROM user_ai_agent_team_attributes "
+                "WHERE agent_team_name = :name",
+                team_name,
+            )
+            links = json.loads(team.get("agents", "[]"))
+            if len(links) != 1:
+                raise ValueError
+            link = links[0]
+            agent = attributes(
+                "SELECT attribute_name, attribute_value FROM user_ai_agent_attributes "
+                "WHERE agent_name = :name",
+                link["name"],
+            )
+            task = attributes(
+                "SELECT attribute_name, attribute_value FROM user_ai_agent_task_attributes "
+                "WHERE task_name = :name",
+                link["task"],
+            )
+            tool = attributes(
+                "SELECT attribute_name, attribute_value FROM user_ai_agent_tool_attributes "
+                "WHERE tool_name = :name",
+                tool_name,
+            )
+            name, source = self._showsql_function(profile_name, tool_name)
+            if (
+                agent.get("profile_name", "").upper() != profile_name.upper()
+                or any(
+                    [str(t).upper() for t in json.loads(item.get("tools", "[]"))]
+                    != [tool_name.upper()]
+                    for item in (agent, task)
+                )
+                or "tool_type" in tool
+                or task.get("enable_human_tool", "false").lower() != "false"
+                or tool.get("function", "").upper() != name
+                or self._installed_function(cursor, name) != source
+            ):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise OracleAdapterError(message) from exc
+
     def refresh_select_ai_agent_assets(
         self,
         *,
@@ -4130,15 +4211,10 @@ class OracleNl2SqlAdapter:
             row_limit=row_limit,
             description=description,
         )
+        function_name, function_source = self._showsql_function(profile_name, tool_name)
         tool_attributes = {
-            "tool_type": "SQL",
-            "tool_params": {"profile_name": profile_name},
-            "instruction": (
-                "## Step 1: 読み取り SQL を生成する\n"
-                "Use this tool to generate Oracle SELECT/WITH SQL from natural language. "
-                "\n- Use SHOWSQL behavior and do not execute DML, DDL, PL/SQL, or "
-                "multi-statement SQL."
-            ),
+            "function": function_name,
+            "instruction": "現在の質問と公開資料から SQL を生成します。引数はありません。",
         }
         agent_attributes = {
             "profile_name": profile_name,
@@ -4149,10 +4225,8 @@ class OracleNl2SqlAdapter:
         task_attributes = {
             "instruction": (
                 "## Step 1: SQL ツールで質問を処理する\n"
-                "Use the SQL tool to create exactly one Oracle SELECT statement for the "
-                f"user's request. Invoke tool {tool_name} with JSON keys TOOL_NAME, QUERY, "
-                "and ACTION. TOOL_NAME must be the SQL tool name, QUERY must be the user's "
-                "natural language request, and ACTION must be SHOWSQL. "
+                f"引数なしで {tool_name} を呼び出してください。"
+                "この実行に渡された元の質問と資料は、ツールがそのまま読み取ります。"
                 "\n\n## Step 2: SQL と説明を返す\n"
                 "Return strict JSON only with keys sql and explanation.\n"
                 "- sql must be a single SELECT/WITH statement without markdown, comments, "
@@ -4166,6 +4240,11 @@ class OracleNl2SqlAdapter:
             "process": "sequential",
         }
         with self.connection() as conn, conn.cursor() as cursor:
+            installed = self._installed_function(cursor, function_name)
+            if not installed:
+                cursor.execute("CREATE " + function_source)
+            elif installed != function_source:
+                raise OracleAdapterError("SQL 生成用関数の定義が異なるため同期できません。")
             for procedure, name_param, name in [
                 ("DROP_TEAM", "team_name", team_name),
                 ("DROP_TASK", "task_name", task_name),
@@ -4264,6 +4343,9 @@ class OracleNl2SqlAdapter:
                     """,
                     {"name": name},
                 )
+            function_name, source = self._showsql_function(profile_name, tool_name)
+            if self._installed_function(cursor, function_name) == source:
+                cursor.execute(f"DROP FUNCTION {function_name}")
             for name in [f"AGENT${team_name}", profile_name]:
                 self._drop_cloud_ai_profile_best_effort(cursor, name)
             self._drop_sql_translator_profile_best_effort(cursor, f"AGENT${team_name}")
@@ -4284,6 +4366,7 @@ class OracleNl2SqlAdapter:
         team_name: str,
         question: str,
         tool_name: str | None = None,
+        expected_profile: str | None = None,
         conversation_id: str | None = None,
         call_timeout_seconds: float | None = None,
     ) -> tuple[str, str]:
@@ -4308,25 +4391,27 @@ class OracleNl2SqlAdapter:
                 UNMEASURED_SOURCE_ATTRIBUTE: "select_ai_agent",
             },
         ) as team_trace:
-            active_conversation_id = (conversation_id or "").strip()
-            if not active_conversation_id:
-                active_conversation_id = self.create_agent_conversation(
-                    call_timeout_seconds=call_timeout_seconds
-                )
-            params = json.dumps(
-                {"conversation_id": active_conversation_id},
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            team_trace.set_call_input(
-                {"team_name": team_name, "user_prompt": question, "params": params}
-            )
             connection = (
                 self.connection(call_timeout_seconds=call_timeout_seconds)
                 if call_timeout_seconds is not None
                 else self.connection()
             )
             with connection as conn, conn.cursor() as cursor:
+                if expected_profile:
+                    if not tool_name:
+                        raise OracleAdapterError("SQL 生成専用の Agent tool が指定されていません。")
+                    self._require_generation_team(cursor, team_name, tool_name, expected_profile)
+                active_conversation_id = (
+                    conversation_id or ""
+                ).strip() or self._new_agent_conversation(cursor)
+                run_params: dict[str, Any] = {"conversation_id": active_conversation_id}
+                prompt = question
+                if expected_profile:
+                    run_params["state_variables"] = {"nl2sql_question": question}
+                    prompt = "現在の質問に対して SQL 生成ツールを引数なしで実行してください。"
+                    cursor.setinputsizes(params=self._load_oracledb().DB_TYPE_CLOB)
+                params = json.dumps(run_params, ensure_ascii=False, separators=(",", ":"))
+                team_trace.set_call_input({"team_name": team_name, "input_chars": len(question)})
                 try:
                     cursor.execute(
                         """
@@ -4337,11 +4422,11 @@ class OracleNl2SqlAdapter:
                         )
                         FROM DUAL
                         """,
-                        {"team_name": team_name, "user_prompt": question, "params": params},
+                        {"team_name": team_name, "user_prompt": prompt, "params": params},
                     )
                     row = cursor.fetchone()
                     text = _coerce_text(row[0] if row else "")
-                    team_trace.set_call_output(text)
+                    team_trace.set_call_output({"output_chars": len(text)})
                     return _extract_select_statement(text), active_conversation_id
                 except Exception as exc:
                     message = str(exc)
@@ -4364,6 +4449,7 @@ class OracleNl2SqlAdapter:
         return self.run_select_ai_agent_tool(
             tool_name=fallback_tool,
             question=question,
+            **({"generation_only": True} if expected_profile else {}),
             call_timeout_seconds=call_timeout_seconds,
         )
 
@@ -4372,6 +4458,7 @@ class OracleNl2SqlAdapter:
         *,
         tool_name: str,
         question: str,
+        generation_only: bool = False,
         call_timeout_seconds: float | None = None,
     ) -> tuple[str, str]:
         with observed_span(
@@ -4387,32 +4474,56 @@ class OracleNl2SqlAdapter:
             },
         ) as call_trace:
             payload = json.dumps(
-                {"TOOL_NAME": tool_name, "QUERY": question, "ACTION": "SHOWSQL"},
+                {}
+                if generation_only
+                else {"TOOL_NAME": tool_name, "QUERY": question, "ACTION": "SHOWSQL"},
                 ensure_ascii=False,
             )
-            call_trace.set_call_input({"tool_name": tool_name, "input": payload})
+            call_trace.set_call_input({"tool_name": tool_name, "input_chars": len(question)})
             connection = (
                 self.connection(call_timeout_seconds=call_timeout_seconds)
                 if call_timeout_seconds is not None
                 else self.connection()
             )
             with connection as conn, conn.cursor() as cursor:
+                state_set = False
+                tool_succeeded = False
                 try:
-                    cursor.execute(
-                        """
-                        SELECT DBMS_CLOUD_AI_AGENT.RUN_TOOL(
-                            tool_name => :tool_name,
-                            input => :input
+                    if generation_only:
+                        cursor.setinputsizes(question=self._load_oracledb().DB_TYPE_CLOB)
+                        cursor.execute(
+                            "BEGIN DBMS_CLOUD_AI_AGENT.SET_VARIABLE("
+                            "namespace=>'state_variables', name=>'nl2sql_question', "
+                            "value=>:question); END;",
+                            {"question": question},
                         )
-                        FROM DUAL
-                        """,
+                        state_set = True
+                    cursor.execute(
+                        "SELECT DBMS_CLOUD_AI_AGENT.RUN_TOOL("
+                        "tool_name=>:tool_name, input=>:input) FROM DUAL",
                         {"tool_name": tool_name, "input": payload},
                     )
+                    row = cursor.fetchone()
+                    text = _coerce_text(row[0] if row else "")
+                    tool_succeeded = True
                 except Exception as exc:
                     raise self._agent_runtime_error(exc) from exc
-                row = cursor.fetchone()
-                text = _coerce_text(row[0] if row else "")
-            call_trace.set_call_output(text)
+                finally:
+                    if state_set:
+                        try:
+                            cursor.execute(
+                                "BEGIN DBMS_CLOUD_AI_AGENT.SET_VARIABLE("
+                                "namespace=>'state_variables', name=>'nl2sql_question', "
+                                "value=>NULL); END;"
+                            )
+                        except Exception as cleanup_error:
+                            # 専用接続は必ず閉じ、生成失敗の理由を保つ。
+                            if tool_succeeded:
+                                raise OracleAdapterError(
+                                    "一時状態を解除できなかったため、接続を終了しました。"
+                                ) from cleanup_error
+                            logger.warning("select_ai_agent_state_cleanup_failed")
+            call_trace.set_call_output({"output_chars": len(text)})
             return _extract_select_statement(text), f"run_tool:{tool_name}"
 
     def create_agent_conversation(self, *, call_timeout_seconds: float | None = None) -> str:
@@ -4428,11 +4539,14 @@ class OracleNl2SqlAdapter:
             else self.connection()
         )
         with connection as conn, conn.cursor() as cursor:
-            try:
-                cursor.execute("SELECT DBMS_CLOUD_AI.CREATE_CONVERSATION() FROM DUAL")
-            except Exception as exc:
-                raise self._agent_conversation_error(exc) from exc
-            row = cursor.fetchone()
+            return self._new_agent_conversation(cursor)
+
+    def _new_agent_conversation(self, cursor: Any) -> str:
+        try:
+            cursor.execute("SELECT DBMS_CLOUD_AI.CREATE_CONVERSATION() FROM DUAL")
+        except Exception as exc:
+            raise self._agent_conversation_error(exc) from exc
+        row = cursor.fetchone()
         conversation_id = _coerce_text(row[0] if row else "").strip()
         if not conversation_id:
             raise OracleAdapterError(
