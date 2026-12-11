@@ -26094,11 +26094,17 @@ class Nl2SqlService:
         """公開する構造に、選択したプロファイルが許す辞書項目だけを加える。"""
         table = physical_catalog_table(source)
         config = profile.select_ai_config
+        # 旧カタログでは辞書コメントと独立に保存した業務名もある。
+        use_catalog_names = config.comments and not get_settings().oracle_deepsec_enabled
+        if use_catalog_names:
+            table.logical_name = source.logical_name
         if config.comments:
             table.comment = source.comment
         if config.annotations:
             table.annotations = source.annotations
         for column, original in zip(table.columns, source.columns, strict=True):
+            if use_catalog_names:
+                column.logical_name = original.logical_name
             if config.comments:
                 column.comment = original.comment
             if config.annotations:
