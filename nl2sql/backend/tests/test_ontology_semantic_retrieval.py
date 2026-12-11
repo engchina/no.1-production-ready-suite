@@ -239,3 +239,111 @@ def test_playground_filters_actor_before_rerank_and_in_response(
         assert (
             "CUSTOMER_ID" not in value and "全範囲の指示" not in value and "CUSTOMERS" not in value
         )
+
+
+def test_deepsec_legacy_graph_rebuilt_from_structure_and_scoped_before_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from test_nl2sql_ontology_build import _FakeLegacyNl2SqlService
+
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime, OntologyContextSearchRequest
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
+    from app.security import service as security
+    from app.security.domain import DataEntitlementRecord
+    from app.security.request_actor import actor_scope
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "oracle_deepsec_enabled", False)
+    legacy = _FakeLegacyNl2SqlService()
+    table = legacy.catalog.tables[0]
+    table.logical_name = "管理の名前"
+    table.columns[0].comment = "管理の列説明"
+    runtime = OntologyApiRuntime(legacy_service=legacy, store=InMemoryOntologyStore())
+    old = runtime._query_ontology("sales")
+    assert "管理の列説明" in old.model_dump_json()
+    assert (
+        "管理の列説明"
+        in runtime._published_release_graph(old.revision.id, profile_id="sales").model_dump_json()
+    )
+    monkeypatch.setattr(settings, "oracle_deepsec_enabled", True)
+    grant = DataEntitlementRecord(
+        "grant",
+        "role",
+        "APP.ORDERS",
+        "*",
+        "SELECT",
+        target_owner="APP",
+        target_object="ORDERS",
+        column_names=["ID"],
+        apply_status="APPLIED",
+    )
+    principal = SimpleNamespace(is_system_admin=False, data_entitlements=[grant])
+    monkeypatch.setattr(
+        security,
+        "get_security_service",
+        lambda: SimpleNamespace(principal_for_worker=lambda _: principal),
+    )
+    with actor_scope("restricted"):
+        graph = runtime._query_ontology("sales")
+        assert graph.revision.id != old.revision.id
+        assert "管理の列説明" not in graph.model_dump_json()
+        assert "管理の名前" not in graph.model_dump_json()
+        request = OntologyContextSearchRequest(
+            question="ID", ontology_revision_id=graph.revision.id
+        )
+        response = runtime.search_ontology_context("sales", request)
+        body = response.model_dump_json()
+        assert "ORDERS" in body
+        for value in ("CUSTOMER_ID", "CUSTOMERS", "管理の列説明", "管理の名前"):
+            assert value not in body
+        from app.features.nl2sql.ontology_service import OntologyNotFoundError
+
+        with pytest.raises(OntologyNotFoundError, match="問い合わせ用"):
+            runtime._published_release_graph(old.revision.id, profile_id="sales")
+
+
+def test_deepsec_embeddings_are_built_from_query_projection_and_never_persisted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from test_nl2sql_ontology_build import _FakeLegacyNl2SqlService
+
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
+
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    legacy = _FakeLegacyNl2SqlService()
+    runtime = OntologyApiRuntime(legacy_service=legacy, store=InMemoryOntologyStore())
+    graph = runtime._runtime_structure_graph()
+    node = graph.nodes[0]
+    runtime._embeddings[graph.revision.id] = {node.id: [0.0, 1.0]}
+    sent = []
+
+    def embed(inputs: list[str]) -> list[list[float]]:
+        sent.extend(inputs)
+        return [[1.0, 0.0] for _ in inputs]
+
+    monkeypatch.setattr(
+        legacy,
+        "_embedding_client",
+        SimpleNamespace(is_configured=lambda: True, embed_texts=embed),
+        raising=False,
+    )
+    calls = []
+    monkeypatch.setattr(runtime.store, "search_node_embeddings", lambda **kw: calls.append(kw))
+    assert runtime._embedding_hits(graph.revision.id, "確認", [node], 1) == [(node.id, 1.0)]
+    assert len(sent) == 2 and not calls
+    assert runtime._embeddings[graph.revision.id][node.id] == [0.0, 1.0]
+
+
+def test_runtime_query_scope_respects_requested_table_subset():
+    from app.features.nl2sql.models import AllowedObjects
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime
+
+    scope = {"APP.A": ["ID"], "APP.B": ["ID"]}
+    requested = AllowedObjects(table_names=["APP.A"], enforce_table_scope=True)
+    result = OntologyApiRuntime._permitted_query_objects(requested, scope)
+    assert result.table_names == ["APP.A"] and result.columns == {"APP.A": ["ID"]}
