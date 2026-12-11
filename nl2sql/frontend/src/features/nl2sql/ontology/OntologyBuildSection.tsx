@@ -1578,7 +1578,7 @@ export function OntologyBuildSection({
             // 送信中だけ loading にする。job の間は disabled にし、スピナーは構築の進行状況
             // （WorkflowProgressStrip）が 1 つ出す（同じ処理のスピナーは 1 つ。messaging §3.7、#416）。
             loading={busy === "start"}
-            disabled={!hasProfileSchemaInput || busy !== "" || jobRunning || publishRunning}
+            disabled={busy !== "" || jobRunning || publishRunning || !hasProfileSchemaInput}
             aria-describedby={!hasProfileSchemaInput ? "ontology-build-empty-scope" : undefined}
             onClick={() => void startBuild()} icon={UploadCloud}>
             <span>
