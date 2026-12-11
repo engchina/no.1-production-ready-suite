@@ -54,3 +54,50 @@ def schema_constraint_context(
     if not records:
         return []
     return ["constraints:", *("- " + json.dumps(record, ensure_ascii=False) for record in records)]
+
+
+def visible_check_constraint(
+    table: SchemaTable, condition: str, columns: set[str]
+) -> dict[str, Any] | None:
+    """辞書の列一覧と条件式の両方が採点対象の物理列である場合だけ本文を渡す。"""
+    from sqlglot import exp, parse
+    from sqlglot.errors import SqlglotError
+
+    visible = {c.column_name for c in table.columns}
+    if not columns or not columns <= visible or not condition.strip():
+        return None
+    try:
+        trees = parse(condition, read="oracle")
+    except SqlglotError:
+        return None
+    if len(trees) != 1 or not isinstance(trees[0], exp.Condition):
+        return None
+    tree = trees[0]
+    if tree.find(exp.Query, exp.Dot, exp.Star) or any(node.comments for node in tree.walk()):
+        return None
+    referenced = set()
+    for col in tree.find_all(exp.Column):
+        if len(col.parts) != 1 or not isinstance(col.this, exp.Identifier):
+            return None
+        referenced.add(col.name if col.this.quoted else col.name.upper())
+    if referenced != columns:
+        return None
+    # Oracle は NOT NULL も CHECK として返す。同じ列の nullable=NO で既に伝わる。
+    predicate = tree.unnest()
+    if isinstance(predicate, exp.Not):
+        operand = predicate.this.unnest()
+        if (
+            isinstance(operand, exp.Is)
+            and isinstance(operand.this, exp.Column)
+            and isinstance(operand.expression, exp.Null)
+            and any(c.column_name in referenced and not c.nullable for c in table.columns)
+        ):
+            return None
+    return {
+        "table": catalog_match_key(table.owner, table.table_name),
+        "type": "check",
+        "columns": sorted(catalog_match_key(c) for c in columns),
+        "condition": condition,
+        "status": "ENABLED",
+        "validated": "VALIDATED",
+    }
