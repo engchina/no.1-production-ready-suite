@@ -1027,14 +1027,39 @@ variable "paf_image_id" {
   default     = ""
 }
 
-variable "paf_container_image" {
-  description = "使用許諾を確認した Oracle Container Registry イメージ"
+variable "paf_container_image_version" {
+  description = "container-registry.oracle.com/database/applied-ai の版のタグ"
+  type        = string
+  default     = "26.10.1.0.0"
+}
+
+variable "paf_registry_username" {
+  description = "Oracle Container Registry の使用許諾を受諾した Oracle アカウントのユーザー名"
   type        = string
   default     = ""
 }
 
-variable "paf_registry_secret_id" {
-  description = "Oracle Container Registry の認証情報の Vault secret OCID"
+variable "paf_registry_token" {
+  description = "Oracle Container Registry の Auth Token。stack が username と合わせて Vault の secret にする"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "paf_vault_compartment_id" {
+  description = "PAF の secret を置く Vault のコンパートメント"
+  type        = string
+  default     = ""
+}
+
+variable "paf_vault_id" {
+  description = "PAF の secret を置く Vault"
+  type        = string
+  default     = ""
+}
+
+variable "paf_vault_key_id" {
+  description = "stack がレジストリの secret を暗号化する Vault のキー"
   type        = string
   default     = ""
 }

@@ -75,6 +75,41 @@ class PafFormTests(unittest.TestCase):
             _schema_variable(schema, "paf_ssh_public_key"),
         )
 
+    def test_image_version_vault_secrets_and_private_endpoint_are_selected(self) -> None:
+        """#6379: イメージは版だけ、secret と private endpoint は一覧から選ぶ。"""
+        schema = (STACK / "schema.yaml").read_text()
+        variables = (STACK / "variables.tf").read_text()
+        version = _schema_variable(schema, "paf_container_image_version")
+        self.assertIn('default: "26.10.1.0.0"', version)
+        self.assertIn("https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai", version)
+        self.assertRegex(
+            _terraform_variable(variables, "paf_container_image_version"),
+            r'(?m)^\s*default\s*=\s*"26\.10\.1\.0\.0"\s*$',
+        )
+        self.assertIn(
+            '"container-registry.oracle.com/database/applied-ai:${var.paf_container_image_version}"',
+            (STACK / "paf.tf").read_text(),
+        )
+        self.assertIn("type: password", _schema_variable(schema, "paf_registry_token"))
+        self.assertIn("sensitive   = true", _terraform_variable(variables, "paf_registry_token"))
+        self.assertIn("type: oci:kms:vault:id", _schema_variable(schema, "paf_vault_id"))
+        key = _schema_variable(schema, "paf_vault_key_id")
+        self.assertIn("type: oci:kms:key:id", key)
+        self.assertIn("vaultId: ${paf_vault_id}", key)
+        for name in (
+            "paf_admin_password_secret_id",
+            "paf_db_password_secret_id",
+            "paf_adb_admin_password_secret_id",
+        ):
+            with self.subTest(name=name):
+                field = _schema_variable(schema, name)
+                self.assertIn("type: oci:kms:secret:id", field)
+                self.assertIn("vaultId: ${paf_vault_id}", field)
+        endpoint = _schema_variable(schema, "paf_rm_private_endpoint_id")
+        self.assertIn("type: oci:resourcemanager:privateendpoint:id", endpoint)
+        self.assertIn("required: false", endpoint)
+        self.assertIn("visible: deploy_paf", endpoint)
+
     def test_form_explains_irreversible_changes_and_network_paths(self) -> None:
         schema = (STACK / "schema.yaml").read_text()
         for name in ("deploy_paf", "paf_subnet_id", "paf_image_id"):
@@ -120,12 +155,16 @@ class PafPreflightTests(unittest.TestCase):
             "paf_subnet_id": "test-subnet",
             "paf_ssh_public_key": "test-public-key",
             "paf_image_id": "test-image",
-            "paf_container_image": "container-registry.oracle.com/database/applied-ai@sha256:" + "f" * 64,
+            "paf_container_image_version": "26.10.1.0.0",
+            "paf_registry_username": "synthetic-user",
+            "paf_registry_token": "synthetic-token",
+            "paf_vault_compartment_id": "ocid1.compartment.oc1..synthetic",
+            "paf_vault_id": "ocid1.vault.oc1..synthetic",
+            "paf_vault_key_id": "ocid1.key.oc1..synthetic",
             **{
                 key: f"ocid1.vaultsecret.oc1..synthetic-{n}"
                 for n, key in enumerate(
                     (
-                        "paf_registry_secret_id",
                         "paf_admin_password_secret_id",
                         "paf_db_password_secret_id",
                         "paf_adb_admin_password_secret_id",
@@ -160,6 +199,9 @@ class PafPreflightTests(unittest.TestCase):
         cases.extend(
             [
                 ({"deploy_paf": True, **self.valid, "paf_vcn_id": "other-vcn"}, False),
+                ({"deploy_paf": True, **self.valid, "paf_container_image_version": "latest"}, False),
+                ({"deploy_paf": True, **self.valid, "paf_container_image_version": "26.10 rc"}, False),
+                ({"deploy_paf": True, **self.valid, "paf_registry_username": "  "}, False),
                 (
                     {
                         "deploy_paf": True,

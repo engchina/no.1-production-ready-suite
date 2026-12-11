@@ -170,12 +170,16 @@ variableGroups:
       - paf_memory_in_gbs
       - paf_boot_volume_size_in_gbs
       - paf_image_id
-      - paf_container_image
-      - paf_registry_secret_id
-      - paf_rm_private_endpoint_id
+      - paf_container_image_version
+      - paf_registry_username
+      - paf_registry_token
+      - paf_vault_compartment_id
+      - paf_vault_id
+      - paf_vault_key_id
       - paf_admin_password_secret_id
       - paf_db_password_secret_id
       - paf_adb_admin_password_secret_id
+      - paf_rm_private_endpoint_id
 
   - title: "Oracle Analytics Cloud"
     visible: true
@@ -1187,47 +1191,92 @@ variables:
     type: string
     visible: false
 
-  paf_rm_private_endpoint_id:
-    type: string
-    visible: deploy_paf
-    required: false
-    title: "Resource Manager private endpoint の OCID"
-    description: "非公開 ADB に接続する Resource Manager job では、ADB に到達できる既存の private endpoint を指定します。"
-
-  paf_container_image:
+  paf_container_image_version:
     type: string
     required: true
     visible: deploy_paf
-    title: "使用許諾を確認した Oracle Container Registry イメージ"
-    description: "database/applied-ai の完全な参照を版のタグまたは sha256 ダイジェスト付きで指定してください。"
+    title: "PAF のコンテナイメージの版"
+    description: "container-registry.oracle.com/database/applied-ai の版のタグです（既定は 2026-12-11 時点の最新）。使える版は https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai の Tags で確かめます。latest は使えません。版を変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。事前に Plan を確認してください。"
+    default: "26.10.1.0.0"
 
-  paf_registry_secret_id:
+  paf_registry_username:
     type: string
     required: true
     visible: deploy_paf
-    title: "Oracle Container Registry の認証情報の Vault secret OCID"
-    description: "使用許諾を確認したアカウントの username と token を JSON で格納します。"
+    title: "Oracle Container Registry のユーザー名"
+    description: "https://container-registry.oracle.com で database/applied-ai の使用許諾を受諾した Oracle アカウントのユーザー名です。"
+
+  paf_registry_token:
+    type: password
+    required: true
+    visible: deploy_paf
+    title: "Oracle Container Registry の Auth Token"
+    description: "https://container-registry.oracle.com の右上のユーザーメニュー「Auth Token」で作ったトークンです。stack がユーザー名と合わせて、下で選ぶ Vault に secret を作ります（Terraform の state にも残ります）。"
+
+  paf_vault_compartment_id:
+    type: oci:identity:compartment:id
+    required: true
+    visible: deploy_paf
+    title: "Vault のコンパートメント"
+    description: "PAF の secret を置く Vault のコンパートメントです。stack が作るレジストリの secret もここに置きます。"
+
+  paf_vault_id:
+    type: oci:kms:vault:id
+    required: true
+    visible: deploy_paf
+    title: "Vault"
+    description: "下の 3 つの secret を作った Vault です。作り方は terraform/README.md「Oracle AI Database Private Agent Factory」を参照してください。"
+    dependsOn:
+      compartmentId: ${paf_vault_compartment_id}
+
+  paf_vault_key_id:
+    type: oci:kms:key:id
+    required: true
+    visible: deploy_paf
+    title: "Vault の暗号化キー"
+    description: "stack がレジストリの secret を暗号化するキーです。"
+    dependsOn:
+      compartmentId: ${paf_vault_compartment_id}
+      vaultId: ${paf_vault_id}
 
   paf_admin_password_secret_id:
-    type: string
+    type: oci:kms:secret:id
     required: true
     visible: deploy_paf
-    title: "PAF 管理者パスワードの Vault secret OCID"
+    title: "PAF 管理者パスワードの secret"
     description: "PAF にログインするためのパスワード。"
+    dependsOn:
+      compartmentId: ${paf_vault_compartment_id}
+      vaultId: ${paf_vault_id}
 
   paf_db_password_secret_id:
-    type: string
+    type: oci:kms:secret:id
     required: true
     visible: deploy_paf
-    title: "PAF 専用 DB パスワードの Vault secret OCID"
+    title: "PAF 専用 DB パスワードの secret"
     description: "PAF の専用 DB ユーザーに設定するパスワード。"
+    dependsOn:
+      compartmentId: ${paf_vault_compartment_id}
+      vaultId: ${paf_vault_id}
 
   paf_adb_admin_password_secret_id:
-    type: string
+    type: oci:kms:secret:id
     required: true
     visible: deploy_paf
-    title: "ADB 管理者パスワードの Vault secret OCID"
-    description: "DB ユーザーを管理する処理だけが読み取るパスワード。"
+    title: "ADB 管理者パスワードの secret"
+    description: "共有 ADB の ADMIN パスワード。DB ユーザーを管理する処理だけが読み取ります。"
+    dependsOn:
+      compartmentId: ${paf_vault_compartment_id}
+      vaultId: ${paf_vault_id}
+
+  paf_rm_private_endpoint_id:
+    type: oci:resourcemanager:privateendpoint:id
+    required: false
+    visible: deploy_paf
+    title: "Resource Manager private endpoint（任意）"
+    description: "ADB が「プライベート・エンドポイント・アクセスのみ」のときだけ、ADB に到達できる既存の private endpoint を選びます。公開の ADB では空のままにします。作り方は terraform/README.md「Oracle AI Database Private Agent Factory」を参照してください。"
+    dependsOn:
+      compartmentId: ${compartment_ocid}
 
   deploy_oac:
     type: boolean

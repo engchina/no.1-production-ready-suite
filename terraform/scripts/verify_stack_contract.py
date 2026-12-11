@@ -75,6 +75,7 @@ SECRET_VARIABLES = [
     "nl2sql_oracle_deepsec_data_user_password",
     "bastion_vnc_password",
     "aidp_db_user_password",
+    "paf_registry_token",
 ]
 # 任意の bastion の Compute（#2670）の入力と既定値（利用者の決定。2026-10-20）。
 BASTION_DEFAULTS = {
