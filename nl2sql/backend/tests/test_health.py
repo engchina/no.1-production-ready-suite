@@ -1794,6 +1794,7 @@ def test_select_ai_job_returns_interpretation_and_showprompt_artifacts(
         )
     )
     ontology_graph = Nl2SqlOntologyGraphSnapshot(
+        generation_projection=True,
         revision_id="revision-artifact",
         revision={"id": "revision-artifact", "version": 1, "status": "published"},
         nodes=[
@@ -4486,7 +4487,7 @@ def test_oracle_adapter_refresh_select_ai_agent_assets_executes_dbms_cloud_ai_ag
         meta["tool_attributes"]["function"]
         == adapter._showsql_function("NL2SQL_DEFAULT_PROFILE", "NL2SQL_DEFAULT_TOOL")[0]
     )
-    assert [i["name"] for i in meta["tool_attributes"]["tool_inputs"]] == ["question"]
+    assert "tool_inputs" not in meta["tool_attributes"]
     assert meta["agent_attributes"]["tools"] == ["NL2SQL_DEFAULT_TOOL"]
     assert meta["agent_attributes"]["profile_name"] == "NL2SQL_DEFAULT_PROFILE"
     assert meta["agent_attributes"]["role"]
@@ -4613,7 +4614,7 @@ def test_oracle_adapter_run_select_ai_agent_team_applies_call_timeout_override()
 
     assert sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
     assert conversation_id == "conversation-001"
-    assert fake_db.call_timeouts == [300000, 300000]
+    assert fake_db.call_timeouts == [300000]
 
 
 def test_oracle_adapter_run_select_ai_agent_team_reports_signature_error_without_retry() -> None:
@@ -4718,10 +4719,11 @@ def test_agent_rejects_unverified_assets_before_submitting_question(mismatch: st
         db.agent_attributes["user_ai_agent_team_attributes"]["agents"] = "[]"
     service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(db))
     with pytest.raises(OracleAdapterError, match="再同期"):
-        service.run_select_ai_agent_team(
-            AgentTeamRunRequest(prompt="合成の質問", conversation_id="existing")
-        )
-    assert not any("RUN_TEAM(" in sql or "RUN_TOOL(" in sql for sql in db.executed)
+        service.run_select_ai_agent_team(AgentTeamRunRequest(prompt="合成の質問"))
+    assert not any(
+        "RUN_TEAM(" in sql or "RUN_TOOL(" in sql or "CREATE_CONVERSATION" in sql
+        for sql in db.executed
+    )
 
 
 def test_service_run_select_ai_agent_team_passes_request_conversation_id() -> None:
@@ -5097,12 +5099,23 @@ async def test_schema_refresh_sync_route_was_removed_from_runtime_and_openapi() 
 def test_select_ai_call_snapshot_records_database_boundary_only() -> None:
     from pr_backend_core.observability.tracing import operation_trace
 
-    adapter = _FakeRuntimeOracleAdapter(_FakeOracleDb())
+    db = _FakeOracleDb()
+    adapter = _FakeRuntimeOracleAdapter(db)
+    question = '複数行の合成資料。\n{"example":"SQL"}' * 280
     with operation_trace("synthetic", operation_id="a") as trace:
-        adapter.run_select_ai_agent_team(team_name="SYNTHETIC_TEAM", question="synthetic-input")
+        adapter.run_select_ai_agent_team(
+            team_name="NL2SQL_DEFAULT_TEAM",
+            tool_name="NL2SQL_DEFAULT_TOOL",
+            expected_profile="NL2SQL_DEFAULT_PROFILE",
+            question=question,
+        )
+    request = next(params for params in db.executed_params if params and "user_prompt" in params)
+    assert question not in str(request["user_prompt"])
+    assert json.loads(str(request["params"]))["state_variables"] == {"nl2sql_question": question}
     span = next(s for s in trace.spans if s.operation_name == "oracle.select_ai")
     assert span.display and span.display.details and span.display.details.call
-    assert "synthetic-input" in span.display.details.call.input.text
+    assert "合成資料" not in span.display.details.call.input.text
+    assert json.loads(span.display.details.call.input.text)["input_chars"] == len(question)
     assert span.display.details.call.output.status == "recorded"
     assert span.display.details.call.schema_.status == "not_recorded"
 

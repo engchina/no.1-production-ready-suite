@@ -2554,6 +2554,7 @@ def test_async_semantic_publish_succeeds_and_is_idempotent(
     assert by_type["ontology_markdown_published"]["content"] == confirmed_markdown
     assert api.ontology_markdown_state("sales").published_markdown == confirmed_markdown
     state = api.ontology_markdown_state("sales")
+    assert any(f["code"] == "ONTOLOGY_REPUBLISH_RECOMMENDED" for f in state.published_findings)
     assert state.draft_revision is not None
     assert state.draft_revision.id == revision.id
     assert state.draft_revision.status == OntologyRevisionStatus.PUBLISHED

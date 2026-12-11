@@ -121,6 +121,15 @@ def _line_ranges(numbers: list[int]) -> list[tuple[int, int]]:
     return ranges
 
 
+def republish_finding() -> dict[str, str]:
+    return {
+        "severity": "info",
+        "code": "ONTOLOGY_REPUBLISH_RECOMMENDED",
+        "field": "markdown",
+        "message_ja": REPUBLISH_NOTICE,
+    }
+
+
 def business_note_finding(notes: list[dict[str, Any]]) -> dict[str, Any]:
     """定義として読めなかった自由な行を、業務メモとして残したことを伝える（公開は止めない）。"""
 
@@ -226,14 +235,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             source = self._read(profile_id, snapshot["preparation_id"], PREPARATION)
         findings = list(source.get("findings", []))
         if not snapshot["id"].startswith(SNAPSHOT + "_split_"):
-            findings.append(
-                {
-                    "severity": "info",
-                    "code": "ONTOLOGY_REPUBLISH_RECOMMENDED",
-                    "field": "markdown",
-                    "message_ja": REPUBLISH_NOTICE,
-                }
-            )
+            findings.append(republish_finding())
         return {
             "snapshot_id": snapshot["id"],
             "display_version": snapshot["display_version"],

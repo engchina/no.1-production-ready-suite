@@ -561,6 +561,7 @@ class ProfileOntologyViewPatch(OntologyContract):
 
 
 class QueryRuntimeContext(OntologyContract):
+    generation_projection: bool = False
     allowed_objects: AllowedObjects
     row_limit: int | None = Field(default=None, ge=1, le=5000)
     engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
@@ -1178,11 +1179,13 @@ class OntologyApiRuntime:
             if published_match is not None:
                 published_document, published_revision = published_match
 
-            from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+            from .ontology_markdown_workspace import MarkdownOntologyWorkspace, republish_finding
 
             workspace = MarkdownOntologyWorkspace(self)
             snapshot = workspace.management_snapshot(profile_id)
             diagnostics = workspace._snapshot_diagnostics(profile_id, snapshot) if snapshot else {}
+            if not snapshot and published_match:
+                diagnostics = {"available": True, "findings": [republish_finding()]}
             if snapshot:
                 published_document = {"content": snapshot["markdown"]}
                 published_revision = SchemaOntology.model_validate(snapshot["graph"]).revision
@@ -3307,6 +3310,7 @@ class OntologyApiRuntime:
                 )
             )
             context = QueryRuntimeContext(
+                generation_projection=True,
                 allowed_objects=allowed,
                 row_limit=row_limit,
                 engine=request.engine,
@@ -3572,6 +3576,7 @@ class OntologyApiRuntime:
                 usage=usage.summary(),
             )
             runtime_context = QueryRuntimeContext(
+                generation_projection=True,
                 allowed_objects=allowed,
                 row_limit=request.row_limit,
                 engine=request.engine,
@@ -4364,6 +4369,20 @@ class OntologyApiRuntime:
         session = QuerySession.model_validate(
             self._stored_payload(document, collection="query session")
         )
+        context_raw = document.get("runtime_context")
+        if (
+            session.ontology_revision_id.startswith("ontology_markdown_snapshot_")
+            and not session.ontology_revision_id.startswith("ontology_markdown_snapshot_split_")
+            and not (
+                isinstance(context_raw, Mapping)
+                and context_raw.get("generation_projection") is True
+            )
+        ):
+            raise OntologyGateBlockedError(
+                "QUERY_SESSION_RESTART_REQUIRED",
+                "旧版の会話には生成資料の出所が記録されていません。"
+                "同じ業務プロファイルを選び、最初の質問から新しい会話を開始してください。",
+            )
         ontology = self._published_release_graph(
             session.ontology_revision_id, profile_id=session.profile_id
         )
@@ -4394,7 +4413,6 @@ class OntologyApiRuntime:
             )
         self.sessions.register_profile_view(view)
         self._session_views[session.id] = view
-        context_raw = document.get("runtime_context")
         if isinstance(context_raw, Mapping):
             self._contexts[session.id] = QueryRuntimeContext.model_validate(context_raw)
         else:

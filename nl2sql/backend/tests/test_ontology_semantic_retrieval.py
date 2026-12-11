@@ -466,3 +466,27 @@ def test_guided_answer_uses_profile_columns_independently_of_execution_grants(
             runtime._require_context(created.session.id).allowed_objects.columns
             == seen[-1]["allowed"].columns
         )
+
+
+def test_unverified_legacy_session_requires_a_new_question() -> None:
+    from test_nl2sql_ontology_router import _FakeLegacyNl2SqlService
+
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
+
+    legacy = _FakeLegacyNl2SqlService()
+    store = InMemoryOntologyStore()
+    rt = OntologyApiRuntime(legacy_service=legacy, store=store)
+    created = rt.create_session(
+        QuerySessionApiCreate(profile_id="sales", question="ORDERS"), profile_confirmed=True
+    )
+    doc = store.get_query_session(created.session.id)
+    assert doc
+    doc["payload"]["ontology_revision_id"] = "ontology_markdown_snapshot_shared_synthetic"
+    doc["runtime_context"].pop("generation_projection")
+    store.save_query_session(doc, expected_etag=doc["etag"])
+    cold = OntologyApiRuntime(legacy_service=legacy, store=store)
+    with pytest.raises(OntologyGateBlockedError, match="最初の質問から"):
+        cold.get_session(created.session.id)
+    assert not cold._contexts and not legacy.preview_requests
