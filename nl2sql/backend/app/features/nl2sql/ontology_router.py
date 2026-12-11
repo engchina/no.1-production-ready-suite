@@ -833,11 +833,7 @@ class OntologyApiRuntime:
 
     @staticmethod
     def _artifact_content(document: Mapping[str, Any] | None, *, management: bool = False) -> str:
-        if document is None or (
-            not management
-            and document.get("shared_sample_source")
-            and get_settings().oracle_deepsec_enabled
-        ):
+        if document is None or (not management and document.get("shared_sample_source")):
             return ""
         content = document.get("content")
         if isinstance(content, str):
@@ -996,6 +992,7 @@ class OntologyApiRuntime:
         expected_etag: str | None = None,
         profile_version: int | None = None,
         semantic_table_fingerprints: dict[str, str] | None = None,
+        published_inputs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         artifact_id = self._markdown_artifact_id(
             artifact_type=artifact_type,
@@ -1031,6 +1028,10 @@ class OntologyApiRuntime:
             "created_at": current.get("created_at") if current is not None else now,
             "updated_at": now,
         }
+        if published_inputs is None and current:
+            published_inputs = current.get("published_inputs")
+        if published_inputs:
+            document["published_inputs"] = published_inputs
         if semantic_table_fingerprints is not None:
             document["semantic_table_fingerprints"] = semantic_table_fingerprints
             document["shared_sample_source"] = True
@@ -1090,7 +1091,7 @@ class OntologyApiRuntime:
         from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 
         snapshot_id = MarkdownOntologyWorkspace(self).published_snapshot_id(profile_id)
-        if snapshot_id or get_settings().oracle_deepsec_enabled:
+        if snapshot_id:
             return snapshot_id
         self._ensure_store()
         published = {
@@ -1236,6 +1237,10 @@ class OntologyApiRuntime:
                     markdown=request.markdown,
                     note="公開 Markdown から次の下書きを作成",
                     semantic_table_fingerprints=published.get("semantic_table_fingerprints"),
+                    published_instructions=published.get("published_inputs", {}).get(
+                        "instructions", ""
+                    ),
+                    published_examples=published.get("published_inputs", {}).get("examples", []),
                 )
                 return self.ontology_markdown_state(profile_id)
             if (
@@ -1275,57 +1280,7 @@ class OntologyApiRuntime:
                 snapshot_doc,
             )
             return str(snapshot["markdown"])
-        if get_settings().oracle_deepsec_enabled:
-            return ""
-        if profile_id:
-            published_document = self._markdown_artifact_for_revision(
-                profile_id=profile_id,
-                revision_id=revision_id,
-                artifact_type=_MARKDOWN_PUBLISHED_ARTIFACT_TYPE,
-            )
-            markdown = self._artifact_content(published_document)
-            if markdown:
-                return markdown
-        artifacts = self.store.list_artifacts(revision_id)
-        if profile_id:
-            # 他 profile の published markdown を fallback で返さない
-            # (cross-profile リーク防止)。
-            # profile 非依存(profile_id 空)の artifact のみ fallback を許す。
-            artifacts = [
-                document
-                for document in artifacts
-                if self._artifact_profile_id(document) in ("", profile_id)
-            ]
-        published_documents = [
-            document
-            for document in artifacts
-            if document.get("artifact_type") == _MARKDOWN_PUBLISHED_ARTIFACT_TYPE
-        ]
-        if published_documents:
-            return self._artifact_content(
-                max(
-                    published_documents,
-                    key=lambda item: (
-                        str(item.get("updated_at") or item.get("created_at") or ""),
-                        str(item.get("artifact_id") or ""),
-                    ),
-                )
-            )
-        fallback_documents = [
-            document
-            for document in artifacts
-            if document.get("artifact_type") == _MARKDOWN_LLM_ARTIFACT_TYPE
-        ]
-        if fallback_documents:
-            return self._artifact_content(
-                max(
-                    fallback_documents,
-                    key=lambda item: (
-                        str(item.get("updated_at") or item.get("created_at") or ""),
-                        str(item.get("artifact_id") or ""),
-                    ),
-                )
-            )
+        # 公開元と scope を検証できない旧 artifact は管理側に保存したままにする。
         return ""
 
     def draft_markdown_for_revision(self, revision_id: str, *, profile_id: str = "") -> str:
@@ -1346,7 +1301,8 @@ class OntologyApiRuntime:
                         str(item.get("updated_at") or item.get("created_at") or ""),
                         str(item.get("artifact_id") or ""),
                     ),
-                )
+                ),
+                management=True,
             )
 
     def copy_draft_markdown_to_published(
@@ -2142,7 +2098,10 @@ class OntologyApiRuntime:
         profile = self._strict_profile(profile_id)
         release = MarkdownOntologyWorkspace(self).management_snapshot(profile_id)
         if not release:
-            return self.profile_view(profile_id)
+            with self._lock:
+                ontology = self._query_ontology()
+                view = self._base_profile_view(profile, ontology)
+                return view.model_copy(deep=True), ontology.model_copy(deep=True)
         ontology = SchemaOntology.model_validate(release["graph"])
         return migrate_profile_ontology_view(profile, ontology, strict=False), ontology
 
@@ -5283,7 +5242,7 @@ class OntologyApiRuntime:
                         "提案の基準 Ontology revision が見つかりません。",
                     )
             else:
-                ontology = self._query_ontology(profile_id)
+                _, ontology = self.management_profile_view(profile_id)
             proposal = self.sessions.create_build_proposal(
                 session_id=f"ontology_build:{job_id}",
                 profile_id=profile.id,
@@ -5447,6 +5406,8 @@ class OntologyApiRuntime:
         semantic_table_fingerprints: dict[str, str] | None = None,
         unified_definitions: list[Any] | None = None,
         on_progress: Callable[[str], None] | None = None,
+        published_instructions: str = "",
+        published_examples: list[dict[str, str]] | None = None,
         definition_conflicts: list[str] | None = None,
         definition_diagnostics: list[Any] | None = None,
     ) -> tuple[SchemaOntology, dict[str, Any]]:
@@ -5527,6 +5488,10 @@ class OntologyApiRuntime:
                 artifact_type=_MARKDOWN_DRAFT_ARTIFACT_TYPE,
                 markdown=markdown,
                 semantic_table_fingerprints=semantic_table_fingerprints,
+                published_inputs={
+                    "instructions": published_instructions,
+                    "examples": published_examples or [],
+                },
             )
             if unified_definitions is not None:
                 from .ontology_markdown_workspace import MarkdownOntologyWorkspace

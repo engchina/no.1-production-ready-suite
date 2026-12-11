@@ -36,3 +36,7 @@ COMMENT・ANNOTATION・DOMAIN の各管理メニューでは、選んだ表・�
 ## 守るテスト
 
 - `nl2sql/backend/tests/test_nl2sql_db_roundtrips.py::test_business_sql_connection_follows_job_actor`（D-904）
+
+## SQL の生成と実行の境界（#6376）
+
+SQL の生成・評価は、利用できる業務プロファイルの表・ビューと質問で明示した範囲を使う。DeepSec の有効・無効や実行者の行・列の権限で生成資料を切り替えない。実行時は各経路でログイン中の利用者の接続を使い、その時点の行・列の制御を適用する。管理用のサンプルとそこから生成した情報の取り扱いは D-6347 に従う。

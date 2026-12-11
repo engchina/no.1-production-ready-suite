@@ -635,3 +635,82 @@ def test_split_snapshot_allows_only_explicit_runtime_fields() -> None:
     record = ws.artifact("sales", identity, SNAPSHOT, raw)
     assert record["content_hash"] == definition_fingerprint(raw)
     assert marker not in str(ws.snapshot_from_record("sales", record))
+
+
+def test_old_snapshot_uses_scoped_structure_and_preserves_original(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.features.nl2sql.ontology_markdown_workspace import SNAPSHOT
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+
+    service: Any = _FakeLegacyNl2SqlService()
+    runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    workspace = MarkdownOntologyWorkspace(runtime)
+    profile_hash, schema_hash, _ = workspace._scope("sales")
+    marker = "管理専用の合成値"
+    rid = SNAPSHOT + "_shared_fixture"
+    value = dict(
+        id=rid,
+        profile_id="sales",
+        profile_hash=profile_hash,
+        schema_hash=schema_hash,
+        source_revision_id="old",
+        display_version=1,
+        published_at="2020-01-01T00:00:00Z",
+        markdown=marker,
+        graph={"private": marker},
+        definitions=[marker],
+        artifacts={"inferred_turtle": marker},
+    )
+    workspace._write("sales", rid, SNAPSHOT, value)
+    contents = []
+    for enabled in (False, True):
+        monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", enabled)
+        result = workspace.snapshot("sales", rid)
+        assert result and result["id"] == rid and marker not in str(result)
+        assert "再公開" in result["republish_notice"] and "APP.ORDERS" in result["markdown"]
+        assert result["semantic_layer"]["joins"] and result["artifacts"] == {}
+        assert workspace.management_snapshot("sales", rid) == value
+        contents.append(result)
+    assert contents[0] == contents[1]
+    service.profile.allowed_tables = ["APP.CUSTOMERS"]
+    with pytest.raises(OntologyGateBlockedError, match="再公開"):
+        workspace.snapshot("sales", rid)
+
+
+def test_public_projection_binds_human_terms_to_the_original_sql() -> None:
+    import json
+
+    from app.features.nl2sql.ontology_semantic_build import legacy_public_layer, runtime_projection
+    from app.features.nl2sql.ontology_semantic_layer import ExampleQuestion
+
+    service: Any = _FakeLegacyNl2SqlService()
+    runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    schema = json.loads(runtime.prepare_build_schema_context("sales").schema_context)
+    layer = legacy_public_layer(
+        schema,
+        [],
+        "このプロファイルの公開指示",
+        [
+            ExampleQuestion(
+                question="合成の注文番号",
+                sql="SELECT ID FROM APP.ORDERS",
+                source_file="管理用のファイル",
+            ),
+            ExampleQuestion(question="範囲外の行", sql="SELECT ID FROM OTHER.T"),
+        ],
+    )
+    for concept in layer.concepts:
+        concept.name = "注文番号"
+        concept.synonyms = ["管理専用の別名"]
+        for attr in concept.attributes:
+            attr.name = "注文番号"
+            attr.examples = ["管理専用の値"]
+            attr.description = "管理専用の説明"
+    safe = runtime_projection(layer, schema)
+    assert [q.question for q in safe.qa_pairs] == ["合成の注文番号"]
+    assert safe.business_text == layer.business_text
+    assert "管理" not in safe.model_dump_json()
+    for c in safe.concepts:
+        for a in c.attributes:
+            assert ("注文番号" in a.qa_synonyms) == (c.table == "APP.ORDERS" and a.column == "ID")

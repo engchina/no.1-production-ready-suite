@@ -5603,6 +5603,8 @@ class OntologyBuildService:
                 titles=[draft.title_ja for draft in draft_inputs],
                 markdown=markdown_output,
                 unified_definitions=unified_definitions,
+                published_instructions=business_text,
+                published_examples=[{"question": q.question, "sql": q.sql} for q in qa_pairs],
                 definition_conflicts=merge_conflicts,
                 definition_diagnostics=[
                     *[f.model_dump(mode="json") for f in build_findings],

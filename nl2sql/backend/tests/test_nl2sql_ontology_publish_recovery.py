@@ -174,10 +174,7 @@ def test_restart_after_publication_commit_restores_copy_without_republishing(
     assert result.status.value == "succeeded"
     assert "再公開はしていません" in result.warnings_ja[-1]
     assert result.shacl_conforms is True
-    assert (
-        rt.published_markdown_for_revision(job.revision_id, profile_id="sales")
-        == "# 保存済みの下書き"
-    )
+    assert rt.ontology_markdown_state("sales").published_markdown == "# 保存済みの下書き"
     assert publications == 1
     assert rt.store.get_revision(job.revision_id) == before
     artifacts = rt.store.list_artifacts(job.revision_id)
@@ -232,7 +229,4 @@ def test_copy_failure_reports_committed_revision_and_can_reconcile_later(
     monkeypatch.setattr(rt, "copy_draft_markdown_to_published", copy)
     assert required_job(OntologyPublishService(rt), job.id).status.value == "succeeded"
     assert rt.store.get_revision(job.revision_id) == revision
-    assert (
-        rt.published_markdown_for_revision(job.revision_id, profile_id="sales")
-        == "# 保存済みの下書き"
-    )
+    assert rt.ontology_markdown_state("sales").published_markdown == "# 保存済みの下書き"

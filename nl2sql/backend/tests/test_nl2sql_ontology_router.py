@@ -2546,9 +2546,7 @@ def test_async_semantic_publish_succeeds_and_is_idempotent(
     by_type = {item["artifact_type"]: item for item in artifacts}
     assert by_type["ontology_llm_markdown"]["content"] == confirmed_markdown
     assert by_type["ontology_markdown_published"]["content"] == confirmed_markdown
-    assert (
-        api.published_markdown_for_revision(revision.id, profile_id="sales") == confirmed_markdown
-    )
+    assert api.ontology_markdown_state("sales").published_markdown == confirmed_markdown
     state = api.ontology_markdown_state("sales")
     assert state.draft_revision is not None
     assert state.draft_revision.id == revision.id
@@ -2617,13 +2615,7 @@ def test_profile_scoped_semantic_publish_does_not_publish_other_profile_markdown
     assert queued.profile_id == "sales"
     assert finished.profile_id == "sales"
     assert finished.status.value == "succeeded"
-    assert (
-        api.published_markdown_for_revision(
-            draft.revision.id,
-            profile_id="sales",
-        )
-        == sales_markdown
-    )
+    assert api.ontology_markdown_state("sales").published_markdown == sales_markdown
     assert (
         api.published_markdown_for_revision(
             draft.revision.id,
@@ -2672,10 +2664,7 @@ def test_oracle_store_publish_uses_local_owl2rl_and_copies_markdown(
 
     assert finished.status.value == "succeeded"
     assert api.ontology_revision(draft.revision.id).revision.reasoning_status.value == "ready"
-    assert (
-        api.published_markdown_for_revision(draft.revision.id, profile_id="sales")
-        == confirmed_markdown
-    )
+    assert api.ontology_markdown_state("sales").published_markdown == confirmed_markdown
 
 
 def test_publish_validates_review_gate_before_materialization(
