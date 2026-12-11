@@ -373,7 +373,6 @@ def embed_layer(layer: SemanticLayer, embed: Callable[[list[str]], list[list[flo
 def full_context(
     payload: dict[str, Any], allowed: dict[str, set[str]], columns: dict[str, set[str]]
 ) -> str:
-    from app.settings import get_settings
 
     layer = SemanticLayer.model_validate(payload)
     complete = all(name in allowed and set(cols) <= allowed[name] for name, cols in columns.items())
@@ -397,10 +396,9 @@ def full_context(
         layer.qa_pairs = []
         layer.business_text = ""
 
-    if get_settings().oracle_deepsec_enabled:
-        for concept in layer.concepts:
-            for attribute in concept.attributes:
-                attribute.examples = []
+    for concept in layer.concepts:
+        for attribute in concept.attributes:
+            attribute.examples = []
     return (
         "business_text は許可範囲内の全質問に適用する個別指示です。"
         "qa_pairs は参考例であり、例の結合条件や絞り込みを別の質問の規則にしないでください。\n"

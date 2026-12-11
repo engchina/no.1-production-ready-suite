@@ -4096,6 +4096,67 @@ class OracleNl2SqlAdapter:
             "profile_name": profile_name,
         }
 
+    @staticmethod
+    def _showsql_function(profile_name: str, tool_name: str) -> tuple[str, str]:
+        digest = hashlib.sha256(f"{profile_name.upper()}:{tool_name.upper()}".encode()).hexdigest()
+        name = "NL2SQL_SHOW_" + digest[:18].upper()
+        profile_literal = profile_name.replace("'", "''")
+        source = (
+            f"FUNCTION {name}(question IN VARCHAR2) RETURN CLOB AUTHID CURRENT_USER IS\n"
+            "BEGIN\n"
+            "  RETURN DBMS_CLOUD_AI.GENERATE(prompt => question, "
+            f"profile_name => '{profile_literal}', action => 'showsql');\n"
+            "END;"
+        )
+        return name, source
+
+    @staticmethod
+    def _installed_function(cursor: Any, name: str) -> str:
+        cursor.execute(
+            "SELECT text FROM user_source WHERE name = :name AND type = 'FUNCTION' ORDER BY line",
+            {"name": name},
+        )
+        return "".join(_coerce_text(row[0]) for row in cursor.fetchall()).strip()
+
+    def _require_generation_team(
+        self, cursor: Any, team_name: str, tool_name: str, profile_name: str
+    ) -> None:
+        """管理側で同期した、指定 profile の SQL 生成だけを許す team を確かめる。"""
+
+        def attributes(view: str, column: str, name: str) -> dict[str, str]:
+            cursor.execute(
+                f"SELECT attribute_name, attribute_value FROM {view} WHERE {column} = :name",
+                {"name": name.upper()},
+            )
+            return {str(k).lower(): _coerce_text(v) for k, v in cursor.fetchall()}
+
+        message = "SQL 生成専用の Agent 資産を業務プロファイルの管理画面から再同期してください。"
+        try:
+            team = attributes("user_ai_agent_team_attributes", "agent_team_name", team_name)
+            links = json.loads(team.get("agents", "[]"))
+            if len(links) != 1:
+                raise ValueError
+            link = links[0]
+            agent = attributes("user_ai_agent_attributes", "agent_name", link["name"])
+            task = attributes("user_ai_agent_task_attributes", "task_name", link["task"])
+            tool = attributes("user_ai_agent_tool_attributes", "tool_name", tool_name)
+            name, source = self._showsql_function(profile_name, tool_name)
+            if (
+                agent.get("profile_name", "").upper() != profile_name.upper()
+                or any(
+                    [str(t).upper() for t in json.loads(item.get("tools", "[]"))]
+                    != [tool_name.upper()]
+                    for item in (agent, task)
+                )
+                or "tool_type" in tool
+                or task.get("enable_human_tool", "false").lower() != "false"
+                or tool.get("function", "").upper() != name
+                or self._installed_function(cursor, name) != source
+            ):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise OracleAdapterError(message) from exc
+
     def refresh_select_ai_agent_assets(
         self,
         *,
@@ -4130,15 +4191,11 @@ class OracleNl2SqlAdapter:
             row_limit=row_limit,
             description=description,
         )
+        function_name, function_source = self._showsql_function(profile_name, tool_name)
         tool_attributes = {
-            "tool_type": "SQL",
-            "tool_params": {"profile_name": profile_name},
-            "instruction": (
-                "## Step 1: 読み取り SQL を生成する\n"
-                "Use this tool to generate Oracle SELECT/WITH SQL from natural language. "
-                "\n- Use SHOWSQL behavior and do not execute DML, DDL, PL/SQL, or "
-                "multi-statement SQL."
-            ),
+            "function": function_name,
+            "instruction": "質問を受け取り、業務プロファイルで読み取り用 SQL を生成します。",
+            "tool_inputs": [{"name": "question", "description": "制約と文脈を含む元の質問"}],
         }
         agent_attributes = {
             "profile_name": profile_name,
@@ -4150,9 +4207,8 @@ class OracleNl2SqlAdapter:
             "instruction": (
                 "## Step 1: SQL ツールで質問を処理する\n"
                 "Use the SQL tool to create exactly one Oracle SELECT statement for the "
-                f"user's request. Invoke tool {tool_name} with JSON keys TOOL_NAME, QUERY, "
-                "and ACTION. TOOL_NAME must be the SQL tool name, QUERY must be the user's "
-                "natural language request, and ACTION must be SHOWSQL. "
+                f"user's request. Pass the full request including context to {tool_name} "
+                "in its question parameter. "
                 "\n\n## Step 2: SQL と説明を返す\n"
                 "Return strict JSON only with keys sql and explanation.\n"
                 "- sql must be a single SELECT/WITH statement without markdown, comments, "
@@ -4166,6 +4222,11 @@ class OracleNl2SqlAdapter:
             "process": "sequential",
         }
         with self.connection() as conn, conn.cursor() as cursor:
+            installed = self._installed_function(cursor, function_name)
+            if not installed:
+                cursor.execute("CREATE " + function_source)
+            elif installed != function_source:
+                raise OracleAdapterError("SQL 生成用関数の定義が異なるため同期できません。")
             for procedure, name_param, name in [
                 ("DROP_TEAM", "team_name", team_name),
                 ("DROP_TASK", "task_name", task_name),
@@ -4264,6 +4325,9 @@ class OracleNl2SqlAdapter:
                     """,
                     {"name": name},
                 )
+            function_name, source = self._showsql_function(profile_name, tool_name)
+            if self._installed_function(cursor, function_name) == source:
+                cursor.execute(f"DROP FUNCTION {function_name}")
             for name in [f"AGENT${team_name}", profile_name]:
                 self._drop_cloud_ai_profile_best_effort(cursor, name)
             self._drop_sql_translator_profile_best_effort(cursor, f"AGENT${team_name}")
@@ -4284,6 +4348,7 @@ class OracleNl2SqlAdapter:
         team_name: str,
         question: str,
         tool_name: str | None = None,
+        expected_profile: str | None = None,
         conversation_id: str | None = None,
         call_timeout_seconds: float | None = None,
     ) -> tuple[str, str]:
@@ -4327,6 +4392,10 @@ class OracleNl2SqlAdapter:
                 else self.connection()
             )
             with connection as conn, conn.cursor() as cursor:
+                if expected_profile:
+                    if not tool_name:
+                        raise OracleAdapterError("SQL 生成専用の Agent tool が指定されていません。")
+                    self._require_generation_team(cursor, team_name, tool_name, expected_profile)
                 try:
                     cursor.execute(
                         """
@@ -4364,6 +4433,7 @@ class OracleNl2SqlAdapter:
         return self.run_select_ai_agent_tool(
             tool_name=fallback_tool,
             question=question,
+            **({"generation_only": True} if expected_profile else {}),
             call_timeout_seconds=call_timeout_seconds,
         )
 
@@ -4372,6 +4442,7 @@ class OracleNl2SqlAdapter:
         *,
         tool_name: str,
         question: str,
+        generation_only: bool = False,
         call_timeout_seconds: float | None = None,
     ) -> tuple[str, str]:
         with observed_span(
@@ -4387,7 +4458,9 @@ class OracleNl2SqlAdapter:
             },
         ) as call_trace:
             payload = json.dumps(
-                {"TOOL_NAME": tool_name, "QUERY": question, "ACTION": "SHOWSQL"},
+                {"question": question}
+                if generation_only
+                else {"TOOL_NAME": tool_name, "QUERY": question, "ACTION": "SHOWSQL"},
                 ensure_ascii=False,
             )
             call_trace.set_call_input({"tool_name": tool_name, "input": payload})

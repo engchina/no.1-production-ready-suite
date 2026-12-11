@@ -1,4 +1,4 @@
-"""公開済み業務版を固定し、今回の Profile・列権限へ絞って生成に渡す。"""
+"""公開済み業務版を固定し、今回の Profile と明示した列範囲へ絞って生成に渡す。"""
 
 from __future__ import annotations
 
@@ -49,7 +49,6 @@ def legacy_markdown_in_scope(
     profile_objects: Iterable[str],
     allowed_tables: Iterable[str],
     allowed_columns: Mapping[str, Iterable[str]],
-    schema_columns: dict[str, set[str]] | None = None,
 ) -> str:
     """旧形式の公開 Markdown は、Profile 全体を許可した実行にだけ渡す。
 
@@ -57,12 +56,6 @@ def legacy_markdown_in_scope(
     許可外の業務記述・物理名が prompt に入る。
     """
 
-    from app.settings import get_settings
-
-    if get_settings().oracle_deepsec_enabled and (
-        not schema_columns or actor_columns(schema_columns) != schema_columns
-    ):
-        return ""
     if any(list(columns) for columns in allowed_columns.values()):
         return ""
     requested = {object_match_key(name) for name in allowed_tables}
@@ -95,32 +88,6 @@ def _allowed_scope(allowed_columns: Mapping[str, Iterable[str]]) -> dict[str, se
     return {
         object_match_key(name): {object_match_key(column) for column in columns}
         for name, columns in allowed_columns.items()
-    }
-
-
-def actor_columns(allowed: dict[str, set[str]]) -> dict[str, set[str]]:
-    """要求の範囲とログイン中の利用者の適用済み SELECT Data Grant の積を取る。"""
-    from app.security.request_actor import current_actor_context
-    from app.security.service import get_security_service
-    from app.settings import get_settings
-
-    if not get_settings().oracle_deepsec_enabled:
-        return allowed
-    actor = current_actor_context()
-    if not actor.user_uuid:
-        return {}
-    principal = get_security_service().principal_for_worker(actor.user_uuid)
-    if principal.is_system_admin:
-        return allowed
-    grants: dict[str, set[str]] = {}
-    for grant in principal.data_entitlements:
-        if grant.apply_status == "APPLIED" and grant.capability == "SELECT":
-            key = object_match_key(f"{grant.target_owner}.{grant.target_object}")
-            grants.setdefault(key, set()).update(
-                object_match_key(col) for col in grant.column_names
-            )
-    return {
-        key: visible for key, cols in allowed.items() if (visible := cols & grants.get(key, set()))
     }
 
 
@@ -179,7 +146,6 @@ def published_context(
 
         columns = schema_objects(json.loads(schema_context))
         allowed = _allowed_scope(allowed_columns if allowed_columns is not None else columns)
-        allowed = actor_columns(allowed)
         if "semantic_layer" in snapshot:
             from app.settings import get_settings
 
@@ -241,7 +207,7 @@ def published_context(
             json.loads(str(runtime.prepare_build_schema_context(profile_id).schema_context))
         )
         allowed_columns = {name: list(columns) for name, columns in schema.items()}
-    allowed = actor_columns(_allowed_scope(allowed_columns))
+    allowed = _allowed_scope(allowed_columns)
     definitions = {d.api_name: d for d in bundle.definitions}
     selected = {}
     for name, d in definitions.items():

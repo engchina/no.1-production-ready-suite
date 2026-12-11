@@ -103,6 +103,22 @@ class _FakeOracleDb:
         self.run_team_signature_failures = 0
         self.run_team_calls = 0
         self.run_team_profile_loss = False
+        function, definition = OracleNl2SqlAdapter._showsql_function(
+            "NL2SQL_DEFAULT_PROFILE", "NL2SQL_DEFAULT_TOOL"
+        )
+        self.showsql_name = function
+        self.showsql_source = definition
+        self.agent_attributes = {
+            "user_ai_agent_team_attributes": {
+                "agents": '[{"name":"NL2SQL_DEFAULT_AGENT","task":"NL2SQL_DEFAULT_TASK"}]'
+            },
+            "user_ai_agent_attributes": {
+                "profile_name": "NL2SQL_DEFAULT_PROFILE",
+                "tools": '["NL2SQL_DEFAULT_TOOL"]',
+            },
+            "user_ai_agent_task_attributes": {"tools": '["NL2SQL_DEFAULT_TOOL"]'},
+            "user_ai_agent_tool_attributes": {"function": function},
+        }
         self.agent_conversation_id = "conversation-001"
         self.create_conversation_error = ""
         self.run_tool_error = ""
@@ -162,6 +178,17 @@ class _FakeOracleCursor:
             self.db.create_team_calls += 1
             if self.db.create_team_calls <= self.db.create_team_profile_exists_failures:
                 raise RuntimeError("ORA-20046: Profile AGENT$NL2SQL_DEFAULT_TEAM already exists.")
+        if normalized_sql.startswith("SELECT attribute_name, attribute_value FROM user_ai_agent"):
+            attrs = self.db.agent_attributes[normalized_sql.split(" FROM ")[1].split()[0]]
+            self._rows = list(attrs.items())
+            return
+        if normalized_sql.startswith("SELECT text FROM user_source"):
+            self._rows = (
+                [(self.db.showsql_source,)]
+                if params and params.get("name") == self.db.showsql_name
+                else []
+            )
+            return
         if normalized_sql.startswith("MERGE INTO"):
             if params is not None and "state_json" in params:
                 self.db.state_json = str(params["state_json"])
@@ -382,6 +409,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         *,
         team_name: str,
         question: str,
+        expected_profile: str | None = None,
         tool_name: str | None = None,
         conversation_id: str | None = None,
         call_timeout_seconds: float | None = None,
@@ -4454,8 +4482,11 @@ def test_oracle_adapter_refresh_select_ai_agent_assets_executes_dbms_cloud_ai_ag
     assert meta["runtime"] == "oracle"
     assert meta["select_ai_profile_meta"]["package"] == "DBMS_CLOUD_AI"
     assert meta["profile_attributes"]["object_list"] == [{"owner": "SH", "name": "INVOICES"}]
-    assert meta["tool_attributes"]["tool_type"] == "SQL"
-    assert meta["tool_attributes"]["tool_params"] == {"profile_name": "NL2SQL_DEFAULT_PROFILE"}
+    assert (
+        meta["tool_attributes"]["function"]
+        == adapter._showsql_function("NL2SQL_DEFAULT_PROFILE", "NL2SQL_DEFAULT_TOOL")[0]
+    )
+    assert [i["name"] for i in meta["tool_attributes"]["tool_inputs"]] == ["question"]
     assert meta["agent_attributes"]["tools"] == ["NL2SQL_DEFAULT_TOOL"]
     assert meta["agent_attributes"]["profile_name"] == "NL2SQL_DEFAULT_PROFILE"
     assert meta["agent_attributes"]["role"]
@@ -4666,6 +4697,31 @@ def test_service_run_select_ai_agent_team_does_not_fallback_when_conversation_fa
         )
 
     assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
+
+
+@pytest.mark.parametrize(
+    "mismatch", ["legacy_tool", "another_profile", "additional_tool", "function", "team"]
+)
+def test_agent_rejects_unverified_assets_before_submitting_question(mismatch: str) -> None:
+    db = _FakeOracleDb()
+    if mismatch == "legacy_tool":
+        db.agent_attributes["user_ai_agent_tool_attributes"] = {"tool_type": "SQL"}
+    elif mismatch == "another_profile":
+        db.agent_attributes["user_ai_agent_attributes"]["profile_name"] = "ANOTHER"
+    elif mismatch == "additional_tool":
+        db.agent_attributes["user_ai_agent_task_attributes"]["tools"] = (
+            '["NL2SQL_DEFAULT_TOOL","EXTRA"]'
+        )
+    elif mismatch == "function":
+        db.showsql_source = ""
+    else:
+        db.agent_attributes["user_ai_agent_team_attributes"]["agents"] = "[]"
+    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(db))
+    with pytest.raises(OracleAdapterError, match="再同期"):
+        service.run_select_ai_agent_team(
+            AgentTeamRunRequest(prompt="合成の質問", conversation_id="existing")
+        )
+    assert not any("RUN_TEAM(" in sql or "RUN_TOOL(" in sql for sql in db.executed)
 
 
 def test_service_run_select_ai_agent_team_passes_request_conversation_id() -> None:

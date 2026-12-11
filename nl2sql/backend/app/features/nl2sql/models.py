@@ -1582,16 +1582,19 @@ class Nl2SqlSqlInterpretation(BaseModel):
 class Nl2SqlOntologyGraphSnapshot(BaseModel):
     """SQL 生成結果に同梱する profile-scoped Ontology graph snapshot。"""
 
+    generation_projection: bool = False
     revision_id: str = ""
     revision: dict[str, Any] | None = None
     nodes: list[dict[str, Any]] = Field(default_factory=list)
     edges: list[dict[str, Any]] = Field(default_factory=list)
 
-    @field_serializer("nodes", "edges")
-    def visible_graph_items(self, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        from .ontology_sample_scope import shared_output_hidden
-
-        return [] if shared_output_hidden(self.revision_id) else value
+    @model_validator(mode="after")
+    def discard_unverified_history(self) -> Nl2SqlOntologyGraphSnapshot:
+        if not self.generation_projection:
+            self.revision = None
+            self.nodes = []
+            self.edges = []
+        return self
 
 
 # 接地確認を有効にしたが行わなかった理由（空は行った、または無効）。#1168

@@ -35,7 +35,7 @@ from app.features.nl2sql.service import Nl2SqlService
 from app.settings import get_settings
 
 _FORMAT_DEADLINE_SECONDS = 5.0
-_SNAPSHOT_ID = "ontology_markdown_snapshot_grounding_v1"
+_SNAPSHOT_ID = "ontology_markdown_snapshot_split_grounding_v1"
 # 公開版の無い業務プロファイルの接地確認で、呼んではならない「その場の準備」とグラフの読み込み。
 _PREPARATION_CALLS = ("_query_ontology", "_sync_ontology", "ontology_markdown_state")
 
@@ -111,7 +111,7 @@ def _publish_markdown_snapshot(
     準備の段階の prompt の文脈（`published_context`、#1155 のテストが検証する）は使わない。
     """
 
-    monkeypatch.setattr(service, "_job_published_ontology_markdown", lambda **_kwargs: None)
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_context_mode", "full")
 
     built = _built_graph(service, store)
     graph = built.model_copy(
@@ -121,12 +121,30 @@ def _publish_markdown_snapshot(
     for collection in ("revisions", "nodes", "edges"):
         store.delete_documents(collection, {"revision_id": built.revision.id})
     workspace = MarkdownOntologyWorkspace(OntologyApiRuntime(legacy_service=service, store=store))
+    profile_hash, schema_hash, _ = workspace._scope(_PROFILE_ID)
+    layer = {
+        "business_text": "合成の公開済み業務指示",
+        "concepts": [{"name": "受注", "table": "APP.ORDERS", "attributes": []}],
+        "joins": [],
+        "qa_pairs": [],
+    }
     store.save_artifact(
         workspace.artifact(
             _PROFILE_ID,
             _SNAPSHOT_ID,
             SNAPSHOT,
-            {"id": _SNAPSHOT_ID, "markdown": "# 注文", "graph": graph.model_dump(mode="json")},
+            {
+                "id": _SNAPSHOT_ID,
+                "profile_id": _PROFILE_ID,
+                "profile_hash": profile_hash,
+                "schema_hash": schema_hash,
+                "source_revision_id": built.revision.id,
+                "display_version": 1,
+                "published_at": "2026-07-11T00:00:00Z",
+                "semantic_layer": layer,
+                "markdown": "# 合成",
+                "graph": graph.model_dump(mode="json"),
+            },
         )
     )
     store.save_artifact(
@@ -269,6 +287,8 @@ def test_format_does_not_wait_for_ontology_runtime_lock(
     assert interpretation is not None
     if published == "none":
         assert interpretation.ontology_grounding_skip_reason == "no_published_ontology"
+    elif published == "legacy_revision":
+        assert interpretation.ontology_graph is None
     else:
         assert interpretation.ontology_graph is not None
         assert interpretation.ontology_graph.nodes
@@ -301,6 +321,9 @@ def test_published_release_is_the_only_grounding_graph(
     assert interpretation is not None
     assert interpretation.ontology_grounding_skip_reason == ""
     graph = interpretation.ontology_graph
+    if published == "legacy_revision":
+        assert graph is None
+        return
     assert graph is not None
     assert graph.revision_id == release_id
     technical_names = {str(node.get("technical_name")) for node in graph.nodes}

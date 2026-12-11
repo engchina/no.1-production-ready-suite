@@ -132,8 +132,6 @@ def _visible_candidates(
                     [physical, *names[:-1], item.get("description", ""), item.get("format", "")],
                 )
             )
-            if not get_settings().oracle_deepsec_enabled and (examples := item.get("examples")):
-                text += " 値の例 " + json.dumps(examples, ensure_ascii=False)
             rows.append(Candidate(table, text, names, item.get("embedding", []), physical))
     return rows
 
