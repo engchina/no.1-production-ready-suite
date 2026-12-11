@@ -26240,6 +26240,11 @@ class Nl2SqlService:
                     visible_tables, include_validation=include_constraint_evidence
                 )
             )
+            if include_constraint_evidence and self._use_oracle_runtime():
+                checks = self._oracle_adapter.evaluation_check_constraints(visible_tables)
+                if checks:
+                    lines.append("check_constraints:")
+                    lines.extend("- " + json.dumps(check, ensure_ascii=False) for check in checks)
         learning_context = self._learning_examples_context(learning_examples or [])
         if learning_context:
             lines.append(learning_context)

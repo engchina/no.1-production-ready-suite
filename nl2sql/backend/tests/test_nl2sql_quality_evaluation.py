@@ -1559,6 +1559,14 @@ def test_default_judge_uses_profile_schema_catalog_without_argument_error(
     table.comment = "judge_table_comment"
     table.columns[0].annotations = [SchemaAnnotation(name="NOTE", value="judge_column_annotation")]
     monkeypatch.setattr(nl2sql, "get_catalog", lambda: catalog)
+    fetched_checks: list[str] = []
+
+    def check_constraints(visible_tables: list[Any]) -> list[dict[str, Any]]:
+        fetched_checks.extend(t.table_name for t in visible_tables)
+        return [{"type": "check", "condition": "EMPLOYEE_ID > 0"}]
+
+    monkeypatch.setattr(nl2sql._oracle_adapter, "evaluation_check_constraints", check_constraints)
+    monkeypatch.setattr(nl2sql, "_use_oracle_runtime", lambda: True)
     fake_client = _FakeEnterpriseAiClient(
         '{"verdict":"correct","confidence":0.91,"summary":"意味が一致します。",'
         '"differences":[],"risks":[],"correction_suggestion":""}'
@@ -1605,6 +1613,8 @@ def test_default_judge_uses_profile_schema_catalog_without_argument_error(
             {"expression": "EMPLOYEE_ID", "direction": "ASC", "nulls": "LAST"},
         ]
     )
+    assert bool(fetched_checks) == comments
+    assert ("EMPLOYEE_ID > 0" in fake_client.calls[0]["context"]) == comments
     assert ("nullable=NO" in fake_client.calls[0]["context"]) == comments
     assert ("nullable=YES" in fake_client.calls[0]["context"]) == comments
     assert ('"validated": "VALIDATED"' in fake_client.calls[0]["context"]) == comments
