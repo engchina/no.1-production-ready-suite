@@ -223,6 +223,7 @@ class PafPreflightTests(unittest.TestCase):
         cases.extend(
             [
                 ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, **no_login}, True),
+                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, **no_login, "paf_registry_terms_accepted": False}, True),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, "paf_registry_token": ""}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "container-registry.oracle.com/database/applied-ai:26.7.0.0.0", **no_login}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": public, **no_login}, True),
