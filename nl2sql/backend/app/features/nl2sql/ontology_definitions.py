@@ -83,7 +83,9 @@ class DefinitionMapping(DefinitionContract):
     owner: str
     object_name: str
     column_name: str = ""
-    expression_sql: str = ""
+    expression_sql: str = Field(
+        default="", description="この表の列だけを使う式。列そのものへの対応は空欄。"
+    )
 
     @field_validator("column_name")
     @classmethod
@@ -183,7 +185,9 @@ class LinkTypeDefinition(DefinitionBase):
         "unknown"
     )
     optional: bool = True
-    join_expression_sql: str = ""
+    join_expression_sql: str = Field(
+        default="", description="起点と終点を結ぶ SQL 条件。両端の列対応にはこの式を書かない。"
+    )
     intermediary_object: str = ""
     valid_time_ja: str = ""
 
