@@ -20,6 +20,7 @@ from manage import database_action  # noqa: E402 - cloud-init が同じ場所に
 SETTINGS = Path("/etc/paf/settings.json")
 DATABASE_READY = Path("/var/lib/paf/database-ready")
 WALLET = Path("/etc/paf/wallet.zip")
+SAVED_PUBLIC_IP = Path("/var/lib/paf/public_ip")
 # ADMIN の認証の拒否を再試行で繰り返すと、共有 ADB の ADMIN がロックされ Suite も巻き込む。
 ADMIN_REJECTED = Path("/var/lib/paf/admin-rejected")
 
@@ -34,13 +35,19 @@ PUBLIC_IP_URLS = ("http://whatismyip.akamai.com/", "https://checkip.amazonaws.co
 
 def public_ip():
     # IMDS は公開 IP を返さないため、主 Compute と同じく外部に問い合わせる（#6403）。
+    # 照会が一時的に失敗したら、前回の値に戻す（証明書から公開 IP を外さない）。
     for url in PUBLIC_IP_URLS:
         try:
             with urlopen(url, timeout=10) as response:
-                return ipaddress.IPv4Address(response.read().decode().strip())
+                found = ipaddress.IPv4Address(response.read().decode().strip())
         except (OSError, ValueError):
             continue
-    return None
+        SAVED_PUBLIC_IP.write_text(str(found))
+        return found
+    try:
+        return ipaddress.IPv4Address(SAVED_PUBLIC_IP.read_text().strip())
+    except (OSError, ValueError):
+        return None
 
 
 def certificates(cfg):

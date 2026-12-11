@@ -29,7 +29,9 @@ resource "oci_database_autonomous_database_wallet" "paf" {
   generate_type          = "SINGLE"
 }
 
-# user_data の上限に収めるため、主 Compute と同じく使わないファイルを除く。
+# user_data の上限に収めるため、主 Compute と同じく使わないファイル（Java 用の jks・ewallet.p12 など）を除く。
+# 公式の手順（deploy-from-image の Wallet の型）がコンテナに求めるのは ewallet.pem とそのパスワードの secret。
+# 完全な Wallet は 32 KB の上限を超える。
 data "external" "paf_wallet" {
   count   = var.deploy_paf ? 1 : 0
   program = ["bash", "${path.module}/extract_wallet.sh"]

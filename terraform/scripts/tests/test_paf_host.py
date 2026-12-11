@@ -56,6 +56,7 @@ class PafHostTests(unittest.TestCase):
         stack.enter_context(patch.object(self.host, "DATABASE_READY", self.base / "database-ready"))
         stack.enter_context(patch.object(self.host, "ADMIN_REJECTED", self.base / "admin-rejected"))
         stack.enter_context(patch.object(self.host, "WALLET", self.base / "wallet.zip"))
+        stack.enter_context(patch.object(self.host, "SAVED_PUBLIC_IP", self.base / "public_ip"))
         self.database = stack.enter_context(patch.object(self.host, "database_action"))
         self.host.oracledb.DatabaseError = type("DatabaseError", (Exception,), {})
         stack.enter_context(patch.object(self.host.os, "umask"))
@@ -170,6 +171,10 @@ class PafHostTests(unittest.TestCase):
 
         with patch.object(self.host, "urlopen", side_effect=lambda *a, **k: Response(next(answers))):
             self.assertEqual(str(self.host.public_ip()), "203.0.113.7")
+        # 照会が失敗したら前回の値を使い、前回も無ければ None。
+        with patch.object(self.host, "urlopen", side_effect=OSError):
+            self.assertEqual(str(self.host.public_ip()), "203.0.113.7")
+        (self.base / "public_ip").unlink()
         with patch.object(self.host, "urlopen", side_effect=OSError):
             self.assertIsNone(self.host.public_ip())
 
