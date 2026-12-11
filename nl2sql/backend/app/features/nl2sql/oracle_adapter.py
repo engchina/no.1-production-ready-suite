@@ -3949,9 +3949,6 @@ class OracleNl2SqlAdapter:
         profile は引数で渡し、session の profile（`DBMS_CLOUD_AI.SET_PROFILE`）は変えないため、
         アプリの接続の pool（`runtime_connection`。actor の種類ごとに別の pool）から借りる（#904）。
         """
-        effective_attributes: dict[str, Any] = dict(attributes or {})
-        if self.settings.oracle_deepsec_enabled:
-            effective_attributes.update(comments=False, annotations=False, constraints=False)
         with observed_span(
             "oracle.select_ai",
             kind="client",
@@ -3969,7 +3966,7 @@ class OracleNl2SqlAdapter:
                     "prompt": question,
                     "profile_name": profile_name,
                     "action": action,
-                    **({"attributes": effective_attributes} if effective_attributes else {}),
+                    **({"attributes": attributes} if attributes else {}),
                 }
             )
             connection = (
@@ -3985,8 +3982,8 @@ class OracleNl2SqlAdapter:
                     "profile_name": profile_name,
                     "action": action,
                 }
-                if effective_attributes:
-                    binds["attributes"] = json.dumps(effective_attributes, ensure_ascii=False)
+                if attributes:
+                    binds["attributes"] = json.dumps(attributes, ensure_ascii=False)
                     cursor.execute(
                         """
                         SELECT DBMS_CLOUD_AI.GENERATE(
