@@ -720,3 +720,88 @@ def test_public_projection_binds_human_terms_to_the_original_sql() -> None:
     for c in safe.concepts:
         for a in c.attributes:
             assert ("注文番号" in a.qa_synonyms) == (c.table == "APP.ORDERS" and a.column == "ID")
+
+
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+def test_worker_inputs_follow_profile_for_different_execution_grants(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """D-6347。構築の受付と worker が実行時の列権限に左右されないことを確かめる。"""
+    import json
+    from dataclasses import replace
+
+    from test_nl2sql_ontology_access import _principal
+    from test_nl2sql_ontology_build import _STRUCTURED_PAYLOAD, _FakeEnterpriseAiClient
+
+    from app.features.nl2sql.models import SchemaColumnProfile
+    from app.security import service as security
+    from app.security.domain import DataEntitlementRecord
+    from app.security.request_actor import actor_scope
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", mode)
+    monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
+    actors = {}
+    for n, tab in enumerate(["ORDERS", "CUSTOMERS"]):
+        actor = replace(
+            _principal({"sales"}),
+            user_uuid=f"synthetic-manager-{n}",
+            permissions={"menu.ontology_build"},
+            data_entitlements=[
+                DataEntitlementRecord(
+                    entitlement_id=str(n),
+                    role_id="reader",
+                    resource_code="data",
+                    scope_code="column",
+                    capability="SELECT",
+                    target_owner="APP",
+                    target_object=tab,
+                    column_names=["ID"],
+                    apply_status="APPLIED",
+                )
+            ],
+        )
+        actors[actor.user_uuid] = actor
+    monkeypatch.setattr(
+        security,
+        "get_security_service",
+        lambda: SimpleNamespace(principal_for_worker=actors.__getitem__),
+    )
+    marker = "管理採取専用の合成標識"
+    seen = []
+    for enabled in (False, True):
+        monkeypatch.setattr(settings, "oracle_deepsec_enabled", enabled)
+        for actor_id in actors:
+            service: Any = _FakeLegacyNl2SqlService()
+            client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=mode == "legacy")
+            service._enterprise_ai_client = client
+            service._embedding_client = SimpleNamespace(is_configured=lambda: False)
+            raw = service.catalog.tables[0].columns[0]
+            raw.profile = SchemaColumnProfile(sampling="sampled")
+            raw.sample_values = [marker]
+            sampled_tables: list[list[tuple[str, dict[str, Any]]]] = []
+
+            def management_tables(
+                tables: list[Any], captured: list[list[tuple[str, dict[str, Any]]]] = sampled_tables
+            ) -> list[Any]:
+                captured.append([(t.qualified_name, t.model_dump(mode="json")) for t in tables])
+                return tables
+
+            service.management_profile_tables = management_tables
+            runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+            build = OntologyBuildService(runtime)
+            with actor_scope(actor_id):
+                job = build.run_persisted(build.start("sales", business_text="合成の指示").id)
+            assert job.status == "succeeded", job.error_message_ja
+            if mode == "auto":
+                assert sampled_tables
+                assert {t for t, _ in sampled_tables[0]} == {"APP.ORDERS", "APP.CUSTOMERS"}
+                assert marker in job.markdown_output
+                inputs = json.dumps(sampled_tables, ensure_ascii=False)
+            else:
+                schema = json.loads(client.contexts[0])
+                assert {t["object"] for t in schema["objects"]} == {"APP.ORDERS", "APP.CUSTOMERS"}
+                assert marker not in str(client.contexts)
+                inputs = client.contexts[0]
+            seen.append((inputs, job.markdown_output))
+    assert len(set(seen)) == 1
