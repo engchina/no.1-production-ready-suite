@@ -41,6 +41,7 @@ from app.features.nl2sql.models import (
     Nl2SqlProfile,
     PreviewRequest,
     ProfilePatchRequest,
+    SchemaAnnotation,
     SchemaCatalog,
     SchemaColumn,
     SchemaRefreshJob,
@@ -1048,6 +1049,45 @@ def test_enterprise_ai_direct_uses_incremental_schema_when_legacy_catalog_is_emp
     assert "table APP.ORDERS" in context
     assert "column ID" in context
     assert "APP.PAYMENTS" not in context
+
+
+@pytest.mark.parametrize("deepsec", [False, True])
+@pytest.mark.parametrize("comments", [False, True])
+@pytest.mark.parametrize("annotations", [False, True])
+def test_direct_prompt_uses_profile_dictionary_switches(
+    monkeypatch: pytest.MonkeyPatch, deepsec: bool, comments: bool, annotations: bool
+) -> None:
+    from app.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
+    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
+    table = _table("T1", comment="table_comment_value")
+    table.annotations = [SchemaAnnotation(name="table_note", value="table_annotation_value")]
+    table.columns[0].comment = "column_comment_value"
+    table.columns[0].annotations = [
+        SchemaAnnotation(name="col_note", value="column_annotation_value")
+    ]
+    table.columns[0].sample_values = ["management_sample_value"]
+    _apply_incremental_catalog(repository, SchemaCatalog(refreshed_at="now", tables=[table]))
+    profile = Nl2SqlProfile(id="profile-a", name="A", allowed_tables=["APP.T1"])
+    profile.select_ai_config.comments = comments
+    profile.select_ai_config.annotations = annotations
+    repository.save_profile(profile, expected_etag=None)
+    service = _incremental_service(repository)
+    client = _FakeEnterpriseAiClient('{"sql":"SELECT ID FROM APP.T1","explanation":"一覧"}')
+    service._enterprise_ai_client = client  # noqa: SLF001
+    service.preview(
+        PreviewRequest(
+            question="一覧", engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT, profile_id=profile.id
+        )
+    )
+    context = client.calls[0]["context"]
+    assert ("table_comment_value" in context) == comments
+    assert ("column_comment_value" in context) == comments
+    assert ("table_annotation_value" in context) == annotations
+    assert ("column_annotation_value" in context) == annotations
+    assert "management_sample_value" not in context
+    assert "APP.T1" in context
 
 
 def test_job_history_records_actor_user_uuid_in_incremental_store() -> None:
