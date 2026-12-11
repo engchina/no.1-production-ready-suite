@@ -374,7 +374,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         super().__init__(db)
         self.generated_sql = generated_sql
         self.questions: list[str] = []
-        self.attributes: list[dict[str, str] | None] = []
+        self.attributes: list[dict[str, Any] | None] = []
         self.actions: list[str] = []
 
     def generate_select_ai_sql(
@@ -383,7 +383,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         profile_name: str,
         question: str,
         action: str = "showsql",
-        attributes: dict[str, str] | None = None,
+        attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
         del profile_name, call_timeout_seconds
@@ -397,7 +397,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         *,
         profile_name: str,
         question: str,
-        attributes: dict[str, str] | None = None,
+        attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
         del profile_name, call_timeout_seconds
@@ -428,7 +428,7 @@ class _FailingSelectAiOracleAdapter(_QuestionCaptureOracleAdapter):
         profile_name: str,
         question: str,
         action: str = "showsql",
-        attributes: dict[str, str] | None = None,
+        attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
         del profile_name, action, attributes, call_timeout_seconds
@@ -1157,6 +1157,7 @@ def test_select_ai_request_overrides_use_effective_profile_context() -> None:
 
     assert adapter.attributes
     attributes = adapter.attributes[0] or {}
+    assert attributes["case_sensitive_values"] is True
     assert attributes["role"] == "今回だけ CFO 向けに説明するアシスタント"
     instructions = attributes["additional_instructions"]
     assert "## 業務説明" not in instructions
@@ -1620,9 +1621,11 @@ def test_select_ai_agent_receives_published_markdown_in_user_prompt() -> None:
     )
 
     assert generated.engine == Nl2SqlEngine.SELECT_AI_AGENT
-    assert adapter.questions == [
-        "請求金額を確認したい\n\n確認済み Ontology コンテキスト:\n\n" + published_markdown
-    ]
+    assert len(adapter.questions) == 1
+    assert adapter.questions[0].startswith("請求金額を確認したい\n\n")
+    assert "格納値と指定値をそのまま比較" in adapter.questions[0]
+    assert "大文字と小文字を区別しない照合が求められた場合" in adapter.questions[0]
+    assert adapter.questions[0].endswith("確認済み Ontology コンテキスト:\n\n" + published_markdown)
     assert "question_effective:" not in adapter.questions[0]
 
 
@@ -2184,6 +2187,7 @@ def test_select_ai_dictionary_attributes_follow_the_profile(
     profile.select_ai_config.annotations = annotations
     attributes = service.build_select_ai_profile_attributes(profile)
     assert (attributes["comments"], attributes["annotations"]) == (comments, annotations)
+    assert attributes["case_sensitive_values"] is True
     adapter.generate_select_ai_text(profile_name="SYNTHETIC_PROFILE", question="件数")
     params = fake_db.executed_params[-1]
     assert params and "attributes" not in params

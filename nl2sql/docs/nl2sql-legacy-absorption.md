@@ -133,3 +133,9 @@ procedure 型 signature の両方をサポートする。
 - table mutation の実行は `NL2SQL_` prefix の disposable allowed table に限定する。
 - 画面では、実行確認語が一致するまで実行のボタンを押せない（上の「今の画面との対応」）。
 - API の応答は `executed`、`status`、`runtime`、`warning`、対象 asset/table/object を返す。
+
+### Select AI の文字列比較（#6415）
+
+Oracle の `case_sensitive_values` は、省略すると `false` になり、文字列を大文字・小文字の違いを無視して比較するようモデルに指示する。製品が作成・同期する Oracle プロファイルでは `true` を指定する。通常の Select AI では生成と Show Prompt の呼び出しにも同じ値を渡す。Oracle 側で個別に設定した値は、呼び出し自体では書き換えない。次の管理操作による同期では製品の値を使う。
+
+Select AI Agent の既存の SHOWSQL ツールは保存済みの Oracle プロファイルを使うため、質問には、値の一致は格納値のまま比較し、質問や業務プロファイルで大文字・小文字を区別しない照合が求められていればその指定に従うという指示を添える。生成済み SQL を文字列置換せず、Oracle が返した SQL は通常の検証・実行経路で扱う。[Oracle DBMS_CLOUD_AI プロファイル属性](https://docs.oracle.com/en/cloud/paas/autonomous-database/serverless/adbsb/dbms-cloud-ai-package.html)

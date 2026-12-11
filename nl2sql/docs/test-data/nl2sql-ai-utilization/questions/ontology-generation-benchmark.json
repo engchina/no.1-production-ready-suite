@@ -1,0 +1,608 @@
+{
+  "tables": [
+    {
+      "name": "XC6415_AREA",
+      "create_sql": "CREATE TABLE XC6415_AREA (AREA_KEY NUMBER PRIMARY KEY, LABEL VARCHAR2(12) NOT NULL)",
+      "comment": "製造地域",
+      "column_comments": {},
+      "columns": [
+        "AREA_KEY",
+        "LABEL"
+      ],
+      "rows": [
+        [
+          1,
+          "東"
+        ],
+        [
+          2,
+          "西"
+        ],
+        [
+          3,
+          "北"
+        ],
+        [
+          4,
+          "南"
+        ],
+        [
+          5,
+          "中央"
+        ]
+      ]
+    },
+    {
+      "name": "XC6415_CELL",
+      "create_sql": "CREATE TABLE XC6415_CELL (CELL_KEY NUMBER PRIMARY KEY, AREA_KEY NUMBER NOT NULL REFERENCES XC6415_AREA(AREA_KEY), MODE_CODE VARCHAR2(1) NOT NULL)",
+      "comment": "製造ライン。稼働区分 A は自動、B は手動。",
+      "column_comments": {},
+      "columns": [
+        "CELL_KEY",
+        "AREA_KEY",
+        "MODE_CODE"
+      ],
+      "rows": [
+        [
+          11,
+          1,
+          "A"
+        ],
+        [
+          12,
+          1,
+          "B"
+        ],
+        [
+          21,
+          2,
+          "A"
+        ],
+        [
+          31,
+          3,
+          "B"
+        ],
+        [
+          13,
+          1,
+          "A"
+        ],
+        [
+          41,
+          4,
+          "A"
+        ],
+        [
+          42,
+          4,
+          "B"
+        ],
+        [
+          901,
+          1,
+          "a"
+        ],
+        [
+          902,
+          1,
+          "b"
+        ]
+      ]
+    },
+    {
+      "name": "XC6415_BATCH",
+      "create_sql": "CREATE TABLE XC6415_BATCH (BATCH_KEY NUMBER PRIMARY KEY, LINE_REF NUMBER NOT NULL, QTY NUMBER(10,0) NOT NULL CHECK (QTY>0), REJECTED NUMBER(10,0) NOT NULL, CHECK (REJECTED>=0 AND REJECTED<=QTY))",
+      "comment": "製造ロット。LINE_REF は製造ラインの番号。 QTY と REJECTED は整数の個数。QTY は正、REJECTED は 0 以上。",
+      "column_comments": {
+        "QTY": "検査した個数",
+        "REJECTED": "不合格の個数"
+      },
+      "columns": [
+        "BATCH_KEY",
+        "LINE_REF",
+        "QTY",
+        "REJECTED"
+      ],
+      "rows": [
+        [
+          101,
+          11,
+          12,
+          1
+        ],
+        [
+          102,
+          11,
+          7,
+          0
+        ],
+        [
+          103,
+          12,
+          5,
+          2
+        ],
+        [
+          104,
+          21,
+          9,
+          1
+        ],
+        [
+          105,
+          21,
+          13,
+          0
+        ],
+        [
+          106,
+          41,
+          6,
+          0
+        ],
+        [
+          107,
+          42,
+          4,
+          1
+        ],
+        [
+          108,
+          11,
+          9,
+          0
+        ],
+        [
+          109,
+          13,
+          10,
+          1
+        ],
+        [
+          113,
+          41,
+          13,
+          0
+        ],
+        [
+          111,
+          42,
+          13,
+          1
+        ],
+        [
+          110,
+          13,
+          15,
+          6
+        ],
+        [
+          910,
+          901,
+          10,
+          0
+        ],
+        [
+          911,
+          902,
+          12,
+          0
+        ]
+      ]
+    },
+    {
+      "name": "XC6415_CLASS",
+      "create_sql": "CREATE TABLE XC6415_CLASS (CLASS_KEY NUMBER PRIMARY KEY, LABEL VARCHAR2(12) NOT NULL)",
+      "comment": "監査分類のマスター。LABEL は監査分類名。 分類は CLASS_KEY で区別し、LABEL は重複できる。",
+      "column_comments": {},
+      "columns": [
+        "CLASS_KEY",
+        "LABEL"
+      ],
+      "rows": [
+        [
+          1,
+          "外観"
+        ],
+        [
+          2,
+          "計量"
+        ],
+        [
+          3,
+          "包装"
+        ],
+        [
+          4,
+          "外観"
+        ]
+      ]
+    },
+    {
+      "name": "XC6415_AUDIT",
+      "create_sql": "CREATE TABLE XC6415_AUDIT (AUDIT_KEY NUMBER PRIMARY KEY, BATCH_KEY NUMBER NOT NULL REFERENCES XC6415_BATCH(BATCH_KEY), CLASS_KEY NUMBER REFERENCES XC6415_CLASS(CLASS_KEY), POINTS NUMBER NOT NULL)",
+      "comment": "ロットに対する監査記録。分類が未設定の監査もある。POINTS は指摘点数。",
+      "column_comments": {},
+      "columns": [
+        "AUDIT_KEY",
+        "BATCH_KEY",
+        "CLASS_KEY",
+        "POINTS"
+      ],
+      "rows": [
+        [
+          401,
+          101,
+          1,
+          2
+        ],
+        [
+          402,
+          101,
+          2,
+          3
+        ],
+        [
+          403,
+          103,
+          1,
+          4
+        ],
+        [
+          404,
+          104,
+          null,
+          3
+        ],
+        [
+          405,
+          108,
+          1,
+          0
+        ],
+        [
+          406,
+          109,
+          2,
+          1
+        ],
+        [
+          407,
+          104,
+          4,
+          5
+        ],
+        [
+          408,
+          104,
+          null,
+          1
+        ]
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "S01",
+      "question": "ロットは全部で何件ですか。",
+      "expected_sql": "SELECT COUNT(*) FROM XC6415_BATCH",
+      "ordered": false,
+      "expected_rows": [
+        [
+          14
+        ]
+      ]
+    },
+    {
+      "id": "S02",
+      "question": "検査した個数の合計を教えてください。",
+      "expected_sql": "SELECT SUM(QTY) FROM XC6415_BATCH",
+      "ordered": false,
+      "expected_rows": [
+        [
+          138
+        ]
+      ]
+    },
+    {
+      "id": "S03",
+      "question": "不合格個数は 0 以上の整数です。不合格が 1 個以上あったロットの番号を昇順で教えてください。",
+      "expected_sql": "SELECT BATCH_KEY FROM XC6415_BATCH WHERE REJECTED > 0 ORDER BY BATCH_KEY",
+      "ordered": true,
+      "expected_rows": [
+        [
+          101
+        ],
+        [
+          103
+        ],
+        [
+          104
+        ],
+        [
+          107
+        ],
+        [
+          109
+        ],
+        [
+          110
+        ],
+        [
+          111
+        ]
+      ]
+    },
+    {
+      "id": "S04",
+      "question": "東の地域にある自動ラインの番号を教えてください。 稼働区分は大文字の A と完全一致する行だけを対象とし、小文字は含めないでください。",
+      "expected_sql": "SELECT c.CELL_KEY FROM XC6415_CELL c JOIN XC6415_AREA a ON c.AREA_KEY=a.AREA_KEY WHERE a.LABEL='東' AND c.MODE_CODE='A'",
+      "ordered": false,
+      "expected_rows": [
+        [
+          11
+        ],
+        [
+          13
+        ]
+      ]
+    },
+    {
+      "id": "S05",
+      "question": "手動ラインで検査した個数の合計を教えてください。 稼働区分は大文字の B と完全一致する行だけを対象とし、小文字は含めないでください。",
+      "expected_sql": "SELECT SUM(b.QTY) FROM XC6415_BATCH b JOIN XC6415_CELL c ON b.LINE_REF=c.CELL_KEY WHERE c.MODE_CODE='B'",
+      "ordered": false,
+      "expected_rows": [
+        [
+          22
+        ]
+      ]
+    },
+    {
+      "id": "S06",
+      "question": "ロットが一件もないラインの番号を教えてください。",
+      "expected_sql": "SELECT c.CELL_KEY FROM XC6415_CELL c WHERE NOT EXISTS (SELECT 1 FROM XC6415_BATCH b WHERE b.LINE_REF=c.CELL_KEY)",
+      "ordered": false,
+      "expected_rows": [
+        [
+          31
+        ]
+      ]
+    },
+    {
+      "id": "S07",
+      "question": "製造地域ごとに合格個数（検査個数から不合格個数を引いた数）を合計し、地域名と合格数を表示してください。ラインがない地域も、ラインはあってもロットがない地域も、ゼロで含めてください。",
+      "expected_sql": "SELECT a.LABEL, COALESCE(SUM(b.QTY-b.REJECTED),0) FROM XC6415_AREA a LEFT JOIN XC6415_CELL c ON c.AREA_KEY=a.AREA_KEY LEFT JOIN XC6415_BATCH b ON b.LINE_REF=c.CELL_KEY GROUP BY a.AREA_KEY,a.LABEL",
+      "ordered": false,
+      "expected_rows": [
+        [
+          "東",
+          70
+        ],
+        [
+          "西",
+          21
+        ],
+        [
+          "北",
+          0
+        ],
+        [
+          "南",
+          34
+        ],
+        [
+          "中央",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "S08",
+      "question": "検査個数に対する不合格個数の割合が最も高いロット番号をすべて表示してください。同率首位が複数あれば全件を返してください。",
+      "expected_sql": "SELECT BATCH_KEY FROM XC6415_BATCH WHERE REJECTED/QTY=(SELECT MAX(REJECTED/QTY) FROM XC6415_BATCH)",
+      "ordered": false,
+      "expected_rows": [
+        [
+          103
+        ],
+        [
+          110
+        ]
+      ]
+    },
+    {
+      "id": "S09",
+      "question": "監査記録のあるロットはいくつありますか。同じロットは一度だけ数えてください。",
+      "expected_sql": "SELECT COUNT(DISTINCT BATCH_KEY) FROM XC6415_AUDIT",
+      "ordered": false,
+      "expected_rows": [
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "id": "S10",
+      "question": "監査分類がまだ設定されていない監査の番号を昇順で表示してください。",
+      "expected_sql": "SELECT AUDIT_KEY FROM XC6415_AUDIT WHERE CLASS_KEY IS NULL ORDER BY AUDIT_KEY",
+      "ordered": true,
+      "expected_rows": [
+        [
+          404
+        ],
+        [
+          408
+        ]
+      ]
+    },
+    {
+      "id": "S11",
+      "question": "一度も利用されていない監査分類の名前を表示してください。",
+      "expected_sql": "SELECT e.LABEL FROM XC6415_CLASS e WHERE NOT EXISTS (SELECT 1 FROM XC6415_AUDIT d WHERE d.CLASS_KEY=e.CLASS_KEY)",
+      "ordered": false,
+      "expected_rows": [
+        [
+          "包装"
+        ]
+      ]
+    },
+    {
+      "id": "S12",
+      "question": "ロット別の監査記録が 2 件以上のものについて、ロット番号と監査記録数を表示してください。各監査は必ず 1 つのロットに属します。監査分類が未設定の記録も 1 件と数えてください。",
+      "expected_sql": "SELECT BATCH_KEY,COUNT(*) FROM XC6415_AUDIT GROUP BY BATCH_KEY HAVING COUNT(*)>=2",
+      "ordered": false,
+      "expected_rows": [
+        [
+          101,
+          2
+        ],
+        [
+          104,
+          3
+        ]
+      ]
+    },
+    {
+      "id": "S13",
+      "question": "監査分類番号ごとに指摘点数を合計し、分類名と合計の 2 列を表示してください。同名でも分類番号が異なれば別の行にしてください。未使用の分類はゼロ、分類未設定の記録は除きます。",
+      "expected_sql": "SELECT e.LABEL,COALESCE(SUM(d.POINTS),0) FROM XC6415_CLASS e LEFT JOIN XC6415_AUDIT d ON e.CLASS_KEY=d.CLASS_KEY GROUP BY e.CLASS_KEY,e.LABEL",
+      "ordered": false,
+      "expected_rows": [
+        [
+          "外観",
+          6
+        ],
+        [
+          "計量",
+          4
+        ],
+        [
+          "包装",
+          0
+        ],
+        [
+          "外観",
+          5
+        ]
+      ]
+    },
+    {
+      "id": "S14",
+      "question": "東の製造地域で検査したロットに対する、計量分類の監査の指摘点数の合計はいくつですか。",
+      "expected_sql": "SELECT SUM(d.POINTS) FROM XC6415_AUDIT d JOIN XC6415_CLASS e ON e.CLASS_KEY=d.CLASS_KEY JOIN XC6415_BATCH b ON b.BATCH_KEY=d.BATCH_KEY JOIN XC6415_CELL c ON c.CELL_KEY=b.LINE_REF JOIN XC6415_AREA a ON a.AREA_KEY=c.AREA_KEY WHERE a.LABEL='東' AND e.LABEL='計量'",
+      "ordered": false,
+      "expected_rows": [
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "S15",
+      "question": "検査個数が全ロットの平均検査個数より多いロット番号を昇順に並べてください。",
+      "expected_sql": "SELECT BATCH_KEY FROM XC6415_BATCH WHERE QTY>(SELECT AVG(QTY) FROM XC6415_BATCH) ORDER BY BATCH_KEY",
+      "ordered": true,
+      "expected_rows": [
+        [
+          101
+        ],
+        [
+          105
+        ],
+        [
+          109
+        ],
+        [
+          110
+        ],
+        [
+          111
+        ],
+        [
+          113
+        ],
+        [
+          910
+        ],
+        [
+          911
+        ]
+      ]
+    },
+    {
+      "id": "S16",
+      "question": "不合格がゼロだったロットのある製造地域の名前を、重複なく表示してください。",
+      "expected_sql": "SELECT DISTINCT a.LABEL FROM XC6415_AREA a JOIN XC6415_CELL c ON a.AREA_KEY=c.AREA_KEY JOIN XC6415_BATCH b ON c.CELL_KEY=b.LINE_REF WHERE b.REJECTED=0",
+      "ordered": false,
+      "expected_rows": [
+        [
+          "東"
+        ],
+        [
+          "西"
+        ],
+        [
+          "南"
+        ]
+      ]
+    },
+    {
+      "id": "S17",
+      "question": "検査個数の降順、同数ならロット番号の昇順で全ロットを並べ、先頭 3 件のロット番号だけをその順で表示してください。3 位で同数でも 3 件までとします。",
+      "expected_sql": "SELECT BATCH_KEY FROM XC6415_BATCH ORDER BY QTY DESC,BATCH_KEY FETCH FIRST 3 ROWS ONLY",
+      "ordered": true,
+      "expected_rows": [
+        [
+          110
+        ],
+        [
+          105
+        ],
+        [
+          111
+        ]
+      ]
+    },
+    {
+      "id": "S18",
+      "question": "東の製造地域の自動ラインで、検査個数が9以上だったロットはいくつありますか。 稼働区分は大文字の A と完全一致する行だけを対象とし、小文字は含めないでください。",
+      "expected_sql": "SELECT COUNT(*) FROM XC6415_BATCH b JOIN XC6415_CELL c ON c.CELL_KEY=b.LINE_REF JOIN XC6415_AREA a ON a.AREA_KEY=c.AREA_KEY WHERE a.LABEL='東' AND c.MODE_CODE='A' AND b.QTY>=9",
+      "ordered": false,
+      "expected_rows": [
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "S19",
+      "question": "不合格があるのに監査記録がないロットの番号を昇順で示してください。",
+      "expected_sql": "SELECT b.BATCH_KEY FROM XC6415_BATCH b WHERE b.REJECTED>0 AND NOT EXISTS (SELECT 1 FROM XC6415_AUDIT d WHERE d.BATCH_KEY=b.BATCH_KEY) ORDER BY b.BATCH_KEY",
+      "ordered": true,
+      "expected_rows": [
+        [
+          107
+        ],
+        [
+          110
+        ],
+        [
+          111
+        ]
+      ]
+    },
+    {
+      "id": "S20",
+      "question": "監査が少なくとも一件あるロットについて、ロットの検査個数を合計してください。同じロットは一度だけ集計してください。",
+      "expected_sql": "SELECT SUM(b.QTY) FROM XC6415_BATCH b WHERE EXISTS (SELECT 1 FROM XC6415_AUDIT d WHERE d.BATCH_KEY=b.BATCH_KEY)",
+      "ordered": false,
+      "expected_rows": [
+        [
+          45
+        ]
+      ]
+    }
+  ]
+}

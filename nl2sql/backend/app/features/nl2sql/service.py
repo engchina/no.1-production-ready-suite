@@ -3232,6 +3232,16 @@ def _elapsed_ms(started: float) -> int:
 _SELECT_AI_AGENT_RUN_TOOL_PREFIX = "run_tool:"
 
 
+def _select_ai_comparison_question(question: str) -> str:
+    """既存の Agent の SHOWSQL ツールにも、元の質問と比較の基準を一緒に渡す。"""
+    return (
+        f"{question}\n\n## Step 1: 文字列の比較条件を確認する\n"
+        "- 文字列の値を等しいかどうかで絞るときは、格納値と指定値をそのまま比較します。"
+        "質問や業務プロファイルで大文字と小文字を区別しない照合が求められた場合は、"
+        "その指定に従って比較してください。"
+    )
+
+
 def _select_ai_agent_run_mode(conversation_id: str) -> tuple[str, str]:
     """Select AI Agent の実行が RUN_TEAM か、RUN_TOOL への切り替えかと、その警告を返す（#1681）。
 
@@ -8376,7 +8386,7 @@ class Nl2SqlService:
                 if ontology_instructions
                 else requirement_block
             )
-        attributes: dict[str, Any] = {}
+        attributes: dict[str, Any] = {"case_sensitive_values": True}
         request_instructions = overrides.additional_instructions if overrides is not None else ""
         role = (
             overrides.role.strip() if overrides is not None else ""
@@ -8440,6 +8450,7 @@ class Nl2SqlService:
         config = profile.select_ai_config
         attributes: dict[str, Any] = {
             "provider": "oci",
+            "case_sensitive_values": True,
             "enforce_object_list": config.enforce_object_list,
             "comments": config.comments,
             "annotations": config.annotations,
@@ -22708,7 +22719,7 @@ class Nl2SqlService:
             sql, conversation_id = self._oracle_adapter.run_select_ai_agent_team(
                 team_name=team_name,
                 expected_profile=self._select_ai_profile_name(profile),
-                question=request.prompt,
+                question=_select_ai_comparison_question(request.prompt),
                 tool_name=self._select_ai_agent_asset_names(profile)["tool"],
                 conversation_id=request.conversation_id.strip() or None,
             )
@@ -22791,13 +22802,18 @@ class Nl2SqlService:
         )
         if self._use_oracle_runtime():
             self._assert_select_ai_scope_ready(profile)
+            generation_only = (
+                self._select_ai_agent_asset_names(profile)["tool"].upper()
+                == request.tool_name.strip().upper()
+            )
             sql, conversation_id = self._oracle_adapter.run_select_ai_agent_tool(
                 tool_name=request.tool_name,
-                question=request.prompt,
-                generation_only=(
-                    self._select_ai_agent_asset_names(profile)["tool"].upper()
-                    == request.tool_name.strip().upper()
+                question=(
+                    _select_ai_comparison_question(request.prompt)
+                    if generation_only
+                    else request.prompt
                 ),
+                generation_only=generation_only,
             )
             return AgentTeamRunData(
                 team_name="",
@@ -26369,6 +26385,7 @@ class Nl2SqlService:
                     }
                 )
         else:
+            runtime_question = _select_ai_comparison_question(runtime_question)
             team_name = self._select_ai_runtime_team_name(profile)
             tool_name = self._select_ai_agent_asset_names(profile)["tool"]
             if ontology_instructions:

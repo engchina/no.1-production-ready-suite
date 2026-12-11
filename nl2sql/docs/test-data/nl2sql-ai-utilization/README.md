@@ -4,7 +4,7 @@ version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-12-07
+updated: 2026-12-11
 ---
 
 # NL2SQL AI 活用 テストデータ
@@ -21,6 +21,8 @@ updated: 2026-12-07
 | `questions/` | 自然言語質問、rewrite、edge case 入力 |
 | `schema/` | profile / schema をまとめて確認する補助 fixture |
 | `history/` | 履歴・feedback 検証用の補助 fixture |
+
+[オントロジーを使う SQL 生成の合成 20 問](questions/ontology-generation-benchmark.json) は、専用の空の Oracle スキーマに `tables` の順で表・注釈（COMMENT）・行を作り、`cases` の質問・参照 SQL・期待行で照合する。行の列順は `columns` に従い、`ordered` が false の問題では重複を保って順序だけを無視する。
 
 ## 注意
 
