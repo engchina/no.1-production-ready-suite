@@ -1661,7 +1661,7 @@ class QualityEvaluationService:
     ) -> QualityEvaluationJudge:
         profile = self._nl2sql.get_profile(profile_id)
         allowed = self._nl2sql.resolve_allowed_objects(profile_id, AllowedObjects())
-        catalog = self._nl2sql._generation_schema_catalog(profile, allowed)  # noqa: SLF001
+        catalog = self._nl2sql._generation_schema_catalog(profile, allowed, for_model=True)  # noqa: SLF001
         schema_context = self._nl2sql._enterprise_ai_schema_context(  # noqa: SLF001
             profile=profile,
             allowed=allowed,
