@@ -369,9 +369,11 @@ def test_markdown_state_does_not_show_global_published_revision_before_profile_w
     assert state.published_markdown == ""
 
 
+@pytest.mark.parametrize("deepsec", [False, True])
 def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
+    deepsec: bool,
 ) -> None:
     runtime, _store, legacy = harness
     legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
@@ -392,6 +394,7 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
     )
     from app.settings import get_settings
 
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
     parser = Parser(model())
     first_state = runtime.save_ontology_markdown_draft(
@@ -414,6 +417,20 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
         None,
     )
     published_state = runtime.ontology_markdown_state("sales")
+    if deepsec:
+        assert runtime.published_release_id("sales") == published.revision_id
+        projected = workspace.snapshot("sales", published.revision_id)
+        assert projected and "APP.ORDERS" in projected["markdown"]
+        assert "受注番号で識別" not in str(projected)
+        assert "受注番号で識別" in published_state.published_markdown
+        assert projected["definitions"] == [] and projected["artifacts"] == {}
+        assert (
+            not {"management", "unit_review_records", "data_report", "findings"} & projected.keys()
+        )
+        again = workspace.prepare("sales", published_state.draft_etag, "same-draft", None)
+        workspace.run_preparation("sales", again["id"])
+        checked = workspace.preparation("sales", again["id"])
+        assert checked["status"] == "ready" and checked["differences"] == []
     assert published_state.draft_revision is not None
     assert first_state.draft_revision is not None
     assert published_state.draft_revision.id == first_state.draft_revision.id

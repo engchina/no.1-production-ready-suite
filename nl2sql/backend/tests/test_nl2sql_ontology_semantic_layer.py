@@ -53,6 +53,25 @@ def test_build_and_publish_semantic_layer(monkeypatch: pytest.MonkeyPatch) -> No
         "publish",
         None,
     )
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.features.nl2sql.ontology_markdown_router import create_markdown_router
+
+    app = FastAPI()
+    app.include_router(create_markdown_router(lambda: runtime, pytest.fail))
+    with TestClient(app) as http:
+        receipt = http.get(
+            "/profiles/sales/ontology-markdown/publication-outcome", params={"key": "publish"}
+        )
+        assert (
+            receipt.status_code == 200
+            and receipt.json()["data"]["job"]["revision_id"] == release.revision_id
+        )
+        other = http.get(
+            "/profiles/other/ontology-markdown/publication-outcome", params={"key": "publish"}
+        )
+        assert other.json()["data"]["job"] is None
     saved = workspace.snapshot("sales", release.revision_id)
     assert saved and len(saved["semantic_layer"]["concepts"]) == 2
     assert all(c["embedding"] == [1.0] for c in saved["semantic_layer"]["concepts"])
@@ -561,3 +580,55 @@ def test_management_build_keeps_previous_release_if_catalog_objects_disappear(
         retried = build.run_persisted(build.start("sales", idempotency_key="retry").id)
         assert retried.status == "succeeded", retried.error_message_ja
         assert set(samples) == {"CUSTOMERS", "ORDERS"}
+
+
+def test_same_size_profile_change_stops_before_loading_management_samples() -> None:
+    import json
+
+    from app.features.nl2sql.ontology_semantic_build import scoped_tables
+
+    service: Any = _FakeLegacyNl2SqlService()
+    service.profile.allowed_tables = ["APP.ORDERS"]
+    runtime: Any = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    runtime.prepare_build_schema_context = lambda _: SimpleNamespace(
+        errors=[], schema_context=json.dumps({"objects": [{"object": "APP.CUSTOMERS"}]})
+    )
+    service.management_profile_tables = lambda _: pytest.fail("異なる範囲の列を読みました")
+    with pytest.raises(ValueError, match="変わりました"):
+        scoped_tables(runtime, "sales")
+
+
+def test_split_snapshot_allows_only_explicit_runtime_fields() -> None:
+    from app.features.nl2sql.ontology_definition_service import definition_fingerprint
+    from app.features.nl2sql.ontology_markdown_workspace import SNAPSHOT
+
+    service: Any = _FakeLegacyNl2SqlService()
+    runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    ws = MarkdownOntologyWorkspace(runtime)
+    marker = "管理専用の合成標識"
+    identity = SNAPSHOT + "_split_synthetic"
+    raw = dict(
+        id=identity,
+        profile_id="sales",
+        profile_hash="",
+        schema_hash="",
+        display_version=1,
+        published_at="",
+        source_revision_id="",
+        graph={},
+        markdown="安全",
+        semantic_layer={},
+    )
+    for k in [
+        "management",
+        "findings",
+        "artifacts",
+        "unit_review_records",
+        "data_report",
+        "definitions",
+        "unclassified",
+    ]:
+        raw[k] = marker
+    record = ws.artifact("sales", identity, SNAPSHOT, raw)
+    assert record["content_hash"] == definition_fingerprint(raw)
+    assert marker not in str(ws.snapshot_from_record("sales", record))

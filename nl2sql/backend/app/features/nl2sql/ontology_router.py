@@ -1371,7 +1371,9 @@ class OntologyApiRuntime:
                     None,
                 )
                 if existing is not None:
-                    if self._artifact_content(existing) != self._artifact_content(document):
+                    if self._artifact_content(existing, management=True) != self._artifact_content(
+                        document, management=True
+                    ):
                         raise OntologyVersionConflictError(
                             "PUBLISHED_MARKDOWN_MISMATCH",
                             "公開済み Markdown が下書きと異なるため、自動で上書きできません。",
@@ -1383,7 +1385,7 @@ class OntologyApiRuntime:
                         profile_id=document_profile_id,
                         revision=ontology.revision,
                         artifact_type=_MARKDOWN_PUBLISHED_ARTIFACT_TYPE,
-                        markdown=self._artifact_content(document),
+                        markdown=self._artifact_content(document, management=True),
                         semantic_table_fingerprints=document.get("semantic_table_fingerprints"),
                         profile_version=self._profile_markdown_revision_version(
                             document_profile_id,
