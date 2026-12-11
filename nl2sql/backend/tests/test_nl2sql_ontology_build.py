@@ -126,6 +126,20 @@ class _FakeLegacyNl2SqlService:
             ],
         )
 
+    def _schema_sampling_rules(self) -> dict[tuple[str, str, str], str]:
+        return {}
+
+    def _schema_pii_detector(self) -> Any:
+        from app.features.nl2sql.db_profiling.pii_detector import PiiDetector
+
+        return PiiDetector()
+
+    def management_sampling_columns(self, tables: list[SchemaTable]) -> set[tuple[str, str, str]]:
+        from app.features.nl2sql.service import Nl2SqlService
+
+        service: Any = self
+        return Nl2SqlService.management_sampling_columns(service, tables)
+
     def _use_oracle_runtime(self) -> bool:
         return False
 

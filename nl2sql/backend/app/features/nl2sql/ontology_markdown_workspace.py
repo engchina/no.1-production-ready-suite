@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -21,10 +20,7 @@ from .ontology_definition_workspace import (
     authorize_definition_operation,
 )
 from .ontology_definitions import (
-    BusinessDefinition,
     DefinitionDataValidationRequest,
-    DefinitionSource,
-    ProfileOntologyBundle,
 )
 from .ontology_models import OntologyPublishJob, OntologyReasoningStatus, OntologyRevisionStatus
 from .ontology_service import (
@@ -33,9 +29,6 @@ from .ontology_service import (
     OntologyVersionConflictError,
 )
 from .ontology_store import OntologyVersionConflict, stable_ontology_id
-from .ontology_unified_model import (
-    DEFINITIONS,
-)
 
 # 公開版を無効にするのは、定義の検証結果が変わりうる変更(対象 object・列・型・制約・関係)だけ。
 # 統計(row_count)・コメント・業務名や Profile の用語集・etag の更新では SQL 生成を止めない。
@@ -596,48 +589,32 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
 
     def _prepare_semantic(self, profile_id: str, value: dict[str, Any]) -> None:
         from .ontology_semantic_build import check_confirmed_joins, scoped_tables
-        from .ontology_semantic_layer import parse_layer
+        from .ontology_semantic_layer import SemanticLayer, parse_layer
+        from .ontology_semantic_review import review_items
 
         layer = parse_layer(value["markdown"])
         tables, schema = scoped_tables(self.runtime, profile_id)
         check_confirmed_joins(layer, tables, schema, self.runtime.legacy_service)
-        value.update(semantic_layer=layer.model_dump(mode="json"), status="ready")
 
-    def _bundle(
-        self, value: dict[str, Any], definitions: list[BusinessDefinition] | None = None
-    ) -> ProfileOntologyBundle:
-        concepts = (
-            definitions
-            if definitions is not None
-            else DEFINITIONS.validate_python(value["definitions"])
+        current = review_items(layer)
+        prior = (
+            self.management_snapshot(profile_id, value["expected_head"])
+            if value["expected_head"]
+            else None
         )
-        markdown_lines = value["markdown"].splitlines()
-        evidence_lines = {
-            int(e.locator.split(":")[1])
-            for d in concepts
-            for e in d.evidence
-            if e.source_id == "markdown"
-            and re.fullmatch(r"line:[1-9][0-9]*", e.locator)
-            and int(e.locator.split(":")[1]) <= len(markdown_lines)
-        } | {1}
-        return ProfileOntologyBundle(
-            id=value["id"],
-            profile_id=value["profile_id"],
-            job_id=value["id"],
-            source_revision_id=value["source_revision_id"],
-            schema_fingerprint=value["schema_hash"],
-            profile_fingerprint=value["profile_hash"],
-            schema_context_fingerprint=value["schema_hash"],
-            definitions=concepts,
-            sources=[
-                DefinitionSource(
-                    source_id="markdown",
-                    locator=f"line:{line}",
-                    kind="manual",
-                    sha256=definition_fingerprint(value["markdown"]),
-                    text="\n".join(markdown_lines[line - 1 :]),
-                )
-                for line in sorted(evidence_lines)
+        before = (
+            review_items(SemanticLayer.model_validate(prior["semantic_layer"]))
+            if prior and prior.get("semantic_layer")
+            else {}
+        )
+        value.update(
+            semantic_layer=layer.model_dump(mode="json"),
+            status="ready",
+            definitions=list(current.values()),
+            differences=[
+                {"id": key, "before": before.get(key), "after": current.get(key)}
+                for key in sorted(before.keys() | current.keys())
+                if current.get(key) != before.get(key)
             ],
         )
 
@@ -647,10 +624,19 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         who = authorize_definition_operation(profile_id, actor, SQL_EXECUTE_PERMISSION)
         value = self.preparation(profile_id, identity)
         self._validate_confirmation(profile_id, value, value["draft_etag"])
-        from .ontology_definition_data_validation import check_data
+        from .ontology_semantic_build import scoped_tables
+        from .ontology_semantic_layer import SemanticLayer
+        from .ontology_semantic_review import review_data
 
         with actor_scope(who, is_system_admin=bool(actor and actor.is_system_admin)):
-            report = check_data(self.runtime, self._bundle(value), request)
+            tables, _schema = scoped_tables(self.runtime, profile_id)
+            report = review_data(
+                self.runtime.legacy_service,
+                SemanticLayer.model_validate(value["semantic_layer"]),
+                tables,
+                request,
+                value["markdown"],
+            )
         self._validate_confirmation(profile_id, value, value["draft_etag"])
         value["data_report"] = report
         return self._write(profile_id, identity, PREPARATION, value)

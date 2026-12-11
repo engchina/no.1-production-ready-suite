@@ -154,7 +154,7 @@ from .db_admin_chat_columns import (
     unknown_column_reason,
 )
 from .db_admin_chat_store import DbAdminChatStore
-from .db_profiling.catalog_profiling import profile_catalog_tables
+from .db_profiling.catalog_profiling import profile_catalog_tables, sampling_policy
 from .db_profiling.column_descriptions import (
     DESCRIPTION_BATCH_SIZE,
     ColumnDescriptionResult,
@@ -6579,6 +6579,26 @@ class Nl2SqlService:
         settings = get_settings()
         if not settings.nl2sql_schema_profiling_enabled or not tables:
             return tables, []
+        tables, warnings = profile_catalog_tables(
+            tables,
+            query_context=(
+                self._oracle_adapter.management_profiling_query
+                if management
+                else self._oracle_adapter.profiling_query
+            ),
+            rules=self._schema_sampling_rules(),
+            detector=self._schema_pii_detector(),
+            on_table=on_table,
+        )
+        if warnings:
+            logger.warning(
+                "schema_profiling_warnings",
+                extra={"warning_count": len(warnings), "table_count": len(tables)},
+            )
+        return tables, warnings
+
+    def _schema_pii_detector(self) -> PiiDetector:
+        settings = get_settings()
         backend = None
         if (
             settings.nl2sql_schema_profiling_pii_llm_enabled
@@ -6595,23 +6615,29 @@ class Nl2SqlService:
                     system_prompt=system_prompt,
                 )
             )
-        tables, warnings = profile_catalog_tables(
-            tables,
-            query_context=(
-                self._oracle_adapter.management_profiling_query
-                if management
-                else self._oracle_adapter.profiling_query
-            ),
-            rules=self._schema_sampling_rules(),
-            detector=PiiDetector(backend),
-            on_table=on_table,
-        )
-        if warnings:
-            logger.warning(
-                "schema_profiling_warnings",
-                extra={"warning_count": len(warnings), "table_count": len(tables)},
-            )
-        return tables, warnings
+        return PiiDetector(backend)
+
+    def management_sampling_columns(self, tables: list[SchemaTable]) -> set[tuple[str, str, str]]:
+        """管理用の値の検証にも、採取と同じ現在の列設定・個人情報判定を適用する。"""
+        if not get_settings().nl2sql_schema_profiling_enabled:
+            return set()
+        rules = self._schema_sampling_rules()
+        detector = self._schema_pii_detector()
+        allowed = set()
+        for table in tables:
+            _, overrides, pii, excluded = sampling_policy(table, rules, detector)
+            for column in table.columns:
+                name = column.column_name
+                if name in pii or name in excluded:
+                    continue
+                if (
+                    column.profile
+                    and column.profile.sampling in {"excluded", "pii"}
+                    and overrides[name] != "include"
+                ):
+                    continue
+                allowed.add((table.owner, table.table_name, name))
+        return allowed
 
     def _schema_sampling_rules(self) -> dict[tuple[str, str, str], str]:
         """列ごとの値の採取の上書き（`include` / `exclude`）。"""

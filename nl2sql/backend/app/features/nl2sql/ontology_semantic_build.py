@@ -356,6 +356,15 @@ def runtime_projection(layer: SemanticLayer, schema: dict[str, Any]) -> Semantic
     )
 
 
+def _sampling_fields(service: Any, tables: list[SchemaTable]) -> dict[str, tuple[SchemaTable, str]]:
+    allowed = service.management_sampling_columns(tables)
+    return {
+        key: (table, column)
+        for key, (table, column) in catalog_fields(tables).items()
+        if (table.owner, table.table_name, column) in allowed
+    }
+
+
 def check_confirmed_joins(
     layer: SemanticLayer, tables: list[SchemaTable], schema: dict[str, Any], service: Any
 ) -> None:
@@ -367,7 +376,7 @@ def check_confirmed_joins(
         return
     if not service._use_oracle_runtime():
         raise ValueError("宣言されていない結合の確認には認証済みのデータ接続が必要です。")
-    fields = catalog_fields(tables)
+    fields = _sampling_fields(service, tables)
     with service._oracle_adapter.management_profiling_query() as query:
         for j in remaining:
             if verified_containment(j.source, j.target, fields, query) is None:
@@ -457,6 +466,7 @@ def build_layer(
         (q["question"], q["sql"]) for q in previous.get("semantic_layer", {}).get("qa_pairs", [])
     ]
     reusable_join_tables = reused if prior_pairs == [(p.question, p.sql) for p in pairs] else set()
+    sampling_fields = None
     for prior_join in previous.get("semantic_layer", {}).get("joins", []):
         join = SemanticJoin.model_validate(prior_join)
         if (
@@ -466,6 +476,10 @@ def build_layer(
             )
             and _pair_key(join) not in known
         ):
+            if sampling_fields is None:
+                sampling_fields = _sampling_fields(service, tables)
+            if not all(k in sampling_fields for k in [*join.source, *join.target]):
+                continue
             join.is_default = False
             known[_pair_key(join)] = join
             joins.append(join)
@@ -534,6 +548,8 @@ def build_layer(
                         )
                     )
     if service._use_oracle_runtime() and proposed:
+        if sampling_fields is None:
+            sampling_fields = _sampling_fields(service, tables)
         with service._oracle_adapter.management_profiling_query() as query:
             for j in proposed:
                 checkpoint()
@@ -541,10 +557,10 @@ def build_layer(
                 if key in known:
                     known[key].evidence = list(dict.fromkeys(known[key].evidence + j.evidence))
                     continue
-                share = verified_containment(j.source, j.target, fields, query)
+                share = verified_containment(j.source, j.target, sampling_fields, query)
                 if j.evidence == ["Q/A の SQL の JOIN"]:
                     # 等号の左右は参照方向を表さない。両方向で含有率を実測する。
-                    reverse = verified_containment(j.target, j.source, fields, query)
+                    reverse = verified_containment(j.target, j.source, sampling_fields, query)
                     if reverse is not None and (share is None or reverse > share):
                         j.source, j.target = j.target, j.source
                         share = reverse

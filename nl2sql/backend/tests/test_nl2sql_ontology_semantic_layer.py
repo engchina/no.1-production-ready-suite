@@ -127,7 +127,7 @@ def test_incompatible_or_excluded_candidate_never_executes_sql() -> None:
     assert verified_containment([key], [target], fields, lambda sql: pytest.fail(sql)) is None
 
 
-def test_removed_qa_cannot_supply_an_incremental_join() -> None:
+def test_incremental_join_requires_current_qa_and_sampling_permission() -> None:
     from app.features.nl2sql.ontology_models import QaPair
     from app.features.nl2sql.ontology_semantic_build import build_layer
     from app.features.nl2sql.ontology_semantic_layer import SemanticJoin
@@ -148,6 +148,14 @@ def test_removed_qa_cannot_supply_an_incremental_join() -> None:
         "semantic_layer": layer.model_dump(mode="json"),
         "semantic_table_fingerprints": fingerprints,
     }
+    rules = {("APP", "CUSTOMERS", "ID"): "include"}
+    service._schema_sampling_rules = lambda: rules
+    reused, _ = build_layer(runtime, "sales", "", [qa], lambda: None, previous)
+    assert old_join.source in [j.source for j in reused.joins]
+    rules[("APP", "ORDERS", "ID")] = "exclude"
+    restricted, _ = build_layer(runtime, "sales", "", [qa], lambda: None, previous)
+    assert [j.source for j in restricted.joins] == [["APP.ORDERS.CUSTOMER_ID"]]
+    del rules[("APP", "ORDERS", "ID")]
     updated, _ = build_layer(runtime, "sales", "", [], lambda: None, previous)
     assert [j.source for j in updated.joins] == [["APP.ORDERS.CUSTOMER_ID"]]
 
@@ -341,6 +349,7 @@ def test_qa_real_containment_uses_the_referencing_side(equality: str) -> None:
     from app.features.nl2sql.ontology_semantic_build import build_layer
 
     service: Any = _FakeLegacyNl2SqlService()
+    service._schema_sampling_rules = lambda: {("APP", "CUSTOMERS", "ID"): "include"}
     service._use_oracle_runtime = lambda: True
     service._enterprise_ai_client = SimpleNamespace(is_configured=lambda: False)
     runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
@@ -805,3 +814,98 @@ def test_worker_inputs_follow_profile_for_different_execution_grants(
             inputs = json.dumps(sampled_tables, ensure_ascii=False)
             seen.append((inputs, job.markdown_output))
     assert len(set(seen)) == 1
+
+
+def test_inferred_joins_follow_current_sampling_policy_before_reading_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sqlite3
+    from contextlib import contextmanager
+
+    from app.features.nl2sql.models import SchemaColumn, SchemaColumnProfile
+    from app.features.nl2sql.ontology_semantic_build import check_confirmed_joins
+    from app.features.nl2sql.ontology_semantic_layer import (
+        Attribute,
+        Concept,
+        SemanticJoin,
+        SemanticLayer,
+    )
+
+    service: Any = _FakeLegacyNl2SqlService()
+    tables = service.catalog.tables
+    tables[0].columns.append(
+        SchemaColumn(column_name="EMAIL", logical_name="合成", data_type="NUMBER")
+    )
+    settings = get_settings()
+    monkeypatch.setattr(settings, "nl2sql_schema_profiling_enabled", True)
+    service._use_oracle_runtime = lambda: True
+    rules = {("APP", "CUSTOMERS", "ID"): "include"}
+    service._schema_sampling_rules = lambda: rules
+    statements: list[str] = []
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript("""
+            ATTACH ':memory:' AS APP;
+            CREATE TABLE APP.ORDERS(ID INTEGER, CUSTOMER_ID INTEGER, AMOUNT INTEGER, EMAIL INTEGER);
+            CREATE TABLE APP.CUSTOMERS(ID INTEGER, NAME TEXT);
+            INSERT INTO APP.ORDERS(ID,CUSTOMER_ID,AMOUNT)
+            VALUES (1,1,1),(2,2,2),(3,3,3),(4,4,4),(5,5,5);
+            INSERT INTO APP.CUSTOMERS(ID) SELECT ID FROM APP.ORDERS;
+        """)
+
+        @contextmanager
+        def connection() -> Iterator[Query]:
+            def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+                statements.append(sql)
+                return [], db.execute(sql).fetchall()
+
+            yield query
+
+        service._oracle_adapter = SimpleNamespace(management_profiling_query=connection)
+
+        def check(column: str, *, declared: bool = False) -> None:
+            left, right = f"APP.ORDERS.{column}", "APP.CUSTOMERS.ID"
+            layer = SemanticLayer(
+                concepts=[
+                    Concept(
+                        table="APP.ORDERS",
+                        name="合成 A",
+                        attributes=[Attribute(column=column, name=column)],
+                    ),
+                    Concept(
+                        table="APP.CUSTOMERS",
+                        name="合成 B",
+                        attributes=[Attribute(column="ID", name="ID")],
+                    ),
+                ],
+                joins=[SemanticJoin(source=[left], target=[right], evidence=["合成"])],
+            )
+            schema = {
+                "relationships": [
+                    {"kind": "foreign_key", "join_conditions": [{"left": left, "right": right}]}
+                ]
+                if declared
+                else []
+            }
+            check_confirmed_joins(layer, tables, schema, service)
+
+        check("AMOUNT")
+        assert len(statements) == 1
+        statements.clear()
+        # 保存直後は既存の採取結果が無効化され、列の profile は None に戻る。
+        rules[("APP", "ORDERS", "AMOUNT")] = "exclude"
+        with pytest.raises(ValueError, match="対応を確認"):
+            check("AMOUNT")
+        with pytest.raises(ValueError, match="対応を確認"):
+            check("EMAIL")
+        check("EMAIL", declared=True)
+        del rules[("APP", "ORDERS", "AMOUNT")]
+        tables[0].columns[2].profile = SchemaColumnProfile(sampling="pii")
+        with pytest.raises(ValueError, match="対応を確認"):
+            check("AMOUNT")
+        monkeypatch.setattr(settings, "nl2sql_schema_profiling_enabled", False)
+        with pytest.raises(ValueError, match="対応を確認"):
+            check("ID")
+        assert statements == []
+    finally:
+        db.close()
