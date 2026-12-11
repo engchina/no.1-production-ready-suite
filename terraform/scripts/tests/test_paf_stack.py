@@ -280,6 +280,24 @@ class PafCleanupTests(unittest.TestCase):
         stop.assert_called_once_with()
         self.assertEqual(self.ddl, [])
 
+    def test_rechecks_recreated_user_after_host_stops(self) -> None:
+        def recreate_user():
+            name = self.names[1]
+            original_id, profile = self.rows[name]
+            self.rows[name] = (original_id + 1, profile)
+
+        with self.assertRaises(ValueError):
+            self.manage.database_action(self.db, self.cfg, "delete", None, recreate_user)
+        self.assertEqual(self.ddl, [])
+
+    def test_rechecks_new_external_reference_after_host_stops(self) -> None:
+        def add_reference():
+            self.foreign_constraints = 1
+
+        with self.assertRaises(ValueError):
+            self.manage.database_action(self.db, self.cfg, "delete", None, add_reference)
+        self.assertEqual(self.ddl, [])
+
     def test_changed_identity_rejects_before_either_drop(self) -> None:
         for name in self.names:
             with self.subTest(name=name):
