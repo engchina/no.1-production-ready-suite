@@ -1438,7 +1438,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             status="succeeded",
             finished_at=datetime.now(UTC),
         )
-        from .result_units import confirmed_unit_records
+        from .result_units import confirmed_unit_records, public_result_units
 
         snapshot = dict(
             unit_review_records=confirmed_unit_records(
@@ -1518,6 +1518,13 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                 "markdown": render_layer(safe, for_generation=True),
                 "semantic_layer": safe.model_dump(mode="json"),
             }
+        )
+        snapshot["result_format_units"] = public_result_units(
+            DEFINITIONS.validate_python(value["definitions"]),
+            management["unit_review_records"],
+            safe.business_text,
+            safe.qa_pairs,
+            schema,
         )
         snapshot["management"] = management
         # expensive 検証後に再確認。draft artifact も CAS に含めて別 process の編集を検出。

@@ -183,7 +183,7 @@ def test_real_build_clean_markdown_publishes_without_second_llm() -> None:
         "publish-clean",
         None,
     )
-    snapshot = workspace.snapshot("sales")
+    snapshot = workspace.management_snapshot("sales")
     assert snapshot is not None
     assert snapshot["markdown"] == job.markdown_output
     assert any(d["evidence"] for d in snapshot["definitions"])
@@ -192,7 +192,7 @@ def test_real_build_clean_markdown_publishes_without_second_llm() -> None:
 def test_edited_generated_draft_is_reparsed_and_removed_properties_stay_removed() -> None:
     rt, legacy = employee_runtime()
     definitions, _ = merge_definitions("sales", employees())
-    base = rt.profile_view("sales")[1]
+    base = rt.management_profile_view("sales")[1]
     rt.create_build_markdown_draft(
         profile_id="sales",
         base_revision_id=base.revision.id,
@@ -242,7 +242,7 @@ def test_old_markdown_naming_and_evidence_reports_do_not_block_resolved_definiti
     markdown = render_concepts(original)
     # 模擬旧稿の開発診断は入力から除外し、行番号の網羅性は保持する。
     markdown += "- profile_concept_abc / evidence: 証拠の資料・位置・原文を照合できません。\n"
-    base = rt.profile_view("sales")[1]
+    base = rt.management_profile_view("sales")[1]
     rt.create_build_markdown_draft(
         profile_id="sales",
         base_revision_id=base.revision.id,
@@ -287,7 +287,7 @@ def test_old_markdown_naming_and_evidence_reports_do_not_block_resolved_definiti
 def test_generated_definition_reuse_still_checks_current_schema() -> None:
     rt, legacy = employee_runtime()
     definitions, _ = merge_definitions("sales", employees())
-    base = rt.profile_view("sales")[1]
+    base = rt.management_profile_view("sales")[1]
     rt.create_build_markdown_draft(
         profile_id="sales",
         base_revision_id=base.revision.id,

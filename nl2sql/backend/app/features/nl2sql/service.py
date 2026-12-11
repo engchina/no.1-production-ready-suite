@@ -26078,11 +26078,15 @@ class Nl2SqlService:
         config = profile.select_ai_config
         if config.comments:
             table.comment = source.comment
+            if source.logical_name == source.comment:
+                table.logical_name = source.logical_name
         if config.annotations:
             table.annotations = source.annotations
         for column, original in zip(table.columns, source.columns, strict=True):
             if config.comments:
                 column.comment = original.comment
+                if original.logical_name == original.comment:
+                    column.logical_name = original.logical_name
             if config.annotations:
                 column.annotations = original.annotations
         return table

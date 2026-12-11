@@ -33,11 +33,18 @@ def _table(name: str, logical: str) -> SchemaTable:
         owner="APP",
         table_name=name,
         logical_name=logical,
+        comment=logical,
         columns=[
             SchemaColumn(column_name="ID", logical_name="ID", data_type="NUMBER", nullable=False),
-            SchemaColumn(column_name="NAME", logical_name="名称", data_type="VARCHAR2"),
-            SchemaColumn(column_name="AMOUNT", logical_name="金額", data_type="NUMBER"),
-            SchemaColumn(column_name="CREATED_AT", logical_name="作成日", data_type="DATE"),
+            SchemaColumn(
+                column_name="NAME", logical_name="名称", comment="名称", data_type="VARCHAR2"
+            ),
+            SchemaColumn(
+                column_name="AMOUNT", logical_name="金額", comment="金額", data_type="NUMBER"
+            ),
+            SchemaColumn(
+                column_name="CREATED_AT", logical_name="作成日", comment="作成日", data_type="DATE"
+            ),
         ],
     )
 
