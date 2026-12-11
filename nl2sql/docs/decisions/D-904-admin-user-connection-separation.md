@@ -5,6 +5,7 @@ decided: 2026-10-04
 issue: 904
 guards:
   - nl2sql/backend/tests/test_nl2sql_db_roundtrips.py
+  - nl2sql/backend/tests/test_nl2sql_db_profiling.py
 ---
 
 # D-904 業務データの SQL の接続は system_admin と非 system_admin で分ける
@@ -12,6 +13,10 @@ guards:
 ## 決定
 
 NL2SQL が業務データの SQL を実行する接続は、実行する人（actor）で決める。system_admin はアプリの接続の system_admin 用の pool、非 system_admin は、Deep Data Security が有効なら DATA USER の pool（借りるたびに利用者の context を設定し、返すときに消す。消せなければ接続を捨てる）、無効ならアプリの接続の非 system_admin 用の pool を使う。system_admin 用と非 system_admin 用で pool・接続を共有しない。状態の保存先の SQL は状態の pool だけで実行し、業務データの SQL と混ぜない。
+
+## 管理用の採取（#6368、2026-12-11 利用者承認）
+
+COMMENT・ANNOTATION・DOMAIN の各管理メニューでは、選んだ表・ビューに対して管理用の接続で値を採る。管理の ontology 構築では、権限を確認したプロファイルで選択済みの表・ビューに限る。管理用の採取結果は、状態の接続で管理専用の領域に保存する。個人情報の判定と列ごとの管理設定は D-6347 に従う。質問・生成・実行・MCP の経路から管理用の接続や採取結果を使わない。
 
 ## 理由
 
