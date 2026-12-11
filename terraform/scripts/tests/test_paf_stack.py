@@ -149,6 +149,8 @@ class PafPreflightTests(unittest.TestCase):
         # OCI の応答はサブネットの所属 VCN だけを合成の値に差し替える。
         checks = lifecycle[0].replace("data.oci_core_subnet.paf[0].vcn_id", '"test-vcn"').replace(
             "local.effective_adb_admin_password", "var.adb_admin_password"
+        ).replace("local.paf_private_ip", "var.adb_private_ip").replace(
+            "local.paf_use_rm_private_endpoint", 'var.paf_rm_private_endpoint_id != ""'
         )
         count = re.search(r"(?m)^  count\s*=.*$", resource[1])
         assert count
@@ -165,12 +167,13 @@ class PafPreflightTests(unittest.TestCase):
         }
         variables = (STACK / "variables.tf").read_text()
         inputs = "\n".join(
-            _terraform_variable(variables, key) for key in ["deploy_paf", "paf_container_image_custom", *cls.valid]
+            _terraform_variable(variables, key) for key in ["deploy_paf", "paf_container_image_custom", "paf_rm_private_endpoint_id", *cls.valid]
         )
         image = re.search(r"(?m)^  paf_container_image\s*=.*$", source)
         assert image
         inputs += "\nlocals {\n" + image[0] + "\n}\n"
         inputs += '\nvariable "adb_admin_password" {\n  type    = string\n  default = ""\n}\n'
+        inputs += '\nvariable "adb_private_ip" {\n  type    = string\n  default = ""\n}\n'
         (cls.work / "main.tf").write_text(
             inputs + '\nresource "terraform_data" "preflight" {\n' + count[0] + "\n" + checks + "\n}\n"
         )
@@ -214,6 +217,9 @@ class PafPreflightTests(unittest.TestCase):
                 ({"deploy_paf": True, **self.valid, **admin, **manual}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf:latest"}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf"}, False),
+                # private endpoint の ADB は RM private endpoint が無いと job から届かない。
+                ({"deploy_paf": True, **self.valid, **admin, "adb_private_ip": "10.0.0.10"}, False),
+                ({"deploy_paf": True, **self.valid, **admin, "adb_private_ip": "10.0.0.10", "paf_rm_private_endpoint_id": "test-pe"}, True),
             ]
         )
         for values, accepted in cases:
@@ -278,6 +284,23 @@ class PafCleanupTests(unittest.TestCase):
             self.ddl.append(sql)
         else:
             self.fail(f"予期しない SQL: {sql}")
+
+    def test_resource_manager_delegation_token_comes_from_env_when_file_is_missing(self) -> None:
+        # Resource Manager の job は OCI_DELEGATION_TOKEN_FILE に無いパスを入れ、トークンは OCI_obo_token に置く。
+        env = {
+            "OCI_DELEGATION_TOKEN_FILE": "/nonexistent/delegation_token",
+            "OCI_obo_token": "synthetic-token",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(self.manage.delegation_token(lambda _: None), "synthetic-token")
+        with tempfile.NamedTemporaryFile("w", suffix=".token") as file:
+            file.write("file-token\n")
+            file.flush()
+            env["OCI_DELEGATION_TOKEN_FILE"] = file.name
+            with patch.dict(os.environ, env, clear=True):
+                self.assertEqual(self.manage.delegation_token(lambda _: None), "file-token")
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(self.manage.delegation_token(lambda _: None))
 
     def test_preflight_rejects_accounts_without_required_authority(self) -> None:
         cfg = dict(self.cfg)
