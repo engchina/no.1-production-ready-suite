@@ -1126,6 +1126,27 @@ def test_deepsec_management_samples_are_saved_separately_and_invalidated(
     assert not repo.save_management_samples({"stale": {}}, expected_version=before)
 
 
+def test_normal_refresh_and_management_sampling_do_not_share_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class SeparateAdapter(_ProfilingRefreshAdapter):
+        @contextmanager
+        def management_profiling_query(self) -> Iterator[Any]:
+            yield lambda sql: (_quoted_names(sql), [("management-only",)])
+
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
+    adapter = SeparateAdapter(
+        {("APP", "A"): "v1"}, SchemaCatalog(refreshed_at="next", tables=[_profiling_table("A")])
+    )
+    service, repository = _profiling_service(adapter)
+    [item] = service.load_metadata_inputs(MetadataInputsRequest(targets=_targets("A"))).objects
+    assert item.columns[0].sample_values == ["management-only"]
+    detail = repository.get_schema_object("APP", "A")
+    assert detail and detail.table.columns[0].sample_values == ["STATUS-1", "STATUS-2"]
+    [managed] = service.management_profile_tables([detail.table])
+    assert managed.columns[0].sample_values == ["management-only"]
+
+
 def test_management_cursor_uses_only_dedicated_connection(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import MagicMock
 
