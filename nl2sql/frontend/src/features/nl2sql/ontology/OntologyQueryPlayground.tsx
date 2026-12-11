@@ -328,7 +328,11 @@ function RelationshipCard({
         <span className="min-w-0 flex-1 break-words text-sm font-semibold text-fg">
           {row.relationship_label}
         </span>
-        <StatusBadge variant={ontologyValidationVariant(row.validation_status)} label={ontologyValidationLabel(row.validation_status)} />
+        {row.data_verified !== undefined && row.validation_status !== "blocked" && row.validation_status !== "warning" ? (
+          <StatusBadge variant={row.data_verified ? "success" : "neutral"} label={t(row.data_verified ? "ontologyPlayground.inspector.dataVerified" : "ontologyPlayground.inspector.dataUnverified")} />
+        ) : (
+          <StatusBadge variant={ontologyValidationVariant(row.validation_status)} label={ontologyValidationLabel(row.validation_status)} />
+        )}
       </span>
       <span className="text-xs leading-5 text-fg-muted">
         {row.source_label} → {row.target_label}

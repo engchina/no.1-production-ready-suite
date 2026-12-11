@@ -330,7 +330,6 @@ const ONTOLOGY_BUILD_START_TIMEOUT_MS = API_TIMEOUT_MS.longRunningJob;
 export interface OntologyBuildStartInput {
   businessText: string;
   qaFile?: File | null;
-  sourceFiles?: File[];
   runSchemaNaming: boolean;
   runQaExtraction: boolean;
   runTextExtraction: boolean;
@@ -346,12 +345,9 @@ export async function startOntologyBuild(
   form.set("run_qa_extraction", String(input.runQaExtraction));
   form.set("run_text_extraction", String(input.runTextExtraction));
   if (input.qaFile) form.set("qa_file", input.qaFile, input.qaFile.name);
-  for (const sourceFile of input.sourceFiles ?? []) {
-    form.append("source_files", sourceFile, sourceFile.name);
-  }
   const idempotencyKey = createIdempotencyKey(
     `/api/nl2sql/profiles/${profileId}/ontology-build`,
-    { filenames: (input.sourceFiles ?? []).map((file) => file.name) }
+    { businessText: input.businessText, qaFilename: input.qaFile?.name }
   );
   const response = await apiFetch(
     `/api/nl2sql/profiles/${encodeURIComponent(profileId)}/ontology-build`,

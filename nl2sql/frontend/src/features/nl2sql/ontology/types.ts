@@ -972,6 +972,7 @@ export interface VisibleOntologyGraph extends OntologyGraph {
 export type OntologyRelationshipDetailKind = "join" | "physical" | "description" | "none";
 
 export interface OntologyRelationshipRow {
+  data_verified?: boolean;
   edge_id: string;
   source_node_id: string;
   source_label: string;
@@ -1124,6 +1125,7 @@ export function ontologyRelationshipRows(graph: OntologyGraph): OntologyRelation
     const detail = relationshipDetail(graph, edge, nodesById);
     return {
       edge_id: edge.id,
+      ...(typeof edge.metadata?.verified === "boolean" ? { data_verified: edge.metadata.verified } : {}),
       source_node_id: edge.source_node_id,
       source_label: nodeLabel(nodesById.get(edge.source_node_id), edge.source_node_id),
       relationship_label: edge.relationship_name_ja,
