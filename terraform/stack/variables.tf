@@ -866,7 +866,7 @@ variable "aidp_db_user_password" {
 }
 
 variable "aidp_db_user_write_enabled" {
-  description = "Allow the Oracle AI Data Platform database user to create tables and insert rows in its own schema (DWROLE and a quota on the DATA tablespace). Disable it to make the user read-only."
+  description = "Allow the Oracle AI Data Platform database user to create tables and insert rows in its own schema (DWROLE, CTXAPP for Oracle Text and a quota on the DATA tablespace). Disable it to make the user read-only."
   type        = bool
   default     = true
 }

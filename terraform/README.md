@@ -348,18 +348,27 @@ External Catalog は登録した 1 組のユーザーで接続し、AIDP を使�
 - **ADMIN のパスワード**: `deploy_aidp=true` のときは、既存の ADB でアプリ用の DB ユーザーを使わない構成でも `existing_adb_admin_password` が必須です（AI 機能の関連付けと、このユーザーの作成に使う）。
 - **名前**: `aidp_db_user_name`（既定 `ADB_AIDP_USER`）。3 製品の接続のユーザーと同じ名前にはできません。
 
-付ける権限（`python3 platform/deploy/suite-db-user.py plan-aidp` で表示できます。出典は公式文書 [External Catalogs](https://docs.oracle.com/en/cloud/paas/ai-data-platform/aidug/external-catalogs.html) の最小の権限）:
+付ける権限（`python3 platform/deploy/suite-db-user.py plan-aidp` で表示できます。`CREATE SESSION`・`DATA_PUMP_DIR` の出典は公式文書 [External Catalogs](https://docs.oracle.com/en/cloud/paas/ai-data-platform/aidug/external-catalogs.html) の最小の権限）:
 
 ```sql
 CREATE USER ADB_AIDP_USER IDENTIFIED BY "<password>" DEFAULT TABLESPACE DATA QUOTA UNLIMITED ON DATA PROFILE ORA_APP_PROFILE;
 GRANT CREATE SESSION TO ADB_AIDP_USER;
 GRANT READ, WRITE ON DIRECTORY DATA_PUMP_DIR TO ADB_AIDP_USER;  -- 公式の最小の権限（Spark の書き込みでも使う）
 GRANT DWROLE TO ADB_AIDP_USER;                                 -- 書き込み（INSERT・表の作成）。aidp_db_user_write_enabled=true（既定）のとき
+GRANT CTXAPP TO ADB_AIDP_USER;                                 -- Oracle Text の preference（lexer・stoplist）と索引の保守。書き込みのとき（#6424）
+GRANT EXECUTE ON CTXSYS.CTX_DDL TO ADB_AIDP_USER;              -- 同じ。role の効かない definer の権限の PL/SQL・job から CTX_DDL を呼ぶため
 ```
 
 - **使えるのは自分の schema だけです。** AIDP で加工した結果は、このユーザーの schema に表として書きます（AIDP の結果の置き場所）。
   NL2SQL から使うときは、業務プロファイルの対象にこの schema の表を選びます（アプリ用の DB ユーザーは `PDB_DBA` で読めます）。
-- `aidp_db_user_write_enabled=false` にすると読み取りだけになります（`QUOTA 0 ON DATA`、`DWROLE` を付けない。付いていれば再配備で外す）。
+- `aidp_db_user_write_enabled=false` にすると読み取りだけになります（`QUOTA 0 ON DATA`、`DWROLE`・`CTXAPP`・`CTX_DDL` を付けない。付いていれば再配備で外す）。
+- **日本語の文を Oracle Text で全文検索するときは、索引に lexer を指定してください。** ADB の既定の lexer（`CTXSYS.DEFAULT_LEXER` = `BASIC_LEXER`）は空白と記号でしか語を分けないため、日本語の文は 1 文が 1 語になり、文の一部の語で `CONTAINS` を使っても当たりません。
+  RAG と同じ `WORLD_LEXER` を使います。system の preference の `CTXSYS.WORLD_LEXER` をそのまま指定でき、preference を作る必要はありません（stoplist などを変えるときは、`CTX_DDL.CREATE_PREFERENCE('<名前>', 'WORLD_LEXER')` で自分の schema に作ります）。
+
+  ```sql
+  CREATE INDEX <索引> ON <表>(<列>) INDEXTYPE IS CTXSYS.CONTEXT PARAMETERS ('LEXER CTXSYS.WORLD_LEXER SYNC (ON COMMIT)');
+  ```
+
 - ほかの schema を AIDP から読ませるときは、ADMIN で必要な表・view にだけ `GRANT SELECT ON <schema>.<表> TO ADB_AIDP_USER` を実行します（stack は付けません）。
   3 製品のシステムの表（`PLATFORM_` / `RAG_` / `NL2SQL_` / `AGENT_`）は付けないでください。
 - **NL2SQL の Deep Data Security は AIDP に効きません。** Data Grant は END USER にだけ効き、AIDP は通常の DB ユーザーで接続するためです。
