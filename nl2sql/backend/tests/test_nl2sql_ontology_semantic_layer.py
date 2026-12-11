@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,6 +17,7 @@ from app.features.nl2sql.ontology_markdown_workspace import (
 from app.features.nl2sql.ontology_published_context import published_context
 from app.features.nl2sql.ontology_router import OntologyApiRuntime
 from app.features.nl2sql.ontology_semantic_layer import (
+    Query,
     catalog_fields,
     qa_join_pairs,
     verified_containment,
@@ -281,8 +283,9 @@ def test_qa_csv_worker_keeps_original_and_skips_only_invalid_rows(
     doc = _source_document("ontology_source_qa", "example.csv", content, media_type="text/csv")
     doc.source_role = OntologySourceRole.QA
     build = OntologyBuildService(
-        runtime, source_storage=_FakeOntologySourceStorage({doc.id: content})
-    )  # type: ignore[arg-type]
+        runtime,
+        source_storage=_FakeOntologySourceStorage({doc.id: content}),  # type: ignore[arg-type]
+    )
     job = build.run_persisted(build.start("sales", source_documents=[doc]).id)
     assert job.status == "succeeded_with_warnings", job.error_message_ja
     (pair,) = parse_layer(job.markdown_output).qa_pairs
@@ -320,7 +323,7 @@ def test_qa_real_containment_uses_the_referencing_side(equality: str) -> None:
         db.executemany("INSERT INTO APP.ORDERS VALUES (?,?)", [(i, 1) for i in range(5)])
 
         @contextmanager
-        def connection():
+        def connection() -> Iterator[Query]:
             yield lambda sql: ([], db.execute(sql).fetchall())
 
         service._oracle_adapter = SimpleNamespace(profiling_query=connection)
@@ -397,7 +400,7 @@ def test_qa_aliases_respect_sql_binding_and_permission_scope(
     )
     batches = []
 
-    def embed(texts):
+    def embed(texts: list[str]) -> list[list[float]]:
         batches.extend(texts)
         return [[1.0] for _ in texts]
 
@@ -431,13 +434,13 @@ def test_qa_naming_batches_and_warns_for_a_single_oversized_row(
     calls = []
     checkpoints = []
 
-    def ask(client, model, instruction, facts):
+    def ask(client: Any, model: Any, instruction: str, facts: dict[str, Any]) -> semantic.QaAliases:
         assert instruction.startswith("## Step 1:") and "## Step 2:" in instruction
         calls.append(facts["questions"])
         return semantic.QaAliases()
 
     monkeypatch.setattr(semantic, "_ask", ask)
-    warnings = []
+    warnings: list[str] = []
     semantic._qa_names(
         Concept(table="S.A", name="合成", attributes=[]),
         rows,
