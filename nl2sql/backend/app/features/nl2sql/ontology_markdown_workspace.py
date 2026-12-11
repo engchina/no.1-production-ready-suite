@@ -1468,6 +1468,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         from .models import SchemaCatalog
         from .object_visibility import physical_catalog_table
         from .ontology_catalog import build_schema_ontology
+        from .ontology_retrieval import embed_public_layer
         from .ontology_semantic_build import (
             legacy_public_layer,
             runtime_projection,
@@ -1477,7 +1478,6 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         from .ontology_semantic_layer import (
             ExampleQuestion,
             SemanticLayer,
-            embed_layer,
             render_layer,
         )
 
@@ -1496,9 +1496,8 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                 [ExampleQuestion.model_validate(q) for q in inputs.get("examples", [])],
             )
         safe = runtime_projection(layer, schema)
-        embedding = getattr(self.runtime.legacy_service, "_embedding_client", None)
-        if embedding and embedding.is_configured():
-            embed_layer(safe, embedding.embed_texts)
+        if semantic or get_settings().nl2sql_ontology_context_mode == "retrieve":
+            embed_public_layer(safe)
         physical = build_schema_ontology(
             SchemaCatalog(refreshed_at="", tables=[physical_catalog_table(t) for t in tables]),
             revision_id=identity,

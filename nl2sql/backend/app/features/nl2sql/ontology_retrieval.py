@@ -9,6 +9,7 @@ import asyncio
 import json
 import math
 from collections import defaultdict, deque
+from collections.abc import Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass, replace
@@ -19,6 +20,7 @@ from app.settings import get_settings
 
 from .object_identity import catalog_match_key, object_match_key, split_match_key
 from .ontology_models import OntologyEdge, OntologyNode
+from .ontology_semantic_layer import SemanticLayer, embed_layer
 
 
 class RetrievedContext(str):
@@ -93,6 +95,16 @@ async def _rank(
         return []
     # ベクトルと名前のどちらかに当たったものを rerank の候補にする。
     size = limit * 3
+    # 全件を rerank に渡せる場合は、古い公開版の文書ベクトルを補う必要がない。
+    if len(candidates) > size:
+        missing = [item for item in candidates if len(item.embedding) != len(vector)]
+        for start in range(0, len(missing), 32):
+            batch = missing[start : start + 32]
+            vectors = await client.embed(
+                [item.text for item in batch], input_type="SEARCH_DOCUMENT"
+            )
+            for item, embedding in zip(batch, vectors, strict=True):
+                item.embedding = embedding
     scores = [_similarity(vector, item.embedding) for item in candidates]
     nearest = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:size]
     folded = question.casefold()
@@ -212,6 +224,9 @@ async def semantic_context(
         Candidate("", p["question"], [p["question"]], p.get("embedding", []), str(index))
         for index, p in enumerate(examples)
     ]
+    if layer.get("embedding_model") != get_settings().oci_genai_embedding_model:
+        for candidate in [*rows, *pairs]:
+            candidate.embedding = []
     if question.strip() and (rows or pairs):
         [vector] = await client.embed([question], input_type="SEARCH_QUERY")
         rows, pairs = await asyncio.gather(
@@ -290,9 +305,22 @@ def published_semantic_context(
         max_chars=settings.nl2sql_ontology_context_max_chars,
         top_k=settings.nl2sql_ontology_retrieval_top_k,
     )
+    return _run_sync(action)
+
+
+def _run_sync[T](action: Coroutine[Any, Any, T]) -> T:
     try:
         asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(action)
     with ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(copy_context().run, asyncio.run, action).result()
+
+
+def embed_public_layer(layer: SemanticLayer) -> None:
+    settings = get_settings()
+    if not settings.oci_compartment_id or not settings.oci_genai_embedding_model:
+        return
+    client = OciGenAiClient(settings=settings)
+    embed_layer(layer, lambda texts: _run_sync(client.embed(texts, input_type="SEARCH_DOCUMENT")))
+    layer.embedding_model = settings.oci_genai_embedding_model
