@@ -116,6 +116,7 @@ output "paf_url" {
 
 # 同じコンパートメントの Suite VM へ権限が波及しないよう instance OCID で限定する。
 resource "oci_identity_dynamic_group" "paf" {
+  provider       = oci.home
   count          = var.deploy_paf ? 1 : 0
   compartment_id = var.tenancy_ocid
   name           = "PAF-${random_id.paf[0].hex}"
@@ -124,6 +125,7 @@ resource "oci_identity_dynamic_group" "paf" {
 }
 
 resource "oci_identity_policy" "paf" {
+  provider       = oci.home
   count          = var.deploy_paf ? 1 : 0
   compartment_id = var.tenancy_ocid
   name           = "PAF-${random_id.paf[0].hex}"

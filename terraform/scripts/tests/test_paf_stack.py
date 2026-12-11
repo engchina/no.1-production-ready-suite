@@ -107,6 +107,16 @@ class PafFormTests(unittest.TestCase):
         self.assertIn("deploy_paf", _schema_variable(schema, "existing_adb_admin_password"))
         self.assertNotIn("privateendpoint", schema)
 
+    def test_iam_resources_use_home_region_provider(self) -> None:
+        """#6401: IAM の資源はホーム・リージョンでしか作れない。"""
+        source = (STACK / "paf.tf").read_text()
+        for name in ('oci_identity_dynamic_group" "paf"', 'oci_identity_policy" "paf"'):
+            with self.subTest(name=name):
+                block = re.search(r'(?ms)^resource "' + re.escape(name) + r' \{(.*?)^\}', source)
+                assert block
+                self.assertRegex(block[1], r"(?m)^\s*provider\s*=\s*oci\.home\s*$")
+        self.assertIn("home_region_key", (STACK / "provider.tf").read_text())
+
     def test_form_explains_irreversible_changes_and_network_paths(self) -> None:
         schema = (STACK / "schema.yaml").read_text()
         for name in ("deploy_paf", "paf_subnet_id", "paf_image_id"):
