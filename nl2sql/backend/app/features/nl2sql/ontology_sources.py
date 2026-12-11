@@ -619,6 +619,40 @@ def _qa_header_indexes(headers: list[str]) -> tuple[int, int] | None:
     return question_index, sql_index
 
 
+def read_semantic_qa(filename: str, content: bytes) -> tuple[list[QaPair], list[str]]:
+    """セル内の SQL リテラル・改行・元の質問を保ち、利用者に行の位置を返す。"""
+    validate_source_signature(filename, content)
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".csv":
+        sheets = [("", list(csv.reader(io.StringIO(decode_source_text(content)))))]
+    elif suffix in WORKBOOK_SUFFIXES:
+        sheets = [
+            (s.title, [[normalize_workbook_scalar(v) for v in row] for row in s.rows])
+            for s in read_workbook_sheets(filename, content)
+        ]
+    else:
+        raise ValueError("Q/A は CSV、XLSX、XLSM または XLS で指定してください。")
+    pairs = []
+    warnings = []
+    for sheet, rows in sheets:
+        prefix = " / ".join(v for v in (filename, sheet) if v)
+        indexes = _qa_header_indexes(rows[0]) if rows else None
+        if indexes is None:
+            warnings.append(f"{prefix} / 1 行目: 質問と正解 SQL の見出しを確認してください。")
+            continue
+        for n, row in enumerate(rows[1:], 2):
+            if not any(v.strip() for v in row):
+                continue
+            question, sql = (row[i] if i < len(row) else "" for i in indexes)
+            if not question.strip() or not sql.strip():
+                warnings.append(f"{prefix} / {n} 行目: 質問または正解 SQL が空のため除外しました。")
+                continue
+            pairs.append(
+                QaPair(question=question, sql=sql, source_file=filename, sheet=sheet, row=n)
+            )
+    return pairs, warnings
+
+
 def _qa_pairs_from_rows(rows: list[list[str]]) -> list[QaPair]:
     if not rows:
         return []

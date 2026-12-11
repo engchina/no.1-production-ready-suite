@@ -4509,6 +4509,7 @@ class OntologyBuildService:
         workspace = MarkdownOntologyWorkspace(self._runtime)
         prior = workspace.snapshot(job.profile_id)
         prepared = self._runtime.prepare_build_schema_context(job.profile_id)
+        warnings: list[str] = []
         layer, fingerprints = build_layer(
             self._runtime,
             job.profile_id,
@@ -4516,7 +4517,9 @@ class OntologyBuildService:
             pairs,
             lambda: self._assert_execution(job.id),
             prior,
+            warnings,
         )
+        self._add_warnings(job.id, warnings)
         self._assert_execution(job.id)
         _, base = self._runtime.build_proposal_scope(
             job.profile_id, schema_fingerprint=prepared.schema_fingerprint
@@ -4535,7 +4538,11 @@ class OntologyBuildService:
 
         def finish(current: OntologyBuildJob) -> None:
             current.finished_at = utc_now()
-            current.status = OntologyBuildStatus.SUCCEEDED
+            current.status = (
+                OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS
+                if current.warnings_ja
+                else OntologyBuildStatus.SUCCEEDED
+            )
             current.draft_revision_id = draft.revision.id
             current.draft_etag = str(artifact["etag"])
             current.markdown_output = markdown
@@ -4588,10 +4595,13 @@ class OntologyBuildService:
                 qa_source = self._get_source_document(source_id, profile_id=job.profile_id)
                 if qa_source.source_role.value != "qa":
                     raise ValueError("Q/A ファイルを指定してください。")
-                extracted = extract_ontology_source(qa_source, self._source_storage.load(qa_source))
-                if not extracted.qa_pairs:
-                    raise ValueError("Q/A ファイルに質問と SQL がありません。")
-                pairs.extend(extracted.qa_pairs)
+                from .ontology_sources import read_semantic_qa
+
+                source_pairs, row_warnings = read_semantic_qa(
+                    qa_source.filename, self._source_storage.load(qa_source)
+                )
+                self._add_warnings(job_id, row_warnings)
+                pairs.extend(source_pairs)
             with semantic_worker_actor(job.profile_id, str(inputs.get("semantic_actor") or "")):
                 self._build_semantic_layer(job, business_text, pairs)
             return

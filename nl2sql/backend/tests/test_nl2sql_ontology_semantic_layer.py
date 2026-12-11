@@ -216,3 +216,189 @@ def test_containment_quotes_identifiers_from_the_catalog() -> None:
 
     assert verified_containment([key], [key], fields, query) == 1
     assert verified_containment(["表に無い列"], [key], fields, lambda sql: pytest.fail(sql)) is None
+
+
+def test_qa_projection_join_and_safe_row_diagnostics() -> None:
+    from app.features.nl2sql.ontology_semantic_layer import bind_qa_sql
+
+    physical = {"S.A": {"K", "L"}, "S.B": {"K", "L"}}
+    sql = (
+        "WITH x AS (SELECT k AS xid, l FROM s.a) SELECT b.l FROM s.b b "
+        "JOIN x ON x.xid=b.k AND b.l=x.l"
+    )
+    bound = bind_qa_sql(sql, physical)
+    assert bound.tables == {"S.A", "S.B"}
+    assert bound.columns == {"S.A.K", "S.A.L", "S.B.K", "S.B.L"}
+    assert bound.joins == [(["S.A.K", "S.A.L"], ["S.B.K", "S.B.L"])]
+    for bad_sql, reason in (
+        ("SELECT ( FROM s.a", "構文"),
+        ("UPDATE s.a SET k=1", "読み取り専用"),
+        ("SELECT k FROM s.outside", "対象外"),
+        ("SELECT a.k FROM s.a a JOIN s.b a ON a.k=a.k", "別名"),
+        (sql.replace("b.l=x.l", "b.missing=x.l"), "列の参照元"),
+    ):
+        with pytest.raises(ValueError, match=reason) as error:
+            bind_qa_sql(bad_sql, physical)
+        assert "outside" not in str(error.value) and "missing" not in str(error.value)
+    partial = bind_qa_sql(sql.replace("b.l=x.l", "b.l>x.l"), physical)
+    assert partial.skipped_join and partial.joins == []
+
+
+@pytest.mark.parametrize("suffix", ["xlsx", "xlsm"])
+def test_qa_workbook_all_sheets_with_coordinates(suffix: str) -> None:
+    from test_nl2sql_ontology_sources import _multi_sheet_qa_workbook_bytes
+
+    from app.features.nl2sql.ontology_sources import read_semantic_qa
+
+    pairs, warnings = read_semantic_qa(f"test.{suffix}", _multi_sheet_qa_workbook_bytes())
+    assert not warnings
+    assert [(p.source_file, p.sheet, p.row) for p in pairs] == [
+        (f"test.{suffix}", "Q&A-1", 2),
+        (f"test.{suffix}", "Q&A-2", 2),
+    ]
+
+
+def test_qa_csv_worker_keeps_original_and_skips_only_invalid_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from test_nl2sql_ontology_build import _FakeOntologySourceStorage, _source_document
+
+    from app.features.nl2sql.ontology_models import OntologySourceRole
+    from app.features.nl2sql.ontology_semantic_layer import parse_layer
+
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "auto")
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
+    service: Any = _FakeLegacyNl2SqlService()
+    service._use_oracle_runtime = lambda: False
+    service._enterprise_ai_client = SimpleNamespace(is_configured=lambda: False)
+    runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    question = " 合成  質問"
+    sql = "SELECT id FROM app.orders WHERE 'A  B'='A  B'"
+    content = (
+        f"QUESTION,SQL\n{question},{sql}\n空欄,\n"
+        "他,SELECT id FROM app.outside\n不正,SELECT ( FROM\n"
+    ).encode()
+    doc = _source_document("ontology_source_qa", "example.csv", content, media_type="text/csv")
+    doc.source_role = OntologySourceRole.QA
+    build = OntologyBuildService(
+        runtime, source_storage=_FakeOntologySourceStorage({doc.id: content})
+    )  # type: ignore[arg-type]
+    job = build.run_persisted(build.start("sales", source_documents=[doc]).id)
+    assert job.status == "succeeded_with_warnings", job.error_message_ja
+    (pair,) = parse_layer(job.markdown_output).qa_pairs
+    assert (pair.question, pair.sql, pair.source_file, pair.row) == (
+        question,
+        sql,
+        "example.csv",
+        2,
+    )
+    for row, reason in [(3, "空"), (4, "対象外"), (5, "構文")]:
+        assert any(f"example.csv / {row} 行目" in w and reason in w for w in job.warnings_ja)
+    assert all("outside" not in w for w in job.warnings_ja)
+
+
+@pytest.mark.parametrize("equality", ["a.ID=b.ID", "b.ID=a.ID"])
+def test_qa_real_containment_uses_the_referencing_side(equality: str) -> None:
+    import sqlite3
+    from contextlib import closing, contextmanager
+
+    from app.features.nl2sql.ontology_models import QaPair
+    from app.features.nl2sql.ontology_semantic_build import build_layer
+
+    service: Any = _FakeLegacyNl2SqlService()
+    service._use_oracle_runtime = lambda: True
+    service._enterprise_ai_client = SimpleNamespace(is_configured=lambda: False)
+    runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    qa = QaPair(
+        question="合成", sql=f"SELECT b.AMOUNT FROM APP.CUSTOMERS a JOIN APP.ORDERS b ON {equality}"
+    )
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("ATTACH ':memory:' AS APP")
+        db.execute("CREATE TABLE APP.CUSTOMERS (ID INTEGER PRIMARY KEY)")
+        db.execute("CREATE TABLE APP.ORDERS (ID INTEGER, AMOUNT INTEGER)")
+        db.executemany("INSERT INTO APP.CUSTOMERS VALUES (?)", [(i,) for i in range(100)])
+        db.executemany("INSERT INTO APP.ORDERS VALUES (?,?)", [(i, 1) for i in range(5)])
+
+        @contextmanager
+        def connection():
+            yield lambda sql: ([], db.execute(sql).fetchall())
+
+        service._oracle_adapter = SimpleNamespace(profiling_query=connection)
+        layer, _ = build_layer(runtime, "sales", "", [qa], lambda: None)
+    measured = next(j for j in layer.joins if "Q/A の SQL の JOIN" in j.evidence)
+    assert (measured.source, measured.target) == (["APP.ORDERS.ID"], ["APP.CUSTOMERS.ID"])
+
+
+def test_qa_aliases_respect_sql_binding_and_permission_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.features.nl2sql import ontology_semantic_build as semantic
+    from app.features.nl2sql.ontology_semantic_layer import (
+        Attribute,
+        Concept,
+        ExampleQuestion,
+        SemanticLayer,
+        embed_layer,
+        full_context,
+    )
+
+    attrs = [Attribute(column=c, name=c) for c in ("VISIBLE", "HIDDEN")]
+    concept = Concept(table="S.A", name="DBの名称", description="DBコメント", attributes=attrs)
+    row = {"question": "合成用語の件数", "targets": ["S.A", "S.A.VISIBLE"]}
+    answers = semantic.QaAliases(
+        candidates=[
+            semantic.QaAlias(question_index=0, target=t, synonym=term)
+            for t, term in [
+                ("S.A", "合成用語"),
+                ("S.A.VISIBLE", "合成用語"),
+                ("S.A.HIDDEN", "合成用語"),
+                ("S.A", "未記載語"),
+            ]
+        ]
+    )
+    monkeypatch.setattr(semantic, "_ask", lambda *args: answers)
+    semantic._qa_names(concept, [row], SimpleNamespace(is_configured=lambda: True))
+    assert concept.name == "DBの名称" and concept.description == "DBコメント"
+    assert concept.qa_synonyms == attrs[0].qa_synonyms == ["合成用語"]
+    assert not attrs[1].qa_synonyms
+    layer = SemanticLayer(
+        concepts=[concept],
+        joins=[],
+        qa_pairs=[
+            ExampleQuestion(
+                question="合成用語の件数",
+                sql="SELECT VISIBLE FROM S.A WHERE HIDDEN=1",
+                source_file="監査用.csv",
+                row=2,
+            )
+        ],
+        business_text="全体の指示",
+    )
+    complete = {"S.A": {"VISIBLE", "HIDDEN"}}
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
+    txt = full_context(layer.model_dump(), complete, complete)
+    assert "合成用語" in txt and "監査用" not in txt and "全体の指示" in txt
+    txt = full_context(layer.model_dump(), {"S.A": {"VISIBLE"}}, complete)
+    assert "合成用語" not in txt and "HIDDEN" not in txt
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    assert "合成用語" not in full_context(layer.model_dump(), complete, complete)
+    batches = []
+
+    def embed(texts):
+        batches.extend(texts)
+        return [[1.0] for _ in texts]
+
+    embed_layer(layer, embed)
+    assert all("合成用語" not in v for v in batches[:-1])
+
+
+def test_qa_xls_uses_legacy_workbook_reader() -> None:
+    from test_nl2sql_tabular_formats import _xls_fixture
+
+    from app.features.nl2sql.ontology_sources import read_semantic_qa
+
+    pairs, warnings = read_semantic_qa("fixture.xls", _xls_fixture())
+    assert {"ImportData", "Secondary"} == {pair.sheet for pair in pairs}
+    pair = next(p for p in pairs if p.sheet == "Secondary")
+    assert (pair.row, pair.sql) == (2, "SELECT * FROM PRODUCTS")
+    assert all("fixture.xls" in warning for warning in warnings)

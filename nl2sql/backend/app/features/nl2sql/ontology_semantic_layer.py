@@ -6,17 +6,17 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import sqlglot
 from pydantic import BaseModel, ConfigDict, Field
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
-from sqlglot.optimizer.scope import traverse_scope
+from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from .models import SchemaTable
 from .object_identity import catalog_match_key, split_match_key
-from .ontology_sql_validation import identifier_token
+from .ontology_sql_validation import physical_column, physical_table, validated_sql
 
 
 class _Model(BaseModel):
@@ -37,6 +37,7 @@ class ConceptLabels(Label):
 
 
 class Attribute(ColumnLabel):
+    qa_synonyms: list[str] = Field(default_factory=list)
     description: str = ""
     examples: list[str] = Field(default_factory=list)
     format: str = ""
@@ -44,6 +45,7 @@ class Attribute(ColumnLabel):
 
 
 class Concept(Label):
+    qa_synonyms: list[str] = Field(default_factory=list)
     table: str
     description: str = ""
     attributes: list[Attribute]
@@ -59,6 +61,9 @@ class SemanticJoin(_Model):
 
 
 class ExampleQuestion(_Model):
+    source_file: str = ""
+    sheet: str = ""
+    row: int | None = None
     question: str
     sql: str
     embedding: list[float] = Field(default_factory=list)
@@ -88,8 +93,11 @@ MIN_MATCHED_VALUES = 3
 Query = Callable[[str], tuple[list[str], list[tuple[Any, ...]]]]
 
 
-def render_layer(layer: SemanticLayer) -> str:
+def render_layer(layer: SemanticLayer, *, for_generation: bool = False) -> str:
     """Markdown のコードブロックは利用者が値を編集できる JSON。埋め込みは公開前に計算する。"""
+    excluded_qa_fields = {"embedding"}
+    if for_generation:
+        excluded_qa_fields.update({"source_file", "sheet", "row"})
     return (
         "# SQL 生成の意味層\n\n```json\n"
         + layer.model_dump_json(
@@ -98,7 +106,7 @@ def render_layer(layer: SemanticLayer) -> str:
                 "concepts": {
                     "__all__": {"embedding": True, "attributes": {"__all__": {"embedding"}}}
                 },
-                "qa_pairs": {"__all__": {"embedding"}},
+                "qa_pairs": {"__all__": excluded_qa_fields},
             },
         )
         + "\n```\n"
@@ -181,62 +189,112 @@ def verified_containment(
     )
 
 
+class QaBindings(_Model):
+    tables: set[str] = Field(default_factory=set)
+    columns: set[str] = Field(default_factory=set)
+    joins: list[tuple[list[str], list[str]]] = Field(default_factory=list)
+    skipped_join: bool = False
+
+
+def _join_columns(
+    on: exp.Expression | None, scope: Scope, physical: dict[str, set[str]]
+) -> tuple[list[str], list[str]] | None:
+    """ON 全体が同じ表対の等値条件であるときだけ根拠にする。"""
+    if on is None:
+        return None
+    pairs = []
+    table_pair = None
+    for term in on.flatten() if isinstance(on, exp.And) else [on]:
+        if (
+            not isinstance(term, exp.EQ)
+            or not isinstance(term.left, exp.Column)
+            or not isinstance(term.right, exp.Column)
+        ):
+            return None
+        try:
+            left, right = sorted(
+                physical_column(c, physical, scope) for c in (term.left, term.right)
+            )
+        except ValueError:
+            return None
+        tables = (tuple(split_match_key(left)[:-1]), tuple(split_match_key(right)[:-1]))
+        if tables[0] == tables[1] or (table_pair is not None and tables != table_pair):
+            return None
+        table_pair = tables
+        pairs.append((left, right))
+    if len({a for a, _ in pairs}) != len(pairs) or len({b for _, b in pairs}) != len(pairs):
+        return None
+    return [a for a, _ in pairs], [b for _, b in pairs]
+
+
+def bind_qa_sql(sql: str, physical: dict[str, set[str]]) -> QaBindings:
+    """Oracle の名前解決後のスコープだけを使い、SQL は実行しない。"""
+    try:
+        trees = sqlglot.parse(sql, read="oracle")
+    except SqlglotError as exc:
+        raise ValueError("SQL の構文を解析できないため除外しました。") from exc
+    if len(trees) != 1 or not isinstance(trees[0], exp.Query):
+        raise ValueError("読み取り専用の SELECT または WITH を 1 文で指定してください。")
+    tree = trees[0]
+    if tree.find(exp.Into, exp.DML, exp.DDL, exp.Lock) is not None:
+        raise ValueError("読み取り専用の SELECT または WITH を 1 文で指定してください。")
+    try:
+        sources = [
+            source
+            for scope in traverse_scope(tree)
+            for _, source in scope.selected_sources.values()
+        ]
+    except SqlglotError as exc:
+        raise ValueError("表の別名を一意に解決できないため除外しました。") from exc
+    try:
+        for source in sources:
+            if isinstance(source, exp.Table):
+                physical_table(source, physical)
+    except ValueError as exc:
+        raise ValueError(
+            "表が業務プロファイルの対象外、または表名が一意でないため除外しました。"
+        ) from exc
+    try:
+        qualified = validated_sql(cast(exp.Expression, tree), physical)
+        result = QaBindings()
+        for scope in traverse_scope(qualified):
+            for _, source in scope.selected_sources.values():
+                if isinstance(source, exp.Table):
+                    result.tables.add(physical_table(source, physical))
+                elif not isinstance(source, Scope):
+                    raise ValueError
+            for column in scope.columns:
+                try:
+                    result.columns.add(physical_column(column, physical, scope))
+                except ValueError:
+                    # 検証済みの派生式（集約等）の出力は物理列の別名にしない。
+                    if not isinstance(scope.sources.get(column.table), Scope):
+                        raise
+            for join in scope.expression.args.get("joins") or []:
+                bound = _join_columns(join.args.get("on"), scope, physical)
+                if bound:
+                    result.joins.append(bound)
+                else:
+                    result.skipped_join = True
+        if not result.tables:
+            raise ValueError
+        return result
+    except (SqlglotError, ValueError) as exc:
+        raise ValueError(
+            "列の参照元を特定できません。対象列と SQL の別名を確認してください。"
+        ) from exc
+
+
 def qa_join_pairs(
     sql: str, fields: dict[str, tuple[SchemaTable, str]]
 ) -> list[tuple[list[str], list[str]]]:
-    """JOIN の ON に AND で並ぶ物理列の等値条件だけを、別名のスコープ内で読む。"""
+    physical: dict[str, set[str]] = defaultdict(set)
+    for key, (table, _) in fields.items():
+        physical[catalog_match_key(table.owner, table.table_name)].add(split_match_key(key)[-1])
     try:
-        trees = sqlglot.parse(sql, read="oracle")
-        if len(trees) != 1 or not isinstance(trees[0], exp.Query):
-            return []
-        scopes = traverse_scope(trees[0])
-    except SqlglotError:
+        return bind_qa_sql(sql, physical).joins
+    except ValueError:
         return []
-    table_keys = {catalog_match_key(t.owner, t.table_name) for t, _ in fields.values()}
-    result: list[tuple[list[str], list[str]]] = []
-    for scope in scopes:
-        aliases: dict[str, str] = {}
-        for _, (_, src) in scope.selected_sources.items():
-            if not isinstance(src, exp.Table) or src.catalog:
-                continue
-            name, owner = identifier_token(src.this), identifier_token(src.args.get("db"))
-            matches = [
-                k
-                for k in table_keys
-                if split_match_key(k)[-1] == name and (not owner or k == f"{owner}.{name}")
-            ]
-            if len(matches) == 1:
-                alias = src.args.get("alias")
-                aliases[identifier_token(alias.this) if alias else name] = matches[0]
-        for join in scope.expression.args.get("joins") or []:
-            on = join.args.get("on")
-            if on is None:
-                continue
-            groups: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
-            for term in on.flatten() if isinstance(on, exp.And) else [on]:
-                if (
-                    not isinstance(term, exp.EQ)
-                    or not isinstance(term.left, exp.Column)
-                    or not isinstance(term.right, exp.Column)
-                ):
-                    continue
-                tables = [
-                    aliases.get(identifier_token(col.args.get("table")), "")
-                    for col in (term.left, term.right)
-                ]
-                cols = [
-                    f"{tab}.{identifier_token(col.this)}"
-                    for tab, col in zip(tables, (term.left, term.right), strict=True)
-                ]
-                if all(k in fields for k in cols) and tables[0] != tables[1]:
-                    if tables[0] > tables[1]:
-                        tables.reverse()
-                        cols.reverse()
-                    groups[tables[0], tables[1]].append((cols[0], cols[1]))
-            result.extend(
-                ([a for a, _ in pairs], [b for _, b in pairs]) for pairs in groups.values()
-            )
-    return result
 
 
 def validate_layer(layer: SemanticLayer, tables: Sequence[SchemaTable]) -> None:
@@ -257,6 +315,14 @@ def validate_layer(layer: SemanticLayer, tables: Sequence[SchemaTable]) -> None:
             allowed = col.sample_values if col.profile and col.profile.sampling == "sampled" else []
             if any(value not in allowed for value in attr.examples):
                 raise ValueError("採取が許可された値の例だけを指定してください。")
+    physical = {
+        catalog_match_key(t.owner, t.table_name): {
+            catalog_match_key(c.column_name) for c in t.columns
+        }
+        for t in tables
+    }
+    for pair in layer.qa_pairs:
+        bind_qa_sql(pair.sql, physical)
     refs = {f"{c.table}.{a.column}" for c in layer.concepts for a in c.attributes}
     for join in layer.joins:
         if len(join.source) != len(join.target) or not all(
@@ -307,7 +373,11 @@ def full_context(
         return ""
     visible = {f"{c.table}.{a.column}" for c in layer.concepts for a in c.attributes}
     layer.joins = [j for j in layer.joins if all(k in visible for k in [*j.source, *j.target])]
-    if not complete:
+    if not complete or get_settings().oracle_deepsec_enabled:
+        for c in layer.concepts:
+            c.qa_synonyms = []
+            for attribute in c.attributes:
+                attribute.qa_synonyms = []
         layer.qa_pairs = []
         layer.business_text = ""
 
@@ -315,4 +385,8 @@ def full_context(
         for concept in layer.concepts:
             for attribute in concept.attributes:
                 attribute.examples = []
-    return render_layer(layer)
+    return (
+        "business_text は許可範囲内の全質問に適用する個別指示です。"
+        "qa_pairs は参考例であり、例の結合条件や絞り込みを別の質問の規則にしないでください。\n"
+        + render_layer(layer, for_generation=True)
+    )
