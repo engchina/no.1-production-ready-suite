@@ -107,15 +107,14 @@ class PafFormTests(unittest.TestCase):
         self.assertIn("deploy_paf", _schema_variable(schema, "existing_adb_admin_password"))
         self.assertNotIn("privateendpoint", schema)
 
-    def test_iam_resources_use_home_region_provider(self) -> None:
-        """#6401: IAM の資源はホーム・リージョンでしか作れない。"""
+    def test_no_iam_resources_like_main_compute(self) -> None:
+        """#6403: 主 Compute と同じく、Wallet は Terraform が渡し、IAM の資源（dynamic group・policy）を作らない。"""
         source = (STACK / "paf.tf").read_text()
-        for name in ('oci_identity_dynamic_group" "paf"', 'oci_identity_policy" "paf"'):
-            with self.subTest(name=name):
-                block = re.search(r'(?ms)^resource "' + re.escape(name) + r' \{(.*?)^\}', source)
-                assert block
-                self.assertRegex(block[1], r"(?m)^\s*provider\s*=\s*oci\.home\s*$")
-        self.assertIn("home_region_key", (STACK / "provider.tf").read_text())
+        self.assertNotIn("oci_identity_", source)
+        self.assertIn('resource "oci_database_autonomous_database_wallet" "paf"', source)
+        self.assertNotIn("oci.home", (STACK / "provider.tf").read_text())
+        host = (STACK / "paf/host.py").read_text()
+        self.assertNotIn("import oci", host)
 
     def test_form_explains_irreversible_changes_and_network_paths(self) -> None:
         schema = (STACK / "schema.yaml").read_text()

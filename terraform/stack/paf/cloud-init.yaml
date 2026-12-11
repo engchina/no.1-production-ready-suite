@@ -4,17 +4,21 @@ write_files:
     permissions: "0600"
     encoding: b64
     content: ${settings}
+  - path: /etc/paf/wallet.zip
+    permissions: "0600"
+    encoding: b64
+    content: ${wallet}
   - path: /usr/local/lib/paf/host.py
     permissions: "0500"
-    encoding: b64
+    encoding: gz+b64
     content: ${agent}
   - path: /usr/local/lib/paf/manage.py
     permissions: "0400"
-    encoding: b64
+    encoding: gz+b64
     content: ${database}
   - path: /usr/local/lib/paf/install.sh
     permissions: "0500"
-    encoding: b64
+    encoding: gz+b64
     content: ${installer}
   - path: /etc/systemd/system/paf-install.service
     permissions: "0644"

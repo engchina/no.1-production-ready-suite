@@ -98,7 +98,7 @@ def database_action(db, cfg, action, db_password, wait=False):
     if not db_password or any(ch in db_password for ch in ('"', "\r", "\n", "\0")):
         raise ValueError("専用 DB パスワードに利用できない文字が含まれています。")
     if not profile_exists:
-        c.execute(f"CREATE PROFILE {profile} LIMIT PASSWORD_REUSE_MAX DEFAULT")
+        c.execute(f"CREATE PROFILE {profile} LIMIT PASSWORD_REUSE_MAX DEFAULT PASSWORD_LIFE_TIME UNLIMITED")
     for name in names:
         if name not in actual:
             if saved[name] is not None:

@@ -18,7 +18,7 @@ class PafHostTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        modules = {"oci": MagicMock(), "oracledb": MagicMock()}
+        modules = {"oracledb": MagicMock()}
         spec = importlib.util.spec_from_file_location(
             "paf_host", Path(__file__).resolve().parents[2] / "stack/paf/host.py"
         )
@@ -38,6 +38,8 @@ class PafHostTests(unittest.TestCase):
             "adb": "adb-a",
             "suffix": "A" * 20,
             "adb_admin": "synthetic-adb-admin",
+            "wallet": "synthetic-wallet-password",
+            "public_ip": True,
         }
         (self.base / "settings.json").write_text(json.dumps(self.config))
 
@@ -53,6 +55,7 @@ class PafHostTests(unittest.TestCase):
         stack.enter_context(patch.object(self.host, "SETTINGS", self.base / "settings.json"))
         stack.enter_context(patch.object(self.host, "DATABASE_READY", self.base / "database-ready"))
         stack.enter_context(patch.object(self.host, "ADMIN_REJECTED", self.base / "admin-rejected"))
+        stack.enter_context(patch.object(self.host, "WALLET", self.base / "wallet.zip"))
         self.database = stack.enter_context(patch.object(self.host, "database_action"))
         self.host.oracledb.DatabaseError = type("DatabaseError", (Exception,), {})
         stack.enter_context(patch.object(self.host.os, "umask"))
@@ -74,7 +77,6 @@ class PafHostTests(unittest.TestCase):
     ):
         self.probe.return_value.returncode = 0
         self.host.prepare()
-        self.host.oci.database.DatabaseClient.assert_not_called()
         self.run.assert_not_called()
 
     def test_new_container_uses_wallet_and_persistent_named_volume_on_loopback(self):
@@ -85,7 +87,7 @@ class PafHostTests(unittest.TestCase):
             archive.writestr("ewallet.pem", "synthetic")
             archive.writestr("keystore.jks", "synthetic")
         wallet = data.getvalue()
-        self.host.oci.database.DatabaseClient.return_value.generate_autonomous_database_wallet.return_value.data.content = wallet
+        (self.base / "wallet.zip").write_bytes(wallet)
         self.host.prepare()
         checks = self.host.oracledb.connect.call_args_list
         self.assertEqual(
@@ -129,7 +131,7 @@ class PafHostTests(unittest.TestCase):
         with zipfile.ZipFile(data, "w") as archive:
             archive.writestr("tnsnames.ora", "synthetic")
             archive.writestr("ewallet.pem", "synthetic")
-        self.host.oci.database.DatabaseClient.return_value.generate_autonomous_database_wallet.return_value.data.content = data.getvalue()
+        (self.base / "wallet.zip").write_bytes(data.getvalue())
         self.host.oracledb.connect.side_effect = self.host.oracledb.DatabaseError("ORA-01017: invalid credential")
         with self.assertRaises(self.host.oracledb.DatabaseError):
             self.host.prepare()
@@ -149,11 +151,27 @@ class PafHostTests(unittest.TestCase):
         with zipfile.ZipFile(data, "w") as archive:
             archive.writestr("tnsnames.ora", "synthetic")
             archive.writestr("ewallet.pem", "synthetic")
-        self.host.oci.database.DatabaseClient.return_value.generate_autonomous_database_wallet.return_value.data.content = data.getvalue()
+        (self.base / "wallet.zip").write_bytes(data.getvalue())
         self.host.prepare()
         users = [call.kwargs["user"] for call in self.host.oracledb.connect.call_args_list]
         self.assertNotIn("ADMIN", users)
         self.database.assert_not_called()
+
+    def test_public_ip_is_looked_up_like_main_compute(self):
+        """#6403: 公開 IP は主 Compute と同じ照会先から得る。壊れた応答は次の照会先に回す。"""
+        answers = iter([b"not-an-ip", b"203.0.113.7\n"])
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with patch.object(self.host, "urlopen", side_effect=lambda *a, **k: Response(next(answers))):
+            self.assertEqual(str(self.host.public_ip()), "203.0.113.7")
+        with patch.object(self.host, "urlopen", side_effect=OSError):
+            self.assertIsNone(self.host.public_ip())
 
     def test_public_image_is_pulled_without_login(self):
         """D-6379: 公開リポジトリはユーザー名を空にするとログインしない。"""
@@ -167,7 +185,7 @@ class PafHostTests(unittest.TestCase):
         with zipfile.ZipFile(data, "w") as archive:
             archive.writestr("tnsnames.ora", "synthetic")
             archive.writestr("ewallet.pem", "synthetic")
-        self.host.oci.database.DatabaseClient.return_value.generate_autonomous_database_wallet.return_value.data.content = data.getvalue()
+        (self.base / "wallet.zip").write_bytes(data.getvalue())
         self.host.prepare()
         podman = [call.args[:2] for call in self.run.call_args_list]
         self.assertNotIn(("podman", "login"), podman)

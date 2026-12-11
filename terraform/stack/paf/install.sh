@@ -1,14 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
+# OL9 の root（LVM）はブートボリュームを大きくしても約 30 GB のまま。主 Compute と同じく広げる（#1984）。
+# podman のイメージと /mount（paf_data）は /var/lib/containers（root）に置く。
+g=/usr/libexec/oci-growfs; [ -x "$g" ] || dnf -y install oci-utils || true
+if [ -x "$g" ]; then "$g" -y || true; fi
 dnf -y install podman nginx firewalld openssl python3-pip policycoreutils
 python3 -m venv /opt/paf-python
-/opt/paf-python/bin/pip install --disable-pip-version-check 'oci==2.157.0' 'oracledb==3.3.0'
+/opt/paf-python/bin/pip install --disable-pip-version-check 'oracledb==3.3.0'
 install -d -m 0700 /etc/paf/tls /var/lib/paf
 cd /etc/paf/tls
 meta=http://169.254.169.254/opc/v2
 private_ip=$(curl -fsS -H 'Authorization: Bearer Oracle' "$meta/vnics/" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["privateIp"])')
-# OCI 公開 IP は instance principal から VNIC を列挙せず、外部への IP 照会もせずにメタデータから取得できない。
+# 公開 IP はメタデータから取得できないため、host.py が主 Compute と同じ照会先に問い合わせて証明書に足す。
 # VM の管理者が CA を取得するときは SSH のホスト鍵を検証する。
 if [[ ! -s ca.crt ]]; then
   openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj '/CN=PAF Local CA' \
@@ -23,6 +27,7 @@ map $http_upgrade $paf_upgrade { default upgrade; '' close; }
 server {
     listen 443 ssl;
     server_name _;
+    client_max_body_size 0;
     ssl_certificate /etc/pki/tls/certs/paf.crt;
     ssl_certificate_key /etc/pki/tls/private/paf.key;
     location / {
@@ -33,6 +38,9 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $paf_upgrade;
         proxy_read_timeout 600s;
+        # 文書のアップロード（既定 1 MB で 413）とストリーミングの応答（溜めると遅れる）のため。
+        proxy_buffering off;
+        proxy_request_buffering off;
     }
 }
 NGINX
@@ -49,6 +57,8 @@ Wants=network-online.target
 Type=simple
 ExecStartPre=/opt/paf-python/bin/python /usr/local/lib/paf/host.py
 ExecStart=/usr/bin/podman start --attach paf
+# Marketplace の stack と同じく、コンテナの起動のたびに crond を起こす（起動を待つ）。
+ExecStartPost=-/bin/bash -c 'for i in $$(seq 60); do [ "$$(podman inspect -f {{.State.Running}} paf 2>/dev/null)" = true ] && exec podman exec -u 0 paf crond start; sleep 2; done'
 ExecStop=/usr/bin/podman stop -t 60 paf
 Restart=always
 RestartSec=45

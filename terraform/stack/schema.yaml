@@ -354,7 +354,7 @@ variables:
         - deploy_aidp
         - deploy_paf
     title: "既存の ADB の ADMIN パスワード"
-    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AI 機能の関連付けと AIDP 用の DB ユーザーの作成にも使います（必須）。Private Agent Factory を配備するときは、Resource Manager の job が PAF 専用の DB ユーザーを管理するのに使います（必須。専用 VM には渡しません）。単一引用符は使えません。"
+    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AI 機能の関連付けと AIDP 用の DB ユーザーの作成にも使います（必須）。Private Agent Factory を配備するときは、PAF の専用 VM が初回起動で PAF 専用の DB ユーザーを作るのに使います（必須。主 Compute と同じく cloud-init で専用 VM に渡します）。単一引用符は使えません。"
     confirmation: true
 
   existing_oracle_user:
@@ -1193,7 +1193,7 @@ variables:
     required: true
     visible: deploy_paf
     title: "PAF のブートボリューム (GB)"
-    description: "/mount を含む専用ディスクの容量。"
+    description: "専用 VM のブートボリュームの容量。PAF のコンテナイメージと /mount（PAF のデータ）もここに置きます（初回起動で root を広げます）。"
     default: 200
 
   paf_boot_volume_vpus:
@@ -1279,7 +1279,7 @@ variables:
     required: true
     visible: deploy_paf
     title: "PAF 専用 DB ユーザー"
-    description: "stack が共有 ADB に作る PAF 専用の DB ユーザー名です（PAF は AAI_RO_<この名前> も作ります）。共有 ADB に同名のユーザーがあると Apply は止まります。英字で始め、英数字と _ $ # だけの 30 文字以内にします。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
+    description: "PAF の専用 VM が初回起動で共有 ADB に作る PAF 専用の DB ユーザー名です（AAI_RO_<この名前> も作ります）。共有 ADB に同名のユーザーがあると、VM の初期化が止まります（Apply は成功します。VM のログで確かめます）。英字で始め、英数字と _ $ # だけの 30 文字以内にします。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
     default: "AGENT_FACTORY_APP_USER"
     pattern: "^[A-Za-z][A-Za-z0-9_$#]{0,29}$"
 
