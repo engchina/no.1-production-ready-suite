@@ -81,7 +81,7 @@ interface RunRow {
   failure_diagnosis?: { kind: string; network_failure_cause?: string | null; stage?: string | null } | null;
   storage_failures?: { step: string; error_type: string; error_code: string | null }[];
   /** 詳細だけの項目（見えている根拠と、今の権限で見られない根拠の数。#3252）。 */
-  citations?: (typeof CITATION)[];
+  citations?: (typeof CITATION & { category_name?: string | null })[];
   withheld_evidence_count?: number;
   /** 詳細だけの項目（RAG 検索の件数と絞り込み。「RAG 検索で開く」が画面に戻す。#3309）。 */
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
