@@ -22619,7 +22619,10 @@ class Nl2SqlService:
 
     def run_select_ai_agent_team(self, request: AgentTeamRunRequest) -> AgentTeamRunData:
         profile = self.get_profile(request.profile_id)
-        team_name = request.team_name.strip() or self._select_ai_runtime_team_name(profile)
+        managed_team = self._select_ai_runtime_team_name(profile)
+        team_name = request.team_name.strip() or managed_team
+        if get_settings().oracle_deepsec_enabled and team_name.upper() != managed_team.upper():
+            raise PermissionError("指定したチームは業務プロファイルの対象外です。")
         warnings: list[str] = []
         if self._use_oracle_runtime():
             self._assert_select_ai_scope_ready(profile)
@@ -22704,8 +22707,12 @@ class Nl2SqlService:
                 if self._select_ai_agent_asset_names(candidate)["tool"].upper()
                 == request.tool_name.strip().upper()
             ),
-            self.get_profile(None),
+            None,
         )
+        if profile is None:
+            if get_settings().oracle_deepsec_enabled:
+                raise PermissionError("指定したツールは業務プロファイルの対象外です。")
+            profile = self.get_profile(None)
         if self._use_oracle_runtime():
             self._assert_select_ai_scope_ready(profile)
             sql, conversation_id = self._oracle_adapter.run_select_ai_agent_tool(
