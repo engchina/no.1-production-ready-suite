@@ -341,7 +341,7 @@ def test_deepsec_embeddings_are_built_from_query_projection_and_never_persisted(
     assert runtime._embeddings[graph.revision.id][node.id] == [0.0, 1.0]
 
 
-def test_runtime_query_scope_respects_requested_table_subset():
+def test_runtime_query_scope_respects_requested_table_subset() -> None:
     from app.features.nl2sql.models import AllowedObjects
     from app.features.nl2sql.ontology_router import OntologyApiRuntime
 
@@ -401,3 +401,65 @@ def test_deepsec_session_restores_only_actor_columns_for_generation(
         principal.data_entitlements.clear()
         with pytest.raises(OntologyGateBlockedError, match="使える表・列"):
             cold.create_session(request, profile_confirmed=True)
+
+
+def test_deepsec_guided_answer_uses_current_columns_before_model_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from test_nl2sql_guided_clarification import (
+        _ambiguous_status_output,
+        _answer,
+        _create,
+        _from_orders,
+        _output,
+        _runtime,
+        _ScriptedLlm,
+    )
+
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+    from app.security import service as security
+    from app.security.domain import DataEntitlementRecord
+    from app.security.request_actor import actor_scope
+
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", False)
+    grant = DataEntitlementRecord(
+        "g",
+        "r",
+        "APP.ORDERS",
+        "*",
+        "SELECT",
+        target_owner="APP",
+        target_object="ORDERS",
+        column_names=["AMOUNT", "STATUS"],
+        apply_status="APPLIED",
+    )
+    principal = SimpleNamespace(is_system_admin=False, data_entitlements=[grant])
+    monkeypatch.setattr(
+        security,
+        "get_security_service",
+        lambda: SimpleNamespace(principal_for_worker=lambda _: principal),
+    )
+    llm = _ScriptedLlm(_ambiguous_status_output(), _output(_from_orders()))
+    runtime = _runtime(llm)
+    runtime.legacy_service.catalog.tables[0].columns[0].comment = "合成の管理辞書"
+    with actor_scope("restricted"):
+        created = _create(runtime, actor_user_uuid="restricted")
+        grant.column_names = ["STATUS"]
+        seen = []
+        original = runtime._requirement_context
+
+        def observe(**kwargs: Any) -> Any:
+            seen.append(kwargs)
+            return original(**kwargs)
+
+        monkeypatch.setattr(runtime, "_requirement_context", observe)
+        _answer(runtime, created)
+        assert seen[-1]["allowed"].columns == {"APP.ORDERS": ["STATUS"]}
+        assert all(n.technical_name != "AMOUNT" for n in seen[-1]["ontology"].nodes)
+        assert "合成の管理辞書" not in llm.calls[-1]["raw_context"]
+        principal.data_entitlements.clear()
+        with pytest.raises(OntologyGateBlockedError, match="使える表・列"):
+            _create(runtime, actor_user_uuid="restricted")

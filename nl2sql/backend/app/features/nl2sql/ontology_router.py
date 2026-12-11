@@ -1975,7 +1975,7 @@ class OntologyApiRuntime:
     def _query_structure_catalog(self) -> SchemaCatalog:
         from .object_visibility import runtime_catalog_table
 
-        catalog = self.legacy_service.get_catalog()
+        catalog: SchemaCatalog = self.legacy_service.get_catalog()
         return catalog.model_copy(
             update={"tables": [runtime_catalog_table(table) for table in catalog.tables]}
         )
@@ -3381,10 +3381,12 @@ class OntologyApiRuntime:
             # SQL の生成と同じく、業務プロファイルの範囲の Schema を読む（増分の store では表ごとの
             # 詳細。全体の catalog の cache は範囲の表を含まないことがある）。
             profile_catalog = getattr(self.legacy_service, "_generation_schema_catalog", None)
+            from .object_visibility import runtime_catalog_table
+
             tables = (
                 profile_catalog(profile, allowed).tables
                 if callable(profile_catalog)
-                else self.legacy_service.get_catalog().tables
+                else [runtime_catalog_table(t) for t in self.legacy_service.get_catalog().tables]
             )
         except Exception as exc:
             raise RequirementAiUnavailableError(
