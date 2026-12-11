@@ -208,6 +208,7 @@ class SchemaConstraintDetail(BaseModel):
     referenced_columns: list[str] = Field(default_factory=list)
     delete_rule: str = "NO ACTION"
     status: str = "ENABLED"
+    validated: str | None = None
     deferrable: str = "NOT DEFERRABLE"
 
 

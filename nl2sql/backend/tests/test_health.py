@@ -3673,7 +3673,20 @@ def test_oracle_adapter_fetch_catalog_includes_constraints_row_counts_and_annota
         ),
     ]
     fake_db.constraint_rows = [
-        ("INVOICES", "PK_INVOICES", "P", "INVOICE_ID"),
+        (
+            "INVOICES",
+            "PK_INVOICES",
+            "P",
+            "INVOICE_ID",
+            "APP",
+            None,
+            None,
+            None,
+            None,
+            "ENABLED",
+            "NOT DEFERRABLE",
+            "NOT VALIDATED",
+        ),
         ("INVOICES", "UK_INVOICES_CUSTOMER", "U", "CUSTOMER_NAME"),
     ]
     fake_db.annotation_rows = [
@@ -3692,6 +3705,7 @@ def test_oracle_adapter_fetch_catalog_includes_constraints_row_counts_and_annota
         "PK_INVOICES P(INVOICE_ID)",
         "UK_INVOICES_CUSTOMER U(CUSTOMER_NAME)",
     ]
+    assert [c.validated for c in table.constraint_details] == ["NOT VALIDATED", None]
     assert table.columns[0].logical_name == "請求ID"
     assert table.columns[0].nullable is False
     assert table.columns[0].sample_values == []

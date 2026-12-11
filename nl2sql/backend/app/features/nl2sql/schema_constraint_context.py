@@ -10,7 +10,9 @@ from .models import SchemaTable
 from .object_identity import catalog_match_key
 
 
-def schema_constraint_context(tables: Sequence[SchemaTable]) -> list[str]:
+def schema_constraint_context(
+    tables: Sequence[SchemaTable], *, include_validation: bool = False
+) -> list[str]:
     """現在のスキーマに残った PK・UK・FK を列順を保って直列化する。"""
     visible = {catalog_match_key(table.owner, table.table_name): table for table in tables}
     columns = {
@@ -33,6 +35,8 @@ def schema_constraint_context(tables: Sequence[SchemaTable]) -> list[str]:
                 "columns": local,
                 "status": constraint.status,
             }
+            if include_validation:
+                record["validated"] = constraint.validated
             if constraint.constraint_type == "R":
                 if not constraint.referenced_owner or not constraint.referenced_table:
                     continue
