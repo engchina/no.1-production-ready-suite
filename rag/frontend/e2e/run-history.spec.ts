@@ -81,7 +81,7 @@ interface RunRow {
   failure_diagnosis?: { kind: string; network_failure_cause?: string | null; stage?: string | null } | null;
   storage_failures?: { step: string; error_type: string; error_code: string | null }[];
   /** 詳細だけの項目（見えている根拠と、今の権限で見られない根拠の数。#3252）。 */
-  citations?: (typeof CITATION)[];
+  citations?: (typeof CITATION & { category_name?: string | null })[];
   withheld_evidence_count?: number;
   /** 詳細だけの項目（RAG 検索の件数と絞り込み。「RAG 検索で開く」が画面に戻す。#3309）。 */
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
@@ -1913,32 +1913,52 @@ test.describe("実行履歴の詳細の幅とテーマ", () => {
 });
 
 // #3422: 章節の階層（section_path）がとても長い根拠でも、根拠のカードの一覧（run-history-citations）が横に
-// スクロールしない。章節のチップはカードの幅で省略（…）し、全文は title で読める。
+// スクロールせず、チップと分類タグを全文読める（#6345）。
 test.describe("実行履歴の詳細の長い章節の根拠（#3422）", { tag: "@responsive" }, () => {
-  test("章節の階層が長い根拠のチップはカードの幅で省略し、根拠の一覧が横にスクロールしない", async ({ page }, testInfo) => {
+  test("章節の階層が長い根拠のチップと分類タグはカード内で全文を読める", async ({ page }, testInfo) => {
     const longPath = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 章 合成の章節の見出し`).join(" > ");
+    const category = "CATEGORY" + "ABCDEFGHIJ".repeat(16);
     await mockLocalAuth(page);
     await mockRuns(page, [
       run(1, {
-        citations: [{ ...CITATION, metadata: { section_path: longPath, page_start: 7, page_end: 7 } }],
+        citations: [{ ...CITATION, category_name: category, metadata: { section_path: longPath, page_start: 7, page_end: 7 } }],
       }),
     ]);
 
     await page.goto("/history/run-1");
     const evidence = page.getByTestId("run-history-evidence").getByTestId("answer-citations");
-    await evidence.locator("summary").click();
+    const summary = evidence.locator("summary");
+    if (testInfo.project.use.hasTouch) {
+      await summary.tap();
+    } else {
+      await summary.focus();
+      await summary.press("Enter");
+    }
     const list = page.getByTestId("run-history-citations");
     const chip = list.getByTestId("evidence-chips").locator("dd", { hasText: "第 12 章" });
-    await expect(chip).toHaveAttribute("title", longPath);
+    await page.getByTestId("run-history-evidence").evaluate((element) => element.scrollIntoView({ block: "start" }));
+    await page.screenshot({ path: testInfo.outputPath("evidence-page.png"), scale: "css" });
+    await page.getByTestId("run-history-evidence").screenshot({ path: testInfo.outputPath("evidence-section.png"), scale: "css" });
+    await expect(chip).toHaveText(longPath);
+    await expect(chip).not.toHaveAttribute("title");
+    const tag = list.getByText(category, { exact: true });
+    for (const text of [chip, tag]) {
+      const lines = await text.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element.querySelector("span") ?? element);
+        return range.getClientRects().length;
+      });
+      expect(lines).toBeGreaterThan(1);
+    }
     const overflow = await list.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
-    // チップはカードの中に収まり、文字は省略される（全文の幅より狭い）。
+    // 長い値はカード内に収まり、右端の文字も見える。
     const [chipBox, cardBox] = await Promise.all([
       chip.boundingBox(),
       list.getByTestId("evidence-card").first().boundingBox(),
     ]);
     expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width);
-    expect(await chip.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    expect(await chip.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await list.getByTestId("evidence-card").first().screenshot({ path: testInfo.outputPath("long-section-path-card.png") });
     await expectNoPageOverflow(page);
   });

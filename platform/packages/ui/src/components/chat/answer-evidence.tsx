@@ -6,6 +6,7 @@ import { excerptPlainText } from "../../lib/excerpt-text";
 import { INFORMATION_TABLE_FOCUS_CLASS } from "../../lib/list-density";
 import { cn } from "../../lib/utils";
 import { ExcerptContent } from "../data/excerpt-content";
+import { InfoChip } from "../data/info-chip";
 import { StatusBadge } from "../data/status-badge";
 import { Banner } from "../ui/banner";
 import { Button } from "../ui/button";
@@ -29,7 +30,7 @@ export interface EvidenceChip {
   id: string;
   /** 読み上げの名前（例:「ページ」）。画面には出さない。 */
   label: string;
-  /** 表示する値（例:「p.3」）。幅で切れたときも title で全文を確かめられる。 */
+  /** 表示する値（例:「p.3」）。長い値はチップの中で折り返す。 */
   value: string;
 }
 
@@ -480,42 +481,20 @@ function EvidenceMetadata({ item, labels }: { item: EvidenceListItem; labels: Ev
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
       {chips.length > 0 ? (
-        // 行（flex-wrap）の item の dl は min-width: auto だと、折り返さないチップの文字の全幅まで伸び、
-        // チップの max-w-full と truncate が効かず根拠の一覧が横にスクロールする（375px。#3422）。行の幅で止める。
         <dl className="flex min-w-0 max-w-full flex-wrap gap-1.5" data-testid="evidence-chips">
           {chips.map((chip) => (
-            <div
-              key={chip.id}
-              className="min-w-0 max-w-full rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted sm:max-w-80"
-            >
+            <div key={chip.id} className="min-w-0 max-w-full">
               <dt className="sr-only">{chip.label}</dt>
-              <dd className="truncate" title={chip.value}>
-                {chip.value}
-              </dd>
+              <InfoChip as="dd" size="sm">{chip.value}</InfoChip>
             </div>
           ))}
         </dl>
       ) : null}
-      {tags.map((tag) => {
-        const Icon = tag.icon;
-        return tag.tone === "info" ? (
-          <span
-            key={tag.id}
-            data-surface-tint="info"
-            className="inline-flex rounded-full bg-info-subtle px-2 py-0.5 text-xs text-info-fg"
-          >
-            {tag.value}
-          </span>
-        ) : (
-          <span
-            key={tag.id}
-            className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted"
-          >
-            {Icon ? <Icon size={14} aria-hidden /> : null}
-            {tag.value}
-          </span>
-        );
-      })}
+      {tags.map((tag) => (
+        <InfoChip key={tag.id} size="sm" tone={tag.tone} icon={tag.icon}>
+          {tag.value}
+        </InfoChip>
+      ))}
       {item.sourceUrl ? (
         <a
           href={item.sourceUrl}

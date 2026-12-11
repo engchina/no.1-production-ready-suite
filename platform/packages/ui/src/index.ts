@@ -73,6 +73,7 @@ export {
   type ExcerptBlock,
   type ExcerptTableCell,
 } from "./lib/excerpt-text";
+export { InfoChip, type InfoChipProps } from "./components/data/info-chip";
 export { ExcerptContent, type ExcerptContentProps } from "./components/data/excerpt-content";
 export {
   CONTENT_LANG_SCAN_LIMIT,

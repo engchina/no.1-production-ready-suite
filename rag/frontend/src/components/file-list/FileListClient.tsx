@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  InfoChip,
   notifyRefreshSuccess,
   PageBody,
   PageHeader,
@@ -36,7 +37,6 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { LanguagePackBulkReprocess } from "@/components/documents/LanguagePackBulkReprocess";
 import { LanguagePackUseSummary } from "@/components/documents/LanguagePackDocumentPanel";
-import { InfoChip } from "@/components/InfoChip";
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useConfirm } from "@/components/ui/confirm-dialog";
