@@ -186,8 +186,6 @@ def test_playground_uses_published_profile_before_rerank_and_in_response(
 
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
-    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
-    monkeypatch.setattr(settings, "nl2sql_ontology_context_mode", "retrieve")
     monkeypatch.setattr(settings, "oracle_deepsec_enabled", True)
     legacy: Any = _FakeLegacyNl2SqlService()
     legacy._use_oracle_runtime = lambda: False

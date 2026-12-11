@@ -176,6 +176,7 @@ def test_rebuild_keeps_reviewed_identity_and_manual_edits_even_when_unchanged() 
     assert len(third.conflicts) == 1
 
 
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_staged_worker_and_checkpoint_reuse_after_service_restart(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

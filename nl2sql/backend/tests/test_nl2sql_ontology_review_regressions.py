@@ -56,6 +56,7 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_builds_do_not_copy_another_profiles_concepts(
     monkeypatch: pytest.MonkeyPatch,
     restart: bool,
@@ -101,6 +102,7 @@ def test_builds_do_not_copy_another_profiles_concepts(
             service = OntologyBuildService(rt)
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_published_snapshot_session_loads_without_global_revision_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

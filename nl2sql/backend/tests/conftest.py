@@ -217,6 +217,31 @@ def pytest_configure(config: pytest.Config) -> None:
     )
 
 
+@pytest.fixture
+def legacy_ontology_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    """旧方式での定義の抽出・ファイルの取り込みを検証するテストだけが使う。"""
+    from app.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "legacy")
+
+
+@pytest.fixture
+def local_ontology_ranking(monkeypatch: pytest.MonkeyPatch) -> None:
+    """公開版の互換性や権限の検証でも質問別検索を通し、OCI の順位だけを代替する。"""
+    from app.clients.oci_genai import OciGenAiClient
+
+    async def embed(self: Any, texts: list[str], *, input_type: str) -> list[list[float]]:
+        return [[1.0] for _ in texts]
+
+    async def rerank(
+        self: Any, query: str, documents: list[str], top_n: int
+    ) -> list[tuple[int, float]]:
+        return [(index, 1.0) for index in range(min(top_n, len(documents)))]
+
+    monkeypatch.setattr(OciGenAiClient, "embed", embed)
+    monkeypatch.setattr(OciGenAiClient, "rerank", rerank)
+
+
 @pytest.fixture(autouse=True)
 def _markdown_parse_cache(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """既定のテストは、スタブの LLM の応答を変えて解析し直すため、解析の結果を使い回さない。

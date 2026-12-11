@@ -505,6 +505,7 @@ def test_last_check_and_prior_context_follow_draft(monkeypatch: pytest.MonkeyPat
     assert isinstance(prior["previous_check_findings"], list)
 
 
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_build_marks_ai_output_as_ai_and_drops_its_unused_shared_property(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
