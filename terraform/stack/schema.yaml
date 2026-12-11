@@ -82,14 +82,14 @@ variableGroups:
       - instance_image_source_id
       - instance_boot_volume_size
       - instance_boot_volume_vpus
+      - ssh_authorized_keys
 
-  - title: "主 Compute のネットワークと SSH"
+  - title: "主 Compute のネットワーク"
     visible: true
     variables:
       - availability_domain
       - vcn_ai_vcn_id
       - subnet_ai_subnet_id
-      - ssh_authorized_keys
 
   - title: "HTTPS"
     visible: true
@@ -113,6 +113,7 @@ variableGroups:
       - bastion_image_source_id
       - bastion_boot_volume_size
       - bastion_boot_volume_vpus
+      - bastion_ssh_authorized_keys
 
   - title: "bastion のネットワークと接続"
     visible: bastion_enabled
@@ -120,7 +121,6 @@ variableGroups:
       - bastion_availability_domain
       - bastion_vcn_id
       - bastion_subnet_id
-      - bastion_ssh_authorized_keys
       - bastion_vnc_password
 
   - title: "アプリケーション管理者"
@@ -162,20 +162,33 @@ variableGroups:
     visible: true
     variables:
       - deploy_paf
-      - paf_vcn_id
-      - paf_subnet_id
-      - paf_ssh_public_key
+      - paf_container_image
+      - paf_container_image_custom
+      - paf_registry_username
+      - paf_registry_token
+      - paf_admin_username
+      - paf_admin_password
+      - paf_db_username
+      - paf_db_password
+      - paf_rm_private_endpoint_id
+
+  - title: "PAF の構成"
+    visible: deploy_paf
+    variables:
       - paf_shape
       - paf_ocpus
       - paf_memory_in_gbs
-      - paf_boot_volume_size_in_gbs
       - paf_image_id
-      - paf_container_image
-      - paf_registry_secret_id
-      - paf_rm_private_endpoint_id
-      - paf_admin_password_secret_id
-      - paf_db_password_secret_id
-      - paf_adb_admin_password_secret_id
+      - paf_boot_volume_size_in_gbs
+      - paf_boot_volume_vpus
+      - paf_ssh_public_key
+
+  - title: "PAF のネットワーク"
+    visible: deploy_paf
+    variables:
+      - paf_availability_domain
+      - paf_vcn_id
+      - paf_subnet_id
 
   - title: "Oracle Analytics Cloud"
     visible: true
@@ -340,8 +353,9 @@ variables:
       or:
         - adb_app_user_enabled
         - deploy_aidp
+        - deploy_paf
     title: "既存の ADB の ADMIN パスワード"
-    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AI 機能の関連付けと AIDP 用の DB ユーザーの作成にも使います（必須）。単一引用符は使えません。"
+    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AI 機能の関連付けと AIDP 用の DB ユーザーの作成にも使います（必須）。Private Agent Factory を配備するときは、Resource Manager の job が PAF 専用の DB ユーザーを管理するのに使います（必須。専用 VM には渡しません）。単一引用符は使えません。"
     confirmation: true
 
   existing_oracle_user:
@@ -1109,6 +1123,17 @@ variables:
     description: "Oracle 公式の本番コンテナを専用 VM に配備します。無効化または VM を置換する Apply では専用ディスクと PAF の DB データを消去します。事前に Plan を確認してください。"
     default: false
 
+  paf_availability_domain:
+    type: oci:identity:availabilitydomain:name
+    required: true
+    visible: deploy_paf
+    title: "PAF の可用性ドメイン"
+    description: "専用 VM の可用性ドメイン。既定は主 Compute と同じです。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
+    default: availability_domain
+    dependsOn:
+      region: ${region}
+      compartmentId: ${compartment_ocid}
+
   paf_vcn_id:
     type: oci:core:vcn:id
     required: true
@@ -1149,7 +1174,7 @@ variables:
     default: "VM.Standard.E5.Flex"
 
   paf_ocpus:
-    type: integer
+    type: number
     required: true
     visible: deploy_paf
     title: "PAF の OCPU"
@@ -1157,7 +1182,7 @@ variables:
     default: 4
 
   paf_memory_in_gbs:
-    type: integer
+    type: number
     required: true
     visible: deploy_paf
     title: "PAF のメモリー (GB)"
@@ -1165,12 +1190,20 @@ variables:
     default: 32
 
   paf_boot_volume_size_in_gbs:
-    type: integer
+    type: number
     required: true
     visible: deploy_paf
     title: "PAF のブートボリューム (GB)"
     description: "/mount を含む専用ディスクの容量。"
     default: 200
+
+  paf_boot_volume_vpus:
+    type: number
+    required: true
+    visible: deploy_paf
+    title: "PAF のブートボリュームの VPU/GB"
+    description: "10・20・30〜120 から選びます。"
+    default: 10
 
   paf_image_id:
     type: enum
@@ -1182,52 +1215,94 @@ variables:
       - "ocid1.image.oc1.ap-osaka-1.aaaaaaaabdp5adn6fy2h63s5iizgqv77wz4fqrjzosackszdo2gn5rn436ha"
       - "ocid1.image.oc1.ap-tokyo-1.aaaaaaaawxmm5rja45shcpoactn4avvfv2sty55ap5jnaxqmpzbgtdc7qcsa"
       - "ocid1.image.oc1.us-chicago-1.aaaaaaaaltnu52rsd7s6p7yepblc6cdq7b7orqkndiwlz2eggv5ja2ltn52a"
+    default: "ocid1.image.oc1.ap-osaka-1.aaaaaaaabdp5adn6fy2h63s5iizgqv77wz4fqrjzosackszdo2gn5rn436ha"
 
   tenancy_ocid:
     type: string
     visible: false
 
-  paf_rm_private_endpoint_id:
-    type: string
-    visible: deploy_paf
-    required: false
-    title: "Resource Manager private endpoint の OCID"
-    description: "非公開 ADB に接続する Resource Manager job では、ADB に到達できる既存の private endpoint を指定します。"
-
   paf_container_image:
-    type: string
+    type: enum
     required: true
     visible: deploy_paf
-    title: "使用許諾を確認した Oracle Container Registry イメージ"
-    description: "database/applied-ai の完全な参照を版のタグまたは sha256 ダイジェスト付きで指定してください。"
+    title: "PAF のコンテナイメージ"
+    description: "既定は Oracle Container Registry の版（ユーザー名と Auth Token が必要。版は https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai の Tags で確かめます）。iad.ocir.io は Marketplace の stack と同じ公開リポジトリで、ログインは不要です。kix・nrt は 2026-12-11 時点でログインなしでは取得できないため、ユーザー名と Auth Token が必要です。一覧に無い版は「手入力」を選びます。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
+    enum:
+      - "container-registry.oracle.com/database/applied-ai:26.10.1.0.0"
+      - "kix.ocir.io/intdouglashood/oracle-ai-database-private-agent-factory:26.10.1.0.0"
+      - "nrt.ocir.io/intdouglashood/oracle-ai-database-private-agent-factory:26.10.1.0.0"
+      - "iad.ocir.io/intdouglashood/oracle-ai-database-private-agent-factory:26.10.1.0.0"
+      - "手入力"
+    default: "container-registry.oracle.com/database/applied-ai:26.10.1.0.0"
 
-  paf_registry_secret_id:
+  paf_container_image_custom:
     type: string
     required: true
-    visible: deploy_paf
-    title: "Oracle Container Registry の認証情報の Vault secret OCID"
-    description: "使用許諾を確認したアカウントの username と token を JSON で格納します。"
+    visible:
+      and:
+        - deploy_paf
+        - eq:
+            - paf_container_image
+            - "手入力"
+    title: "PAF のコンテナイメージ（手入力）"
+    description: "<レジストリ>/<リポジトリ>:<版> の形で入力します（例 container-registry.oracle.com/database/applied-ai:26.10.1.0.0）。latest は使えません。"
 
-  paf_admin_password_secret_id:
+  paf_registry_username:
     type: string
-    required: true
+    required: false
     visible: deploy_paf
-    title: "PAF 管理者パスワードの Vault secret OCID"
-    description: "PAF にログインするためのパスワード。"
+    title: "コンテナレジストリのユーザー名"
+    description: "container-registry.oracle.com では必須です。https://container-registry.oracle.com で database/applied-ai の使用許諾を受諾した Oracle アカウントのユーザー名を入力します。公開リポジトリ（iad.ocir.io）では空のままにします。"
 
-  paf_db_password_secret_id:
-    type: string
-    required: true
+  paf_registry_token:
+    type: password
+    required: false
     visible: deploy_paf
-    title: "PAF 専用 DB パスワードの Vault secret OCID"
-    description: "PAF の専用 DB ユーザーに設定するパスワード。"
+    title: "コンテナレジストリの Auth Token"
+    description: "container-registry.oracle.com では、右上のユーザーメニュー「Auth Token」で作ったトークンを入力します。専用 VM の cloud-init で渡します。"
 
-  paf_adb_admin_password_secret_id:
+  paf_admin_username:
     type: string
     required: true
     visible: deploy_paf
-    title: "ADB 管理者パスワードの Vault secret OCID"
-    description: "DB ユーザーを管理する処理だけが読み取るパスワード。"
+    title: "PAF 管理者ユーザー"
+    description: "PAF の画面にログインする初期管理者のユーザー（メールアドレスの形）です。"
+    default: "system_admin@example.com"
+    pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+
+  paf_admin_password:
+    type: password
+    required: true
+    visible: deploy_paf
+    title: "PAF 管理者パスワード"
+    description: "PAF 管理者ユーザーのパスワードです。8 文字以上で、英大文字・数字・記号（-+_!@#$%^&*.,? のどれか）を含めます。専用 VM の cloud-init（インスタンスのメタデータ）で渡すため、この VM を参照できる利用者は値を読めます。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
+    confirmation: true
+
+  paf_db_username:
+    type: string
+    required: true
+    visible: deploy_paf
+    title: "PAF 専用 DB ユーザー"
+    description: "stack が共有 ADB に作る PAF 専用の DB ユーザー名です（PAF は AAI_RO_<この名前> も作ります）。共有 ADB に同名のユーザーがあると Apply は止まります。英字で始め、英数字と _ $ # だけの 30 文字以内にします。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
+    default: "AGENT_FACTORY_APP_USER"
+    pattern: "^[A-Za-z][A-Za-z0-9_$#]{0,29}$"
+
+  paf_db_password:
+    type: password
+    required: true
+    visible: deploy_paf
+    title: "PAF 専用 DB パスワード"
+    description: "stack が共有 ADB に作る PAF 専用の DB ユーザーのパスワードです。12〜30 文字で、英大文字・英小文字・数字を含めます（二重引用符・単一引用符は使えません）。専用 VM の cloud-init で渡します。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
+    confirmation: true
+
+  paf_rm_private_endpoint_id:
+    type: oci:resourcemanager:privateendpoint:id
+    required: false
+    visible: deploy_paf
+    title: "Resource Manager private endpoint（任意）"
+    description: "ADB が「プライベート・エンドポイント・アクセスのみ」のときだけ、ADB に到達できる既存の private endpoint を選びます。公開の ADB では空のままにします。作り方は terraform/README.md「Oracle AI Database Private Agent Factory」を参照してください。"
+    dependsOn:
+      compartmentId: ${compartment_ocid}
 
   deploy_oac:
     type: boolean

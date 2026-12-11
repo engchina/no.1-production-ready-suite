@@ -75,6 +75,9 @@ SECRET_VARIABLES = [
     "nl2sql_oracle_deepsec_data_user_password",
     "bastion_vnc_password",
     "aidp_db_user_password",
+    "paf_registry_token",
+    "paf_admin_password",
+    "paf_db_password",
 ]
 # 任意の bastion の Compute（#2670）の入力と既定値（利用者の決定。2026-10-20）。
 BASTION_DEFAULTS = {
@@ -598,15 +601,16 @@ def _verify_schema(schema: str, variables: str) -> None:
     expected_groups = [
         "配備先", "Autonomous AI Database", "アプリ用の DB ユーザー", "Existing Autonomous AI Database",
         "New Autonomous AI Database", "ADB のネットワーク",
-        "主 Compute の構成", "主 Compute のネットワークと SSH", "HTTPS", "Bastion", "bastion の構成",
+        "主 Compute の構成", "主 Compute のネットワーク", "HTTPS", "Bastion", "bastion の構成",
         "bastion のネットワークと接続", "アプリケーション管理者",
-        "NL2SQL Deep Data Security", "AI Data Platform", "MCP の入口の API Gateway", "Oracle AI Database Private Agent Factory", "Oracle Analytics Cloud",
+        "NL2SQL Deep Data Security", "AI Data Platform", "MCP の入口の API Gateway", "Oracle AI Database Private Agent Factory", "PAF の構成", "PAF のネットワーク",
+        "Oracle Analytics Cloud",
         "配備する製品", "Hidden",
     ]
     if list(groups) != expected_groups:
         raise AssertionError(f"Resource Manager groups must follow the deployment flow: {list(groups)}")
-    if groups["主 Compute のネットワークと SSH"] != (
-        "true", ["availability_domain", "vcn_ai_vcn_id", "subnet_ai_subnet_id", "ssh_authorized_keys"]
+    if compute[-1:] != ["ssh_authorized_keys"] or groups["主 Compute のネットワーク"] != (
+        "true", ["availability_domain", "vcn_ai_vcn_id", "subnet_ai_subnet_id"]
     ):
         raise AssertionError("Main Compute network and SSH inputs must be grouped in dependency order")
     _require_all(

@@ -1,6 +1,5 @@
 """共有 ADB 内のこの PAF 配備のユーザーを管理する。DBA の情報はホストに送らない。"""
 
-import base64
 import contextlib
 import io
 import json
@@ -64,22 +63,16 @@ def clients(region):
     options = {"signer": signer} if signer is not None else {}
     return (
         oci.database.DatabaseClient(config, **options),
-        oci.secrets.SecretsClient(config, **options),
         oci.core.ComputeClient(config, **options),
     )
 
 
-def read_secret(vault, ocid):
-    bundle = vault.get_secret_bundle(ocid, stage="CURRENT").data
-    return base64.b64decode(
-        bundle.secret_bundle_content.content, validate=True
-    ).decode()
-
-
-def owned_names(username):
-    if not re.fullmatch(r"PAF_[A-F0-9]{20}", username):
+def owned_names(cfg):
+    username, suffix = cfg["username"], cfg["suffix"]
+    if not re.fullmatch(r"[A-Z][A-Z0-9_$#]{0,29}", username) or not re.fullmatch(
+        r"[A-F0-9]{20}", suffix
+    ):
         raise ValueError("専用の DB ユーザー名を確認できません。")
-    suffix = username[4:]
     return (username, "AAI_RO_" + username), "PF_" + suffix, "PO_" + suffix
 
 
@@ -90,7 +83,7 @@ def stop_owned_host(compute, cfg):
     vm = response.data
     if (
         vm.compartment_id != cfg["compartment"]
-        or vm.freeform_tags.get("paf-owner") != cfg["username"]
+        or vm.freeform_tags.get("paf-owner") != cfg["suffix"]
     ):
         raise ValueError("専用 VM の所有を照合できません。")
     if vm.lifecycle_state in ("TERMINATED", "STOPPED"):
@@ -108,7 +101,7 @@ def stop_owned_host(compute, cfg):
 
 
 def database_action(db, cfg, action, db_password, stop_host=None):
-    names, profile, registry = owned_names(cfg["username"])
+    names, profile, registry = owned_names(cfg)
     c = db.cursor()
     c.execute("SELECT SYS_CONTEXT('USERENV','SESSION_USER') FROM DUAL")
     if c.fetchone()[0] != "ADMIN":
@@ -239,8 +232,8 @@ def main(action):
     if action not in ("check", "create", "delete"):
         raise ValueError("管理操作が正しくありません。")
     cfg = json.loads(os.environ["PAF_MANAGEMENT"])
-    adb, vault, compute = clients(cfg["region"])
-    password = read_secret(vault, cfg["admin"])
+    adb, compute = clients(cfg["region"])
+    password = cfg["admin"]
     wallet_password = secrets.token_hex(12) + "Aa1!"
     details = oci.database.models.GenerateAutonomousDatabaseWalletDetails(
         password=wallet_password, generate_type="SINGLE"
@@ -280,7 +273,7 @@ def main(action):
                 db,
                 cfg,
                 action,
-                read_secret(vault, cfg["password"]) if action == "create" else None,
+                cfg["password"] if action == "create" else None,
                 lambda: stop_owned_host(compute, cfg),
             )
 

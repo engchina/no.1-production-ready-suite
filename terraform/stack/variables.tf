@@ -1028,32 +1028,103 @@ variable "paf_image_id" {
 }
 
 variable "paf_container_image" {
-  description = "使用許諾を確認した Oracle Container Registry イメージ"
+  description = "PAF のコンテナイメージ（<レジストリ>/<リポジトリ>:<版>）。「手入力」なら paf_container_image_custom を使う"
+  type        = string
+  default     = "container-registry.oracle.com/database/applied-ai:26.10.1.0.0"
+}
+
+variable "paf_container_image_custom" {
+  description = "paf_container_image が「手入力」のときのコンテナイメージ"
   type        = string
   default     = ""
 }
 
-variable "paf_registry_secret_id" {
-  description = "Oracle Container Registry の認証情報の Vault secret OCID"
+variable "paf_admin_username" {
+  description = "PAF の初期管理者ユーザー（メールアドレスの形）"
+  type        = string
+  default     = "system_admin@example.com"
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.paf_admin_username))
+    error_message = "paf_admin_username はメールアドレスの形（例 system_admin@example.com）で指定してください。"
+  }
+}
+
+variable "paf_db_username" {
+  description = "stack が共有 ADB に作る PAF 専用の DB ユーザー名。同名のユーザーがあれば止まる"
+  type        = string
+  default     = "AGENT_FACTORY_APP_USER"
+
+  validation {
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9_$#]{0,29}$", trimspace(var.paf_db_username)))
+    error_message = "paf_db_username は英字で始まり、英数字と _ $ # だけの 30 文字以内にしてください。"
+  }
+}
+
+variable "paf_availability_domain" {
+  description = "PAF の可用性ドメイン。空なら主 Compute と同じ"
   type        = string
   default     = ""
 }
 
-variable "paf_admin_password_secret_id" {
-  description = "PAF 管理者パスワードの Vault secret OCID"
+variable "paf_boot_volume_vpus" {
+  description = "PAF のブートボリュームの VPU/GB"
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = contains(concat([10, 20], range(30, 121)), var.paf_boot_volume_vpus)
+    error_message = "paf_boot_volume_vpus must be 10, 20, or a value from 30 through 120."
+  }
+}
+
+variable "paf_registry_username" {
+  description = "コンテナレジストリのユーザー名。container-registry.oracle.com では必須、公開リポジトリでは空"
   type        = string
   default     = ""
 }
 
-variable "paf_db_password_secret_id" {
-  description = "PAF 専用 DB パスワードの Vault secret OCID"
+variable "paf_admin_password" {
+  description = "PAF の管理者パスワード。cloud-init で専用 VM に渡す"
   type        = string
+  sensitive   = true
   default     = ""
+
+  validation {
+    condition = var.paf_admin_password == "" || (
+      length(var.paf_admin_password) >= 8
+      && can(regex("[A-Z]", var.paf_admin_password))
+      && can(regex("[0-9]", var.paf_admin_password))
+      && can(regex("[-+_!@#$%^&*.,?]", var.paf_admin_password))
+      && !can(regex("[\r\n]", var.paf_admin_password))
+    )
+    error_message = "paf_admin_password は 8 文字以上で、英大文字・数字・記号（-+_!@#$%^&*.,? のどれか）を含め、改行を含めないでください。"
+  }
 }
 
-variable "paf_adb_admin_password_secret_id" {
-  description = "ADB 管理者パスワードの Vault secret OCID"
+variable "paf_db_password" {
+  description = "PAF 専用の DB ユーザーのパスワード。cloud-init で専用 VM に渡す"
   type        = string
+  sensitive   = true
+  default     = ""
+
+  validation {
+    condition = var.paf_db_password == "" || (
+      length(var.paf_db_password) >= 12
+      && length(var.paf_db_password) <= 30
+      && can(regex("[A-Z]", var.paf_db_password))
+      && can(regex("[a-z]", var.paf_db_password))
+      && can(regex("[0-9]", var.paf_db_password))
+      && !can(regex("[\"'\r\n]", var.paf_db_password))
+    )
+    error_message = "paf_db_password は 12〜30 文字で、英大文字・英小文字・数字を含め、二重引用符・単一引用符・改行を含めないでください。"
+  }
+}
+
+variable "paf_registry_token" {
+  description = "コンテナレジストリの Auth Token。cloud-init で専用 VM に渡す"
+  type        = string
+  sensitive   = true
   default     = ""
 }
 

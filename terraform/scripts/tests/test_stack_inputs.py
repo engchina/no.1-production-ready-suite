@@ -168,17 +168,10 @@ class StackInputTests(unittest.TestCase):
         schema = (ROOT / "terraform/stack/schema.yaml").read_text()
         groups = _schema_groups(schema)
         self.assertEqual(
-            groups["主 Compute のネットワークと SSH"],
-            (
-                "true",
-                [
-                    "availability_domain",
-                    "vcn_ai_vcn_id",
-                    "subnet_ai_subnet_id",
-                    "ssh_authorized_keys",
-                ],
-            ),
+            groups["主 Compute のネットワーク"],
+            ("true", ["availability_domain", "vcn_ai_vcn_id", "subnet_ai_subnet_id"]),
         )
+        self.assertEqual(groups["主 Compute の構成"][1][-1], "ssh_authorized_keys")
         self.assertEqual(
             groups["bastion のネットワークと接続"],
             (
@@ -187,12 +180,11 @@ class StackInputTests(unittest.TestCase):
                     "bastion_availability_domain",
                     "bastion_vcn_id",
                     "bastion_subnet_id",
-                    "bastion_ssh_authorized_keys",
                     "bastion_vnc_password",
                 ],
             ),
         )
-
+        self.assertEqual(groups["bastion の構成"][1][-1], "bastion_ssh_authorized_keys")
 
 if __name__ == "__main__":
     unittest.main()

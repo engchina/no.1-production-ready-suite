@@ -1,4 +1,4 @@
-# PAF の管理処理は job の資格で動かす。VM に渡すのは常用 secret の参照だけ。
+# PAF の管理処理は job の資格で動かす。VM には常用の資格情報だけを cloud-init で渡し、ADB の ADMIN パスワードは渡さない（D-6379）。
 data "oci_core_subnet" "paf" {
   count     = var.deploy_paf ? 1 : 0
   subnet_id = var.paf_subnet_id
@@ -9,22 +9,28 @@ resource "random_id" "paf" {
   byte_length = 10
 }
 
+
 locals {
-  paf_db_user = var.deploy_paf ? "PAF_${upper(random_id.paf[0].hex)}" : ""
+  paf_db_user = var.deploy_paf ? upper(trimspace(var.paf_db_username)) : ""
+  paf_suffix  = var.deploy_paf ? upper(random_id.paf[0].hex) : ""
   paf_management = {
     adb        = local.effective_adb_ocid
     alias      = "${lower(local.effective_adb_name)}_tp"
-    admin      = var.paf_adb_admin_password_secret_id
-    password   = var.paf_db_password_secret_id
+    admin      = local.effective_adb_admin_password
+    password   = var.paf_db_password
     region     = var.region
     username   = local.paf_db_user
-    private_ip = var.deploy_paf && var.paf_rm_private_endpoint_id != "" ? one(data.oci_resourcemanager_private_endpoint_reachable_ip.paf[*].ip_address) : ""
+    suffix     = local.paf_suffix
+    private_ip = local.paf_use_rm_private_endpoint ? one(data.oci_resourcemanager_private_endpoint_reachable_ip.paf[*].ip_address) : ""
   }
-  paf_private_ip = local.create_new_adb ? one(oci_database_autonomous_database.generated_database_autonomous_database[*].private_endpoint_ip) : one(data.oci_database_autonomous_database.selected_existing_adb[*].private_endpoint_ip)
+  paf_use_rm_private_endpoint = var.deploy_paf && var.paf_rm_private_endpoint_id != ""
+  paf_container_image         = trimspace(var.paf_container_image == "手入力" ? var.paf_container_image_custom : var.paf_container_image)
+  paf_availability_domain     = coalesce(var.paf_availability_domain, var.availability_domain)
+  paf_private_ip              = local.create_new_adb ? one(oci_database_autonomous_database.generated_database_autonomous_database[*].private_endpoint_ip) : one(data.oci_database_autonomous_database.selected_existing_adb[*].private_endpoint_ip)
 }
 
 data "oci_resourcemanager_private_endpoint_reachable_ip" "paf" {
-  count               = var.deploy_paf && var.paf_rm_private_endpoint_id != "" ? 1 : 0
+  count               = local.paf_use_rm_private_endpoint ? 1 : 0
   private_endpoint_id = var.paf_rm_private_endpoint_id
   private_ip          = local.paf_private_ip
 }
@@ -35,25 +41,29 @@ resource "terraform_data" "paf_preflight" {
 
   lifecycle {
     precondition {
-      condition = alltrue([for ocid in [
-        var.paf_admin_password_secret_id,
-        var.paf_db_password_secret_id,
-        var.paf_registry_secret_id,
-        var.paf_adb_admin_password_secret_id,
-      ] : startswith(ocid, "ocid1.vaultsecret.")])
-      error_message = "PAF の管理者・DB・レジストリの各 secret と、共有 ADB の ADMIN パスワードの Vault secret OCID を指定してください。"
+      condition     = var.paf_admin_password != "" && var.paf_db_password != ""
+      error_message = "PAF の管理者パスワードと専用 DB パスワードを入力してください。"
     }
     precondition {
-      condition     = length(distinct([var.paf_admin_password_secret_id, var.paf_db_password_secret_id, var.paf_registry_secret_id, var.paf_adb_admin_password_secret_id])) == 4
-      error_message = "管理処理専用の資格情報と PAF が使う各資格情報は、別々の Vault secret に分けてください。"
+      # 2026-12-11 時点でログインなしに取得できないレジストリ（D-6379）。
+      condition     = !can(regex("^(container-registry\\.oracle\\.com|kix\\.ocir\\.io|nrt\\.ocir\\.io)/", local.paf_container_image)) || (trimspace(var.paf_registry_username) != "" && var.paf_registry_token != "")
+      error_message = "container-registry.oracle.com・kix.ocir.io・nrt.ocir.io のイメージには、コンテナレジストリのユーザー名と Auth Token を入力してください。"
+    }
+    precondition {
+      condition     = (trimspace(var.paf_registry_username) == "") == (var.paf_registry_token == "")
+      error_message = "コンテナレジストリのユーザー名と Auth Token は両方入力するか、両方空にしてください。"
+    }
+    precondition {
+      condition     = trimspace(local.effective_adb_admin_password) != ""
+      error_message = "共有 ADB の ADMIN パスワードを入力してください（既存の ADB では existing_adb_admin_password）。"
     }
     precondition {
       condition     = var.paf_vcn_id != "" && data.oci_core_subnet.paf[0].vcn_id == var.paf_vcn_id && trimspace(var.paf_ssh_public_key) != "" && var.paf_image_id != ""
       error_message = "PAF の VCN とそのサブネット、専用 SSH 公開鍵、ホストイメージを指定してください。"
     }
     precondition {
-      condition     = can(regex("^container-registry\\.oracle\\.com/database/applied-ai(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})$", var.paf_container_image)) && !endswith(lower(var.paf_container_image), ":latest")
-      error_message = "Oracle Container Registry の database/applied-ai を明示した版のタグまたは sha256 ダイジェスト付きで指定してください。"
+      condition     = can(regex("^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$", local.paf_container_image)) && !endswith(lower(local.paf_container_image), ":latest")
+      error_message = "コンテナイメージは <レジストリ>/<リポジトリ>:<版> の形（例 container-registry.oracle.com/database/applied-ai:26.10.1.0.0）で指定してください。latest は使えません。"
     }
   }
   provisioner "local-exec" {
@@ -63,18 +73,18 @@ resource "terraform_data" "paf_preflight" {
   }
 }
 
-# 常用資格・コンテナの参照変更を専用 VM の置換として Plan に出す。
+# 常用資格・コンテナの参照の変更を専用 VM の置換として Plan に出す（cloud-init は初回だけ動く）。
 resource "terraform_data" "paf_host_configuration" {
   count = var.deploy_paf ? 1 : 0
-  triggers_replace = [var.paf_subnet_id, var.paf_image_id, var.paf_db_password_secret_id, var.paf_admin_password_secret_id,
-  var.paf_registry_secret_id, var.paf_container_image]
+  triggers_replace = [var.paf_subnet_id, var.paf_image_id, var.paf_db_password, var.paf_admin_password, var.paf_admin_username,
+  local.paf_db_user, var.paf_registry_username, var.paf_registry_token, local.paf_container_image]
 }
 
 resource "oci_core_instance" "paf" {
   count                = var.deploy_paf ? 1 : 0
   depends_on           = [terraform_data.paf_preflight]
   compartment_id       = var.compartment_ocid
-  availability_domain  = var.availability_domain
+  availability_domain  = local.paf_availability_domain
   display_name         = "Private Agent Factory"
   shape                = var.paf_shape
   preserve_boot_volume = false
@@ -91,11 +101,12 @@ resource "oci_core_instance" "paf" {
     source_id               = var.paf_image_id
     source_type             = "image"
     boot_volume_size_in_gbs = var.paf_boot_volume_size_in_gbs
+    boot_volume_vpus_per_gb = var.paf_boot_volume_vpus
   }
   instance_options {
     are_legacy_imds_endpoints_disabled = true
   }
-  freeform_tags = { "paf-owner" = local.paf_db_user }
+  freeform_tags = { "paf-owner" = local.paf_suffix }
   lifecycle {
     replace_triggered_by = [terraform_data.paf_host_configuration[0]]
   }
@@ -105,14 +116,15 @@ resource "oci_core_instance" "paf" {
       installer = base64encode(file("${path.module}/paf/install.sh"))
       agent     = base64encode(file("${path.module}/paf/host.py"))
       settings = base64encode(jsonencode({
-        adb      = local.effective_adb_ocid
-        alias    = local.paf_management.alias
-        username = local.paf_db_user
-        admin    = var.paf_admin_password_secret_id
-        password = var.paf_db_password_secret_id
-        registry = var.paf_registry_secret_id
-        image    = var.paf_container_image
-        region   = var.region
+        adb            = local.effective_adb_ocid
+        alias          = local.paf_management.alias
+        username       = local.paf_db_user
+        admin_username = trimspace(var.paf_admin_username)
+        admin          = var.paf_admin_password
+        password       = var.paf_db_password
+        registry       = { username = trimspace(var.paf_registry_username), token = var.paf_registry_token }
+        image          = local.paf_container_image
+        region         = var.region
       }))
     }))
   }
@@ -159,10 +171,9 @@ resource "oci_identity_policy" "paf" {
   count          = var.deploy_paf ? 1 : 0
   compartment_id = var.tenancy_ocid
   name           = "PAF-${random_id.paf[0].hex}"
-  description    = "PAF 専用 VM が必要な Vault、Wallet と VNIC の読み取り"
-  statements = concat(
-    [for ocid in [var.paf_admin_password_secret_id, var.paf_db_password_secret_id, var.paf_registry_secret_id] : "Allow dynamic-group id ${oci_identity_dynamic_group.paf[0].id} to read secret-bundles in tenancy where target.secret.id = '${ocid}'"],
-    ["Allow dynamic-group id ${oci_identity_dynamic_group.paf[0].id} to use autonomous-databases in tenancy where all {target.id = '${local.effective_adb_ocid}', request.operation = 'GenerateAutonomousDatabaseWallet'}",
-    "Allow dynamic-group id ${oci_identity_dynamic_group.paf[0].id} to read vnics in compartment id ${var.compartment_ocid} where request.operation = 'GetVnic'"]
-  )
+  description    = "PAF 専用 VM が必要な Wallet と VNIC の読み取り"
+  statements = [
+    "Allow dynamic-group id ${oci_identity_dynamic_group.paf[0].id} to use autonomous-databases in tenancy where all {target.id = '${local.effective_adb_ocid}', request.operation = 'GenerateAutonomousDatabaseWallet'}",
+    "Allow dynamic-group id ${oci_identity_dynamic_group.paf[0].id} to read vnics in compartment id ${var.compartment_ocid} where request.operation = 'GetVnic'",
+  ]
 }
