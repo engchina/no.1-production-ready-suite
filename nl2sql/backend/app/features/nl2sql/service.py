@@ -24225,10 +24225,16 @@ class Nl2SqlService:
             # ontology_router imports nl2sql_service at module load time, so keep this lazy.
             from app.features.nl2sql.ontology_router import ontology_runtime
 
-            markdown = ontology_runtime.ontology_markdown_state(
-                profile.id
-            ).published_markdown.strip()
-            return markdown or None
+            current = ontology_runtime.published_release_id(profile.id)
+            if not current:
+                return None
+            return self.published_generation_ontology_context(
+                profile=profile,
+                business_release_id=current,
+                allowed=allowed,
+                use_ontology_context=True,
+                engine=engine,
+            )
         except Exception:
             logger.info(
                 "nl2sql_job_published_ontology_markdown_unavailable",

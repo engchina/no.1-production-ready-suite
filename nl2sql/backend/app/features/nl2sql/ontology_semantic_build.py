@@ -13,9 +13,6 @@ from typing import Any
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
 from pydantic import BaseModel, Field
 
-from app.security.request_actor import current_actor_user_uuid
-from app.settings import get_settings
-
 from .models import SchemaTable
 from .object_identity import catalog_match_key, split_match_key
 from .ontology_models import QaPair
@@ -53,20 +50,50 @@ def semantic_worker_actor(profile_id: str, actor: str) -> Iterator[None]:
         yield
 
 
+def require_management_scope(runtime: Any, profile_id: str) -> list[SchemaTable]:
+    from .ontology_build import _selected_schema_objects
+    from .ontology_service import OntologyGateBlockedError
+    from .oracle_adapter import _quote_identifier
+
+    profile = runtime.ensure_profile(profile_id)
+    if not profile.allowed_tables and not profile.allowed_views:
+        raise OntologyGateBlockedError(
+            "ONTOLOGY_PROFILE_SCOPE_EMPTY",
+            "構築する表またはビューを業務プロファイルで選択してください。",
+        )
+    service = runtime.legacy_service
+    tables, missing, errors = _selected_schema_objects(profile, service.get_catalog())
+    problems = [*missing, *errors]
+    if tables and service._use_oracle_runtime():
+        with service._oracle_adapter.management_profiling_query() as query:
+            for table in tables:
+                name = f"{_quote_identifier(table.owner)}.{_quote_identifier(table.table_name)}"
+                try:
+                    query(f"SELECT 1 FROM {name} WHERE 1=0")  # nosec B608
+                except Exception as exc:
+                    if not any(
+                        code in str(exc)
+                        for code in ("ORA-00942", "ORA-01031", "ORA-04043", "ORA-04063")
+                    ):
+                        raise
+                    problems.append(
+                        f"「{catalog_match_key(table.owner, table.table_name)}」を参照できません。"
+                    )
+    if problems:
+        raise OntologyGateBlockedError("ONTOLOGY_PROFILE_SCOPE_UNREADABLE", " ".join(problems))
+    return tables
+
+
 def scoped_tables(runtime: Any, profile_id: str) -> tuple[list[SchemaTable], dict[str, Any]]:
+    tables = require_management_scope(runtime, profile_id)
     prepared = runtime.prepare_build_schema_context(profile_id)
     if prepared.errors:
         raise ValueError("業務プロファイルの表を解決できません。")
     schema = json.loads(prepared.schema_context)
     names = {obj["object"] for obj in schema["objects"]}
-    tables = [
-        t
-        for t in runtime.legacy_service.get_catalog().tables
-        if catalog_match_key(t.owner, t.table_name) in names
-    ]
     if not names or len(tables) != len(names):
         raise ValueError("業務プロファイルの表がカタログから変わりました。")
-    return tables, schema
+    return runtime.legacy_service.management_profile_tables(tables), schema
 
 
 def _ask(client: Any, model: type[BaseModel], instruction: str, facts: Any) -> Any:
@@ -243,10 +270,29 @@ def _pair_key(join: SemanticJoin) -> tuple[tuple[str, str], ...]:
     )
 
 
-def _can_verify(service: Any) -> bool:
-    return bool(
-        service._use_oracle_runtime()
-        and (not get_settings().oracle_deepsec_enabled or current_actor_user_uuid())
+def runtime_projection(layer: SemanticLayer, schema: dict[str, Any]) -> SemanticLayer:
+    """管理の実データを使った名前・説明・結合の検証結果を問い合わせへ持ち出さない。"""
+    concepts = [
+        Concept(
+            table=c.table,
+            name=c.table,
+            qa_synonyms=c.qa_synonyms,
+            attributes=[
+                Attribute(column=a.column, name=a.column, qa_synonyms=a.qa_synonyms)
+                for a in c.attributes
+            ],
+        )
+        for c in layer.concepts
+    ]
+    refs = {f"{c.table}.{a.column}" for c in concepts for a in c.attributes}
+    return SemanticLayer(
+        concepts=concepts,
+        joins=[j for j in declared_joins(schema) if set(j.source + j.target) <= refs],
+        business_text=layer.business_text,
+        qa_pairs=[
+            q.model_copy(update={"source_file": "", "sheet": "", "row": None, "embedding": []})
+            for q in layer.qa_pairs
+        ],
     )
 
 
@@ -259,10 +305,10 @@ def check_confirmed_joins(
     remaining = [j for j in layer.joins if _pair_key(j) not in declared]
     if not remaining:
         return
-    if not _can_verify(service):
+    if not service._use_oracle_runtime():
         raise ValueError("宣言されていない結合の確認には認証済みのデータ接続が必要です。")
     fields = catalog_fields(tables)
-    with service._oracle_adapter.profiling_query() as query:
+    with service._oracle_adapter.management_profiling_query() as query:
         for j in remaining:
             if verified_containment(j.source, j.target, fields, query) is None:
                 raise ValueError("結合の両端にある値の対応を確認できません。")
@@ -366,7 +412,7 @@ def build_layer(
     proposed = []
     for source, target in qa_joins:
         proposed.append(SemanticJoin(source=source, target=target, evidence=["Q/A の SQL の JOIN"]))
-    if client.is_configured() and _can_verify(service):
+    if client.is_configured() and service._use_oracle_runtime():
         keys = {
             catalog_match_key(t.owner, t.table_name, constraint.columns[0])
             for t in tables
@@ -427,8 +473,8 @@ def build_layer(
                             evidence=["名前と説明から選定: " + candidate.reason],
                         )
                     )
-    if _can_verify(service) and proposed:
-        with service._oracle_adapter.profiling_query() as query:
+    if service._use_oracle_runtime() and proposed:
+        with service._oracle_adapter.management_profiling_query() as query:
             for j in proposed:
                 checkpoint()
                 key = _pair_key(j)
@@ -443,11 +489,7 @@ def build_layer(
                         j.source, j.target = j.target, j.source
                         share = reverse
                 if share is not None:
-                    j.evidence.append(
-                        "Oracle で結合と含有率の下限を確認"
-                        if get_settings().oracle_deepsec_enabled
-                        else f"Oracle で結合を確認。異なるキーの含有率 {share:.1%}"
-                    )
+                    j.evidence.append(f"Oracle で結合を確認。異なるキーの含有率 {share:.1%}")
                     joins.append(j)
                     known[key] = j
     # 上流と同じく、表の組ごとに宣言 FK を優先し、同順位なら安定した列順で既定を決める。
@@ -495,7 +537,7 @@ def rebuild_changed_profiles(service: Any, changed: set[tuple[str, str]], refres
             for k in keys
         ):
             continue
-        snapshot = workspace.snapshot(profile.id)
+        snapshot = workspace.management_snapshot(profile.id)
         if not snapshot or "semantic_layer" not in snapshot:
             continue
         state = ontology_runtime.ontology_markdown_state(profile.id)

@@ -130,6 +130,9 @@ class _FakeLegacyNl2SqlService:
         self.executed_row_limits: list[int | None] = []
         self.recorded_history: list[dict[str, Any]] = []
 
+    def _use_oracle_runtime(self) -> bool:
+        return False
+
     def get_catalog(self) -> SchemaCatalog:
         return self.catalog
 

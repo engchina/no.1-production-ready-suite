@@ -1304,14 +1304,21 @@ def test_job_ontology_uses_only_selected_profile_published_markdown(
     requested_profile_ids: list[str] = []
     published_markdown = "# 公開版\n\n- 社員は EMPLOYEE に対応する。"
 
-    def markdown_state(profile_id: str) -> SimpleNamespace:
+    def release_id(profile_id: str) -> str:
         requested_profile_ids.append(profile_id)
-        return SimpleNamespace(
-            draft_markdown="# 下書き",
-            published_markdown=published_markdown,
-        )
+        return "ontology_revision_synthetic"
 
-    monkeypatch.setattr(ontology_router.ontology_runtime, "ontology_markdown_state", markdown_state)
+    monkeypatch.setattr(ontology_router.ontology_runtime, "published_release_id", release_id)
+    monkeypatch.setattr(
+        ontology_router.ontology_runtime,
+        "published_markdown_for_revision",
+        lambda revision, *, profile_id: published_markdown if profile_id == profile.id else "",
+    )
+    monkeypatch.setattr(
+        ontology_router.ontology_runtime,
+        "ontology_markdown_state",
+        lambda *_: pytest.fail("問い合わせから管理用の下書きを参照してはならない"),
+    )
     monkeypatch.setattr(
         ontology_router.ontology_runtime,
         "_interpret_question",
