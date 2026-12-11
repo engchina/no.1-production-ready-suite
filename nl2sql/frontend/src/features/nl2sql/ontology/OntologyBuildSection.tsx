@@ -1253,7 +1253,7 @@ export function OntologyBuildSection({
   }
 
   const startBuild = async () => {
-    if (busy || jobRunning || publishRunning) return;
+    if (!hasProfileSchemaInput || busy || jobRunning || publishRunning) return;
     // 構築の結果は下書きを置き換える。保存していない変更を黙って失わせない。
     if (
       draftDirtyRef.current &&
@@ -1578,12 +1578,18 @@ export function OntologyBuildSection({
             // 送信中だけ loading にする。job の間は disabled にし、スピナーは構築の進行状況
             // （WorkflowProgressStrip）が 1 つ出す（同じ処理のスピナーは 1 つ。messaging §3.7、#416）。
             loading={busy === "start"}
-            disabled={busy !== "" || jobRunning || publishRunning}
+            disabled={!hasProfileSchemaInput || busy !== "" || jobRunning || publishRunning}
+            aria-describedby={!hasProfileSchemaInput ? "ontology-build-empty-scope" : undefined}
             onClick={() => void startBuild()} icon={UploadCloud}>
             <span>
               {t("profiles.ontologyBuild.run")}
             </span>
           </Button>
+          {!hasProfileSchemaInput && (
+            <p id="ontology-build-empty-scope" className="text-sm text-fg-muted">
+              {t("profiles.ontologyBuild.emptyScope")}
+            </p>
+          )}
         </div>
         <OperationErrorBanner
           error={startError}

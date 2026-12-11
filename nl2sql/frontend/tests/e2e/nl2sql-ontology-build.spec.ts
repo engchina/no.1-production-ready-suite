@@ -4127,3 +4127,34 @@ test("意味層の概念と結合の詳細を図内検索とキーボードで�
   await page.screenshot({ scale: "css", path: testInfo.outputPath("join-detail.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("構築対象が空のプロファイルは選択案内を表示して実行を止める", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockApi(page);
+  await page.route("**/api/nl2sql/profiles/default", route =>
+    fulfillJson(route, { ...profiles[0], allowed_tables: [], allowed_views: [] })
+  );
+  await page.goto("/ontology-build?profile=default");
+  await loadOntologyBuildWorkspace(page);
+  const run = page.getByRole("button", { name: "AI 構築を実行" });
+  await expect(run).toBeDisabled();
+  await expect(run).toHaveAccessibleDescription("構築する表またはビューを業務プロファイルで選択してください。");
+  await run.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("empty-profile.png") });
+});
+
+test("読めない表とビューを構築の実行ボタンの下に表示する", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockApi(page);
+  const message = "「APP.TABLE_A」を参照できません。「APP.VIEW_B」を参照できません。";
+  await page.route("**/api/nl2sql/profiles/default/ontology-build", route =>
+    route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({
+      data: null, error_messages: [message + " (ONTOLOGY_PROFILE_SCOPE_UNREADABLE)"],
+    }) })
+  );
+  await page.goto("/ontology-build?profile=default");
+  await loadOntologyBuildWorkspace(page);
+  await page.getByRole("button", { name: "AI 構築を実行" }).click();
+  const error = page.getByText(message, { exact: false }).first();
+  await expect(error).toBeVisible();
+  await error.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("missing-objects.png") });
+});
