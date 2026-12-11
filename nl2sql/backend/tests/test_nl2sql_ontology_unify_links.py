@@ -15,6 +15,7 @@ import pytest
 
 from app.features.nl2sql.ontology_definition_validation import validate_definitions
 from app.features.nl2sql.ontology_definitions import (
+    DefinitionFinding,
     DefinitionMapping,
     LinkTypeDefinition,
     ObjectTypeDefinition,
@@ -782,7 +783,7 @@ def test_generated_link_keeps_join_separate_from_local_column_mappings() -> None
         link,
     ]
 
-    def findings(items):
+    def findings(items: list[Any]) -> list[DefinitionFinding]:
         return [
             f
             for f in validate_definitions(bundle(items), SCHEMA)
