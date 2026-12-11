@@ -45,7 +45,7 @@ from app.features.nl2sql.oracle_adapter import SelectAiCredentialMissingError
 from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.main import app
-from app.settings import get_settings
+from app.settings import EnterpriseAiConfiguredModel, get_settings
 
 
 class FakeEnterpriseAiClient:
@@ -126,6 +126,8 @@ class FakeOracleGenerator:
 
 
 def test_profile_select_ai_config_max_tokens_bounds() -> None:
+    # D-6366: 既定値を保ち、未知の上限は管理者が判断する。
+    assert ProfileSelectAiConfig().max_tokens == 32000
     assert ProfileSelectAiConfig(max_tokens=4096).max_tokens == 4096
     assert ProfileSelectAiConfig(max_tokens=32000).max_tokens == 32000
 
@@ -784,6 +786,45 @@ def test_profile_select_ai_attributes_use_tables_and_views_object_list() -> None
     object_list = attributes["object_list"]
     assert [item["name"] for item in object_list] == ["INVOICES", "V_INVOICE_SUMMARY"]
     assert all(item["owner"] for item in object_list)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, 8192),
+        ({"max_tokens": 4096}, 4096),
+        ({"model": "unregistered-model"}, 32000),
+        ({"model": ""}, 32000),
+        ({"region": "ap-osaka-1"}, 32000),
+        ({"provider_endpoint": "example.invalid"}, 32000),
+        ({"oci_endpoint_id": "dedicated-endpoint"}, 32000),
+    ],
+)
+def test_native_profile_uses_only_matching_model_limit(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, Any], expected: int
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(
+        settings,
+        "oci_enterprise_ai_models",
+        [EnterpriseAiConfiguredModel(model_id="test-model", max_output_tokens=8192)],
+    )
+    monkeypatch.setattr(
+        settings,
+        "oci_enterprise_ai_endpoint",
+        "https://inference.generativeai.us-chicago-1.oci.oraclecloud.com/openai/v1",
+    )
+    service = Nl2SqlService(store=MemoryNl2SqlStore())
+    profile = Nl2SqlProfile(
+        id="cap",
+        name="合成",
+        select_ai_config=ProfileSelectAiConfig(model="test-model", region="us-chicago-1"),
+    )
+    assert (
+        service.build_select_ai_profile_attributes(profile, overrides=overrides)["max_tokens"]
+        == expected
+    )
+    assert profile.select_ai_config.max_tokens == 32000
 
 
 def test_select_ai_region_prefers_profile_then_select_ai_default_then_oci(

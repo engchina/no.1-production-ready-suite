@@ -75,12 +75,14 @@ from pr_backend_core.observability.tracing import (
     snapshot_operation_trace,
     validated_trace_context,
 )
+from pr_backend_core.oci_genai_regions import GENAI_REGIONS, genai_endpoint
 from pr_backend_core.oracle_errors import oracle_error_codes
 from pr_system_settings.auth.visibility import (
     DEFAULT_RUN_EXECUTOR_FILTER,
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     RunExecutorFilter,
 )
+from pr_system_settings.model import enterprise_ai_connection, enterprise_ai_model_catalog
 from pydantic import BaseModel, ValidationError
 from pydantic import Field as PydanticField
 
@@ -8405,7 +8407,9 @@ class Nl2SqlService:
         )
         return redacted
 
-    def build_select_ai_profile_attributes(self, profile: Nl2SqlProfile) -> dict[str, Any]:
+    def build_select_ai_profile_attributes(
+        self, profile: Nl2SqlProfile, *, overrides: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """業務 profile から OCI 固定の DBMS_CLOUD_AI attributes を組み立てる。"""
         settings = get_settings()
         config = profile.select_ai_config
@@ -8446,6 +8450,27 @@ class Nl2SqlService:
         additional_instructions = self.build_select_ai_additional_instructions(profile)
         if additional_instructions:
             attributes["additional_instructions"] = additional_instructions
+        attributes.update(overrides or {})
+        # 業務設定の希望値は保ち、同じ OCI のモデル・リージョンで確かめられる上限だけを反映する。
+        region = str(attributes.get("region") or "")
+        requested = attributes.get("max_tokens")
+        if (
+            attributes.get("provider") == "oci"
+            and region in GENAI_REGIONS
+            and type(requested) is int
+            and not attributes.get("provider_endpoint")
+            and not attributes.get("oci_endpoint_id")
+        ):
+            for registered in enterprise_ai_model_catalog(settings):
+                if registered.model_id != attributes.get("model"):
+                    continue
+                connection = enterprise_ai_connection(settings, registered.connection_id)
+                origin = genai_endpoint(region)
+                if connection.endpoint.rstrip("/") == origin or connection.endpoint.startswith(
+                    origin + "/"
+                ):
+                    attributes["max_tokens"] = min(requested, registered.max_output_tokens)
+                break
         return attributes
 
     def search_profiles(
@@ -20932,9 +20957,9 @@ class Nl2SqlService:
         request: ProfileSelectAiProfileRequest,
     ) -> SelectAiDbProfileMutationData:
         profile = self.get_profile(profile_id)
-        attributes = self.build_select_ai_profile_attributes(profile)
-        if request.attributes_override:
-            attributes = {**attributes, **request.attributes_override}
+        attributes = self.build_select_ai_profile_attributes(
+            profile, overrides=request.attributes_override
+        )
         profile_name = self._select_ai_profile_name(profile)
         original_name = (
             request.original_name.strip() or profile.select_ai_config.previous_profile_name.strip()
@@ -25495,7 +25520,24 @@ class Nl2SqlService:
                     engine_timings,
                 )
                 return generated
-            except OracleAdapterError as exc:
+            except Exception as exc:
+                # OCI のエラー本文は通常生成・Agent のタスク例外のどちらにも入る。
+                # 明示された値だけを案内し、共有 profile の変更は管理者の Oracle 反映に任せる。
+                detail = str(exc)
+                if "ORA-20400" in detail and "HTTP 400" in detail:
+                    limit = re.search(
+                        r"Invalid 'maxTokens': Value is greater than maximum: ([1-9][0-9]*)\b",
+                        detail,
+                    )
+                    if limit:
+                        raise RuntimeError(
+                            f"選択したモデルの出力上限は {limit[1]} トークンです。"
+                            "管理者は業務プロファイルの Max Tokens をモデルの上限以下に設定し、"
+                            "「Oracle 反映」を実行してください。"
+                            "欄の最小値より小さい場合はモデルを変更してください。"
+                        ) from exc
+                if not isinstance(exc, OracleAdapterError):
+                    raise
                 if len(engine_timings) == timing_count:
                     skipped_started = time.monotonic()
                     _record_engine_timing(
