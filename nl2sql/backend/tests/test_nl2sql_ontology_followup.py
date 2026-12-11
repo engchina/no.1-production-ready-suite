@@ -14,17 +14,6 @@ from test_nl2sql_ontology_unify_links import SCHEMA, column, obj, prop
 from test_nl2sql_ontology_workspace import model
 
 from app.features.nl2sql.models import SampleDataset
-from app.features.nl2sql.ontology_build import (
-    _ONTOLOGY_BUILD_LLM_CONTEXT_MAX_CHARS,
-    _llm_call_chars,
-    _with_prior_context,
-)
-from app.features.nl2sql.ontology_build_prior import (
-    PRIOR_PROMPT,
-    plain_prior_findings,
-    select_prior_definitions,
-    summarize_prior_definitions,
-)
 from app.features.nl2sql.ontology_definitions import (
     DefinitionMapping,
     PropertyDefinition,
@@ -277,83 +266,6 @@ def test_same_column_property_keeps_previous_name() -> None:
     assert "project_budget" in names and "budget_amount" not in names
 
 
-def test_prior_basis_is_draft_then_published_then_none() -> None:
-    draft = [obj("draft_obj", "下書き", "PROJECT")]
-    published = [obj("published_obj", "公開版", "PROJECT")]
-    assert select_prior_definitions("## 下書き", draft, published) == ("draft", draft)
-    # 下書きの定義が読めなくても、利用者が消した定義を公開版から戻さない。
-    assert select_prior_definitions("自由な文だけ", [], published) == ("draft", [])
-    assert select_prior_definitions("", [], published) == ("published", published)
-    assert select_prior_definitions("  ", [], None) == ("none", [])
-    assert summarize_prior_definitions("none", []) is None
-
-
-def test_prior_summary_has_only_names_aliases_and_physical_mappings() -> None:
-    values = [
-        obj("project", "プロジェクト", "PROJECT", aliases=["案件"], description_ja="説明"),
-        prop("project_budget", "予算", "project", "PROJECT", "BUDGET", description_ja="説明"),
-    ]
-    summary = summarize_prior_definitions("published", values)
-    assert summary is not None
-    assert summary["object_types"] == [
-        {
-            "api_name": "project",
-            "name_ja": "プロジェクト",
-            "aliases": ["案件"],
-            "tables": ["ADMIN.PROJECT"],
-        }
-    ]
-    assert summary["properties"][0]["columns"] == ["ADMIN.PROJECT.BUDGET"]
-    assert "説明" not in json.dumps(summary, ensure_ascii=False)
-
-
-def test_prior_findings_are_plain_and_without_codes() -> None:
-    findings = plain_prior_findings(
-        [
-            {
-                "severity": "warning",
-                "code": "CARDINALITY_REQUIRED",
-                "definition_id": "profile_concept_x",
-                "message_ja": "多重度が分かりません。",
-            },
-            {
-                "severity": "warning",
-                "code": "CARDINALITY_REQUIRED",
-                "message_ja": "多重度が分かりません。",
-            },
-            {"severity": "debug", "message_ja": "出さない"},
-        ],
-        {"profile_concept_x": "部門と従業員"},
-    )
-    assert findings == [
-        "警告: 『部門と従業員』 多重度が分かりません。",
-        "警告: 多重度が分かりません。",
-    ]
-    assert "CARDINALITY" not in "".join(findings)
-
-
-def test_prior_context_is_trimmed_before_findings_within_budget() -> None:
-    big = {
-        "basis": "draft",
-        "object_types": [],
-        "properties": [
-            {"api_name": f"p{i}", "name_ja": "名前" * 40, "aliases": ["別名" * 40], "columns": []}
-            for i in range(2000)
-        ],
-        "link_types": [],
-        "shared_properties": [],
-    }
-    prior = {"previous_ontology": big, "previous_check_findings": ["警告: 直すべき点"]}
-    prompt, context = _with_prior_context("抽出してください。", json.dumps({"schema": 1}), prior)
-    assert prompt.endswith(PRIOR_PROMPT)
-    payload = json.loads(context)
-    assert payload["previous_check_findings"] == ["警告: 直すべき点"]
-    assert "properties" not in payload.get("previous_ontology", {})
-    assert _llm_call_chars(prompt, context) <= _ONTOLOGY_BUILD_LLM_CONTEXT_MAX_CHARS
-    # 前の定義が無ければ入力を変えない。
-    assert _with_prior_context("p", "{}", None) == ("p", "{}")
-
-
 # --- #1735 自由な行の解析 ---------------------------------------------------------------
 
 
@@ -436,105 +348,58 @@ def _prepare(rt: Any, svc: MarkdownOntologyWorkspace, key: str) -> dict[str, Any
 
 @pytest.mark.rule_parser
 @pytest.mark.parse_cache
-def test_free_lines_go_to_llm_alone_and_rule_definitions_do_not_change(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rt, svc, parser, markdown = _free_line_workspace(
-        monkeypatch, ["受注金額は税込みの金額です。", "", "部門は会社の組織です。"]
-    )
-    results = [_prepare(rt, svc, f"run-{i}") for i in range(3)]
-    # LLM には自由な行だけを渡し、同じ Markdown の結果は使い回す（3 回で 1 回だけ）。
-    assert len(parser.calls) == 1
-    sent = json.loads(parser.calls[0]["context"])["markdown_with_line_numbers"]
-    assert "##### " not in sent and "受注金額は税込みの金額です。" in sent
-    first = results[0]
-    assert first["status"] == "ready", first["findings"]
-    assert first["parser"] == "rule+llm"
-    by_name = {d["api_name"]: d for d in first["definitions"]}
-    # 決定論で読めた定義は LLM の結果で変わらない（足すだけ）。
-    assert by_name["Order.id"]["name_ja"] == "受注番号"
-    assert "書き換えた名前" not in json.dumps(by_name["Order.id"], ensure_ascii=False)
-    assert "Order.amount" in by_name
-    # 定義にならなかった自由な行は業務メモとして残し、公開を止めない。
-    notes = [f for f in first["findings"] if f.get("code") == "MARKDOWN_BUSINESS_NOTE"]
-    assert len(notes) == 1 and notes[0]["severity"] == "info"
-    assert "業務メモ" in notes[0]["message_ja"]
-    assert [n["text"] for n in first["notes"]] == ["部門は会社の組織です。"]
+def test_historical_free_text_is_preserved_without_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
 
-    def counts(result: dict[str, Any]) -> tuple[int, int, int]:
-        found = [f["severity"] for f in result["findings"]]
-        return found.count("error"), found.count("warning"), found.count("info")
-
-    assert counts(results[0]) == counts(results[1]) == counts(results[2])
-    assert results[0]["definitions"] == results[1]["definitions"] == results[2]["definitions"]
-    assert markdown  # Markdown 自体は書き換えない
+    rt, svc, parser, markdown = _free_line_workspace(monkeypatch, ["受注金額は税込みの金額です。"])
+    before = rt.store.list_artifacts("profile-ontology:sales")
+    with pytest.raises(OntologyGateBlockedError) as blocked:
+        _prepare(rt, svc, "historical")
+    assert blocked.value.code == "ONTOLOGY_REBUILD_REQUIRED"
+    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
+    assert not parser.calls
+    assert rt.store.list_artifacts("profile-ontology:sales") == before
 
 
 @pytest.mark.rule_parser
-def test_llm_failure_keeps_rule_definitions_and_publishable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rt, svc, parser, _ = _free_line_workspace(monkeypatch, ["自由な説明の行です。"])
+def test_provider_outage_does_not_change_historical_draft(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+
+    rt, svc, parser, markdown = _free_line_workspace(monkeypatch, ["自由な説明の行です。"])
     parser.fail = True
-    result = _prepare(rt, svc, "fail")
-    assert result["status"] == "ready", result["findings"]
-    assert {d["api_name"] for d in result["definitions"]} == {"Order", "Order.id"}
-    assert any(f.get("code") == "MARKDOWN_FREE_LINES_UNREAD" for f in result["findings"])
-    assert any(f.get("code") == "MARKDOWN_BUSINESS_NOTE" for f in result["findings"])
+    with pytest.raises(OntologyGateBlockedError) as blocked:
+        _prepare(rt, svc, "historical")
+    assert blocked.value.code == "ONTOLOGY_REBUILD_REQUIRED"
+    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
+    assert not parser.calls
 
 
 @pytest.mark.rule_parser
-def test_fixed_form_markdown_does_not_call_llm(monkeypatch: pytest.MonkeyPatch) -> None:
-    rt, svc, parser, _ = _free_line_workspace(monkeypatch, [])
-    result = _prepare(rt, svc, "rule")
-    assert result["status"] == "ready", result["findings"]
-    assert result["parser"] == "rule" and parser.calls == []
-    assert not result["notes"]
+def test_fixed_form_historical_markdown_is_read_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+
+    rt, svc, parser, markdown = _free_line_workspace(monkeypatch, [])
+    before = rt.store.list_artifacts("profile-ontology:sales")
+    with pytest.raises(OntologyGateBlockedError) as blocked:
+        _prepare(rt, svc, "historical")
+    assert blocked.value.code == "ONTOLOGY_REBUILD_REQUIRED"
+    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
+    assert not parser.calls
+    assert rt.store.list_artifacts("profile-ontology:sales") == before
 
 
 @pytest.mark.rule_parser
-def test_last_check_and_prior_context_follow_draft(monkeypatch: pytest.MonkeyPatch) -> None:
-    """前の確認の直すべき点が残り、AI 構築の入力の基準は下書きになる（#1734）。"""
+def test_retired_preparation_does_not_replace_last_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
 
-    rt, svc, _, _ = _free_line_workspace(monkeypatch, [])
-    _prepare(rt, svc, "check")
-    prior = svc.prior_build_context("sales")
-    assert prior is not None
-    assert prior["previous_ontology"]["basis"] == "draft"
-    assert {o["api_name"] for o in prior["previous_ontology"]["object_types"]} == {"Order"}
-    assert isinstance(prior["previous_check_findings"], list)
-
-
-@pytest.mark.usefixtures("legacy_ontology_build")
-def test_build_marks_ai_output_as_ai_and_drops_its_unused_shared_property(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """LLM が origin を manual と書いても AI の出力は AI のもの。使われない共有プロパティは外す。"""
-
-    from test_nl2sql_ontology_build import _FakeEnterpriseAiClient, _wait_for_job
-
-    from app.features.nl2sql.ontology_build import OntologyBuildService
-    from app.features.nl2sql.ontology_definition_service import ProfileOntologyDefinitionService
-
-    monkeypatch.setattr(get_settings(), "auth_mode", "local")
-    rt, legacy = runtime()
-    payload = [d.model_dump(mode="json") for d in model()]
-    payload.append(
-        {
-            "kind": "shared_property",
-            "api_name": "OrderNumberShared",
-            "name_ja": "受注番号（共有）",
-            "description_ja": "どのプロパティからも使われない",
-            "origin": "manual",
-        }
-    )
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(json.dumps({"definitions": payload}))
-    service = OntologyBuildService(rt)
-    job = _wait_for_job(service, service.start("sales").id)
-    assert job.status == "succeeded", job.error_message_ja
-    bundle = ProfileOntologyDefinitionService(rt).get("sales", job.result_bundle_id)
-    assert all(d.origin == "ai" for d in bundle.definitions)
-    assert "OrderNumberShared" not in {d.api_name for d in bundle.definitions}
+    rt, svc, parser, markdown = _free_line_workspace(monkeypatch, [])
+    before = rt.store.list_artifacts("profile-ontology:sales")
+    with pytest.raises(OntologyGateBlockedError) as blocked:
+        _prepare(rt, svc, "historical")
+    assert blocked.value.code == "ONTOLOGY_REBUILD_REQUIRED"
+    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
+    assert not parser.calls
+    assert rt.store.list_artifacts("profile-ontology:sales") == before
 
 
 def test_kind_name_owner_references_are_repaired_by_physical_tables() -> None:

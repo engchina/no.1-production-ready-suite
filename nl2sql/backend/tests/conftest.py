@@ -218,14 +218,6 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 @pytest.fixture
-def legacy_ontology_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    """旧方式での定義の抽出・ファイルの取り込みを検証するテストだけが使う。"""
-    from app.settings import get_settings
-
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "legacy")
-
-
-@pytest.fixture
 def local_ontology_ranking(monkeypatch: pytest.MonkeyPatch) -> None:
     """公開版の互換性や権限の検証でも質問別検索を通し、OCI の順位だけを代替する。"""
     from app.clients.oci_genai import OciGenAiClient
@@ -240,41 +232,6 @@ def local_ontology_ranking(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(OciGenAiClient, "embed", embed)
     monkeypatch.setattr(OciGenAiClient, "rerank", rerank)
-
-
-@pytest.fixture(autouse=True)
-def _markdown_parse_cache(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """既定のテストは、スタブの LLM の応答を変えて解析し直すため、解析の結果を使い回さない。
-
-    使い回し（同じ Markdown と schema なら同じ結果。#1735）は `@pytest.mark.parse_cache` を
-    付けたテストで確かめる。
-    """
-    if request.node.get_closest_marker("parse_cache"):
-        return
-    from app.features.nl2sql.ontology_markdown_workspace import MarkdownOntologyWorkspace
-
-    monkeypatch.setattr(MarkdownOntologyWorkspace, "_cached_free_lines_parse", lambda *_args: None)
-
-
-@pytest.fixture(autouse=True)
-def _markdown_rule_parser(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """公開前の確認の Markdown の解析は、既定のテストでは LLM の経路（スタブ）を通す。
-
-    決まった形の Markdown を決定論で読む経路（`ontology_markdown_parser`）は、
-    `@pytest.mark.rule_parser` を付けたテストで確かめる（#1729）。
-    """
-    if request.node.get_closest_marker("rule_parser"):
-        return
-    import app.features.nl2sql.ontology_markdown_parser as parser
-
-    def all_free(markdown: str) -> parser.RuleParse:
-        # すべての行を「決まった形で読めない行」にして、LLM の経路（スタブ）に渡す。
-        return parser.RuleParse(
-            free_lines=[i for i, line in enumerate(markdown.splitlines(), 1) if line.strip()]
-        )
-
-    monkeypatch.setattr(parser, "parse_rendered_markdown", lambda _markdown: None)
-    monkeypatch.setattr(parser, "parse_markdown_rules", all_free)
 
 
 @pytest.fixture(autouse=True)

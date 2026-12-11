@@ -154,7 +154,7 @@ from .db_admin_chat_columns import (
     unknown_column_reason,
 )
 from .db_admin_chat_store import DbAdminChatStore
-from .db_profiling.catalog_profiling import profile_catalog_tables
+from .db_profiling.catalog_profiling import profile_catalog_tables, sampling_policy
 from .db_profiling.column_descriptions import (
     DESCRIPTION_BATCH_SIZE,
     ColumnDescriptionResult,
@@ -384,6 +384,7 @@ from .models import (
     ProfileSelectAiProfileRequest,
     ProfileSummary,
     ProfileSummaryPage,
+    PublicPreviewRequest,
     QueryResults,
     QuestionToSqlRequest,
     ReverseQuestionOutput,
@@ -6578,6 +6579,26 @@ class Nl2SqlService:
         settings = get_settings()
         if not settings.nl2sql_schema_profiling_enabled or not tables:
             return tables, []
+        tables, warnings = profile_catalog_tables(
+            tables,
+            query_context=(
+                self._oracle_adapter.management_profiling_query
+                if management
+                else self._oracle_adapter.profiling_query
+            ),
+            rules=self._schema_sampling_rules(),
+            detector=self._schema_pii_detector(),
+            on_table=on_table,
+        )
+        if warnings:
+            logger.warning(
+                "schema_profiling_warnings",
+                extra={"warning_count": len(warnings), "table_count": len(tables)},
+            )
+        return tables, warnings
+
+    def _schema_pii_detector(self) -> PiiDetector:
+        settings = get_settings()
         backend = None
         if (
             settings.nl2sql_schema_profiling_pii_llm_enabled
@@ -6594,23 +6615,29 @@ class Nl2SqlService:
                     system_prompt=system_prompt,
                 )
             )
-        tables, warnings = profile_catalog_tables(
-            tables,
-            query_context=(
-                self._oracle_adapter.management_profiling_query
-                if management
-                else self._oracle_adapter.profiling_query
-            ),
-            rules=self._schema_sampling_rules(),
-            detector=PiiDetector(backend),
-            on_table=on_table,
-        )
-        if warnings:
-            logger.warning(
-                "schema_profiling_warnings",
-                extra={"warning_count": len(warnings), "table_count": len(tables)},
-            )
-        return tables, warnings
+        return PiiDetector(backend)
+
+    def management_sampling_columns(self, tables: list[SchemaTable]) -> set[tuple[str, str, str]]:
+        """管理用の値の検証にも、採取と同じ現在の列設定・個人情報判定を適用する。"""
+        if not get_settings().nl2sql_schema_profiling_enabled:
+            return set()
+        rules = self._schema_sampling_rules()
+        detector = self._schema_pii_detector()
+        allowed = set()
+        for table in tables:
+            _, overrides, pii, excluded = sampling_policy(table, rules, detector)
+            for column in table.columns:
+                name = column.column_name
+                if name in pii or name in excluded:
+                    continue
+                if (
+                    column.profile
+                    and column.profile.sampling in {"excluded", "pii"}
+                    and overrides[name] != "include"
+                ):
+                    continue
+                allowed.add((table.owner, table.table_name, name))
+        return allowed
 
     def _schema_sampling_rules(self) -> dict[tuple[str, str, str], str]:
         """列ごとの値の採取の上書き（`include` / `exclude`）。"""
@@ -7116,9 +7143,7 @@ class Nl2SqlService:
                     "deleted_objects": len(deleted_keys),
                 },
             )
-            if get_settings().nl2sql_ontology_build_mode == "auto" and (
-                changed_keys or deleted_keys
-            ):
+            if changed_keys or deleted_keys:
                 from .ontology_semantic_build import rebuild_changed_profiles
 
                 try:
@@ -10704,7 +10729,7 @@ class Nl2SqlService:
         except Exception:
             logger.warning("nl2sql_chat_result_sweep_failed", exc_info=True)
 
-    def preview(self, request: PreviewRequest) -> PreviewData:
+    def preview(self, request: PublicPreviewRequest) -> PreviewData:
         started = time.monotonic()
         created_at = _utc_now()
         profile = self.get_profile(request.profile_id)
@@ -10714,6 +10739,18 @@ class Nl2SqlService:
             use_glossary=request.use_glossary,
         )
         allowed = self._resolve_allowed_objects(request.profile_id, request.allowed_objects)
+        context = (
+            request.ontology_context
+            if isinstance(request, PreviewRequest) and request.ontology_context is not None
+            else self.published_generation_ontology_context(
+                profile=profile,
+                business_release_id=None,
+                allowed=allowed,
+                use_ontology_context=True,
+                engine=request.engine,
+                question=request.question,
+            )
+        )
         generated = self._generate_selected_engine(
             question=request.question,
             engine=request.engine,
@@ -10721,7 +10758,7 @@ class Nl2SqlService:
             allowed=allowed,
             row_limit=request.row_limit,
             select_ai_overrides=request.select_ai_overrides,
-            ontology_context=request.ontology_context,
+            ontology_context=context,
             use_glossary=request.use_glossary,
         )
         row_limit = self._resolve_row_limit(request.profile_id, request.row_limit)
@@ -24181,7 +24218,7 @@ class Nl2SqlService:
         business_release_id: str | None = None,
         allowed: AllowedObjects | None = None,
     ) -> str | None:
-        """選択中 Profile の公開版 Markdown を SQL 生成 prompt 用に返す。"""
+        """選択中の業務プロファイルの公開版から、質問に応じた生成の資料を返す。"""
 
         return self.published_generation_ontology_context(
             profile=profile,
@@ -24208,26 +24245,13 @@ class Nl2SqlService:
         評価が本番と同じ文脈で測るため、組み立てをここ 1 か所に置き、写しを作らない。
         """
 
-        if not use_ontology_context:
+        if not use_ontology_context or not question.strip():
             return None
-        # Queue 時点で未公開だった task に、後から公開された内容を適用しない。
-        if business_release_id == "":
+        # 旧会話や未公開で開始したジョブには後から公開した資料を渡さない。
+        if business_release_id == "" or (business_release_id or "").startswith(
+            "ontology_revision_"
+        ):
             return None
-        if business_release_id and business_release_id.startswith("ontology_revision_"):
-            from .ontology_published_context import legacy_markdown_in_scope
-            from .ontology_router import ontology_runtime
-
-            markdown = ontology_runtime.published_markdown_for_revision(
-                business_release_id, profile_id=profile.id
-            )
-            if allowed is not None:
-                markdown = legacy_markdown_in_scope(
-                    markdown,
-                    profile_objects=self.profile_allowed_object_names(profile),
-                    allowed_tables=allowed.table_names,
-                    allowed_columns=allowed.columns,
-                )
-            return markdown or None
         if business_release_id:
             from .ontology_definition_validation import schema_objects
             from .ontology_published_context import published_context
@@ -26510,12 +26534,6 @@ class Nl2SqlService:
         if warnings:
             lines.append("warnings:")
             lines.extend(f"- {value}" for value in warnings[:20])
-        mermaid_er = str(getattr(context, "mermaid_er", "") or "").strip()
-        if mermaid_er:
-            lines.append("er_diagram(mermaid):")
-            lines.append("```mermaid")
-            lines.append(mermaid_er)
-            lines.append("```")
         lines.append("rules:")
         lines.append(
             "- 上記 allowed_objects / allowed_columns / approved_join_conditions だけを使う。"

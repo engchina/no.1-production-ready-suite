@@ -737,6 +737,51 @@ async def test_sample_import_enables_preview_and_delete() -> None:
     assert delete_resp.json()["data"]["executed"] is True
 
 
+@pytest.mark.parametrize(
+    "engine",
+    [Nl2SqlEngine.ENTERPRISE_AI_DIRECT, Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
+)
+async def test_public_preview_retrieves_by_question_and_ignores_historical_client_context(
+    monkeypatch: pytest.MonkeyPatch, engine: Nl2SqlEngine
+) -> None:
+    from app.features.nl2sql.service import GeneratedSql
+
+    service = Nl2SqlService(store=MemoryNl2SqlStore())
+    profile = _import_sample_with_profile(service)
+    monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
+    captured: list[str] = []
+    question = "社員の件数"
+    expected = "質問から取得した公開資料"
+
+    def retrieve(**kw: Any) -> str:
+        assert kw["question"] == question and kw["profile"].id == profile.id
+        assert kw["business_release_id"] is None and kw["engine"] == engine
+        assert kw["allowed"].table_names == ["APP.EMPLOYEE"]
+        return expected
+
+    def generate(**kw: Any) -> GeneratedSql:
+        assert kw["engine"] == engine
+        captured.append(kw["ontology_context"])
+        return GeneratedSql(engine, "SELECT COUNT(*) FROM EMPLOYEE", "", {})
+
+    monkeypatch.setattr(service, "published_generation_ontology_context", retrieve)
+    monkeypatch.setattr(service, "_generate_selected_engine", generate)
+    async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
+        for extra in ({}, {"ontology_context": {"llm_markdown": "旧版の全文"}}):
+            response = await client.post(
+                "/api/nl2sql/preview",
+                json={
+                    "profile_id": profile.id,
+                    "engine": engine.value,
+                    "question": question,
+                    "allowed_objects": {"table_names": ["EMPLOYEE"]},
+                    **extra,
+                },
+            )
+            assert response.status_code == 200, response.text
+    assert captured == [expected, expected]
+
+
 def test_enterprise_ai_direct_preview_uses_configured_client() -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     _import_sample_with_profile(service)
@@ -1323,7 +1368,7 @@ def test_job_published_ontology_unavailable_returns_none(
     assert context is None
 
 
-def test_job_ontology_uses_only_selected_profile_published_markdown(
+def test_job_ontology_skips_old_profile_release_without_query_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.features.nl2sql import ontology_router
@@ -1332,7 +1377,6 @@ def test_job_ontology_uses_only_selected_profile_published_markdown(
     _import_sample_with_profile(service)
     profile = service.get_profile("sql_assist_sample")
     requested_profile_ids: list[str] = []
-    published_markdown = "# 公開版\n\n- 社員は EMPLOYEE に対応する。"
 
     def release_id(profile_id: str) -> str:
         requested_profile_ids.append(profile_id)
@@ -1342,7 +1386,7 @@ def test_job_ontology_uses_only_selected_profile_published_markdown(
     monkeypatch.setattr(
         ontology_router.ontology_runtime,
         "published_markdown_for_revision",
-        lambda revision, *, profile_id: published_markdown if profile_id == profile.id else "",
+        lambda *args, **kwargs: pytest.fail("旧版の Markdown 全文を SQL 生成へ渡してはならない"),
     )
     monkeypatch.setattr(
         ontology_router.ontology_runtime,
@@ -1369,7 +1413,7 @@ def test_job_ontology_uses_only_selected_profile_published_markdown(
         profile=profile,
     )
 
-    assert context == published_markdown
+    assert context is None
     assert requested_profile_ids == [profile.id]
 
 

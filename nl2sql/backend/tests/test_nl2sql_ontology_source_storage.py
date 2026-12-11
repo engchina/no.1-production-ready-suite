@@ -95,7 +95,7 @@ async def _save(storage: OntologySourceStorage, content: bytes = b"sample") -> A
     with tempfile.SpooledTemporaryFile() as stream:
         stream.write(content)
         stream.seek(0)
-        upload = UploadFile(filename="business.txt", file=cast(BinaryIO, stream))
+        upload = UploadFile(filename="business.csv", file=cast(BinaryIO, stream))
         return await storage.save_upload(profile_id="profile-a", upload=upload)
 
 
@@ -122,9 +122,9 @@ async def test_oci_save_uses_namespace_uri_and_round_trips(tmp_path: Path) -> No
     document = await _save(storage)
 
     profile_key = hashlib.sha256(b"profile-a").hexdigest()[:24]
-    object_name = f"ontology-sources/{profile_key}/{document.id}/business.txt"
+    object_name = f"ontology-sources/{profile_key}/{document.id}/business.csv"
     assert document.storage_uri == f"oci://{_NAMESPACE}/{_BUCKET}/{object_name}"
-    assert client.put_kwargs == [{"content_type": "text/plain"}]
+    assert client.put_kwargs == [{"content_type": "text/csv"}]
     assert _local_files(tmp_path) == []
     assert storage.load(document) == b"sample"
 

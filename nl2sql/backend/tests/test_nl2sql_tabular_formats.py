@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import importlib
 import io
 from datetime import datetime
@@ -13,10 +12,9 @@ import pytest
 from fastapi import HTTPException, Request
 
 from app.features.nl2sql.models import DbAdminCsvUploadRequest, DbAdminImportTabularRequest
-from app.features.nl2sql.ontology_models import OntologySourceDocument
 from app.features.nl2sql.ontology_sources import (
     OntologySourceError,
-    extract_ontology_source,
+    read_semantic_qa,
     validate_source_media_type,
     validate_source_signature,
 )
@@ -207,18 +205,9 @@ def test_real_xls_flows_cover_table_upload_learning_material_and_ontology() -> N
         "監査ログを確認したい"
     )
 
-    source = OntologySourceDocument(
-        id="source-xls",
-        profile_id="sales",
-        filename="evidence.xls",
-        media_type="application/vnd.ms-excel",
-        size_bytes=len(content),
-        sha256=hashlib.sha256(content).hexdigest(),
-        storage_uri="/tmp/evidence.xls",
-    )
-    extracted = extract_ontology_source(source, content)
-    assert any(chunk.locator == "sheet:Secondary;row:2" for chunk in extracted.chunks)
-    assert extracted.qa_pairs[0].question == "監査ログを確認したい"
+    pairs, warnings = read_semantic_qa("evidence.xls", content)
+    assert any(pair.sheet == "Secondary" and pair.row == 2 for pair in pairs)
+    assert pairs[0].question == "監査ログを確認したい"
 
 
 @pytest.mark.parametrize(

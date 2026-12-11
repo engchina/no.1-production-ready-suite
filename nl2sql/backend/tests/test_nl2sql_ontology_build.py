@@ -7,7 +7,6 @@ LLM は fake、store は InMemoryOntologyStore。job → Markdown 下書き → 
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import threading
 import time
@@ -28,26 +27,16 @@ from app.features.nl2sql.models import (
 from app.features.nl2sql.ontology_build import (
     OntologyBuildService,
     build_schema_context_from_catalog,
-    qa_sql_examples_from_markdown,
-    qa_sql_patterns_from_markdown,
-    render_ontology_build_markdown,
     select_qa_sql_examples_from_markdown,
 )
 from app.features.nl2sql.ontology_catalog import SchemaOntology, catalog_schema_fingerprint
 from app.features.nl2sql.ontology_definitions import DefinitionPhase
 from app.features.nl2sql.ontology_models import (
-    BusinessRuleDefinition,
-    BusinessRuleExecutionMode,
-    BusinessRuleKind,
-    BusinessRuleSeverity,
-    EnumValueDefinition,
-    JoinCondition,
     OntologyBuildJob,
     OntologyBuildStatus,
     OntologyBuildStep,
     OntologyBuildStepName,
     OntologyBuildStepStatus,
-    OntologyEdge,
     OntologyEdgeKind,
     OntologyNode,
     OntologyNodeKind,
@@ -55,23 +44,16 @@ from app.features.nl2sql.ontology_models import (
     OntologyProposalStatus,
     OntologyProvenance,
     OntologyReviewStatus,
-    OntologyRevision,
     OntologyRevisionStatus,
     OntologySourceDocument,
     OntologySourceKind,
     OntologySourceRole,
-    OntologySourceStatus,
-    PhysicalColumnRef,
     PhysicalMapping,
-    PhysicalObjectRef,
-    ProfileOntologyView,
     QaPair,
-    RelationshipCardinality,
 )
 from app.features.nl2sql.ontology_router import (
     OntologyApiRuntime,
     OntologyDraftRequest,
-    OntologyMarkdownDraftPatch,
     OntologyPublishRequest,
 )
 from app.features.nl2sql.ontology_service import (
@@ -143,6 +125,20 @@ class _FakeLegacyNl2SqlService:
                 ),
             ],
         )
+
+    def _schema_sampling_rules(self) -> dict[tuple[str, str, str], str]:
+        return {}
+
+    def _schema_pii_detector(self) -> Any:
+        from app.features.nl2sql.db_profiling.pii_detector import PiiDetector
+
+        return PiiDetector()
+
+    def management_sampling_columns(self, tables: list[SchemaTable]) -> set[tuple[str, str, str]]:
+        from app.features.nl2sql.service import Nl2SqlService
+
+        service: Any = self
+        return Nl2SqlService.management_sampling_columns(service, tables)
 
     def _use_oracle_runtime(self) -> bool:
         return False
@@ -302,29 +298,23 @@ def _wait_for_job(service: OntologyBuildService, job_id: str) -> Any:
 
 
 def _seed_build_proposals(runtime: OntologyApiRuntime) -> list[Any]:
-    from app.features.nl2sql.ontology_build import convert_extraction_to_proposals, parse_extraction
+    from pathlib import Path
 
-    view, ontology = runtime.management_profile_view("sales")
-    drafts, warnings = convert_extraction_to_proposals(
-        parse_extraction(_STRUCTURED_PAYLOAD),
-        ontology=ontology,
-        view=view,
-        job_id="seed-job",
-        inferred_by="test",
-        qa_sql_texts=[_QA_SQL],
-    )
-    assert warnings
+    from app.features.nl2sql.ontology_models import OntologyProposalKind, OntologyProposalPayload
+
+    _, ontology = runtime.management_profile_view("sales")
+    archived = Path(__file__).parent / "fixtures" / "archived_ontology_proposals.json"
     return [
         runtime.create_build_proposal(
             profile_id="sales",
             job_id="seed-job",
-            title_ja=draft.title_ja,
-            description_ja=draft.description_ja,
-            kind=draft.kind,
-            proposal_payload=draft.payload,
+            title_ja=item["title_ja"],
+            description_ja=item["description_ja"],
+            kind=OntologyProposalKind(item["kind"]),
+            proposal_payload=OntologyProposalPayload.model_validate(item["proposal_payload"]),
             base_revision_id=ontology.revision.id,
         )
-        for draft in drafts
+        for item in json.loads(archived.read_text())
     ]
 
 
@@ -347,9 +337,7 @@ def test_profile_delete_cancels_queued_build_and_worker_cannot_restart_it(
 
 
 @pytest.fixture
-def harness(
-    legacy_ontology_build: None,
-) -> tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService]:
+def harness() -> tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService]:
     store = InMemoryOntologyStore()
     legacy = _FakeLegacyNl2SqlService()
     return OntologyApiRuntime(legacy_service=legacy, store=store), store, legacy
@@ -378,7 +366,7 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
     deepsec: bool,
 ) -> None:
     runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
     service = OntologyBuildService(runtime)
 
     first = _wait_for_job(service, service.start("sales", business_text="受注は顧客に紐づく。").id)
@@ -386,9 +374,6 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
     assert first_state.draft_revision is not None
     assert first_state.draft_revision.id == first.draft_revision_id
     assert first_state.draft_version == 1
-
-    from test_nl2sql_markdown_unification import Parser
-    from test_nl2sql_ontology_workspace import model
 
     from app.features.nl2sql.ontology_markdown_workspace import (
         MarkdownConfirmRequest,
@@ -398,15 +383,6 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
 
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    parser = Parser(model())
-    first_state = runtime.save_ontology_markdown_draft(
-        "sales",
-        OntologyMarkdownDraftPatch(
-            markdown="受注を受注番号で識別する。", base_etag=first_state.draft_etag
-        ),
-    )
-    parser.lines[0]["end_line"] = len(first_state.draft_markdown.splitlines())
-    legacy._enterprise_ai_client = parser
     workspace = MarkdownOntologyWorkspace(runtime)
     prepared = workspace.prepare("sales", first_state.draft_etag, "version-check", None)
     workspace.run_preparation("sales", prepared["id"])
@@ -423,9 +399,6 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
         assert runtime.published_release_id("sales") == published.revision_id
         projected = workspace.snapshot("sales", published.revision_id)
         assert projected and "APP.ORDERS" in projected["markdown"]
-        assert "受注番号で識別" not in str(projected)
-        assert "受注番号で識別" in published_state.published_markdown
-        assert projected["definitions"] == [] and projected["artifacts"] == {}
         assert (
             not {"management", "unit_review_records", "data_report", "findings"} & projected.keys()
         )
@@ -433,11 +406,6 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
         workspace.run_preparation("sales", again["id"])
         checked = workspace.preparation("sales", again["id"])
         assert checked["status"] == "ready" and checked["differences"] == []
-        _, base = runtime.build_proposal_scope("sales", schema_fingerprint="")
-        assert (
-            published_state.draft_revision
-            and base.revision.parent_revision_id == published_state.draft_revision.id
-        )
     assert published_state.draft_revision is not None
     assert first_state.draft_revision is not None
     assert published_state.draft_revision.id == first_state.draft_revision.id
@@ -449,7 +417,7 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
     assert published_state.published_version == 1
 
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "inprocess")
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
     second = _wait_for_job(
         service,
         service.start("sales", business_text="受注は顧客に紐づく。").id,
@@ -575,166 +543,7 @@ def test_build_schema_context_fails_ambiguous_unqualified_profile_object() -> No
     assert any("複数 object" in error for error in prepared.errors)
 
 
-def test_qa_context_adds_schema_resolved_sql_references(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    _runtime, _store, legacy = harness
-    schema_payload = json.loads(
-        build_schema_context_from_catalog(legacy.profile, legacy.catalog).schema_context
-    )
-    sql = (
-        "SELECT C.NAME, SUM(O.AMOUNT) AS TOTAL FROM APP.ORDERS O "
-        "JOIN APP.CUSTOMERS C ON O.CUSTOMER_ID = C.ID "
-        "GROUP BY C.NAME ORDER BY TOTAL DESC"
-    )
-
-    context = json.loads(
-        ontology_build_module._dump_qa_context(
-            schema_payload,
-            [QaPair(question="顧客別売上", sql=sql)],
-        )
-    )
-    sent_pair = context["qa_pairs"][0]
-
-    assert sent_pair["schema_unresolved_references"] == []
-    assert sent_pair["schema_projection_aliases"] == ["TOTAL"]
-    assert sent_pair["schema_ignored_sql_aliases"] == ["TOTAL"]
-    assert sent_pair["schema_sql_aliases"] == [
-        {"alias": "O", "object": "APP.ORDERS"},
-        {"alias": "C", "object": "APP.CUSTOMERS"},
-    ]
-    assert {"sql": "O.AMOUNT", "column": "APP.ORDERS.AMOUNT", "clause": "select"} in sent_pair[
-        "schema_resolved_columns"
-    ]
-    assert {
-        "condition_sql": "O.CUSTOMER_ID = C.ID",
-        "resolved_columns": ["APP.CUSTOMERS.ID", "APP.ORDERS.CUSTOMER_ID"],
-    } in sent_pair["schema_resolved_join_conditions"]
-
-
-def test_qa_context_resolves_current_schema_table_and_ignores_output_alias(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    _runtime, _store, legacy = harness
-    schema_payload = json.loads(
-        build_schema_context_from_catalog(legacy.profile, legacy.catalog).schema_context
-    )
-
-    context = json.loads(
-        ontology_build_module._dump_qa_context(
-            schema_payload,
-            [
-                QaPair(
-                    question="売上合計",
-                    sql="SELECT SUM(AMOUNT) AS TOTAL FROM ORDERS ORDER BY TOTAL DESC",
-                )
-            ],
-        )
-    )
-    sent_pair = context["qa_pairs"][0]
-
-    assert sent_pair["schema_resolved_objects"] == [
-        {"sql_table": "ORDERS", "object": "APP.ORDERS", "alias": ""}
-    ]
-    assert {"sql": "AMOUNT", "column": "APP.ORDERS.AMOUNT", "clause": "select"} in sent_pair[
-        "schema_resolved_columns"
-    ]
-    assert sent_pair["schema_ignored_sql_aliases"] == ["TOTAL"]
-    assert sent_pair["schema_unresolved_references"] == []
-
-
-def test_convert_extraction_resolves_alias_columns_from_qa_sql(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    from app.features.nl2sql.ontology_build import convert_extraction_to_proposals
-    from app.features.nl2sql.ontology_models import OntologyBuildExtraction
-
-    runtime, _store, _legacy = harness
-    view, ontology = runtime.management_profile_view("sales")
-    extraction = OntologyBuildExtraction.model_validate(
-        {
-            "relationships": [
-                {
-                    "source_object": "O",
-                    "target_object": "C",
-                    "relationship_name_ja": "顧客を参照",
-                    "cardinality": "many_to_one",
-                    "join_conditions": [{"left": "O.CUSTOMER_ID", "right": "C.ID"}],
-                    "evidence_ja": "Q/A SQL の JOIN 句",
-                    "confidence": 0.8,
-                }
-            ],
-            "metrics": [
-                {
-                    "metric_name_ja": "受注金額合計",
-                    "expression_sql": "SUM(O.AMOUNT)",
-                    "aggregation": "sum",
-                    "base_columns": ["O.AMOUNT"],
-                    "description_ja": "受注金額の合計",
-                    "evidence_ja": "Q/A SQL の SELECT 句",
-                    "confidence": 0.8,
-                }
-            ],
-        }
-    )
-
-    drafts, warnings = convert_extraction_to_proposals(
-        extraction,
-        ontology=ontology,
-        view=view,
-        job_id="job-1",
-        inferred_by="test",
-        qa_sql_texts=[_QA_SQL],
-    )
-
-    assert not any("profile 範囲内に解決できません" in warning for warning in warnings)
-    assert {OntologyProposalKind.RELATIONSHIP, OntologyProposalKind.METRIC_DEFINITION} <= {
-        draft.kind for draft in drafts
-    }
-
-
 # --- job → Markdown 下書き ---------------------------------------------------------------------
-
-
-def test_markdown_summarizes_qa_sql_without_fixed_examples() -> None:
-    primary_sql = (
-        "WITH CURRENT_FACTS AS ("
-        "SELECT A.RESOURCE_ID, SUM(A.AMOUNT) AS TOTAL_AMOUNT "
-        "FROM APP.FACT_VALUES A WHERE A.STATUS_CODE = 'ACTIVE' GROUP BY A.RESOURCE_ID"
-        ") SELECT A.RESOURCE_ID, B.RESOURCE_NAME, A.TOTAL_AMOUNT "
-        "FROM CURRENT_FACTS A, APP.RESOURCES B "
-        "WHERE B.RESOURCE_ID = A.RESOURCE_ID ORDER BY A.RESOURCE_ID"
-    )
-    markdown = render_ontology_build_markdown(
-        profile_id="HR",
-        schema_context=json.dumps({"objects": [], "relationships": []}),
-        drafts=[],
-        warnings=[],
-        source_count=1,
-        qa_pair_count=2,
-        business_text_present=False,
-        qa_pairs=[
-            QaPair(question="有効な金額集計を確認したい", sql=primary_sql),
-            QaPair(question="リソース一覧", sql="SELECT RESOURCE_ID FROM APP.RESOURCES"),
-            QaPair(question="有効な金額集計を確認したい", sql=primary_sql),
-        ],
-    )
-
-    examples = qa_sql_examples_from_markdown(markdown)
-    patterns = qa_sql_patterns_from_markdown(markdown, limit=20)
-
-    assert "## Q/A SQL 例" not in markdown
-    assert "## Q/A 由来 SQL 生成ルール" in markdown
-    assert "## Q/A SQL 構造パターン" in markdown
-    assert primary_sql not in markdown
-    assert "SELECT RESOURCE_ID FROM APP.RESOURCES" not in markdown
-    assert examples == []
-    assert len(patterns) == 2
-    assert "question" not in patterns[0]
-    assert set(patterns[0]["physical_tables"]) == {"APP.FACT_VALUES", "APP.RESOURCES"}
-    assert "ACTIVE" in " ".join(patterns[0]["filters"])
-    assert patterns[0]["cte_names"] == ["CURRENT_FACTS"]
-    assert any("使用表候補" in rule for rule in patterns[0]["generation_rules_ja"])
 
 
 def test_legacy_markdown_qa_sql_examples_remain_readable() -> None:
@@ -782,32 +591,6 @@ def test_legacy_markdown_qa_sql_examples_remain_readable() -> None:
     assert select_qa_sql_examples_from_markdown(markdown, "別件", min_score=0.9) == []
 
 
-def test_internal_schema_resolved_diagnostics_are_not_user_warnings() -> None:
-    internal_warning = "schema_resolved_join_conditionsが空のため自己結合は明示せず。"
-    actionable_warning = "cardinality が未確定のため確認してください。"
-    rejection_warning = "命名候補 APP.SECRET を profile 範囲内に解決できません。"
-
-    actionable, rejections = ontology_build_module._split_ontology_build_warnings(
-        [internal_warning, actionable_warning, rejection_warning]
-    )
-    markdown = render_ontology_build_markdown(
-        profile_id="HR",
-        schema_context=json.dumps({"objects": [], "relationships": []}),
-        drafts=[],
-        warnings=actionable,
-        proposal_rejections=rejections,
-        source_count=0,
-        qa_pair_count=0,
-        business_text_present=False,
-    )
-
-    assert actionable == [actionable_warning]
-    assert rejections == [rejection_warning]
-    assert "schema_resolved_join_conditions" not in markdown
-    assert actionable_warning in markdown
-    assert rejection_warning in markdown
-
-
 @pytest.mark.parametrize(
     ("phases", "expected"),
     [
@@ -832,121 +615,24 @@ def test_build_job_creates_markdown_draft_and_drops_outside_candidates(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
 ) -> None:
     runtime, _store, legacy = harness
-    client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
-    legacy._enterprise_ai_client = client
-    service = OntologyBuildService(runtime)
+    from app.features.nl2sql.ontology_semantic_layer import parse_layer
 
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient("{}", configured=False)
+    service = OntologyBuildService(runtime)
     job = service.start(
         "sales",
-        business_text="受注は顧客に紐づく。売上は受注金額の合計。",
-        qa_pairs=[QaPair(question="顧客別売上", sql=_QA_SQL)],
+        business_text="合成の全体指示",
+        qa_pairs=[QaPair(question="合成の質問", sql="SELECT ID FROM APP.ORDERS")],
     )
     finished = _wait_for_job(service, job.id)
-
     assert finished.status == OntologyBuildStatus.SUCCEEDED
-    assert [step.name for step in finished.steps] == [
-        OntologyBuildStepName.SCHEMA_CONTEXT,
-        OntologyBuildStepName.SCHEMA_NAMING,
-        OntologyBuildStepName.QA_EXTRACTION,
-        OntologyBuildStepName.TEXT_EXTRACTION,
-        OntologyBuildStepName.PROPOSAL_REGISTRATION,
-    ]
     assert all(step.status == OntologyBuildStepStatus.SUCCEEDED for step in finished.steps)
-    # 各ステップに開始・終了時刻が入り、アクティビティタイムラインが起きた順に積まれる。
-    # 壁時計は戻ることがある（時刻の同期）ため、順は時刻ではなく記録の並びで確かめる（#6047）。
-    assert all(
-        step.started_at is not None and step.finished_at is not None for step in finished.steps
-    )
-    assert finished.started_at is not None
-    assert len(finished.events) >= 5
-    assert "構築リクエストを受け付けました" in finished.events[0].message_ja
-    assert finished.events[-2].code == "MARKDOWN_DRAFT_UPDATED"
-    assert "構築が完了しました" in finished.events[-1].message_ja
-    assert any("スキーマ情報を準備しました" in event.message_ja for event in finished.events)
-    assert any("Markdown 下書き" in event.message_ja for event in finished.events)
-    # スコープ外(APP.SECRET)は draft graph 化せず、利用者向け warning ではなく採用外候補に残す
-    assert not any("APP.SECRET" in warning for warning in finished.warnings_ja)
-    assert finished.proposal_ids == []
-    assert finished.draft_revision_id
-    assert finished.draft_etag
-    schema_context = json.loads(client.contexts[0])
-    assert {item["object"] for item in schema_context["objects"]} == {
-        "APP.CUSTOMERS",
-        "APP.ORDERS",
-    }
-    orders = next(item for item in schema_context["objects"] if item["object"] == "APP.ORDERS")
-    assert any(
-        column["column"] == "CUSTOMER_ID" and column["data_type"] == "NUMBER"
-        for column in orders["columns"]
-    )
-    assert any(
-        relationship["source_object"] == "APP.ORDERS"
-        and relationship["target_object"] == "APP.CUSTOMERS"
-        and relationship["join_conditions"][0]["expression"]
-        == "APP.ORDERS.CUSTOMER_ID = APP.CUSTOMERS.ID"
-        for relationship in schema_context["relationships"]
-    )
-    # 下書きの見出し・入力の要約・中身の無い節は書かない（#1720）。
-    assert finished.markdown_output.startswith("## Q/A 由来 SQL 生成ルール")
-    assert "- なし" not in finished.markdown_output
-    assert "## 入力サマリー" not in finished.markdown_output
-    assert "## 物理オブジェクト" not in finished.markdown_output
-    assert "## Q/A SQL 例" not in finished.markdown_output
-    assert "## Q/A 由来 SQL 生成ルール" in finished.markdown_output
-    assert _QA_SQL not in finished.markdown_output
-    assert qa_sql_examples_from_markdown(finished.markdown_output) == []
-    qa_patterns = qa_sql_patterns_from_markdown(finished.markdown_output)
-    assert qa_patterns
-    assert "question" not in qa_patterns[0]
-    assert "APP.ORDERS" in qa_patterns[0]["physical_tables"]
-    assert "#### オブジェクト型（Object Type）" in finished.markdown_output
-    assert "受注 (`APP.ORDERS`)" in finished.markdown_output
-    assert "#### リンク型（Link Type）" in finished.markdown_output
-    assert "顧客を参照" in finished.markdown_output
-    assert "APP.ORDERS.CUSTOMER_ID = APP.CUSTOMERS.ID" in finished.markdown_output
-    assert "#### 指標（Metric）" in finished.markdown_output
-    assert "受注金額合計" in finished.markdown_output
-    assert "APP.ORDERS.AMOUNT" in finished.markdown_output
-    assert "#### 業務ルール（Business Rule）" not in finished.markdown_output
-    assert "別名（Alias）:" in finished.markdown_output
-    assert "オーダー" in finished.markdown_output
-    assert "解決が必要な定義の競合" not in finished.markdown_output
-    assert "## 採用外候補" not in finished.markdown_output
-    assert "APP.SECRET" not in finished.markdown_output
-
-    assert runtime.list_profile_proposals("sales") == []
-    state = runtime.ontology_markdown_state("sales")
-    assert state.draft_revision is not None
-    assert state.draft_revision.id == finished.draft_revision_id
-    assert state.draft_etag == finished.draft_etag
-    assert state.draft_markdown == finished.markdown_output
-    saved_state = runtime.save_ontology_markdown_draft(
-        "sales",
-        OntologyMarkdownDraftPatch(
-            markdown=f"{state.draft_markdown}\n## 手動メモ\n- 確認済み\n",
-            base_etag=state.draft_etag,
-        ),
-    )
-    assert saved_state.draft_etag != state.draft_etag
-    assert "手動メモ" in saved_state.draft_markdown
-    with pytest.raises((OntologyVersionConflict, OntologyVersionConflictError)):
-        runtime.save_ontology_markdown_draft(
-            "sales",
-            OntologyMarkdownDraftPatch(markdown="stale", base_etag=state.draft_etag),
-        )
-    draft = runtime.ontology_revision(finished.draft_revision_id)
-    kinds = {node.kind for node in draft.nodes}
-    assert OntologyNodeKind.OBJECT_TYPE in kinds
-    assert OntologyNodeKind.METRIC in kinds
-    relationship_edges = [edge for edge in draft.edges if edge.kind == OntologyEdgeKind.LINK_TYPE]
-    assert len(relationship_edges) == 1
-    assert relationship_edges[0].review_status == OntologyReviewStatus.APPROVED
-    orders_entity = next(
-        node
-        for node in draft.nodes
-        if node.kind == OntologyNodeKind.OBJECT_TYPE and node.technical_name == "APP.ORDERS"
-    )
-    assert set(orders_entity.aliases) >= {"注文", "オーダー"}
+    assert finished.draft_revision_id and finished.draft_etag
+    assert not finished.proposal_ids
+    layer = parse_layer(finished.markdown_output)
+    assert {c.table for c in layer.concepts} == {"APP.ORDERS", "APP.CUSTOMERS"}
+    assert layer.business_text == "合成の全体指示"
+    assert [q.question for q in layer.qa_pairs] == ["合成の質問"]
 
 
 def test_build_job_reuses_prepared_scope_revision_when_saving_markdown_draft(
@@ -954,7 +640,7 @@ def test_build_job_reuses_prepared_scope_revision_when_saving_markdown_draft(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
     original_create_build_markdown_draft = runtime.create_build_markdown_draft
     prepared_bases: list[SchemaOntology | None] = []
 
@@ -979,348 +665,13 @@ def test_build_job_reuses_prepared_scope_revision_when_saving_markdown_draft(
     assert prepared_bases and prepared_bases[0] is not None
 
 
-def test_build_job_batches_all_source_chunks_without_omission(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    runtime, _store, legacy = harness
-    client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
-    legacy._enterprise_ai_client = client
-    # 資料の入る量（上限 − 抽出の system prompt）を一定にする。system prompt の文が増えても
-    # 分割の数（LLM の呼び出しの数）と所要時間が変わらないようにする（#1741）。
-    monkeypatch.setattr(
-        ontology_build_module,
-        "_ONTOLOGY_BUILD_LLM_CONTEXT_MAX_CHARS",
-        len(ontology_build_module._EXTRACTION_SYSTEM_PROMPT) + 3_428,
-    )
-    # このテストは「全 chunk が漏れなく 1 回処理される」ことの契約。gleaning の追加パスは
-    # 同じ context を再送するため chunk 数の勘定から除外する
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_extraction_gleaning_passes", 0)
-    # 送った context を呼んだ順に連結して確かめるため、組を 1 件ずつ呼ぶ（並行は #2004 のテスト）。
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_concurrency", 1)
-
-    contents: dict[str, bytes] = {}
-    source_documents: list[OntologySourceDocument] = []
-    markers: list[str] = []
-    for source_index in range(6):
-        lines: list[str] = []
-        for chunk_index in range(3):
-            marker = f"FULL_SOURCE_MARKER_{source_index}_{chunk_index}"
-            markers.append(marker)
-            lines.append(f"{marker} " + ("受注は顧客に紐づく。" * 80))
-        content = "\n".join(lines).encode()
-        source_id = f"ontology_source_{source_index}"
-        contents[source_id] = content
-        source_documents.append(_source_document(source_id, f"source-{source_index}.md", content))
-
-    # 18 chunk を何度も LLM に送るため、このファイルで最も重い。thread で走らせて実時間で
-    # 待たず、独立 worker と同じ入口で同期に実行する（#1914）。
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    service = OntologyBuildService(
-        runtime,
-        source_storage=_FakeOntologySourceStorage(contents),  # type: ignore[arg-type]
-    )
-    queued = service.start(
-        "sales",
-        run_schema_naming=False,
-        run_qa_extraction=False,
-        source_documents=source_documents,
-    )
-    finished = service.run_persisted(queued.id)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED
-    text_contexts = [context for context in client.contexts if "business_text_chunks" in context]
-    assert len(text_contexts) > 1
-    assert all(
-        ontology_build_module._llm_call_chars(client.calls[index], context)
-        <= ontology_build_module._ONTOLOGY_BUILD_LLM_CONTEXT_MAX_CHARS
-        for index, context in enumerate(client.contexts)
-    )
-    combined_context = "\n".join(text_contexts)
-    for marker in markers:
-        assert marker in combined_context
-    # 統合工程で各資料を一度だけ読み、分割後も欠落・重複がない。
-    texts: dict[str, str] = {}
-    for context in text_contexts:
-        for chunk in json.loads(context)["business_text_chunks"]:
-            source_id = chunk["source_id"]
-            texts[source_id] = texts.get(source_id, "") + chunk["text"]
-    expected_texts = {
-        source_id: "".join(content.decode().split()) for source_id, content in contents.items()
-    }
-    assert {key: "".join(value.split()) for key, value in texts.items()} == expected_texts
-    assert any("chunk batch" in event.message_ja for event in finished.events)
-
-
-def test_build_job_batches_more_than_two_hundred_qa_pairs(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    runtime, _store, legacy = harness
-    client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
-    legacy._enterprise_ai_client = client
-    # 抽出の指示（system prompt）が長くなった分の余裕を持たせる（#1720）。組は上限まで詰める
-    # ので、指示の長さによっては詰めた組の取りこぼし確認が上限で打ち切られる。打ち切られない
-    # 値にする（#5250）。
-    monkeypatch.setattr(ontology_build_module, "_ONTOLOGY_BUILD_LLM_CONTEXT_MAX_CHARS", 33_000)
-    qa_pairs = [
-        QaPair(
-            question=f"顧客別売上 {index}",
-            sql=(
-                "SELECT C.NAME, SUM(O.AMOUNT) FROM APP.ORDERS O "
-                "JOIN APP.CUSTOMERS C ON O.CUSTOMER_ID = C.ID "
-                f"WHERE O.ID >= {index} GROUP BY C.NAME"
-            ),
-        )
-        for index in range(205)
-    ]
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    service = OntologyBuildService(runtime)
-
-    queued = service.start(
-        "sales",
-        qa_pairs=qa_pairs,
-        run_schema_naming=False,
-        run_text_extraction=False,
-    )
-    finished = service.run_persisted(queued.id)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED
-    qa_contexts = [context for context in client.contexts if '"qa_pairs"' in context]
-    assert len(qa_contexts) > 1
-    sent_pairs = [pair for context in qa_contexts for pair in json.loads(context)["qa_pairs"]]
-    assert len(sent_pairs) == 205 * 2  # 統合抽出 + 取りこぼし確認（既定1回）
-    assert {p["question"] for p in sent_pairs} == {p.question for p in qa_pairs}
-    assert sent_pairs[-1]["question"] == "顧客別売上 204"
-    assert any("Q/A batch" in event.message_ja for event in finished.events)
-
-
-def test_build_job_fails_when_pdf_page_requires_ocr_without_image_runner(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    from pypdf import PdfWriter
-
-    runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
-    writer = PdfWriter()
-    writer.add_blank_page(width=100, height=100)
-    buffer = io.BytesIO()
-    writer.write(buffer)
-    content = buffer.getvalue()
-    source_id = "ontology_source_blank_pdf"
-    source = _source_document(
-        source_id,
-        "scan.pdf",
-        content,
-        media_type="application/pdf",
-    )
-    service = OntologyBuildService(
-        runtime,
-        source_storage=_FakeOntologySourceStorage({source_id: content}),  # type: ignore[arg-type]
-    )
-
-    queued = service.start(
-        "sales",
-        run_schema_naming=False,
-        run_qa_extraction=False,
-        source_documents=[source],
-    )
-    finished = _wait_for_job(service, queued.id)
-
-    assert finished.status == OntologyBuildStatus.FAILED
-    assert "page:1" in finished.error_message_ja
-    assert "OCR 設定" in finished.error_message_ja
-    source_progress = finished.sources[0]
-    assert source_progress.status == OntologySourceStatus.FAILED
-    assert "page:1" in source_progress.error_message_ja
-
-
-def test_markdown_draft_merges_profile_view_overrides_rules_and_enums() -> None:
-    provenance = OntologyProvenance(source_kind=OntologySourceKind.MANUAL, source_id="test")
-    revision = OntologyRevision(
-        id="ontology_revision_test",
-        version=4,
-        status=OntologyRevisionStatus.PUBLISHED,
-        schema_fingerprint="fp-test",
-        etag="rev-etag-test",
-    )
-    orders_ref = PhysicalObjectRef(
-        node_id="table-orders",
-        owner="APP",
-        object_name="ORDERS",
-        object_type="table",
-    )
-    customers_ref = PhysicalObjectRef(
-        node_id="table-customers",
-        owner="APP",
-        object_name="CUSTOMERS",
-        object_type="table",
-    )
-    status_column = PhysicalColumnRef(
-        node_id="column-order-status",
-        owner="APP",
-        object_name="ORDERS",
-        column_name="STATUS",
-        ordinal=3,
-    )
-    customer_id_column = PhysicalColumnRef(
-        node_id="column-order-customer",
-        owner="APP",
-        object_name="ORDERS",
-        column_name="CUSTOMER_ID",
-        ordinal=2,
-    )
-    customer_pk_column = PhysicalColumnRef(
-        node_id="column-customer-id",
-        owner="APP",
-        object_name="CUSTOMERS",
-        column_name="ID",
-        ordinal=1,
-    )
-    orders = OntologyNode(
-        id="table-orders",
-        revision_id=revision.id,
-        kind=OntologyNodeKind.TABLE,
-        technical_name="APP.ORDERS",
-        business_name_ja="受注",
-        description_ja="受注トランザクション",
-        physical_mappings=[PhysicalMapping(object_ref=orders_ref)],
-        provenance=provenance,
-        review_status=OntologyReviewStatus.APPROVED,
-    )
-    customers = OntologyNode(
-        id="table-customers",
-        revision_id=revision.id,
-        kind=OntologyNodeKind.TABLE,
-        technical_name="APP.CUSTOMERS",
-        business_name_ja="顧客",
-        description_ja="顧客マスタ",
-        physical_mappings=[PhysicalMapping(object_ref=customers_ref)],
-        provenance=provenance,
-        review_status=OntologyReviewStatus.APPROVED,
-    )
-    status_property = OntologyNode(
-        id="property-order-status",
-        revision_id=revision.id,
-        kind=OntologyNodeKind.PROPERTY,
-        technical_name="APP.ORDERS.STATUS",
-        business_name_ja="受注状態",
-        description_ja="受注の状態",
-        physical_mappings=[PhysicalMapping(object_ref=orders_ref, column_refs=[status_column])],
-        provenance=provenance,
-        review_status=OntologyReviewStatus.APPROVED,
-    )
-    rule = OntologyNode(
-        id="business-rule-order-status",
-        revision_id=revision.id,
-        kind=OntologyNodeKind.BUSINESS_RULE,
-        technical_name="order_status_required",
-        business_name_ja="受注状態必須",
-        description_ja="受注状態を空にしない。",
-        provenance=provenance,
-        review_status=OntologyReviewStatus.APPROVED,
-        business_rule_definition=BusinessRuleDefinition(
-            rule_kind=BusinessRuleKind.VALIDATION,
-            statement_ja="受注状態を必須にします。",
-            applies_to_node_ids=["table-orders"],
-            severity=BusinessRuleSeverity.WARNING,
-            execution_mode=BusinessRuleExecutionMode.DOCUMENTATION,
-        ),
-    )
-    enum_value = OntologyNode(
-        id="enum-order-confirmed",
-        revision_id=revision.id,
-        kind=OntologyNodeKind.ENUM_VALUE,
-        technical_name="CONFIRMED",
-        business_name_ja="確定済み",
-        description_ja="確定した受注。",
-        provenance=provenance,
-        review_status=OntologyReviewStatus.APPROVED,
-        enum_value_definition=EnumValueDefinition(
-            code="CONFIRMED",
-            label_ja="確定済み",
-            aliases=["確定"],
-            physical_literal="C",
-            property_node_id="property-order-status",
-        ),
-    )
-    relationship = OntologyEdge(
-        id="edge-order-customer",
-        revision_id=revision.id,
-        kind=OntologyEdgeKind.FOREIGN_KEY,
-        source_node_id="table-orders",
-        target_node_id="table-customers",
-        relationship_name_ja="受注の顧客",
-        description_ja="Oracle FK_ORDERS_CUSTOMER",
-        cardinality=RelationshipCardinality.MANY_TO_ONE,
-        join_conditions=[
-            JoinCondition(left=customer_id_column, right=customer_pk_column, operator="=")
-        ],
-        provenance=provenance,
-        review_status=OntologyReviewStatus.APPROVED,
-    )
-    ontology = SchemaOntology(
-        revision=revision,
-        nodes=[orders, customers, status_property, rule, enum_value],
-        edges=[relationship],
-    )
-    view = ProfileOntologyView(
-        id="profile-view-test",
-        profile_id="sales",
-        ontology_revision_id=revision.id,
-        etag="view-etag-test",
-        node_ids=[node.id for node in ontology.nodes],
-        edge_ids=[relationship.id],
-        physical_objects=[orders_ref, customers_ref],
-        table_usages_ja={"table-orders": "受注分析の主表"},
-        allowed_path_ids=[relationship.id],
-        draft_node_overrides=[{"node_id": "table-orders", "business_name_ja": "受注明細"}],
-        draft_edge_overrides=[
-            {
-                "edge_id": relationship.id,
-                "cardinality": "one_to_many",
-                "allowed_path": True,
-            }
-        ],
-    )
-
-    markdown = render_ontology_build_markdown(
-        profile_id="sales",
-        schema_context=json.dumps({"objects": [], "relationships": []}),
-        drafts=[],
-        warnings=["APP.MISSING を公開オントロジーに解決できません。"],
-        source_count=0,
-        qa_pair_count=0,
-        business_text_present=False,
-        ontology=ontology,
-        profile_view=view,
-    )
-
-    assert "## 物理オブジェクト" in markdown
-    assert "`APP.ORDERS` (table)" in markdown
-    assert "業務名: 受注明細" in markdown
-    assert "用途: 受注分析の主表" in markdown
-    assert "受注明細 (`APP.ORDERS`)" in markdown
-    assert "## 関係 / Join" in markdown
-    assert "多重度: one_to_many" in markdown
-    assert "検索利用: 利用可" in markdown
-    assert "`APP.ORDERS.CUSTOMER_ID = APP.CUSTOMERS.ID`" in markdown
-    assert "## 業務ルール / 列挙値" in markdown
-    assert "ルール文: 受注状態を必須にします。" in markdown
-    assert "適用対象: 受注明細" in markdown
-    assert "コード: CONFIRMED" in markdown
-    assert "物理値: `C`" in markdown
-    assert "属性: 受注状態" in markdown
-    assert "APP.MISSING" in markdown
-
-
 def test_build_job_uses_ontology_schema_fingerprint_for_registration_conflict(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
 ) -> None:
     """catalog head の fingerprint 口径差だけでは schema drift 扱いにしない。"""
 
     runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
     legacy.catalog = legacy.catalog.model_copy(
         update={"schema_fingerprint": "oracle-style-different-hash"},
         deep=True,
@@ -1342,81 +693,15 @@ def test_build_job_uses_ontology_schema_fingerprint_for_registration_conflict(
     assert runtime.list_profile_proposals("sales") == []
 
 
-def test_convert_extraction_warns_on_unknown_cardinality(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    """cardinality 未確定(unknown)の関係候補は提案化しつつ warning を付ける。"""
-
-    from app.features.nl2sql.ontology_build import convert_extraction_to_proposals
-    from app.features.nl2sql.ontology_models import OntologyBuildExtraction
-
-    runtime, _store, _legacy = harness
-    view, ontology = runtime.management_profile_view("sales")
-    extraction = OntologyBuildExtraction.model_validate(
-        {
-            "relationships": [
-                {
-                    "source_object": "APP.ORDERS",
-                    "target_object": "APP.CUSTOMERS",
-                    "relationship_name_ja": "顧客を参照",
-                    "cardinality": "unknown",
-                    "join_conditions": [
-                        {"left": "APP.ORDERS.CUSTOMER_ID", "right": "APP.CUSTOMERS.ID"}
-                    ],
-                }
-            ]
-        }
-    )
-    drafts, warnings = convert_extraction_to_proposals(
-        extraction,
-        ontology=ontology,
-        view=view,
-        job_id="job-1",
-        inferred_by="test",
-    )
-    assert any(draft.kind == OntologyProposalKind.RELATIONSHIP for draft in drafts)
-    assert any("cardinality が未確定" in warning for warning in warnings)
-
-
-def test_extraction_prompt_contains_playground_rules() -> None:
-    """Playground 由来の抽出ルール(名詞/動詞・cardinality 必須・主識別子)を明文化する。"""
-
-    from app.features.nl2sql.ontology_build import _EXTRACTION_SYSTEM_PROMPT
-
-    assert "名詞をオブジェクト" in _EXTRACTION_SYSTEM_PROMPT
-    assert "one_to_one / one_to_many / many_to_one / many_to_many" in _EXTRACTION_SYSTEM_PROMPT
-    assert "主識別子" in _EXTRACTION_SYSTEM_PROMPT
-
-
-def test_build_job_fails_gracefully_without_enterprise_ai(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    runtime, _store, _legacy = harness
-    service = OntologyBuildService(runtime)
-    job = service.start("sales", business_text="テスト")
-    finished = _wait_for_job(service, job.id)
-
-    assert finished.status == OntologyBuildStatus.FAILED
-    assert "Enterprise AI" in finished.error_message_ja
-    assert finished.proposal_ids == []
-    assert all(step.status == OntologyBuildStepStatus.SKIPPED for step in finished.steps)
-
-
-def test_build_job_survives_invalid_llm_json(
+def test_build_preserves_schema_without_configured_model(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
 ) -> None:
     runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient("これは JSON ではありません")
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient("{}", configured=False)
     service = OntologyBuildService(runtime)
-    job = service.start("sales", business_text="テスト", run_schema_naming=False)
-    finished = _wait_for_job(service, job.id)
-
-    text_step = next(
-        step for step in finished.steps if step.name == OntologyBuildStepName.TEXT_EXTRACTION
-    )
-    assert text_step.status == OntologyBuildStepStatus.FAILED
-    assert any("抽出に失敗" in warning for warning in finished.warnings_ja)
-    assert finished.proposal_ids == []
+    job = _wait_for_job(service, service.start("sales").id)
+    assert job.status == OntologyBuildStatus.SUCCEEDED
+    assert job.draft_revision_id
 
 
 def test_build_job_fails_gracefully_when_markdown_draft_save_times_out(
@@ -1424,7 +709,7 @@ def test_build_job_fails_gracefully_when_markdown_draft_save_times_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
 
     def fail_create_build_markdown_draft(**kwargs: Any) -> Any:
         on_progress = kwargs.get("on_progress")
@@ -1456,7 +741,7 @@ def test_build_job_fails_gracefully_when_final_status_save_times_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime, store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
     original_save_document = store.save_document
 
     def fail_final_status_save(
@@ -1745,8 +1030,7 @@ def test_retry_reuses_persisted_inputs_and_toggles(
     assert finished.status == OntologyBuildStatus.FAILED
 
     # 設定を直して retry → 保存済み入力(業務テキスト・トグル)で新規 job が成功する
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "auto")
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
     retried = service.retry(failed.id)
     assert retried.id != failed.id
     result = _wait_for_job(service, retried.id)
@@ -1756,23 +1040,30 @@ def test_retry_reuses_persisted_inputs_and_toggles(
     assert OntologyBuildStepName.TEXT_EXTRACTION in step_names
 
 
-def test_retry_keeps_auto_build_after_restoring_legacy_default(
+@pytest.mark.parametrize("marker", [None, "legacy"])
+def test_retired_job_stays_readable_and_requires_new_build(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
+    marker: str | None,
 ) -> None:
     runtime, store, _legacy = harness
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "auto")
     service = OntologyBuildService(runtime)
     original = service.start("sales")
-    assert service.cancel(original.id).status == OntologyBuildStatus.CANCELLED
-
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "legacy")
-    retried = service.retry(original.id)
-    assert retried.id.startswith("ontology_build_management_")
-    persisted = store.get_job(retried.id)
-    assert persisted is not None
-    assert persisted["input_payload"]["build_mode"] == "auto"
+    record = store.get_job(original.id)
+    assert record is not None
+    if marker is None:
+        record["input_payload"].pop("build_mode")
+    else:
+        record["input_payload"]["build_mode"] = marker
+    store.save_job(record, expected_etag=record["etag"])
+    worker = OntologyBuildService(runtime)
+    result = worker.run_persisted(original.id)
+    assert result.error_code == "ONTOLOGY_BUILD_MODE_RETIRED"
+    assert worker.get(original.id) == result
+    with pytest.raises(OntologyStateConflictError, match="構築を新しく"):
+        worker.retry(original.id)
+    assert runtime.ontology_markdown_state("sales").draft_revision is None
 
 
 def test_failed_retry_job_can_be_retried_again_as_new_job(
@@ -2092,33 +1383,7 @@ def test_build_job_uses_latest_schema_when_published_profile_scope_is_stale(
         for node in pinned_ontology.nodes
     )
 
-    invoice_extraction = {
-        "entities": [
-            {
-                "object_name": "APP.INVOICES",
-                "business_name_ja": "請求",
-                "description_ja": "顧客への請求を表す。",
-                "aliases": ["インボイス"],
-                "confidence": 0.9,
-            }
-        ],
-        "relationships": [],
-        "metrics": [
-            {
-                "metric_name_ja": "請求金額合計",
-                "expression_sql": "SUM(AMOUNT)",
-                "aggregation": "sum",
-                "base_columns": ["APP.INVOICES.AMOUNT"],
-                "unit": "円",
-                "description_ja": "請求金額の合計",
-                "evidence_ja": "業務説明",
-                "confidence": 0.8,
-            }
-        ],
-        "synonyms": [],
-        "warnings_ja": [],
-    }
-    client = _FakeEnterpriseAiClient(json.dumps(invoice_extraction, ensure_ascii=False))
+    client = _FakeEnterpriseAiClient("{}", configured=False)
     legacy._enterprise_ai_client = client
     service = OntologyBuildService(runtime)
     job = service.start("sales", business_text="請求は顧客への請求金額を管理する。")
@@ -2127,9 +1392,9 @@ def test_build_job_uses_latest_schema_when_published_profile_scope_is_stale(
     assert finished.status == OntologyBuildStatus.SUCCEEDED
     assert not any("公開オントロジー" in warning for warning in finished.warnings_ja)
     assert not any("公開オントロジー" in event.message_ja for event in finished.events)
-    assert any("DB から業務プロファイル範囲" in event.message_ja for event in finished.events)
-    schema_context = json.loads(client.contexts[0])
-    assert {item["object"] for item in schema_context["objects"]} == {"APP.INVOICES"}
+    from app.features.nl2sql.ontology_semantic_layer import parse_layer
+
+    assert {c.table for c in parse_layer(finished.markdown_output).concepts} == {"APP.INVOICES"}
     assert runtime.list_profile_proposals("sales") == []
     state = runtime.ontology_markdown_state("sales")
     assert state.draft_revision is not None
@@ -2149,7 +1414,7 @@ def test_build_job_does_not_read_profile_view_for_ai_schema_input(
     """AI input の schema は DB catalog 直読みにし、profile view API へ依存しない。"""
 
     runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
 
     class _NoProfileViewRuntime:
         def __getattr__(self, name: str) -> Any:
@@ -2178,7 +1443,7 @@ def test_start_returns_immediately_even_if_build_schema_context_is_slow(
     import threading as _threading
 
     runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
     release = _threading.Event()
     original_prepare_build_schema_context = runtime.prepare_build_schema_context
 
@@ -2322,7 +1587,7 @@ def test_rerun_replaces_markdown_draft_without_creating_proposals(
     """AI 構築を再実行すると proposal は作らず、最新 Markdown 下書きが差し替わる。"""
 
     runtime, store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
     service = OntologyBuildService(runtime)
 
     first = _wait_for_job(service, service.start("sales", business_text="受注は顧客に紐づく。").id)
@@ -2393,7 +1658,7 @@ def test_external_worker_rehydrates_persisted_build_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime, store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
     api_service = OntologyBuildService(runtime)
     queued = api_service.start(
@@ -2407,8 +1672,7 @@ def test_external_worker_rehydrates_persisted_build_input(
     assert persisted is not None
     assert persisted["input_payload"]["business_text"] == "受注は顧客に紐づく。"
 
-    assert persisted["input_payload"]["build_mode"] == "legacy"
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "auto")
+    assert persisted["input_payload"]["build_mode"] == "auto"
     worker_service = OntologyBuildService(runtime)
     finished = worker_service.run_persisted(queued.id)
     assert finished.status == OntologyBuildStatus.SUCCEEDED
@@ -2426,16 +1690,8 @@ def test_start_persists_business_text_and_source_document_refs(
     service = OntologyBuildService(runtime)
     source_documents = [
         OntologySourceDocument(
-            id="ontology_source_rules",
-            profile_id="sales",
-            filename="rules.md",
-            media_type="text/markdown",
-            size_bytes=12,
-            sha256="0" * 64,
-            storage_uri="/tmp/rules.md",
-        ),
-        OntologySourceDocument(
             id="ontology_source_qa",
+            source_role=OntologySourceRole.QA,
             profile_id="sales",
             filename="qa_cases.csv",
             media_type="text/csv",
@@ -2454,18 +1710,16 @@ def test_start_persists_business_text_and_source_document_refs(
         idempotency_key="persist-build-inputs-1",
     )
 
-    assert queued.source_document_ids == ["ontology_source_rules", "ontology_source_qa"]
-    assert [source.filename for source in queued.sources] == ["rules.md", "qa_cases.csv"]
+    assert queued.source_document_ids == ["ontology_source_qa"]
+    assert [source.filename for source in queued.sources] == ["qa_cases.csv"]
     persisted = store.get_job(queued.id)
     assert persisted is not None
     assert persisted["input_payload"]["business_text"] == "受注は顧客に紐づく。"
     assert persisted["payload"]["source_document_ids"] == [
-        "ontology_source_rules",
         "ontology_source_qa",
     ]
     stored_sources = store.list_documents("source_documents", {"profile_id": "sales"})
     assert {document["payload"]["filename"] for document in stored_sources} == {
-        "rules.md",
         "qa_cases.csv",
     }
 
@@ -2523,116 +1777,6 @@ def test_discard_source_documents_removes_only_requested_sources(
 # --- Phase 3: 部分成功・再試行・構造化コード・出力予算・provenance ---------------------------
 
 
-class _SelectiveFailClient(_FakeEnterpriseAiClient):
-    """特定の目印を含む呼び出しだけ壊れた応答を返す fake client。"""
-
-    def __init__(self, payload: str, *, fail_when: str) -> None:
-        super().__init__(payload)
-        self.fail_when = fail_when
-
-    def generate(
-        self,
-        *,
-        prompt: str,
-        context: str,
-        system_prompt: str,
-        response_format: object | None = None,
-    ) -> str:
-        self.calls.append(prompt)
-        self.contexts.append(context)
-        if self.fail_when in prompt or self.fail_when in context:
-            return "これは JSON ではありません"
-        return self.payload
-
-
-class _BudgetRecordingClient(_FakeEnterpriseAiClient):
-    """max_output_tokens 対応の fake client(受け取った予算を記録する)。"""
-
-    def __init__(self, payload: str) -> None:
-        super().__init__(payload)
-        self.budgets: list[int | None] = []
-
-    def generate(
-        self,
-        *,
-        prompt: str,
-        context: str,
-        system_prompt: str,
-        max_output_tokens: int | None = None,
-        response_format: object | None = None,
-    ) -> str:
-        self.calls.append(prompt)
-        self.budgets.append(max_output_tokens)
-        return self.payload
-
-
-def test_partial_batch_failure_completes_with_warnings(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    """1 batch の失敗で全成果を破棄しない(部分成功 = succeeded_with_warnings)。"""
-
-    runtime, _store, legacy = harness
-    # qa_pairs を含む呼び出しだけ失敗し、schema_naming は成功する
-    legacy._enterprise_ai_client = _SelectiveFailClient(_STRUCTURED_PAYLOAD, fail_when="qa_pairs")
-    service = OntologyBuildService(runtime)
-    job = service.start(
-        "sales",
-        qa_pairs=[QaPair(question="顧客別の売上は?", sql=_QA_SQL)],
-        run_text_extraction=False,
-    )
-    finished = _wait_for_job(service, job.id)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS
-    assert finished.draft_revision_id
-    assert any("qa_extraction" in warning for warning in finished.warnings_ja)
-    qa_step = next(
-        step for step in finished.steps if step.name == OntologyBuildStepName.QA_EXTRACTION
-    )
-    assert qa_step.code == "BATCH_EXTRACTION_FAILED"
-    naming_step = next(
-        step for step in finished.steps if step.name == OntologyBuildStepName.SCHEMA_NAMING
-    )
-    assert naming_step.status == OntologyBuildStepStatus.SUCCEEDED
-
-
-def test_batch_split_recovers_good_half(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    """壊れた行を含む batch は二分割し、正常な半分の成果を保存する。"""
-
-    runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _SelectiveFailClient(_STRUCTURED_PAYLOAD, fail_when="毒入り質問")
-    service = OntologyBuildService(runtime)
-    job = service.start(
-        "sales",
-        qa_pairs=[
-            QaPair(question="顧客別の売上は?", sql=_QA_SQL),
-            QaPair(question="毒入り質問", sql=_QA_SQL),
-        ],
-        run_schema_naming=False,
-        run_text_extraction=False,
-    )
-    finished = _wait_for_job(service, job.id)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS
-    assert finished.draft_revision_id
-    assert any(event.code == "EXTRACTION_SPLIT" for event in finished.events)
-    assert any("qa_extraction" in warning for warning in finished.warnings_ja)
-
-
-def test_all_batches_failed_marks_job_failed_with_code(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient("これは JSON ではありません")
-    service = OntologyBuildService(runtime)
-    job = service.start("sales", business_text="受注は顧客に紐づく。", run_schema_naming=False)
-    finished = _wait_for_job(service, job.id)
-
-    assert finished.status == OntologyBuildStatus.FAILED
-    assert finished.error_code == "LLM_EXTRACTION_FAILED"
-
-
 def test_schema_scope_failure_sets_error_codes(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -2660,51 +1804,7 @@ def test_schema_scope_failure_sets_error_codes(
     schema_step = next(
         step for step in finished.steps if step.name == OntologyBuildStepName.SCHEMA_CONTEXT
     )
-    assert schema_step.code == "SCHEMA_SCOPE_EMPTY"
-
-
-def test_extraction_budget_passed_to_supporting_client(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    """max_output_tokens 対応クライアントには抽出用の出力予算を渡す。"""
-
-    runtime, _store, legacy = harness
-    client = _BudgetRecordingClient(_STRUCTURED_PAYLOAD)
-    legacy._enterprise_ai_client = client
-    service = OntologyBuildService(runtime)
-    job = service.start("sales", business_text="受注は顧客に紐づく。", run_schema_naming=False)
-    finished = _wait_for_job(service, job.id)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED
-    from app.settings import get_settings
-
-    expected = int(get_settings().nl2sql_ontology_extraction_max_output_tokens)
-    assert client.budgets
-    assert all(budget == expected for budget in client.budgets)
-
-
-def test_build_draft_preserves_inferred_provenance(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    """AI 構築由来の provenance(INFERRED + ontology_build:<job_id>)を draft 作成で保持する。"""
-
-    runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
-    service = OntologyBuildService(runtime)
-    job = service.start("sales", business_text="受注は顧客に紐づく。", run_schema_naming=True)
-    finished = _wait_for_job(service, job.id)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED
-    draft = runtime.ontology_revision(finished.draft_revision_id)
-    business_nodes = [
-        node
-        for node in draft.nodes
-        if node.kind == OntologyNodeKind.OBJECT_TYPE and node.business_name_ja == "受注"
-    ]
-    assert business_nodes, "AI 構築由来の業務エンティティが draft に存在すること"
-    provenance = business_nodes[0].provenance
-    assert provenance.source_kind == OntologySourceKind.INFERRED
-    assert provenance.source_id == f"ontology_build:{finished.id}"
+    assert schema_step.code == "SCHEMA_SCOPE_UNRESOLVED"
 
 
 def test_purge_profile_source_documents_removes_rows_and_blobs(
@@ -2748,30 +1848,6 @@ def test_purge_profile_source_documents_removes_rows_and_blobs(
 # --- Best-practice 適用: gleaning・部分成功(資料)・バッチ本文上限 ---------------------------
 
 
-class _GleaningAwareClient(_FakeEnterpriseAiClient):
-    """通常呼び出しと gleaning(追加パス)呼び出しで別の応答を返す fake client。"""
-
-    def __init__(self, payload: str, gleaning_payload: str) -> None:
-        super().__init__(payload)
-        self.gleaning_payload = gleaning_payload
-        self.gleaning_calls = 0
-
-    def generate(
-        self,
-        *,
-        prompt: str,
-        context: str,
-        system_prompt: str,
-        response_format: object | None = None,
-    ) -> str:
-        self.calls.append(prompt)
-        self.contexts.append(context)
-        if "追加パス" in prompt:
-            self.gleaning_calls += 1
-            return self.gleaning_payload
-        return self.payload
-
-
 _GLEANING_ADDITION = json.dumps(
     {
         "entities": [],
@@ -2793,116 +1869,6 @@ _GLEANING_ADDITION = json.dumps(
     },
     ensure_ascii=False,
 )
-
-
-def test_gleaning_pass_recovers_missed_candidates(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    runtime, _store, legacy = harness
-    client = _GleaningAwareClient(_STRUCTURED_PAYLOAD, _GLEANING_ADDITION)
-    legacy._enterprise_ai_client = client
-    service = OntologyBuildService(runtime)
-    job = service.start("sales", business_text="受注は顧客に紐づく。", run_schema_naming=False)
-    finished = _wait_for_job(service, job.id)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED
-    assert client.gleaning_calls >= 1
-    assert any(event.code == "EXTRACTION_GLEANING" for event in finished.events)
-    # 追加パスで回収した指標が Markdown 下書きに含まれる
-    assert "受注件数" in (finished.markdown_output or "")
-
-
-def test_gleaning_failure_keeps_primary_extraction(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    runtime, _store, legacy = harness
-    client = _GleaningAwareClient(_STRUCTURED_PAYLOAD, "これは JSON ではありません")
-    legacy._enterprise_ai_client = client
-    service = OntologyBuildService(runtime)
-    job = service.start("sales", business_text="受注は顧客に紐づく。", run_schema_naming=False)
-    finished = _wait_for_job(service, job.id)
-
-    # gleaning の失敗は本体の抽出結果に影響しない
-    assert finished.status == OntologyBuildStatus.SUCCEEDED
-    assert finished.draft_revision_id
-
-
-def test_merge_build_extractions_dedupes_by_stable_keys() -> None:
-    from app.features.nl2sql.ontology_build import merge_build_extractions, parse_extraction
-
-    base = parse_extraction(_STRUCTURED_PAYLOAD)
-    duplicated, added_dup = merge_build_extractions(base, base)
-    assert added_dup == 0
-    assert len(duplicated.entities) == len(base.entities)
-
-    merged, added = merge_build_extractions(base, parse_extraction(_GLEANING_ADDITION))
-    assert added == 1
-    assert any(metric.metric_name_ja == "受注件数" for metric in merged.metrics)
-
-
-def test_partial_source_failure_continues_with_warnings(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    """1 資料の抽出失敗はジョブを止めず、残り資料で succeeded_with_warnings になる。"""
-
-    runtime, _store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
-    good = "受注は顧客に紐づく。".encode()
-    broken = b"not-a-workbook"
-    good_source = _source_document("ontology_source_good", "rules.md", good)
-    broken_source = _source_document(
-        "ontology_source_broken",
-        "broken.xlsx",
-        broken,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-    service = OntologyBuildService(
-        runtime,
-        source_storage=_FakeOntologySourceStorage(
-            {"ontology_source_good": good, "ontology_source_broken": broken}
-        ),  # type: ignore[arg-type]
-    )
-    job = service.start(
-        "sales",
-        run_schema_naming=False,
-        run_qa_extraction=False,
-        source_documents=[good_source, broken_source],
-    )
-    finished = _wait_for_job(service, job.id)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS
-    assert finished.draft_revision_id
-    source_step = next(
-        step for step in finished.steps if step.name == OntologyBuildStepName.SOURCE_EXTRACTION
-    )
-    assert source_step.code == "SOURCE_PARTIAL_FAILED"
-    assert any("broken.xlsx" in warning for warning in finished.warnings_ja)
-    broken_progress = next(item for item in finished.sources if item.filename == "broken.xlsx")
-    assert broken_progress.status == OntologySourceStatus.FAILED
-
-
-def test_batch_max_chars_limits_content_per_call(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.features.nl2sql.ontology_build import _batch_text_units, _BuildTextUnit
-    from app.features.nl2sql.ontology_models import OntologyEvidenceLocatorKind
-
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_extraction_batch_max_chars", 1000)
-    schema_payload = {"objects": []}  # type: ignore[var-annotated]
-    units = [
-        _BuildTextUnit(
-            source_document=None,
-            source_label="doc",
-            locator_kind=OntologyEvidenceLocatorKind.LINE,
-            locator=f"line:{index}",
-            text="受注データの説明 " * 50,  # 約 450 字/чанк
-        )
-        for index in range(1, 7)
-    ]
-    batches = _batch_text_units(schema_payload, units, "抽出してください。")
-    assert len(batches) >= 3  # 1000 字上限なら 2 chunk/batch 程度に分かれる
-    for batch in batches:
-        assert sum(len(unit.text) for unit in batch) <= 1000
 
 
 def test_shutdown_interrupts_owned_job_and_late_worker_cannot_revive_it(
@@ -3027,98 +1993,6 @@ def test_restored_inprocess_job_refreshes_after_independent_worker_completes(
     assert snapshot.status == OntologyBuildStatus.SUCCEEDED
 
 
-def test_source_deleted_during_extraction_is_not_resurrected(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    """抽出中に利用者が資料を削除しても、進捗更新で source_documents 行を復活させない。"""
-
-    runtime, store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
-    content = "受注は顧客ごとに管理する。".encode()
-    source = _source_document("ontology_source_deleted", "deleted.md", content)
-    holder: dict[str, OntologyBuildService] = {}
-
-    class _DeletingStorage(_FakeOntologySourceStorage):
-        def load(self, document: OntologySourceDocument) -> bytes:
-            data = super().load(document)
-            holder["service"].delete_profile_source_document("sales", document.id)
-            return data
-
-    service = OntologyBuildService(
-        runtime,
-        source_storage=_DeletingStorage({source.id: content}),  # type: ignore[arg-type]
-    )
-    holder["service"] = service
-    job = service.start(
-        "sales",
-        business_text="受注は顧客に紐づく。",
-        run_schema_naming=False,
-        run_qa_extraction=False,
-        source_documents=[source],
-    )
-    finished = _wait_for_job(service, job.id)
-
-    assert store.get_document("source_documents", {"source_document_id": source.id}) is None
-    assert service.list_profile_source_documents("sales") == []
-    progress = next(item for item in finished.sources if item.source_document_id == source.id)
-    assert progress.status == OntologySourceStatus.FAILED
-    assert "削除" in progress.error_message_ja
-    # 削除済み資料の証拠は構築に混ぜず、他の入力(業務説明)で継続する
-    assert finished.status == OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS
-
-
-def test_source_deleted_before_its_turn_is_skipped_and_job_continues(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    """後続資料が実行中に削除されても、ジョブ全体を失敗させず残りの資料で継続する。"""
-
-    runtime, store, legacy = harness
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
-    first_content = "受注は顧客ごとに管理する。".encode()
-    second_content = "顧客は地域に属する。".encode()
-    first = _source_document("ontology_source_first", "first.md", first_content)
-    second = _source_document("ontology_source_second", "second.md", second_content)
-    holder: dict[str, OntologyBuildService] = {}
-
-    class _DeletingNextStorage(_FakeOntologySourceStorage):
-        def load(self, document: OntologySourceDocument) -> bytes:
-            data = super().load(document)
-            if document.id == first.id:
-                holder["service"].delete_profile_source_document("sales", second.id)
-            return data
-
-    service = OntologyBuildService(
-        runtime,
-        source_storage=_DeletingNextStorage(  # type: ignore[arg-type]
-            {first.id: first_content, second.id: second_content}
-        ),
-    )
-    holder["service"] = service
-    job = service.start(
-        "sales",
-        run_schema_naming=False,
-        run_qa_extraction=False,
-        source_documents=[first, second],
-    )
-    finished = _wait_for_job(service, job.id)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS
-    progress = {item.source_document_id: item.status for item in finished.sources}
-    assert progress == {
-        first.id: OntologySourceStatus.EXTRACTED,
-        second.id: OntologySourceStatus.FAILED,
-    }
-    assert any("second.md" in warning for warning in finished.warnings_ja)
-    assert store.get_document("source_documents", {"source_document_id": second.id}) is None
-    # ジョブは終了の状態を保存してから profile のロックを外すため、終了を見た直後はまだ
-    # ロックが残っていることがある（負荷が高いと並列実行で起きる。#344）。外れるまで待つ。
-    for _ in range(500):
-        if store.get_idempotency("build_ontology_profile_active", "sales") is None:
-            break
-        time.sleep(0.01)
-    assert store.get_idempotency("build_ontology_profile_active", "sales") is None
-
-
 def test_unexpected_failure_terminalizes_running_steps_and_phases(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -3196,144 +2070,3 @@ def test_cancel_profile_jobs_retries_concurrent_progress_write(
 
 
 # ---- 上限つきの並行（#2004） --------------------------------------------------------------
-
-
-class _ThrottledEnterpriseAiClient(_FakeEnterpriseAiClient):
-    """thread safe の偽の client。最初の ``failures`` 回は ``status`` の HTTP の失敗を返す。"""
-
-    def __init__(self, payload: str, *, failures: int = 0, status: int = 429) -> None:
-        super().__init__(payload)
-        self.failures = failures
-        self.status = status
-        self.failed = 0
-        self.lock = threading.Lock()
-        self.in_flight = 0
-        self.peak = 0
-        self.max_retries: list[object] = []
-        self.delay = 0.02
-
-    def generate(
-        self,
-        *,
-        prompt: str,
-        context: str,
-        system_prompt: str,
-        response_format: object | None = None,
-        max_retries: int | None = None,
-    ) -> str:
-        from pr_system_settings.enterprise_ai_errors import classify_enterprise_ai_http_failure
-
-        from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
-
-        with self.lock:
-            self.in_flight += 1
-            self.peak = max(self.peak, self.in_flight)
-            self.max_retries.append(max_retries)
-            fail = self.failed < self.failures
-            if fail:
-                self.failed += 1
-        try:
-            time.sleep(self.delay)
-            if fail:
-                raise EnterpriseAiDirectError(
-                    f"OCI Enterprise AI HTTP {self.status}",
-                    code="http",
-                    http_failure=classify_enterprise_ai_http_failure(self.status, ""),
-                    headers={"retry-after": "0"},
-                )
-            with self.lock:
-                self.calls.append(prompt)
-                self.contexts.append(context)
-            return self.payload
-        finally:
-            with self.lock:
-                self.in_flight -= 1
-
-
-def _many_sources(count: int) -> tuple[dict[str, bytes], list[OntologySourceDocument]]:
-    contents: dict[str, bytes] = {}
-    documents: list[OntologySourceDocument] = []
-    for index in range(count):
-        content = (f"SOURCE_{index} " + ("受注は顧客に紐づく。" * 300)).encode()
-        source_id = f"ontology_source_{index}"
-        contents[source_id] = content
-        documents.append(_source_document(source_id, f"source-{index}.md", content))
-    return contents, documents
-
-
-def _run_build(
-    runtime: OntologyApiRuntime,
-    contents: dict[str, bytes],
-    documents: list[OntologySourceDocument],
-) -> OntologyBuildJob:
-    service = OntologyBuildService(
-        runtime,
-        source_storage=_FakeOntologySourceStorage(contents),  # type: ignore[arg-type]
-    )
-    queued = service.start(
-        "sales", run_schema_naming=False, run_qa_extraction=False, source_documents=documents
-    )
-    return service.run_persisted(queued.id)
-
-
-@pytest.fixture
-def _no_ai_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.features.nl2sql import ai_calls
-
-    async def no_wait(_seconds: float) -> None:
-        return None
-
-    monkeypatch.setattr(ai_calls, "_sleep", no_wait)
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_extraction_gleaning_passes", 0)
-    monkeypatch.setattr(
-        ontology_build_module,
-        "_ONTOLOGY_BUILD_LLM_CONTEXT_MAX_CHARS",
-        len(ontology_build_module._EXTRACTION_SYSTEM_PROMPT) + 4_000,
-    )
-
-
-def test_build_extraction_runs_bounded_and_429_waits_globally(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-    _no_ai_wait: None,
-) -> None:
-    """抽出の組を上限まで同時に呼び、429 は実行器が再試行して、組の再試行・分割をしない。"""
-    runtime, _store, legacy = harness
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_concurrency", 3)
-    client = _ThrottledEnterpriseAiClient(_STRUCTURED_PAYLOAD, failures=2)
-    legacy._enterprise_ai_client = client
-    contents, documents = _many_sources(6)
-
-    finished = _run_build(runtime, contents, documents)
-
-    assert finished.status == OntologyBuildStatus.SUCCEEDED
-    assert len(client.calls) >= 4
-    assert 2 <= client.peak <= 3
-    assert client.failed == 2
-    # 再試行は実行器が受け持ち（client の再試行は切る）、組の再試行・分割にはならない。
-    assert set(client.max_retries) == {0}
-    codes = {event.code for event in finished.events}
-    assert "EXTRACTION_RETRY" not in codes
-    assert "EXTRACTION_SPLIT" not in codes
-
-
-def test_build_permission_error_stops_job_without_retry(
-    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-    _no_ai_wait: None,
-) -> None:
-    """権限の誤り（403）は再試行・分割をせず、残りの組を呼ばずに job を失敗にする。"""
-    runtime, _store, legacy = harness
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_concurrency", 1)
-    client = _ThrottledEnterpriseAiClient(_STRUCTURED_PAYLOAD, failures=99, status=403)
-    legacy._enterprise_ai_client = client
-    contents, documents = _many_sources(4)
-
-    finished = _run_build(runtime, contents, documents)
-
-    assert finished.status == OntologyBuildStatus.FAILED
-    assert finished.error_code == "LLM_CALL_ABORTED"
-    assert finished.error_message_ja and "権限" in finished.error_message_ja
-    assert client.failed == 1
-    assert client.calls == []

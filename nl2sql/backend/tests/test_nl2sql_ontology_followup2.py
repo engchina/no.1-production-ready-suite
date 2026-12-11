@@ -7,29 +7,19 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
 from test_nl2sql_incremental_state import _profile_delete_repository
 from test_nl2sql_ontology_definitions import runtime
-from test_nl2sql_ontology_quality import _ai, _by_name, _schema, _view_dependencies, _view_objects
-from test_nl2sql_ontology_unify_links import bundle, prop
-from test_nl2sql_ontology_workspace import model
+from test_nl2sql_ontology_quality import _by_name, _schema, _view_dependencies, _view_objects
+from test_nl2sql_ontology_unify_links import bundle
 
-from app.features.nl2sql.ontology_build import _EXTRACTION_SYSTEM_PROMPT, OntologyBuildService
-from app.features.nl2sql.ontology_build_prior import (
-    MAX_PRIOR_REMOVALS,
-    PRIOR_PROMPT,
-    plain_build_removals,
-)
 from app.features.nl2sql.ontology_definition_service import profile_ontology_session_id
 from app.features.nl2sql.ontology_definition_validation import validate_definitions
 from app.features.nl2sql.ontology_definitions import LinkTypeDefinition
 from app.features.nl2sql.ontology_link_keys import link_join_check
-from app.features.nl2sql.ontology_markdown_workspace import MarkdownOntologyWorkspace
 from app.features.nl2sql.ontology_unified_model import repair_definitions_report
-from app.settings import get_settings
 
 _NAME_JOIN = "ADMIN.V_DEPT_PROJECT.DEPARTMENT_NAME = ADMIN.DEPARTMENT.DEPARTMENT_NAME"
 _ID_JOIN = "ADMIN.V_DEPT_PROJECT.DEPARTMENT_ID = ADMIN.DEPARTMENT.DEPARTMENT_ID"
@@ -228,98 +218,7 @@ def test_keyed_links_have_no_non_unique_warning() -> None:
     assert not [f for f in findings if f.code == "LINK_JOIN_NOT_UNIQUE"]
 
 
-def test_extraction_prompt_limits_join_keys_to_keys() -> None:
-    assert "外部キー・主キー・一意制約の列で結合し" in _EXTRACTION_SYSTEM_PROMPT
-    assert "DEPARTMENT_NAME" in _EXTRACTION_SYSTEM_PROMPT
-
-
 # --- #1742 構築で外したものを次の構築の「直すべき点」に --------------------------------------
-
-
-def test_build_removals_are_plain_sentences_with_reason_and_condition() -> None:
-    link = _name_link()
-    removals = plain_build_removals(
-        unused_shared=[prop("dept_shared", "部門（共有）", "", "DEPARTMENT", "DEPARTMENT_ID")],
-        unmapped_properties=_ai(
-            prop("department_head_count", "人数", "department", "DEPARTMENT", "X").model_copy(
-                update={"mappings": []}
-            )
-        ),
-        keyless_links=[link.model_copy(update={"join_expression_sql": ""})],
-        nonkey_links=[link],
-        nonkey_columns={link.api_name: ("V_DEPT_PROJECT.DEPARTMENT_NAME",)},
-        names={"department": "部門", "v_dept_project": "部門別プロジェクト"},
-    )
-    assert len(removals) == 4
-    assert all(r.startswith("前回の構築で外したもの: ") for r in removals)
-    assert "『部門』の『人数』（department_head_count）は対応する列が分からない" in removals[1]
-    assert "列が分かるときだけ" in removals[1]
-    assert "『部門別プロジェクト』（v_dept_project）と『部門』（department）" in removals[2]
-    assert "V_DEPT_PROJECT.DEPARTMENT_NAME" in removals[3]
-    assert "外部キー・主キー・一意キーの列でつなげるときだけ" in removals[3]
-    # 内部の ID・診断コードは入れない。
-    assert not any(code in "".join(removals) for code in ("LINK_JOIN", "profile_concept"))
-    many = plain_build_removals(
-        unused_shared=[
-            prop(f"s{i}", f"共有{i}", "", "DEPARTMENT", "DEPARTMENT_ID") for i in range(30)
-        ]
-    )
-    assert len(many) == MAX_PRIOR_REMOVALS
-
-
-@pytest.mark.rule_parser
-def test_removals_come_first_in_prior_findings(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "auth_mode", "local")
-    rt, _legacy = runtime()
-    svc = MarkdownOntologyWorkspace(rt)
-    assert svc.build_removals("sales") == []
-    note = "前回の構築で外したもの: A"
-    svc.record_build_removals("sales", "job-1", [note, note])
-    prior = svc.prior_build_context("sales")
-    assert prior is not None
-    assert prior["previous_check_findings"][0] == "前回の構築で外したもの: A"
-    assert prior["previous_check_findings"].count("前回の構築で外したもの: A") == 1
-    # 次の構築で外したものが無ければ、空で上書きする（前の注記を残し続けない）。
-    svc.record_build_removals("sales", "job-2", [])
-    assert svc.build_removals("sales") == []
-    assert "前回の構築で下書きから外したもの" in PRIOR_PROMPT
-
-
-@pytest.mark.usefixtures("legacy_ontology_build")
-def test_removed_definitions_reach_the_next_build_llm_input(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """1 回目の構築で外した共有プロパティが、2 回目の構築の LLM の入力の直すべき点に入る。"""
-
-    from test_nl2sql_ontology_build import _FakeEnterpriseAiClient, _wait_for_job
-
-    monkeypatch.setattr(get_settings(), "auth_mode", "local")
-    rt, legacy = runtime()
-    payload = [d.model_dump(mode="json") for d in model()]
-    payload.append(
-        {
-            "kind": "shared_property",
-            "api_name": "OrderNumberShared",
-            "name_ja": "受注番号（共有）",
-            "description_ja": "どのプロパティからも使われない",
-        }
-    )
-    client = _FakeEnterpriseAiClient(json.dumps({"definitions": payload}))
-    legacy._enterprise_ai_client = client
-    service = OntologyBuildService(rt)
-    first = _wait_for_job(service, service.start("sales").id)
-    assert first.status == "succeeded", first.error_message_ja
-    assert not any("前回の構築で外したもの" in c for c in client.contexts)
-    removals = MarkdownOntologyWorkspace(rt).build_removals("sales")
-    assert removals and "受注番号（共有）" in removals[0]
-
-    client.contexts.clear()
-    second = _wait_for_job(service, service.start("sales").id)
-    assert second.status == "succeeded", second.error_message_ja
-    findings = [
-        json.loads(c).get("previous_check_findings") or [] for c in client.contexts if c.strip()
-    ]
-    assert any(removals[0] in items for items in findings), findings
 
 
 # --- #1743 業務プロファイルの削除で残るオントロジーの成果物 ------------------------------------
@@ -409,35 +308,3 @@ def test_memory_profile_state_delete_removes_artifacts_and_finished_jobs() -> No
     assert {d["artifact_id"] for d in store.list_documents("artifacts", {})} == {"other", "shared"}
     # 実行中のジョブは消さない（削除の後に取り消す）。
     assert {d["job_id"] for d in store.list_documents("jobs", {})} == {"running"}
-
-
-def test_checkpoint_is_not_saved_after_the_profile_is_deleted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from test_nl2sql_ontology_build import _FakeEnterpriseAiClient, _wait_for_job
-
-    from app.features.nl2sql.ontology_service import OntologyNotFoundError
-
-    monkeypatch.setattr(get_settings(), "auth_mode", "local")
-    rt, legacy = runtime()
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(
-        json.dumps({"definitions": [d.model_dump(mode="json") for d in model()]})
-    )
-    service = OntologyBuildService(rt)
-    monkeypatch.setattr(service, "_profile_exists", lambda _profile_id: False)
-    _wait_for_job(service, service.start("sales").id)
-    checkpoints = [
-        d
-        for d in rt.store.list_documents("artifacts", {})
-        if d.get("artifact_type") == "ontology_build_checkpoint"
-    ]
-    assert checkpoints == []
-    # 削除済みの判定は、業務プロファイルが見つからないときだけ。
-    monkeypatch.undo()
-    monkeypatch.setattr(get_settings(), "auth_mode", "local")
-
-    def missing(_profile_id: str) -> Any:
-        raise OntologyNotFoundError("NL2SQL_PROFILE_NOT_FOUND", "x")
-
-    monkeypatch.setattr(rt, "ensure_profile", missing)
-    assert service._profile_exists("sales") is False  # noqa: SLF001

@@ -26,9 +26,9 @@ from app.features.nl2sql.ontology_store import InMemoryOntologyStore
 from app.settings import get_settings
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_build_and_publish_semantic_layer(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
     monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
     service: Any = _FakeLegacyNl2SqlService()
     service._use_oracle_runtime = lambda: False
@@ -41,7 +41,7 @@ def test_build_and_publish_semantic_layer(monkeypatch: pytest.MonkeyPatch) -> No
     async def embed(
         client: OciGenAiClient, texts: list[str], *, input_type: str
     ) -> list[list[float]]:
-        assert input_type == "SEARCH_DOCUMENT"
+        assert input_type in {"SEARCH_DOCUMENT", "SEARCH_QUERY"}
         return [[1.0] for _ in texts]
 
     monkeypatch.setattr(OciGenAiClient, "embed", embed)
@@ -86,8 +86,12 @@ def test_build_and_publish_semantic_layer(monkeypatch: pytest.MonkeyPatch) -> No
     assert all(c["embedding"] == [1.0] for c in saved["semantic_layer"]["concepts"])
     assert saved["semantic_layer"]["joins"][0]["evidence"] == ["Oracle の宣言外部キー"]
     assert saved["artifacts"] == {}
-    assert "合成の命名指示" in published_context(runtime, "sales", release.revision_id)
-    limited = published_context(runtime, "sales", release.revision_id, {"APP.ORDERS": ["ID"]})
+    assert "合成の命名指示" in published_context(
+        runtime, "sales", release.revision_id, question="件数"
+    )
+    limited = published_context(
+        runtime, "sales", release.revision_id, {"APP.ORDERS": ["ID"]}, question="件数"
+    )
     assert "CUSTOMER_ID" not in limited and "合成の命名指示" not in limited
 
 
@@ -123,7 +127,7 @@ def test_incompatible_or_excluded_candidate_never_executes_sql() -> None:
     assert verified_containment([key], [target], fields, lambda sql: pytest.fail(sql)) is None
 
 
-def test_removed_qa_cannot_supply_an_incremental_join() -> None:
+def test_incremental_join_requires_current_qa_and_sampling_permission() -> None:
     from app.features.nl2sql.ontology_models import QaPair
     from app.features.nl2sql.ontology_semantic_build import build_layer
     from app.features.nl2sql.ontology_semantic_layer import SemanticJoin
@@ -144,10 +148,19 @@ def test_removed_qa_cannot_supply_an_incremental_join() -> None:
         "semantic_layer": layer.model_dump(mode="json"),
         "semantic_table_fingerprints": fingerprints,
     }
+    rules = {("APP", "CUSTOMERS", "ID"): "include"}
+    service._schema_sampling_rules = lambda: rules
+    reused, _ = build_layer(runtime, "sales", "", [qa], lambda: None, previous)
+    assert old_join.source in [j.source for j in reused.joins]
+    rules[("APP", "ORDERS", "ID")] = "exclude"
+    restricted, _ = build_layer(runtime, "sales", "", [qa], lambda: None, previous)
+    assert [j.source for j in restricted.joins] == [["APP.ORDERS.CUSTOMER_ID"]]
+    del rules[("APP", "ORDERS", "ID")]
     updated, _ = build_layer(runtime, "sales", "", [], lambda: None, previous)
     assert [j.source for j in updated.joins] == [["APP.ORDERS.CUSTOMER_ID"]]
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_management_sample_never_enters_runtime_even_after_deepsec_toggle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -158,7 +171,6 @@ def test_management_sample_never_enters_runtime_even_after_deepsec_toggle(
     marker = "合成サンプルの印"
     settings = get_settings()
     monkeypatch.setattr(settings, "oracle_deepsec_enabled", False)
-    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
     monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
     service: Any = _FakeLegacyNl2SqlService()
     service._use_oracle_runtime = lambda: False
@@ -202,7 +214,7 @@ def test_management_sample_never_enters_runtime_even_after_deepsec_toggle(
             marker
             not in runtime._published_release_graph(rid, profile_id="sales").model_dump_json()
         )
-        assert marker not in published_context(runtime, "sales", rid)
+        assert marker not in published_context(runtime, "sales", rid, question="件数")
     from app.features.nl2sql.ontology_sample_scope import require_visible_output
 
     for legacy in ("ontology_markdown_snapshot_shared_old", "ontology_markdown_snapshot_old"):
@@ -297,7 +309,6 @@ def test_qa_csv_worker_keeps_original_and_skips_only_invalid_rows(
     from app.features.nl2sql.ontology_models import OntologySourceRole
     from app.features.nl2sql.ontology_semantic_layer import parse_layer
 
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "auto")
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
     service: Any = _FakeLegacyNl2SqlService()
     service._use_oracle_runtime = lambda: False
@@ -338,6 +349,7 @@ def test_qa_real_containment_uses_the_referencing_side(equality: str) -> None:
     from app.features.nl2sql.ontology_semantic_build import build_layer
 
     service: Any = _FakeLegacyNl2SqlService()
+    service._schema_sampling_rules = lambda: {("APP", "CUSTOMERS", "ID"): "include"}
     service._use_oracle_runtime = lambda: True
     service._enterprise_ai_client = SimpleNamespace(is_configured=lambda: False)
     runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
@@ -361,6 +373,7 @@ def test_qa_real_containment_uses_the_referencing_side(equality: str) -> None:
     assert (measured.source, measured.target) == (["APP.ORDERS.ID"], ["APP.CUSTOMERS.ID"])
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_qa_aliases_respect_sql_binding_and_permission_scope(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -371,7 +384,6 @@ def test_qa_aliases_respect_sql_binding_and_permission_scope(
         ExampleQuestion,
         SemanticLayer,
         embed_layer,
-        full_context,
     )
 
     attrs = [Attribute(column=c, name=c) for c in ("VISIBLE", "HIDDEN")]
@@ -408,25 +420,20 @@ def test_qa_aliases_respect_sql_binding_and_permission_scope(
         ],
         business_text="全体の指示",
     )
-    complete = {"S.A": {"VISIBLE", "HIDDEN"}}
-    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
-    txt = full_context(layer.model_dump(), complete, complete)
-    assert "合成用語" in txt and "監査用" not in txt and "全体の指示" in txt
-    txt = full_context(layer.model_dump(), {"S.A": {"VISIBLE"}}, complete)
-    assert "合成用語" not in txt and "HIDDEN" not in txt
-    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
-    concept.attributes[0].examples = ["合成サンプル値"]
-    restricted_mode = full_context(layer.model_dump(), complete, complete)
-    assert "合成用語の件数" in restricted_mode and "全体の指示" in restricted_mode
-    import json
+    from app.features.nl2sql.ontology_retrieval import published_semantic_context
 
-    rendered = json.loads(restricted_mode.split("```json\n")[1].split("\n```")[0])
-    assert rendered["concepts"][0]["qa_synonyms"] == ["合成用語"]
-    assert "合成サンプル値" not in restricted_mode and "監査用.csv" not in restricted_mode
-    partial = full_context(layer.model_dump(), {"S.A": {"VISIBLE"}}, complete)
-    assert all(
-        term not in partial for term in ("合成用語", "全体の指示", "HIDDEN", "合成サンプル値")
-    )
+    concept.attributes[0].examples = ["合成サンプル値"]
+    for deepsec in (False, True):
+        monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
+        for complete in (True, False):
+            columns = {"VISIBLE", "HIDDEN"} if complete else {"VISIBLE"}
+            result = published_semantic_context(
+                layer.model_dump(), {"S.A": columns}, full_scope=complete, question="合成用語の件数"
+            )
+            assert ("全体の指示" in result) is complete
+            assert ("合成用語" in result) is complete
+            assert ("HIDDEN" in result) is complete
+            assert "合成サンプル値" not in result and "監査用.csv" not in result
     batches = []
 
     def embed(texts: list[str]) -> list[list[float]]:
@@ -511,6 +518,7 @@ def test_manually_edited_qa_alias_requires_its_original_question_and_target() ->
     validate_layer(layer, service.catalog.tables)
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_management_build_keeps_previous_release_if_catalog_objects_disappear(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -521,7 +529,6 @@ def test_management_build_keeps_previous_release_if_catalog_objects_disappear(
     from app.features.nl2sql.ontology_service import OntologyGateBlockedError
 
     settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
     monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
     service: Any = _FakeLegacyNl2SqlService()
     service._use_oracle_runtime = lambda: True
@@ -587,7 +594,7 @@ def test_management_build_keeps_previous_release_if_catalog_objects_disappear(
             assert name in str(missing.value) and name in failed.error_message_ja
         assert not samples
         assert workspace.published_snapshot_id("sales") == release
-        assert "APP.ORDERS" in published_context(runtime, "sales", release)
+        assert "APP.ORDERS" in published_context(runtime, "sales", release, question="件数")
         create_objects()
         retried = build.run_persisted(build.start("sales", idempotency_key="retry").id)
         assert retried.status == "succeeded", retried.error_message_ja
@@ -683,6 +690,7 @@ def test_old_snapshot_uses_scoped_structure_and_preserves_original(
         assert "再公開" in result["republish_notice"] and "APP.ORDERS" in result["markdown"]
         assert result["semantic_layer"]["joins"] and result["artifacts"] == {}
         assert workspace.management_snapshot("sales", rid) == value
+        assert published_context(runtime, "sales", rid, question="受注番号") == ""
         contents.append(result)
     assert contents[0] == contents[1]
     service.profile.allowed_tables = ["APP.CUSTOMERS"]
@@ -731,9 +739,8 @@ def test_public_projection_binds_human_terms_to_the_original_sql() -> None:
             assert ("注文番号" in a.qa_synonyms) == (c.table == "APP.ORDERS" and a.column == "ID")
 
 
-@pytest.mark.parametrize("mode", ["legacy", "auto"])
 def test_worker_inputs_follow_profile_for_different_execution_grants(
-    monkeypatch: pytest.MonkeyPatch, mode: str
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """D-6347。構築の受付と worker が実行時の列権限に左右されないことを確かめる。"""
     import json
@@ -748,7 +755,6 @@ def test_worker_inputs_follow_profile_for_different_execution_grants(
     from app.security.request_actor import actor_scope
 
     settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", mode)
     monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
     actors = {}
     for n, tab in enumerate(["ORDERS", "CUSTOMERS"]):
@@ -782,7 +788,7 @@ def test_worker_inputs_follow_profile_for_different_execution_grants(
         monkeypatch.setattr(settings, "oracle_deepsec_enabled", enabled)
         for actor_id in actors:
             service: Any = _FakeLegacyNl2SqlService()
-            client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=mode == "legacy")
+            client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD, configured=False)
             service._enterprise_ai_client = client
             service._embedding_client = SimpleNamespace(is_configured=lambda: False)
             raw = service.catalog.tables[0].columns[0]
@@ -802,15 +808,104 @@ def test_worker_inputs_follow_profile_for_different_execution_grants(
             with actor_scope(actor_id):
                 job = build.run_persisted(build.start("sales", business_text="合成の指示").id)
             assert job.status == "succeeded", job.error_message_ja
-            if mode == "auto":
-                assert sampled_tables
-                assert {t for t, _ in sampled_tables[0]} == {"APP.ORDERS", "APP.CUSTOMERS"}
-                assert marker in job.markdown_output
-                inputs = json.dumps(sampled_tables, ensure_ascii=False)
-            else:
-                schema = json.loads(client.contexts[0])
-                assert {t["object"] for t in schema["objects"]} == {"APP.ORDERS", "APP.CUSTOMERS"}
-                assert marker not in str(client.contexts)
-                inputs = client.contexts[0]
+            assert sampled_tables
+            assert {t for t, _ in sampled_tables[0]} == {"APP.ORDERS", "APP.CUSTOMERS"}
+            assert marker in job.markdown_output
+            inputs = json.dumps(sampled_tables, ensure_ascii=False)
             seen.append((inputs, job.markdown_output))
     assert len(set(seen)) == 1
+
+
+def test_inferred_joins_follow_current_sampling_policy_before_reading_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sqlite3
+    from contextlib import contextmanager
+
+    from app.features.nl2sql.models import SchemaColumn, SchemaColumnProfile
+    from app.features.nl2sql.ontology_semantic_build import check_confirmed_joins
+    from app.features.nl2sql.ontology_semantic_layer import (
+        Attribute,
+        Concept,
+        SemanticJoin,
+        SemanticLayer,
+    )
+
+    service: Any = _FakeLegacyNl2SqlService()
+    tables = service.catalog.tables
+    tables[0].columns.append(
+        SchemaColumn(column_name="EMAIL", logical_name="合成", data_type="NUMBER")
+    )
+    settings = get_settings()
+    monkeypatch.setattr(settings, "nl2sql_schema_profiling_enabled", True)
+    service._use_oracle_runtime = lambda: True
+    rules = {("APP", "CUSTOMERS", "ID"): "include"}
+    service._schema_sampling_rules = lambda: rules
+    statements: list[str] = []
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript("""
+            ATTACH ':memory:' AS APP;
+            CREATE TABLE APP.ORDERS(ID INTEGER, CUSTOMER_ID INTEGER, AMOUNT INTEGER, EMAIL INTEGER);
+            CREATE TABLE APP.CUSTOMERS(ID INTEGER, NAME TEXT);
+            INSERT INTO APP.ORDERS(ID,CUSTOMER_ID,AMOUNT)
+            VALUES (1,1,1),(2,2,2),(3,3,3),(4,4,4),(5,5,5);
+            INSERT INTO APP.CUSTOMERS(ID) SELECT ID FROM APP.ORDERS;
+        """)
+
+        @contextmanager
+        def connection() -> Iterator[Query]:
+            def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+                statements.append(sql)
+                return [], db.execute(sql).fetchall()
+
+            yield query
+
+        service._oracle_adapter = SimpleNamespace(management_profiling_query=connection)
+
+        def check(column: str, *, declared: bool = False) -> None:
+            left, right = f"APP.ORDERS.{column}", "APP.CUSTOMERS.ID"
+            layer = SemanticLayer(
+                concepts=[
+                    Concept(
+                        table="APP.ORDERS",
+                        name="合成 A",
+                        attributes=[Attribute(column=column, name=column)],
+                    ),
+                    Concept(
+                        table="APP.CUSTOMERS",
+                        name="合成 B",
+                        attributes=[Attribute(column="ID", name="ID")],
+                    ),
+                ],
+                joins=[SemanticJoin(source=[left], target=[right], evidence=["合成"])],
+            )
+            schema = {
+                "relationships": [
+                    {"kind": "foreign_key", "join_conditions": [{"left": left, "right": right}]}
+                ]
+                if declared
+                else []
+            }
+            check_confirmed_joins(layer, tables, schema, service)
+
+        check("AMOUNT")
+        assert len(statements) == 1
+        statements.clear()
+        # 保存直後は既存の採取結果が無効化され、列の profile は None に戻る。
+        rules[("APP", "ORDERS", "AMOUNT")] = "exclude"
+        with pytest.raises(ValueError, match="対応を確認"):
+            check("AMOUNT")
+        with pytest.raises(ValueError, match="対応を確認"):
+            check("EMAIL")
+        check("EMAIL", declared=True)
+        del rules[("APP", "ORDERS", "AMOUNT")]
+        tables[0].columns[2].profile = SchemaColumnProfile(sampling="pii")
+        with pytest.raises(ValueError, match="対応を確認"):
+            check("AMOUNT")
+        monkeypatch.setattr(settings, "nl2sql_schema_profiling_enabled", False)
+        with pytest.raises(ValueError, match="対応を確認"):
+            check("ID")
+        assert statements == []
+    finally:
+        db.close()

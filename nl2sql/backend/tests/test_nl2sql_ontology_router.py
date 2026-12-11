@@ -41,7 +41,6 @@ from app.features.nl2sql.ontology_models import (
     OntologyNode,
     OntologyNodeKind,
     OntologyProvenance,
-    OntologyReasoningStatus,
     OntologyReviewStatus,
     OntologyRevisionStatus,
     OntologySourceDocument,
@@ -59,7 +58,6 @@ from app.features.nl2sql.ontology_router import (
     OntologyApiRuntime,
     OntologyContextSearchRequest,
     OntologyDraftRequest,
-    OntologyMarkdownDraftPatch,
     OntologyProfileRecommendationRequest,
     OntologyPublishRequest,
     ProfileOntologyViewPatch,
@@ -1713,7 +1711,6 @@ async def test_http_contract_accepts_frontend_confirmation_and_draft_payloads(
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_persists_current_form_inputs(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -1746,10 +1743,6 @@ async def test_http_ontology_build_persists_current_form_inputs(
             },
             files=[
                 (
-                    "source_files",
-                    ("rules.md", "# 受注ルール\n".encode(), "text/markdown"),
-                ),
-                (
                     "qa_file",
                     (
                         "qa_cases.csv",
@@ -1765,28 +1758,25 @@ async def test_http_ontology_build_persists_current_form_inputs(
 
     assert response.status_code == 202
     job = response.json()["data"]["job"]
-    assert len(job["source_document_ids"]) == 2
-    assert [source["filename"] for source in job["sources"]] == ["rules.md", "qa_cases.csv"]
+    assert len(job["source_document_ids"]) == 1
+    assert [source["filename"] for source in job["sources"]] == ["qa_cases.csv"]
     persisted = store.get_job(job["id"])
     assert persisted is not None
     assert persisted["input_payload"]["business_text"] == "受注は顧客に紐づく。"
     assert persisted["payload"]["source_document_ids"] == job["source_document_ids"]
     stored_sources = store.list_documents("source_documents", {"profile_id": "sales"})
     assert {document["payload"]["filename"] for document in stored_sources} == {
-        "rules.md",
         "qa_cases.csv",
     }
     assert {
         document["payload"]["filename"]: document["payload"]["source_role"]
         for document in stored_sources
     } == {
-        "rules.md": "source",
         "qa_cases.csv": "qa",
     }
     assert list_response.status_code == 200
     listed_sources = list_response.json()["data"]["source_documents"]
     assert {document["filename"]: document["source_role"] for document in listed_sources} == {
-        "rules.md": "source",
         "qa_cases.csv": "qa",
     }
     assert all("storage_uri" not in document for document in listed_sources)
@@ -1848,7 +1838,6 @@ async def test_http_delete_profile_source_document_removes_only_matching_profile
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_cleans_uploaded_sources_when_start_fails(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -1914,8 +1903,8 @@ async def test_http_ontology_build_cleans_uploaded_sources_when_start_fails(
             },
             files=[
                 (
-                    "source_files",
-                    ("rules.md", "# 受注ルール\n".encode(), "text/markdown"),
+                    "qa_file",
+                    ("qa.csv", b"QUESTION,SQL\nQ,SELECT 1 FROM DUAL\n", "text/csv"),
                 )
             ],
         )
@@ -1928,7 +1917,6 @@ async def test_http_ontology_build_cleans_uploaded_sources_when_start_fails(
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -1988,14 +1976,13 @@ async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
                 },
                 files=[
                     (
-                        "source_files",
-                        ("rules.md", "# 受注ルール\n".encode(), "text/markdown"),
+                        "qa_file",
+                        ("qa.csv", b"QUESTION,SQL\nQ,SELECT 1 FROM DUAL\n", "text/csv"),
                     )
                 ],
             )
 
     first = await post_build()
-    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
     second = await post_build()
 
     assert first.status_code == 202
@@ -2007,16 +1994,12 @@ async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
         "ontology_source_1",
         "ontology_source_2",
     ]
-    rejected = await post_build("test-ontology-build-new")
-    assert rejected.status_code == 400
-    assert "UNSUPPORTED_SOURCE" in rejected.text
-    assert source_storage.deleted == ["ontology_source_2", "ontology_source_3"]
+    assert source_storage.deleted == ["ontology_source_2"]
     stored_sources = store.list_documents("source_documents", {"profile_id": "sales"})
     assert [document["source_document_id"] for document in stored_sources] == ["ontology_source_1"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_replay_race_discards_uploads_not_used_by_returned_job(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -2067,7 +2050,7 @@ async def test_http_ontology_build_replay_race_discards_uploads_not_used_by_retu
                 "run_qa_extraction": "true",
                 "run_text_extraction": "true",
             },
-            files=[("source_files", ("rules.md", "# 受注ルール\n".encode(), "text/markdown"))],
+            files=[("qa_file", ("qa.csv", b"QUESTION,SQL\nQ,SELECT 1 FROM DUAL\n", "text/csv"))],
         )
 
     assert response.status_code == 202
@@ -2082,7 +2065,7 @@ async def test_http_ontology_build_replay_race_discards_uploads_not_used_by_retu
 
 
 @pytest.mark.asyncio
-async def test_http_ontology_build_discards_earlier_uploads_when_later_file_is_invalid(
+async def test_http_ontology_build_rejects_retired_uploads_without_saving_files(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2121,8 +2104,7 @@ async def test_http_ontology_build_discards_earlier_uploads_when_later_file_is_i
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("legacy_ontology_build")
-async def test_http_ontology_build_rejects_too_many_source_files(
+async def test_http_ontology_build_rejects_non_qa_upload_before_storage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class _UnexpectedSourceStorage:
@@ -2153,14 +2135,13 @@ async def test_http_ontology_build_rejects_too_many_source_files(
                     "source_files",
                     (f"source-{index}.md", f"# 資料 {index}\n".encode(), "text/markdown"),
                 )
-                for index in range(ontology_router_module.ONTOLOGY_SOURCE_FILE_MAX_COUNT + 1)
+                for index in range(2)
             ],
         )
 
     assert response.status_code == 400
     payload = response.json()
-    assert "ONTOLOGY_SOURCE_FILE_COUNT_EXCEEDED" in payload["error_messages"][0]
-    assert "最大 5 件" in payload["error_messages"][0]
+    assert "UNSUPPORTED_SOURCE" in payload["error_messages"][0]
     assert source_storage.calls == 0
 
 
@@ -2517,7 +2498,7 @@ def test_inferred_context_expansion_never_leaves_profile_view(
     ) == {"node:target"}
 
 
-def test_async_semantic_publish_succeeds_and_is_idempotent(
+def test_pending_legacy_publish_stays_unpublished_on_redelivery(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2542,52 +2523,18 @@ def test_async_semantic_publish_succeeds_and_is_idempotent(
     assert joined.id == queued.id
     assert duplicate.id == queued.id
     finished = publisher.run_persisted(queued.id)
-
-    assert finished.status.value == "succeeded"
-    assert finished.requested_etag == revision.etag
-    assert finished.shacl_conforms is True
-    published = api.ontology_revision(revision.id)
-    assert published.revision.status.value == "published"
-    assert published.revision.reasoning_status.value == "ready"
-    assert published.revision.rdf_graph_name.startswith("ONT_")
-    artifacts = store.list_documents("artifacts", {"session_id": revision.id})
-    assert {item["artifact_type"] for item in artifacts} >= {
-        "ontology_owl_turtle",
-        "ontology_shacl_turtle",
-        "ontology_llm_markdown",
-        "ontology_markdown_published",
-        "ontology_shacl_report",
-    }
-    by_type = {item["artifact_type"]: item for item in artifacts}
-    assert by_type["ontology_llm_markdown"]["content"] == confirmed_markdown
-    assert by_type["ontology_markdown_published"]["content"] == confirmed_markdown
-    assert api.ontology_markdown_state("sales").published_markdown == confirmed_markdown
-    state = api.ontology_markdown_state("sales")
-    assert any(f["code"] == "ONTOLOGY_REPUBLISH_RECOMMENDED" for f in state.published_findings)
-    assert state.draft_revision is not None
-    assert state.draft_revision.id == revision.id
-    assert state.draft_revision.status == OntologyRevisionStatus.PUBLISHED
-    assert state.draft_version == 1
-    assert state.draft_markdown == confirmed_markdown
-    assert state.published_revision is not None
-    assert state.published_revision.id == revision.id
-    assert state.published_version == 1
-    assert state.published_markdown == confirmed_markdown
-    with pytest.raises(OntologyStateConflictError):
-        api.save_ontology_markdown_draft(
-            "sales",
-            OntologyMarkdownDraftPatch(
-                markdown="# Published revision must stay immutable",
-                base_etag=state.draft_etag,
-            ),
-        )
-    with pytest.raises(OntologyStateConflictError):
-        publisher.start(revision.id, etag=revision.etag, idempotency_key="publish-after-ready")
-    ignored = api.update_reasoning_status(revision.id, OntologyReasoningStatus.FAILED)
-    assert ignored.revision.reasoning_status.value == "ready"
+    assert publisher.run_persisted(queued.id) == finished
+    assert finished.status.value == "failed"
+    assert api.ontology_revision(revision.id).revision.status.value == "draft"
+    assert api.ontology_markdown_state("sales").draft_markdown == confirmed_markdown
+    assert not api.ontology_markdown_state("sales").published_markdown
+    assert not any(
+        a["artifact_type"].startswith("ontology_shacl")
+        for a in store.list_documents("artifacts", {"session_id": revision.id})
+    )
 
 
-def test_profile_scoped_semantic_publish_does_not_publish_other_profile_markdown(
+def test_retired_worker_preserves_both_profiles_draft_markdown(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2626,32 +2573,18 @@ def test_profile_scoped_semantic_publish_does_not_publish_other_profile_markdown
         profile_id="sales",
     )
     finished = publisher.run_persisted(queued.id)
-
-    assert duplicate.id == queued.id
-    assert queued.profile_id == "sales"
-    assert finished.profile_id == "sales"
-    assert finished.status.value == "succeeded"
-    assert api.ontology_markdown_state("sales").published_markdown == sales_markdown
-    assert (
-        api.published_markdown_for_revision(
-            draft.revision.id,
-            profile_id="finance",
-        )
-        == ""
-    )
+    assert duplicate.id == queued.id and finished.status.value == "failed"
     artifacts = store.list_documents("artifacts", {"session_id": draft.revision.id})
-    published = [
-        item for item in artifacts if item["artifact_type"] == "ontology_markdown_published"
-    ]
-    assert {
-        api._artifact_profile_id(item): item["content"]  # noqa: SLF001 - persisted scope assertion
-        for item in published
-    } == {"sales": sales_markdown}
-    llm_markdown = [item for item in artifacts if item["artifact_type"] == "ontology_llm_markdown"]
-    assert {api._artifact_profile_id(item) for item in llm_markdown} == {"sales"}  # noqa: SLF001
+    drafts = {
+        api._artifact_profile_id(a): a["content"]
+        for a in artifacts
+        if a["artifact_type"] == "ontology_markdown_draft"
+    }
+    assert drafts == {"sales": sales_markdown, "finance": finance_markdown}
+    assert not any(a["artifact_type"] == "ontology_markdown_published" for a in artifacts)
 
 
-def test_oracle_store_publish_uses_local_owl2rl_and_copies_markdown(
+def test_oracle_store_never_restarts_retired_owl_publish(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2677,10 +2610,9 @@ def test_oracle_store_publish_uses_local_owl2rl_and_copies_markdown(
         idempotency_key="publish-oracle-local-fallback",
     )
     finished = publisher.run_persisted(queued.id)
-
-    assert finished.status.value == "succeeded"
-    assert api.ontology_revision(draft.revision.id).revision.reasoning_status.value == "ready"
-    assert api.ontology_markdown_state("sales").published_markdown == confirmed_markdown
+    assert finished.status.value == "failed"
+    state = api.ontology_markdown_state("sales")
+    assert not state.published_markdown and state.draft_markdown == confirmed_markdown
 
 
 def test_publish_validates_review_gate_before_materialization(
@@ -2723,10 +2655,10 @@ def test_publish_validates_review_gate_before_materialization(
 
     assert finished.status.value == "failed"
     assert materialized is False
-    assert api.ontology_revision(draft.revision.id).revision.reasoning_status.value == "failed"
+    assert api.ontology_revision(draft.revision.id).revision.status.value == "draft"
 
 
-def test_publish_can_skip_shacl_only_with_explicit_rollout_flag(
+def test_disabling_shacl_does_not_reenable_retired_publication(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2742,10 +2674,8 @@ def test_publish_can_skip_shacl_only_with_explicit_rollout_flag(
         idempotency_key="publish-shacl-rollout",
     )
     finished = publisher.run_persisted(queued.id)
-
-    assert finished.status.value == "succeeded"
-    assert finished.shacl_conforms is None
-    assert finished.warnings_ja == ["段階導入設定により SHACL Core 検証をスキップしました。"]
+    assert finished.status.value == "failed"
+    assert finished.shacl_conforms is None and not finished.rdf_graph_name
 
 
 def test_publish_materialization_failure_keeps_previous_revision_active(
@@ -2777,15 +2707,15 @@ def test_publish_materialization_failure_keeps_previous_revision_active(
     finished = publisher.run_persisted(queued.id)
 
     assert finished.status.value == "failed"
-    assert finished.error_code == "ONTOLOGY_PUBLISH_FAILED"
+    assert finished.error_code == "ONTOLOGY_PUBLISH_INTERRUPTED"
     _view, still_active = api.management_profile_view("sales")
     assert still_active.revision.id == active.revision.id
     failed_revision = api.ontology_revision(draft.revision.id).revision
     assert failed_revision.status.value == "draft"
-    assert failed_revision.reasoning_status.value == "failed"
+    assert not failed_revision.rdf_graph_name
 
 
-def test_external_publish_worker_loads_persisted_draft_revision(
+def test_cold_worker_preserves_active_release_on_legacy_redelivery(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2808,11 +2738,11 @@ def test_external_publish_worker_loads_persisted_draft_revision(
     )
     cold_runtime = OntologyApiRuntime(legacy_service=legacy, store=store)
     finished = OntologyPublishService(cold_runtime).run_persisted(queued.id)
-
-    assert finished.status.value == "succeeded"
-    revision = cold_runtime.ontology_revision(draft.revision.id).revision
-    assert revision.status.value == "published"
-    assert revision.reasoning_status.value == "ready"
+    assert finished.status.value == "failed"
+    assert cold_runtime.ontology_revision(draft.revision.id).revision.status.value == "draft"
+    assert (
+        cold_runtime.ontology_revision(published.revision.id).revision.status.value == "published"
+    )
 
 
 def test_publish_refreshes_persisted_published_header_before_atomic_switch(

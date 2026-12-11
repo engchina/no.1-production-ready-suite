@@ -30,7 +30,7 @@ from app.features.nl2sql.ontology_sql_validation import expression_in_query
         'SELECT src.ID, SUM(src."a") FROM src WHERE src."a" > 0 GROUP BY src.ID',
     ],
 )
-def test_metric_lineage_validates_publishes_and_remains_in_query_context(sql: str) -> None:
+def test_metric_lineage_validates_and_remains_in_historical_release(sql: str) -> None:
     definition = metric("APP.ORDERS.AMOUNT > 0")
     definition.expression_sql = sql
     svc, bundle, errors = inspect([*model(), definition])
@@ -38,18 +38,8 @@ def test_metric_lineage_validates_publishes_and_remains_in_query_context(sql: st
     bundle = svc.validate("sales", bundle.id, bundle.etag, None)
     bundle = svc.review("sales", bundle.id, bundle.etag, [d.id for d in bundle.definitions], None)
     release = svc.publish("sales", bundle.id, bundle.etag, "", "publish", None)
-    context = published_context(svc.runtime, "sales", release["id"])
-    # LLM には定義から作る業務の知識（指標の式・条件）を渡す（#1720）。
-    assert "- 売上（" in context
-    assert f"測定値: {sql}" in context
-    assert "絞り込みの条件: APP.ORDERS.AMOUNT > 0" in context
-    narrowed = published_context(
-        svc.runtime,
-        "sales",
-        release["id"],
-        {"APP.ORDERS": ["ID", "CUSTOMER_ID"], "APP.CUSTOMERS": ["ID", "AMOUNT"]},
-    )
-    assert "- 売上（" not in narrowed
+    assert svc.release("sales", release["id"])["id"] == release["id"]
+    assert published_context(svc.runtime, "sales", release["id"], question="売上") == ""
 
 
 @pytest.mark.parametrize(

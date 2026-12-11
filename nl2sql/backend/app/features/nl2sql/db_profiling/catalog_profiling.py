@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 
 from ..models import SchemaColumn, SchemaColumnProfile, SchemaTable
 from .pii_detector import PiiDetector
-from .pii_rules import ColumnInput
+from .pii_rules import ColumnInput, PiiDecision
 from .profiling import (
     ColumnProfileResult,
     ProfilingColumn,
@@ -30,6 +30,35 @@ SamplingRules = Mapping[tuple[str, str, str], str]
 QueryContext = Callable[[], AbstractContextManager[QueryFunction]]
 
 
+def sampling_policy(
+    table: SchemaTable, rules: SamplingRules, detector: PiiDetector
+) -> tuple[dict[str, PiiDecision], dict[str, str | None], set[str], set[str]]:
+    decisions = {
+        column.column_name: decision
+        for column, (_input, decision) in zip(
+            table.columns,
+            detector.detect_many(
+                ColumnInput(
+                    column_name=column.column_name,
+                    table_name=table.table_name,
+                    description=column.comment or None,
+                )
+                for column in table.columns
+            ),
+            strict=True,
+        )
+        # 上流と同じく、規則か LLM が確信度 0.9 以上で個人情報としたものだけ扱う。
+        if decision.source != "fallback" and decision.should_auto_tag()
+    }
+    overrides = {
+        column.column_name: rules.get((table.owner, table.table_name, column.column_name))
+        for column in table.columns
+    }
+    pii_columns = {name for name in decisions if overrides.get(name) != "include"}
+    excluded_columns = {name for name, value in overrides.items() if value == "exclude"}
+    return decisions, overrides, pii_columns, excluded_columns
+
+
 def profile_catalog_tables(
     tables: Sequence[SchemaTable],
     *,
@@ -43,29 +72,9 @@ def profile_catalog_tables(
     profiled: list[SchemaTable] = []
     warnings: list[str] = []
     for table in tables:
-        decisions = {
-            column.column_name: decision
-            for column, (_input, decision) in zip(
-                table.columns,
-                detector.detect_many(
-                    ColumnInput(
-                        column_name=column.column_name,
-                        table_name=table.table_name,
-                        description=column.comment or None,
-                    )
-                    for column in table.columns
-                ),
-                strict=True,
-            )
-            # 上流と同じく、規則か LLM が確信度 0.9 以上で個人情報としたものだけ扱う。
-            if decision.source != "fallback" and decision.should_auto_tag()
-        }
-        overrides = {
-            column.column_name: rules.get((table.owner, table.table_name, column.column_name))
-            for column in table.columns
-        }
-        pii_columns = {name for name in decisions if overrides.get(name) != "include"}
-        excluded_columns = {name for name, value in overrides.items() if value == "exclude"}
+        decisions, overrides, pii_columns, excluded_columns = sampling_policy(
+            table, rules, detector
+        )
         try:
             with query_context() as query:
                 result = profile_table(

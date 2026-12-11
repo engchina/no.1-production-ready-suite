@@ -1,6 +1,5 @@
 """構築 worker の強制終了・heartbeat・遅着結果・明示 retry の回帰。"""
 
-import json
 import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -8,7 +7,6 @@ from typing import Any
 import pytest
 from test_nl2sql_ontology_build import _FakeEnterpriseAiClient
 from test_nl2sql_ontology_definitions import runtime
-from test_nl2sql_ontology_workspace import model
 
 from app.features.nl2sql.ontology_build import OntologyBuildService
 from app.features.nl2sql.ontology_models import OntologyBuildStatus
@@ -66,7 +64,7 @@ def test_cold_reader_expires_orphan_and_releases_profile_lock(
     retry = reader.retry(job.id)
     saved = rt.store.get_job(retry.id)
     assert saved and saved["input_payload"]["business_text"] == "保存した入力"
-    assert saved["input_payload"]["checkpoint_job_ids"] == [job.id]
+    assert saved["input_payload"]["build_mode"] == "auto"
 
 
 def test_new_start_recovers_orphan_without_prior_get() -> None:
@@ -130,14 +128,11 @@ def test_lock_delete_is_fenced_when_replaced_between_read_and_delete(
     assert lock and lock["resource_id"] == "new-worker-job"
 
 
-@pytest.mark.usefixtures("legacy_ontology_build")
-def test_expired_worker_does_not_save_draft_and_retry_reuses_extraction(
+def test_expired_worker_does_not_save_draft_and_retry_builds_semantic_layer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rt, legacy = runtime()
-    client = _FakeEnterpriseAiClient(
-        json.dumps({"definitions": [d.model_dump(mode="json") for d in model()]})
-    )
+    client = _FakeEnterpriseAiClient("{}", configured=False)
     legacy._enterprise_ai_client = client
     svc = OntologyBuildService(rt)
     job = svc.start("sales", business_text="受注を受注番号で識別する。")
@@ -167,7 +162,6 @@ def test_expired_worker_does_not_save_draft_and_retry_reuses_extraction(
         assert not worker.is_alive()
     assert rt.ontology_markdown_state("sales").draft_revision is None
     before = len(client.calls)
-    assert before > 0
     monkeypatch.setattr(rt, "create_build_markdown_draft", original_save)
     retry = svc.retry(job.id)
     result = svc.run_persisted(retry.id)
@@ -176,7 +170,6 @@ def test_expired_worker_does_not_save_draft_and_retry_reuses_extraction(
         OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS,
     }, result.error_message_ja
     assert len(client.calls) == before
-    assert any(event.code == "BATCH_RESTORED" for event in result.events)
     assert rt.ontology_markdown_state("sales").draft_markdown
 
 

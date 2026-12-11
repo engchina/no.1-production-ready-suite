@@ -23,7 +23,6 @@ from app.features.nl2sql.ontology_definitions import (
     MetricDefinitionV2,
     ProfileOntologyBundle,
 )
-from app.features.nl2sql.ontology_published_context import _expressions_visible
 from app.features.nl2sql.ontology_service import OntologyGateBlockedError, OntologyNotFoundError
 
 
@@ -142,16 +141,6 @@ def test_mapping_sql_is_validated_with_alias_cte_and_column_scope(sql: str, vali
     schema = json.loads(rt.prepare_build_schema_context("sales").schema_context)
     errors = [f for f in validate_definitions(b, schema) if f.severity == "error"]
     assert (not errors) is valid, errors
-    assert (
-        _expressions_visible(
-            b.definitions[1],
-            {
-                "APP.CUSTOMERS": {"ID", "NAME"},
-                "APP.ORDERS": {"ID", "CUSTOMER_ID", "AMOUNT"},
-            },
-        )
-        is valid
-    )
 
 
 @pytest.mark.parametrize(

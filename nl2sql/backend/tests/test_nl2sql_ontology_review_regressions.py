@@ -56,7 +56,6 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("restart", [False, True])
-@pytest.mark.usefixtures("legacy_ontology_build")
 def test_builds_do_not_copy_another_profiles_concepts(
     monkeypatch: pytest.MonkeyPatch,
     restart: bool,
@@ -72,31 +71,16 @@ def test_builds_do_not_copy_another_profiles_concepts(
         ("support", "SupportPrivate"),
         ("sales", "SalesNew"),
     ]:
-        client = _FakeEnterpriseAiClient(
-            json.dumps(
-                {
-                    "definitions": [
-                        {
-                            "kind": "business_rule",
-                            "api_name": concept,
-                            "name_ja": concept,
-                            "description_ja": f"{profile_id} 専用の内部規則",
-                        }
-                    ]
-                }
-            )
-        )
-        legacy._enterprise_ai_client = client
-        queued = service.start(profile_id, business_text="業務定義を構築")
+        legacy._enterprise_ai_client = _FakeEnterpriseAiClient("{}", configured=False)
+        queued = service.start(profile_id, business_text=concept)
         service.run_persisted(queued.id)
         job = service.get(queued.id)
         assert job is not None and job.status == "succeeded", job
         other = "SupportPrivate" if profile_id == "sales" else "SalesPrivate"
         assert other not in job.markdown_output
-        assert all(other not in prompt for prompt in client.calls)
         assert concept in job.markdown_output
         if concept == "SalesNew":
-            assert "SalesPrivate" in job.markdown_output  # 同じ Profile の定義は保持する。
+            assert "SalesPrivate" not in job.markdown_output
         if restart:
             rt = OntologyApiRuntime(legacy_service=legacy, store=rt.store)
             service = OntologyBuildService(rt)

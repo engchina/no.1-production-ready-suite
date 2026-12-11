@@ -158,32 +158,6 @@ def test_legacy_names_sharing_a_physical_table_remain_distinct_and_order_indepen
     assert {d.id: d.api_name for d in converted[0]} == {d.id: d.api_name for d in converted[1]}
 
 
-@pytest.mark.usefixtures("legacy_ontology_build")
-def test_real_build_worker_renders_all_thirteen_once_before_saving() -> None:
-    from test_nl2sql_ontology_build import _FakeEnterpriseAiClient, _wait_for_job
-
-    from app.features.nl2sql.ontology_build import OntologyBuildService
-
-    rt, legacy = runtime()
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(
-        json.dumps({"definitions": [d.model_dump(mode="json") for d in all_concepts()]})
-    )
-    build = OntologyBuildService(rt)
-    queued = build.start("sales", business_text="受注の業務定義")
-    build.run_persisted(queued.id)
-    job = _wait_for_job(build, queued.id)
-    assert job.status == "succeeded", job.error_message_ja
-    assert [c.kind for c in job.concept_coverage] == list(CONCEPT_ORDER)
-    assert all(c.count == 1 for c in job.concept_coverage)
-    assert job.definition_phases[-2].name == "markdown"
-    assert job.definition_phases[-1].name == "save"
-    assert job.definition_phases[-2].finished_at is not None
-    assert job.definition_phases[-1].started_at is not None
-    assert job.definition_phases[-2].finished_at <= job.definition_phases[-1].started_at
-    for d in all_concepts():
-        assert job.markdown_output.count(f"(`{d.api_name}`)") == 1
-
-
 class Parser:
     def __init__(self, definitions: list[BusinessDefinition]) -> None:
         self.definitions = definitions
@@ -214,19 +188,25 @@ class Parser:
 def prepared_workspace(
     *, with_example: bool = False
 ) -> tuple[OntologyApiRuntime, MarkdownOntologyWorkspace, Parser, dict[str, Any]]:
-    rt, _ = runtime()
+    from test_nl2sql_ontology_build import _FakeEnterpriseAiClient
+
+    from app.features.nl2sql.ontology_models import QaPair
+    from app.features.nl2sql.ontology_semantic_build import build_layer
+    from app.features.nl2sql.ontology_semantic_layer import render_layer
+
+    rt, service = runtime()
+    service._enterprise_ai_client = _FakeEnterpriseAiClient("", configured=False)
+    pairs = [QaPair(question="受注番号", sql="SELECT ID FROM APP.ORDERS")] if with_example else []
+    layer, fingerprints = build_layer(rt, "sales", "受注番号を表示する。", pairs, lambda: None)
     base = rt.management_profile_view("sales")[1]
     rt.create_build_markdown_draft(
         profile_id="sales",
         base_revision_id=base.revision.id,
         payloads=[],
         titles=[],
-        markdown="受注を受注番号で識別する。",
+        markdown=render_layer(layer),
         note="確認",
-        published_instructions="受注番号を表示する。",
-        published_examples=[{"question": "受注番号", "sql": "SELECT ID FROM APP.ORDERS"}]
-        if with_example
-        else [],
+        semantic_table_fingerprints=fingerprints,
     )
     parser = Parser(model())
     rt.legacy_service._enterprise_ai_client = parser
@@ -238,6 +218,7 @@ def prepared_workspace(
     return rt, svc, parser, result
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_publish_uses_confirmed_snapshot_without_second_llm_and_keeps_history() -> None:
     rt, svc, parser, preparation = prepared_workspace()
     assert preparation["status"] == "ready", preparation
@@ -245,15 +226,15 @@ def test_publish_uses_confirmed_snapshot_without_second_llm_and_keeps_history() 
         preparation_id=preparation["id"], draft_etag=preparation["draft_etag"], confirmed=True
     )
     job = svc.publish("sales", req, "publish-one", None)
-    assert parser.calls == 1
+    assert parser.calls == 0
     assert svc.publish("sales", req, "publish-one", None).id == job.id
     state = rt.ontology_markdown_state("sales")
     assert state.published_markdown == preparation["markdown"]
     view, graph = rt.management_profile_view("sales")
     assert graph.revision.id == job.revision_id
-    assert any(n.kind.value == "object_type" for n in graph.nodes)
+    assert any(n.kind.value == "business_entity" for n in graph.nodes)
     # LLM には下書きの本文ではなく、公開した定義から作る業務の知識だけを渡す（#1720）。
-    context = published_context(rt, "sales", job.revision_id)
+    context = published_context(rt, "sales", job.revision_id, question="受注")
     assert "APP.ORDERS" in context and "受注番号を表示する。" in context
     assert preparation["markdown"] not in context
     for internal in ("source_id", "未設定", "下書き"):
@@ -269,10 +250,8 @@ def test_warning_only_publication_keeps_complete_diagnostics_without_revalidatio
 
     rt, svc, parser, preparation = prepared_workspace()
     assert preparation["status"] == "ready"
-    assert preparation["findings"]
-    # 補えば精度が上がる項目は info、公開を止めない（#1720）。
-    assert preparation["findings"]
-    assert all(f["severity"] in {"warning", "info"} for f in preparation["findings"])
+    # 保存された確認結果の warning は、公開後にも再現できる。
+    preparation["findings"] = [{"severity": "warning", "message_ja": "合成の確認結果"}]
     # 読取り専用の標本検証レポートも公開版に固定する。
     preparation["data_report"] = {"errors": 0, "instance_count": 1, "sample_limit": 50}
     svc._write("sales", preparation["id"], PREPARATION, preparation)
@@ -292,7 +271,7 @@ def test_warning_only_publication_keeps_complete_diagnostics_without_revalidatio
     assert state.published_findings == preparation["findings"]
     assert state.published_data_report == preparation["data_report"]
     assert state.published_diagnostics_available
-    assert parser.calls == 1
+    assert parser.calls == 0
     with pytest.raises(OntologyNotFoundError):
         svc.publication_diagnostics("support", job.id)
 
@@ -315,36 +294,31 @@ def test_legacy_snapshot_recovers_saved_warning_diagnostics() -> None:
     snapshot.pop("data_report")
     svc._write("sales", job.id, SNAPSHOT, snapshot)
     assert rt.ontology_markdown_state("sales").published_findings == preparation["findings"]
-    assert parser.calls == 1
+    assert parser.calls == 0
     snapshot.pop("preparation_id")
     svc._write("sales", job.id, SNAPSHOT, snapshot)
     assert not rt.ontology_markdown_state("sales").published_diagnostics_available
 
 
-def test_sql_resolution_error_still_blocks_warning_publication() -> None:
-    from app.features.nl2sql.ontology_definitions import DefinitionMapping
+def test_unbound_physical_column_blocks_publication() -> None:
+    from app.features.nl2sql.ontology_semantic_layer import parse_layer, render_layer
 
-    rt, svc, parser, _ = prepared_workspace()
-    parser.definitions[1] = parser.definitions[1].model_copy(
-        update={
-            "mappings": [
-                DefinitionMapping(
-                    owner="APP", object_name="ORDERS", expression_sql="APP.ORDERS.MISSING_COLUMN"
-                )
-            ]
-        }
+    rt, svc, _, original = prepared_workspace()
+    layer = parse_layer(original["markdown"])
+    layer.concepts[0].attributes[0].column = "MISSING_COLUMN"
+    changed = rt.save_ontology_markdown_draft(
+        "sales",
+        OntologyMarkdownDraftPatch(markdown=render_layer(layer), base_etag=original["draft_etag"]),
     )
-    etag = rt.ontology_markdown_state("sales").draft_etag
-    preparation = svc.prepare("sales", etag, "invalid-sql", None)
-    svc.run_preparation("sales", preparation["id"])
-    result = svc.preparation("sales", preparation["id"])
-    assert result["status"] == "failed"
-    assert any(f["severity"] == "error" for f in result["findings"])
-    assert any(f["severity"] in {"warning", "info"} for f in result["findings"])
+    prep = svc.prepare("sales", changed.draft_etag, "invalid-column", None)
+    svc.run_preparation("sales", prep["id"])
+    assert svc.preparation("sales", prep["id"])["status"] == "failed"
     with pytest.raises(OntologyVersionConflictError):
         svc.publish(
             "sales",
-            MarkdownConfirmRequest(preparation_id=result["id"], draft_etag=etag, confirmed=True),
+            MarkdownConfirmRequest(
+                preparation_id=prep["id"], draft_etag=changed.draft_etag, confirmed=True
+            ),
             "invalid-publication",
             None,
         )
@@ -393,6 +367,7 @@ async def test_historical_diagnostics_api_enforces_profile_access(
         assert forbidden.status_code == 403
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_historical_sql_context_keeps_original_markdown_after_new_publication(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -401,7 +376,6 @@ def test_historical_sql_context_keeps_original_markdown_after_new_publication(
     from app.features.nl2sql.service import Nl2SqlService
     from app.features.nl2sql.store import MemoryNl2SqlStore
 
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_context_mode", "full")
     rt, svc, _, first = prepared_workspace()
     old = svc.publish(
         "sales",
@@ -414,7 +388,7 @@ def test_historical_sql_context_keeps_original_markdown_after_new_publication(
     edited = rt.save_ontology_markdown_draft(
         "sales",
         OntologyMarkdownDraftPatch(
-            markdown="新しい受注の公開定義",
+            markdown=first["markdown"].replace("受注番号を表示する。", "受注番号で整列する。"),
             base_etag=rt.ontology_markdown_state("sales").draft_etag,
         ),
     )
@@ -437,12 +411,15 @@ def test_historical_sql_context_keeps_original_markdown_after_new_publication(
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     request = JobCreateRequest(profile_id="sales", question="受注", use_ontology_context=True)
     profile = rt._strict_profile("sales")
-    assert service._job_published_ontology_markdown(
-        request=request, profile=profile, business_release_id=old.id
-    ) == published_context(rt, "sales", old.id)
-    assert service._job_published_ontology_markdown(
-        request=request, profile=profile, business_release_id=latest.id
-    ) == published_context(rt, "sales", latest.id)
+    for revision, instruction, excluded in (
+        (old.id, "受注番号を表示する。", "受注番号で整列する。"),
+        (latest.id, "受注番号で整列する。", "受注番号を表示する。"),
+    ):
+        context = service._job_published_ontology_markdown(
+            request=request, profile=profile, business_release_id=revision
+        )
+        assert context == published_context(rt, "sales", revision, question="受注")
+        assert context and instruction in context and excluded not in context
     assert (
         service._job_published_ontology_markdown(
             request=request, profile=profile, business_release_id=""
@@ -522,27 +499,25 @@ def test_publication_rechecks_head_after_expensive_validation(
     )
 
 
-def test_concept_references_ground_function_and_link_names_in_same_profile() -> None:
-    from app.features.nl2sql.ontology_catalog import retrieve_ontology_nodes
+@pytest.mark.usefixtures("local_ontology_ranking")
+def test_published_question_finds_semantic_concepts_with_physical_bindings() -> None:
+    from app.features.nl2sql.ontology_router import OntologyContextSearchRequest
 
-    rt, svc, parser, original = prepared_workspace()
-    parser.definitions = all_concepts()
-    parser.lines[0]["definition_api_names"] = [d.api_name for d in parser.definitions]
-    preparation = svc.prepare("sales", original["draft_etag"], "references", None)
-    svc.run_preparation("sales", preparation["id"])
-    svc.publish(
+    rt, svc, _, ready = prepared_workspace()
+    release = svc.publish(
         "sales",
         MarkdownConfirmRequest(
-            preparation_id=preparation["id"], draft_etag=original["draft_etag"], confirmed=True
+            preparation_id=ready["id"], draft_etag=ready["draft_etag"], confirmed=True
         ),
         "references-publish",
         None,
     )
-    view, graph = rt.management_profile_view("sales")
-    for question in ["Calculate", "Related"]:
-        hits = retrieve_ontology_nodes(question, graph, view)
-        object_ids = {n.id for n in graph.nodes if n.kind.value == "object_type"}
-        assert object_ids & {h.node_id for h in hits}
+    found = rt.search_ontology_context(
+        "sales", OntologyContextSearchRequest(question="受注番号", ontology_revision_id=release.id)
+    )
+    assert "APP.ORDERS" in found.llm_markdown
+    assert any(n.kind.value == "business_entity" and n.physical_mappings for n in found.nodes)
+    assert all(n.revision_id == release.id for n in found.nodes)
 
 
 def test_data_checks_keep_sql_permission_and_failed_checks_block_publication() -> None:
@@ -619,27 +594,30 @@ async def test_retired_capability_mutations_check_access_and_preserve_history() 
         assert denied.status_code == 403
 
 
-def test_all_types_publish_edit_and_keep_the_original_snapshot() -> None:
-    rt, svc, parser, original = prepared_workspace()
-    parser.definitions = all_concepts()
-    parser.lines[0]["definition_api_names"] = [d.api_name for d in parser.definitions]
+@pytest.mark.usefixtures("local_ontology_ranking")
+def test_semantic_publication_edit_keeps_the_original_snapshot() -> None:
+    from app.features.nl2sql.ontology_semantic_layer import parse_layer, render_layer
+
+    rt, svc, _, original = prepared_workspace()
     prepared = svc.prepare("sales", original["draft_etag"], "all-types", None)
     svc.run_preparation("sales", prepared["id"])
     ready = svc.preparation("sales", prepared["id"])
     assert ready["status"] == "ready", ready["findings"]
-    assert [c["kind"] for c in ready["coverage"]] == list(CONCEPT_ORDER)
+    layer = parse_layer(ready["markdown"])
+    assert len(layer.concepts) == 2
     request = MarkdownConfirmRequest(
         preparation_id=ready["id"], draft_etag=ready["draft_etag"], confirmed=True
     )
     first = svc.publish("sales", request, "all-publish", None)
     old = svc.snapshot("sales", first.id)
     graph = rt.management_profile_view("sales")[1]
-    assert len([n for n in graph.nodes if n.metadata.get("definition")]) == 12
-    assert len([e for e in graph.edges if e.kind.value == "link_type"]) == 1
+    assert len([n for n in graph.nodes if n.kind.value == "business_entity"]) == 2
+    assert len([e for e in graph.edges if e.kind.value == "joins"]) == 1
+    layer.business_text = "受注の定義を更新する。"
     changed = rt.save_ontology_markdown_draft(
         "sales",
         OntologyMarkdownDraftPatch(
-            markdown="受注の定義を更新する。",
+            markdown=render_layer(layer),
             base_etag=rt.ontology_markdown_state("sales").draft_etag,
         ),
     )
@@ -648,10 +626,10 @@ def test_all_types_publish_edit_and_keep_the_original_snapshot() -> None:
     assert changed.draft_revision.id != ready["source_revision_id"]
     assert changed.draft_version > changed.published_version
     assert svc.snapshot("sales", first.id) == old
-    context = published_context(rt, "sales", first.id)
+    context = published_context(rt, "sales", first.id, question="受注")
     assert "APP.ORDERS" in context
     assert original["markdown"] not in context
-    assert "APP." not in published_context(rt, "sales", first.id, {})
+    assert "APP." not in published_context(rt, "sales", first.id, {}, question="受注")
 
 
 async def test_removed_definition_import_api_is_not_exposed() -> None:
@@ -672,107 +650,31 @@ async def test_removed_definition_import_api_is_not_exposed() -> None:
             assert response.status_code == 404
 
 
-@pytest.mark.usefixtures("legacy_ontology_build")
-def test_build_content_notes_are_saved_without_becoming_conflicts_or_job_warnings() -> None:
-    from test_nl2sql_ontology_build import _FakeEnterpriseAiClient, _wait_for_job
+def test_edited_semantic_instructions_and_questions_survive_publication() -> None:
+    from app.features.nl2sql.ontology_semantic_layer import parse_layer, render_layer
 
-    from app.features.nl2sql.ontology_build import OntologyBuildService
-
-    notes = [
-        "business_text_chunks はすべて検証エラー文のみで正の業務記述なし",
-        "Order.id / evidence: 証拠の資料・位置・原文を照合できません。",
-    ]
-    operational_warning = "資料の一部で抽出に失敗しました。"
-    definitions = [d.model_dump(mode="json") for d in all_concepts()]
-    next(d for d in definitions if d["kind"] == "metric")["expression_sql"] = (
-        "COUNT(APP.ORDERS.MISSING_COLUMN)"
-    )
-    rt, legacy = runtime()
-    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(
-        json.dumps(
-            {
-                "definitions": definitions,
-                "warnings_ja": [*notes, *notes, operational_warning],
-            }
-        )
-    )
-    build = OntologyBuildService(rt)
-    queued = build.start("sales", business_text="受注の業務定義")
-    build.run_persisted(queued.id)
-    job = _wait_for_job(build, queued.id)
-    assert job.status == "succeeded", job.error_message_ja
-    assert operational_warning in job.warnings_ja
-    assert not any(note in job.warnings_ja for note in notes)
-    markdown = job.markdown_output
-    from app.features.nl2sql.ontology_markdown_workspace import GENERATED
-    from app.features.nl2sql.ontology_store import stable_ontology_id
-
-    workspace = MarkdownOntologyWorkspace(rt)
-    internal = workspace._read(
-        "sales", stable_ontology_id(GENERATED, "sales", job.draft_revision_id), GENERATED
-    )
-    for note in notes:
-        assert note not in markdown
-        assert any(d.get("message_ja") == note for d in internal["diagnostics"])
-    assert "profile_concept_" not in markdown
-    assert "source_id:" not in markdown
-    # AI の指標の SQL が確かめられなければ下書きに入れず、公開を止めない（best effort。#1729）。
-    invalid = next(d for d in all_concepts() if d.kind == "metric")
-    for definition in all_concepts():
-        assert markdown.count(f"(`{definition.api_name}`)") == int(
-            definition.api_name != invalid.api_name
-        )
-    assert any(
-        f"『{invalid.name_ja}』の SQL の式を確かめられなかった" in str(d.get("message_ja"))
-        for d in internal["diagnostics"]
-    )
-    preparation = workspace.prepare("sales", job.draft_etag, "check-invalid-sql", None)
-    workspace.run_preparation("sales", preparation["id"])
-    result = workspace.preparation("sales", preparation["id"])
-    assert not any(f.get("code") == "SQL_EXPRESSION_INVALID" for f in result["findings"])
-    saved = rt.ontology_markdown_state("sales")
-    assert saved.draft_markdown == markdown
-
-
-def test_content_notes_can_be_published_as_context_without_losing_definitions() -> None:
-    rt, svc, parser, _ = prepared_workspace(with_example=True)
-    markdown = (
-        "受注を受注番号で識別する。\n\n## 記述範囲と補足\n"
-        "- Order.id / evidence: 証拠の資料・位置・原文を照合できません。"
-    )
+    rt, svc, parser, original = prepared_workspace(with_example=True)
+    layer = parse_layer(original["markdown"])
+    layer.business_text = "受注番号を一覧に含める。"
+    markdown = render_layer(layer)
     state = rt.save_ontology_markdown_draft(
-        "sales",
-        OntologyMarkdownDraftPatch(
-            markdown=markdown, base_etag=rt.ontology_markdown_state("sales").draft_etag
-        ),
+        "sales", OntologyMarkdownDraftPatch(markdown=markdown, base_etag=original["draft_etag"])
     )
-    parser.lines.append(
-        {
-            "start_line": 3,
-            "end_line": 4,
-            "disposition": "context",
-            "reason_ja": "資料不足に関する補足であり業務定義ではありません。",
-        }
-    )
-    preparation = svc.prepare("sales", state.draft_etag, "with-content-notes", None)
-    svc.run_preparation("sales", preparation["id"])
-    preparation = svc.preparation("sales", preparation["id"])
-    assert preparation["status"] == "ready", preparation
+    prep = svc.prepare("sales", state.draft_etag, "edited", None)
+    svc.run_preparation("sales", prep["id"])
     svc.publish(
         "sales",
         MarkdownConfirmRequest(
-            preparation_id=preparation["id"], draft_etag=state.draft_etag, confirmed=True
+            preparation_id=prep["id"], draft_etag=state.draft_etag, confirmed=True
         ),
-        "publish-with-content-notes",
+        "edited-publish",
         None,
     )
     assert rt.ontology_markdown_state("sales").published_markdown == markdown
-    snapshot = svc.management_snapshot("sales")
-    assert snapshot is not None
-    assert len(snapshot["definitions"]) == len(parser.definitions)
     public = svc.snapshot("sales")
-    assert public and public["semantic_layer"]["business_text"] == "受注番号を表示する。"
+    assert public and public["semantic_layer"]["business_text"] == layer.business_text
     assert [q["question"] for q in public["semantic_layer"]["qa_pairs"]] == ["受注番号"]
+    assert parser.calls == 0
 
 
 @pytest.mark.usefixtures("local_ontology_ranking")
@@ -827,45 +729,37 @@ def test_guided_confirmation_uses_the_profile_markdown_publication(
     assert created.session.ontology_revision_id == job.revision_id
 
 
-def test_context_search_excludes_management_inference_from_markdown_snapshot() -> None:
-    """管理側の推論結果を保持し、問い合わせ用の検索拡張には使わない。"""
-    rt, svc, _parser, preparation = prepared_workspace()
-    job = svc.publish(
+@pytest.mark.usefixtures("local_ontology_ranking")
+def test_context_search_excludes_management_inference_from_markdown_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.features.nl2sql.ontology_markdown_workspace import SNAPSHOT
+    from app.features.nl2sql.ontology_router import OntologyContextSearchRequest
+
+    rt, svc, _, ready = prepared_workspace()
+    release = svc.publish(
         "sales",
         MarkdownConfirmRequest(
-            preparation_id=preparation["id"], draft_etag=preparation["draft_etag"], confirmed=True
+            preparation_id=ready["id"], draft_etag=ready["draft_etag"], confirmed=True
         ),
         "publish-inferred",
         None,
     )
-    graph = rt.management_profile_view("sales")[1]
-    assert graph.revision.id == job.revision_id
-    from urllib.parse import unquote
-
-    from rdflib import Graph, URIRef
-    from rdflib.namespace import RDF, RDFS
-
-    snapshot = svc.management_snapshot("sales", job.id)
-    assert snapshot is not None
-    inferred = Graph().parse(data=snapshot["artifacts"]["inferred_turtle"], format="turtle")
-    prefix = "urn:nl2sql:ontology:node:"
-    edges = [
-        (unquote(str(left).removeprefix(prefix)), unquote(str(right).removeprefix(prefix)))
-        for left, predicate, right in inferred
-        if predicate in {RDF.type, RDFS.subClassOf, RDFS.domain, RDFS.range}
-        and isinstance(left, URIRef)
-        and isinstance(right, URIRef)
-        and str(left).startswith(prefix)
-        and str(right).startswith(prefix)
-    ]
-    node_ids = {node.id for node in graph.nodes}
-    seed = next((left for left, right in edges if left in node_ids and right in node_ids), None)
-    assert seed is not None, "推論結果に Profile 内の node 間の意味関係が無い"
-    expanded = rt._inferred_context_node_ids(
-        "sales", graph.revision.id, {seed}, allowed_node_ids=node_ids, max_hops=2
+    record = rt.store.get_artifact(release.id)
+    assert record
+    value = svc._value(record)
+    marker = "管理側だけの推論"
+    value["management"]["artifacts"] = {"inferred_turtle": marker}
+    svc._write("sales", release.id, SNAPSHOT, value)
+    assert marker in str(svc.management_snapshot("sales", release.id))
+    monkeypatch.setattr(
+        rt, "_inferred_context_node_ids", lambda *a, **kw: pytest.fail("管理推論を参照")
     )
-    assert not expanded
-    assert (svc.snapshot("sales", job.id) or {})["artifacts"] == {}
+    found = rt.search_ontology_context(
+        "sales", OntologyContextSearchRequest(question="受注番号", ontology_revision_id=release.id)
+    )
+    assert found.nodes and "APP.ORDERS" in found.llm_markdown
+    assert marker not in found.model_dump_json()
 
 
 @pytest.mark.usefixtures("local_ontology_ranking")
@@ -956,6 +850,7 @@ def test_published_context_survives_statistics_and_profile_edits_outside_scope(
         assert render()
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_publication_with_legacy_full_scope_fingerprint_stays_usable() -> None:
     """指紋の対象を絞る前(Profile 全体・schema context 全体)の公開版も参照できる。"""
     from app.features.nl2sql.ontology_definition_service import definition_fingerprint
@@ -978,21 +873,21 @@ def test_publication_with_legacy_full_scope_fingerprint_stays_usable() -> None:
     )
     snapshot["schema_hash"] = definition_fingerprint(schema)
     svc._write("sales", job.id, SNAPSHOT, snapshot)
-    assert "APP.ORDERS" in published_context(rt, "sales", job.revision_id)
+    assert "APP.ORDERS" in published_context(rt, "sales", job.revision_id, question="受注")
 
 
 @pytest.mark.parametrize(
     ("allowed", "expected"),
     [
-        ({"table_names": ["APP.ORDERS", "APP.CUSTOMERS"]}, "旧形式の業務記述"),
+        ({"table_names": ["APP.ORDERS", "APP.CUSTOMERS"]}, None),
         ({"table_names": ["APP.ORDERS"]}, None),
         ({"table_names": ["APP.ORDERS", "APP.CUSTOMERS"], "columns": {"APP.ORDERS": ["ID"]}}, None),
     ],
 )
-def test_job_sends_legacy_published_markdown_only_for_full_profile_scope(
+def test_job_omits_legacy_markdown_in_every_profile_scope(
     monkeypatch: pytest.MonkeyPatch, allowed: dict[str, Any], expected: str | None
 ) -> None:
-    """旧形式の公開版(ontology_revision_*)は、Profile 全体を許可した job にだけ全文を渡す。"""
+    """旧形式の公開版は範囲にかかわらず生成の資料から除く。"""
     from types import SimpleNamespace
 
     from app.features.nl2sql import ontology_router

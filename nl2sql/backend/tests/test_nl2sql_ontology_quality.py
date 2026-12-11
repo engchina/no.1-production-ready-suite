@@ -20,15 +20,12 @@ from app.features.nl2sql.models import (
     SampleDataStep,
     SchemaCatalog,
 )
-from app.features.nl2sql.ontology_build import _OntologyBuildLlmTask, _with_prior_context
-from app.features.nl2sql.ontology_build_prior import PRIOR_PROMPT
 from app.features.nl2sql.ontology_definitions import (
     ActionAssignment,
     ActionTypeDefinition,
     LinkTypeDefinition,
     PropertyDefinition,
 )
-from app.features.nl2sql.ontology_models import OntologyBuildStepName
 from app.features.nl2sql.ontology_unified_model import (
     merge_definitions,
     repair_definitions_report,
@@ -523,46 +520,3 @@ def test_persist_local_catalog_never_writes_oracle_in_deterministic_runtime() ->
 
 
 # --- 二分割の子タスクの前の定義（#1737 の残課題） -----------------------------------------
-
-
-def test_split_child_tasks_keep_the_prior_context() -> None:
-    """失敗して二分割した子タスクにも、前の定義の要約と直すべき点を付け直す。"""
-
-    from app.features.nl2sql.ontology_build import _BuildTextUnit, _dump_text_context
-    from app.features.nl2sql.ontology_models import OntologyEvidenceLocatorKind
-
-    schema_payload: dict[str, Any] = {"objects": [], "relationships": []}
-    units = [
-        _BuildTextUnit(
-            source_document=None,
-            source_label="業務の説明",
-            locator_kind=next(iter(OntologyEvidenceLocatorKind)),
-            locator=str(i),
-            text=f"業務の説明 {i}",
-        )
-        for i in range(4)
-    ]
-    prior = {
-        "previous_ontology": {"basis": "draft", "object_types": [{"api_name": "department"}]},
-        "previous_check_findings": ["警告: 『部門』 主キーを書いてください。"],
-    }
-    task = _OntologyBuildLlmTask(
-        name=OntologyBuildStepName.TEXT_EXTRACTION,
-        prompt="資料から抽出してください。",
-        context=_dump_text_context(schema_payload, units),
-        progress_ja="",
-        text_batch=units,
-        schema_payload=schema_payload,
-    ).with_prior(prior)
-    assert task.prompt.endswith(PRIOR_PROMPT)
-    children = task.split()
-    assert children is not None and len(children) == 2
-    for child in children:
-        assert child.prompt.count(PRIOR_PROMPT) == 1
-        payload = json.loads(child.context)
-        assert payload["previous_ontology"]["basis"] == "draft"
-        assert payload["previous_check_findings"] == prior["previous_check_findings"]
-        assert len(payload["business_text_chunks"]) == 2
-    # 前の定義が無ければ今どおり。
-    plain = _with_prior_context("p", "{}", None)
-    assert plain == ("p", "{}")

@@ -14,7 +14,6 @@ from app.features.nl2sql.ontology_capabilities import ACTION_REGISTRY, Registere
 from app.features.nl2sql.ontology_definition_validation import validate_definitions
 from app.features.nl2sql.ontology_definition_workspace import ProfileOntologyWorkspaceService
 from app.features.nl2sql.ontology_definitions import MetricDefinitionV2, ObjectSetDefinition
-from app.features.nl2sql.ontology_published_context import _expressions_visible
 from app.features.nl2sql.ontology_service import OntologyVersionConflictError
 
 
@@ -55,23 +54,6 @@ def inspect(definitions: list[Any]) -> tuple[Any, Any, set[str]]:
 def test_metric_filter_keeps_select_scope_and_published_context(predicate: str) -> None:
     svc, b, errors = inspect([*model(), metric(predicate)])
     assert not errors
-    definitions = {d.api_name: d for d in b.definitions}
-    assert _expressions_visible(
-        definitions["Sales"],
-        {
-            "APP.ORDERS": {"ID", "CUSTOMER_ID", "AMOUNT"},
-            "APP.CUSTOMERS": {"ID", "NAME"},
-        },
-        definitions,
-    )
-    assert not _expressions_visible(
-        definitions["Sales"],
-        {
-            "APP.ORDERS": {"ID"},
-            "APP.CUSTOMERS": {"ID", "AMOUNT"},
-        },
-        definitions,
-    )
     b = svc.validate("sales", b.id, b.etag, None)
     b = svc.review("sales", b.id, b.etag, [d.id for d in b.definitions], None)
     assert svc.publish("sales", b.id, b.etag, "", "publish", None)["id"]
@@ -95,7 +77,7 @@ def test_filter_cannot_borrow_an_unselected_table_or_unknown_alias(filter_sql: s
     ],
 )
 def test_object_set_uses_its_object_mapping(filter_sql: str, valid: bool) -> None:
-    _, b, errors = inspect(
+    _, _, errors = inspect(
         [
             *model(),
             ObjectSetDefinition(
@@ -104,26 +86,6 @@ def test_object_set_uses_its_object_mapping(filter_sql: str, valid: bool) -> Non
         ]
     )
     assert (not errors) is valid
-    definitions = {d.api_name: d for d in b.definitions}
-    assert (
-        _expressions_visible(
-            definitions["Selected"],
-            {
-                "APP.ORDERS": {"ID"},
-                "APP.CUSTOMERS": {"ID"},
-            },
-            definitions,
-        )
-        is valid
-    )
-    assert not _expressions_visible(
-        definitions["Selected"],
-        {
-            "APP.ORDERS": set(),
-            "APP.CUSTOMERS": {"ID"},
-        },
-        definitions,
-    )
 
 
 @pytest.mark.parametrize("mapping_sql", ["ID", "ORDERS.ID", "APP.ORDERS.ID"])

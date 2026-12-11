@@ -27,19 +27,12 @@ from app.features.nl2sql.models import (
 from app.features.nl2sql.object_identity import object_part_name, split_match_key
 from app.features.nl2sql.ontology_build import (
     _context_name,
-    _qa_pair_context_payload,
-    _QaSqlColumns,
-    _ScopeResolver,
     _selected_schema_objects,
-    build_schema_context,
     build_schema_context_from_catalog,
-    convert_extraction_to_proposals,
-    merge_build_extractions,
 )
 from app.features.nl2sql.ontology_capabilities import checked_capability_sql
 from app.features.nl2sql.ontology_catalog import (
     build_schema_ontology,
-    migrate_profile_ontology_view,
 )
 from app.features.nl2sql.ontology_definition_validation import (
     schema_objects,
@@ -54,8 +47,6 @@ from app.features.nl2sql.ontology_definitions import (
 )
 from app.features.nl2sql.ontology_mermaid import render_mermaid_er
 from app.features.nl2sql.ontology_models import (
-    OntologyBuildExtraction,
-    OntologyEntityNamingCandidate,
     OntologyNode,
     OntologyNodeKind,
     OntologyProvenance,
@@ -67,9 +58,8 @@ from app.features.nl2sql.ontology_models import (
     PhysicalMapping,
     PhysicalObjectRef,
     ProfileOntologyView,
-    QaPair,
 )
-from app.features.nl2sql.ontology_published_context import _allowed_scope, _mappings_visible
+from app.features.nl2sql.ontology_published_context import _allowed_scope
 from app.features.nl2sql.ontology_service import (
     OntologyQuerySessionService,
     _sql_alias_map,
@@ -191,141 +181,6 @@ def test_foreign_key_to_unselected_same_name_table_is_not_included() -> None:
     payload = _schema_payload(QUOTED)
 
     assert payload["relationships"] == []
-
-
-def test_ontology_schema_context_and_scope_resolver_distinguish_same_name_tables() -> None:
-    ontology = build_schema_ontology(_catalog())
-    view = migrate_profile_ontology_view(_profile(UPPER, QUOTED), ontology)
-    resolver = _ScopeResolver(ontology, view)
-    context = json.loads(build_schema_context(ontology, view))
-
-    quoted = resolver.resolve_object(QUOTED)
-    upper = resolver.resolve_object(UPPER)
-    unquoted_mixed = resolver.resolve_object("SALES.Mixed_Case")
-    quoted_amount = resolver.resolve_column(f'{QUOTED}."Amount"')
-    quoted_upper_amount = resolver.resolve_column(f"{QUOTED}.AMOUNT")
-    upper_amount = resolver.resolve_column(f"{UPPER}.AMOUNT")
-
-    assert quoted is not None and quoted.metadata["object_name"] == "Mixed_Case"
-    assert upper is not None and upper.metadata["object_name"] == "MIXED_CASE"
-    # 引用しない `Mixed_Case` は Oracle と同じく大文字の表を指す。
-    assert unquoted_mixed is upper
-    assert quoted_amount is not None
-    assert (quoted_amount.metadata["object_name"], quoted_amount.metadata["column_name"]) == (
-        "Mixed_Case",
-        "Amount",
-    )
-    assert quoted_upper_amount is not None
-    assert quoted_upper_amount.metadata["column_name"] == "AMOUNT"
-    assert quoted_upper_amount.metadata["object_name"] == "Mixed_Case"
-    assert upper_amount is not None and upper_amount.metadata["object_name"] == "MIXED_CASE"
-    # 列名だけ・表名だけでは同名が複数あるため解決しない。
-    assert resolver.resolve_column("AMOUNT") is None
-    assert resolver.resolve_column('"Amount"') is quoted_amount
-    objects = {item["object"]: item for item in context["objects"]}
-    assert set(objects) == {QUOTED, UPPER}
-    assert {column["column"] for column in objects[QUOTED]["columns"]} == {
-        "ID",
-        "AMOUNT",
-        '"Amount"',
-        "PARENT_ID",
-    }
-
-
-def test_llm_candidates_are_converted_to_the_exact_quoted_object() -> None:
-    ontology = build_schema_ontology(_catalog())
-    view = migrate_profile_ontology_view(_profile(UPPER, QUOTED), ontology)
-    extraction = OntologyBuildExtraction(
-        entities=[
-            OntologyEntityNamingCandidate(object_name=QUOTED, business_name_ja="引用名の業務"),
-            OntologyEntityNamingCandidate(object_name=UPPER, business_name_ja="大文字の業務"),
-        ]
-    )
-
-    drafts, warnings = convert_extraction_to_proposals(
-        extraction,
-        ontology=ontology,
-        view=view,
-        job_id="job573",
-        inferred_by="test",
-    )
-
-    node_by_id = {node.id: node for node in ontology.nodes}
-    mapped = {
-        draft.payload.values["node_upserts"][0]["business_name_ja"]: node_by_id[
-            draft.payload.values["edge_upserts"][0]["target_node_id"]
-        ].metadata["object_name"]
-        for draft in drafts
-    }
-    assert warnings == []
-    assert mapped == {"引用名の業務": "Mixed_Case", "大文字の業務": "MIXED_CASE"}
-
-
-def test_merge_build_extractions_keeps_same_name_candidates_separate() -> None:
-    base = OntologyBuildExtraction(
-        entities=[OntologyEntityNamingCandidate(object_name=QUOTED, business_name_ja="引用名")]
-    )
-    addition = OntologyBuildExtraction(
-        entities=[
-            OntologyEntityNamingCandidate(object_name=UPPER, business_name_ja="大文字"),
-            OntologyEntityNamingCandidate(
-                object_name='"SALES"."Mixed_Case"', business_name_ja="重複"
-            ),
-        ]
-    )
-
-    merged, added = merge_build_extractions(base, addition)
-
-    assert added == 1
-    assert [item.business_name_ja for item in merged.entities] == ["引用名", "大文字"]
-
-
-def test_qa_context_resolves_quoted_sql_references_to_exact_objects_and_columns() -> None:
-    payload = _qa_pair_context_payload(
-        _schema_payload(UPPER, QUOTED),
-        QaPair(
-            question="金額",
-            sql=(
-                'SELECT m."Amount", u.AMOUNT FROM SALES."Mixed_Case" m '
-                "JOIN SALES.MIXED_CASE u ON m.PARENT_ID = u.ID"
-            ),
-        ),
-    )
-
-    assert payload["schema_resolved_objects"] == [
-        {"sql_table": 'SALES."Mixed_Case" m', "object": QUOTED, "alias": "m"},
-        {"sql_table": "SALES.MIXED_CASE u", "object": UPPER, "alias": "u"},
-    ]
-    assert payload["schema_sql_aliases"] == [
-        {"alias": "M", "object": QUOTED},
-        {"alias": "U", "object": UPPER},
-    ]
-    columns = {item["sql"]: item["column"] for item in payload["schema_resolved_columns"]}
-    assert columns['m."Amount"'] == f'{QUOTED}."Amount"'
-    assert columns["u.AMOUNT"] == f"{UPPER}.AMOUNT"
-    assert payload["schema_resolved_join_conditions"] == [
-        {
-            "condition_sql": "m.PARENT_ID = u.ID",
-            "resolved_columns": [f"{QUOTED}.PARENT_ID", f"{UPPER}.ID"],
-        }
-    ]
-    assert payload["schema_unresolved_references"] == []
-
-
-def test_qa_sql_join_evidence_distinguishes_quoted_column() -> None:
-    ontology = build_schema_ontology(_catalog())
-    columns = {
-        (node.metadata["object_name"], node.metadata["column_name"]): node
-        for node in ontology.nodes
-        if node.kind == OntologyNodeKind.COLUMN
-    }
-    quoted_only = _QaSqlColumns.from_sql('SELECT m."Amount" FROM SALES."Mixed_Case" m')
-    unparsable = _QaSqlColumns(sql='SELECT "Amount" FROM', tokens=frozenset())
-
-    assert quoted_only.mentions(columns[("Mixed_Case", "Amount")])
-    assert not quoted_only.mentions(columns[("MIXED_CASE", "AMOUNT")])
-    assert unparsable.mentions(columns[("Mixed_Case", "Amount")])
-    assert not unparsable.mentions(columns[("MIXED_CASE", "AMOUNT")])
 
 
 # --- 業務定義の検証・公開版の scope ---------------------------------------------------
@@ -477,15 +332,26 @@ def test_sql_validation_resolves_same_name_tables_and_columns() -> None:
     ]
 
 
-def test_published_scope_filters_definitions_by_quoted_allowed_columns() -> None:
-    quoted_object, quoted_property = _quoted_amount_definitions("SALES", '"Mixed_Case"', '"Amount"')
-    _, upper_property = _quoted_amount_definitions("SALES", "MIXED_CASE", "AMOUNT")
-    allowed = _allowed_scope({QUOTED: ['"Amount"']})
+def test_retrieval_scope_preserves_quoted_column_and_table_identity() -> None:
+    from app.features.nl2sql.ontology_retrieval import _visible_candidates
 
-    assert allowed == {QUOTED: {'"Amount"'}}
-    assert _mappings_visible(quoted_object, allowed)
-    assert _mappings_visible(quoted_property, allowed)
-    assert not _mappings_visible(upper_property, allowed)
+    allowed = _allowed_scope({QUOTED: ['"Amount"']})
+    layer = {
+        "concepts": [
+            {
+                "name": table,
+                "table": table,
+                "attributes": [
+                    {"name": column, "column": column} for column in ['"Amount"', "AMOUNT"]
+                ],
+            }
+            for table in [QUOTED, UPPER]
+        ]
+    }
+    assert {c.physical for c in _visible_candidates(layer, allowed, include_qa=False)} == {
+        QUOTED,
+        f'{QUOTED}."Amount"',
+    }
     assert _allowed_scope({"sales.mixed_case": ["amount"]}) == {UPPER: {"AMOUNT"}}
 
 
