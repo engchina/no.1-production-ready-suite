@@ -70,6 +70,7 @@ class ExampleQuestion(_Model):
 
 
 class SemanticLayer(_Model):
+    embedding_model: str = ""
     version: Literal[1] = 1
     concepts: list[Concept] = Field(min_length=1)
     joins: list[SemanticJoin]
@@ -103,6 +104,7 @@ def render_layer(layer: SemanticLayer, *, for_generation: bool = False) -> str:
         + layer.model_dump_json(
             indent=2,
             exclude={
+                "embedding_model": True,
                 "concepts": {
                     "__all__": {"embedding": True, "attributes": {"__all__": {"embedding"}}}
                 },

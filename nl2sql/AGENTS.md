@@ -63,7 +63,7 @@ npx playwright test tests/e2e/<対象>.spec.ts               # e2e（関係す�
 
 ## オントロジーの標準（#1729）
 
-規則の全文は [docs/agents/ontology-standard.md](./docs/agents/ontology-standard.md)、対応表は [docs/profile-ontology-capabilities.md](./docs/profile-ontology-capabilities.md)「オントロジーの標準」。中身は Palantir Foundry の Ontology を基準に専門性を保ち、記述は日本語が主（訳は `ontology_terms.json` の 1 つの対応表）、画面の説明・診断は平易な日本語、生成は best effort（推測で埋めない）、LLM に渡す Markdown は業務の知識だけにする。
+規則の全文は [docs/agents/ontology-standard.md](./docs/agents/ontology-standard.md)、対応表は [docs/profile-ontology-capabilities.md](./docs/profile-ontology-capabilities.md)「オントロジーの標準」。業務の意味層は [D-6347](./docs/decisions/D-6347-auto-ontology.md) に従い、記述は日本語が主（訳は `ontology_terms.json` の 1 つの対応表）、画面の説明・診断は平易な日本語、生成は best effort（推測で埋めない）、LLM に渡す Markdown は業務の知識だけにする。
 
 ## コーディング規約
 

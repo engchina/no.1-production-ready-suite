@@ -33,9 +33,18 @@ def test_build_and_publish_semantic_layer(monkeypatch: pytest.MonkeyPatch) -> No
     service: Any = _FakeLegacyNl2SqlService()
     service._use_oracle_runtime = lambda: False
     service._enterprise_ai_client = SimpleNamespace(is_configured=lambda: False)
-    service._embedding_client = SimpleNamespace(
-        is_configured=lambda: True, embed_texts=lambda texts: [[1.0] for _ in texts]
-    )
+    from app.clients.oci_genai import OciGenAiClient
+
+    monkeypatch.setattr(settings, "nl2sql_feedback_embedding_enabled", False)
+    monkeypatch.setattr(settings, "oci_compartment_id", "synthetic")
+
+    async def embed(
+        client: OciGenAiClient, texts: list[str], *, input_type: str
+    ) -> list[list[float]]:
+        assert input_type == "SEARCH_DOCUMENT"
+        return [[1.0] for _ in texts]
+
+    monkeypatch.setattr(OciGenAiClient, "embed", embed)
     runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
     build = OntologyBuildService(runtime)
     job = build.run_persisted(build.start("sales", business_text="合成の命名指示").id)
