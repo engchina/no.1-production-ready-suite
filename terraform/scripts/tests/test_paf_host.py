@@ -30,9 +30,10 @@ class PafHostTests(unittest.TestCase):
             "region": "region-a",
             "username": "PAF_TEST",
             "alias": "synthetic_tp",
-            "registry": "registry",
-            "admin": "admin",
-            "password": "db",
+            "registry": {"username": "example", "token": "synthetic-token"},
+            "admin_username": "system_admin@example.com",
+            "admin": "synthetic-admin",
+            "password": "synthetic-db",
             "image": "container-registry.oracle.com/database/applied-ai:test",
             "adb": "adb-a",
         }
@@ -60,24 +61,12 @@ class PafHostTests(unittest.TestCase):
                 side_effect=lambda **kw: local_directory(dir=self.base),
             )
         )
-        self.vault = stack.enter_context(
-            patch.object(
-                self.host,
-                "secret",
-                side_effect=lambda v, key: {
-                    "db": b"synthetic-db",
-                    "admin": b"synthetic-admin",
-                    "registry": b'{"username":"example","token":"synthetic-token"}',
-                }[key],
-            )
-        )
 
-    def test_restart_reuses_existing_container_without_reading_database_or_secrets(
+    def test_restart_reuses_existing_container_without_reading_database(
         self,
     ):
         self.probe.return_value.returncode = 0
         self.host.prepare()
-        self.vault.assert_not_called()
         self.host.oci.database.DatabaseClient.assert_not_called()
         self.run.assert_not_called()
 
@@ -108,14 +97,33 @@ class PafHostTests(unittest.TestCase):
         self.assertEqual(create[:2], ("podman", "create"))
         self.assertIn("127.0.0.1:8080:8080", create)
         self.assertIn("paf_data:/mount:Z", create)
-        self.assertIn(
-            "AGENT_FACTORY_DB_CONNECTION_TYPE=Wallet",
-            (self.base / "runtime.env").read_text(),
-        )
+        runtime = (self.base / "runtime.env").read_text()
+        self.assertIn("AGENT_FACTORY_DB_CONNECTION_TYPE=Wallet", runtime)
+        self.assertIn("AGENT_FACTORY_ADMIN_USERNAME=system_admin@example.com", runtime)
+        login = next(call.args for call in commands if call.args[:2] == ("podman", "login"))
+        self.assertEqual(login[-1], "container-registry.oracle.com")
         for call in commands:
             for sensitive in ("synthetic-db", "synthetic-admin", "synthetic-token"):
                 self.assertNotIn(sensitive, call.args)
 
+
+    def test_public_image_is_pulled_without_login(self):
+        """D-6379: 公開リポジトリはユーザー名を空にするとログインしない。"""
+        self.config.update(
+            registry={"username": "", "token": ""},
+            image="iad.ocir.io/example/paf:test",
+        )
+        (self.base / "settings.json").write_text(json.dumps(self.config))
+        self.probe.return_value.returncode = 1
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("tnsnames.ora", "synthetic")
+            archive.writestr("ewallet.pem", "synthetic")
+        self.host.oci.database.DatabaseClient.return_value.generate_autonomous_database_wallet.return_value.data.content = data.getvalue()
+        self.host.prepare()
+        podman = [call.args[:2] for call in self.run.call_args_list]
+        self.assertNotIn(("podman", "login"), podman)
+        self.assertIn(("podman", "pull", "iad.ocir.io/example/paf:test"), [call.args for call in self.run.call_args_list])
 
 
 if __name__ == "__main__":

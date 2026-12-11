@@ -75,36 +75,37 @@ class PafFormTests(unittest.TestCase):
             _schema_variable(schema, "paf_ssh_public_key"),
         )
 
-    def test_image_version_vault_secrets_and_private_endpoint_are_selected(self) -> None:
-        """#6379: イメージは版だけ、secret と private endpoint は一覧から選ぶ。"""
+    def test_image_users_passwords_and_private_endpoint_inputs(self) -> None:
+        """#6379・D-6379: イメージは一覧と手入力、利用者とパスワードはフォームで入力し、private endpoint は一覧から選ぶ。"""
         schema = (STACK / "schema.yaml").read_text()
         variables = (STACK / "variables.tf").read_text()
-        version = _schema_variable(schema, "paf_container_image_version")
-        self.assertIn('default: "26.10.1.0.0"', version)
-        self.assertIn("https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai", version)
-        self.assertRegex(
-            _terraform_variable(variables, "paf_container_image_version"),
-            r'(?m)^\s*default\s*=\s*"26\.10\.1\.0\.0"\s*$',
-        )
-        self.assertIn(
-            '"container-registry.oracle.com/database/applied-ai:${var.paf_container_image_version}"',
-            (STACK / "paf.tf").read_text(),
-        )
-        self.assertIn("type: password", _schema_variable(schema, "paf_registry_token"))
-        self.assertIn("sensitive   = true", _terraform_variable(variables, "paf_registry_token"))
-        self.assertIn("type: oci:kms:vault:id", _schema_variable(schema, "paf_vault_id"))
-        key = _schema_variable(schema, "paf_vault_key_id")
-        self.assertIn("type: oci:kms:key:id", key)
-        self.assertIn("vaultId: ${paf_vault_id}", key)
-        for name in (
-            "paf_admin_password_secret_id",
-            "paf_db_password_secret_id",
-            "paf_adb_admin_password_secret_id",
-        ):
+        ocr = "container-registry.oracle.com/database/applied-ai:26.10.1.0.0"
+        image = _schema_variable(schema, "paf_container_image")
+        self.assertIn(f'default: "{ocr}"', image)
+        for option in (ocr, "kix.ocir.io/", "nrt.ocir.io/", "iad.ocir.io/", '"手入力"'):
+            self.assertIn(option, image)
+        self.assertIn("https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai", image)
+        self.assertIn("手入力", _schema_variable(schema, "paf_container_image_custom"))
+        for name, value in {
+            "paf_container_image": f'"{ocr}"',
+            "paf_admin_username": '"system_admin@example.com"',
+            "paf_db_username": '"AGENT_FACTORY_APP_USER"',
+            "paf_boot_volume_vpus": "10",
+        }.items():
             with self.subTest(name=name):
-                field = _schema_variable(schema, name)
-                self.assertIn("type: oci:kms:secret:id", field)
-                self.assertIn("vaultId: ${paf_vault_id}", field)
+                self.assertRegex(
+                    _terraform_variable(variables, name),
+                    rf"(?m)^\s*default\s*=\s*{re.escape(value)}\s*$",
+                )
+        for name in ("paf_registry_username", "paf_registry_token"):
+            self.assertIn("required: false", _schema_variable(schema, name))
+        self.assertIn("default: availability_domain", _schema_variable(schema, "paf_availability_domain"))
+        for name in ("paf_registry_token", "paf_admin_password", "paf_db_password"):
+            with self.subTest(name=name):
+                self.assertIn("type: password", _schema_variable(schema, name))
+                self.assertIn("sensitive   = true", _terraform_variable(variables, name))
+        self.assertNotIn("oci:kms:", schema)
+        self.assertIn("deploy_paf", _schema_variable(schema, "existing_adb_admin_password"))
         endpoint = _schema_variable(schema, "paf_rm_private_endpoint_id")
         self.assertIn("type: oci:resourcemanager:privateendpoint:id", endpoint)
         self.assertIn("required: false", endpoint)
@@ -147,7 +148,9 @@ class PafPreflightTests(unittest.TestCase):
         lifecycle = re.search(r"(?ms)^  lifecycle \{.*?^  \}", resource[1])
         assert lifecycle
         # OCI の応答はサブネットの所属 VCN だけを合成の値に差し替える。
-        checks = lifecycle[0].replace("data.oci_core_subnet.paf[0].vcn_id", '"test-vcn"')
+        checks = lifecycle[0].replace("data.oci_core_subnet.paf[0].vcn_id", '"test-vcn"').replace(
+            "local.effective_adb_admin_password", "var.adb_admin_password"
+        )
         count = re.search(r"(?m)^  count\s*=.*$", resource[1])
         assert count
         cls.valid = {
@@ -155,25 +158,20 @@ class PafPreflightTests(unittest.TestCase):
             "paf_subnet_id": "test-subnet",
             "paf_ssh_public_key": "test-public-key",
             "paf_image_id": "test-image",
-            "paf_container_image_version": "26.10.1.0.0",
+            "paf_container_image": "container-registry.oracle.com/database/applied-ai:26.10.1.0.0",
             "paf_registry_username": "synthetic-user",
             "paf_registry_token": "synthetic-token",
-            "paf_vault_compartment_id": "ocid1.compartment.oc1..synthetic",
-            "paf_vault_id": "ocid1.vault.oc1..synthetic",
-            "paf_vault_key_id": "ocid1.key.oc1..synthetic",
-            **{
-                key: f"ocid1.vaultsecret.oc1..synthetic-{n}"
-                for n, key in enumerate(
-                    (
-                        "paf_admin_password_secret_id",
-                        "paf_db_password_secret_id",
-                        "paf_adb_admin_password_secret_id",
-                    )
-                )
-            },
+            "paf_admin_password": "-".join(("Synthetic", "admin1")),
+            "paf_db_password": "".join(("Synthetic", "Db12345")),
         }
         variables = (STACK / "variables.tf").read_text()
-        inputs = "\n".join(_terraform_variable(variables, key) for key in ["deploy_paf", *cls.valid])
+        inputs = "\n".join(
+            _terraform_variable(variables, key) for key in ["deploy_paf", "paf_container_image_custom", *cls.valid]
+        )
+        image = re.search(r"(?m)^  paf_container_image\s*=.*$", source)
+        assert image
+        inputs += "\nlocals {\n" + image[0] + "\n}\n"
+        inputs += '\nvariable "adb_admin_password" {\n  type    = string\n  default = ""\n}\n'
         (cls.work / "main.tf").write_text(
             inputs + '\nresource "terraform_data" "preflight" {\n' + count[0] + "\n" + checks + "\n}\n"
         )
@@ -191,25 +189,31 @@ class PafPreflightTests(unittest.TestCase):
         )
 
     def test_credentials_and_network_are_checked_only_when_enabling_paf(self) -> None:
-        cases = [({}, True), ({"deploy_paf": True, **self.valid}, True)]
+        admin = {"adb_admin_password": "synthetic-admin"}
+        cases = [({}, True), ({"deploy_paf": True, **self.valid, **admin}, True)]
         for key in self.valid:
             if key == "paf_subnet_id":
                 continue
-            cases.append(({"deploy_paf": True, **self.valid, key: ""}, False))
+            cases.append(({"deploy_paf": True, **self.valid, **admin, key: ""}, False))
         cases.extend(
             [
-                ({"deploy_paf": True, **self.valid, "paf_vcn_id": "other-vcn"}, False),
-                ({"deploy_paf": True, **self.valid, "paf_container_image_version": "latest"}, False),
-                ({"deploy_paf": True, **self.valid, "paf_container_image_version": "26.10 rc"}, False),
-                ({"deploy_paf": True, **self.valid, "paf_registry_username": "  "}, False),
-                (
-                    {
-                        "deploy_paf": True,
-                        **self.valid,
-                        "paf_db_password_secret_id": self.valid["paf_adb_admin_password_secret_id"],
-                    },
-                    False,
-                ),
+                ({"deploy_paf": True, **self.valid}, False),
+                ({"deploy_paf": True, **self.valid, **admin, "paf_vcn_id": "other-vcn"}, False),
+                ({"deploy_paf": True, **self.valid, **admin, "paf_registry_username": "  "}, False),
+                ({"deploy_paf": True, **self.valid, **admin, "paf_registry_token": "", "paf_registry_username": ""}, False),
+            ]
+        )
+        public = "iad.ocir.io/example/paf:26.10.1.0.0"
+        manual = {"paf_container_image": "手入力"}
+        no_login = {"paf_registry_username": "", "paf_registry_token": ""}
+        cases.extend(
+            [
+                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, **no_login}, True),
+                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, "paf_registry_token": ""}, False),
+                ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": public, **no_login}, True),
+                ({"deploy_paf": True, **self.valid, **admin, **manual}, False),
+                ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf:latest"}, False),
+                ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf"}, False),
             ]
         )
         for values, accepted in cases:
@@ -235,10 +239,11 @@ class PafCleanupTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.cfg = {
-            "username": "PAF_" + "A" * 20,
+            "username": "AGENT_FACTORY_APP_USER",
+            "suffix": "A" * 20,
             "adb": "ocid1.autonomousdatabase.oc1..synthetic",
         }
-        self.names, self.profile, self.registry = self.manage.owned_names(self.cfg["username"])
+        self.names, self.profile, self.registry = self.manage.owned_names(self.cfg)
         self.db = Mock()
         self.cursor = MagicMock()
         self.db.cursor.return_value = self.cursor
@@ -275,7 +280,7 @@ class PafCleanupTests(unittest.TestCase):
             self.fail(f"予期しない SQL: {sql}")
 
     def test_preflight_rejects_accounts_without_required_authority(self) -> None:
-        cfg = {"username": self.cfg["username"], "adb": self.cfg["adb"]}
+        cfg = dict(self.cfg)
         for identity, size, rights, accepted in (
             ("ADMIN", "EXTENDED", 4, True),
             ("TEST_USER", "EXTENDED", 4, False),

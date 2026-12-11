@@ -1,6 +1,5 @@
 """専用 VM の初回初期化。通常起動では既存コンテナと /mount を再利用する。"""
 
-import base64
 import io
 import ipaddress
 import json
@@ -19,11 +18,6 @@ import oracledb
 
 def run(*command, data=None):
     return subprocess.run(command, input=data, stdout=subprocess.DEVNULL, check=True)
-
-
-def secret(vault, ocid):
-    value = vault.get_secret_bundle(ocid, stage="CURRENT").data.secret_bundle_content
-    return base64.b64decode(value.content, validate=True)
 
 
 def certificates(client):
@@ -102,14 +96,13 @@ def prepare():
         == 0
     ):
         return
-    vault = oci.secrets.SecretsClient(options, signer=signer)
     db = oci.database.DatabaseClient(options, signer=signer)
     wallet_password = secrets.token_hex(12) + "Aa1!"
     details = oci.database.models.GenerateAutonomousDatabaseWalletDetails(
         password=wallet_password, generate_type="SINGLE"
     )
     wallet = db.generate_autonomous_database_wallet(cfg["adb"], details).data.content
-    db_password = secret(vault, cfg["password"])
+    db_password = cfg["password"].encode()
     with tempfile.TemporaryDirectory(dir="/run") as work:
         with zipfile.ZipFile(io.BytesIO(wallet)) as archive:
             for name in ("tnsnames.ora", "ewallet.pem"):
@@ -125,22 +118,26 @@ def prepare():
                 config_dir=work,
             ) as conn:
                 conn.ping()
-        registry = json.loads(secret(vault, cfg["registry"]))
+        registry = cfg["registry"]
         auth = str(Path(work, "registry.json"))
-        run(
-            "podman",
-            "login",
-            "--authfile",
-            auth,
-            "--username",
-            registry["username"],
-            "--password-stdin",
-            "container-registry.oracle.com",
-            data=registry["token"].encode(),
-        )
-        run("podman", "pull", "--authfile", auth, cfg["image"])
+        pull = ["podman", "pull", cfg["image"]]
+        # 公開リポジトリはログインせずに取得する（D-6379）。
+        if registry["username"]:
+            run(
+                "podman",
+                "login",
+                "--authfile",
+                auth,
+                "--username",
+                registry["username"],
+                "--password-stdin",
+                cfg["image"].split("/", 1)[0],
+                data=registry["token"].encode(),
+            )
+            pull[2:2] = ["--authfile", auth]
+        run(*pull)
     inputs = {
-        "agent_factory_admin_password": secret(vault, cfg["admin"]),
+        "agent_factory_admin_password": cfg["admin"].encode(),
         "agent_factory_db_password": db_password,
         "db_wallet.zip": wallet,
         "agent_factory_db_wallet_password": wallet_password.encode(),
@@ -152,7 +149,7 @@ def prepare():
     settings = {
         "MODE": "prod",
         "SILENT_INSTALL": "true",
-        "ADMIN_USERNAME": "admin@example.com",
+        "ADMIN_USERNAME": cfg["admin_username"],
         "DB_CONNECTION_TYPE": "Wallet",
         "DB_USERNAME": cfg["username"],
         "DB_IS_AIR_GAPPED": "no",
