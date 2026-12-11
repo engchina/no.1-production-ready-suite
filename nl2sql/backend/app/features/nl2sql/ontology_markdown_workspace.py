@@ -213,7 +213,8 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
 
     def publication_diagnostics(self, profile_id: str, snapshot_id: str) -> dict[str, Any]:
         snapshot = self.management_snapshot(profile_id, snapshot_id)
-        assert snapshot is not None
+        if snapshot is None:
+            raise OntologyNotFoundError("ONTOLOGY_ARTIFACT_NOT_FOUND", "成果物が見つかりません。")
         return self._snapshot_diagnostics(profile_id, snapshot)
 
     def _snapshot_diagnostics(self, profile_id: str, snapshot: dict[str, Any]) -> dict[str, Any]:
