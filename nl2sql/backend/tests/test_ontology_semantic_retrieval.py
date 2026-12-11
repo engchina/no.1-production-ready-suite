@@ -103,7 +103,9 @@ async def test_deepsec_hides_older_samples_before_rerank_and_applies_budget(
 
 
 @pytest.mark.asyncio
-async def test_long_instructions_leave_room_for_retrieved_columns(monkeypatch) -> None:
+async def test_long_instructions_leave_room_for_retrieved_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
     layer = _layer()
     layer["business_text"] = "合成の長い指示" * 500
@@ -132,7 +134,9 @@ async def test_instructions_and_only_relevant_examples_in_both_modes(
     layer["concepts"][0]["attributes"][0]["qa_synonyms"] = ["合成の同義語"]
 
     class Scores(RecordingClient):
-        async def rerank(self, query, documents, top_n):
+        async def rerank(
+            self, query: str, documents: list[str], top_n: int
+        ) -> list[tuple[int, float]]:
             self.prompts.extend(documents)
             return [
                 (i, 0.01 if doc == "別の質問" else 0.87) for i, doc in enumerate(documents[:top_n])
