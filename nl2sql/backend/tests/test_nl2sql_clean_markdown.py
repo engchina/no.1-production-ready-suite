@@ -149,6 +149,7 @@ def test_same_column_with_distinct_meanings_or_scopes_is_not_merged() -> None:
     assert len(merged) == 2
 
 
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_real_build_clean_markdown_publishes_without_second_llm() -> None:
     rt, legacy = employee_runtime()
     client = _FakeEnterpriseAiClient(

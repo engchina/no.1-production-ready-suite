@@ -64,6 +64,7 @@ def all_concepts() -> list[dict[str, Any]]:
 
 
 @pytest.mark.parametrize("source", ["schema", "text", "qa", "mixed"])
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_unified_worker_builds_thirteen_kinds_once_per_input(
     source: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -157,6 +158,7 @@ def test_unified_worker_builds_thirteen_kinds_once_per_input(
     assert "候補 13 件" in job.events[-1].message_ja or "候補 13 件" in job.events[-2].message_ja
 
 
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_gleaning_completes_existing_fields_keeps_conflicts_and_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

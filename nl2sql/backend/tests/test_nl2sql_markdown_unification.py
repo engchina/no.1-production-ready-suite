@@ -158,6 +158,7 @@ def test_legacy_names_sharing_a_physical_table_remain_distinct_and_order_indepen
     assert {d.id: d.api_name for d in converted[0]} == {d.id: d.api_name for d in converted[1]}
 
 
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_real_build_worker_renders_all_thirteen_once_before_saving() -> None:
     from test_nl2sql_ontology_build import _FakeEnterpriseAiClient, _wait_for_job
 
@@ -400,6 +401,7 @@ def test_historical_sql_context_keeps_original_markdown_after_new_publication(
     from app.features.nl2sql.service import Nl2SqlService
     from app.features.nl2sql.store import MemoryNl2SqlStore
 
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_context_mode", "full")
     rt, svc, _, first = prepared_workspace()
     old = svc.publish(
         "sales",
@@ -670,6 +672,7 @@ async def test_removed_definition_import_api_is_not_exposed() -> None:
             assert response.status_code == 404
 
 
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_build_content_notes_are_saved_without_becoming_conflicts_or_job_warnings() -> None:
     from test_nl2sql_ontology_build import _FakeEnterpriseAiClient, _wait_for_job
 
@@ -772,6 +775,7 @@ def test_content_notes_can_be_published_as_context_without_losing_definitions() 
     assert [q["question"] for q in public["semantic_layer"]["qa_pairs"]] == ["受注番号"]
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_guided_confirmation_uses_the_profile_markdown_publication(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -864,6 +868,7 @@ def test_context_search_excludes_management_inference_from_markdown_snapshot() -
     assert (svc.snapshot("sales", job.id) or {})["artifacts"] == {}
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_column_scope_on_one_table_keeps_published_definitions_of_other_tables(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -898,6 +903,7 @@ def test_column_scope_on_one_table_keeps_published_definitions_of_other_tables(
 
 
 @pytest.mark.parametrize("change", ["row_count", "comment", "glossary", "allowed_tables"])
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_published_context_survives_statistics_and_profile_edits_outside_scope(
     monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
@@ -1056,6 +1062,7 @@ def test_create_session_rejects_publication_between_graph_and_head_reads(
         rt.create_session(QuerySessionApiCreate(profile_id="sales", question="受注の一覧"))
 
 
+@pytest.mark.usefixtures("local_ontology_ranking")
 def test_job_reads_published_snapshot_once_without_runtime_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

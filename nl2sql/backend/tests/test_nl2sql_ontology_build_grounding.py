@@ -221,6 +221,7 @@ def test_differing_join_conditions_are_kept_as_separate_links() -> None:
 
 
 @pytest.mark.parametrize("glean", [False, True])
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_worker_keeps_dual_join_and_drops_repaired_warning(
     glean: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -268,6 +269,7 @@ def test_worker_keeps_dual_join_and_drops_repaired_warning(
 
 
 @pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_worker_excludes_only_unsupported_qa_link_before_merge(
     mixed: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
