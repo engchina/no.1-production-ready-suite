@@ -105,10 +105,12 @@ def create_markdown_router(runtime: Any, raise_error: Any) -> APIRouter:
 
             svc = service(request, profile_id)
             who = authorize_definition_operation(profile_id, principal_from_request(request))
-            identity = stable_ontology_id(SNAPSHOT, profile_id, who, key)
-            snapshot = (
-                svc.snapshot(profile_id, identity) if svc.store.get_artifact(identity) else None
-            )
+            snapshot = None
+            for kind in (SNAPSHOT + "_split", SNAPSHOT + "_shared", SNAPSHOT):
+                identity = stable_ontology_id(kind, profile_id, who, key)
+                if svc.store.get_artifact(identity):
+                    snapshot = svc.management_snapshot(profile_id, identity)
+                    break
             return ApiResponse(data={"job": snapshot["publish_job"] if snapshot else None})
         except Exception as exc:
             raise_error(exc)

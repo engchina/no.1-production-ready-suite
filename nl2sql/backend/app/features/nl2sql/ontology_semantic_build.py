@@ -91,7 +91,7 @@ def scoped_tables(runtime: Any, profile_id: str) -> tuple[list[SchemaTable], dic
         raise ValueError("業務プロファイルの表を解決できません。")
     schema = json.loads(prepared.schema_context)
     names = {obj["object"] for obj in schema["objects"]}
-    if not names or len(tables) != len(names):
+    if not names or {catalog_match_key(t.owner or "APP", t.table_name) for t in tables} != names:
         raise ValueError("業務プロファイルの表がカタログから変わりました。")
     return runtime.legacy_service.management_profile_tables(tables), schema
 
