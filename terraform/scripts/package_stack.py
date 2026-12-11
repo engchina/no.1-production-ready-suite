@@ -34,7 +34,7 @@ def _stack_files(stack_dir: Path) -> list[Path]:
         stack_dir / "cloud_init" / "bootstrap.template.yaml",
         stack_dir / "cloud_init" / "bastion.sh",
     ]
-    paf_files = [stack_dir / "paf" / name for name in ("cloud-init.yaml", "install.sh", "host.py", "manage.sh", "manage.py")]
+    paf_files = [stack_dir / "paf" / name for name in ("cloud-init.yaml", "install.sh", "host.py", "manage.py")]
     nested_files.extend(paf_files)
     files = [path for path in [*root_files, *nested_files] if path.is_file()]
 

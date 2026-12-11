@@ -1134,8 +1134,3 @@ variable "tenancy_ocid" {
   default     = ""
 }
 
-variable "paf_rm_private_endpoint_id" {
-  description = "非公開 ADB に Terraform job から到達するための既存の Resource Manager private endpoint"
-  type        = string
-  default     = ""
-}

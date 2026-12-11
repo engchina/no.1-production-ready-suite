@@ -48,7 +48,7 @@ REQUIRED_ENTRIES = {
     # 任意の MCP の入口の API Gateway（#6023）。
     "mcp_gateway.tf",
     "cloud_init/bastion.sh",
-    "paf.tf", "paf/cloud-init.yaml", "paf/install.sh", "paf/host.py", "paf/manage.sh", "paf/manage.py",
+    "paf.tf", "paf/cloud-init.yaml", "paf/install.sh", "paf/host.py", "paf/manage.py",
 }
 FORBIDDEN_NAMES = {".terraform.lock.hcl", "wallet_full.zip", "wallet_small.zip"}
 

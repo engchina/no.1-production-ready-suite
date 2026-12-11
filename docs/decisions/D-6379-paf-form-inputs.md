@@ -12,7 +12,7 @@ guards:
 
 ## 決定
 
-PAF の管理者パスワード・専用 DB パスワード・コンテナレジストリの Auth Token はフォームで入力し、専用 VM へ cloud-init で渡す。Vault と secret は使わない。共有 ADB の ADMIN パスワードは ADB の入力（新規の `adb_password`・既存の `existing_adb_admin_password`）を使い、Terraform job の管理処理だけが使う（専用 VM には渡さない。D-6371 を維持）。
+PAF の管理者パスワード・専用 DB パスワード・コンテナレジストリの Auth Token はフォームで入力し、専用 VM へ cloud-init で渡す。Vault と secret は使わない。共有 ADB の ADMIN パスワードは ADB の入力（新規の `adb_password`・既存の `existing_adb_admin_password`）を使い、専用 VM へ cloud-init で渡す（D-6371、#6397 で変更）。
 
 コンテナイメージは一覧から選ぶ。既定は `container-registry.oracle.com/database/applied-ai:26.10.1.0.0`（ログインが必要）で、ほかは「手入力」で指定する。ユーザー名が空ならログインしない。Marketplace の stack と同じ OCIR のリポジトリ（kix・nrt・iad）は一覧に出さない（利用者の判断、#6384）。
 
@@ -32,7 +32,7 @@ PAF の管理者パスワード・専用 DB パスワード・コンテナレジ
 
 ## AI への指示
 
-cloud-init のメタデータは VM を参照できる利用者が読めることを、フォームと README に書き続ける。ADB の ADMIN パスワードを専用 VM に渡さない。同名の既存 DB ユーザーは引き継がず止める（D-6371）。
+cloud-init のメタデータは VM を参照できる利用者が読めることを、フォームと README に書き続ける。同名の既存 DB ユーザーは引き継がず止める（D-6371）。
 
 ## 守るテスト
 
