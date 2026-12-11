@@ -4,6 +4,7 @@ status: approved
 decided: 2026-12-11
 issue: 6347
 guards:
+  - nl2sql/backend/tests/test_result_unit_publication.py
   - nl2sql/backend/tests/test_nl2sql_ontology_semantic_layer.py
   - nl2sql/backend/tests/test_nl2sql_db_profiling.py
   - nl2sql/backend/tests/test_nl2sql_quality_evaluation_ontology.py
@@ -92,6 +93,8 @@ guards:
 - 結果の表示に使う単位は、Markdown の公開確認で内容を照合した定義のうち、プロファイル全体の手入力または物理対応を確かめた Q/A に元の表記があるものだけを使う。表示用に単位・差分単位と物理対応を固定する。管理診断・出典・生成時サンプル、および由来が確かめられない旧版の単位は問い合わせへ渡さない。
 
 ## 守るテスト
+
+- `nl2sql/backend/tests/test_result_unit_publication.py`（D-6347。明示確認した単位の公開元、結果への表示、管理用診断の分離）
 
 - `nl2sql/backend/tests/test_nl2sql_quality_evaluation_ontology.py`（D-6347。評価の生成が本番と同じ公開版の文脈を 3 エンジンへ渡す・公開版が無いときは本番と同じく渡さない・渡さない評価は明示して選ぶ・測った公開版が記録に残る）
 - `nl2sql/backend/tests/test_nl2sql_db_profiling.py`（採取の除外と上書き、差分の再取得、コメント・アノテーション・ドメインの SQL、Select AI の既定）

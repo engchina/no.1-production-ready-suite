@@ -1,4 +1,4 @@
-"""有効なMarkdown公開の明示確認だけで単位の信頼を固定する。"""
+"""D-6347。有効なMarkdown公開の明示確認だけで単位の信頼を固定する。"""
 
 from __future__ import annotations
 
