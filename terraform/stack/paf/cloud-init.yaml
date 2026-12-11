@@ -8,6 +8,10 @@ write_files:
     permissions: "0500"
     encoding: b64
     content: ${agent}
+  - path: /usr/local/lib/paf/manage.py
+    permissions: "0400"
+    encoding: b64
+    content: ${database}
   - path: /usr/local/lib/paf/install.sh
     permissions: "0500"
     encoding: b64

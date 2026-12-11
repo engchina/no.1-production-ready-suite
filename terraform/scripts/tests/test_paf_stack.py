@@ -75,8 +75,8 @@ class PafFormTests(unittest.TestCase):
             _schema_variable(schema, "paf_ssh_public_key"),
         )
 
-    def test_image_users_passwords_and_private_endpoint_inputs(self) -> None:
-        """#6379・D-6379: イメージは一覧と手入力、利用者とパスワードはフォームで入力し、private endpoint は一覧から選ぶ。"""
+    def test_image_users_and_passwords_inputs(self) -> None:
+        """#6379・D-6379: イメージは一覧と手入力、利用者とパスワードはフォームで入力する。D-6371: RM private endpoint は使わない。"""
         schema = (STACK / "schema.yaml").read_text()
         variables = (STACK / "variables.tf").read_text()
         ocr = "container-registry.oracle.com/database/applied-ai:26.10.1.0.0"
@@ -105,10 +105,7 @@ class PafFormTests(unittest.TestCase):
                 self.assertIn("sensitive   = true", _terraform_variable(variables, name))
         self.assertNotIn("oci:kms:", schema)
         self.assertIn("deploy_paf", _schema_variable(schema, "existing_adb_admin_password"))
-        endpoint = _schema_variable(schema, "paf_rm_private_endpoint_id")
-        self.assertIn("type: oci:resourcemanager:privateendpoint:id", endpoint)
-        self.assertIn("required: false", endpoint)
-        self.assertIn("visible: deploy_paf", endpoint)
+        self.assertNotIn("privateendpoint", schema)
 
     def test_form_explains_irreversible_changes_and_network_paths(self) -> None:
         schema = (STACK / "schema.yaml").read_text()
@@ -149,8 +146,6 @@ class PafPreflightTests(unittest.TestCase):
         # OCI の応答はサブネットの所属 VCN だけを合成の値に差し替える。
         checks = lifecycle[0].replace("data.oci_core_subnet.paf[0].vcn_id", '"test-vcn"').replace(
             "local.effective_adb_admin_password", "var.adb_admin_password"
-        ).replace("local.paf_private_ip", "var.adb_private_ip").replace(
-            "local.paf_use_rm_private_endpoint", 'var.paf_rm_private_endpoint_id != ""'
         )
         count = re.search(r"(?m)^  count\s*=.*$", resource[1])
         assert count
@@ -167,13 +162,12 @@ class PafPreflightTests(unittest.TestCase):
         }
         variables = (STACK / "variables.tf").read_text()
         inputs = "\n".join(
-            _terraform_variable(variables, key) for key in ["deploy_paf", "paf_container_image_custom", "paf_rm_private_endpoint_id", *cls.valid]
+            _terraform_variable(variables, key) for key in ["deploy_paf", "paf_container_image_custom", *cls.valid]
         )
         image = re.search(r"(?m)^  paf_container_image\s*=.*$", source)
         assert image
         inputs += "\nlocals {\n" + image[0] + "\n}\n"
         inputs += '\nvariable "adb_admin_password" {\n  type    = string\n  default = ""\n}\n'
-        inputs += '\nvariable "adb_private_ip" {\n  type    = string\n  default = ""\n}\n'
         (cls.work / "main.tf").write_text(
             inputs + '\nresource "terraform_data" "preflight" {\n' + count[0] + "\n" + checks + "\n}\n"
         )
@@ -217,9 +211,6 @@ class PafPreflightTests(unittest.TestCase):
                 ({"deploy_paf": True, **self.valid, **admin, **manual}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf:latest"}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf"}, False),
-                # private endpoint の ADB は RM private endpoint が無いと job から届かない。
-                ({"deploy_paf": True, **self.valid, **admin, "adb_private_ip": "10.0.0.10"}, False),
-                ({"deploy_paf": True, **self.valid, **admin, "adb_private_ip": "10.0.0.10", "paf_rm_private_endpoint_id": "test-pe"}, True),
             ]
         )
         for values, accepted in cases:
@@ -285,23 +276,6 @@ class PafCleanupTests(unittest.TestCase):
         else:
             self.fail(f"予期しない SQL: {sql}")
 
-    def test_resource_manager_delegation_token_comes_from_env_when_file_is_missing(self) -> None:
-        # Resource Manager の job は OCI_DELEGATION_TOKEN_FILE に無いパスを入れ、トークンは OCI_obo_token に置く。
-        env = {
-            "OCI_DELEGATION_TOKEN_FILE": "/nonexistent/delegation_token",
-            "OCI_obo_token": "synthetic-token",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            self.assertEqual(self.manage.delegation_token(lambda _: None), "synthetic-token")
-        with tempfile.NamedTemporaryFile("w", suffix=".token") as file:
-            file.write("file-token\n")
-            file.flush()
-            env["OCI_DELEGATION_TOKEN_FILE"] = file.name
-            with patch.dict(os.environ, env, clear=True):
-                self.assertEqual(self.manage.delegation_token(lambda _: None), "file-token")
-        with patch.dict(os.environ, {}, clear=True):
-            self.assertIsNone(self.manage.delegation_token(lambda _: None))
-
     def test_preflight_rejects_accounts_without_required_authority(self) -> None:
         cfg = dict(self.cfg)
         for identity, size, rights, accepted in (
@@ -334,38 +308,50 @@ class PafCleanupTests(unittest.TestCase):
             ],
         )
 
-    def test_external_dependency_preserves_vm_and_schemas(self) -> None:
+    def test_external_dependency_preserves_schemas(self) -> None:
         self.foreign_constraints = 1
-        stop = Mock()
         with self.assertRaises(ValueError):
-            self.manage.database_action(self.db, self.cfg, "delete", None, stop)
-        stop.assert_not_called()
+            self.manage.database_action(self.db, self.cfg, "delete", None, wait=True)
         self.assertEqual(self.ddl, [])
 
-    def test_live_sessions_after_vm_stops_block_drop(self) -> None:
+    def wait_with(self, change=None) -> None:
+        # 置換前の VM のセッションが残る間に change が起き、その後セッションが切れる。
         self.active_sessions = 1
-        stop = Mock()
+
+        def sleep(_):
+            if change:
+                change()
+            self.active_sessions = 0
+
+        with patch.object(self.manage.time, "sleep", side_effect=sleep):
+            self.manage.database_action(self.db, self.cfg, "delete", None, wait=True)
+
+    def test_live_sessions_block_drop(self) -> None:
+        self.active_sessions = 1
         with patch.object(self.manage.time, "sleep"), self.assertRaises(ValueError):
-            self.manage.database_action(self.db, self.cfg, "delete", None, stop)
-        stop.assert_called_once_with()
+            self.manage.database_action(self.db, self.cfg, "delete", None, wait=True)
         self.assertEqual(self.ddl, [])
 
-    def test_rechecks_recreated_user_after_host_stops(self) -> None:
+    def test_drops_after_previous_sessions_end(self) -> None:
+        self.wait_with()
+        self.assertEqual(len(self.ddl), 4)
+
+    def test_rechecks_recreated_user_after_wait(self) -> None:
         def recreate_user():
             name = self.names[1]
             original_id, profile = self.rows[name]
             self.rows[name] = (original_id + 1, profile)
 
         with self.assertRaises(ValueError):
-            self.manage.database_action(self.db, self.cfg, "delete", None, recreate_user)
+            self.wait_with(recreate_user)
         self.assertEqual(self.ddl, [])
 
-    def test_rechecks_new_external_reference_after_host_stops(self) -> None:
+    def test_rechecks_new_external_reference_after_wait(self) -> None:
         def add_reference():
             self.foreign_constraints = 1
 
         with self.assertRaises(ValueError):
-            self.manage.database_action(self.db, self.cfg, "delete", None, add_reference)
+            self.wait_with(add_reference)
         self.assertEqual(self.ddl, [])
 
     def test_changed_identity_rejects_before_either_drop(self) -> None:

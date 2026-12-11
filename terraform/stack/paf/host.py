@@ -15,6 +15,12 @@ from urllib.request import Request, urlopen
 import oci
 import oracledb
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from manage import database_action  # noqa: E402 - cloud-init が同じ場所に置く。
+
+SETTINGS = Path("/etc/paf/settings.json")
+DATABASE_READY = Path("/var/lib/paf/database-ready")
+
 
 def run(*command, data=None):
     return subprocess.run(command, input=data, stdout=subprocess.DEVNULL, check=True)
@@ -84,7 +90,7 @@ def certificates(client):
 
 def prepare():
     os.umask(0o077)
-    cfg = json.loads(Path("/etc/paf/settings.json").read_text())
+    cfg = json.loads(SETTINGS.read_text())
     signer = oci.auth.signers.InstancePrincipalsSecurityTokenSigner()
     options = {"region": cfg["region"]}
     certificates(oci.core.VirtualNetworkClient(options, signer=signer))
@@ -107,16 +113,26 @@ def prepare():
         with zipfile.ZipFile(io.BytesIO(wallet)) as archive:
             for name in ("tnsnames.ora", "ewallet.pem"):
                 Path(work, name).write_bytes(archive.read(name))
+        connect = dict(
+            dsn=cfg["alias"],
+            wallet_location=work,
+            wallet_password=wallet_password,
+            config_dir=work,
+        )
+        if not DATABASE_READY.exists():
+            # この VM で初めて：置換前の VM が作った専用ユーザーとデータを消してから作る（D-6371）。
+            # 同じ VM の再試行はコンテナ作成前なので、消しても PAF のデータは無い。
+            with oracledb.connect(user="ADMIN", password=cfg["adb_admin"], **connect) as conn:
+                database_action(conn, cfg, "check", None)
+                database_action(conn, cfg, "delete", None, wait=True)
+                database_action(conn, cfg, "create", cfg["password"])
+            DATABASE_READY.touch()
+            # ADB の ADMIN パスワードを VM のファイルに残さない（インスタンスのメタデータには残る）。
+            cfg.pop("adb_admin")
+            SETTINGS.write_text(json.dumps(cfg))
         # 管理者の初期化が完了してから初めてコンテナを作る。
         for username in (cfg["username"], "AAI_RO_" + cfg["username"]):
-            with oracledb.connect(
-                user=username,
-                password=db_password.decode(),
-                dsn=cfg["alias"],
-                wallet_location=work,
-                wallet_password=wallet_password,
-                config_dir=work,
-            ) as conn:
+            with oracledb.connect(user=username, password=db_password.decode(), **connect) as conn:
                 conn.ping()
         registry = cfg["registry"]
         auth = str(Path(work, "registry.json"))
@@ -182,5 +198,11 @@ if __name__ == "__main__":
     try:
         prepare()
     except Exception as error:  # noqa: BLE001 - 秘密を含み得る例外の全文を外に出さない。
-        print(f"PAF 初期化を再試行します（{type(error).__name__}）。", file=sys.stderr)
+        # 自前の ValueError の文だけを出す（driver の全文に資格情報・DDL を展開しない）。
+        detail = (
+            str(error)
+            if type(error) is ValueError and str(error).endswith("。")
+            else type(error).__name__
+        )
+        print(f"PAF 初期化を再試行します（{detail}）。", file=sys.stderr)
         sys.exit(1)

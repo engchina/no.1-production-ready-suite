@@ -36,6 +36,8 @@ class PafHostTests(unittest.TestCase):
             "password": "synthetic-db",
             "image": "container-registry.oracle.com/database/applied-ai:test",
             "adb": "adb-a",
+            "suffix": "A" * 20,
+            "adb_admin": "synthetic-adb-admin",
         }
         (self.base / "settings.json").write_text(json.dumps(self.config))
 
@@ -48,6 +50,9 @@ class PafHostTests(unittest.TestCase):
             )
 
         stack.enter_context(patch.object(self.host, "Path", side_effect=path))
+        stack.enter_context(patch.object(self.host, "SETTINGS", self.base / "settings.json"))
+        stack.enter_context(patch.object(self.host, "DATABASE_READY", self.base / "database-ready"))
+        self.database = stack.enter_context(patch.object(self.host, "database_action"))
         stack.enter_context(patch.object(self.host.os, "umask"))
         stack.enter_context(patch.object(self.host, "certificates"))
         stack.enter_context(patch.object(sys, "argv", ["host.py"]))
@@ -82,8 +87,16 @@ class PafHostTests(unittest.TestCase):
         self.host.prepare()
         checks = self.host.oracledb.connect.call_args_list
         self.assertEqual(
-            [call.kwargs["user"] for call in checks], ["PAF_TEST", "AAI_RO_PAF_TEST"]
+            [call.kwargs["user"] for call in checks], ["ADMIN", "PAF_TEST", "AAI_RO_PAF_TEST"]
         )
+        self.assertEqual(checks[0].kwargs["password"], "synthetic-adb-admin")
+        # D-6371: この VM の初回だけ、置換前の専用ユーザーを消してから作り直す。
+        self.assertEqual(
+            [(call.args[2], call.args[3], call.kwargs) for call in self.database.call_args_list],
+            [("check", None, {}), ("delete", None, {"wait": True}), ("create", "synthetic-db", {})],
+        )
+        self.assertTrue((self.base / "database-ready").exists())
+        self.assertNotIn("adb_admin", json.loads((self.base / "settings.json").read_text()))
         commands = self.run.call_args_list
         self.assertTrue(
             any(
@@ -103,9 +116,25 @@ class PafHostTests(unittest.TestCase):
         login = next(call.args for call in commands if call.args[:2] == ("podman", "login"))
         self.assertEqual(login[-1], "container-registry.oracle.com")
         for call in commands:
-            for sensitive in ("synthetic-db", "synthetic-admin", "synthetic-token"):
+            for sensitive in ("synthetic-db", "synthetic-admin", "synthetic-token", "synthetic-adb-admin"):
                 self.assertNotIn(sensitive, call.args)
 
+
+    def test_retry_after_database_setup_skips_admin(self):
+        """同じ VM の再試行では ADMIN で接続せず、専用ユーザーを消さない。"""
+        (self.base / "database-ready").touch()
+        self.config.pop("adb_admin")
+        (self.base / "settings.json").write_text(json.dumps(self.config))
+        self.probe.return_value.returncode = 1
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("tnsnames.ora", "synthetic")
+            archive.writestr("ewallet.pem", "synthetic")
+        self.host.oci.database.DatabaseClient.return_value.generate_autonomous_database_wallet.return_value.data.content = data.getvalue()
+        self.host.prepare()
+        users = [call.kwargs["user"] for call in self.host.oracledb.connect.call_args_list]
+        self.assertNotIn("ADMIN", users)
+        self.database.assert_not_called()
 
     def test_public_image_is_pulled_without_login(self):
         """D-6379: 公開リポジトリはユーザー名を空にするとログインしない。"""

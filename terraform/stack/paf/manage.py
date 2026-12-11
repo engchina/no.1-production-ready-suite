@@ -1,74 +1,7 @@
-"""共有 ADB 内のこの PAF 配備のユーザーを管理する。DBA の情報はホストに送らない。"""
+"""PAF 専用ユーザー・プロファイル・所有台帳の確認・作成・削除。専用 VM の初回起動で host.py が ADMIN で呼ぶ（D-6371）。"""
 
-import contextlib
-import io
-import json
-import os
 import re
-import secrets
-import socket
-import sys
-import tempfile
 import time
-import zipfile
-from pathlib import Path
-from unittest.mock import patch
-
-
-def delegation_token(setting):
-    # Resource Manager の job は OCI_DELEGATION_TOKEN_FILE に無いパスを入れ、
-    # トークンそのものを OCI_obo_token（小文字まじり）に入れる。ファイルは在るときだけ読む。
-    for filename in (
-        setting("obo_token_path"),
-        os.environ.get("OCI_DELEGATION_TOKEN_FILE"),
-    ):
-        if filename and Path(filename).is_file():
-            return Path(filename).read_text().strip()
-    return setting("obo_token") or os.environ.get("OCI_obo_token")
-
-
-def clients(region):
-    import oci
-
-    def setting(name):
-        return os.getenv(f"TF_VAR_{name}") or os.getenv(f"OCI_{name.upper()}")
-
-    auth = (setting("auth") or "").lower()
-    if os.environ.get("OCI_RESOURCE_PRINCIPAL_VERSION"):
-        signer = oci.auth.signers.get_resource_principals_signer()
-        config = {"region": region}
-    elif token := delegation_token(setting):
-        signer = oci.auth.signers.InstancePrincipalsDelegationTokenSigner(
-            delegation_token=token
-        )
-        config = {"region": region}
-    elif auth == "instanceprincipal":
-        signer = oci.auth.signers.InstancePrincipalsSecurityTokenSigner()
-        config = {"region": region}
-    elif setting("user_ocid") and (
-        setting("private_key") or setting("private_key_path")
-    ):
-        signer = oci.signer.Signer(
-            tenancy=setting("tenancy_ocid"),
-            user=setting("user_ocid"),
-            fingerprint=setting("fingerprint"),
-            private_key_file_location=setting("private_key_path"),
-            private_key_content=setting("private_key"),
-            pass_phrase=setting("private_key_password"),
-        )
-        config = {"region": region}
-    else:
-        config = oci.config.from_file(
-            os.getenv("OCI_CONFIG_FILE", oci.config.DEFAULT_LOCATION),
-            os.getenv("OCI_CLI_PROFILE", "DEFAULT"),
-        )
-        config["region"] = region
-        signer = None
-    options = {"signer": signer} if signer is not None else {}
-    return (
-        oci.database.DatabaseClient(config, **options),
-        oci.core.ComputeClient(config, **options),
-    )
 
 
 def owned_names(cfg):
@@ -80,31 +13,7 @@ def owned_names(cfg):
     return (username, "AAI_RO_" + username), "PF_" + suffix, "PO_" + suffix
 
 
-def stop_owned_host(compute, cfg):
-    import oci
-
-    response = compute.get_instance(cfg["instance"])
-    vm = response.data
-    if (
-        vm.compartment_id != cfg["compartment"]
-        or vm.freeform_tags.get("paf-owner") != cfg["suffix"]
-    ):
-        raise ValueError("専用 VM の所有を照合できません。")
-    if vm.lifecycle_state in ("TERMINATED", "STOPPED"):
-        return
-    if vm.lifecycle_state == "RUNNING":
-        compute.instance_action(
-            vm.id, "SOFTSTOP", if_match=response.headers.get("etag")
-        )
-    oci.wait_until(
-        compute,
-        compute.get_instance(vm.id),
-        evaluate_response=lambda r: r.data.lifecycle_state in ("STOPPED", "TERMINATED"),
-        max_wait_seconds=900,
-    )
-
-
-def database_action(db, cfg, action, db_password, stop_host=None):
+def database_action(db, cfg, action, db_password, wait=False):
     names, profile, registry = owned_names(cfg)
     c = db.cursor()
     c.execute("SELECT SYS_CONTEXT('USERENV','SESSION_USER') FROM DUAL")
@@ -164,8 +73,8 @@ def database_action(db, cfg, action, db_password, stop_host=None):
         )
         if c.fetchone()[0]:
             raise ValueError("外部スキーマの参照制約があるため削除できません。")
-        if stop_host:
-            stop_host()
+        if wait:
+            # 置換前の VM のセッションが切れるのを待つ。
             for attempt in range(60):
                 c.execute(
                     "SELECT COUNT(*) FROM gv$session WHERE username IN (:a,:b)",
@@ -176,11 +85,8 @@ def database_action(db, cfg, action, db_password, stop_host=None):
                     break
                 time.sleep(5)
             else:
-                raise ValueError(
-                    "専用ユーザーのセッション終了後に、再度 Apply してください。"
-                )
-        if stop_host:
-            # 停止待ちの間にユーザーや参照制約が変わり得るため、最新の台帳から検査し直す。
+                raise ValueError("専用ユーザーのセッションが残っています。終了後に再試行します。")
+            # 待ちの間にユーザーや参照制約が変わり得るため、最新の台帳から検査し直す。
             return database_action(db, cfg, "delete", None)
         for name in reversed(names):
             if name in actual:
@@ -227,70 +133,3 @@ def database_action(db, cfg, action, db_password, stop_host=None):
     ):
         c.execute(f"GRANT {grant} TO {user}")
     c.execute(f"GRANT CREATE SESSION TO {companion}")
-
-
-def main(action):
-    import oci
-    import oracledb
-
-    if action not in ("check", "create", "delete"):
-        raise ValueError("管理操作が正しくありません。")
-    cfg = json.loads(os.environ["PAF_MANAGEMENT"])
-    adb, compute = clients(cfg["region"])
-    password = cfg["admin"]
-    wallet_password = secrets.token_hex(12) + "Aa1!"
-    details = oci.database.models.GenerateAutonomousDatabaseWalletDetails(
-        password=wallet_password, generate_type="SINGLE"
-    )
-    wallet = adb.generate_autonomous_database_wallet(cfg["adb"], details).data.content
-    with (
-        tempfile.TemporaryDirectory() as directory,
-        zipfile.ZipFile(io.BytesIO(wallet)) as z,
-    ):
-        for name in ("tnsnames.ora", "ewallet.pem"):
-            Path(directory, name).write_bytes(z.read(name))
-        params = oracledb.ConnectParams(
-            config_dir=directory,
-            wallet_location=directory,
-            wallet_password=wallet_password,
-        )
-        params.parse_connect_string(cfg["alias"])
-        target = params.host
-        original_resolver = socket.getaddrinfo
-
-        def resolve(host, *args, **kwargs):
-            return original_resolver(
-                cfg["private_ip"] if host == target else host, *args, **kwargs
-            )
-
-        # TLS の照合名を Wallet の元のホスト名に保ち、接続先の IP だけを ORM の転送先にする。
-        proxy = (
-            patch.object(socket, "getaddrinfo", resolve)
-            if cfg["private_ip"]
-            else contextlib.nullcontext()
-        )
-        with (
-            proxy,
-            oracledb.connect(user="ADMIN", password=password, params=params) as db,
-        ):
-            database_action(
-                db,
-                cfg,
-                action,
-                cfg["password"] if action == "create" else None,
-                lambda: stop_owned_host(compute, cfg),
-            )
-
-
-if __name__ == "__main__":
-    try:
-        main(sys.argv[1])
-    except Exception as error:  # noqa: BLE001 - 秘密を含み得る例外の全文を外に出さない。
-        # driver の全文に資格情報・DDL・接続先を展開しない。
-        detail = (
-            str(error)
-            if type(error) is ValueError and str(error).endswith("。")
-            else type(error).__name__
-        )
-        print(f"PAF の ADB 管理処理が失敗しました（{detail}）。", file=sys.stderr)
-        sys.exit(1)
