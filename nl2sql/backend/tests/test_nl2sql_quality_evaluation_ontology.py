@@ -96,9 +96,13 @@ class _Published:
             profile_id: str,
             release_id: str,
             allowed_columns: dict[str, list[str]] | None = None,
+            *,
+            question: str = "",
         ) -> str:
             self.context_calls.append((profile_id, release_id, allowed_columns))
-            return f"# 公開版 {release_id}\n" + json.dumps(allowed_columns, sort_keys=True)
+            return f"# 公開版 {release_id} {question}\n" + json.dumps(
+                allowed_columns, sort_keys=True
+            )
 
         monkeypatch.setattr(ontology_published_context, "published_context", published_context)
 
@@ -211,6 +215,27 @@ def test_evaluation_passes_production_ontology_context_to_each_engine(
     assert job.use_ontology_context is True
     assert job.ontology_release_id == "snapshot-synthetic-1"
     assert job.ontology_display_version == 7
+
+
+def test_each_question_retrieves_once_for_three_engines(monkeypatch: pytest.MonkeyPatch) -> None:
+    nl2sql, calls = _nl2sql(monkeypatch)
+    published = _Published(monkeypatch, nl2sql, "snapshot-synthetic")
+    evaluation = _evaluation(nl2sql)
+    submitted = evaluation.submit(
+        profile_id=_PROFILE_ID,
+        engines=_ENGINES,
+        repeat_count=1,
+        content=_xlsx(
+            [["A", "合成の質問A", "SELECT 1 FROM dual"], ["B", "合成の質問B", "SELECT 2 FROM dual"]]
+        ),
+        filename="cases.xlsx",
+    )
+    evaluation.run_job(job_id=submitted.job_id)
+    assert len(published.context_calls) == 2
+    for question in ("合成の質問A", "合成の質問B"):
+        assert {call["engine"] for call in calls if question in call["ontology_context"]} == set(
+            _ENGINES
+        )
 
 
 def test_evaluation_without_published_release_passes_no_context_like_production(
@@ -422,3 +447,54 @@ def test_legacy_running_evaluation_continues_without_ontology(
     assert job.use_ontology_context is None
     assert job.ontology_release_id == ""
     assert job.ontology_display_version is None
+
+
+def test_cancel_during_retrieval_stops_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    nl2sql, calls = _nl2sql(monkeypatch)
+    _Published(monkeypatch, nl2sql, "snapshot-synthetic")
+    evaluation = _evaluation(nl2sql)
+    submitted = evaluation.submit(
+        profile_id=_PROFILE_ID,
+        engines=_ENGINES,
+        repeat_count=1,
+        content=_xlsx([["A", "合成の質問", "SELECT 1 FROM dual"]]),
+        filename="cases.xlsx",
+    )
+    queries = []
+
+    def cancel(job: Any, question: str) -> str:
+        queries.append(question)
+        evaluation.cancel_job(job.job_id)
+        return "中止"
+
+    monkeypatch.setattr(evaluation, "_generation_ontology_context", cancel)
+    evaluation.run_job(job_id=submitted.job_id)
+    assert evaluation.get_job(submitted.job_id).status == QualityEvaluationStatus.CANCELLED
+    assert queries == ["合成の質問"] and not calls
+
+
+def test_one_retrieval_error_is_recorded_only_for_its_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    nl2sql, calls = _nl2sql(monkeypatch)
+    _Published(monkeypatch, nl2sql, "snapshot-synthetic")
+    evaluation = _evaluation(nl2sql)
+    submitted = evaluation.submit(
+        profile_id=_PROFILE_ID,
+        engines=_ENGINES,
+        repeat_count=1,
+        content=_xlsx([["A", "合成A", "SELECT 1 FROM dual"], ["B", "合成B", "SELECT 2 FROM dual"]]),
+        filename="cases.xlsx",
+    )
+
+    def context(job: Any, question: str) -> str:
+        if question == "合成A":
+            raise RuntimeError("取得に失敗")
+        return question
+
+    monkeypatch.setattr(evaluation, "_generation_ontology_context", context)
+    evaluation.run_job(job_id=submitted.job_id)
+    results = evaluation.list_results(job_id=submitted.job_id, limit=10).items
+    assert len(results) == 6
+    assert {r.case_no for r in results if r.generation_error} == {1}
+    assert len(calls) == 3

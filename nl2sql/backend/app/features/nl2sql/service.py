@@ -24159,6 +24159,7 @@ class Nl2SqlService:
             allowed=allowed,
             use_ontology_context=request.use_ontology_context,
             engine=request.engine,
+            question=request.generation_question,
         )
 
     def published_generation_ontology_context(
@@ -24169,6 +24170,7 @@ class Nl2SqlService:
         allowed: AllowedObjects | None,
         use_ontology_context: bool,
         engine: Nl2SqlEngine | None = None,
+        question: str = "",
     ) -> str | None:
         """SQL の生成の prompt に入れる公開版の ontology の文脈（無ければ None）。
 
@@ -24188,17 +24190,27 @@ class Nl2SqlService:
             markdown = ontology_runtime.published_markdown_for_revision(
                 business_release_id, profile_id=profile.id
             )
-            if allowed is not None:
+            schema_columns = None
+            if get_settings().oracle_deepsec_enabled:
+                from .ontology_definition_validation import schema_objects
+
+                schema_columns = schema_objects(
+                    json.loads(
+                        ontology_runtime.prepare_build_schema_context(profile.id).schema_context
+                    )
+                )
+            if allowed is not None or schema_columns is not None:
                 markdown = legacy_markdown_in_scope(
                     markdown,
                     profile_objects=self.profile_allowed_object_names(profile),
-                    allowed_tables=allowed.table_names,
-                    allowed_columns=allowed.columns,
+                    allowed_tables=allowed.table_names
+                    if allowed
+                    else self.profile_allowed_object_names(profile),
+                    allowed_columns=allowed.columns if allowed else {},
+                    schema_columns=schema_columns,
                 )
             return markdown or None
         if business_release_id:
-            import json
-
             from .ontology_definition_validation import schema_objects
             from .ontology_published_context import published_context
             from .ontology_router import ontology_runtime
@@ -24229,6 +24241,19 @@ class Nl2SqlService:
                 profile.id,
                 business_release_id,
                 {name: list(cols) for name, cols in columns.items()},
+                question=question,
+            )
+        if get_settings().oracle_deepsec_enabled:
+            current = self.published_generation_release_id(profile.id, use_ontology_context=True)
+            if not current:
+                return None
+            return self.published_generation_ontology_context(
+                profile=profile,
+                business_release_id=current,
+                allowed=allowed,
+                use_ontology_context=True,
+                engine=engine,
+                question=question,
             )
         try:
             # ontology_router imports nl2sql_service at module load time, so keep this lazy.
@@ -24752,6 +24777,29 @@ class Nl2SqlService:
                             started=step_started,
                             attempt=attempt,
                             skip_reason=grounding_skip_reason,
+                        )
+                    from .ontology_retrieval import RetrievedContext
+
+                    if ontology_graph is not None and isinstance(
+                        ontology_context, RetrievedContext
+                    ):
+                        from .ontology_models import OntologyEdge, OntologyNode
+
+                        nodes = [
+                            node
+                            for node in ontology_graph.nodes
+                            if ontology_context.matches_node(OntologyNode.model_validate(node))
+                        ]
+                        node_ids = {node["id"] for node in nodes}
+                        edges = [
+                            edge
+                            for edge in ontology_graph.edges
+                            if edge["source_node_id"] in node_ids
+                            and edge["target_node_id"] in node_ids
+                            and ontology_context.matches_edge(OntologyEdge.model_validate(edge))
+                        ]
+                        ontology_graph = ontology_graph.model_copy(
+                            update={"nodes": nodes, "edges": edges}
                         )
                     interpretation = self._build_interpretation_artifact(
                         request=request,
@@ -26424,7 +26472,7 @@ class Nl2SqlService:
             lines.append("```markdown")
             lines.append(
                 published_markdown
-                if len(published_markdown) <= 12000
+                if getattr(context, "business_release_id", "") or len(published_markdown) <= 12000
                 else f"{published_markdown[:12000]}\n... truncated ..."
             )
             lines.append("```")

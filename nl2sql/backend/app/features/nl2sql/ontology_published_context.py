@@ -49,6 +49,7 @@ def legacy_markdown_in_scope(
     profile_objects: Iterable[str],
     allowed_tables: Iterable[str],
     allowed_columns: Mapping[str, Iterable[str]],
+    schema_columns: dict[str, set[str]] | None = None,
 ) -> str:
     """旧形式の公開 Markdown は、Profile 全体を許可した実行にだけ渡す。
 
@@ -56,6 +57,12 @@ def legacy_markdown_in_scope(
     許可外の業務記述・物理名が prompt に入る。
     """
 
+    from app.settings import get_settings
+
+    if get_settings().oracle_deepsec_enabled and (
+        not schema_columns or actor_columns(schema_columns) != schema_columns
+    ):
+        return ""
     if any(list(columns) for columns in allowed_columns.values()):
         return ""
     requested = {object_match_key(name) for name in allowed_tables}
@@ -91,6 +98,32 @@ def _allowed_scope(allowed_columns: Mapping[str, Iterable[str]]) -> dict[str, se
     }
 
 
+def actor_columns(allowed: dict[str, set[str]]) -> dict[str, set[str]]:
+    """要求の範囲とログイン中の利用者の適用済み SELECT Data Grant の積を取る。"""
+    from app.security.request_actor import current_actor_context
+    from app.security.service import get_security_service
+    from app.settings import get_settings
+
+    if not get_settings().oracle_deepsec_enabled:
+        return allowed
+    actor = current_actor_context()
+    if not actor.user_uuid:
+        return {}
+    principal = get_security_service().principal_for_worker(actor.user_uuid)
+    if principal.is_system_admin:
+        return allowed
+    grants: dict[str, set[str]] = {}
+    for grant in principal.data_entitlements:
+        if grant.apply_status == "APPLIED" and grant.capability == "SELECT":
+            key = object_match_key(f"{grant.target_owner}.{grant.target_object}")
+            grants.setdefault(key, set()).update(
+                object_match_key(col) for col in grant.column_names
+            )
+    return {
+        key: visible for key, cols in allowed.items() if (visible := cols & grants.get(key, set()))
+    }
+
+
 def _mappings_visible(definition: Any, allowed: dict[str, set[str]]) -> bool:
     return all(
         mapping_object_key(m) in allowed
@@ -121,6 +154,8 @@ def published_context(
     profile_id: str,
     release_id: str,
     allowed_columns: dict[str, list[str]] | None = None,
+    *,
+    question: str = "",
 ) -> str:
     # 空 ID は旧 session。最新公開版で過去の問い合わせを再解釈しない。
     if not release_id:
@@ -144,10 +179,32 @@ def published_context(
 
         columns = schema_objects(json.loads(schema_context))
         allowed = _allowed_scope(allowed_columns if allowed_columns is not None else columns)
+        allowed = actor_columns(allowed)
         if "semantic_layer" in snapshot:
+            from app.settings import get_settings
+
+            from .ontology_retrieval import RetrievedContext, published_semantic_context
             from .ontology_semantic_layer import full_context
 
-            return full_context(snapshot["semantic_layer"], allowed, columns)
+            if not allowed:
+                return RetrievedContext("", set(), {})
+            complete = bool(columns) and all(
+                set(cols) <= allowed.get(name, set()) for name, cols in columns.items()
+            )
+            if question.strip() and get_settings().nl2sql_ontology_context_mode == "retrieve":
+                return published_semantic_context(
+                    snapshot["semantic_layer"], allowed, full_scope=complete, question=question
+                )
+            layer = snapshot["semantic_layer"]
+            full_schema = full_context(
+                {**layer, "qa_pairs": [], "business_text": ""}, allowed, columns
+            )
+            return published_semantic_context(
+                layer, allowed, full_scope=complete, question=question, full_schema=full_schema
+            )
+        full_scope = all(
+            name in allowed and set(cols) <= allowed[name] for name, cols in columns.items()
+        )
         definitions = {d.api_name: d for d in DEFINITIONS.validate_python(snapshot["definitions"])}
         selected = {
             name: d
@@ -164,10 +221,6 @@ def published_context(
                 if any(ref not in selected for ref in refs):
                     selected.pop(name)
                     changed = True
-        # 自由記述に隠れた物理参照を漏らさないよう、scope を絞った場合は Q/A の節を渡さない。
-        full_scope = all(
-            name in allowed and set(cols) <= allowed[name] for name, cols in columns.items()
-        )
         # LLM には公開した定義から作る業務の知識だけを渡す（下書きの Markdown の書き方・
         # 内部の情報・中身の無い節を渡さない。#1720）。
         from .ontology_build import qa_markdown_sections
@@ -188,7 +241,7 @@ def published_context(
             json.loads(str(runtime.prepare_build_schema_context(profile_id).schema_context))
         )
         allowed_columns = {name: list(columns) for name, columns in schema.items()}
-    allowed = _allowed_scope(allowed_columns)
+    allowed = actor_columns(_allowed_scope(allowed_columns))
     definitions = {d.api_name: d for d in bundle.definitions}
     selected = {}
     for name, d in definitions.items():

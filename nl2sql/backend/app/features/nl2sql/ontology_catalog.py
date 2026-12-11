@@ -110,7 +110,9 @@ class OntologyRetrievalHit(OntologyContract):
     score: float = Field(ge=0.0)
     matched_terms: list[str] = Field(default_factory=list)
     sources: list[
-        Literal["business_name", "alias", "technical_name", "comment", "glossary", "embedding"]
+        Literal[
+            "business_name", "alias", "technical_name", "comment", "glossary", "embedding", "rerank"
+        ]
     ] = Field(  # noqa: E501
         default_factory=list
     )

@@ -674,6 +674,7 @@ def build_requirement_context(
     today: date,
     conversation: Sequence[Mapping[str, str]] = (),
     attachments: AttachmentContext | None = None,
+    retrieve_concepts: Callable[[dict[str, list[str]]], str | None] | None = None,
 ) -> RequirementContext:
     """業務プロファイルの範囲の Schema・関係・業務の文脈を集める（代表値・件数は入れない）。
 
@@ -794,7 +795,25 @@ def build_requirement_context(
         "few_shot_examples": profile.few_shot_examples[:5],
         "default_row_limit": profile.default_row_limit,
     }
-    concepts = _ontology_concepts(ontology, view, tables)
+    retrieved = (
+        retrieve_concepts(
+            {
+                key: [
+                    catalog_match_key(col.name) for col in info.columns.values() if not col.masked
+                ]
+                for key, info in tables.items()
+            }
+        )
+        if retrieve_concepts is not None
+        else None
+    )
+    concepts = (
+        _ontology_concepts(ontology, view, tables)
+        if retrieved is None
+        else [{"description_ja": retrieved}]
+        if retrieved
+        else []
+    )
     corpus_parts: list[str] = [profile.description, *profile.sql_rules]
     corpus_parts.extend(f"{term} {definition}" for term, definition in profile.glossary.items())
     for example in profile.few_shot_examples[:5]:
