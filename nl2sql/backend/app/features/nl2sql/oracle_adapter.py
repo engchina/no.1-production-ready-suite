@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -1417,6 +1418,50 @@ class OracleNl2SqlAdapter:
         if not is_user_visible_schema_object(identity.owner, identity.object_name):
             raise OracleAdapterError(SYSTEM_OBJECT_BLOCKED_MESSAGE)
         return identity
+
+    def evaluation_check_constraints(self, tables: list[SchemaTable]) -> list[dict[str, Any]]:
+        """採点用に、対象表の有効かつ検証済みの CHECK を辞書からだけ読み取る。"""
+        from .schema_constraint_context import visible_check_constraint
+
+        if not tables:
+            return []
+        records = []
+        try:
+            with self.connection() as connection, connection.cursor() as cursor:
+                visible = {(t.owner, t.table_name): t for t in tables}
+                for batch in batched(visible, 100):
+                    scope, binds = self._object_key_filter(
+                        "c.owner", "c.table_name", set(batch), prefix="judge"
+                    )
+                    # VC 版は途中で切れる。LONG の本文は GROUP BY に含めず、列を Python でまとめる。
+                    cursor.execute(
+                        "SELECT c.owner, c.table_name, c.constraint_name, "  # nosec B608
+                        "c.search_condition, k.column_name "
+                        "FROM all_constraints c JOIN all_cons_columns k "
+                        "ON k.owner=c.owner AND k.table_name=c.table_name "
+                        "AND k.constraint_name=c.constraint_name "
+                        "WHERE c.constraint_type='C' AND c.status='ENABLED' "
+                        "AND c.validated='VALIDATED' "
+                        "AND c.origin_con_id=TO_NUMBER(SYS_CONTEXT('USERENV','CON_ID')) " + scope,
+                        binds,
+                    )
+                    conditions: dict[tuple[str, str, str], tuple[str, set[str]]] = {}
+                    for owner, table_name, name, condition, column in cursor:
+                        if isinstance(condition, str):
+                            key = owner, table_name, name
+                            conditions.setdefault(key, (condition, set()))[1].add(column)
+                    for (owner, table_name, _), (condition, columns) in conditions.items():
+                        record = visible_check_constraint(
+                            visible[owner, table_name], condition, columns
+                        )
+                        if record:
+                            records.append(record)
+        except Exception as exc:
+            logger.warning(
+                "evaluation_check_dictionary_unavailable", extra={"error_type": type(exc).__name__}
+            )
+            return []
+        return records
 
     def _load_constraints(
         self,
