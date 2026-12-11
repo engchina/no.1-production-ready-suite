@@ -4,6 +4,7 @@ status: approved
 decided: 2026-12-11
 issue: 6347
 guards:
+  - nl2sql/backend/tests/test_settings_env_reload.py
   - nl2sql/backend/tests/test_result_unit_publication.py
   - nl2sql/backend/tests/test_nl2sql_ontology_semantic_layer.py
   - nl2sql/backend/tests/test_nl2sql_db_profiling.py
@@ -65,6 +66,7 @@ guards:
 **判断の基準と進め方**
 
 - 置き換えてよい基準: SQL 生成の評価で、正確性が今より悪くならず、少しでも良くなること。比べ終わるまでは設定で古い方式に切り替えられるよう残し、基準を満たしたら古い方式を消す。
+- 比較期間中の既定は従来の構築（`legacy`）と全文の受け渡し（`full`）にする。
 - 構築を先に替えて今の渡し方のまま評価し、その後で渡し方を替えてもう一度評価する。
 - SQL 生成の評価は、本番の SQL の生成のジョブ（チャット・SQL 生成・MCP）と同じ組み立てで、評価の対象の業務プロファイルの公開版の ontology の文脈を 3 エンジンへ渡す。測った公開版（ID と版番号）を評価の記録に残す。渡さない評価は設定で明示して選ぶ（#6348）。
 
@@ -96,6 +98,7 @@ guards:
 
 - `nl2sql/backend/tests/test_result_unit_publication.py`（D-6347。明示確認した単位の公開元、改ざんの検出、管理用診断の分離）
 
+- `nl2sql/backend/tests/test_settings_env_reload.py`（設定を指定しない場合の比較期間中の既定）
 - `nl2sql/backend/tests/test_nl2sql_quality_evaluation_ontology.py`（D-6347。評価の生成が本番と同じ公開版の文脈を 3 エンジンへ渡す・公開版が無いときは本番と同じく渡さない・渡さない評価は明示して選ぶ・測った公開版が記録に残る）
 - `nl2sql/backend/tests/test_nl2sql_db_profiling.py`（採取の除外と上書き、差分の再取得、コメント・アノテーション・ドメインの SQL、Select AI の既定）
 
