@@ -374,7 +374,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         super().__init__(db)
         self.generated_sql = generated_sql
         self.questions: list[str] = []
-        self.attributes: list[dict[str, str] | None] = []
+        self.attributes: list[dict[str, Any] | None] = []
         self.actions: list[str] = []
 
     def generate_select_ai_sql(
@@ -383,7 +383,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         profile_name: str,
         question: str,
         action: str = "showsql",
-        attributes: dict[str, str] | None = None,
+        attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
         del profile_name, call_timeout_seconds
@@ -397,7 +397,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         *,
         profile_name: str,
         question: str,
-        attributes: dict[str, str] | None = None,
+        attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
         del profile_name, call_timeout_seconds
@@ -428,7 +428,7 @@ class _FailingSelectAiOracleAdapter(_QuestionCaptureOracleAdapter):
         profile_name: str,
         question: str,
         action: str = "showsql",
-        attributes: dict[str, str] | None = None,
+        attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
         del profile_name, action, attributes, call_timeout_seconds

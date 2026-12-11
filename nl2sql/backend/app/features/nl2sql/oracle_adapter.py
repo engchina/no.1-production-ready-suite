@@ -3966,7 +3966,7 @@ class OracleNl2SqlAdapter:
         profile_name: str,
         question: str,
         action: str = "showsql",
-        attributes: dict[str, str] | None = None,
+        attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
         """Oracle Select AI profile で DBMS_CLOUD_AI.GENERATE の生テキストを返す。
@@ -4045,7 +4045,7 @@ class OracleNl2SqlAdapter:
         profile_name: str,
         question: str,
         action: str = "showsql",
-        attributes: dict[str, str] | None = None,
+        attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
         """Oracle Select AI profile で SQL を生成する。"""
@@ -4063,7 +4063,7 @@ class OracleNl2SqlAdapter:
         *,
         profile_name: str,
         question: str,
-        attributes: dict[str, str] | None = None,
+        attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
         """Oracle Select AI profile の showprompt 結果を返す。"""
