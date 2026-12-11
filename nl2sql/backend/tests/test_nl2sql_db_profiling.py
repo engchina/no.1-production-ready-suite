@@ -863,6 +863,8 @@ class _ProfilingRefreshAdapter(_RefreshAdapter):
 
         yield query
 
+    management_profiling_query = profiling_query
+
 
 def _profiling_table(name: str) -> SchemaTable:
     return SchemaTable(
@@ -1092,38 +1094,79 @@ def test_deepsec_hides_persisted_and_cached_samples_before_refresh(
     assert not adapter.profiled_sql
 
 
-def test_deepsec_metadata_samples_stay_in_actor_response(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.security.request_actor import actor_scope, current_actor_context
-
-    class ActorAdapter(_ProfilingRefreshAdapter):
-        @contextmanager
-        def profiling_query(self) -> Iterator[Any]:
-            actor = current_actor_context().user_uuid
-            assert actor
-
-            def query(sql: str) -> tuple[list[str], list[tuple[str]]]:
-                self.profiled_sql.append(sql)
-                return _quoted_names(sql), [(actor,)]
-
-            yield query
+def test_deepsec_management_samples_are_saved_separately_and_invalidated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class ManagementAdapter(_ProfilingRefreshAdapter):
+        def profiling_query(self) -> Any:
+            pytest.fail("管理の採取が actor の接続を使っています")
 
     catalog = SchemaCatalog(refreshed_at="next", tables=[_profiling_table("A")])
-    adapter = ActorAdapter({("APP", "A"): "v1"}, catalog)
+    adapter = ManagementAdapter({("APP", "A"): "v1"}, catalog)
     service, repo = _profiling_service(adapter)
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
-    request = MetadataInputsRequest(targets=_targets("A"))
-    for actor in ("user-a", "user-b"):
-        with actor_scope(actor):
-            response = service.load_metadata_inputs(request)
-        status, email = response.objects[0].columns
-        assert status.sample_values == [actor]
-        assert not email.sample_values
-        assert email.profile and email.profile.sampling == "pii"
-        stored = repo.get_schema_object("APP", "A")
-        assert stored and not stored.table.profiled_at
-        assert not service.get_catalog().tables[0].columns[0].sample_values
-    assert not service.load_metadata_inputs(request).objects[0].columns[0].sample_values
-    assert len(adapter.profiled_sql) == 2
+    [item] = service.load_metadata_inputs(MetadataInputsRequest(targets=_targets("A"))).objects
+    status, email = item.columns
+    assert status.sample_values
+    assert not email.sample_values
+    assert email.profile and email.profile.sampling == "pii"
+    detail = repo.get_schema_object("APP", "A")
+    assert detail is not None and not detail.table.profiled_at
+    assert not service.get_catalog().tables[0].columns[0].sample_values
+    [managed] = service.management_profile_tables([detail.table])
+    assert managed.columns[0].sample_values == status.sample_values
+    assert len(adapter.profiled_sql) == 1
+    before = repo.get_catalog_head().catalog_version
+    service.save_schema_sampling_rule(
+        SchemaSamplingRuleRequest(
+            owner="APP", object_name="A", column_name="STATUS", sampling="exclude"
+        )
+    )
+    assert not service.management_profile_tables([detail.table])[0].columns[0].sample_values
+    assert not repo.save_management_samples({"stale": {}}, expected_version=before)
+
+
+def test_normal_refresh_and_management_sampling_do_not_share_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class SeparateAdapter(_ProfilingRefreshAdapter):
+        @contextmanager
+        def management_profiling_query(self) -> Iterator[Any]:
+            yield lambda sql: (_quoted_names(sql), [("management-only",)])
+
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
+    adapter = SeparateAdapter(
+        {("APP", "A"): "v1"}, SchemaCatalog(refreshed_at="next", tables=[_profiling_table("A")])
+    )
+    service, repository = _profiling_service(adapter)
+    [item] = service.load_metadata_inputs(MetadataInputsRequest(targets=_targets("A"))).objects
+    assert item.columns[0].sample_values == ["management-only"]
+    detail = repository.get_schema_object("APP", "A")
+    assert detail and detail.table.columns[0].sample_values == ["STATUS-1", "STATUS-2"]
+    [managed] = service.management_profile_tables([detail.table])
+    assert managed.columns[0].sample_values == ["management-only"]
+
+
+def test_management_cursor_uses_only_dedicated_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+
+    adapter = OracleNl2SqlAdapter(get_settings())
+    connection = MagicMock()
+    connection.call_timeout = 100
+    manager = MagicMock()
+    manager.__enter__.return_value = connection
+    monkeypatch.setattr(adapter, "connection", lambda: manager)
+    monkeypatch.setattr(adapter, "user_data_connection", lambda **kwargs: pytest.fail("利用者接続"))
+    with adapter.management_profiling_query() as query:
+        query("SELECT 1 FROM DUAL")
+        assert (
+            connection.call_timeout
+            == get_settings().nl2sql_schema_profiling_query_timeout_seconds * 1000
+        )
+    connection.cursor.return_value.__enter__.return_value.execute.assert_called_once_with(
+        "SELECT 1 FROM DUAL"
+    )
+    assert connection.call_timeout == 100
 
 
 def test_rule_read_failure_prevents_sampling(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -144,6 +144,12 @@ class _FakeLegacyNl2SqlService:
             ],
         )
 
+    def _use_oracle_runtime(self) -> bool:
+        return False
+
+    def management_profile_tables(self, tables: list[SchemaTable]) -> list[SchemaTable]:
+        return tables
+
     def get_catalog(self) -> SchemaCatalog:
         return self.catalog
 
@@ -363,9 +369,11 @@ def test_markdown_state_does_not_show_global_published_revision_before_profile_w
     assert state.published_markdown == ""
 
 
+@pytest.mark.parametrize("deepsec", [False, True])
 def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
+    deepsec: bool,
 ) -> None:
     runtime, _store, legacy = harness
     legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
@@ -386,6 +394,7 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
     )
     from app.settings import get_settings
 
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
     parser = Parser(model())
     first_state = runtime.save_ontology_markdown_draft(
@@ -408,6 +417,25 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
         None,
     )
     published_state = runtime.ontology_markdown_state("sales")
+    if deepsec:
+        assert runtime.published_release_id("sales") == published.revision_id
+        projected = workspace.snapshot("sales", published.revision_id)
+        assert projected and "APP.ORDERS" in projected["markdown"]
+        assert "受注番号で識別" not in str(projected)
+        assert "受注番号で識別" in published_state.published_markdown
+        assert projected["definitions"] == [] and projected["artifacts"] == {}
+        assert (
+            not {"management", "unit_review_records", "data_report", "findings"} & projected.keys()
+        )
+        again = workspace.prepare("sales", published_state.draft_etag, "same-draft", None)
+        workspace.run_preparation("sales", again["id"])
+        checked = workspace.preparation("sales", again["id"])
+        assert checked["status"] == "ready" and checked["differences"] == []
+        _, base = runtime.build_proposal_scope("sales", schema_fingerprint="")
+        assert (
+            published_state.draft_revision
+            and base.revision.parent_revision_id == published_state.draft_revision.id
+        )
     assert published_state.draft_revision is not None
     assert first_state.draft_revision is not None
     assert published_state.draft_revision.id == first_state.draft_revision.id
@@ -1975,23 +2003,14 @@ def test_build_job_fails_fast_when_db_profile_scope_is_empty(
     legacy.catalog = SchemaCatalog(refreshed_at="2026-07-12T00:00:00Z", tables=[])
 
     service = OntologyBuildService(runtime)
-    job = service.start("sales", business_text="受注は顧客に紐づく。")
-    finished = _wait_for_job(service, job.id)
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
 
-    assert finished.status == OntologyBuildStatus.FAILED
-    assert "DB schema catalog" in finished.error_message_ja
-    assert "DB 構造を再取得" in finished.error_message_ja
+    with pytest.raises(OntologyGateBlockedError) as failure:
+        service.start("sales", business_text="合成の指示")
+    assert failure.value.code == "ONTOLOGY_PROFILE_SCOPE_UNREADABLE"
+    assert all(table in failure.value.message_ja for table in legacy.profile.allowed_tables)
     assert client.calls == []
-    schema_step = next(
-        step for step in finished.steps if step.name == OntologyBuildStepName.SCHEMA_CONTEXT
-    )
-    assert schema_step.status == OntologyBuildStepStatus.FAILED
-    assert schema_step.detail_ja == "profile 範囲に DB 表・ビューがありません。"
-    assert all(
-        step.status == OntologyBuildStepStatus.SKIPPED
-        for step in finished.steps
-        if step.name != OntologyBuildStepName.SCHEMA_CONTEXT
-    )
+    assert not service.list_profile_jobs("sales")
 
 
 def test_build_job_uses_latest_schema_when_published_profile_scope_is_stale(

@@ -506,11 +506,19 @@ def test_job_published_context_scope_does_not_uppercase_allowed_objects(
     monkeypatch.setattr(
         published,
         "published_context",
-        lambda _runtime, _profile_id, _release_id, columns: captured.update(columns) or "md",
+        lambda _runtime, _profile_id, _release_id, columns, **_kwargs: (
+            captured.update(columns) or "md"
+        ),
     )
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     request = type(
-        "Request", (), {"use_ontology_context": True, "engine": Nl2SqlEngine.SELECT_AI}
+        "Request",
+        (),
+        {
+            "use_ontology_context": True,
+            "engine": Nl2SqlEngine.SELECT_AI,
+            "generation_question": "合成の質問",
+        },
     )()
 
     result = service._job_published_ontology_markdown(  # noqa: SLF001 - unit boundary

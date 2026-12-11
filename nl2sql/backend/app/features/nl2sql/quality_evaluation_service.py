@@ -12,6 +12,7 @@ import time
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -958,7 +959,6 @@ class QualityEvaluationService:
                 if pinned is None:
                     return
                 job = pinned
-                ontology_context = self._generation_ontology_context(job)
                 done = {
                     (item.case_no, item.engine.value, item.repetition_no)
                     for item in self._repository.all_results(job.job_id)
@@ -979,7 +979,6 @@ class QualityEvaluationService:
                         pending,
                         bridge=bridge,
                         concurrency=concurrency,
-                        ontology_context=ontology_context,
                     )
                 if not finished:
                     return
@@ -1133,22 +1132,30 @@ class QualityEvaluationService:
         )
         return saved
 
-    def _generation_ontology_context(self, job: QualityEvaluationJobRecord) -> str | None:
+    def _generation_ontology_context(
+        self, job: QualityEvaluationJobRecord, question: str
+    ) -> str | None:
         """固定した公開版から、SQL の生成のジョブと同じ組み立てで ontology の文脈を作る（#6348）。
 
-        文脈は業務プロファイルの許可範囲と公開版で決まり、ケースごとに変わらないため、
-        job の実行ごとに 1 回だけ作る。
+        同じ質問の試行は全エンジンで同じ検索結果を使う。
         """
 
         profile = self._nl2sql.get_profile(job.profile_id)
         allowed = self._nl2sql.resolve_allowed_objects(job.profile_id, AllowedObjects())
-        return self._nl2sql.published_generation_ontology_context(
-            profile=profile,
-            business_release_id=job.ontology_release_id or "",
-            allowed=allowed,
-            # None（#6348 より前の記録）は渡さない。
-            use_ontology_context=job.use_ontology_context is True,
-        )
+        from contextlib import nullcontext
+
+        from app.security.request_actor import actor_scope
+
+        scope = actor_scope(job.actor_user_uuid) if job.actor_user_uuid else nullcontext()
+        with scope:
+            return self._nl2sql.published_generation_ontology_context(
+                profile=profile,
+                business_release_id=job.ontology_release_id or "",
+                question=question,
+                allowed=allowed,
+                # None（#6348 より前の記録）は渡さない。
+                use_ontology_context=job.use_ontology_context is True,
+            )
 
     def _run_attempts(
         self,
@@ -1157,7 +1164,6 @@ class QualityEvaluationService:
         *,
         bridge: SyncBoundedCaller,
         concurrency: int,
-        ontology_context: str | None = None,
     ) -> bool:
         """試行を ``concurrency`` まで並べて実行する（#2059）。
 
@@ -1170,6 +1176,27 @@ class QualityEvaluationService:
         take_lock = threading.Lock()
         stop = threading.Event()
         errors: list[BaseException] = []
+
+        contexts: dict[str, Future[str | None]] = {}
+
+        def context_for(question: str) -> str | None:
+            with take_lock:
+                result = contexts.get(question)
+                if result is None:
+                    result = pool.submit(
+                        contextvars.copy_context().run,
+                        self._generation_ontology_context,
+                        job,
+                        question,
+                    )
+                    contexts[question] = result
+            # 取得中も lease を保ち、中止・所有者の交代後に生成を始めない。
+            while not wait([result], timeout=min(10.0, self._attempt_lease_seconds(job) / 3)).done:
+                if not self._heartbeat_current_attempt(job):
+                    raise _QualityEvaluationWorkerFenceLost
+            if not self._heartbeat_current_attempt(job):
+                raise _QualityEvaluationWorkerFenceLost
+            return result.result()
 
         def work() -> None:
             while not stop.is_set():
@@ -1186,7 +1213,7 @@ class QualityEvaluationService:
                         repetition,
                         bridge=bridge,
                         concurrency=concurrency,
-                        ontology_context=ontology_context,
+                        context_for=context_for,
                     ):
                         stop.set()
                         return
@@ -1205,10 +1232,13 @@ class QualityEvaluationService:
             )
             for index in range(max(1, min(concurrency, len(pending))))
         ]
-        for worker in workers:
-            worker.start()
-        for worker in workers:
-            worker.join()
+        with ThreadPoolExecutor(
+            max_workers=len(workers), thread_name_prefix="nl2sql-retrieval"
+        ) as pool:
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join()
         if errors:
             aborted = next((e for e in errors if isinstance(e, BoundedCallAborted)), None)
             raise aborted or errors[0]
@@ -1223,7 +1253,7 @@ class QualityEvaluationService:
         *,
         bridge: SyncBoundedCaller,
         concurrency: int,
-        ontology_context: str | None = None,
+        context_for: Callable[[str], str | None],
     ) -> bool:
         """1 つの試行を始めて結果を保存する。続けてよければ True。"""
         started = self._start_running_attempt(
@@ -1237,7 +1267,7 @@ class QualityEvaluationService:
             engine,
             repetition,
             bridge=bridge,
-            ontology_context=ontology_context,
+            context_for=context_for,
         )
         return self._save_attempt_result(started, result)
 
@@ -1497,7 +1527,7 @@ class QualityEvaluationService:
         repetition: int,
         *,
         bridge: SyncBoundedCaller | None = None,
-        ontology_context: str | None = None,
+        context_for: Callable[[str], str | None],
     ) -> QualityEvaluationResult:
         total_started = time.perf_counter()
         generated_sql = ""
@@ -1508,6 +1538,7 @@ class QualityEvaluationService:
         timeout_seconds = self._attempt_timeout_seconds(job)
         generation_started = time.perf_counter()
         try:
+            ontology_context = context_for(case.question)
             engine_runner = self._engine_runner
             generated = self._bounded_call(
                 bridge,
@@ -1531,7 +1562,7 @@ class QualityEvaluationService:
             ).strip()
             if not generated_sql:
                 raise RuntimeError("選択された engine が SQL を返しませんでした。")
-        except BoundedCallAborted:
+        except (BoundedCallAborted, _QualityEvaluationWorkerFenceLost):
             raise
         except Exception as exc:
             generation_error = self._attempt_error_message(
@@ -1661,7 +1692,7 @@ class QualityEvaluationService:
     ) -> QualityEvaluationJudge:
         profile = self._nl2sql.get_profile(profile_id)
         allowed = self._nl2sql.resolve_allowed_objects(profile_id, AllowedObjects())
-        catalog = self._nl2sql._generation_schema_catalog(profile, allowed)  # noqa: SLF001
+        catalog = self._nl2sql._generation_schema_catalog(profile, allowed, for_model=True)  # noqa: SLF001
         schema_context = self._nl2sql._enterprise_ai_schema_context(  # noqa: SLF001
             profile=profile,
             allowed=allowed,

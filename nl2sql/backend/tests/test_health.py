@@ -1304,14 +1304,21 @@ def test_job_ontology_uses_only_selected_profile_published_markdown(
     requested_profile_ids: list[str] = []
     published_markdown = "# 公開版\n\n- 社員は EMPLOYEE に対応する。"
 
-    def markdown_state(profile_id: str) -> SimpleNamespace:
+    def release_id(profile_id: str) -> str:
         requested_profile_ids.append(profile_id)
-        return SimpleNamespace(
-            draft_markdown="# 下書き",
-            published_markdown=published_markdown,
-        )
+        return "ontology_revision_synthetic"
 
-    monkeypatch.setattr(ontology_router.ontology_runtime, "ontology_markdown_state", markdown_state)
+    monkeypatch.setattr(ontology_router.ontology_runtime, "published_release_id", release_id)
+    monkeypatch.setattr(
+        ontology_router.ontology_runtime,
+        "published_markdown_for_revision",
+        lambda revision, *, profile_id: published_markdown if profile_id == profile.id else "",
+    )
+    monkeypatch.setattr(
+        ontology_router.ontology_runtime,
+        "ontology_markdown_state",
+        lambda *_: pytest.fail("問い合わせから管理用の下書きを参照してはならない"),
+    )
     monkeypatch.setattr(
         ontology_router.ontology_runtime,
         "_interpret_question",
@@ -2085,6 +2092,26 @@ def test_oracle_adapter_generate_select_ai_sql_binds_unicode_attributes() -> Non
     assert "attributes => :attributes" in fake_db.executed[-1]
     params = fake_db.executed_params[-1] or {}
     assert '"role": "財務 SQL アシスタント"' in str(params["attributes"])
+
+
+@pytest.mark.parametrize("deepsec", [False, True])
+@pytest.mark.parametrize("comments", [False, True])
+@pytest.mark.parametrize("annotations", [False, True])
+def test_select_ai_dictionary_attributes_follow_the_profile(
+    deepsec: bool, comments: bool, annotations: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_db = _FakeOracleDb()
+    adapter = _FakeRuntimeOracleAdapter(fake_db)
+    monkeypatch.setattr(adapter.settings, "oracle_deepsec_enabled", deepsec)
+    service = Nl2SqlService(store=MemoryNl2SqlStore())
+    profile = service.get_profile(None).model_copy(deep=True)
+    profile.select_ai_config.comments = comments
+    profile.select_ai_config.annotations = annotations
+    attributes = service.build_select_ai_profile_attributes(profile)
+    assert (attributes["comments"], attributes["annotations"]) == (comments, annotations)
+    adapter.generate_select_ai_text(profile_name="SYNTHETIC_PROFILE", question="件数")
+    params = fake_db.executed_params[-1]
+    assert params and "attributes" not in params
 
 
 def test_oracle_adapter_generate_select_ai_sql_applies_call_timeout_override() -> None:

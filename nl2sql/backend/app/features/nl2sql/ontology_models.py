@@ -1032,6 +1032,16 @@ class QaPair(OntologyContract):
     question: str = Field(min_length=1)
     sql: str = Field(min_length=1)
     note_ja: str = ""
+    source_file: str = ""
+    sheet: str = ""
+    row: int | None = None
+
+    def location(self) -> str:
+        return " / ".join(
+            x
+            for x in (self.source_file, self.sheet, f"{self.row} 行目" if self.row else "Q/A")
+            if x
+        )
 
 
 class OntologyBuildStepName(StrEnum):

@@ -21,6 +21,8 @@ from app.features.nl2sql.object_visibility import (
     filter_user_visible_catalog,
     is_user_visible_object_name,
     is_user_visible_schema_object,
+    physical_catalog_table,
+    runtime_catalog_table,
     system_object_prefix_sql_filters,
 )
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
@@ -44,6 +46,23 @@ def _table(name: str, *, table_type: str = "table", owner: str = "APP") -> Schem
             )
         ],
     )
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_runtime_and_published_physical_projection(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", enabled)
+    table = _table("T1")
+    column = table.columns[0]
+    column.sample_values = ["合成の値"]
+    column.logical_name = column.comment = column.domain_name = "合成の値"
+    table.logical_name = table.comment = table.view_definition = "合成の値"
+    table.constraints = ["合成の値"]
+    table.row_count = 10
+    assert physical_catalog_table(table) == _table("T1")
+    assert runtime_catalog_table(table) == (_table("T1") if enabled else table)
+    assert column.sample_values == ["合成の値"]
 
 
 def test_object_name_visibility_rejects_dollar_and_hash_markers() -> None:
