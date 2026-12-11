@@ -58,6 +58,10 @@ class _Cursor:
             self.rows = [tuple(state["existing"])] if state.get("existing") else []
         elif "FROM DBA_ROLE_PRIVS" in upper:
             self.rows = [(1 if (binds or {}).get("role") in state.get("roles", []) else 0,)]
+        elif "FROM DBA_TAB_PRIVS" in upper:
+            b = binds or {}
+            key = f"{b.get('privilege')} ON {b.get('owner')}.{b.get('name')}"
+            self.rows = [(1 if key in state.get("tab_privs", []) else 0,)]
         elif "FROM SESSION_PRIVS" in upper:
             self.rows = [(name,) for name in state.get("session_privs", ALL_PRIVS)]
         elif upper.startswith("CREATE USER"):
@@ -327,12 +331,15 @@ run_apply_aidp() {
 }
 aidp_write_privs='"session_privs": ["CREATE SESSION", "CREATE TABLE"]'
 
-# 9a. plan: 書き込みあり（既定）は DWROLE と quota、なしは quota 0 で DWROLE を付けない。PDB_DBA は付けない。
+# 9a. plan: 書き込みあり（既定）は DWROLE・Oracle Text（CTXAPP・CTX_DDL。#6424）と quota、なしは quota 0 でどれも
+#     付けない。PDB_DBA は付けない。
 plan="$("${python_bin}" "${script}" plan-aidp)"
 expected_plan='CREATE USER ADB_AIDP_USER IDENTIFIED BY "<password>" DEFAULT TABLESPACE DATA QUOTA UNLIMITED ON DATA PROFILE ORA_APP_PROFILE;
 GRANT CREATE SESSION TO ADB_AIDP_USER;
 GRANT READ, WRITE ON DIRECTORY DATA_PUMP_DIR TO ADB_AIDP_USER;
-GRANT DWROLE TO ADB_AIDP_USER;'
+GRANT DWROLE TO ADB_AIDP_USER;
+GRANT CTXAPP TO ADB_AIDP_USER;
+GRANT EXECUTE ON CTXSYS.CTX_DDL TO ADB_AIDP_USER;'
 [ "${plan}" = "${expected_plan}" ] || fail "plan-aidp: ${plan}"
 plan="$("${python_bin}" "${script}" plan-aidp --read-only)"
 expected_plan='CREATE USER ADB_AIDP_USER IDENTIFIED BY "<password>" DEFAULT TABLESPACE DATA QUOTA 0 ON DATA PROFILE ORA_APP_PROFILE;
@@ -347,7 +354,8 @@ run_apply_aidp "${case_dir}" "${base_state%\}}, ${aidp_write_privs}}" || fail "A
 sql="$(executed "${case_dir}")"
 printf '%s\n' "${sql}" | grep -qxF "CREATE USER ADB_AIDP_USER IDENTIFIED BY \"${aidp_pass}\" DEFAULT TABLESPACE DATA QUOTA UNLIMITED ON DATA PROFILE ORA_APP_PROFILE" \
   || fail "AIDP の CREATE USER: ${sql}"
-for grant in "GRANT CREATE SESSION TO ADB_AIDP_USER" "GRANT READ, WRITE ON DIRECTORY DATA_PUMP_DIR TO ADB_AIDP_USER" "GRANT DWROLE TO ADB_AIDP_USER"; do
+for grant in "GRANT CREATE SESSION TO ADB_AIDP_USER" "GRANT READ, WRITE ON DIRECTORY DATA_PUMP_DIR TO ADB_AIDP_USER" "GRANT DWROLE TO ADB_AIDP_USER" \
+  "GRANT CTXAPP TO ADB_AIDP_USER" "GRANT EXECUTE ON CTXSYS.CTX_DDL TO ADB_AIDP_USER"; do
   printf '%s\n' "${sql}" | grep -qxF "${grant}" || fail "${grant} が無い: ${sql}"
 done
 if printf '%s\n' "${sql}" | grep -Eq "PDB_DBA|DATA ROLE|DATA GRANT| ANY "; then fail "AIDP 用のユーザーに広い権限を付けた: ${sql}"; fi
@@ -359,19 +367,21 @@ tail -n 1 "${case_dir}/out.log" | grep -qF "[suite-db-user] OK: ADB_AIDP_USER �
 if grep -qF "${aidp_pass}" "${case_dir}/out.log"; then fail "log に AIDP 用のパスワードが出た"; fi
 assert_no_secret "${case_dir}"
 
-# 9c. 書き込みを外した再配備: quota 0 にし、付いている DWROLE を外す。付いていなければ REVOKE しない。
+# 9c. 書き込みを外した再配備: quota 0 にし、付いている DWROLE・CTXAPP・CTX_DDL を外す。付いていなければ REVOKE しない。
 case_dir="${task_dir}/aidp-read-only"
 write_aidp_case "${case_dir}" ADB_AIDP_USER false
-state="${base_state%\}}, \"existing\": [\"OPEN\", \"N\"], \"app_password\": \"${aidp_pass}\", \"roles\": [\"DWROLE\"], \"session_privs\": [\"CREATE SESSION\"]}"
+state="${base_state%\}}, \"existing\": [\"OPEN\", \"N\"], \"app_password\": \"${aidp_pass}\", \"roles\": [\"DWROLE\", \"CTXAPP\"], \"tab_privs\": [\"EXECUTE ON CTXSYS.CTX_DDL\"], \"session_privs\": [\"CREATE SESSION\"]}"
 run_apply_aidp "${case_dir}" "${state}" || fail "書き込みなしで失敗した: $(cat "${case_dir}/out.log")"
 sql="$(executed "${case_dir}")"
 printf '%s\n' "${sql}" | grep -qxF "ALTER USER ADB_AIDP_USER DEFAULT TABLESPACE DATA QUOTA 0 ON DATA PROFILE ORA_APP_PROFILE" || fail "quota 0 にしていない: ${sql}"
 printf '%s\n' "${sql}" | grep -qxF "REVOKE DWROLE FROM ADB_AIDP_USER" || fail "DWROLE を外していない: ${sql}"
-if printf '%s\n' "${sql}" | grep -q "^GRANT DWROLE"; then fail "書き込みなしで DWROLE を付けた"; fi
+printf '%s\n' "${sql}" | grep -qxF "REVOKE CTXAPP FROM ADB_AIDP_USER" || fail "CTXAPP を外していない: ${sql}"
+printf '%s\n' "${sql}" | grep -qxF "REVOKE EXECUTE ON CTXSYS.CTX_DDL FROM ADB_AIDP_USER" || fail "CTX_DDL を外していない: ${sql}"
+if printf '%s\n' "${sql}" | grep -Eq "^GRANT (DWROLE|CTXAPP|EXECUTE ON CTXSYS)"; then fail "書き込みなしで書き込みの権限を付けた: ${sql}"; fi
 if printf '%s\n' "${sql}" | grep -q "IDENTIFIED BY"; then fail "合っているのにパスワードを変えた"; fi
 state="${base_state%\}}, \"existing\": [\"OPEN\", \"N\"], \"app_password\": \"${aidp_pass}\", \"session_privs\": [\"CREATE SESSION\"]}"
 run_apply_aidp "${case_dir}" "${state}" || fail "DWROLE が無い書き込みなしで失敗した"
-if executed "${case_dir}" | grep -q "^REVOKE"; then fail "付いていない DWROLE を REVOKE した"; fi
+if executed "${case_dir}" | grep -q "^REVOKE"; then fail "付いていない権限を REVOKE した"; fi
 
 # 9d. 3 製品の接続のユーザーと同じ名前は使えない（システムの表の schema を AIDP に渡さない）。使えない名前も同じ。
 for name in ADB_APP_USER ADMIN SYS; do

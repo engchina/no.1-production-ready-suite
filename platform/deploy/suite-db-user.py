@@ -18,8 +18,8 @@ platform/deploy/suite-init.sh が、製品の配備（各製品の system schema
   USE DATA GRANTS ONLY）を足す。表領域は QUOTA UNLIMITED ON DATA。
 - Oracle AI Data Platform（AIDP）用のユーザー（#5917）は、AIDP の External Catalog が ADB に接続するためのユーザー。
   アプリ用のユーザー（PDB_DBA）を AIDP に渡さないために分ける。付ける権限は AIDP_USER_GRANTS（公式文書の
-  External Catalog の最小の権限）と、書き込みを許すときの DWROLE・表領域の quota（自分の schema にだけ書ける）。
-  ほかの schema・3 製品のシステムの表への権限は付けない。
+  External Catalog の最小の権限）と、書き込みを許すときの DWROLE・Oracle Text（CTXAPP・CTX_DDL。#6424）・
+  表領域の quota（自分の schema にだけ書ける）。ほかの schema・3 製品のシステムの表への権限は付けない。
 - パスワードは環境変数・引数で受け取らず、root だけが読める props のファイルから読む（process の一覧に出さない）。
   SQL の log・失敗の表示にはパスワードを出さない。
 - 失敗したら ORA の番号と手がかりを出して 1 で終わる（suite-init.sh が配備を失敗にする）。
@@ -73,6 +73,10 @@ AIDP_USER_GRANTS = (
 )
 # 書き込み（INSERT・表の作成）に要る role（公式文書）。書き込みを許さないときは外す。
 AIDP_WRITE_ROLE = "DWROLE"
+# 自分の schema の Oracle Text の preference（lexer・stoplist）の作成と索引の保守（CTX_DDL。#6424）。DWROLE には無い。
+# CTX_DDL の直接の EXECUTE は、role の効かない definer の権限の PL/SQL・job から呼ぶため。書き込みを許すときだけ。
+AIDP_TEXT_ROLE = "CTXAPP"
+AIDP_TEXT_OBJECT_PRIVS = (("EXECUTE", "CTXSYS", "CTX_DDL"),)
 # 1 回の接続の TCP の接続の上限（秒）。DB の停止中・届かないときに長く待たない（#1779）。待てば直りうる失敗は
 # connect_admin が connect_wait_seconds の間隔で試し直す。
 CONNECT_TCP_TIMEOUT_SECONDS = 10.0
@@ -230,6 +234,8 @@ def plan_aidp_statements(user: str, *, create: bool, write: bool, profile: str =
     statements.extend(grant.format(user=user) for grant in AIDP_USER_GRANTS)
     if write:
         statements.append(f"GRANT {AIDP_WRITE_ROLE} TO {user}")
+        statements.append(f"GRANT {AIDP_TEXT_ROLE} TO {user}")
+        statements.extend(f"GRANT {priv} ON {owner}.{name} TO {user}" for priv, owner, name in AIDP_TEXT_OBJECT_PRIVS)
     return statements
 
 
@@ -246,6 +252,7 @@ class UserSpec:
     required_privs: tuple[str, ...]  # 付けた後に、そのユーザーの session で効いていることを確かめる権限
     summary: str  # OK の行の括弧の中（profile の後）
     revoke_roles: tuple[str, ...] = ()  # 付いていれば外す role（設定を変えて要らなくなった権限）
+    revoke_object_privs: tuple[tuple[str, str, str], ...] = ()  # 付いていれば外す (権限, owner, object)
 
 
 class Provisioner:
@@ -416,7 +423,8 @@ def apply_aidp(args: argparse.Namespace, oracledb: Any) -> int:
         statements=lambda create, profile: plan_aidp_statements(aidp_user, create=create, write=write, profile=profile),
         required_privs=("CREATE SESSION", "CREATE TABLE") if write else ("CREATE SESSION",),
         summary=f"自分の schema への書き込み {'あり' if write else 'なし'}",
-        revoke_roles=() if write else (AIDP_WRITE_ROLE,),
+        revoke_roles=() if write else (AIDP_WRITE_ROLE, AIDP_TEXT_ROLE),
+        revoke_object_privs=() if write else AIDP_TEXT_OBJECT_PRIVS,
     )
     return provision(provisioner, admin_user, admin_password, spec)
 
@@ -473,6 +481,16 @@ def provision(provisioner: Provisioner, admin_user: str, admin_password: str, sp
             if granted_role and int(granted_role[0]) > 0:
                 execute(cursor, f"REVOKE {role} FROM {user}", *secrets)
                 log(f"REVOKE {role} FROM {user}")
+        for privilege, owner, name in spec.revoke_object_privs:
+            granted_priv = fetch_one(
+                cursor,
+                "SELECT COUNT(*) FROM DBA_TAB_PRIVS WHERE GRANTEE = :username AND OWNER = :owner "
+                "AND TABLE_NAME = :name AND PRIVILEGE = :privilege",
+                {"username": user, "owner": owner, "name": name, "privilege": privilege},
+            )
+            if granted_priv and int(granted_priv[0]) > 0:
+                execute(cursor, f"REVOKE {privilege} ON {owner}.{name} FROM {user}", *secrets)
+                log(f"REVOKE {privilege} ON {owner}.{name} FROM {user}")
     finally:
         connection.close()
 

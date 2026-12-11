@@ -1900,6 +1900,8 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
             '"GRANT CREATE SESSION TO {user}"',
             '"GRANT READ, WRITE ON DIRECTORY DATA_PUMP_DIR TO {user}"',
             'AIDP_WRITE_ROLE = "DWROLE"',
+            'AIDP_TEXT_ROLE = "CTXAPP"',
+            'AIDP_TEXT_OBJECT_PRIVS = (("EXECUTE", "CTXSYS", "CTX_DDL"),)',
         ],
         context="suite-db-user.py AIDP grants",
     )
