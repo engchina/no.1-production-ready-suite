@@ -4473,6 +4473,8 @@ class OracleNl2SqlAdapter:
                 else self.connection()
             )
             with connection as conn, conn.cursor() as cursor:
+                state_set = False
+                tool_succeeded = False
                 try:
                     if generation_only:
                         cursor.setinputsizes(question=self._load_oracledb().DB_TYPE_CLOB)
@@ -4482,6 +4484,7 @@ class OracleNl2SqlAdapter:
                             "value=>:question); END;",
                             {"question": question},
                         )
+                        state_set = True
                     cursor.execute(
                         "SELECT DBMS_CLOUD_AI_AGENT.RUN_TOOL("
                         "tool_name=>:tool_name, input=>:input) FROM DUAL",
@@ -4489,15 +4492,24 @@ class OracleNl2SqlAdapter:
                     )
                     row = cursor.fetchone()
                     text = _coerce_text(row[0] if row else "")
+                    tool_succeeded = True
                 except Exception as exc:
                     raise self._agent_runtime_error(exc) from exc
                 finally:
-                    if generation_only:
-                        cursor.execute(
-                            "BEGIN DBMS_CLOUD_AI_AGENT.SET_VARIABLE("
-                            "namespace=>'state_variables', name=>'nl2sql_question', "
-                            "value=>NULL); END;"
-                        )
+                    if state_set:
+                        try:
+                            cursor.execute(
+                                "BEGIN DBMS_CLOUD_AI_AGENT.SET_VARIABLE("
+                                "namespace=>'state_variables', name=>'nl2sql_question', "
+                                "value=>NULL); END;"
+                            )
+                        except Exception as cleanup_error:
+                            # 専用接続は必ず閉じ、生成失敗の理由を保つ。
+                            if tool_succeeded:
+                                raise OracleAdapterError(
+                                    "一時状態を解除できなかったため、接続を終了しました。"
+                                ) from cleanup_error
+                            logger.warning("select_ai_agent_state_cleanup_failed")
             call_trace.set_call_output({"output_chars": len(text)})
             return _extract_select_statement(text), f"run_tool:{tool_name}"
 

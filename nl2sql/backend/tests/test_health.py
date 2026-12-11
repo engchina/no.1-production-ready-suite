@@ -4726,6 +4726,43 @@ def test_agent_rejects_unverified_assets_before_submitting_question(mismatch: st
     )
 
 
+@pytest.mark.parametrize(
+    ("failure", "expected", "clear_calls"),
+    [
+        ("set", "original-set-error", 0),
+        ("run", "original-tool-error", 1),
+        ("clear", "一時状態を解除できなかった", 1),
+    ],
+)
+def test_standalone_tool_preserves_its_first_error(
+    monkeypatch: pytest.MonkeyPatch, failure: str, expected: str, clear_calls: int
+) -> None:
+    db = _FakeOracleDb()
+    adapter = _FakeRuntimeOracleAdapter(db)
+    execute = _FakeOracleCursor.execute
+    cleared = []
+
+    def simulate(
+        cursor: _FakeOracleCursor, sql: str, params: dict[str, object] | None = None
+    ) -> None:
+        if "SET_VARIABLE" in sql and "value=>NULL" in sql:
+            cleared.append(True)
+            raise RuntimeError("cleanup-error")
+        if "SET_VARIABLE" in sql and failure == "set":
+            raise RuntimeError("original-set-error")
+        if "RUN_TOOL" in sql and failure == "run":
+            raise RuntimeError("original-tool-error")
+        execute(cursor, sql, params)
+
+    monkeypatch.setattr(_FakeOracleCursor, "execute", simulate)
+    with pytest.raises(OracleAdapterError, match=expected):
+        adapter.run_select_ai_agent_tool(
+            tool_name="NL2SQL_DEFAULT_TOOL", question="合成", generation_only=True
+        )
+    assert len(cleared) == clear_calls
+    assert not db.connection_open
+
+
 def test_service_run_select_ai_agent_team_passes_request_conversation_id() -> None:
     fake_db = _FakeOracleDb()
     service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
