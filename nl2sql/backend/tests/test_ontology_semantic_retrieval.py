@@ -493,12 +493,16 @@ def test_unverified_legacy_session_requires_a_new_question() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("previous_model", ["", "another-model"])
+@pytest.mark.parametrize(("previous_model", "capacity"), [("", 512), ("another-model", 4)])
 async def test_old_release_vectors_rank_late_visible_column_without_feedback(
-    monkeypatch: pytest.MonkeyPatch, previous_model: str
+    monkeypatch: pytest.MonkeyPatch, previous_model: str, capacity: int
 ) -> None:
     """D-6347: 文書ベクトルがない旧版でも後方の許可列を近傍の候補にする。"""
     monkeypatch.setattr(get_settings(), "nl2sql_feedback_embedding_enabled", False)
+    monkeypatch.setattr(get_settings(), "oci_genai_embedding_model", f"synthetic-{previous_model}")
+    monkeypatch.setattr(
+        get_settings(), "nl2sql_ontology_document_vector_cache_max_entries", capacity
+    )
     columns = [{"column": f"C{i}", "name": str(i), "embedding": [1.0, 0.0]} for i in range(40)]
     columns.append({"column": "HIDDEN", "name": "非公開の列"})
     layer = {
@@ -531,4 +535,15 @@ async def test_old_release_vectors_rank_late_visible_column_without_feedback(
     assert [len(batch) for batch in batches] == [32, 9]
     assert all("非公開" not in text for batch in batches for text in batch)
     assert all("非公開" not in text for text in client.prompts)
+    again = await semantic_context(
+        layer,
+        {"S.T": {f"C{i}" for i in range(40)}},
+        full_scope=False,
+        question="別の質問",
+        client=cast(OciGenAiClient, client),
+        top_k=1,
+        max_chars=1000,
+    )
+    assert "S.T.C39" in again
+    assert sum(len(batch) for batch in batches[2:]) == max(0, 41 - capacity)
     assert columns[-2]["embedding"] == [1.0, 0.0]
