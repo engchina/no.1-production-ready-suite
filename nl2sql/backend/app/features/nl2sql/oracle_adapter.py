@@ -441,15 +441,17 @@ def _flexible_date_value(value: str) -> datetime | None:
     return None
 
 
+_ORACLE_RESPONSE_ERROR = re.compile(r"\bException encountered\s*:", re.IGNORECASE)
+
+
 def _normalize_statement_candidate(candidate: str) -> str:
     """候補末尾の runtime error 文言と 2 文目以降を落とす。"""
-    error_match = re.search(r"\bException encountered\s*:", candidate, flags=re.IGNORECASE)
-    if error_match:
-        candidate = candidate[: error_match.start()]
     # 文字列リテラル・引用識別子・コメント内の `;` では切らない（`WHERE NAME = 'a;b'` 等）。
     offset = 0
     for kind, text in sql_tokens(candidate):
-        if kind == "code" and text == ";":
+        if kind == "code" and (
+            text == ";" or (text.lower() == "e" and _ORACLE_RESPONSE_ERROR.match(candidate, offset))
+        ):
             return candidate[:offset].strip()
         offset += len(text)
     return candidate.strip()
@@ -500,17 +502,24 @@ def _extract_select_statement(text: str) -> str:
     service.py の `_extract_select_from_text`(Enterprise AI Direct 用)と対の関係。
     """
     cleaned = text.strip()
-    try:
-        payload = json.loads(cleaned)
-    except json.JSONDecodeError:
-        payload = None
-    if isinstance(payload, dict):
-        for key in ("sql", "generated_sql", "query", "result"):
-            candidate = str(payload.get(key) or "").strip()
-            if candidate:
-                extracted = _extract_select_statement(candidate)
-                if extracted:
-                    return extracted
+    fence = re.match(r"^```(?:json)?[ \t]*\r?\n", cleaned, re.IGNORECASE)
+    body = cleaned[fence.end() :].strip() if fence else cleaned
+    if body.startswith(("{", "[")) or (fence and fence.group().strip().lower() == "```json"):
+        # 構造化応答では、説明に含まれる SQL を自由文の候補として拾わない。
+        if fence:
+            body = body.removesuffix("```").rstrip()
+        try:
+            payload = json.loads(body)
+        except json.JSONDecodeError:
+            return ""
+        if isinstance(payload, dict):
+            for key in ("sql", "generated_sql", "query", "result"):
+                candidate = payload.get(key)
+                if isinstance(candidate, str) and candidate.strip():
+                    extracted = _extract_select_statement(candidate)
+                    if extracted:
+                        return extracted
+        return ""
     candidates: list[str] = []
     for match in re.finditer(r"\b(with|select)\b", cleaned, flags=re.IGNORECASE):
         candidate = cleaned[match.start() :].strip()
