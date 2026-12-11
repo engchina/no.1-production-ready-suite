@@ -61,6 +61,11 @@ resource "terraform_data" "paf_preflight" {
       error_message = "PAF の VCN とそのサブネット、専用 SSH 公開鍵、ホストイメージを指定してください。"
     }
     precondition {
+      # job は VCN の外で動くため、private endpoint の ADB には RM private endpoint を通してしか届かない。
+      condition     = local.paf_private_ip == null || local.paf_private_ip == "" || local.paf_use_rm_private_endpoint
+      error_message = "ADB がプライベート・エンドポイントのため、PAF の管理処理は Resource Manager private endpoint を通して接続します。「Resource Manager private endpoint（任意）」で、ADB に届く VCN の private endpoint を選んでください（terraform/README.md の PAF の手順 5）。"
+    }
+    precondition {
       condition     = can(regex("^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$", local.paf_container_image)) && !endswith(lower(local.paf_container_image), ":latest")
       error_message = "コンテナイメージは <レジストリ>/<リポジトリ>:<版> の形（例 container-registry.oracle.com/database/applied-ai:26.10.1.0.0）で指定してください。latest は使えません。"
     }

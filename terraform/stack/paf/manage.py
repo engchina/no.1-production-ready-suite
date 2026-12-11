@@ -15,6 +15,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 
+def delegation_token(setting):
+    # Resource Manager の job は OCI_DELEGATION_TOKEN_FILE に無いパスを入れ、
+    # トークンそのものを OCI_obo_token（小文字まじり）に入れる。ファイルは在るときだけ読む。
+    for filename in (
+        setting("obo_token_path"),
+        os.environ.get("OCI_DELEGATION_TOKEN_FILE"),
+    ):
+        if filename and Path(filename).is_file():
+            return Path(filename).read_text().strip()
+    return setting("obo_token") or os.environ.get("OCI_obo_token")
+
+
 def clients(region):
     import oci
 
@@ -25,15 +37,7 @@ def clients(region):
     if os.environ.get("OCI_RESOURCE_PRINCIPAL_VERSION"):
         signer = oci.auth.signers.get_resource_principals_signer()
         config = {"region": region}
-    elif (
-        setting("obo_token_path")
-        or os.environ.get("OCI_DELEGATION_TOKEN_FILE")
-        or setting("obo_token")
-    ):
-        filename = setting("obo_token_path") or os.environ.get(
-            "OCI_DELEGATION_TOKEN_FILE"
-        )
-        token = Path(filename).read_text().strip() if filename else setting("obo_token")
+    elif token := delegation_token(setting):
         signer = oci.auth.signers.InstancePrincipalsDelegationTokenSigner(
             delegation_token=token
         )
