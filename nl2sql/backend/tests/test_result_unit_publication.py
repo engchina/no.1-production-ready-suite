@@ -53,15 +53,15 @@ def test_active_prepare_confirm_load_and_restart_preserve_explicit_unit(
     schema = json.loads(rt.prepare_build_schema_context("sales").schema_context)
     definitions, records = semantic_unit_review(markdown, layer, "actor")
     assert public_result_units(definitions, records, "", [], schema) == []
-    changed = layer.model_copy(deep=True)
+    changed_layer = layer.model_copy(deep=True)
     next(
         a
-        for c in changed.concepts
+        for c in changed_layer.concepts
         if c.table == order.table
         for a in c.attributes
         if a.column == "ID"
     ).unit = "other"
-    assert semantic_unit_review(markdown, changed, "actor") == ([], [])
+    assert semantic_unit_review(markdown, changed_layer, "actor") == ([], [])
     parser = Parser(model())
     rt.legacy_service._enterprise_ai_client = parser
     svc = MarkdownOntologyWorkspace(rt)
