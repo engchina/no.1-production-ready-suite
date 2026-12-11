@@ -678,6 +678,7 @@ class _ForeignKeyStateManager(SystemSchemaManager):
 @pytest.mark.parametrize("already_applied_026", [False, True])
 def test_sequential_ontology_upgrade_only_records_new_version(already_applied_026: bool) -> None:
     manager = SystemSchemaManager(ddl_lock_timeout_seconds=1)
+    # D-6394: 旧公開版を残し、通常の初期化で 026 を再生しない。
     ledger = {m.version: m.checksum for m in MIGRATIONS if m.version <= 25}
     if already_applied_026:
         ledger[26] = "historical-checksum"
