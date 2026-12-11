@@ -26353,7 +26353,7 @@ class Nl2SqlService:
             lines.append("```markdown")
             lines.append(
                 published_markdown
-                if len(published_markdown) <= 12000
+                if getattr(context, "business_release_id", "") or len(published_markdown) <= 12000
                 else f"{published_markdown[:12000]}\n... truncated ..."
             )
             lines.append("```")

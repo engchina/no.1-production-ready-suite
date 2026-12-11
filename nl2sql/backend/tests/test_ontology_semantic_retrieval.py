@@ -97,13 +97,14 @@ async def test_deepsec_hides_older_samples_before_rerank_and_applies_budget(
         max_chars=70,
         top_k=3,
     )
-    assert len(text) <= 70 and "全範囲の指示" in text
-    assert any("保存した質問" in document for document in client.prompts)
+    assert len(text) <= 70 and "全範囲の指示" not in text
+    assert all("保存した質問" not in document for document in client.prompts)
     assert all("合成値" not in document for document in client.prompts)
 
 
 @pytest.mark.asyncio
-async def test_long_instructions_leave_room_for_retrieved_columns() -> None:
+async def test_long_instructions_leave_room_for_retrieved_columns(monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
     layer = _layer()
     layer["business_text"] = "合成の長い指示" * 500
     selected = await semantic_context(
@@ -115,7 +116,48 @@ async def test_long_instructions_leave_room_for_retrieved_columns() -> None:
         max_chars=80,
         top_k=2,
     )
-    assert "S.A.ID" in selected and "個別の指示" in selected and len(selected) <= 80
+    assert "S.A.ID" in selected and layer["business_text"] in selected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("full_schema", [None, "公開済みの表と列"])
+async def test_instructions_and_only_relevant_examples_in_both_modes(
+    monkeypatch: pytest.MonkeyPatch, full_schema: str | None
+) -> None:
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
+    layer = _layer()
+    layer["qa_pairs"].append({"question": "別の質問", "sql": "SELECT '無関係' FROM DUAL"})
+    layer["qa_pairs"][0]["source_file"] = "資料の識別子"
+    layer["concepts"][0]["attributes"][0]["qa_synonyms"] = ["合成の同義語"]
+
+    class Scores(RecordingClient):
+        async def rerank(self, query, documents, top_n):
+            self.prompts.extend(documents)
+            return [
+                (i, 0.01 if doc == "別の質問" else 0.87) for i, doc in enumerate(documents[:top_n])
+            ]
+
+    for complete in [True, False]:
+        client = Scores()
+        text = await semantic_context(
+            layer,
+            {"S.A": {"ID", "PRIVATE"}},
+            full_scope=complete,
+            question="今回の質問",
+            client=cast(OciGenAiClient, client),
+            max_chars=1200,
+            top_k=3,
+            full_schema=full_schema,
+        )
+        assert ("全範囲の指示" in text) == complete
+        assert ("SELECT PRIVATE FROM S.A" in text) == complete
+        assert "無関係" not in text and "資料の識別子" not in text
+        assert ("保存した質問" in client.prompts) == complete
+        assert all("SELECT " not in doc for doc in client.prompts)
+        if complete:
+            assert "例の WHERE 条件" in text
+        if full_schema is None:
+            assert any("合成の同義語" in doc for doc in client.prompts) == complete
 
 
 def test_playground_filters_actor_before_rerank_and_in_response(

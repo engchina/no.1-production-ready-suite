@@ -111,7 +111,9 @@ async def _rank(
     return [replace(candidates[pool[index]], score=score) for index, score in ranked]
 
 
-def _visible_candidates(layer: dict[str, Any], allowed: dict[str, set[str]]) -> list[Candidate]:
+def _visible_candidates(
+    layer: dict[str, Any], allowed: dict[str, set[str]], *, include_qa: bool
+) -> list[Candidate]:
     rows = []
     for concept in layer["concepts"]:
         table = object_match_key(concept["table"])
@@ -121,7 +123,8 @@ def _visible_candidates(layer: dict[str, Any], allowed: dict[str, set[str]]) -> 
             column = item.get("column", "")
             if column and object_match_key(column) not in allowed[table]:
                 continue
-            names = [item["name"], *item.get("synonyms", []), column or table]
+            aliases = item.get("qa_synonyms", []) if include_qa else []
+            names = [item["name"], *item.get("synonyms", []), *aliases, column or table]
             physical = f"{table}.{column}" if column else table
             text = " ".join(
                 filter(
@@ -202,41 +205,39 @@ async def semantic_context(
     client: OciGenAiClient,
     max_chars: int,
     top_k: int,
+    full_schema: str | None = None,
 ) -> str:
-    rows = _visible_candidates(layer, allowed)
+    use_material = full_scope and not get_settings().oracle_deepsec_enabled
+    rows = (
+        _visible_candidates(layer, allowed, include_qa=use_material) if full_schema is None else []
+    )
+    examples = layer.get("qa_pairs", []) if use_material and question.strip() else []
+    # rerank には質問文だけを送る。SQL は採用した質問に対応するものだけを生成器に渡す。
     pairs = [
-        Candidate(
-            "",
-            json.dumps({"question": p["question"], "sql": p["sql"]}, ensure_ascii=False),
-            [p["question"]],
-            p.get("embedding", []),
-        )
-        for p in layer.get("qa_pairs", [])
-        if full_scope
+        Candidate("", p["question"], [p["question"]], p.get("embedding", []), str(index))
+        for index, p in enumerate(examples)
     ]
-    if question.strip():
+    if question.strip() and (rows or pairs):
         [vector] = await client.embed([question], input_type="SEARCH_QUERY")
         rows, pairs = await asyncio.gather(
             _rank(question, vector, rows, client, top_k),
             _rank(question, vector, pairs, client, min(3, top_k)),
         )
+    accepted = [
+        examples[int(p.physical)]
+        for p in pairs
+        if p.score >= get_settings().nl2sql_ontology_qa_min_relevance_score
+    ]
     lines: list[tuple[str, set[str]]] = []
     ranked_rows = [("表・列 " + row.text, {row.table, row.physical}) for row in rows]
-    paths = _join_paths(layer, allowed, rows, all_edges=not question.strip())
+    paths = _join_paths(layer, allowed, rows, all_edges=not question.strip()) if rows else {}
     if question and ranked_rows:
-        # 最初の表・列の行を先に入れ、長い指示や SQL 例で候補が全部消えることを防ぐ。
         first, refs = ranked_rows.pop(0)
         lines.append((first[:max_chars], refs))
-    if full_scope and layer.get("business_text"):
-        text = "個別の指示 " + layer["business_text"]
-        if question:
-            available = max(0, max_chars - sum(len(line) + 1 for line, _ in lines))
-            reserve = available // 2 if paths or ranked_rows or pairs else 0
-            text = text[: available - reserve]
-        if text:
-            lines.append((text, set()))
     lines.extend(("結合 " + line, refs) for line, refs in paths.items())
-    lines.extend(("質問と SQL の例 " + pair.text, set()) for pair in pairs)
+    for pair in accepted:
+        example = json.dumps({"question": pair["question"], "sql": pair["sql"]}, ensure_ascii=False)
+        lines.append(("質問と SQL の例 " + example, set()))
     lines.extend(ranked_rows)
     remaining = max_chars
     selected: list[str] = []
@@ -247,10 +248,31 @@ async def semantic_context(
             selected.append(line)
             references.update(refs)
             remaining -= size
+    if full_schema is not None:
+        selected.insert(0, full_schema)
+        references = set(allowed) | {f"{t}.{c}" for t, cols in allowed.items() for c in cols}
+    instructions = layer.get("business_text", "") if use_material else ""
+    # 字数枠は検索する資料にだけ適用する。指示を途中で切り、条件や例外の意味を変えない。
+    if instructions or accepted:
+        steps = []
+        if instructions:
+            steps.append(
+                "## Step 1: 許可された表・列の範囲で個別の指示を SQL 生成の制約として適用する"
+                + "\n"
+                + instructions
+            )
+        steps.append(
+            f"## Step {len(steps) + 1}: 質問に必要な資料を参照する\n"
+            "質問と SQL の例は類似した問いの参考例です。例の WHERE 条件、"
+            "結合、集計、件数制限は、今回の質問や個別の指示でも必要な場合だけ使います。"
+        )
+        selected = [*steps, *selected]
     return RetrievedContext(
         "\n".join(selected),
         references,
-        {r.physical: r.score for r in rows if r.physical in references},
+        None
+        if full_schema is not None
+        else {r.physical: r.score for r in rows if r.physical in references},
     )
 
 
@@ -260,13 +282,15 @@ def published_semantic_context(
     *,
     full_scope: bool,
     question: str,
+    full_schema: str | None = None,
 ) -> str:
     settings = get_settings()
     action = semantic_context(
         layer,
         allowed,
         full_scope=full_scope,
-        question=question if settings.nl2sql_ontology_context_mode == "retrieve" else "",
+        question=question,
+        full_schema=full_schema,
         client=OciGenAiClient(settings=settings),
         max_chars=settings.nl2sql_ontology_context_max_chars,
         top_k=settings.nl2sql_ontology_retrieval_top_k,
