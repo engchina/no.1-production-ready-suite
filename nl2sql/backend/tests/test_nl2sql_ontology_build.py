@@ -431,6 +431,11 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
         workspace.run_preparation("sales", again["id"])
         checked = workspace.preparation("sales", again["id"])
         assert checked["status"] == "ready" and checked["differences"] == []
+        _, base = runtime.build_proposal_scope("sales", schema_fingerprint="")
+        assert (
+            published_state.draft_revision
+            and base.revision.parent_revision_id == published_state.draft_revision.id
+        )
     assert published_state.draft_revision is not None
     assert first_state.draft_revision is not None
     assert published_state.draft_revision.id == first_state.draft_revision.id
