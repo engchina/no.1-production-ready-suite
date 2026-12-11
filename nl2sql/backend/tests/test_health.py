@@ -85,6 +85,8 @@ class _FakeOracleDb:
     def __init__(self) -> None:
         self.connection_open = False
         self.state_json: object = ""
+        self.run_tool_response = "SELECT TOTAL_AMOUNT FROM INVOICES"
+        self.run_team_response = '{"sql":"SELECT TOTAL_AMOUNT FROM INVOICES"}'
         self.executed: list[str] = []
         self.executed_params: list[dict[str, object] | None] = []
         self.input_sizes: list[dict[str, object]] = []
@@ -273,11 +275,11 @@ class _FakeOracleCursor:
                 raise RuntimeError(
                     "ORA-06553: PLS-306: wrong number or types of arguments in call to 'RUN_TEAM'"
                 )
-            self._row = ('{"sql":"SELECT TOTAL_AMOUNT FROM INVOICES"}',)
+            self._row = (self.db.run_team_response,)
         elif "DBMS_CLOUD_AI_AGENT.RUN_TOOL" in normalized_sql:
             if self.db.run_tool_error:
                 raise RuntimeError(self.db.run_tool_error)
-            self._row = ("SELECT TOTAL_AMOUNT FROM INVOICES",)
+            self._row = (self.db.run_tool_response,)
 
     def setinputsizes(self, **kwargs: object) -> None:
         self.db.input_sizes.append(kwargs)
@@ -5155,6 +5157,57 @@ async def test_schema_refresh_sync_route_was_removed_from_runtime_and_openapi() 
     assert resp.status_code == 404
     assert "/api/schema/refresh" not in app.openapi()["paths"]
     assert "/api/schema/refresh-jobs" in app.openapi()["paths"]
+
+
+@pytest.mark.parametrize("literal_layout", [True, False])
+def test_generation_agent_preserves_layout_inside_json_sql(literal_layout: bool) -> None:
+    db = _FakeOracleDb()
+    sql = """SELECT "Mixed Name", 'a;b' AS "Label"\r\nFROM "Rows"\nWHERE\t"X" = 1"""
+    raw = json.dumps({"explanation": "SELECT 9 FROM dual", "sql": sql})
+    if literal_layout:
+        raw = raw.replace(r"\r", "\r").replace(r"\n", "\n").replace(r"\t", "\t")
+        assert _extract_select_statement(raw) == ""
+    db.run_team_response = raw
+    result, _ = _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
+        team_name="NL2SQL_DEFAULT_TEAM",
+        tool_name="NL2SQL_DEFAULT_TOOL",
+        expected_profile="NL2SQL_DEFAULT_PROFILE",
+        question="合成の質問",
+    )
+    assert result == sql
+    assert db.run_team_calls == 1
+
+
+@pytest.mark.parametrize("operation", ["RUN_TEAM", "RUN_TOOL"])
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        ("  ", "応答が空"),
+        ('{"sql":"SELECT 1\nFROM dual"', "SQL を取り出せません"),
+        ('{"sql":"SELECT 1\x00 FROM dual"}', "SQL を取り出せません"),
+        ('{"sql":"SELECT 1\x0b FROM dual"}', "SQL を取り出せません"),
+        ('{"explanation":"SELECT 9 FROM dual"}', "SQL を取り出せません"),
+    ],
+)
+def test_generation_agent_reports_stage_without_response_text(
+    raw: str, reason: str, operation: str
+) -> None:
+    db = _FakeOracleDb()
+    db.run_team_response = raw
+    db.run_tool_response = raw
+    db.run_team_profile_loss = operation == "RUN_TOOL"
+    with pytest.raises(OracleAdapterError, match=f"{operation} の.*{reason}") as caught:
+        _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
+            team_name="NL2SQL_DEFAULT_TEAM",
+            tool_name="NL2SQL_DEFAULT_TOOL",
+            expected_profile="NL2SQL_DEFAULT_PROFILE",
+            question="合成の質問",
+        )
+    assert "SELECT" not in str(caught.value) and "合成の質問" not in str(caught.value)
+    assert db.run_team_calls == 1
+    assert sum("DBMS_CLOUD_AI_AGENT.RUN_TOOL(" in stmt.upper() for stmt in db.executed) == (
+        operation == "RUN_TOOL"
+    )
 
 
 @pytest.mark.usefixtures("trace_body_enabled")
