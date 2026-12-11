@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  InfoChip,
   Button,
   Card,
   CardContent,
@@ -12,7 +13,6 @@ import {
 import { CopyPlus, ListChecks } from "lucide-react";
 
 import { ExtractionFieldsForm } from "@/components/settings/ExtractionFieldsEditor";
-import { InfoChip } from "@/components/InfoChip";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError, type ExtractionFieldDefinition } from "@/lib/api";
 import { t } from "@/lib/i18n";

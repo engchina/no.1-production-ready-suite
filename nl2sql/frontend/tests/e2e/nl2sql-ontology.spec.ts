@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from "./_helpers/te
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { chooseSelectFieldOption, expectSelectFieldValue } from "./_helpers/select-field";
 import {
+  LONG_CANDIDATE_EVIDENCE,
   REQUIREMENT_CLARIFIED_QUESTION,
   REQUIREMENT_PENDING_HINT,
   REQUIREMENT_QUESTION,
@@ -1159,7 +1160,7 @@ test("回答前の確認の回答・反映の失敗は、確認のカードの�
   await expect(page.getByText("合成の反映の失敗")).toHaveCount(1);
 });
 
-test("回答前の確認は複数選択の質問を Checkbox で答える", async ({ page }) => {
+test("回答前の確認は候補の長い根拠を全文表示して複数選択の質問に答える", { tag: "@responsive" }, async ({ page }) => {
   const payloads = await mockApi(page, { createStage: "multi_select" });
   await page.goto("/query");
   const panel = await startRequirementCheck(page);
@@ -1169,7 +1170,10 @@ test("回答前の確認は複数選択の質問を Checkbox で答える", asyn
   await expect(question.getByRole("checkbox")).toHaveCount(2);
   await question.getByRole("checkbox", { name: /出荷済み/ }).check();
   await question.getByRole("checkbox", { name: /取消/ }).check();
-  await expect(question.getByText("根拠: 列のコメント").first()).toBeVisible();
+  const evidence = question.getByText(`根拠: ${LONG_CANDIDATE_EVIDENCE}`, { exact: true });
+  await expect(evidence).toBeVisible();
+  expect(await evidence.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await evidence.evaluate((element) => element.clientHeight / parseFloat(getComputedStyle(element).lineHeight))).toBeGreaterThan(1);
   await question.getByRole("button", { name: "この内容で回答" }).click();
   expect(payloads.clarificationAnswer).toMatchObject({
     item_id: "item-status",

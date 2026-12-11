@@ -10,7 +10,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, type ReactNode, type Ref } from "react";
 
-import { OriginalSourcePanel, type OriginalSourceInput, Banner, CopyButton, Disclosure, excerptHasTable, excerptPlainText, IdentifierText, INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS, cn } from "@production-ready/ui";
+import { InfoChip, OriginalSourcePanel, type OriginalSourceInput, Banner, CopyButton, Disclosure, excerptHasTable, excerptPlainText, IdentifierText, INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS, cn } from "@production-ready/ui";
 import { api } from "@/lib/api";
 import type {
   DocumentElement,
@@ -37,7 +37,6 @@ import { tableCellKey, tableCellRef } from "@/lib/table-cell-focus";
 
 import { DocumentSectionsPanel } from "./DocumentSectionsPanel";
 import { ExtractedText } from "./extraction-bits";
-import { InfoChip } from "@/components/InfoChip";
 
 /**
  * 要素の本文の表示。表の HTML を含むときだけ、根拠の抜粋と同じ共通の関数で「セル | セル」の行にする（#2387）。

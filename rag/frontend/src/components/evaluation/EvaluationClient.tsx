@@ -1,4 +1,5 @@
 import {
+  InfoChip,
   PageBody,
   PageHeader,
   Banner,
@@ -44,7 +45,6 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
-import { InfoChip } from "@/components/InfoChip";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
 import {
