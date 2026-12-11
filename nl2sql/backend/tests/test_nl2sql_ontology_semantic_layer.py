@@ -210,7 +210,10 @@ def test_empty_profile_is_rejected_before_sampling_or_job_creation() -> None:
     service.get_catalog = lambda: pytest.fail("範囲を選ぶ前にカタログを読みました")
     runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
     jobs = OntologyBuildService(runtime)
-    with pytest.raises(OntologyGateBlockedError, match="表またはビュー"):
+    with pytest.raises(
+        OntologyGateBlockedError,
+        match="選択中の業務プロファイルには、対象の表もビューも設定されていません。",
+    ):
         jobs.start("sales")
     assert not jobs.list_profile_jobs("sales")
 

@@ -2216,11 +2216,15 @@ class OntologyApiRuntime:
             state = self.ontology_markdown_state(profile_id)
             from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 
-            snapshot = MarkdownOntologyWorkspace(self).snapshot(profile_id)
+            snapshot = MarkdownOntologyWorkspace(self).management_snapshot(profile_id)
             source = None
             if snapshot and "semantic_layer" in snapshot:
                 # サンプル由来の意味層は公開 snapshot にだけ保持する。通常の revision に複製しない。
                 source = None
+            elif snapshot and snapshot["id"].startswith("ontology_markdown_snapshot_split_"):
+                # legacy の管理用成果物を通常の revision に写さず、既存の草稿から提案を続ける。
+                if state.draft_revision:
+                    source = self.ontology_revision(state.draft_revision.id)
             elif snapshot and (
                 not state.draft_revision
                 or state.draft_revision.id == snapshot["source_revision_id"]

@@ -59,7 +59,7 @@ def require_management_scope(runtime: Any, profile_id: str) -> list[SchemaTable]
     if not profile.allowed_tables and not profile.allowed_views:
         raise OntologyGateBlockedError(
             "ONTOLOGY_PROFILE_SCOPE_EMPTY",
-            "構築する表またはビューを業務プロファイルで選択してください。",
+            "選択中の業務プロファイルには、対象の表もビューも設定されていません。",
         )
     service = runtime.legacy_service
     tables, missing, errors = _selected_schema_objects(profile, service.get_catalog())
