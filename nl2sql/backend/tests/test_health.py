@@ -2101,7 +2101,9 @@ def test_deepsec_overrides_dictionary_attributes_for_existing_profiles(
         attributes={"annotations": "true", "comments": "true", "role": "合成の指示"},
     )
     params = fake_db.executed_params[-1] or {}
-    assert json.loads(params["attributes"]) == {
+    bound_attributes = params["attributes"]
+    assert isinstance(bound_attributes, str)
+    assert json.loads(bound_attributes) == {
         "annotations": False,
         "comments": False,
         "constraints": False,

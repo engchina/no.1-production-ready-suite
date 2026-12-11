@@ -2413,12 +2413,16 @@ def test_deepsec_schema_picker_hides_management_text_before_search_and_paging(
     schema_router.object_detail("APP", "T1", previous)
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
     hidden = schema_router.search_objects(Response(), paging, q=table.comment)
-    assert not isinstance(hidden, Response) and hidden.data.total == 0
+    assert not isinstance(hidden, Response) and hidden.data is not None
+    assert hidden.data.total == 0
     visible = schema_router.search_objects(Response(), paging, q="T1")
-    assert not isinstance(visible, Response) and visible.data.items[0].comment == ""
+    assert not isinstance(visible, Response) and visible.data is not None
+    assert visible.data.items[0].comment == ""
     detail = schema_router.object_detail("APP", "T1", Response(), previous.headers["etag"])
-    assert not isinstance(detail, Response) and detail.data.table.comment == ""
-    assert schema_router.catalog(Response()).data.tables[0].comment == ""
+    assert not isinstance(detail, Response) and detail.data is not None
+    assert detail.data.table.comment == ""
+    catalog = schema_router.catalog(Response()).data
+    assert catalog is not None and catalog.tables[0].comment == ""
     assert repository.load_catalog().tables[0].comment == table.comment
 
 
