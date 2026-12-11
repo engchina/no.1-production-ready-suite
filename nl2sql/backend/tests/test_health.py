@@ -85,6 +85,7 @@ class _FakeOracleDb:
     def __init__(self) -> None:
         self.connection_open = False
         self.state_json: object = ""
+        self.run_tool_response = "SELECT TOTAL_AMOUNT FROM INVOICES"
         self.run_team_response = '{"sql":"SELECT TOTAL_AMOUNT FROM INVOICES"}'
         self.executed: list[str] = []
         self.executed_params: list[dict[str, object] | None] = []
@@ -278,7 +279,7 @@ class _FakeOracleCursor:
         elif "DBMS_CLOUD_AI_AGENT.RUN_TOOL" in normalized_sql:
             if self.db.run_tool_error:
                 raise RuntimeError(self.db.run_tool_error)
-            self._row = ("SELECT TOTAL_AMOUNT FROM INVOICES",)
+            self._row = (self.db.run_tool_response,)
 
     def setinputsizes(self, **kwargs: object) -> None:
         self.db.input_sizes.append(kwargs)
@@ -5177,6 +5178,7 @@ def test_generation_agent_preserves_layout_inside_json_sql(literal_layout: bool)
     assert db.run_team_calls == 1
 
 
+@pytest.mark.parametrize("operation", ["RUN_TEAM", "RUN_TOOL"])
 @pytest.mark.parametrize(
     ("raw", "reason"),
     [
@@ -5187,10 +5189,14 @@ def test_generation_agent_preserves_layout_inside_json_sql(literal_layout: bool)
         ('{"explanation":"SELECT 9 FROM dual"}', "SQL を取り出せません"),
     ],
 )
-def test_generation_agent_reports_stage_without_response_text(raw: str, reason: str) -> None:
+def test_generation_agent_reports_stage_without_response_text(
+    raw: str, reason: str, operation: str
+) -> None:
     db = _FakeOracleDb()
     db.run_team_response = raw
-    with pytest.raises(OracleAdapterError, match=f"RUN_TEAM の.*{reason}") as caught:
+    db.run_tool_response = raw
+    db.run_team_profile_loss = operation == "RUN_TOOL"
+    with pytest.raises(OracleAdapterError, match=f"{operation} の.*{reason}") as caught:
         _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
             team_name="NL2SQL_DEFAULT_TEAM",
             tool_name="NL2SQL_DEFAULT_TOOL",
@@ -5199,6 +5205,9 @@ def test_generation_agent_reports_stage_without_response_text(raw: str, reason: 
         )
     assert "SELECT" not in str(caught.value) and "合成の質問" not in str(caught.value)
     assert db.run_team_calls == 1
+    assert sum("DBMS_CLOUD_AI_AGENT.RUN_TOOL(" in stmt.upper() for stmt in db.executed) == (
+        operation == "RUN_TOOL"
+    )
 
 
 @pytest.mark.usefixtures("trace_body_enabled")
