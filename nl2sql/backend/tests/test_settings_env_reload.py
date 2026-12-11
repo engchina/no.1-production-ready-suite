@@ -170,3 +170,14 @@ def test_online_output_budget_loads_shared_environment(monkeypatch: pytest.Monke
 def test_online_output_budget_rejects_zero() -> None:
     with pytest.raises(ValueError):
         app_settings.Settings(_env_file=None, online_max_output_tokens=0)
+
+
+def test_ontology_defaults_during_comparison(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-6347: 設定を指定しない環境は従来の構築と全文の受け渡しで動く。"""
+    monkeypatch.delenv("NL2SQL_ONTOLOGY_BUILD_MODE", raising=False)
+    monkeypatch.delenv("NL2SQL_ONTOLOGY_CONTEXT_MODE", raising=False)
+
+    settings = app_settings.Settings(_env_file=None)
+
+    assert settings.nl2sql_ontology_build_mode == "legacy"
+    assert settings.nl2sql_ontology_context_mode == "full"

@@ -3,6 +3,8 @@
  * backend の QuerySessionData（session・requirement_state）と同じ形。表・列は物理名で書く。
  */
 
+export const LONG_CANDIDATE_EVIDENCE = "列のコメントにある候補の根拠。".repeat(17) + "末尾。";
+
 export type RequirementStage =
   | "needs_answer"
   | "ready"
@@ -228,7 +230,7 @@ const statusQuestion = item({
     {
       id: "candidate-shipped",
       label_ja: "出荷済み（SHIPPED）",
-      evidence_ja: "列のコメント",
+      evidence_ja: LONG_CANDIDATE_EVIDENCE,
       source: "schema",
       tables: [],
       columns: ["APP.ORDERS.STATUS"],

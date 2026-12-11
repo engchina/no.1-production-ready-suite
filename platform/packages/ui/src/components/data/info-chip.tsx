@@ -1,15 +1,16 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 
 export interface InfoChipProps {
   /** 名前・値・印の文字。識別子（要素 ID など）は `IdentifierText` / `IdentifierList` に包んで渡す。 */
   children: ReactNode;
   /** 先頭のアイコン（14px）。 */
   icon?: LucideIcon;
-  /** 並びの中で使うときは `li`。 */
-  as?: "span" | "li";
+  /** リストは `li`、用語の値は `dd`。 */
+  as?: "span" | "li" | "dd";
+  tone?: "neutral" | "info";
   /** `sm`: 一覧・工程の行の小さな印（px-2 py-0.5）。`md`: カードの中の補足（px-2.5 py-1）。 */
   size?: "sm" | "md";
   /** 文字の色・太さ・`tnum` だけを足す（既定は `text-fg-muted`）。折り返し・幅・角丸は変えない。 */
@@ -18,7 +19,7 @@ export interface InfoChipProps {
 }
 
 /**
- * 名前・値・印を並べる RAG のチップ（文書の詳細・評価・文書インデックス・RAG 検索・ナレッジベース。#6344）。
+ * 名前・値・印を並べる共有のチップ（文書の詳細・評価・文書インデックス・RAG 検索・ナレッジベース。#6344）。
  *
  * - 長い値は「…」で省略せず、チップの中で折り返す（`max-w-full` + `[overflow-wrap:anywhere]`）。`title` を付けない
  *   （タッチ・キーボードで出ない）。区切りの無い長い英数字も、置いた行・カードの外へはみ出さない。
@@ -34,15 +35,18 @@ export function InfoChip({
   icon: Icon,
   as: Tag = "span",
   size = "md",
+  tone = "neutral",
   className,
   "data-testid": testId,
 }: InfoChipProps) {
   return (
     <Tag
       data-info-chip=""
+      data-surface-tint={tone === "info" ? "info" : undefined}
       data-testid={testId}
       className={cn(
-        "relative inline-flex min-w-0 max-w-full items-start gap-1 rounded-xl border border-border bg-surface-sunken text-xs text-fg-muted [overflow-wrap:anywhere]",
+        "relative inline-flex min-w-0 max-w-full items-start gap-1 rounded-xl text-xs [overflow-wrap:anywhere]",
+        tone === "info" ? "bg-info-subtle text-info-fg" : "border border-border bg-surface-sunken text-fg-muted",
         size === "sm" ? "px-2 py-0.5" : "px-2.5 py-1",
         className
       )}

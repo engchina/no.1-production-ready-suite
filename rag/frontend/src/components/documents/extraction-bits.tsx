@@ -1,7 +1,7 @@
+import { InfoChip } from "@production-ready/ui";
 import { FileImage } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { InfoChip } from "@/components/InfoChip";
 import { splitExtractedText, type ExtractedMedia } from "@/lib/extracted-text";
 import { formatBytes } from "@/lib/format";
 import { t } from "@/lib/i18n";

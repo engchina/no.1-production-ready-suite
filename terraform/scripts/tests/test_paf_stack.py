@@ -82,8 +82,7 @@ class PafFormTests(unittest.TestCase):
         ocr = "container-registry.oracle.com/database/applied-ai:26.10.1.0.0"
         image = _schema_variable(schema, "paf_container_image")
         self.assertIn(f'default: "{ocr}"', image)
-        for option in (ocr, "kix.ocir.io/", "nrt.ocir.io/", "iad.ocir.io/", '"手入力"'):
-            self.assertIn(option, image)
+        self.assertEqual(re.findall(r'(?m)^      - "(.+)"$', image), [ocr, "手入力"])
         self.assertIn("https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai", image)
         self.assertIn("手入力", _schema_variable(schema, "paf_container_image_custom"))
         for name, value in {
@@ -210,8 +209,7 @@ class PafPreflightTests(unittest.TestCase):
             [
                 ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, **no_login}, True),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, "paf_registry_token": ""}, False),
-                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": "kix.ocir.io/example/paf:26.10.1.0.0", **no_login}, False),
-                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": "nrt.ocir.io/example/paf:26.10.1.0.0", **no_login}, False),
+                ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "container-registry.oracle.com/database/applied-ai:26.7.0.0.0", **no_login}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": public, **no_login}, True),
                 ({"deploy_paf": True, **self.valid, **admin, **manual}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "iad.ocir.io/example/paf:latest"}, False),

@@ -130,7 +130,7 @@ describe("EvidenceCard", () => {
     expect(plain.querySelector('[role="meter"]')).toBeNull();
   });
 
-  it("長いチップは行の幅で止めて省略し、全文を title と読み上げに残す（#3422）", () => {
+  it("長いチップの値と読み上げの用語を保ち、行の幅で折り返す（#3422・#6345）", () => {
     const longPath = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 章`).join(" > ");
     const card = html(
       <ul>
@@ -142,8 +142,8 @@ describe("EvidenceCard", () => {
     expect(chips.classList).toContain("min-w-0");
     expect(chips.classList).toContain("max-w-full");
     const value = chips.querySelector("dd")!;
-    expect(value.classList).toContain("truncate");
-    expect(value.getAttribute("title")).toBe(longPath);
+    expect(value.classList).toContain("[overflow-wrap:anywhere]");
+    expect(value.hasAttribute("title")).toBe(false);
     expect(value.textContent).toBe(longPath);
     expect(chips.querySelector("dt")!.textContent).toBe("章節");
   });
