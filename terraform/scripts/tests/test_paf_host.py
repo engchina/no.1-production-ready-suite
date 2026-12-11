@@ -52,7 +52,9 @@ class PafHostTests(unittest.TestCase):
         stack.enter_context(patch.object(self.host, "Path", side_effect=path))
         stack.enter_context(patch.object(self.host, "SETTINGS", self.base / "settings.json"))
         stack.enter_context(patch.object(self.host, "DATABASE_READY", self.base / "database-ready"))
+        stack.enter_context(patch.object(self.host, "ADMIN_REJECTED", self.base / "admin-rejected"))
         self.database = stack.enter_context(patch.object(self.host, "database_action"))
+        self.host.oracledb.DatabaseError = type("DatabaseError", (Exception,), {})
         stack.enter_context(patch.object(self.host.os, "umask"))
         stack.enter_context(patch.object(self.host, "certificates"))
         stack.enter_context(patch.object(sys, "argv", ["host.py"]))
@@ -119,6 +121,23 @@ class PafHostTests(unittest.TestCase):
             for sensitive in ("synthetic-db", "synthetic-admin", "synthetic-token", "synthetic-adb-admin"):
                 self.assertNotIn(sensitive, call.args)
 
+
+    def test_rejected_admin_is_not_retried(self):
+        """ADMIN の認証の拒否は 1 回だけ試し、再試行で ADMIN をロックさせない。"""
+        self.probe.return_value.returncode = 1
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("tnsnames.ora", "synthetic")
+            archive.writestr("ewallet.pem", "synthetic")
+        self.host.oci.database.DatabaseClient.return_value.generate_autonomous_database_wallet.return_value.data.content = data.getvalue()
+        self.host.oracledb.connect.side_effect = self.host.oracledb.DatabaseError("ORA-01017: invalid credential")
+        with self.assertRaises(self.host.oracledb.DatabaseError):
+            self.host.prepare()
+        self.assertTrue((self.base / "admin-rejected").exists())
+        with self.assertRaisesRegex(ValueError, "ADMIN"):
+            self.host.prepare()
+        self.assertEqual(self.host.oracledb.connect.call_count, 1)
+        self.database.assert_not_called()
 
     def test_retry_after_database_setup_skips_admin(self):
         """同じ VM の再試行では ADMIN で接続せず、専用ユーザーを消さない。"""

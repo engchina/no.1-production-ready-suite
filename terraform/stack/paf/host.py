@@ -20,6 +20,8 @@ from manage import database_action  # noqa: E402 - cloud-init が同じ場所に
 
 SETTINGS = Path("/etc/paf/settings.json")
 DATABASE_READY = Path("/var/lib/paf/database-ready")
+# ADMIN の認証の拒否を再試行で繰り返すと、共有 ADB の ADMIN がロックされ Suite も巻き込む。
+ADMIN_REJECTED = Path("/var/lib/paf/admin-rejected")
 
 
 def run(*command, data=None):
@@ -122,7 +124,18 @@ def prepare():
         if not DATABASE_READY.exists():
             # この VM で初めて：置換前の VM が作った専用ユーザーとデータを消してから作る（D-6371）。
             # 同じ VM の再試行はコンテナ作成前なので、消しても PAF のデータは無い。
-            with oracledb.connect(user="ADMIN", password=cfg["adb_admin"], **connect) as conn:
+            if ADMIN_REJECTED.exists():
+                raise ValueError(
+                    "共有 ADB が ADMIN の資格を拒否しました。stack で ADMIN パスワードを直して Apply するか（VM を置き換えます）、正しいなら /var/lib/paf/admin-rejected を消してください。"
+                )
+            try:
+                admin = oracledb.connect(user="ADMIN", password=cfg["adb_admin"], **connect)
+            except oracledb.DatabaseError as error:
+                # ロック中（ORA-28000）の失敗は回数を増やさないため、ロックが解けるまで再試行してよい。
+                if "ORA-01017" in str(error):
+                    ADMIN_REJECTED.touch()
+                raise
+            with admin as conn:
                 database_action(conn, cfg, "check", None)
                 database_action(conn, cfg, "delete", None, wait=True)
                 database_action(conn, cfg, "create", cfg["password"])
