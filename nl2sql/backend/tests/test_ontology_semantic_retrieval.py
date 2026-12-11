@@ -97,8 +97,8 @@ async def test_deepsec_hides_older_samples_before_rerank_and_applies_budget(
         max_chars=70,
         top_k=3,
     )
-    assert len(text) <= 70 and "全範囲の指示" not in text
-    assert all("保存した質問" not in document for document in client.prompts)
+    assert "全範囲の指示" in text
+    assert "保存した質問" in client.prompts
     assert all("合成値" not in document for document in client.prompts)
 
 
@@ -120,11 +120,12 @@ async def test_long_instructions_leave_room_for_retrieved_columns(monkeypatch) -
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("deepsec", [False, True])
 @pytest.mark.parametrize("full_schema", [None, "公開済みの表と列"])
 async def test_instructions_and_only_relevant_examples_in_both_modes(
-    monkeypatch: pytest.MonkeyPatch, full_schema: str | None
+    monkeypatch: pytest.MonkeyPatch, full_schema: str | None, deepsec: bool
 ) -> None:
-    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
     layer = _layer()
     layer["qa_pairs"].append({"question": "別の質問", "sql": "SELECT '無関係' FROM DUAL"})
     layer["qa_pairs"][0]["source_file"] = "資料の識別子"

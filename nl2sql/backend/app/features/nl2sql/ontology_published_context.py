@@ -223,15 +223,11 @@ def published_context(
                     changed = True
         # LLM には公開した定義から作る業務の知識だけを渡す（下書きの Markdown の書き方・
         # 内部の情報・中身の無い節を渡さない。#1720）。
-        from app.settings import get_settings
-
         from .ontology_build import qa_markdown_sections
 
         return render_llm_context(
             _visible_definitions(selected),
-            qa_markdown_sections(snapshot["markdown"])
-            if full_scope and not get_settings().oracle_deepsec_enabled
-            else "",
+            qa_markdown_sections(snapshot["markdown"]) if full_scope else "",
         )
     svc = ProfileOntologyWorkspaceService(runtime)
     release = svc.release(profile_id, release_id)

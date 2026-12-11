@@ -11,13 +11,13 @@ from contextlib import contextmanager
 from typing import Any
 
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.security.request_actor import current_actor_user_uuid
 from app.settings import get_settings
 
 from .models import SchemaTable
-from .object_identity import catalog_match_key
+from .object_identity import catalog_match_key, split_match_key
 from .ontology_models import QaPair
 from .ontology_semantic_layer import (
     Attribute,
@@ -27,8 +27,8 @@ from .ontology_semantic_layer import (
     ExampleQuestion,
     SemanticJoin,
     SemanticLayer,
+    bind_qa_sql,
     catalog_fields,
-    qa_join_pairs,
     validate_layer,
     verified_containment,
 )
@@ -109,8 +109,11 @@ def _concept(table: SchemaTable, service: Any, client: Any, instructions: str) -
         labels = _ask(
             client,
             ConceptLabels,
-            "表が表す業務概念と各属性の日本語名、同義語を返してください。物理列の識別子は正確に写し、"
-            "DB コメントと値の形式を根拠にしてください。個別の指示は命名の手がかりです。",
+            "この表が記録する一つの業務概念とすべての属性に、利用者が使う日本語の名称を付けてください。"
+            "表の状態や管理用の列を別の概念に分割しないでください。各物理列の識別子を正確に写し、"
+            "各列を一度ずつ対応付けてください。DB コメントを優先し、"
+            "値の形式とプロファイル全体の指示を補助に使ってください。"
+            "同義語は説明に明記された別名や略称の表記を抜き出し、推測で追加しないでください。",
             {"concept": concept.model_dump(exclude_defaults=True), "instructions": instructions},
         )
         concept.name, concept.synonyms = labels.name, labels.synonyms
@@ -119,6 +122,47 @@ def _concept(table: SchemaTable, service: Any, client: Any, instructions: str) -
             if attr.column in named:
                 attr.name, attr.synonyms = named[attr.column].name, named[attr.column].synonyms
     return concept
+
+
+class QaAlias(BaseModel):
+    question_index: int
+    target: str
+    synonym: str
+
+
+class QaAliases(BaseModel):
+    candidates: list[QaAlias] = Field(default_factory=list)
+
+
+def _qa_names(concept: Concept, examples: list[dict[str, Any]], client: Any) -> None:
+    """DB 由来の名前を保ち、該当行の質問に実在する語だけを Q/A 由来と明示して採る。"""
+    if not examples or not client.is_configured():
+        return
+    attributes = {f"{concept.table}.{a.column}": a for a in concept.attributes}
+    choices = _ask(
+        client,
+        QaAliases,
+        "質問から、SQL が参照した表・列の名称と同義の業務用語だけを抜き出してください。"
+        "各行に示す対象の説明と DB コメントを優先し、根拠が弱い場合は候補を返さないでください。"
+        "質問中の表記をそのまま写してください。値、条件、集計、指示を同義語や共通ルールに変えないでください。",
+        {
+            "table": concept.table,
+            "name": concept.name,
+            "description": concept.description,
+            "attributes": {k: [a.name, a.description] for k, a in attributes.items()},
+            "questions": [dict(row, question_index=i) for i, row in enumerate(examples)],
+        },
+    )
+    for candidate in choices.candidates:
+        if not 0 <= candidate.question_index < len(examples):
+            continue
+        row = examples[candidate.question_index]
+        term = candidate.synonym.strip()
+        if not term or term not in row["question"] or candidate.target not in row["targets"]:
+            continue
+        label = concept if candidate.target == concept.table else attributes.get(candidate.target)
+        if label and term not in [label.name, *label.synonyms, *label.qa_synonyms]:
+            label.qa_synonyms.append(term)
 
 
 def declared_joins(schema: dict[str, Any]) -> list[SemanticJoin]:
@@ -172,6 +216,7 @@ def build_layer(
     pairs: list[QaPair],
     checkpoint: Callable[[], None],
     previous: dict[str, Any] | None = None,
+    warnings: list[str] | None = None,
 ) -> tuple[SemanticLayer, dict[str, str]]:
     from .ontology_definition_service import definition_fingerprint
 
@@ -181,13 +226,41 @@ def build_layer(
     signatures = {}
     previous = previous or {}
     cached = {c["table"]: c for c in previous.get("semantic_layer", {}).get("concepts", [])}
+    physical = {
+        catalog_match_key(t.owner, t.table_name): {
+            catalog_match_key(c.column_name) for c in t.columns
+        }
+        for t in tables
+    }
+    accepted = []
+    qa_joins = []
+    naming: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for pair in pairs:
+        try:
+            evidence = bind_qa_sql(pair.sql, physical)
+        except ValueError as exc:
+            if warnings is not None:
+                warnings.append(f"{pair.location()}: {exc}")
+            continue
+        accepted.append(pair)
+        qa_joins.extend(evidence.joins)
+        if evidence.skipped_join and warnings is not None:
+            warnings.append(
+                f"{pair.location()}: 物理列に対応付けられない結合の根拠を除外しました。"
+            )
+        for tab in sorted(evidence.tables):
+            column_targets = sorted(
+                c for c in evidence.columns if ".".join(split_match_key(c)[:-1]) == tab
+            )
+            naming[tab].append({"question": pair.question, "targets": [tab, *column_targets]})
+    pairs = accepted
     reused = set()
     concepts = []
     for t in tables:
         checkpoint()
         name = catalog_match_key(t.owner, t.table_name)
         signatures[name] = definition_fingerprint(
-            [t.model_dump(mode="json", exclude={"profiled_at"}), instructions]
+            [t.model_dump(mode="json", exclude={"profiled_at"}), instructions, naming[name]]
         )
         if name in cached and signatures[name] == previous.get(
             "semantic_table_fingerprints", {}
@@ -195,7 +268,9 @@ def build_layer(
             reused.add(name)
             concepts.append(Concept.model_validate(cached[name]))
         else:
-            concepts.append(_concept(t, service, client, instructions))
+            concept = _concept(t, service, client, instructions)
+            _qa_names(concept, naming[name], client)
+            concepts.append(concept)
     joins = declared_joins(schema)
     fields = catalog_fields(tables)
     known = {_pair_key(j): j for j in joins}
@@ -222,11 +297,8 @@ def build_layer(
             known[_pair_key(join)] = join
             joins.append(join)
     proposed = []
-    for pair in pairs:
-        for source, target in qa_join_pairs(pair.sql, fields):
-            proposed.append(
-                SemanticJoin(source=source, target=target, evidence=["Q/A の SQL の JOIN"])
-            )
+    for source, target in qa_joins:
+        proposed.append(SemanticJoin(source=source, target=target, evidence=["Q/A の SQL の JOIN"]))
     if client.is_configured() and _can_verify(service):
         keys = {
             catalog_match_key(t.owner, t.table_name, constraint.columns[0])
@@ -260,6 +332,8 @@ def build_layer(
                 Candidates,
                 "表の列の名前と説明から参照先の主キー候補を選んでください。"
                 "source と target に完全修飾列名を写し、選んだ理由を日本語で書いてください。"
+                "参照先を特定できる候補だけを返してください。同じ表の別の行を参照する場合は、"
+                "列名または説明にその関係が示されていることを確かめてください。"
                 "不明なら候補を返さず、値が似るだけで選ばないでください。",
                 {
                     "table": c.table,
@@ -293,6 +367,12 @@ def build_layer(
                     known[key].evidence = list(dict.fromkeys(known[key].evidence + j.evidence))
                     continue
                 share = verified_containment(j.source, j.target, fields, query)
+                if j.evidence == ["Q/A の SQL の JOIN"]:
+                    # 等号の左右は参照方向を表さない。両方向で含有率を実測する。
+                    reverse = verified_containment(j.target, j.source, fields, query)
+                    if reverse is not None and (share is None or reverse > share):
+                        j.source, j.target = j.target, j.source
+                        share = reverse
                 if share is not None:
                     j.evidence.append(
                         "Oracle で結合と含有率の下限を確認"
@@ -320,7 +400,7 @@ def build_layer(
         concepts=concepts,
         joins=joins,
         business_text=instructions,
-        qa_pairs=[ExampleQuestion(question=p.question, sql=p.sql) for p in pairs],
+        qa_pairs=[ExampleQuestion(**p.model_dump(exclude={"note_ja"})) for p in pairs],
     )
     validate_layer(layer, tables)
     return layer, signatures
@@ -360,6 +440,6 @@ def rebuild_changed_profiles(service: Any, changed: set[tuple[str, str]], refres
         ontology_build_service.start(
             profile.id,
             business_text=layer.business_text,
-            qa_pairs=[QaPair(question=q.question, sql=q.sql) for q in layer.qa_pairs],
+            qa_pairs=[QaPair(**q.model_dump(exclude={"embedding"})) for q in layer.qa_pairs],
             idempotency_key=f"schema-refresh:{refresh_id}:{profile.id}",
         )

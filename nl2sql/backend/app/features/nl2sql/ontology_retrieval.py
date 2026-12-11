@@ -207,11 +207,8 @@ async def semantic_context(
     top_k: int,
     full_schema: str | None = None,
 ) -> str:
-    use_material = full_scope and not get_settings().oracle_deepsec_enabled
-    rows = (
-        _visible_candidates(layer, allowed, include_qa=use_material) if full_schema is None else []
-    )
-    examples = layer.get("qa_pairs", []) if use_material and question.strip() else []
+    rows = _visible_candidates(layer, allowed, include_qa=full_scope) if full_schema is None else []
+    examples = layer.get("qa_pairs", []) if full_scope and question.strip() else []
     # rerank には質問文だけを送る。SQL は採用した質問に対応するものだけを生成器に渡す。
     pairs = [
         Candidate("", p["question"], [p["question"]], p.get("embedding", []), str(index))
@@ -251,7 +248,7 @@ async def semantic_context(
     if full_schema is not None:
         selected.insert(0, full_schema)
         references = set(allowed) | {f"{t}.{c}" for t, cols in allowed.items() for c in cols}
-    instructions = layer.get("business_text", "") if use_material else ""
+    instructions = layer.get("business_text", "") if full_scope else ""
     # 字数枠は検索する資料にだけ適用する。指示を途中で切り、条件や例外の意味を変えない。
     if instructions or accepted:
         steps = []
