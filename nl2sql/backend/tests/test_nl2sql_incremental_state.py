@@ -1068,6 +1068,8 @@ def test_direct_prompt_uses_profile_dictionary_switches(
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
     repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
     table = _table("T1", comment="table_comment_value")
+    table.logical_name = "legacy_table_label"
+    table.columns[0].logical_name = "legacy_column_label"
     table.constraint_details = [
         SchemaConstraintDetail(
             constraint_name="T1_PK", constraint_type="P", table_name="T1", columns=["ID"]
@@ -1095,6 +1097,8 @@ def test_direct_prompt_uses_profile_dictionary_switches(
     )
     context = client.calls[0]["context"]
     assert ("primary_key" in context) == constraints
+    assert ("legacy_table_label" in context) == (comments and not deepsec)
+    assert ("legacy_column_label" in context) == (comments and not deepsec)
     assert ("table_comment_value" in context) == comments
     assert ("column_comment_value" in context) == comments
     assert ("table_annotation_value" in context) == annotations
