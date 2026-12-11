@@ -477,6 +477,7 @@ from .object_visibility import (
     filter_user_visible_object_page,
     is_user_visible_object_name,
     is_user_visible_schema_object,
+    runtime_catalog_table,
     shared_catalog_table,
 )
 from .ontology_models import SqlSemanticGraph, SqlTableReference
@@ -26049,7 +26050,8 @@ class Nl2SqlService:
             lines.append(additional_instructions)
         lines.append("schema:")
         visible_tables: list[SchemaTable] = []
-        for table in catalog.tables:
+        for source_table in catalog.tables:
+            table = runtime_catalog_table(source_table)
             qualified_name = self._catalog_qualified_name(table)
             if allowed_tables and qualified_name not in allowed_tables:
                 continue
@@ -26633,7 +26635,9 @@ class Nl2SqlService:
             catalog = self.get_catalog()
             if not catalog.tables:
                 raise SchemaCatalogEmptyError(_SCHEMA_EMPTY_MESSAGE)
-            return catalog
+            return catalog.model_copy(
+                update={"tables": [runtime_catalog_table(table) for table in catalog.tables]}
+            )
 
         target_names = self._dedupe_object_names(
             allowed.table_names or self.profile_allowed_object_names(profile)
@@ -26692,7 +26696,7 @@ class Nl2SqlService:
                     )
             if detail is None:
                 continue
-            table = shared_catalog_table(detail.table).model_copy(deep=True)
+            table = runtime_catalog_table(detail.table).model_copy(deep=True)
             tables.append(table)
             dependencies.extend(detail.dependencies)
             seen.add(qualified)

@@ -2087,6 +2087,28 @@ def test_oracle_adapter_generate_select_ai_sql_binds_unicode_attributes() -> Non
     assert '"role": "財務 SQL アシスタント"' in str(params["attributes"])
 
 
+@pytest.mark.parametrize("action", ["showsql", "showprompt"])
+def test_deepsec_overrides_dictionary_attributes_for_existing_profiles(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    fake_db = _FakeOracleDb()
+    adapter = _FakeRuntimeOracleAdapter(fake_db)
+    monkeypatch.setattr(adapter.settings, "oracle_deepsec_enabled", True)
+    adapter.generate_select_ai_text(
+        profile_name="PROFILE_A",
+        question="一覧",
+        action=action,
+        attributes={"annotations": "true", "comments": "true", "role": "合成の指示"},
+    )
+    params = fake_db.executed_params[-1] or {}
+    assert json.loads(params["attributes"]) == {
+        "annotations": False,
+        "comments": False,
+        "constraints": False,
+        "role": "合成の指示",
+    }
+
+
 def test_oracle_adapter_generate_select_ai_sql_applies_call_timeout_override() -> None:
     fake_db = _FakeOracleDb()
     adapter = _FakeRuntimeOracleAdapter(fake_db)
