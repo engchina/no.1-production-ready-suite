@@ -6995,10 +6995,9 @@ class Nl2SqlService:
                             repository, heartbeat_job[0]
                         )
 
-                    if job.source != "metadata_inputs":
-                        changed_catalog = self._profile_schema_catalog(
-                            changed_catalog, on_table=heartbeat
-                        )
+                    changed_catalog = self._profile_schema_catalog(
+                        changed_catalog, on_table=heartbeat
+                    )
                     job = heartbeat_job[0]
                 else:
                     changed_catalog = self._build_default_catalog()
@@ -7115,19 +7114,6 @@ class Nl2SqlService:
                     "deleted_objects": len(deleted_keys),
                 },
             )
-            if get_settings().nl2sql_ontology_build_mode == "auto" and (
-                changed_keys or deleted_keys
-            ):
-                from .ontology_semantic_build import rebuild_changed_profiles
-
-                try:
-                    rebuild_changed_profiles(self, changed_keys | deleted_keys, job.job_id)
-                except Exception as exc:
-                    # カタログの保存はすでに完了した。意味層の再構築だけを個別に再実行できる。
-                    logger.warning(
-                        "semantic_rebuild_dispatch_failed",
-                        extra={"job_id": job.job_id, "error_type": type(exc).__name__},
-                    )
             return True
         except SchemaRefreshExecutionLost:
             logger.info("schema_refresh_execution_lost", extra={"job_id": claimed_job_id})
