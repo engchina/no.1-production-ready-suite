@@ -2917,6 +2917,10 @@ _TERMINAL_STEP_STATUSES = {
 }
 
 
+class UnsupportedOntologyBuildSource(ValueError):
+    """選択された構築方式で扱えない資料。"""
+
+
 class OntologyBuildExecutionLost(RuntimeError):
     """失効した実行が新しい状態・成果物を更新するのを止める。"""
 
@@ -2982,8 +2986,6 @@ class OntologyBuildService:
         mode = build_mode or get_settings().nl2sql_ontology_build_mode
         pairs = qa_pairs or []
         sources = source_documents or []
-        if any(s.source_role.value != "qa" for s in sources) and mode == "auto":
-            raise ValueError("意味層の構築には個別の指示と Q/A だけを指定できます。")
         request_hash = hashlib.sha256(
             canonical_json(
                 {
@@ -3009,6 +3011,8 @@ class OntologyBuildService:
                 restored = self.get(str(existing.get("resource_id") or ""))
                 if restored is not None:
                     return restored
+        if mode == "auto" and any(s.source_role.value != "qa" for s in sources):
+            raise UnsupportedOntologyBuildSource("構築には Q/A ファイルだけを添付できます。")
         steps: list[OntologyBuildStep] = []
         if sources:
             steps.append(OntologyBuildStep(name=OntologyBuildStepName.SOURCE_EXTRACTION))

@@ -1974,12 +1974,12 @@ async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
     monkeypatch.setattr(ontology_router_module, "ontology_source_storage", source_storage)
     monkeypatch.setattr(ontology_router_module, "ontology_build_service", build_service)
 
-    async def post_build() -> httpx.Response:
+    async def post_build(key: str = "test-ontology-build-replay") -> httpx.Response:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             return await client.post(
                 "/api/nl2sql/profiles/sales/ontology-build",
-                headers={"Idempotency-Key": "test-ontology-build-replay"},
+                headers={"Idempotency-Key": key},
                 data={
                     "business_text": "受注は顧客に紐づく。",
                     "run_schema_naming": "true",
@@ -1995,6 +1995,7 @@ async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
             )
 
     first = await post_build()
+    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
     second = await post_build()
 
     assert first.status_code == 202
@@ -2006,7 +2007,10 @@ async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
         "ontology_source_1",
         "ontology_source_2",
     ]
-    assert source_storage.deleted == ["ontology_source_2"]
+    rejected = await post_build("test-ontology-build-new")
+    assert rejected.status_code == 400
+    assert "UNSUPPORTED_SOURCE" in rejected.text
+    assert source_storage.deleted == ["ontology_source_2", "ontology_source_3"]
     stored_sources = store.list_documents("source_documents", {"profile_id": "sales"})
     assert [document["source_document_id"] for document in stored_sources] == ["ontology_source_1"]
 

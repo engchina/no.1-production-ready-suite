@@ -1756,6 +1756,25 @@ def test_retry_reuses_persisted_inputs_and_toggles(
     assert OntologyBuildStepName.TEXT_EXTRACTION in step_names
 
 
+def test_retry_keeps_auto_build_after_restoring_legacy_default(
+    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, store, _legacy = harness
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "auto")
+    service = OntologyBuildService(runtime)
+    original = service.start("sales")
+    assert service.cancel(original.id).status == OntologyBuildStatus.CANCELLED
+
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_build_mode", "legacy")
+    retried = service.retry(original.id)
+    assert retried.id.startswith("ontology_build_management_")
+    persisted = store.get_job(retried.id)
+    assert persisted is not None
+    assert persisted["input_payload"]["build_mode"] == "auto"
+
+
 def test_failed_retry_job_can_be_retried_again_as_new_job(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
 ) -> None:
