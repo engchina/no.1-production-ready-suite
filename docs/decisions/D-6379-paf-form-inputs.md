@@ -14,7 +14,7 @@ guards:
 
 PAF の管理者パスワード・専用 DB パスワード・コンテナレジストリの Auth Token はフォームで入力し、専用 VM へ cloud-init で渡す。Vault と secret は使わない。共有 ADB の ADMIN パスワードは ADB の入力（新規の `adb_password`・既存の `existing_adb_admin_password`）を使い、Terraform job の管理処理だけが使う（専用 VM には渡さない。D-6371 を維持）。
 
-コンテナイメージは一覧から選ぶ。既定は `container-registry.oracle.com/database/applied-ai:26.10.1.0.0`（ログインが必要）で、Marketplace の stack と同じ OCIR のリポジトリ（kix・nrt・iad）と「手入力」を選べる。ユーザー名が空ならログインしない。
+コンテナイメージは一覧から選ぶ。既定は `container-registry.oracle.com/database/applied-ai:26.10.1.0.0`（ログインが必要）で、ほかは「手入力」で指定する。ユーザー名が空ならログインしない。Marketplace の stack と同じ OCIR のリポジトリ（kix・nrt・iad）は一覧に出さない（利用者の判断、#6384）。
 
 管理者ユーザー（既定 `system_admin@example.com`）と専用 DB ユーザー名（既定 `AGENT_FACTORY_APP_USER`）はフォームで変えられる。所有の照合は名前ではなく、配備ごとの乱数の接尾辞を持つ専用台帳・profile・VM のタグで行う。
 
