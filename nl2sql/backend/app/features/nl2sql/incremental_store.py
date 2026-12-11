@@ -52,6 +52,7 @@ from .object_identity import catalog_match_key, normalize_object_part, object_na
 from .object_visibility import (
     filter_user_visible_catalog,
     is_user_visible_schema_object,
+    physical_catalog_table,
     user_visible_object_sql_filters,
     user_visible_object_sql_predicate,
 )
@@ -1256,9 +1257,12 @@ class MemoryIncrementalNl2SqlRepository:
         type_key = object_type.upper().strip()
         row_state_key = row_state.lower().strip()
         with self._lock:
+            candidates: Iterable[SchemaTable] = self._catalog.tables
+            if query_scope_key == "physical":
+                candidates = map(physical_catalog_table, candidates)
             tables = [
                 table
-                for table in self._catalog.tables
+                for table in candidates
                 if is_user_visible_schema_object(table.owner, table.table_name)
                 and (not owner_key or table.owner == owner_key)
                 and (not owner_prefix_key or table.owner.upper().startswith(owner_prefix_key))
@@ -2343,7 +2347,15 @@ class OracleIncrementalNl2SqlRepository:
                 where.append("o.OBJECT_TYPE = :object_type")
                 binds["object_type"] = normalized_type
         if query.strip():
-            if query_scope.lower().strip() == "name_comment":
+            if query_scope == "physical":
+                where.append(
+                    "(UPPER(o.OWNER_NAME) LIKE :query OR "
+                    "UPPER(o.OWNER_NAME || '.' || o.OBJECT_NAME) LIKE :query OR "
+                    "UPPER(o.OBJECT_NAME) LIKE :query OR EXISTS (SELECT 1 "
+                    "FROM NL2SQL_SCHEMA_COLUMNS c WHERE c.OWNER_NAME = o.OWNER_NAME "
+                    "AND c.OBJECT_NAME = o.OBJECT_NAME AND UPPER(c.COLUMN_NAME) LIKE :query))"
+                )
+            elif query_scope.lower().strip() == "name_comment":
                 where.append("(UPPER(o.OBJECT_NAME) LIKE :query OR UPPER(o.COMMENTS) LIKE :query)")
             else:
                 where.append(
@@ -2357,7 +2369,10 @@ class OracleIncrementalNl2SqlRepository:
                 )
             binds["query"] = f"%{query.strip().upper()}%"
         normalized_row_state = row_state.strip().lower()
-        if normalized_row_state == "with_rows":
+        if query_scope == "physical":
+            if normalized_row_state in {"with_rows", "empty_rows"}:
+                where.append("1 = 0")
+        elif normalized_row_state == "with_rows":
             where.append("o.ROW_COUNT > 0")
         elif normalized_row_state == "empty_rows":
             where.append("o.ROW_COUNT = 0")

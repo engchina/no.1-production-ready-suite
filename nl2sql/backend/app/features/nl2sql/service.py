@@ -14551,6 +14551,8 @@ class Nl2SqlService:
                     profile,
                     AllowedObjects(table_names=table_names),
                 )
+            elif get_settings().oracle_deepsec_enabled:
+                return None
             else:
                 catalog = self.get_catalog()
         except Exception:
