@@ -1225,7 +1225,7 @@ variables:
     required: true
     visible: deploy_paf
     title: "Vault"
-    description: "下の 3 つの secret を作った Vault です。作り方は terraform/README.md「Oracle AI Database Private Agent Factory」を参照してください。"
+    description: "下の 3 つの secret を作った Vault です。作り方は terraform/README.md「Oracle AI Database Private Agent Factory」を参照してください。Vault・キーを選び直す Apply はレジストリの secret を作り直して専用 VM を置換し、専用ディスクと PAF の DB データを消去します。事前に Plan を確認してください。"
     dependsOn:
       compartmentId: ${paf_vault_compartment_id}
 
