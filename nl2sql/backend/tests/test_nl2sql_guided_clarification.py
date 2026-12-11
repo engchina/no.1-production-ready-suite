@@ -90,7 +90,7 @@ def _catalog() -> SchemaCatalog:
                 table_name="ORDERS",
                 owner="APP",
                 logical_name="受注",
-                comment="受注の明細",
+                comment="受注",
                 columns=[
                     SchemaColumn(
                         column_name="ORDER_ID",
@@ -110,17 +110,17 @@ def _catalog() -> SchemaCatalog:
                         column_name="ORDER_DATE",
                         logical_name="受注日",
                         data_type="DATE",
-                        comment="受注した日",
+                        comment="受注日",
                     ),
                     SchemaColumn(
                         column_name="SHIP_DATE",
                         logical_name="出荷日",
                         data_type="DATE",
-                        comment="出荷した日",
+                        comment="出荷日",
                     ),
                     SchemaColumn(
                         column_name="STATUS",
-                        logical_name="受注状態",
+                        logical_name="受注の状態（SHIPPED: 出荷済み、CANCELLED: 取消）",
                         data_type="VARCHAR2",
                         comment="受注の状態（SHIPPED: 出荷済み、CANCELLED: 取消）",
                         sample_values=["SECRET_SAMPLE_VALUE"],
@@ -129,7 +129,7 @@ def _catalog() -> SchemaCatalog:
                         column_name="AMOUNT",
                         logical_name="受注金額",
                         data_type="NUMBER",
-                        comment="税込の金額（円）",
+                        comment="受注金額",
                     ),
                 ],
                 constraint_details=[
@@ -156,7 +156,7 @@ def _catalog() -> SchemaCatalog:
                 table_name="CUSTOMERS",
                 owner="APP",
                 logical_name="顧客",
-                comment="顧客の台帳",
+                comment="顧客",
                 columns=[
                     SchemaColumn(
                         column_name="CUSTOMER_ID",
@@ -169,7 +169,7 @@ def _catalog() -> SchemaCatalog:
                         column_name="REGION",
                         logical_name="地域",
                         data_type="VARCHAR2",
-                        comment="顧客の地域",
+                        comment="地域",
                     ),
                 ],
                 constraint_details=[
@@ -645,7 +645,7 @@ def _runtime_with_detail_view(llm: _ScriptedLlm) -> OntologyApiRuntime:
             owner="APP",
             table_type="view",
             logical_name="受注の明細",
-            comment="受注と顧客を結合したビュー",
+            comment="受注の明細",
             columns=[
                 SchemaColumn(column_name="ORDER_ID", logical_name="受注ID", data_type="NUMBER"),
                 SchemaColumn(column_name="REGION", logical_name="地域", data_type="VARCHAR2"),
@@ -2315,7 +2315,10 @@ def test_mcp_query_asks_one_question_then_generates_after_answer(
     assert asked["answer_kind"] == "multi_select"
     # 候補・項目の表・列は物理名で返す。
     assert [candidate["label"] for candidate in asked["candidates"]] == ["出荷済み", "取消"]
-    assert asked["candidates"][0]["refs"] == "ORDERS.STATUS（受注状態）"
+    assert (
+        asked["candidates"][0]["refs"]
+        == "ORDERS.STATUS（受注の状態（SHIPPED: 出荷済み、CANCELLED: 取消））"
+    )
 
     shipped = asked["candidates"][0]["id"]
     is_error, done = _mcp(

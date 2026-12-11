@@ -94,7 +94,7 @@ guards:
 
 ## 守るテスト
 
-- `nl2sql/backend/tests/test_result_unit_publication.py`（D-6347。明示確認した単位の公開元、結果への表示、管理用診断の分離）
+- `nl2sql/backend/tests/test_result_unit_publication.py`（D-6347。明示確認した単位の公開元、改ざんの検出、管理用診断の分離）
 
 - `nl2sql/backend/tests/test_nl2sql_quality_evaluation_ontology.py`（D-6347。評価の生成が本番と同じ公開版の文脈を 3 エンジンへ渡す・公開版が無いときは本番と同じく渡さない・渡さない評価は明示して選ぶ・測った公開版が記録に残る）
 - `nl2sql/backend/tests/test_nl2sql_db_profiling.py`（採取の除外と上書き、差分の再取得、コメント・アノテーション・ドメインの SQL、Select AI の既定）
