@@ -1604,6 +1604,11 @@ def test_default_judge_uses_profile_schema_catalog_without_argument_error(
     assert fake_client.calls
     assert fake_client.calls[0]["timeout_seconds"] == 300.0
     assert fake_client.calls[0]["max_retries"] == 0
+    judge_instructions = fake_client.calls[0]["system_prompt"]
+    assert "同じ行の出現回数" in judge_instructions
+    assert "表示順だけを変える場合は等価" in judge_instructions
+    assert "順位・行数制限・オフセットが選ぶ行" in judge_instructions
+    assert "ウィンドウ関数や集約内部" in judge_instructions
     order = json.loads(fake_client.calls[0]["prompt"])["outer_order_by"]
     assert (
         order["generated"]
