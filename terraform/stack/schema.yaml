@@ -158,6 +158,25 @@ variableGroups:
       - mcp_gateway_subnet_id
       - mcp_gateway_nsg_ids
 
+  - title: "Oracle AI Database Private Agent Factory"
+    visible: true
+    variables:
+      - deploy_paf
+      - paf_vcn_id
+      - paf_subnet_id
+      - paf_ssh_public_key
+      - paf_shape
+      - paf_ocpus
+      - paf_memory_in_gbs
+      - paf_boot_volume_size_in_gbs
+      - paf_image_id
+      - paf_container_image
+      - paf_registry_secret_id
+      - paf_rm_private_endpoint_id
+      - paf_admin_password_secret_id
+      - paf_db_password_secret_id
+      - paf_adb_admin_password_secret_id
+
   - title: "Oracle Analytics Cloud"
     visible: true
     variables:
@@ -179,6 +198,7 @@ variableGroups:
   - title: "Hidden"
     visible: false
     variables:
+      - tenancy_ocid
       - adb_compute_model
       - application_git_url
       - application_git_ref
@@ -1080,6 +1100,134 @@ variables:
     visible: deploy_mcp_gateway
     title: "Gateway に付ける既存の NSG（任意）"
     description: "送信元を NSG で絞るときに、既存の NSG の OCID を指定します。stack は NSG を作りません。"
+
+  deploy_paf:
+    type: boolean
+    required: true
+    visible: true
+    title: "Private Agent Factory を配備する"
+    description: "Oracle 公式の本番コンテナを専用 VM に配備します。無効化または VM を置換する Apply では専用ディスクと PAF の DB データを消去します。事前に Plan を確認してください。"
+    default: false
+
+  paf_vcn_id:
+    type: oci:core:vcn:id
+    required: true
+    visible: deploy_paf
+    title: "PAF の VCN"
+    description: "既存ネットワークのルート・DNS・セキュリティ規則は配備者が用意します。"
+    dependsOn:
+      region: ${region}
+      compartmentId: ${compartment_ocid}
+
+  paf_subnet_id:
+    type: oci:core:subnet:id
+    required: true
+    visible: deploy_paf
+    title: "PAF のサブネット"
+    description: "利用者から HTTPS 443、管理者から SSH 22、PAF から ADB へ Wallet 接続を許可してください。無効化または VM を置換する Apply では専用ディスクと PAF の DB データを消去します。事前に Plan を確認してください。"
+    dependsOn:
+      region: ${region}
+      compartmentId: ${compartment_ocid}
+      vcnId: ${paf_vcn_id}
+
+  paf_ssh_public_key:
+    type: oci:core:ssh:publickey
+    required: true
+    visible: deploy_paf
+    title: "PAF の SSH 公開鍵"
+    description: "専用 VM の opc ユーザーに登録する公開鍵です。"
+
+  paf_shape:
+    type: enum
+    required: true
+    visible: deploy_paf
+    title: "PAF の shape"
+    description: "専用 VM のフレキシブル shape。"
+    enum:
+      - "VM.Standard.E4.Flex"
+      - "VM.Standard.E5.Flex"
+    default: "VM.Standard.E5.Flex"
+
+  paf_ocpus:
+    type: integer
+    required: true
+    visible: deploy_paf
+    title: "PAF の OCPU"
+    description: "専用 VM に割り当てる OCPU。"
+    default: 4
+
+  paf_memory_in_gbs:
+    type: integer
+    required: true
+    visible: deploy_paf
+    title: "PAF のメモリー (GB)"
+    description: "専用 VM に割り当てるメモリー。"
+    default: 32
+
+  paf_boot_volume_size_in_gbs:
+    type: integer
+    required: true
+    visible: deploy_paf
+    title: "PAF のブートボリューム (GB)"
+    description: "/mount を含む専用ディスクの容量。"
+    default: 200
+
+  paf_image_id:
+    type: enum
+    required: true
+    visible: deploy_paf
+    title: "PAF のホストイメージ"
+    description: "配備先リージョンの Oracle Linux 9 image。無効化または VM を置換する Apply では専用ディスクと PAF の DB データを消去します。事前に Plan を確認してください。"
+    enum:
+      - "ocid1.image.oc1.ap-osaka-1.aaaaaaaabdp5adn6fy2h63s5iizgqv77wz4fqrjzosackszdo2gn5rn436ha"
+      - "ocid1.image.oc1.ap-tokyo-1.aaaaaaaawxmm5rja45shcpoactn4avvfv2sty55ap5jnaxqmpzbgtdc7qcsa"
+      - "ocid1.image.oc1.us-chicago-1.aaaaaaaaltnu52rsd7s6p7yepblc6cdq7b7orqkndiwlz2eggv5ja2ltn52a"
+
+  tenancy_ocid:
+    type: string
+    visible: false
+
+  paf_rm_private_endpoint_id:
+    type: string
+    visible: deploy_paf
+    required: false
+    title: "Resource Manager private endpoint の OCID"
+    description: "非公開 ADB に接続する Resource Manager job では、ADB に到達できる既存の private endpoint を指定します。"
+
+  paf_container_image:
+    type: string
+    required: true
+    visible: deploy_paf
+    title: "使用許諾を確認した Oracle Container Registry イメージ"
+    description: "database/applied-ai の完全な参照を版のタグまたは sha256 ダイジェスト付きで指定してください。"
+
+  paf_registry_secret_id:
+    type: string
+    required: true
+    visible: deploy_paf
+    title: "Oracle Container Registry の認証情報の Vault secret OCID"
+    description: "使用許諾を確認したアカウントの username と token を JSON で格納します。"
+
+  paf_admin_password_secret_id:
+    type: string
+    required: true
+    visible: deploy_paf
+    title: "PAF 管理者パスワードの Vault secret OCID"
+    description: "PAF にログインするためのパスワード。"
+
+  paf_db_password_secret_id:
+    type: string
+    required: true
+    visible: deploy_paf
+    title: "PAF 専用 DB パスワードの Vault secret OCID"
+    description: "PAF の専用 DB ユーザーに設定するパスワード。"
+
+  paf_adb_admin_password_secret_id:
+    type: string
+    required: true
+    visible: deploy_paf
+    title: "ADB 管理者パスワードの Vault secret OCID"
+    description: "DB ユーザーを管理する処理だけが読み取るパスワード。"
 
   deploy_oac:
     type: boolean

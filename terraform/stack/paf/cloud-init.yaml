@@ -1,0 +1,32 @@
+#cloud-config
+write_files:
+  - path: /etc/paf/settings.json
+    permissions: "0600"
+    encoding: b64
+    content: ${settings}
+  - path: /usr/local/lib/paf/host.py
+    permissions: "0500"
+    encoding: b64
+    content: ${agent}
+  - path: /usr/local/lib/paf/install.sh
+    permissions: "0500"
+    encoding: b64
+    content: ${installer}
+  - path: /etc/systemd/system/paf-install.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=PAF 専用ホストの初期構成
+      After=network-online.target
+      Wants=network-online.target
+      ConditionPathExists=!/var/lib/paf/install-complete
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/lib/paf/install.sh
+      Restart=on-failure
+      RestartSec=60
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, --no-block, paf-install.service]

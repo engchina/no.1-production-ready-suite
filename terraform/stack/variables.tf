@@ -972,3 +972,99 @@ variable "oac_capacity_ocpus" {
     error_message = "oac_capacity_ocpus must be one of 1, 2, 4, 6, 8, 10, 12, 16, 24, 36, 52."
   }
 }
+
+variable "deploy_paf" {
+  description = "Private Agent Factory を配備する"
+  type        = bool
+  default     = false
+}
+
+variable "paf_vcn_id" {
+  description = "PAF の VCN"
+  type        = string
+  default     = ""
+}
+
+variable "paf_subnet_id" {
+  description = "PAF のサブネット"
+  type        = string
+  default     = ""
+}
+
+variable "paf_ssh_public_key" {
+  description = "PAF の SSH 公開鍵"
+  type        = string
+  default     = ""
+}
+
+variable "paf_shape" {
+  description = "PAF の shape"
+  type        = string
+  default     = "VM.Standard.E5.Flex"
+}
+
+variable "paf_ocpus" {
+  description = "PAF の OCPU"
+  type        = number
+  default     = 4
+}
+
+variable "paf_memory_in_gbs" {
+  description = "PAF のメモリー (GB)"
+  type        = number
+  default     = 32
+}
+
+variable "paf_boot_volume_size_in_gbs" {
+  description = "PAF のブートボリューム (GB)"
+  type        = number
+  default     = 200
+}
+
+variable "paf_image_id" {
+  description = "PAF のホストイメージ"
+  type        = string
+  default     = ""
+}
+
+variable "paf_container_image" {
+  description = "使用許諾を確認した Oracle Container Registry イメージ"
+  type        = string
+  default     = ""
+}
+
+variable "paf_registry_secret_id" {
+  description = "Oracle Container Registry の認証情報の Vault secret OCID"
+  type        = string
+  default     = ""
+}
+
+variable "paf_admin_password_secret_id" {
+  description = "PAF 管理者パスワードの Vault secret OCID"
+  type        = string
+  default     = ""
+}
+
+variable "paf_db_password_secret_id" {
+  description = "PAF 専用 DB パスワードの Vault secret OCID"
+  type        = string
+  default     = ""
+}
+
+variable "paf_adb_admin_password_secret_id" {
+  description = "ADB 管理者パスワードの Vault secret OCID"
+  type        = string
+  default     = ""
+}
+
+variable "tenancy_ocid" {
+  description = "OCI Resource Manager が設定するテナンシの OCID"
+  type        = string
+  default     = ""
+}
+
+variable "paf_rm_private_endpoint_id" {
+  description = "非公開 ADB に Terraform job から到達するための既存の Resource Manager private endpoint"
+  type        = string
+  default     = ""
+}

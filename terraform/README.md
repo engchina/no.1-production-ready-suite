@@ -520,6 +520,18 @@ MCP クライアント ──HTTPS（公開の CA）──▶ API Gateway ──
 
 確かめていないこと: `mcp_gateway_subnet_id`・`mcp_gateway_nsg_ids` の指定、HTTPS がオフの配備、Tokyo・Chicago。
 
+### Oracle AI Database Private Agent Factory（任意、#6371）
+
+オンにすると、Suite と同じリージョン・コンパートメントに Oracle Linux の専用 VM を追加します。既定はオフです。既定の専用 VM は VM.Standard.E5.Flex、4 OCPU、32 GB、ブートボリューム 200 GB です。Suite が使う ADB に専用の 2 ユーザーを作ります。
+
+1. Oracle Container Registry の `database/applied-ai` で使用許諾を受諾し、本番イメージの版のタグまたは sha256 ダイジェストを指定します（同一イメージの再現には digest を使用）。Vault の別々の secret に PAF 管理者パスワード、専用 DB パスワード、レジストリ認証（`{"username":"<Oracle SSO ユーザー名>","token":"<OCR Auth Token>"}`）、共有 ADB の ADMIN パスワードを格納します。新規 ADB ではフォームの「新規 ADB」の ADMIN パスワードと同じ値を管理 secret に保存します。既存の ADB は `MAX_STRING_SIZE=EXTENDED` が必要です。
+2. PAF 専用 VCN・サブネット、SSH 公開鍵、配備先リージョンの Oracle Linux イメージを選びます。配備者は既存のルート、DNS、セキュリティリスト、NSG を設定し、利用者から 443、管理者から 22、PAF から ADB への Wallet 用 1522、OCI IAM/Vault/Database API、パッケージ配布元、Oracle Container Registry への HTTPS を許可してください。異なる VCN を使う場合は VCN 間の疎通も必要です。stack はホストの firewalld に HTTPS を追加します。
+3. Terraform job の管理主体には対象 ADB の Wallet 生成、管理者・専用 DB パスワードの secret-bundle の読み取り、専用 VM の参照・停止、専用の dynamic group と IAM policy の作成・削除権限が必要です。非公開 ADB を Resource Manager で扱う場合は、ADB へ到達できる既存の Resource Manager private endpoint を指定してください。job は Oracle の Python SDK と python-oracledb を使い、未導入なら job 内の一時 venv に取得します。ローカルで実行する場合は同じ API 権限と ADB に届く経路を用意し、`tenancy_ocid` を指定します。PAF 専用 VM は自身の instance principal で PAF の常用 secret と当該 ADB の Wallet を取得します。ADB 管理者 secret はこの VM の権限に含まれません。
+4. Plan で変更を確認して Apply します。Outputs の `paf_url` は公開 IP があれば公開 URL、なければプライベート IP の URL です。`sudo journalctl -u paf -f` と `sudo podman logs paf` で初期化を確認します。SSH ホスト鍵を照合した接続で `ssh opc@<PAFホスト> 'sudo cat /etc/paf/tls/ca.crt' > paf-ca.crt` を実行し、端末の信頼ストアに CA を登録します。初期化後、`admin@example.com` と PAF 管理者パスワードでログインします。
+5. 通常の再起動と変更のない Apply では同じ /mount とユーザーを再利用します。無効化、サブネット・ホストイメージ・コンテナ参照の変更などで専用 VM を削除・置換する Apply は、旧ブートディスクと 2 ユーザーの全オブジェクトを消去します。必要な内容を退避して Plan を承認してください。管理処理は専用 VM の識別子とタグ、ADMIN 内の専用台帳に記録した ADB・USER_ID・専用 profile を照合します。衝突や外部参照があれば停止します。削除失敗後も Terraform state・管理資格・経路を維持し、原因を解決して再度 Plan と Apply を実行してください。共有 ADB、他スキーマの業務表、Suite・AIDP のデータと外部 Vault secrets は削除対象に含まれません。
+
+[Oracle の本番コンテナ](https://docs.oracle.com/en/database/oracle/agent-factory/26.10/paias/deploy-from-image.html)・[DB の準備](https://docs.oracle.com/en/database/oracle/agent-factory/26.10/paias/database-setup.html)・[Resource Manager private endpoint](https://docs.oracle.com/en-us/iaas/Content/ResourceManager/Tasks/private-endpoints.htm)。
+
 ## 製品ごとの入力と instance 上の構成
 
 AI の設定（OCI 認証、OCI Enterprise AI、埋め込み / リランクなど）は stack では受け取りません。起動後に各アプリのシステム設定で行います。
