@@ -820,8 +820,12 @@ class OntologyApiRuntime:
         return ""
 
     @staticmethod
-    def _artifact_content(document: Mapping[str, Any] | None) -> str:
-        if document is None:
+    def _artifact_content(document: Mapping[str, Any] | None, *, management: bool = False) -> str:
+        if document is None or (
+            not management
+            and document.get("shared_sample_source")
+            and get_settings().oracle_deepsec_enabled
+        ):
             return ""
         content = document.get("content")
         if isinstance(content, str):
@@ -979,6 +983,7 @@ class OntologyApiRuntime:
         markdown: str,
         expected_etag: str | None = None,
         profile_version: int | None = None,
+        semantic_table_fingerprints: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         artifact_id = self._markdown_artifact_id(
             artifact_type=artifact_type,
@@ -999,6 +1004,8 @@ class OntologyApiRuntime:
             or self._profile_markdown_revision_version(profile_id, current)
             or self._next_profile_markdown_revision_version(profile_id)
         )
+        if semantic_table_fingerprints is None and current:
+            semantic_table_fingerprints = current.get("semantic_table_fingerprints")
         document = {
             "artifact_id": artifact_id,
             "session_id": revision.id,
@@ -1012,6 +1019,9 @@ class OntologyApiRuntime:
             "created_at": current.get("created_at") if current is not None else now,
             "updated_at": now,
         }
+        if semantic_table_fingerprints is not None:
+            document["semantic_table_fingerprints"] = semantic_table_fingerprints
+            document["shared_sample_source"] = True
         return self.store.save_artifact(
             document,
             expected_etag=expected_etag if current is not None else None,
@@ -1068,7 +1078,7 @@ class OntologyApiRuntime:
         from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 
         snapshot_id = MarkdownOntologyWorkspace(self).published_snapshot_id(profile_id)
-        if snapshot_id:
+        if snapshot_id or get_settings().oracle_deepsec_enabled:
             return snapshot_id
         self._ensure_store()
         published = {
@@ -1156,14 +1166,14 @@ class OntologyApiRuntime:
             from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 
             workspace = MarkdownOntologyWorkspace(self)
-            snapshot = workspace.snapshot(profile_id)
+            snapshot = workspace.management_snapshot(profile_id)
             diagnostics = workspace._snapshot_diagnostics(profile_id, snapshot) if snapshot else {}
             if snapshot:
                 published_document = {"content": snapshot["markdown"]}
                 published_revision = SchemaOntology.model_validate(snapshot["graph"]).revision
             return OntologyMarkdownState(
-                draft_markdown=self._artifact_content(draft_document),
-                published_markdown=self._artifact_content(published_document),
+                draft_markdown=self._artifact_content(draft_document, management=True),
+                published_markdown=self._artifact_content(published_document, management=True),
                 draft_revision=draft_revision,
                 published_revision=published_revision,
                 draft_version=self._profile_markdown_revision_version(profile_id, draft_document),
@@ -1192,7 +1202,7 @@ class OntologyApiRuntime:
                 )
             from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 
-            published = MarkdownOntologyWorkspace(self).snapshot(profile_id)
+            published = MarkdownOntologyWorkspace(self).management_snapshot(profile_id)
             if (
                 state.draft_revision
                 and published
@@ -1200,13 +1210,20 @@ class OntologyApiRuntime:
                 and request.markdown != state.draft_markdown
             ):
                 # 公開済み本文の出典 artifact は固定し、以後の自由編集は次の草稿版へ保存する。
+                physical_base = None
+                if "semantic_layer" in published:
+                    _, physical_base = self.build_proposal_scope(profile_id, schema_fingerprint="")
                 self.create_build_markdown_draft(
                     profile_id=profile_id,
-                    base_revision_id=published["id"],
+                    base_revision_id=physical_base.revision.id
+                    if physical_base
+                    else published["id"],
+                    prepared_base=physical_base,
                     payloads=[],
                     titles=[],
                     markdown=request.markdown,
                     note="公開 Markdown から次の下書きを作成",
+                    semantic_table_fingerprints=published.get("semantic_table_fingerprints"),
                 )
                 return self.ontology_markdown_state(profile_id)
             if (
@@ -1239,7 +1256,15 @@ class OntologyApiRuntime:
         if snapshot_doc and snapshot_doc.get("artifact_type") == "ontology_markdown_snapshot":
             if profile_id and snapshot_doc.get("profile_id") != profile_id:
                 return ""
-            return str(json.loads(snapshot_doc["content"])["markdown"])
+            from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+
+            snapshot = MarkdownOntologyWorkspace(self).snapshot_from_record(
+                profile_id or str(snapshot_doc["profile_id"]),
+                snapshot_doc,
+            )
+            return str(snapshot["markdown"])
+        if get_settings().oracle_deepsec_enabled:
+            return ""
         if profile_id:
             published_document = self._markdown_artifact_for_revision(
                 profile_id=profile_id,
@@ -1346,7 +1371,9 @@ class OntologyApiRuntime:
                     None,
                 )
                 if existing is not None:
-                    if self._artifact_content(existing) != self._artifact_content(document):
+                    if self._artifact_content(existing, management=True) != self._artifact_content(
+                        document, management=True
+                    ):
                         raise OntologyVersionConflictError(
                             "PUBLISHED_MARKDOWN_MISMATCH",
                             "公開済み Markdown が下書きと異なるため、自動で上書きできません。",
@@ -1358,7 +1385,8 @@ class OntologyApiRuntime:
                         profile_id=document_profile_id,
                         revision=ontology.revision,
                         artifact_type=_MARKDOWN_PUBLISHED_ARTIFACT_TYPE,
-                        markdown=self._artifact_content(document),
+                        markdown=self._artifact_content(document, management=True),
+                        semantic_table_fingerprints=document.get("semantic_table_fingerprints"),
                         profile_version=self._profile_markdown_revision_version(
                             document_profile_id,
                             document,
@@ -2065,6 +2093,18 @@ class OntologyApiRuntime:
 
         return self._strict_profile(profile_id)
 
+    def management_profile_view(
+        self, profile_id: str
+    ) -> tuple[ProfileOntologyView, SchemaOntology]:
+        from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+
+        profile = self._strict_profile(profile_id)
+        release = MarkdownOntologyWorkspace(self).management_snapshot(profile_id)
+        if not release:
+            return self.profile_view(profile_id)
+        ontology = SchemaOntology.model_validate(release["graph"])
+        return migrate_profile_ontology_view(profile, ontology, strict=False), ontology
+
     def profile_view(self, profile_id: str) -> tuple[ProfileOntologyView, SchemaOntology]:
         with self._lock:
             profile = self._strict_profile(profile_id)
@@ -2135,9 +2175,16 @@ class OntologyApiRuntime:
             state = self.ontology_markdown_state(profile_id)
             from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 
-            snapshot = MarkdownOntologyWorkspace(self).snapshot(profile_id)
+            snapshot = MarkdownOntologyWorkspace(self).management_snapshot(profile_id)
             source = None
-            if snapshot and (
+            if snapshot and "semantic_layer" in snapshot:
+                # サンプル由来の意味層は公開 snapshot にだけ保持する。通常の revision に複製しない。
+                source = None
+            elif snapshot and snapshot["id"].startswith("ontology_markdown_snapshot_split_"):
+                # legacy の管理用成果物を通常の revision に写さず、既存の草稿から提案を続ける。
+                if state.draft_revision:
+                    source = self.ontology_revision(state.draft_revision.id)
+            elif snapshot and (
                 not state.draft_revision
                 or state.draft_revision.id == snapshot["source_revision_id"]
             ):
@@ -2833,7 +2880,7 @@ class OntologyApiRuntime:
         from .ontology_markdown_workspace import MarkdownOntologyWorkspace
         from .ontology_published_context import published_context
 
-        business_release_id = str(MarkdownOntologyWorkspace(self).head(profile_id)["snapshot_id"])
+        business_release_id = MarkdownOntologyWorkspace(self).published_snapshot_id(profile_id)
         if business_release_id:
             published_markdown = published_context(self, profile_id, business_release_id)
         context_hash = hashlib.sha256(
@@ -2984,8 +3031,8 @@ class OntologyApiRuntime:
             ontology = self._query_ontology(request.profile_id)
             # 公開 head は ontology を取った後に読み、同じ版を指すことを確かめる。
             # 別々に読むと、間に公開が入ったとき新しい版のグラフと古い版の公開文脈が混ざる。
-            business_release_id = str(
-                MarkdownOntologyWorkspace(self).head(request.profile_id)["snapshot_id"]
+            business_release_id = MarkdownOntologyWorkspace(self).published_snapshot_id(
+                request.profile_id
             )
             if business_release_id and business_release_id != ontology.revision.id:
                 raise OntologyVersionConflictError(
@@ -3460,6 +3507,9 @@ class OntologyApiRuntime:
     def _published_release_graph(self, release_id: str, *, profile_id: str) -> SchemaOntology:
         """公開版のグラフ（版は不変なのでキャッシュする。runtime の lock は取らない）。"""
 
+        from .ontology_sample_scope import require_visible_output
+
+        require_visible_output(release_id)
         with self._release_graph_lock:
             cached = self._release_graph_cache.get(release_id)
             if cached is not None:
@@ -5118,6 +5168,7 @@ class OntologyApiRuntime:
         markdown: str,
         note: str,
         prepared_base: SchemaOntology | None = None,
+        semantic_table_fingerprints: dict[str, str] | None = None,
         unified_definitions: list[Any] | None = None,
         on_progress: Callable[[str], None] | None = None,
         definition_conflicts: list[str] | None = None,
@@ -5199,6 +5250,7 @@ class OntologyApiRuntime:
                 revision=draft.revision,
                 artifact_type=_MARKDOWN_DRAFT_ARTIFACT_TYPE,
                 markdown=markdown,
+                semantic_table_fingerprints=semantic_table_fingerprints,
             )
             if unified_definitions is not None:
                 from .ontology_markdown_workspace import MarkdownOntologyWorkspace
@@ -5614,6 +5666,9 @@ class OntologyApiRuntime:
         return context
 
     def _session_data(self, session: QuerySession) -> QuerySessionData:
+        from .ontology_sample_scope import require_visible_output
+
+        require_visible_output(session.ontology_revision_id)
         view = self._session_views.get(session.id)
         if view is None:
             view = self.sessions.get_profile_view(session.profile_view_id)
@@ -5735,11 +5790,17 @@ class OntologyApiRuntime:
         self._revision_headers_loaded = True
 
     def _load_ontology_revision(self, revision_id: str) -> SchemaOntology | None:
+        from .ontology_sample_scope import require_visible_output
+
+        require_visible_output(revision_id)
         snapshot_doc = self.store.get_artifact(revision_id)
         if snapshot_doc and snapshot_doc.get("artifact_type") == "ontology_markdown_snapshot":
-            snapshot_graph = SchemaOntology.model_validate(
-                json.loads(snapshot_doc["content"])["graph"]
+            from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+
+            snapshot = MarkdownOntologyWorkspace(self).snapshot_from_record(
+                str(snapshot_doc["profile_id"]), snapshot_doc
             )
+            snapshot_graph = SchemaOntology.model_validate(snapshot["graph"])
             try:
                 self.sessions.get_revision(snapshot_graph.revision.id)
             except OntologyNotFoundError:
@@ -6556,7 +6617,7 @@ def get_profile_ontology_view(
 ) -> ApiResponse[ProfileOntologyViewData]:
     assert_profile_access(http_request, profile_id)
     try:
-        view, ontology = _run_runtime_sync(ontology_runtime.profile_view, profile_id)
+        view, ontology = _run_runtime_sync(ontology_runtime.management_profile_view, profile_id)
         warnings = _run_runtime_sync(
             ontology_runtime.profile_view_warnings,
             profile_id,
@@ -6596,7 +6657,9 @@ def materialize_profile_ontology_view(
     assert_profile_access(http_request, profile_id)
     try:
         view = _run_runtime_sync(ontology_runtime.materialize_profile_view, profile_id)
-        _current_view, ontology = _run_runtime_sync(ontology_runtime.profile_view, profile_id)
+        _current_view, ontology = _run_runtime_sync(
+            ontology_runtime.management_profile_view, profile_id
+        )
         warnings = _run_runtime_sync(
             ontology_runtime.profile_view_warnings,
             profile_id,
@@ -6637,7 +6700,7 @@ def get_profile_ontology_mermaid(
 
     assert_profile_access(http_request, profile_id)
     try:
-        view, ontology = _run_runtime_sync(ontology_runtime.profile_view, profile_id)
+        view, ontology = _run_runtime_sync(ontology_runtime.management_profile_view, profile_id)
         return ApiResponse(
             data=ProfileOntologyMermaidData(
                 profile_id=profile_id,
@@ -7185,6 +7248,14 @@ async def start_ontology_build(
     """資料を保存し、永続 AI オントロジー構築 job を投入する。"""
 
     assert_profile_access(http_request, profile_id)
+    if source_files and get_settings().nl2sql_ontology_build_mode == "auto":
+        raise HTTPException(
+            400,
+            {
+                "code": "UNSUPPORTED_SOURCE",
+                "message_ja": "構築には Q/A ファイルだけを添付できます。",
+            },
+        )
     # 互換 qa_file も source_files と同じ永続資料として保存し、解析は worker だけで行う。
     # 上限判定は qa_file を含む総数で行う(qa_file による上限回避を防ぐ)。
     uploads: list[tuple[UploadFile, OntologySourceRole]] = [
@@ -7204,9 +7275,10 @@ async def start_ontology_build(
             },
         )
 
-    # 未知 profile のときにファイルだけ残さない(保存前に profile を検証する)
+    from .ontology_semantic_build import require_management_scope
+
     try:
-        await run_sync_io(ontology_runtime.ensure_profile, profile_id)
+        await run_sync_io(require_management_scope, ontology_runtime, profile_id)
     except Exception as exc:
         _raise_domain_error(exc)
 

@@ -7114,6 +7114,19 @@ class Nl2SqlService:
                     "deleted_objects": len(deleted_keys),
                 },
             )
+            if get_settings().nl2sql_ontology_build_mode == "auto" and (
+                changed_keys or deleted_keys
+            ):
+                from .ontology_semantic_build import rebuild_changed_profiles
+
+                try:
+                    rebuild_changed_profiles(self, changed_keys | deleted_keys, job.job_id)
+                except Exception as exc:
+                    # カタログの保存はすでに完了した。意味層の再構築だけを個別に再実行できる。
+                    logger.warning(
+                        "semantic_rebuild_dispatch_failed",
+                        extra={"job_id": job.job_id, "error_type": type(exc).__name__},
+                    )
             return True
         except SchemaRefreshExecutionLost:
             logger.info("schema_refresh_execution_lost", extra={"job_id": claimed_job_id})
@@ -24221,10 +24234,16 @@ class Nl2SqlService:
             # ontology_router imports nl2sql_service at module load time, so keep this lazy.
             from app.features.nl2sql.ontology_router import ontology_runtime
 
-            markdown = ontology_runtime.ontology_markdown_state(
-                profile.id
-            ).published_markdown.strip()
-            return markdown or None
+            current = ontology_runtime.published_release_id(profile.id)
+            if not current:
+                return None
+            return self.published_generation_ontology_context(
+                profile=profile,
+                business_release_id=current,
+                allowed=allowed,
+                use_ontology_context=True,
+                engine=engine,
+            )
         except Exception:
             logger.info(
                 "nl2sql_job_published_ontology_markdown_unavailable",

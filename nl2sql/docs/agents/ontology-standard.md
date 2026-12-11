@@ -1,27 +1,21 @@
 ---
 title: "NL2SQL のオントロジーの標準"
-version: 1.0.0
+version: 2.0.0
 status: approved
 owner: nl2sql
 created: 2026-10-18
-updated: 2026-10-18
+updated: 2026-12-11
 ---
 
 # NL2SQL のオントロジーの標準
 
-> nl2sql/AGENTS.md から移した詳細（#2276）。nl2sql/AGENTS.md の規則と同じ強さで守る。規則を変えるときはこのファイルを直し、AGENTS.md には規則の要約と案内だけを書く。
+この製品の ontology は NVIDIA/auto-ontology の方式で DB の構造と値に業務の意味を付け、質問から SQL を作るためのもの。Palantir Foundry の操作モデルと OWL / RDFS の形式的な ontology とは用途が異なる。[D-6347](../decisions/D-6347-auto-ontology.md)
 
-## オントロジーの標準（#1729）
+- 概念は業務プロファイルに属する表・ビュー、属性はその実在する列と対応させる。DB の識別子は Oracle の引用規則に従って保持する。
+- 利用者が読める日本語の名前・説明・同義語を返す。コメントがあればそれを説明とし、個別の指示は命名の手がかりとして使う。
+- 値の例と形式は共通の採取ルールに従う。個人情報と除外列の値は共有しない。DeepSec の利用者ごとの一時サンプルは公開版に含めない。
+- 表をまたぐ関係には結合の全列と根拠を残す。宣言外部キー、Q/A の SQL の等値結合、列の説明から選定した候補を区別する。宣言のない候補の採用には、読み取り接続を使う Oracle の検証が必要。
+- Markdown の下書きと、確認した不変の公開スナップショットを分ける。列の実在・結合の両端・確認済みの結合を再検証し、公開時は対象・版・編集内容の一致を確認する。
+- 3 エンジンの評価が終わるまで、設定で旧構築に切り替えられる。検証・公開・SQL 生成はそれぞれが参照する版に合わせる。
 
-詳細・対応表は [docs/profile-ontology-capabilities.md](../../docs/profile-ontology-capabilities.md)「オントロジーの標準」。生成・検証・Markdown・画面はこの規則と食い違わせない。
-
-- **中身は業界の標準に沿い、専門性を保つ。** 基準は Palantir Foundry の Ontology（オブジェクト型（Object Type）・プロパティ（Property）・共有プロパティ（Shared Property）・リンク型（Link Type）・値型（Value Type）など）。
-  - オブジェクト型: 表示名・API 名（snake_case）・説明・主キー（Primary Key）・タイトルのプロパティ（Title Property）・対応する表。
-  - プロパティ: 業務の型（Base Type）と精度・桁を含む物理の型（Physical Type）・必須・単位・説明・所属のオブジェクト型。複数のオブジェクト型で同じ意味のものは共有プロパティ。
-  - リンク型: 両端のオブジェクト型・多重度（Cardinality）・結合のキー（外部キー）・それぞれの向きの名前。
-  - 用語は SKOS の考え方（優先ラベル（prefLabel）＝表示名・別ラベル（altLabel）＝別名・定義（definition）＝説明）。
-  - 指標（Metric）は semantic layer の書き方（測定値・集計方法・ディメンション・粒度・時間のディメンション・絞り込みの条件）。
-- **記述は日本語が主。** 専門用語は「日本語（英語）」で併記し、訳は `backend/app/features/nl2sql/ontology_terms.json` の 1 つの対応表に置く（Markdown の生成と画面の i18n の `ontologyResults.kind.*` / `ontologyResults.field.*` が同じ訳を使い、`backend/tests/test_nl2sql_ontology_unify_links.py` の `test_terms_are_shared_with_the_frontend_i18n` が一致を確かめる）。物理の名前（表・列・API 名・SQL）は英語のまま。
-- **画面の説明・診断は平易な日本語**にし、各診断は「何が問題か（業務の名前）」と「どうすればよいか」の 2 文にする。内部の ID・項目名・診断コードは「技術的な詳細」に畳む。平易さのためにオントロジーの中身の構造・専門性は崩さない。
-- **生成は best effort**（無い項目は空でよい。推測で埋めない）。統合の根拠は物理の表・列（リンク型は両端と結合のキー）で、名前・種類の名前の ID では併合しない。
-- **LLM に渡す Markdown（`render_llm_context`）は業務の知識だけ**（#1720）。
+運用と比較の手順は [業務プロファイルの意味層](../profile-ontology-capabilities.md)。

@@ -1025,7 +1025,7 @@ def test_create_session_rejects_publication_between_graph_and_head_reads(
         None,
     )
     original_query = rt._query_ontology
-    original_head = MarkdownOntologyWorkspace.head
+    original_id = MarkdownOntologyWorkspace.published_snapshot_id
     graph_read = {"done": False}
 
     def query_ontology(profile_id: str = "") -> Any:
@@ -1033,17 +1033,16 @@ def test_create_session_rejects_publication_between_graph_and_head_reads(
         graph_read["done"] = True
         return graph
 
-    def head(self: MarkdownOntologyWorkspace, profile_id: str) -> dict[str, Any]:
-        value = original_head(self, profile_id)
+    def published_id(self: MarkdownOntologyWorkspace, profile_id: str) -> str:
         # グラフを読んだ直後に別の版が公開された状態
         return (
-            {**value, "snapshot_id": "ontology_markdown_snapshot_newer"}
+            "ontology_markdown_snapshot_newer"
             if graph_read["done"]
-            else value
+            else original_id(self, profile_id)
         )
 
     monkeypatch.setattr(rt, "_query_ontology", query_ontology)
-    monkeypatch.setattr(MarkdownOntologyWorkspace, "head", head)
+    monkeypatch.setattr(MarkdownOntologyWorkspace, "published_snapshot_id", published_id)
 
     with pytest.raises(OntologyVersionConflictError):
         rt.create_session(QuerySessionApiCreate(profile_id="sales", question="受注の一覧"))
