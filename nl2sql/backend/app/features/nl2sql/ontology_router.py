@@ -668,6 +668,7 @@ class OntologyApiRuntime:
         self._session_sweep_lock = RLock()
         self._last_session_sweep_at: float | None = None
         self._embeddings: dict[str, dict[str, list[float]]] = {}
+        self._query_embeddings: dict[str, dict[str, list[float]]] = {}
         self._store_etags: dict[tuple[OntologyCollection, tuple[str, ...]], str] = {}
 
     def reset_after_system_schema_change(self) -> None:
@@ -690,6 +691,7 @@ class OntologyApiRuntime:
             self._results.clear()
             self._plans.clear()
             self._embeddings.clear()
+            self._query_embeddings.clear()
             self._store_etags.clear()
         with self._business_name_lock:
             self._business_name_cache.clear()
@@ -3887,15 +3889,6 @@ class OntologyApiRuntime:
         ontology: SchemaOntology,
         runtime_context: QueryRuntimeContext,
     ) -> OntologySqlGenerationContext:
-        ontology, view, scope, _ = self._actor_graph_scope(session.profile_id, ontology, view)
-        if scope is not None:
-            runtime_context = runtime_context.model_copy(
-                update={
-                    "allowed_objects": self._permitted_query_objects(
-                        runtime_context.allowed_objects, scope
-                    )
-                }
-            )
         node_by_id = {node.id: node for node in ontology.nodes}
         edge_by_id = {edge.id: edge for edge in ontology.edges}
 
@@ -4314,38 +4307,44 @@ class OntologyApiRuntime:
         candidate_list = list(candidates)
         # 同じ公開版でも管理側の永続ベクトルと利用者に渡るノード本文は一致しない。
         shared_vectors = not get_settings().oracle_deepsec_enabled
-        vectors: dict[str, list[float]] = {}
-        if shared_vectors:
-            # revision 単位の埋め込みキャッシュは graph cache と同じ上限で LRU 破棄する
-            # (1536 float × node 数 × revision 数の無制限成長を防ぐ)。
-            max_revisions = max(1, int(get_settings().nl2sql_ontology_graph_cache_max_revisions))
-            if revision_id in self._embeddings:
-                self._embeddings[revision_id] = self._embeddings.pop(revision_id)
-            while len(self._embeddings) >= max_revisions and revision_id not in self._embeddings:
-                self._embeddings.pop(next(iter(self._embeddings)))
-            vectors = self._embeddings.setdefault(revision_id, {})
-        missing = [node for node in candidate_list if node.id not in vectors]
+        cache = self._embeddings if shared_vectors else self._query_embeddings
+        texts = {
+            node.id: "\n".join(
+                filter(
+                    None,
+                    [
+                        node.business_name_ja,
+                        node.technical_name,
+                        node.description_ja,
+                        *node.aliases,
+                    ],
+                )
+            )
+            for node in candidate_list
+        }
+        # 問い合わせ側のベクトルは列権限を適用した後の本文が一致する場合だけメモリで再利用する。
+        keys = {
+            node_id: node_id if shared_vectors else hashlib.sha256(text.encode()).hexdigest()
+            for node_id, text in texts.items()
+        }
+        max_revisions = max(1, int(get_settings().nl2sql_ontology_graph_cache_max_revisions))
+        with self._release_graph_lock:
+            if revision_id in cache:
+                cache[revision_id] = cache.pop(revision_id)
+            while len(cache) >= max_revisions and revision_id not in cache:
+                cache.pop(next(iter(cache)))
+            vectors = cache.setdefault(revision_id, {})
+            missing = [node for node in candidate_list if keys[node.id] not in vectors]
         try:
             if missing:
-                embedded = embed(
-                    [
-                        "\n".join(
-                            filter(
-                                None,
-                                [
-                                    node.business_name_ja,
-                                    node.technical_name,
-                                    node.description_ja,
-                                    *node.aliases,
-                                ],
-                            )
-                        )
-                        for node in missing
-                    ]
-                )
-                vectors.update(
-                    {node.id: vector for node, vector in zip(missing, embedded, strict=True)}
-                )
+                embedded = embed([texts[node.id] for node in missing])
+                with self._release_graph_lock:
+                    vectors.update(
+                        {
+                            keys[node.id]: vector
+                            for node, vector in zip(missing, embedded, strict=True)
+                        }
+                    )
                 # Profile snapshot の埋め込みを全域 revision に誤保存しない。
                 persisted_ontology = (
                     self._load_ontology_revision(revision_id) if shared_vectors else None
@@ -4380,9 +4379,9 @@ class OntologyApiRuntime:
             return sum(a * b for a, b in zip(left, right, strict=True)) / denominator
 
         ranked = [
-            (node.id, max(0.0, cosine(query_vector, vectors[node.id])))
+            (node.id, max(0.0, cosine(query_vector, vectors[keys[node.id]])))
             for node in candidate_list
-            if node.id in vectors
+            if keys[node.id] in vectors
         ]
         return sorted(ranked, key=lambda item: (-item[1], item[0]))[:limit]
 
@@ -4516,12 +4515,12 @@ class OntologyApiRuntime:
             view = self._session_views.get(session_id)
             if view is None:
                 view = self.sessions.get_profile_view(current.profile_view_id)
-            ontology = self._ontologies.get(current.ontology_revision_id)
-            if ontology is None:
-                ontology = self.ontology_revision(current.ontology_revision_id)
+            ontology = self._query_session_graph(current)
+            ontology, view, scope, _ = self._actor_graph_scope(current.profile_id, ontology, view)
             profile = self._strict_profile(current.profile_id)
             runtime_context = self._contexts.get(session_id)
             allowed = runtime_context.allowed_objects if runtime_context else AllowedObjects()
+            allowed = self._permitted_query_objects(allowed, scope)
             max_rounds = self._requirement_max_review_rounds(current.profile_id)
 
         # Schema の読み込みと LLM の再検査は lock の外で行う（別の session の閲覧・中止を止めない）
@@ -4867,9 +4866,16 @@ class OntologyApiRuntime:
             view = self._session_views.get(session_id)
             if view is None:
                 view = self.sessions.get_profile_view(confirmed.profile_view_id)
-            ontology = self._ontologies.get(confirmed.ontology_revision_id)
-            if ontology is None:
-                ontology = self.ontology_revision(confirmed.ontology_revision_id)
+            ontology = self._query_session_graph(confirmed)
+            ontology, view, scope, _ = self._actor_graph_scope(confirmed.profile_id, ontology, view)
+            if scope is not None:
+                context = context.model_copy(
+                    update={
+                        "allowed_objects": self._permitted_query_objects(
+                            context.allowed_objects, scope
+                        )
+                    }
+                )
             generation_context = self._compile_sql_generation_context(
                 session=confirmed,
                 intent=intent,
@@ -5905,6 +5911,15 @@ class OntologyApiRuntime:
                 "NL2SQL_PROFILE_NOT_FOUND",
                 "指定された業務プロファイルが見つからないか、利用できません。",
             ) from exc
+
+    def _query_session_graph(self, session: QuerySession) -> SchemaOntology:
+        if get_settings().oracle_deepsec_enabled:
+            return self._published_release_graph(
+                session.ontology_revision_id, profile_id=session.profile_id
+            )
+        return self._ontologies.get(session.ontology_revision_id) or self.ontology_revision(
+            session.ontology_revision_id
+        )
 
     def _require_context(self, session_id: str) -> QueryRuntimeContext:
         context = self._contexts.get(session_id)
