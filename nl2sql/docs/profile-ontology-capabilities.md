@@ -33,6 +33,6 @@ DB 構造を再取得した際は、変更のあった表を含む公開済み�
 
 既定は `NL2SQL_ONTOLOGY_BUILD_MODE=auto` と `NL2SQL_ONTOLOGY_CONTEXT_MODE=retrieve`。管理画面の「構築」で意味層の下書きを作り、確認して公開すると、SQL 生成と評価は質問ごとにその公開版から関連する資料を取り出す。既定の変更だけでは保存中の下書き・公開版は切り替わらない。旧版から切り替えるときは、業務プロファイルごとに同じ質問・期待結果で Select AI、Select AI Agent、Enterprise AI Direct の生成と実行結果を確かめる。
 
-移行中に従来の構築または全文の受け渡しが必要な環境は、それぞれ `NL2SQL_ONTOLOGY_BUILD_MODE=legacy`、`NL2SQL_ONTOLOGY_CONTEXT_MODE=full` を設定し、API と worker に同じ設定を反映する。既に明示した値は既定より優先する。
+移行中に従来の構築または全文の受け渡しが必要な環境は、それぞれ `NL2SQL_ONTOLOGY_BUILD_MODE=legacy`、`NL2SQL_ONTOLOGY_CONTEXT_MODE=full` を設定し、API と worker に同じ設定を反映する。既に明示した値は既定より優先する。受付済みのジョブは worker の再開・失敗後の再試行とも、受付時の構築方式と保存済みの入力を使う。
 
 **migration 026 は旧 ontology の下書き・公開版・対応するグラフと構築状態を消す。** 今回の既定変更にこの削除は必要ない。プロファイルの移行・3 エンジンの受入確認が済むまで、既存の資料がある環境ではこの migration を適用しない。

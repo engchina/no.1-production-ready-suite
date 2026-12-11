@@ -1713,6 +1713,7 @@ async def test_http_contract_accepts_frontend_confirmation_and_draft_payloads(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_persists_current_form_inputs(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -1847,6 +1848,7 @@ async def test_http_delete_profile_source_document_removes_only_matching_profile
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_cleans_uploaded_sources_when_start_fails(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -1926,6 +1928,7 @@ async def test_http_ontology_build_cleans_uploaded_sources_when_start_fails(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -2009,6 +2012,7 @@ async def test_http_ontology_build_idempotent_replay_discards_new_uploads(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_replay_race_discards_uploads_not_used_by_returned_job(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
     monkeypatch: pytest.MonkeyPatch,
@@ -2113,6 +2117,7 @@ async def test_http_ontology_build_discards_earlier_uploads_when_later_file_is_i
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_ontology_build")
 async def test_http_ontology_build_rejects_too_many_source_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

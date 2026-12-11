@@ -25,7 +25,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast, get_args
+from typing import Any, Literal, cast, get_args
 from uuid import uuid4
 
 from pr_backend_core.bounded_calls import BoundedCallAborted, SyncBoundedCaller
@@ -2970,6 +2970,7 @@ class OntologyBuildService:
         source_documents: list[OntologySourceDocument] | None = None,
         idempotency_key: str | None = None,
         checkpoint_job_ids: Sequence[str] = (),
+        build_mode: Literal["legacy", "auto"] | None = None,
     ) -> OntologyBuildJob:
         # 未知 profile を非同期 error に隠さない。重いオントロジー同期は worker 側の
         # 「スキーマ情報の準備」ステップで行い、POST は即時に job を返す。
@@ -2978,12 +2979,10 @@ class OntologyBuildService:
         require_management_scope(self._runtime, profile_id)
         from app.security.request_actor import current_actor_user_uuid
 
+        mode = build_mode or get_settings().nl2sql_ontology_build_mode
         pairs = qa_pairs or []
         sources = source_documents or []
-        if (
-            any(s.source_role.value != "qa" for s in sources)
-            and get_settings().nl2sql_ontology_build_mode == "auto"
-        ):
+        if any(s.source_role.value != "qa" for s in sources) and mode == "auto":
             raise ValueError("意味層の構築には個別の指示と Q/A だけを指定できます。")
         request_hash = hashlib.sha256(
             canonical_json(
@@ -3021,11 +3020,7 @@ class OntologyBuildService:
         if run_text_extraction and (business_text.strip() or sources):
             steps.append(OntologyBuildStep(name=OntologyBuildStepName.TEXT_EXTRACTION))
         steps.append(OntologyBuildStep(name=OntologyBuildStepName.PROPOSAL_REGISTRATION))
-        prefix = (
-            "ontology_build_management"
-            if get_settings().nl2sql_ontology_build_mode == "auto"
-            else "ontology_build"
-        )
+        prefix = "ontology_build_management" if mode == "auto" else "ontology_build"
         job = OntologyBuildJob(
             id=f"{prefix}_{uuid4().hex}",
             profile_id=profile_id,
@@ -3075,7 +3070,7 @@ class OntologyBuildService:
                     "run_text_extraction": run_text_extraction,
                     "checkpoint_job_ids": list(checkpoint_job_ids),
                     "semantic_actor": current_actor_user_uuid(),
-                    "build_mode": get_settings().nl2sql_ontology_build_mode,
+                    "build_mode": mode,
                 }
             self._persist_job(job)
             if idempotency_key:
@@ -3644,6 +3639,8 @@ class OntologyBuildService:
             source_documents=sources,
             idempotency_key=f"retry:{job_id}:{uuid4().hex}",
             checkpoint_job_ids=[job_id, *payload.get("checkpoint_job_ids", [])],
+            # モードを記録する前のジョブは従来の構築で受け付けた。
+            build_mode="auto" if payload.get("build_mode") == "auto" else "legacy",
         )
 
     def _acquire_profile_job_lock(self, profile_id: str, job_id: str) -> None:

@@ -130,6 +130,7 @@ def test_lock_delete_is_fenced_when_replaced_between_read_and_delete(
     assert lock and lock["resource_id"] == "new-worker-job"
 
 
+@pytest.mark.usefixtures("legacy_ontology_build")
 def test_expired_worker_does_not_save_draft_and_retry_reuses_extraction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
