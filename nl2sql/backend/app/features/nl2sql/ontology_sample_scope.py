@@ -10,7 +10,12 @@ _SHARED = (
 
 
 def shared_output_hidden(identity: str) -> bool:
-    return identity.startswith(_SHARED) and get_settings().oracle_deepsec_enabled
+    legacy_snapshot = identity.startswith(
+        "ontology_markdown_snapshot_"
+    ) and not identity.startswith("ontology_markdown_snapshot_split_")
+    return (
+        legacy_snapshot or identity.startswith(_SHARED)
+    ) and get_settings().oracle_deepsec_enabled
 
 
 def require_visible_output(identity: str) -> None:

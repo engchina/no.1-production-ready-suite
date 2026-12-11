@@ -186,6 +186,11 @@ def runtime_catalog_table(table: SchemaTable) -> SchemaTable:
     """問い合わせ用の辞書には物理構造だけを渡し、管理者が採取した値の派生物を隔離する。"""
     if not get_settings().oracle_deepsec_enabled:
         return table
+    return physical_catalog_table(table)
+
+
+def physical_catalog_table(table: SchemaTable) -> SchemaTable:
+    """公開時の物理構造は構築時の DeepSec 設定に依存しない。"""
     return SchemaTable(
         owner=table.owner,
         table_name=table.table_name,

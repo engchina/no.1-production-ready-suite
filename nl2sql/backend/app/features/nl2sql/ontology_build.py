@@ -2973,7 +2973,9 @@ class OntologyBuildService:
     ) -> OntologyBuildJob:
         # 未知 profile を非同期 error に隠さない。重いオントロジー同期は worker 側の
         # 「スキーマ情報の準備」ステップで行い、POST は即時に job を返す。
-        self._runtime.ensure_profile(profile_id)
+        from .ontology_semantic_build import require_management_scope
+
+        require_management_scope(self._runtime, profile_id)
         from app.security.request_actor import current_actor_user_uuid
 
         pairs = qa_pairs or []
@@ -3019,11 +3021,11 @@ class OntologyBuildService:
         if run_text_extraction and (business_text.strip() or sources):
             steps.append(OntologyBuildStep(name=OntologyBuildStepName.TEXT_EXTRACTION))
         steps.append(OntologyBuildStep(name=OntologyBuildStepName.PROPOSAL_REGISTRATION))
-        shared = (
-            get_settings().nl2sql_ontology_build_mode == "auto"
-            and not get_settings().oracle_deepsec_enabled
+        prefix = (
+            "ontology_build_management"
+            if get_settings().nl2sql_ontology_build_mode == "auto"
+            else "ontology_build"
         )
-        prefix = "ontology_build_shared" if shared else "ontology_build"
         job = OntologyBuildJob(
             id=f"{prefix}_{uuid4().hex}",
             profile_id=profile_id,
@@ -3823,15 +3825,7 @@ class OntologyBuildService:
             self._jobs[job_id] = updated
 
     def _normalize_job_for_response(self, job: OntologyBuildJob) -> OntologyBuildJob:
-        from .ontology_sample_scope import shared_output_hidden
-
         normalized = job.model_copy(deep=True)
-        if shared_output_hidden(job.id):
-            normalized.markdown_output = ""
-            normalized.error_message_ja = ""
-            normalized.warnings_ja = []
-            normalized.events = []
-            return normalized
         if normalized.status not in {
             OntologyBuildStatus.SUCCEEDED,
             OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS,
@@ -4507,7 +4501,7 @@ class OntologyBuildService:
         from .ontology_semantic_layer import render_layer
 
         workspace = MarkdownOntologyWorkspace(self._runtime)
-        prior = workspace.snapshot(job.profile_id)
+        prior = workspace.management_snapshot(job.profile_id)
         prepared = self._runtime.prepare_build_schema_context(job.profile_id)
         warnings: list[str] = []
         layer, fingerprints = build_layer(
@@ -4583,13 +4577,18 @@ class OntologyBuildService:
                 error_code="PROFILE_SCOPE_CHANGED",
             )
             return
+        from .ontology_semantic_build import require_management_scope, semantic_worker_actor
+        from .ontology_service import OntologyGateBlockedError
+
         document = self._runtime.store.get_document("jobs", {"job_id": job_id}) or {}
         inputs = document.get("input_payload") or {}
+        try:
+            with semantic_worker_actor(job.profile_id, str(inputs.get("semantic_actor") or "")):
+                require_management_scope(self._runtime, job.profile_id)
+        except OntologyGateBlockedError as exc:
+            self._fail(job_id, exc.message_ja, error_code=exc.code)
+            return
         if inputs.get("build_mode") == "auto":
-            if job.id.startswith("ontology_build_shared_") == get_settings().oracle_deepsec_enabled:
-                raise ValueError("DeepSec の設定が変更されたため、構築を新しく実行してください。")
-            from .ontology_semantic_build import semantic_worker_actor
-
             pairs = list(qa_pairs)
             for source_id in job.source_document_ids:
                 qa_source = self._get_source_document(source_id, profile_id=job.profile_id)

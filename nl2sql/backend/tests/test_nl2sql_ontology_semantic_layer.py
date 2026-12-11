@@ -120,14 +120,11 @@ def test_removed_qa_cannot_supply_an_incremental_join() -> None:
     assert [j.source for j in updated.joins] == [["APP.ORDERS.CUSTOMER_ID"]]
 
 
-def test_enabling_deepsec_hides_shared_draft_job_preparation_and_cached_release(
+def test_management_sample_never_enters_runtime_even_after_deepsec_toggle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.features.nl2sql.models import Nl2SqlOntologyGraphSnapshot, SchemaColumnProfile
-    from app.features.nl2sql.ontology_router import (
-        OntologyMarkdownDraftPatch,
-        QuerySessionApiCreate,
-    )
+    from app.features.nl2sql.models import SchemaColumnProfile
+    from app.features.nl2sql.ontology_router import OntologyMarkdownDraftPatch
     from app.features.nl2sql.ontology_service import OntologyNotFoundError
 
     marker = "合成サンプルの印"
@@ -142,6 +139,8 @@ def test_enabling_deepsec_hides_shared_draft_job_preparation_and_cached_release(
     col = service.catalog.tables[0].columns[0]
     col.profile = SchemaColumnProfile(sampling="sampled")
     col.sample_values = [marker]
+    col.comment = marker + "を含む説明"
+    col.logical_name = marker + "を含む別名"
     runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
     build = OntologyBuildService(runtime)
     job = build.run_persisted(build.start("sales").id)
@@ -153,8 +152,6 @@ def test_enabling_deepsec_hides_shared_draft_job_preparation_and_cached_release(
         preparation_id=prep["id"], draft_etag=job.draft_etag, confirmed=True
     )
     rid = workspace.publish("sales", confirm, "test-publish", None).revision_id
-    assert marker in runtime._published_release_graph(rid, profile_id="sales").model_dump_json()  # noqa: SLF001
-    assert marker in runtime.published_markdown_for_revision(rid, profile_id="sales")
     state = runtime.save_ontology_markdown_draft(
         "sales",
         OntologyMarkdownDraftPatch(
@@ -163,39 +160,40 @@ def test_enabling_deepsec_hides_shared_draft_job_preparation_and_cached_release(
         ),
     )
     assert marker in state.draft_markdown
-    assert (
-        state.draft_revision
-        and marker not in runtime.ontology_revision(state.draft_revision.id).model_dump_json()
-    )
-    graph = Nl2SqlOntologyGraphSnapshot(revision_id=rid, nodes=[{"examples": [marker]}])
-    assert marker in graph.model_dump_json()
+    for deepsec in (False, True):
+        monkeypatch.setattr(settings, "oracle_deepsec_enabled", deepsec)
+        assert workspace.published_snapshot_id("sales") == rid
+        assert marker in runtime.ontology_markdown_state("sales").model_dump_json()
+        assert marker in runtime.management_profile_view("sales")[1].model_dump_json()
+        assert marker in build.list_profile_jobs("sales")[0].model_dump_json()
+        assert marker in workspace.preparation("sales", prep["id"])["markdown"]
+        assert marker in (workspace.management_snapshot("sales") or {})["markdown"]
+        assert marker not in str(workspace.snapshot("sales", rid))
+        assert marker not in runtime.published_markdown_for_revision(rid, profile_id="sales")
+        assert (
+            marker
+            not in runtime._published_release_graph(rid, profile_id="sales").model_dump_json()
+        )
+        assert marker not in published_context(runtime, "sales", rid)
+    from app.features.nl2sql.ontology_sample_scope import require_visible_output
 
-    monkeypatch.setattr(settings, "oracle_deepsec_enabled", True)
-    assert not workspace.snapshot("sales")
-    assert not workspace.published_snapshot_id("sales")
-    assert marker not in runtime.ontology_markdown_state("sales").model_dump_json()
-    assert not runtime.draft_markdown_for_revision(job.draft_revision_id, profile_id="sales")
-    assert marker not in build.list_profile_jobs("sales")[0].model_dump_json()
-    assert marker not in graph.model_dump_json()
-    service.resolve_allowed_objects = lambda profile_id, allowed: allowed
-    session = runtime.create_session(
-        QuerySessionApiCreate(profile_id="sales", question="件数を確認"),
-        profile_confirmed=True,
-        input_checked=True,
-    ).session
-    assert session.ontology_revision_id != rid
-    assert not session.business_release_id
-    for read in (
-        lambda: workspace.preparation("sales", prep["id"]),
-        lambda: workspace.snapshot("sales", rid),
-        lambda: workspace.publish("sales", confirm, "test-publish", None),
-        lambda: runtime.published_markdown_for_revision(rid, profile_id="sales"),
-        lambda: runtime.ontology_revision(rid),
-        lambda: runtime._published_release_graph(rid, profile_id="sales"),  # noqa: SLF001
-        lambda: published_context(runtime, "sales", rid),
-    ):
+    for legacy in ("ontology_markdown_snapshot_shared_old", "ontology_markdown_snapshot_old"):
         with pytest.raises(OntologyNotFoundError):
-            read()
+            require_visible_output(legacy)
+
+
+def test_empty_profile_is_rejected_before_sampling_or_job_creation() -> None:
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+
+    service: Any = _FakeLegacyNl2SqlService()
+    service.profile.allowed_tables = []
+    service.profile.allowed_views = []
+    service.get_catalog = lambda: pytest.fail("範囲を選ぶ前にカタログを読みました")
+    runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    jobs = OntologyBuildService(runtime)
+    with pytest.raises(OntologyGateBlockedError, match="表またはビュー"):
+        jobs.start("sales")
+    assert not jobs.list_profile_jobs("sales")
 
 
 def test_containment_quotes_identifiers_from_the_catalog() -> None:
@@ -326,7 +324,7 @@ def test_qa_real_containment_uses_the_referencing_side(equality: str) -> None:
         def connection() -> Iterator[Query]:
             yield lambda sql: ([], db.execute(sql).fetchall())
 
-        service._oracle_adapter = SimpleNamespace(profiling_query=connection)
+        service._oracle_adapter = SimpleNamespace(management_profiling_query=connection)
         layer, _ = build_layer(runtime, "sales", "", [qa], lambda: None)
     measured = next(j for j in layer.joins if "Q/A の SQL の JOIN" in j.evidence)
     assert (measured.source, measured.target) == (["APP.ORDERS.ID"], ["APP.CUSTOMERS.ID"])
@@ -480,3 +478,86 @@ def test_manually_edited_qa_alias_requires_its_original_question_and_target() ->
         validate_layer(layer, service.catalog.tables)
     layer.qa_pairs[0].sql = "SELECT ID FROM APP.ORDERS"
     validate_layer(layer, service.catalog.tables)
+
+
+def test_management_build_keeps_previous_release_if_catalog_objects_disappear(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sqlite3
+    from contextlib import closing, contextmanager
+
+    from app.features.nl2sql.models import SchemaTable
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "nl2sql_ontology_build_mode", "auto")
+    monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
+    service: Any = _FakeLegacyNl2SqlService()
+    service._use_oracle_runtime = lambda: True
+    service._enterprise_ai_client = SimpleNamespace(is_configured=lambda: False)
+    service._embedding_client = SimpleNamespace(is_configured=lambda: False)
+    service.catalog.tables[1].table_type = "VIEW"
+    service.profile.allowed_tables = ["APP.ORDERS"]
+    service.profile.allowed_views = ["APP.CUSTOMERS"]
+    samples: list[str] = []
+
+    def load_samples(tables: list[SchemaTable]) -> list[SchemaTable]:
+        samples.extend(t.table_name for t in tables)
+        return tables
+
+    service.management_profile_tables = load_samples
+    runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
+    build = OntologyBuildService(runtime)
+    workspace = MarkdownOntologyWorkspace(runtime)
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("ATTACH ':memory:' AS APP")
+
+        def create_objects() -> None:
+            db.execute("CREATE TABLE APP.ORDERS(ID INTEGER, CUSTOMER_ID INTEGER, AMOUNT INTEGER)")
+            db.execute("CREATE VIEW APP.CUSTOMERS AS SELECT ID, 'A' AS NAME FROM ORDERS")
+
+        @contextmanager
+        def connection() -> Iterator[Query]:
+            def query(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+                try:
+                    return [], db.execute(sql).fetchall()
+                except sqlite3.OperationalError as exc:
+                    if "no such table" in str(exc):
+                        raise RuntimeError("ORA-00942") from exc
+                    raise
+
+            yield query
+
+        create_objects()
+        service._oracle_adapter = SimpleNamespace(management_profiling_query=connection)
+        first = build.run_persisted(build.start("sales").id)
+        assert first.status == "succeeded", first.error_message_ja
+        prep = workspace.prepare("sales", first.draft_etag, "complete", None)
+        workspace.run_preparation("sales", prep["id"])
+        release = workspace.publish(
+            "sales",
+            MarkdownConfirmRequest(
+                preparation_id=prep["id"], draft_etag=first.draft_etag, confirmed=True
+            ),
+            "complete",
+            None,
+        ).revision_id
+        pending = build.start("sales", idempotency_key="second")
+        samples.clear()
+        db.execute("DROP VIEW APP.CUSTOMERS")
+        db.execute("DROP TABLE APP.ORDERS")
+        with pytest.raises(OntologyGateBlockedError) as missing:
+            build.start("sales", idempotency_key="third")
+        failed = build.run_persisted(pending.id)
+        assert (
+            failed.status == "failed" and failed.error_code == "ONTOLOGY_PROFILE_SCOPE_UNREADABLE"
+        )
+        for name in ["APP.CUSTOMERS", "APP.ORDERS"]:
+            assert name in str(missing.value) and name in failed.error_message_ja
+        assert not samples
+        assert workspace.published_snapshot_id("sales") == release
+        assert "APP.ORDERS" in published_context(runtime, "sales", release)
+        create_objects()
+        retried = build.run_persisted(build.start("sales", idempotency_key="retry").id)
+        assert retried.status == "succeeded", retried.error_message_ja
+        assert set(samples) == {"CUSTOMERS", "ORDERS"}

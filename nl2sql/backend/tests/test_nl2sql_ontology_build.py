@@ -144,6 +144,12 @@ class _FakeLegacyNl2SqlService:
             ],
         )
 
+    def _use_oracle_runtime(self) -> bool:
+        return False
+
+    def management_profile_tables(self, tables: list[SchemaTable]) -> list[SchemaTable]:
+        return tables
+
     def get_catalog(self) -> SchemaCatalog:
         return self.catalog
 
@@ -1975,23 +1981,14 @@ def test_build_job_fails_fast_when_db_profile_scope_is_empty(
     legacy.catalog = SchemaCatalog(refreshed_at="2026-07-12T00:00:00Z", tables=[])
 
     service = OntologyBuildService(runtime)
-    job = service.start("sales", business_text="受注は顧客に紐づく。")
-    finished = _wait_for_job(service, job.id)
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
 
-    assert finished.status == OntologyBuildStatus.FAILED
-    assert "DB schema catalog" in finished.error_message_ja
-    assert "DB 構造を再取得" in finished.error_message_ja
+    with pytest.raises(OntologyGateBlockedError) as failure:
+        service.start("sales", business_text="合成の指示")
+    assert failure.value.code == "ONTOLOGY_PROFILE_SCOPE_UNREADABLE"
+    assert all(table in failure.value.message_ja for table in legacy.profile.allowed_tables)
     assert client.calls == []
-    schema_step = next(
-        step for step in finished.steps if step.name == OntologyBuildStepName.SCHEMA_CONTEXT
-    )
-    assert schema_step.status == OntologyBuildStepStatus.FAILED
-    assert schema_step.detail_ja == "profile 範囲に DB 表・ビューがありません。"
-    assert all(
-        step.status == OntologyBuildStepStatus.SKIPPED
-        for step in finished.steps
-        if step.name != OntologyBuildStepName.SCHEMA_CONTEXT
-    )
+    assert not service.list_profile_jobs("sales")
 
 
 def test_build_job_uses_latest_schema_when_published_profile_scope_is_stale(
