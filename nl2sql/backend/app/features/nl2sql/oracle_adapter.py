@@ -4130,23 +4130,36 @@ class OracleNl2SqlAdapter:
     ) -> None:
         """管理側で同期した、指定 profile の SQL 生成だけを許す team を確かめる。"""
 
-        def attributes(view: str, column: str, name: str) -> dict[str, str]:
-            cursor.execute(
-                f"SELECT attribute_name, attribute_value FROM {view} WHERE {column} = :name",
-                {"name": name.upper()},
-            )
+        def attributes(sql: str, name: str) -> dict[str, str]:
+            cursor.execute(sql, {"name": name.upper()})
             return {str(k).lower(): _coerce_text(v) for k, v in cursor.fetchall()}
 
         message = "SQL 生成専用の Agent 資産を業務プロファイルの管理画面から再同期してください。"
         try:
-            team = attributes("user_ai_agent_team_attributes", "agent_team_name", team_name)
+            team = attributes(
+                "SELECT attribute_name, attribute_value FROM user_ai_agent_team_attributes "
+                "WHERE agent_team_name = :name",
+                team_name,
+            )
             links = json.loads(team.get("agents", "[]"))
             if len(links) != 1:
                 raise ValueError
             link = links[0]
-            agent = attributes("user_ai_agent_attributes", "agent_name", link["name"])
-            task = attributes("user_ai_agent_task_attributes", "task_name", link["task"])
-            tool = attributes("user_ai_agent_tool_attributes", "tool_name", tool_name)
+            agent = attributes(
+                "SELECT attribute_name, attribute_value FROM user_ai_agent_attributes "
+                "WHERE agent_name = :name",
+                link["name"],
+            )
+            task = attributes(
+                "SELECT attribute_name, attribute_value FROM user_ai_agent_task_attributes "
+                "WHERE task_name = :name",
+                link["task"],
+            )
+            tool = attributes(
+                "SELECT attribute_name, attribute_value FROM user_ai_agent_tool_attributes "
+                "WHERE tool_name = :name",
+                tool_name,
+            )
             name, source = self._showsql_function(profile_name, tool_name)
             if (
                 agent.get("profile_name", "").upper() != profile_name.upper()
