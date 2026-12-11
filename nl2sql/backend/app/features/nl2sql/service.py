@@ -477,6 +477,7 @@ from .object_visibility import (
     filter_user_visible_object_page,
     is_user_visible_object_name,
     is_user_visible_schema_object,
+    physical_catalog_table,
     runtime_catalog_table,
     shared_catalog_table,
 )
@@ -14329,7 +14330,9 @@ class Nl2SqlService:
         deadline = time.monotonic() + min(1800.0, timeout * 3)
         try:
             profile = self.get_profile(request.profile_id)
-            catalog = self._reverse_sql_catalog(profile, deterministic.referenced_tables)
+            catalog = self._reverse_sql_catalog(
+                profile, deterministic.referenced_tables, for_model=True
+            )
             allowed = AllowedObjects(table_names=deterministic.referenced_tables)
             context = self._enterprise_ai_schema_context(
                 profile=profile,
@@ -14437,7 +14440,7 @@ class Nl2SqlService:
         allowed = self._resolve_allowed_objects(request.profile_id, AllowedObjects())
         if not allowed.table_names:
             raise ValueError("選択したプロファイルで参照できる表がありません。")
-        catalog = self._generation_schema_catalog(profile, allowed)
+        catalog = self._generation_schema_catalog(profile, allowed, for_model=True)
         # 自分で生成した未編集の簡易構造だけは、保持した SQL を損失なく復元できる。
         # フェンス内 SQL の抽出だけで返すと編集を無視するため、全文の再計算一致も必要。
         _, separator, embedded = structure.rpartition(RECONSTRUCTION_SQL_PREFIX)
@@ -14478,7 +14481,7 @@ class Nl2SqlService:
         allowed = self._resolve_allowed_objects(request.profile_id, AllowedObjects())
         if not allowed.table_names:
             raise ValueError("選択したプロファイルで参照できる表がありません。")
-        catalog = self._generation_schema_catalog(profile, allowed)
+        catalog = self._generation_schema_catalog(profile, allowed, for_model=True)
         return self._generate_sql_from_reverse_input(
             text=question,
             profile=profile,
@@ -14543,6 +14546,8 @@ class Nl2SqlService:
         self,
         profile: Nl2SqlProfile,
         referenced: list[str],
+        *,
+        for_model: bool = False,
     ) -> SchemaCatalog | None:
         table_names = referenced or self.profile_allowed_object_names(profile)
         try:
@@ -14550,6 +14555,7 @@ class Nl2SqlService:
                 catalog = self._generation_schema_catalog(
                     profile,
                     AllowedObjects(table_names=table_names),
+                    for_model=for_model,
                 )
             elif get_settings().oracle_deepsec_enabled:
                 return None
@@ -14978,7 +14984,8 @@ class Nl2SqlService:
                 context=self._enterprise_ai_schema_context(
                     profile=profile,
                     allowed=allowed,
-                    catalog=catalog or self._generation_schema_catalog(profile, allowed),
+                    catalog=catalog
+                    or self._generation_schema_catalog(profile, allowed, for_model=True),
                 ),
                 system_prompt=(
                     "## Step 1: 対象の Oracle SQL を読む\n"
@@ -25452,7 +25459,9 @@ class Nl2SqlService:
                 error="Oracle runtime が構成されていません。",
             )
             raise RuntimeError("Oracle runtime が構成されていません。")
-        generation_catalog = self._generation_schema_catalog(profile, allowed)
+        generation_catalog = self._generation_schema_catalog(
+            profile, allowed, for_model=engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT
+        )
         table = self._choose_table(effective_question, profile, allowed, generation_catalog)
         columns = self._choose_columns(table, allowed)
         direct_configured = self._enterprise_ai_client.is_configured()
@@ -26019,6 +26028,22 @@ class Nl2SqlService:
             # scope の解釈が保証できない場合は、候補の元となる情報を返さない。
             return []
 
+    @staticmethod
+    def _model_dictionary_table(source: SchemaTable, profile: Nl2SqlProfile) -> SchemaTable:
+        """公開する構造に、選択したプロファイルが許す辞書項目だけを加える。"""
+        table = physical_catalog_table(source)
+        config = profile.select_ai_config
+        if config.comments:
+            table.comment = source.comment
+        if config.annotations:
+            table.annotations = source.annotations
+        for column, original in zip(table.columns, source.columns, strict=True):
+            if config.comments:
+                column.comment = original.comment
+            if config.annotations:
+                column.annotations = original.annotations
+        return table
+
     def _enterprise_ai_schema_context(
         self,
         *,
@@ -26059,13 +26084,20 @@ class Nl2SqlService:
         lines.append("schema:")
         visible_tables: list[SchemaTable] = []
         for source_table in catalog.tables:
-            table = runtime_catalog_table(source_table)
+            table = self._model_dictionary_table(source_table, profile)
             qualified_name = self._catalog_qualified_name(table)
             if allowed_tables and qualified_name not in allowed_tables:
                 continue
             lines.append(
                 f"- table {qualified_name} logical={table.logical_name} comment={table.comment}"
             )
+            if table.annotations:
+                lines.append(
+                    "  annotations="
+                    + json.dumps(
+                        [entry.model_dump() for entry in table.annotations], ensure_ascii=False
+                    )
+                )
             table_allowed_columns = allowed_columns.get(qualified_name, set())
             visible_columns: list[SchemaColumn] = []
             for column in table.columns:
@@ -26078,8 +26110,16 @@ class Nl2SqlService:
                     f"{column_token} logical={column.logical_name} "
                     f"type={column.data_type} comment={column.comment}"
                 )
+                if column.annotations:
+                    lines.append(
+                        "    annotations="
+                        + json.dumps(
+                            [entry.model_dump() for entry in column.annotations], ensure_ascii=False
+                        )
+                    )
             visible_tables.append(table.model_copy(update={"columns": visible_columns}))
-        lines.extend(schema_constraint_context(visible_tables))
+        if profile.select_ai_config.constraints:
+            lines.extend(schema_constraint_context(visible_tables))
         learning_context = self._learning_examples_context(learning_examples or [])
         if learning_context:
             lines.append(learning_context)
@@ -26635,8 +26675,14 @@ class Nl2SqlService:
         allowed: AllowedObjects,
         *,
         strict_scope: bool = False,
+        for_model: bool = False,
     ) -> SchemaCatalog:
         """SQL 生成で使う Profile scope 限定の schema snapshot を構築する。"""
+
+        def project(table: SchemaTable) -> SchemaTable:
+            if for_model:
+                return self._model_dictionary_table(table, profile)
+            return runtime_catalog_table(table)
 
         repository = self._incremental_repository
         if repository is None:
@@ -26644,7 +26690,7 @@ class Nl2SqlService:
             if not catalog.tables:
                 raise SchemaCatalogEmptyError(_SCHEMA_EMPTY_MESSAGE)
             return catalog.model_copy(
-                update={"tables": [runtime_catalog_table(table) for table in catalog.tables]}
+                update={"tables": [project(table) for table in catalog.tables]}
             )
 
         target_names = self._dedupe_object_names(
@@ -26704,7 +26750,7 @@ class Nl2SqlService:
                     )
             if detail is None:
                 continue
-            table = runtime_catalog_table(detail.table).model_copy(deep=True)
+            table = project(detail.table).model_copy(deep=True)
             tables.append(table)
             dependencies.extend(detail.dependencies)
             seen.add(qualified)
