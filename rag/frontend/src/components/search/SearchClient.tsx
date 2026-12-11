@@ -3,6 +3,7 @@
 
 import { searchProcessSteps } from "@/lib/answer-process";
 import {
+  InfoChip,
   AnswerFooter,
   Disclosure,
   PageBody,
@@ -36,7 +37,6 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { InfoChip } from "@/components/InfoChip";
 import { CategorySelectFields } from "@/components/documents/CategorySelectFields";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations, CitationList } from "./CitationList";

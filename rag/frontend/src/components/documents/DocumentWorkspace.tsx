@@ -24,7 +24,6 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
-import { InfoChip } from "@/components/InfoChip";
 import { ChunkDelimiterSelect } from "@/components/settings/ChunkDelimiterSelect";
 import {
   DocumentClassificationFields,
@@ -92,6 +91,7 @@ import { ReviewTextEditor } from "./ReviewTextEditor";
 import { KnowledgeBaseScopePicker } from "@/components/knowledge-bases/KnowledgeBaseScopePicker";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
+  InfoChip,
   ApiErrorState,
   Banner,
   Button,

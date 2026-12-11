@@ -348,14 +348,16 @@ test("実行の詳細の回答も同じ節で出し、根拠の塊は RAG と同
 });
 
 // #3422: 章節の階層（section_path）がとても長い根拠でも、根拠のカードの一覧が横にスクロールしない（チャットと実行の詳細）。
-// 章節のチップはカードの幅で省略（…）し、全文は title で読める。
+// 長い章節は一覧の中で折り返して全文を出す（#6345）。
 const LONG_SECTION_PATH = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 章 合成の章節の見出し`);
 
 async function expectEvidenceListFits(citations: ReturnType<Page["getByTestId"]>) {
   await citations.locator("summary").click();
   const list = citations.locator(".bounded-scroll-area-lg");
   const chip = list.getByTestId("evidence-chips").locator("dd", { hasText: "第 12 章" });
-  await expect(chip).toHaveAttribute("title", LONG_SECTION_PATH.join(" > "));
+  await expect(chip).toHaveText(LONG_SECTION_PATH.join(" > "));
+  await expect(chip).not.toHaveAttribute("title");
+  expect(await chip.evaluate((element) => element.clientHeight / parseFloat(getComputedStyle(element).lineHeight))).toBeGreaterThan(2);
   expect(await list.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   const [chipBox, cardBox] = await Promise.all([chip.boundingBox(), list.getByTestId("evidence-card").first().boundingBox()]);
   expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width);
