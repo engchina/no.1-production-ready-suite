@@ -197,15 +197,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         identity = snapshot_id or self.head(profile_id)["snapshot_id"]
         if not identity:
             return None
-        try:
-            return self.snapshot_from_record(
-                profile_id, self.document(profile_id, identity, SNAPSHOT)
-            )
-        except OntologyGateBlockedError as exc:
-            if snapshot_id or exc.code != "ONTOLOGY_REBUILD_REQUIRED":
-                raise
-            # 旧 HEAD の範囲が変わっても他のプロファイルの推薦を妨げない。
-            return None
+        return self.snapshot_from_record(profile_id, self.document(profile_id, identity, SNAPSHOT))
 
     def management_snapshot(self, profile_id: str, snapshot_id: str = "") -> dict[str, Any] | None:
         identity = snapshot_id or self.head(profile_id)["snapshot_id"]
@@ -304,6 +296,8 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         )
         graph = semantic_graph(physical, layer, value["id"])
         published_at = datetime.fromisoformat(value["published_at"])
+        for item in [*graph.nodes, *graph.edges]:
+            item.provenance.observed_at = published_at
         graph.revision = graph.revision.model_copy(
             update={
                 "status": OntologyRevisionStatus.PUBLISHED,

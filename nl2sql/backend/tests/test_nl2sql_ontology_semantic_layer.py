@@ -640,8 +640,9 @@ def test_split_snapshot_allows_only_explicit_runtime_fields() -> None:
 def test_old_snapshot_uses_scoped_structure_and_preserves_original(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.features.nl2sql.ontology_markdown_workspace import SNAPSHOT
+    from app.features.nl2sql.ontology_markdown_workspace import HEAD, SNAPSHOT
     from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+    from app.features.nl2sql.ontology_store import stable_ontology_id
 
     service: Any = _FakeLegacyNl2SqlService()
     runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
@@ -663,6 +664,8 @@ def test_old_snapshot_uses_scoped_structure_and_preserves_original(
         artifacts={"inferred_turtle": marker},
     )
     workspace._write("sales", rid, SNAPSHOT, value)
+    workspace._write("sales", stable_ontology_id(HEAD, "sales"), HEAD, {"snapshot_id": rid})
+    assert workspace.published_snapshot_id("sales") == rid
     contents = []
     for enabled in (False, True):
         monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", enabled)
@@ -674,6 +677,9 @@ def test_old_snapshot_uses_scoped_structure_and_preserves_original(
         contents.append(result)
     assert contents[0] == contents[1]
     service.profile.allowed_tables = ["APP.CUSTOMERS"]
+    assert workspace.published_snapshot_id("sales") == rid
+    with pytest.raises(OntologyGateBlockedError, match="再公開"):
+        workspace.snapshot("sales")
     with pytest.raises(OntologyGateBlockedError, match="再公開"):
         workspace.snapshot("sales", rid)
 

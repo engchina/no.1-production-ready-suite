@@ -210,9 +210,9 @@ class Parser:
         )
 
 
-def prepared_workspace() -> tuple[
-    OntologyApiRuntime, MarkdownOntologyWorkspace, Parser, dict[str, Any]
-]:
+def prepared_workspace(
+    *, with_example: bool = False
+) -> tuple[OntologyApiRuntime, MarkdownOntologyWorkspace, Parser, dict[str, Any]]:
     rt, _ = runtime()
     base = rt.management_profile_view("sales")[1]
     rt.create_build_markdown_draft(
@@ -223,7 +223,9 @@ def prepared_workspace() -> tuple[
         markdown="受注を受注番号で識別する。",
         note="確認",
         published_instructions="受注番号を表示する。",
-        published_examples=[{"question": "受注番号", "sql": "SELECT ID FROM APP.ORDERS"}],
+        published_examples=[{"question": "受注番号", "sql": "SELECT ID FROM APP.ORDERS"}]
+        if with_example
+        else [],
     )
     parser = Parser(model())
     rt.legacy_service._enterprise_ai_client = parser
@@ -730,7 +732,7 @@ def test_build_content_notes_are_saved_without_becoming_conflicts_or_job_warning
 
 
 def test_content_notes_can_be_published_as_context_without_losing_definitions() -> None:
-    rt, svc, parser, _ = prepared_workspace()
+    rt, svc, parser, _ = prepared_workspace(with_example=True)
     markdown = (
         "受注を受注番号で識別する。\n\n## 記述範囲と補足\n"
         "- Order.id / evidence: 証拠の資料・位置・原文を照合できません。"
