@@ -357,7 +357,9 @@ def test_qa_aliases_respect_sql_binding_and_permission_scope(
         ]
     )
     monkeypatch.setattr(semantic, "_ask", lambda *args: answers)
-    semantic._qa_names(concept, [row], SimpleNamespace(is_configured=lambda: True))
+    semantic._qa_names(
+        concept, [row], SimpleNamespace(is_configured=lambda: True), lambda: None, []
+    )
     assert concept.name == "DBの名称" and concept.description == "DBコメント"
     assert concept.qa_synonyms == attrs[0].qa_synonyms == ["合成用語"]
     assert not attrs[1].qa_synonyms
@@ -381,7 +383,18 @@ def test_qa_aliases_respect_sql_binding_and_permission_scope(
     txt = full_context(layer.model_dump(), {"S.A": {"VISIBLE"}}, complete)
     assert "合成用語" not in txt and "HIDDEN" not in txt
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
-    assert "合成用語" not in full_context(layer.model_dump(), complete, complete)
+    concept.attributes[0].examples = ["合成サンプル値"]
+    restricted_mode = full_context(layer.model_dump(), complete, complete)
+    assert "合成用語の件数" in restricted_mode and "全体の指示" in restricted_mode
+    import json
+
+    rendered = json.loads(restricted_mode.split("```json\n")[1].split("\n```")[0])
+    assert rendered["concepts"][0]["qa_synonyms"] == ["合成用語"]
+    assert "合成サンプル値" not in restricted_mode and "監査用.csv" not in restricted_mode
+    partial = full_context(layer.model_dump(), {"S.A": {"VISIBLE"}}, complete)
+    assert all(
+        term not in partial for term in ("合成用語", "全体の指示", "HIDDEN", "合成サンプル値")
+    )
     batches = []
 
     def embed(texts):
@@ -402,3 +415,65 @@ def test_qa_xls_uses_legacy_workbook_reader() -> None:
     pair = next(p for p in pairs if p.sheet == "Secondary")
     assert (pair.row, pair.sql) == (2, "SELECT * FROM PRODUCTS")
     assert all("fixture.xls" in warning for warning in warnings)
+
+
+def test_qa_naming_batches_and_warns_for_a_single_oversized_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.features.nl2sql import ontology_semantic_build as semantic
+    from app.features.nl2sql.ontology_semantic_layer import Concept
+
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_extraction_batch_max_chars", 1000)
+    rows = [
+        {"question": "合" * 650, "targets": ["S.A"], "location": f"{n} 行目"} for n in range(2, 5)
+    ]
+    rows.insert(1, {"question": "秘" * 110000, "targets": ["S.A"], "location": "5 行目"})
+    calls = []
+    checkpoints = []
+
+    def ask(client, model, instruction, facts):
+        assert instruction.startswith("## Step 1:") and "## Step 2:" in instruction
+        calls.append(facts["questions"])
+        return semantic.QaAliases()
+
+    monkeypatch.setattr(semantic, "_ask", ask)
+    warnings = []
+    semantic._qa_names(
+        Concept(table="S.A", name="合成", attributes=[]),
+        rows,
+        SimpleNamespace(is_configured=lambda: True),
+        lambda: checkpoints.append(1),
+        warnings,
+    )
+    assert len(calls) == len(checkpoints) == 3
+    assert all(len(chunk) == 1 and chunk[0]["question_index"] == 0 for chunk in calls)
+    assert len(warnings) == 1 and "5 行目" in warnings[0] and "秘" not in warnings[0]
+
+
+def test_manually_edited_qa_alias_requires_its_original_question_and_target() -> None:
+    from app.features.nl2sql.ontology_semantic_layer import (
+        Attribute,
+        Concept,
+        ExampleQuestion,
+        SemanticLayer,
+        validate_layer,
+    )
+
+    service = _FakeLegacyNl2SqlService()
+    concept = Concept(
+        table="APP.ORDERS",
+        name="表",
+        attributes=[
+            Attribute(column="ID", name="ID", qa_synonyms=["合成用語"]),
+            Attribute(column="AMOUNT", name="数量"),
+        ],
+    )
+    layer = SemanticLayer(
+        concepts=[concept],
+        joins=[],
+        qa_pairs=[ExampleQuestion(question="合成用語の一覧", sql="SELECT AMOUNT FROM APP.ORDERS")],
+    )
+    with pytest.raises(ValueError, match="原文"):
+        validate_layer(layer, service.catalog.tables)
+    layer.qa_pairs[0].sql = "SELECT ID FROM APP.ORDERS"
+    validate_layer(layer, service.catalog.tables)
