@@ -172,6 +172,7 @@ class PafPreflightTests(unittest.TestCase):
             "paf_container_image": "container-registry.oracle.com/database/applied-ai:26.10.1.0.0",
             "paf_registry_username": "synthetic-user",
             "paf_registry_token": "synthetic-token",
+            "paf_registry_terms_accepted": True,
             "paf_admin_password": "-".join(("Synthetic", "admin1")),
             "paf_db_password": "".join(("Synthetic", "Db12345")),
         }
@@ -203,7 +204,7 @@ class PafPreflightTests(unittest.TestCase):
         admin = {"adb_admin_password": "synthetic-admin"}
         cases = [({}, True), ({"deploy_paf": True, **self.valid, **admin}, True)]
         for key in self.valid:
-            if key == "paf_subnet_id":
+            if key in ("paf_subnet_id", "paf_registry_terms_accepted"):
                 continue
             cases.append(({"deploy_paf": True, **self.valid, **admin, key: ""}, False))
         cases.extend(
@@ -212,6 +213,8 @@ class PafPreflightTests(unittest.TestCase):
                 ({"deploy_paf": True, **self.valid, **admin, "paf_vcn_id": "other-vcn"}, False),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_registry_username": "  "}, False),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_registry_token": "", "paf_registry_username": ""}, False),
+                # #6409: OCR のイメージは使用許諾の受諾の確認が要る。公開リポジトリでは要らない。
+                ({"deploy_paf": True, **self.valid, **admin, "paf_registry_terms_accepted": False}, False),
             ]
         )
         public = "iad.ocir.io/example/paf:26.10.1.0.0"

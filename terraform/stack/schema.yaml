@@ -166,6 +166,7 @@ variableGroups:
       - paf_container_image_custom
       - paf_registry_username
       - paf_registry_token
+      - paf_registry_terms_accepted
       - paf_admin_username
       - paf_admin_password
       - paf_db_username
@@ -1256,6 +1257,14 @@ variables:
     visible: deploy_paf
     title: "コンテナレジストリの Auth Token"
     description: "container-registry.oracle.com では、右上のユーザーメニュー「Auth Token」で作ったトークンを入力します。専用 VM の cloud-init で渡します。"
+
+  paf_registry_terms_accepted:
+    type: boolean
+    required: false
+    visible: deploy_paf
+    title: "Oracle Container Registry で database/applied-ai の使用許諾を受諾した"
+    description: "container-registry.oracle.com のイメージでは必須です。https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai に上のユーザー名の Oracle アカウントでサインインし、Oracle Standard Terms and Restrictions を受諾してからチェックします。受諾していないと、ログインできても専用 VM でイメージを取得できません（requested access to the resource is denied）。"
+    default: false
 
   paf_admin_username:
     type: string

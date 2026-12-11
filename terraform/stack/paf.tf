@@ -59,6 +59,11 @@ resource "terraform_data" "paf_preflight" {
       error_message = "container-registry.oracle.com のイメージには、コンテナレジストリのユーザー名と Auth Token を入力してください。"
     }
     precondition {
+      # 受諾していないと、ログインできても VM で pull が拒否される（#6409）。
+      condition     = !startswith(local.paf_container_image, "container-registry.oracle.com/") || var.paf_registry_terms_accepted
+      error_message = "container-registry.oracle.com のイメージは、https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai で使用許諾を受諾し、フォームの「使用許諾を受諾した」をチェックしてください。"
+    }
+    precondition {
       condition     = (trimspace(var.paf_registry_username) == "") == (var.paf_registry_token == "")
       error_message = "コンテナレジストリのユーザー名と Auth Token は両方入力するか、両方空にしてください。"
     }
