@@ -36,5 +36,8 @@ write_files:
       [Install]
       WantedBy=multi-user.target
 runcmd:
+  # cloud-init が置いたスクリプトは lib_t で、systemd が直接実行すると init_t のまま動き nginx の設定を書けない（#6409）。
+  # bin_t にして、systemd のサービスとして unconfined_service_t で動かす。
+  - [chcon, -t, bin_t, /usr/local/lib/paf/install.sh, /usr/local/lib/paf/host.py]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, --no-block, paf-install.service]

@@ -1121,6 +1121,12 @@ variable "paf_db_password" {
   }
 }
 
+variable "paf_registry_terms_accepted" {
+  description = "Oracle Container Registry で database/applied-ai の使用許諾を受諾したことの確認（container-registry.oracle.com のイメージでは必須）"
+  type        = bool
+  default     = false
+}
+
 variable "paf_registry_token" {
   description = "コンテナレジストリの Auth Token。cloud-init で専用 VM に渡す"
   type        = string

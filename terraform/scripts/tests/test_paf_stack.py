@@ -116,6 +116,12 @@ class PafFormTests(unittest.TestCase):
         host = (STACK / "paf/host.py").read_text()
         self.assertNotIn("import oci", host)
 
+    def test_systemd_scripts_run_unconfined_under_selinux(self) -> None:
+        """#6409: systemd が実行するスクリプトは bin_t にする（lib_t のままだと init_t で nginx の設定を書けない）。"""
+        cloud_init = (STACK / "paf/cloud-init.yaml").read_text()
+        chcon = cloud_init.index("[chcon, -t, bin_t, /usr/local/lib/paf/install.sh, /usr/local/lib/paf/host.py]")
+        self.assertLess(chcon, cloud_init.index("paf-install.service]"))
+
     def test_form_explains_irreversible_changes_and_network_paths(self) -> None:
         schema = (STACK / "schema.yaml").read_text()
         for name in ("deploy_paf", "paf_subnet_id", "paf_image_id"):
@@ -166,6 +172,7 @@ class PafPreflightTests(unittest.TestCase):
             "paf_container_image": "container-registry.oracle.com/database/applied-ai:26.10.1.0.0",
             "paf_registry_username": "synthetic-user",
             "paf_registry_token": "synthetic-token",
+            "paf_registry_terms_accepted": True,
             "paf_admin_password": "-".join(("Synthetic", "admin1")),
             "paf_db_password": "".join(("Synthetic", "Db12345")),
         }
@@ -197,7 +204,7 @@ class PafPreflightTests(unittest.TestCase):
         admin = {"adb_admin_password": "synthetic-admin"}
         cases = [({}, True), ({"deploy_paf": True, **self.valid, **admin}, True)]
         for key in self.valid:
-            if key == "paf_subnet_id":
+            if key in ("paf_subnet_id", "paf_registry_terms_accepted"):
                 continue
             cases.append(({"deploy_paf": True, **self.valid, **admin, key: ""}, False))
         cases.extend(
@@ -206,6 +213,8 @@ class PafPreflightTests(unittest.TestCase):
                 ({"deploy_paf": True, **self.valid, **admin, "paf_vcn_id": "other-vcn"}, False),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_registry_username": "  "}, False),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_registry_token": "", "paf_registry_username": ""}, False),
+                # #6409: OCR のイメージは使用許諾の受諾の確認が要る。公開リポジトリでは要らない。
+                ({"deploy_paf": True, **self.valid, **admin, "paf_registry_terms_accepted": False}, False),
             ]
         )
         public = "iad.ocir.io/example/paf:26.10.1.0.0"
@@ -214,6 +223,7 @@ class PafPreflightTests(unittest.TestCase):
         cases.extend(
             [
                 ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, **no_login}, True),
+                ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, **no_login, "paf_registry_terms_accepted": False}, True),
                 ({"deploy_paf": True, **self.valid, **admin, "paf_container_image": public, "paf_registry_token": ""}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": "container-registry.oracle.com/database/applied-ai:26.7.0.0.0", **no_login}, False),
                 ({"deploy_paf": True, **self.valid, **admin, **manual, "paf_container_image_custom": public, **no_login}, True),
