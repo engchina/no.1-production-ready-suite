@@ -23,6 +23,7 @@ from app.features.nl2sql.models import (
     AdminFeedbackReviewRequest,
     AgentConversationCreateRequest,
     AgentTeamRunRequest,
+    AgentToolRunRequest,
     AllowedObjects,
     ExecuteRequest,
     FeedbackIndexRequest,
@@ -2092,6 +2093,30 @@ def test_oracle_adapter_generate_select_ai_sql_binds_unicode_attributes() -> Non
     assert "attributes => :attributes" in fake_db.executed[-1]
     params = fake_db.executed_params[-1] or {}
     assert '"role": "財務 SQL アシスタント"' in str(params["attributes"])
+
+
+@pytest.mark.parametrize("action", ["showsql", "showprompt"])
+def test_deepsec_overrides_dictionary_attributes_for_existing_profiles(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    fake_db = _FakeOracleDb()
+    adapter = _FakeRuntimeOracleAdapter(fake_db)
+    monkeypatch.setattr(adapter.settings, "oracle_deepsec_enabled", True)
+    adapter.generate_select_ai_text(
+        profile_name="PROFILE_A",
+        question="一覧",
+        action=action,
+        attributes={"annotations": "true", "comments": "true", "role": "合成の指示"},
+    )
+    params = fake_db.executed_params[-1] or {}
+    bound_attributes = params["attributes"]
+    assert isinstance(bound_attributes, str)
+    assert json.loads(bound_attributes) == {
+        "annotations": False,
+        "comments": False,
+        "constraints": False,
+        "role": "合成の指示",
+    }
 
 
 def test_oracle_adapter_generate_select_ai_sql_applies_call_timeout_override() -> None:
@@ -4834,6 +4859,19 @@ def test_service_refresh_agent_uses_versioned_team_when_generated_profile_remain
     assert data.team_name.startswith("NL2SQL_DEFAULT_TEAM_V")
     assert "versioned team" in data.warning
     assert preview.engine_meta["team_name"] == data.team_name
+
+
+def test_deepsec_agent_rejects_unmanaged_assets_before_oracle_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database = _FakeOracleDb()
+    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(database))
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    with pytest.raises(PermissionError, match="対象外"):
+        service.run_select_ai_agent_team(AgentTeamRunRequest(team_name="TEAM_B", prompt="一覧"))
+    with pytest.raises(PermissionError, match="対象外"):
+        service.run_select_ai_agent_tool(AgentToolRunRequest(tool_name="TOOL_B", prompt="一覧"))
+    assert not any("RUN_TEAM" in sql or "RUN_TOOL" in sql for sql in database.executed)
 
 
 def test_service_run_agent_team_uses_runtime_team_name() -> None:

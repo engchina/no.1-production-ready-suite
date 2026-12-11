@@ -20,7 +20,9 @@ from app.features.nl2sql.models import (
     SchemaRefreshRequest,
 )
 from app.features.nl2sql.object_identity import normalize_object_part
+from app.features.nl2sql.object_visibility import runtime_catalog_table
 from app.features.nl2sql.service import SchemaRefreshFullRequired, nl2sql_service
+from app.settings import get_settings
 
 router = APIRouter(prefix="/schema", tags=["schema"])
 
@@ -38,7 +40,10 @@ def catalog(response: Response) -> ApiResponse[SchemaCatalog]:
     response.headers["Deprecation"] = "true"
     response.headers["Sunset"] = "Wed, 30 Sep 2026 00:00:00 GMT"
     response.headers["Link"] = '</api/schema/objects>; rel="successor-version"'
-    return ApiResponse(data=nl2sql_service.get_catalog())
+    source = nl2sql_service.get_catalog()
+    return ApiResponse(
+        data=source.model_copy(update={"tables": [runtime_catalog_table(t) for t in source.tables]})
+    )
 
 
 @router.get("/catalog/head", response_model=ApiResponse[SchemaCatalogHead])
@@ -71,6 +76,7 @@ def search_objects(
     """Schema picker 用 keyset page。"""
     if row_state not in {"", "all", "with_rows", "empty_rows", "unknown_rows"}:
         raise HTTPException(status_code=422, detail="row_state が不正です。")
+    physical = get_settings().oracle_deepsec_enabled
     try:
         page = nl2sql_service.search_schema_objects(
             cursor=paging.cursor,
@@ -79,6 +85,7 @@ def search_objects(
             owner=owner,
             object_type=type,
             profile_id=profile_id,
+            query_scope="physical" if physical else "all",
             row_state=row_state,
             include_counts=include_counts,
         )
@@ -86,7 +93,19 @@ def search_objects(
         raise invalid_cursor_exception(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    quoted_etag = f'"schema-{page.catalog_version}"'
+    if physical:
+        page = page.model_copy(
+            update={
+                "items": [
+                    item.model_copy(
+                        update={"logical_name": item.object_name, "comment": "", "row_count": None}
+                    )
+                    for item in page.items
+                ],
+            }
+        )
+    suffix = "-physical" if physical else ""
+    quoted_etag = f'"schema-{page.catalog_version}{suffix}"'
     if if_none_match == quoted_etag:
         return Response(status_code=304, headers={"ETag": quoted_etag})
     response.headers["ETag"] = quoted_etag
@@ -113,6 +132,13 @@ def object_detail(
     detail = nl2sql_service.get_schema_object(catalog_owner, catalog_object_name)
     if detail is None:
         raise HTTPException(status_code=404, detail="Schema object が見つかりません。")
+    if get_settings().oracle_deepsec_enabled:
+        detail = detail.model_copy(
+            update={
+                "table": runtime_catalog_table(detail.table),
+                "etag": f"{detail.etag}-physical" if detail.etag else "",
+            }
+        )
     quoted_etag = f'"{detail.etag}"'
     if detail.etag and if_none_match == quoted_etag:
         return Response(status_code=304, headers={"ETag": quoted_etag})

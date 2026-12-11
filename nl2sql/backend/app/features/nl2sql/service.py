@@ -477,6 +477,7 @@ from .object_visibility import (
     filter_user_visible_object_page,
     is_user_visible_object_name,
     is_user_visible_schema_object,
+    runtime_catalog_table,
     shared_catalog_table,
 )
 from .ontology_models import SqlSemanticGraph, SqlTableReference
@@ -14564,6 +14565,8 @@ class Nl2SqlService:
                     profile,
                     AllowedObjects(table_names=table_names),
                 )
+            elif get_settings().oracle_deepsec_enabled:
+                return None
             else:
                 catalog = self.get_catalog()
         except Exception:
@@ -22630,7 +22633,10 @@ class Nl2SqlService:
 
     def run_select_ai_agent_team(self, request: AgentTeamRunRequest) -> AgentTeamRunData:
         profile = self.get_profile(request.profile_id)
-        team_name = request.team_name.strip() or self._select_ai_runtime_team_name(profile)
+        managed_team = self._select_ai_runtime_team_name(profile)
+        team_name = request.team_name.strip() or managed_team
+        if get_settings().oracle_deepsec_enabled and team_name.upper() != managed_team.upper():
+            raise PermissionError("指定したチームは業務プロファイルの対象外です。")
         warnings: list[str] = []
         if self._use_oracle_runtime():
             self._assert_select_ai_scope_ready(profile)
@@ -22715,8 +22721,12 @@ class Nl2SqlService:
                 if self._select_ai_agent_asset_names(candidate)["tool"].upper()
                 == request.tool_name.strip().upper()
             ),
-            self.get_profile(None),
+            None,
         )
+        if profile is None:
+            if get_settings().oracle_deepsec_enabled:
+                raise PermissionError("指定したツールは業務プロファイルの対象外です。")
+            profile = self.get_profile(None)
         if self._use_oracle_runtime():
             self._assert_select_ai_scope_ready(profile)
             sql, conversation_id = self._oracle_adapter.run_select_ai_agent_tool(
@@ -26069,7 +26079,8 @@ class Nl2SqlService:
             lines.append(additional_instructions)
         lines.append("schema:")
         visible_tables: list[SchemaTable] = []
-        for table in catalog.tables:
+        for source_table in catalog.tables:
+            table = runtime_catalog_table(source_table)
             qualified_name = self._catalog_qualified_name(table)
             if allowed_tables and qualified_name not in allowed_tables:
                 continue
@@ -26653,7 +26664,9 @@ class Nl2SqlService:
             catalog = self.get_catalog()
             if not catalog.tables:
                 raise SchemaCatalogEmptyError(_SCHEMA_EMPTY_MESSAGE)
-            return catalog
+            return catalog.model_copy(
+                update={"tables": [runtime_catalog_table(table) for table in catalog.tables]}
+            )
 
         target_names = self._dedupe_object_names(
             allowed.table_names or self.profile_allowed_object_names(profile)
@@ -26712,7 +26725,7 @@ class Nl2SqlService:
                     )
             if detail is None:
                 continue
-            table = shared_catalog_table(detail.table).model_copy(deep=True)
+            table = runtime_catalog_table(detail.table).model_copy(deep=True)
             tables.append(table)
             dependencies.extend(detail.dependencies)
             seen.add(qualified)

@@ -2393,6 +2393,39 @@ def test_schema_api_supports_page_and_detail_etag(
     assert detail_304.status_code == 304  # type: ignore[union-attr]
 
 
+def test_deepsec_schema_picker_hides_management_text_before_search_and_paging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.features.schema import router as schema_router
+    from app.settings import get_settings
+
+    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
+    table = _table("T1", comment="合成の管理値")
+    repository.apply_schema_refresh(
+        catalog=SchemaCatalog(refreshed_at="now", tables=[table]),
+        manifest={("APP", "T1"): "v1"},
+        changed_keys={("APP", "T1")},
+        deleted_keys=set(),
+    )
+    monkeypatch.setattr(schema_router, "nl2sql_service", _incremental_service(repository))
+    paging = CursorParams(cursor=None, limit=10)
+    previous = Response()
+    schema_router.object_detail("APP", "T1", previous)
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    hidden = schema_router.search_objects(Response(), paging, q=table.comment)
+    assert not isinstance(hidden, Response) and hidden.data is not None
+    assert hidden.data.total == 0
+    visible = schema_router.search_objects(Response(), paging, q="T1")
+    assert not isinstance(visible, Response) and visible.data is not None
+    assert visible.data.items[0].comment == ""
+    detail = schema_router.object_detail("APP", "T1", Response(), previous.headers["etag"])
+    assert not isinstance(detail, Response) and detail.data is not None
+    assert detail.data.table.comment == ""
+    catalog = schema_router.catalog(Response()).data
+    assert catalog is not None and catalog.tables[0].comment == ""
+    assert repository.load_catalog().tables[0].comment == table.comment
+
+
 def test_db_admin_object_page_is_lightweight_filterable_and_etagged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
