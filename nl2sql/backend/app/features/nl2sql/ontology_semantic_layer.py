@@ -321,8 +321,24 @@ def validate_layer(layer: SemanticLayer, tables: Sequence[SchemaTable]) -> None:
         }
         for t in tables
     }
+    # Markdown を手で編集した後も、Q/A 由来とする候補の出典と対象を検証する。
+    questions_by_target: dict[str, list[str]] = defaultdict(list)
     for pair in layer.qa_pairs:
-        bind_qa_sql(pair.sql, physical)
+        evidence = bind_qa_sql(pair.sql, physical)
+        for key in evidence.tables | evidence.columns:
+            questions_by_target[key].append(pair.question)
+    for concept in layer.concepts:
+        labels = [(concept.table, concept.qa_synonyms)] + [
+            (f"{concept.table}.{a.column}", a.qa_synonyms) for a in concept.attributes
+        ]
+        for target, synonyms in labels:
+            if any(
+                not term.strip() or not any(term in q for q in questions_by_target[target])
+                for term in synonyms
+            ):
+                raise ValueError(
+                    "Q/A の同義語は、その表・列を参照する質問の原文で確認してください。"
+                )
     refs = {f"{c.table}.{a.column}" for c in layer.concepts for a in c.attributes}
     for join in layer.joins:
         if len(join.source) != len(join.target) or not all(
@@ -373,7 +389,7 @@ def full_context(
         return ""
     visible = {f"{c.table}.{a.column}" for c in layer.concepts for a in c.attributes}
     layer.joins = [j for j in layer.joins if all(k in visible for k in [*j.source, *j.target])]
-    if not complete or get_settings().oracle_deepsec_enabled:
+    if not complete:
         for c in layer.concepts:
             c.qa_synonyms = []
             for attribute in c.attributes:
