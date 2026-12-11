@@ -48,6 +48,7 @@ REQUIRED_ENTRIES = {
     # 任意の MCP の入口の API Gateway（#6023）。
     "mcp_gateway.tf",
     "cloud_init/bastion.sh",
+    "paf.tf", "paf/cloud-init.yaml", "paf/install.sh", "paf/host.py", "paf/manage.sh", "paf/manage.py",
 }
 FORBIDDEN_NAMES = {".terraform.lock.hcl", "wallet_full.zip", "wallet_small.zip"}
 
@@ -599,7 +600,7 @@ def _verify_schema(schema: str, variables: str) -> None:
         "New Autonomous AI Database", "ADB のネットワーク",
         "主 Compute の構成", "主 Compute のネットワークと SSH", "HTTPS", "Bastion", "bastion の構成",
         "bastion のネットワークと接続", "アプリケーション管理者",
-        "NL2SQL Deep Data Security", "AI Data Platform", "MCP の入口の API Gateway", "Oracle Analytics Cloud",
+        "NL2SQL Deep Data Security", "AI Data Platform", "MCP の入口の API Gateway", "Oracle AI Database Private Agent Factory", "Oracle Analytics Cloud",
         "配備する製品", "Hidden",
     ]
     if list(groups) != expected_groups:
