@@ -191,6 +191,7 @@ from .incremental_observability import (
     set_persistence_circuit_state,
 )
 from .incremental_store import (
+    MANAGEMENT_SAMPLE_COLLECTION,
     PROFILE_NAMESPACE,
     SCHEMA_NAMESPACE,
     STATE_NAMESPACE,
@@ -206,6 +207,7 @@ from .incremental_store import (
     _state_document_matches_fence,
     _state_document_sort_value,
     decode_keyset_cursor,
+    management_sample_id,
     normalize_profile_sort,
     normalize_state_document_sort,
     paginate_sorted_profiles,
@@ -397,6 +399,7 @@ from .models import (
     SchemaCatalog,
     SchemaCatalogHead,
     SchemaColumn,
+    SchemaColumnProfile,
     SchemaObjectDetail,
     SchemaObjectPage,
     SchemaObjectSummary,
@@ -6562,7 +6565,11 @@ class Nl2SqlService:
         return catalog.model_copy(update={"tables": tables})
 
     def _profile_tables(
-        self, tables: list[SchemaTable], *, on_table: Callable[[], None] | None = None
+        self,
+        tables: list[SchemaTable],
+        *,
+        management: bool = False,
+        on_table: Callable[[], None] | None = None,
     ) -> tuple[list[SchemaTable], list[str]]:
         settings = get_settings()
         if not settings.nl2sql_schema_profiling_enabled or not tables:
@@ -6585,7 +6592,11 @@ class Nl2SqlService:
             )
         tables, warnings = profile_catalog_tables(
             tables,
-            query_context=self._oracle_adapter.profiling_query,
+            query_context=(
+                self._oracle_adapter.management_profiling_query
+                if management
+                else self._oracle_adapter.profiling_query
+            ),
             rules=self._schema_sampling_rules(),
             detector=PiiDetector(backend),
             on_table=on_table,
@@ -6982,9 +6993,10 @@ class Nl2SqlService:
                             repository, heartbeat_job[0]
                         )
 
-                    changed_catalog = self._profile_schema_catalog(
-                        changed_catalog, on_table=heartbeat
-                    )
+                    if job.source != "metadata_inputs":
+                        changed_catalog = self._profile_schema_catalog(
+                            changed_catalog, on_table=heartbeat
+                        )
                     job = heartbeat_job[0]
                 else:
                     changed_catalog = self._build_default_catalog()
@@ -15230,8 +15242,7 @@ class Nl2SqlService:
     def load_metadata_inputs(self, request: MetadataInputsRequest) -> MetadataInputsData:
         """データ準備の「情報を取得」（#6355）。選んだ表だけを共通の取得で取り直して保存する。
 
-        DB 構造の再取得と同じ仕組み（対象の表だけの再取得の job。値の採取を含む）を、この要求の
-        中で実行してから、保存したカタログを返す。別の再取得が実行中なら、保存済みの情報を返す。
+        対象の構造を更新してから、管理接続で選択した対象の値を採取する。採取結果は管理用に保存する。
         """
         self._require_visible_metadata_targets(request.targets)
         runtime = "oracle" if self._use_oracle_runtime() else "deterministic"
@@ -15248,6 +15259,9 @@ class Nl2SqlService:
         ]
         if targets and self._use_oracle_runtime():
             warnings.extend(self._refresh_metadata_targets(targets))
+        repository = self._refresh_job_repository
+        sampling_enabled = runtime == "oracle" and get_settings().nl2sql_schema_profiling_enabled
+        version = repository.get_catalog_head().catalog_version if sampling_enabled else None
         tables: list[SchemaTable] = []
         kinds = []
         for target in request.targets:
@@ -15263,14 +15277,28 @@ class Nl2SqlService:
             kinds.append(
                 (identity.qualified_name, _catalog_metadata_object_kind(table, target.object_type))
             )
-        if (
-            runtime == "oracle"
-            and get_settings().oracle_deepsec_enabled
-            and current_actor_context().user_uuid
-        ):
-            # ログイン中の利用者の接続で採り、この応答だけに載せる（D-904）。
-            tables, sampling_warnings = self._profile_tables(tables)
+        if version is not None and tables:
+            tables, sampling_warnings = self._profile_tables(tables, management=True)
             warnings.extend(sampling_warnings)
+            samples = {
+                management_sample_id(table.owner, table.table_name): {
+                    "profiled_at": table.profiled_at,
+                    "columns": {
+                        column.column_name: {
+                            "data_type": column.data_type,
+                            "sample_values": column.sample_values,
+                            "profile": column.profile.model_dump(mode="json"),
+                        }
+                        for column in table.columns
+                        if column.profile is not None
+                    },
+                }
+                for table in tables
+            }
+            if not repository.save_management_samples(samples, expected_version=version):
+                raise ValueError(
+                    "採取中に設定または表の構造が変わりました。もう一度取得してください。"
+                )
         objects = [
             MetadataInputObject(
                 owner=table.owner,
@@ -15348,6 +15376,40 @@ class Nl2SqlService:
             return detail.table
         return self._find_catalog_table(identity.qualified_name)
 
+    def management_profile_tables(self, tables: list[SchemaTable]) -> list[SchemaTable]:
+        """管理画面で選んだ対象または検証済みの構築範囲に限って、保存済みの採取結果を重ねる。"""
+        keys = [
+            (MANAGEMENT_SAMPLE_COLLECTION, management_sample_id(t.owner, t.table_name))
+            for t in tables
+        ]
+        documents = self._refresh_job_repository.get_documents(keys)
+        result = []
+        for table, key in zip(tables, keys, strict=True):
+            document = documents.get(key)
+            if document is None:
+                result.append(table)
+                continue
+            columns = []
+            for column in table.columns:
+                item = document["columns"].get(column.column_name)
+                if item is None or item["data_type"] != column.data_type:
+                    columns.append(column.model_copy(update={"sample_values": [], "profile": None}))
+                    continue
+                columns.append(
+                    column.model_copy(
+                        update={
+                            "sample_values": item["sample_values"],
+                            "profile": SchemaColumnProfile.model_validate(item["profile"]),
+                        }
+                    )
+                )
+            result.append(
+                table.model_copy(
+                    update={"columns": columns, "profiled_at": document["profiled_at"]}
+                )
+            )
+        return result
+
     def _metadata_tables(
         self, request: MetadataSqlGenerateRequest
     ) -> tuple[list[tuple[SchemaTable, metadata_statements.MetadataObjectKind]], list[str]]:
@@ -15365,6 +15427,8 @@ class Nl2SqlService:
                 )
                 continue
             tables.append((table, _catalog_metadata_object_kind(table, target.object_type)))
+        profiled = self.management_profile_tables([table for table, _ in tables])
+        tables = [(table, entry[1]) for table, entry in zip(profiled, tables, strict=True)]
         tables.sort(key=lambda item: (item[0].owner.upper(), item[0].table_name.upper()))
         return tables, warnings
 
