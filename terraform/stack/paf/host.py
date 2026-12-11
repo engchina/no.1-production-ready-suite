@@ -1,10 +1,10 @@
 """専用 VM の初回初期化。通常起動では既存コンテナと /mount を再利用する。"""
 
 import io
+import fcntl
 import ipaddress
 import json
 import os
-import secrets
 import subprocess
 import sys
 import tempfile
@@ -12,7 +12,6 @@ import zipfile
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-import oci
 import oracledb
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -20,6 +19,8 @@ from manage import database_action  # noqa: E402 - cloud-init が同じ場所に
 
 SETTINGS = Path("/etc/paf/settings.json")
 DATABASE_READY = Path("/var/lib/paf/database-ready")
+WALLET = Path("/etc/paf/wallet.zip")
+SAVED_PUBLIC_IP = Path("/var/lib/paf/public_ip")
 # ADMIN の認証の拒否を再試行で繰り返すと、共有 ADB の ADMIN がロックされ Suite も巻き込む。
 ADMIN_REJECTED = Path("/var/lib/paf/admin-rejected")
 
@@ -28,19 +29,44 @@ def run(*command, data=None):
     return subprocess.run(command, input=data, stdout=subprocess.DEVNULL, check=True)
 
 
-def certificates(client):
+# 主 Compute（platform/deploy/suite-tls.sh の SUITE_TLS_PUBLIC_IP_URLS）と同じ照会先。
+PUBLIC_IP_URLS = ("http://whatismyip.akamai.com/", "https://checkip.amazonaws.com")
+
+
+def public_ip():
+    # IMDS は公開 IP を返さないため、主 Compute と同じく外部に問い合わせる（#6403）。
+    # 照会が一時的に失敗したら、前回の値に戻す（証明書から公開 IP を外さない）。
+    for url in PUBLIC_IP_URLS:
+        try:
+            with urlopen(url, timeout=10) as response:
+                found = ipaddress.IPv4Address(response.read().decode().strip())
+        except (OSError, ValueError):
+            continue
+        SAVED_PUBLIC_IP.write_text(str(found))
+        return found
+    try:
+        return ipaddress.IPv4Address(SAVED_PUBLIC_IP.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def certificates(cfg):
+    # paf-certificate.timer と paf.service が同時に証明書を作り直さないようにする。
+    with open("/run/paf-certificates.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        renew_certificates(cfg)
+
+
+def renew_certificates(cfg):
     request = Request(
         "http://169.254.169.254/opc/v2/vnics/",
         headers={"Authorization": "Bearer Oracle"},
     )
     with urlopen(request, timeout=10) as response:
         vnic = json.load(response)[0]
-    info = client.get_vnic(vnic["vnicId"]).data
-    ips = [
-        ipaddress.ip_address(value)
-        for value in (info.private_ip, info.public_ip)
-        if value
-    ]
+    ips = [ipaddress.ip_address(vnic["privateIp"])]
+    if cfg.get("public_ip") and (found := public_ip()):
+        ips.append(found)
     tls = Path("/etc/paf/tls")
     extensions = "subjectAltName=" + ",".join("IP:" + str(ip) for ip in ips)
     marker = tls / "addresses"
@@ -93,9 +119,7 @@ def certificates(client):
 def prepare():
     os.umask(0o077)
     cfg = json.loads(SETTINGS.read_text())
-    signer = oci.auth.signers.InstancePrincipalsSecurityTokenSigner()
-    options = {"region": cfg["region"]}
-    certificates(oci.core.VirtualNetworkClient(options, signer=signer))
+    certificates(cfg)
     if (
         sys.argv[1:] == ["--certificates"]
         or subprocess.run(
@@ -104,12 +128,9 @@ def prepare():
         == 0
     ):
         return
-    db = oci.database.DatabaseClient(options, signer=signer)
-    wallet_password = secrets.token_hex(12) + "Aa1!"
-    details = oci.database.models.GenerateAutonomousDatabaseWalletDetails(
-        password=wallet_password, generate_type="SINGLE"
-    )
-    wallet = db.generate_autonomous_database_wallet(cfg["adb"], details).data.content
+    # Wallet は Terraform が作り cloud-init で置く（主 Compute と同じ）。
+    wallet = WALLET.read_bytes()
+    wallet_password = cfg["wallet"]
     db_password = cfg["password"].encode()
     with tempfile.TemporaryDirectory(dir="/run") as work:
         with zipfile.ZipFile(io.BytesIO(wallet)) as archive:
@@ -178,6 +199,8 @@ def prepare():
     settings = {
         "MODE": "prod",
         "SILENT_INSTALL": "true",
+        # Marketplace の stack と同じく、LLM の設定は画面で後から行う。
+        "SILENT_INSTALL_REQUIRE_LLM": "false",
         "ADMIN_USERNAME": cfg["admin_username"],
         "DB_CONNECTION_TYPE": "Wallet",
         "DB_USERNAME": cfg["username"],

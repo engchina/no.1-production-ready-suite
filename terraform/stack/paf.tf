@@ -10,6 +10,34 @@ resource "random_id" "paf" {
   byte_length = 10
 }
 
+# 主 Compute と同じく、Wallet は Terraform が作って cloud-init で渡す（VM に IAM の権限を持たせない。#6403）。
+# パスワードは PAF 専用にする（主 Compute の Wallet のパスワードはアプリ用の DB ユーザーのパスワード）。
+resource "random_password" "paf_wallet" {
+  count       = var.deploy_paf ? 1 : 0
+  length      = 24
+  special     = false
+  min_upper   = 1
+  min_lower   = 1
+  min_numeric = 1
+}
+
+resource "oci_database_autonomous_database_wallet" "paf" {
+  count                  = var.deploy_paf ? 1 : 0
+  autonomous_database_id = local.effective_adb_ocid
+  password               = random_password.paf_wallet[0].result
+  base64_encode_content  = "true"
+  generate_type          = "SINGLE"
+}
+
+# user_data の上限に収めるため、主 Compute と同じく使わないファイル（Java 用の jks・ewallet.p12 など）を除く。
+# 公式の手順（deploy-from-image の Wallet の型）がコンテナに求めるのは ewallet.pem とそのパスワードの secret。
+# 完全な Wallet は 32 KB の上限を超える。
+data "external" "paf_wallet" {
+  count   = var.deploy_paf ? 1 : 0
+  program = ["bash", "${path.module}/extract_wallet.sh"]
+  query   = { wallet_base64 = oci_database_autonomous_database_wallet.paf[0].content }
+}
+
 
 locals {
   paf_db_user             = var.deploy_paf ? upper(trimspace(var.paf_db_username)) : ""
@@ -89,9 +117,10 @@ resource "oci_core_instance" "paf" {
   metadata = {
     ssh_authorized_keys = var.paf_ssh_public_key
     user_data = base64gzip(templatefile("${path.module}/paf/cloud-init.yaml", {
-      installer = base64encode(file("${path.module}/paf/install.sh"))
-      agent     = base64encode(file("${path.module}/paf/host.py"))
-      database  = base64encode(file("${path.module}/paf/manage.py"))
+      installer = base64gzip(file("${path.module}/paf/install.sh"))
+      agent     = base64gzip(file("${path.module}/paf/host.py"))
+      database  = base64gzip(file("${path.module}/paf/manage.py"))
+      wallet    = data.external.paf_wallet[0].result.wallet_content
       settings = base64encode(jsonencode({
         adb            = local.effective_adb_ocid
         alias          = "${lower(local.effective_adb_name)}_tp"
@@ -103,7 +132,8 @@ resource "oci_core_instance" "paf" {
         password       = var.paf_db_password
         registry       = { username = trimspace(var.paf_registry_username), token = var.paf_registry_token }
         image          = local.paf_container_image
-        region         = var.region
+        wallet         = random_password.paf_wallet[0].result
+        public_ip      = !data.oci_core_subnet.paf[0].prohibit_public_ip_on_vnic
       }))
     }))
   }
@@ -112,26 +142,4 @@ resource "oci_core_instance" "paf" {
 output "paf_url" {
   description = "PAF の HTTPS URL。非公開サブネットでは到達できるネットワークから利用します。"
   value       = var.deploy_paf ? "https://${coalesce(oci_core_instance.paf[0].public_ip, oci_core_instance.paf[0].private_ip)}/" : null
-}
-
-# 同じコンパートメントの Suite VM へ権限が波及しないよう instance OCID で限定する。
-resource "oci_identity_dynamic_group" "paf" {
-  provider       = oci.home
-  count          = var.deploy_paf ? 1 : 0
-  compartment_id = var.tenancy_ocid
-  name           = "PAF-${random_id.paf[0].hex}"
-  description    = "PAF 専用 VM の instance principal"
-  matching_rule  = "instance.id = '${oci_core_instance.paf[0].id}'"
-}
-
-resource "oci_identity_policy" "paf" {
-  provider       = oci.home
-  count          = var.deploy_paf ? 1 : 0
-  compartment_id = var.tenancy_ocid
-  name           = "PAF-${random_id.paf[0].hex}"
-  description    = "PAF 専用 VM が必要な Wallet と VNIC の読み取り"
-  statements = [
-    "Allow dynamic-group id ${oci_identity_dynamic_group.paf[0].id} to use autonomous-databases in tenancy where all {target.id = '${local.effective_adb_ocid}', request.operation = 'GenerateAutonomousDatabaseWallet'}",
-    "Allow dynamic-group id ${oci_identity_dynamic_group.paf[0].id} to read vnics in compartment id ${var.compartment_ocid} where request.operation = 'GetVnic'",
-  ]
 }
