@@ -1157,6 +1157,7 @@ def test_select_ai_request_overrides_use_effective_profile_context() -> None:
 
     assert adapter.attributes
     attributes = adapter.attributes[0] or {}
+    assert attributes["case_sensitive_values"] is True
     assert attributes["role"] == "今回だけ CFO 向けに説明するアシスタント"
     instructions = attributes["additional_instructions"]
     assert "## 業務説明" not in instructions
@@ -1620,9 +1621,11 @@ def test_select_ai_agent_receives_published_markdown_in_user_prompt() -> None:
     )
 
     assert generated.engine == Nl2SqlEngine.SELECT_AI_AGENT
-    assert adapter.questions == [
-        "請求金額を確認したい\n\n確認済み Ontology コンテキスト:\n\n" + published_markdown
-    ]
+    assert len(adapter.questions) == 1
+    assert adapter.questions[0].startswith("請求金額を確認したい\n\n")
+    assert "格納値と指定値をそのまま比較" in adapter.questions[0]
+    assert "大文字と小文字を区別しない照合が求められた場合" in adapter.questions[0]
+    assert adapter.questions[0].endswith("確認済み Ontology コンテキスト:\n\n" + published_markdown)
     assert "question_effective:" not in adapter.questions[0]
 
 
@@ -2184,6 +2187,7 @@ def test_select_ai_dictionary_attributes_follow_the_profile(
     profile.select_ai_config.annotations = annotations
     attributes = service.build_select_ai_profile_attributes(profile)
     assert (attributes["comments"], attributes["annotations"]) == (comments, annotations)
+    assert attributes["case_sensitive_values"] is True
     adapter.generate_select_ai_text(profile_name="SYNTHETIC_PROFILE", question="件数")
     params = fake_db.executed_params[-1]
     assert params and "attributes" not in params
