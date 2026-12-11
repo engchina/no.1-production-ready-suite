@@ -1074,7 +1074,7 @@ variables:
     required: true
     visible: deploy_aidp
     title: "AIDP 用の DB ユーザーに書き込みを許す"
-    description: "既定で有効。AI Data Platform で加工した結果を、このユーザーの schema に表として書けます（DWROLE と表領域の quota）。ほかの schema には書けません。オフにすると読み取りだけになります。"
+    description: "既定で有効。AI Data Platform で加工した結果を、このユーザーの schema に表として書けます（DWROLE・Oracle Text の CTXAPP と表領域の quota）。ほかの schema には書けません。オフにすると読み取りだけになります。"
     default: true
 
   deploy_mcp_gateway:
