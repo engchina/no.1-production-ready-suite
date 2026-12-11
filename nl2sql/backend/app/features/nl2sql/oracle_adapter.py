@@ -494,7 +494,7 @@ def _plausible_select_statement(statement: str) -> bool:
     return re.search(r"[.。!?！?](\s|$)", select_list) is None
 
 
-def _extract_select_statement(text: str) -> str:
+def _extract_select_statement(text: str, *, agent_json: bool = False) -> str:
     """LLM/Select AI response から最初の妥当な SELECT/WITH statement を抽出する。
 
     前置き prose(「Sorry, ... SELECT statement could not be generated. SELECT ...」等)を
@@ -508,8 +508,12 @@ def _extract_select_statement(text: str) -> str:
         # 構造化応答では、説明に含まれる SQL を自由文の候補として拾わない。
         if fence:
             body = body.removesuffix("```").rstrip()
+        # Agent が SQL フィールド内の改行をそのまま返す場合も、JSON の文字列境界を保つ。
+        # strict=False が受け入れる制御文字のうち、SQL の整形に使う TAB・LF・CR だけを許す。
+        if agent_json and re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", body):
+            return ""
         try:
-            payload = json.loads(body)
+            payload = json.loads(body, strict=not agent_json)
         except json.JSONDecodeError:
             return ""
         if isinstance(payload, dict):
@@ -535,6 +539,18 @@ def _extract_select_statement(text: str) -> str:
             return normalized
     # 全候補が妥当性検査に落ちた場合は従来挙動(最後の候補)へフォールバックする。
     return _normalize_statement_candidate(candidates[-1])
+
+
+def _generation_agent_sql(text: str, operation: str) -> str:
+    """専用 Agent の取得と抽出の失敗を、質問や SQL を返さずに区別する。"""
+    if not text.strip():
+        raise OracleAdapterError(f"Select AI Agent の {operation} の応答が空です。")
+    sql = _extract_select_statement(text, agent_json=True)
+    if not sql:
+        raise OracleAdapterError(
+            f"Select AI Agent の {operation} の応答から SQL を取り出せません。"
+        )
+    return sql
 
 
 def _quote_identifier(identifier: str) -> str:
@@ -4442,7 +4458,6 @@ class OracleNl2SqlAdapter:
                     row = cursor.fetchone()
                     text = _coerce_text(row[0] if row else "")
                     team_trace.set_call_output({"output_chars": len(text)})
-                    return _extract_select_statement(text), active_conversation_id
                 except Exception as exc:
                     message = str(exc)
                     if not self._looks_like_agent_profile_loss(message):
@@ -4450,6 +4465,13 @@ class OracleNl2SqlAdapter:
                     team_trace.set_call_output({"error_type": type(exc).__name__})
                     team_trace.set_attributes({"error.type": type(exc).__name__})
                     team_trace.set_status("failed")
+                else:
+                    sql = (
+                        _generation_agent_sql(text, "RUN_TEAM")
+                        if expected_profile
+                        else _extract_select_statement(text)
+                    )
+                    return sql, active_conversation_id
         # team が参照する profile（AGENT$<team>）が消えたときだけ、tool を直接呼んで復旧する。
         # conversation_id は直接実行の名前になり、service が復旧を記録する。
         fallback_tool = tool_name or self._tool_name_from_team_name(team_name)
@@ -4539,7 +4561,12 @@ class OracleNl2SqlAdapter:
                                 ) from cleanup_error
                             logger.warning("select_ai_agent_state_cleanup_failed")
             call_trace.set_call_output({"output_chars": len(text)})
-            return _extract_select_statement(text), f"run_tool:{tool_name}"
+            sql = (
+                _generation_agent_sql(text, "RUN_TOOL")
+                if generation_only
+                else _extract_select_statement(text)
+            )
+            return sql, f"run_tool:{tool_name}"
 
     def create_agent_conversation(self, *, call_timeout_seconds: float | None = None) -> str:
         """Select AI Agent の会話の id を ``DBMS_CLOUD_AI.CREATE_CONVERSATION`` で作る（#1681）。
