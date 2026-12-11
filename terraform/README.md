@@ -521,20 +521,27 @@ MCP クライアント ──HTTPS（公開の CA）──▶ API Gateway ──
 
 確かめていないこと: `mcp_gateway_subnet_id`・`mcp_gateway_nsg_ids` の指定、HTTPS がオフの配備、Tokyo・Chicago。
 
-### Oracle AI Database Private Agent Factory（任意、#6371・#6379）
+### Oracle AI Database Private Agent Factory（任意、#6371・#6379・#6397）
 
 オンにすると、Suite と同じリージョン・コンパートメントに Oracle Linux の専用 VM を追加します。既定はオフです。フォームは「Oracle AI Database Private Agent Factory」（イメージ・ユーザー・パスワード）、「PAF の構成」（主 Compute の構成と同じ項目。既定は VM.Standard.E5.Flex、4 OCPU、32 GB、ブートボリューム 200 GB・10 VPU/GB）、「PAF のネットワーク」（可用性ドメイン・VCN・サブネット）の 3 つに分かれます。Suite が使う ADB に専用の 2 ユーザーを作ります。既存の ADB は `MAX_STRING_SIZE=EXTENDED` が必要です。
 
 1. **コンテナイメージを選びます。** 既定は Oracle Container Registry の `container-registry.oracle.com/database/applied-ai:26.10.1.0.0` です。このイメージには、事前に https://container-registry.oracle.com に Oracle アカウントでサインインし、[database/applied-ai](https://container-registry.oracle.com/ords/ocr/ba/database/applied-ai) の画面で使用許諾を受諾します。同じサイトの右上のユーザーメニュー「Auth Token」でトークンを作り、フォームの「コンテナレジストリのユーザー名」と「Auth Token」に入力します。使える版は上の画面の Tags で確かめます。ほかの版やレジストリは「手入力」を選び、`<レジストリ>/<リポジトリ>:<版>` を入力します（`latest` は使えません）。ログインの要らない公開リポジトリなら、ユーザー名と Auth Token は空のままにします。
-2. **管理者と専用 DB ユーザーを決めます。** 「PAF 管理者ユーザー」（既定 `system_admin@example.com`）と「PAF 管理者パスワード」（8 文字以上で、英大文字・数字・記号 `-+_!@#$%^&*.,?` のどれかを含める）は PAF の画面へのログインに使います。「PAF 専用 DB ユーザー」（既定 `AGENT_FACTORY_APP_USER`）と「PAF 専用 DB パスワード」（12〜30 文字で、英大文字・英小文字・数字を含める）は、stack が共有 ADB に作るユーザーです。PAF は `AAI_RO_<ユーザー名>` も作ります。共有 ADB に同名のユーザーがあると、stack は引き継がずに止まります。共有 ADB の ADMIN パスワードは、新規 ADB では「新規 ADB」の ADMIN パスワード、既存の ADB では `existing_adb_admin_password` を使います（Terraform job の管理処理だけが使い、専用 VM には渡しません）。
-3. **パスワードの扱いを確かめます。** PAF 管理者パスワード・専用 DB パスワード・Auth Token は、専用 VM の cloud-init（インスタンスのメタデータの `user_data`）で渡します。このため、この VM を参照できる利用者は値を読めます。値は Resource Manager の変数と Terraform の state にも残ります。Vault は使いません（D-6379）。
+2. **管理者と専用 DB ユーザーを決めます。** 「PAF 管理者ユーザー」（既定 `system_admin@example.com`）と「PAF 管理者パスワード」（8 文字以上で、英大文字・数字・記号 `-+_!@#$%^&*.,?` のどれかを含める）は PAF の画面へのログインに使います。「PAF 専用 DB ユーザー」（既定 `AGENT_FACTORY_APP_USER`）と「PAF 専用 DB パスワード」（12〜30 文字で、英大文字・英小文字・数字を含める）は、stack が共有 ADB に作るユーザーです。PAF は `AAI_RO_<ユーザー名>` も作ります。共有 ADB に同名のユーザーがあると、stack は引き継がずに止まります。共有 ADB の ADMIN パスワードは、新規 ADB では「新規 ADB」の ADMIN パスワード、既存の ADB では `existing_adb_admin_password` を使います。主 Compute と同じく cloud-init で専用 VM に渡し、VM は初回起動で ADMIN として専用ユーザーを作った後、VM のファイルからは消します（インスタンスのメタデータには残ります）。
+3. **パスワードの扱いを確かめます。** PAF 管理者パスワード・専用 DB パスワード・Auth Token・共有 ADB の ADMIN パスワードは、専用 VM の cloud-init（インスタンスのメタデータの `user_data`）で渡します。このため、この VM を参照できる利用者は値を読めます。値は Resource Manager の変数と Terraform の state にも残ります。Vault は使いません（D-6379）。
 4. **ネットワークを用意します。** 「PAF のネットワーク」で可用性ドメイン（既定は主 Compute と同じ）、VCN・サブネットを選び、「PAF の構成」の最後で SSH 公開鍵を指定します。配備者は既存のルート、DNS、セキュリティリスト、NSG を設定し、利用者から 443、管理者から 22、PAF から ADB への Wallet 用 1522、OCI IAM/Database API、パッケージ配布元、選んだコンテナレジストリへの HTTPS を許可してください。異なる VCN を使う場合は VCN 間の疎通も必要です。stack はホストの firewalld に HTTPS を追加します。
-5. **Resource Manager private endpoint（任意）を用意します。** ADB が「プライベート・エンドポイント・アクセスのみ」のときだけ要ります。公開の ADB では、フォームの「Resource Manager private endpoint（任意）」を空のままにします。作るときは、OCI コンソールの「開発者サービス」→「リソース・マネージャ」→「プライベート・エンドポイント」で、ADB の private endpoint に届く VCN とサブネットを選んで作ります。ADB の NSG かセキュリティリストで、このサブネットからの 1522 を許可してください。フォームでは、Suite のコンパートメントの private endpoint を一覧から選びます。
-6. **Terraform job の権限を確かめます。** job の管理主体には、対象 ADB の Wallet 生成、専用 VM の参照・停止、専用の dynamic group と IAM policy の作成・削除の権限が必要です。job は Oracle の Python SDK と python-oracledb を使い、未導入なら job 内の一時 venv に取得します。ローカルで実行する場合は同じ API 権限と ADB に届く経路を用意し、`tenancy_ocid` を指定します。PAF 専用 VM は自身の instance principal で当該 ADB の Wallet を取得します。
-7. Plan で変更を確認して Apply します。Outputs の `paf_url` は公開 IP があれば公開 URL、なければプライベート IP の URL です。`sudo journalctl -u paf -f` と `sudo podman logs paf` で初期化を確認します。SSH ホスト鍵を照合した接続で `ssh opc@<PAFホスト> 'sudo cat /etc/paf/tls/ca.crt' > paf-ca.crt` を実行し、端末の信頼ストアに CA を登録します。初期化後、PAF 管理者ユーザーとパスワードでログインします。
-8. 通常の再起動と変更のない Apply では同じ /mount とユーザーを再利用します。無効化、可用性ドメイン・サブネット・ホストイメージ・コンテナイメージ・ユーザー・パスワードの変更などで専用 VM を削除・置換する Apply は、旧ブートディスクと 2 ユーザーの全オブジェクトを消去します。必要な内容を退避して Plan を承認してください。管理処理は専用 VM の識別子とタグ、ADMIN 内の専用台帳に記録した ADB・USER_ID・専用 profile を照合します。衝突や外部参照があれば停止します。削除失敗後も Terraform state・管理資格・経路を維持し、原因を解決して再度 Plan と Apply を実行してください。共有 ADB、他スキーマの業務表、Suite・AIDP のデータは削除対象に含まれません。
+5. **権限を確かめます。** Terraform を実行する利用者には、専用の dynamic group と IAM policy の作成・削除の権限が必要です。PAF 専用 VM は自身の instance principal で当該 ADB の Wallet を取得し、ADB に直接接続します（Resource Manager の job は ADB に接続しないため、ADB がプライベート・エンドポイントでも Resource Manager private endpoint は要りません）。
+6. Plan で変更を確認して Apply します。Outputs の `paf_url` は公開 IP があれば公開 URL、なければプライベート IP の URL です。DB ユーザーの作成は専用 VM の初回起動で行うため、失敗しても Apply は成功します。`sudo journalctl -u paf -f` と `sudo podman logs paf` で初期化を確認します（失敗の理由が出て、45 秒ごとに再試行します。共有 ADB が ADMIN の資格を拒否したときは、ADMIN のロックを避けるため再試行せず、stack で ADMIN パスワードを直して Apply すると VM を置き換えて作り直します。パスワードが正しいまま拒否が解けたとき〔ADB 側で一時的に変えて戻したときなど〕は、VM で `sudo rm /var/lib/paf/admin-rejected` を実行すると再試行が始まります）。SSH ホスト鍵を照合した接続で `ssh opc@<PAFホスト> 'sudo cat /etc/paf/tls/ca.crt' > paf-ca.crt` を実行し、端末の信頼ストアに CA を登録します。初期化後、PAF 管理者ユーザーとパスワードでログインします。
+7. 通常の再起動と変更のない Apply では同じ /mount とユーザーを再利用します。可用性ドメイン・サブネット・ホストイメージ・コンテナイメージ・ユーザー・パスワード（共有 ADB の ADMIN パスワードを含む）の変更などで専用 VM を置換する Apply では、新しい VM が初回起動で、前の VM の専用ディスクと 2 ユーザーの全オブジェクトを消してから作り直します。必要な内容を退避して Plan を承認してください。消す前に、ADMIN 内の専用台帳（`PO_<接尾辞>`）に記録した ADB・USER_ID・専用 profile を照合し、衝突や外部参照があれば止まります。共有 ADB、他スキーマの業務表、Suite・AIDP のデータは消しません。
+8. **無効化しても DB ユーザーは ADB に残ります。** 不要なら ADMIN で次を実行して消します。接尾辞は ADMIN の `SELECT table_name FROM user_tables WHERE table_name LIKE 'PO\_%' ESCAPE '\'` で確かめます。同じユーザー名で再び有効にする前にも消してください（残っていると、新しい VM は所有を確認できずに止まります）。共有 ADB を別の ADB に変えたときも、前の ADB に同じものが残ります。
 
-[Oracle の本番コンテナ](https://docs.oracle.com/en/database/oracle/agent-factory/26.10/paias/deploy-from-image.html)・[DB の準備](https://docs.oracle.com/en/database/oracle/agent-factory/26.10/paias/database-setup.html)・[Resource Manager private endpoint](https://docs.oracle.com/en-us/iaas/Content/ResourceManager/Tasks/private-endpoints.htm)。
+   ```sql
+   DROP USER "AAI_RO_<ユーザー名>" CASCADE;
+   DROP USER "<ユーザー名>" CASCADE;
+   DROP PROFILE PF_<接尾辞>;
+   DROP TABLE PO_<接尾辞> PURGE;
+   ```
+
+[Oracle の本番コンテナ](https://docs.oracle.com/en/database/oracle/agent-factory/26.10/paias/deploy-from-image.html)・[DB の準備](https://docs.oracle.com/en/database/oracle/agent-factory/26.10/paias/database-setup.html)。
 
 ## 製品ごとの入力と instance 上の構成
 

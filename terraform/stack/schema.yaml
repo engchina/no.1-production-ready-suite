@@ -170,7 +170,6 @@ variableGroups:
       - paf_admin_password
       - paf_db_username
       - paf_db_password
-      - paf_rm_private_endpoint_id
 
   - title: "PAF の構成"
     visible: deploy_paf
@@ -1120,7 +1119,7 @@ variables:
     required: true
     visible: true
     title: "Private Agent Factory を配備する"
-    description: "Oracle 公式の本番コンテナを専用 VM に配備します。無効化または VM を置換する Apply では専用ディスクと PAF の DB データを消去します。事前に Plan を確認してください。"
+    description: "Oracle 公式の本番コンテナを専用 VM に配備します。専用 VM は初回起動で、共有 ADB の ADMIN で PAF 専用の DB ユーザーを作ります（ADMIN パスワードは主 Compute と同じく cloud-init で VM に渡します）。VM を置換する Apply では専用ディスクと PAF の DB データを消去します。無効化しても PAF の DB ユーザーは ADB に残ります（消し方は terraform/README.md）。事前に Plan を確認してください。"
     default: false
 
   paf_availability_domain:
@@ -1149,7 +1148,7 @@ variables:
     required: true
     visible: deploy_paf
     title: "PAF のサブネット"
-    description: "利用者から HTTPS 443、管理者から SSH 22、PAF から ADB へ Wallet 接続を許可してください。無効化または VM を置換する Apply では専用ディスクと PAF の DB データを消去します。事前に Plan を確認してください。"
+    description: "利用者から HTTPS 443、管理者から SSH 22、PAF から ADB へ Wallet 接続を許可してください。VM を置換する Apply では専用ディスクと PAF の DB データを消去します（無効化では DB ユーザーが ADB に残ります）。事前に Plan を確認してください。"
     dependsOn:
       region: ${region}
       compartmentId: ${compartment_ocid}
@@ -1210,7 +1209,7 @@ variables:
     required: true
     visible: deploy_paf
     title: "PAF のホストイメージ"
-    description: "配備先リージョンの Oracle Linux 9 image。無効化または VM を置換する Apply では専用ディスクと PAF の DB データを消去します。事前に Plan を確認してください。"
+    description: "配備先リージョンの Oracle Linux 9 image。VM を置換する Apply では専用ディスクと PAF の DB データを消去します（無効化では DB ユーザーが ADB に残ります）。事前に Plan を確認してください。"
     enum:
       - "ocid1.image.oc1.ap-osaka-1.aaaaaaaabdp5adn6fy2h63s5iizgqv77wz4fqrjzosackszdo2gn5rn436ha"
       - "ocid1.image.oc1.ap-tokyo-1.aaaaaaaawxmm5rja45shcpoactn4avvfv2sty55ap5jnaxqmpzbgtdc7qcsa"
@@ -1291,15 +1290,6 @@ variables:
     title: "PAF 専用 DB パスワード"
     description: "stack が共有 ADB に作る PAF 専用の DB ユーザーのパスワードです。12〜30 文字で、英大文字・英小文字・数字を含めます（二重引用符・単一引用符は使えません）。専用 VM の cloud-init で渡します。変える Apply は専用 VM を置換し、専用ディスクと PAF の DB データを消去します。"
     confirmation: true
-
-  paf_rm_private_endpoint_id:
-    type: oci:resourcemanager:privateendpoint:id
-    required: false
-    visible: deploy_paf
-    title: "Resource Manager private endpoint（任意）"
-    description: "ADB が「プライベート・エンドポイント・アクセスのみ」のときだけ、ADB に到達できる既存の private endpoint を選びます。公開の ADB では空のままにします。作り方は terraform/README.md「Oracle AI Database Private Agent Factory」を参照してください。"
-    dependsOn:
-      compartmentId: ${compartment_ocid}
 
   deploy_oac:
     type: boolean
