@@ -147,7 +147,10 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
         24, "024_db_admin_chat_conversations.sql", "DB admin chat conversation history"
     ),
     MigrationArtifact(25, "025_schema_profiling.sql", "schema annotations and value profiling"),
-    MigrationArtifact(26, "026_replace_ontology.sql", "retire legacy ontology releases and drafts"),
+    # 026 の一括削除は実行しない。過去の適用記録はそのまま残す（#6394）。
+    MigrationArtifact(
+        27, "027_preserve_ontology.sql", "preserve ontology for per-profile publication"
+    ),
 )
 
 # DROP 対象は必ずこの manifest に明記する。NL2SQL_* の prefix scan は使用しない。

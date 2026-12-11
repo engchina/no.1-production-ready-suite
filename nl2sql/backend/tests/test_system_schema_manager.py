@@ -116,7 +116,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         23,
         24,
         25,
-        26,
+        27,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -610,7 +610,7 @@ class _IncrementalWorkflowManager(_WorkflowManager):
         super().__init__("partial")
         self.before = _partial_status(
             applied_versions=[0, 1, 2, 3, 5, 6],
-            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 26],
+            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
                 ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
@@ -629,7 +629,7 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
 
     result = manager.initialize()
 
-    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 26]
+    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
     assert result["existing_object_count"] == len(MANAGED_OBJECTS)
@@ -673,6 +673,24 @@ class _ForeignKeyStateManager(SystemSchemaManager):
 
     def _foreign_key_state(self, connection: Any, expected: Any) -> Any:
         return self.states[expected.name]
+
+
+@pytest.mark.parametrize("already_applied_026", [False, True])
+def test_sequential_ontology_upgrade_only_records_new_version(already_applied_026: bool) -> None:
+    manager = SystemSchemaManager(ddl_lock_timeout_seconds=1)
+    # D-6394: 旧公開版を残し、通常の初期化で 026 を再生しない。
+    ledger = {m.version: m.checksum for m in MIGRATIONS if m.version <= 25}
+    if already_applied_026:
+        ledger[26] = "historical-checksum"
+    pending = [m.version for m in MIGRATIONS if ledger.get(m.version) != m.checksum]
+    plan = manager._plan_migrations({"pending_versions": pending, "missing_objects": []})
+    assert [m.version for m in plan] == [27]
+    connection = _RecordingConnection()
+    manager._apply_migration(connection, plan[0])
+    assert len(connection.statements) == 1
+    assert "MERGE INTO NL2SQL_SCHEMA_MIGRATIONS" in connection.statements[0]
+    ledger[27] = plan[0].checksum
+    assert classify_system_schema_status(set(MANAGED_OBJECTS), ledger) == "ready"
 
 
 def test_apply_migration_sends_plsql_blocks_with_terminating_semicolon() -> None:
