@@ -116,6 +116,12 @@ class PafFormTests(unittest.TestCase):
         host = (STACK / "paf/host.py").read_text()
         self.assertNotIn("import oci", host)
 
+    def test_systemd_scripts_run_unconfined_under_selinux(self) -> None:
+        """#6409: systemd が実行するスクリプトは bin_t にする（lib_t のままだと init_t で nginx の設定を書けない）。"""
+        cloud_init = (STACK / "paf/cloud-init.yaml").read_text()
+        chcon = cloud_init.index("[chcon, -t, bin_t, /usr/local/lib/paf/install.sh, /usr/local/lib/paf/host.py]")
+        self.assertLess(chcon, cloud_init.index("paf-install.service]"))
+
     def test_form_explains_irreversible_changes_and_network_paths(self) -> None:
         schema = (STACK / "schema.yaml").read_text()
         for name in ("deploy_paf", "paf_subnet_id", "paf_image_id"):
