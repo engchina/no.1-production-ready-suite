@@ -132,6 +132,49 @@ def test_explicit_select_ai_failure_is_an_error_in_oracle_runtime(
         _generate(service, Nl2SqlEngine.SELECT_AI)
 
 
+@pytest.mark.parametrize(
+    ("engine", "method", "wrapped"),
+    [
+        (Nl2SqlEngine.SELECT_AI, "generate_select_ai_sql", False),
+        (Nl2SqlEngine.SELECT_AI_AGENT, "run_select_ai_agent_team", True),
+    ],
+)
+@pytest.mark.parametrize("evaluation", [False, True])
+def test_native_limit_error_guides_manual_sync_without_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    engine: Nl2SqlEngine,
+    method: str,
+    wrapped: bool,
+    evaluation: bool,
+) -> None:
+    service = _oracle_runtime_service(monkeypatch, direct=_FakeEnterpriseAiClient(_DIRECT_SQL))
+    # D-6366: 既定値を保ち、未知の上限は管理者が判断する。
+    calls = 0
+
+    def rejected(**kwargs: Any) -> str:
+        nonlocal calls
+        calls += 1
+        error = "ORA-20400: Request failed with status HTTP 400 - Error response - " + (
+            """{"message":"Invalid 'maxTokens': Value is greater than maximum: 4096"}"""
+        )
+        if wrapped:
+            raise OracleAdapterError("ORA-20053: ORA-20051: " + error)
+        raise RuntimeError(error)
+
+    monkeypatch.setattr(service._oracle_adapter, method, rejected)
+    monkeypatch.setattr(
+        service, "quality_evaluation_engine_readiness", lambda **kwargs: {engine: (True, "")}
+    )
+    with pytest.raises(RuntimeError, match="4096 トークン.*Max Tokens.*Oracle 反映"):
+        if evaluation:
+            service.generate_sql_strict_for_quality_evaluation(
+                question="合計は何件ですか", profile_id="default", engine=engine
+            )
+        else:
+            _generate(service, engine)
+    assert calls == 1
+
+
 def test_explicit_enterprise_ai_failure_is_an_error_in_oracle_runtime(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
