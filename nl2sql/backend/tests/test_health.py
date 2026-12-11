@@ -2297,6 +2297,30 @@ def test_extract_select_statement_from_json_payload_with_subquery() -> None:
     assert _extract_select_statement(raw) == "WITH c AS (SELECT 1 FROM dual) SELECT * FROM c"
 
 
+@pytest.mark.parametrize("key", ["sql", "generated_sql", "query", "result"])
+@pytest.mark.parametrize(
+    ("start", "end"), [("", ""), ("```json\n", "\n```"), ("```JSON\r\n", ""), ("```\n", "\n```")]
+)
+def test_extract_select_statement_decodes_json_fields(key: str, start: str, end: str) -> None:
+    sql = """SELECT "Mixed Name" FROM "Rows" WHERE "A" = 'Exception encountered: a;b'"""
+    raw = json.dumps({"explanation": "SELECT 9 FROM dual", key: sql, "note": "SELECT 8 FROM dual"})
+
+    assert _extract_select_statement(start + raw + end) == sql
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"explanation":"SELECT 9 FROM dual"}',
+        '```json\n{"sql":"SELECT 1 FROM dual"',
+        '{"sql":{"note":"SELECT 9 FROM dual"}}',
+        '[{"explanation":"SELECT 9 FROM dual"}]',
+    ],
+)
+def test_extract_select_statement_rejects_unusable_json(raw: str) -> None:
+    assert _extract_select_statement(raw) == ""
+
+
 def test_referenced_tables_include_quoted_schema_qualified_names() -> None:
     sql = (
         'SELECT * FROM "owner"."trading_partners" t '
