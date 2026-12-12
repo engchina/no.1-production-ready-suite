@@ -2076,7 +2076,8 @@ test("対象オブジェクトは業務プロファイル、構築と Markdown �
 
   // 業務プロファイル編集: 対象オブジェクト一覧は常時表示、オントロジー構築は非表示。
   await page.goto("/profiles");
-  await page.getByTestId("profile-management-grid").locator("tbody tr").first().locator("td").nth(1).click();
+  // 375px では許可表・許可ビューの列が名前の下に畳まれる（#6297）ため、どの幅でもある名前の操作で選ぶ。
+  await page.getByTestId("profile-management-grid").getByRole("link", { name: "標準プロファイル を編集" }).click();
   await expect(page.getByTestId("profile-allowed-table-list")).toBeVisible();
   await expect(page.getByTestId("profile-ontology-build")).toHaveCount(0);
   await expect(page.locator('section[aria-label="物理・業務モデル編集"]')).toHaveCount(0);
