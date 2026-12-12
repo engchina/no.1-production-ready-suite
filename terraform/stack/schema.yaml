@@ -1050,7 +1050,7 @@ variables:
     required: true
     visible: deploy_aidp
     title: "AI 機能（Knowledge Base・Agent）を有効にする"
-    description: "既定で有効。この stack の ADB を vector DB として関連付けます（ADMIN のパスワードを使い、AI Data Platform が ADB に自分の schema を作ります）。後から有効にすると AI Data Platform が作り直されます。"
+    description: "既定で有効。この stack の ADB を vector DB として関連付けます（ADMIN のパスワードを使い、AI Data Platform が ADB に自分の schema を作ります）。この stack で後から有効に変えて Apply すると、Terraform が AI Data Platform を作り直します（AI Data Platform のホームの AI Integration のカードの Upgrade から、個別に有効にすることもできます）。"
     default: true
 
   aidp_db_user_name:
