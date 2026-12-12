@@ -104,6 +104,7 @@ class _FakeOracleDb:
         self.unsupported_agent_runtime = False
         self.run_team_signature_failures = 0
         self.run_team_calls = 0
+        self.run_team_selection_failed = False
         self.run_team_profile_loss = False
         function, definition = OracleNl2SqlAdapter._showsql_function(
             "NL2SQL_DEFAULT_PROFILE", "NL2SQL_DEFAULT_TOOL"
@@ -269,6 +270,8 @@ class _FakeOracleCursor:
                 self.db.synthetic_procedure_calls += 1
         elif "DBMS_CLOUD_AI_AGENT.RUN_TEAM" in normalized_sql:
             self.db.run_team_calls += 1
+            if self.db.run_team_selection_failed:
+                raise RuntimeError("ORA-20052: Invalid qualified name - name cannot be NULL")
             if self.db.run_team_profile_loss:
                 raise RuntimeError("ORA-20046: Invalid profile")
             if self.db.run_team_calls <= self.db.run_team_signature_failures:
@@ -4726,6 +4729,20 @@ def test_oracle_adapter_run_select_ai_agent_team_reports_signature_error_without
     assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
 
 
+def test_generation_team_selection_failure_preserves_first_oracle_error() -> None:
+    db = _FakeOracleDb()
+    db.run_team_selection_failed = True
+    with pytest.raises(OracleAdapterError, match="ORA-20052"):
+        _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
+            team_name="NL2SQL_DEFAULT_TEAM",
+            tool_name="NL2SQL_DEFAULT_TOOL",
+            expected_profile="NL2SQL_DEFAULT_PROFILE",
+            question="合成の質問",
+        )
+    assert db.run_team_calls == 1
+    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in stmt for stmt in db.executed)
+
+
 def test_oracle_adapter_run_select_ai_agent_team_uses_explicit_tool_on_profile_loss() -> None:
     fake_db = _FakeOracleDb()
     fake_db.run_team_profile_loss = True
@@ -5292,7 +5309,8 @@ def test_select_ai_call_snapshot_records_database_boundary_only() -> None:
         )
     request = next(params for params in db.executed_params if params and "user_prompt" in params)
     prompt = str(request["user_prompt"])
-    assert "Action: NL2SQL_DEFAULT_TOOL\nAction Input: {}\n" in prompt
+    assert prompt.splitlines()[-2:] == ["Action: NL2SQL_DEFAULT_TOOL", "Action Input: {}"]
+    assert "JSON" not in prompt
     assert "```" not in prompt
     assert question not in prompt
     assert json.loads(str(request["params"]))["state_variables"] == {"nl2sql_question": question}

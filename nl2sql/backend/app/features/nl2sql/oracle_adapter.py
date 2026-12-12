@@ -4481,10 +4481,9 @@ class OracleNl2SqlAdapter:
                     run_params["state_variables"] = {"nl2sql_question": question}
                     prompt = (
                         "## Step 1: 登録済みの SQL 生成ツールを呼ぶ\n"
-                        "次の2行をそれぞれ独立した行として使い、コードフェンスを付けません。\n"
-                        f"Action: {tool_name}\nAction Input: {{}}\n\n"
-                        "## Step 2: ツールの結果を返す\n"
-                        "ツールが成功した後の最終回答だけをタスク指定の JSON で返します。"
+                        "最初の応答本文には、次の 2 行をプレーンテキストでそのまま返してください。"
+                        "ツールが結果を返した後はタスクの指示に従います。\n"
+                        f"Action: {tool_name}\nAction Input: {{}}"
                     )
                     cursor.setinputsizes(params=self._load_oracledb().DB_TYPE_CLOB)
                 params = json.dumps(run_params, ensure_ascii=False, separators=(",", ":"))
