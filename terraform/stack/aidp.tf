@@ -1,6 +1,6 @@
 # Oracle AI Data Platform Workbench（AIDP。任意の配備。#5917）。
 # - deploy_aidp=true のときだけ 1 つ作る（既定 false）。置き場所は ADB のコンパートメント。
-# - AI 機能（Knowledge Base・Agent）の vector DB に、stack の ADB（新規 / 既存。Lakehouse）を関連付ける。関連付けには
+# - AI 機能（Knowledge Base・Agent）の vector DB に、stack の ADB（新規 / 既存。workload は DW。#6436）を関連付ける。関連付けには
 #   ADMIN のパスワードが要る（AIDP が ADB に自分の schema を作る）。Vault は作らず vector_db_admin_cred で渡す
 #   （値は state に残る。ADMIN のパスワードはもともと state と cloud-init にある）。
 # - is_enable_ai_feature は後から変えると資源が作り直される（ForceNew）ため、既定で有効にする。
@@ -12,7 +12,9 @@
 #   主 Compute が無いので作らず、その入力も求めない。
 locals {
   aidp_db_user = upper(trimspace(var.aidp_db_user_name))
-  aidp_ocid    = var.deploy_aidp ? oci_ai_data_platform_ai_data_platform.suite[0].id : ""
+  # AI 機能に関連付ける ADB の workload（新規は入力、既存は ADB の値）。LH では AI 機能が READY にならない（#6436）。
+  aidp_vector_db_workload = local.create_new_adb ? var.adb_workload : try(data.oci_database_autonomous_database.selected_existing_adb[0].db_workload, "")
+  aidp_ocid               = var.deploy_aidp ? oci_ai_data_platform_ai_data_platform.suite[0].id : ""
   # 画面の host は「alias key ＋ リージョンの 3 文字の符号」（資源の属性に URL は無い。実環境と画面の実装で確認。#5917）。
   # 対応リージョン（variables.tf の region の validation）と同じ並びにする。
   aidp_region_keys = {
@@ -51,6 +53,12 @@ resource "oci_ai_data_platform_ai_data_platform" "suite" {
     precondition {
       condition     = local.create_new_adb || trimspace(var.existing_adb_admin_password) != ""
       error_message = "deploy_aidp=true のときは、既存の Autonomous AI Database の ADMIN のパスワード（existing_adb_admin_password）が必要です（AI 機能の関連付けと、AIDP 用の DB ユーザーの作成に使います）。"
+    }
+    precondition {
+      # AIDP のサービスは LH の ADB でも作成を受け付けるが、AI 機能は ENABLING のまま進まず、provider の timeout
+      # （60 分）まで待たせる（2026-12-13 に Chicago で、ほかの入力を同じにして DW は約 3 分で READY。#6436）。
+      condition     = !var.aidp_ai_feature_enabled || local.aidp_vector_db_workload != "LH"
+      error_message = "Oracle AI Data Platform の AI 機能は、workload が LH の Autonomous AI Database では有効になりません。新規の ADB は adb_workload を DW に、既存の ADB は workload が DW の ADB を選んでください（コンソールではどちらも「レイクハウス」と表示されます）。"
     }
     precondition {
       condition     = !var.deploy_suite || trimspace(var.aidp_db_user_password) != ""

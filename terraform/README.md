@@ -81,8 +81,10 @@ Resource Manager の画面では製品を選ばず、RAG / NL2SQL / Agent Contro
   NL2SQL の SQL ドメインと annotation は旧 Oracle Database 23ai で入った機能で、それより前のバージョンでは NL2SQL がその機能を使いません。
   リポジトリの文書・画面・コメントでは製品名にバージョンを入れず（#564）、対応バージョンはここだけに書きます。
 - `adb_deployment_mode` で「新規 Autonomous AI Database の作成」か「既存の Autonomous AI Database を選択」を選びます。
-  - 新規: 既定の DB 名は `SUITEADB`、workload は `LH`（Lakehouse。#1558）、ECPU は `2`。
-    選べる workload は `OLTP` / `AJD` / `LH` です。APEX Service は SQL*Net 接続を提供しないため、フォームと Terraform CLI では選べません。
+  - 新規: 既定の DB 名は `SUITEADB`、workload は `DW`（Lakehouse。#6436・D-6436）、ECPU は `2`。
+    選べる workload は `OLTP` / `AJD` / `DW` / `LH` です。`DW` と `LH` はどちらもコンソールでは「レイクハウス」と表示されますが、
+    Oracle AI Data Platform の AI 機能は `DW` の ADB でだけ有効になります（`LH` では有効化が `ENABLING` のまま進みません。stack は Plan で止めます）。
+    APEX Service は SQL*Net 接続を提供しないため、フォームと Terraform CLI では選べません。
     3製品を載せる場合は、負荷に合わせて ECPU 数とストレージを上げてください。
   - 既存: SQL*Net 接続が使える ADB の OCID を選びます（APEX Service は利用できません）。`PLATFORM_ORACLE_DSN` は空なら `<db_name>_tp` です（3 製品は短い照会を多数並行に投げるので TP のサービス。`_high` は同時に実行できる文が 3 で、並行の照会が待たされる。#6018）。
     stack は既存 ADB から Wallet を生成するだけで、ネットワーク・アクセス・mTLS・ACL は変更しません。
@@ -266,7 +268,7 @@ RAG・NL2SQL・Agent の機能は 3 製品のまま使い、AIDP の Knowledge B
 | stack が作る・設定するもの | stack が作らないもの（AIDP の画面で作る） |
 |---|---|
 | AIDP の instance と既定の workspace（`oci_ai_data_platform_ai_data_platform`。置き場所は ADB のコンパートメント） | workspace の追加・Spark の cluster・Notebook・Workflow |
-| AI 機能（Knowledge Base・Agent）の vector DB としての ADB の関連付け（`aidp_ai_feature_enabled`、既定 on） | External Catalog（下の「External Catalog の登録」の値を入力して作る） |
+| AI 機能（Knowledge Base・Agent）の vector DB としての ADB の関連付け（`aidp_ai_feature_enabled`、既定 on。ADB の workload は `DW`。`LH` では Plan で止める。#6436） | External Catalog（下の「External Catalog の登録」の値を入力して作る） |
 | AIDP 用の DB ユーザー（既定の名前 `ADB_AIDP_USER`。Compute が ADMIN で作る） | AIDP の Agent・AI Compute、AIDP の中のロールと権限 |
 | 共通 `.env` の `PLATFORM_AIDP_OCID` / `PLATFORM_AIDP_REGION` / `PLATFORM_AIDP_URL` / `PLATFORM_AIDP_DB_USER`（3 製品の「システム設定 › データベース」に出る。#5931） | IAM policy・security list・NAT Gateway（下の「配備の前に」） |
 
@@ -1110,7 +1112,7 @@ root の [README.md](../README.md)「OCI へのデプロイ」のボタンも `r
 | 統合 stack の `agent_app_basic_auth_user` / `agent_app_basic_auth_password`（output の `agent_basic_auth_user`） | 廃止（`app_admin_login_user_password` を Agent にも使う。#215）。Cookie を HTTPS 限定にする `agent_app_auth_cookie_secure` を新設 |
 | `instance_display_name` / `instance_flex_shape_ocpus` / `instance_flex_shape_memory` / `instance_boot_volume_size` | `<製品>_instance_display_name` / `<製品>_instance_flex_shape_ocpus` / `<製品>_instance_flex_shape_memory` / `<製品>_instance_boot_volume_size` |
 | `adb_name` の既定 `RAGADB` / `NL2SQLADB` / `AGENTADB` | `SUITEADB` |
-| NL2SQL の `adb_workload` の既定 `LH` | `LH`（#1558。統合の当初は `OLTP` だった） |
+| NL2SQL の `adb_workload` の既定 `LH` | `DW`（#6436。統合の当初は `OLTP`、#1558 で `LH`。AIDP の AI 機能が `LH` で有効にならないため） |
 
 ## Always Free ADB を手動作成して利用する場合
 

@@ -680,11 +680,12 @@ def _verify_schema(schema: str, variables: str) -> None:
     workload = _schema_variable(schema, "adb_workload")
     _require_all(
         workload,
-        ['- "OLTP"', '- "AJD"', '- "LH"', 'default: "LH"'],
+        # D-6436: 既定は DW。LH は既存の stack の値を壊さないため選択肢に残す。
+        ['- "OLTP"', '- "AJD"', '- "DW"', '- "LH"', 'default: "DW"'],
         context="adb_workload schema",
     )
-    if any(f'- "{value}"' in workload for value in ("DW", "APEX")):
-        raise AssertionError("Resource Manager workload options must not include DW or APEX")
+    if '- "APEX"' in workload:
+        raise AssertionError("Resource Manager workload options must not include APEX")
     _require_all(
         _schema_variable(schema, "adb_is_mtls_connection_required"),
         ["type: boolean", "visible: false", "default: true"],
@@ -762,7 +763,7 @@ def _verify_schema(schema: str, variables: str) -> None:
 def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str, outputs: str) -> None:
     _require_all(
         _terraform_variable(variables, "adb_workload"),
-        ['default     = "LH"', 'contains(["OLTP", "AJD", "LH"], var.adb_workload)'],
+        ['default     = "DW"', 'contains(["OLTP", "AJD", "DW", "LH"], var.adb_workload)'],
         context="adb_workload",
     )
     _require_all(_terraform_variable(variables, "adb_db_version"), ['default     = "26ai"'], context="adb_db_version")
@@ -1854,6 +1855,9 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
             'condition = !var.deploy_suite || trimspace(var.aidp_db_user_password) != ""',
             "condition = !var.deploy_suite || local.aidp_db_user != upper(trimspace(local.effective_oracle_user))",
             "aidp_db_user = upper(trimspace(var.aidp_db_user_name))",
+            # D-6436: LH の ADB では AI 機能が READY にならない。新規は入力、既存は ADB の workload で Plan に止める。
+            "aidp_vector_db_workload = local.create_new_adb ? var.adb_workload : try(data.oci_database_autonomous_database.selected_existing_adb[0].db_workload, \"\")",
+            'condition = !var.aidp_ai_feature_enabled || local.aidp_vector_db_workload != "LH"',
         ],
         context="aidp.tf",
     )

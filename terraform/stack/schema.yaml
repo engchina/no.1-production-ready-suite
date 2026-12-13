@@ -450,11 +450,13 @@ variables:
         - adb_deployment_mode
         - "新規 Autonomous AI Database の作成"
     title: "Workload type"
+    description: "DW と LH はどちらもコンソールでは「レイクハウス」です。Oracle AI Data Platform の AI 機能は DW の ADB でだけ有効になります（LH では有効化が終わりません）。"
     enum:
       - "OLTP"
       - "AJD"
+      - "DW"
       - "LH"
-    default: "LH"
+    default: "DW"
 
   adb_db_version:
     type: enum
