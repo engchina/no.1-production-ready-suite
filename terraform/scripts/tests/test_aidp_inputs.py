@@ -1,4 +1,4 @@
-"""任意の Oracle AI Data Platform（#5917）の入力どうしの条件と、共通 .env・cloud-init への出し方。"""
+"""任意の Oracle AI Data Platform（#5917）の入力どうしの条件と、共通 .env・cloud-init への出し方。D-6436 の LH の検査を含む。"""
 
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ VALID = {
     "aidp_db_user_name": "ADB_AIDP_USER",
     "aidp_db_user_password": SYNTHETIC_VALUE,
     "effective_oracle_user": "ADB_APP_USER",
+    "aidp_ai_feature_enabled": True,
+    "aidp_vector_db_workload": "DW",
 }
 
 
@@ -53,10 +55,13 @@ class AidpPreconditionTests(unittest.TestCase):
             'variable "aidp_db_user_name" { type = string }\n'
             'variable "aidp_db_user_password" { type = string }\n'
             'variable "effective_oracle_user" { type = string }\n'
+            'variable "aidp_ai_feature_enabled" { type = bool }\n'
+            'variable "aidp_vector_db_workload" { type = string }\n'
             "locals {\n"
             "  create_new_adb        = var.create_new_adb\n"
             "  effective_oracle_user = var.effective_oracle_user\n"
             "  aidp_db_user          = upper(trimspace(var.aidp_db_user_name))\n"
+            "  aidp_vector_db_workload = var.aidp_vector_db_workload\n"
             "}\n"
             'resource "terraform_data" "aidp" {\n' + lifecycle.group(0) + "\n}\n",
             encoding="utf-8",
@@ -120,6 +125,20 @@ class AidpPreconditionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         # ADB の ADMIN のパスワード（AI 機能の関連付け）は今までどおり要る。
         self.assert_rejected("existing_adb_admin_password", deploy_suite=False, create_new_adb=False)
+
+    def test_lh_adb_is_rejected_for_ai_features(self) -> None:
+        # D-6436: LH の ADB では AI 機能が ENABLING のまま進まないので、新規・既存とも Plan で止める。
+        for create_new_adb in (True, False):
+            with self.subTest(create_new_adb=create_new_adb):
+                self.assert_rejected(
+                    "workload が LH の Autonomous AI Database では有効になりません",
+                    aidp_vector_db_workload="LH",
+                    create_new_adb=create_new_adb,
+                    existing_adb_admin_password="Synthetic-Admin-1",
+                )
+        # AI 機能を使わない AIDP は、LH の ADB でも作れる。
+        result = self.plan(aidp_vector_db_workload="LH", aidp_ai_feature_enabled=False)
+        self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_password_must_not_contain_the_user_name(self) -> None:
         self.assert_rejected("aidp_db_user_name を含めないでください", aidp_db_user_password="Xadb_aidp_user-Pass1")

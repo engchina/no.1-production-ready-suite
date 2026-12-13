@@ -64,18 +64,20 @@ class StackInputTests(unittest.TestCase):
         block = _schema_variable(schema, "adb_workload")
         self.assertEqual(
             re.findall(r'^      - "([^"]+)"$', block, re.MULTILINE),
-            ["OLTP", "AJD", "LH"],
+            ["OLTP", "AJD", "DW", "LH"],
         )
-        self.assertIn('default: "LH"', block)
+        # D-6436: 既定は DW（LH の ADB では AIDP の AI 機能が READY にならない）。
+        self.assertIn('default: "DW"', block)
 
-    def test_default_remains_lakehouse(self) -> None:
+    def test_default_is_dw_lakehouse(self) -> None:
+        # D-6436: 既定は DW（コンソールの表示は LH と同じ「レイクハウス」）。
         result = self.plan()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn('workload = "LH"', result.stdout)
+        self.assertIn('workload = "DW"', result.stdout)
         self.assertRegex(result.stdout, r'region\s*= "us-chicago-1"')
 
     def test_supported_workloads(self) -> None:
-        for workload in ("OLTP", "AJD", "LH"):
+        for workload in ("OLTP", "AJD", "DW", "LH"):
             with self.subTest(workload=workload):
                 result = self.plan(workload)
                 self.assertEqual(result.returncode, 0, result.stdout)

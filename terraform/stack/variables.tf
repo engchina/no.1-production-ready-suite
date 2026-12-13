@@ -171,13 +171,14 @@ variable "adb_password" {
 }
 
 variable "adb_workload" {
-  description = "Autonomous AI Database workload type. LH (Lakehouse) is the default."
+  # DW と LH はどちらもコンソールでは「レイクハウス」。AIDP の AI 機能は LH の ADB では READY にならない（#6436。D-6436）。
+  description = "Autonomous AI Database workload type. DW (Lakehouse) is the default; Oracle AI Data Platform AI features require DW."
   type        = string
-  default     = "LH"
+  default     = "DW"
 
   validation {
-    condition     = contains(["OLTP", "AJD", "LH"], var.adb_workload)
-    error_message = "adb_workload は OLTP、AJD、LH のいずれかにしてください。APEX Service は Suite が必要とする SQL*Net 接続を提供しません。"
+    condition     = contains(["OLTP", "AJD", "DW", "LH"], var.adb_workload)
+    error_message = "adb_workload は OLTP、AJD、DW、LH のいずれかにしてください。APEX Service は Suite が必要とする SQL*Net 接続を提供しません。"
   }
 }
 
