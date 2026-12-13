@@ -1855,7 +1855,7 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
             'condition = !var.deploy_suite || trimspace(var.aidp_db_user_password) != ""',
             "condition = !var.deploy_suite || local.aidp_db_user != upper(trimspace(local.effective_oracle_user))",
             "aidp_db_user = upper(trimspace(var.aidp_db_user_name))",
-            # D-6436: LH の ADB では AI 機能が READY にならない。新規は入力、既存は ADB の workload で Plan に止める。
+            # D-6436: LH の ADB では AI 機能の有効化が作成の timeout を超える。新規は入力、既存は ADB の workload で Plan に止める。
             "aidp_vector_db_workload = local.create_new_adb ? var.adb_workload : try(data.oci_database_autonomous_database.selected_existing_adb[0].db_workload, \"\")",
             'condition = !var.aidp_ai_feature_enabled || local.aidp_vector_db_workload != "LH"',
         ],

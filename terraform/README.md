@@ -83,7 +83,7 @@ Resource Manager の画面では製品を選ばず、RAG / NL2SQL / Agent Contro
 - `adb_deployment_mode` で「新規 Autonomous AI Database の作成」か「既存の Autonomous AI Database を選択」を選びます。
   - 新規: 既定の DB 名は `SUITEADB`、workload は `DW`（Lakehouse。#6436・D-6436）、ECPU は `2`。
     選べる workload は `OLTP` / `AJD` / `DW` / `LH` です。`DW` と `LH` はどちらもコンソールでは「レイクハウス」と表示されますが、
-    Oracle AI Data Platform の AI 機能は `DW` の ADB でだけ有効になります（`LH` では有効化が `ENABLING` のまま進みません。stack は Plan で止めます）。
+    Oracle AI Data Platform の AI 機能の有効化は、`DW` の ADB では約 3 分、`LH` では約 65 分かかり、作成の timeout（60 分）を超えます（stack は `LH` を Plan で止めます）。
     APEX Service は SQL*Net 接続を提供しないため、フォームと Terraform CLI では選べません。
     3製品を載せる場合は、負荷に合わせて ECPU 数とストレージを上げてください。
   - 既存: SQL*Net 接続が使える ADB の OCID を選びます（APEX Service は利用できません）。`PLATFORM_ORACLE_DSN` は空なら `<db_name>_tp` です（3 製品は短い照会を多数並行に投げるので TP のサービス。`_high` は同時に実行できる文が 3 で、並行の照会が待たされる。#6018）。
@@ -401,8 +401,8 @@ output（Resource Manager の「Outputs」）:
 ### 実環境で確かめたこと（2026-11-27、Osaka）
 
 新規の ADB（Lakehouse・プライベート・エンドポイント・mTLS 必須）と `deploy_aidp=true` で stack を配備して確かめました。
-当時の既定の workload は `LH`（#1558）で、この構成では AI 機能の関連付けができていました。2026-12-13 の Chicago では `LH` の ADB で AI 機能が `ENABLING` のまま進まず、
-`DW` では `READY` になったため、stack は既定を `DW` にし、`LH` を Plan で止めています（#6436・D-6436。リージョンかサービスの版による違いかは未確認）。
+当時の既定の workload は `LH`（#1558）で、この構成では AI 機能の関連付けができていました。2026-12-13 の Chicago では `LH` の ADB で AI 機能の有効化に約 65 分かかり（作成の timeout の 60 分を超える）、
+`DW` では約 3 分で `READY` になったため、stack は既定を `DW` にし、`LH` を Plan で止めています（#6436・D-6436。リージョンかサービスの版による違いかは未確認）。
 
 | 確かめたこと | 結果 |
 |---|---|
@@ -1114,7 +1114,7 @@ root の [README.md](../README.md)「OCI へのデプロイ」のボタンも `r
 | 統合 stack の `agent_app_basic_auth_user` / `agent_app_basic_auth_password`（output の `agent_basic_auth_user`） | 廃止（`app_admin_login_user_password` を Agent にも使う。#215）。Cookie を HTTPS 限定にする `agent_app_auth_cookie_secure` を新設 |
 | `instance_display_name` / `instance_flex_shape_ocpus` / `instance_flex_shape_memory` / `instance_boot_volume_size` | `<製品>_instance_display_name` / `<製品>_instance_flex_shape_ocpus` / `<製品>_instance_flex_shape_memory` / `<製品>_instance_boot_volume_size` |
 | `adb_name` の既定 `RAGADB` / `NL2SQLADB` / `AGENTADB` | `SUITEADB` |
-| NL2SQL の `adb_workload` の既定 `LH` | `DW`（#6436。統合の当初は `OLTP`、#1558 で `LH`。AIDP の AI 機能が `LH` で有効にならないため） |
+| NL2SQL の `adb_workload` の既定 `LH` | `DW`（#6436。統合の当初は `OLTP`、#1558 で `LH`。AIDP の AI 機能の有効化が `LH` では作成の timeout を超えるため） |
 
 ## Always Free ADB を手動作成して利用する場合
 

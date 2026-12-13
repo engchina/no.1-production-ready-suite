@@ -127,11 +127,11 @@ class AidpPreconditionTests(unittest.TestCase):
         self.assert_rejected("existing_adb_admin_password", deploy_suite=False, create_new_adb=False)
 
     def test_lh_adb_is_rejected_for_ai_features(self) -> None:
-        # D-6436: LH の ADB では AI 機能が ENABLING のまま進まないので、新規・既存とも Plan で止める。
+        # D-6436: LH の ADB では AI 機能の有効化が作成の timeout（60 分）を超えるので、新規・既存とも Plan で止める。
         for create_new_adb in (True, False):
             with self.subTest(create_new_adb=create_new_adb):
                 self.assert_rejected(
-                    "workload が LH の Autonomous AI Database では有効になりません",
+                    "作成の timeout（60 分）を超えます",
                     aidp_vector_db_workload="LH",
                     create_new_adb=create_new_adb,
                     existing_adb_admin_password="Synthetic-Admin-1",

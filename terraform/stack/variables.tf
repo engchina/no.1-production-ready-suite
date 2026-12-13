@@ -171,7 +171,7 @@ variable "adb_password" {
 }
 
 variable "adb_workload" {
-  # DW と LH はどちらもコンソールでは「レイクハウス」。AIDP の AI 機能は LH の ADB では READY にならない（#6436。D-6436）。
+  # DW と LH はどちらもコンソールでは「レイクハウス」。AIDP の AI 機能は LH の ADB では有効化に約 65 分かかり、作成の timeout（60 分）を超える（D-6436）。
   description = "Autonomous AI Database workload type. DW (Lakehouse) is the default; Oracle AI Data Platform AI features require DW."
   type        = string
   default     = "DW"
