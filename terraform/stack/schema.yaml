@@ -450,7 +450,7 @@ variables:
         - adb_deployment_mode
         - "新規 Autonomous AI Database の作成"
     title: "Workload type"
-    description: "DW と LH はどちらもコンソールでは「レイクハウス」です。Oracle AI Data Platform の AI 機能は DW の ADB でだけ有効になります（LH では有効化が終わりません）。"
+    description: "DW と LH はどちらもコンソールでは「レイクハウス」です。Oracle AI Data Platform の AI 機能の有効化は、DW の ADB では約 3 分、LH では約 65 分かかり作成の timeout（60 分）を超えます。"
     enum:
       - "OLTP"
       - "AJD"

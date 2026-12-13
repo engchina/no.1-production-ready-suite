@@ -8,7 +8,7 @@ guards:
   - terraform/scripts/tests/test_aidp_inputs.py
 ---
 
-# D-6436 stack の ADB の workload の既定は DW（AIDP の AI 機能は LH の ADB では有効にならない）
+# D-6436 stack の ADB の workload の既定は DW（AIDP の AI 機能の有効化は LH の ADB では作成の timeout を超える）
 
 ## 決定
 
@@ -18,9 +18,9 @@ guards:
 
 ## 理由
 
-- 測って決めた（2026-12-13、Chicago）。ネットワーク・ほかの入力を同じにして workload だけを変えると、`DW` の ADB では AIDP の AI 機能が約 3 分で `READY` になり、`LH` の ADB では `ENABLING` のまま 1 時間近く進まなかった。AIDP の「新規作成」が自分で作る ADB も `DW`。
-- 2026-11-27 の Osaka の配備（当時の既定 `LH`。`terraform/README.md`「実環境で確かめたこと」）では、AI 機能の関連付けができていた。リージョンかサービスの版による違いかは未確認だが、現在の Chicago では `LH` で完了せず `DW` では完了するので、一律に `DW` にして `LH` を止める（`DW` はどのリージョンでも AIDP 自身が使う workload）。
-- コンソールは `DW` と `LH` のどちらも「レイクハウス」と表示し、公式文書の要件は「26ai 以上」だけなので、利用者は画面から違いに気づけない。止めないと provider の timeout（60 分）まで待たされる。
+- 測って決めた（2026-12-13、Chicago）。ネットワーク・ほかの入力を同じにして workload だけを変えると、`DW` の ADB では AIDP の AI 機能が約 3 分で `READY` になり、`LH` の ADB では `ENABLING` のまま約 65 分かかって `READY` になった（provider の作成の timeout の 60 分を超えるので、stack の作成は失敗する。#6440 で実測を追記）。AIDP の「新規作成」が自分で作る ADB も `DW`。
+- 2026-11-27 の Osaka の配備（当時の既定 `LH`。`terraform/README.md`「実環境で確かめたこと」）では、AI 機能の関連付けができていた。リージョンかサービスの版による違いかは未確認だが、現在の Chicago では `LH` が timeout を超え `DW` は約 3 分なので、一律に `DW` にして `LH` を止める（`DW` はどのリージョンでも AIDP 自身が使う workload）。
+- コンソールは `DW` と `LH` のどちらも「レイクハウス」と表示し、公式文書の要件は「26ai 以上」だけなので、利用者は画面から違いに気づけない。止めないと provider の timeout（60 分）まで待たされたうえで失敗する。
 - 利用者の判断（2026-12-13。#6436）。
 
 ## 採らなかった案
