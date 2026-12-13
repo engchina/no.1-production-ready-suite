@@ -561,16 +561,36 @@ def _verify_schema(schema: str, variables: str) -> None:
             ["type        = bool", "default     = true"],
             context=f"deploy_{product} Terraform default",
         )
+    # 主 Compute を作るか（#6430）。既定は作る。オフでは主 Compute と 3 製品の入力をフォームから消す。
+    suite_visible, suite = groups.get("Production Ready Suite", ("", []))
+    if suite_visible != "true" or suite != ["deploy_suite"]:
+        raise AssertionError("the Production Ready Suite group must hold only deploy_suite")
+    _require_all(
+        _schema_variable(schema, "deploy_suite"),
+        ["type: boolean", "required: true", "visible: true", "default: true"],
+        context="deploy_suite schema",
+    )
+    _require_all(
+        _terraform_variable(variables, "deploy_suite"),
+        ["type        = bool", "default     = true"],
+        context="deploy_suite Terraform default",
+    )
+    for title in ("主 Compute の構成", "主 Compute のネットワーク", "HTTPS", "MCP の入口の API Gateway"):
+        if groups.get(title, ("", []))[0] != "deploy_suite":
+            raise AssertionError(f"{title} group must be visible only when deploy_suite is selected")
     for title, product in PRODUCT_GROUPS.items():
         visible, members = groups.get(title, ("", []))
-        if visible != f"deploy_{product}":
-            raise AssertionError(f"{title} group must be visible only when deploy_{product} is selected")
+        if visible != f"and:\n        - deploy_suite\n        - deploy_{product}":
+            raise AssertionError(f"{title} group must be visible only when deploy_suite and deploy_{product} are selected")
         foreign = [name for name in members if not name.startswith(f"{product}_")]
         if foreign:
             raise AssertionError(f"{title} group must hold only {product}_* variables: {foreign}")
     admin_group_visible = "or:\n" + "".join(f"        - deploy_{product}\n" for product in ADMIN_PASSWORD_PRODUCTS)
+    admin_group_visible_with_suite = "and:\n        - deploy_suite\n        - or:\n" + "".join(
+        f"            - deploy_{product}\n" for product in ADMIN_PASSWORD_PRODUCTS
+    )
     visible, members = groups.get("アプリケーション管理者", ("", []))
-    if visible + "\n" != admin_group_visible or members != [ADMIN_PASSWORD_VARIABLE]:
+    if visible + "\n" != admin_group_visible_with_suite or members != [ADMIN_PASSWORD_VARIABLE]:
         raise AssertionError("the administrator group must hold only the shared admin password for every product")
     _require_all(
         _schema_variable(schema, ADMIN_PASSWORD_VARIABLE),
@@ -595,11 +615,11 @@ def _verify_schema(schema: str, variables: str) -> None:
         context="nl2sql_oracle_deepsec_enabled Terraform default",
     )
     compute_visible, compute = groups.get("主 Compute の構成", ("", []))
-    if compute_visible != "true" or any(name.startswith(PRODUCTS) for name in compute):
+    if compute_visible != "deploy_suite" or any(name.startswith(PRODUCTS) for name in compute):
         raise AssertionError(f"shared Compute group must hold only shared inputs: {compute}")
 
     expected_groups = [
-        "配備先", "Autonomous AI Database", "アプリ用の DB ユーザー", "Existing Autonomous AI Database",
+        "配備先", "Production Ready Suite", "Autonomous AI Database", "アプリ用の DB ユーザー", "Existing Autonomous AI Database",
         "New Autonomous AI Database", "ADB のネットワーク",
         "主 Compute の構成", "主 Compute のネットワーク", "HTTPS", "Bastion", "bastion の構成",
         "bastion のネットワークと接続", "アプリケーション管理者",
@@ -610,7 +630,7 @@ def _verify_schema(schema: str, variables: str) -> None:
     if list(groups) != expected_groups:
         raise AssertionError(f"Resource Manager groups must follow the deployment flow: {list(groups)}")
     if compute[-1:] != ["ssh_authorized_keys"] or groups["主 Compute のネットワーク"] != (
-        "true", ["availability_domain", "vcn_ai_vcn_id", "subnet_ai_subnet_id"]
+        "deploy_suite", ["availability_domain", "vcn_ai_vcn_id", "subnet_ai_subnet_id"]
     ):
         raise AssertionError("Main Compute network and SSH inputs must be grouped in dependency order")
     _require_all(
@@ -684,7 +704,7 @@ def _verify_schema(schema: str, variables: str) -> None:
 
     # HTTPS（#1316）: on / off だけを入力にし、既定は on。port と証明書の発行者は入力にしない。
     https_visible, https_members = groups.get("HTTPS", ("", []))
-    if https_visible != "true" or https_members != ["https_enabled", "https_port", "http_port"]:
+    if https_visible != "deploy_suite" or https_members != ["https_enabled", "https_port", "http_port"]:
         raise AssertionError(f"the HTTPS group must hold https_enabled and the ports: {https_members}")
     _require_all(
         _schema_variable(schema, "https_enabled"),
@@ -786,7 +806,7 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
             'try(trimspace(self.compartment_id), "") == "" ? true : self.compartment_id == trimspace(var.adb_compartment_ocid)',
             'resource "oci_database_autonomous_database_wallet"',
             # ADB の入力と製品の選択は、常に1つ作る Wallet の precondition で1回だけ検証する。
-            "condition     = length(local.selected_products) > 0",
+            "condition     = !var.deploy_suite || length(local.selected_products) > 0",
             "プライベート・エンドポイントを作成する場合は、サブネットを選択してください。",
             "data.oci_core_subnet.adb_private_endpoint_subnet[0].vcn_id",
             "existing_adb_ocid, existing_oracle_user, and existing_oracle_password must be configured",
@@ -796,7 +816,8 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
     if "is_access_control_enabled" in adb:
         raise AssertionError("serverless Autonomous AI Database must not configure is_access_control_enabled")
     # Wallet のパスワードは接続のユーザーのパスワード（アプリ用の DB ユーザーなら ADMIN のパスワードにしない。#1668）。
-    if not re.search(r"effective_oracle_wallet_password\s*=\s*local\.effective_oracle_password\n", adb):
+    # 主 Compute を作らないとき（#6430）だけ、platform/.env に書かないので ADMIN のパスワードにする。
+    if not re.search(r"effective_oracle_wallet_password\s*=\s*var\.deploy_suite \? local\.effective_oracle_password : ", adb):
         raise AssertionError("wallet password must reuse the connection password (never the ADMIN password of the app user mode)")
     if len(re.findall(r'(?m)^resource "oci_database_autonomous_database" ', adb)) != 1:
         raise AssertionError("the stack must create at most one Autonomous AI Database")
@@ -806,6 +827,9 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
         [
             # 選んだ製品はすべて 1 台の Compute に入れる（#1316）。
             'resource "oci_core_instance" "suite" {',
+            # deploy_suite=false では作らない。count を足す前の stack の Compute を作り直さない（#6430）。
+            "count = var.deploy_suite ? 1 : 0",
+            "from = oci_core_instance.suite\n  to   = oci_core_instance.suite[0]",
             "compartment_id      = var.compartment_ocid",
             'user_data"           = local.cloud_init_user_data',
             "display_name = var.instance_display_name",
@@ -827,7 +851,9 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
     if "oci_core_network_security_group" in compute or "nsg_ids" in compute:
         raise AssertionError("The stack must not create NSGs; allow 443 / 80 in the subnet security list")
     instance_resources = re.findall(r'(?m)^resource "oci_core_instance" "([a-z_]+)"', compute)
-    if instance_resources != ["suite"] or "for_each" in compute or re.search(r"(?m)^\s*count\s*=", compute):
+    # count は deploy_suite の 0 / 1 だけ（#6430）。製品ごとに台数を増やさない。
+    counts = re.findall(r"(?m)^\s*count\s*=.*$", compute)
+    if instance_resources != ["suite"] or "for_each" in compute or [c.strip() for c in counts] != ["count = var.deploy_suite ? 1 : 0"]:
         raise AssertionError("every selected product must run on the single Compute instance oci_core_instance.suite")
 
     normalized = re.sub(r"[ \t]+", " ", locals_source)
@@ -835,9 +861,9 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
         normalized,
         [
             f'wallet_dir_host = "{WALLET_DIR}"',
-            "rag = var.deploy_rag",
-            "nl2sql = var.deploy_nl2sql",
-            "agent = var.deploy_agent",
+            "rag = var.deploy_suite && var.deploy_rag",
+            "nl2sql = var.deploy_suite && var.deploy_nl2sql",
+            "agent = var.deploy_suite && var.deploy_agent",
             'selected_products = [for product in ["rag", "nl2sql", "agent"] : product if local.product_enabled[product]]',
             "backend_envs = { for product in local.selected_products : product => base64gzip(local.backend_envs[product]) }",
             "platform_env = base64gzip(local.platform_env)",
@@ -1073,7 +1099,7 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
     if adb_members[-2:] != ["adb_deployment_mode", "adb_app_user_enabled"]:
         raise AssertionError(f"adb_app_user_enabled must follow adb_deployment_mode: {adb_members}")
     visible, members = groups.get("アプリ用の DB ユーザー", ("", []))
-    if visible != "adb_app_user_enabled" or members != ["adb_app_user_name", "adb_app_user_password"]:
+    if visible != "and:\n        - deploy_suite\n        - adb_app_user_enabled" or members != ["adb_app_user_name", "adb_app_user_password"]:
         raise AssertionError(f"the application database user group must show the name and password when enabled: {members}")
     titles = list(groups)
     order = ["Autonomous AI Database", "アプリ用の DB ユーザー", "Existing Autonomous AI Database", "New Autonomous AI Database", "ADB のネットワーク"]
@@ -1090,12 +1116,14 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
     # ADMIN のパスワードは、アプリ用の DB ユーザーか Oracle AI Data Platform（#5917）を使うときに出す。
     _require_all(
         _schema_variable(schema, "existing_adb_admin_password"),
-        ["visible:\n      or:\n        - adb_app_user_enabled\n        - deploy_aidp\n"],
+        ["visible:\n      or:\n        - and:\n            - deploy_suite\n            - adb_app_user_enabled\n        - not:\n            - deploy_suite\n        - deploy_aidp\n"],
         context="existing_adb_admin_password schema",
     )
     for name in ("existing_oracle_user", "existing_oracle_password"):
         _require_all(
-            _schema_variable(schema, name), ["visible:\n      not:\n        - adb_app_user_enabled"], context=f"{name} schema"
+            _schema_variable(schema, name),
+            ["visible:\n      and:\n        - deploy_suite\n        - not:\n            - adb_app_user_enabled"],
+            context=f"{name} schema",
         )
 
     normalized = re.sub(r"[ \t]+", " ", adb)
@@ -1707,7 +1735,7 @@ MCP_GATEWAY_VARIABLES = ["deploy_mcp_gateway", "mcp_gateway_products", "mcp_gate
 def _verify_mcp_gateway(schema: str, variables: str, gateway: str, cloud_init_sources: str) -> None:
     """任意の MCP の入口の API Gateway（#6023）: MCP の入口だけを転送し、ネットワークの規則は作らない。"""
     visible, group = _schema_groups(schema)[MCP_GATEWAY_GROUP]
-    if visible != "true" or group != MCP_GATEWAY_VARIABLES:
+    if visible != "deploy_suite" or group != MCP_GATEWAY_VARIABLES:
         raise AssertionError(f"{MCP_GATEWAY_GROUP} group: visible={visible}, variables={group}")
     _require_all(_terraform_variable(variables, "deploy_mcp_gateway"), ["default     = false"], context="deploy_mcp_gateway")
     for name in MCP_GATEWAY_VARIABLES[1:]:
@@ -1798,7 +1826,9 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
         raise AssertionError(f"the {AIDP_GROUP} group must follow NL2SQL Deep Data Security: {titles}")
     _require_all(_schema_variable(schema, "deploy_aidp"), ["visible: true"], context="deploy_aidp schema")
     for name in AIDP_VARIABLES[1:]:
-        _require_all(_schema_variable(schema, name), ["visible: deploy_aidp"], context=f"{name} schema")
+        # AIDP 用の DB ユーザーは主 Compute が作るので、主 Compute を作るときだけ出す（#6430）。
+        expected = "visible:\n      and:\n        - deploy_aidp\n        - deploy_suite" if name.startswith("aidp_db_user_") else "visible: deploy_aidp"
+        _require_all(_schema_variable(schema, name), [expected], context=f"{name} schema")
 
     normalized = re.sub(r"[ \t]+", " ", aidp)
     _require_all(
@@ -1815,8 +1845,8 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
             "condition = var.aidp_iam_policies_confirmed",
             # ADMIN のパスワードは、既存の ADB でアプリ用の DB ユーザーを使わない構成でも必須。
             'condition = local.create_new_adb || trimspace(var.existing_adb_admin_password) != ""',
-            'condition = trimspace(var.aidp_db_user_password) != ""',
-            "condition = local.aidp_db_user != upper(trimspace(local.effective_oracle_user))",
+            'condition = !var.deploy_suite || trimspace(var.aidp_db_user_password) != ""',
+            "condition = !var.deploy_suite || local.aidp_db_user != upper(trimspace(local.effective_oracle_user))",
             "aidp_db_user = upper(trimspace(var.aidp_db_user_name))",
         ],
         context="aidp.tf",

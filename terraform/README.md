@@ -46,7 +46,7 @@
 
 設定は用途別に、次の順に表示します。新規 / 既存 ADB と bastion の設定は選択に応じて表示します。
 
-1. 配備先のコンパートメント
+1. 配備先のコンパートメント、Production Ready Suite を配備するか（`deploy_suite`。オフなら主 Compute と 3 製品の入力を出さない）
 2. ADB の利用方法、アプリ用の DB ユーザー、新規 / 既存 ADB、ADB のネットワーク
 3. 主 Compute の構成（SSH 公開鍵は最後）、ネットワーク、HTTPS
 4. bastion の作成、専用の構成（SSH 公開鍵は最後）、ネットワークと接続（コンパートメントは 1 の配備先を継承）
@@ -64,6 +64,7 @@
 Resource Manager の画面では製品を選ばず、RAG / NL2SQL / Agent Control Plane の 3 製品をすべて 1 台の Compute に配備します（#1562。Suite はセットで配備する）。
 「配備する製品」のグループと `deploy_rag` / `deploy_nl2sql` / `deploy_agent` は画面に出しません（`visible: false`。既定はすべて `true`）。
 
+- 主 Compute そのものを作らないときは、フォームの「Production Ready Suite を配備する」（`deploy_suite`、既定 `true`）をオフにします（下の「[Oracle AI Data Platform だけを配備する](#oracle-ai-data-platform-だけを配備する6430)」）。
 - 変数は残しています。Terraform の CLI で一部の製品を外すときは `-var deploy_<製品>=false` を渡します（最低 1 つ。1 つも選ばないと plan が precondition で失敗します）。
   外した製品の入力グループ（`RAG` / `NL2SQL Deep Data Security`）は画面に出ません。
 - `app_admin_login_user_password`（構成管理者 `system_admin`、3 製品で共通）は必須です。
@@ -411,6 +412,20 @@ output（Resource Manager の「Outputs」）:
 
 要った前提: 上の IAM policy（tenancy の範囲の 3 つは既にあり、コンパートメントの範囲とプライベート・ネットワーク用を足した）、
 ADB の subnet の security list の「VCN の CIDR → すべての port」、その subnet の route table の NAT Gateway。
+
+### Oracle AI Data Platform だけを配備する（#6430）
+
+`deploy_suite=false`・`deploy_aidp=true` で、主 Compute（3 製品）を作らず、この stack の ADB を AIDP だけに使います。
+3 製品・PAF と ADB を共有しない構成で AIDP の AI 機能の関連付けを確かめるときに使います（新規の ADB を選ぶと AIDP 専用の ADB になります）。
+
+- 作るもの: ADB（新規を選んだとき）・AIDP。bastion・PAF・OAC は今までどおり各自の入力で作れます（PAF は同じ ADB を使います）。
+- 作らないもの: 主 Compute、アプリ用の DB ユーザー、AIDP 用の DB ユーザー（主 Compute の `suite-init.sh` が作るため）、MCP の入口の API Gateway（`deploy_mcp_gateway=true` は plan で止まります）。
+  External Catalog に要る DB ユーザーは、ADMIN で手で作ります（`python3 platform/deploy/suite-db-user.py plan-aidp` の SQL）。
+- 要る入力: ADB のコンパートメントと新規 / 既存の ADB の入力、AIDP の入力。既存の ADB では `existing_adb_admin_password`（AI 機能の関連付けに使う）。
+  主 Compute・HTTPS・アプリケーション管理者・アプリ用の DB ユーザーの入力はフォームに出ません。
+- output の `application_url`・`ssh_to_instance`・製品の URL は出ません。`aidp_external_catalog_info` のユーザー名は「not created」になります。
+- 配備済みの stack で `deploy_suite` をオフにして Apply すると、主 Compute は**消されます**（オンに戻すと新しく作られます）。
+  既定（`true`）の stack は、この変更の後の Apply でも Compute は作り直されません（`moved` で state の住所を `oci_core_instance.suite[0]` に移す）。
 
 ### 配備済みの環境で使うとき
 

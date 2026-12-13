@@ -161,7 +161,7 @@ class PafPreflightTests(unittest.TestCase):
         # OCI の応答はサブネットの所属 VCN だけを合成の値に差し替える。
         checks = lifecycle[0].replace("data.oci_core_subnet.paf[0].vcn_id", '"test-vcn"').replace(
             "local.effective_adb_admin_password", "var.adb_admin_password"
-        )
+        ).replace("local.paf_availability_domain", "var.paf_availability_domain")
         count = re.search(r"(?m)^  count\s*=.*$", resource[1])
         assert count
         cls.valid = {
@@ -184,6 +184,7 @@ class PafPreflightTests(unittest.TestCase):
         assert image
         inputs += "\nlocals {\n" + image[0] + "\n}\n"
         inputs += '\nvariable "adb_admin_password" {\n  type    = string\n  default = ""\n}\n'
+        inputs += '\nvariable "paf_availability_domain" {\n  type    = string\n  default = "test-ad"\n}\n'
         (cls.work / "main.tf").write_text(
             inputs + '\nresource "terraform_data" "preflight" {\n' + count[0] + "\n" + checks + "\n}\n"
         )

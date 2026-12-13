@@ -43,7 +43,7 @@ locals {
   paf_db_user             = var.deploy_paf ? upper(trimspace(var.paf_db_username)) : ""
   paf_suffix              = var.deploy_paf ? upper(random_id.paf[0].hex) : ""
   paf_container_image     = trimspace(var.paf_container_image == "手入力" ? var.paf_container_image_custom : var.paf_container_image)
-  paf_availability_domain = coalesce(var.paf_availability_domain, var.availability_domain)
+  paf_availability_domain = trimspace(var.paf_availability_domain) != "" ? var.paf_availability_domain : var.availability_domain
 }
 
 resource "terraform_data" "paf_preflight" {
@@ -66,6 +66,10 @@ resource "terraform_data" "paf_preflight" {
     precondition {
       condition     = (trimspace(var.paf_registry_username) == "") == (var.paf_registry_token == "")
       error_message = "コンテナレジストリのユーザー名と Auth Token は両方入力するか、両方空にしてください。"
+    }
+    precondition {
+      condition     = trimspace(local.paf_availability_domain) != ""
+      error_message = "PAF の可用性ドメイン（paf_availability_domain）を指定してください（既定の主 Compute の可用性ドメインが空です）。"
     }
     precondition {
       condition     = trimspace(local.effective_adb_admin_password) != ""

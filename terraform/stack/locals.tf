@@ -1,8 +1,8 @@
 locals {
-  compute_subnet_prohibits_public_ip = coalesce(
-    data.oci_core_subnet.selected_compute_subnet.prohibit_public_ip_on_vnic,
+  compute_subnet_prohibits_public_ip = var.deploy_suite ? coalesce(
+    data.oci_core_subnet.selected_compute_subnet[0].prohibit_public_ip_on_vnic,
     false,
-  )
+  ) : true
 
   wallet_dir_host = "/u01/aipoc/wallet"
 
@@ -23,10 +23,11 @@ locals {
   ]
 
   # 配備する製品。すべて 1 台の Compute（compute.tf の oci_core_instance.suite）に入れる（#1316）。
+  # deploy_suite=false なら製品を 1 つも配備しない（#6430）。
   product_enabled = {
-    rag    = var.deploy_rag
-    nl2sql = var.deploy_nl2sql
-    agent  = var.deploy_agent
+    rag    = var.deploy_suite && var.deploy_rag
+    nl2sql = var.deploy_suite && var.deploy_nl2sql
+    agent  = var.deploy_suite && var.deploy_agent
   }
   # 並びは rag → nl2sql → agent（platform/deploy/suite-init.sh もこの順に配備する）。
   selected_products = [for product in ["rag", "nl2sql", "agent"] : product if local.product_enabled[product]]

@@ -10,20 +10,17 @@
 #   mcp_gateway_nsg_ids で付けられる。
 # - Compute の cloud-init には何も書かない（後から切り替えても Compute は作り直されない）。
 locals {
-  mcp_gateway_deployed_products = {
-    rag    = var.deploy_rag
-    nl2sql = var.deploy_nl2sql
-    agent  = var.deploy_agent
-  }
+  mcp_gateway_deployed_products = local.product_enabled
   # カンマ区切りの入力（#6034）を分け、配備した製品だけを残す。
   mcp_gateway_requested_products = distinct([for p in split(",", var.mcp_gateway_products) : trimspace(p) if trimspace(p) != ""])
   mcp_gateway_products           = var.deploy_mcp_gateway ? [for p in local.mcp_gateway_requested_products : p if local.mcp_gateway_deployed_products[p]] : []
   mcp_gateway_subnet_id          = trimspace(var.mcp_gateway_subnet_id) != "" ? trimspace(var.mcp_gateway_subnet_id) : var.subnet_ai_subnet_id
   # 転送先は Compute の private IP の Nginx（3 製品を 1 台に置く。#1316）。
+  mcp_gateway_private_ip = try(oci_core_instance.suite[0].private_ip, "")
   mcp_gateway_backend_base = var.https_enabled ? (
-    "https://${oci_core_instance.suite.private_ip}${var.https_port != 443 ? ":${var.https_port}" : ""}"
+    "https://${local.mcp_gateway_private_ip}${var.https_port != 443 ? ":${var.https_port}" : ""}"
     ) : (
-    "http://${oci_core_instance.suite.private_ip}${var.http_port != 80 ? ":${var.http_port}" : ""}"
+    "http://${local.mcp_gateway_private_ip}${var.http_port != 80 ? ":${var.http_port}" : ""}"
   )
   mcp_gateway_path_prefix = "/suite"
 }
@@ -43,6 +40,10 @@ resource "oci_apigateway_gateway" "mcp" {
   network_security_group_ids = var.mcp_gateway_nsg_ids
 
   lifecycle {
+    precondition {
+      condition     = var.deploy_suite
+      error_message = "MCP の入口の API Gateway は主 Compute へ転送するため、deploy_suite=true のときだけ作れます。"
+    }
     precondition {
       condition     = !data.oci_core_subnet.mcp_gateway[0].prohibit_public_ip_on_vnic
       error_message = "MCP の入口の API Gateway は PUBLIC のため、public のサブネットに置きます。Compute のサブネットが private のときは mcp_gateway_subnet_id に public のサブネットを指定してください。"

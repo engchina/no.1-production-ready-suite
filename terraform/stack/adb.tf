@@ -104,7 +104,9 @@ locals {
   )
   # Wallet のパスワードは接続のユーザーのパスワード（platform/.env の PLATFORM_ORACLE_WALLET_PASSWORD）。
   # アプリ用のユーザーを使うときに ADMIN のパスワードを platform/.env に書かないため、ADMIN のパスワードにしない。
-  effective_oracle_wallet_password = local.effective_oracle_password
+  # 主 Compute を作らないとき（#6430）は platform/.env が無いので ADMIN のパスワードにする。
+  # ponytail: そのときの Wallet は使われないが、ADB の入力の precondition をここに集めているため作る。
+  effective_oracle_wallet_password = var.deploy_suite ? local.effective_oracle_password : local.effective_adb_admin_password
 }
 
 resource "oci_database_autonomous_database" "generated_database_autonomous_database" {
@@ -157,7 +159,7 @@ resource "oci_database_autonomous_database_wallet" "generated_autonomous_databas
   # ADB の入力と製品の選択は、Compute の台数に関係なく1回だけ検証したいので、常に1つ作る Wallet に置く。
   lifecycle {
     precondition {
-      condition     = length(local.selected_products) > 0
+      condition     = !var.deploy_suite || length(local.selected_products) > 0
       error_message = "配備する製品を1つ以上選択してください（deploy_rag / deploy_nl2sql / deploy_agent）。"
     }
     precondition {
@@ -235,7 +237,7 @@ resource "oci_database_autonomous_database_wallet" "generated_autonomous_databas
       error_message = "existing_adb_ocid must be configured when adb_deployment_mode selects an existing Autonomous AI Database."
     }
     precondition {
-      condition = local.create_new_adb || var.adb_app_user_enabled || (
+      condition = !var.deploy_suite || local.create_new_adb || var.adb_app_user_enabled || (
         trimspace(var.existing_oracle_user) != ""
         && trimspace(var.existing_oracle_password) != ""
       )
@@ -243,15 +245,15 @@ resource "oci_database_autonomous_database_wallet" "generated_autonomous_databas
     }
     # アプリ用の DB ユーザー（#1668）。名前とパスワードの形は variables.tf の validation、ここでは入力どうしの関係を見る。
     precondition {
-      condition     = !var.adb_app_user_enabled || trimspace(var.adb_app_user_password) != ""
+      condition     = !var.deploy_suite || !var.adb_app_user_enabled || trimspace(var.adb_app_user_password) != ""
       error_message = "adb_app_user_password must be configured when adb_app_user_enabled is true."
     }
     precondition {
-      condition     = !var.adb_app_user_enabled || local.create_new_adb || trimspace(var.existing_adb_admin_password) != ""
+      condition     = !var.deploy_suite || !var.adb_app_user_enabled || local.create_new_adb || trimspace(var.existing_adb_admin_password) != ""
       error_message = "existing_adb_admin_password (the ADMIN password of the existing Autonomous AI Database) must be configured when adb_app_user_enabled is true. The Compute instance connects as ADMIN to create the application database user."
     }
     precondition {
-      condition     = !var.adb_app_user_enabled || !strcontains(lower(var.adb_app_user_password), lower(local.adb_app_user))
+      condition     = !var.deploy_suite || !var.adb_app_user_enabled || !strcontains(lower(var.adb_app_user_password), lower(local.adb_app_user))
       error_message = "adb_app_user_password must not contain adb_app_user_name (Autonomous AI Database password rule)."
     }
     precondition {
@@ -260,7 +262,7 @@ resource "oci_database_autonomous_database_wallet" "generated_autonomous_databas
     }
     precondition {
       condition     = trimspace(local.effective_oracle_wallet_password) != ""
-      error_message = "A wallet password is required to generate the Autonomous AI Database wallet."
+      error_message = "A wallet password is required to generate the Autonomous AI Database wallet (with deploy_suite=false and an existing Autonomous AI Database, enter existing_adb_admin_password)."
     }
   }
 }

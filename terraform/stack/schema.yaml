@@ -11,6 +11,11 @@ variableGroups:
       - region
       - compartment_ocid
 
+  - title: "Production Ready Suite"
+    visible: true
+    variables:
+      - deploy_suite
+
   - title: Autonomous AI Database
     visible: true
     variables:
@@ -19,7 +24,10 @@ variableGroups:
       - adb_app_user_enabled
 
   - title: "アプリ用の DB ユーザー"
-    visible: adb_app_user_enabled
+    visible:
+      and:
+        - deploy_suite
+        - adb_app_user_enabled
     variables:
       - adb_app_user_name
       - adb_app_user_password
@@ -73,7 +81,7 @@ variableGroups:
       - adb_acl_cidr_blocks
 
   - title: "主 Compute の構成"
-    visible: true
+    visible: deploy_suite
     variables:
       - instance_display_name
       - instance_shape
@@ -85,14 +93,14 @@ variableGroups:
       - ssh_authorized_keys
 
   - title: "主 Compute のネットワーク"
-    visible: true
+    visible: deploy_suite
     variables:
       - availability_domain
       - vcn_ai_vcn_id
       - subnet_ai_subnet_id
 
   - title: "HTTPS"
-    visible: true
+    visible: deploy_suite
     variables:
       - https_enabled
       - https_port
@@ -125,15 +133,20 @@ variableGroups:
 
   - title: "アプリケーション管理者"
     visible:
-      or:
-        - deploy_rag
-        - deploy_nl2sql
-        - deploy_agent
+      and:
+        - deploy_suite
+        - or:
+            - deploy_rag
+            - deploy_nl2sql
+            - deploy_agent
     variables:
       - app_admin_login_user_password
 
   - title: "NL2SQL Deep Data Security"
-    visible: deploy_nl2sql
+    visible:
+      and:
+        - deploy_suite
+        - deploy_nl2sql
     variables:
       - nl2sql_oracle_deepsec_enabled
       - nl2sql_oracle_deepsec_data_user_password
@@ -151,7 +164,7 @@ variableGroups:
       - aidp_db_user_write_enabled
 
   - title: "MCP の入口の API Gateway"
-    visible: true
+    visible: deploy_suite
     variables:
       - deploy_mcp_gateway
       - mcp_gateway_products
@@ -331,7 +344,7 @@ variables:
   adb_app_user_enabled:
     type: boolean
     required: false
-    visible: true
+    visible: deploy_suite
     title: "アプリ用の DB ユーザーを使う"
     description: "既定で有効（推奨）。Compute が配備のときに ADMIN で ADB に接続し、アプリ用のユーザー（ADMIN ではないユーザー）を作って権限（PDB_DBA と Deep Data Security の権限）を付けます（既定の名前は ADB_APP_USER）。3 製品はこのユーザーで接続し、システムの表もこのユーザーの schema に作ります。ADMIN のパスワードは platform/.env に書きません。無効にすると、新規の ADB は ADMIN、既存の ADB は「Existing DB username」で接続します。"
     default: true
@@ -351,19 +364,25 @@ variables:
     required: false
     visible:
       or:
-        - adb_app_user_enabled
+        - and:
+            - deploy_suite
+            - adb_app_user_enabled
+        - not:
+            - deploy_suite
         - deploy_aidp
         - deploy_paf
     title: "既存の ADB の ADMIN パスワード"
-    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AI 機能の関連付けと AIDP 用の DB ユーザーの作成にも使います（必須）。Private Agent Factory を配備するときは、PAF の専用 VM が初回起動で PAF 専用の DB ユーザーを作るのに使います（必須。主 Compute と同じく cloud-init で専用 VM に渡します）。単一引用符は使えません。"
+    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AI 機能の関連付けと AIDP 用の DB ユーザーの作成にも使います（必須）。Private Agent Factory を配備するときは、PAF の専用 VM が初回起動で PAF 専用の DB ユーザーを作るのに使います（必須。主 Compute と同じく cloud-init で専用 VM に渡します）。主 Compute を作らないとき（Production Ready Suite を配備しない）は、Wallet の作成に使います（必須）。単一引用符は使えません。"
     confirmation: true
 
   existing_oracle_user:
     type: string
     required: false
     visible:
-      not:
-        - adb_app_user_enabled
+      and:
+        - deploy_suite
+        - not:
+            - adb_app_user_enabled
     title: "Existing DB username"
     description: "Value written to PLATFORM_ORACLE_USER in platform/.env (the shared settings file) of every product. Single quotes are not allowed. A dedicated database user (schema) for the suite is recommended; a user other than ADMIN needs the privileges and tablespace quota listed in terraform/README.md (application database user), otherwise the table initialization fails and the deployment check reports NG. Used only when the application database user is disabled."
     default: "ADMIN"
@@ -372,8 +391,10 @@ variables:
     type: password
     required: false
     visible:
-      not:
-        - adb_app_user_enabled
+      and:
+        - deploy_suite
+        - not:
+            - adb_app_user_enabled
     title: "Existing DB password"
     description: "Value written to PLATFORM_ORACLE_PASSWORD in platform/.env (the shared settings file) of every product. Single quotes are not allowed."
     confirmation: true
@@ -381,7 +402,7 @@ variables:
   existing_oracle_dsn:
     type: string
     required: false
-    visible: true
+    visible: deploy_suite
     title: "Existing DB DSN"
     description: "Optional. Value written to PLATFORM_ORACLE_DSN in platform/.env (the shared settings file). Leave blank to use <selected ADB db_name>_tp, for example SUITEADB -> suiteadb_tp."
 
@@ -899,6 +920,14 @@ variables:
     confirmation: true
     pattern: '^$|^.{8}$'
 
+  deploy_suite:
+    type: boolean
+    required: true
+    visible: true
+    title: "Production Ready Suite を配備する"
+    description: "既定はオン。主 Compute を 1 台作り、RAG・NL2SQL・Agent Control Plane を配備します。オフにすると主 Compute を作らず、この stack の ADB を Oracle AI Data Platform・Private Agent Factory・Oracle Analytics Cloud だけに使います（アプリ用の DB ユーザー・AIDP 用の DB ユーザー・MCP の入口の API Gateway は作りません）。後から切り替えると主 Compute が作られる・消されます。"
+    default: true
+
   deploy_rag:
     type: boolean
     required: true
@@ -1056,7 +1085,10 @@ variables:
   aidp_db_user_name:
     type: string
     required: true
-    visible: deploy_aidp
+    visible:
+      and:
+        - deploy_aidp
+        - deploy_suite
     title: "AIDP 用の DB ユーザー"
     description: "AI Data Platform の External Catalog が ADB に接続するユーザーです（3 製品の接続のユーザーとは別。自分の schema だけを使えます）。Compute が配備のときに ADMIN で作ります。"
     default: "ADB_AIDP_USER"
@@ -1064,7 +1096,10 @@ variables:
   aidp_db_user_password:
     type: password
     required: false
-    visible: deploy_aidp
+    visible:
+      and:
+        - deploy_aidp
+        - deploy_suite
     title: "AIDP 用の DB ユーザーのパスワード"
     description: "12〜30 文字で、英大文字・英小文字・数字を 1 つ以上含めます（ユーザー名・二重引用符・単一引用符は使えません）。AI Data Platform で External Catalog を登録するときに入力します。Compute の root だけが読める /u01/aipoc/props/adb_aidp_user.env にだけ置き、platform/.env には書きません。"
     confirmation: true
@@ -1072,7 +1107,10 @@ variables:
   aidp_db_user_write_enabled:
     type: boolean
     required: true
-    visible: deploy_aidp
+    visible:
+      and:
+        - deploy_aidp
+        - deploy_suite
     title: "AIDP 用の DB ユーザーに書き込みを許す"
     description: "既定で有効。AI Data Platform で加工した結果を、このユーザーの schema に表として書けます（DWROLE・Oracle Text の CTXAPP と表領域の quota）。ほかの schema には書けません。オフにすると読み取りだけになります。"
     default: true

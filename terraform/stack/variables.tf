@@ -680,6 +680,13 @@ variable "application_git_ref" {
 # 選んだ製品は 1 台の Compute に入れる（#1316）。最低1つは選ぶ（adb.tf の precondition で検証する）。
 # ADB と Wallet は1つだけ作り、選んだ製品すべてで共有する。
 
+# false なら主 Compute（3 製品）を作らず、stack の ADB を AIDP・PAF・OAC だけに使う（#6430）。
+variable "deploy_suite" {
+  description = "Deploy Production Ready Suite (RAG / NL2SQL / Agent Control Plane) on the main Compute instance. Set false to skip the main Compute instance and use the Autonomous AI Database of this stack only for the optional services (Oracle AI Data Platform, Private Agent Factory, Oracle Analytics Cloud)."
+  type        = bool
+  default     = true
+}
+
 variable "deploy_rag" {
   description = "Deploy Production Ready RAG (served under /rag/) on the shared Compute instance."
   type        = bool

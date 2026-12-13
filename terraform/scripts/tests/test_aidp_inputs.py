@@ -18,6 +18,7 @@ STACK = ROOT / "terraform/stack"
 SYNTHETIC_VALUE = "-".join(("Synthetic", "Value", "12"))
 
 VALID = {
+    "deploy_suite": True,
     "aidp_iam_policies_confirmed": True,
     "create_new_adb": True,
     "existing_adb_admin_password": "",
@@ -45,6 +46,7 @@ class AidpPreconditionTests(unittest.TestCase):
         if lifecycle is None:
             raise AssertionError("aidp.tf の precondition がない")
         (cls.cwd / "main.tf").write_text(
+            'variable "deploy_suite" { type = bool }\n'
             'variable "aidp_iam_policies_confirmed" { type = bool }\n'
             'variable "create_new_adb" { type = bool }\n'
             'variable "existing_adb_admin_password" { type = string }\n'
@@ -111,6 +113,13 @@ class AidpPreconditionTests(unittest.TestCase):
                     effective_oracle_user=product_user,
                     aidp_db_user_name=product_user.strip(),
                 )
+
+    def test_db_user_is_not_required_without_the_suite(self) -> None:
+        # 主 Compute を作らない配備（#6430）は AIDP 用の DB ユーザーを作らないので、その入力を求めない。
+        result = self.plan(deploy_suite=False, aidp_db_user_password="", effective_oracle_user="ADB_AIDP_USER")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        # ADB の ADMIN のパスワード（AI 機能の関連付け）は今までどおり要る。
+        self.assert_rejected("existing_adb_admin_password", deploy_suite=False, create_new_adb=False)
 
     def test_password_must_not_contain_the_user_name(self) -> None:
         self.assert_rejected("aidp_db_user_name を含めないでください", aidp_db_user_password="Xadb_aidp_user-Pass1")
