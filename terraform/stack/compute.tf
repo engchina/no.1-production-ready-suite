@@ -13,7 +13,15 @@ resource "random_password" "service_token_secret" {
   special = false
 }
 
+# deploy_suite=false なら作らない（#6430）。count を足す前の stack の住所を移し、Compute を作り直さない。
+moved {
+  from = oci_core_instance.suite
+  to   = oci_core_instance.suite[0]
+}
+
 resource "oci_core_instance" "suite" {
+  count = var.deploy_suite ? 1 : 0
+
   depends_on = [
     data.external.wallet_files
   ]

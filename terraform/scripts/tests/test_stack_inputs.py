@@ -169,7 +169,7 @@ class StackInputTests(unittest.TestCase):
         groups = _schema_groups(schema)
         self.assertEqual(
             groups["主 Compute のネットワーク"],
-            ("true", ["availability_domain", "vcn_ai_vcn_id", "subnet_ai_subnet_id"]),
+            ("deploy_suite", ["availability_domain", "vcn_ai_vcn_id", "subnet_ai_subnet_id"]),
         )
         self.assertEqual(groups["主 Compute の構成"][1][-1], "ssh_authorized_keys")
         self.assertEqual(

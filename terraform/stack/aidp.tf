@@ -8,7 +8,8 @@
 #   確認の入力（aidp_iam_policies_confirmed）で止める。要る policy は terraform/README.md「Oracle AI Data Platform」。
 # - workspace・cluster・External Catalog・AIDP の Agent は Terraform の資源が無く、AIDP の画面で作る。
 # - External Catalog が ADB に接続する DB ユーザー（aidp_db_user_name）は、Compute の suite-init.sh が ADMIN で作る
-#   （platform/deploy/suite-db-user.py apply-aidp）。Terraform からは DB に接続しない。
+#   （platform/deploy/suite-db-user.py apply-aidp）。Terraform からは DB に接続しない。deploy_suite=false（#6430）では
+#   主 Compute が無いので作らず、その入力も求めない。
 locals {
   aidp_db_user = upper(trimspace(var.aidp_db_user_name))
   aidp_ocid    = var.deploy_aidp ? oci_ai_data_platform_ai_data_platform.suite[0].id : ""
@@ -52,15 +53,15 @@ resource "oci_ai_data_platform_ai_data_platform" "suite" {
       error_message = "deploy_aidp=true のときは、既存の Autonomous AI Database の ADMIN のパスワード（existing_adb_admin_password）が必要です（AI 機能の関連付けと、AIDP 用の DB ユーザーの作成に使います）。"
     }
     precondition {
-      condition     = trimspace(var.aidp_db_user_password) != ""
-      error_message = "deploy_aidp=true のときは、AIDP 用の DB ユーザーのパスワード（aidp_db_user_password）が必要です。"
+      condition     = !var.deploy_suite || trimspace(var.aidp_db_user_password) != ""
+      error_message = "deploy_aidp=true で主 Compute を作るときは、AIDP 用の DB ユーザーのパスワード（aidp_db_user_password）が必要です。"
     }
     precondition {
-      condition     = local.aidp_db_user != upper(trimspace(local.effective_oracle_user))
+      condition     = !var.deploy_suite || local.aidp_db_user != upper(trimspace(local.effective_oracle_user))
       error_message = "aidp_db_user_name は、3 製品の接続のユーザー（アプリ用の DB ユーザー・ADMIN・既存の DB のユーザー）と別の名前にしてください。"
     }
     precondition {
-      condition     = !strcontains(lower(var.aidp_db_user_password), lower(local.aidp_db_user))
+      condition     = !var.deploy_suite || !strcontains(lower(var.aidp_db_user_password), lower(local.aidp_db_user))
       error_message = "aidp_db_user_password に aidp_db_user_name を含めないでください（Autonomous AI Database のパスワードの規則）。"
     }
   }
