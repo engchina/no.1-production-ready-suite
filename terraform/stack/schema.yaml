@@ -1099,7 +1099,7 @@ variables:
     required: true
     visible: deploy_aidp
     title: "Oracle AI Data Platform の IAM policy を設定済み"
-    description: "stack は IAM policy を作りません。terraform/README.md「Oracle AI Data Platform」の policy（利用者側・サービス側・プライベート・ネットワーク用）を設定してからオンにしてください。オフのままでは配備できません（policy が無いと、作成が長い待ちの後に失敗します）。"
+    description: "stack は IAM policy を作りません。terraform/README.md「Oracle AI Data Platform」の policy（利用者側・サービス側。AIDP からプライベートの ADB に接続するときはプライベート・ネットワーク用も）を設定してからオンにしてください。オフのままでは配備できません（policy が無いと、作成が長い待ちの後に失敗します）。"
     default: false
 
   aidp_display_name:
