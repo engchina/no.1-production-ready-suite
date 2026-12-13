@@ -401,6 +401,8 @@ output（Resource Manager の「Outputs」）:
 ### 実環境で確かめたこと（2026-11-27、Osaka）
 
 新規の ADB（Lakehouse・プライベート・エンドポイント・mTLS 必須）と `deploy_aidp=true` で stack を配備して確かめました。
+当時の既定の workload は `LH`（#1558）で、この構成では AI 機能の関連付けができていました。2026-12-13 の Chicago では `LH` の ADB で AI 機能が `ENABLING` のまま進まず、
+`DW` では `READY` になったため、stack は既定を `DW` にし、`LH` を Plan で止めています（#6436・D-6436。リージョンかサービスの版による違いかは未確認）。
 
 | 確かめたこと | 結果 |
 |---|---|
