@@ -128,9 +128,9 @@ ADMIN を常用しないためです（アプリの不具合・NL2SQL の管理 
 | `true`（既定・推奨） | `adb_app_user_name`（既定 `ADB_APP_USER`）を作って接続する。ADMIN のパスワードは `adb_password` | 同じ。ADMIN のパスワードは `existing_adb_admin_password` |
 | `false` | `ADMIN`（`adb_password`）で接続する（#1668 の前と同じ） | `existing_oracle_user` / `existing_oracle_password` で接続する（下の「[アプリ用の DB ユーザーを使わないとき](#アプリ用の-db-ユーザーを使わないとき自分で用意したユーザー1648)」） |
 
-フォーム（`schema.yaml`）では、「Autonomous AI Database」の group の「ADBの利用方法」の直後に「アプリ用の DB ユーザーを使う」があり、
-その直下に「アプリ用の DB ユーザー」の group（名前・パスワード）が出ます。ADMIN のパスワードと、使わないときの既存の DB のユーザー名・パスワードは、
-その後の新規 / 既存の ADB の group にあります。
+フォーム（`schema.yaml`）では、「Production Ready Suite」の group の「Production Ready Suite を配備する」の直後に「アプリ用の DB ユーザーを使う」があり、
+「アプリ用の DB ユーザー」の group（名前・パスワード）は HTTPS の後に出ます（#6434）。ADMIN のパスワードと、使わないときの既存の DB のユーザー名・パスワードは、
+上の「Autonomous AI Database」の group の中で、ADB の利用方法（新規 / 既存）に応じて出ます。
 
 #### 作り方（Compute の上で行う）
 
