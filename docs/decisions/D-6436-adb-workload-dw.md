@@ -1,14 +1,12 @@
 ---
 id: D-6436
-status: superseded
+status: approved
 decided: 2026-12-13
 issue: 6436
 guards:
   - terraform/scripts/tests/test_stack_inputs.py
   - terraform/scripts/tests/test_aidp_inputs.py
 ---
-
-> **一部を D-6442 が置き換えた（2026-12-13）。** 既定の `DW` は `LH` に戻した。「stack の `LH` の ADB を vector DB にするときは Plan で止める」と「`DW` を選択肢に残す」は D-6442 が引き継ぐ。
 
 # D-6436 stack の ADB の workload の既定は DW（AIDP の AI 機能の有効化は LH の ADB では作成の timeout を超える）
 

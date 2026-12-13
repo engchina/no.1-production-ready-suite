@@ -680,8 +680,8 @@ def _verify_schema(schema: str, variables: str) -> None:
     workload = _schema_variable(schema, "adb_workload")
     _require_all(
         workload,
-        # D-6442: 既定は LH（D-6436 の DW を戻す）。DW も選択肢に残す。
-        ['- "OLTP"', '- "AJD"', '- "DW"', '- "LH"', 'default: "LH"'],
+        # D-6436: 既定は DW。LH は既存の stack の値を壊さないため選択肢に残す。
+        ['- "OLTP"', '- "AJD"', '- "DW"', '- "LH"', 'default: "DW"'],
         context="adb_workload schema",
     )
     if '- "APEX"' in workload:
@@ -763,7 +763,7 @@ def _verify_schema(schema: str, variables: str) -> None:
 def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str, outputs: str) -> None:
     _require_all(
         _terraform_variable(variables, "adb_workload"),
-        ['default     = "LH"', 'contains(["OLTP", "AJD", "DW", "LH"], var.adb_workload)'],
+        ['default     = "DW"', 'contains(["OLTP", "AJD", "DW", "LH"], var.adb_workload)'],
         context="adb_workload",
     )
     _require_all(_terraform_variable(variables, "adb_db_version"), ['default     = "26ai"'], context="adb_db_version")

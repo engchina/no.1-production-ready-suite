@@ -171,10 +171,10 @@ variable "adb_password" {
 }
 
 variable "adb_workload" {
-  # DW と LH はどちらもコンソールでは「レイクハウス」。主 ADB の既定は LH。AIDP の AI 機能は既定で専用の DW の ADB を使う（D-6442）。
-  description = "Autonomous AI Database workload type. LH (Lakehouse) is the default."
+  # DW と LH はどちらもコンソールでは「レイクハウス」。既定は DW（D-6436）。AIDP の AI 機能は既定で専用の DW の ADB を使う（D-6442）。
+  description = "Autonomous AI Database workload type. DW (Lakehouse) is the default."
   type        = string
-  default     = "LH"
+  default     = "DW"
 
   validation {
     condition     = contains(["OLTP", "AJD", "DW", "LH"], var.adb_workload)
@@ -840,7 +840,7 @@ variable "aidp_ai_feature_enabled" {
 }
 
 variable "aidp_vector_db_create" {
-  # D-6442: 既定は AIDP 専用の vector DB（DW・公開）を作る。stack の ADB（LH・プライベート）では AI 機能の有効化が終わらない。
+  # D-6442: 既定は AIDP 専用の vector DB（DW・公開）を作る。stack の ADB がプライベート（既定）だと AI 機能の有効化が終わらない。
   description = "Create a dedicated Autonomous AI Database (DW, public endpoint, 1-day backups, no auto scaling) as the vector database of the AI features. When false, the Autonomous AI Database of this stack is used."
   type        = bool
   default     = true

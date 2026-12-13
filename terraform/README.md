@@ -81,7 +81,7 @@ Resource Manager の画面では製品を選ばず、RAG / NL2SQL / Agent Contro
   NL2SQL の SQL ドメインと annotation は旧 Oracle Database 23ai で入った機能で、それより前のバージョンでは NL2SQL がその機能を使いません。
   リポジトリの文書・画面・コメントでは製品名にバージョンを入れず（#564）、対応バージョンはここだけに書きます。
 - `adb_deployment_mode` で「新規 Autonomous AI Database の作成」か「既存の Autonomous AI Database を選択」を選びます。
-  - 新規: 既定の DB 名は `SUITEADB`、workload は `LH`（Lakehouse。#6442・D-6442）、ECPU は `2`。
+  - 新規: 既定の DB 名は `SUITEADB`、workload は `DW`（Lakehouse。#6436・D-6436）、ECPU は `2`。
     選べる workload は `OLTP` / `AJD` / `DW` / `LH` です。`DW` と `LH` はどちらもコンソールでは「レイクハウス」と表示されます。
     Oracle AI Data Platform の AI 機能は、既定でこの ADB ではなく AIDP 専用の `DW` の ADB を使います（下の「Oracle AI Data Platform」）。
     APEX Service は SQL*Net 接続を提供しないため、フォームと Terraform CLI では選べません。
@@ -280,7 +280,7 @@ RAG・NL2SQL・Agent の機能は 3 製品のまま使い、AIDP の Knowledge B
 - **vector DB を専用の ADB にする理由（D-6442）。** 2026-12-13 の Chicago の実測で、AIDP に関連付ける ADB が
   `LH` だと AI 機能の有効化に約 65 分かかり（作成の timeout の 60 分を超える）、プライベート・エンドポイントの `DW` では AIDP が subnet に
   自分の private endpoint を作らず 40 分以上 `ENABLING` のままでした（IAM policy・security list・route table は 11-27 の Osaka の成功時と同じ。
-  Audit に `CreatePrivateEndpoint` が無い）。公開の `DW` は約 3 分で `READY` になるため、3 製品の ADB（`LH`・プライベート）とは別に、AIDP の
+  Audit に `CreatePrivateEndpoint` が無い）。公開の `DW` は約 3 分で `READY` になるため、3 製品の ADB（プライベート）とは別に、AIDP の
   画面の「Create new」と同じ考え方の公開の `DW` の ADB を作ります。PoC 用の大きさなので、本番の大きさが要るときは作成後に変えてください。
 - **AI 機能を有効にすると、AIDP は vector DB の ADMIN の資格情報を持ちます。** 専用の vector DB（既定）なら 3 製品の表はその ADB にありません。以下は `aidp_vector_db_create=false` で stack の ADB を関連付けたときの注意です。 AIDP は ADB に自分の schema（`AIDP_<id>_KB_WRITE` など）を作り、
   ADMIN で接続する External Catalog（`vector_db_<DB 名>`）とプライベートの workspace（`Pvt_vector_db_<DB 名>`）を自動で作ります（実環境で確認）。
@@ -408,7 +408,7 @@ output（Resource Manager の「Outputs」）:
 新規の ADB（Lakehouse・プライベート・エンドポイント・mTLS 必須）と `deploy_aidp=true` で stack を配備して確かめました。
 当時の既定の workload は `LH`（#1558）で、この構成では AI 機能の関連付けができていました。2026-12-13 の Chicago では `LH` の ADB で AI 機能の有効化に約 65 分かかり（作成の timeout の 60 分を超える）、
 `DW` では約 3 分で `READY` になり、プライベート・エンドポイントの `DW` は終わらなかったため、stack は AI 機能に専用の公開の `DW` の ADB を作ります
-（#6442・D-6442。主 ADB の既定は `LH` のまま。stack の ADB を関連付けるときは `LH` を Plan で止める〔D-6436〕。リージョンかサービスの版による違いかは未確認）。
+（#6442・D-6442。主 ADB の既定は `DW`〔D-6436〕。stack の ADB を関連付けるときは `LH` を Plan で止める〔D-6436〕。リージョンかサービスの版による違いかは未確認）。
 
 | 確かめたこと | 結果 |
 |---|---|
@@ -1120,7 +1120,7 @@ root の [README.md](../README.md)「OCI へのデプロイ」のボタンも `r
 | 統合 stack の `agent_app_basic_auth_user` / `agent_app_basic_auth_password`（output の `agent_basic_auth_user`） | 廃止（`app_admin_login_user_password` を Agent にも使う。#215）。Cookie を HTTPS 限定にする `agent_app_auth_cookie_secure` を新設 |
 | `instance_display_name` / `instance_flex_shape_ocpus` / `instance_flex_shape_memory` / `instance_boot_volume_size` | `<製品>_instance_display_name` / `<製品>_instance_flex_shape_ocpus` / `<製品>_instance_flex_shape_memory` / `<製品>_instance_boot_volume_size` |
 | `adb_name` の既定 `RAGADB` / `NL2SQLADB` / `AGENTADB` | `SUITEADB` |
-| NL2SQL の `adb_workload` の既定 `LH` | `LH`（統合の当初は `OLTP`、#1558 で `LH`。#6436 で一度 `DW` にし、#6442 で `LH` に戻した。AIDP の AI 機能は専用の `DW` の ADB を使う） |
+| NL2SQL の `adb_workload` の既定 `LH` | `DW`（#6436。統合の当初は `OLTP`、#1558 で `LH`。AIDP の AI 機能の有効化が `LH` では作成の timeout を超えるため） |
 
 ## Always Free ADB を手動作成して利用する場合
 
