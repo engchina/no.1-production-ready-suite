@@ -278,9 +278,11 @@ RAG・NL2SQL・Agent の機能は 3 製品のまま使い、AIDP の Knowledge B
   ただしコンソールで有効にすると、state の `is_enable_ai_feature`（`false`）と実際の資源がずれ、そのまま stack を Apply すると Terraform が AIDP を作り直します。その後に Apply するときは、先に `aidp_ai_feature_enabled` を `true` にそろえ、Plan で AIDP が置き換え（replace）にならないことを確かめてから Apply します（置き換えが出たら Apply しない。stack は `vector_db_id`・`vector_db_admin_cred` に専用の vector DB〔`aidp_vector_db_create=false` ならこの stack の ADB〕と ADMIN のパスワードを渡すため、コンソールで別の ADB を選んだときは差が出る）。
 - AIDP の作成は 20〜40 分かかることがあります（Osaka の実測は約 13 分。stack の timeout は 60 分）。Compute は AIDP の OCID を共通 `.env` に書くため、AIDP の後に作られます。
 - **vector DB を専用の ADB にする理由（D-6442）。** 2026-12-13 の Chicago の実測で、AIDP に関連付ける ADB が
-  `LH` だと AI 機能の有効化に約 65 分かかり（作成の timeout の 60 分を超える）、プライベート・エンドポイントの `DW` では AIDP が subnet に
-  自分の private endpoint を作らず 40 分以上 `ENABLING` のままでした（IAM policy・security list・route table は 11-27 の Osaka の成功時と同じ。
-  Audit に `CreatePrivateEndpoint` が無い）。公開の `DW` は約 3 分で `READY` になるため、3 製品の ADB（プライベート）とは別に、AIDP の
+  `LH` だと AI 機能の有効化に約 65 分かかりました（作成の timeout の 60 分を超える）。
+  プライベート・エンドポイントの ADB（`LH`・`DW` とも）では、2026-11-28 以降の Osaka・Chicago で、AIDP のプライベートの workspace（`Pvt_vector_db_<DB 名>`）の
+  作成（Audit の `CreateWorkspace`）が 500 `InternalError` を返し、AIDP が約 30 秒ごとに再試行して `ENABLING` のまま timeout になります
+  （11-27 の Osaka では 201 で、続いて `CreatePrivateEndpoint` などが呼ばれた。IAM policy・security list・route table・NAT Gateway は 11-27 と同じ。サービス側の不具合として Oracle に報告済み）。
+  公開の `DW` はプライベートの workspace を作らず、ACTIVE から約 2〜3 分で `READY` になります（2026-12-13 の Chicago・Osaka）。そのため、3 製品の ADB（プライベート）とは別に、AIDP の
   画面の「Create new」と同じ考え方の公開の `DW` の ADB を作ります。PoC 用の大きさなので、本番の大きさが要るときは作成後に変えてください。
 - **AI 機能を有効にすると、AIDP は vector DB の ADMIN の資格情報を持ちます。** 専用の vector DB（既定）なら 3 製品の表はその ADB にありません。以下は `aidp_vector_db_create=false` で stack の ADB を関連付けたときの注意です。 AIDP は ADB に自分の schema（`AIDP_<id>_KB_WRITE` など）を作り、
   ADMIN で接続する External Catalog（`vector_db_<DB 名>`）とプライベートの workspace（`Pvt_vector_db_<DB 名>`）を自動で作ります（実環境で確認）。
@@ -304,8 +306,11 @@ stack は IAM policy・ネットワークを作りません。次を済ませて
 
 ```text
 allow group <domain>/<group> to manage ai-data-platforms in compartment id <AIDP のコンパートメント>
-allow group <domain>/<group> to use autonomous-databases in compartment id <AIDP のコンパートメント>
+allow group <domain>/<group> to manage autonomous-databases in compartment id <AIDP のコンパートメント>
 ```
+
+`manage autonomous-databases` は、stack が ADB（専用の vector DB〔既定〕・新規の主 ADB）を作るためです（公式文書も「Create new」は `manage`）。
+既存の ADB だけを使い、`aidp_vector_db_create=false` のときは `use autonomous-databases` で足ります。
 
 サービス側（tenancy の範囲。root コンパートメントに置く）:
 
@@ -313,7 +318,10 @@ allow group <domain>/<group> to use autonomous-databases in compartment id <AIDP
 allow any-user TO {AUTHENTICATION_INSPECT, DOMAIN_INSPECT, DOMAIN_READ, DYNAMIC_GROUP_INSPECT, GROUP_INSPECT, GROUP_MEMBERSHIP_INSPECT, USER_INSPECT, USER_READ} IN TENANCY where all {request.principal.type='aidataplatform'}
 allow any-user to {TAG_NAMESPACE_USE} in tenancy where all {request.principal.type = 'aidataplatform'}
 allow any-user to use generative-ai-family in tenancy where all { request.principal.type='aidataplatform'}
+allow any-user to use generative-ai-family in tenancy where all { request.principal.type='datalake'}
 ```
+
+`generative-ai-family` の 2 つは AI 機能（Knowledge Base・Agent）用です。公式文書は、AI 機能を有効にするときは両方を置くか、instance に合う方を選ぶとしています（どちらが要るかは確かめていないので、両方を置きます）。
 
 サービス側（AIDP のコンパートメントの範囲）:
 
@@ -327,7 +335,10 @@ allow any-user to read objectstorage-namespaces in compartment id <AIDP のコ�
 allow any-user to manage objects in compartment id <AIDP のコンパートメント> where all { request.principal.id=target.bucket.system-tag.orcl-aidp.governingAidpId }
 ```
 
-プライベート・ネットワーク用（ADB がプライベート・エンドポイント〔stack の既定〕のときは必須。AIDP が ADB の subnet に接続する）:
+プライベート・ネットワーク用（AIDP からプライベート・エンドポイントの ADB に接続するときに要る。AIDP が ADB の subnet に接続する）。
+要るのは、3 製品の ADB（stack の既定はプライベート）を External Catalog に登録するときと、`aidp_vector_db_create=false` で stack のプライベートの ADB を AI 機能に関連付けるときです。
+既定（専用の公開の vector DB）の AI 機能の有効化には要りません（公式文書でも Optional）。
+上のとおりプライベートの workspace の作成が 500 を返すことがあるため、プライベートの ADB への External Catalog の接続は、2026-11-28 以降は確かめていません。
 
 ```text
 allow any-user to manage vnics in compartment id <AIDP のコンパートメント> where all { request.principal.type='aidataplatform'}
@@ -337,7 +348,9 @@ allow any-user to use network-security-groups in compartment id <AIDP のコン�
 
 VCN・subnet が別のコンパートメントにあるときは、プライベート・ネットワーク用の 3 つをそのコンパートメントに向けます。
 
-#### ネットワーク（ADB がプライベート・エンドポイントのとき）
+#### ネットワーク（AIDP からプライベート・エンドポイントの ADB に接続するとき）
+
+上のプライベート・ネットワーク用の policy と同じ場合に要ります。既定（専用の公開の vector DB）の AI 機能の有効化だけなら要りません。
 
 - ADB のプライベート・エンドポイントの subnet の security list に、**送信元 = VCN の CIDR、すべての port** の ingress の規則を足します
   （公式文書 [Workspaces](https://docs.oracle.com/en/cloud/paas/ai-data-platform/aidug/workspaces.html) の「VCN の中のすべての送信元からすべての port への ingress」。Compute 用の「TCP `1522`」の規則だけでは足りません）。
@@ -407,7 +420,7 @@ output（Resource Manager の「Outputs」）:
 
 新規の ADB（Lakehouse・プライベート・エンドポイント・mTLS 必須）と `deploy_aidp=true` で stack を配備して確かめました。
 当時の既定の workload は `LH`（#1558）で、この構成では AI 機能の関連付けができていました。2026-12-13 の Chicago では `LH` の ADB で AI 機能の有効化に約 65 分かかり（作成の timeout の 60 分を超える）、
-`DW` では約 3 分で `READY` になり、プライベート・エンドポイントの `DW` は終わらなかったため、stack は AI 機能に専用の公開の `DW` の ADB を作ります
+`DW` では約 3 分で `READY` になり、プライベート・エンドポイントの `DW` は終わらなかった（プライベートの workspace の作成が 500 を返す。上の「vector DB を専用の ADB にする理由」）ため、stack は AI 機能に専用の公開の `DW` の ADB を作ります
 （#6442・D-6442。主 ADB の既定は `DW`〔D-6436〕。stack の ADB を関連付けるときは `LH` を Plan で止める〔D-6436〕。リージョンかサービスの版による違いかは未確認）。
 
 | 確かめたこと | 結果 |

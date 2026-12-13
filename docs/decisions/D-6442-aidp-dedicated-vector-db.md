@@ -18,7 +18,7 @@ guards:
 
 ## 理由
 
-- 測って決めた（2026-12-13、Chicago）。公開の `DW` は約 3 分で `READY`。公開の `LH` は約 65 分（provider の作成の timeout 60 分を超える）。プライベート・エンドポイントの `DW` は 40 分以上 `ENABLING` のままで、Audit に AIDP の `CreatePrivateEndpoint` が無かった（2026-11-27 の Osaka の成功時は有効化の約 5 分後に作っていた）。IAM policy・security list・route table は Osaka と同じで、こちらの設定では直せない。
+- 測って決めた（2026-12-13、Chicago）。公開の `DW` は約 3 分で `READY`。公開の `LH` は約 65 分（provider の作成の timeout 60 分を超える）。プライベート・エンドポイントの ADB（`LH`・`DW` とも）は `ENABLING` のまま timeout になる。Audit では、2026-11-28 以降の Osaka・Chicago で AIDP のプライベートの workspace（`Pvt_vector_db_<DB 名>`）の `CreateWorkspace` が 500 `InternalError` を返して約 30 秒ごとに再試行され、その後の `CreatePrivateEndpoint` に進まない（2026-11-27 の Osaka の成功時は 201 で、続いて private endpoint を作っていた）。IAM policy・security list・route table・NAT Gateway は 11-27 と同じで、こちらの設定では直せない（サービス側の不具合として Oracle に報告済み。#6444 で調べ直した）。
 - 3 製品の ADB はプライベートのまま保ち、AIDP は自分の公開の `DW` の ADB を使えば、どちらの問題も避けられる。AIDP に主 ADB の ADMIN を渡さずに済む（3 製品の表を AIDP の ADMIN の catalog から読み書きされない）。
 - 利用者の判断（2026-12-13。#6442）。主 ADB の既定は一度 `LH` に戻す案を選んだ後、`DW` のままにすると決め直した。
 
