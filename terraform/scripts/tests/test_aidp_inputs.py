@@ -19,6 +19,7 @@ SYNTHETIC_VALUE = "-".join(("Synthetic", "Value", "12"))
 
 VALID = {
     "deploy_suite": True,
+    "deploy_aidp": True,
     "aidp_iam_policies_confirmed": True,
     "create_new_adb": True,
     "existing_adb_admin_password": "",
@@ -49,8 +50,13 @@ class AidpPreconditionTests(unittest.TestCase):
         lifecycle = re.search(r"(?ms)^  lifecycle \{.*?^  \}", source)
         if lifecycle is None:
             raise AssertionError("aidp.tf の precondition がない")
+        # D-6442: vector DB の選択の locals も aidp.tf の定義をそのまま使う（写しにしない）。
+        vector_db_locals = re.findall(r"(?m)^  aidp_vector_db_(?:on_stack_adb|dedicated)\s*=.*$", source)
+        if len(vector_db_locals) != 2:
+            raise AssertionError("aidp.tf の vector DB の選択の locals がない")
         (cls.cwd / "main.tf").write_text(
             'variable "deploy_suite" { type = bool }\n'
+            'variable "deploy_aidp" { type = bool }\n'
             'variable "aidp_iam_policies_confirmed" { type = bool }\n'
             'variable "create_new_adb" { type = bool }\n'
             'variable "existing_adb_admin_password" { type = string }\n'
@@ -66,9 +72,8 @@ class AidpPreconditionTests(unittest.TestCase):
             "  effective_oracle_user = var.effective_oracle_user\n"
             "  aidp_db_user          = upper(trimspace(var.aidp_db_user_name))\n"
             "  aidp_vector_db_workload = var.aidp_vector_db_workload\n"
-            "  aidp_vector_db_on_stack_adb = var.aidp_ai_feature_enabled && !var.aidp_vector_db_create\n"
-            "  aidp_vector_db_dedicated    = var.aidp_ai_feature_enabled && var.aidp_vector_db_create\n"
-            "}\n"
+            + "\n".join(vector_db_locals)
+            + "\n}\n"
             'resource "terraform_data" "aidp" {\n' + lifecycle.group(0) + "\n}\n",
             encoding="utf-8",
         )
