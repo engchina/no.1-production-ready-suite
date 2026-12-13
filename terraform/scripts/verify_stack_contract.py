@@ -563,8 +563,8 @@ def _verify_schema(schema: str, variables: str) -> None:
         )
     # 主 Compute を作るか（#6430）。既定は作る。オフでは主 Compute と 3 製品の入力をフォームから消す。
     suite_visible, suite = groups.get("Production Ready Suite", ("", []))
-    if suite_visible != "true" or suite != ["deploy_suite"]:
-        raise AssertionError("the Production Ready Suite group must hold only deploy_suite")
+    if suite_visible != "true" or suite[:1] != ["deploy_suite"]:
+        raise AssertionError("the Production Ready Suite group must start with deploy_suite")
     _require_all(
         _schema_variable(schema, "deploy_suite"),
         ["type: boolean", "required: true", "visible: true", "default: true"],
@@ -619,12 +619,14 @@ def _verify_schema(schema: str, variables: str) -> None:
         raise AssertionError(f"shared Compute group must hold only shared inputs: {compute}")
 
     expected_groups = [
-        "配備先", "Production Ready Suite", "Autonomous AI Database", "アプリ用の DB ユーザー", "Existing Autonomous AI Database",
-        "New Autonomous AI Database", "ADB のネットワーク",
-        "主 Compute の構成", "主 Compute のネットワーク", "HTTPS", "Bastion", "bastion の構成",
-        "bastion のネットワークと接続", "アプリケーション管理者",
+        "配備先", "Autonomous AI Database", "ADB のネットワーク",
+        # 3 製品の配備（#6434）: チェックボックスと、オンのときだけ出す入力をひとまとまりに並べる。Compute（構成・
+        # ネットワーク・HTTPS）が先、アプリ（DB ユーザー・管理者・Deep Data Security）が後。
+        "Production Ready Suite", "主 Compute の構成", "主 Compute のネットワーク", "HTTPS", "アプリ用の DB ユーザー", "アプリケーション管理者",
         "NL2SQL Deep Data Security", "AI Data Platform", "MCP の入口の API Gateway", "Oracle AI Database Private Agent Factory", "PAF の構成", "PAF のネットワーク",
         "Oracle Analytics Cloud",
+        # bastion は任意の補助なので最後（#6434）。
+        "Bastion", "bastion の構成", "bastion のネットワークと接続",
         "配備する製品", "Hidden",
     ]
     if list(groups) != expected_groups:
@@ -1092,22 +1094,26 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
         ["length(var.adb_app_user_password) >= 12", "length(var.adb_app_user_password) <= 30"],
         context="adb_app_user_password",
     )
-    # フォームの並び（#1675・#4333）: 使うかどうかは ADB の利用方法の直後、名前とパスワードはその直下の
-    # 「アプリ用の DB ユーザー」の group。
+    # フォームの並び（#1675・#4333・#6434）: 使うかどうかは 3 製品の配備（deploy_suite）の直後、名前とパスワードは
+    # その直下の「アプリ用の DB ユーザー」の group（主 Compute が ADMIN で作るため、Production Ready Suite のまとまりに置く）。
     groups = _schema_groups(schema)
-    _, adb_members = groups.get("Autonomous AI Database", ("", []))
-    if adb_members[-2:] != ["adb_deployment_mode", "adb_app_user_enabled"]:
-        raise AssertionError(f"adb_app_user_enabled must follow adb_deployment_mode: {adb_members}")
+    if groups.get("Production Ready Suite", ("", []))[1] != ["deploy_suite", "adb_app_user_enabled"]:
+        raise AssertionError("adb_app_user_enabled must follow deploy_suite in the Production Ready Suite group")
     visible, members = groups.get("アプリ用の DB ユーザー", ("", []))
     if visible != "and:\n        - deploy_suite\n        - adb_app_user_enabled" or members != ["adb_app_user_name", "adb_app_user_password"]:
         raise AssertionError(f"the application database user group must show the name and password when enabled: {members}")
     titles = list(groups)
-    order = ["Autonomous AI Database", "アプリ用の DB ユーザー", "Existing Autonomous AI Database", "New Autonomous AI Database", "ADB のネットワーク"]
+    order = ["Autonomous AI Database", "ADB のネットワーク"]
     if [title for title in titles if title in order] != order:
         raise AssertionError(f"ADB groups must be ordered as {order}: {titles}")
-    _, existing = groups.get("Existing Autonomous AI Database", ("", []))
-    if "existing_adb_admin_password" not in existing:
-        raise AssertionError("existing_adb_admin_password must be in the existing ADB group")
+    # 新規 / 既存 ADB の入力は「Autonomous AI Database」の 1 つのグループに置き、ADB の利用方法で出し分ける（#6434）。
+    _, adb_group = groups.get("Autonomous AI Database", ("", []))
+    if adb_group[:3] != ["adb_compartment_ocid", "adb_deployment_mode", "existing_adb_ocid"] or "adb_password" not in adb_group:
+        raise AssertionError(f"the Autonomous AI Database group must hold the new / existing ADB inputs: {adb_group}")
+    for name in adb_group[2:]:
+        mode = "既存の Autonomous AI Database を選択" if name.startswith("existing_") else "新規 Autonomous AI Database の作成"
+        if f'- adb_deployment_mode\n' not in _schema_variable(schema, name) or f'- "{mode}"' not in _schema_variable(schema, name):
+            raise AssertionError(f"{name} must be visible only when adb_deployment_mode is {mode}")
     # 既定はオン（#1668・#1675）。名前の既定は ADB_APP_USER。
     _require_all(_schema_variable(schema, "adb_app_user_enabled"), ["type: boolean", "default: true"], context="adb_app_user_enabled schema")
     _require_all(_schema_variable(schema, "adb_app_user_name"), ['default: "ADB_APP_USER"'], context="adb_app_user_name schema")
@@ -1116,13 +1122,13 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
     # ADMIN のパスワードは、アプリ用の DB ユーザーか Oracle AI Data Platform（#5917）を使うときに出す。
     _require_all(
         _schema_variable(schema, "existing_adb_admin_password"),
-        ["visible:\n      or:\n        - and:\n            - deploy_suite\n            - adb_app_user_enabled\n        - not:\n            - deploy_suite\n        - deploy_aidp\n"],
+        ["        - or:\n            - and:\n                - deploy_suite\n                - adb_app_user_enabled\n            - not:\n                - deploy_suite\n            - deploy_aidp\n"],
         context="existing_adb_admin_password schema",
     )
     for name in ("existing_oracle_user", "existing_oracle_password"):
         _require_all(
             _schema_variable(schema, name),
-            ["visible:\n      and:\n        - deploy_suite\n        - not:\n            - adb_app_user_enabled"],
+            ["        - and:\n            - deploy_suite\n            - not:\n                - adb_app_user_enabled"],
             context=f"{name} schema",
         )
 

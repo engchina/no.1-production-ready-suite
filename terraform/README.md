@@ -46,15 +46,14 @@
 
 設定は用途別に、次の順に表示します。新規 / 既存 ADB と bastion の設定は選択に応じて表示します。
 
-1. 配備先のコンパートメント、Production Ready Suite を配備するか（`deploy_suite`。オフなら主 Compute と 3 製品の入力を出さない）
-2. ADB の利用方法、アプリ用の DB ユーザー、新規 / 既存 ADB、ADB のネットワーク
-3. 主 Compute の構成（SSH 公開鍵は最後）、ネットワーク、HTTPS
-4. bastion の作成、専用の構成（SSH 公開鍵は最後）、ネットワークと接続（コンパートメントは 1 の配備先を継承）
-5. アプリケーション管理者、NL2SQL Deep Data Security
-6. Oracle AI Data Platform（配備するか、IAM policy の確認、表示名、既定の workspace、AI 機能、AIDP 用の DB ユーザー）
-7. MCP の入口の API Gateway（作るか、転送する製品、サブネット、既存の NSG）
-8. Oracle AI Database Private Agent Factory（配備するか、イメージ・ユーザー・パスワード、PAF の構成、PAF のネットワーク）
-9. Oracle Analytics Cloud（配備するか、名前、Identity Domain、管理者のユーザー名、エディション、ライセンス、OCPU の数）
+1. 配備先のコンパートメント
+2. Autonomous AI Database（ADB のコンパートメント、利用方法と、選んだ方の新規 / 既存 ADB の入力。#6434）、ADB のネットワーク
+3. Production Ready Suite を配備するか（`deploy_suite`）、アプリ用の DB ユーザーを使うかと、オンのときだけ出す主 Compute の構成（SSH 公開鍵は最後）、ネットワーク、HTTPS、アプリ用の DB ユーザー（名前・パスワード）、アプリケーション管理者、NL2SQL Deep Data Security（#6434）
+4. Oracle AI Data Platform（配備するか、IAM policy の確認、表示名、既定の workspace、AI 機能、AIDP 用の DB ユーザー）
+5. MCP の入口の API Gateway（作るか、転送する製品、サブネット、既存の NSG）
+6. Oracle AI Database Private Agent Factory（配備するか、イメージ・ユーザー・パスワード、PAF の構成、PAF のネットワーク）
+7. Oracle Analytics Cloud（配備するか、名前、Identity Domain、管理者のユーザー名、エディション、ライセンス、OCPU の数）
+8. bastion の作成、専用の構成（SSH 公開鍵は最後）、ネットワークと接続（コンパートメントは 1 の配備先を継承）
 
 非表示の内部設定と製品の選択は表示しません。主 Compute と bastion の image 候補は大阪・東京・Chicago の順で、既定はどちらも大阪です。
 配備後の output は、アプリケーションの入口（Oracle AI Data Platform・Oracle Analytics Cloud の URL・MCP の入口の API Gateway の URL を含む）、接続、ADB 情報、Oracle AI Data Platform の接続の情報、Oracle Analytics Cloud の OCID の順に表示します。
