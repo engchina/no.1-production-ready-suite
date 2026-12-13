@@ -1,4 +1,4 @@
-"""任意の Oracle AI Data Platform（#5917）の入力どうしの条件と、共通 .env・cloud-init への出し方。D-6436 の LH の検査を含む。"""
+"""任意の Oracle AI Data Platform（#5917）の入力どうしの条件と、共通 .env・cloud-init への出し方。D-6436 の LH の検査と D-6442 の専用の vector DB を含む。"""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ SYNTHETIC_VALUE = "-".join(("Synthetic", "Value", "12"))
 
 VALID = {
     "deploy_suite": True,
+    "deploy_aidp": True,
     "aidp_iam_policies_confirmed": True,
     "create_new_adb": True,
     "existing_adb_admin_password": "",
@@ -26,6 +27,8 @@ VALID = {
     "aidp_db_user_password": SYNTHETIC_VALUE,
     "effective_oracle_user": "ADB_APP_USER",
     "aidp_ai_feature_enabled": True,
+    "aidp_vector_db_create": True,
+    "aidp_vector_db_admin_password": SYNTHETIC_VALUE,
     "aidp_vector_db_workload": "DW",
 }
 
@@ -47,8 +50,13 @@ class AidpPreconditionTests(unittest.TestCase):
         lifecycle = re.search(r"(?ms)^  lifecycle \{.*?^  \}", source)
         if lifecycle is None:
             raise AssertionError("aidp.tf の precondition がない")
+        # D-6442: vector DB の選択の locals も aidp.tf の定義をそのまま使う（写しにしない）。
+        vector_db_locals = re.findall(r"(?m)^  aidp_vector_db_dedicated\s*=.*$", source)
+        if len(vector_db_locals) != 1:
+            raise AssertionError("aidp.tf の vector DB の選択の locals がない")
         (cls.cwd / "main.tf").write_text(
             'variable "deploy_suite" { type = bool }\n'
+            'variable "deploy_aidp" { type = bool }\n'
             'variable "aidp_iam_policies_confirmed" { type = bool }\n'
             'variable "create_new_adb" { type = bool }\n'
             'variable "existing_adb_admin_password" { type = string }\n'
@@ -56,13 +64,16 @@ class AidpPreconditionTests(unittest.TestCase):
             'variable "aidp_db_user_password" { type = string }\n'
             'variable "effective_oracle_user" { type = string }\n'
             'variable "aidp_ai_feature_enabled" { type = bool }\n'
+            'variable "aidp_vector_db_create" { type = bool }\n'
+            'variable "aidp_vector_db_admin_password" { type = string }\n'
             'variable "aidp_vector_db_workload" { type = string }\n'
             "locals {\n"
             "  create_new_adb        = var.create_new_adb\n"
             "  effective_oracle_user = var.effective_oracle_user\n"
             "  aidp_db_user          = upper(trimspace(var.aidp_db_user_name))\n"
             "  aidp_vector_db_workload = var.aidp_vector_db_workload\n"
-            "}\n"
+            + "\n".join(vector_db_locals)
+            + "\n}\n"
             'resource "terraform_data" "aidp" {\n' + lifecycle.group(0) + "\n}\n",
             encoding="utf-8",
         )
@@ -123,16 +134,31 @@ class AidpPreconditionTests(unittest.TestCase):
         # 主 Compute を作らない配備（#6430）は AIDP 用の DB ユーザーを作らないので、その入力を求めない。
         result = self.plan(deploy_suite=False, aidp_db_user_password="", effective_oracle_user="ADB_AIDP_USER")
         self.assertEqual(result.returncode, 0, result.stdout)
-        # ADB の ADMIN のパスワード（AI 機能の関連付け）は今までどおり要る。
-        self.assert_rejected("existing_adb_admin_password", deploy_suite=False, create_new_adb=False)
+        # 既存の ADB の ADMIN のパスワードは今までどおり要る（Wallet・stack の ADB の関連付け。専用の vector DB でも同じ）。
+        for create in (True, False):
+            with self.subTest(aidp_vector_db_create=create):
+                self.assert_rejected(
+                    "existing_adb_admin_password", deploy_suite=False, create_new_adb=False, aidp_vector_db_create=create
+                )
+
+    def test_dedicated_vector_db_requires_its_admin_password(self) -> None:
+        # D-6442: 専用の vector DB の ADMIN のパスワードは主 ADB と別に入力する。
+        self.assert_rejected("aidp_vector_db_admin_password", aidp_vector_db_admin_password="")
+        # stack の ADB を使うとき・AI 機能を使わないときは要らない。
+        for changes in ({"aidp_vector_db_create": False}, {"aidp_ai_feature_enabled": False}):
+            with self.subTest(**changes):
+                result = self.plan(aidp_vector_db_admin_password="", **changes)
+                self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_lh_adb_is_rejected_for_ai_features(self) -> None:
-        # D-6436: LH の ADB では AI 機能の有効化が作成の timeout（60 分）を超えるので、新規・既存とも Plan で止める。
+        # D-6436（D-6442 で保つ）: stack の LH の ADB を vector DB にすると、AI 機能の有効化が作成の timeout（60 分）を
+        # 超えるので、新規・既存とも Plan で止める。
         for create_new_adb in (True, False):
             with self.subTest(create_new_adb=create_new_adb):
                 self.assert_rejected(
                     "作成の timeout（60 分）を超えます",
                     aidp_vector_db_workload="LH",
+                    aidp_vector_db_create=False,
                     create_new_adb=create_new_adb,
                     existing_adb_admin_password="Synthetic-Admin-1",
                 )
@@ -174,6 +200,26 @@ class AidpRenderingTests(unittest.TestCase):
         assert block is not None
         self.assertIn("sensitive   = true", block.group(0))
         self.assertIn("length(var.aidp_db_user_password) >= 12", block.group(0))
+        block = re.search(r'(?ms)^variable "aidp_vector_db_admin_password" \{.*?^\}', variables)
+        assert block is not None
+        self.assertIn("sensitive   = true", block.group(0))
+        self.assertIn("length(var.aidp_vector_db_admin_password) >= 12", block.group(0))
+
+    def test_dedicated_vector_db_is_dw_public_poc(self) -> None:
+        # D-6442: AIDP の画面の「Create new」と同じ考え方。DW・公開・バックアップ 1 日・自動スケールなし。
+        source = re.sub(r"[ \t]+", " ", (STACK / "aidp.tf").read_text(encoding="utf-8"))
+        block = re.search(r'(?ms)^resource "oci_database_autonomous_database" "aidp_vector_db" \{.*?^\}', source)
+        assert block is not None
+        for expected in (
+            'db_workload = "DW"',
+            "backup_retention_period_in_days = 1",
+            "is_auto_scaling_enabled = false",
+            "is_auto_scaling_for_storage_enabled = false",
+            "admin_password = var.aidp_vector_db_admin_password",
+        ):
+            self.assertIn(expected, block.group(0))
+        # 公開（subnet・private endpoint を持たない）。
+        self.assertNotIn("subnet_id", block.group(0))
 
 
 if __name__ == "__main__":

@@ -66,7 +66,7 @@ class StackInputTests(unittest.TestCase):
             re.findall(r'^      - "([^"]+)"$', block, re.MULTILINE),
             ["OLTP", "AJD", "DW", "LH"],
         )
-        # D-6436: 既定は DW（LH の ADB では AIDP の AI 機能の有効化が作成の timeout を超える）。
+        # D-6436: 既定は DW（D-6442 でも保つ）。
         self.assertIn('default: "DW"', block)
 
     def test_default_is_dw_lakehouse(self) -> None:

@@ -120,6 +120,8 @@ variableGroups:
       - aidp_display_name
       - aidp_default_workspace_name
       - aidp_ai_feature_enabled
+      - aidp_vector_db_create
+      - aidp_vector_db_admin_password
       - aidp_db_user_name
       - aidp_db_user_password
       - aidp_db_user_write_enabled
@@ -365,7 +367,7 @@ variables:
             - deploy_aidp
             - deploy_paf
     title: "既存の ADB の ADMIN パスワード"
-    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AI 機能の関連付けと AIDP 用の DB ユーザーの作成にも使います（必須）。Private Agent Factory を配備するときは、PAF の専用 VM が初回起動で PAF 専用の DB ユーザーを作るのに使います（必須。主 Compute と同じく cloud-init で専用 VM に渡します）。主 Compute を作らないとき（Production Ready Suite を配備しない）は、Wallet の作成に使います（必須）。単一引用符は使えません。"
+    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AIDP 用の DB ユーザーの作成と、「AIDP 専用の vector DB を作る」をオフにしたときの AI 機能の関連付けにも使います（必須）。Private Agent Factory を配備するときは、PAF の専用 VM が初回起動で PAF 専用の DB ユーザーを作るのに使います（必須。主 Compute と同じく cloud-init で専用 VM に渡します）。主 Compute を作らないとき（Production Ready Suite を配備しない）は、Wallet の作成に使います（必須）。単一引用符は使えません。"
     confirmation: true
 
   existing_oracle_user:
@@ -450,7 +452,7 @@ variables:
         - adb_deployment_mode
         - "新規 Autonomous AI Database の作成"
     title: "Workload type"
-    description: "DW と LH はどちらもコンソールでは「レイクハウス」です。Oracle AI Data Platform の AI 機能の有効化は、DW の ADB では約 3 分、LH では約 65 分かかり作成の timeout（60 分）を超えます。"
+    description: "既定は DW。DW と LH はどちらもコンソールでは「レイクハウス」です。Oracle AI Data Platform の AI 機能は、既定で専用の DW の ADB を作って使います（AI Data Platform の「AIDP 専用の vector DB を作る」）。"
     enum:
       - "OLTP"
       - "AJD"
@@ -1120,8 +1122,32 @@ variables:
     required: true
     visible: deploy_aidp
     title: "AI 機能（Knowledge Base・Agent）を有効にする"
-    description: "既定で有効。この stack の ADB を vector DB として関連付けます（ADMIN のパスワードを使い、AI Data Platform が ADB に自分の schema を作ります）。この stack で後から有効に変えて Apply すると、Terraform が AI Data Platform を作り直します（AI Data Platform のホームの AI Integration のカードの Upgrade から、個別に有効にすることもできます。その後にこの stack を Apply するときは、先にこの入力をオンにそろえ、Plan で AI Data Platform が作り直されないことを確かめてください）。"
+    description: "既定で有効。vector DB は下の「AIDP 専用の vector DB を作る」で選びます（ADMIN のパスワードを使い、AI Data Platform が vector DB に自分の schema を作ります）。この stack で後から有効に変えて Apply すると、Terraform が AI Data Platform を作り直します（AI Data Platform のホームの AI Integration のカードの Upgrade から、個別に有効にすることもできます。その後にこの stack を Apply するときは、先にこの入力をオンにそろえ、Plan で AI Data Platform が作り直されないことを確かめてください）。"
     default: true
+
+  aidp_vector_db_create:
+    type: boolean
+    required: true
+    visible:
+      and:
+        - deploy_aidp
+        - aidp_ai_feature_enabled
+    title: "AIDP 専用の vector DB を作る（DW・公開）"
+    description: "既定で有効。AI Data Platform の画面の「Create new」と同じ考え方で、AI 機能の vector DB 用に DW・パブリック・エンドポイントの ADB を別に作ります（ECPU 2・1 TB・バックアップ 1 日・自動スケールなし。PoC 用の大きさ）。オフにすると、この stack の ADB を vector DB にします（その ADB が LH なら Plan が止まります。プライベート・エンドポイントの ADB では有効化が終わらないことがあります）。"
+    default: true
+
+  aidp_vector_db_admin_password:
+    type: password
+    required: false
+    visible:
+      and:
+        - deploy_aidp
+        - aidp_ai_feature_enabled
+        - aidp_vector_db_create
+    title: "AIDP 専用の vector DB の ADMIN のパスワード"
+    description: "12〜30 文字で、英大文字・英小文字・数字を 1 つ以上含めます（二重引用符・単一引用符・admin は使えません）。主 ADB の ADMIN のパスワードとは別にします。AI Data Platform がこの ADB に接続するときに使います。"
+    confirmation: true
+    pattern: '^$|^[^"''\r\n]{12,30}$'
 
   aidp_db_user_name:
     type: string

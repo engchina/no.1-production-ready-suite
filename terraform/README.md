@@ -82,8 +82,8 @@ Resource Manager の画面では製品を選ばず、RAG / NL2SQL / Agent Contro
   リポジトリの文書・画面・コメントでは製品名にバージョンを入れず（#564）、対応バージョンはここだけに書きます。
 - `adb_deployment_mode` で「新規 Autonomous AI Database の作成」か「既存の Autonomous AI Database を選択」を選びます。
   - 新規: 既定の DB 名は `SUITEADB`、workload は `DW`（Lakehouse。#6436・D-6436）、ECPU は `2`。
-    選べる workload は `OLTP` / `AJD` / `DW` / `LH` です。`DW` と `LH` はどちらもコンソールでは「レイクハウス」と表示されますが、
-    Oracle AI Data Platform の AI 機能の有効化は、`DW` の ADB では約 3 分、`LH` では約 65 分かかり、作成の timeout（60 分）を超えます（stack は `LH` を Plan で止めます）。
+    選べる workload は `OLTP` / `AJD` / `DW` / `LH` です。`DW` と `LH` はどちらもコンソールでは「レイクハウス」と表示されます。
+    Oracle AI Data Platform の AI 機能は、既定でこの ADB ではなく AIDP 専用の `DW` の ADB を使います（下の「Oracle AI Data Platform」）。
     APEX Service は SQL*Net 接続を提供しないため、フォームと Terraform CLI では選べません。
     3製品を載せる場合は、負荷に合わせて ECPU 数とストレージを上げてください。
   - 既存: SQL*Net 接続が使える ADB の OCID を選びます（APEX Service は利用できません）。`PLATFORM_ORACLE_DSN` は空なら `<db_name>_tp` です（3 製品は短い照会を多数並行に投げるので TP のサービス。`_high` は同時に実行できる文が 3 で、並行の照会が待たされる。#6018）。
@@ -268,16 +268,21 @@ RAG・NL2SQL・Agent の機能は 3 製品のまま使い、AIDP の Knowledge B
 | stack が作る・設定するもの | stack が作らないもの（AIDP の画面で作る） |
 |---|---|
 | AIDP の instance と既定の workspace（`oci_ai_data_platform_ai_data_platform`。置き場所は ADB のコンパートメント） | workspace の追加・Spark の cluster・Notebook・Workflow |
-| AI 機能（Knowledge Base・Agent）の vector DB としての ADB の関連付け（`aidp_ai_feature_enabled`、既定 on。ADB の workload は `DW`。`LH` では Plan で止める。#6436） | External Catalog（下の「External Catalog の登録」の値を入力して作る） |
+| AI 機能（Knowledge Base・Agent）の vector DB の関連付け（`aidp_ai_feature_enabled`、既定 on）。vector DB は既定で AIDP 専用の ADB を新規に作る（`aidp_vector_db_create`、既定 on。DW・パブリック・エンドポイント・ECPU 2・1 TB・バックアップ 1 日・自動スケールなし。ADMIN のパスワードは `aidp_vector_db_admin_password` で別に入力。#6442・D-6442）。オフなら stack の ADB を関連付ける（その ADB が `LH` なら Plan で止める。D-6436） | External Catalog（下の「External Catalog の登録」の値を入力して作る） |
 | AIDP 用の DB ユーザー（既定の名前 `ADB_AIDP_USER`。Compute が ADMIN で作る） | AIDP の Agent・AI Compute、AIDP の中のロールと権限 |
 | 共通 `.env` の `PLATFORM_AIDP_OCID` / `PLATFORM_AIDP_REGION` / `PLATFORM_AIDP_URL` / `PLATFORM_AIDP_DB_USER`（3 製品の「システム設定 › データベース」に出る。#5931） | IAM policy・security list・NAT Gateway（下の「配備の前に」） |
 
 - **最初の配備で決めてください。** `deploy_aidp` と AIDP の入力は Compute の cloud-init に入るため、後から切り替えると **Compute は作り直されます**（製品の選択と同じ。Compute の中のローカルの保存が失われる）。
   `aidp_default_workspace_name` と `aidp_ai_feature_enabled` は、この stack で後から変えて Apply すると、Terraform が AIDP の instance を作り直します（workspace・Notebook・AIDP が管理する表が失われる。Oracle の製品の挙動ではなく、Terraform の資源の置き換え）。
   AI 機能は、AIDP のホームの AI Integration のカードの Upgrade から、個別に後から有効にすることもできます（[AI feature enablement](https://docs.oracle.com/en/cloud/paas/ai-data-platform/aidug/ai-feature-enablement.html)）。
-  ただしコンソールで有効にすると、state の `is_enable_ai_feature`（`false`）と実際の資源がずれ、そのまま stack を Apply すると Terraform が AIDP を作り直します。その後に Apply するときは、先に `aidp_ai_feature_enabled` を `true` にそろえ、Plan で AIDP が置き換え（replace）にならないことを確かめてから Apply します（置き換えが出たら Apply しない。stack は `vector_db_id`・`vector_db_admin_cred` にこの stack の ADB と ADMIN のパスワードを渡すため、コンソールで別の ADB を選んだときは差が出る）。
+  ただしコンソールで有効にすると、state の `is_enable_ai_feature`（`false`）と実際の資源がずれ、そのまま stack を Apply すると Terraform が AIDP を作り直します。その後に Apply するときは、先に `aidp_ai_feature_enabled` を `true` にそろえ、Plan で AIDP が置き換え（replace）にならないことを確かめてから Apply します（置き換えが出たら Apply しない。stack は `vector_db_id`・`vector_db_admin_cred` に専用の vector DB〔`aidp_vector_db_create=false` ならこの stack の ADB〕と ADMIN のパスワードを渡すため、コンソールで別の ADB を選んだときは差が出る）。
 - AIDP の作成は 20〜40 分かかることがあります（Osaka の実測は約 13 分。stack の timeout は 60 分）。Compute は AIDP の OCID を共通 `.env` に書くため、AIDP の後に作られます。
-- **AI 機能を有効にすると、AIDP は ADB の ADMIN の資格情報を持ちます。** AIDP は ADB に自分の schema（`AIDP_<id>_KB_WRITE` など）を作り、
+- **vector DB を専用の ADB にする理由（D-6442）。** 2026-12-13 の Chicago の実測で、AIDP に関連付ける ADB が
+  `LH` だと AI 機能の有効化に約 65 分かかり（作成の timeout の 60 分を超える）、プライベート・エンドポイントの `DW` では AIDP が subnet に
+  自分の private endpoint を作らず 40 分以上 `ENABLING` のままでした（IAM policy・security list・route table は 11-27 の Osaka の成功時と同じ。
+  Audit に `CreatePrivateEndpoint` が無い）。公開の `DW` は約 3 分で `READY` になるため、3 製品の ADB（プライベート）とは別に、AIDP の
+  画面の「Create new」と同じ考え方の公開の `DW` の ADB を作ります。PoC 用の大きさなので、本番の大きさが要るときは作成後に変えてください。
+- **AI 機能を有効にすると、AIDP は vector DB の ADMIN の資格情報を持ちます。** 専用の vector DB（既定）なら 3 製品の表はその ADB にありません。以下は `aidp_vector_db_create=false` で stack の ADB を関連付けたときの注意です。 AIDP は ADB に自分の schema（`AIDP_<id>_KB_WRITE` など）を作り、
   ADMIN で接続する External Catalog（`vector_db_<DB 名>`）とプライベートの workspace（`Pvt_vector_db_<DB 名>`）を自動で作ります（実環境で確認）。
   この catalog を使える AIDP の利用者は、ADMIN の権限で ADB（3 製品のシステムの表を含む）を読み書きできます。**`vector_db_<DB 名>` の catalog の権限を、AIDP の管理者以外に付けないでください**
   （利用者には下の AIDP 用の DB ユーザーの catalog を使わせる）。ADMIN を AIDP に渡したくないときは `aidp_ai_feature_enabled=false` にします（AIDP の Knowledge Base・Agent は使えません）。
@@ -349,7 +354,7 @@ External Catalog は登録した 1 組のユーザーで接続し、AIDP を使�
   `platform/deploy/suite-init.sh` がアプリ用の DB ユーザーの後・製品の配備の前に、Compute から ADMIN で接続して `platform/deploy/suite-db-user.py apply-aidp` を実行します（冪等。再配備のたびに権限を合わせ直す）。
   失敗すると `/var/log/suite-init.log` に `[suite-init] check: aidp db user NG` を出し、製品の配備と起動を続けて、最後に失敗（0 以外）を返します。
 - **パスワード**: stack の入力 `aidp_db_user_password` です。props のファイルにだけ置き、`platform/.env`・各製品の `backend/.env`・画面・output には出しません（`platform/.env` に書くのは名前の `PLATFORM_AIDP_DB_USER` だけ）。値は Terraform の state と cloud-init の user_data にも入ります。
-- **ADMIN のパスワード**: `deploy_aidp=true` のときは、既存の ADB でアプリ用の DB ユーザーを使わない構成でも `existing_adb_admin_password` が必須です（AI 機能の関連付けと、このユーザーの作成に使う）。
+- **ADMIN のパスワード**: `deploy_aidp=true` のときは、既存の ADB でアプリ用の DB ユーザーを使わない構成でも `existing_adb_admin_password` が必須です（このユーザーの作成と、`aidp_vector_db_create=false` のときの AI 機能の関連付けに使う。主 Compute を作らないときは Wallet にも使う）。
 - **名前**: `aidp_db_user_name`（既定 `ADB_AIDP_USER`）。3 製品の接続のユーザーと同じ名前にはできません。
 
 付ける権限（`python3 platform/deploy/suite-db-user.py plan-aidp` で表示できます。`CREATE SESSION`・`DATA_PUMP_DIR` の出典は公式文書 [External Catalogs](https://docs.oracle.com/en/cloud/paas/ai-data-platform/aidug/external-catalogs.html) の最小の権限）:
@@ -402,7 +407,8 @@ output（Resource Manager の「Outputs」）:
 
 新規の ADB（Lakehouse・プライベート・エンドポイント・mTLS 必須）と `deploy_aidp=true` で stack を配備して確かめました。
 当時の既定の workload は `LH`（#1558）で、この構成では AI 機能の関連付けができていました。2026-12-13 の Chicago では `LH` の ADB で AI 機能の有効化に約 65 分かかり（作成の timeout の 60 分を超える）、
-`DW` では約 3 分で `READY` になったため、stack は既定を `DW` にし、`LH` を Plan で止めています（#6436・D-6436。リージョンかサービスの版による違いかは未確認）。
+`DW` では約 3 分で `READY` になり、プライベート・エンドポイントの `DW` は終わらなかったため、stack は AI 機能に専用の公開の `DW` の ADB を作ります
+（#6442・D-6442。主 ADB の既定は `DW`〔D-6436〕。stack の ADB を関連付けるときは `LH` を Plan で止める〔D-6436〕。リージョンかサービスの版による違いかは未確認）。
 
 | 確かめたこと | 結果 |
 |---|---|
@@ -418,13 +424,13 @@ ADB の subnet の security list の「VCN の CIDR → すべての port」、�
 
 ### Oracle AI Data Platform だけを配備する（#6430）
 
-`deploy_suite=false`・`deploy_aidp=true` で、主 Compute（3 製品）を作らず、この stack の ADB を AIDP だけに使います。
-3 製品・PAF と ADB を共有しない構成で AIDP の AI 機能の関連付けを確かめるときに使います（新規の ADB を選ぶと AIDP 専用の ADB になります）。
+`deploy_suite=false`・`deploy_aidp=true` で、主 Compute（3 製品）を作らず、AIDP だけを配備します。
+AI 機能の vector DB は、既定では AIDP 専用の ADB（`aidp_vector_db_create`。D-6442）で、この stack の ADB は使いません（`aidp_vector_db_create=false` にすると、この stack の ADB を関連付けます）。
 
-- 作るもの: ADB（新規を選んだとき）・AIDP。bastion・PAF・OAC は今までどおり各自の入力で作れます（PAF は同じ ADB を使います）。
+- 作るもの: ADB（新規を選んだとき）・AIDP・AIDP 専用の vector DB（既定）。bastion・PAF・OAC は今までどおり各自の入力で作れます（PAF は同じ ADB を使います）。
 - 作らないもの: 主 Compute、アプリ用の DB ユーザー、AIDP 用の DB ユーザー（主 Compute の `suite-init.sh` が作るため）、MCP の入口の API Gateway（`deploy_mcp_gateway=true` は plan で止まります）。
   External Catalog に要る DB ユーザーは、ADMIN で手で作ります（`python3 platform/deploy/suite-db-user.py plan-aidp` の SQL）。
-- 要る入力: ADB のコンパートメントと新規 / 既存の ADB の入力、AIDP の入力。既存の ADB では `existing_adb_admin_password`（AI 機能の関連付けに使う）。
+- 要る入力: ADB のコンパートメントと新規 / 既存の ADB の入力、AIDP の入力。既存の ADB では `existing_adb_admin_password`（Wallet と、`aidp_vector_db_create=false` のときの AI 機能の関連付けに使う）。専用の vector DB では `aidp_vector_db_admin_password`。
   主 Compute・HTTPS・アプリケーション管理者・アプリ用の DB ユーザーの入力はフォームに出ません。
 - output の `application_url`・`ssh_to_instance`・製品の URL は出ません。`aidp_external_catalog_info` のユーザー名は「not created」になります。
 - 配備済みの stack で `deploy_suite` をオフにして Apply すると、主 Compute は**消されます**（オンに戻すと新しく作られます）。
