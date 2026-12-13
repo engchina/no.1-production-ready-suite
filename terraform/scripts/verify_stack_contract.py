@@ -1116,7 +1116,7 @@ def _verify_app_db_user(schema: str, variables: str, adb: str, locals_source: st
     # ADMIN のパスワードは、アプリ用の DB ユーザーか Oracle AI Data Platform（#5917）を使うときに出す。
     _require_all(
         _schema_variable(schema, "existing_adb_admin_password"),
-        ["visible:\n      or:\n        - and:\n            - deploy_suite\n            - adb_app_user_enabled\n        - deploy_aidp\n"],
+        ["visible:\n      or:\n        - and:\n            - deploy_suite\n            - adb_app_user_enabled\n        - not:\n            - deploy_suite\n        - deploy_aidp\n"],
         context="existing_adb_admin_password schema",
     )
     for name in ("existing_oracle_user", "existing_oracle_password"):
