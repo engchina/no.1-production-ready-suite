@@ -36,10 +36,10 @@ resource "oci_ai_data_platform_ai_data_platform" "suite" {
   vector_db_id           = var.aidp_ai_feature_enabled ? local.effective_adb_ocid : null
   vector_db_admin_cred   = var.aidp_ai_feature_enabled ? local.effective_adb_admin_password : null
 
-  # 作成は 20〜40 分かかることがある（provider の既定は 20 分）。
+  # 作成は 20〜40 分かかることがある。provider の実装の既定（60 分。資源の文書の 20 分とは違う）と同じ値を明示する。
   timeouts {
-    create = "90m"
-    update = "90m"
+    create = "60m"
+    update = "60m"
     delete = "60m"
   }
 

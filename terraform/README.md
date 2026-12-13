@@ -275,7 +275,7 @@ RAG・NL2SQL・Agent の機能は 3 製品のまま使い、AIDP の Knowledge B
   `aidp_default_workspace_name` と `aidp_ai_feature_enabled` は、この stack で後から変えて Apply すると、Terraform が AIDP の instance を作り直します（workspace・Notebook・AIDP が管理する表が失われる。Oracle の製品の挙動ではなく、Terraform の資源の置き換え）。
   AI 機能は、AIDP のホームの AI Integration のカードの Upgrade から、個別に後から有効にすることもできます（[AI feature enablement](https://docs.oracle.com/en/cloud/paas/ai-data-platform/aidug/ai-feature-enablement.html)）。
   ただしコンソールで有効にすると、state の `is_enable_ai_feature`（`false`）と実際の資源がずれ、そのまま stack を Apply すると Terraform が AIDP を作り直します。その後に Apply するときは、先に `aidp_ai_feature_enabled` を `true` にそろえ、Plan で AIDP が置き換え（replace）にならないことを確かめてから Apply します（置き換えが出たら Apply しない。stack は `vector_db_id`・`vector_db_admin_cred` にこの stack の ADB と ADMIN のパスワードを渡すため、コンソールで別の ADB を選んだときは差が出る）。
-- AIDP の作成は 20〜40 分かかることがあります（Osaka の実測は約 13 分。stack の timeout は 90 分）。Compute は AIDP の OCID を共通 `.env` に書くため、AIDP の後に作られます。
+- AIDP の作成は 20〜40 分かかることがあります（Osaka の実測は約 13 分。stack の timeout は 60 分）。Compute は AIDP の OCID を共通 `.env` に書くため、AIDP の後に作られます。
 - **AI 機能を有効にすると、AIDP は ADB の ADMIN の資格情報を持ちます。** AIDP は ADB に自分の schema（`AIDP_<id>_KB_WRITE` など）を作り、
   ADMIN で接続する External Catalog（`vector_db_<DB 名>`）とプライベートの workspace（`Pvt_vector_db_<DB 名>`）を自動で作ります（実環境で確認）。
   この catalog を使える AIDP の利用者は、ADMIN の権限で ADB（3 製品のシステムの表を含む）を読み書きできます。**`vector_db_<DB 名>` の catalog の権限を、AIDP の管理者以外に付けないでください**
