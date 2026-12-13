@@ -354,7 +354,7 @@ External Catalog は登録した 1 組のユーザーで接続し、AIDP を使�
   `platform/deploy/suite-init.sh` がアプリ用の DB ユーザーの後・製品の配備の前に、Compute から ADMIN で接続して `platform/deploy/suite-db-user.py apply-aidp` を実行します（冪等。再配備のたびに権限を合わせ直す）。
   失敗すると `/var/log/suite-init.log` に `[suite-init] check: aidp db user NG` を出し、製品の配備と起動を続けて、最後に失敗（0 以外）を返します。
 - **パスワード**: stack の入力 `aidp_db_user_password` です。props のファイルにだけ置き、`platform/.env`・各製品の `backend/.env`・画面・output には出しません（`platform/.env` に書くのは名前の `PLATFORM_AIDP_DB_USER` だけ）。値は Terraform の state と cloud-init の user_data にも入ります。
-- **ADMIN のパスワード**: `deploy_aidp=true` のときは、既存の ADB でアプリ用の DB ユーザーを使わない構成でも `existing_adb_admin_password` が必須です（AI 機能の関連付けと、このユーザーの作成に使う）。
+- **ADMIN のパスワード**: `deploy_aidp=true` のときは、既存の ADB でアプリ用の DB ユーザーを使わない構成でも `existing_adb_admin_password` が必須です（このユーザーの作成と、`aidp_vector_db_create=false` のときの AI 機能の関連付けに使う。主 Compute を作らないときは Wallet にも使う）。
 - **名前**: `aidp_db_user_name`（既定 `ADB_AIDP_USER`）。3 製品の接続のユーザーと同じ名前にはできません。
 
 付ける権限（`python3 platform/deploy/suite-db-user.py plan-aidp` で表示できます。`CREATE SESSION`・`DATA_PUMP_DIR` の出典は公式文書 [External Catalogs](https://docs.oracle.com/en/cloud/paas/ai-data-platform/aidug/external-catalogs.html) の最小の権限）:
@@ -424,13 +424,13 @@ ADB の subnet の security list の「VCN の CIDR → すべての port」、�
 
 ### Oracle AI Data Platform だけを配備する（#6430）
 
-`deploy_suite=false`・`deploy_aidp=true` で、主 Compute（3 製品）を作らず、この stack の ADB を AIDP だけに使います。
-3 製品・PAF と ADB を共有しない構成で AIDP の AI 機能の関連付けを確かめるときに使います（新規の ADB を選ぶと AIDP 専用の ADB になります）。
+`deploy_suite=false`・`deploy_aidp=true` で、主 Compute（3 製品）を作らず、AIDP だけを配備します。
+AI 機能の vector DB は、既定では AIDP 専用の ADB（`aidp_vector_db_create`。D-6442）で、この stack の ADB は使いません（`aidp_vector_db_create=false` にすると、この stack の ADB を関連付けます）。
 
-- 作るもの: ADB（新規を選んだとき）・AIDP。bastion・PAF・OAC は今までどおり各自の入力で作れます（PAF は同じ ADB を使います）。
+- 作るもの: ADB（新規を選んだとき）・AIDP・AIDP 専用の vector DB（既定）。bastion・PAF・OAC は今までどおり各自の入力で作れます（PAF は同じ ADB を使います）。
 - 作らないもの: 主 Compute、アプリ用の DB ユーザー、AIDP 用の DB ユーザー（主 Compute の `suite-init.sh` が作るため）、MCP の入口の API Gateway（`deploy_mcp_gateway=true` は plan で止まります）。
   External Catalog に要る DB ユーザーは、ADMIN で手で作ります（`python3 platform/deploy/suite-db-user.py plan-aidp` の SQL）。
-- 要る入力: ADB のコンパートメントと新規 / 既存の ADB の入力、AIDP の入力。既存の ADB では `existing_adb_admin_password`（AI 機能の関連付けに使う）。
+- 要る入力: ADB のコンパートメントと新規 / 既存の ADB の入力、AIDP の入力。既存の ADB では `existing_adb_admin_password`（Wallet と、`aidp_vector_db_create=false` のときの AI 機能の関連付けに使う）。専用の vector DB では `aidp_vector_db_admin_password`。
   主 Compute・HTTPS・アプリケーション管理者・アプリ用の DB ユーザーの入力はフォームに出ません。
 - output の `application_url`・`ssh_to_instance`・製品の URL は出ません。`aidp_external_catalog_info` のユーザー名は「not created」になります。
 - 配備済みの stack で `deploy_suite` をオフにして Apply すると、主 Compute は**消されます**（オンに戻すと新しく作られます）。

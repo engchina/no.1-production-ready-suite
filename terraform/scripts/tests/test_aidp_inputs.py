@@ -51,8 +51,8 @@ class AidpPreconditionTests(unittest.TestCase):
         if lifecycle is None:
             raise AssertionError("aidp.tf の precondition がない")
         # D-6442: vector DB の選択の locals も aidp.tf の定義をそのまま使う（写しにしない）。
-        vector_db_locals = re.findall(r"(?m)^  aidp_vector_db_(?:on_stack_adb|dedicated)\s*=.*$", source)
-        if len(vector_db_locals) != 2:
+        vector_db_locals = re.findall(r"(?m)^  aidp_vector_db_dedicated\s*=.*$", source)
+        if len(vector_db_locals) != 1:
             raise AssertionError("aidp.tf の vector DB の選択の locals がない")
         (cls.cwd / "main.tf").write_text(
             'variable "deploy_suite" { type = bool }\n'
@@ -134,13 +134,12 @@ class AidpPreconditionTests(unittest.TestCase):
         # 主 Compute を作らない配備（#6430）は AIDP 用の DB ユーザーを作らないので、その入力を求めない。
         result = self.plan(deploy_suite=False, aidp_db_user_password="", effective_oracle_user="ADB_AIDP_USER")
         self.assertEqual(result.returncode, 0, result.stdout)
-        # stack の ADB を vector DB にするときは、関連付けに ADB の ADMIN のパスワードが要る。
-        self.assert_rejected(
-            "existing_adb_admin_password", deploy_suite=False, create_new_adb=False, aidp_vector_db_create=False
-        )
-        # D-6442: 専用の vector DB なら、主 Compute を作らない構成では既存の ADB の ADMIN のパスワードは要らない。
-        result = self.plan(deploy_suite=False, create_new_adb=False)
-        self.assertEqual(result.returncode, 0, result.stdout)
+        # 既存の ADB の ADMIN のパスワードは今までどおり要る（Wallet・stack の ADB の関連付け。専用の vector DB でも同じ）。
+        for create in (True, False):
+            with self.subTest(aidp_vector_db_create=create):
+                self.assert_rejected(
+                    "existing_adb_admin_password", deploy_suite=False, create_new_adb=False, aidp_vector_db_create=create
+                )
 
     def test_dedicated_vector_db_requires_its_admin_password(self) -> None:
         # D-6442: 専用の vector DB の ADMIN のパスワードは主 ADB と別に入力する。

@@ -367,7 +367,7 @@ variables:
             - deploy_aidp
             - deploy_paf
     title: "既存の ADB の ADMIN パスワード"
-    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AI 機能の関連付けと AIDP 用の DB ユーザーの作成にも使います（必須）。Private Agent Factory を配備するときは、PAF の専用 VM が初回起動で PAF 専用の DB ユーザーを作るのに使います（必須。主 Compute と同じく cloud-init で専用 VM に渡します）。主 Compute を作らないとき（Production Ready Suite を配備しない）は、Wallet の作成に使います（必須）。単一引用符は使えません。"
+    description: "アプリ用の DB ユーザーを作るために、Compute が配備のときに ADMIN で接続します（ADB には Compute から接続します）。platform/.env・各製品の .env には書かず、Compute の root だけが読める /u01/aipoc/props/adb_admin.env に置きます。Oracle AI Data Platform を配備するときは、AIDP 用の DB ユーザーの作成と、「AIDP 専用の vector DB を作る」をオフにしたときの AI 機能の関連付けにも使います（必須）。Private Agent Factory を配備するときは、PAF の専用 VM が初回起動で PAF 専用の DB ユーザーを作るのに使います（必須。主 Compute と同じく cloud-init で専用 VM に渡します）。主 Compute を作らないとき（Production Ready Suite を配備しない）は、Wallet の作成に使います（必須）。単一引用符は使えません。"
     confirmation: true
 
   existing_oracle_user:

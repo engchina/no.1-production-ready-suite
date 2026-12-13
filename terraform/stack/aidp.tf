@@ -14,8 +14,7 @@
 locals {
   aidp_db_user = upper(trimspace(var.aidp_db_user_name))
   # AI 機能が stack の ADB を vector DB にするか（D-6442。既定は専用の ADB を作る）。
-  aidp_vector_db_on_stack_adb = var.deploy_aidp && var.aidp_ai_feature_enabled && !var.aidp_vector_db_create
-  aidp_vector_db_dedicated    = var.deploy_aidp && var.aidp_ai_feature_enabled && var.aidp_vector_db_create
+  aidp_vector_db_dedicated = var.deploy_aidp && var.aidp_ai_feature_enabled && var.aidp_vector_db_create
   # AI 機能に関連付ける ADB の workload（専用は DW、stack の新規は入力、既存は ADB の値）。LH では有効化が作成の timeout を超える（D-6436）。
   aidp_vector_db_workload = var.aidp_vector_db_create ? "DW" : local.create_new_adb ? var.adb_workload : try(data.oci_database_autonomous_database.selected_existing_adb[0].db_workload, "")
   aidp_ocid               = var.deploy_aidp ? oci_ai_data_platform_ai_data_platform.suite[0].id : ""
@@ -55,8 +54,8 @@ resource "oci_ai_data_platform_ai_data_platform" "suite" {
       error_message = "Oracle AI Data Platform の IAM policy を設定してから、aidp_iam_policies_confirmed を true にしてください（要る policy は terraform/README.md「Oracle AI Data Platform」。stack は policy を作りません）。"
     }
     precondition {
-      condition     = local.create_new_adb || trimspace(var.existing_adb_admin_password) != "" || !(var.deploy_suite || local.aidp_vector_db_on_stack_adb)
-      error_message = "既存の Autonomous AI Database の ADMIN のパスワード（existing_adb_admin_password）が必要です（AIDP 用の DB ユーザーの作成と、stack の ADB を vector DB にするときの関連付けに使います）。"
+      condition     = local.create_new_adb || trimspace(var.existing_adb_admin_password) != ""
+      error_message = "deploy_aidp=true のときは、既存の Autonomous AI Database の ADMIN のパスワード（existing_adb_admin_password）が必要です（AIDP 用の DB ユーザーの作成・主 Compute を作らないときの Wallet・stack の ADB を vector DB にするときの関連付けに使います）。"
     }
     precondition {
       condition     = !local.aidp_vector_db_dedicated || trimspace(var.aidp_vector_db_admin_password) != ""

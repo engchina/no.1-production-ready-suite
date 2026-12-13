@@ -1859,8 +1859,8 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
             "vector_db_admin_cred = !var.aidp_ai_feature_enabled ? null : var.aidp_vector_db_create ? var.aidp_vector_db_admin_password : local.effective_adb_admin_password",
             # stack は IAM policy を作らない。未確認なら plan で止める。
             "condition = var.aidp_iam_policies_confirmed",
-            # 既存の ADB の ADMIN のパスワードは、AIDP 用の DB ユーザーを作るか、stack の ADB を vector DB にするときに必須。
-            'condition = local.create_new_adb || trimspace(var.existing_adb_admin_password) != "" || !(var.deploy_suite || local.aidp_vector_db_on_stack_adb)',
+            # 既存の ADB の ADMIN のパスワードは、既存の ADB でアプリ用の DB ユーザーを使わない構成でも必須（専用の vector DB でも）。
+            'condition = local.create_new_adb || trimspace(var.existing_adb_admin_password) != ""',
             'condition = !local.aidp_vector_db_dedicated || trimspace(var.aidp_vector_db_admin_password) != ""',
             'condition = !var.deploy_suite || trimspace(var.aidp_db_user_password) != ""',
             "condition = !var.deploy_suite || local.aidp_db_user != upper(trimspace(local.effective_oracle_user))",
