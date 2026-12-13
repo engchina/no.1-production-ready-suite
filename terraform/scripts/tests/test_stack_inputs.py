@@ -66,14 +66,14 @@ class StackInputTests(unittest.TestCase):
             re.findall(r'^      - "([^"]+)"$', block, re.MULTILINE),
             ["OLTP", "AJD", "DW", "LH"],
         )
-        # D-6436: 既定は DW（LH の ADB では AIDP の AI 機能の有効化が作成の timeout を超える）。
-        self.assertIn('default: "DW"', block)
+        # D-6442: 既定は LH（D-6436 の DW を戻す。AIDP の AI 機能は専用の DW の ADB を使う）。
+        self.assertIn('default: "LH"', block)
 
-    def test_default_is_dw_lakehouse(self) -> None:
-        # D-6436: 既定は DW（コンソールの表示は LH と同じ「レイクハウス」）。
+    def test_default_is_lh_lakehouse(self) -> None:
+        # D-6442: 既定は LH。
         result = self.plan()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn('workload = "DW"', result.stdout)
+        self.assertIn('workload = "LH"', result.stdout)
         self.assertRegex(result.stdout, r'region\s*= "us-chicago-1"')
 
     def test_supported_workloads(self) -> None:

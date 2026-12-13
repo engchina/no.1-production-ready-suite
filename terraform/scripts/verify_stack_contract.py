@@ -680,8 +680,8 @@ def _verify_schema(schema: str, variables: str) -> None:
     workload = _schema_variable(schema, "adb_workload")
     _require_all(
         workload,
-        # D-6436: 既定は DW。LH は既存の stack の値を壊さないため選択肢に残す。
-        ['- "OLTP"', '- "AJD"', '- "DW"', '- "LH"', 'default: "DW"'],
+        # D-6442: 既定は LH（D-6436 の DW を戻す）。DW も選択肢に残す。
+        ['- "OLTP"', '- "AJD"', '- "DW"', '- "LH"', 'default: "LH"'],
         context="adb_workload schema",
     )
     if '- "APEX"' in workload:
@@ -763,7 +763,7 @@ def _verify_schema(schema: str, variables: str) -> None:
 def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str, outputs: str) -> None:
     _require_all(
         _terraform_variable(variables, "adb_workload"),
-        ['default     = "DW"', 'contains(["OLTP", "AJD", "DW", "LH"], var.adb_workload)'],
+        ['default     = "LH"', 'contains(["OLTP", "AJD", "DW", "LH"], var.adb_workload)'],
         context="adb_workload",
     )
     _require_all(_terraform_variable(variables, "adb_db_version"), ['default     = "26ai"'], context="adb_db_version")
@@ -1784,6 +1784,8 @@ AIDP_VARIABLES = [
     "aidp_display_name",
     "aidp_default_workspace_name",
     "aidp_ai_feature_enabled",
+    "aidp_vector_db_create",
+    "aidp_vector_db_admin_password",
     "aidp_db_user_name",
     "aidp_db_user_password",
     "aidp_db_user_write_enabled",
@@ -1792,6 +1794,7 @@ AIDP_BOOL_DEFAULTS = {
     "deploy_aidp": "false",
     "aidp_iam_policies_confirmed": "false",
     "aidp_ai_feature_enabled": "true",
+    "aidp_vector_db_create": "true",
     "aidp_db_user_write_enabled": "true",
 }
 AIDP_OUTPUTS = [
@@ -1834,7 +1837,13 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
     _require_all(_schema_variable(schema, "deploy_aidp"), ["visible: true"], context="deploy_aidp schema")
     for name in AIDP_VARIABLES[1:]:
         # AIDP 用の DB ユーザーは主 Compute が作るので、主 Compute を作るときだけ出す（#6430）。
-        expected = "visible:\n      and:\n        - deploy_aidp\n        - deploy_suite" if name.startswith("aidp_db_user_") else "visible: deploy_aidp"
+        if name.startswith("aidp_db_user_"):
+            expected = "visible:\n      and:\n        - deploy_aidp\n        - deploy_suite"
+        elif name.startswith("aidp_vector_db_"):
+            # D-6442: AI 機能を使うときだけ出す。パスワードは専用の vector DB を作るときだけ。
+            expected = "visible:\n      and:\n        - deploy_aidp\n        - aidp_ai_feature_enabled"
+        else:
+            expected = "visible: deploy_aidp"
         _require_all(_schema_variable(schema, name), [expected], context=f"{name} schema")
 
     normalized = re.sub(r"[ \t]+", " ", aidp)
@@ -1843,26 +1852,35 @@ def _verify_aidp(schema: str, variables: str, aidp: str, locals_source: str, out
         [
             'resource "oci_ai_data_platform_ai_data_platform" "suite" {',
             "count = var.deploy_aidp ? 1 : 0",
-            # 置き場所は ADB のコンパートメント。vector DB は stack の ADB（新規 / 既存）。
+            # 置き場所は ADB のコンパートメント。vector DB は既定で専用の ADB、オフなら stack の ADB（新規 / 既存。D-6442）。
             "compartment_id = var.adb_compartment_ocid",
             "is_enable_ai_feature = var.aidp_ai_feature_enabled",
-            "vector_db_id = var.aidp_ai_feature_enabled ? local.effective_adb_ocid : null",
-            "vector_db_admin_cred = var.aidp_ai_feature_enabled ? local.effective_adb_admin_password : null",
+            "vector_db_id = !var.aidp_ai_feature_enabled ? null : var.aidp_vector_db_create ? oci_database_autonomous_database.aidp_vector_db[0].id : local.effective_adb_ocid",
+            "vector_db_admin_cred = !var.aidp_ai_feature_enabled ? null : var.aidp_vector_db_create ? var.aidp_vector_db_admin_password : local.effective_adb_admin_password",
             # stack は IAM policy を作らない。未確認なら plan で止める。
             "condition = var.aidp_iam_policies_confirmed",
-            # ADMIN のパスワードは、既存の ADB でアプリ用の DB ユーザーを使わない構成でも必須。
-            'condition = local.create_new_adb || trimspace(var.existing_adb_admin_password) != ""',
+            # 既存の ADB の ADMIN のパスワードは、AIDP 用の DB ユーザーを作るか、stack の ADB を vector DB にするときに必須。
+            'condition = local.create_new_adb || trimspace(var.existing_adb_admin_password) != "" || !(var.deploy_suite || local.aidp_vector_db_on_stack_adb)',
+            'condition = !local.aidp_vector_db_dedicated || trimspace(var.aidp_vector_db_admin_password) != ""',
             'condition = !var.deploy_suite || trimspace(var.aidp_db_user_password) != ""',
             "condition = !var.deploy_suite || local.aidp_db_user != upper(trimspace(local.effective_oracle_user))",
             "aidp_db_user = upper(trimspace(var.aidp_db_user_name))",
             # D-6436: LH の ADB では AI 機能の有効化が作成の timeout を超える。新規は入力、既存は ADB の workload で Plan に止める。
-            "aidp_vector_db_workload = local.create_new_adb ? var.adb_workload : try(data.oci_database_autonomous_database.selected_existing_adb[0].db_workload, \"\")",
+            "aidp_vector_db_workload = var.aidp_vector_db_create ? \"DW\" : local.create_new_adb ? var.adb_workload : try(data.oci_database_autonomous_database.selected_existing_adb[0].db_workload, \"\")",
             'condition = !var.aidp_ai_feature_enabled || local.aidp_vector_db_workload != "LH"',
         ],
         context="aidp.tf",
     )
-    if len(re.findall(r'(?m)^resource "', aidp)) != 1:
-        raise AssertionError("aidp.tf must create only the Oracle AI Data Platform Workbench instance")
+    # aidp.tf が作るのは AIDP と、専用の vector DB（D-6442）とその名前の接尾辞だけ。
+    resources = re.findall(r'(?m)^resource "([^"]+)" "([^"]+)"', aidp)
+    if sorted(resources) != sorted(
+        [
+            ("oci_ai_data_platform_ai_data_platform", "suite"),
+            ("oci_database_autonomous_database", "aidp_vector_db"),
+            ("random_string", "aidp_vector_db_suffix"),
+        ]
+    ):
+        raise AssertionError(f"aidp.tf must create only AIDP and its dedicated vector database: {resources}")
     # 画面の host は「alias key ＋ リージョンの符号」。符号は対応リージョンの分だけ持つ（region の validation と同じ集合）。
     region_keys = dict(re.findall(r'(?m)^    "([a-z0-9-]+)"\s*=\s*"([a-z]{3})"$', aidp))
     if set(region_keys) != set(SUPPORTED_REGIONS):

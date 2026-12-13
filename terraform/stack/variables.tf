@@ -171,10 +171,10 @@ variable "adb_password" {
 }
 
 variable "adb_workload" {
-  # DW と LH はどちらもコンソールでは「レイクハウス」。AIDP の AI 機能は LH の ADB では有効化に約 65 分かかり、作成の timeout（60 分）を超える（D-6436）。
-  description = "Autonomous AI Database workload type. DW (Lakehouse) is the default; Oracle AI Data Platform AI features require DW."
+  # DW と LH はどちらもコンソールでは「レイクハウス」。主 ADB の既定は LH。AIDP の AI 機能は既定で専用の DW の ADB を使う（D-6442）。
+  description = "Autonomous AI Database workload type. LH (Lakehouse) is the default."
   type        = string
-  default     = "DW"
+  default     = "LH"
 
   validation {
     condition     = contains(["OLTP", "AJD", "DW", "LH"], var.adb_workload)
@@ -834,9 +834,36 @@ variable "aidp_default_workspace_name" {
 }
 
 variable "aidp_ai_feature_enabled" {
-  description = "Enable the AI features (Knowledge Base and Agents) of Oracle AI Data Platform and use the Autonomous AI Database of this stack as the vector database. Changing it later re-creates the instance."
+  description = "Enable the AI features (Knowledge Base and Agents) of Oracle AI Data Platform. Changing it later re-creates the instance."
   type        = bool
   default     = true
+}
+
+variable "aidp_vector_db_create" {
+  # D-6442: 既定は AIDP 専用の vector DB（DW・公開）を作る。stack の ADB（LH・プライベート）では AI 機能の有効化が終わらない。
+  description = "Create a dedicated Autonomous AI Database (DW, public endpoint, 1-day backups, no auto scaling) as the vector database of the AI features. When false, the Autonomous AI Database of this stack is used."
+  type        = bool
+  default     = true
+}
+
+variable "aidp_vector_db_admin_password" {
+  description = "ADMIN password of the dedicated vector database. 12 to 30 characters with at least one uppercase letter, one lowercase letter and one digit; must not contain double quotes, single quotes or the word admin."
+  type        = string
+  sensitive   = true
+  default     = ""
+
+  validation {
+    condition = var.aidp_vector_db_admin_password == "" || (
+      length(var.aidp_vector_db_admin_password) >= 12
+      && length(var.aidp_vector_db_admin_password) <= 30
+      && can(regex("[A-Z]", var.aidp_vector_db_admin_password))
+      && can(regex("[a-z]", var.aidp_vector_db_admin_password))
+      && can(regex("[0-9]", var.aidp_vector_db_admin_password))
+      && !can(regex("[\"'\r\n]", var.aidp_vector_db_admin_password))
+      && !strcontains(lower(var.aidp_vector_db_admin_password), "admin")
+    )
+    error_message = "aidp_vector_db_admin_password must be 12 to 30 characters, include an uppercase letter, a lowercase letter and a digit, and must not contain double quotes, single quotes, line breaks or the word admin."
+  }
 }
 
 variable "aidp_db_user_name" {
