@@ -6,7 +6,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,6 +39,7 @@ from app.features.nl2sql.models import (
     RewriteRequest,
     SafetyReport,
     SampleDataMutationRequest,
+    SampleDataset,
     SampleDataStep,
     SchemaCatalog,
     SchemaColumn,
@@ -56,6 +57,7 @@ from app.features.nl2sql.oracle_adapter import (
     _extract_select_statement,
 )
 from app.features.nl2sql.router import is_select_only
+from app.features.nl2sql.sample_datasets import SAMPLE_DATASETS
 from app.features.nl2sql.service import (
     GeneratedSql,
     Nl2SqlService,
@@ -483,17 +485,22 @@ class _SampleAdminOracleAdapter(_FakeRuntimeOracleAdapter):
                 )
         return results
 
+    def fetch_domain_types(self, names: Sequence[str]) -> dict[str, str]:
+        # サンプルが作った DOMAIN と同じ型を返す（利用者の同名の DOMAIN は無い）。
+        domains = SAMPLE_DATASETS[SampleDataset.HR].domains
+        return {name: domains[name] for name in names if name in domains}
+
     def fetch_catalog(
         self,
         *,
         object_keys: set[tuple[str, str]] | None = None,
     ) -> SchemaCatalog:
         current_owner = get_settings().oracle_user.strip().upper() or "APP"
-        # 導入判定は種類と列構成で行うため、人事サンプル DDL と同じ構成の object を返す。
+        # 導入判定は種類と列構成で行うため、人事サンプルの manifest と同じ構成の object を返す。
         ddl = Nl2SqlService(store=MemoryNl2SqlStore())
         sample_tables = [
             item.model_copy(update={"owner": current_owner})
-            for item in (*ddl._sample_tables_from_ddl(), *ddl._sample_views_from_ddl())
+            for item in ddl._sample_schema_tables(SampleDataStep.ALL)
         ]
         if object_keys:
             requested = {(owner.upper(), object_name.upper()) for owner, object_name in object_keys}
@@ -2654,9 +2661,10 @@ def test_sample_data_oracle_fake_import_and_repeated_delete_warning() -> None:
     assert adapter.ignored_error_codes == [frozenset({"ORA-00955", "ORA-00001"})]
     assert any("CREATE TABLE DEPARTMENT" in statement for statement in adapter.admin_statements)
     assert len(adapter.admin_statements) > 5
-    assert adapter.admin_statements[0].startswith("CREATE TABLE DEPARTMENT")
-    assert adapter.admin_statements[1].startswith("CREATE TABLE EMPLOYEE")
-    assert adapter.admin_statements[2].startswith("CREATE TABLE PROJECT")
+    assert adapter.admin_statements[0].startswith("CREATE DOMAIN IF NOT EXISTS HR_EMAIL_ADDRESS")
+    assert adapter.admin_statements[1].startswith("CREATE TABLE DEPARTMENT")
+    assert adapter.admin_statements[2].startswith("CREATE TABLE EMPLOYEE")
+    assert adapter.admin_statements[3].startswith("CREATE TABLE PROJECT")
     assert not any(
         "CREATE TABLE DEPARTMENT" in statement and "CREATE TABLE EMPLOYEE" in statement
         for statement in adapter.admin_statements
@@ -2669,6 +2677,7 @@ def test_sample_data_oracle_fake_import_and_repeated_delete_warning() -> None:
         "DEPARTMENT",
         "EMPLOYEE",
         "PROJECT",
+        "EMPLOYEE_PROJECT",
         "V_EMP_DEPT",
         "V_DEPT_PROJECT",
     ]
@@ -2760,7 +2769,8 @@ def test_sample_data_deterministic_scopes_require_base_tables_and_keep_table_cou
         column.column_name for table in table_lookup.values() for column in table.columns
     }
     assert any(
-        "REFERENCES DEPARTMENT" in constraint for constraint in table_lookup["EMPLOYEE"].constraints
+        detail.referenced_table == "DEPARTMENT"
+        for detail in table_lookup["EMPLOYEE"].constraint_details
     )
 
     loaded = service.import_sample_data(

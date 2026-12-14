@@ -403,6 +403,7 @@ from .models import (
     SchemaCatalogHead,
     SchemaColumn,
     SchemaColumnProfile,
+    SchemaConstraintDetail,
     SchemaObjectDetail,
     SchemaObjectPage,
     SchemaObjectSummary,
@@ -1228,8 +1229,6 @@ class _SampleObjectState:
     imported: list[str] = field(default_factory=list)
     # 現行名だが種類・列構成が異なる（利用者のオブジェクトとみなす）もの。
     conflicts: list[str] = field(default_factory=list)
-    # 旧名（接頭辞付き）で、サンプル定義と構成が一致するもの。削除対象に含める。
-    legacy: list[str] = field(default_factory=list)
 
 
 _SYNTHETIC_DATA_UNSUPPORTED_DATA_TYPES = {
@@ -7237,15 +7236,6 @@ class Nl2SqlService:
         state = self._sample_object_state(dataset, warnings=warnings)
         if state.conflicts:
             warnings.append(self._sample_conflict_message(state.conflicts))
-        if state.legacy:
-            warnings.append(
-                "旧名のサンプルデータ（"
-                + ", ".join(state.legacy)
-                + "）が残っています。削除を実行すると旧名のオブジェクトも削除します。"
-            )
-            sql["delete"] = (
-                self._sample_legacy_drop_statements(dataset, state.legacy) + sql["delete"]
-            )
         sample_owner = self._current_schema_owner()
         return SampleDataInfo(
             runtime="oracle" if self._use_oracle_runtime() else "deterministic",
@@ -7264,7 +7254,6 @@ class Nl2SqlService:
             ],
             imported_objects=state.imported,
             conflicting_objects=state.conflicts,
-            legacy_objects=state.legacy,
             sql=sql,
             warnings=warnings,
         )
@@ -7415,8 +7404,6 @@ class Nl2SqlService:
         state, guard_status, guard_error = (
             (None, "", "") if confirmation_error else self._sample_mutation_state(dataset)
         )
-        legacy = state.legacy if state is not None else []
-        statements = self._sample_legacy_drop_statements(dataset, legacy) + statements
         if confirmation_error:
             warnings.append(confirmation_error)
             results = self._statement_results(
@@ -7468,7 +7455,7 @@ class Nl2SqlService:
                     try:
                         self._record_admin_audit(
                             operation="sample_data_delete",
-                            target=",".join([*legacy, *SAMPLE_DATASETS[dataset].objects]),
+                            target=",".join(SAMPLE_DATASETS[dataset].objects),
                             executed=True,
                             reason=request.reason or "sql-assist-sample-delete",
                             detail={
@@ -7498,10 +7485,9 @@ class Nl2SqlService:
                         expected_state="absent",
                         source="sample_data_delete",
                         warnings=warnings,
-                        legacy_objects=legacy,
                     )
             if executed:
-                self._remove_sample_from_state(dataset, legacy_objects=legacy)
+                self._remove_sample_from_state(dataset)
                 try:
                     self._persist_local_catalog()
                 except (Nl2SqlPersistenceUnavailable, Nl2SqlRepositoryOperationFailed) as exc:
@@ -7510,7 +7496,7 @@ class Nl2SqlService:
             warnings.append(blocker)
             results = self._statement_results(statements, status="blocked", error_message=blocker)
         else:
-            self._remove_sample_from_state(dataset, legacy_objects=legacy)
+            self._remove_sample_from_state(dataset)
             results = self._statement_results(statements, status="applied_to_local_state")
             executed = True
             self._persist_local_catalog()
@@ -7578,7 +7564,6 @@ class Nl2SqlService:
         expected_state: Literal["present", "absent"],
         source: str,
         warnings: list[str],
-        legacy_objects: Sequence[str] = (),
     ) -> tuple[str, bool, str]:
         definition = SAMPLE_DATASETS[dataset]
         object_names: list[tuple[str, Literal["table", "view"]]] = []
@@ -7586,9 +7571,6 @@ class Nl2SqlService:
             object_names.extend((name, "table") for name in definition.tables)
         if step in {SampleDataStep.VIEWS, SampleDataStep.ALL}:
             object_names.extend((name, "view") for name in definition.views)
-        for name in legacy_objects:
-            is_view = definition.legacy_names[name] in definition.views
-            object_names.append((name, "view" if is_view else "table"))
         targets: list[SchemaRefreshTargetObject] = []
         for name, object_type in object_names:
             target = self._schema_refresh_target_for_object_name(
@@ -7682,14 +7664,13 @@ class Nl2SqlService:
         self, dataset: SampleDataset, *, current_owner: str
     ) -> _SampleObjectState:
         definition = SAMPLE_DATASETS[dataset]
-        object_keys = {
-            (current_owner, name) for name in (*definition.objects, *definition.legacy_names)
-        }
+        object_keys = {(current_owner, name) for name in definition.objects}
         catalog = self._oracle_adapter.fetch_catalog(object_keys=object_keys)
         return self._sample_object_state_from_catalog(
             catalog,
             dataset=dataset,
             current_owner=current_owner,
+            domain_types=self._oracle_adapter.fetch_domain_types(list(definition.domains)),
         )
 
     def _sample_mutation_state(
@@ -7728,33 +7709,18 @@ class Nl2SqlService:
             "このサンプルデータの取り込み・削除は実行しません。"
         )
 
-    def _sample_object_signatures(
-        self, dataset: SampleDataset
-    ) -> dict[str, tuple[bool, frozenset[str]]]:
-        """サンプル定義の DDL から、名前 → (ビューか, 列名集合) を得る。"""
-
-        return {
-            table.table_name: (
-                table.table_type.lower() == "view",
-                frozenset(column.column_name.upper() for column in table.columns),
-            )
-            for table in (
-                *self._sample_tables_from_ddl(dataset),
-                *self._sample_views_from_ddl(dataset),
-            )
-        }
-
     def _sample_object_state_from_catalog(
         self,
         catalog: SchemaCatalog,
         *,
         dataset: SampleDataset = SampleDataset.HR,
         current_owner: str,
+        domain_types: Mapping[str, str] | None = None,
     ) -> _SampleObjectState:
-        # 名前の接頭辞ではなく、種類と列構成がサンプル定義と完全一致するかでサンプル由来を判定する。
-        # 利用者が同名の表を持つ場合に DROP や INSERT を適用しないための安全策。
+        # 種類と列構成がサンプルの manifest と完全一致するかでサンプル由来を判定する。利用者が
+        # 同名の表を持つ場合（旧版のサンプルを含む）に DROP や INSERT を適用しない。
         definition = SAMPLE_DATASETS[dataset]
-        signatures = self._sample_object_signatures(dataset)
+        signatures = definition.signatures
         owner_key = current_owner.upper()
         found = {
             table.table_name.upper(): (
@@ -7769,27 +7735,12 @@ class Nl2SqlService:
             if name in found:
                 target = state.imported if found[name] == signatures.get(name) else state.conflicts
                 target.append(name)
-        for legacy_name, name in definition.legacy_names.items():
-            if legacy_name in found and found[legacy_name] == signatures.get(name):
-                state.legacy.append(legacy_name)
+        # サンプルが作る DOMAIN も同じ考え方で分ける。同名で型が違う DOMAIN は利用者のものとみなし、
+        # 削除の DROP DOMAIN で消さないよう操作を止める。目録の無い決定論ランタイムでは見ない。
+        for name, data_type in (domain_types or {}).items():
+            if definition.domains.get(name) != data_type:
+                state.conflicts.append(name)
         return state
-
-    def _sample_legacy_drop_statements(
-        self, dataset: SampleDataset, legacy_objects: Sequence[str]
-    ) -> list[str]:
-        definition = SAMPLE_DATASETS[dataset]
-        present = set(legacy_objects)
-        views = [
-            f"DROP VIEW {legacy}"
-            for legacy, name in definition.legacy_names.items()
-            if legacy in present and name in definition.views
-        ]
-        tables = [
-            f"DROP TABLE {legacy} CASCADE CONSTRAINTS PURGE"
-            for legacy, name in reversed(definition.legacy_names.items())
-            if legacy in present and name in definition.tables
-        ]
-        return views + tables
 
     def _sample_cached_catalog(self, *, warnings: list[str] | None = None) -> SchemaCatalog:
         try:
@@ -7878,17 +7829,9 @@ class Nl2SqlService:
             }
         )
 
-    def _remove_sample_from_state(
-        self,
-        dataset: SampleDataset = SampleDataset.HR,
-        *,
-        legacy_objects: Sequence[str] = (),
-    ) -> None:
+    def _remove_sample_from_state(self, dataset: SampleDataset = SampleDataset.HR) -> None:
         current_owner = self._current_schema_owner()
-        sample_keys = {
-            (current_owner.upper(), name)
-            for name in (*SAMPLE_DATASETS[dataset].objects, *legacy_objects)
-        }
+        sample_keys = {(current_owner.upper(), name) for name in SAMPLE_DATASETS[dataset].objects}
         self._catalog = self._catalog.model_copy(
             update={
                 "refreshed_at": _utc_now(),
@@ -7971,191 +7914,61 @@ class Nl2SqlService:
     def _sample_schema_tables(
         self, step: SampleDataStep, dataset: SampleDataset = SampleDataset.HR
     ) -> list[SchemaTable]:
+        """ローカルの決定論ランタイムの目録に入れるサンプルの表・ビュー（manifest から作る）。"""
+
         current_owner = self._current_schema_owner()
-        tables: list[SchemaTable] = []
-        if step in {SampleDataStep.TABLES, SampleDataStep.ALL}:
-            tables.extend(self._sample_tables_from_ddl(dataset))
-        if step in {SampleDataStep.VIEWS, SampleDataStep.ALL}:
-            tables.extend(self._sample_views_from_ddl(dataset))
-        if step in {SampleDataStep.DATA, SampleDataStep.ALL}:
-            row_counts = self._sample_row_counts(dataset)
-            if not tables:
-                tables.extend(
-                    table
-                    for table in self._catalog.tables
-                    if (table.owner or current_owner).upper() == current_owner
-                    and table.table_name in SAMPLE_DATASETS[dataset].tables
-                )
-            tables = [
-                table.model_copy(
-                    update={"row_count": row_counts.get(table.table_name, table.row_count)}
-                )
-                for table in tables
+        definition = SAMPLE_DATASETS[dataset]
+        with_rows = step in {SampleDataStep.DATA, SampleDataStep.ALL}
+        if step == SampleDataStep.DATA:
+            row_counts = {item["name"]: item.get("row_count", 0) for item in definition.manifest}
+            return [
+                table.model_copy(update={"row_count": row_counts[table.table_name]})
+                for table in self._catalog.tables
+                if (table.owner or current_owner).upper() == current_owner
+                and table.table_name in definition.tables
             ]
-        return tables
-
-    def _sample_tables_from_ddl(
-        self, dataset: SampleDataset = SampleDataset.HR
-    ) -> list[SchemaTable]:
-        current_owner = self._current_schema_owner()
-        result: list[SchemaTable] = []
-        for statement in self._sample_sql_sections(dataset)["tables"]:
-            match = re.search(
-                r"CREATE\s+TABLE\s+([A-Z0-9_]+)\s*\(",
-                statement,
-                flags=re.IGNORECASE,
-            )
-            if not match:
-                continue
-            table_name = _normalize_identifier(match.group(1))
-            body_end = statement.rfind(")")
-            if body_end <= match.end():
-                continue
-            body = statement[match.end() : body_end]
-            columns: list[SchemaColumn] = []
-            constraints: list[str] = []
-            for raw_line in body.splitlines():
-                line = raw_line.strip().rstrip(",")
-                if not line:
-                    continue
-                if line.upper().startswith("REFERENCES "):
-                    if constraints:
-                        constraints[-1] = f"{constraints[-1]} {line}"
-                    else:
-                        constraints.append(line)
-                    continue
-                if re.match(r"^(CONSTRAINT|PRIMARY|FOREIGN|UNIQUE|CHECK)\b", line, re.I):
-                    constraints.append(line)
-                    continue
-                parts = line.split()
-                column_name = _normalize_identifier(parts[0])
-                data_type = self._sample_column_type(parts[1:])
-                columns.append(
-                    SchemaColumn(
-                        column_name=column_name,
-                        logical_name=column_name,
-                        data_type=data_type,
-                        nullable=(
-                            "NOT NULL" not in line.upper() and "PRIMARY KEY" not in line.upper()
-                        ),
-                    )
-                )
-                if "PRIMARY KEY" in line.upper():
-                    constraints.append(f"PK_{table_name} P({column_name})")
-            result.append(
-                SchemaTable(
-                    table_name=table_name,
-                    logical_name=table_name,
-                    owner=current_owner,
-                    comment="SQL Assist sample table",
-                    row_count=0,
-                    constraints=constraints,
-                    columns=columns,
-                )
-            )
-        return result
-
-    def _sample_views_from_ddl(
-        self, dataset: SampleDataset = SampleDataset.HR
-    ) -> list[SchemaTable]:
-        views: list[SchemaTable] = []
-        current_owner = self._current_schema_owner()
-        # ビューの列の型・NOT NULL は、元の表の列から取る（#1733）。全列を VARCHAR2 にすると、
-        # オントロジーの構築で数値の ID 列が文字列になり、ビュー → 表のリンク型を補えない。
-        base_columns = {
-            table.table_name: {column.column_name: column for column in table.columns}
-            for table in self._sample_tables_from_ddl(dataset)
-        }
-        for statement in self._sample_sql_sections(dataset)["views"]:
-            match = re.search(
-                r"CREATE\s+OR\s+REPLACE\s+VIEW\s+([A-Z0-9_]+)\s+AS\s+SELECT\s+(.*?)\s+FROM\s+",
-                statement,
-                flags=re.IGNORECASE | re.DOTALL,
-            )
-            if not match:
-                continue
-            view_name = _normalize_identifier(match.group(1))
-            aliases = {
-                _normalize_identifier(alias or table): _normalize_identifier(table)
-                for table, alias in re.findall(
-                    r"\b(?:FROM|JOIN)\s+([A-Z0-9_]+)(?:\s+(?!ON\b|JOIN\b|WHERE\b)([A-Z0-9_]+))?",
-                    statement[match.end(2) :],
-                    flags=re.IGNORECASE,
-                )
-            }
-            outer_join = bool(re.search(r"\b(?:LEFT|RIGHT|FULL)\b", statement, flags=re.I))
-            columns = []
-            for token in match.group(2).split(","):
-                name = self._sample_select_column_name(token)
-                if not name:
-                    continue
-                source = self._sample_view_source_column(token, aliases, base_columns)
-                columns.append(
-                    SchemaColumn(
-                        column_name=name,
-                        logical_name=name,
-                        # 元の列が分からない式は型を「不明」（空）にし、VARCHAR2 と決めつけない。
-                        data_type=source.data_type if source else "",
-                        nullable=outer_join or source is None or source.nullable,
-                    )
-                )
-            views.append(
-                SchemaTable(
-                    table_name=view_name,
-                    logical_name=view_name,
-                    owner=current_owner,
-                    table_type="view",
-                    comment="SQL Assist sample view",
-                    columns=columns,
-                )
-            )
-        return views
-
-    def _sample_row_counts(self, dataset: SampleDataset = SampleDataset.HR) -> dict[str, int]:
-        counts: dict[str, int] = {}
-        for statement in self._sample_sql_sections(dataset)["data"]:
-            match = re.match(r"INSERT\s+INTO\s+([A-Z0-9_]+)\b", statement, flags=re.I)
-            if match:
-                table_name = _normalize_identifier(match.group(1))
-                counts[table_name] = counts.get(table_name, 0) + 1
-        return counts
-
-    def _sample_column_type(self, tokens: list[str]) -> str:
-        stop_words = {"NOT", "NULL", "PRIMARY", "DEFAULT", "CONSTRAINT", "REFERENCES"}
-        selected = []
-        for token in tokens:
-            if token.upper() in stop_words:
-                break
-            selected.append(token)
-        return " ".join(selected)
+        kinds = {
+            SampleDataStep.TABLES: {"table"},
+            SampleDataStep.VIEWS: {"view"},
+            SampleDataStep.ALL: {"table", "view"},
+        }[step]
+        return [
+            self._sample_schema_table(item, owner=current_owner, with_rows=with_rows)
+            for item in definition.manifest
+            if item["kind"] in kinds
+        ]
 
     @staticmethod
-    def _sample_view_source_column(
-        token: str,
-        aliases: dict[str, str],
-        base_columns: dict[str, dict[str, SchemaColumn]],
-    ) -> SchemaColumn | None:
-        """ビューの選択の項目（`p.PROJECT_ID [AS X]`）が指す元の表の列。式なら None。"""
-
-        expression = re.sub(r"\s+AS\s+[A-Z0-9_]+$", "", token.strip(), flags=re.I).strip()
-        match = re.fullmatch(r"(?:([A-Z0-9_]+)\.)?([A-Z0-9_]+)", expression, flags=re.I)
-        if match is None:
-            return None
-        column = _normalize_identifier(match.group(2))
-        if match.group(1):
-            table = aliases.get(_normalize_identifier(match.group(1)), "")
-            return base_columns.get(table, {}).get(column)
-        found = [
-            cols[column] for t in aliases.values() if column in (cols := base_columns.get(t, {}))
-        ]
-        return found[0] if len(found) == 1 else None
-
-    def _sample_select_column_name(self, token: str) -> str:
-        cleaned = token.strip()
-        alias = re.search(r"\bAS\s+([A-Z0-9_]+)$", cleaned, flags=re.I)
-        if alias:
-            return _normalize_identifier(alias.group(1))
-        return _normalize_identifier(cleaned.rsplit(".", 1)[-1])
+    def _sample_schema_table(item: dict[str, Any], *, owner: str, with_rows: bool) -> SchemaTable:
+        name = item["name"]
+        return SchemaTable(
+            table_name=name,
+            logical_name=item.get("comment") or name,
+            owner=owner,
+            table_type=item["kind"],
+            comment=item.get("comment", ""),
+            row_count=item.get("row_count", 0) if with_rows else 0,
+            constraints=list(item.get("constraints", [])),
+            constraint_details=[
+                SchemaConstraintDetail(
+                    **detail,
+                    owner=owner,
+                    table_name=name,
+                    referenced_owner=owner if detail.get("referenced_table") else None,
+                )
+                for detail in item.get("constraint_details", [])
+            ],
+            columns=[
+                SchemaColumn(
+                    column_name=column["name"],
+                    logical_name=column.get("comment") or column["name"],
+                    data_type=column["type"],
+                    nullable=column["nullable"],
+                    comment=column.get("comment", ""),
+                )
+                for column in item["columns"]
+            ],
+        )
 
     def _is_missing_object_error(self, message: str) -> bool:
         normalized = message.upper()

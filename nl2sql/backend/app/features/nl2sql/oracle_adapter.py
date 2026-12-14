@@ -1319,6 +1319,29 @@ class OracleNl2SqlAdapter:
             excluded_oracle_maintained_count=len(excluded_maintained),
         )
 
+    def fetch_domain_types(self, names: Sequence[str]) -> dict[str, str]:
+        """現在のスキーマの DOMAIN の型（名前 → `NUMBER(4,3)` などの型の文字列）。
+
+        無い名前は返さない。サンプルデータが作る DOMAIN と利用者の同名の DOMAIN を分ける（#6456）。
+        """
+
+        if not names:
+            return {}
+        binds = {f"name_{index}": name for index, name in enumerate(names)}
+        placeholders = ", ".join(f":{key}" for key in binds)
+        sql = (
+            # 埋め込むのは bind の名前だけで、値は bind で渡す。
+            "SELECT domain_name, data_type, data_length, char_length, data_precision, data_scale\n"  # nosec B608
+            "  FROM all_domain_cols\n"
+            " WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')\n"
+            f"   AND domain_name IN ({placeholders})"
+        )
+        with self.connection() as connection:
+            cursor = connection.cursor()
+            cursor.execute(sql, binds)
+            rows = cursor.fetchall()
+        return {str(row[0]): _domain_column_type(row[1:]) for row in rows}
+
     def fetch_catalog_objects(self, object_keys: set[tuple[str, str]]) -> SchemaCatalog:
         """変更された object だけを詳細取得する（Oracle bind 数を bounded に保つ）。"""
 

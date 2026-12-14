@@ -1,0 +1,437 @@
+{
+  "domains": [
+    {
+      "name": "INQUIRY_PRIORITY",
+      "type": "VARCHAR2(2 CHAR)"
+    }
+  ],
+  "objects": [
+    {
+      "name": "INQUIRY_CUSTOMER",
+      "kind": "table",
+      "comment": "問い合わせサンプルの顧客。同名の顧客は顧客IDで区別する",
+      "columns": [
+        {
+          "name": "CUSTOMER_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "顧客ID"
+        },
+        {
+          "name": "CUSTOMER_CODE",
+          "type": "VARCHAR2(10 CHAR)",
+          "nullable": false,
+          "comment": "顧客コード（一意）"
+        },
+        {
+          "name": "CUSTOMER_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": "顧客名"
+        },
+        {
+          "name": "REGION",
+          "type": "VARCHAR2(40 CHAR)",
+          "nullable": false,
+          "comment": "地域"
+        },
+        {
+          "name": "CONTRACT_PLAN",
+          "type": "VARCHAR2(2 CHAR)",
+          "nullable": false,
+          "comment": "契約プランコード（BS: ベーシック、ST: スタンダード、PR: プレミアム）"
+        }
+      ],
+      "constraints": [
+        "INQUIRY_CUSTOMER_CODE_UK U(CUSTOMER_CODE)",
+        "INQUIRY_CUSTOMER_PLAN_CK C(CONTRACT_PLAN)",
+        "PK_INQUIRY_CUSTOMER P(CUSTOMER_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "INQUIRY_CUSTOMER_CODE_UK",
+          "constraint_type": "U",
+          "columns": [
+            "CUSTOMER_CODE"
+          ]
+        },
+        {
+          "constraint_name": "INQUIRY_CUSTOMER_PLAN_CK",
+          "constraint_type": "C",
+          "columns": [
+            "CONTRACT_PLAN"
+          ]
+        },
+        {
+          "constraint_name": "PK_INQUIRY_CUSTOMER",
+          "constraint_type": "P",
+          "columns": [
+            "CUSTOMER_ID"
+          ]
+        }
+      ],
+      "row_count": 12
+    },
+    {
+      "name": "INQUIRY_CATEGORY",
+      "kind": "table",
+      "comment": "問い合わせの分類（親の分類を持つ 2 階層）",
+      "columns": [
+        {
+          "name": "CATEGORY_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "分類ID"
+        },
+        {
+          "name": "CATEGORY_CODE",
+          "type": "VARCHAR2(10 CHAR)",
+          "nullable": false,
+          "comment": "分類コード（一意）"
+        },
+        {
+          "name": "CATEGORY_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": "問い合わせ分類名"
+        },
+        {
+          "name": "PARENT_CATEGORY_ID",
+          "type": "NUMBER(4)",
+          "nullable": true,
+          "comment": "親の分類ID（大分類は空）"
+        }
+      ],
+      "constraints": [
+        "INQUIRY_CATEGORY_CODE_UK U(CATEGORY_CODE)",
+        "INQUIRY_CATEGORY_PARENT_FK R(PARENT_CATEGORY_ID)",
+        "PK_INQUIRY_CATEGORY P(CATEGORY_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "INQUIRY_CATEGORY_CODE_UK",
+          "constraint_type": "U",
+          "columns": [
+            "CATEGORY_CODE"
+          ]
+        },
+        {
+          "constraint_name": "INQUIRY_CATEGORY_PARENT_FK",
+          "constraint_type": "R",
+          "columns": [
+            "PARENT_CATEGORY_ID"
+          ],
+          "referenced_table": "INQUIRY_CATEGORY",
+          "referenced_columns": [
+            "CATEGORY_ID"
+          ]
+        },
+        {
+          "constraint_name": "PK_INQUIRY_CATEGORY",
+          "constraint_type": "P",
+          "columns": [
+            "CATEGORY_ID"
+          ]
+        }
+      ],
+      "row_count": 10
+    },
+    {
+      "name": "INQUIRY_AGENT",
+      "kind": "table",
+      "comment": "問い合わせの対応者",
+      "columns": [
+        {
+          "name": "AGENT_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "対応者ID"
+        },
+        {
+          "name": "AGENT_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": "対応者名"
+        },
+        {
+          "name": "TEAM_NAME",
+          "type": "VARCHAR2(40 CHAR)",
+          "nullable": false,
+          "comment": "所属チーム"
+        }
+      ],
+      "constraints": [
+        "PK_INQUIRY_AGENT P(AGENT_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "PK_INQUIRY_AGENT",
+          "constraint_type": "P",
+          "columns": [
+            "AGENT_ID"
+          ]
+        }
+      ],
+      "row_count": 6
+    },
+    {
+      "name": "INQUIRY_TICKET",
+      "kind": "table",
+      "comment": "問い合わせの対応履歴",
+      "columns": [
+        {
+          "name": "TICKET_ID",
+          "type": "NUMBER(8)",
+          "nullable": false,
+          "comment": "問い合わせID"
+        },
+        {
+          "name": "CUSTOMER_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "顧客ID"
+        },
+        {
+          "name": "CATEGORY_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "分類ID（小分類）"
+        },
+        {
+          "name": "AGENT_ID",
+          "type": "NUMBER(4)",
+          "nullable": true,
+          "comment": "対応者ID（未割当は空）"
+        },
+        {
+          "name": "CHANNEL_CODE",
+          "type": "VARCHAR2(4 CHAR)",
+          "nullable": false,
+          "comment": "受付経路コード（TEL: 電話、MAIL: メール、WEB: Web フォーム）"
+        },
+        {
+          "name": "SUBJECT",
+          "type": "VARCHAR2(200 CHAR)",
+          "nullable": false,
+          "comment": "問い合わせ件名"
+        },
+        {
+          "name": "BODY",
+          "type": "VARCHAR2(2000 CHAR)",
+          "nullable": true,
+          "comment": "問い合わせ本文（自由記述）"
+        },
+        {
+          "name": "OPENED_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": "受付日"
+        },
+        {
+          "name": "RESOLVED_DATE",
+          "type": "DATE",
+          "nullable": true,
+          "comment": "解決日（未解決は空）"
+        },
+        {
+          "name": "STATUS",
+          "type": "VARCHAR2(20 CHAR)",
+          "nullable": false,
+          "comment": "対応状況（受付・対応中・解決済）"
+        },
+        {
+          "name": "PRIORITY",
+          "type": "VARCHAR2(2 CHAR)",
+          "nullable": false,
+          "comment": "優先度（高・中・低）"
+        },
+        {
+          "name": "SATISFACTION",
+          "type": "NUMBER(2,1)",
+          "nullable": true,
+          "comment": "満足度（1〜5。回答が無いときは空）"
+        }
+      ],
+      "constraints": [
+        "INQUIRY_TICKET_AGENT_FK R(AGENT_ID)",
+        "INQUIRY_TICKET_CATEGORY_FK R(CATEGORY_ID)",
+        "INQUIRY_TICKET_CHANNEL_CK C(CHANNEL_CODE)",
+        "INQUIRY_TICKET_CUSTOMER_FK R(CUSTOMER_ID)",
+        "INQUIRY_TICKET_RESOLVED_CK C(OPENED_DATE, RESOLVED_DATE, STATUS)",
+        "INQUIRY_TICKET_SATISFACTION_CK C(SATISFACTION)",
+        "INQUIRY_TICKET_STATUS_CK C(STATUS)",
+        "PK_INQUIRY_TICKET P(TICKET_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "INQUIRY_TICKET_AGENT_FK",
+          "constraint_type": "R",
+          "columns": [
+            "AGENT_ID"
+          ],
+          "referenced_table": "INQUIRY_AGENT",
+          "referenced_columns": [
+            "AGENT_ID"
+          ]
+        },
+        {
+          "constraint_name": "INQUIRY_TICKET_CATEGORY_FK",
+          "constraint_type": "R",
+          "columns": [
+            "CATEGORY_ID"
+          ],
+          "referenced_table": "INQUIRY_CATEGORY",
+          "referenced_columns": [
+            "CATEGORY_ID"
+          ]
+        },
+        {
+          "constraint_name": "INQUIRY_TICKET_CHANNEL_CK",
+          "constraint_type": "C",
+          "columns": [
+            "CHANNEL_CODE"
+          ]
+        },
+        {
+          "constraint_name": "INQUIRY_TICKET_CUSTOMER_FK",
+          "constraint_type": "R",
+          "columns": [
+            "CUSTOMER_ID"
+          ],
+          "referenced_table": "INQUIRY_CUSTOMER",
+          "referenced_columns": [
+            "CUSTOMER_ID"
+          ]
+        },
+        {
+          "constraint_name": "INQUIRY_TICKET_RESOLVED_CK",
+          "constraint_type": "C",
+          "columns": [
+            "OPENED_DATE",
+            "RESOLVED_DATE",
+            "STATUS"
+          ]
+        },
+        {
+          "constraint_name": "INQUIRY_TICKET_SATISFACTION_CK",
+          "constraint_type": "C",
+          "columns": [
+            "SATISFACTION"
+          ]
+        },
+        {
+          "constraint_name": "INQUIRY_TICKET_STATUS_CK",
+          "constraint_type": "C",
+          "columns": [
+            "STATUS"
+          ]
+        },
+        {
+          "constraint_name": "PK_INQUIRY_TICKET",
+          "constraint_type": "P",
+          "columns": [
+            "TICKET_ID"
+          ]
+        }
+      ],
+      "row_count": 360
+    },
+    {
+      "name": "V_INQUIRY_DETAIL",
+      "kind": "view",
+      "comment": "問い合わせの明細（顧客・分類・対応者・受付経路名・解決までの日数）",
+      "columns": [
+        {
+          "name": "TICKET_ID",
+          "type": "NUMBER(8)",
+          "nullable": false,
+          "comment": "問い合わせID"
+        },
+        {
+          "name": "CUSTOMER_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "顧客ID"
+        },
+        {
+          "name": "CUSTOMER_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "REGION",
+          "type": "VARCHAR2(40 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "CATEGORY_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "PARENT_CATEGORY_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": true,
+          "comment": "大分類名"
+        },
+        {
+          "name": "AGENT_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": true,
+          "comment": "対応者名（未割当は空）"
+        },
+        {
+          "name": "CHANNEL_NAME",
+          "type": "VARCHAR2(16)",
+          "nullable": true,
+          "comment": "受付経路名"
+        },
+        {
+          "name": "SUBJECT",
+          "type": "VARCHAR2(200 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "OPENED_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "RESOLVED_DATE",
+          "type": "DATE",
+          "nullable": true,
+          "comment": ""
+        },
+        {
+          "name": "LEAD_DAYS",
+          "type": "NUMBER",
+          "nullable": true,
+          "comment": "受付から解決までの日数（未解決は空）"
+        },
+        {
+          "name": "STATUS",
+          "type": "VARCHAR2(20 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "PRIORITY",
+          "type": "VARCHAR2(2 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "SATISFACTION",
+          "type": "NUMBER(2,1)",
+          "nullable": true,
+          "comment": ""
+        }
+      ]
+    }
+  ]
+}

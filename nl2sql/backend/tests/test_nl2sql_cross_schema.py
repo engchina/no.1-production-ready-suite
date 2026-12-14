@@ -40,15 +40,22 @@ def _service(*tables: SchemaTable, current_owner: str = "APP") -> Nl2SqlService:
     return service
 
 
-SAMPLE_OBJECTS = ["DEPARTMENT", "EMPLOYEE", "PROJECT", "V_EMP_DEPT", "V_DEPT_PROJECT"]
+SAMPLE_OBJECTS = [
+    "DEPARTMENT",
+    "EMPLOYEE",
+    "PROJECT",
+    "EMPLOYEE_PROJECT",
+    "V_EMP_DEPT",
+    "V_DEPT_PROJECT",
+]
 
 
 def _sample_tables(owner: str) -> list[SchemaTable]:
-    # 導入判定は種類と列構成で行うため、サンプル DDL と同じ列を持たせる。
+    # 導入判定は種類と列構成で行うため、サンプルの manifest と同じ列を持たせる。
     ddl = Nl2SqlService(store=MemoryNl2SqlStore())
     return [
         item.model_copy(update={"owner": owner, "logical_name": f"{owner} {item.table_name}"})
-        for item in (*ddl._sample_tables_from_ddl(), *ddl._sample_views_from_ddl())  # noqa: SLF001
+        for item in ddl._sample_schema_tables(SampleDataStep.ALL)  # noqa: SLF001
     ]
 
 

@@ -1,0 +1,576 @@
+{
+  "domains": [
+    {
+      "name": "SALES_RATE",
+      "type": "NUMBER(4,3)"
+    }
+  ],
+  "objects": [
+    {
+      "name": "SALES_STAFF",
+      "kind": "table",
+      "comment": "売上サンプルの営業担当者",
+      "columns": [
+        {
+          "name": "STAFF_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "担当者ID"
+        },
+        {
+          "name": "STAFF_CODE",
+          "type": "VARCHAR2(10 CHAR)",
+          "nullable": false,
+          "comment": "担当者コード（一意）"
+        },
+        {
+          "name": "STAFF_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": "担当者名"
+        },
+        {
+          "name": "REGION",
+          "type": "VARCHAR2(40 CHAR)",
+          "nullable": false,
+          "comment": "担当地域"
+        }
+      ],
+      "constraints": [
+        "SALES_STAFF_CODE_UK U(STAFF_CODE)",
+        "PK_SALES_STAFF P(STAFF_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "SALES_STAFF_CODE_UK",
+          "constraint_type": "U",
+          "columns": [
+            "STAFF_CODE"
+          ]
+        },
+        {
+          "constraint_name": "PK_SALES_STAFF",
+          "constraint_type": "P",
+          "columns": [
+            "STAFF_ID"
+          ]
+        }
+      ],
+      "row_count": 8
+    },
+    {
+      "name": "SALES_CUSTOMER",
+      "kind": "table",
+      "comment": "売上サンプルの顧客。同名の顧客は顧客IDで区別する",
+      "columns": [
+        {
+          "name": "CUSTOMER_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "顧客ID"
+        },
+        {
+          "name": "CUSTOMER_CODE",
+          "type": "VARCHAR2(10 CHAR)",
+          "nullable": false,
+          "comment": "顧客コード（一意）"
+        },
+        {
+          "name": "CUSTOMER_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": "顧客名"
+        },
+        {
+          "name": "REGION",
+          "type": "VARCHAR2(40 CHAR)",
+          "nullable": false,
+          "comment": "地域"
+        },
+        {
+          "name": "CUSTOMER_RANK",
+          "type": "CHAR(1 CHAR)",
+          "nullable": false,
+          "comment": "顧客ランク（A・B・C）"
+        },
+        {
+          "name": "ACCOUNT_STAFF_ID",
+          "type": "NUMBER(4)",
+          "nullable": true,
+          "comment": "顧客の担当営業の担当者ID（未割当は空）"
+        },
+        {
+          "name": "REGISTERED_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": "登録日"
+        }
+      ],
+      "constraints": [
+        "SALES_CUSTOMER_CODE_UK U(CUSTOMER_CODE)",
+        "SALES_CUSTOMER_RANK_CK C(CUSTOMER_RANK)",
+        "SALES_CUSTOMER_STAFF_FK R(ACCOUNT_STAFF_ID)",
+        "PK_SALES_CUSTOMER P(CUSTOMER_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "SALES_CUSTOMER_CODE_UK",
+          "constraint_type": "U",
+          "columns": [
+            "CUSTOMER_CODE"
+          ]
+        },
+        {
+          "constraint_name": "SALES_CUSTOMER_RANK_CK",
+          "constraint_type": "C",
+          "columns": [
+            "CUSTOMER_RANK"
+          ]
+        },
+        {
+          "constraint_name": "SALES_CUSTOMER_STAFF_FK",
+          "constraint_type": "R",
+          "columns": [
+            "ACCOUNT_STAFF_ID"
+          ],
+          "referenced_table": "SALES_STAFF",
+          "referenced_columns": [
+            "STAFF_ID"
+          ]
+        },
+        {
+          "constraint_name": "PK_SALES_CUSTOMER",
+          "constraint_type": "P",
+          "columns": [
+            "CUSTOMER_ID"
+          ]
+        }
+      ],
+      "row_count": 40
+    },
+    {
+      "name": "SALES_PRODUCT",
+      "kind": "table",
+      "comment": "売上サンプルの商品",
+      "columns": [
+        {
+          "name": "PRODUCT_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "商品ID"
+        },
+        {
+          "name": "PRODUCT_CODE",
+          "type": "VARCHAR2(10 CHAR)",
+          "nullable": false,
+          "comment": "商品コード（一意）"
+        },
+        {
+          "name": "PRODUCT_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": "商品名"
+        },
+        {
+          "name": "CATEGORY",
+          "type": "VARCHAR2(40 CHAR)",
+          "nullable": false,
+          "comment": "商品分類"
+        },
+        {
+          "name": "UNIT_PRICE",
+          "type": "NUMBER(12,2)",
+          "nullable": false,
+          "comment": "標準単価（円）"
+        },
+        {
+          "name": "DISCONTINUED_DATE",
+          "type": "DATE",
+          "nullable": true,
+          "comment": "販売終了日（販売中は空）"
+        }
+      ],
+      "constraints": [
+        "SALES_PRODUCT_CODE_UK U(PRODUCT_CODE)",
+        "SALES_PRODUCT_PRICE_CK C(UNIT_PRICE)",
+        "PK_SALES_PRODUCT P(PRODUCT_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "SALES_PRODUCT_CODE_UK",
+          "constraint_type": "U",
+          "columns": [
+            "PRODUCT_CODE"
+          ]
+        },
+        {
+          "constraint_name": "SALES_PRODUCT_PRICE_CK",
+          "constraint_type": "C",
+          "columns": [
+            "UNIT_PRICE"
+          ]
+        },
+        {
+          "constraint_name": "PK_SALES_PRODUCT",
+          "constraint_type": "P",
+          "columns": [
+            "PRODUCT_ID"
+          ]
+        }
+      ],
+      "row_count": 30
+    },
+    {
+      "name": "SALES_ORDER_STATUS",
+      "kind": "table",
+      "comment": "受注状況のコードと名前",
+      "columns": [
+        {
+          "name": "STATUS_CODE",
+          "type": "VARCHAR2(2 CHAR)",
+          "nullable": false,
+          "comment": "受注状況コード"
+        },
+        {
+          "name": "STATUS_NAME",
+          "type": "VARCHAR2(20 CHAR)",
+          "nullable": false,
+          "comment": "受注状況名"
+        }
+      ],
+      "constraints": [
+        "SALES_ORDER_STATUS_NAME_UK U(STATUS_NAME)",
+        "PK_SALES_ORDER_STATUS P(STATUS_CODE)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "SALES_ORDER_STATUS_NAME_UK",
+          "constraint_type": "U",
+          "columns": [
+            "STATUS_NAME"
+          ]
+        },
+        {
+          "constraint_name": "PK_SALES_ORDER_STATUS",
+          "constraint_type": "P",
+          "columns": [
+            "STATUS_CODE"
+          ]
+        }
+      ],
+      "row_count": 4
+    },
+    {
+      "name": "SALES_ORDER",
+      "kind": "table",
+      "comment": "売上サンプルの受注（明細は SALES_ORDER_LINE）",
+      "columns": [
+        {
+          "name": "ORDER_ID",
+          "type": "NUMBER(8)",
+          "nullable": false,
+          "comment": "受注ID"
+        },
+        {
+          "name": "CUSTOMER_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "注文した顧客の顧客ID"
+        },
+        {
+          "name": "ORDER_STAFF_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "受注を担当した担当者ID（顧客の担当営業と違うことがある）"
+        },
+        {
+          "name": "ORDER_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": "受注日"
+        },
+        {
+          "name": "SHIP_DATE",
+          "type": "DATE",
+          "nullable": true,
+          "comment": "出荷日（未出荷・キャンセルは空）"
+        },
+        {
+          "name": "STATUS_CODE",
+          "type": "VARCHAR2(2 CHAR)",
+          "nullable": false,
+          "comment": "受注状況コード（名前は SALES_ORDER_STATUS）"
+        },
+        {
+          "name": "NOTE",
+          "type": "VARCHAR2(1000 CHAR)",
+          "nullable": true,
+          "comment": "備考（自由記述）"
+        }
+      ],
+      "constraints": [
+        "SALES_ORDER_CUSTOMER_FK R(CUSTOMER_ID)",
+        "SALES_ORDER_SHIP_CK C(ORDER_DATE, SHIP_DATE)",
+        "SALES_ORDER_STAFF_FK R(ORDER_STAFF_ID)",
+        "PK_SALES_ORDER P(ORDER_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "SALES_ORDER_CUSTOMER_FK",
+          "constraint_type": "R",
+          "columns": [
+            "CUSTOMER_ID"
+          ],
+          "referenced_table": "SALES_CUSTOMER",
+          "referenced_columns": [
+            "CUSTOMER_ID"
+          ]
+        },
+        {
+          "constraint_name": "SALES_ORDER_SHIP_CK",
+          "constraint_type": "C",
+          "columns": [
+            "ORDER_DATE",
+            "SHIP_DATE"
+          ]
+        },
+        {
+          "constraint_name": "SALES_ORDER_STAFF_FK",
+          "constraint_type": "R",
+          "columns": [
+            "ORDER_STAFF_ID"
+          ],
+          "referenced_table": "SALES_STAFF",
+          "referenced_columns": [
+            "STAFF_ID"
+          ]
+        },
+        {
+          "constraint_name": "PK_SALES_ORDER",
+          "constraint_type": "P",
+          "columns": [
+            "ORDER_ID"
+          ]
+        }
+      ],
+      "row_count": 1250
+    },
+    {
+      "name": "SALES_ORDER_LINE",
+      "kind": "table",
+      "comment": "受注の明細。返品は数量と金額が負",
+      "columns": [
+        {
+          "name": "ORDER_ID",
+          "type": "NUMBER(8)",
+          "nullable": false,
+          "comment": "受注ID"
+        },
+        {
+          "name": "LINE_NO",
+          "type": "NUMBER(3)",
+          "nullable": false,
+          "comment": "明細番号（受注の中で 1 から）"
+        },
+        {
+          "name": "PRODUCT_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "商品ID"
+        },
+        {
+          "name": "QUANTITY",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "数量（返品は負）"
+        },
+        {
+          "name": "UNIT_PRICE",
+          "type": "NUMBER(12,2)",
+          "nullable": false,
+          "comment": "販売単価（円）"
+        },
+        {
+          "name": "DISCOUNT_RATE",
+          "type": "NUMBER(4,3)",
+          "nullable": false,
+          "comment": "値引率（0.1 は 10%）"
+        },
+        {
+          "name": "LINE_AMOUNT",
+          "type": "NUMBER(14,2)",
+          "nullable": false,
+          "comment": "明細金額（円。数量 × 単価 × (1 - 値引率)、返品は負）"
+        }
+      ],
+      "constraints": [
+        "SALES_ORDER_LINE_ORDER_FK R(ORDER_ID)",
+        "SALES_ORDER_LINE_PK P(ORDER_ID, LINE_NO)",
+        "SALES_ORDER_LINE_PRODUCT_FK R(PRODUCT_ID)",
+        "SALES_ORDER_LINE_QTY_CK C(QUANTITY)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "SALES_ORDER_LINE_ORDER_FK",
+          "constraint_type": "R",
+          "columns": [
+            "ORDER_ID"
+          ],
+          "referenced_table": "SALES_ORDER",
+          "referenced_columns": [
+            "ORDER_ID"
+          ]
+        },
+        {
+          "constraint_name": "SALES_ORDER_LINE_PK",
+          "constraint_type": "P",
+          "columns": [
+            "ORDER_ID",
+            "LINE_NO"
+          ]
+        },
+        {
+          "constraint_name": "SALES_ORDER_LINE_PRODUCT_FK",
+          "constraint_type": "R",
+          "columns": [
+            "PRODUCT_ID"
+          ],
+          "referenced_table": "SALES_PRODUCT",
+          "referenced_columns": [
+            "PRODUCT_ID"
+          ]
+        },
+        {
+          "constraint_name": "SALES_ORDER_LINE_QTY_CK",
+          "constraint_type": "C",
+          "columns": [
+            "QUANTITY"
+          ]
+        }
+      ],
+      "row_count": 5000
+    },
+    {
+      "name": "V_SALES_DETAIL",
+      "kind": "view",
+      "comment": "受注の明細と顧客・担当者・商品・受注状況名",
+      "columns": [
+        {
+          "name": "ORDER_ID",
+          "type": "NUMBER(8)",
+          "nullable": false,
+          "comment": "受注ID"
+        },
+        {
+          "name": "LINE_NO",
+          "type": "NUMBER(3)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "ORDER_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "SHIP_DATE",
+          "type": "DATE",
+          "nullable": true,
+          "comment": ""
+        },
+        {
+          "name": "CUSTOMER_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "顧客ID"
+        },
+        {
+          "name": "CUSTOMER_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "REGION",
+          "type": "VARCHAR2(40 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "ORDER_STAFF_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": "受注を担当した担当者名"
+        },
+        {
+          "name": "PRODUCT_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "CATEGORY",
+          "type": "VARCHAR2(40 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "QUANTITY",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "UNIT_PRICE",
+          "type": "NUMBER(12,2)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "DISCOUNT_RATE",
+          "type": "NUMBER(4,3)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "LINE_AMOUNT",
+          "type": "NUMBER(14,2)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "STATUS_NAME",
+          "type": "VARCHAR2(20 CHAR)",
+          "nullable": false,
+          "comment": "受注状況名"
+        }
+      ]
+    },
+    {
+      "name": "V_SALES_MONTHLY",
+      "kind": "view",
+      "comment": "月別の受注件数と売上金額（キャンセルを除く。返品は差し引く）",
+      "columns": [
+        {
+          "name": "SALES_MONTH",
+          "type": "DATE",
+          "nullable": true,
+          "comment": "受注月（月初の日）"
+        },
+        {
+          "name": "ORDER_COUNT",
+          "type": "NUMBER",
+          "nullable": true,
+          "comment": "受注件数"
+        },
+        {
+          "name": "SALES_AMOUNT",
+          "type": "NUMBER",
+          "nullable": true,
+          "comment": "売上金額（円）"
+        }
+      ]
+    }
+  ]
+}

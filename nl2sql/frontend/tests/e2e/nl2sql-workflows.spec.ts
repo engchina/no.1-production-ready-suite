@@ -14935,7 +14935,7 @@ for (const sample of domainSamples) {
     const selector = page.getByRole("combobox", { name: "サンプルデータの種類" });
     await expectSelectFieldValue(selector, "hr");
     // 右に出す種類の説明を aria-describedby で読み上げる（#647）。
-    await expect(selector).toHaveAccessibleDescription("部署・社員・プロジェクトと、それらを結び付けたビューを作成します。");
+    await expect(selector).toHaveAccessibleDescription("部署・社員・プロジェクト・参加（多対多）と、2 つのビューを作成します。");
     await expect(await openSelectFieldOptions(selector)).toHaveText(["人事サンプルデータ", "売上サンプルデータ", "問い合わせサンプルデータ"]);
     await closeSelectFieldOptions(selector);
     const confirmation = page.getByLabel("実行確認語");
@@ -14945,7 +14945,7 @@ for (const sample of domainSamples) {
     await expect(page.getByTestId("sample-data-imported-count")).toHaveText("5");
     await chooseSelectFieldOption(selector, sample.dataset);
     // 種類を切り替えると、読み上げる説明も切り替えた種類のものになる。
-    await expect(selector).toHaveAccessibleDescription(/^(顧客・商品・受注|顧客・問い合わせ分類)/);
+    await expect(selector).toHaveAccessibleDescription(/^(担当者・顧客・商品・受注|顧客・問い合わせ分類)/);
     await expect(page.getByTestId("sample-data-imported-count")).toHaveText("0");
     await expect(confirmation).toHaveValue("");
     await expect(confirmation).toHaveAttribute("placeholder", "ADMIN_EXECUTE");
@@ -15071,7 +15071,7 @@ test("サンプルの取込が成功した後の取り直しの失敗は、実�
   await expect(page.getByTestId("sample-data-imported-count")).toHaveText("1");
 });
 
-test("同名の既存オブジェクトと衝突するサンプルは警告し、旧名の残存を案内する", async ({ page }) => {
+test("同名の既存オブジェクトと衝突するサンプルは警告し、削除の SQL を示す", async ({ page }) => {
   await mockNl2SqlApi(page);
   await page.route("**/api/nl2sql/sample-data?dataset=sales", (route) => fulfillJson(route, {
     dataset: "sales", runtime: "oracle", profile_id: "", confirmation: "ADMIN_EXECUTE",
@@ -15081,12 +15081,11 @@ test("同名の既存オブジェクトと衝突するサンプルは警告し�
       { name: "SALES_CUSTOMER", owner: "APP", qualified_name: "APP.SALES_CUSTOMER" },
       { name: "SALES_ORDER", owner: "APP", qualified_name: "APP.SALES_ORDER" },
     ],
-    conflicting_objects: ["SALES_ORDER"], legacy_objects: ["SAMPLE_NL2SQL_SALES_ORDER"],
+    conflicting_objects: ["SALES_ORDER"],
     warnings: [
       "サンプルデータと同名で構成が異なるオブジェクト（SALES_ORDER）が現在のスキーマにあります。",
-      "旧名のサンプルデータ（SAMPLE_NL2SQL_SALES_ORDER）が残っています。削除を実行すると旧名のオブジェクトも削除します。",
     ],
-    sql: { tables: ["CREATE TABLE SALES_ORDER (ID NUMBER)"], views: [], data: [], delete: ["DROP TABLE SAMPLE_NL2SQL_SALES_ORDER CASCADE CONSTRAINTS PURGE", "DROP TABLE SALES_ORDER CASCADE CONSTRAINTS PURGE"] },
+    sql: { tables: ["CREATE TABLE SALES_ORDER (ID NUMBER)"], views: [], data: [], delete: ["DROP TABLE SALES_ORDER CASCADE CONSTRAINTS PURGE"] },
   }));
   await page.goto("/sample-data");
   await chooseSelectFieldOption(page.getByRole("combobox", { name: "サンプルデータの種類" }), "sales");
@@ -15095,9 +15094,8 @@ test("同名の既存オブジェクトと衝突するサンプルは警告し�
   await expect(sampleObjects.filter({ hasText: "APP.SALES_ORDER" })).toContainText("同名の既存オブジェクト");
   await expect(sampleObjects.filter({ hasText: "APP.SALES_CUSTOMER" })).toContainText("導入済み");
   await expect(page.getByText(/同名で構成が異なるオブジェクト（SALES_ORDER）/)).toBeVisible();
-  await expect(page.getByText(/旧名のサンプルデータ（SAMPLE_NL2SQL_SALES_ORDER）/)).toBeVisible();
   await page.getByRole("tab", { name: "削除実行", exact: true }).click();
-  await expect(page.locator("pre")).toContainText("DROP TABLE SAMPLE_NL2SQL_SALES_ORDER");
+  await expect(page.locator("pre")).toContainText("DROP TABLE SALES_ORDER");
   await expectNoHorizontalScroll(page);
 });
 

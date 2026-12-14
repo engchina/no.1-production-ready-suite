@@ -1,0 +1,486 @@
+{
+  "domains": [
+    {
+      "name": "HR_EMAIL_ADDRESS",
+      "type": "VARCHAR2(200 CHAR)"
+    }
+  ],
+  "objects": [
+    {
+      "name": "DEPARTMENT",
+      "kind": "table",
+      "comment": "人事サンプルの部署",
+      "columns": [
+        {
+          "name": "DEPARTMENT_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "部署ID"
+        },
+        {
+          "name": "DEPARTMENT_CODE",
+          "type": "VARCHAR2(10 CHAR)",
+          "nullable": false,
+          "comment": "部署コード（一意）"
+        },
+        {
+          "name": "DEPARTMENT_NAME",
+          "type": "VARCHAR2(50 CHAR)",
+          "nullable": false,
+          "comment": "部署名"
+        },
+        {
+          "name": "LOCATION",
+          "type": "VARCHAR2(50 CHAR)",
+          "nullable": true,
+          "comment": "所在地（未定は空）"
+        },
+        {
+          "name": "ESTABLISHED_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": "設置日"
+        }
+      ],
+      "constraints": [
+        "PK_DEPARTMENT P(DEPARTMENT_ID)",
+        "UK_DEPARTMENT_CODE U(DEPARTMENT_CODE)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "PK_DEPARTMENT",
+          "constraint_type": "P",
+          "columns": [
+            "DEPARTMENT_ID"
+          ]
+        },
+        {
+          "constraint_name": "UK_DEPARTMENT_CODE",
+          "constraint_type": "U",
+          "columns": [
+            "DEPARTMENT_CODE"
+          ]
+        }
+      ],
+      "row_count": 10
+    },
+    {
+      "name": "EMPLOYEE",
+      "kind": "table",
+      "comment": "人事サンプルの社員。同姓同名の社員は社員IDで区別する",
+      "columns": [
+        {
+          "name": "EMPLOYEE_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "社員ID"
+        },
+        {
+          "name": "DEPARTMENT_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "所属部署ID"
+        },
+        {
+          "name": "MANAGER_ID",
+          "type": "NUMBER(6)",
+          "nullable": true,
+          "comment": "上司の社員ID（部署長は空）"
+        },
+        {
+          "name": "EMPLOYEE_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": "社員名"
+        },
+        {
+          "name": "EMAIL",
+          "type": "VARCHAR2(200 CHAR)",
+          "nullable": true,
+          "comment": "メールアドレス（派遣社員は空）"
+        },
+        {
+          "name": "HIRE_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": "入社日"
+        },
+        {
+          "name": "EMPLOYMENT_TYPE",
+          "type": "VARCHAR2(2 CHAR)",
+          "nullable": false,
+          "comment": "雇用区分コード（01: 正社員、02: 契約社員、03: 派遣社員）"
+        },
+        {
+          "name": "SALARY",
+          "type": "NUMBER(10,2)",
+          "nullable": true,
+          "comment": "月給（円）"
+        },
+        {
+          "name": "NOTE",
+          "type": "VARCHAR2(1000 CHAR)",
+          "nullable": true,
+          "comment": "備考（自由記述）"
+        }
+      ],
+      "constraints": [
+        "CK_EMP_SALARY C(SALARY)",
+        "CK_EMP_TYPE C(EMPLOYMENT_TYPE)",
+        "FK_EMP_DEPT R(DEPARTMENT_ID)",
+        "FK_EMP_MANAGER R(MANAGER_ID)",
+        "PK_EMPLOYEE P(EMPLOYEE_ID)",
+        "UK_EMP_EMAIL U(EMAIL)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "CK_EMP_SALARY",
+          "constraint_type": "C",
+          "columns": [
+            "SALARY"
+          ]
+        },
+        {
+          "constraint_name": "CK_EMP_TYPE",
+          "constraint_type": "C",
+          "columns": [
+            "EMPLOYMENT_TYPE"
+          ]
+        },
+        {
+          "constraint_name": "FK_EMP_DEPT",
+          "constraint_type": "R",
+          "columns": [
+            "DEPARTMENT_ID"
+          ],
+          "referenced_table": "DEPARTMENT",
+          "referenced_columns": [
+            "DEPARTMENT_ID"
+          ]
+        },
+        {
+          "constraint_name": "FK_EMP_MANAGER",
+          "constraint_type": "R",
+          "columns": [
+            "MANAGER_ID"
+          ],
+          "referenced_table": "EMPLOYEE",
+          "referenced_columns": [
+            "EMPLOYEE_ID"
+          ]
+        },
+        {
+          "constraint_name": "PK_EMPLOYEE",
+          "constraint_type": "P",
+          "columns": [
+            "EMPLOYEE_ID"
+          ]
+        },
+        {
+          "constraint_name": "UK_EMP_EMAIL",
+          "constraint_type": "U",
+          "columns": [
+            "EMAIL"
+          ]
+        }
+      ],
+      "row_count": 30
+    },
+    {
+      "name": "PROJECT",
+      "kind": "table",
+      "comment": "人事サンプルのプロジェクト",
+      "columns": [
+        {
+          "name": "PROJECT_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "プロジェクトID"
+        },
+        {
+          "name": "DEPARTMENT_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "主管部署ID"
+        },
+        {
+          "name": "PROJECT_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": "プロジェクト名"
+        },
+        {
+          "name": "STATUS",
+          "type": "VARCHAR2(10 CHAR)",
+          "nullable": false,
+          "comment": "状況（計画・進行中・完了・中止）"
+        },
+        {
+          "name": "START_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": "開始日"
+        },
+        {
+          "name": "END_DATE",
+          "type": "DATE",
+          "nullable": true,
+          "comment": "終了日（未完了は空）"
+        },
+        {
+          "name": "BUDGET",
+          "type": "NUMBER(12,2)",
+          "nullable": true,
+          "comment": "予算（円）"
+        }
+      ],
+      "constraints": [
+        "CK_PROJ_PERIOD C(END_DATE, START_DATE)",
+        "CK_PROJ_STATUS C(STATUS)",
+        "FK_PROJ_DEPT R(DEPARTMENT_ID)",
+        "PK_PROJECT P(PROJECT_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "CK_PROJ_PERIOD",
+          "constraint_type": "C",
+          "columns": [
+            "END_DATE",
+            "START_DATE"
+          ]
+        },
+        {
+          "constraint_name": "CK_PROJ_STATUS",
+          "constraint_type": "C",
+          "columns": [
+            "STATUS"
+          ]
+        },
+        {
+          "constraint_name": "FK_PROJ_DEPT",
+          "constraint_type": "R",
+          "columns": [
+            "DEPARTMENT_ID"
+          ],
+          "referenced_table": "DEPARTMENT",
+          "referenced_columns": [
+            "DEPARTMENT_ID"
+          ]
+        },
+        {
+          "constraint_name": "PK_PROJECT",
+          "constraint_type": "P",
+          "columns": [
+            "PROJECT_ID"
+          ]
+        }
+      ],
+      "row_count": 12
+    },
+    {
+      "name": "EMPLOYEE_PROJECT",
+      "kind": "table",
+      "comment": "社員のプロジェクトへの参加（社員とプロジェクトの多対多）",
+      "columns": [
+        {
+          "name": "EMPLOYEE_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "社員ID"
+        },
+        {
+          "name": "PROJECT_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "プロジェクトID"
+        },
+        {
+          "name": "ROLE_NAME",
+          "type": "VARCHAR2(50 CHAR)",
+          "nullable": false,
+          "comment": "役割"
+        },
+        {
+          "name": "ALLOCATION_RATE",
+          "type": "NUMBER(3,2)",
+          "nullable": false,
+          "comment": "稼働の割合（0 より大きく 1 以下）"
+        },
+        {
+          "name": "ASSIGNED_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": "参加日"
+        }
+      ],
+      "constraints": [
+        "CK_EP_RATE C(ALLOCATION_RATE)",
+        "FK_EP_EMP R(EMPLOYEE_ID)",
+        "FK_EP_PROJ R(PROJECT_ID)",
+        "PK_EMPLOYEE_PROJECT P(EMPLOYEE_ID, PROJECT_ID)"
+      ],
+      "constraint_details": [
+        {
+          "constraint_name": "CK_EP_RATE",
+          "constraint_type": "C",
+          "columns": [
+            "ALLOCATION_RATE"
+          ]
+        },
+        {
+          "constraint_name": "FK_EP_EMP",
+          "constraint_type": "R",
+          "columns": [
+            "EMPLOYEE_ID"
+          ],
+          "referenced_table": "EMPLOYEE",
+          "referenced_columns": [
+            "EMPLOYEE_ID"
+          ]
+        },
+        {
+          "constraint_name": "FK_EP_PROJ",
+          "constraint_type": "R",
+          "columns": [
+            "PROJECT_ID"
+          ],
+          "referenced_table": "PROJECT",
+          "referenced_columns": [
+            "PROJECT_ID"
+          ]
+        },
+        {
+          "constraint_name": "PK_EMPLOYEE_PROJECT",
+          "constraint_type": "P",
+          "columns": [
+            "EMPLOYEE_ID",
+            "PROJECT_ID"
+          ]
+        }
+      ],
+      "row_count": 35
+    },
+    {
+      "name": "V_EMP_DEPT",
+      "kind": "view",
+      "comment": "社員と所属部署・上司の一覧（雇用区分は名前に変換）",
+      "columns": [
+        {
+          "name": "EMPLOYEE_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "社員ID"
+        },
+        {
+          "name": "EMPLOYEE_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "HIRE_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "SALARY",
+          "type": "NUMBER(10,2)",
+          "nullable": true,
+          "comment": ""
+        },
+        {
+          "name": "EMPLOYMENT_TYPE_NAME",
+          "type": "VARCHAR2(12)",
+          "nullable": true,
+          "comment": "雇用区分名"
+        },
+        {
+          "name": "DEPARTMENT_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "所属部署ID"
+        },
+        {
+          "name": "DEPARTMENT_NAME",
+          "type": "VARCHAR2(50 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "LOCATION",
+          "type": "VARCHAR2(50 CHAR)",
+          "nullable": true,
+          "comment": ""
+        },
+        {
+          "name": "MANAGER_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": true,
+          "comment": "上司の社員名（部署長は空）"
+        }
+      ]
+    },
+    {
+      "name": "V_DEPT_PROJECT",
+      "kind": "view",
+      "comment": "プロジェクトと主管部署・参加人数",
+      "columns": [
+        {
+          "name": "PROJECT_ID",
+          "type": "NUMBER(6)",
+          "nullable": false,
+          "comment": "プロジェクトID"
+        },
+        {
+          "name": "PROJECT_NAME",
+          "type": "VARCHAR2(100 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "STATUS",
+          "type": "VARCHAR2(10 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "START_DATE",
+          "type": "DATE",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "END_DATE",
+          "type": "DATE",
+          "nullable": true,
+          "comment": ""
+        },
+        {
+          "name": "BUDGET",
+          "type": "NUMBER(12,2)",
+          "nullable": true,
+          "comment": ""
+        },
+        {
+          "name": "DEPARTMENT_ID",
+          "type": "NUMBER(4)",
+          "nullable": false,
+          "comment": "主管部署ID"
+        },
+        {
+          "name": "DEPARTMENT_NAME",
+          "type": "VARCHAR2(50 CHAR)",
+          "nullable": false,
+          "comment": ""
+        },
+        {
+          "name": "MEMBER_COUNT",
+          "type": "NUMBER",
+          "nullable": true,
+          "comment": "参加している社員の数"
+        }
+      ]
+    }
+  ]
+}
