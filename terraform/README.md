@@ -99,6 +99,12 @@ Resource Manager の画面では製品を選ばず、RAG / NL2SQL / Agent Contro
   プライベート・エンドポイントの場合は、ADB のプライベート・エンドポイントの subnet の security list（stack の外）に、
   **送信元 = Compute の subnet の CIDR、TCP `1522`** の ingress の規則を足してください（同じ subnet なら、その subnet 自身の CIDR から）。
   規則の一覧は直下の [README.md](../README.md#配備の前に-vcn-の-security-list) にあります。
+- <a id="ネットワーク・アクセスを後から変える"></a>**ネットワーク・アクセスを後から変える（#6439）**: stack が作った ADB の公開アクセス ↔ プライベート・エンドポイントは、
+  stack の更新（`adb_network_access_type` を変えて Apply）では切り替わりません（OCI の Terraform provider はサブネットだけの変更を ADB の API に送らず、Apply は成功しても ADB は元のまま）。
+  食い違いがあると plan が理由つきで止まります。切り替えるときは次の順にします。
+  1. OCI コンソールの ADB の詳細 →「ネットワーク・アクセスの更新」で、プライベート・エンドポイント（VCN・サブネット）か公開アクセスへ切り替え、ADB が `AVAILABLE` に戻るのを待つ。
+  2. stack の変数の `adb_network_access_type` と VCN・サブネット（プライベート・エンドポイントのとき）を、1. と同じ設定にして Apply する（stack の変数を今の ADB に合わせる）。
+  3. プライベート・エンドポイントにしたときは、上の security list の規則（TCP `1522`）を足す。
 - DB の password / user / DSN に single quote は使えません（共通 `.env` では値を single quote で囲むため）。
 - **時間帯（#3255・#3274）**: 時刻は UTC で保存します（3 製品の DB の session の時間帯は、Compute の OS の時間帯に関わらず
   `'+00:00'` に固定します。`pr_backend_core.oracle_session`）。stack の `timezone`（`UTC`〔既定。OCI の Database の Time Zone の既定〕か `Asia/Tokyo`〔日本時間: 東京・大阪など〕）は Compute の OS と
