@@ -112,9 +112,14 @@ class StackInputTests(unittest.TestCase):
             re.findall(r'^      - "([^"]+)"$', block, re.MULTILINE),
             ["ap-tokyo-1", "ap-osaka-1", "us-chicago-1"],
         )
+
+    def test_missing_region_fails_instead_of_falling_back(self) -> None:
+        # #6437: region が無い job を、黙って大阪に向けず plan で止める。
         result = self.plan(region=None)
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertRegex(result.stdout, r'region\s*= "ap-osaka-1"')
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('No value for required variable', result.stdout)
+        self.assertIn('"region"', result.stdout)
+        self.assertNotIn("ap-osaka-1", result.stdout)
 
     def test_regional_candidates_follow_selected_region(self) -> None:
         schema = (ROOT / "terraform/stack/schema.yaml").read_text()
