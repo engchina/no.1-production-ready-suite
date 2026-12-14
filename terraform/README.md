@@ -38,7 +38,7 @@
   - `ap-tokyo-1`: `ocid1.image.oc1.ap-tokyo-1.aaaaaaaawxmm5rja45shcpoactn4avvfv2sty55ap5jnaxqmpzbgtdc7qcsa`
   - `us-chicago-1`: `ocid1.image.oc1.us-chicago-1.aaaaaaaaltnu52rsd7s6p7yepblc6cdq7b7orqkndiwlz2eggv5ja2ltn52a`
   - image を新しくするときは、`schema.yaml`・`variables.tf`・`terraform/scripts/verify_stack_contract.py`（`ORACLE_LINUX_IMAGES`）を同じ PR でそろえます。
-  Resource Manager のページ先頭の `Region` で配備先を選びます（東京・大阪・Chicago、既定は大阪）。ADB・Compute・ネットワークの候補と配備はこの選択値を `region` として使用します。CLI では `-var=region=<配備先>` で変更できます。主 Compute と bastion の両方に同じリージョンの image を指定します。Chicago への配備では、両方とも `us-chicago-1` の image を選択してください。
+  Resource Manager のページ先頭の `Region` で配備先を選びます（東京・大阪・Chicago、既定は大阪）。ADB・Compute・ネットワークの候補と配備はこの選択値を `region` として使用します。CLI では `-var=region=<配備先>` で必ず指定します（`region` は必須で、Terraform の変数に既定はありません。#6437）。stack の変数に `region` が無いと、plan は `No value for required variable "region"` で止まります（以前は黙って大阪を使い、別のリージョンの資源を「削除された」と扱っていました）。コンソールで stack を編集した後に plan がこの理由で止まったら、`Region` を選び直して保存してください。主 Compute と bastion の両方に同じリージョンの image を指定します。Chicago への配備では、両方とも `us-chicago-1` の image を選択してください。
   これら以外のリージョンで stack を作ると、`region` の validation で plan が失敗します。
 - 共通 `.env` の `PLATFORM_ORACLE_ADB_REGION` には stack のリージョンが入ります。システム設定 > データベース の「Autonomous Database 管理」のリージョンの選択肢も東京・大阪・Chicago です。
 

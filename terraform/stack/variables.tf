@@ -1,7 +1,8 @@
 variable "region" {
   description = "Deployment region selected in the Resource Manager form and used by the provider and runtime clients."
   type        = string
-  default     = "ap-osaka-1"
+  # 既定を置かない（#6437）。値が無いと provider が別のリージョンを向き、配備先の資源を
+  # 「削除された」と扱う。Resource Manager のフォームの既定は schema.yaml の default が持つ。
 
   # Compute の image（schema.yaml の instance_image_source_id）を用意しているリージョンだけを許す（#660）。
   validation {

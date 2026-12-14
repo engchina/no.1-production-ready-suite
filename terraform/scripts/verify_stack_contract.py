@@ -784,6 +784,9 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
         ["contains([" + ", ".join(f'"{region}"' for region in SUPPORTED_REGIONS) + "], var.region)"],
         context="region validation",
     )
+    # #6437: region の既定を置くと、値の無い job が黙って別のリージョンを向く。
+    if re.search(r"^\s*default\s*=", _terraform_variable(variables, "region"), re.MULTILINE):
+        raise AssertionError("variable region must not have a default (the form's default lives in schema.yaml)")
     for name in SECRET_VARIABLES:
         _require_all(_terraform_variable(variables, name), ["sensitive   = true"], context=f"{name} sensitive flag")
     # DB の接続情報は全製品の backend/.env に入り、RAG の env_file は single quote で囲むため、全製品で single quote を許さない。
