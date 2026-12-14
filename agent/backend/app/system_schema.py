@@ -556,6 +556,19 @@ def _replace_skill_ids_sql(column: str, renames: tuple[tuple[str, str], ...]) ->
     return expression
 
 
+_CLARIFICATION_ROUNDS_022: tuple[tuple[str, str], ...] = (
+    ('"clarification_max_rounds":0', '"clarification_max_rounds":3'),
+    ('"clarification_max_rounds": 0', '"clarification_max_rounds": 3'),
+)
+
+
+def _replace_clarification_rounds_sql(column: str) -> str:
+    expression = column
+    for old, new in _CLARIFICATION_ROUNDS_022:
+        expression = f"REPLACE({expression}, '{old}', '{new}')"
+    return expression
+
+
 # 未初期化の DB（`missing`）と全再作成では、正本の DDL で最新の形を作り、migration は実行せずに
 # 記録だけする。それ以外は未適用・checksum 不一致の migration を順に適用する。
 MIGRATIONS: tuple[MigrationArtifact, ...] = (
@@ -776,6 +789,24 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
             "使いません。以前の回答し直した版（回答 2 以降）は画面に出なくなります。実行・評価・"
             "フィードバックの集計は残ります。版の内容が要るなら、先にテーブルを書き出してください。"
         ),
+    ),
+    MigrationArtifact(
+        "20261214_022_clarification_max_rounds",
+        "turn the default clarification rounds (0) of saved agents into 3 (#6455)",
+        # 業務 Agent の確認の上限（往復）から「既定」（値 0）をなくし、1〜6 回にした。下書きと各版の
+        # 0 を、それが表していた既定の 3 回にする（`model_dump_json` の区切りと、旧い snapshot の
+        # 区切りの両方。値は 1 桁なので `:0` が別の値の先頭になることは無い）。
+        (
+            "UPDATE AGENT_RUNTIME_ENTITIES SET ENTITY_JSON = "
+            + _replace_clarification_rounds_sql("ENTITY_JSON")
+            + " WHERE ENTITY_KIND = 'agent' AND ENTITY_JSON IS NOT NULL AND ("
+            + " OR ".join(
+                f"DBMS_LOB.INSTR(ENTITY_JSON, '{old}') > 0"
+                for old, _new in _CLARIFICATION_ROUNDS_022
+            )
+            + ")",
+        ),
+        rewrites=frozenset({RUNTIME_DATA}),
     ),
 )
 

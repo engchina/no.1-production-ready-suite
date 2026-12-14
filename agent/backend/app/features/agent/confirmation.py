@@ -72,17 +72,10 @@ CONFIRMATION_TOOL = "ask_user_confirmation"
 ClarificationPolicy = Literal["confirm", "assume"]
 POLICY_CONFIRM: ClarificationPolicy = "confirm"
 POLICY_ASSUME: ClarificationPolicy = "assume"
-# 確認の上限（往復。最初の確認を 1 回目に数える）。業務 Agent の値 0 は既定（3 回）。
-# NL2SQL の業務プロファイルの `clarification_max_rounds` と同じ範囲（0 か 2〜6）。
+# 確認の上限（往復。最初の確認を 1 回目に数える）。業務 Agent で 1〜6 回から選び、新しく作るときは
+# 3 回（NL2SQL の業務プロファイルの `clarification_max_rounds` と同じ範囲と既定。#6455）。
 DEFAULT_MAX_ROUNDS = 3
 MAX_ROUNDS_LIMIT = 6
-
-
-def validate_max_rounds(value: int | None) -> int | None:
-    """確認の上限は 0（既定）か 2 回以上（NL2SQL の業務プロファイルと同じ。1 回は選べない）。"""
-    if value == 1:
-        raise ValueError("確認の上限は 2 回以上にしてください（0 は既定）。")
-    return value
 
 
 ConfirmationSource = Literal["agent", "nl2sql", "rag"]
@@ -1214,5 +1207,4 @@ __all__ = [
     "tool_output",
     "used_rounds",
     "validate_answers",
-    "validate_max_rounds",
 ]

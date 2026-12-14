@@ -159,12 +159,13 @@ interface ProfileFormState {
   rebuildAgentAssetsOnSave: boolean;
   /** 回答前の確認の方針（#1839）。 */
   clarificationPolicy: ClarificationPolicy;
-  /** 確認の上限（往復）。0 はシステムの既定。 */
+  /** 確認の上限（往復）。1〜6 回（#6455）。 */
   clarificationMaxRounds: number;
 }
 
-/** 確認の上限（往復）の選択肢。0 はシステムの既定（#1839）。 */
-const CLARIFICATION_MAX_ROUNDS_OPTIONS = [0, 2, 3, 4, 5, 6] as const;
+/** 確認の上限（往復）の選択肢と、新しく作るときの値（#1839・#6455）。 */
+const CLARIFICATION_MAX_ROUNDS_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
+const CLARIFICATION_DEFAULT_MAX_ROUNDS = 3;
 
 
 const DEFAULT_SELECT_AI_CONFIG: ProfileSelectAiConfig = {
@@ -191,7 +192,7 @@ const EMPTY_FORM: ProfileFormState = {
   defaultEngine: "select_ai",
   rebuildAgentAssetsOnSave: false,
   clarificationPolicy: "confirm",
-  clarificationMaxRounds: 0,
+  clarificationMaxRounds: CLARIFICATION_DEFAULT_MAX_ROUNDS,
 };
 
 function emptyProfileForm(): ProfileFormState {
@@ -317,7 +318,7 @@ function profileToForm(profile: Nl2SqlProfile): ProfileFormState {
     defaultEngine: normalized.default_engine ?? "select_ai",
     rebuildAgentAssetsOnSave: normalized.rebuild_agent_assets_on_save ?? false,
     clarificationPolicy: normalized.clarification_policy ?? "confirm",
-    clarificationMaxRounds: normalized.clarification_max_rounds ?? 0,
+    clarificationMaxRounds: normalized.clarification_max_rounds ?? CLARIFICATION_DEFAULT_MAX_ROUNDS,
   };
 }
 
@@ -1108,10 +1109,7 @@ function ProfileEditor({
               value={String(form.clarificationMaxRounds)}
               options={CLARIFICATION_MAX_ROUNDS_OPTIONS.map((rounds) => ({
                 value: String(rounds),
-                label:
-                  rounds === 0
-                    ? t("profiles.clarification.maxRounds.default")
-                    : t("profiles.clarification.maxRounds.value", { count: rounds }),
+                label: t("profiles.clarification.maxRounds.value", { count: rounds }),
               }))}
               helper={t("profiles.clarification.maxRoundsHint")}
               disabled={form.clarificationPolicy === "assume"}

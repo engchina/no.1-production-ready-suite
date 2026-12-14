@@ -2678,7 +2678,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
           : field === "clarification_policy"
             ? (value ?? "confirm")
             : field === "clarification_max_rounds"
-              ? (value ?? 0)
+              ? (value ?? 3)
               : field === "ungrounded_answer_policy"
                 ? (value ?? "annotate")
                 : field === "skill_policy"

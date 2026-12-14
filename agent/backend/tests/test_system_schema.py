@@ -447,7 +447,7 @@ def test_manifest_matches_ddl_and_excludes_shared_auth_tables() -> None:
     # ない）。006 の checksum を変えないよう RUNTIME_STATEMENTS とは別に持ち、未初期化の DB は
     # 正本の DDL の同じ CREATE TABLE で作る。
     migration_018 = next(item for item in MIGRATIONS if item.name.startswith("20261125_018"))
-    assert migration_018 is MIGRATIONS[-4]
+    assert migration_018 is MIGRATIONS[-5]
     assert migration_018.statements == RUNTIME_ARTIFACT_FILE_STATEMENTS
     assert not migration_018.destructive and not migration_018.rewrites
     [artifact_files] = migration_018.statements
@@ -494,11 +494,11 @@ def test_manifest_matches_ddl_and_excludes_shared_auth_tables() -> None:
     # 回答の対応の手がかり（#5859。「根拠を使わずに答えた」のシグナル）も列を足すだけで、最新の
     # 形の CREATE TABLE にもある。
     migration_019 = next(item for item in MIGRATIONS if item.name.startswith("20261126_019"))
-    assert migration_019 is MIGRATIONS[-3]
-    assert MIGRATIONS[-2].name.endswith("answer_file_review")
+    assert migration_019 is MIGRATIONS[-4]
+    assert MIGRATIONS[-3].name.endswith("answer_file_review")
     # 資料の選び直しの版の状態の表（020 が作った）は #6057 で使わなくなり、021 が消す（承認を
     # 求める）。正本の DDL と管理対象から外し、台帳の無い schema に残った表は廃止した表として扱う。
-    migration_021 = MIGRATIONS[-1]
+    migration_021 = MIGRATIONS[-2]
     assert migration_021.name == "20261130_021_retire_answer_reviews" and migration_021.destructive
     assert migration_021.statements == (
         "DROP TABLE AGENT_ANSWER_REVIEWS CASCADE CONSTRAINTS PURGE",
@@ -950,6 +950,39 @@ def test_cli_connects_without_tns_retry(
     assert agent_system_schema.main(argv) == 1
     capsys.readouterr()
     assert seen == [True]
+
+
+def test_clarification_rounds_migration_turns_saved_zero_into_three() -> None:
+    """migration 022 の置き換えで、保存済みの業務 Agent の下書きと各版の確認の上限 0 が 3 になり、
+    ほかの値は変わらない（#6455）。"""
+    from app.features.agent.runtime import AgentProfile
+    from app.system_schema import _CLARIFICATION_ROUNDS_022
+
+    migration = MIGRATIONS[-1]
+    assert migration.name == "20261214_022_clarification_max_rounds"
+    assert not migration.destructive and migration.rewrites == frozenset({"runtime"})
+    [statement] = migration.statements
+    assert statement.startswith("UPDATE AGENT_RUNTIME_ENTITIES SET ENTITY_JSON = REPLACE(")
+    assert "WHERE ENTITY_KIND = 'agent'" in statement
+
+    saved = {
+        "id": "agent-6455",
+        "name": "保存済みの業務 Agent",
+        "clarification_max_rounds": 0,
+        "versioned": True,
+        "published_version": 2,
+        "versions": [
+            {"version": 1, "name": "v1", "clarification_max_rounds": 0},
+            {"version": 2, "name": "v2", "clarification_max_rounds": 5},
+        ],
+    }
+    for separators in ((",", ":"), (", ", ": ")):
+        stored = json.dumps(saved, ensure_ascii=False, separators=separators)
+        for old, new in _CLARIFICATION_ROUNDS_022:
+            stored = stored.replace(old, new)
+        agent = AgentProfile.model_validate_json(stored)
+        assert agent.clarification_max_rounds == 3
+        assert [item.clarification_max_rounds for item in agent.versions] == [3, 5]
 
 
 def test_builtin_skill_rename_migration_rewrites_saved_agents() -> None:

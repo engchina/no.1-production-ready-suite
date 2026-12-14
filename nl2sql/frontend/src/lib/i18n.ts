@@ -2093,7 +2093,6 @@ const nl2sqlJa = {
   "profiles.clarification.policyHint":
     "前提を示すときは確認事項を聞かず、決まらない点を AI の推測のまま SQL を生成します。",
   "profiles.clarification.maxRounds": "確認の上限（往復）",
-  "profiles.clarification.maxRounds.default": "システムの既定",
   "profiles.clarification.maxRounds.value": "{count} 回",
   "profiles.clarification.maxRoundsHint":
     "最初の確認を 1 回目に数えます。上限の回の後は、決まらない点を前提を示して SQL を生成します。",

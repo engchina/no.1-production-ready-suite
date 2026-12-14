@@ -1786,7 +1786,6 @@ const agentJa = {
   "agent.clarification.policy.assume": "前提を示して回答する",
   "agent.clarification.policyHint": "データベース（NL2SQL）の確認は、NL2SQL の業務プロファイルの方針に従います。",
   "agent.clarification.maxRounds": "確認の上限（往復）",
-  "agent.clarification.maxRounds.default": "既定（3 回）",
   "agent.clarification.maxRounds.value": "{count} 回",
   "agent.clarification.maxRoundsHint": "上限の後は、決まらない点を前提を示して回答します。",
   // 資料・データで確かめていない回答（#5859）。資料・業務データのツールを 1 つも呼ばずに作った回答の扱い。

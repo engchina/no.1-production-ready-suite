@@ -151,6 +151,7 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
     MigrationArtifact(
         27, "027_preserve_ontology.sql", "preserve ontology for per-profile publication"
     ),
+    MigrationArtifact(28, "028_clarification_max_rounds.sql", "clarification rounds 1-6"),
 )
 
 # DROP 対象は必ずこの manifest に明記する。NL2SQL_* の prefix scan は使用しない。

@@ -3793,13 +3793,17 @@ def build_requirement_state(session: QuerySession, *, max_review_rounds: int) ->
     unresolved = unresolved_items(draft)
     missing_minimum = minimum_missing(draft)
     limit_reached = session.requirement_review_round >= max_review_rounds
+    # 確認の上限が 1 回（再検査 0 回。#6455）なら、最初から上限の扱い（答えずに生成へ進める）に
+    # するが、「再検査の上限（0 回）に達しました」とは書かない（文と、画面の警告に使う
+    # `review_limit_reached`）。
+    show_limit = limit_reached and max_review_rounds > 0
     if draft.unanswerable_reason_ja:
         status = RequirementPhase.UNANSWERABLE
         message = draft.unanswerable_reason_ja
     elif unresolved:
         status = RequirementPhase.NEEDS_ANSWER
         message = "SQL を正しく作るため、足りない情報・明確でない情報を 1 つずつ確認します。"
-        if limit_reached:
+        if show_limit:
             message = (
                 f"AI の再検査は上限（{max_review_rounds} 回）に達しました。"
                 f"まだ確認の要る項目が {len(unresolved)} 件あります。答えるか、"
@@ -3812,7 +3816,7 @@ def build_requirement_state(session: QuerySession, *, max_review_rounds: int) ->
             "SQL の要件をまとめました。内容を確かめ、違う所があれば直してから"
             " SQL を生成してください。"
         )
-        if limit_reached and session.requirement_answers:
+        if show_limit and session.requirement_answers:
             message = (
                 "SQL の要件を確認できました。AI の再検査は上限"
                 f"（{max_review_rounds} 回）に達したため、最後の回答の後は再検査していません。"
@@ -3841,7 +3845,7 @@ def build_requirement_state(session: QuerySession, *, max_review_rounds: int) ->
         answered_count=sum(1 for item in draft.items if item.answered),
         review_round=session.requirement_review_round,
         max_review_rounds=max_review_rounds,
-        review_limit_reached=limit_reached,
+        review_limit_reached=show_limit,
         select_from_clear=not missing_minimum,
         minimum_missing_ja=missing_minimum,
         can_apply=can_apply,
