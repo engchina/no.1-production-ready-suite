@@ -7,14 +7,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.features.nl2sql.ontology_definition_validation import validate_definitions
 from app.features.nl2sql.ontology_definitions import (
     DefinitionEvidence,
     DefinitionMapping,
     LinkTypeDefinition,
     MetricDefinitionV2,
     ObjectTypeDefinition,
-    ProfileOntologyBundle,
     PropertyDefinition,
 )
 from app.features.nl2sql.ontology_unified_model import (
@@ -128,32 +126,13 @@ def ai_output() -> list[Any]:
     ]
 
 
-def bundle(definitions: list[Any]) -> ProfileOntologyBundle:
-    return ProfileOntologyBundle(
-        id="b",
-        job_id="job",
-        profile_id="sample",
-        schema_fingerprint="s",
-        profile_fingerprint="p",
-        definitions=definitions,
-    )
-
-
 def repaired() -> list[Any]:
     merged, conflicts = merge_definitions("sample", ai_output())
     assert not conflicts
     return repair_definitions("sample", merged, SCHEMA)
 
 
-def test_ai_output_before_repair_blocks_publication_like_the_oci_report() -> None:
-    findings = validate_definitions(bundle(ai_output()), SCHEMA)
-    codes = {f.code for f in findings if f.severity == "error"}
-    assert {"PROPERTY_OWNER_MISMATCH", "REFERENCE_INVALID"} <= codes
-    # `*` の対応は表全体の対応として扱い、範囲外にしない。
-    assert "MAPPING_OUTSIDE_PROFILE" not in codes
-
-
-def test_repair_splits_shared_columns_per_object_and_publishes_without_errors() -> None:
+def test_repair_splits_shared_columns_per_object() -> None:
     definitions = repaired()
     by_name = {d.api_name: d for d in definitions}
     view = by_name["v_emp_dept"]
@@ -185,37 +164,11 @@ def test_repair_splits_shared_columns_per_object_and_publishes_without_errors() 
     assert "missing_column" not in by_name
     assert all(not m.column_name for m in view.mappings)
 
-    findings = validate_definitions(bundle(definitions), SCHEMA)
-    assert [f for f in findings if f.severity == "error"] == []
-    assert all(f.definition_id for f in findings)
-    # view の識別子・粒度が無くても公開でき、補えば精度が上がる項目（info）にだけ出る。
-    identity = [f for f in findings if f.code == "OBJECT_IDENTITY_REQUIRED"]
-    assert identity and {f.severity for f in identity} == {"info"}
-    # DB の schema を根拠にした evidence は照合済み（資料の検証値が無くても）。
-    unverified = {f.definition_id for f in findings if f.code == "INFERENCE_WITHOUT_EVIDENCE"}
-    assert unverified == {d.id for d in definitions if not d.evidence}
-    assert all(e.verified for d in definitions for e in d.evidence)
-
 
 def test_repair_is_idempotent() -> None:
     once = repaired()
     twice = repair_definitions("sample", once, SCHEMA)
     assert [d.model_dump() for d in twice] == [d.model_dump() for d in once]
-
-
-def test_mapping_outside_profile_names_the_object_and_the_fix() -> None:
-    outside = obj("other", "他", "OTHER", [])
-    missing = prop("ghost", "幽霊", "department", "DEPARTMENT", "GHOST")
-    findings = validate_definitions(bundle([*repaired(), outside, missing]), SCHEMA)
-    messages = {
-        f.definition_id: f.message_ja for f in findings if f.code == "MAPPING_OUTSIDE_PROFILE"
-    }
-    assert (
-        "表・ビュー ADMIN.OTHER は業務プロファイルの対象に入っていません"
-        in (messages["object_other"])
-    )
-    assert "業務プロファイルの対象に追加" in messages["object_other"]
-    assert "列 ADMIN.DEPARTMENT.GHOST は表・ビューに無いか" in messages["property_ghost"]
 
 
 def test_merge_unions_property_lists_instead_of_conflicting() -> None:

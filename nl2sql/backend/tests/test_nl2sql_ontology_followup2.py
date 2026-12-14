@@ -13,10 +13,8 @@ import pytest
 from test_nl2sql_incremental_state import _profile_delete_repository
 from test_nl2sql_ontology_definitions import runtime
 from test_nl2sql_ontology_quality import _by_name, _schema, _view_dependencies, _view_objects
-from test_nl2sql_ontology_unify_links import bundle
 
 from app.features.nl2sql.ontology_definition_service import profile_ontology_session_id
-from app.features.nl2sql.ontology_definition_validation import validate_definitions
 from app.features.nl2sql.ontology_definitions import LinkTypeDefinition
 from app.features.nl2sql.ontology_link_keys import link_join_check
 from app.features.nl2sql.ontology_unified_model import repair_definitions_report
@@ -181,7 +179,7 @@ def test_ai_link_on_non_unique_column_joins_the_keyed_link_with_the_same_ends() 
 
 
 @pytest.mark.parametrize("origin", ["manual", "previous"], ids=["user", "previous"])
-def test_user_and_previous_non_unique_links_are_kept_with_a_warning(origin: str) -> None:
+def test_user_and_previous_non_unique_links_are_kept(origin: str) -> None:
     link = _name_link(origin="manual" if origin == "manual" else "ai")
     previous = {link.api_name} if origin == "previous" else set()
     values = [*_view_objects(), link]
@@ -189,33 +187,6 @@ def test_user_and_previous_non_unique_links_are_kept_with_a_warning(origin: str)
     kept = _by_name(result.definitions)["v_dept_project_department"]
     assert kept.join_expression_sql == _NAME_JOIN
     assert result.nonkey_links == []
-    findings = [
-        f
-        for f in validate_definitions(bundle(result.definitions), _schema())
-        if f.code == "LINK_JOIN_NOT_UNIQUE"
-    ]
-    assert len(findings) == 1
-    assert findings[0].severity == "warning"
-    assert findings[0].definition_id == kept.id
-    # 平易な 2 文。何が問題か（列）と、どうすればよいか。
-    message = findings[0].message_ja
-    assert message.count("。") == 2
-    assert "DEPARTMENT_NAME" in message and "「結合のキー」" in message
-    # 付け替え先（同じ両端のキーの列）が無いときは、確かめ方を書く（#1760）。
-    assert "一意につながるかを確かめ" in message
-
-
-def test_keyed_links_have_no_non_unique_warning() -> None:
-    values = [
-        *_view_objects(),
-        _name_link(
-            join_expression_sql="ADMIN.V_DEPT_PROJECT.PROJECT_ID = ADMIN.PROJECT.PROJECT_ID",
-            target="project",
-            api_name="v_project",
-        ),
-    ]
-    findings = validate_definitions(bundle(values), _schema())
-    assert not [f for f in findings if f.code == "LINK_JOIN_NOT_UNIQUE"]
 
 
 # --- #1742 構築で外したものを次の構築の「直すべき点」に --------------------------------------

@@ -676,9 +676,6 @@ async function mockApi(page: Page) {
         revision_id: "revision-draft-4",
         requested_etag: "draft-etag-4",
         status: "succeeded",
-        rdf_graph_name: "ONT_0123456789ABCDEF",
-        inferred_graph_name: "INF_0123456789ABCDEF",
-        shacl_conforms: true,
       },
     });
   });
@@ -1923,7 +1920,7 @@ test("未公開 Markdown 下書きはリロード後も公開ボタンが表示�
   await expect(page.getByTestId("ontology-publish-actions").getByRole("button", { name: "オントロジーを公開" })).toBeVisible();
 });
 
-test("SHACL Violation で公開を止め、修正後の再公開で復旧できる", async ({ page }) => {
+test("公開の失敗を示し、修正後の再公開で復旧できる", async ({ page }) => {
   await mockApi(page);
   await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
   await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
@@ -1961,11 +1958,10 @@ test("SHACL Violation で公開を止め、修正後の再公開で復旧でき�
         revision_id: "revision-draft-4",
         requested_etag: "draft-etag-4",
         status: publishAttempt === 1 ? "failed" : "succeeded",
-        shacl_conforms: publishAttempt === 1 ? false : true,
-        error_code: publishAttempt === 1 ? "ONTOLOGY_SHACL_VIOLATION" : "",
+        error_code: publishAttempt === 1 ? "ONTOLOGY_PUBLISH_FAILED" : "",
         error_message_ja:
           publishAttempt === 1
-            ? "SHACL Core の Violation があるため公開を中止しました。"
+            ? "公開の確認で問題が見つかったため公開を中止しました。"
             : "",
       },
     })
@@ -1979,7 +1975,7 @@ test("SHACL Violation で公開を止め、修正後の再公開で復旧でき�
   await publish.click();
   await confirmPreparedPublish(page);
   await expect(
-    page.getByText("SHACL Core の Violation があるため公開を中止しました。")
+    page.getByText("公開の確認で問題が見つかったため公開を中止しました。")
   ).toBeVisible();
   await expect(publish).toBeEnabled();
 
@@ -2012,9 +2008,6 @@ test("公開ポーリングは一時エラー後も進行状態を維持して�
         revision_id: "revision-draft-4",
         requested_etag: "draft-etag-4",
         status: "succeeded",
-        rdf_graph_name: "ONT_0123456789ABCDEF",
-        inferred_graph_name: "INF_0123456789ABCDEF",
-        shacl_conforms: true,
       },
     });
   });
@@ -2787,24 +2780,24 @@ function typedBundle(profileId: string) {
   };
 }
 
-const unifiedKinds = ["object_type", "property", "link_type", "interface", "function", "action_type", "shared_property", "value_type", "enumeration", "metric", "business_rule", "business_event", "object_set"];
+const unifiedKinds = ["business_entity", "property", "joins"];
 async function unifiedGraphFixture(page: Page) {
   await page.route("**/api/nl2sql/profiles/*/ontology-markdown", route => fulfillJson(route, {
     ...markdownDraftPayload(generatedDraftMarkdown),
     published_markdown: generatedDraftMarkdown,
     published_revision: ontologyView.ontology_graph.revision,
   }));
-  const nodes = unifiedKinds.filter(kind => kind !== "link_type").map(kind => ({
+  const nodes = unifiedKinds.filter(kind => kind !== "joins").map(kind => ({
     id: `concept-${kind}`, revision_id: "revision-1", kind,
     technical_name: `API_${kind}`, business_name_ja: `定義_${kind}`, aliases: [`別名_${kind}`],
     description_ja: `説明_${kind}`, physical_mappings: [],
     provenance: { source_kind: "manual" }, review_status: "approved", confidence: 1,
     metadata: { definition: { kind, api_name: `API_${kind}`, name_ja: `定義_${kind}`, description_ja: `説明_${kind}`, evidence: [{source_id:"markdown",locator:"line:5",excerpt_ja:"公開した定義の根拠"}] } },
   }));
-  const edges = [{id:"concept-link_type",revision_id:"revision-1",kind:"link_type",source_node_id:"concept-object_type",target_node_id:"concept-object_type",relationship_name_ja:"定義_link_type",description_ja:"関係の業務説明",cardinality:"one_to_many",provenance:{source_kind:"manual"},review_status:"approved",metadata:{api_name:"API_link_type",definition:{kind:"link_type",api_name:"API_link_type",name_ja:"定義_link_type",source:"API_object_type",target:"API_object_type",description_ja:"関係の業務説明"}}}];
-  const referenceEdges = nodes.filter(n => n.kind !== "object_type").map(n => ({
+  const edges = [{id:"concept-joins",revision_id:"revision-1",kind:"joins",source_node_id:"concept-business_entity",target_node_id:"concept-business_entity",relationship_name_ja:"定義_joins",description_ja:"関係の業務説明",cardinality:"one_to_many",provenance:{source_kind:"manual"},review_status:"approved",metadata:{api_name:"API_joins",definition:{kind:"joins",api_name:"API_joins",name_ja:"定義_joins",source:"API_business_entity",target:"API_business_entity",description_ja:"関係の業務説明"}}}];
+  const referenceEdges = nodes.filter(n => n.kind !== "business_entity").map(n => ({
     id: `reference-${n.id}`, revision_id: "revision-1", kind: "uses", source_node_id: n.id,
-    target_node_id: "concept-object_type", relationship_name_ja: "対象", review_status: "approved",
+    target_node_id: "concept-business_entity", relationship_name_ja: "対象", review_status: "approved",
   }));
   const allEdges = [...edges, ...referenceEdges];
   await page.route("**/api/nl2sql/profiles/*/ontology-view", route => fulfillJson(route, {...ontologyView, materialized:true, stale:false, profile_ontology_view:{...ontologyView.profile_ontology_view,node_ids:nodes.map(n=>n.id),edge_ids:allEdges.map(e=>e.id)},ontology_graph:{...ontologyView.ontology_graph,nodes,edges:allEdges}}));
@@ -2862,17 +2855,18 @@ test("構築の 4 段は日本語だけで表示し、失敗は実際の段に�
   await phases.screenshot({ path: testInfo.outputPath("ontology-build-statuses.png") });
 });
 
-test("統一グラフの13分類を識別し検索・選択・定義詳細を利用できる", async ({ page }, testInfo) => {
+test("グラフは業務概念・属性・結合で絞り込み、検索・選択・定義詳細を利用できる", async ({ page }, testInfo) => {
   await mockApi(page); await unifiedGraphFixture(page);
   await page.goto("/ontology-build?profile=default"); await loadOntologyBuildWorkspace(page);
   const panel = await openUnifiedGraph(page);
   const category = panel.getByRole("combobox", {name:"概念の種類",exact:true});
-  await expect(category.locator("optgroup")).toHaveCount(2);
-  await expect(category.locator("option")).toHaveCount(14);
+  // 旧方式の 13 種類と主要・補助の分け方は出さない（#6458）。
+  await expect(category.locator("optgroup")).toHaveCount(0);
+  await expect(category.locator("option")).toHaveText(["すべての種類", "業務概念", "属性", "結合"]);
   for (const kind of unifiedKinds) {
     await category.selectOption(kind);
     await expect(category).toHaveValue(kind);
-    if (kind !== "link_type") {
+    if (kind !== "joins") {
       // 全体の表示は Cytoscape の探索の画布（#5922）。描いた数を確かめ、図内検索で選ぶ。
       await expect.poll(()=>panel.getByTestId("ontology-concept-graph-canvas").evaluate(el=>Number((el as HTMLElement).dataset.graphNodes ?? 0))).toBeGreaterThan(0);
       await panel.getByTestId("ontology-graph-search").fill(`API_${kind}`);
@@ -2880,24 +2874,24 @@ test("統一グラフの13分類を識別し検索・選択・定義詳細を利
       await expect(panel.getByText(`説明_${kind}`,{exact:true}).last()).toBeVisible();
       await panel.getByTestId("ontology-graph-search").clear();
     } else {
-      await panel.getByTestId("ontology-graph-search").fill("API_link_type");
-      await panel.getByRole("button",{name:"定義_link_type",exact:true}).click();
+      await panel.getByTestId("ontology-graph-search").fill("API_joins");
+      await panel.getByRole("button",{name:"定義_joins",exact:true}).click();
       await expect(panel.getByText("関係の業務説明",{exact:true}).last()).toBeVisible();
       await panel.getByTestId("ontology-graph-search").clear();
     }
   }
   await category.selectOption("");
-  await category.selectOption("function");
+  await category.selectOption("property");
   await page.reload();
   await loadOntologyBuildWorkspace(page);
   await openUnifiedGraph(page);
-  await expect(category).toHaveValue("function");
+  await expect(category).toHaveValue("property");
   await category.selectOption("");
   await expect(page.getByTestId("ontology-typed-results")).toHaveCount(0);
   await expect(page.getByRole("region",{name:"公開能力（Published Capabilities）",exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await category.scrollIntoViewIfNeeded();
-  await page.screenshot({path:testInfo.outputPath("unified-13-concepts.png")});
+  await page.screenshot({path:testInfo.outputPath("semantic-layer-filter.png")});
 });
 
 test("旧結果 API が停止していても Markdown を取得し Profile を分離する", async ({ page }) => {
@@ -2945,25 +2939,6 @@ test("Markdown の変更差分を確認して公開し図と公開本文を更�
   await expect.poll(()=>state.ontologyViewCalls).toBeGreaterThan(before);
   await page.getByRole("tab",{name:"公開済み Markdown オントロジー",exact:true}).click();
   await expect(page.getByTestId("ontology-markdown-published-viewer")).toContainText("顧客契約");
-});
-
-test("Function と Action はグラフ上の定義として表示し操作 API を呼ばない", async ({ page },testInfo) => {
-  await mockApi(page);await unifiedGraphFixture(page);
-  let capabilityRequests=0;
-  await page.route("**/api/nl2sql/profiles/*/ontology-capabilities**",async route=>{capabilityRequests++;await route.fulfill({status:410});});
-  await page.goto("/ontology-build?profile=default");await loadOntologyBuildWorkspace(page);
-  const panel=await openUnifiedGraph(page);
-  for(const kind of ["function","action_type"]){
-    await panel.getByRole("combobox",{name:"概念の種類",exact:true}).selectOption(kind);
-    await panel.getByTestId("ontology-graph-search").fill(`API_${kind}`);
-    await panel.getByTestId("ontology-graph-search-next").click();
-    await expect(panel.getByText(`説明_${kind}`,{exact:true}).last()).toBeVisible();
-    await expect(panel.getByRole("button",{name:/実行|プレビュー|実装を設定/})).toHaveCount(0);
-  }
-  await page.reload();await loadOntologyBuildWorkspace(page);
-  expect(capabilityRequests).toBe(0);
-  await expect(page.getByRole("region",{name:"公開能力（Published Capabilities）",exact:true})).toHaveCount(0);
-  await page.screenshot({path:testInfo.outputPath("functions-read-only.png")});
 });
 
 test("旧能力 API の遅延や障害は Markdown ページの読込に影響しない", async ({ page }) => {
@@ -3194,7 +3169,6 @@ for (const theme of ["light", "dark"]) {
       await expect(page.getByTestId("ontology-build-step-progress")).toContainText("1/4");
       await expect(concepts).toContainText("表 3/6");
       // 旧方式の 13 種類の型の一覧は出さない。
-      await expect(progress).not.toContainText("主要概念（6 種類）");
       await expect(progress).not.toContainText("オブジェクト型（Object Type）");
       await expect(concepts.getByText("表の概念を生成しています。",{exact:true})).toHaveCount(1);
       await expect(concepts.getByText("表の概念を生成しています。",{exact:true})).toBeVisible();
@@ -3635,7 +3609,6 @@ test("公開前の確認は graph の構成と、初回は差分の 1 行だけ�
     property("employee_name", "従業員名", "employee"),
     property("v_emp_dept_department_name", "部門名", "v_emp_dept"),
     { kind: "link_type", api_name: "employee_department", name_ja: "所属", source: "employee", target: "department" },
-    { kind: "value_type", api_name: "string_type", name_ja: "文字列型" },
   ];
   const identity = "主キー（1 行を特定する列）が分かりません。分かれば Markdown のオブジェクト型に「主キー」を書くと、件数・重複の判定が正確になります（何もしなくても公開できます）。";
   const preparation = {
@@ -3658,15 +3631,15 @@ test("公開前の確認は graph の構成と、初回は差分の 1 行だけ�
   await expect(page.getByRole("region", { name: "公開前のエラー・警告", exact: true })).toHaveCount(0);
   await expect(check.getByTestId("ontology-improvement-suggestion")).toHaveCount(0);
   const graph = check.getByTestId("ontology-publication-graph");
-  for (const [label, value] of [["オブジェクト型（Object Type）", "3"], ["リンク型（Link Type）", "1"], ["プロパティ（Property）", "3"]]) {
+  for (const [label, value] of [["業務概念", "3"], ["結合", "1"], ["属性", "3"]]) {
     await expect(graph.getByText(label, { exact: true }).first().locator("xpath=following-sibling::dd")).toHaveText(value);
   }
   // 件数は規定の文字サイズの段（20px）。仕様外の 18px を使わない（#5522）。
   await expect(graph.locator("dd").first()).toHaveCSS("font-size", "20px");
   await expect(graph.getByText("ADMIN.V_EMP_DEPT", { exact: true })).toBeVisible();
-  const objects = graph.getByRole("list", { name: "オブジェクト型の一覧", exact: true });
+  const objects = graph.getByRole("list", { name: "業務概念の一覧", exact: true });
   await expect(objects.locator(":scope > li")).toHaveCount(3);
-  await expect(objects.getByText("プロパティ 1 件・リンク型 1 件", { exact: true })).toHaveCount(2);
+  await expect(objects.getByText("属性 1 件・結合 1 件", { exact: true })).toHaveCount(2);
   const improvements = check.getByTestId("ontology-improvement-findings");
   await expect(improvements.getByText(identity)).toBeHidden();
   await improvements.locator("summary").first().press("Enter");

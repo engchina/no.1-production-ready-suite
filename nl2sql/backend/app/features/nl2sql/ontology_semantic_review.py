@@ -4,10 +4,9 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
-from .db_profiling.profiling import is_excluded_sample_type, is_unsampled_type
+from .db_profiling.profiling import is_excluded_sample_type, is_unsampled_type, quote_identifier
 from .models import SchemaTable
 from .object_identity import catalog_match_key, split_match_key
-from .ontology_definition_data_validation import quote_identifier
 from .ontology_definition_service import definition_fingerprint
 from .ontology_definition_validation import checked_expression
 from .ontology_definitions import DefinitionDataValidationRequest

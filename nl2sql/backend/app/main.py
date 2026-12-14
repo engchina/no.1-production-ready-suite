@@ -29,12 +29,10 @@ from app.api.problems import api_problem_response, request_id_for, validation_fi
 from app.api.router import api_router
 from app.clients.oracle_runtime import close_oracle_pools
 from app.features.nl2sql.guardrails import GuardrailBlockedError
-from app.features.nl2sql.ontology_definition_data_validation import shutdown_validation_jobs
 from app.features.nl2sql.ontology_markdown_workspace import shutdown_markdown_preparations
 from app.features.nl2sql.ontology_router import (
     OntologyApiRuntime,
     ontology_build_service,
-    ontology_publish_service,
     ontology_runtime,
 )
 from app.features.nl2sql.profile_sync import profile_sync_service
@@ -113,8 +111,6 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             await run_in_threadpool(profile_sync_service.shutdown)
             await run_in_threadpool(shutdown_markdown_preparations, ontology_runtime)
             await run_in_threadpool(ontology_build_service.shutdown)
-            await run_in_threadpool(ontology_publish_service.shutdown)
-            await run_in_threadpool(shutdown_validation_jobs, ontology_runtime)
             await run_in_threadpool(nl2sql_service.shutdown_select_ai_db_profile_refresh_jobs)
             # 待っている span を書いてから pool を閉じる。
             await run_in_threadpool(stop_trace_span_store)

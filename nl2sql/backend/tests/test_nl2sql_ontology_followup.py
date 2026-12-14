@@ -9,9 +9,9 @@ import json
 from typing import Any
 
 import pytest
+from ontology_release_support import model
 from test_nl2sql_ontology_definitions import runtime
 from test_nl2sql_ontology_unify_links import SCHEMA, column, obj, prop
-from test_nl2sql_ontology_workspace import model
 
 from app.features.nl2sql.models import SampleDataset, SampleDataStep
 from app.features.nl2sql.ontology_definitions import (

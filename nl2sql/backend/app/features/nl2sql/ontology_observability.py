@@ -37,16 +37,6 @@ ONTOLOGY_SOURCE_EXTRACTIONS = Counter(
     "Ontology source extraction outcomes by controlled file format.",
     ("format", "status"),
 )
-ONTOLOGY_SHACL_VALIDATIONS = Counter(
-    "nl2sql_ontology_shacl_validations_total",
-    "SHACL Core validation outcomes and controlled result codes.",
-    ("conforms", "code"),
-)
-ONTOLOGY_REASONING_TRIPLES = Histogram(
-    "nl2sql_ontology_reasoning_triples",
-    "Number of triples in an OWL 2 RL materialized closure.",
-    buckets=(10, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 50_000),
-)
 ONTOLOGY_PROFILE_RECOMMENDATIONS = Counter(
     "nl2sql_ontology_profile_recommendations_total",
     "Ontology profile recommendation outcomes.",
@@ -68,7 +58,7 @@ ONTOLOGY_CLARIFICATION_TURNS = Histogram(
     buckets=(0, 1, 2, 3, 4, 5, 8, 12),
 )
 
-_JOB_TYPES = frozenset({"build", "publish", "profile_sync"})
+_JOB_TYPES = frozenset({"build", "profile_sync"})
 _JOB_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 _SOURCE_FORMATS = frozenset({"pdf", "docx", "txt", "md", "csv", "xlsx", "xls", "xlsm"})
 _SOURCE_STATUSES = frozenset({"extracted", "failed", "duplicate"})
@@ -124,17 +114,6 @@ def record_source_extraction(*, file_format: str, status: str) -> None:
         format=normalized_format,
         status=normalized_status,
     ).inc()
-
-
-def record_shacl_validation(*, conforms: bool) -> None:
-    ONTOLOGY_SHACL_VALIDATIONS.labels(
-        conforms=str(conforms).lower(),
-        code="none" if conforms else "ONTOLOGY_SHACL_VIOLATION",
-    ).inc()
-
-
-def record_reasoning_triples(count: int) -> None:
-    ONTOLOGY_REASONING_TRIPLES.observe(max(0, count))
 
 
 def record_profile_recommendation(outcome: str) -> None:

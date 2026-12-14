@@ -1,5 +1,4 @@
-"""#1758〜#1760: 孤立したオントロジーのジョブの記録の掃除・再構築の粒度の競合・一意でない列で
-結合するリンク型の直し方と改善案。
+"""#1758・#1759: 孤立したオントロジーのジョブの記録の掃除・再構築の粒度の競合。
 
 実 OCI / Oracle は使わない（スタブと sql_assist_sample を模した schema context。実 Oracle は
 `test_nl2sql_profile_delete_oracle_live.py`）。
@@ -12,24 +11,15 @@ from contextlib import contextmanager
 from typing import Any
 
 import pytest
-from test_nl2sql_ontology_quality import _ai, _by_name, _schema, _view_objects
-from test_nl2sql_ontology_unify_links import bundle, obj, prop
+from test_nl2sql_ontology_quality import _schema
+from test_nl2sql_ontology_unify_links import obj, prop
 from test_system_schema_manager import _WorkflowManager
 
 from app.features.nl2sql.incremental_store import purge_orphan_profile_ontology_records
-from app.features.nl2sql.ontology_definition_validation import validate_definitions
-from app.features.nl2sql.ontology_definitions import LinkTypeDefinition, ObjectTypeDefinition
-from app.features.nl2sql.ontology_improvement_suggestion import (
-    apply_business_text_facts,
-    apply_business_text_links,
-    business_text_grain_objects,
-    improvement_suggestions,
-)
-from app.features.nl2sql.ontology_link_keys import link_join_check, suggest_link_join
+from app.features.nl2sql.ontology_definitions import ObjectTypeDefinition
 from app.features.nl2sql.ontology_unified_model import (
     ConflictNote,
     merge_definitions,
-    repair_definitions_report,
     settle_grain_conflicts,
 )
 from app.settings import Settings
@@ -242,10 +232,6 @@ def test_grain_conflict_is_settled_by_business_text_then_database_key() -> None:
     merged, conflicts = merge_definitions("p", values)
     assert len(_grain_conflicts(conflicts)) == 1
     # 業務説明に粒度が書かれていれば、その業務説明が正（競合は出さない）。
-    text = (
-        "部署（department）は ADMIN.DEPARTMENT の表で、1 行が 1 つの部署、主キーは DEPARTMENT_ID。"
-    )
-    assert business_text_grain_objects(text) == {"department"}
     assert settle_grain_conflicts(conflicts, merged, _schema(), decided={"department"}) == [
         c for c in conflicts if c not in _grain_conflicts(conflicts)
     ]
@@ -264,261 +250,3 @@ def test_grain_conflict_without_database_key_is_kept() -> None:
     ]
     merged, conflicts = merge_definitions("p", values)
     assert len(_grain_conflicts(settle_grain_conflicts(conflicts, merged, _schema()))) == 1
-
-
-def test_business_text_grain_replaces_ai_values_but_not_previous_definitions() -> None:
-    definitions: list[Any] = [
-        obj("department", "部署", "DEPARTMENT", grain_ja="部署", origin="ai"),
-        obj("project", "プロジェクト", "PROJECT", grain_ja="案件ごと", origin="manual"),
-    ]
-    text = (
-        "部署（department）は ADMIN.DEPARTMENT の表で、1 行が 1 つの部署、主キーは"
-        " DEPARTMENT_ID。\n"
-        "プロジェクト（project）は ADMIN.PROJECT の表で、1 行が 1 つのプロジェクト、主キーは"
-        " PROJECT_ID。"
-    )
-    assert apply_business_text_facts(definitions, text, previous={"project"}) == ["department"]
-    assert definitions[0].grain_ja == "1 行が 1 つの部署"
-    # 前の定義（利用者が書いた・公開した）は確認なしに書き換えない。
-    assert definitions[1].grain_ja == "案件ごと"
-    # previous を渡さない呼び出し（今までの使い方）は、値の入った定義を変えない。
-    other: list[Any] = [obj("department", "部署", "DEPARTMENT", grain_ja="部署")]
-    assert apply_business_text_facts(other, text) == []
-
-
-def test_grain_conflict_suggestion_is_an_object_sentence_that_the_next_build_reads() -> None:
-    """粒度の競合の改善案は、主キーと一緒のオブジェクト型の文（どちらかを空けておく）。"""
-
-    definitions = _department("1 行が 1 つの部署")
-    findings = [
-        {
-            "severity": "warning",
-            "code": "DEFINITION_CONFLICT",
-            "definition_id": "department",
-            "field": "grain_ja",
-            "detail": {
-                "api_name": "department",
-                "field": "grain_ja",
-                "values": ["1 行が 1 つの部署", "部署名ごと"],
-            },
-        }
-    ]
-    [suggestion] = improvement_suggestions(definitions, findings, _schema())
-    assert suggestion["severity"] == "warning"
-    assert suggestion["text"] == (
-        "部署（department）は ADMIN.DEPARTMENT の表で、"
-        "（1 行が 1 つの部署 と 部署名ごと のどちらかを確認して書いてください）、"
-        "主キーは DEPARTMENT_ID。"
-    )
-    # 空けたままでは使わず、利用者が選んで書いた文だけが次の構築に効く。
-    ai = _department("部署名ごと", key="department_name")
-    assert apply_business_text_facts(ai, suggestion["text"], previous=set()) == []
-    filled = suggestion["text"].replace(
-        "（1 行が 1 つの部署 と 部署名ごと のどちらかを確認して書いてください）",
-        "1 行が 1 つの部署",
-    )
-    assert apply_business_text_facts(ai, filled, previous=set()) == ["department"]
-    assert _grain(ai) == "1 行が 1 つの部署"
-
-
-# --- #1760 一意でない列で結合する利用者のリンク型 ------------------------------------------
-
-_EMP_NAME_JOIN = "ADMIN.V_EMP_DEPT.EMPLOYEE_NAME = ADMIN.EMPLOYEE.EMPLOYEE_NAME"
-_EMP_ID_JOIN = "ADMIN.V_EMP_DEPT.EMPLOYEE_ID = ADMIN.EMPLOYEE.EMPLOYEE_ID"
-
-
-def _emp_schema() -> dict[str, Any]:
-    """ビュー V_EMP_DEPT に従業員名の列がある schema（従業員 ID に付け替えられる場合）。"""
-
-    schema = _schema()
-    for o in schema["objects"]:
-        if o["object_name"] == "V_EMP_DEPT":
-            o["columns"].append(
-                {"column": "EMPLOYEE_NAME", "data_type": "VARCHAR2(100)", "nullable": True}
-            )
-    return schema
-
-
-def _emp_objects(origin: str = "manual") -> list[Any]:
-    values = [
-        obj("employee", "従業員", "EMPLOYEE", ["employee_id"], primary_key=["employee_id"]),
-        prop("employee_id", "従業員ID", "employee", "EMPLOYEE", "EMPLOYEE_ID"),
-        obj(
-            "emp_dept_view",
-            "従業員部門ビュー",
-            "V_EMP_DEPT",
-            ["emp_dept_view_employee_id"],
-            primary_key=["emp_dept_view_employee_id"],
-        ),
-        prop(
-            "emp_dept_view_employee_id",
-            "従業員ID",
-            "emp_dept_view",
-            "V_EMP_DEPT",
-            "EMPLOYEE_ID",
-        ),
-    ]
-    return [v.model_copy(update={"origin": origin}) for v in values]
-
-
-def _emp_link(join: str = _EMP_NAME_JOIN, **kw: Any) -> LinkTypeDefinition:
-    values: dict[str, Any] = {
-        "api_name": "emp_dept_view_to_employee",
-        "id": "link-emp-dept-view",
-        "name_ja": "従業員部門ビューの従業員",
-        "source": "emp_dept_view",
-        "target": "employee",
-        "cardinality": "one_to_one",
-        "join_expression_sql": join,
-        "origin": "manual",
-        **kw,
-    }
-    return LinkTypeDefinition(**values)
-
-
-def _not_unique(values: list[Any], schema: dict[str, Any]) -> list[Any]:
-    return [
-        f for f in validate_definitions(bundle(values), schema) if f.code == "LINK_JOIN_NOT_UNIQUE"
-    ]
-
-
-def test_suggest_link_join_uses_the_key_column_of_the_same_ends() -> None:
-    values = [*_emp_objects(), _emp_link()]
-    by_name = _by_name(values)
-    fix = suggest_link_join(by_name["emp_dept_view_to_employee"], by_name, _emp_schema())
-    assert fix is not None
-    assert fix.join_expression_sql == _EMP_ID_JOIN
-    assert fix.columns == ("EMPLOYEE_ID",)
-    # ビューの主キー（オブジェクト型）も EMPLOYEE_ID のため 1 対 1。
-    assert fix.cardinality == "one_to_one"
-
-
-def test_suggest_link_join_uses_the_foreign_key_in_the_link_direction() -> None:
-    schema = _schema(
-        relationships=[
-            {
-                "id": "FK_EMP_DEPT",
-                "kind": "foreign_key",
-                "source_object": "ADMIN.EMPLOYEE",
-                "target_object": "ADMIN.DEPARTMENT",
-                "cardinality": "many_to_one",
-                "join_conditions": [
-                    {
-                        "left": "ADMIN.EMPLOYEE.DEPARTMENT_ID",
-                        "right": "ADMIN.DEPARTMENT.DEPARTMENT_ID",
-                    }
-                ],
-            }
-        ]
-    )
-    values = [
-        obj("employee", "従業員", "EMPLOYEE"),
-        obj("department", "部署", "DEPARTMENT"),
-        LinkTypeDefinition(
-            api_name="dept_employees",
-            name_ja="部署の従業員",
-            source="department",
-            target="employee",
-            join_expression_sql="ADMIN.DEPARTMENT.LOCATION = ADMIN.EMPLOYEE.EMPLOYEE_NAME",
-        ),
-    ]
-    by_name = _by_name(values)
-    fix = suggest_link_join(by_name["dept_employees"], by_name, schema)
-    assert fix is not None
-    assert fix.join_expression_sql == (
-        "ADMIN.DEPARTMENT.DEPARTMENT_ID = ADMIN.EMPLOYEE.DEPARTMENT_ID"
-    )
-    assert fix.cardinality == "one_to_many"
-
-
-def test_user_link_warning_names_the_concrete_join_key() -> None:
-    """付け替え先があれば、警告の「どうすればよいか」に具体の結合のキーを書く（2 文）。"""
-
-    values = [*_emp_objects(), _emp_link()]
-    [finding] = _not_unique(values, _emp_schema())
-    message = finding.message_ja
-    assert message.count("。") == 2
-    assert "V_EMP_DEPT.EMPLOYEE_NAME、EMPLOYEE.EMPLOYEE_NAME" in message
-    assert f"「結合のキー」を EMPLOYEE_ID でつなぐ形（{_EMP_ID_JOIN}）に直してください。" in message
-    assert "LINK_JOIN_NOT_UNIQUE" not in message and "profile_concept_" not in message
-
-
-def test_link_suggestion_is_appended_only_by_the_user_and_fixes_the_next_build() -> None:
-    """改善案にリンク型の正しい結合のキーと多重度が出て、追記した構築でだけ直り、警告が消える。"""
-
-    schema = _emp_schema()
-    previous = [*_emp_objects(), _emp_link()]
-    [finding] = _not_unique(previous, schema)
-    suggestions = improvement_suggestions(previous, [finding.model_dump(mode="json")], schema)
-    texts = [s["text"] for s in suggestions]
-    sentence = (
-        "従業員部門ビュー（emp_dept_view）と従業員（employee）のリンク型"
-        "『従業員部門ビューの従業員』（emp_dept_view_to_employee）は、"
-        f"{_EMP_ID_JOIN} でつなぐ（1 対 1（one-to-one））。"
-    )
-    assert texts == [sentence]
-    assert suggestions[0]["severity"] == "warning"
-
-    # 業務説明に追記していない構築では、利用者・前の定義のリンク型を書き換えない。
-    untouched = [d.model_copy(deep=True) for d in previous]
-    assert apply_business_text_links(untouched, "受注の業務です。", schema) == []
-    assert _by_name(untouched)["emp_dept_view_to_employee"].join_expression_sql == _EMP_NAME_JOIN
-
-    # 追記した構築（構築と同じ順: 統合 → 改善案の結合のキー → 修復）。AI が同じ両端に作った
-    # キーのリンク型とは 1 つにまとまり、前の定義の名前が残る。
-    ai_link = _emp_link(_EMP_ID_JOIN, api_name="v_emp_dept_to_employee", id="", origin="ai")
-    names = {d.api_name for d in previous}
-    merged, _conflicts = merge_definitions("p", [*previous, *_ai(ai_link)], previous=names)
-    business_text = "受注の業務です。\n" + sentence
-    assert apply_business_text_links(merged, business_text, schema) == ["emp_dept_view_to_employee"]
-    result = repair_definitions_report("p", merged, schema, ai_output=True, previous=names)
-    links = [d for d in result.definitions if d.kind == "link_type"]
-    assert [(d.api_name, d.join_expression_sql, d.cardinality) for d in links] == [
-        ("emp_dept_view_to_employee", _EMP_ID_JOIN, "one_to_one")
-    ]
-    assert _not_unique(result.definitions, schema) == []
-
-
-def test_link_facts_do_not_change_keyed_links_or_unverified_joins() -> None:
-    schema = _emp_schema()
-    keyed = [*_emp_objects(), _emp_link(_EMP_ID_JOIN)]
-    text = (
-        "従業員部門ビュー（emp_dept_view）と従業員（employee）のリンク型"
-        "『従業員部門ビューの従業員』（emp_dept_view_to_employee）は、"
-        f"{_EMP_NAME_JOIN} でつなぐ（多対 1（many-to-one））。"
-    )
-    # キーでつなぐリンク型は、業務説明の文で一意でない列に戻さない。
-    assert apply_business_text_links(keyed, text, schema) == []
-    broken = [*_emp_objects(), _emp_link()]
-    # 文の結合のキーもキーでつながらなければ使わない（推測で埋めない）。
-    assert apply_business_text_links(broken, text, schema) == []
-    assert link_join_check(broken[-1], _by_name(broken), schema).keyed is False
-
-
-def test_link_suggestion_without_a_key_asks_how_to_check() -> None:
-    """付け替え先が無いときは、確かめ方を示し、改善案の結合のキーは空けておく。"""
-
-    link = LinkTypeDefinition(
-        api_name="v_dept_project_department",
-        id="link-dept-project",
-        name_ja="部門別プロジェクトの部門",
-        source="v_dept_project",
-        target="department",
-        cardinality="many_to_one",
-        join_expression_sql=(
-            "ADMIN.V_DEPT_PROJECT.DEPARTMENT_NAME = ADMIN.DEPARTMENT.DEPARTMENT_NAME"
-        ),
-        origin="manual",
-    )
-    values = [*_view_objects(), link]
-    [finding] = _not_unique(values, _schema())
-    assert "一意につながるかを確かめ" in finding.message_ja
-    assert finding.message_ja.count("。") == 2
-    [suggestion] = improvement_suggestions(values, [finding.model_dump(mode="json")], _schema())
-    assert suggestion["text"] == (
-        "部門別プロジェクト（v_dept_project）と部門（department）のリンク型"
-        "『部門別プロジェクトの部門』（v_dept_project_department）は、"
-        "（主キー・一意キー・外部キーで一意につながる結合のキーの列を確認して書いてください）"
-        "でつなぐ。"
-    )
-    assert apply_business_text_links(values, suggestion["text"], _schema()) == []

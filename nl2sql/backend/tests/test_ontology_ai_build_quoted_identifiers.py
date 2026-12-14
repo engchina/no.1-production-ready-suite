@@ -34,13 +34,9 @@ from app.features.nl2sql.ontology_capabilities import checked_capability_sql
 from app.features.nl2sql.ontology_catalog import (
     build_schema_ontology,
 )
-from app.features.nl2sql.ontology_definition_validation import (
-    schema_objects,
-    validate_definitions,
-)
+from app.features.nl2sql.ontology_definition_validation import schema_objects
 from app.features.nl2sql.ontology_definitions import (
     DefinitionMapping,
-    MetricDefinitionV2,
     ObjectTypeDefinition,
     ProfileOntologyBundle,
     PropertyDefinition,
@@ -226,90 +222,11 @@ def _quoted_amount_definitions(
     )
 
 
-def _error_codes(bundle: ProfileOntologyBundle, schema: dict[str, Any]) -> set[str]:
-    return {
-        finding.code
-        for finding in validate_definitions(bundle, schema)
-        if finding.severity == "error"
-    }
-
-
 def test_schema_objects_keys_distinguish_quoted_objects_and_columns() -> None:
     physical = schema_objects(_schema_payload(UPPER, QUOTED))
 
     assert physical[QUOTED] == {"ID", "AMOUNT", '"Amount"', "PARENT_ID"}
     assert physical[UPPER] == {"ID", "AMOUNT", "UPPER_ONLY"}
-
-
-@pytest.mark.parametrize(
-    ("object_name", "column_name", "inside"),
-    [
-        ('"Mixed_Case"', '"Amount"', True),
-        ('"Mixed_Case"', "amount", True),
-        ("Mixed_Case", '"Amount"', False),
-        ("MIXED_CASE", "AMOUNT", False),
-    ],
-)
-def test_definition_mapping_scope_uses_quoting_rules(
-    object_name: str, column_name: str, inside: bool
-) -> None:
-    bundle = _bundle(*_quoted_amount_definitions("SALES", object_name, column_name))
-
-    codes = _error_codes(bundle, _schema_payload(QUOTED))
-
-    assert ("MAPPING_OUTSIDE_PROFILE" not in codes) is inside, codes
-
-
-@pytest.mark.parametrize(
-    ("expression_sql", "valid"),
-    [
-        ('SELECT SUM(m."Amount") FROM SALES."Mixed_Case" m', True),
-        ('SELECT SUM("Amount") FROM SALES."Mixed_Case"', True),
-        ("SELECT SUM(AMOUNT) FROM SALES.MIXED_CASE", False),
-        ('SELECT SUM(m."Amount") FROM SALES.MIXED_CASE m', False),
-        ('SELECT SUM(m.UPPER_ONLY) FROM SALES."Mixed_Case" m', False),
-    ],
-)
-def test_metric_sql_is_validated_against_exact_quoted_objects(
-    expression_sql: str, valid: bool
-) -> None:
-    metric = MetricDefinitionV2(
-        api_name="MixedTotal",
-        name_ja="引用名の金額合計",
-        expression_sql=expression_sql,
-        aggregation="sum",
-    )
-
-    codes = _error_codes(_bundle(metric), _schema_payload(QUOTED))
-
-    assert ("SQL_EXPRESSION_INVALID" not in codes) is valid, codes
-
-
-def test_metric_grain_compares_quoted_physical_columns() -> None:
-    objects = _quoted_amount_definitions("SALES", '"Mixed_Case"', '"Amount"')
-    metric = MetricDefinitionV2(
-        api_name="MixedTotal",
-        name_ja="金額別件数",
-        expression_sql=(
-            'SELECT m."Amount", COUNT(*) FROM SALES."Mixed_Case" m GROUP BY m."Amount"'
-        ),
-        aggregation="count",
-        grain=["Mixed.amount"],
-    )
-    wrong = metric.model_copy(
-        update={
-            "api_name": "MixedWrong",
-            "expression_sql": (
-                'SELECT m.AMOUNT, COUNT(*) FROM SALES."Mixed_Case" m GROUP BY m.AMOUNT'
-            ),
-        }
-    )
-
-    codes = _error_codes(_bundle(*objects, metric), _schema_payload(QUOTED))
-    wrong_codes = _error_codes(_bundle(*objects, wrong), _schema_payload(QUOTED))
-
-    assert "METRIC_GRAIN_MISMATCH" not in codes, codes
-    assert "METRIC_GRAIN_MISMATCH" in wrong_codes
 
 
 def test_sql_validation_resolves_same_name_tables_and_columns() -> None:

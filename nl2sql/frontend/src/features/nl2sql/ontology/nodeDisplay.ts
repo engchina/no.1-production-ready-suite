@@ -1,5 +1,4 @@
 import { formatDbObjectName } from "../dbObjectIdentity";
-import { conceptKinds, conceptLabel } from "./unifiedConcepts";
 import { t } from "../../../lib/i18n";
 import type { OntologyNode, OntologyNodeKind, OntologyValidationStatus } from "./types";
 
@@ -32,7 +31,6 @@ export function physicalObjectLabel(node: OntologyNode): string {
 }
 
 export function ontologyNodeKindLabel(kind: OntologyNodeKind): string {
-  if ((conceptKinds as readonly string[]).includes(kind)) return conceptLabel(kind);
   switch (kind) {
     case "schema":
       return t("nl2sql.ontology.nodeKind.schema");

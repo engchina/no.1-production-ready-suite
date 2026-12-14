@@ -4,10 +4,10 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from ontology_release_support import model
 from test_nl2sql_markdown_unification import all_concepts, prepared_workspace
 from test_nl2sql_ontology_build import _FakeEnterpriseAiClient
 from test_nl2sql_ontology_definitions import runtime
-from test_nl2sql_ontology_workspace import model
 
 from app.features.nl2sql.models import AllowedObjects
 from app.features.nl2sql.ontology_build import OntologyBuildService

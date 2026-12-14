@@ -1018,42 +1018,11 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ): _PROFILE_MANAGE,
     ("POST", "/nl2sql/profiles/{profile_id}/ontology-markdown/publish"): _PROFILE_MANAGE,
     ("GET", "/nl2sql/profiles/{profile_id}/ontology-proposals"): _PROFILE_MANAGE,
-    ("GET", "/nl2sql/profiles/{profile_id}/ontology-published"): _ONTOLOGY_READ,
-    ("GET", "/nl2sql/profiles/{profile_id}/ontology-releases/{release_id}"): _ONTOLOGY_READ,
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-releases/{release_id}/rollback",
-    ): _ONTOLOGY_WRITE,
-    ("GET", "/nl2sql/profiles/{profile_id}/ontology-results"): _ONTOLOGY_READ,
-    ("GET", "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}"): _ONTOLOGY_READ,
-    ("PATCH", "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}"): _ONTOLOGY_WRITE,
-    ("POST", "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}/analyze"): _ONTOLOGY_WRITE,
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}/changes/{change_id}/apply",
-    ): _ONTOLOGY_WRITE,
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}/conflicts/{index}/resolve",
-    ): _ONTOLOGY_WRITE,
-    ("POST", "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}/notes"): _ONTOLOGY_WRITE,
-    ("POST", "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}/publish"): _ONTOLOGY_WRITE,
-    ("POST", "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}/review"): _ONTOLOGY_WRITE,
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}/validate",
-    ): _ONTOLOGY_WRITE,
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}/validation-jobs",
-    ): _ONTOLOGY_WRITE,
-    ("GET", "/nl2sql/profiles/{profile_id}/ontology-results/{result_id}/workspace"): _ONTOLOGY_READ,
     ("GET", "/nl2sql/profiles/{profile_id}/ontology-source-documents"): _PROFILE_MANAGE,
     (
         "DELETE",
         "/nl2sql/profiles/{profile_id}/ontology-source-documents/{source_document_id}",
     ): _PROFILE_MANAGE,
-    ("GET", "/nl2sql/profiles/{profile_id}/ontology-validation-jobs/{job_id}"): _ONTOLOGY_READ,
     ("GET", "/nl2sql/profiles/{profile_id}/ontology-view"): _PROFILE_MANAGE,
     ("PATCH", "/nl2sql/profiles/{profile_id}/ontology-view"): _PROFILE_MANAGE,
     ("POST", "/nl2sql/profiles/{profile_id}/ontology-view/materialize"): _PROFILE_MANAGE,
@@ -1085,7 +1054,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/nl2sql/ontology/revisions/current"): _ONTOLOGY_BUILD,
     ("GET", "/nl2sql/ontology/revisions/{revision_id}"): _ONTOLOGY_BUILD,
     ("POST", "/nl2sql/ontology/revisions/{revision_id}/drafts"): _ONTOLOGY_BUILD,
-    ("POST", "/nl2sql/ontology/revisions/{revision_id}/publish"): _ONTOLOGY_BUILD,
     # ---- Oracle への同期 ----
     # Select AI の Credential が作成済みか（#1683 / #1688）。業務プロファイルの保存（Oracle 反映）・
     # SQL 生成とチャット・合成データ・SQL 生成評価・Select AI の資産の画面が、操作の前に読む。

@@ -23,9 +23,3 @@ def plain_label(field: str) -> str:
     """文の中で使う項目名（訳から英語の併記を除く。例「主キー（Primary Key）」→「主キー」）。"""
 
     return re.sub(r"（[^）]*）$", "", FIELD_LABELS.get(field, field))
-
-
-def plain_kind(kind: str) -> str:
-    """文の中で使う種類の名前（例「オブジェクト型（Object Type）」→「オブジェクト型」）。"""
-
-    return re.sub(r"（[^）]*）$", "", CONCEPT_LABELS.get(kind, kind))

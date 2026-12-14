@@ -51,7 +51,6 @@ from app.features.nl2sql.ontology_models import (
     QuerySessionStatus,
     SqlConfirmationRequest,
 )
-from app.features.nl2sql.ontology_reasoning import OntologyPublishService
 from app.features.nl2sql.ontology_router import (
     GenerateSqlRequest,
     ImprovementProposalRequest,
@@ -400,7 +399,7 @@ def test_router_declares_complete_query_session_and_profile_view_api() -> None:
     assert "/nl2sql/ontology/revisions" in declared_paths
     assert "/nl2sql/ontology/revisions/current" in declared_paths
     assert "/nl2sql/ontology/revisions/{revision_id}/drafts" in declared_paths
-    assert "/nl2sql/ontology/revisions/{revision_id}/publish" in declared_paths
+    assert "/nl2sql/ontology/revisions/{revision_id}/publish" not in declared_paths
     assert "/nl2sql/profiles/{profile_id}/ontology-source-documents" in declared_paths
     assert (
         "/nl2sql/profiles/{profile_id}/ontology-source-documents/{source_document_id}"
@@ -996,6 +995,24 @@ def test_runtime_propagates_explicit_intent_limit_to_preview_and_execute(
     assert legacy.executed_row_limits == [10]
 
 
+def _save_legacy_published_markdown(
+    api: OntologyApiRuntime, revision_id: str, draft_artifact: dict[str, Any]
+) -> None:
+    """旧方式の公開で下書きを写した公開 Markdown（旧形式の公開版）を store に置く。"""
+
+    api._save_markdown_artifact(  # noqa: SLF001 - 旧形式の公開版の fixture
+        profile_id="sales",
+        revision=api.ontology_revision(revision_id).revision,
+        artifact_type="ontology_markdown_published",
+        markdown=api._artifact_content(draft_artifact, management=True),  # noqa: SLF001
+        semantic_table_fingerprints=draft_artifact.get("semantic_table_fingerprints"),
+        profile_version=api._profile_markdown_revision_version(  # noqa: SLF001
+            "sales", draft_artifact
+        ),
+    )
+    assert api.ontology_markdown_state("sales").published_markdown
+
+
 def test_generate_sql_omits_unverified_legacy_qa_sql_examples(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
 ) -> None:
@@ -1033,7 +1050,7 @@ def test_generate_sql_omits_unverified_legacy_qa_sql_examples(
         draft.revision.id,
         OntologyPublishRequest(etag=draft.revision.etag),
     )
-    api.copy_draft_markdown_to_published(draft.revision.id)
+    _save_legacy_published_markdown(api, draft.revision.id, _artifact)
 
     created = api.create_session(
         QuerySessionApiCreate(
@@ -1089,7 +1106,7 @@ def test_legacy_published_markdown_is_not_sent_to_narrowed_session(
         draft.revision.id,
         OntologyPublishRequest(etag=draft.revision.etag),
     )
-    api.copy_draft_markdown_to_published(draft.revision.id)
+    _save_legacy_published_markdown(api, draft.revision.id, _artifact)
     if narrowing == "columns":
         allowed = AllowedObjects(table_names=["APP.ORDERS"], columns={"APP.ORDERS": ["ID"]})
     else:
@@ -1155,7 +1172,7 @@ def test_generate_sql_omits_unverified_legacy_qa_sql_patterns(
         draft.revision.id,
         OntologyPublishRequest(etag=draft.revision.etag),
     )
-    api.copy_draft_markdown_to_published(draft.revision.id)
+    _save_legacy_published_markdown(api, draft.revision.id, _artifact)
 
     created = api.create_session(
         QuerySessionApiCreate(
@@ -2433,316 +2450,14 @@ def test_context_search_is_revision_pinned_profile_scoped_and_deterministic(
     assert {edge.id for edge in first.edges} <= set(view.edge_ids)
     assert all(edge.review_status == OntologyReviewStatus.APPROVED for edge in first.edges)
     assert first.ontology_revision_id == ontology.revision.id
-    assert ontology.revision.id in first.llm_markdown
+    # 公開 Markdown が無い版では、LLM に渡す文脈は空（推論・RDF の成果物から作らない）。
+    assert first.llm_markdown == ""
 
     with pytest.raises(OntologyVersionConflictError):
         api.search_ontology_context(
             "sales",
             request.model_copy(update={"ontology_revision_id": "stale-revision"}),
         )
-
-
-def test_inferred_context_expansion_never_leaves_profile_view(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, store, _legacy = runtime
-    view, ontology = api.profile_view("sales")
-    source_id, target_id = view.node_ids[:2]
-    outside_id = "outside-profile-node"
-    store.save_artifact(
-        {
-            "artifact_id": "inferred-context-test",
-            "session_id": ontology.revision.id,
-            "artifact_type": "ontology_inferred_turtle",
-            "content_hash": "hash",
-            "created_at": "2026-07-19T00:00:00Z",
-            "content": (
-                "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
-                f"<urn:nl2sql:ontology:node:{source_id}> rdfs:subClassOf "
-                f"<urn:nl2sql:ontology:node:{target_id}> .\n"
-                f"<urn:nl2sql:ontology:node:{target_id}> rdfs:subClassOf "
-                f"<urn:nl2sql:ontology:node:{outside_id}> .\n"
-            ),
-        }
-    )
-    expanded = api._inferred_context_node_ids(
-        "sales",
-        ontology.revision.id,
-        {source_id},
-        allowed_node_ids=set(view.node_ids),
-        max_hops=3,
-    )
-    assert target_id in expanded
-    assert outside_id not in expanded
-
-    store.save_artifact(
-        {
-            "artifact_id": "inferred-context-encoded-id",
-            "session_id": ontology.revision.id,
-            "artifact_type": "ontology_inferred_turtle",
-            "content_hash": "hash-encoded",
-            "created_at": "2026-07-19T00:00:01Z",
-            "content": (
-                "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
-                "<urn:nl2sql:ontology:node:node%3Asource> rdfs:subClassOf "
-                "<urn:nl2sql:ontology:node:node%3Atarget> .\n"
-            ),
-        }
-    )
-    assert api._inferred_context_node_ids(
-        "sales",
-        ontology.revision.id,
-        {"node:source"},
-        allowed_node_ids={"node:source", "node:target"},
-        max_hops=1,
-    ) == {"node:target"}
-
-
-def test_pending_legacy_publish_stays_unpublished_on_redelivery(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, store, _legacy = runtime
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    base = api.current_ontology().revision
-    confirmed_markdown = "# Confirmed Markdown\n\n- SQL 生成に使う公開済み語彙"
-    draft, _artifact = api.create_build_markdown_draft(
-        profile_id="sales",
-        base_revision_id=base.id,
-        payloads=[],
-        titles=[],
-        markdown=confirmed_markdown,
-        note="publish markdown copy test",
-    )
-    revision = draft.revision
-    publisher = OntologyPublishService(api)
-
-    queued = publisher.start(revision.id, etag=revision.etag, idempotency_key="publish-1")
-    joined = publisher.start(revision.id, etag=revision.etag, idempotency_key="publish-2")
-    duplicate = publisher.start(revision.id, etag=revision.etag, idempotency_key="publish-1")
-    assert joined.id == queued.id
-    assert duplicate.id == queued.id
-    finished = publisher.run_persisted(queued.id)
-    assert publisher.run_persisted(queued.id) == finished
-    assert finished.status.value == "failed"
-    assert api.ontology_revision(revision.id).revision.status.value == "draft"
-    assert api.ontology_markdown_state("sales").draft_markdown == confirmed_markdown
-    assert not api.ontology_markdown_state("sales").published_markdown
-    assert not any(
-        a["artifact_type"].startswith("ontology_shacl")
-        for a in store.list_documents("artifacts", {"session_id": revision.id})
-    )
-
-
-def test_retired_worker_preserves_both_profiles_draft_markdown(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, store, _legacy = runtime
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    base = api.current_ontology().revision
-    sales_markdown = "# Sales Markdown\n\n- 販売 profile 専用"
-    finance_markdown = "# Finance Markdown\n\n- 経理 profile 専用"
-    draft, _artifact = api.create_build_markdown_draft(
-        profile_id="sales",
-        base_revision_id=base.id,
-        payloads=[],
-        titles=[],
-        markdown=sales_markdown,
-        note="profile scoped publish",
-    )
-    api._save_markdown_artifact(  # noqa: SLF001 - profile-scoped fixture
-        profile_id="finance",
-        revision=draft.revision,
-        artifact_type="ontology_markdown_draft",
-        markdown=finance_markdown,
-        profile_version=1,
-    )
-    publisher = OntologyPublishService(api)
-
-    queued = publisher.start(
-        draft.revision.id,
-        etag=draft.revision.etag,
-        idempotency_key="publish-sales-only",
-        profile_id="sales",
-    )
-    duplicate = publisher.start(
-        draft.revision.id,
-        etag=draft.revision.etag,
-        idempotency_key="publish-sales-only-2",
-        profile_id="sales",
-    )
-    finished = publisher.run_persisted(queued.id)
-    assert duplicate.id == queued.id and finished.status.value == "failed"
-    artifacts = store.list_documents("artifacts", {"session_id": draft.revision.id})
-    drafts = {
-        api._artifact_profile_id(a): a["content"]
-        for a in artifacts
-        if a["artifact_type"] == "ontology_markdown_draft"
-    }
-    assert drafts == {"sales": sales_markdown, "finance": finance_markdown}
-    assert not any(a["artifact_type"] == "ontology_markdown_published" for a in artifacts)
-
-
-def test_oracle_store_never_restarts_retired_owl_publish(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, store, _legacy = runtime
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_ontology_worker_mode", "external")
-    monkeypatch.setattr(store, "mode", "oracle", raising=False)
-    base = api.current_ontology().revision
-    confirmed_markdown = "# Local OWL2RL Markdown\n\n- local OWL2RL で公開する"
-    draft, _artifact = api.create_build_markdown_draft(
-        profile_id="sales",
-        base_revision_id=base.id,
-        payloads=[],
-        titles=[],
-        markdown=confirmed_markdown,
-        note="oracle local fallback publish markdown copy test",
-    )
-    publisher = OntologyPublishService(api)
-
-    queued = publisher.start(
-        draft.revision.id,
-        etag=draft.revision.etag,
-        idempotency_key="publish-oracle-local-fallback",
-    )
-    finished = publisher.run_persisted(queued.id)
-    assert finished.status.value == "failed"
-    state = api.ontology_markdown_state("sales")
-    assert not state.published_markdown and state.draft_markdown == confirmed_markdown
-
-
-def test_publish_validates_review_gate_before_materialization(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, _store, _legacy = runtime
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    base = api.current_ontology()
-    proposed = OntologyNode(
-        id="unreviewed-term",
-        revision_id=base.revision.id,
-        kind=OntologyNodeKind.BUSINESS_TERM,
-        business_name_ja="未確認用語",
-        provenance=OntologyProvenance(source_kind=OntologySourceKind.MANUAL),
-        review_status=OntologyReviewStatus.PROPOSED,
-    )
-    draft = api.create_ontology_draft(
-        base.revision.id,
-        OntologyDraftRequest(
-            base_etag=base.revision.etag,
-            node_upserts=[proposed],
-        ),
-    )
-    materialized = False
-
-    class _Materializer:
-        def materialize(self, **_values: Any) -> str:
-            nonlocal materialized
-            materialized = True
-            return ""
-
-    publisher = OntologyPublishService(api, materializer=_Materializer())
-    queued = publisher.start(
-        draft.revision.id,
-        etag=draft.revision.etag,
-        idempotency_key="publish-review-gate",
-    )
-    finished = publisher.run_persisted(queued.id)
-
-    assert finished.status.value == "failed"
-    assert materialized is False
-    assert api.ontology_revision(draft.revision.id).revision.status.value == "draft"
-
-
-def test_disabling_shacl_does_not_reenable_retired_publication(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, _store, _legacy = runtime
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_shacl_enabled", False)
-    revision = api.current_ontology().revision
-    publisher = OntologyPublishService(api)
-
-    queued = publisher.start(
-        revision.id,
-        etag=revision.etag,
-        idempotency_key="publish-shacl-rollout",
-    )
-    finished = publisher.run_persisted(queued.id)
-    assert finished.status.value == "failed"
-    assert finished.shacl_conforms is None and not finished.rdf_graph_name
-
-
-def test_publish_materialization_failure_keeps_previous_revision_active(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, _store, _legacy = runtime
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    base = api.current_ontology()
-    active = api.publish_ontology_revision(
-        base.revision.id,
-        OntologyPublishRequest(etag=base.revision.etag),
-    )
-    draft = api.create_ontology_draft(
-        active.revision.id,
-        OntologyDraftRequest(base_etag=active.revision.etag, note="失敗確認"),
-    )
-
-    class _FailingMaterializer:
-        def materialize(self, **_values: Any) -> str:
-            raise RuntimeError("Oracle OWL2RL unavailable")
-
-    publisher = OntologyPublishService(api, materializer=_FailingMaterializer())
-    queued = publisher.start(
-        draft.revision.id,
-        etag=draft.revision.etag,
-        idempotency_key="publish-failure",
-    )
-    finished = publisher.run_persisted(queued.id)
-
-    assert finished.status.value == "failed"
-    assert finished.error_code == "ONTOLOGY_PUBLISH_INTERRUPTED"
-    _view, still_active = api.management_profile_view("sales")
-    assert still_active.revision.id == active.revision.id
-    failed_revision = api.ontology_revision(draft.revision.id).revision
-    assert failed_revision.status.value == "draft"
-    assert not failed_revision.rdf_graph_name
-
-
-def test_cold_worker_preserves_active_release_on_legacy_redelivery(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, store, legacy = runtime
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
-    base = api.current_ontology()
-    published = api.publish_ontology_revision(
-        base.revision.id,
-        OntologyPublishRequest(etag=base.revision.etag),
-    )
-    draft = api.create_ontology_draft(
-        published.revision.id,
-        OntologyDraftRequest(base_etag=published.revision.etag, note="cold worker publish"),
-    )
-
-    queued = OntologyPublishService(api).start(
-        draft.revision.id,
-        etag=draft.revision.etag,
-        idempotency_key="publish-cold-worker",
-    )
-    cold_runtime = OntologyApiRuntime(legacy_service=legacy, store=store)
-    finished = OntologyPublishService(cold_runtime).run_persisted(queued.id)
-    assert finished.status.value == "failed"
-    assert cold_runtime.ontology_revision(draft.revision.id).revision.status.value == "draft"
-    assert (
-        cold_runtime.ontology_revision(published.revision.id).revision.status.value == "published"
-    )
 
 
 def test_publish_refreshes_persisted_published_header_before_atomic_switch(
@@ -3028,20 +2743,9 @@ def test_independent_business_release_does_not_override_markdown_context(
     ]
 
     def publish(job: str) -> dict[str, Any]:
-        bundle = svc.save_build(
-            profile_id="sales",
-            job_id=job,
-            definitions=definitions,
-            schema_fingerprint="schema",
-            source_revision_id="legacy",
-        )
-        bundle = svc.validate("sales", bundle.id, bundle.etag, None)
-        bundle = svc.review(
-            "sales", bundle.id, bundle.etag, [d.id for d in bundle.definitions], None
-        )
-        return svc.publish(
-            "sales", bundle.id, bundle.etag, svc.head("sales")["release_id"], job, None
-        )
+        from ontology_release_support import publish_release
+
+        return publish_release(svc, "sales", definitions, job_id=job)[0]
 
     first = publish("first")
     session = api.create_session(

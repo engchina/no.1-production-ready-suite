@@ -6,9 +6,9 @@ from typing import Any, NoReturn
 
 import pytest
 from fastapi import Request
+from ontology_release_support import model
 from starlette.responses import Response
 from test_nl2sql_ontology_definitions import runtime
-from test_nl2sql_ontology_workspace import model
 
 from app.features.nl2sql.ontology_definitions import BusinessDefinition
 from app.features.nl2sql.ontology_markdown_workspace import (
@@ -730,9 +730,7 @@ def test_guided_confirmation_uses_the_profile_markdown_publication(
 
 
 @pytest.mark.usefixtures("local_ontology_ranking")
-def test_context_search_excludes_management_inference_from_markdown_snapshot(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_context_search_excludes_management_inference_from_markdown_snapshot() -> None:
     from app.features.nl2sql.ontology_markdown_workspace import SNAPSHOT
     from app.features.nl2sql.ontology_router import OntologyContextSearchRequest
 
@@ -752,9 +750,6 @@ def test_context_search_excludes_management_inference_from_markdown_snapshot(
     value["management"]["artifacts"] = {"inferred_turtle": marker}
     svc._write("sales", release.id, SNAPSHOT, value)
     assert marker in str(svc.management_snapshot("sales", release.id))
-    monkeypatch.setattr(
-        rt, "_inferred_context_node_ids", lambda *a, **kw: pytest.fail("管理推論を参照")
-    )
     found = rt.search_ontology_context(
         "sales", OntologyContextSearchRequest(question="受注番号", ontology_revision_id=release.id)
     )

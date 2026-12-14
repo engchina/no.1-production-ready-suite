@@ -7,11 +7,11 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 from sqlglot import exp
 from sqlglot.optimizer.qualify import qualify
-from sqlglot.optimizer.scope import Scope, build_scope, traverse_scope
+from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from .object_identity import (
     is_unquoted_object_part,
@@ -88,54 +88,6 @@ def validated_sql(tree: exp.Expression, physical: dict[str, set[str]]) -> exp.Ex
     if any(tree.find_all(exp.Query)) or any(tree.find_all(exp.Table)):
         raise ValueError("副問い合わせを含む式は SELECT 全体として検証してください。")
     return tree
-
-
-def expression_in_query(
-    expression: exp.Expression, query: exp.Expression, physical: dict[str, set[str]]
-) -> exp.Expression:
-    """SELECT のソース・別名・CTE で独立したフィルタを解決する。SQL は実行しない。"""
-    if not isinstance(query, exp.Select):
-        raise ValueError("フィルタの所属 SELECT を一意に指定してください。")
-    query = cast(exp.Select, validated_sql(query, physical))
-    scope = build_scope(query)
-    if scope is None:
-        raise ValueError("フィルタの所属 SELECT を解決できません。")
-
-    def bind_physical_reference(node: exp.Expression) -> exp.Expression:
-        if isinstance(node, exp.Column) and node.db:
-            target = physical_column(node, physical)
-            candidates = []
-            for alias, (_, source) in scope.selected_sources.items():
-                if isinstance(source, exp.Table):
-                    columns = [exp.Column(this=node.this.copy())]
-                elif isinstance(source, Scope) and isinstance(source.expression, exp.Select):
-                    # 公開された投影だけを辿る。未投影列や計算結果を元の列と同一視しない。
-                    columns = [
-                        exp.column(p.alias_or_name, quoted=True) for p in source.expression.selects
-                    ]
-                else:
-                    continue
-                for column in columns:
-                    column.set("table", exp.to_identifier(alias, quoted=True))
-                    try:
-                        resolved = physical_column(column, physical, scope)
-                    except ValueError:
-                        continue
-                    if resolved == target:
-                        candidates.append(column)
-            if len(candidates) != 1:
-                raise ValueError("フィルタの物理参照を SELECT 内で一意に解決できません。")
-            return candidates[0]
-        return node
-
-    expression = expression.copy().transform(bind_physical_reference)
-    name = "NL2SQL_ONTOLOGY_PREDICATE"
-    # 生成する列別名の衝突回避（物理 object の識別ではない）。
-    while name in {p.alias_or_name.upper() for p in query.selects}:
-        name += "_"
-    augmented = query.select(exp.alias_(expression.copy(), name, quoted=True), append=True)
-    qualified = cast(exp.Select, validated_sql(augmented, physical))
-    return cast(exp.Expression, qualified.selects[-1].unalias())
 
 
 def physical_column(

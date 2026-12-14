@@ -1,6 +1,6 @@
 import type { OntologyFinding } from "./types";
 
-/** 公開前の確認で受け取る業務定義（backend の 13 分類の定義をそのまま JSON にしたもの）。 */
+/** 公開前の確認で受け取る意味層の項目（業務概念・属性・結合・指示・Q/A。backend の `review_items`）。 */
 export type PublicationDefinition = Record<string, unknown>;
 
 export interface GraphObjectSummary {
@@ -16,12 +16,9 @@ export interface GraphSummary {
   objectCount: number;
   linkCount: number;
   propertyCount: number;
-  /** 指標・業務ルール・共有プロパティなど、オブジェクト・関係・プロパティ以外（値型は数えない）。 */
+  /** 業務概念・結合・属性以外（指示・Q/A）。 */
   otherCount: number;
 }
-
-/** 利用者に見せない内部の概念（型名だけの値型など）。構成の件数に出さない（#1720）。 */
-const INTERNAL_KINDS = new Set(["value_type"]);
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -98,7 +95,7 @@ export function summarizeOntologyGraph(definitions: PublicationDefinition[]): Gr
     };
     return { apiName, label: label(apiName), physical, properties: propertyNames.map(plain), links: objectLinks };
   });
-  const counted = new Set(["object_type", "property", "link_type", ...INTERNAL_KINDS]);
+  const counted = new Set(["object_type", "property", "link_type"]);
   return {
     objects: summaries,
     objectCount: objects.length,
@@ -184,16 +181,15 @@ export function summarizeChanges(
   findings: OntologyFinding[],
   definitions: PublicationDefinition[],
 ): ChangeSummary {
-  const shown = differences.filter(difference => !INTERNAL_KINDS.has(text((difference.after ?? difference.before)?.kind)));
   const names = conceptDisplayNames([
     ...definitions,
-    ...shown.map(difference => difference.before).filter((value): value is PublicationDefinition => Boolean(value)),
+    ...differences.map(difference => difference.before).filter((value): value is PublicationDefinition => Boolean(value)),
   ]);
   const issuesFor = (definition: PublicationDefinition) => {
     const keys = new Set([text(definition.id), text(definition.api_name)].filter(Boolean));
     return findings.filter(finding => ["error", "warning"].includes(finding.severity) && keys.has(finding.definition_id ?? ""));
   };
-  const rows = shown.map((difference): ChangeRow => {
+  const rows = differences.map((difference): ChangeRow => {
     const definition = (difference.after ?? difference.before)!;
     const status: ChangeStatus = difference.before ? difference.after ? "changed" : "removed" : "added";
     const apiName = text(definition.api_name);

@@ -71,12 +71,7 @@ export interface OntologyRevision {
   etag: string;
   created_at?: string;
   published_at?: string | null;
-  reasoning_status?: "not_started" | "materializing" | "validating" | "ready" | "failed";
-  rdf_graph_name?: string;
-  inferred_graph_name?: string;
-  shacl_report_artifact_id?: string;
-  renderer_version?: string;
-  artifact_hashes?: Record<string, string>;
+  reasoning_status?: "not_started" | "ready" | "failed";
 }
 
 export interface OntologyPhysicalMapping {
@@ -657,7 +652,6 @@ export interface OntologyBuildEvent {
 
 export interface OntologyBuildJob {
   result_bundle_id?: string;
-  concept_coverage?: {kind:string;status:string;count:number;reason_ja:string}[];
   definition_phases?: { name: "prepare" | "concepts" | "joins" | "save"; status: "pending" | "running" | "succeeded" | "failed" | "skipped"; detail_ja: string; started_at?: string; finished_at?: string }[];
   id: string;
   profile_id: string;
@@ -711,24 +705,18 @@ export interface OntologyPublishJob {
   requested_etag?: string;
   finished_at?: string | null;
   profile_id?: string;
-  status: "queued" | "materializing" | "validating" | "succeeded" | "failed";
-  rdf_graph_name?: string;
-  inferred_graph_name?: string;
-  shacl_conforms?: boolean | null;
-  shacl_report_artifact_id?: string;
+  status: "queued" | "succeeded" | "failed";
   warnings_ja?: string[];
   error_code?: string;
   error_message_ja?: string;
 }
 
-/** SQL 生成が実際に使う ontology-context 検索(語彙+埋め込み+推論展開)の 1 ヒット。 */
+/** SQL 生成が実際に使う ontology-context 検索(語彙+埋め込み)の 1 ヒット。 */
 export interface OntologyContextHit {
   node: OntologyNode;
   score: number;
   matched_terms: string[];
   sources: string[];
-  /** "asserted" 以外は OWL2RL 推論で拡張されたノード。 */
-  inference_source: string;
 }
 
 export interface OntologyContextSearchResult {
@@ -738,7 +726,6 @@ export interface OntologyContextSearchResult {
   hits: OntologyContextHit[];
   nodes: OntologyNode[];
   edges: OntologyEdge[];
-  mermaid: string;
   llm_markdown: string;
   context_hash: string;
 }
