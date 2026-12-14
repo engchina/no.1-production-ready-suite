@@ -1330,7 +1330,8 @@ class OracleNl2SqlAdapter:
         binds = {f"name_{index}": name for index, name in enumerate(names)}
         placeholders = ", ".join(f":{key}" for key in binds)
         sql = (
-            "SELECT domain_name, data_type, data_length, char_length, data_precision, data_scale\n"
+            # 埋め込むのは bind の名前だけで、値は bind で渡す。
+            "SELECT domain_name, data_type, data_length, char_length, data_precision, data_scale\n"  # nosec B608
             "  FROM all_domain_cols\n"
             " WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')\n"
             f"   AND domain_name IN ({placeholders})"
