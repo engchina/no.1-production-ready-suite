@@ -1851,6 +1851,16 @@ export function OntologyBuildSection({
             document.getElementById("ontology-build-business-text")?.focus();
           }}
         />}
+        {/* 公開の job の間は、公開の操作の近くに処理中を出す（OWL / SHACL の段の名前は出さない。#6457）。 */}
+        {!markdownLoading && publishRunning ? (
+          <ProcessingIndicator
+            active
+            label={t("markdownOntology.progress.publishing")}
+            operationKey={`ontology-publish-${publishJob?.id ?? ""}`}
+            placement="panel"
+            testId="ontology-publish-running"
+          />
+        ) : null}
       </section>
       </section>
     </section>

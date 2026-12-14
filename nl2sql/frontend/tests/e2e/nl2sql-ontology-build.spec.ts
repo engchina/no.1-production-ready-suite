@@ -2027,8 +2027,10 @@ test("公開ポーリングは一時エラー後も進行状態を維持して�
   await publish.click();
   await confirmPreparedPublish(page);
 
-  // 一時エラーの間も公開を続け、終わると公開の操作が戻る（OWL / SHACL の状態の欄は出さない。#6457）。
+  // 一時エラーの間も公開を続け、その間は処理中を出す。OWL / SHACL の状態の欄は出さない（#6457）。
+  await expect(page.getByTestId("ontology-publish-running")).toContainText("オントロジーを公開しています");
   await expect(page.getByText("オントロジーを公開しました。")).toBeVisible({ timeout: 7000 });
+  await expect(page.getByTestId("ontology-publish-running")).toHaveCount(0);
   expect(publishPolls).toBeGreaterThanOrEqual(2);
   await expect(page.getByTestId("ontology-publish-status")).toHaveCount(0);
 });
