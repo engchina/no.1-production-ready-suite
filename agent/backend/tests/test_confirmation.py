@@ -427,10 +427,10 @@ def test_agent_profile_keeps_the_policy_in_versions(mcp: FakeProductMcp) -> None
     published = agent.published()
     assert published is not None
     assert (published.clarification_policy, published.clarification_max_rounds) == ("assume", 3)
-    # 0 は既定（2 回）。1 回は選べない（NL2SQL の業務プロファイルと同じ）。
-    assert AgentProfilePatch(clarification_max_rounds=0).clarification_max_rounds == 0
+    # 1〜6 回（NL2SQL の業務プロファイルと同じ）。「既定」の 0 は無い（#6455）。
+    assert AgentProfilePatch(clarification_max_rounds=1).clarification_max_rounds == 1
     with pytest.raises(ValidationError):
-        AgentProfilePatch(clarification_max_rounds=1)
+        AgentProfilePatch(clarification_max_rounds=0)
     with pytest.raises(ValidationError):
         AgentProfilePatch(clarification_max_rounds=7)
     with pytest.raises(ValidationError):
@@ -707,6 +707,33 @@ def test_the_round_limit_answers_without_asking(
     assert resumed.status == RunStatus.COMPLETED
     assert len(resumed.confirmations) == 1
     assert _tool_output(model, 1, "call-1")["other_text"] == "先月"
+    assert _tool_output(model, 2, "call-2")["status"] == "limit_reached"
+
+
+def test_one_round_asks_once_and_answers_without_asking_again(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+) -> None:
+    """確認の上限 1 回: 1 回だけ確認し、答えの後は聞き直さずに回答する（#6455）。"""
+
+    _set_policy("confirm", 1)
+    model = _script(
+        monkeypatch,
+        _ask("call-1"),
+        _ask("call-2", question="もう 1 つ確認？"),
+        [assistant_message("前提を示して答えます。")],
+    )
+    run = _run()
+    assert run.status == RunStatus.WAITING_CONFIRMATION
+    assert (run.confirmations[0].round, run.confirmations[0].max_rounds) == (1, 1)
+    runtime_repository.decide_confirmation(
+        run.id,
+        run.confirmations[0].id,
+        action="answer",
+        answers=[ConfirmationAnswer(item_id="item_1", other_text="先月")],
+    )
+    resumed = _resume(run.id)
+    assert resumed.status == RunStatus.COMPLETED
+    assert len(resumed.confirmations) == 1
     assert _tool_output(model, 2, "call-2")["status"] == "limit_reached"
 
 

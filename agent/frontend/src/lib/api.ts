@@ -1068,7 +1068,7 @@ export interface AgentProfile {
   data_scopes?: AgentDataScopes;
   /** 回答前の確認（#1839）。曖昧な質問の扱い（既定は確認してから回答する）。 */
   clarification_policy?: ClarificationPolicy;
-  /** 確認の上限（往復。0 は既定の 3 回、2〜6。NL2SQL の業務プロファイルと同じ）。 */
+  /** 確認の上限（往復。1〜6 回、新しく作るときは 3 回。NL2SQL の業務プロファイルと同じ。#6455）。 */
   clarification_max_rounds?: number;
   /** 資料・データで確かめていない回答の扱い（#5859。既定は注意を付けて表示する）。 */
   ungrounded_answer_policy?: UngroundedAnswerPolicy;

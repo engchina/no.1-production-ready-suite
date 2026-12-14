@@ -388,16 +388,10 @@ class ProfileSelectAiConfigPatch(BaseModel):
 
 
 ClarificationPolicy = Literal["confirm", "assume"]
-# 回答前の確認の往復の上限（業務プロファイルで選べる最大。#1839）。
+# 回答前の確認の往復の上限（業務プロファイルで 1〜6 回から選ぶ。新しく作るときは 3 回。
+# #1839・#6455）。
 CLARIFICATION_MAX_ROUNDS_LIMIT = 6
-
-
-def _validate_clarification_max_rounds(value: int | None) -> int | None:
-    """確認の上限は 0（システムの既定）か 2 回以上（1 回は AI の再検査が 0 回になり使えない）。"""
-
-    if value is not None and value == 1:
-        raise ValueError("確認の上限は 2 回以上にしてください（0 はシステムの既定）。")
-    return value
+CLARIFICATION_DEFAULT_MAX_ROUNDS = 3
 
 
 class Nl2SqlProfile(BaseModel):
@@ -427,9 +421,11 @@ class Nl2SqlProfile(BaseModel):
     # 確認してから SQL を生成し、`assume` は確認せずに前提を示して生成する（チャットと MCP の
     # `nl2sql_query`。SQL 生成の画面の「回答前の確認」のボタンは利用者の明示の操作なので変えない）。
     clarification_policy: ClarificationPolicy = "confirm"
-    # 確認の上限（往復。最初の確認を 1 回目に数える）。0 はシステムの既定
-    # （`NL2SQL_REQUIREMENT_MAX_REVIEW_ROUNDS` + 1）。AI の再検査の上限はこの値 - 1。
-    clarification_max_rounds: int = Field(default=0, ge=0, le=CLARIFICATION_MAX_ROUNDS_LIMIT)
+    # 確認の上限（往復。最初の確認を 1 回目に数える）。AI の再検査の上限はこの値 - 1 で、1 回なら
+    # 答えの後に再検査せず、決まらない点は前提を示して SQL を生成する（#6455）。
+    clarification_max_rounds: int = Field(
+        default=CLARIFICATION_DEFAULT_MAX_ROUNDS, ge=1, le=CLARIFICATION_MAX_ROUNDS_LIMIT
+    )
     archived: bool = False
     version: int = Field(default=1, ge=1)
     etag: str = ""
@@ -632,10 +628,8 @@ class ProfileUpsertRequest(BaseModel):
     default_engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
     rebuild_agent_assets_on_save: bool = False
     clarification_policy: ClarificationPolicy = "confirm"
-    clarification_max_rounds: int = Field(default=0, ge=0, le=CLARIFICATION_MAX_ROUNDS_LIMIT)
-
-    _check_clarification_max_rounds = field_validator("clarification_max_rounds")(
-        _validate_clarification_max_rounds
+    clarification_max_rounds: int = Field(
+        default=CLARIFICATION_DEFAULT_MAX_ROUNDS, ge=1, le=CLARIFICATION_MAX_ROUNDS_LIMIT
     )
 
     @field_validator("name", mode="before")
@@ -681,11 +675,7 @@ class ProfilePatchRequest(BaseModel):
     rebuild_agent_assets_on_save: bool | None = None
     clarification_policy: ClarificationPolicy | None = None
     clarification_max_rounds: int | None = Field(
-        default=None, ge=0, le=CLARIFICATION_MAX_ROUNDS_LIMIT
-    )
-
-    _check_clarification_max_rounds = field_validator("clarification_max_rounds")(
-        _validate_clarification_max_rounds
+        default=None, ge=1, le=CLARIFICATION_MAX_ROUNDS_LIMIT
     )
 
     @field_validator("name", mode="before")

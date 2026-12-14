@@ -117,6 +117,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         24,
         25,
         27,
+        28,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -138,6 +139,20 @@ def test_schema_profiling_migration_only_adds_detail_columns() -> None:
     assert MANAGED_COLUMNS["NL2SQL_SCHEMA_OBJECTS"][-1] == "DETAIL_JSON"
     assert MANAGED_COLUMNS["NL2SQL_SCHEMA_COLUMNS"][-1] == "DETAIL_JSON"
     assert statements[2] == "UPDATE NL2SQL_SCHEMA_OBJECTS SET LAST_DDL_AT = NULL"
+
+
+def test_clarification_max_rounds_migration_turns_system_default_into_three() -> None:
+    # #6455: 「システムの既定」（0）と値の無い行を 3 回にするだけ。表・行は消さない。
+    migration = next(item for item in MIGRATIONS if item.version == 28)
+    assert migration.created_objects == frozenset()
+    statements = split_migration_sql(migration.path.read_text())
+    assert len(statements) == 1
+    statement = " ".join(statements[0].split())
+    assert statement.startswith("UPDATE NL2SQL_PROFILES SET PAYLOAD_JSON = JSON_TRANSFORM(")
+    assert "SET '$.clarification_max_rounds' = 3" in statement
+    assert statement.endswith(
+        "WHERE NVL(JSON_VALUE(PAYLOAD_JSON, '$.clarification_max_rounds' RETURNING NUMBER), 0) = 0"
+    )
 
 
 def test_admin_audit_migration_creates_named_table_and_indexes() -> None:
@@ -610,7 +625,7 @@ class _IncrementalWorkflowManager(_WorkflowManager):
         super().__init__("partial")
         self.before = _partial_status(
             applied_versions=[0, 1, 2, 3, 5, 6],
-            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27],
+            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
                 ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
@@ -629,7 +644,7 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
 
     result = manager.initialize()
 
-    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27]
+    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
     assert result["existing_object_count"] == len(MANAGED_OBJECTS)
@@ -679,7 +694,7 @@ class _ForeignKeyStateManager(SystemSchemaManager):
 def test_sequential_ontology_upgrade_only_records_new_version(already_applied_026: bool) -> None:
     manager = SystemSchemaManager(ddl_lock_timeout_seconds=1)
     # D-6394: 旧公開版を残し、通常の初期化で 026 を再生しない。
-    ledger = {m.version: m.checksum for m in MIGRATIONS if m.version <= 25}
+    ledger = {m.version: m.checksum for m in MIGRATIONS if m.version != 27}
     if already_applied_026:
         ledger[26] = "historical-checksum"
     pending = [m.version for m in MIGRATIONS if ledger.get(m.version) != m.checksum]

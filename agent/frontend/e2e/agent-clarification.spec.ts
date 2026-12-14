@@ -29,11 +29,15 @@ test("業務 Agent の回答前の確認の方針と上限を保存できる", a
 
   const policy = page.locator(`#${AGENT_ID}-agent-clarification-policy`);
   const rounds = page.locator(`#${AGENT_ID}-agent-clarification-max-rounds`);
-  // 項目の無い業務 Agent は既定（確認してから回答する・上限は既定の 3 回）。
+  // 項目の無い業務 Agent は既定（確認してから回答する・上限は 3 回）。選択肢は 1〜6 回（#6455）。
   await expectSelectFieldValue(policy, "confirm");
-  await expectSelectFieldValue(rounds, "0");
-  await expect(rounds).toHaveText("既定（3 回）");
-  await chooseSelectFieldOption(rounds, "3");
+  await expectSelectFieldValue(rounds, "3");
+  await expect(rounds).toHaveText("3 回");
+  await rounds.click();
+  const roundsList = page.locator(`[id="${await rounds.getAttribute("aria-controls")}"]`);
+  await expect(roundsList.getByRole("option")).toHaveText(["1 回", "2 回", "3 回", "4 回", "5 回", "6 回"]);
+  await page.keyboard.press("Escape");
+  await chooseSelectFieldOption(rounds, "1");
   await chooseSelectFieldOption(policy, "assume");
   // 前提を示して回答するときは確認しないので、上限は選べない。
   await expect(rounds).toBeDisabled();
@@ -43,7 +47,7 @@ test("業務 Agent の回答前の確認の方針と上限を保存できる", a
   await expect(page.getByText("Agent を保存しました")).toBeVisible();
   expect(mockApi.lastRequest("PATCH", `/api/agents/${AGENT_ID}`)?.body).toMatchObject({
     clarification_policy: "assume",
-    clarification_max_rounds: 3,
+    clarification_max_rounds: 1,
   });
   await expect(page.getByRole("button", { name: "変更を破棄" })).toBeDisabled();
 

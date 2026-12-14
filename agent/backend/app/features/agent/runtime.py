@@ -79,6 +79,7 @@ from app.features.agent.clarification_cancel import (
 )
 from app.features.agent.config import runtime_config_store
 from app.features.agent.confirmation import (
+    DEFAULT_MAX_ROUNDS,
     MAX_ROUNDS_LIMIT,
     POLICY_CONFIRM,
     RESPONSE_METADATA_KEY,
@@ -91,7 +92,6 @@ from app.features.agent.confirmation import (
     response_goal,
     response_record,
     validate_answers,
-    validate_max_rounds,
 )
 from app.features.agent.confirmation import METADATA_KEYS as CONFIRMATION_METADATA_KEYS
 from app.features.agent.data_scope import AgentDataScopes, normalize_data_scopes
@@ -318,10 +318,7 @@ class AgentVersion(BaseModel):
     model_id: str = ""
     data_scopes: AgentDataScopes = Field(default_factory=dict)
     clarification_policy: ClarificationPolicy = POLICY_CONFIRM
-    clarification_max_rounds: int = Field(default=0, ge=0, le=MAX_ROUNDS_LIMIT)
-    _check_clarification_max_rounds = field_validator("clarification_max_rounds")(
-        validate_max_rounds
-    )
+    clarification_max_rounds: int = Field(default=DEFAULT_MAX_ROUNDS, ge=1, le=MAX_ROUNDS_LIMIT)
     # 資料・データで確かめていない回答の扱い（#5859。この項目の無い保存済みの版は既定の annotate）。
     ungrounded_answer_policy: UngroundedAnswerPolicy = POLICY_ANNOTATE
     # スキルの更新の扱い（#1867。latest は公開中の版でも今のスキルで動く）。
@@ -393,13 +390,10 @@ class AgentProfile(BaseModel):
     # （Run の利用者が使えるすべてのプロファイルから、モデルが選ぶ）。
     data_scopes: AgentDataScopes = Field(default_factory=dict)
     # 回答前の確認（#1839）。曖昧な質問の扱い（`confirm` = 確認してから回答する、`assume` = 前提を
-    # 示して回答する）と、確認の上限（往復。最初の確認を 1 回目に数える。0 は既定の 3 回、2〜6。
-    # NL2SQL の業務プロファイルと同じ名前・意味）。
+    # 示して回答する）と、確認の上限（往復。最初の確認を 1 回目に数える。1〜6、新しく作るときは
+    # 3 回。NL2SQL の業務プロファイルと同じ名前・意味。#6455）。
     clarification_policy: ClarificationPolicy = POLICY_CONFIRM
-    clarification_max_rounds: int = Field(default=0, ge=0, le=MAX_ROUNDS_LIMIT)
-    _check_clarification_max_rounds = field_validator("clarification_max_rounds")(
-        validate_max_rounds
-    )
+    clarification_max_rounds: int = Field(default=DEFAULT_MAX_ROUNDS, ge=1, le=MAX_ROUNDS_LIMIT)
     # 資料・データで確かめていない回答の扱い（#5859。画面「資料・データで確かめていない回答」）。
     # 根拠・データのツールを渡した Run で、モデルがどれも呼ばずに答えたとき: `annotate`（既定）=
     # そのまま出して注意を付ける、`refuse` = 1 回差し戻し、それでも呼ばなければ拒答の文に置き換える
@@ -575,10 +569,7 @@ class AgentProfilePatch(BaseModel):
     model_id: str | None = None
     data_scopes: AgentDataScopes | None = None
     clarification_policy: ClarificationPolicy | None = None
-    clarification_max_rounds: int | None = Field(default=None, ge=0, le=MAX_ROUNDS_LIMIT)
-    _check_clarification_max_rounds = field_validator("clarification_max_rounds")(
-        validate_max_rounds
-    )
+    clarification_max_rounds: int | None = Field(default=None, ge=1, le=MAX_ROUNDS_LIMIT)
     ungrounded_answer_policy: UngroundedAnswerPolicy | None = None
     skill_policy: SkillPolicy | None = None
     output_fields: list[AgentOutputField] | None = None

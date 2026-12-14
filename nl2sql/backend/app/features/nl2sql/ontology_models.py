@@ -674,7 +674,7 @@ class RequirementState(OntologyContract):
     unresolved_items: list[RequirementItem] = Field(default_factory=list)
     answered_count: int = Field(default=0, ge=0)
     review_round: int = Field(default=0, ge=0)
-    max_review_rounds: int = Field(default=1, ge=1)
+    max_review_rounds: int = Field(default=1, ge=0)
     review_limit_reached: bool = False
     # 最低の基準: SELECT（何を出すか）と FROM（どの表から）が明確。
     select_from_clear: bool = False

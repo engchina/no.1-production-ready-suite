@@ -1883,10 +1883,15 @@ test("回答前の確認の方針と確認の上限（往復）を業務プロ�
   await expect(section.getByRole("heading", { name: "回答前の確認" })).toBeVisible();
   const policy = section.getByRole("combobox", { name: "曖昧な質問の扱い" });
   const maxRounds = section.getByRole("combobox", { name: "確認の上限（往復）" });
-  // 方針を持たない業務プロファイルは「確認してから SQL を生成する」・上限はシステムの既定。
+  // 方針を持たない業務プロファイルは「確認してから SQL を生成する」・上限は 3 回（#6455）。
   await expectSelectFieldValue(policy, "confirm");
-  await expectSelectFieldValue(maxRounds, "0");
-  await chooseSelectFieldOption(maxRounds, "2");
+  await expectSelectFieldValue(maxRounds, "3");
+  // 選択肢は 1〜6 回で、「システムの既定」は無い（#6455）。
+  await maxRounds.click();
+  const roundsList = page.locator(`[id="${await maxRounds.getAttribute("aria-controls")}"]`);
+  await expect(roundsList.getByRole("option")).toHaveText(["1 回", "2 回", "3 回", "4 回", "5 回", "6 回"]);
+  await page.keyboard.press("Escape");
+  await chooseSelectFieldOption(maxRounds, "1");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), colorScheme === "dark");
@@ -1905,7 +1910,7 @@ test("回答前の確認の方針と確認の上限（往復）を業務プロ�
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByTestId("profile-save-progress")).toHaveAttribute("data-job-status", "succeeded");
-  expect(savedPayload).toMatchObject({ clarification_policy: "assume", clarification_max_rounds: 2 });
+  expect(savedPayload).toMatchObject({ clarification_policy: "assume", clarification_max_rounds: 1 });
   await expectNoDocumentHorizontalOverflow(page);
 });
 

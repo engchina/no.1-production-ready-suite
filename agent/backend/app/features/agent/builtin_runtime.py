@@ -203,6 +203,7 @@ from app.features.agent.config import runtime_config_store
 from app.features.agent.confirmation import (
     APPROVED_FAQ_ID_ARGUMENT,
     CONFIRMATION_TOOL,
+    DEFAULT_MAX_ROUNDS,
     POLICY_ASSUME,
     RESPONSE_METADATA_KEY,
     SKIP_APPROVED_FAQ_ARGUMENT,
@@ -4169,7 +4170,7 @@ def confirmation_budget(run: Any, agent: Any) -> ConfirmationBudget:
     ) or agent_confirmation_skipped(confirmations)
     budget = ConfirmationBudget(
         policy=str(getattr(agent, "clarification_policy", "confirm")),
-        max_rounds=int(getattr(agent, "clarification_max_rounds", 0) or 0),
+        max_rounds=int(getattr(agent, "clarification_max_rounds", DEFAULT_MAX_ROUNDS)),
         used=used_rounds(metadata, confirmations),
         unattended=bool(metadata.get(EVALUATION_DRY_RUN_KEY)) or is_automation_run(metadata),
         skipped=skipped,

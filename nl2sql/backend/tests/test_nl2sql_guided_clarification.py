@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 import pytest
 from mcp_job_requirement_support import run_job_requirement
+from pydantic import ValidationError
 
 import app.features.nl2sql.ontology_router as ontology_router_module
 from app.features.mcp.tools import MCP_OUTPUT_SCHEMA_VERSION
@@ -70,7 +71,7 @@ from app.features.nl2sql.sql_requirement import (
 )
 from app.main import app
 from app.security.dependencies import local_debug_principal
-from app.settings import Settings, get_settings
+from app.settings import get_settings
 
 TODAY = date(2026, 10, 11)
 
@@ -78,7 +79,6 @@ TODAY = date(2026, 10, 11)
 @pytest.fixture(autouse=True)
 def _disable_profile_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", False)
-    monkeypatch.setattr(get_settings(), "nl2sql_requirement_max_review_rounds", 3)
 
 
 def _catalog() -> SchemaCatalog:
@@ -207,6 +207,8 @@ class _LegacyService:
             glossary=glossary or {"売上": "受注金額（AMOUNT）の合計"},
             sql_rules=["取消（STATUS = 'CANCELLED'）を除く"],
             default_row_limit=100,
+            # 再検査を 3 回まで（確認の上限 4 回）にして、往復を重ねる流れを確かめる。
+            clarification_max_rounds=4,
         )
         self.catalog = _catalog()
         self._enterprise_ai_client: Any = None
@@ -1246,7 +1248,6 @@ def test_answer_then_review_adds_question_and_stops_when_clear() -> None:
 def test_review_limit_lists_remaining_items_and_allows_decision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(get_settings(), "nl2sql_requirement_max_review_rounds", 1)
     still_missing = _output(
         _from_orders(),
         _select_total(),
@@ -1263,6 +1264,7 @@ def test_review_limit_lists_remaining_items_and_allows_decision(
         still_missing,
     )
     runtime = _runtime(llm)
+    _set_max_rounds(runtime, 2)
     created = _create(runtime)
     after = _answer(runtime, created, free_text="税込")
     state = after.requirement_state
@@ -1307,29 +1309,69 @@ def test_select_and_from_must_be_clear_before_apply() -> None:
     assert raised.value.code == "GUIDED_CLARIFICATION_INCOMPLETE"
 
 
-def test_default_review_limit_shows_three_confirmation_rounds() -> None:
-    """システムの既定の確認の上限は 3 回（AI の再検査の上限 2 回 + 最初の確認。#2313）。"""
+def _set_max_rounds(runtime: OntologyApiRuntime, rounds: int) -> None:
+    legacy = runtime.legacy_service
+    legacy.profile = legacy.profile.model_copy(update={"clarification_max_rounds": rounds})
 
-    default = Settings.model_fields["nl2sql_requirement_max_review_rounds"].default
-    assert default + 1 == 3
+
+def test_default_review_limit_shows_three_confirmation_rounds() -> None:
+    """新しい業務プロファイルの確認の上限は 3 回（再検査 2 回 + 最初の確認。#2313・#6455）。"""
+
+    assert Nl2SqlProfile(id="new", name="新規").clarification_max_rounds == 3
+    runtime = _runtime(_ScriptedLlm(_ambiguous_status_output()))
+    # 業務プロファイルが見つからないときも同じ 3 回。
+    assert runtime._requirement_max_review_rounds("missing") == 2
 
 
 def test_profile_clarification_max_rounds_sets_the_review_limit() -> None:
-    """業務プロファイルの「確認の上限（往復）」は AI の再検査の上限 + 1（#1839）。
-
-    0 はシステムの既定。
-    """
+    """業務プロファイルの「確認の上限（往復）」は AI の再検査の上限 + 1（#1839）。"""
 
     runtime = _runtime(_ScriptedLlm(_ambiguous_status_output()))
-    legacy = runtime.legacy_service
-    default = int(get_settings().nl2sql_requirement_max_review_rounds)
-    assert runtime._requirement_max_review_rounds("sales") == default
-    legacy.profile = legacy.profile.model_copy(update={"clarification_max_rounds": 2})
+    _set_max_rounds(runtime, 2)
     assert runtime._requirement_max_review_rounds("sales") == 1
     data = _create(runtime)
     assert _state(data).max_review_rounds == 1
-    # 業務プロファイルが見つからないときはシステムの既定。
-    assert runtime._requirement_max_review_rounds("missing") == default
+
+
+@pytest.mark.parametrize("rounds", [0, 7])
+def test_profile_clarification_max_rounds_accepts_one_to_six(rounds: int) -> None:
+    """確認の上限は 1〜6 回。「システムの既定」（0）は無い（#6455）。"""
+
+    with pytest.raises(ValidationError):
+        Nl2SqlProfile(id="sales", name="販売分析", clarification_max_rounds=rounds)
+    assert Nl2SqlProfile(id="sales", name="販売分析", clarification_max_rounds=1)
+
+
+def test_one_confirmation_round_applies_answers_without_review() -> None:
+    """確認の上限 1 回: 1 回だけ聞き、答えの後は再検査を呼ばずに SQL の生成に進む（#6455）。"""
+
+    llm = _ScriptedLlm(
+        _output(
+            _from_orders(),
+            _select_total(),
+            _where_shipped(),
+            _item("other_currency", "other", "missing", question="税込？", answer_kind="free_text"),
+        ),
+    )
+    runtime = _runtime(llm)
+    _set_max_rounds(runtime, 1)
+    created = _create(runtime)
+    first = _state(created)
+    assert first.max_review_rounds == 0
+    # 画面の「再検査は上限に達しました」の警告も出さない。答えずに進めるかは can_apply で示す。
+    assert first.review_limit_reached is False
+    assert first.can_apply is True
+    assert [item.key for item in first.unresolved_items] == ["other_currency"]
+    # 上限の文（「再検査は上限（0 回）に達しました」）は出さない。
+    assert "上限" not in first.message_ja
+
+    after = _answer(runtime, created, free_text="税込")
+    assert len(llm.calls) == 1
+    state = _state(after)
+    assert state.status == RequirementPhase.READY
+    assert state.review_round == 0
+    assert state.can_apply is True
+    assert "上限" not in state.message_ja
 
 
 def test_review_limit_still_blocks_apply_without_select() -> None:

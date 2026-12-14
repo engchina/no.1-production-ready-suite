@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -44,6 +45,7 @@ from app.settings import get_settings
 from .chat_attachments import AttachmentContext
 from .guardrails import GuardrailBlockedError, checked_fields
 from .models import (
+    CLARIFICATION_DEFAULT_MAX_ROUNDS,
     AllowedObjects,
     ExplainPlanData,
     JobCreateRequest,
@@ -3345,16 +3347,17 @@ class OntologyApiRuntime:
         return local_today(get_settings())
 
     def _requirement_max_review_rounds(self, profile_id: str = "") -> int:
-        """AI の再検査の上限。業務プロファイルの確認の上限（往復）があればそれ - 1（#1839）。"""
+        """AI の再検査の上限。業務プロファイルの確認の上限（往復）- 1（#1839）。
 
-        default = int(get_settings().nl2sql_requirement_max_review_rounds)
-        if not profile_id:
-            return default
-        try:
-            rounds = self._strict_profile(profile_id).clarification_max_rounds
-        except OntologyNotFoundError:
-            return default
-        return max(1, rounds - 1) if rounds else default
+        上限 1 回なら 0 で、答えの後に再検査しない（#6455）。業務プロファイルが無いときは新しく
+        作るときの既定（3 回）と同じ。
+        """
+
+        rounds = CLARIFICATION_DEFAULT_MAX_ROUNDS
+        if profile_id:
+            with contextlib.suppress(OntologyNotFoundError):
+                rounds = self._strict_profile(profile_id).clarification_max_rounds
+        return rounds - 1
 
     def _requirement_context(
         self,

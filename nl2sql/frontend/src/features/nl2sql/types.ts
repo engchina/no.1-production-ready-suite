@@ -180,7 +180,7 @@ export interface Nl2SqlProfile {
    * 前提を示して生成する（チャットと Agent の MCP。SQL 生成の画面の「回答前の確認」のボタンは変えない）。
    */
   clarification_policy?: ClarificationPolicy;
-  /** 確認の上限（往復。最初の確認を 1 回目に数える）。0 はシステムの既定。 */
+  /** 確認の上限（往復。最初の確認を 1 回目に数える）。1〜6 回（#6455）。 */
   clarification_max_rounds?: number;
   archived: boolean;
   object_scope_version?: number;
