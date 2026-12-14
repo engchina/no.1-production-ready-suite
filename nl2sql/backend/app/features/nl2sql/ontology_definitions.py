@@ -52,17 +52,8 @@ class DefinitionSource(DefinitionContract):
 
 
 class DefinitionPhase(DefinitionContract):
-    name: Literal[
-        "freeze",
-        "evidence",
-        "concepts",
-        "objects",
-        "shared",
-        "capabilities",
-        "validation",
-        "markdown",
-        "save",
-    ]
+    # auto の構築の実際の段（#6457）: 準備・概念と属性の生成・結合の推定と確認・検証と保存。
+    name: Literal["prepare", "concepts", "joins", "save"]
     status: Literal["pending", "running", "succeeded", "failed", "skipped"] = "pending"
     detail_ja: str = ""
     started_at: str | None = None

@@ -857,23 +857,15 @@ class OntologyBuildService:
             id=f"ontology_build_management_{uuid4().hex}",
             profile_id=profile_id,
             steps=steps,
-            definition_phases=[
-                DefinitionPhase(name=name)
-                for name in (
-                    "freeze",
-                    "evidence",
-                    "concepts",
-                    "validation",
-                    "markdown",
-                    "save",
-                )
-            ],
+            definition_phases=[DefinitionPhase(name=name) for name in get_args(OntologyBuildPhase)],
             profile_fingerprint=definition_fingerprint(
                 self._runtime._strict_profile(profile_id).model_dump(mode="json")
             ),
             # POST 応答に最初のフィードバックを含める(worker 開始を待たない)
             events=[
-                OntologyBuildEvent(message_ja="構築リクエストを受け付けました。処理を開始します。")
+                OntologyBuildEvent(
+                    message_ja="構築リクエストを受け付けました。処理を開始します。", phase="prepare"
+                )
             ],
             warnings_ja=list(initial_warnings or []),
             source_document_ids=[source.id for source in sources],
@@ -2002,7 +1994,13 @@ class OntologyBuildService:
             )
             return
         self._set_step(job.id, schema_step, OntologyBuildStepStatus.SUCCEEDED)
+        self._set_definition_phase(job.id, "prepare", "succeeded")
         warnings: list[str] = []
+
+        def phase(name: OntologyBuildPhase, status: str, detail: str = "") -> None:
+            self._assert_execution(job.id)
+            self._set_definition_phase(job.id, name, status, detail)
+
         layer, fingerprints = build_layer(
             self._runtime,
             job.profile_id,
@@ -2011,6 +2009,7 @@ class OntologyBuildService:
             lambda: self._assert_execution(job.id),
             prior,
             warnings,
+            phase,
         )
         self._add_warnings(job.id, warnings)
         self._assert_execution(job.id)
@@ -2020,6 +2019,7 @@ class OntologyBuildService:
         markdown = render_layer(layer)
         registration = OntologyBuildStepName.PROPOSAL_REGISTRATION
         self._set_step(job.id, registration, OntologyBuildStepStatus.RUNNING)
+        self._set_definition_phase(job.id, "save", "running")
 
         def saving(message: str) -> None:
             self._assert_execution(job.id)
@@ -2077,7 +2077,10 @@ class OntologyBuildService:
             )
             return
         self._emit(
-            job.id, "意味層の Markdown 下書きを保存しました。", code="MARKDOWN_DRAFT_UPDATED"
+            job.id,
+            "意味層の Markdown 下書きを保存しました。",
+            code="MARKDOWN_DRAFT_UPDATED",
+            phase="save",
         )
 
     def _run(self, job_id: str, business_text: str, qa_pairs: list[QaPair]) -> None:
@@ -2097,14 +2100,11 @@ class OntologyBuildService:
         if inputs.get("build_mode") != "auto":
             self._fail(job_id, _REBUILD_MESSAGE, error_code="ONTOLOGY_BUILD_MODE_RETIRED")
             return
+        self._set_definition_phase(job_id, "prepare", "running")
         self._emit(job_id, "AI オントロジー構築を開始しました。")
-        self._set_definition_phase(job_id, "freeze", "running")
         if job.profile_fingerprint and job.profile_fingerprint != definition_fingerprint(
             self._runtime._strict_profile(job.profile_id).model_dump(mode="json")
         ):
-            self._set_definition_phase(
-                job_id, "freeze", "failed", "Profile が受付時から変更されました。"
-            )
             self._fail(
                 job_id,
                 "業務プロファイルの範囲が変更されたため再構築してください。",

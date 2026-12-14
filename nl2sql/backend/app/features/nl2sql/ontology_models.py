@@ -1119,7 +1119,7 @@ class OntologyBuildStep(OntologyContract):
     finished_at: datetime | None = None
 
 
-OntologyBuildPhase = Literal["freeze", "evidence", "concepts", "validation", "markdown", "save"]
+OntologyBuildPhase = Literal["prepare", "concepts", "joins", "save"]
 
 
 class OntologyBuildEvent(OntologyContract):

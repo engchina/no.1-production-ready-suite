@@ -68,7 +68,6 @@ import {
 } from "../components/DbObjectManagementShared";
 import {
   WorkflowProgressStrip,
-  type WorkflowProgressStepStatus,
   type WorkflowProgressTone,
 } from "../components/WorkflowProgressStrip";
 import {
@@ -86,7 +85,6 @@ import {
 } from "./api";
 import type {
   OntologyBuildJob,
-  OntologyBuildStep,
   OntologyMarkdownState,
   OntologyPublishJob,
   OntologyRevision,
@@ -149,14 +147,6 @@ function parseTimeMs(iso: string | null | undefined): number | null {
   return operationTimestampMs(iso);
 }
 
-function eventBelongsToStep(eventMs: number | null, step: OntologyBuildStep): boolean {
-  if (eventMs === null) return false;
-  const startedAtMs = parseTimeMs(step.started_at);
-  if (startedAtMs === null || eventMs < startedAtMs) return false;
-  const finishedAtMs = parseTimeMs(step.finished_at);
-  return finishedAtMs === null || eventMs <= finishedAtMs;
-}
-
 function normalizedProgressText(value: string | null | undefined): string {
   return (value ?? "")
     .normalize("NFKC")
@@ -213,95 +203,6 @@ function buildJobDraftRefreshSignature(job: OntologyBuildJob): string {
 function shouldSuppressBuildEvent(event: BuildEvent): boolean {
   const message = event.message_ja.trim();
   return SUPPRESSED_BUILD_EVENT_PREFIXES.some((prefix) => message.startsWith(prefix));
-}
-
-function eventDuplicatesStepDetail(event: BuildEvent, step: OntologyBuildStep): boolean {
-  const detail = normalizedProgressText(step.detail_ja);
-  if (!detail) return false;
-  return normalizedProgressText(event.message_ja) === detail;
-}
-
-function stepIndexForEventMessage(
-  steps: OntologyBuildStep[],
-  message: string
-): number | null {
-  const matchers: Array<[OntologyBuildStep["name"], (value: string) => boolean]> = [
-    [
-      "schema_context",
-      (value) => /スキーマ情報|DB から profile 範囲|DB schema|schema_context/iu.test(value),
-    ],
-    ["schema_naming", (value) => /業務エンティティ命名/iu.test(value)],
-    ["qa_extraction", (value) => /Q\/A|QA|正解 SQL/iu.test(value)],
-    ["text_extraction", (value) => /業務説明/iu.test(value)],
-    [
-      "proposal_registration",
-      (value) =>
-        /Markdown Draft|Markdown 下書き|Draft revision|下書き revision|Markdown artifact|Markdown 成果物|構築 job の完了状態/iu.test(
-          value
-        ),
-    ],
-    ["source_extraction", (value) => /構築資料|資料|source document/iu.test(value)],
-  ];
-  for (const [name, matcher] of matchers) {
-    if (!matcher(message)) continue;
-    const index = steps.findIndex((step) => step.name === name);
-    if (index >= 0) return index;
-  }
-  return null;
-}
-
-function stepIndexForEventTime(job: OntologyBuildJob, eventMs: number | null): number | null {
-  if (job.steps.length === 0 || eventMs === null) return null;
-  const directIndex = job.steps.findIndex((step) => eventBelongsToStep(eventMs, step));
-  if (directIndex >= 0) return directIndex;
-
-  let previousTimedIndex = -1;
-  for (const [index, step] of job.steps.entries()) {
-    const startedAtMs = parseTimeMs(step.started_at);
-    const finishedAtMs = parseTimeMs(step.finished_at);
-    if (startedAtMs !== null && eventMs < startedAtMs) {
-      return previousTimedIndex >= 0 ? previousTimedIndex : index;
-    }
-    const stepBoundaryMs = finishedAtMs ?? startedAtMs;
-    if (stepBoundaryMs !== null && eventMs >= stepBoundaryMs) {
-      previousTimedIndex = index;
-    }
-  }
-
-  return previousTimedIndex >= 0 ? previousTimedIndex : job.steps.length - 1;
-}
-
-function groupBuildEvents(job: OntologyBuildJob): Map<number, BuildEventAssignment[]> {
-  const byStepIndex = new Map<number, BuildEventAssignment[]>();
-  for (const [index, event] of (job.events ?? []).entries()) {
-    if (shouldSuppressBuildEvent(event) || buildEventStage(event.phase)) continue;
-    const eventMs = parseTimeMs(event.at);
-    // 新 backend はイベントに帰属ステップ(event.step)を付与する。
-    // 文言/時刻ベースの推定は旧 job(step 無し)向けの互換フォールバック。
-    const codedStepIndex = event.step
-      ? job.steps.findIndex((step) => step.name === event.step)
-      : -1;
-    const stepIndex =
-      (codedStepIndex >= 0 ? codedStepIndex : null) ??
-      stepIndexForEventMessage(job.steps, event.message_ja) ??
-      stepIndexForEventTime(job, eventMs);
-    if (stepIndex === null) continue;
-    const step = job.steps[stepIndex];
-    if (!step || eventDuplicatesStepDetail(event, step)) continue;
-    const assignment = { event, index };
-    const stepEvents = byStepIndex.get(stepIndex) ?? [];
-    if (
-      stepEvents.some(
-        ({ event: existing }) =>
-          normalizedProgressText(existing.message_ja) === normalizedProgressText(event.message_ja)
-      )
-    ) {
-      continue;
-    }
-    stepEvents.push(assignment);
-    byStepIndex.set(stepIndex, stepEvents);
-  }
-  return byStepIndex;
 }
 
 function latestJobActivityMs(job: OntologyBuildJob): number | null {
@@ -393,25 +294,6 @@ function visibleOntologyBuildWarnings(job: OntologyBuildJob): string[] {
     ));
   if (job.status !== "succeeded" && job.status !== "succeeded_with_warnings") return warnings;
   return warnings.filter((warning) => !isNonActionableOntologyBuildRejection(warning));
-}
-
-function normalizeBuildStepStatus(status: OntologyBuildStep["status"]): WorkflowProgressStepStatus {
-  if (status === "succeeded") return "done";
-  if (status === "failed") return "error";
-  if (status === "running") return "running";
-  if (status === "skipped") return "skipped";
-  return "pending";
-}
-
-function effectiveBuildStepStatus(
-  jobStatus: OntologyBuildJob["status"],
-  stepStatus: OntologyBuildStep["status"]
-): OntologyBuildStep["status"] {
-  if (stepStatus !== "running" && stepStatus !== "pending") return stepStatus;
-  if (jobStatus === "succeeded" || jobStatus === "succeeded_with_warnings") return "succeeded";
-  if (jobStatus === "failed") return "failed";
-  if (jobStatus === "cancelled") return "skipped";
-  return stepStatus;
 }
 
 function sourceStatusVariant(
@@ -660,7 +542,6 @@ export function OntologyBuildSection({
           (step.detail_ja?.includes("profile 範囲に DB 表・ビューがありません") ||
             step.detail_ja?.includes("profile 範囲の DB object が曖昧です"))
       ));
-  const groupedEvents = useMemo(() => (job ? groupBuildEvents(job) : null), [job]);
   const markdownDraftStale = job ? markdownDraftGenerationIsStale(job, nowTick) : false;
   const unscopedBuildError =
     (job?.status === "failed" ||
@@ -1430,8 +1311,6 @@ export function OntologyBuildSection({
     for (const [index, event] of (job.events ?? []).entries()) {
       const stage = buildEventStage(event.phase);
       if (!stage || shouldSuppressBuildEvent(event)) continue;
-      const step = job.steps.find(item => item.name === event.step);
-      if (step && eventDuplicatesStepDetail(event, step)) continue;
       const events = assignments.get(stage) ?? [];
       if (!events.some(row => normalizedProgressText(row.event.message_ja) === normalizedProgressText(event.message_ja))) events.push({event, index});
       assignments.set(stage, events);
@@ -1441,49 +1320,9 @@ export function OntologyBuildSection({
       stageEvents[stage as keyof typeof stageEvents] = <ListScrollRegion label={listScrollLabel(t("profiles.ontologyBuild.stepEventsLabel"))}><ol className="grid gap-1 text-xs text-fg-muted" aria-label={t("profiles.ontologyBuild.stepEventsLabel")}><BuildEventRows events={events} /></ol></ListScrollRegion>;
     }
   }
-  const buildProgress = job ? orderedBuildProgress(job, job.steps.map((step, stepIndex) => {
-    const unified = job.definition_phases?.some(phase => phase.name === "concepts");
-    const conceptInput = ["schema_naming", "qa_extraction", "text_extraction"].includes(step.name);
-    const displayStatus = effectiveBuildStepStatus(job.status, step.status);
-    const displayFinishedAt =
-      displayStatus !== step.status && job.finished_at ? job.finished_at : step.finished_at;
-    const elapsed = formatElapsed(step.started_at, displayFinishedAt, nowTick);
-    const stepEvents = groupedEvents?.get(stepIndex) ?? [];
-    return {
-      id: step.name,
-      label: t(unified && step.name === "schema_naming" ? "profiles.ontologyBuild.concepts.schema_naming" : `profiles.ontologyBuild.step.${step.name}`),
-      description: t(unified && conceptInput ? `profiles.ontologyBuild.concepts.description.${step.name}` : `profiles.ontologyBuild.stepDescription.${step.name}`),
-      status: normalizeBuildStepStatus(displayStatus),
-      statusLabel: t(`profiles.ontologyBuild.stepStatus.${displayStatus}`),
-      elapsedLabel: elapsed,
-      open:
-        displayStatus === "running" ||
-        displayStatus === "failed" ||
-        Boolean(step.detail_ja) ||
-        stepEvents.length > 0,
-      testId: `ontology-build-step-${step.name}`,
-      dataStatus: displayStatus,
-      content: (
-        <>
-          {step.detail_ja ? (
-            <p className="mt-2 border-l border-border pl-3 text-xs leading-5 text-fg-muted">
-              {step.detail_ja}
-            </p>
-          ) : null}
-          {stepEvents.length > 0 ? (
-            <ListScrollRegion className="mt-2" label={listScrollLabel(t("profiles.ontologyBuild.stepEventsLabel"))}>
-              <ol
-                className="grid gap-1 border-l border-border pl-3"
-                aria-label={t("profiles.ontologyBuild.stepEventsLabel")}
-              >
-                <BuildEventRows events={stepEvents} />
-              </ol>
-            </ListScrollRegion>
-          ) : null}
-        </>
-      ),
-    };
-  }), stageEvents) : [];
+  const buildProgress = job
+    ? orderedBuildProgress(job, (start, end) => formatElapsed(start, end ?? (jobRunning ? null : job.finished_at), nowTick), stageEvents)
+    : [];
 
   // 構築の警告の一覧（Disclosure）。失敗したら開く（状態が変わったときに開き直す）。利用者の開閉はその間保つ。
   const buildWarningsDisclosure = (open: boolean) =>
@@ -2012,34 +1851,15 @@ export function OntologyBuildSection({
             document.getElementById("ontology-build-business-text")?.focus();
           }}
         />}
-        {!markdownLoading && publishJob ? (
-          <div
-            className="grid gap-2 rounded-md border border-border bg-surface-sunken p-3"
-            role="status"
-            aria-live="polite"
-            data-testid="ontology-publish-status"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-fg">
-                {t("profiles.ontologyBuild.publishProgress")}
-              </span>
-              <StatusBadge
-                variant={
-                  publishJob.status === "failed"
-                    ? "danger"
-                    : publishJob.status === "succeeded"
-                      ? "success"
-                      : "info"
-                }
-                label={t(`profiles.ontologyBuild.publishStatus.${publishJob.status}`)}
-              />
-            </div>
-            {publishJob.rdf_graph_name ? (
-              <code className="break-all text-xs text-fg-muted">
-                {publishJob.rdf_graph_name} / {publishJob.inferred_graph_name}
-              </code>
-            ) : null}
-          </div>
+        {/* 公開の job の間は、公開の操作の近くに処理中を出す（OWL / SHACL の段の名前は出さない。#6457）。 */}
+        {!markdownLoading && publishRunning ? (
+          <ProcessingIndicator
+            active
+            label={t("markdownOntology.progress.publishing")}
+            operationKey={`ontology-publish-${publishJob?.id ?? ""}`}
+            placement="panel"
+            testId="ontology-publish-running"
+          />
         ) : null}
       </section>
       </section>

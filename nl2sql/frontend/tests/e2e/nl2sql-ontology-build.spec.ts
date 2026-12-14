@@ -293,6 +293,16 @@ function emptyMarkdownPayload() {
   };
 }
 
+function buildPhases(stepStatus: string) {
+  const detail: Record<string, string> = stepStatus === "succeeded" ? { concepts: "表 2/2", joins: "候補 1 件・確認 1 件" } : {};
+  return ["prepare", "concepts", "joins", "save"].map((name, index) => ({
+    name,
+    status: stepStatus === "running" || stepStatus === "failed" ? (index === 0 ? stepStatus : stepStatus === "failed" ? "skipped" : "pending") : stepStatus,
+    detail_ja: detail[name] ?? "",
+    ...(stepStatus !== "pending" && (index === 0 || stepStatus === "succeeded") ? { started_at: "2026-07-12T00:00:01Z" } : {}),
+  }));
+}
+
 function buildJob(status: string, stepStatus: string, proposalIds: string[] = []) {
   const stepTimes =
     stepStatus === "pending"
@@ -301,24 +311,27 @@ function buildJob(status: string, stepStatus: string, proposalIds: string[] = []
           started_at: "2026-07-12T00:00:01Z",
           finished_at: stepStatus === "running" ? null : "2026-07-12T00:00:05Z",
         };
-  const events =
+  const events: { at: string; message_ja: string; phase?: string; step?: string }[] =
     stepStatus === "pending"
       ? []
       : [
-          { at: "2026-07-12T00:00:01Z", message_ja: "AI オントロジー構築を開始しました。" },
+          { at: "2026-07-12T00:00:01Z", message_ja: "AI オントロジー構築を開始しました。", phase: "prepare" },
           {
             at: "2026-07-12T00:00:02Z",
             message_ja: "スキーマ情報を準備しました(表・ビュー 2 件、列 5 件)。",
+            phase: "prepare",
           },
           ...(status === "succeeded"
             ? [
                 {
                   at: "2026-07-12T00:00:08Z",
                   message_ja: "Markdown 下書き v4 を生成しました(候補 2 件、採用外 1 件)。",
+                  phase: "save",
                 },
                 {
                   at: "2026-07-12T00:00:09Z",
                   message_ja: "構築が完了しました(Markdown 下書き v4、採用外 1 件)。",
+                  phase: "save",
                 },
               ]
             : []),
@@ -326,7 +339,8 @@ function buildJob(status: string, stepStatus: string, proposalIds: string[] = []
   return {
     job: {
       id: "job-1",
-      definition_phases: ["freeze", "evidence", "objects", "shared", "capabilities", "validation"].map(name => ({ name, status: stepStatus, detail_ja: "" })),
+      // backend の auto の 4 段（#6457）。実行中は準備の段、完了は全段に進み具合を付ける。
+      definition_phases: buildPhases(stepStatus),
       profile_id: "default",
       status,
       steps: [
@@ -889,7 +903,9 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   await expect(page.getByText("OWL(RDF)エクスポート / インポート", { exact: true })).toHaveCount(
     0
   );
-  await expect(page.getByText("60 分以上かかることがあります", { exact: false })).toBeVisible();
+  // 根拠の無い所要時間（60 分以上）は出さない（#6457）。
+  await expect(page.getByText("60 分以上", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("構築にかかる時間は、対象の表の数によって変わります。", { exact: false })).toBeVisible();
   await expectBuildPanelsStackedFullWidth(page);
   await expect(page.getByTestId("ontology-build-source-panel")).toHaveCount(0);
   await expectExtractionTargetsHidden(page);
@@ -945,12 +961,14 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   await expect(qaClear).toBeEnabled();
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
   const steps = page.getByTestId("ontology-build-steps");
-  await expect(steps.getByText("スキーマ情報の準備")).toBeVisible();
-  await expect(steps.getByText("業務エンティティ命名")).toBeVisible();
+  // auto の構築の 4 段（#6457）
+  await expect(steps.getByText("準備（スキーマ情報・Q/A の読み込み）")).toBeVisible();
+  await expect(steps.getByText("概念・属性の生成")).toBeVisible();
   // 完了は工程ステッパーの「完了」バッジ(永続)で判定する。完了の“瞬間”通知は toast のため
   // section スコープには残らない(spec §9: 完了は状態表示が担い、瞬間だけ toast)。
   await expect(steps.getByText("完了").first()).toBeVisible({ timeout: 15000 });
-  await expect(steps).toContainText("能力の契約（Capability Contracts）");
+  await expect(steps).toContainText("結合の推定・実データでの確認");
+  await expect(steps).not.toContainText("能力の契約");
   expect(state.startPayloadSeen).toBe(true);
   expect(state.idempotencySeen).toBe(true);
   expect(state.latestRunOptions).toEqual({
@@ -960,12 +978,13 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   });
   expect(state.sourceFilesSeen).toBe(false);
   expect(state.qaFileSeen).toBe(true);
-  // 時刻付きイベントは独立ログ枠ではなく、関連する構築ステップ内の詳細ログとして表示される
-  const schemaStep = page.getByTestId("ontology-build-step-schema_context");
-  await expect(schemaStep.getByText("スキーマ情報を準備しました", { exact: false })).toBeVisible();
-  const proposalStep = page.getByTestId("ontology-build-step-proposal_registration");
-  await expect(proposalStep).toHaveAttribute("data-step-status", "succeeded");
-  await steps.getByText("Markdown 下書き生成",{exact:true}).first().click();
+  // 時刻付きイベントは独立ログ枠ではなく、そのイベントの段の中に表示される
+  const prepareStage = page.getByTestId("ontology-build-stage-prepare");
+  await steps.getByText("準備（スキーマ情報・Q/A の読み込み）", { exact: true }).click();
+  await expect(prepareStage.getByText("スキーマ情報を準備しました", { exact: false })).toBeVisible();
+  const saveStage = page.getByTestId("ontology-build-stage-save");
+  await expect(saveStage).toHaveAttribute("data-step-status", "succeeded");
+  await steps.getByText("検証・Markdown 下書きの保存", { exact: true }).click();
   await expect(steps.getByText("Markdown 下書き v4 を生成しました", { exact: false })).toBeVisible();
   await expect(steps.getByText("構築リクエストを受け付けました", { exact: false })).toHaveCount(0);
   await expect(steps.getByText("AI オントロジー構築を開始しました", { exact: false })).toHaveCount(0);
@@ -1035,7 +1054,9 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   expect(state.savedDraftMarkdown).toContain("手動メモ");
   expect(state.published).toBe(true);
   expect(state.publishPayload).toMatchObject({ preparation_id: "preparation-1", confirmed: true });
-  await expect(page.getByTestId("ontology-publish-status")).toContainText("完了");
+  // 公開に OWL / SHACL の欄・RDF のグラフ名は出さない（#6457）。
+  await expect(page.getByTestId("ontology-publish-status")).toHaveCount(0);
+  await expect(page.getByText(/OWL 2 RL|SHACL Core|推論を物化中/)).toHaveCount(0);
   await expect.poll(() => state.ontologyViewCalls).toBeGreaterThan(ontologyViewCallsBeforePublish);
   await expect(ontologyQueryPanel.getByTestId("ontology-playground-question")).toBeVisible();
   await expect(ontologyQueryPanel.getByTestId("ontology-playground-version")).toHaveCount(0);
@@ -1195,7 +1216,6 @@ test("公開完了後も下書き版を前の version のまま保持する", as
   await confirmPreparedPublish(page);
 
   await expect(page.getByText("オントロジーを公開しました。")).toBeVisible();
-  await expect(page.getByTestId("ontology-publish-status")).toContainText("完了");
   await expect(markdown.getByTestId("ontology-markdown-tab-published-meta")).toHaveText("v4");
 
   await markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" }).click();
@@ -1311,18 +1331,18 @@ test("オントロジー構築の処理状況は折りたたみでき、再実�
 
   const steps = page.getByTestId("ontology-build-steps");
   const toggle = page.getByTestId("ontology-build-progress-toggle");
-  await expect(steps.getByText("範囲・資料の準備")).toBeVisible();
+  await expect(steps.getByText("準備（スキーマ情報・Q/A の読み込み）")).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(steps.getByText("オントロジー構築の処理状況")).toBeVisible();
-  await expect(steps.getByText("範囲・資料の準備")).toBeHidden();
+  await expect(steps.getByText("準備（スキーマ情報・Q/A の読み込み）")).toBeHidden();
 
   await expect(steps).toHaveAttribute("data-job-status", "succeeded", { timeout: 15000 });
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(steps.getByText("範囲・資料の準備")).toBeVisible();
+  await expect(steps.getByText("準備（スキーマ情報・Q/A の読み込み）")).toBeVisible();
   expect(state.startCalls).toBe(2);
 
   await page.setViewportSize({ width: 375, height: 812 });
@@ -2007,11 +2027,12 @@ test("公開ポーリングは一時エラー後も進行状態を維持して�
   await publish.click();
   await confirmPreparedPublish(page);
 
-  const status = page.getByTestId("ontology-publish-status");
-  await expect(status).toContainText("待機中");
-  await expect(status).toContainText("公開完了", { timeout: 7000 });
-  await expect(page.getByText("オントロジーを公開しました。")).toBeVisible();
+  // 一時エラーの間も公開を続け、その間は処理中を出す。OWL / SHACL の状態の欄は出さない（#6457）。
+  await expect(page.getByTestId("ontology-publish-running")).toContainText("オントロジーを公開しています");
+  await expect(page.getByText("オントロジーを公開しました。")).toBeVisible({ timeout: 7000 });
+  await expect(page.getByTestId("ontology-publish-running")).toHaveCount(0);
   expect(publishPolls).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId("ontology-publish-status")).toHaveCount(0);
 });
 
 test("job 取得が 404 のときポーリングを停止しエラー表示で実行ボタンが復帰する", async ({
@@ -2201,7 +2222,7 @@ test("リロード後も実行中の構築ジョブを復元して進捗を追�
   // フォーム送信なしで進捗カードが復元され、ポーリングで完了まで進む
   const steps = page.getByTestId("ontology-build-steps");
   await expect(steps).toContainText("オントロジー構築の処理状況");
-  await expect(steps.getByText("スキーマ情報の準備")).toBeVisible();
+  await expect(steps.getByText("準備（スキーマ情報・Q/A の読み込み）")).toBeVisible();
   const runningStep = page.getByTestId("ontology-build-stage-prepare");
   await expect(runningStep).toHaveAttribute("data-step-status", "running");
   await expect(runningStep).toHaveAttribute("aria-current", "step");
@@ -2216,7 +2237,7 @@ test("リロード後も実行中の構築ジョブを復元して進捗を追�
   }));
   expect(mobileOverflow.scrollWidth).toBeLessThanOrEqual(mobileOverflow.clientWidth + 1);
   await expect(steps).toHaveAttribute("data-job-status", "succeeded", { timeout: 15000 });
-  await steps.getByText("Markdown 下書き生成",{exact:true}).first().click();
+  await steps.getByText("検証・Markdown 下書きの保存", { exact: true }).click();
   await expect(steps.getByText("Markdown 下書き v4 を生成しました", { exact: false })).toBeVisible();
   await expect(steps.getByText("構築が完了しました", { exact: false })).toHaveCount(0);
   await expect(page.locator('[aria-label="構築ジョブの補足ログ"]')).toHaveCount(0);
@@ -2328,22 +2349,14 @@ test("Markdown 下書き生成が長時間更新されない場合に警告を�
   await expect(page.getByTestId("ontology-build-cancel")).toBeVisible();
 });
 
-test("完了 job に実行中 step が混在しても Markdown 下書き生成を完了表示に寄せる", async ({ page }) => {
+test("完了 job に実行中の段が混在しても保存の段を完了表示に寄せる", async ({ page }) => {
   const state = await mockApi(page);
   await page.unroute("**/api/nl2sql/ontology-build/*");
   await page.route("**/api/nl2sql/ontology-build/*", (route) => {
     state.jobPolls = Math.max(state.jobPolls, 2);
     const inconsistent = buildJob("succeeded", "succeeded");
-    inconsistent.job.steps = inconsistent.job.steps.map((step) =>
-      step.name === "proposal_registration"
-        ? {
-            ...step,
-            status: "running",
-            detail_ja: "構築 job の完了状態を保存しています…",
-            started_at: "2026-07-12T00:00:03Z",
-            finished_at: null,
-          }
-        : step
+    inconsistent.job.definition_phases = inconsistent.job.definition_phases.map((phase) =>
+      phase.name === "save" ? { ...phase, status: "running" } : phase
     );
     return fulfillJson(route, inconsistent);
   });
@@ -2354,12 +2367,12 @@ test("完了 job に実行中 step が混在しても Markdown 下書き生成�
   await section.getByLabel("プロファイル全体の指示").fill("受注は顧客に紐づく。");
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
-  const proposalStep = page.getByTestId("ontology-build-step-proposal_registration");
+  const proposalStep = page.getByTestId("ontology-build-stage-save");
   await expect(page.getByTestId("ontology-build-steps")).toHaveAttribute(
     "data-job-status",
     "succeeded"
   );
-  await expect(page.getByTestId("ontology-build-step-progress")).toContainText("5/5");
+  await expect(page.getByTestId("ontology-build-step-progress")).toContainText("4/4");
   await expect(proposalStep).toHaveAttribute("data-step-status", "succeeded");
   await expect(proposalStep.locator(".animate-spin")).toHaveCount(0);
   await expect(page.getByTestId("ontology-build-cancel")).toHaveCount(0);
@@ -2579,7 +2592,7 @@ test("失敗した構築後は主ボタンで現在の入力を再送信でき�
   });
   const steps = page.getByTestId("ontology-build-steps");
   await expect(steps).toHaveAttribute("data-job-status", "succeeded", { timeout: 15000 });
-  await steps.getByText("Markdown 下書き生成",{exact:true}).first().click();
+  await steps.getByText("検証・Markdown 下書きの保存", { exact: true }).click();
   await expect(steps.getByText("Markdown 下書き v4 を生成しました", { exact: false })).toBeVisible();
   await expect(steps.getByText("構築が完了しました", { exact: false })).toHaveCount(0);
   await expect(page.locator('[aria-label="構築ジョブの補足ログ"]')).toHaveCount(0);
@@ -2817,30 +2830,34 @@ async function existingMarkdown(page: Page) {
   return state;
 }
 
-test("構築段階は一般状態を日本語だけで表示し専門概念の併記を維持する", async ({ page }, testInfo) => {
+test("構築の 4 段は日本語だけで表示し、失敗は実際の段に出す", async ({ page }, testInfo) => {
   await mockApi(page);
-  const payload = buildJob("succeeded", "succeeded");
-  payload.job.definition_phases.push({name:"markdown",status:"succeeded",detail_ja:"全13分類を出力しました。"},{name:"save",status:"succeeded",detail_ja:"保存しました。"});
+  const payload = buildJob("failed", "failed");
+  // backend は失敗を実行中の段に付ける（#6457）。結合の段で失敗した job。
+  payload.job.definition_phases = [
+    { name: "prepare", status: "succeeded", detail_ja: "" },
+    { name: "concepts", status: "succeeded", detail_ja: "表 2/2" },
+    { name: "joins", status: "failed", detail_ja: "結合の確認に失敗しました。" },
+    { name: "save", status: "skipped", detail_ja: "" },
+  ];
+  payload.job.error_message_ja = "結合の確認に失敗しました。";
   await page.route("**/api/nl2sql/ontology-build/*", route => fulfillJson(route, payload));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
   await page.getByLabel("プロファイル全体の指示").fill("受注と顧客の関係を構築してください。");
   await page.getByRole("button", { name: "AI 構築を実行", exact: true }).click();
   const phases = page.getByTestId("ontology-build-steps");
-  await expect(phases).toContainText("範囲・資料の準備");
-  await expect(phases).not.toContainText(/Completed|Running|Skipped|Pending|Failed/);
-  await expect(phases).toContainText("保存・最終確認");
+  await expect(phases.locator("[data-testid^=ontology-build-stage-]")).toHaveCount(4);
   const text = await phases.textContent();
-  await expect(phases).not.toContainText("基本概念の構築");
-  await expect(phases.locator("[data-testid^=ontology-build-stage-]")).toHaveCount(5);
-  await expect(page.getByTestId("ontology-build-step-progress")).toContainText("5/5");
-  expect(text!.indexOf("Markdown 下書き生成")).toBeLessThan(text!.indexOf("保存・最終確認"));
-  await phases.getByText("関連概念の構築",{exact:true}).click();
-  await phases.getByText("主要概念（6 種類）",{exact:true}).click();
-  await phases.getByText("補助概念（7 種類）",{exact:true}).click();
-  await expect(phases.getByText(/オブジェクト型（Object Type）/)).toBeVisible();
-  await expect(phases.getByText(/オブジェクト集合（Object Set）/)).toBeVisible();
-  await expect(page.getByTestId("ontology-typed-results")).toHaveCount(0);
+  expect(text!.indexOf("準備（スキーマ情報・Q/A の読み込み）")).toBeLessThan(text!.indexOf("概念・属性の生成"));
+  expect(text!.indexOf("結合の推定・実データでの確認")).toBeLessThan(text!.indexOf("検証・Markdown 下書きの保存"));
+  await expect(phases).not.toContainText(/Completed|Running|Skipped|Pending|Failed/);
+  await expect(page.getByTestId("ontology-build-stage-prepare")).toHaveAttribute("data-step-status", "succeeded");
+  const joins = page.getByTestId("ontology-build-stage-joins");
+  await expect(joins).toHaveAttribute("data-step-status", "failed");
+  await expect(joins).toContainText("結合の確認に失敗しました。");
+  await expect(page.getByTestId("ontology-build-stage-save")).toHaveAttribute("data-step-status", "skipped");
+  await expect(page.getByTestId("ontology-build-step-progress")).toContainText("4/4");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await phases.screenshot({ path: testInfo.outputPath("ontology-build-statuses.png") });
 });
@@ -3147,7 +3164,7 @@ for (const saveExplicitly of [true, false]) {
 
 for (const theme of ["light", "dark"]) {
   for (const width of [1280, 1920]) {
-    test(`統合概念生成は5段階とログを一度だけ表示する ${theme} ${width}`, { tag: "@responsive" }, async ({ page }, testInfo) => {
+    test(`構築は 4 段と進み具合・ログを一度だけ表示する ${theme} ${width}`, { tag: "@responsive" }, async ({ page }, testInfo) => {
       test.skip(testInfo.project.name !== "desktop" && width !== 1280, "375幅は各テーマ1回確認");
       if (testInfo.project.name === "desktop") await page.setViewportSize({width, height: 1000});
       await page.addInitScript(theme => {
@@ -3155,14 +3172,14 @@ for (const theme of ["light", "dark"]) {
       }, theme);
       await mockApi(page);
       const payload = buildJob("running", "succeeded");
-      payload.job.definition_phases = ["freeze", "evidence", "concepts", "validation", "markdown", "save"].map(name => ({
-        name, status: name === "concepts" ? "running" : ["freeze", "evidence"].includes(name) ? "succeeded" : "pending", detail_ja: "",
+      // backend の報告と同じ形（#6457）: 準備が終わり、概念・属性の生成が表 3/6 まで進んだ。
+      payload.job.definition_phases = ["prepare", "concepts", "joins", "save"].map(name => ({
+        name, status: name === "concepts" ? "running" : name === "prepare" ? "succeeded" : "pending",
+        detail_ja: name === "concepts" ? "表 3/6" : "",
       }));
-      payload.job.steps.find(step => step.name === "schema_naming")!.status = "running";
-      payload.job.steps.find(step => step.name === "proposal_registration")!.status = "pending";
       const typedEvents = [
-        {at:new Date().toISOString(),message_ja:"13種類の関連概念を抽出しています。",step:"schema_naming",phase:"concepts"},
-        {at:new Date().toISOString(),message_ja:"13種類の関連概念を抽出しています。",step:"schema_naming",phase:"concepts"},
+        {at:new Date().toISOString(),message_ja:"表の概念を生成しています。",phase:"concepts"},
+        {at:new Date().toISOString(),message_ja:"表の概念を生成しています。",phase:"concepts"},
       ];
       payload.job.events = typedEvents;
       payload.job.started_at = new Date().toISOString();
@@ -3173,28 +3190,23 @@ for (const theme of ["light", "dark"]) {
       const progress = page.getByTestId("ontology-build-steps");
       const concepts = progress.getByTestId("ontology-build-stage-concepts");
       await expect(concepts).toHaveAttribute("data-step-status", "running");
-      await expect(progress.locator("[data-testid^=ontology-build-stage-]")).toHaveCount(5);
-      await expect(page.getByTestId("ontology-build-step-progress")).toContainText("1/5");
-      await expect(progress).not.toContainText("基本概念の構築");
-      await expect(progress).not.toContainText("共有定義（Shared Definitions）");
-      await expect(concepts.getByText("13種類の関連概念を抽出しています。",{exact:true})).toHaveCount(1);
-      await expect(concepts.getByText("13種類の関連概念を抽出しています。",{exact:true})).toBeVisible();
-      // 共有の Disclosure は見出しの文言を summary の中の span に置く（#397）。getByText は focus できない span を指すため、
-      // キーボード操作は focus できる summary に対して行う（#424）。
-      const mainConcepts = concepts.locator("summary").filter({hasText:"主要概念（6 種類）"});
-      await mainConcepts.focus(); await expect(mainConcepts).toBeFocused(); await page.keyboard.press("Enter");
-      await expect(concepts.getByText(/オブジェクト型（Object Type）/)).toBeVisible();
+      await expect(progress.locator("[data-testid^=ontology-build-stage-]")).toHaveCount(4);
+      await expect(page.getByTestId("ontology-build-step-progress")).toContainText("1/4");
+      await expect(concepts).toContainText("表 3/6");
+      // 旧方式の 13 種類の型の一覧は出さない。
+      await expect(progress).not.toContainText("主要概念（6 種類）");
+      await expect(progress).not.toContainText("オブジェクト型（Object Type）");
+      await expect(concepts.getByText("表の概念を生成しています。",{exact:true})).toHaveCount(1);
+      await expect(concepts.getByText("表の概念を生成しています。",{exact:true})).toBeVisible();
       await progress.screenshot({path:testInfo.outputPath(`unified-progress-${theme}-${width}.png`)});
-      const savedNote = "Markdown 下書き v2 を生成しました(候補 13 件)。";
-      payload.job.steps.find(step => step.name === "proposal_registration")!.detail_ja = savedNote;
-      payload.job.events.push({at:new Date().toISOString(), message_ja:savedNote, step:"proposal_registration", phase:"save"} as typeof typedEvents[number]);
-      payload.job.events.push({at:new Date().toISOString(), message_ja:"保存後の整合性を確認しました。", step:"proposal_registration", phase:"save"} as typeof typedEvents[number]);
+      const savedNote = "意味層の Markdown 下書きを保存しました。";
+      payload.job.events.push({at:new Date().toISOString(), message_ja:savedNote, phase:"save"});
+      payload.job.events.push({at:new Date().toISOString(), message_ja:"保存後の整合性を確認しました。", phase:"save"});
       payload.job.status = "succeeded";
       payload.job.definition_phases.forEach(p => {p.status = "succeeded";});
-      payload.job.steps.forEach(step => {step.status = "succeeded";});
-      await expect(page.getByTestId("ontology-build-step-progress")).toContainText("5/5");
+      await expect(page.getByTestId("ontology-build-step-progress")).toContainText("4/4");
       const saveStage = progress.getByTestId("ontology-build-stage-save");
-      await saveStage.getByText("保存・最終確認",{exact:true}).click();
+      await saveStage.getByText("検証・Markdown 下書きの保存",{exact:true}).click();
       await expect(saveStage.getByText(savedNote,{exact:true})).toHaveCount(1);
       await expect(saveStage.getByText(savedNote,{exact:true})).toBeVisible();
       await expect(saveStage.getByText("保存後の整合性を確認しました。",{exact:true})).toBeVisible();
