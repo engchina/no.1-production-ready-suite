@@ -1339,17 +1339,7 @@ class OracleNl2SqlAdapter:
             cursor = connection.cursor()
             cursor.execute(sql, binds)
             rows = cursor.fetchall()
-        return {
-            str(name): _catalog_column_type(
-                data_type,
-                data_length,
-                char_length,
-                precision,
-                scale,
-                "C" if char_length else "B",
-            )
-            for name, data_type, data_length, char_length, precision, scale in rows
-        }
+        return {str(row[0]): _domain_column_type(row[1:]) for row in rows}
 
     def fetch_catalog_objects(self, object_keys: set[tuple[str, str]]) -> SchemaCatalog:
         """変更された object だけを詳細取得する（Oracle bind 数を bounded に保つ）。"""

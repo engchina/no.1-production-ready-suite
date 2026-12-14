@@ -502,3 +502,12 @@ def test_sample_quality_evaluation_workbook_parses_and_uses_own_objects(
         names = set(re.findall(r"\b(?:FROM|JOIN)\s+(\w+)", case.expected_sql, flags=re.I))
         assert names and names <= set(definition.objects), (case.case_id, names)
         assert not names & others
+
+
+def test_domain_type_keeps_byte_and_char_length_apart() -> None:
+    # BYTE 長の利用者の DOMAIN を、サンプルの CHAR 長の DOMAIN と同じ型にしない。
+    from app.features.nl2sql.oracle_adapter import _domain_column_type
+
+    assert _domain_column_type(("VARCHAR2", 200, 200, None, None)) == "VARCHAR2(200)"
+    assert _domain_column_type(("VARCHAR2", 800, 200, None, None)) == "VARCHAR2(200 CHAR)"
+    assert _domain_column_type(("NUMBER", 22, 0, 4, 3)) == "NUMBER(4,3)"
