@@ -36,6 +36,26 @@ data "oci_database_autonomous_database" "selected_existing_adb" {
   }
 }
 
+# stack が作った ADB の今のネットワーク（#6439）。provider は private_endpoint_label・nsg_ids が
+# 変わらないと subnet_id の変更を送らず、公開 ↔ プライベートの切り替えは Apply が成功しても
+# 反映されない。今の ADB と変数が食い違えば plan で止める。ADB の resource を参照すると
+# 変更がある plan では読み取りが apply まで遅れるため、コンパートメントの一覧から db_name で探す。
+data "oci_database_autonomous_databases" "stack_adb_network" {
+  count          = local.create_new_adb && trimspace(var.adb_compartment_ocid) != "" ? 1 : 0
+  compartment_id = var.adb_compartment_ocid
+
+  lifecycle {
+    postcondition {
+      condition = alltrue([
+        for db in self.autonomous_databases :
+        (try(trimspace(db.subnet_id), "") != "") == local.adb_private_endpoint_enabled
+        if upper(db.db_name) == upper(var.adb_name) && !contains(["TERMINATED", "TERMINATING"], db.state)
+      ])
+      error_message = "stack が作った Autonomous AI Database の公開アクセスとプライベート・エンドポイントの切り替えは、stack の更新ではできません（Apply が成功しても ADB のネットワークは変わりません）。OCI コンソールで ADB のネットワーク・アクセスを切り替えてから、adb_network_access_type と VCN・サブネットをその設定に合わせて Apply してください（terraform/README.md「ネットワーク・アクセスを後から変える」）。"
+    }
+  }
+}
+
 locals {
   adb_deployment_mode_normalized = trimspace(var.adb_deployment_mode)
   adb_deployment_mode_create_values = [
