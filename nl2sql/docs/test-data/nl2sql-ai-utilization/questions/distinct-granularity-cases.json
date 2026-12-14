@@ -1,0 +1,96 @@
+{
+ "tables": [
+  {
+   "name": "XC6426_TAG",
+   "create_sql": "CREATE TABLE XC6426_TAG (TAG_KEY NUMBER PRIMARY KEY, LABEL VARCHAR2(12) NOT NULL)",
+   "comment": "監査分類のマスター。LABEL は監査分類名。分類は TAG_KEY で区別し、LABEL は重複できる。",
+   "columns": [
+    "TAG_KEY",
+    "LABEL"
+   ],
+   "rows": [
+    [
+     1,
+     "外観"
+    ],
+    [
+     2,
+     "計量"
+    ],
+    [
+     3,
+     "包装"
+    ],
+    [
+     4,
+     "外観"
+    ],
+    [
+     5,
+     "包装"
+    ]
+   ],
+   "column_comments": {}
+  },
+  {
+   "name": "XC6426_USE",
+   "create_sql": "CREATE TABLE XC6426_USE (USE_KEY NUMBER PRIMARY KEY, TAG_KEY NUMBER REFERENCES XC6426_TAG(TAG_KEY), POINTS NUMBER NOT NULL)",
+   "comment": "監査記録。TAG_KEY は監査分類、POINTS は指摘点数。",
+   "columns": [
+    "USE_KEY",
+    "TAG_KEY",
+    "POINTS"
+   ],
+   "rows": [
+    [
+     401,
+     1,
+     2
+    ],
+    [
+     402,
+     2,
+     3
+    ],
+    [
+     403,
+     4,
+     1
+    ],
+    [
+     404,
+     null,
+     5
+    ]
+   ],
+   "column_comments": {}
+  }
+ ],
+ "cases": [
+  {
+   "id": "G1",
+   "question": "一度も利用されていない監査分類の名前を、分類番号ごとに 1 行ずつ表示してください。同名でも分類番号が異なれば別の行にしてください。",
+   "expected_sql": "SELECT e.LABEL FROM XC6426_TAG e WHERE NOT EXISTS (SELECT 1 FROM XC6426_USE d WHERE d.TAG_KEY=e.TAG_KEY)",
+   "ordered": false,
+   "expected_rows": [
+    [
+     "包装"
+    ],
+    [
+     "包装"
+    ]
+   ]
+  },
+  {
+   "id": "G2",
+   "question": "一度も利用されていない監査分類について、異なる分類名だけを重複なしで表示してください。",
+   "expected_sql": "SELECT DISTINCT e.LABEL FROM XC6426_TAG e WHERE NOT EXISTS (SELECT 1 FROM XC6426_USE d WHERE d.TAG_KEY=e.TAG_KEY)",
+   "ordered": false,
+   "expected_rows": [
+    [
+     "包装"
+    ]
+   ]
+  }
+ ]
+}
