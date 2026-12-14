@@ -6,7 +6,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -485,7 +485,7 @@ class _SampleAdminOracleAdapter(_FakeRuntimeOracleAdapter):
                 )
         return results
 
-    def fetch_domain_types(self, names: list[str]) -> dict[str, str]:
+    def fetch_domain_types(self, names: Sequence[str]) -> dict[str, str]:
         # サンプルが作った DOMAIN と同じ型を返す（利用者の同名の DOMAIN は無い）。
         domains = SAMPLE_DATASETS[SampleDataset.HR].domains
         return {name: domains[name] for name in names if name in domains}
