@@ -1,11 +1,10 @@
 """業務別サンプルの API、対象分離、SQL の関係整合性を検証する。"""
 
-import sqlite3
+import re
 from unittest.mock import MagicMock
 
 import httpx
 import pytest
-import sqlglot
 
 from app.features.nl2sql import router as nl2sql_router
 from app.features.nl2sql.incremental_store import MemoryIncrementalNl2SqlRepository
@@ -18,8 +17,16 @@ from app.features.nl2sql.models import (
     SchemaColumn,
     SchemaTable,
 )
-from app.features.nl2sql.sample_datasets import SAMPLE_DATA_CONFIRMATION, SAMPLE_DATASETS
-from app.features.nl2sql.service import Nl2SqlService, SchemaRefreshMutationSync
+from app.features.nl2sql.sample_datasets import (
+    SAMPLE_DATA_CONFIRMATION,
+    SAMPLE_DATA_ROOT,
+    SAMPLE_DATASETS,
+)
+from app.features.nl2sql.service import (
+    Nl2SqlService,
+    SchemaRefreshMutationSync,
+    _split_sql_statements,
+)
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.main import app
 from app.security.service import SecurityApiError
@@ -36,22 +43,13 @@ def make_service() -> Nl2SqlService:
     return service
 
 
-def sample_catalog(
-    service: Nl2SqlService, dataset: SampleDataset, *, prefix: str = ""
-) -> SchemaCatalog:
-    """サンプル定義の DDL と同じ種類・列構成のオブジェクトを持つ Oracle catalog。"""
+def sample_catalog(service: Nl2SqlService, dataset: SampleDataset) -> SchemaCatalog:
+    """サンプルの manifest と同じ種類・列構成のオブジェクトを持つ Oracle catalog。"""
 
-    objects = [
-        *service._sample_tables_from_ddl(dataset),
-        *service._sample_views_from_ddl(dataset),
-    ]
     return SchemaCatalog(
         current_owner="APP",
         refreshed_at="2026-09-13T00:00:00Z",
-        tables=[
-            item.model_copy(update={"owner": "APP", "table_name": f"{prefix}{item.table_name}"})
-            for item in objects
-        ],
+        tables=service._sample_schema_tables(SampleDataStep.ALL, dataset),
     )
 
 
@@ -176,14 +174,16 @@ def test_new_dataset_keeps_legacy_profile_and_has_independent_steps(dataset: Sam
             assert all(t.row_count == 0 for t in service.get_catalog().tables)
     assert service.sample_data_info(dataset).imported_objects == list(definition.objects)
     counts = {t.table_name: t.row_count for t in service.get_catalog().tables}
-    assert [counts[name] for name in definition.tables] == [3, 3, 6]
+    assert [counts[name] for name in definition.tables] == [
+        item["row_count"] for item in definition.manifest if item["kind"] == "table"
+    ]
     service.delete_sample_data(
         SampleDataMutationRequest(dataset=dataset, confirmation=SAMPLE_DATA_CONFIRMATION)
     )
     assert not service._profiles["sql_assist_sample"].archived
 
 
-@pytest.mark.parametrize("dataset", [SampleDataset.SALES, SampleDataset.INQUIRIES])
+@pytest.mark.parametrize("dataset", list(SampleDataset))
 @pytest.mark.parametrize("step", list(SampleDataStep))
 def test_oracle_uses_selected_sql_status_scope_and_refresh_targets(
     dataset: SampleDataset, step: SampleDataStep, monkeypatch: pytest.MonkeyPatch
@@ -205,7 +205,7 @@ def test_oracle_uses_selected_sql_status_scope_and_refresh_targets(
     info = service.sample_data_info(dataset)
     assert info.imported_objects == list(definition.objects)
     adapter.fetch_catalog.assert_called_once_with(
-        object_keys={("APP", name) for name in (*definition.objects, *definition.legacy_names)},
+        object_keys={("APP", name) for name in definition.objects},
     )
     request = SampleDataMutationRequest(
         dataset=dataset, step=step, confirmation=SAMPLE_DATA_CONFIRMATION
@@ -262,41 +262,55 @@ def test_domain_checks_current_permission_before_mutation(
     assert service.get_catalog().tables == []
 
 
-@pytest.mark.parametrize("dataset", [SampleDataset.SALES, SampleDataset.INQUIRIES])
-def test_sample_sql_supports_relations_and_example_queries(dataset: SampleDataset) -> None:
-    # Oracle 方言として解析後、テスト専用 SQLite に変換して FK・データ・JOIN を検証する。
-    # 実 Oracle での DDL 実行検証の代替ではなく、固定 fixture の整合性検証。
+@pytest.mark.parametrize("dataset", list(SampleDataset))
+def test_manifest_matches_sample_sql(dataset: SampleDataset) -> None:
+    # manifest は開発の ADB に入れたサンプルの目録から作る。SQL を変えたら作り直す
+    # （docs/sample-data.md）。
+    # ここでは SQL と manifest の食い違い（オブジェクト・列・作成と削除の順）を確かめる。
+    definition = SAMPLE_DATASETS[dataset]
     sections = make_service().sample_data_info(dataset).sql
-    with sqlite3.connect(":memory:") as connection:
-        connection.execute("PRAGMA foreign_keys=ON")
-        for section in ("tables", "views", "data"):
-            for statement in sections[section]:
-                parsed = sqlglot.parse_one(statement, read="oracle")
-                if statement.startswith("COMMENT"):
-                    continue
-                statement = parsed.sql(dialect="sqlite").replace(
-                    "CREATE OR REPLACE VIEW", "CREATE VIEW"
-                )
-                connection.execute(statement)
-        for table in SAMPLE_DATASETS[dataset].tables:
-            assert connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] > 0
-        view = SAMPLE_DATASETS[dataset].views[0]
-        assert connection.execute(f'SELECT COUNT(*) FROM "{view}"').fetchone()[0] == 6
-        if dataset == SampleDataset.SALES:
-            assert (
-                connection.execute(
-                    "SELECT SUM(SALES_AMOUNT) FROM V_SALES_DETAIL WHERE STATUS = '出荷済'"
-                ).fetchone()[0]
-                == 550000
+    created = [
+        match.group(1)
+        for section in ("tables", "views")
+        for statement in sections[section]
+        if (match := re.match(r"CREATE (?:OR REPLACE )?(?:TABLE|VIEW) (\w+)", statement))
+    ]
+    assert created == list(definition.objects)
+    for item in definition.manifest:
+        ddl = next(
+            statement
+            for statement in sections["views" if item["kind"] == "view" else "tables"]
+            if re.match(rf"CREATE (?:OR REPLACE )?(?:TABLE|VIEW) {item['name']}\b", statement)
+        )
+        for column in item["columns"]:
+            assert re.search(rf"\b{column['name']}\b", ddl), (item["name"], column["name"])
+        if item["kind"] != "view":
+            assert item["row_count"] > 0
+    dropped = [
+        match.group(1)
+        for statement in sections["delete"]
+        if (match := re.match(r"DROP (?:TABLE|VIEW) (\w+)", statement))
+    ]
+    assert dropped == list(reversed(definition.objects))
+    # 何度入れても同じ値になるよう、日付と値は固定にする（#6456）。
+    data = "\n".join(sections["data"]).upper()
+    for word in ("SYSDATE", "SYSTIMESTAMP", "CURRENT_DATE", "DBMS_RANDOM", "SYS_GUID"):
+        assert word not in data
+
+
+def test_sample_domains_are_created_and_dropped_idempotently() -> None:
+    for definition in SAMPLE_DATASETS.values():
+        sql = {
+            part: (SAMPLE_DATA_ROOT / definition.directory / f"{part}.sql").read_text(
+                encoding="utf-8"
             )
-        else:
-            assert (
-                connection.execute(
-                    "SELECT COUNT(*) FROM V_INQUIRY_DETAIL WHERE RESOLVED_DATE IS NULL"
-                ).fetchone()[0]
-                == 3
-            )
-        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+            for part in ("tables", "delete")
+        }
+        domains = re.findall(r"CREATE DOMAIN IF NOT EXISTS (\w+)", sql["tables"])
+        assert len(domains) == 1
+        # ドメインは表を消した後に消す。使われている間は Oracle が削除を拒む。
+        statements = _split_sql_statements(sql["delete"])
+        assert statements[-1] == f"DROP DOMAIN IF EXISTS {domains[0]}"
 
 
 def test_sample_object_names_have_no_legacy_prefix() -> None:
@@ -392,43 +406,23 @@ def test_oracle_metadata_failure_fails_closed(monkeypatch: pytest.MonkeyPatch) -
     adapter.execute_admin_statements.assert_not_called()
 
 
-@pytest.mark.parametrize("dataset", [SampleDataset.SALES, SampleDataset.INQUIRIES])
-def test_oracle_legacy_prefixed_objects_are_reported_and_dropped_on_delete(
+@pytest.mark.parametrize("dataset", list(SampleDataset))
+def test_oracle_previous_sample_version_is_not_treated_as_sample(
     dataset: SampleDataset, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # 旧版のサンプル（同名で列が少ない表）は今の manifest と構成が違うため、利用者の表として扱い、
+    # 取り込み・削除を実行しない。旧版は利用者が消してから入れ直す（docs/sample-data.md）。
     service = make_service()
-    definition = SAMPLE_DATASETS[dataset]
-    catalog = sample_catalog(service, dataset, prefix="SAMPLE_NL2SQL_")
+    catalog = sample_catalog(service, dataset)
+    first = catalog.tables[0]
+    catalog.tables[0] = first.model_copy(update={"columns": first.columns[:-1]})
     service, adapter = _oracle_service(monkeypatch, catalog)
     info = service.sample_data_info(dataset)
-    legacy = list(definition.legacy_names)
-    assert info.imported_objects == []
-    assert info.legacy_objects == legacy
-    assert any("旧名" in warning for warning in info.warnings)
-    view, *tables = [name for name in legacy if name.startswith("SAMPLE_NL2SQL_V_")] + [
-        name for name in reversed(legacy) if not name.startswith("SAMPLE_NL2SQL_V_")
-    ]
-    legacy_drops = [
-        f"DROP VIEW {view}",
-        *(f"DROP TABLE {name} CASCADE CONSTRAINTS PURGE" for name in tables),
-    ]
-    assert info.sql["delete"][: len(legacy_drops)] == legacy_drops
-    # 旧名があっても現行名の取り込みは妨げない。
-    assert service.import_sample_data(
-        SampleDataMutationRequest(dataset=dataset, confirmation=SAMPLE_DATA_CONFIRMATION)
-    ).executed
-    adapter.execute_admin_statements.reset_mock()
-    result = service.delete_sample_data(
-        SampleDataMutationRequest(dataset=dataset, confirmation=SAMPLE_DATA_CONFIRMATION)
-    )
-    assert result.executed
-    adapter.execute_admin_statements.assert_called_once_with(
-        info.sql["delete"], atomic=False, ignored_error_codes=frozenset({"ORA-00942"})
-    )
-    refresh = service._submit_schema_refresh_after_admin_mutation
-    assert isinstance(refresh, MagicMock)
-    targets = refresh.call_args.kwargs["target_objects"]
-    assert {t.object_name for t in targets} == {*definition.objects, *legacy}
+    assert info.conflicting_objects == [first.table_name]
+    request = SampleDataMutationRequest(dataset=dataset, confirmation=SAMPLE_DATA_CONFIRMATION)
+    for operation in (service.import_sample_data, service.delete_sample_data):
+        assert operation(request).executed is False
+    adapter.execute_admin_statements.assert_not_called()
 
 
 def test_deterministic_same_name_user_object_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -454,3 +448,29 @@ def test_deterministic_same_name_user_object_is_kept(monkeypatch: pytest.MonkeyP
             dataset=SampleDataset.INQUIRIES, confirmation=SAMPLE_DATA_CONFIRMATION
         )
     ).executed
+
+
+@pytest.mark.parametrize("dataset", list(SampleDataset))
+def test_sample_quality_evaluation_workbook_parses_and_uses_own_objects(
+    dataset: SampleDataset,
+) -> None:
+    # 各サンプルの問題集は品質評価にそのまま取り込め、期待SQLはそのサンプルの
+    # オブジェクトだけを使う。
+    # 期待SQLの実行結果は開発の ADB で確かめる（docs/sample-data.md）。
+    from app.features.nl2sql.quality_evaluation_service import QualityEvaluationService
+    from app.features.nl2sql.quality_evaluation_store import MemoryQualityEvaluationRepository
+
+    definition = SAMPLE_DATASETS[dataset]
+    path = SAMPLE_DATA_ROOT / definition.directory / "quality_evaluation.xlsx"
+    service = QualityEvaluationService(
+        make_service(), repository=MemoryQualityEvaluationRepository()
+    )
+    cases = service.parse_cases(path.read_bytes(), path.name)
+    assert 10 <= len(cases) <= 15
+    others = {
+        name for other, item in SAMPLE_DATASETS.items() if other != dataset for name in item.objects
+    } - set(definition.objects)
+    for case in cases:
+        names = set(re.findall(r"\b(?:FROM|JOIN)\s+(\w+)", case.expected_sql, flags=re.I))
+        assert names and names <= set(definition.objects), (case.case_id, names)
+        assert not names & others

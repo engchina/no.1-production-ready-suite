@@ -13,7 +13,7 @@ from test_nl2sql_ontology_definitions import runtime
 from test_nl2sql_ontology_unify_links import SCHEMA, column, obj, prop
 from test_nl2sql_ontology_workspace import model
 
-from app.features.nl2sql.models import SampleDataset
+from app.features.nl2sql.models import SampleDataset, SampleDataStep
 from app.features.nl2sql.ontology_definitions import (
     DefinitionMapping,
     PropertyDefinition,
@@ -38,28 +38,21 @@ def _sample_service() -> Nl2SqlService:
     return service
 
 
-def test_sample_view_columns_take_types_from_base_tables() -> None:
-    """サンプルのビューの列は元の表の列の型・NOT NULL を使い、全列 VARCHAR2 にしない。"""
+def test_sample_view_columns_take_types_from_manifest() -> None:
+    """サンプルのビューの列は manifest（Oracle の目録）の型・NOT NULL を使う。"""
 
-    views = {v.table_name: v for v in _sample_service()._sample_views_from_ddl(SampleDataset.HR)}
+    views = {
+        v.table_name: v
+        for v in _sample_service()._sample_schema_tables(SampleDataStep.VIEWS, SampleDataset.HR)
+    }
     columns = {c.column_name: c for c in views["V_DEPT_PROJECT"].columns}
-    assert columns["PROJECT_ID"].data_type == "NUMBER"
+    assert columns["PROJECT_ID"].data_type == "NUMBER(6)"
     assert columns["PROJECT_ID"].nullable is False
     assert columns["BUDGET"].data_type == "NUMBER(12,2)"
-    assert columns["DEPARTMENT_NAME"].data_type == "VARCHAR2(50)"
+    assert columns["DEPARTMENT_NAME"].data_type == "VARCHAR2(50 CHAR)"
+    # 式の列（スカラー副問合せ）も Oracle が決めた型を持つ。
+    assert columns["MEMBER_COUNT"].data_type == "NUMBER"
     assert {c.data_type for c in views["V_EMP_DEPT"].columns} != {"VARCHAR2"}
-
-
-def test_sample_view_expression_column_type_is_unknown() -> None:
-    aliases = {"P": "PROJECT"}
-    tables = {
-        table.table_name: {c.column_name: c for c in table.columns}
-        for table in _sample_service()._sample_tables_from_ddl(SampleDataset.HR)
-    }
-    source = Nl2SqlService._sample_view_source_column
-    assert source("p.BUDGET * 2 AS DOUBLE_BUDGET", aliases, tables) is None
-    found = source("p.PROJECT_ID", aliases, tables)
-    assert found is not None and found.data_type == "NUMBER"
 
 
 @pytest.mark.parametrize(
