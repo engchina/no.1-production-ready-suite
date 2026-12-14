@@ -11,6 +11,7 @@ import {
   StatusBadge,
   TextField,
   TimedLoadingState,
+  notifyRefreshSuccess,
 } from "@production-ready/ui";
 import { Layers, RefreshCw } from "lucide-react";
 
@@ -114,7 +115,9 @@ export function AidpIntegrationCard({
             size="sm"
             loading={query.isRefetching}
             disabled={query.isPending}
-            onClick={() => void query.refetch()}
+            onClick={() =>
+              void notifyRefreshSuccess(t("settings.database.refreshed"), query.refetch())
+            }
             icon={RefreshCw}
           >
             {t("settings.aidp.action.refresh")}

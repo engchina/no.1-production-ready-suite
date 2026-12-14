@@ -62,6 +62,7 @@ export const DATABASE_MESSAGES = {
   "settings.adb.statusUnknown": "不明",
   "settings.adb.title": "Autonomous Database 管理",
   "settings.aidp.action.refresh": "AIDP の最新情報を取得",
+  "settings.database.refreshed": "最新の状態に更新しました。",
   "settings.aidp.catalog.description":
     "Oracle AI Data Platform の画面（Master Catalog › Create catalog › External catalog）で、次の値と配備のときに指定した DB ユーザーのパスワードを入力します。",
   "settings.aidp.catalog.title": "External Catalog の登録に使う値",
