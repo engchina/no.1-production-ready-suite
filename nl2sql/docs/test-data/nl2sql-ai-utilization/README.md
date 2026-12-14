@@ -24,6 +24,8 @@ updated: 2026-12-11
 
 [オントロジーを使う SQL 生成の合成 20 問](questions/ontology-generation-benchmark.json) は、専用の空の Oracle スキーマに `tables` の順で表・注釈（COMMENT）・行を作り、`cases` の質問・参照 SQL・期待行で照合する。行の列順は `columns` に従い、`ordered` が false の問題では重複を保って順序だけを無視する。
 
+[同名の対象の粒度の 2 問](questions/distinct-granularity-cases.json)（#6426）は同じ形式で、番号の違う同名の未使用の分類を 1 件ずつ出す問題（期待 2 行）と、異なる名前だけを求める問題（期待 1 行）を、同じ合成データで分ける。
+
 ## 注意
 
 - すべてダミー値です。実 OCI / Oracle secret は含みません。
