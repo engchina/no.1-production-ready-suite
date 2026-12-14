@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { ConfirmProvider } from "@production-ready/ui";
+import { ConfirmProvider, useToastStore } from "@production-ready/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -197,6 +197,27 @@ describe("Oracle AI Data Platform の区画", () => {
     expect(region?.textContent).toContain(
       "Oracle AI Data Platform の画面（Master Catalog › Create catalog › External catalog）で",
     );
+  });
+
+  it("「AIDP の最新情報を取得」の成功で、ほかの取得と同じ完了の Toast を出す（#6454）", async () => {
+    useToastStore.setState({ toasts: [] });
+    const getAidpIntegration = vi.fn(() => Promise.resolve(AIDP));
+    await renderPage(apiWith(getAidpIntegration));
+    const refresh = Array.from(card()?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent?.includes("AIDP の最新情報を取得"),
+    );
+    if (!refresh) throw new Error("「AIDP の最新情報を取得」が無い");
+
+    await act(async () => {
+      refresh.click();
+    });
+    await settle();
+    await settle();
+
+    expect(getAidpIntegration).toHaveBeenCalledTimes(2);
+    expect(useToastStore.getState().toasts.map((item) => item.message)).toEqual([
+      "最新の状態に更新しました。",
+    ]);
   });
 
   it("ADB の DB 名は、ADB の情報が取れていればその値を使う", async () => {

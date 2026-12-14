@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { ConfirmProvider } from "@production-ready/ui";
+import { ConfirmProvider, useToastStore } from "@production-ready/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -25,6 +25,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  useToastStore.setState({ toasts: [] });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -190,6 +191,11 @@ describe("Autonomous Database 管理の操作のスピナー（#819）", () => {
     }
     expect(isLoading(adbButtons().refresh)).toBe(false);
     expect(calls).toEqual([]);
+    // #6454: 読み取りだけの操作なので操作履歴に残さず、ほかの「最新情報を取得」と同じ完了の Toast を出す。
+    expect(host.textContent).not.toContain("操作履歴");
+    expect(useToastStore.getState().toasts.map((item) => item.message)).toContain(
+      "最新の状態に更新しました。",
+    );
   });
 
   it("「保存」は設定の保存と続く Wallet の取得の間だけ回り、「ADB の最新情報を取得」は無効にするだけ", async () => {

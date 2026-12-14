@@ -339,6 +339,11 @@ def test_adb_settings_start_stop_and_hidden_errors(
         json={"adb_ocid": "ocid1.autonomousdatabase.oc1..x", "region": "ap-osaka-1"},
     ).json()["data"]
     assert saved["lifecycle_state"] == "STOPPED"
+    # #6454: 保存の操作履歴には、保存したことが分かる文を出す（読み取りの文のままにしない）。
+    assert saved["message"] == "設定を保存し、データベース情報を取得しました。"
+    assert h.client.get("/api/settings/database/adb").json()["data"]["message"] == (
+        "データベース情報を取得しました。"
+    )
     assert dotenv_values(h.env_file)["PLATFORM_ORACLE_ADB_REGION"] == "ap-osaka-1"
 
     started = h.client.post("/api/settings/database/adb/start").json()["data"]

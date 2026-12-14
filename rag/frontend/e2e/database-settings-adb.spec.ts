@@ -212,7 +212,8 @@ test("ADB 管理パネルで Chicago を保存し再表示できる", async ({ p
       saveCalls += 1;
       savedPayload = payload;
       region = String(payload.region);
-      return adbInfo({ region });
+      // 保存の API は保存したことが分かる文を返す（#6454）。
+      return adbInfo({ region, message: "設定を保存し、データベース情報を取得しました。" });
     },
   });
 
@@ -232,7 +233,7 @@ test("ADB 管理パネルで Chicago を保存し再表示できる", async ({ p
     region: "us-chicago-1",
   });
   await expect(page.getByText("操作履歴")).toBeVisible();
-  await expect(page.getByText("データベース情報を取得しました。")).toBeVisible();
+  await expect(page.getByText("設定を保存し、データベース情報を取得しました。")).toBeVisible();
   await page.reload();
   await expect(select).toContainText("us-chicago-1");
   await expect(page.getByText(/はサポートしていません/)).toHaveCount(0);

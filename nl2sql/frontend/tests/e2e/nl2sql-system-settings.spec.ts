@@ -2541,6 +2541,9 @@ test("ADB の最新情報を取得は ADB の情報を読み直すだけで、�
 
   infoGate.release();
   await expect(refreshButton).not.toHaveAttribute("aria-busy", "true");
+  // 読み取りだけなので操作履歴に残さず、ほかの取得と同じ完了の Toast を出す（#6454）。
+  await expect(page.getByText("最新の状態に更新しました。")).toBeVisible();
+  await expect(adbCard.getByText("操作履歴")).toHaveCount(0);
   expect(adbSaveCount).toBe(0);
   expect(walletDownloadCount).toBe(0);
   await expectNoPageHorizontalOverflow(page);

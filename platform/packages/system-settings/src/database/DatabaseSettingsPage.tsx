@@ -18,6 +18,7 @@ import {
   StatusBadge,
   TextField,
   TimedLoadingState,
+  notifyRefreshSuccess,
   toast,
   type SelectFieldOption,
 } from "@production-ready/ui";
@@ -939,10 +940,9 @@ function AdbManagementCard({
   async function handleRefresh() {
     setManualInfoRefresh(true);
     try {
-      // 取れた結果は、保存・起動・停止と同じく操作の記録に残す（押した結果が見えるように）。
-      // 失敗のときは前の data が残るので、成功したときだけ残す（失敗は infoError に出る）。
-      const result = await infoQuery.refetch();
-      if (result.isSuccess) appendLog(result.data);
+      // 読み取りだけの操作なので操作履歴には残さず、ほかの「最新情報を取得」と同じく完了を Toast で
+      // 知らせる（messaging.md §4.2。#6454）。操作履歴は状態を変える操作（保存・起動・停止）だけ。
+      await notifyRefreshSuccess(t("settings.database.refreshed"), infoQuery.refetch());
     } finally {
       setManualInfoRefresh(false);
     }

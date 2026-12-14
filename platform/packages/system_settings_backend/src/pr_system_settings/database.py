@@ -1607,7 +1607,13 @@ def build_database_router(
         _apply_adb_settings(candidate, payload)
         await run_in_threadpool(_persist_adb_settings, candidate, env_file())
         _apply_adb_settings(settings, payload)
-        return ApiResponse(data=await load_adb_info(settings))
+        info = await load_adb_info(settings)
+        if info.status == "success":
+            # 操作履歴には押した操作（保存）が分かる文を出す（読み取りの文のままにしない。#6454）。
+            info = info.model_copy(
+                update={"message": "設定を保存し、データベース情報を取得しました。"}
+            )
+        return ApiResponse(data=info)
 
     @router.post("/database/adb/start", response_model=ApiResponse[AdbInfoData], dependencies=write)
     async def start_adb() -> ApiResponse[AdbInfoData]:
