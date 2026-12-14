@@ -18,8 +18,8 @@ from app.security.domain import Principal
 from app.security.permissions import SQL_EXECUTE_PERMISSION
 from app.security.request_actor import actor_scope
 
+from .db_profiling.profiling import quote_identifier
 from .object_identity import object_match_key, object_part_name
-from .ontology_definition_data_validation import quote_identifier
 from .ontology_definition_service import definition_fingerprint
 from .ontology_definition_validation import (
     checked_expression,

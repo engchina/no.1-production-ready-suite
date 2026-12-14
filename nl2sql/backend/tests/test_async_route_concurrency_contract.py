@@ -29,7 +29,6 @@ SYNC_SERVICE_ROOTS = {
     "nl2sql_service",
     "ontology_runtime",
     "ontology_build_service",
-    "ontology_publish_service",
     "system_schema_manager",
 }
 SYNC_FACTORY_ROOTS = {

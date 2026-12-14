@@ -646,8 +646,8 @@ for (const theme of ["light", "dark"]) {
       await expectReadableFit(playground);
       await canvas.screenshot({ path: testInfo.outputPath(`fit-labels-${theme}-${width}.png`) });
       await expect(canvas.locator(".react-flow__attribution")).toHaveCount(0);
-      await filter.selectOption("object_type");
-      await expect(filter).toHaveValue("object_type");
+      await filter.selectOption("business_entity");
+      await expect(filter).toHaveValue("business_entity");
       await filter.selectOption("");
       await expectNoHorizontalScroll(page);
       await toolbar.screenshot({ path: testInfo.outputPath(`toolbar-${theme}-${width}.png`) });
@@ -1038,7 +1038,7 @@ test("接地確認の長い質問は3行で折り返し、Enterでは実行せ�
   const requests: Record<string, unknown>[] = [];
   await page.route("**/api/nl2sql/profiles/*/ontology-context/search", route => {
     requests.push(route.request().postDataJSON());
-    return fulfillJson(route, { profile_id: "default", profile_view_id: "v", ontology_revision_id: "rev1", hits: [], nodes: [], edges: [], mermaid: "", llm_markdown: "", context_hash: "synthetic-context" });
+    return fulfillJson(route, { profile_id: "default", profile_view_id: "v", ontology_revision_id: "rev1", hits: [], nodes: [], edges: [], llm_markdown: "", context_hash: "synthetic-context" });
   });
   await page.goto("/ontology-build?profile=default");
   await page.getByRole("button", { name: "情報を取得", exact: true }).click();
@@ -1602,11 +1602,9 @@ test("サーバ検索結果のヒット一覧は最大高さを超えると縦�
         score: 1 - index * 0.08,
         matched_terms: ["従業員"],
         sources: ["lexical"],
-        inference_source: "asserted",
       })),
       nodes: [],
       edges: [],
-      mermaid: "",
       llm_markdown: "",
       context_hash: "hash",
     })
@@ -1655,55 +1653,15 @@ test("サーバ検索結果のヒット一覧は最大高さを超えると縦�
   expect(invalidCoordinates).toEqual([]);
 });
 
-const typedSemanticGraph = {
+const semanticLayerGraph = {
   nodes: [
-    { id: "object", kind: "object_type", business_name_ja: "受注", technical_name: "Order" },
-    { id: "property", kind: "property", business_name_ja: "状態", technical_name: "Order.status" },
-    { id: "value-type", kind: "value_type", business_name_ja: "状態コード型", technical_name: "StatusCode" },
-    { id: "enumeration", kind: "enumeration", business_name_ja: "受注状態", technical_name: "OrderStatus" },
-    { id: "member", kind: "enum_value", business_name_ja: "受付済", technical_name: "OrderStatus:OPEN", metadata: { derived_from_definition_id: "enumeration" }, enum_value_definition: { code: "OPEN", label_ja: "受付済", data_type: "string", physical_literal: "OPEN", property_node_id: "property" } },
+    { id: "object", kind: "business_entity", business_name_ja: "受注", technical_name: "ADMIN.ORDERS" },
+    { id: "property", kind: "property", business_name_ja: "状態", technical_name: "ADMIN.ORDERS.STATUS" },
   ],
   edges: [
-    { id: "domain", kind: "domain", source_node_id: "property", target_node_id: "object", relationship_name_ja: "所属オブジェクト", metadata: { semantic_predicate: "rdfs:domain" } },
-    { id: "range", kind: "range", source_node_id: "property", target_node_id: "value-type", relationship_name_ja: "値型", metadata: { semantic_predicate: "rdfs:range" } },
-    { id: "constraint", kind: "uses", source_node_id: "enumeration", target_node_id: "property", relationship_name_ja: "対象プロパティ" },
-    { id: "membership", kind: "has_value", source_node_id: "enumeration", target_node_id: "member", relationship_name_ja: "列挙メンバー", metadata: { semantic_predicate: "skos:hasTopConcept" } },
+    { id: "attribute", kind: "contains", source_node_id: "object", target_node_id: "property", relationship_name_ja: "属性" },
   ],
 };
-
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 1920]) {
-    test(`型付き意味グラフの列挙展開とキーボード選択 ${theme} ${width}`, { tag: "@responsive" }, async ({ page }, testInfo) => {
-      test.skip(testInfo.project.name !== "desktop" && width !== 1280, "モバイルは375幅で確認");
-      if (testInfo.project.name === "desktop") await page.setViewportSize({ width, height: 1000 });
-      await page.addInitScript((theme) => {
-        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { sidebarCollapsed: false, collapsedSections: {}, theme }, version: 0 }));
-      }, theme);
-      await mockApi(page, { ontologyGraph: typedSemanticGraph });
-      await page.goto("/ontology-build?profile=default");
-      await expect(page.getByTestId("ontology-view-fetch")).toBeVisible();
-      await page.keyboard.press("Tab");
-      await expect(page.getByRole("link", { name: "本文へスキップ" })).toBeFocused();
-      await page.getByTestId("ontology-view-fetch").click();
-      const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
-      await openCardGraph(page, playground);
-      await expect(playground.locator('.react-flow__edge[data-id="domain"]')).toHaveCount(1);
-      await expect(playground.locator('.react-flow__edge[data-id="range"]')).toHaveCount(1);
-      await playground.getByTestId("ontology-graph-details-toggle").check();
-      const filter = playground.getByRole("combobox", { name: "概念の種類", exact: true });
-      await filter.selectOption("enumeration");
-      await expect(playground.locator(".react-flow__node")).toHaveCount(2);
-      await expect(playground.locator('.react-flow__edge[data-id="membership"]')).toHaveCount(1);
-      const member = playground.locator('.react-flow__node[data-id="member"]');
-      await member.focus();
-      await page.keyboard.press("Enter");
-      await expect(member).toBeFocused();
-      await expect(playground.getByTestId("ontology-node-card-member")).toContainText("受付済");
-      await expectNoHorizontalScroll(page);
-      await playground.getByTestId("ontology-playground-graph-region").screenshot({ path: testInfo.outputPath(`typed-graph-${theme}-${width}.png`) });
-    });
-  }
-}
 
 // 各主要導線の最終状態で全テキスト・入力欄の字体継承を確認する。
 test.afterEach(async ({ page }, testInfo) => {
@@ -1775,7 +1733,7 @@ test("公開済み Profile から未公開 Profile へ切り替えると graph �
 });
 
 test("ノード種別は共有バッジで長い日本語名を欠けずに表示する", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockApi(page, { ontologyGraph: typedSemanticGraph });
+  await mockApi(page, { ontologyGraph: semanticLayerGraph });
   await page.goto("/ontology-build?profile=default");
   await page.getByTestId("ontology-view-fetch").click();
   const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
@@ -1784,8 +1742,8 @@ test("ノード種別は共有バッジで長い日本語名を欠けずに表�
     await page.setViewportSize({ width, height: 1000 });
     for (const theme of ["light", "dark"]) {
       await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
-      for (const [id, label] of [["object", "オブジェクト型（Object Type）"], ["property", "プロパティ（Property）"]]) {
-        await playground.getByRole("combobox", { name: "概念の種類", exact: true }).selectOption(id === "object" ? "object_type" : "property");
+      for (const [id, label] of [["object", "業務概念"], ["property", "属性"]]) {
+        await playground.getByRole("combobox", { name: "概念の種類", exact: true }).selectOption(id === "object" ? "business_entity" : "property");
         const card = playground.getByTestId(`ontology-node-card-${id}`);
         const badge = card.getByTestId("ontology-node-kind-label").locator("[data-status-variant]");
         await expect(badge).toHaveText(label);
@@ -1810,7 +1768,7 @@ test("ノード種別は共有バッジで長い日本語名を欠けずに表�
       await playground.getByTestId("ontology-playground-graph-region").screenshot({ path: testInfo.outputPath(`node-kind-badges-${width}-${theme}.png`) });
     }
   }
-  await playground.getByRole("combobox", { name: "概念の種類", exact: true }).selectOption("object_type");
+  await playground.getByRole("combobox", { name: "概念の種類", exact: true }).selectOption("business_entity");
   const object = playground.locator('.react-flow__node[data-id="object"]');
   await object.focus();
   await page.keyboard.press("Enter");

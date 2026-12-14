@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .ontology_definition_data_validation import quote_identifier
+from .db_profiling.profiling import quote_identifier
 from .ontology_service import OntologyVersionConflictError
 
 

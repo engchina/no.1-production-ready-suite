@@ -23,12 +23,10 @@ class OntologyWorker:
         self,
         runtime: Any,
         build_service: Any,
-        publish_service: Any,
         profile_sync_service: Any | None = None,
     ) -> None:
         self.runtime = runtime
         self.build_service = build_service
-        self.publish_service = publish_service
         self.profile_sync_service = profile_sync_service
         self.worker_id = f"{socket.gethostname()}:{id(self)}"
 
@@ -37,7 +35,7 @@ class OntologyWorker:
         now = time.time()
         claim_timeout = max(30.0, settings.nl2sql_ontology_worker_claim_timeout_seconds)
         queued = self.runtime.store.list_documents("jobs", {"status": "queued"})
-        in_flight_statuses = ("claimed", "running", "materializing", "validating")
+        in_flight_statuses = ("claimed", "running")
         stale_claims = [
             document
             for status in in_flight_statuses
@@ -91,16 +89,27 @@ class OntologyWorker:
             MarkdownOntologyWorkspace(self.runtime).run_preparation(
                 str(document["profile_id"]), job_id
             )
-        elif job_type == "publish":
-            self.publish_service.run_persisted(job_id)
-        elif job_type == "definition_validation":
-            from .ontology_definition_data_validation import run_validation_job
-
-            run_validation_job(self.runtime, job_id)
         elif job_type == "profile_sync" and self.profile_sync_service is not None:
             self.profile_sync_service.run_persisted(job_id)
         else:
-            raise RuntimeError(f"未対応の Ontology job type です: {job_type}")
+            # 退役した種類（旧方式の publish・definition_validation）の残りは失敗にし、
+            # 再 claim しない（#6458）。
+            self.runtime.store.save_job(
+                {
+                    **{
+                        key: value
+                        for key, value in document.items()
+                        if key not in {"etag", "created_at", "updated_at"}
+                    },
+                    "status": "failed",
+                    "error_code": "ONTOLOGY_JOB_TYPE_UNSUPPORTED",
+                    "error_message_ja": "この種類のジョブは実行できません。",
+                },
+                expected_etag=str(document["etag"]),
+            )
+            logger.warning(
+                "ontology_job_type_unsupported", extra={"job_id": job_id, "job_type": job_type}
+            )
 
     def _release_claim(self, job_id: str) -> None:
         """自分の claim のまま残った job を claim 前の状態へ戻す(best-effort)。
@@ -155,7 +164,6 @@ def main() -> None:
     # FastAPI と同じ store/runtime を再利用するが、HTTP server は起動しない。
     from .ontology_router import (
         ontology_build_service,
-        ontology_publish_service,
         ontology_runtime,
     )
     from .profile_sync import profile_sync_service
@@ -163,7 +171,6 @@ def main() -> None:
     worker = OntologyWorker(
         ontology_runtime,
         ontology_build_service,
-        ontology_publish_service,
         profile_sync_service,
     )
     if args.once:

@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
+from ontology_release_support import model, no_auth, publish_release  # noqa: F401
 from test_nl2sql_ontology_definitions import runtime
-from test_nl2sql_ontology_workspace import model, no_auth  # noqa: F401
 
 from app.features.nl2sql.ontology_capabilities import (
     ACTION_EXECUTE,
@@ -210,17 +210,7 @@ def ready(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, dict[str, Any], di
             ),
         ]
     )
-    bundle = svc.save_build(
-        profile_id="sales",
-        job_id="one",
-        definitions=definitions,
-        schema_fingerprint="schema",
-        source_revision_id="legacy",
-    )
-    bundle = svc.validate("sales", bundle.id, bundle.etag, None)
-    assert not [f for f in bundle.findings if f.severity == "error"]
-    bundle = svc.review("sales", bundle.id, bundle.etag, [d.id for d in bundle.definitions], None)
-    release = svc.publish("sales", bundle.id, bundle.etag, "", "publish", None)
+    release, bundle = publish_release(svc, "sales", definitions)
     adapter = Adapter(svc)
     monkeypatch.setattr(legacy, "_oracle_adapter", adapter, raising=False)
     ids = {d.api_name: d.id for d in bundle.definitions}
@@ -411,16 +401,7 @@ def test_two_profiles_share_schema_without_sharing_releases_bindings_or_calls(
     for definition in definitions:
         definition.id = ""
         definition.name_ja = f"サポート {definition.name_ja}"
-    bundle = svc.save_build(
-        profile_id="support",
-        job_id="same-schema",
-        definitions=definitions,
-        schema_fingerprint="schema",
-        source_revision_id="legacy",
-    )
-    bundle = svc.validate("support", bundle.id, bundle.etag, None)
-    bundle = svc.review("support", bundle.id, bundle.etag, [d.id for d in bundle.definitions], None)
-    second = svc.publish("support", bundle.id, bundle.etag, "", "publish", None)
+    second, _ = publish_release(svc, "support", definitions, job_id="same-schema")
     assert second["id"] != release["id"]
     assert svc.head("sales")["release_id"] == release["id"]
     assert "サポート" in str(svc.release("support", second["id"])["bundle"])

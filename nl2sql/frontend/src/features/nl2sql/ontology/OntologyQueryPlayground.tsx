@@ -257,13 +257,6 @@ function ServerSearchResultPanel({
                       {hit.node.business_name_ja}
                     </span>
                     <span className="text-xs text-fg-muted">{display.kindLabel}</span>
-                    {hit.inference_source !== "asserted" ? (
-                      <StatusBadge
-                        icon={false}
-                        variant="info"
-                        label={t("ontologyPlayground.serverSearch.inferred")}
-                      />
-                    ) : null}
                   </span>
                   <span className="flex items-center gap-2">
                     <span

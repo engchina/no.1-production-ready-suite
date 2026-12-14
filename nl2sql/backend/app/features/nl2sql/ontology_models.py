@@ -37,8 +37,6 @@ class OntologyRevisionStatus(StrEnum):
 
 class OntologyReasoningStatus(StrEnum):
     NOT_STARTED = "not_started"
-    MATERIALIZING = "materializing"
-    VALIDATING = "validating"
     READY = "ready"
     FAILED = "failed"
 
@@ -1165,8 +1163,6 @@ class OntologyBuildJob(OntologyContract):
 
 class OntologyPublishStatus(StrEnum):
     QUEUED = "queued"
-    MATERIALIZING = "materializing"
-    VALIDATING = "validating"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
 
@@ -1216,7 +1212,6 @@ class OntologyContextHit(OntologyContract):
     score: float = Field(ge=0.0, le=1.0)
     matched_terms: list[str] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)
-    inference_source: str = "asserted"
 
 
 class OntologyContextSearchResult(OntologyContract):
@@ -1227,10 +1222,7 @@ class OntologyContextSearchResult(OntologyContract):
     hits: list[OntologyContextHit] = Field(default_factory=list)
     nodes: list[OntologyNode] = Field(default_factory=list)
     edges: list[OntologyEdge] = Field(default_factory=list)
-    mermaid: str = ""
     llm_markdown: str = ""
-    owl_turtle: str = ""
-    shacl_turtle: str = ""
     context_hash: str = Field(min_length=64, max_length=64)
 
 

@@ -24,7 +24,7 @@ function fieldNames(fields: string[]): string {
 /** 1 つの概念の差分の行。業務の名前と、平易な 1 文の「何が変わるか / 何が問題か / どうすればよいか」。 */
 function ChangeItem({ row }: { row: ChangeRow }) {
   const what = row.status === "added"
-    ? t("markdownOntology.changes.addedText", { kind: conceptLabel(row.kind).replace(/（[^）]*）$/u, "") })
+    ? t("markdownOntology.changes.addedText", { kind: conceptLabel(row.kind) })
     : row.status === "removed"
       ? t("markdownOntology.changes.removedText")
       : row.fields.length

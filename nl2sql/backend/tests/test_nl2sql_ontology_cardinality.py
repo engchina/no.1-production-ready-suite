@@ -14,10 +14,6 @@ from test_nl2sql_ontology_unify_links import obj, prop
 
 from app.features.nl2sql import store as store_module
 from app.features.nl2sql.ontology_definitions import LinkTypeDefinition
-from app.features.nl2sql.ontology_improvement_suggestion import (
-    business_text_cardinalities,
-    improvement_suggestions,
-)
 from app.features.nl2sql.ontology_link_keys import link_cardinality
 from app.features.nl2sql.ontology_unified_model import (
     ConflictNote,
@@ -149,12 +145,6 @@ def test_business_text_decides_before_the_database_keys() -> None:
         _link("emp_dept", "employee", "department", _EMP_DEPT, "one_to_many"),
     ]
     merged, conflicts = merge_definitions("p", [*_objects(), *links])
-    text = (
-        "従業員（employee）と部門（department）のリンク型『所属』（emp_dept）は、"
-        f"{_EMP_DEPT} でつなぐ（多対 1）。"
-    )
-    decided = business_text_cardinalities(merged, text)
-    assert decided == {"emp_dept": "many_to_one"}
     kept = settle_link_cardinalities(
         conflicts, merged, _schema(), decided={"emp_dept": "one_to_one"}
     )
@@ -162,42 +152,18 @@ def test_business_text_decides_before_the_database_keys() -> None:
     assert _by_name(merged)["emp_dept"].cardinality == "one_to_one"
 
 
-def test_business_text_object_sentence_also_states_the_cardinality() -> None:
-    values = [
-        *_objects(),
-        _link("emp_dept", "employee", "department", _EMP_DEPT, "one_to_one"),
-    ]
-    text = (
-        "従業員（employee）は ADMIN.EMPLOYEE の表で、1 行が 1 つの従業員、主キーは EMPLOYEE_ID、"
-        "DEPARTMENT_ID で部門に属する（多対 1（many-to-one））。"
-    )
-    assert business_text_cardinalities(values, text) == {"emp_dept": "many_to_one"}
-    # 空けたまま・読めない書き方は使わない。
-    assert (
-        business_text_cardinalities(
-            values,
-            text.replace(
-                "多対 1（many-to-one）", "（多重度（1 対多など）を確認して書いてください）"
-            ),
-        )
-        == {}
-    )
-
-
 @pytest.mark.parametrize(
-    ("join", "ask_key"),
+    "join",
     [
-        # 結合のキーが判断できない（式）: 結合のキーはそのまま、多重度を空ける。
-        ("UPPER(ADMIN.V_EMP_DEPT.DEPARTMENT_NAME) = ADMIN.DEPARTMENT.DEPARTMENT_NAME", False),
-        # 一意でない列でつなぐ: まず結合のキーを空ける（#1760 の文）。
-        (_VIEW_DEPT_NAME, True),
+        # 結合のキーが判断できない（式）。
+        "UPPER(ADMIN.V_EMP_DEPT.DEPARTMENT_NAME) = ADMIN.DEPARTMENT.DEPARTMENT_NAME",
+        # 一意でない列でつなぐ（#1760）。
+        _VIEW_DEPT_NAME,
     ],
     ids=["expression", "non-unique"],
 )
-def test_undetermined_ai_cardinality_conflict_is_kept_and_suggested(
-    join: str, ask_key: bool
-) -> None:
-    """結合のキーで決まらず、前の定義も業務説明も無いときだけ警告し、改善案に出す。"""
+def test_undetermined_ai_cardinality_conflict_is_kept(join: str) -> None:
+    """結合のキーで決まらず、前の定義も業務説明も無いときだけ警告に残す。"""
 
     links = [
         _link("emp_view_dept", "v_emp_dept", "department", join, "many_to_one"),
@@ -207,53 +173,7 @@ def test_undetermined_ai_cardinality_conflict_is_kept_and_suggested(
     kept = settle_link_cardinalities(conflicts, merged, _schema())
     [note] = _cardinality_conflicts(kept)
     assert isinstance(note, ConflictNote)
-    finding = {
-        "severity": "warning",
-        "code": "DEFINITION_CONFLICT",
-        "definition_id": "id-emp_view_dept",
-        "field": "cardinality",
-        "detail": note.detail(),
-        "message_ja": str(note),
-    }
-    [suggestion] = improvement_suggestions(merged, [finding], _schema())
-    text = suggestion["text"]
-    assert text.startswith(
-        "従業員部門ビュー（v_emp_dept）と部門（department）のリンク型"
-        "『emp_view_dept のリンク』（emp_view_dept）は、"
-    )
-    if ask_key:
-        assert "一意につながる結合のキーの列を確認して書いてください" in text
-    else:
-        assert text.endswith(
-            f"{join} でつなぐ（多対 1（many-to-one） か 多対多（many-to-many） か"
-            "を確認して書いてください）。"
-        )
-    # 空けたままの文は使わず、利用者が選んで書いた文だけが次の構築に効く。
-    assert business_text_cardinalities(merged, text) == {}
-
-
-def test_keyed_ai_link_suggestion_keeps_its_join_and_leaves_the_choice() -> None:
-    link = _link("emp_dept", "employee", "department", _EMP_DEPT, "one_to_one")
-    values = [*_objects(), link]
-    finding = {
-        "severity": "warning",
-        "code": "DEFINITION_CONFLICT",
-        "definition_id": "id-emp_dept",
-        "detail": {
-            "api_name": "emp_dept",
-            "field": "cardinality",
-            "values": ["1 対 1（one-to-one）", "多対 1（many-to-one）"],
-        },
-    }
-    [suggestion] = improvement_suggestions(values, [finding], _schema())
-    assert (
-        f"は、{_EMP_DEPT} でつなぐ（1 対 1（one-to-one） か 多対 1（many-to-one） か"
-        in (suggestion["text"])
-    )
-    filled = suggestion["text"].replace(
-        "1 対 1（one-to-one） か 多対 1（many-to-one） かを確認して書いてください", "多対 1"
-    )
-    assert business_text_cardinalities(values, filled) == {"emp_dept": "many_to_one"}
+    assert note.detail()["field"] == "cardinality"
 
 
 # --- 使われない移行の経路の削除 -----------------------------------------------------------

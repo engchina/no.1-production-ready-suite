@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 
 import pytest
+from ontology_release_support import model
 from test_nl2sql_markdown_unification import Parser
 from test_nl2sql_ontology_definitions import runtime
-from test_nl2sql_ontology_workspace import model
 
 from app.features.nl2sql.ontology_markdown_workspace import (
     MarkdownConfirmRequest,

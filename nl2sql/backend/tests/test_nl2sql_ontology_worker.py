@@ -43,7 +43,7 @@ class _JobStore:
 
 def _worker(documents: list[dict[str, Any]]) -> OntologyWorker:
     runtime = SimpleNamespace(store=_JobStore(documents))
-    return OntologyWorker(runtime, SimpleNamespace(), SimpleNamespace())
+    return OntologyWorker(runtime, SimpleNamespace())
 
 
 def test_worker_reclaims_expired_claim(monkeypatch: Any) -> None:
@@ -87,14 +87,14 @@ def test_worker_does_not_steal_live_claim(monkeypatch: Any) -> None:
     assert worker.claim_next() is None
 
 
-def test_worker_reclaims_expired_in_flight_publish(monkeypatch: Any) -> None:
+def test_worker_reclaims_expired_running_job(monkeypatch: Any) -> None:
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_claim_timeout_seconds", 60.0)
     worker = _worker(
         [
             {
-                "job_id": "materializing",
-                "job_type": "publish",
-                "status": "materializing",
+                "job_id": "running",
+                "job_type": "build",
+                "status": "running",
                 "claimed_by": "stopped-worker",
                 "claimed_at": time.time() - 61,
                 "created_at": "2026-01-01T00:00:00Z",
@@ -106,8 +106,32 @@ def test_worker_reclaims_expired_in_flight_publish(monkeypatch: Any) -> None:
     claimed = worker.claim_next()
 
     assert claimed is not None
-    assert claimed["job_id"] == "materializing"
+    assert claimed["job_id"] == "running"
     assert claimed["claimed_by"] == worker.worker_id
+
+
+@pytest.mark.parametrize("job_type", ["publish", "definition_validation"])
+def test_worker_fails_retired_job_type_without_reclaim(job_type: str) -> None:
+    """旧方式の job（公開・実データ検証）の残りは失敗にし、再び claim しない（#6458）。"""
+
+    worker = _worker(
+        [
+            {
+                "job_id": "retired",
+                "job_type": job_type,
+                "status": "queued",
+                "created_at": "2026-01-01T00:00:00Z",
+                "etag": "v1",
+            }
+        ]
+    )
+
+    assert worker.process_one() is True
+
+    failed = worker.runtime.store.documents["retired"]
+    assert failed["status"] == "failed"
+    assert failed["error_code"] == "ONTOLOGY_JOB_TYPE_UNSUPPORTED"
+    assert worker.claim_next() is None
 
 
 def _queued_build() -> dict[str, Any]:

@@ -512,9 +512,7 @@ export function OntologyBuildSection({
   const publishTerminalHandledRef = useRef<string | null>(null);
 
   const jobRunning = job !== null && (job.status === "queued" || job.status === "running");
-  const publishRunning =
-    publishJob !== null &&
-    ["queued", "materializing", "validating"].includes(publishJob.status);
+  const publishRunning = publishJob?.status === "queued";
   const deletingSourceDocumentId = busy.startsWith(SOURCE_DOCUMENT_DELETE_BUSY_PREFIX)
     ? busy.slice(SOURCE_DOCUMENT_DELETE_BUSY_PREFIX.length)
     : "";

@@ -22,11 +22,10 @@ const definitions: PublicationDefinition[] = [
   { kind: "property", api_name: "employee_name", name_ja: "従業員名", object_type: "employee" },
   { kind: "property", api_name: "v_emp_dept_department_name", name_ja: "部門名", object_type: "v_emp_dept" },
   { kind: "link_type", api_name: "employee_department", name_ja: "所属", source: "employee", target: "department" },
-  { kind: "value_type", api_name: "string_type", name_ja: "文字列型" },
-  { kind: "metric", api_name: "headcount", name_ja: "人数" },
+  { kind: "business_rule", api_name: "instructions", name_ja: "プロファイル全体の指示" },
 ];
 
-test("graph の要約はオブジェクト・関係・プロパティを数え、値型を数えない", () => {
+test("graph の要約は業務概念・結合・属性を数え、指示・Q/A はその他に数える", () => {
   const summary = summarizeOntologyGraph(definitions);
   assert.equal(summary.objectCount, 3);
   assert.equal(summary.linkCount, 1);
@@ -75,7 +74,7 @@ test("診断は公開を止めるもの・警告・補うと精度が上がる�
   assert.equal(findingTarget(findings[2]), "v_emp_dept / primary_key / OBJECT_IDENTITY_REQUIRED");
 });
 
-test("初めての公開は件数の 1 行と確認が要るものだけにし、値型は出さない (#1729)", () => {
+test("初めての公開は件数の 1 行と確認が要るものだけにする (#1729)", () => {
   const findings = [
     { severity: "warning", code: "DEFINITION_CONFLICT", definition_id: "employee_name", message_ja: "『従業員』の『従業員名』の必須が 2 通り…" },
     { severity: "info", code: "OBJECT_GRAIN_REQUIRED", definition_id: "employee", message_ja: "粒度" },

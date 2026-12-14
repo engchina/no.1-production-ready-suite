@@ -1,4 +1,4 @@
-"""#1729: 同じ物を指す概念の統合・物理での併合の判定・関係の作成・改善案・用語の対応表。
+"""#1729: 同じ物を指す概念の統合・物理での併合の判定・関係の作成・用語の対応表。
 
 実 OCI / Oracle は使わない（sql_assist_sample の表 3 つ・view 2 つを模した schema context）。
 """
@@ -12,16 +12,13 @@ from typing import Any
 
 import pytest
 
-from app.features.nl2sql.ontology_definition_validation import validate_definitions
 from app.features.nl2sql.ontology_definitions import (
-    DefinitionFinding,
     DefinitionMapping,
     LinkTypeDefinition,
     ObjectTypeDefinition,
     ProfileOntologyBundle,
     PropertyDefinition,
 )
-from app.features.nl2sql.ontology_improvement_suggestion import improvement_suggestions
 from app.features.nl2sql.ontology_terms import CONCEPT_LABELS, FIELD_LABELS
 from app.features.nl2sql.ontology_unified_model import (
     base_data_type,
@@ -230,8 +227,6 @@ def test_objects_pointing_to_the_same_table_are_unified_and_unmapped_ones_are_dr
     assert report.remap == {"ADMIN.DEPARTMENT": "department", "ADMIN.EMPLOYEE": "employee"}
     # 表の決まらないオブジェクト型と、それに属する定義は公開に含めない（公開を止めない）。
     assert {d.api_name for d in report.dropped} == {"concept_only", "concept_note"}
-    findings = validate_definitions(bundle(report.definitions), SCHEMA)
-    assert [f.code for f in findings if f.severity == "error"] == []
 
 
 def test_links_are_created_from_primary_keys_with_the_same_name_and_type() -> None:
@@ -329,76 +324,12 @@ def test_conflicts_are_plain_sentences_with_business_names() -> None:
         assert not re.search(r"profile_concept_|mappings|link_type|DEFINITION_CONFLICT", text)
 
 
-def test_improvement_suggestions_state_facts_and_leave_unknowns_blank() -> None:
-    definitions = [
-        obj("department", "部門", "DEPARTMENT", aliases=["部署"]),
-        obj("employee", "従業員", "EMPLOYEE"),
-        obj("v_emp_dept", "従業員部門ビュー", "V_EMP_DEPT"),
-        prop("employee_department_id", "部門ID", "employee", "EMPLOYEE", "DEPARTMENT_ID"),
-        LinkTypeDefinition(
-            api_name="employee_to_department",
-            name_ja="所属",
-            source="employee",
-            target="department",
-            cardinality="many_to_one",
-            join_expression_sql="ADMIN.EMPLOYEE.DEPARTMENT_ID = ADMIN.DEPARTMENT.DEPARTMENT_ID",
-        ),
-    ]
-    findings: list[dict[str, Any]] = [
-        {"severity": "info", "code": "OBJECT_GRAIN_REQUIRED", "definition_id": "department"},
-        {"severity": "info", "code": "OBJECT_GRAIN_REQUIRED", "definition_id": "employee"},
-        {"severity": "info", "code": "OBJECT_IDENTITY_REQUIRED", "definition_id": "v_emp_dept"},
-        {"severity": "info", "code": "OBJECT_GRAIN_REQUIRED", "definition_id": "v_emp_dept"},
-        {
-            "severity": "warning",
-            "code": "DEFINITION_CONFLICT",
-            "detail": {
-                "api_name": "employee_department_id",
-                "field": "data_type",
-                "values": ["数値（decimal）", "日付（date）"],
-            },
-        },
-        {"severity": "error", "code": "OBJECT_EXCLUDED_WITHOUT_TABLE", "definition_id": "memo"},
-    ]
-    excluded = [obj("memo", "メモ")]
-    result = improvement_suggestions(definitions, findings, SCHEMA, excluded=excluded)
-    texts = [item["text"] for item in result]
-    # 公開を止めるエラーを解く文を先に、警告・補う項目を後に並べる。
-    assert [item["severity"] for item in result] == sorted(
-        (item["severity"] for item in result), key=["error", "warning", "info"].index
-    )
-    assert texts[0] == (
-        "メモ（memo）は（対応する表・ビューの名前を確認して書いてください）の表で、"
-        "（1 行が何を表すかを確認して書いてください）、"
-        "主キーは（1 行を特定する列を確認して書いてください）。"
-    )
-    # 型の食い違いは DB の列の型（事実）を書く。
-    assert (
-        "従業員の部門IDは ADMIN.EMPLOYEE.DEPARTMENT_ID の列で、型は NUMBER（数値（decimal））。"
-        in texts
-    )
-    assert (
-        "部門・部署（department）は ADMIN.DEPARTMENT の表で、1 行が 1 つの部門、"
-        "主キーは DEPARTMENT_ID。"
-    ) in texts
-    assert (
-        "従業員（employee）は ADMIN.EMPLOYEE の表で、1 行が 1 つの従業員、主キーは EMPLOYEE_ID、"
-        "DEPARTMENT_ID で部門に属する（多対 1（many-to-one））。"
-    ) in texts
-    # ビューの主キーは推測しない。
-    assert (
-        "従業員部門ビュー（v_emp_dept）は ADMIN.V_EMP_DEPT のビューで、"
-        "（1 行が何を表すかを確認して書いてください）、"
-        "主キーは（1 行を特定する列を確認して書いてください）。"
-    ) in texts
-    assert len(texts) == len(set(texts))
-    for text in texts:
-        assert "profile_concept_" not in text and "OBJECT_" not in text
-    assert improvement_suggestions(definitions, [], SCHEMA) == []
-
-
 def test_terms_are_shared_with_the_frontend_i18n() -> None:
-    """用語の訳は 1 つの対応表。画面の i18n（ontologyResults.kind.* / field.*）と同じ訳を使う。"""
+    """項目の訳は 1 つの対応表。画面の i18n（ontologyResults.field.*）と同じ訳を使う。
+
+    種類の名前（ontologyResults.kind.*）は、画面が auto の意味層の項目（業務概念・属性・結合・
+    指示・Q/A）を示すため、旧形式の Markdown の 13 種類の訳とは分けた（#6458）。
+    """
 
     i18n = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "i18n.ts").read_text(
         encoding="utf-8"
@@ -408,8 +339,6 @@ def test_terms_are_shared_with_the_frontend_i18n() -> None:
         match = re.search(rf'"{re.escape(key)}":\s*"([^"]*)"', i18n)
         return match.group(1) if match else None
 
-    for kind, text in CONCEPT_LABELS.items():
-        assert label(f"ontologyResults.kind.{kind}") == text, kind
     for field, text in FIELD_LABELS.items():
         assert label(f"ontologyResults.field.{field}") == text, field
     terms = json.loads(
@@ -628,38 +557,6 @@ def test_conflicts_resolved_by_merging_the_same_column_and_wrong_shared_referenc
     }
     assert len(props) == 1
     assert props[0].shared_property == "department_id_shared"
-    findings = validate_definitions(bundle(report.definitions), SCHEMA)
-    assert [f for f in findings if f.code == "REFERENCE_INVALID"] == []
-
-
-def test_appended_suggestions_fill_grain_and_primary_key_on_the_next_build() -> None:
-    """業務説明に追記した改善案の文は、次の構築で粒度・主キーに入る（空けた所は使わない）。"""
-
-    from app.features.nl2sql.ontology_improvement_suggestion import apply_business_text_facts
-
-    definitions: list[Any] = [
-        obj("v_emp_dept", "従業員部門ビュー", "V_EMP_DEPT"),
-        prop("v_emp_dept_employee_id", "従業員ID", "v_emp_dept", "V_EMP_DEPT", "EMPLOYEE_ID"),
-        obj("v_dept_project", "部門別プロジェクトビュー", "V_DEPT_PROJECT"),
-        obj("department", "部門", "DEPARTMENT", grain_ja="部門の単位"),
-    ]
-    text = (
-        "受注の業務です。\n"
-        "従業員部門ビュー（v_emp_dept）は ADMIN.V_EMP_DEPT のビューで、"
-        "1 行が 1 人の従業員と所属の部門、主キーは EMPLOYEE_ID。\n"
-        "部門別プロジェクトビュー（v_dept_project）は ADMIN.V_DEPT_PROJECT のビューで、"
-        "（1 行が何を表すかを確認して書いてください）、"
-        "主キーは（1 行を特定する列を確認して書いてください）。\n"
-        "部門（department）は ADMIN.DEPARTMENT の表で、1 行が 1 つの部門、主キーは DEPARTMENT_ID。"
-    )
-    assert apply_business_text_facts(definitions, text) == ["v_emp_dept"]
-    view = definitions[0]
-    assert (view.grain_ja, view.primary_key) == (
-        "1 行が 1 人の従業員と所属の部門",
-        ["v_emp_dept_employee_id"],
-    )
-    assert (definitions[2].grain_ja, definitions[2].primary_key) == ("", [])
-    assert definitions[3].grain_ja == "部門の単位"  # 値の入った定義は変えない
 
 
 def test_same_api_name_of_different_kinds_and_same_column_references_are_separated() -> None:
@@ -708,8 +605,6 @@ def test_same_api_name_of_different_kinds_and_same_column_references_are_separat
     assert by_name["project_id"].shared_property == "project_id_shared_property"
     assert by_name["project_id_shared_property"].kind == "shared_property"
     assert schema_resolved_conflicts(conflicts, report.definitions, SCHEMA, report.remap) == []
-    findings = validate_definitions(bundle(report.definitions), SCHEMA)
-    assert [f.code for f in findings if f.severity == "error"] == []
 
 
 def test_object_properties_pointing_to_a_shared_property_get_their_own_column() -> None:
@@ -739,8 +634,6 @@ def test_object_properties_pointing_to_a_shared_property_get_their_own_column() 
         "employee",
         "department_id",
     )
-    findings = validate_definitions(bundle(report.definitions), SCHEMA)
-    assert [f.code for f in findings if f.severity == "error"] == []
 
 
 @pytest.mark.rule_parser
@@ -774,17 +667,6 @@ def test_generated_link_keeps_join_separate_from_local_column_mappings() -> None
         link,
     ]
 
-    def findings(items: list[Any]) -> list[DefinitionFinding]:
-        return [
-            f
-            for f in validate_definitions(bundle(items), SCHEMA)
-            if f.code == "SQL_EXPRESSION_INVALID"
-        ]
-
-    assert {f.field for f in findings(definitions)} == {
-        "mappings.0.expression_sql",
-        "mappings.1.expression_sql",
-    }
     draft = repair_definitions_report("sample", definitions, SCHEMA, ai_output=True)
     parsed = parse_rendered_markdown(render_concepts(draft.definitions))
     assert parsed is not None
@@ -796,12 +678,3 @@ def test_generated_link_keeps_join_separate_from_local_column_mappings() -> None
         ("DEPARTMENT", "DEPARTMENT_ID", ""),
         ("EMPLOYEE", "SALARY", local),
     ]
-    assert findings(prepared) == []
-
-    # プロファイル外の列の参照は、列対応・結合のキーの両方で従来どおり公開を妨げる。
-    outside = join.replace("ADMIN.DEPARTMENT.", "OTHER.DEPARTMENT.")
-    link.join_expression_sql = outside
-    link.mappings[0].expression_sql = outside
-    draft = repair_definitions_report("sample", definitions, SCHEMA, ai_output=True)
-    fields = {f.field for f in findings(draft.definitions)}
-    assert {"join_expression_sql", "mappings.0.expression_sql"} <= fields

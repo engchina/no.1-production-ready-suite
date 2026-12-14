@@ -246,7 +246,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # 1 は 1 件ずつ。
     # Select AI / Select AI Agent の試行は DB の接続を使うため、接続の pool の上限より小さくする。
     nl2sql_quality_evaluation_concurrency: int = Field(default=2, ge=1, le=8)
-    # Ontology worker / reasoning。typo(例: "in-process")だと job が誰にも処理されず
+    # Ontology worker。typo(例: "in-process")だと job が誰にも処理されず
     # queued のまま沈黙するため、起動時に Literal で検証する。
     nl2sql_ontology_context_max_chars: int = Field(default=12000, ge=1)
     nl2sql_ontology_qa_min_relevance_score: float = Field(default=0.3, ge=0, le=1)
@@ -273,16 +273,12 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # 公開前の Markdown 解析は自動再送せず、待機時間を含む期限を永続化する。
     nl2sql_ontology_preparation_timeout_seconds: float = Field(default=600.0, gt=0)
     nl2sql_ontology_worker_poll_seconds: float = 1.0
-    nl2sql_ontology_validation_timeout_seconds: float = Field(default=600.0, gt=0)
-    nl2sql_ontology_publish_timeout_seconds: float = Field(default=600.0, gt=0)
     nl2sql_ontology_worker_claim_timeout_seconds: float = 3900.0
     nl2sql_ontology_build_timeout_seconds: float = Field(default=21600.0, gt=0)
     nl2sql_ontology_build_lease_seconds: float = Field(default=120.0, ge=30)
     # Oracle Profile 同期は永続 job で実行し、DB round-trip と job 全体を別々に制限する。
     nl2sql_oracle_call_timeout_seconds: float = 120.0
     nl2sql_profile_sync_job_timeout_seconds: float = 300.0
-    nl2sql_ontology_reasoning_profile: str = "owl2rl"
-    nl2sql_ontology_shacl_enabled: bool = True
     nl2sql_ontology_profile_confirmation_required: bool = True
     nl2sql_ontology_confirmation_ttl_seconds: int = 900
     # ユーザ要望により Oracle Select AI / Select AI Agent を NL2SQL エンジンとして同時サポートする。

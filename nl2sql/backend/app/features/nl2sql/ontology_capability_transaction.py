@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from .ontology_definition_data_validation import quote_identifier
+from .db_profiling.profiling import quote_identifier
 from .ontology_service import OntologyVersionConflictError
 from .ontology_store import canonical_json, next_versioned_document
 

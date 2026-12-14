@@ -608,36 +608,33 @@ def test_ontology_profile_recommendation_and_session_routes_enforce_profile_acce
     assert session_exc.value.status_code == 403
 
 
-def test_legacy_publish_checks_profile_before_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.features.nl2sql.ontology_models import OntologyPublishJob
+def test_publish_job_lookup_checks_profile_and_hides_legacy_jobs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """公開の照会は Markdown の公開版の業務プロファイルで権限を確かめ、旧方式の job は 404。"""
+
     from app.settings import get_settings
 
     monkeypatch.setattr(get_settings(), "auth_mode", "authenticated")
-    job = OntologyPublishJob(
-        id="publish-other", revision_id="revision", requested_etag="etag", profile_id="profile-b"
-    )
-
-    def forbidden(_job_id: str) -> None:
-        raise AssertionError("unauthorized request must not recover the job")
-
-    monkeypatch.setattr(
-        ontology_router,
-        "ontology_publish_service",
-        SimpleNamespace(
-            peek=lambda _id: job,
-            get=forbidden,
-        ),
-    )
+    artifacts = {
+        "snapshot-b": {
+            "artifact_id": "snapshot-b",
+            "artifact_type": "ontology_markdown_snapshot",
+            "profile_id": "profile-b",
+            "content": "{}",
+        }
+    }
     monkeypatch.setattr(
         ontology_router,
         "ontology_runtime",
-        SimpleNamespace(
-            store=SimpleNamespace(get_artifact=lambda _id: None),
-        ),
+        SimpleNamespace(store=SimpleNamespace(get_artifact=artifacts.get)),
     )
     with pytest.raises(HTTPException) as error:
-        ontology_router.get_ontology_publish_job(job.id, _request({"profile-a"}))
+        ontology_router.get_ontology_publish_job("snapshot-b", _request({"profile-a"}))
     assert error.value.status_code == 403
+    with pytest.raises(HTTPException) as error:
+        ontology_router.get_ontology_publish_job("publish-other", _request({"profile-a"}))
+    assert error.value.status_code == 404
 
 
 @pytest.mark.parametrize(

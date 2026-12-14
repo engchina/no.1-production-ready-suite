@@ -100,7 +100,6 @@ from .ontology_models import (
     OntologyProposalPayload,
     OntologyProposalStatus,
     OntologyPublishJob,
-    OntologyReasoningStatus,
     OntologyReviewStatus,
     OntologyRevision,
     OntologyRevisionStatus,
@@ -130,8 +129,6 @@ from .ontology_observability import (
     record_profile_recommendation,
     record_transition,
 )
-from .ontology_reasoning import OntologyPublishService
-from .ontology_semantics import build_semantic_artifacts
 from .ontology_service import (
     QUERY_SESSION_EXPIRED_CODE,
     QUERY_SESSION_EXPIRED_MESSAGE_JA,
@@ -1319,64 +1316,6 @@ class OntologyApiRuntime:
                 management=True,
             )
 
-    def copy_draft_markdown_to_published(
-        self,
-        revision_id: str,
-        *,
-        profile_id: str = "",
-    ) -> list[dict[str, Any]]:
-        with self._lock:
-            self._ensure_store()
-            ontology = self.ontology_revision(revision_id)
-            draft_documents = [
-                document
-                for document in self.store.list_artifacts(revision_id)
-                if document.get("artifact_type") == _MARKDOWN_DRAFT_ARTIFACT_TYPE
-                and (not profile_id or self._artifact_profile_id(document) == profile_id)
-            ]
-            saved: list[dict[str, Any]] = []
-            published_documents = [
-                item
-                for item in self.store.list_artifacts(revision_id)
-                if item.get("artifact_type") == _MARKDOWN_PUBLISHED_ARTIFACT_TYPE
-            ]
-            for document in draft_documents:
-                document_profile_id = self._artifact_profile_id(document)
-                if not document_profile_id:
-                    continue
-                existing = next(
-                    (
-                        item
-                        for item in published_documents
-                        if self._artifact_profile_id(item) == document_profile_id
-                    ),
-                    None,
-                )
-                if existing is not None:
-                    if self._artifact_content(existing, management=True) != self._artifact_content(
-                        document, management=True
-                    ):
-                        raise OntologyVersionConflictError(
-                            "PUBLISHED_MARKDOWN_MISMATCH",
-                            "公開済み Markdown が下書きと異なるため、自動で上書きできません。",
-                        )
-                    saved.append(existing)
-                    continue
-                saved.append(
-                    self._save_markdown_artifact(
-                        profile_id=document_profile_id,
-                        revision=ontology.revision,
-                        artifact_type=_MARKDOWN_PUBLISHED_ARTIFACT_TYPE,
-                        markdown=self._artifact_content(document, management=True),
-                        semantic_table_fingerprints=document.get("semantic_table_fingerprints"),
-                        profile_version=self._profile_markdown_revision_version(
-                            document_profile_id,
-                            document,
-                        ),
-                    )
-                )
-            return saved
-
     def ontology_revision(self, revision_id: str) -> SchemaOntology:
         with self._lock:
             self._ensure_store()
@@ -1387,42 +1326,6 @@ class OntologyApiRuntime:
                     "指定された Ontology revision が見つかりません。",
                 )
             return ontology.model_copy(deep=True)
-
-    def update_reasoning_status(
-        self,
-        revision_id: str,
-        status: OntologyReasoningStatus,
-        **metadata: Any,
-    ) -> SchemaOntology:
-        """公開切替を行わず、対象 revision の推論進捗だけを永続化する。"""
-
-        with self._lock:
-            self._sync_ontology()
-            ontology = self._load_ontology_revision(revision_id)
-            if ontology is None:
-                raise OntologyNotFoundError(
-                    "ONTOLOGY_REVISION_NOT_FOUND",
-                    "推論対象の Ontology revision が見つかりません。",
-                )
-            if (
-                status == OntologyReasoningStatus.FAILED
-                and ontology.revision.status == OntologyRevisionStatus.PUBLISHED
-            ):
-                logger.warning(
-                    "ontology_reasoning_failed_status_ignored_for_published_revision",
-                    extra={"revision_id": revision_id},
-                )
-                return ontology.model_copy(deep=True)
-            revision = ontology.revision.model_copy(
-                update={"reasoning_status": status, **metadata},
-                deep=True,
-            )
-            updated = ontology.model_copy(update={"revision": revision}, deep=True)
-            self._cache_ontology(updated)
-            if self._ontology is not None and self._ontology.revision.id == revision_id:
-                self._ontology = updated
-            self._persist_ontology(updated, include_graph=False)
-            return updated.model_copy(deep=True)
 
     def validate_ontology_for_publish(
         self,
@@ -1826,24 +1729,6 @@ class OntologyApiRuntime:
             if self._ontology is not None and self._ontology.revision.id == revision_id:
                 self._ontology = updated
             return updated.model_copy(deep=True)
-
-    def finalize_semantic_publish(
-        self,
-        revision_id: str,
-        *,
-        etag: str,
-        semantic_metadata: Mapping[str, Any],
-        publication_guard: Callable[[], Any] | None = None,
-    ) -> SchemaOntology:
-        # 新 revision に必要な全 active profile view が揃うまで published head を
-        # 切り替えない。生成失敗時は旧 published revision がそのまま提供される。
-        self.materialize_profile_views_for_revision(revision_id)
-        return self.publish_ontology_revision(
-            revision_id,
-            OntologyPublishRequest(etag=etag),
-            semantic_metadata=semantic_metadata,
-            publication_guard=publication_guard,
-        )
 
     def _validate_typed_semantics_for_publish(self, ontology: SchemaOntology) -> None:
         node_by_id = {node.id: node for node in ontology.nodes}
@@ -2978,19 +2863,6 @@ class OntologyApiRuntime:
             if semantic_nodes is not None
             else {hit.node_id for hit in retrieval_hits}
         )
-        inferred_node_ids = (
-            set()
-            if semantic_nodes is not None
-            else self._inferred_context_node_ids(
-                profile.id,
-                ontology.revision.id,
-                selected_node_ids,
-                runtime_ontology=ontology,
-                allowed_node_ids=set(view.node_ids),
-                max_hops=request.max_hops,
-            )
-        )
-        selected_node_ids.update(inferred_node_ids)
         selected_edge_ids: set[str] = set()
         hit_ids = (
             [] if isinstance(published_markdown, RetrievedContext) else sorted(selected_node_ids)
@@ -3038,43 +2910,16 @@ class OntologyApiRuntime:
             for edge in sorted(ontology.edges, key=lambda item: item.id)
             if edge.id in selected_edge_ids
         ]
-        narrowed = view.model_copy(
-            update={
-                "node_ids": [node.id for node in nodes],
-                "edge_ids": [edge.id for edge in edges],
-            },
-            deep=True,
-        )
-        artifacts = build_semantic_artifacts(
-            ontology.model_copy(update={"nodes": nodes, "edges": edges}), narrowed
-        )
         hits = [
             OntologyContextHit(
                 node=node_by_id[hit.node_id],
                 score=min(hit.score, 1.0),
                 matched_terms=hit.matched_terms,
                 sources=list(hit.sources),
-                inference_source=(
-                    "owl2rl_local"
-                    if node_by_id[hit.node_id].provenance.inferred_by == "owl2rl_local"
-                    else "asserted"
-                ),
             )
             for hit in retrieval_hits
             if hit.node_id in node_by_id
         ]
-        existing_hit_ids = {hit.node.id for hit in hits}
-        hits.extend(
-            OntologyContextHit(
-                node=node_by_id[node_id],
-                score=0.35,
-                matched_terms=[],
-                sources=["inference"],
-                inference_source="owl2rl_local",
-            )
-            for node_id in sorted(inferred_node_ids - existing_hit_ids)
-            if node_id in node_by_id
-        )
         context_hash = hashlib.sha256(
             canonical_json(
                 {
@@ -3083,7 +2928,6 @@ class OntologyApiRuntime:
                     "question_hash": hashlib.sha256(request.question.encode("utf-8")).hexdigest(),
                     "node_ids": [node.id for node in nodes],
                     "edge_ids": [edge.id for edge in edges],
-                    "artifact_hashes": artifacts.hashes,
                     "published_markdown_hash": (
                         hashlib.sha256(published_markdown.encode("utf-8")).hexdigest()
                         if published_markdown
@@ -3100,108 +2944,11 @@ class OntologyApiRuntime:
             hits=hits,
             nodes=nodes,
             edges=edges,
-            mermaid=artifacts.mermaid,
-            llm_markdown=published_markdown
-            if isinstance(published_markdown, RetrievedContext)
-            else published_markdown or artifacts.llm_markdown,
-            owl_turtle=artifacts.owl_turtle,
-            shacl_turtle=artifacts.shacl_turtle,
+            llm_markdown=published_markdown or "",
             context_hash=context_hash,
         )
         record_context_hits(len(result.nodes))
         return result
-
-    def _inferred_context_node_ids(
-        self,
-        profile_id: str,
-        revision_id: str,
-        seed_node_ids: set[str],
-        *,
-        allowed_node_ids: set[str],
-        runtime_ontology: SchemaOntology | None = None,
-        max_hops: int,
-    ) -> set[str]:
-        """物化 closure を Profile 内の検索拡張だけに利用する。"""
-
-        if not seed_node_ids:
-            return set()
-        if runtime_ontology is not None:
-            # 問い合わせでは管理用に永続化した RDF を読まず、同じ実行用グラフから推論する。
-            from .ontology_semantics import materialize_local_owl2rl, serialize_owl_turtle
-
-            content = materialize_local_owl2rl(serialize_owl_turtle(runtime_ontology))
-        else:
-            inferred_documents = [
-                document
-                for document in self.store.list_documents("artifacts", {"session_id": revision_id})
-                if document.get("artifact_type") == "ontology_inferred_turtle"
-            ]
-            content = ""
-            if inferred_documents:
-                inferred_documents.sort(
-                    key=lambda document: (
-                        str(document.get("updated_at") or document.get("created_at") or ""),
-                        str(document.get("artifact_id") or ""),
-                    )
-                )
-                content = str(inferred_documents[-1].get("content") or "")
-            else:
-                # Markdown 公開版は推論結果を別 artifact にせず、公開 snapshot 本体に固定している。
-                from .ontology_markdown_workspace import MarkdownOntologyWorkspace
-
-                try:
-                    snapshot = MarkdownOntologyWorkspace(self).snapshot(profile_id, revision_id)
-                except OntologyNotFoundError:
-                    snapshot = None
-                if snapshot:
-                    content = str((snapshot.get("artifacts") or {}).get("inferred_turtle") or "")
-        if not content:
-            return set()
-        try:
-            from urllib.parse import unquote
-
-            from rdflib import Graph, URIRef
-            from rdflib.namespace import RDF, RDFS
-
-            graph = Graph().parse(data=content, format="turtle")
-            semantic_predicates = {RDF.type, RDFS.subClassOf, RDFS.domain, RDFS.range}
-            adjacency: dict[str, set[str]] = {}
-            iri_prefix = "urn:nl2sql:ontology:node:"
-            for subject, predicate, object_ in graph:
-                if predicate not in semantic_predicates:
-                    continue
-                if not isinstance(subject, URIRef) or not isinstance(object_, URIRef):
-                    continue
-                subject_value = str(subject)
-                object_value = str(object_)
-                if not subject_value.startswith(iri_prefix) or not object_value.startswith(
-                    iri_prefix
-                ):
-                    continue
-                left = unquote(subject_value.removeprefix(iri_prefix))
-                right = unquote(object_value.removeprefix(iri_prefix))
-                if left not in allowed_node_ids or right not in allowed_node_ids:
-                    continue
-                adjacency.setdefault(left, set()).add(right)
-                adjacency.setdefault(right, set()).add(left)
-        except Exception:
-            logger.warning("ontology_inferred_context_load_failed", exc_info=True)
-            return set()
-
-        visited = set(seed_node_ids)
-        frontier = set(seed_node_ids)
-        for _hop in range(max_hops):
-            next_frontier = {
-                target
-                for node_id in frontier
-                for target in adjacency.get(node_id, set())
-                if target not in visited
-            }
-            if not next_frontier:
-                break
-            visited.update(next_frontier)
-            frontier = next_frontier
-        return visited - seed_node_ids
 
     def create_session(
         self,
@@ -6428,7 +6175,6 @@ ontology_build_service = OntologyBuildService(
     ontology_runtime,
     source_storage=ontology_source_storage,
 )
-ontology_publish_service = OntologyPublishService(ontology_runtime)
 
 
 def _require_persistence() -> None:
@@ -6669,35 +6415,6 @@ def create_ontology_revision_draft(
         _raise_domain_error(exc)
 
 
-@router.post(
-    "/ontology/revisions/{revision_id}/publish",
-    response_model=ApiResponse[OntologyPublishJobData],
-    status_code=202,
-)
-def publish_ontology_revision(
-    revision_id: str,
-    request: OntologyPublishRequest,
-    http_request: Request,
-    if_match: str = Header(..., alias="If-Match"),
-    idempotency_key: str = Header(..., alias="Idempotency-Key"),
-) -> ApiResponse[OntologyPublishJobData]:
-    try:
-        if request.profile_id.strip():
-            assert_profile_access(http_request, request.profile_id)
-        normalized_match = if_match.strip().removeprefix("W/").strip('"')
-        if normalized_match != request.etag:
-            raise OntologyVersionConflictError(
-                "REVISION_ETAG_MISMATCH",
-                "If-Match と request etag が一致しません。",
-            )
-        raise OntologyGateBlockedError(
-            "MARKDOWN_PREPARATION_REQUIRED",
-            "業務プロファイルで Markdown の公開前確認を実行してください。",
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
 @router.get(
     "/ontology-publish/{job_id}",
     response_model=ApiResponse[OntologyPublishJobData],
@@ -6716,19 +6433,13 @@ def get_ontology_publish_job(
                 )
             )
         )
-    job = _run_runtime_sync(ontology_publish_service.peek, job_id)
-    if job is None:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "code": "ONTOLOGY_PUBLISH_JOB_NOT_FOUND",
-                "message_ja": "Ontology 公開 job が見つかりません。",
-            },
-        )
-    if job.profile_id:
-        assert_profile_access(http_request, job.profile_id)
-    recovered = _run_runtime_sync(ontology_publish_service.get, job_id)
-    return ApiResponse(data=OntologyPublishJobData(job=recovered or job))
+    raise HTTPException(
+        status_code=404,
+        detail={
+            "code": "ONTOLOGY_PUBLISH_JOB_NOT_FOUND",
+            "message_ja": "Ontology 公開 job が見つかりません。",
+        },
+    )
 
 
 @router.get(
@@ -7642,42 +7353,6 @@ __all__ = [
     "router",
 ]
 
-
-@router.get("/profiles/{profile_id}/ontology-results")
-def get_profile_ontology_results(profile_id: str, request: Request) -> ApiResponse[Any]:
-    from .ontology_definition_service import ProfileOntologyDefinitionService
-
-    assert_profile_access(request, profile_id)
-    try:
-        results = ProfileOntologyDefinitionService(ontology_runtime).list_results(profile_id)
-        from .ontology_presentation import bundle_view
-
-        return ApiResponse(
-            data={"results": [bundle_view(ontology_runtime.store, item) for item in results]}
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.get("/profiles/{profile_id}/ontology-results/{result_id}")
-def get_profile_ontology_result(
-    profile_id: str, result_id: str, request: Request
-) -> ApiResponse[Any]:
-    from .ontology_definition_service import ProfileOntologyDefinitionService
-
-    assert_profile_access(request, profile_id)
-    try:
-        result = ProfileOntologyDefinitionService(ontology_runtime).get(profile_id, result_id)
-        from .ontology_presentation import bundle_view
-
-        return ApiResponse(data=bundle_view(ontology_runtime.store, result))
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-from .ontology_workspace_router import create_workspace_router  # noqa: E402
-
-router.include_router(create_workspace_router(lambda: ontology_runtime, _raise_domain_error))
 
 from .ontology_capability_router import create_capability_router  # noqa: E402
 

@@ -3,9 +3,6 @@ import { t } from "@/lib/i18n";
 import type { OntologyBuildJob } from "./types";
 import type { WorkflowProgressStepStatus } from "../components/WorkflowProgressStrip";
 
-export { conceptKinds, conceptGraph, nodeConceptKind } from "./conceptModel";
-export type { ConceptKind } from "./conceptModel";
-
 export function conceptLabel(kind: string) { return t(`ontologyResults.kind.${kind}`); }
 
 interface Progress {

@@ -15,8 +15,9 @@ from app.features.nl2sql.ontology_store import InMemoryOntologyStore, stable_ont
 from app.settings import get_settings
 
 
-@pytest.mark.parametrize("profile_id", ["", "sales"])
-def test_global_revision_publish_rejects_new_jobs(profile_id: str) -> None:
+def test_global_revision_publish_route_is_removed() -> None:
+    """版全体の公開の API は削除した（#6458）。新しい公開の job を作れない。"""
+
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -27,11 +28,10 @@ def test_global_revision_publish_rejects_new_jobs(profile_id: str) -> None:
     with TestClient(app) as client:
         result = client.post(
             "/nl2sql/ontology/revisions/synthetic/publish",
-            json={"etag": "e", "profile_id": profile_id},
+            json={"etag": "e", "profile_id": "sales"},
             headers={"If-Match": "e", "Idempotency-Key": "retired-publish"},
         )
-    assert result.status_code == 422
-    assert "MARKDOWN_PREPARATION_REQUIRED" in result.json()["detail"]
+    assert result.status_code == 404
 
 
 def test_legacy_draft_is_read_only_and_old_preparation_cannot_publish(

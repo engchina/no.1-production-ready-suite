@@ -322,7 +322,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         )
         return value
 
-    def _draft(self, profile_id: str, etag: str) -> Any:  # type: ignore[override]
+    def _draft(self, profile_id: str, etag: str) -> Any:
         state = self.runtime.ontology_markdown_state(profile_id)
         if not state.draft_revision or not state.draft_markdown.strip() or state.draft_etag != etag:
             raise OntologyVersionConflictError(
@@ -660,7 +660,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                 "公開条件が変更されました。Markdown を再確認してください。",
             )
 
-    def publish(  # type: ignore[override]
+    def publish(
         self, profile_id: str, request: MarkdownConfirmRequest, key: str, actor: Any
     ) -> OntologyPublishJob:
         who = authorize_definition_operation(profile_id, actor)
