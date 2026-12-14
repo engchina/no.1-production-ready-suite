@@ -873,13 +873,23 @@ class QualityEvaluationService:
         engine: Nl2SqlEngine,
         stage_label: str,
         timeout_seconds: float,
+        elapsed_seconds: float,
     ) -> str:
-        if self._is_timeout_exception(exc):
+        if not self._is_timeout_exception(exc):
+            return str(exc)[:1000]
+        label = _ENGINE_LABELS.get(engine, engine.value)
+        if elapsed_seconds >= timeout_seconds:
             return (
-                f"{_ENGINE_LABELS.get(engine, engine.value)} の{stage_label}が "
+                f"{label} の{stage_label}が "
                 f"{timeout_seconds:.0f} 秒以内に完了しなかったためタイムアウトしました。"
             )
-        return str(exc)[:1000]
+        # 試行の期限より先に、接続先・プロバイダの短い timeout で失敗した（#6389）。
+        # 試行の期限が来たとは書かず、実測の秒数と元の理由を残す。
+        return (
+            f"{label} の{stage_label}で、開始から {elapsed_seconds:.1f} 秒の時点で"
+            f"接続先またはプロバイダがタイムアウトしました"
+            f"（試行の期限 {timeout_seconds:.0f} 秒より前）: {str(exc)[:1000]}"
+        )
 
     def _timeout_result(
         self,
@@ -1595,6 +1605,7 @@ class QualityEvaluationService:
                 engine=engine,
                 stage_label="SQL 生成",
                 timeout_seconds=timeout_seconds,
+                elapsed_seconds=time.perf_counter() - generation_started,
             )
         generation_elapsed_ms = round((time.perf_counter() - generation_started) * 1000)
         if not self._heartbeat_current_attempt(job):
@@ -1663,6 +1674,7 @@ class QualityEvaluationService:
                     engine=engine,
                     stage_label="LLM 判定",
                     timeout_seconds=timeout_seconds,
+                    elapsed_seconds=time.perf_counter() - judge_started,
                 )
                 judge = None
             judge_elapsed_ms = round((time.perf_counter() - judge_started) * 1000)

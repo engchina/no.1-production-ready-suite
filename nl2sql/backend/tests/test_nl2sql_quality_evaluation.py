@@ -11,6 +11,7 @@ import httpx
 import pytest
 from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
 
+import app.features.nl2sql.quality_evaluation_service as quality_evaluation_service_module
 import app.features.nl2sql.router as nl2sql_router_module
 from app.features.nl2sql.models import (
     AssetRefreshData,
@@ -834,15 +835,34 @@ def test_quality_evaluation_cancel_is_idempotent_and_rejects_completed_jobs() ->
         service.cancel_job("missing-job")
 
 
+class _FakeClock:
+    """品質評価の service が測る経過時間を、テストから進める時計（#6389）。"""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def perf_counter(self) -> float:
+        return self.now
+
+
+def _use_fake_clock(monkeypatch: pytest.MonkeyPatch) -> _FakeClock:
+    clock = _FakeClock()
+    monkeypatch.setattr(quality_evaluation_service_module, "time", clock)
+    return clock
+
+
 def test_worker_records_select_ai_agent_timeout_as_error_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_attempt_timeout_seconds", 300.0)
+    clock = _use_fake_clock(monkeypatch)
 
     def engine(_question: str, selected: Nl2SqlEngine, _profile: str) -> str:
         assert selected == Nl2SqlEngine.SELECT_AI_AGENT
+        # 試行の期限まで待ってから timeout した。
+        clock.now += 300.2
         raise RuntimeError("DPI-1067: call timeout of 300000 ms exceeded")
 
     service = _service(engine_runner=engine, judge_runner=_judge)
@@ -859,9 +879,80 @@ def test_worker_records_select_ai_agent_timeout_as_error_result(
     result = service.list_results(job_id=submitted.job_id, limit=1).items[0]
     assert result.verdict == QualityEvaluationVerdict.NOT_ANALYZED
     assert "Select AI Agent" in result.generation_error
-    assert "300 秒" in result.generation_error
+    assert "300 秒以内に完了しなかった" in result.generation_error
     assert "タイムアウト" in result.generation_error
     assert service.get_job(submitted.job_id).status == QualityEvaluationStatus.COMPLETED_WITH_ERRORS
+
+
+def test_worker_does_not_report_attempt_deadline_for_early_connection_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """接続先の短い timeout で 5 秒で失敗した試行を、試行の期限の経過と書かない（#6389）。"""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
+    monkeypatch.setattr(settings, "nl2sql_quality_evaluation_attempt_timeout_seconds", 300.0)
+    clock = _use_fake_clock(monkeypatch)
+
+    def engine(_question: str, _selected: Nl2SqlEngine, _profile: str) -> str:
+        clock.now += 5.023
+        raise RuntimeError("DPY-4011: connection timed out")
+
+    service = _service(engine_runner=engine, judge_runner=_judge)
+    submitted = service.submit(
+        profile_id="default",
+        engines=[Nl2SqlEngine.SELECT_AI_AGENT],
+        repeat_count=1,
+        content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
+        filename="cases.xlsx",
+    )
+
+    service.run_job(job_id=submitted.job_id)
+
+    result = service.list_results(job_id=submitted.job_id, limit=1).items[0]
+    assert result.verdict == QualityEvaluationVerdict.NOT_ANALYZED
+    assert "300 秒以内に完了しなかった" not in result.generation_error
+    assert "5.0 秒の時点で接続先またはプロバイダがタイムアウトしました" in result.generation_error
+    assert "DPY-4011: connection timed out" in result.generation_error
+    assert service.get_job(submitted.job_id).status == QualityEvaluationStatus.COMPLETED_WITH_ERRORS
+
+
+@pytest.mark.parametrize(
+    ("judge_seconds", "expected", "unexpected"),
+    [
+        (2.0, "2.0 秒の時点で接続先またはプロバイダがタイムアウトしました", "以内に完了しなかった"),
+        (300.0, "LLM 判定が 300 秒以内に完了しなかった", "の時点で接続先"),
+    ],
+)
+def test_worker_judge_timeout_message_follows_elapsed_time(
+    monkeypatch: pytest.MonkeyPatch,
+    judge_seconds: float,
+    expected: str,
+    unexpected: str,
+) -> None:
+    """LLM 判定の timeout も、実測の経過で試行の期限かどうかを分ける（#6389）。"""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
+    monkeypatch.setattr(settings, "nl2sql_quality_evaluation_attempt_timeout_seconds", 300.0)
+    clock = _use_fake_clock(monkeypatch)
+
+    def judge(*_args: object) -> QualityEvaluationJudge:
+        clock.now += judge_seconds
+        raise TimeoutError("request timed out")
+
+    service = _service(engine_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=judge)
+    submitted = service.submit(
+        profile_id="default",
+        engines=[Nl2SqlEngine.SELECT_AI],
+        repeat_count=1,
+        content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
+        filename="cases.xlsx",
+    )
+
+    service.run_job(job_id=submitted.job_id)
+
+    result = service.list_results(job_id=submitted.job_id, limit=1).items[0]
+    assert expected in result.judge_error
+    assert unexpected not in result.judge_error
 
 
 def test_evaluation_worker_discards_result_after_expired_lease_is_reclaimed(
