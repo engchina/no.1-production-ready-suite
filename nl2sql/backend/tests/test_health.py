@@ -39,6 +39,7 @@ from app.features.nl2sql.models import (
     RewriteRequest,
     SafetyReport,
     SampleDataMutationRequest,
+    SampleDataset,
     SampleDataStep,
     SchemaCatalog,
     SchemaColumn,
@@ -56,6 +57,7 @@ from app.features.nl2sql.oracle_adapter import (
     _extract_select_statement,
 )
 from app.features.nl2sql.router import is_select_only
+from app.features.nl2sql.sample_datasets import SAMPLE_DATASETS
 from app.features.nl2sql.service import (
     GeneratedSql,
     Nl2SqlService,
@@ -482,6 +484,11 @@ class _SampleAdminOracleAdapter(_FakeRuntimeOracleAdapter):
                     }
                 )
         return results
+
+    def fetch_domain_types(self, names: list[str]) -> dict[str, str]:
+        # サンプルが作った DOMAIN と同じ型を返す（利用者の同名の DOMAIN は無い）。
+        domains = SAMPLE_DATASETS[SampleDataset.HR].domains
+        return {name: domains[name] for name in names if name in domains}
 
     def fetch_catalog(
         self,

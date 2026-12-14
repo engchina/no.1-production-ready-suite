@@ -1,4 +1,10 @@
 {
+  "domains": [
+    {
+      "name": "SALES_RATE",
+      "type": "NUMBER(4,3)"
+    }
+  ],
   "objects": [
     {
       "name": "SALES_STAFF",

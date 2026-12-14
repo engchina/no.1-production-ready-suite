@@ -7670,6 +7670,7 @@ class Nl2SqlService:
             catalog,
             dataset=dataset,
             current_owner=current_owner,
+            domain_types=self._oracle_adapter.fetch_domain_types(list(definition.domains)),
         )
 
     def _sample_mutation_state(
@@ -7714,6 +7715,7 @@ class Nl2SqlService:
         *,
         dataset: SampleDataset = SampleDataset.HR,
         current_owner: str,
+        domain_types: Mapping[str, str] | None = None,
     ) -> _SampleObjectState:
         # 種類と列構成がサンプルの manifest と完全一致するかでサンプル由来を判定する。利用者が
         # 同名の表を持つ場合（旧版のサンプルを含む）に DROP や INSERT を適用しない。
@@ -7733,6 +7735,11 @@ class Nl2SqlService:
             if name in found:
                 target = state.imported if found[name] == signatures.get(name) else state.conflicts
                 target.append(name)
+        # サンプルが作る DOMAIN も同じ考え方で分ける。同名で型が違う DOMAIN は利用者のものとみなし、
+        # 削除の DROP DOMAIN で消さないよう操作を止める。目録の無い決定論ランタイムでは見ない。
+        for name, data_type in (domain_types or {}).items():
+            if definition.domains.get(name) != data_type:
+                state.conflicts.append(name)
         return state
 
     def _sample_cached_catalog(self, *, warnings: list[str] | None = None) -> SchemaCatalog:

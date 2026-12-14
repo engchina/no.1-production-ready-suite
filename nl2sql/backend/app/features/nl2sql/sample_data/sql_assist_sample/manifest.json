@@ -1,4 +1,10 @@
 {
+  "domains": [
+    {
+      "name": "HR_EMAIL_ADDRESS",
+      "type": "VARCHAR2(200 CHAR)"
+    }
+  ],
   "objects": [
     {
       "name": "DEPARTMENT",

@@ -41,6 +41,13 @@ class SampleDatasetDefinition:
     def objects(self) -> tuple[str, ...]:
         return self.tables + self.views
 
+    @cached_property
+    def domains(self) -> dict[str, str]:
+        """サンプルが作る DOMAIN（名前 → 型）。同名で型の違う DOMAIN は利用者のものとみなす。"""
+        path = SAMPLE_DATA_ROOT / self.directory / "manifest.json"
+        items = json.loads(path.read_text(encoding="utf-8")).get("domains", [])
+        return {item["name"]: item["type"] for item in items}
+
     @property
     def signatures(self) -> dict[str, tuple[bool, frozenset[str]]]:
         """名前 → (view か, 列名の集合)。現在のスキーマの同名のオブジェクトと照らす。"""

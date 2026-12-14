@@ -62,7 +62,7 @@ updated: 2026-12-14
 
 ### 同名オブジェクトの扱い
 
-接頭辞がないため、利用者のテーブル・ビューと名前が重なる場合があります。サンプル由来かどうかは名前ではなく、**現在のスキーマにある同名オブジェクトの種類（テーブル / ビュー）と列名の集合が、そのサンプルの `manifest.json` と完全に一致するか**で判定します。
+接頭辞がないため、利用者のテーブル・ビューと名前が重なる場合があります。サンプル由来かどうかは名前ではなく、**現在のスキーマにある同名オブジェクトの種類（テーブル / ビュー）と列名の集合が、そのサンプルの `manifest.json` と完全に一致するか**で判定します。サンプルが作る DOMAIN（各 1 つ）も、同名の DOMAIN の型が manifest と違えば利用者のものとみなします。
 
 - 一致するものは導入済み（`imported_objects`）として扱い、取り込み時の重複はスキップ、削除時は DROP します。
 - 一致しないものは利用者のオブジェクトとみなし `conflicting_objects` と警告で示します。この場合、その種類のサンプルの取り込み・削除は実行前に停止し（statement status `blocked`）、DROP / INSERT を一切発行しません。
@@ -75,7 +75,7 @@ updated: 2026-12-14
 
 ### manifest の作り直し
 
-`sample_data/<種類>/manifest.json` は、サンプルの SQL を開発の ADB の空のスキーマに入れ、その目録（表・ビュー・列の型と NULL 可否・コメント・制約・行数）から作ります。判定とローカルの決定論ランタイムの目録はこの manifest を使い、DDL を解析しません。SQL を変えたら manifest と問題集の期待SQLの結果を確かめ直してください（`tests/test_nl2sql_sample_datasets.py` が SQL と manifest の食い違いを検査します）。
+`sample_data/<種類>/manifest.json` は、サンプルの SQL を開発の ADB の空のスキーマに入れ、その目録（DOMAIN の型、表・ビュー・列の型と NULL 可否・コメント・制約・行数）から作ります。判定とローカルの決定論ランタイムの目録はこの manifest を使い、DDL を解析しません。SQL を変えたら manifest と問題集の期待SQLの結果を確かめ直してください（`tests/test_nl2sql_sample_datasets.py` が SQL と manifest の食い違いを検査します）。
 
 - 操作権限は `nl2sql.sample_data.manage`。API と domain service で認可を強制します。
 - ローカルの決定論ランタイムは従来どおりカタログ状態を更新します。実テーブルへの SQL 適用は Oracle ランタイムで実施します。

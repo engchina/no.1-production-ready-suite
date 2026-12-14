@@ -1,4 +1,10 @@
 {
+  "domains": [
+    {
+      "name": "INQUIRY_PRIORITY",
+      "type": "VARCHAR2(2 CHAR)"
+    }
+  ],
   "objects": [
     {
       "name": "INQUIRY_CUSTOMER",

@@ -192,6 +192,7 @@ def test_oracle_uses_selected_sql_status_scope_and_refresh_targets(
     adapter = MagicMock()
     definition = SAMPLE_DATASETS[dataset]
     adapter.fetch_catalog.return_value = sample_catalog(service, dataset)
+    adapter.fetch_domain_types.return_value = dict(definition.domains)
     adapter.execute_admin_statements.side_effect = lambda statements, **kwargs: [
         {"index": i, "statement_type": sql.split()[0], "status": "success", "sql": sql}
         for i, sql in enumerate(statements, 1)
@@ -327,6 +328,7 @@ def _oracle_service(
     service = make_service()
     adapter = MagicMock()
     adapter.fetch_catalog.return_value = catalog
+    adapter.fetch_domain_types.return_value = {}
     adapter.execute_admin_statements.side_effect = lambda statements, **kwargs: [
         {"index": i, "statement_type": sql.split()[0], "status": "success", "sql": sql}
         for i, sql in enumerate(statements, 1)
@@ -423,6 +425,32 @@ def test_oracle_previous_sample_version_is_not_treated_as_sample(
     for operation in (service.import_sample_data, service.delete_sample_data):
         assert operation(request).executed is False
     adapter.execute_admin_statements.assert_not_called()
+
+
+@pytest.mark.parametrize("dataset", list(SampleDataset))
+def test_oracle_same_name_user_domain_blocks_import_and_delete(
+    dataset: SampleDataset, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # サンプルが作る DOMAIN と同名で型の違う DOMAIN は利用者のものとみなし、削除の
+    # DROP DOMAIN で消さないよう、取り込み・削除を止める。表が無くても止める。
+    definition = SAMPLE_DATASETS[dataset]
+    (domain,) = definition.domains
+    service, adapter = _oracle_service(
+        monkeypatch, SchemaCatalog(current_owner="APP", refreshed_at="", tables=[])
+    )
+    adapter.fetch_domain_types.return_value = {domain: "DATE"}
+    info = service.sample_data_info(dataset)
+    assert info.conflicting_objects == [domain]
+    request = SampleDataMutationRequest(dataset=dataset, confirmation=SAMPLE_DATA_CONFIRMATION)
+    for operation in (service.import_sample_data, service.delete_sample_data):
+        result = operation(request)
+        assert result.executed is False
+        assert {item.status for item in result.statements} == {"blocked"}
+    adapter.execute_admin_statements.assert_not_called()
+    adapter.fetch_domain_types.assert_called_with([domain])
+    # 同じ型の DOMAIN（サンプルが作ったもの）は止めない。
+    adapter.fetch_domain_types.return_value = dict(definition.domains)
+    assert service.delete_sample_data(request).executed
 
 
 def test_deterministic_same_name_user_object_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
