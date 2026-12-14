@@ -371,7 +371,9 @@ function OntologyFlow({
   }, [canvasElement]);
   const stateKey = `ontology-graph:${workspaceKey}:${graph.revision?.id ?? graph.revision_id ?? "current"}`;
   const [search, setSearch] = useWorkspaceState(`${stateKey}:search`, "");
-  const [conceptKind, setConceptKind] = useWorkspaceState(`${stateKey}:concept`, "");
+  const [storedConceptKind, setConceptKind] = useWorkspaceState(`${stateKey}:concept`, "");
+  // 旧方式の 13 種類の値が会話の保存に残っていても、絞り込まずに全体を出す（#6458）。
+  const conceptKind = (conceptKinds as readonly string[]).includes(storedConceptKind) ? storedConceptKind : "";
   const [searchCursor, setSearchCursor] = useState(0);
   const [showDetails, setShowDetails] = useState(false);
   const [disabledLegendGroups, setDisabledLegendGroups] = useState<Set<string>>(new Set());

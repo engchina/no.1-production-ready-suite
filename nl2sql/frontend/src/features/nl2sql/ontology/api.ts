@@ -453,7 +453,7 @@ export interface OntologyContextSearchParams {
 }
 
 /**
- * SQL 生成が実際に使うサーバ側 ontology-context 検索(語彙+埋め込み+OWL2RL 推論展開)。
+ * SQL 生成が実際に使うサーバ側 ontology-context 検索(語彙+埋め込み)。
  * 接地確認のサーバ検索 tier から呼ぶ(公開済み revision が前提)。
  */
 export function searchOntologyContext(
