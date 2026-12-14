@@ -594,13 +594,12 @@ def test_legacy_markdown_qa_sql_examples_remain_readable() -> None:
 @pytest.mark.parametrize(
     ("phases", "expected"),
     [
-        ([("freeze", "succeeded"), ("concepts", "running")], "concepts"),
+        ([("prepare", "succeeded"), ("concepts", "running")], "concepts"),
         ([("concepts", "running"), ("save", "running")], "save"),
-        ([("objects", "running")], None),
-        ([("freeze", "succeeded")], None),
+        ([("prepare", "succeeded")], None),
         ([], None),
     ],
-    ids=["event-phase", "last-running", "not-event-phase", "none-running", "empty"],
+    ids=["event-phase", "last-running", "none-running", "empty"],
 )
 def test_running_event_phase_maps_only_event_phases(
     phases: list[tuple[Any, Any]], expected: str | None
@@ -613,12 +612,21 @@ def test_running_event_phase_maps_only_event_phases(
 
 def test_build_job_creates_markdown_draft_and_drops_outside_candidates(
     harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime, _store, legacy = harness
     from app.features.nl2sql.ontology_semantic_layer import parse_layer
 
     legacy._enterprise_ai_client = _FakeEnterpriseAiClient("{}", configured=False)
     service = OntologyBuildService(runtime)
+    transitions: list[tuple[str, str, str]] = []
+    original_set_phase = service._set_definition_phase
+
+    def record_phase(job_id: str, name: str, status: str, detail: str = "") -> None:
+        transitions.append((name, status, detail))
+        original_set_phase(job_id, name, status, detail)
+
+    monkeypatch.setattr(service, "_set_definition_phase", record_phase)
     job = service.start(
         "sales",
         business_text="合成の全体指示",
@@ -629,6 +637,19 @@ def test_build_job_creates_markdown_draft_and_drops_outside_candidates(
     assert all(step.status == OntologyBuildStepStatus.SUCCEEDED for step in finished.steps)
     assert finished.draft_revision_id and finished.draft_etag
     assert not finished.proposal_ids
+    # auto の 4 段が順に実行中になり、表の数と結合の数を進み具合として報告する（#6457）。
+    started = [name for name, status, _ in transitions if status == "running"]
+    assert list(dict.fromkeys(started)) == ["prepare", "concepts", "joins", "save"]
+    assert ("concepts", "running", "表 1/2") in transitions
+    assert ("concepts", "succeeded", "表 2/2") in transitions
+    assert ("joins", "succeeded", "候補 0 件・確認 0 件") in transitions
+    phases = {phase.name: (phase.status, phase.detail_ja) for phase in finished.definition_phases}
+    assert phases == {
+        "prepare": ("succeeded", ""),
+        "concepts": ("succeeded", "表 2/2"),
+        "joins": ("succeeded", "候補 0 件・確認 0 件"),
+        "save": ("succeeded", ""),
+    }
     layer = parse_layer(finished.markdown_output)
     assert {c.table for c in layer.concepts} == {"APP.ORDERS", "APP.CUSTOMERS"}
     assert layer.business_text == "合成の全体指示"
@@ -733,6 +754,13 @@ def test_build_job_fails_gracefully_when_markdown_draft_save_times_out(
     assert registration.status == OntologyBuildStepStatus.FAILED
     assert registration.detail_ja == "Markdown 下書きの保存に失敗しました。"
     assert "Oracle round-trip timeout" in finished.error_message_ja
+    # 失敗は実際に失敗した段（保存）に付き、前の段は完了のまま（#6457）。
+    assert {phase.name: phase.status for phase in finished.definition_phases} == {
+        "prepare": "succeeded",
+        "concepts": "succeeded",
+        "joins": "succeeded",
+        "save": "failed",
+    }
     assert any("下書き revision を保存しています" in event.message_ja for event in finished.events)
 
 
@@ -2007,7 +2035,7 @@ def test_unexpected_failure_terminalizes_running_steps_and_phases(
 
     def exploding_run(job_id: str, _text: str, _pairs: list[QaPair]) -> None:
         service._update(job_id, lambda item: setattr(item, "status", OntologyBuildStatus.RUNNING))
-        service._set_definition_phase(job_id, "freeze", "running")
+        service._set_definition_phase(job_id, "prepare", "running")
         service._set_step(job_id, first_step, OntologyBuildStepStatus.RUNNING, "処理中")
         raise ValueError("boom")
 
@@ -2026,8 +2054,8 @@ def test_unexpected_failure_terminalizes_running_steps_and_phases(
     assert not [
         phase for phase in failed.definition_phases if phase.status in {"pending", "running"}
     ]
-    freeze = next(phase for phase in failed.definition_phases if phase.name == "freeze")
-    assert freeze.status == "failed"
+    prepare = next(phase for phase in failed.definition_phases if phase.name == "prepare")
+    assert prepare.status == "failed"
 
 
 def test_cancel_profile_jobs_retries_concurrent_progress_write(

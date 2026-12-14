@@ -391,8 +391,12 @@ def build_layer(
     checkpoint: Callable[[], None],
     previous: dict[str, Any] | None = None,
     warnings: list[str] | None = None,
+    phase: Callable[..., None] | None = None,
 ) -> tuple[SemanticLayer, dict[str, str]]:
+    """意味層を作る。phase(name, status, detail) で構築の段の進み具合を報告する（#6457）。"""
     from .ontology_definition_service import definition_fingerprint
+
+    report = phase or (lambda *_args: None)
 
     tables, schema = scoped_tables(runtime, profile_id)
     service = runtime.legacy_service
@@ -436,7 +440,8 @@ def build_layer(
     pairs = accepted
     reused = set()
     concepts = []
-    for t in tables:
+    report("concepts", "running", f"表 0/{len(tables)}")
+    for index, t in enumerate(tables, start=1):
         checkpoint()
         name = catalog_match_key(t.owner, t.table_name)
         signatures[name] = definition_fingerprint(
@@ -453,6 +458,15 @@ def build_layer(
                 concept, naming[name], client, checkpoint, warnings if warnings is not None else []
             )
             concepts.append(concept)
+        report("concepts", "running", f"表 {index}/{len(tables)}")
+    report("concepts", "succeeded", f"表 {len(tables)}/{len(tables)}")
+    confirmed = 0
+
+    def report_joins(status: str = "running") -> None:
+        report("joins", status, f"候補 {len(proposed)} 件・確認 {confirmed} 件")
+
+    proposed: list[SemanticJoin] = []
+    report_joins()
     joins = declared_joins(schema)
     fields = catalog_fields(tables)
     known = {_pair_key(j): j for j in joins}
@@ -483,7 +497,6 @@ def build_layer(
             join.is_default = False
             known[_pair_key(join)] = join
             joins.append(join)
-    proposed = []
     for source, target in qa_joins:
         proposed.append(SemanticJoin(source=source, target=target, evidence=["Q/A の SQL の JOIN"]))
     if client.is_configured() and service._use_oracle_runtime():
@@ -547,6 +560,7 @@ def build_layer(
                             evidence=["名前と説明から選定: " + candidate.reason],
                         )
                     )
+            report_joins()
     if service._use_oracle_runtime() and proposed:
         if sampling_fields is None:
             sampling_fields = _sampling_fields(service, tables)
@@ -568,6 +582,11 @@ def build_layer(
                     j.evidence.append(f"Oracle で結合を確認。異なるキーの含有率 {share:.1%}")
                     joins.append(j)
                     known[key] = j
+                    confirmed += 1
+                    report_joins()
+    report_joins("succeeded")
+    # ここからは ④ 検証・Markdown の下書きの保存（検証の失敗をこの段に付ける）。
+    report("save", "running")
     # 上流と同じく、表の組ごとに宣言 FK を優先し、同順位なら安定した列順で既定を決める。
     groups: dict[tuple[str, ...], list[SemanticJoin]] = defaultdict(list)
     for j in joins:
