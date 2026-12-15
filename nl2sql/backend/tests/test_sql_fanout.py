@@ -141,7 +141,9 @@ BAD = "SELECT SUM(p.AMOUNT) FROM XP p JOIN XC c ON c.PARENT_ID = p.ID"
 GOOD = "SELECT SUM(p.AMOUNT) FROM XP p WHERE EXISTS (SELECT 1 FROM XC c WHERE c.PARENT_ID = p.ID)"
 
 
-def _service(monkeypatch: pytest.MonkeyPatch, outputs: list[str], engine: Any) -> tuple[Any, list]:
+def _service(
+    monkeypatch: pytest.MonkeyPatch, outputs: list[str], engine: Any
+) -> tuple[Any, list[dict[str, Any]]]:
     from app.features.nl2sql.models import SchemaCatalog
     from app.features.nl2sql.service import GeneratedSql, Nl2SqlService
     from app.features.nl2sql.store import MemoryNl2SqlStore
@@ -438,7 +440,10 @@ def test_published_snapshot_carries_layer_keys_to_generation_context(
     )
     saved = workspace.snapshot("sales", release.revision_id)
     assert saved is not None
+    from app.features.nl2sql.ontology_retrieval import RetrievedContext
+
     context = published_context(runtime, "sales", release.revision_id, question="件数")
+    assert isinstance(context, RetrievedContext)
     expected = saved["table_keys"]
     assert expected, (join.cardinality, join.cardinality_evidence)
     assert {
