@@ -254,7 +254,7 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
   送る形は相手の版で選ぶ（#6473）。送る前に Agent card を読み、`supportedInterfaces` に JSON-RPC
   （`protocolBinding: "JSONRPC"`）の v1.x があれば v1.0 の形（header `A2A-Version: 1.0`・method `SendMessage`・role
   `ROLE_USER`・part は `{"text": ...}`。`returnImmediately` は送らず既定の「終わるまで待つ」）、無ければ v0.2 / v0.3 の
-  形（`message/send`・camelCase の `messageId`・`configuration.blocking: true`）。v0.3 の相手には `A2A-Version` を
+  形（`message/send`・camelCase の `messageId`・`configuration.blocking: true`。v0.2 で必須の `acceptedOutputModes` は空）。v0.3 の相手には `A2A-Version` を
   付けない（無ければ 0.3 と扱われる）。仕様と違う要求（v0.3 で snake_case を求めるなど）には合わせない。版で送り先を
   変えない（`supportedInterfaces[].url` に従わない）。v1.0 の結果（`{"task": ...}` / `{"message": ...}`・
   `TASK_STATE_*`・`ROLE_AGENT`・`kind` の無い part）も同じ規則で読む。

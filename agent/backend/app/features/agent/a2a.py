@@ -505,7 +505,8 @@ class A2aConnectionClient:
                     "parts": [{"kind": "text", "text": text}],
                 },
                 # 送ってすぐ受付だけの task を返さず、終わるまで待ってもらう。
-                "configuration": {"blocking": True},
+                # `acceptedOutputModes` は v0.2 で必須（v0.3 は任意）。空は形式を限らない。
+                "configuration": {"blocking": True, "acceptedOutputModes": []},
             }
         payload: JsonObject = {
             "jsonrpc": "2.0",

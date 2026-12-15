@@ -367,7 +367,7 @@ def test_message_response_is_the_answer_text(stub: _StubA2a) -> None:
             "parts": [{"kind": "text", "text": "合成の依頼"}],
         },
         # 終わるまで待つ指定（#6473）。
-        "configuration": {"blocking": True},
+        "configuration": {"blocking": True, "acceptedOutputModes": []},
     }
     # v0.3 の相手には版のヘッダーを付けない（無ければ 0.3 と扱われる）。
     assert "A2A-Version" not in stub.send_requests[0].headers
@@ -620,6 +620,14 @@ def _strict_v03(request: httpx.Request, body: dict[str, Any]) -> dict[str, Any] 
     return None
 
 
+def _strict_v02(request: httpx.Request, body: dict[str, Any]) -> dict[str, Any] | None:
+    """v0.2 の相手: `configuration` を送るなら `acceptedOutputModes` が必須。"""
+    configuration = body["params"].get("configuration")
+    if configuration is not None and "acceptedOutputModes" not in configuration:
+        return _invalid_params("acceptedOutputModes は必須です")
+    return _strict_v03(request, body)
+
+
 def _paf_style(request: httpx.Request, body: dict[str, Any]) -> dict[str, Any] | None:
     """PAF 式の相手: 版のヘッダーが無ければ 0.3 として snake_case を求め、
     `A2A-Version: 1.0` なら v1.0 の形を受け付ける。
@@ -636,12 +644,15 @@ def _paf_style(request: httpx.Request, body: dict[str, Any]) -> dict[str, Any] |
     return None
 
 
-def test_v03_agent_gets_the_official_shape_and_is_asked_to_wait(stub: _StubA2a) -> None:
-    stub.rule = _strict_v03
+@pytest.mark.parametrize("rule", [_strict_v03, _strict_v02])
+def test_v03_agent_gets_the_official_shape_and_is_asked_to_wait(
+    stub: _StubA2a, rule: Callable[[httpx.Request, dict[str, Any]], dict[str, Any] | None]
+) -> None:
+    stub.rule = rule
 
     assert _send(_a2a_config()) == {"status": "completed", "text": "合成の応答"}
     [body] = stub.sent
-    assert body["params"]["configuration"] == {"blocking": True}
+    assert body["params"]["configuration"]["blocking"] is True
 
 
 def test_v1_agent_gets_the_v1_shape(stub: _StubA2a) -> None:
