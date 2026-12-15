@@ -55,9 +55,9 @@ def published_context(
     *,
     question: str = "",
 ) -> str:
-    from .ontology_definition_validation import schema_objects
     from .ontology_markdown_workspace import SNAPSHOT, MarkdownOntologyWorkspace
-    from .ontology_retrieval import RetrievedContext, published_semantic_context
+    from .ontology_retrieval import RetrievedContext
+    from .ontology_semantic_layer import SemanticLayer, layer_table_keys
 
     if not release_id:
         return ""
@@ -76,6 +76,21 @@ def published_context(
     layer = snapshot.get("semantic_layer")
     if not question.strip() or not layer or snapshot.get("republish_notice"):
         return RetrievedContext("", set(), {})
+    result = _context_for_layer(layer, schema_context, allowed_columns, question)
+    if isinstance(result, RetrievedContext):
+        result.table_keys = layer_table_keys(SemanticLayer.model_validate(layer))
+    return result
+
+
+def _context_for_layer(
+    layer: dict[str, Any],
+    schema_context: str,
+    allowed_columns: dict[str, list[str]] | None,
+    question: str,
+) -> str:
+    from .ontology_definition_validation import schema_objects
+    from .ontology_retrieval import RetrievedContext, published_semantic_context
+
     columns = schema_objects(json.loads(schema_context))
     allowed = columns
     if allowed_columns is not None:

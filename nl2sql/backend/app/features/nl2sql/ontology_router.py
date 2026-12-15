@@ -1286,22 +1286,28 @@ class OntologyApiRuntime:
     def published_markdown_for_revision(self, revision_id: str, *, profile_id: str = "") -> str:
         """履歴の表示に使う公開版の意味層の JSON を、runtime の lock を取らずに読む。"""
 
+        layer = self.published_layer_for_revision(revision_id, profile_id=profile_id)
+        return render_layer(layer, for_generation=True) if layer else ""
+
+    def published_layer_for_revision(
+        self, revision_id: str, *, profile_id: str = ""
+    ) -> SemanticLayer | None:
+        """公開版の意味層を、runtime の lock を取らずに読む（無ければ None）。"""
+
         self._ensure_store()
         snapshot_doc = self.store.get_artifact(revision_id)
         if snapshot_doc and snapshot_doc.get("artifact_type") == "ontology_markdown_snapshot":
             if profile_id and snapshot_doc.get("profile_id") != profile_id:
-                return ""
+                return None
             from .ontology_markdown_workspace import MarkdownOntologyWorkspace
 
             snapshot = MarkdownOntologyWorkspace(self).snapshot_from_record(
                 profile_id or str(snapshot_doc["profile_id"]),
                 snapshot_doc,
             )
-            return render_layer(
-                SemanticLayer.model_validate(snapshot["semantic_layer"]), for_generation=True
-            )
+            return SemanticLayer.model_validate(snapshot["semantic_layer"])
         # 公開元と scope を検証できない旧 artifact は管理側に保存したままにする。
-        return ""
+        return None
 
     def draft_markdown_for_revision(self, revision_id: str, *, profile_id: str = "") -> str:
         with self._lock:

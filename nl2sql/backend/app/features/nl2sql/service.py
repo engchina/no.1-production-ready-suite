@@ -512,6 +512,7 @@ from .sample_datasets import SAMPLE_DATA_CONFIRMATION, SAMPLE_DATASETS
 from .schema_constraint_context import schema_constraint_context
 from .select_ai_readiness import SELECT_AI_CREDENTIAL_ENGINES, assert_select_ai_credential_ready
 from .sql_binding import SqlGenerationValidationError, column_binding_findings
+from .sql_fanout import FanoutReport, TableKeys, fanout_report, may_fan_out
 from .sql_lexing import prepare_oracle_query, use_session_current_datetime
 from .sql_semantics import parse_oracle_sql
 from .store import MemoryNl2SqlStore, Nl2SqlStore
@@ -1330,6 +1331,35 @@ _EMPTY_FILTER_GENERATION_INSTRUCTION = (
     "抽出条件が空欄です。WHERE 句、HAVING 句、QUALIFY 句などの抽出条件を追加しないでください。"
     "表名・列名・コメント・schema 説明から値条件を推測しないでください。"
 )
+_FANOUT_BLOCK_REASON = (
+    "生成した SQL は、一対多の結合のあとで同じ値を重複して数えるため、実行していません"
+    "（理由を付けて生成し直しても直りませんでした）。質問を言い換えるか、業務プロファイルの"
+    "意味層で結合の基数を確認してください。"
+)
+_FANOUT_REPAIR_HEADING = "## 前回の SQL を直す"
+
+
+def _fanout_meta(report: FanoutReport) -> dict[str, Any]:
+    meta = {
+        "fanout_violations": [v.message() for v in report.violations],
+        "fanout_notes": [*report.warnings, *report.unchecked],
+    }
+    return {key: value for key, value in meta.items() if value}
+
+
+def _fanout_repair_block(feedback: dict[str, Any]) -> str:
+    """Select AI / Select AI Agent に渡す差し戻し（Direct は sql_validation_feedback で渡す）。"""
+
+    reasons = "\n".join(f"- {v}" for v in feedback.get("violations") or [])
+    return (
+        f"{_FANOUT_REPAIR_HEADING}\n"
+        "前回生成した SQL は実行していません。次の理由を満たすように、同じ質問に答える SQL を"
+        "生成し直してください。\n"
+        f"<rejected_sql>\n{feedback.get('rejected_sql', '')}\n</rejected_sql>\n"
+        f"<reasons>\n{reasons}\n</reasons>"
+    )
+
+
 _EMPTY_FILTER_BLOCK_REASON = (
     "抽出条件が空欄の質問に対して WHERE 条件が生成されたため、SQL を実行しません。"
 )
@@ -4306,12 +4336,13 @@ def _job_progress_generate_details(generated: GeneratedSql) -> ChatProgressStepD
 def _job_progress_safety_details(safety: SafetyReport) -> ChatProgressStepDetails | None:
     """安全性の確認の段階の詳細: 結果・遮断の理由・参照した表と列・警告。"""
 
-    if not safety.safety_checked:
-        result = "確認を省略"
-    elif safety.is_safe:
-        result = "安全"
-    else:
+    # 重複計数の検査（#6480）は安全確認を省いたエンジンでも遮断するので、遮断を先に見る。
+    if not safety.is_safe:
         result = "遮断"
+    elif not safety.safety_checked:
+        result = "確認を省略"
+    else:
+        result = "安全"
     tables = [name for name in safety.referenced_tables if name]
     columns = [name for name in safety.referenced_columns if name]
     return chat_progress_details(
@@ -10395,6 +10426,7 @@ class Nl2SqlService:
         allowed: AllowedObjects,
         log_event: str,
         engine: Nl2SqlEngine | None,
+        check_fanout: bool = True,
     ) -> SqlChatExecuteData:
         """チャットのターンの SQL をチャットの上限で実行する（明示の実行とジョブの中。#1176）。
 
@@ -10412,6 +10444,15 @@ class Nl2SqlService:
         started = time.monotonic()
         analysis = self.analyze_sql(generated_sql, allowed, row_limit, engine=engine)
         analysis = self._apply_empty_filter_generation_guard(question, analysis)
+        if check_fanout and profile_id:
+            try:
+                chat_profile = self.get_profile(profile_id)
+            except (KeyError, ValueError):
+                chat_profile = None
+            if chat_profile is not None:
+                analysis = self._apply_fanout_guard_for_sql(
+                    generated_sql, analysis, chat_profile, allowed
+                )
         if analysis.safety.is_safe:
             execution = self._execute_generated_sql(
                 generated_sql,
@@ -10603,6 +10644,7 @@ class Nl2SqlService:
             engine=generated.engine,
         )
         analysis = self._apply_empty_filter_generation_guard(rewritten, analysis)
+        analysis = self._apply_fanout_guard(analysis, generated.engine_meta)
         timing = TimingEnvelope(
             created_at=created_at,
             started_at=created_at,
@@ -22952,6 +22994,118 @@ class Nl2SqlService:
             return question.strip()
         return self._rewrite_question_preserving_empty_filter(question, profile)
 
+    def _published_layer_keys(self, profile_id: str) -> dict[str, TableKeys]:
+        from .ontology_router import ontology_runtime
+        from .ontology_semantic_layer import layer_table_keys
+
+        if ontology_runtime.legacy_service is not self:
+            return {}
+        release_id = ontology_runtime.published_release_id(profile_id)
+        layer = (
+            ontology_runtime.published_layer_for_revision(release_id, profile_id=profile_id)
+            if release_id
+            else None
+        )
+        return layer_table_keys(layer) if layer else {}
+
+    def _fanout_checker(
+        self,
+        profile: Nl2SqlProfile,
+        allowed: AllowedObjects,
+        catalog: SchemaCatalog | None = None,
+        ontology_context: Any | None = None,
+        *,
+        in_generation: bool = False,
+    ) -> Callable[[str], FanoutReport | None]:
+        """重複計数の検査（#6480）。表と意味層のキーは最初の 1 回だけ読み、再生成で使い回す。
+
+        キーを読めないときは None を返し、検査しないで続ける。
+        """
+
+        inputs: list[tuple[list[SchemaTable], dict[str, TableKeys]] | None] = []
+
+        def check(sql: str) -> FanoutReport | None:
+            if not may_fan_out(sql):
+                return FanoutReport()
+            if not inputs:
+                try:
+                    tables = (catalog or self._generation_schema_catalog(profile, allowed)).tables
+                    # 生成では、生成に渡した公開版の意味層の基数を使う（読み直さない）。
+                    keys = (
+                        dict(getattr(ontology_context, "table_keys", None) or {})
+                        if in_generation
+                        else self._published_layer_keys(profile.id)
+                    )
+                    inputs.append((list(tables), keys))
+                except Exception:
+                    logger.warning("nl2sql_fanout_check_unavailable", exc_info=True)
+                    inputs.append(None)
+            loaded = inputs[0]
+            if loaded is None:
+                return None
+            try:
+                return fanout_report(sql, *loaded)
+            except Exception:
+                logger.warning("nl2sql_fanout_check_unavailable", exc_info=True)
+                return None
+
+        return check
+
+    def _apply_fanout_guard_for_sql(
+        self, sql: str, analysis: AnalyzeData, profile: Nl2SqlProfile, allowed: AllowedObjects
+    ) -> AnalyzeData:
+        """生成の結果を持たない実行（チャットの明示の実行）で、検査をやり直して止める。"""
+
+        if not analysis.safety.is_safe:
+            return analysis
+        report = self._fanout_checker(profile, allowed)(sql)
+        if report is None:
+            return analysis
+        return self._apply_fanout_guard(analysis, _fanout_meta(report))
+
+    def _apply_fanout_guard(self, analysis: AnalyzeData, meta: dict[str, Any]) -> AnalyzeData:
+        """一対多の結合のあとの重複計数を、3 エンジンとも実行の前に止める（#6480・D-6480）。
+
+        生成（`_generate_sql`）が付けた `fanout_violations`（差し戻した後も残った違反）と
+        `fanout_notes`（強制されない一意制約だけで決まる・キーが分からない形）を使う。
+        Select AI / Select AI Agent の安全確認の省略（#1523）とは別の層。違反は SQL を見せて
+        実行しない。
+        """
+
+        if not analysis.safety.is_safe:
+            return analysis
+        violations = [str(v) for v in meta.get("fanout_violations") or []]
+        notes = [str(n) for n in meta.get("fanout_notes") or []]
+        if not violations:
+            if not notes:
+                return analysis
+            safety = analysis.safety.model_copy(
+                update={"warnings": self._merge_unique_strings(analysis.safety.warnings, notes)}
+            )
+            return analysis.model_copy(update={"safety": safety})
+        details = [v.partition(": ")[2] or v for v in violations]
+        safety = analysis.safety.model_copy(
+            update={
+                "is_safe": False,
+                "blocked_reason": _FANOUT_BLOCK_REASON,
+                "warnings": self._merge_unique_strings(
+                    analysis.safety.warnings, [_FANOUT_BLOCK_REASON, *details, *notes]
+                ),
+            }
+        )
+        return analysis.model_copy(
+            update={
+                "safety": safety,
+                "explanation": "\n".join([_FANOUT_BLOCK_REASON, *details]),
+                "executable_sql": "",
+                "risk_level": "high",
+                "risk_findings": self._merge_unique_strings(analysis.risk_findings, details),
+                "recommendations": self._merge_unique_strings(
+                    [_FANOUT_BLOCK_REASON], analysis.recommendations
+                ),
+            }
+        )
+
     def _apply_empty_filter_generation_guard(
         self, question: str, analysis: AnalyzeData
     ) -> AnalyzeData:
@@ -24377,10 +24531,11 @@ class Nl2SqlService:
                 engine=generated.engine,
             )
             analysis = self._apply_empty_filter_generation_guard(rewritten, analysis)
-            if not analysis.safety.safety_checked:
-                stage_trace.set_status("skipped")
-            elif not analysis.safety.is_safe:
+            analysis = self._apply_fanout_guard(analysis, generated.engine_meta)
+            if not analysis.safety.is_safe:
                 stage_trace.set_status("failed")
+            elif not analysis.safety.safety_checked:
+                stage_trace.set_status("skipped")
             stage_trace.set_display(
                 # 安全性の確認の補足は参照した表（省略したときは省略の印も。#1523）。
                 params=_job_progress_safety_params(analysis.safety)
@@ -24480,6 +24635,8 @@ class Nl2SqlService:
                     allowed=allowed,
                     log_event="nl2sql_job_execute_sql_failed",
                     engine=generated.engine,
+                    # ジョブの中では生成の段の検査（_apply_fanout_guard）が済んでいる。
+                    check_fanout=False,
                 )
                 safety = analysis.safety
                 executable = chat_execution.executable_sql or analysis.executable_sql
@@ -25087,6 +25244,8 @@ class Nl2SqlService:
         """
         feedback: dict[str, Any] | None = None
         rejected_sql = ""
+        rejected_fanout = False
+        check_fanout: Callable[[str], FanoutReport | None] | None = None
         rejected_bindings: list[BindingDiagnostic] | None = None
         for attempt in range(2):
             if before_attempt is not None:
@@ -25207,7 +25366,26 @@ class Nl2SqlService:
                                     )
                                 diagnostic["native_keyword_metadata"] = native
                             oracle_diagnostics.append(diagnostic)
+            fanout: FanoutReport | None = None
             if not findings:
+                if check_fanout is None:
+                    check_fanout = self._fanout_checker(
+                        profile,
+                        allowed,
+                        generated.schema_catalog,
+                        ontology_context,
+                        in_generation=True,
+                    )
+                fanout = check_fanout(generated.generated_sql)
+                if fanout is not None and fanout.violations and attempt == 0:
+                    findings = [v.message() for v in fanout.violations]
+                elif fanout is not None:
+                    # 2 回目も残った違反は、実行の前の検査（_apply_fanout_guard）が止める。
+                    generated.engine_meta.update(_fanout_meta(fanout))
+            if not findings:
+                if rejected_fanout:
+                    generated.engine_meta["fanout_regenerated"] = True
+                    generated.engine_meta["fanout_rejected_sql"] = rejected_sql
                 if generated.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT and rejected_sql:
                     generated.engine_meta["sql_validation_attempts"] = attempt + 1
                     generated.engine_meta["sql_validation_rejected_sql"] = rejected_sql
@@ -25225,6 +25403,7 @@ class Nl2SqlService:
                         )
                 return generated
             rejected_sql = generated.generated_sql
+            rejected_fanout = bool(fanout and fanout.violations)
             if had_binding_findings:
                 rejected_bindings = binding_diagnostics
             feedback = {
@@ -25232,6 +25411,8 @@ class Nl2SqlService:
                 "rejected_sql": rejected_sql,
                 "violations": findings,
             }
+            if rejected_fanout:
+                feedback["fanout"] = True
             if oracle_diagnostics:
                 feedback["oracle_diagnostics"] = oracle_diagnostics
             if binding_diagnostics:
@@ -25341,6 +25522,15 @@ class Nl2SqlService:
                     "ontology_context_applied": True,
                     "ontology_context_instruction_length": len(ontology_instructions),
                 }
+            )
+        if (
+            generation_feedback
+            and generation_feedback.get("fanout")
+            and engine in {Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT}
+        ):
+            # 重複計数の差し戻しは 3 エンジンとも 1 回（#6480）。Select AI は質問の後に付ける。
+            runtime_question = "\n\n".join(
+                [runtime_question, _fanout_repair_block(generation_feedback)]
             )
         if self._use_oracle_runtime() and engine in {
             Nl2SqlEngine.SELECT_AI,

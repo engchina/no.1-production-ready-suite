@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal, cast
 
 import sqlglot
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, traverse_scope
@@ -18,6 +18,7 @@ from sqlglot.optimizer.scope import Scope, traverse_scope
 from .models import SchemaTable
 from .object_identity import catalog_match_key, split_match_key
 from .ontology_sql_validation import physical_column, physical_table, validated_sql
+from .sql_fanout import TableKeys
 
 
 class _Model(BaseModel):
@@ -55,12 +56,28 @@ class Concept(Label):
     embedding: list[float] = Field(default_factory=list)
 
 
+Cardinality = Literal["one_to_one", "many_to_one", "one_to_many", "unknown"]
+CardinalityEvidence = Literal["declared_constraint", "data_check", "manual"]
+
+
 class SemanticJoin(_Model):
     source: list[str] = Field(min_length=1)
     target: list[str] = Field(min_length=1)
     evidence: list[str] = Field(min_length=1)
     verified: Literal[True] = True
     is_default: bool = False
+    # source から見た target の行数（#6480・D-6480）。構築は強制された主キー・一意制約
+    # （declared_constraint）か実データの一意（data_check）で決め、管理者は manual で書く。
+    cardinality: Cardinality = "unknown"
+    cardinality_evidence: CardinalityEvidence | None = None
+
+    @model_validator(mode="after")
+    def _cardinality_has_evidence(self) -> SemanticJoin:
+        if (self.cardinality == "unknown") != (self.cardinality_evidence is None):
+            raise ValueError(
+                "基数（cardinality）と根拠（cardinality_evidence）は両方書くか両方省きます。"
+            )
+        return self
 
 
 class ExampleQuestion(_Model):
@@ -133,6 +150,76 @@ def parse_layer(text: str) -> SemanticLayer:
         raise ValueError(
             f"意味層の JSON の項目「{where}」を確認してください（{error['msg']}）。"
         ) from exc
+
+
+def _split_column(key: str) -> tuple[str, str]:
+    parts = split_match_key(key)
+    return ".".join(parts[:-1]), parts[-1]
+
+
+def stamp_cardinality(joins: Sequence[SemanticJoin], tables: Sequence[SchemaTable]) -> None:
+    """管理者が書いた基数（manual）は残し、ほかは強制された制約か実データの一意から決める。"""
+
+    declared: dict[str, list[frozenset[str]]] = defaultdict(list)
+    measured: dict[str, list[frozenset[str]]] = defaultdict(list)
+    for table in tables:
+        name = catalog_match_key(table.owner, table.table_name)
+        for c in table.constraint_details:
+            if (
+                c.constraint_type in {"P", "U"}
+                and c.columns
+                and c.status.upper() == "ENABLED"
+                and (c.validated or "VALIDATED").upper() == "VALIDATED"
+            ):
+                declared[name].append(frozenset(catalog_match_key(col) for col in c.columns))
+        for col in table.columns:
+            if col.profile and col.profile.is_unique:
+                measured[name].append(frozenset({catalog_match_key(col.column_name)}))
+
+    def unique(columns: list[str]) -> CardinalityEvidence | None:
+        split = [_split_column(k) for k in columns]
+        table = split[0][0]
+        if any(t != table for t, _ in split):
+            return None
+        names = {c for _, c in split}
+        if any(k <= names for k in declared[table]):
+            return "declared_constraint"
+        if any(k <= names for k in measured[table]):
+            return "data_check"
+        return None
+
+    for join in joins:
+        if join.cardinality_evidence == "manual":
+            continue
+        to_target, to_source = unique(join.target), unique(join.source)
+        if to_target and to_source:
+            join.cardinality, evidence = "one_to_one", to_target
+            if to_source == "data_check":
+                evidence = "data_check"
+        elif to_target:
+            join.cardinality, evidence = "many_to_one", to_target
+        elif to_source:
+            join.cardinality, evidence = "one_to_many", to_source
+        else:
+            join.cardinality, evidence = "unknown", None
+        join.cardinality_evidence = evidence
+
+
+def layer_table_keys(layer: SemanticLayer) -> dict[str, TableKeys]:
+    """意味層の基数を、重複計数の検査が使う表ごとの一意のキーにする。"""
+
+    keys: dict[str, TableKeys] = defaultdict(TableKeys)
+    for join in layer.joins:
+        unique_sides = {
+            "one_to_one": [join.source, join.target],
+            "many_to_one": [join.target],
+            "one_to_many": [join.source],
+        }.get(join.cardinality, [])
+        for side in unique_sides:
+            split = [_split_column(k) for k in side]
+            if len({t for t, _ in split}) == 1:
+                keys[split[0][0]].confirmed.append(frozenset(c for _, c in split))
+    return dict(keys)
 
 
 def catalog_fields(tables: Sequence[SchemaTable]) -> dict[str, tuple[SchemaTable, str]]:
