@@ -261,7 +261,12 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             "graph",
             "semantic_layer",
         )
-        return {**{k: value[k] for k in fields}, "definitions": [], "artifacts": {}}
+        return {
+            **{k: value[k] for k in fields},
+            "table_keys": value.get("table_keys") or {},
+            "definitions": [],
+            "artifacts": {},
+        }
 
     def _read(self, profile_id: str, identity: str, kind: str) -> dict[str, Any]:
         return self._value(self.document(profile_id, identity, kind))
@@ -708,7 +713,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             scoped_tables,
         )
         from .ontology_semantic_graph import semantic_graph
-        from .ontology_semantic_layer import SemanticLayer
+        from .ontology_semantic_layer import SemanticLayer, layer_table_keys
 
         layer = SemanticLayer.model_validate(value["semantic_layer"])
         tables, schema = scoped_tables(self.runtime, profile_id)
@@ -787,6 +792,13 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                 **management,
                 "graph": runtime_graph.model_dump(mode="json"),
                 "semantic_layer": safe.model_dump(mode="json"),
+                # 生成用の表現は宣言した結合だけを持つので、確認した結合の基数から得た一意のキー
+                # （表と列の名前だけ）を別に載せる。重複計数の検査だけが使い、モデルには渡さない
+                # （#6480・D-6480）。
+                "table_keys": {
+                    name: sorted(sorted(key) for key in keys.confirmed)
+                    for name, keys in layer_table_keys(layer).items()
+                },
             }
         )
         snapshot["result_format_units"] = public_result_units(

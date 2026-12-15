@@ -22987,7 +22987,6 @@ class Nl2SqlService:
         self,
         profile: Nl2SqlProfile,
         allowed: AllowedObjects,
-        catalog: SchemaCatalog | None,
         ontology_context: Any | None,
     ) -> Callable[[str], FanoutReport | None]:
         """重複計数の検査（#6480）。表と意味層のキーは最初の 1 回だけ読み、再生成で使い回す。
@@ -23002,7 +23001,9 @@ class Nl2SqlService:
                 return FanoutReport()
             if not inputs:
                 try:
-                    tables = (catalog or self._generation_schema_catalog(profile, allowed)).tables
+                    # 生成方法ごとにモデルへ見せる辞書（列の採取を外したもの）ではなく、
+                    # 業務プロファイルの範囲の辞書から制約と列の採取を読む。
+                    tables = self._generation_schema_catalog(profile, allowed).tables
                     # 意味層のキーは、生成に渡した公開版の文脈から使う（読み直さない）。
                     keys = dict(getattr(ontology_context, "table_keys", None) or {})
                     inputs.append((list(tables), keys))
@@ -25324,12 +25325,7 @@ class Nl2SqlService:
             fanout: FanoutReport | None = None
             if not findings:
                 if check_fanout is None:
-                    check_fanout = self._fanout_checker(
-                        profile,
-                        allowed,
-                        generated.schema_catalog,
-                        ontology_context,
-                    )
+                    check_fanout = self._fanout_checker(profile, allowed, ontology_context)
                 fanout = check_fanout(generated.generated_sql)
                 if fanout is not None and fanout.violations and attempt == 0:
                     findings = [v.message() for v in fanout.violations]

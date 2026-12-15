@@ -57,7 +57,7 @@ def published_context(
 ) -> str:
     from .ontology_markdown_workspace import SNAPSHOT, MarkdownOntologyWorkspace
     from .ontology_retrieval import RetrievedContext
-    from .ontology_semantic_layer import SemanticLayer, layer_table_keys
+    from .sql_fanout import TableKeys
 
     if not release_id:
         return ""
@@ -78,7 +78,10 @@ def published_context(
         return RetrievedContext("", set(), {})
     result = _context_for_layer(layer, schema_context, allowed_columns, question)
     if isinstance(result, RetrievedContext):
-        result.table_keys = layer_table_keys(SemanticLayer.model_validate(layer))
+        result.table_keys = {
+            name: TableKeys(confirmed=[frozenset(key) for key in keys])
+            for name, keys in (snapshot.get("table_keys") or {}).items()
+        }
     return result
 
 

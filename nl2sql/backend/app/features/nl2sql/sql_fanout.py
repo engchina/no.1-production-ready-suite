@@ -85,13 +85,6 @@ def _conjuncts(node: exp.Expression | None) -> list[exp.Expression]:
     )
 
 
-def _is_fixed_value(node: exp.Expression) -> bool:
-    # 1 行の値（定数・bind・スカラーの部分問い合わせ）と等しい列は、1 つの値に定まる。
-    return isinstance(node, (exp.Literal, exp.Placeholder, exp.Parameter, exp.Subquery)) or (
-        isinstance(node, exp.Neg) and isinstance(node.this, exp.Literal)
-    )
-
-
 def _derived_keys(scope: Scope) -> list[frozenset[str]] | None:
     select = scope.expression
     if not isinstance(select, exp.Select):
@@ -177,18 +170,35 @@ def _check_scope(
     if not aggregates:
         return
     bound: dict[str, set[str]] = {alias: set() for alias in sources}
+    outer: dict[str, set[str]] = {}
     for join in select.args.get("joins") or []:
+        joined = {alias: set(columns) for alias, columns in bound.items()}
         for term in _conjuncts(join.args.get("on")):
-            _bind(term, bound)
+            _bind(term, joined)
         for column in join.args.get("using") or []:
             token = identifier_token(column)
-            for alias in bound:
-                bound[alias].add(token)
+            for alias in joined:
+                joined[alias].add(token)
+        alias = join.this.alias_or_name
+        if join.side == "LEFT" and alias in joined:
+            outer[alias] = joined[alias] - bound[alias]
+        bound = joined
     where = select.args.get("where")
+    # 外部結合した表の結合の列が NULL の行だけを残す（反結合）なら、その表は行を増やさない。
+    anti = {
+        term.this.table
+        for term in _conjuncts(where.this if where is not None else None)
+        if isinstance(term, exp.Is)
+        and isinstance(term.expression, exp.Null)
+        and isinstance(term.this, exp.Column)
+        and identifier_token(term.this.this) in outer.get(term.this.table, set())
+    }
     for term in _conjuncts(where.this if where is not None else None):
         _bind(term, bound)
 
     def uniqueness(alias: str) -> tuple[Uniqueness, str]:
+        if alias in anti:
+            return "unique", alias
         source = sources[alias][1]
         if isinstance(source, Scope):
             derived = _derived_keys(source)
@@ -250,7 +260,7 @@ def _bind(term: exp.Expression, bound: dict[str, set[str]]) -> None:
     for column, other in ((left, right), (right, left)):
         if not isinstance(column, exp.Column) or column.table not in bound:
             continue
-        if (isinstance(other, exp.Column) and other.table != column.table) or _is_fixed_value(
-            other
-        ):
+        # もう片側が自分の表の列を含まない式（別の表の列・関数で包んだ列・定数・bind・
+        # スカラーの部分問い合わせ）なら、相手の 1 行に対して自分の列の値は 1 つに定まる。
+        if all(c.table and c.table != column.table for c in other.find_all(exp.Column)):
             bound[column.table].add(identifier_token(column.this))
