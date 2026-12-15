@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +126,8 @@ class _StubA2a:
         self.card_status = 200
         self.send_status: int | None = None
         self.outcomes: list[dict[str, Any] | int | Exception] = []
+        # 受け付けるかを決める相手の規則（`error` を返せば拒否。#6473 の版ごとの相手）。
+        self.rule: Callable[[httpx.Request, dict[str, Any]], dict[str, Any] | None] | None = None
         self.card_requests: list[httpx.Request] = []
         self.send_requests: list[httpx.Request] = []
 
@@ -143,6 +145,8 @@ class _StubA2a:
         if isinstance(outcome, httpx.ConnectError):
             raise outcome
         self.send_requests.append(request)
+        if self.rule is not None and (rejected := self.rule(request, json.loads(request.content))):
+            outcome = rejected
         if isinstance(outcome, Exception):
             raise outcome
         if isinstance(outcome, int):
@@ -361,8 +365,12 @@ def test_message_response_is_the_answer_text(stub: _StubA2a) -> None:
             "role": "user",
             "messageId": "op_synthetic",
             "parts": [{"kind": "text", "text": "合成の依頼"}],
-        }
+        },
+        # 終わるまで待つ指定（#6473）。
+        "configuration": {"blocking": True},
     }
+    # v0.3 の相手には版のヘッダーを付けない（無ければ 0.3 と扱われる）。
+    assert "A2A-Version" not in stub.send_requests[0].headers
     # 送り先は接続の endpoint（Agent card の `url` へは送らない）。
     assert str(stub.send_requests[0].url) == ENDPOINT
 
@@ -572,13 +580,177 @@ def test_cancelled_run_does_not_send(stub: _StubA2a) -> None:
     assert stub.sent == []
 
 
+# ---- 相手の版（#6473）---------------------------------------------------------------------------
+
+V1_CARD: dict[str, Any] = {
+    "name": "合成の Agent B",
+    "description": "合成の v1.0 の Agent。",
+    "version": "1.0.0",
+    "supportedInterfaces": [
+        {
+            "url": "https://other.example.test/rpc",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0",
+        }
+    ],
+}
+
+
+def _v1_task(state: str, *, text: str = "", artifact: str = "") -> dict[str, Any]:
+    status: dict[str, Any] = {"state": state}
+    if text:
+        status["message"] = {"role": "ROLE_AGENT", "messageId": "m-2", "parts": [{"text": text}]}
+    task: dict[str, Any] = {"id": "t-1", "contextId": "c-1", "status": status}
+    if artifact:
+        task["artifacts"] = [
+            {"artifactId": "a-1", "parts": [{"text": artifact}, {"url": "https://x.test/f"}]}
+        ]
+    return {"result": {"task": task}}
+
+
+def _invalid_params(message: str) -> dict[str, Any]:
+    return {"error": {"code": -32602, "message": message}}
+
+
+def _strict_v03(request: httpx.Request, body: dict[str, Any]) -> dict[str, Any] | None:
+    """公式の v0.3 の形（camelCase の `messageId`・`kind`）だけを受け付ける相手。"""
+    message = body["params"]["message"]
+    if body["method"] != "message/send" or "messageId" not in message or "kind" not in message:
+        return _invalid_params("v0.3 の形ではありません")
+    return None
+
+
+def _paf_style(request: httpx.Request, body: dict[str, Any]) -> dict[str, Any] | None:
+    """PAF 式の相手: 版のヘッダーが無ければ 0.3 として snake_case を求め、
+    `A2A-Version: 1.0` なら v1.0 の形を受け付ける。
+    """
+    message = body["params"]["message"]
+    if request.headers.get("A2A-Version") == "1.0":
+        if body["method"] != "SendMessage" or message.get("role") != "ROLE_USER":
+            return _invalid_params("v1.0 の形ではありません")
+        if body["params"].get("configuration", {}).get("returnImmediately"):
+            return {"result": {"task": {"id": "t-1", "status": {"state": "TASK_STATE_SUBMITTED"}}}}
+        return None
+    if {"messageId", "contextId", "taskId"} & set(message):
+        return _invalid_params("A2A Protocol 0.3 requires official snake_case fields.")
+    return None
+
+
+def test_v03_agent_gets_the_official_shape_and_is_asked_to_wait(stub: _StubA2a) -> None:
+    stub.rule = _strict_v03
+
+    assert _send(_a2a_config()) == {"status": "completed", "text": "合成の応答"}
+    [body] = stub.sent
+    assert body["params"]["configuration"] == {"blocking": True}
+
+
+def test_v1_agent_gets_the_v1_shape(stub: _StubA2a) -> None:
+    """card が JSON-RPC の v1.0 を示す相手には v1.0 の形で送り、終わるまで待つ（既定）。"""
+    stub.card = V1_CARD
+    stub.rule = _paf_style
+    stub.outcomes = [_v1_task("TASK_STATE_COMPLETED", text="状態の文", artifact="成果物の本文")]
+
+    output = _send(_a2a_config(), "合成の依頼", message_id="op_v1", trace_id="call-v1")
+
+    assert output == {
+        "status": "completed",
+        "text": "成果物の本文",
+        "content_omitted": [{"type": "url", "count": 1}],
+    }
+    [request] = stub.send_requests
+    assert request.headers["A2A-Version"] == "1.0"
+    assert str(request.url) == ENDPOINT
+    assert json.loads(request.content) == {
+        "jsonrpc": "2.0",
+        "id": "call-v1",
+        "method": "SendMessage",
+        "params": {
+            "message": {
+                "role": "ROLE_USER",
+                "messageId": "op_v1",
+                "parts": [{"text": "合成の依頼"}],
+            }
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("outcome", "expected"),
+    [
+        (
+            {"result": {"message": {"role": "ROLE_AGENT", "parts": [{"text": "直接の答え"}]}}},
+            {"status": "completed", "text": "直接の答え"},
+        ),
+        (
+            _v1_task("TASK_STATE_COMPLETED", text="状態の文"),
+            {"status": "completed", "text": "状態の文"},
+        ),
+        (_v1_task("TASK_STATE_INPUT_REQUIRED", text="期間は？"), {"status": "input_required"}),
+        (_v1_task("TASK_STATE_WORKING"), {"status": "incomplete"}),
+    ],
+)
+def test_v1_results_are_read(
+    stub: _StubA2a, outcome: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    stub.card = V1_CARD
+    stub.outcomes = [outcome]
+
+    output = _send(_a2a_config())
+
+    assert {key: output[key] for key in expected} == expected
+
+
+def test_v1_failed_task_is_a_tool_error(stub: _StubA2a) -> None:
+    stub.card = V1_CARD
+    stub.outcomes = [_v1_task("TASK_STATE_AUTH_REQUIRED", text="合成の理由")]
+
+    with pytest.raises(ExternalToolError) as raised:
+        _send(_a2a_config())
+
+    assert raised.value.code == "a2a.task_failed"
+    assert raised.value.details["task_state"] == "auth-required"
+    assert raised.value.details["method"] == "SendMessage"
+
+
+def test_v1_version_is_shown_from_the_supported_interfaces(stub: _StubA2a) -> None:
+    stub.card = {
+        **V1_CARD,
+        "supportedInterfaces": [
+            {"protocolBinding": "GRPC", "protocolVersion": "1.0"},
+            {"protocolBinding": "JSONRPC", "protocolVersion": "0.3"},
+            {"protocolBinding": "JSONRPC", "protocolVersion": "1.0"},
+            "形の違う項目",
+        ],
+    }
+
+    card = A2aConnectionClient(_a2a_config()).agent_card()
+
+    assert card.protocol_version == "0.3, 1.0"
+    assert card.uses_v1 is True
+
+
+def test_card_without_a_jsonrpc_v1_interface_uses_v03(stub: _StubA2a) -> None:
+    """v1.0 の JSON-RPC が無ければ（gRPC だけ・0.3 だけ）v0.3 の形で送る。"""
+    stub.card = {
+        **V1_CARD,
+        "supportedInterfaces": [
+            {"protocolBinding": "GRPC", "protocolVersion": "1.0"},
+            {"protocolBinding": "JSONRPC", "protocolVersion": "0.3"},
+        ],
+    }
+    stub.rule = _strict_v03
+
+    assert _send(_a2a_config())["status"] == "completed"
+    assert stub.sent[0]["method"] == "message/send"
+
+
 # ---- 認証 -------------------------------------------------------------------------------------
 
 
 def test_oci_signature_signs_the_card_and_the_message(stub: _StubA2a, oci_api_key: str) -> None:
     config = _a2a_config(auth_mode="oci_signature", base_url=AIDP_ENDPOINT)
 
-    A2aConnectionClient(config).list_tools()
+    # 送る前に版を決めるため Agent card を読む（#6473）。
     _send(config)
 
     [card_request] = stub.card_requests
