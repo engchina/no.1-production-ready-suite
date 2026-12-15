@@ -170,7 +170,7 @@ def test_expired_worker_does_not_save_draft_and_retry_builds_semantic_layer(
         OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS,
     }, result.error_message_ja
     assert len(client.calls) == before
-    assert rt.ontology_markdown_state("sales").draft_markdown
+    assert rt.ontology_markdown_state("sales").draft_layer_json
 
 
 def test_reader_does_not_expose_terminal_cache_before_commit(

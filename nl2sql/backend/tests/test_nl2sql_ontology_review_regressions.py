@@ -77,10 +77,10 @@ def test_builds_do_not_copy_another_profiles_concepts(
         job = service.get(queued.id)
         assert job is not None and job.status == "succeeded", job
         other = "SupportPrivate" if profile_id == "sales" else "SalesPrivate"
-        assert other not in job.markdown_output
-        assert concept in job.markdown_output
+        assert other not in job.layer_json_output
+        assert concept in job.layer_json_output
         if concept == "SalesNew":
-            assert "SalesPrivate" not in job.markdown_output
+            assert "SalesPrivate" not in job.layer_json_output
         if restart:
             rt = OntologyApiRuntime(legacy_service=legacy, store=rt.store)
             service = OntologyBuildService(rt)
@@ -198,7 +198,7 @@ def test_sql_context_retains_published_metric_contract(snapshot_format: str) -> 
     assert json.dumps(metric.metadata, sort_keys=True) == original
     # Markdown の後半が prompt 上限で切れても正式指標の条件は残り、別指標の
     # 条件を全体 WHERE として合成しない。
-    context.llm_markdown = "x" * 13000 + "\nAPP.ORDERS.AMOUNT > 1000"
+    context.llm_context = "x" * 13000 + "\nAPP.ORDERS.AMOUNT > 1000"
     context.metric_definitions.append(
         result.model_copy(
             update={

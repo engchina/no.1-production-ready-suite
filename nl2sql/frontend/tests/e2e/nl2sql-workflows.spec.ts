@@ -15928,10 +15928,10 @@ test("実行中 DB 構造再取得を全10ルートと再読込後に復元し�
   await page.route("**/api/nl2sql/profiles/*/ontology-source-documents**", (route) =>
     fulfillJson(route, { source_documents: [] })
   );
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, {
-      draft_markdown: "",
-      published_markdown: "",
+      draft_layer_json: "",
+      published_layer_json: "",
       draft_revision: null,
       published_revision: null,
       draft_etag: "",

@@ -53,9 +53,9 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 `backend/tests/test_async_route_concurrency_contract.py` が `backend/app/**/router.py` を AST で走査し、route-decorated `async def` が同期 service/Oracle/file/SDK 呼び出しを直接行わないことを検査する。
 新しい async route を追加してこのテストが落ちた場合は、route を `def` に変えるか、同期呼び出しを `await run_sync_io(...)` に移す。
 
-## Markdown 公開準備の実行期限と中断
+## 意味層の下書きの公開準備の実行期限と中断
 
-- Markdown 公開前の解析ジョブは成果物を状態の正本とし、`jobs` の状態を開始時・終了時・取得時に同期する。
+- 下書きの公開前の確認ジョブは成果物を状態の正本とし、`jobs` の状態を開始時・終了時・取得時に同期する。
 - `NL2SQL_ONTOLOGY_PREPARATION_TIMEOUT_SECONDS`（既定 600 秒）は待機時間を含む期限。Enterprise AI の解析は自動再送せず、残り時間を HTTP timeout に渡す。
 - in-process で開始した解析は shutdown 時に off-loop で `PREPARATION_INTERRUPTED` として終了させてから DB pool を閉じる。起動時の DB 接続は行わない。
 - 強制終了や旧版が残した `queued` / `running` は、状態取得時に期限を確認して `PREPARATION_TIMEOUT` に収束する。旧レコードは作成日時と設定値から期限を求める。
@@ -81,7 +81,7 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 ## 旧 Ontology 公開・推論・実データ検証
 
 - 旧方式の OWL 2 RL 推論・SHACL 検証の公開ジョブ（`publish`）と旧実データ検証ジョブ（`definition_validation`）は退役した（#6458）。worker は残りの job を `ONTOLOGY_JOB_TYPE_UNSUPPORTED` で失敗にし、再 claim しない。
-- `GET /ontology-publish/{id}` は Markdown の公開 snapshot だけを返し、それ以外の id は 404 にする。
+- `GET /ontology-publish/{id}` は意味層の公開 snapshot だけを返し、それ以外の id は 404 にする。
 
 ## Select AI DB Profile 一覧更新
 
@@ -116,7 +116,7 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 | Ontology AI 構築 | deadline / heartbeat lease / 実行 ID。中断を表示し、入力と checkpoint を保持した明示的 retry | #636 / #641 |
 | 旧公開・推論 | deadline / 実行 ID。既に公開された revision の receipt を照合し、公開操作を繰り返さない | #637 / #642 |
 | 旧実データ検証 | deadline / 実行 ID / ETag。保存済み report receipt で回復し、SQL を再送しない | #638 / #644 |
-| Markdown 公開準備 | deadline / shutdown / ETag。解析の自動再送なし | #633 / #634、`test_nl2sql_markdown_preparation_lifecycle.py` |
+| 下書きの公開準備 | deadline / shutdown / ETag。解析の自動再送なし | #633 / #634、`test_nl2sql_markdown_preparation_lifecycle.py` |
 | SQL 生成評価 | lease / worker / attempt による条件付き保存。中断 attempt を timeout と記録し、遅着結果を破棄 | `test_nl2sql_quality_evaluation.py` |
 | 合成データ生成 | Oracle operation / session を照合。確認不能時は状態不明を表示し、生成呼び出しを再送しない | `test_nl2sql_synthetic_runs.py` |
 

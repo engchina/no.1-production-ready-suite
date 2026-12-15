@@ -144,6 +144,6 @@ class TestMarkdownArtifactEtagGuard:
                 markdown="# draft",
                 expected_etag="stale-etag",
             )
-        assert "ONTOLOGY_MARKDOWN_ARTIFACT_MISSING" in str(
+        assert "SEMANTIC_LAYER_DRAFT_MISSING" in str(
             getattr(exc_info.value, "code", "") or exc_info.value
         )

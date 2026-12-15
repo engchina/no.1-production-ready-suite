@@ -270,7 +270,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_metadata_sql_concurrency: int = Field(default=4, ge=1, le=16)
     # Embedding の要求（96 件ずつ。Feedback の索引・質問分類の学習・オントロジーの埋め込み）。
     nl2sql_embedding_concurrency: int = Field(default=2, ge=1, le=8)
-    # 公開前の Markdown 解析は自動再送せず、待機時間を含む期限を永続化する。
+    # 公開前の下書きの確認は自動再送せず、待機時間を含む期限を永続化する。
     nl2sql_ontology_preparation_timeout_seconds: float = Field(default=600.0, gt=0)
     nl2sql_ontology_worker_poll_seconds: float = 1.0
     nl2sql_ontology_worker_claim_timeout_seconds: float = 3900.0

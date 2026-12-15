@@ -163,14 +163,14 @@ function markdownStateHasDraft(
 }
 
 function buildJobMarkdownSignalMessages(job: OntologyBuildJob): string[] {
-  // 新 backend は機械可読コード MARKDOWN_DRAFT_UPDATED を付与する。
+  // 新 backend は機械可読コード SEMANTIC_LAYER_DRAFT_UPDATED を付与する。
   // 文言正規表現は旧 job(コード無し)向けの互換フォールバック。
   const codedSignals = [
-    ...job.steps.filter((step) => step.code === "MARKDOWN_DRAFT_UPDATED").map(
+    ...job.steps.filter((step) => step.code === "SEMANTIC_LAYER_DRAFT_UPDATED").map(
       (step) => step.detail_ja ?? ""
     ),
     ...(job.events ?? [])
-      .filter((event) => event.code === "MARKDOWN_DRAFT_UPDATED")
+      .filter((event) => event.code === "SEMANTIC_LAYER_DRAFT_UPDATED")
       .map((event) => event.message_ja),
   ].filter(Boolean);
   if (codedSignals.length > 0) return codedSignals;
@@ -185,7 +185,7 @@ function buildJobDraftRefreshSignature(job: OntologyBuildJob): string {
   const hasDraftSignal = Boolean(
     job.draft_revision_id ||
       job.draft_etag ||
-      job.markdown_output?.trim() ||
+      job.layer_json_output?.trim() ||
       signalMessages.length > 0
   );
   if (!hasDraftSignal) return "";
@@ -194,7 +194,7 @@ function buildJobDraftRefreshSignature(job: OntologyBuildJob): string {
     job.id,
     job.draft_revision_id ?? "",
     job.draft_etag ?? "",
-    String(job.markdown_output?.length ?? 0),
+    String(job.layer_json_output?.length ?? 0),
     latestSignal,
     String(job.events?.length ?? 0),
   ].join("|");
@@ -572,7 +572,7 @@ export function OntologyBuildSection({
   // 「再実行」の失敗（受け付けられなかった）。押した案内の場所に danger で出す（ページの先頭に送らない）。
   const [retryError, setRetryError] = useState<{ jobId: string; error: unknown } | null>(null);
   const visibleRetryError = retryError && retryError.jobId === job?.id ? retryError.error : null;
-  const publishedMarkdown = markdownState?.published_markdown ?? "";
+  const publishedMarkdown = markdownState?.published_layer_json ?? "";
   const publishedRevision = markdownState?.published_revision ?? null;
   const publishedAt = publishedRevision?.published_at ?? markdownState?.published_at ?? null;
   const draftDisplayVersion = markdownState?.draft_version ?? draftRevision?.version;
@@ -637,7 +637,7 @@ export function OntologyBuildSection({
     const currentDraftDirty = draftDirtyRef.current;
     const currentDraftRevision = draftRevisionRef.current;
     const currentRevisionId = currentDraftRevision?.id ?? "";
-    const incomingDraftMarkdown = next.draft_markdown ?? "";
+    const incomingDraftMarkdown = next.draft_layer_json ?? "";
     const incomingDraftRevision = next.draft_revision;
     const incomingRevisionId = incomingDraftRevision?.id ?? "";
     const retained = retainedDraftRef.current;
@@ -689,31 +689,31 @@ export function OntologyBuildSection({
         ? options.fallbackDraftMarkdown
         : incomingDraftMarkdown;
     const reconciled: OntologyMarkdownState = restoreDirty
-      ? {...next,draft_markdown:retained.text,draft_etag:retained.etag,draft_revision:incomingRevisionId === retained.revisionId ? incomingDraftRevision : null}
+      ? {...next,draft_layer_json:retained.text,draft_etag:retained.etag,draft_revision:incomingRevisionId === retained.revisionId ? incomingDraftRevision : null}
       : preserveCurrentDraft
       ? {
           ...next,
-          draft_markdown: currentDraftMarkdown,
+          draft_layer_json: currentDraftMarkdown,
           draft_revision: currentDraftRevision,
           draft_version: currentState?.draft_version ?? next.draft_version,
           draft_etag: currentState?.draft_etag ?? "",
         }
       : reason === "save"
-        ? { ...next, draft_markdown: savedDraftMarkdown }
+        ? { ...next, draft_layer_json: savedDraftMarkdown }
         : next;
     const nextDraftDirty = restoreDirty || (preserveCurrentDraft ? currentDraftDirty : false);
     if (restoreDirty && incomingRevisionId !== retained.revisionId) showNotice("warning", t("markdownOntology.draftTargetChanged"));
-    if (!nextDraftDirty) setRetainedDraft({text:reconciled.draft_markdown ?? "",baseline:reconciled.draft_markdown ?? "",revisionId:reconciled.draft_revision?.id ?? "",etag:reconciled.draft_etag});
+    if (!nextDraftDirty) setRetainedDraft({text:reconciled.draft_layer_json ?? "",baseline:reconciled.draft_layer_json ?? "",revisionId:reconciled.draft_revision?.id ?? "",etag:reconciled.draft_etag});
 
     markdownStateRef.current = reconciled;
     draftRevisionRef.current = reconciled.draft_revision;
-    draftMarkdownRef.current = reconciled.draft_markdown ?? "";
+    draftMarkdownRef.current = reconciled.draft_layer_json ?? "";
     draftDirtyRef.current = nextDraftDirty;
     if (reason === "save") {
       localSavedDraftRef.current = {
         revisionId: reconciled.draft_revision?.id ?? "",
         etag: reconciled.draft_etag,
-        markdown: reconciled.draft_markdown ?? "",
+        markdown: reconciled.draft_layer_json ?? "",
       };
     } else if (
       reason === "profile-load" ||
@@ -725,7 +725,7 @@ export function OntologyBuildSection({
 
     setMarkdownState(reconciled);
     setDraftRevision(reconciled.draft_revision);
-    setDraftMarkdown(reconciled.draft_markdown ?? "");
+    setDraftMarkdown(reconciled.draft_layer_json ?? "");
     setDraftDirty(nextDraftDirty);
     onMarkdownStateChange?.(reconciled);
   }, [onMarkdownStateChange, setRetainedDraft, showNotice]);
@@ -804,8 +804,8 @@ export function OntologyBuildSection({
         const canPreserveCurrent =
           options.preserveCurrentOnError === true &&
           Boolean(
-            preservedMarkdownState?.published_markdown.trim() ||
-              preservedMarkdownState?.draft_markdown.trim() ||
+            preservedMarkdownState?.published_layer_json.trim() ||
+              preservedMarkdownState?.draft_layer_json.trim() ||
               preservedMarkdownState?.published_revision ||
               preservedMarkdownState?.draft_revision
           );
@@ -858,11 +858,11 @@ export function OntologyBuildSection({
     applyMarkdownState(
       {
         ...currentState,
-        draft_markdown: currentDraftMarkdown,
+        draft_layer_json: currentDraftMarkdown,
         draft_revision: currentDraftRevision.id === result.revision_id ? publishedRevision : currentDraftRevision,
         draft_version: currentState.draft_version ?? currentDraftRevision.version,
         draft_etag: currentState.draft_etag,
-        published_markdown: currentDraftMarkdown,
+        published_layer_json: currentDraftMarkdown,
         published_revision: publishedRevision,
         published_version: currentState.draft_version ?? currentDraftRevision.version,
         published_at: publishedRevision.published_at ?? currentState.published_at ?? null,
@@ -874,7 +874,7 @@ export function OntologyBuildSection({
   }, [applyMarkdownState, setActiveMarkdownTab]);
 
   const applyBuildJobMarkdownOutput = useCallback((next: OntologyBuildJob) => {
-    const markdownOutput = next.markdown_output ?? "";
+    const markdownOutput = next.layer_json_output ?? "";
     if (!markdownOutput.trim()) return;
     const currentRevisionId = draftRevisionRef.current?.id ?? "";
     const outputRevisionId = next.draft_revision_id ?? "";
@@ -885,7 +885,7 @@ export function OntologyBuildSection({
       const previewState = currentState
         ? {
             ...currentState,
-            draft_markdown: markdownOutput,
+            draft_layer_json: markdownOutput,
             draft_revision: null,
             draft_etag: "",
           }
@@ -1284,7 +1284,7 @@ export function OntologyBuildSection({
     const baseDraftEtag = currentMarkdownState.draft_etag;
     try {
       const next = await saveOntologyMarkdownDraft(profileId, {
-        markdown: markdownToSave,
+        layer_json: markdownToSave,
         base_etag: baseDraftEtag,
       });
       if (profileIdRef.current !== profileId) return null;

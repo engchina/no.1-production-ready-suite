@@ -15,6 +15,7 @@ guards:
 # D-6347 ontology の構築と AI への渡し方を auto-ontology の方式に置き換える
 
 2026-12-11、既定と切替手順は [D-6394](D-6394-ontology-rollout.md) に引き継いだ。
+2026-12-15、下書きと公開版の形式（Markdown の下書き → 意味層の JSON）は [D-6466](D-6466-semantic-layer-json.md) に引き継いだ。
 
 ## 決定
 

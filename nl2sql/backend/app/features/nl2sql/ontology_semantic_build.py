@@ -585,7 +585,7 @@ def build_layer(
                     confirmed += 1
                     report_joins()
     report_joins("succeeded")
-    # ここからは ④ 検証・Markdown の下書きの保存（検証の失敗をこの段に付ける）。
+    # ここからは ④ 検証・下書きの保存（検証の失敗をこの段に付ける）。
     report("save", "running")
     # 上流と同じく、表の組ごとに宣言 FK を優先し、同順位なら安定した列順で既定を決める。
     groups: dict[tuple[str, ...], list[SemanticJoin]] = defaultdict(list)
@@ -636,10 +636,10 @@ def rebuild_changed_profiles(service: Any, changed: set[tuple[str, str]], refres
         if not snapshot or "semantic_layer" not in snapshot:
             continue
         state = ontology_runtime.ontology_markdown_state(profile.id)
-        if state.draft_markdown and (
+        if state.draft_layer_json and (
             not state.draft_revision
             or state.draft_revision.id != snapshot["source_revision_id"]
-            or state.draft_markdown != snapshot["markdown"]
+            or state.draft_layer_json != snapshot.get("layer_json")
         ):
             continue
         layer = SemanticLayer.model_validate(snapshot["semantic_layer"])

@@ -519,7 +519,7 @@ def test_retired_13_type_draft_remains_readable_without_llm() -> None:
     with pytest.raises(OntologyGateBlockedError):
         svc.prepare("sales", state.draft_etag, "legacy", None)
     assert parser.calls == 0
-    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
+    assert rt.ontology_markdown_state("sales").draft_layer_json == markdown
 
 
 def test_conflicts_resolved_by_merging_the_same_column_and_wrong_shared_references() -> None:

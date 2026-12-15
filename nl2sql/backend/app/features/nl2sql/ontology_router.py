@@ -129,6 +129,7 @@ from .ontology_observability import (
     record_profile_recommendation,
     record_transition,
 )
+from .ontology_semantic_layer import SemanticLayer, parse_layer, render_layer
 from .ontology_service import (
     QUERY_SESSION_EXPIRED_CODE,
     QUERY_SESSION_EXPIRED_MESSAGE_JA,
@@ -500,8 +501,10 @@ class OntologyDraftRequest(OntologyContract):
 
 
 class OntologyMarkdownState(OntologyContract):
-    draft_markdown: str = ""
-    published_markdown: str = ""
+    """意味層の下書きと公開版の JSON（#6466）。"""
+
+    draft_layer_json: str = ""
+    published_layer_json: str = ""
     draft_revision: OntologyRevision | None = None
     published_revision: OntologyRevision | None = None
     draft_version: int | None = Field(default=None, ge=1)
@@ -514,7 +517,7 @@ class OntologyMarkdownState(OntologyContract):
 
 
 class OntologyMarkdownDraftPatch(OntologyContract):
-    markdown: str = ""
+    layer_json: str = ""
     base_etag: str = Field(min_length=1)
 
 
@@ -1006,8 +1009,8 @@ class OntologyApiRuntime:
             # クライアントが etag を提示しているのに artifact 行が無い場合、黙って
             # 無条件上書きすると並行編集の lost update になるため conflict にする。
             raise OntologyVersionConflictError(
-                "ONTOLOGY_MARKDOWN_ARTIFACT_MISSING",
-                "Markdown 成果物が見つからないため保存できません。再読込して再実行してください。",
+                "SEMANTIC_LAYER_DRAFT_MISSING",
+                "下書きが見つからないため保存できません。再読込して再実行してください。",
             )
         now = utc_now()
         resolved_profile_version = (
@@ -1157,7 +1160,7 @@ class OntologyApiRuntime:
             self._strict_profile(profile_id)
             self._load_published_revision()
             self._load_revision_headers()
-            # 公開元の Markdown 下書きは、公開後も version 表示用の履歴として残す。
+            # 公開元の下書きは、公開後も version 表示用の履歴として残す。
             draft_match = self._latest_profile_markdown_artifact(
                 profile_id=profile_id,
                 artifact_type=_MARKDOWN_DRAFT_ARTIFACT_TYPE,
@@ -1186,11 +1189,11 @@ class OntologyApiRuntime:
             if not snapshot and published_match:
                 diagnostics = {"available": True, "findings": [republish_finding()]}
             if snapshot:
-                published_document = {"content": snapshot["markdown"]}
+                published_document = {"content": _published_layer_json(snapshot)}
                 published_revision = SchemaOntology.model_validate(snapshot["graph"]).revision
             return OntologyMarkdownState(
-                draft_markdown=self._artifact_content(draft_document, management=True),
-                published_markdown=self._artifact_content(published_document, management=True),
+                draft_layer_json=self._artifact_content(draft_document, management=True),
+                published_layer_json=self._artifact_content(published_document, management=True),
                 draft_revision=draft_revision,
                 published_revision=published_revision,
                 draft_version=self._profile_markdown_revision_version(profile_id, draft_document),
@@ -1230,12 +1233,16 @@ class OntologyApiRuntime:
                         "ONTOLOGY_REBUILD_REQUIRED",
                         "旧形式の下書きは、再構築してから編集してください。",
                     )
+            try:
+                parse_layer(request.layer_json)
+            except ValueError as exc:
+                raise OntologyGateBlockedError("SEMANTIC_LAYER_INVALID", str(exc)) from exc
             published = MarkdownOntologyWorkspace(self).management_snapshot(profile_id)
             if (
                 state.draft_revision
                 and published
                 and published.get("source_revision_id") == state.draft_revision.id
-                and request.markdown != state.draft_markdown
+                and request.layer_json != state.draft_layer_json
             ):
                 # 公開済み本文の出典 artifact は固定し、以後の自由編集は次の草稿版へ保存する。
                 physical_base = None
@@ -1249,8 +1256,8 @@ class OntologyApiRuntime:
                     prepared_base=physical_base,
                     payloads=[],
                     titles=[],
-                    markdown=request.markdown,
-                    note="公開 Markdown から次の下書きを作成",
+                    markdown=request.layer_json,
+                    note="公開版から次の下書きを作成",
                     semantic_table_fingerprints=published.get("semantic_table_fingerprints"),
                     published_instructions=published.get("published_inputs", {}).get(
                         "instructions", ""
@@ -1264,20 +1271,20 @@ class OntologyApiRuntime:
                 or not state.draft_etag
             ):
                 raise OntologyStateConflictError(
-                    "ONTOLOGY_MARKDOWN_DRAFT_NOT_FOUND",
-                    "保存できる Markdown 下書きがありません。AI 構築を実行してください。",
+                    "SEMANTIC_LAYER_DRAFT_NOT_FOUND",
+                    "保存できる下書きがありません。AI 構築を実行してください。",
                 )
             self._save_markdown_artifact(
                 profile_id=profile_id,
                 revision=state.draft_revision,
                 artifact_type=_MARKDOWN_DRAFT_ARTIFACT_TYPE,
-                markdown=request.markdown,
+                markdown=request.layer_json,
                 expected_etag=request.base_etag,
             )
             return self.ontology_markdown_state(profile_id)
 
     def published_markdown_for_revision(self, revision_id: str, *, profile_id: str = "") -> str:
-        """履歴の表示に使う公開版の Markdown を、runtime の lock を取らずに読む。"""
+        """履歴の表示に使う公開版の意味層の JSON を、runtime の lock を取らずに読む。"""
 
         self._ensure_store()
         snapshot_doc = self.store.get_artifact(revision_id)
@@ -1290,7 +1297,9 @@ class OntologyApiRuntime:
                 profile_id or str(snapshot_doc["profile_id"]),
                 snapshot_doc,
             )
-            return str(snapshot["markdown"])
+            return render_layer(
+                SemanticLayer.model_validate(snapshot["semantic_layer"]), for_generation=True
+            )
         # 公開元と scope を検証できない旧 artifact は管理側に保存したままにする。
         return ""
 
@@ -2155,7 +2164,7 @@ class OntologyApiRuntime:
                         status=OntologyRevisionStatus.DRAFT,
                         schema_fingerprint=latest.revision.schema_fingerprint,
                         parent_revision_id=source.revision.id if source else latest.revision.id,
-                        note="Profile の Markdown 構築基準",
+                        note="Profile の意味層の構築基準",
                     ),
                     "nodes": [n.model_copy(update={"revision_id": base_id}) for n in nodes],
                     "edges": [
@@ -2944,7 +2953,7 @@ class OntologyApiRuntime:
             hits=hits,
             nodes=nodes,
             edges=edges,
-            llm_markdown=published_markdown or "",
+            llm_context=published_markdown or "",
             context_hash=context_hash,
         )
         record_context_hits(len(result.nodes))
@@ -3827,7 +3836,7 @@ class OntologyApiRuntime:
             qa_sql_patterns = qa_sql_patterns_from_pairs(qa_sql_examples)
         payload["qa_sql_examples"] = [item.model_dump(mode="json") for item in qa_sql_examples]
         payload["qa_sql_patterns"] = qa_sql_patterns
-        payload["llm_markdown"] = published_markdown
+        payload["llm_context"] = published_markdown
         payload["context_hash"] = hashlib.sha256(
             canonical_json(payload).encode("utf-8")
         ).hexdigest()
@@ -5143,7 +5152,7 @@ class OntologyApiRuntime:
             self._ensure_store()
             self._strict_profile(profile_id)
             if on_progress is not None:
-                on_progress("Markdown 下書きの基準 revision を確認しています…")
+                on_progress("下書きの基準 revision を確認しています…")
             base = (
                 prepared_base
                 if prepared_base is not None and prepared_base.revision.id == base_revision_id
@@ -5152,13 +5161,13 @@ class OntologyApiRuntime:
             if base is None:
                 raise OntologyNotFoundError(
                     "ONTOLOGY_REVISION_NOT_FOUND",
-                    "Markdown 下書きの基準オントロジー revision が見つかりません。",
+                    "下書きの基準オントロジー revision が見つかりません。",
                 )
             request = self._proposal_payloads_upsert_draft_request(
                 payloads,
                 base,
                 titles=titles,
-                note=note or "AI 構築から Markdown 下書きを生成",
+                note=note or "AI 構築から意味層の下書きを生成",
             )
             if on_progress is not None:
                 on_progress("下書き revision を保存しています…")
@@ -5170,7 +5179,7 @@ class OntologyApiRuntime:
             if on_progress is not None:
                 on_progress(
                     f"下書き revision v{draft.revision.version} を保存しました。"
-                    "Markdown 成果物を保存しています…"
+                    "意味層の下書きを保存しています…"
                 )
             artifact = self._save_markdown_artifact(
                 profile_id=profile_id,
@@ -5184,7 +5193,7 @@ class OntologyApiRuntime:
                 },
             )
             if on_progress is not None:
-                on_progress("Markdown 成果物を保存しました。")
+                on_progress("意味層の下書きを保存しました。")
             return draft, artifact
 
     def accept_proposals(
@@ -6287,6 +6296,16 @@ def _load_authorized_query_session(
     )
 
 
+def _published_layer_json(snapshot: dict[str, Any]) -> str:
+    """公開版の意味層の JSON。公開した下書きの本文（無い版は意味層から書き出す）。"""
+
+    if snapshot.get("layer_json"):
+        return str(snapshot["layer_json"])
+    if not snapshot.get("semantic_layer"):
+        return ""
+    return render_layer(SemanticLayer.model_validate(snapshot["semantic_layer"]))
+
+
 def _raise_domain_error(exc: Exception) -> NoReturn:
     if isinstance(exc, (HTTPException, GuardrailBlockedError)):
         # 安全チェックの停止は app の exception handler が code（GUARDRAIL_BLOCKED）を残した 422 に
@@ -6443,7 +6462,7 @@ def get_ontology_publish_job(
 
 
 @router.get(
-    "/profiles/{profile_id}/ontology-markdown",
+    "/profiles/{profile_id}/semantic-layer",
     response_model=ApiResponse[OntologyMarkdownState],
 )
 def get_profile_ontology_markdown(
@@ -6459,7 +6478,7 @@ def get_profile_ontology_markdown(
 
 
 @router.patch(
-    "/profiles/{profile_id}/ontology-markdown/draft",
+    "/profiles/{profile_id}/semantic-layer/draft",
     response_model=ApiResponse[OntologyMarkdownState],
 )
 def save_profile_ontology_markdown_draft(

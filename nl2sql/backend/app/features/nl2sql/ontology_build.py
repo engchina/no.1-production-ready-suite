@@ -1,4 +1,4 @@
-"""業務プロファイルの意味層を構築し、確認用の Markdown 下書きに保存する。
+"""業務プロファイルの意味層を構築し、確認用の下書き（意味層の JSON）に保存する。
 
 受付時の入力と job を永続化し、thread と独立 worker が同じ処理を実行する。
 """
@@ -711,7 +711,7 @@ _STEP_LABELS_JA: dict[OntologyBuildStepName, str] = {
     OntologyBuildStepName.SCHEMA_NAMING: "スキーマからの概念抽出",
     OntologyBuildStepName.QA_EXTRACTION: "Q/A からの抽出",
     OntologyBuildStepName.TEXT_EXTRACTION: "業務説明からの抽出",
-    OntologyBuildStepName.PROPOSAL_REGISTRATION: "Markdown 下書き生成",
+    OntologyBuildStepName.PROPOSAL_REGISTRATION: "下書きの生成",
 }
 _MAX_JOB_EVENTS = 100
 # 定義のフェーズのうち、アクティビティのイベントに付けられるもの(名前 → OntologyBuildPhase)。
@@ -1116,9 +1116,9 @@ class OntologyBuildService:
         """store の job を in-memory キャッシュへ再水和して返す(未登録は None)。"""
 
         document = self._runtime.store.get_document("jobs", {"job_id": job_id})
-        if document is None or document.get("job_type") != "build":
+        restored = self._job_from_document(document)
+        if restored is None:
             return None
-        restored = OntologyBuildJob.model_validate(document["payload"])
         with self._lock:
             self._jobs[job_id] = restored
             input_payload = document.get("input_payload")
@@ -1268,8 +1268,9 @@ class OntologyBuildService:
             for attempt in range(3):
                 if document is None:
                     break
-                job = OntologyBuildJob.model_validate(document["payload"])
-                if job.status in _TERMINAL_STATUSES:
+                # 読めない旧形式の job は取消せないので飛ばし、後ろの job の取消を止めない
+                job = self._job_from_document(document)
+                if job is None or job.status in _TERMINAL_STATUSES:
                     break
                 try:
                     self._save_cancelled(
@@ -1384,12 +1385,12 @@ class OntologyBuildService:
 
         for _attempt in range(3):
             document = self._runtime.store.get_document("jobs", {"job_id": job_id})
-            if document is None or document.get("job_type") != "build":
+            job = self._job_from_document(document)
+            if document is None or job is None:
                 raise OntologyNotFoundError(
                     "ONTOLOGY_BUILD_JOB_NOT_FOUND",
                     "AI オントロジー構築 job が見つかりません。",
                 )
-            job = OntologyBuildJob.model_validate(document["payload"])
             if job.status == OntologyBuildStatus.CANCELLED:
                 return job.model_copy(deep=True)
             if job.status in _TERMINAL_STATUSES:
@@ -1413,12 +1414,12 @@ class OntologyBuildService:
         """failed/cancelled job を保存済み入力から新規 job として再実行する。"""
 
         document = self._recover_document(self._runtime.store.get_job(job_id))
-        if document is None or document.get("job_type") != "build":
+        job = self._job_from_document(document)
+        if document is None or job is None:
             raise OntologyNotFoundError(
                 "ONTOLOGY_BUILD_JOB_NOT_FOUND",
                 "AI オントロジー構築 job が見つかりません。",
             )
-        job = OntologyBuildJob.model_validate(document["payload"])
         if job.status not in {OntologyBuildStatus.FAILED, OntologyBuildStatus.CANCELLED}:
             raise OntologyStateConflictError(
                 "ONTOLOGY_BUILD_JOB_NOT_RETRYABLE",
@@ -1649,7 +1650,7 @@ class OntologyBuildService:
             OntologyBuildStatus.SUCCEEDED,
             OntologyBuildStatus.SUCCEEDED_WITH_WARNINGS,
         } or not (
-            normalized.draft_revision_id or normalized.draft_etag or normalized.markdown_output
+            normalized.draft_revision_id or normalized.draft_etag or normalized.layer_json_output
         ):
             return normalized
         non_terminal = [
@@ -1665,7 +1666,7 @@ class OntologyBuildService:
         # code=FINALIZING は「完了状態の保存中」を表す機械可読コード。文言一致は旧データ互換。
         legacy_finalizing = "構築 job の完了状態" in step.detail_ja
         if not step.detail_ja or step.code == "FINALIZING" or legacy_finalizing:
-            step.detail_ja = "Markdown 下書きを生成しました。"
+            step.detail_ja = "下書きを生成しました。"
             step.code = ""
         step.finished_at = normalized.finished_at or step.finished_at or step.started_at
         return normalized
@@ -2044,7 +2045,7 @@ class OntologyBuildService:
                 job.id,
                 str(exc),
                 failed_step=registration,
-                failed_step_detail_ja="Markdown 下書きの保存に失敗しました。",
+                failed_step_detail_ja="意味層の下書きの保存に失敗しました。",
             )
             return
 
@@ -2057,7 +2058,7 @@ class OntologyBuildService:
             )
             current.draft_revision_id = draft.revision.id
             current.draft_etag = str(artifact["etag"])
-            current.markdown_output = markdown
+            current.layer_json_output = markdown
             for step in current.steps:
                 step.status = OntologyBuildStepStatus.SUCCEEDED
                 step.finished_at = current.finished_at
@@ -2078,8 +2079,8 @@ class OntologyBuildService:
             return
         self._emit(
             job.id,
-            "意味層の Markdown 下書きを保存しました。",
-            code="MARKDOWN_DRAFT_UPDATED",
+            "意味層の下書きを保存しました。",
+            code="SEMANTIC_LAYER_DRAFT_UPDATED",
             phase="save",
         )
 

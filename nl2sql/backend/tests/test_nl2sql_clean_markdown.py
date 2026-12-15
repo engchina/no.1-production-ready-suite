@@ -157,8 +157,8 @@ def test_real_build_clean_markdown_publishes_without_second_llm() -> None:
     job = _wait_for_job(service, queued.id)
     assert job.status == "succeeded", job.error_message_ja
     calls = len(client.calls)
-    assert "profile_concept_" not in job.markdown_output
-    assert "source_id" not in job.markdown_output
+    assert "profile_concept_" not in job.layer_json_output
+    assert "source_id" not in job.layer_json_output
     workspace = MarkdownOntologyWorkspace(rt)
     prep = workspace.prepare("sales", job.draft_etag, "clean-build", None)
     # 公開に LLM の設定・応答を要求しない。
@@ -180,7 +180,7 @@ def test_real_build_clean_markdown_publishes_without_second_llm() -> None:
     )
     snapshot = workspace.management_snapshot("sales")
     assert snapshot is not None
-    assert snapshot["markdown"] == job.markdown_output
+    assert snapshot["layer_json"] == job.layer_json_output
     assert snapshot["semantic_layer"]["concepts"]
 
 
@@ -199,10 +199,12 @@ def test_legacy_generated_draft_is_immutable() -> None:
     from app.features.nl2sql.ontology_service import OntologyGateBlockedError
 
     state = rt.ontology_markdown_state("sales")
-    with pytest.raises(OntologyGateBlockedError):
+    # JSON の検査より先に旧形式の検査が働き、作り直しを求める
+    with pytest.raises(OntologyGateBlockedError) as error:
         rt.save_ontology_markdown_draft(
-            "sales", OntologyMarkdownDraftPatch(markdown="変更", base_etag=state.draft_etag)
+            "sales", OntologyMarkdownDraftPatch(layer_json="変更", base_etag=state.draft_etag)
         )
+    assert error.value.code == "ONTOLOGY_REBUILD_REQUIRED"
     assert rt.ontology_markdown_state("sales") == state
 
 
@@ -238,7 +240,7 @@ def test_historical_diagnostics_are_preserved_without_new_publication() -> None:
     from app.features.nl2sql.ontology_service import OntologyGateBlockedError
 
     state = rt.ontology_markdown_state("sales")
-    assert state.draft_markdown == markdown
+    assert state.draft_layer_json == markdown
     with pytest.raises(OntologyGateBlockedError):
         MarkdownOntologyWorkspace(rt).prepare("sales", state.draft_etag, "legacy", None)
     assert rt.ontology_markdown_state("sales") == state

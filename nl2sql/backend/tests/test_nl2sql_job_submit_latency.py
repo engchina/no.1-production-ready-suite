@@ -156,11 +156,11 @@ def test_worker_uses_release_published_before_processing(
     )
     seen: list[str | None] = []
 
-    def published_markdown(**kwargs: Any) -> str | None:
+    def published_layer_json(**kwargs: Any) -> str | None:
         seen.append(kwargs.get("business_release_id"))
         return None
 
-    monkeypatch.setattr(service, "_job_published_ontology_markdown", published_markdown)
+    monkeypatch.setattr(service, "_job_published_ontology_markdown", published_layer_json)
 
     created = service.start_job(_chat_request(), actor_user_uuid="user-1")
     assert service.run_next_nl2sql_job(worker_id="latency-test", job_id=created.job_id)

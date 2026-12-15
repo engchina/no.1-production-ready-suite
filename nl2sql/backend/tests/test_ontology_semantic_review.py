@@ -90,7 +90,7 @@ def test_publication_reviews_semantic_concepts_and_only_permitted_sample_columns
         return await call_next(request)
 
     app.include_router(create_markdown_router(lambda: rt, _raise_domain_error))
-    base = "/profiles/sales/ontology-markdown"
+    base = "/profiles/sales/semantic-layer"
     with TestClient(app) as client:
 
         def prepare(key: str, etag: str) -> dict[str, Any]:
@@ -176,13 +176,13 @@ def test_publication_reviews_semantic_concepts_and_only_permitted_sample_columns
         assert response.status_code == 200, response.text
         snapshot = ws.snapshot("sales")
         assert snapshot and snapshot["definitions"] == [] and "data_report" not in snapshot
-        layer = parse_layer(first["markdown"])
+        layer = parse_layer(first["layer_json"])
         layer.concepts[0].name = "変更した合成名"
         layer.business_text = "今回だけの合成指示"
         changed = rt.save_ontology_markdown_draft(
             "sales",
             OntologyMarkdownDraftPatch(
-                markdown=render_layer(layer),
+                layer_json=render_layer(layer),
                 base_etag=rt.ontology_markdown_state("sales").draft_etag,
             ),
         )
@@ -211,7 +211,9 @@ def test_publication_reviews_semantic_concepts_and_only_permitted_sample_columns
             },
             headers={"Idempotency-Key": "blocked-second"},
         )
-        assert blocked.status_code == 422 and "MARKDOWN_DATA_VALIDATION_FAILED" in blocked.text
+        assert (
+            blocked.status_code == 422 and "SEMANTIC_LAYER_DATA_VALIDATION_FAILED" in blocked.text
+        )
         assert (
             ws.snapshot("sales") == previous and ws.head("sales")["snapshot_id"] == previous["id"]
         )

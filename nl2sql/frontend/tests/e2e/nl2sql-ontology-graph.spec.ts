@@ -552,10 +552,10 @@ async function mockApi(page: Page, options: MockApiOptions = {}) {
   await page.route("**/api/nl2sql/profiles/*/ontology-proposals", (route) =>
     fulfillJson(route, { proposals: [] })
   );
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, {
-      draft_markdown: "",
-      published_markdown: "# 公開済みオントロジー",
+      draft_layer_json: "",
+      published_layer_json: "# 公開済みオントロジー",
       draft_revision: null,
       published_revision: { id: "rev1", version: options.revisionVersion ?? 1, status: "published", etag: "re", schema_fingerprint: "fp" },
       draft_etag: "",
@@ -1038,7 +1038,7 @@ test("接地確認の長い質問は3行で折り返し、Enterでは実行せ�
   const requests: Record<string, unknown>[] = [];
   await page.route("**/api/nl2sql/profiles/*/ontology-context/search", route => {
     requests.push(route.request().postDataJSON());
-    return fulfillJson(route, { profile_id: "default", profile_view_id: "v", ontology_revision_id: "rev1", hits: [], nodes: [], edges: [], llm_markdown: "", context_hash: "synthetic-context" });
+    return fulfillJson(route, { profile_id: "default", profile_view_id: "v", ontology_revision_id: "rev1", hits: [], nodes: [], edges: [], llm_context: "", context_hash: "synthetic-context" });
   });
   await page.goto("/ontology-build?profile=default");
   await page.getByRole("button", { name: "情報を取得", exact: true }).click();
@@ -1191,7 +1191,7 @@ test("公開済み Ontology がない場合は準備手順を表示する", asyn
   await playground.scrollIntoViewIfNeeded();
   await expect(playground.getByText("公開済みオントロジーがまだありません")).toBeVisible();
   await expect(
-    playground.getByText("AI 構築の Markdown 下書きを確認して公開すると、質問がどの業務モデルに接地するかをここで確認できます。")
+    playground.getByText("AI 構築の下書きを確認して公開すると、質問がどの業務モデルに接地するかをここで確認できます。")
   ).toBeVisible();
   await expect(playground.getByTestId("ontology-playground-question")).toHaveCount(0);
   await expectNoHorizontalScroll(page);
@@ -1605,7 +1605,7 @@ test("サーバ検索結果のヒット一覧は最大高さを超えると縦�
       })),
       nodes: [],
       edges: [],
-      llm_markdown: "",
+      llm_context: "",
       context_hash: "hash",
     })
   );
@@ -1679,10 +1679,10 @@ for (const theme of ["light", "dark"]) {
       let published = false;
       let wrongRevision = false;
       let fail = false;
-      await page.route("**/api/nl2sql/profiles/*/ontology-markdown", async route => {
+      await page.route("**/api/nl2sql/profiles/*/semantic-layer", async route => {
         await new Promise(resolve => setTimeout(resolve, 300));
         if (fail) { await route.fulfill({status:500,contentType:"application/json",body:'{"detail":"Markdown unavailable"}'}); return; }
-        await fulfillJson(route, {draft_markdown:"# 下書き",draft_revision:null,draft_etag:"draft",published_markdown:published ? "# 公開済み" : "",published_revision:published ? {id:wrongRevision ? "different" : "rev1",version:1,status:"published",etag:"re",schema_fingerprint:"fp"} : null});
+        await fulfillJson(route, {draft_layer_json:"# 下書き",draft_revision:null,draft_etag:"draft",published_layer_json:published ? "# 公開済み" : "",published_revision:published ? {id:wrongRevision ? "different" : "rev1",version:1,status:"published",etag:"re",schema_fingerprint:"fp"} : null});
       });
       const panel = page.locator("#ontology-query-playground-panel");
       await page.goto("/ontology-build?profile=default");
@@ -1705,7 +1705,7 @@ for (const theme of ["light", "dark"]) {
       await expect(panel.getByTestId("ontology-playground-question")).toBeVisible();
       fail = true;
       await page.reload(); await page.getByTestId("ontology-view-fetch").click();
-      await expect(page.getByText("Markdown オントロジーを読み込めませんでした。", {exact:true})).toBeVisible();
+      await expect(page.getByText("オントロジーの JSON を読み込めませんでした。", {exact:true})).toBeVisible();
       await expect(panel.locator(".react-flow")).toHaveCount(0);
       await expect(panel.getByTestId("ontology-playground-question")).toHaveCount(0);
     });
@@ -1717,7 +1717,7 @@ test("公開済み Profile から未公開 Profile へ切り替えると graph �
   await page.route("**/api/nl2sql/profiles/search?*", route => fulfillJson(route, {
     items: ["default", "unpublished"].map(id => ({...profile,id,name:id,allowed_table_count:1,allowed_view_count:0,glossary_count:0,few_shot_count:0,version:1,etag:id,updated_at:"2026-07-12T00:00:00Z"})), next_cursor:null,total:2,change_token:1,
   }));
-  await page.route("**/api/nl2sql/profiles/unpublished/ontology-markdown", route => fulfillJson(route, {draft_markdown:"# 別の下書き",draft_revision:null,draft_etag:"draft",published_markdown:"",published_revision:null}));
+  await page.route("**/api/nl2sql/profiles/unpublished/semantic-layer", route => fulfillJson(route, {draft_layer_json:"# 別の下書き",draft_revision:null,draft_etag:"draft",published_layer_json:"",published_revision:null}));
   await page.goto("/ontology-build?profile=default");
   await page.getByTestId("ontology-view-fetch").click();
   const panel = page.locator("#ontology-query-playground-panel");
