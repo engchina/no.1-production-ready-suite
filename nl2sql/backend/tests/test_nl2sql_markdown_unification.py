@@ -573,48 +573,6 @@ def test_data_checks_keep_sql_permission_and_failed_checks_block_publication() -
     assert svc.head("sales")["snapshot_id"] == ""
 
 
-@pytest.mark.asyncio
-async def test_retired_capability_mutations_check_access_and_preserve_history() -> None:
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-    from test_nl2sql_ontology_access import _principal
-
-    from app.features.nl2sql.ontology_capability_router import create_capability_router
-    from app.features.nl2sql.ontology_router import _raise_domain_error
-
-    rt, _ = runtime()
-    app = FastAPI()
-    actor = _principal({"sales"}, profile_manager=True)
-
-    @app.middleware("http")
-    async def principal(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        request.state.principal = actor
-        return await call_next(request)
-
-    app.include_router(create_capability_router(lambda: rt, _raise_domain_error))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        root = "/profiles/sales/ontology-capabilities"
-        for suffix, body in [
-            ("invoke", {"release_id": "historical"}),
-            ("preview", {"release_id": "historical"}),
-            ("execute", {"preview_id": "prior", "confirmed": True}),
-        ]:
-            response = await client.post(
-                root + "/function/" + suffix, json=body, headers={"Idempotency-Key": "no-execution"}
-            )
-            assert response.status_code == 410, response.text
-        assert (await client.get(root)).status_code == 200
-        actor = _principal({"other"})
-        denied = await client.post(
-            root + "/function/invoke",
-            json={"release_id": "historical"},
-            headers={"Idempotency-Key": "denied"},
-        )
-        assert denied.status_code == 403
-
-
 @pytest.mark.usefixtures("local_ontology_ranking")
 def test_semantic_publication_edit_keeps_the_original_snapshot() -> None:
     from app.features.nl2sql.ontology_semantic_layer import parse_layer, render_layer

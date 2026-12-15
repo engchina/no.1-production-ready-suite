@@ -2377,8 +2377,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # （#5063）は menu.settings_guardrail。Oracle AI Data Platform の連携の情報（#5931）は
     # menu.settings_database。信頼する CA 証明書（#6469）は menu.settings_appearance（API は
     # system_admin だけ）。
-    assert len(mounted) == 300
-    assert len(ROUTE_PERMISSIONS) == 288
+    assert len(mounted) == 293
+    assert len(ROUTE_PERMISSIONS) == 281
     for method, path in (
         ("GET", "/settings/trusted-ca"),
         ("POST", "/settings/trusted-ca"),
@@ -2532,31 +2532,6 @@ _LEGACY_PREFIX_RULE_RESULTS: tuple[tuple[str, str, set[str]], ...] = (
         "POST",
         "/nl2sql/profiles/{profile_id}/learning-material/import",
         {"nl2sql.learning_material.manage", "nl2sql.profiles.manage"},
-    ),
-    (
-        "GET",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities",
-        {
-            "menu.ontology_build",
-            "nl2sql.ontology.actions.execute",
-            "nl2sql.profiles.read",
-            "nl2sql.sql.execute",
-        },
-    ),
-    (
-        "PATCH",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/binding",
-        {"nl2sql.ontology.capabilities.manage"},
-    ),
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/invoke",
-        {"nl2sql.sql.execute"},
-    ),
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/preview",
-        {"nl2sql.ontology.actions.execute"},
     ),
     ("GET", "/nl2sql/profiles/{profile_id}/ontology-proposals", {"nl2sql.profiles.manage"}),
     ("DELETE", "/nl2sql/profiles/{profile_id}", {"nl2sql.profiles.manage"}),

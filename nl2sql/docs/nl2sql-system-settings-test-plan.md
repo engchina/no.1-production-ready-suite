@@ -183,7 +183,7 @@ updated: 2026-12-07
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
-| ST-001 | ready 状態 | ページを開く | 状態「初期化済み」、「存在テーブル / 必須テーブル」と「存在オブジェクト / 必須オブジェクト」が応答の件数（fixture では `27 / 27`・`51 / 51`）、適用済みの migration が表示される。「管理オブジェクトの詳細を表示」を開くと、応答の管理オブジェクト（テーブル・索引・シーケンス・パッケージ）が種類と状態つきで表示される（e2e: `system-tables.spec.ts`） | `mock-responses/system-tables-ready.json` |
+| ST-001 | ready 状態 | ページを開く | 状態「初期化済み」、「存在テーブル / 必須テーブル」と「存在オブジェクト / 必須オブジェクト」が応答の件数（fixture では `27 / 27`・`51 / 51`）、適用済みの migration が表示される。「管理オブジェクトの詳細を表示」を開くと、応答の管理オブジェクト（テーブル・索引・シーケンス）が種類と状態つきで表示される（e2e: `system-tables.spec.ts`） | `mock-responses/system-tables-ready.json` |
 | ST-002 | missing 状態 | missing response を返す | 状態「未初期化」と案内「主要テーブルがまだありません」が出て、「作成・更新」で作成できる（e2e: `system-tables.spec.ts`） | `mock-responses/system-tables-missing.json` |
 | ST-003 | partial / outdated 状態 | 一部 object 不足または version 遅れを返す | 状態「一部不足」/「更新必要」が出る。管理オブジェクトの詳細で不足した table / index / sequence（「不足」）、または未適用・不一致の migration version が分かる（e2e: `system-tables.spec.ts`） | `mock-responses/system-tables-partial.json`、`mock-responses/system-tables-outdated.json` |
 | ST-004 | 初期化 | 「作成・更新」を押す（`recreate=false`） | 実行中は「作成・更新」「すべて再作成」「最新情報を取得」が押せず、`operation_state` が running の間は状態を定期的に取り直す。終わると「システムテーブルを初期作成しました。」（既存の更新なら「システムテーブルを更新しました。」）が通知され、状態が「初期化済み」になる（e2e: `system-tables.spec.ts`） | `api/system-tables-initialize.request.json` |

@@ -62,7 +62,7 @@ PERSISTENCE_RECOVER_PERMISSION = "nl2sql.persistence.recover"
 
 # メニュー権限のグループ・名前・並び順は左のナビ（frontend の nav-config.ts と、
 # i18n のサイドナビの表示名）と同じにする（#567 / #580。一致は
-# tests/test_permission_catalog_nav.py が確かめる）。ナビに無い権限（Ontology・
+# tests/test_permission_catalog_nav.py が確かめる）。ナビに無い権限（
 # 参照権限・実行権限・管理権限の capability）はメニュー権限の後ろに置く。
 PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(
@@ -281,18 +281,6 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     ),
     _menu_permission("menu.settings_appearance", "システム設定", "外観と証明書"),
     # ここから下はナビに無い権限（画面の中の操作を許可する capability）。
-    _permission(
-        "nl2sql.ontology.capabilities.manage",
-        "Ontology",
-        "能力設定（Capability Binding）",
-        "公開済みの関数・操作に実装を明示的に設定します。",
-    ),
-    _permission(
-        "nl2sql.ontology.actions.execute",
-        "Ontology",
-        "操作実行（Action Execution）",
-        "許可された Profile の操作をプレビューして確認後に実行します。",
-    ),
     _permission(
         PROFILE_READ_PERMISSION,
         "参照権限",
@@ -712,12 +700,6 @@ _SYNTHETIC_DATA = _allowed("menu.sample_data", "menu.data_management")
 _PROFILE_LEARNING_MATERIAL = _allowed(
     PROFILE_MANAGE_PERMISSION, LEARNING_MATERIAL_MANAGE_PERMISSION
 )
-_ONTOLOGY_CAPABILITY_READ = _allowed(
-    PROFILE_READ_PERMISSION,
-    "menu.ontology_build",
-    "nl2sql.ontology.actions.execute",
-    SQL_EXECUTE_PERMISSION,
-)
 _ONTOLOGY_READ = _allowed("menu.ontology_build", PROFILE_READ_PERMISSION, QUERY_GENERATE_PERMISSION)
 _ONTOLOGY_WRITE = _allowed("menu.ontology_build", PROFILE_MANAGE_PERMISSION)
 _ORACLE_SYNC = _allowed(PROFILE_MANAGE_PERMISSION, SELECT_AI_ASSETS_REFRESH_PERMISSION)
@@ -978,31 +960,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/profiles/{profile_id}/learning-material/import"): _PROFILE_LEARNING_MATERIAL,
     ("POST", "/nl2sql/profiles/{profile_id}/ontology-build"): _PROFILE_MANAGE,
     ("GET", "/nl2sql/profiles/{profile_id}/ontology-build-jobs"): _PROFILE_MANAGE,
-    ("GET", "/nl2sql/profiles/{profile_id}/ontology-capabilities"): _ONTOLOGY_CAPABILITY_READ,
-    (
-        "GET",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/executions/{execution_id}",
-    ): _ONTOLOGY_CAPABILITY_READ,
-    (
-        "PATCH",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/binding",
-    ): _allowed("nl2sql.ontology.capabilities.manage"),
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/execute",
-    ): _allowed("nl2sql.ontology.actions.execute"),
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/invoke",
-    ): _SQL_EXECUTE,
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/preview",
-    ): _allowed("nl2sql.ontology.actions.execute"),
-    (
-        "GET",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/previews/{preview_id}/outcome",
-    ): _ONTOLOGY_CAPABILITY_READ,
     ("POST", "/nl2sql/profiles/{profile_id}/ontology-context/search"): _PROFILE_MANAGE,
     ("GET", "/nl2sql/profiles/{profile_id}/semantic-layer"): _PROFILE_MANAGE,
     ("PATCH", "/nl2sql/profiles/{profile_id}/semantic-layer/draft"): _PROFILE_MANAGE,

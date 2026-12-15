@@ -21,7 +21,6 @@ from app.features.settings.system_schema import (
     MANAGED_FOREIGN_KEYS,
     MANAGED_INDEXES,
     MANAGED_OBJECTS,
-    MANAGED_PACKAGES,
     MANAGED_SEQUENCES,
     MANAGED_TABLES,
     MIGRATIONS,
@@ -96,7 +95,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
     assert len(MANAGED_TABLES) == 32
     assert len(MANAGED_INDEXES) == 30
     assert len(MANAGED_SEQUENCES) == 1
-    assert len(MANAGED_OBJECTS) == 65
+    assert len(MANAGED_OBJECTS) == 63
     assert [migration.version for migration in MIGRATIONS] == [
         0,
         1,
@@ -112,12 +111,12 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         18,
         19,
         21,
-        22,
         23,
         24,
         25,
         27,
         28,
+        29,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -228,7 +227,7 @@ def test_object_metadata_covers_manifest_order_and_marks_missing_objects() -> No
     assert first_index["exists"] is True
     assert first_index["estimated_rows"] is None
     assert first_index["last_analyzed_at"] is None
-    assert metadata[-3] == {
+    assert metadata[-1] == {
         "name": MANAGED_SEQUENCES[0],
         "owner": "NL2SQL_APP",
         "qualified_name": f"NL2SQL_APP.{MANAGED_SEQUENCES[0]}",
@@ -471,8 +470,7 @@ def test_recreate_drop_statements_only_use_manifest_allowlist(
 
     dropped = manager._drop_managed_objects(object(), "owner")
 
-    assert dropped == len(MANAGED_OBJECTS) - 1 - len(MANAGED_PACKAGES)
-    assert f"DROP PACKAGE {MANAGED_PACKAGES[0]}" in statements
+    assert dropped == len(MANAGED_OBJECTS) - 1
     assert all("USER_BUSINESS_SENTINEL" not in statement for statement in statements)
     assert all("NL2SQL_AUTH_" not in statement for statement in statements)
     assert all("NL2SQL_FEEDBACK_VECTORS" not in statement for statement in statements)
@@ -625,7 +623,7 @@ class _IncrementalWorkflowManager(_WorkflowManager):
         super().__init__("partial")
         self.before = _partial_status(
             applied_versions=[0, 1, 2, 3, 5, 6],
-            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28],
+            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
                 ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
@@ -644,7 +642,7 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
 
     result = manager.initialize()
 
-    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28]
+    assert manager.applied_migrations == [7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
     assert result["existing_object_count"] == len(MANAGED_OBJECTS)
@@ -1140,19 +1138,20 @@ async def test_system_table_post_requires_csrf_and_sql_execute_permission(
     await dependency.aclose()
 
 
-def test_action_package_migration_preserves_complete_plsql_and_transaction() -> None:
-    migration = next(item for item in MIGRATIONS if item.version == 22)
-    assert migration.created_objects == frozenset(
-        {("NL2SQL_ONT_ACTION_TX", "PACKAGE"), ("NL2SQL_ONT_ACTION_TX", "PACKAGE BODY")}
-    )
+def test_capability_removal_drops_package_and_grants_idempotently() -> None:
+    """#6467。capability の package と付与済みの権限を消し、package が無くても通る。"""
+
+    migration = next(item for item in MIGRATIONS if item.version == 29)
+    assert all(item.version != 22 for item in MIGRATIONS)
+    assert migration.created_objects == frozenset()
     statements = split_migration_sql(migration.path.read_text())
-    assert len(statements) == 3
-    assert statements[0].startswith("CREATE OR REPLACE PACKAGE ")
-    assert statements[1].startswith("CREATE OR REPLACE PACKAGE BODY ")
-    assert statements[1].endswith("END NL2SQL_ONT_ACTION_TX;")
-    assert "COMMIT;" not in statements[1] and "AUTONOMOUS_TRANSACTION" not in statements[1]
-    assert "FOR UPDATE WAIT 5" in statements[1]
-    assert "CLIENT_IDENTIFIER" in statements[1]
+    assert len(statements) == 2
+    assert "DROP PACKAGE NL2SQL_ONT_ACTION_TX" in statements[0]
+    assert "-4043" in statements[0]
+    assert statements[1].startswith("DELETE FROM NL2SQL_APP_ROLE_PERMISSIONS")
+    assert "nl2sql.ontology.capabilities.manage" in statements[1]
+    assert "nl2sql.ontology.actions.execute" in statements[1]
+    assert all("NL2SQL_ONT_ACTION_TX" not in name for name, _type in MANAGED_OBJECTS)
 
 
 def test_cli_check_requires_system_and_security_tables(

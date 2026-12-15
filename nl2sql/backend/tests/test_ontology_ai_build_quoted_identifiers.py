@@ -30,7 +30,6 @@ from app.features.nl2sql.ontology_build import (
     _selected_schema_objects,
     build_schema_context_from_catalog,
 )
-from app.features.nl2sql.ontology_capabilities import checked_capability_sql
 from app.features.nl2sql.ontology_catalog import (
     build_schema_ontology,
 )
@@ -315,27 +314,6 @@ def test_job_published_context_scope_does_not_uppercase_allowed_objects(
     assert {name: sorted(columns) for name, columns in captured.items()} == {
         QUOTED: ['"Amount"', "ID"]
     }
-
-
-def test_capability_sql_scope_distinguishes_quoted_objects() -> None:
-    physical = {QUOTED: {"ID", '"Amount"'}}
-    bundle = _bundle()
-
-    checked = checked_capability_sql(
-        'SELECT m."Amount" FROM SALES."Mixed_Case" m WHERE m.ID = :id',
-        bundle,
-        physical,
-        expression=False,
-        parameter_names={"id"},
-    )
-
-    assert '"Amount"' in checked
-    for sql in (
-        "SELECT AMOUNT FROM SALES.MIXED_CASE",
-        'SELECT m.AMOUNT FROM SALES."Mixed_Case" m',
-    ):
-        with pytest.raises(ValueError):
-            checked_capability_sql(sql, bundle, physical, expression=False, parameter_names=set())
 
 
 # --- 業務定義から作る接地 graph・Mermaid ------------------------------------------------

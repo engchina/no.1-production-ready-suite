@@ -7373,9 +7373,4 @@ __all__ = [
 ]
 
 
-from .ontology_capability_router import create_capability_router  # noqa: E402
-
-router.include_router(create_capability_router(lambda: ontology_runtime, _raise_domain_error))
-
-
 router.include_router(create_markdown_router(lambda: ontology_runtime, _raise_domain_error))

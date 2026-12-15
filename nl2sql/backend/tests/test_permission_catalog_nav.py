@@ -103,7 +103,7 @@ def test_menu_permissions_follow_sidebar_nav() -> None:
 
 
 def test_permissions_outside_nav_follow_menus() -> None:
-    """ナビに無い権限（Ontology・参照・実行・管理の capability）はメニュー権限の後ろ。"""
+    """ナビに無い権限（参照・実行・管理の capability）はメニュー権限の後ろ。"""
     nav_codes = {code for _, items in _sidebar_nav() for _, code in items}
     rest = PERMISSION_CATALOG[len(nav_codes) :]
     assert rest
