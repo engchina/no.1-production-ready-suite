@@ -22,6 +22,7 @@ from pr_backend_core.api import (
     offset_params,
     paginate_slice,
 )
+from pr_backend_core.name_order import natural_name_key
 from pr_system_settings.auth.domain import Principal as PlatformPrincipal
 from pr_system_settings.auth.domain import RoleRecord as PlatformRoleRecord
 from pr_system_settings.auth.router import build_auth_router
@@ -111,7 +112,11 @@ def list_agent_access_targets(
             description=agent.description or None,
             status="enabled" if agent.enabled else "disabled",
         )
-        for agent in runtime_repository.list_agents()
+        # 名前の順でページングする（同じ名前は ID の順。#2765）。
+        for agent in sorted(
+            runtime_repository.list_agents(),
+            key=lambda agent: (natural_name_key(agent.name), agent.id),
+        )
         if principal.can_use_agent(agent.id)
         and agent.owner_user_uuid is None
         and (selected is None or agent.id in selected)

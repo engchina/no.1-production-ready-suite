@@ -639,6 +639,25 @@ def test_access_targets_lists_agents(auth: ProductionAuth) -> None:
     assert response.status_code in {403, 404}
 
 
+def test_agent_access_targets_are_paged_in_name_order(auth: ProductionAuth) -> None:
+    """権限管理の業務 Agent は名前の順（数は数値の順）で並べてからページングする（#2765）。"""
+    with (
+        _agent("agent2765-a", "並び Agent 10"),
+        _agent("agent2765-b", "並び Agent 2"),
+        _agent("agent2765-c", "並び Agent 1"),
+    ):
+        headers = login_configured_admin()
+        ids = [
+            item["id"]
+            for offset in (0, 2)
+            for item in client.get(
+                f"/api/security/access-targets/agents?q=agent2765-&limit=2&offset={offset}",
+                headers=headers,
+            ).json()["data"]["items"]
+        ]
+        assert ids == ["agent2765-c", "agent2765-b", "agent2765-a"]
+
+
 def test_access_targets_search_and_page_on_server(auth: ProductionAuth) -> None:
     """権限管理の候補は `q` / `limit` / `offset` / `ids` でサーバー側で絞る（#608）。"""
     with (

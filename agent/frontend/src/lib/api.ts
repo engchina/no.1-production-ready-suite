@@ -1,4 +1,10 @@
-import { callBodyPath, type CallBodyRequest, type FileScopeDocument, type FileScopeSummary } from "@production-ready/ui";
+import {
+  callBodyPath,
+  sortByName,
+  type CallBodyRequest,
+  type FileScopeDocument,
+  type FileScopeSummary,
+} from "@production-ready/ui";
 import type {
   GuardrailSettingsData,
   GuardrailSettingsUpdate,
@@ -2041,6 +2047,18 @@ function transportFailure(cause: unknown, path: string, method: string | undefin
   return toApiTransportError(cause, { method: (method ?? "GET").toUpperCase(), path }) ?? cause;
 }
 
+/**
+ * 一覧は名前の順（#2765）なので、既定の選択に「先頭」を使わない。業務 Agent の既定は最初に作られたもの
+ * （backend の作成の順の先頭＝組み込みの既定）、評価セットの既定は最後に更新したもの。
+ */
+export function oldestCreated<T extends { created_at: string }>(items: readonly T[]): T | undefined {
+  return items.reduce<T | undefined>((first, item) => (!first || item.created_at < first.created_at ? item : first), undefined);
+}
+
+export function latestUpdated<T extends { updated_at: string }>(items: readonly T[]): T | undefined {
+  return items.reduce<T | undefined>((last, item) => (!last || item.updated_at > last.updated_at ? item : last), undefined);
+}
+
 /** ApiResponse を展開し data のみ返す。エラー時は ApiError を投げる。 */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetchWithSession(path, init);
@@ -2278,7 +2296,12 @@ export const agentApi = {
       body: JSON.stringify({ description }),
     }),
   /** 自動実行（#784）。 */
-  listAutomations: () => request<{ automations: Automation[]; persistent: boolean }>("/api/automations"),
+  // 名前で探す一覧の既定の並びは名前の順（#2765）。backend は作成日時の順で返す。
+  listAutomations: () =>
+    request<{ automations: Automation[]; persistent: boolean }>("/api/automations").then((data) => ({
+      ...data,
+      automations: sortByName(data.automations, (item) => item.name, (item) => item.id),
+    })),
   getAutomation: (automationId: string) =>
     request<AutomationDetail>(`/api/automations/${encodeURIComponent(automationId)}`),
   createAutomation: (payload: AutomationInput) =>
@@ -2298,7 +2321,7 @@ export const agentApi = {
   listEvaluationSets: (agentId?: string) =>
     request<{ sets: EvaluationSetItem[] }>(
       `/api/evaluation-sets${agentId ? `?${new URLSearchParams({ agent_id: agentId }).toString()}` : ""}`
-    ),
+    ).then((data) => ({ ...data, sets: sortByName(data.sets, (item) => item.name, (item) => item.id) })),
   getEvaluationSet: (setId: string) => request<EvaluationSet>(`/api/evaluation-sets/${encodeURIComponent(setId)}`),
   createEvaluationSet: (payload: EvaluationSetInput) =>
     request<EvaluationSet>("/api/evaluation-sets", { method: "POST", body: JSON.stringify(payload) }),
@@ -2386,7 +2409,11 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  listTools: () => request<{ tools: ToolDefinition[] }>("/api/tools"),
+  listTools: () =>
+    request<{ tools: ToolDefinition[] }>("/api/tools").then((data) => ({
+      ...data,
+      tools: sortByName(data.tools, (tool) => tool.name),
+    })),
   // `user_display_names` は版の公開者（ログイン ID）→ 表示名（#1696）。
   // `max_published_versions` は版の履歴に残す版の数（AGENT_MAX_PUBLISHED_VERSIONS。#2356）。
   // `owner_display_names` は個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523）。
@@ -2397,7 +2424,11 @@ export const agentApi = {
       user_display_names?: Record<string, string>;
       max_published_versions?: number;
       owner_display_names?: Record<string, string>;
-    }>("/api/agents"),
+    }>("/api/agents").then((data) => ({
+      ...data,
+      // 業務 Agent の選択肢（チャット・実行履歴・品質評価・自動実行）は名前の順（#2765）。
+      agents: sortByName(data.agents, (agent) => agent.name, (agent) => agent.id),
+    })),
   createAgent: (payload: AgentProfileWritePayload) =>
     request<AgentProfile>("/api/agents", {
       method: "POST",
@@ -2427,7 +2458,12 @@ export const agentApi = {
     ),
   getToolPolicySettings: () =>
     request<ToolPolicySettings>("/api/settings/tool-policy"),
-  listToolPolicyTools: () => request<ToolPolicyToolsData>("/api/settings/tool-policy/tools"),
+  // ツールは名前の順（数は数値の順。#2765）。
+  listToolPolicyTools: () =>
+    request<ToolPolicyToolsData>("/api/settings/tool-policy/tools").then((data) => ({
+      ...data,
+      tools: sortByName(data.tools, (tool) => tool.name, (tool) => tool.server_id),
+    })),
   patchToolPolicySettings: (payload: Partial<ToolPolicySettings>) =>
     request<ToolPolicySettings>("/api/settings/tool-policy", {
       method: "PATCH",
@@ -2454,7 +2490,12 @@ export const agentApi = {
     request<ExternalMcpToolsData>(
       `/api/settings/mcp-connections/${encodeURIComponent(serverId)}/tools`,
     ),
-  listSkills: () => request<AgentSkillListData>("/api/skills"),
+  // 組み込みのスキルも先頭に寄せず、名前の順（#2765）。
+  listSkills: () =>
+    request<AgentSkillListData>("/api/skills").then((data) => ({
+      ...data,
+      skills: sortByName(data.skills, (skill) => skill.name, (skill) => skill.id),
+    })),
   getSkill: (skillId: string) =>
     request<AgentSkill>(`/api/skills/${encodeURIComponent(skillId)}`),
   createSkill: (payload: AgentSkillWritePayload) =>

@@ -625,10 +625,16 @@ test("評価セットのエディタでも評価する版を選べる", async ({
 });
 
 test("評価セットを URL で開いて評価を始めると、一覧の業務 Agent は評価した業務 Agent になる", async ({ page, mockApi }) => {
-  // #2589: 業務 Agent の選択が既定（先頭）のまま、評価概要だけが別の業務 Agent の評価にならないこと。
+  // #2589: 業務 Agent の選択が既定（最初に作った業務 Agent）のまま、評価概要だけが別の業務 Agent の評価にならないこと。
+  // 一覧は名前の順（#2765）なので、「Agent Z」は先頭に出るが既定ではない（後から作った）。
   const base = mockApi.state.agents.find((item) => item.id === "default");
   if (!base) throw new Error("default agent missing");
-  mockApi.state.agents.push({ ...structuredClone(base), id: "agent-2589", name: "Agent Z" });
+  mockApi.state.agents.push({
+    ...structuredClone(base),
+    id: "agent-2589",
+    name: "Agent Z",
+    created_at: "2999-01-01T00:00:00Z",
+  });
   mockApi.state.evaluationSets.push({ ...structuredClone(SET), id: "evset-2589", agent_id: "agent-2589", name: "評価セット Z" });
   await page.goto("/evaluation?id=evset-2589");
   await expect(page.getByTestId("evaluation-set-version")).toBeVisible();

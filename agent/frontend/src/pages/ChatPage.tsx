@@ -62,6 +62,7 @@ import {
 } from "@production-ready/ui";
 
 import {
+  oldestCreated,
   ApiError,
   agentApi,
   type AgentProfile,
@@ -240,7 +241,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     ? tryTarget.agent
     : conversationAgentUnavailable
       ? undefined
-      : (usableAgents.find((agent) => agent.id === agentId) ?? usableAgents[0]);
+      : (usableAgents.find((agent) => agent.id === agentId) ?? oldestCreated(usableAgents));
   const selectedAgentId = selectedAgent?.id ?? "";
   // 「試す」で別の業務 Agent を開いたら、前の業務 Agent の会話と書きかけの質問を持ち越さない。
   if (tryTarget && agentId !== tryTarget.agent.id) {

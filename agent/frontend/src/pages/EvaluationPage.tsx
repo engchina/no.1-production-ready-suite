@@ -63,6 +63,7 @@ import {
   useCanEvaluateDraft,
 } from "@/components/evaluation/EvaluationVersionField";
 import {
+  oldestCreated,
   agentApi,
   type AgentProfile,
   type EvaluationCaseResult,
@@ -132,7 +133,7 @@ export function EvaluationPage() {
     () => (agents.data?.agents ?? []).filter((agent) => agent.enabled),
     [agents.data]
   );
-  const selectedAgentId = usableAgents.some((agent) => agent.id === agentId) ? agentId : (usableAgents[0]?.id ?? "");
+  const selectedAgentId = usableAgents.some((agent) => agent.id === agentId) ? agentId : (oldestCreated(usableAgents)?.id ?? "");
   const selectedAgent = usableAgents.find((agent) => agent.id === selectedAgentId);
   // 評価する版（#810）。選んだ業務 Agent ごとの選択で、業務 Agent を変えたら既定に戻す。
   // 実行の意思なので作業状態には残さない（workspace-state.md）。

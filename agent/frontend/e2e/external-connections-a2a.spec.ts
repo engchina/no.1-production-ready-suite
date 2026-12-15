@@ -115,6 +115,10 @@ test.describe("外部接続（MCP / A2A）", () => {
     await expect(aidpRow).toContainText("標準");
     await expect(table.getByRole("row", { name: /合成の外部 Agent A/ }).getByText("A2A", { exact: true })).toBeVisible();
     await expect(table.getByRole("row", { name: /ナレッジ検索（RAG）/ }).getByText("MCP", { exact: true })).toBeVisible();
+    // 一覧は表示名の順（接続 ID の順・「標準」を先頭にする順にしない。#2765）。
+    const labels = ["AI Data Platform の Agent", "データ問い合わせ（NL2SQL）", "ナレッジ検索（RAG）", "合成の外部 Agent A"];
+    const headers = await table.getByRole("rowheader").allTextContents();
+    expect(headers.map((text) => labels.find((label) => text.includes(label)))).toEqual(labels);
     // 表の横スクロールは表の箱の中に閉じ、ページは横にはみ出さない。
     await expectNoPageHorizontalOverflow(page);
   });
