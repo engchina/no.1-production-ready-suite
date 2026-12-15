@@ -383,6 +383,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         super().__init__(db)
         self.generated_sql = generated_sql
         self.questions: list[str] = []
+        self.retry_tool_selection: list[bool] = []
         self.attributes: list[dict[str, Any] | None] = []
         self.actions: list[str] = []
 
@@ -424,9 +425,11 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         tool_name: str | None = None,
         conversation_id: str | None = None,
         call_timeout_seconds: float | None = None,
+        retry_tool_selection: bool = True,
     ) -> tuple[str, str]:
         del team_name, tool_name, conversation_id, call_timeout_seconds
         self.questions.append(question)
+        self.retry_tool_selection.append(retry_tool_selection)
         return "SELECT TOTAL_AMOUNT FROM INVOICES", "conversation-001"
 
 
@@ -1614,6 +1617,28 @@ def test_select_ai_request_and_ontology_instructions_are_separate(
     assert job.result.engine_meta["select_ai_additional_instructions_length"] == len(
         "最新月だけを対象にする。"
     )
+
+
+@pytest.mark.parametrize(("max_retries", "expected"), [(None, True), (0, False)])
+def test_select_ai_agent_tool_selection_retry_follows_runtime_retries(
+    max_retries: int | None, expected: bool
+) -> None:
+    # 品質評価の 1 試行（max_retries=0）ではツール選択の再試行も切る（#6481）。
+    adapter = _QuestionCaptureOracleAdapter(_FakeOracleDb())
+    service = _OracleRuntimeNl2SqlService(adapter)
+    profile = service.create_profile(
+        Nl2SqlProfile(id="agent_retry_profile", name="Agent retry", allowed_tables=["INVOICES"])
+    )
+    service._generate_oracle_sql(  # noqa: SLF001
+        engine=Nl2SqlEngine.SELECT_AI_AGENT,
+        question="合成の質問",
+        profile=profile,
+        fallback_messages=[],
+        meta={},
+        learning_examples=[],
+        runtime_max_retries=max_retries,
+    )
+    assert adapter.retry_tool_selection == [expected]
 
 
 def test_select_ai_agent_receives_published_markdown_in_user_prompt() -> None:
@@ -4777,9 +4802,10 @@ def test_generation_team_selection_failure_succeeds_on_single_retry() -> None:
 
 
 def test_team_selection_failure_does_not_retry_given_conversation() -> None:
-    # 呼び出し元の会話は変えない。生成専用 team でなければ再試行しない。
+    # 呼び出し元の会話は変えない。再試行を切ったとき・生成専用 team でないときも再試行しない。
     for kwargs in (
         {"expected_profile": "NL2SQL_DEFAULT_PROFILE", "conversation_id": "conversation-009"},
+        {"expected_profile": "NL2SQL_DEFAULT_PROFILE", "retry_tool_selection": False},
         {},
     ):
         db = _FakeOracleDb()

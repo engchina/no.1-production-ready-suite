@@ -117,8 +117,9 @@ class FakeOracleGenerator:
         expected_profile: str | None = None,
         tool_name: str,
         call_timeout_seconds: float | None = None,
+        retry_tool_selection: bool = True,
     ) -> tuple[str, str]:
-        del team_name, tool_name, call_timeout_seconds
+        del team_name, tool_name, call_timeout_seconds, retry_tool_selection
         self.questions.append(question)
         return "SELECT * FROM INVOICES", "conversation-1"
 

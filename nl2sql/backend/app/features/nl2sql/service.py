@@ -25358,6 +25358,7 @@ class Nl2SqlService:
                     select_ai_overrides=select_ai_overrides,
                     ontology_context=ontology_context,
                     runtime_timeout_seconds=runtime_timeout_seconds,
+                    runtime_max_retries=runtime_max_retries,
                     engine_timings=engine_timings,
                     sql_requirement=sql_requirement,
                 )
@@ -26135,6 +26136,7 @@ class Nl2SqlService:
         select_ai_overrides: SelectAiRequestOverrides | None = None,
         ontology_context: Any | None = None,
         runtime_timeout_seconds: float | None = None,
+        runtime_max_retries: int | None = None,
         engine_timings: list[dict[str, Any]] | None = None,
         sql_requirement: SqlRequirementSpec | None = None,
     ) -> GeneratedSql:
@@ -26227,6 +26229,8 @@ class Nl2SqlService:
                 "expected_profile": expected_profile_name,
                 "question": runtime_question,
                 "tool_name": tool_name,
+                # 再試行を切った呼び出し（品質評価の 1 試行）ではツール選択も再試行しない（#6481）。
+                "retry_tool_selection": runtime_max_retries != 0,
             }
             if runtime_timeout_seconds is not None:
                 agent_kwargs["call_timeout_seconds"] = runtime_timeout_seconds

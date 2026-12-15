@@ -4463,12 +4463,14 @@ class OracleNl2SqlAdapter:
         expected_profile: str | None = None,
         conversation_id: str | None = None,
         call_timeout_seconds: float | None = None,
+        retry_tool_selection: bool = True,
     ) -> tuple[str, str]:
         """Select AI Agent の team を実行する。ツールを選べなかったときだけ 1 回再試行する。
 
         ORA-20052 はツールを呼ぶ前の task の失敗で、SQL の生成も実行もしていない（#6422・#6481。
         同じ入力でも断続して起き、原因の応答は Oracle に残らない）。新しい会話で同じ入力を
-        もう 1 回だけ送る。呼び出し元が会話を渡したときは、その会話を変えないため再試行しない。
+        もう 1 回だけ送る。呼び出し元が会話を渡したとき・再試行を切ったとき
+        （``retry_tool_selection=False``。品質評価の 1 試行）は再試行しない。
         RUN_TOOL・別のエンジンへは切り替えない。最初の失敗は RUN_TEAM の span とログに残る。
         """
         kwargs: dict[str, Any] = {
@@ -4482,7 +4484,12 @@ class OracleNl2SqlAdapter:
         try:
             return self._run_select_ai_agent_team_once(**kwargs)
         except OracleAdapterError as exc:
-            retry_allowed = expected_profile and tool_name and not (conversation_id or "").strip()
+            retry_allowed = (
+                retry_tool_selection
+                and expected_profile
+                and tool_name
+                and not (conversation_id or "").strip()
+            )
             if not retry_allowed or "ORA-20052" not in str(exc).upper():
                 raise
             logger.warning(
