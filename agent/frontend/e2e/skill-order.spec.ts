@@ -3,18 +3,10 @@ import type { Locator, Page } from "@playwright/test";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { measureHorizontalOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 
-// 管理一覧は #2947 の全件の名前自然順。業務 Agent の編集の選択は今回の対象外で、
-// #1866 の組み込み優先・backend の順を保持する。
+// 管理一覧は #2947 の全件の名前自然順。業務 Agent の編集の選択も、#2765 の決定（2026-12-15）で
+// #1866 の組み込み優先をやめ、全件の名前の順にした。
 
 const AGENT_ID = "agent-1866";
-
-const BUILTIN_NAMES = [
-  "RAG チャット",
-  "RAG 検索",
-  "構造化データ照会",
-  "RAG チャット＋データ",
-  "RAG 検索＋データ",
-];
 
 /** backend が返す順（組み込み → 組み込みでないスキルの表示名の順）で、実行時のスキルを足す。 */
 function seedRuntimeSkills(mockApi: MockApi) {
@@ -148,7 +140,7 @@ test.describe("スキルの並び", { tag: "@responsive" }, () => {
     ]);
   });
 
-  test("業務 Agent の編集の選択は従来の組み込み優先順を保持し、絞り込み・選択中だけ表示でも変わらない", async ({
+  test("業務 Agent の編集の選択は組み込みも含めた全件を名前の順にし、絞り込み・選択中だけ表示でも変わらない", async ({
     page,
     mockApi,
   }) => {
@@ -162,9 +154,13 @@ test.describe("スキルの並び", { tag: "@responsive" }, () => {
     const picker = page.getByTestId("agent-skill-picker");
     await expect(picker.getByRole("option")).toHaveCount(7);
     expect(await optionNames(picker)).toEqual([
-      ...BUILTIN_NAMES,
       "GitHub リポジトリ調査（テスト）",
+      "RAG チャット",
+      "RAG チャット＋データ",
+      "RAG 検索",
+      "RAG 検索＋データ",
       "経理の手順",
+      "構造化データ照会",
     ]);
 
     // 選ぶ順を逆にしても、選択中だけ表示は一覧の順。
@@ -188,9 +184,9 @@ test.describe("スキルの並び", { tag: "@responsive" }, () => {
     await picker.getByRole("searchbox").fill("データ");
     await expect(picker.getByRole("option")).toHaveCount(3);
     expect(await optionNames(picker)).toEqual([
-      "構造化データ照会",
       "RAG チャット＋データ",
       "RAG 検索＋データ",
+      "構造化データ照会",
     ]);
   });
 });

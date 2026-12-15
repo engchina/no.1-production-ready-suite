@@ -2047,6 +2047,18 @@ function transportFailure(cause: unknown, path: string, method: string | undefin
   return toApiTransportError(cause, { method: (method ?? "GET").toUpperCase(), path }) ?? cause;
 }
 
+/**
+ * 一覧は名前の順（#2765）なので、既定の選択に「先頭」を使わない。業務 Agent の既定は最初に作られたもの
+ * （backend の作成の順の先頭＝組み込みの既定）、評価セットの既定は最後に更新したもの。
+ */
+export function oldestCreated<T extends { created_at: string }>(items: readonly T[]): T | undefined {
+  return items.reduce<T | undefined>((first, item) => (!first || item.created_at < first.created_at ? item : first), undefined);
+}
+
+export function latestUpdated<T extends { updated_at: string }>(items: readonly T[]): T | undefined {
+  return items.reduce<T | undefined>((last, item) => (!last || item.updated_at > last.updated_at ? item : last), undefined);
+}
+
 /** ApiResponse を展開し data のみ返す。エラー時は ApiError を投げる。 */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetchWithSession(path, init);

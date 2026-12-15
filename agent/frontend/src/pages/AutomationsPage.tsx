@@ -49,6 +49,7 @@ import { MissingEditorTarget } from "@/components/EntityLayout";
 import { PagedDataTable, listScrollLabel } from "@/components/ListViews";
 import { ListSearchField, listCount, matchesSearch, NoMatchState, useListSearch } from "@/components/ListFilters";
 import {
+  oldestCreated,
   agentApi,
   type AgentProfile,
   type Automation,
@@ -458,7 +459,7 @@ interface AutomationDraft {
 
 function draftOf(item: Automation | undefined, agents: AgentProfile[]): AutomationDraft {
   return {
-    agentId: item?.agent_id ?? agents[0]?.id ?? "",
+    agentId: item?.agent_id ?? oldestCreated(agents)?.id ?? "",
     name: item?.name ?? "",
     goal: item?.goal ?? "",
     enabled: item?.enabled ?? true,
@@ -516,7 +517,7 @@ function AutomationEditor({
   // 新規で業務 Agent の一覧が後から届いたら（`?id=new` を直接開いたとき）、まだ選んでいない下書きを先頭の候補で埋める。
   // 基準も同じにして、未保存の変更として扱わない（#927）。
   if (!automation && !baseline.agentId && agents.length) {
-    const firstAgentId = agents[0].id;
+    const firstAgentId = oldestCreated(agents)?.id ?? "";
     setBaseline((current) => ({ ...current, agentId: firstAgentId }));
     setDraft((current) => (current.agentId ? current : { ...current, agentId: firstAgentId }));
   }

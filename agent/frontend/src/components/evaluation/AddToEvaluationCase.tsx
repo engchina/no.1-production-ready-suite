@@ -18,7 +18,7 @@ import {
 import { useAuth } from "@production-ready/system-settings";
 import { useNavigate } from "react-router-dom";
 
-import { agentApi, type EvaluationCase, type EvaluationCaseDraft, type EvaluationSetItem } from "@/lib/api";
+import { agentApi, latestUpdated, type EvaluationCase, type EvaluationCaseDraft, type EvaluationSetItem } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
@@ -121,7 +121,9 @@ function CaseForm({
   const navigate = useNavigate();
   const existing = new Set(draft.existing_set_ids);
   // 既定の追加先は、同じ質問をまだ持たない最近の評価セット。無ければ新しい評価セット。
-  const [setId, setSetId] = useState(() => sets.find((item) => !existing.has(item.id))?.id ?? NEW_SET);
+  const [setId, setSetId] = useState(
+    () => latestUpdated(sets.filter((item) => !existing.has(item.id)))?.id ?? NEW_SET
+  );
   const [newName, setNewName] = useState(() => t("evaluation.add.newSetNameDefault", { agent: draft.agent_name }));
   const [question, setQuestion] = useState(draft.question);
   const [expected, setExpected] = useState(draft.expected);

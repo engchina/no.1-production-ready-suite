@@ -44,6 +44,7 @@ import {
   useActionPending,
 } from "@production-ready/ui";
 import {
+  oldestCreated,
   ApiError,
   agentApi,
   type RunListFilters,
@@ -319,7 +320,7 @@ export function RunsPage() {
     (agent) => agent.enabled && (draftRun || agent.published_version !== null)
   );
   const selectedAgentId =
-    runnableAgents.some((agent) => agent.id === agentId) || !runnableAgents.length ? agentId : runnableAgents[0].id;
+    runnableAgents.some((agent) => agent.id === agentId) || !runnableAgents.length ? agentId : (oldestCreated(runnableAgents)?.id ?? agentId);
 
   useEffect(() => {
     if (targetRunId) {

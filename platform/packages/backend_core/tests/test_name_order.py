@@ -34,3 +34,14 @@ def test_natural_name_key_orders_like_the_screen() -> None:
 
 def test_natural_name_key_is_stable_for_folded_duplicates() -> None:
     assert sorted(["ＡＢＣ", "abc", "ABC"], key=natural_name_key) == ["ABC", "abc", "ＡＢＣ"]
+
+
+def test_natural_name_key_ignores_accents_and_voicing_like_the_screen() -> None:
+    assert sorted(["Zeta", "あ", "École", "ガ", "カ", "Eagle"], key=natural_name_key) == [
+        "Eagle",
+        "École",
+        "Zeta",
+        "あ",
+        "カ",
+        "ガ",
+    ]

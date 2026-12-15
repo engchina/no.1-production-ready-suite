@@ -2,7 +2,8 @@
 
 画面の ``compareNames``（``@production-ready/ui``）に近い順にする:
 空白・記号 → 数字（数値の順）→ ラテン文字 → かな → 漢字。
-全角 / 半角・大文字 / 小文字・ひらがな / カタカナは同じ文字として比べ、同じなら元の文字列で決める。
+全角 / 半角・大文字 / 小文字・ひらがな / カタカナ・アクセントや濁点の有無は同じ文字として比べ、
+同じなら元の文字列で決める。
 Oracle の一覧は ``oracle_name_order`` を使う（DB で並べてからページングする）。
 
 ponytail: Unicode の照合（UCA）ではなく、正規化した文字の番号の順。
@@ -33,7 +34,10 @@ def _char_class(char: str) -> int:
 
 def natural_name_key(name: str) -> tuple[tuple[tuple[int, int, str], ...], str]:
     """``sorted(items, key=lambda item: natural_name_key(item.name))`` に渡す並びのキー。"""
-    folded = unicodedata.normalize("NFKC", name).casefold().translate(_KATAKANA_TO_HIRAGANA)
+    decomposed = unicodedata.normalize("NFKD", name).casefold()
+    folded = "".join(char for char in decomposed if not unicodedata.combining(char)).translate(
+        _KATAKANA_TO_HIRAGANA
+    )
     tokens: list[tuple[int, int, str]] = []
     for token in _TOKEN.findall(folded):
         if token.isdigit():
