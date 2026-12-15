@@ -205,7 +205,7 @@ describe("システム管理者のロールを選択肢に出さない（#1792�
     await render(<UserManagementPage api={setupWithSystemAdmin(USER)} canManage />);
     await click(buttonByText("新規作成"));
 
-    expect(roleRadioValues()).toEqual(["r1", "r2", "r3"]);
+    expect(roleRadioValues()).toEqual(["r3", "r2", "r1"]); // 名前の順（#2765）
     expect(host.querySelector('[data-testid="security-users-role-system-admin-note"]')?.textContent).toContain(
       "構成管理者（system_admin）だけが持つ",
     );
@@ -222,7 +222,7 @@ describe("システム管理者のロールを選択肢に出さない（#1792�
     await render(<UserManagementPage api={setupWithSystemAdmin(legacyAdmin)} canManage />);
     await openEdit();
 
-    expect(roleRadioValues()).toEqual(["r1", "r2", "r3"]);
+    expect(roleRadioValues()).toEqual(["r3", "r2", "r1"]);
     expect(host.querySelector<HTMLInputElement>('input[type="radio"]:checked')).toBeNull();
     expect(host.querySelector('[data-testid="security-users-other-roles"]')?.textContent).toContain("システム管理者");
   });

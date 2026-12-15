@@ -5,6 +5,7 @@ import {
   PAGE_SIZE_OPTIONS,
   PagedDataTable,
   RowActionMenu,
+  sortByName,
   StatusBadge,
   type DataTableColumn,
 } from "@production-ready/ui";
@@ -156,7 +157,8 @@ export function ApiKeysTable({
       onPageSizeChange={paging.setPageSize}
       paginationAriaLabel={paginationAriaLabel}
       paginationTestId={paginationTestId}
-      rows={keys}
+      // 名前の順（同じ名前は ID の順。#2765）。
+      rows={sortByName(keys, (key) => key.name, (key) => key.id)}
       columns={columns}
       getRowKey={(key) => key.id}
       ariaLabel={t("apiKeys.list.label")}

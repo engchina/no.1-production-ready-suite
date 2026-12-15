@@ -32,6 +32,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
 from pr_backend_core.oracle_dsn import apply_cli_connect_mode, dsn_without_tns_retry
 from pr_backend_core.oracle_errors import ORACLE_ERROR_CODE_RE, oracle_error_codes
+from pr_backend_core.oracle_name_order import name_order_by_sql, natural_name_order_sql
 from pr_backend_core.oracle_pool import (
     DEFAULT_WAIT_TIMEOUT_MS,
     PoolCloser,
@@ -2620,7 +2621,7 @@ class OracleClient:
                 d.file_name, d.document_id, r.slot_no
             """.format(
                 access_sql=_oracle_access_predicate_sql(alias="d"),
-                name_order=_oracle_natural_name_order_sql("d.file_name"),
+                name_order=natural_name_order_sql("d.file_name"),
             ),
             _with_tenant_bind({"selected_ids": json.dumps(list(dict.fromkeys(document_ids)))}),
         )
@@ -9063,15 +9064,12 @@ class OracleClient:
             LEFT JOIN document_counts dc ON dc.knowledge_base_id = kb.knowledge_base_id
             ORDER BY
                 CASE WHEN UPPER(kb.name) = 'DEFAULT' THEN 0 ELSE 1 END,
-                {name_order_sql},
-                NLSSORT(kb.name, 'NLS_SORT=JAPANESE_M'),
-                kb.name ASC,
-                kb.knowledge_base_id ASC
+                {name_order_sql}
             """,
                 where_sql=where_sql,
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
                 paging_sql=paging_sql,
-                name_order_sql=_oracle_natural_name_order_sql("kb.name"),
+                name_order_sql=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
             ),
             binds,
         )
@@ -9354,15 +9352,12 @@ class OracleClient:
             WHERE {where_sql}
             ORDER BY
                 CASE WHEN UPPER(bv.name) = 'DEFAULT' THEN 0 ELSE 1 END,
-                {name_order_sql},
-                NLSSORT(bv.name, 'NLS_SORT=JAPANESE_M'),
-                bv.name ASC,
-                bv.search_answer_profile_id ASC
+                {name_order_sql}
             {paging_sql}
             """,
                 where_sql=where_sql,
                 paging_sql=paging_sql,
-                name_order_sql=_oracle_natural_name_order_sql("bv.name"),
+                name_order_sql=name_order_by_sql("bv.name", "bv.search_answer_profile_id"),
             ),
             binds,
         )
@@ -14760,35 +14755,7 @@ def ingestion_dispatch_order_binds(settings: Settings) -> dict[str, object]:
 
 def _oracle_document_list_order_sql() -> str:
     """管理一覧と全件選択の ID 一覧で、ページング前の順序をそろえる。"""
-    return (
-        _oracle_natural_name_order_sql("rag_documents.file_name")
-        + ", NLSSORT(file_name, 'NLS_SORT=JAPANESE_M'), file_name ASC, document_id ASC"
-    )
-
-
-def _oracle_natural_name_order_sql(expression: str) -> str:
-    """名前の数字の連続を桁数と値で比較する。SQL の内部の列式だけを受け取る。
-
-    全角の数字をそろえ、先頭のゼロを外した桁数を固定幅で前置する。
-    対象の名前は最大 512 文字なので桁数は 3 桁で表せる。数値への変換はせず、
-    Oracle の NUMBER の精度より長い数字も比較する。ページングの前に使う。
-    """
-    normalized = f"TRANSLATE({expression}, '０１２３４５６７８９', '0123456789')"
-    significant = "COALESCE(LTRIM(name_token, '0'), '0')"
-    return f"""NLSSORT((
-        SELECT LISTAGG(
-            CASE WHEN REGEXP_LIKE(name_token, '^[0-9]+$')
-                THEN LPAD(LENGTH({significant}), 3, '0') || {significant}
-                ELSE name_token
-            END, ''
-        ) WITHIN GROUP (ORDER BY token_index)
-        FROM (
-            SELECT LEVEL AS token_index,
-                REGEXP_SUBSTR({normalized}, '[0-9]+|[^0-9]+', 1, LEVEL) AS name_token
-            FROM dual
-            CONNECT BY LEVEL <= REGEXP_COUNT({normalized}, '[0-9]+|[^0-9]+')
-        )
-    ), 'NLS_SORT=JAPANESE_M_CI')"""
+    return name_order_by_sql("rag_documents.file_name", "document_id")
 
 
 def _inspection_chunk_location_cte() -> str:

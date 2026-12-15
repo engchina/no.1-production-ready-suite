@@ -30,7 +30,7 @@ export {
 } from "./lib/list-density";
 export { isImeComposing, isSubmitEnter, type KeyboardEventLike } from "./lib/keyboard";
 export { normalizeBasePath, routerBasename, stripBasePath, withBasePath } from "./lib/base-path";
-export { compareNames, type NameSortDirection } from "./lib/name-collation";
+export { compareNames, sortByName, type NameSortDirection } from "./lib/name-collation";
 export {
   DEFAULT_DISPLAY_TIME_ZONE,
   DISPLAY_DATE_TIME_SECONDS,

@@ -19,3 +19,15 @@ export function compareNames(left: string, right: string, direction: NameSortDir
   const result = NAME_COLLATOR.compare(left, right) || NAME_TIEBREAK_COLLATOR.compare(left, right);
   return direction === "desc" ? -result : result;
 }
+
+/**
+ * 名前の順に並べた新しい配列を返す（#2765）。同じ名前は `id` の順で決め、取得し直しても並びを変えない。
+ * 名前で探す一覧・選択肢の既定の並びに使う（時間で追う一覧・関連度の順・固定の順には使わない）。
+ */
+export function sortByName<T>(
+  items: readonly T[],
+  name: (item: T) => string,
+  id: (item: T) => string = name,
+): T[] {
+  return [...items].sort((left, right) => compareNames(name(left), name(right)) || compareNames(id(left), id(right)));
+}

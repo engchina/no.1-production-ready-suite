@@ -64,7 +64,7 @@ import { useUnsavedChangesGuard } from "../guards/useUnsavedChangesGuard";
 import { fieldActionRowWidthClasses } from "../oci/InputActionField";
 import { useRequestScope } from "../oci/useRequestScope";
 import { t } from "./messages";
-import { roleDisplayName } from "./RoleNameBadges";
+import { compareRoleDisplayNames, roleDisplayName } from "./RoleNameBadges";
 import { userDisplayName } from "./userDisplayName";
 import {
   SECURITY_NEW_ENTITY_ID,
@@ -242,7 +242,8 @@ export function UserManagementPage({
     role.role_code === SYSTEM_ADMIN_ROLE_CODE || role.role_id === systemAdminRoleId;
   // SYSTEM_ADMIN は構成管理者（.env の system_admin）だけが持ち、DB のユーザーには割り当てない。
   // 新規作成・編集のどちらでも選択肢に出さない（#1792）。
-  const roleOptions = roles.filter((role) => !isSystemAdminRole(role));
+  // 選べるロールは名前の順（#2765）。
+  const roleOptions = roles.filter((role) => !isSystemAdminRole(role)).sort(compareRoleDisplayNames);
   const systemAdminRoleHidden = roleOptions.length < roles.length;
   const selectKnownRoleId = (roleIds: string[]) => {
     // 選択肢に無い SYSTEM_ADMIN は選ばない（「ほかに割り当てられているロール」に出る）。
