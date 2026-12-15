@@ -467,6 +467,16 @@ def test_scalar_subquery_correlated_to_bound_columns_passes(sql: str) -> None:
     assert fanout_report(sql, TABLES).violations == []
 
 
+def test_binding_does_not_depend_on_condition_order() -> None:
+    sql = (
+        "SELECT SUM(p.AMOUNT) FROM XP p JOIN XC c "
+        "ON c.ID = (SELECT MAX(c2.ID) FROM XC c2 WHERE c2.KIND = c.KIND) "
+        "AND c.KIND = (SELECT MAX(c3.KIND) FROM XC c3 WHERE c3.PARENT_ID = c.PARENT_ID) "
+        "AND c.PARENT_ID = p.ID"
+    )
+    assert fanout_report(sql, TABLES).violations == []
+
+
 def test_subquery_correlated_to_unbound_column_still_violates() -> None:
     sql = (
         "SELECT SUM(p.AMOUNT) FROM XP p JOIN XC c ON c.PARENT_ID = p.ID "

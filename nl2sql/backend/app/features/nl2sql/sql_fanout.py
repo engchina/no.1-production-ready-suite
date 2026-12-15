@@ -173,8 +173,7 @@ def _check_scope(
     outer: dict[str, set[str]] = {}
     for join in select.args.get("joins") or []:
         joined = {alias: set(columns) for alias, columns in bound.items()}
-        for term in _conjuncts(join.args.get("on")) * 2:
-            _bind(term, joined)
+        _bind_all(_conjuncts(join.args.get("on")), joined)
         for column in join.args.get("using") or []:
             token = identifier_token(column)
             for alias in joined:
@@ -193,8 +192,7 @@ def _check_scope(
         and isinstance(term.this, exp.Column)
         and identifier_token(term.this.this) in outer.get(term.this.table, set())
     }
-    for term in _conjuncts(where.this if where is not None else None) * 2:
-        _bind(term, bound)
+    _bind_all(_conjuncts(where.this if where is not None else None), bound)
 
     def uniqueness(alias: str) -> tuple[Uniqueness, str]:
         if alias in anti:
@@ -249,6 +247,16 @@ def _check_scope(
                     f"{name} の一意のキーが分からないため、{agg.sql(dialect='oracle')} の"
                     "重複計数は未検査です。"
                 )
+
+
+def _bind_all(terms: list[exp.Expression], bound: dict[str, set[str]]) -> None:
+    """条件の順に左右されないよう、結合の列が増えなくなるまで読み直す。"""
+
+    size = -1
+    while size != sum(map(len, bound.values())):
+        size = sum(map(len, bound.values()))
+        for term in terms:
+            _bind(term, bound)
 
 
 def _bind(term: exp.Expression, bound: dict[str, set[str]]) -> None:
