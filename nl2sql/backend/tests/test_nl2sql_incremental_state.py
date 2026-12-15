@@ -2078,10 +2078,11 @@ def test_profile_search_memory_paths_share_order_and_literal_query_matching() ->
         include_archived=False,
     )
     assert [item.id for item in service_page.items] == [item.id for item in repository_page.items]
+    # 名前の自然順（画面の compareNames と同じく記号は英字の前。#2765）。
     assert [item.id for item in service_page.items] == [
+        "profile-a-b",
         "profile-ab",
         "profile-ac",
-        "profile-a-b",
     ]
 
     repository_wildcard = repository.search_profiles(
