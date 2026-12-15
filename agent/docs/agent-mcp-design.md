@@ -250,7 +250,14 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
   Agent card の `name`・`description`・`skills` から作り（必須は `name` と `description`）、表示名は `name`。Skill は
   MCP のツールと同じ形（`mcp_requirements` の `<接続>:send_message`）で宣言し、呼び出しは `tool_registry.invoke` を通る。
   送り先は接続の endpoint だけで、Agent card の `url` へは送らない。
-- **呼び出しは `message/send`（非ストリーミング）だけで、呼び出しごとに独立**（`contextId`・`taskId` を引き継がない）。
+- **呼び出しは送信（非ストリーミング）だけで、呼び出しごとに独立**（`contextId`・`taskId` を引き継がない）。
+  送る形は相手の版で選ぶ（#6473）。送る前に Agent card を読み、`supportedInterfaces` に JSON-RPC
+  （`protocolBinding: "JSONRPC"`）の v1.x があれば v1.0 の形（header `A2A-Version: 1.0`・method `SendMessage`・role
+  `ROLE_USER`・part は `{"text": ...}`。`returnImmediately` は送らず既定の「終わるまで待つ」）、無ければ v0.2 / v0.3 の
+  形（`message/send`・camelCase の `messageId`・`configuration.blocking: true`。v0.2 で必須の `acceptedOutputModes` は空）。v0.3 の相手には `A2A-Version` を
+  付けない（無ければ 0.3 と扱われる）。仕様と違う要求（v0.3 で snake_case を求めるなど）には合わせない。版で送り先を
+  変えない（`supportedInterfaces[].url` に従わない）。v1.0 の結果（`{"task": ...}` / `{"message": ...}`・
+  `TASK_STATE_*`・`ROLE_AGENT`・`kind` の無い part）も同じ規則で読む。
   結果は `status`（`completed` / `input_required` / `incomplete`）と `text`。応答が `message` ならその本文、`task` なら
   `completed` は成果物の text（無ければ状態の文）、`input-required` は相手の問い（聞き返しをツールの結果として返す）、
   `submitted` / `working` は `incomplete`（`tasks/get` で待たない）。`failed` / `rejected` / `canceled` /
@@ -261,7 +268,7 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
   `pr_system_settings.oci_signing`。Agent card の取得にも付ける。https の URL でだけ使う）。接続ごとの secret を持たない。
   instance principal は対象外。3 製品の間のサービストークン（Run の利用者の身元）は外部の Agent へ渡さない（`a2a` + `service_token` と
   `mcp` + `oci_signature` は API が 400）。利用者ごとの身元は渡さず、誰が使えるかは業務 Agent の権限で決める。
-- **再送と取消**: `message/send` は相手が書き込むことがあるので、書き込みのツールと同じ扱い（`McpRetryKind.UNSAFE`）。
+- **再送と取消**: 送信（`message/send` / `SendMessage`）は相手が書き込むことがあるので、書き込みのツールと同じ扱い（`McpRetryKind.UNSAFE`）。
   送信前の失敗と 429 / 503 だけ再試行し、届いた後の失敗（500 / 502 / 504・切断・読み取りの timeout）は再送せず
   結果不明にする（§4.1 の `external_writes` の規則。論理操作の ID はメッセージの `messageId` に入れる）。Run の取消の
   後は送らず、送った後は結果を待つ。締切は接続の timeout。
@@ -286,5 +293,4 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
     `runtime.mcp_unavailable`。ツールをモデルに渡さない）。
   - `PLATFORM_AIDP_OCID` が空なら 3 つとも出さない（汎用の A2A の接続は使える）。保存済みの `aidp` の URL は消さない。
 - 対象外: A2A の server、ストリーミング（`message/stream`）、多ターン、file / data の part、push 通知、完了しない task の
-  ポーリング、A2A v1.0 の形（method の名前・part の形が違う。相手の版は接続のテストに出る Agent card の
-  `protocolVersion`）、AIDP の Agent・AI Compute の作成、逆向き（AIDP の Agent が 3 製品の MCP を呼ぶ）。
+  ポーリング、AIDP の Agent・AI Compute の作成、逆向き（AIDP の Agent が 3 製品の MCP を呼ぶ）。

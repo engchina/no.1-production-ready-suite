@@ -8,12 +8,16 @@
   その Agent にテキストのメッセージを送る **1 つのツール**（`send_message`）にする。Skill は MCP の
   ツールと同じ形（`mcp_requirements`）で宣言し、呼び出しは `tool_registry.invoke`（ポリシー・
   監査）を通る。sub-agent / handoff の概念は持たない。
-- 呼び出しは JSON-RPC 2.0 の `message/send`（非ストリーミング）だけで、呼び出しごとに独立（会話の
-  文脈・task を引き継がない）。相手の Agent が聞き返した（`input-required`）ときは、その文を結果
-  として返す。
+- 呼び出しは JSON-RPC 2.0 の送信（非ストリーミング）だけで、呼び出しごとに独立（会話の文脈・task
+  を引き継がない）。相手の Agent が聞き返した（`input-required`）ときは、その文を結果として返す。
+- 送る形は相手の版で選ぶ（#6473）。Agent card の `supportedInterfaces` に JSON-RPC の v1.x があれば
+  v1.0 の形（header `A2A-Version: 1.0`・`SendMessage`・`ROLE_USER`・part は `{"text": ...}`・既定で
+  終わるまで待つ）、無ければ v0.2 / v0.3 の形（`message/send`・`configuration.blocking: true`）。
+  版を決めるため、送る前に Agent card を読む。応答は両方の形（v1.0 の `{"task": ...}` /
+  `{"message": ...}`・`TASK_STATE_*`）を読む。
 - 送り先は接続の endpoint の URL だけ（Agent card の `url` へは送らない。相手が示す URL に従って
   送り先を変えない）。
-- 相手が書き込むことがあるので、`message/send` は送信後の失敗（502 / 504・切断・読み取りの
+- 相手が書き込むことがあるので、送信は届いた後の失敗（502 / 504・切断・読み取りの
   timeout）では再送しない（`McpRetryKind.UNSAFE`。結果不明の扱いは `external_writes`）。Run の
   取消の後は送らず、送った後は結果を待つ。
 - 認証は接続の方式（なし / API キー / OAuth client credentials / OCI 署名）。OCI 署名は
@@ -26,9 +30,8 @@ timeout の中で `tasks/get` を繰り返す。
 ponytail: ストリーミング（`message/stream`）・多ターン（`contextId` / `taskId` の引き継ぎ）・
 text 以外の part（file / data。種類と数だけを `content_omitted` に残す）・push 通知は扱わない。
 ponytail: Agent card は呼ぶたびに取る（cache しない。MCP の `tools/list` と同じ）。
-ponytail: 送る形は A2A v0.2 / v0.3 の JSON-RPC（`message/send`・`parts[].kind`）。v1.0 の形
-（method の名前・part の形が違う）は未対応で、相手の版は Agent card の `protocolVersion`
-（接続のテストに出す）で分かる。
+ponytail: 版ごとに送り先を変えない（`supportedInterfaces[].url` に従わず、接続の endpoint に送る）。
+版ごとに URL を分ける Agent を使うようになったら、接続の endpoint をその版の URL にする。
 """
 
 from __future__ import annotations
@@ -44,7 +47,14 @@ from pr_system_settings.oci_signing import (
     OciRequestSigningNotConfiguredError,
     oci_request_signing_auth,
 )
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from app.features.agent.config import McpConnectionConfig
 from app.features.agent.mcp_url import mask_url_credentials
@@ -133,10 +143,13 @@ _CARD_DESCRIPTION_MAX_CHARS = 600
 _CARD_SKILL_MAX = 8
 _CARD_SKILL_MAX_CHARS = 160
 _WHITESPACE = re.compile(r"\s+")
-# A2A の task の状態（v0.2 / v0.3）。
+# A2A の task の状態（v0.2 / v0.3 の形。v1.0 の `TASK_STATE_*` はこの形に直して読む）。
 _TASK_STATE_COMPLETED = "completed"
 _TASK_STATE_INPUT_REQUIRED = "input-required"
 _TASK_STATES_IN_FLIGHT = frozenset({"submitted", "working"})
+_V1_TASK_STATE_PREFIX = "TASK_STATE_"
+# v1.0 の part は `kind` を持たず、中身の欄の名前で種類が分かる。
+_V1_PART_CONTENT_KEYS = ("raw", "url", "data")
 _AIDP_GATEWAY_HOST = re.compile(r"^gateway\.aidp\.[a-z0-9-]+\.oci\.oraclecloud\.com$")
 # OCI 署名の接続の 401 / 403 / 404 の案内（実環境の AIDP の gateway で確かめた応答に合わせる）。
 # - 401: 署名が無い・受け付けられない（「システム設定 › OCI 認証」の API キーの設定）。
@@ -197,10 +210,32 @@ class AgentCardSkill(BaseModel):
     description: str = ""
 
 
+class AgentCardInterface(BaseModel):
+    """v1.0 の Agent card の `supportedInterfaces` の 1 つ（使うのは binding と版だけ）。"""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    protocol_binding: str = Field(default="", alias="protocolBinding")
+    protocol_version: str = Field(default="", alias="protocolVersion")
+
+    @field_validator("protocol_binding", "protocol_version", mode="before")
+    @classmethod
+    def _text(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else ""
+
+    @property
+    def is_jsonrpc_v1(self) -> bool:
+        return (
+            self.protocol_binding.upper() == "JSONRPC"
+            and self.protocol_version.split(".")[0] == "1"
+        )
+
+
 class AgentCard(BaseModel):
     """A2A の Agent card のうち、使う項目（名前・説明・版・できること）。
 
-    必須は `name`（空でない）と `description`（文字列）。ほかの項目は無くても読める。
+    必須は `name`（空でない）と `description`（文字列）。ほかの項目は無くても読める。版は v0.3 の
+    トップの `protocolVersion` か、v1.0 の `supportedInterfaces[].protocolVersion`（JSON-RPC）。
     """
 
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
@@ -210,6 +245,25 @@ class AgentCard(BaseModel):
     protocol_version: str | None = Field(default=None, alias="protocolVersion")
     version: str | None = None
     skills: list[AgentCardSkill] = Field(default_factory=list)
+    supported_interfaces: list[AgentCardInterface] = Field(
+        default_factory=list, alias="supportedInterfaces"
+    )
+
+    @property
+    def uses_v1(self) -> bool:
+        """JSON-RPC の v1.x を示すか（示せば v1.0 の形で送る。v0.3 と両方あれば v1.0）。"""
+        return any(interface.is_jsonrpc_v1 for interface in self.supported_interfaces)
+
+    @model_validator(mode="after")
+    def _version_from_interfaces(self) -> AgentCard:
+        if not self.protocol_version:
+            versions = [
+                interface.protocol_version
+                for interface in self.supported_interfaces
+                if interface.protocol_binding.upper() == "JSONRPC" and interface.protocol_version
+            ]
+            self.protocol_version = ", ".join(versions) or None
+        return self
 
     @field_validator("name", mode="before")
     @classmethod
@@ -221,7 +275,7 @@ class AgentCard(BaseModel):
     def _text_or_none(cls, value: object) -> object:
         return value if isinstance(value, str) else None
 
-    @field_validator("skills", mode="before")
+    @field_validator("skills", "supported_interfaces", mode="before")
     @classmethod
     def _object_skills(cls, value: object) -> object:
         # 形の違う項目は捨てる（名前・説明が読めれば接続は使える）。
@@ -260,7 +314,7 @@ def _text_and_omitted(parts: object, omitted: dict[str, int]) -> str:
             if text.strip():
                 texts.append(text)
             continue
-        name = str(kind or "unknown")
+        name = str(kind or next((key for key in _V1_PART_CONTENT_KEYS if key in part), "unknown"))
         omitted[name] = omitted.get(name, 0) + 1
     return "\n".join(texts)
 
@@ -271,7 +325,7 @@ def _message_text(message: object, omitted: dict[str, int]) -> str:
 
 def _last_agent_message_text(history: object, omitted: dict[str, int]) -> str:
     for message in reversed(history if isinstance(history, list) else []):
-        if isinstance(message, dict) and message.get("role") == "agent":
+        if isinstance(message, dict) and message.get("role") in ("agent", "ROLE_AGENT"):
             return _message_text(message, omitted)
     return ""
 
@@ -290,7 +344,10 @@ def _output(status: str, text: str, omitted: dict[str, int]) -> JsonObject:
 
 
 def parse_send_result(result: JsonObject, *, label: str, details: JsonObject) -> JsonObject:
-    """`message/send` の `result`（`message` か `task`）を、ツールの結果にする。
+    """送信の `result`（`message` か `task`）を、ツールの結果にする。
+
+    v1.0 の `{"task": ...}` / `{"message": ...}` は中身を読み、状態の `TASK_STATE_INPUT_REQUIRED`
+    などは v0.3 の形（`input-required`）に直して同じに扱う。
 
     - `message`: 応答の本文（text の part）。
     - `task`: 状態が `completed` なら成果物（artifacts）の text、無ければ状態の文・履歴の最後の
@@ -300,6 +357,10 @@ def parse_send_result(result: JsonObject, *, label: str, details: JsonObject) ->
     """
     omitted: dict[str, int] = {}
     kind = result.get("kind")
+    for wrapper in ("task", "message"):
+        if kind is None and isinstance(result.get(wrapper), dict):
+            result, kind = result[wrapper], wrapper
+            break
     if kind == "message" or (kind is None and "parts" in result):
         return _output(STATUS_COMPLETED, _message_text(result, omitted), omitted)
     status = result.get("status")
@@ -312,6 +373,8 @@ def parse_send_result(result: JsonObject, *, label: str, details: JsonObject) ->
         )
     state = status.get("state")
     state = state if isinstance(state, str) else ""
+    if state.startswith(_V1_TASK_STATE_PREFIX):
+        state = state.removeprefix(_V1_TASK_STATE_PREFIX).lower().replace("_", "-")
     status_text = _message_text(status.get("message"), omitted)
     if state == _TASK_STATE_COMPLETED:
         artifacts = result.get("artifacts")
@@ -355,7 +418,7 @@ class A2aConnectionClient:
         return {"server_id": self.server_id}
 
     def agent_card(self) -> AgentCard:
-        """Agent card を取り、必須の項目を確かめる（認証は `message/send` と同じ）。"""
+        """Agent card を取り、必須の項目を確かめる（認証は送信と同じ）。"""
         url = self._card_url()
         data, _headers = self._send(
             url, {}, kind=McpRetryKind.PROTOCOL, http_method="GET", what="Agent card"
@@ -419,24 +482,43 @@ class A2aConnectionClient:
                 "送るメッセージが空です。依頼の文を message に入れて呼び直してください。",
                 self._details,
             )
-        payload: JsonObject = {
-            "jsonrpc": "2.0",
-            "id": trace_id or f"a2a_{uuid4().hex}",
-            "method": "message/send",
-            "params": {
+        message_id = message_id or uuid4().hex
+        headers: dict[str, str] = {}
+        if self.agent_card().uses_v1:
+            method = "SendMessage"
+            headers["A2A-Version"] = "1.0"
+            # `configuration.returnImmediately` を送らない（既定の false は終わるまで待つ）。
+            params: JsonObject = {
+                "message": {
+                    "role": "ROLE_USER",
+                    "messageId": message_id,
+                    "parts": [{"text": text}],
+                }
+            }
+        else:
+            method = "message/send"
+            params = {
                 "message": {
                     "kind": "message",
                     "role": "user",
-                    "messageId": message_id or uuid4().hex,
+                    "messageId": message_id,
                     "parts": [{"kind": "text", "text": text}],
-                }
-            },
+                },
+                # 送ってすぐ受付だけの task を返さず、終わるまで待ってもらう。
+                # `acceptedOutputModes` は v0.2 で必須（v0.3 は任意）。空は形式を限らない。
+                "configuration": {"blocking": True, "acceptedOutputModes": []},
+            }
+        payload: JsonObject = {
+            "jsonrpc": "2.0",
+            "id": trace_id or f"a2a_{uuid4().hex}",
+            "method": method,
+            "params": params,
         }
         # 相手が書き込むことがあるので、届いた後の失敗では再送しない（UNSAFE）。
         data, _headers = self._send(
-            self._endpoint(), payload, kind=McpRetryKind.UNSAFE, what="message/send"
+            self._endpoint(), payload, kind=McpRetryKind.UNSAFE, what=method, headers=headers
         )
-        details = {**self._details, "method": "message/send"}
+        details = {**self._details, "method": method}
         try:
             response = JsonRpcResponse.model_validate(data or {})
         except ValidationError as exc:
@@ -479,9 +561,10 @@ class A2aConnectionClient:
         kind: McpRetryKind,
         what: str,
         http_method: str = "POST",
+        headers: dict[str, str] | None = None,
     ) -> tuple[JsonObject | None, Any]:
         config = self._config
-        headers, auth = self._authentication(url)
+        auth_headers, auth = self._authentication(url)
         try:
             return _post_mcp_message(
                 service_code="a2a",
@@ -489,7 +572,7 @@ class A2aConnectionClient:
                 target_name=config.label or config.server_id,
                 url=url,
                 payload=payload,
-                headers={**headers, "Accept": "application/json"},
+                headers={**auth_headers, **(headers or {}), "Accept": "application/json"},
                 timeout_seconds=config.timeout_seconds,
                 max_retries=get_settings().agent_external_mcp_max_retries,
                 kind=kind,
