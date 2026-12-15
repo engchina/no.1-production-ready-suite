@@ -4,7 +4,7 @@ import { expectLocalUiFonts } from "./_helpers/local-fonts";
 import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
 import { expectedControlHeight } from "./_helpers/control-height";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
-import { mockDatabaseGateReady } from "./_helpers/database-gate";
+import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import { dropFiles } from "./_helpers/file-dropzone";
 import { expectLargeActionButton } from "./_helpers/action-button";
 import {
@@ -3530,3 +3530,100 @@ for (const theme of ["light", "dark"] as const) {
     await exerciseModelKeyDeletion(page, testInfo, expect, theme);
   });
 }
+
+test("信頼する CA 証明書を登録・一覧・削除できる（system_admin。#6469）", async ({ page }, testInfo) => {
+  type Row = {
+    fingerprint_sha256: string;
+    subject: string;
+    issuer: string;
+    not_before: string;
+    not_after: string;
+    expired: boolean;
+    added_by: string;
+    added_at: string;
+  };
+  const rows: Row[] = [
+    {
+      fingerprint_sha256: "0F:1E:2D:3C:4B:5A:69:78:87:96:A5:B4:C3:D2:E1:F0:0F:1E:2D:3C:4B:5A:69:78:87:96:A5:B4:C3:D2:E1:F0",
+      subject: "CN=Example Old CA,O=Example",
+      issuer: "CN=Example Old CA,O=Example",
+      not_before: "2024-01-01T00:00:00+00:00",
+      not_after: "2025-01-01T00:00:00+00:00",
+      expired: true,
+      added_by: "admin",
+      added_at: "2026-12-01T09:00:00+00:00",
+    },
+  ];
+  const added: Row = {
+    fingerprint_sha256: "AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89",
+    subject: "CN=Example Private CA,O=Example",
+    issuer: "CN=Example Private CA,O=Example",
+    not_before: "2026-12-01T00:00:00+00:00",
+    not_after: "2036-12-01T00:00:00+00:00",
+    expired: false,
+    added_by: "admin",
+    added_at: "2026-12-15T09:00:00+00:00",
+  };
+  await page.route("**/api/settings/trusted-ca**", async (route: Route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      rows.push(added);
+      await route.fulfill({ json: { data: { added: [added], skipped_fingerprints: [] } } });
+      return;
+    }
+    if (request.method() === "DELETE") {
+      const fingerprint = decodeURIComponent(new URL(request.url()).pathname.split("/").pop() ?? "");
+      rows.splice(rows.findIndex((row) => row.fingerprint_sha256 === fingerprint), 1);
+      await route.fulfill({ json: { data: null } });
+      return;
+    }
+    await route.fulfill({ json: { data: [...rows] } });
+  });
+
+  await page.goto("/settings/appearance");
+  const card = page.getByTestId("appearance-trusted-ca");
+  await expect(card.getByRole("heading", { name: "信頼する CA 証明書" })).toBeVisible();
+  await expect(card.getByText("期限切れ")).toBeVisible();
+
+  await page.getByTestId("trusted-ca-upload-input").setInputFiles({
+    name: "private-ca.crt",
+    mimeType: "application/x-x509-ca-cert",
+    buffer: Buffer.from("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"),
+  });
+  await expect(page.getByText("CA 証明書を 1 件登録しました。次の接続から使います。")).toBeVisible();
+  await expect(card.getByRole("rowheader", { name: "CN=Example Private CA,O=Example" })).toBeVisible();
+  await expect(card.getByText("全 2 件")).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+  await card.screenshot({ path: testInfo.outputPath("trusted-ca-desktop.png") });
+
+  await page.setViewportSize({ width: 375, height: 900 });
+  await expectNoPageHorizontalOverflow(page);
+  await card.screenshot({ path: testInfo.outputPath("trusted-ca-375.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await page.getByTestId("trusted-ca-row-actions-0F1E2D3C4B5A69788796A5B4C3D2E1F00F1E2D3C4B5A69788796A5B4C3D2E1F0").click();
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  await expect(page.getByText("CA 証明書を削除しました。")).toBeVisible();
+  await expect(card.getByRole("rowheader", { name: "CN=Example Old CA,O=Example" })).toHaveCount(0);
+});
+
+test("system_admin でなければ信頼する CA 証明書の区画を出さない（#6469）", async ({ page }) => {
+  // 外観と証明書の画面だけを見られる利用者（API も system_admin だけ）。
+  await page.route("**/api/auth/me", (route: Route) =>
+    route.fulfill({
+      json: {
+        data: {
+          ...systemAdminMe,
+          role_codes: ["VIEWER"],
+          role_display_names: ["閲覧者"],
+          is_system_admin: false,
+          permissions: ["menu.settings_appearance"],
+        },
+      },
+    })
+  );
+  await page.goto("/settings/appearance");
+  await expect(page.getByRole("heading", { name: "外観と証明書" })).toBeVisible();
+  await expect(page.getByTestId("appearance-trusted-ca")).toHaveCount(0);
+});

@@ -8,6 +8,7 @@ from .guardrails import GuardrailSettings
 from .runtime import RuntimeSettings
 from .timezone import TimezoneSettings
 from .tracing import TracingSettings
+from .trusted_ca import TrustedCaSettings
 
 
 class BaseServiceSettings(
@@ -16,6 +17,7 @@ class BaseServiceSettings(
     TracingSettings,
     TimezoneSettings,
     GuardrailSettings,
+    TrustedCaSettings,
     BaseSettings,
 ):
     """3 サービス共通の最小設定。

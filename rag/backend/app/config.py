@@ -36,6 +36,7 @@ from pr_backend_core.config import (
     RuntimeSettings,
     TimezoneSettings,
     TracingSettings,
+    TrustedCaSettings,
     platform_env_file,
     product_env_file,
     product_settings_config,
@@ -506,6 +507,7 @@ class Settings(
     TracingSettings,
     TimezoneSettings,
     GuardrailSettings,
+    TrustedCaSettings,
     BaseSettings,
 ):
     """環境変数ベースの設定。旧名（属性名と同じ環境変数名）は読まない（#211）。"""

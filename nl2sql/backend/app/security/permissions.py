@@ -777,6 +777,10 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     ("GET", "/settings/trace-recording"): _allowed("menu.settings_trace_recording"),
     ("PUT", "/settings/trace-recording"): _allowed("menu.settings_trace_recording"),
+    # 信頼する CA 証明書（外観と証明書の画面。API は system_admin だけ。#6469）。
+    ("GET", "/settings/trusted-ca"): _allowed("menu.settings_appearance"),
+    ("POST", "/settings/trusted-ca"): _allowed("menu.settings_appearance"),
+    ("DELETE", "/settings/trusted-ca/{fingerprint}"): _allowed("menu.settings_appearance"),
     ("GET", "/settings/chat-attachments"): _allowed("menu.settings_chat_attachments"),
     ("PUT", "/settings/chat-attachments"): _allowed("menu.settings_chat_attachments"),
     ("POST", "/settings/database/password/reveal"): _SETTINGS_DATABASE,

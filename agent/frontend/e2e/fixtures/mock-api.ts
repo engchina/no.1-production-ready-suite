@@ -3216,6 +3216,10 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
         oci_warning_code: null,
       };
     }
+    // 信頼する CA 証明書（system_admin の「外観と証明書」が一覧を読む。#6469）。登録は無い。
+    if (at("settings", "trusted-ca")) {
+      return [];
+    }
     if (at("settings", "trace-recording")) {
       if (method === "PUT") state.traceRecordingEnabled = Boolean(body.enabled);
       return { enabled: state.traceRecordingEnabled, updated_at: null };

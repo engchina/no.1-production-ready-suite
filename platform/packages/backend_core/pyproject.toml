@@ -14,6 +14,8 @@ dependencies = [
   "prometheus-client>=0.24",
   "opentelemetry-sdk>=1.39,<2",
   "opentelemetry-exporter-otlp-proto-http>=1.39,<2",
+  # 信頼する CA 証明書を足す context の基準（httpx の既定と同じ。#6469）
+  "certifi>=2024.2.2",
 ]
 
 [dependency-groups]

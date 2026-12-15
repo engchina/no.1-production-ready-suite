@@ -808,6 +808,8 @@ project と policy は Terraform state の管理外です。stack の更新・�
 
   - CA の秘密鍵は `/u01/aipoc/ssl/ca.key`（root の 0600）で、Compute の外へは出しません。利用者には CA の証明書（`/platform/ca.crt`）だけを配ります。
     各製品の「システム設定 > 外観と証明書」の「HTTPS の証明書」から、ダウンロードと端末への取り込み方を確認できます。
+  - 逆向き（Suite の backend が、自己署名・私有 CA の証明書を使う接続先〔A2A・MCP・モデル〕へ接続する）は、system_admin が
+    「システム設定 > 外観と証明書」の「信頼する CA 証明書」で接続先の CA を登録します（#6469。保存は `/u01/aipoc/trusted-ca`。再起動は不要）。
   - 公開 IP は OCI の instance metadata に無いため、Compute に公開 IP があるときだけ外部のサービス（既存の No.1-RAG / No.1-SQL-Assist と同じ `http://whatismyip.akamai.com/`、取れなければ `https://checkip.amazonaws.com`）に
     送信元の IP を問い合わせます。分からないときは private IP だけの証明書を作り、`/var/log/suite-init.log` に警告を出します。
     公開 IP を指定して作り直す: `sudo bash /u01/aipoc/no.1-production-ready-suite/platform/deploy/suite-tls.sh renew --public-ip <公開 IP>`

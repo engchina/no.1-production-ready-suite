@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import httpx
 from pr_backend_core.internal_http import http_client_options
+from pr_backend_core.trusted_ca import trusted_ca_version
 from pr_system_settings.guardrails import GuardrailFinding
 from prometheus_client import Counter, Histogram
 from pydantic import BaseModel, Field
@@ -124,12 +125,19 @@ class HttpTraceExporter:
             self._queue.put_nowait(None)
         self._worker.join(timeout=min(5.0, self._timeout_seconds + 1.0))
 
-    def _run(self) -> None:
-        with httpx.Client(
+    def _client(self) -> httpx.Client:
+        return httpx.Client(
             timeout=self._timeout_seconds,
             follow_redirects=False,
             **http_client_options(self._endpoint),
-        ) as client:
+        )
+
+    def _run(self) -> None:
+        # 信頼する CA 証明書が変われば client を作り直す（#6469。client は作った時の verify を
+        # 持ち続ける）。
+        version = trusted_ca_version()
+        client = self._client()
+        try:
             while not self._closed.is_set() or not self._queue.empty():
                 try:
                     event = self._queue.get(timeout=0.2)
@@ -138,6 +146,9 @@ class HttpTraceExporter:
                 try:
                     if event is None:
                         return
+                    if (current := trusted_ca_version()) != version:
+                        client.close()
+                        version, client = current, self._client()
                     response = request_with_retry(
                         client,
                         "POST",
@@ -162,6 +173,8 @@ class HttpTraceExporter:
                     )
                 finally:
                     self._queue.task_done()
+        finally:
+            client.close()
 
 
 _TRACE_EXPORTER: TraceExporter = NoopTraceExporter()

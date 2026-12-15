@@ -19,6 +19,7 @@ from .guardrails import GuardrailSettings
 from .runtime import AuthMode, Environment, RuntimeSettings
 from .timezone import TimezoneSettings
 from .tracing import TracingSettings
+from .trusted_ca import TrustedCaSettings
 
 __all__ = [
     "AuthMode",
@@ -30,6 +31,7 @@ __all__ = [
     "GuardrailSettings",
     "TimezoneSettings",
     "TracingSettings",
+    "TrustedCaSettings",
     "EnvFieldReloader",
     "PlatformEnvSourcesMixin",
     "isolate_env_files_for_tests",

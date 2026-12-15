@@ -570,6 +570,10 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/settings/guardrail"): _any(MENU_SETTINGS_GUARDRAIL),
     ("GET", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
     ("PUT", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
+    # 信頼する CA 証明書（外観と証明書の画面。API は system_admin だけ。#6469）。
+    ("GET", "/settings/trusted-ca"): _any(MENU_SETTINGS_APPEARANCE),
+    ("POST", "/settings/trusted-ca"): _any(MENU_SETTINGS_APPEARANCE),
+    ("DELETE", "/settings/trusted-ca/{fingerprint}"): _any(MENU_SETTINGS_APPEARANCE),
     ("GET", "/settings/chat-attachments"): _any(MENU_SETTINGS_CHAT_ATTACHMENTS),
     ("PUT", "/settings/chat-attachments"): _any(MENU_SETTINGS_CHAT_ATTACHMENTS),
     # ---- ユーザーとロール（platform の共通 router。RAG / NL2SQL と同じ割り当て）----

@@ -37,6 +37,7 @@ from pr_backend_core.observability.model_purpose import (
 )
 from pr_backend_core.output_budget import online_output_budget, output_limit_message
 from pr_backend_core.response_schema import with_schema_field_guide
+from pr_backend_core.trusted_ca import trusted_ca_version
 from pydantic import BaseModel
 from rag_parser_core.model_api import uses_anthropic_messages
 
@@ -191,6 +192,7 @@ def _openai_client(
     api_key: str,
     project_id: str,
     timeout_seconds: int,
+    trusted_ca_version: tuple[str, int, int] | None = None,
 ) -> Any:
     """OpenAI 互換 Responses 経路の client を生成します（provider ごとに再利用）。
 
@@ -1811,6 +1813,8 @@ def _openai_client_for_provider(provider: LlmProviderSettings, settings: Setting
         provider.api_key,
         provider.project_id,
         settings.llm_request_timeout_seconds,
+        # 信頼する CA 証明書が変われば client を作り直す（#6469。HTTP の client が verify を持つ）。
+        trusted_ca_version(),
     )
 
 
