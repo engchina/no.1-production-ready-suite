@@ -64,6 +64,7 @@ updated: 2026-10-25
 | OCI Enterprise AI（`enterprise_ai_direct`） | 従来どおりすべて | 完了 / 失敗 |
 | 生成の方式が無い経路（利用者が編集・入力した SQL の実行、SQL の解析の画面、SQL の論理構造からの再生成） | 従来どおりすべて（画面から受け取った SQL は、誰が作ったかを信頼できない） | — |
 
+- 重複計数の検査（[D-6480](decisions/D-6480-fanout-check.md)）は安全確認とは別の層で、3 つの生成方式すべてに通す。一対多の結合のあとで一の側の値を重複して数える SQL は、理由を付けて 1 回だけ生成し直し、それでも違反なら実行しない（`SQL_BLOCKED`。工程 `safety_check` は失敗。SQL と理由は回答に出す）。強制されない一意制約だけで決まる形は警告、キーが分からない形は「未検査」として工程の詳細に出し、止めない。
 - **制約: 業務プロファイルの列の制限（許可した列）は、Select AI / Select AI Agent では効かない。** Select AI の profile の `object_list` は表の単位で、列の制限を表せない。業務プロファイルの表の範囲も、Select AI に渡す `object_list` で生成の対象を絞るだけで、生成した SQL を照合しない。列・行の単位で業務データを守るときは、DeepSec の Data Grant（非 system_admin の実行は DeepSec の context 付きの接続）か、OCI Enterprise AI の生成方法を使う。
 - 変えないもの: 実行の接続（読み取り専用。system_admin と非 system_admin で別の接続。#904）、行数の制限、空の条件の質問の遮断（`_apply_empty_filter_generation_guard`。質問の側の確認）、実行履歴の監査。
 - チャットの「もう一度実行」は、ターンのジョブに保存した生成の方式で判定する（画面から方式を受け取らない）。

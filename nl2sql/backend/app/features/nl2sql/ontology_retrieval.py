@@ -31,6 +31,8 @@ class RetrievedContext(str):
 
     references: frozenset[str]
     scores: dict[str, float] | None
+    # 公開版の意味層の結合の基数から分かる表のキー（重複計数の検査が使う。#6480）。
+    table_keys: dict[str, Any]
 
     def __new__(
         cls, text: str, references: set[str], scores: dict[str, float] | None = None
@@ -38,6 +40,7 @@ class RetrievedContext(str):
         value = super().__new__(cls, text)
         value.references = frozenset(references)
         value.scores = scores
+        value.table_keys = {}
         return value
 
     @staticmethod

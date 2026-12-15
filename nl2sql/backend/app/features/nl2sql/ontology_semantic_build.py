@@ -28,6 +28,7 @@ from .ontology_semantic_layer import (
     SemanticLayer,
     bind_qa_sql,
     catalog_fields,
+    stamp_cardinality,
     validate_layer,
     verified_containment,
 )
@@ -368,8 +369,12 @@ def _sampling_fields(service: Any, tables: list[SchemaTable]) -> dict[str, tuple
 def check_confirmed_joins(
     layer: SemanticLayer, tables: list[SchemaTable], schema: dict[str, Any], service: Any
 ) -> None:
-    """編集後の結合を現行の辞書または業務データでもう一度照合する。"""
+    """編集後の結合を現行の辞書または業務データでもう一度照合する。
+
+    基数は管理者が書いたもの（manual）を残し、ほかは今の制約と実データの一意で決め直す（#6480）。
+    """
     validate_layer(layer, tables)
+    stamp_cardinality(layer.joins, tables)
     declared = {_pair_key(j) for j in declared_joins(schema)}
     remaining = [j for j in layer.joins if _pair_key(j) not in declared]
     if not remaining:
@@ -602,6 +607,7 @@ def build_layer(
             group_joins, key=lambda j: ("Oracle の宣言外部キー" not in j.evidence, _pair_key(j))
         )
         selected_join.is_default = True
+    stamp_cardinality(joins, tables)
     layer = SemanticLayer(
         concepts=concepts,
         joins=joins,
