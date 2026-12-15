@@ -59,6 +59,7 @@ from pr_backend_core.logging import safe_exception_fields
 from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
 from pr_backend_core.oci_genai_regions import genai_config, genai_endpoint
+from pr_backend_core.trusted_ca import httpx_verify
 from pr_system_settings.answer_notice import build_answer_notice_router
 from pr_system_settings.auth.visibility import (
     DEFAULT_RUN_EXECUTOR_FILTER,
@@ -109,6 +110,7 @@ from pr_system_settings.oci_auth import (
 )
 from pr_system_settings.oci_signing import oci_request_signing_configured
 from pr_system_settings.trace_recording import build_trace_recording_router
+from pr_system_settings.trusted_ca import build_trusted_ca_router
 from pr_system_settings.upload_storage import (
     build_upload_storage_router,
 )
@@ -816,6 +818,11 @@ router.include_router(
     ),
     prefix="/settings",
 )
+# 信頼する CA 証明書（3 製品で 1 つの保存。system_admin だけ。#6469）。
+router.include_router(
+    build_trusted_ca_router(current_principal=_attachment_principal),
+    prefix="/settings",
+)
 # チャットの添付を使うか（運用設定 › チャットの添付。設定は製品ごと。既定は無効。#2517）。
 router.include_router(
     build_chat_attachment_settings_router(
@@ -1120,7 +1127,7 @@ async def _post_enterprise_ai(
     }
     if connection.project_ocid:
         headers["OpenAI-Project"] = connection.project_ocid
-    async with httpx.AsyncClient(timeout=settings.timeout_seconds) as client:
+    async with httpx.AsyncClient(timeout=settings.timeout_seconds, verify=httpx_verify()) as client:
         # モデルが受け付けない引数（temperature など）の 400 は、外して 1 回だけ送り直し、
         # 以後このモデルには送らない（#3539。外した引数は結果の詳細に出る）。
         response = await asend_dropping_parameters(

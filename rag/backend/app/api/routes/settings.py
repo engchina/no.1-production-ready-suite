@@ -32,6 +32,7 @@ from pr_system_settings.model_test_input import (
 from pr_system_settings.oci import build_oci_router
 from pr_system_settings.system_schema import system_tables_status_error
 from pr_system_settings.trace_recording import build_trace_recording_router
+from pr_system_settings.trusted_ca import build_trusted_ca_router
 from pr_system_settings.upload_storage import (
     build_upload_storage_router,
 )
@@ -178,6 +179,7 @@ from app.schemas.settings import (
     VectorIndexSettingsData,
     VectorIndexSettingsUpdate,
 )
+from app.security.dependencies import current_principal
 from app.security.permissions import ANSWER_PROMPT_EDIT_PERMISSIONS
 from app.security.service import get_security_service
 
@@ -242,6 +244,8 @@ router.include_router(
 router.include_router(
     build_trace_recording_router(provider=lambda: get_security_service().trace_recording),
 )
+# 信頼する CA 証明書（3 製品で 1 つの保存。system_admin だけ。#6469）。
+router.include_router(build_trusted_ca_router(current_principal=current_principal))
 # チャットの添付を使うか（運用設定 › チャットの添付。設定は製品ごと。既定は無効。#2517）。
 router.include_router(
     build_chat_attachment_settings_router(

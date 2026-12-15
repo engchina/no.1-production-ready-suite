@@ -18,6 +18,7 @@ import json
 import logging
 import re
 import secrets
+import ssl
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -31,6 +32,7 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+from pr_backend_core.bounded_calls import ErrorKind, classify_error
 from pr_backend_core.internal_http import http_client_options
 from pr_backend_core.observability.mcp_trace import mcp_trace_meta
 from pr_backend_core.observability.request_context import outbound_correlation_headers
@@ -908,6 +910,23 @@ def _call_aborted_error(
     )
 
 
+# 発行者を信頼できない証明書の検証の失敗（OpenSSL の X509_V_ERR_*。#6469）:
+# 発行者の証明書が無い（2）・自己署名（18・19）・ローカルの発行者が無い（20）・
+# 末端の署名を検証できない（21）。
+_UNTRUSTED_ISSUER_CODES = frozenset({2, 18, 19, 20, 21})
+
+
+def _certificate_verify_code(exc: BaseException) -> int | None:
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        if isinstance(current, ssl.SSLCertVerificationError):
+            return current.verify_code
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return None
+
+
 def _post_mcp_attempts(
     *,
     service_code: str,
@@ -991,14 +1010,36 @@ def _post_mcp_attempts(
                 call_span.set_call_output(data)
             return data, response_headers
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
-            # 呼び先に届いていない（サービスが起動していない・URL が違う・ネットワーク）。
-            retryable = True
-            error = ExternalToolError(
-                f"{service_code}.unreachable",
-                f"{service_label}に接続できません（{target} のサービスが起動しているか、"
-                "接続の URL が正しいかを確認してください）。",
-                {"reason": type(exc).__name__},
-            )
+            if classify_error(exc).kind == ErrorKind.TLS:
+                # 接続先の証明書を検証できない（#6469）。送り直しても同じなので再試行しない。
+                retryable = False
+                verify_code = _certificate_verify_code(exc)
+                if verify_code in _UNTRUSTED_ISSUER_CODES:
+                    # 発行者を信頼できない（自己署名・私有 CA）。CA を登録すれば直る。
+                    error = ExternalToolError(
+                        f"{service_code}.certificate_untrusted",
+                        f"{service_label}の証明書を信頼できません（{target} の証明書を発行した"
+                        " CA を、「システム設定 › 外観と証明書」の「信頼する CA 証明書」に"
+                        "登録してください）。",
+                        {"reason": type(exc).__name__, "verify_code": verify_code},
+                    )
+                else:
+                    # ホスト名の不一致・期限切れなど。CA の登録では直らない。
+                    error = ExternalToolError(
+                        f"{service_code}.certificate_invalid",
+                        f"{service_label}の証明書を検証できません（{target} の証明書のホスト名と"
+                        "有効期限を確認してください）。",
+                        {"reason": type(exc).__name__, "verify_code": verify_code},
+                    )
+            else:
+                # 呼び先に届いていない（サービスが起動していない・URL が違う・ネットワーク）。
+                retryable = True
+                error = ExternalToolError(
+                    f"{service_code}.unreachable",
+                    f"{service_label}に接続できません（{target} のサービスが起動しているか、"
+                    "接続の URL が正しいかを確認してください）。",
+                    {"reason": type(exc).__name__},
+                )
         except httpx.TimeoutException as exc:
             retryable = kind == McpRetryKind.PROTOCOL
             error = ExternalToolError(

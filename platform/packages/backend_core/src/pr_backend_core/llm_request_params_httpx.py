@@ -35,6 +35,7 @@ from pr_backend_core.llm_request_params import (
     remembered_parameters,
     without_parameters,
 )
+from pr_backend_core.trusted_ca import httpx_verify
 
 __all__ = [
     "AsyncParameterDroppingClient",
@@ -213,6 +214,11 @@ class ParameterDroppingClient(httpx.Client):
     OpenAI SDK の ``OpenAI(http_client=...)`` に渡す（通常の呼び出しと streaming の両方に効く）。
     """
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # 信頼する CA 証明書があれば検証に足す（#6469）。
+        kwargs.setdefault("verify", httpx_verify())
+        super().__init__(*args, **kwargs)
+
     def send(self, request: httpx.Request, *args: Any, **kwargs: Any) -> httpx.Response:
         parent = super().send
         return send_dropping_parameters(lambda item: parent(item, *args, **kwargs), request)
@@ -220,6 +226,10 @@ class ParameterDroppingClient(httpx.Client):
 
 class AsyncParameterDroppingClient(httpx.AsyncClient):
     """受け付けない引数を外して 1 回だけ送り直す ``httpx.AsyncClient``（引数は同じ）。"""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("verify", httpx_verify())
+        super().__init__(*args, **kwargs)
 
     async def send(self, request: httpx.Request, *args: Any, **kwargs: Any) -> httpx.Response:
         parent = super().send
