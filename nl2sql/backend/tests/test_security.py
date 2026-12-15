@@ -2376,8 +2376,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # menu.settings_chat_attachments。軌跡の本文記録は menu.settings_trace_recording。安全チェック
     # （#5063）は menu.settings_guardrail。Oracle AI Data Platform の連携の情報（#5931）は
     # menu.settings_database。
-    assert len(mounted) == 297
-    assert len(ROUTE_PERMISSIONS) == 285
+    assert len(mounted) == 290
+    assert len(ROUTE_PERMISSIONS) == 278
     assert ROUTE_PERMISSIONS[("GET", "/nl2sql/select-ai/credential-readiness")] == frozenset(
         {
             "nl2sql.profiles.manage",
@@ -2525,31 +2525,6 @@ _LEGACY_PREFIX_RULE_RESULTS: tuple[tuple[str, str, set[str]], ...] = (
         "POST",
         "/nl2sql/profiles/{profile_id}/learning-material/import",
         {"nl2sql.learning_material.manage", "nl2sql.profiles.manage"},
-    ),
-    (
-        "GET",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities",
-        {
-            "menu.ontology_build",
-            "nl2sql.ontology.actions.execute",
-            "nl2sql.profiles.read",
-            "nl2sql.sql.execute",
-        },
-    ),
-    (
-        "PATCH",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/binding",
-        {"nl2sql.ontology.capabilities.manage"},
-    ),
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/invoke",
-        {"nl2sql.sql.execute"},
-    ),
-    (
-        "POST",
-        "/nl2sql/profiles/{profile_id}/ontology-capabilities/{definition_id}/preview",
-        {"nl2sql.ontology.actions.execute"},
     ),
     ("GET", "/nl2sql/profiles/{profile_id}/ontology-proposals", {"nl2sql.profiles.manage"}),
     ("DELETE", "/nl2sql/profiles/{profile_id}", {"nl2sql.profiles.manage"}),

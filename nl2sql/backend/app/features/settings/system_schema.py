@@ -139,9 +139,6 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
     MigrationArtifact(
         21, "021_profile_ontology_revisions.sql", "profile-owned ontology publication"
     ),
-    MigrationArtifact(
-        22, "022_ontology_capability_transaction.sql", "atomic capability execution audit"
-    ),
     MigrationArtifact(23, "023_admin_audit_log.sql", "durable DB admin execution audit"),
     MigrationArtifact(
         24, "024_db_admin_chat_conversations.sql", "DB admin chat conversation history"
@@ -152,6 +149,7 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
         27, "027_preserve_ontology.sql", "preserve ontology for per-profile publication"
     ),
     MigrationArtifact(28, "028_clarification_max_rounds.sql", "clarification rounds 1-6"),
+    MigrationArtifact(29, "029_remove_ontology_capability.sql", "remove ontology capability"),
 )
 
 # DROP 対象は必ずこの manifest に明記する。NL2SQL_* の prefix scan は使用しない。
@@ -225,14 +223,10 @@ MANAGED_INDEXES: tuple[str, ...] = (
 
 MANAGED_SEQUENCES: tuple[str, ...] = ("NL2SQL_MIGRATION_SNAPSHOT_SEQ",)
 
-MANAGED_PACKAGES: tuple[str, ...] = ("NL2SQL_ONT_ACTION_TX",)
-
 MANAGED_OBJECTS: tuple[tuple[str, str], ...] = (
     *((name, "TABLE") for name in MANAGED_TABLES),
     *((name, "INDEX") for name in MANAGED_INDEXES),
     *((name, "SEQUENCE") for name in MANAGED_SEQUENCES),
-    *((name, "PACKAGE") for name in MANAGED_PACKAGES),
-    *((name, "PACKAGE BODY") for name in MANAGED_PACKAGES),
 )
 DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}
 
@@ -747,7 +741,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
                     if code in IGNORED_APPLY_CODES:
                         continue
                     if (
-                        migration.version == 9
+                        migration.version in {9, 29}
                         and code == "ORA-00942"
                         and "NL2SQL_APP_ROLE_PERMISSIONS" in statement.upper()
                     ):
@@ -894,10 +888,6 @@ class SystemSchemaManager(SystemSchemaManagerBase):
     def _drop_managed_objects(self, connection: Any, owner: str) -> int:
         objects = self._load_objects(connection)
         dropped = 0
-        for package_name in reversed(MANAGED_PACKAGES):
-            if (package_name, "PACKAGE") in objects:
-                dropped += self._execute_drop(connection, f"DROP PACKAGE {package_name}")
-                self._heartbeat(connection, owner)
         for index_name in reversed(MANAGED_INDEXES):
             if (index_name, "INDEX") not in objects:
                 continue

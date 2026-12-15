@@ -411,7 +411,6 @@ const proposalsPending = [
 ];
 
 async function mockApi(page: Page) {
-  await page.route("**/api/nl2sql/profiles/*/ontology-capabilities", route => fulfillJson(route, {release_id:"",display_version:null,capabilities:[],implementations:{functions:[],actions:[]}}));
   await page.route("**/api/nl2sql/profiles/*/ontology-results/*/workspace", route => fulfillJson(route, { bundle: typedBundle("default"), artifacts: { markdown: "# 型付き定義", mermaid: "graph LR" }, head: { release_id: "", etag: "" } }));
   await page.route("**/api/nl2sql/profiles/*/ontology-results", route => fulfillJson(route, { results: [] }));
   const state = {
@@ -2888,7 +2887,6 @@ test("グラフは業務概念・属性・結合で絞り込み、検索・選�
   await expect(category).toHaveValue("property");
   await category.selectOption("");
   await expect(page.getByTestId("ontology-typed-results")).toHaveCount(0);
-  await expect(page.getByRole("region",{name:"公開能力（Published Capabilities）",exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await category.scrollIntoViewIfNeeded();
   await page.screenshot({path:testInfo.outputPath("semantic-layer-filter.png")});
@@ -2939,17 +2937,6 @@ test("Markdown の変更差分を確認して公開し図と公開本文を更�
   await expect.poll(()=>state.ontologyViewCalls).toBeGreaterThan(before);
   await page.getByRole("tab",{name:"公開済みのオントロジーの JSON",exact:true}).click();
   await expect(page.getByTestId("ontology-markdown-published-viewer")).toContainText("顧客契約");
-});
-
-test("旧能力 API の遅延や障害は Markdown ページの読込に影響しない", async ({ page }) => {
-  await mockApi(page);
-  let requests=0;
-  await page.route("**/api/nl2sql/profiles/*/ontology-capabilities**",async route=>{requests++;await route.fulfill({status:503});});
-  await page.goto("/ontology-build?profile=default");await loadOntologyBuildWorkspace(page);
-  await expect(page.getByTestId("ontology-build-markdown")).toBeVisible();
-  await expect(page.getByText("能力を読み込み中",{exact:true})).toHaveCount(0);
-  await expect(page.getByRole("region",{name:"公開能力（Published Capabilities）",exact:true})).toHaveCount(0);
-  expect(requests).toBe(0);
 });
 
 test("Markdown の変更は準備済みの公開確認を失効させる", async ({ page }) => {
