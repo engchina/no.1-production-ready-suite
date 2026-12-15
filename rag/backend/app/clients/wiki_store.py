@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from pr_backend_core.oracle_name_order import name_order_by_sql
 from pr_system_settings.auth.domain import CONFIGURED_SYSTEM_ADMIN_USER_UUID
 from rag_parser_core.extraction import is_derived_content
 from rag_parser_core.xml_tree_json import XML_TREE_DOCUMENT_ARTIFACT_KEY
@@ -46,6 +47,10 @@ from app.rag.wiki_models import (
 from app.schemas.search import RetrievedChunk
 
 logger = logging.getLogger(__name__)
+
+
+# 文書の名前の自然順（数は数値の順。#2765）。
+_DOCUMENT_STATUS_ORDER = name_order_by_sql("file_name", "document_id")
 
 
 def wiki_schema_sql() -> str:
@@ -468,7 +473,7 @@ class WikiStore:
             page = " OFFSET :page_offset ROWS FETCH NEXT :page_limit ROWS ONLY"
             binds = {**binds, "page_offset": offset, "page_limit": limit}
         rows = await self.oracle._fetch_all(
-            f"SELECT * FROM ({states}) ORDER BY file_name,document_id{page}", binds
+            f"SELECT * FROM ({states}) ORDER BY {_DOCUMENT_STATUS_ORDER}{page}", binds
         )
         return [
             {

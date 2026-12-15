@@ -27,6 +27,12 @@ from pr_backend_core.api import (
     offset_fetch_clause,
 )
 from pr_backend_core.chat_history_window import chat_history_cutoff, within_chat_history
+from pr_backend_core.name_order import natural_name_key
+from pr_backend_core.oracle_name_order import (
+    names_keyset_after_sql,
+    names_order_by_sql,
+    natural_name_order_sql,
+)
 
 from .incremental_observability import record_cache, record_repository
 from .japanese_collation import japanese_collation_key
@@ -680,14 +686,17 @@ def decode_keyset_cursor(cursor: str | None, expected_parts: int) -> tuple[str, 
     return tuple(str(value) for value in parts)
 
 
-def _schema_sort_key(owner: str, object_name: str) -> tuple[str, str, str, str]:
+def _schema_sort_key(
+    owner: str, object_name: str
+) -> tuple[tuple[Any, ...], str, tuple[Any, ...], str]:
     """Memory schema search の並び順と cursor 比較のキー。
 
-    従来の大文字の並びを保ちつつ、大文字小文字だけが異なる名前（`MIXED_CASE` と `Mixed_Case`）も
-    カタログ上の名前で一意に並べ、keyset cursor で読み飛ばし・重複を起こさない（#563）。
+    owner → オブジェクト名の順に、どちらも数を数値として比べる自然順で並べる（#2765）。
+    大文字小文字だけが異なる名前（`MIXED_CASE` と `Mixed_Case`）もカタログ上の名前で一意に並べ、
+    keyset cursor で読み飛ばし・重複を起こさない（#563）。
     """
 
-    return (owner.upper(), object_name.upper(), owner, object_name)
+    return natural_name_key(owner)[0], owner, natural_name_key(object_name)[0], object_name
 
 
 def _allowed_schema_object_pairs(allowed_names: Iterable[str]) -> list[tuple[str, str]]:
@@ -740,7 +749,8 @@ def _profile_summary_sort_key(summary: ProfileSummary, sort_key: str) -> str:
         return _profile_count_sort_key(summary.allowed_table_count)
     if sort_key == "views":
         return _profile_count_sort_key(summary.allowed_view_count)
-    return _profile_search_key(summary.name)
+    # 名前は cursor に元の名前を入れ、比べるときに自然順のキーにする（#2765）。
+    return summary.name
 
 
 def profile_sort_key(profile: Nl2SqlProfile, sort_key: str) -> str:
@@ -750,7 +760,15 @@ def profile_sort_key(profile: Nl2SqlProfile, sort_key: str) -> str:
         return _profile_count_sort_key(len(profile.allowed_tables))
     if sort_key == "views":
         return _profile_count_sort_key(len(profile.allowed_views))
-    return _profile_search_key(profile.name)
+    return profile.name
+
+
+def _comparable_profile_sort_key(value: str, sort_key: str) -> tuple[Any, ...]:
+    """名前は数を数値として比べる自然順（画面・Oracle と同じ考え方。#2765）。
+
+    件数はゼロ埋めの文字列のまま比べる。
+    """
+    return natural_name_key(value)[0] if sort_key == "name" else (value,)
 
 
 def paginate_sorted_profiles(
@@ -764,20 +782,17 @@ def paginate_sorted_profiles(
     """sort 指定に沿って keyset ページングする(memory / legacy 経路の共通処理)。"""
 
     descending = direction == "desc"
-    profiles.sort(
-        key=lambda item: (profile_sort_key(item, sort_key), item.id),
-        reverse=descending,
-    )
+
+    def order_key(item: Nl2SqlProfile) -> tuple[tuple[Any, ...], str]:
+        return _comparable_profile_sort_key(profile_sort_key(item, sort_key), sort_key), item.id
+
+    profiles.sort(key=order_key, reverse=descending)
     if after:
-        after_key = (after[0], after[1])
+        after_key = (_comparable_profile_sort_key(after[0], sort_key), after[1])
         profiles = [
             item
             for item in profiles
-            if (
-                (profile_sort_key(item, sort_key), item.id) < after_key
-                if descending
-                else (profile_sort_key(item, sort_key), item.id) > after_key
-            )
+            if (order_key(item) < after_key if descending else order_key(item) > after_key)
         ]
     selected = profiles[: limit + 1]
     has_more = len(selected) > limit
@@ -1176,7 +1191,7 @@ class MemoryIncrementalNl2SqlRepository:
                 item.model_copy(deep=True)
                 for item in sorted(
                     self._profiles.values(),
-                    key=lambda profile: (profile.name.casefold(), profile.id),
+                    key=lambda profile: (natural_name_key(profile.name), profile.id),
                 )
                 if include_archived or not item.archived
             ]
@@ -1976,7 +1991,7 @@ class OracleIncrementalNl2SqlRepository:
     # sort key を文字列式で統一し、cursor(文字列 tuple)を memory 実装と共通化する。
     # NL2SQL_PROFILES は小規模のため LPAD による index 非利用は許容する。
     _PROFILE_SORT_EXPRESSIONS = {
-        "name": "UPPER(NAME)",
+        "name": natural_name_order_sql("NAME"),
         "tables": "LPAD(TO_CHAR(NVL(ALLOWED_TABLE_COUNT, 0)), 12, '0')",
         "views": "LPAD(TO_CHAR(NVL(ALLOWED_VIEW_COUNT, 0)), 12, '0')",
     }
@@ -1994,6 +2009,10 @@ class OracleIncrementalNl2SqlRepository:
         after = decode_keyset_cursor(cursor, 2)
         sort_key, direction = normalize_profile_sort(sort_key, direction)
         sort_expression = self._PROFILE_SORT_EXPRESSIONS[sort_key]
+        # 名前の cursor は元の名前なので、同じ自然順の式に通して比べる（#2765）。
+        after_expression = (
+            natural_name_order_sql(":after_sort") if sort_key == "name" else ":after_sort"
+        )
         descending = direction == "desc"
         order = "DESC" if descending else "ASC"
         comparison = "<" if descending else ">"
@@ -2011,8 +2030,8 @@ class OracleIncrementalNl2SqlRepository:
             binds["query"] = f"%{_escape_oracle_like_pattern(query.strip())}%"
         if after:
             where.append(
-                f"({sort_expression} {comparison} :after_sort OR "
-                f"({sort_expression} = :after_sort AND PROFILE_ID {comparison} :after_id))"
+                f"({sort_expression} {comparison} {after_expression} OR "
+                f"({sort_expression} = {after_expression} AND PROFILE_ID {comparison} :after_id))"
             )
             binds.update(after_sort=after[0], after_id=after[1])
         sql = (
@@ -2087,7 +2106,7 @@ class OracleIncrementalNl2SqlRepository:
             cursor.execute(
                 "SELECT PAYLOAD_JSON, VERSION_NO, ETAG, UPDATED_AT FROM NL2SQL_PROFILES"  # nosec B608
                 + where
-                + " ORDER BY UPPER(NAME), PROFILE_ID"
+                + f" ORDER BY {natural_name_order_sql('NAME')}, PROFILE_ID"
             )
             rows = cursor.fetchall()
             materialized_rows = [(_read_lob(row[0]), *row[1:]) for row in rows]
@@ -2378,11 +2397,13 @@ class OracleIncrementalNl2SqlRepository:
             where.append("o.ROW_COUNT = 0")
         elif normalized_row_state == "unknown_rows":
             where.append("o.ROW_COUNT IS NULL")
+        after_clause = ""
         if after:
-            where.append(
-                "(o.OWNER_NAME > :after_owner OR "
-                "(o.OWNER_NAME = :after_owner AND o.OBJECT_NAME > :after_name))"
+            # owner → オブジェクト名の自然順（同じ自然順なら元の名前）の keyset（#2765）。
+            after_clause = names_keyset_after_sql(
+                [("o.OWNER_NAME", ":after_owner"), ("o.OBJECT_NAME", ":after_name")]
             )
+            where.append(after_clause)
             binds.update(after_owner=after[0], after_name=after[1])
         if allowed_names is not None:
             # Profile の対象名は引用規則の token。辞書上の名前（大文字小文字を保持）の組にして
@@ -2410,7 +2431,8 @@ class OracleIncrementalNl2SqlRepository:
             "o.COMMENTS, o.ROW_COUNT, o.COLUMN_COUNT, o.LAST_DDL_AT "
             "FROM NL2SQL_SCHEMA_OBJECTS o WHERE "
             + base_where
-            + " ORDER BY o.OWNER_NAME, o.OBJECT_NAME FETCH FIRST :limit ROWS ONLY"
+            + f" ORDER BY {names_order_by_sql('o.OWNER_NAME', 'o.OBJECT_NAME')}"
+            + " FETCH FIRST :limit ROWS ONLY"
         )
         with self._connection_factory() as connection, connection.cursor() as db_cursor:
             if "allowed_names_json" in binds:
@@ -2419,7 +2441,7 @@ class OracleIncrementalNl2SqlRepository:
             rows = db_cursor.fetchall()
             count_row = None
             if include_counts:
-                count_where = [part for part in where if not part.startswith("(o.OWNER_NAME >")]
+                count_where = [part for part in where if part != after_clause]
                 count_binds = {
                     key: value
                     for key, value in binds.items()

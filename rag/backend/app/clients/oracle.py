@@ -9771,10 +9771,11 @@ class OracleClient:
             WHERE dkb.document_id = :document_id
               AND {document_access_sql}
               AND {knowledge_base_access_sql}
-            ORDER BY kb.name ASC, kb.knowledge_base_id ASC
+            ORDER BY {kb_name_order}
             """.format(
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
                 knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
+                kb_name_order=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
             ),
             _with_tenant_bind({"document_id": document_id}),
         )
@@ -9808,10 +9809,11 @@ class OracleClient:
               ON kb.knowledge_base_id = dkb.knowledge_base_id
             WHERE {document_filter_sql}
               AND {knowledge_base_access_sql}
-            ORDER BY dkb.document_id ASC, kb.name ASC, kb.knowledge_base_id ASC
+            ORDER BY dkb.document_id ASC, {kb_name_order}
             """,
                 document_filter_sql=document_filter_sql,
                 knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
+                kb_name_order=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
             ),
             _with_tenant_bind(document_binds),
         )
@@ -14594,9 +14596,10 @@ def _select_document_knowledge_base_refs(
           ON kb.knowledge_base_id = dkb.knowledge_base_id
         WHERE dkb.document_id = :document_id
           AND {knowledge_base_access_sql}
-        ORDER BY kb.name ASC, kb.knowledge_base_id ASC
+        ORDER BY {kb_name_order}
         """,
             knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
+            kb_name_order=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
         ),
         _with_tenant_bind({"document_id": document_id}),
     )

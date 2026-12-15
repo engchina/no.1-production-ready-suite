@@ -8,6 +8,8 @@ ON DELETE CASCADE で消える）。
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 
 from app.clients.oracle import OracleClient
@@ -122,3 +124,24 @@ async def test_intent_embeddings_follow_the_published_revision_on_real_oracle() 
         assert _embedding_rows(guide_id) == 0
     finally:
         _delete_guide(guide_id)
+
+
+@pytest.mark.usefixtures("oracle_db")
+async def test_list_guides_is_in_natural_title_order_on_real_oracle() -> None:
+    """業務ガイドの一覧は題名の自然順（更新日時の順にしない。#2765）。"""
+    oracle = OracleClient()
+    profile = await oracle.ensure_default_search_answer_profile()
+    store = SupportGuideStore(oracle)
+    tag = uuid4().hex[:8]
+    titles = [f"並び {tag} 1", f"並び {tag} 2", f"並び {tag} 10"]
+    # 名前と逆の順で作り、最後に作ったものが先頭に来ないことを確かめる。
+    guide_ids = [
+        await store.create_guide(profile.id, _content(title), user=None)
+        for title in reversed(titles)
+    ]
+    try:
+        listed = [item.title for item in await store.list_guides(profile.id) if tag in item.title]
+        assert listed == titles
+    finally:
+        for guide_id in guide_ids:
+            _delete_guide(guide_id)
