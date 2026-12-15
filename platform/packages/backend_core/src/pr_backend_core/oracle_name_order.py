@@ -15,20 +15,17 @@ def natural_name_order_sql(expression: str) -> str:
     """
     normalized = f"TRANSLATE({expression}, '０１２３４５６７８９', '0123456789')"
     significant = "COALESCE(LTRIM(name_token, '0'), '0')"
-    return f"""NLSSORT((
-        SELECT LISTAGG(
-            CASE WHEN REGEXP_LIKE(name_token, '^[0-9]+$')
-                THEN LPAD(LENGTH({significant}), 3, '0') || {significant}
-                ELSE name_token
-            END, ''
-        ) WITHIN GROUP (ORDER BY token_index)
-        FROM (
-            SELECT LEVEL AS token_index,
-                REGEXP_SUBSTR({normalized}, '[0-9]+|[^0-9]+', 1, LEVEL) AS name_token
-            FROM dual
-            CONNECT BY LEVEL <= REGEXP_COUNT({normalized}, '[0-9]+|[^0-9]+')
-        )
-    ), 'NLS_SORT=JAPANESE_M_CI')"""
+    return (
+        "NLSSORT(("  # nosec B608 - 列式は呼び出し元の固定の SQL だけ（利用者の値は bind で渡す）
+        "SELECT LISTAGG("
+        f"CASE WHEN REGEXP_LIKE(name_token, '^[0-9]+$') "
+        f"THEN LPAD(LENGTH({significant}), 3, '0') || {significant} "
+        "ELSE name_token END, '') WITHIN GROUP (ORDER BY token_index) "
+        "FROM (SELECT LEVEL AS token_index, "
+        f"REGEXP_SUBSTR({normalized}, '[0-9]+|[^0-9]+', 1, LEVEL) AS name_token "
+        f"FROM dual CONNECT BY LEVEL <= REGEXP_COUNT({normalized}, '[0-9]+|[^0-9]+'))"
+        "), 'NLS_SORT=JAPANESE_M_CI')"
+    )
 
 
 def name_order_by_sql(name: str, unique_id: str) -> str:
