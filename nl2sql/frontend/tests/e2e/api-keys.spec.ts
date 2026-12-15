@@ -143,4 +143,21 @@ test.describe("API キー", { tag: "@responsive" }, () => {
     await expect(list.getByText("運用 花子")).toHaveCount(0);
     expect(revoked).toEqual(["fedcba9876543210"]);
   });
+
+  test("管理の画面の一覧は名前の順（数は数値の順。作成日時の順にしない。#2765）", async ({ page }) => {
+    await mockUser(page, ["menu.security_api_keys"]);
+    // backend は作成日時の新しい順で返す。
+    const keys = [
+      apiKey({ id: "k3", name: "会社の PC" }),
+      apiKey({ id: "k2", name: "CI 10" }),
+      apiKey({ id: "k1", name: "CI 2" }),
+    ];
+    await page.route("**/api/security/api-keys**", (route) => fulfill(route, { keys }));
+
+    await page.goto("/settings/security/api-keys");
+    const list = page.getByRole("table", { name: "API キーの一覧" });
+    await expect(list.getByRole("rowheader")).toHaveCount(3);
+    const names = await list.getByRole("rowheader").locator("span.font-medium").allTextContents();
+    expect(names).toEqual(["CI 2", "CI 10", "会社の PC"]);
+  });
 });

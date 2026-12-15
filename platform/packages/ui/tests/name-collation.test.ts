@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareNames } from "../src/lib/name-collation";
+import { compareNames, sortByName } from "../src/lib/name-collation";
 
 describe("名前の並び（#2753）", () => {
   it("記号 → 数字 → ラテン文字 → かな → 漢字 の順に並べる", () => {
@@ -42,5 +42,18 @@ describe("名前の並び（#2753）", () => {
 
   it("desc なら逆順にする", () => {
     expect([...["a", "c", "b"]].sort((a, b) => compareNames(a, b, "desc"))).toEqual(["c", "b", "a"]);
+  });
+});
+
+describe("sortByName（#2765）", () => {
+  it("名前の順に並べ、同じ名前は ID で決める（元の配列は変えない）", () => {
+    const items = [
+      { id: "b", name: "接続 10" },
+      { id: "c", name: "接続 2" },
+      { id: "a", name: "接続 10" },
+    ];
+    const sorted = sortByName(items, (item) => item.name, (item) => item.id);
+    expect(sorted.map((item) => item.id)).toEqual(["c", "a", "b"]);
+    expect(items.map((item) => item.id)).toEqual(["b", "c", "a"]);
   });
 });
