@@ -107,6 +107,7 @@ class _FakeOracleDb:
         self.run_team_signature_failures = 0
         self.run_team_calls = 0
         self.run_team_selection_failed = False
+        self.run_team_selection_failures = 0
         self.run_team_profile_loss = False
         function, definition = OracleNl2SqlAdapter._showsql_function(
             "NL2SQL_DEFAULT_PROFILE", "NL2SQL_DEFAULT_TOOL"
@@ -272,7 +273,10 @@ class _FakeOracleCursor:
                 self.db.synthetic_procedure_calls += 1
         elif "DBMS_CLOUD_AI_AGENT.RUN_TEAM" in normalized_sql:
             self.db.run_team_calls += 1
-            if self.db.run_team_selection_failed:
+            if (
+                self.db.run_team_selection_failed
+                or self.db.run_team_calls <= self.db.run_team_selection_failures
+            ):
                 raise RuntimeError("ORA-20052: Invalid qualified name - name cannot be NULL")
             if self.db.run_team_profile_loss:
                 raise RuntimeError("ORA-20046: Invalid profile")
@@ -379,6 +383,7 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         super().__init__(db)
         self.generated_sql = generated_sql
         self.questions: list[str] = []
+        self.retry_tool_selection: list[bool] = []
         self.attributes: list[dict[str, Any] | None] = []
         self.actions: list[str] = []
 
@@ -420,9 +425,11 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         tool_name: str | None = None,
         conversation_id: str | None = None,
         call_timeout_seconds: float | None = None,
+        retry_tool_selection: bool = True,
     ) -> tuple[str, str]:
         del team_name, tool_name, conversation_id, call_timeout_seconds
         self.questions.append(question)
+        self.retry_tool_selection.append(retry_tool_selection)
         return "SELECT TOTAL_AMOUNT FROM INVOICES", "conversation-001"
 
 
@@ -1610,6 +1617,28 @@ def test_select_ai_request_and_ontology_instructions_are_separate(
     assert job.result.engine_meta["select_ai_additional_instructions_length"] == len(
         "最新月だけを対象にする。"
     )
+
+
+@pytest.mark.parametrize(("max_retries", "expected"), [(None, True), (0, False)])
+def test_select_ai_agent_tool_selection_retry_follows_runtime_retries(
+    max_retries: int | None, expected: bool
+) -> None:
+    # 品質評価の 1 試行（max_retries=0）ではツール選択の再試行も切る（#6481）。
+    adapter = _QuestionCaptureOracleAdapter(_FakeOracleDb())
+    service = _OracleRuntimeNl2SqlService(adapter)
+    profile = service.create_profile(
+        Nl2SqlProfile(id="agent_retry_profile", name="Agent retry", allowed_tables=["INVOICES"])
+    )
+    service._generate_oracle_sql(  # noqa: SLF001
+        engine=Nl2SqlEngine.SELECT_AI_AGENT,
+        question="合成の質問",
+        profile=profile,
+        fallback_messages=[],
+        meta={},
+        learning_examples=[],
+        runtime_max_retries=max_retries,
+    )
+    assert adapter.retry_tool_selection == [expected]
 
 
 def test_select_ai_agent_receives_published_markdown_in_user_prompt() -> None:
@@ -4743,7 +4772,8 @@ def test_oracle_adapter_run_select_ai_agent_team_reports_signature_error_without
     assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
 
 
-def test_generation_team_selection_failure_preserves_first_oracle_error() -> None:
+def test_generation_team_selection_failure_retries_once_then_reports_oracle_error() -> None:
+    # ツールを選ぶ前の ORA-20052 は新しい会話で 1 回だけ再試行し、RUN_TOOL へ切り替えない（#6481）。
     db = _FakeOracleDb()
     db.run_team_selection_failed = True
     with pytest.raises(OracleAdapterError, match="ORA-20052"):
@@ -4753,8 +4783,41 @@ def test_generation_team_selection_failure_preserves_first_oracle_error() -> Non
             expected_profile="NL2SQL_DEFAULT_PROFILE",
             question="合成の質問",
         )
-    assert db.run_team_calls == 1
+    assert db.run_team_calls == 2
+    assert sum("CREATE_CONVERSATION" in stmt for stmt in db.executed) == 2
     assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in stmt for stmt in db.executed)
+
+
+def test_generation_team_selection_failure_succeeds_on_single_retry() -> None:
+    db = _FakeOracleDb()
+    db.run_team_selection_failures = 1
+    sql, _ = _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
+        team_name="NL2SQL_DEFAULT_TEAM",
+        tool_name="NL2SQL_DEFAULT_TOOL",
+        expected_profile="NL2SQL_DEFAULT_PROFILE",
+        question="合成の質問",
+    )
+    assert sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
+    assert db.run_team_calls == 2
+
+
+def test_team_selection_failure_does_not_retry_given_conversation() -> None:
+    # 呼び出し元の会話は変えない。再試行を切ったとき・生成専用 team でないときも再試行しない。
+    for kwargs in (
+        {"expected_profile": "NL2SQL_DEFAULT_PROFILE", "conversation_id": "conversation-009"},
+        {"expected_profile": "NL2SQL_DEFAULT_PROFILE", "retry_tool_selection": False},
+        {},
+    ):
+        db = _FakeOracleDb()
+        db.run_team_selection_failures = 1
+        with pytest.raises(OracleAdapterError, match="ORA-20052"):
+            _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
+                team_name="NL2SQL_DEFAULT_TEAM",
+                tool_name="NL2SQL_DEFAULT_TOOL",
+                question="合成の質問",
+                **kwargs,
+            )
+        assert db.run_team_calls == 1
 
 
 def test_oracle_adapter_run_select_ai_agent_team_uses_explicit_tool_on_profile_loss() -> None:
