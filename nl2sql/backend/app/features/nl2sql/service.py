@@ -1332,9 +1332,8 @@ _EMPTY_FILTER_GENERATION_INSTRUCTION = (
     "表名・列名・コメント・schema 説明から値条件を推測しないでください。"
 )
 _FANOUT_BLOCK_REASON = (
-    "生成した SQL は、一対多の結合のあとで同じ値を重複して数えるため、実行していません"
-    "（理由を付けて生成し直しても直りませんでした）。質問を言い換えるか、業務プロファイルの"
-    "意味層で結合の基数を確認してください。"
+    "生成した SQL は、一対多の結合のあとで同じ値を重複して数えるため、実行していません。"
+    "質問を言い換えるか、業務プロファイルの意味層で結合の基数を確認してください。"
 )
 _FANOUT_REPAIR_HEADING = "## 前回の SQL を直す"
 
@@ -10426,7 +10425,6 @@ class Nl2SqlService:
         allowed: AllowedObjects,
         log_event: str,
         engine: Nl2SqlEngine | None,
-        check_fanout: bool = True,
     ) -> SqlChatExecuteData:
         """チャットのターンの SQL をチャットの上限で実行する（明示の実行とジョブの中。#1176）。
 
@@ -10444,15 +10442,6 @@ class Nl2SqlService:
         started = time.monotonic()
         analysis = self.analyze_sql(generated_sql, allowed, row_limit, engine=engine)
         analysis = self._apply_empty_filter_generation_guard(question, analysis)
-        if check_fanout and profile_id:
-            try:
-                chat_profile = self.get_profile(profile_id)
-            except (KeyError, ValueError):
-                chat_profile = None
-            if chat_profile is not None:
-                analysis = self._apply_fanout_guard_for_sql(
-                    generated_sql, analysis, chat_profile, allowed
-                )
         if analysis.safety.is_safe:
             execution = self._execute_generated_sql(
                 generated_sql,
@@ -22994,28 +22983,12 @@ class Nl2SqlService:
             return question.strip()
         return self._rewrite_question_preserving_empty_filter(question, profile)
 
-    def _published_layer_keys(self, profile_id: str) -> dict[str, TableKeys]:
-        from .ontology_router import ontology_runtime
-        from .ontology_semantic_layer import layer_table_keys
-
-        if ontology_runtime.legacy_service is not self:
-            return {}
-        release_id = ontology_runtime.published_release_id(profile_id)
-        layer = (
-            ontology_runtime.published_layer_for_revision(release_id, profile_id=profile_id)
-            if release_id
-            else None
-        )
-        return layer_table_keys(layer) if layer else {}
-
     def _fanout_checker(
         self,
         profile: Nl2SqlProfile,
         allowed: AllowedObjects,
-        catalog: SchemaCatalog | None = None,
-        ontology_context: Any | None = None,
-        *,
-        in_generation: bool = False,
+        catalog: SchemaCatalog | None,
+        ontology_context: Any | None,
     ) -> Callable[[str], FanoutReport | None]:
         """重複計数の検査（#6480）。表と意味層のキーは最初の 1 回だけ読み、再生成で使い回す。
 
@@ -23030,12 +23003,8 @@ class Nl2SqlService:
             if not inputs:
                 try:
                     tables = (catalog or self._generation_schema_catalog(profile, allowed)).tables
-                    # 生成では、生成に渡した公開版の意味層の基数を使う（読み直さない）。
-                    keys = (
-                        dict(getattr(ontology_context, "table_keys", None) or {})
-                        if in_generation
-                        else self._published_layer_keys(profile.id)
-                    )
+                    # 意味層のキーは、生成に渡した公開版の文脈から使う（読み直さない）。
+                    keys = dict(getattr(ontology_context, "table_keys", None) or {})
                     inputs.append((list(tables), keys))
                 except Exception:
                     logger.warning("nl2sql_fanout_check_unavailable", exc_info=True)
@@ -23050,18 +23019,6 @@ class Nl2SqlService:
                 return None
 
         return check
-
-    def _apply_fanout_guard_for_sql(
-        self, sql: str, analysis: AnalyzeData, profile: Nl2SqlProfile, allowed: AllowedObjects
-    ) -> AnalyzeData:
-        """生成の結果を持たない実行（チャットの明示の実行）で、検査をやり直して止める。"""
-
-        if not analysis.safety.is_safe:
-            return analysis
-        report = self._fanout_checker(profile, allowed)(sql)
-        if report is None:
-            return analysis
-        return self._apply_fanout_guard(analysis, _fanout_meta(report))
 
     def _apply_fanout_guard(self, analysis: AnalyzeData, meta: dict[str, Any]) -> AnalyzeData:
         """一対多の結合のあとの重複計数を、3 エンジンとも実行の前に止める（#6480・D-6480）。
@@ -24635,8 +24592,6 @@ class Nl2SqlService:
                     allowed=allowed,
                     log_event="nl2sql_job_execute_sql_failed",
                     engine=generated.engine,
-                    # ジョブの中では生成の段の検査（_apply_fanout_guard）が済んでいる。
-                    check_fanout=False,
                 )
                 safety = analysis.safety
                 executable = chat_execution.executable_sql or analysis.executable_sql
@@ -25374,7 +25329,6 @@ class Nl2SqlService:
                         allowed,
                         generated.schema_catalog,
                         ontology_context,
-                        in_generation=True,
                     )
                 fanout = check_fanout(generated.generated_sql)
                 if fanout is not None and fanout.violations and attempt == 0:

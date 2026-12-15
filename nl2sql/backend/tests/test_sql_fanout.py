@@ -212,15 +212,20 @@ def test_guard_keeps_correct_sql_and_reports_unchecked_as_warning(
 ) -> None:
     from app.features.nl2sql.models import AllowedObjects, Nl2SqlEngine, Nl2SqlProfile
 
+    unknown = "SELECT SUM(x.A) FROM NOT_IN_PROFILE x JOIN XP p ON 1 = 1"
     service, _ = _service(monkeypatch, [GOOD], Nl2SqlEngine.SELECT_AI)
     profile = Nl2SqlProfile(id="p", name="p")
-    analysis = service.analyze_sql(GOOD, AllowedObjects(), 10, engine=Nl2SqlEngine.SELECT_AI)
-    assert (
-        service._apply_fanout_guard_for_sql(GOOD, analysis, profile, AllowedObjects()) == analysis
+    good = service._generate_sql(
+        Nl2SqlEngine.SELECT_AI, "合成の質問", profile, AllowedObjects(), 10, []
     )
-    unknown = "SELECT SUM(x.A) FROM NOT_IN_PROFILE x JOIN XP p ON 1 = 1"
+    analysis = service.analyze_sql(GOOD, AllowedObjects(), 10, engine=Nl2SqlEngine.SELECT_AI)
+    assert service._apply_fanout_guard(analysis, good.engine_meta) == analysis
+    service, _ = _service(monkeypatch, [unknown], Nl2SqlEngine.SELECT_AI)
+    result = service._generate_sql(
+        Nl2SqlEngine.SELECT_AI, "合成の質問", profile, AllowedObjects(), 10, []
+    )
     analysis = service.analyze_sql(unknown, AllowedObjects(), 10, engine=Nl2SqlEngine.SELECT_AI)
-    guarded = service._apply_fanout_guard_for_sql(unknown, analysis, profile, AllowedObjects())
+    guarded = service._apply_fanout_guard(analysis, result.engine_meta)
     assert guarded.safety.is_safe == analysis.safety.is_safe
     assert any("未検査" in w for w in guarded.safety.warnings)
 
