@@ -2375,9 +2375,16 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # （#2405）は menu.settings_answer_notice。チャットの添付（#2517）は生成の権限、使うかの設定は
     # menu.settings_chat_attachments。軌跡の本文記録は menu.settings_trace_recording。安全チェック
     # （#5063）は menu.settings_guardrail。Oracle AI Data Platform の連携の情報（#5931）は
-    # menu.settings_database。
-    assert len(mounted) == 297
-    assert len(ROUTE_PERMISSIONS) == 285
+    # menu.settings_database。信頼する CA 証明書（#6469）は menu.settings_appearance（API は
+    # system_admin だけ）。
+    assert len(mounted) == 300
+    assert len(ROUTE_PERMISSIONS) == 288
+    for method, path in (
+        ("GET", "/settings/trusted-ca"),
+        ("POST", "/settings/trusted-ca"),
+        ("DELETE", "/settings/trusted-ca/{fingerprint}"),
+    ):
+        assert ROUTE_PERMISSIONS[(method, path)] == frozenset({"menu.settings_appearance"})
     assert ROUTE_PERMISSIONS[("GET", "/nl2sql/select-ai/credential-readiness")] == frozenset(
         {
             "nl2sql.profiles.manage",
