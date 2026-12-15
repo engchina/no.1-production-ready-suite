@@ -7,6 +7,8 @@ certifi（httpx の既定の信頼）に登録した CA を足した ``ssl.SSLCo
   ``/u01/aipoc/trusted-ca``）の ``trusted-ca.json``。登録・削除の API は ``pr_system_settings``。
 - ファイルの更新（mtime と大きさ）を見て作り直すため、登録・削除は再起動なしに次の接続から効く。
 - 登録が無ければ ``None`` を返し、client の引数は今までと同じにする。
+- 環境の ``SSL_CERT_FILE`` / ``SSL_CERT_DIR``（httpx が ``verify=True`` のときに読む）があれば、
+  それも context に入れる。登録で ``verify`` を渡しても、環境で足した信頼を外さない。
 - 信頼を足すだけで、検証を止める設定は作らない。
 
 httpx を import しない（``pr_backend_core`` は httpx に依存しない）。
@@ -15,6 +17,7 @@ httpx を import しない（``pr_backend_core`` は httpx に依存しない）
 from __future__ import annotations
 
 import json
+import os
 import ssl
 import threading
 from pathlib import Path
@@ -92,6 +95,7 @@ def trusted_ssl_context() -> ssl.SSLContext | None:
     if pems:
         context = ssl.create_default_context(cafile=certifi.where())
         try:
+            _load_environment_trust(context)
             context.load_verify_locations(cadata="\n".join(pems))
         except ssl.SSLError:
             # 保存の時点で X.509 を確かめている。壊れたファイルで外部への接続を止めない。
@@ -99,6 +103,15 @@ def trusted_ssl_context() -> ssl.SSLContext | None:
     with _lock:
         _cached = (version, context)
     return context
+
+
+def _load_environment_trust(context: ssl.SSLContext) -> None:
+    cert_file = os.environ.get("SSL_CERT_FILE", "").strip()
+    if cert_file and os.path.isfile(cert_file):
+        context.load_verify_locations(cafile=cert_file)
+    cert_dir = os.environ.get("SSL_CERT_DIR", "").strip()
+    if cert_dir and os.path.isdir(cert_dir):
+        context.load_verify_locations(capath=cert_dir)
 
 
 def httpx_verify() -> ssl.SSLContext | bool:

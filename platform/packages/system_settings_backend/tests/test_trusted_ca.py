@@ -207,3 +207,19 @@ def test_api_uploads_lists_and_deletes() -> None:
 
     assert client.delete(f"/trusted-ca/{fingerprint}").status_code == 200
     assert client.delete(f"/trusted-ca/{fingerprint}").status_code == 404
+
+
+def test_registration_keeps_environment_trust(
+    private_ca_server: tuple[str, x509.Certificate],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """登録で verify を渡しても、環境の SSL_CERT_FILE で足した信頼を外さない（足すだけ）。"""
+    url, ca = private_ca_server
+    bundle = tmp_path / "environment-ca.pem"
+    bundle.write_bytes(_pem(ca))
+    monkeypatch.setenv("SSL_CERT_FILE", str(bundle))
+    other, _ = _certificate("Other CA")
+
+    add_trusted_ca_certificates(_pem(other), added_by="admin")
+    assert _get(url).text == "ok"
