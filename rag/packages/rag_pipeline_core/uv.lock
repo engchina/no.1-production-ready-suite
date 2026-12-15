@@ -321,6 +321,7 @@ name = "production-ready-backend-core"
 version = "0.3.0"
 source = { editable = "../../../platform/packages/backend_core" }
 dependencies = [
+    { name = "certifi" },
     { name = "fastapi" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
@@ -333,6 +334,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "certifi", specifier = ">=2024.2.2" },
     { name = "fastapi", specifier = ">=0.121,<1.0" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.39,<2" },
     { name = "opentelemetry-sdk", specifier = ">=1.39,<2" },

@@ -2,6 +2,8 @@ import type {
   GuardrailSettingsData,
   GuardrailSettingsUpdate,
   TraceRecordingSettingsData,
+  TrustedCaCertificate,
+  TrustedCaUploadResult,
 } from "@production-ready/system-settings";
 import {
   confirmDatabaseUnavailable,
@@ -1103,4 +1105,14 @@ export const api = {
       },
     );
   },
+  // 信頼する CA 証明書（3 製品で 1 つの登録。system_admin だけ。#6469）。
+  listTrustedCa: ({ signal }: { signal?: AbortSignal } = {}) =>
+    settingsRequest<TrustedCaCertificate[]>("/api/settings/trusted-ca", { signal }),
+  uploadTrustedCa: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return settingsRequest<TrustedCaUploadResult>("/api/settings/trusted-ca", { method: "POST", body: form });
+  },
+  deleteTrustedCa: (fingerprint: string) =>
+    settingsRequest<null>(`/api/settings/trusted-ca/${encodeURIComponent(fingerprint)}`, { method: "DELETE" }),
 };

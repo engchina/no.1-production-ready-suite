@@ -38,6 +38,37 @@ export const APPEARANCE_MESSAGES = {
   caCertificateUnavailable: "この環境では HTTPS の自己署名の証明書を使っていません。",
   caCertificateUnavailableHint:
     "HTTPS を有効にして配備した環境（OCI Resource Manager の stack）では、ここから CA の証明書をダウンロードできます。",
+  // 信頼する CA 証明書（system_admin だけ。#6469）。
+  trustedCaTitle: "信頼する CA 証明書",
+  trustedCaDescription:
+    "自己署名・私有 CA の証明書を使う接続先（A2A・MCP・モデルなど）へ接続するときに、ここに登録した CA を信頼します。3 製品で共通です。",
+  trustedCaFileLabel: "CA 証明書のファイル",
+  trustedCaFileHint: "PEM・DER の X.509 証明書。複数の証明書を含むファイルは 1 件ずつ登録します。",
+  trustedCaUploading: "CA 証明書を登録しています",
+  trustedCaAdded: "CA 証明書を {count} 件登録しました。次の接続から使います。",
+  trustedCaSkipped: "登録済みの CA 証明書 {count} 件は追加しませんでした。",
+  trustedCaUploadFailed: "CA 証明書を登録できませんでした。",
+  trustedCaLoading: "信頼する CA 証明書を読み込んでいます",
+  trustedCaLoadFailed: "信頼する CA 証明書を読み込めませんでした。",
+  trustedCaRetry: "再試行",
+  trustedCaEmpty: "登録した CA 証明書はありません。",
+  trustedCaListLabel: "信頼する CA 証明書の一覧",
+  trustedCaColumnSubject: "主体",
+  trustedCaColumnIssuer: "発行者",
+  trustedCaColumnValidity: "有効期間",
+  trustedCaColumnFingerprint: "SHA-256 指紋",
+  trustedCaColumnAdded: "登録",
+  trustedCaColumnActions: "操作",
+  trustedCaExpired: "期限切れ",
+  trustedCaCopyFingerprint: "指紋をコピー",
+  trustedCaFingerprintCopied: "指紋をコピーしました。",
+  trustedCaFingerprintCopyFailed: "指紋をコピーできませんでした。",
+  trustedCaRowActions: "{subject} の操作",
+  trustedCaDelete: "削除",
+  trustedCaDeleteTitle: "{subject} を削除しますか？",
+  trustedCaDeleteDescription: "この CA が発行した証明書の接続先へは、次の接続から接続できなくなります。",
+  trustedCaDeleted: "CA 証明書を削除しました。",
+  trustedCaDeleteFailed: "CA 証明書を削除できませんでした。",
 };
 
 export type AppearanceMessages = typeof APPEARANCE_MESSAGES;

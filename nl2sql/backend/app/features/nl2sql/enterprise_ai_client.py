@@ -40,6 +40,7 @@ from pr_backend_core.output_budget import (
 )
 from pr_backend_core.prompt_steps import continue_prompt_steps
 from pr_backend_core.response_schema import with_schema_field_guide
+from pr_backend_core.trusted_ca import httpx_verify
 from pr_system_settings.enterprise_ai_errors import (
     ENTERPRISE_AI_RETRYABLE_STATUS_CODES,
     EnterpriseAiCallFailureKind,
@@ -647,7 +648,7 @@ class OciEnterpriseAiDirectClient:
             headers["OpenAI-Project"] = project
         retryable = ENTERPRISE_AI_RETRYABLE_STATUS_CODES
         last_error = ""
-        with httpx.Client(timeout=timeout) as client:
+        with httpx.Client(timeout=timeout, verify=httpx_verify()) as client:
 
             def send(request: httpx.Request) -> httpx.Response:
                 if deadline is not None:

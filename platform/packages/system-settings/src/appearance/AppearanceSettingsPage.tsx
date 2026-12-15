@@ -11,6 +11,7 @@ import {
 } from "@production-ready/ui";
 
 import { CaCertificateCard } from "./CaCertificateCard";
+import { TrustedCaCard, type TrustedCaApi } from "./TrustedCaCard";
 import { APPEARANCE_MESSAGES, type AppearanceMessages } from "./messages";
 
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: keyof AppearanceMessages }> = [
@@ -27,12 +28,21 @@ export interface AppearanceSettingsPageProps {
   messages?: Partial<AppearanceMessages>;
   /** HTTPS の CA 証明書を配っているかの確認（テスト用。既定は /platform/ca.crt への HEAD）。 */
   probeCaCertificate?: (url: string) => Promise<boolean>;
+  /** 信頼する CA 証明書の API（#6469）。system_admin のときだけ渡す（渡さなければ区画を出さない）。 */
+  trustedCaApi?: TrustedCaApi;
 }
 
 /**
- * 外観と証明書（#95・#1316）。配色テーマ（ライト / ダーク / 自動）と、HTTPS の CA 証明書の取得。3製品共通。
+ * 外観と証明書（#95・#1316）。配色テーマ（ライト / ダーク / 自動）と、HTTPS の CA 証明書の取得、
+ * 接続先の信頼する CA 証明書（system_admin だけ。#6469）。3製品共通。
  */
-export function AppearanceSettingsPage({ theme, onThemeChange, messages, probeCaCertificate }: AppearanceSettingsPageProps) {
+export function AppearanceSettingsPage({
+  theme,
+  onThemeChange,
+  messages,
+  probeCaCertificate,
+  trustedCaApi,
+}: AppearanceSettingsPageProps) {
   const m = { ...APPEARANCE_MESSAGES, ...messages };
   return (
     <>
@@ -66,6 +76,7 @@ export function AppearanceSettingsPage({ theme, onThemeChange, messages, probeCa
           </CardContent>
         </Card>
         <CaCertificateCard messages={m} probe={probeCaCertificate} />
+        {trustedCaApi ? <TrustedCaCard api={trustedCaApi} messages={m} /> : null}
       </PageBody>
     </>
   );

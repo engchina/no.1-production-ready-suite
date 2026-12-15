@@ -27,6 +27,13 @@ export {
 // 外観と証明書（#95。HTTPS の CA 証明書は #1316）
 export { AppearanceSettingsPage, type AppearanceSettingsPageProps } from "./appearance/AppearanceSettingsPage";
 export { CA_CERTIFICATE_PATH, probeCaCertificate } from "./appearance/CaCertificateCard";
+export {
+  TRUSTED_CA_QUERY_KEY,
+  TrustedCaCard,
+  type TrustedCaApi,
+  type TrustedCaCertificate,
+  type TrustedCaUploadResult,
+} from "./appearance/TrustedCaCard";
 export { APPEARANCE_MESSAGES, type AppearanceMessages } from "./appearance/messages";
 
 // 回答の注意書き（設定は製品ごと。#2405・#2449）

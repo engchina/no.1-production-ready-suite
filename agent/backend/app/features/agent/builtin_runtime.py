@@ -102,6 +102,7 @@ from pr_backend_core.output_budget import (
 )
 from pr_backend_core.response_schema import with_schema_field_guide
 from pr_backend_core.token_estimate import DEFAULT_IMAGE_INPUT_TOKENS
+from pr_backend_core.trusted_ca import httpx_verify
 from pr_system_settings.enterprise_ai_errors import (
     EnterpriseAiIncomplete,
     enterprise_ai_incomplete_from_response,
@@ -1179,6 +1180,11 @@ class _ParameterDroppingHttpClient(DefaultAsyncHttpxClient):
     モデルが受け付けない引数（temperature など）の 400 は、外して 1 回だけ送り直し、以後この
     モデルには送らない（#3539。判定と記憶は platform の部品）。
     """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # 信頼する CA 証明書があれば検証に足す（#6469）。
+        kwargs.setdefault("verify", httpx_verify())
+        super().__init__(*args, **kwargs)
 
     async def send(self, request: Any, *args: Any, **kwargs: Any) -> Any:
         parent = super().send

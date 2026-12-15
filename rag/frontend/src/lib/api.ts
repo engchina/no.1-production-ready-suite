@@ -4,6 +4,8 @@ import type {
   GuardrailSettingsData,
   GuardrailSettingsUpdate,
   TraceRecordingSettingsData,
+  TrustedCaCertificate,
+  TrustedCaUploadResult,
 } from "@production-ready/system-settings";
 /**
  * バックエンド API クライアント。
@@ -4742,6 +4744,16 @@ export const api = {
       body: form,
     });
   },
+  // 信頼する CA 証明書（3 製品で 1 つの登録。system_admin だけ。#6469）。
+  listTrustedCa: ({ signal }: { signal?: AbortSignal } = {}) =>
+    request<TrustedCaCertificate[]>("/api/settings/trusted-ca", { signal }),
+  uploadTrustedCa: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<TrustedCaUploadResult>("/api/settings/trusted-ca", { method: "POST", body: form });
+  },
+  deleteTrustedCa: (fingerprint: string) =>
+    request<null>(`/api/settings/trusted-ca/${encodeURIComponent(fingerprint)}`, { method: "DELETE" }),
 };
 
 // --- 検索・回答プロファイルの知識: ドメインキーワード(rag_poc 由来) ---

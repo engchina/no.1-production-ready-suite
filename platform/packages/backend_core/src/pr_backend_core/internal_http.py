@@ -14,14 +14,20 @@ OCI に届くために ``HTTP_PROXY`` / ``HTTPS_PROXY``（社内プロキシ）�
     with httpx.Client(timeout=10.0, **http_client_options(url)) as client:
         client.post(url, ...)
 
+管理者が登録した信頼する CA 証明書があれば、宛先が内部か外部かに関係なく ``verify`` に certifi と
+登録した CA の context を渡す（:mod:`pr_backend_core.trusted_ca`。#6469）。登録が無ければ渡さない。
+
 httpx を import しない（``pr_backend_core`` は httpx に依存しない）。
 """
 
 from __future__ import annotations
 
 import ipaddress
+import ssl
 from typing import TypedDict
 from urllib.parse import urlsplit
+
+from .trusted_ca import trusted_ssl_context
 
 __all__ = [
     "HttpClientOptions",
@@ -50,6 +56,7 @@ class HttpClientOptions(TypedDict, total=False):
     """``httpx.Client`` / ``httpx.AsyncClient`` に ``**`` で渡す引数。"""
 
     trust_env: bool
+    verify: ssl.SSLContext
 
 
 def is_internal_host(host: str | None) -> bool:
@@ -89,11 +96,15 @@ def is_internal_url(url: str | None) -> bool:
 
 
 def http_client_options(url: str | None) -> HttpClientOptions:
-    """宛先が内部なら環境のプロキシを使わない httpx の client の引数を返す（外部なら空）。
+    """httpx の client の引数を返す。宛先が内部なら環境のプロキシを使わない（外部なら空）。
 
     ``trust_env=False`` は環境のプロキシに加えて ``SSL_CERT_FILE`` / ``.netrc`` も読まない。
-    内部の宛先は平文の HTTP か、証明書を明示する前提のため影響しない。
+    信頼する CA 証明書は ``verify`` で明示するため、内部の宛先にも効く（#6469）。
     """
+    options: HttpClientOptions = {}
     if is_internal_url(url):
-        return {"trust_env": False}
-    return {}
+        options["trust_env"] = False
+    context = trusted_ssl_context()
+    if context is not None:
+        options["verify"] = context
+    return options

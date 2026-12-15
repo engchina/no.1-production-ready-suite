@@ -31,6 +31,7 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+from pr_backend_core.bounded_calls import ErrorKind, classify_error
 from pr_backend_core.internal_http import http_client_options
 from pr_backend_core.observability.mcp_trace import mcp_trace_meta
 from pr_backend_core.observability.request_context import outbound_correlation_headers
@@ -991,14 +992,24 @@ def _post_mcp_attempts(
                 call_span.set_call_output(data)
             return data, response_headers
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
-            # 呼び先に届いていない（サービスが起動していない・URL が違う・ネットワーク）。
-            retryable = True
-            error = ExternalToolError(
-                f"{service_code}.unreachable",
-                f"{service_label}に接続できません（{target} のサービスが起動しているか、"
-                "接続の URL が正しいかを確認してください）。",
-                {"reason": type(exc).__name__},
-            )
+            if classify_error(exc).kind == ErrorKind.TLS:
+                # 接続先の証明書を検証できない（自己署名・私有 CA など。#6469）。送り直しても同じ。
+                retryable = False
+                error = ExternalToolError(
+                    f"{service_code}.certificate_untrusted",
+                    f"{service_label}の証明書を信頼できません（{target} の証明書を発行した CA を、"
+                    "「システム設定 › 外観と証明書」の「信頼する CA 証明書」に登録してください）。",
+                    {"reason": type(exc).__name__},
+                )
+            else:
+                # 呼び先に届いていない（サービスが起動していない・URL が違う・ネットワーク）。
+                retryable = True
+                error = ExternalToolError(
+                    f"{service_code}.unreachable",
+                    f"{service_label}に接続できません（{target} のサービスが起動しているか、"
+                    "接続の URL が正しいかを確認してください）。",
+                    {"reason": type(exc).__name__},
+                )
         except httpx.TimeoutException as exc:
             retryable = kind == McpRetryKind.PROTOCOL
             error = ExternalToolError(
