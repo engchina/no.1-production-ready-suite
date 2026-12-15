@@ -267,8 +267,8 @@ const generatedDraftMarkdown = [
 
 function markdownDraftPayload(markdown: string, etag = "markdown-etag-1") {
   return {
-    draft_markdown: markdown,
-    published_markdown: "",
+    draft_layer_json: markdown,
+    published_layer_json: "",
     draft_revision: {
       id: "revision-draft-4",
       version: 4,
@@ -284,8 +284,8 @@ function markdownDraftPayload(markdown: string, etag = "markdown-etag-1") {
 
 function emptyMarkdownPayload() {
   return {
-    draft_markdown: "",
-    published_markdown: "",
+    draft_layer_json: "",
+    published_layer_json: "",
     draft_revision: null,
     published_revision: null,
     draft_etag: "",
@@ -367,7 +367,7 @@ function buildJob(status: string, stepStatus: string, proposalIds: string[] = []
       result_bundle_id: status === "succeeded" ? "bundle-default" : "",
       draft_revision_id: status === "succeeded" ? "revision-draft-4" : "",
       draft_etag: status === "succeeded" ? "markdown-etag-1" : "",
-      markdown_output: status === "succeeded" ? generatedDraftMarkdown : "",
+      layer_json_output: status === "succeeded" ? generatedDraftMarkdown : "",
       warnings_ja:
         status === "succeeded"
           ? [
@@ -464,8 +464,8 @@ async function mockApi(page: Page) {
   const markdownStatePayload = () => {
     const hasDraft = state.jobPolls >= 2;
     return {
-      draft_markdown: hasDraft ? state.draftMarkdown : "",
-      published_markdown: state.published ? state.publishedMarkdown || state.draftMarkdown : "",
+      draft_layer_json: hasDraft ? state.draftMarkdown : "",
+      published_layer_json: state.published ? state.publishedMarkdown || state.draftMarkdown : "",
       draft_revision: hasDraft
         ? {
             id: "revision-draft-4",
@@ -565,14 +565,14 @@ async function mockApi(page: Page) {
     state.sourceDocumentProfileIds.push(profileIdFromUrl(route.request().url()));
     return fulfillJson(route, { source_documents: [] });
   });
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/draft", (route) => {
-    const body = route.request().postDataJSON() as { markdown?: string; base_etag?: string };
-    state.savedDraftMarkdown = body.markdown ?? "";
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/draft", (route) => {
+    const body = route.request().postDataJSON() as { layer_json?: string; base_etag?: string };
+    state.savedDraftMarkdown = body.layer_json ?? "";
     state.draftMarkdown = state.savedDraftMarkdown;
     state.draftMarkdownEtag = "markdown-etag-2";
     return fulfillJson(route, markdownStatePayload());
   });
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) => {
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) => {
     state.markdownProfileIds.push(profileIdFromUrl(route.request().url()));
     return fulfillJson(route, markdownStatePayload());
   });
@@ -653,9 +653,9 @@ async function mockApi(page: Page) {
     });
   });
   const preparation = () => ({ id: "preparation-1", status: "ready", draft_etag: state.draftMarkdownEtag, expected_head: "", display_version: 4, findings: [], differences: [{ id: "Order", before: null, after: { kind: "object_type", name_ja: "受注", api_name: "Order" } }], error_message_ja: "" });
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/prepare", route => fulfillJson(route, preparation()));
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/preparations/*", route => fulfillJson(route, preparation()));
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/publish", async (route) => {
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/prepare", route => fulfillJson(route, preparation()));
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/preparations/*", route => fulfillJson(route, preparation()));
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/publish", async (route) => {
     state.publishPayload = route.request().postDataJSON() as Record<string, unknown>;
     state.published = true;
     state.publishedMarkdown = state.draftMarkdown;
@@ -868,7 +868,7 @@ async function mockProfileScopedApi(page: Page) {
       source_documents: state.sourceDocumentsByProfile[profileId] ?? [],
     });
   });
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) => {
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) => {
     state.markdownProfileIds.push(profileIdFromUrl(route.request().url()));
     return fulfillJson(route, emptyMarkdownPayload());
   });
@@ -914,9 +914,9 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
 
   // 初期状態では Draft / Published とも空
   await expect(section.getByTestId("ontology-markdown-draft-empty")).toBeVisible();
-  await section.getByRole("tab", { name: "公開済み Markdown オントロジー" }).click();
-  await expect(section.getByText("公開済み Markdown はまだありません。")).toBeVisible();
-  await section.getByRole("tab", { name: "Markdown オントロジー下書き" }).click();
+  await section.getByRole("tab", { name: "公開済みのオントロジーの JSON" }).click();
+  await expect(section.getByText("公開済みの JSON はまだありません。")).toBeVisible();
+  await section.getByRole("tab", { name: "オントロジーの JSON の下書き" }).click();
   await expect(page.getByTestId("ontology-build-qa-file-input")).toHaveAttribute(
     "accept",
     ".csv,.xlsx,.xls,.xlsm"
@@ -981,7 +981,7 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   await expect(prepareStage.getByText("スキーマ情報を準備しました", { exact: false })).toBeVisible();
   const saveStage = page.getByTestId("ontology-build-stage-save");
   await expect(saveStage).toHaveAttribute("data-step-status", "succeeded");
-  await steps.getByText("検証・Markdown 下書きの保存", { exact: true }).click();
+  await steps.getByText("検証・下書きの保存", { exact: true }).click();
   await expect(steps.getByText("Markdown 下書き v4 を生成しました", { exact: false })).toBeVisible();
   await expect(steps.getByText("構築リクエストを受け付けました", { exact: false })).toHaveCount(0);
   await expect(steps.getByText("AI オントロジー構築を開始しました", { exact: false })).toHaveCount(0);
@@ -997,29 +997,29 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
 
   const markdown = page.getByTestId("ontology-build-markdown");
   await expect(
-    markdown.getByTestId("ontology-build-markdown-actions").getByText("Markdown オントロジー", {
+    markdown.getByTestId("ontology-build-markdown-actions").getByText("オントロジーの JSON", {
       exact: true,
     })
   ).toBeVisible();
-  await expect(markdown.getByRole("tab", { name: "Markdown オントロジー下書き" })).toBeVisible();
-  await expect(markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" })).toBeVisible();
+  await expect(markdown.getByRole("tab", { name: "オントロジーの JSON の下書き" })).toBeVisible();
+  await expect(markdown.getByRole("tab", { name: "公開済みのオントロジーの JSON" })).toBeVisible();
   await expect(markdown.getByTestId("ontology-markdown-tab-draft-meta")).toHaveText("v4");
   await expect(markdown.getByTestId("ontology-markdown-tab-published-meta")).toHaveText("未公開");
   const draftEditor = markdown.getByTestId("ontology-markdown-draft-editor");
   await expect(draftEditor).toHaveValue(/# オントロジー下書き/);
   await expect(draftEditor).toHaveValue(/## 採用外候補[\s\S]*APP\.SECRET/);
   await expect(draftEditor).toHaveValue(/## 関係 \/ Join/);
-  const copyMarkdown = markdown.getByRole("button", { name: "Markdown をコピー" });
+  const copyMarkdown = markdown.getByRole("button", { name: "JSON をコピー" });
   await copyMarkdown.click();
   // 成功はボタンの Check と読み上げ（共有の CopyButton。#2099）。
   await expect(copyMarkdown).toHaveAttribute("data-copy-state", "copied");
   await expect(markdown.getByRole("status").filter({ hasText: "コピーしました" })).toHaveCount(1);
 
-  await markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" }).click();
+  await markdown.getByRole("tab", { name: "公開済みのオントロジーの JSON" }).click();
   await expect(markdown.getByTestId("ontology-markdown-published-viewer")).toContainText(
-    "公開済み Markdown はまだありません。"
+    "公開済みの JSON はまだありません。"
   );
-  await markdown.getByRole("tab", { name: "Markdown オントロジー下書き" }).click();
+  await markdown.getByRole("tab", { name: "オントロジーの JSON の下書き" }).click();
 
   // 標準図示は質問の接地確認グラフへ一本化され、公開後は同じ公開 revision へ更新される
   const ontologyQueryPanel = page.locator("#ontology-query-playground-panel");
@@ -1058,7 +1058,7 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   await expect(ontologyQueryPanel.getByTestId("ontology-playground-question")).toBeVisible();
   await expect(ontologyQueryPanel.getByTestId("ontology-playground-version")).toHaveCount(0);
   await expect(page.getByTestId("ontology-mermaid-panel")).toHaveCount(0);
-  await markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" }).click();
+  await markdown.getByRole("tab", { name: "公開済みのオントロジーの JSON" }).click();
   await expect(markdown.getByTestId("ontology-markdown-published-viewer")).toContainText(
     "手動メモ"
   );
@@ -1071,9 +1071,9 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   await expect(page.locator('section[aria-label="物理・業務モデル編集"]')).toHaveCount(0);
   await expect(page.getByText("Inspector", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Draft を保存", exact: true })).toHaveCount(0);
-  await expect(markdown.getByRole("button", { name: "Markdown 下書きを保存" })).toBeVisible();
+  await expect(markdown.getByRole("button", { name: "下書きを保存" })).toBeVisible();
   await expect(markdown.getByRole("tab")).toHaveCount(2);
-  await markdown.getByRole("tab", { name: "Markdown オントロジー下書き" }).click();
+  await markdown.getByRole("tab", { name: "オントロジーの JSON の下書き" }).click();
   await expect(draftEditor).toHaveValue(/## 物理オブジェクト/);
   await expect(draftEditor).toHaveValue(/## 業務ルール \/ 列挙値/);
   await expect(page.getByTestId("ontology-build-mermaid")).toHaveCount(0);
@@ -1167,14 +1167,14 @@ test("オントロジー構築の保存済みファイルは確認付きで削�
 test("公開完了後も下書き版を前の version のまま保持する", async ({ page }) => {
   const state = await mockApi(page);
   state.jobPolls = 2;
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(
       route,
       state.published
         ? {
-            draft_markdown: state.draftMarkdown,
-            published_markdown: state.publishedMarkdown || state.draftMarkdown,
+            draft_layer_json: state.draftMarkdown,
+            published_layer_json: state.publishedMarkdown || state.draftMarkdown,
             draft_revision: {
               id: "revision-draft-4",
               version: 4,
@@ -1215,7 +1215,7 @@ test("公開完了後も下書き版を前の version のまま保持する", as
   await expect(page.getByText("オントロジーを公開しました。")).toBeVisible();
   await expect(markdown.getByTestId("ontology-markdown-tab-published-meta")).toHaveText("v4");
 
-  await markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" }).click();
+  await markdown.getByRole("tab", { name: "公開済みのオントロジーの JSON" }).click();
   await expect(markdown.getByTestId("ontology-markdown-published-viewer")).toContainText(
     "手動メモ"
   );
@@ -1223,7 +1223,7 @@ test("公開完了後も下書き版を前の version のまま保持する", as
     /公開日時: 07\/12 \d{2}:00/u
   );
 
-  await markdown.getByRole("tab", { name: "Markdown オントロジー下書き" }).click();
+  await markdown.getByRole("tab", { name: "オントロジーの JSON の下書き" }).click();
   await expect(markdown.getByTestId("ontology-markdown-tab-draft-meta")).toHaveText("v4");
   await expect(markdown.getByTestId("ontology-markdown-draft-editor")).toHaveValue(/手動メモ/);
   await expect(markdown.getByTestId("ontology-markdown-draft-editor")).toHaveAttribute(
@@ -1241,8 +1241,8 @@ test("公開直後の Markdown 再読込が一時失敗しても公開済み内�
   const state = await mockApi(page);
   state.jobPolls = 2;
   let failFirstPublishedRefresh = true;
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) => {
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) => {
     if (state.published && failFirstPublishedRefresh) {
       failFirstPublishedRefresh = false;
       return route.fulfill({
@@ -1255,8 +1255,8 @@ test("公開直後の Markdown 再読込が一時失敗しても公開済み内�
       route,
       state.published
         ? {
-            draft_markdown: state.draftMarkdown,
-            published_markdown: state.publishedMarkdown || state.draftMarkdown,
+            draft_layer_json: state.draftMarkdown,
+            published_layer_json: state.publishedMarkdown || state.draftMarkdown,
             draft_revision: {
               id: "revision-draft-4",
               version: 4,
@@ -1297,16 +1297,16 @@ test("公開直後の Markdown 再読込が一時失敗しても公開済み内�
   await confirmPreparedPublish(page);
 
   await expect(page.getByText("オントロジーを公開しました。")).toBeVisible();
-  await expect(markdown.getByText("Markdown オントロジーを読み込めませんでした。")).toHaveCount(0);
+  await expect(markdown.getByText("オントロジーの JSON を読み込めませんでした。")).toHaveCount(0);
   await expect(markdown.getByTestId("ontology-markdown-tab-published-meta")).toHaveText("v4");
-  await expect(markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" })).toHaveAttribute(
+  await expect(markdown.getByRole("tab", { name: "公開済みのオントロジーの JSON" })).toHaveAttribute(
     "aria-selected",
     "true"
   );
   await expect(markdown.getByTestId("ontology-markdown-published-viewer")).toContainText(
     "公開直後の再読込に失敗しても保持"
   );
-  await markdown.getByRole("tab", { name: "Markdown オントロジー下書き" }).click();
+  await markdown.getByRole("tab", { name: "オントロジーの JSON の下書き" }).click();
   await expect(markdown.getByTestId("ontology-markdown-tab-draft-meta")).toHaveText("v4");
   await expect(markdown.getByTestId("ontology-markdown-draft-editor")).toHaveValue(
     /公開直後の再読込に失敗しても保持/
@@ -1455,8 +1455,8 @@ test("送信直後にプレースホルダーが出て、完了後は Markdown �
 test("下書き成果物の保存後は job 完了前でも Markdown 下書きを表示する", async ({ page }) => {
   await mockApi(page);
   let artifactSaved = false;
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, artifactSaved ? markdownDraftPayload(generatedDraftMarkdown) : emptyMarkdownPayload())
   );
   await page.unroute("**/api/nl2sql/ontology-build/*");
@@ -1480,7 +1480,7 @@ test("下書き成果物の保存後は job 完了前でも Markdown 下書き�
     ];
     running.draft_revision_id = "revision-draft-4";
     running.draft_etag = "markdown-etag-1";
-    running.markdown_output = generatedDraftMarkdown;
+    running.layer_json_output = generatedDraftMarkdown;
     return fulfillJson(route, { job: running });
   });
 
@@ -1508,8 +1508,8 @@ test("下書き成果物の保存後は job 完了前でも Markdown 下書き�
 
 test("保存していない下書きがあるときの構築は確認し、新しい下書きができるまで今の下書きを編集させない", async ({ page }) => {
   const state = await mockApi(page);
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, markdownDraftPayload(generatedDraftMarkdown))
   );
   // 構築はまだ新しい下書き revision を出していない（draft_revision_id が空）。
@@ -1549,7 +1549,7 @@ test("保存していない下書きがあるときの構築は確認し、新�
   // 構築の結果が下書きを置き換えるまで、今の下書きは編集・保存できない。理由を欄の下に出す。
   await expect(draftEditor).toBeDisabled();
   await expect(markdown.getByText("AI 構築が新しい下書きを作るまで、下書きは編集できません。", { exact: false })).toBeVisible();
-  await expect(markdown.getByRole("button", { name: "Markdown 下書きを保存" })).toBeDisabled();
+  await expect(markdown.getByRole("button", { name: "下書きを保存" })).toBeDisabled();
 });
 
 test("Markdown 下書き保存後は stale refresh でエディタ値を戻さない", async ({ page }) => {
@@ -1564,19 +1564,19 @@ test("Markdown 下書き保存後は stale refresh でエディタ値を戻さ�
     running.draft_etag = "markdown-etag-1";
     return fulfillJson(route, { jobs: [running] });
   });
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) => {
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) => {
     if (saved) {
       markdownReadsAfterSave += 1;
       return fulfillJson(route, emptyMarkdownPayload());
     }
     return fulfillJson(route, markdownDraftPayload(generatedDraftMarkdown));
   });
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown/draft");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/draft", (route) => {
-    const body = route.request().postDataJSON() as { markdown?: string };
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer/draft");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/draft", (route) => {
+    const body = route.request().postDataJSON() as { layer_json?: string };
     saved = true;
-    return fulfillJson(route, markdownDraftPayload(body.markdown ?? "", "markdown-etag-2"));
+    return fulfillJson(route, markdownDraftPayload(body.layer_json ?? "", "markdown-etag-2"));
   });
   await page.unroute("**/api/nl2sql/ontology-build/*");
   await page.route("**/api/nl2sql/ontology-build/*", (route) => {
@@ -1615,9 +1615,9 @@ test("Markdown 下書き保存後は stale refresh でエディタ値を戻さ�
   const savedMarkdown = `${generatedDraftMarkdown}\n\n## 手動メモ\n- 保存後も保持`;
   await draftEditor.fill(savedMarkdown);
   await expect(markdown.getByText("未保存")).toBeVisible();
-  await markdown.getByRole("button", { name: "Markdown 下書きを保存" }).click();
+  await markdown.getByRole("button", { name: "下書きを保存" }).click();
 
-  await expect(page.getByText("Markdown 下書きを保存しました。")).toBeVisible();
+  await expect(page.getByText("下書きを保存しました。")).toBeVisible();
   await expect(draftEditor).toHaveValue(savedMarkdown);
   await expect(markdown.getByText("未保存")).toHaveCount(0);
   await expect.poll(() => markdownReadsAfterSave).toBeGreaterThan(0);
@@ -1662,12 +1662,12 @@ test("Profile の一覧読込と情報取得後の workspace/Markdown 読込で�
       stale: false,
     });
   });
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", async (route) => {
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", async (route) => {
     await markdownGate.promise;
     await fulfillJson(route, {
-      draft_markdown: "",
-      published_markdown: "",
+      draft_layer_json: "",
+      published_layer_json: "",
       draft_revision: null,
       published_revision: null,
       draft_etag: "",
@@ -1729,8 +1729,8 @@ test("Markdown オントロジーの読込はキャンセル操作を表示せ�
   await page.clock.install({ time: new Date("2026-09-12T00:00:00Z") });
   await mockApi(page);
   const markdownGate = createRequestGate();
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", async (route) => {
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", async (route) => {
     await markdownGate.promise;
     await fulfillJson(route, markdownDraftPayload(generatedDraftMarkdown));
   });
@@ -1750,7 +1750,7 @@ test("Markdown オントロジーの読込はキャンセル操作を表示せ�
   markdownGate.release();
   await expect(skeleton).toHaveCount(0);
   await expect(page.getByTestId("ontology-markdown-draft-editor")).toHaveValue(generatedDraftMarkdown);
-  await expect(page.getByText("Markdown オントロジーを読み込めませんでした。")).toHaveCount(0);
+  await expect(page.getByText("オントロジーの JSON を読み込めませんでした。")).toHaveCount(0);
 });
 
 test("Profile の読込失敗から再試行できる", async ({ page }) => {
@@ -1799,8 +1799,8 @@ test("Profile の読込失敗から再試行できる", async ({ page }) => {
 test("Markdown オントロジーの読込失敗から再試行できる", async ({ page }) => {
   await mockApi(page);
   let allowMarkdown = false;
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", async (route) => {
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", async (route) => {
     if (!allowMarkdown) {
       await route.fulfill({
         status: 503,
@@ -1810,8 +1810,8 @@ test("Markdown オントロジーの読込失敗から再試行できる", async
       return;
     }
     await fulfillJson(route, {
-      draft_markdown: "",
-      published_markdown: "",
+      draft_layer_json: "",
+      published_layer_json: "",
       draft_revision: null,
       published_revision: null,
       draft_etag: "",
@@ -1823,7 +1823,7 @@ test("Markdown オントロジーの読込失敗から再試行できる", async
   await loadOntologyBuildWorkspace(page);
 
   const markdownPanel = page.getByTestId("ontology-build-markdown");
-  await expect(markdownPanel.getByText("Markdown オントロジーを読み込めませんでした。")).toBeVisible();
+  await expect(markdownPanel.getByText("オントロジーの JSON を読み込めませんでした。")).toBeVisible();
   allowMarkdown = true;
   await markdownPanel.getByRole("button", { name: "再試行" }).click();
   await expect(page.getByTestId("ontology-markdown-draft-empty")).toBeVisible();
@@ -1839,8 +1839,8 @@ test("AI 提案レビュー UI は表示せず Markdown タブだけを表示す
   await expect(page.getByRole("button", { name: /すべて承認/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "承認", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "却下", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Markdown オントロジー下書き" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "公開済み Markdown オントロジー" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "オントロジーの JSON の下書き" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "公開済みのオントロジーの JSON" })).toBeVisible();
 });
 
 test("Markdown オントロジー tabs はキーボードで切り替えできる", async ({ page }) => {
@@ -1848,8 +1848,8 @@ test("Markdown オントロジー tabs はキーボードで切り替えでき�
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
 
-  const draftTab = page.getByRole("tab", { name: "Markdown オントロジー下書き" });
-  const publishedTab = page.getByRole("tab", { name: "公開済み Markdown オントロジー" });
+  const draftTab = page.getByRole("tab", { name: "オントロジーの JSON の下書き" });
+  const publishedTab = page.getByRole("tab", { name: "公開済みのオントロジーの JSON" });
   await expect(draftTab).toHaveAttribute("aria-selected", "true");
   await draftTab.focus();
   await page.keyboard.press("ArrowRight");
@@ -1862,11 +1862,11 @@ test("Markdown オントロジー tabs はキーボードで切り替えでき�
 
 test("Markdown オントロジー tabs は profile 別 version を優先して表示する", async ({ page }) => {
   await mockApi(page);
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, {
-      draft_markdown: generatedDraftMarkdown,
-      published_markdown: "",
+      draft_layer_json: generatedDraftMarkdown,
+      published_layer_json: "",
       draft_revision: {
         id: "revision-draft-4",
         version: 4,
@@ -1892,11 +1892,11 @@ test("Markdown オントロジー tabs は profile 別 version を優先して�
 
 test("未公開 Markdown 下書きはリロード後も公開ボタンが表示される", async ({ page }) => {
   await mockApi(page);
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, {
-      draft_markdown: generatedDraftMarkdown,
-      published_markdown: "",
+      draft_layer_json: generatedDraftMarkdown,
+      published_layer_json: "",
       draft_revision: {
           id: "revision-draft-4",
           version: 4,
@@ -1922,11 +1922,11 @@ test("未公開 Markdown 下書きはリロード後も公開ボタンが表示�
 
 test("公開の失敗を示し、修正後の再公開で復旧できる", async ({ page }) => {
   await mockApi(page);
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, {
-      draft_markdown: generatedDraftMarkdown,
-      published_markdown: "",
+      draft_layer_json: generatedDraftMarkdown,
+      published_layer_json: "",
       draft_revision: {
           id: "revision-draft-4",
           version: 4,
@@ -1940,7 +1940,7 @@ test("公開の失敗を示し、修正後の再公開で復旧できる", async
     })
   );
   let publishAttempt = 0;
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/publish", (route) => {
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/publish", (route) => {
     publishAttempt += 1;
     return fulfillJson(route, {
       job: {
@@ -1987,8 +1987,8 @@ test("公開の失敗を示し、修正後の再公開で復旧できる", async
 
 test("公開ポーリングは一時エラー後も進行状態を維持して復旧する", async ({ page }) => {
   await mockApi(page);
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, markdownDraftPayload(generatedDraftMarkdown))
   );
   await page.unroute("**/api/nl2sql/ontology-publish/*");
@@ -2230,7 +2230,7 @@ test("リロード後も実行中の構築ジョブを復元して進捗を追�
   }));
   expect(mobileOverflow.scrollWidth).toBeLessThanOrEqual(mobileOverflow.clientWidth + 1);
   await expect(steps).toHaveAttribute("data-job-status", "succeeded", { timeout: 15000 });
-  await steps.getByText("検証・Markdown 下書きの保存", { exact: true }).click();
+  await steps.getByText("検証・下書きの保存", { exact: true }).click();
   await expect(steps.getByText("Markdown 下書き v4 を生成しました", { exact: false })).toBeVisible();
   await expect(steps.getByText("構築が完了しました", { exact: false })).toHaveCount(0);
   await expect(page.locator('[aria-label="構築ジョブの補足ログ"]')).toHaveCount(0);
@@ -2301,7 +2301,7 @@ test("中止が 409(既に完了)でもポーリングの完了処理で Markdow
   const markdownLoadsBeforeCancel = state.markdownProfileIds.length;
   await page.getByRole("button", { name: "構築を中止" }).click();
 
-  await expect(page.getByText("AI 構築が完了しました。Markdown 下書きを確認してください。")).toBeVisible();
+  await expect(page.getByText("AI 構築が完了しました。下書きを確認してください。")).toBeVisible();
   await expect.poll(() => state.markdownProfileIds.length).toBeGreaterThan(markdownLoadsBeforeCancel);
   await expect(section.getByRole("button", { name: "AI 構築を実行" })).toBeEnabled();
 });
@@ -2337,7 +2337,7 @@ test("Markdown 下書き生成が長時間更新されない場合に警告を�
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
 
   await expect(
-    page.getByText("60 分以上、Markdown 下書きの生成に更新がありません。", { exact: false })
+    page.getByText("60 分以上、下書きの生成に更新がありません。", { exact: false })
   ).toBeVisible();
   await expect(page.getByTestId("ontology-build-cancel")).toBeVisible();
 });
@@ -2585,7 +2585,7 @@ test("失敗した構築後は主ボタンで現在の入力を再送信でき�
   });
   const steps = page.getByTestId("ontology-build-steps");
   await expect(steps).toHaveAttribute("data-job-status", "succeeded", { timeout: 15000 });
-  await steps.getByText("検証・Markdown 下書きの保存", { exact: true }).click();
+  await steps.getByText("検証・下書きの保存", { exact: true }).click();
   await expect(steps.getByText("Markdown 下書き v4 を生成しました", { exact: false })).toBeVisible();
   await expect(steps.getByText("構築が完了しました", { exact: false })).toHaveCount(0);
   await expect(page.locator('[aria-label="構築ジョブの補足ログ"]')).toHaveCount(0);
@@ -2675,11 +2675,11 @@ test("強制終了した構築は理由と下書きを表示し保存済み入�
 
 test("公開済み Markdown が無いときは公開日時を表示しない(revision だけ公開済み)", async ({ page }) => {
   await mockApi(page);
-  await page.unroute("**/api/nl2sql/profiles/*/ontology-markdown");
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, {
-      draft_markdown: "",
-      published_markdown: "",
+      draft_layer_json: "",
+      published_layer_json: "",
       draft_revision: null,
       published_revision: {
         id: "revision-published-1",
@@ -2697,9 +2697,9 @@ test("公開済み Markdown が無いときは公開日時を表示しない(rev
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
   const markdown = page.getByTestId("ontology-build-markdown");
-  await markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" }).click();
+  await markdown.getByRole("tab", { name: "公開済みのオントロジーの JSON" }).click();
   await expect(markdown.getByTestId("ontology-markdown-published-viewer")).toContainText(
-    "公開済み Markdown はまだありません。"
+    "公開済みの JSON はまだありません。"
   );
   await expect(markdown.getByTestId("ontology-markdown-published-meta")).toHaveCount(0);
 });
@@ -2722,7 +2722,7 @@ test("失効したProfile URLでは別Profileの情報を取得せず明示選�
 
 test("公開前の草稿保存中は編集と構築を固定し失敗後に草稿を保持する", async ({ page }, testInfo) => {
   await mockApi(page);
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) => fulfillJson(route, markdownDraftPayload(generatedDraftMarkdown)));
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) => fulfillJson(route, markdownDraftPayload(generatedDraftMarkdown)));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
   const editor = page.getByTestId("ontology-markdown-draft-editor");
@@ -2732,7 +2732,7 @@ test("公開前の草稿保存中は編集と構築を固定し失敗後に草�
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let saves = 0;
   let publishes = 0;
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/draft", async (route) => {
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/draft", async (route) => {
     saves += 1;
     if (saves === 1) {
       await gate;
@@ -2740,13 +2740,13 @@ test("公開前の草稿保存中は編集と構築を固定し失敗後に草�
     }
     return fulfillJson(route, markdownDraftPayload(draft, "markdown-etag-2"));
   });
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/publish", async (route) => { publishes += 1; await route.fallback(); });
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/publish", async (route) => { publishes += 1; await route.fallback(); });
   const publish = page.getByRole("button", { name: "オントロジーを公開", exact: true });
   await publish.click();
   try {
     await expect(editor).toBeDisabled();
     await expect(page.getByRole("button", { name: "AI 構築を実行", exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Markdown 下書きを保存", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "下書きを保存", exact: true })).toBeDisabled();
   } finally { release?.(); }
   await expect(page.getByText("草稿保存テストエラー", { exact: true })).toBeVisible();
   // 「公開」の準備の中の保存の失敗は、押した「公開」のボタンの直下に、準備の文で出す（保存のボタンの下には出さない。#6213）。
@@ -2782,9 +2782,9 @@ function typedBundle(profileId: string) {
 
 const unifiedKinds = ["business_entity", "property", "joins"];
 async function unifiedGraphFixture(page: Page) {
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", route => fulfillJson(route, {
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", route => fulfillJson(route, {
     ...markdownDraftPayload(generatedDraftMarkdown),
-    published_markdown: generatedDraftMarkdown,
+    published_layer_json: generatedDraftMarkdown,
     published_revision: ontologyView.ontology_graph.revision,
   }));
   const nodes = unifiedKinds.filter(kind => kind !== "joins").map(kind => ({
@@ -2843,7 +2843,7 @@ test("構築の 4 段は日本語だけで表示し、失敗は実際の段に�
   await expect(phases.locator("[data-testid^=ontology-build-stage-]")).toHaveCount(4);
   const text = await phases.textContent();
   expect(text!.indexOf("準備（スキーマ情報・Q/A の読み込み）")).toBeLessThan(text!.indexOf("概念・属性の生成"));
-  expect(text!.indexOf("結合の推定・実データでの確認")).toBeLessThan(text!.indexOf("検証・Markdown 下書きの保存"));
+  expect(text!.indexOf("結合の推定・実データでの確認")).toBeLessThan(text!.indexOf("検証・下書きの保存"));
   await expect(phases).not.toContainText(/Completed|Running|Skipped|Pending|Failed/);
   await expect(page.getByTestId("ontology-build-stage-prepare")).toHaveAttribute("data-step-status", "succeeded");
   const joins = page.getByTestId("ontology-build-stage-joins");
@@ -2908,7 +2908,7 @@ test("旧結果 API が停止していても Markdown を取得し Profile を�
 
 test("Markdown 解析の競合と行位置を表示し公開を阻止する", async ({ page },testInfo) => {
   await existingMarkdown(page);
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/preparations/*",route=>fulfillJson(route,{id:"preparation-1",status:"failed",findings:[{severity:"error",message_ja:"行 5: 指標の式が競合しています。両方の根拠を確認してください。"}],differences:[],error_message_ja:""}));
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/preparations/*",route=>fulfillJson(route,{id:"preparation-1",status:"failed",findings:[{severity:"error",message_ja:"行 5: 指標の式が競合しています。両方の根拠を確認してください。"}],differences:[],error_message_ja:""}));
   await page.getByRole("button",{name:"オントロジーを公開",exact:true}).click();
   await expect(page.getByText("行 5: 指標の式が競合しています。両方の根拠を確認してください。",{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"確認した内容を公開",exact:true})).toHaveCount(0);
@@ -2920,7 +2920,7 @@ test("Markdown の変更差分を確認して公開し図と公開本文を更�
   await page.addInitScript(() => Reflect.deleteProperty(Crypto.prototype, "randomUUID"));
   const keys: string[] = [];
   page.on("request", request => {
-    if (/ontology-markdown\/(prepare|publish)$/.test(request.url())) keys.push(request.headers()["idempotency-key"]);
+    if (/semantic-layer\/(prepare|publish)$/.test(request.url())) keys.push(request.headers()["idempotency-key"]);
   });
   const state=await existingMarkdown(page);
   const editor=page.getByTestId("ontology-markdown-draft-editor");
@@ -2937,7 +2937,7 @@ test("Markdown の変更差分を確認して公開し図と公開本文を更�
   for (const key of keys) expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   expect(new Set(keys).size).toBe(2);
   await expect.poll(()=>state.ontologyViewCalls).toBeGreaterThan(before);
-  await page.getByRole("tab",{name:"公開済み Markdown オントロジー",exact:true}).click();
+  await page.getByRole("tab",{name:"公開済みのオントロジーの JSON",exact:true}).click();
   await expect(page.getByTestId("ontology-markdown-published-viewer")).toContainText("顧客契約");
 });
 
@@ -2969,8 +2969,8 @@ for (const committedBeforeDisconnect of [true, false]) {
   test(`Markdown 公開の応答喪失後は結果照会だけで復旧する (${committedBeforeDisconnect ? "commit 済み" : "未実行"})`, async ({ page },testInfo) => {
     await page.addInitScript(() => Reflect.deleteProperty(Crypto.prototype, "randomUUID"));
     const state=await existingMarkdown(page);let calls=0,lookups=0;let key="";
-    await page.route("**/ontology-markdown/publish",route=>{calls++;key=route.request().headers()["idempotency-key"];return route.abort("connectionreset");});
-    await page.route("**/ontology-markdown/publication-outcome?*",route=>{lookups++;expect(new URL(route.request().url()).searchParams.get("key")).toBe(key);return fulfillJson(route,{job:committedBeforeDisconnect?{id:"snapshot-1",revision_id:"snapshot-1",requested_etag:state.draftMarkdownEtag,status:"succeeded"}:null});});
+    await page.route("**/semantic-layer/publish",route=>{calls++;key=route.request().headers()["idempotency-key"];return route.abort("connectionreset");});
+    await page.route("**/semantic-layer/publication-outcome?*",route=>{lookups++;expect(new URL(route.request().url()).searchParams.get("key")).toBe(key);return fulfillJson(route,{job:committedBeforeDisconnect?{id:"snapshot-1",revision_id:"snapshot-1",requested_etag:state.draftMarkdownEtag,status:"succeeded"}:null});});
     await page.getByRole("button",{name:"オントロジーを公開",exact:true}).click();await confirmPreparedPublish(page);
     await expect(page.getByRole("button",{name:"公開結果を確認",exact:true})).toBeVisible();expect(calls).toBe(1);
     await page.reload();await loadOntologyBuildWorkspace(page);
@@ -2994,7 +2994,7 @@ for (const committedBeforeDisconnect of [true, false]) {
 for (const lostFailureResponse of [false, true]) {
   test(`Markdown 公開失敗は草稿と旧公開版を保持する (${lostFailureResponse ? "失敗応答喪失" : "確定失敗"})`, async ({ page }) => {
     const state=await existingMarkdown(page);let calls=0;
-    await page.route("**/ontology-markdown/publish",route=>{calls++;return lostFailureResponse?route.abort("connectionreset"):route.fulfill({status:409,contentType:"application/json",body:JSON.stringify({detail:"公開条件が変更されました。再確認してください。"})});});
+    await page.route("**/semantic-layer/publish",route=>{calls++;return lostFailureResponse?route.abort("connectionreset"):route.fulfill({status:409,contentType:"application/json",body:JSON.stringify({detail:"公開条件が変更されました。再確認してください。"})});});
     await page.getByRole("button",{name:"オントロジーを公開",exact:true}).click();await confirmPreparedPublish(page);
     if(lostFailureResponse) await expect(page.getByRole("button",{name:"公開結果を確認",exact:true})).toBeVisible();
     else {
@@ -3013,8 +3013,8 @@ for (const lostFailureResponse of [false, true]) {
 
 test("統一 Markdown タブとグラフをキーボードと深色テーマで確認する", async ({page},testInfo) => {
   await existingMarkdown(page);await unifiedGraphFixture(page);await page.reload();await loadOntologyBuildWorkspace(page);
-  const draft=page.getByRole("tab",{name:"Markdown オントロジー下書き",exact:true});
-  await draft.focus();await page.keyboard.press("End");await expect(page.getByRole("tab",{name:"公開済み Markdown オントロジー",exact:true})).toBeFocused();
+  const draft=page.getByRole("tab",{name:"オントロジーの JSON の下書き",exact:true});
+  await draft.focus();await page.keyboard.press("End");await expect(page.getByRole("tab",{name:"公開済みのオントロジーの JSON",exact:true})).toBeFocused();
   await page.keyboard.press("Home");await expect(draft).toBeFocused();
   const panel=await openUnifiedGraph(page);const kinds=panel.getByRole("combobox",{name:"概念の種類",exact:true});
   await kinds.focus();await page.keyboard.press("ArrowDown");await page.keyboard.press("Enter");await expect(kinds).toBeFocused();
@@ -3025,7 +3025,7 @@ test("統一 Markdown タブとグラフをキーボードと深色テーマで�
 
 test("Markdown 公開前の実データ検証と受入テストは入力エラーをその場で示す", async ({page},testInfo) => {
   await existingMarkdown(page);let calls=0;
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/preparations/*/validate-data",route=>{calls++;expect(route.request().postDataJSON().acceptance_cases).toEqual([]);return fulfillJson(route,{});});
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/preparations/*/validate-data",route=>{calls++;expect(route.request().postDataJSON().acceptance_cases).toEqual([]);return fulfillJson(route,{});});
   await page.getByRole("button",{name:"オントロジーを公開",exact:true}).click();
   const check=page.getByRole("region",{name:"公開前の確認",exact:true});
   await check.locator("summary").filter({hasText:"実データの検証"}).click();
@@ -3033,7 +3033,7 @@ test("Markdown 公開前の実データ検証と受入テストは入力エラ�
   await check.getByRole("button",{name:"実データの検証",exact:true}).click();
   await expect(page.getByText("有効な JSON 配列を入力してください。",{exact:true})).toBeVisible();expect(calls).toBe(0);
   await input.fill("[]");await check.getByRole("button",{name:"実データの検証",exact:true}).click();await expect.poll(()=>calls).toBe(1);
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/preparations/*",route=>fulfillJson(route,{id:"preparation-1",status:"ready",draft_etag:"draft-etag-4",expected_head:"",display_version:4,findings:[],differences:[],error_message_ja:"",data_report:{errors:1,acceptance_cases:[{passed:false}]}}));
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/preparations/*",route=>fulfillJson(route,{id:"preparation-1",status:"ready",draft_etag:"draft-etag-4",expected_head:"",display_version:4,findings:[],differences:[],error_message_ja:"",data_report:{errors:1,acceptance_cases:[{passed:false}]}}));
   await check.getByRole("button",{name:"実データの検証",exact:true}).click();
   await expect(check.getByRole("button",{name:"確認した内容を公開",exact:true})).toBeDisabled();
   await expect(check.getByText("実データ検証のエラーを解決してから公開してください。",{exact:true})).toBeVisible();
@@ -3074,25 +3074,25 @@ for (const saveExplicitly of [true, false]) {
       draft_version: version,
       published_revision: published ? { id: "ontology_markdown_snapshot_confirmed", version: 4, status: "published", etag: "snapshot-hash", schema_fingerprint: "fp" } : null,
       published_version: published ? 4 : null,
-      published_markdown: publishedText,
+      published_layer_json: publishedText,
     });
-    await page.route("**/api/nl2sql/profiles/*/ontology-markdown", route => {
+    await page.route("**/api/nl2sql/profiles/*/semantic-layer", route => {
       if (published) refreshedAfterPublish = true;
       return fulfillJson(route, state());
     });
-    await page.route("**/api/nl2sql/profiles/*/ontology-markdown/draft", route => {
+    await page.route("**/api/nl2sql/profiles/*/semantic-layer/draft", route => {
       const body = route.request().postDataJSON();
       expect(body.base_etag).toBe(etag);
       saves += 1;
       if (published) version = 5;
-      text = body.markdown;
+      text = body.layer_json;
       etag = `saved-${saves}`;
       return fulfillJson(route, state());
     });
     const preparation = () => ({ id: "check-current", status: "ready", draft_etag: etag, expected_head: "", display_version: 4, findings: [], differences: [], error_message_ja: "" });
-    await page.route("**/ontology-markdown/prepare", route => fulfillJson(route, preparation()));
-    await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation()));
-    await page.route("**/ontology-markdown/publish", route => {
+    await page.route("**/semantic-layer/prepare", route => fulfillJson(route, preparation()));
+    await page.route("**/semantic-layer/preparations/*", route => fulfillJson(route, preparation()));
+    await page.route("**/semantic-layer/publish", route => {
       const body = route.request().postDataJSON();
       expect(body.draft_etag).toBe(etag);
       const requested = etag;
@@ -3105,7 +3105,7 @@ for (const saveExplicitly of [true, false]) {
     await page.goto("/ontology-build?profile=default");
     await loadOntologyBuildWorkspace(page);
     const editor = page.getByTestId("ontology-markdown-draft-editor");
-    const save = page.getByRole("button", { name: "Markdown 下書きを保存", exact: true });
+    const save = page.getByRole("button", { name: "下書きを保存", exact: true });
     await editor.fill(`${generatedDraftMarkdown}\n公開する手動編集`);
     if (saveExplicitly) {
       await save.click();
@@ -3114,7 +3114,7 @@ for (const saveExplicitly of [true, false]) {
     await page.getByRole("button", { name: "オントロジーを公開", exact: true }).click();
     await confirmPreparedPublish(page);
     await expect.poll(() => refreshedAfterPublish).toBe(true);
-    await page.getByRole("tab", { name: "Markdown オントロジー下書き", exact: true }).click();
+    await page.getByRole("tab", { name: "オントロジーの JSON の下書き", exact: true }).click();
     await expect(editor).toBeEditable();
     await editor.fill(`${publishedText}\n次の版への編集`);
     await save.focus();
@@ -3173,14 +3173,14 @@ for (const theme of ["light", "dark"]) {
       await expect(concepts.getByText("表の概念を生成しています。",{exact:true})).toHaveCount(1);
       await expect(concepts.getByText("表の概念を生成しています。",{exact:true})).toBeVisible();
       await progress.screenshot({path:testInfo.outputPath(`unified-progress-${theme}-${width}.png`)});
-      const savedNote = "意味層の Markdown 下書きを保存しました。";
+      const savedNote = "意味層の 下書きを保存しました。";
       payload.job.events.push({at:new Date().toISOString(), message_ja:savedNote, phase:"save"});
       payload.job.events.push({at:new Date().toISOString(), message_ja:"保存後の整合性を確認しました。", phase:"save"});
       payload.job.status = "succeeded";
       payload.job.definition_phases.forEach(p => {p.status = "succeeded";});
       await expect(page.getByTestId("ontology-build-step-progress")).toContainText("4/4");
       const saveStage = progress.getByTestId("ontology-build-stage-save");
-      await saveStage.getByText("検証・Markdown 下書きの保存",{exact:true}).click();
+      await saveStage.getByText("検証・下書きの保存",{exact:true}).click();
       await expect(saveStage.getByText(savedNote,{exact:true})).toHaveCount(1);
       await expect(saveStage.getByText(savedNote,{exact:true})).toBeVisible();
       await expect(saveStage.getByText("保存後の整合性を確認しました。",{exact:true})).toBeVisible();
@@ -3198,7 +3198,7 @@ for (const status of ["queued", "running", "succeeded", "failed", "cancelled"]) 
     await page.route("**/api/nl2sql/ontology-build/*", route => fulfillJson(route, payload));
     const imports: string[] = [];
     page.on("request", request => {
-      if (/ontology-markdown\/(migration-preview|migrate)$/.test(new URL(request.url()).pathname)) imports.push(request.url());
+      if (/semantic-layer\/(migration-preview|migrate)$/.test(new URL(request.url()).pathname)) imports.push(request.url());
     });
     await page.goto("/ontology-build?profile=default");
     await loadOntologyBuildWorkspace(page);
@@ -3268,15 +3268,15 @@ for (const reason of ["timeout", "restart"] as const) {
       draft_etag: state.draftMarkdownEtag, expected_head: "", display_version: 4,
       findings: [], differences: [], error_message_ja: failed && attempts === 1 ? message : "",
     });
-    await page.route("**/api/nl2sql/profiles/*/ontology-markdown/prepare", route => {
+    await page.route("**/api/nl2sql/profiles/*/semantic-layer/prepare", route => {
       attempts++;
       return fulfillJson(route, preparation());
     });
-    await page.route("**/api/nl2sql/profiles/*/ontology-markdown/preparations/*", route => fulfillJson(route, preparation()));
+    await page.route("**/api/nl2sql/profiles/*/semantic-layer/preparations/*", route => fulfillJson(route, preparation()));
     const publish = page.getByRole("button", { name: "オントロジーを公開", exact: true });
     await publish.click();
     await expect(publish).toBeDisabled();
-    await expect(page.getByText("Markdown を解析・検証しています", { exact: true })).toBeVisible();
+    await expect(page.getByText("下書きを確認しています", { exact: true })).toBeVisible();
     failed = true;
     await expect(page.getByText(message, { exact: true })).toBeVisible();
     await expect(publish).toBeEnabled();
@@ -3312,8 +3312,8 @@ for (const status of ["failed", "ready"] as const) {
       { severity: "error", code: "SQL_EXPRESSION_INVALID", definition_id: "Order.id", field: "mappings.0.expression_sql", message_ja: error },
     ];
     const preparation = { id: "diagnostics", status, draft_etag: state.draftMarkdownEtag, expected_head: "", display_version: 4, findings, differences: [], error_message_ja: error };
-    await page.route("**/ontology-markdown/prepare", route => fulfillJson(route, preparation));
-    await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
+    await page.route("**/semantic-layer/prepare", route => fulfillJson(route, preparation));
+    await page.route("**/semantic-layer/preparations/*", route => fulfillJson(route, preparation));
     await page.goto("/ontology-build?profile=default");
     await expect(page.getByTestId("ontology-view-fetch")).toBeVisible();
     await page.keyboard.press("Tab");
@@ -3361,11 +3361,11 @@ test("警告のみで公開し再読込後も診断を参照・保存できる",
   const message = "根拠を確認できない推論です。業務担当者の確認が必要です。";
   const findings = Array.from({ length: 40 }, (_, i) => ({ severity: "warning", code: "INFERENCE_WITHOUT_EVIDENCE", definition_id: `property-${i}`, field: "evidence", message_ja: message }));
   const preparation = { id: "warnings", status: "ready", draft_etag: state.draftMarkdownEtag, expected_head: "", display_version: 4, findings, differences: [], error_message_ja: "" };
-  await page.route("**/ontology-markdown/prepare", route => fulfillJson(route, preparation));
-  await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", route => fulfillJson(route, {
+  await page.route("**/semantic-layer/prepare", route => fulfillJson(route, preparation));
+  await page.route("**/semantic-layer/preparations/*", route => fulfillJson(route, preparation));
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", route => fulfillJson(route, {
     ...markdownDraftPayload(state.draftMarkdown), draft_etag: state.draftMarkdownEtag,
-    published_markdown: state.published ? state.draftMarkdown : "",
+    published_layer_json: state.published ? state.draftMarkdown : "",
     published_revision: state.published ? { ...ontologyView.ontology_graph.revision, id: "revision-draft-4", version: 4, status: "published" } : null,
     published_version: state.published ? 4 : null,
     published_findings: state.published ? findings : [], published_diagnostics_available: state.published,
@@ -3376,12 +3376,12 @@ test("警告のみで公開し再読込後も診断を参照・保存できる",
   await expect(page.getByRole("region", { name: "公開前のエラー・警告", exact: true }).getByText(message, { exact: true })).toHaveCount(1);
   await confirmPreparedPublish(page);
   await expect(page.getByText("オントロジーを公開しました。", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "公開済み Markdown オントロジー", exact: true }).click();
+  await page.getByRole("tab", { name: "公開済みのオントロジーの JSON", exact: true }).click();
   const saved = page.getByRole("region", { name: "公開版 v4 の検証記録", exact: true });
   await expect(saved.getByText(message, { exact: true })).toBeVisible();
   await page.reload();
   await loadOntologyBuildWorkspace(page);
-  await page.getByRole("tab", { name: "公開済み Markdown オントロジー", exact: true }).click();
+  await page.getByRole("tab", { name: "公開済みのオントロジーの JSON", exact: true }).click();
   await expect(saved.getByText(message, { exact: true })).toHaveCount(1);
   await saved.locator("summary").first().press("Enter");
   await expect(saved.getByText("property-39 / evidence / INFERENCE_WITHOUT_EVIDENCE", { exact: true })).toBeVisible();
@@ -3417,7 +3417,7 @@ for (const operationalWarning of [false, true]) {
     ];
     state.draftMarkdown = generatedDraftMarkdown + "\n\n## 記述範囲と補足\n" + notes.map(note => `- ${note}`).join("\n");
     const payload = buildJob("succeeded", "succeeded");
-    payload.job.markdown_output = state.draftMarkdown;
+    payload.job.layer_json_output = state.draftMarkdown;
     const rowWarning = "qa.csv / 3 行目: SQL が空です。";
     payload.job.warnings_ja = [...notes, ...(operationalWarning ? ["資料の一部で抽出に失敗しました。", rowWarning] : [])];
     await page.route("**/api/nl2sql/profiles/*/ontology-build-jobs**", route => fulfillJson(route, { jobs: [payload.job] }));
@@ -3438,12 +3438,12 @@ for (const operationalWarning of [false, true]) {
     }
     for (const note of notes) await expect(progress.getByText(note, { exact: true })).toHaveCount(0);
     const markdown = page.getByTestId("ontology-build-markdown");
-    const draftTab = markdown.getByRole("tab", { name: "Markdown オントロジー下書き" });
+    const draftTab = markdown.getByRole("tab", { name: "オントロジーの JSON の下書き" });
     await draftTab.click();
     const editor = markdown.getByTestId("ontology-markdown-draft-editor");
     await expect(editor).toHaveValue(state.draftMarkdown);
     await draftTab.press("End");
-    await expect(markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" })).toBeFocused();
+    await expect(markdown.getByRole("tab", { name: "公開済みのオントロジーの JSON" })).toBeFocused();
     await page.keyboard.press("Home");
     await expect(draftTab).toBeFocused();
     for (const width of testInfo.project.name === "desktop" ? [1280, 1920] : [375]) {
@@ -3472,7 +3472,7 @@ test("従業員 Markdown は業務内容だけを整形表示して公開でき�
   await expect(page.getByRole("link", { name: "本文へスキップ" })).toBeFocused();
   await loadOntologyBuildWorkspace(page);
   const markdown = page.getByTestId("ontology-build-markdown");
-  const draft = markdown.getByRole("tab", { name: "Markdown オントロジー下書き" });
+  const draft = markdown.getByRole("tab", { name: "オントロジーの JSON の下書き" });
   await draft.click();
   const editor = markdown.getByTestId("ontology-markdown-draft-editor");
   await expect(editor).toHaveValue(content);
@@ -3492,13 +3492,13 @@ test("従業員 Markdown は業務内容だけを整形表示して公開でき�
     }
   }
   await draft.press("End");
-  await expect(markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" })).toBeFocused();
+  await expect(markdown.getByRole("tab", { name: "公開済みのオントロジーの JSON" })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(draft).toBeFocused();
   await page.getByRole("button", { name: "オントロジーを公開", exact: true }).click();
   await confirmPreparedPublish(page);
   await expect.poll(() => state.published).toBe(true);
-  await markdown.getByRole("tab", { name: "公開済み Markdown オントロジー" }).click();
+  await markdown.getByRole("tab", { name: "公開済みのオントロジーの JSON" }).click();
   await expect(markdown.getByTestId("ontology-markdown-published-viewer")).toContainText("従業員番号");
 });
 
@@ -3519,10 +3519,10 @@ test("公開確認は標準の折りたたみ・フォーム・状態表示を�
     differences: definitions.map((after, index) => ({ id: `field-${index}`, before: index === 1 ? { ...after, data_type: "integer" } : null, after })),
     error_message_ja: "",
   };
-  await page.route("**/ontology-markdown/prepare", route => fulfillJson(route, preparation));
-  await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
+  await page.route("**/semantic-layer/prepare", route => fulfillJson(route, preparation));
+  await page.route("**/semantic-layer/preparations/*", route => fulfillJson(route, preparation));
   let validationCalls = 0;
-  await page.route("**/ontology-markdown/preparations/*/validate-data", route => {
+  await page.route("**/semantic-layer/preparations/*/validate-data", route => {
     validationCalls += 1;
     expect(route.request().postDataJSON()).toEqual({ confirmed: true, acceptance_cases: [] });
     return fulfillJson(route, {});
@@ -3619,8 +3619,8 @@ test("公開前の確認は graph の構成と、初回は差分の 1 行だけ�
     suggestions: [{ severity: "info", text: "従業員部門ビュー（v_emp_dept）は ADMIN.V_EMP_DEPT のビューで、…" }],
     error_message_ja: "",
   };
-  await page.route("**/ontology-markdown/prepare", route => fulfillJson(route, preparation));
-  await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
+  await page.route("**/semantic-layer/prepare", route => fulfillJson(route, preparation));
+  await page.route("**/semantic-layer/preparations/*", route => fulfillJson(route, preparation));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
   await page.getByRole("button", { name: "オントロジーを公開", exact: true }).click();
@@ -3692,8 +3692,8 @@ test("公開を止める問題があるときは、業務説明に追記する�
     suggestions: [{ severity: "error", text: first }, { severity: "info", text: second }],
     error_message_ja: "",
   };
-  await page.route("**/ontology-markdown/prepare", route => fulfillJson(route, preparation));
-  await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
+  await page.route("**/semantic-layer/prepare", route => fulfillJson(route, preparation));
+  await page.route("**/semantic-layer/preparations/*", route => fulfillJson(route, preparation));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
   const businessText = page.getByRole("textbox", { name: "プロファイル全体の指示", exact: true });
@@ -3754,8 +3754,8 @@ test("一意でない列でつなぐリンク型の警告は具体の結合の�
     suggestions: [{ severity: "warning", text: suggestion }],
     error_message_ja: "",
   };
-  await page.route("**/ontology-markdown/prepare", route => fulfillJson(route, preparation));
-  await page.route("**/ontology-markdown/preparations/*", route => fulfillJson(route, preparation));
+  await page.route("**/semantic-layer/prepare", route => fulfillJson(route, preparation));
+  await page.route("**/semantic-layer/preparations/*", route => fulfillJson(route, preparation));
   await page.goto("/ontology-build?profile=default");
   await loadOntologyBuildWorkspace(page);
   const businessText = page.getByRole("textbox", { name: "プロファイル全体の指示", exact: true });
@@ -4045,20 +4045,36 @@ test("保存済みファイルの削除の失敗は、一覧の直下・「AI �
 
 test("Markdown 下書きの保存の失敗は、保存のボタンの直下に保存の文で出す（#6213）", async ({ page }, testInfo) => {
   await existingMarkdown(page);
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown/draft", (route) =>
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/draft", (route) =>
     route.fulfill({ status: 503, json: { detail: "合成の保存の失敗" } })
   );
   await page.getByTestId("ontology-markdown-draft-editor").fill(`${generatedDraftMarkdown}\n\n## 追記\n合成の追記`);
-  const save = page.getByRole("button", { name: "Markdown 下書きを保存", exact: true });
+  const save = page.getByRole("button", { name: "下書きを保存", exact: true });
   await save.click();
   const saveError = page.getByTestId("ontology-build-save-draft-error");
-  await expect(saveError).toContainText("Markdown 下書きを保存できませんでした。");
+  await expect(saveError).toContainText("下書きを保存できませんでした。");
   await expect(saveError).toContainText("合成の保存の失敗");
   await expectStackedBelow(save, saveError);
   await expectStackedBelow(saveError, page.getByTestId("ontology-markdown-draft-editor"));
   await expect(page.getByTestId("markdown-prepare-error")).toHaveCount(0);
   await expect(page.getByText("合成の保存の失敗")).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath("ontology-save-draft-error.png"), fullPage: true });
+});
+
+test("下書きの JSON の構文の誤りは、行と列を保存の失敗に示し編集中の値を残す（#6466）", async ({ page }) => {
+  await existingMarkdown(page);
+  const message = "意味層の JSON の 3 行 5 列に構文の誤りがあります（Expecting ',' delimiter）。（SEMANTIC_LAYER_INVALID）";
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer/draft", (route) =>
+    route.fulfill({ status: 422, json: { detail: message } })
+  );
+  const editor = page.getByTestId("ontology-markdown-draft-editor");
+  const broken = `${generatedDraftMarkdown}\n{ "concepts": [ }`;
+  await editor.fill(broken);
+  await page.getByRole("button", { name: "下書きを保存", exact: true }).click();
+  const saveError = page.getByTestId("ontology-build-save-draft-error");
+  await expect(saveError).toContainText("下書きを保存できませんでした。");
+  await expect(saveError).toContainText("3 行 5 列");
+  await expect(editor).toHaveValue(broken);
 });
 
 test("構築入力の指定幅での表示", { tag: "@responsive" }, async ({ page }, testInfo) => {

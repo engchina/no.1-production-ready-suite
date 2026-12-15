@@ -833,7 +833,7 @@ _JOB_FAILED_MESSAGE = (
 _PROFILE_REVALIDATION_REQUIRED_MESSAGE = (
     "この業務プロファイルの業務定義（公開版のオントロジー）は、公開の後に業務プロファイルか "
     "DB の構造（スキーマ）が変わったため、SQL の生成に使えません。時間をおいても直りません。"
-    "管理者に、「オントロジー構築」でこの業務プロファイルの Markdown を確認し直して公開するよう"
+    "管理者に、「オントロジー構築」でこの業務プロファイルの下書きを確認し直して公開するよう"
     "依頼してください。"
 )
 _SQL_EXECUTION_FAILED_MESSAGE = (
@@ -26279,7 +26279,7 @@ class Nl2SqlService:
 
         if context is None:
             return ""
-        # 通常 NL2SQL job は、選択中 Profile の公開版 Markdown を加工せず渡す。
+        # 通常 NL2SQL job は、選択中 Profile の公開版から選んだ意味層を渡す。
         # 構造化 context の変換は明示的な guided clarification flow だけで使う。
         if isinstance(context, str):
             return context.strip()
@@ -26363,7 +26363,7 @@ class Nl2SqlService:
         if joins:
             lines.append("approved_join_conditions:")
             lines.extend(f"- {value}" for value in joins[:80])
-        published_markdown = str(getattr(context, "llm_markdown", "") or "").strip()
+        published_markdown = str(getattr(context, "llm_context", "") or "").strip()
         if published_markdown:
             lines.append("published_markdown_ontology:")
             lines.append("```markdown")

@@ -644,7 +644,7 @@ export interface OntologyBuildEvent {
   phase?: "prepare" | "concepts" | "joins" | "save" | null;
   at: string;
   message_ja: string;
-  /** 機械可読イベントコード(例: MARKDOWN_DRAFT_UPDATED。旧 job は空)。 */
+  /** 機械可読イベントコード(例: SEMANTIC_LAYER_DRAFT_UPDATED。旧 job は空)。 */
   code?: string;
   /** イベントの帰属ステップ(backend が付与。旧 job は null)。 */
   step?: OntologyBuildStepName | null;
@@ -663,7 +663,7 @@ export interface OntologyBuildJob {
   draft_etag?: string;
   source_document_ids?: string[];
   sources?: OntologySourceProgress[];
-  markdown_output?: string;
+  layer_json_output?: string;
   warnings_ja: string[];
   error_message_ja?: string;
   /** 機械可読の失敗コード(例: SCHEMA_SCOPE_UNRESOLVED。旧 job は空)。 */
@@ -726,7 +726,7 @@ export interface OntologyContextSearchResult {
   hits: OntologyContextHit[];
   nodes: OntologyNode[];
   edges: OntologyEdge[];
-  llm_markdown: string;
+  llm_context: string;
   context_hash: string;
 }
 
@@ -740,8 +740,8 @@ export interface OntologyFinding {
 }
 
 export interface OntologyMarkdownState {
-  draft_markdown: string;
-  published_markdown: string;
+  draft_layer_json: string;
+  published_layer_json: string;
   draft_revision: OntologyRevision | null;
   published_revision: OntologyRevision | null;
   draft_version?: number | null;
@@ -754,7 +754,7 @@ export interface OntologyMarkdownState {
 }
 
 export interface OntologyMarkdownDraftPatch {
-  markdown: string;
+  layer_json: string;
   base_etag: string;
 }
 

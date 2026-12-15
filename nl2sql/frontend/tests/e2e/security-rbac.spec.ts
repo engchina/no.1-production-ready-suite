@@ -4019,13 +4019,13 @@ test("ロール・権限管理はオントロジー提案取得が遅延して�
   await page.route("**/api/nl2sql/ontology/revisions", (route) =>
     fulfill(route, { revisions: [], active_revision_id: "" })
   );
-  await page.route("**/api/nl2sql/profiles/default/ontology-markdown", async (route) => {
+  await page.route("**/api/nl2sql/profiles/default/semantic-layer", async (route) => {
     markdownRequests += 1;
     await proposalsGate;
     try {
       await fulfill(route, {
-        draft_markdown: "",
-        published_markdown: "",
+        draft_layer_json: "",
+        published_layer_json: "",
         draft_revision: null,
         published_revision: null,
         draft_etag: "",

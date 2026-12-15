@@ -4,12 +4,13 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, cast
 
 import sqlglot
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, traverse_scope
@@ -97,13 +98,12 @@ Query = Callable[[str], tuple[list[str], list[tuple[Any, ...]]]]
 
 
 def render_layer(layer: SemanticLayer, *, for_generation: bool = False) -> str:
-    """Markdown のコードブロックは利用者が値を編集できる JSON。埋め込みは公開前に計算する。"""
+    """意味層の JSON（下書き・公開版の正本）。利用者が値を編集する。埋め込みは公開前に計算する。"""
     excluded_qa_fields = {"embedding"}
     if for_generation:
         excluded_qa_fields.update({"source_file", "sheet", "row"})
     return (
-        "# SQL 生成の意味層\n\n```json\n"
-        + layer.model_dump_json(
+        layer.model_dump_json(
             indent=2,
             exclude={
                 "embedding_model": True,
@@ -113,15 +113,26 @@ def render_layer(layer: SemanticLayer, *, for_generation: bool = False) -> str:
                 "qa_pairs": {"__all__": excluded_qa_fields},
             },
         )
-        + "\n```\n"
+        + "\n"
     )
 
 
-def parse_layer(markdown: str) -> SemanticLayer:
-    header, block, tail = markdown.strip().partition("\n```json\n")
-    if not block or header.strip() != "# SQL 生成の意味層" or not tail.endswith("\n```"):
-        raise ValueError("意味層の JSON ブロックを確認してください。")
-    return SemanticLayer.model_validate_json(tail.removesuffix("\n```"))
+def parse_layer(text: str) -> SemanticLayer:
+    """意味層の JSON を読む。構文の誤りは行と列、項目の誤りは項目の位置を日本語で示す。"""
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"意味層の JSON の {exc.lineno} 行 {exc.colno} 列に構文の誤りがあります（{exc.msg}）。"
+        ) from exc
+    try:
+        return SemanticLayer.model_validate(value)
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        where = ".".join(str(part) for part in error["loc"]) or "全体"
+        raise ValueError(
+            f"意味層の JSON の項目「{where}」を確認してください（{error['msg']}）。"
+        ) from exc
 
 
 def catalog_fields(tables: Sequence[SchemaTable]) -> dict[str, tuple[SchemaTable, str]]:
@@ -325,7 +336,7 @@ def validate_layer(layer: SemanticLayer, tables: Sequence[SchemaTable]) -> None:
         }
         for t in tables
     }
-    # Markdown を手で編集した後も、Q/A 由来とする候補の出典と対象を検証する。
+    # 下書きの JSON を手で編集した後も、Q/A 由来とする候補の出典と対象を検証する。
     questions_by_target: dict[str, list[str]] = defaultdict(list)
     for pair in layer.qa_pairs:
         evidence = bind_qa_sql(pair.sql, physical)

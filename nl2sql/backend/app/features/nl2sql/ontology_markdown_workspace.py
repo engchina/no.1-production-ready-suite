@@ -1,4 +1,4 @@
-"""Markdown を唯一の編集元とする準備・確認・原子的公開。"""
+"""意味層の JSON の下書きを唯一の編集元とする準備・確認・原子的公開。"""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def shutdown_markdown_preparations(runtime: Any) -> None:
                 profile_id,
                 identity,
                 "PREPARATION_INTERRUPTED",
-                "サーバーの再起動により Markdown の解析が中断されました。"
+                "サーバーの再起動により下書きの確認が中断されました。"
                 "再度公開前の確認を実行してください。",
             )
         except Exception as exc:
@@ -88,7 +88,7 @@ def republish_finding() -> dict[str, str]:
     return {
         "severity": "info",
         "code": "ONTOLOGY_REPUBLISH_RECOMMENDED",
-        "field": "markdown",
+        "field": "layer_json",
         "message_ja": REPUBLISH_NOTICE,
     }
 
@@ -186,7 +186,6 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         from .ontology_catalog import build_schema_ontology
         from .ontology_semantic_build import legacy_public_layer, runtime_projection
         from .ontology_semantic_graph import semantic_graph
-        from .ontology_semantic_layer import render_layer
 
         checked = self.checked_document(profile_id, record, SNAPSHOT)
         value = self._value(checked)
@@ -243,7 +242,6 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                     **value,
                     "graph": graph.model_dump(mode="json"),
                     "semantic_layer": layer.model_dump(mode="json"),
-                    "markdown": render_layer(layer, for_generation=True),
                 }
             ),
             "republish_notice": REPUBLISH_NOTICE,
@@ -261,7 +259,6 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             "published_at",
             "source_revision_id",
             "graph",
-            "markdown",
             "semantic_layer",
         )
         return {**{k: value[k] for k in fields}, "definitions": [], "artifacts": {}}
@@ -324,10 +321,14 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
 
     def _draft(self, profile_id: str, etag: str) -> Any:
         state = self.runtime.ontology_markdown_state(profile_id)
-        if not state.draft_revision or not state.draft_markdown.strip() or state.draft_etag != etag:
+        if (
+            not state.draft_revision
+            or not state.draft_layer_json.strip()
+            or state.draft_etag != etag
+        ):
             raise OntologyVersionConflictError(
-                "MARKDOWN_DRAFT_CHANGED",
-                "Markdown 下書きが変更されました。保存して再確認してください。",
+                "SEMANTIC_LAYER_DRAFT_CHANGED",
+                "下書きが変更されました。保存して再確認してください。",
             )
         return state
 
@@ -364,8 +365,8 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             draft_etag=etag,
             source_revision_id=source.revision.id,
             display_version=state.draft_version or source.revision.version,
-            markdown=state.draft_markdown,
-            markdown_hash=definition_fingerprint(state.draft_markdown),
+            layer_json=state.draft_layer_json,
+            layer_json_hash=definition_fingerprint(state.draft_layer_json),
             profile_hash=profile_hash,
             schema_hash=schema_hash,
             schema=schema,
@@ -495,7 +496,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                 profile_id,
                 identity,
                 "PREPARATION_TIMEOUT",
-                "Markdown の解析が実行期限を超えました。"
+                "下書きの確認が実行期限を超えました。"
                 "Enterprise AI の接続・応答状況を確認し、再度公開前の確認を実行してください。",
             )
             value = self._read(profile_id, identity, PREPARATION)
@@ -519,7 +520,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         try:
             self._sync_preparation_job(profile_id, identity)
             logger.info(
-                "公開準備を開始しました。Markdown と対応する定義を確認します。",
+                "公開準備を開始しました。意味層の下書きを確認します。",
                 extra={
                     "job_id": identity,
                     "profile_id": profile_id,
@@ -548,7 +549,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             value["error_message_ja"] = getattr(
                 exc,
                 "message_ja",
-                "Markdown の解析に失敗しました。"
+                "下書きの確認に失敗しました。"
                 "Enterprise AI の接続・応答状況を確認し、再度公開前の確認を実行してください。",
             )
             logger.error(
@@ -592,7 +593,10 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         from .ontology_semantic_layer import SemanticLayer, parse_layer
         from .ontology_semantic_review import review_items
 
-        layer = parse_layer(value["markdown"])
+        try:
+            layer = parse_layer(value["layer_json"])
+        except ValueError as exc:
+            raise OntologyGateBlockedError("SEMANTIC_LAYER_INVALID", str(exc)) from exc
         tables, schema = scoped_tables(self.runtime, profile_id)
         check_confirmed_joins(layer, tables, schema, self.runtime.legacy_service)
 
@@ -635,7 +639,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                 SemanticLayer.model_validate(value["semantic_layer"]),
                 tables,
                 request,
-                value["markdown"],
+                value["layer_json"],
             )
         self._validate_confirmation(profile_id, value, value["draft_etag"])
         value["data_report"] = report
@@ -656,8 +660,8 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             or not self.scope_is_current(profile_id, value["profile_hash"], value["schema_hash"])
         ):
             raise OntologyVersionConflictError(
-                "MARKDOWN_CONFIRMATION_STALE",
-                "公開条件が変更されました。Markdown を再確認してください。",
+                "SEMANTIC_LAYER_CONFIRMATION_STALE",
+                "公開条件が変更されました。下書きを再確認してください。",
             )
 
     def publish(
@@ -686,15 +690,15 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         preparation_record = self.document(profile_id, request.preparation_id, PREPARATION)
         if preparation_record["content_hash"] != definition_fingerprint(value):
             raise OntologyVersionConflictError(
-                "MARKDOWN_CHECK_CHANGED", "検証結果が変更されました。再確認してください。"
+                "SEMANTIC_LAYER_CHECK_CHANGED", "検証結果が変更されました。再確認してください。"
             )
         if value.get("data_report", {}).get("errors", 0):
             raise OntologyGateBlockedError(
-                "MARKDOWN_DATA_VALIDATION_FAILED", "実データ検証のエラーを解決してください。"
+                "SEMANTIC_LAYER_DATA_VALIDATION_FAILED", "実データ検証のエラーを解決してください。"
             )
         if value["actor"] != who or request.expected_head != value["expected_head"]:
             raise OntologyVersionConflictError(
-                "MARKDOWN_CONFIRMATION_STALE", "この公開確認は無効です。"
+                "SEMANTIC_LAYER_CONFIRMATION_STALE", "この公開確認は無効です。"
             )
         self._validate_confirmation(profile_id, value, request.draft_etag)
         source = self.runtime.ontology_revision(value["source_revision_id"])
@@ -704,7 +708,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             scoped_tables,
         )
         from .ontology_semantic_graph import semantic_graph
-        from .ontology_semantic_layer import SemanticLayer, render_layer
+        from .ontology_semantic_layer import SemanticLayer
 
         layer = SemanticLayer.model_validate(value["semantic_layer"])
         tables, schema = scoped_tables(self.runtime, profile_id)
@@ -716,7 +720,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                     update={
                         "status": OntologyRevisionStatus.PUBLISHED,
                         "version": value["display_version"],
-                        "etag": value["markdown_hash"],
+                        "etag": value["layer_json_hash"],
                         "published_at": datetime.now(UTC),
                         "reasoning_status": OntologyReasoningStatus.READY,
                     }
@@ -733,14 +737,14 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         )
         from .result_units import public_result_units, semantic_unit_review
 
-        unit_definitions, reviews = semantic_unit_review(value["markdown"], layer, who)
+        unit_definitions, reviews = semantic_unit_review(value["layer_json"], layer, who)
         snapshot = dict(
             unit_review_records=reviews,
             id=identity,
             profile_id=profile_id,
-            markdown=value["markdown"],
+            layer_json=value["layer_json"],
             definitions=value["definitions"],
-            markdown_hash=value["markdown_hash"],
+            layer_json_hash=value["layer_json_hash"],
             graph=graph.model_dump(mode="json"),
             display_version=value["display_version"],
             published_at=now(),
@@ -782,7 +786,6 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             {
                 **management,
                 "graph": runtime_graph.model_dump(mode="json"),
-                "markdown": render_layer(safe, for_generation=True),
                 "semantic_layer": safe.model_dump(mode="json"),
             }
         )
@@ -799,7 +802,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         head = self.head(profile_id)
         if head["snapshot_id"] != value["expected_head"]:
             raise OntologyVersionConflictError(
-                "MARKDOWN_CONFIRMATION_STALE", "公開版が変更されました。再確認してください。"
+                "SEMANTIC_LAYER_CONFIRMATION_STALE", "公開版が変更されました。再確認してください。"
             )
         draft = self.runtime._markdown_artifact_for_revision(
             profile_id=profile_id,
@@ -807,10 +810,10 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             artifact_type="ontology_markdown_draft",
         )
         if draft is None:
-            raise OntologyNotFoundError("MARKDOWN_DRAFT_MISSING", "下書きが見つかりません。")
-        if definition_fingerprint(draft["content"]) != value["markdown_hash"]:
+            raise OntologyNotFoundError("SEMANTIC_LAYER_DRAFT_MISSING", "下書きが見つかりません。")
+        if definition_fingerprint(draft["content"]) != value["layer_json_hash"]:
             raise OntologyVersionConflictError(
-                "MARKDOWN_DRAFT_CHANGED", "下書きが変更されました。再確認してください。"
+                "SEMANTIC_LAYER_DRAFT_CHANGED", "下書きが変更されました。再確認してください。"
             )
         # 永続化前に graph の identity / endpoint / mapping を検証する。
         from .ontology_service import OntologyQuerySessionService

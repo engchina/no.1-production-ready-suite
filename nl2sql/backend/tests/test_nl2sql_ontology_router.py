@@ -1010,7 +1010,7 @@ def _save_legacy_published_markdown(
             "sales", draft_artifact
         ),
     )
-    assert api.ontology_markdown_state("sales").published_markdown
+    assert api.ontology_markdown_state("sales").published_layer_json
 
 
 def test_generate_sql_omits_unverified_legacy_qa_sql_examples(
@@ -2451,7 +2451,7 @@ def test_context_search_is_revision_pinned_profile_scoped_and_deterministic(
     assert all(edge.review_status == OntologyReviewStatus.APPROVED for edge in first.edges)
     assert first.ontology_revision_id == ontology.revision.id
     # 公開 Markdown が無い版では、LLM に渡す文脈は空（推論・RDF の成果物から作らない）。
-    assert first.llm_markdown == ""
+    assert first.llm_context == ""
 
     with pytest.raises(OntologyVersionConflictError):
         api.search_ontology_context(
@@ -2758,5 +2758,5 @@ def test_independent_business_release_does_not_override_markdown_context(
     api.generate_sql(session.session.id, _generate_request(session))
     context = legacy.preview_requests[-1].ontology_context
     assert context is not None and context.business_release_id == ""
-    assert "顧客契約" not in context.llm_markdown
-    assert second["id"] not in context.llm_markdown
+    assert "顧客契約" not in context.llm_context
+    assert second["id"] not in context.llm_context

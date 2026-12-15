@@ -54,7 +54,7 @@ def test_legacy_draft_is_read_only_and_old_preparation_cannot_publish(
     state = rt.ontology_markdown_state("sales")
     with pytest.raises(OntologyGateBlockedError, match="旧形式"):
         rt.save_ontology_markdown_draft(
-            "sales", OntologyMarkdownDraftPatch(markdown="# 更新", base_etag=draft["etag"])
+            "sales", OntologyMarkdownDraftPatch(layer_json="# 更新", base_etag=draft["etag"])
         )
     with pytest.raises(OntologyGateBlockedError, match="旧形式"):
         svc.prepare("sales", draft["etag"], "new-preparation", None)

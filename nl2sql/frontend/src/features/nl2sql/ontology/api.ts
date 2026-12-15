@@ -479,7 +479,7 @@ export function getOntologyMarkdownState(
   options?: RequestOptions
 ): Promise<OntologyMarkdownState> {
   return request<OntologyMarkdownState>(
-    `/api/nl2sql/profiles/${encodeURIComponent(profileId)}/ontology-markdown`,
+    `/api/nl2sql/profiles/${encodeURIComponent(profileId)}/semantic-layer`,
     "GET",
     undefined,
     options
@@ -492,7 +492,7 @@ export function saveOntologyMarkdownDraft(
   options?: RequestOptions
 ): Promise<OntologyMarkdownState> {
   return request<OntologyMarkdownState>(
-    `/api/nl2sql/profiles/${encodeURIComponent(profileId)}/ontology-markdown/draft`,
+    `/api/nl2sql/profiles/${encodeURIComponent(profileId)}/semantic-layer/draft`,
     "PATCH",
     patch,
     options

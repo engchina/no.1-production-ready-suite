@@ -1063,7 +1063,7 @@ class OntologyBuildStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
-    # 一部の LLM 抽出 batch が失敗したが、成功分で Markdown 下書きを生成できた状態
+    # 一部の LLM 抽出 batch が失敗したが、成功分で下書きを生成できた状態
     SUCCEEDED_WITH_WARNINGS = "succeeded_with_warnings"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -1125,7 +1125,7 @@ class OntologyBuildEvent(OntologyContract):
 
     at: datetime = Field(default_factory=utc_now)
     message_ja: str = Field(min_length=1)
-    # 機械可読イベントコード(例: MARKDOWN_DRAFT_UPDATED)。文言正規表現の代替。
+    # 機械可読イベントコード(例: SEMANTIC_LAYER_DRAFT_UPDATED)。文言正規表現の代替。
     code: str = ""
     # イベントの帰属ステップ(frontend のステップ別タイムライン用)。
     step: OntologyBuildStepName | None = None
@@ -1151,7 +1151,7 @@ class OntologyBuildJob(OntologyContract):
     schema_context_fingerprint: str = ""
     source_document_ids: list[str] = Field(default_factory=list)
     sources: list[OntologySourceProgress] = Field(default_factory=list)
-    markdown_output: str = ""
+    layer_json_output: str = ""
     warnings_ja: list[str] = Field(default_factory=list)
     error_message_ja: str = ""
     # 機械可読の失敗コード(例: SCHEMA_SCOPE_EMPTY / LLM_EXTRACTION_FAILED)。
@@ -1222,7 +1222,7 @@ class OntologyContextSearchResult(OntologyContract):
     hits: list[OntologyContextHit] = Field(default_factory=list)
     nodes: list[OntologyNode] = Field(default_factory=list)
     edges: list[OntologyEdge] = Field(default_factory=list)
-    llm_markdown: str = ""
+    llm_context: str = ""
     context_hash: str = Field(min_length=64, max_length=64)
 
 
@@ -1253,7 +1253,7 @@ class OntologySqlGenerationContext(OntologyContract):
     qa_sql_examples: list[QaPair] = Field(default_factory=list)
     qa_sql_patterns: list[dict[str, Any]] = Field(default_factory=list)
     warnings_ja: list[str] = Field(default_factory=list)
-    llm_markdown: str = ""
+    llm_context: str = ""
     # LLM プロンプト用の erDiagram 表現。context_hash の計算対象には含めない
     # (永続化済み session・確認 binding との互換を保つ)。
     mermaid_er: str = ""

@@ -1,4 +1,4 @@
-"""Markdown 公開準備・確認の Profile 所有 API。"""
+"""意味層の下書きの公開準備・確認の Profile 所有 API。"""
 
 from typing import Any
 
@@ -21,7 +21,7 @@ def create_markdown_router(runtime: Any, raise_error: Any) -> APIRouter:
         assert_profile_access(request, profile_id)
         return MarkdownOntologyWorkspace(runtime())
 
-    @router.post("/profiles/{profile_id}/ontology-markdown/prepare", status_code=202)
+    @router.post("/profiles/{profile_id}/semantic-layer/prepare", status_code=202)
     def prepare(
         profile_id: str,
         body: MarkdownPrepareRequest,
@@ -38,7 +38,7 @@ def create_markdown_router(runtime: Any, raise_error: Any) -> APIRouter:
             raise_error(exc)
             raise
 
-    @router.get("/profiles/{profile_id}/ontology-markdown/preparations/{preparation_id}")
+    @router.get("/profiles/{profile_id}/semantic-layer/preparations/{preparation_id}")
     def preparation(profile_id: str, preparation_id: str, request: Request) -> ApiResponse[Any]:
         try:
             return ApiResponse(
@@ -49,7 +49,7 @@ def create_markdown_router(runtime: Any, raise_error: Any) -> APIRouter:
             raise
 
     @router.post(
-        "/profiles/{profile_id}/ontology-markdown/preparations/{preparation_id}/validate-data"
+        "/profiles/{profile_id}/semantic-layer/preparations/{preparation_id}/validate-data"
     )
     def validate_data(
         profile_id: str,
@@ -67,7 +67,7 @@ def create_markdown_router(runtime: Any, raise_error: Any) -> APIRouter:
             raise_error(exc)
             raise
 
-    @router.get("/profiles/{profile_id}/ontology-markdown/publications/{snapshot_id}/diagnostics")
+    @router.get("/profiles/{profile_id}/semantic-layer/publications/{snapshot_id}/diagnostics")
     def diagnostics(profile_id: str, snapshot_id: str, request: Request) -> ApiResponse[Any]:
         try:
             return ApiResponse(
@@ -77,7 +77,7 @@ def create_markdown_router(runtime: Any, raise_error: Any) -> APIRouter:
             raise_error(exc)
             raise
 
-    @router.post("/profiles/{profile_id}/ontology-markdown/publish")
+    @router.post("/profiles/{profile_id}/semantic-layer/publish")
     def publish(
         profile_id: str,
         body: MarkdownConfirmRequest,
@@ -96,7 +96,7 @@ def create_markdown_router(runtime: Any, raise_error: Any) -> APIRouter:
             raise_error(exc)
             raise
 
-    @router.get("/profiles/{profile_id}/ontology-markdown/publication-outcome")
+    @router.get("/profiles/{profile_id}/semantic-layer/publication-outcome")
     def outcome(profile_id: str, key: str, request: Request) -> ApiResponse[Any]:
         try:
             from .ontology_definition_workspace import authorize_definition_operation

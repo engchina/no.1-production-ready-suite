@@ -790,11 +790,11 @@ async function mockApi(
         ontology_graph: data.ontology_graph,
       });
     }
-    if (path.endsWith("/ontology-markdown") && request.method() === "GET") {
+    if (path.endsWith("/semantic-layer") && request.method() === "GET") {
       // draft が空だと editor でなく空状態 placeholder が出るため、編集入口検証用に本文を持たせる。
       return fulfill(route, {
-        draft_markdown: "# オントロジー下書き\n\n- APP.DEPARTMENT: 部門\n",
-        published_markdown: "",
+        draft_layer_json: "# オントロジー下書き\n\n- APP.DEPARTMENT: 部門\n",
+        published_layer_json: "",
         draft_revision: null,
         published_revision: null,
         draft_etag: "draft-etag-1",
@@ -2105,7 +2105,7 @@ test("旧モデル編集 UI は表示せず Markdown 下書きを唯一の編集
 
   await page.getByRole("button", { name: "情報を取得", exact: true }).click();
   await expect(page.getByTestId("ontology-build-markdown")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Markdown オントロジー下書き" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "オントロジーの JSON の下書き" })).toBeVisible();
   await expect(page.getByTestId("ontology-markdown-draft-editor")).toBeVisible();
   await expect(page.locator('section[aria-label="物理・業務モデル編集"]')).toHaveCount(0);
   await expect(page.getByLabel("Inspector の編集対象")).toHaveCount(0);

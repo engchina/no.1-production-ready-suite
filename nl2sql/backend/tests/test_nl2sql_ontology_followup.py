@@ -349,7 +349,7 @@ def test_historical_free_text_is_preserved_without_llm(monkeypatch: pytest.Monke
     with pytest.raises(OntologyGateBlockedError) as blocked:
         _prepare(rt, svc, "historical")
     assert blocked.value.code == "ONTOLOGY_REBUILD_REQUIRED"
-    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
+    assert rt.ontology_markdown_state("sales").draft_layer_json == markdown
     assert not parser.calls
     assert rt.store.list_artifacts("profile-ontology:sales") == before
 
@@ -363,7 +363,7 @@ def test_provider_outage_does_not_change_historical_draft(monkeypatch: pytest.Mo
     with pytest.raises(OntologyGateBlockedError) as blocked:
         _prepare(rt, svc, "historical")
     assert blocked.value.code == "ONTOLOGY_REBUILD_REQUIRED"
-    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
+    assert rt.ontology_markdown_state("sales").draft_layer_json == markdown
     assert not parser.calls
 
 
@@ -376,7 +376,7 @@ def test_fixed_form_historical_markdown_is_read_only(monkeypatch: pytest.MonkeyP
     with pytest.raises(OntologyGateBlockedError) as blocked:
         _prepare(rt, svc, "historical")
     assert blocked.value.code == "ONTOLOGY_REBUILD_REQUIRED"
-    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
+    assert rt.ontology_markdown_state("sales").draft_layer_json == markdown
     assert not parser.calls
     assert rt.store.list_artifacts("profile-ontology:sales") == before
 
@@ -390,7 +390,7 @@ def test_retired_preparation_does_not_replace_last_check(monkeypatch: pytest.Mon
     with pytest.raises(OntologyGateBlockedError) as blocked:
         _prepare(rt, svc, "historical")
     assert blocked.value.code == "ONTOLOGY_REBUILD_REQUIRED"
-    assert rt.ontology_markdown_state("sales").draft_markdown == markdown
+    assert rt.ontology_markdown_state("sales").draft_layer_json == markdown
     assert not parser.calls
     assert rt.store.list_artifacts("profile-ontology:sales") == before
 

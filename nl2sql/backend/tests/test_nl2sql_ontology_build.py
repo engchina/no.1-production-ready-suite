@@ -336,6 +336,41 @@ def test_profile_delete_cancels_queued_build_and_worker_cannot_restart_it(
     assert store.list_documents("proposals", {"profile_id": "sales"}) == []
 
 
+def test_unreadable_old_job_is_treated_as_missing_and_does_not_stop_profile_cancel(
+    harness: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#6466 より前の形式（markdown_output）で保存された job は読めない。
+
+    500 にせず見つからない扱いにし、Profile の削除では後ろの job の取消を止めない。
+    """
+
+    runtime, store, legacy = harness
+    legacy._enterprise_ai_client = _FakeEnterpriseAiClient(_STRUCTURED_PAYLOAD)
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_mode", "external")
+    service = OntologyBuildService(runtime)
+    started = service.start("sales", business_text="販売業務")
+    current = store.get_document("jobs", {"job_id": started.id})
+    assert current is not None
+    old = {key: value for key, value in current.items() if key not in {"etag", "version"}}
+    old_payload = dict(old["payload"])
+    old_payload["markdown_output"] = old_payload.pop("layer_json_output")
+    old_payload["id"] = "old-job"
+    store.save_document(
+        "jobs",
+        {**old, "job_id": "old-job", "created_at": "2000-01-01T00:00:00Z", "payload": old_payload},
+    )
+    assert store.list_documents("jobs", {"profile_id": "sales"})[0]["job_id"] == "old-job"
+
+    assert service.get("old-job") is None
+    with pytest.raises(OntologyNotFoundError):
+        service.cancel("old-job")
+    with pytest.raises(OntologyNotFoundError):
+        service.retry("old-job")
+    assert service.cancel_profile_jobs("sales") == 1
+    assert service.run_persisted(started.id).status == OntologyBuildStatus.CANCELLED
+
+
 @pytest.fixture
 def harness() -> tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService]:
     store = InMemoryOntologyStore()
@@ -356,7 +391,7 @@ def test_markdown_state_does_not_show_global_published_revision_before_profile_w
     assert state.draft_version is None
     assert state.published_revision is None
     assert state.published_version is None
-    assert state.published_markdown == ""
+    assert state.published_layer_json == ""
 
 
 @pytest.mark.parametrize("deepsec", [False, True])
@@ -398,7 +433,7 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
     if deepsec:
         assert runtime.published_release_id("sales") == published.revision_id
         projected = workspace.snapshot("sales", published.revision_id)
-        assert projected and "APP.ORDERS" in projected["markdown"]
+        assert projected and "APP.ORDERS" in str(projected["semantic_layer"])
         assert (
             not {"management", "unit_review_records", "data_report", "findings"} & projected.keys()
         )
@@ -411,7 +446,7 @@ def test_markdown_state_uses_profile_local_versions_for_draft_and_publish(
     assert published_state.draft_revision.id == first_state.draft_revision.id
     assert published_state.draft_revision.status == OntologyRevisionStatus.DRAFT
     assert published_state.draft_version == 1
-    assert published_state.draft_markdown == first_state.draft_markdown
+    assert published_state.draft_layer_json == first_state.draft_layer_json
     assert published_state.published_revision is not None
     assert published_state.published_revision.id == published.revision_id
     assert published_state.published_version == 1
@@ -650,7 +685,7 @@ def test_build_job_creates_markdown_draft_and_drops_outside_candidates(
         "joins": ("succeeded", "候補 0 件・確認 0 件"),
         "save": ("succeeded", ""),
     }
-    layer = parse_layer(finished.markdown_output)
+    layer = parse_layer(finished.layer_json_output)
     assert {c.table for c in layer.concepts} == {"APP.ORDERS", "APP.CUSTOMERS"}
     assert layer.business_text == "合成の全体指示"
     assert [q.question for q in layer.qa_pairs] == ["合成の質問"]
@@ -752,7 +787,7 @@ def test_build_job_fails_gracefully_when_markdown_draft_save_times_out(
         step for step in finished.steps if step.name == OntologyBuildStepName.PROPOSAL_REGISTRATION
     )
     assert registration.status == OntologyBuildStepStatus.FAILED
-    assert registration.detail_ja == "Markdown 下書きの保存に失敗しました。"
+    assert registration.detail_ja == "意味層の下書きの保存に失敗しました。"
     assert "Oracle round-trip timeout" in finished.error_message_ja
     # 失敗は実際に失敗した段（保存）に付き、前の段は完了のまま（#6457）。
     assert {phase.name: phase.status for phase in finished.definition_phases} == {
@@ -818,7 +853,7 @@ def test_get_build_job_normalizes_succeeded_markdown_job_with_running_final_step
         ],
         draft_revision_id="ontology_revision_draft_stuck",
         draft_etag="markdown-etag-stuck",
-        markdown_output="# オントロジー下書き\n",
+        layer_json_output="# オントロジー下書き\n",
     )
     stuck.started_at = stuck.created_at
     stuck.finished_at = stuck.created_at
@@ -847,7 +882,7 @@ def test_get_build_job_normalizes_succeeded_markdown_job_with_running_final_step
         if step.name == OntologyBuildStepName.PROPOSAL_REGISTRATION
     )
     assert registration.status == OntologyBuildStepStatus.SUCCEEDED
-    assert registration.detail_ja == "Markdown 下書きを生成しました。"
+    assert registration.detail_ja == "下書きを生成しました。"
     assert registration.finished_at == normalized.finished_at
     raw_document = store.get_document("jobs", {"job_id": stuck.id})
     assert raw_document is not None
@@ -1422,7 +1457,7 @@ def test_build_job_uses_latest_schema_when_published_profile_scope_is_stale(
     assert not any("公開オントロジー" in event.message_ja for event in finished.events)
     from app.features.nl2sql.ontology_semantic_layer import parse_layer
 
-    assert {c.table for c in parse_layer(finished.markdown_output).concepts} == {"APP.INVOICES"}
+    assert {c.table for c in parse_layer(finished.layer_json_output).concepts} == {"APP.INVOICES"}
     assert runtime.list_profile_proposals("sales") == []
     state = runtime.ontology_markdown_state("sales")
     assert state.draft_revision is not None
@@ -1631,7 +1666,7 @@ def test_rerun_replaces_markdown_draft_without_creating_proposals(
     assert second_state.draft_revision is not None
     assert second_state.draft_revision.id == second.draft_revision_id
     assert second_state.draft_revision.id != first_state.draft_revision.id
-    assert second_state.draft_markdown == second.markdown_output
+    assert second_state.draft_layer_json == second.layer_json_output
     assert runtime.list_profile_proposals("sales") == []
 
     # 再起動(同じ store)でも proposal は復活せず、最新 Draft を読める。
