@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
+from pr_backend_core.oracle_name_order import name_order_by_sql
 from pr_backend_core.version_retention import versions_to_prune
 
 from app.clients.oracle import (
@@ -201,7 +202,7 @@ class SupportGuideStore:
             FROM {GUIDES_TABLE}
             WHERE search_answer_profile_id = :profile_id
               AND (:include_archived = 1 OR status = 'active')
-            ORDER BY updated_at DESC, guide_id
+            ORDER BY {name_order_by_sql("title", "guide_id")}
             """,
             {"profile_id": search_answer_profile_id, "include_archived": int(include_archived)},
         )

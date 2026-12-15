@@ -45,3 +45,14 @@ def test_natural_name_key_ignores_accents_and_voicing_like_the_screen() -> None:
         "カ",
         "ガ",
     ]
+
+
+def test_names_keyset_after_sql_compares_natural_then_raw_per_column() -> None:
+    from pr_backend_core.oracle_name_order import names_keyset_after_sql, names_order_by_sql
+
+    order = names_order_by_sql("o.OWNER", "o.NAME")
+    assert ", o.OWNER, " in order
+    assert order.endswith(", o.NAME")
+    after = names_keyset_after_sql([("o.OWNER", ":a"), ("o.NAME", ":b")])
+    assert after.endswith("o.NAME > :b))))))")
+    assert after.count(" OR ") == 3

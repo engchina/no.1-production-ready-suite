@@ -1,3 +1,4 @@
+import { compareNames } from "@production-ready/ui";
 import type { WikiGraphRelation, WikiGraphScope } from "@/lib/api";
 
 /**
@@ -267,7 +268,8 @@ export function wikiGraphRows(state: WikiGraphState): WikiGraphRow[] {
   }
   return [...state.nodes.values()]
     .map((node) => ({ node, relations: relations.get(node.id) ?? 0 }))
-    .sort((a, b) => a.node.label.localeCompare(b.node.label, "ja", { numeric: true }));
+    // 名前の順（3 製品で共通の比較。同じ名前は ID の順。#2765）。
+    .sort((a, b) => compareNames(a.node.label, b.node.label) || compareNames(a.node.id, b.node.id));
 }
 
 /**

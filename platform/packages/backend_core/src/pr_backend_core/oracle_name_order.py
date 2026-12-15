@@ -37,3 +37,30 @@ def name_order_by_sql(name: str, unique_id: str) -> str:
         f"{natural_name_order_sql(name)}, NLSSORT({name}, 'NLS_SORT=JAPANESE_M'), "
         f"{name} ASC, {unique_id} ASC"
     )
+
+
+def _keyset_keys(columns: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    keys: list[tuple[str, str]] = []
+    for column, bind in columns:
+        keys += [(natural_name_order_sql(column), natural_name_order_sql(bind)), (column, bind)]
+    return keys
+
+
+def names_order_by_sql(*columns: str) -> str:
+    """複数の名前の列（owner → オブジェクト名など）の ``ORDER BY``。列ごとに自然順 → 元の値。"""
+    return ", ".join(f"{natural_name_order_sql(column)}, {column}" for column in columns)
+
+
+def names_keyset_after_sql(columns: list[tuple[str, str]]) -> str:
+    """``names_order_by_sql`` の順で、行が cursor（列ごとの bind）より後ろにある条件。
+
+    ``columns`` は ``(列の式, ":bind")`` の組。cursor には元の値を入れる。
+    """
+    condition = ""
+    for left, right in reversed(_keyset_keys(columns)):
+        condition = (
+            f"{left} > {right}"
+            if not condition
+            else f"({left} > {right} OR ({left} = {right} AND {condition}))"
+        )
+    return condition

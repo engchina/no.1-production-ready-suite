@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from pr_backend_core.api import InvalidCursorError, decode_cursor, encode_cursor
+from pr_backend_core.oracle_name_order import names_keyset_after_sql, names_order_by_sql
 
 from app.clients.oracle_runtime import (
     OraclePoolManager,
@@ -1302,9 +1303,11 @@ class DeepSecService:
         page_filters = list(filters)
         if cursor:
             cursor_owner, cursor_name = _decode_target_object_cursor(cursor)
+            # owner → オブジェクト名の自然順（#2765）。
             page_filters.append(
-                "(o.owner > :cursor_owner OR "
-                "(o.owner = :cursor_owner AND o.object_name > :cursor_name))"
+                names_keyset_after_sql(
+                    [("o.owner", ":cursor_owner"), ("o.object_name", ":cursor_name")]
+                )
             )
             binds["cursor_owner"] = cursor_owner
             binds["cursor_name"] = cursor_name
@@ -1328,7 +1331,7 @@ class DeepSecService:
             "        ON tc.owner = o.owner\n"
             "       AND tc.table_name = o.object_name\n"
             f"     WHERE {' AND '.join(page_filters)}\n"
-            "     ORDER BY o.owner, o.object_name\n"
+            f"     ORDER BY {names_order_by_sql('o.owner', 'o.object_name')}\n"
             "  )\n"
             " WHERE ROWNUM <= :fetch_limit"
         )

@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from typing import Any, cast
 
 import pytest
+from pr_backend_core.oracle_name_order import natural_name_order_sql
 
 from app.clients.oracle_runtime import OraclePoolManager
 from app.features.nl2sql.incremental_store import OracleIncrementalNl2SqlRepository
@@ -79,6 +80,18 @@ def test_fixture_has_more_system_objects_than_business_objects() -> None:
 
 def _oracle_to_sqlite(sql: str) -> str:
     sql = re.sub(r"FETCH FIRST (:\w+) ROWS ONLY", r"LIMIT \1", sql)
+    # 名前の自然順（NLSSORT・正規表現。#2765）は sqlite で動かないので、元の列で代える。
+    for column in (
+        "o.OWNER_NAME",
+        "o.OBJECT_NAME",
+        ":after_owner",
+        ":after_name",
+        "o.owner",
+        "o.object_name",
+        ":cursor_owner",
+        ":cursor_name",
+    ):
+        sql = sql.replace(natural_name_order_sql(column), column)
     return re.sub(r"WHERE ROWNUM <= (:\w+)", r"LIMIT \1", sql)
 
 

@@ -1,5 +1,6 @@
 import { useWorkspaceActive } from "@/components/WorkspaceState";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { compareNames } from "@production-ready/ui";
 
 import { ApiError, apiGet, apiGetWithMetadata, apiPost } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -407,7 +408,8 @@ export async function getSchemaObjectSnapshot(
       seenCursors.add(next);
       cursor = next;
     } while (cursor);
-    return [...names].sort();
+    // 名前の順（数は数値の順。#2765）。
+    return [...names].sort((left, right) => compareNames(left, right));
   } catch (error) {
     if (!isLegacyCompatibilityError(error)) throw error;
     const catalog = await legacyCatalog(signal);
@@ -423,7 +425,7 @@ export async function getSchemaObjectSnapshot(
           legacySchemaObjectMatchesQuery(table, legacyQuery)
       )
       .map((table) => formatDbObjectName({ owner: table.owner, name: table.table_name }))
-      .sort();
+      .sort((left, right) => compareNames(left, right));
   }
 }
 

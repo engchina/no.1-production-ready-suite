@@ -55,6 +55,7 @@ from pr_backend_core.chat_progress import (
     ChatProgressStepDetails,
     chat_progress_details,
 )
+from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
 from pr_backend_core.observability.model_usage import (
     ModelUsageCollector,
@@ -21399,7 +21400,8 @@ class Nl2SqlService:
                 profiles.append(SelectAiDbProfile.model_validate(document))
             except Exception:  # nosec B112
                 continue
-        return sorted(profiles, key=lambda item: item.name.upper())
+        # 名前の順（数は数値の順。#2765）。
+        return sorted(profiles, key=lambda item: natural_name_key(item.name))
 
     def _select_ai_db_profile_refresh_initialized(self) -> bool:
         return (
@@ -21772,7 +21774,8 @@ class Nl2SqlService:
                 if data.profile_name
                 and self._is_business_select_ai_profile(data.profile_name, business_profile_names)
             ]
-        return sorted(profiles, key=lambda item: item.name.upper())
+        # 名前の順（数は数値の順。#2765）。
+        return sorted(profiles, key=lambda item: natural_name_key(item.name))
 
     def _run_select_ai_db_profile_refresh_job(self, job_id: str) -> bool:
         if not self._profile_list_refresh_lock.acquire(blocking=False):
