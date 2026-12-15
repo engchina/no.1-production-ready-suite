@@ -468,13 +468,16 @@ def test_scalar_subquery_correlated_to_bound_columns_passes(sql: str) -> None:
 
 
 def test_binding_does_not_depend_on_condition_order() -> None:
+    # 一意のキーが ID だけの表で、ID → KIND → PARENT_ID の順に定まる条件を逆の順に書く
+    # （3 回読み直して初めて ID が定まる）。
+    lines = _table("XQ", ["ID", "PARENT_ID", "KIND"], [["ID"]])
     sql = (
-        "SELECT SUM(p.AMOUNT) FROM XP p JOIN XC c "
-        "ON c.ID = (SELECT MAX(c2.ID) FROM XC c2 WHERE c2.KIND = c.KIND) "
-        "AND c.KIND = (SELECT MAX(c3.KIND) FROM XC c3 WHERE c3.PARENT_ID = c.PARENT_ID) "
+        "SELECT SUM(p.AMOUNT) FROM XP p JOIN XQ c "
+        "ON c.ID = (SELECT MAX(c2.ID) FROM XQ c2 WHERE c2.KIND = c.KIND) "
+        "AND c.KIND = (SELECT MAX(c3.KIND) FROM XQ c3 WHERE c3.PARENT_ID = c.PARENT_ID) "
         "AND c.PARENT_ID = p.ID"
     )
-    assert fanout_report(sql, TABLES).violations == []
+    assert fanout_report(sql, [PARENTS, lines]).violations == []
 
 
 def test_subquery_correlated_to_unbound_column_still_violates() -> None:
