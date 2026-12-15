@@ -42,6 +42,7 @@ import {
   TextField,
   type SelectFieldOption,
   dataLoadView,
+  sortByName,
 } from "@production-ready/ui";
 import {
   SettingsTestResultPanel,
@@ -617,7 +618,12 @@ export function McpConnectionsPage() {
         ]
       : [];
 
-  const list = connections.data?.connections ?? [];
+  // 表示名の順（同じ名前は接続 ID の順。「標準」の接続も先頭に寄せない。#2765）。
+  const list = sortByName(
+    connections.data?.connections ?? [],
+    (connection) => connection.label || connection.server_id,
+    (connection) => connection.server_id
+  );
   const [mcpQuery, setMcpQuery] = useListSearch("mcpServers");
   const visibleConnections = list.filter((connection) =>
     matchesSearch(mcpQuery, [connection.label, connection.server_id, connection.base_url])
