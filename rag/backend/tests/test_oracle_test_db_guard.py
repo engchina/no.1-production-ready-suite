@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
@@ -134,3 +135,37 @@ def test_oracle_db_fixture_fails_instead_of_skip_when_oracle_is_required(
 
     with pytest.raises(pytest.fail.Exception, match=message):
         request.getfixturevalue("oracle_db")
+
+
+# 共有の開発の DB を使わない（#6478）。
+def _env(tmp_path: Path, dsn: str, user: str) -> Path:
+    (tmp_path / "platform").mkdir()
+    (tmp_path / "platform" / ".env").write_text(
+        f"PLATFORM_ORACLE_DSN={dsn}\nPLATFORM_ORACLE_USER={user}\n", encoding="utf-8"
+    )
+    start = tmp_path / ".claude" / "worktrees" / "w" / "rag" / "backend" / "tests" / "x.py"
+    start.parent.mkdir(parents=True)
+    return start
+
+
+def test_shared_dev_db_from_an_upper_checkout_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = _env(tmp_path, "dev_tp", "admin")
+    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_dsn", "dev_tp")
+    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_user", "ADMIN")
+    reason = _oracle_test_db.shared_dev_db_reason(start)
+    assert reason is not None
+    assert "共有の開発の DB" in reason
+
+
+@pytest.mark.parametrize(
+    ("dsn", "user"), [("localhost:1521/FREEPDB1", "ADMIN"), ("dev_tp", "APP"), ("", "")]
+)
+def test_other_databases_are_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dsn: str, user: str
+) -> None:
+    start = _env(tmp_path, "dev_tp", "ADMIN")
+    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_dsn", dsn)
+    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_user", user)
+    assert _oracle_test_db.shared_dev_db_reason(start) is None

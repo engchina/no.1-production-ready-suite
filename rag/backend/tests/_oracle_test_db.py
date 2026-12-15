@@ -13,7 +13,10 @@ import importlib
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
+
+from dotenv import dotenv_values
 
 from app.clients.oracle import _init_oracle_client, _oracle_connect_kwargs
 from app.config import Settings
@@ -85,10 +88,39 @@ def close_cleanup_connection() -> None:
             connection.close()
 
 
+def shared_dev_db_reason(start: Path = Path(__file__)) -> str | None:
+    """接続先が repo の ``platform/.env`` の DB（共有の開発の DB）なら、使わない理由を返す。
+
+    テストは ``.env`` を読まない（#1972）が、``.env`` を環境変数に export すると共有の DB に
+    つながる。開始時の DDL と後始末（テストの開始時に無かった文書・KB をすべて消す）が他の利用者の
+    データに及ぶので使わない（#6478）。worktree から流しても、上の階層の checkout の ``.env`` と
+    比べる。
+    """
+    dsn = _REAL_SETTINGS.oracle_dsn.strip()
+    user = _REAL_SETTINGS.oracle_user.strip().upper()
+    if not dsn:
+        return None
+    for directory in start.resolve().parents:
+        env_file = directory / "platform" / ".env"
+        if not env_file.is_file():
+            continue
+        values = dotenv_values(env_file)
+        if (values.get("PLATFORM_ORACLE_DSN") or "").strip() == dsn and (
+            values.get("PLATFORM_ORACLE_USER") or ""
+        ).strip().upper() == user:
+            return (
+                f"接続先が {env_file} の共有の開発の DB です。RAG の実 Oracle のテストは、"
+                "開始時に schema を更新し、後始末で他の利用者の文書も消し得るので、"
+                "CI と同じ Oracle AI Database Free"
+                "（.github/scripts/oracle-free-ci.sh）で流してください（#6478）。"
+            )
+    return None
+
+
 @lru_cache(maxsize=1)
 def db_available() -> bool:
-    """実 Oracle に接続できるかを 1 回だけ判定する。"""
-    if not _REAL_SETTINGS.oracle_dsn.strip():
+    """実 Oracle に接続できるかを 1 回だけ判定する。共有の開発の DB は使わない（#6478）。"""
+    if not _REAL_SETTINGS.oracle_dsn.strip() or shared_dev_db_reason() is not None:
         return False
     try:
         connection = _connect()
