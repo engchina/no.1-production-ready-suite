@@ -17,9 +17,14 @@ from app.features.nl2sql.ontology_markdown_workspace import (
 from app.features.nl2sql.ontology_published_context import published_context
 from app.features.nl2sql.ontology_router import OntologyApiRuntime
 from app.features.nl2sql.ontology_semantic_layer import (
+    Attribute,
+    Concept,
     Query,
+    SemanticLayer,
     catalog_fields,
+    parse_layer,
     qa_join_pairs,
+    render_layer,
     verified_containment,
 )
 from app.features.nl2sql.ontology_store import InMemoryOntologyStore
@@ -71,14 +76,14 @@ def test_build_and_publish_semantic_layer(monkeypatch: pytest.MonkeyPatch) -> No
     app.include_router(create_markdown_router(lambda: runtime, pytest.fail))
     with TestClient(app) as http:
         receipt = http.get(
-            "/profiles/sales/ontology-markdown/publication-outcome", params={"key": "publish"}
+            "/profiles/sales/semantic-layer/publication-outcome", params={"key": "publish"}
         )
         assert (
             receipt.status_code == 200
             and receipt.json()["data"]["job"]["revision_id"] == release.revision_id
         )
         other = http.get(
-            "/profiles/other/ontology-markdown/publication-outcome", params={"key": "publish"}
+            "/profiles/other/semantic-layer/publication-outcome", params={"key": "publish"}
         )
         assert other.json()["data"]["job"] is None
     saved = workspace.snapshot("sales", release.revision_id)
@@ -93,6 +98,30 @@ def test_build_and_publish_semantic_layer(monkeypatch: pytest.MonkeyPatch) -> No
         runtime, "sales", release.revision_id, {"APP.ORDERS": ["ID"]}, question="件数"
     )
     assert "CUSTOMER_ID" not in limited and "合成の命名指示" not in limited
+
+
+def test_draft_is_plain_json_and_syntax_errors_show_line_and_column() -> None:
+    """D-6466: 下書きは殻の無い意味層の JSON。構文の誤りは行と列、項目の誤りは位置で示す。"""
+
+    layer = SemanticLayer(
+        concepts=[
+            Concept(
+                name="受注",
+                table="APP.ORDERS",
+                attributes=[Attribute(name="受注番号", column="ORDER_ID")],
+            )
+        ],
+        joins=[],
+    )
+    text = render_layer(layer)
+    assert text.startswith("{") and "```" not in text and "#" not in text.splitlines()[0]
+    assert parse_layer(text) == layer
+    broken = text.replace('"joins"', "joins", 1)
+    line = broken.splitlines().index(next(row for row in broken.splitlines() if "joins" in row))
+    with pytest.raises(ValueError, match=rf"{line + 1} 行 \d+ 列"):
+        parse_layer(broken)
+    with pytest.raises(ValueError, match="concepts"):
+        parse_layer('{"joins": []}')
 
 
 def test_qa_composite_join_and_containment() -> None:
@@ -184,7 +213,7 @@ def test_management_sample_never_enters_runtime_even_after_deepsec_toggle(
     runtime = OntologyApiRuntime(legacy_service=service, store=InMemoryOntologyStore())
     build = OntologyBuildService(runtime)
     job = build.run_persisted(build.start("sales").id)
-    assert marker in job.markdown_output
+    assert marker in job.layer_json_output
     workspace = MarkdownOntologyWorkspace(runtime)
     prep = workspace.prepare("sales", job.draft_etag, "test-prep", None)
     workspace.run_preparation("sales", prep["id"])
@@ -196,18 +225,18 @@ def test_management_sample_never_enters_runtime_even_after_deepsec_toggle(
         "sales",
         OntologyMarkdownDraftPatch(
             base_etag=runtime.ontology_markdown_state("sales").draft_etag,
-            markdown=job.markdown_output + "\n",
+            layer_json=job.layer_json_output + "\n",
         ),
     )
-    assert marker in state.draft_markdown
+    assert marker in state.draft_layer_json
     for deepsec in (False, True):
         monkeypatch.setattr(settings, "oracle_deepsec_enabled", deepsec)
         assert workspace.published_snapshot_id("sales") == rid
         assert marker in runtime.ontology_markdown_state("sales").model_dump_json()
         assert marker in runtime.management_profile_view("sales")[1].model_dump_json()
         assert marker in build.list_profile_jobs("sales")[0].model_dump_json()
-        assert marker in workspace.preparation("sales", prep["id"])["markdown"]
-        assert marker in (workspace.management_snapshot("sales") or {})["markdown"]
+        assert marker in workspace.preparation("sales", prep["id"])["layer_json"]
+        assert marker in (workspace.management_snapshot("sales") or {})["layer_json"]
         assert marker not in str(workspace.snapshot("sales", rid))
         assert marker not in runtime.published_markdown_for_revision(rid, profile_id="sales")
         assert (
@@ -328,7 +357,7 @@ def test_qa_csv_worker_keeps_original_and_skips_only_invalid_rows(
     )
     job = build.run_persisted(build.start("sales", source_documents=[doc]).id)
     assert job.status == "succeeded_with_warnings", job.error_message_ja
-    (pair,) = parse_layer(job.markdown_output).qa_pairs
+    (pair,) = parse_layer(job.layer_json_output).qa_pairs
     assert (pair.question, pair.sql, pair.source_file, pair.row) == (
         question,
         sql,
@@ -687,7 +716,9 @@ def test_old_snapshot_uses_scoped_structure_and_preserves_original(
         monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", enabled)
         result = workspace.snapshot("sales", rid)
         assert result and result["id"] == rid and marker not in str(result)
-        assert "再公開" in result["republish_notice"] and "APP.ORDERS" in result["markdown"]
+        assert "再公開" in result["republish_notice"] and "APP.ORDERS" in str(
+            result["semantic_layer"]
+        )
         assert result["semantic_layer"]["joins"] and result["artifacts"] == {}
         assert workspace.management_snapshot("sales", rid) == value
         assert published_context(runtime, "sales", rid, question="受注番号") == ""
@@ -810,9 +841,9 @@ def test_worker_inputs_follow_profile_for_different_execution_grants(
             assert job.status == "succeeded", job.error_message_ja
             assert sampled_tables
             assert {t for t, _ in sampled_tables[0]} == {"APP.ORDERS", "APP.CUSTOMERS"}
-            assert marker in job.markdown_output
+            assert marker in job.layer_json_output
             inputs = json.dumps(sampled_tables, ensure_ascii=False)
-            seen.append((inputs, job.markdown_output))
+            seen.append((inputs, job.layer_json_output))
     assert len(set(seen)) == 1
 
 

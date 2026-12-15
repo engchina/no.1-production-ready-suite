@@ -434,10 +434,10 @@ async function mockProfileApi(
   await page.route("**/api/nl2sql/profiles/*/ontology-view", (route) =>
     fulfillJson(route, profileOntologyView)
   );
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", (route) =>
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) =>
     fulfillJson(route, {
-      draft_markdown: "",
-      published_markdown: "",
+      draft_layer_json: "",
+      published_layer_json: "",
       draft_revision: null,
       published_revision: null,
       draft_etag: "",
@@ -2745,10 +2745,10 @@ test("未解決オブジェクトの警告からスキーマ情報を更新し�
   let schemaRefreshed = false;
   let refreshJobPolls = 0;
   let ontologyViewCalls = 0;
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", async (route) => {
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", async (route) => {
     await fulfillJson(route, {
-      draft_markdown: "# Draft",
-      published_markdown: "# Published",
+      draft_layer_json: "# Draft",
+      published_layer_json: "# Published",
       draft_revision: {
         id: "revision-draft-1",
         version: 2,
@@ -2860,10 +2860,10 @@ test("DB 構造を再取得しても解決しない未解決の警告は、再�
   let schemaRefreshed = false;
   let refreshJobPolls = 0;
   let ontologyViewCalls = 0;
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", async (route) => {
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", async (route) => {
     await fulfillJson(route, {
-      draft_markdown: "# Draft",
-      published_markdown: "# Published",
+      draft_layer_json: "# Draft",
+      published_layer_json: "# Published",
       draft_revision: {
         id: "revision-draft-1",
         version: 2,
@@ -2966,10 +2966,10 @@ test("DB 構造を再取得しても解決しない未解決の警告は、再�
 test("Ontology 未公開のとき旧モデル編集は出さず Markdown Draft と接地確認の導線を示す", async ({ page }) => {
   await mockProfileApi(page);
   // 公開済み Ontology が無い状態では warning が返っても Draft 編集面には出さない。
-  await page.route("**/api/nl2sql/profiles/*/ontology-markdown", async (route) => {
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", async (route) => {
     await fulfillJson(route, {
-      draft_markdown: "# Draft\n\n- TABLE_01",
-      published_markdown: "",
+      draft_layer_json: "# Draft\n\n- TABLE_01",
+      published_layer_json: "",
       draft_revision: {
         id: "revision-draft-1",
         version: 1,

@@ -17,7 +17,11 @@ from app.features.nl2sql.ontology_markdown_workspace import (
 )
 from app.features.nl2sql.ontology_published_context import published_context
 from app.features.nl2sql.ontology_router import OntologyApiRuntime, OntologyMarkdownDraftPatch
-from app.features.nl2sql.ontology_service import OntologyNotFoundError, OntologyVersionConflictError
+from app.features.nl2sql.ontology_service import (
+    OntologyGateBlockedError,
+    OntologyNotFoundError,
+    OntologyVersionConflictError,
+)
 from app.features.nl2sql.ontology_unified_model import (
     CONCEPT_ORDER,
     DEFINITIONS,
@@ -229,14 +233,14 @@ def test_publish_uses_confirmed_snapshot_without_second_llm_and_keeps_history() 
     assert parser.calls == 0
     assert svc.publish("sales", req, "publish-one", None).id == job.id
     state = rt.ontology_markdown_state("sales")
-    assert state.published_markdown == preparation["markdown"]
+    assert state.published_layer_json == preparation["layer_json"]
     view, graph = rt.management_profile_view("sales")
     assert graph.revision.id == job.revision_id
     assert any(n.kind.value == "business_entity" for n in graph.nodes)
     # LLM には下書きの本文ではなく、公開した定義から作る業務の知識だけを渡す（#1720）。
     context = published_context(rt, "sales", job.revision_id, question="受注")
     assert "APP.ORDERS" in context and "受注番号を表示する。" in context
-    assert preparation["markdown"] not in context
+    assert preparation["layer_json"] not in context
     for internal in ("source_id", "未設定", "下書き"):
         assert internal not in context
     assert rt.management_profile_view("sales")[1].revision.id == job.revision_id  # repeated read
@@ -304,11 +308,13 @@ def test_unbound_physical_column_blocks_publication() -> None:
     from app.features.nl2sql.ontology_semantic_layer import parse_layer, render_layer
 
     rt, svc, _, original = prepared_workspace()
-    layer = parse_layer(original["markdown"])
+    layer = parse_layer(original["layer_json"])
     layer.concepts[0].attributes[0].column = "MISSING_COLUMN"
     changed = rt.save_ontology_markdown_draft(
         "sales",
-        OntologyMarkdownDraftPatch(markdown=render_layer(layer), base_etag=original["draft_etag"]),
+        OntologyMarkdownDraftPatch(
+            layer_json=render_layer(layer), base_etag=original["draft_etag"]
+        ),
     )
     prep = svc.prepare("sales", changed.draft_etag, "invalid-column", None)
     svc.run_preparation("sales", prep["id"])
@@ -357,12 +363,12 @@ async def test_historical_diagnostics_api_enforces_profile_access(
     app.include_router(create_markdown_router(lambda: rt, _raise_domain_error))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
-            f"/profiles/sales/ontology-markdown/publications/{job.id}/diagnostics"
+            f"/profiles/sales/semantic-layer/publications/{job.id}/diagnostics"
         )
         assert response.status_code == 200
         assert response.json()["data"]["findings"] == preparation["findings"]
         forbidden = await client.get(
-            f"/profiles/support/ontology-markdown/publications/{job.id}/diagnostics"
+            f"/profiles/support/semantic-layer/publications/{job.id}/diagnostics"
         )
         assert forbidden.status_code == 403
 
@@ -388,7 +394,7 @@ def test_historical_sql_context_keeps_original_markdown_after_new_publication(
     edited = rt.save_ontology_markdown_draft(
         "sales",
         OntologyMarkdownDraftPatch(
-            markdown=first["markdown"].replace("受注番号を表示する。", "受注番号で整列する。"),
+            layer_json=first["layer_json"].replace("受注番号を表示する。", "受注番号で整列する。"),
             base_etag=rt.ontology_markdown_state("sales").draft_etag,
         ),
     )
@@ -428,11 +434,16 @@ def test_historical_sql_context_keeps_original_markdown_after_new_publication(
     )
 
 
-def test_edit_invalidates_confirmation_and_parse_omission_blocks_publish() -> None:
-    rt, svc, parser, preparation = prepared_workspace()
+def test_edit_invalidates_confirmation_and_invalid_json_is_rejected_with_position() -> None:
+    rt, svc, _parser, preparation = prepared_workspace()
+    edited = json.loads(preparation["layer_json"])
+    edited["business_text"] = "編集した業務説明"
     rt.save_ontology_markdown_draft(
         "sales",
-        OntologyMarkdownDraftPatch(markdown="新しい本文", base_etag=preparation["draft_etag"]),
+        OntologyMarkdownDraftPatch(
+            layer_json=json.dumps(edited, ensure_ascii=False, indent=2),
+            base_etag=preparation["draft_etag"],
+        ),
     )
     with pytest.raises(OntologyVersionConflictError):
         svc.publish(
@@ -446,11 +457,21 @@ def test_edit_invalidates_confirmation_and_parse_omission_blocks_publish() -> No
             None,
         )
     assert svc.head("sales")["snapshot_id"] == ""
+    # D-6466: 下書きの JSON の構文の誤りは、保存の時点で行と列を示して止める。
     state = rt.ontology_markdown_state("sales")
-    parser.lines = []
-    fresh = svc.prepare("sales", state.draft_etag, "second", None)
-    svc.run_preparation("sales", fresh["id"])
-    assert svc.preparation("sales", fresh["id"])["status"] == "failed"
+    broken = state.draft_layer_json.replace('"business_text"', "business_text", 1)
+    with pytest.raises(OntologyGateBlockedError) as error:
+        rt.save_ontology_markdown_draft(
+            "sales", OntologyMarkdownDraftPatch(layer_json=broken, base_etag=state.draft_etag)
+        )
+    assert error.value.code == "SEMANTIC_LAYER_INVALID"
+    assert "行" in error.value.message_ja and "列" in error.value.message_ja
+    missing = json.dumps({"joins": []})
+    with pytest.raises(OntologyGateBlockedError, match="concepts"):
+        rt.save_ontology_markdown_draft(
+            "sales", OntologyMarkdownDraftPatch(layer_json=missing, base_etag=state.draft_etag)
+        )
+    assert rt.ontology_markdown_state("sales").draft_layer_json == state.draft_layer_json
 
 
 def test_atomic_failure_leaves_previous_publication(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -466,7 +487,7 @@ def test_atomic_failure_leaves_previous_publication(monkeypatch: pytest.MonkeyPa
     with pytest.raises(RuntimeError, match="storage failure"):
         svc.publish("sales", req, "failed", None)
     assert svc.head("sales")["snapshot_id"] == ""
-    assert rt.ontology_markdown_state("sales").published_markdown == ""
+    assert rt.ontology_markdown_state("sales").published_layer_json == ""
 
 
 def test_publication_rechecks_head_after_expensive_validation(
@@ -515,7 +536,7 @@ def test_published_question_finds_semantic_concepts_with_physical_bindings() -> 
     found = rt.search_ontology_context(
         "sales", OntologyContextSearchRequest(question="受注番号", ontology_revision_id=release.id)
     )
-    assert "APP.ORDERS" in found.llm_markdown
+    assert "APP.ORDERS" in found.llm_context
     assert any(n.kind.value == "business_entity" and n.physical_mappings for n in found.nodes)
     assert all(n.revision_id == release.id for n in found.nodes)
 
@@ -548,7 +569,7 @@ def test_data_checks_keep_sql_permission_and_failed_checks_block_publication() -
             "failed-data",
             None,
         )
-    assert blocked.value.code == "MARKDOWN_DATA_VALIDATION_FAILED"
+    assert blocked.value.code == "SEMANTIC_LAYER_DATA_VALIDATION_FAILED"
     assert svc.head("sales")["snapshot_id"] == ""
 
 
@@ -603,7 +624,7 @@ def test_semantic_publication_edit_keeps_the_original_snapshot() -> None:
     svc.run_preparation("sales", prepared["id"])
     ready = svc.preparation("sales", prepared["id"])
     assert ready["status"] == "ready", ready["findings"]
-    layer = parse_layer(ready["markdown"])
+    layer = parse_layer(ready["layer_json"])
     assert len(layer.concepts) == 2
     request = MarkdownConfirmRequest(
         preparation_id=ready["id"], draft_etag=ready["draft_etag"], confirmed=True
@@ -617,7 +638,7 @@ def test_semantic_publication_edit_keeps_the_original_snapshot() -> None:
     changed = rt.save_ontology_markdown_draft(
         "sales",
         OntologyMarkdownDraftPatch(
-            markdown=render_layer(layer),
+            layer_json=render_layer(layer),
             base_etag=rt.ontology_markdown_state("sales").draft_etag,
         ),
     )
@@ -628,7 +649,7 @@ def test_semantic_publication_edit_keeps_the_original_snapshot() -> None:
     assert svc.snapshot("sales", first.id) == old
     context = published_context(rt, "sales", first.id, question="受注")
     assert "APP.ORDERS" in context
-    assert original["markdown"] not in context
+    assert original["layer_json"] not in context
     assert "APP." not in published_context(rt, "sales", first.id, {}, question="受注")
 
 
@@ -638,14 +659,14 @@ async def test_removed_definition_import_api_is_not_exposed() -> None:
     from app.main import app
 
     paths = app.openapi()["paths"]
-    prefix = "/api/nl2sql/profiles/{profile_id}/ontology-markdown"
+    prefix = "/api/nl2sql/profiles/{profile_id}/semantic-layer"
     assert f"{prefix}/prepare" in paths
     assert f"{prefix}/publish" in paths
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         for suffix in ("migration-preview", "migrate"):
             assert f"{prefix}/{suffix}" not in paths
             response = await client.post(
-                f"/api/nl2sql/profiles/sales/ontology-markdown/{suffix}", json={}
+                f"/api/nl2sql/profiles/sales/semantic-layer/{suffix}", json={}
             )
             assert response.status_code == 404
 
@@ -654,11 +675,11 @@ def test_edited_semantic_instructions_and_questions_survive_publication() -> Non
     from app.features.nl2sql.ontology_semantic_layer import parse_layer, render_layer
 
     rt, svc, parser, original = prepared_workspace(with_example=True)
-    layer = parse_layer(original["markdown"])
+    layer = parse_layer(original["layer_json"])
     layer.business_text = "受注番号を一覧に含める。"
     markdown = render_layer(layer)
     state = rt.save_ontology_markdown_draft(
-        "sales", OntologyMarkdownDraftPatch(markdown=markdown, base_etag=original["draft_etag"])
+        "sales", OntologyMarkdownDraftPatch(layer_json=markdown, base_etag=original["draft_etag"])
     )
     prep = svc.prepare("sales", state.draft_etag, "edited", None)
     svc.run_preparation("sales", prep["id"])
@@ -670,7 +691,7 @@ def test_edited_semantic_instructions_and_questions_survive_publication() -> Non
         "edited-publish",
         None,
     )
-    assert rt.ontology_markdown_state("sales").published_markdown == markdown
+    assert rt.ontology_markdown_state("sales").published_layer_json == markdown
     public = svc.snapshot("sales")
     assert public and public["semantic_layer"]["business_text"] == layer.business_text
     assert [q["question"] for q in public["semantic_layer"]["qa_pairs"]] == ["受注番号"]
@@ -753,7 +774,7 @@ def test_context_search_excludes_management_inference_from_markdown_snapshot() -
     found = rt.search_ontology_context(
         "sales", OntologyContextSearchRequest(question="受注番号", ontology_revision_id=release.id)
     )
-    assert found.nodes and "APP.ORDERS" in found.llm_markdown
+    assert found.nodes and "APP.ORDERS" in found.llm_context
     assert marker not in found.model_dump_json()
 
 

@@ -46,7 +46,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
   onPublished: (job: OntologyPublishJob) => void;
   onBusyChange: Dispatch<SetStateAction<string>>;
 }) {
-  const endpoint = `/api/nl2sql/profiles/${encodeURIComponent(profileId)}/ontology-markdown`;
+  const endpoint = `/api/nl2sql/profiles/${encodeURIComponent(profileId)}/semantic-layer`;
   const [preparationId, setPreparationId] = useWorkspaceState(`markdown:${profileId}:preparation`, "");
   const [execution, setExecution] = useWorkspaceState(`markdown:${profileId}:publication-recovery`, { key: "" });
   const [acceptance, setAcceptance] = useWorkspaceState(`markdown:${profileId}:acceptance`, "");

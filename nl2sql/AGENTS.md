@@ -11,7 +11,7 @@
 | 画面・ナビ・lint・NL2SQL 固有の部品、「質問」「検索」の用語の細則 | [docs/agents/ui.md](./docs/agents/ui.md) |
 | 「AI 活用」のデータの見え方・role の権限昇格の防止・状態保持 | [docs/agents/security-contracts.md](./docs/agents/security-contracts.md) |
 | 技術スタック（モデル・DB・ベクトルの次元・ライブラリ） | [docs/agents/stack.md](./docs/agents/stack.md) |
-| オントロジー（生成・検証・Markdown・画面） | [docs/agents/ontology-standard.md](./docs/agents/ontology-standard.md) |
+| オントロジー（生成・検証・下書きの JSON・画面） | [docs/agents/ontology-standard.md](./docs/agents/ontology-standard.md) |
 | 新機能の設計・比較検討 | [docs/reference-rag-projects.md](./docs/reference-rag-projects.md) の該当カテゴリ |
 | `docs/` の文書を探すとき、文書を足す・移す・保管するとき | [docs/README.md](./docs/README.md)（観点ごとの一覧: 何の文書か・いつ読むか） |
 
@@ -63,7 +63,7 @@ npx playwright test tests/e2e/<対象>.spec.ts               # e2e（関係す�
 
 ## オントロジーの標準（#1729）
 
-規則の全文は [docs/agents/ontology-standard.md](./docs/agents/ontology-standard.md)、対応表は [docs/profile-ontology-capabilities.md](./docs/profile-ontology-capabilities.md)「オントロジーの標準」。業務の意味層は [D-6347](./docs/decisions/D-6347-auto-ontology.md) に従い、記述は日本語が主（訳は `ontology_terms.json` の 1 つの対応表）、画面の説明・診断は平易な日本語、生成は best effort（推測で埋めない）、LLM に渡す Markdown は業務の知識だけにする。
+規則の全文は [docs/agents/ontology-standard.md](./docs/agents/ontology-standard.md)、対応表は [docs/profile-ontology-capabilities.md](./docs/profile-ontology-capabilities.md)「オントロジーの標準」。業務の意味層は [D-6347](./docs/decisions/D-6347-auto-ontology.md)（下書きと公開版の形式は [D-6466](./docs/decisions/D-6466-semantic-layer-json.md) の JSON）に従い、記述は日本語が主（訳は `ontology_terms.json` の 1 つの対応表）、画面の説明・診断は平易な日本語、生成は best effort（推測で埋めない）、LLM に渡す意味層は業務の知識だけにする。
 
 ## コーディング規約
 

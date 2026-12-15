@@ -229,9 +229,9 @@ def test_playground_uses_published_profile_before_rerank_and_in_response(
     assert result.hits and all(
         hit.sources == ["rerank"] and hit.score == 0.84 for hit in result.hits
     )
-    assert "APP.ORDERS.ID" in result.llm_markdown
+    assert "APP.ORDERS.ID" in result.llm_context
     assert "CUSTOMER_ID" in result.model_dump_json()
-    assert "全範囲の指示" in result.llm_markdown
+    assert "全範囲の指示" in result.llm_context
     assert any("CUSTOMER_ID" in prompt for prompt in client.prompts)
 
 

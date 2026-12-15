@@ -29,7 +29,8 @@ def create_capability_router(runtime: Any, raise_error: Any) -> APIRouter:
 
             authorize_definition_operation(profile_id, principal_from_request(request))
             raise HTTPException(
-                410, "この独立した操作は廃止されました。Markdown オントロジーを使用してください。"
+                410,
+                "この独立した操作は廃止されました。オントロジー構築の公開版を使用してください。",
             )
         return ProfileOntologyCapabilityService(runtime())
 

@@ -777,7 +777,7 @@ async def test_public_preview_retrieves_by_question_and_ignores_historical_clien
     monkeypatch.setattr(service, "published_generation_ontology_context", retrieve)
     monkeypatch.setattr(service, "_generate_selected_engine", generate)
     async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
-        for extra in ({}, {"ontology_context": {"llm_markdown": "旧版の全文"}}):
+        for extra in ({}, {"ontology_context": {"llm_context": "旧版の全文"}}):
             response = await client.post(
                 "/api/nl2sql/preview",
                 json={
@@ -1440,7 +1440,7 @@ def test_job_empty_published_ontology_passes_none_to_generation(
     monkeypatch.setattr(
         ontology_router.ontology_runtime,
         "ontology_markdown_state",
-        lambda _profile_id: SimpleNamespace(published_markdown=""),
+        lambda _profile_id: SimpleNamespace(published_layer_json=""),
     )
 
     def fake_generate_selected_engine(*_args: Any, **kwargs: Any) -> GeneratedSql:
@@ -1494,10 +1494,10 @@ def test_job_applies_ontology_context_when_available(
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     _import_sample_with_profile(service)
-    published_markdown = "# 社員オントロジー\n\n- 社員は EMPLOYEE に対応する。"
+    published_layer_json = "# 社員オントロジー\n\n- 社員は EMPLOYEE に対応する。"
 
     monkeypatch.setattr(
-        service, "_job_published_ontology_markdown", lambda **_kwargs: published_markdown
+        service, "_job_published_ontology_markdown", lambda **_kwargs: published_layer_json
     )
     created = service.start_job(
         JobCreateRequest(
@@ -1512,7 +1512,9 @@ def test_job_applies_ontology_context_when_available(
     assert job.status == JobStatus.DONE
     assert job.result is not None
     assert job.result.engine_meta["ontology_context_applied"] is True
-    assert job.result.engine_meta["ontology_context_instruction_length"] == len(published_markdown)
+    assert job.result.engine_meta["ontology_context_instruction_length"] == len(
+        published_layer_json
+    )
 
 
 def test_select_ai_showprompt_uses_ontology_attributes(
@@ -1520,7 +1522,7 @@ def test_select_ai_showprompt_uses_ontology_attributes(
 ) -> None:
     adapter = _QuestionCaptureOracleAdapter(_FakeOracleDb())
     service = _OracleRuntimeNl2SqlService(adapter)
-    published_markdown = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
+    published_layer_json = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
     profile = service.create_profile(
         Nl2SqlProfile(
             id="ontology_showprompt_profile",
@@ -1529,7 +1531,7 @@ def test_select_ai_showprompt_uses_ontology_attributes(
         )
     )
     monkeypatch.setattr(
-        service, "_job_published_ontology_markdown", lambda **_kwargs: published_markdown
+        service, "_job_published_ontology_markdown", lambda **_kwargs: published_layer_json
     )
 
     created = service.start_job(
@@ -1556,7 +1558,7 @@ def test_select_ai_showprompt_uses_ontology_attributes(
         assert "値全体が一致する行" in instructions
         assert "包含、前方一致、後方一致" in instructions
         assert "確認済み Ontology コンテキスト" in instructions
-        assert published_markdown in instructions
+        assert published_layer_json in instructions
         assert "question_effective:" not in instructions
     assert job.result.engine_meta["select_ai_additional_instructions_applied"] is False
     assert job.result.engine_meta["select_ai_additional_instructions_length"] == 0
@@ -1567,7 +1569,7 @@ def test_select_ai_request_and_ontology_instructions_are_separate(
 ) -> None:
     adapter = _QuestionCaptureOracleAdapter(_FakeOracleDb())
     service = _OracleRuntimeNl2SqlService(adapter)
-    published_markdown = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
+    published_layer_json = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
     profile = service.create_profile(
         Nl2SqlProfile(
             id="ontology_request_profile",
@@ -1576,7 +1578,7 @@ def test_select_ai_request_and_ontology_instructions_are_separate(
         )
     )
     monkeypatch.setattr(
-        service, "_job_published_ontology_markdown", lambda **_kwargs: published_markdown
+        service, "_job_published_ontology_markdown", lambda **_kwargs: published_layer_json
     )
 
     created = service.start_job(
@@ -1603,7 +1605,7 @@ def test_select_ai_request_and_ontology_instructions_are_separate(
     assert instructions.index("今回の追加指示を適用する") < instructions.index(
         "確認済み Ontology コンテキストを参照する"
     )
-    assert published_markdown in instructions
+    assert published_layer_json in instructions
     assert job.result.engine_meta["select_ai_additional_instructions_applied"] is True
     assert job.result.engine_meta["select_ai_additional_instructions_length"] == len(
         "最新月だけを対象にする。"
@@ -1620,7 +1622,7 @@ def test_select_ai_agent_receives_published_markdown_in_user_prompt() -> None:
             allowed_tables=["INVOICES"],
         )
     )
-    published_markdown = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
+    published_layer_json = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
 
     generated = service._generate_oracle_sql(  # noqa: SLF001
         engine=Nl2SqlEngine.SELECT_AI_AGENT,
@@ -1629,7 +1631,7 @@ def test_select_ai_agent_receives_published_markdown_in_user_prompt() -> None:
         fallback_messages=[],
         meta={},
         learning_examples=[],
-        ontology_context=published_markdown,
+        ontology_context=published_layer_json,
     )
 
     assert generated.engine == Nl2SqlEngine.SELECT_AI_AGENT
@@ -1639,7 +1641,9 @@ def test_select_ai_agent_receives_published_markdown_in_user_prompt() -> None:
     assert "包含、前方一致、後方一致" in adapter.questions[0]
     assert "格納値と指定値をそのまま比較" in adapter.questions[0]
     assert "大文字と小文字を区別しない照合が求められた場合" in adapter.questions[0]
-    assert adapter.questions[0].endswith("確認済み Ontology コンテキスト:\n\n" + published_markdown)
+    assert adapter.questions[0].endswith(
+        "確認済み Ontology コンテキスト:\n\n" + published_layer_json
+    )
     assert "question_effective:" not in adapter.questions[0]
 
 
@@ -1652,7 +1656,7 @@ def test_enterprise_ai_direct_receives_published_markdown_in_context() -> None:
     service._enterprise_ai_client = fake_client  # noqa: SLF001
     profile = service.get_profile("sql_assist_sample")
     allowed = service.resolve_allowed_objects(profile.id, AllowedObjects())
-    published_markdown = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
+    published_layer_json = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
 
     generated = service._generate_enterprise_ai_direct_sql(  # noqa: SLF001
         question="請求金額を確認したい",
@@ -1663,13 +1667,13 @@ def test_enterprise_ai_direct_receives_published_markdown_in_context() -> None:
         meta={},
         learning_examples=[],
         catalog=service.get_catalog(),
-        ontology_context=published_markdown,
+        ontology_context=published_layer_json,
     )
 
     assert generated.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT
     assert len(fake_client.calls) == 1
     assert fake_client.calls[0]["context"].endswith(
-        "ontology_generation_context:\n" + published_markdown
+        "ontology_generation_context:\n" + published_layer_json
     )
     assert "question_effective:" not in fake_client.calls[0]["context"]
 
