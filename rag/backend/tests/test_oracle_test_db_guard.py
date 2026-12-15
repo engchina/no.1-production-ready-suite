@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
@@ -137,35 +136,51 @@ def test_oracle_db_fixture_fails_instead_of_skip_when_oracle_is_required(
         request.getfixturevalue("oracle_db")
 
 
-# 共有の開発の DB を使わない（#6478）。
-def _env(tmp_path: Path, dsn: str, user: str) -> Path:
-    (tmp_path / "platform").mkdir()
-    (tmp_path / "platform" / ".env").write_text(
-        f"PLATFORM_ORACLE_DSN={dsn}\nPLATFORM_ORACLE_USER={user}\n", encoding="utf-8"
-    )
-    start = tmp_path / ".claude" / "worktrees" / "w" / "rag" / "backend" / "tests" / "x.py"
-    start.parent.mkdir(parents=True)
-    return start
+# 共有の開発の DB（Autonomous Database）を使わない（#6478）。
+class _CloudServiceConnection:
+    def __init__(self, service: str | None) -> None:
+        self.service = service
+
+    def cursor(self) -> Any:
+        service = self.service
+
+        class _Cursor:
+            def execute(self, sql: str) -> None:
+                assert "CLOUD_SERVICE" in sql
+
+            def fetchone(self) -> tuple[str | None]:
+                return (service,)
+
+        return _Cursor()
+
+    def close(self) -> None:
+        pass
 
 
-def test_shared_dev_db_from_an_upper_checkout_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    start = _env(tmp_path, "dev_tp", "admin")
-    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_dsn", "dev_tp")
-    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_user", "ADMIN")
-    reason = _oracle_test_db.shared_dev_db_reason(start)
+@pytest.fixture
+def _uncached_autonomous_reason(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_dsn", "db")
+    monkeypatch.delenv(_oracle_test_db.ALLOW_AUTONOMOUS_ENV, raising=False)
+    _oracle_test_db.autonomous_db_reason.cache_clear()
+    yield
+    _oracle_test_db.autonomous_db_reason.cache_clear()
+
+
+@pytest.mark.usefixtures("_uncached_autonomous_reason")
+def test_autonomous_database_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_oracle_test_db, "_connect", lambda: _CloudServiceConnection("DWCS"))
+    reason = _oracle_test_db.autonomous_db_reason()
     assert reason is not None
-    assert "共有の開発の DB" in reason
+    assert "RAG_TEST_ALLOW_AUTONOMOUS=1" in reason
 
 
-@pytest.mark.parametrize(
-    ("dsn", "user"), [("localhost:1521/FREEPDB1", "ADMIN"), ("dev_tp", "APP"), ("", "")]
-)
-def test_other_databases_are_allowed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dsn: str, user: str
+@pytest.mark.usefixtures("_uncached_autonomous_reason")
+def test_free_database_and_explicitly_allowed_adb_are_used(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    start = _env(tmp_path, "dev_tp", "ADMIN")
-    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_dsn", dsn)
-    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_user", user)
-    assert _oracle_test_db.shared_dev_db_reason(start) is None
+    monkeypatch.setattr(_oracle_test_db, "_connect", lambda: _CloudServiceConnection(None))
+    assert _oracle_test_db.autonomous_db_reason() is None
+    _oracle_test_db.autonomous_db_reason.cache_clear()
+    monkeypatch.setattr(_oracle_test_db, "_connect", lambda: _CloudServiceConnection("DWCS"))
+    monkeypatch.setenv(_oracle_test_db.ALLOW_AUTONOMOUS_ENV, "1")
+    assert _oracle_test_db.autonomous_db_reason() is None

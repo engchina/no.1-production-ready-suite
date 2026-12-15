@@ -10,13 +10,11 @@
 from __future__ import annotations
 
 import importlib
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
-
-from dotenv import dotenv_values
 
 from app.clients.oracle import _init_oracle_client, _oracle_connect_kwargs
 from app.config import Settings
@@ -88,39 +86,48 @@ def close_cleanup_connection() -> None:
             connection.close()
 
 
-def shared_dev_db_reason(start: Path = Path(__file__)) -> str | None:
-    """接続先が repo の ``platform/.env`` の DB（共有の開発の DB）なら、使わない理由を返す。
+# 専用のテスト用の Autonomous Database を使うときだけ 1 にする（#6478）。
+ALLOW_AUTONOMOUS_ENV = "RAG_TEST_ALLOW_AUTONOMOUS"
 
-    テストは ``.env`` を読まない（#1972）が、``.env`` を環境変数に export すると共有の DB に
-    つながる。開始時の DDL と後始末（テストの開始時に無かった文書・KB をすべて消す）が他の利用者の
-    データに及ぶので使わない（#6478）。worktree から流しても、上の階層の checkout の ``.env`` と
-    比べる。
+
+@lru_cache(maxsize=1)
+def autonomous_db_reason() -> str | None:
+    """接続先が Autonomous Database なら、使わない理由を返す（#6478）。
+
+    テストは ``.env`` を読まない（#1972）が、``platform/.env`` を環境変数に export すると
+    共有の開発の DB（Autonomous Database）につながる。開始時の schema の更新と、後始末
+    （テストの開始時に無かった文書・KB をすべて消す）が他の利用者のデータに及ぶので使わない。
+    CI は Oracle AI Database Free（``CLOUD_SERVICE`` が空）なので当たらない。専用のテスト用の
+    ADB は ``RAG_TEST_ALLOW_AUTONOMOUS=1`` を付ける。
     """
-    dsn = _REAL_SETTINGS.oracle_dsn.strip()
-    user = _REAL_SETTINGS.oracle_user.strip().upper()
-    if not dsn:
+    if os.environ.get(ALLOW_AUTONOMOUS_ENV) == "1" or not _REAL_SETTINGS.oracle_dsn.strip():
         return None
-    for directory in start.resolve().parents:
-        env_file = directory / "platform" / ".env"
-        if not env_file.is_file():
-            continue
-        values = dotenv_values(env_file)
-        if (values.get("PLATFORM_ORACLE_DSN") or "").strip() == dsn and (
-            values.get("PLATFORM_ORACLE_USER") or ""
-        ).strip().upper() == user:
-            return (
-                f"接続先が {env_file} の共有の開発の DB です。RAG の実 Oracle のテストは、"
-                "開始時に schema を更新し、後始末で他の利用者の文書も消し得るので、"
-                "CI と同じ Oracle AI Database Free"
-                "（.github/scripts/oracle-free-ci.sh）で流してください（#6478）。"
-            )
-    return None
+    try:
+        connection = _connect()
+    except Exception:
+        return None
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT SYS_CONTEXT('USERENV', 'CLOUD_SERVICE') FROM dual")
+        service = cursor.fetchone()[0]
+    except Exception:
+        return None
+    finally:
+        connection.close()
+    if not service:
+        return None
+    return (
+        f"接続先が Autonomous Database（{service}）です。共有の開発の DB だと、RAG の実 Oracle の"
+        "テストは開始時に schema を更新し、後始末で他の利用者の文書も消し得ます。CI と同じ"
+        " Oracle AI Database Free（.github/scripts/oracle-free-ci.sh）で流してください。専用の"
+        f"テスト用の ADB なら {ALLOW_AUTONOMOUS_ENV}=1 を付けます（#6478）。"
+    )
 
 
 @lru_cache(maxsize=1)
 def db_available() -> bool:
-    """実 Oracle に接続できるかを 1 回だけ判定する。共有の開発の DB は使わない（#6478）。"""
-    if not _REAL_SETTINGS.oracle_dsn.strip() or shared_dev_db_reason() is not None:
+    """実 Oracle に接続できるかを 1 回だけ判定する。Autonomous Database は使わない（#6478）。"""
+    if not _REAL_SETTINGS.oracle_dsn.strip() or autonomous_db_reason() is not None:
         return False
     try:
         connection = _connect()
