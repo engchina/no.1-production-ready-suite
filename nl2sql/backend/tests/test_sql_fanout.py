@@ -444,3 +444,32 @@ def test_published_snapshot_carries_layer_keys_to_generation_context(
     assert {
         name: [sorted(k) for k in keys.confirmed] for name, keys in context.table_keys.items()
     } == {name: keys for name, keys in expected.items()}
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        (
+            "SELECT SUM(p.AMOUNT) FROM XP p JOIN XC c ON c.PARENT_ID = p.ID "
+            "WHERE c.ID = (SELECT MAX(c2.ID) FROM XC c2 WHERE c2.PARENT_ID = c.PARENT_ID)"
+        ),
+        (
+            "SELECT SUM(XP.AMOUNT) FROM XP JOIN XC ON XC.PARENT_ID = XP.ID "
+            "WHERE XC.ID = (SELECT MAX(ID) FROM XC)"
+        ),
+        (
+            "SELECT SUM(p.AMOUNT) FROM XP p JOIN XC c "
+            "ON c.PARENT_ID = p.ID AND c.ID = (SELECT 1 FROM DUAL)"
+        ),
+    ],
+)
+def test_scalar_subquery_correlated_to_bound_columns_passes(sql: str) -> None:
+    assert fanout_report(sql, TABLES).violations == []
+
+
+def test_subquery_correlated_to_unbound_column_still_violates() -> None:
+    sql = (
+        "SELECT SUM(p.AMOUNT) FROM XP p JOIN XC c ON c.PARENT_ID = p.ID "
+        "WHERE c.ID = (SELECT MAX(c2.ID) FROM XC c2 WHERE c2.KIND = c.KIND)"
+    )
+    assert fanout_report(sql, TABLES).violations

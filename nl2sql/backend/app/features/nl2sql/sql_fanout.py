@@ -173,7 +173,7 @@ def _check_scope(
     outer: dict[str, set[str]] = {}
     for join in select.args.get("joins") or []:
         joined = {alias: set(columns) for alias, columns in bound.items()}
-        for term in _conjuncts(join.args.get("on")):
+        for term in _conjuncts(join.args.get("on")) * 2:
             _bind(term, joined)
         for column in join.args.get("using") or []:
             token = identifier_token(column)
@@ -193,7 +193,7 @@ def _check_scope(
         and isinstance(term.this, exp.Column)
         and identifier_token(term.this.this) in outer.get(term.this.table, set())
     }
-    for term in _conjuncts(where.this if where is not None else None):
+    for term in _conjuncts(where.this if where is not None else None) * 2:
         _bind(term, bound)
 
     def uniqueness(alias: str) -> tuple[Uniqueness, str]:
@@ -260,7 +260,41 @@ def _bind(term: exp.Expression, bound: dict[str, set[str]]) -> None:
     for column, other in ((left, right), (right, left)):
         if not isinstance(column, exp.Column) or column.table not in bound:
             continue
-        # もう片側が自分の表の列を含まない式（別の表の列・関数で包んだ列・定数・bind・
-        # スカラーの部分問い合わせ）なら、相手の 1 行に対して自分の列の値は 1 つに定まる。
-        if all(c.table and c.table != column.table for c in other.find_all(exp.Column)):
+        # もう片側の式（別の表の列・関数で包んだ列・定数・bind・スカラーの部分問い合わせ）が
+        # 自分の表のうち結合で定まった列だけを参照するなら、自分の列の値は 1 つに定まる。
+        refs = _outer_columns(other)
+        if (
+            all(c.table for c in refs)
+            and {identifier_token(c.this) for c in refs if c.table == column.table}
+            <= bound[column.table]
+        ):
             bound[column.table].add(identifier_token(column.this))
+
+
+def _inside(child: exp.Expression, root: exp.Expression) -> bool:
+    node: exp.Expr | None = child
+    while node is not None:
+        if node is root:
+            return True
+        node = node.parent
+    return False
+
+
+def _outer_columns(node: exp.Expression) -> list[exp.Column]:
+    """式の列のうち、式の中の部分問い合わせ自身の表を指すものを除いた列。"""
+
+    columns = []
+    for column in node.find_all(exp.Column):
+        inner = False
+        select = column.find_ancestor(exp.Select)
+        while select is not None and _inside(select, node):
+            from_ = select.args.get("from_")
+            sources = [from_.this] if from_ is not None else []
+            sources += [join.this for join in select.args.get("joins") or []]
+            if column.table in {source.alias_or_name for source in sources}:
+                inner = True
+                break
+            select = select.find_ancestor(exp.Select)
+        if not inner:
+            columns.append(column)
+    return columns
