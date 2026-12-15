@@ -134,3 +134,53 @@ def test_oracle_db_fixture_fails_instead_of_skip_when_oracle_is_required(
 
     with pytest.raises(pytest.fail.Exception, match=message):
         request.getfixturevalue("oracle_db")
+
+
+# 共有の開発の DB（Autonomous Database）を使わない（#6478）。
+class _CloudServiceConnection:
+    def __init__(self, service: str | None) -> None:
+        self.service = service
+
+    def cursor(self) -> Any:
+        service = self.service
+
+        class _Cursor:
+            def execute(self, sql: str) -> None:
+                assert "CLOUD_SERVICE" in sql
+
+            def fetchone(self) -> tuple[str | None]:
+                return (service,)
+
+        return _Cursor()
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def _uncached_autonomous_reason(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr(_oracle_test_db._REAL_SETTINGS, "oracle_dsn", "db")
+    monkeypatch.delenv(_oracle_test_db.ALLOW_AUTONOMOUS_ENV, raising=False)
+    _oracle_test_db.autonomous_db_reason.cache_clear()
+    yield
+    _oracle_test_db.autonomous_db_reason.cache_clear()
+
+
+@pytest.mark.usefixtures("_uncached_autonomous_reason")
+def test_autonomous_database_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_oracle_test_db, "_connect", lambda: _CloudServiceConnection("DWCS"))
+    reason = _oracle_test_db.autonomous_db_reason()
+    assert reason is not None
+    assert "RAG_TEST_ALLOW_AUTONOMOUS=1" in reason
+
+
+@pytest.mark.usefixtures("_uncached_autonomous_reason")
+def test_free_database_and_explicitly_allowed_adb_are_used(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_oracle_test_db, "_connect", lambda: _CloudServiceConnection(None))
+    assert _oracle_test_db.autonomous_db_reason() is None
+    _oracle_test_db.autonomous_db_reason.cache_clear()
+    monkeypatch.setattr(_oracle_test_db, "_connect", lambda: _CloudServiceConnection("DWCS"))
+    monkeypatch.setenv(_oracle_test_db.ALLOW_AUTONOMOUS_ENV, "1")
+    assert _oracle_test_db.autonomous_db_reason() is None

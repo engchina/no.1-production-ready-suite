@@ -251,6 +251,9 @@ def oracle_db(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     from tests import _ai_stubs, _oracle_test_db
     from tests.support import TEST_REQUEST_HEADERS
 
+    autonomous_reason = _oracle_test_db.autonomous_db_reason()
+    if autonomous_reason is not None:
+        pytest.fail(autonomous_reason)
     if not _oracle_test_db.db_available():
         _skip_or_fail_oracle("実 Oracle AI Database に未到達のため統合テストをスキップします。")
     skip_reason = _oracle_test_db.schema_skip_reason()
