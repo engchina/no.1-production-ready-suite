@@ -262,7 +262,7 @@ def test_manifest_key_assignments() -> None:
     # 外部 Runtime の Binding の MCP は #754 で削除した（公開 path に残さない）。
     assert "/mcp/{binding_id}" not in PUBLIC_API_PATHS
     # 外部の MCP クライアントの入口（#1874）。`POST /mcp` は API キーで認証し（公開の操作に
-    # しない）、権限はツールごとに判定する。公開の操作は署名つきの URL のファイルの取得の
+    # しない）、権限はツールごとに判定する。公開の操作は短い URL のファイルの取得の
     # `GET /mcp` だけ（#6484）。
     assert ("POST", "/mcp") in API_KEY_API_OPERATIONS
     assert ("POST", "/mcp") not in OPEN_API_OPERATIONS

@@ -1,6 +1,6 @@
 ---
 title: "ログインと権限（#215 / #750）"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: agent
 created: 2026-09-27
@@ -113,7 +113,7 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 | `POST /agents/{id}/share-request`（#2523） | `agent.admin` / `agent.agents.build` | 持ち主だけ。公開した個人の業務 Agent の共有を申請する |
 | `POST /agents/{id}/share-request/approve`・`reject`（#2523） | `agent.admin` | 承認で組織の業務 Agent（持ち主なし）になる。却下は理由（必須）を持ち主に返す。承認前の個人の Agent はロールに割り当てられない（`PUT /security/roles/{id}/access` が 409） |
 | `GET /runs/{id}`・`/audit`・`/artifacts*`（成果物のファイルの `/artifacts/{artifact_id}/download` を含む。#5837）・`/figure-url` | `menu.runs` / `menu.approvals` / `menu.audit` | viewer 以上（監査は auditor）・ほかの利用者の Run は 404（§4.1。自分の会話の Run は読める）・範囲外は 403 |
-| `GET /mcp?file_token=…`（MCP の応答の `files[].download_url`。#6484） | なし（公開の操作。Cookie・API キーなし） | 署名・期限に加えて、発行した API キーが今も有効で、キーの持ち主が今も `agent.runs.view` / `agent.runs.operate` / `agent.admin` のどれかを持ち、Run を読めて業務 Agent がキーの範囲の中、成果物がその Run の渡せるファイルのときだけ返す（ほかは 404、期限切れの URL は 403、キーの回数の上限は 429。[mcp.md](./agents/mcp.md)） |
+| `GET /mcp?file=…`（MCP の応答の `files[].download_url`。#6484・#6486） | なし（公開の操作。Cookie・API キーなし） | ID の記録・期限に加えて、発行した API キーが今も有効で、キーの持ち主が今も `agent.runs.view` / `agent.runs.operate` / `agent.admin` のどれかを持ち、Run を読めて業務 Agent がキーの範囲の中、成果物がその Run の渡せるファイルのときだけ返す（ほかは 404、期限を過ぎた記録は 410、キーの回数の上限は 429。[mcp.md](./agents/mcp.md)） |
 | `GET /runs/{id}/events`（SSE） | `menu.runs` / `menu.approvals` | viewer 以上・ほかの利用者の Run は 404・範囲外は 403 |
 | `GET /runs/{id}/trace`（チャットと実行の詳細の処理の経過。共通の span の表の snapshot。#1359・#3226） | `menu.chat` / `menu.runs` / `menu.approvals` / `menu.audit` | viewer 以上・ほかの利用者の Run は 404・範囲外は 403。span は Run を実行した利用者の span だけ（system_admin は同じ trace の全員の span） |
 | `POST /runs`・`/runs/{id}/cancel`・`resume`・`replay`・`/runs/{id}/confirmations/{id}`・`PUT /runs/{id}/feedback` | `agent.runs.operate` / `agent.admin` | operator・ほかの利用者の Run・会話は 404（system_admin は全員。§4.1）・範囲外は 403・新しい Run は操作した利用者の Run |

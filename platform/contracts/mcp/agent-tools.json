@@ -196,7 +196,7 @@
             "type": "object"
           },
           "RunFileOutput": {
-            "description": "Run が作ったファイル（#5837。中身は MCP の応答に載せず、署名つきの URL で取る。#6484）。",
+            "description": "Run が作ったファイル（#5837。中身は MCP の応答に載せず、短い URL で取る。#6484・#6486）。",
             "properties": {
               "file_name": {
                 "title": "File Name",
@@ -221,7 +221,7 @@
                   }
                 ],
                 "default": null,
-                "description": "ファイルを取る URL。認証の header・Cookie なしで GET する。expires_at を過ぎたら使えないので、agent_get_run で取り直す。取れない構成では null。",
+                "description": "ファイルを取る URL。認証の header・Cookie なしで GET する。そのまま使い、書き換えない。取れない（404・410）ときは agent_get_run で取り直す。取れない構成では null。",
                 "title": "Download Url"
               },
               "expires_at": {
@@ -388,7 +388,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 7,
+            "default": 8,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -766,7 +766,7 @@
             "type": "object"
           },
           "RunFileOutput": {
-            "description": "Run が作ったファイル（#5837。中身は MCP の応答に載せず、署名つきの URL で取る。#6484）。",
+            "description": "Run が作ったファイル（#5837。中身は MCP の応答に載せず、短い URL で取る。#6484・#6486）。",
             "properties": {
               "file_name": {
                 "title": "File Name",
@@ -791,7 +791,7 @@
                   }
                 ],
                 "default": null,
-                "description": "ファイルを取る URL。認証の header・Cookie なしで GET する。expires_at を過ぎたら使えないので、agent_get_run で取り直す。取れない構成では null。",
+                "description": "ファイルを取る URL。認証の header・Cookie なしで GET する。そのまま使い、書き換えない。取れない（404・410）ときは agent_get_run で取り直す。取れない構成では null。",
                 "title": "Download Url"
               },
               "expires_at": {
@@ -958,7 +958,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 7,
+            "default": 8,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1246,7 +1246,7 @@
             "type": "object"
           },
           "RunFileOutput": {
-            "description": "Run が作ったファイル（#5837。中身は MCP の応答に載せず、署名つきの URL で取る。#6484）。",
+            "description": "Run が作ったファイル（#5837。中身は MCP の応答に載せず、短い URL で取る。#6484・#6486）。",
             "properties": {
               "file_name": {
                 "title": "File Name",
@@ -1271,7 +1271,7 @@
                   }
                 ],
                 "default": null,
-                "description": "ファイルを取る URL。認証の header・Cookie なしで GET する。expires_at を過ぎたら使えないので、agent_get_run で取り直す。取れない構成では null。",
+                "description": "ファイルを取る URL。認証の header・Cookie なしで GET する。そのまま使い、書き換えない。取れない（404・410）ときは agent_get_run で取り直す。取れない構成では null。",
                 "title": "Download Url"
               },
               "expires_at": {
@@ -1438,7 +1438,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 7,
+            "default": 8,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"

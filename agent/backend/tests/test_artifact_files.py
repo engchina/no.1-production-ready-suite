@@ -5,8 +5,9 @@
   3 つだけ）。
 - 中身（バイト列・base64）が Run の JSON・一覧・イベント・ツールの結果・MCP の結果に載らないこと。
 - MCP の Run の結果に、ファイルの一覧（名前・形式・大きさ）と受け取り方が載ること。
-- MCP の結果の署名つきの URL（#6484）で、Cookie・API キーなしにファイルを取れること。期限切れ・
-  改ざん・別の Run / 成果物 / キー・範囲の外・削除したキーのトークンは拒否されること。
+- MCP の結果の短い URL（#6484・#6486）で、Cookie・API キーなしにファイルを取れること。期限切れ
+  （410）・無い ID・別の Run / 成果物 / キー・範囲の外・削除したキーは拒否されること（404）。
+  URL のホストは API Gateway の header か `PLATFORM_PUBLIC_BASE_URL` から作ること。
 - ダウンロードの API は Run を見られる利用者だけ（ほかの利用者は Run の詳細と同じ 404）。
 - Run の行を消すと、ファイルも消えること（Oracle は偽の表 `checkpoint_support`）。
 
@@ -18,6 +19,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import re
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -43,11 +45,18 @@ from app.features.agent.artifact_file_store import (
     safe_file_name,
     save_tool_file,
 )
-from app.features.agent.mcp_file_url import issue_file_token
+from app.features.agent.mcp_file_url import (
+    FILE_LINK_PURGE_AFTER_SECONDS,
+    FileLink,
+    link_hash,
+    new_link,
+)
 from app.features.agent.mcp_server import (
     FILE_URL_EXPIRED_MESSAGE,
+    FILE_URL_INVALID_MESSAGE,
     FILES_DOWNLOAD_MESSAGE,
     FILES_SCREEN_MESSAGE,
+    GATEWAY_MCP_URL_HEADER,
     run_output,
 )
 from app.features.agent.runtime import (
@@ -60,6 +69,7 @@ from app.features.agent.runtime import (
     RunEventType,
     RunState,
     RunStatus,
+    get_runtime_repository,
     runtime_repository,
 )
 from app.features.agent.runtime_checkpoint_store import RUN, write_entities
@@ -77,8 +87,6 @@ XLSX, DOCX, PPTX, MARKDOWN = FILE_ARTIFACT_EXTENSIONS
 MARKER = b"synthetic-file-marker-5837"
 # 合成のファイル（zip の署名で始まる。中身は目印の繰り返し）。
 DATA = b"PK\x03\x04" + MARKER * 64
-# 署名つきの URL の鍵（合成。共通 `.env` の PLATFORM_SERVICE_TOKEN_SECRET）。
-SECRET = "synthetic-service-token-secret-6484-0123456789"
 
 
 def _leaks(text: str) -> bool:
@@ -397,9 +405,7 @@ class People:
 @pytest.fixture
 def people(monkeypatch: MonkeyPatch) -> Iterator[People]:
     auth = enable_production_auth(monkeypatch)
-    monkeypatch.setattr(get_settings(), "app_service_token_secret", SECRET)
     monkeypatch.setattr(get_settings(), "app_public_base_url", "")
-    monkeypatch.setattr(get_settings(), "agent_mcp_public_url", "")
     suffix = uuid4().hex[:8]
     agent_id = f"agent5837-{suffix}"
     runtime_repository.create_agent(
@@ -551,7 +557,7 @@ def _api_key(
     return data["token"], data["key"]["id"]
 
 
-def _mcp_get_run_response(token: str, run_id: str) -> Any:
+def _mcp_get_run_response(token: str, run_id: str, **headers: str) -> Any:
     return client.post(
         "/api/mcp",
         json={
@@ -560,20 +566,29 @@ def _mcp_get_run_response(token: str, run_id: str) -> Any:
             "method": "tools/call",
             "params": {"name": "agent_get_run", "arguments": {"run_id": run_id, "wait_seconds": 0}},
         },
-        headers={"authorization": f"Bearer {token}"},
+        headers={"authorization": f"Bearer {token}", **headers},
     )
 
 
-def _file_token(url: str) -> str:
-    return parse_qs(urlsplit(url).query)["file_token"][0]
+def _link_id(url: str) -> str:
+    return parse_qs(urlsplit(url).query)["file"][0]
 
 
-def _fetch(token: str) -> Any:
-    """Cookie・API キーを付けずに、署名つきの URL を GET する。"""
-    return client.get(f"/api/mcp?file_token={token}")
+def _issue(run_id: str, artifact_id: str, key_id: str, subject: str, expires_in: int = 900) -> str:
+    """記録を直接足した ID（`_file_link` が作るものと同じ形）。"""
+    link_id, hashed = new_link()
+    runtime_repository.save_file_link(
+        hashed, FileLink(run_id, artifact_id, key_id, subject, int(time.time()) + expires_in)
+    )
+    return link_id
 
 
-def test_mcp_run_result_returns_a_signed_url_instead_of_the_content(people: People) -> None:
+def _fetch(link_id: str) -> Any:
+    """Cookie・API キーを付けずに、ファイルの URL を GET する。"""
+    return client.get(f"/api/mcp?file={quote(link_id, safe='')}")
+
+
+def test_mcp_run_result_returns_a_short_url_instead_of_the_content(people: People) -> None:
     run_id, _ = _run_with_file(people)
     token, _ = _api_key(people)
 
@@ -585,7 +600,7 @@ def test_mcp_run_result_returns_a_signed_url_instead_of_the_content(people: Peop
     assert not _leaks(response.text)
     # ファイルの一覧と受け取り方は、モデルの回答の文に頼らずコードで載せる。
     output = result["structuredContent"]
-    assert output["schema_version"] == 7
+    assert output["schema_version"] == 8
     assert output["answer"] == "合成の回答"
     [file] = output["files"]
     assert {key: file[key] for key in ("file_name", "mime_type", "size_bytes")} == {
@@ -593,8 +608,9 @@ def test_mcp_run_result_returns_a_signed_url_instead_of_the_content(people: Peop
         "mime_type": XLSX,
         "size_bytes": len(DATA),
     }
-    # 起点の設定が無ければ、要求を受けた MCP の入口の URL（#6484）。期限は既定 15 分。
-    assert file["download_url"].startswith("http://testserver/api/mcp?file_token=")
+    # URL は 20 文字のランダムな ID だけを持つ（#6486。写し間違えやすい構造を含めない）。起点の
+    # 設定が無ければ、要求を受けた MCP の入口の URL。期限は既定 15 分。
+    assert re.fullmatch(r"http://testserver/api/mcp\?file=[0-9A-Za-z]{20}", file["download_url"])
     expires_at = datetime.fromisoformat(file["expires_at"])
     assert 0 < (expires_at - datetime.now(UTC)).total_seconds() <= 900
     assert output["message"].endswith(FILES_DOWNLOAD_MESSAGE)
@@ -610,62 +626,73 @@ def test_mcp_run_result_returns_a_signed_url_instead_of_the_content(people: Peop
     assert fetched.headers["cache-control"] == "private, no-store"
     assert fetched.headers["referrer-policy"] == "no-referrer"
     assert fetched.headers["content-disposition"] == attachment_disposition("集計 表.xlsx")
-    # URL・トークンは Run の記録（イベント・監査の元）に残さない。
-    file_token = _file_token(file["download_url"])
-    assert file_token not in runtime_repository.get_run(run_id).model_dump_json()
+    # URL・ID は Run の記録（イベント・監査の元）に残さず、ID の記録は sha256 だけを持つ。
+    link_id = _link_id(file["download_url"])
+    assert link_id not in runtime_repository.get_run(run_id).model_dump_json()
     audit = client.get(f"/api/runs/{run_id}/audit", headers=login(people.logins["owner"]))
-    assert audit.status_code == 200 and file_token not in audit.text
+    assert audit.status_code == 200 and link_id not in audit.text
+    stored = runtime_repository.file_link(hashlib.sha256(link_id.encode()).hexdigest())
+    assert stored is not None and link_id not in repr(stored)
+    # 呼ぶたびに別の ID（前の ID も期限の内は使える）。
+    [again] = _mcp_get_run_response(token, run_id).json()["result"]["structuredContent"]["files"]
+    assert _link_id(again["download_url"]) != link_id
+    assert client.get(file["download_url"]).status_code == 200
 
 
-def test_signed_url_origin_follows_the_public_url_settings(
+def test_short_url_host_follows_the_gateway_header_or_the_public_url(
     people: People, monkeypatch: MonkeyPatch
 ) -> None:
     run_id, _ = _run_with_file(people)
     token, _ = _api_key(people)
-    settings = get_settings()
 
-    monkeypatch.setattr(settings, "app_public_base_url", "https://suite.example.test/")
-    [by_base] = _mcp_get_run_response(token, run_id).json()["result"]["structuredContent"]["files"]
-    monkeypatch.setattr(
-        settings, "agent_mcp_public_url", "https://gw.example.test/suite/agent/api/mcp/"
+    def url(**headers: str) -> str:
+        response = _mcp_get_run_response(token, run_id, **headers)
+        [file] = response.json()["result"]["structuredContent"]["files"]
+        return str(file["download_url"]).split("?")[0]
+
+    monkeypatch.setattr(get_settings(), "app_public_base_url", "https://suite.example.test/")
+    gateway = "https://gw.example.test/suite/agent/api/mcp"
+
+    # Compute へ直接来た呼び出しは、API キーの画面の接続先と同じ `/agent/api/mcp`（#6484）。
+    assert url() == "https://suite.example.test/agent/api/mcp"
+    # API Gateway が付ける header があれば、Gateway の公開のホスト（#6486）。
+    assert url(**{GATEWAY_MCP_URL_HEADER: gateway}) == gateway
+    assert url(**{GATEWAY_MCP_URL_HEADER: "https://gw.example.test:8443/agent/api/mcp"}) == (
+        "https://gw.example.test:8443/agent/api/mcp"
     )
-    [by_mcp] = _mcp_get_run_response(token, run_id).json()["result"]["structuredContent"]["files"]
+    # 形の合わない値は使わない（https でない・別の path・userinfo・query・fragment・空白）。
+    for value in (
+        "http://gw.example.test/suite/agent/api/mcp",
+        "https://gw.example.test/suite/other/api/mcp",
+        "https://gw.example.test/suite/agent/api/mcp/",
+        "https://user@gw.example.test/suite/agent/api/mcp",
+        "https://gw.example.test/suite/agent/api/mcp?x=1",
+        "https://gw.example.test/suite/agent/api/mcp#x",
+        "https://gw example.test/suite/agent/api/mcp",
+        "javascript:alert(1)",
+    ):
+        assert url(**{GATEWAY_MCP_URL_HEADER: value}) == "https://suite.example.test/agent/api/mcp"
 
-    # API キーの画面の接続先と同じ `/agent/api/mcp`、API Gateway の URL があればそちら（#6484）。
-    assert by_base["download_url"].startswith(
-        "https://suite.example.test/agent/api/mcp?file_token="
-    )
-    assert by_mcp["download_url"].startswith(
-        "https://gw.example.test/suite/agent/api/mcp?file_token="
-    )
 
-
-def test_signed_url_is_not_returned_without_a_signing_key(
+def test_short_url_is_not_returned_when_the_link_cannot_be_stored(
     people: People, monkeypatch: MonkeyPatch
 ) -> None:
-    run_id, artifact_id = _run_with_file(people)
-    token, key_id = _api_key(people)
-    monkeypatch.setattr(get_settings(), "app_service_token_secret", "")
+    run_id, _ = _run_with_file(people)
+    token, _ = _api_key(people)
 
+    def refuse(_hashed: str, _link: FileLink) -> None:
+        raise RuntimeError("ORA-00942: table or view does not exist")
+
+    monkeypatch.setattr(get_runtime_repository(), "save_file_link", refuse)
     output = _mcp_get_run_response(token, run_id).json()["result"]["structuredContent"]
     [file] = output["files"]
 
-    # 鍵が無い構成では URL を作らず、画面のダウンロードを案内する（fail closed）。
+    # 記録の表が無い（migration の適用の前）なら URL を返さず、画面のダウンロードを案内する。
     assert (file["download_url"], file["expires_at"]) == (None, None)
     assert output["message"].endswith(FILES_SCREEN_MESSAGE)
-    issued = issue_file_token(
-        SECRET,
-        run_id=run_id,
-        artifact_id=artifact_id,
-        key_id=key_id,
-        subject=people.owner,
-        ttl_seconds=900,
-    )
-    assert issued is not None
-    assert _fetch(issued[0]).status_code == 404
 
 
-def test_get_without_a_file_token_is_not_allowed(people: People) -> None:
+def test_get_without_a_file_link_is_not_allowed(people: People) -> None:
     response = client.get("/api/mcp")
 
     # MCP の SSE の stream は持たない（#6484 の前と同じ 405）。
@@ -673,52 +700,36 @@ def test_get_without_a_file_token_is_not_allowed(people: People) -> None:
     assert response.headers["allow"] == "POST"
 
 
-def test_signed_url_rejects_expired_and_tampered_tokens(people: People) -> None:
+def test_short_url_rejects_expired_and_unknown_links(people: People) -> None:
     run_id, artifact_id = _run_with_file(people)
     token, key_id = _api_key(people)
     [file] = _mcp_get_run_response(token, run_id).json()["result"]["structuredContent"]["files"]
-    valid = _file_token(file["download_url"])
-    version, body, signature = valid.split(".")
-    flipped = signature[:-1] + ("A" if signature[-1] != "A" else "B")
-    other_body = base64.urlsafe_b64encode(b'{"run":"x"}').decode().rstrip("=")
-    expired = issue_file_token(
-        SECRET,
-        run_id=run_id,
-        artifact_id=artifact_id,
-        key_id=key_id,
-        subject=people.owner,
-        ttl_seconds=60,
-        now=time.time() - 120,
-    )
-    other_secret = issue_file_token(
-        "another-synthetic-secret-6484-0123456789",
-        run_id=run_id,
-        artifact_id=artifact_id,
-        key_id=key_id,
-        subject=people.owner,
-        ttl_seconds=900,
-    )
-    assert expired is not None and other_secret is not None
+    valid = _link_id(file["download_url"])
+    flipped = valid[:-1] + ("A" if valid[-1] != "A" else "B")
+    expired = _issue(run_id, artifact_id, key_id, people.owner, expires_in=-1)
 
     assert _fetch(valid).status_code == 200
-    response = _fetch(expired[0])
+    # 期限を過ぎた記録は 410（取り直しを案内）。無い ID とは分けて返す（#6486）。
+    response = _fetch(expired)
     assert (response.status_code, response.json()["error_messages"]) == (
-        403,
+        410,
         [FILE_URL_EXPIRED_MESSAGE],
     )
-    for tampered in (
-        f"{version}.{body}.{flipped}",
-        f"{version}.{other_body}.{signature}",
-        f"x1.{body}.{signature}",
-        f"{body}.{signature}",
-        other_secret[0],
-        "not-a-token",
+    for unknown in (
+        flipped,
+        valid[:-1],
+        valid + "A",
+        valid.lower() if valid.lower() != valid else valid.upper(),
+        "x" * 20,
+        "not-a-link-id-000000",
         # 誰でも送れる query。ASCII でない値も 500 にせず無効として扱う。
-        f"{version}.あ.{signature}",
-        f"{version}.{body}.署名",
+        "あ" * 20,
     ):
-        response = _fetch(tampered)
-        assert response.status_code == 404, tampered
+        response = _fetch(unknown)
+        assert (response.status_code, response.json()["error_messages"]) == (
+            404,
+            [FILE_URL_INVALID_MESSAGE],
+        ), unknown
         assert not _leaks(response.text)
 
 
@@ -740,16 +751,8 @@ def test_signed_url_is_bound_to_its_run_artifact_and_key(people: People) -> None
             "subject": people.owner,
             **changes,
         }
-        issued = issue_file_token(
-            SECRET,
-            run_id=claims["run_id"],
-            artifact_id=claims["artifact_id"],
-            key_id=claims["key_id"],
-            subject=claims["subject"],
-            ttl_seconds=900,
-        )
-        assert issued is not None
-        return int(_fetch(issued[0]).status_code)
+        link = _issue(claims["run_id"], claims["artifact_id"], claims["key_id"], claims["subject"])
+        return int(_fetch(link).status_code)
 
     assert fetch() == 200
     # 別の Run の成果物・Run に無い成果物・ファイルでない成果物は取れない。
@@ -798,16 +801,8 @@ def test_signed_url_respects_the_agent_scope_and_products_of_the_key(people: Peo
     _, rag_only = _api_key(people, products=["rag"])
 
     def fetch(key_id: str) -> int:
-        issued = issue_file_token(
-            SECRET,
-            run_id=run_id,
-            artifact_id=artifact_id,
-            key_id=key_id,
-            subject=people.owner,
-            ttl_seconds=900,
-        )
-        assert issued is not None
-        return int(_fetch(issued[0]).status_code)
+        link = _issue(run_id, artifact_id, key_id, people.owner)
+        return int(_fetch(link).status_code)
 
     # キーの業務 Agent の範囲の外の Run・agent を使えないキーは取れない。
     assert fetch(out_of_scope) == 404
@@ -820,18 +815,10 @@ def test_signed_url_counts_toward_the_call_limit_of_the_key(
     """ファイルの取得もキーの呼び出しの回数に数え、上限は 429 と Retry-After で返す（#6484）。"""
     run_id, artifact_id = _run_with_file(people)
     _, key_id = _api_key(people)
-    issued = issue_file_token(
-        SECRET,
-        run_id=run_id,
-        artifact_id=artifact_id,
-        key_id=key_id,
-        subject=people.owner,
-        ttl_seconds=900,
-    )
-    assert issued is not None
+    link = _issue(run_id, artifact_id, key_id, people.owner)
     monkeypatch.setattr(get_settings(), "app_api_key_calls_per_minute", 1)
 
-    first, second = _fetch(issued[0]), _fetch(issued[0])
+    first, second = _fetch(link), _fetch(link)
 
     assert first.status_code == 200
     assert second.status_code == 429
@@ -845,17 +832,9 @@ def test_signed_url_needs_the_permission_to_read_runs(people: People) -> None:
     """
     run_id, artifact_id = _run_with_file(people, people.no_permission)
     _, key_id = _api_key(people, "no_permission")
-    issued = issue_file_token(
-        SECRET,
-        run_id=run_id,
-        artifact_id=artifact_id,
-        key_id=key_id,
-        subject=people.no_permission,
-        ttl_seconds=900,
-    )
-    assert issued is not None
+    link = _issue(run_id, artifact_id, key_id, people.no_permission)
 
-    response = _fetch(issued[0])
+    response = _fetch(link)
 
     assert response.status_code == 404
     assert not _leaks(response.text)
@@ -998,21 +977,13 @@ def test_files_are_delivered_once_the_run_completes(people: People) -> None:
 def test_signed_url_does_not_deliver_files_of_an_unfinished_run(people: People) -> None:
     run_id, artifact_id = _run_with_unfinished_file(people, RunStatus.RUNNING)
     _, key_id = _api_key(people)
-    issued = issue_file_token(
-        SECRET,
-        run_id=run_id,
-        artifact_id=artifact_id,
-        key_id=key_id,
-        subject=people.owner,
-        ttl_seconds=900,
-    )
-    assert issued is not None
+    link = _issue(run_id, artifact_id, key_id, people.owner)
 
     # 画面と同じく、完了した Run のファイルだけを渡す（#5950）。
     assert _mcp_get_run(people, run_id)["files"] == []
-    assert _fetch(issued[0]).status_code == 404
+    assert _fetch(link).status_code == 404
     _set_status(run_id, RunStatus.COMPLETED)
-    assert _fetch(issued[0]).content == DATA
+    assert _fetch(link).content == DATA
 
 
 def test_cancel_response_does_not_deliver_the_files(people: People) -> None:
@@ -1068,6 +1039,39 @@ def test_oracle_stores_the_content_outside_the_run_row() -> None:
     # 別のプロセス（同じ保存先を読み込んだ repository）からも読める。
     other = AgentRuntimeOracleCheckpointRepository(connect_factory=table.connect)
     assert other.read_artifact_file(run_id, artifact.id).data == DATA
+
+
+def test_file_links_keep_only_the_hash_and_drop_the_stale_ones() -> None:
+    """短い URL の記録は ID の sha256 で引き、期限を 1 日過ぎた記録は足すときに消す（#6486）。
+
+    Oracle は `AGENT_RUNTIME_FILE_LINKS`（別のプロセスも引ける）、memory はメモリ。
+    """
+    now = int(time.time())
+    stale = FileLink(
+        "run-a", "artifact-0", "key-1", "user-1", now - FILE_LINK_PURGE_AFTER_SECONDS - 1
+    )
+    expired = FileLink("run-a", "artifact-1", "key-1", "user-1", now - 60)
+    link_id, hashed = new_link()
+    link = FileLink("run-a", "artifact-2", "key-1", "user-1", now + 900)
+    table = CheckpointTable()
+    oracle = AgentRuntimeOracleCheckpointRepository(connect_factory=table.connect)
+    memory = AgentRuntimeRepository(snapshot_path=None)
+
+    for repository in (oracle, memory):
+        repository.save_file_link("0" * 64, stale)
+        repository.save_file_link("1" * 64, expired)
+        repository.save_file_link(hashed, link)
+
+        assert repository.file_link(link_hash(link_id) or "") == link
+        assert repository.file_link("0" * 64) is None
+        # 期限を過ぎて 1 日の内は残す（「期限切れ」と「無い」を分けて返す）。
+        assert repository.file_link("1" * 64) == expired
+        assert repository.file_link(link_hash(new_link()[0]) or "") is None
+
+    assert set(table.links) == {("default", "1" * 64), ("default", hashed)}
+    assert link_id not in repr(table.links) and link_id not in repr(memory._file_links)
+    other = AgentRuntimeOracleCheckpointRepository(connect_factory=table.connect)
+    assert other.file_link(hashed) == link
 
 
 def test_oracle_deletes_the_files_with_the_run_row() -> None:

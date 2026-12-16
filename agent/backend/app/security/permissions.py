@@ -323,8 +323,8 @@ API_KEY_API_PATHS = frozenset({MCP_API_PATH})
 API_KEY_API_OPERATIONS = frozenset({("POST", MCP_API_PATH)})
 # 公開 path。`/ready/database` は画面の DB ゲートがログイン前に使う（接続先・資格情報は返さない。
 # #325）。外部 Runtime の Binding の MCP（`/mcp/{binding_id}`）は #754 で削除した。
-# `/mcp` が公開なのは `GET` だけ（下の `OPEN_API_OPERATIONS`）。`GET /mcp?file_token=…` は、
-# MCP の応答が返した署名つきの URL で成果物のファイルを取る（#6484。認可はトークンと、発行した
+# `/mcp` が公開なのは `GET` だけ（下の `OPEN_API_OPERATIONS`）。`GET /mcp?file=…` は、
+# MCP の応答が返した短い URL で成果物のファイルを取る（#6484・#6486。認可は ID の記録と、発行した
 # キーの今の状態で `mcp_server.download_run_file` が確かめる）。
 PUBLIC_API_PATHS = frozenset({"/health", "/ready", "/ready/database", "/auth/login", MCP_API_PATH})
 # ログインだけで使える（メニュー権限を要しない）path。自分の API キーの発行・一覧・削除（#1874）。
@@ -341,7 +341,7 @@ OPEN_API_OPERATIONS = frozenset(
         ("GET", "/auth/me"),
         ("POST", "/auth/logout"),
         ("POST", "/auth/password/change"),
-        # MCP の署名つきの URL のファイルの取得（#6484）。Cookie・API キーなしで、トークンで
+        # MCP の短い URL のファイルの取得（#6484・#6486）。Cookie・API キーなしで、ID の記録で
         # 判定する。
         ("GET", MCP_API_PATH),
         ("GET", "/account/api-keys"),

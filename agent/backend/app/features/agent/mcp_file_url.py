@@ -1,60 +1,47 @@
-"""外部の MCP クライアントが Run の作ったファイルを取る、期限つきの署名つき URL（#6484）。
+"""外部の MCP クライアントが Run の作ったファイルを取る、期限つきの短い URL（#6484・#6486）。
 
 API キーで `POST /api/mcp` を呼ぶ外部のクライアントは Cookie を持たず、画面のダウンロードの API
 （`/api/runs/{id}/artifacts/{id}/download`）を使えない。`RunOutput.files[]` に、Cookie・API キー
 なしで `GET` できる URL（`download_url`）と期限（`expires_at`）を返す。
 
-- **方式**: Suite が署名したトークン（HMAC-SHA256。stateless）。ファイルの中身は Run の保存先
-  （Oracle の BLOB・メモリ）にあり Object Storage に無いので、PAR は使わない。状態を持たないので、
-  複数の worker・再起動でも検証できる（RAG の図・原文のプレビューの URL と同じ形。
-  `rag/backend/app/rag/signed_url.py`）。
-- **鍵**: 共通 `.env` の `PLATFORM_SERVICE_TOKEN_SECRET` から HKDF-SHA256 で用途を区別して導く
-  （サービストークン・RAG の URL のトークンとしては使えず、その逆もできない）。鍵が無い・短い
-  構成では URL を作らない（fail closed）。
-- **縛るもの**: Run・成果物・発行した API キー・利用者・期限。トークンは「読んでよい対象」を縛る
-  だけで権限は持たない。取得のたびに、キーの今の状態と Run を読めるかを確かめ直す
-  （`mcp_server.download_run_file`）。
-- **入口**: MCP の入口と同じ path の `GET /api/mcp?file_token=<token>`。API Gateway が転送する
-  のは `/<製品>/api/mcp` だけなので、Gateway 経由でも届く。トークンは base64url と `.` だけで、
-  query に入れても符号化は要らない。
-- **残さない**: URL・トークンは Run・イベント・監査・ログに保存しない（Nginx の access log は
-  query を記録しない。`platform/templates/nginx/logging.conf`）。
+- **方式**: URL は短いランダムな ID（`FILE_LINK_ID_LENGTH` 文字の base62。約 119 bit）だけを持ち、
+  サーバが ID の記録（Run・成果物・発行した API キー・キーの持ち主・期限）を持つ。LLM が URL を
+  写すときに書き換えやすい構造（署名つきのトークンの JSON・時刻。#6486 の前の形）を含めない。
+  ファイルの中身は Run の保存先（Oracle の BLOB・メモリ）にあり Object Storage に無いので、PAR は
+  使わない。
+- **記録**: Run の保存先に持つ（Oracle は `AGENT_RUNTIME_FILE_LINKS`、memory は repository の
+  メモリ）。複数の worker・再起動でも引ける。ID そのものは持たず sha256 だけを持つ（表が漏れても
+  URL を作れない）。期限を `FILE_LINK_PURGE_AFTER_SECONDS` 過ぎた記録は、記録を足すときに消す。
+- **縛るもの**: 記録は「読んでよい対象」を縛るだけで権限は持たない。取得のたびに、キーの今の状態と
+  Run を読めるかを確かめ直す（`mcp_server.download_run_file`）。
+- **入口**: MCP の入口と同じ path の `GET /api/mcp?file=<ID>`。API Gateway が転送するのは
+  `/<製品>/api/mcp` だけなので、Gateway 経由でも届く。
+- **残さない**: URL・ID は Run・イベント・監査・ログに保存しない（Nginx の access log は query を
+  記録しない。`platform/templates/nginx/logging.conf`）。
 """
 
 from __future__ import annotations
 
-import base64
-import binascii
 import hashlib
-import hmac
-import json
-import time
+import re
+import secrets
+import string
 from dataclasses import dataclass
+from typing import Any
 
-# URL の期限の範囲（秒。設定 `AGENT_MCP_FILE_URL_TTL_SECONDS` の範囲と同じ）。
-FILE_URL_MIN_TTL_SECONDS = 60
-FILE_URL_MAX_TTL_SECONDS = 3600
-# 発行時刻が未来に寄っているときに許す秒数（worker 間の時計のずれ）。
-FILE_URL_LEEWAY_SECONDS = 30
-FILE_URL_MIN_SECRET_LENGTH = 32
-# query の名前（`GET /api/mcp?file_token=…`）。
-FILE_TOKEN_QUERY = "file_token"  # nosec B105 - query の名前で秘密ではない
-_TOKEN_VERSION = "af1"  # nosec B105 - トークンの形式の版で秘密ではない
-_HKDF_SALT = b"production-ready-agent"
-_HKDF_INFO = b"agent-mcp-file-url-v1"
-
-
-class FileUrlTokenError(ValueError):
-    """トークンが無効（改ざん・形式の誤り・別の用途）か、期限切れ。"""
-
-    def __init__(self, *, expired: bool = False) -> None:
-        super().__init__("file token expired" if expired else "file token invalid")
-        self.expired = expired
+FILE_LINK_TABLE = "AGENT_RUNTIME_FILE_LINKS"
+# query の名前（`GET /api/mcp?file=…`）。
+FILE_LINK_QUERY = "file"
+FILE_LINK_ID_LENGTH = 20
+# 期限を過ぎた記録を残す秒数（この間は「期限切れ」と「無い」を分けて返す）。
+FILE_LINK_PURGE_AFTER_SECONDS = 86400
+_ALPHABET = string.ascii_letters + string.digits
+_LINK_ID = re.compile(rf"[0-9A-Za-z]{{{FILE_LINK_ID_LENGTH}}}")
 
 
 @dataclass(frozen=True, slots=True)
-class FileUrlClaims:
-    """署名を確かめたトークンの中身。"""
+class FileLink:
+    """ID の記録（`expires_at` は epoch 秒）。"""
 
     run_id: str
     artifact_id: str
@@ -63,114 +50,79 @@ class FileUrlClaims:
     expires_at: int
 
 
-def _b64url_encode(value: bytes) -> str:
-    return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+def _hashed(link_id: str) -> str:
+    return hashlib.sha256(link_id.encode("ascii")).hexdigest()
 
 
-def _b64url_decode(value: str) -> bytes:
-    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+def new_link() -> tuple[str, str]:
+    """新しい ID（base62 の乱数）と、記録を引く鍵（ID の sha256）。"""
+    link_id = "".join(secrets.choice(_ALPHABET) for _ in range(FILE_LINK_ID_LENGTH))
+    return link_id, _hashed(link_id)
 
 
-def _signing_key(secret: str) -> bytes | None:
-    """署名の鍵（RFC 5869 の HKDF-SHA256 の 1 ブロック）。鍵が無い・短いなら None。"""
-    secret = secret.strip()
-    if len(secret) < FILE_URL_MIN_SECRET_LENGTH:
-        return None
-    prk = hmac.new(_HKDF_SALT, secret.encode("utf-8"), hashlib.sha256).digest()
-    return hmac.new(prk, _HKDF_INFO + b"\x01", hashlib.sha256).digest()
+def link_hash(link_id: str) -> str | None:
+    """受け取った ID の、記録を引く鍵。形の合わない ID は None。"""
+    return _hashed(link_id) if _LINK_ID.fullmatch(link_id) else None
 
 
-def _signature(key: bytes, signing_input: str) -> str:
-    return _b64url_encode(hmac.new(key, signing_input.encode("ascii"), hashlib.sha256).digest())
+def download_url(mcp_url: str, link_id: str) -> str:
+    """MCP の入口の URL に ID を付けた、ファイルの URL。"""
+    return f"{mcp_url}?{FILE_LINK_QUERY}={link_id}"
 
 
-def issue_file_token(
-    secret: str,
-    *,
-    run_id: str,
-    artifact_id: str,
-    key_id: str,
-    subject: str,
-    ttl_seconds: int,
-    now: float | None = None,
-) -> tuple[str, int] | None:
-    """Run・成果物・キー・利用者に縛ったトークンと期限（epoch 秒）。鍵が無ければ None。"""
-    key = _signing_key(secret)
-    if key is None:
-        return None
-    if not FILE_URL_MIN_TTL_SECONDS <= ttl_seconds <= FILE_URL_MAX_TTL_SECONDS:
-        raise ValueError(
-            f"ttl_seconds は {FILE_URL_MIN_TTL_SECONDS}〜{FILE_URL_MAX_TTL_SECONDS} 秒にして"
-            "ください。"
+# ---- Oracle（`AGENT_RUNTIME_FILE_LINKS`） --------------------------------------------------
+
+
+def insert_link(cursor: Any, checkpoint_key: str, hashed: str, link: FileLink, now: int) -> None:
+    """残す間も過ぎた記録を消してから、記録を足す（呼び出し元が commit する）。"""
+    cursor.execute(
+        f"DELETE FROM {FILE_LINK_TABLE} "  # nosec B608 - 固定の表名
+        "WHERE checkpoint_key = :checkpoint_key AND expires_at < :cutoff",
+        {"checkpoint_key": checkpoint_key, "cutoff": now - FILE_LINK_PURGE_AFTER_SECONDS},
+    )
+    cursor.execute(
+        f"""
+        INSERT INTO {FILE_LINK_TABLE} (
+            checkpoint_key, link_hash, run_id, artifact_id, key_id, subject, expires_at
+        ) VALUES (
+            :checkpoint_key, :link_hash, :run_id, :artifact_id, :key_id, :subject, :expires_at
         )
-    if not (run_id and artifact_id and key_id and subject):
-        raise ValueError("run_id・artifact_id・key_id・subject は必須です。")
-    issued_at = int(now if now is not None else time.time())
-    expires_at = issued_at + ttl_seconds
-    payload = {
-        "run": run_id,
-        "art": artifact_id,
-        "key": key_id,
-        "sub": subject,
-        "iat": issued_at,
-        "exp": expires_at,
-    }
-    body = _b64url_encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode())
-    signing_input = f"{_TOKEN_VERSION}.{body}"
-    return f"{signing_input}.{_signature(key, signing_input)}", expires_at
-
-
-def verify_file_token(secret: str, token: str, *, now: float | None = None) -> FileUrlClaims:
-    """署名・形式・期限を確かめた中身。鍵が無い構成ではすべて無効。"""
-    key = _signing_key(secret)
-    parts = token.split(".")
-    # query は誰でも送れる。ASCII でない値は署名の計算の前に無効にする（500 にしない）。
-    if key is None or not token.isascii() or len(parts) != 3 or parts[0] != _TOKEN_VERSION:
-        raise FileUrlTokenError()
-    expected = _signature(key, f"{parts[0]}.{parts[1]}")
-    if not hmac.compare_digest(parts[2].encode("ascii", "ignore"), expected.encode("ascii")):
-        raise FileUrlTokenError()
-    try:
-        payload = json.loads(_b64url_decode(parts[1]))
-    except (ValueError, UnicodeDecodeError, binascii.Error):
-        raise FileUrlTokenError() from None
-    if not isinstance(payload, dict):
-        raise FileUrlTokenError()
-    texts = [payload.get(name) for name in ("run", "art", "key", "sub")]
-    issued_at, expires_at = payload.get("iat"), payload.get("exp")
-    if not all(isinstance(value, str) and value for value in texts):
-        raise FileUrlTokenError()
-    if type(issued_at) is not int or type(expires_at) is not int:
-        raise FileUrlTokenError()
-    if not 0 < expires_at - issued_at <= FILE_URL_MAX_TTL_SECONDS:
-        raise FileUrlTokenError()
-    current = now if now is not None else time.time()
-    if issued_at > current + FILE_URL_LEEWAY_SECONDS:
-        raise FileUrlTokenError()
-    if expires_at <= current:
-        raise FileUrlTokenError(expired=True)
-    run_id, artifact_id, key_id, subject = (str(value) for value in texts)
-    return FileUrlClaims(
-        run_id=run_id,
-        artifact_id=artifact_id,
-        key_id=key_id,
-        subject=subject,
-        expires_at=expires_at,
+        """,  # nosec B608 - 固定の表名
+        {
+            "checkpoint_key": checkpoint_key,
+            "link_hash": hashed,
+            "run_id": link.run_id,
+            "artifact_id": link.artifact_id,
+            "key_id": link.key_id,
+            "subject": link.subject,
+            "expires_at": link.expires_at,
+        },
     )
 
 
-def download_url(mcp_url: str, token: str) -> str:
-    """MCP の入口の URL に、トークンを query で付けた URL。"""
-    return f"{mcp_url}?{FILE_TOKEN_QUERY}={token}"
+def read_link(cursor: Any, checkpoint_key: str, hashed: str) -> FileLink | None:
+    cursor.execute(
+        "SELECT run_id, artifact_id, key_id, subject, expires_at "
+        f"FROM {FILE_LINK_TABLE} "  # nosec B608 - 固定の表名
+        "WHERE checkpoint_key = :checkpoint_key AND link_hash = :link_hash",
+        {"checkpoint_key": checkpoint_key, "link_hash": hashed},
+    )
+    row = cursor.fetchone()
+    if row is None:
+        return None
+    run_id, artifact_id, key_id, subject, expires_at = row
+    return FileLink(str(run_id), str(artifact_id), str(key_id), str(subject), int(expires_at))
 
 
 __all__ = [
-    "FILE_TOKEN_QUERY",
-    "FILE_URL_MAX_TTL_SECONDS",
-    "FILE_URL_MIN_TTL_SECONDS",
-    "FileUrlClaims",
-    "FileUrlTokenError",
+    "FILE_LINK_ID_LENGTH",
+    "FILE_LINK_PURGE_AFTER_SECONDS",
+    "FILE_LINK_QUERY",
+    "FILE_LINK_TABLE",
+    "FileLink",
     "download_url",
-    "issue_file_token",
-    "verify_file_token",
+    "insert_link",
+    "link_hash",
+    "new_link",
+    "read_link",
 ]

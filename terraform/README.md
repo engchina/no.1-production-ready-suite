@@ -525,6 +525,7 @@ MCP クライアント ──HTTPS（公開の CA）──▶ API Gateway ──
 - **stack が作らないもの**: IAM policy、セキュリティ・リスト・NSG の規則（#259。下の「配備の前に」）、独自のドメイン・証明書。
 - **認証は製品の API キー**（`Authorization: Bearer <API キー>`）。Gateway では認証しません（キーの確かめは製品が行う）。キーなしで呼ぶと製品の 401 が返ります。
 - Gateway → Compute の区間だけ、Compute の自作の証明書の確認を外します（`https_enabled = false` のときは HTTP で転送）。
+- 転送する要求に、その製品の Gateway の公開の URL を header `X-Prs-Mcp-Public-Url` で付けます（呼び出し元が付けた同じ header は上書き）。Agent は MCP の応答で返すファイルの URL（`files[].download_url`）のホストをこれで Gateway にします（#6486）。
 - 応答の待ちは 300 秒（API Gateway の上限）。応答の間が 300 秒を超えると切れます。長くかかる `rag_chat` は、client が進み具合の通知（`_meta.progressToken`）を求めるか、Agent の `agent_chat` のように `wait_seconds` で区切ります。
 - 3 製品と Compute は Gateway を使いません（cloud-init に何も書かないため、後から切り替えても Compute は作り直されません）。
 

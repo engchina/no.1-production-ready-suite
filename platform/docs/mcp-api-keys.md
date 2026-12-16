@@ -1,6 +1,6 @@
 ---
 title: "外部の MCP クライアントから RAG / NL2SQL / Agent を使う（API キー）"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-10-14
@@ -41,7 +41,7 @@ MCP クライアント ─ https://<gateway のホスト名>/suite/<製品>/api/
 - Terraform の stack で作る（`deploy_mcp_gateway = true`。route は配備した製品の `/<製品>/api/mcp` だけ）。要る IAM policy・セキュリティ・リストの規則（送信元 → Gateway の 443、Gateway のサブネット → Compute の公開の port）・入力は [terraform/README.md](../../terraform/README.md)「MCP の入口の API Gateway」。stack を使わずに作るときも同じ形にする（backend は `HTTP_BACKEND`・`isSslVerifyDisabled: true`・`readTimeoutInSeconds` 300。`Authorization` ヘッダーはそのまま Suite へ渡る）。
 - URL は output の `mcp_gateway_urls`（`https://<gateway のホスト名>/suite/<製品>/api/mcp`）。
 - 応答の待ちは 300 秒まで（API Gateway の上限）。ただし **AIDP の Remote MCP server はツールの呼び出しを約 30 秒で打ち切る**（2026-11 に確認。`nl2sql_query` が 38 秒かかった呼び出しは AIDP の側で時間切れになり、PR の側では完了していた）。長くかかるツールは `wait_seconds` を 20 前後にし、続きを読むツールで受ける（`nl2sql_query` → `nl2sql_get_job`、`agent_chat` → `agent_get_run`）。AIDP の Agent の指示に書いておくとよい。
-- Agent の実行が作ったファイルの URL（`files[].download_url`。#6484）は、MCP の入口の `GET /agent/api/mcp?file_token=…` なので、Gateway の同じ route で届く。URL の起点は Gateway を知らないので、`agent/backend/.env` の `AGENT_MCP_PUBLIC_URL` に `mcp_gateway_urls` の agent の URL（`https://<gateway のホスト名>/suite/agent/api/mcp`）を書いて Agent の backend を再起動する（書かなければ `PLATFORM_PUBLIC_BASE_URL` の URL になり、Gateway の外の呼び出し元からは届かないことがある）。
+- Agent の実行が作ったファイルの URL（`files[].download_url`。#6484・#6486）は、MCP の入口の `GET /agent/api/mcp?file=<20 文字の ID>` なので、Gateway の同じ route で届く。Gateway 経由で呼ぶと、URL のホストは Gateway になる（stack の route が転送のときに header `X-Prs-Mcp-Public-Url` で Gateway の公開の URL を付ける。stack を使わずに作るときも、route の request policy で同じ header を上書きで付ける）。Compute へ直接呼ぶと `PLATFORM_PUBLIC_BASE_URL` のホストになる。URL はそのまま使い、取れない（404・410）ときは `agent_get_run` で取り直す。
 - キーは用途を絞って発行する（使える製品と有効期限。1 つのキーで RAG・NL2SQL・Agent を呼ぶなら、使える製品に 3 つとも入れる。発行の後に使える製品は変えられない）。AIDP の Remote MCP server は Bearer トークンを Agent の定義に平文で持ち（Workbench の REST API で読める）、Playground・Deploy では `sessionvariables.cred.mcp.<ツール名>.bearer` のセッション変数でも受け取る。使い終わったら Suite の側でキーを消す。
 
 AIDP の Agent での設定（Agent Flow の画面）:
