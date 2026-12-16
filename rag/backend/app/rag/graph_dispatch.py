@@ -72,13 +72,15 @@ async def _dispatch(kb: str, build: GraphBuild, policy: Execution) -> None:
     try:
         if not await authorize():
             raise PermissionError
-        result = await run_graph_build(
-            kb,
-            build.build_id,
-            generation=policy.generation,
-            embedding=policy.embedding,
-            authorize=authorize,
-        )
+        # Oracle に渡した処理は中断できない。終了を待って失敗にし、公開や再送をしない。
+        async with asyncio.timeout(policy.timeout_seconds):
+            result = await run_graph_build(
+                kb,
+                build.build_id,
+                generation=policy.generation,
+                embedding=policy.embedding,
+                authorize=authorize,
+            )
         if result.state == "REVIEW" and policy.automatic and await authorize():
             await db._run_transaction(
                 lambda c: publish_review(GraphJobs(c, kb, write=True), build.build_id)

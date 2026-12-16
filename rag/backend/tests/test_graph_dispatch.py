@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.clients import graph_dispatch as gate
+from app.clients import graph_limits
 from app.clients.graph_job_store import BuildConflict
 from app.rag import graph_dispatch as worker
 from app.schemas.graph_jobs import BuildConfirmation
@@ -44,6 +45,9 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         oci_genai_embedding_region="ap-osaka-1",
         graph_allow_unknown_cost=False,
     )
+    monkeypatch.setattr(graph_limits, "_fetch_one", Mock(return_value=None))
+    ready = Mock(return_value=True)
+    monkeypatch.setattr(graph_limits, "database_ready", ready)
     jobs = Mock(kb_id="kb", active=True)
     config = SimpleNamespace(
         extraction_model_ref=None, embedding_model_ref=None, publication="manual", digest="d"
@@ -64,7 +68,7 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     config.extraction_model_ref = "m1"
     assert gate.execution(jobs) is None
     config.extraction_model_ref = None
-    fetch.side_effect = [{"revision": 1}, None]
+    ready.return_value = False
     assert gate.execution(jobs) is None
 
 
@@ -85,6 +89,10 @@ def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.
     monkeypatch.setattr(gate, "execution", lambda _: policy)
     write = Mock()
     monkeypatch.setattr(gate, "_execute", write)
+    monkeypatch.setattr(graph_limits, "lock", Mock())
+    monkeypatch.setattr(graph_limits, "inputs", Mock(return_value=(1, 100)))
+    reserve = Mock()
+    monkeypatch.setattr(graph_limits, "reserve", reserve)
     jobs = Mock(created_build_id="new", kb_id="kb")
     jobs.enqueue.return_value.build_id = "new"
     request = confirmation(accept_unknown_cost=True, policy_digest=policy.digest)
@@ -92,6 +100,7 @@ def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.
     jobs.created_build_id = None
     assert gate.prepare(jobs, request)[1] is None
     write.assert_called_once()
+    reserve.assert_called_once()
 
 
 @pytest.mark.parametrize("state", ["QUEUED", "RUNNING", "CANCELLING"])

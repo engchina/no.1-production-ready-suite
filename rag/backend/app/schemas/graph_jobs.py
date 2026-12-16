@@ -10,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 BuildState = Literal[
     "QUEUED", "RUNNING", "CANCELLING", "REVIEW", "PUBLISHED", "FAILED", "CANCELLED", "STALE"
 ]
-Blocked = Literal["NO_CONFIG", "EMPTY", "INCOMPLETE", "BUSY", "WORKER_UNAVAILABLE"]
+Blocked = Literal[
+    "NO_CONFIG", "EMPTY", "INCOMPLETE", "BUSY", "WORKER_UNAVAILABLE", "RESOURCE_LIMIT"
+]
 
 
 class GraphBuild(BaseModel):
@@ -52,6 +54,7 @@ class GraphEstimate(BaseModel):
     policy_digest: str | None = None
     extraction_model: str | None = None
     embedding_model: str | None = None
+    input_characters: int | None = None
     estimated_amount: None = None
     blocking_reason: Blocked | None
 

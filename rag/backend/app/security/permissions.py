@@ -630,6 +630,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/oci/key-file"): _any(MENU_SETTINGS_OCI),
     # 文書ワークスペースは VLM の設定有無を表示に使う。
     ("GET", "/settings/model"): _any(MENU_SETTINGS_MODEL, MENU_UPLOAD, MENU_FILE_LIST),
+    ("GET", "/settings/graph"): _any(MENU_SETTINGS_MODEL),
+    ("PATCH", "/settings/graph"): _any(MENU_SETTINGS_MODEL),
     ("PATCH", "/settings/model"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
