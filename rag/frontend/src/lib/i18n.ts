@@ -9,6 +9,7 @@ import { failureJa } from "./i18n/failure";
 import { feedbackJa } from "./i18n/feedback";
 import { fileListJa } from "./i18n/fileList";
 import { flowJa } from "./i18n/flow";
+import { graphJa } from "./i18n/graph";
 import { historyJa } from "./i18n/history";
 import { knowledgeBasesJa } from "./i18n/knowledgeBases";
 import { navJa } from "./i18n/nav";
@@ -46,6 +47,7 @@ export const ja = {
   ...feedbackJa,
   ...fileListJa,
   ...flowJa,
+  ...graphJa,
   ...historyJa,
   ...knowledgeBasesJa,
   ...navJa,

@@ -1,0 +1,222 @@
+import {
+  Banner, Button, Card, ListScrollRegion, SelectField, SideSheet, TabPanel, Tabs, useMediaQuery,
+} from "@production-ready/ui";
+import { GraphExplorer, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
+import { Focus, List, Network, PanelRightOpen, Route, X } from "lucide-react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { EmptyState } from "@/components/StateViews";
+import { explorerLabels, layoutLabels } from "@/components/graph-labels";
+import { useAuth } from "@/components/security/AuthProvider";
+import { t } from "@/lib/i18n";
+import { combine, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
+
+const labels = explorerLabels(t("graph.title"));
+const empty = { value: "", label: t("graph.select") };
+function compactName(name: string) {
+  const parts = Array.from(name);
+  return parts.length > 5 ? parts.slice(0, 4).join("") + "…" : name;
+}
+function kind(n: Node) {
+  return encodeURIComponent(JSON.stringify([n.kb_id, n.type_id, n.type_name, n.color_role]));
+}
+function relation(e: Edge) {
+  return encodeURIComponent(JSON.stringify([e.kb_id, e.type_id, e.type_name]));
+}
+function typeLabel(n: Node | Edge) {
+  return [n.type_name || ("label" in n ? t("graph.entity") : t("graph.relations")), n.kb_name].join(" · ");
+}
+
+type Props = {
+  layers: Layers; busy: boolean; action: ReactNode;
+  onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
+};
+
+export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Props) {
+  const owner = useAuth().user?.user_uuid;
+  const camera = useRef<GraphExplorerHandle>(null);
+  const narrow = useMediaQuery("(max-width: 64rem)");
+  const [view, setView] = useState(layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" : "graph");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [inspector, setInspector] = useState(true);
+  const [sheet, setSheet] = useState(false);
+  const [tab, setTab] = useState("detail");
+  const [direction, setDirection] = useState<Direction>("both");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [filter, setFilter] = useState("");
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const result = useMemo(() => combine(layers), [layers]);
+  const types = useMemo(() => [...new Map(result.nodes.map((n) => [kind(n), {
+    id: kind(n), label: typeLabel(n), size: 40, ...graphRoleColors[n.color_role],
+  }])).values()], [result]);
+  const nodes = useMemo(() => result.nodes.filter((n) => !hidden.has(n.id) && (!filter || kind(n) === filter)), [result, hidden, filter]);
+  const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const edges = useMemo(() => result.edges.filter((e) => byId.has(e.source) && byId.has(e.target)), [result, byId]);
+  const edgeKinds = useMemo(() => {
+    const keys = new Map(edges.map((e) => [relation(e), e]));
+    const names = [...keys.values()].map((e) => e.type_name);
+    return [...keys].map(([id, e]) => ({
+      id, label: names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
+      labelled: !narrow,
+    }));
+  }, [edges, narrow]);
+  const drawnNodes = useMemo(() => nodes.map((n) => ({
+    id: n.id, kind: kind(n), label: n.label, title: [n.label, typeLabel(n)].join(" · "),
+    matched: Object.keys(n.ranks).length > 0, expandable: !busy && result.nodes.length < 300, expanded: layers.additions.has(n.id),
+  })), [nodes, busy, layers, result.nodes.length]);
+  const drawnEdges = useMemo(() => edges.map((e) => ({
+    id: e.id, source: e.source, target: e.target, kind: relation(e),
+    // 狭い画面では選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
+    title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(" → "),
+    notice: narrow && (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))
+      ? compactName(e.type_name || t("graph.relations")) : undefined,
+    strong: result.paths.some((p) => p.edges.includes(e.id)),
+  })), [edges, result, narrow, byId, selected]);
+  const node = byId.get(selected[0]);
+  const edge = edges.find((e) => e.id === selected[0]);
+  const item = node ?? edge;
+  const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : edges;
+  const evidence = result.evidence.filter((e) => item?.evidence_ids.includes(e.id));
+  const paths = result.paths.filter((p) => p.nodes.every((id) => byId.has(id)));
+  const visibleEvidence = new Set([...nodes, ...edges].flatMap((item) => item.evidence_ids));
+  const endpoints = [empty, ...nodes.map((n) => ({ value: n.id, label: [n.label, n.kb_name].join(" · ") }))];
+  function choose(ids: string[]) {
+    setSelected(ids);
+    if (ids.length) {
+      setTab("detail");
+      setInspector(true);
+      if (narrow) setSheet(true);
+    }
+  }
+  function expand(id: string) {
+    if (busy || result.nodes.length >= 300) return;
+    setSheet(false);
+    onSearch({ op: "neighbors", node_id: id, direction });
+  }
+  function path(ids: readonly string[]) {
+    setFrom(ids[0] ?? "");
+    setTo(ids[1] ?? "");
+    setView("paths");
+    setSheet(false);
+  }
+  function edgeLabel(e: Edge) {
+    return [byId.get(e.source)?.label, e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(" → ");
+  }
+  function row(id: string, name: string, subtitle: string, key = id) {
+    return <Button type="button" key={key} variant="ghost" wrap className="w-full justify-start whitespace-normal break-all text-left"
+      onClick={() => choose([id])}>
+      <span className="min-w-0"><span className="block text-xs font-normal text-fg-muted">{subtitle}</span>{name}</span>
+    </Button>;
+  }
+  const directionField = <SelectField id="graph-direction" label={t("graph.direction")} width="sm" size={view === "paths" ? "md" : "sm"} value={direction}
+    onValueChange={setDirection} options={([ "both", "out", "in" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />;
+  const detail = <>
+    <Tabs idPrefix="graph-inspector" ariaLabel={t("graph.details")} value={tab} onChange={setTab} items={[
+      { id: "detail", label: t("graph.details") }, { id: "links", label: t("graph.relations"), count: connected.length },
+      { id: "evidence", label: t("graph.evidence"), count: evidence.length },
+    ]} />
+    <div className="min-h-0 flex-1 overflow-auto p-3 text-sm">
+      <TabPanel idPrefix="graph-inspector" id="detail" value={tab}>
+        {item ? <div className="space-y-3 break-all">
+          <div><p className="text-xs text-fg-muted">{typeLabel(item)}</p><strong>{node?.label ?? (edge && edgeLabel(edge))}</strong></div>
+          {node && <>
+            {node.ranks.keyword != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.keyword })}</p>}
+            {view !== "paths" && directionField}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" disabled={busy || result.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
+              {layers.additions.has(node.id) && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onCollapse(node.id)}>{t("wiki.graph.collapse")}</Button>}
+              <Button size="sm" variant="secondary" onClick={() => path(selected.filter((id) => byId.has(id)))}>{t("graph.findPath")}</Button>
+              {view === "graph" && <Button size="sm" variant="secondary" icon={Focus} onClick={() => {
+                camera.current?.centerNode(node.id); setSheet(false);
+              }}>{t("wiki.graph.focusSelection")}</Button>}
+            </div>
+          </>}
+          {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, t(i ? "graph.to" : "graph.from"), id + i))}
+          <div className="border-t border-border pt-3 text-xs text-fg-muted">
+            <p>{t("graph.version")}</p><p className="font-mono">{item.build_id}</p>
+          </div>
+        </div> : <p className="text-fg-muted">{t("graph.choose")}</p>}
+      </TabPanel>
+      <TabPanel idPrefix="graph-inspector" id="links" value={tab}>
+        {connected.length ? connected.map((e) => row(e.id, edgeLabel(e), e.kb_name)) : t("graph.emptyRelations")}
+      </TabPanel>
+      <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
+        {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
+          <p className="break-all text-xs text-fg-muted">{t("graph.source", { document: e.document_id, chunk: e.chunk_id })}</p>
+          <p className="whitespace-pre-wrap">{e.text}</p>
+        </article>) : t("graph.emptyEvidence")}
+      </TabPanel>
+    </div>
+  </>;
+  const open = !narrow && inspector;
+  return <Card className="min-w-0 overflow-hidden" aria-busy={busy}>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
+      <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={setView} items={[
+        { id: "graph", label: t("wiki.search.graph"), icon: Network }, { id: "list", label: t("wiki.search.list"), icon: List },
+        { id: "paths", label: t("graph.paths"), icon: Route },
+      ]} />
+      <div className="ml-auto flex items-center gap-1">
+        {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
+          onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
+        {action}
+      </div>
+    </div>
+    {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
+    {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
+    {result.nodes.length >= 300 && <Banner severity="warning" title={t("graph.max")} />}
+    {!result.nodes.length ? <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
+      <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
+        <div className="min-h-0 min-w-0 space-y-2 overflow-auto p-3">
+          <div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+            <span>{t("graph.stats", { nodes: nodes.length, edges: edges.length, evidence: visibleEvidence.size })}</span>
+            <span>{t("graph.method", { method: t(`graph.${result.strategy}`) })}</span>
+          </div>
+          <div className="pr-graph-tools flex flex-wrap items-center gap-2">
+            <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
+              options={[{ value: "", label: t("graph.all") }, ...types.map((v) => ({ value: v.id, label: v.label }))]}
+              onValueChange={(value) => { setFilter(value); choose([]); }} />
+            {!!hidden.size && <Button variant="secondary" size="sm" onClick={() => setHidden(new Set())}>{t("graph.restore")}</Button>}
+          </div>
+          <TabPanel idPrefix="graph-results" id="graph" value={view}>
+            <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
+              layouts={{ labels: layoutLabels, preferenceKey: owner ? `rag.graph.${owner}` : undefined }}
+              nodeKinds={types} edgeKinds={edgeKinds} labels={labels} selectedIds={selected} onSelectionChange={choose}
+              onExpand={expand} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
+              onRemove={(ids) => { setHidden(new Set([...hidden, ...ids])); choose([]); }} />
+          </TabPanel>
+          <TabPanel idPrefix="graph-results" id="list" value={view}>
+            <ListScrollRegion label={t("wiki.search.list")}>
+              {nodes.map((n) => row(n.id, n.label, typeLabel(n)))}
+              {edges.map((e) => row(e.id, edgeLabel(e), e.kb_name))}
+            </ListScrollRegion>
+          </TabPanel>
+          <TabPanel idPrefix="graph-results" id="paths" value={view} className="space-y-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <SelectField id="graph-from" width="sm" label={t("graph.from")} value={from} options={endpoints} onValueChange={setFrom} />
+              <SelectField id="graph-to" width="sm" label={t("graph.to")} value={to} options={endpoints} onValueChange={setTo} />
+              {directionField}
+              <Button type="button" icon={Route} loading={busy} onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}
+                disabled={!byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
+            </div>
+            {!paths.length && <p className="text-sm text-fg-muted">{t("graph.emptyPaths")}</p>}
+            {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-3">
+              <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>
+              {p.edges.map((id) => {
+                const e = edges.find((e) => e.id === id);
+                return e && row(e.id, edgeLabel(e), e.kb_name);
+              })}
+            </div>)}
+          </TabPanel>
+        </div>
+        {open && <aside className={`pr-graph-inspector border-l border-border ${view === "graph" ? "" : "min-h-72 max-h-[75dvh]"}`} aria-label={t("graph.details")}>
+          <div className="flex items-center justify-between border-b border-border px-3 py-1">
+            <strong className="text-sm">{t("graph.details")}</strong>
+            <Button size="sm" variant="ghost" iconOnly icon={X} aria-label={t("wiki.search.closeDetail")} onClick={() => setInspector(false)} />
+          </div>
+          {detail}
+        </aside>}
+      </div>}
+    {narrow && <SideSheet inGraphScreen side="bottom" title={t("graph.details")} closeLabel={t("wiki.search.closeDetail")}
+      open={sheet} onClose={() => setSheet(false)} initialFocus="dialog">{sheet && detail}</SideSheet>}
+  </Card>;
+}

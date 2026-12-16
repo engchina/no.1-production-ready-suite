@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.api.routes import graph_search as api
 from app.clients.graph_authorized import AuthorizedGraph, AuthorizedNode, Evidence
-from app.security.permissions import MENU_GRAPH_SEARCH, MENU_KNOWLEDGE_BASES, ROUTE_PERMISSIONS
+from app.security.permissions import KNOWLEDGE_BASES_MANAGE, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 
 
 def _node(kb: str) -> AuthorizedNode:
@@ -48,7 +48,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_routes_have_separate_permissions(operation: str) -> None:
     assert ROUTE_PERMISSIONS["POST", "/graph/" + operation] == {MENU_GRAPH_SEARCH}
     assert ROUTE_PERMISSIONS["POST", "/knowledge-bases/{knowledge_base_id}/graph/" + operation] == {
-        MENU_KNOWLEDGE_BASES
+        KNOWLEDGE_BASES_MANAGE
     }
     assert ROUTE_PERMISSIONS["GET", "/graph/profiles/{profile_id}/scope"] == {MENU_GRAPH_SEARCH}
 
