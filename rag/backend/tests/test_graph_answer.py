@@ -207,3 +207,48 @@ async def test_unknown_source_does_not_trigger_original_reads(db: Mock) -> None:
     with pytest.raises(HTTPException):
         await ga.select_graph_source(db, "profile", "s_" + "0" * 64, _request().filters)
     db.rows.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("allowed", "conflict", "status"),
+    [
+        (False, None, 403),
+        (True, "approved_faq_id", 422),
+        (True, "wiki_sources", 422),
+        (True, "wiki_run_id", 422),
+        (True, "file_scope", 422),
+    ],
+)
+async def test_chat_rejects_unauthorized_or_conflicting_graph_selection(
+    monkeypatch: pytest.MonkeyPatch, allowed: bool, conflict: str | None, status: int
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    from app.api.routes import chat
+    from app.schemas.chat import ChatMessageRequest
+    from app.security.permissions import MENU_GRAPH_SEARCH
+
+    principal = Mock()
+    principal.has_permission.return_value = allowed
+    monkeypatch.setattr(chat, "current_principal", Mock(return_value=principal))
+    for name in (
+        "get_settings",
+        "_require_chat_enabled",
+        "enforce_rate_limit",
+        "ensure_answer_models_registered",
+        "OracleClient",
+    ):
+        monkeypatch.setattr(chat, name, Mock())
+    monkeypatch.setattr(chat, "_load_sendable_conversation", AsyncMock())
+    read = AsyncMock()
+    monkeypatch.setattr(chat, "select_graph_source", read)
+    request = ChatMessageRequest(content="合成", graph_source_id="s_" + "0" * 64)
+    if conflict:
+        request = request.model_copy(update={conflict: Mock()})
+    with pytest.raises(HTTPException) as error:
+        await chat.stream_message("conv", request, Mock())
+    assert error.value.status_code == status
+    principal.has_permission.assert_called_once_with(MENU_GRAPH_SEARCH)
+    read.assert_not_called()
