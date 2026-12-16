@@ -114,11 +114,11 @@ def rematch(jobs: GraphJobs) -> Preview:
     if not previous or previous["config_digest"] != head["config_digest"]:
         return empty
     before = str(previous["build_id"])
-    budget = _Budget(2000)
+    budget, prior_budget = _Budget(2001), _Budget(2001)
     now = _read(jobs.conn, jobs.kb_id, {}, budget, original=True)
-    old = _read(jobs.conn, jobs.kb_id, {}, budget, original=True, previous_build=before)
+    old = _read(jobs.conn, jobs.kb_id, {}, prior_budget, original=True, previous_build=before)
     # 切り詰め後には同じ候補がないと断定できない。
-    if budget.remaining <= 0 or old.partial or now.partial:
+    if min(budget.remaining, prior_budget.remaining) <= 0 or old.partial or now.partial:
         return Preview(build_id=current, items=[], partial=True)
     left, right = _unique(old), _unique(now)
     shared = sorted(left.keys() & right.keys())

@@ -109,6 +109,8 @@ def test_only_prior_published_edits_can_be_suggested(
         previous_build: str | None = None,
     ) -> AuthorizedGraph:
         assert original
+        assert budget.remaining == 2001
+        budget.remaining -= 2000
         if case == "limit":
             budget.remaining = 0
         if case == "expired" and previous_build:
