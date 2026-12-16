@@ -1,8 +1,12 @@
 """KB 管理者の Graph 設定。保存では構築を開始しない。"""
 
 import json
+from collections.abc import Callable, Coroutine
+from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.routing import APIRoute
+from starlette.types import Message
 
 from app.clients.graph_config_store import (
     ArchivedKnowledgeBase,
@@ -65,18 +69,36 @@ async def export_graph_config(knowledge_base_id: str) -> ApiResponse[GraphSettin
     return ApiResponse(data=export_settings(current.data))
 
 
-@router.post("/{knowledge_base_id}/graph/config/preview")
+class _TransferRoute(APIRoute):
+    """JSON 解析前に、Content-Length がない送信も含めて受信量を制限する。"""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def bounded(request: Request) -> Response:
+            total = 0
+
+            async def receive() -> Message:
+                nonlocal total
+                message = await request.receive()
+                total += len(message.get("body", b""))
+                if total > _MAX_TRANSFER_BYTES:
+                    raise HTTPException(413, "設定のサイズが上限を超えています。")
+                return message
+
+            limited = Request(request.scope, receive=receive)
+            try:
+                json.loads(await limited.body(), object_pairs_hook=_unique_fields)
+            except (ValueError, RecursionError) as exc:
+                raise HTTPException(422, "設定の項目名と形式を確認してください。") from exc
+            return await handler(limited)
+
+        return bounded
+
+
 async def preview_graph_config(
-    knowledge_base_id: str, payload: GraphTransferRequest, request: Request
+    knowledge_base_id: str, payload: GraphTransferRequest
 ) -> ApiResponse[GraphTransferPreview]:
-    # FastAPI の検証後の辞書には、重複した項目名が残らない。元の JSON でも検査する。
-    body = await request.body()
-    if len(body) > _MAX_TRANSFER_BYTES:
-        raise HTTPException(413, "設定のサイズが上限を超えています。")
-    try:
-        json.loads(body, object_pairs_hook=_unique_fields)
-    except ValueError as exc:
-        raise HTTPException(422, "設定の項目名と形式を確認してください。") from exc
     try:
         result = await GraphConfigStore(OracleClient()).preview(knowledge_base_id, payload)
     except ArchivedKnowledgeBase as exc:
@@ -84,3 +106,11 @@ async def preview_graph_config(
     if result is None:
         raise HTTPException(404, "ナレッジベースが見つかりません。")
     return ApiResponse(data=result)
+
+
+router.add_api_route(
+    "/{knowledge_base_id}/graph/config/preview",
+    preview_graph_config,
+    methods=["POST"],
+    route_class_override=_TransferRoute,
+)

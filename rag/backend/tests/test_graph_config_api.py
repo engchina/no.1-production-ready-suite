@@ -232,3 +232,16 @@ def test_duplicate_keys_size_and_exclusive_input(
     monkeypatch.setattr(graph_config, "_MAX_TRANSFER_BYTES", 10)
     assert client.post(url, headers=headers, json={"settings": exported}).status_code == 413
     assert not api["changes"]
+
+
+def test_preview_rejects_oversize_before_json_parsing(
+    api: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(graph_config, "_MAX_TRANSFER_BYTES", 10)
+    response = client.post(
+        URL + "/preview",
+        headers={**api["manager"], "content-type": "application/json"},
+        content=b"not-json-at-all",
+    )
+    assert response.status_code == 413
+    assert not api["changes"]
