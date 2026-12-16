@@ -353,6 +353,8 @@ class _SearchState:
     # 展開の質問(検索文と embedding)。章節の拡張・親の読取で文脈に入った chunk を起点にするとき、
     # 調べ直さず、上限は検索の段と合わせて数え、文書全体への参照を同じ質問で読む(#5315)。
     reference_checked_ids: set[str] = field(default_factory=set)
+    graph_sources: set[str] = field(default_factory=set)
+    graph_resolved: set[tuple[str, str]] = field(default_factory=set)
     reference_read_targets: int = 0
     reference_question: tuple[str, list[float]] | None = None
     # 参照の文書名の照合の DB の行(同じ key。辿る前に候補の文書名をまとめて 1 回で読む。#2137)。
@@ -1760,7 +1762,7 @@ class AnswerEngine:
                             "読取を止める期限の残り(秒)": (
                                 _reference_generation_reserve_seconds(self._settings)
                             ),
-                            "参照の深さ": 1,
+                            "参照の深さ": 2 if self._settings.rag_graph_search_enabled else 1,
                             "検索文による文書参照の検索": queries[0]
                             if queries[0] in embeddings
                             else None,
@@ -1771,17 +1773,36 @@ class AnswerEngine:
                     db_call_label("reference"),
                     _timed(state.expansion_seconds, REFERENCE_EXPANSION_DIAGNOSTICS),
                 ):
+                    graph_rows: list[RetrievedChunk] = []
+                    if (
+                        self._settings.rag_graph_search_enabled
+                        and anchors
+                        and not is_derived_chunk(anchors[0])
+                    ):
+                        try:
+                            graph_rows = await self._graph_expansion(request, state, anchors[0])
+                        except Exception as exc:  # noqa: BLE001 - 通常の参照の読取は継続する。
+                            state.record_degraded("reference_graph", exc)
                     references = await self._reference_expansion(
                         request,
                         state,
                         anchors,
-                        existing=source_ids,
+                        existing=source_ids | state.graph_sources,
+                        target_budget=max(
+                            0,
+                            self._settings.rag_reference_expansion_max_targets
+                            - state.reference_read_targets,
+                        )
+                        if self._settings.rag_graph_search_enabled
+                        else None,
                         question=(queries[0], embeddings[queries[0]])
                         if queries[0] in embeddings
                         else None,
                         scores=fused,
                         receipt=receipt,
                     )
+                    if graph_rows:
+                        references.setdefault(anchors[0].chunk_id, [])[:0] = graph_rows
                 if observation is not None:
                     observation.response(
                         lambda: {
@@ -2307,6 +2328,90 @@ class AnswerEngine:
             self._entity_store = EntityStore(self._oracle)
         return self._entity_store
 
+    async def _graph_expansion(
+        self,
+        request: SearchRequest,
+        state: _SearchState,
+        root: RetrievedChunk,
+    ) -> list[RetrievedChunk]:
+        """最上位の原文だけを起点にする。全経路で同じ読取上限を共有する。"""
+        from app.rag.reference_graph import bind_declarations, walk_references
+
+        scope = _reference_scope(request.filters)
+        reserve = _reference_generation_reserve_seconds(self._settings)
+        # 再確認に失敗した候補が通常の参照のキャッシュに残らないようにする。
+        candidate = _SearchState(deadline=state.deadline)
+        declarations: dict[tuple[str, str], list[RetrievedChunk]] = {}
+
+        async def links(source: RetrievedChunk) -> list[ReferenceTarget]:
+            targets = await self._anchor_reference_targets(scope, candidate, source)
+            version = str(source.metadata.get("chunk_set_id") or "")
+            if not version or not any(t.kind != "document" for t in targets):
+                return targets
+            key = (source.document_id, version)
+            if key not in declarations:
+                declarations[key] = original_chunks(
+                    await self._oracle.retrieval_alias_declarations(
+                        scope, document_id=source.document_id, chunk_set_id=version
+                    )
+                )
+            return bind_declarations(source, targets, declarations[key])
+
+        async def read(source: RetrievedChunk, target: ReferenceTarget) -> list[RetrievedChunk]:
+            if not source.metadata.get("chunk_set_id"):
+                return []
+            return await self._reference_target_chunks(scope, candidate, source, target)
+
+        result = await walk_references(
+            root,
+            links,
+            read,
+            lambda: _reference_deadline_short(state, reserve),
+            max(
+                0, self._settings.rag_reference_expansion_max_targets - state.reference_read_targets
+            ),
+            self._outline_limit_chars(),
+        )
+        state.reference_read_targets += result.reads
+        state.retrieval_stages.append(
+            {
+                "stage": "reference_graph",
+                "reads": result.reads,
+                "added": len(result.rows),
+                "duplicates": result.duplicates,
+                "unresolved": len(result.unresolved),
+                "stopped": result.stopped,
+            }
+        )
+        if not result.reads and not result.stopped:
+            return []
+        if not await self._oracle.graph_sources_current(scope, [root, *result.rows]):
+            state.retrieval_stages.append({"stage": "reference_graph", "status": "source_changed"})
+            return []
+        state.graph_sources.update([root.chunk_id, *(row.chunk_id for row in result.rows)])
+        state.graph_resolved.update((e["source"], e["label"]) for e in result.edges)
+        state.reference_checked_ids.update(state.graph_sources)
+        path = {"edges": result.edges, "unresolved": result.unresolved, "stopped": result.stopped}
+        state.chunks[root.chunk_id] = root.model_copy(
+            update={"metadata": {**root.metadata, "reference_graph": path}}
+        )
+        added = []
+        for row, edge in zip(result.rows, result.edges, strict=True):
+            current = state.chunks.get(row.chunk_id, row)
+            marked = current.model_copy(
+                update={
+                    "metadata": {
+                        **current.metadata,
+                        REFERENCE_FROM_KEY: root.chunk_id,
+                        "reference_from_chunk_ids": [root.chunk_id],
+                        REFERENCE_LABEL_KEY: edge["label"],
+                    }
+                }
+            )
+            state.chunks[row.chunk_id] = marked
+            added.append(marked)
+        return added
+
     async def _reference_expansion(
         self,
         request: SearchRequest,
@@ -2385,6 +2490,14 @@ class AnswerEngine:
                 continue
             try:
                 found = await self._anchor_reference_targets(scope, state, anchor)
+                if anchor.chunk_id in state.graph_sources:
+                    # 項を特定できない文書も、通常の一段の節の読取は残す。
+                    found = [
+                        item
+                        for item in found
+                        if item.kind == "document"
+                        or (anchor.chunk_id, item.label) not in state.graph_resolved
+                    ]
             except Exception as exc:  # noqa: BLE001 - この起点の未解決を記録して続ける。
                 state.record_degraded("reference_resolve", exc)
                 resolution_errors += 1
@@ -5364,6 +5477,9 @@ def _outcome_from_result(result: Any, state: _SearchState) -> AnswerOutcome:
         for parent in tree
         if (kept := [child for child in parent["children"] if id(child) in cited_children])
     ]
+    from app.rag.saved_evidence import visible_reference_paths
+
+    citations = visible_reference_paths(citations)
     citations = _with_citation_lines(
         citations,
         result.evidence_items or (),

@@ -209,6 +209,7 @@ def test_create_and_get_search_answer_profile(fake_oracle: FakeSearchAnswerProfi
         "max_anchors_per_document",
         "support_guide_enabled",
         "wiki_search_enabled",
+        "graph_search_enabled",
     }
     assert "system_prompt" not in data["config"]
     assert "default_language" not in data["config"]

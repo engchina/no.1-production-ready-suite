@@ -1032,6 +1032,25 @@ function SearchAnswerProfileEditor({
                       className="shrink-0"
                     />
                   </div>
+                  <div
+                    className="flex items-start justify-between gap-4 rounded-lg border border-border p-3"
+                    data-testid="search-answer-profile-graph-search"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.field.graphSearch")}</h3>
+                      <p id="search-answer-profile-graph-search-helper" className="text-xs leading-relaxed text-fg-muted">
+                        {t("searchAnswerProfiles.field.graphSearchHelper")}
+                      </p>
+                    </div>
+                    <Switch
+                      aria-label={t("searchAnswerProfiles.field.graphSearch")}
+                      aria-describedby="search-answer-profile-graph-search-helper"
+                      checked={config.query.graph_search_enabled === true}
+                      disabled={locked}
+                      onCheckedChange={(value) => updateQuery({ graph_search_enabled: value })}
+                      className="shrink-0"
+                    />
+                  </div>
                 </div>
               </fieldset>
               {/* 追加の指示（#5848。すべての質問に足す文と、回答の書き方の指示に足す文）。 */}

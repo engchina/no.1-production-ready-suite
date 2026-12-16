@@ -61,7 +61,47 @@ def visible_citations(
         for citation in citations
         if _is_attachment(citation) or citation.document_id in readable
     ]
-    return kept, len(citations) - len(kept)
+    return visible_reference_paths(kept), len(citations) - len(kept)
+
+
+def visible_reference_paths(citations: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """可視の起点から、表示する引用だけでつながる経路に絞る。非表示の ID も返さない。"""
+    visible = {row.chunk_id for row in citations if not row.metadata.get("source_stale")}
+    result = []
+    for row in citations:
+        graph = row.metadata.get("reference_graph")
+        if not isinstance(graph, dict):
+            result.append(row)
+            continue
+        reached = {row.chunk_id} & visible
+        edges = []
+
+        def entries(values: object, *fields: str) -> list[dict[str, str]]:
+            if not isinstance(values, list):
+                return []
+            return [
+                {k: e[k] for k in fields}
+                for e in values
+                if isinstance(e, dict) and all(isinstance(e.get(k), str) for k in fields)
+            ]
+
+        for edge in entries(graph.get("edges"), "source", "target", "label"):
+            if edge["source"] in reached and edge["target"] in visible:
+                reached.add(edge["target"])
+                edges.append(edge)
+        missing = [
+            e for e in entries(graph.get("unresolved"), "source", "label") if e["source"] in reached
+        ]
+        metadata = dict(row.metadata)
+        metadata.pop("reference_graph", None)
+        if reached and (edges or missing or graph.get("stopped")):
+            metadata["reference_graph"] = {
+                "edges": [dict(edge) for edge in edges],
+                "unresolved": [dict(edge) for edge in missing],
+                "stopped": bool(graph.get("stopped")),
+            }
+        result.append(row.model_copy(update={"metadata": metadata}))
+    return result
 
 
 async def withhold_unreadable(

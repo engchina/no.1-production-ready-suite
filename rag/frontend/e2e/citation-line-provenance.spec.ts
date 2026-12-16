@@ -331,3 +331,30 @@ test("頁の無い原本の根拠の行は見出しと行の範囲で出し、�
   await answer.getByRole("button", { name: "[1] 根拠：文書 B.txt 「節 A」3〜5 行目 の原文を開く", exact: true }).click();
   expect((await openedSheet(page)).excerpt).toBe(HEADING);
 });
+
+test("原文の参照経路は二段目の原文を開き、未確認の参照を区別する @responsive", async ({ page }) => {
+  const root = citation("root", HEADING, {
+    xml_tree_citation_label: "起点",
+    reference_graph: {
+      edges: [
+        { source: "root", target: "middle", label: "参照 A" },
+        { source: "middle", target: "end", label: "参照 B" },
+      ],
+      unresolved: [{ source: "middle", label: "参照 C" }],
+      stopped: true,
+    },
+  });
+  await ask(page, [
+    root,
+    citation("middle", OPERATION, { xml_tree_citation_label: "中間" }),
+    citation("end", FIGURE, { xml_tree_citation_label: "終点" }),
+  ]);
+  const path = page.getByTestId("reference-path");
+  await path.getByText("原文の参照経路").click();
+  await expect(path.getByText("参照先を確認できませんでした。")).toBeVisible();
+  await expect(path.getByText("参照経路の一部を確認できませんでした。")).toBeVisible();
+  await expectNoPageOverflow(page);
+  await path.locator("ol ol").getByRole("button", { name: "終点" }).press("Enter");
+  expect((await openedSheet(page)).excerpt).toBe(FIGURE);
+  await closeSheet(page);
+});

@@ -3,6 +3,9 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const answerJa = {
+  "answer.referencePath": "原文の参照経路",
+  "answer.referenceUnconfirmed": "参照先を確認できませんでした。",
+  "answer.referenceIncomplete": "参照経路の一部を確認できませんでした。",
   "answer.step.rrfFusion": "検索結果の統合（RRF）",
   "answer.step.additionalFusion": "追加の検索結果統合",
   // 回答（チャット・RAG 検索）の処理の経過（#2096。3 製品共通の ChatProgress と、その下の「詳細」）。
