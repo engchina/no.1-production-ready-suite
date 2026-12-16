@@ -10,6 +10,7 @@ from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag.graph_search import search_graph
+from app.rag.input_guardrail import check_question_text
 from app.schemas.common import ApiResponse
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult, Operation
 
@@ -75,6 +76,11 @@ async def _explore(
 ) -> ApiResponse[GraphSearchResult]:
     if operation == "search" and request.mode != "browse" and not request.question.strip():
         raise HTTPException(422, "質問またはエンティティ名を入力してください。")
+    if operation == "search" and request.mode != "browse":
+        checked = await check_question_text(request.question, get_settings())
+        if not checked.allowed or not checked.sanitized_text.strip():
+            raise HTTPException(422, "質問の内容を確認してください。")
+        request = request.model_copy(update={"question": checked.sanitized_text})
     if operation == "neighbors" and not request.node_id:
         raise HTTPException(422, "起点を選択してください。")
     if operation == "paths" and not (request.source_id and request.target_id):
