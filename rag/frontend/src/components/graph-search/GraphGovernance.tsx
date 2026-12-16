@@ -1,0 +1,175 @@
+import { Banner, Button, SelectField, SideSheet, Skeleton, Switch, TextareaField, TextField, useMediaQuery } from "@production-ready/ui";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { deletedUserLabel } from "@production-ready/system-settings";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Check } from "lucide-react";
+import { useState } from "react";
+import { ApiErrorState } from "@/components/StateViews";
+import { request } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
+
+type Edit = { name: string | null; type_id: string | null; description: string | null; aliases: string[]; hidden: boolean };
+export type GovernanceItem = { item_id: string; label: string; kind: "node" | "edge"; build_id?: string };
+type RecordData = {
+  item_id: string; build_id: string; revision: number; kind: GovernanceItem["kind"]; publication: "manual" | "automatic";
+  types: { id: string; name: string }[]; published: Edit | null; draft: Edit | null;
+  history: { revision: number; state: "REVIEW" | "PUBLISHED"; actor_display_name: string | null; created_at: string; edit: Edit }[];
+};
+type Changes = { items: (GovernanceItem & { hidden: boolean; has_draft: boolean; revision: number })[]; partial: boolean };
+type Target = { kbId: string; item?: GovernanceItem; onClose: () => void; onPublish: () => void };
+const empty: Edit = { name: null, type_id: null, description: null, aliases: [], hidden: false };
+
+export function GraphGovernance({ kbId, item, onClose, onPublish }: Target) {
+  const narrow = useMediaQuery("(max-width: 64rem)");
+  const [selected, select] = useState(item);
+  const url = `/api/knowledge-bases/${encodeURIComponent(kbId)}/graph/governance`;
+  return <SideSheet inGraphScreen size="md" side={narrow ? "bottom" : "right"} open onClose={onClose}
+    title={t("graph.corrections")} closeLabel={t("wiki.search.closeDetail")} initialFocus="dialog">
+    <div className="min-h-0 space-y-3 overflow-auto break-all p-4 text-sm">
+      {selected ? <>
+        {!item && <Button size="sm" variant="ghost" onClick={() => select(undefined)}>{t("graph.backToChanges")}</Button>}
+        <h3 className="font-semibold">{selected.label}</h3>
+        <ReadEdit key={selected.item_id} url={url} item={selected} onPublish={onPublish} />
+      </> : <ChangeList url={url} select={select} />}
+    </div>
+  </SideSheet>;
+}
+
+function ChangeList({ url, select }: { url: string; select: (item: GovernanceItem) => void }) {
+  const query = useQuery({
+    queryKey: [url, "changes"], gcTime: 0, retry: false,
+    queryFn: ({ signal }) => request<Changes>(url + "/changes", { signal }),
+  });
+  if (query.isError) return <ApiErrorState error={query.error} fallback={t("graph.error")} onRetry={() => void query.refetch()} />;
+  if (query.isPending) return <Skeleton className="h-32" />;
+  return <>
+    {query.data.partial && <Banner severity="warning" title={t("graph.editPartial")} />}
+    {!query.data.items.length && <p>{t("graph.noChanges")}</p>}
+    {query.data.items.map((row) => <Button key={row.item_id} wrap variant="secondary" className="w-full justify-start" onClick={() => select(row)}>
+      <span className="min-w-0 break-all text-left"><span className="block text-xs text-fg-muted">
+        {t(row.kind === "edge" ? "graph.relations" : "graph.entity")} · {t(row.has_draft ? "graph.editDraft" : "graph.editLive")}
+        {row.hidden && t("graph.editHidden")}</span>{row.label}</span>
+    </Button>)}
+  </>;
+}
+
+function ReadEdit({ url, item, onPublish }: { url: string; item: GovernanceItem; onPublish: () => void }) {
+  const query = useQuery({
+    queryKey: [url, item.item_id], retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => request<RecordData>(url + "?item_id=" + encodeURIComponent(item.item_id), { signal }),
+  });
+  if (query.isError) return <ApiErrorState error={query.error} fallback={t("graph.error")} onRetry={() => void query.refetch()} />;
+  if (query.isFetching || !query.data) return <Skeleton className="h-32" />;
+  if (query.data.item_id !== item.item_id || query.data.kind !== item.kind || (item.build_id && item.build_id !== query.data.build_id)) {
+    return <Banner severity="danger" title={t("graph.editStale")} />;
+  }
+  return <Editor data={query.data} url={url} reload={() => void query.refetch()} onPublish={onPublish} />;
+}
+
+function Editor({ data, url, reload, onPublish }: {
+  data: RecordData; url: string; reload: () => void; onPublish: () => void;
+}) {
+  const ask = useConfirm();
+  const [source, setSource] = useState(data);
+  const initial = source.draft ?? source.published ?? empty;
+  const [edit, setEdit] = useState(initial);
+  const [aliases, setAliases] = useState(initial.aliases.join("\n"));
+  const [confirm, setConfirm] = useState<"save" | "publish">();
+  const node = source.kind === "node";
+  const manual = source.publication === "manual";
+  const value: Edit = {
+    ...edit, name: edit.name?.trim() || null, description: edit.description?.trim() || null,
+    aliases: aliases.split("\n").map((s) => s.trim()).filter(Boolean),
+  };
+  const dirty = (Object.keys(empty) as (keyof Edit)[]).some((key) => JSON.stringify(initial[key]) !== JSON.stringify(value[key]));
+  const invalid = value.aliases.length > 32 || value.aliases.some((s) => s.length > 256);
+  const write = useMutation({
+    retry: false,
+    mutationFn: (op: "save" | "publish") => request<RecordData>(url + (op === "publish" ? "/publish" : ""), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ build_id: source.build_id, item_id: source.item_id, expected_revision: source.revision,
+        ...(op === "save" ? { edit: value, expected_publication: source.publication } : {}) }),
+    }),
+    onSuccess: (result) => {
+      setSource(result);
+      setConfirm(undefined);
+      const saved = result.draft ?? result.published ?? empty;
+      setEdit(saved);
+      setAliases(saved.aliases.join("\n"));
+      if (!result.draft) onPublish();
+    },
+  });
+  if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
+  const action = t(manual ? "graph.saveDraft" : "graph.saveLive");
+  async function review(op: "save" | "publish") {
+    const draft = op === "save" && manual;
+    // 共通ダイアログは body 直下に出るため、全画面中だけは図の中の確認面を使う。
+    if (document.querySelector("[data-graph-screen]")) {
+      setConfirm(op);
+      return;
+    }
+    const approved = await ask({
+      title: t(draft ? "graph.confirmDraft" : value.hidden ? "graph.confirmHide" : "graph.confirmLive"),
+      description: [
+        node && t("graph.editName") + "　" + (value.name || t("graph.inheritType")),
+        t("graph.kind") + "　" + (source.types.find((type) => type.id === value.type_id)?.name || t("graph.inheritType")),
+        t("graph.editDescription") + "　" + (value.description || t("graph.inheritType")),
+        node ? t("graph.editAliases") + "　" + (value.aliases.join("、") || t("graph.noAliases")) :
+          t(value.hidden ? "graph.hideRelation" : "graph.showRelation"),
+      ].filter(Boolean).join("\n"),
+      confirmLabel: op === "save" ? action : t("graph.publishDraft"),
+      tone: !draft && value.hidden ? "danger" : "warning",
+    });
+    if (approved) write.mutate(op);
+  }
+  return <>
+    <p className="text-fg-muted">{t(manual ? "graph.editManual" : "graph.editAuto")}</p>
+    {write.isSuccess && !dirty && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
+    {source.draft && <p className="font-semibold">{t("graph.editDraft")}</p>}
+    {confirm ? <dl className="space-y-2 rounded-lg border border-border p-3">
+      {node && <div><dt className="text-xs text-fg-muted">{t("graph.editName")}</dt><dd>{value.name || t("graph.inheritType")}</dd></div>}
+      <div><dt className="text-xs text-fg-muted">{t("graph.kind")}</dt>
+        <dd>{source.types.find((type) => type.id === value.type_id)?.name || t("graph.inheritType")}</dd></div>
+      <div><dt className="text-xs text-fg-muted">{t("graph.editDescription")}</dt>
+        <dd className="whitespace-pre-wrap">{value.description || t("graph.inheritType")}</dd></div>
+      {node ? <div><dt className="text-xs text-fg-muted">{t("graph.editAliases")}</dt>
+        <dd className="whitespace-pre-wrap">{value.aliases.join("\n") || t("graph.noAliases")}</dd></div> :
+        <div><dt className="text-xs text-fg-muted">{t("graph.relations")}</dt>
+          <dd>{t(value.hidden ? "graph.hideRelation" : "graph.showRelation")}</dd></div>}
+    </dl> : <>
+    {node && <TextField width="full" id="edit-name" label={t("graph.editName")} maxLength={256}
+      value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />}
+    <SelectField width="full" id="edit-type" label={t("graph.kind")} disabled={!source.types.length}
+      value={edit.type_id ?? ""} onValueChange={(id) => setEdit({ ...edit, type_id: id || null })}
+      options={[{ value: "", label: t("graph.inheritType") }, ...source.types.map((type) => ({ value: type.id, label: type.name }))]} />
+    <TextareaField width="full" id="edit-description" label={t("graph.editDescription")}
+      rows={3} maxLength={2000} value={edit.description ?? ""} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
+    {node ? <TextareaField width="full" id="edit-aliases" label={t("graph.editAliases")}
+      rows={3} value={aliases} onChange={(e) => setAliases(e.target.value)} /> :
+      <label className="flex items-center justify-between gap-2">{t("graph.hideRelation")}
+        <Switch checked={edit.hidden} onCheckedChange={(hidden) => setEdit({ ...edit, hidden })} />
+      </label>}
+    {invalid && <Banner severity="warning" title={t("graph.invalidAliases")} />}
+    </>}
+    {confirm ? <div className="space-y-2">
+      <Banner severity="warning" title={t(confirm === "save" && manual ? "graph.confirmDraft" :
+        value.hidden ? "graph.confirmHide" : "graph.confirmLive")} />
+      <div className="flex flex-wrap gap-2">
+        <Button icon={Check} loading={write.isPending} onClick={() => write.mutate(confirm)}>{t("common.confirm")}</Button>
+        <Button variant="secondary" disabled={write.isPending} onClick={() => setConfirm(undefined)}>{t("common.cancel")}</Button>
+      </div>
+    </div> : <div className="flex flex-wrap gap-2">
+      <Button disabled={!dirty || invalid || write.isPending} onClick={() => void review("save")}>{action}</Button>
+      {source.draft && <Button disabled={dirty || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
+    </div>}
+    <h4 className="border-t border-border pt-3 font-semibold">{t("graph.editHistory")}</h4>
+    {!source.history.length && <p>{t("graph.noChanges")}</p>}
+    {source.history.map((entry) => <article key={entry.revision} className="space-y-1 border-b border-border pb-2">
+      <p>{t(entry.state === "REVIEW" ? "graph.editDraft" : "graph.editLive")} · {formatDateTime(entry.created_at)}</p>
+      <p className="text-xs text-fg-muted">{t("graph.editedBy", { actor: entry.actor_display_name?.trim() || deletedUserLabel(), revision: entry.revision })}</p>
+      <p>{[entry.edit.name, source.types.find((type) => type.id === entry.edit.type_id)?.name,
+        entry.edit.description, ...entry.edit.aliases, entry.edit.hidden && t("graph.hideRelation")].filter(Boolean).join(" · ") || t("graph.inheritType")}</p>
+    </article>)}
+  </>;
+}
