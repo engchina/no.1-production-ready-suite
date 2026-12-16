@@ -264,6 +264,12 @@ def reclaim_candidate(
 ) -> None:
     """失敗・取消・失効した同じ実行の候補だけを回収する。公開版には触れない。"""
     job = _Job(connection, tenant_id_hash, knowledge_base_id, build_id, trial)
+    _reclaim(job)
+
+
+def _reclaim(job: _Job) -> None:
+    """呼び出し側の回収条件に加え、排他と実物の帰属を必ず確かめる。"""
+    connection = job.connection
     with _exclusive(job):
         name = job.lock()
         if (

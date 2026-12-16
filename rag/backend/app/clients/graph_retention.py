@@ -1,0 +1,118 @@
+"""Graph 保守専用。公開版を戻せない契約に基づき、置き換えが確定した世代だけを回収する。"""
+
+from dataclasses import dataclass
+
+from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, _exclusive, _Job, _reclaim
+from app.clients.oracle import OracleConnectionProtocol, _execute, _fetch_all, _fetch_one
+
+# 直前版の物化行は訂正の再照合で使う。置き換え済みの Oracle のグラフは新しい
+# 探索・再照合で使わない。新しい公開から 1 時間は切り替えに重なった読み取りに残す。
+_TABLES = """FROM rag_kb_graph_builds b
+JOIN rag_knowledge_bases k ON k.knowledge_base_id=b.knowledge_base_id
+LEFT JOIN rag_kb_graph_heads h ON h.knowledge_base_id=b.knowledge_base_id"""
+_TERMINAL = """b.finished_at IS NOT NULL AND b.lease_token IS NULL AND b.lease_until IS NULL
+    AND (h.build_id IS NULL OR h.build_id<>b.build_id)"""
+_OLD = """b.state='PUBLISHED'
+    AND h.published_at <= SYSTIMESTAMP-INTERVAL '1' HOUR
+    AND h.generation > b.expected_generation+1"""
+_CANDIDATE = f"""b.graph_name IS NOT NULL AND (
+    b.state IN ('FAILED','CANCELLED','STALE') OR ({_OLD}))"""
+_ROWS = f"""({_OLD}) AND h.generation > b.expected_generation+2"""
+
+
+@dataclass(frozen=True)
+class Retired:
+    kb: str
+    build: str
+    tenant: str | None
+    objects: bool
+    rows: bool
+
+
+def _remaining(step: str) -> str:
+    return f"""NOT EXISTS (SELECT 1 FROM rag_kb_graph_build_events e
+        WHERE e.knowledge_base_id=b.knowledge_base_id AND e.build_id=b.build_id
+        AND e.step_code='{step}')"""
+
+
+def pending(conn: OracleConnectionProtocol, after: tuple[str, str] | None) -> list[Retired]:
+    # 確認できない候補が残っても後続を妨げないよう、巡回の開始点を移動する。
+    kb, build = after or (None, None)
+    objects = f"({_CANDIDATE}) AND {_remaining('CANDIDATE_RECLAIMED')}"
+    rows = f"({_ROWS}) AND {_remaining('MATERIALIZATION_RECLAIMED')}"
+    result = _fetch_all(
+        conn,
+        f"""SELECT * FROM (
+      SELECT b.knowledge_base_id,b.build_id,k.tenant_id_hash,
+         CASE WHEN {objects} THEN 1 ELSE 0 END AS has_objects,
+         CASE WHEN {rows} THEN 1 ELSE 0 END AS has_rows
+      {_TABLES} WHERE {_TERMINAL} AND
+        (:kb IS NULL OR b.knowledge_base_id>:kb OR
+         (b.knowledge_base_id=:kb AND b.build_id>:job))
+    ) WHERE has_rows=1 OR has_objects=1
+    ORDER BY knowledge_base_id,build_id FETCH FIRST 10 ROWS ONLY""",
+        {"kb": kb, "job": build},
+    )
+    return [
+        Retired(
+            str(r["knowledge_base_id"]),
+            str(r["build_id"]),
+            str(r["tenant_id_hash"]) if r["tenant_id_hash"] else None,
+            bool(r["has_objects"]),
+            bool(r["has_rows"]),
+        )
+        for r in result
+    ]
+
+
+class _MaintenanceJob(_Job):
+    @property
+    def binds(self) -> dict[str, object]:
+        # 元の構築者が失効していても、その人の操作としては記録しない。
+        return {
+            "tenant": self.tenant,
+            "kb": self.kb,
+            "build": self.build,
+            "actor": "graph-maintenance",
+        }
+
+    def _check(self, condition: str) -> str | None:
+        row = _fetch_one(
+            self.connection,
+            f"""SELECT b.graph_name {_TABLES}
+            WHERE b.knowledge_base_id=:kb AND b.build_id=:build
+            AND DECODE(k.tenant_id_hash,:tenant,1,0)=1 AND {_TERMINAL}
+            AND ({condition}) FOR UPDATE OF b.graph_name NOWAIT""",
+            self.binds,
+        )
+        if not row:
+            raise CandidateUnconfirmed
+        return str(row["graph_name"]) if row["graph_name"] else None
+
+    def lock(self, lease: str | None = None) -> str | None:
+        if lease is not None:
+            raise CandidateUnconfirmed
+        return self._check(_CANDIDATE)
+
+    def retire_rows(self) -> None:
+        with _exclusive(self):
+            self._check(_ROWS)
+            if self.recorded("MATERIALIZATION_RECLAIMED"):
+                return
+            # 複合外部キーの CASCADE により当該版の辺も削除される。
+            _execute(
+                self.connection,
+                """DELETE FROM rag_kb_graph_nodes
+                WHERE knowledge_base_id=:kb AND build_id=:build""",
+                self.binds,
+            )
+            self.record("MATERIALIZATION_RECLAIMED")
+
+
+def retire(conn: OracleConnectionProtocol, target: Retired) -> None:
+    """1 件ずつ独立した専用接続を使う。履歴、訂正、KB 所属、元文書は保持する。"""
+    job = _MaintenanceJob(conn, target.tenant, target.kb, target.build)
+    if target.rows:
+        job.retire_rows()
+    if target.objects:
+        _reclaim(job)
