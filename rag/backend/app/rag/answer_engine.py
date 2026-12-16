@@ -2999,7 +2999,7 @@ class AnswerEngine:
             if _reference_deadline_short(
                 state, _reference_generation_reserve_seconds(self._settings)
             ):
-                raise TimeoutError("略称の確認に必要な時間がありません。")
+                return []
             state.reference_declarations[key] = await self._oracle.retrieval_alias_declarations(
                 scope, document_id=anchor.document_id, chunk_set_id=version
             )
@@ -3058,6 +3058,9 @@ class AnswerEngine:
             # 章節・ページなどの条件は同じ版の中で宣言行だけを隠し得る。
             partial = (
                 len(rows) > MAX_DECLARATIONS
+                or _reference_deadline_short(
+                    state, _reference_generation_reserve_seconds(self._settings)
+                )
                 or not metadata.get("chunk_set_id")
                 or not scope.keys().isdisjoint(
                     {
@@ -3091,22 +3094,24 @@ class AnswerEngine:
                 and (not spec.document_title or same_document_title(spec.document_title, file_name))
                 for spec in specs
             )
-            if same_document and key not in state.reference_section_indexes:
-                if _reference_deadline_short(
+            index = state.reference_section_indexes.get(key) if same_document else None
+            if (
+                same_document
+                and index is None
+                and not _reference_deadline_short(
                     state, _reference_generation_reserve_seconds(self._settings)
-                ):
-                    raise TimeoutError("参照先の確認に必要な時間がありません。")
+                )
+            ):
                 filters = {**scope, "document_id": anchor.document_id}
                 if chunk_set_id:
                     filters["chunk_set_id"] = chunk_set_id
                 sections = await self._oracle.retrieval_section_paths(filters)
-                state.reference_section_indexes[key] = SectionIndex(
-                    path for _name, path, _count in sections
-                )
+                index = SectionIndex(path for _name, path, _count in sections)
+                state.reference_section_indexes[key] = index
             targets = resolve_reference_specs(
                 specs,
                 # 他の文書への参照だけなら、この文書の見出しは読まない(参照先は検索範囲から探す)。
-                state.reference_section_indexes[key] if same_document else SectionIndex(()),
+                index if index is not None else SectionIndex(()),
                 citing_path=split_section_path(metadata.get("section_path")),
                 document_title=file_name,
             )

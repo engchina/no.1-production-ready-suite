@@ -190,8 +190,9 @@ async def test_old_qualified_number_with_truncated_declarations_or_no_time() -> 
     )
     row.metadata[REFERENCE_RESOLUTION_VERSION_KEY] = "unique-v3"
     row.text = "甲第一条第一項に規定する。"
-    with pytest.raises(TimeoutError):
-        await engine._anchor_reference_targets({}, _SearchState(deadline=Deadline(0)), row)
+    expired = _SearchState(deadline=Deadline(0))
+    assert await engine._anchor_reference_targets({}, expired, row) == []
+    assert not expired.reference_section_indexes and not expired.degraded_steps()
     assert int(oracle.calls) == 0
     state = _SearchState()
     assert await engine._anchor_reference_targets({}, state, row) == []
@@ -268,3 +269,27 @@ def test_plain_numbers_after_a_boundary_need_no_declaration_read(text: str) -> N
     from app.rag.cross_references import may_have_article_alias
 
     assert not may_have_article_alias(text)
+
+
+async def test_expired_declaration_read_preserves_other_cached_sections() -> None:
+    from rag_engine.resources.deadline import Deadline
+
+    from app.schemas.search import SearchRequest
+    from tests.test_reference_expansion_plan import target
+
+    link = _links("甲第一条に規定する。")[0]
+    anchor = chunk("s", "見本 > 第三条", [link, target(2)])
+    anchor.text = "甲第一条に規定する。第2章を参照する。"
+    oracle = _Visible([anchor], [chunk("x", "第2章")])
+    engine = _engine(oracle)
+    state = _SearchState()
+    request = SearchRequest(query="合成の質問")
+    await engine._reference_target_chunks({}, state, anchor, target(2), request=request)
+    state.deadline = Deadline(0)
+    receipt: dict[str, Any] = {}
+    result = await engine._reference_expansion(
+        request, state, [anchor], existing={"s"}, receipt=receipt
+    )
+    assert [r.chunk_id for r in result["s"]] == ["x"]
+    assert not oracle.calls and not state.degraded_steps()
+    assert receipt["sources"][0]["outcome"] != "resolve_error"
