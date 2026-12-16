@@ -27,9 +27,13 @@ async function setupGraphSearch(page: Page) {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
-    if (path.endsWith("/scope")) return ok({ knowledge_bases: scenario.kbs });
+    if (path.endsWith("/scope")) return ok({ answer_limit: 2, knowledge_bases: scenario.kbs });
     const body = req.postDataJSON();
     calls.push({ path, body });
+    if (path.endsWith("/answer")) return ok({
+      answer: "企画部の担当者 A が研修計画を作成します。月次報告も参照します。",
+      guardrail_warnings: [], trace_id: "synthetic", citations: [], elapsed_ms: 5, diagnostics: {},
+    });
     if (scenario.error) return route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません。"], warning_messages: [] } });
     const second = !!body.profile_id && !body.kb_ids;
     const more = path.endsWith("/neighbors");
@@ -37,15 +41,15 @@ async function setupGraphSearch(page: Page) {
     const nodes = ["企画部", "担当者 A", "研修計画", "申請書", "運用手順", "承認者", "研修計画", "月次報告", "開催予定"].map((label, i) => ({
       ...source, id: "n" + i, label, ranks: i === 0 && body.mode === "question" ? { keyword: 1 } : {}, type_id: null, type_name: ["部署", "担当者", "資料", "資料", "資料", "担当者", "資料", "資料", "日程"][i],
       color_role: ["primary", "detail", "group", "group", "group", "detail", "technical", "technical", "technical"][i],
-      ...(i > 5 && i < 8 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["ev-2"] } : {}),
+      ...(i > 5 && i < 8 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["s_" + "2".repeat(64)] } : {}),
     })).filter((_, i) => i < 6 || (i < 8 ? second : more));
     const edges = [[0, 1], [1, 2], [1, 3], [2, 4], [5, 3], [6, 7], [0, 8]].map(([a, b], i) => ({
       ...source, id: "e" + i, source: "n" + a, target: "n" + b, type_id: null, type_name: ["所属", "作成", "提出", "参照", "承認", "参照", "開催"][i],
-      ...(i === 5 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["ev-2"] } : {}),
+      ...(i === 5 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["s_" + "2".repeat(64)] } : {}),
     })).filter((_, i) => i < 5 || (i === 5 ? second : more));
     const evidence = [{ id: "s_" + "1".repeat(64), kb_id: "kb-A", build_id: "build-a", document_id: "doc-A", chunk_set_id: "v1", chunk_id: "01",
       element_ids: ["01"], text: "企画部の担当者 A は研修計画を作成し、申請書を提出します。" },
-    { id: "ev-2", kb_id: "kb-B", build_id: "build-b", document_id: "doc-B", chunk_set_id: "v2", chunk_id: "02",
+    { id: "s_" + "2".repeat(64), kb_id: "kb-B", build_id: "build-b", document_id: "doc-B", chunk_set_id: "v2", chunk_id: "02",
       element_ids: ["02"], text: "研修計画は月次報告を参照します。" }].slice(0, second ? 2 : 1);
     return ok({ nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
@@ -168,4 +172,29 @@ test("Graph の原文を新しいチャットに持ち込み、解除できる",
   await expectNoPageOverflow(page);
   await source.getByRole("button", { name: /doc-A.*を外す/ }).click();
   await expect(source).toHaveCount(0);
+});
+
+test("選択した原文だけで回答を生成し、選び直したら回答を消す", { tag: "@responsive" }, async ({ page }) => {
+  const { calls } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  const question = "研修計画の担当者は誰ですか";
+  await page.locator("#graph-input").fill(question);
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "回答を作成", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "選んだ原文から回答を作成" });
+  const generate = sheet.getByRole("button", { name: "選んだ原文で回答を生成" });
+  await expect(generate).toBeDisabled();
+  await sheet.getByRole("checkbox").first().check();
+  await sheet.getByRole("checkbox").last().check();
+  expect(calls.map(({ path }) => path)).toEqual(["/api/graph/search"]);
+  await generate.click();
+  const answer = sheet.getByText(/月次報告も参照します/);
+  await expect(answer).toBeVisible();
+  expect(calls.at(-1)).toEqual({ path: "/api/graph/answer", body: {
+    profile_id: "p-A", question, source_ids: ["s_" + "1".repeat(64), "s_" + "2".repeat(64)],
+  } });
+  await expectNoPageOverflow(page);
+  await sheet.getByRole("checkbox").first().uncheck();
+  await expect(answer).toHaveCount(0);
 });

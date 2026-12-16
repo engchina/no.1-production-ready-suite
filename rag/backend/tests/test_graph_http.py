@@ -108,3 +108,41 @@ def test_expansion_checks_current_scope(client: TestClient) -> None:
 def test_input_validation(client: TestClient) -> None:
     for extra in ({"question": " "}, {"question": "合成", "max_hops": 100}, {"sql": "x"}):
         assert client.post("/graph/search", json={"profile_id": "p", **extra}).status_code == 422
+
+
+def test_answer_requires_explicit_selection_and_both_permissions(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.schemas.search import SearchResponse
+    from app.security.permissions import MENU_CHAT
+
+    allowed = {MENU_GRAPH_SEARCH, MENU_CHAT}
+    principal = Mock()
+    principal.has_permission.side_effect = lambda p: p in allowed
+    monkeypatch.setattr(api, "current_principal", lambda req: principal)
+    monkeypatch.setattr(
+        api, "get_settings", lambda: Mock(rag_chat_enabled=True, rag_search_top_k_default=2)
+    )
+    monkeypatch.setattr(api, "enforce_rate_limit", Mock())
+    monkeypatch.setattr(api, "_search_run_recorder", Mock())
+    generate = AsyncMock(return_value=SearchResponse(answer="合成", trace_id="t", elapsed_ms=1))
+    monkeypatch.setattr(api, "_run_search_with_timeout", generate)
+    a, b, c = ("s_" + str(i) * 64 for i in range(3))
+
+    def ask(ids: list[str]) -> int:
+        return client.post(
+            "/graph/answer", json={"profile_id": "p", "question": "合成", "source_ids": ids}
+        ).status_code
+
+    assert ROUTE_PERMISSIONS["POST", "/graph/answer"] == {MENU_GRAPH_SEARCH}
+    for ids in ([], [a, b, c], [a, a], ["invalid"]):
+        assert ask(ids) == 422
+    for permission in [MENU_CHAT, MENU_GRAPH_SEARCH]:
+        allowed.remove(permission)
+        assert ask([a]) == 403
+        allowed.add(permission)
+    generate.assert_not_awaited()
+    assert ask([a, b]) == 200
+    assert generate.await_args and generate.await_args.kwargs["graph_sources"] == (a, b)

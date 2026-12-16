@@ -134,21 +134,33 @@ class GraphHandoff:
     """Graph で指定された原文だけで回答する。ブラウザーの本文・版・所属は使わない。"""
 
     profile_id: str
-    source_id: str
+    source_ids: tuple[str, ...]
     chunks: tuple[RetrievedChunk, ...]
+    chunk_sources: dict[str, str]
     only: bool = True
     run_id: None = None
     read_window: None = None
 
     async def recheck(self, oracle: OracleClient, filters: Mapping[str, str]) -> None:
-        other = await select_graph_source(oracle, self.profile_id, self.source_id, filters)
-        if other.chunks[0].text != self.chunks[0].text:
+        other = await select_graph_sources(oracle, self.profile_id, self.source_ids, filters)
+        if [(c.chunk_id, c.text) for c in other.chunks] != [
+            (c.chunk_id, c.text) for c in self.chunks
+        ]:
             raise HTTPException(409, "選んだ原文を確認できません。")
 
 
 async def select_graph_source(
     oracle: OracleClient, profile_id: str, source_id: str, filters: Mapping[str, str]
 ) -> GraphHandoff:
+    return await select_graph_sources(oracle, profile_id, (source_id,), filters)
+
+
+async def select_graph_sources(
+    oracle: OracleClient, profile_id: str, source_ids: tuple[str, ...], filters: Mapping[str, str]
+) -> GraphHandoff:
+    if not source_ids or len(set(source_ids)) != len(source_ids):
+        raise HTTPException(422, "重複しない原文を選んでください。")
+
     def read(conn: OracleConnectionProtocol) -> GraphHandoff:
         if not filters.get("knowledge_base_id") or filters.keys() - _SUPPORTED:
             raise KeyError
@@ -159,9 +171,10 @@ async def select_graph_source(
             raise KeyError
         narrowed = {**filters, "knowledge_base_id": ",".join(keys)}
         graph = load_authorized_graph(conn, knowledge_base_ids=keys, filters=narrowed)
-        result = GraphSearchResult(strategy="browse", evidence=[find_source(graph, source_id)])
+        refs = [find_source(graph, key) for key in source_ids]
+        result = GraphSearchResult(strategy="browse", evidence=refs)
         chunks = _originals(conn, result, narrowed)
-        return GraphHandoff(profile_id, source_id, tuple(chunks))
+        return GraphHandoff(profile_id, source_ids, tuple(chunks), {r.chunk_id: r.id for r in refs})
 
     try:
         return await oracle._run_transaction(read)

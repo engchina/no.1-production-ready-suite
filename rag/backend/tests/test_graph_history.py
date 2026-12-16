@@ -109,7 +109,7 @@ async def test_saved_markers_round_trip_and_preserve_regular_copy(
     _mark_graph_origins(
         [graph],
         None if manual else GraphAnswer(request, 1, 1, "digest", [graph], {"c": key}),
-        GraphHandoff("p", key, (graph,)) if manual else None,
+        GraphHandoff("p", (key,), (graph,), {"c": key}) if manual else None,
     )
     assert graph.metadata["graph_origin"] == ("selected" if manual else "retrieved")
     saved = stored_citation(graph)

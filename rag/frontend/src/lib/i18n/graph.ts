@@ -1,4 +1,13 @@
 export const graphJa = {
+  "graph.answer.open": "回答を作成",
+  "graph.answer.title": "選んだ原文から回答を作成",
+  "graph.answer.close": "回答を閉じる",
+  "graph.answer.sources": "回答に使う原文（{count} / {limit} 件）",
+  "graph.answer.generate": "選んだ原文で回答を生成",
+  "graph.answer.cost": "回答を生成するとモデルの利用料がかかります。",
+  "graph.answer.loading": "回答を生成しています",
+  "graph.answer.error": "回答を生成できませんでした。",
+  "graph.answer.result": "回答",
   "graph.askChat": "この原文でチャットに質問",
   "graph.transferError": "選んだ原文を保存できません。ブラウザーの設定を確認してください。",
   "graph.only": "Graph で選んだ原文だけを使用",

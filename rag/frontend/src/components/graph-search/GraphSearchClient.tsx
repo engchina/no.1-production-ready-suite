@@ -23,7 +23,7 @@ export function GraphSearchClient() {
   const profile = profiles.data?.items.find((p) => p.id === profileId);
   const scope = useQuery({
     queryKey: ["graph-scope", profileId], enabled: !!profile, retry: false, refetchOnWindowFocus: "always",
-    queryFn: ({ signal }) => request<{ knowledge_bases: { id: string; name: string }[] }>(
+    queryFn: ({ signal }) => request<{ answer_limit: number; knowledge_bases: { id: string; name: string }[] }>(
       `/api/graph/profiles/${encodeURIComponent(profileId)}/scope`, { signal }),
   });
   const kbs = scope.data?.knowledge_bases ?? [];
@@ -51,7 +51,7 @@ export function GraphSearchClient() {
         {profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />}
       </CardContent></Card>
       {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, kbs.map((k) => k.id)])}
-        scope={{ profileId, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
+        scope={{ profileId, answerLimit: scope.data?.answer_limit, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
     </PageBody>
   </>;
 }
@@ -119,7 +119,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
     </Card>}
     {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => search.mutate(search.variables.op === "search" || !lastSearch ? search.variables : lastSearch)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
-      layers && <GraphResults key={generation} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+      layers && <GraphResults key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         onSearch={(input) => { if (!search.isPending) search.mutate(input); }}
         onCollapse={(id) => setLayers(collapse(layers, id))} />}
   </section>;

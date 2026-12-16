@@ -252,3 +252,23 @@ async def test_chat_rejects_unauthorized_or_conflicting_graph_selection(
     assert error.value.status_code == status
     principal.has_permission.assert_called_once_with(MENU_GRAPH_SEARCH)
     read.assert_not_called()
+
+
+async def test_selected_graph_sources_require_every_original(db: Mock) -> None:
+    from fastapi import HTTPException
+
+    from app.rag.graph_search import _id
+
+    keys = tuple(
+        _id(node, "s", node.evidence[0].document_id, "v", node.evidence[0].chunk_id)
+        for node in db.load.return_value.nodes
+    )
+    selected = await ga.select_graph_sources(db, "profile", keys, _request().filters)
+    assert [c.chunk_id for c in selected.chunks] == ["chunk1", "chunk2"]
+    assert selected.chunk_sources == {"chunk1": keys[0], "chunk2": keys[1]}
+    db.rows.return_value[0]["chunk_text"] = "変更"
+    with pytest.raises(HTTPException):
+        await selected.recheck(db, _request().filters)
+    for ids in ((), (keys[0], keys[0]), (keys[0], "s_" + "0" * 64)):
+        with pytest.raises(HTTPException):
+            await ga.select_graph_sources(db, "profile", ids, _request().filters)

@@ -1,6 +1,6 @@
 import { request } from "@/lib/api";
 
-export type Scope = { name: string; profileId?: string; kbId?: string };
+export type Scope = { answerLimit?: number; name: string; profileId?: string; kbId?: string };
 type Item = {
   id: string; kb_id: string; kb_name: string; build_id: string;
   type_id: string | null; type_name: string | null; evidence_ids: string[];

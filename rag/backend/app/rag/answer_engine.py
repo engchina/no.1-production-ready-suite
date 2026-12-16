@@ -6033,11 +6033,11 @@ def _mark_graph_origins(
     for citation in citations:
         for proof_key in ("graph_origin", "graph_source_id", "graph_profile_id"):
             citation.metadata.pop(proof_key, None)
-        if isinstance(handoff, GraphHandoff) and citation.chunk_id == handoff.chunks[0].chunk_id:
+        if isinstance(handoff, GraphHandoff) and citation.chunk_id in handoff.chunk_sources:
             citation.metadata.update(
                 graph_origin="selected",
                 graph_profile_id=handoff.profile_id,
-                graph_source_id=handoff.source_id,
+                graph_source_id=handoff.chunk_sources[citation.chunk_id],
             )
         elif graph and citation.chunk_id in graph_ids:
             citation.metadata.update(
