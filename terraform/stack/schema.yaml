@@ -714,7 +714,7 @@ variables:
         - eq:
             - adb_acl_notation_type
             - "VCN"
-    title: "許可するサブネット（オプション）"
+    title: "許可するサブネット"
     description: "選択したサブネットのCIDRをVCNアクセス制御ルールへ追加します。未選択の場合はVCN全体を許可します。"
     dependsOn:
       region: ${region}
