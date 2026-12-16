@@ -167,3 +167,20 @@ def test_bounded_expansion_and_no_cycles() -> None:
 def test_invalid_parameters_are_rejected(payload: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         Request.model_validate(payload)
+
+
+def test_sentence_matches_original_without_spaces_and_expands_before_limit() -> None:
+    graph = _graph()
+    result = search_graph(graph, Request(question="合成の原文について教えてください", limit=2))
+    assert len(result.nodes) == 2 and result.paths and result.truncated
+    assert result.nodes[0].ranks["keyword"] == 1
+
+
+def test_english_words_do_not_match_arbitrary_parts_of_names() -> None:
+    graph = _graph()
+    for node, title in zip(graph.nodes, ("Alpha", "Chair", "Dashboard", "Display"), strict=True):
+        node.title = title
+    req = Request(question="What is a chair?", max_hops=0)
+    assert [node.label for node in search_graph(graph, req).nodes] == ["Chair"]
+    result = search_graph(graph, Request(question=req.question, limit=2))
+    assert result.paths and result.nodes[0].label == "Chair"
