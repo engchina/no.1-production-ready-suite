@@ -448,3 +448,10 @@ async def test_recheck_under_quota_lock(monkeypatch: pytest.MonkeyPatch, change:
         assert events == ["locked", "checked"]
     assert take.call_count == conn.commit.call_count == generate.call_count == int(change == "none")
     assert conn.rollback.call_count == int(change != "none")
+
+
+@pytest.mark.parametrize("code", ["ORA-00054", "ORA-30006"])
+def test_reservation_lock_conflict_is_not_a_usage_limit(db: Mock, code: str) -> None:
+    outcome = _search(_graph(), reserve=Mock(side_effect=RuntimeError(code)))
+    assert outcome.fallback_reason == "unavailable" and outcome.model_calls == 0
+    assert db.call_count == 1

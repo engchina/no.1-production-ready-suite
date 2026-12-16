@@ -181,7 +181,10 @@ def select_ai_search(
         return fallback("unavailable")
     try:
         approved = reserve is not None and reserve() is True
-    except Exception:
+    except Exception as exc:
+        # ロック待ちによる中断と時間枠の超過を区別する。
+        if {"ORA-00054", "ORA-30006"}.intersection(oracle_error_codes(exc)):
+            return fallback("unavailable")
         return fallback("budget")
     if not approved:
         return fallback("budget")
