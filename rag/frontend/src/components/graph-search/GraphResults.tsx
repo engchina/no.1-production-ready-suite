@@ -244,7 +244,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
         {profileId && !!answerLimit && auth.hasPermission(MENU_PERMISSIONS.chat) &&
           <GraphAnswerPanel key={JSON.stringify([profileId, question, answerLimit, [...visibleEvidence]])}
             profileId={profileId} question={question} limit={answerLimit} narrow={narrow} disabled={busy}
-            evidence={result.evidence.filter((ref) => visibleEvidence.has(ref.id))} />}
+            headings={sourceLabels.headings} evidence={result.evidence.filter((ref) => visibleEvidence.has(ref.id))} />}
         {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
           onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
         {action}

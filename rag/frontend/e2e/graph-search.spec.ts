@@ -450,7 +450,8 @@ test("Graph の原文を新しいチャットに持ち込み、解除できる",
 });
 
 test("選択した原文だけで回答を生成し、選び直したら回答を消す", { tag: "@responsive" }, async ({ page }) => {
-  const { calls } = await setupGraphSearch(page);
+  const { calls, scenario } = await setupGraphSearch(page);
+  scenario.sourceName = "合成資料-" + "x".repeat(90) + ".md";
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   const question = "研修計画の担当者は誰ですか";
@@ -460,6 +461,14 @@ test("選択した原文だけで回答を生成し、選び直したら回答�
   const sheet = page.getByRole("dialog", { name: "選んだ原文から回答を作成" });
   const generate = sheet.getByRole("button", { name: "選んだ原文で回答を生成" });
   await expect(generate).toBeDisabled();
+  const heading = sheet.locator("summary").filter({ hasText: /合成資料-.*#1.*ナレッジベース A/ });
+  await expect(heading).toBeVisible();
+  const identifiers = sheet.getByText(/文書 doc-A.*チャンク 01/);
+  await expect(identifiers).toBeHidden();
+  await heading.press("Enter");
+  await expect(identifiers).toBeVisible();
+  await expect(sheet.getByRole("checkbox", { name: /合成資料-.*#1.*ナレッジベース A/ })).not.toBeChecked();
+  await heading.press("Enter");
   await sheet.getByRole("checkbox").first().check();
   await sheet.getByRole("checkbox").last().check();
   expect(calls.map(({ path }) => path)).toEqual(["/api/graph/search"]);

@@ -7,6 +7,7 @@ import { ApiErrorState } from "@/components/StateViews";
 import { AnswerText } from "@/components/search/AnswerText";
 import { ANSWER_GENERATION_TIMEOUT_MS, request, type SearchResponse } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { GraphSource } from "./GraphSource";
 import type { Result } from "./graph";
 
 type Props = {
@@ -14,11 +15,12 @@ type Props = {
   question?: string;
   limit: number;
   evidence: Result["evidence"];
+  headings: ReadonlyMap<string, string>;
   narrow: boolean;
   disabled: boolean;
 };
 
-export function GraphAnswerPanel({ profileId, question, limit, evidence, narrow, disabled }: Props) {
+export function GraphAnswerPanel({ profileId, question, limit, evidence, headings, narrow, disabled }: Props) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState(question ?? "");
   const [selected, setSelected] = useState<string[]>([]);
@@ -43,15 +45,17 @@ export function GraphAnswerPanel({ profileId, question, limit, evidence, narrow,
           <ListScrollRegion label={t("graph.evidence")} size="card" className="divide-y divide-border rounded-control border border-border">
             {evidence.map((ref) => {
               const checked = selected.includes(ref.id);
-              return <label key={ref.id} className="flex min-w-0 items-start gap-2 p-3 text-sm hover:bg-surface-hover">
-                <input type="checkbox" className="mt-1" checked={checked}
-                  disabled={busy || (!checked && selected.length >= limit)}
-                  onChange={() => { setSelected(checked ? selected.filter((id) => id !== ref.id) : [...selected, ref.id]); answer.reset(); }} />
-                <span className="grid min-w-0 gap-1 break-words">
-                  <span className="break-all text-xs text-fg-muted">{t("graph.source", { document: ref.document_id, chunk: ref.chunk_id })}</span>
-                  <span className="whitespace-pre-wrap">{ref.text}</span>
-                </span>
-              </label>;
+              const heading = headings.get(ref.id);
+              return <div key={ref.id} className="grid min-w-0 gap-1 p-3 text-sm hover:bg-surface-hover">
+                <GraphSource heading={heading} source={ref} />
+                <label className="flex min-w-0 items-start gap-2">
+                  <input type="checkbox" className="mt-1" checked={checked}
+                    disabled={busy || (!checked && selected.length >= limit)}
+                    onChange={() => { setSelected(checked ? selected.filter((id) => id !== ref.id) : [...selected, ref.id]); answer.reset(); }} />
+                  <span className="sr-only">{heading}</span>
+                  <span className="min-w-0 whitespace-pre-wrap break-words">{ref.text}</span>
+                </label>
+              </div>;
             })}
           </ListScrollRegion>
         </fieldset>
