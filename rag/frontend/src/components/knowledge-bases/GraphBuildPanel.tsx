@@ -17,6 +17,7 @@ type Estimate = {
   generation: number;
   manifest_digest: string;
   relation_mapping_max_calls?: 0 | 1;
+  relation_mapping_max_candidates?: number;
   policy_digest: string | null;
   extraction_model: string | null;
   embedding_model: string | null;
@@ -102,7 +103,9 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
           {t("knowledgeBases.graph.consent")}
         </label>
         {needsMapping && <div className="space-y-2">
-          <Banner severity="warning" title={t("knowledgeBases.graph.mappingNotice")} />
+          <Banner severity="warning" title={data.relation_mapping_max_candidates == null
+            ? t("knowledgeBases.graph.mappingLegacy")
+            : t("knowledgeBases.graph.mappingNotice", { count: data.relation_mapping_max_candidates })} />
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={mappingChecked} disabled={query.isFetching || start.isPending}
               onChange={(event) => setMappingConsent(event.target.checked ? data.request_key : null)} />

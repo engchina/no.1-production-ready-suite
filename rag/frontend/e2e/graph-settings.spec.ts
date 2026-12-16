@@ -82,14 +82,15 @@ async function setupGraph(page: Page, options: { conflict?: boolean; readOnly?: 
 async function setupActions(page: Page, state = "QUEUED") {
   const { root } = await setupGraph(page);
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { state, mapping: undefined as 0 | 1 | undefined, redacted: false, hidden: false, incomplete: false, error: 0, reason: "", revision: 3 };
+  const scenario = { state, mapping: undefined as 0 | 1 | undefined, candidates: 24 as number | undefined, redacted: false, hidden: false, incomplete: false, error: 0, reason: "", revision: 3 };
   await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.split("/graph/")[1];
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
     if (req.method() === "POST") calls.push({ path, body: req.postDataJSON() });
     if (path === "estimates") return ok({
-      relation_mapping_max_calls: scenario.mapping, document_count: 3, ready_count: scenario.reason === "INCOMPLETE" ? 2 : 3, blocked_document_ids: [],
+      relation_mapping_max_calls: scenario.mapping, relation_mapping_max_candidates: scenario.candidates,
+      document_count: 3, ready_count: scenario.reason === "INCOMPLETE" ? 2 : 3, blocked_document_ids: [],
       config_revision: scenario.revision, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
       extraction_model: "model-extract-a", embedding_model: "model-embed-b", estimated_amount: null,
       input_characters: 12345, can_start: !scenario.reason, blocking_reason: scenario.reason || null,
@@ -297,7 +298,10 @@ test("関係の型の提案には別途同意し、再確認で同意を取り�
   await expect(start).toBeDisabled();
   await extra.check();
   await expect(start).toBeEnabled();
+  scenario.candidates = undefined;
   await root.getByRole("button", { name: "対象を再確認" }).click();
+  await expect(root.getByText(/関係の一部に AI が型を提案/)).toBeVisible();
+  await expect(root.getByText(/最大 24 件/)).toHaveCount(0);
   await expect(check).not.toBeChecked();
   await expect(extra).not.toBeChecked();
   await extra.check();
