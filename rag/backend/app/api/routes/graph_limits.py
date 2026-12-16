@@ -11,12 +11,12 @@ from app.schemas.graph_limits import PolicyStatus, PolicyUpdate
 router = APIRouter()
 
 
-@router.get("/graph")
+@router.get("/graph-policy")
 async def read_graph_policy() -> ApiResponse[PolicyStatus]:
     return ApiResponse(data=await OracleClient()._run_transaction(status))
 
 
-@router.patch("/graph")
+@router.patch("/graph-policy")
 async def write_graph_policy(change: PolicyUpdate) -> ApiResponse[PolicyStatus]:
     try:
         result = await OracleClient()._run_transaction(lambda conn: status(conn, change))
