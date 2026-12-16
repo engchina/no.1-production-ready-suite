@@ -814,6 +814,30 @@ def test_signed_url_respects_the_agent_scope_and_products_of_the_key(people: Peo
     assert fetch(rag_only) == 404
 
 
+def test_signed_url_counts_toward_the_call_limit_of_the_key(
+    people: People, monkeypatch: MonkeyPatch
+) -> None:
+    """ファイルの取得もキーの呼び出しの回数に数え、上限は 429 と Retry-After で返す（#6484）。"""
+    run_id, artifact_id = _run_with_file(people)
+    _, key_id = _api_key(people)
+    issued = issue_file_token(
+        SECRET,
+        run_id=run_id,
+        artifact_id=artifact_id,
+        key_id=key_id,
+        subject=people.owner,
+        ttl_seconds=900,
+    )
+    assert issued is not None
+    monkeypatch.setattr(get_settings(), "app_api_key_calls_per_minute", 1)
+
+    first, second = _fetch(issued[0]), _fetch(issued[0])
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert int(second.headers["retry-after"]) > 0
+
+
 def test_signed_url_needs_the_permission_to_read_runs(people: People) -> None:
     """Run を読む権限（`agent_get_run` と同じ）を持たない持ち主のキーでは取れない（#6484）。
 

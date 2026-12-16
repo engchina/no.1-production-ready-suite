@@ -1813,11 +1813,12 @@ async def download_run_file(request: Request) -> Response:
             )
         )
     except SecurityApiError as exc:
-        # 呼び出しの回数の上限（429）は待てば取れるのでそのまま返す。キーの削除・期限切れ・製品・
-        # 持ち主の無効は、ほかの拒否と同じ 404（期限切れの URL の 403 と区別する）。
-        if exc.status_code == 429:
-            raise
-        raise _file_not_found() from None
+        # キーの削除・期限切れ・製品・持ち主の無効（401 / 403）は、ほかの拒否と同じ 404（期限切れの
+        # URL の 403 と区別する）。呼び出しの回数の上限（429）・migration の未適用（409）などは、
+        # 原因が見えるようにそのまま返す。
+        if exc.status_code in {401, 403}:
+            raise _file_not_found() from None
+        raise
     # キーの持ち主がトークンの利用者で、今も Run を読む権限（`agent_get_run` と同じ `_READ`）を
     # 持つこと。URL を出した後にロールを外されたら、期限の内でも取れない。
     if principal.user_uuid != claims.subject or not principal.has_any_permission(set(_READ)):
