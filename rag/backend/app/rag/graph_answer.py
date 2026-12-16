@@ -18,6 +18,7 @@ from app.clients.oracle import (
     _oracle_retrieval_where,
     _retrieved_chunk_from_row,
 )
+from app.clients.oracle_read_stats import read_lobs_as_values
 from app.rag.candidate_cap import candidate_fetch_limit, cap_candidates_per_document
 from app.rag.graph_search import find_source, search_graph
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
@@ -103,13 +104,16 @@ def _originals(
 ) -> list[RetrievedChunk]:
     expected = {ref.chunk_id: ref for ref in result.evidence}
     where, binds = _oracle_retrieval_where(filters)
-    rows = _fetch_all(
-        conn,
-        f"""SELECT {_SEARCH_HIT_COLUMNS},0 AS score {_NATIVE_SCOPE_JOINS}
-        WHERE {where} AND c.chunk_id IN (SELECT x.id FROM JSON_TABLE(:graph_ids,'$[*]'
-            COLUMNS (id VARCHAR2(4000) PATH '$')) x)""",
-        {**binds, "graph_ids": json.dumps(list(expected))},
-    )
+    # 同じ接続の文キャッシュで本文の CLOB の取得方法を混ぜると、1 件の手動選択の後に
+    # 複数件の JSON を読めないことがある（#6628）。回答中と同じく常に値で受け取る。
+    with read_lobs_as_values():
+        rows = _fetch_all(
+            conn,
+            f"""SELECT {_SEARCH_HIT_COLUMNS},0 AS score {_NATIVE_SCOPE_JOINS}
+            WHERE {where} AND c.chunk_id IN (SELECT x.id FROM JSON_TABLE(:graph_ids,'$[*]'
+                COLUMNS (id VARCHAR2(4000) PATH '$')) x)""",
+            {**binds, "graph_ids": json.dumps(list(expected))},
+        )
     found = {str(row["chunk_id"]): _retrieved_chunk_from_row(row) for row in rows}
     for ref in result.evidence:
         chunk = found.get(ref.chunk_id)

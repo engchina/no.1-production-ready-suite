@@ -272,3 +272,29 @@ async def test_selected_graph_sources_require_every_original(db: Mock) -> None:
     for ids in ((), (keys[0], keys[0]), (keys[0], "s_" + "0" * 64)):
         with pytest.raises(HTTPException):
             await ga.select_graph_sources(db, "profile", ids, _request().filters)
+
+
+async def test_handoff_and_automatic_sources_use_one_lob_mode(db: Mock) -> None:
+    from app.clients.oracle_read_stats import lobs_as_values_enabled, read_lobs_as_values
+    from app.rag.graph_search import _id
+
+    modes: list[bool] = []
+
+    def fetch(*_args: object) -> object:
+        modes.append(lobs_as_values_enabled())
+        return db.rows.return_value
+
+    db.rows.side_effect = fetch
+    req = _request()
+    source_id = _id(db.load.return_value.nodes[0], "s", "doc1", "v", "chunk1")
+    before = lobs_as_values_enabled()
+    chosen = await ga.select_graph_source(db, "profile", source_id, req.filters)
+    with read_lobs_as_values():
+        await chosen.recheck(db, req.filters)
+        await chosen.recheck(db, req.filters)
+    await chosen.recheck(db, req.filters)
+    with read_lobs_as_values():
+        result = await ga.graph_answer(db, req, depth=2, per_document=0)
+    assert result and len(result.chunks) == 2
+    assert modes == [True] * 5
+    assert lobs_as_values_enabled() == before
