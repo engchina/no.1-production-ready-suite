@@ -3,7 +3,7 @@ import { Banner, Button, resolveContentLang, SelectField } from "@production-rea
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
-import { request } from "@/lib/api";
+import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import type { EdgeOptions } from "./GraphEdgeForm";
 import { connector, directionLabel } from "./direction";
@@ -23,11 +23,14 @@ export function GraphDeferredProof({ source, url, reload }: {
   const write = useMutation({
     retry: false,
     networkMode: "always",
-    mutationFn: () => request<EdgeOptions>(url, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ build_id: source.build_id, item_id: source.item_id, expected_revision: source.revision,
-        expected_publication: source.publication, proof_source_id: id, edit: {} }),
-    }),
+    mutationFn: async () => {
+      if (!navigator.onLine) throw new ApiError(0, [t("graph.writeOffline")]);
+      return request<EdgeOptions>(url, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ build_id: source.build_id, item_id: source.item_id, expected_revision: source.revision,
+          expected_publication: source.publication, proof_source_id: id, edit: {} }),
+      });
+    },
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: ["kb-graph-quality", url] });
       void cache.invalidateQueries({ queryKey: [url, "changes"] });

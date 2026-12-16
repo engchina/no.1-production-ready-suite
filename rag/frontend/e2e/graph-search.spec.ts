@@ -1733,3 +1733,37 @@ for (const mode of ["normal", "empty", "conflict"] as const) {
     await expectNoPageOverflow(page);
   });
 }
+
+for (const action of ["確認待ちの保存", "公開", "原文の指定"] as const) {
+  test(`オフラインで関係の${action}を押しても再接続で送信しない`, async ({ page }) => {
+    const setup = action === "原文の指定" ? await setupPendingProof(page, "normal") : await setupEdge(page, "automatic");
+    const { dialog, writes } = setup;
+    if ("fill" in setup) {
+      await setup.fill();
+      if (action === "確認待ちの保存") {
+        await dialog.locator("#edge-source").click();
+        await page.getByRole("option", { name: "原文を後から指定する" }).click();
+      }
+      await setup.review.click();
+    } else {
+      await dialog.locator("#edge-proof-source").click();
+      await page.getByRole("option", { name: /企画部は月次報告/ }).click();
+      await dialog.getByRole("button", { name: "原文を確認", exact: true }).click();
+    }
+    const name = action === "原文の指定" ? "原文を指定して下書きに保存" : action === "公開" ? "保存して公開" : "下書きに保存";
+    await page.context().setOffline(true);
+    try {
+      await page.waitForFunction(() => !navigator.onLine);
+      await dialog.getByRole("button", { name, exact: true }).click();
+      await expect(dialog.getByText(/オフラインです/)).toBeVisible();
+      expect(writes).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      await page.context().setOffline(false);
+    }
+    await page.waitForFunction(() => navigator.onLine);
+    await expect(page.getByTestId("kb-published-graph")).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+}

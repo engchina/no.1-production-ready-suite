@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
-import { request } from "@/lib/api";
+import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { connector, directionLabel, isDirected } from "./direction";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
@@ -54,12 +54,17 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
   const valid = !source.entities_only && !!to && (defer || !!evidence?.text.trim()) && !!relation;
   const write = useMutation({
     retry: false,
-    mutationFn: () => request<EdgeOptions>(url + "/edges", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ build_id: source.build_id, source: source.item_id, target, ...(defer ? { defer_proof: true, source_id: null } : { source_id: proof }),
-        ...(types.length ? { type_id: kind } : { label: kind.trim() }),
-        expected_publication: source.publication, confirmed: true }),
-    }),
+    // 別の画面へ移動した後に、再接続で追加や公開を実行しない。
+    networkMode: "always",
+    mutationFn: async () => {
+      if (!navigator.onLine) throw new ApiError(0, [t("graph.writeOffline")]);
+      return request<EdgeOptions>(url + "/edges", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ build_id: source.build_id, source: source.item_id, target, ...(defer ? { defer_proof: true, source_id: null } : { source_id: proof }),
+          ...(types.length ? { type_id: kind } : { label: kind.trim() }),
+          expected_publication: source.publication, confirmed: true }),
+      });
+    },
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: ["kb-graph-quality", url] });
       void cache.invalidateQueries({ queryKey: [url, "changes"] });

@@ -146,3 +146,26 @@ def test_review_ids_must_be_current_and_visible(
     metrics = {m.category: m for m in out.metrics}
     assert metrics["pending"].count is None and metrics["pending"].reason == "UNVERIFIABLE"
     assert metrics["nodes"].count == 3
+
+
+def test_pending_edge_has_no_borrowed_evidence(
+    graph: AuthorizedGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    edge = replace(graph.edges[0], item_id=-1, evidence=(), manual=True, requires_proof=True)
+    original = replace(graph, edges=(*graph.edges, edge))
+    key = _id(edge, "e", -1)
+    draft = ChangedItem(
+        item_id=key, kind="edge", label="確認待ち", hidden=False, has_draft=True, revision=1
+    )
+    monkeypatch.setattr(store, "_read", Mock(side_effect=[graph, original] * 5))
+    changes = Mock(return_value=Changes(items=[draft], partial=False))
+    monkeypatch.setattr(store, "changes_for_graph", changes)
+    jobs = Mock(kb_id="kb")
+    (item,) = store.quality(jobs, "pending", PAGE).items
+    assert (item.item_id, item.label, item.evidence_count) == (key, "Ａ → a", 0)
+    assert store.sources(jobs, key, PAGE).total == 0
+    assert store.quality(jobs, "edges", PAGE).total == 1
+    changes.return_value = Changes(items=[], partial=False)
+    assert store.quality(jobs, "pending", PAGE).total == 0
+    with pytest.raises(KeyError):
+        store.sources(jobs, key, PAGE)

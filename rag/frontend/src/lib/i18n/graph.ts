@@ -238,6 +238,7 @@ export const graphJa = {
   "graph.editDraft": "公開待ち",
   "graph.editLive": "公開済み",
   "graph.editHidden": "（非表示）",
+  "graph.writeOffline": "オフラインです。接続を確認してから、もう一度保存してください。",
   "graph.editStale": "訂正の状態を確認できません。図を読み直してください。",
   "graph.editOnly": "訂正は下書きに保存します。公開には公開権限を持つ担当者の確認が必要です。",
   "graph.publishOnly": "訂正内容を確認できます。下書きがある場合は、内容を確認してから公開してください。",
