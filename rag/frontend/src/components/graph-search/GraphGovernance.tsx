@@ -109,8 +109,10 @@ function Editor({ data, name, url, reload, onPublish }: {
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
   if (adding) return <GraphEdgeForm source={source} name={source.published?.name || name} url={url}
     close={() => setAdding(false)} reload={reload} onPublish={onPublish} />;
-  const summary = edgeSummary(source);
-  if (source.manual && (!source.source_label || !source.target_label || !source.relation_label || !source.identifier_sources?.length)) {
+  const relation = source.types.find((type) => type.id === value.type_id)?.name;
+  const summary = edgeSummary(source, relation);
+  if (source.manual && (!source.source_label || !source.target_label || !source.relation_label ||
+    (value.type_id && !relation) || !source.identifier_sources?.length)) {
     return <Banner severity="warning" title={t("graph.edge.unavailable")} />;
   }
   const action = t(manual ? "graph.saveDraft" : "graph.saveLive");
@@ -142,7 +144,7 @@ function Editor({ data, name, url, reload, onPublish }: {
   return <>
     <p className="text-fg-muted">{t(manual ? "graph.editManual" : "graph.editAuto")}</p>
     {summary && <p className="whitespace-pre-wrap">{summary}</p>}
-    {node && !confirm && !source.entities_only && source.relation_choices && <Button variant="secondary"
+    {node && !confirm && !source.entities_only && source.relation_choices?.some((n) => n.item_id !== source.item_id) && <Button variant="secondary"
       disabled={dirty || write.isPending} onClick={() => setAdding(true)}>{t("graph.edge.add")}</Button>}
     {write.isSuccess && !dirty && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
     {source.draft && <p className="font-semibold">{t("graph.editDraft")}</p>}

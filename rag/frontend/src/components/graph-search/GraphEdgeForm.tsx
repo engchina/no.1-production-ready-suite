@@ -14,9 +14,9 @@ export type EdgeOptions = IdentityOptions & {
   relation_types?: { id: string; name: string }[]; entities_only?: boolean;
 };
 
-export function edgeSummary(source: EdgeOptions) {
+export function edgeSummary(source: EdgeOptions, relation?: string) {
   if (!source.manual) return null;
-  return [t("graph.edge.manual"), [source.source_label, source.relation_label, source.target_label].join(" → "),
+  return [t("graph.edge.manual"), [source.source_label, relation ?? source.relation_label, source.target_label].join(" → "),
     t("graph.evidence"),
     ...(source.identifier_sources ?? []).map((s) => s.text)].filter(Boolean).join("\n");
 }
