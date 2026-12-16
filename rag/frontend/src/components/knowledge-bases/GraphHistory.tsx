@@ -8,7 +8,7 @@ import { RefreshCw, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { request } from "@/lib/api";
+import { ApiError, request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
@@ -23,7 +23,8 @@ const status: Record<Build["state"], StatusVariant> = {
 type PublishReview = {
   state: "REVIEW";
   build_id: string;
-  restore_confirmation: string;
+  restore_confirmation?: string | null;
+  draft_confirmation?: string | null;
   all_hidden: boolean;
   incomplete: boolean;
 };
@@ -42,16 +43,33 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
       const path = `builds/${encodeURIComponent(buildId)}/${operation}`;
       const result = await graphPost<Build | PublishReview>(id, path);
       if (operation !== "publish") return;
-      if (result.state !== "REVIEW" || !("restore_confirmation" in result)) return result;
-      if (result.build_id !== buildId) throw new Error(t("knowledgeBases.graph.actionError"));
+      const invalid = () => new Error(t("knowledgeBases.graph.actionError"));
+      if (result.build_id !== buildId) throw invalid();
+      if (result.state === "PUBLISHED") return result;
+      if (result.state !== "REVIEW" || !("restore_confirmation" in result || "draft_confirmation" in result)) throw invalid();
+
+      const { draft_confirmation: drafts, restore_confirmation: hidden } = result;
+      const valid = (token?: string | null) => token == null || (typeof token === "string" && /^[a-f0-9]{64}$/.test(token));
+      if ((!drafts && !hidden) || !valid(drafts) || !valid(hidden) ||
+        typeof result.incomplete !== "boolean" || typeof result.all_hidden !== "boolean" ||
+        (!hidden && (result.incomplete || result.all_hidden))) throw invalid();
+      const restore = result.incomplete ? t("knowledgeBases.graph.restoreIncomplete")
+        : result.all_hidden ? t("knowledgeBases.graph.restoreAll") : t("knowledgeBases.graph.restoreHint");
       const accepted = await confirm({
-        title: t("knowledgeBases.graph.restoreTitle"),
-        description: result.incomplete ? t("knowledgeBases.graph.restoreIncomplete")
-          : result.all_hidden ? t("knowledgeBases.graph.restoreAll") : t("knowledgeBases.graph.restoreHint"),
-        confirmLabel: t("knowledgeBases.graph.restoreApprove"),
+        title: drafts ? (hidden ? t("knowledgeBases.graph.bothTitle") : t("knowledgeBases.graph.draftsTitle"))
+          : t("knowledgeBases.graph.restoreTitle"),
+        description: drafts && hidden ? t("knowledgeBases.graph.bothHint", { drafts: t("knowledgeBases.graph.draftsHint"), restore })
+          : drafts ? t("knowledgeBases.graph.draftsHint") : restore,
+        confirmLabel: drafts ? t("knowledgeBases.graph.risksApprove") : t("knowledgeBases.graph.restoreApprove"),
         tone: "danger", dismissOnOverlay: false,
       });
-      if (accepted) return graphPost<Build>(id, path, { restore_unmatched: result.restore_confirmation });
+      if (!accepted) return;
+      const published = await graphPost<Build>(id, path, {
+        ...(drafts && { acknowledge_drafts: drafts }),
+        ...(hidden && { restore_unmatched: hidden }),
+      });
+      if (published.build_id !== buildId || published.state !== "PUBLISHED") throw invalid();
+      return published;
     },
     onSuccess: (build) => {
       if (build?.state === "PUBLISHED") onPublished(build.build_id);
@@ -93,7 +111,9 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
     <Button type="button" variant="secondary" icon={RefreshCw} loading={query.isFetching} onClick={() => void query.refetch()}>
       {t("knowledgeBases.graph.refresh")}
     </Button>
-    {action.isError && <Banner severity="danger" title={t("knowledgeBases.graph.actionError")} />}
+    {action.isError && <Banner severity="danger" title={action.variables?.operation === "publish" &&
+      action.error instanceof ApiError && action.error.status === 409
+      ? t("knowledgeBases.graph.publishConflict") : t("knowledgeBases.graph.actionError")} />}
     {total === 0 ? <EmptyState title={t("knowledgeBases.graph.noHistory")} /> :
       <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
         <DataTable<Build> stickyHeader visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} rows={items} getRowKey={(row) => row.build_id}
