@@ -21,9 +21,11 @@ function kind(n: Node) {
   return encodeURIComponent(JSON.stringify([n.kb_id, n.type_id, n.type_name, n.color_role]));
 }
 function relation(e: Edge) {
+  if (e.same_identity) return "same-identity";
   return encodeURIComponent(JSON.stringify([e.kb_id, e.type_id, e.type_name]));
 }
 function typeLabel(n: Node | Edge) {
+  if ("same_identity" in n && n.same_identity) return t("graph.sameIdentity");
   return [n.type_name || ("label" in n ? t("graph.entity") : t("graph.relations")), n.kb_name].join(" · ");
 }
 
@@ -58,7 +60,7 @@ export function GraphResults({ layers, busy, action, onEdit, onSearch, onCollaps
     const keys = new Map(edges.map((e) => [relation(e), e]));
     const names = [...keys.values()].map((e) => e.type_name);
     return [...keys].map(([id, e]) => ({
-      id, label: names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
+      id, label: e.same_identity ? t("graph.sameIdentity") : names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
       labelled: false,
     }));
   }, [edges]);
@@ -69,9 +71,9 @@ export function GraphResults({ layers, busy, action, onEdit, onSearch, onCollaps
   const drawnEdges = useMemo(() => edges.map((e) => ({
     id: e.id, source: e.source, target: e.target, kind: relation(e),
     // 選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
-    title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(" → "),
+    title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(e.same_identity ? " ↔ " : " → "),
     notice: (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))
-      ? compactName(e.type_name || t("graph.relations")) : undefined,
+      ? compactName(e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations")) : undefined,
     strong: result.paths.some((p) => p.edges.includes(e.id)),
   })), [edges, result, byId, selected]);
   const node = byId.get(selected[0]);
@@ -101,8 +103,11 @@ export function GraphResults({ layers, busy, action, onEdit, onSearch, onCollaps
     setView("paths");
     setSheet(false);
   }
+  function edgeScope(e: Edge) {
+    return e.same_identity ? [byId.get(e.source)?.kb_name, byId.get(e.target)?.kb_name].join(" ↔ ") : e.kb_name;
+  }
   function edgeLabel(e: Edge) {
-    return [byId.get(e.source)?.label, e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(" → ");
+    return [byId.get(e.source)?.label, e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(e.same_identity ? " ↔ " : " → ");
   }
   function row(id: string, name: string, subtitle: string, key = id) {
     return <Button type="button" key={key} variant="ghost" wrap className="w-full justify-start whitespace-normal break-all text-left"
@@ -121,7 +126,7 @@ export function GraphResults({ layers, busy, action, onEdit, onSearch, onCollaps
       <TabPanel idPrefix="graph-inspector" id="detail" value={tab}>
         {item ? <div className="space-y-3 break-all">
           <div><p className="text-xs text-fg-muted">{typeLabel(item)}</p><strong>{node?.label ?? (edge && edgeLabel(edge))}</strong></div>
-          {onEdit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
+          {onEdit && !edge?.same_identity && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
             setSheet(false);
             onEdit({ item_id: item.id, build_id: item.build_id, kind: "label" in item ? "node" : "edge",
               label: "label" in item ? item.label : edgeLabel(item) });
@@ -138,14 +143,14 @@ export function GraphResults({ layers, busy, action, onEdit, onSearch, onCollaps
               }}>{t("wiki.graph.focusSelection")}</Button>}
             </div>
           </>}
-          {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, t(i ? "graph.to" : "graph.from"), id + i))}
-          <div className="border-t border-border pt-3 text-xs text-fg-muted">
+          {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, edge.same_identity ? byId.get(id)?.kb_name ?? edgeScope(edge) : t(i ? "graph.to" : "graph.from"), id + i))}
+          {!edge?.same_identity && <div className="border-t border-border pt-3 text-xs text-fg-muted">
             <p>{t("graph.version")}</p><p className="font-mono">{item.build_id}</p>
-          </div>
+          </div>}
         </div> : <p className="text-fg-muted">{t("graph.choose")}</p>}
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="links" value={tab}>
-        {connected.length ? connected.map((e) => row(e.id, edgeLabel(e), e.kb_name)) : t("graph.emptyRelations")}
+        {connected.length ? connected.map((e) => row(e.id, edgeLabel(e), edgeScope(e))) : t("graph.emptyRelations")}
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
@@ -196,7 +201,7 @@ export function GraphResults({ layers, busy, action, onEdit, onSearch, onCollaps
           <TabPanel idPrefix="graph-results" id="list" value={view}>
             <ListScrollRegion label={t("wiki.search.list")}>
               {nodes.map((n) => row(n.id, n.label, typeLabel(n)))}
-              {edges.map((e) => row(e.id, edgeLabel(e), e.kb_name))}
+              {edges.map((e) => row(e.id, edgeLabel(e), edgeScope(e)))}
             </ListScrollRegion>
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="paths" value={view} className="space-y-3">
@@ -212,7 +217,7 @@ export function GraphResults({ layers, busy, action, onEdit, onSearch, onCollaps
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>
               {p.edges.map((id) => {
                 const e = edges.find((e) => e.id === id);
-                return e && row(e.id, edgeLabel(e), e.kb_name);
+                return e && row(e.id, edgeLabel(e), edgeScope(e));
               })}
             </div>)}
           </TabPanel>

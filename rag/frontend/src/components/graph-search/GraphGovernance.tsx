@@ -9,16 +9,18 @@ import { request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
-type Edit = { name: string | null; type_id: string | null; description: string | null; aliases: string[]; hidden: boolean };
+import { IdentityFields, identitySummary, validIdentity, type Identity, type IdentityOptions } from "./IdentityFields";
+
+type Edit = Identity & { name: string | null; type_id: string | null; description: string | null; aliases: string[]; hidden: boolean };
 export type GovernanceItem = { item_id: string; label: string; kind: "node" | "edge"; build_id?: string };
-type RecordData = {
+type RecordData = IdentityOptions & {
   item_id: string; build_id: string; revision: number; kind: GovernanceItem["kind"]; publication: "manual" | "automatic";
   types: { id: string; name: string }[]; published: Edit | null; draft: Edit | null;
   history: { revision: number; state: "REVIEW" | "PUBLISHED"; actor_display_name: string | null; created_at: string; edit: Edit }[];
 };
 type Changes = { items: (GovernanceItem & { hidden: boolean; has_draft: boolean; revision: number })[]; partial: boolean };
 type Target = { kbId: string; item?: GovernanceItem; onClose: () => void; onPublish: () => void };
-const empty: Edit = { name: null, type_id: null, description: null, aliases: [], hidden: false };
+const empty: Edit = { merge_into: null, identifier: null, name: null, type_id: null, description: null, aliases: [], hidden: false };
 
 export function GraphGovernance({ kbId, item, onClose, onPublish }: Target) {
   const narrow = useMediaQuery("(max-width: 64rem)");
@@ -82,8 +84,9 @@ function Editor({ data, url, reload, onPublish }: {
     ...edit, name: edit.name?.trim() || null, description: edit.description?.trim() || null,
     aliases: aliases.split("\n").map((s) => s.trim()).filter(Boolean),
   };
-  const dirty = (Object.keys(empty) as (keyof Edit)[]).some((key) => JSON.stringify(initial[key]) !== JSON.stringify(value[key]));
-  const invalid = value.aliases.length > 32 || value.aliases.some((s) => s.length > 256);
+  const dirty = (Object.keys(empty) as (keyof Edit)[]).some((key) => JSON.stringify(initial[key] ?? null) !== JSON.stringify(value[key] ?? null));
+  const badAliases = value.aliases.length > 32 || value.aliases.some((s) => s.length > 256);
+  const invalid = badAliases || !validIdentity(value);
   const write = useMutation({
     retry: false,
     mutationFn: (op: "save" | "publish") => request<RecordData>(url + (op === "publish" ? "/publish" : ""), {
@@ -102,6 +105,8 @@ function Editor({ data, url, reload, onPublish }: {
   });
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
   const action = t(manual ? "graph.saveDraft" : "graph.saveLive");
+  const identity = node && (value.merge_into || value.identifier || source.published?.merge_into || source.published?.identifier)
+    ? identitySummary(source, value) : null;
   async function review(op: "save" | "publish") {
     const draft = op === "save" && manual;
     // 共通ダイアログは body 直下に出るため、全画面中だけは図の中の確認面を使う。
@@ -115,6 +120,7 @@ function Editor({ data, url, reload, onPublish }: {
         node && t("graph.editName") + "　" + (value.name || t("graph.inheritType")),
         t("graph.kind") + "　" + (source.types.find((type) => type.id === value.type_id)?.name || t("graph.inheritType")),
         t("graph.editDescription") + "　" + (value.description || t("graph.inheritType")),
+        identity,
         node ? t("graph.editAliases") + "　" + (value.aliases.join("、") || t("graph.noAliases")) :
           t(value.hidden ? "graph.hideRelation" : "graph.showRelation"),
       ].filter(Boolean).join("\n"),
@@ -128,6 +134,7 @@ function Editor({ data, url, reload, onPublish }: {
     {write.isSuccess && !dirty && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
     {source.draft && <p className="font-semibold">{t("graph.editDraft")}</p>}
     {confirm ? <dl className="space-y-2 rounded-lg border border-border p-3">
+      {identity && <div><dt className="text-xs text-fg-muted">{t("graph.identity")}</dt><dd>{identity}</dd></div>}
       {node && <div><dt className="text-xs text-fg-muted">{t("graph.editName")}</dt><dd>{value.name || t("graph.inheritType")}</dd></div>}
       <div><dt className="text-xs text-fg-muted">{t("graph.kind")}</dt>
         <dd>{source.types.find((type) => type.id === value.type_id)?.name || t("graph.inheritType")}</dd></div>
@@ -150,7 +157,8 @@ function Editor({ data, url, reload, onPublish }: {
       <label className="flex items-center justify-between gap-2">{t("graph.hideRelation")}
         <Switch checked={edit.hidden} onCheckedChange={(hidden) => setEdit({ ...edit, hidden })} />
       </label>}
-    {invalid && <Banner severity="warning" title={t("graph.invalidAliases")} />}
+    {node && <IdentityFields options={source} value={edit} onChange={(next) => setEdit({ ...edit, ...next })} />}
+    {badAliases && <Banner severity="warning" title={t("graph.invalidAliases")} />}
     </>}
     {confirm ? <div className="space-y-2">
       <Banner severity="warning" title={t(confirm === "save" && manual ? "graph.confirmDraft" :
@@ -169,7 +177,7 @@ function Editor({ data, url, reload, onPublish }: {
       <p>{t(entry.state === "REVIEW" ? "graph.editDraft" : "graph.editLive")} · {formatDateTime(entry.created_at)}</p>
       <p className="text-xs text-fg-muted">{t("graph.editedBy", { actor: entry.actor_display_name?.trim() || deletedUserLabel(), revision: entry.revision })}</p>
       <p>{[entry.edit.name, source.types.find((type) => type.id === entry.edit.type_id)?.name,
-        entry.edit.description, ...entry.edit.aliases, entry.edit.hidden && t("graph.hideRelation")].filter(Boolean).join(" · ") || t("graph.inheritType")}</p>
+        entry.edit.description, ...entry.edit.aliases, (entry.edit.merge_into || entry.edit.identifier) && identitySummary(source, entry.edit), entry.edit.hidden && t("graph.hideRelation")].filter(Boolean).join(" · ") || t("graph.inheritType")}</p>
     </article>)}
   </>;
 }
