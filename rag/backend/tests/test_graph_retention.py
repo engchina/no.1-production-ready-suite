@@ -1,0 +1,114 @@
+"""履歴を維持しながら期限の過ぎた対象だけを専用接続で回収する。"""
+
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, call
+
+import pytest
+
+from app.clients import graph_candidate_cleanup as cleanup
+from app.clients import graph_retention as store
+from app.rag import graph_retention as worker
+from app.rag.system_schema_runtime import system_schema_runtime
+
+
+def test_pending_uses_successor_not_archive_or_actor(monkeypatch: pytest.MonkeyPatch) -> None:
+    query = MagicMock(
+        return_value=[
+            {
+                "knowledge_base_id": "A",
+                "build_id": "b",
+                "tenant_id_hash": None,
+                "has_objects": 1,
+                "has_rows": 0,
+            }
+        ]
+    )
+    monkeypatch.setattr(store, "_fetch_all", query)
+    assert store.pending(MagicMock(), ("A", "a")) == [store.Retired("A", "b", None, True, False)]
+    _, sql, binds = query.call_args.args
+    assert "h.build_id<>b.build_id" in sql
+    assert "h.generation > b.expected_generation+2" in sql
+    assert "h.generation > b.expected_generation+1" in sql
+    assert "h.published_at <= SYSTIMESTAMP-INTERVAL '1' HOUR" in sql
+    assert "state IN ('FAILED','CANCELLED','STALE')" in sql
+    assert "ARCHIVED" not in sql and "actor_uuid" not in sql
+    assert "CANDIDATE_RECLAIMED" in sql and "MATERIALIZATION_RECLAIMED" in sql
+    assert binds == {"kb": "A", "job": "a"}
+
+
+@pytest.mark.parametrize("rows", [False, True])
+def test_rechecks_target_after_exclusive_lock(monkeypatch: pytest.MonkeyPatch, rows: bool) -> None:
+    db = MagicMock()
+    lock = MagicMock(return_value={"rc": 0})
+    check = MagicMock(return_value=None)
+    command = MagicMock()
+    monkeypatch.setattr(cleanup, "_fetch_one", lock)
+    monkeypatch.setattr(store, "_fetch_one", check)
+    monkeypatch.setattr(cleanup, "_execute", command)
+    monkeypatch.setattr(store, "_execute", command)
+    with pytest.raises(cleanup.CandidateUnconfirmed):
+        store.retire(db, store.Retired("A", "old", "tenant", not rows, rows))
+    _, sql, binds = check.call_args.args
+    assert "DECODE(k.tenant_id_hash,:tenant,1,0)=1" in sql
+    assert "h.build_id<>b.build_id" in sql and "FOR UPDATE OF b.graph_name NOWAIT" in sql
+    assert binds["tenant"] == "tenant" and binds["kb"] == "A" and binds["build"] == "old"
+    assert "DBMS_LOCK.REQUEST" in lock.call_args_list[0].args[1]
+    assert "DBMS_LOCK.RELEASE" in lock.call_args_list[-1].args[1]
+    command.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_materialized_data_retired_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = MagicMock()
+    read = MagicMock(side_effect=[{"rc": 0}, None, {"rc": 0}, {"rc": 0}, {"marked": 1}, {"rc": 0}])
+    monkeypatch.setattr(cleanup, "_fetch_one", read)
+    monkeypatch.setattr(store, "_fetch_one", MagicMock(return_value={"graph_name": None}))
+    delete = MagicMock()
+    event = MagicMock()
+    monkeypatch.setattr(store, "_execute", delete)
+    monkeypatch.setattr(cleanup, "_execute", event)
+    for _ in range(2):
+        store.retire(db, store.Retired("A", "old", None, False, True))
+    delete.assert_called_once()
+    _, sql, binds = delete.call_args.args
+    assert (
+        "DELETE FROM rag_kb_graph_nodes" in sql
+        and "knowledge_base_id=:kb AND build_id=:build" in sql
+    )
+    assert binds["kb"] == "A" and binds["build"] == "old"
+    event.assert_called_once()
+    assert event.call_args.args[2]["step"] == "MATERIALIZATION_RECLAIMED"
+    assert event.call_args.args[2]["actor"] == "graph-maintenance"
+    db.commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_skips_missing_schema_and_continues_after_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop = asyncio.Event()
+    first = store.Retired("A", "a", None, True, False)
+    second = store.Retired("B", "b", None, False, True)
+
+    async def wait_for_stop(*args: object, **kwargs: object) -> bool:
+        if stop.is_set():
+            return True
+        raise TimeoutError
+
+    monkeypatch.setattr(stop, "wait", MagicMock(return_value=None))
+    monkeypatch.setattr(asyncio, "wait_for", wait_for_stop)
+    monkeypatch.setattr(system_schema_runtime, "is_ready", AsyncMock(side_effect=[False, True]))
+    client = MagicMock()
+    client._run_transaction = AsyncMock(return_value=[first, second])
+    monkeypatch.setattr(worker, "OracleClient", lambda: client)
+
+    def run(target: store.Retired) -> None:
+        if target == first:
+            raise cleanup.CandidateUnconfirmed
+        stop.set()
+
+    runner = MagicMock(side_effect=run)
+    monkeypatch.setattr(worker, "_run", runner)
+    await worker.run_graph_retention(stop)
+    client._run_transaction.assert_awaited_once()
+    assert runner.call_args_list == [call(first), call(second)]
