@@ -1,6 +1,8 @@
 """履歴を維持しながら期限の過ぎた対象だけを専用接続で回収する。"""
 
 import asyncio
+import sqlite3
+from contextlib import closing
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
@@ -12,28 +14,44 @@ from app.rag.system_schema_runtime import system_schema_runtime
 
 
 def test_pending_uses_successor_not_archive_or_actor(monkeypatch: pytest.MonkeyPatch) -> None:
-    query = MagicMock(
-        return_value=[
-            {
-                "knowledge_base_id": "A",
-                "build_id": "b",
-                "tenant_id_hash": None,
-                "has_objects": 1,
-                "has_rows": 0,
-            }
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.executescript("""
+        CREATE TABLE rag_knowledge_bases(knowledge_base_id,status,tenant_id_hash);
+        CREATE TABLE rag_kb_graph_builds(knowledge_base_id,build_id,state,graph_name,
+            expected_generation,finished_at,lease_token,lease_until);
+        CREATE TABLE rag_kb_graph_heads(knowledge_base_id,build_id,generation,published_at);
+        CREATE TABLE rag_kb_graph_build_events(knowledge_base_id,build_id,step_code);
+        INSERT INTO rag_knowledge_bases VALUES ('A','ARCHIVED',NULL);
+        INSERT INTO rag_kb_graph_heads VALUES ('A','v3',3,1);
+        INSERT INTO rag_kb_graph_builds VALUES
+          ('A','v1','PUBLISHED','old',0,1,NULL,NULL),
+          ('A','v2','PUBLISHED','previous',1,1,NULL,NULL),
+          ('A','v3','PUBLISHED','current',2,1,NULL,NULL),
+          ('A','v4','REVIEW','draft',3,NULL,NULL,NULL),
+          ('A','v5','FAILED','failed',3,1,NULL,NULL);
+        """)
+
+        def query(_: object, sql: str, binds: dict[str, object]) -> list[dict[str, object]]:
+            # 時計と件数の Oracle 固有の構文だけを置き換える。切替から 1 時間の境界を 0 とする。
+            sql = sql.replace("SYSTIMESTAMP-INTERVAL '1' HOUR", "0").replace(
+                "FETCH FIRST 10 ROWS ONLY", "LIMIT 10"
+            )
+            return [dict(row) for row in db.execute(sql, binds)]
+
+        monkeypatch.setattr(store, "_fetch_all", query)
+        failed = store.Retired("A", "v5", None, True, False)
+        assert store.pending(MagicMock(), None) == [failed]
+        db.execute("UPDATE rag_kb_graph_heads SET published_at=0")
+        previous = store.Retired("A", "v2", None, True, False)
+        assert store.pending(MagicMock(), None) == [
+            store.Retired("A", "v1", None, True, True),
+            previous,
+            failed,
         ]
-    )
-    monkeypatch.setattr(store, "_fetch_all", query)
-    assert store.pending(MagicMock(), ("A", "a")) == [store.Retired("A", "b", None, True, False)]
-    _, sql, binds = query.call_args.args
-    assert "h.build_id<>b.build_id" in sql
-    assert "h.generation > b.expected_generation+2" in sql
-    assert "h.generation > b.expected_generation+1" in sql
-    assert "h.published_at <= SYSTIMESTAMP-INTERVAL '1' HOUR" in sql
-    assert "state IN ('FAILED','CANCELLED','STALE')" in sql
-    assert "ARCHIVED" not in sql and "actor_uuid" not in sql
-    assert "CANDIDATE_RECLAIMED" in sql and "MATERIALIZATION_RECLAIMED" in sql
-    assert binds == {"kb": "A", "job": "a"}
+        db.execute("INSERT INTO rag_kb_graph_build_events VALUES ('A','v1','CANDIDATE_RECLAIMED')")
+        assert store.pending(MagicMock(), None)[0] == store.Retired("A", "v1", None, False, True)
+        assert store.pending(MagicMock(), ("A", "v1")) == [previous, failed]
 
 
 @pytest.mark.parametrize("rows", [False, True])
