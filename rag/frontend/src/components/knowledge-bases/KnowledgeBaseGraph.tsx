@@ -36,7 +36,7 @@ export function KnowledgeBaseGraph({ id, editable, count, onPublished }: Workspa
   const [visited, setVisited] = useState(false);
   const access = useGraphPermissions(id);
   if (!access.any) return null;
-  return <Disclosure icon={Network} summary={t("knowledgeBases.graph.title")} data-testid="knowledge-base-graph-settings"
+  return <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} icon={Network} summary={t("knowledgeBases.graph.title")} data-testid="knowledge-base-graph-settings"
     description={t("knowledgeBases.graph.scope", { count })} onOpenChange={(open) => { if (open) setVisited(true); }}>
     {visited && <GraphWorkspace id={id} editable={editable} onPublished={onPublished} />}
   </Disclosure>;

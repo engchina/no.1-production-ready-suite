@@ -30,7 +30,7 @@ function post<T>(path: string, data: object, timeoutMs?: number) {
 
 export function GraphTrials(props: Props) {
   const [visited, setVisited] = useState(false);
-  return <Disclosure icon={FlaskConical} summary={t("knowledgeBases.graph.trial.title")} description={t("knowledgeBases.graph.trial.hint")}
+  return <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} icon={FlaskConical} summary={t("knowledgeBases.graph.trial.title")} description={t("knowledgeBases.graph.trial.hint")}
     onOpenChange={(open) => { if (open) setVisited(true); }} data-testid="graph-trials">
     {visited && (props.dirty ? <Banner severity="warning" title={t("knowledgeBases.graph.trial.dirty")} /> : <TrialForm {...props} />)}
   </Disclosure>;
@@ -158,7 +158,7 @@ function Results({ data, titles, current, onApply }: Pick<Props, "current" | "on
       <Button disabled={!entities.length && !relations.length} onClick={apply}>{t("knowledgeBases.graph.trial.apply")}</Button>
     </>}
     <ListScrollRegion label={t("knowledgeBases.graph.trial.results")} size="card" className="divide-y divide-border">
-      {rows.map((row) => <Disclosure key={row.key} summary={row.title}
+      {rows.map((row) => <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} key={row.key} summary={row.title}
         description={`${row.type_name || t("knowledgeBases.graph.trial.untyped")} ・ ${t(row.allowed ? "knowledgeBases.graph.trial.allowed" : "knowledgeBases.graph.trial.excluded")}`}>
         {!row.refs.length && t("knowledgeBases.graph.trial.noSource")}
         {row.refs.map((ref) => {
