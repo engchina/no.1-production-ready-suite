@@ -455,3 +455,43 @@ def test_reservation_lock_conflict_is_not_a_usage_limit(db: Mock, code: str) -> 
     outcome = _search(_graph(), reserve=Mock(side_effect=RuntimeError(code)))
     assert outcome.fallback_reason == "unavailable" and outcome.model_calls == 0
     assert db.call_count == 1
+
+
+@pytest.mark.parametrize("alias", [False, True])
+def test_partial_names_do_not_consume_select_ai_root_budget(db: Mock, alias: bool) -> None:
+    graph = _graph()
+    if alias:
+        graph.nodes[0].title = "別名を持つ実体"
+        graph.nodes[0].aliases = ("起点",)
+    graph.nodes[1].title = "経路の候補"
+    graph.nodes[2].title = "起点以外"
+    reserve = Mock(return_value=True)
+    result = _search(graph, reserve=reserve, limit=2)
+    assert result.fallback_reason is None
+    assert result.model_calls == 1
+    reserve.assert_called_once_with()
+    assert len(result.result.nodes) == 2
+    assert len(result.result.paths) == 1
+    assert result.result.truncated
+    assert db.call_count == 2
+
+
+@pytest.mark.parametrize("case", ["partial_only", "alias_conflict", "single_slot", "timeout"])
+def test_select_ai_never_pays_for_unusable_roots(
+    db: Mock, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    from app.rag import graph_search
+
+    graph = _graph()
+    if case == "partial_only":
+        graph.nodes[0].title = "起点以外"
+    elif case == "alias_conflict":
+        graph.nodes[2].aliases = ("起点",)
+    elif case == "timeout":
+        monkeypatch.setattr(graph_search._Index, "seeds", Mock(side_effect=TimeoutError))
+    reserve = Mock(return_value=True)
+    result = _search(graph, reserve=reserve, limit=1 if case == "single_slot" else 2)
+    assert result.fallback_reason in ("start", "scope")
+    assert result.model_calls == 0
+    reserve.assert_not_called()
+    db.assert_not_called()

@@ -514,6 +514,7 @@ def search_graph(
     operation: Operation = "search",
     limits: SearchLimits = SearchLimits(),
     ranking: VectorRanking | None = None,
+    named_roots_only: bool = False,
 ) -> GraphSearchResult:
     """認可後に順位を付け、経路ごとに閉路を除外する。別の経路の同一根拠は一度だけ返す。"""
     browse = operation == "search" and request.mode == "browse"
@@ -545,6 +546,9 @@ def search_graph(
         result._stops.add("visits" if isinstance(exc, _IdentityLimit) else "time")
         result.truncated = True
         return result
+    if named_roots_only:
+        # 計画の起点は名称か別名で一致した全候補から決める。部分一致で表示枠を使わない。
+        seeds = [key for key in seeds if "entity" in index.nodes[key].ranks]
     selected = _Selection()
     limit = request.limit
     result._seed_count = len(seeds)

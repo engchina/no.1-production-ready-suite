@@ -198,11 +198,16 @@ def select_ai_search(
     ):
         return fallback("scope")
     # 生成前に、同じ要求の名前で一致した起点候補を固定する。生成結果から候補を増やさない。
-    roots = search_graph(graph, request.model_copy(update={"mode": "entity", "max_hops": 0}))
+    roots = search_graph(
+        graph, request.model_copy(update={"mode": "entity", "max_hops": 0}), named_roots_only=True
+    )
     allowed = {node.id for node in roots.nodes if "entity" in node.ranks}
     candidates = [node.item_id for node in graph.nodes if _id(node, "n", node.item_id) in allowed]
     if roots.truncated or len(candidates) != 1 or not 0 < candidates[0] < 10**18:
         return fallback("start")
+    # 経路には起点と到達先が必要。1 件の表示枠には収まらないので予約しない。
+    if request.limit < 2:
+        return fallback("scope")
     # 同名の候補の選択はモデルに任せない。原文・周辺の実体・アクセス範囲も渡さない。
     prompt = f"""## Step 1: 質問から経路を読み取る
 質問にある起点の {policy.id_column} は {candidates[0]} です。関係の向きと段数を読み取ってください。
