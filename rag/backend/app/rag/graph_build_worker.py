@@ -1,0 +1,113 @@
+"""費用を承認した一件を原文から構築し、公開待ちで呼び出し元に返す。"""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import closing
+from typing import Any
+
+from app.clients.graph_build_inputs import GraphInputs, load_graph_inputs
+from app.clients.graph_candidate import build_candidate
+from app.clients.graph_candidate_cleanup import reclaim_candidate
+from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.oracle import OracleClient, OracleConnectionProtocol
+from app.schemas.graph_jobs import GraphBuild
+
+_LOG = logging.getLogger(__name__)
+
+
+async def run_graph_build(
+    knowledge_base_id: str,
+    build_id: str,
+    *,
+    generation: Mapping[str, Any],
+    embedding: Mapping[str, Any],
+    authorize: Callable[[], Awaitable[bool]],
+    lease_seconds: int = 180,
+) -> GraphBuild:
+    """要求者の監査コンテキストで実行。モデルの呼び出しは再試行しない。"""
+    db = OracleClient()
+
+    def jobs(conn: OracleConnectionProtocol) -> GraphJobs:
+        return GraphJobs(conn, knowledge_base_id, write=True)
+
+    token = await db._run_transaction(lambda c: jobs(c).claim(build_id, seconds=lease_seconds))
+    if token is None:
+        return await db._run_transaction(lambda c: GraphJobs(c, knowledge_base_id).get(build_id))
+
+    async def renew() -> bool:
+        return await db._run_transaction(
+            lambda c: jobs(c).heartbeat(build_id, token, seconds=lease_seconds)
+        )
+
+    async def heartbeat() -> None:
+        while True:
+            await asyncio.sleep(lease_seconds / 3)
+            if not await renew():
+                return
+
+    def extract(inputs: GraphInputs) -> None:
+        with closing(db.open_dedicated_connection()) as connection:
+            build_candidate(
+                connection,
+                knowledge_base_id=knowledge_base_id,
+                build_id=build_id,
+                lease_token=token,
+                tenant_id_hash=inputs.tenant_id_hash,
+                versions=inputs.versions,
+                chunks=inputs.chunks,
+                config=inputs.config,
+                generation=generation,
+                embedding=embedding,
+            )
+
+    def reclaim(inputs: GraphInputs) -> None:
+        with closing(db.open_dedicated_connection()) as connection:
+            reclaim_candidate(
+                connection,
+                tenant_id_hash=inputs.tenant_id_hash,
+                knowledge_base_id=knowledge_base_id,
+                build_id=build_id,
+            )
+
+    def finish(conn: OracleConnectionProtocol) -> GraphBuild:
+        store = jobs(conn)
+        try:
+            return store.finish(build_id, token, failed=failed)
+        except BuildConflict:
+            if not store.expire(build_id):
+                raise
+            return store.get(build_id)
+
+    pulse = asyncio.create_task(heartbeat())
+    failed = True
+    inputs = None
+    try:
+        loaded = await db._run_transaction(
+            lambda c: load_graph_inputs(
+                c, knowledge_base_id=knowledge_base_id, build_id=build_id, lease_token=token
+            )
+        )
+        if await authorize() and await renew() and not pulse.done():
+            inputs = loaded
+            # スレッドは取消で停止しない。Oracle の応答までリースと専用接続を保つ。
+            task = asyncio.create_task(asyncio.to_thread(extract, inputs))
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await asyncio.gather(task, return_exceptions=True)
+                raise
+            failed = False
+    except Exception:
+        _LOG.warning("Graph の構築に失敗しました。モデルの再試行は行いません。")
+    finally:
+        pulse.cancel()
+        outcome = (await asyncio.gather(pulse, return_exceptions=True))[0]
+        failed = failed or isinstance(outcome, Exception)
+        result = await db._run_transaction(finish)
+        if inputs is not None and result.state in ("FAILED", "STALE", "CANCELLED"):
+            try:
+                await asyncio.to_thread(reclaim, inputs)
+            except Exception:
+                _LOG.warning("Graph 候補の回収を確認できません。再照合が必要です。")
+    return result
