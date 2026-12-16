@@ -108,6 +108,15 @@ export function GraphHistory({ id, editable, onPublished }: { id: string; editab
             </> },
             { key: "revision", header: t("knowledgeBases.graph.revision"), render: (row) => row.config_revision },
             { key: "attempt", header: t("knowledgeBases.graph.attempt"), render: (row) => row.attempt },
+            { key: "mapping", header: t("knowledgeBases.graph.mapping"), render: (row) =>
+              row.relation_mapping_status ? <>
+                <p>{t(`knowledgeBases.graph.mapping.${row.relation_mapping_status}`)}</p>
+                <p className="text-xs text-fg-muted">{row.relation_mapping_status === "REDACTED"
+                  ? t("knowledgeBases.graph.mappingCalls", { calls: row.relation_mapping_calls ?? 0 })
+                  : t("knowledgeBases.graph.mappingCounts", {
+                  calls: row.relation_mapping_calls ?? 0, count: row.relation_mapping_proposed ?? 0,
+                })}</p>
+              </> : t("knowledgeBases.graph.unknown") },
             { key: "started", header: t("knowledgeBases.graph.started"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.started_at) },
             { key: "finished", header: t("knowledgeBases.graph.finished"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.finished_at) },
             { key: "cost", header: t("knowledgeBases.graph.cost"), className: "tnum whitespace-nowrap", render: (row) =>

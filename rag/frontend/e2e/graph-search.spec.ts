@@ -632,7 +632,7 @@ test("手動の関係は競合後に再送しない", async ({ page }) => {
   expect(writes).toHaveLength(1);
 });
 
-test("手動の関係を公開する前に方向と根拠を再確認する", { tag: "@responsive" }, async ({ page }) => {
+for (const ai of [false, true]) test((ai ? "AI が提案した関係" : "手動の関係") + "を公開する前に方向と根拠を再確認する", { tag: "@responsive" }, async ({ page }) => {
   await setupGraphSearch(page);
   const row = { item_id: "e0", kind: "edge", label: "承認", revision: 1, hidden: false, has_draft: true };
   const proof = "合成の担当部署が合成文書の申請を承認します。";
@@ -644,7 +644,7 @@ test("手動の関係を公開する前に方向と根拠を再確認する", { 
     const edit = { aliases: [], name: null, description: null, type_id: "approve", hidden: false };
     return route.fulfill({ json: apiEnvelope({ ...row, build_id: "build-a", revision: 1 + writes.length, publication: "manual",
       types: [{ id: "approve", name: "承認" }], history: [], published: writes.length ? edit : null, draft: writes.length ? null : edit,
-      manual: true, source_label: "合成の担当部署", relation_label: "確認", target_label: "合成の申請",
+      ai_suggested: ai && !writes.length, manual: !ai, source_label: "合成の担当部署", relation_label: ai ? null : "確認", target_label: "合成の申請",
       identifier_sources: [{ source_id: "s_" + "a".repeat(64), text: proof }],
     }) });
   });
@@ -654,7 +654,8 @@ test("手動の関係を公開する前に方向と根拠を再確認する", { 
   await root.getByRole("button", { name: "訂正した項目" }).click();
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   await dialog.getByRole("button", { name: /承認/ }).click();
-  await expect(dialog).toContainText("手動で追加した関係");
+  await expect(dialog).toContainText(ai ? "AI が提案した関係の型です" : "手動で追加した関係");
+  expect(writes).toHaveLength(0);
   await dialog.getByRole("button", { name: "下書きを公開" }).click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm).toContainText("合成の担当部署 → 承認 → 合成の申請");

@@ -33,6 +33,7 @@ export const graphJa = {
   "graph.edge.undirected": "無向",
   "graph.edge.endpoint": "関係する対象",
   "graph.edge.undirectedHint": "この関係に向きはありません。原文が両者の関係を裏付けているか確認してください。",
+  "graph.edge.suggested": "AI が提案した関係の型です。まだ確定していません。原文と両端の対象を確認してください。",
   "graph.edge.manual": "手動で追加した関係",
   "graph.edge.add": "関係を追加",
   "graph.edge.back": "始点の訂正に戻る",

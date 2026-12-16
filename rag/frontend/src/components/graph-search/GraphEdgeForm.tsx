@@ -12,16 +12,17 @@ export type EditType = { id: string; name: string; directed?: boolean };
 
 export type EdgeOptions = IdentityOptions & {
   build_id: string; item_id: string; publication: "automatic" | "manual";
+  ai_suggested?: boolean;
   manual?: boolean; directed?: boolean; relation_label?: string | null; source_label?: string | null; target_label?: string | null;
   relation_choices?: (NonNullable<IdentityOptions["merge_choices"]>[number] & { allowed_type_ids?: string[] | null })[];
   relation_types?: EditType[]; entities_only?: boolean;
 };
 
 export function edgeSummary(source: EdgeOptions, relation?: EditType) {
-  if (!source.manual) return null;
+  if (!source.manual && !source.ai_suggested) return null;
   const direction = relation ?? source;
-  return [t("graph.edge.manual"), directionLabel(direction),
-    [source.source_label, relation?.name ?? source.relation_label, source.target_label].join(connector(direction)),
+  return [t(source.ai_suggested ? "graph.edge.suggested" : "graph.edge.manual"), directionLabel(direction),
+    [source.source_label, relation?.name ?? source.relation_label ?? t("graph.inheritType"), source.target_label].join(connector(direction)),
     t("graph.edge.proof"),
     ...(source.identifier_sources ?? []).map((s) => s.text)].filter(Boolean).join("\n");
 }
