@@ -168,6 +168,7 @@ test("Graph の保存が競合したら下書きを残し、破棄で最新の�
 test("KB の管理権限なしでは Graph 設定と履歴を読み込まない", async ({ page }) => {
   const { root, requests } = await setupGraph(page, { readOnly: true });
   await expect(root).toHaveCount(0);
+  await expect(page.getByTestId("graph-quality")).toHaveCount(0);
   expect(requests).toEqual([]);
 });
 
@@ -486,4 +487,100 @@ test("Graph の試行で版と対象の変更時には再確認し、通信エ�
   await expect(trial.getByText(/試行結果を取得できません/)).toBeVisible();
   await expect(run).toHaveCount(0);
   expect(runs).toHaveLength(1);
+});
+
+async function setupQuality(page: Page) {
+  await setupGraph(page);
+  const scenario = { corrected: false, denied: false, changed: false, unpublished: false, calls: 0 };
+  const quality = page.getByTestId("graph-quality");
+  await page.route("**/api/knowledge-bases/kb-a/graph/governance**", (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
+    const offset = Number(searchParams.get("offset"));
+    const limit = Number(searchParams.get("limit"));
+    scenario.calls++;
+    if (scenario.denied) return route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません"], warning_messages: [] } });
+    if (pathname.endsWith("/sources")) {
+      const build_id = scenario.changed ? "build-b" : "build-a";
+      return ok({ offset, limit, build_id, total: 11, items: Array.from({ length: 11 }, (_, i) => ({
+        id: "s_" + i, kb_id: "kb-a", build_id, document_id: "合成文書 A", chunk_set_id: "set-a",
+        chunk_id: String(i + 1), element_ids: [], text: "合成の根拠 " + (i + 1) + "。対象の名称と所属を原文で確認できます。",
+      })).slice(offset, offset + limit) });
+    }
+    if (pathname.endsWith("/governance")) {
+      const body = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+      if (body) scenario.corrected = true;
+      return ok({
+        build_id: "build-a", item_id: body?.item_id ?? searchParams.get("item_id"), kind: "node", revision: body ? 1 : 0,
+        types: [], publication: "automatic", published: body?.edit ?? null, draft: null, history: [], merge_choices: [], identifier_sources: [],
+      });
+    }
+    const category = searchParams.get("category") ?? "nodes";
+    const counts = { nodes: 28, edges: 12, duplicates: scenario.corrected ? 0 : 26, unclassified_nodes: 2, unclassified_edges: 1,
+      missing_evidence: null, isolated: 0, pending: 1 };
+    const metrics = Object.entries(counts).map(([key, count]) => ({
+      category: key, count: scenario.unpublished ? null : count,
+      reason: scenario.unpublished ? "NO_PUBLICATION" : count == null ? "UNVERIFIABLE" : null,
+    }));
+    const total = metrics.find((m) => m.category === category)?.count ?? 0;
+    return ok({ category, metrics, limit, offset, total, build_id: scenario.unpublished ? null : "build-a",
+      items: Array.from({ length: total }, (_, i) => ({
+        item_id: "n_" + String(i).padStart(64, "0"), kind: "node",
+        label: i === 1 ? "長い名称" + "abc123".repeat(14) : "合成組織 " + (i + 1), type_name: "組織", evidence_count: 11,
+      })).slice(offset, offset + limit) });
+  });
+  return { quality, scenario };
+}
+
+test("Graph の品質で不明とゼロを区別し、一覧から根拠と訂正へ進める", async ({ page }) => {
+  const { quality, scenario } = await setupQuality(page);
+  expect(scenario.calls).toBe(0);
+  await quality.locator("summary").click();
+  await expect(quality.getByText(/原文を確認できないため/)).toBeVisible();
+  await expectNoPageOverflow(page);
+  await quality.getByRole("button", { name: /孤立したエンティティの一覧を表示（0 件）/ }).click();
+  await expect(quality.getByText("該当する項目はありません。")).toBeVisible();
+  await quality.getByRole("button", { name: /重複の候補の一覧を表示/ }).click();
+  await quality.getByRole("button", { name: "次へ" }).click();
+  await quality.getByRole("button", { name: "合成組織 26", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByText(/合成の根拠 1。/)).toBeVisible();
+  await sheet.getByRole("button", { name: "次へ" }).click();
+  await expect(sheet.getByText(/合成の根拠 11。/)).toBeVisible();
+  await sheet.getByRole("button", { name: "訂正と履歴" }).click();
+  await expect(sheet.getByRole("textbox").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+});
+
+test("Graph の品質で版が変わった原文や権限を失った一覧は表示しない", async ({ page }) => {
+  const { quality, scenario } = await setupQuality(page);
+  scenario.unpublished = true;
+  await quality.locator("summary").click();
+  await expect(quality.getByText("公開中の Graph はありません。")).toBeVisible();
+  scenario.unpublished = false;
+  await quality.getByRole("button", { name: "品質情報を更新" }).click();
+  scenario.changed = true;
+  await quality.getByRole("button", { name: "合成組織 1", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByText(/対象の版や閲覧範囲/)).toBeVisible();
+  await expect(sheet.getByText(/合成の根拠/)).toHaveCount(0);
+  scenario.denied = true;
+  await sheet.getByRole("button", { name: "品質情報を更新" }).click();
+  await expect(quality.getByText(/合成組織/)).toHaveCount(0);
+});
+
+test("Graph の品質で訂正した対象が一覧から外れても保存結果を読める", async ({ page }) => {
+  const { quality } = await setupQuality(page);
+  await quality.locator("summary").click();
+  await quality.getByRole("button", { name: /重複の候補の一覧を表示/ }).click();
+  await quality.getByRole("button", { name: "合成組織 1", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "訂正と履歴" }).click();
+  await sheet.getByLabel("訂正後の名前").fill("訂正した組織");
+  await sheet.getByRole("button", { name: "保存して公開" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "保存して公開" }).click();
+  await expect(sheet.getByText(/公開しました。閉じてから/)).toBeVisible();
+  await sheet.getByRole("button", { name: "詳細を閉じる" }).click();
+  await expect(quality.getByText("該当する項目はありません。")).toBeVisible();
 });

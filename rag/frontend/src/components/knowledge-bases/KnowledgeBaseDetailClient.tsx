@@ -1,6 +1,7 @@
 "use client";
 import { KnowledgeBaseWiki } from "./KnowledgeBaseWiki";
 import { PublishedGraph } from "@/components/graph-search/GraphSearchClient";
+import { GraphQuality } from "./GraphQuality";
 import { KnowledgeBaseGraph } from "./KnowledgeBaseGraph";
 
 import { FilePlus2, Files, Unlink } from "lucide-react";
@@ -63,6 +64,7 @@ import { KnowledgeBaseExtractionFields } from "./KnowledgeBaseExtractionFields";
  */
 export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId: string }) {
   const detail = useKnowledgeBase(knowledgeBaseId);
+  const [correction, setCorrection] = useState(0);
   const [publishedBuild, setPublishedBuild] = useState<string>();
   const navigate = useNavigate();
   const backToList = (options?: { replace?: boolean }) =>
@@ -121,7 +123,8 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
       {/* Wiki の背景構築の指定（#4941）と、カードの最下部の Wiki の図（#5502）。 */}
       <KnowledgeBaseWiki key={`wiki-${kb.id}`} id={kb.id} name={kb.name} editable={isActive} />
       <KnowledgeBaseGraph key={`graph-${kb.id}`} id={kb.id} editable={isActive} count={kb.document_count} onPublished={setPublishedBuild} />
-      {isActive && <PublishedGraph key={kb.id} id={kb.id} name={kb.name} publishedBuild={publishedBuild} />}
+      {isActive && <GraphQuality key={JSON.stringify([kb.id, publishedBuild])} id={kb.id} onPublish={() => setCorrection((n) => n + 1)} />}
+      {isActive && <PublishedGraph key={JSON.stringify([kb.id, correction])} id={kb.id} name={kb.name} publishedBuild={publishedBuild} />}
     </KnowledgeBaseEditor>
   );
 }

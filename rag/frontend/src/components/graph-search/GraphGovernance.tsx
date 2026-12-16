@@ -1,5 +1,5 @@
 import { Banner, Button, SelectField, SideSheet, Skeleton, Switch, TextareaField, TextField, useMediaQuery } from "@production-ready/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deletedUserLabel } from "@production-ready/system-settings";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Check } from "lucide-react";
@@ -73,6 +73,7 @@ function Editor({ data, url, reload, onPublish }: {
   data: RecordData; url: string; reload: () => void; onPublish: () => void;
 }) {
   const ask = useConfirm();
+  const cache = useQueryClient();
   const [source, setSource] = useState(data);
   const initial = source.draft ?? source.published ?? empty;
   const [edit, setEdit] = useState(initial);
@@ -95,6 +96,7 @@ function Editor({ data, url, reload, onPublish }: {
         ...(op === "save" ? { edit: value, expected_publication: source.publication } : {}) }),
     }),
     onSuccess: (result) => {
+      void cache.invalidateQueries({ queryKey: ["kb-graph-quality", url] });
       setSource(result);
       setConfirm(undefined);
       const saved = result.draft ?? result.published ?? empty;
