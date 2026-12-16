@@ -18,6 +18,7 @@ from app.api.routes import (
     feedback,
     figures,
     graph_config,
+    graph_governance,
     graph_search,
     health,
     history,
@@ -49,6 +50,7 @@ api_router = APIRouter(
 api_router.include_router(health.router, tags=["health"])
 api_router.include_router(graph_search.router, tags=["graph"])
 api_router.include_router(graph_search.kb_router, tags=["knowledge-bases"])
+api_router.include_router(graph_governance.router, tags=["knowledge-bases"])
 api_router.include_router(
     knowledge_graph_builds.router, prefix="/knowledge-bases", tags=["knowledge-bases"]
 )

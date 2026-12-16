@@ -960,10 +960,17 @@
       "sha256": "f34b9abc883f582578da25eabf137343e1e0ed7f2bd6e6ab29e989fe2f6ac81a",
       "statement_count": 1,
       "table_name": "rag_kb_graph_nodes"
+    },
+    {
+      "destructive": false,
+      "name": "20261216_6545_graph_edits",
+      "sha256": "264d89f9c373bc10aa24dc8907c5748e01ca7033bfc08c59f4ad9a3556ac1604",
+      "statement_count": 1,
+      "table_name": "rag_kb_graph_edits"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "28831ec8f9d9fa3026a3e85fbfc0dbebaef615050fa3300d4a80ce4f529ce85c",
-  "statement_count": 202
+  "sha256": "0b33bb898907a5d75c993f5e07bb075cf3cbba5a6b8de71f6baa8c217f2b3614",
+  "statement_count": 203
 }

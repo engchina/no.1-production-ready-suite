@@ -1,0 +1,97 @@
+"""原文を変更しない Graph の訂正と公開の契約。"""
+
+from typing import Annotated, Literal
+
+from pr_backend_core.timezones import UtcDatetime
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+ItemKey = Annotated[str, StringConstraints(pattern=r"^[ne]_[0-9a-f]{64}$")]
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
+
+
+class VerifiedIdentifier(BaseModel):
+    """管理者が原文の該当箇所と名前空間を指定して確認した番号。"""
+
+    model_config = ConfigDict(extra="forbid")
+    namespace: str = Field(strict=True, pattern=r"^[a-z][a-z0-9._-]{0,63}$")
+    value: Label
+    source_id: str = Field(strict=True, pattern=r"^s_[0-9a-f]{64}$")
+    start: int = Field(strict=True, ge=0, lt=10**9)
+    confirmed: bool = Field(strict=True)
+
+
+class GraphEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: Label | None = None
+    type_id: Label | None = None
+    description: str | None = Field(default=None, min_length=1, max_length=2000)
+    aliases: list[Label] = Field(default_factory=list, max_length=32)
+    hidden: bool = Field(default=False, strict=True)
+    merge_into: ItemKey | None = None
+    identifier: VerifiedIdentifier | None = None
+
+
+class PublishEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    build_id: str = Field(min_length=1, max_length=64)
+    item_id: ItemKey
+    expected_revision: int = Field(ge=0, lt=10**15, strict=True)
+
+
+class SaveEdit(PublishEdit):
+    expected_publication: Literal["automatic", "manual"]
+    edit: GraphEdit
+
+
+class EditRevision(BaseModel):
+    revision: int
+    state: Literal["REVIEW", "PUBLISHED"]
+    actor_uuid: str = Field(exclude=True)
+    actor_display_name: str | None = None
+    created_at: UtcDatetime
+    edit: GraphEdit
+
+
+class EditType(BaseModel):
+    id: str
+    name: str
+
+
+class MergeChoice(BaseModel):
+    item_id: ItemKey
+    label: str
+    excerpt: str
+
+
+class IdentifierSource(BaseModel):
+    source_id: str
+    text: str
+
+
+class Governance(BaseModel):
+    build_id: str
+    revision: int
+    publication: Literal["manual", "automatic"]
+    item_id: str
+    kind: Literal["node", "edge"]
+    merge_choices: list[MergeChoice] = Field(default_factory=list)
+    identifier_sources: list[IdentifierSource] = Field(default_factory=list)
+    choices_partial: bool = False
+    types: list[EditType]
+    published: GraphEdit | None
+    draft: GraphEdit | None
+    history: list[EditRevision]
+
+
+class ChangedItem(BaseModel):
+    item_id: ItemKey
+    kind: Literal["node", "edge"]
+    label: str
+    hidden: bool
+    has_draft: bool
+    revision: int
+
+
+class Changes(BaseModel):
+    items: list[ChangedItem]
+    partial: bool
