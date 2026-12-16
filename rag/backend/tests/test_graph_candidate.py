@@ -1,0 +1,159 @@
+"""合成した原文と DB 応答による未公開候補の検査。"""
+
+import json
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+
+from app.clients.graph_candidate import Candidate, CandidateError, build_candidate
+from app.rag.graph_build_config import GraphBuildConfig
+from app.schemas.document import DocumentChunkView
+
+CHUNK = DocumentChunkView(document_id="doc", chunk_id="c", text="甲の担当は乙。")
+STATUS = {
+    "kg_status": "READY",
+    "graph": {"chunk_count": 1, "entity_count": 2, "relationship_count": 1},
+    "failed_llm_extraction_count": 0,
+    "failed_llm_summary_count": 0,
+    "failed_dml_work_count": 0,
+    "failed_chunk_embedding_count": 0,
+    "failed_graph_embedding_count": 0,
+}
+
+
+@pytest.fixture
+def db(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    monkeypatch.setattr(
+        "app.clients.graph_candidate.secrets.token_hex", lambda size: "a" * (size * 2)
+    )
+    conn = MagicMock()
+    cur = conn.cursor.return_value.__enter__.return_value
+    cur.fetchone.side_effect = [("OWNER",), (json.dumps(STATUS),), (2, 0), (1, 0)]
+    key = {"OWNER": "OWNER", "SOURCE": "RAG_G_" + "A" * 20 + "_S", "SOURCE_ID": 1, "KEY": {"ID": 1}}
+    cur.__iter__.return_value = [(json.dumps(key), CHUNK.text, "GRAPH_APPLIED", 1, 128)]
+    return conn
+
+
+def build(db: MagicMock, **kwargs: Any) -> Candidate:
+    return build_candidate(
+        db,
+        tenant_id_hash="tenant",
+        knowledge_base_id="kb",
+        build_id="b",
+        versions=kwargs.get("versions", {"doc": "v1"}),
+        chunks=kwargs.get("chunks", [CHUNK]),
+        config=GraphBuildConfig.model_validate({"schema_version": 1, **kwargs.get("config", {})}),
+        generation={"model": "test"},
+        embedding={"model": "test"},
+    )
+
+
+@pytest.mark.parametrize("mode", ["automatic", "guided", "strict"])
+def test_isolated_build(db: MagicMock, mode: str) -> None:
+    result = build(db, config={"mode": mode, "entity_types": [{"id": "a", "name": "種類"}]})
+    cur = db.cursor.return_value.__enter__.return_value
+    assert (result.fragments, result.entities, result.relationships) == (1, 2, 1)
+    assert result.scope.source == result.name + "_S"
+    calls = cur.execute.call_args_list
+    sql, values = next(c.args for c in calls if "create_knowledge_graph" in c.args[0])
+    assert "dml_maintenance=>false" in sql and values[:2] == [result.name, result.scope.source]
+    params = json.loads(values[2])
+    if mode == "automatic":
+        assert "entity_type_list" not in params
+    else:
+        assert params["entity_type_list"] == ["種類"]
+    assert not any("DROP" in c.args[0] for c in calls)
+    assert cur.executemany.call_args.args[1][0][:5] == (1, CHUNK.text, "doc", "v1", "c")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"versions": {}},
+        {"versions": {"doc": "v1", "other": "v2"}},
+        {"chunks": [CHUNK, CHUNK]},
+        {"chunks": [CHUNK.model_copy(update={"metadata": {"chunk_set_id": "v2"}})]},
+        {"chunks": [CHUNK.model_copy(update={"text": " "})]},
+    ],
+)
+def test_preflight(db: MagicMock, args: dict[str, Any]) -> None:
+    with pytest.raises((CandidateError, ValueError)):
+        build(db, **args)
+    cur = db.cursor.return_value.__enter__.return_value
+    assert all("CREATE" not in c.args[0] for c in cur.execute.call_args_list)
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        {"kg_status": "BUILDING"},
+        {"graph": {}},
+        {"failed_future_count": 1},
+        *[{key: 1} for key in STATUS if key.startswith("failed_")],
+    ],
+)
+def test_status(db: MagicMock, status: dict[str, Any]) -> None:
+    cur = db.cursor.return_value.__enter__.return_value
+    cur.fetchone.side_effect = [("OWNER",), (json.dumps(STATUS | status),)]
+    with pytest.raises(CandidateError):
+        build(db)
+    assert "drop_knowledge_graph" in cur.execute.call_args_list[-2].args[0]
+    assert "DROP TABLE RAG_G_" in cur.execute.call_args.args[0]
+
+
+@pytest.mark.parametrize(
+    ("index", "value"), [(0, "{}"), (1, "改変"), (2, "FAILED"), (3, 2), (4, None)]
+)
+def test_unverified_fragment(db: MagicMock, index: int, value: Any) -> None:
+    cur = db.cursor.return_value.__enter__.return_value
+    row = list(cur.__iter__.return_value[0])
+    row[index] = value
+    cur.__iter__.return_value = [row]
+    with pytest.raises(CandidateError):
+        build(db)
+
+
+@pytest.mark.parametrize(
+    ("entities", "relations"), [((2, 1), (1, 0)), ((2, 0), (1, 1)), ((2, 0), (0, 0))]
+)
+def test_unsupported(db: MagicMock, entities: tuple[int, int], relations: tuple[int, int]) -> None:
+    cur = db.cursor.return_value.__enter__.return_value
+    cur.fetchone.side_effect = [("OWNER",), (json.dumps(STATUS),), entities, relations]
+    with pytest.raises(CandidateError, match="support"):
+        build(db)
+
+
+@pytest.mark.parametrize("parts", [("甲",), ("甲", "甲"), ("担当は乙。", "甲の")])
+def test_incomplete_or_reordered(db: MagicMock, parts: tuple[str, ...]) -> None:
+    cur = db.cursor.return_value.__enter__.return_value
+    key, _, *rest = cur.__iter__.return_value[0]
+    cur.__iter__.return_value = [(key, part, *rest) for part in parts]
+    with pytest.raises(CandidateError, match="coverage"):
+        build(db)
+
+
+def test_preexisting_table_is_never_removed(db: MagicMock) -> None:
+    cur = db.cursor.return_value.__enter__.return_value
+    cur.execute.side_effect = [None, RuntimeError("exists")]
+    with pytest.raises(RuntimeError, match="exists"):
+        build(db)
+    assert cur.execute.call_count == 2
+
+
+def test_cleanup_failure_retains_candidate_identifier(db: MagicMock) -> None:
+    cur = db.cursor.return_value.__enter__.return_value
+    cur.executemany.side_effect = RuntimeError("insert")
+    cur.execute.side_effect = [None, None, RuntimeError("drop")]
+    with pytest.raises(CandidateError, match="cleanup") as error:
+        build(db)
+    assert error.value.name.startswith("RAG_G_")
+
+
+def test_lost_response_preserves_source_for_reconciliation(db: MagicMock) -> None:
+    cur = db.cursor.return_value.__enter__.return_value
+    cur.execute.side_effect = [None, None, TimeoutError("lost")]
+    with pytest.raises(CandidateError, match="creation_unknown") as error:
+        build(db)
+    assert cur.execute.call_args.args[1][:2] == [error.value.name, error.value.name + "_S"]
+    assert cur.execute.call_count == 3
