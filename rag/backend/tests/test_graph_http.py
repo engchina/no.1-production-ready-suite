@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 
 from app.api.routes import graph_search as api
 from app.clients.graph_authorized import AuthorizedGraph, AuthorizedNode, Evidence
+from app.schemas.common import ApiResponse
+from app.schemas.graph_search import GraphSearchResult
 from app.security.permissions import GRAPH_ACTIONS, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 
 
@@ -417,8 +419,8 @@ def test_graph_run_records_method_only(
     store = AsyncMock()
     monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
     executed = "keyword" if reason else "sql"
-    response = api.ApiResponse(
-        data=api.GraphSearchResult.model_validate(
+    response = ApiResponse[GraphSearchResult](
+        data=GraphSearchResult.model_validate(
             {"strategy": executed, "fallback_reason": reason, "fingerprints": {"A": "非公開"}}
         )
     )
