@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import Protocol
 
+from app.schemas.graph_governance import VerifiedIdentifier
 from app.schemas.graph_search import (
     GraphEdge,
     GraphEvidence,
@@ -87,6 +88,14 @@ def _id(item: Item, kind: str, *keys: object) -> str:
     return kind + "_" + hashlib.sha256(data.encode()).hexdigest()
 
 
+def verified_source(node: Item, proof: VerifiedIdentifier) -> bool:
+    return proof.confirmed and any(
+        proof.source_id == _id(node, "s", ref.document_id, ref.chunk_set_id, ref.chunk_id)
+        and ref.text[proof.start : proof.start + len(proof.value)] == proof.value
+        for ref in node.evidence
+    )
+
+
 def _normalize(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold().strip()
 
@@ -129,7 +138,13 @@ class _Index:
             keys[key] = None
         return list(keys)
 
-    def load(self, graph: AuthorizedGraph, request: GraphSearchRequest, deadline: float) -> None:
+    def load(
+        self,
+        graph: AuthorizedGraph,
+        request: GraphSearchRequest,
+        deadline: float,
+        identity_limit: int = 2000,
+    ) -> None:
         versions: dict[str, str] = {}
         allowed = set(request.kb_ids) if request.kb_ids is not None else None
 
@@ -143,6 +158,7 @@ class _Index:
                 raise ValueError("同じナレッジベースの異なる版を混在させることはできません。")
             return True
 
+        identities: dict[tuple[str | None, str, str], list[tuple[str, str]]] = defaultdict(list)
         merges: dict[str, str] = {}
         for node in graph.nodes:
             if not include(node):
@@ -150,6 +166,11 @@ class _Index:
             key = _id(node, "n", node.item_id)
             if key in self.nodes:
                 raise ValueError("実体の識別子が重複しています。")
+            proof = getattr(node, "identifier", None)
+            if proof and not graph.partial and verified_source(node, proof):
+                identities[
+                    getattr(node, "tenant_id_hash", None), proof.namespace, proof.value
+                ].append((key, proof.source_id))
             if owner := getattr(node, "merge_into", None):
                 merges[key] = owner
             self.aliases[key] = tuple(getattr(node, "aliases", ()))
@@ -207,6 +228,35 @@ class _Index:
                 self.adjacent[source].append((target, key))
             if request.direction != "out" and (source != target or request.direction == "in"):
                 self.adjacent[target].append((source, key))
+        # 各 KB の原文を残し、同一性はこの要求でだけ通れる対称な関係にする。
+        remaining = identity_limit
+        for members in identities.values():
+            pairs = sorted((key, ref) for key, ref in members if key in self.nodes)
+            if len(pairs) < 2 or len({self.nodes[key].kb_id for key, _ in pairs}) != len(pairs):
+                continue
+            for i, (left, first) in enumerate(pairs):
+                for right, second in pairs[i + 1 :]:
+                    remaining -= 1
+                    if remaining < 0 or monotonic() >= deadline:
+                        raise TimeoutError
+                    a, b = self.nodes[left], self.nodes[right]
+                    link = "i_" + hashlib.sha256((left + right).encode()).hexdigest()
+                    self.edges[link] = GraphEdge(
+                        id=link,
+                        kb_id=a.kb_id,
+                        kb_name=a.kb_name,
+                        build_id=a.build_id,
+                        source=left,
+                        target=right,
+                        type_id=None,
+                        type_name="同一の対象",
+                        evidence_ids=[first, second],
+                        same_identity=True,
+                        peer_kb_id=b.kb_id,
+                        peer_build_id=b.build_id,
+                    )
+                    self.adjacent[left].append((right, link))
+                    self.adjacent[right].append((left, link))
         for links in self.adjacent.values():
             links.sort()
 
@@ -320,7 +370,7 @@ def search_graph(
     index = _Index()
     deadline = monotonic() + limits.seconds
     try:
-        index.load(graph, request, deadline)
+        index.load(graph, request, deadline, limits.visits)
         seeds = index.seeds(request, operation, deadline)
     except TimeoutError:
         result.truncated = True

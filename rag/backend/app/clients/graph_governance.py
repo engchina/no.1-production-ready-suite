@@ -15,7 +15,7 @@ from app.clients.oracle import (
     _json_loads,
 )
 from app.rag.graph_build_config import GraphBuildConfig
-from app.rag.graph_search import _id
+from app.rag.graph_search import _id, verified_source
 from app.rag.graph_source_evidence import GraphSourceScope
 from app.rag.graph_type_policy import Entity, Relation, review_types
 from app.schemas.graph_governance import (
@@ -25,6 +25,8 @@ from app.schemas.graph_governance import (
     EditType,
     Governance,
     GraphEdit,
+    IdentifierSource,
+    MergeChoice,
     PublishEdit,
     SaveEdit,
 )
@@ -107,6 +109,33 @@ def _not_representative(jobs: GraphJobs, build: str, key: str) -> None:
         raise BuildConflict
 
 
+def _check_identity(jobs: GraphJobs, key: str, edit: GraphEdit, original: AuthorizedGraph) -> None:
+    proof = edit.identifier
+    if proof is None:
+        return
+    node = next(n for n in original.nodes if _id(n, "n", n.item_id) == key)
+    if edit.merge_into or not verified_source(node, proof):
+        raise BuildConflict
+    # 閲覧できない項目と重複する番号も二重登録させない。内容や対象 ID は返さない。
+    if _fetch_one(
+        jobs.conn,
+        """SELECT 1 AS in_use FROM (
+           SELECT edit_json,ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY revision DESC) AS rn
+           FROM rag_kb_graph_edits WHERE knowledge_base_id=:kb AND build_id=:job
+             AND item_id<>:item AND item_kind='n' AND state='PUBLISHED'
+        ) WHERE rn=1 AND JSON_VALUE(edit_json,'$.identifier.namespace')=:ns
+          AND JSON_VALUE(edit_json,'$.identifier.value')=:code_value FETCH FIRST 1 ROW ONLY""",
+        {
+            "kb": jobs.kb_id,
+            "job": node.build_id,
+            "item": node.item_id,
+            "ns": proof.namespace,
+            "code_value": proof.value,
+        },
+    ):
+        raise BuildConflict
+
+
 def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) -> Governance:
     if not jobs.active:
         raise KeyError
@@ -167,7 +196,36 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
         for value in [published, draft, *(row.edit for row in history)]:
             if value and value.merge_into and value.merge_into not in visible:
                 value.merge_into = None
+        choices = []
+        sources = []
+        if kind == "n":
+            node = next(n for n in graph.nodes if n.item_id == target)
+            sources = [
+                IdentifierSource(
+                    source_id=_id(node, "s", r.document_id, r.chunk_set_id, r.chunk_id), text=r.text
+                )
+                for r in node.evidence
+            ]
+            current = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+            if current.partial:
+                raise BuildConflict
+            actual = next((n for n in current.nodes if n.item_id == target), None)
+            if not actual:
+                raise BuildConflict
+            choices = [
+                MergeChoice(
+                    item_id=_id(n, "n", n.item_id), label=n.title, excerpt=n.evidence[0].text[:90]
+                )
+                for n in current.nodes
+                if n.item_id != target
+                and not n.merge_into
+                and n.evidence
+                and (n.type_id, n.type_name) == (actual.type_id, actual.type_name)
+            ]
         return Governance(
+            merge_choices=choices,
+            identifier_sources=sources,
+            choices_partial=budget.remaining <= 0,
             build_id=build,
             revision=revision,
             publication=latest.publication,
@@ -185,7 +243,7 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
     if (
         not edit
         or (kind == "n" and edit.hidden)
-        or (kind == "e" and (edit.name or edit.aliases or edit.merge_into))
+        or (kind == "e" and (edit.name or edit.aliases or edit.merge_into or edit.identifier))
         or (edit.type_id and edit.type_id not in {t.id for t in types})
         or len(set(edit.aliases)) != len(edit.aliases)
     ):
@@ -201,6 +259,9 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
             raise BuildConflict
         if previous and "merge_into" not in edit.model_fields_set:
             edit = edit.model_copy(update={"merge_into": previous.merge_into})
+        if previous and "identifier" not in edit.model_fields_set:
+            edit = edit.model_copy(update={"identifier": previous.identifier})
+        _check_identity(jobs, key, edit, graph)
         if edit.merge_into or edit.type_id != (published.type_id if published else None):
             _check_merge(jobs, key, edit, graph)
     state = (

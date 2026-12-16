@@ -43,6 +43,9 @@ class GraphNode(_Item):
 
 
 class GraphEdge(_Item):
+    same_identity: bool = False
+    peer_kb_id: str | None = None
+    peer_build_id: str | None = None
     source: str
     target: str
 

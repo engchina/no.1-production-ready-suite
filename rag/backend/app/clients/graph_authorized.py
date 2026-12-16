@@ -24,7 +24,7 @@ from app.clients.oracle import (
     _with_tenant_bind,
 )
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
-from app.schemas.graph_governance import GraphEdit
+from app.schemas.graph_governance import GraphEdit, VerifiedIdentifier
 
 
 @dataclass(frozen=True)
@@ -55,6 +55,8 @@ class AuthorizedNode(_Item):
     color_role: str
     aliases: tuple[str, ...] = ()
     merge_into: str | None = None
+    identifier: VerifiedIdentifier | None = None
+    tenant_id_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -101,7 +103,7 @@ def get_profile_scope(connection: OracleConnectionProtocol, profile_id: str) -> 
 def _head(connection: OracleConnectionProtocol, kb: str) -> dict[str, object] | None:
     return _fetch_one(
         connection,
-        f"""SELECT k.name,h.build_id,h.generation,
+        f"""SELECT k.name,k.tenant_id_hash,h.build_id,h.generation,
         (SELECT COUNT(*) FROM rag_kb_graph_edits changes
          WHERE changes.knowledge_base_id=h.knowledge_base_id AND changes.build_id=h.build_id
            AND changes.state='PUBLISHED') AS edit_count,
@@ -289,6 +291,8 @@ def _read(
                     roles.get(type_id or "", "primary"),
                     tuple(edit.aliases),
                     edit.merge_into,
+                    edit.identifier,
+                    str(head["tenant_id_hash"]) if head.get("tenant_id_hash") else None,
                 )
             elif edge:
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])
