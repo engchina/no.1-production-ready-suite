@@ -5487,3 +5487,17 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261217_6611_graph_plan_calls
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_GLOBAL_GRAPH_PLAN_CALLS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_global_graph_plan_calls ( '
+            || 'reserved_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL '
+            || ')';
+    END IF;
+END;
+/

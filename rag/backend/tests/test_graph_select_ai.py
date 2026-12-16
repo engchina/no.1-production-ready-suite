@@ -214,29 +214,62 @@ def test_ambiguous_name_never_selects_an_arbitrary_root(db: Mock, limit: int) ->
 
 
 def test_plan_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
-    from collections import deque
-    from concurrent.futures import ThreadPoolExecutor
-
+    from app.clients import graph_plan_quota as quota
     from app.rag import graph_plan as plan
 
     settings = SimpleNamespace(
         graph_select_ai_hourly_calls=0, graph_select_ai_policy_json=_POLICY.model_dump_json()
     )
+    conn, write = Mock(), Mock()
     monkeypatch.setattr(plan, "get_settings", lambda: settings)
-    monkeypatch.setattr(plan, "_calls", deque())
-    monkeypatch.setattr(plan, "monotonic", lambda: 1)
+    monkeypatch.setattr(quota, "monotonic", lambda: 1)
+    monkeypatch.setattr(quota, "_execute", write)
+    take = Mock(side_effect=[1, 0])
+    monkeypatch.setattr(quota, "_execute_count", take)
     assert not plan.policy_for(["kb"])
+    assert not plan._reserve(conn, _POLICY, 10)
     settings.graph_select_ai_hourly_calls = 2
     assert plan.policy_for(["kb"]) == _POLICY
     assert not plan.policy_for(["kb", "other"])
     assert not plan.policy_for(["other"])
-    assert not plan._reserve(_POLICY, 1)
-    with ThreadPoolExecutor(4) as pool:
-        assert sum(pool.map(lambda _: plan._reserve(_POLICY, 10), range(12))) == 2
-    monkeypatch.setattr(plan, "monotonic", lambda: 3601)
-    assert plan._reserve(_POLICY, 3602)
+    assert not plan._reserve(conn, _POLICY, 1)
+    write.assert_not_called()
+    assert plan._reserve(conn, _POLICY, 10)
+    conn.commit.assert_called_once()
+    assert "EXCLUSIVE MODE" in write.call_args_list[0].args[1]
+    assert "SYSTIMESTAMP - INTERVAL '1' HOUR" in write.call_args_list[1].args[1]
+    assert take.call_args.args[2] == {"max_calls": 2}
+    assert not plan._reserve(conn, _POLICY, 10)
+    conn.rollback.assert_called_once()
     settings.graph_select_ai_policy_json = "{}"
-    assert not plan._reserve(_POLICY, 3602)
+    assert not plan._reserve(conn, _POLICY, 10)
+    assert take.call_count == 2
+
+
+@pytest.mark.parametrize("elapsed", [1, 2, 3])
+def test_deadline_during_reservation(monkeypatch: pytest.MonkeyPatch, elapsed: int) -> None:
+    from app.clients import graph_plan_quota as quota
+
+    conn = Mock()
+    monkeypatch.setattr(quota, "monotonic", Mock(side_effect=[0] * elapsed + [10]))
+    monkeypatch.setattr(quota, "_execute", Mock())
+    monkeypatch.setattr(quota, "_execute_count", Mock(return_value=1))
+    assert not quota.reserve_plan_call(conn, 1, 10)
+    assert conn.commit.call_count == int(elapsed == 3)
+    assert conn.rollback.call_count == int(elapsed != 3)
+
+
+def test_uncertain_reservation_never_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.clients import graph_plan_quota as quota
+
+    conn = Mock()
+    conn.commit.side_effect = ConnectionError
+    monkeypatch.setattr(quota, "_execute", Mock())
+    monkeypatch.setattr(quota, "_execute_count", Mock(return_value=1))
+    with pytest.raises(ConnectionError):
+        quota.reserve_plan_call(conn, 1, float("inf"))
+    conn.commit.assert_called_once()
+    conn.rollback.assert_called_once()
 
 
 def test_capability_checks_published_build_and_profile(monkeypatch: pytest.MonkeyPatch) -> None:

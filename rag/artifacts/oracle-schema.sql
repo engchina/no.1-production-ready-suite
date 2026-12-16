@@ -1534,6 +1534,11 @@ CREATE TABLE rag_global_graph_reservations (
 
 CREATE INDEX ix_rag_global_graph_reservations_time ON rag_global_graph_reservations (reserved_at);
 
+-- section: graph_plan_calls
+CREATE TABLE rag_global_graph_plan_calls (
+    reserved_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL
+);
+
 -- section: document_summaries
 CREATE TABLE rag_document_summaries (
     document_id      VARCHAR2(64) NOT NULL,
