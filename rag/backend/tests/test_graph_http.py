@@ -35,6 +35,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     def load(conn: object, *, knowledge_base_ids: list[str]) -> AuthorizedGraph:
         return AuthorizedGraph(tuple(_node(key) for key in knowledge_base_ids), (), False)
 
+    monkeypatch.setattr(api, "GraphJobs", Mock(return_value=Mock(active=True)))
     monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: AsyncMock())
     app = FastAPI()
     app.include_router(api.router)
@@ -450,3 +451,39 @@ def test_graph_run_failure_omits_inaccessible_profile(
         record = store.save_run.await_args.args[0]
         assert record["status"] == "error"
         assert record["search_answer_profile_id"] is None
+
+
+@pytest.mark.parametrize("operation", ["search", "neighbors", "paths", "export"])
+@pytest.mark.parametrize("lost", ["archive", "permission"])
+def test_kb_scope_lost_before_response(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, operation: str, lost: str
+) -> None:
+    prefix = "/knowledge-bases/a/graph/"
+    page = client.post(prefix + "search", json={"mode": "browse"}).json()["data"]
+    key = page["nodes"][0]["id"]
+    body = {
+        "search": {"mode": "browse"},
+        "neighbors": {"node_id": key},
+        "paths": {"source_id": key, "target_id": key},
+        "export": {"format": "json", "items": page["fingerprints"]},
+    }[operation]
+    revoked = Mock(active=False) if lost == "archive" else KeyError()
+    access = Mock(side_effect=[Mock(active=True), revoked])
+    monkeypatch.setattr(api, "GraphJobs", access)
+    result = client.post(prefix + operation, json=body)
+    assert result.status_code == 404 and "合成原文" not in result.text
+    assert access.call_count == 2
+
+
+def test_archived_kb_denied_before_loading_an_unpublished_kb_is_empty(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "/knowledge-bases/a/graph/search"
+    graph = Mock(return_value=AuthorizedGraph((), (), True))
+    monkeypatch.setattr(api, "load_authorized_graph", graph)
+    monkeypatch.setattr(api, "GraphJobs", Mock(return_value=Mock(active=False)))
+    assert client.post(url, json={"mode": "browse"}).status_code == 404
+    graph.assert_not_called()
+    monkeypatch.setattr(api, "GraphJobs", Mock(return_value=Mock(active=True)))
+    result = client.post(url, json={"mode": "browse"})
+    assert result.status_code == 200 and result.json()["data"]["nodes"] == []
