@@ -28,10 +28,36 @@ class BuildConflict(Exception):
     """確認のやり直しが必要、または状態が変わった。"""
 
 
+def _graph_manifest_sql() -> str:
+    # 重複文書は所属と正本の両方で認可する。対象外を WHERE で落とすと、
+    # 一部しか読めない KB が全件準備済みに見えるため、外部結合で欠落を検出する。
+    return f"""SELECT d.document_id AS member_id,
+                src.document_id AS source_id,src.content_sha256 AS fingerprint,
+                s.chunk_set_id,s.chunk_count
+            FROM rag_document_knowledge_bases m
+            JOIN rag_knowledge_bases kb ON kb.knowledge_base_id=m.knowledge_base_id
+            LEFT JOIN rag_documents d ON d.document_id=m.document_id
+                AND DECODE(d.tenant_id_hash,kb.tenant_id_hash,1,0)=1
+                AND DECODE(m.tenant_id_hash,kb.tenant_id_hash,1,0)=1
+                AND {_oracle_access_predicate_sql(alias="d")}
+            LEFT JOIN rag_documents src
+                ON src.document_id=NVL(d.duplicate_of_document_id,d.document_id)
+                AND DECODE(src.tenant_id_hash,kb.tenant_id_hash,1,0)=1
+                AND {_oracle_access_predicate_sql(alias="src")}
+            LEFT JOIN rag_chunk_sets s ON s.document_id=src.document_id
+                AND src.status='INDEXED' AND src.superseded_by_document_id IS NULL
+                AND s.status='INDEXED' AND s.is_active=1 AND s.chunk_count>0
+                AND DECODE(s.tenant_id_hash,kb.tenant_id_hash,1,0)=1
+                AND EXISTS (SELECT 1 FROM rag_document_recipes r WHERE r.recipe_id=s.recipe_id
+                    AND r.document_id=s.document_id)
+            WHERE m.knowledge_base_id=:kb"""
+
+
 class GraphJobs:
     """KB と要求者をトランザクション内で確認する。リースの時刻には DB を使う。"""
 
     def __init__(self, conn: OracleConnectionProtocol, kb_id: str, *, write: bool = False) -> None:
+        self.created_build_id: str | None = None
         self.conn = conn
         self.kb_id = kb_id
         self.write = write
@@ -101,29 +127,9 @@ class GraphJobs:
         )
         if snapshot is None:
             raise KeyError
-        # 重複文書は所属と正本の両方で認可する。対象外を WHERE で落とすと、
-        # 一部しか読めない KB が全件準備済みに見えるため、外部結合で欠落を検出する。
         rows = _fetch_all(
             self.conn,
-            f"""SELECT d.document_id AS member_id,
-                src.document_id AS source_id,src.content_sha256 AS fingerprint,s.chunk_set_id
-            FROM rag_document_knowledge_bases m
-            JOIN rag_knowledge_bases kb ON kb.knowledge_base_id=m.knowledge_base_id
-            LEFT JOIN rag_documents d ON d.document_id=m.document_id
-                AND DECODE(d.tenant_id_hash,kb.tenant_id_hash,1,0)=1
-                AND DECODE(m.tenant_id_hash,kb.tenant_id_hash,1,0)=1
-                AND {_oracle_access_predicate_sql(alias="d")}
-            LEFT JOIN rag_documents src
-                ON src.document_id=NVL(d.duplicate_of_document_id,d.document_id)
-                AND DECODE(src.tenant_id_hash,kb.tenant_id_hash,1,0)=1
-                AND {_oracle_access_predicate_sql(alias="src")}
-            LEFT JOIN rag_chunk_sets s ON s.document_id=src.document_id
-                AND src.status='INDEXED' AND src.superseded_by_document_id IS NULL
-                AND s.status='INDEXED' AND s.is_active=1 AND s.chunk_count>0
-                AND DECODE(s.tenant_id_hash,kb.tenant_id_hash,1,0)=1
-                AND EXISTS (SELECT 1 FROM rag_document_recipes r WHERE r.recipe_id=s.recipe_id
-                    AND r.document_id=s.document_id)
-            WHERE m.knowledge_base_id=:kb""",
+            _graph_manifest_sql(),
             _with_tenant_bind({"kb": self.kb_id}),
         )
         return estimate(
@@ -188,6 +194,7 @@ class GraphJobs:
                 "gen": current.generation,
             },
         )
+        self.created_build_id = build_id
         self._event(build_id, "QUEUED")
         return self.get(build_id)
 

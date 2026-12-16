@@ -34,6 +34,8 @@ class FullBuild(BaseModel):
 
 
 class BuildConfirmation(FullBuild):
+    policy_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    accept_unknown_cost: bool = Field(default=False, strict=True)
     request_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
     manifest_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
     config_revision: int = Field(strict=True, gt=0, lt=10**18)
@@ -47,6 +49,9 @@ class GraphEstimate(BaseModel):
     config_revision: int
     manifest_digest: str
     generation: int
+    policy_digest: str | None = None
+    extraction_model: str | None = None
+    embedding_model: str | None = None
     estimated_amount: None = None
     blocking_reason: Blocked | None
 

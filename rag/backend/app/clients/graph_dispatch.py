@@ -1,0 +1,169 @@
+"""構築の費用確認と実行条件。資格証明や接続先はクライアントから受け取らない。"""
+
+import json
+import logging
+from dataclasses import dataclass, field
+from hashlib import sha256
+from typing import Any
+
+from pr_backend_core.oci_genai_regions import genai_endpoint
+
+from app.clients.graph_config_store import _read_sql, _settings
+from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.oracle import (
+    _execute,
+    _execute_count,
+    _fetch_one,
+    _json_bind,
+    _json_input_sizes,
+    _with_tenant_bind,
+)
+from app.config import get_settings
+from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate
+
+
+@dataclass(frozen=True)
+class Execution:
+    generation: dict[str, Any] = field(repr=False)
+    embedding: dict[str, Any] = field(repr=False)
+    automatic: bool
+    digest: str
+
+    def summary(self) -> dict[str, str]:
+        return {
+            "policy_digest": self.digest,
+            "extraction_model": self.generation["model"],
+            "embedding_model": self.embedding["model"],
+        }
+
+
+def execution(jobs: GraphJobs) -> Execution | None:
+    settings = get_settings()
+    credential = settings.graph_credential_name.strip()
+    model = settings.graph_generation_model.strip()
+    embed = settings.oci_genai_embedding_model.strip()
+    if not (settings.graph_allow_unknown_cost and credential and model and embed and jobs.active):
+        return None
+    row = _fetch_one(jobs.conn, _read_sql(), _with_tenant_bind({"kb_id": jobs.kb_id}))
+    if not row or not row["revision"]:
+        return None
+    config = _settings(row).config
+    if config.extraction_model_ref not in (None, model) or config.embedding_model_ref not in (
+        None,
+        embed,
+    ):
+        return None
+    try:
+        ready = _fetch_one(
+            jobs.conn,
+            """SELECT 1 AS ready FROM user_credentials
+          WHERE credential_name=:credential AND
+          (SELECT COUNT(DISTINCT object_name) FROM all_objects
+           WHERE object_type='PACKAGE' AND status='VALID'
+           AND object_name IN ('DBMS_AI_GRAPHRAG','DBMS_LOCK'))=2""",
+            {"credential": credential},
+        )
+    except Exception:
+        logging.getLogger(__name__).warning("Graph の実行条件を確認できません。")
+        return None
+    if not ready:
+        return None
+    common = {"provider": "ocigenai", "credential_name": credential}
+    generation = {
+        **common,
+        "model": model,
+        "chatRequest": {"maxTokens": 4000},
+        "url": genai_endpoint(settings.graph_generation_region) + "/20231130/actions/chat",
+    }
+    embedding = {
+        **common,
+        "model": embed,
+        "batch_size": 10,
+        "url": genai_endpoint(settings.oci_genai_embedding_region) + "/20231130/actions/embedText",
+    }
+    digest = sha256(
+        json.dumps([jobs.kb_id, config.digest, generation, embedding], sort_keys=True).encode()
+    ).hexdigest()
+    return Execution(generation, embedding, config.publication == "automatic", digest)
+
+
+def preview(jobs: GraphJobs) -> GraphEstimate:
+    policy = execution(jobs)
+    estimate = jobs.preview(available=policy is not None)
+    return estimate.model_copy(update=policy.summary()) if policy else estimate
+
+
+def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Execution | None]:
+    policy = execution(jobs)
+    approved = (
+        policy is not None
+        and request.accept_unknown_cost
+        and request.policy_digest == policy.digest
+    )
+    build = jobs.enqueue(request, available=approved)
+    if jobs.created_build_id != build.build_id:
+        return build, None
+    if not approved or not policy:
+        raise BuildConflict
+    _execute(
+        jobs.conn,
+        """UPDATE rag_kb_graph_builds SET usage_json=:payload
+        WHERE knowledge_base_id=:kb AND build_id=:id AND state='QUEUED'""",
+        {
+            "kb": jobs.kb_id,
+            "id": build.build_id,
+            "payload": _json_bind({**policy.summary(), "accept_unknown_cost": True}),
+        },
+        input_sizes=_json_input_sizes("payload"),
+    )
+    return build, policy
+
+
+def fail_pending(jobs: GraphJobs, build_id: str) -> None:
+    changed = _execute_count(
+        jobs.conn,
+        """UPDATE rag_kb_graph_builds SET state='FAILED',
+        finished_at=SYSTIMESTAMP,error_code='START_FAILED'
+        WHERE knowledge_base_id=:kb AND build_id=:id AND actor_uuid=:actor AND state='QUEUED'""",
+        {"kb": jobs.kb_id, "id": build_id, "actor": jobs.actor},
+    )
+    if changed:
+        jobs._event(build_id, "START_FAILED")
+
+
+def reconcile(jobs: GraphJobs) -> tuple[GraphEstimate, str | None]:
+    """再確認時に停止した実行枠を解放する。課金の可能性がある実行は再送しない。"""
+    jobs._writing()
+    active = _fetch_one(
+        jobs.conn,
+        """SELECT build_id,state FROM rag_kb_graph_builds
+        WHERE knowledge_base_id=:kb AND ((state='QUEUED' AND
+        created_at<=SYSTIMESTAMP-INTERVAL '5' MINUTE) OR
+        (state IN ('RUNNING','CANCELLING') AND lease_until<=SYSTIMESTAMP))""",
+        {"kb": jobs.kb_id},
+    )
+    if active:
+        build_id = str(active["build_id"])
+        if active["state"] == "QUEUED":
+            if _execute_count(
+                jobs.conn,
+                """UPDATE rag_kb_graph_builds SET state='FAILED',
+                finished_at=SYSTIMESTAMP,error_code='START_EXPIRED'
+                WHERE knowledge_base_id=:kb AND build_id=:id AND state='QUEUED'""",
+                {"kb": jobs.kb_id, "id": build_id},
+            ):
+                jobs._event(build_id, "START_EXPIRED")
+        else:
+            jobs.expire(build_id)
+    # 専用接続がまだ使用中なら次の確認で再試行する。
+    pending = _fetch_one(
+        jobs.conn,
+        """SELECT b.build_id FROM rag_kb_graph_builds b
+        WHERE b.knowledge_base_id=:kb AND b.state IN ('STALE','CANCELLED','FAILED')
+        AND b.actor_uuid=:actor AND b.graph_name IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM rag_kb_graph_build_events e WHERE e.knowledge_base_id=b.knowledge_base_id
+          AND e.build_id=b.build_id AND e.step_code='CANDIDATE_RECLAIMED')
+        ORDER BY b.finished_at DESC FETCH FIRST 1 ROW ONLY""",
+        {"kb": jobs.kb_id, "actor": jobs.actor},
+    )
+    return preview(jobs), str(pending["build_id"]) if pending else None

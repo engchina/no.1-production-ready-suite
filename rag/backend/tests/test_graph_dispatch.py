@@ -1,0 +1,152 @@
+"""費用の確認、再送と再認可。合成設定だけを使いモデルは呼び出さない。"""
+
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from pydantic import ValidationError
+
+from app.clients import graph_dispatch as gate
+from app.clients.graph_job_store import BuildConflict
+from app.rag import graph_dispatch as worker
+from app.schemas.graph_jobs import BuildConfirmation
+
+
+def confirmation(**kw: Any) -> BuildConfirmation:
+    return BuildConfirmation(
+        request_key="request", manifest_digest="a" * 64, config_revision=1, generation=0, **kw
+    )
+
+
+def test_confirmation_rejects_model_override_and_implicit_consent() -> None:
+    for values in (
+        {"accept_unknown_cost": 1},
+        {"extraction_model": "model"},
+        {"policy_digest": "1"},
+    ):
+        with pytest.raises(ValidationError):
+            confirmation(**values)
+
+
+@pytest.fixture
+def policy() -> gate.Execution:
+    return gate.Execution({"model": "a"}, {"model": "b"}, True, "b" * 64)
+
+
+def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = SimpleNamespace(
+        graph_credential_name="dummy_credential",
+        graph_generation_model="m1",
+        oci_genai_embedding_model="m2",
+        graph_generation_region="ap-osaka-1",
+        oci_genai_embedding_region="ap-osaka-1",
+        graph_allow_unknown_cost=False,
+    )
+    jobs = Mock(kb_id="kb", active=True)
+    config = SimpleNamespace(
+        extraction_model_ref=None, embedding_model_ref=None, publication="manual", digest="d"
+    )
+    fetch = Mock(return_value={"revision": 1})
+    monkeypatch.setattr(gate, "get_settings", lambda: settings)
+    monkeypatch.setattr(gate, "_fetch_one", fetch)
+    monkeypatch.setattr(gate, "_settings", lambda _: SimpleNamespace(config=config))
+    assert gate.execution(jobs) is None
+    fetch.assert_not_called()
+    settings.graph_allow_unknown_cost = True
+    first = gate.execution(jobs)
+    assert first and not first.automatic
+    assert "dummy_credential" not in str(first.summary())
+    settings.graph_generation_model = "m3"
+    second = gate.execution(jobs)
+    assert second and second.digest != first.digest
+    config.extraction_model_ref = "m1"
+    assert gate.execution(jobs) is None
+    config.extraction_model_ref = None
+    fetch.side_effect = [{"revision": 1}, None]
+    assert gate.execution(jobs) is None
+
+
+@pytest.mark.parametrize("consent,digest", [(False, "b" * 64), (True, None), (True, "c" * 64)])
+def test_reject_unapproved(
+    monkeypatch: pytest.MonkeyPatch, policy: gate.Execution, consent: bool, digest: str | None
+) -> None:
+    monkeypatch.setattr(gate, "execution", lambda _: policy)
+    jobs = Mock()
+    jobs.enqueue.side_effect = BuildConflict
+    request = confirmation(accept_unknown_cost=consent, policy_digest=digest)
+    with pytest.raises(BuildConflict):
+        gate.prepare(jobs, request)
+    jobs.enqueue.assert_called_once_with(request, available=False)
+
+
+def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.Execution) -> None:
+    monkeypatch.setattr(gate, "execution", lambda _: policy)
+    write = Mock()
+    monkeypatch.setattr(gate, "_execute", write)
+    jobs = Mock(created_build_id="new", kb_id="kb")
+    jobs.enqueue.return_value.build_id = "new"
+    request = confirmation(accept_unknown_cost=True, policy_digest=policy.digest)
+    assert gate.prepare(jobs, request)[1] == policy
+    jobs.created_build_id = None
+    assert gate.prepare(jobs, request)[1] is None
+    write.assert_called_once()
+
+
+@pytest.mark.parametrize("state", ["QUEUED", "RUNNING", "CANCELLING"])
+def test_expiration_does_not_retry(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
+    jobs = Mock()
+    monkeypatch.setattr(gate, "preview", Mock())
+    monkeypatch.setattr(
+        gate,
+        "_fetch_one",
+        Mock(side_effect=[{"state": state, "build_id": "a"}, {"build_id": "old"}]),
+    )
+    monkeypatch.setattr(gate, "_execute_count", Mock(return_value=1))
+    assert gate.reconcile(jobs)[1] == "old"
+    if state == "QUEUED":
+        jobs._event.assert_called_once_with("a", "START_EXPIRED")
+    else:
+        jobs.expire.assert_called_once_with("a")
+    jobs.enqueue.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "automatic,authorized,state,published",
+    [
+        (True, True, "REVIEW", True),
+        (False, True, "REVIEW", False),
+        (True, False, "REVIEW", False),
+        (True, True, "CANCELLED", False),
+    ],
+)
+async def test_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+    policy: gate.Execution,
+    automatic: bool,
+    authorized: bool,
+    state: str,
+    published: bool,
+) -> None:
+    async def transaction(fn: Callable[..., Any]) -> Any:
+        return fn(Mock())
+
+    db = Mock()
+    db._run_transaction = transaction
+    job = Mock(actor_uuid="actor", build_id="job")
+    approved = gate.Execution(policy.generation, policy.embedding, automatic, policy.digest)
+    monkeypatch.setattr(worker, "OracleClient", lambda: db)
+    monkeypatch.setattr(worker, "GraphJobs", Mock())
+    monkeypatch.setattr(worker, "execution", lambda _: approved)
+    monkeypatch.setattr(worker, "_authorized", AsyncMock(return_value=authorized))
+    run = AsyncMock(return_value=Mock(state=state))
+    publish, fail = Mock(), Mock()
+    monkeypatch.setattr(worker, "run_graph_build", run)
+    monkeypatch.setattr(worker, "publish_review", publish)
+    monkeypatch.setattr(worker, "fail_pending", fail)
+    await worker._dispatch("kb", job, approved)
+    assert publish.called == published
+    assert run.called == authorized
+    assert fail.called != authorized
