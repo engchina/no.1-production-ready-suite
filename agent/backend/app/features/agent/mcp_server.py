@@ -475,6 +475,9 @@ FILES_SCREEN_MESSAGE = (
 # 漏らさない）。どちらも取り直しを案内する（#6486）。
 FILE_URL_EXPIRED_MESSAGE = "ファイルの URL の期限が切れました。agent_get_run で取り直してください。"
 FILE_URL_INVALID_MESSAGE = "ファイルが見つかりません。agent_get_run で取り直してください。"
+FILE_URL_UNAVAILABLE_MESSAGE = (
+    "ファイルを読み込めませんでした。しばらくしてからやり直してください。"
+)
 
 
 class RunOutput(BaseModel):
@@ -1086,7 +1089,7 @@ def run_output(
     """Run の応答。`include_notice` なら、完了した回答の注意書きを付ける（#2405）。
 
     `withheld_evidence_count` は、見る人の今の権限で見られないため除いた根拠の数（#3252）。
-    `file_link` は、作ったファイルを取る短い URL を作る（#6484・#6486。`_file_link`）。
+    `file_link` は、作ったファイルを取る短い URL と期限を返す（#6484・#6486。`_file_links`）。
     """
     confirmation = _pending_confirmation(run)
     tools_used: list[str] = []
@@ -1424,36 +1427,61 @@ def _mcp_public_url(request: Request) -> str:
     return str(request.url.replace(query="", fragment="")).rstrip("/")
 
 
-def _file_link(request: Request, run_id: str) -> FileLinker | None:
+async def _file_links(request: Request, run: RunState) -> FileLinker | None:
     """API キーで呼んだ呼び出し元に、Run のファイルを取る短い URL を作る（#6484・#6486）。
 
     ID の記録は Run・成果物・キー・キーの持ち主に縛る。キーで呼んでいない（URL を渡す相手の
-    キーが無い）なら None（画面のダウンロードを案内する）。記録を書けない（migration の適用の
-    前など）ファイルは URL を返さない。
+    キーが無い）なら None（画面のダウンロードを案内する）。記録は保存先に書くので、渡すファイルが
+    あるときだけ event loop の外で書く（`_store_file_links`）。
     """
     record = getattr(request.state, "api_key", None)
     principal = getattr(request.state, "principal", None)
     if record is None or not isinstance(principal, Principal):
         return None
-    mcp_url = _mcp_public_url(request)
-    ttl = int(get_settings().agent_mcp_file_url_ttl_seconds)
+    artifact_ids = [
+        artifact.id
+        for artifact in delivered_artifacts(run.status, run.artifacts)
+        if artifact.kind == FILE_ARTIFACT_KIND
+    ]
+    if not artifact_ids:
+        return None
+    links = await run_in_threadpool(
+        partial(
+            _store_file_links,
+            run.id,
+            artifact_ids,
+            key_id=str(record.key_id),
+            subject=principal.user_uuid,
+            mcp_url=_mcp_public_url(request),
+        )
+    )
+    return links.get
 
-    def link(artifact_id: str) -> tuple[str, datetime] | None:
-        link_id, hashed = new_link()
-        expires_at = int(time.time()) + ttl
-        try:
+
+def _store_file_links(
+    run_id: str, artifact_ids: list[str], *, key_id: str, subject: str, mcp_url: str
+) -> dict[str, tuple[str, datetime]]:
+    """ファイルごとに ID の記録を書き、成果物の ID → URL と期限を返す。
+
+    記録を書けない（migration の適用の前など）なら、URL を返さない（空。画面のダウンロードを
+    案内する）。
+    """
+    expires_at = int(time.time()) + int(get_settings().agent_mcp_file_url_ttl_seconds)
+    links: dict[str, tuple[str, datetime]] = {}
+    try:
+        for artifact_id in artifact_ids:
+            link_id, hashed = new_link()
             runtime_repository.save_file_link(
-                hashed,
-                FileLink(run_id, artifact_id, str(record.key_id), principal.user_uuid, expires_at),
+                hashed, FileLink(run_id, artifact_id, key_id, subject, expires_at)
             )
-        except Exception:  # noqa: BLE001 - URL を返さず、画面のダウンロードを案内する
-            logger.warning(
-                "agent_mcp_file_link_store_failed", extra={"run_id": run_id}, exc_info=True
+            links[artifact_id] = (
+                download_url(mcp_url, link_id),
+                datetime.fromtimestamp(expires_at, UTC),
             )
-            return None
-        return download_url(mcp_url, link_id), datetime.fromtimestamp(expires_at, UTC)
-
-    return link
+    except Exception:  # noqa: BLE001 - URL を返さず、画面のダウンロードを案内する
+        logger.warning("agent_mcp_file_link_store_failed", extra={"run_id": run_id}, exc_info=True)
+        return {}
+    return links
 
 
 async def _wait(run_id: str, wait_seconds: int) -> RunState:
@@ -1537,10 +1565,11 @@ def build_agent_mcp_server(request: Request) -> McpServer:
                 AGENT_NOT_AVAILABLE_CODE, AGENT_UNPUBLISHED_MESSAGE, status=409
             ) from exc
         agent_api._schedule_builtin_run(run)
+        finished = await _wait(run.id, arguments.wait_seconds)
         return run_output(
-            await _wait(run.id, arguments.wait_seconds),
+            finished,
             include_notice=called_with_api_key(request),
-            file_link=_file_link(request, run.id),
+            file_link=await _file_links(request, finished),
         )
 
     async def get_run(arguments: AgentGetRunInput) -> RunOutput:
@@ -1553,7 +1582,7 @@ def build_agent_mcp_server(request: Request) -> McpServer:
             checked,
             include_notice=called_with_api_key(request),
             withheld_evidence_count=withheld,
-            file_link=_file_link(request, checked.id),
+            file_link=await _file_links(request, checked),
         )
 
     async def get_run_observation(arguments: AgentGetRunObservationInput) -> RunObservation:
@@ -1623,10 +1652,11 @@ def build_agent_mcp_server(request: Request) -> McpServer:
             agent_api._schedule_builtin_run(outcome.next_run)
         agent_api._schedule_builtin_run(outcome.run)
         target = outcome.next_run or outcome.run
+        answered = await _wait(target.id, arguments.wait_seconds)
         return run_output(
-            await _wait(target.id, arguments.wait_seconds),
+            answered,
             include_notice=called_with_api_key(request),
-            file_link=_file_link(request, target.id),
+            file_link=await _file_links(request, answered),
         )
 
     async def cancel_run(arguments: AgentCancelRunInput) -> CancelRunOutput:
@@ -1820,14 +1850,19 @@ async def download_run_file(request: Request) -> Response:
     有効。`principal_for_api_key`）で持ち主が記録の利用者と同じ、持ち主が今も Run を読む権限
     （`_READ`）を持ち、Run を読めて業務 Agent がキーの範囲の中（`_readable_run`）、成果物がその
     Run のファイルで、Run が完了して渡せる（`delivered_artifacts`）。期限を過ぎた記録は 410、
-    ほかは 404（キーの呼び出しの回数の上限は 429）。ID は記録しない。
+    ほかは 404（キーの呼び出しの回数の上限は 429、記録を読めなければ 503）。ID は記録しない。
     `file` の無い `GET` は MCP の SSE の stream を持たないので 405。
     """
     link_id = request.query_params.get(FILE_LINK_QUERY, "")
     if not link_id:
         raise HTTPException(status_code=405, detail="Method Not Allowed", headers={"Allow": "POST"})
     hashed = link_hash(link_id)
-    claims = await run_in_threadpool(runtime_repository.file_link, hashed) if hashed else None
+    try:
+        claims = await run_in_threadpool(runtime_repository.file_link, hashed) if hashed else None
+    except Exception as exc:
+        # 保存先に届かない・記録の表が無い（migration の適用の前）。理由は返さない。
+        logger.warning("agent_mcp_file_link_read_failed", exc_info=True)
+        raise HTTPException(status_code=503, detail=FILE_URL_UNAVAILABLE_MESSAGE) from exc
     if claims is None:
         raise _file_not_found()
     if claims.expires_at <= time.time():

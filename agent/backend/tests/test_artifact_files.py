@@ -54,6 +54,7 @@ from app.features.agent.mcp_file_url import (
 from app.features.agent.mcp_server import (
     FILE_URL_EXPIRED_MESSAGE,
     FILE_URL_INVALID_MESSAGE,
+    FILE_URL_UNAVAILABLE_MESSAGE,
     FILES_DOWNLOAD_MESSAGE,
     FILES_SCREEN_MESSAGE,
     GATEWAY_MCP_URL_HEADER,
@@ -690,6 +691,27 @@ def test_short_url_is_not_returned_when_the_link_cannot_be_stored(
     # 記録の表が無い（migration の適用の前）なら URL を返さず、画面のダウンロードを案内する。
     assert (file["download_url"], file["expires_at"]) == (None, None)
     assert output["message"].endswith(FILES_SCREEN_MESSAGE)
+
+
+def test_short_url_answers_503_when_the_links_cannot_be_read(
+    people: People, monkeypatch: MonkeyPatch
+) -> None:
+    run_id, artifact_id = _run_with_file(people)
+    _, key_id = _api_key(people)
+    link = _issue(run_id, artifact_id, key_id, people.owner)
+
+    def unreachable(_hashed: str) -> FileLink | None:
+        raise RuntimeError("ORA-00942: table or view does not exist")
+
+    monkeypatch.setattr(get_runtime_repository(), "file_link", unreachable)
+    response = _fetch(link)
+
+    # 保存先に届かない・表が無いときは 503（500 にせず、理由は返さない）。
+    assert (response.status_code, response.json()["error_messages"]) == (
+        503,
+        [FILE_URL_UNAVAILABLE_MESSAGE],
+    )
+    assert "ORA-" not in response.text
 
 
 def test_get_without_a_file_link_is_not_allowed(people: People) -> None:
