@@ -58,6 +58,23 @@ describe("DisclosureChevron", () => {
 });
 
 describe("Disclosure", () => {
+  it.each(["card", "plain"] as const)("%s の灰色のホバーでは補足の明暗差を保ち、呼び出し元の指定を優先する", (variant) => {
+    const { summary } = mount(<Disclosure variant={variant} summary="詳細" description="補足">本文</Disclosure>);
+    expect(summary.getAttribute("data-surface-tint-hover")).toBe("neutral");
+    const explicit = mount(
+      <Disclosure variant={variant} summary="詳細" summaryProps={{ "data-surface-tint-hover": "accent" }}>
+        本文
+      </Disclosure>
+    );
+    expect(explicit.summary.getAttribute("data-surface-tint-hover")).toBe("accent");
+  });
+
+  it("状態色の面では見出しに灰色のホバー用の指定を重ねない", () => {
+    const { details, summary } = mount(<Disclosure tone="danger" summary="詳細">本文</Disclosure>);
+    expect(details.getAttribute("data-surface-tint")).toBe("danger");
+    expect(summary.hasAttribute("data-surface-tint-hover")).toBe(false);
+  });
+
   it("見出しの行に先頭アイコン・見出し・meta・Chevron を置き、ブラウザの三角を消す", () => {
     const html = renderToStaticMarkup(
       <Disclosure summary="処理の詳細(診断)" icon={Wrench} meta={<span data-meta>3</span>} data-testid="diag">
