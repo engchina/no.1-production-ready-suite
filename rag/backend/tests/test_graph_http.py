@@ -612,6 +612,16 @@ def test_history_rechecks_graph_paths_and_evidence(
     store.get_run.assert_not_awaited()
     restored = client.get(url).json()["data"]
     assert restored["paths"] == result["paths"]
+    assert load.call_args.kwargs["knowledge_base_ids"] == ["a"]
+    assert stages["graph_proof"]["selected"] != ["a"]
+    with monkeypatch.context() as patch:
+        patch.setattr(api, "get_profile_scope", Mock(return_value={"b": "B"}))
+        assert client.get(url).status_code == 404
+    with monkeypatch.context() as patch:
+        from app.rag import graph_run_proof
+
+        patch.setattr(graph_run_proof, "select_export", Mock(side_effect=TimeoutError))
+        assert client.get(url).status_code == 503
     assert restored["evidence"] == result["evidence"]
     load.return_value = replace(graph, nodes=(replace(one, color_role="group"), two))
     assert client.get(url).json()["data"]["paths"] == result["paths"]
