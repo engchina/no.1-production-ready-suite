@@ -17,6 +17,7 @@ from app.api.routes.search import _run_search_with_timeout, _search_run_recorder
 from app.clients import graph_vectors
 from app.clients.graph_adjacency import adjacency, pgq_available
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
+from app.clients.graph_job_store import GraphJobs
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_run_history import RunHistoryStore
@@ -120,6 +121,9 @@ def _resolve(
     if kb is not None:
         if request.profile_id is not None or request.kb_ids not in (None, [kb]):
             raise HTTPException(422, "ナレッジベースの指定が一致しません。")
+        # 公開版がない KB と、読取中にアーカイブされた KB を区別する。
+        if not GraphJobs(conn, kb).active:
+            raise KeyError
         return [kb]
     if not request.profile_id:
         raise HTTPException(422, "検索・回答プロファイルを選択してください。")
