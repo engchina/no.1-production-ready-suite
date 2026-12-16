@@ -180,7 +180,8 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
         },
         input_sizes=_json_input_sizes("payload"),
     )
-    return build, policy
+    # 受付時の使用量を記録した後、履歴と同じ認可で応答を組み立てる。
+    return jobs.get(build.build_id), policy
 
 
 def fail_pending(jobs: GraphJobs, build_id: str) -> None:

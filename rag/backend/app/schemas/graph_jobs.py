@@ -17,6 +17,16 @@ Blocked = Literal[
 ]
 
 
+class GraphBuildUsage(BaseModel):
+    """受付時に記録した入力規模と使用予定のモデル。請求済みの金額やトークン数ではない。"""
+
+    document_count: int | None = None
+    input_characters: int | None = None
+    accepted_unknown_cost: bool | None = None
+    extraction_model: str | None = None
+    embedding_model: str | None = None
+
+
 class GraphBuild(BaseModel):
     build_id: str
     state: BuildState
@@ -30,11 +40,12 @@ class GraphBuild(BaseModel):
     error_code: str | None
     actual_amount: float | None
     currency: str | None
-    relation_mapping_calls: Literal[0, 1] = 0
+    usage: GraphBuildUsage | None = None
+    relation_mapping_calls: Literal[0, 1] | None = None
     relation_mapping_status: Literal[
         "NOT_REQUESTED", "NO_CANDIDATES", "PROPOSED", "NO_MATCH", "FAILED", "REDACTED"
     ] = "NOT_REQUESTED"
-    relation_mapping_proposed: int = 0
+    relation_mapping_proposed: int | None = None
 
 
 class FullBuild(BaseModel):
