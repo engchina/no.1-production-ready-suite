@@ -1,13 +1,13 @@
 """構築の費用確認と実行条件。資格証明や接続先はクライアントから受け取らない。"""
 
 import json
-import logging
 from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
 
 from pr_backend_core.oci_genai_regions import genai_endpoint
 
+from app.clients import graph_limits
 from app.clients.graph_config_store import _read_sql, _settings
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.oracle import (
@@ -29,6 +29,7 @@ class Execution:
     embedding: dict[str, Any] = field(repr=False)
     automatic: bool
     digest: str
+    timeout_seconds: int = 3600
 
     def summary(self) -> dict[str, str]:
         return {
@@ -41,9 +42,10 @@ class Execution:
 def execution(jobs: GraphJobs, *, trial: Operation | None = None) -> Execution | None:
     settings = get_settings()
     credential = settings.graph_credential_name.strip()
-    model = settings.graph_generation_model.strip()
+    revision, limits = graph_limits.policy(jobs.conn, settings)
+    model = limits.generation_model
     embed = settings.oci_genai_embedding_model.strip()
-    if not (settings.graph_allow_unknown_cost and credential and model and embed and jobs.active):
+    if not (limits.permits_unknown and credential and model and embed and jobs.active):
         return None
     row = _fetch_one(jobs.conn, _read_sql(), _with_tenant_bind({"kb_id": jobs.kb_id}))
     if not row or (trial is None and not row["revision"]):
@@ -62,26 +64,16 @@ def execution(jobs: GraphJobs, *, trial: Operation | None = None) -> Execution |
             {},
         ):
             return None
-        ready = _fetch_one(
-            jobs.conn,
-            """SELECT 1 AS ready FROM user_credentials
-          WHERE credential_name=:credential AND
-          (SELECT COUNT(DISTINCT object_name) FROM all_objects
-           WHERE object_type='PACKAGE' AND status='VALID'
-           AND object_name IN ('DBMS_AI_GRAPHRAG','DBMS_LOCK'))=2""",
-            {"credential": credential},
-        )
     except Exception:
-        logging.getLogger(__name__).warning("Graph の実行条件を確認できません。")
         return None
-    if not ready:
+    if not graph_limits.database_ready(jobs.conn, credential):
         return None
     common = {"provider": "ocigenai", "credential_name": credential}
     generation = {
         **common,
         "model": model,
         "chatRequest": {"maxTokens": 4000},
-        "url": genai_endpoint(settings.graph_generation_region) + "/20231130/actions/chat",
+        "url": genai_endpoint(limits.generation_region) + "/20231130/actions/chat",
     }
     embedding = {
         **common,
@@ -90,15 +82,30 @@ def execution(jobs: GraphJobs, *, trial: Operation | None = None) -> Execution |
         "url": genai_endpoint(settings.oci_genai_embedding_region) + "/20231130/actions/embedText",
     }
     digest = sha256(
-        json.dumps([jobs.kb_id, config.digest, generation, embedding], sort_keys=True).encode()
+        json.dumps(
+            [jobs.kb_id, config.digest, generation, embedding, revision, limits.model_dump()],
+            sort_keys=True,
+        ).encode()
     ).hexdigest()
-    return Execution(generation, embedding, config.publication == "automatic", digest)
+    return Execution(
+        generation, embedding, config.publication == "automatic", digest, limits.timeout_seconds
+    )
 
 
 def preview(jobs: GraphJobs) -> GraphEstimate:
     policy = execution(jobs)
     estimate = jobs.preview(available=policy is not None)
-    return estimate.model_copy(update=policy.summary()) if policy else estimate
+    if policy is None:
+        return estimate
+    estimate = estimate.model_copy(update=policy.summary())
+    if estimate.can_start:
+        documents, characters = graph_limits.inputs(jobs)
+        estimate.input_characters = characters
+        _, config = graph_limits.policy(jobs.conn, get_settings())
+        if not graph_limits.available(jobs.conn, config, documents, characters):
+            estimate.can_start = False
+            estimate.blocking_reason = "RESOURCE_LIMIT"
+    return estimate
 
 
 def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Execution | None]:
@@ -113,6 +120,20 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
         return build, None
     if not approved or not policy:
         raise BuildConflict
+    documents, characters = graph_limits.inputs(jobs)
+    graph_limits.lock(jobs.conn)
+    # 受付中にモデル、料金、処理量上限を変更された見積もりを使わない。
+    current = execution(jobs)
+    if not current or current.digest != policy.digest:
+        raise BuildConflict
+    graph_limits.reserve(
+        jobs.conn,
+        knowledge_base_id=jobs.kb_id,
+        build_id=build.build_id,
+        operation="build",
+        documents=documents,
+        characters=characters,
+    )
     _execute(
         jobs.conn,
         """UPDATE rag_kb_graph_builds SET usage_json=:payload
@@ -120,7 +141,14 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
         {
             "kb": jobs.kb_id,
             "id": build.build_id,
-            "payload": _json_bind({**policy.summary(), "accept_unknown_cost": True}),
+            "payload": _json_bind(
+                {
+                    **policy.summary(),
+                    "accept_unknown_cost": True,
+                    "input_characters": characters,
+                    "document_count": documents,
+                }
+            ),
         },
         input_sizes=_json_input_sizes("payload"),
     )

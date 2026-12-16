@@ -52,7 +52,7 @@
     },
     {
       "name": "run_history",
-      "sha256": "dfa98fba460c04a21b500dfa216aa251f7ab05135cda1de9ab253dbab6b54e39",
+      "sha256": "8aadc2b0790336b74b6f7446a1aa2d1576f8034211fc65d17f1aa5965775d76e",
       "statement_count": 4,
       "table_name": "rag_run_history"
     },
@@ -237,6 +237,18 @@
       "table_name": "rag_kb_graph_edits"
     },
     {
+      "name": "graph_trials",
+      "sha256": "157dd78bae67bb8fa820e20fdc25b418b438004826948932ea596972bbdc01b9",
+      "statement_count": 3,
+      "table_name": "rag_kb_graph_trials"
+    },
+    {
+      "name": "graph_limits",
+      "sha256": "3fe371bc6adf623f9388bdaae170ef9f6a0bc2c86ec4170656f62fdb964caa7c",
+      "statement_count": 3,
+      "table_name": "rag_global_graph_policy"
+    },
+    {
       "name": "document_summaries",
       "sha256": "cf94515fccb6f6b8938b79c658af9716cf379bd83f83dd37d047c47058c53cb8",
       "statement_count": 1,
@@ -291,8 +303,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "ac7814b686ba9149d463218e7bbdeac5c9ca4dd4ce0dc774fda51d5a1055b598",
-  "statement_count": 178,
+  "sha256": "59da160391dd870876a6d96a7f21ce2807797ef923ef091a40ccd7336f8336c9",
+  "statement_count": 184,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",
