@@ -5288,3 +5288,23 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261216_6573_run_history_graph_surface
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY' AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_NEW';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history ADD CONSTRAINT rag_run_history_surface_new '
+            || 'CHECK (surface IN (''search'', ''chat'', ''wiki'', ''graph''))';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY' AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_CK';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history DROP CONSTRAINT rag_run_history_surface_ck';
+    END IF;
+    EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history RENAME CONSTRAINT rag_run_history_surface_new '
+        || 'TO rag_run_history_surface_ck';
+END;
+/

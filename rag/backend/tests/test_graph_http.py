@@ -35,6 +35,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     def load(conn: object, *, knowledge_base_ids: list[str]) -> AuthorizedGraph:
         return AuthorizedGraph(tuple(_node(key) for key in knowledge_base_ids), (), False)
 
+    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: AsyncMock())
     app = FastAPI()
     app.include_router(api.router)
     app.include_router(api.kb_router)
@@ -132,3 +133,83 @@ def test_graph_question_is_checked_before_lookup(
     load.return_value = {"a": "A"}
     result = client.post("/graph/search", json={"profile_id": "p", "question": "xxxx"})
     assert result.json()["data"]["nodes"][0]["label"] == "合成a"
+
+
+def test_graph_runs_only_store_checked_questions_and_metrics(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = AsyncMock()
+    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
+    check = AsyncMock(
+        return_value=Mock(allowed=True, backend_degraded=False, sanitized_text="合成")
+    )
+    monkeypatch.setattr(api, "check_question_text", check)
+    body = {"profile_id": "p", "mode": "browse"}
+    client.post("/graph/search", json=body).raise_for_status()
+    store.save_run.assert_not_awaited()
+    for url, payload in (
+        ("/graph/search", {"profile_id": "p"}),
+        ("/knowledge-bases/a/graph/search", {}),
+    ):
+        client.post(
+            url, json={**payload, "question": "確認前", "mode": "entity"}
+        ).raise_for_status()
+        record = store.save_run.await_args.args[0]
+        assert record["surface"] == "graph" and record["question"] == "合成"
+        assert record["search_answer_profile_id"] == payload.get("profile_id")
+        assert record["stages"]["conditions"]["nodes"] == (2 if payload else 1)
+        assert not record["citations"] and "合成原文" not in str(record)
+    assert store.save_run.await_count == 2
+    check.return_value = Mock(allowed=False, backend_degraded=False)
+    assert (
+        client.post("/graph/search", json={"profile_id": "p", "question": "拒否"}).status_code
+        == 422
+    )
+    assert store.save_run.await_count == 2
+
+
+def test_graph_run_filter_and_aggregate_detail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.security_support import enable_production_auth, login
+    from tests.test_run_history import _capture, _row, client
+
+    auth = enable_production_auth(monkeypatch)
+    auth.user_with_permissions("viewer", ["menu.history"])
+    viewer = login(client, "viewer")
+    row = _row("run-graph", surface="graph")
+    pool = _capture(monkeypatch, [[row], [{"count_value": 1}]])
+    response = client.get("/api/history/runs", params={"surface": "graph"}, headers=viewer)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["items"][0]["surface"] == "graph"
+    assert all(call.parameters["run_surface"] == "graph" for call in pool.connection.calls)
+    metrics = {
+        "mode": "question",
+        "strategy": "keyword",
+        "nodes": 2,
+        "edges": 1,
+        "evidence": 2,
+        "paths": 1,
+        "max_hops": 1,
+        "truncated": False,
+        "partial": False,
+    }
+    _capture(
+        monkeypatch,
+        [
+            [
+                {
+                    **row,
+                    "question_full": "合成の質問",
+                    "error_type": None,
+                    "stages_json": {"conditions": metrics},
+                    "citations_json": None,
+                }
+            ],
+            [],
+        ],
+    )
+    detail = client.get("/api/history/runs/run-graph", headers=viewer)
+    assert detail.status_code == 200, detail.text
+    data = detail.json()["data"]
+    assert data["graph_search"] == metrics
+    assert data["wiki_search"] is None
+    assert data["citations"] == []

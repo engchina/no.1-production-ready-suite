@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 # 会話の表（実行の会話の持ち主を引く。#1954）。
 CONVERSATION_TABLE = "rag_conversations"
 # wiki = Wiki 検索の検索ボタンの 1 回（#6128）。
-RUN_SURFACES = ("search", "chat", "wiki")
+RUN_SURFACES = ("search", "chat", "wiki", "graph")
 RUN_STATUSES = ("success", "blocked", "error")
 RUN_VERIFICATIONS = ("verified", "partial", "unverified")
 # 一覧に出す質問の文字数（全文は詳細で読む）。

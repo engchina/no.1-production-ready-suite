@@ -160,6 +160,7 @@ async def get_run(run_id: str) -> ApiResponse[RunDetail]:
             _search_conditions(stages.get("conditions")) if row.get("surface") == "search" else None
         ),
         "usage": parse_run_usage(stages.get("usage")),
+        "graph_search": stages.get("conditions") if row.get("surface") == "graph" else None,
         "wiki_search": (
             _wiki_search(stages.get("conditions")) if row.get("surface") == "wiki" else None
         ),

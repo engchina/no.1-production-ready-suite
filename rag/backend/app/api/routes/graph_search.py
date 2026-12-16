@@ -1,16 +1,20 @@
 """検索・回答プロファイルの探索と KB 詳細の探索は権限も対象も分ける。"""
 
 from collections.abc import Callable
+from time import perf_counter
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.clients.graph_authorized import get_profile_scope, load_authorized_graph
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
+from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag.graph_search import search_graph
 from app.rag.input_guardrail import check_question_text
+from app.rag.observability import new_trace_id
+from app.rag.run_history import RunRecorder
 from app.schemas.common import ApiResponse
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult, Operation
 
@@ -97,7 +101,52 @@ async def _explore(
             raise KeyError
         return result
 
-    return await _read(run)
+    if operation != "search" or request.mode == "browse":
+        return await _read(run)
+
+    # 質問の安全確認を通した検索だけを記録する。図を開く、展開するなどの操作は含めない。
+    started = perf_counter()
+    run_id = new_trace_id()
+    recorder = RunRecorder(
+        surface="graph", settings=get_settings(), store=RunHistoryStore(OracleClient())
+    )
+    try:
+        response = await _read(run)
+    except HTTPException as exc:
+        # 存在を伏せたプロファイルの ID は履歴に持ち込まない。
+        if exc.status_code >= 500:
+            await recorder.record(
+                run_id=run_id,
+                question=request.question,
+                search_answer_profile_id=None,
+                answer_generated=False,
+                status="error",
+                error=exc,
+                elapsed_ms=(perf_counter() - started) * 1000,
+            )
+        raise
+    result = response.data
+    if result is not None:
+        recorder.conditions = {
+            "mode": request.mode,
+            "strategy": result.strategy,
+            "nodes": len(result.nodes),
+            "edges": len(result.edges),
+            "evidence": len(result.evidence),
+            "paths": len(result.paths),
+            "max_hops": max((len(path.edges) for path in result.paths), default=0),
+            "partial": result.partial,
+            "truncated": result.truncated,
+        }
+        await recorder.record(
+            run_id=run_id,
+            question=request.question,
+            search_answer_profile_id=request.profile_id,
+            answer_generated=False,
+            status="success",
+            elapsed_ms=(perf_counter() - started) * 1000,
+        )
+    return response
 
 
 @router.post("/search")
