@@ -928,26 +928,12 @@ class AnswerEngine:
                 "unresolved_count": sum(1 for hit in hits if not hit["source_chunk_ids"]),
                 "chunks": hits[:_REFERENCE_DIAGNOSTICS_LIMIT],
             }
-        graph_ids = {c.chunk_id for c in state.graph_answer.chunks} if state.graph_answer else set()
         manual_graph = isinstance(self._wiki_handoff, GraphHandoff)
-        for citation in outcome.citations:
-            for proof_key in ("graph_origin", "graph_source_id", "graph_profile_id"):
-                citation.metadata.pop(proof_key, None)
-            if (
-                isinstance(self._wiki_handoff, GraphHandoff)
-                and citation.chunk_id == self._wiki_handoff.chunks[0].chunk_id
-            ):
-                citation.metadata.update(
-                    graph_origin="selected",
-                    graph_profile_id=self._wiki_handoff.profile_id,
-                    graph_source_id=self._wiki_handoff.source_id,
-                )
-            elif state.graph_answer and citation.chunk_id in graph_ids:
-                citation.metadata.update(
-                    graph_origin="retrieved",
-                    graph_profile_id=state.graph_answer.request.search_answer_profile_id,
-                    graph_source_id=state.graph_answer.source_ids[citation.chunk_id],
-                )
+        _mark_graph_origins(
+            outcome.citations,
+            state.graph_answer,
+            self._wiki_handoff if isinstance(self._wiki_handoff, GraphHandoff) else None,
+        )
         if self._wiki_handoff and not manual_graph:
             selected_ids = {chunk.chunk_id for chunk in self._wiki_handoff.chunks}
             for citation in outcome.citations:
@@ -6038,3 +6024,24 @@ def evaluate_answer_record(
         },
     }
     return score_answer_evaluation(evaluation, settings=settings)
+
+
+def _mark_graph_origins(
+    citations: list[RetrievedChunk], graph: GraphAnswer | None, handoff: GraphHandoff | None
+) -> None:
+    graph_ids = {c.chunk_id for c in graph.chunks} if graph else set()
+    for citation in citations:
+        for proof_key in ("graph_origin", "graph_source_id", "graph_profile_id"):
+            citation.metadata.pop(proof_key, None)
+        if isinstance(handoff, GraphHandoff) and citation.chunk_id == handoff.chunks[0].chunk_id:
+            citation.metadata.update(
+                graph_origin="selected",
+                graph_profile_id=handoff.profile_id,
+                graph_source_id=handoff.source_id,
+            )
+        elif graph and citation.chunk_id in graph_ids:
+            citation.metadata.update(
+                graph_origin="retrieved",
+                graph_profile_id=graph.request.search_answer_profile_id,
+                graph_source_id=graph.source_ids[citation.chunk_id],
+            )

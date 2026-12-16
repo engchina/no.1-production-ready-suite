@@ -21,7 +21,7 @@ from typing import Protocol
 from pr_backend_core.observability.call_details import withhold_call_details
 
 from app.rag.chat_attachments import ATTACHMENT_DOCUMENT_PREFIX
-from app.rag.graph_history import verified_documents
+from app.rag.graph_history import allowed, verified_documents
 from app.rag.request_context import current_audit_request_context
 from app.schemas.search import RetrievedChunk
 
@@ -65,7 +65,7 @@ def visible_citations(
     kept = [
         citation
         for citation in citations
-        if _is_attachment(citation) or citation.document_id in readable
+        if _is_attachment(citation) or allowed(citation, readable)
     ]
     return visible_reference_paths(kept), len(citations) - len(kept)
 

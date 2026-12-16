@@ -87,3 +87,38 @@ async def test_saved_graph_sources_require_current_authorization(
     assert kept == expected
     assert count == int(bool(failure))
     assert filtered == ([] if failure else diagnostics)
+
+
+@pytest.mark.parametrize("manual", [False, True])
+async def test_saved_markers_round_trip_and_preserve_regular_copy(
+    monkeypatch: pytest.MonkeyPatch, manual: bool
+) -> None:
+    from app.rag.answer_engine import _mark_graph_origins
+    from app.rag.graph_answer import GraphAnswer, GraphHandoff
+    from app.schemas.search import SearchRequest
+
+    db = Mock(spec=OracleClient)
+    db.accessible_document_ids = AsyncMock(return_value={"d"})
+    db._run_transaction = AsyncMock(side_effect=lambda fn: fn(Mock()))
+    ref = auth.Evidence("d", "v", "c", "原文", (), 1, 1)
+    node = auth.AuthorizedNode("kb", "KB", "b", 1, None, None, (ref,), "対象", "primary")
+    key = _id(node, "s", "d", "v", "c")
+    graph = RetrievedChunk(document_id="d", chunk_id="c", text="原文", score=1)
+    regular = graph.model_copy(deep=True)
+    request = SearchRequest(query="合成", search_answer_profile_id="p")
+    _mark_graph_origins(
+        [graph],
+        None if manual else GraphAnswer(request, 1, 1, "digest", [graph], {"c": key}),
+        GraphHandoff("p", key, (graph,)) if manual else None,
+    )
+    assert graph.metadata["graph_origin"] == ("selected" if manual else "retrieved")
+    saved = stored_citation(graph)
+    monkeypatch.setattr(history, "get_profile_scope", Mock(return_value={"kb": "KB"}))
+    monkeypatch.setattr(
+        history,
+        "load_authorized_graph",
+        Mock(return_value=auth.AuthorizedGraph((node,), (), False)),
+    )
+    assert await withhold_unreadable(db, [saved, regular]) == ([saved, regular], 0)
+    db._run_transaction.side_effect = RuntimeError
+    assert await withhold_unreadable(db, [saved, regular]) == ([regular], 1)
