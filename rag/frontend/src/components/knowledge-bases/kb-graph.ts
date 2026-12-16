@@ -32,7 +32,14 @@ export type Build = {
   state: "QUEUED" | "RUNNING" | "CANCELLING" | "REVIEW" | "PUBLISHED" | "FAILED" | "CANCELLED" | "STALE";
   attempt: number;
   relation_mapping_status?: "NOT_REQUESTED" | "NO_CANDIDATES" | "PROPOSED" | "NO_MATCH" | "FAILED" | "REDACTED";
-  relation_mapping_calls?: 0 | 1;
+  relation_mapping_calls?: 0 | 1 | null;
+  usage?: {
+    document_count: number | null;
+    input_characters: number | null;
+    accepted_unknown_cost: boolean | null;
+    extraction_model: string | null;
+    embedding_model: string | null;
+  } | null;
   relation_mapping_proposed?: number | null;
   actor_display_name: string | null;
   created_at: string;

@@ -325,7 +325,7 @@ test("関係の型の提案には別途同意し、再確認で同意を取り�
   scenario.redacted = true;
   await root.getByRole("button", { name: "履歴を更新" }).click();
   await expect(root.getByText(/原文または閲覧権限/)).toBeVisible();
-  await expect(root.getByText("追加呼び出し 1 回", { exact: true })).toBeVisible();
+  await expect(root.getByText(/追加呼び出し 1 回/)).toHaveCount(0);
   await expect(root.getByText("提案あり")).toHaveCount(0);
   await expect(root.getByText(/提案 2 件/)).toHaveCount(0);
 });
@@ -419,6 +419,66 @@ test("確認待ちの履歴から明示的に公開すると履歴を再取得�
   expect(reads()).toBe(1);
   await expectNoPageOverflow(page);
   expect(calls).toEqual([{ path: "builds/candidate-a/publish", body: {} }]);
+});
+
+async function setupUsage(page: Page) {
+  const { root, calls } = await setupActions(page, "FAILED", "build");
+  const history = { reads: 0, row: {
+    build_id: "build-a", state: "FAILED", config_revision: 3, attempt: 1, created_at: "2026-06-15T00:00:00Z",
+    started_at: null, finished_at: null, error_code: null, actor_display_name: "担当者 A",
+    actual_amount: 0, currency: "USD", relation_mapping_status: "NOT_REQUESTED", relation_mapping_calls: null,
+    relation_mapping_proposed: null,
+    usage: { document_count: 0, input_characters: 12345, accepted_unknown_cost: false,
+      extraction_model: "model-" + "x".repeat(110), embedding_model: null },
+  } as Record<string, unknown> };
+  await page.route("**/api/knowledge-bases/kb-a/graph/builds?**", (route) => {
+    history.reads++;
+    return route.fulfill({ json: apiEnvelope({ items: [history.row], total: 1 }) });
+  });
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  const open = root.getByRole("button", { name: /使用量を確認/ });
+  const sheet = page.getByRole("dialog", { name: "構築の費用と使用量" });
+  return { root, calls, history, open, sheet };
+}
+
+test("構築履歴で受付時の概算と実費を分け、0 と不明な使用量を区別する", { tag: "@responsive" }, async ({ page }) => {
+  const { root, calls, history, open, sheet } = await setupUsage(page);
+  await expect(root.getByText("0 USD")).toBeVisible();
+  await expect(root.getByText(/追加呼び出し 0 回/)).toHaveCount(0);
+  const mapping = root.getByRole("cell", { name: /依頼なし/ });
+  await expect(mapping).toHaveText("依頼なし");
+  const readsBeforeOpen = history.reads;
+  await open.focus();
+  await page.keyboard.press("Enter");
+  await expect(sheet.getByText("0 USD")).toBeVisible();
+  await expect(sheet.getByText("0", { exact: true })).toBeVisible();
+  await expect(sheet.getByText("12,345", { exact: true })).toBeVisible();
+  await expect(sheet.getByText("なし", { exact: true })).toBeVisible();
+  await expect(sheet.getByText("確認できません", { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/model-xxx/)).toBeVisible();
+  await expectNoPageOverflow(page);
+  expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  expect(history.reads).toBe(readsBeforeOpen);
+  history.row = { ...history.row, relation_mapping_status: "REDACTED", relation_mapping_calls: 1, relation_mapping_proposed: 2 };
+  await root.getByRole("button", { name: "履歴を更新" }).click();
+  await expect(root.getByText(/原文または閲覧権限/)).toBeVisible();
+  await expect(root.getByText(/追加呼び出し 1 回/)).toHaveCount(0);
+  await open.click();
+  await expect(sheet.getByText("0 USD")).toBeVisible();
+  await expect(sheet.getByText("受付時の使用量を確認できません。")).toBeVisible();
+  await expect(sheet.getByText(/model-xxx/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  history.row = { ...history.row, relation_mapping_status: null, usage: null, actual_amount: null };
+  await root.getByRole("button", { name: "履歴を更新" }).click();
+  await expect(root.getByText("0 USD")).toHaveCount(0);
+  await open.click();
+  await expect(sheet.getByText("受付時の使用量を確認できません。")).toBeVisible();
+  await expect(sheet.getByText("不明", { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/model-xxx/)).toHaveCount(0);
+  expect(calls).toHaveLength(0);
 });
 
 test("再構築で非表示を引き継げないときは再表示に同意するまで公開しない", { tag: "@responsive" }, async ({ page }) => {
