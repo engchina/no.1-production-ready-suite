@@ -9,6 +9,7 @@ import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
 import type { GovernanceItem } from "./GraphGovernance";
+import { GraphReferences } from "./GraphReferences";
 import { GraphExport } from "./GraphExport";
 import { combine, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
@@ -35,7 +36,7 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
-  scope: Scope; onStale: () => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode;
+  scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode;
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   onPage: (cursor: string, view: string) => void;
@@ -168,6 +169,8 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <p className="break-all text-xs text-fg-muted">{t("graph.source", { document: e.document_id, chunk: e.chunk_id })}</p>
           <p className="whitespace-pre-wrap">{e.text}</p>
+          {profileId && tab === "evidence" && <GraphReferences key={JSON.stringify([profileId, item?.id, e.id, e.build_id])}
+            profileId={profileId} evidence={e} onStale={() => onStale("references")} />}
           <GraphChatButton profileId={profileId} evidence={e} question={question} />
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>

@@ -76,7 +76,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   const [mode, setMode] = useState<"question" | "entity">("question");
   const [strategy, setStrategy] = useState<"auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai">("auto");
   const [query, setQuery] = useState("");
-  const [expired, setExpired] = useState(false);
+  const [expired, setExpired] = useState<false | "references" | "export">(false);
   const [layers, setLayers] = useState<Layers>();
   const [lastSearch, setLastSearch] = useState<Operation>();
   const [pageView, setPageView] = useState<string>();
@@ -146,10 +146,10 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         </FieldActionRow>
       </CardContent>
     </Card>}
-    {expired && <Banner severity="warning" title={t("graph.exportFailed")} />}
+    {expired && <Banner severity="warning" title={t(expired === "references" ? "graph.references.stale" : "graph.exportFailed")} />}
     {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
-      layers && <GraphResults scope={scope} onStale={() => { setLayers(undefined); setExpired(true); }} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+      layers && <GraphResults scope={scope} onStale={(reason) => { setLayers(undefined); setExpired(reason ?? "export"); }} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView}
         onPage={(cursor, view) => {
           if (baseInput && !search.isPending) {
