@@ -11,6 +11,7 @@ import { graphPost, requestKey, type Build, type GraphSettings } from "./kb-grap
 type Estimate = {
   document_count: number;
   ready_count: number;
+  input_characters: number | null;
   config_revision: number;
   generation: number;
   manifest_digest: string;
@@ -18,7 +19,7 @@ type Estimate = {
   extraction_model: string | null;
   embedding_model: string | null;
   can_start: boolean;
-  blocking_reason: "BUSY" | "EMPTY" | "INCOMPLETE" | "NO_CONFIG" | "WORKER_UNAVAILABLE" | null;
+  blocking_reason: "BUSY" | "EMPTY" | "INCOMPLETE" | "NO_CONFIG" | "WORKER_UNAVAILABLE" | "RESOURCE_LIMIT" | null;
 };
 
 export function GraphBuildPanel({ id, settings, onStarted }: {
@@ -64,6 +65,8 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
   const { config } = settings;
   const summary = [
     [t("knowledgeBases.graph.prepared"), t("knowledgeBases.graph.ratio", { ready: data.ready_count, total: data.document_count })],
+    [t("knowledgeBases.graph.volume"), data.input_characters == null ? t("knowledgeBases.graph.unknown")
+      : t("knowledgeBases.graph.characters", { count: data.input_characters.toLocaleString("ja-JP") })],
     [t("knowledgeBases.graph.settings"), t("knowledgeBases.graph.version", { version: settings.revision })],
     [t("knowledgeBases.graph.publication"), t(config.publication === "automatic" ? "knowledgeBases.graph.autoPublish" : "knowledgeBases.graph.manualPublish")],
     [t("knowledgeBases.graph.extractModel"), data.extraction_model ?? t("knowledgeBases.graph.unknown")],

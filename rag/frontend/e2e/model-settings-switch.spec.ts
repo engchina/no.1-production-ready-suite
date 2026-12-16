@@ -1328,3 +1328,73 @@ for (const theme of ["light", "dark"] as const) {
     await exerciseModelKeyDeletion(page, testInfo, expect, theme);
   });
 }
+
+async function graphModel(page: Page) {
+  await mockModelSettings(page);
+  const policy = {
+    generation_model: "generation-a", generation_region: "ap-osaka-1", allow_unknown_cost: false,
+    hard_cost_limit_usd: null, max_concurrent: 2, max_daily_runs: 100, max_documents: 1000,
+    max_characters: 10000000, max_daily_characters: 100000000, timeout_seconds: 3600,
+  };
+  const writes: { revision: number; policy: typeof policy }[] = [];
+  const state = { conflict: false, revision: 3, reads: 0 };
+  await page.route("**/api/settings/graph", async (route) => {
+    const req = route.request();
+    if (req.method() === "PATCH") {
+      writes.push(req.postDataJSON());
+      if (state.conflict) return route.fulfill({ status: 409, json: { data: null, error_messages: ["合成"], warning_messages: [] } });
+      Object.assign(policy, req.postDataJSON().policy);
+      state.revision += 1;
+    } else state.reads += 1;
+    const reasons = policy.hard_cost_limit_usd !== null ? ["HARD_COST_LIMIT"] : policy.allow_unknown_cost ? [] : ["UNKNOWN_COST"];
+    return route.fulfill({ json: { data: {
+      policy, revision: state.revision, generation_regions: ["ap-osaka-1", "us-chicago-1"],
+      embedding_region: "ap-osaka-1", embedding_model: "embedding-a", database_ready: true,
+      credential_configured: true, reasons, can_start: !reasons.length,
+    }, error_messages: [], warning_messages: [] } });
+  });
+  await page.goto("/settings/model");
+  const card = page.getByTestId("graph-policy");
+  await expect(page.getByRole("heading", { name: "既定のモデル" })).toBeVisible();
+  expect(state.reads).toBe(0);
+  await card.locator("summary").click();
+  await expect(card.getByText(/金額が未確定の実行を許可していません/)).toBeVisible();
+  return { writes, state, card, save: card.getByRole("button", { name: "Graph の設定を保存" }) };
+}
+
+test("Graph の共通設定は実行の上限と費用 0、未設定を区別する", { tag: "@responsive" }, async ({ page }) => {
+  const { card, save, writes } = await graphModel(page);
+  await expect(save).toBeDisabled();
+  await card.getByRole("switch").click();
+  const concurrent = card.getByLabel(/同時実行数/);
+  await concurrent.fill("65");
+  await expect(card.getByText("1～64 の整数を入力してください。")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await concurrent.fill("3");
+  const cost = card.getByLabel(/費用の上限（米ドル）/);
+  await cost.fill("0");
+  await expect(card.getByText(/金額を事前に確定できないため/)).toBeVisible();
+  await save.click();
+  await expect(card.getByText("Graph の設定を保存しました。")).toBeVisible();
+  expect(writes[0]).toMatchObject({ revision: 3, policy: { max_concurrent: 3, hard_cost_limit_usd: 0, allow_unknown_cost: true } });
+  expect(writes[0].policy).not.toHaveProperty("embedding_model");
+  await cost.fill("");
+  await save.click();
+  await expect(card.getByText("保存済みの設定で Graph を実行できます。")).toBeVisible();
+  expect(writes[1]).toMatchObject({ revision: 4, policy: { hard_cost_limit_usd: null } });
+  await expectNoPageOverflow(page);
+});
+
+test("Graph の共通設定は競合時に変更を残し、再読み込みまで保存しない", { tag: "@responsive" }, async ({ page }) => {
+  const { state, card, save, writes } = await graphModel(page);
+  state.conflict = true;
+  const model = card.getByLabel("抽出モデル ID");
+  await model.fill("generation-b");
+  await save.click();
+  await expect(card.getByText(/別の管理者が設定を変更/)).toBeVisible();
+  await expect(model).toHaveValue("generation-b");
+  await expect(save).toBeDisabled();
+  await card.getByRole("button", { name: "変更を破棄して再読み込み" }).click();
+  await expect(model).toHaveValue("generation-a");
+  expect(writes).toHaveLength(1);
+});
