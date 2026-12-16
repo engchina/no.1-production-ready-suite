@@ -5352,6 +5352,7 @@ export interface RunDetail extends RunSummary {
   feedback: RunFeedback[];
   /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。チャット・古い記録は null。 */
   search_conditions?: RunSearchConditions | null;
+  graph_proof_available?: boolean;
   graph_search?: {
     mode: "question" | "entity"; strategy: GraphExecutedStrategy; nodes: number; edges: number;
     requested_strategy?: GraphRequestedStrategy | null;

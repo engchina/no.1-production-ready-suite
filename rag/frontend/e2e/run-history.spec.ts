@@ -85,6 +85,7 @@ interface RunRow {
   withheld_evidence_count?: number;
   /** 詳細だけの項目（RAG 検索の件数と絞り込み。「RAG 検索で開く」が画面に戻す。#3309）。 */
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
+  graph_proof_available?: boolean;
   graph_search?: { mode: string; strategy: string; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
   /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
@@ -2509,4 +2510,41 @@ test("読取省略と保存欠落を空の記録も含めて履歴の経過と�
       }
     }
   }
+});
+
+test("Graph 履歴の原文は開くたびに照合し、失効後は表示しない", { tag: "@responsive" }, async ({ page }) => {
+  await mockLocalAuth(page);
+  await mockRuns(page, [run(4, {
+    run_id: "run-proof", surface: "graph", question: "合成の担当部署を確認",
+    answer_generated: false, citations: [], citation_count: 0, graph_proof_available: true,
+    graph_search: { mode: "question", strategy: "keyword", nodes: 2, edges: 1, evidence: 1,
+      paths: 1, max_hops: 1, partial: false, truncated: false },
+  })]);
+  let calls = 0;
+  await page.route("**/api/graph/runs/run-proof/evidence", (route) => {
+    if (calls++) return route.fulfill({ status: 404, json: { data: null, error_messages: ["対象なし"] } });
+    return route.fulfill({ json: apiEnvelope({
+      nodes: ["企画部", "担当者 A"].map((label, i) => ({ label, id: String(i), kb_id: "a", kb_name: "合成資料", evidence_ids: ["s"] })),
+      edges: [{ id: "e", source: "0", target: "1", type_name: "担当", evidence_ids: ["s"] }],
+      paths: [{ nodes: ["0", "1"], edges: ["e"] }],
+      evidence: [{ id: "s", kb_id: "a", document_id: "d".repeat(64), chunk_id: "c".repeat(64), text: "合成の担当者 A は企画部に所属します。" }],
+    }) });
+  });
+  await page.goto("/history/run-proof");
+  const load = page.getByRole("button", { name: "経路と原文を確認" });
+  await expect(load).toBeVisible();
+  expect(calls).toBe(0);
+  await load.click();
+  const details = page.getByTestId("graph-history-proof");
+  await expect(details).toContainText("↓ 担当 [1]");
+  await details.getByRole("button", { name: "原文 1 を表示" }).first().click();
+  await expect(details.locator("summary").filter({ hasText: "合成資料" })).toBeFocused();
+  await expect(details.getByText(/合成の担当者 A は/)).toBeVisible();
+  await expectNoPageOverflow(page);
+  await page.getByRole("button", { name: "経路と原文を閉じる" }).click();
+  await expect(details).toHaveCount(0);
+  await load.click();
+  await expect(page.getByText(/閲覧範囲または公開内容が変わった/)).toBeVisible();
+  await expect(details).toHaveCount(0);
+  expect(calls).toBe(2);
 });

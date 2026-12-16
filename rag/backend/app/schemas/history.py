@@ -132,6 +132,7 @@ class RunDetail(RunSummary):
     # RAG 検索の実行の条件（#3309）。チャットの実行と、この機能より前の記録は None。
     search_conditions: RunSearchConditions | None = None
     graph_search: RunGraphSearch | None = None
+    graph_proof_available: bool = False
     # Wiki 検索の実行の範囲と件数（#6128）。ほかの実行は None。
     wiki_search: RunWikiSearch | None = None
     # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。
