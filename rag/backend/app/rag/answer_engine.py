@@ -328,6 +328,7 @@ class _SearchState:
     entity_attempts: dict[tuple[str, ...], dict[str, object]] = field(default_factory=dict)
     # 取込で参照先を解決していない chunk の参照先(#1382。chunk_id ごと)と、その解決に使う
     # 文書の見出しの列((document_id, chunk_set_id) ごと。1 回の回答で 1 回だけ読む)。
+    reference_deadline_sources: set[str] = field(default_factory=set)
     reference_declarations: dict[tuple[str, str, str], list[RetrievedChunk]] = field(
         default_factory=dict
     )
@@ -2513,7 +2514,7 @@ class AnswerEngine:
             if origins is not None:
                 entry["anchor_origin"] = origins.get(anchor.chunk_id, "")
             all_sources.append(entry)
-            if not found:
+            if not found and anchor.chunk_id not in state.reference_deadline_sources:
                 entry["outcome"] = "no_references"
                 continue
             if len(sources) < _REFERENCE_DIAGNOSTICS_LIMIT:
@@ -2619,7 +2620,7 @@ class AnswerEngine:
         dependencies = {}
         for anchor, position, entry, keys in plans:
             rows: dict[str, tuple[RetrievedChunk, ReferenceTarget, tuple[str, ...]]] = {}
-            reasons: list[str] = []
+            reasons = ["deadline"] if anchor.chunk_id in state.reference_deadline_sources else []
             for key in keys:
                 if key in ignored:
                     continue
@@ -2796,6 +2797,11 @@ class AnswerEngine:
                                 "deadline"
                                 for status in [*statuses.values(), ranking]
                                 if status == "deadline"
+                            ),
+                            *(
+                                "deadline"
+                                for anchor, *_ in plans
+                                if anchor.chunk_id in state.reference_deadline_sources
                             ),
                             *("resolution_error" for _ in range(resolution_errors)),
                             *(
@@ -2999,6 +3005,7 @@ class AnswerEngine:
             if _reference_deadline_short(
                 state, _reference_generation_reserve_seconds(self._settings)
             ):
+                state.reference_deadline_sources.add(anchor.chunk_id)
                 return []
             state.reference_declarations[key] = await self._oracle.retrieval_alias_declarations(
                 scope, document_id=anchor.document_id, chunk_set_id=version
@@ -3098,10 +3105,12 @@ class AnswerEngine:
             if (
                 same_document
                 and index is None
-                and not _reference_deadline_short(
+                and _reference_deadline_short(
                     state, _reference_generation_reserve_seconds(self._settings)
                 )
             ):
+                state.reference_deadline_sources.add(anchor.chunk_id)
+            elif same_document and index is None:
                 filters = {**scope, "document_id": anchor.document_id}
                 if chunk_set_id:
                     filters["chunk_set_id"] = chunk_set_id

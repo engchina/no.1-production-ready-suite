@@ -292,4 +292,25 @@ async def test_expired_declaration_read_preserves_other_cached_sections() -> Non
     )
     assert [r.chunk_id for r in result["s"]] == ["x"]
     assert not oracle.calls and not state.degraded_steps()
-    assert receipt["sources"][0]["outcome"] != "resolve_error"
+    assert receipt["sources"][0]["outcome"] == "added"
+    assert "deadline" in receipt["sources"][0]["dependency_reasons"]
+    assert "deadline" in receipt["stop_reasons"]
+
+
+async def test_legacy_lookup_skipped_for_time_is_reported() -> None:
+    from rag_engine.resources.deadline import Deadline
+
+    from app.schemas.search import SearchRequest
+
+    anchor = chunk("s", "見本 > 第三条")
+    anchor.metadata[REFERENCE_RESOLUTION_VERSION_KEY] = "unique-v3"
+    anchor.text = "甲第一条に規定する。"
+    oracle = _Visible([anchor], [])
+    receipt: dict[str, Any] = {}
+    state = _SearchState(deadline=Deadline(0))
+    await _engine(oracle)._reference_expansion(
+        SearchRequest(query="合成の質問"), state, [anchor], existing={"s"}, receipt=receipt
+    )
+    assert receipt["stop_reasons"] == ["deadline"]
+    assert receipt["sources"][0]["dependency_reasons"] == ["deadline"]
+    assert not oracle.calls and not state.degraded_steps()
