@@ -1,13 +1,18 @@
 """管理者だけが下書きと履歴を確認し、修正を公開する。"""
 
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+from pr_backend_core.api import OffsetParams, offset_params
 from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.knowledge_graph_builds import _run
 from app.clients.graph_governance import changes, governance
+from app.clients.graph_quality import quality, sources
 from app.clients.graph_rematch import Preview, rematch
 from app.schemas.common import ApiResponse
 from app.schemas.graph_governance import Changes, Governance, ItemKey, PublishEdit, SaveEdit
+from app.schemas.graph_quality import Category, QualityPage, SourcePage
 from app.security.user_names import user_display_names
 
 router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph/governance")
@@ -56,3 +61,29 @@ async def list_changes(knowledge_base_id: str) -> ApiResponse[Changes]:
 @router.get("/rematch")
 async def preview_previous(knowledge_base_id: str) -> ApiResponse[Preview]:
     return await _run(knowledge_base_id, rematch, write=True)
+
+
+@router.get("/quality")
+async def read_quality(
+    knowledge_base_id: str,
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=100))],
+    category: Category = "nodes",
+) -> ApiResponse[QualityPage]:
+    return await _run(
+        knowledge_base_id,
+        lambda jobs: quality(jobs, category, paging),
+        write=True,
+    )
+
+
+@router.get("/quality/sources")
+async def read_sources(
+    knowledge_base_id: str,
+    item_id: ItemKey,
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=50))],
+) -> ApiResponse[SourcePage]:
+    return await _run(
+        knowledge_base_id,
+        lambda jobs: sources(jobs, item_id, paging),
+        write=True,
+    )
