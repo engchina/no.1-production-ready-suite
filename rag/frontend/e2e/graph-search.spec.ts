@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "./fixtures/test";
-import { apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
+import { LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
 
 async function setupGraphSearch(page: Page) {
   await mockLocalAuth(page);
@@ -1554,4 +1554,38 @@ test("一覧の補足と回答の原文はポインターを重ねても読み�
   await source.press("Enter");
   await source.hover();
   await checkContrast();
+});
+
+test("Graph 検索で対象を一つに絞っても、配置は公開済み Graph と利用者ごとに分かれる", async ({ page }) => {
+  const { calls } = await setupGraphSearch(page);
+  const layout = page.getByTestId("semantic-graph-layout");
+  const show = async (inKb: boolean, expected: string) => {
+    if (inKb) {
+      await page.goto("/knowledge-bases/kb-A");
+      await page.getByTestId("kb-published-graph").locator("summary").click();
+    } else {
+      await page.goto("/graph-search");
+      await selectSearchAnswerProfile(page, "検索設定 A");
+      await page.locator("#graph-kb").click();
+      await page.getByRole("option", { name: "ナレッジベース A" }).click();
+    }
+    await page.getByRole("button", { name: "全体を表示" }).click();
+    await expect(layout).toContainText(expected);
+  };
+  const change = async (name: string) => {
+    const count = calls.length;
+    await layout.click();
+    await page.getByRole("option", { name, exact: true }).click();
+    await expect(layout).toContainText(name);
+    expect(calls).toHaveLength(count);
+  };
+  await show(false, "階層");
+  await change("円形");
+  await show(true, "階層");
+  await change("力学");
+  await show(false, "円形");
+  await show(true, "力学");
+  await mockAuthUser(page, { ...LOCAL_CURRENT_USER, user_uuid: "00000000-0000-0000-0000-000000000002" });
+  await show(true, "階層");
+  await show(false, "階層");
 });

@@ -282,7 +282,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               layouts={{ labels: layoutLabels, defaultMode: "hierarchy",
                 path: result.strategy === "traversal" ? paths[0]?.nodes : undefined,
-                preferenceKey: owner ? `rag.graph.${owner}` : undefined }}
+                preferenceKey: owner ? `rag.${profileId ? "graph" : "kb-graph"}.${owner}` : undefined }}
               nodeKinds={types} edgeKinds={edgeKinds} edgeFilter={{ hidden: hiddenKinds, onChange: changeKinds }} labels={labels} selectedIds={selected} onSelectionChange={choose}
               onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
               onRemove={(ids) => { setHidden(new Set([...hidden, ...ids])); choose([]); }} />
