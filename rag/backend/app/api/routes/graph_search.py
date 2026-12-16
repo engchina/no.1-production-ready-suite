@@ -78,6 +78,8 @@ async def _explore(
         raise HTTPException(422, "質問またはエンティティ名を入力してください。")
     if operation == "search" and request.mode != "browse":
         checked = await check_question_text(request.question, get_settings())
+        if checked.backend_degraded:
+            raise HTTPException(503, "質問の安全チェックを完了できませんでした。")
         if not checked.allowed or not checked.sanitized_text.strip():
             raise HTTPException(422, "質問の内容を確認してください。")
         request = request.model_copy(update={"question": checked.sanitized_text})
