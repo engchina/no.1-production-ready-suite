@@ -4,6 +4,7 @@ import { ArrowDownToLine, Copy, FileSearch, FileUp } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { request } from "@/lib/api";
+import { saveDownloadedFile } from "@/lib/download";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useKnowledgeBases } from "@/lib/queries";
 import { graphPath, type GraphSettings } from "./kb-graph";
@@ -26,13 +27,7 @@ const fields: Record<string, I18nKey> = {
 async function downloadSettings(id: string) {
   const settings = await request<Settings>(`${graphPath(id)}/config/export`);
   const blob = new Blob([JSON.stringify(settings)], { type: "application/json" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = "graph-settings.json";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(link.href);
+  saveDownloadedFile({ blob, fileName: "graph-settings.json" });
 }
 
 export function GraphTransfer(props: Props) {
