@@ -7,9 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pr_backend_core.api import OffsetParams, offset_params
 
 from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.graph_overview import overview
 from app.clients.oracle import OracleClient
 from app.schemas.common import ApiResponse, Page
 from app.schemas.graph_jobs import BuildConfirmation, FullBuild, GraphBuild, GraphEstimate
+from app.schemas.graph_overview import GraphOverview
 
 router = APIRouter(prefix="/{knowledge_base_id}/graph")
 
@@ -59,3 +61,8 @@ async def start_build(
 @router.post("/builds/{build_id}/cancel")
 async def cancel_build(knowledge_base_id: str, build_id: str) -> ApiResponse[GraphBuild]:
     return await _run(knowledge_base_id, lambda jobs: jobs.cancel(build_id), write=True)
+
+
+@router.get("/overview")
+async def graph_overview(knowledge_base_id: str) -> ApiResponse[GraphOverview]:
+    return await _run(knowledge_base_id, overview)

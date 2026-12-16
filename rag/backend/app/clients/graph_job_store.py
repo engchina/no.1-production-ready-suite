@@ -11,6 +11,8 @@ from app.clients.oracle import (
     _fetch_all,
     _fetch_one,
     _int_value,
+    _json_bind,
+    _json_input_sizes,
     _oracle_access_predicate_sql,
     _oracle_knowledge_base_access_predicate_sql,
     _with_tenant_bind,
@@ -18,6 +20,7 @@ from app.clients.oracle import (
 from app.rag.request_context import current_audit_request_context
 from app.schemas.common import Page
 from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate, estimate
+from app.schemas.graph_overview import member_digests
 
 _COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,created_at,started_at,
               finished_at,error_code,actual_amount,currency"""
@@ -111,7 +114,9 @@ class GraphJobs:
             raise KeyError
         return GraphBuild.model_validate(row)
 
-    def preview(self, *, available: bool = False) -> GraphEstimate:
+    def preview(
+        self, *, available: bool = False, capture: list[dict[str, object]] | None = None
+    ) -> GraphEstimate:
         if not self.active:
             raise BuildConflict
         snapshot = _fetch_one(
@@ -131,7 +136,7 @@ class GraphJobs:
             _graph_manifest_sql(),
             _with_tenant_bind({"kb": self.kb_id}),
         )
-        return estimate(
+        result = estimate(
             self.kb_id,
             rows,
             revision=_int_value(snapshot["rev"]),
@@ -139,6 +144,10 @@ class GraphJobs:
             busy=bool(snapshot["busy"]),
             available=available,
         )
+
+        if capture is not None:
+            capture.extend(rows)
+        return result
 
     def _event(self, build_id: str, step: str) -> None:
         _execute(
@@ -214,7 +223,7 @@ class GraphJobs:
         self._event(build_id, step)
         return self.get(build_id)
 
-    def _current(self, build_id: str) -> bool:
+    def _current(self, build_id: str, *, capture: list[dict[str, object]] | None = None) -> bool:
         """取得と終了の両方で確認する。書き込み枠を占めているのはこの要求自身。"""
         row = _fetch_one(
             self.conn,
@@ -226,7 +235,7 @@ class GraphJobs:
         if not row or not self.active:
             return False
         try:
-            current = self.preview()
+            current = self.preview(capture=capture)
         except KeyError:
             return False
         return (
@@ -303,6 +312,7 @@ class GraphJobs:
     def finish(self, build_id: str, token: str, *, failed: bool = False) -> GraphBuild:
         """公開は別の操作。取消要求を優先し、古い作業者は終了状態を変更できない。"""
         self._writing()
+        rows: list[dict[str, object]] = []
         changed = _execute_count(
             self.conn,
             """UPDATE rag_kb_graph_builds SET
@@ -317,12 +327,28 @@ class GraphJobs:
                 "id": build_id,
                 "actor": self.actor,
                 "token": token,
-                "step": "FAILED" if failed else ("REVIEW" if self._current(build_id) else "STALE"),
+                "step": "FAILED"
+                if failed
+                else ("REVIEW" if self._current(build_id, capture=rows) else "STALE"),
             },
         )
         if not changed:
             raise BuildConflict
         result = self.get(build_id)
+        if result.state == "REVIEW":
+            _execute(
+                self.conn,
+                """UPDATE rag_kb_graph_builds
+                SET usage_json=JSON_MERGEPATCH(NVL(usage_json,JSON('{}')),
+                    JSON(:payload) RETURNING JSON ERROR ON ERROR)
+                WHERE knowledge_base_id=:kb AND build_id=:id AND state='REVIEW'""",
+                {
+                    "kb": self.kb_id,
+                    "id": build_id,
+                    "payload": _json_bind({"member_digests": member_digests(rows)}),
+                },
+                input_sizes=_json_input_sizes("payload"),
+            )
         self._event(build_id, result.state)
         return result
 

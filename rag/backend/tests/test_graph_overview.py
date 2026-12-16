@@ -1,0 +1,108 @@
+"""公開版と現時点の差分。過去の出典が非公開なら件数を返さない。"""
+
+from datetime import UTC, datetime
+from unittest.mock import Mock
+
+import pytest
+
+from app.clients import graph_overview as service
+from app.rag.request_context import (
+    AuditRequestContext,
+    reset_audit_request_context,
+    set_audit_request_context,
+)
+from app.schemas.graph_overview import GraphOverview, PublishedGraph, member_digests
+from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+
+
+def _row(member: str, version: str = "v1", source: str = "doc") -> dict[str, object]:
+    return {
+        "member_id": member,
+        "source_id": source,
+        "chunk_set_id": version,
+        "fingerprint": "digest",
+    }
+
+
+def test_management_only_and_order_independent_manifest() -> None:
+    assert permission_for_route(
+        "GET", "/knowledge-bases/{knowledge_base_id}/graph/overview"
+    ) == frozenset({KNOWLEDGE_BASES_MANAGE})
+    rows = [_row("a"), _row("b"), _row("a", "v2")]
+    previous = member_digests(rows)
+    assert len(previous) == 2
+    assert previous == member_digests(list(reversed(rows)))
+    assert previous != member_digests(rows[:2])
+    assert "doc" not in str(previous) and "digest" not in str(previous)
+
+
+@pytest.mark.parametrize(
+    ("restricted", "keys", "reason", "counts"),
+    [
+        (False, [_row("a", "v2"), _row("c")], ["MEMBERSHIP", "CONTENT"], (1, 1, 1)),
+        (True, [_row("a", "v2"), _row("b")], ["CONTENT"], (0, 0, 1)),
+        (True, [_row("a"), _row("b"), _row("c")], ["MEMBERSHIP"], (1, 0, 0)),
+        (True, [_row("a"), _row("b", source="other")], ["MANIFEST"], (None, None, None)),
+        (True, [_row("a")], ["MANIFEST"], (None, None, None)),
+    ],
+)
+def test_counts_require_access_to_original_sources(
+    restricted: bool,
+    keys: list[dict[str, object]],
+    reason: list[str],
+    counts: tuple[int | None, ...],
+) -> None:
+    old = member_digests([_row("a"), _row("b")])
+    token = set_audit_request_context(
+        AuditRequestContext(
+            user_uuid="actor", allowed_knowledge_base_ids=frozenset({"kb"}) if restricted else None
+        )
+    )
+    result = GraphOverview(
+        publication="automatic", document_count=len(keys), ready_count=len(keys), change_reasons=[]
+    )
+    published = PublishedGraph(
+        build_id="b", generation=1, config_revision=1, published_at=datetime.now(UTC)
+    )
+    try:
+        visible = service._compare(result, published, old, member_digests(keys), False)
+        assert visible == (counts[0] is not None)
+        assert result.change_reasons == reason
+        assert (result.added_count, result.removed_count, result.changed_count) == counts
+        assert published.document_count == (2 if visible else None)
+    finally:
+        reset_audit_request_context(token)
+
+
+def test_old_publication_with_no_snapshot_distinguishes_unknown_from_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = Mock()
+    jobs.preview.return_value = Mock(
+        document_count=2, ready_count=1, generation=1, config_revision=2, manifest_digest="current"
+    )
+    config = Mock(revision=2)
+    config.config.publication = "manual"
+    monkeypatch.setattr(service, "_settings", Mock(return_value=config))
+    monkeypatch.setattr(
+        service,
+        "_fetch_one",
+        Mock(
+            side_effect=[
+                {"revision": 2},
+                None,
+                {
+                    "build_id": "b",
+                    "generation": 1,
+                    "config_revision": 1,
+                    "published_at": datetime.now(UTC),
+                    "usage_json": None,
+                    "manifest_digest": "old",
+                },
+            ]
+        ),
+    )
+    result = service.overview(jobs)
+    assert result.publication == "manual" and result.change_reasons == ["CONFIG", "MANIFEST"]
+    assert result.published is not None and result.published.node_count is None
+    assert result.changed_count is None
