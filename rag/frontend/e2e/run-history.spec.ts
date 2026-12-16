@@ -85,8 +85,8 @@ interface RunRow {
   withheld_evidence_count?: number;
   /** 詳細だけの項目（RAG 検索の件数と絞り込み。「RAG 検索で開く」が画面に戻す。#3309）。 */
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
-  /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
   graph_search?: { mode: string; strategy: string; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
+  /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
   wiki_run_id?: string | null;
   /** 詳細だけの項目（回答の本文。既定は 1 文）。 */

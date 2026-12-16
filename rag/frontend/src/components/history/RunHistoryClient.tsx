@@ -672,7 +672,6 @@ function RunDetailView({ run }: { run: RunDetail }) {
   );
 }
 
-/** Wiki 検索の実行の概要の項目（KB の範囲・該当した原文の数。#6128）。 */
 function graphFacts(run: RunDetail): RunFact[] {
   const data = run.graph_search;
   if (!data) return [];
@@ -688,6 +687,7 @@ function graphFacts(run: RunDetail): RunFact[] {
   ];
 }
 
+/** Wiki 検索の実行の概要の項目（KB の範囲・該当した原文の数。#6128）。 */
 function wikiFacts(run: RunDetail): RunFact[] {
   const total = run.wiki_search?.total;
   return [

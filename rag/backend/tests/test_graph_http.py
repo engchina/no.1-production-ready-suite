@@ -213,3 +213,23 @@ def test_graph_run_filter_and_aggregate_detail(monkeypatch: pytest.MonkeyPatch) 
     assert data["graph_search"] == metrics
     assert data["wiki_search"] is None
     assert data["citations"] == []
+
+
+@pytest.mark.parametrize("code", [404, 503])
+def test_graph_run_failure_omits_inaccessible_profile(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    from fastapi import HTTPException
+
+    store = AsyncMock()
+    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
+    monkeypatch.setattr(api, "_read", AsyncMock(side_effect=HTTPException(code)))
+    response = client.post("/graph/search", json={"profile_id": "p", "question": "合成"})
+    assert response.status_code == code
+    if code == 404:
+        store.save_run.assert_not_awaited()
+    else:
+        store.save_run.assert_awaited_once()
+        record = store.save_run.await_args.args[0]
+        assert record["status"] == "error"
+        assert record["search_answer_profile_id"] is None

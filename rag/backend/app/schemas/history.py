@@ -128,8 +128,8 @@ class RunDetail(RunSummary):
     feedback: list[RunFeedback] = Field(default_factory=list)
     # RAG 検索の実行の条件（#3309）。チャットの実行と、この機能より前の記録は None。
     search_conditions: RunSearchConditions | None = None
-    # Wiki 検索の実行の範囲と件数（#6128）。ほかの実行は None。
     graph_search: RunGraphSearch | None = None
+    # Wiki 検索の実行の範囲と件数（#6128）。ほかの実行は None。
     wiki_search: RunWikiSearch | None = None
     # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。
     wiki_run_id: str | None = None

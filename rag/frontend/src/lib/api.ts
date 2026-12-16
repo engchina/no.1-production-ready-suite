@@ -5347,11 +5347,11 @@ export interface RunDetail extends RunSummary {
   feedback: RunFeedback[];
   /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。チャット・古い記録は null。 */
   search_conditions?: RunSearchConditions | null;
-  /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */
   graph_search?: {
     mode: "question" | "entity"; strategy: string; nodes: number; edges: number;
     evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean;
   } | null;
+  /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */
   wiki_search?: RunWikiSearch | null;
   /** Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。 */
   wiki_run_id?: string | null;
