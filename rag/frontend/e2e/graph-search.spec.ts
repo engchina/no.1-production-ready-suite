@@ -531,3 +531,124 @@ test("識別子が一致しても両方の所属先と根拠を残す", { tag: "
   await expect(page.getByText(/研修計画は月次報告/)).toBeVisible();
   await expectNoPageOverflow(page);
 });
+
+async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" | "missing" | "conflict" = "manual") {
+  await setupGraphSearch(page);
+  const writes: Record<string, unknown>[] = [];
+  const proof = "s_" + "a".repeat(64);
+  const target = "n_" + "b".repeat(64);
+  const text = "企画部は月次報告の内容を確認してから承認します。";
+  const publication = mode === "automatic" ? "automatic" : "manual";
+  await page.route("**/graph/governance**", (route) => {
+    const post = route.request().method() === "POST";
+    if (post) {
+      writes.push(route.request().postDataJSON());
+      if (mode === "conflict") return route.fulfill({ status: 409, json: { data: null, error_messages: ["競合"], warning_messages: [] } });
+    }
+    return route.fulfill({ json: apiEnvelope({
+      item_id: post ? "e1" : "n0", kind: post ? "edge" : "node", build_id: "build-a", revision: writes.length, publication,
+      draft: null, published: null, history: [], types: [], entities_only: mode === "entities",
+      manual: post, source_label: "企画部", target_label: "月次報告", relation_label: "承認",
+      relation_choices: [{ label: "月次報告", item_id: target, excerpt: "合成データの報告書" }],
+      relation_types: mode === "automatic" ? [] : [{ id: "approve", name: "承認" }],
+      identifier_sources: mode === "missing" ? [] : [{ source_id: proof, text }],
+    }) });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "全体を表示" }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await page.getByRole("button", { name: "訂正と履歴" }).click();
+  const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
+  const add = dialog.getByRole("button", { name: "関係を追加" });
+  const review = dialog.getByRole("button", { name: "追加内容を確認" });
+  async function fill() {
+    await add.click();
+    await expect(review).toBeDisabled();
+    await dialog.locator("#edge-target").click();
+    await page.getByRole("option", { name: /月次報告/ }).click();
+    if (mode === "automatic") await dialog.getByLabel("関係名").fill(" 承認 ");
+    else {
+      await dialog.locator("#edge-type").click();
+      await page.getByRole("option", { name: "承認" }).click();
+    }
+    await expect(review).toBeDisabled();
+    await dialog.locator("#edge-source").click();
+    await page.getByRole("option", { name: /企画部は月次報告/ }).click();
+  }
+  return { root, dialog, add, review, writes, text, fill, target, proof, publication };
+}
+
+for (const mode of ["manual", "automatic"] as const) {
+  test("手動の関係を両端と原文を確かめて保存する " + mode, { tag: "@responsive" }, async ({ page }) => {
+    const { dialog, review, writes, fill, text, publication, target, proof } = await setupEdge(page, mode);
+    await fill();
+    await review.click();
+    await expect(dialog).toContainText("企画部 → 承認 → 月次報告");
+    await expect(dialog).toContainText(text);
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+    expect(writes).toEqual([]);
+    await review.click();
+    await dialog.getByRole("button", { name: mode === "manual" ? "下書きに保存" : "保存して公開" }).click();
+    await expect(dialog.getByText(mode === "manual" ? /下書きを保存しました/ : /公開しました/)).toBeVisible();
+    expect(writes).toEqual([{ build_id: "build-a", source: "n0", target, source_id: proof,
+      expected_publication: publication, confirmed: true, ...(mode === "manual" ? { type_id: "approve" } : { label: "承認" }) }]);
+    await expectNoPageOverflow(page);
+  });
+}
+
+test("手動の関係は原文がなければ確認に進めない", async ({ page }) => {
+  const { add, review, writes } = await setupEdge(page, "missing");
+  await add.click();
+  await expect(review).toBeDisabled();
+  expect(writes).toEqual([]);
+});
+
+test("手動の関係はエンティティのみの場合に追加できない", async ({ page }) => {
+  const { add, dialog } = await setupEdge(page, "entities");
+  await expect(dialog.getByLabel("訂正後の名前")).toBeVisible();
+  await expect(add).toHaveCount(0);
+});
+
+test("手動の関係は競合後に再送しない", async ({ page }) => {
+  const { dialog, fill, review, writes } = await setupEdge(page, "conflict");
+  await fill();
+  await review.click();
+  await dialog.getByRole("button", { name: "下書きに保存" }).click();
+  await expect(dialog.getByRole("button", { name: "再試行" })).toBeVisible();
+  expect(writes).toHaveLength(1);
+});
+
+test("手動の関係を公開する前に方向と根拠を再確認する", { tag: "@responsive" }, async ({ page }) => {
+  await setupGraphSearch(page);
+  const row = { item_id: "e0", kind: "edge", label: "承認", revision: 1, hidden: false, has_draft: true };
+  const proof = "合成の担当部署が合成文書の申請を承認します。";
+  const writes: Record<string, unknown>[] = [];
+  await page.route("**/graph/governance**", (route) => {
+    const req = route.request();
+    if (req.url().endsWith("/changes")) return route.fulfill({ json: apiEnvelope({ items: [row], partial: false }) });
+    if (req.method() === "POST") writes.push(req.postDataJSON());
+    const edit = { aliases: [], name: null, description: null, type_id: null, hidden: false };
+    return route.fulfill({ json: apiEnvelope({ ...row, build_id: "build-a", revision: 1 + writes.length, publication: "manual",
+      types: [], history: [], published: writes.length ? edit : null, draft: writes.length ? null : edit,
+      manual: true, source_label: "合成の担当部署", relation_label: "承認", target_label: "合成の申請",
+      identifier_sources: [{ source_id: "s_" + "a".repeat(64), text: proof }],
+    }) });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "訂正した項目" }).click();
+  const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
+  await dialog.getByRole("button", { name: /承認/ }).click();
+  await expect(dialog).toContainText("手動で追加した関係");
+  await dialog.getByRole("button", { name: "下書きを公開" }).click();
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toContainText("合成の担当部署 → 承認 → 合成の申請");
+  await expect(confirm).toContainText(proof);
+  await confirm.getByRole("button", { name: "下書きを公開" }).click();
+  await expect(dialog.getByText(/公開しました/)).toBeVisible();
+  expect(writes).toEqual([{ build_id: "build-a", item_id: "e0", expected_revision: 1 }]);
+});

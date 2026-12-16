@@ -154,6 +154,7 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
               }}>{t("wiki.graph.focusSelection")}</Button>}
             </div>
           </>}
+          {edge?.manual && <p className="font-semibold">{t("graph.edge.manual")}</p>}
           {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, edge.same_identity ? byId.get(id)?.kb_name ?? edgeScope(edge) : t(i ? "graph.to" : "graph.from"), id + i))}
           {!edge?.same_identity && <div className="border-t border-border pt-3 text-xs text-fg-muted">
             <p>{t("graph.version")}</p><p className="font-mono">{item.build_id}</p>
