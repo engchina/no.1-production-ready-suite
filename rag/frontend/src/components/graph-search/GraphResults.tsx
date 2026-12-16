@@ -234,18 +234,17 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const region = fill ? "min-h-36 flex-1 max-h-none md:max-h-none" : undefined;
   // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
   if (pathRequest && !loaded.nodes.length) {
-    return <Card className="min-w-0 space-y-3 overflow-auto p-4" aria-busy={busy}>
-      <div className="flex items-start justify-between gap-2">
-        <p role="status">{t("graph.retryPathHint")}</p>
-        {action}
-      </div>
+    return <Card className="min-w-0 overflow-auto" aria-busy={busy}>
+      {action && <div className="flex justify-end px-3 pt-1">{action}</div>}
       {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
       {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
-      <div className="flex flex-wrap items-end gap-2">
-        {directionField}
-        <Button type="button" icon={Route} loading={busy}
-          onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
-      </div>
+      <EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} action={
+        <div className="flex flex-wrap items-end justify-center gap-2 text-left">
+          {directionField}
+          <Button type="button" icon={Route} loading={busy}
+            onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
+        </div>
+      } />
     </Card>;
   }
   return <Card className={`min-w-0 overflow-hidden ${column}`} aria-busy={busy}>
