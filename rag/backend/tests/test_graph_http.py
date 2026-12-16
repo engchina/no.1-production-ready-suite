@@ -1,6 +1,7 @@
 """合成した二つの KB で公開先の経路と認可の境界を検証する。"""
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
@@ -10,13 +11,14 @@ from fastapi.testclient import TestClient
 
 from app.api.routes import graph_search as api
 from app.clients.graph_authorized import AuthorizedGraph, AuthorizedNode, Evidence
+from app.rag.graph_search import _id
 from app.schemas.common import ApiResponse
-from app.schemas.graph_search import GraphSearchResult
+from app.schemas.graph_search import DescriptionRange, GraphSearchResult
 from app.security.permissions import GRAPH_ACTIONS, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 
 
 def _node(kb: str) -> AuthorizedNode:
-    return AuthorizedNode(
+    node = AuthorizedNode(
         kb,
         kb,
         "build",
@@ -27,6 +29,8 @@ def _node(kb: str) -> AuthorizedNode:
         "合成" + kb,
         "primary",
     )
+    source = _id(node, "s", kb, "version", "chunk")
+    return replace(node, description_range=DescriptionRange(source_id=source, start=0, end=4))
 
 
 @pytest.fixture
@@ -215,6 +219,7 @@ def test_plan_rechecks_access(
         }[change]
     )
     assert bool(data["nodes"]) == (change != "generation")
+    assert bool(data["description_ranges"]) == (change != "generation")
 
 
 def test_fixed_sql_paths(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -296,6 +301,11 @@ def test_vector_request(client: TestClient, monkeypatch: pytest.MonkeyPatch, cas
         assert result.status_code == 404
         return
     data = result.json()["data"]
+    assert data["description_ranges"][data["nodes"][0]["id"]] == {
+        "source_id": data["evidence"][0]["id"],
+        "start": 0,
+        "end": 4,
+    }
     assert data["strategy"] == ("hybrid" if case == "ok" else "keyword")
     assert (
         data["fallback_reason"]
