@@ -62,7 +62,7 @@ export function routeDetours(cy: Core) {
     cy.edges().forEach((edge) => {
       const a = points.get(edge.source().id()), b = points.get(edge.target().id());
       // 自己参照と平行な辺の扇状配置は Cytoscape に任せる。
-      const bend = a && b && a !== b && !edge.hasClass("hidden") && edge.parallelEdges().length === 1
+      const bend = a && b && a !== b && !edge.hasClass("hidden") && edge.parallelEdges().not(".hidden").length === 1
         ? offset(a, b) : 0;
       if (bend && edge.data("detour") !== bend) edge.data("detour", bend);
       edge.toggleClass("detour", Boolean(bend));

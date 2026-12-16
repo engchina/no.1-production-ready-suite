@@ -804,7 +804,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       fitAll();
       return;
     }
-    if (!added.length) return routeDetours(cy);
+    if (!added.length) return;
     arrange(cy, existing);
     // 全体に合わせたまま（利用者が動かしていない）なら、足した後も同じ合わせ方にする。全体が収まれば、足した
     // ノードも画面の中にある。名前を読める縮尺で収まらない図は中央を表示するので、足したノードが外なら下で合わせる。
@@ -843,6 +843,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         if (kinds.length > 1) edge.data("text", edgeText(shown, labelledKinds, edgeLabel, edge.data("notice")));
       });
     });
+    routeDetours(cy);
     // 見えている辺の数で、辺の文字の出し方（すべて / 選んだ節点の辺だけ）が変わる。
     emphasize();
     report();
