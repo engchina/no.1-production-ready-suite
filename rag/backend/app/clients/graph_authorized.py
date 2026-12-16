@@ -67,7 +67,9 @@ class AuthorizedGraph:
     partial: bool
 
 
-def get_profile_scope(connection: OracleConnectionProtocol, profile_id: str) -> dict[str, str]:
+def get_profile_scope(
+    connection: OracleConnectionProtocol, profile_id: str, *, for_answer: bool = False
+) -> dict[str, str]:
     access = " AND ".join(_oracle_search_answer_profile_access_predicates(alias="p"))
     profile = _fetch_one(
         connection,
@@ -79,6 +81,8 @@ def get_profile_scope(connection: OracleConnectionProtocol, profile_id: str) -> 
     if profile is None:
         raise KeyError
     config = parse_search_answer_profile_config(_json_loads(profile["profile_config"]))
+    if for_answer and config.query.graph_search_enabled is not True:
+        return {}
     ids = config.normalized_knowledge_base_ids()
     if not ids:
         return {}

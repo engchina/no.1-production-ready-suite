@@ -140,6 +140,7 @@ from app.rag.entity_expansion import (
     expansion_metadata,
     plan_entity_expansion,
 )
+from app.rag.graph_answer import GraphAnswer, graph_answer
 from app.rag.loop_calls import submit_to_loop
 from app.rag.reference_sections import OUTLINE_SELECTION_KEY, SKIP_SECTION_OVER_LIMIT
 from app.rag.step_details import step_details_payload
@@ -264,6 +265,8 @@ class _SearchState:
     """
 
     original_retrieval_query: str = ""
+    graph_checked: bool = False
+    graph_answer: GraphAnswer | None = None
     chunks: dict[str, RetrievedChunk] = field(default_factory=dict)
     context_reads: dict[str, list[RetrievedChunk]] = field(default_factory=dict)
     retrieval_stages: list[dict[str, Any]] = field(default_factory=list)
@@ -854,6 +857,8 @@ class AnswerEngine:
                 overrides,
                 step_callback,
             )
+        if state.graph_answer:
+            await state.graph_answer.recheck(self._oracle)
         outcome = _outcome_from_result(result, state)
         from rag_parser_core.language import current_pack
 
@@ -1042,6 +1047,9 @@ class AnswerEngine:
                 if self._wiki_handoff:
                     handoff = self._wiki_handoff
                     run_async(lambda: handoff.recheck(self._oracle, request.filters))
+                if state.graph_answer:
+                    graph = state.graph_answer
+                    run_async(lambda: graph.recheck(self._oracle))
                 if state.wiki_pages:
                     run_async(
                         lambda: self._wiki_retriever().current_sources(
@@ -1442,6 +1450,45 @@ class AnswerEngine:
                     None,
                 )
                 raise RuntimeError("すべての検索一覧の取得に失敗しました。") from cause
+        # プロファイル付きの主検索だけで原文を合流させる。明示参照と Wiki は別に扱う。
+        if (
+            not state.graph_checked
+            and self._expand
+            and self._settings.rag_graph_search_enabled
+            and request.search_answer_profile_id
+            and not page_ranges
+        ):
+            state.graph_checked = True
+            remaining = state.deadline.remaining() if state.deadline is not None else None
+            timeout = (
+                remaining - _reference_generation_reserve_seconds(self._settings)
+                if remaining is not None
+                else None
+            )
+            try:
+                if timeout is not None and timeout <= 0:
+                    raise TimeoutError
+                async with asyncio.timeout(timeout):
+                    state.graph_answer = await graph_answer(
+                        self._oracle, request, depth=depth, per_document=per_document
+                    )
+            except Exception as exc:
+                state.record_degraded("graph", exc)
+            if state.graph_answer:
+                for rank, hit in enumerate(state.graph_answer.chunks, 1):
+                    state.add_search_hit(hit)
+                    state.retrieval_channels.setdefault(hit.chunk_id, set()).add("graph")
+                    fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + 1 / (k + rank)
+                    chunk = state.chunks[hit.chunk_id]
+                    state.chunks[hit.chunk_id] = chunk.model_copy(
+                        update={
+                            "metadata": {
+                                **chunk.metadata,
+                                "rrf_score": fused[hit.chunk_id],
+                                "rrf_k": k,
+                            }
+                        }
+                    )
         if len(state.search_log) < _ZERO_EVIDENCE_SEARCH_LOG_LIMIT:
             state.search_log.append(
                 {
