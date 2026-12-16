@@ -1,0 +1,327 @@
+"""その要求で認可した部分グラフだけを検索する。識別子は権限の代用にしない。"""
+
+import hashlib
+import json
+import unicodedata
+from collections import defaultdict, deque
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from time import monotonic
+from typing import Protocol
+
+from app.schemas.graph_search import (
+    GraphEdge,
+    GraphEvidence,
+    GraphNode,
+    GraphPath,
+    GraphSearchRequest,
+    GraphSearchResult,
+    Operation,
+)
+
+
+class Evidence(Protocol):
+    @property
+    def document_id(self) -> str: ...
+    @property
+    def chunk_set_id(self) -> str: ...
+    @property
+    def chunk_id(self) -> str: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def element_ids(self) -> tuple[str, ...]: ...
+
+
+class Item(Protocol):
+    @property
+    def knowledge_base_id(self) -> str: ...
+    @property
+    def knowledge_base_name(self) -> str: ...
+    @property
+    def build_id(self) -> str: ...
+    @property
+    def item_id(self) -> int: ...
+    @property
+    def type_id(self) -> str | None: ...
+    @property
+    def type_name(self) -> str | None: ...
+    @property
+    def evidence(self) -> Sequence[Evidence]: ...
+
+
+class Node(Item, Protocol):
+    @property
+    def title(self) -> str: ...
+    @property
+    def color_role(self) -> str: ...
+
+
+class Edge(Item, Protocol):
+    @property
+    def source_id(self) -> int: ...
+    @property
+    def target_id(self) -> int: ...
+
+
+class AuthorizedGraph(Protocol):
+    @property
+    def nodes(self) -> Sequence[Node]: ...
+    @property
+    def edges(self) -> Sequence[Edge]: ...
+    @property
+    def partial(self) -> bool: ...
+
+
+@dataclass(frozen=True)
+class SearchLimits:
+    fanout: int = 50
+    visits: int = 2000
+    seconds: float = 2.0
+    evidence: int = 200
+
+
+def _id(item: Item, kind: str, *keys: object) -> str:
+    data = json.dumps([item.knowledge_base_id, item.build_id, kind, *keys], separators=(",", ":"))
+    return kind + "_" + hashlib.sha256(data.encode()).hexdigest()
+
+
+def _normalize(value: str) -> str:
+    return unicodedata.normalize("NFKC", value).casefold().strip()
+
+
+@dataclass
+class _Index:
+    nodes: dict[str, GraphNode] = field(default_factory=dict)
+    edges: dict[str, GraphEdge] = field(default_factory=dict)
+    evidence: dict[str, GraphEvidence] = field(default_factory=dict)
+    adjacent: dict[str, list[tuple[str, str]]] = field(default_factory=lambda: defaultdict(list))
+
+    def _refs(self, item: Item) -> list[str]:
+        keys: dict[str, None] = {}
+        for ref in item.evidence:
+            key = _id(item, "s", ref.document_id, ref.chunk_set_id, ref.chunk_id)
+            data = GraphEvidence(
+                id=key,
+                kb_id=item.knowledge_base_id,
+                build_id=item.build_id,
+                document_id=ref.document_id,
+                chunk_set_id=ref.chunk_set_id,
+                chunk_id=ref.chunk_id,
+                text=ref.text,
+                element_ids=list(ref.element_ids),
+            )
+            if self.evidence.setdefault(key, data) != data:
+                raise ValueError("原文の版が一致しません。")
+            keys[key] = None
+        return list(keys)
+
+    def load(self, graph: AuthorizedGraph, request: GraphSearchRequest, deadline: float) -> None:
+        versions: dict[str, str] = {}
+        allowed = set(request.kb_ids) if request.kb_ids is not None else None
+
+        def include(item: Item) -> bool:
+            if monotonic() >= deadline:
+                raise TimeoutError
+            kb = item.knowledge_base_id
+            if (allowed is not None and kb not in allowed) or not item.evidence:
+                return False
+            if versions.setdefault(kb, item.build_id) != item.build_id:
+                raise ValueError("同じナレッジベースの異なる版を混在させることはできません。")
+            return True
+
+        for node in graph.nodes:
+            if not include(node):
+                continue
+            key = _id(node, "n", node.item_id)
+            if key in self.nodes:
+                raise ValueError("実体の識別子が重複しています。")
+            self.nodes[key] = GraphNode.model_validate(
+                dict(
+                    id=key,
+                    kb_id=node.knowledge_base_id,
+                    kb_name=node.knowledge_base_name,
+                    build_id=node.build_id,
+                    label=node.title,
+                    type_id=node.type_id,
+                    type_name=node.type_name,
+                    color_role=node.color_role,
+                    ranks={},
+                    evidence_ids=self._refs(node),
+                )
+            )
+        for edge in graph.edges:
+            if not include(edge):
+                continue
+            source, target = _id(edge, "n", edge.source_id), _id(edge, "n", edge.target_id)
+            if source not in self.nodes or target not in self.nodes:
+                continue
+            key = _id(edge, "e", edge.item_id)
+            if key in self.edges:
+                raise ValueError("関係の識別子が重複しています。")
+            self.edges[key] = GraphEdge(
+                id=key,
+                kb_id=edge.knowledge_base_id,
+                kb_name=edge.knowledge_base_name,
+                build_id=edge.build_id,
+                source=source,
+                target=target,
+                type_id=edge.type_id,
+                type_name=edge.type_name,
+                evidence_ids=self._refs(edge),
+            )
+            if request.direction != "in":
+                self.adjacent[source].append((target, key))
+            if request.direction != "out" and (source != target or request.direction == "in"):
+                self.adjacent[target].append((source, key))
+        for links in self.adjacent.values():
+            links.sort()
+
+    def seeds(self, req: GraphSearchRequest, operation: Operation, deadline: float) -> list[str]:
+        if operation != "search":
+            start = req.node_id if operation == "neighbors" else req.source_id
+            if operation == "paths" and req.target_id not in self.nodes:
+                return []
+            return [start] if start and start in self.nodes else []
+        if req.mode == "browse":
+            return sorted(self.nodes, key=lambda k: (-len(self.adjacent.get(k, ())), k))
+        question = _normalize(req.question)
+        if not question:
+            return []
+        # 名称の完全一致、名称を含む質問、部分一致を原文だけの一致より優先する。
+        terms = set(question.split())
+        ranking = []
+        matched: dict[str, bool] = {}
+
+        def matches(ref: str) -> bool:
+            if ref not in matched:
+                text = _normalize(self.evidence[ref].text)
+                matched[ref] = any(term in text for term in terms)
+            return matched[ref]
+
+        for key, node in self.nodes.items():
+            if monotonic() >= deadline:
+                raise TimeoutError
+            label = _normalize(node.label)
+            if label == question:
+                level = 0
+            elif label and label in question:
+                level = 1
+            elif any(term in label for term in terms):
+                level = 2
+            elif req.mode == "question" and any(matches(ref) for ref in node.evidence_ids):
+                level = 3
+            else:
+                continue
+            ranking.append((level, key))
+        keys = [key for _, key in sorted(ranking)]
+        for rank, key in enumerate(keys, 1):
+            self.nodes[key].ranks["keyword"] = rank
+        return keys
+
+
+@dataclass
+class _Selection:
+    nodes: dict[str, GraphNode] = field(default_factory=dict)
+    edges: dict[str, GraphEdge] = field(default_factory=dict)
+    evidence: dict[str, GraphEvidence] = field(default_factory=dict)
+
+    def add(self, index: _Index, path: GraphPath, limit: int, limits: SearchLimits) -> bool:
+        # 経路・端点・根拠が一緒に収まる場合だけ採用する。
+        nodes = {key: index.nodes[key] for key in path.nodes}
+        edges = {key: index.edges[key] for key in path.edges}
+        refs = {
+            ref: index.evidence[ref]
+            for item in (*nodes.values(), *edges.values())
+            for ref in item.evidence_ids
+        }
+        if (
+            len(self.nodes.keys() | nodes.keys()) > limit
+            or len(self.edges.keys() | edges.keys()) > limit
+            or len(self.evidence.keys() | refs.keys()) > limits.evidence
+        ):
+            return False
+        self.nodes.update(nodes)
+        self.edges.update(edges)
+        self.evidence.update(refs)
+        return True
+
+
+def search_graph(
+    graph: AuthorizedGraph,
+    request: GraphSearchRequest,
+    *,
+    operation: Operation = "search",
+    limits: SearchLimits = SearchLimits(),
+) -> GraphSearchResult:
+    """認可後に順位を付け、経路ごとに閉路を除外する。別の経路の同一根拠は一度だけ返す。"""
+    browse = operation == "search" and request.mode == "browse"
+    result = GraphSearchResult(
+        partial=graph.partial,
+        strategy="browse" if browse else "keyword" if operation == "search" else "traversal",
+    )
+    index = _Index()
+    deadline = monotonic() + limits.seconds
+    try:
+        index.load(graph, request, deadline)
+        seeds = index.seeds(request, operation, deadline)
+    except TimeoutError:
+        result.truncated = True
+        return result
+    selected = _Selection()
+    limit = request.limit
+    result.truncated = len(seeds) > limit
+    queue = deque(GraphPath(nodes=[key], edges=[]) for key in seeds[:limit])
+    visits = 0
+    while queue:
+        if monotonic() >= deadline or visits >= limits.visits:
+            result.truncated = True
+            break
+        visits += 1
+        path = queue.popleft()
+        here = path.nodes[-1]
+        if operation != "paths" or here == request.target_id:
+            if not selected.add(index, path, limit, limits):
+                result.truncated = True
+                continue
+            if path.edges:
+                result.paths.append(path)
+                if len(result.paths) >= limit:
+                    result.truncated |= bool(queue) or (
+                        operation != "paths"
+                        and len(path.edges) < request.max_hops
+                        and any(n not in path.nodes for n, _ in index.adjacent.get(here, ()))
+                    )
+                    break
+            if operation == "paths":
+                continue
+        if len(path.edges) >= request.max_hops or browse:
+            continue
+        links = index.adjacent.get(here, [])
+        result.truncated |= len(links) > limits.fanout
+        for target, link in links[: limits.fanout]:
+            if target in path.nodes:
+                continue
+            if len(queue) + visits >= limits.visits:
+                result.truncated = True
+                break
+            queue.append(GraphPath(nodes=path.nodes + [target], edges=path.edges + [link]))
+    if browse:
+        for edge in index.edges.values():
+            if monotonic() >= deadline:
+                result.truncated = True
+                break
+            if edge.source not in selected.nodes or edge.target not in selected.nodes:
+                continue
+            if not selected.add(
+                index,
+                GraphPath(nodes=[edge.source, edge.target], edges=[edge.id]),
+                limit,
+                limits,
+            ):
+                result.truncated = True
+                break
+    result.nodes = list(selected.nodes.values())
+    result.edges = list(selected.edges.values())
+    result.evidence = list(selected.evidence.values())
+    return result

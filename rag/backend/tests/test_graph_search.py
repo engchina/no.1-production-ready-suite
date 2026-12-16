@@ -1,0 +1,169 @@
+"""合成グラフで検索範囲、根拠と経路の制限を検査する。"""
+
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+from app.rag.graph_search import SearchLimits, search_graph
+from app.schemas.graph_search import GraphSearchRequest as Request
+
+
+def _graph(kb: str = "A", *, build: str = "v1", hidden: tuple[int, ...] = ()) -> SimpleNamespace:
+    def item(key: int, **data: object) -> SimpleNamespace:
+        ref = SimpleNamespace(
+            document_id="doc",
+            chunk_set_id="set",
+            chunk_id="chunk",
+            text="共有する合成の原文",
+            element_ids=("element",),
+        )
+        return SimpleNamespace(
+            knowledge_base_id=kb,
+            knowledge_base_name=kb,
+            build_id=build,
+            item_id=key,
+            type_id=None,
+            type_name=None,
+            evidence=(ref, ref),
+            **data,
+        )
+
+    nodes = [
+        item(i, title=label, color_role="primary" if kb == "A" else "group")
+        for i, label in enumerate(("始点", "分岐甲", "分岐乙", "終点"), 1)
+        if i not in hidden
+    ]
+    edges = [
+        item(i, source_id=a, target_id=b)
+        for i, (a, b) in enumerate(((1, 2), (1, 3), (2, 4), (3, 4), (4, 1)), 1)
+    ]
+    return SimpleNamespace(nodes=nodes, edges=edges, partial=False)
+
+
+def _ids(graph: SimpleNamespace) -> dict[str, str]:
+    return {n.label: n.id for n in search_graph(graph, Request(mode="browse")).nodes}
+
+
+def test_kb_filter_precedes_top_k_and_never_merges_same_names() -> None:
+    a, b = _graph(), _graph("B")
+    graph = SimpleNamespace(nodes=a.nodes + b.nodes, edges=a.edges + b.edges, partial=True)
+    result = search_graph(graph, Request(question="始点の関連先は何ですか", direction="out"))
+    assert result.partial and len(result.nodes) == 8 and len({n.id for n in result.nodes}) == 8
+    assert {n.color_role for n in result.nodes} == {"primary", "group"}
+    assert len(result.evidence) == 2 and len({e.id for e in result.evidence}) == 2
+    by_id = {n.id: n.kb_id for n in result.nodes}
+    assert all(by_id[e.source] == by_id[e.target] == e.kb_id for e in result.edges)
+    assert not search_graph(graph, Request(mode="browse", kb_ids=[])).nodes
+    req = Request(question="分岐", limit=1, kb_ids=["B"])
+    assert search_graph(graph, req).nodes == search_graph(b, req).nodes
+    assert search_graph(graph, req).nodes[0].ranks == {"keyword": 1}
+    assert not search_graph(
+        graph, Request(source_id=_ids(a)["始点"], target_id=_ids(b)["終点"]), operation="paths"
+    ).paths
+
+
+def test_alternative_paths_share_evidence_but_keep_direction() -> None:
+    graph = _graph()
+    ids = _ids(graph)
+    req = Request(source_id=ids["始点"], target_id=ids["終点"], direction="out")
+    result = search_graph(graph, req, operation="paths")
+    assert len(result.paths) == 2 and len(result.edges) == 4
+    assert all(len(p.nodes) == 3 and len(set(p.nodes)) == 3 for p in result.paths)
+    (ref,) = result.evidence
+    assert all(item.evidence_ids == [ref.id] for item in [*result.nodes, *result.edges])
+    req.direction = "in"
+    reverse = search_graph(graph, req, operation="paths")
+    assert len(reverse.paths) == 1 and reverse.edges[0].source == ids["終点"]
+    assert reverse.paths[0].nodes == [ids["始点"], ids["終点"]]
+
+
+def test_missing_middle_and_stale_ids_cannot_be_followed() -> None:
+    ids = _ids(_graph())
+    req = Request(source_id=ids["始点"], target_id=ids["終点"], direction="out")
+    result = search_graph(_graph(hidden=(2, 3)), req, operation="paths")
+    assert not (result.nodes or result.edges or result.paths or result.evidence)
+    assert not search_graph(_graph(build="v2"), req, operation="paths").nodes
+    assert not search_graph(
+        _graph(hidden=(1,)), Request(node_id=ids["始点"]), operation="neighbors"
+    ).nodes
+    assert len(search_graph(_graph(hidden=(3,)), req, operation="paths").paths) == 1
+
+
+def test_empty_question_does_not_trigger_browse_or_implicit_evidence_search() -> None:
+    graph = _graph()
+    assert not search_graph(graph, Request()).nodes
+    assert not search_graph(graph, Request(mode="entity", question="合成")).nodes
+    assert len(search_graph(graph, Request(question="合成", max_hops=0)).nodes) == 4
+    assert len(search_graph(graph, Request(mode="browse")).edges) == 5
+    graph.nodes[0].evidence = ()
+    assert len(search_graph(graph, Request(mode="browse")).edges) == 2
+
+
+def test_mixed_versions_and_inconsistent_originals_are_rejected() -> None:
+    graph = _graph()
+    graph.nodes[0].build_id = "other"
+    with pytest.raises(ValueError):
+        search_graph(graph, Request(mode="browse"))
+    graph = _graph()
+    graph.edges[1].evidence[0].text = "異なる内容"
+    with pytest.raises(ValueError):
+        search_graph(graph, Request(mode="browse"))
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        SearchLimits(seconds=0),
+        SearchLimits(visits=1),
+        SearchLimits(fanout=1),
+        SearchLimits(evidence=0),
+    ],
+)
+def test_limits_never_return_edges_without_both_endpoints_or_evidence(limits: SearchLimits) -> None:
+    graph = _graph()
+    result = search_graph(
+        graph,
+        Request(node_id=_ids(graph)["始点"], direction="out"),
+        operation="neighbors",
+        limits=limits,
+    )
+    assert result.truncated
+    ids = {n.id for n in result.nodes}
+    assert all({e.source, e.target} <= ids for e in result.edges)
+    assert all(set(n.evidence_ids) <= {ref.id for ref in result.evidence} for n in result.nodes)
+
+
+def test_bounded_expansion_and_no_cycles() -> None:
+    graph = _graph()
+    result = search_graph(graph, Request(question="始点", max_hops=4, direction="out"))
+    assert all(len(p.nodes) == len(set(p.nodes)) for p in result.paths)
+    result = search_graph(graph, Request(question="始点", max_hops=1, direction="out"))
+    assert {n.label for n in result.nodes} == {"始点", "分岐甲", "分岐乙"}
+    assert not search_graph(
+        graph,
+        Request(
+            source_id=_ids(graph)["始点"],
+            target_id=_ids(graph)["終点"],
+            direction="out",
+            max_hops=1,
+        ),
+        operation="paths",
+    ).paths
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"max_hops": -1},
+        {"max_hops": 5},
+        {"limit": True},
+        {"limit": 0},
+        {"limit": 101},
+        {"sql": "x"},
+        {"strategy": "unsupported"},
+    ],
+)
+def test_invalid_parameters_are_rejected(payload: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Request.model_validate(payload)
