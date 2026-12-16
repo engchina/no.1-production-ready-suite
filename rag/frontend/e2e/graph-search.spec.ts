@@ -1607,6 +1607,7 @@ test("経路が空なら旧ラベルを消し、同じ端点で方向を変え�
   await run.click();
   await expect(retry).toBeVisible();
   await expect(page.getByText(/企画部|研修計画/)).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "表示できる経路がありません。" })).toHaveCount(1);
   await expect(page.locator("#graph-direction")).toContainText("入る関係");
   await expectNoPageOverflow(page);
   await page.locator("#graph-direction").click();
@@ -1625,8 +1626,8 @@ test("経路が空なら旧ラベルを消し、同じ端点で方向を変え�
   await expect(retry).toHaveCount(0);
 });
 
-test("経路の再検索で権限を失った場合は旧結果と再試行操作を残さない", async ({ page }) => {
-  const { scenario } = await setupGraphSearch(page);
+test("経路の一時障害は経路だけを再試行し、失効時は端点を破棄して元の検索に戻る", async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.locator("#graph-input").fill("合成の質問");
@@ -1640,9 +1641,22 @@ test("経路の再検索で権限を失った場合は旧結果と再試行操�
   scenario.empty = true;
   await run.click();
   await expect(page.getByText(/同じ 2 点の経路を再検索/)).toBeVisible();
-  scenario.error = true;
+  const retry = page.getByRole("button", { name: "再試行", exact: true });
+  await page.route("**/api/graph/paths", (route) => route.fulfill({
+    status: 503, json: { data: null, error_messages: ["一時的なエラーです。"], warning_messages: [] },
+  }), { times: 1 });
   await run.click();
+  await expect(retry).toBeVisible();
+  await expect(run).toHaveCount(0);
+  scenario.error = true;
+  await retry.click();
   await expect(page.getByText("対象がありません。")).toBeVisible();
+  expect(calls.at(-1)).toEqual(calls[1]);
   await expect(run).toHaveCount(0);
   await expect(page.getByText(/企画部|研修計画/)).toHaveCount(0);
+  scenario.error = false;
+  scenario.empty = false;
+  await retry.click();
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  expect(calls.at(-1)).toEqual(calls[0]);
 });
