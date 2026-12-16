@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import unicodedata
 from collections import defaultdict, deque
 from collections.abc import Sequence
@@ -88,6 +89,17 @@ def _id(item: Item, kind: str, *keys: object) -> str:
 
 def _normalize(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold().strip()
+
+
+def _terms(text: str) -> set[str]:
+    # 英数字は単語単位、空白で区切られない文字列は隣接する二文字で照合する。
+    terms: set[str] = set()
+    for part in re.findall(r"[a-z0-9]+|[^\x00-\x7f\W]+", text):
+        if part.isascii() or len(part) == 1:
+            terms.add(part)
+        else:
+            terms.update(part[i : i + 2] for i in range(len(part) - 1))
+    return terms
 
 
 @dataclass
@@ -189,32 +201,41 @@ class _Index:
         if not question:
             return []
         # 名称の完全一致、名称を含む質問、部分一致を原文だけの一致より優先する。
-        terms = set(question.split())
+        terms = _terms(question)
         ranking = []
-        matched: dict[str, bool] = {}
+        matched: dict[str, int] = {}
 
-        def matches(ref: str) -> bool:
+        def score(text: str) -> int:
+            return len(terms & _terms(text)) + int(question in text)
+
+        def matches(ref: str) -> int:
             if ref not in matched:
-                text = _normalize(self.evidence[ref].text)
-                matched[ref] = any(term in text for term in terms)
+                matched[ref] = score(_normalize(self.evidence[ref].text))
             return matched[ref]
 
         for key, node in self.nodes.items():
             if monotonic() >= deadline:
                 raise TimeoutError
             label = _normalize(node.label)
+            overlap = score(label)
             if label == question:
                 level = 0
-            elif label and label in question:
+            elif (
+                label
+                and label in question
+                and (not label.isascii() or label in terms or " " in label)
+            ):
                 level = 1
-            elif any(term in label for term in terms):
+            elif overlap:
                 level = 2
-            elif req.mode == "question" and any(matches(ref) for ref in node.evidence_ids):
+            elif req.mode == "question" and (
+                overlap := max(matches(ref) for ref in node.evidence_ids)
+            ):
                 level = 3
             else:
                 continue
-            ranking.append((level, key))
-        keys = [key for _, key in sorted(ranking)]
+            ranking.append((level, -overlap, key))
+        keys = [key for _, _, key in sorted(ranking)]
         for rank, key in enumerate(keys, 1):
             self.nodes[key].ranks["keyword"] = rank
         return keys
@@ -272,8 +293,15 @@ def search_graph(
     limit = request.limit
     result.truncated = len(seeds) > limit
     queue = deque(GraphPath(nodes=[key], edges=[]) for key in seeds[:limit])
+    # 候補で全枠を使い切る前に、上位の起点から到達する経路にも枠を残す。
+    deferred: deque[GraphPath] = deque()
+    if operation == "search" and not browse and request.max_hops:
+        while len(queue) > max(1, limit // (1 + request.max_hops)):
+            deferred.appendleft(queue.pop())
     visits = 0
-    while queue:
+    while queue or deferred:
+        if not queue:
+            queue.append(deferred.popleft())
         if monotonic() >= deadline or visits >= limits.visits:
             result.truncated = True
             break
@@ -287,7 +315,7 @@ def search_graph(
             if path.edges:
                 result.paths.append(path)
                 if len(result.paths) >= limit:
-                    result.truncated |= bool(queue) or (
+                    result.truncated |= bool(queue or deferred) or (
                         operation != "paths"
                         and len(path.edges) < request.max_hops
                         and any(n not in path.nodes for n, _ in index.adjacent.get(here, ()))
