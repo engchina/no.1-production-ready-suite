@@ -808,7 +808,7 @@ async function setupQuality(page: Page) {
       });
     }
     const category = searchParams.get("category") ?? "nodes";
-    const counts = { nodes: 28, edges: 12, duplicates: scenario.corrected ? 0 : 26, unclassified_nodes: 2, unclassified_edges: 1,
+    const counts = { nodes: 28, edges: 12, duplicates: scenario.corrected ? 0 : 26, similar_names: 2, unclassified_nodes: 2, unclassified_edges: 1,
       missing_evidence: null, isolated: 0, pending: 1 };
     const metrics = Object.entries(counts).map(([key, count]) => ({
       category: key, count: scenario.unpublished ? null : count,
@@ -818,7 +818,8 @@ async function setupQuality(page: Page) {
     return ok({ category, metrics, limit, offset, total, build_id: scenario.unpublished ? null : "build-a",
       items: Array.from({ length: total }, (_, i) => ({
         item_id: "n_" + String(i).padStart(64, "0"), kind: "node",
-        label: i === 1 ? "長い名称" + "abc123".repeat(14) : "合成組織 " + (i + 1), type_name: "組織", evidence_count: 11,
+        label: category === "similar_names" ? (i ? "合成部所" : "合成部署") : i === 1 ? "長い名称" + "abc123".repeat(14) : "合成組織 " + (i + 1), type_name: "組織", evidence_count: 11,
+        ...(category === "similar_names" && { similar_to: { item_id: "n_" + String(1 - i).padStart(64, "0"), label: i ? "合成部署" : "合成部所", type_name: "組織" } }),
       })).slice(offset, offset + limit) });
   });
   return { quality, scenario };
@@ -1133,3 +1134,17 @@ for (const [state, role, archived] of [["REVIEW", "build", false], ["REVIEW", "p
     await expect(root.getByRole("button", { name: "抽出内容を確認" })).toHaveCount(0);
   });
 }
+
+test("Graph の品質で名前が近い候補から比較先の原文を開く", { tag: "@responsive" }, async ({ page }) => {
+  const { quality } = await setupQuality(page);
+  await quality.locator("summary").click();
+  await expect(quality.getByRole("button", { name: /重複の候補の一覧を表示（26 件）/ })).toBeVisible();
+  await quality.getByRole("button", { name: /名前が近い候補の一覧を表示（2 件）/ }).click();
+  const response = page.waitForRequest((req) => req.url().includes("/quality/sources?"));
+  await quality.getByRole("button", { name: "比較先の原文 · 合成部所" }).click();
+  expect(new URL((await response).url()).searchParams.get("item_id")).toBe("n_" + "1".padStart(64, "0"));
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "合成部所" })).toBeVisible();
+  await expect(dialog.getByText(/合成の根拠 1。/)).toBeVisible();
+  await expectNoPageOverflow(page);
+});

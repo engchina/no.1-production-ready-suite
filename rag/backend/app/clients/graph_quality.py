@@ -12,11 +12,13 @@ from app.clients.graph_governance import changes_for_graph
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_rematch import review_ids as _review_ids
 from app.rag.graph_search import SearchLimits, _Index, _normalize
+from app.rag.graph_similar_names import similar_names
 from app.schemas.graph_quality import (
     Category,
     Metric,
     QualityItem,
     QualityPage,
+    SimilarName,
     SourcePage,
     Unavailable,
 )
@@ -128,16 +130,28 @@ def _view(jobs: GraphJobs) -> _View:
 def quality(jobs: GraphJobs, category: Category, paging: OffsetParams) -> QualityPage:
     view = _view(jobs)
     groups = view.categories()
+    nodes = view.index.nodes
+    names = {key: _normalize(node.label) for key, node in nodes.items()}
+    peers = similar_names(names)
+    groups["similar_names"] = sorted(peers or {}, key=lambda k: (names[k], k))
     metrics = []
     for key in get_args(Category):
         # 出典の欠落と閲覧権限の不足を区別するために未認可の総数を使わない。
         reason = view.reason or ("UNVERIFIABLE" if key == "missing_evidence" else None)
+        if key == "similar_names" and peers is None:
+            reason = reason or "LIMIT"
         if key == "pending":
             reason = reason or view.pending_reason
         metrics.append(
             Metric(category=key, count=None if reason else len(groups[key]), reason=reason)
         )
     page = paginate_slice([view.describe(k) for k in groups.get(category, [])], paging)
+    if category == "similar_names" and peers:
+        for item in page.items:
+            other = nodes[peers[item.item_id]]
+            item.similar_to = SimilarName(
+                item_id=other.id, label=other.label, type_name=other.type_name
+            )
     return QualityPage(build_id=view.build, metrics=metrics, category=category, **page.model_dump())
 
 

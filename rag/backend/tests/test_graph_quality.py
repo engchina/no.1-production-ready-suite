@@ -47,6 +47,7 @@ def test_quality_pages(graph: AuthorizedGraph) -> None:
         nodes=3,
         edges=1,
         duplicates=2,
+        similar_names=0,
         unclassified_nodes=2,
         unclassified_edges=1,
         missing_evidence=None,
@@ -146,3 +147,52 @@ def test_review_ids_must_be_current_and_visible(
     metrics = {m.category: m for m in out.metrics}
     assert metrics["pending"].count is None and metrics["pending"].reason == "UNVERIFIABLE"
     assert metrics["nodes"].count == 3
+
+
+def test_similar_names_only_compare_current_visible_nodes(
+    graph: AuthorizedGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nodes = tuple(
+        replace(n, title=name)
+        for n, name in zip(graph.nodes, ("合成部署", "合成部所", "合成部署"), strict=True)
+    )
+    visible = AuthorizedGraph(nodes, (), False)
+    monkeypatch.setattr(store, "_read", Mock(return_value=visible))
+    jobs = Mock(kb_id="kb")
+    result = store.quality(jobs, "similar_names", OffsetParams(limit=1, offset=0))
+    assert result.total == 3 and result.has_next
+    peer = result.items[0].similar_to
+    assert peer and peer.label != result.items[0].label
+    assert store.sources(jobs, peer.item_id, PAGE).total >= 1
+    exact = store.quality(jobs, "duplicates", PAGE)
+    assert exact.total == 2 and all(item.similar_to is None for item in exact.items)
+    limited = AuthorizedGraph((nodes[0], nodes[2]), (), False)
+    monkeypatch.setattr(store, "_read", Mock(side_effect=[limited, visible]))
+    result = store.quality(jobs, "similar_names", PAGE)
+    assert result.total == 0 and "合成部所" not in result.model_dump_json()
+
+
+def test_similar_names_index() -> None:
+    from app.rag.graph_similar_names import similar_names
+
+    assert similar_names({"a": "abc", "b": "abxc"}) == {"a": "b", "b": "a"}
+    assert similar_names({"a": "abc", "b": "axc"}) == {"a": "b", "b": "a"}
+    assert similar_names({"a": "ab", "b": "ac", "c": "abc", "d": "abc", "e": "axz"}) == {}
+    assert similar_names({"a": "abc", "b": "bca"}) == {}
+    assert similar_names({"a": "a" * 1500}) is None
+
+
+def test_similar_names_limit_does_not_mask_exact_duplicates(
+    graph: AuthorizedGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.rag import graph_similar_names
+
+    monkeypatch.setattr(graph_similar_names, "_MAX_KEY_CHARS", 3)
+    nodes = tuple(
+        replace(node, title="合成部署" if node.item_id != 3 else "合成部所") for node in graph.nodes
+    )
+    monkeypatch.setattr(store, "_read", Mock(return_value=AuthorizedGraph(nodes, (), False)))
+    result = store.quality(Mock(kb_id="kb"), "similar_names", PAGE)
+    metrics = {item.category: item for item in result.metrics}
+    assert metrics["similar_names"].count is None and metrics["similar_names"].reason == "LIMIT"
+    assert not result.items and metrics["duplicates"].count == 2
