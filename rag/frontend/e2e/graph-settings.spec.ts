@@ -957,13 +957,15 @@ test("公開待ちの抽出内容と原文は明示して開き、再確認で�
     title: "合成の担当部門", type_name: "部門", reason: null, excerpt: "合成の原文 A",
     source_row: 2, source_count: 3, excerpt_truncated: true,
   };
+  // 開発モードの再マウントや中断した GET を、次の画面操作と取り違えない。
+  let attempt = 1;
   let reads = 0;
   await page.route("**/graph/builds/candidate-a/inspection", async (route) => {
     expect(route.request().method()).toBe("GET");
     reads++;
-    if (reads === 3) return route.fulfill({ status: 409, json: { data: null, error_messages: ["確認期限切れ"], warning_messages: [] } });
+    if (attempt === 3) return route.fulfill({ status: 409, json: { data: null, error_messages: ["確認期限切れ"], warning_messages: [] } });
     return route.fulfill({ json: apiEnvelope({
-      build_id: reads === 2 ? "changed" : "candidate-a",
+      build_id: attempt === 2 ? "changed" : "candidate-a",
       entity_count: 21, entities: [item], relation_count: 2,
       relations: [{ ...item, title: "担当部門 → 研修計画", reason: "endpoint_type", type_name: "担当", excerpt: "関係の原文 B" }, null],
     }) });
@@ -987,11 +989,12 @@ test("公開待ちの抽出内容と原文は明示して開き、再確認で�
   await expectNoPageOverflow(page);
   await page.keyboard.press("Escape");
   await expect(open).toBeFocused();
-  for (const attempt of [2, 3]) {
+  for (attempt of [2, 3]) {
+    const before = reads;
     await open.click();
     await expect(dialog.getByText(/抽出内容を確認できません|確認期限切れ/).first()).toBeVisible();
     await expect(dialog.getByText("合成の担当部門")).toHaveCount(0);
-    expect(reads).toBe(attempt);
+    expect(reads).toBeGreaterThan(before);
     await page.keyboard.press("Escape");
   }
   expect(calls).toEqual([]);
