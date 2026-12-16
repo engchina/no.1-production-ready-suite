@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
-import { request } from "@/lib/api";
+import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { isSubmitEnter } from "@/lib/keyboard";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
@@ -141,7 +141,10 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
     setExpired(reason);
   }
   const usePlan = scope.selectAi && mode === "question";
-  const previous = search.variables?.op === "search" ? search.variables : lastSearch;
+  // 通信障害なら経路だけを再取得する。端点が失効した場合は課金のない元の検索に戻す。
+  const retryPath = search.variables?.op === "paths" && search.error instanceof ApiError &&
+    (search.error.status === 0 || search.error.status === 408 || search.error.status >= 500);
+  const previous = search.variables?.op === "search" || retryPath ? search.variables : lastSearch;
   const paid = previous?.op === "search" && ["vector", "hybrid", "select_ai"].includes(previous.strategy);
   function changeDocument(id: string) {
     setDocumentId(id);
@@ -213,7 +216,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
       </CardContent>
     </Card>}
     {expired && <Banner severity="warning" title={t(expired === "references" ? "graph.references.stale" : "graph.exportFailed")} />}
-    {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.op === "paths" || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
+    {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView} pathRequest={baseInput?.op === "paths" ? baseInput : undefined}
@@ -226,6 +229,9 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         onEdit={kb ? (item) => edit({ item }) : undefined}
         onSearch={(input) => { if (!search.isPending) search.mutate(input); }}
         onCollapse={(id) => setLayers(collapse(layers, id))} />)}
+    <p role="status" className="sr-only">
+      {!invalidDoc && search.isSuccess && baseInput?.op === "paths" && layers?.base.nodes.length === 0 && t("graph.noPath")}
+    </p>
     {kb && editing && <GraphGovernance kbId={kb} item={editing.item} onClose={() => edit(undefined)}
       onPublish={() => invalidate(false)} />}
   </section>;
