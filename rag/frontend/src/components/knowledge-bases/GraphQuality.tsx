@@ -34,11 +34,14 @@ export function GraphQuality({ id, onPublish }: Props) {
 }
 
 function QualityList({ id, onPublish }: Props) {
+  // 訂正によって対象が一覧から外れても、保存結果は閉じるまで表示する。
+  const [editing, setEditing] = useState(false);
   const [category, setCategory] = useState<Category>("nodes");
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
   const url = graphPath(id) + "/governance/quality";
   const query = useQuery({
+    enabled: !editing,
     queryKey: ["kb-graph-quality", graphPath(id) + "/governance", category, offset, limit], gcTime: 0, retry: false,
     queryFn: ({ signal }) => request<Quality>(`${url}?category=${category}&limit=${limit}&offset=${offset}`, { signal }),
   });
@@ -75,7 +78,7 @@ function QualityList({ id, onPublish }: Props) {
         <Banner severity="warning" title={t(`graph.quality.${metric?.reason ?? "UNVERIFIABLE"}`)} /> :
         !data.items.length ? <EmptyState title={t(offset ? "graph.quality.stale" : "graph.quality.none")} /> :
           <Records key={JSON.stringify([data.build_id, category, offset, limit])}
-            id={id} url={url} build={data.build_id} items={data.items} label={label} refresh={refresh} onPublish={onPublish} />}
+            editing={editing} setEditing={setEditing} id={id} url={url} build={data.build_id} items={data.items} label={label} refresh={refresh} onPublish={onPublish} />}
       {!!offset && !data.items.length && <Button variant="secondary" onClick={refresh}>{t("graph.quality.first")}</Button>}
       {metric?.count != null && !metric.reason && !!data.items.length &&
         <OffsetPagination total={metric.count} offset={offset} count={data.items.length} limit={limit}
@@ -85,11 +88,11 @@ function QualityList({ id, onPublish }: Props) {
   </div>;
 }
 
-function Records({ id, url, build, items, label, refresh, onPublish }: Props & {
+function Records({ id, editing, setEditing, url, build, items, label, refresh, onPublish }: Props & {
+  editing: boolean; setEditing: (next: boolean) => void;
   url: string; build: string; items: Row[]; label: string; refresh: () => void;
 }) {
   const [selected, setSelected] = useState<string>();
-  const [editing, setEditing] = useState(false);
   const row = items.find((item) => item.item_id === selected);
   function close() { setSelected(undefined); setEditing(false); }
   return <>

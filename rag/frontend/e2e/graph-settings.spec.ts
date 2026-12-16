@@ -491,7 +491,7 @@ test("Graph の試行で版と対象の変更時には再確認し、通信エ�
 
 async function setupQuality(page: Page) {
   await setupGraph(page);
-  const scenario = { denied: false, changed: false, unpublished: false, calls: 0 };
+  const scenario = { corrected: false, denied: false, changed: false, unpublished: false, calls: 0 };
   const quality = page.getByTestId("graph-quality");
   await page.route("**/api/knowledge-bases/kb-a/graph/governance**", (route) => {
     const { pathname, searchParams } = new URL(route.request().url());
@@ -507,12 +507,16 @@ async function setupQuality(page: Page) {
         chunk_id: String(i + 1), element_ids: [], text: "合成の根拠 " + (i + 1) + "。対象の名称と所属を原文で確認できます。",
       })).slice(offset, offset + limit) });
     }
-    if (pathname.endsWith("/governance")) return ok({
-      build_id: "build-a", item_id: searchParams.get("item_id"), kind: "node", revision: 0,
-      types: [], publication: "manual", published: null, draft: null, history: [], merge_choices: [], identifier_sources: [],
-    });
+    if (pathname.endsWith("/governance")) {
+      const body = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+      if (body) scenario.corrected = true;
+      return ok({
+        build_id: "build-a", item_id: body?.item_id ?? searchParams.get("item_id"), kind: "node", revision: body ? 1 : 0,
+        types: [], publication: "automatic", published: body?.edit ?? null, draft: null, history: [], merge_choices: [], identifier_sources: [],
+      });
+    }
     const category = searchParams.get("category") ?? "nodes";
-    const counts = { nodes: 28, edges: 12, duplicates: 26, unclassified_nodes: 2, unclassified_edges: 1,
+    const counts = { nodes: 28, edges: 12, duplicates: scenario.corrected ? 0 : 26, unclassified_nodes: 2, unclassified_edges: 1,
       missing_evidence: null, isolated: 0, pending: 1 };
     const metrics = Object.entries(counts).map(([key, count]) => ({
       category: key, count: scenario.unpublished ? null : count,
@@ -564,4 +568,19 @@ test("Graph の品質で版が変わった原文や権限を失った一覧は�
   scenario.denied = true;
   await sheet.getByRole("button", { name: "品質情報を更新" }).click();
   await expect(quality.getByText(/合成組織/)).toHaveCount(0);
+});
+
+test("Graph の品質で訂正した対象が一覧から外れても保存結果を読める", async ({ page }) => {
+  const { quality } = await setupQuality(page);
+  await quality.locator("summary").click();
+  await quality.getByRole("button", { name: /重複の候補の一覧を表示/ }).click();
+  await quality.getByRole("button", { name: "合成組織 1", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "訂正と履歴" }).click();
+  await sheet.getByLabel("訂正後の名前").fill("訂正した組織");
+  await sheet.getByRole("button", { name: "保存して公開" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "保存して公開" }).click();
+  await expect(sheet.getByText(/公開しました。閉じてから/)).toBeVisible();
+  await sheet.getByRole("button", { name: "詳細を閉じる" }).click();
+  await expect(quality.getByText("該当する項目はありません。")).toBeVisible();
 });
