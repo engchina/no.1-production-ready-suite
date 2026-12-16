@@ -7,6 +7,7 @@ import { paginationLabels } from "@/lib/pagination-labels";
 import { request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
+import { trialDuplicates } from "./trial-duplicates";
 import { graphPath, newEntity, type GraphSettings } from "./kb-graph";
 
 type Props = { id: string; current: GraphSettings; dirty: boolean; onApply: (value: GraphSettings) => void };
@@ -29,10 +30,11 @@ function post<T>(path: string, data: object, timeoutMs?: number) {
 }
 
 export function GraphTrials(props: Props) {
+  const access = useGraphPermissions(props.id);
   const [visited, setVisited] = useState(false);
   return <Disclosure summaryProps={{ "data-surface-tint-hover": "neutral" }} icon={FlaskConical} summary={t("knowledgeBases.graph.trial.title")} description={t("knowledgeBases.graph.trial.hint")}
     onOpenChange={(open) => { if (open) setVisited(true); }} data-testid="graph-trials">
-    {visited && (props.dirty ? <Banner severity="warning" title={t("knowledgeBases.graph.trial.dirty")} /> : <TrialForm {...props} />)}
+    {visited && (props.dirty ? <Banner severity="warning" title={t("knowledgeBases.graph.trial.dirty")} /> : <TrialForm key={JSON.stringify([access.preview, access.suggest])} {...props} />)}
   </Disclosure>;
 }
 
@@ -122,6 +124,8 @@ function Results({ data, titles, current, onApply }: Pick<Props, "current" | "on
   const [relations, setRelations] = useState<string[]>([]);
   const names = new Map(data.entities.map((entity) => [entity.id, entity.title]));
   const sources = new Map(data.sources.map((source) => [source.id, source]));
+  const duplicates = data.estimate.operation === "previews" && access.preview
+    ? trialDuplicates(data.entities, sources, titles) : null;
   const rows = [
     ...data.entities.map((item) => ({ ...item, key: "n" + item.id })),
     ...data.relations.map((item) => ({
@@ -140,6 +144,25 @@ function Results({ data, titles, current, onApply }: Pick<Props, "current" | "on
     <h4 className="font-semibold">{t("knowledgeBases.graph.trial.counts", { entities: data.entities.length, relations: data.relations.length })}</h4>
     {data.cleanup_pending && <Banner severity="warning" title={t("knowledgeBases.graph.trial.cleanup")} />}
     {data.truncated && <Banner severity="warning" title={t("knowledgeBases.graph.trial.truncated")} />}
+    {duplicates && <div className="min-w-0 space-y-2" data-testid="graph-trial-duplicates">
+      <h5 className="font-semibold">{t("knowledgeBases.graph.trial.duplicates", { count: duplicates.length })}</h5>
+      <p className="text-xs text-fg-muted">{t(duplicates.length ? "knowledgeBases.graph.trial.compare" : "knowledgeBases.graph.trial.noDuplicates")}</p>
+      {!!duplicates.length && <ListScrollRegion label={t("knowledgeBases.graph.trial.compareLabel")} size="card" className="space-y-2">
+        {duplicates.map((group) => <Disclosure key={group[0].id} summaryProps={{ "data-surface-tint-hover": "neutral" }}
+          summary={<span className="break-all">{group[0].title}</span>}
+          description={t("knowledgeBases.graph.trial.group", { type: group[0].type_name || t("knowledgeBases.graph.trial.untyped"), count: group.length })}>
+          {group.map((item, index) => <div key={item.id} className="min-w-0 space-y-1 break-all">
+            <p className="font-semibold">{t("knowledgeBases.graph.trial.member", { index: index + 1, name: item.title })}</p>
+            {item.sources.map((source) => <div key={source.id}>
+              <p className="text-xs text-fg-muted">{t("knowledgeBases.graph.trial.source", {
+                document: titles.get(source.document_id)!, index: source.id,
+              })}</p>
+              <p className="whitespace-pre-wrap">{source.text}</p>
+            </div>)}
+          </div>)}
+        </Disclosure>)}
+      </ListScrollRegion>}
+    </div>}
     {access.edit && data.estimate.operation === "suggestions" && <>
       <p>{t("knowledgeBases.graph.trial.choose")}</p>
       {(["entities", "relations"] as const).map((kind) => {

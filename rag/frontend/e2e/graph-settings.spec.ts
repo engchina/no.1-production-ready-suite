@@ -633,7 +633,7 @@ async function setupTrial(page: Page, role?: string) {
   const state = await setupGraph(page, { role });
   const { root } = state;
   const runs: Record<string, unknown>[] = [];
-  const response = { stale: false, fail: false };
+  const response = { stale: false, fail: false, duplicates: false };
   const docs = ["A", "B", "C", "D"].map((document_id) => ({ document_id, title: `合成文書 ${document_id}` }));
   let plan = {};
   await page.route("**/api/knowledge-bases/kb-a/graph/*", async (route) => {
@@ -649,6 +649,13 @@ async function setupTrial(page: Page, role?: string) {
     if (path.endsWith("/suggestions") || path.endsWith("/previews")) {
       runs.push(req.postDataJSON());
       if (response.fail) return route.fulfill({ status: 503, json: { data: null, error_messages: ["合成"], warning_messages: [] } });
+      if (response.duplicates) return ok({
+        estimate: plan, truncated: true, cleanup_pending: false,
+        entities: ["合成組織Ａ", "合成組織a", "合成組織a", "合成組織a"].map((title, i) => ({
+          id: i + 1, title, type_name: i === 2 ? "役割" : "組織", allowed: i !== 3, refs: [i % 2 + 1],
+        })),
+        relations: [], sources: ["A", "B"].map((document_id, i) => ({ id: i + 1, document_id, text: "合成原文 " + document_id })),
+      });
       return ok({ estimate: plan, truncated: false, cleanup_pending: false,
         entities: ["組織", "役割", "役割", "製品"].map((type_name, id) => ({ id, title: `合成項目 ${id}`, type_name, allowed: true, refs: [1] })),
         relations: [{ id: 1, source: 0, target: 1, type_name: "担当", allowed: true, refs: [1] }],
@@ -664,6 +671,27 @@ async function setupTrial(page: Page, role?: string) {
   const run = button("試行を開始");
   return { ...state, runs, response, trial, button, accept, run };
 }
+
+test("試し抽出の同名候補は原文を比較するだけで統合も追加の試行もしない", { tag: "@responsive" }, async ({ page }) => {
+  const { response, runs, trial, button, accept, run, changes } = await setupTrial(page, "preview");
+  response.duplicates = true;
+  for (const name of ["A", "B"]) await button("合成文書 " + name).click();
+  await button("保存済みの設定で試す").click();
+  await accept.click();
+  await run.click();
+  const compare = trial.getByTestId("graph-trial-duplicates");
+  await expect(compare.getByText("統合の候補 1 組")).toBeVisible();
+  await compare.locator("summary").press("Enter");
+  await expect(compare.getByText("組織 ・ 2 件")).toBeVisible();
+  await expect(compare.getByText("合成文書 B ・ 試行内の原文 2")).toBeVisible();
+  for (const name of ["A", "B"]) await expect(compare.getByText("合成原文 " + name)).toBeVisible();
+  await expectNoPageOverflow(page);
+  await compare.locator("summary").press("Space");
+  await button("合成文書 B").click();
+  await expect(compare).toHaveCount(0);
+  expect(runs).toHaveLength(1);
+  expect(changes).toHaveLength(0);
+});
 
 test("Graph の型を費用の確認後だけ提案し、選んだ型だけを保存する", { tag: "@responsive" }, async ({ page }) => {
   const { root, changes, trial, runs, button, accept, run } = await setupTrial(page);
@@ -954,6 +982,7 @@ for (const role of ["suggest", "preview"]) {
     await accept.click();
     await run.click();
     await expect(trial.getByTestId("graph-trial-results")).toBeVisible();
+    await expect(trial.getByTestId("graph-trial-duplicates")).toHaveCount(suggest ? 0 : 1);
     await expect(button("選んだ型を設定に反映")).toHaveCount(0);
     expect(runs).toHaveLength(1);
   });
