@@ -443,6 +443,8 @@ test("構築履歴で受付時の概算と実費を分け、0 と不明な使用
   const { root, calls, history, open, sheet } = await setupUsage(page);
   await expect(root.getByText("0 USD")).toBeVisible();
   await expect(root.getByText(/追加呼び出し 0 回/)).toHaveCount(0);
+  const mapping = root.getByRole("cell", { name: /依頼なし/ });
+  await expect(mapping).toHaveText("依頼なし");
   const readsBeforeOpen = history.reads;
   await open.focus();
   await page.keyboard.press("Enter");

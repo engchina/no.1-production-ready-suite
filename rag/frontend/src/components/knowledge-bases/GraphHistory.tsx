@@ -118,7 +118,7 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
             { key: "mapping", header: t("knowledgeBases.graph.mapping"), render: (row) =>
               row.relation_mapping_status ? <>
                 <p>{t(`knowledgeBases.graph.mapping.${row.relation_mapping_status}`)}</p>
-                {row.relation_mapping_status !== "REDACTED" && <p className="text-xs text-fg-muted">
+                {row.relation_mapping_status !== "REDACTED" && row.relation_mapping_status !== "NOT_REQUESTED" && <p className="text-xs text-fg-muted">
                   {row.relation_mapping_calls == null || row.relation_mapping_proposed == null
                     ? t("knowledgeBases.graph.usageUnavailable")
                     : t("knowledgeBases.graph.mappingCounts", {
