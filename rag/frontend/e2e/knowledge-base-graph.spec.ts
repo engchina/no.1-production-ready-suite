@@ -1145,15 +1145,24 @@ test("「複数選択」をオンにすると、修飾キーもドラッグも�
   await shot(page, info, "multi-select-menu");
   const connections = () => control.calls.filter((u) => u.pathname.endsWith("/connections")).map((u) => u.searchParams.get("ids")!.split(",").sort().join(","));
   const before = (await connections()).length;
+  const completed = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith("/connections") &&
+      url.searchParams.get("ids")?.split(",").sort().join(",") === [picked, neighbor].sort().join(",");
+  });
   await menu.getByRole("menuitem", { name: "選択したノードの間の関係を表示" }).click();
   // 押した後の照会が、選んだ 2 つの間の関係を求める。
   await expect.poll(async () => (await connections()).slice(before)).toEqual([[picked, neighbor].sort().join(",")]);
+  // 照会開始時の位置は、待機表示が消えると変わる。応答後の画布でクリック位置を取り直す。
+  await (await completed).finished();
+  await expect(page.getByTestId("wiki-wait-results")).toHaveCount(0);
   // オフに戻すと、押したノードだけを選ぶ（今までどおり）。
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  const currentFrame = (await host.boundingBox())!;
   const one = await at(picked);
-  if (phone) await page.touchscreen.tap(frame.x + one.x, frame.y + one.y);
-  else await page.mouse.click(frame.x + one.x, frame.y + one.y);
+  if (phone) await page.touchscreen.tap(currentFrame.x + one.x, currentFrame.y + one.y);
+  else await page.mouse.click(currentFrame.x + one.x, currentFrame.y + one.y);
   await expect.poll(selectedIds).toEqual([picked]);
   await expectNoPageOverflow(page);
 });
