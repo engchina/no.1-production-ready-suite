@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api";
 import { saveDownloadedFile } from "@/lib/download";
 import { t } from "@/lib/i18n";
 import type { Result, Scope } from "./graph";
-import { exportData, revalidate, type Format } from "./graph-export";
+import { ExportChanged, exportData, revalidate, type Format } from "./graph-export";
 
 type Props = {
   scope: Scope; result: Result; busy: boolean; camera: RefObject<GraphExplorerHandle | null>;
@@ -39,7 +39,7 @@ export function GraphExport({ scope, result, busy, camera, onStale, ids, graph }
       saveDownloadedFile({ blob, fileName: "graph." + current });
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (error instanceof ApiError && [401, 403, 404, 409].includes(error.status)) onStale();
+      if (error instanceof ExportChanged || (error instanceof ApiError && [401, 403, 404, 409].includes(error.status))) onStale();
       else setFailed(true);
     } finally {
       active.current = null;

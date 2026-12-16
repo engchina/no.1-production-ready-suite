@@ -2,6 +2,8 @@ import { request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import type { Result, Scope } from "./graph";
 
+export class ExportChanged extends Error {}
+
 export type Format = "json" | "csv" | "png";
 
 export function csvCell(input: string) {
@@ -32,14 +34,15 @@ export function exportData(data: Result, format: "json" | "csv") {
 export async function revalidate(scope: Scope, result: Result, ids: string[], format: Format, signal: AbortSignal) {
   const base = scope.profileId ? "/api/graph" : `/api/knowledge-bases/${encodeURIComponent(scope.kbId!)}/graph`;
   const items = Object.fromEntries(ids.map((id) => [id, result.fingerprints?.[id]]));
-  if (!ids.length || Object.values(items).some((value) => !value)) throw new Error("unverified");
+  if (!ids.length || Object.values(items).some((value) => !value)) throw new ExportChanged();
   const current = await request<Result>(base + "/export", {
     method: "POST", signal, headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ profile_id: scope.profileId, kb_ids: scope.profileId && scope.kbId ? [scope.kbId] : undefined, items, format }),
   });
   const visible = new Set(ids);
   const returned = [...current.nodes, ...current.edges];
-  if (returned.length !== visible.size || returned.some((item) => !visible.has(item.id))) throw new Error("changed");
+  if (returned.length !== visible.size || returned.some((item) => !visible.delete(item.id))) throw new ExportChanged();
+  const authorized = new Set(ids);
   return { ...current, partial: current.partial || result.partial, truncated: result.truncated,
-    paths: result.paths.filter((path) => [...path.nodes, ...path.edges].every((id) => visible.has(id))) };
+    paths: result.paths.filter((path) => [...path.nodes, ...path.edges].every((id) => authorized.has(id))) };
 }

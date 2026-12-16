@@ -189,6 +189,12 @@ test("表示中の図を照合して出力し、権限の失効時は図を閉�
   await download.click();
   await expect(page.getByText(/出力できませんでした/)).toBeVisible();
   await expect(canvas).toBeVisible();
+  await page.route("**/graph/export", (route) => route.fulfill({ json: apiEnvelope({ nodes: [], edges: [] }) }), { times: 1 });
+  await download.click();
+  await expect(canvas).toHaveCount(0);
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await expect(canvas).toBeVisible();
+  if (!await download.isVisible()) await page.locator(".pr-graph-tools-toggle").click();
   scenario.error = true;
   await download.click();
   await expect(page.getByText(/出力対象を確認できませんでした/)).toBeVisible();
