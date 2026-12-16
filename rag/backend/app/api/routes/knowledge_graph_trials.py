@@ -65,9 +65,18 @@ async def _leased_extract(trial: Trial, db: OracleClient, *, interval: float = 3
     """試行用の専用接続を使う間、別の接続で 15 分のリースを延長する。"""
 
     async def renew() -> None:
+        delay = interval
         while True:
-            await asyncio.sleep(interval)
-            await db._run_transaction(trial.renew)
+            await asyncio.sleep(delay)
+            try:
+                await db._run_transaction(trial.renew)
+                delay = interval
+            except BuildConflict:
+                raise
+            except Exception:
+                # 更新だけを再試行する。DB の問題が続いた場合も期限切れの枠は復活しない。
+                _log.warning("Graph の試行のリースを更新できませんでした。")
+                delay = min(interval, 30)
 
     def run() -> TrialResult:
         with closing(db.open_dedicated_connection()) as conn:

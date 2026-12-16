@@ -37,12 +37,15 @@ def test_lease_cannot_be_reclaimed(monkeypatch: pytest.MonkeyPatch, operation: O
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["ok", "lost", "timeout", "cancel", "error", "expired"])
+@pytest.mark.parametrize(
+    "mode", ["ok", "lost", "timeout", "cancel", "error", "expired", "transient"]
+)
 async def test_trial_owner_waits_for_thread(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     db = Mock()
     trial = Mock()
     trial.sample.policy.timeout_seconds = 0.02 if mode == "timeout" else 60
     started = threading.Event()
+    transient = threading.Event()
     unblock = threading.Event()
     loop = asyncio.get_running_loop()
     renewed = asyncio.Event()
@@ -61,6 +64,9 @@ async def test_trial_owner_waits_for_thread(monkeypatch: pytest.MonkeyPatch, mod
         if mode == "expired":
             raise BuildConflict
         if started.is_set():
+            if mode == "transient" and not transient.is_set():
+                transient.set()
+                raise ConnectionError
             loop.call_soon_threadsafe(renewed.set)
             if mode == "lost":
                 raise BuildConflict
@@ -89,7 +95,9 @@ async def test_trial_owner_waits_for_thread(monkeypatch: pytest.MonkeyPatch, mod
         db.open_dedicated_connection.return_value.close.assert_not_called()
     finally:
         unblock.set()
-    if mode == "ok":
+    if mode == "transient":
+        assert transient.is_set() and trial.renew.call_count >= 3
+    if mode in ("ok", "transient"):
         assert await task is result
     else:
         failure = {
