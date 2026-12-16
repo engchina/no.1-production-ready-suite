@@ -19,7 +19,12 @@ from app.clients.oracle import (
     _with_tenant_bind,
 )
 from app.config import get_settings
-from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate
+from app.schemas.graph_jobs import (
+    RELATION_MAPPING_LIMIT,
+    BuildConfirmation,
+    GraphBuild,
+    GraphEstimate,
+)
 from app.schemas.graph_trials import Operation
 
 
@@ -31,9 +36,15 @@ class Execution:
     digest: str
     timeout_seconds: int = 3600
 
-    def summary(self) -> dict[str, str]:
+    relation_mapping_max_calls: int = 0
+
+    def summary(self) -> dict[str, str | int]:
         return {
             "policy_digest": self.digest,
+            "relation_mapping_max_calls": self.relation_mapping_max_calls,
+            "relation_mapping_max_candidates": RELATION_MAPPING_LIMIT
+            if self.relation_mapping_max_calls
+            else 0,
             "extraction_model": self.generation["model"],
             "embedding_model": self.embedding["model"],
         }
@@ -56,8 +67,9 @@ def execution(jobs: GraphJobs, *, trial: Operation | None = None) -> Execution |
         embed,
     ):
         return None
+    mapping = int(trial is None and config.map_relations and bool(config.relation_types))
     try:
-        if trial == "suggestions" and not _fetch_one(
+        if (trial == "suggestions" or mapping) and not _fetch_one(
             jobs.conn,
             """SELECT 1 AS available FROM all_objects WHERE object_type='PACKAGE'
             AND object_name='DBMS_VECTOR_CHAIN' AND status='VALID' FETCH FIRST 1 ROW ONLY""",
@@ -83,12 +95,26 @@ def execution(jobs: GraphJobs, *, trial: Operation | None = None) -> Execution |
     }
     digest = sha256(
         json.dumps(
-            [jobs.kb_id, config.digest, generation, embedding, revision, limits.model_dump()],
+            [
+                jobs.kb_id,
+                config.digest,
+                generation,
+                embedding,
+                revision,
+                limits.model_dump(),
+                mapping,
+                RELATION_MAPPING_LIMIT if mapping else 0,
+            ],
             sort_keys=True,
         ).encode()
     ).hexdigest()
     return Execution(
-        generation, embedding, config.publication == "automatic", digest, limits.timeout_seconds
+        generation,
+        embedding,
+        config.publication == "automatic",
+        digest,
+        limits.timeout_seconds,
+        mapping,
     )
 
 
@@ -113,6 +139,7 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
     approved = (
         policy is not None
         and request.accept_unknown_cost
+        and (not policy.relation_mapping_max_calls or request.accept_relation_mapping)
         and request.policy_digest == policy.digest
     )
     build = jobs.enqueue(request, available=approved)
@@ -145,6 +172,7 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
                 {
                     **policy.summary(),
                     "accept_unknown_cost": True,
+                    "accept_relation_mapping": bool(policy.relation_mapping_max_calls),
                     "input_characters": characters,
                     "document_count": documents,
                 }

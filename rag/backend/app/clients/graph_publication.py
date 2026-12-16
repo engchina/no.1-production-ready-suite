@@ -9,6 +9,7 @@ from app.clients.graph_candidate import CandidateError, _verify
 from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, _graph_exists, _source
 from app.clients.graph_hidden import carry_hidden
 from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.graph_relation_map import approved_proposals
 from app.clients.graph_replay import carry_edits
 from app.clients.oracle import (
     OracleConnectionProtocol,
@@ -23,8 +24,9 @@ from app.clients.oracle import (
 )
 from app.rag.graph_build_config import GraphBuildConfig
 from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope
-from app.rag.graph_type_policy import Entity, Relation, review_types
+from app.rag.graph_type_policy import Entity, Relation, TypeReview, review_types
 from app.schemas.document import DocumentChunkView
+from app.schemas.graph_governance import MAPPING_ACTOR, GraphEdit
 from app.schemas.graph_jobs import GraphBuild
 
 
@@ -122,7 +124,15 @@ def _type(value: object) -> str | None:
     return str(value) if value is not None else None
 
 
-def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs: Inputs) -> None:
+def _extracted(
+    conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs: Inputs
+) -> tuple[
+    list[dict[str, object]],
+    list[Entity],
+    list[Relation],
+    dict[tuple[str, int], list[dict[str, object]]],
+    TypeReview,
+]:
     name = scope.source.removesuffix("_S")
     rows = _sources(conn, scope, inputs)
     refs = _evidence(conn, name, rows)
@@ -146,6 +156,23 @@ def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs
         )
     ]
     review = review_types(scope, inputs.config, entities, relations)
+    return raw, entities, relations, refs, review
+
+
+def _materialize(
+    conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs: Inputs
+) -> dict[int, str]:
+    raw, entities, relations, refs, review = _extracted(conn, scope, inputs)
+    proposals = {}
+    if (
+        inputs.config.map_relations
+        and inputs.config.relation_types
+        and any(
+            not d.type_id and d.reason in (None, "unknown_type") for d in review.relations.values()
+        )
+    ):
+        proposals = approved_proposals(conn, scope, inputs, raw, entities, relations, refs, review)
+    drafts: dict[int, str] = {}
     binds = {"kb": scope.knowledge_base_id, "job": scope.build_id}
     nodes = []
     edges = []
@@ -173,8 +200,12 @@ def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs
         raise BuildConflict
     for relation in relations:
         decision = review.relations[relation.key]
-        if not decision.allowed:
+        proposal = proposals.get(relation.key) if not decision.type_id else None
+        pending = bool(proposal and decision.reason == "unknown_type")
+        if not decision.allowed and not pending:
             continue
+        if proposal:
+            drafts[relation.key] = proposal
         if not refs["E", relation.key]:
             raise BuildConflict
         edges.append(
@@ -187,7 +218,12 @@ def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs
                     {
                         "type_id": decision.type_id,
                         "type_name": relation.type_name,
-                        "evidence": refs["E", relation.key],
+                        **({"origin": "mapping"} if proposal else {}),
+                        **(
+                            {"suggestion": {"evidence": refs["E", relation.key]}}
+                            if pending
+                            else {"evidence": refs["E", relation.key]}
+                        ),
                     }
                 ),
             }
@@ -208,6 +244,33 @@ def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs
             edges,
             input_sizes=_json_input_sizes("payload"),
         )
+
+    return drafts
+
+
+def _stage_drafts(jobs: GraphJobs, build: str, drafts: dict[int, str]) -> None:
+    # 非表示・公開済みの訂正が優先する。自動公開の KB でも提案は審査待ちで保存する。
+    if not drafts:
+        return
+    _executemany(
+        jobs.conn,
+        """INSERT INTO rag_kb_graph_edits
+       (knowledge_base_id,build_id,item_kind,item_id,revision,state,actor_uuid,edit_json)
+       SELECT :kb,:job,'e',:item,1,'REVIEW',:actor,:payload FROM dual
+       WHERE NOT EXISTS (SELECT 1 FROM rag_kb_graph_edits
+          WHERE knowledge_base_id=:kb AND build_id=:job AND item_kind='e' AND item_id=:item)""",
+        [
+            {
+                "kb": jobs.kb_id,
+                "job": build,
+                "item": key,
+                "actor": MAPPING_ACTOR,
+                "payload": _json_bind(GraphEdit(type_id=value).model_dump(mode="json")),
+            }
+            for key, value in drafts.items()
+        ],
+        input_sizes=_json_input_sizes("payload"),
+    )
 
 
 def _publish(
@@ -262,7 +325,7 @@ def _publish(
     scope = GraphSourceScope(
         inputs.tenant_id_hash, jobs.kb_id, build_id, str(candidate["owner_name"]), name + "_S", 1
     )
-    _materialize(conn, scope, inputs)
+    drafts = _materialize(conn, scope, inputs)
     # 物化中に所属・解析結果・設定・公開先が変わった場合にも旧版を維持する。
     current = jobs.preview()
     if (
@@ -314,6 +377,7 @@ def _publish(
             or latest.blocked_document_ids
         ):
             raise BuildConflict
+    _stage_drafts(jobs, build_id, drafts)
     jobs._event(build_id, "PUBLISHED")
     return jobs.get(build_id)
 

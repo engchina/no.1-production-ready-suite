@@ -7,9 +7,10 @@ from contextlib import closing
 from typing import Any
 
 from app.clients.graph_build_inputs import GraphInputs, load_graph_inputs
-from app.clients.graph_candidate import CandidateError, build_candidate
+from app.clients.graph_candidate import Candidate, CandidateError, build_candidate
 from app.clients.graph_candidate_cleanup import reclaim_candidate
 from app.clients.graph_job_store import BuildConflict, BuildFailure, GraphJobs
+from app.clients.graph_relation_map import suggest
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.schemas.graph_jobs import GraphBuild
 
@@ -24,6 +25,7 @@ async def run_graph_build(
     embedding: Mapping[str, Any],
     authorize: Callable[[], Awaitable[bool]],
     lease_seconds: int = 180,
+    mapping_policy: str | None = None,
 ) -> GraphBuild:
     """要求者の監査コンテキストで実行。モデルの呼び出しは再試行しない。"""
     db = OracleClient()
@@ -46,9 +48,9 @@ async def run_graph_build(
             if not await renew():
                 return
 
-    def extract(inputs: GraphInputs) -> None:
+    def extract(inputs: GraphInputs) -> Candidate:
         with closing(db.open_dedicated_connection()) as connection:
-            build_candidate(
+            return build_candidate(
                 connection,
                 knowledge_base_id=knowledge_base_id,
                 build_id=build_id,
@@ -60,6 +62,10 @@ async def run_graph_build(
                 generation=generation,
                 embedding=embedding,
             )
+
+    def classify(candidate: Candidate, digest: str) -> None:
+        with closing(db.open_dedicated_connection()) as connection:
+            suggest(connection, candidate.scope, token, digest, generation)
 
     def reclaim(inputs: GraphInputs) -> None:
         with closing(db.open_dedicated_connection()) as connection:
@@ -94,10 +100,22 @@ async def run_graph_build(
             # スレッドは取消で停止しない。Oracle の応答までリースと専用接続を保つ。
             task = asyncio.create_task(asyncio.to_thread(extract, inputs))
             try:
-                await asyncio.shield(task)
+                candidate = await asyncio.shield(task)
             except asyncio.CancelledError:
                 await asyncio.gather(task, return_exceptions=True)
                 raise
+            if mapping_policy:
+                if not await authorize() or not await renew() or pulse.done():
+                    failure_code = BuildFailure.ACCESS_OR_LEASE
+                    raise PermissionError
+                mapping = asyncio.create_task(
+                    asyncio.to_thread(classify, candidate, mapping_policy)
+                )
+                try:
+                    await asyncio.shield(mapping)
+                except asyncio.CancelledError:
+                    await asyncio.gather(mapping, return_exceptions=True)
+                    raise
             failed = False
         else:
             failure_code = BuildFailure.ACCESS_OR_LEASE

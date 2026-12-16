@@ -64,6 +64,7 @@ class AuthorizedEdge(_Item):
     source_id: int
     target_id: int
     manual: bool = False
+    mapping: bool = False
 
 
 @dataclass(frozen=True)
@@ -148,6 +149,24 @@ def _rows(
         document = (
             "CASE WHEN JSON_EXISTS(g.edge_json,'$.review') THEN "
             "JSON_QUERY(g.edge_json,'$.review' RETURNING JSON) ELSE g.edge_json END"
+        )
+    if edge:
+        # 厳格な型で除外された関係の根拠は、承認済みの型がある間だけ検索へ渡す。
+        approved = (
+            ""
+            if review
+            else (
+                "AND JSON_VALUE(correction.edit_json,'$.type_id') IS NOT NULL "
+                "AND JSON_VALUE(correction.edit_json,'$.hidden')='false' "
+            )
+        )
+        document = (
+            "CASE WHEN JSON_VALUE(g.edge_json,'$.origin')='mapping' "
+            "AND JSON_EXISTS(g.edge_json,'$.suggestion') "
+            + approved
+            + "THEN JSON_QUERY(g.edge_json,'$.suggestion' RETURNING JSON) ELSE "
+            + document
+            + " END"
         )
     extra = (
         "g.source_id,g.target_id,JSON_VALUE(g.edge_json,'$.origin') AS edge_origin"
@@ -324,6 +343,7 @@ def _read(
                             src,
                             tgt,
                             row.get("edge_origin") == "manual",
+                            mapping=row.get("edge_origin") == "mapping",
                         )
                     )
     current = _head(connection, kb)

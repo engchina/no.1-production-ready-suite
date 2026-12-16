@@ -86,6 +86,7 @@ async def _dispatch(kb: str, build: GraphBuild, policy: Execution) -> None:
                 generation=policy.generation,
                 embedding=policy.embedding,
                 authorize=authorize,
+                mapping_policy=policy.digest if policy.relation_mapping_max_calls else None,
             )
         if result.state == "REVIEW" and policy.automatic and await authorize():
             await db._run_transaction(

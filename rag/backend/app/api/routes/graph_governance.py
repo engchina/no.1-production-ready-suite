@@ -12,6 +12,7 @@ from app.clients.graph_quality import quality, sources
 from app.clients.graph_rematch import Preview, rematch
 from app.schemas.common import ApiResponse
 from app.schemas.graph_governance import (
+    MAPPING_ACTOR,
     Changes,
     CreateEdge,
     Governance,
@@ -27,11 +28,12 @@ router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph/governance
 
 async def _names(response: ApiResponse[Governance]) -> ApiResponse[Governance]:
     if response.data and response.data.history:
-        names = await run_in_threadpool(
-            user_display_names, list({row.actor_uuid for row in response.data.history})
-        )
+        actors = {row.actor_uuid for row in response.data.history} - {MAPPING_ACTOR}
+        names = await run_in_threadpool(user_display_names, list(actors)) if actors else {}
         for row in response.data.history:
-            row.actor_display_name = names.get(row.actor_uuid)
+            row.actor_display_name = (
+                "AI" if row.actor_uuid == MAPPING_ACTOR else names.get(row.actor_uuid)
+            )
     return response
 
 

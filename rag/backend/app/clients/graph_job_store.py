@@ -23,10 +23,16 @@ from app.schemas.common import Page
 from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate, estimate
 from app.schemas.graph_overview import member_digests
 
-_COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,
+_COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,manifest_digest,
               SYS_EXTRACT_UTC(created_at) AS created_at,
               SYS_EXTRACT_UTC(started_at) AS started_at,
-              SYS_EXTRACT_UTC(finished_at) AS finished_at,error_code,actual_amount,currency"""
+              SYS_EXTRACT_UTC(finished_at) AS finished_at,error_code,actual_amount,currency,
+              NVL(JSON_VALUE(usage_json,'$.relation_mapping_calls' RETURNING NUMBER),0)
+                AS relation_mapping_calls,
+              NVL(JSON_VALUE(usage_json,'$.relation_mapping_status'),'NOT_REQUESTED')
+                AS relation_mapping_status,
+              NVL(JSON_VALUE(usage_json,'$.relation_mapping_proposed' RETURNING NUMBER),0)
+                AS relation_mapping_proposed"""
 _ACTIVE = "state IN ('QUEUED','RUNNING','CANCELLING','REVIEW')"
 
 
@@ -97,6 +103,30 @@ class GraphJobs:
         if not self.write:
             raise RuntimeError("書き込みには KB のロックが必要です。")
 
+    def _views(self, rows: list[dict[str, object]]) -> list[GraphBuild]:
+        # 履歴の費用情報と、元の全資料が読めるときだけ返す候補数を分ける。
+        builds = [GraphBuild.model_validate(r) for r in rows]
+        if not any(b.relation_mapping_status != "NOT_REQUESTED" for b in builds):
+            return builds
+        digest = None
+        if self.active:
+            try:
+                manifest = _fetch_all(
+                    self.conn, _graph_manifest_sql(), _with_tenant_bind({"kb": self.kb_id})
+                )
+                digest = estimate(
+                    self.kb_id, manifest, revision=0, generation=0, busy=False, available=False
+                ).manifest_digest
+            except KeyError:
+                pass
+        for build, row in zip(builds, rows, strict=True):
+            if build.relation_mapping_status != "NOT_REQUESTED" and (
+                not digest or digest != row.get("manifest_digest")
+            ):
+                build.relation_mapping_status = "REDACTED"
+                build.relation_mapping_proposed = 0
+        return builds
+
     def history(self, limit: int, offset: int) -> Page[GraphBuild]:
         count = _fetch_one(
             self.conn,
@@ -112,7 +142,7 @@ class GraphJobs:
             {"kb": self.kb_id, "row_offset": offset, "row_limit": limit},
         )
         return paginate(
-            [GraphBuild.model_validate(r) for r in rows],
+            self._views(rows),
             total=_int_value(count["n"]) if count else 0,
             limit=limit,
             offset=offset,
@@ -127,7 +157,7 @@ class GraphJobs:
         )
         if not row:
             raise KeyError
-        return GraphBuild.model_validate(row)
+        return self._views([row])[0]
 
     def preview(
         self, *, available: bool = False, capture: list[dict[str, object]] | None = None

@@ -20,6 +20,7 @@ from app.rag.graph_search import _id, verified_source
 from app.rag.graph_source_evidence import GraphSourceScope
 from app.rag.graph_type_policy import Entity, Relation, review_types
 from app.schemas.graph_governance import (
+    MAPPING_ACTOR,
     ChangedItem,
     Changes,
     CreateEdge,
@@ -221,7 +222,7 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
         sources = []
         if kind == "e":
             edge = next(e for e in graph.edges if e.item_id == target)
-            if edge.manual:
+            if edge.manual or edge.mapping:
                 current = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
                 endpoints = {n.item_id: n.title for n in current.nodes}
                 if current.partial or not {edge.source_id, edge.target_id} <= endpoints.keys():
@@ -275,6 +276,9 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
                 if t.id not in {m.source for m in config.relation_mappings}
             ],
             manual=bool(edge and edge.manual),
+            ai_suggested=bool(
+                edge and edge.mapping and draft and history[0].actor_uuid == MAPPING_ACTOR
+            ),
             entities_only=config.entities_only,
             merge_choices=choices,
             identifier_sources=sources,
@@ -324,6 +328,20 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
     )
     if kind == "e" and state == "PUBLISHED":
         link = next(e for e in graph.edges if e.item_id == target)
+        if link.mapping and not edit.hidden:
+            if config.mode == "strict" and not edit.type_id:
+                raise BuildConflict
+            if edit.type_id:
+                current = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+                ends = {n.item_id: n.type_id for n in current.nodes}
+                if (
+                    current.partial
+                    or link.source_id not in ends
+                    or link.target_id not in ends
+                    or edit.type_id
+                    not in allowed_types(config, ends[link.source_id], ends[link.target_id])
+                ):
+                    raise BuildConflict
         if link.manual and not edit.hidden:
             release_edge(jobs, link, config, edit, initial=published is None or published.hidden)
     _execute(
