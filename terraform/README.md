@@ -105,6 +105,9 @@ Resource Manager の画面では製品を選ばず、RAG / NL2SQL / Agent Contro
   1. OCI コンソールの ADB の詳細 →「ネットワーク・アクセスの更新」で、プライベート・エンドポイント（VCN・サブネット）か公開アクセスへ切り替え、ADB が `AVAILABLE` に戻るのを待つ。
   2. stack の変数の `adb_network_access_type` と VCN・サブネット（プライベート・エンドポイントのとき）を、1. と同じ設定にして Apply する（stack の変数を今の ADB に合わせる）。
   3. プライベート・エンドポイントにしたときは、上の security list の規則（TCP `1522`）を足す。
+- **プライベート・エンドポイントの ADB に公開アクセスを足す（#6488）**: プライベート・エンドポイントのままでも、ACL に入れた IP / CIDR からは公開のエンドポイントで接続できます（OCI コンソールの「パブリック・アクセスを許可」）。
+  stack では `adb_private_endpoint_public_access_cidr_blocks`（フォームの「パブリック・アクセスを許可するIPアドレスまたはCIDRブロック」。カンマ区切り）に入れます。空なら公開アクセスはありません（既定）。
+  OCI コンソールで ADB に ACL を足したときは、同じ値をこの変数にも入れてから Apply してください。入れずに Apply すると、ACL が消えてその IP からの接続が切れます（plan に `whitelisted_ips` の削除が出ます）。
 - DB の password / user / DSN に single quote は使えません（共通 `.env` では値を single quote で囲むため）。
 - **時間帯（#3255・#3274）**: 時刻は UTC で保存します（3 製品の DB の session の時間帯は、Compute の OS の時間帯に関わらず
   `'+00:00'` に固定します。`pr_backend_core.oracle_session`）。stack の `timezone`（`UTC`〔既定。OCI の Database の Time Zone の既定〕か `Asia/Tokyo`〔日本時間: 東京・大阪など〕）は Compute の OS と

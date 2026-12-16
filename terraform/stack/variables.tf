@@ -369,6 +369,12 @@ variable "adb_acl_cidr_blocks" {
   default     = ""
 }
 
+variable "adb_private_endpoint_public_access_cidr_blocks" {
+  description = "Comma-separated public IPs or CIDR blocks allowed to reach a private-endpoint Autonomous AI Database over its public endpoint. Empty disables public access."
+  type        = string
+  default     = ""
+}
+
 variable "adb_is_mtls_connection_required" {
   description = "Require mutual TLS (mTLS) connections for Autonomous AI Database."
   type        = bool

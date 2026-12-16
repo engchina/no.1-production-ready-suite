@@ -50,6 +50,7 @@ variableGroups:
       - adb_acl_subnet_compartment_id
       - adb_acl_subnet_id
       - adb_acl_cidr_blocks
+      - adb_private_endpoint_public_access_cidr_blocks
 
   - title: "Production Ready Suite"
     visible: true
@@ -733,6 +734,16 @@ variables:
             - "IPアドレスまたはCIDRブロック"
     title: "許可するIPアドレスまたはCIDRブロック"
     description: "パブリック・インターネットからの接続を許可するクライアントのパブリックIPアドレスまたはパブリックCIDRブロックをカンマ区切りで入力します。"
+
+  adb_private_endpoint_public_access_cidr_blocks:
+    type: string
+    required: false
+    visible:
+      eq:
+        - adb_network_access_type
+        - "プライベート・エンドポイント・アクセスのみ"
+    title: "パブリック・アクセスを許可するIPアドレスまたはCIDRブロック"
+    description: "プライベート・エンドポイントに加えて、パブリック・エンドポイントからの接続を許可するクライアントのパブリックIPアドレスまたはパブリックCIDRブロックをカンマ区切りで入力します。空の場合はパブリック・アクセスを許可しません。OCIコンソールで追加したアクセス制御ルールは、ここにも入力しないと次のApplyで削除されます。"
 
   adb_app_user_name:
     type: string

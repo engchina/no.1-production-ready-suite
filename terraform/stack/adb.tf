@@ -95,7 +95,18 @@ locals {
     trimspace(local.effective_adb_acl_subnet_id) != "" ? "${local.effective_adb_acl_vcn_id};${data.oci_core_subnet.adb_acl_subnet[0].cidr_block}" : local.effective_adb_acl_vcn_id
   ] : []
 
-  adb_whitelisted_ips = local.adb_secure_acl_enabled ? concat(local.adb_acl_vcn_entries, local.adb_acl_cidr_entries) : null
+  # プライベート・エンドポイントの ADB にも ACL を付けると、その IP / CIDR からの公開アクセスを足せる（#6488）。
+  # 空なら公開アクセスなし（null）。コンソールで足した ACL は、ここへ写さないと次の Apply で消える。
+  adb_private_endpoint_public_access_entries = local.adb_private_endpoint_enabled ? [
+    for cidr in split(",", var.adb_private_endpoint_public_access_cidr_blocks) : trimspace(cidr)
+    if trimspace(cidr) != ""
+  ] : []
+
+  adb_whitelisted_ips = (
+    local.adb_secure_acl_enabled ? concat(local.adb_acl_vcn_entries, local.adb_acl_cidr_entries)
+    : length(local.adb_private_endpoint_public_access_entries) > 0 ? local.adb_private_endpoint_public_access_entries
+    : null
+  )
 
   existing_adb_db_name = try(data.oci_database_autonomous_database.selected_existing_adb[0].db_name, "")
   # 3 製品は短い照会を多数並行に投げるので、既定の接続先は TP のサービスにする（#6018）。HIGH は同時に
@@ -151,7 +162,7 @@ resource "oci_database_autonomous_database" "generated_database_autonomous_datab
   license_model                                  = var.license_model
   ncharacter_set                                 = "AL16UTF16"
   subnet_id                                      = local.adb_private_endpoint_enabled ? var.adb_subnet_id : null
-  whitelisted_ips                                = local.adb_secure_acl_enabled ? local.adb_whitelisted_ips : null
+  whitelisted_ips                                = local.adb_whitelisted_ips
 
   lifecycle {
     precondition {
