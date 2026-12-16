@@ -87,7 +87,7 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
 async function setupActions(page: Page, state = "QUEUED", role?: string, archived = false) {
   const { root } = await setupGraph(page, { role, archived });
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { state, mapping: undefined as 0 | 1 | undefined, candidates: 24 as number | undefined, redacted: false, hidden: false, incomplete: false, error: 0, reason: "", revision: 3 };
+  const scenario = { state, mapping: undefined as 0 | 1 | undefined, candidates: 24 as number | undefined, redacted: false, hidden: false, drafts: false, invalidReview: false, incomplete: false, error: 0, reason: "", revision: 3 };
   await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.split("/graph/")[1];
@@ -105,8 +105,10 @@ async function setupActions(page: Page, state = "QUEUED", role?: string, archive
       status: scenario.error, json: { data: null, error_messages: ["処理を確認してください。"], warning_messages: [] },
     });
     if (path.endsWith("/cancel")) scenario.state = "CANCELLED";
-    if (path.endsWith("/publish") && scenario.hidden && !req.postDataJSON().restore_unmatched) {
-      return ok({ build_id: "candidate-a", state: "REVIEW", all_hidden: scenario.incomplete, incomplete: scenario.incomplete, restore_confirmation: "b".repeat(64) });
+    if (path.endsWith("/publish") && (scenario.hidden || scenario.drafts) && !Object.keys(req.postDataJSON()).length) {
+      return ok({ build_id: "candidate-a", state: "REVIEW", all_hidden: scenario.incomplete, incomplete: scenario.incomplete,
+        restore_confirmation: scenario.hidden ? "b".repeat(64) : null,
+        draft_confirmation: scenario.invalidReview ? "" : scenario.drafts ? "d".repeat(64) : null });
     }
     if (path.endsWith("/publish")) scenario.state = "PUBLISHED";
     const build = { build_id: "candidate-a", state: scenario.state, created_at: "2026-06-15T00:00:00Z", config_revision: 3,
@@ -446,6 +448,59 @@ test("再構築で非表示を引き継げないときは再表示に同意す�
   await expect(old).toHaveCount(0);
   expect(reads()).toBe(1);
   expect(calls.map(({ body }) => body)).toEqual([{}, {}, { restore_unmatched: "b".repeat(64) }]);
+});
+
+for (const hidden of [false, true]) {
+  test(`未公開の訂正${hidden ? "と関係の再表示" : "のみ"}を再確認してから公開する`, { tag: "@responsive" }, async ({ page }) => {
+    const { root, calls, scenario } = await setupActions(page, "REVIEW");
+    scenario.drafts = true;
+    scenario.hidden = hidden;
+    await root.getByRole("tab", { name: "構築履歴" }).click();
+    const dialog = page.getByRole("alertdialog");
+    for (const accept of [false, true]) {
+      await root.getByRole("button", { name: "公開する" }).click();
+      await dialog.getByRole("button", { name: "公開する" }).click();
+      await expect(dialog).toContainText("前の版で審査を続けられなくなります");
+      await expect(dialog).not.toContainText("d".repeat(64));
+      if (hidden) await expect(dialog).toContainText("照合できた関係");
+      else await expect(dialog).not.toContainText("非表示");
+      await expectNoPageOverflow(page);
+      if (accept) await dialog.getByRole("button", { name: "確認して公開する" }).click();
+      else {
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        expect(calls).toHaveLength(1);
+      }
+    }
+    await expect(root.getByText("公開済み")).toBeVisible();
+    expect(calls.map(({ body }) => body)).toEqual([{}, {}, {
+      acknowledge_drafts: "d".repeat(64), ...(hidden && { restore_unmatched: "b".repeat(64) }),
+    }]);
+  });
+}
+
+test("公開前の確認エラーと版競合では自動で再送しない", { tag: "@responsive" }, async ({ page }) => {
+  const { root, calls, scenario } = await setupActions(page, "REVIEW");
+  scenario.drafts = true;
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  const dialog = page.getByRole("alertdialog");
+  for (const step of ["invalid", "conflict"]) {
+    scenario.invalidReview = step === "invalid";
+    await root.getByRole("button", { name: "公開する" }).click();
+    await dialog.getByRole("button", { name: "公開する" }).click();
+    if (scenario.invalidReview) {
+      await expect(root.getByText(/操作の結果を確認できませんでした/)).toBeVisible();
+      expect(calls).toHaveLength(1);
+    } else {
+      await expect(dialog).toContainText("未公開の訂正");
+      scenario.error = 409;
+      await dialog.getByRole("button", { name: "確認して公開する" }).click();
+      await expect(root.getByText(/もう一度公開内容を確認/)).toBeVisible();
+      expect(calls).toHaveLength(3);
+    }
+    await expect(root.getByText("確認待ち", { exact: true })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+  }
 });
 
 async function setupTrial(page: Page, role?: string) {
