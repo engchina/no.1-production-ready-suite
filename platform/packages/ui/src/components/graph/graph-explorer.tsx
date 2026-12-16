@@ -27,6 +27,7 @@ import {
   type GraphDirection,
 } from "../../lib/graph-explorer-model";
 import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphPanOffset, graphReadableViewport, type GraphViewport } from "../../lib/graph-viewport";
+import { routeDetours } from "../../lib/graph-detours";
 import { explorerPositions, readLayout, validPath, type ExplorerLayout, type ExplorerLayouts } from "../../lib/explorer-layout";
 import { SelectField } from "../ui/select-field";
 import { Button } from "../ui/button";
@@ -348,6 +349,9 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
     // 文字つきの辺が多い図で、選んだ・ホバーした節点につながらない辺（太い線にせず、薄くして、文字を出さない）。
     { selector: "edge.quiet", style: { width: 1.5, opacity: 0.5, "text-opacity": 0, "text-background-opacity": 0 } },
     // 同じ組に文字つきの辺が複数あるときは、文字をそれぞれの曲線に沿わせる（水平のままだと、縦に近い辺で重なる。#5959）。
+    { selector: "edge.detour", style: {
+      "curve-style": "unbundled-bezier", "control-point-distances": "data(detour)", "control-point-weights": 0.5,
+    } },
     { selector: "edge.parallel", style: { "text-rotation": "autorotate" as const } },
     { selector: ".unreadable", style: { "text-opacity": 0, "text-background-opacity": 0 } },
     { selector: ".faded", style: { opacity: 0.2 } },
@@ -690,6 +694,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       if (item) setHover({ text: item.title ?? item.label, x: p.x, y: p.y + node.renderedOuterHeight() / 2 + 4 });
     });
     cy.on("mouseout", "node", () => { hovered.current = null; emphasize(); setHover(null); });
+    cy.on("dragfree", "node", () => routeDetours(cy));
     cy.on("pan zoom drag", () => { setMenu(null); setHover(null); });
     // 文字を出す・隠すの境の縮尺をまたいだときだけ、文字の出し方を付け直す。
     let textScale = "";
@@ -760,13 +765,14 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const arrange = useCallback((cy: Core, existing?: ReadonlyMap<string, { x: number; y: number }>) => {
     const fixed = new Map(existing);
     cy.nodes(":locked").forEach((node) => { fixed.set(node.id(), { ...node.position() }); });
-    if (fixed.size === cy.nodes().length) return;
+    if (fixed.size === cy.nodes().length) return routeDetours(cy);
     if (mode === "force") {
       cy.layout(layoutOptions(cy, fixed.size ? [...fixed].map(([nodeId, position]) => ({ nodeId, position })) : undefined)).run();
     } else {
       const positions = explorerPositions(mode, cy.nodes().map((node) => node.id()), usableEdges, fixed, center, path);
       cy.nodes().positions((node) => positions.get(node.id())!);
     }
+    routeDetours(cy);
   }, [mode, usableEdges, center, path]);
 
   // 要素の差分を反映し、足したノードだけを配置する（既存のノードは動かさない）。
@@ -813,7 +819,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       fitAll();
       return;
     }
-    if (!added.length) return;
+    if (!added.length) return routeDetours(cy);
     arrange(cy, existing);
     // 全体に合わせたまま（利用者が動かしていない）なら、足した後も同じ合わせ方にする。全体が収まれば、足した
     // ノードも画面の中にある。名前を読める縮尺で収まらない図は中央を表示するので、足したノードが外なら下で合わせる。
