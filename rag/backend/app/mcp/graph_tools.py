@@ -9,11 +9,18 @@ from pr_backend_core.source_text import SOURCE_TEXT_RESPONSE_BUDGET_TOKENS, read
 from pr_backend_core.token_estimate import estimate_input_tokens
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.clients.graph_authorized import get_profile_scope, load_authorized_graph
+from app.clients.graph_authorized import (
+    AuthorizedEdge,
+    AuthorizedGraph,
+    AuthorizedNode,
+    get_profile_scope,
+    load_authorized_graph,
+)
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.mcp import MCP_OUTPUT_SCHEMA_VERSION
+from app.mcp.file_selection import FileSelection
 from app.mcp.profile_scope import ProfileScope, check_search, within_profile_scope
 from app.rag.graph_search import SearchLimits, _Index, search_graph
 from app.rag.input_guardrail import check_question_text
@@ -33,6 +40,9 @@ Key = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_
 
 class Scope(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    file_selection: FileSelection | None = Field(
+        default=None, description="利用者が選んだ探索の範囲。原文を除く指定は経路にも適用する。"
+    )
     search_answer_profile_id: Key = Field(description="探索する検索・回答プロファイルの ID。")
     knowledge_base_ids: list[Key] | None = Field(
         default=None,
@@ -86,6 +96,32 @@ def _check(scope: ProfileScope | None, args: Scope) -> None:
     check_search(scope, args.search_answer_profile_id, args.knowledge_base_ids or [])
 
 
+def _within_files(graph: AuthorizedGraph, selection: FileSelection | None) -> AuthorizedGraph:
+    if selection is None:
+        return graph
+    # このツールでは回答を生成しない。必須資料の指定は探索する範囲を狭めない。
+    include, exclude = set(selection.include), set(selection.exclude)
+
+    def visible(item: AuthorizedNode | AuthorizedEdge) -> bool:
+        # 一部の出典だけを落とすと、集約した名前や関係から外した資料が分かる。
+        return bool(item.evidence) and all(
+            ref.document_id not in exclude and (not include or ref.document_id in include)
+            for ref in item.evidence
+        )
+
+    nodes = tuple(n for n in graph.nodes if visible(n))
+    keys = {(n.knowledge_base_id, n.build_id, n.item_id) for n in nodes}
+    edges = tuple(
+        e
+        for e in graph.edges
+        if visible(e)
+        and all(
+            (e.knowledge_base_id, e.build_id, end) in keys for end in (e.source_id, e.target_id)
+        )
+    )
+    return AuthorizedGraph(nodes, edges, graph.partial)
+
+
 def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
     profile = args.search_answer_profile_id
     available = get_profile_scope(conn, profile)
@@ -93,7 +129,7 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
     keys = list(available) if requested is None else list(dict.fromkeys(requested))
     if not set(keys).issubset(available):
         raise KeyError
-    graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+    graph = _within_files(load_authorized_graph(conn, knowledge_base_ids=keys), args.file_selection)
     request = GraphSearchRequest(profile_id=profile, kb_ids=keys)
     result = Result(partial=graph.partial)
     if isinstance(args, Evidence):
