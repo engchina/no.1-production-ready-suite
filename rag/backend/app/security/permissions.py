@@ -651,6 +651,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # RAG 検索の回答に選べるモデル（既定のテキストモデルと Vision モデル。#675）。
     ("GET", "/search/models"): _any(MENU_SEARCH),
     # ---- 実行履歴（#1890）----
+    ("GET", "/graph/runs/{run_id}/evidence"): _any(MENU_HISTORY),
     ("GET", "/history/runs"): _any(MENU_HISTORY),
     ("GET", "/history/runs/{run_id}"): _any(MENU_HISTORY),
     ("GET", "/history/runs/{run_id}/trace"): _any(MENU_HISTORY),

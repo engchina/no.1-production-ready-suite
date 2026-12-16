@@ -110,6 +110,7 @@ class RunRecorder:
     # 実行の条件（RAG 検索の件数・絞り込み。`search_run_conditions`。#3309。Wiki 検索は KB の範囲と
     # 該当件数。#6128）。チャットは持たない。
     conditions: Mapping[str, object] | None = None
+    graph_proof: Mapping[str, object] | None = None
     # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（詳細から辿る。#6128）。
     wiki_run_id: str | None = None
     # 終わった段（止まった段を決める。保存しない）。
@@ -193,6 +194,7 @@ class RunRecorder:
                 **({"trace": trace} if (trace := self._trace_record()) is not None else {}),
                 # 実行の条件（詳細の「RAG 検索で開く」が画面に戻す。#3309）。
                 **({"conditions": dict(self.conditions)} if self.conditions else {}),
+                **({"graph_proof": dict(self.graph_proof)} if self.graph_proof else {}),
                 **({"wiki_run_id": self.wiki_run_id} if self.wiki_run_id else {}),
                 # モデルの呼び出しの回数と利用量（概要の「モデル」「token」「モデルの呼び出し」。
                 # #3419）。

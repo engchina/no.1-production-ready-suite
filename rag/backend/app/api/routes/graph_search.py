@@ -23,6 +23,7 @@ from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
+from app.rag import graph_run_proof
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_pages import page
 from app.rag.graph_plan import capable, generate, policy_for
@@ -37,7 +38,7 @@ from app.schemas.common import ApiResponse
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult, Operation
 from app.schemas.search import SearchRequest, SearchResponse
 from app.security.dependencies import current_principal
-from app.security.permissions import MENU_CHAT, MENU_GRAPH_SEARCH
+from app.security.permissions import MENU_CHAT, MENU_GRAPH_SEARCH, MENU_HISTORY
 
 router = APIRouter(prefix="/graph")
 kb_router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph")
@@ -258,6 +259,8 @@ async def _retrieve(
         raise
     result = response.data
     if result is not None:
+        if kb is None and request.profile_id:
+            recorder.graph_proof = graph_run_proof.capture(result)
         recorder.conditions = {
             "mode": request.mode,
             "strategy": result.strategy,
@@ -502,6 +505,38 @@ async def _export(body: ExportScope, kb: str | None = None) -> ApiResponse[Graph
             len(body.items),
             success,
         )
+
+
+@router.get("/runs/{run_id}/evidence")
+async def graph_run_evidence(http_request: Request, run_id: str) -> ApiResponse[GraphSearchResult]:
+    principal = current_principal(http_request)
+    if not all(principal.has_permission(p) for p in (MENU_HISTORY, MENU_GRAPH_SEARCH)):
+        raise HTTPException(403, "実行履歴と Graph 検索の権限が必要です。")
+    row = await RunHistoryStore(OracleClient()).get_run(run_id)
+    missing = HTTPException(404, "現在の閲覧範囲では検索時の根拠を確認できません。")
+    if not row or row.get("surface") != "graph" or row.get("status") != "success":
+        raise missing
+    profile = row.get("search_answer_profile_id")
+    stages = row.get("stages_json")
+    if (
+        not isinstance(profile, str)
+        or not profile
+        or not isinstance(stages, dict)
+        or not stages.get("graph_proof")
+    ):
+        raise missing
+    request = GraphSearchRequest(profile_id=profile)
+
+    def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
+        keys = _resolve(conn, request, None)
+        if not keys:
+            raise KeyError
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+        result = graph_run_proof.restore(graph, stages["graph_proof"])
+        _verify_snapshot(conn, request, None, keys, graph)
+        return result
+
+    return await _read(run)
 
 
 @router.post("/export")

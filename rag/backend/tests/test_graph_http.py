@@ -569,3 +569,72 @@ def test_source_changed_during_read(
     )
     result = client.post(prefix + operation, json={**scope, **body})
     assert result.status_code == 404 and "合成原文" not in result.text
+
+
+def test_history_rechecks_graph_paths_and_evidence(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from app.clients.graph_authorized import AuthorizedEdge
+
+    store = AsyncMock()
+    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
+    principal = Mock()
+    grants = {"menu.history", "menu.graph_search"}
+    principal.has_permission.side_effect = grants.__contains__
+    monkeypatch.setattr(api, "current_principal", lambda _: principal)
+    one = _node("a")
+    two = replace(one, item_id=2, title="別の項目")
+    edge = AuthorizedEdge("a", "a", "build", 3, None, "関係", one.evidence, 1, 2)
+    graph = AuthorizedGraph((one, two), (edge,), False)
+    load = Mock(return_value=graph)
+    monkeypatch.setattr(api, "load_authorized_graph", load)
+    monkeypatch.setattr(
+        api,
+        "check_question_text",
+        AsyncMock(return_value=Mock(allowed=True, backend_degraded=False, sanitized_text="合成")),
+    )
+    result = client.post(
+        "/graph/search", json={"profile_id": "p", "kb_ids": ["a"], "question": "合成"}
+    ).json()["data"]
+    assert result["paths"]
+    record = store.save_run.await_args.args[0]
+    stages = record["stages"]
+    assert "別の項目" not in str(stages) and "合成原文" not in str(stages)
+    row = {**record, "stages_json": stages}
+    store.get_run.return_value = row
+    url = "/graph/runs/r/evidence"
+    for missing in list(grants):
+        grants.remove(missing)
+        assert client.get(url).status_code == 403
+        grants.add(missing)
+    store.get_run.assert_not_awaited()
+    restored = client.get(url).json()["data"]
+    assert restored["paths"] == result["paths"]
+    assert restored["evidence"] == result["evidence"]
+    assert store.save_run.await_count == 1
+    for invalid in (
+        None,
+        {**row, "surface": "chat"},
+        {**row, "status": "error"},
+        {**row, "stages_json": {}},
+        {**row, "stages_json": {"graph_proof": {"version": 2}}},
+    ):
+        store.get_run.return_value = invalid
+        assert client.get(url).status_code == 404
+    store.get_run.return_value = row
+    updated = replace(one, evidence=(replace(one.evidence[0], text="更新した原文"),))
+    for old in (replace(one, build_id="v2"), updated, replace(one, title="新名称")):
+        load.return_value = replace(graph, nodes=(old, two))
+        response = client.get(url)
+        assert response.status_code == 404 and "原文" not in response.text
+    load.side_effect = [graph, replace(graph, nodes=(), edges=())]
+    assert client.get(url).status_code == 404
+    load.side_effect = None
+    load.return_value = graph
+    monkeypatch.setattr(api, "get_profile_scope", Mock(side_effect=[{"a": "A"}, {}]))
+    assert client.get(url).status_code == 404
+    monkeypatch.setattr(api, "get_profile_scope", Mock(return_value={"a": "A"}))
+    stages["graph_proof"]["paths"][0]["edges"] = ["missing"]
+    assert client.get(url).status_code == 404

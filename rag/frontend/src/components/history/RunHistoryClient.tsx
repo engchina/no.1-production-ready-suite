@@ -62,6 +62,7 @@ import {
 import { ExternalLink, Network, RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
+import { GraphRunEvidence } from "./GraphRunEvidence";
 import { useAuth } from "@/components/security/AuthProvider";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { AnswerDetailsPanel, citationMissingNoticeItem } from "@/components/search/AnswerDetailsPanel";
@@ -624,7 +625,9 @@ function RunDetailView({ run }: { run: RunDetail }) {
       evidence={
         succeeded && run.surface === "graph" ? (
           <RunDetailSection title={t("history.graph.summary")} testId="run-history-graph">
-            <p className="text-sm text-fg-muted">{t("history.graph.note")}</p>
+            {run.graph_proof_available && hasPermission(MENU_PERMISSIONS.graphSearch)
+              ? <GraphRunEvidence key={run.run_id} runId={run.run_id} />
+              : <p className="text-sm text-fg-muted">{t("history.graph.note")}</p>}
             {run.graph_search?.partial && <p className="text-sm">{t("graph.partial")}</p>}
             {run.graph_search?.truncated && <p className="text-sm">{t("graph.truncated")}</p>}
           </RunDetailSection>
