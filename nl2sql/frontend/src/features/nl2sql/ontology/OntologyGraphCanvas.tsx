@@ -33,7 +33,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { Button, fieldControlClassName, CollapsedListToggle, TabPanel, Tabs, useCollapsedList } from "@production-ready/ui";
-import { directedGraphBundles, applyGraphNodeDimensionChanges, applyGraphNodePositionChanges, GRAPH_EDGE_LABEL_PROPS, GRAPH_EDGE_MARKER, GRAPH_NODE_CARD_SIZE, GraphCanvas, GraphCanvasFrame, GraphCanvasProvider, GraphCanvasControls, graphEdgeStyle, GraphLegend, GraphLegendSwatch, graphNeighborIds, GraphNodeCard, GraphPointNode, GraphParallelEdge, GraphSearchNavigation, normalizeGraphSearch, selectGraphEdgeHandles, useGraphReadableFit, type GraphEdgeHandleSelection, type GraphNodeDimensions } from "@production-ready/ui/graph";
+import { GRAPH_OVERVIEW_MIN_ZOOM, graphReadableViewport, directedGraphBundles, applyGraphNodeDimensionChanges, applyGraphNodePositionChanges, GRAPH_EDGE_LABEL_PROPS, GRAPH_EDGE_MARKER, GRAPH_NODE_CARD_SIZE, GraphCanvas, GraphCanvasFrame, GraphCanvasProvider, GraphCanvasControls, graphEdgeStyle, GraphLegend, GraphLegendSwatch, graphNeighborIds, GraphNodeCard, GraphPointNode, GraphParallelEdge, GraphSearchNavigation, normalizeGraphSearch, selectGraphEdgeHandles, useGraphReadableFit, type GraphEdgeHandleSelection, type GraphNodeDimensions } from "@production-ready/ui/graph";
 import { useValuesChanged } from "@/lib/render-sync";
 
 import { t } from "@/lib/i18n";
@@ -360,6 +360,8 @@ function OntologyFlow({
   const flow = useReactFlow();
   const readableFit = useGraphReadableFit();
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const legendRef = useRef<HTMLDivElement>(null);
   const [canvasVisible, setCanvasVisible] = useState(false);
   // カードの画布は全体の表示（探索の画布）から切り替えたときに作られるので、要素ごとに測り直す。
   const [canvasElement, setCanvasElement] = useState<HTMLDivElement | null>(null);
@@ -555,7 +557,7 @@ function OntologyFlow({
     setPositionOverrides((current) => applyGraphNodePositionChanges(current, changes));
     setMeasuredById((current) => applyGraphNodeDimensionChanges(current, changes));
   }, []);
-  const fitAll = useCallback((duration = 0) => {
+  const fitAll = useCallback((duration = 0, overview = false) => {
     const canvas = canvasRef.current;
     const visibleNodes = flow.getNodes();
     if (!canvas || visibleNodes.length === 0) return;
@@ -572,7 +574,25 @@ function OntologyFlow({
       right = Math.max(right, end.x);
       bottom = Math.max(bottom, end.y);
     }
-    readableFit({ bounds: { x: left, y: top, width: right - left, height: bottom - top }, padding: 24, duration });
+    const area = { x: left, y: top, width: right - left, height: bottom - top };
+    const frame = canvas.querySelector(".react-flow")?.getBoundingClientRect();
+    if (!overview || !frame) {
+      readableFit({ bounds: area, padding: 24, duration });
+      return;
+    }
+    // 明示的な全体表示だけは、読める縮尺よりも図の収まりを優先する。
+    // 操作部と凡例が折り返すため、表示した時点の高さから空いている領域を求める。
+    const controls = controlsRef.current?.firstElementChild?.getBoundingClientRect();
+    const legend = legendRef.current?.firstElementChild?.getBoundingClientRect();
+    const minimap = canvas.querySelector(".react-flow__minimap")?.getBoundingClientRect();
+    const padding = {
+      top: controls ? controls.bottom - frame.top + 12 : 24,
+      bottom: Math.max(24, ...[legend, minimap].map((rect) => rect?.height ? frame.bottom - rect.top + 12 : 0)),
+      left: 16, right: 16,
+    };
+    void flow.setViewport(graphReadableViewport({
+      bounds: area, frame, padding, minZoom: GRAPH_OVERVIEW_MIN_ZOOM,
+    }));
   }, [flow, readableFit]);
   const resetLayout = () => {
     setPositionOverrides(new Map());
@@ -858,6 +878,14 @@ function OntologyFlow({
       const persistentLabel = isOntologyJoinEdge(edge)
         ? cardinalityShortLabel(edge.cardinality)
         : "";
+      // 横に並ぶ表の間は余白が狭い。接地・選択時も短い多重度か Join を置き、全文は読み上げと詳細に残す。
+      const relationLabel = !overview && handles?.orientation === "horizontal" && isOntologyJoinEdge(edge)
+        ? persistentLabel || t("nl2sql.interpretation.graphMatchedJoins")
+        : edge.relationship_name_ja;
+      const bundleLabel = bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : "";
+      const caption = bundleLabel || (showFullLabel ? relationLabel : persistentLabel);
+      const fullName = bundleLabel || edge.relationship_name_ja;
+      const accessibleName = caption && caption !== fullName ? `${caption} · ${fullName}` : fullName;
       const mappingEdge = isOntologyMappingEdge(edge);
       const pairKey = pairKeyOf(edge);
       const parallelCount = pairCounts.get(pairKey) ?? 1;
@@ -910,8 +938,8 @@ function OntologyFlow({
         selected,
         members: bundleCount ? members.map((item) => item.id) : undefined,
         className: bundleCount ? "graph-edge-count" : undefined,
-        label: [notice, bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? edge.relationship_name_ja : persistentLabel].filter(Boolean).join(" · ") || undefined,
-        ariaLabel: `${notice ? notice + " · " : ""}${bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : edge.relationship_name_ja}${
+        label: [notice, caption].filter(Boolean).join(" · ") || undefined,
+        ariaLabel: `${notice ? notice + " · " : ""}${accessibleName}${
           grounded ? t("nl2sql.ontology.edgeGroundedSuffix") : ""
         }`,
         markerEnd: GRAPH_EDGE_MARKER,
@@ -1043,24 +1071,28 @@ function OntologyFlow({
         } : false}
       >
         <LaneOverlays lanes={semanticLayout.lanes} />
-        <GraphCanvasControls
-          key={currentViewMode}
-          selectedId={selectedNodeId && effectivePositions.has(selectedNodeId) ? selectedNodeId : null}
-          selectedEdgeId={edges.some((item) => item.id === selectedEdgeId) ? selectedEdgeId : undefined}
-          labels={{
-            zoomIn: t("nl2sql.ontology.graphZoomIn"), zoomOut: t("nl2sql.ontology.graphZoomOut"),
-            fit: t("nl2sql.ontology.graphFit"), reset: t("nl2sql.ontology.graphResetLayout"),
-            focus: t("nl2sql.ontology.graphFocusSelection"), previous: t("nl2sql.ontology.graphPreviousView"),
-          }}
-          onFit={() => fitAll()} onReset={resetLayout}
-          resetDisabled={positionOverrides.size === 0} resetTestId="ontology-graph-reset-layout"
-        />
+        <div ref={controlsRef} className="contents">
+          <GraphCanvasControls
+            key={currentViewMode}
+            selectedId={selectedNodeId && effectivePositions.has(selectedNodeId) ? selectedNodeId : null}
+            selectedEdgeId={edges.some((item) => item.id === selectedEdgeId) ? selectedEdgeId : undefined}
+            labels={{
+              zoomIn: t("nl2sql.ontology.graphZoomIn"), zoomOut: t("nl2sql.ontology.graphZoomOut"),
+              fit: t("nl2sql.ontology.graphFit"), reset: t("nl2sql.ontology.graphResetLayout"),
+              focus: t("nl2sql.ontology.graphFocusSelection"), previous: t("nl2sql.ontology.graphPreviousView"),
+            }}
+            onFit={() => fitAll(0, true)} onReset={resetLayout}
+            resetDisabled={positionOverrides.size === 0} resetTestId="ontology-graph-reset-layout"
+          />
+        </div>
       </GraphCanvas>}
-      <OntologyGraphLegend
-        presentGroupIds={presentLegendGroupIds}
-        disabledGroupIds={disabledLegendGroups}
-        onToggleGroup={toggleLegendGroup}
-      />
+      <div ref={legendRef} className="contents">
+        <OntologyGraphLegend
+          presentGroupIds={presentLegendGroupIds}
+          disabledGroupIds={disabledLegendGroups}
+          onToggleGroup={toggleLegendGroup}
+        />
+      </div>
       </GraphCanvasFrame>
       )}
       </TabPanel>
