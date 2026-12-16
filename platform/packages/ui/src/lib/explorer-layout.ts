@@ -5,6 +5,8 @@ export interface ExplorerLayouts {
   labels: Record<ExplorerLayout | "label" | "needsCenter" | "pin" | "unpin", string>;
   /** 利用者・製品・画面の組。未指定のときは永続化しない。 */
   preferenceKey?: string;
+  /** 保存した選択がないときだけ使う。指定しない画面は従来の力学配置。 */
+  defaultMode?: "force" | "hierarchy";
   /** 検索側で確定した経路だけを順に渡す。 */
   path?: readonly string[];
   modes?: readonly ExplorerLayout[];
@@ -16,12 +18,12 @@ export function validPath(path: readonly string[], ids: readonly string[], edges
       (source === path[i - 1] && target === id) || (target === path[i - 1] && source === id))));
 }
 
-export function readLayout(key?: string): ExplorerLayout {
+export function readLayout(key?: string, fallback: "force" | "hierarchy" = "force"): ExplorerLayout {
   try {
     const value = key && localStorage.getItem(key);
-    if (value === "hierarchy" || value === "circle" || value === "radial") return value;
+    if (value === "force" || value === "hierarchy" || value === "circle" || value === "radial") return value;
   } catch { /* 保存を拒否する環境でも図を利用できる。 */ }
-  return "force";
+  return fallback;
 }
 
 /** 座標はノードの中心。固定点に重なる場合は未固定の点だけをずらす。 */

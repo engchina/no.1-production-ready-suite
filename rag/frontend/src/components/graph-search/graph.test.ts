@@ -18,6 +18,14 @@ describe("Graph の隣接の展開", () => {
     expect(combine(expand(folded, "a", result("a", "b"))).nodes.map((n) => n.id)).toEqual(["a", "b"]);
   });
 
+  it("展開を上限で止めても検索結果を切り詰めた扱いにはしない", () => {
+    const layers = { base: result("a"), additions: new Map([["a", result("a", "b")]]) };
+    const next = expand(layers, "b", result("b", ...Array.from({ length: 300 }, (_, i) => String(i))));
+    expect(next.limitReached).toBe(true);
+    expect(next.base.truncated).toBe(false);
+    expect(collapse(next, "a").limitReached).toBeFalsy();
+  });
+
   it("別の起点から届く枝を残す", () => {
     const layers = { base: result("a", "d"), additions: new Map([
       ["b", result("b", "c")], ["a", result("a", "b")], ["d", result("d", "b")],
