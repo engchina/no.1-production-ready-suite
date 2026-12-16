@@ -29,7 +29,7 @@ export function GraphReviewConflicts({ id, build, close, select }: {
   return <SideSheet side={narrow ? "bottom" : "right"} open size="md" title={t("graph.conflicts.title")}
     closeLabel={t("wiki.search.closeDetail")} onClose={close} initialFocus="dialog">
     <div className="min-h-0 space-y-4 overflow-auto break-all p-4 text-sm">
-      {query.isError ? <ApiErrorState error={query.error} fallback={t("graph.quality.stale")} onRetry={() => void query.refetch()} /> :
+      {query.isError ? <ApiErrorState error={query.error} fallback={t("graph.quality.stale")} onRetry={() => void query.refetch()} retrying={query.isFetching} /> :
         query.isFetching || !data ? <TimedLoadingState operationKey={url} label={t("knowledgeBases.graph.loading")}>
           <ListSkeleton rows={3} /></TimedLoadingState> :
           stale ? <><Banner severity="warning" title={t("graph.quality.stale")} />
