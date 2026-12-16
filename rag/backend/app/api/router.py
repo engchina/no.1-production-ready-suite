@@ -24,6 +24,7 @@ from app.api.routes import (
     history,
     knowledge_bases,
     knowledge_graph_builds,
+    knowledge_graph_trials,
     language_pack,
     language_pack_reprocessing,
     mcp,
@@ -53,6 +54,9 @@ api_router.include_router(graph_search.kb_router, tags=["knowledge-bases"])
 api_router.include_router(graph_governance.router, tags=["knowledge-bases"])
 api_router.include_router(
     knowledge_graph_builds.router, prefix="/knowledge-bases", tags=["knowledge-bases"]
+)
+api_router.include_router(
+    knowledge_graph_trials.router, prefix="/knowledge-bases", tags=["knowledge-bases"]
 )
 # 認証（/auth/*）・ユーザー管理・ロール管理（platform の共通 router）と RAG の権限管理。
 api_router.include_router(security_router)

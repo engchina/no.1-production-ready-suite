@@ -24,6 +24,7 @@ from app.clients.extraction_revision_store import oracle_extraction_revision_sch
 from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
 from app.clients.graph_edit_schema import GRAPH_EDIT_SCHEMA
 from app.clients.graph_publication_schema import GRAPH_PUBLICATION_SCHEMA
+from app.clients.graph_trial_schema import GRAPH_TRIAL_SCHEMA
 from app.clients.language_pack_release_store import language_pack_release_statements
 from app.clients.native_hybrid_schema import (
     NATIVE_SCOPE_COVER_INDEX_SQL,
@@ -426,6 +427,9 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
         ),
         OracleSchemaSection(
             name="graph_edits", table_name="rag_kb_graph_edits", sql=GRAPH_EDIT_SCHEMA
+        ),
+        OracleSchemaSection(
+            name="graph_trials", table_name="rag_kb_graph_trials", sql=GRAPH_TRIAL_SCHEMA
         ),
         # 文書全体の要約（#4793）。文書を参照する。
         OracleSchemaSection(
@@ -1457,6 +1461,13 @@ END;
             name="20261216_6573_run_history_graph_surface",
             table_name="rag_run_history",
             sql=run_history_graph_surface_migration_sql(),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261216_6576_graph_trials",
+            table_name="rag_kb_graph_trials",
+            sql=_create_missing_objects_sql(GRAPH_TRIAL_SCHEMA, "Graph の試行"),
         )
     )
     return sections

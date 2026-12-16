@@ -34,6 +34,15 @@ class _Job:
     tenant: str | None
     kb: str
     build: str
+    trial: bool = False
+
+    @property
+    def table(self) -> str:
+        return "rag_kb_graph_trials" if self.trial else "rag_kb_graph_builds"
+
+    @property
+    def events(self) -> str:
+        return "rag_kb_graph_trial_events" if self.trial else "rag_kb_graph_build_events"
 
     @property
     def binds(self) -> dict[str, object]:
@@ -52,9 +61,12 @@ class _Job:
             else """b.state IN ('FAILED','CANCELLED','STALE') AND b.finished_at IS NOT NULL
                 AND b.lease_token IS NULL AND b.lease_until IS NULL"""
         )
+        if self.trial and lease is None:
+            condition = """b.state IN ('DONE','FAILED') AND b.finished_at IS NOT NULL
+                AND b.lease_token IS NULL AND b.lease_until IS NULL"""
         row = _fetch_one(
             self.connection,
-            f"""SELECT b.graph_name FROM rag_kb_graph_builds b
+            f"""SELECT b.graph_name FROM {self.table} b
             JOIN rag_knowledge_bases k ON k.knowledge_base_id=b.knowledge_base_id
             WHERE b.knowledge_base_id=:kb AND b.build_id=:build AND b.actor_uuid=:actor
             AND DECODE(k.tenant_id_hash,:tenant,1,0)=1
@@ -73,7 +85,7 @@ class _Job:
         return (
             _fetch_one(
                 self.connection,
-                """SELECT 1 AS marked FROM rag_kb_graph_build_events
+                f"""SELECT 1 AS marked FROM {self.events}
             WHERE knowledge_base_id=:kb AND build_id=:build AND step_code=:step""",
                 self.binds | {"step": step},
             )
@@ -83,9 +95,9 @@ class _Job:
     def record(self, step: str) -> None:
         _execute(
             self.connection,
-            """INSERT INTO rag_kb_graph_build_events
+            f"""INSERT INTO {self.events}
             (knowledge_base_id,build_id,event_no,actor_uuid,step_code)
-            SELECT :kb,:build,NVL(MAX(event_no),0)+1,:actor,:step FROM rag_kb_graph_build_events
+            SELECT :kb,:build,NVL(MAX(event_no),0)+1,:actor,:step FROM {self.events}
             WHERE knowledge_base_id=:kb AND build_id=:build""",
             self.binds | {"step": step},
         )
@@ -217,9 +229,10 @@ def reserve_candidate(
     knowledge_base_id: str,
     build_id: str,
     lease_token: str,
+    trial: bool = False,
 ) -> Iterator[CandidateReservation]:
     """新しいジョブだけに名前を発行し、呼び出し中はリース切れ後も回収を防ぐ。"""
-    job = _Job(connection, tenant_id_hash, knowledge_base_id, build_id)
+    job = _Job(connection, tenant_id_hash, knowledge_base_id, build_id, trial)
     with _exclusive(job):
         if not lease_token or job.lock(lease_token) is not None:
             raise CandidateUnconfirmed
@@ -229,7 +242,7 @@ def reserve_candidate(
         if (
             _execute_count(
                 connection,
-                """UPDATE rag_kb_graph_builds SET graph_name=:kg WHERE knowledge_base_id=:kb
+                f"""UPDATE {job.table} SET graph_name=:kg WHERE knowledge_base_id=:kb
             AND build_id=:build AND graph_name IS NULL AND state='RUNNING'
             AND lease_token=:lease AND lease_until>SYSTIMESTAMP""",
                 job.binds | {"kg": name, "lease": lease_token},
@@ -247,9 +260,10 @@ def reclaim_candidate(
     tenant_id_hash: str | None,
     knowledge_base_id: str,
     build_id: str,
+    trial: bool = False,
 ) -> None:
     """失敗・取消・失効した同じ実行の候補だけを回収する。公開版には触れない。"""
-    job = _Job(connection, tenant_id_hash, knowledge_base_id, build_id)
+    job = _Job(connection, tenant_id_hash, knowledge_base_id, build_id, trial)
     with _exclusive(job):
         name = job.lock()
         if (
