@@ -146,6 +146,8 @@ export const graphJa = {
   "graph.searchOffline": "オフラインのため送信しませんでした。接続後にもう一度検索してください。",
   "graph.start.expired": "起点の有効期限が切れたか、検索対象が変わりました。Select AI を使うには、検索方法を選び直してもう一度検索してください。",
   "graph.start.help": "候補を選ぶと原文を確認できます。選ぶだけでは料金はかかりません。候補は検索から 5 分間有効です。",
+  "graph.start.verified": "人が確認済みの関係",
+  "graph.start.inspect": "同じ原文を参照する同名の候補があります。見分けがつかない場合は、実行せずにこの画面を閉じ、図でつながりを確認してください。",
   "graph.start.cost": "同じ質問を AI に送ります。料金がかかる場合があります。",
   "graph.start.run": "この起点で Select AI を実行",
   "graph.start.close": "起点の選択を閉じる",

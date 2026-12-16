@@ -275,7 +275,7 @@ export function GraphResults({ start, startSubmitted, full, scope, onStale, answ
       onPrevious={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}
       onNext={(cursor) => onPage(cursor, view)} />
     {start && question ? <GraphStartChoice start={start} question={question} narrow={narrow}
-      nodes={byId} evidence={result.evidence} headings={sourceLabels.headings} /> : result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
+      nodes={byId} result={{ ...result, edges }} edgeLabel={edgeLabel} headings={sourceLabels.headings} /> : result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
       >{t(startSubmitted && result.fallback_reason === "changed" ? "graph.start.expired" : `graph.reason.${result.fallback_reason}`)}</Banner>}
     {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
     {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}

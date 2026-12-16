@@ -1661,7 +1661,7 @@ test("経路の一時障害は経路だけを再試行し、失効時は端点�
   expect(calls.at(-1)).toEqual(calls[0]);
 });
 
-async function startCandidates(page: Page, single = false) {
+async function startCandidates(page: Page, single = false, shared?: "ranges" | "ambiguous" | "partial") {
   const { scenario } = await setupGraphSearch(page);
   Object.assign(scenario.kbs[0], { select_ai: true });
   if (single) scenario.kbs = scenario.kbs.slice(0, 1);
@@ -1678,6 +1678,12 @@ async function startCandidates(page: Page, single = false) {
     chunk_set_id: "v" + i, chunk_id: "c" + i, element_ids: [String(i)],
     text: ["春の研修計画は企画部が作成します。", "秋の研修計画は担当者 A が作成します。", "担当者 A は企画部に所属します。"][i],
   }));
+  const source = evidence[0];
+  if (shared) {
+    source.text = "🌸春の起点。秋の起点。";
+    nodes[1].evidence_ids = [source.id];
+    evidence.splice(1, 1);
+  }
   await page.route("**/graph/alias-documents**", (r) => r.fulfill({ json: apiEnvelope({
     items: [{ id: "doc-a", name: "合成の文書 A" }], partial: false,
   }) }));
@@ -1690,7 +1696,14 @@ async function startCandidates(page: Page, single = false) {
     return route.fulfill({ json: apiEnvelope({
       nodes, evidence, edges: nodes.slice(0, 2).map((n, i) => ({
         ...n, id: "e" + i, source: n.id, target: nodes[2].id, type_name: "担当",
-      })), paths: [], partial: false, truncated: false,
+      })), paths: [], partial: shared === "partial", truncated: false,
+      ...(shared && {
+        description_ranges: {
+          [ids[0]]: { source_id: source.id, start: 1, end: shared === "ambiguous" ? 100 : 5 },
+          [ids[1]]: { source_id: source.id, start: 6, end: 10 },
+        },
+        assessments: { e0: { status: "verified", condition: null }, e1: { status: "unverified", condition: null } },
+      }),
       source_labels: Object.fromEntries(evidence.map((ref, i) => [ref.id, { file_name: "資料 " + (i + 1) + ".md", chunk_index: 0 }])),
       strategy: complete ? "select_ai" : "keyword", fallback_reason: complete ? null : state.expired ? "changed" : "start",
       ...(!body.select_ai_start_id && { select_ai_start_ids: ids, select_ai_start_token: state.token }),
@@ -1820,5 +1833,42 @@ for (const manual of [false, true]) {
     await expect(page.locator("#graph-kb")).toContainText("ナレッジベース B");
     await expect(open).toHaveCount(0);
     expect(calls).toHaveLength(manual ? 1 : 0);
+  });
+}
+
+test("同名同型の起点が同じ原文にある場合、選択に合わせて該当箇所だけを示す", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, submit, open, sheet } = await startCandidates(page, false, "ranges");
+  await submit();
+  await open.click();
+  const radios = sheet.getByRole("radio");
+  await radios.first().check();
+  await expect(sheet.locator("mark")).toHaveText("春の起点");
+  await radios.first().press("ArrowDown");
+  await expect(sheet.locator("mark")).toHaveText("秋の起点");
+  await expect(sheet.getByText("🌸春の起点。秋の起点。")).toBeVisible();
+  await expectNoPageOverflow(page);
+  expect(calls).toHaveLength(1);
+});
+
+for (const shared of ["ambiguous", "partial"] as const) {
+  test(`同じ原文の起点に無効な位置を使わず確認済みの関係だけを示す（${shared}）`, async ({ page }) => {
+    const { calls, submit, open, sheet } = await startCandidates(page, false, shared);
+    await submit();
+    await open.click();
+    await sheet.getByRole("radio").first().check();
+    await expect(sheet.locator("mark")).toHaveCount(0);
+    await expect(sheet.getByText(/図でつながりを確認/)).toBeVisible();
+    await expect(sheet.getByText("研修計画 → 担当 → 担当者 A")).toHaveCount(shared === "partial" ? 0 : 1);
+    await sheet.getByRole("radio").last().check();
+    await expect(sheet.getByText(/人が確認済みの関係/)).toHaveCount(0);
+    if (shared === "ambiguous") {
+      await page.keyboard.press("Escape");
+      await page.getByTestId("semantic-graph-edge-kinds").getByRole("button").first().click();
+      await open.click();
+      await sheet.getByRole("radio").first().check();
+      await expect(sheet.getByText(/図でつながりを確認/)).toBeVisible();
+      await expect(sheet.getByText(/人が確認済みの関係/)).toHaveCount(0);
+    }
+    expect(calls).toHaveLength(1);
   });
 }
