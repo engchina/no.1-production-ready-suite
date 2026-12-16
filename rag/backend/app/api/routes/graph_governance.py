@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pr_backend_core.api import OffsetParams, offset_params
 from starlette.concurrency import run_in_threadpool
 
@@ -38,9 +38,20 @@ async def _names(response: ApiResponse[Governance]) -> ApiResponse[Governance]:
 
 
 @router.get("")
-async def get_item(knowledge_base_id: str, item_id: ItemKey) -> ApiResponse[Governance]:
+async def get_item(
+    knowledge_base_id: str,
+    item_id: ItemKey,
+    paging: Annotated[OffsetParams, Depends(offset_params(default=50, max_limit=50))],
+    expected_revision: Annotated[int | None, Query(ge=0)] = None,
+) -> ApiResponse[Governance]:
     return await _names(
-        await _run(knowledge_base_id, lambda jobs: governance(jobs, item_id), write=True)
+        await _run(
+            knowledge_base_id,
+            lambda jobs: governance(
+                jobs, item_id, paging=paging, expected_revision=expected_revision
+            ),
+            write=True,
+        )
     )
 
 

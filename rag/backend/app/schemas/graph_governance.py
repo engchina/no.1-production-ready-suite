@@ -136,6 +136,7 @@ class Governance(BaseModel):
     published: GraphEdit | None
     draft: GraphEdit | None
     history: list[EditRevision]
+    history_total: int
 
 
 class ChangedItem(BaseModel):

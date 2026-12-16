@@ -2,6 +2,8 @@
 
 import json
 
+from pr_backend_core.api import OffsetParams
+
 from app.clients.graph_assessment import context, prepare, sanitized
 from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
@@ -168,7 +170,15 @@ def _assessment_graph(jobs: GraphJobs, edge: AuthorizedEdge) -> AuthorizedGraph:
     return current
 
 
-def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) -> Governance:
+def governance(
+    jobs: GraphJobs,
+    key: str,
+    request: PublishEdit | None = None,
+    *,
+    paging: OffsetParams | None = None,
+    expected_revision: int | None = None,
+) -> Governance:
+    paging = paging or OffsetParams(limit=50, offset=0)
     if not jobs.active:
         raise KeyError
     head = _head(jobs.conn, jobs.kb_id)
@@ -199,18 +209,26 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
     args: dict[str, object] = {"kb": jobs.kb_id, "job": build, "kind": kind, "item": target}
     rows = _fetch_all(
         jobs.conn,
-        """SELECT revision,state,actor_uuid,
-        SYS_EXTRACT_UTC(created_at) AS created_at,edit_json
-        FROM rag_kb_graph_edits WHERE knowledge_base_id=:kb AND build_id=:job
+        # 途中のページでも最新の下書きと版を同一の読み取りで確定する。
+        """SELECT revision,state,actor_uuid,created_at,edit_json,history_total FROM (
+          SELECT revision,state,actor_uuid,SYS_EXTRACT_UTC(created_at) AS created_at,edit_json,
+            ROW_NUMBER() OVER (ORDER BY revision DESC) AS pos, COUNT(*) OVER () AS history_total
+          FROM rag_kb_graph_edits WHERE knowledge_base_id=:kb AND build_id=:job
             AND item_kind=:kind AND item_id=:item
-        ORDER BY revision DESC FETCH FIRST 50 ROWS ONLY""",
-        args,
+        ) WHERE pos=1 OR (pos>:first_pos AND pos<=:last_pos) ORDER BY revision DESC""",
+        {**args, "first_pos": paging.offset, "last_pos": paging.end},
     )
     history = [
         EditRevision.model_validate({**r, "edit": _json_loads(r["edit_json"])}) for r in rows
     ]
     revision = history[0].revision if history else 0
     draft = history[0].edit if history and history[0].state == "REVIEW" else None
+    if (paging.offset or expected_revision is not None) and expected_revision != revision:
+        raise BuildConflict
+    latest_actor = history[0].actor_uuid if history else None
+    total = _int_value(rows[0].get("history_total", len(rows))) if rows else 0
+    if paging.offset:
+        history = history[1:]
     active = _fetch_one(
         jobs.conn,
         """SELECT edit_json FROM rag_kb_graph_edits
@@ -293,7 +311,7 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
                     )
                 )
         current_type = (draft or published or GraphEdit()).type_id
-        suggested = bool(edge and edge.mapping and draft and history[0].actor_uuid == MAPPING_ACTOR)
+        suggested = bool(edge and edge.mapping and draft and latest_actor == MAPPING_ACTOR)
         return Governance(
             assessment_context=assessment_context,
             directed=directions.get(current_type, True)
@@ -325,6 +343,7 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
             published=published,
             draft=draft,
             history=history,
+            history_total=total,
         )
     jobs._writing()
     if request.expected_revision != revision:

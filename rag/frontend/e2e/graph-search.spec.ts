@@ -1445,3 +1445,52 @@ test("Select AI に対応する対象がなければ案内しない", async ({ p
   await page.locator("#graph-kb").click();
   await expect(page.getByText(/Select AI/)).toHaveCount(0);
 });
+
+test("訂正履歴の 51 件目と先頭を移動しても編集中の値は変えず、版が変われば伏せる", { tag: "@responsive" }, async ({ page }) => {
+  await setupGraphSearch(page);
+  const offsets: number[] = [];
+  let changed = false;
+  let updated = false;
+  await page.route("**/graph/governance?item_id=**", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(route.request().method()).toBe("GET");
+    const offset = Number(params.get("offset"));
+    if (params.has("offset")) expect(params.get("expected_revision")).toBe("51");
+    if (params.has("offset")) offsets.push(offset);
+    if (changed && !params.has("offset")) updated = true;
+    const history = Array.from({ length: Math.min(50, 51 - offset) }, (_, i) => ({
+      revision: (updated ? 52 : 51) - offset - i, state: "PUBLISHED", created_at: "2026-06-15T00:00:00Z",
+      actor_display_name: "合成の編集者", edit: { aliases: [], name: "合成の変更 #" + ((updated ? 52 : 51) - offset - i) },
+    }));
+    return route.fulfill({ json: apiEnvelope({
+      item_id: "n0", kind: "node", build_id: changed && !updated ? "build-b" : "build-a", revision: updated ? 52 : 51,
+      publication: "manual", types: [], history_total: updated ? 52 : 51, history, draft: null, published: null,
+    }) });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "全体を表示" }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await page.getByRole("button", { name: "訂正と履歴" }).click();
+  const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
+  await dialog.locator("#edit-name").fill("編集中の名称");
+  await expect(dialog.getByText("合成の変更 #51", { exact: true })).toBeVisible();
+  const next = dialog.getByRole("button", { name: "次へ", exact: true });
+  await next.click();
+  await expect(dialog.getByText("合成の変更 #1", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("合成の変更 #51", { exact: true })).toHaveCount(0);
+  await expect(next).toBeDisabled();
+  await expectNoPageOverflow(page);
+  await dialog.getByRole("button", { name: "前へ", exact: true }).click();
+  await expect(dialog.getByText("合成の変更 #51", { exact: true })).toBeVisible();
+  await expect(dialog.locator("#edit-name")).toHaveValue("編集中の名称");
+  changed = true;
+  await next.click();
+  await expect(dialog.getByText("合成の編集者", { exact: false })).toHaveCount(0);
+  await expect(dialog.locator("#edit-name")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "再試行" }).click();
+  await expect(dialog.getByText("合成の変更 #52", { exact: true })).toBeVisible();
+  expect(offsets).toEqual([50, 0, 50]);
+});
