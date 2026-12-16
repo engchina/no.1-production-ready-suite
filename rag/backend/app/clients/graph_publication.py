@@ -28,7 +28,7 @@ from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope
 from app.rag.graph_type_policy import Entity, Relation, TypeReview, review_types
 from app.schemas.document import DocumentChunkView
 from app.schemas.graph_governance import MAPPING_ACTOR, GraphEdit
-from app.schemas.graph_jobs import GraphBuild
+from app.schemas.graph_jobs import GraphBuild, GraphEstimate
 
 
 class Inputs(Protocol):
@@ -274,25 +274,12 @@ def _stage_drafts(jobs: GraphJobs, build: str, drafts: dict[int, str]) -> None:
     )
 
 
-def _publish(
-    jobs: GraphJobs,
-    build_id: str,
-    load_inputs: Loader,
-    restore: str | None,
-    acknowledge: str | None,
-) -> GraphBuild:
+def review_scope(
+    jobs: GraphJobs, build_id: str, inputs: Inputs, *, lock: bool
+) -> tuple[GraphSourceScope, dict[str, object]]:
+    """抽出元の所有者を照合し、公開するときだけ状態をロックする。"""
     conn = jobs.conn
     binds = {"kb": jobs.kb_id, "job": build_id}
-    build = jobs.get(build_id)
-    if build.state == "PUBLISHED" and _fetch_one(
-        conn,
-        "SELECT generation FROM rag_kb_graph_heads WHERE knowledge_base_id=:kb AND build_id=:job",
-        binds,
-    ):
-        return build
-    if not jobs.active or build.state != "REVIEW":
-        raise BuildConflict
-    inputs = load_inputs(conn, knowledge_base_id=jobs.kb_id, build_id=build_id)
     candidate = _fetch_one(
         conn,
         """SELECT b.graph_name,b.expected_generation,b.manifest_digest,
@@ -301,7 +288,8 @@ def _publish(
             AND c.revision=b.config_revision
         JOIN rag_knowledge_bases k ON k.knowledge_base_id=b.knowledge_base_id
         WHERE b.knowledge_base_id=:kb AND b.build_id=:job AND b.state='REVIEW'
-        FOR UPDATE OF b.state""",
+        """
+        + ("FOR UPDATE OF b.state" if lock else ""),
         binds,
     )
     if (
@@ -330,8 +318,12 @@ def _publish(
     scope = GraphSourceScope(
         inputs.tenant_id_hash, jobs.kb_id, build_id, str(candidate["owner_name"]), name + "_S", 1
     )
-    drafts = _materialize(conn, scope, inputs)
-    # 物化中に所属・解析結果・設定・公開先が変わった場合にも旧版を維持する。
+    return scope, candidate
+
+
+def verify_review(
+    jobs: GraphJobs, build: GraphBuild, candidate: dict[str, object]
+) -> GraphEstimate:
     current = jobs.preview()
     if (
         not current.document_count
@@ -341,6 +333,32 @@ def _publish(
         or current.manifest_digest != candidate["manifest_digest"]
     ):
         raise BuildConflict
+    return current
+
+
+def _publish(
+    jobs: GraphJobs,
+    build_id: str,
+    load_inputs: Loader,
+    restore: str | None,
+    acknowledge: str | None,
+) -> GraphBuild:
+    conn = jobs.conn
+    binds = {"kb": jobs.kb_id, "job": build_id}
+    build = jobs.get(build_id)
+    if build.state == "PUBLISHED" and _fetch_one(
+        conn,
+        "SELECT generation FROM rag_kb_graph_heads WHERE knowledge_base_id=:kb AND build_id=:job",
+        binds,
+    ):
+        return build
+    if not jobs.active or build.state != "REVIEW":
+        raise BuildConflict
+    inputs = load_inputs(conn, knowledge_base_id=jobs.kb_id, build_id=build_id)
+    scope, candidate = review_scope(jobs, build_id, inputs, lock=True)
+    drafts = _materialize(conn, scope, inputs)
+    # 物化中に所属・解析結果・設定・公開先が変わった場合にも旧版を維持する。
+    current = verify_review(jobs, build, candidate)
     if (
         _execute_count(
             conn,

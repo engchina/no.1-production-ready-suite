@@ -11,11 +11,13 @@ from starlette.concurrency import run_in_threadpool
 from app.clients.graph_dispatch import prepare, reconcile
 from app.clients.graph_draft_review import DraftReview
 from app.clients.graph_hidden import HiddenReview
+from app.clients.graph_inspection import inspect_build
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_overview import overview
 from app.clients.oracle import OracleClient
 from app.rag.graph_dispatch import cleanup, publish_review, schedule
 from app.schemas.common import ApiResponse, Page
+from app.schemas.graph_inspection import GraphInspection
 from app.schemas.graph_jobs import BuildConfirmation, FullBuild, GraphBuild, GraphEstimate
 from app.schemas.graph_overview import GraphOverview
 from app.security.user_names import user_display_names
@@ -75,6 +77,11 @@ async def list_builds(
 @router.get("/builds/{build_id}")
 async def read_build(knowledge_base_id: str, build_id: str) -> ApiResponse[GraphBuild]:
     return await _run(knowledge_base_id, lambda jobs: jobs.get(build_id))
+
+
+@router.get("/builds/{build_id}/inspection")
+async def inspect_candidate(knowledge_base_id: str, build_id: str) -> ApiResponse[GraphInspection]:
+    return await _run(knowledge_base_id, lambda jobs: inspect_build(jobs, build_id))
 
 
 @router.post("/builds")

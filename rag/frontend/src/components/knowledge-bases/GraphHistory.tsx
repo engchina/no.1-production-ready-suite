@@ -13,6 +13,7 @@ import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
+import { GraphInspection } from "./GraphInspection";
 import { graphPath, graphPost, type Build } from "./kb-graph";
 
 const status: Record<Build["state"], StatusVariant> = {
@@ -123,6 +124,7 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
             { key: "state", header: t("knowledgeBases.graph.state"), render: (row) => <>
               <StatusBadge variant={status[row.state]} icon label={t(`knowledgeBases.graph.state.${row.state}`)} />
               {(canPublish(row) || canCancel(row)) && <div className="mt-2 flex flex-wrap gap-2">
+                {canPublish(row) && <GraphInspection key={row.build_id} id={id} build={row.build_id} disabled={action.isPending} />}
                 {canPublish(row) && <Button type="button" icon={Upload} disabled={action.isPending}
                   onClick={() => void execute(row, "publish")}>{t("knowledgeBases.graph.publish")}</Button>}
                 {canCancel(row) && <Button type="button" variant="secondary" icon={X} disabled={action.isPending}
