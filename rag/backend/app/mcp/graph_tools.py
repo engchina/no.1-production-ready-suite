@@ -22,6 +22,7 @@ from app.db_read_failures import read_or_raise
 from app.mcp import MCP_OUTPUT_SCHEMA_VERSION
 from app.mcp.file_selection import FileSelection
 from app.mcp.profile_scope import ProfileScope, check_search, within_profile_scope
+from app.rag.file_review import scoped_filters
 from app.rag.graph_search import SearchLimits, _Index, search_graph
 from app.rag.input_guardrail import check_question_text
 from app.rag.rate_limit import enforce_rate_limit
@@ -129,7 +130,19 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
     keys = list(available) if requested is None else list(dict.fromkeys(requested))
     if not set(keys).issubset(available):
         raise KeyError
-    graph = _within_files(load_authorized_graph(conn, knowledge_base_ids=keys), args.file_selection)
+    selection = args.file_selection
+    filters = (
+        scoped_filters({}, selection.include, selection.exclude)
+        if selection and (selection.include or selection.exclude)
+        else {}
+    )
+
+    def load() -> AuthorizedGraph:
+        # 読取上限の適用前と取得後の両方で、同じ資料の範囲を確認する。
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys, filters=filters)
+        return _within_files(graph, selection)
+
+    graph = load()
     request = GraphSearchRequest(profile_id=profile, kb_ids=keys)
     if (
         requested
@@ -180,9 +193,7 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
         result.paths = found.paths
         result.truncated = found.truncated
     # 対象外のファイルだけが変わっても応答は変えない。
-    current = _within_files(
-        load_authorized_graph(conn, knowledge_base_ids=keys), args.file_selection
-    )
+    current = load()
     if current != graph or not set(keys).issubset(get_profile_scope(conn, profile)):
         raise KeyError
     if estimate_input_tokens(result.model_dump_json()) > SOURCE_TEXT_RESPONSE_BUDGET_TOKENS:

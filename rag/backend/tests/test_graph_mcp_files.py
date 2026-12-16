@@ -1,0 +1,60 @@
+"""利用者が選んだ資料の範囲を、Graph の取得上限より先に適用する。"""
+
+import json
+from unittest.mock import Mock
+
+import pytest
+
+from app.clients import graph_authorized as auth
+from app.mcp import graph_tools as tools
+from app.mcp.file_selection import FileSelection
+
+
+@pytest.mark.parametrize("edge", [False, True])
+def test_document_selection_applies_before_complete_item_count_and_limit(
+    monkeypatch: pytest.MonkeyPatch, edge: bool
+) -> None:
+    fetch = Mock(return_value=[])
+    monkeypatch.setattr(auth, "_fetch_all", fetch)
+    filters = {
+        "include_document_ids": json.dumps(["doc-a", "doc-b"]),
+        "exclude_document_ids": json.dumps(["doc-b"]),
+    }
+    auth._rows(Mock(), "kb", "job", filters, edge=edge, remaining=2, node_ids=(1, 2))
+    _, sql, binds = fetch.call_args.args
+    for key in filters:
+        assert binds[key] == filters[key] and "doc-a" not in sql
+        assert (
+            sql.index(f":{key}")
+            < sql.index("AS visible_count")
+            < sql.index("FETCH FIRST :row_limit")
+        )
+    assert "visible_count=ref_count" in sql
+
+
+@pytest.mark.parametrize("required_only", [True, False])
+def test_read_and_recheck_use_identical_selection(
+    monkeypatch: pytest.MonkeyPatch, required_only: bool
+) -> None:
+    monkeypatch.setattr(tools, "get_profile_scope", lambda *args: {"kb": "合成"})
+    load = Mock(return_value=auth.AuthorizedGraph((), (), False))
+    monkeypatch.setattr(tools, "load_authorized_graph", load)
+    selected = (
+        FileSelection(required=["doc-c"])
+        if required_only
+        else FileSelection(
+            include=["doc-b", "doc-a", "doc-b"], exclude=["doc-a"], required=["doc-c"]
+        )
+    )
+    tools._read(
+        Mock(), tools.Search(search_answer_profile_id="p", query="合成", file_selection=selected)
+    )
+    assert load.call_count == 2
+    for call in load.call_args_list:
+        assert call.kwargs["knowledge_base_ids"] == ["kb"]
+        filters = call.kwargs.get("filters") or {}
+        if required_only:
+            assert not filters
+        else:
+            assert json.loads(filters["include_document_ids"]) == ["doc-a", "doc-b"]
+            assert json.loads(filters["exclude_document_ids"]) == ["doc-a"]
