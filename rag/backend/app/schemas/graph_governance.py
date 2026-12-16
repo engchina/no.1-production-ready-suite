@@ -52,3 +52,17 @@ class Governance(BaseModel):
     published: GraphEdit | None
     draft: GraphEdit | None
     history: list[EditRevision]
+
+
+class ChangedItem(BaseModel):
+    item_id: ItemKey
+    kind: Literal["node", "edge"]
+    label: str
+    hidden: bool
+    has_draft: bool
+    revision: int
+
+
+class Changes(BaseModel):
+    items: list[ChangedItem]
+    partial: bool

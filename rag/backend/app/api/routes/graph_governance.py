@@ -3,9 +3,9 @@
 from fastapi import APIRouter
 
 from app.api.routes.knowledge_graph_builds import _run
-from app.clients.graph_governance import governance
+from app.clients.graph_governance import changes, governance
 from app.schemas.common import ApiResponse
-from app.schemas.graph_governance import Governance, ItemKey, PublishEdit, SaveEdit
+from app.schemas.graph_governance import Changes, Governance, ItemKey, PublishEdit, SaveEdit
 
 router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph/governance")
 
@@ -27,3 +27,8 @@ async def publish(knowledge_base_id: str, request: PublishEdit) -> ApiResponse[G
     return await _run(
         knowledge_base_id, lambda jobs: governance(jobs, request.item_id, request), write=True
     )
+
+
+@router.get("/changes")
+async def list_changes(knowledge_base_id: str) -> ApiResponse[Changes]:
+    return await _run(knowledge_base_id, changes, write=True)

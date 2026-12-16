@@ -16,7 +16,9 @@ from app.schemas.graph_search import GraphSearchRequest
 from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
 
 
-@pytest.mark.parametrize(("method", "suffix"), [("GET", ""), ("POST", ""), ("POST", "/publish")])
+@pytest.mark.parametrize(
+    ("method", "suffix"), [("GET", "/changes"), ("GET", ""), ("POST", ""), ("POST", "/publish")]
+)
 def test_only_managers_can_review(method: str, suffix: str) -> None:
     endpoint = "/knowledge-bases/{knowledge_base_id}/graph/governance" + suffix
     assert permission_for_route(method, endpoint) == frozenset({KNOWLEDGE_BASES_MANAGE})
@@ -107,3 +109,41 @@ def test_invalid_edit_is_not_written(db: Mock, edit: GraphEdit) -> None:
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, db.key, request)
     db.insert.assert_not_called()
+
+
+def test_changes_include_only_authorized_items(db: Mock) -> None:
+    db.revisions.return_value = [
+        dict(item_kind="n", item_id=1, revision=1, last_state="REVIEW", hidden=None)
+    ]
+    result = store.changes(db.jobs)
+    assert result.items[0].has_draft and result.items[0].item_id == db.key
+    assert db.revisions.call_args.args[2]["ids"] == '[["n", 1]]'
+
+
+def test_strict_correction_must_preserve_relation_endpoints(
+    db: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from app.clients.graph_authorized import AuthorizedEdge
+    from app.rag.graph_build_config import EntityType, RelationType
+
+    config = GraphBuildConfig(
+        schema_version=1,
+        mode="strict",
+        entity_types=(EntityType(id="a", name="A"), EntityType(id="b", name="B")),
+        relation_types=(
+            RelationType(id="r", name="link", source_types=("a",), target_types=("b",)),
+        ),
+    )
+    first = replace(_node(), type_name="A", type_id="a")
+    second = replace(_node(), item_id=2, type_name="B", type_id="b")
+    edge = AuthorizedEdge("kb", "kb", "b", 1, "r", "link", first.evidence, 1, 2)
+    graph = AuthorizedGraph((first, second), (edge,), False)
+    db.visible.return_value = {"n": 3}
+    monkeypatch.setattr(store, "_read", Mock(return_value=graph))
+    store._check_types(db.jobs, "b", config, graph)
+    changed = replace(graph, nodes=(replace(first, type_name="B", type_id="b"), second))
+    monkeypatch.setattr(store, "_read", Mock(return_value=changed))
+    with pytest.raises(BuildConflict):
+        store._check_types(db.jobs, "b", config, graph)

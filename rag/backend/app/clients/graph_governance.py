@@ -1,5 +1,7 @@
 """公開版と原文の認可を確認してから修正を追記する。"""
 
+import json
+
 from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
 from app.clients.graph_job_store import BuildConflict, GraphJobs
@@ -17,6 +19,8 @@ from app.rag.graph_search import _id
 from app.rag.graph_source_evidence import GraphSourceScope
 from app.rag.graph_type_policy import Entity, Relation, review_types
 from app.schemas.graph_governance import (
+    ChangedItem,
+    Changes,
     EditRevision,
     EditType,
     Governance,
@@ -78,8 +82,14 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
     build = str(head["build_id"])
     if request and (request.build_id != build or request.item_id != key):
         raise BuildConflict
-    graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000), original=True)
-    target = _target(graph, key)
+    budget = _Budget(2000)
+    graph = _read(jobs.conn, jobs.kb_id, {}, budget, original=True)
+    try:
+        target = _target(graph, key)
+    except KeyError as exc:
+        if graph.partial or budget.remaining <= 0:
+            raise BuildConflict from exc
+        raise
     kind = key[0]
     args: dict[str, object] = {"kb": jobs.kb_id, "job": build, "kind": kind, "item": target}
     rows = _fetch_all(
@@ -161,3 +171,50 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
     ):
         _check_types(jobs, build, config, graph)
     return governance(jobs, key)
+
+
+def changes(jobs: GraphJobs) -> Changes:
+    """非表示にした関係も、現行版の全出典を読める管理者だけが再確認できる。"""
+    if not jobs.active:
+        raise KeyError
+    budget = _Budget(2000)
+    graph = _read(jobs.conn, jobs.kb_id, {}, budget, original=True)
+    partial = graph.partial or budget.remaining <= 0
+    if not graph.nodes:
+        return Changes(items=[], partial=partial)
+    names = {n.item_id: n.title for n in graph.nodes}
+    labels = {("n", n.item_id): (_id(n, "n", n.item_id), n.title) for n in graph.nodes}
+    for e in graph.edges:
+        labels["e", e.item_id] = (
+            _id(e, "e", e.item_id),
+            f"{names[e.source_id]} → {names[e.target_id]}",
+        )
+    rows = _fetch_all(
+        jobs.conn,
+        """SELECT e.item_kind,e.item_id, MAX(e.revision) AS revision,
+        MAX(e.state) KEEP (DENSE_RANK LAST ORDER BY e.revision) AS last_state,
+        MAX(CASE WHEN e.state='PUBLISHED' THEN JSON_VALUE(e.edit_json,'$.hidden') END)
+        KEEP (DENSE_RANK LAST ORDER BY CASE WHEN e.state='PUBLISHED' THEN e.revision ELSE 0 END)
+        AS hidden
+        FROM rag_kb_graph_edits e JOIN JSON_TABLE(:ids,'$[*]' COLUMNS
+           (kind VARCHAR2(1) PATH '$[0]',num NUMBER PATH '$[1]')) x
+           ON x.kind=e.item_kind AND x.num=e.item_id
+        WHERE e.knowledge_base_id=:kb AND e.build_id=:job
+        GROUP BY e.item_kind,e.item_id ORDER BY MAX(e.created_at) DESC,e.item_kind,e.item_id""",
+        {"kb": jobs.kb_id, "job": graph.nodes[0].build_id, "ids": json.dumps(list(labels))},
+    )
+    items = []
+    for row in rows:
+        kind = str(row["item_kind"])
+        key, label = labels[kind, _int_value(row["item_id"])]
+        items.append(
+            ChangedItem(
+                item_id=key,
+                kind="node" if kind == "n" else "edge",
+                label=label,
+                hidden=row["hidden"] == "true",
+                has_draft=row["last_state"] == "REVIEW",
+                revision=_int_value(row["revision"]),
+            )
+        )
+    return Changes(items=items, partial=partial)
