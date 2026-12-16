@@ -214,3 +214,97 @@ test("非公開の件数は不明と表示し、JSON の構文エラーと版の
   expect(scenario.previews).toMatchObject([{ settings: { config: { schema_version: 1 }, display: { roles: [] } } }]);
   expect(changes).toHaveLength(0);
 });
+
+async function setupTrial(page: Page) {
+  const state = await setupGraph(page);
+  const { root } = state;
+  const runs: Record<string, unknown>[] = [];
+  const response = { stale: false, fail: false };
+  const docs = ["A", "B", "C", "D"].map((document_id) => ({ document_id, title: `合成文書 ${document_id}` }));
+  let plan = {};
+  await page.route("**/api/knowledge-bases/kb-a/graph/*", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
+    if (path.endsWith("/trial-documents")) return ok({ items: docs, total: docs.length, has_next: false });
+    if (path.endsWith("/trial-estimates")) {
+      plan = { ...req.postDataJSON(), chunk_count: 1, characters: 100, config_revision: response.stale ? 4 : 3,
+        extraction_model: "model-a", embedding_model: null, sampled: true, digest: "a".repeat(64) };
+      return ok(plan);
+    }
+    if (path.endsWith("/suggestions") || path.endsWith("/previews")) {
+      runs.push(req.postDataJSON());
+      if (response.fail) return route.fulfill({ status: 503, json: { data: null, error_messages: ["合成"], warning_messages: [] } });
+      return ok({ estimate: plan, truncated: false, cleanup_pending: false,
+        entities: ["組織", "役割", "役割", "製品"].map((type_name, id) => ({ id, title: `合成項目 ${id}`, type_name, allowed: true, refs: [1] })),
+        relations: [{ id: 1, source: 0, target: 1, type_name: "担当", allowed: true, refs: [1] }],
+        sources: [{ id: 1, document_id: "A", text: "合成原文の例です。" }] });
+    }
+    return route.fallback();
+  });
+  await root.locator("summary").first().click();
+  const trial = root.getByTestId("graph-trials");
+  await trial.locator("summary").first().click();
+  const button = (name: string) => trial.getByRole("button", { name, exact: true });
+  const accept = trial.getByRole("switch");
+  const run = button("試行を開始");
+  return { ...state, runs, response, trial, button, accept, run };
+}
+
+test("Graph の型を費用の確認後だけ提案し、選んだ型だけを保存する", { tag: "@responsive" }, async ({ page }) => {
+  const { root, changes, trial, runs, button, accept, run } = await setupTrial(page);
+  const suggest = button("型の候補を探す");
+  await expect(suggest).toBeDisabled();
+  for (const name of ["A", "B", "C"]) await button(`合成文書 ${name}`).click();
+  await expect(button("合成文書 D")).toBeDisabled();
+  await suggest.click();
+  await expect(run).toBeDisabled();
+  await accept.click();
+  await button("キャンセル").click();
+  await expect(run).toHaveCount(0);
+  expect(runs).toHaveLength(0);
+  await suggest.click();
+  await expect(run).toBeDisabled();
+  await accept.click();
+  await run.click();
+  const apply = button("選んだ型を設定に反映");
+  await expect(apply).toBeDisabled();
+  expect(runs).toEqual([{ document_ids: ["A", "B", "C"], digest: "a".repeat(64), request_key: expect.any(String), accept_unknown_cost: true }]);
+  await expect(button("組織")).toHaveCount(0);
+  await expect(button("役割")).toHaveCount(1);
+  await button("役割").click();
+  await button("担当").click();
+  await trial.getByTestId("graph-trial-results").locator("summary").first().click();
+  await expect(trial.getByText("合成原文の例です。").first()).toBeVisible();
+  await expectNoPageOverflow(page);
+  await apply.click();
+  expect(changes).toHaveLength(0);
+  await root.getByRole("button", { name: "保存", exact: true }).click();
+  await expect.poll(() => changes.length).toBe(1);
+  expect(changes[0]).toMatchObject({ config: {
+    entity_types: [{ name: "組織" }, { name: "役割" }], relation_types: [{ name: "担当", directed: true }],
+  } });
+});
+
+test("Graph の試行で版と対象の変更時には再確認し、通信エラーでは再送しない", { tag: "@responsive" }, async ({ page }) => {
+  const { response, runs, trial, button, accept, run } = await setupTrial(page);
+  const preview = button("保存済みの設定で試す");
+  await button("合成文書 A").click();
+  response.stale = true;
+  await preview.click();
+  await expect(trial.getByText(/設定が変わりました/)).toBeVisible();
+  await expect(run).toHaveCount(0);
+  response.stale = false;
+  await preview.click();
+  await accept.click();
+  await button("合成文書 B").click();
+  await expect(run).toHaveCount(0);
+  await preview.click();
+  await expect(run).toBeDisabled();
+  response.fail = true;
+  await accept.click();
+  await run.click();
+  await expect(trial.getByText(/試行結果を取得できません/)).toBeVisible();
+  await expect(run).toHaveCount(0);
+  expect(runs).toHaveLength(1);
+});
