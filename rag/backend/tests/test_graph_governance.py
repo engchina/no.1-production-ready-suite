@@ -263,3 +263,16 @@ def test_cannot_merge_edge_into_an_entity(db: Mock, monkeypatch: pytest.MonkeyPa
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, key, action)
     db.insert.assert_not_called()
+
+
+def test_new_alias_without_source_is_not_saved(db: Mock) -> None:
+    request = SaveEdit(
+        expected_publication="manual",
+        item_id=db.key,
+        build_id="b",
+        expected_revision=0,
+        edit=GraphEdit(aliases=["新しい呼称"]),
+    )
+    with pytest.raises(BuildConflict):
+        store.governance(db.jobs, db.key, request)
+    db.insert.assert_not_called()

@@ -73,7 +73,17 @@ def test_ambiguity_is_not_resolved_by_read_limits(monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.mark.parametrize(
-    "case", ["published", "existing", "changed_config", "expired", "limit", "merge"]
+    "case",
+    [
+        "published",
+        "existing",
+        "changed_config",
+        "expired",
+        "limit",
+        "merge",
+        "bad_proof",
+        "changed_source",
+    ],
 )
 def test_only_prior_published_edits_can_be_suggested(
     case: str, monkeypatch: pytest.MonkeyPatch
@@ -120,6 +130,12 @@ def test_only_prior_published_edits_can_be_suggested(
             budget.remaining = 0
         if case == "expired" and previous_build:
             return AuthorizedGraph((), (), False)
+        if case == "changed_source" and not previous_build:
+            now = _graph("new")
+            a, b = now.nodes
+            return replace(
+                now, nodes=(replace(a, evidence=(replace(a.evidence[0], text="更新"),)), b)
+            )
         return _graph(previous_build or "new")
 
     monkeypatch.setattr(matches, "_read", read)
@@ -131,13 +147,20 @@ def test_only_prior_published_edits_can_be_suggested(
         if ("n", 1) in keys and (published or case == "existing"):
             if case == "merge":
                 return {("n", 1): GraphEdit(merge_into="n_" + "a" * 64)}
-            return {("n", 1): GraphEdit(name="確認済み")}
+            from app.rag.graph_search import _id
+            from app.schemas.graph_governance import AliasProof
+
+            source = _id(_graph("old").nodes[0], "s", "d", "v", "c")
+            proof = AliasProof(
+                value="原文", source_id=source, scope="document", start=int(case == "bad_proof")
+            )
+            return {("n", 1): GraphEdit(name="確認済み", aliases=["原文"], alias_proofs=[proof])}
         return {}
 
     monkeypatch.setattr(matches, "_edits", edits)
     result = matches.rematch(Mock())
     assert result.partial == (case == "limit")
-    if case in ("published", "merge"):
+    if case in ("published", "merge", "bad_proof"):
         from app.rag.graph_search import _id
 
         assert matches.review_ids(Mock()) == {_id(_graph("new").nodes[0], "n", 1)}
@@ -147,6 +170,9 @@ def test_only_prior_published_edits_can_be_suggested(
         assert len(result.items) == 1
         save = result.items[0].request
         assert save.expected_revision == 0 and save.expected_publication == "manual"
+        assert save.edit.alias_proofs[0].source_id == _id(
+            _graph("new").nodes[0], "s", "d", "v", "c"
+        )
         assert save.build_id == "new" and save.edit.name == "確認済み"
     else:
         assert result.items == []

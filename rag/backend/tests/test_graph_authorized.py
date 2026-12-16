@@ -192,3 +192,34 @@ def test_hidden_edge_and_revision_during_read(db: Mock) -> None:
     db.rows.side_effect = [[_row(1)], []]
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
     assert not graph.nodes and graph.partial
+
+
+def test_proven_aliases_are_separated_and_checked_again(db: Mock) -> None:
+    from app.rag.graph_search import _id
+
+    db.rows.side_effect = [[_row(1)], []]
+    node = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"]).nodes[0]
+    key = _id(node, "s", "d", "v", "c")
+    edit = {
+        "aliases": ["合成", "原文"],
+        "alias_proofs": [
+            {"value": "合成", "scope": "kb", "source_id": key, "start": 0},
+            {"value": "原文", "scope": "document", "source_id": key, "start": 2},
+        ],
+    }
+    db.rows.side_effect = [[_row(1, edit_json=edit)], []]
+    node = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"]).nodes[0]
+    assert node.aliases == ("合成",) and node.document_aliases == (("d", "原文"),)
+    db.rows.side_effect = [
+        [
+            _row(
+                1,
+                edit_json=edit,
+                chunk_text="更新本文",
+                text_sha256=sha256("更新本文".encode()).hexdigest(),
+            )
+        ],
+        [],
+    ]
+    node = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"]).nodes[0]
+    assert not node.aliases and not node.document_aliases
