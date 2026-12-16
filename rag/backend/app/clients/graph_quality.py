@@ -11,7 +11,7 @@ from app.clients.graph_authorized import _Budget, _head, _read
 from app.clients.graph_governance import changes_for_graph
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_rematch import review_ids as _review_ids
-from app.rag.graph_search import SearchLimits, _Index, _normalize
+from app.rag.graph_search import SearchLimits, _id, _Index, _normalize
 from app.schemas.graph_quality import (
     Category,
     Metric,
@@ -31,6 +31,7 @@ class _View:
     pending_reason: Unavailable | None = None
     pending: list[str] = field(default_factory=list)
     original: _Index = field(default_factory=_Index)
+    awaiting: dict[str, QualityItem] = field(default_factory=dict)
 
     def locate(self, key: str) -> tuple[_Index, GraphNode | GraphEdge]:
         # 非表示・統合された項目は確認待ちの修正がある場合だけ元の項目を参照する。
@@ -42,6 +43,8 @@ class _View:
         return index, index.nodes[key] if key.startswith("n_") else index.edges[key]
 
     def describe(self, key: str) -> QualityItem:
+        if key in self.awaiting:
+            return self.awaiting[key]
         index, item = self.locate(key)
         label = (
             item.label
@@ -95,6 +98,20 @@ def _view(jobs: GraphJobs) -> _View:
                 return _View(build, "LIMIT")
             index.load(graph, request, monotonic() + SearchLimits().seconds)
             if original:
+                names = {n.item_id: n.title for n in graph.nodes}
+                for edge in graph.edges:
+                    if edge.requires_proof:
+                        key = _id(edge, "e", edge.item_id)
+                        view.awaiting[key] = QualityItem(
+                            item_id=key,
+                            kind="edge",
+                            directed=edge.directed,
+                            label=(" → " if edge.directed else " ↔ ").join(
+                                (names[edge.source_id], names[edge.target_id])
+                            ),
+                            type_name=edge.type_name,
+                            evidence_count=0,
+                        )
                 edits = changes_for_graph(jobs, graph, partial=False)
                 view.pending = [item.item_id for item in edits.items if item.has_draft]
     except TimeoutError:
@@ -145,6 +162,8 @@ def sources(jobs: GraphJobs, item_id: str, paging: OffsetParams) -> SourcePage:
     view = _view(jobs)
     if view.reason in ("LIMIT", "UNVERIFIABLE"):
         raise BuildConflict
+    if item_id in view.awaiting and item_id in view.pending:
+        return SourcePage(build_id=view.build, **paginate_slice([], paging).model_dump())
     index, item = view.locate(item_id)
     page = paginate_slice([index.evidence[key] for key in item.evidence_ids], paging)
     return SourcePage(build_id=item.build_id, **page.model_dump())

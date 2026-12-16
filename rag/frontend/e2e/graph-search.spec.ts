@@ -635,7 +635,7 @@ async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" |
     return route.fulfill({ json: apiEnvelope({
       item_id: post ? "e1" : "n0", kind: post ? "edge" : "node", build_id: "build-a", revision: writes.length, publication,
       draft: null, published: null, history: [], types: [], entities_only: mode === "entities",
-      manual: post, source_label: "企画部", target_label: "月次報告", relation_label: "承認",
+      manual: post, requires_proof: post && writes.at(-1)?.defer_proof === true, source_label: "企画部", target_label: "月次報告", relation_label: "承認",
       relation_choices: mode === "empty" ? [] : mode === "self" ? [{ label: "企画部", item_id: "n0", excerpt: "" }] : [
         { label: "月次報告", item_id: target, excerpt: "合成データの報告書", allowed_type_ids: mode === "automatic" ? [] : ["approve"] },
         { label: "対象外の組織", item_id: "n_" + "c".repeat(64), excerpt: "ほかの組織", allowed_type_ids: [] },
@@ -1660,3 +1660,76 @@ test("経路の一時障害は経路だけを再試行し、失効時は端点�
   await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
   expect(calls.at(-1)).toEqual(calls[0]);
 });
+
+test("自動公開でも根拠の原文を後から指定する関係は確認待ちにする", { tag: "@responsive" }, async ({ page }) => {
+  const { dialog, review, writes, fill, target } = await setupEdge(page, "automatic");
+  await fill();
+  await dialog.locator("#edge-source").click();
+  await page.getByRole("option", { name: "原文を後から指定する" }).click();
+  await review.click();
+  await expect(dialog.getByText(/原文が未指定/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "保存して公開" })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await dialog.getByRole("button", { name: "下書きに保存" }).click();
+  await expect(dialog.getByText(/下書きを保存しました/)).toBeVisible();
+  await expect(dialog).not.toContainText("企画部は月次報告の内容を確認してから承認します。");
+  expect(writes).toEqual([{ build_id: "build-a", source: "n0", target, source_id: null, defer_proof: true,
+    label: "承認", expected_publication: "automatic", confirmed: true }]);
+  await expectNoPageOverflow(page);
+});
+
+async function setupPendingProof(page: Page, mode: "normal" | "empty" | "conflict") {
+  await setupGraphSearch(page);
+  const writes: Record<string, unknown>[] = [];
+  const row = { item_id: "e0", kind: "edge", label: "企画部 → 月次報告", revision: 1, hidden: false, has_draft: true };
+  const proof = { source_id: "s_" + "a".repeat(64), text: "企画部は月次報告の内容を確認してから承認します。" };
+  await page.route("**/graph/governance**", (route) => {
+    if (route.request().url().endsWith("/changes")) return route.fulfill({ json: apiEnvelope({ items: [row], partial: false }) });
+    if (route.request().method() === "POST") {
+      writes.push(route.request().postDataJSON());
+      if (mode === "conflict") return route.fulfill({ status: 409, json: { data: null, error_messages: ["競合"], warning_messages: [] } });
+    }
+    return route.fulfill({ json: apiEnvelope({ ...row, build_id: "build-a", revision: 1 + writes.length, publication: "automatic",
+      manual: true, source_label: "企画部", target_label: "月次報告", relation_label: "承認",
+      draft: { aliases: [], name: null, type_id: null, description: null, hidden: false }, published: null, history: [], types: [],
+      requires_proof: !writes.length, identifier_sources: writes.length ? [proof] : [], proof_sources: mode === "empty" || writes.length ? [] : [proof],
+    }) });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "訂正した項目" }).click();
+  const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
+  await dialog.getByRole("button", { name: /企画部/ }).click();
+  await expect(dialog.getByRole("heading", { name: "根拠の原文を指定" })).toBeVisible();
+  return { dialog, writes, proof };
+}
+
+for (const mode of ["normal", "empty", "conflict"] as const) {
+  test("確認待ちの関係に原文を指定しても公開は別の操作にする " + mode, { tag: "@responsive" }, async ({ page }) => {
+    const { dialog, writes, proof } = await setupPendingProof(page, mode);
+    const publish = dialog.getByRole("button", { name: "下書きを公開" });
+    await expect(publish).toHaveCount(0);
+    const check = dialog.getByRole("button", { name: "原文を確認", exact: true });
+    if (mode === "empty") {
+      await expect(check).toHaveCount(0);
+      await expect(dialog.getByText(/原文を確認できません/)).toBeVisible();
+      expect(writes).toEqual([]);
+      return;
+    }
+    await expect(check).toBeDisabled();
+    await dialog.locator("#edge-proof-source").click();
+    await page.getByRole("option", { name: /企画部は月次報告/ }).click();
+    await check.click();
+    await expect(dialog.getByText(proof.text, { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+    expect(writes).toEqual([]);
+    await check.click();
+    await dialog.getByRole("button", { name: "原文を指定して下書きに保存" }).click();
+    if (mode === "conflict") await expect(dialog.getByRole("button", { name: "再試行" })).toBeVisible();
+    else await expect(publish).toBeEnabled();
+    expect(writes).toEqual([{ build_id: "build-a", item_id: "e0", expected_revision: 1,
+      expected_publication: "automatic", proof_source_id: proof.source_id, edit: {} }]);
+    await expectNoPageOverflow(page);
+  });
+}
