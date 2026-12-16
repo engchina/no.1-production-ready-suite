@@ -4,6 +4,7 @@ import { Play, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { ApiError } from "@/lib/api";
+import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { graphPost, requestKey, type Build, type GraphSettings } from "./kb-graph";
@@ -66,7 +67,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
   const summary = [
     [t("knowledgeBases.graph.prepared"), t("knowledgeBases.graph.ratio", { ready: data.ready_count, total: data.document_count })],
     [t("knowledgeBases.graph.volume"), data.input_characters == null ? t("knowledgeBases.graph.unknown")
-      : t("knowledgeBases.graph.characters", { count: data.input_characters.toLocaleString("ja-JP") })],
+      : t("knowledgeBases.graph.characters", { count: formatNumber(data.input_characters) })],
     [t("knowledgeBases.graph.settings"), t("knowledgeBases.graph.version", { version: settings.revision })],
     [t("knowledgeBases.graph.publication"), t(config.publication === "automatic" ? "knowledgeBases.graph.autoPublish" : "knowledgeBases.graph.manualPublish")],
     [t("knowledgeBases.graph.extractModel"), data.extraction_model ?? t("knowledgeBases.graph.unknown")],
