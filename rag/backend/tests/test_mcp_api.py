@@ -3086,7 +3086,16 @@ def test_graph_tools_check_scope_on_every_read(
         assert not response["isError"], response
         return dict(response["structuredContent"])
 
-    result = call("search", query="合成項目")
+    from unittest.mock import AsyncMock, Mock
+
+    guard = AsyncMock(return_value=Mock(allowed=False, backend_degraded=False))
+    monkeypatch.setattr(graph, "check_question_text", guard)
+    for degraded, code in ((False, 422), (True, 503)):
+        guard.return_value = Mock(allowed=False, backend_degraded=degraded)
+        denied = _call("rag_graph_search", {**args, "query": "合成項目"}, headers)
+        assert denied["structuredContent"]["status"] == code
+    guard.return_value = Mock(allowed=True, backend_degraded=False, sanitized_text="合成項目")
+    result = call("search", query="xxxx")
     assert len(result["nodes"]) == 2 and len(result["edges"]) == 1
     assert "合成原文" not in str(result)
     link = result["edges"][0]
