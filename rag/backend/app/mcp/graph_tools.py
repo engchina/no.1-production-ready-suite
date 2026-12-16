@@ -16,6 +16,7 @@ from app.db_read_failures import read_or_raise
 from app.mcp import MCP_OUTPUT_SCHEMA_VERSION
 from app.mcp.profile_scope import ProfileScope, check_search, within_profile_scope
 from app.rag.graph_search import SearchLimits, _Index, search_graph
+from app.rag.input_guardrail import check_question_text
 from app.rag.rate_limit import enforce_rate_limit
 from app.schemas.graph_search import (
     GraphEdge,
@@ -145,6 +146,11 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
 def graph_tools(request: Request) -> list[McpTool]:
     async def handle(args: Scope) -> Result:
         enforce_rate_limit("search", request)
+        if isinstance(args, Search):
+            checked = await check_question_text(args.query, get_settings())
+            if not checked.allowed or not checked.sanitized_text.strip():
+                raise HTTPException(422, "質問の内容を確認してください。")
+            args = args.model_copy(update={"query": checked.sanitized_text})
 
         async def load() -> Result:
             try:
