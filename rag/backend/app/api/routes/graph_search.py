@@ -276,7 +276,7 @@ async def _retrieve(
     result = response.data
     if result is not None:
         if kb is None and request.profile_id:
-            recorder.graph_proof = graph_run_proof.capture(result)
+            recorder.graph_proof = graph_run_proof.capture(result, request.kb_ids)
         recorder.conditions = {
             "mode": request.mode,
             "strategy": result.strategy,
@@ -590,14 +590,17 @@ async def graph_run_evidence(http_request: Request, run_id: str) -> ApiResponse[
         or not stages.get("graph_proof")
     ):
         raise missing
-    request = GraphSearchRequest(profile_id=profile)
 
     def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
-        keys = _resolve(conn, request, None)
+        proof = graph_run_proof.parse(stages["graph_proof"])
+        keys = proof.select(list(get_profile_scope(conn, profile)))
         if not keys:
             raise KeyError
+        request = GraphSearchRequest(
+            profile_id=profile, kb_ids=keys if proof.selected is not None else None
+        )
         graph = load_authorized_graph(conn, knowledge_base_ids=keys)
-        result = graph_run_proof.restore(graph, stages["graph_proof"])
+        result = graph_run_proof.restore(graph, proof)
         _verify_snapshot(conn, request, None, keys, graph)
         return result
 
