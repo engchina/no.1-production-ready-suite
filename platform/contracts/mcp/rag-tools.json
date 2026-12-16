@@ -1890,6 +1890,47 @@
                 "title": "Evidence Ids",
                 "type": "array"
               },
+              "vector_rank": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Vector Rank"
+              },
+              "same_identity": {
+                "default": false,
+                "title": "Same Identity",
+                "type": "boolean"
+              },
+              "peer_kb_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Kb Id"
+              },
+              "peer_build_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Build Id"
+              },
               "source": {
                 "title": "Source",
                 "type": "string"
@@ -2288,6 +2329,47 @@
                 },
                 "title": "Evidence Ids",
                 "type": "array"
+              },
+              "vector_rank": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Vector Rank"
+              },
+              "same_identity": {
+                "default": false,
+                "title": "Same Identity",
+                "type": "boolean"
+              },
+              "peer_kb_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Kb Id"
+              },
+              "peer_build_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Build Id"
               },
               "source": {
                 "title": "Source",
@@ -2694,6 +2776,47 @@
                 },
                 "title": "Evidence Ids",
                 "type": "array"
+              },
+              "vector_rank": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Vector Rank"
+              },
+              "same_identity": {
+                "default": false,
+                "title": "Same Identity",
+                "type": "boolean"
+              },
+              "peer_kb_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Kb Id"
+              },
+              "peer_build_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Build Id"
               },
               "source": {
                 "title": "Source",
@@ -3110,6 +3233,47 @@
                 },
                 "title": "Evidence Ids",
                 "type": "array"
+              },
+              "vector_rank": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Vector Rank"
+              },
+              "same_identity": {
+                "default": false,
+                "title": "Same Identity",
+                "type": "boolean"
+              },
+              "peer_kb_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Kb Id"
+              },
+              "peer_build_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Build Id"
               },
               "source": {
                 "title": "Source",
@@ -3532,6 +3696,47 @@
                 },
                 "title": "Evidence Ids",
                 "type": "array"
+              },
+              "vector_rank": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Vector Rank"
+              },
+              "same_identity": {
+                "default": false,
+                "title": "Same Identity",
+                "type": "boolean"
+              },
+              "peer_kb_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Kb Id"
+              },
+              "peer_build_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Peer Build Id"
               },
               "source": {
                 "title": "Source",

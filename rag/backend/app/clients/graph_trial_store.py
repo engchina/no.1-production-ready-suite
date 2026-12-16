@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from uuid import uuid4
 
+from app.clients import graph_limits
 from app.clients.graph_candidate import Candidate, build_candidate
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_publication import _evidence, _sources, _type
@@ -17,6 +18,7 @@ from app.clients.oracle import (
     _json_bind,
     _json_input_sizes,
 )
+from app.config import get_settings
 from app.rag.graph_suggestions import suggest_types
 from app.rag.graph_type_policy import Entity, Relation, review_types
 from app.schemas.graph_trials import (
@@ -26,6 +28,7 @@ from app.schemas.graph_trials import (
     RelationPreview,
     Source,
     TrialConfirmation,
+    TrialEstimate,
     TrialResult,
 )
 
@@ -71,10 +74,23 @@ class Trial:
         ):
             raise BuildConflict
 
+        graph_limits.release(conn, knowledge_base_id=self.kb, build_id=self.id)
+
+
+def estimate_trial(jobs: GraphJobs, request: EstimateRequest) -> TrialEstimate:
+    estimate = load(jobs, request).estimate
+    _, policy = graph_limits.policy(jobs.conn, get_settings())
+    if not graph_limits.available(
+        jobs.conn, policy, len(request.document_ids), estimate.characters
+    ):
+        raise BuildConflict
+    return estimate
+
 
 def reserve(jobs: GraphJobs, operation: Operation, request: TrialConfirmation) -> Trial:
     if not jobs.write or not request.accept_unknown_cost:
         raise BuildConflict
+    graph_limits.lock(jobs.conn)
     sample = load(jobs, EstimateRequest(operation=operation, document_ids=request.document_ids))
     if request.digest != sample.estimate.digest:
         raise BuildConflict
@@ -113,6 +129,14 @@ def reserve(jobs: GraphJobs, operation: Operation, request: TrialConfirmation) -
             "token": trial.token,
         },
         input_sizes=_json_input_sizes("usage"),
+    )
+    graph_limits.reserve(
+        jobs.conn,
+        knowledge_base_id=trial.kb,
+        build_id=trial.id,
+        operation=operation,
+        documents=len(request.document_ids),
+        characters=sample.estimate.characters,
     )
     return trial
 

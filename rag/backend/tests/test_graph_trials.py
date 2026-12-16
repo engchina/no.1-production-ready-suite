@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.api.routes import knowledge_graph_trials as api
+from app.clients import graph_limits
 from app.clients import graph_trial_store as store
 from app.clients.graph_job_store import BuildConflict
 from app.clients.graph_trial_inputs import _select
@@ -88,6 +89,7 @@ def test_only_verified_names_and_endpoints_are_returned() -> None:
 
 
 def test_no_execution_for_invalid_approval(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(graph_limits, "lock", Mock())
     jobs = Mock(write=True)
     call = Mock(return_value=Mock(estimate=_estimate()))
     monkeypatch.setattr(store, "load", call)
@@ -218,8 +220,10 @@ def test_first_suggestion_requires_capability_without_saved_revision(
             None,
             {"revision": None},
             {"available": 1},
-            {"ready": 1},
         ]
+    )
+    monkeypatch.setattr(
+        graph_limits, "_fetch_one", Mock(side_effect=[None, None, None, {"ready": 1}])
     )
     monkeypatch.setattr(gate, "_fetch_one", fetch)
     assert gate.execution(jobs) is None
@@ -241,3 +245,65 @@ def test_running_trial_blocks_full_build(monkeypatch: pytest.MonkeyPatch) -> Non
     sql = fetch.call_args.args[1]
     assert "FROM rag_kb_graph_trials" in sql and "lease_until>SYSTIMESTAMP" in sql
     assert estimate.call_args.kwargs["busy"] is True
+
+
+@pytest.mark.parametrize("success", [True, False])
+@pytest.mark.parametrize("operation", ["suggestions", "previews"])
+def test_trial_uses_shared_limits(
+    monkeypatch: pytest.MonkeyPatch, success: bool, operation: str
+) -> None:
+    from typing import cast
+
+    from app.schemas.graph_trials import Operation
+
+    jobs = Mock(write=True, kb_id="kb", actor="actor")
+    limits = Mock()
+    monkeypatch.setattr(store, "graph_limits", limits)
+    monkeypatch.setattr(
+        store,
+        "load",
+        Mock(return_value=Mock(estimate=_estimate().model_copy(update={"operation": operation}))),
+    )
+    monkeypatch.setattr(store, "_execute", Mock())
+    monkeypatch.setattr(store, "_fetch_one", Mock(return_value=None))
+    req = TrialConfirmation(
+        document_ids=["a"], request_key="r" * 32, digest="0" * 64, accept_unknown_cost=True
+    )
+    trial = store.reserve(jobs, cast(Operation, operation), req)
+    limits.lock.assert_called_once_with(jobs.conn)
+    limits.reserve.assert_called_once_with(
+        jobs.conn,
+        knowledge_base_id="kb",
+        build_id=trial.id,
+        operation=operation,
+        documents=1,
+        characters=5,
+    )
+    monkeypatch.setattr(store, "_execute_count", Mock(side_effect=[0, 1]))
+    with pytest.raises(BuildConflict):
+        trial.finish(jobs.conn, success=success)
+    limits.release.assert_not_called()
+    trial.finish(jobs.conn, success=success)
+    limits.release.assert_called_once_with(jobs.conn, knowledge_base_id="kb", build_id=trial.id)
+
+
+def test_exhausted_trial_limit_blocks_estimate_and_execution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = Mock(write=True, kb_id="kb", actor="actor")
+    monkeypatch.setattr(store, "load", Mock(return_value=Mock(estimate=_estimate())))
+    monkeypatch.setattr(store, "_execute", Mock())
+    monkeypatch.setattr(store, "_fetch_one", Mock(return_value=None))
+    monkeypatch.setattr(graph_limits, "lock", Mock())
+    monkeypatch.setattr(graph_limits, "policy", Mock(return_value=(1, Mock())))
+    monkeypatch.setattr(graph_limits, "available", Mock(return_value=False))
+    with pytest.raises(BuildConflict):
+        store.estimate_trial(jobs, EstimateRequest(operation="suggestions", document_ids=["a"]))
+    with pytest.raises(BuildConflict):
+        store.reserve(
+            jobs,
+            "suggestions",
+            TrialConfirmation(
+                document_ids=["a"], request_key="r" * 32, digest="0" * 64, accept_unknown_cost=True
+            ),
+        )

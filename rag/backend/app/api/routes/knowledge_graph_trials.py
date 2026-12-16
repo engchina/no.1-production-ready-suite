@@ -11,8 +11,8 @@ from pr_backend_core.api import OffsetParams, offset_params
 from app.api.routes.knowledge_graph_builds import _run
 from app.clients.graph_candidate_cleanup import reclaim_candidate
 from app.clients.graph_job_store import BuildConflict, GraphJobs
-from app.clients.graph_trial_inputs import documents, load
-from app.clients.graph_trial_store import Trial, extract, pending_cleanup, reserve
+from app.clients.graph_trial_inputs import documents
+from app.clients.graph_trial_store import Trial, estimate_trial, extract, pending_cleanup, reserve
 from app.clients.oracle import OracleClient
 from app.rag.graph_dispatch import _authorized
 from app.schemas.common import ApiResponse, Page
@@ -43,7 +43,7 @@ async def estimate(knowledge_base_id: str, request: EstimateRequest) -> ApiRespo
     pending = await _run(knowledge_base_id, pending_cleanup, write=True)
     for trial_id, tenant in pending.data or []:
         await _cleanup(knowledge_base_id, trial_id, tenant)
-    return await _run(knowledge_base_id, lambda jobs: load(jobs, request).estimate)
+    return await _run(knowledge_base_id, lambda jobs: estimate_trial(jobs, request))
 
 
 async def _cleanup(kb: str, trial_id: str, tenant: str | None) -> bool:
