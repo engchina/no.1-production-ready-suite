@@ -248,7 +248,11 @@ def test_review_evidence_only_available_for_management(monkeypatch: pytest.Monke
         set_audit_request_context,
     )
 
-    query = Mock(return_value=[])
+    # 端点が一つも読めない場合は関係を問い合わせない。読める端点を用意して分岐を検査する。
+    row = {"item_id": 1, "ref_count": 1, "type_id": None, "type_name": None, "title": "合成"}
+    proof = auth.Evidence("d", "set", "c", "合成原文", (), 1, 1)
+    monkeypatch.setattr(auth, "_evidence", Mock(return_value=proof))
+    query = Mock(side_effect=[[row], [], [row], []])
     monkeypatch.setattr(auth, "_fetch_all", query)
     monkeypatch.setattr(
         auth,
