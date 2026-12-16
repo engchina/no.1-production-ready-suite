@@ -14,6 +14,7 @@ import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
+import { GraphReviewConflicts } from "./GraphReviewConflicts";
 import { graphPath } from "./kb-graph";
 
 type Category = "nodes" | "edges" | "duplicates" | "unclassified_nodes" | "unclassified_edges" | "missing_evidence" | "isolated" | "pending";
@@ -35,19 +36,24 @@ export function GraphQuality({ id, onPublish }: Props) {
 
 function QualityList({ id, onPublish }: Props) {
   // 訂正によって対象が一覧から外れても、保存結果は閉じるまで表示する。
+  const [review, setReview] = useState<GovernanceItem | "list">();
   const [editing, setEditing] = useState(false);
   const [category, setCategory] = useState<Category>("nodes");
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
   const url = graphPath(id) + "/governance/quality";
   const query = useQuery({
-    enabled: !editing,
+    enabled: !editing && !review,
     queryKey: ["kb-graph-quality", graphPath(id) + "/governance", category, offset, limit], gcTime: 0, retry: false,
     queryFn: ({ signal }) => request<Quality>(`${url}?category=${category}&limit=${limit}&offset=${offset}`, { signal }),
   });
   function refresh() {
     if (offset) setOffset(0);
     else void query.refetch();
+  }
+  function closeReview() {
+    setReview(undefined);
+    setEditing(false);
   }
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("graph.quality.failed")} onRetry={refresh} />;
   if (query.isPending) return <TimedLoadingState operationKey={url} label={t("knowledgeBases.graph.loading")}>
@@ -61,6 +67,13 @@ function QualityList({ id, onPublish }: Props) {
       <Button size="sm" variant="secondary" icon={RefreshCw} loading={query.isFetching} onClick={refresh}>{t("graph.quality.refresh")}</Button>
     </div>
     {!data.build_id ? <EmptyState title={t("graph.quality.NO_PUBLICATION")} /> : <>
+      <Button variant="secondary" onClick={() => setReview("list")}>{t("graph.conflicts.title")}</Button>
+      {review === "list" ? <GraphReviewConflicts id={id} build={data.build_id} select={setReview}
+        close={closeReview} /> :
+        review && (editing ? <GraphGovernance kbId={id} item={review} onPublish={onPublish}
+          onClose={() => { setEditing(false); setReview("list"); }} /> :
+          <SourceSheet kbId={id} row={review} url={url} build={data.build_id} close={() => setReview("list")}
+            edit={() => setEditing(true)} refresh={closeReview} />)}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {data.metrics.map((m) => {
           const title = t(`graph.quality.${m.category}`);
@@ -114,7 +127,7 @@ function Records({ id, editing, setEditing, url, build, items, label, refresh, o
 }
 
 function SourceSheet({ kbId, row, build, url, close, edit, refresh }: {
-  kbId: string; row: Row; build: string; url: string; close: () => void; edit: () => void; refresh: () => void;
+  kbId: string; row: GovernanceItem & { type_name?: string | null }; build: string; url: string; close: () => void; edit: () => void; refresh: () => void;
 }) {
   const [offset, setOffset] = useState(0);
   const narrow = useMediaQuery("(max-width: 64rem)");
@@ -129,14 +142,17 @@ function SourceSheet({ kbId, row, build, url, close, edit, refresh }: {
   return <SideSheet side={narrow ? "bottom" : "right"} open size="md" title={t("graph.evidence")}
     closeLabel={t("wiki.search.closeDetail")} onClose={query.isError || stale ? refresh : close} initialFocus="dialog">
     <div className="min-h-0 space-y-3 overflow-auto break-all p-4 text-sm">
-      {query.isError ? <ApiErrorState error={query.error} fallback={t("graph.quality.stale")} onRetry={refresh} /> :
+      {query.isError ? <>
+        <ApiErrorState error={query.error} fallback={t("graph.quality.stale")} />
+        <Button variant="secondary" onClick={refresh}>{t("graph.quality.refresh")}</Button>
+      </> :
         !data ? <ListSkeleton rows={3} /> :
           stale ?
             <><Banner severity="warning" title={t("graph.quality.stale")} />
               <Button variant="secondary" onClick={refresh}>{t("graph.quality.refresh")}</Button></> :
             <>
               <h3 className="font-semibold">{row.label}</h3>
-              <p>{t(row.kind === "node" ? "graph.entity" : "graph.relations")} · {row.type_name ?? t("graph.quality.noType")}</p>
+              <p>{t(row.kind === "node" ? "graph.entity" : "graph.relations")}{row.type_name !== undefined && <> · {row.type_name ?? t("graph.quality.noType")}</>}</p>
               <Button variant="secondary" onClick={edit}>{t("graph.corrections")}</Button>
               {!data.items.length && <p>{t("graph.emptyEvidence")}</p>}
               {data.items.map((item) => <article key={item.id} className="space-y-2 border-t border-border pt-3">

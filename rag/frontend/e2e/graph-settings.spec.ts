@@ -584,3 +584,74 @@ test("Graph の品質で訂正した対象が一覧から外れても保存結�
   await sheet.getByRole("button", { name: "詳細を閉じる" }).click();
   await expect(quality.getByText("該当する項目はありません。")).toBeVisible();
 });
+
+async function setupConflicts(page: Page) {
+  const { quality, scenario } = await setupQuality(page);
+  const response = {
+    build_id: "build-a", partial: false, review_incomplete: false,
+    items: [{ label: "自動適用の対象", request: { edit: { name: "以前の修正" } } }],
+    conflicts: [
+      { kind: "node", label: "合成組織 A", reason: "AMBIGUOUS", candidates: [
+        { item_id: "n_1", label: "同名の組織" }, { item_id: "n_2", label: "同名の組織" },
+      ] },
+      { kind: "edge", label: "合成組織 A", reason: "MISSING", candidates: [] },
+      { kind: "edge", label: "長い名称" + "abc123".repeat(18), reason: "CONFIG_CHANGED", candidates: [] },
+    ],
+  };
+  let reads = 0;
+  await page.route("**/graph/governance/rematch", (route) => {
+    reads++;
+    return route.fulfill({ json: apiEnvelope(response) });
+  });
+  await quality.locator("summary").click();
+  const open = quality.getByRole("button", { name: "再構築後の要確認項目" });
+  await expect(open).toBeVisible();
+  expect(reads).toBe(0);
+  return { quality, response, scenario, open, sheet: page.getByRole("dialog") };
+}
+
+test("再構築後の同名候補は現行版の原文を開き、以前の訂正は適用しない", { tag: "@responsive" }, async ({ page }) => {
+  const { open, sheet, scenario } = await setupConflicts(page);
+  await open.click();
+  await expect(sheet.getByText("合成組織 A")).toHaveCount(2);
+  await expect(sheet.getByText(/長い名称/)).toBeVisible();
+  await expect(sheet.getByText(/以前の修正|自動適用の対象/)).toHaveCount(0);
+  await expectNoPageOverflow(page);
+  const read = page.waitForRequest((req) => req.url().includes("sources?item_id=n_2"));
+  await sheet.getByRole("button", { name: /候補 2 の原文/ }).click();
+  expect((await read).method()).toBe("GET");
+  await expect(sheet.getByText(/合成の根拠 1。/)).toBeVisible();
+  await sheet.getByRole("button", { name: "訂正と履歴" }).click();
+  await expect(sheet.getByLabel("訂正後の名前")).toHaveValue("");
+  expect(scenario.corrected).toBe(false);
+  await page.keyboard.press("Escape");
+  await expect(sheet.getByText(/長い名称/)).toBeVisible();
+});
+
+test("再構築後の確認で照合漏れと空を区別し、版の変更時は以前の名前を表示しない", async ({ page }) => {
+  const { open, sheet, response } = await setupConflicts(page);
+  response.build_id = "changed";
+  await open.click();
+  await expect(sheet.getByText(/対象の版や閲覧範囲/)).toBeVisible();
+  await expect(sheet.getByText(/合成組織/)).toHaveCount(0);
+  await sheet.getByRole("button", { name: "品質情報を更新" }).click();
+  response.build_id = "build-a";
+  response.conflicts = [];
+  response.review_incomplete = true;
+  await open.click();
+  await expect(sheet.getByText(/すべての項目を照合/)).toBeVisible();
+  await expect(sheet.getByText(/必要な項目はありません/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  response.review_incomplete = false;
+  await open.click();
+  await expect(sheet.getByText(/必要な項目はありません/)).toBeVisible();
+});
+
+test("再構築後の確認で候補の権限を失うと原文も訂正ボタンも出さない", async ({ page }) => {
+  const { open, sheet, scenario } = await setupConflicts(page);
+  await open.click();
+  scenario.denied = true;
+  await sheet.getByRole("button", { name: /候補 1 の原文/ }).click();
+  await expect(sheet.getByRole("button", { name: "品質情報を更新" })).toBeVisible();
+  await expect(sheet.getByText(/合成の根拠|同名の組織|訂正と履歴/)).toHaveCount(0);
+});
