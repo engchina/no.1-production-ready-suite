@@ -28,6 +28,7 @@ class Metric(BaseModel):
 
 
 class QualityItem(BaseModel):
+    directed: bool = True
     item_id: ItemKey
     kind: Literal["node", "edge"]
     label: str

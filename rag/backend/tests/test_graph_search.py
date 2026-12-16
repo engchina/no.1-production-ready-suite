@@ -202,3 +202,45 @@ def test_exact_names_take_precedence_over_expansion_across_kbs() -> None:
     result = search_graph(graph, Request(question="始点", limit=2))
     assert {n.kb_id for n in result.nodes if n.label == "始点"} == {"A", "B"}
     assert result.truncated
+
+
+@pytest.mark.parametrize("direction", ["in", "out", "both"])
+def test_undirected_traversal_is_symmetric_but_preserves_original_endpoints(direction: str) -> None:
+    from app.rag.graph_search import VectorRanking, _Index
+
+    graph = _graph()
+    graph.edges = graph.edges[:1]
+    graph.edges[0].directed = False
+    keys = _ids(graph)
+    source, target = keys["始点"], keys["分岐甲"]
+    req = Request.model_validate({"direction": direction, "max_hops": 1})
+    for a, b in ((source, target), (target, source)):
+        result = search_graph(
+            graph, req.model_copy(update={"source_id": a, "target_id": b}), operation="paths"
+        )
+        assert [p.nodes for p in result.paths] == [[a, b]]
+        assert [(e.source, e.target, e.directed) for e in result.edges] == [(source, target, False)]
+        result = search_graph(graph, req.model_copy(update={"node_id": a}), operation="neighbors")
+        assert b in [n.id for n in result.nodes]
+    index = _Index()
+    index.load(graph, req, float("inf"))
+    key = next(iter(index.edges))
+    ranked = index.rerank(
+        [], VectorRanking({}, {key: 1}, (1, 1), 60), hybrid=False, direction=direction, hops=1
+    )
+    assert set(ranked) == {source, target}
+    graph.edges[0].target_id = 1
+    loop = _Index()
+    loop.load(graph, req, float("inf"))
+    assert loop.adjacent[source] == [(source, key)]
+
+
+def test_undirected_does_not_restore_invisible_endpoints_or_change_directed_edges() -> None:
+    graph = _graph()
+    graph.edges = graph.edges[:1]
+    ids = _ids(graph)
+    req = Request(source_id=ids["分岐甲"], target_id=ids["始点"], direction="out", max_hops=1)
+    assert not search_graph(graph, req, operation="paths").paths
+    graph.edges[0].directed = False
+    graph.nodes = graph.nodes[1:]
+    assert not search_graph(graph, Request(mode="browse")).edges

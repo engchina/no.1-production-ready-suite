@@ -60,7 +60,9 @@ def _unique(graph: AuthorizedGraph) -> dict[str, tuple[Key, str, str]]:
         source, target = nodes[edge.source_id], nodes[edge.target_id]
         if counts[source] != 1 or counts[target] != 1:
             continue
-        label = f"{names[edge.source_id]} → {names[edge.target_id]}"
+        label = (" → " if edge.directed else " ↔ ").join(
+            (names[edge.source_id], names[edge.target_id])
+        )
         matches["e", edge.item_id] = (
             _fingerprint(edge, "e", source, target),
             _id(edge, "e", edge.item_id),

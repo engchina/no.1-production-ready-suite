@@ -191,3 +191,48 @@ def test_hidden_edge_and_revision_during_read(db: Mock) -> None:
     db.rows.side_effect = [[_row(1)], []]
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
     assert not graph.nodes and graph.partial
+
+
+def test_direction_uses_published_type_and_current_edit(db: Mock) -> None:
+    from app.rag.graph_build_config import RelationType
+
+    settings = GraphConfigData(
+        config=GraphBuildConfig(
+            schema_version=1,
+            mode="guided",
+            entity_types=(EntityType(id="n", name="合成型"),),
+            relation_types=(
+                RelationType(id="r", name="相互", directed=False),
+                RelationType(id="s", name="一方向"),
+            ),
+        ),
+        display=GraphDisplayConfig(),
+        revision=1,
+        display_revision=1,
+    )
+    db.head.return_value.update(
+        config_json=settings.model_dump_json(), config_digest=settings.config.digest
+    )
+    db.rows.side_effect = [
+        [_row(1), _row(2)],
+        [
+            _row(1, source_id=1, target_id=2, type_id="r"),
+            _row(2, source_id=1, target_id=2, type_id="r", edit_json='{"type_id":"s"}'),
+            _row(
+                3,
+                source_id=1,
+                target_id=2,
+                type_id="s",
+                edit_json='{"type_id":"r"}',
+                edge_origin="manual",
+            ),
+            _row(4, source_id=1, target_id=2),
+        ],
+    ]
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
+    assert [(e.directed, e.manual) for e in graph.edges] == [
+        (False, False),
+        (True, False),
+        (False, True),
+        (True, False),
+    ]

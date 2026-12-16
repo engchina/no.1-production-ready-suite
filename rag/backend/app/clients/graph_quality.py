@@ -46,9 +46,12 @@ class _View:
         label = (
             item.label
             if isinstance(item, GraphNode)
-            else f"{index.nodes[item.source].label} → {index.nodes[item.target].label}"
+            else (" → " if item.directed else " ↔ ").join(
+                (index.nodes[item.source].label, index.nodes[item.target].label)
+            )
         )
         return QualityItem(
+            directed=True if isinstance(item, GraphNode) else item.directed,
             item_id=key,
             kind="node" if isinstance(item, GraphNode) else "edge",
             label=label,

@@ -1907,6 +1907,11 @@
                 "title": "Manual",
                 "type": "boolean"
               },
+              "directed": {
+                "default": true,
+                "title": "Directed",
+                "type": "boolean"
+              },
               "same_identity": {
                 "default": false,
                 "title": "Same Identity",
@@ -2350,6 +2355,11 @@
               "manual": {
                 "default": false,
                 "title": "Manual",
+                "type": "boolean"
+              },
+              "directed": {
+                "default": true,
+                "title": "Directed",
                 "type": "boolean"
               },
               "same_identity": {
@@ -2802,6 +2812,11 @@
               "manual": {
                 "default": false,
                 "title": "Manual",
+                "type": "boolean"
+              },
+              "directed": {
+                "default": true,
+                "title": "Directed",
                 "type": "boolean"
               },
               "same_identity": {
@@ -3264,6 +3279,11 @@
               "manual": {
                 "default": false,
                 "title": "Manual",
+                "type": "boolean"
+              },
+              "directed": {
+                "default": true,
+                "title": "Directed",
                 "type": "boolean"
               },
               "same_identity": {
@@ -3732,6 +3752,11 @@
               "manual": {
                 "default": false,
                 "title": "Manual",
+                "type": "boolean"
+              },
+              "directed": {
+                "default": true,
+                "title": "Directed",
                 "type": "boolean"
               },
               "same_identity": {

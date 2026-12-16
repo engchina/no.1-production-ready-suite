@@ -229,13 +229,16 @@ class _Index:
                 source=source,
                 target=target,
                 manual=getattr(edge, "manual", False),
+                directed=getattr(edge, "directed", True),
                 type_id=edge.type_id,
                 type_name=edge.type_name,
                 evidence_ids=self._refs(edge),
             )
-            if request.direction != "in":
+            # 無向の関係では格納時の始点と終点に意味がない。自己ループは一度だけ数える。
+            direction = request.direction if self.edges[key].directed else "both"
+            if direction != "in":
                 self.adjacent[source].append((target, key))
-            if request.direction != "out" and (source != target or request.direction == "in"):
+            if direction != "out" and (source != target or direction == "in"):
                 self.adjacent[target].append((source, key))
         # 各 KB の原文を残し、同一性はこの要求でだけ通れる対称な関係にする。
         remaining = identity_limit
@@ -261,6 +264,7 @@ class _Index:
                         type_name=None,
                         evidence_ids=[first, second],
                         same_identity=True,
+                        directed=False,
                         peer_kb_id=b.kb_id,
                         peer_build_id=b.build_id,
                     )
@@ -288,7 +292,7 @@ class _Index:
                     continue
                 edge.vector_rank = rank
                 for endpoint in (edge.source, edge.target):
-                    if (
+                    if edge.directed and (
                         direction == "out"
                         and endpoint != edge.source
                         or direction == "in"

@@ -64,6 +64,7 @@ class AuthorizedEdge(_Item):
     source_id: int
     target_id: int
     manual: bool = False
+    directed: bool = True
 
 
 @dataclass(frozen=True)
@@ -257,6 +258,7 @@ def _read(
             }
         )
         roles.update(latest.display.for_types(latest.config))
+    directions = {r.id: r.directed for r in settings.config.relation_types}
     type_names = {
         t.id: t.name for t in (*settings.config.entity_types, *settings.config.relation_types)
     }
@@ -324,6 +326,7 @@ def _read(
                             src,
                             tgt,
                             row.get("edge_origin") == "manual",
+                            directions.get(type_id, True) if type_id else True,
                         )
                     )
     current = _head(connection, kb)

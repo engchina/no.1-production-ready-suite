@@ -65,6 +65,7 @@ class EditRevision(BaseModel):
 
 
 class EditType(BaseModel):
+    directed: bool = True
     id: str
     name: str
 
@@ -91,6 +92,7 @@ class Governance(BaseModel):
     item_id: str
     kind: Literal["node", "edge"]
     manual: bool = False
+    directed: bool = True
     relation_label: str | None = None
     source_label: str | None = None
     target_label: str | None = None
