@@ -1,8 +1,12 @@
 import { expect, test, type Page } from "./fixtures/test";
 import { apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth } from "./_helpers";
 
-async function setupGraph(page: Page, options: { conflict?: boolean; readOnly?: boolean; empty?: boolean; initial?: boolean; revoked?: 403 | 404 } = {}) {
+async function setupGraph(page: Page, options: { role?: string; other?: boolean; conflict?: boolean; readOnly?: boolean; empty?: boolean; initial?: boolean; revoked?: 403 | 404 } = {}) {
   await mockLocalAuth(page);
+  if (options.role) await mockAuthUser(page, dbUser({
+    permissions: ["menu.knowledge_bases", options.role === "manager" ? "rag.knowledge_bases.manage" : "rag.graph." + options.role],
+    allowed_knowledge_base_ids: options.role === "manager" ? null : [options.other ? "kb-b" : "kb-a"],
+  }));
   if (options.readOnly) await mockAuthUser(page, dbUser({ permissions: ["menu.knowledge_bases"], allowed_knowledge_base_ids: ["kb-a"] }));
   const now = "2026-06-15T00:00:00Z";
   const kb = {
@@ -76,12 +80,12 @@ async function setupGraph(page: Page, options: { conflict?: boolean; readOnly?: 
   });
   await page.route("**/api/documents**", (route) => route.fulfill({ json: apiEnvelope({ items: [], total: 0, offset: 0, limit: 25 }) }));
   await page.goto("/knowledge-bases/kb-a");
-  await expect(page.getByRole("heading", { level: 1, name: kb.name })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: kb.name })).toBeVisible({ timeout: 15000 });
   return { root: page.getByTestId("knowledge-base-graph-settings"), requests, changes, scenario };
 }
 
-async function setupActions(page: Page, state = "QUEUED") {
-  const { root } = await setupGraph(page);
+async function setupActions(page: Page, state = "QUEUED", role?: string) {
+  const { root } = await setupGraph(page, { role });
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const scenario = { state, mapping: undefined as 0 | 1 | undefined, candidates: 24 as number | undefined, redacted: false, hidden: false, incomplete: false, error: 0, reason: "", revision: 3 };
   await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
@@ -444,8 +448,8 @@ test("再構築で非表示を引き継げないときは再表示に同意す�
   expect(calls.map(({ body }) => body)).toEqual([{}, {}, { restore_unmatched: "b".repeat(64) }]);
 });
 
-async function setupTrial(page: Page) {
-  const state = await setupGraph(page);
+async function setupTrial(page: Page, role?: string) {
+  const state = await setupGraph(page, { role });
   const { root } = state;
   const runs: Record<string, unknown>[] = [];
   const response = { stale: false, fail: false };
@@ -717,4 +721,80 @@ test("再構築後の一覧を取得できない場合は閉じずに再試行�
   await page.route("**/graph/governance/rematch", (route) => route.fulfill({ json: apiEnvelope(response) }));
   await retry.click();
   await expect(sheet.getByRole("button", { name: /候補 2 の原文/ })).toBeVisible();
+});
+
+test("個別の Graph 権限があっても KB の対象外なら Graph を取得しない", async ({ page }) => {
+  const { root, requests } = await setupGraph(page, { role: "edit", other: true });
+  await expect(root).toHaveCount(0);
+  await expect(page.getByTestId("graph-quality")).toHaveCount(0);
+  await expect(page.getByTestId("kb-published-graph")).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+for (const role of ["manager", "edit", "display", "build", "publish", "suggest", "preview"]) {
+  test("Graph 担当ごとの操作と読み出しを分ける " + role, async ({ page }) => {
+    const paths: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/graph/")) paths.push(new URL(req.url()).pathname.split("/graph/")[1]);
+    });
+    const { root, changes } = await setupGraph(page, { role });
+    await root.locator("summary").first().click();
+    await expect(root.getByText("設定の版 3")).toBeVisible();
+    const can = (...keys: string[]) => role === "manager" || keys.includes(role);
+    await expect(root.getByRole("tab", { name: "全件構築" })).toHaveCount(Number(can("build")));
+    await expect(root.getByRole("tab", { name: "構築履歴" })).toHaveCount(Number(can("build", "publish")));
+    await expect(page.getByTestId("graph-quality")).toHaveCount(Number(can("edit", "publish")));
+    await expect(root.getByTestId("graph-trials")).toHaveCount(Number(can("suggest", "preview")));
+    await expect(root.getByText("設定の取り込みと書き出し")).toHaveCount(Number(can("edit")));
+    await expect(root.locator("#graph-mode")).toBeEnabled({ enabled: can("edit") });
+    await expect(root.locator("#graph-publication")).toBeEnabled({ enabled: role === "manager" });
+    await expect(root.locator("#graph-role-entity-a")).toBeEnabled({ enabled: can("display") });
+    await expect(root.getByRole("button", { name: "保存", exact: true })).toHaveCount(Number(can("edit", "display")));
+    expect(paths.filter((p) => !["overview", "config"].includes(p))).toEqual([]);
+    if (role === "display") {
+      await root.locator("#graph-role-entity-a").click();
+      await page.getByRole("option", { name: "詳細（青緑）" }).click();
+      await root.getByRole("button", { name: "保存", exact: true }).click();
+      await expect.poll(() => changes).toMatchObject([{ config: { publication: "automatic", mode: "guided" },
+        display: { roles: [["entity-a", "detail"]] } }]);
+    }
+    await page.getByTestId("kb-published-graph").locator("summary").click();
+    await expect(page.getByRole("button", { name: "訂正した項目" })).toHaveCount(Number(can("edit", "publish")));
+  });
+}
+
+for (const role of ["suggest", "preview"]) {
+  test("Graph の試験のみの担当者は許可した操作だけを実行する " + role, async ({ page }) => {
+    const { button, trial, run, accept, runs } = await setupTrial(page, role);
+    const suggest = role === "suggest";
+    await expect(button(suggest ? "保存済みの設定で試す" : "型の候補を探す")).toHaveCount(0);
+    await button("合成文書 A").click();
+    await button(suggest ? "型の候補を探す" : "保存済みの設定で試す").click();
+    await accept.click();
+    await run.click();
+    await expect(trial.getByTestId("graph-trial-results")).toBeVisible();
+    await expect(button("選んだ型を設定に反映")).toHaveCount(0);
+    expect(runs).toHaveLength(1);
+  });
+}
+
+for (const role of ["build", "publish"]) {
+  test("Graph の構築と公開を別々に許可する " + role, async ({ page }) => {
+    const { root, build, calls } = await setupActions(page, "REVIEW", role);
+    if (role === "build") {
+      await build.click();
+      await expect(root.getByText(/自動では公開されません/)).toBeVisible();
+    }
+    await root.getByRole("tab", { name: "構築履歴" }).click();
+    await expect(root.getByRole("button", { name: role === "publish" ? "公開する" : "取り消す" })).toBeVisible();
+    await expect(root.getByRole("button", { name: role === "publish" ? "取り消す" : "公開する" })).toHaveCount(0);
+    expect([...new Set(calls.map((c) => c.path))]).toEqual(role === "build" ? ["estimates"] : []);
+  });
+}
+
+test("表示担当ごとの初期設定は読み取り専用で新規構築を許可しない", async ({ page }) => {
+  const { root } = await setupGraph(page, { initial: true, role: "display" });
+  await root.locator("summary").first().click();
+  await expect(root.locator("#graph-mode")).toBeDisabled();
+  await expect(root.getByRole("button", { name: "設定を作成" })).toHaveCount(0);
 });

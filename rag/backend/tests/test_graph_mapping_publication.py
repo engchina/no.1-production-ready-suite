@@ -16,6 +16,7 @@ from app.rag.graph_search import _id
 from app.rag.graph_source_evidence import GraphSourceScope
 from app.rag.graph_type_policy import Entity, Relation, review_types
 from app.schemas.graph_governance import MAPPING_ACTOR, GraphEdit, PublishEdit, SaveEdit
+from app.security.permissions import GRAPH_EDIT, GRAPH_PUBLISH
 
 CONFIG = GraphBuildConfig(
     schema_version=1,
@@ -93,6 +94,11 @@ KEY = _id(LINK, "e", 4)
 
 @pytest.fixture
 def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    monkeypatch.setattr(
+        gov,
+        "current_audit_request_context",
+        lambda: Mock(graph_actions={GRAPH_EDIT, GRAPH_PUBLISH}),
+    )
     data = Mock()
     data.jobs.kb_id = "kb"
     data.jobs.actor = "editor"
@@ -207,6 +213,27 @@ def test_approval_rechecks_authority_type_and_state(db: Mock, case: str) -> None
             assert updated.published and updated.published.hidden
         return
     db.write.assert_not_called()
+
+
+def test_edit_only_requires_publication_even_in_automatic_mode(
+    db: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        gov, "current_audit_request_context", lambda: Mock(graph_actions={GRAPH_EDIT})
+    )
+    saved = gov.governance(
+        db.jobs,
+        KEY,
+        SaveEdit(
+            build_id="v",
+            item_id=KEY,
+            expected_revision=1,
+            expected_publication="automatic",
+            edit=GraphEdit(type_id="r"),
+        ),
+    )
+    assert saved.draft and saved.draft.type_id == "r" and not saved.published
+    db.release.assert_not_called()
 
 
 async def test_mapping_actor_is_not_looked_up_as_user(

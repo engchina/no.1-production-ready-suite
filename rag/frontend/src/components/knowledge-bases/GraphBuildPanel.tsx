@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { graphPost, requestKey, type Build, type GraphSettings } from "./kb-graph";
 
 type Estimate = {
@@ -28,6 +29,7 @@ type Estimate = {
 export function GraphBuildPanel({ id, settings, onStarted }: {
   id: string; settings: GraphSettings; onStarted: () => void;
 }) {
+  const access = useGraphPermissions(id);
   const cache = useQueryClient();
   const [mappingConsent, setMappingConsent] = useState<string | null>(null);
   const [consent, setConsent] = useState<string | null>(null);
@@ -81,7 +83,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
     [t("knowledgeBases.graph.volume"), data.input_characters == null ? t("knowledgeBases.graph.unknown")
       : t("knowledgeBases.graph.characters", { count: formatNumber(data.input_characters) })],
     [t("knowledgeBases.graph.settings"), t("knowledgeBases.graph.version", { version: settings.revision })],
-    [t("knowledgeBases.graph.publication"), t(config.publication === "automatic" ? "knowledgeBases.graph.autoPublish" : "knowledgeBases.graph.manualPublish")],
+    [t("knowledgeBases.graph.publication"), t(access.publish && config.publication === "automatic" ? "knowledgeBases.graph.autoPublish" : "knowledgeBases.graph.manualPublish")],
     [t("knowledgeBases.graph.extractModel"), data.extraction_model ?? t("knowledgeBases.graph.unknown")],
     [t("knowledgeBases.graph.embedModel"), data.embedding_model ?? t("knowledgeBases.graph.unknown")],
     [t("knowledgeBases.graph.mode"), t(`knowledgeBases.graph.${config.mode}`)],
@@ -96,6 +98,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
     {stale ? <Banner severity="warning" title={t("knowledgeBases.graph.stale")} /> :
       reason ? <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`)} /> : <>
         {config.mode === "strict" && !config.relation_types.length && <Banner severity="warning" title={t("knowledgeBases.graph.entitiesOnly")} />}
+        {!access.publish && <Banner severity="info" title={t("knowledgeBases.graph.buildReview")} />}
         <Banner severity="warning" title={t("knowledgeBases.graph.costWarning")} />
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={checked} disabled={query.isFetching || start.isPending}

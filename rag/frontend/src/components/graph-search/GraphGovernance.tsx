@@ -11,6 +11,7 @@ import { t } from "@/lib/i18n";
 
 import { directionLabel } from "./direction";
 import { GraphEdgeForm, type EditType, edgeSummary, type EdgeOptions } from "./GraphEdgeForm";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { IdentityFields, identitySummary, validIdentity, type Identity } from "./IdentityFields";
 
 type Edit = Identity & { name: string | null; type_id: string | null; description: string | null; aliases: string[]; hidden: boolean };
@@ -28,6 +29,8 @@ export function GraphGovernance({ kbId, item, onClose, onPublish }: Target) {
   const narrow = useMediaQuery("(max-width: 64rem)");
   const [selected, select] = useState(item);
   const url = `/api/knowledge-bases/${encodeURIComponent(kbId)}/graph/governance`;
+  const access = useGraphPermissions(kbId);
+  if (!access.governance) return null;
   return <SideSheet inGraphScreen size="md" side={narrow ? "bottom" : "right"} open onClose={onClose}
     title={t("graph.corrections")} closeLabel={t("wiki.search.closeDetail")} initialFocus="dialog">
     <div className="min-h-0 space-y-3 overflow-auto break-all p-4 text-sm">
@@ -84,7 +87,8 @@ function Editor({ data, name, url, reload, onPublish }: {
   const [aliases, setAliases] = useState(initial.aliases.join("\n"));
   const [confirm, setConfirm] = useState<"save" | "publish">();
   const node = source.kind === "node";
-  const manual = source.publication === "manual";
+  const access = useGraphPermissions();
+  const manual = !access.publish || source.publication === "manual";
   const value: Edit = {
     ...edit, name: edit.name?.trim() || null, description: edit.description?.trim() || null,
     aliases: aliases.split("\n").map((s) => s.trim()).filter(Boolean),
@@ -110,7 +114,7 @@ function Editor({ data, name, url, reload, onPublish }: {
     },
   });
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
-  if (adding) return <GraphEdgeForm source={source} name={source.published?.name || name} url={url}
+  if (adding && access.edit) return <GraphEdgeForm source={source} name={source.published?.name || name} url={url}
     close={() => setAdding(false)} reload={reload} onPublish={onPublish} />;
   const relation = source.types.find((type) => type.id === value.type_id);
   const summary = edgeSummary(source, relation);
@@ -146,14 +150,15 @@ function Editor({ data, name, url, reload, onPublish }: {
     if (approved) write.mutate(op);
   }
   return <>
-    <p className="text-fg-muted">{t(manual ? "graph.editManual" : "graph.editAuto")}</p>
+    <p className="text-fg-muted">{t(!access.edit ? "graph.publishOnly" : !access.publish ? "graph.editOnly"
+      : manual ? "graph.editManual" : "graph.editAuto")}</p>
     {!node && !summary && <p>{directionLabel(relation ?? source)}</p>}
     {summary && <p className="whitespace-pre-wrap">{summary}</p>}
-    {node && !confirm && !source.entities_only && source.relation_choices?.some((n) => n.item_id !== source.item_id) && <Button variant="secondary"
+    {access.edit && node && !confirm && !source.entities_only && source.relation_choices?.some((n) => n.item_id !== source.item_id) && <Button variant="secondary"
       disabled={dirty || write.isPending} onClick={() => setAdding(true)}>{t("graph.edge.add")}</Button>}
     {write.isSuccess && !dirty && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
     {source.draft && <p className="font-semibold">{t("graph.editDraft")}</p>}
-    {confirm ? <dl className="space-y-2 rounded-lg border border-border p-3">
+    {confirm || !access.edit ? <dl className="space-y-2 rounded-lg border border-border p-3">
       {identity && <div><dt className="text-xs text-fg-muted">{t("graph.identity")}</dt><dd>{identity}</dd></div>}
       {node && <div><dt className="text-xs text-fg-muted">{t("graph.editName")}</dt><dd>{value.name || t("graph.inheritType")}</dd></div>}
       <div><dt className="text-xs text-fg-muted">{t("graph.kind")}</dt>
@@ -188,8 +193,8 @@ function Editor({ data, name, url, reload, onPublish }: {
         <Button variant="secondary" disabled={write.isPending} onClick={() => setConfirm(undefined)}>{t("common.cancel")}</Button>
       </div>
     </div> : <div className="flex flex-wrap gap-2">
-      <Button disabled={!dirty || invalid || write.isPending} onClick={() => void review("save")}>{action}</Button>
-      {source.draft && <Button disabled={dirty || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
+      {access.edit && <Button disabled={!dirty || invalid || write.isPending} onClick={() => void review("save")}>{action}</Button>}
+      {access.publish && source.draft && <Button disabled={dirty || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
     </div>}
     <h4 className="border-t border-border pt-3 font-semibold">{t("graph.editHistory")}</h4>
     {!source.history.length && <p>{t("graph.noChanges")}</p>}

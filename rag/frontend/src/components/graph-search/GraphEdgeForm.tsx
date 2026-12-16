@@ -6,6 +6,7 @@ import { ApiErrorState } from "@/components/StateViews";
 import { request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { connector, directionLabel, isDirected } from "./direction";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import type { IdentityOptions } from "./IdentityFields";
 
 export type EditType = { id: string; name: string; directed?: boolean };
@@ -35,7 +36,7 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
   const [proof, setProof] = useState("");
   const [kind, setKind] = useState("");
   const [review, setReview] = useState(false);
-  const manual = source.publication === "manual";
+  const manual = !useGraphPermissions().publish || source.publication === "manual";
   const targets = (source.relation_choices ?? []).filter((n) => n.item_id !== source.item_id);
   const types = source.relation_types ?? [];
   const sources = source.identifier_sources ?? [];

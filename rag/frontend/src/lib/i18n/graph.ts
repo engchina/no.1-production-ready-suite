@@ -176,6 +176,8 @@ export const graphJa = {
   "graph.editLive": "公開済み",
   "graph.editHidden": "（非表示）",
   "graph.editStale": "訂正の状態を確認できません。図を読み直してください。",
+  "graph.editOnly": "訂正は下書きに保存します。公開には公開権限を持つ担当者の確認が必要です。",
+  "graph.publishOnly": "訂正内容を確認できます。下書きがある場合は、内容を確認してから公開してください。",
   "graph.editManual": "下書きに保存し、内容を確認してから公開します。空欄は抽出した値を使います。原文は変わりません。",
   "graph.editAuto": "保存するとすぐに公開されます。空欄は抽出した値を使います。原文は変わりません。",
   "graph.editName": "訂正後の名前",

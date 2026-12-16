@@ -6,6 +6,7 @@ import { ApiErrorState } from "@/components/StateViews";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { request } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { graphPath, newEntity, type GraphSettings } from "./kb-graph";
 
 type Props = { id: string; current: GraphSettings; dirty: boolean; onApply: (value: GraphSettings) => void };
@@ -36,6 +37,7 @@ export function GraphTrials(props: Props) {
 }
 
 function TrialForm({ id, current, onApply }: Props) {
+  const access = useGraphPermissions(id);
   const path = graphPath(id);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Document[]>([]);
@@ -60,7 +62,7 @@ function TrialForm({ id, current, onApply }: Props) {
   });
   const running = useIsMutating({ mutationKey: ["graph-trial", id] }) > 0;
   const pending = estimate.isPending || trial.isPending || running;
-  const plan = estimate.data;
+  const plan = (estimate.data?.operation === "suggestions" ? access.suggest : access.preview) ? estimate.data : undefined;
   function reset() {
     estimate.reset();
     trial.reset();
@@ -87,7 +89,7 @@ function TrialForm({ id, current, onApply }: Props) {
       count={docs.data.items.length} onPageChange={(_, next) => setOffset(next)} disabled={pending}
       labels={paginationLabels()} ariaLabel={t("knowledgeBases.graph.trial.documents")} />}
     <div className="flex flex-wrap gap-2">
-      {(["suggestions", "previews"] as const).map((operation) => <Button key={operation} variant="secondary" icon={ListChecks}
+      {(["suggestions", "previews"] as const).filter((op) => op === "suggestions" ? access.suggest : access.preview).map((operation) => <Button key={operation} variant="secondary" icon={ListChecks}
         loading={estimate.isPending && estimate.variables === operation} disabled={pending || !selected.length}
         onClick={() => { reset(); estimate.mutate(operation); }}>{t(`knowledgeBases.graph.trial.${operation}`)}</Button>)}
     </div>
@@ -114,6 +116,7 @@ function TrialForm({ id, current, onApply }: Props) {
 function Results({ data, titles, current, onApply }: Pick<Props, "current" | "onApply"> & {
   data: Result; titles: Map<string, string>;
 }) {
+  const access = useGraphPermissions();
   const { config } = current;
   const [entities, setEntities] = useState<string[]>([]);
   const [relations, setRelations] = useState<string[]>([]);
@@ -137,7 +140,7 @@ function Results({ data, titles, current, onApply }: Pick<Props, "current" | "on
     <h4 className="font-semibold">{t("knowledgeBases.graph.trial.counts", { entities: data.entities.length, relations: data.relations.length })}</h4>
     {data.cleanup_pending && <Banner severity="warning" title={t("knowledgeBases.graph.trial.cleanup")} />}
     {data.truncated && <Banner severity="warning" title={t("knowledgeBases.graph.trial.truncated")} />}
-    {data.estimate.operation === "suggestions" && <>
+    {access.edit && data.estimate.operation === "suggestions" && <>
       <p>{t("knowledgeBases.graph.trial.choose")}</p>
       {(["entities", "relations"] as const).map((kind) => {
         const [selected, update] = kind === "entities" ? [entities, setEntities] : [relations, setRelations];

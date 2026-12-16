@@ -28,8 +28,8 @@ function Endpoints({ row, types, edit, disabled }: {
   </>;
 }
 
-export function GraphTypes({ data, change, disabled, relation }: {
-  data: GraphSettings; change: (value: GraphSettings) => void; disabled: boolean; relation: boolean;
+export function GraphTypes({ data, change, disabled, relation, colorDisabled = disabled }: {
+  data: GraphSettings; change: (value: GraphSettings) => void; disabled: boolean; relation: boolean; colorDisabled?: boolean;
 }) {
   const { config, display } = data;
   const label = t(relation ? "knowledgeBases.graph.relations" : "knowledgeBases.graph.entities");
@@ -77,7 +77,7 @@ export function GraphTypes({ data, change, disabled, relation }: {
             </label>
           ) : (
             <SelectField id={`graph-role-${row.id}`} label={t("knowledgeBases.graph.role")} width="md"
-              options={roles} disabled={disabled} value={roleById.get(row.id) ?? "primary"}
+              options={roles} disabled={colorDisabled} value={roleById.get(row.id) ?? "primary"}
               onValueChange={(role) => updateRole(row.id, role)} />
           )}
           <Button type="button" variant="ghost" iconOnly icon={Trash2} disabled={disabled || !removable}

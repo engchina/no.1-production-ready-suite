@@ -720,3 +720,54 @@ test("無向の種類で関係を追加する前に原文と向きのない表�
   await expect(dialog).not.toContainText("→");
   expect(writes).toEqual([]);
 });
+
+async function roleEditor(page: Page, role: string) {
+  await setupGraphSearch(page);
+  await mockAuthUser(page, dbUser({ permissions: ["menu.knowledge_bases", "rag.graph." + role], allowed_knowledge_base_ids: ["kb-A"] }));
+  const row = { item_id: "n0", label: "合成組織", kind: "node", revision: 1, hidden: false, has_draft: true };
+  const writes: { path: string; body: Record<string, unknown> }[] = [];
+  const draft = { name: "合成組織 A", aliases: [], description: "新しい説明", type_id: null, hidden: false };
+  await page.route("**/graph/governance**", (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith("/changes")) return route.fulfill({ json: apiEnvelope({ items: [row], partial: false }) });
+    if (req.method() === "POST") writes.push({ path, body: req.postDataJSON() });
+    const publish = path.endsWith("/publish");
+    return route.fulfill({ json: apiEnvelope({
+      ...row, build_id: "build-a", revision: 1 + writes.length, publication: "automatic", history: [], types: [],
+      draft: publish ? null : writes[0]?.body.edit ?? draft, published: publish ? draft : null,
+    }) });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "訂正した項目" }).click();
+  const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
+  await dialog.getByRole("button", { name: /合成組織/ }).click();
+  await expect(dialog.getByText("下書き", { exact: true }).or(dialog.getByText(/下書きに保存します|訂正内容を確認できます/)).first()).toBeVisible();
+  return { dialog, writes };
+}
+
+test("編集担当者の訂正は自動公開の設定でも下書きと伝え、公開を要求しない", { tag: "@responsive" }, async ({ page }) => {
+  const { writes, dialog } = await roleEditor(page, "edit");
+  await expect(dialog.getByRole("button", { name: "下書きを公開" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "保存して公開" })).toHaveCount(0);
+  await dialog.locator("#edit-name").fill("合成組織 B");
+  await dialog.getByRole("button", { name: "下書きに保存" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "下書きに保存" }).click();
+  await expect(dialog.getByText("下書きを保存しました。")).toBeVisible();
+  expect(writes).toMatchObject([{ path: "/api/knowledge-bases/kb-A/graph/governance",
+    body: { expected_publication: "automatic", expected_revision: 1, edit: { name: "合成組織 B" } } }]);
+});
+
+test("公開担当者の訂正確認は読み取り専用で、下書きだけを公開できる", { tag: "@responsive" }, async ({ page }) => {
+  const { writes, dialog } = await roleEditor(page, "publish");
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  await expect(dialog.getByText("新しい説明")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "保存して公開" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "下書きを公開" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "下書きを公開" }).click();
+  await expect(dialog.getByText(/公開しました/)).toBeVisible();
+  expect(writes).toEqual([{ path: "/api/knowledge-bases/kb-A/graph/governance/publish",
+    body: { build_id: "build-a", item_id: "n0", expected_revision: 1 } }]);
+});

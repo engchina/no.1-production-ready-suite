@@ -9,12 +9,11 @@ import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { directionLabel } from "@/components/graph-search/direction";
 import { GraphGovernance, type GovernanceItem } from "@/components/graph-search/GraphGovernance";
 import type { Result } from "@/components/graph-search/graph";
-import { useAuth } from "@/components/security/AuthProvider";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { request } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
-import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { GraphReviewConflicts } from "./GraphReviewConflicts";
 import { graphPath } from "./kb-graph";
 
@@ -27,8 +26,8 @@ type Props = { id: string; onPublish: () => void };
 
 export function GraphQuality({ id, onPublish }: Props) {
   const [open, setOpen] = useState(false);
-  const auth = useAuth();
-  if (!auth.hasPermission(CAPABILITY_PERMISSIONS.knowledgeBasesManage)) return null;
+  const access = useGraphPermissions(id);
+  if (!access.governance) return null;
   return <Disclosure icon={ListChecks} summary={t("graph.quality.title")} description={t("graph.quality.hint")}
     data-testid="graph-quality" open={open} onOpenChange={setOpen}>
     {open && <QualityList id={id} onPublish={onPublish} />}
