@@ -8,8 +8,6 @@ from functools import lru_cache
 from threading import Event
 from time import monotonic
 
-from pydantic import ValidationError
-
 from app.clients.graph_authorized import AuthorizedGraph, _head, load_authorized_graph
 from app.clients.graph_plan_quota import reserve_plan_call
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
@@ -21,6 +19,7 @@ from app.rag.graph_select_ai import (
     SelectAIResult,
     _ready,
     compatible,
+    parse_policy,
     select_ai_search,
     timed_out,
 )
@@ -30,8 +29,8 @@ from app.schemas.graph_search import GraphSearchRequest
 @lru_cache(maxsize=1)
 def _parse(raw: str) -> SelectAIPolicy | None:
     try:
-        return SelectAIPolicy.model_validate_json(raw)
-    except ValidationError:
+        return parse_policy(raw)
+    except (ValueError, RecursionError):
         logging.getLogger(__name__).warning("graph_select_ai_invalid_policy")
         return None
 

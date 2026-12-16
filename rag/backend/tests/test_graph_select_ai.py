@@ -390,17 +390,33 @@ def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) ->
         "after_error",
     ],
 )
-async def test_recheck_under_quota_lock(monkeypatch: pytest.MonkeyPatch, change: str) -> None:
+@pytest.mark.parametrize("pinned", [True, False])
+async def test_recheck_under_quota_lock(
+    monkeypatch: pytest.MonkeyPatch, change: str, pinned: bool
+) -> None:
     from fastapi import HTTPException
 
     from app.api.routes import graph_search as api
     from app.clients import graph_plan_quota as quota
     from app.rag import graph_plan as plan
 
+    configured = _POLICY
+    if pinned:
+        configured = _POLICY.model_copy(
+            update={
+                "binding": ai.SourceBinding(
+                    vertex_object="NODES",
+                    edge_object="LINKS",
+                    vertex_key="NODE_NO",
+                    source_column="SRC_NO",
+                    destination_column="DST_NO",
+                )
+            }
+        )
     settings = SimpleNamespace(
         graph_select_ai_timeout_seconds=10,
         graph_select_ai_hourly_calls=1,
-        graph_select_ai_policy_json=_POLICY.model_dump_json(),
+        graph_select_ai_policy_json=configured.model_dump_json(),
     )
     conn = Mock(call_timeout=0)
     events: list[str] = []
@@ -448,7 +464,7 @@ async def test_recheck_under_quota_lock(monkeypatch: pytest.MonkeyPatch, change:
     generate = Mock(return_value=_SQL)
 
     def check_binding(c: object, policy: ai.SelectAIPolicy) -> bool:
-        assert c is conn and policy == _POLICY
+        assert c is conn and policy == configured
         if not generate.called:
             assert events == ["locked", "checked"]
             assert 0 < conn.call_timeout <= 1000
@@ -484,6 +500,8 @@ async def test_recheck_under_quota_lock(monkeypatch: pytest.MonkeyPatch, change:
     assert take.call_count == conn.commit.call_count == generate.call_count == int(called)
     assert conn.rollback.call_count == int(not called)
     assert conn.call_timeout == 0
+    if generate.called:
+        assert "SRC_NO" not in generate.call_args.args[2]
 
 
 @pytest.mark.parametrize("code", ["ORA-00054", "ORA-30006"])
