@@ -11,7 +11,7 @@ import { t } from "@/lib/i18n";
 import type { GovernanceItem } from "./GraphGovernance";
 import { GraphExport } from "./GraphExport";
 import { connector, directionLabel, isDirected } from "./direction";
-import { combine, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
+import { combine, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { GraphAnswerPanel } from "./GraphAnswerPanel";
@@ -91,6 +91,7 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
   const edge = edges.find((e) => e.id === selected[0]);
   const item = node ?? edge;
   const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : edges;
+  const description = item && publishedDescription(result, item);
   const evidence = result.evidence.filter((e) => item?.evidence_ids.includes(e.id));
   const paths = result.paths.filter((p) => p.nodes.every((id) => byId.has(id)));
   const visibleEvidence = new Set([...nodes, ...edges].flatMap((item) => item.evidence_ids));
@@ -137,6 +138,11 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
       <TabPanel idPrefix="graph-inspector" id="detail" value={tab}>
         {item ? <div className="space-y-3 break-all">
           <div><p className="text-xs text-fg-muted">{typeLabel(item)}</p><strong>{node?.label ?? (edge && edgeLabel(edge))}</strong></div>
+          {!edge?.same_identity && (description ? <div className="space-y-1">
+            <p className="font-semibold">{t("graph.descriptionQuote")}</p>
+            <p className="whitespace-pre-wrap">{description.text}</p>
+            <p className="text-xs text-fg-muted">{t("graph.source", { document: description.source.document_id, chunk: description.source.chunk_id })}</p>
+          </div> : <p className="text-xs text-fg-muted">{t("graph.descriptionUnavailable")}</p>)}
           {onEdit && !edge?.same_identity && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
             setSheet(false);
             onEdit({ item_id: item.id, build_id: item.build_id, kind: "label" in item ? "node" : "edge",

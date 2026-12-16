@@ -13,7 +13,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { description: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -76,7 +76,8 @@ async function setupGraphSearch(page: Page) {
         paths: [], evidence: evidence.filter((ref) => refs.has(ref.id)), strategy: "browse", partial: false, truncated: false });
     }
     const fingerprints = Object.fromEntries([...nodes, ...edges].map((item) => [item.id, "a".repeat(64)]));
-    return ok({ next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : scenario.identity && second ? [...edges, identity] : edges, evidence: scenario.empty ? [] : evidence,
+    const range = { source_id: evidence[0].id, start: 0, end: Array.from(evidence[0].text).length };
+    return ok({ description_ranges: scenario.description ? { n0: range, e0: range } : {}, next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : scenario.identity && second ? [...edges, identity] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
         ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
       fallback_reason: body.strategy === "select_ai" ? (scenario.timeout ? "timeout" : "start") : null,
@@ -924,5 +925,19 @@ test("種類が多い場合も図の高さを保ち、凡例の最後までキ�
   await expect(full).toBeInViewport();
   await full.click();
   await expect(full).toBeFocused();
+  await expectNoPageOverflow(page);
+});
+
+test("公開済みの説明を表示する際に新しい検索を行わない", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  scenario.description = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await expect(page.getByText("公開済みの説明（原文から引用）")).toBeVisible();
+  await expect(page.getByText(/企画部の担当者 A は/)).toBeVisible();
+  expect(calls).toHaveLength(1);
   await expectNoPageOverflow(page);
 });
