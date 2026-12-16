@@ -5,7 +5,7 @@ type Identifier = { namespace: string; value: string; source_id: string; start: 
 export type Identity = { merge_into?: string | null; identifier?: Identifier | null };
 export type IdentityOptions = {
   merge_choices?: { label: string; item_id: string; excerpt: string }[];
-  identifier_sources?: { source_id: string; text: string }[];
+  identifier_sources?: { source_id: string; text: string; document_id?: string | null }[];
   choices_partial?: boolean;
 };
 

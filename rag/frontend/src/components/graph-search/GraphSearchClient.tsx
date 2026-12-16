@@ -76,6 +76,18 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   const [mode, setMode] = useState<"question" | "entity">("question");
   const [strategy, setStrategy] = useState<"auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai">("auto");
   const [query, setQuery] = useState("");
+  const [useAliases, setUseAliases] = useState(false);
+  const [documentId, setDocumentId] = useState("");
+  const documents = useQuery({
+    enabled: useAliases && !!scope.kbId, retry: false, gcTime: 0, refetchOnWindowFocus: "always",
+    queryKey: ["graph-alias-documents", scope.profileId, scope.kbId],
+    queryFn: ({ signal }) => request<{ items: { id: string; name: string }[]; partial: boolean }>(scope.profileId
+      ? "/api/graph/alias-documents?" + new URLSearchParams({ profile_id: scope.profileId, kb_id: scope.kbId! })
+      : `/api/knowledge-bases/${encodeURIComponent(scope.kbId!)}/graph/alias-documents`, { signal }),
+  });
+  const checkingDoc = !!documentId && documents.isFetching;
+  const invalidDoc = !!documentId && (!documents.isSuccess ||
+    !documents.data.items.some((item) => item.id === documentId));
   const [expired, setExpired] = useState(false);
   const [layers, setLayers] = useState<Layers>();
   const [lastSearch, setLastSearch] = useState<Operation>();
@@ -109,9 +121,18 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   const usePlan = scope.selectAi && mode === "question";
   const previous = search.variables?.op === "search" ? search.variables : lastSearch;
   const paid = previous?.op === "search" && ["vector", "hybrid", "select_ai"].includes(previous.strategy);
+  function changeDocument(id: string) {
+    setDocumentId(id);
+    setLayers(undefined);
+    setBaseInput(undefined);
+    setLastSearch(undefined);
+    setExpired(false);
+    search.reset();
+  }
   function submit(browse: boolean) {
-    if (search.isPending || (!browse && !query.trim())) return;
-    search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy: browse ? "auto" : strategy });
+    if (search.isPending || invalidDoc || checkingDoc || (!browse && !query.trim())) return;
+    search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy: browse ? "auto" : strategy,
+      ...(!browse && documentId && { alias_document_id: documentId }) });
     if (["vector", "hybrid", "select_ai"].includes(strategy)) setStrategy("auto");
   }
   return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className="min-w-0 space-y-3">
@@ -120,7 +141,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
       <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>
       {screen.action}
     </div>}
-    {(!screen.full || showForm || !layers?.base.nodes.length) && <Card className="pr-graph-question">
+    {(!screen.full || showForm || !layers?.base.nodes.length || invalidDoc) && <Card className="pr-graph-question">
       <CardContent className="space-y-3 pt-4">
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={(value) => { setMode(value); setStrategy("auto"); }}
@@ -132,13 +153,36 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
                 { value: "vector" as const, label: t("graph.vector") },
                 { value: "hybrid" as const, label: t("graph.hybrid") }] : []),
               ...(usePlan ? [{ value: "select_ai" as const, label: t("graph.select_ai") }] : [])]} />
+          {scope.kbId && <Button variant="secondary" aria-pressed={useAliases} disabled={search.isPending}
+            onClick={() => { setUseAliases(!useAliases); if (documentId) changeDocument(""); }}>
+            {t("graph.alias.context")}
+          </Button>}
           {kb && <Button variant="secondary" disabled={search.isPending} onClick={() => edit({})}>{t("graph.changeList")}</Button>}
-          <Button type="button" variant="secondary" icon={Network} disabled={search.isPending} onClick={() => submit(true)}>{t("graph.browse")}</Button>
+          <Button type="button" variant="secondary" icon={Network} disabled={search.isPending || invalidDoc || checkingDoc} onClick={() => submit(true)}>{t("graph.browse")}</Button>
         </div>
+        {useAliases && !documents.isFetching && (documents.isError || invalidDoc) && <>
+          <Banner severity="warning" title={t("graph.alias.unavailable")} />
+          <div className="flex flex-wrap gap-2">
+            {invalidDoc && <Button variant="secondary" disabled={search.isPending} onClick={() => changeDocument("")}>
+              {t("graph.alias.clear")}
+            </Button>}
+            <Button variant="secondary" onClick={() => void documents.refetch()}>{t("common.retry")}</Button>
+          </div>
+        </>}
+        {useAliases && !documents.isError && (documents.isFetching ? <Skeleton className="h-10" /> :
+            !documents.data?.items.length ? <p className="text-sm">{t("graph.alias.noDocs")}</p> : <>
+              <SelectField id="graph-alias-doc" label={t("graph.alias.choose")} value={documentId} disabled={search.isPending}
+                options={[...(invalidDoc ? [{ value: documentId, label: t("graph.select"), disabled: true }] : []),
+                  { value: "", label: t("graph.alias.none") }, ...documents.data.items.map((item, i) => ({
+                  value: item.id, label: t("graph.choice", { index: i + 1, label: item.name }),
+                }))]} onValueChange={changeDocument} />
+              <p className="text-xs text-fg-muted">{t("graph.alias.hint")}</p>
+              {documents.data.partial && <Banner severity="warning" title={t("graph.alias.partial")} />}
+            </>)}
         {(strategy === "sql" || strategy === "pgq") && <p className="text-sm text-fg-muted">{t("graph.fixedHint")}</p>}
         {(strategy === "vector" || strategy === "hybrid") && <Banner severity="warning" title={t("graph.embeddingCost")} />}
         {strategy === "select_ai" && <Banner severity="warning" title={t("graph.cost")} />}
-        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={!query.trim()}
+        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={invalidDoc || checkingDoc || !query.trim()}
           onClick={() => submit(false)}>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden width="full" rows={2} maxLength={4096}
             value={query} placeholder={t("graph.input")} onChange={(e) => setQuery(e.target.value)}
@@ -147,7 +191,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
       </CardContent>
     </Card>}
     {expired && <Banner severity="warning" title={t("graph.exportFailed")} />}
-    {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
+    {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults scope={scope} onStale={() => { setLayers(undefined); setExpired(true); }} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView}
@@ -159,7 +203,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         }}
         onEdit={kb ? (item) => edit({ item }) : undefined}
         onSearch={(input) => { if (!search.isPending) search.mutate(input); }}
-        onCollapse={(id) => setLayers(collapse(layers, id))} />}
+        onCollapse={(id) => setLayers(collapse(layers, id))} />)}
     {kb && editing && <GraphGovernance kbId={kb} item={editing.item} onClose={() => edit(undefined)}
       onPublish={() => setLayers(undefined)} />}
   </section>;
