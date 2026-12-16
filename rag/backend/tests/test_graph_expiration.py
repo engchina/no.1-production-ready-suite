@@ -103,3 +103,52 @@ def test_live_or_changed_job_not_touched(monkeypatch: pytest.MonkeyPatch, expire
     assert read.call_args.args[2]["tenant"] == "other"
     write.assert_not_called()
     conn.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("operation", "name", "allowed"),
+    [
+        ("suggestions", None, True),
+        ("previews", "expected", True),
+        ("previews", "other", False),
+        ("previews", None, False),
+    ],
+)
+def test_trial_holds_session_not_row_lock_during_use(
+    monkeypatch: pytest.MonkeyPatch, operation: str, name: str | None, allowed: bool
+) -> None:
+    from app.clients import graph_trial_store as trials
+    from app.clients.graph_job_store import BuildConflict
+
+    conn, trial = MagicMock(), MagicMock()
+    trial.sample.estimate.operation = operation
+    trial.kb, trial.id, trial.token = "kb", "job", "token"
+    monkeypatch.setattr(trials, "GraphJobs", MagicMock())
+    candidate = MagicMock()
+    candidate.name = "expected"
+    monkeypatch.setattr(trials, "build_candidate", MagicMock(return_value=candidate))
+    order: list[str] = []
+
+    def query(_: object, sql: str, binds: dict[str, object]) -> dict[str, object] | None:
+        if "DBMS_LOCK.REQUEST" in sql:
+            order.append("enter")
+            return {"rc": 0}
+        if "DBMS_LOCK.RELEASE" in sql:
+            order.append("release")
+            return {"rc": 0}
+        assert "b.lease_until>SYSTIMESTAMP" in sql and binds["lease"] == trial.token
+        order.append("lease")
+        return None if name is None and operation == "previews" else {"graph_name": name}
+
+    monkeypatch.setattr(cleanup, "_fetch_one", query)
+    monkeypatch.setattr(cleanup, "current_audit_request_context", MagicMock())
+    conn.rollback.side_effect = lambda: order.append("rollback")
+    monkeypatch.setattr(trials, "suggest_types", lambda *_: order.append("suggestions"))
+    monkeypatch.setattr(trials, "inspect_sample", lambda *_: order.append("previews"))
+    if allowed:
+        trials.extract(conn, trial)
+        assert order == ["enter", "lease", "rollback", operation, "rollback", "release"]
+    else:
+        with pytest.raises((cleanup.CandidateUnconfirmed, BuildConflict)):
+            trials.extract(conn, trial)
+        assert order == ["enter", "lease", "rollback", "release"]
