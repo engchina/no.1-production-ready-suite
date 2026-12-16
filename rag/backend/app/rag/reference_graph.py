@@ -10,9 +10,12 @@ from rag_parser_core.language import current_pack
 from rag_parser_core.language.text import parse_number
 
 from app.rag.cross_references import ReferenceTarget
+from app.rag.derived_evidence import is_derived_chunk
 from app.rag.element_locator import chunk_element_ids
 from app.rag.reference_grammar import current_grammar
 from app.schemas.search import RetrievedChunk
+
+MAX_DECLARATIONS = 64
 
 
 def declaration_patterns() -> list[tuple[str, str]]:
@@ -58,7 +61,11 @@ def bind_declarations(
         return links
     patterns = declaration_patterns()
     definitions: dict[str, set[str]] = {}
+    # SQL の打ち切りは派生の行を除く前の件数で判定する。
+    truncated = len(rows) > MAX_DECLARATIONS
     for row in rows:
+        if is_derived_chunk(row):
+            continue
         if row.document_id != source.document_id or row.metadata.get(
             "chunk_set_id"
         ) != source.metadata.get("chunk_set_id"):
@@ -77,7 +84,7 @@ def bind_declarations(
             if a + link.label in source.text
             and (not link.document_title or link.document_title == a)
         ]
-        if len(rows) > 64 and (aliases or not link.section_path):
+        if truncated and (aliases or not link.section_path):
             link = replace(link, document_title=None, section_path=None)
         elif aliases:
             names = {name for a in aliases for name in definitions[a]}

@@ -7,6 +7,7 @@ import pytest
 from app.rag.answer_engine import _SearchState
 from app.rag.cross_references import ReferenceTarget
 from app.rag.reference_graph import (
+    MAX_DECLARATIONS,
     bind_declarations,
     paragraph_rows,
     paragraph_targets,
@@ -100,6 +101,10 @@ def test_multiple_paragraphs_and_local_alias() -> None:
     a.text = "文書A（以下「甲」という。）"
     b.text = "文書B（以下「甲」という。）"
     assert bind_declarations(root, [link], [a, b])[0].document_title is None
+    b.metadata["content_kind"] = "document_summary"
+    assert bind_declarations(root, [link], [a, b])[0].document_title == "文書A"
+    assert bind_declarations(root, [link], [a] * MAX_DECLARATIONS + [b])[0].document_title is None
+    b.metadata.pop("content_kind")
     b.metadata["chunk_set_id"] = "old"
     assert bind_declarations(root, [link], [a, b])[0].document_title == "文書A"
 

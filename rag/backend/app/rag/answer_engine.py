@@ -2350,10 +2350,8 @@ class AnswerEngine:
                 return targets
             key = (source.document_id, version)
             if key not in declarations:
-                declarations[key] = original_chunks(
-                    await self._oracle.retrieval_alias_declarations(
-                        scope, document_id=source.document_id, chunk_set_id=version
-                    )
+                declarations[key] = await self._oracle.retrieval_alias_declarations(
+                    scope, document_id=source.document_id, chunk_set_id=version
                 )
             return bind_declarations(source, targets, declarations[key])
 

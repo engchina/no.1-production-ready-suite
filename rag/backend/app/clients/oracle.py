@@ -1377,7 +1377,7 @@ class OracleClient:
         self, filters: dict[str, str], *, document_id: str, chunk_set_id: str
     ) -> list[RetrievedChunk]:
         """参照元と同じ版の明示的な略記の候補を通常の権限と期間で読む。"""
-        from app.rag.reference_graph import declaration_patterns
+        from app.rag.reference_graph import MAX_DECLARATIONS, declaration_patterns
 
         prefixes = sorted({prefix for prefix, _ in declaration_patterns()})
         if not chunk_set_id or not prefixes:
@@ -1407,11 +1407,16 @@ class OracleClient:
                       COLUMNS (prefix VARCHAR2(4000) PATH '$')) p
                     WHERE INSTR(c.chunk_text,p.prefix)>0
                   )
-                ORDER BY c.chunk_index,c.chunk_id FETCH FIRST 65 ROWS ONLY
+                ORDER BY c.chunk_index,c.chunk_id FETCH FIRST :row_limit ROWS ONLY
             """,
                 where_sql=where_sql,
             ),
-            {**binds, "source_version": chunk_set_id, "patterns": json.dumps(prefixes)},
+            {
+                **binds,
+                "source_version": chunk_set_id,
+                "patterns": json.dumps(prefixes),
+                "row_limit": MAX_DECLARATIONS + 1,
+            },
         )
         return [_retrieved_chunk_from_row(row) for row in rows]
 
