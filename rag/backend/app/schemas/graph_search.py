@@ -101,7 +101,14 @@ class DescriptionRange(BaseModel):
     end: int
 
 
+class AssessmentDetail(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    status: Literal["verified", "unverified"]
+    condition: DescriptionRange | None = None
+
+
 class GraphSearchResult(BaseModel):
+    assessments: dict[str, AssessmentDetail] = Field(default_factory=dict)
     description_ranges: dict[str, DescriptionRange] = Field(default_factory=dict)
     _timed_out: bool = False
     fingerprints: dict[str, str] = Field(default_factory=dict)

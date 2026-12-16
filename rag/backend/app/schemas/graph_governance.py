@@ -29,7 +29,22 @@ class AliasProof(BaseModel):
     start: int = Field(strict=True, ge=0, lt=10**9)
 
 
+class ConditionQuote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_id: str = Field(strict=True, pattern=r"^s_[0-9a-f]{64}$")
+    start: int = Field(strict=True, ge=0, lt=10**9)
+    value: str = Field(strict=True, min_length=1, max_length=2000)
+
+
+class Assessment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["verified", "unverified"]
+    condition: ConditionQuote | None = None
+
+
 class GraphEdit(BaseModel):
+    assessment: Assessment | None = None
+    assessment_stamp: str | None = Field(default=None, exclude=True)
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: Label | None = None
     type_id: Label | None = None
@@ -61,6 +76,8 @@ class PublishEdit(BaseModel):
 
 
 class SaveEdit(PublishEdit):
+    assessment_context: str | None = Field(default=None, strict=True, pattern=r"^[a-f0-9]{64}$")
+    assess: bool = Field(default=False, strict=True)
     expected_publication: Literal["automatic", "manual"]
     edit: GraphEdit
 
@@ -97,6 +114,7 @@ class IdentifierSource(BaseModel):
 
 
 class Governance(BaseModel):
+    assessment_context: str | None = None
     build_id: str
     revision: int
     publication: Literal["manual", "automatic"]
