@@ -37,7 +37,7 @@ export function searchGraph(scope: Scope, { op, ...input }: Search) {
   });
 }
 
-export type Layers = { base: Result; additions: Map<string, Result> };
+export type Layers = { base: Result; additions: Map<string, Result>; limitReached?: boolean };
 
 // 別の枝からも見える項目は、一方の枝を折りたたんでも残す。名前ではなく版と KB を含む ID で照合する。
 export function combine({ base, additions }: Layers) {
@@ -63,7 +63,7 @@ export function collapse(previous: Layers, id: string): Layers {
   additions.delete(id);
   const reachable = new Set(combine({ ...previous, additions }).nodes.map((node) => node.id));
   for (const parent of additions.keys()) if (!reachable.has(parent)) additions.delete(parent);
-  return { ...previous, additions };
+  return { base: previous.base, additions };
 }
 
 export function expand(previous: Layers, id: string, result: Result): Layers {
@@ -74,7 +74,7 @@ export function expand(previous: Layers, id: string, result: Result): Layers {
   }
   const additions = new Map(previous.additions).set(id, result);
   if (combine({ ...previous, additions }).nodes.length > 300) {
-    return { ...previous, base: { ...previous.base, truncated: true } };
+    return { ...previous, limitReached: true };
   }
-  return { ...previous, additions };
+  return { base: previous.base, additions };
 }
