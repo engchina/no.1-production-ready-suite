@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "./fixtures/test";
 import { apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
@@ -1533,4 +1534,24 @@ test("訂正履歴の 51 件目と先頭を移動しても編集中の値は変�
   await dialog.getByRole("button", { name: "再試行" }).click();
   await expect(dialog.getByText("合成の変更 #52", { exact: true })).toBeVisible();
   expect(offsets).toEqual([50, 0, 50]);
+});
+
+test("一覧の補足と回答の原文はポインターを重ねても読み取れる", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.sourceName = "合成資料.md";
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  const checkContrast = async () => {
+    const report = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
+    expect(report.violations.flatMap((rule) => rule.nodes)).toEqual([]);
+  };
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).first().hover();
+  await checkContrast();
+  await page.getByRole("button", { name: "回答を作成", exact: true }).click();
+  const source = page.getByRole("dialog", { name: "選んだ原文から回答を作成" }).locator("summary").first();
+  await source.press("Enter");
+  await source.hover();
+  await checkContrast();
 });

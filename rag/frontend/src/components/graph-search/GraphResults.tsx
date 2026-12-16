@@ -153,7 +153,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
     return [byId.get(e.source)?.label, e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(connector(e));
   }
   function row(id: string, name: string, subtitle: string, key = id) {
-    return <Button type="button" key={key} variant="ghost" wrap className="w-full justify-start whitespace-normal break-all text-left"
+    return <Button type="button" key={key} variant="ghost" data-surface-tint-hover="neutral" wrap className="w-full justify-start whitespace-normal break-all text-left"
       onClick={() => choose([id])}>
       <span className="min-w-0"><span className="block text-xs font-normal text-fg-muted">{subtitle}</span>{name}</span>
     </Button>;

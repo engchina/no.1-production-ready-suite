@@ -46,7 +46,7 @@ export function GraphAnswerPanel({ profileId, question, limit, evidence, heading
             {evidence.map((ref) => {
               const checked = selected.includes(ref.id);
               const heading = headings.get(ref.id);
-              return <div key={ref.id} className="grid min-w-0 gap-1 p-3 text-sm hover:bg-surface-hover">
+              return <div key={ref.id} data-surface-tint-hover="neutral" className="grid min-w-0 gap-1 p-3 text-sm hover:bg-surface-hover">
                 <GraphSource heading={heading} source={ref} />
                 <label className="flex min-w-0 items-start gap-2">
                   <input type="checkbox" className="mt-1" checked={checked}
