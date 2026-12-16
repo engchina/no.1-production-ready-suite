@@ -58,6 +58,7 @@ class AuditRequestContext:
     # 判定は `pr_system_settings.auth.visibility.can_view_all_users_data`）。
     # 実行履歴（#1890）が使う。False のときは `user_id_hash` の利用者の分だけ。
     all_users_visible: bool = False
+    graph_actions: frozenset[str] = field(default_factory=frozenset, repr=False)
 
 
 _AUDIT_REQUEST_CONTEXT: ContextVar[AuditRequestContext | None] = ContextVar(
@@ -80,6 +81,7 @@ def without_access_scope(context: AuditRequestContext) -> AuditRequestContext:
     """`context` の対象範囲を、すべて空の集合（拒否全件）にする（利用者の分からない要求）。"""
     return replace(
         context,
+        graph_actions=frozenset(),
         allowed_document_ids=frozenset(),
         allowed_category_names=frozenset(),
         allowed_knowledge_base_ids=frozenset(),

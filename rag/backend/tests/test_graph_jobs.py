@@ -20,7 +20,7 @@ from app.rag.request_context import (
 )
 from app.schemas.graph_jobs import BuildConfirmation, FullBuild, estimate
 from app.schemas.graph_overview import member_digests
-from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+from app.security.permissions import GRAPH_BUILD, GRAPH_PUBLISH, permission_for_route
 
 
 def _row(member: str = "a", version: str | None = "v") -> dict[str, object]:
@@ -104,7 +104,9 @@ def test_scope_and_capability_are_not_input(field: str) -> None:
 )
 def test_management_permission(method: str, suffix: str) -> None:
     path = "/knowledge-bases/{knowledge_base_id}/graph/" + suffix
-    assert permission_for_route(method, path) == frozenset({KNOWLEDGE_BASES_MANAGE})
+    assert permission_for_route(method, path) == frozenset(
+        {GRAPH_BUILD, GRAPH_PUBLISH} if method == "GET" else {GRAPH_BUILD}
+    )
 
 
 def _check(conn: OracleConnectionProtocol) -> None:

@@ -20,7 +20,7 @@ from contextvars import Token
 from dataclasses import replace
 from typing import Any
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from pr_system_settings.auth import dependencies as platform_dependencies
 from pr_system_settings.auth.domain import Principal as PlatformPrincipal
 from pr_system_settings.auth.visibility import can_view_all_users_data
@@ -41,6 +41,8 @@ from .permissions import (
     API_KEY_API_PATHS,
     AUTHENTICATED_WITHOUT_PERMISSION,
     FEEDBACK_MANAGE,
+    GRAPH_ACTIONS,
+    MENU_KNOWLEDGE_BASES,
     OPEN_API_OPERATIONS,
     PUBLIC_API_PATHS,
     SERVICE_TOKEN_API_PATHS,
@@ -124,7 +126,16 @@ async def authorize_api_request(request: Request) -> AsyncIterator[None]:
     """`/api` の全 route の dependency。公開 path 以外はログインと manifest の権限を確認する。"""
 
     def enter_actor(principal: Any) -> Token[AuditRequestContext | None]:
-        return set_audit_request_context(audit_context_for_request(request, principal))
+        context = audit_context_for_request(request, principal)
+        required = permission_for_route(request.method, permission_route_path(request))
+        if required and not required.isdisjoint(GRAPH_ACTIONS):
+            # manifest はいずれか一つの操作を要求する。画面権限は別に必須とする。
+            if MENU_KNOWLEDGE_BASES not in principal.permissions:
+                raise HTTPException(403, "ナレッジベースを利用する権限がありません。")
+            context = replace(
+                context, graph_actions=frozenset(principal.permissions).intersection(GRAPH_ACTIONS)
+            )
+        return set_audit_request_context(context)
 
     async with platform_dependencies.authorize_request(
         request,

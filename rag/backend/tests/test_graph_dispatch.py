@@ -14,6 +14,7 @@ from app.clients import graph_limits
 from app.clients.graph_job_store import BuildConflict
 from app.rag import graph_dispatch as worker
 from app.schemas.graph_jobs import BuildConfirmation
+from app.security.permissions import GRAPH_BUILD, GRAPH_PUBLISH
 
 
 def confirmation(**kw: Any) -> BuildConfirmation:
@@ -133,7 +134,9 @@ def test_expiration_does_not_retry(monkeypatch: pytest.MonkeyPatch, state: str) 
         (True, True, "TIMEOUT", False),
     ],
 )
+@pytest.mark.parametrize("can_publish", [True, False])
 async def test_dispatch(
+    can_publish: bool,
     monkeypatch: pytest.MonkeyPatch,
     policy: gate.Execution,
     automatic: bool,
@@ -157,7 +160,11 @@ async def test_dispatch(
     monkeypatch.setattr(worker, "OracleClient", lambda: db)
     monkeypatch.setattr(worker, "GraphJobs", Mock())
     monkeypatch.setattr(worker, "execution", lambda _: approved)
-    monkeypatch.setattr(worker, "_authorized", AsyncMock(return_value=authorized))
+
+    async def allowed(actor: str, action: str = GRAPH_BUILD) -> bool:
+        return authorized and (action == GRAPH_BUILD or (action == GRAPH_PUBLISH and can_publish))
+
+    monkeypatch.setattr(worker, "_authorized", allowed)
 
     async def slow_build(*args: Any, **kwargs: Any) -> Mock:
         await asyncio.sleep(0)
@@ -171,6 +178,6 @@ async def test_dispatch(
     monkeypatch.setattr(worker, "publish_review", publish)
     monkeypatch.setattr(worker, "fail_pending", fail)
     await worker._dispatch("kb", job, approved)
-    assert publish.called == published
+    assert publish.called == (published and can_publish)
     assert run.called == authorized
     assert fail.called == (not authorized or state == "TIMEOUT")

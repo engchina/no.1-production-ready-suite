@@ -15,6 +15,7 @@ from app.clients.graph_trial_inputs import documents
 from app.clients.graph_trial_store import Trial, estimate_trial, extract, pending_cleanup, reserve
 from app.clients.oracle import OracleClient
 from app.rag.graph_dispatch import _authorized
+from app.rag.request_context import current_audit_request_context
 from app.schemas.common import ApiResponse, Page
 from app.schemas.graph_trials import (
     EstimateRequest,
@@ -24,6 +25,7 @@ from app.schemas.graph_trials import (
     TrialEstimate,
     TrialResult,
 )
+from app.security.permissions import GRAPH_PREVIEW, GRAPH_SUGGEST
 
 router = APIRouter(prefix="/{knowledge_base_id}/graph")
 _log = logging.getLogger(__name__)
@@ -38,8 +40,14 @@ async def list_documents(
     return await _run(knowledge_base_id, lambda jobs: documents(jobs, paging.limit, paging.offset))
 
 
+def _action(operation: Operation) -> str:
+    return GRAPH_SUGGEST if operation == "suggestions" else GRAPH_PREVIEW
+
+
 @router.post("/trial-estimates")
 async def estimate(knowledge_base_id: str, request: EstimateRequest) -> ApiResponse[TrialEstimate]:
+    if _action(request.operation) not in current_audit_request_context().graph_actions:
+        raise HTTPException(403, "この操作を見積もる権限がありません。")
     pending = await _run(knowledge_base_id, pending_cleanup, write=True)
     for trial_id, tenant in pending.data or []:
         await _cleanup(knowledge_base_id, trial_id, tenant)
@@ -72,10 +80,10 @@ async def _perform(trial: Trial) -> TrialResult:
     success = False
     pending = False
     try:
-        if not await _authorized(trial.actor):
+        if not await _authorized(trial.actor, _action(trial.sample.estimate.operation)):
             raise BuildConflict
         result = await asyncio.to_thread(run)
-        if not await _authorized(trial.actor):
+        if not await _authorized(trial.actor, _action(trial.sample.estimate.operation)):
             raise BuildConflict
         await db._run_transaction(lambda c: trial.check(GraphJobs(c, trial.kb)))
         success = True
@@ -85,7 +93,7 @@ async def _perform(trial: Trial) -> TrialResult:
         finally:
             if trial.sample.estimate.operation == "previews":
                 pending = not await _cleanup(trial.kb, trial.id, trial.sample.inputs.tenant_id_hash)
-    if not await _authorized(trial.actor):
+    if not await _authorized(trial.actor, _action(trial.sample.estimate.operation)):
         raise BuildConflict
     await db._run_transaction(lambda c: trial.check(GraphJobs(c, trial.kb)))
     return result.model_copy(update={"cleanup_pending": pending})

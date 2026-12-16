@@ -15,7 +15,7 @@ from app.rag.graph_build_config import EntityType, GraphBuildConfig, RelationTyp
 from app.rag.graph_search import _id, search_graph
 from app.schemas.graph_governance import CreateEdge, GraphEdit
 from app.schemas.graph_search import GraphSearchRequest
-from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+from app.security.permissions import GRAPH_EDIT, permission_for_route
 
 REF = Evidence("d", "v", "c", "合成の原文", ("el",), 1, 1)
 A = AuthorizedNode("kb", "合成 KB", "b", 1, "x", "始点", (REF,), "合成 A", "primary")
@@ -62,7 +62,7 @@ def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
 def test_route_permission_and_body() -> None:
     assert permission_for_route(
         "POST", "/knowledge-bases/{knowledge_base_id}/graph/governance/edges"
-    ) == frozenset({KNOWLEDGE_BASES_MANAGE})
+    ) == frozenset({GRAPH_EDIT})
     for extra in ({"confirmed": 1}, {"source": _id(A, "e", 1)}, {"text": "合成"}, {"target": "no"}):
         with pytest.raises(ValidationError):
             CreateEdge.model_validate({**REQUEST.model_dump(), **extra})
@@ -183,7 +183,11 @@ def test_review_only_becomes_readable_after_publication(
 
     from app.clients import graph_governance as governance
     from app.schemas.graph_governance import PublishEdit
+    from app.security.permissions import GRAPH_PUBLISH
 
+    monkeypatch.setattr(
+        governance, "current_audit_request_context", lambda: Mock(graph_actions={GRAPH_PUBLISH})
+    )
     db.settings.return_value.config = CONFIG.model_copy(update={"publication": mode})
     head = {"build_id": "b", "latest_revision": 1, "latest_json": "{}", "latest_digest": "d"}
     db.head.return_value = head
