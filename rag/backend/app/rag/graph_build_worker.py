@@ -7,7 +7,7 @@ from contextlib import closing
 from typing import Any
 
 from app.clients.graph_build_inputs import GraphInputs, load_graph_inputs
-from app.clients.graph_candidate import build_candidate
+from app.clients.graph_candidate import CandidateError, build_candidate
 from app.clients.graph_candidate_cleanup import reclaim_candidate
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
@@ -98,8 +98,18 @@ async def run_graph_build(
                 await asyncio.gather(task, return_exceptions=True)
                 raise
             failed = False
-    except Exception:
-        _LOG.warning("Graph の構築に失敗しました。モデルの再試行は行いません。")
+        else:
+            _LOG.warning("Graph の実行権限またはリースを確認できません。")
+    except Exception as exc:
+        # DB 応答や原文をログに含めない。候補作成時の応答不明は通常の失敗と区別する。
+        reason = type(exc).__name__
+        if isinstance(exc, CandidateError) and exc.args[0] in (
+            "manifest",
+            "oracle",
+            "creation_unknown",
+        ):
+            reason = str(exc.args[0])
+        _LOG.warning("Graph の構築に失敗しました（%s）。モデルは再試行しません。", reason)
     finally:
         pulse.cancel()
         outcome = (await asyncio.gather(pulse, return_exceptions=True))[0]
@@ -108,6 +118,6 @@ async def run_graph_build(
         if inputs is not None and result.state in ("FAILED", "STALE", "CANCELLED"):
             try:
                 await asyncio.to_thread(reclaim, inputs)
-            except Exception:
-                _LOG.warning("Graph 候補の回収を確認できません。再照合が必要です。")
+            except Exception as exc:
+                _LOG.warning("Graph 候補の回収には再照合が必要です（%s）。", type(exc).__name__)
     return result
