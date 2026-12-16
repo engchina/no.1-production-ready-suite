@@ -41,7 +41,7 @@ async function setupGraph(page: Page, options: { conflict?: boolean; readOnly?: 
     }
     if (path.endsWith("/builds")) {
       const items = options.empty ? [] : ["PUBLISHED", "FAILED"].map((state, i) => ({
-        build_id: "build-" + i, config_revision: 3 - i, attempt: 1, actor_uuid: "actor-a", state,
+        build_id: "build-" + i, config_revision: 3 - i, attempt: 1, actor_display_name: i ? null : "合成管理者 A", state,
         created_at: now, started_at: now, finished_at: now, error_code: i ? "SOURCE_CHANGED" : null,
         actual_amount: i ? null : 0, currency: "JPY",
       }));
@@ -78,6 +78,8 @@ test("Graph の型と色を版付きで保存し、履歴と切り替えても�
   await root.getByRole("tab", { name: "構築履歴" }).click();
   await expect(root.getByText("公開済み")).toBeVisible();
   await expect(root.getByText("SOURCE_CHANGED")).toBeVisible();
+  await expect(root.getByText("合成管理者 A")).toBeVisible();
+  await expect(root.getByText("（削除済みのユーザー）")).toBeVisible();
   await expect(root.getByText("0 JPY")).toBeVisible();
   await expect(root.getByText("不明")).toBeVisible();
   await expectNoPageOverflow(page);

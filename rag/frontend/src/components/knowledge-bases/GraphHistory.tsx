@@ -1,3 +1,4 @@
+import { deletedUserLabel } from "@production-ready/system-settings";
 import {
   Button, DataTable, DEFAULT_PAGE_SIZE, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS,
   ListSkeleton, OffsetPagination, StatusBadge, TimedLoadingState, type StatusVariant,
@@ -51,7 +52,7 @@ export function GraphHistory({ id }: { id: string }) {
             { key: "finished", header: t("knowledgeBases.graph.finished"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.finished_at) },
             { key: "cost", header: t("knowledgeBases.graph.cost"), className: "tnum whitespace-nowrap", render: (row) =>
               row.actual_amount == null ? t("knowledgeBases.graph.unknown") : [row.actual_amount, row.currency].join(" ") },
-            { key: "actor", header: t("knowledgeBases.graph.actor"), className: "break-all font-mono text-xs", render: (row) => row.actor_uuid },
+            { key: "actor", header: t("knowledgeBases.graph.actor"), className: "break-all", render: (row) => row.actor_display_name?.trim() || deletedUserLabel() },
           ]} />
         <OffsetPagination total={total} offset={offset} limit={limit} count={items.length}
           onPageChange={(_, nextOffset) => setOffset(nextOffset)} onPageSizeChange={(size) => { setLimit(size); setOffset(0); }}

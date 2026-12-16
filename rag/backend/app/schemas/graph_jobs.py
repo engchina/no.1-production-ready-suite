@@ -18,7 +18,8 @@ class GraphBuild(BaseModel):
     state: BuildState
     config_revision: int
     attempt: int
-    actor_uuid: str
+    actor_uuid: str = Field(exclude=True)
+    actor_display_name: str | None = None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
