@@ -61,20 +61,46 @@ async def _cleanup(kb: str, trial_id: str, tenant: str | None) -> bool:
         return False
 
 
-async def _perform(trial: Trial) -> TrialResult:
-    db = OracleClient()
+async def _leased_extract(trial: Trial, db: OracleClient, *, interval: float = 300) -> TrialResult:
+    """試行用の専用接続を使う間、別の接続で 15 分のリースを延長する。"""
+
+    async def renew() -> None:
+        while True:
+            await asyncio.sleep(interval)
+            await db._run_transaction(trial.renew)
 
     def run() -> TrialResult:
-        # モデルを呼ぶ区間では接続エラーでも再試行しない。
         with closing(db.open_dedicated_connection()) as conn:
             return extract(conn, trial)
+
+    await db._run_transaction(trial.renew)
+    pulse = asyncio.create_task(renew())
+    pending = asyncio.create_task(asyncio.to_thread(run))
+    try:
+        # 取消や時間切れでも、Oracle が処理中の間は候補の回収と枠の解放を待つ。
+        try:
+            async with asyncio.timeout(trial.sample.policy.timeout_seconds):
+                result = await asyncio.shield(pending)
+        except (TimeoutError, asyncio.CancelledError):
+            await asyncio.gather(pending, return_exceptions=True)
+            raise
+        if pulse.done():
+            raise BuildConflict
+        return result
+    finally:
+        pulse.cancel()
+        await asyncio.gather(pulse, return_exceptions=True)
+
+
+async def _perform(trial: Trial) -> TrialResult:
+    db = OracleClient()
 
     success = False
     pending = False
     try:
         if not await _authorized(trial.actor):
             raise BuildConflict
-        result = await asyncio.to_thread(run)
+        result = await _leased_extract(trial, db)
         if not await _authorized(trial.actor):
             raise BuildConflict
         await db._run_transaction(lambda c: trial.check(GraphJobs(c, trial.kb)))

@@ -162,11 +162,13 @@ def available(
         NVL(SUM(CASE WHEN r.reserved_at>=d.boundary THEN r.input_characters ELSE 0 END),0) AS total,
         COUNT(CASE WHEN r.released_at IS NULL AND
         ((r.operation='build' AND b.state IN ('QUEUED','RUNNING','CANCELLING'))
-        OR (r.operation<>'build' AND r.reserved_at>SYSTIMESTAMP-INTERVAL '15' MINUTE))
+        OR (r.operation<>'build' AND t.state='RUNNING' AND t.lease_until>SYSTIMESTAMP))
         THEN 1 END) AS active
         FROM rag_global_graph_reservations r CROSS JOIN day_start d
         LEFT JOIN rag_kb_graph_builds b ON r.knowledge_base_id=b.knowledge_base_id
-            AND r.build_id=b.build_id""",
+            AND r.build_id=b.build_id
+        LEFT JOIN rag_kb_graph_trials t ON r.knowledge_base_id=t.knowledge_base_id
+            AND r.build_id=t.build_id AND r.operation=t.operation""",
         {},
     )
     return bool(

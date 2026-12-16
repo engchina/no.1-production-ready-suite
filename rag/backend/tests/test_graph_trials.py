@@ -121,6 +121,7 @@ async def test_revocation_fails_closed_and_cleans_up(
 ) -> None:
     trial = Mock()
     trial.sample.estimate.operation = "previews"
+    trial.sample.policy.timeout_seconds = 60
     db = Mock()
 
     async def transaction(operation: Any) -> Any:
@@ -155,6 +156,7 @@ def test_reader_cannot_start_or_inspect_trial(monkeypatch: pytest.MonkeyPatch) -
 async def test_cleanup_runs_even_when_finish_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     trial = Mock()
     trial.sample.estimate.operation = "previews"
+    trial.sample.policy.timeout_seconds = 60
     db = Mock()
     db._run_transaction = AsyncMock(side_effect=BuildConflict)
     monkeypatch.setattr(api, "OracleClient", lambda: db)
