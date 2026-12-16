@@ -12,7 +12,7 @@ import type { GovernanceItem } from "./GraphGovernance";
 import { GraphFilters, allSources, filterSources } from "./GraphFilters";
 import { GraphExport } from "./GraphExport";
 import { connector, directionLabel, isDirected } from "./direction";
-import { combine, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
+import { combine, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { GraphAnswerPanel } from "./GraphAnswerPanel";
@@ -100,6 +100,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const edge = edges.find((e) => e.id === selected[0]);
   const item = node ?? edge;
   const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : edges;
+  const description = item && !edge?.same_identity && publishedDescription(result, item);
   const evidence = result.evidence.filter((e) => item?.evidence_ids.includes(e.id));
   function changeKinds(next: ReadonlySet<string>) {
     setHiddenKinds(next);
@@ -149,6 +150,11 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
       <TabPanel idPrefix="graph-inspector" id="detail" value={tab}>
         {item ? <div className="space-y-3 break-all">
           <div><p className="text-xs text-fg-muted">{typeLabel(item)}</p><strong>{node?.label ?? (edge && edgeLabel(edge))}</strong></div>
+          {!edge?.same_identity && (description ? <div className="space-y-1">
+            <p className="font-semibold">{t("graph.descriptionQuote")}</p>
+            <p className="whitespace-pre-wrap">{description.text}</p>
+            <p className="text-xs text-fg-muted">{t("graph.source", { document: description.source.document_id, chunk: description.source.chunk_id })}</p>
+          </div> : <p className="text-xs text-fg-muted">{t("graph.descriptionUnavailable")}</p>)}
           {onEdit && !edge?.same_identity && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
             setSheet(false);
             onEdit({ item_id: item.id, build_id: item.build_id, kind: "label" in item ? "node" : "edge",
@@ -184,7 +190,8 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
       <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <p className="break-all text-xs text-fg-muted">{t("graph.source", { document: e.document_id, chunk: e.chunk_id })}</p>
-          <p className="whitespace-pre-wrap">{e.text}</p>
+          <p className="whitespace-pre-wrap">{description && description.source === e
+            ? <>{description.before}<mark>{description.text}</mark>{description.after}</> : e.text}</p>
           <GraphChatButton profileId={profileId} evidence={e} question={question} />
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>

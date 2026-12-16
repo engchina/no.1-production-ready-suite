@@ -10,6 +10,7 @@ export type Node = Item & {
 };
 export type Edge = Item & { directed?: boolean; manual?: boolean; same_identity?: boolean; peer_kb_id?: string | null; peer_build_id?: string | null; source: string; target: string };
 export type Result = {
+  description_ranges?: Record<string, { source_id: string; start: number; end: number }>;
   expandedDirection?: Direction;
   fingerprints?: Record<string, string>; elapsed_ms?: number;
   nodes: Node[];
@@ -23,6 +24,18 @@ export type Result = {
   strategy: GraphExecutedStrategy;
   fallback_reason?: GraphFallbackReason | null;
 };
+export function publishedDescription(result: Result, item: Item) {
+  const span = result.description_ranges?.[item.id];
+  if (!span || result.partial || !item.evidence_ids.includes(span.source_id)) return;
+  const source = result.evidence.find((e) => e.id === span.source_id);
+  if (!source || source.kb_id !== item.kb_id || source.build_id !== item.build_id) return;
+  const { start, end } = span;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) return;
+  const chars = Array.from(source.text);
+  if (end > chars.length) return;
+  return { before: chars.slice(0, start).join(""), text: chars.slice(start, end).join(""), after: chars.slice(end).join(""), source };
+}
+
 export type Direction = "both" | "out" | "in";
 export type Search = { cursor?: string } & (
   | { op: "search"; alias_document_id?: string; mode: "question" | "entity" | "browse"; question: string; strategy: GraphRequestedStrategy }
@@ -48,6 +61,8 @@ export function combine({ base, additions }: Layers) {
   const edges = new Map(base.edges.map((e) => [e.id, e]));
   const evidence = new Map(base.evidence.map((e) => [e.id, e]));
   const fingerprints = { ...base.fingerprints };
+  const description_ranges = { ...base.description_ranges };
+  const owners = new Map(Object.keys(description_ranges).map((key) => [key, base]));
   let elapsed = base.elapsed_ms;
   let truncated = base.truncated, partial = base.partial;
   // Map の走査中に末尾に加わるノードも調べる。各 ID は一度だけ走査し、枝の追加順に依存しない。
@@ -57,12 +72,24 @@ export function combine({ base, additions }: Layers) {
     for (const node of branch.nodes) nodes.set(node.id, node);
     for (const edge of branch.edges) edges.set(edge.id, edge);
     for (const item of branch.evidence) evidence.set(item.id, item);
+    for (const item of [...branch.nodes, ...branch.edges]) {
+      const span = branch.description_ranges?.[item.id];
+      if (span) {
+        description_ranges[item.id] = span;
+        owners.set(item.id, branch);
+      } else delete description_ranges[item.id];
+    }
     Object.assign(fingerprints, branch.fingerprints);
     if (branch.elapsed_ms != null) elapsed = (elapsed ?? 0) + branch.elapsed_ms;
     truncated ||= branch.truncated;
     partial ||= branch.partial;
   }
-  return { ...base, fingerprints, elapsed_ms: elapsed, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
+  // 別の枝で同じ原文 ID の内容が変わったとき、古い位置で切り出さない。
+  for (const [key, span] of Object.entries(description_ranges)) {
+    const source = owners.get(key)?.evidence.find((ref) => ref.id === span.source_id);
+    if (!source || evidence.get(span.source_id)?.text !== source.text) delete description_ranges[key];
+  }
+  return { ...base, description_ranges, fingerprints, elapsed_ms: elapsed, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
 }
 
 export function collapse(previous: Layers, id: string): Layers {
@@ -79,7 +106,27 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
     || combine(previous).nodes.some((node) => versions.has(node.kb_id) && versions.get(node.kb_id) !== node.build_id)) {
     return { base: result, additions: new Map() };
   }
-  const prior = previous.additions.get(id);
+  // 説明位置は項目の照合値には含まれない。折りたたんだときも以前の位置を復活させない。
+  const updated = new Set([...result.nodes, ...result.edges].map((item) => item.id));
+  const originals = new Map(result.evidence.map((e) => [e.id, e.text]));
+  function refresh(layer: Result): Result {
+    if (!layer.description_ranges) return layer;
+    const ranges = { ...layer.description_ranges };
+    for (const [key, span] of Object.entries(ranges)) {
+      const text = originals.get(span.source_id);
+      if (text !== undefined && layer.evidence.find((e) => e.id === span.source_id)?.text !== text) {
+        delete ranges[key];
+      } else if (updated.has(key)) {
+        const next = result.description_ranges?.[key];
+        if (next && result.fingerprints?.[key] && result.fingerprints[key] === layer.fingerprints?.[key]) ranges[key] = next;
+        else delete ranges[key];
+      }
+    }
+    return { ...layer, description_ranges: ranges };
+  }
+  const base = refresh(previous.base);
+  const additions = new Map([...previous.additions].map(([key, layer]) => [key, refresh(layer)]));
+  const prior = additions.get(id);
   const branch = { ...result, expandedDirection: direction };
   if (cursor && prior?.next_cursor === cursor && prior.expandedDirection === direction) {
     const merged = combine({ base: prior, additions: new Map([[id, result]]) });
@@ -87,14 +134,13 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
     branch.edges = merged.edges;
     branch.evidence = merged.evidence;
     branch.fingerprints = merged.fingerprints;
+    branch.description_ranges = merged.description_ranges;
     branch.elapsed_ms = merged.elapsed_ms;
     branch.truncated = merged.truncated;
     branch.partial = merged.partial;
     branch.paths = [...prior.paths, ...result.paths];
   }
-  const additions = new Map(previous.additions).set(id, branch);
-  if (combine({ ...previous, additions }).nodes.length > 300) {
-    return { ...previous, limitReached: true };
-  }
-  return { base: previous.base, additions };
+  const next = { base, additions: new Map(additions).set(id, branch) };
+  if (combine(next).nodes.length > 300) return { base, additions, limitReached: true };
+  return next;
 }
