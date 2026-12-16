@@ -29,6 +29,13 @@
   }
 }
 
+/* 種類の多い図でも画布を確保し、凡例の末尾はキーボードでもたどれるようにする。 */
+.pr-graph-workspace .pr-graph-kind-list {
+  max-height: min(12rem, 20svh);
+  overflow: auto;
+  flex: none;
+}
+
 .pr-graph-screen-bar {
   display: flex;
   flex: none;

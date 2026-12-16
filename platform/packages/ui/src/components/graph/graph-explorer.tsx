@@ -1124,7 +1124,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
           data-testid={testId ? `${testId}-layout` : undefined} />}
       </div>}
       {(legendKinds.length > 0 || presentEdgeKinds.length > 0) && (
-        <div className="pr-graph-tools flex min-w-0 flex-wrap items-center gap-2">
+        <div className="pr-graph-tools pr-graph-kind-list flex min-w-0 flex-wrap items-center gap-2">
           {legendKinds.length > 0 && (
             <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs text-fg-muted" role="group" aria-label={labels.nodeKinds} data-testid={testId ? `${testId}-node-kinds` : undefined}>
               {legendKinds.map((kind) => (
