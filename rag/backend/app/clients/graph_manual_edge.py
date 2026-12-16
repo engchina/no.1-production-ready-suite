@@ -27,6 +27,34 @@ def _snapshot(jobs: GraphJobs, build: str, *, original: bool = False) -> Authori
     return graph
 
 
+def allowed_types(config: GraphBuildConfig, source: str | None, target: str | None) -> list[str]:
+    """管理画面と登録時の判定で向きと端点の制約をそろえる。"""
+    aliases = {m.source: m.target for m in config.entity_mappings}
+    mapped = {m.source for m in config.relation_mappings}
+
+    def matches(actual: str | None, types: tuple[str, ...]) -> bool:
+        for key in types:
+            while key in aliases:
+                key = aliases[key]
+            if actual == key:
+                return True
+        return not types
+
+    return [
+        t.id
+        for t in config.relation_types
+        if t.id not in mapped
+        and (
+            (matches(source, t.source_types) and matches(target, t.target_types))
+            or (
+                not t.directed
+                and matches(target, t.source_types)
+                and matches(source, t.target_types)
+            )
+        )
+    ]
+
+
 def _check(
     config: GraphBuildConfig,
     a: AuthorizedNode,
@@ -48,20 +76,7 @@ def _check(
             raise BuildConflict
         label = relation.name
         directed = relation.directed
-        aliases = {m.source: m.target for m in config.entity_mappings}
-
-        def matches(node: AuthorizedNode, types: tuple[str, ...]) -> bool:
-            for key in types:
-                while key in aliases:
-                    key = aliases[key]
-                if node.type_id == key:
-                    return True
-            return not types
-
-        def valid(x: AuthorizedNode, y: AuthorizedNode) -> bool:
-            return matches(x, relation.source_types) and matches(y, relation.target_types)
-
-        if not valid(a, b) and (directed or not valid(b, a)):
+        if type_id not in allowed_types(config, a.type_id, b.type_id):
             raise BuildConflict
     elif type_id or not label:
         raise BuildConflict

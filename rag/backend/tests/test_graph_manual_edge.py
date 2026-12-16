@@ -261,3 +261,25 @@ def test_review_evidence_only_available_for_management(monkeypatch: pytest.Monke
             assert ("$.review" in sql) == original
     finally:
         reset_audit_request_context(token)
+
+
+def test_type_options_follow_the_same_direction_and_mappings_as_validation() -> None:
+    from app.rag.graph_build_config import TypeMapping
+
+    alias = EntityType(id="alias", name="別名")
+    mapped = CONFIG.relation_types[0].model_copy(update={"source_types": ("alias",)})
+    old = RelationType(id="old", name="旧関係")
+    config = CONFIG.model_copy(
+        update={
+            "entity_types": (*CONFIG.entity_types, alias),
+            "entity_mappings": (TypeMapping(source="alias", target="x"),),
+            "relation_types": (mapped, old),
+            "relation_mappings": (TypeMapping(source="old", target="r"),),
+        }
+    )
+    assert store.allowed_types(config, "x", "y") == ["r"]
+    assert store.allowed_types(config, "y", "x") == []
+    assert store.allowed_types(config, None, "y") == []
+    assert store._check(config, A, B, "r", None, ()) == "合成関係"
+    with pytest.raises(BuildConflict):
+        store._check(config, A, B, "old", None, ())

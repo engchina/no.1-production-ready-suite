@@ -75,6 +75,10 @@ class MergeChoice(BaseModel):
     excerpt: str
 
 
+class RelationChoice(MergeChoice):
+    allowed_type_ids: list[str] | None = None
+
+
 class IdentifierSource(BaseModel):
     source_id: str
     text: str
@@ -90,7 +94,7 @@ class Governance(BaseModel):
     relation_label: str | None = None
     source_label: str | None = None
     target_label: str | None = None
-    relation_choices: list[MergeChoice] = Field(default_factory=list)
+    relation_choices: list[RelationChoice] = Field(default_factory=list)
     relation_types: list[EditType] = Field(default_factory=list)
     entities_only: bool = False
     merge_choices: list[MergeChoice] = Field(default_factory=list)
