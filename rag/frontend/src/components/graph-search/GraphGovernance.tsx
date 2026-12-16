@@ -105,14 +105,19 @@ function Editor({ data, url, reload, onPublish }: {
   async function review(op: "save" | "publish") {
     const draft = op === "save" && manual;
     // 共通ダイアログは body 直下に出るため、全画面中だけは図の中の確認面を使う。
-    if ((draft && !source.draft) || document.querySelector("[data-graph-screen]")) {
+    if (document.querySelector("[data-graph-screen]")) {
       setConfirm(op);
       return;
     }
     const approved = await ask({
       title: t(draft ? "graph.confirmDraft" : value.hidden ? "graph.confirmHide" : "graph.confirmLive"),
-      description: [value.name, source.types.find((type) => type.id === value.type_id)?.name,
-        value.description, ...value.aliases].filter(Boolean).join("\n") || t("graph.inheritType"),
+      description: [
+        node && t("graph.editName") + "　" + (value.name || t("graph.inheritType")),
+        t("graph.kind") + "　" + (source.types.find((type) => type.id === value.type_id)?.name || t("graph.inheritType")),
+        t("graph.editDescription") + "　" + (value.description || t("graph.inheritType")),
+        node ? t("graph.editAliases") + "　" + (value.aliases.join("、") || t("graph.noAliases")) :
+          t(value.hidden ? "graph.hideRelation" : "graph.showRelation"),
+      ].filter(Boolean).join("\n"),
       confirmLabel: op === "save" ? action : t("graph.publishDraft"),
       tone: !draft && value.hidden ? "danger" : "warning",
     });

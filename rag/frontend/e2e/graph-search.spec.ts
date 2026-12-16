@@ -160,7 +160,10 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
     writes.push(req.postDataJSON());
     const draft = writes[0].edit;
     const result = writes.length === 1 ? { draft } : { published: draft };
-    return route.fulfill({ json: apiEnvelope({ ...base, ...result, revision: writes.length }) });
+    const history = ["合成管理者 A", null].map((actor_display_name, i) => ({
+      revision: i + 1, actor_display_name, edit: draft, created_at: "2026-06-15T00:00:00Z", state: i ? "PUBLISHED" : "REVIEW",
+    })).slice(0, writes.length);
+    return route.fulfill({ json: apiEnvelope({ ...base, ...result, revision: writes.length, history }) });
   });
   await page.goto("/knowledge-bases/kb-A");
   const root = page.getByTestId("kb-published-graph");
@@ -175,15 +178,17 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   await dialog.getByRole("button", { name: "下書きに保存" }).click();
   await expectNoPageOverflow(page);
   expect(writes).toHaveLength(0);
-  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
   await dialog.getByRole("button", { name: "下書きに保存" }).click();
-  await dialog.getByRole("button", { name: "実行", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "下書きに保存" }).click();
   await expect(dialog.getByText("下書きを保存しました。")).toBeVisible();
   expect(writes).toMatchObject([{ item_id: "n0", build_id: "build-a", expected_revision: 0, expected_publication: "manual",
     edit: { name: "新しい企画部", aliases: ["企画", "担当部門"] } }]);
   await dialog.getByRole("button", { name: "下書きを公開" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "下書きを公開" }).click();
   await expect(dialog.getByText(/公開しました。閉じて/)).toBeVisible();
+  await expect(dialog.getByText(/更新者 合成管理者 A/)).toBeVisible();
+  await expect(dialog.getByText(/更新者 （削除済みのユーザー）/)).toBeVisible();
   expect(writes[1]).toEqual({ build_id: "build-a", item_id: "n0", expected_revision: 1 });
   await page.keyboard.press("Escape");
   await expect(root.getByRole("tab", { name: "一覧" })).toHaveCount(0);
@@ -211,6 +216,7 @@ test("非表示の関係を訂正一覧から開き直し、競合時に古い�
   await expect(dialog.locator("#edit-name")).toHaveCount(0);
   await dialog.getByRole("switch").click();
   await dialog.getByRole("button", { name: "保存して公開" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("この関係を表示する");
   await page.getByRole("alertdialog").getByRole("button", { name: "保存して公開" }).click();
   await dialog.getByRole("button", { name: "再試行" }).click();
   await expect(dialog.getByRole("switch")).toBeChecked();
