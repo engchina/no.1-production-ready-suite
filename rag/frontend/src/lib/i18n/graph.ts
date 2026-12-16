@@ -164,6 +164,7 @@ export const graphJa = {
   "graph.out": "出る関係",
   "graph.findPath": "経路を検索",
   "graph.path": "経路 {number}",
+  "graph.retryPathHint": "表示できる経路がありません。方向を変えて、同じ 2 点の経路を再検索できます。",
   "graph.emptyPaths": "経路がありません。異なる 2 点を選んで検索してください。",
   "graph.relations": "関係",
   "graph.evidence": "根拠の原文",
