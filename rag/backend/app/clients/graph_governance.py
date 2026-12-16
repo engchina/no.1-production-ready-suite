@@ -80,6 +80,8 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
         }
     ).config
     build = str(head["build_id"])
+    if isinstance(request, SaveEdit) and request.expected_publication != latest.publication:
+        raise BuildConflict
     if request and (request.build_id != build or request.item_id != key):
         raise BuildConflict
     budget = _Budget(2000)

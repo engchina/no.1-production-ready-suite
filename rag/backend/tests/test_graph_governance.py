@@ -56,6 +56,7 @@ def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
         "latest_digest": config.config.digest,
         "build_id": "b",
     }
+    state.head = head
     monkeypatch.setattr(store, "_head", Mock(return_value=head))
     monkeypatch.setattr(store, "_read", Mock(return_value=AuthorizedGraph((_node(),), (), False)))
     monkeypatch.setattr(store, "_fetch_all", state.revisions)
@@ -90,7 +91,11 @@ def test_only_the_current_draft_can_be_approved(db: Mock) -> None:
 
 def test_edit_does_not_publish_or_accept_another_build(db: Mock) -> None:
     request = SaveEdit(
-        item_id=db.key, build_id="other", expected_revision=0, edit=GraphEdit(name="下書き")
+        expected_publication="manual",
+        item_id=db.key,
+        build_id="other",
+        expected_revision=0,
+        edit=GraphEdit(name="下書き"),
     )
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, db.key, request)
@@ -105,7 +110,9 @@ def test_edit_does_not_publish_or_accept_another_build(db: Mock) -> None:
     "edit", [GraphEdit(type_id="unknown"), GraphEdit(hidden=True), GraphEdit(aliases=["a", "a"])]
 )
 def test_invalid_edit_is_not_written(db: Mock, edit: GraphEdit) -> None:
-    request = SaveEdit(item_id=db.key, build_id="b", expected_revision=0, edit=edit)
+    request = SaveEdit(
+        expected_publication="manual", item_id=db.key, build_id="b", expected_revision=0, edit=edit
+    )
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, db.key, request)
     db.insert.assert_not_called()
@@ -147,3 +154,26 @@ def test_strict_correction_must_preserve_relation_endpoints(
     monkeypatch.setattr(store, "_read", Mock(return_value=changed))
     with pytest.raises(BuildConflict):
         store._check_types(db.jobs, "b", config, graph)
+
+
+@pytest.mark.parametrize(("shown", "actual"), [("manual", "automatic"), ("automatic", "manual")])
+def test_mode_switch_cannot_change_the_confirmed_action(db: Mock, shown: str, actual: str) -> None:
+    head = db.head
+    assert head
+    config = GraphConfigData.model_validate_json(str(head["latest_json"]))
+    changed = config.model_copy(
+        update={"config": config.config.model_copy(update={"publication": actual})}
+    )
+    head.update(latest_json=changed.model_dump_json(), latest_digest=changed.config.digest)
+    request = SaveEdit.model_validate(
+        dict(
+            expected_publication=shown,
+            item_id=db.key,
+            build_id="b",
+            expected_revision=0,
+            edit=GraphEdit(name="確認した修正"),
+        )
+    )
+    with pytest.raises(BuildConflict):
+        store.governance(db.jobs, db.key, request)
+    db.insert.assert_not_called()

@@ -26,6 +26,7 @@ class PublishEdit(BaseModel):
 
 
 class SaveEdit(PublishEdit):
+    expected_publication: Literal["automatic", "manual"]
     edit: GraphEdit
 
 
