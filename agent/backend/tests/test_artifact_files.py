@@ -576,7 +576,7 @@ def _link_id(url: str) -> str:
 
 
 def _issue(run_id: str, artifact_id: str, key_id: str, subject: str, expires_in: int = 900) -> str:
-    """記録を直接足した ID（`_file_link` が作るものと同じ形）。"""
+    """記録を直接足した ID（`_file_links` が作るものと同じ形）。"""
     link_id, hashed = new_link()
     runtime_repository.save_file_link(
         hashed, FileLink(run_id, artifact_id, key_id, subject, int(time.time()) + expires_in)
