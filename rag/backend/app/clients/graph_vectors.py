@@ -7,7 +7,7 @@ from array import array
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.clients.graph_authorized import AuthorizedGraph
+from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph
 from app.clients.oracle import OracleConnectionProtocol, _fetch_all, _fetch_one, _int_value
 from app.rag.graph_search import VectorRanking, _id
 
@@ -74,6 +74,7 @@ def ranks(
                 if item.knowledge_base_id == target.kb
                 and item.build_id == target.version
                 and item.evidence
+                and not (isinstance(item, AuthorizedEdge) and item.manual)
             }
             if not allowed:
                 continue

@@ -31,6 +31,18 @@ class GraphEdit(BaseModel):
     identifier: VerifiedIdentifier | None = None
 
 
+class CreateEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    build_id: str = Field(min_length=1, max_length=64)
+    source: str = Field(strict=True, pattern=r"^n_[0-9a-f]{64}$")
+    target: str = Field(strict=True, pattern=r"^n_[0-9a-f]{64}$")
+    source_id: str = Field(strict=True, pattern=r"^s_[0-9a-f]{64}$")
+    type_id: Label | None = None
+    label: Label | None = None
+    expected_publication: Literal["automatic", "manual"]
+    confirmed: bool = Field(strict=True)
+
+
 class PublishEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     build_id: str = Field(min_length=1, max_length=64)
@@ -74,6 +86,13 @@ class Governance(BaseModel):
     publication: Literal["manual", "automatic"]
     item_id: str
     kind: Literal["node", "edge"]
+    manual: bool = False
+    relation_label: str | None = None
+    source_label: str | None = None
+    target_label: str | None = None
+    relation_choices: list[MergeChoice] = Field(default_factory=list)
+    relation_types: list[EditType] = Field(default_factory=list)
+    entities_only: bool = False
     merge_choices: list[MergeChoice] = Field(default_factory=list)
     identifier_sources: list[IdentifierSource] = Field(default_factory=list)
     choices_partial: bool = False

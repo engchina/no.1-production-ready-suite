@@ -63,6 +63,7 @@ class AuthorizedNode(_Item):
 class AuthorizedEdge(_Item):
     source_id: int
     target_id: int
+    manual: bool = False
 
 
 @dataclass(frozen=True)
@@ -136,12 +137,20 @@ def _rows(
     *,
     edge: bool,
     remaining: int,
+    review: bool = False,
 ) -> list[dict[str, object]]:
     # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
     clauses, binds = _classification_where(filters)
     kind = "edge" if edge else "node"
+    # 下書きの根拠は管理用の読み取りだけに渡す。旧版の通常検索にも現れない形で保管する。
+    document = f"g.{kind}_json"
+    if edge and review:
+        document = (
+            "CASE WHEN JSON_EXISTS(g.edge_json,'$.review') THEN "
+            "JSON_QUERY(g.edge_json,'$.review' RETURNING JSON) ELSE g.edge_json END"
+        )
     extra = (
-        "g.source_id,g.target_id"
+        "g.source_id,g.target_id,JSON_VALUE(g.edge_json,'$.origin') AS edge_origin"
         if edge
         else "JSON_VALUE(g.node_json,'$.title' RETURNING VARCHAR2(4000)) AS title"
     )
@@ -185,7 +194,7 @@ def _rows(
             WHERE v.knowledge_base_id=g.knowledge_base_id AND v.build_id=g.build_id
             AND v.item_kind='{"e" if edge else "n"}' AND v.item_id=g.{kind}_id
             AND v.state='PUBLISHED' ORDER BY v.revision DESC FETCH FIRST 1 ROW ONLY) correction
-        CROSS APPLY JSON_TABLE(g.{kind}_json,'$.evidence[*]' COLUMNS (
+        CROSS APPLY JSON_TABLE({document},'$.evidence[*]' COLUMNS (
             seq FOR ORDINALITY, row_id NUMBER PATH '$.row_id',chunk_pk NUMBER PATH '$.chunk_pk',
             doc VARCHAR2(256) PATH '$.document_id', ver VARCHAR2(256) PATH '$.chunk_set_id',
             cid VARCHAR2(256) PATH '$.chunk_id', element_ids CLOB FORMAT JSON PATH '$.element_ids',
@@ -259,7 +268,9 @@ def _read(
     for edge in (False, True):
         if budget.remaining <= 0:
             break
-        rows = _rows(connection, kb, build, filters, edge=edge, remaining=budget.remaining)
+        rows = _rows(
+            connection, kb, build, filters, edge=edge, remaining=budget.remaining, review=original
+        )
         budget.remaining -= len(rows)
         for key, group in groupby(rows, lambda r: _int_value(r["item_id"])):
             items = list(group)
@@ -302,7 +313,18 @@ def _read(
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])
                 if src in nodes and tgt in nodes:
                     edges.append(
-                        AuthorizedEdge(kb, name, build, key, type_id, type_name, refs, src, tgt)
+                        AuthorizedEdge(
+                            kb,
+                            name,
+                            build,
+                            key,
+                            type_id,
+                            type_name,
+                            refs,
+                            src,
+                            tgt,
+                            row.get("edge_origin") == "manual",
+                        )
                     )
     current = _head(connection, kb)
     if (

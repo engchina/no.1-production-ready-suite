@@ -228,6 +228,7 @@ class _Index:
                 build_id=edge.build_id,
                 source=source,
                 target=target,
+                manual=getattr(edge, "manual", False),
                 type_id=edge.type_id,
                 type_name=edge.type_name,
                 evidence_ids=self._refs(edge),

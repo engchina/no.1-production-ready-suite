@@ -5,6 +5,7 @@ import json
 from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
 from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.graph_manual_edge import release_edge, stage_edge
 from app.clients.oracle import (
     _execute,
     _fetch_all,
@@ -21,6 +22,7 @@ from app.rag.graph_type_policy import Entity, Relation, review_types
 from app.schemas.graph_governance import (
     ChangedItem,
     Changes,
+    CreateEdge,
     EditRevision,
     EditType,
     Governance,
@@ -136,6 +138,21 @@ def _check_identity(jobs: GraphJobs, key: str, edit: GraphEdit, original: Author
         raise BuildConflict
 
 
+def create_edge(jobs: GraphJobs, request: CreateEdge) -> Governance:
+    item = stage_edge(jobs, request)
+    return governance(
+        jobs,
+        item,
+        SaveEdit(
+            build_id=request.build_id,
+            item_id=item,
+            expected_revision=0,
+            expected_publication=request.expected_publication,
+            edit=GraphEdit(type_id=request.type_id),
+        ),
+    )
+
+
 def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) -> Governance:
     if not jobs.active:
         raise KeyError
@@ -197,7 +214,23 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
             if value and value.merge_into and value.merge_into not in visible:
                 value.merge_into = None
         choices = []
+        relations = []
+        edge = None
+        endpoints: dict[int, str] = {}
         sources = []
+        if kind == "e":
+            edge = next(e for e in graph.edges if e.item_id == target)
+            if edge.manual:
+                current = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+                endpoints = {n.item_id: n.title for n in current.nodes}
+                if current.partial or not {edge.source_id, edge.target_id} <= endpoints.keys():
+                    raise BuildConflict
+            sources = [
+                IdentifierSource(
+                    source_id=_id(edge, "s", r.document_id, r.chunk_set_id, r.chunk_id), text=r.text
+                )
+                for r in edge.evidence
+            ]
         if kind == "n":
             node = next(n for n in graph.nodes if n.item_id == target)
             sources = [
@@ -212,17 +245,33 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
             actual = next((n for n in current.nodes if n.item_id == target), None)
             if not actual:
                 raise BuildConflict
-            choices = [
+            relations = [
                 MergeChoice(
                     item_id=_id(n, "n", n.item_id), label=n.title, excerpt=n.evidence[0].text[:90]
                 )
                 for n in current.nodes
-                if n.item_id != target
-                and not n.merge_into
-                and n.evidence
-                and (n.type_id, n.type_name) == (actual.type_id, actual.type_name)
+                if n.item_id != target and not n.merge_into and n.evidence
             ]
+            same = {
+                _id(n, "n", n.item_id)
+                for n in current.nodes
+                if (n.type_id, n.type_name) == (actual.type_id, actual.type_name)
+            }
+            choices = [r for r in relations if r.item_id in same]
+            if actual.merge_into:
+                relations = []
         return Governance(
+            relation_choices=relations,
+            relation_label=edge.type_name if edge else None,
+            source_label=endpoints.get(edge.source_id) if edge else None,
+            target_label=endpoints.get(edge.target_id) if edge else None,
+            relation_types=[
+                EditType(id=t.id, name=t.name)
+                for t in config.relation_types
+                if t.id not in {m.source for m in config.relation_mappings}
+            ],
+            manual=bool(edge and edge.manual),
+            entities_only=config.entities_only,
             merge_choices=choices,
             identifier_sources=sources,
             choices_partial=budget.remaining <= 0,
@@ -269,6 +318,10 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
         if isinstance(request, SaveEdit) and latest.publication == "manual"
         else "PUBLISHED"
     )
+    if kind == "e" and state == "PUBLISHED":
+        link = next(e for e in graph.edges if e.item_id == target)
+        if link.manual and not edit.hidden:
+            release_edge(jobs, link, config, edit, initial=published is None or published.hidden)
     _execute(
         jobs.conn,
         """INSERT INTO rag_kb_graph_edits
