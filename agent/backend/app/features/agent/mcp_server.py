@@ -57,6 +57,7 @@ from pr_backend_core.source_text import (
 )
 from pr_backend_core.token_estimate import estimate_input_tokens
 from pr_system_settings.auth.api_keys import normalize_public_base_url
+from pr_system_settings.auth.errors import SecurityApiError
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_CODE,
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
@@ -1379,8 +1380,9 @@ def _mcp_public_url(request: Request) -> str:
     """ファイルの URL の起点にする MCP の入口の URL（#6484）。
 
     `AGENT_MCP_PUBLIC_URL`（API Gateway の URL など）、無ければ共通の `PLATFORM_PUBLIC_BASE_URL` の
-    `/agent/api/mcp`（API キーの画面の接続先と同じ形）、それも無ければ要求を受けた URL。header の
-    Host・X-Forwarded-Host からは作らない（呼び出し元が変えられ、Gateway が渡すかも定まらない）。
+    `/agent/api/mcp`（API キーの画面の接続先と同じ形）、それも無ければ要求を受けた URL（Host header
+    から作られる。設定の無いローカルの開発のため）。X-Forwarded-Host は使わない（呼び出し元が
+    変えられ、Gateway が元の Host を渡すかも定まらない。配備は PLATFORM_PUBLIC_BASE_URL を書く）。
     """
     settings = get_settings()
     configured = settings.agent_mcp_public_url.strip().rstrip("/")
@@ -1783,10 +1785,11 @@ async def download_run_file(request: Request) -> Response:
 
     Cookie・API キーは要らない（権限 manifest の公開の `GET /mcp`）。トークンの署名と期限に加えて、
     取得のたびに確かめ直す: 発行したキーが今も有効（削除・期限切れでない・使える製品・持ち主が
-    有効。`principal_for_api_key`）で持ち主がトークンの利用者と同じ、キーの持ち主が Run を読めて
+    有効。`principal_for_api_key`）で持ち主がトークンの利用者と同じ、持ち主が今も Run を読む権限
+    （`_READ`）を持ち、Run を読めて
     業務 Agent がキーの範囲の中（`_readable_run`）、成果物がその Run のファイルで、Run が完了して
-    渡せる（`delivered_artifacts`）。合わなければ 404（期限切れだけ 403）。トークンは保存・記録
-    しない。
+    渡せる（`delivered_artifacts`）。合わなければ 404（期限切れの URL だけ 403、キーの呼び出しの
+    回数の上限は 429）。トークンは保存・記録しない。
     `file_token` の無い `GET` は MCP の SSE の stream を持たないので 405。
     """
     token = request.query_params.get(FILE_TOKEN_QUERY, "")
@@ -1800,15 +1803,24 @@ async def download_run_file(request: Request) -> Response:
             raise HTTPException(status_code=403, detail=FILE_URL_EXPIRED_MESSAGE) from None
         raise _file_not_found() from None
     # local（`local_debug_enabled`）の素通りの利用者は使わず、キーの持ち主として判定し直す。
-    principal, record = await run_in_threadpool(
-        partial(
-            get_security_service().principal_for_api_key,
-            claims.key_id,
-            local_principal=local_debug_principal,
-            local_enabled=settings.local_debug_enabled,
+    try:
+        principal, record = await run_in_threadpool(
+            partial(
+                get_security_service().principal_for_api_key,
+                claims.key_id,
+                local_principal=local_debug_principal,
+                local_enabled=settings.local_debug_enabled,
+            )
         )
-    )
-    if principal.user_uuid != claims.subject:
+    except SecurityApiError as exc:
+        # 呼び出しの回数の上限（429）は待てば取れるのでそのまま返す。キーの削除・期限切れ・製品・
+        # 持ち主の無効は、ほかの拒否と同じ 404（期限切れの URL の 403 と区別する）。
+        if exc.status_code == 429:
+            raise
+        raise _file_not_found() from None
+    # キーの持ち主がトークンの利用者で、今も Run を読む権限（`agent_get_run` と同じ `_READ`）を
+    # 持つこと。URL を出した後にロールを外されたら、期限の内でも取れない。
+    if principal.user_uuid != claims.subject or not principal.has_any_permission(set(_READ)):
         raise _file_not_found()
     request.state.principal = principal
     request.state.api_key = record

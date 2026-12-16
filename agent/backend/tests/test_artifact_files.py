@@ -390,6 +390,8 @@ class People:
     agent_id: str
     logins: dict[str, str]
     owner: str
+    # 業務 Agent の範囲はあるが、Run を読む権限の無い利用者（#6484）。
+    no_permission: str = ""
 
 
 @pytest.fixture
@@ -408,12 +410,15 @@ def people(monkeypatch: MonkeyPatch) -> Iterator[People]:
     other = auth.user_with_permissions(f"other-{suffix}", permissions, agent_ids=[agent_id])
     out_of_scope = auth.user_with_permissions(f"scope-{suffix}", permissions)
     admin = auth.create_user(f"admin-{suffix}", system_admin=True)
+    no_permission = auth.user_with_permissions(f"noperm-{suffix}", [], agent_ids=[agent_id])
     api_key_rate_limiter.reset()
     try:
         yield People(
             agent_id=agent_id,
             owner=owner.user_uuid,
+            no_permission=no_permission.user_uuid,
             logins={
+                "no_permission": no_permission.login_user_id,
                 "owner": owner.login_user_id,
                 "other": other.login_user_id,
                 "out_of_scope": out_of_scope.login_user_id,
@@ -437,9 +442,9 @@ def people(monkeypatch: MonkeyPatch) -> Iterator[People]:
             runtime_repository.delete_agent(agent_id)
 
 
-def _run_with_file(people: People) -> tuple[str, str]:
-    """持ち主の Run と、そのファイルの成果物（回答で完了にする）。"""
-    run_id = _running_run(runtime_repository, agent_id=people.agent_id, user=people.owner)
+def _run_with_file(people: People, user: str | None = None) -> tuple[str, str]:
+    """持ち主（`user`）の Run と、そのファイルの成果物（回答で完了にする）。"""
+    run_id = _running_run(runtime_repository, agent_id=people.agent_id, user=user or people.owner)
     artifact = runtime_repository.save_file_artifact(
         run_id, file_name="集計 表", mime_type=XLSX, data=DATA
     )
@@ -708,6 +713,9 @@ def test_signed_url_rejects_expired_and_tampered_tokens(people: People) -> None:
         f"{body}.{signature}",
         other_secret[0],
         "not-a-token",
+        # 誰でも送れる query。ASCII でない値も 500 にせず無効として扱う。
+        f"{version}.あ.{signature}",
+        f"{version}.{body}.署名",
     ):
         response = _fetch(tampered)
         assert response.status_code == 404, tampered
@@ -753,7 +761,7 @@ def test_signed_url_is_bound_to_its_run_artifact_and_key(people: People) -> None
     # 別のキー: 持ち主がトークンの利用者と違う・Run を読めない利用者のキーは取れない。
     assert fetch(key_id=other_key) == 404
     assert fetch(key_id=other_key, subject="other-user") == 404
-    assert fetch(key_id="0123456789abcdef") == 401
+    assert fetch(key_id="0123456789abcdef") == 404
     # system_admin のキーは画面と同じく他の利用者の Run を読める（#3244）が、トークンの利用者は
     # キーの持ち主でなければならない。
     assert fetch(key_id=admin_key) == 404
@@ -779,9 +787,9 @@ def test_signed_url_follows_the_current_state_of_the_key(people: People) -> None
         f"/api/account/api-keys/{key_id}", headers=login(people.logins["owner"])
     )
 
-    # 削除したキーが発行した URL は、期限の内でも取れない。
+    # 削除したキーが発行した URL は、期限の内でも取れない（存在を漏らさず 404）。
     assert deleted.status_code in {200, 204}, deleted.text
-    assert client.get(file["download_url"]).status_code == 401
+    assert client.get(file["download_url"]).status_code == 404
 
 
 def test_signed_url_respects_the_agent_scope_and_products_of_the_key(people: People) -> None:
@@ -803,7 +811,30 @@ def test_signed_url_respects_the_agent_scope_and_products_of_the_key(people: Peo
 
     # キーの業務 Agent の範囲の外の Run・agent を使えないキーは取れない。
     assert fetch(out_of_scope) == 404
-    assert fetch(rag_only) == 403
+    assert fetch(rag_only) == 404
+
+
+def test_signed_url_needs_the_permission_to_read_runs(people: People) -> None:
+    """Run を読む権限（`agent_get_run` と同じ）を持たない持ち主のキーでは取れない（#6484）。
+
+    URL を出した後にロールを外された利用者も、期限の内に取り続けられない。
+    """
+    run_id, artifact_id = _run_with_file(people, people.no_permission)
+    _, key_id = _api_key(people, "no_permission")
+    issued = issue_file_token(
+        SECRET,
+        run_id=run_id,
+        artifact_id=artifact_id,
+        key_id=key_id,
+        subject=people.no_permission,
+        ttl_seconds=900,
+    )
+    assert issued is not None
+
+    response = _fetch(issued[0])
+
+    assert response.status_code == 404
+    assert not _leaks(response.text)
 
 
 def test_mcp_run_result_without_files_has_an_empty_list(people: People) -> None:

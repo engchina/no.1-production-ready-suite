@@ -105,6 +105,7 @@ _EXPIRED = _resign({**PAYLOAD, "iat": 1, "exp": 2})
         _resign(["not", "an", "object"]),  # type: ignore[arg-type]
         "",
         "af1.only-two",
+        "af1.あ.x",
         "v0." + _issue().split(".", 1)[1],
     ],
     ids=[
@@ -117,6 +118,7 @@ _EXPIRED = _resign({**PAYLOAD, "iat": 1, "exp": 2})
         "not-an-object",
         "empty",
         "two-parts",
+        "non-ascii",
         "other-version",
     ],
 )

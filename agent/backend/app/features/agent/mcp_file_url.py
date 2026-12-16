@@ -124,7 +124,8 @@ def verify_file_token(secret: str, token: str, *, now: float | None = None) -> F
     """署名・形式・期限を確かめた中身。鍵が無い構成ではすべて無効。"""
     key = _signing_key(secret)
     parts = token.split(".")
-    if key is None or len(parts) != 3 or parts[0] != _TOKEN_VERSION:
+    # query は誰でも送れる。ASCII でない値は署名の計算の前に無効にする（500 にしない）。
+    if key is None or not token.isascii() or len(parts) != 3 or parts[0] != _TOKEN_VERSION:
         raise FileUrlTokenError()
     expected = _signature(key, f"{parts[0]}.{parts[1]}")
     if not hmac.compare_digest(parts[2].encode("ascii", "ignore"), expected.encode("ascii")):
