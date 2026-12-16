@@ -479,6 +479,71 @@ for (const hidden of [false, true]) {
   });
 }
 
+async function setupOutdated(page: Page, role: "manager" | "publish") {
+  const state = await setupActions(page, "REVIEW", role);
+  const { root, calls } = state;
+  await page.route("**/graph/builds/candidate-a/{publish,inspection}", (route) => {
+    const req = route.request();
+    if (req.method() === "POST") calls.push({ path: "builds/candidate-a/publish", body: req.postDataJSON() });
+    return route.fulfill({ status: 409, json: {
+      data: null, error_code: "graph_review_outdated", error_messages: ["確認してください。"], warning_messages: [],
+    } });
+  });
+  const history = root.getByRole("tab", { name: "構築履歴" });
+  const dialog = page.getByRole("alertdialog");
+  const cancel = root.getByRole("button", { name: "取り消す", exact: true });
+  const publish = async () => {
+    await root.getByRole("button", { name: "公開する", exact: true }).click();
+    await dialog.getByRole("button", { name: "公開する", exact: true }).click();
+  };
+  return { ...state, history, dialog, cancel, publish };
+}
+
+test("公開条件が変わったときは公開担当者に構築担当者への依頼を案内する", { tag: "@responsive" }, async ({ page }) => {
+  const { root, history, cancel, calls, publish } = await setupOutdated(page, "publish");
+  await history.click();
+  const inspect = root.getByRole("button", { name: "抽出内容を確認" });
+  await inspect.click();
+  await expect(page.getByRole("dialog").getByText(/構築権限を持つ担当者/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(inspect).toBeFocused();
+  await publish();
+  await expect(root.getByText(/構築権限を持つ担当者/)).toBeVisible();
+  await expect(cancel).toHaveCount(0);
+  await expect(root.getByRole("tab", { name: "全件構築" })).toHaveCount(0);
+  await expectNoPageOverflow(page);
+  expect(calls.map(c => c.path)).toEqual(["builds/candidate-a/publish"]);
+});
+
+test("公開条件が変わった候補は明示的に取り消し、再申請には費用を再確認する", { tag: "@responsive" }, async ({ page }) => {
+  const { root, scenario, check, build, start, calls, history, dialog, cancel, publish } = await setupOutdated(page, "manager");
+  scenario.mapping = 1;
+  const extra = root.getByRole("checkbox", { name: /最大 1 回モデル/ });
+  await build.click();
+  await check.check();
+  await extra.check();
+  await expect(start).toBeEnabled();
+  await history.click();
+  await publish();
+  await expect(root.getByText(/対象と費用を改めて確認/)).toBeVisible();
+  await cancel.click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect(calls.filter(c => c.path.endsWith("/cancel"))).toHaveLength(0);
+  await cancel.click();
+  await dialog.getByRole("button", { name: "取り消す", exact: true }).click();
+  await expect(root.getByText("取消済み", { exact: true })).toBeVisible();
+  await expect(root.getByText(/対象と費用を改めて確認/)).toHaveCount(0);
+  const before = calls.filter(c => c.path === "estimates").length;
+  await build.click();
+  await expect(check).toBeVisible();
+  await expect(check).not.toBeChecked();
+  await expect(extra).not.toBeChecked();
+  await expect(start).toBeDisabled();
+  expect(calls.filter(c => c.path === "estimates").length).toBeGreaterThan(before);
+  expect(calls.filter(c => c.path !== "estimates").map(c => c.path)).toEqual(["builds/candidate-a/publish", "builds/candidate-a/cancel"]);
+});
+
 test("公開前の確認エラーと版競合では自動で再送しない", { tag: "@responsive" }, async ({ page }) => {
   const { root, calls, scenario } = await setupActions(page, "REVIEW");
   scenario.drafts = true;
@@ -496,6 +561,7 @@ test("公開前の確認エラーと版競合では自動で再送しない", { 
       scenario.error = 409;
       await dialog.getByRole("button", { name: "確認して公開する" }).click();
       await expect(root.getByText(/もう一度公開内容を確認/)).toBeVisible();
+      await expect(root.getByText(/対象と費用を改めて確認/)).toHaveCount(0);
       expect(calls).toHaveLength(3);
     }
     await expect(root.getByText("確認待ち", { exact: true })).toBeVisible();

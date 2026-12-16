@@ -5,6 +5,7 @@ import { useId, useRef, useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { request } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { GraphReviewNotice, isOutdatedReview } from "./GraphReviewNotice";
 import { graphPath } from "./kb-graph";
 
 type Item = {
@@ -24,7 +25,7 @@ type Inspection = {
   relations: (Item | null)[];
 };
 
-export function GraphInspection({ id, build, disabled }: { id: string; build: string; disabled: boolean }) {
+export function GraphInspection({ id, build, canCancel, disabled }: { id: string; build: string; canCancel: boolean; disabled: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
   const [open, setOpen] = useState(false);
@@ -34,12 +35,12 @@ export function GraphInspection({ id, build, disabled }: { id: string; build: st
     </Button>
     <SideSheet side={narrow ? "bottom" : "right"} open={open} size="md" title={t("knowledgeBases.graph.inspection")}
       closeLabel={t("wiki.search.closeDetail")} onClose={() => setOpen(false)} initialFocus="dialog" returnFocusRef={button}>
-      {open && <InspectionContents id={id} build={build} />}
+      {open && <InspectionContents id={id} build={build} canCancel={canCancel} />}
     </SideSheet>
   </>;
 }
 
-function InspectionContents({ id, build }: { id: string; build: string }) {
+function InspectionContents({ id, build, canCancel }: { id: string; build: string; canCancel: boolean }) {
   const prefix = useId();
   const [tab, setTab] = useState<"entities" | "relations">("entities");
   const url = graphPath(id) + "/builds/" + encodeURIComponent(build) + "/inspection";
@@ -51,6 +52,9 @@ function InspectionContents({ id, build }: { id: string; build: string }) {
       return data;
     },
   });
+  if (isOutdatedReview(query.error)) return <div className="min-h-0 overflow-auto p-4">
+    <GraphReviewNotice canCancel={canCancel} />
+  </div>;
   const data = query.data;
   return <>
     {query.isError ? <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.inspectionError")}
