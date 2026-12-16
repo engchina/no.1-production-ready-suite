@@ -1,0 +1,126 @@
+import {
+  Banner, Button, Card, CardContent, Disclosure, FieldActionRow, FilterSelect, PageBody, PageHeader, SelectField,
+  Skeleton, TextareaField, TimedLoadingState, useGraphFullscreen,
+} from "@production-ready/ui";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Network, Search } from "lucide-react";
+import { useState } from "react";
+import { ApiErrorState, EmptyState } from "@/components/StateViews";
+import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
+import { useAuth } from "@/components/security/AuthProvider";
+import { request } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import { isSubmitEnter } from "@/lib/keyboard";
+import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
+import { useAllSearchAnswerProfiles } from "@/lib/queries";
+import { collapse, expand, searchGraph, type Layers, type Scope, type Search as Operation } from "./graph";
+import { GraphResults } from "./GraphResults";
+
+export function GraphSearchClient() {
+  const profiles = useAllSearchAnswerProfiles({ status: "ACTIVE" });
+  const [profileId, setProfile] = useState("");
+  const [kbId, setKb] = useState("");
+  const profile = profiles.data?.items.find((p) => p.id === profileId);
+  const scope = useQuery({
+    queryKey: ["graph-scope", profileId], enabled: !!profile, retry: false, refetchOnWindowFocus: "always",
+    queryFn: ({ signal }) => request<{ knowledge_bases: { id: string; name: string }[] }>(
+      `/api/graph/profiles/${encodeURIComponent(profileId)}/scope`, { signal }),
+  });
+  const kbs = scope.data?.knowledge_bases ?? [];
+  const kb = kbs.find((item) => item.id === kbId);
+  const unavailable = !!kbId && !kb;
+  const valid = profiles.isSuccess && profile && scope.isSuccess && kbs.length > 0 && !unavailable;
+  return <>
+    <PageHeader wide title={t("nav.graphSearch")} subtitle={t("graph.subtitle")} />
+    <PageBody wide>
+      <Card><CardContent className="flex flex-wrap items-end gap-3 pt-4">
+        {profiles.isPending ? <SearchAnswerProfileSelectSkeleton compact /> :
+          profiles.isError ? <ApiErrorState error={profiles.error} fallback={t("search.searchAnswerProfileError")} onRetry={() => void profiles.refetch()} /> :
+          !profiles.data.items.length ? <EmptyState title={t("search.searchAnswerProfileRequired.title")} hint={t("search.searchAnswerProfileRequired.hint")} /> :
+          <div className="min-w-0 flex-1 basis-60 sm:max-w-[var(--searchable-field-max-width)]">
+            <SearchAnswerProfileSelect id="graph-profile" compact items={profiles.data.items} value={profile?.id ?? null}
+              onChange={(id) => { setProfile(id); setKb(""); }} />
+          </div>}
+        {profile && (scope.isError ? <ApiErrorState error={scope.error} fallback={t("graph.scopeError")} onRetry={() => void scope.refetch()} /> :
+          scope.isPending ? <Skeleton className="h-9 w-48" /> :
+          kbs.length === 0 ? <Banner severity="warning" title={t("graph.noScope")} /> :
+            <FilterSelect id="graph-kb" label={t("wiki.search.kb")} value={kbId} defaultValue="" size="sm" width="md"
+              options={[...(unavailable ? [{ value: kbId, label: t("graph.select"), disabled: true }] : []),
+                { value: "", label: t("wiki.search.allKb") }, ...kbs.map((k) => ({ value: k.id, label: k.name }))]}
+              onValueChange={setKb} />)}
+        {profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />}
+      </CardContent></Card>
+      {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, kbs.map((k) => k.id)])}
+        scope={{ profileId, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
+    </PageBody>
+  </>;
+}
+
+export function PublishedGraph({ id, name }: { id: string; name: string }) {
+  const [open, setOpen] = useState(false);
+  const auth = useAuth();
+  if (!auth.hasPermission(CAPABILITY_PERMISSIONS.knowledgeBasesManage)) return null;
+  return <Disclosure icon={Network} summary={t("graph.published")} description={t("graph.publishedHint")}
+    data-testid="kb-published-graph" open={open} onOpenChange={setOpen}>
+    {open && <GraphWorkspace key={id} scope={{ kbId: id, name }} />}
+  </Disclosure>;
+}
+
+function GraphWorkspace({ scope }: { scope: Scope }) {
+  const screen = useGraphFullscreen();
+  const [showForm, setShowForm] = useState(false);
+  const [mode, setMode] = useState<"question" | "entity">("question");
+  const [strategy, setStrategy] = useState<"auto" | "keyword">("auto");
+  const [query, setQuery] = useState("");
+  const [layers, setLayers] = useState<Layers>();
+  const [lastSearch, setLastSearch] = useState<Operation>();
+  const [generation, setGeneration] = useState(0);
+  const search = useMutation({
+    mutationFn: (input: Operation) => searchGraph(scope, input),
+    retry: false,
+    onError: () => setLayers(undefined),
+    onSuccess: (result, input) => {
+      setShowForm(false);
+      if (input.op === "search") setLastSearch(input);
+      if (input.op === "neighbors" && layers) {
+        setLayers(expand(layers, input.node_id, result));
+      } else {
+        setLayers({ base: result, additions: new Map() });
+        setGeneration((n) => n + 1);
+      }
+    },
+  });
+  function submit(browse: boolean) {
+    if (search.isPending || (!browse && !query.trim())) return;
+    search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy });
+  }
+  return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className="min-w-0 space-y-3">
+    {screen.full && <div className="pr-graph-screen-bar">
+      <strong className="truncate">{scope.name}</strong>
+      <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>
+      {screen.action}
+    </div>}
+    {(!screen.full || showForm || !layers?.base.nodes.length) && <Card className="pr-graph-question">
+      <CardContent className="space-y-3 pt-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={setMode}
+            options={([ "question", "entity" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
+          <SelectField id="graph-strategy" width="sm" label={t("graph.strategy")} value={strategy} onValueChange={setStrategy}
+            options={([ "auto", "keyword" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
+          <Button type="button" variant="secondary" icon={Network} disabled={search.isPending} onClick={() => submit(true)}>{t("graph.browse")}</Button>
+        </div>
+        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={!query.trim()}
+          onClick={() => submit(false)}>{t("search.button")}</Button>}>
+          <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden width="full" rows={2} maxLength={4096}
+            value={query} placeholder={t("graph.input")} onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (isSubmitEnter(e) && !e.shiftKey) { e.preventDefault(); submit(false); } }} />
+        </FieldActionRow>
+      </CardContent>
+    </Card>}
+    {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => search.mutate(search.variables.op === "search" || !lastSearch ? search.variables : lastSearch)} /> :
+      search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
+      layers && <GraphResults key={generation} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+        onSearch={(input) => { if (!search.isPending) search.mutate(input); }}
+        onCollapse={(id) => setLayers(collapse(layers, id))} />}
+  </section>;
+}
