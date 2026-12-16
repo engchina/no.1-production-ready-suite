@@ -1,5 +1,5 @@
 import {
-  Banner, Button, Card, ListScrollRegion, SelectField, SideSheet, TabPanel, Tabs, useMediaQuery,
+  Banner, Button, Card, CursorPagination, ListScrollRegion, SelectField, SideSheet, TabPanel, Tabs, useMediaQuery,
 } from "@production-ready/ui";
 import { GraphExplorer, graphRoleColors, type GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import { Focus, List, Network, PanelRightOpen, Route, X } from "lucide-react";
@@ -166,14 +166,11 @@ export function GraphResults({ layers, busy, action, initialView, onPage, onSear
         {action}
       </div>
     </div>
-    {(layers.base.previous_cursor || layers.base.next_cursor) && <nav aria-label={t("graph.pages")}
-      className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-3 py-1">
-      <Button variant="secondary" size="sm" disabled={busy || !layers.base.previous_cursor}
-        onClick={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}>{t("graph.previousPage")}</Button>
-      <span className="text-xs text-fg-muted" aria-live="polite">{t("graph.page", { number: layers.base.page ?? 1 })}</span>
-      <Button variant="secondary" size="sm" disabled={busy || !layers.base.next_cursor}
-        onClick={() => layers.base.next_cursor && onPage(layers.base.next_cursor, view)}>{t("graph.nextPage")}</Button>
-    </nav>}
+    <CursorPagination depth={(layers.base.page ?? 1) - 1} count={layers.base.nodes.length}
+      nextCursor={layers.base.next_cursor} disabled={busy} ariaLabel={t("graph.pages")}
+      className="border-b border-border px-3 py-1"
+      onPrevious={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}
+      onNext={(cursor) => onPage(cursor, view)} />
     {result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
       >{t(`graph.reason.${result.fallback_reason}`)}</Banner>}
     {result.partial && <Banner severity="warning" title={t("graph.partial")} />}

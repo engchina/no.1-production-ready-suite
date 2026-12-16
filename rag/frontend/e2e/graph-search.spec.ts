@@ -241,9 +241,9 @@ test("表示の続きを取得し、範囲が変わると前の原文を消す",
   await page.getByRole("button", { name: "全体を表示", exact: true }).click();
   const controls = page.getByRole("navigation", { name: "検索結果のページ切り替え" });
   await expect(controls.getByText("1 ページ目")).toBeVisible();
-  await controls.getByText("次のページ").click();
+  await controls.getByRole("button", { name: "次へ" }).click();
   await expect(controls.getByText("2 ページ目")).toBeVisible();
-  await controls.getByText("前のページ").click();
+  await controls.getByRole("button", { name: "前へ" }).click();
   await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
   await expect(controls).toHaveCount(0);
 });

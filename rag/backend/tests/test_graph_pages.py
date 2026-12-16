@@ -96,3 +96,22 @@ def test_cursor_rejected_after_change(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(HTTPException) as expired:
         pages.page(graph, req, "search", ["k"], secret=secret)
     assert expired.value.status_code == 409
+
+
+def test_timeout_does_not_issue_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
+    actor = Mock(user_uuid="a", tenant_id_hash="t")
+    monkeypatch.setattr(pages, "current_audit_request_context", lambda: actor)
+    req = GraphSearchRequest(profile_id="p", mode="browse", limit=3)
+    secret = secrets.token_hex(32)
+    cursor = pages.page(_graph(), req, "search", ["k"], secret=secret).next_cursor
+    assert cursor
+    from itertools import count
+
+    monkeypatch.setattr("app.rag.graph_search.monotonic", count(0, 5).__next__)
+    result = pages.page(_graph(), req, "search", ["k"], secret=secret)
+    assert result.truncated and not result.next_cursor
+    with pytest.raises(HTTPException) as exc:
+        pages.page(
+            _graph(), req.model_copy(update={"cursor": cursor}), "search", ["k"], secret=secret
+        )
+    assert exc.value.status_code == 503
