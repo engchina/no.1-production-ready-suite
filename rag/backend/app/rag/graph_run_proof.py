@@ -20,14 +20,16 @@ def capture(result: GraphSearchResult) -> dict[str, object] | None:
     if not result.nodes:
         return None
     # ノードと関係の ID は KB と構築版を含むダイジェスト。帳票用の順位は含めない。
-    return GraphProof(version=1, items=fingerprints(result), paths=result.paths).model_dump()
+    return GraphProof(
+        version=1, items=fingerprints(result, include_color=False), paths=result.paths
+    ).model_dump()
 
 
 def restore(graph: AuthorizedGraph, raw: object) -> GraphSearchResult:
     try:
         proof = GraphProof.model_validate(raw)
         scope = ExportScope(format="json", items=proof.items)
-        result = select_export(graph, scope)
+        result = select_export(graph, scope, include_color=False)
     except (ValueError, ExportChanged, TimeoutError) as exc:
         raise KeyError from exc
     links = {e.id: {e.source, e.target} for e in result.edges}

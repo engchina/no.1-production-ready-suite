@@ -28,17 +28,20 @@ class ExportChanged(Exception):
     pass
 
 
-def fingerprints(result: GraphSearchResult) -> dict[str, str]:
+def fingerprints(result: GraphSearchResult, *, include_color: bool = True) -> dict[str, str]:
     evidence = {
         ref.id: hashlib.sha256(ref.model_dump_json().encode()).hexdigest()
         for ref in result.evidence
     }
+    # 履歴に表示色を保存しない。出力では画面に表示した色も照合する。
+    excluded = {"ranks", "vector_rank"}
+    if not include_color:
+        excluded.add("color_role")
     hashes = {}
     for item in (*result.nodes, *result.edges):
-        # 順位は検索語に依存する。名前、型、色、両端と原文は表示時と一致する必要がある。
         encoded = json.dumps(
             [
-                item.model_dump(exclude={"ranks", "vector_rank"}),
+                item.model_dump(exclude=excluded),
                 [evidence[key] for key in item.evidence_ids],
             ],
             sort_keys=True,
@@ -47,7 +50,9 @@ def fingerprints(result: GraphSearchResult) -> dict[str, str]:
     return hashes
 
 
-def select_export(graph: AuthorizedGraph, scope: ExportScope) -> GraphSearchResult:
+def select_export(
+    graph: AuthorizedGraph, scope: ExportScope, *, include_color: bool = True
+) -> GraphSearchResult:
     index = _Index()
     index.load(graph, GraphSearchRequest(kb_ids=scope.kb_ids), monotonic() + SearchLimits().seconds)
     nodes = [item for key, item in index.nodes.items() if key in scope.items]
@@ -66,6 +71,6 @@ def select_export(graph: AuthorizedGraph, scope: ExportScope) -> GraphSearchResu
         strategy="browse",
         partial=graph.partial,
     )
-    if fingerprints(result) != scope.items:
+    if fingerprints(result, include_color=include_color) != scope.items:
         raise ExportChanged
     return result

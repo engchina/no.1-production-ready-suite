@@ -613,6 +613,10 @@ def test_history_rechecks_graph_paths_and_evidence(
     restored = client.get(url).json()["data"]
     assert restored["paths"] == result["paths"]
     assert restored["evidence"] == result["evidence"]
+    load.return_value = replace(graph, nodes=(replace(one, color_role="group"), two))
+    assert client.get(url).json()["data"]["paths"] == result["paths"]
+    export = {"format": "json", "profile_id": "p", "items": result["fingerprints"]}
+    assert client.post("/graph/export", json=export).status_code == 409
     assert store.save_run.await_count == 1
     for invalid in (
         None,
