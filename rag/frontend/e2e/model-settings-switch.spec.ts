@@ -1338,7 +1338,7 @@ async function graphModel(page: Page) {
   };
   const writes: { revision: number; policy: typeof policy }[] = [];
   const state = { conflict: false, revision: 3, reads: 0 };
-  await page.route("**/api/settings/graph", async (route) => {
+  await page.route("**/api/settings/graph-policy", async (route) => {
     const req = route.request();
     if (req.method() === "PATCH") {
       writes.push(req.postDataJSON());
