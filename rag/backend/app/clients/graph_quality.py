@@ -10,7 +10,7 @@ from pr_backend_core.api import OffsetParams, paginate_slice
 from app.clients.graph_authorized import _Budget, _head, _read
 from app.clients.graph_governance import changes_for_graph
 from app.clients.graph_job_store import BuildConflict, GraphJobs
-from app.clients.graph_rematch import rematch
+from app.clients.graph_rematch import review_ids as _review_ids
 from app.rag.graph_search import SearchLimits, _Index, _normalize
 from app.schemas.graph_quality import (
     Category,
@@ -71,13 +71,6 @@ class _View:
             "unclassified_edges": [k for k, e in edges.items() if not e.type_id],
             "pending": self.pending,
         }
-
-
-def _review_ids(jobs: GraphJobs) -> set[str]:
-    preview = rematch(jobs)
-    if preview.partial:
-        raise BuildConflict
-    return {match.request.item_id for match in preview.items}
 
 
 def _view(jobs: GraphJobs) -> _View:
