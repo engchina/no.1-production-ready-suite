@@ -75,7 +75,10 @@ export function GraphStartChoice({ start, question, narrow, nodes, result, edgeL
           <p className="font-semibold">{t("graph.evidence")}</p>
           {selected.sources.map((ref) => <div key={ref.id} className="min-w-0 space-y-1">
             <GraphSource heading={headings.get(ref.id)} source={ref} />
-            {quote?.source === ref && <p className="font-semibold">{t("graph.descriptionQuote")}</p>}
+            {quote?.source === ref && <>
+              <p className="font-semibold">{t("graph.descriptionQuote")}</p>
+              <p lang={resolveContentLang(undefined, quote.text)} className="whitespace-pre-wrap break-all">{quote.text}</p>
+            </>}
             <p lang={resolveContentLang(undefined, ref.text)} className="whitespace-pre-wrap break-all">
               {quote?.source === ref ? <>{quote.before}<mark>{quote.text}</mark>{quote.after}</> : ref.text}
             </p>

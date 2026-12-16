@@ -1843,8 +1843,10 @@ test("同名同型の起点が同じ原文にある場合、選択に合わせ�
   const radios = sheet.getByRole("radio");
   await radios.first().check();
   await expect(sheet.locator("mark")).toHaveText("春の起点");
+  await expect(sheet.locator("p").filter({ hasText: /^春の起点$/ })).toBeVisible();
   await radios.first().press("ArrowDown");
   await expect(sheet.locator("mark")).toHaveText("秋の起点");
+  await expect(sheet.locator("p").filter({ hasText: /^秋の起点$/ })).toBeVisible();
   await expect(sheet.getByText("🌸春の起点。秋の起点。")).toBeVisible();
   await expectNoPageOverflow(page);
   expect(calls).toHaveLength(1);
