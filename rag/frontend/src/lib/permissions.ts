@@ -55,6 +55,12 @@ export const CAPABILITY_PERMISSIONS = {
   searchAnswerProfilesManage: "rag.search_answer_profiles.manage",
   /** ナレッジベースの作成・アーカイブと、すべてのナレッジベースの利用。 */
   knowledgeBasesManage: "rag.knowledge_bases.manage",
+  graphEdit: "rag.graph.edit",
+  graphDisplay: "rag.graph.display",
+  graphBuild: "rag.graph.build",
+  graphPublish: "rag.graph.publish",
+  graphSuggest: "rag.graph.suggest",
+  graphPreview: "rag.graph.preview",
   /** フィードバックの回答を登録済みQ&Aへ反映する。 */
   feedbackManage: "rag.feedback.manage",
   /** RAG のシステムテーブルの初期化・全再作成。 */
