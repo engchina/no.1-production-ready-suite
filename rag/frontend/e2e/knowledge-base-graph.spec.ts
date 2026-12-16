@@ -947,12 +947,12 @@ test("関係の詳細の長い名前は欄の幅で折り返し、画面に横�
       el.scrollTop = el.scrollHeight;
       return el.scrollTop;
     })).toBeGreaterThan(0);
-    await compact.evaluate((el) => el.remove());
+    await compact.evaluate((el) => { el.parentNode?.removeChild(el); });
     // 768px 以上でも 54rem に満たなければ、1 列の下段に詳細を置く。
     const stacked = await page.addStyleTag({ content: "html { font-size: 16px !important } .wiki-explorer-shell { width: 800px }" });
     await expect.poll(() => edgeDetail.evaluate((el) => el.clientHeight)).toBeGreaterThan(120);
     await expect(page.locator("aside.pr-graph-inspector")).toHaveCSS("contain", "none");
-    await stacked.evaluate((el) => el.remove());
+    await stacked.evaluate((el) => { el.parentNode?.removeChild(el); });
   }
   // 短い名前の端は 1 行の高さのまま。
   const short = edgeDetail.getByRole("button", { name: /^合成の原文 1（/ });
