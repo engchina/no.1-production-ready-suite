@@ -1,10 +1,10 @@
 """KB の現在の公開版と、再構築の判断に使う差分。"""
 
 import json
-from datetime import datetime
 from hashlib import sha256
 from typing import Literal
 
+from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel
 
 from app.schemas.graph_jobs import GraphBuild
@@ -14,7 +14,7 @@ class PublishedGraph(BaseModel):
     build_id: str
     generation: int
     config_revision: int
-    published_at: datetime
+    published_at: UtcDatetime
     document_count: int | None = None
     node_count: int | None = None
     edge_count: int | None = None

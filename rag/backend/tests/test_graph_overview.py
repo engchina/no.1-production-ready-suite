@@ -146,3 +146,35 @@ def test_saved_snapshot_returns_additions_and_counts(monkeypatch: pytest.MonkeyP
     assert result.change_reasons == ["MEMBERSHIP"] and result.added_count == 1
     assert result.published and result.published.document_count == 1
     assert (result.published.node_count, result.published.edge_count) == (2, 1)
+
+
+def test_history_and_publication_include_utc_offsets() -> None:
+    import json
+    from zoneinfo import ZoneInfo
+
+    from app.schemas.graph_jobs import GraphBuild
+
+    instant = datetime(2026, 1, 1, 12, 0)
+    tokyo = datetime(2026, 1, 1, 21, 0, tzinfo=ZoneInfo("Asia/Tokyo"))
+    job = GraphBuild(
+        build_id="b",
+        state="RUNNING",
+        config_revision=1,
+        attempt=1,
+        actor_uuid="actor",
+        created_at=instant,
+        started_at=tokyo,
+        finished_at=None,
+        error_code=None,
+        actual_amount=None,
+        currency=None,
+    )
+    history = json.loads(job.model_dump_json())
+    published = PublishedGraph(build_id="b", generation=1, config_revision=1, published_at=instant)
+    for value in (
+        history["created_at"],
+        history["started_at"],
+        json.loads(published.model_dump_json())["published_at"],
+    ):
+        assert datetime.fromisoformat(value) == tokyo
+    assert history["finished_at"] is None

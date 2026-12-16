@@ -22,8 +22,10 @@ from app.schemas.common import Page
 from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate, estimate
 from app.schemas.graph_overview import member_digests
 
-_COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,created_at,started_at,
-              finished_at,error_code,actual_amount,currency"""
+_COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,
+              SYS_EXTRACT_UTC(created_at) AS created_at,
+              SYS_EXTRACT_UTC(started_at) AS started_at,
+              SYS_EXTRACT_UTC(finished_at) AS finished_at,error_code,actual_amount,currency"""
 _ACTIVE = "state IN ('QUEUED','RUNNING','CANCELLING','REVIEW')"
 
 

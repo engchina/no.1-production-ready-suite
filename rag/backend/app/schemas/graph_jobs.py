@@ -1,10 +1,10 @@
 """KB 全体を対象にした Graph 構築の確認と公開前の状態（D-6494）。"""
 
 import json
-from datetime import datetime
 from hashlib import sha256
 from typing import Literal
 
+from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field
 
 BuildState = Literal[
@@ -19,9 +19,9 @@ class GraphBuild(BaseModel):
     config_revision: int
     attempt: int
     actor_uuid: str
-    created_at: datetime
-    started_at: datetime | None
-    finished_at: datetime | None
+    created_at: UtcDatetime
+    started_at: UtcDatetime | None
+    finished_at: UtcDatetime | None
     error_code: str | None
     actual_amount: float | None
     currency: str | None

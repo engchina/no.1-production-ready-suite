@@ -75,7 +75,8 @@ def overview(jobs: GraphJobs) -> GraphOverview:
     )
     head = _fetch_one(
         conn,
-        """SELECT h.build_id,h.generation,h.published_at,
+        """SELECT h.build_id,h.generation,
+        SYS_EXTRACT_UTC(h.published_at) AS published_at,
         b.config_revision,b.manifest_digest,b.usage_json
         FROM rag_kb_graph_heads h JOIN rag_kb_graph_builds b
         ON b.knowledge_base_id=h.knowledge_base_id AND b.build_id=h.build_id
