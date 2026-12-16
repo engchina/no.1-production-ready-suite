@@ -1,0 +1,146 @@
+"""認可済みの範囲、公開版、同名、統合と出典ページを確認する。"""
+
+from dataclasses import replace
+from unittest.mock import Mock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pr_backend_core.api import OffsetParams
+
+from app.api.routes.graph_governance import router
+from app.clients import graph_quality as store
+from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, AuthorizedNode, Evidence
+from app.clients.graph_job_store import BuildConflict
+from app.rag.graph_search import _id
+from app.schemas.graph_governance import ChangedItem, Changes
+from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+
+PAGE = OffsetParams(limit=25, offset=0)
+BASE = "/knowledge-bases/{knowledge_base_id}/graph/governance/quality"
+
+
+@pytest.fixture
+def graph(monkeypatch: pytest.MonkeyPatch) -> AuthorizedGraph:
+    a, b = (Evidence(doc, "v", "c" + doc, "原文" + doc, (), i, i) for i, doc in enumerate("ab", 1))
+    n = AuthorizedNode("kb", "合成 KB", "job", 1, None, None, (a,), "Ａ", "primary")
+    nodes = (
+        n,
+        replace(n, item_id=2, title="a", evidence=(b,)),
+        replace(n, item_id=3, title="別", type_id="t", type_name="型", evidence=(a, b)),
+    )
+    edge = AuthorizedEdge("kb", "合成 KB", "job", 1, None, None, (a,), 1, 2)
+    visible = AuthorizedGraph(nodes, (edge,), False)
+    monkeypatch.setattr(
+        store, "_head", Mock(return_value=dict(build_id="job", edit_count=1, generation=1))
+    )
+    monkeypatch.setattr(store, "_read", Mock(return_value=visible))
+    monkeypatch.setattr(
+        store, "changes_for_graph", Mock(return_value=Changes(items=[], partial=False))
+    )
+    return visible
+
+
+def test_quality_pages(graph: AuthorizedGraph) -> None:
+    result = store.quality(Mock(kb_id="kb"), "duplicates", OffsetParams(limit=1, offset=1))
+    assert {m.category: m.count for m in result.metrics} == dict(
+        nodes=3,
+        edges=1,
+        duplicates=2,
+        unclassified_nodes=2,
+        unclassified_edges=1,
+        missing_evidence=None,
+        isolated=1,
+        pending=0,
+    )
+    assert result.items[0].label == "a" and result.total == 2 and not result.has_next
+    assert store.quality(Mock(kb_id="kb"), "missing_evidence", PAGE).items == []
+    isolated = store.quality(Mock(kb_id="kb"), "isolated", PAGE).items[0]
+    assert isolated.label == "別" and isolated.evidence_count == 2
+    second = store.sources(Mock(kb_id="kb"), isolated.item_id, OffsetParams(limit=1, offset=1))
+    assert second.build_id == "job" and second.total == 2 and second.items[0].text == "原文b"
+    edge = store.quality(Mock(kb_id="kb"), "edges", PAGE).items[0]
+    assert edge.label == "Ａ → a"
+    assert store.sources(Mock(kb_id="kb"), edge.item_id, PAGE).items[0].text == "原文a"
+    assert "原文" not in result.model_dump_json()
+
+
+def test_hidden_pending_and_revoked(
+    graph: AuthorizedGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _id(graph.nodes[0], "n", 1)
+    limited = AuthorizedGraph(graph.nodes[1:], (), False)
+    draft = ChangedItem(
+        item_id=key, kind="node", label="Ａ", hidden=True, has_draft=True, revision=2
+    )
+    monkeypatch.setattr(store, "_read", Mock(side_effect=[limited, graph] * 3))
+    monkeypatch.setattr(
+        store, "changes_for_graph", Mock(return_value=Changes(items=[draft], partial=False))
+    )
+    assert store.quality(Mock(kb_id="kb"), "duplicates", PAGE).total == 0
+    assert store.quality(Mock(kb_id="kb"), "pending", PAGE).items[0].item_id == key
+    assert store.sources(Mock(kb_id="kb"), key, PAGE).total == 1
+    monkeypatch.setattr(store, "_read", Mock(return_value=limited))
+    monkeypatch.setattr(
+        store, "changes_for_graph", Mock(return_value=Changes(items=[], partial=False))
+    )
+    with pytest.raises(KeyError):
+        store.sources(Mock(kb_id="kb"), key, PAGE)
+
+
+def test_merge_sources_preserved(graph: AuthorizedGraph, monkeypatch: pytest.MonkeyPatch) -> None:
+    a, b, c = graph.nodes
+    key = _id(a, "n", 1)
+    merged = replace(graph, nodes=(a, replace(b, merge_into=key), c))
+    monkeypatch.setattr(store, "_read", Mock(side_effect=[merged, graph] * 2))
+    assert store.quality(Mock(kb_id="kb"), "nodes", PAGE).total == 2
+    assert store.sources(Mock(kb_id="kb"), key, PAGE).total == 2
+
+
+def test_revoked_during_read_and_limits(
+    graph: AuthorizedGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store, "_read", Mock(side_effect=[graph, AuthorizedGraph((), (), False)]))
+    with pytest.raises(BuildConflict):
+        store.quality(Mock(kb_id="kb"), "nodes", PAGE)
+    monkeypatch.setattr(store, "_read", Mock(side_effect=TimeoutError))
+    page = store.quality(Mock(kb_id="kb"), "isolated", PAGE)
+    assert all(m.count is None and m.reason == "LIMIT" for m in page.metrics) and not page.items
+    monkeypatch.setattr(store, "_read", Mock(return_value=AuthorizedGraph((), (), True)))
+    with pytest.raises(BuildConflict):
+        store.sources(Mock(kb_id="kb"), _id(graph.nodes[0], "n", 1), PAGE)
+    monkeypatch.setattr(store, "_head", Mock(return_value=None))
+    assert all(
+        m.reason == "NO_PUBLICATION" for m in store.quality(Mock(kb_id="kb"), "nodes", PAGE).metrics
+    )
+    with pytest.raises(KeyError):
+        store.sources(Mock(kb_id="kb"), _id(graph.nodes[0], "n", 1), PAGE)
+
+
+def test_require_management_and_validate_parameters() -> None:
+    app = FastAPI()
+    app.include_router(router)
+    with TestClient(app) as client:
+        for suffix in ("", "/sources"):
+            assert permission_for_route("GET", BASE + suffix) == frozenset({KNOWLEDGE_BASES_MANAGE})
+        path = BASE.format(knowledge_base_id="kb")
+        for query in ("?limit=101", "?offset=-1", "?category=unknown", "/sources?item_id=bad"):
+            assert client.get(path + query).status_code == 422
+
+
+def test_review_ids_must_be_current_and_visible(
+    graph: AuthorizedGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        store, "_head", Mock(return_value=dict(build_id="job", edit_count=1, generation=2))
+    )
+    key = _id(graph.nodes[0], "n", 1)
+    monkeypatch.setattr(store, "_review_ids", Mock(return_value={key, "unknown"}))
+    out = store.quality(Mock(kb_id="kb"), "pending", PAGE)
+    assert [item.item_id for item in out.items] == [key]
+    monkeypatch.setattr(store, "_review_ids", Mock(side_effect=BuildConflict))
+    out = store.quality(Mock(kb_id="kb"), "pending", PAGE)
+    assert not out.items
+    metrics = {m.category: m for m in out.metrics}
+    assert metrics["pending"].count is None and metrics["pending"].reason == "UNVERIFIABLE"
+    assert metrics["nodes"].count == 3

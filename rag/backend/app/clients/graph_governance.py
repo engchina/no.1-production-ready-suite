@@ -301,7 +301,11 @@ def changes(jobs: GraphJobs) -> Changes:
         raise KeyError
     budget = _Budget(2000)
     graph = _read(jobs.conn, jobs.kb_id, {}, budget, original=True)
-    partial = graph.partial or budget.remaining <= 0
+    return changes_for_graph(jobs, graph, partial=graph.partial or budget.remaining <= 0)
+
+
+def changes_for_graph(jobs: GraphJobs, graph: AuthorizedGraph, *, partial: bool) -> Changes:
+    """出典を認可済みの管理用グラフにある項目の修正だけを調べる。"""
     if not graph.nodes:
         return Changes(items=[], partial=partial)
     names = {n.item_id: n.title for n in graph.nodes}
