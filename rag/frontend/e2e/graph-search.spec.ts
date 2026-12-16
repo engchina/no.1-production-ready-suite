@@ -1299,3 +1299,45 @@ test("関係の照合情報がないときは新たな確認を禁止する", as
   await expect(dialog.locator("#review-decision")).toHaveCount(0);
   expect(writes).toHaveLength(0);
 });
+
+test("Select AI の対象と操作は今の範囲で使えるときだけ案内する", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario, calls } = await setupGraphSearch(page);
+  const name = "合成の長い名前".repeat(15);
+  Object.assign(scenario.kbs[0], { select_ai: true, name });
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  const kb = page.locator("#graph-kb");
+  const choose = page.getByText("Select AI を使うには、対応するナレッジベースを 1 つ選びます。");
+  const ready = page.getByText("Select AI for Property Graphs は「質問」の検索方法で選べます。");
+  await expect(choose).toBeVisible();
+  await kb.press("Enter");
+  const enabled = page.getByRole("option").filter({ hasText: "Select AI 対応" });
+  await expect(enabled).toHaveCount(1);
+  await expect(enabled).toContainText(name);
+  await expect(page.getByRole("option", { name: "ナレッジベース B" })).not.toContainText("Select AI");
+  await kb.press("Home");
+  await kb.press("ArrowDown");
+  await kb.press("Enter");
+  await expect(ready).toBeVisible();
+  await expect(choose).toHaveCount(0);
+  await expect(page.locator("#graph-strategy")).toContainText("自動");
+  await page.locator("#graph-strategy").click();
+  await expect(page.getByRole("option", { name: "Select AI", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await kb.click();
+  await page.getByRole("option", { name: "ナレッジベース B" }).click();
+  await expect(ready).toHaveCount(0);
+  await expect(choose).toHaveCount(0);
+  await expect(page.getByText(/料金がかかる場合/)).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test("Select AI に対応する対象がなければ案内しない", async ({ page }) => {
+  await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await expect(page.locator("#graph-input")).toBeVisible();
+  await page.locator("#graph-kb").click();
+  await expect(page.getByText(/Select AI/)).toHaveCount(0);
+});

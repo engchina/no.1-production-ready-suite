@@ -47,8 +47,15 @@ export function GraphSearchClient() {
           kbs.length === 0 ? <Banner severity="warning" title={t("graph.noScope")} /> :
             <FilterSelect id="graph-kb" label={t("wiki.search.kb")} value={kbId} defaultValue="" size="sm" width="md"
               options={[...(unavailable ? [{ value: kbId, label: t("graph.select"), disabled: true }] : []),
-                { value: "", label: t("wiki.search.allKb") }, ...kbs.map((k) => ({ value: k.id, label: k.name }))]}
+                { value: "", label: t("wiki.search.allKb") }, ...kbs.map((k) => ({
+                  value: k.id, label: k.name, badge: k.select_ai ? t("graph.planAvailable") : undefined,
+                }))]}
               onValueChange={setKb} />)}
+        {valid && (selectAi || (!kb && kbs.some((item) => item.select_ai))) && (
+          <p className="min-w-0 text-sm text-fg-muted">
+            {t(selectAi ? "graph.planReady" : "graph.planChoose")}
+          </p>
+        )}
         {profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />}
       </CardContent></Card>
       {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, selectAi, scope.data.vector, scope.data.answer_limit, kbs.map((k) => k.id)])}
