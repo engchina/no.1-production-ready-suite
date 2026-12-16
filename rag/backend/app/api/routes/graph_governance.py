@@ -5,6 +5,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.knowledge_graph_builds import _run
 from app.clients.graph_governance import changes, governance
+from app.clients.graph_rematch import Preview, rematch
 from app.schemas.common import ApiResponse
 from app.schemas.graph_governance import Changes, Governance, ItemKey, PublishEdit, SaveEdit
 from app.security.user_names import user_display_names
@@ -50,3 +51,8 @@ async def publish(knowledge_base_id: str, request: PublishEdit) -> ApiResponse[G
 @router.get("/changes")
 async def list_changes(knowledge_base_id: str) -> ApiResponse[Changes]:
     return await _run(knowledge_base_id, changes, write=True)
+
+
+@router.get("/rematch")
+async def preview_previous(knowledge_base_id: str) -> ApiResponse[Preview]:
+    return await _run(knowledge_base_id, rematch, write=True)

@@ -468,6 +468,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/knowledge-bases"): _any(KNOWLEDGE_BASES_MANAGE),
     ("GET", _KB): _KNOWLEDGE_BASE_READ,
     ("GET", f"{_KB}/graph/governance"): _any(KNOWLEDGE_BASES_MANAGE),
+    ("GET", f"{_KB}/graph/governance/rematch"): _any(KNOWLEDGE_BASES_MANAGE),
     ("GET", f"{_KB}/graph/governance/changes"): _any(KNOWLEDGE_BASES_MANAGE),
     ("POST", f"{_KB}/graph/governance"): _any(KNOWLEDGE_BASES_MANAGE),
     ("POST", f"{_KB}/graph/governance/publish"): _any(KNOWLEDGE_BASES_MANAGE),

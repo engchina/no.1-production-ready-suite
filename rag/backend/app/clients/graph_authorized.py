@@ -224,6 +224,7 @@ def _read(
     budget: _Budget,
     *,
     original: bool = False,
+    previous_build: str | None = None,
 ) -> AuthorizedGraph:
     head = _head(connection, kb)
     if not head:
@@ -243,7 +244,9 @@ def _read(
     type_names = {
         t.id: t.name for t in (*settings.config.entity_types, *settings.config.relation_types)
     }
-    build = str(head["build_id"])
+    if previous_build and not original:
+        raise ValueError
+    build = previous_build or str(head["build_id"])
     nodes: dict[int, AuthorizedNode] = {}
     edges = []
     for edge in (False, True):
@@ -295,7 +298,7 @@ def _read(
     if (
         not current
         or current["generation"] != head["generation"]
-        or current["build_id"] != build
+        or current["build_id"] != head["build_id"]
         or current.get("edit_count") != head.get("edit_count")
     ):
         return AuthorizedGraph((), (), True)
