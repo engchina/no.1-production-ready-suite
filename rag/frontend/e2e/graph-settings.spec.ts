@@ -693,6 +693,36 @@ test("試し抽出の同名候補は原文を比較するだけで統合も追�
   expect(changes).toHaveLength(0);
 });
 
+test("試し抽出の権限が外れたら型の提案ができても原文と統合候補を残さない", { tag: "@responsive" }, async ({ page }) => {
+  const { root, response, trial, button, accept, run, runs } = await setupTrial(page, "preview");
+  response.duplicates = true;
+  for (const name of ["A", "B"]) await button("合成文書 " + name).click();
+  await button("保存済みの設定で試す").click();
+  await accept.click();
+  await run.click();
+  await trial.getByTestId("graph-trial-duplicates").locator("summary").click();
+  await expect(trial.getByText("合成原文 B").first()).toBeVisible();
+
+  await mockAuthUser(page, dbUser({
+    permissions: ["menu.knowledge_bases", "rag.graph.suggest"], allowed_knowledge_base_ids: ["kb-a"],
+  }));
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel("production-ready-auth");
+    channel.postMessage({ type: "login" });
+    channel.close();
+  });
+  await expect(trial.getByTestId("graph-trial-results")).toHaveCount(0);
+  // 認証を読み直すと KB のキャッシュも消え、折りたたみが初期状態に戻る。
+  await root.locator("summary").first().click();
+  await trial.locator("summary").first().click();
+  await expect(button("型の候補を探す")).toBeVisible();
+  await expect(button("保存済みの設定で試す")).toHaveCount(0);
+  await expect(trial.getByTestId("graph-trial-results")).toHaveCount(0);
+  await expect(trial.getByTestId("graph-trial-duplicates")).toHaveCount(0);
+  await expect(trial.getByText("合成原文 B")).toHaveCount(0);
+  expect(runs).toHaveLength(1);
+});
+
 test("Graph の型を費用の確認後だけ提案し、選んだ型だけを保存する", { tag: "@responsive" }, async ({ page }) => {
   const { root, changes, trial, runs, button, accept, run } = await setupTrial(page);
   const suggest = button("型の候補を探す");
