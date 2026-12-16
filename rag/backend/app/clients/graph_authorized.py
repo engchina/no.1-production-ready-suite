@@ -27,7 +27,7 @@ from app.rag.graph_aliases import verified
 from app.rag.graph_search import _id
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
 from app.schemas.graph_governance import GraphEdit, VerifiedIdentifier
-from app.schemas.graph_search import DescriptionRange
+from app.schemas.graph_search import AssessmentDetail, DescriptionRange
 
 
 @dataclass(frozen=True)
@@ -63,6 +63,7 @@ class AuthorizedNode(_Item):
     identifier: VerifiedIdentifier | None = None
     tenant_id_hash: str | None = None
     normalize_mention: bool = False
+    revision: int = field(default=0, kw_only=True)
     document_aliases: tuple[tuple[str, str], ...] = ()
 
 
@@ -73,6 +74,7 @@ class AuthorizedEdge(_Item):
     manual: bool = False
     directed: bool = True
     mapping: bool = False
+    assessment: AssessmentDetail | None = field(default=None, kw_only=True, repr=False)
 
 
 @dataclass(frozen=True)
@@ -230,9 +232,10 @@ def _rows(
             COUNT(r.chunk_id) OVER (PARTITION BY g.{kind}_id) AS visible_count,
             JSON_VALUE(g.{kind}_json,'$.type_id') AS type_id,
             JSON_VALUE(g.{kind}_json,'$.type_name') AS type_name,
-            e.row_id,e.chunk_pk,e.element_ids,e.text_sha256,correction.edit_json,r.*
+            e.row_id,e.chunk_pk,e.element_ids,e.text_sha256,correction.edit_json,
+            correction.revision AS edit_revision,r.*
         FROM rag_kb_graph_{kind}s g
-        OUTER APPLY (SELECT edit_json FROM rag_kb_graph_edits v
+        OUTER APPLY (SELECT edit_json,revision FROM rag_kb_graph_edits v
             WHERE v.knowledge_base_id=g.knowledge_base_id AND v.build_id=g.build_id
             AND v.item_kind='{"e" if edge else "n"}' AND v.item_id=g.{kind}_id
             AND v.state='PUBLISHED' ORDER BY v.revision DESC FETCH FIRST 1 ROW ONLY) correction
@@ -365,6 +368,8 @@ def _read(
                         and row.get("edit_json") is None
                     ),
                 )
+                if row.get("edit_revision") and not original:
+                    nodes[key] = replace(nodes[key], revision=_int_value(row["edit_revision"]))
                 if edit.description:
                     nodes[key] = replace(
                         nodes[key], description_range=_description(nodes[key], edit)
@@ -407,6 +412,10 @@ def _read(
                         edges[-1] = replace(
                             edges[-1], description_range=_description(edges[-1], edit)
                         )
+                    if edit.assessment:
+                        from app.clients.graph_assessment import checked
+
+                        edges[-1] = replace(edges[-1], assessment=checked(edges[-1], nodes, edit))
     current = _head(connection, kb)
     if (
         not current

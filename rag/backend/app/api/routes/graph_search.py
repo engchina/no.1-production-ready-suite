@@ -318,7 +318,27 @@ def _details(graph: AuthorizedGraph, result: GraphSearchResult) -> GraphSearchRe
             row = visible.get(key)
             if row and span.source_id in row.evidence_ids and span.source_id in sources:
                 ranges[key] = span
-    return result.model_copy(update={"description_ranges": ranges})
+    assessments = {}
+    edges = {row.id: row for row in result.edges}
+    for edge in graph.edges:
+        detail = getattr(edge, "assessment", None)
+        if detail is None:
+            continue
+        key = _id(edge, "e", edge.item_id)
+        link = edges.get(key)
+        if (
+            not link
+            or link.same_identity
+            or link.source != _id(edge, "n", edge.source_id)
+            or link.target != _id(edge, "n", edge.target_id)
+        ):
+            continue
+        if detail.condition is None or (
+            detail.condition.source_id in link.evidence_ids
+            and detail.condition.source_id in sources
+        ):
+            assessments[key] = detail
+    return result.model_copy(update={"description_ranges": ranges, "assessments": assessments})
 
 
 def _diagnostics(result: GraphSearchResult) -> GraphDiagnostics:

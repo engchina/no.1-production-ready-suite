@@ -104,7 +104,14 @@ class DescriptionRange(BaseModel):
 GraphStop = Literal["seeds", "time", "visits", "fanout", "nodes", "edges", "evidence", "paths"]
 
 
+class AssessmentDetail(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    status: Literal["verified", "unverified"]
+    condition: DescriptionRange | None = None
+
+
 class GraphSearchResult(BaseModel):
+    assessments: dict[str, AssessmentDetail] = Field(default_factory=dict)
     description_ranges: dict[str, DescriptionRange] = Field(default_factory=dict)
     # 公開応答、ページ署名、エクスポートには含めない。実行履歴専用の集計。
     _seed_count: int | None = None

@@ -2,7 +2,8 @@
 
 import json
 
-from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
+from app.clients.graph_assessment import context, prepare, sanitized
+from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_manual_edge import allowed_types, release_edge, stage_edge
@@ -158,6 +159,15 @@ def create_edge(jobs: GraphJobs, request: CreateEdge) -> Governance:
     )
 
 
+def _assessment_graph(jobs: GraphJobs, edge: AuthorizedEdge) -> AuthorizedGraph:
+    current = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+    # 未公開の手動追加や分類候補は通常の検索結果に含まれない。原文の権限も再照合する。
+    original = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000), original=True)
+    if original.partial or edge not in original.edges:
+        raise BuildConflict
+    return current
+
+
 def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) -> Governance:
     if not jobs.active:
         raise KeyError
@@ -226,18 +236,25 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
         choices = []
         relations = []
         edge = None
+        assessment_context = None
         endpoints: dict[int, str] = {}
         sources = []
         if kind == "e":
             edge = next(e for e in graph.edges if e.item_id == target)
-            if edge.manual or edge.mapping:
-                current = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
-                endpoints = {n.item_id: n.title for n in current.nodes}
-                if current.partial or not {edge.source_id, edge.target_id} <= endpoints.keys():
-                    raise BuildConflict
+            reviewed = [
+                e for e in [published, draft, *(r.edit for r in history)] if e and e.assessment
+            ]
+            current = _assessment_graph(jobs, edge)
+            endpoints = {n.item_id: n.title for n in current.nodes}
+            if current.partial or not {edge.source_id, edge.target_id} <= endpoints.keys():
+                raise BuildConflict
+            sanitized(edge, current, reviewed)
+            assessment_context = context(edge, current)
             sources = [
                 IdentifierSource(
-                    source_id=_id(edge, "s", r.document_id, r.chunk_set_id, r.chunk_id), text=r.text
+                    document_id=r.document_id,
+                    source_id=_id(edge, "s", r.document_id, r.chunk_set_id, r.chunk_id),
+                    text=r.text,
                 )
                 for r in edge.evidence
             ]
@@ -278,6 +295,7 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
         current_type = (draft or published or GraphEdit()).type_id
         suggested = bool(edge and edge.mapping and draft and history[0].actor_uuid == MAPPING_ACTOR)
         return Governance(
+            assessment_context=assessment_context,
             directed=directions.get(current_type, True)
             if current_type
             else (edge.directed if edge else True),
@@ -325,6 +343,23 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
         or len(set(edit.aliases)) != len(edit.aliases)
     ):
         raise BuildConflict
+    if isinstance(request, SaveEdit) and (
+        request.assess != bool(edit.assessment) or edit.assessment_stamp is not None
+    ):
+        raise BuildConflict
+    if edit.assessment:
+        if kind != "e" or edit.hidden or graph.partial or budget.remaining <= 0:
+            raise BuildConflict
+        link = next(e for e in graph.edges if e.item_id == target)
+        current = _assessment_graph(jobs, link)
+        if isinstance(request, SaveEdit) and request.assessment_context != context(link, current):
+            raise BuildConflict
+        edit = prepare(
+            link,
+            current,
+            edit,
+            save=isinstance(request, SaveEdit),
+        )
     if kind == "n":
         # 従来の編集画面から名称だけを直しても統合を解除しない。明示的な null で分離する。
         previous = draft or published
@@ -372,6 +407,9 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
                     raise BuildConflict
         if link.manual and not edit.hidden:
             release_edge(jobs, link, config, edit, initial=published is None or published.hidden)
+    payload = edit.model_dump(mode="json")
+    if edit.assessment_stamp:
+        payload["assessment_stamp"] = edit.assessment_stamp
     _execute(
         jobs.conn,
         """INSERT INTO rag_kb_graph_edits
@@ -382,7 +420,7 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
             "rev": revision + 1,
             "state": state,
             "actor": jobs.actor,
-            "payload": _json_bind(edit.model_dump(mode="json")),
+            "payload": _json_bind(payload),
         },
         input_sizes=_json_input_sizes("payload"),
     )

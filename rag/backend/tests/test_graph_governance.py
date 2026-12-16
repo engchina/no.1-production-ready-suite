@@ -290,3 +290,68 @@ def test_new_alias_without_source_is_not_saved(db: Mock) -> None:
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, db.key, request)
     db.insert.assert_not_called()
+
+
+def test_assessment_needs_an_explicit_action_and_current_endpoints(
+    db: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from app.clients.graph_authorized import AuthorizedEdge
+    from app.schemas.graph_governance import Assessment
+
+    a = _node()
+    b = replace(a, item_id=2)
+    edge = AuthorizedEdge("kb", "合成 KB", "b", 1, None, None, a.evidence, 1, 2)
+    graph = AuthorizedGraph((a, b), (edge,), False)
+    read = Mock(return_value=graph)
+    monkeypatch.setattr(store, "_read", read)
+    monkeypatch.setattr(store, "_json_bind", lambda data: data)
+    key = _id(edge, "e", 1)
+    info = store.governance(db.jobs, key)
+    assert info.assessment_context and info.identifier_sources[0].document_id == "doc"
+    req = SaveEdit(
+        item_id=key,
+        build_id="b",
+        expected_revision=0,
+        expected_publication="manual",
+        assess=True,
+        assessment_context=info.assessment_context,
+        edit=GraphEdit(assessment=Assessment(status="verified")),
+    )
+    updates: list[dict[str, object]] = [
+        {"assess": False},
+        {"assessment_context": None},
+        {"assessment_context": "0" * 64},
+    ]
+    for update in updates:
+        with pytest.raises(BuildConflict):
+            store.governance(db.jobs, key, req.model_copy(update=update))
+    db.insert.assert_not_called()
+    store.governance(db.jobs, key, req)
+    args = db.insert.call_args.args[2]
+    assert args["state"] == "REVIEW" and args["payload"]["assessment_stamp"]
+    db.revisions.return_value = [
+        dict(
+            revision=1,
+            state="REVIEW",
+            actor_uuid="a",
+            created_at=datetime.now(UTC),
+            edit_json=args["payload"],
+        )
+    ]
+    details = store.governance(db.jobs, key)
+    assert (
+        details.draft
+        and details.draft.assessment
+        and "assessment_stamp" not in details.model_dump_json()
+    )
+    read.return_value = replace(graph, nodes=(a, replace(b, revision=1)))
+    stale = store.governance(db.jobs, key)
+    assert stale.draft and not stale.draft.assessment and not stale.history[0].edit.assessment
+    with pytest.raises(BuildConflict):
+        store.governance(db.jobs, key, PublishEdit(item_id=key, build_id="b", expected_revision=1))
+    db.insert.assert_called_once()
+    read.side_effect = [graph, graph, replace(graph, edges=())]
+    with pytest.raises(BuildConflict):
+        store.governance(db.jobs, key)

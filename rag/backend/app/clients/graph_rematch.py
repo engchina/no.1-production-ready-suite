@@ -102,7 +102,7 @@ def _edits(
     return {
         (str(row["item_kind"]), _int_value(row["item_id"])): GraphEdit.model_validate(
             _json_loads(row["edit_json"])
-        )
+        ).model_copy(update={"assessment": None, "assessment_stamp": None})
         for row in rows
     }
 
