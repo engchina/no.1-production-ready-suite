@@ -210,3 +210,21 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
   if (combine(next).nodes.length > 300) return { base, additions, limitReached: true };
   return next;
 }
+
+// Select AI のたどった経路には途中までの区間も含まれる。同じ長さなら返却順を保つ。
+export function layoutPath(strategy: Result["strategy"], paths: Result["paths"], edges: Edge[]) {
+  if (strategy === "traversal") return paths[0]?.nodes;
+  if (strategy !== "select_ai") return undefined;
+  const visible = new Map(edges.map((edge) => [edge.id, edge]));
+  let longest: string[] | undefined;
+  for (const { nodes, edges: ids } of paths) {
+    if (nodes.length <= (longest?.length ?? 1) || ids.length !== nodes.length - 1 ||
+      new Set(nodes).size !== nodes.length) continue;
+    if (ids.every((id, i) => {
+      const edge = visible.get(id);
+      return edge && ((edge.source === nodes[i] && edge.target === nodes[i + 1]) ||
+        (edge.target === nodes[i] && edge.source === nodes[i + 1]));
+    })) longest = nodes;
+  }
+  return longest;
+}

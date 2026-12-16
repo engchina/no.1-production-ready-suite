@@ -15,7 +15,7 @@ import { GraphStartChoice, type StartChoice } from "./GraphStartChoice";
 import { GraphReferences } from "./GraphReferences";
 import { GraphExport } from "./GraphExport";
 import { connector, directionLabel, isDirected } from "./direction";
-import { combine, publishedAssessment, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
+import { combine, layoutPath, publishedAssessment, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { GraphAnswerPanel } from "./GraphAnswerPanel";
@@ -44,13 +44,12 @@ type Props = {
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   start?: StartChoice;
-  startSubmitted?: boolean;
   pathRequest?: Extract<Search, { op: "paths" }>;
   onPage: (cursor: string, view: string) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ start, startSubmitted, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ start, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -275,8 +274,8 @@ export function GraphResults({ start, startSubmitted, full, scope, onStale, answ
       onPrevious={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}
       onNext={(cursor) => onPage(cursor, view)} />
     {start && question ? <GraphStartChoice start={start} question={question} narrow={narrow}
-      nodes={byId} evidence={result.evidence} headings={sourceLabels.headings} /> : result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
-      >{t(startSubmitted && result.fallback_reason === "changed" ? "graph.start.expired" : `graph.reason.${result.fallback_reason}`)}</Banner>}
+      nodes={byId} result={{ ...result, edges }} edgeLabel={edgeLabel} headings={sourceLabels.headings} /> : result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
+      >{t(`graph.reason.${result.fallback_reason}`)}</Banner>}
     {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
     {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
     {(layers.limitReached || loaded.nodes.length >= 300) && <Banner severity="warning" title={t("graph.max")} />}
@@ -301,7 +300,7 @@ export function GraphResults({ start, startSubmitted, full, scope, onStale, answ
           <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               layouts={{ labels: layoutLabels, defaultMode: "hierarchy",
-                path: result.strategy === "traversal" ? paths[0]?.nodes : undefined,
+                path: layoutPath(result.strategy, paths, edges),
                 preferenceKey: owner ? `rag.${profileId ? "graph" : "kb-graph"}.${owner}` : undefined }}
               nodeKinds={types} edgeKinds={edgeKinds} edgeFilter={{ hidden: hiddenKinds, onChange: changeKinds }} labels={labels} selectedIds={selected} onSelectionChange={choose}
               onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}

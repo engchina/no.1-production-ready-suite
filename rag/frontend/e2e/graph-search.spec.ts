@@ -14,7 +14,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { sourceName: "", largeCircle: false, otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { planned: false, sourceName: "", largeCircle: false, otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, planReason: "start", identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -105,10 +105,15 @@ async function setupGraphSearch(page: Page) {
     const source_labels = scenario.sourceName ? Object.fromEntries(evidence.map((ref, i) => [
       ref.id, { file_name: scenario.sourceName, chunk_index: i },
     ])) : undefined;
+    if (scenario.planned && body.strategy === "select_ai") {
+      return ok({ nodes, edges, evidence, fingerprints, partial: false, truncated: false,
+        paths: [{ nodes: ["n0", "n1"], edges: ["e0"] }, { nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }],
+        strategy: "select_ai", fallback_reason: null });
+    }
     return ok({ source_labels, assessments, description_ranges: scenario.description ? { n0: range, e0: range } : {}, next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : scenario.identity && second ? [...edges, identity] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
         ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
-      fallback_reason: body.strategy === "select_ai" ? (scenario.timeout ? "timeout" : "start") : null,
+      fallback_reason: body.strategy === "select_ai" ? scenario.planReason : null,
       strategy: path.endsWith("search") ? body.mode === "browse" ? "browse" : "keyword" : "traversal" });
   });
   return { calls, scenario };
@@ -252,25 +257,31 @@ test("Select AI は対象を一つに絞った質問だけで一度使う", asyn
   expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
 });
 
-test("生成の時間切れでは自動で再試行せず、料金の可能性を伝える", async ({ page }) => {
-  const { calls, scenario } = await setupGraphSearch(page);
-  scenario.timeout = true;
-  Object.assign(scenario.kbs[0], { select_ai: true });
-  await page.goto("/graph-search");
-  await selectSearchAnswerProfile(page, "検索設定 A");
-  await page.locator("#graph-kb").click();
-  await page.getByRole("option", { name: "ナレッジベース A" }).click();
-  const method = page.locator("#graph-strategy");
-  await expect(method).toContainText("自動（現在はキーワード）");
-  await method.click();
-  await page.getByRole("option", { name: "Select AI" }).click();
-  await page.locator("#graph-input").fill("合成の質問");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
-  await expect(page.getByText(/待ち時間を超えました。生成が続き/)).toBeVisible();
-  await expect(page.getByRole("region", { name: "Graph 検索", exact: true }).getByText(/検索方法：キーワード/)).toBeVisible();
-  await expect(method).toContainText("自動（現在はキーワード）");
-  expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
-});
+for (const [reason, message] of [
+  ["timeout", /待ち時間を超えました。生成が続き/],
+  ["start_mismatch", /起点が指定と異なる.*生成には料金がかかる場合があります/],
+  ["start_invalid", /起点の有効期限が切れた.*AI は呼び出していません/],
+] as const) {
+  test(`Select AI の切り替え理由を示して自動で再試行しない ${reason}`, { tag: "@responsive" }, async ({ page }) => {
+    const { calls, scenario } = await setupGraphSearch(page);
+    scenario.planReason = reason;
+    Object.assign(scenario.kbs[0], { select_ai: true });
+    await page.goto("/graph-search");
+    await selectSearchAnswerProfile(page, "検索設定 A");
+    await page.locator("#graph-kb").click();
+    await page.getByRole("option", { name: "ナレッジベース A" }).click();
+    const method = page.locator("#graph-strategy");
+    await expect(method).toContainText("自動（現在はキーワード）");
+    await method.click();
+    await page.getByRole("option", { name: "Select AI" }).click();
+    await page.locator("#graph-input").fill("合成の質問");
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Graph 検索", exact: true }).getByText(/検索方法：キーワード/)).toBeVisible();
+    await expect(method).toContainText("自動（現在はキーワード）");
+    expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
+  });
+}
 
 test("固定の SQL と SQL/PGQ ではモデルを選ばず検索する", async ({ page }) => {
   const { calls } = await setupGraphSearch(page);
@@ -1661,7 +1672,7 @@ test("経路の一時障害は経路だけを再試行し、失効時は端点�
   expect(calls.at(-1)).toEqual(calls[0]);
 });
 
-async function startCandidates(page: Page, single = false) {
+async function startCandidates(page: Page, single = false, shared?: "ranges" | "ambiguous" | "partial") {
   const { scenario } = await setupGraphSearch(page);
   Object.assign(scenario.kbs[0], { select_ai: true });
   if (single) scenario.kbs = scenario.kbs.slice(0, 1);
@@ -1678,6 +1689,12 @@ async function startCandidates(page: Page, single = false) {
     chunk_set_id: "v" + i, chunk_id: "c" + i, element_ids: [String(i)],
     text: ["春の研修計画は企画部が作成します。", "秋の研修計画は担当者 A が作成します。", "担当者 A は企画部に所属します。"][i],
   }));
+  const source = evidence[0];
+  if (shared) {
+    source.text = "🌸春の起点。秋の起点。";
+    nodes[1].evidence_ids = [source.id];
+    evidence.splice(1, 1);
+  }
   await page.route("**/graph/alias-documents**", (r) => r.fulfill({ json: apiEnvelope({
     items: [{ id: "doc-a", name: "合成の文書 A" }], partial: false,
   }) }));
@@ -1690,9 +1707,16 @@ async function startCandidates(page: Page, single = false) {
     return route.fulfill({ json: apiEnvelope({
       nodes, evidence, edges: nodes.slice(0, 2).map((n, i) => ({
         ...n, id: "e" + i, source: n.id, target: nodes[2].id, type_name: "担当",
-      })), paths: [], partial: false, truncated: false,
+      })), paths: [], partial: shared === "partial", truncated: false,
+      ...(shared && {
+        description_ranges: {
+          [ids[0]]: { source_id: source.id, start: 1, end: shared === "ambiguous" ? 100 : 5 },
+          [ids[1]]: { source_id: source.id, start: 6, end: 10 },
+        },
+        assessments: { e0: { status: "verified", condition: null }, e1: { status: "unverified", condition: null } },
+      }),
       source_labels: Object.fromEntries(evidence.map((ref, i) => [ref.id, { file_name: "資料 " + (i + 1) + ".md", chunk_index: 0 }])),
-      strategy: complete ? "select_ai" : "keyword", fallback_reason: complete ? null : state.expired ? "changed" : "start",
+      strategy: complete ? "select_ai" : "keyword", fallback_reason: complete ? null : state.expired ? "start_invalid" : "start",
       ...(!body.select_ai_start_id && { select_ai_start_ids: ids, select_ai_start_token: state.token }),
     }) });
   });
@@ -1822,3 +1846,65 @@ for (const manual of [false, true]) {
     expect(calls).toHaveLength(manual ? 1 : 0);
   });
 }
+
+test("同名同型の起点が同じ原文にある場合、選択に合わせて該当箇所だけを示す", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, submit, open, sheet } = await startCandidates(page, false, "ranges");
+  await submit();
+  await open.click();
+  const radios = sheet.getByRole("radio");
+  await radios.first().check();
+  await expect(sheet.locator("mark")).toHaveText("春の起点");
+  await expect(sheet.locator("p").filter({ hasText: /^春の起点$/ })).toBeVisible();
+  await radios.first().press("ArrowDown");
+  await expect(sheet.locator("mark")).toHaveText("秋の起点");
+  await expect(sheet.locator("p").filter({ hasText: /^秋の起点$/ })).toBeVisible();
+  await expect(sheet.getByText("🌸春の起点。秋の起点。")).toBeVisible();
+  await expectNoPageOverflow(page);
+  expect(calls).toHaveLength(1);
+});
+
+for (const shared of ["ambiguous", "partial"] as const) {
+  test(`同じ原文の起点に無効な位置を使わず確認済みの関係だけを示す（${shared}）`, async ({ page }) => {
+    const { calls, submit, open, sheet } = await startCandidates(page, false, shared);
+    await submit();
+    await open.click();
+    await sheet.getByRole("radio").first().check();
+    await expect(sheet.locator("mark")).toHaveCount(0);
+    await expect(sheet.getByText(/図でつながりを確認/)).toBeVisible();
+    await expect(sheet.getByText("研修計画 → 担当 → 担当者 A")).toHaveCount(shared === "partial" ? 0 : 1);
+    await sheet.getByRole("radio").last().check();
+    await expect(sheet.getByText(/人が確認済みの関係/)).toHaveCount(0);
+    if (shared === "ambiguous") {
+      await page.keyboard.press("Escape");
+      await page.getByTestId("semantic-graph-edge-kinds").getByRole("button").first().click();
+      await open.click();
+      await sheet.getByRole("radio").first().check();
+      await expect(sheet.getByText(/図でつながりを確認/)).toBeVisible();
+      await expect(sheet.getByText(/人が確認済みの関係/)).toHaveCount(0);
+    }
+    expect(calls).toHaveLength(1);
+  });
+}
+
+test("Select AI の経路順から手動で配置を変更しても再検索しない", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  Object.assign(scenario.kbs[0], { select_ai: true });
+  scenario.planned = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: "ナレッジベース A" }).click();
+  await page.locator("#graph-strategy").click();
+  await page.getByRole("option", { name: "Select AI", exact: true }).click();
+  await page.locator("#graph-input").fill("企画部の担当者が作る資料は何ですか");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  const layout = page.getByTestId("semantic-graph-layout");
+  await expect(layout).toContainText("経路順");
+  await layout.click();
+  await page.getByRole("option", { name: "円形", exact: true }).click();
+  await expect(layout).toContainText("円形");
+  await layout.click();
+  await page.getByRole("option", { name: "経路順", exact: true }).click();
+  await expect(layout).toContainText("経路順");
+  expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
+});

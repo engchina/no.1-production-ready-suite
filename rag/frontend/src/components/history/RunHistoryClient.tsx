@@ -716,7 +716,10 @@ function graphFacts(run: RunDetail, admin: boolean): RunFact[] {
     }) },
     ...(admin && run.graph_diagnostics ? graphDiagnostics(run.graph_diagnostics) : []),
     ...(data.fallback_reason ? [{
-      id: "graphReason", label: t("history.graph.reason"), value: t(`graph.reason.${data.fallback_reason}`), wide: true,
+      id: "graphReason", label: t("history.graph.reason"), wide: true,
+      // 以前の記録では起点の不一致と候補不足、指定の失効と範囲変更を区別できない。
+      value: data.fallback_reason === "start" || data.fallback_reason === "changed"
+        ? t(`history.graph.${data.fallback_reason}`) : t(`graph.reason.${data.fallback_reason}`),
     }] : []),
   ];
 }

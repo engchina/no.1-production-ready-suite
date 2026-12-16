@@ -185,7 +185,7 @@ def test_profile_scope_mismatch_skips_generation(db: Mock, objects: str) -> None
 @pytest.mark.parametrize(
     "response,reason",
     [
-        ({"candidate": _SQL.replace("= 1", "= 2")}, "start"),
+        ({"candidate": _SQL.replace("= 1", "= 2")}, "start_mismatch"),
         ({"candidate": _SQL + " extra"}, "plan"),
         (RuntimeError("応答不明"), "generation"),
         (TimeoutError(), "timeout"),

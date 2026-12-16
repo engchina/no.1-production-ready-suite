@@ -19,6 +19,8 @@ FallbackReason = Literal[
     "generation",
     "plan",
     "start",
+    "start_invalid",
+    "start_mismatch",
     "changed",
     "embedding",
     "vector_read",
