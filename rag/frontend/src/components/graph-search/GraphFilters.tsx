@@ -2,13 +2,11 @@ import { Button, SelectField, SideSheet, ToggleChip, useMediaQuery } from "@prod
 import { ListFilter } from "lucide-react";
 import { useState } from "react";
 import { t } from "@/lib/i18n";
+import { docKey, GraphSource, type sourceHeadings } from "./GraphSource";
 import type { Result } from "./graph";
 
 export type SourceFilter = { kb: string; document: string; chunk: string; status: string };
 export const allSources = { kb: "", document: "", chunk: "", status: "" };
-type Evidence = Result["evidence"][number];
-const docKey = (ref: Evidence) => JSON.stringify([ref.kb_id, ref.build_id, ref.document_id]);
-
 export function filterSources(result: Result, { kb, document, chunk }: SourceFilter): Result {
   if (!kb && !document && !chunk) return result;
   const evidence = result.evidence.filter((ref) => (!kb || ref.kb_id === kb)
@@ -24,22 +22,19 @@ export function filterSources(result: Result, { kb, document, chunk }: SourceFil
 }
 
 type Props = {
-  result: Result; value: SourceFilter; onChange: (value: SourceFilter) => void;
+  labels: ReturnType<typeof sourceHeadings>; result: Result; value: SourceFilter; onChange: (value: SourceFilter) => void;
   kinds: { id: string; label: string }[]; hidden: ReadonlySet<string>;
   onHidden: (value: ReadonlySet<string>) => void;
 };
 
-export function GraphFilters({ result, value, onChange, kinds, hidden, onHidden }: Props) {
+export function GraphFilters({ result, labels, value, onChange, kinds, hidden, onHidden }: Props) {
   const [open, setOpen] = useState(false);
   const narrow = useMediaQuery("(max-width: 64rem)");
   const names = new Map(result.nodes.map((n) => [n.kb_id, n.kb_name]));
   const available = result.evidence.filter((ref) => !value.kb || value.kb === ref.kb_id);
-  const docs = new Map<string, string>();
-  for (const ref of available) {
-    const key = docKey(ref);
-    if (!docs.has(key)) docs.set(key, [t("graph.documentIndex", { count: docs.size + 1 }),
-      names.get(ref.kb_id), ref.document_id].join(" · "));
-  }
+  const { documents, headings } = labels;
+  const docs = new Map(available.map(ref => [docKey(ref), ref]));
+  const document = docs.get(value.document);
   const chunks = available.filter((ref) => !value.document || docKey(ref) === value.document);
   const current = chunks.find((ref) => ref.id === value.chunk);
   const all = { value: "", label: t("graph.anySource") };
@@ -52,20 +47,20 @@ export function GraphFilters({ result, value, onChange, kinds, hidden, onHidden 
       title={t("graph.filter")} closeLabel={t("wiki.search.closeDetail")}>
       <div className="space-y-3 overflow-auto p-4">
         <p className="text-sm text-fg-muted">{t("graph.filterHint")}</p>
-        <SelectField id="graph-source-kb" label={t("graph.sourceKB")} width="full" value={value.kb}
+        <SelectField wrapOptions id="graph-source-kb" label={t("graph.sourceKB")} width="full" value={value.kb}
           options={[all, ...Array.from(names, ([value, label]) => ({ value, label }))]}
           onValueChange={(kb) => onChange({ ...allSources, kb, status: value.status })} />
-        <SelectField id="graph-source-document" label={t("graph.sourceDoc")} width="full" value={value.document}
-          options={[all, ...Array.from(docs, ([value, label]) => ({ value, label }))]}
+        <SelectField wrapOptions id="graph-source-document" label={t("graph.sourceDoc")} width="full" value={value.document}
+          options={[all, ...Array.from(docs.keys(), value => ({ value, label: documents.get(value)! }))]}
           onValueChange={(document) => onChange({ ...value, document, chunk: "" })} />
-        {value.document && <p className="break-all text-xs text-fg-muted">{docs.get(value.document) ?? t("graph.sourceMissing")}</p>}
-        <SelectField id="graph-source-chunk" label={t("graph.sourceChunk")} width="full" value={value.chunk}
-          options={[all, ...chunks.map((ref, i) => ({ value: ref.id,
-            label: [t("graph.chunkIndex", { count: i + 1 }), Array.from(ref.text).slice(0, 28).join(""),
-              ref.chunk_id, docs.get(docKey(ref))].join(" · ") }))]}
+        {value.document && (document ? <GraphSource heading={documents.get(value.document)} source={document} documentOnly /> :
+          <p className="text-xs text-fg-muted">{t("graph.sourceMissing")}</p>)}
+        <SelectField wrapOptions id="graph-source-chunk" label={t("graph.sourceChunk")} width="full" value={value.chunk}
+          options={[all, ...chunks.map((ref) => ({ value: ref.id,
+            label: [headings.get(ref.id), Array.from(ref.text).slice(0, 28).join("")].join(" · ") }))]}
           onValueChange={(chunk) => onChange({ ...value, chunk })} />
-        {value.chunk && <p className="break-all text-xs text-fg-muted">{current
-          ? t("graph.source", { document: current.document_id, chunk: current.chunk_id }) : t("graph.sourceMissing")}</p>}
+        {value.chunk && (current ? <GraphSource heading={headings.get(current.id)} source={current} /> :
+          <p className="text-xs text-fg-muted">{t("graph.sourceMissing")}</p>)}
         <SelectField id="graph-review-status" label={t("graph.review.filter")} width="full" value={value.status}
           options={[all, ...(["verified", "unverified", "unknown"] as const).map((status) =>
             ({ value: status, label: t(`graph.review.${status}`) }))]}

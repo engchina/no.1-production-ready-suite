@@ -13,7 +13,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { largeCircle: false, otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { sourceName: "", largeCircle: false, otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -101,7 +101,10 @@ async function setupGraphSearch(page: Page) {
       e1: { status: "unverified", condition: null },
     } : {};
     const range = { source_id: evidence[0].id, start: 0, end: 17 };
-    return ok({ assessments, description_ranges: scenario.description ? { n0: range, e0: range } : {}, next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : scenario.identity && second ? [...edges, identity] : edges, evidence: scenario.empty ? [] : evidence,
+    const source_labels = scenario.sourceName ? Object.fromEntries(evidence.map((ref, i) => [
+      ref.id, { file_name: scenario.sourceName, chunk_index: i },
+    ])) : undefined;
+    return ok({ source_labels, assessments, description_ranges: scenario.description ? { n0: range, e0: range } : {}, next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : scenario.identity && second ? [...edges, identity] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
         ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
       fallback_reason: body.strategy === "select_ai" ? (scenario.timeout ? "timeout" : "start") : null,
@@ -311,8 +314,10 @@ test("表示の続きを取得し、範囲が変わると前の原文を消す",
     return route.fulfill({ json: apiEnvelope({
       page: number, next_cursor: number === 1 ? "second" : null, previous_cursor: number === 1 ? null : "back",
       nodes: [{ id: "n" + number, label: "合成 " + number, kb_id: "kb-A", kb_name: "A", build_id: "v",
-        type_name: "資料", color_role: "primary", ranks: {}, evidence_ids: [] }],
-      evidence: [], paths: [], edges: [], strategy: "browse", truncated: false, partial: false,
+        type_name: "資料", color_role: "primary", ranks: {}, evidence_ids: ["s"] }],
+      evidence: [{ id: "s", kb_id: "kb-A", build_id: "v", document_id: "d", chunk_set_id: "c", chunk_id: "x", text: "合成の原文", element_ids: [] }],
+      source_labels: number === 1 ? { s: { file_name: "旧表示名.md", chunk_index: 4 } } : undefined,
+      paths: [], edges: [], strategy: "browse", truncated: false, partial: false,
     }) });
   });
   await page.goto("/graph-search");
@@ -320,8 +325,18 @@ test("表示の続きを取得し、範囲が変わると前の原文を消す",
   await page.getByRole("button", { name: "全体を表示", exact: true }).click();
   const controls = page.getByRole("navigation", { name: "検索結果のページ切り替え" });
   await expect(controls.getByText("1 ページ目")).toBeVisible();
+  const checkTitle = async (first: boolean) => {
+    await page.getByRole("button", { name: /出典と関係で絞り込む/ }).click();
+    await page.locator("#graph-source-chunk").click();
+    await expect(page.getByRole("option", { name: first ? /旧表示名.md.*#5/ : /原文 1.*合成の原文/ })).toBeVisible();
+    if (!first) await expect(page.getByRole("option", { name: /旧表示名.md/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+  };
+  await checkTitle(true);
   await controls.getByRole("button", { name: "次へ" }).click();
   await expect(controls.getByText("2 ページ目")).toBeVisible();
+  await checkTitle(false);
   await controls.getByRole("button", { name: "前へ" }).click();
   await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
   await expect(controls).toHaveCount(0);
@@ -988,6 +1003,7 @@ test("全画面の一覧と経路では右の詳細と下端をそろえ、長�
 test("出典と関係の絞り込みを図・一覧・経路・詳細で共有する", { tag: "@responsive" }, async ({ page, isMobile }) => {
   const { calls, scenario } = await setupGraphSearch(page);
   scenario.multiSource = true;
+  scenario.sourceName = "合成資料.md";
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.locator("#graph-input").fill("合成の質問");
@@ -1009,9 +1025,12 @@ test("出典と関係の絞り込みを図・一覧・経路・詳細で共有�
   const filters = page.getByRole("button", { name: /出典と関係で絞り込む/ });
   await filters.click();
   await page.locator("#graph-source-document").click();
-  await page.getByRole("option", { name: /ナレッジベース B.*doc-B/ }).click();
+  await page.getByRole("option", { name: /合成資料.md.*ナレッジベース B/ }).click();
+  const source = page.getByRole("dialog");
+  await source.locator("summary").filter({ hasText: /合成資料.md.*ナレッジベース B/ }).click();
+  await expect(source.getByText("文書 doc-B", { exact: true })).toBeVisible();
   await page.locator("#graph-source-chunk").click();
-  await page.getByRole("option", { name: /02.*doc-B/ }).click();
+  await page.getByRole("option", { name: /合成資料.md.*#2.*ナレッジベース B/ }).click();
   await page.keyboard.press("Escape");
   await expect(list.getByRole("button")).toHaveCount(3);
   await expect(list).not.toContainText("ナレッジベース A");
@@ -1036,16 +1055,26 @@ test("出典と関係の絞り込みを図・一覧・経路・詳細で共有�
 test("公開済みの説明を表示する際に新しい検索を行わない", { tag: "@responsive" }, async ({ page }) => {
   const { calls, scenario } = await setupGraphSearch(page);
   scenario.description = true;
+  scenario.sourceName = "合成資料-" + "x".repeat(90) + ".md";
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.getByRole("button", { name: "全体を表示", exact: true }).click();
   await page.getByRole("tab", { name: "一覧", exact: true }).click();
   await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
   await expect(page.getByText("公開済みの説明（原文から引用）")).toBeVisible();
+  await expect(page.locator("summary").filter({ hasText: /合成資料-.*#1.*ナレッジベース A/ })).toBeVisible();
   const original = "企画部の担当者 A は研修計画を作成し、申請書を提出します。";
   const quote = Array.from(original).slice(0, 17).join("");
   await expect(page.getByText(quote, { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  const title = page.locator("article summary").filter({ hasText: /合成資料-.*#1.*ナレッジベース A/ });
+  await expect(title).toBeVisible();
+  const ids = page.getByText(/文書 doc-A.*チャンク 01/);
+  await expect(ids).toBeHidden();
+  await title.press("Enter");
+  await expect(ids).toBeVisible();
+  await title.press("Enter");
+  await expect(ids).toBeHidden();
   await expect(page.locator("article mark")).toHaveText(quote);
   await expect(page.locator("article mark").locator("..")).toHaveText(original);
   expect(calls).toHaveLength(1);
@@ -1172,6 +1201,7 @@ test("原文の失効後に遅れて届いた検索結果を破棄し、次の�
 test("確認状態で対象の関係と両端を残し、照合済みの適用条件を表示する", { tag: "@responsive" }, async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   scenario.assessed = true;
+  scenario.sourceName = "条件の合成資料.md";
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.getByRole("button", { name: "全体を表示" }).click();
@@ -1186,6 +1216,7 @@ test("確認状態で対象の関係と両端を残し、照合済みの適用�
   await list.getByRole("button", { name: /人が確認済み/ }).click();
   await expect(page.getByText("適用条件（原文）", { exact: true })).toBeVisible();
   await expect(page.getByText("対象期間内のみ", { exact: true })).toBeVisible();
+  await expect(page.locator("summary").filter({ hasText: /条件の合成資料.md.*#1/ })).toBeVisible();
   await expectNoPageOverflow(page);
 });
 
@@ -1198,7 +1229,7 @@ test("条件の原文を絞り込んでも関係の確認状態を保ち、解�
   const filters = page.getByRole("button", { name: /出典と関係で絞り込む/ });
   await filters.click();
   await page.locator("#graph-source-chunk").click();
-  await page.getByRole("option", { name: /01.*doc-A/ }).click();
+  await page.getByRole("option", { name: /原文 1.*ナレッジベース A/ }).click();
   await page.locator("#graph-review-status").click();
   await page.getByRole("option", { name: "人が確認済み" }).click();
   await page.keyboard.press("Escape");

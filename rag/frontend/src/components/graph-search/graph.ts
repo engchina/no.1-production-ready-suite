@@ -11,6 +11,7 @@ export type Node = Item & {
 export type Edge = Item & { directed?: boolean; manual?: boolean; same_identity?: boolean; peer_kb_id?: string | null; peer_build_id?: string | null; source: string; target: string };
 type Span = { source_id: string; start: number; end: number };
 export type Result = {
+  source_labels?: Record<string, { file_name: string | null; chunk_index: number | null }>;
   assessments?: Record<string, { status: "verified" | "unverified"; condition: Span | null }>;
   description_ranges?: Record<string, Span>;
   expandedDirection?: Direction;
@@ -75,6 +76,7 @@ export function combine({ base, additions }: Layers) {
   const nodes = new Map(base.nodes.map((n) => [n.id, n]));
   const edges = new Map(base.edges.map((e) => [e.id, e]));
   const evidence = new Map(base.evidence.map((e) => [e.id, e]));
+  const source_labels = { ...base.source_labels };
   const fingerprints = { ...base.fingerprints };
   const description_ranges = { ...base.description_ranges };
   const assessments = { ...base.assessments };
@@ -87,7 +89,12 @@ export function combine({ base, additions }: Layers) {
     if (!branch) continue;
     for (const node of branch.nodes) nodes.set(node.id, node);
     for (const edge of branch.edges) edges.set(edge.id, edge);
-    for (const item of branch.evidence) evidence.set(item.id, item);
+    for (const item of branch.evidence) {
+      evidence.set(item.id, item);
+      const label = branch.source_labels?.[item.id];
+      if (label) source_labels[item.id] = label;
+      else delete source_labels[item.id];
+    }
     for (const item of [...branch.nodes, ...branch.edges]) {
       const review = branch.assessments?.[item.id];
       if (review) {
@@ -117,7 +124,7 @@ export function combine({ base, additions }: Layers) {
       layer.fingerprints?.[key] !== fingerprints[key]) || edge.evidence_ids.some((key) =>
       layer.evidence.find((ref) => ref.id === key)?.text !== evidence.get(key)?.text)) delete assessments[id];
   }
-  return { ...base, assessments, description_ranges, fingerprints, elapsed_ms: elapsed, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
+  return { ...base, source_labels, assessments, description_ranges, fingerprints, elapsed_ms: elapsed, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
 }
 
 export function collapse(previous: Layers, id: string): Layers {
@@ -136,9 +143,19 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
   }
   // 説明位置は項目の照合値には含まれない。折りたたんだときも以前の位置を復活させない。
   const updated = new Set([...result.nodes, ...result.edges].map((item) => item.id));
-  const originals = new Map(result.evidence.map((e) => [e.id, e.text]));
+  const incoming = new Map(result.evidence.map((e) => [e.id, e]));
   function refresh(layer: Result): Result {
-    if (!layer.description_ranges && !layer.assessments) return layer;
+    // 原文が再取得されたら、以前の層も更新する。追加した枝を閉じても古い表示名を戻さない。
+    const source_labels = { ...layer.source_labels };
+    for (const ref of layer.evidence) {
+      const current = incoming.get(ref.id);
+      if (!current) continue;
+      const label = result.source_labels?.[ref.id];
+      if (label && ref.kb_id === current.kb_id && ref.build_id === current.build_id && ref.document_id === current.document_id &&
+        ref.chunk_set_id === current.chunk_set_id && ref.chunk_id === current.chunk_id && ref.text === current.text) {
+        source_labels[ref.id] = label;
+      } else delete source_labels[ref.id];
+    }
     const assessments = { ...layer.assessments };
     for (const key of Object.keys(assessments)) {
       // 片方向の展開では端点しか返らないことがある。以前の枝を閉じても訂正前の確認を戻さない。
@@ -146,7 +163,7 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
       const changed = !edge || [edge.source, edge.target].some((id) =>
         updated.has(id) && (!result.fingerprints?.[id] || result.fingerprints[id] !== layer.fingerprints?.[id]))
         || edge.evidence_ids.some((id) =>
-          originals.has(id) && layer.evidence.find((ref) => ref.id === id)?.text !== originals.get(id));
+          incoming.has(id) && layer.evidence.find((ref) => ref.id === id)?.text !== incoming.get(id)?.text);
       if (changed) delete assessments[key];
       else if (updated.has(key)) {
         const next = result.assessments?.[key];
@@ -156,7 +173,7 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
     }
     const ranges = { ...layer.description_ranges };
     for (const [key, span] of Object.entries(ranges)) {
-      const text = originals.get(span.source_id);
+      const text = incoming.get(span.source_id)?.text;
       if (text !== undefined && layer.evidence.find((e) => e.id === span.source_id)?.text !== text) {
         delete ranges[key];
       } else if (updated.has(key)) {
@@ -165,7 +182,7 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
         else delete ranges[key];
       }
     }
-    return { ...layer, assessments, description_ranges: ranges };
+    return { ...layer, source_labels, assessments, description_ranges: ranges };
   }
   const base = refresh(previous.base);
   const additions = new Map([...previous.additions].map(([key, layer]) => [key, refresh(layer)]));
@@ -176,6 +193,7 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
     branch.nodes = merged.nodes;
     branch.edges = merged.edges;
     branch.evidence = merged.evidence;
+    branch.source_labels = merged.source_labels;
     branch.fingerprints = merged.fingerprints;
     branch.description_ranges = merged.description_ranges;
     branch.assessments = merged.assessments;

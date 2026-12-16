@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { sourceHeadings } from "./GraphSource";
 import { selectedQuote } from "./AssessmentFields";
 import { publishedAssessment, collapse, combine, expand, publishedDescription, type Result } from "./graph";
 
@@ -55,6 +56,34 @@ describe("根拠のある説明", () => {
     graph.description_ranges = { a: range, e: range };
     return graph;
   }
+
+  it.each(["合成の同名資料.md", null])("同じ KB 内の同じ断片番号を区別する（%s）", (file_name) => {
+    const graph = sample();
+    const source = { file_name, chunk_index: 0 };
+    graph.evidence.push({ ...graph.evidence[0], id: "s2", document_id: "d2" });
+    graph.evidence.push({ ...graph.evidence[0], id: "s3", chunk_set_id: "v2" });
+    const { headings } = sourceHeadings({ ...graph, source_labels: { s: source, s2: source, s3: source } });
+    expect(headings.get("s")).toContain("#1 · A · 文書 1");
+    expect(headings.get("s2")).toContain("#1 · A · 文書 2");
+    expect(headings.get("s3")).toContain("#1 · A · 文書 1 · 原文 3");
+    expect(new Set(headings.values()).size).toBe(3);
+  });
+
+  it("原文の表示名を続きのページにも引き継ぎ、再照合できない表示名は折りたたみ後にも戻さない", () => {
+    const label = { file_name: "合成資料.md", chunk_index: 0 };
+    const original = { ...sample(), source_labels: { s: label } };
+    const layers = expand({ base: original, additions: new Map() }, "a", { ...original, next_cursor: "more" });
+    const next = expand(layers, "a", { ...sample(), evidence: [] }, undefined, "more");
+    expect(combine(next).source_labels.s).toEqual(label);
+    const missing = expand(next, "a", sample());
+    expect(combine(missing).source_labels.s).toBeUndefined();
+    expect(combine(collapse(missing, "a")).source_labels.s).toBeUndefined();
+    const renamed = { file_name: "改訂資料.md", chunk_index: 1 };
+    const newer = expand(layers, "a", { ...sample(), source_labels: { s: renamed } });
+    expect(combine(collapse(newer, "a")).source_labels.s).toEqual(renamed);
+    const revised = expand(layers, "a", { ...original, evidence: [{ ...original.evidence[0], text: "別の資料" }] });
+    expect(combine(collapse(revised, "a")).source_labels.s).toBeUndefined();
+  });
 
   it("Unicode の位置から同じ版の項目と関係を読み、別の項目や版には転用しない", () => {
     const data = sample();
