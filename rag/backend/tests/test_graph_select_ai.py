@@ -327,7 +327,15 @@ def test_capability_requires_current_authorized_types(
     reserve.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["success", "timeout", "connect"])
+def test_ready_timeout_before_reservation(db: Mock) -> None:
+    db.side_effect = TimeoutError()
+    reserve = Mock()
+    result = _search(_graph(), reserve=reserve)
+    assert result.fallback_reason == "unavailable" and result.model_calls == 0
+    reserve.assert_not_called()
+
+
+@pytest.mark.parametrize("case", ["success", "timeout", "connect", "precheck_timeout"])
 def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     import asyncio
 
@@ -339,7 +347,15 @@ def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) ->
     monkeypatch.setattr(
         plan, "get_settings", lambda: SimpleNamespace(graph_select_ai_timeout_seconds=1)
     )
-    generate = Mock(side_effect=TimeoutError() if case == "timeout" else None)
+    monkeypatch.setattr(plan, "_reserve", Mock(return_value=True))
+
+    def slow(*args: object, **kwargs: object) -> None:
+        reserve = kwargs["reserve"]
+        if case == "timeout":
+            assert callable(reserve) and reserve()
+        raise TimeoutError
+
+    generate = Mock(side_effect=slow if case in ("timeout", "precheck_timeout") else None)
     monkeypatch.setattr(plan, "select_ai_search", generate)
     req = GraphSearchRequest(question="合成", strategy="select_ai")
     if case == "timeout":

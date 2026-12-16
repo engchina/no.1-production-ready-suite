@@ -175,8 +175,8 @@ def select_ai_search(
 - 段数の指定がないときは最大 {min(request.max_hops, policy.max_hops)} 段とします。"""
     try:
         ready = _ready(connection, policy)
-    except Exception as exc:
-        return fallback("timeout" if timed_out(exc) else "unavailable")
+    except Exception:
+        return fallback("unavailable")
     if not ready:
         return fallback("unavailable")
     try:

@@ -4,6 +4,7 @@ import asyncio
 import logging
 from contextlib import closing
 from functools import lru_cache
+from threading import Event
 from time import monotonic
 
 from pydantic import ValidationError
@@ -71,6 +72,14 @@ async def generate(
     seconds = get_settings().graph_select_ai_timeout_seconds
     deadline = monotonic() + seconds
 
+    reserved = Event()
+
+    def reserve(conn: OracleConnectionProtocol) -> bool:
+        if not _reserve(conn, policy, deadline):
+            return False
+        reserved.set()
+        return monotonic() < deadline
+
     def once() -> SelectAIResult:
         # 切断時にもモデルの呼び出しを再試行しない。
         with (
@@ -83,12 +92,13 @@ async def generate(
                 graph,
                 request.model_copy(update={"strategy": "auto"}),
                 policy=policy,
-                reserve=lambda: _reserve(conn, policy, deadline),
+                reserve=lambda: reserve(conn),
             )
 
     try:
         return await asyncio.wait_for(asyncio.to_thread(once), seconds)
     except Exception as exc:
-        if timed_out(exc):
+        # 予約前の接続・設定確認での失敗には生成中の課金警告を付けない。
+        if reserved.is_set() and timed_out(exc):
             raise TimeoutError from exc
         return None
