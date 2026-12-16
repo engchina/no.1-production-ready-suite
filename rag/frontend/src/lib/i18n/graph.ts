@@ -195,6 +195,7 @@ export const graphJa = {
   "graph.review.clear": "確認状況と条件を記録しない",
   "graph.review.required": "以前の確認は引き継ぎません。今回の確認状況を選んでください。",
   "graph.review.filter": "関係の確認状況",
+  "graph.review.filtered": "適用条件の原文は絞り込みの対象外です。",
   "graph.review.condition": "適用条件（原文）",
   "graph.filter": "出典と関係で絞り込む",
   "graph.filterActive": "出典と関係で絞り込む（{count}）",
