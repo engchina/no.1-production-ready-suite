@@ -1,3 +1,4 @@
+import { useAuth } from "@/components/security/AuthProvider";
 import { forwardRef, useMemo, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -115,6 +116,7 @@ export const WikiGraphView = forwardRef<GraphExplorerHandle, Props>(function Wik
   { scope, state, selected, onSelect, onExpand, onCollapse, onRemove, onKeepOnly, onConnect, onOpen, toolbar, markPicked = false },
   ref,
 ) {
+  const owner = useAuth().user?.user_uuid;
   const client = useQueryClient();
   const labels = useMemo(explorerLabels, []);
   const drawn = useMemo(() => drawnWikiGraph(state), [state]);
@@ -133,6 +135,20 @@ export const WikiGraphView = forwardRef<GraphExplorerHandle, Props>(function Wik
   const edges = useMemo(() => mergedWikiEdges(drawn.edges), [drawn]);
   return (
     <GraphExplorer
+      layouts={{
+        labels: {
+          label: t("wiki.graph.layout.label"),
+          force: t("wiki.graph.layout.force"),
+          hierarchy: t("wiki.graph.layout.hierarchy"),
+          radial: t("wiki.graph.layout.radial"),
+          circle: t("wiki.graph.layout.circle"),
+          path: t("wiki.graph.layout.path"),
+          needsCenter: t("wiki.graph.layout.needsCenter"),
+          pin: t("wiki.graph.layout.pin"),
+          unpin: t("wiki.graph.layout.unpin"),
+        },
+        preferenceKey: owner ? `rag.wiki.${scope.kind}.${owner}` : undefined,
+      }}
       ref={ref}
       testId="wiki-graph"
       nodes={nodes}

@@ -1,3 +1,4 @@
+import { useAuth } from "@/features/security/AuthProvider";
 import { forwardRef, useMemo, useState, type ReactNode } from "react";
 import { expandedGraphNeighborhood, graphNeighborGroups } from "@production-ready/ui/graph";
 import {
@@ -97,6 +98,7 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
   { graph, matched, pinned, selectedNodeId, selectedEdgeId, onSelectNode, onSelectEdge, toolbar, layoutKey },
   ref,
 ) {
+  const owner = useAuth().user?.user_uuid;
   const kinds = useMemo(nodeKinds, []);
   const text = useMemo(labels, []);
   const [limits, setLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
@@ -181,6 +183,20 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
 
   return (
     <GraphExplorer
+      layouts={{
+        labels: {
+          label: t("nl2sql.ontology.graphLayout.label"),
+          force: t("nl2sql.ontology.graphLayout.force"),
+          hierarchy: t("nl2sql.ontology.graphLayout.hierarchy"),
+          radial: t("nl2sql.ontology.graphLayout.radial"),
+          circle: t("nl2sql.ontology.graphLayout.circle"),
+          path: t("nl2sql.ontology.graphLayout.path"),
+          needsCenter: t("nl2sql.ontology.graphLayout.needsCenter"),
+          pin: t("nl2sql.ontology.graphLayout.pin"),
+          unpin: t("nl2sql.ontology.graphLayout.unpin"),
+        },
+        preferenceKey: owner ? `nl2sql.concept.${owner}` : undefined,
+      }}
       ref={ref}
       testId="ontology-concept-graph"
       nodes={nodes}

@@ -27,6 +27,8 @@ import {
   type GraphDirection,
 } from "../../lib/graph-explorer-model";
 import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphPanOffset, graphReadableViewport, type GraphViewport } from "../../lib/graph-viewport";
+import { explorerPositions, readLayout, validPath, type ExplorerLayout, type ExplorerLayouts } from "../../lib/explorer-layout";
+import { SelectField } from "../ui/select-field";
 import { Button } from "../ui/button";
 import { GraphLegend, GraphLegendSwatch } from "./graph-legend";
 import { GraphPanButtons, type GraphPanLabels } from "./graph-pan-buttons";
@@ -174,6 +176,7 @@ export interface GraphExplorerHandle {
 }
 
 export interface GraphExplorerProps {
+  layouts?: ExplorerLayouts;
   nodes: readonly GraphExplorerNode[];
   edges: readonly GraphExplorerEdge[];
   nodeKinds: readonly GraphExplorerNodeKind[];
@@ -401,6 +404,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   onConnect,
   expandOptions,
   toolbar,
+  layouts,
   layoutKey = "",
   compact = false,
   className,
@@ -430,7 +434,34 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const menuButton = useRef<HTMLButtonElement>(null);
   const [menuButtonFocused, setMenuButtonFocused] = useState(false);
 
+  const layoutId = useId();
+  const layoutLabelsResolved = layouts?.labels;
+  const storageKey = layouts?.preferenceKey ? "graph.layout." + layouts.preferenceKey : undefined;
+  const [choice, setChoice] = useState(() => ({ key: storageKey, mode: readLayout(storageKey) }));
+  const preferred = choice.key === storageKey ? choice.mode : readLayout(storageKey);
+  const [radial, setRadial] = useState<{ key: string; id: string }>();
+  const [pathOverride, setPathOverride] = useState<string>();
+  const applied = useRef("");
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const selectedNodes = selection.filter((id) => nodeById.has(id));
+  const center = radial?.key === layoutKey && nodeById.has(radial.id) ? radial.id : undefined;
+  const usableEdges = useMemo(() => edges.filter((edge) =>
+    (edge.kinds ?? [edge.kind]).some((kind) => !hiddenEdgeKinds.has(kind))), [edges, hiddenEdgeKinds]);
+  const path = layouts?.path && validPath(layouts.path, [...nodeById.keys()], usableEdges) ? layouts.path : undefined;
+  const pathKey = JSON.stringify([layoutKey, path]);
+  const modes = (["force", "hierarchy", "radial", "circle", "path"] as const)
+    .filter((value) => value === "force" || ((!layouts?.modes || layouts.modes.includes(value)) && (value !== "path" || path)));
+  const mode: ExplorerLayout = !layouts ? "force" : path && modes.includes("path") && pathOverride !== pathKey
+    ? "path" : modes.includes(preferred) && (preferred !== "radial" || center) ? preferred : "force";
+  const signature = JSON.stringify([mode, mode === "radial" && center, mode === "path" && path]);
+  function changeLayout(next: ExplorerLayout) {
+    setPathOverride(next === "path" ? undefined : pathKey);
+    if (next === "path") return;
+    if (next === "radial") setRadial({ key: layoutKey, id: selectedNodes[0] });
+    setChoice({ key: storageKey, mode: next });
+    try { if (storageKey) localStorage.setItem(storageKey, next); } catch { /* 画面内の選択は保つ。 */ }
+  }
+
   // Cytoscape の購読は作り直さないので、最新の値とコールバックを読む。
   const multiText = { ...DEFAULT_GRAPH_MULTI_SELECT_LABELS, ...labels.multiSelect };
   const latest = useRef({ onSelectionChange, onExpand, nodeById, labels, nodeKinds, multiText });
@@ -680,6 +711,18 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     return () => observer.disconnect();
   }, [nodeKinds, edgeKinds]);
 
+  const arrange = useCallback((cy: Core, existing?: ReadonlyMap<string, { x: number; y: number }>) => {
+    const fixed = new Map(existing);
+    cy.nodes(":locked").forEach((node) => { fixed.set(node.id(), { ...node.position() }); });
+    if (fixed.size === cy.nodes().length) return;
+    if (mode === "force") {
+      cy.layout(layoutOptions(cy, fixed.size ? [...fixed].map(([nodeId, position]) => ({ nodeId, position })) : undefined)).run();
+    } else {
+      const positions = explorerPositions(mode, cy.nodes().map((node) => node.id()), usableEdges, fixed, center, path);
+      cy.nodes().positions((node) => positions.get(node.id())!);
+    }
+  }, [mode, usableEdges, center, path]);
+
   // 要素の差分を反映し、足したノードだけを配置する（既存のノードは動かさない）。
   useEffect(() => {
     const cy = cyRef.current;
@@ -704,7 +747,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         else additions.push({ group: "nodes", data, position: seeds.get(node.id) });
       }
       for (const edge of drawn) {
-        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], text: edgeText(edge.kinds ?? [edge.kind], labelledKinds, edgeLabel) };
+        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], text: edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel) };
         const element = cy.getElementById(edge.id);
         if (element.length) element.data(data);
         else additions.push({ group: "edges", data });
@@ -716,16 +759,16 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       laidOut.current = layoutKey;
       return;
     }
-    if (fresh || existing.size === 0) {
+    if (fresh || existing.size === 0 || applied.current !== signature) {
+      applied.current = signature;
       laidOut.current = layoutKey;
-      cy.layout(layoutOptions(cy)).run();
+      arrange(cy);
       setHistory([]);
       fitAll();
       return;
     }
     if (!added.length) return;
-    const fixed = [...existing].map(([nodeId, position]) => ({ nodeId, position }));
-    cy.layout(layoutOptions(cy, fixed)).run();
+    arrange(cy, existing);
     // 全体に合わせたまま（利用者が動かしていない）なら、足した後も同じ合わせ方にする。全体が収まれば、足した
     // ノードも画面の中にある。名前を読める縮尺で収まらない図は中央を表示するので、足したノードが外なら下で合わせる。
     if (stillFitted()) {
@@ -747,7 +790,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       // 展開では拡大しない（今の縮尺を上限にして、足したノードが入るように動かす。読める縮尺より縮めない）。
       fitTo([...added, ...anchors], cy.zoom(), Math.min(cy.zoom(), GRAPH_READABLE_MIN_ZOOM));
     }
-  }, [nodes, edges, edgeKinds, layoutKey, nodeById, fitAll, fitTo, remember, stillFitted]);
+  }, [nodes, edges, edgeKinds, layoutKey, nodeById, fitAll, fitTo, remember, stillFitted, hiddenEdgeKinds, signature, arrange]);
 
   // 関係の種類の絞り込み。
   useEffect(() => {
@@ -904,7 +947,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     const cy = cyRef.current;
     if (!cy || !cy.nodes().length) return;
     remember();
-    cy.layout(layoutOptions(cy)).run();
+    arrange(cy);
     fitAll();
   }
 
@@ -946,7 +989,6 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     cy.nodes(`[kind = ${JSON.stringify(kind)}]`).not(".hidden").select();
   }
 
-  const selectedNodes = selection.filter((id) => nodeById.has(id));
   const menuNode = menu ? nodeById.get(menu.id) : undefined;
   const menuTargets = menu && selectedNodes.includes(menu.id) ? selectedNodes : menu ? [menu.id] : [];
   const options = menuNode && expandOptions ? expandOptions(menuNode.id) : [];
@@ -955,6 +997,12 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     ...(options.length && onExpand ? [{ id: "expand-kind", label: labels.expandByKind, submenu: true, run: () => setMenu({ ...menu!, submenu: true }) }] : []),
     ...(menuNode.expanded && onCollapse ? [{ id: "collapse", label: labels.collapse, run: () => onCollapse(menuNode.id) }] : []),
     ...(onOpen ? [{ id: "details", label: labels.details, run: () => onOpen(menuNode.id) }] : []),
+    ...(layoutLabelsResolved ? [{ id: "pin", label: cyRef.current?.getElementById(menuNode.id).locked() ? layoutLabelsResolved.unpin : layoutLabelsResolved.pin,
+      run: () => {
+        const node = cyRef.current?.getElementById(menuNode.id);
+        if (node?.locked()) node.unlock();
+        else node?.lock();
+      } }] : []),
     { id: "center", label: labels.center, run: () => { remember(); cyRef.current?.center(cyRef.current.getElementById(menuNode.id)); } },
     ...(onRemove ? [{ id: "remove", label: menuTargets.length > 1 ? labels.removeSelected(menuTargets.length) : labels.remove, run: () => onRemove(menuTargets) }] : []),
     ...(onKeepOnly ? [{ id: "keep", label: labels.keepSelected, run: () => onKeepOnly(menuTargets) }] : []),
@@ -984,7 +1032,15 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
 
   return (
     <div className={cn("grid min-w-0 gap-2", className)} data-testid={testId}>
-      {toolbar && <div className="flex min-w-0 flex-wrap items-center gap-2">{toolbar}</div>}
+      {(toolbar || layouts) && <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {toolbar}
+        {layoutLabelsResolved && <SelectField<ExplorerLayout> id={layoutId} size="sm" width="sm" labelPlacement="inline"
+          label={layoutLabelsResolved.label} value={mode} onValueChange={changeLayout} disabled={!nodes.length}
+          options={modes.map((value) => ({ value, label: layoutLabelsResolved[value],
+            disabled: value === "radial" && selectedNodes.length !== 1,
+            disabledReason: value === "radial" ? layoutLabelsResolved.needsCenter : undefined }))}
+          data-testid={testId ? `${testId}-layout` : undefined} />}
+      </div>}
       {(legendKinds.length > 0 || presentEdgeKinds.length > 0) && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {legendKinds.length > 0 && (
