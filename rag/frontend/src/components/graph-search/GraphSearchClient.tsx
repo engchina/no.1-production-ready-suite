@@ -149,7 +149,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
     {expired && <Banner severity="warning" title={t("graph.exportFailed")} />}
     {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
-      layers && <GraphResults scope={scope} onStale={() => { setLayers(undefined); setExpired(true); }} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+      layers && <GraphResults full={screen.full} scope={scope} onStale={() => { setLayers(undefined); setExpired(true); }} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView}
         onPage={(cursor, view) => {
           if (baseInput && !search.isPending) {
