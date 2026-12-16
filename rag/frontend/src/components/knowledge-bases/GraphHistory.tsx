@@ -1,0 +1,61 @@
+import {
+  Button, DataTable, DEFAULT_PAGE_SIZE, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS,
+  ListSkeleton, OffsetPagination, StatusBadge, TimedLoadingState, type StatusVariant,
+} from "@production-ready/ui";
+import { useQuery } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { ApiErrorState, EmptyState } from "@/components/StateViews";
+import { request } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { paginationLabels } from "@/lib/pagination-labels";
+import { graphPath, type Build } from "./kb-graph";
+
+const status: Record<Build["state"], StatusVariant> = {
+  QUEUED: "neutral", RUNNING: "info", CANCELLING: "warning", REVIEW: "warning",
+  PUBLISHED: "success", FAILED: "danger", CANCELLED: "neutral", STALE: "warning",
+};
+
+export function GraphHistory({ id }: { id: string }) {
+  const [offset, setOffset] = useState(0);
+  const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
+  const query = useQuery({
+    queryKey: ["kb-graph-history", id, offset, limit],
+    queryFn: ({ signal }) => request<{ items: Build[]; total: number }>(
+      `${graphPath(id)}/builds?offset=${offset}&limit=${limit}`, { signal }),
+    refetchInterval: ({ state }) => state.data?.items.some((b) =>
+      ["RUNNING", "QUEUED", "CANCELLING"].includes(b.state)) ? 5000 : false,
+  });
+  if (query.isPending) return <TimedLoadingState operationKey={`graph-history-${id}`} label={t("knowledgeBases.graph.historyLoading")}>
+    <ListSkeleton rows={3} /></TimedLoadingState>;
+  if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.historyError")} onRetry={() => void query.refetch()} />;
+  const { items, total } = query.data;
+  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] justify-items-start gap-3">
+    <Button type="button" variant="secondary" icon={RefreshCw} loading={query.isFetching} onClick={() => void query.refetch()}>
+      {t("knowledgeBases.graph.refresh")}
+    </Button>
+    {total === 0 ? <EmptyState title={t("knowledgeBases.graph.noHistory")} /> :
+      <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+        <DataTable<Build> stickyHeader visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} rows={items} getRowKey={(row) => row.build_id}
+          ariaLabel={t("knowledgeBases.graph.history")} rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
+          columns={[
+            { key: "created", rowHeader: true, header: t("knowledgeBases.graph.requested"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.created_at) },
+            { key: "state", header: t("knowledgeBases.graph.state"), render: (row) => <>
+              <StatusBadge variant={status[row.state]} icon label={t(`knowledgeBases.graph.state.${row.state}`)} />
+              {row.error_code && <p className="break-all font-mono text-xs text-fg-muted">{row.error_code}</p>}
+            </> },
+            { key: "revision", header: t("knowledgeBases.graph.revision"), render: (row) => row.config_revision },
+            { key: "attempt", header: t("knowledgeBases.graph.attempt"), render: (row) => row.attempt },
+            { key: "started", header: t("knowledgeBases.graph.started"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.started_at) },
+            { key: "finished", header: t("knowledgeBases.graph.finished"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.finished_at) },
+            { key: "cost", header: t("knowledgeBases.graph.cost"), className: "tnum whitespace-nowrap", render: (row) =>
+              row.actual_amount == null ? t("knowledgeBases.graph.unknown") : [row.actual_amount, row.currency].join(" ") },
+            { key: "actor", header: t("knowledgeBases.graph.actor"), className: "break-all font-mono text-xs", render: (row) => row.actor_uuid },
+          ]} />
+        <OffsetPagination total={total} offset={offset} limit={limit} count={items.length}
+          onPageChange={(_, nextOffset) => setOffset(nextOffset)} onPageSizeChange={(size) => { setLimit(size); setOffset(0); }}
+          labels={paginationLabels()} ariaLabel={t("knowledgeBases.graph.pagination")} />
+      </div>}
+  </div>;
+}
