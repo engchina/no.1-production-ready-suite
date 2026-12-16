@@ -39,7 +39,7 @@ def test_schema_and_permissions() -> None:
     assert "IX_RAG_GLOBAL_GRAPH_RESERVATIONS_TIME" in MANAGED_INDEXES
     assert "INSERT" not in GRAPH_LIMIT_SCHEMA
     for verb in ("GET", "PATCH"):
-        assert ROUTE_PERMISSIONS[verb, "/settings/graph"] == {MENU_SETTINGS_MODEL}
+        assert ROUTE_PERMISSIONS[verb, "/settings/graph-policy"] == {MENU_SETTINGS_MODEL}
 
 
 @pytest.mark.parametrize(
