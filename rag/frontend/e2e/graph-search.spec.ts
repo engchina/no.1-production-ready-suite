@@ -13,7 +13,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -65,6 +65,12 @@ async function setupGraphSearch(page: Page) {
       evidence.push(extra);
       nodes[6].evidence_ids = [...nodes[6].evidence_ids, extra.id];
     }
+    const conditionId = "s_" + "4".repeat(64);
+    if (scenario.otherCondition) {
+      const extra = { ...evidence[0], id: conditionId, chunk_id: "04", text: "📕対象期間内のみ担当者 A は企画部に所属します。" };
+      if (!scenario.missingCondition) evidence.push(extra);
+      edges[0].evidence_ids = [...edges[0].evidence_ids, conditionId];
+    }
     if (more && (body.cursor === "continue" || body.items?.n9)) {
       // 続きのページでは最初のページだけにある点と線を返さない。
       if (body.cursor === "continue") {
@@ -83,8 +89,8 @@ async function setupGraphSearch(page: Page) {
     }
     const fingerprints = Object.fromEntries([...nodes, ...edges].map((item) => [item.id, "a".repeat(64)]));
     if (scenario.assessed) evidence[0].text = "📕対象期間内のみ担当者 A は企画部に所属します。";
-    const assessments = scenario.assessed ? {
-      e0: { status: "verified", condition: { source_id: evidence[0].id, start: 1, end: 8 } },
+    const assessments = scenario.assessed || scenario.otherCondition ? {
+      e0: { status: "verified", condition: { source_id: scenario.otherCondition ? conditionId : evidence[0].id, start: 1, end: 8 } },
       e1: { status: "unverified", condition: null },
     } : {};
     const range = { source_id: evidence[0].id, start: 0, end: 17 };
@@ -1174,6 +1180,55 @@ test("確認状態で対象の関係と両端を残し、照合済みの適用�
   await expect(page.getByText("適用条件（原文）", { exact: true })).toBeVisible();
   await expect(page.getByText("対象期間内のみ", { exact: true })).toBeVisible();
   await expectNoPageOverflow(page);
+});
+
+test("条件の原文を絞り込んでも関係の確認状態を保ち、解除すると引用を戻す", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.otherCondition = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  const filters = page.getByRole("button", { name: /出典と関係で絞り込む/ });
+  await filters.click();
+  await page.locator("#graph-source-chunk").click();
+  await page.getByRole("option", { name: /01.*doc-A/ }).click();
+  await page.locator("#graph-review-status").click();
+  await page.getByRole("option", { name: "人が確認済み" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  const list = page.locator(".pr-graph-workspace [data-list-scroll-region]");
+  await expect(list.getByRole("button")).toHaveCount(3);
+  const ready = page.waitForEvent("download");
+  await page.getByRole("button", { name: "表示範囲を出力" }).click();
+  const output = JSON.parse(await readFile(await (await ready).path(), "utf8"));
+  expect(output.evidence.map((e: { chunk_id: string }) => e.chunk_id)).toEqual(["01"]);
+  expect(JSON.stringify(output)).not.toContain("対象期間内のみ");
+  const relation = list.getByRole("button", { name: /人が確認済み/ });
+  await relation.click();
+  await expect(page.getByText("適用条件の原文は絞り込みの対象外です。")).toBeVisible();
+  await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  await expect(page.locator("body")).not.toContainText("対象期間内のみ");
+  if (isMobile) await page.keyboard.press("Escape");
+  await filters.click();
+  await page.getByRole("button", { name: "出典と関係の絞り込みを解除" }).click();
+  await page.keyboard.press("Escape");
+  await relation.click();
+  await expect(page.getByText("対象期間内のみ", { exact: true })).toBeVisible();
+});
+
+test("条件の原文が取得できない関係を確認済みや絞り込み対象外として扱わない", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.otherCondition = true;
+  scenario.missingCondition = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  const list = page.locator(".pr-graph-workspace [data-list-scroll-region]");
+  await list.getByRole("button", { name: /記録なし・照合不可.*所属/ }).click();
+  await expect(page.locator("body")).not.toContainText("人が確認済み");
+  await expect(page.locator("body")).not.toContainText("対象期間内のみ");
+  await expect(page.getByText("適用条件の原文は絞り込みの対象外です。")).toHaveCount(0);
 });
 
 async function openAssessment(page: Page, context: string | null = "b".repeat(64)) {

@@ -68,7 +68,8 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
     id: kind(n), label: typeLabel(n), size: 40, ...graphRoleColors[n.color_role],
   }])).values()], [loaded]);
   const candidates = useMemo(() => result.nodes.filter((n) => !hidden.has(n.id) && (!filter || kind(n) === filter)), [result, hidden, filter]);
-  const assessments = useMemo(() => new Map(result.edges.map((edge) => [edge.id, publishedAssessment(result, edge)])), [result]);
+  // 確認状態は認可済みの読み込み範囲で照合し、条件の引用だけを表示中の出典に限る。
+  const assessments = useMemo(() => new Map(loaded.edges.map((edge) => [edge.id, publishedAssessment(loaded, edge)])), [loaded]);
   const matching = useMemo(() => !sources.status ? result.edges : result.edges.filter((edge) =>
     !edge.same_identity && (assessments.get(edge.id)?.status ?? "unknown") === sources.status), [result, sources.status, assessments]);
   const nodes = useMemo(() => {
@@ -110,7 +111,8 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const node = byId.get(selected[0]);
   const edge = edges.find((e) => e.id === selected[0]);
   const item = node ?? edge;
-  const condition = edge && assessments.get(edge.id)?.condition;
+  const condition = edge && publishedAssessment(result, edge)?.condition;
+  const conditionFiltered = !!edge && !!assessments.get(edge.id)?.condition && !condition;
   const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : edges;
   const description = item && !edge?.same_identity && publishedDescription(result, item);
   const evidence = result.evidence.filter((e) => item?.evidence_ids.includes(e.id));
@@ -190,6 +192,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
           </>}
           {edge && <p>{directionLabel(edge)}</p>}
           {edge && !edge.same_identity && <p>{t("graph.review.filter")} · {t(`graph.review.${assessments.get(edge.id)?.status ?? "unknown"}`)}</p>}
+          {conditionFiltered && <p className="text-sm text-fg-muted">{t("graph.review.filtered")}</p>}
           {condition && <div className="space-y-1">
             <strong>{t("graph.review.condition")}</strong>
             <p className="whitespace-pre-wrap">{condition.text}</p>
