@@ -5260,6 +5260,12 @@ BEGIN
             || 'REFERENCES rag_kb_graph_builds (knowledge_base_id, build_id, state) '
             || ')';
     END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'IX_RAG_KB_GRAPH_HEAD_BUILD';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE INDEX ix_rag_kb_graph_head_build '
+            || 'ON rag_kb_graph_heads (knowledge_base_id, build_id, published_state)';
+    END IF;
     SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_KB_GRAPH_BUILD_EVENTS';
     IF v_count = 0 THEN
         EXECUTE IMMEDIATE

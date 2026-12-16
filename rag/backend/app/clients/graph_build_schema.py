@@ -83,6 +83,9 @@ CREATE TABLE rag_kb_graph_heads (
         REFERENCES rag_kb_graph_builds (knowledge_base_id, build_id, state)
 );
 
+CREATE INDEX ix_rag_kb_graph_head_build
+    ON rag_kb_graph_heads (knowledge_base_id, build_id, published_state);
+
 CREATE TABLE rag_kb_graph_build_events (
     knowledge_base_id VARCHAR2(64) NOT NULL,
     build_id VARCHAR2(64) NOT NULL,
