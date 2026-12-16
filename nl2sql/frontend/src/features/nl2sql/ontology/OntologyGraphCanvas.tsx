@@ -862,6 +862,10 @@ function OntologyFlow({
       const relationLabel = !overview && handles?.orientation === "horizontal" && isOntologyJoinEdge(edge)
         ? persistentLabel || t("nl2sql.interpretation.graphMatchedJoins")
         : edge.relationship_name_ja;
+      const bundleLabel = bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : "";
+      const caption = bundleLabel || (showFullLabel ? relationLabel : persistentLabel);
+      const fullName = bundleLabel || edge.relationship_name_ja;
+      const accessibleName = caption && caption !== fullName ? `${caption} · ${fullName}` : fullName;
       const mappingEdge = isOntologyMappingEdge(edge);
       const pairKey = pairKeyOf(edge);
       const parallelCount = pairCounts.get(pairKey) ?? 1;
@@ -914,8 +918,8 @@ function OntologyFlow({
         selected,
         members: bundleCount ? members.map((item) => item.id) : undefined,
         className: bundleCount ? "graph-edge-count" : undefined,
-        label: [notice, bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? relationLabel : persistentLabel].filter(Boolean).join(" · ") || undefined,
-        ariaLabel: `${notice ? notice + " · " : ""}${bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : edge.relationship_name_ja}${
+        label: [notice, caption].filter(Boolean).join(" · ") || undefined,
+        ariaLabel: `${notice ? notice + " · " : ""}${accessibleName}${
           grounded ? t("nl2sql.ontology.edgeGroundedSuffix") : ""
         }`,
         markerEnd: GRAPH_EDGE_MARKER,

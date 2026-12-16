@@ -7459,6 +7459,7 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
   for (const target of ["employee", "project"]) {
     const join = panel.locator(`.react-flow__edge[data-id="department-${target}-join"]`);
     await expect(join.locator(".react-flow__edge-text")).toHaveText("Join");
+    await expect(join).toHaveAccessibleName(/^Join · 部署と.+の Join/);
     await expect.poll(async () => {
       const label = await join.locator(".react-flow__edge-textbg").boundingBox();
       const cards = await Promise.all(["department", target].map((id) =>
