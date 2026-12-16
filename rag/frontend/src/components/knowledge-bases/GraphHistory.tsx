@@ -1,23 +1,43 @@
 import {
-  Button, DataTable, DEFAULT_PAGE_SIZE, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS,
+  Banner, Button, DataTable, DEFAULT_PAGE_SIZE, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS,
   ListSkeleton, OffsetPagination, StatusBadge, TimedLoadingState, type StatusVariant,
 } from "@production-ready/ui";
-import { useQuery } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw, Upload, X } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
-import { graphPath, type Build } from "./kb-graph";
+import { graphPath, graphPost, type Build } from "./kb-graph";
 
 const status: Record<Build["state"], StatusVariant> = {
   QUEUED: "neutral", RUNNING: "info", CANCELLING: "warning", REVIEW: "warning",
   PUBLISHED: "success", FAILED: "danger", CANCELLED: "neutral", STALE: "warning",
 };
 
-export function GraphHistory({ id }: { id: string }) {
+type Action = "publish" | "cancel";
+
+export function GraphHistory({ id, editable }: { id: string; editable: boolean }) {
+  const confirm = useConfirm();
+  const cache = useQueryClient();
+  const action = useMutation({
+    retry: false,
+    mutationFn: ({ buildId, operation }: { buildId: string; operation: Action }) =>
+      graphPost<Build>(id, `builds/${encodeURIComponent(buildId)}/${operation}`),
+    onSettled: () => cache.invalidateQueries({ queryKey: ["kb-graph-history", id] }),
+  });
+  async function execute(row: Build, operation: Action) {
+    const accepted = await confirm({
+      title: t(`knowledgeBases.graph.${operation}Title`),
+      description: t(`knowledgeBases.graph.${operation}Hint`, { date: formatDateTime(row.created_at), revision: row.config_revision }),
+      confirmLabel: t(`knowledgeBases.graph.${operation}`),
+      tone: operation === "cancel" ? "danger" : "warning", dismissOnOverlay: false,
+    });
+    if (accepted) action.mutate({ buildId: row.build_id, operation });
+  }
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
   const query = useQuery({
@@ -35,6 +55,7 @@ export function GraphHistory({ id }: { id: string }) {
     <Button type="button" variant="secondary" icon={RefreshCw} loading={query.isFetching} onClick={() => void query.refetch()}>
       {t("knowledgeBases.graph.refresh")}
     </Button>
+    {action.isError && <Banner severity="danger" title={t("knowledgeBases.graph.actionError")} />}
     {total === 0 ? <EmptyState title={t("knowledgeBases.graph.noHistory")} /> :
       <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
         <DataTable<Build> stickyHeader visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} rows={items} getRowKey={(row) => row.build_id}
@@ -43,6 +64,12 @@ export function GraphHistory({ id }: { id: string }) {
             { key: "created", rowHeader: true, header: t("knowledgeBases.graph.requested"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.created_at) },
             { key: "state", header: t("knowledgeBases.graph.state"), render: (row) => <>
               <StatusBadge variant={status[row.state]} icon label={t(`knowledgeBases.graph.state.${row.state}`)} />
+              {editable && ["QUEUED", "RUNNING", "REVIEW"].includes(row.state) && <div className="mt-2 flex flex-wrap gap-2">
+                {row.state === "REVIEW" && <Button type="button" icon={Upload} disabled={action.isPending}
+                  onClick={() => void execute(row, "publish")}>{t("knowledgeBases.graph.publish")}</Button>}
+                <Button type="button" variant="secondary" icon={X} disabled={action.isPending}
+                  onClick={() => void execute(row, "cancel")}>{t("knowledgeBases.graph.cancel")}</Button>
+              </div>}
               {row.error_code && <p className="break-all font-mono text-xs text-fg-muted">{row.error_code}</p>}
             </> },
             { key: "revision", header: t("knowledgeBases.graph.revision"), render: (row) => row.config_revision },

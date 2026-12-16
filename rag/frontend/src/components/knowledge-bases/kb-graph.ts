@@ -73,8 +73,17 @@ export function canRemove(config: GraphConfig, id: string) {
     && !config.relation_types.some((r) => r.source_types.includes(id) || r.target_types.includes(id));
 }
 
-export function newEntity(): EntityType {
+export function requestKey() {
   // 非 HTTPS の画面でも一意な識別子を割り当てる。名前を編集しても参照は保つ。
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-  return { id, name: "", description: null, examples: [] };
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function newEntity(): EntityType {
+  return { id: requestKey(), name: "", description: null, examples: [] };
+}
+
+export function graphPost<T>(id: string, path: string, body: object = {}, signal?: AbortSignal) {
+  return request<T>(`${graphPath(id)}/${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+  });
 }

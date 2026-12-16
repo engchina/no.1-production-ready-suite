@@ -57,6 +57,37 @@ async function setupGraph(page: Page, options: { conflict?: boolean; readOnly?: 
   return { root: page.getByTestId("knowledge-base-graph-settings"), requests, changes };
 }
 
+async function setupActions(page: Page, state = "QUEUED") {
+  const { root } = await setupGraph(page);
+  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  const scenario = { state, error: 0, reason: "", revision: 3 };
+  await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.split("/graph/")[1];
+    const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
+    if (req.method() === "POST") calls.push({ path, body: req.postDataJSON() });
+    if (path === "estimates") return ok({
+      document_count: 3, ready_count: scenario.reason === "INCOMPLETE" ? 2 : 3, blocked_document_ids: [],
+      config_revision: scenario.revision, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
+      extraction_model: "model-extract-a", embedding_model: "model-embed-b", estimated_amount: null,
+      can_start: !scenario.reason, blocking_reason: scenario.reason || null,
+    });
+    if (!path.startsWith("builds")) return route.fallback();
+    if (req.method() === "POST" && scenario.error) return route.fulfill({
+      status: scenario.error, json: { data: null, error_messages: ["処理を確認してください。"], warning_messages: [] },
+    });
+    if (path.endsWith("/cancel")) scenario.state = "CANCELLED";
+    if (path.endsWith("/publish")) scenario.state = "PUBLISHED";
+    const build = { build_id: "candidate-a", state: scenario.state, created_at: "2026-06-15T00:00:00Z", config_revision: 3,
+      attempt: 1, actor_uuid: "actor-a", actual_amount: null, currency: null, started_at: null, finished_at: null, error_code: null };
+    return ok(req.method() === "POST" ? build : { items: [build], total: 1 });
+  });
+  await root.locator("summary").first().click();
+  await expect(root.getByText("設定の版 3")).toBeVisible();
+  return { root, scenario, calls, build: root.getByRole("tab", { name: "全件構築" }),
+    check: root.getByRole("checkbox", { name: /金額が未確定/ }), start: root.getByRole("button", { name: "構築を開始" }) };
+}
+
 test("Graph の型と色を版付きで保存し、履歴と切り替えても編集を保つ", { tag: "@responsive" }, async ({ page }) => {
   const { root, changes, requests } = await setupGraph(page);
   expect(requests).toEqual([]);
@@ -141,4 +172,78 @@ test("保存の権限が失われた場合は共通の権限エラー画面に�
   await root.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("この機能を利用する権限がありません")).toBeVisible();
   await expect(root).toHaveCount(0);
+});
+
+test("全件の費用に同意した場合のみ構築し、通信失敗の再送では同じキーを使う", { tag: "@responsive" }, async ({ page }) => {
+  const { root, scenario, calls, build, check, start } = await setupActions(page);
+  await build.click();
+  await expect(start).toBeDisabled();
+  await expect(root.getByText("3 / 3 件")).toBeVisible();
+  await expectNoPageOverflow(page);
+  await check.check();
+  scenario.error = 503;
+  await start.click();
+  await expect(root.getByText(/受付状況を確認できません/)).toBeVisible();
+  scenario.error = 0;
+  await start.click();
+  await expect(root.getByText("待機中")).toBeVisible();
+  const starts = calls.filter((call) => call.path === "builds");
+  expect(calls[0]).toEqual({ path: "estimates", body: {} });
+  expect(starts).toEqual(Array(2).fill({ path: "builds", body: {
+    config_revision: 3, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
+    request_key: expect.any(String), accept_unknown_cost: true,
+  } }));
+  expect(starts[0].body.request_key).toBe(starts[1].body.request_key);
+  await root.getByRole("button", { name: "取り消す" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "取り消す" }).click();
+  await expect(root.getByText("取消済み")).toBeVisible();
+  expect(calls.at(-1)?.path).toBe("builds/candidate-a/cancel");
+});
+
+test("構築設定が未保存なら確認要求も送らない", async ({ page }) => {
+  const { root, build, calls } = await setupActions(page);
+  await root.getByRole("textbox", { name: /型の名前/ }).fill("下書き");
+  await build.click();
+  await expect(root.getByText(/構築設定の変更を保存/)).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
+test("準備不足や競合を検出すると再確認まで開始できない", async ({ page }) => {
+  const { root, scenario, build, start, check } = await setupActions(page);
+  scenario.reason = "INCOMPLETE";
+  await build.click();
+  await expect(root.getByText("2 / 3 件")).toBeVisible();
+  await expect(start).toBeDisabled();
+  const refresh = root.getByRole("button", { name: "対象を再確認" });
+  scenario.reason = "WORKER_UNAVAILABLE";
+  await refresh.click();
+  await expect(root.getByText(/モデルを利用できません/)).toBeVisible();
+  await expect(start).toBeDisabled();
+  scenario.reason = "";
+  await refresh.click();
+  await check.check();
+  scenario.error = 409;
+  await start.click();
+  await expect(root.getByText(/実行環境が変わりました/)).toBeVisible();
+  await expect(start).toBeDisabled();
+  scenario.error = 0;
+  await refresh.click();
+  await expect(check).not.toBeChecked();
+  await expect(start).toBeDisabled();
+});
+
+test("確認待ちの履歴から明示的に公開すると履歴を再取得する", { tag: "@responsive" }, async ({ page }) => {
+  const { root, calls } = await setupActions(page, "REVIEW");
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  const publish = root.getByRole("button", { name: "公開する" });
+  await publish.click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(calls).toEqual([]);
+  await publish.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "公開する" }).click();
+  await expect(root.getByText("公開済み")).toBeVisible();
+  await expect(publish).toHaveCount(0);
+  await expectNoPageOverflow(page);
+  expect(calls).toEqual([{ path: "builds/candidate-a/publish", body: {} }]);
 });
