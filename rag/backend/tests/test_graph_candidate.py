@@ -7,10 +7,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.clients.graph_candidate import Candidate, CandidateError, build_candidate
+from app.clients.graph_candidate_cleanup import CandidateUnconfirmed
 from app.rag.graph_build_config import GraphBuildConfig
 from app.schemas.document import DocumentChunkView
 
-CHUNK = DocumentChunkView(document_id="doc", chunk_id="c", text="甲の担当は乙。")
+CHUNK = DocumentChunkView(
+    document_id="doc", chunk_id="c", metadata={"chunk_set_id": "v1"}, text="甲の担当は乙。"
+)
 STATUS = {
     "kg_status": "READY",
     "graph": {"chunk_count": 1, "entity_count": 2, "relationship_count": 1},
@@ -24,10 +27,9 @@ STATUS = {
 
 @pytest.fixture
 def db(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    monkeypatch.setattr(
-        "app.clients.graph_candidate.secrets.token_hex", lambda size: "a" * (size * 2)
-    )
     conn = MagicMock()
+    monkeypatch.setattr("app.clients.graph_candidate.reserve_candidate", conn.reserve)
+    conn.reserve.return_value.__enter__.return_value.name = "RAG_G_" + "A" * 20
     cur = conn.cursor.return_value.__enter__.return_value
     cur.fetchone.side_effect = [("OWNER",), (json.dumps(STATUS),), (2, 0), (1, 0)]
     key = {"OWNER": "OWNER", "SOURCE": "RAG_G_" + "A" * 20 + "_S", "SOURCE_ID": 1, "KEY": {"ID": 1}}
@@ -38,10 +40,11 @@ def db(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 def build(db: MagicMock, **kwargs: Any) -> Candidate:
     return build_candidate(
         db,
-        tenant_id_hash="tenant",
+        tenant_id_hash=kwargs.get("tenant", "tenant"),
         knowledge_base_id="kb",
         build_id="b",
-        versions=kwargs.get("versions", {"doc": "v1"}),
+        lease_token="lease",
+        versions=kwargs.get("versions", {("doc", "v1"): 1}),
         chunks=kwargs.get("chunks", [CHUNK]),
         config=GraphBuildConfig.model_validate({"schema_version": 1, **kwargs.get("config", {})}),
         generation={"model": "test"},
@@ -71,7 +74,7 @@ def test_isolated_build(db: MagicMock, mode: str) -> None:
     "args",
     [
         {"versions": {}},
-        {"versions": {"doc": "v1", "other": "v2"}},
+        {"versions": {("doc", "v1"): 1, ("other", "v2"): 1}},
         {"chunks": [CHUNK, CHUNK]},
         {"chunks": [CHUNK.model_copy(update={"metadata": {"chunk_set_id": "v2"}})]},
         {"chunks": [CHUNK.model_copy(update={"text": " "})]},
@@ -98,8 +101,7 @@ def test_status(db: MagicMock, status: dict[str, Any]) -> None:
     cur.fetchone.side_effect = [("OWNER",), (json.dumps(STATUS | status),)]
     with pytest.raises(CandidateError):
         build(db)
-    assert "drop_knowledge_graph" in cur.execute.call_args_list[-2].args[0]
-    assert "DROP TABLE RAG_G_" in cur.execute.call_args.args[0]
+    assert all("DROP" not in c.args[0].upper() for c in cur.execute.call_args_list)
 
 
 @pytest.mark.parametrize(
@@ -141,11 +143,10 @@ def test_preexisting_table_is_never_removed(db: MagicMock) -> None:
     assert cur.execute.call_count == 2
 
 
-def test_cleanup_failure_retains_candidate_identifier(db: MagicMock) -> None:
+def test_insert_failure_retains_candidate_identifier(db: MagicMock) -> None:
     cur = db.cursor.return_value.__enter__.return_value
     cur.executemany.side_effect = RuntimeError("insert")
-    cur.execute.side_effect = [None, None, RuntimeError("drop")]
-    with pytest.raises(CandidateError, match="cleanup") as error:
+    with pytest.raises(CandidateError, match="oracle") as error:
         build(db)
     assert error.value.name.startswith("RAG_G_")
 
@@ -157,3 +158,52 @@ def test_lost_response_preserves_source_for_reconciliation(db: MagicMock) -> Non
         build(db)
     assert cur.execute.call_args.args[1][:2] == [error.value.name, error.value.name + "_S"]
     assert cur.execute.call_count == 3
+
+
+def test_lease_rechecked_before_model_and_return(db: MagicMock) -> None:
+    build(db)
+    res = db.reserve.return_value.__enter__.return_value
+    res.record_source.assert_called_once_with()
+    assert res.check_lease.call_count == 2
+    db.reserve.assert_called_once_with(
+        db, tenant_id_hash="tenant", knowledge_base_id="kb", build_id="b", lease_token="lease"
+    )
+
+
+def test_expired_lease_stops_before_model(db: MagicMock) -> None:
+    res = db.reserve.return_value.__enter__.return_value
+    res.check_lease.side_effect = CandidateUnconfirmed()
+    with pytest.raises(CandidateUnconfirmed):
+        build(db)
+    cur = db.cursor.return_value.__enter__.return_value
+    assert all("DROP" not in c.args[0].upper() for c in cur.execute.call_args_list)
+    assert not any("create_knowledge_graph" in c.args[0] for c in cur.execute.call_args_list)
+
+
+def test_multiple_recipes(db: MagicMock) -> None:
+    second = CHUNK.model_copy(update={"metadata": {"chunk_set_id": "v2"}})
+    versions = {("doc", "v1"): 1, ("doc", "v2"): 1}
+    with pytest.raises(CandidateError, match="manifest"):
+        build(db, versions=versions)
+    db.reserve.assert_not_called()
+    cur = db.cursor.return_value.__enter__.return_value
+    status = STATUS | {"graph": dict(chunk_count=2, entity_count=2, relationship_count=1)}
+    cur.fetchone.side_effect = [("OWNER",), (json.dumps(status),), (2, 0), (1, 0)]
+    key, *rest = cur.__iter__.return_value[0]
+    cur.__iter__.return_value.append((json.dumps(json.loads(key) | {"KEY": {"ID": 2}}), *rest))
+    assert build(db, versions=versions, chunks=[CHUNK, second]).fragments == 2
+
+
+def test_null_tenant_is_distinct_from_named_tenant(db: MagicMock) -> None:
+    result = build(db, tenant=None)
+    assert result.scope.tenant_id_hash is None
+    assert db.reserve.call_args.kwargs["tenant_id_hash"] is None
+
+
+def test_lost_lease_after_verification_does_not_drop_by_name(db: MagicMock) -> None:
+    res = db.reserve.return_value.__enter__.return_value
+    res.check_lease.side_effect = [None, CandidateUnconfirmed()]
+    with pytest.raises(CandidateUnconfirmed):
+        build(db)
+    cur = db.cursor.return_value.__enter__.return_value
+    assert all("DROP" not in c.args[0].upper() for c in cur.execute.call_args_list)

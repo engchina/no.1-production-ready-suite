@@ -209,3 +209,15 @@ def test_changed_source_after_drop(db: dict[str, Any]) -> None:
     with pytest.raises(cleanup.CandidateUnconfirmed):
         reclaim(db)
     assert db["drops"] == ["graph"]
+
+
+def test_check_lease_releases_row_even_if_cancelled(db: dict[str, Any]) -> None:
+    db.update(state="RUNNING", name=None, oid=None, graph=None)
+    db["conn"].reset_mock()
+    with cleanup.reserve_candidate(db["conn"], **SCOPE, lease_token="lease") as reservation:
+        reservation.check_lease()
+        db["conn"].rollback.assert_called_once()
+        db["state"] = "CANCELLING"
+        with pytest.raises(cleanup.CandidateUnconfirmed):
+            reservation.check_lease()
+        assert db["conn"].rollback.call_count == 2

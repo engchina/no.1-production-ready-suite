@@ -31,7 +31,7 @@ class CandidateUnconfirmed(Exception):
 @dataclass(frozen=True)
 class _Job:
     connection: OracleConnectionProtocol
-    tenant: str
+    tenant: str | None
     kb: str
     build: str
 
@@ -180,6 +180,14 @@ class CandidateReservation:
     _job: _Job
     _lease: str
 
+    def check_lease(self) -> None:
+        """原文の確定後に呼ぶ。モデルの待機中は行ロックを残さない。"""
+        try:
+            if self._job.lock(self._lease) != self.name:
+                raise CandidateUnconfirmed
+        finally:
+            self._job.connection.rollback()
+
     def record_source(self) -> None:
         """専用原文表の CREATE 成功直後、Graph の作成要求の前に呼び出す。"""
         if self._job.lock(self._lease) != self.name:
@@ -194,7 +202,7 @@ class CandidateReservation:
 def reserve_candidate(
     connection: OracleConnectionProtocol,
     *,
-    tenant_id_hash: str,
+    tenant_id_hash: str | None,
     knowledge_base_id: str,
     build_id: str,
     lease_token: str,
@@ -225,7 +233,7 @@ def reserve_candidate(
 def reclaim_candidate(
     connection: OracleConnectionProtocol,
     *,
-    tenant_id_hash: str,
+    tenant_id_hash: str | None,
     knowledge_base_id: str,
     build_id: str,
 ) -> None:
