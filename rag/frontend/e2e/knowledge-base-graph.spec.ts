@@ -1367,3 +1367,35 @@ test("題名がファイル名のままの原文単位でも、詳細の見出�
   // 関係の行はボタンの 1 回だけ（下の文書名の行は出さない）。見出しと合わせて 2 回。
   await expect(panel.getByText(name)).toHaveCount(2);
 });
+
+test("固定した点は放射状・階層・力学の配置と再配置で動かず、メニューで解除できる", { tag: "@responsive" }, async ({ page }) => {
+  await data(page);
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const canvas = canvasOf(page);
+  await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThan(5);
+  await page.getByTestId("wiki-graph-kind-picked").click();
+  const menu = page.getByTestId("wiki-graph-selection-menu");
+  const selected = () => canvas.locator(":scope > div").first().evaluate((el) => {
+    type Node = { id(): string; locked(): boolean; position(): { x: number; y: number } };
+    const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): Node[] } } })._cyreg.cy;
+    return cy.nodes(":selected").map((node) => ({ id: node.id(), locked: node.locked(), ...node.position() }));
+  });
+  await menu.click();
+  await page.getByRole("menuitem", { name: "位置を固定" }).click();
+  const pinned = await selected();
+  expect(pinned).toHaveLength(1);
+  expect(pinned[0].locked).toBe(true);
+  for (const label of ["放射状", "階層", "力学"]) {
+    await page.getByTestId("wiki-graph-layout").click();
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await expect(page.getByTestId("wiki-graph-layout")).toContainText(label);
+    expect(await selected()).toEqual(pinned);
+    await page.getByRole("button", { name: "自動配置に戻す" }).click();
+    expect(await selected()).toEqual(pinned);
+  }
+  await menu.click();
+  await page.getByRole("menuitem", { name: "位置の固定を解除" }).click();
+  expect((await selected())[0].locked).toBe(false);
+});
