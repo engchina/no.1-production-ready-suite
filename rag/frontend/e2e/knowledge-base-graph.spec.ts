@@ -333,7 +333,12 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(14);
   await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("選んだ原文 3");
   await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("原文 10");
-  // 凡例の「選んだ原文」と「原文」の印は違う色（塗り）。図では大きさと外側の輪でも区別する。
+  // 別ページで選んだ原文も同じ検索に一致している。
+  await expect.poll(() => canvas.locator(":scope > div").first().evaluate((el) => {
+    const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): { length: number } } } })._cyreg.cy;
+    return cy.nodes('[kind = "picked"].matched').length;
+  })).toBe(3);
+  // 凡例の「選んだ原文」と「原文」の印は違う色（塗り）。図では大きさとチェックでも区別する。
   const swatch = (kind: string) => page.getByTestId("wiki-graph-kind-" + kind).locator("span[aria-hidden]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(await swatch("picked")).not.toBe(await swatch("unit"));
   // 関係は、選んだ原文ごとに 1 回だけ読む（取り切る。#5916）。
@@ -1398,4 +1403,47 @@ test("固定した点は放射状・階層・力学の配置と再配置で動�
   await menu.click();
   await page.getByRole("menuitem", { name: "位置の固定を解除" }).click();
   expect((await selected())[0].locked).toBe(false);
+});
+
+test("自動テーマの図は OS の変更で塗りと輪を更新し、選択と位置を保つ", { tag: "@responsive" }, async ({ page }) => {
+  await data(page);
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const canvas = canvasOf(page);
+  await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThan(5);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.evaluate(() => {
+    document.documentElement.classList.remove("light", "dark");
+    document.documentElement.dataset.theme = "auto";
+  });
+  await page.getByTestId("wiki-graph-kind-picked").click();
+  const status = () => canvas.locator(":scope > div").first().evaluate((el) => {
+    type Node = {
+      data(name: string): string;
+      position(): { x: number; y: number };
+      selected(): boolean;
+      hasClass(name: string): boolean;
+      style(key: string): string;
+    };
+    const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): Node[] } } })._cyreg.cy;
+    const node = cy.nodes('[kind = "picked"]')[0];
+    return {
+      checked: node.data("display").startsWith("✓"),
+      selected: node.selected(),
+      matched: node.hasClass("matched"),
+      fill: node.style("background-color"),
+      ring: node.style("underlay-color"),
+      position: node.position(),
+    };
+  });
+  await expect.poll(status).toMatchObject({ checked: true, selected: true, matched: true });
+  const light = await status();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(async () => (await status()).fill).not.toBe(light.fill);
+  const dark = await status();
+  expect(dark.ring).not.toBe(light.ring);
+  expect(dark).toMatchObject({ selected: true, matched: true, position: light.position });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(status).toEqual(light);
 });

@@ -416,7 +416,7 @@ export function GraphNodeHandles() {
  * 種類 = 塗り、状態 = 枠のチャネルを分け、色は製品が `--color-graph-*` などのトークンで渡す。
  */
 export function GraphNodeCard({
-  icon: Icon, kindLabel, primary, secondary, stats = [], fill = "var(--color-graph-default)", stroke = "var(--color-graph-line)",
+  icon: Icon, iconFill, kindLabel, primary, secondary, stats = [], fill = "var(--color-graph-default)", stroke = "var(--color-graph-line)",
   emphasized = false, radius = "8px", selected, matched = false, dimmed = false, kindLabelTestId, className, style, ...props
 }: ComponentProps<"div"> & {
   icon: LucideIcon;
@@ -424,6 +424,8 @@ export function GraphNodeCard({
   primary: string;
   secondary?: string | null;
   stats?: string[];
+  /** 物理表など、カードの地を中立色に保ったまま種類を示すときの印の塗り。 */
+  iconFill?: string;
   fill?: string;
   stroke?: string;
   emphasized?: boolean;
@@ -464,7 +466,7 @@ export function GraphNodeCard({
       {/* グラフの節点の印の箱（名前と種類の 2 行のまとまりの中央。文字の 1 行目にそろえる規則の例外。#2371）。 */}
       <span
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-        style={{ background: "color-mix(in srgb, currentColor 12%, transparent)" }}
+        style={{ background: iconFill ?? "color-mix(in srgb, currentColor 12%, transparent)" }}
         data-icon-align-skip=""
       >
         <Icon size={16} aria-hidden="true" />

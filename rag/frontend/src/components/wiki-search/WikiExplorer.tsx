@@ -234,6 +234,11 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   const nodes = graph.state.nodes;
   const hitRows: WikiGraphNode[] = useMemo(() => (hits.data?.items ?? []).map((hit) => unitNode(hit)), [hits.data]);
   // 選択は図の節点。Wiki 検索は、図に無い原文（検索結果の行・詳細から開いた関係の相手）も詳細に出せる。
+  // 親は範囲・検索の実行・質問ごとに再マウントする。ページを移っても取得済みの一致を残す。
+  const [hitIds, setHitIds] = useState<ReadonlySet<string>>(() => new Set());
+  if (searchMode && !hits.isPlaceholderData && hitRows.some((row) => !hitIds.has(row.id))) {
+    setHitIds(new Set([...hitIds, ...hitRows.map((row) => row.id)]));
+  }
   const known = (id: string) => nodes.get(id) ?? (inspected?.id === id ? inspected : undefined) ?? (searchMode ? hitRows.find((row) => row.id === id) : undefined);
   const selectedNodes = selection.map((id) => known(id) ?? (id.startsWith("more:") ? moreNode(id) : undefined)).filter((node): node is WikiGraphNode => Boolean(node));
   const selectedEdge = selection.length === 1 ? graph.state.edges.get(selection[0]) : undefined;
@@ -427,6 +432,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
             onOpen={(id) => { choose([id]); setInspector(true); if (narrow) setSheet(true); }}
             toolbar={toolbar}
             markPicked={searchMode}
+            hitIds={searchMode ? hitIds : undefined}
           />
         </>
       )}

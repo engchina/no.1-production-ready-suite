@@ -85,6 +85,8 @@ export interface GraphExplorerEdge {
   kind: string;
   /** 読み上げの文（起点・終点・種類）。 */
   title?: string;
+  /** 種類の前に表示する検証結果。 */
+  notice?: string;
   /** 太い線（文書をまたぐ関連など）。 */
   strong?: boolean;
   /**
@@ -95,8 +97,9 @@ export interface GraphExplorerEdge {
 }
 
 /** 線の上の文字（`labelled` の種類の名前を「・」で並べる。まとめた線は見えている種類だけ）。 */
-function edgeText(kinds: readonly string[], labelled: ReadonlySet<string>, names: ReadonlyMap<string, string>): string {
-  return kinds.filter((kind) => labelled.has(kind)).map((kind) => names.get(kind) ?? "").filter(Boolean).join("・");
+function edgeText(kinds: readonly string[], labelled: ReadonlySet<string>, names: ReadonlyMap<string, string>, notice?: string): string {
+  const text = kinds.filter((kind) => labelled.has(kind)).map((kind) => names.get(kind) ?? "").filter(Boolean).join("・");
+  return [notice, text].filter(Boolean).join(" · ");
 }
 
 export interface GraphExplorerOption {
@@ -708,7 +711,13 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     apply();
     const observer = new MutationObserver(apply);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
-    return () => observer.disconnect();
+    // 自動テーマでは OS だけが変わり、html の属性は変化しない。
+    const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", apply);
+    return () => {
+      scheme.removeEventListener("change", apply);
+      observer.disconnect();
+    };
   }, [nodeKinds, edgeKinds]);
 
   const arrange = useCallback((cy: Core, existing?: ReadonlyMap<string, { x: number; y: number }>) => {
@@ -747,7 +756,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         else additions.push({ group: "nodes", data, position: seeds.get(node.id) });
       }
       for (const edge of drawn) {
-        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], text: edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel) };
+        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], notice: edge.notice ?? "", text: edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel, edge.notice) };
         const element = cy.getElementById(edge.id);
         if (element.length) element.data(data);
         else additions.push({ group: "edges", data });
@@ -803,7 +812,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         const kinds: string[] = edge.data("kinds") ?? [edge.data("kind")];
         const shown = kinds.filter((kind) => !hiddenEdgeKinds.has(kind));
         edge.toggleClass("hidden", !shown.length);
-        if (kinds.length > 1) edge.data("text", edgeText(shown, labelledKinds, edgeLabel));
+        if (kinds.length > 1) edge.data("text", edgeText(shown, labelledKinds, edgeLabel, edge.data("notice")));
       });
     });
     // 見えている辺の数で、辺の文字の出し方（すべて / 選んだ節点の辺だけ）が変わる。

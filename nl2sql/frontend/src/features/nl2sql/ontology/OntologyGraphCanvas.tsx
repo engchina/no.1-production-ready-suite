@@ -44,7 +44,7 @@ import {
   type OntologyGraphSemanticLane,
   type OntologyGraphSemanticLaneId,
 } from "./graphLayout";
-import { cssVar, edgeStroke, nodeFill, nodeFillVar, nodeStroke } from "./graphPalette";
+import { cssVar, edgeStroke, graphStatusEdge, kindOf, nodeFill, nodeFillVar, nodeStroke } from "./graphPalette";
 import {
   cardinalityShortLabel,
   isOntologyContainmentEdge,
@@ -55,7 +55,7 @@ import {
   ontologyGraphWithDetailVisibility,
   type OntologyGraphViewMode,
 } from "./graphView";
-import { ontologyNodeDisplay, ontologyNodeKindLabel, ontologyNodeSearchValues } from "./nodeDisplay";
+import { graphValidationMark, ontologyNodeDisplay, ontologyNodeKindLabel, ontologyNodeSearchValues } from "./nodeDisplay";
 import { ontologyRelationshipKindLabel } from "./relationshipKind";
 import { OntologyConceptExplorer } from "./OntologyConceptExplorer";
 import type { GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
@@ -194,14 +194,14 @@ const OntologyNodeCard = memo(function OntologyNodeCard({
     ...(stats?.joinCount ? [t("nl2sql.ontology.nodeStats.joins", { count: stats.joinCount })] : []),
   ] : [];
   const hoverTitle = [
-    display.primaryLabel,
+    graphValidationMark(node.validation_status, display.primaryLabel),
     display.secondaryLabel,
     node.description_ja || node.description || "",
   ]
     .filter(Boolean)
     .join("\n");
   if (data.point) {
-    const label = data.group?.label ?? display.primaryLabel;
+    const label = data.group?.label ?? graphValidationMark(node.validation_status, display.primaryLabel);
     return (
       <GraphPointNode label={label} caption={data.group ? undefined : statLabels.join(" · ")}
         count={data.group?.remaining} selected={selected} matched={searchMatched}
@@ -220,10 +220,11 @@ const OntologyNodeCard = memo(function OntologyNodeCard({
     <GraphNodeCard
       icon={Icon}
       kindLabel={display.kindLabel}
-      primary={display.primaryLabel}
+      primary={graphValidationMark(node.validation_status, display.primaryLabel)}
       secondary={display.secondaryLabel}
       stats={statLabels}
-      fill={nodeFill(node)}
+      fill={kindOf(node.kind) === "physical" || node.kind === "column" ? cssVar("--color-graph-default") : nodeFill(node)}
+      iconFill={nodeFill(node)}
       stroke={highlighted ? cssVar("--color-accent-fg") : nodeStroke(node, false)}
       emphasized={emphasizedBorder}
       radius={nodeShape(node)}
@@ -862,6 +863,8 @@ function OntologyFlow({
         hoverDimActive &&
         edge.source_node_id !== hoveredNodeId &&
         edge.target_node_id !== hoveredNodeId;
+      const statusEdge = graphStatusEdge(drawn, edge);
+      const notice = graphValidationMark(statusEdge.validation_status);
       return {
         id: edge.id,
         source: edge.source_node_id,
@@ -877,17 +880,17 @@ function OntologyFlow({
         selected,
         members: bundleCount ? members.map((item) => item.id) : undefined,
         className: bundleCount ? "graph-edge-count" : undefined,
-        label: bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? edge.relationship_name_ja : persistentLabel || undefined,
-        ariaLabel: `${bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : edge.relationship_name_ja}${
+        label: [notice, bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? edge.relationship_name_ja : persistentLabel].filter(Boolean).join(" · ") || undefined,
+        ariaLabel: `${notice ? notice + " · " : ""}${bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : edge.relationship_name_ja}${
           grounded ? t("nl2sql.ontology.edgeGroundedSuffix") : ""
         }`,
         markerEnd: GRAPH_EDGE_MARKER,
         // hover/選択中のエッジラベルは他エッジより前面に出す
         ...(showFullLabel ? { zIndex: 1000 } : {}),
         style: graphEdgeStyle({
-          stroke: edgeStroke(edge),
+          stroke: edgeStroke(statusEdge),
           emphasized: highlighted || selected,
-          width: edge.validation_status === "blocked" ? 2 : mappingEdge ? 1 : 1.25,
+          width: statusEdge.validation_status === "blocked" ? 2 : mappingEdge ? 1 : 1.25,
           // 「対応」(maps_to)は点線で FK join の実線と区別。proposed の点線は従来どおり優先
           dash: edge.review_status === "proposed" ? "5 4" : mappingEdge ? "4 3" : undefined,
           opacity: emphasis.active && !highlighted ? 0.3 : hoverDimmed ? 0.35 : 1,

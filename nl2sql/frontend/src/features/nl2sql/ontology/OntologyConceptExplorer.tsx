@@ -3,6 +3,7 @@ import { forwardRef, useMemo, useState, type ReactNode } from "react";
 import { expandedGraphNeighborhood, graphNeighborGroups } from "@production-ready/ui/graph";
 import {
   GraphExplorer,
+  graphRoleColors,
   type GraphExplorerEdge,
   type GraphExplorerEdgeKind,
   type GraphExplorerHandle,
@@ -11,7 +12,8 @@ import {
   type GraphExplorerNodeKind,
 } from "@production-ready/ui/graph-explorer";
 import { t } from "@/lib/i18n";
-import { ontologyNodeDisplay } from "./nodeDisplay";
+import { kindOf } from "./graphPalette";
+import { graphValidationMark, ontologyNodeDisplay } from "./nodeDisplay";
 import { ontologyRelationshipKindLabel } from "./relationshipKind";
 import type { OntologyGraph } from "./types";
 
@@ -19,21 +21,12 @@ import type { OntologyGraph } from "./types";
 const FIRST_BATCH = 12;
 const EXPAND_BATCH = 25;
 
-/** 種類 = 塗りと大きさ（凡例の 4 つの分類と、そのほか）。 */
-const KIND_GROUPS: Record<string, string> = {
-  business_entity: "business", object_type: "business", interface: "business", object_set: "business", business_event: "business", business_term: "business", business_rule: "business",
-  schema: "physical", table: "physical", view: "physical",
-  property: "attribute", shared_property: "attribute", column: "attribute", enum_value: "attribute", value_type: "attribute", enumeration: "attribute",
-  metric: "metric", function: "metric",
-};
-const kindOf = (kind: string) => KIND_GROUPS[kind] ?? "other";
-
 function nodeKinds(): GraphExplorerNodeKind[] {
   return [
-    { id: "business", label: t("nl2sql.ontology.legend.business"), color: "--color-graph-entity", lineColor: "--color-graph-entity-line", size: 44 },
-    { id: "physical", label: t("nl2sql.ontology.legend.physical"), color: "--color-graph-sql", lineColor: "--color-graph-default-line", size: 40, shape: "round-rectangle" },
-    { id: "attribute", label: t("nl2sql.ontology.legend.attribute"), color: "--color-graph-term", lineColor: "--color-graph-term-line", size: 28 },
-    { id: "metric", label: t("nl2sql.ontology.legend.metric"), color: "--color-graph-metric", lineColor: "--color-graph-metric-line", size: 36, shape: "round-diamond" },
+    { id: "business", label: t("nl2sql.ontology.legend.business"), ...graphRoleColors.primary, size: 44 },
+    { id: "physical", label: t("nl2sql.ontology.legend.physical"), ...graphRoleColors.technical, size: 40, shape: "round-rectangle" },
+    { id: "attribute", label: t("nl2sql.ontology.legend.attribute"), ...graphRoleColors.detail, size: 28 },
+    { id: "metric", label: t("nl2sql.ontology.legend.metric"), ...graphRoleColors.group, size: 36, shape: "round-diamond" },
     { id: "other", label: t("nl2sql.ontology.legend.other"), color: "--color-graph-default", lineColor: "--color-graph-default-line", size: 30 },
     { id: "more", label: t("nl2sql.ontology.graphMore"), color: "--color-graph-default", lineColor: "--color-graph-default-line", size: 26, shape: "round-rectangle", dashed: true, legendHidden: true },
   ];
@@ -129,7 +122,7 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
       return {
         id: node.id,
         kind: kindOf(node.kind),
-        label: display.primaryLabel,
+        label: graphValidationMark(node.validation_status, display.primaryLabel),
         title: display.ariaLabel,
         matched: matched.has(node.id),
         expandable: owners.has(node.id),
@@ -148,7 +141,7 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
     })),
   ];
   const edges: GraphExplorerEdge[] = [
-    ...visible.edges.map((edge) => ({ id: edge.id, source: edge.source_node_id, target: edge.target_node_id, kind: edge.kind || "other", strong: edge.validation_status === "blocked" })),
+    ...visible.edges.map((edge) => ({ id: edge.id, source: edge.source_node_id, target: edge.target_node_id, kind: edge.kind || "other", notice: graphValidationMark(edge.validation_status), strong: edge.validation_status === "blocked" })),
     ...more.map(({ group }) => ({ id: `more-edge:${group.id}`, source: group.owner, target: `more:${group.id}`, kind: "more" })),
   ];
   const edgeKinds: GraphExplorerEdgeKind[] = useMemo(() => {
