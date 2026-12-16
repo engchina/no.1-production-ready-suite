@@ -18,6 +18,14 @@ const status: Record<Build["state"], StatusVariant> = {
   PUBLISHED: "success", FAILED: "danger", CANCELLED: "neutral", STALE: "warning",
 };
 
+type PublishReview = {
+  state: "REVIEW";
+  build_id: string;
+  restore_confirmation: string;
+  all_hidden: boolean;
+  incomplete: boolean;
+};
+
 type Action = "publish" | "cancel";
 
 export function GraphHistory({ id, editable }: { id: string; editable: boolean }) {
@@ -25,8 +33,20 @@ export function GraphHistory({ id, editable }: { id: string; editable: boolean }
   const cache = useQueryClient();
   const action = useMutation({
     retry: false,
-    mutationFn: ({ buildId, operation }: { buildId: string; operation: Action }) =>
-      graphPost<Build>(id, `builds/${encodeURIComponent(buildId)}/${operation}`),
+    mutationFn: async ({ buildId, operation }: { buildId: string; operation: Action }) => {
+      const path = `builds/${encodeURIComponent(buildId)}/${operation}`;
+      const result = await graphPost<Build | PublishReview>(id, path);
+      if (operation !== "publish" || result.state !== "REVIEW" || !("restore_confirmation" in result)) return;
+      if (result.build_id !== buildId) throw new Error(t("knowledgeBases.graph.actionError"));
+      const accepted = await confirm({
+        title: t("knowledgeBases.graph.restoreTitle"),
+        description: result.incomplete ? t("knowledgeBases.graph.restoreIncomplete")
+          : result.all_hidden ? t("knowledgeBases.graph.restoreAll") : t("knowledgeBases.graph.restoreHint"),
+        confirmLabel: t("knowledgeBases.graph.restoreApprove"),
+        tone: "danger", dismissOnOverlay: false,
+      });
+      if (accepted) await graphPost<Build>(id, path, { restore_unmatched: result.restore_confirmation });
+    },
     onSettled: () => cache.invalidateQueries({ queryKey: ["kb-graph-history", id] }),
   });
   async function execute(row: Build, operation: Action) {

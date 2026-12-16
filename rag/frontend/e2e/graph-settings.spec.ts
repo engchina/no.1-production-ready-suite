@@ -60,7 +60,7 @@ async function setupGraph(page: Page, options: { conflict?: boolean; readOnly?: 
 async function setupActions(page: Page, state = "QUEUED") {
   const { root } = await setupGraph(page);
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { state, error: 0, reason: "", revision: 3 };
+  const scenario = { state, hidden: false, incomplete: false, error: 0, reason: "", revision: 3 };
   await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.split("/graph/")[1];
@@ -77,6 +77,9 @@ async function setupActions(page: Page, state = "QUEUED") {
       status: scenario.error, json: { data: null, error_messages: ["処理を確認してください。"], warning_messages: [] },
     });
     if (path.endsWith("/cancel")) scenario.state = "CANCELLED";
+    if (path.endsWith("/publish") && scenario.hidden && !req.postDataJSON().restore_unmatched) {
+      return ok({ build_id: "candidate-a", state: "REVIEW", all_hidden: scenario.incomplete, incomplete: scenario.incomplete, restore_confirmation: "b".repeat(64) });
+    }
     if (path.endsWith("/publish")) scenario.state = "PUBLISHED";
     const build = { build_id: "candidate-a", state: scenario.state, created_at: "2026-06-15T00:00:00Z", config_revision: 3,
       attempt: 1, actor_uuid: "actor-a", actual_amount: null, currency: null, started_at: null, finished_at: null, error_code: null };
@@ -246,4 +249,29 @@ test("確認待ちの履歴から明示的に公開すると履歴を再取得�
   await expect(publish).toHaveCount(0);
   await expectNoPageOverflow(page);
   expect(calls).toEqual([{ path: "builds/candidate-a/publish", body: {} }]);
+});
+
+test("再構築で非表示を引き継げないときは再表示に同意するまで公開しない", { tag: "@responsive" }, async ({ page }) => {
+  const { root, calls, scenario } = await setupActions(page, "REVIEW");
+  scenario.hidden = true;
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  const dialog = page.getByRole("alertdialog");
+  const allow = dialog.getByRole("button", { name: "再表示を許可して公開する" });
+  for (const accepted of [false, true]) {
+    scenario.incomplete = accepted;
+    await root.getByRole("button", { name: "公開する" }).click();
+    await dialog.getByRole("button", { name: "公開する" }).click();
+    await expect(allow).toBeVisible();
+    await expect(dialog).toContainText(accepted ? "照合の上限" : "照合できた関係");
+    await expectNoPageOverflow(page);
+    if (accepted) await allow.click();
+    else {
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(root.getByText("確認待ち", { exact: true })).toBeVisible();
+      expect(calls).toHaveLength(1);
+    }
+  }
+  await expect(root.getByText("公開済み")).toBeVisible();
+  expect(calls.map(({ body }) => body)).toEqual([{}, {}, { restore_unmatched: "b".repeat(64) }]);
 });
