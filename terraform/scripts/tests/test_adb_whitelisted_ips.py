@@ -55,11 +55,10 @@ class AdbWhitelistedIpsTests(unittest.TestCase):
             raise AssertionError(result.stdout)
 
     @classmethod
-    def cli(cls, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    def cli(cls, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [cls.terraform, *args],
             cwd=cls.cwd,
-            input=stdin,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -85,11 +84,12 @@ class AdbWhitelistedIpsTests(unittest.TestCase):
                 }
             )
         )
-        result = self.cli(
-            "console", "-var-file=inputs.tfvars.json", stdin="jsonencode(local.adb_whitelisted_ips)\n"
-        )
+        # terraform 1.5（CI）の console は標準入力を渡すと止まるため、plan の出力の値を読む。
+        result = self.cli("plan", "-input=false", "-no-color", "-var-file=inputs.tfvars.json", "-out=plan.bin")
         self.assertEqual(result.returncode, 0, result.stdout)
-        return json.loads(json.loads(result.stdout.strip()))
+        shown = self.cli("show", "-json", "plan.bin")
+        self.assertEqual(shown.returncode, 0, shown.stdout)
+        return json.loads(shown.stdout)["planned_values"]["outputs"]["ips"].get("value")
 
     def test_private_endpoint_without_public_access_is_null(self) -> None:
         self.assertIsNone(self.ips(private_endpoint=True))
