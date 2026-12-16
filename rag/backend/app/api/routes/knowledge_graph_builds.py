@@ -6,8 +6,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pr_backend_core.api import OffsetParams, offset_params
 
+from app.clients.graph_dispatch import prepare, reconcile
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.oracle import OracleClient
+from app.rag.graph_dispatch import cleanup, publish_review, schedule
 from app.schemas.common import ApiResponse, Page
 from app.schemas.graph_jobs import BuildConfirmation, FullBuild, GraphBuild, GraphEstimate
 
@@ -32,7 +34,12 @@ async def _run[T](
 
 @router.post("/estimates")
 async def estimate_build(knowledge_base_id: str, request: FullBuild) -> ApiResponse[GraphEstimate]:
-    return await _run(knowledge_base_id, lambda jobs: jobs.preview())
+    result = await _run(knowledge_base_id, reconcile, write=True)
+    assert result.data is not None
+    estimate, pending = result.data
+    if pending:
+        await cleanup(knowledge_base_id, pending)
+    return ApiResponse(data=estimate)
 
 
 @router.get("/builds")
@@ -52,10 +59,22 @@ async def read_build(knowledge_base_id: str, build_id: str) -> ApiResponse[Graph
 async def start_build(
     knowledge_base_id: str, request: BuildConfirmation
 ) -> ApiResponse[GraphBuild]:
-    # worker と予算の確認を接続するまでは、新規の受付を許可しない。
-    return await _run(knowledge_base_id, lambda jobs: jobs.enqueue(request), write=True)
+    result = await _run(knowledge_base_id, lambda jobs: prepare(jobs, request), write=True)
+    assert result.data is not None
+    build, policy = result.data
+    if policy is not None:
+        schedule(knowledge_base_id, build, policy)
+    return ApiResponse(data=build)
+
+
+@router.post("/builds/{build_id}/publish")
+async def publish_build(knowledge_base_id: str, build_id: str) -> ApiResponse[GraphBuild]:
+    return await _run(knowledge_base_id, lambda jobs: publish_review(jobs, build_id), write=True)
 
 
 @router.post("/builds/{build_id}/cancel")
 async def cancel_build(knowledge_base_id: str, build_id: str) -> ApiResponse[GraphBuild]:
-    return await _run(knowledge_base_id, lambda jobs: jobs.cancel(build_id), write=True)
+    result = await _run(knowledge_base_id, lambda jobs: jobs.cancel(build_id), write=True)
+    if result.data and result.data.state == "CANCELLED" and result.data.started_at:
+        await cleanup(knowledge_base_id, build_id)
+    return result

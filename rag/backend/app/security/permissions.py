@@ -491,6 +491,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_KB}/graph/builds"): _any(KNOWLEDGE_BASES_MANAGE),
     ("GET", f"{_KB}/graph/builds/{{build_id}}"): _any(KNOWLEDGE_BASES_MANAGE),
     ("POST", f"{_KB}/graph/builds"): _any(KNOWLEDGE_BASES_MANAGE),
+    ("POST", f"{_KB}/graph/builds/{{build_id}}/publish"): _any(KNOWLEDGE_BASES_MANAGE),
     ("POST", f"{_KB}/graph/builds/{{build_id}}/cancel"): _any(KNOWLEDGE_BASES_MANAGE),
     # KB ごとの項目抽出の定義（#548）。
     ("GET", f"{_KB}/extraction-fields"): _any(MENU_KNOWLEDGE_BASES),
