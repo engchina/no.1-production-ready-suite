@@ -1,0 +1,95 @@
+import { Banner, Button, SelectField, TextField } from "@production-ready/ui";
+import { Check } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ApiErrorState } from "@/components/StateViews";
+import { request } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import type { IdentityOptions } from "./IdentityFields";
+
+export type EdgeOptions = IdentityOptions & {
+  build_id: string; item_id: string; publication: "automatic" | "manual";
+  manual?: boolean; relation_label?: string | null; source_label?: string | null; target_label?: string | null;
+  relation_choices?: IdentityOptions["merge_choices"]; relation_types?: { id: string; name: string }[]; entities_only?: boolean;
+};
+
+export function edgeSummary(source: EdgeOptions) {
+  if (!source.manual) return null;
+  return [t("graph.edge.manual"), [source.source_label, source.relation_label, source.target_label].join(" → "),
+    t("graph.evidence"),
+    ...(source.identifier_sources ?? []).map((s) => s.text)].filter(Boolean).join("\n");
+}
+
+export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
+  source: EdgeOptions; name: string; url: string; close: () => void; reload: () => void; onPublish: () => void;
+}) {
+  const cache = useQueryClient();
+  const [target, setTarget] = useState("");
+  const [proof, setProof] = useState("");
+  const [kind, setKind] = useState("");
+  const [review, setReview] = useState(false);
+  const manual = source.publication === "manual";
+  const targets = (source.relation_choices ?? []).filter((n) => n.item_id !== source.item_id);
+  const types = source.relation_types ?? [];
+  const sources = source.identifier_sources ?? [];
+  const to = targets.find((n) => n.item_id === target);
+  const evidence = sources.find((s) => s.source_id === proof);
+  const relation = types.length ? types.find((type) => type.id === kind)?.name : kind.trim();
+  const valid = !source.entities_only && !!to && !!evidence?.text.trim() && !!relation;
+  const write = useMutation({
+    retry: false,
+    mutationFn: () => request<EdgeOptions>(url + "/edges", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ build_id: source.build_id, source: source.item_id, target, source_id: proof,
+        ...(types.length ? { type_id: kind } : { label: kind.trim() }),
+        expected_publication: source.publication, confirmed: true }),
+    }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: ["kb-graph-quality", url] });
+      void cache.invalidateQueries({ queryKey: [url, "changes"] });
+      if (!manual) onPublish();
+    },
+  });
+  if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
+  if (write.isSuccess) return <>
+    <Banner severity="success" title={t(manual ? "graph.draftSaved" : "graph.editSaved")} />
+    <p className="whitespace-pre-wrap">{edgeSummary(write.data)}</p>
+    <Button variant="secondary" onClick={close}>{t("graph.edge.back")}</Button>
+  </>;
+  return <>
+    <h4 className="font-semibold">{t("graph.edge.add")}</h4>
+    {!review && <p>{t("graph.from")} · {name}</p>}
+    {!targets.length || !sources.length ? <Banner severity="warning" title={t("graph.edge.empty")} /> :
+      review ? <>
+        <p className="font-semibold">{name} → {relation} → {to?.label}</p>
+        <p>{to?.excerpt}</p>
+        <h4 className="font-semibold">{t("graph.evidence")}</h4>
+        <p className="whitespace-pre-wrap">{evidence?.text}</p>
+        <Banner severity="warning" title={t(manual ? "graph.confirmDraft" : "graph.edge.confirmLive")} />
+      </> : <>
+        {source.choices_partial && <Banner severity="warning" title={t("graph.edge.partial")} />}
+        <SelectField id="edge-target" width="full" label={t("graph.to")} value={target} onValueChange={setTarget}
+          options={[{ value: "", label: t("graph.edge.pickTarget") }, ...targets.map((n) => ({
+            value: n.item_id, label: targets.some((other) => other.item_id !== n.item_id && other.label === n.label)
+              ? [n.label, n.excerpt].filter(Boolean).join(" · ") : n.label,
+          }))]} />
+        {to && <p className="text-fg-muted">{to.excerpt}</p>}
+        {types.length ? <SelectField id="edge-type" width="full" label={t("graph.edge.type")} value={kind} onValueChange={setKind}
+          options={[{ value: "", label: t("graph.edge.pickType") }, ...types.map((type) => ({ value: type.id, label: type.name }))]} /> :
+          <TextField id="edge-label" width="full" label={t("graph.edge.name")} maxLength={256}
+            value={kind} onChange={(event) => setKind(event.target.value)} />}
+        <SelectField id="edge-source" width="full" label={t("graph.evidence")} value={proof} onValueChange={setProof}
+          options={[{ value: "", label: t("graph.edge.pickSource") }, ...sources.map((s, i) => ({
+            value: s.source_id, label: t("graph.edge.excerpt", { index: i + 1, text: Array.from(s.text).slice(0, 60).join("") }),
+          }))]} />
+        {evidence && <p className="whitespace-pre-wrap">{evidence.text}</p>}
+        <p className="text-fg-muted">{t("graph.edge.hint")}</p>
+      </>}
+    <div className="flex flex-wrap gap-2">
+      {review ? <Button icon={Check} disabled={!valid} loading={write.isPending} onClick={() => write.mutate()}>
+        {t(manual ? "graph.saveDraft" : "graph.saveLive")}
+      </Button> : <Button disabled={!valid} onClick={() => setReview(true)}>{t("graph.edge.review")}</Button>}
+      <Button variant="secondary" disabled={write.isPending} onClick={() => review ? setReview(false) : close()}>{t("common.cancel")}</Button>
+    </div>
+  </>;
+}

@@ -9,11 +9,12 @@ import { request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
-import { IdentityFields, identitySummary, validIdentity, type Identity, type IdentityOptions } from "./IdentityFields";
+import { GraphEdgeForm, edgeSummary, type EdgeOptions } from "./GraphEdgeForm";
+import { IdentityFields, identitySummary, validIdentity, type Identity } from "./IdentityFields";
 
 type Edit = Identity & { name: string | null; type_id: string | null; description: string | null; aliases: string[]; hidden: boolean };
 export type GovernanceItem = { item_id: string; label: string; kind: "node" | "edge"; build_id?: string };
-type RecordData = IdentityOptions & {
+type RecordData = EdgeOptions & {
   item_id: string; build_id: string; revision: number; kind: GovernanceItem["kind"]; publication: "manual" | "automatic";
   types: { id: string; name: string }[]; published: Edit | null; draft: Edit | null;
   history: { revision: number; state: "REVIEW" | "PUBLISHED"; actor_display_name: string | null; created_at: string; edit: Edit }[];
@@ -66,12 +67,14 @@ function ReadEdit({ url, item, onPublish }: { url: string; item: GovernanceItem;
   if (query.data.item_id !== item.item_id || query.data.kind !== item.kind || (item.build_id && item.build_id !== query.data.build_id)) {
     return <Banner severity="danger" title={t("graph.editStale")} />;
   }
-  return <Editor data={query.data} url={url} reload={() => void query.refetch()} onPublish={onPublish} />;
+  return <Editor name={item.label} data={query.data} url={url} reload={() => void query.refetch()} onPublish={onPublish} />;
 }
 
-function Editor({ data, url, reload, onPublish }: {
+function Editor({ data, name, url, reload, onPublish }: {
+  name: string;
   data: RecordData; url: string; reload: () => void; onPublish: () => void;
 }) {
+  const [adding, setAdding] = useState(false);
   const ask = useConfirm();
   const cache = useQueryClient();
   const [source, setSource] = useState(data);
@@ -106,6 +109,12 @@ function Editor({ data, url, reload, onPublish }: {
     },
   });
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
+  if (adding) return <GraphEdgeForm source={source} name={source.published?.name || name} url={url}
+    close={() => setAdding(false)} reload={reload} onPublish={onPublish} />;
+  const summary = edgeSummary(source);
+  if (source.manual && (!source.source_label || !source.target_label || !source.relation_label || !source.identifier_sources?.length)) {
+    return <Banner severity="warning" title={t("graph.edge.unavailable")} />;
+  }
   const action = t(manual ? "graph.saveDraft" : "graph.saveLive");
   const identity = node && (value.merge_into || value.identifier || source.published?.merge_into || source.published?.identifier)
     ? identitySummary(source, value) : null;
@@ -119,6 +128,7 @@ function Editor({ data, url, reload, onPublish }: {
     const approved = await ask({
       title: t(draft ? "graph.confirmDraft" : value.hidden ? "graph.confirmHide" : "graph.confirmLive"),
       description: [
+        summary,
         node && t("graph.editName") + "　" + (value.name || t("graph.inheritType")),
         t("graph.kind") + "　" + (source.types.find((type) => type.id === value.type_id)?.name || t("graph.inheritType")),
         t("graph.editDescription") + "　" + (value.description || t("graph.inheritType")),
@@ -133,6 +143,9 @@ function Editor({ data, url, reload, onPublish }: {
   }
   return <>
     <p className="text-fg-muted">{t(manual ? "graph.editManual" : "graph.editAuto")}</p>
+    {summary && <p className="whitespace-pre-wrap">{summary}</p>}
+    {node && !confirm && !source.entities_only && source.relation_choices && <Button variant="secondary"
+      disabled={dirty || write.isPending} onClick={() => setAdding(true)}>{t("graph.edge.add")}</Button>}
     {write.isSuccess && !dirty && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
     {source.draft && <p className="font-semibold">{t("graph.editDraft")}</p>}
     {confirm ? <dl className="space-y-2 rounded-lg border border-border p-3">
