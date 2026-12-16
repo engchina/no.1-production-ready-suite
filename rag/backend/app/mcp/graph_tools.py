@@ -131,6 +131,13 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
         raise KeyError
     graph = _within_files(load_authorized_graph(conn, knowledge_base_ids=keys), args.file_selection)
     request = GraphSearchRequest(profile_id=profile, kb_ids=keys)
+    if (
+        requested
+        and len(keys) == 1
+        and args.file_selection
+        and len(args.file_selection.include) == 1
+    ):
+        request.alias_document_id = args.file_selection.include[0]
     result = Result(partial=graph.partial)
     if isinstance(args, Evidence):
         index = _Index()

@@ -184,7 +184,8 @@ def test_hidden_edge_and_revision_during_read(db: Mock) -> None:
         [_row(11, source_id=1, target_id=2, edit_json={"hidden": True})],
     ]
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
-    assert graph.nodes[0].title == "訂正" and graph.nodes[0].aliases == ("別名",)
+    # 旧形式の別名は訂正画面には残すが、出典が確定するまでは検索に使わない。
+    assert graph.nodes[0].title == "訂正" and graph.nodes[0].aliases == ()
     assert not graph.edges
     head = db.head.return_value
     db.head.side_effect = [dict(head, edit_count=1), dict(head, edit_count=2)]

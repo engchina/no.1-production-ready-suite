@@ -183,6 +183,12 @@ class _Index:
             if owner := getattr(node, "merge_into", None):
                 merges[key] = owner
             self.aliases[key] = tuple(getattr(node, "aliases", ()))
+            if request.alias_document_id and request.kb_ids == [node.knowledge_base_id]:
+                self.aliases[key] += tuple(
+                    alias
+                    for doc, alias in getattr(node, "document_aliases", ())
+                    if doc == request.alias_document_id
+                )
             self.nodes[key] = GraphNode.model_validate(
                 dict(
                     id=key,

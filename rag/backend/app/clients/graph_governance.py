@@ -15,6 +15,7 @@ from app.clients.oracle import (
     _json_input_sizes,
     _json_loads,
 )
+from app.rag.graph_aliases import for_save
 from app.rag.graph_build_config import GraphBuildConfig
 from app.rag.graph_search import _id, verified_source
 from app.rag.graph_source_evidence import GraphSourceScope
@@ -236,7 +237,9 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
             node = next(n for n in graph.nodes if n.item_id == target)
             sources = [
                 IdentifierSource(
-                    source_id=_id(node, "s", r.document_id, r.chunk_set_id, r.chunk_id), text=r.text
+                    document_id=r.document_id,
+                    source_id=_id(node, "s", r.document_id, r.chunk_set_id, r.chunk_id),
+                    text=r.text,
                 )
                 for r in node.evidence
             ]
@@ -296,7 +299,12 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
     if (
         not edit
         or (kind == "n" and edit.hidden)
-        or (kind == "e" and (edit.name or edit.aliases or edit.merge_into or edit.identifier))
+        or (
+            kind == "e"
+            and (
+                edit.name or edit.aliases or edit.alias_proofs or edit.merge_into or edit.identifier
+            )
+        )
         or (edit.type_id and edit.type_id not in {t.id for t in types})
         or len(set(edit.aliases)) != len(edit.aliases)
     ):
@@ -314,6 +322,10 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
             edit = edit.model_copy(update={"merge_into": previous.merge_into})
         if previous and "identifier" not in edit.model_fields_set:
             edit = edit.model_copy(update={"identifier": previous.identifier})
+        try:
+            edit = for_save(next(n for n in graph.nodes if n.item_id == target), edit, previous)
+        except ValueError as exc:
+            raise BuildConflict from exc
         _check_identity(jobs, key, edit, graph)
         if edit.merge_into or edit.type_id != (published.type_id if published else None):
             _check_merge(jobs, key, edit, graph)

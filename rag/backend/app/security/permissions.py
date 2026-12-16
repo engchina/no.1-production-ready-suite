@@ -348,6 +348,8 @@ _BV = "/search-answer-profiles/{search_answer_profile_id}"
 # (METHOD, route template) → 許可する権限（いずれか）。`/api` は付けない。
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/graph/answer"): _any(MENU_GRAPH_SEARCH),
+    ("GET", "/graph/alias-documents"): _any(MENU_GRAPH_SEARCH),
+    ("GET", f"{_KB}/graph/alias-documents"): _any(KNOWLEDGE_BASES_MANAGE),
     ("GET", "/graph/profiles/{profile_id}/scope"): _any(MENU_GRAPH_SEARCH),
     **{
         ("POST", prefix + path): _any(permission)
