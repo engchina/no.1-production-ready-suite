@@ -8,6 +8,8 @@ from pr_backend_core.api import OffsetParams, offset_params
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from app.api.errors import GraphReviewOutdatedError
+from app.clients.graph_build_inputs import ReviewOutdated
 from app.clients.graph_dispatch import prepare, reconcile
 from app.clients.graph_draft_review import DraftReview
 from app.clients.graph_hidden import HiddenReview
@@ -26,7 +28,11 @@ router = APIRouter(prefix="/{knowledge_base_id}/graph")
 
 
 async def _run[T](
-    kb_id: str, operation: Callable[[GraphJobs], T], *, write: bool = False
+    kb_id: str,
+    operation: Callable[[GraphJobs], T],
+    *,
+    write: bool = False,
+    explain_review: bool = False,
 ) -> ApiResponse[T]:
     try:
         result = await OracleClient()._run_transaction(
@@ -37,6 +43,8 @@ async def _run[T](
     except (HiddenReview, DraftReview):
         raise
     except BuildConflict as exc:
+        if explain_review and isinstance(exc, ReviewOutdated):
+            raise GraphReviewOutdatedError from exc
         raise HTTPException(
             409, "構築を進められません。最新の対象と状態を確認してください。"
         ) from exc
@@ -81,7 +89,9 @@ async def read_build(knowledge_base_id: str, build_id: str) -> ApiResponse[Graph
 
 @router.get("/builds/{build_id}/inspection")
 async def inspect_candidate(knowledge_base_id: str, build_id: str) -> ApiResponse[GraphInspection]:
-    return await _run(knowledge_base_id, lambda jobs: inspect_build(jobs, build_id))
+    return await _run(
+        knowledge_base_id, lambda jobs: inspect_build(jobs, build_id), explain_review=True
+    )
 
 
 @router.post("/builds")
@@ -122,6 +132,7 @@ async def publish_build(
             knowledge_base_id,
             lambda jobs: publish_review(jobs, build_id, token, drafts),
             write=True,
+            explain_review=not (token or drafts),
         )
     except (HiddenReview, DraftReview) as exc:
         if token or drafts:
