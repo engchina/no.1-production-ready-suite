@@ -9,8 +9,10 @@ export type Node = Item & {
   label: string; color_role: "primary" | "detail" | "group" | "technical"; ranks: Record<string, number>;
 };
 export type Edge = Item & { directed?: boolean; manual?: boolean; same_identity?: boolean; peer_kb_id?: string | null; peer_build_id?: string | null; source: string; target: string };
+type Span = { source_id: string; start: number; end: number };
 export type Result = {
-  description_ranges?: Record<string, { source_id: string; start: number; end: number }>;
+  assessments?: Record<string, { status: "verified" | "unverified"; condition: Span | null }>;
+  description_ranges?: Record<string, Span>;
   expandedDirection?: Direction;
   fingerprints?: Record<string, string>; elapsed_ms?: number;
   nodes: Node[];
@@ -25,7 +27,20 @@ export type Result = {
   fallback_reason?: GraphFallbackReason | null;
 };
 export function publishedDescription(result: Result, item: Item) {
-  const span = result.description_ranges?.[item.id];
+  return quote(result, item, result.description_ranges?.[item.id]);
+}
+
+export function publishedAssessment(result: Result, edge: Edge) {
+  const record = result.assessments?.[edge.id];
+  if (!record || result.partial || edge.same_identity || !["verified", "unverified"].includes(record.status)) return;
+  if (!edge.evidence_ids.some((id) => result.evidence.some((ref) => ref.id === id
+    && ref.kb_id === edge.kb_id && ref.build_id === edge.build_id))) return;
+  if (record.condition === null) return { status: record.status, condition: null };
+  const condition = quote(result, edge, record.condition);
+  return condition && { status: record.status, condition };
+}
+
+function quote(result: Result, item: Item, span?: Span) {
   if (!span || result.partial || !item.evidence_ids.includes(span.source_id)) return;
   const source = result.evidence.find((e) => e.id === span.source_id);
   if (!source || source.kb_id !== item.kb_id || source.build_id !== item.build_id) return;
@@ -62,7 +77,8 @@ export function combine({ base, additions }: Layers) {
   const evidence = new Map(base.evidence.map((e) => [e.id, e]));
   const fingerprints = { ...base.fingerprints };
   const description_ranges = { ...base.description_ranges };
-  const owners = new Map(Object.keys(description_ranges).map((key) => [key, base]));
+  const assessments = { ...base.assessments };
+  const owners = new Map([...Object.keys(description_ranges), ...Object.keys(assessments)].map((key) => [key, base]));
   let elapsed = base.elapsed_ms;
   let truncated = base.truncated, partial = base.partial;
   // Map の走査中に末尾に加わるノードも調べる。各 ID は一度だけ走査し、枝の追加順に依存しない。
@@ -73,6 +89,11 @@ export function combine({ base, additions }: Layers) {
     for (const edge of branch.edges) edges.set(edge.id, edge);
     for (const item of branch.evidence) evidence.set(item.id, item);
     for (const item of [...branch.nodes, ...branch.edges]) {
+      const review = branch.assessments?.[item.id];
+      if (review) {
+        assessments[item.id] = review;
+        owners.set(item.id, branch);
+      } else delete assessments[item.id];
       const span = branch.description_ranges?.[item.id];
       if (span) {
         description_ranges[item.id] = span;
@@ -89,7 +110,12 @@ export function combine({ base, additions }: Layers) {
     const source = owners.get(key)?.evidence.find((ref) => ref.id === span.source_id);
     if (!source || evidence.get(span.source_id)?.text !== source.text) delete description_ranges[key];
   }
-  return { ...base, description_ranges, fingerprints, elapsed_ms: elapsed, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
+  for (const id of Object.keys(assessments)) {
+    const layer = owners.get(id);
+    if (!layer || edges.get(id)?.evidence_ids.some((key) =>
+      layer.evidence.find((ref) => ref.id === key)?.text !== evidence.get(key)?.text)) delete assessments[id];
+  }
+  return { ...base, assessments, description_ranges, fingerprints, elapsed_ms: elapsed, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
 }
 
 export function collapse(previous: Layers, id: string): Layers {
@@ -110,7 +136,18 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
   const updated = new Set([...result.nodes, ...result.edges].map((item) => item.id));
   const originals = new Map(result.evidence.map((e) => [e.id, e.text]));
   function refresh(layer: Result): Result {
-    if (!layer.description_ranges) return layer;
+    if (!layer.description_ranges && !layer.assessments) return layer;
+    const assessments = { ...layer.assessments };
+    for (const key of Object.keys(assessments)) {
+      const changed = layer.edges.find((e) => e.id === key)?.evidence_ids.some((id) =>
+        originals.has(id) && layer.evidence.find((ref) => ref.id === id)?.text !== originals.get(id));
+      if (changed) delete assessments[key];
+      else if (updated.has(key)) {
+        const next = result.assessments?.[key];
+        if (next && result.fingerprints?.[key] && result.fingerprints[key] === layer.fingerprints?.[key]) assessments[key] = next;
+        else delete assessments[key];
+      }
+    }
     const ranges = { ...layer.description_ranges };
     for (const [key, span] of Object.entries(ranges)) {
       const text = originals.get(span.source_id);
@@ -122,7 +159,7 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
         else delete ranges[key];
       }
     }
-    return { ...layer, description_ranges: ranges };
+    return { ...layer, assessments, description_ranges: ranges };
   }
   const base = refresh(previous.base);
   const additions = new Map([...previous.additions].map(([key, layer]) => [key, refresh(layer)]));
@@ -135,6 +172,7 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
     branch.evidence = merged.evidence;
     branch.fingerprints = merged.fingerprints;
     branch.description_ranges = merged.description_ranges;
+    branch.assessments = merged.assessments;
     branch.elapsed_ms = merged.elapsed_ms;
     branch.truncated = merged.truncated;
     branch.partial = merged.partial;

@@ -15,9 +15,12 @@ import { useGraphPermissions } from "@/components/graph-search/useGraphPermissio
 import { AliasFields, aliasSummary, validAliasProofs, type Aliases } from "./AliasFields";
 import { IdentityFields, identitySummary, validIdentity, type Identity } from "./IdentityFields";
 
-type Edit = Identity & Aliases & { name: string | null; type_id: string | null; description: string | null; hidden: boolean };
+import { AssessmentFields, assessmentText, assessed, initialReview, validQuote, type Assessment } from "./AssessmentFields";
+
+type Edit = Identity & Aliases & { assessment?: Assessment | null; name: string | null; type_id: string | null; description: string | null; hidden: boolean };
 export type GovernanceItem = { item_id: string; label: string; kind: "node" | "edge"; build_id?: string };
 type RecordData = EdgeOptions & {
+  assessment_context?: string | null;
   item_id: string; build_id: string; revision: number; kind: GovernanceItem["kind"]; publication: "manual" | "automatic";
   types: EditType[]; published: Edit | null; draft: Edit | null;
   history: { revision: number; state: "REVIEW" | "PUBLISHED"; actor_display_name: string | null; created_at: string; edit: Edit }[];
@@ -85,6 +88,11 @@ function Editor({ data, name, url, reload, onPublish }: {
   const [source, setSource] = useState(data);
   const initial = source.draft ?? source.published ?? empty;
   const [edit, setEdit] = useState(initial);
+  const [reviewState, setReview] = useState(() => initialReview(initial.assessment));
+  function changeEdit(next: Edit) {
+    setEdit(next);
+    setReview((state) => ({ ...state, decision: "" }));
+  }
   const [aliases, setAliases] = useState(initial.aliases.join("\n"));
   const [confirm, setConfirm] = useState<"save" | "publish">();
   const node = source.kind === "node";
@@ -100,13 +108,22 @@ function Editor({ data, name, url, reload, onPublish }: {
   const dirty = JSON.stringify(initial.alias_proofs ?? []) !== JSON.stringify(value.alias_proofs ?? []) ||
     (Object.keys(empty) as (keyof Edit)[]).some((key) => JSON.stringify(initial[key] ?? null) !== JSON.stringify(value[key] ?? null));
   const badAliases = names.length > 32 || new Set(names).size !== names.length || names.some((s) => Array.from(s).length > 256);
-  const invalid = badAliases || !validIdentity(value) || (node && !validAliasProofs(sources, value, initial));
+  const reviewing = !node && !value.hidden;
+  const canAssess = !!source.assessment_context && /^[a-f0-9]{64}$/.test(source.assessment_context);
+  const record = reviewing && canAssess ? assessed(reviewState) : null;
+  const changedCondition = reviewing && JSON.stringify(reviewState.condition) !== JSON.stringify(initial.assessment?.condition ?? null);
+  const changedReview = reviewing && (!!reviewState.decision || changedCondition);
+  const needsDecision = reviewing && (changedCondition || (!!initial.assessment && dirty)) && !reviewState.decision;
+  const latest = reviewing && !changedReview && !dirty ? initial.assessment : record;
+  const reviewSummary = node ? null : assessmentText(sources, latest);
+  const invalid = needsDecision || (!!latest && (!sources.length || !validQuote(sources, latest.condition))) || badAliases || !validIdentity(value) || (node && !validAliasProofs(sources, value, initial));
   const write = useMutation({
     retry: false,
     mutationFn: (op: "save" | "publish") => request<RecordData>(url + (op === "publish" ? "/publish" : ""), {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ build_id: source.build_id, item_id: source.item_id, expected_revision: source.revision,
-        ...(op === "save" ? { edit: value, expected_publication: source.publication } : {}) }),
+        ...(op === "save" ? { edit: { ...value, assessment: record ?? undefined },
+          ...(record && { assess: true, assessment_context: source.assessment_context }), expected_publication: source.publication } : {}) }),
     }),
     onSuccess: (result) => {
       void cache.invalidateQueries({ queryKey: ["kb-graph-quality", url] });
@@ -114,6 +131,7 @@ function Editor({ data, name, url, reload, onPublish }: {
       setConfirm(undefined);
       const saved = result.draft ?? result.published ?? empty;
       setEdit(saved);
+      setReview(initialReview(saved.assessment));
       setAliases(saved.aliases.join("\n"));
       if (!result.draft) onPublish();
     },
@@ -146,6 +164,7 @@ function Editor({ data, name, url, reload, onPublish }: {
         t("graph.kind") + "　" + (source.types.find((type) => type.id === value.type_id)?.name || t("graph.inheritType")),
         t("graph.editDescription") + "　" + (value.description || t("graph.inheritType")),
         identity,
+        reviewSummary,
         node ? t("graph.editAliases") + "　" + aliasSummary(sources, value) :
           t(value.hidden ? "graph.hideRelation" : "graph.showRelation"),
       ].filter(Boolean).join("\n"),
@@ -161,9 +180,11 @@ function Editor({ data, name, url, reload, onPublish }: {
     {summary && <p className="whitespace-pre-wrap">{summary}</p>}
     {access.edit && node && !confirm && !source.entities_only && source.relation_choices?.some((n) => n.item_id !== source.item_id) && <Button variant="secondary"
       disabled={dirty || write.isPending} onClick={() => setAdding(true)}>{t("graph.edge.add")}</Button>}
-    {write.isSuccess && !dirty && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
+    {write.isSuccess && !dirty && !changedReview && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
     {source.draft && <p className="font-semibold">{t("graph.editDraft")}</p>}
     {confirm || !access.edit ? <dl className="space-y-2 rounded-lg border border-border p-3">
+      {reviewSummary && <div><dt className="text-xs text-fg-muted">{t("graph.review.title")}</dt>
+        <dd className="whitespace-pre-wrap break-all">{reviewSummary}</dd></div>}
       {identity && <div><dt className="text-xs text-fg-muted">{t("graph.identity")}</dt><dd>{identity}</dd></div>}
       {node && <div><dt className="text-xs text-fg-muted">{t("graph.editName")}</dt><dd>{value.name || t("graph.inheritType")}</dd></div>}
       <div><dt className="text-xs text-fg-muted">{t("graph.kind")}</dt>
@@ -178,15 +199,18 @@ function Editor({ data, name, url, reload, onPublish }: {
     {node && <TextField width="full" id="edit-name" label={t("graph.editName")} maxLength={256}
       value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />}
     <SelectField width="full" id="edit-type" label={t("graph.kind")} disabled={!source.types.length}
-      value={edit.type_id ?? ""} onValueChange={(id) => setEdit({ ...edit, type_id: id || null })}
+      value={edit.type_id ?? ""} onValueChange={(id) => changeEdit({ ...edit, type_id: id || null })}
       options={[{ value: "", label: t("graph.inheritType") }, ...source.types.map((type) => ({ value: type.id, label: node ? type.name : [type.name, directionLabel(type)].join(" · ") }))]} />
     <TextareaField width="full" id="edit-description" label={t("graph.editDescription")}
-      rows={3} maxLength={2000} value={edit.description ?? ""} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
+      rows={3} maxLength={2000} value={edit.description ?? ""} onChange={(e) => changeEdit({ ...edit, description: e.target.value })} />
     {node ? <TextareaField width="full" id="edit-aliases" label={t("graph.editAliases")}
       rows={3} value={aliases} onChange={(e) => setAliases(e.target.value)} /> :
       <label className="flex items-center justify-between gap-2">{t("graph.hideRelation")}
-        <Switch checked={edit.hidden} onCheckedChange={(hidden) => setEdit({ ...edit, hidden })} />
+        <Switch checked={edit.hidden} onCheckedChange={(hidden) => changeEdit({ ...edit, hidden })} />
       </label>}
+    {reviewing && !canAssess && <p className="text-sm text-fg-muted">{t("graph.review.unavailable")}</p>}
+    {reviewing && ((canAssess && sources.length > 0) || initial.assessment) && <AssessmentFields sources={sources} canAssess={canAssess} saved={initial.assessment}
+      value={reviewState} update={setReview} changed={needsDecision} />}
     {node && !badAliases && <AliasFields sources={sources} data={value} initial={initial}
       update={(alias_proofs) => setEdit({ ...edit, alias_proofs })} />}
     {node && <IdentityFields options={source} value={edit} onChange={(next) => setEdit({ ...edit, ...next })} />}
@@ -200,14 +224,15 @@ function Editor({ data, name, url, reload, onPublish }: {
         <Button variant="secondary" disabled={write.isPending} onClick={() => setConfirm(undefined)}>{t("common.cancel")}</Button>
       </div>
     </div> : <div className="flex flex-wrap gap-2">
-      {access.edit && <Button disabled={!dirty || invalid || write.isPending} onClick={() => void review("save")}>{action}</Button>}
-      {access.publish && source.draft && <Button disabled={dirty || invalid || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
+      {access.edit && <Button disabled={(!dirty && !changedReview) || invalid || write.isPending} onClick={() => void review("save")}>{action}</Button>}
+      {access.publish && source.draft && <Button disabled={dirty || changedReview || invalid || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
     </div>}
     <h4 className="border-t border-border pt-3 font-semibold">{t("graph.editHistory")}</h4>
     {!source.history.length && <p>{t("graph.noChanges")}</p>}
     {source.history.map((entry) => <article key={entry.revision} className="space-y-1 border-b border-border pb-2">
       <p>{t(entry.state === "REVIEW" ? "graph.editDraft" : "graph.editLive")} · {formatDateTime(entry.created_at)}</p>
       <p className="text-xs text-fg-muted">{t("graph.editedBy", { actor: entry.actor_display_name?.trim() || deletedUserLabel(), revision: entry.revision })}</p>
+      {!node && <p className="whitespace-pre-wrap break-all">{t("graph.review.previous")} · {assessmentText(sources, entry.edit.assessment)}</p>}
       <p>{[entry.edit.name, source.types.find((type) => type.id === entry.edit.type_id)?.name,
         entry.edit.description, entry.edit.aliases.length > 0 && aliasSummary(sources, entry.edit), (entry.edit.merge_into || entry.edit.identifier) && identitySummary(source, entry.edit), entry.edit.hidden && t("graph.hideRelation")].filter(Boolean).join(" · ") || t("graph.inheritType")}</p>
     </article>)}
