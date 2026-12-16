@@ -53,6 +53,7 @@ export const knowledgeBasesJa = {
   "knowledgeBases.graph.restoreAll": "前の版で非表示にした関係を照合できませんでした。公開すると、非表示設定はすべて失われ、関係が検索結果や図に再び表示される可能性があります。キャンセルすると、現在の公開版を維持します。",
   "knowledgeBases.graph.restoreApprove": "再表示を許可して公開する",
   "knowledgeBases.graph.publishHint": "{date} に受け付けた構築（設定の版 {revision}）を公開します。公開後に履歴から元の版へ戻すことはできません。",
+  "knowledgeBases.graph.cancelArchivedHint": "{date} に受け付けた構築（設定の版 {revision}）を取り消します。アーカイブ中は公開できません。取り消した候補は元に戻せません。公開済みの図は残ります。すでに処理した分の料金がかかる場合があります。",
   "knowledgeBases.graph.cancelHint": "{date} に受け付けた構築（設定の版 {revision}）を取り消します。すでに処理した分の料金がかかる場合があります。",
   "knowledgeBases.graph.trial.title": "型の提案と試し抽出",
   "knowledgeBases.graph.trial.results": "抽出した項目と原文",

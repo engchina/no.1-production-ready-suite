@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./fixtures/test";
 import { apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth } from "./_helpers";
 
-async function setupGraph(page: Page, options: { role?: string; other?: boolean; conflict?: boolean; readOnly?: boolean; empty?: boolean; initial?: boolean; revoked?: 403 | 404 } = {}) {
+async function setupGraph(page: Page, options: { role?: string; archived?: boolean; other?: boolean; conflict?: boolean; readOnly?: boolean; empty?: boolean; initial?: boolean; revoked?: 403 | 404 } = {}) {
   await mockLocalAuth(page);
   if (options.role) await mockAuthUser(page, dbUser({
     permissions: ["menu.knowledge_bases", options.role === "manager" ? "rag.knowledge_bases.manage" : "rag.graph." + options.role],
@@ -10,9 +10,9 @@ async function setupGraph(page: Page, options: { role?: string; other?: boolean;
   if (options.readOnly) await mockAuthUser(page, dbUser({ permissions: ["menu.knowledge_bases"], allowed_knowledge_base_ids: ["kb-a"] }));
   const now = "2026-06-15T00:00:00Z";
   const kb = {
-    id: "kb-a", name: "ナレッジベース A", description: "合成データ", status: "ACTIVE", document_count: 3,
+    id: "kb-a", name: "ナレッジベース A", description: "合成データ", status: options.archived ? "ARCHIVED" : "ACTIVE", document_count: 3,
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
-    archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} },
+    archived_at: options.archived ? now : null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} },
   };
   const config = {
     schema_version: 1, mode: "guided", publication: "automatic", map_relations: true, normalize_entities: true,
@@ -84,8 +84,8 @@ async function setupGraph(page: Page, options: { role?: string; other?: boolean;
   return { root: page.getByTestId("knowledge-base-graph-settings"), requests, changes, scenario };
 }
 
-async function setupActions(page: Page, state = "QUEUED", role?: string) {
-  const { root } = await setupGraph(page, { role });
+async function setupActions(page: Page, state = "QUEUED", role?: string, archived = false) {
+  const { root } = await setupGraph(page, { role, archived });
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const scenario = { state, mapping: undefined as 0 | 1 | undefined, candidates: 24 as number | undefined, redacted: false, hidden: false, incomplete: false, error: 0, reason: "", revision: 3 };
   await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
@@ -797,4 +797,41 @@ test("表示担当ごとの初期設定は読み取り専用で新規構築を�
   await root.locator("summary").first().click();
   await expect(root.locator("#graph-mode")).toBeDisabled();
   await expect(root.getByRole("button", { name: "設定を作成" })).toHaveCount(0);
+});
+
+test("アーカイブ後も構築権限があれば確認待ちの候補を明示的に取り消せる", { tag: "@responsive" }, async ({ page }) => {
+  const { root, calls } = await setupActions(page, "REVIEW", "build", true);
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  const cancel = root.getByRole("button", { name: "取り消す" });
+  await cancel.click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("公開済みの図は残ります");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect(calls).toEqual([]);
+  await cancel.click();
+  await dialog.getByRole("button", { name: "取り消す" }).click();
+  await expect(root.getByText("取消済み")).toBeVisible();
+  await expect(cancel).toHaveCount(0);
+  expect(calls.map((call) => call.path)).toEqual(["builds/candidate-a/cancel"]);
+  await expectNoPageOverflow(page);
+});
+
+for (const role of ["manager", "publish"]) {
+  test(`アーカイブ後は公開できず構築権限がある場合のみ取り消せる（${role}）`, async ({ page }) => {
+    const { root, calls } = await setupActions(page, "REVIEW", role, true);
+    await root.getByRole("tab", { name: "構築履歴" }).click();
+    await expect(root.getByText("確認待ち", { exact: true })).toBeVisible();
+    await expect(root.getByRole("button", { name: "公開する" })).toHaveCount(0);
+    await expect(root.getByRole("button", { name: "取り消す" })).toHaveCount(role === "manager" ? 1 : 0);
+    expect(calls).toEqual([]);
+  });
+}
+
+test("アーカイブ後も公開済みの履歴に取消を表示しない", async ({ page }) => {
+  const { root, calls } = await setupActions(page, "PUBLISHED", "manager", true);
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  await expect(root.getByText("公開済み", { exact: true })).toBeVisible();
+  await expect(root.getByRole("button", { name: "取り消す" })).toHaveCount(0);
+  expect(calls).toEqual([]);
 });
