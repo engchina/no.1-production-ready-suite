@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.clients.graph_dispatch import prepare, reconcile
+from app.clients.graph_draft_review import DraftReview
 from app.clients.graph_hidden import HiddenReview
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_overview import overview
@@ -31,7 +32,7 @@ async def _run[T](
         )
     except KeyError as exc:
         raise HTTPException(404, "ナレッジベースまたは構築履歴が見つかりません。") from exc
-    except HiddenReview:
+    except (HiddenReview, DraftReview):
         raise
     except BuildConflict as exc:
         raise HTTPException(
@@ -90,13 +91,15 @@ async def start_build(
 
 class RestoreConfirmation(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    acknowledge_drafts: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     restore_unmatched: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class HiddenReviewRequired(BaseModel):
     state: Literal["REVIEW"] = "REVIEW"
     build_id: str
-    restore_confirmation: str
+    restore_confirmation: str | None = None
+    draft_confirmation: str | None = None
     incomplete: bool
     all_hidden: bool
 
@@ -106,15 +109,29 @@ async def publish_build(
     knowledge_base_id: str, build_id: str, confirmation: RestoreConfirmation | None = None
 ) -> ApiResponse[GraphBuild | HiddenReviewRequired]:
     token = confirmation.restore_unmatched if confirmation else None
+    drafts = confirmation.acknowledge_drafts if confirmation else None
     try:
         response = await _run(
-            knowledge_base_id, lambda jobs: publish_review(jobs, build_id, token), write=True
+            knowledge_base_id,
+            lambda jobs: publish_review(jobs, build_id, token, drafts),
+            write=True,
         )
-    except HiddenReview as exc:
-        if token:
+    except (HiddenReview, DraftReview) as exc:
+        if token or drafts:
             raise HTTPException(
                 409, "確認後に状態が変わりました。もう一度公開内容を確認してください。"
             ) from exc
+        if isinstance(exc, DraftReview):
+            risk = exc.hidden
+            return ApiResponse(
+                data=HiddenReviewRequired(
+                    build_id=build_id,
+                    draft_confirmation=exc.token,
+                    restore_confirmation=risk.confirmation if risk else None,
+                    incomplete=risk.incomplete if risk else False,
+                    all_hidden=risk.all_hidden if risk else False,
+                )
+            )
         return ApiResponse(
             data=HiddenReviewRequired(
                 build_id=build_id,

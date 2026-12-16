@@ -168,7 +168,10 @@ def _rows(
     remaining: int,
     node_ids: Sequence[int] = (),
     review: bool = False,
+    only_ids: set[int] | None = None,
 ) -> list[dict[str, object]]:
+    if only_ids is not None and not only_ids:
+        return []
     # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
     clauses, binds = _classification_where(filters)
     # 選択外の正本を readable から外す。出典の分母は変えず、混在する項目全体を除く。
@@ -192,6 +195,13 @@ def _rows(
         ),"""
         joins = """JOIN visible_nodes src ON src.id=g.source_id
                    JOIN visible_nodes tgt ON tgt.id=g.target_id"""
+    restrict = ""
+    if only_ids is not None:
+        binds["review_ids"] = json.dumps(sorted(only_ids))
+        restrict = (
+            f"AND g.{kind}_id IN (SELECT id FROM "
+            "JSON_TABLE(:review_ids,'$[*]' COLUMNS (id NUMBER PATH '$')))"
+        )
     # 下書きの根拠は管理用の読み取りだけに渡す。旧版の通常検索にも現れない形で保管する。
     document = f"g.{kind}_json"
     if edge and review:
@@ -270,7 +280,7 @@ def _rows(
             cid VARCHAR2(256) PATH '$.chunk_id', element_ids CLOB FORMAT JSON PATH '$.element_ids',
             text_sha256 VARCHAR2(64) PATH '$.text_sha256')) e
         LEFT JOIN readable r ON r.document_id=e.doc AND r.chunk_set_id=e.ver AND r.chunk_id=e.cid
-        WHERE g.knowledge_base_id=:kb AND g.build_id=:job
+        WHERE g.knowledge_base_id=:kb AND g.build_id=:job {restrict}
         )
         SELECT * FROM checked WHERE visible_count=ref_count
         ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY""",
@@ -318,6 +328,7 @@ def _read(
     *,
     original: bool = False,
     previous_build: str | None = None,
+    only: tuple[set[int], set[int]] | None = None,
 ) -> AuthorizedGraph:
     head = _head(connection, kb)
     if not head:
@@ -355,6 +366,7 @@ def _read(
             remaining=budget.remaining,
             node_ids=tuple(nodes),
             review=original,
+            **({"only_ids": only[int(edge)]} if only is not None else {}),
         )
         budget.remaining -= len(rows)
         for key, group in groupby(rows, lambda r: _int_value(r["item_id"])):

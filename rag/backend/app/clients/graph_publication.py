@@ -7,7 +7,8 @@ from typing import Protocol
 
 from app.clients.graph_candidate import CandidateError, _verify
 from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, _graph_exists, _source
-from app.clients.graph_hidden import carry_hidden
+from app.clients.graph_draft_review import DraftReview, draft_token
+from app.clients.graph_hidden import HiddenReview, carry_hidden
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_relation_map import approved_proposals
 from app.clients.graph_replay import carry_edits
@@ -274,7 +275,11 @@ def _stage_drafts(jobs: GraphJobs, build: str, drafts: dict[int, str]) -> None:
 
 
 def _publish(
-    jobs: GraphJobs, build_id: str, load_inputs: Loader, restore: str | None
+    jobs: GraphJobs,
+    build_id: str,
+    load_inputs: Loader,
+    restore: str | None,
+    acknowledge: str | None,
 ) -> GraphBuild:
     conn = jobs.conn
     binds = {"kb": jobs.kb_id, "job": build_id}
@@ -366,7 +371,19 @@ def _publish(
             {**binds, "actor": jobs.actor},
         )
     if current.generation:
-        carry_hidden(jobs, build_id, current.generation, restore)
+        pending = draft_token(jobs, build_id, current.generation)
+        if acknowledge is not None and acknowledge != pending:
+            raise BuildConflict
+        try:
+            carry_hidden(jobs, build_id, current.generation, restore)
+        except HiddenReview as warning:
+            if pending:
+                raise DraftReview(pending, warning) from warning
+            raise
+        if pending:
+            if not acknowledge:
+                raise DraftReview(pending)
+            jobs._event(build_id, "DRAFT_REVIEW_CONFIRMED")
         carry_edits(jobs, build_id, current.generation, inputs.config)
         # 前版との照合中にも所属・原文への権限や構築条件は変わり得る。
         latest = jobs.preview()
@@ -377,6 +394,8 @@ def _publish(
             or latest.blocked_document_ids
         ):
             raise BuildConflict
+    elif restore or acknowledge:
+        raise BuildConflict
     _stage_drafts(jobs, build_id, drafts)
     jobs._event(build_id, "PUBLISHED")
     return jobs.get(build_id)
@@ -389,12 +408,13 @@ def publish(
     build_id: str,
     load_inputs: Loader,
     restore_unmatched: str | None = None,
+    acknowledge_drafts: str | None = None,
 ) -> GraphBuild:
     """現在の利用者が読める KB 全体を検査し、公開失敗時は部分的な書き込みも残さない。"""
     jobs = GraphJobs(connection, knowledge_base_id, write=True)
     _execute(connection, "SAVEPOINT graph_publish", {})
     try:
-        return _publish(jobs, build_id, load_inputs, restore_unmatched)
+        return _publish(jobs, build_id, load_inputs, restore_unmatched, acknowledge_drafts)
     except Exception as exc:
         _execute(connection, "ROLLBACK TO graph_publish", {})
         if isinstance(exc, (CandidateError, CandidateUnconfirmed, ValueError)):

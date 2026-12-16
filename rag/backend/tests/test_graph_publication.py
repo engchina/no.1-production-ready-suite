@@ -103,6 +103,7 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     stub("_source", "marker")
     graph = stub("_graph_exists", True)
     stub("_verify")
+    pending = stub("draft_token")
     inherit = stub("carry_hidden")
     replay = stub("carry_edits")
     stub("_fetch_one").side_effect = [candidate, {"confirmed": 1}]
@@ -254,3 +255,48 @@ def test_source_change_during_replay_rolls_back_the_entire_publication(
     setup.replay.assert_called_once()
     assert setup.control.call_args.args[1] == "ROLLBACK TO graph_publish"
     setup.jobs._event.assert_not_called()
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_unapproved_edits_never_advance_the_head_without_confirmation(
+    setup: SimpleNamespace,
+    both: bool,
+) -> None:
+    from app.clients.graph_draft_review import DraftReview
+    from app.clients.graph_hidden import HiddenReview
+
+    setup.pending.return_value = "first"
+    if both:
+        setup.inherit.side_effect = HiddenReview("second")
+    with pytest.raises(DraftReview) as error:
+        setup.call()
+    assert error.value.token == "first"
+    assert (error.value.hidden is not None) is both
+    assert "ROLLBACK TO graph_publish" in setup.control.call_args.args[1]
+    setup.replay.assert_not_called()
+    setup.jobs._event.assert_not_called()
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_review_before_switch_requires_the_same_drafts(
+    setup: SimpleNamespace, changed: bool
+) -> None:
+    setup.pending.return_value = "new" if changed else "old"
+
+    def submit() -> str:
+        return publication.publish(
+            setup.jobs.conn,
+            knowledge_base_id="kb",
+            build_id="job",
+            load_inputs=Mock(return_value=setup.inputs),
+            acknowledge_drafts="old",
+        ).state
+
+    if changed:
+        with pytest.raises(BuildConflict):
+            submit()
+        setup.jobs._event.assert_not_called()
+        assert "ROLLBACK TO graph_publish" in setup.control.call_args.args[1]
+    else:
+        assert submit() == "PUBLISHED"
+        setup.jobs._event.assert_any_call("job", "DRAFT_REVIEW_CONFIRMED")
