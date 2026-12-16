@@ -62,6 +62,7 @@ test("検索範囲を越えて同名のエンティティを統合せず、根�
   await page.getByRole("button", { name: "検索", exact: true }).click();
   const canvas = page.getByTestId("semantic-graph-canvas");
   await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+  await expect(page.getByTestId("semantic-graph-layout")).toContainText("階層");
   await expectNoPageOverflow(page);
   expect(calls[0]).toMatchObject({ path: "/api/graph/search", body: { mode: "question", profile_id: "p-A", max_hops: 2 } });
   await page.getByRole("tab", { name: "一覧", exact: true }).click();

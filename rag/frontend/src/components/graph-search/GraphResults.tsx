@@ -57,21 +57,21 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
     const names = [...keys.values()].map((e) => e.type_name);
     return [...keys].map(([id, e]) => ({
       id, label: names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
-      labelled: !narrow,
+      labelled: false,
     }));
-  }, [edges, narrow]);
+  }, [edges]);
   const drawnNodes = useMemo(() => nodes.map((n) => ({
     id: n.id, kind: kind(n), label: n.label, title: [n.label, typeLabel(n)].join(" · "),
     matched: Object.keys(n.ranks).length > 0, expandable: !busy && result.nodes.length < 300, expanded: layers.additions.has(n.id),
   })), [nodes, busy, layers, result.nodes.length]);
   const drawnEdges = useMemo(() => edges.map((e) => ({
     id: e.id, source: e.source, target: e.target, kind: relation(e),
-    // 狭い画面では選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
+    // 選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
     title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(" → "),
-    notice: narrow && (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))
+    notice: (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))
       ? compactName(e.type_name || t("graph.relations")) : undefined,
     strong: result.paths.some((p) => p.edges.includes(e.id)),
-  })), [edges, result, narrow, byId, selected]);
+  })), [edges, result, byId, selected]);
   const node = byId.get(selected[0]);
   const edge = edges.find((e) => e.id === selected[0]);
   const item = node ?? edge;
@@ -163,7 +163,7 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
     </div>
     {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
     {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
-    {result.nodes.length >= 300 && <Banner severity="warning" title={t("graph.max")} />}
+    {(layers.limitReached || result.nodes.length >= 300) && <Banner severity="warning" title={t("graph.max")} />}
     {!result.nodes.length ? <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
       <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
         <div className="min-h-0 min-w-0 space-y-2 overflow-auto p-3">
@@ -179,7 +179,9 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
           </div>
           <TabPanel idPrefix="graph-results" id="graph" value={view}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
-              layouts={{ labels: layoutLabels, preferenceKey: owner ? `rag.graph.${owner}` : undefined }}
+              layouts={{ labels: layoutLabels, defaultMode: "hierarchy",
+                path: result.strategy === "traversal" ? paths[0]?.nodes : undefined,
+                preferenceKey: owner ? `rag.graph.${owner}` : undefined }}
               nodeKinds={types} edgeKinds={edgeKinds} labels={labels} selectedIds={selected} onSelectionChange={choose}
               onExpand={expand} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
               onRemove={(ids) => { setHidden(new Set([...hidden, ...ids])); choose([]); }} />

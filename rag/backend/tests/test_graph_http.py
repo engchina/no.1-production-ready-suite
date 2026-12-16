@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import FastAPI
@@ -108,3 +108,27 @@ def test_expansion_checks_current_scope(client: TestClient) -> None:
 def test_input_validation(client: TestClient) -> None:
     for extra in ({"question": " "}, {"question": "合成", "max_hops": 100}, {"sql": "x"}):
         assert client.post("/graph/search", json={"profile_id": "p", **extra}).status_code == 422
+
+
+def test_graph_question_is_checked_before_lookup(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check = AsyncMock(return_value=Mock(allowed=False, backend_degraded=False))
+    monkeypatch.setattr(api, "check_question_text", check)
+    load = Mock()
+    monkeypatch.setattr(api, "get_profile_scope", load)
+    response = client.post("/graph/search", json={"profile_id": "p", "question": "合成"})
+    assert response.status_code == 422
+    load.assert_not_called()
+    check.assert_awaited_once()
+
+    check.return_value = Mock(allowed=False, backend_degraded=True)
+    assert (
+        client.post("/graph/search", json={"profile_id": "p", "question": "合成"}).status_code
+        == 503
+    )
+    load.assert_not_called()
+    check.return_value = Mock(allowed=True, backend_degraded=False, sanitized_text="合成")
+    load.return_value = {"a": "A"}
+    result = client.post("/graph/search", json={"profile_id": "p", "question": "xxxx"})
+    assert result.json()["data"]["nodes"][0]["label"] == "合成a"

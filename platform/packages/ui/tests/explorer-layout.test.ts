@@ -41,6 +41,10 @@ describe("探索図の配置", () => {
       expect(readLayout("A")).toBe("circle");
       expect(readLayout("B")).toBe("force");
       expect(readLayout()).toBe("force");
+      expect(readLayout(undefined, "hierarchy")).toBe("hierarchy");
+      expect(readLayout("A", "hierarchy")).toBe("circle");
+      vi.stubGlobal("localStorage", { getItem: () => "force" });
+      expect(readLayout("A", "hierarchy")).toBe("force");
     } finally { vi.unstubAllGlobals(); }
   });
 });
