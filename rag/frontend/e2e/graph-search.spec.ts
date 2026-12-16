@@ -182,7 +182,7 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   expect(writes).toMatchObject([{ item_id: "n0", build_id: "build-a", expected_revision: 0, expected_publication: "manual",
     edit: { name: "新しい企画部", aliases: ["企画", "担当部門"] } }]);
   await dialog.getByRole("button", { name: "下書きを公開" }).click();
-  await dialog.getByRole("button", { name: "実行", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "下書きを公開" }).click();
   await expect(dialog.getByText(/公開しました。閉じて/)).toBeVisible();
   expect(writes[1]).toEqual({ build_id: "build-a", item_id: "n0", expected_revision: 1 });
   await page.keyboard.press("Escape");
@@ -211,7 +211,7 @@ test("非表示の関係を訂正一覧から開き直し、競合時に古い�
   await expect(dialog.locator("#edit-name")).toHaveCount(0);
   await dialog.getByRole("switch").click();
   await dialog.getByRole("button", { name: "保存して公開" }).click();
-  await dialog.getByRole("button", { name: "実行", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "保存して公開" }).click();
   await dialog.getByRole("button", { name: "再試行" }).click();
   await expect(dialog.getByRole("switch")).toBeChecked();
   expect(writes).toBe(1);

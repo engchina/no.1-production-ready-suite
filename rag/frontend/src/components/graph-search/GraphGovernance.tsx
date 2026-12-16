@@ -1,5 +1,7 @@
 import { Banner, Button, SelectField, SideSheet, Skeleton, Switch, TextareaField, TextField, useMediaQuery } from "@production-ready/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { deletedUserLabel } from "@production-ready/system-settings";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
@@ -12,7 +14,7 @@ export type GovernanceItem = { item_id: string; label: string; kind: "node" | "e
 type RecordData = {
   item_id: string; build_id: string; revision: number; kind: GovernanceItem["kind"]; publication: "manual" | "automatic";
   types: { id: string; name: string }[]; published: Edit | null; draft: Edit | null;
-  history: { revision: number; state: "REVIEW" | "PUBLISHED"; actor_uuid: string; created_at: string; edit: Edit }[];
+  history: { revision: number; state: "REVIEW" | "PUBLISHED"; actor_display_name: string | null; created_at: string; edit: Edit }[];
 };
 type Changes = { items: (GovernanceItem & { hidden: boolean; has_draft: boolean; revision: number })[]; partial: boolean };
 type Target = { kbId: string; item?: GovernanceItem; onClose: () => void; onPublish: () => void };
@@ -68,6 +70,7 @@ function ReadEdit({ url, item, onPublish }: { url: string; item: GovernanceItem;
 function Editor({ data, url, reload, onPublish }: {
   data: RecordData; url: string; reload: () => void; onPublish: () => void;
 }) {
+  const ask = useConfirm();
   const [source, setSource] = useState(data);
   const initial = source.draft ?? source.published ?? empty;
   const [edit, setEdit] = useState(initial);
@@ -99,6 +102,22 @@ function Editor({ data, url, reload, onPublish }: {
   });
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
   const action = t(manual ? "graph.saveDraft" : "graph.saveLive");
+  async function review(op: "save" | "publish") {
+    const draft = op === "save" && manual;
+    // 共通ダイアログは body 直下に出るため、全画面中だけは図の中の確認面を使う。
+    if ((draft && !source.draft) || document.querySelector("[data-graph-screen]")) {
+      setConfirm(op);
+      return;
+    }
+    const approved = await ask({
+      title: t(draft ? "graph.confirmDraft" : value.hidden ? "graph.confirmHide" : "graph.confirmLive"),
+      description: [value.name, source.types.find((type) => type.id === value.type_id)?.name,
+        value.description, ...value.aliases].filter(Boolean).join("\n") || t("graph.inheritType"),
+      confirmLabel: op === "save" ? action : t("graph.publishDraft"),
+      tone: !draft && value.hidden ? "danger" : "warning",
+    });
+    if (approved) write.mutate(op);
+  }
   return <>
     <p className="text-fg-muted">{t(manual ? "graph.editManual" : "graph.editAuto")}</p>
     {write.isSuccess && !dirty && <Banner severity="success" title={t(source.draft ? "graph.draftSaved" : "graph.editSaved")} />}
@@ -136,14 +155,14 @@ function Editor({ data, url, reload, onPublish }: {
         <Button variant="secondary" disabled={write.isPending} onClick={() => setConfirm(undefined)}>{t("common.cancel")}</Button>
       </div>
     </div> : <div className="flex flex-wrap gap-2">
-      <Button disabled={!dirty || invalid} onClick={() => setConfirm("save")}>{action}</Button>
-      {source.draft && <Button disabled={dirty} onClick={() => setConfirm("publish")}>{t("graph.publishDraft")}</Button>}
+      <Button disabled={!dirty || invalid || write.isPending} onClick={() => void review("save")}>{action}</Button>
+      {source.draft && <Button disabled={dirty || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
     </div>}
     <h4 className="border-t border-border pt-3 font-semibold">{t("graph.editHistory")}</h4>
     {!source.history.length && <p>{t("graph.noChanges")}</p>}
     {source.history.map((entry) => <article key={entry.revision} className="space-y-1 border-b border-border pb-2">
       <p>{t(entry.state === "REVIEW" ? "graph.editDraft" : "graph.editLive")} · {formatDateTime(entry.created_at)}</p>
-      <p className="text-xs text-fg-muted">{t("graph.editedBy", { actor: entry.actor_uuid, revision: entry.revision })}</p>
+      <p className="text-xs text-fg-muted">{t("graph.editedBy", { actor: entry.actor_display_name?.trim() || deletedUserLabel(), revision: entry.revision })}</p>
       <p>{[entry.edit.name, source.types.find((type) => type.id === entry.edit.type_id)?.name,
         entry.edit.description, ...entry.edit.aliases, entry.edit.hidden && t("graph.hideRelation")].filter(Boolean).join(" · ") || t("graph.inheritType")}</p>
     </article>)}
