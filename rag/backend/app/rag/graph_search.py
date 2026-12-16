@@ -249,7 +249,7 @@ class _Index:
                         source=left,
                         target=right,
                         type_id=None,
-                        type_name="同一の対象",
+                        type_name=None,
                         evidence_ids=[first, second],
                         same_identity=True,
                         peer_kb_id=b.kb_id,
