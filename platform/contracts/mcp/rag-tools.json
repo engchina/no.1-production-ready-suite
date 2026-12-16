@@ -1718,8 +1718,60 @@
       "name": "rag_graph_find_paths",
       "description": "二つの実体を結ぶ経路と関係を調べます。",
       "inputSchema": {
+        "$defs": {
+          "FileSelection": {
+            "description": "この質問で利用者が確認した資料の範囲。",
+            "properties": {
+              "include": {
+                "description": "この資料の中で根拠を探す。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Include",
+                "type": "array"
+              },
+              "exclude": {
+                "description": "今回の検索から除く文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Exclude",
+                "type": "array"
+              },
+              "required": {
+                "description": "検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "title": "Required",
+                "type": "array"
+              },
+              "candidates_only": {
+                "default": false,
+                "description": "回答を作らず資料の候補を返す。",
+                "title": "Candidates Only",
+                "type": "boolean"
+              }
+            },
+            "title": "FileSelection",
+            "type": "object"
+          }
+        },
         "additionalProperties": false,
         "properties": {
+          "file_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FileSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "利用者が選んだ探索の範囲。原文を除く指定は経路にも適用する。"
+          },
           "search_answer_profile_id": {
             "description": "探索する検索・回答プロファイルの ID。",
             "maxLength": 128,
@@ -2090,8 +2142,60 @@
       "name": "rag_graph_get_entity",
       "description": "特定の実体とその原文の ID を確認します。",
       "inputSchema": {
+        "$defs": {
+          "FileSelection": {
+            "description": "この質問で利用者が確認した資料の範囲。",
+            "properties": {
+              "include": {
+                "description": "この資料の中で根拠を探す。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Include",
+                "type": "array"
+              },
+              "exclude": {
+                "description": "今回の検索から除く文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Exclude",
+                "type": "array"
+              },
+              "required": {
+                "description": "検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "title": "Required",
+                "type": "array"
+              },
+              "candidates_only": {
+                "default": false,
+                "description": "回答を作らず資料の候補を返す。",
+                "title": "Candidates Only",
+                "type": "boolean"
+              }
+            },
+            "title": "FileSelection",
+            "type": "object"
+          }
+        },
         "additionalProperties": false,
         "properties": {
+          "file_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FileSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "利用者が選んだ探索の範囲。原文を除く指定は経路にも適用する。"
+          },
           "search_answer_profile_id": {
             "description": "探索する検索・回答プロファイルの ID。",
             "maxLength": 128,
@@ -2437,8 +2541,60 @@
       "name": "rag_graph_get_evidence",
       "description": "関係や実体の根拠となる原文を読みます。",
       "inputSchema": {
+        "$defs": {
+          "FileSelection": {
+            "description": "この質問で利用者が確認した資料の範囲。",
+            "properties": {
+              "include": {
+                "description": "この資料の中で根拠を探す。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Include",
+                "type": "array"
+              },
+              "exclude": {
+                "description": "今回の検索から除く文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Exclude",
+                "type": "array"
+              },
+              "required": {
+                "description": "検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "title": "Required",
+                "type": "array"
+              },
+              "candidates_only": {
+                "default": false,
+                "description": "回答を作らず資料の候補を返す。",
+                "title": "Candidates Only",
+                "type": "boolean"
+              }
+            },
+            "title": "FileSelection",
+            "type": "object"
+          }
+        },
         "additionalProperties": false,
         "properties": {
+          "file_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FileSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "利用者が選んだ探索の範囲。原文を除く指定は経路にも適用する。"
+          },
           "search_answer_profile_id": {
             "description": "探索する検索・回答プロファイルの ID。",
             "maxLength": 128,
@@ -2791,8 +2947,60 @@
       "name": "rag_graph_neighbors",
       "description": "起点に直接つながる実体と関係を調べます。",
       "inputSchema": {
+        "$defs": {
+          "FileSelection": {
+            "description": "この質問で利用者が確認した資料の範囲。",
+            "properties": {
+              "include": {
+                "description": "この資料の中で根拠を探す。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Include",
+                "type": "array"
+              },
+              "exclude": {
+                "description": "今回の検索から除く文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Exclude",
+                "type": "array"
+              },
+              "required": {
+                "description": "検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "title": "Required",
+                "type": "array"
+              },
+              "candidates_only": {
+                "default": false,
+                "description": "回答を作らず資料の候補を返す。",
+                "title": "Candidates Only",
+                "type": "boolean"
+              }
+            },
+            "title": "FileSelection",
+            "type": "object"
+          }
+        },
         "additionalProperties": false,
         "properties": {
+          "file_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FileSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "利用者が選んだ探索の範囲。原文を除く指定は経路にも適用する。"
+          },
           "search_answer_profile_id": {
             "description": "探索する検索・回答プロファイルの ID。",
             "maxLength": 128,
@@ -3155,8 +3363,60 @@
       "name": "rag_graph_search",
       "description": "質問や名前から公開された Graph の実体と関係を探します。",
       "inputSchema": {
+        "$defs": {
+          "FileSelection": {
+            "description": "この質問で利用者が確認した資料の範囲。",
+            "properties": {
+              "include": {
+                "description": "この資料の中で根拠を探す。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Include",
+                "type": "array"
+              },
+              "exclude": {
+                "description": "今回の検索から除く文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Exclude",
+                "type": "array"
+              },
+              "required": {
+                "description": "検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "title": "Required",
+                "type": "array"
+              },
+              "candidates_only": {
+                "default": false,
+                "description": "回答を作らず資料の候補を返す。",
+                "title": "Candidates Only",
+                "type": "boolean"
+              }
+            },
+            "title": "FileSelection",
+            "type": "object"
+          }
+        },
         "additionalProperties": false,
         "properties": {
+          "file_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FileSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "利用者が選んだ探索の範囲。原文を除く指定は経路にも適用する。"
+          },
           "search_answer_profile_id": {
             "description": "探索する検索・回答プロファイルの ID。",
             "maxLength": 128,

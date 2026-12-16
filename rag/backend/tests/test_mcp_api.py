@@ -3107,6 +3107,26 @@ def test_graph_tools_check_scope_on_every_read(
     first = call("get_evidence", evidence_id=key)
     second = call("get_evidence", evidence_id=key, offset=first["next_offset"])
     assert first["evidence"]["text"] + second["evidence"]["text"] == refs[0].text
+    for selection in (
+        {"include": ["other"]},
+        {"exclude": ["doc"]},
+        {"include": ["doc"], "exclude": ["doc"]},
+    ):
+        assert not call("search", query="合成項目", file_selection=selection)["nodes"]
+        assert not call("neighbors", node_id=start, file_selection=selection)["nodes"]
+        assert not call("get_entity", node_id=start, file_selection=selection)["nodes"]
+        assert not call(
+            "find_paths", source_id=start, target_id=link["target"], file_selection=selection
+        )["paths"]
+        assert call("get_evidence", evidence_id=key, file_selection=selection)["evidence"] is None
+    assert call("get_evidence", evidence_id=key, file_selection={"include": ["doc"]})["evidence"]
+    from dataclasses import replace
+
+    # 片方の出典を外したら、集約した実体もその端点を持つ関係も探索から除く。
+    mixed = replace(nodes[1], evidence=(*refs, replace(refs[0], document_id="other")))
+    visible = AuthorizedGraph((nodes[0], mixed), (edge,), False)
+    filtered = call("search", query="合成項目", file_selection={"exclude": ["other"]})
+    assert len(filtered["nodes"]) == 1 and not filtered["edges"]
     visible = AuthorizedGraph((), (), False)
     assert call("get_evidence", evidence_id=key)["evidence"] is None
     assert not call("get_entity", node_id=start)["nodes"]
