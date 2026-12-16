@@ -16,7 +16,7 @@ import json
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pr_backend_core.observability.model_usage import run_usage_totals
@@ -39,6 +39,7 @@ from app.rag.request_context import (
     set_audit_request_context,
 )
 from app.rag.run_history import RunRecorder, search_run_conditions
+from app.schemas.history import RunSurface
 from app.schemas.search import SearchRequest, StorageFailure
 from tests.security_support import enable_production_auth, login, login_configured_admin
 from tests.span_progress_support import RecordingTrace
@@ -354,6 +355,15 @@ def test_list_where_executor_filter_without_a_user() -> None:
     assert "1 = 0" in mine
     assert "1 = 0" not in others
     assert "run_executor_user_id_hash" not in binds
+
+
+def test_run_history_filters_to_supported_surfaces_before_pagination() -> None:
+    with _scope(user_id_hash="u" * 64):
+        where, binds = run_history_list_where(query=None, surface=None, status=None)
+    assert "r.surface IN (:supported_surface_0" in where
+    assert {v for k, v in binds.items() if k.startswith("supported_surface_")} == set(
+        get_args(RunSurface)
+    )
 
 
 def _row(run_id: str = "run-1", **overrides: Any) -> dict[str, object]:

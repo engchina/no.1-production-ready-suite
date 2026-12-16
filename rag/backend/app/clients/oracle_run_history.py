@@ -32,6 +32,7 @@ from app.clients.oracle import (
     _json_bind,
     _json_input_sizes,
     _like_pattern,
+    _oracle_in_predicate,
     _oracle_tenant_predicate,
     _row_count_value,
     _search_answer_profile_scope_predicates,
@@ -127,6 +128,12 @@ def _run_scope(alias: str = "r") -> tuple[list[str], dict[str, object]]:
     clauses = [_oracle_tenant_predicate(alias=alias)]
     clauses.extend(_search_answer_profile_scope_predicates(f"{alias}.search_answer_profile_id"))
     binds = _with_search_answer_profile_scope_bind(_with_tenant_bind({}))
+    # 切り戻し後に新しい種類の行が残っていても、一覧のページ・件数・詳細で同じ範囲を読む。
+    supported, surface_binds = _oracle_in_predicate(
+        f"{alias}.surface", "supported_surface", RUN_SURFACES
+    )
+    clauses.append(supported)
+    binds.update(surface_binds)
     if not context.all_users_visible:
         if context.user_id_hash is None:
             # 利用者の分からない context は、全件ではなく 0 件にする（fail-closed）。
