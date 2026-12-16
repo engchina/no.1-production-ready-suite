@@ -92,7 +92,7 @@ async function setupActions(page: Page, state = "QUEUED") {
       document_count: 3, ready_count: scenario.reason === "INCOMPLETE" ? 2 : 3, blocked_document_ids: [],
       config_revision: scenario.revision, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
       extraction_model: "model-extract-a", embedding_model: "model-embed-b", estimated_amount: null,
-      can_start: !scenario.reason, blocking_reason: scenario.reason || null,
+      input_characters: 12345, can_start: !scenario.reason, blocking_reason: scenario.reason || null,
     });
     if (!path.startsWith("builds")) return route.fallback();
     if (req.method() === "POST" && scenario.error) return route.fulfill({
@@ -292,6 +292,12 @@ test("準備不足や競合を検出すると再確認まで開始できない",
   await expect(root.getByText("2 / 3 件")).toBeVisible();
   await expect(start).toBeDisabled();
   const refresh = root.getByRole("button", { name: "対象を再確認" });
+  scenario.reason = "RESOURCE_LIMIT";
+  await refresh.click();
+  await expect(root.getByText(/Graph の実行上限を超える/)).toBeVisible();
+  await expect(root.getByText("12,345 文字")).toBeVisible();
+  await expect(start).toBeDisabled();
+  await expect(check).toHaveCount(0);
   scenario.reason = "WORKER_UNAVAILABLE";
   await refresh.click();
   await expect(root.getByText(/モデルを利用できません/)).toBeVisible();
