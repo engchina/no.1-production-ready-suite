@@ -221,3 +221,17 @@ def test_check_lease_releases_row_even_if_cancelled(db: dict[str, Any]) -> None:
         with pytest.raises(cleanup.CandidateUnconfirmed):
             reservation.check_lease()
         assert db["conn"].rollback.call_count == 2
+
+
+def test_disconnect_preserves_original_candidate_error(db: dict[str, Any]) -> None:
+    from app.clients.graph_candidate import CandidateError
+
+    db.update(state="RUNNING", name=None, oid=None, graph=None)
+    with (
+        pytest.raises(CandidateError, match="creation_unknown") as error,
+        cleanup.reserve_candidate(db["conn"], **SCOPE, lease_token="lease") as reservation,
+    ):
+        db["conn"].rollback.side_effect = ConnectionError("lost")
+        raise CandidateError("creation_unknown", reservation.name)
+    assert error.value.name == NAME
+    assert "専用接続" in error.value.__notes__[0]

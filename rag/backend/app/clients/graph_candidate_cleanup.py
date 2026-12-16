@@ -102,14 +102,25 @@ def _exclusive(job: _Job) -> Iterator[None]:
         "rc": 0
     }:
         raise CandidateUnconfirmed
-    try:
-        yield
-    finally:
+
+    def release() -> None:
         conn.rollback()
         if _fetch_one(conn, "SELECT DBMS_LOCK.RELEASE(:lock_id) AS rc FROM dual", binds) != {
             "rc": 0
         }:
             raise CandidateUnconfirmed
+
+    try:
+        yield
+    except BaseException as primary:
+        try:
+            release()
+        except Exception:
+            # 通信断では後始末にも失敗する。最初の失敗区分と候補名を失わない。
+            primary.add_note("排他の解除を確認できません。専用接続を破棄してください。")
+        raise
+    else:
+        release()
 
 
 def _source(conn: OracleConnectionProtocol, name: str) -> str | None:
