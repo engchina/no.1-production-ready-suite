@@ -20,6 +20,7 @@ from app.api.routes import (
     health,
     history,
     knowledge_bases,
+    knowledge_graph_builds,
     language_pack,
     language_pack_reprocessing,
     mcp,
@@ -44,6 +45,9 @@ api_router = APIRouter(
     dependencies=[Depends(authorize_api_request), Depends(reject_removed_profile_fields)]
 )
 api_router.include_router(health.router, tags=["health"])
+api_router.include_router(
+    knowledge_graph_builds.router, prefix="/knowledge-bases", tags=["knowledge-bases"]
+)
 # 認証（/auth/*）・ユーザー管理・ロール管理（platform の共通 router）と RAG の権限管理。
 api_router.include_router(security_router)
 api_router.include_router(
