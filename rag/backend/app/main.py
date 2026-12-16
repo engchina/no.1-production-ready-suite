@@ -110,6 +110,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         wiki_stop = asyncio.Event()
         wiki_task = asyncio.create_task(wiki_jobs.run_forever(wiki_stop))
+        # 期限切れの構築と試行は再送せず、専用の接続で処理する。
+        from app.rag.graph_expiration import run_graph_expiration
+
+        expiration_task = asyncio.create_task(run_graph_expiration(maintenance_stop))
         worker_task: asyncio.Task[None] | None = None
         worker_stop: asyncio.Event | None = None
         if (
@@ -168,6 +172,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             with suppress(asyncio.CancelledError):
                 await wiki_task
             await wiki_jobs.shutdown()
+            with suppress(asyncio.CancelledError):
+                await expiration_task
             # このプロセスで作成中のチャットの回答を打ち切り、中断として保存する（#1175）。
             await get_chat_answer_run_service().shutdown()
             if worker_task is not None:

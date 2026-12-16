@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from app.clients import graph_limits
 from app.clients.graph_candidate import Candidate, build_candidate
+from app.clients.graph_candidate_cleanup import _exclusive, _Job
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_publication import _evidence, _sources, _type
 from app.clients.graph_trial_inputs import TrialInputs, load
@@ -145,8 +146,12 @@ def extract(conn: OracleConnectionProtocol, trial: Trial) -> TrialResult:
     inputs = trial.sample.inputs
     policy = trial.sample.policy
     trial.check(GraphJobs(conn, trial.kb))
+    job = _Job(conn, inputs.tenant_id_hash, trial.kb, trial.id, trial=True)
     if trial.sample.estimate.operation == "suggestions":
-        return suggest_types(conn, trial.id, trial.sample)
+        with _exclusive(job):
+            job.lock(trial.token)
+            conn.rollback()
+            return suggest_types(conn, trial.id, trial.sample)
     candidate = build_candidate(
         conn,
         knowledge_base_id=trial.kb,
@@ -160,7 +165,12 @@ def extract(conn: OracleConnectionProtocol, trial: Trial) -> TrialResult:
         embedding=policy.embedding,
         trial=True,
     )
-    return inspect_sample(conn, trial, candidate)
+    # 作成中の排他が切れた後に再確認し、試行結果を読み終えるまで回収と競合させない。
+    with _exclusive(job):
+        if job.lock(trial.token) != candidate.name:
+            raise BuildConflict
+        conn.rollback()
+        return inspect_sample(conn, trial, candidate)
 
 
 def inspect_sample(
