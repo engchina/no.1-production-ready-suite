@@ -65,6 +65,44 @@ def _check_types(
         raise BuildConflict
 
 
+def _check_merge(jobs: GraphJobs, key: str, edit: GraphEdit, original: AuthorizedGraph) -> None:
+    graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+    nodes = {_id(n, "n", n.item_id): n for n in graph.nodes}
+    if key not in nodes or graph.partial:
+        raise BuildConflict
+    base = next(n for n in original.nodes if n.item_id == nodes[key].item_id)
+    # 型を変える操作と統合を同時に行わない。代表を別の実体へ付け替える連鎖も作らない。
+    if (edit.type_id or base.type_id) != nodes[key].type_id and (
+        edit.merge_into or any(n.merge_into == key for n in graph.nodes)
+    ):
+        raise BuildConflict
+    if not edit.merge_into:
+        _all_nodes(jobs, base.build_id, len(nodes))
+        return
+    target = nodes.get(edit.merge_into)
+    if (
+        not target
+        or target.item_id == base.item_id
+        or target.merge_into
+        or (target.type_id, target.type_name) != (nodes[key].type_id, nodes[key].type_name)
+        or any(n.merge_into == key for n in graph.nodes)
+    ):
+        raise BuildConflict
+    _all_nodes(jobs, base.build_id, len(nodes))
+
+
+def _all_nodes(jobs: GraphJobs, build: str, visible: int) -> None:
+    # 読み取れない実体からの既存の統合を、見えている範囲だけで上書きしない。
+    count = _fetch_one(
+        jobs.conn,
+        """SELECT COUNT(*) AS n FROM rag_kb_graph_nodes
+        WHERE knowledge_base_id=:kb AND build_id=:job""",
+        {"kb": jobs.kb_id, "job": build},
+    )
+    if not count or _int_value(count["n"]) != visible:
+        raise BuildConflict
+
+
 def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) -> Governance:
     if not jobs.active:
         raise KeyError
@@ -121,6 +159,10 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
     definitions = config.entity_types if kind == "n" else config.relation_types
     types = [EditType(id=t.id, name=t.name) for t in definitions if t.id not in aliases]
     if request is None:
+        visible = {_id(n, "n", n.item_id) for n in graph.nodes}
+        for value in [published, draft, *(row.edit for row in history)]:
+            if value and value.merge_into and value.merge_into not in visible:
+                value.merge_into = None
         return Governance(
             build_id=build,
             revision=revision,
@@ -139,11 +181,24 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
     if (
         not edit
         or (kind == "n" and edit.hidden)
-        or (kind == "e" and (edit.name or edit.aliases))
+        or (kind == "e" and (edit.name or edit.aliases or edit.merge_into))
         or (edit.type_id and edit.type_id not in {t.id for t in types})
         or len(set(edit.aliases)) != len(edit.aliases)
     ):
         raise BuildConflict
+    if kind == "n":
+        # 従来の編集画面から名称だけを直しても統合を解除しない。明示的な null で分離する。
+        previous = draft or published
+        owners = {_id(n, "n", n.item_id) for n in graph.nodes}
+        if any(
+            prior and prior.merge_into and prior.merge_into not in owners
+            for prior in (draft, published)
+        ):
+            raise BuildConflict
+        if previous and "merge_into" not in edit.model_fields_set:
+            edit = edit.model_copy(update={"merge_into": previous.merge_into})
+        if edit.merge_into or edit.type_id != (published.type_id if published else None):
+            _check_merge(jobs, key, edit, graph)
     state = (
         "REVIEW"
         if isinstance(request, SaveEdit) and latest.publication == "manual"

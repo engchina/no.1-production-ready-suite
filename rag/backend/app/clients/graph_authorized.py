@@ -54,6 +54,7 @@ class AuthorizedNode(_Item):
     title: str
     color_role: str
     aliases: tuple[str, ...] = ()
+    merge_into: str | None = None
 
 
 @dataclass(frozen=True)
@@ -287,6 +288,7 @@ def _read(
                     edit.name or str(row["title"]),
                     roles.get(type_id or "", "primary"),
                     tuple(edit.aliases),
+                    edit.merge_into,
                 )
             elif edge:
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])

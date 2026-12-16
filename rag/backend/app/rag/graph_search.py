@@ -143,12 +143,15 @@ class _Index:
                 raise ValueError("同じナレッジベースの異なる版を混在させることはできません。")
             return True
 
+        merges: dict[str, str] = {}
         for node in graph.nodes:
             if not include(node):
                 continue
             key = _id(node, "n", node.item_id)
             if key in self.nodes:
                 raise ValueError("実体の識別子が重複しています。")
+            if owner := getattr(node, "merge_into", None):
+                merges[key] = owner
             self.aliases[key] = tuple(getattr(node, "aliases", ()))
             self.nodes[key] = GraphNode.model_validate(
                 dict(
@@ -164,10 +167,26 @@ class _Index:
                     evidence_ids=self._refs(node),
                 )
             )
+        projected: dict[str, str] = {}
+        # 認可済みの同じ版に両方が現れた組だけを代表の下にまとめる。原文と関係は保持する。
+        for member, owner in merges.items():
+            child, parent = self.nodes[member], self.nodes.get(owner)
+            if (
+                not parent
+                or owner in merges
+                or (child.kb_id, child.build_id, child.type_id, child.type_name)
+                != (parent.kb_id, parent.build_id, parent.type_id, parent.type_name)
+            ):
+                continue
+            projected[member] = owner
+            self.aliases[owner] += (child.label, *self.aliases.pop(member))
+            parent.evidence_ids = list(dict.fromkeys(parent.evidence_ids + child.evidence_ids))
+            del self.nodes[member]
         for edge in graph.edges:
             if not include(edge):
                 continue
             source, target = _id(edge, "n", edge.source_id), _id(edge, "n", edge.target_id)
+            source, target = projected.get(source, source), projected.get(target, target)
             if source not in self.nodes or target not in self.nodes:
                 continue
             key = _id(edge, "e", edge.item_id)

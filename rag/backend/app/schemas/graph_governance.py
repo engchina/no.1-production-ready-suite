@@ -16,6 +16,7 @@ class GraphEdit(BaseModel):
     description: str | None = Field(default=None, min_length=1, max_length=2000)
     aliases: list[Label] = Field(default_factory=list, max_length=32)
     hidden: bool = Field(default=False, strict=True)
+    merge_into: ItemKey | None = None
 
 
 class PublishEdit(BaseModel):

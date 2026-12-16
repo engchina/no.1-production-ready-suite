@@ -134,7 +134,7 @@ def rematch(jobs: GraphJobs) -> Preview:
     for fp in shared:
         key, item_id, label = right[fp]
         edit = prior.get(left[fp][0])
-        if edit and key not in existing:
+        if edit and not edit.merge_into and key not in existing:
             empty.items.append(
                 Match(
                     label=label,
