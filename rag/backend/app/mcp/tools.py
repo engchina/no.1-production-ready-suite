@@ -109,7 +109,7 @@ from app.clients.oracle import OracleClient
 from app.clients.section_map_store import GrepChunkRow, SectionChunkRow, SectionMapStore
 from app.config import get_settings
 from app.mcp import MCP_OUTPUT_SCHEMA_VERSION as MCP_OUTPUT_SCHEMA_VERSION
-from app.mcp.file_selection import FileSelection
+from app.mcp.file_selection import FileSelection as FileSelection
 from app.mcp.graph_tools import graph_tools
 from app.mcp.profile_scope import (
     ProfileScope,
