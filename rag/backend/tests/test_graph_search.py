@@ -184,3 +184,21 @@ def test_english_words_do_not_match_arbitrary_parts_of_names() -> None:
     assert [node.label for node in search_graph(graph, req).nodes] == ["Chair"]
     result = search_graph(graph, Request(question=req.question, limit=2))
     assert result.paths and result.nodes[0].label == "Chair"
+
+
+def test_common_fragments_alone_do_not_seed_unrelated_originals() -> None:
+    graph = _graph()
+    for i, node in enumerate(graph.nodes):
+        node.evidence[0].chunk_id = str(i)
+        node.evidence[0].text = "照会窓口です。" if not i else "別の場所です。"
+    graph.edges = []
+    result = search_graph(graph, Request(question="照会窓口はどこですか"))
+    assert [n.label for n in result.nodes] == ["始点"]
+
+
+def test_exact_names_take_precedence_over_expansion_across_kbs() -> None:
+    a, b = _graph(), _graph("B")
+    graph = SimpleNamespace(nodes=a.nodes + b.nodes, edges=a.edges + b.edges, partial=False)
+    result = search_graph(graph, Request(question="始点", limit=2))
+    assert {n.kb_id for n in result.nodes if n.label == "始点"} == {"A", "B"}
+    assert result.truncated
