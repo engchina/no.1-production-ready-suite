@@ -163,11 +163,24 @@ def _rows(
     *,
     edge: bool,
     remaining: int,
+    node_ids: Sequence[int] = (),
     review: bool = False,
 ) -> list[dict[str, object]]:
     # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
     clauses, binds = _classification_where(filters)
     kind = "edge" if edge else "node"
+    endpoints = joins = ""
+    if edge:
+        if not node_ids:
+            return []
+        # 原文を読める関係でも、片方の端点を読めなければ他の KB の読取枠を消費させない。
+        # ID の個数に依存しない単一のバインドで渡す。
+        binds["visible_nodes_json"] = json.dumps(node_ids, separators=(",", ":"))
+        endpoints = """visible_nodes AS (
+            SELECT id FROM JSON_TABLE(:visible_nodes_json,'$[*]' COLUMNS (id NUMBER PATH '$'))
+        ),"""
+        joins = """JOIN visible_nodes src ON src.id=g.source_id
+                   JOIN visible_nodes tgt ON tgt.id=g.target_id"""
     # 下書きの根拠は管理用の読み取りだけに渡す。旧版の通常検索にも現れない形で保管する。
     document = f"g.{kind}_json"
     if edge and review:
@@ -201,7 +214,7 @@ def _rows(
     return _fetch_all(
         connection,
         f"""
-        WITH readable AS (
+        WITH {endpoints} readable AS (
             SELECT c.document_id,c.chunk_set_id,c.chunk_id,c.chunk_text,
                 c.chunk_index,c.metadata_json,d.file_name AS document_name
             FROM rag_knowledge_bases k
@@ -235,6 +248,7 @@ def _rows(
             e.row_id,e.chunk_pk,e.element_ids,e.text_sha256,correction.edit_json,
             correction.revision AS edit_revision,r.*
         FROM rag_kb_graph_{kind}s g
+        {joins}
         OUTER APPLY (SELECT edit_json,revision FROM rag_kb_graph_edits v
             WHERE v.knowledge_base_id=g.knowledge_base_id AND v.build_id=g.build_id
             AND v.item_kind='{"e" if edge else "n"}' AND v.item_id=g.{kind}_id
@@ -322,7 +336,14 @@ def _read(
         if budget.remaining <= 0:
             break
         rows = _rows(
-            connection, kb, build, filters, edge=edge, remaining=budget.remaining, review=original
+            connection,
+            kb,
+            build,
+            filters,
+            edge=edge,
+            remaining=budget.remaining,
+            node_ids=tuple(nodes),
+            review=original,
         )
         budget.remaining -= len(rows)
         for key, group in groupby(rows, lambda r: _int_value(r["item_id"])):

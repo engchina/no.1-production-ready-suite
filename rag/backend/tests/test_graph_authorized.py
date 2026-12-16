@@ -88,6 +88,7 @@ def test_hidden_or_changed_source_hides_aggregate_and_incident_edges(
     assert [e.item_id for e in graph.edges] == [13]
     assert graph.edges[0].evidence[0].text == "合成原文"
     assert db.rows.call_count == 2
+    assert db.rows.call_args.kwargs["node_ids"] == (1, 3)
 
 
 def test_empty_scope_does_not_query(db: Mock) -> None:
@@ -162,7 +163,7 @@ def test_sql_filters_member_source_tenant_and_version_before_budget(
         )
     )
     try:
-        auth._rows(Mock(), "A", "build", {}, edge=edge, remaining=7)
+        auth._rows(Mock(), "A", "build", {}, edge=edge, remaining=7, node_ids=(1, 2))
     finally:
         reset_audit_request_context(token)
     _, sql, binds = fetch.call_args.args
@@ -342,3 +343,23 @@ async def test_published_description_ranges_are_exclusive_to_current_ui_results(
     db.rows.side_effect = [[node, other], [edge], [{**node, "edit_json": None}, other], [edge]]
     with pytest.raises(KeyError):
         await routes._explore(req, "search", scope)
+
+
+@pytest.mark.parametrize("size", [0, 1, 999, 1000, 1001, 1999])
+def test_both_endpoints_use_one_bound_list_before_row_limit(
+    monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    import json
+
+    fetch = Mock(return_value=[])
+    monkeypatch.setattr(auth, "_fetch_all", fetch)
+    ids = tuple(range(100000, 100000 + size))
+    assert auth._rows(Mock(), "A", "b", {}, edge=True, remaining=1, node_ids=ids) == []
+    if not ids:
+        fetch.assert_not_called()
+        return
+    _, sql, binds = fetch.call_args.args
+    assert json.loads(binds["visible_nodes_json"]) == list(ids)
+    assert "100000" not in sql and sql.count(":visible_nodes_json") == 1
+    for predicate in ("src.id=g.source_id", "tgt.id=g.target_id"):
+        assert sql.index(predicate) < sql.index("FETCH FIRST :row_limit")
