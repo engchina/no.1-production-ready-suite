@@ -9,7 +9,7 @@ from typing import Any
 from app.clients.graph_build_inputs import GraphInputs, load_graph_inputs
 from app.clients.graph_candidate import CandidateError, build_candidate
 from app.clients.graph_candidate_cleanup import reclaim_candidate
-from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.graph_job_store import BuildConflict, BuildFailure, GraphJobs
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.schemas.graph_jobs import GraphBuild
 
@@ -73,7 +73,7 @@ async def run_graph_build(
     def finish(conn: OracleConnectionProtocol) -> GraphBuild:
         store = jobs(conn)
         try:
-            return store.finish(build_id, token, failed=failed)
+            return store.finish(build_id, token, failed=failed, failure_code=failure_code)
         except BuildConflict:
             if not store.expire(build_id):
                 raise
@@ -81,6 +81,7 @@ async def run_graph_build(
 
     pulse = asyncio.create_task(heartbeat())
     failed = True
+    failure_code = BuildFailure.BUILD_FAILED
     inputs = None
     try:
         loaded = await db._run_transaction(
@@ -99,6 +100,7 @@ async def run_graph_build(
                 raise
             failed = False
         else:
+            failure_code = BuildFailure.ACCESS_OR_LEASE
             _LOG.warning("Graph の実行権限またはリースを確認できません。")
     except Exception as exc:
         # DB 応答や原文をログに含めない。候補作成時の応答不明は通常の失敗と区別する。
@@ -109,11 +111,17 @@ async def run_graph_build(
             "creation_unknown",
         ):
             reason = str(exc.args[0])
+            failure_code = BuildFailure(reason.upper())
+        elif isinstance(exc, (BuildConflict, KeyError)) and inputs is None:
+            # 入力確認には所属・権限・リースも含む。原文の変更と断定しない。
+            failure_code = BuildFailure.INPUT_CHECK_FAILED
         _LOG.warning("Graph の構築に失敗しました（%s）。モデルは再試行しません。", reason)
     finally:
         pulse.cancel()
         outcome = (await asyncio.gather(pulse, return_exceptions=True))[0]
-        failed = failed or isinstance(outcome, Exception)
+        if not failed and isinstance(outcome, Exception):
+            failed = True
+            failure_code = BuildFailure.ACCESS_OR_LEASE
         result = await db._run_transaction(finish)
         if inputs is not None and result.state in ("FAILED", "STALE", "CANCELLED"):
             try:

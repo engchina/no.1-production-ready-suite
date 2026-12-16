@@ -1,5 +1,6 @@
 """Graph の手動構築。呼び出しごとに一つの Oracle トランザクションで扱う。"""
 
+from enum import StrEnum
 from uuid import uuid4
 
 from pr_backend_core.api import paginate
@@ -27,6 +28,17 @@ _COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,
               SYS_EXTRACT_UTC(started_at) AS started_at,
               SYS_EXTRACT_UTC(finished_at) AS finished_at,error_code,actual_amount,currency"""
 _ACTIVE = "state IN ('QUEUED','RUNNING','CANCELLING','REVIEW')"
+
+
+class BuildFailure(StrEnum):
+    """構築履歴に記録してよい固定の理由。例外の本文やオブジェクト名は受け取らない。"""
+
+    BUILD_FAILED = "BUILD_FAILED"
+    INPUT_CHECK_FAILED = "INPUT_CHECK_FAILED"
+    MANIFEST = "MANIFEST"
+    ORACLE = "ORACLE"
+    CREATION_UNKNOWN = "CREATION_UNKNOWN"
+    ACCESS_OR_LEASE = "ACCESS_OR_LEASE"
 
 
 class BuildConflict(Exception):
@@ -316,7 +328,14 @@ class GraphJobs:
             )
         )
 
-    def finish(self, build_id: str, token: str, *, failed: bool = False) -> GraphBuild:
+    def finish(
+        self,
+        build_id: str,
+        token: str,
+        *,
+        failed: bool = False,
+        failure_code: BuildFailure = BuildFailure.BUILD_FAILED,
+    ) -> GraphBuild:
         """公開は別の操作。取消要求を優先し、古い作業者は終了状態を変更できない。"""
         self._writing()
         rows: list[dict[str, object]] = []
@@ -324,6 +343,7 @@ class GraphJobs:
             self.conn,
             """UPDATE rag_kb_graph_builds SET
             state=CASE WHEN state='CANCELLING' THEN 'CANCELLED' ELSE :step END,
+            error_code=CASE WHEN state='RUNNING' AND :step='FAILED' THEN :failure_code END,
             finished_at=CASE WHEN state='CANCELLING' OR :step<>'REVIEW' THEN SYSTIMESTAMP END,
             lease_token=NULL,lease_until=NULL
             WHERE knowledge_base_id=:kb AND build_id=:id AND actor_uuid=:actor
@@ -334,6 +354,7 @@ class GraphJobs:
                 "id": build_id,
                 "actor": self.actor,
                 "token": token,
+                "failure_code": BuildFailure(failure_code).value,
                 "step": "FAILED"
                 if failed
                 else ("REVIEW" if self._current(build_id, capture=rows) else "STALE"),

@@ -14,6 +14,7 @@ from uuid import uuid4
 from app.clients import graph_build_inputs, graph_candidate_cleanup, graph_job_store
 from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
 from app.clients.graph_job_store import GraphJobs
+from app.clients.graph_trial_schema import GRAPH_TRIAL_SCHEMA
 from app.clients.oracle import OracleClient
 from app.rag.graph_build_config import GraphBuildConfig, GraphDisplayConfig
 from app.rag.graph_build_worker import run_graph_build
@@ -59,7 +60,7 @@ def isolated(conn: Any, tenant: str, actor: str) -> Iterator[str]:
             for table, columns in _TABLES.items():
                 cur.execute(f"CREATE TABLE {prefix}{table} ({columns},tenant_id_hash CHAR(64))")
                 created.append(prefix + table)
-            for sql in split_sql_statements(GRAPH_BUILD_SCHEMA):
+            for sql in split_sql_statements(GRAPH_BUILD_SCHEMA + "\n" + GRAPH_TRIAL_SCHEMA):
                 statement = re.sub(r"rag_(?!g_)", prefix, sql, flags=re.I)
                 cur.execute(statement)
                 match = re.search(r"CREATE TABLE (\w+)", statement, re.I)

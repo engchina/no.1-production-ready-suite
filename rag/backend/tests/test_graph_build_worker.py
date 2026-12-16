@@ -10,7 +10,7 @@ import pytest
 
 from app.clients import graph_build_inputs as source
 from app.clients.graph_candidate import CandidateError
-from app.clients.graph_job_store import BuildConflict
+from app.clients.graph_job_store import BuildConflict, BuildFailure
 from app.rag import graph_build_worker as worker
 
 
@@ -76,7 +76,9 @@ async def test_heartbeat_during_model_and_no_replay(harness: Mock) -> None:
     harness.extract.side_effect = lambda *args, **kw: renewed.wait(3)
     assert await _build(harness) == "REVIEW" and renewed.is_set()
     harness.extract.assert_called_once()
-    harness.jobs.finish.assert_called_once_with("build", "token", failed=False)
+    harness.jobs.finish.assert_called_once_with(
+        "build", "token", failed=False, failure_code=BuildFailure.BUILD_FAILED
+    )
     harness.db.open_dedicated_connection.return_value.close.assert_called_once()
     harness.reclaim.assert_not_called()
 
@@ -100,6 +102,9 @@ async def test_fail_closed_without_automatic_retry(harness: Mock, reason: str) -
         harness.jobs.get.return_value.state = expected
     assert await _build(harness) == expected
     if reason in ("source", "permission", "lease"):
+        assert harness.jobs.finish.call_args.kwargs["failure_code"] == (
+            BuildFailure.INPUT_CHECK_FAILED if reason == "source" else BuildFailure.ACCESS_OR_LEASE
+        )
         harness.extract.assert_not_called()
         harness.reclaim.assert_not_called()
     else:
@@ -127,7 +132,9 @@ async def test_cancellation_waits_for_driver_before_reclaim(harness: Mock) -> No
     release.set()
     with pytest.raises(asyncio.CancelledError):
         await task
-    harness.jobs.finish.assert_called_once_with("build", "token", failed=True)
+    harness.jobs.finish.assert_called_once_with(
+        "build", "token", failed=True, failure_code=BuildFailure.BUILD_FAILED
+    )
     harness.reclaim.assert_called_once()
 
 
@@ -185,3 +192,38 @@ async def test_creation_unknown_is_diagnosable_without_payload(
     assert await _build(harness) == "FAILED"
     assert "creation_unknown" in caplog.text and "RuntimeError" in caplog.text
     assert "private" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("manifest", BuildFailure.MANIFEST),
+        ("oracle", BuildFailure.ORACLE),
+        ("creation_unknown", BuildFailure.CREATION_UNKNOWN),
+        ("private-detail", BuildFailure.BUILD_FAILED),
+    ],
+)
+async def test_history_only_receives_safe_codes(
+    harness: Mock, reason: str, expected: BuildFailure
+) -> None:
+    harness.extract.side_effect = CandidateError(reason, "private-name")
+    harness.jobs.finish.return_value.state = "FAILED"
+    assert await _build(harness) == "FAILED"
+    harness.jobs.finish.assert_called_once_with(
+        "build", "token", failed=True, failure_code=expected
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exc", [BuildConflict(), KeyError("private")])
+async def test_input_access_conflict_does_not_claim_document_change(
+    harness: Mock, exc: Exception
+) -> None:
+    harness.load.side_effect = exc
+    harness.jobs.finish.return_value.state = "FAILED"
+    assert await _build(harness) == "FAILED"
+    harness.jobs.finish.assert_called_once_with(
+        "build", "token", failed=True, failure_code=BuildFailure.INPUT_CHECK_FAILED
+    )
+    harness.extract.assert_not_called()
