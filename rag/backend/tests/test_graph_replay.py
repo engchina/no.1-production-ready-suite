@@ -113,3 +113,31 @@ def test_no_partial_or_stale_replay(db: Mock, case: str) -> None:
         with pytest.raises(BuildConflict):
             replay.carry_edits(db.jobs, "new", 1, db.config)
     db.write.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("partial", "restored", "event"),
+    [
+        (False, 1, "EDITS_INHERITED"),
+        (False, 0, "EDITS_REVIEW_REQUIRED"),
+        (True, 1, "EDITS_REVIEW_REQUIRED"),
+    ],
+)
+def test_manual_only_counts_completed_relations(
+    db: Mock, monkeypatch: pytest.MonkeyPatch, partial: bool, restored: int, event: str
+) -> None:
+    from app.clients.graph_manual_replay import Manual
+
+    def match(jobs: object, *, manual: list[Manual]) -> Preview:
+        manual.append(db.candidate)
+        return Preview(build_id="new", items=[], partial=partial)
+
+    db.rematch.side_effect = match
+    db.restore.return_value = restored
+    monkeypatch.setattr(replay, "restore", db.restore)
+    replay.carry_edits(db.jobs, "new", 1, db.config)
+    if partial:
+        db.restore.assert_not_called()
+    else:
+        db.restore.assert_called_once_with(db.jobs, "new", db.config, [db.candidate])
+    db.jobs._event.assert_called_once_with("new", event)

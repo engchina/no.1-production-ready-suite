@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
 from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.graph_manual_replay import Manual, collect
 from app.clients.oracle import _fetch_all, _fetch_one, _int_value, _json_loads
 from app.rag.graph_search import Item, _id
 from app.schemas.graph_governance import GraphEdit, SaveEdit
@@ -100,19 +101,19 @@ def _edits(
     }
 
 
-def rematch(jobs: GraphJobs) -> Preview:
-    return _match(jobs, set())
+def rematch(jobs: GraphJobs, *, manual: list[Manual] | None = None) -> Preview:
+    return _match(jobs, set(), manual)
 
 
 def review_ids(jobs: GraphJobs) -> set[str]:
     """旧版の修正や識別子は渡さず、現在も両版で根拠を読める項目だけを示す。"""
     keys: set[str] = set()
-    if _match(jobs, keys).partial:
+    if _match(jobs, keys, []).partial:
         raise BuildConflict
     return keys
 
 
-def _match(jobs: GraphJobs, review: set[str]) -> Preview:
+def _match(jobs: GraphJobs, review: set[str], manual: list[Manual] | None) -> Preview:
     if not jobs.active or not (head := _head(jobs.conn, jobs.kb_id)):
         raise KeyError
     current = str(head["build_id"])
@@ -137,7 +138,13 @@ def _match(jobs: GraphJobs, review: set[str]) -> Preview:
         return Preview(build_id=current, items=[], partial=True)
     left, right = _unique(old), _unique(now)
     shared = sorted(left.keys() & right.keys())
-    prior = _edits(jobs, before, [left[fp][0] for fp in shared], published=True)
+    keys = [left[fp][0] for fp in shared]
+    if manual is not None:
+        keys.extend(("e", e.item_id) for e in old.edges if e.manual)
+    prior = _edits(jobs, before, keys, published=True)
+    if manual is not None:
+        endpoints = {left[fp][0][1]: right[fp][0][1] for fp in shared if left[fp][0][0] == "n"}
+        collect(old, now, endpoints, prior, review, manual)
     existing = _edits(jobs, current, [right[fp][0] for fp in shared], published=False)
     publication = _settings(
         {

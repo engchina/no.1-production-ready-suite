@@ -3,6 +3,7 @@
 from app.clients.graph_authorized import _Budget, _read
 from app.clients.graph_governance import _check_types
 from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.graph_manual_replay import Manual, restore
 from app.clients.graph_rematch import Match, rematch
 from app.clients.oracle import (
     _execute,
@@ -58,7 +59,8 @@ def carry_edits(jobs: GraphJobs, build: str, generation: int, config: GraphBuild
     total = _int_value(row["total"])
     if not total:
         return
-    preview = rematch(jobs)
+    manual: list[Manual] = []
+    preview = rematch(jobs, manual=manual)
     if preview.build_id != build:
         raise BuildConflict
     plain: list[Match] = []
@@ -85,8 +87,9 @@ def carry_edits(jobs: GraphJobs, build: str, generation: int, config: GraphBuild
             except BuildConflict:
                 _execute(jobs.conn, "ROLLBACK TO graph_replay_types", {})
                 typed.clear()
-    if plain or typed:
+    restored = restore(jobs, build, config, manual) if manual and not preview.partial else 0
+    if plain or typed or restored:
         jobs._event(build, "EDITS_INHERITED")
-    if len(plain) + len(typed) < total:
+    if len(plain) + len(typed) + restored < total:
         # 旧版の対象や件数を返さず、照合できない修正が残ったことだけを記録する。
         jobs._event(build, "EDITS_REVIEW_REQUIRED")
