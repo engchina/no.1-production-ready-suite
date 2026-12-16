@@ -7,6 +7,11 @@ import pytest
 
 from app.clients import graph_authorized as auth
 from app.rag.graph_build_config import EntityType, GraphBuildConfig, GraphDisplayConfig
+from app.rag.request_context import (
+    AuditRequestContext,
+    reset_audit_request_context,
+    set_audit_request_context,
+)
 from app.schemas.graph_config import GraphConfigData
 
 
@@ -140,3 +145,34 @@ def test_budget_is_shared_and_a_split_item_is_never_visible(db: Mock) -> None:
     assert [(n.knowledge_base_id, n.item_id) for n in graph.nodes] == [("a", 1), ("b", 2)]
     assert [c.kwargs["remaining"] for c in db.rows.call_args_list] == [3, 2, 2]
     assert db.head.call_count == 4
+
+
+@pytest.mark.parametrize("edge", [True, False])
+def test_sql_filters_member_source_tenant_and_version_before_budget(
+    monkeypatch: pytest.MonkeyPatch, edge: bool
+) -> None:
+    fetch = Mock(return_value=[])
+    monkeypatch.setattr(auth, "_fetch_all", fetch)
+    token = set_audit_request_context(
+        AuditRequestContext(
+            user_uuid="actor",
+            tenant_id_hash="a" * 64,
+            allowed_knowledge_base_ids=frozenset({"A"}),
+            allowed_document_ids=frozenset({"doc"}),
+        )
+    )
+    try:
+        auth._rows(Mock(), "A", "build", {}, edge=edge, remaining=7)
+    finally:
+        reset_audit_request_context(token)
+    _, sql, binds = fetch.call_args.args
+    assert binds["tenant_id_hash"] == "a" * 64 and binds["access_knowledge_base_id_0"] == "A"
+    assert binds["access_document_id_0"] == "doc" and binds["row_limit"] == 7
+    for alias in ("d", "member_doc"):
+        assert f"{alias}.document_id IN (:access_document_id_0)" in sql
+        assert f"{alias}.superseded_by_document_id IS NULL" in sql
+        assert f"DECODE({alias}.tenant_id_hash,k.tenant_id_hash,1,0)=1" in sql
+    assert "m.knowledge_base_id=k.knowledge_base_id" in sql
+    assert "NVL(member_doc.duplicate_of_document_id,member_doc.document_id)" in sql
+    assert "r.chunk_set_id=e.ver" in sql and "s.is_active=1" in sql
+    assert sql.index("visible_count=ref_count") < sql.index("FETCH FIRST :row_limit")
