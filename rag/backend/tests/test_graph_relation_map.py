@@ -234,6 +234,6 @@ def test_redact_suggestions(monkeypatch: pytest.MonkeyPatch, permission: str) ->
     builds = store.GraphJobs._views(jobs, [row, row])
     assert read.call_count == int(permission != "inactive")
     for b in builds:
-        assert b.relation_mapping_calls == 1
+        assert b.relation_mapping_calls == (1 if permission == "current" else None)
         assert b.relation_mapping_status == ("PROPOSED" if permission == "current" else "REDACTED")
-        assert b.relation_mapping_proposed == (3 if permission == "current" else 0)
+        assert b.relation_mapping_proposed == (3 if permission == "current" else None)

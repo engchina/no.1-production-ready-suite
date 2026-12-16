@@ -20,18 +20,29 @@ from app.clients.oracle import (
 )
 from app.rag.request_context import current_audit_request_context
 from app.schemas.common import Page
-from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate, estimate
+from app.schemas.graph_jobs import (
+    BuildConfirmation,
+    GraphBuild,
+    GraphBuildUsage,
+    GraphEstimate,
+    estimate,
+)
 from app.schemas.graph_overview import member_digests
 
 _COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,manifest_digest,
               SYS_EXTRACT_UTC(created_at) AS created_at,
               SYS_EXTRACT_UTC(started_at) AS started_at,
               SYS_EXTRACT_UTC(finished_at) AS finished_at,error_code,actual_amount,currency,
-              NVL(JSON_VALUE(usage_json,'$.relation_mapping_calls' RETURNING NUMBER),0)
+              JSON_VALUE(usage_json,'$.document_count' RETURNING NUMBER) AS document_count,
+              JSON_VALUE(usage_json,'$.input_characters' RETURNING NUMBER) AS input_characters,
+              JSON_VALUE(usage_json,'$.accept_unknown_cost') AS accepted_unknown_cost,
+              JSON_VALUE(usage_json,'$.extraction_model') AS extraction_model,
+              JSON_VALUE(usage_json,'$.embedding_model') AS embedding_model,
+              JSON_VALUE(usage_json,'$.relation_mapping_calls' RETURNING NUMBER)
                 AS relation_mapping_calls,
               NVL(JSON_VALUE(usage_json,'$.relation_mapping_status'),'NOT_REQUESTED')
                 AS relation_mapping_status,
-              NVL(JSON_VALUE(usage_json,'$.relation_mapping_proposed' RETURNING NUMBER),0)
+              JSON_VALUE(usage_json,'$.relation_mapping_proposed' RETURNING NUMBER)
                 AS relation_mapping_proposed"""
 _ACTIVE = "state IN ('QUEUED','RUNNING','CANCELLING','REVIEW')"
 
@@ -104,9 +115,9 @@ class GraphJobs:
             raise RuntimeError("書き込みには KB のロックが必要です。")
 
     def _views(self, rows: list[dict[str, object]]) -> list[GraphBuild]:
-        # 履歴の費用情報と、元の全資料が読めるときだけ返す候補数を分ける。
+        # 本文・提案・原文のハッシュを含む JSON 全体は取得しない。
         builds = [GraphBuild.model_validate(r) for r in rows]
-        if not any(b.relation_mapping_status != "NOT_REQUESTED" for b in builds):
+        if not builds:
             return builds
         digest = None
         if self.active:
@@ -120,11 +131,16 @@ class GraphJobs:
             except KeyError:
                 pass
         for build, row in zip(builds, rows, strict=True):
-            if build.relation_mapping_status != "NOT_REQUESTED" and (
-                not digest or digest != row.get("manifest_digest")
-            ):
-                build.relation_mapping_status = "REDACTED"
-                build.relation_mapping_proposed = 0
+            if digest and digest == row.get("manifest_digest"):
+                if any(row.get(field) is not None for field in GraphBuildUsage.model_fields):
+                    build.usage = GraphBuildUsage.model_validate(row)
+                    continue
+                if build.relation_mapping_status != "NOT_REQUESTED":
+                    continue
+            # 未記録と失効を区別せず、回数からも対象外の関係の有無を推測させない。
+            build.relation_mapping_status = "REDACTED"
+            build.relation_mapping_calls = None
+            build.relation_mapping_proposed = None
         return builds
 
     def history(self, limit: int, offset: int) -> Page[GraphBuild]:
