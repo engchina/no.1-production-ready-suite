@@ -7,6 +7,7 @@ import { request } from "@/lib/api";
 import { saveDownloadedFile } from "@/lib/download";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useKnowledgeBases } from "@/lib/queries";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { graphPath, type GraphSettings } from "./kb-graph";
 
 type Settings = Pick<GraphSettings, "config" | "display">;
@@ -16,6 +17,12 @@ type Preview = {
   changed_fields: string[]; entity_types: Changes; relation_types: Changes;
 };
 type Props = { id: string; current: GraphSettings; dirty: boolean; onApply: (settings: GraphSettings) => void };
+// 型の削除に伴う配色の削除と、新しい型の既定色は表示設定の変更に含めない。
+function changesColor(current: Settings, update: Settings) {
+  const before = new Map(current.display.roles);
+  const after = new Map(update.display.roles);
+  return update.config.entity_types.some(({ id }) => (before.get(id) ?? "primary") !== (after.get(id) ?? "primary"));
+}
 const fields: Record<string, I18nKey> = {
   mode: "knowledgeBases.graph.mode", publication: "knowledgeBases.graph.publication",
   entity_types: "knowledgeBases.graph.entities", relation_types: "knowledgeBases.graph.relations",
@@ -65,6 +72,9 @@ function TransferForm({ id, current, onApply }: Props) {
   const result = preview.data;
   const update = result?.update;
   const stale = update && (update.expected_revision !== current.revision || update.expected_display_revision !== current.display_revision);
+  const access = useGraphPermissions(id);
+  const restricted = update && ((!access.publish && current.config.publication !== update.config.publication) ||
+    (!access.display && changesColor(current, update)));
   const pending = preview.isPending;
   return <div className="min-w-0 space-y-3">
     <div className="flex flex-wrap items-end gap-3">
@@ -97,7 +107,8 @@ function TransferForm({ id, current, onApply }: Props) {
               </p>)}
             </div>)}
           </div>
-          <Button icon={Copy} onClick={() => onApply({ ...current, config: update.config, display: update.display })}>
+          {restricted && <Banner severity="warning" title={t("knowledgeBases.graph.restrictedTransfer")} />}
+          <Button icon={Copy} disabled={restricted} onClick={() => onApply({ ...current, config: update.config, display: update.display })}>
             {t("knowledgeBases.graph.transfer.apply")}
           </Button>
         </div>)}

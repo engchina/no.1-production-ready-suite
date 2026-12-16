@@ -3,6 +3,8 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const knowledgeBasesJa = {
+  "knowledgeBases.graph.restrictedTransfer": "この設定には、変更する権限のない公開方法または表示色が含まれています。",
+  "knowledgeBases.graph.buildReview": "構築後は公開権限を持つ担当者の確認を待ちます。自動では公開されません。",
   "knowledgeBases.graph.build": "全件構築",
   "knowledgeBases.graph.checking": "構築対象を確認しています",
   "knowledgeBases.graph.checkError": "構築対象を確認できませんでした。",

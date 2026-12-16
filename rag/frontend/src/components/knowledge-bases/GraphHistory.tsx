@@ -12,6 +12,7 @@ import { request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { graphPath, graphPost, type Build } from "./kb-graph";
 
 const status: Record<Build["state"], StatusVariant> = {
@@ -31,6 +32,7 @@ type Action = "publish" | "cancel";
 
 export function GraphHistory({ id, editable, onPublished }: { id: string; editable: boolean; onPublished: (build: string) => void }) {
   const confirm = useConfirm();
+  const access = useGraphPermissions(id);
   const cache = useQueryClient();
   const action = useMutation({
     retry: false,
@@ -99,10 +101,10 @@ export function GraphHistory({ id, editable, onPublished }: { id: string; editab
             { key: "state", header: t("knowledgeBases.graph.state"), render: (row) => <>
               <StatusBadge variant={status[row.state]} icon label={t(`knowledgeBases.graph.state.${row.state}`)} />
               {editable && ["QUEUED", "RUNNING", "REVIEW"].includes(row.state) && <div className="mt-2 flex flex-wrap gap-2">
-                {row.state === "REVIEW" && <Button type="button" icon={Upload} disabled={action.isPending}
+                {access.publish && row.state === "REVIEW" && <Button type="button" icon={Upload} disabled={action.isPending}
                   onClick={() => void execute(row, "publish")}>{t("knowledgeBases.graph.publish")}</Button>}
-                <Button type="button" variant="secondary" icon={X} disabled={action.isPending}
-                  onClick={() => void execute(row, "cancel")}>{t("knowledgeBases.graph.cancel")}</Button>
+                {access.build && <Button type="button" variant="secondary" icon={X} disabled={action.isPending}
+                  onClick={() => void execute(row, "cancel")}>{t("knowledgeBases.graph.cancel")}</Button>}
               </div>}
               {row.error_code && <p className="break-all font-mono text-xs text-fg-muted">{row.error_code}</p>}
             </> },

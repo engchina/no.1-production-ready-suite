@@ -7,11 +7,10 @@ import { Network, Search } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
-import { useAuth } from "@/components/security/AuthProvider";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { isSubmitEnter } from "@/lib/keyboard";
-import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
 import { collapse, expand, searchGraph, type Layers, type Scope, type Search as Operation } from "./graph";
 import { GraphGovernance, type GovernanceItem } from "./GraphGovernance";
@@ -60,8 +59,8 @@ export function GraphSearchClient() {
 
 export function PublishedGraph({ id, name, publishedBuild }: { id: string; name: string; publishedBuild?: string }) {
   const [open, setOpen] = useState(false);
-  const auth = useAuth();
-  if (!auth.hasPermission(CAPABILITY_PERMISSIONS.knowledgeBasesManage)) return null;
+  const access = useGraphPermissions(id);
+  if (!access.any) return null;
   return <Disclosure icon={Network} summary={t("graph.published")} description={t("graph.publishedHint")}
     data-testid="kb-published-graph" open={open} onOpenChange={setOpen}>
     {open && <GraphWorkspace key={JSON.stringify([id, publishedBuild])} scope={{ kbId: id, name }} />}
@@ -71,7 +70,8 @@ export function PublishedGraph({ id, name, publishedBuild }: { id: string; name:
 function GraphWorkspace({ scope }: { scope: Scope }) {
   const screen = useGraphFullscreen();
   const [editing, edit] = useState<{ item?: GovernanceItem }>();
-  const kb = scope.profileId ? undefined : scope.kbId;
+  const access = useGraphPermissions(scope.kbId);
+  const kb = scope.profileId || !access.governance ? undefined : scope.kbId;
   const [showForm, setShowForm] = useState(false);
   const [mode, setMode] = useState<"question" | "entity">("question");
   const [strategy, setStrategy] = useState<"auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai">("auto");

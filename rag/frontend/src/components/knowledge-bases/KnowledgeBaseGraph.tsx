@@ -6,11 +6,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Network, Play, RotateCcw, Save, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
-import { useAuth } from "@/components/security/AuthProvider";
+import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { GraphBuildPanel } from "./GraphBuildPanel";
 import { GraphHistory } from "./GraphHistory";
 import { GraphOverview } from "./GraphOverview";
@@ -35,8 +34,8 @@ type WorkspaceProps = { id: string; editable: boolean; onPublished: (build: stri
 
 export function KnowledgeBaseGraph({ id, editable, count, onPublished }: WorkspaceProps & { count: number }) {
   const [visited, setVisited] = useState(false);
-  const canManage = useAuth().hasPermission(CAPABILITY_PERMISSIONS.knowledgeBasesManage);
-  if (!canManage) return null;
+  const access = useGraphPermissions(id);
+  if (!access.any) return null;
   return <Disclosure icon={Network} summary={t("knowledgeBases.graph.title")} data-testid="knowledge-base-graph-settings"
     description={t("knowledgeBases.graph.scope", { count })} onOpenChange={(open) => { if (open) setVisited(true); }}>
     {visited && <GraphWorkspace id={id} editable={editable} onPublished={onPublished} />}
@@ -44,6 +43,7 @@ export function KnowledgeBaseGraph({ id, editable, count, onPublished }: Workspa
 }
 
 function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
+  const access = useGraphPermissions(id);
   const [tab, setTab] = useState("settings");
   const cache = useQueryClient();
   const key = ["kb-graph-settings", id];
@@ -66,9 +66,10 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
   const data = draft ?? query.data;
   const dirty = draft !== null && JSON.stringify(query.data) !== JSON.stringify(draft);
   useLeaveGuard(dirty, save.isPending);
-  const disabled = !editable || save.isPending;
+  const canSave = editable && (access.edit || (access.display && !!data?.revision));
+  const disabled = !editable || !access.edit || save.isPending;
   const change = (value: GraphSettings) => {
-    if (!disabled) {
+    if (canSave && !save.isPending) {
       setDraft(JSON.stringify(query.data) === JSON.stringify(value) ? null : value);
       save.reset();
     }
@@ -80,8 +81,8 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
   return <>
     <Tabs idPrefix="kb-graph" ariaLabel={t("knowledgeBases.graph.title")} value={tab} onChange={setTab} items={[
       { id: "settings", label: title, icon: Settings2 },
-      { id: "build", label: t("knowledgeBases.graph.build"), icon: Play },
-      { id: "history", label: t("knowledgeBases.graph.history"), icon: History },
+      ...(access.build ? [{ id: "build", label: t("knowledgeBases.graph.build"), icon: Play }] : []),
+      ...(access.history ? [{ id: "history", label: t("knowledgeBases.graph.history"), icon: History }] : []),
     ]} />
     <TabPanel idPrefix="kb-graph" id="settings" value={tab}>
       {query.isPending ? (
@@ -94,19 +95,19 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
           }} />
       ) : <div className="min-w-0 space-y-4">
         <GraphOverview id={id} revision={query.data?.revision ?? data.revision} />
-        {editable && <GraphTrials key={`trial-${id}-${data.revision}-${data.display_revision}`}
+        {editable && (access.preview || access.suggest) && <GraphTrials key={`trial-${id}-${data.revision}-${data.display_revision}`}
           id={id} current={data} dirty={dirty || save.isPending || conflict} onApply={change} />}
-        {editable && <GraphTransfer key={JSON.stringify([id, data.revision, data.display_revision])}
+        {editable && access.edit && <GraphTransfer key={JSON.stringify([id, data.revision, data.display_revision])}
           id={id} current={data} dirty={dirty || save.isPending || conflict} onApply={change} />}
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id="graph-mode" label={t("knowledgeBases.graph.mode")} width="md" options={modes}
             disabled={disabled} value={data.config.mode} onValueChange={(mode) => change({ ...data, config: { ...data.config, mode } })} />
           <SelectField id="graph-publication" label={t("knowledgeBases.graph.publication")} width="md" options={publications}
-            disabled={disabled} value={data.config.publication} onValueChange={(publication) => change({ ...data, config: { ...data.config, publication } })} />
+            disabled={disabled || !access.publish} value={data.config.publication} onValueChange={(publication) => change({ ...data, config: { ...data.config, publication } })} />
           <p className="text-xs text-fg-muted">{data.revision ? t("knowledgeBases.graph.version", { version: data.revision }) : t("knowledgeBases.graph.initial")}</p>
         </div>
         <p className="text-sm text-fg-muted">{t(`knowledgeBases.graph.hint.${data.config.mode}`)}</p>
-        <GraphTypes data={data} change={change} relation={false} disabled={disabled} />
+        <GraphTypes data={data} change={change} relation={false} disabled={disabled} colorDisabled={!canSave || !access.display || save.isPending} />
         <GraphTypes data={data} change={change} relation disabled={disabled} />
         {data.config.mode === "strict" && !data.config.relation_types.length &&
           <Banner severity="warning" title={t("knowledgeBases.graph.entitiesOnly")} />}
@@ -120,13 +121,13 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
           ))}
         </div>
         {data.config.map_relations && <p className="text-xs text-fg-muted">{t("knowledgeBases.graph.charge")}</p>}
-        {editable && <>
+        {canSave && <>
           {error && <FormStatus tone="danger" message={error} />}
           <SaveErrorBanner message={conflict ? t("knowledgeBases.graph.conflict") : save.error instanceof ApiError
             ? save.error.message : save.error ? t("knowledgeBases.graph.saveError") : null} attemptKey={save.submittedAt} />
           <FormActionBar ariaLabel={title}
             primaryActions={[{ id: "save", icon: Save, label: t(data.revision ? "knowledgeBases.actions.save" : "knowledgeBases.graph.create"), loading: save.isPending,
-              disabled: (!dirty && data.revision !== 0) || !!error || conflict, onClick: () => save.mutate(data) }]}
+              disabled: (!dirty && (data.revision !== 0 || !access.edit)) || !!error || conflict, onClick: () => save.mutate(data) }]}
             secondaryActions={[{ id: "discard", icon: RotateCcw, label: t(conflict ? "knowledgeBases.graph.reload" : "editor.actions.discard"), disabled: (!dirty && !conflict) || save.isPending,
               onClick: () => { setDraft(null); save.reset(); void query.refetch(); } }]}
             status={dirty ? <FormStatus tone="warning" message={t("knowledgeBases.graph.dirty")} />
@@ -134,12 +135,12 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
         </>}
       </div>}
     </TabPanel>
-    <TabPanel idPrefix="kb-graph" id="build" value={tab}>
+    {access.build && <TabPanel idPrefix="kb-graph" id="build" value={tab}>
       {!editable ? <Banner severity="warning" title={t("knowledgeBases.graph.archived")} /> :
         dirty || save.isPending ? <Banner severity="warning" title={t("knowledgeBases.graph.saveFirst")} /> :
         !query.data || query.isError || denied ? <Banner severity="warning" title={t("knowledgeBases.graph.checkSettings")} /> :
           <GraphBuildPanel id={id} settings={query.data} onStarted={() => setTab("history")} />}
-    </TabPanel>
-    <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} editable={editable && !denied} onPublished={onPublished} /></TabPanel>
+    </TabPanel>}
+    {access.history && <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} editable={editable && !denied} onPublished={onPublished} /></TabPanel>}
   </>;
 }
