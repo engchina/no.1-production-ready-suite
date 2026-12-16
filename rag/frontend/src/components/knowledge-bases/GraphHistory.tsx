@@ -13,6 +13,7 @@ import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
+import { graphCost, GraphUsage } from "./GraphUsage";
 import { graphPath, graphPost, type Build } from "./kb-graph";
 
 const status: Record<Build["state"], StatusVariant> = {
@@ -36,6 +37,8 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
   const canPublish = (row: Build) => !denied && !archived && access.publish && row.state === "REVIEW";
   const canCancel = (row: Build) => !denied && access.build && ["QUEUED", "RUNNING", "REVIEW"].includes(row.state);
   const cache = useQueryClient();
+  const usageTrigger = useRef<HTMLButtonElement>(null);
+  const [usageId, setUsageId] = useState<string>();
   const action = useMutation({
     retry: false,
     mutationFn: async ({ buildId, operation }: { buildId: string; operation: Action }) => {
@@ -115,18 +118,26 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
             { key: "mapping", header: t("knowledgeBases.graph.mapping"), render: (row) =>
               row.relation_mapping_status ? <>
                 <p>{t(`knowledgeBases.graph.mapping.${row.relation_mapping_status}`)}</p>
-                <p className="text-xs text-fg-muted">{row.relation_mapping_status === "REDACTED"
-                  ? t("knowledgeBases.graph.mappingCalls", { calls: row.relation_mapping_calls ?? 0 })
-                  : t("knowledgeBases.graph.mappingCounts", {
-                  calls: row.relation_mapping_calls ?? 0, count: row.relation_mapping_proposed ?? 0,
-                })}</p>
+                {row.relation_mapping_status !== "REDACTED" && <p className="text-xs text-fg-muted">
+                  {row.relation_mapping_calls == null || row.relation_mapping_proposed == null
+                    ? t("knowledgeBases.graph.usageUnavailable")
+                    : t("knowledgeBases.graph.mappingCounts", {
+                      calls: row.relation_mapping_calls, count: row.relation_mapping_proposed,
+                    })}
+                </p>}
               </> : t("knowledgeBases.graph.unknown") },
             { key: "started", header: t("knowledgeBases.graph.started"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.started_at) },
             { key: "finished", header: t("knowledgeBases.graph.finished"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.finished_at) },
             { key: "cost", header: t("knowledgeBases.graph.cost"), className: "tnum whitespace-nowrap", render: (row) =>
-              row.actual_amount == null ? t("knowledgeBases.graph.unknown") : [row.actual_amount, row.currency].join(" ") },
+              <>
+                <p>{graphCost(row)}</p>
+                <Button type="button" size="sm" variant="secondary" className="mt-1" aria-haspopup="dialog"
+                  aria-label={t("knowledgeBases.graph.usageOpen", { date: formatDateTime(row.created_at) })}
+                  onClick={(e) => { usageTrigger.current = e.currentTarget; setUsageId(row.build_id); }}>{t("knowledgeBases.graph.usage")}</Button>
+              </> },
             { key: "actor", header: t("knowledgeBases.graph.actor"), className: "break-all", render: (row) => row.actor_display_name?.trim() || deletedUserLabel() },
           ]} />
+        <GraphUsage trigger={usageTrigger} row={items.find(row => row.build_id === usageId)} onClose={() => setUsageId(undefined)} />
         <OffsetPagination total={total} offset={offset} limit={limit} count={items.length}
           onPageChange={(_, nextOffset) => setOffset(nextOffset)} onPageSizeChange={(size) => { setLimit(size); setOffset(0); }}
           labels={paginationLabels()} ariaLabel={t("knowledgeBases.graph.pagination")} />
