@@ -108,6 +108,8 @@ from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient
 from app.clients.section_map_store import GrepChunkRow, SectionChunkRow, SectionMapStore
 from app.config import get_settings
+from app.mcp import MCP_OUTPUT_SCHEMA_VERSION as MCP_OUTPUT_SCHEMA_VERSION
+from app.mcp.graph_tools import graph_tools
 from app.mcp.profile_scope import (
     ProfileScope,
     check_profile,
@@ -313,7 +315,7 @@ MCP_SERVER_NAME = "production-ready-rag"
 #     guide を外した（rag_chat だけが持つ。#5352）。
 # （版を変えない追加）根拠の場所の source_line_start・source_line_end を、頁の無いテキストの原本
 #     （テキスト・Markdown など）の根拠にも入れた。出力の形は変えない（#5536）。
-MCP_OUTPUT_SCHEMA_VERSION = 47
+# Graph の読み取り専用ツールの追加は既存の応答を変えない。
 # rag_validate_answer の判定の診断（監査が写した原文・返した根拠の ID。#4058）の上限の文字数。
 CLAIM_DIAGNOSTIC_CHARS = 200
 # 根拠の本文の 1 件の上限と、応答の根拠の合計の予算（token の見積もり。3 製品で共通の規則。
@@ -4535,5 +4537,6 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 output_model=GrepOutput,
                 permissions=(ANSWER_READ_PERMISSIONS,),
             ),
+            *graph_tools(http_request),
         ],
     )
