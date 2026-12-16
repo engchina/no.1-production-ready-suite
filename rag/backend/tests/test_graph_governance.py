@@ -80,6 +80,7 @@ def test_only_the_current_draft_can_be_approved(db: Mock) -> None:
     db.revisions.return_value = [row]
     details = store.governance(db.jobs, db.key)
     assert details.draft and not details.published
+    assert "actor_uuid" not in details.history[0].model_dump()
     stale = PublishEdit(item_id=db.key, build_id="b", expected_revision=0)
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, db.key, stale)
@@ -156,7 +157,15 @@ def test_strict_correction_must_preserve_relation_endpoints(
         store._check_types(db.jobs, "b", config, graph)
 
 
-@pytest.mark.parametrize(("shown", "actual"), [("manual", "automatic"), ("automatic", "manual")])
+@pytest.mark.parametrize(
+    ("shown", "actual"),
+    [
+        ("manual", "automatic"),
+        ("automatic", "manual"),
+        ("manual", "manual"),
+        ("automatic", "automatic"),
+    ],
+)
 def test_mode_switch_cannot_change_the_confirmed_action(db: Mock, shown: str, actual: str) -> None:
     head = db.head
     assert head
@@ -174,6 +183,12 @@ def test_mode_switch_cannot_change_the_confirmed_action(db: Mock, shown: str, ac
             edit=GraphEdit(name="確認した修正"),
         )
     )
+    if shown == actual:
+        store.governance(db.jobs, db.key, request)
+        assert db.insert.call_args.args[2]["state"] == (
+            "REVIEW" if actual == "manual" else "PUBLISHED"
+        )
+        return
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, db.key, request)
     db.insert.assert_not_called()

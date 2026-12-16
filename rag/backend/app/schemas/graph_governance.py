@@ -33,7 +33,8 @@ class SaveEdit(PublishEdit):
 class EditRevision(BaseModel):
     revision: int
     state: Literal["REVIEW", "PUBLISHED"]
-    actor_uuid: str
+    actor_uuid: str = Field(exclude=True)
+    actor_display_name: str | None = None
     created_at: UtcDatetime
     edit: GraphEdit
 
