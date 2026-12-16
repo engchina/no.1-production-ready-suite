@@ -136,6 +136,21 @@ def _resolve(
     return [key for key in scope if key in requested]
 
 
+def _verify_snapshot(
+    conn: OracleConnectionProtocol,
+    request: GraphSearchRequest,
+    kb: str | None,
+    keys: list[str],
+    snapshot: AuthorizedGraph,
+) -> None:
+    # 探索中の所属解除・原文の差し替え・公開版の変更は KB の一覧だけでは分からない。
+    # 経路や順位にも影響するため、変わった項目だけを取り除かず結果全体を破棄する。
+    if snapshot != load_authorized_graph(conn, knowledge_base_ids=keys):
+        raise KeyError
+    if keys != _resolve(conn, request, kb):
+        raise KeyError
+
+
 async def _explore(
     request: GraphSearchRequest, operation: Operation, kb: str | None = None
 ) -> ApiResponse[GraphSearchResult]:
@@ -229,6 +244,7 @@ async def _execute_search(
     def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
         keys = _resolve(conn, request, kb)
         graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+        snapshot = graph
         fixed = request.strategy in ("sql", "pgq")
         if fixed:
             if operation != "search" or request.mode == "browse":
@@ -241,9 +257,7 @@ async def _execute_search(
         )
         if fixed:
             result = result.model_copy(update={"strategy": request.strategy})
-        # 複数 KB を読み出す間にプロファイルから外された場合は結果を破棄する。
-        if keys != _resolve(conn, request, kb):
-            raise KeyError
+        _verify_snapshot(conn, request, kb, keys, snapshot)
         return result
 
     return await _read(run)
@@ -312,7 +326,9 @@ async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
             return outcome.result.model_copy(update={"strategy": "select_ai"})
         else:
             reason = "unavailable" if policy else "disabled"
-        return search_graph(current, request).model_copy(update={"fallback_reason": reason})
+        result = search_graph(current, request).model_copy(update={"fallback_reason": reason})
+        _verify_snapshot(conn, request, None, current_keys, current)
+        return result
 
     return await _read(finalize)
 
@@ -347,9 +363,11 @@ async def _semantic(request: GraphSearchRequest) -> ApiResponse[GraphSearchResul
         # ベクトル表の読取に失敗した接続の結果を再利用しない。
         allowed = _resolve(conn, request, None)
         visible = load_authorized_graph(conn, knowledge_base_ids=allowed)
-        if allowed != _resolve(conn, request, None):
-            raise KeyError
-        return search_graph(visible, request).model_copy(update={"fallback_reason": "vector_read"})
+        result = search_graph(visible, request).model_copy(
+            update={"fallback_reason": "vector_read"}
+        )
+        _verify_snapshot(conn, request, None, allowed, visible)
+        return result
 
     def finalize(conn: OracleConnectionProtocol) -> GraphSearchResult:
         current_keys, current, live = load(conn)
@@ -382,8 +400,12 @@ async def _semantic(request: GraphSearchRequest) -> ApiResponse[GraphSearchResul
             except (ValueError, OverflowError):
                 reason = "incompatible"
             else:
-                return search_graph(current, request, ranking=ranking)
-        return search_graph(current, request).model_copy(update={"fallback_reason": reason})
+                result = search_graph(current, request, ranking=ranking)
+                _verify_snapshot(conn, request, None, current_keys, current)
+                return result
+        result = search_graph(current, request).model_copy(update={"fallback_reason": reason})
+        _verify_snapshot(conn, request, None, current_keys, current)
+        return result
 
     try:
         return await _read(finalize)
@@ -401,8 +423,7 @@ async def _export(body: ExportScope, kb: str | None = None) -> ApiResponse[Graph
             result = select_export(graph, body)
         except ExportChanged as exc:
             raise HTTPException(409, "表示している図を読み直してください。") from exc
-        if keys != _resolve(conn, request, kb):
-            raise KeyError
+        _verify_snapshot(conn, request, kb, keys, graph)
         return result
 
     success = False

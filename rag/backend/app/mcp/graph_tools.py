@@ -172,7 +172,11 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
         result.edges = found.edges
         result.paths = found.paths
         result.truncated = found.truncated
-    if not set(keys).issubset(get_profile_scope(conn, profile)):
+    # 対象外のファイルだけが変わっても応答は変えない。
+    current = _within_files(
+        load_authorized_graph(conn, knowledge_base_ids=keys), args.file_selection
+    )
+    if current != graph or not set(keys).issubset(get_profile_scope(conn, profile)):
         raise KeyError
     if estimate_input_tokens(result.model_dump_json()) > SOURCE_TEXT_RESPONSE_BUDGET_TOKENS:
         return Result(partial=graph.partial, truncated=True)

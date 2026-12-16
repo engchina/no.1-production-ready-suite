@@ -55,6 +55,21 @@ class Trial:
         ):
             raise BuildConflict
 
+    def renew(self, conn: OracleConnectionProtocol) -> None:
+        # 期限切れや、別の試行が取得したリースを復活させない。
+        if (
+            _execute_count(
+                conn,
+                """UPDATE rag_kb_graph_trials
+               SET lease_until=SYSTIMESTAMP+NUMTODSINTERVAL(15,'MINUTE')
+               WHERE knowledge_base_id=:kb AND build_id=:id AND actor_uuid=:actor
+               AND state='RUNNING' AND lease_token=:token AND lease_until>SYSTIMESTAMP""",
+                {"kb": self.kb, "id": self.id, "actor": self.actor, "token": self.token},
+            )
+            != 1
+        ):
+            raise BuildConflict
+
     def finish(self, conn: OracleConnectionProtocol, *, success: bool) -> None:
         if (
             _execute_count(
@@ -62,7 +77,7 @@ class Trial:
                 """UPDATE rag_kb_graph_trials SET state=:state,
             lease_until=NULL,lease_token=NULL,finished_at=SYSTIMESTAMP
             WHERE knowledge_base_id=:kb AND build_id=:id AND actor_uuid=:actor
-            AND state='RUNNING' AND lease_token=:token""",
+            AND state='RUNNING' AND lease_token=:token AND lease_until>SYSTIMESTAMP""",
                 {
                     "kb": self.kb,
                     "id": self.id,
