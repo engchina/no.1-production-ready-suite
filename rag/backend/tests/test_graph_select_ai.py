@@ -1,5 +1,6 @@
 """有界の経路候補のみ採用し、原文や生成文を実行文へ流さない。"""
 
+from collections.abc import Callable
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -229,26 +230,26 @@ def test_plan_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
     take = Mock(side_effect=[1, 0])
     monkeypatch.setattr(quota, "_execute_count", take)
     assert not plan.policy_for(["kb"])
-    assert not plan._reserve(conn, _POLICY, 10)
+    assert not plan._reserve(conn, _POLICY, 10, validate=lambda: True)
     settings.graph_select_ai_hourly_calls = 2
     assert plan.policy_for(["kb"]) == _POLICY
     assert not plan.policy_for(["kb", "other"])
     assert not plan.policy_for(["other"])
-    assert not plan._reserve(conn, _POLICY, 1)
+    assert not plan._reserve(conn, _POLICY, 1, validate=lambda: True)
     write.assert_not_called()
-    assert plan._reserve(conn, _POLICY, 10)
+    assert plan._reserve(conn, _POLICY, 10, validate=lambda: True)
     conn.commit.assert_called_once()
     assert "EXCLUSIVE MODE" in write.call_args_list[0].args[1]
     assert "SYSTIMESTAMP - INTERVAL '1' HOUR" in write.call_args_list[1].args[1]
     assert take.call_args.args[2] == {"max_calls": 2}
-    assert not plan._reserve(conn, _POLICY, 10)
+    assert not plan._reserve(conn, _POLICY, 10, validate=lambda: True)
     conn.rollback.assert_called_once()
     settings.graph_select_ai_policy_json = "{}"
-    assert not plan._reserve(conn, _POLICY, 10)
+    assert not plan._reserve(conn, _POLICY, 10, validate=lambda: True)
     assert take.call_count == 2
 
 
-@pytest.mark.parametrize("elapsed", [1, 2, 3])
+@pytest.mark.parametrize("elapsed", [1, 2, 3, 4])
 def test_deadline_during_reservation(monkeypatch: pytest.MonkeyPatch, elapsed: int) -> None:
     from app.clients import graph_plan_quota as quota
 
@@ -256,9 +257,9 @@ def test_deadline_during_reservation(monkeypatch: pytest.MonkeyPatch, elapsed: i
     monkeypatch.setattr(quota, "monotonic", Mock(side_effect=[0] * elapsed + [10]))
     monkeypatch.setattr(quota, "_execute", Mock())
     monkeypatch.setattr(quota, "_execute_count", Mock(return_value=1))
-    assert not quota.reserve_plan_call(conn, 1, 10)
-    assert conn.commit.call_count == int(elapsed == 3)
-    assert conn.rollback.call_count == int(elapsed != 3)
+    assert not quota.reserve_plan_call(conn, 1, 10, validate=lambda: True)
+    assert conn.commit.call_count == int(elapsed == 4)
+    assert conn.rollback.call_count == int(elapsed != 4)
 
 
 def test_uncertain_reservation_never_retries(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -269,7 +270,7 @@ def test_uncertain_reservation_never_retries(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(quota, "_execute", Mock())
     monkeypatch.setattr(quota, "_execute_count", Mock(return_value=1))
     with pytest.raises(ConnectionError):
-        quota.reserve_plan_call(conn, 1, float("inf"))
+        quota.reserve_plan_call(conn, 1, float("inf"), validate=lambda: True)
     conn.commit.assert_called_once()
     conn.rollback.assert_called_once()
 
@@ -360,10 +361,10 @@ def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) ->
     req = GraphSearchRequest(question="合成", strategy="select_ai")
     if case == "timeout":
         with pytest.raises(TimeoutError):
-            asyncio.run(plan.generate(Mock(), req, _POLICY))
+            asyncio.run(plan.generate(Mock(), req, _POLICY, still_current=lambda conn: True))
         result = None
     else:
-        result = asyncio.run(plan.generate(Mock(), req, _POLICY))
+        result = asyncio.run(plan.generate(Mock(), req, _POLICY, still_current=lambda conn: True))
     connect.assert_called_once()
     if case == "connect":
         generate.assert_not_called()
@@ -373,3 +374,84 @@ def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) ->
         conn.close.assert_called_once()
         assert conn.call_timeout == 0
     assert result is (generate.return_value if case == "success" else None)
+
+
+@pytest.mark.parametrize("change", ["none", "profile", "build", "source", "policy"])
+async def test_recheck_under_quota_lock(monkeypatch: pytest.MonkeyPatch, change: str) -> None:
+    from fastapi import HTTPException
+
+    from app.api.routes import graph_search as api
+    from app.clients import graph_plan_quota as quota
+    from app.rag import graph_plan as plan
+
+    settings = SimpleNamespace(
+        graph_select_ai_timeout_seconds=10,
+        graph_select_ai_hourly_calls=1,
+        graph_select_ai_policy_json=_POLICY.model_dump_json(),
+    )
+    conn = Mock(call_timeout=0)
+    events: list[str] = []
+    original = _graph()
+
+    def execute(c: object, sql: str, params: object) -> None:
+        assert c is conn
+        if "LOCK TABLE" in sql:
+            events.append("locked")
+            if change == "policy":
+                settings.graph_select_ai_policy_json = "{}"
+
+    def scope(c: object, profile_id: str) -> dict[str, str]:
+        if change == "profile" and "locked" in events:
+            raise KeyError
+        return {"kb": "KB"}
+
+    def visible(c: object, *, knowledge_base_ids: list[str]) -> SimpleNamespace:
+        assert knowledge_base_ids == ["kb"]
+        if "locked" not in events:
+            return original
+        if c is conn:
+            events.append("checked")
+        current = _graph()
+        if change == "build":
+            for item in [*current.nodes, *current.edges]:
+                item.build_id = "new"
+        if change == "source":
+            current.nodes[-1].evidence[0].text = "変更後"
+        return current
+
+    async def transaction(fn: Callable[[object], object]) -> object:
+        return fn(Mock())
+
+    client = Mock(open_dedicated_connection=Mock(return_value=conn), _run_transaction=transaction)
+    monkeypatch.setattr(plan, "OracleClient", lambda: client)
+    monkeypatch.setattr(api, "OracleClient", lambda: client)
+    monkeypatch.setattr(plan, "get_settings", lambda: settings)
+    monkeypatch.setattr(api, "get_profile_scope", scope)
+    monkeypatch.setattr(api, "load_authorized_graph", visible)
+    monkeypatch.setattr(quota, "_execute", execute)
+    take = Mock(return_value=1)
+    monkeypatch.setattr(quota, "_execute_count", take)
+    monkeypatch.setattr(ai, "_ready", lambda *_: True)
+    generate = Mock(return_value=_SQL)
+    monkeypatch.setattr(ai, "_generate", generate)
+    req = GraphSearchRequest(
+        profile_id="p", kb_ids=["kb"], strategy="select_ai", question="起点からの経路"
+    )
+    if change == "profile":
+        with pytest.raises(HTTPException) as err:
+            await api._plan(req)
+        assert err.value.status_code == 404
+    else:
+        response = await api._plan(req)
+        assert response.data
+        assert response.data.fallback_reason == (None if change == "none" else "changed")
+        assert events == ["locked", "checked"]
+    assert take.call_count == conn.commit.call_count == generate.call_count == int(change == "none")
+    assert conn.rollback.call_count == int(change != "none")
+
+
+@pytest.mark.parametrize("code", ["ORA-00054", "ORA-30006"])
+def test_reservation_lock_conflict_is_not_a_usage_limit(db: Mock, code: str) -> None:
+    outcome = _search(_graph(), reserve=Mock(side_effect=RuntimeError(code)))
+    assert outcome.fallback_reason == "unavailable" and outcome.model_calls == 0
+    assert db.call_count == 1

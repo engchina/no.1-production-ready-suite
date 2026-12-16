@@ -1,5 +1,6 @@
 """Select AI 専用接続で、生成前にアプリケーション全体の直近 1 時間の利用枠を確保する。"""
 
+from collections.abc import Callable
 from time import monotonic
 
 from app.clients.oracle import OracleConnectionProtocol, _execute, _execute_count
@@ -11,7 +12,9 @@ CREATE TABLE rag_global_graph_plan_calls (
 """.strip()
 
 
-def reserve_plan_call(conn: OracleConnectionProtocol, limit: int, deadline: float) -> bool:
+def reserve_plan_call(
+    conn: OracleConnectionProtocol, limit: int, deadline: float, *, validate: Callable[[], bool]
+) -> bool:
     """呼び出しを再試行せず、確定が不明な場合も生成に進まない。"""
     if limit <= 0 or monotonic() >= deadline:
         return False
@@ -27,6 +30,10 @@ def reserve_plan_call(conn: OracleConnectionProtocol, limit: int, deadline: floa
             WHERE reserved_at <= SYSTIMESTAMP - INTERVAL '1' HOUR""",
             {},
         )
+        # 待機中に失効した要求は枠を使わない。ロック内ではモデルを呼ばない。
+        if not validate() or monotonic() >= deadline:
+            conn.rollback()
+            return False
         count = _execute_count(
             conn,
             """INSERT INTO rag_global_graph_plan_calls (reserved_at)

@@ -92,7 +92,17 @@ class GraphEvidence(BaseModel):
     text: str
 
 
+class DescriptionRange(BaseModel):
+    """公開済みの説明と完全に一致する原文の範囲。Unicode コードポイントで終端を含まない。"""
+
+    model_config = ConfigDict(frozen=True)
+    source_id: str
+    start: int
+    end: int
+
+
 class GraphSearchResult(BaseModel):
+    description_ranges: dict[str, DescriptionRange] = Field(default_factory=dict)
     _timed_out: bool = False
     fingerprints: dict[str, str] = Field(default_factory=dict)
     elapsed_ms: int = 0

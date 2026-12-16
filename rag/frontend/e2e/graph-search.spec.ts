@@ -13,7 +13,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -59,6 +59,12 @@ async function setupGraphSearch(page: Page) {
       element_ids: ["01"], text: "企画部の担当者 A は研修計画を作成し、申請書を提出します。" },
     { id: "s_" + "2".repeat(64), kb_id: "kb-B", build_id: "build-b", document_id: "doc-B", chunk_set_id: "v2", chunk_id: "02",
       element_ids: ["02"], text: "研修計画は月次報告を参照します。" }].slice(0, second ? 2 : 1);
+    if (scenario.multiSource && second) {
+      evidence[0].document_id = evidence[1].document_id;
+      const extra = { ...evidence[1], id: "s_" + "3".repeat(64), chunk_id: "03", text: "別の原文" };
+      evidence.push(extra);
+      nodes[6].evidence_ids = [...nodes[6].evidence_ids, extra.id];
+    }
     if (more && (body.cursor === "continue" || body.items?.n9)) {
       // 続きのページでは最初のページだけにある点と線を返さない。
       if (body.cursor === "continue") {
@@ -925,4 +931,84 @@ test("種類が多い場合も図の高さを保ち、凡例の最後までキ�
   await full.click();
   await expect(full).toBeFocused();
   await expectNoPageOverflow(page);
+});
+test("全画面の一覧と経路では右の詳細と下端をそろえ、長い結果だけをスクロールする", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.many = true;
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 1080 });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "全体を表示" }).click();
+  const full = root.getByTestId("graph-fullscreen");
+  await full.click();
+  await expect(root.locator("[data-graph-screen]")).toBeVisible();
+  for (const title of ["一覧", "経路"]) {
+    await root.getByRole("tab", { name: title, exact: true }).click();
+    await expect(root.locator("#graph-type")).toBeVisible();
+    const list = root.locator(".pr-graph-workspace [data-list-scroll-region]");
+    await expect.poll(() => list.evaluate((el) => Math.abs(window.innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(48);
+    if (!isMobile) {
+      const details = root.locator(".pr-graph-inspector");
+      await expect.poll(() => details.evaluate((el) => Math.abs(window.innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(36);
+    }
+    await list.focus();
+    await list.press("End");
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect(full).toBeInViewport();
+  }
+  await full.click();
+  await expect(root.locator("[data-graph-screen]")).toHaveCount(0);
+  await expect(full).toBeFocused();
+  const list = root.locator(".pr-graph-workspace [data-list-scroll-region]");
+  await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThan(480);
+  await expectNoPageOverflow(page);
+});
+
+test("出典と関係の絞り込みを図・一覧・経路・詳細で共有する", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  scenario.multiSource = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("合成の質問");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  const graph = page.getByTestId("semantic-graph-canvas");
+  const relations = page.getByTestId("semantic-graph-edge-kinds");
+  const legend = relations.getByRole("button", { name: /所属/ });
+  await expect(graph).toHaveAttribute("data-graph-nodes", "8");
+  await legend.press("Space");
+  await expect(legend).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("tab", { name: "経路", exact: true }).click();
+  await expect(page.getByText("経路 1", { exact: true })).toHaveCount(0);
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  const list = page.locator(".pr-graph-workspace [data-list-scroll-region]");
+  await expect(list.getByText(/所属/)).toHaveCount(0);
+  await list.getByRole("button", { name: /企画部/ }).first().click();
+  await expect(page.getByRole("tab", { name: /関係.*0/ })).toBeVisible();
+  if (isMobile) await page.keyboard.press("Escape");
+  const filters = page.getByRole("button", { name: /出典と関係で絞り込む/ });
+  await filters.click();
+  await page.locator("#graph-source-document").click();
+  await page.getByRole("option", { name: /ナレッジベース B.*doc-B/ }).click();
+  await page.locator("#graph-source-chunk").click();
+  await page.getByRole("option", { name: /02.*doc-B/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(list.getByRole("button")).toHaveCount(3);
+  await expect(list).not.toContainText("ナレッジベース A");
+  const ready = page.waitForEvent("download");
+  await page.getByRole("button", { name: "表示範囲を出力" }).click();
+  const output = JSON.parse(await readFile(await (await ready).path(), "utf8"));
+  expect(output.evidence.map((e: { chunk_id: string }) => e.chunk_id)).toEqual(["02"]);
+  expect(output.nodes.find((n: { id: string }) => n.id === "n6").evidence_ids).toEqual([output.evidence[0].id]);
+  await page.getByRole("tab", { name: "関係図", exact: true }).click();
+  await expect(graph).toHaveAttribute("data-graph-nodes", "2");
+  await filters.click();
+  await page.getByRole("button", { name: "出典と関係の絞り込みを解除" }).click();
+  await page.keyboard.press("Escape");
+  await expect(graph).toHaveAttribute("data-graph-nodes", "8");
+  await expect(legend).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("tab", { name: "経路", exact: true }).click();
+  await expect(page.getByText("経路 1", { exact: true })).toBeVisible();
+  await expectNoPageOverflow(page);
+  expect(calls.map((call) => call.path)).toEqual(["/api/graph/search", "/api/graph/export"]);
 });
