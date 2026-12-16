@@ -107,6 +107,7 @@ class _Index:
     nodes: dict[str, GraphNode] = field(default_factory=dict)
     edges: dict[str, GraphEdge] = field(default_factory=dict)
     evidence: dict[str, GraphEvidence] = field(default_factory=dict)
+    aliases: dict[str, tuple[str, ...]] = field(default_factory=dict)
     adjacent: dict[str, list[tuple[str, str]]] = field(default_factory=lambda: defaultdict(list))
 
     def _refs(self, item: Item) -> list[str]:
@@ -148,6 +149,7 @@ class _Index:
             key = _id(node, "n", node.item_id)
             if key in self.nodes:
                 raise ValueError("実体の識別子が重複しています。")
+            self.aliases[key] = tuple(getattr(node, "aliases", ()))
             self.nodes[key] = GraphNode.model_validate(
                 dict(
                     id=key,
@@ -225,14 +227,15 @@ class _Index:
         for key, node in self.nodes.items():
             if monotonic() >= deadline:
                 raise TimeoutError
-            label = _normalize(node.label)
-            overlap = score(label)
-            if label == question:
+            labels = [_normalize(name) for name in (node.label, *self.aliases[key])]
+            overlap = max(score(label) for label in labels)
+            if question in labels:
                 level = 0
-            elif (
+            elif any(
                 label
                 and label in question
                 and (not label.isascii() or label in terms or " " in label)
+                for label in labels
             ):
                 level = 1
             elif overlap:

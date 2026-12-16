@@ -1,0 +1,163 @@
+"""公開版と原文の認可を確認してから修正を追記する。"""
+
+from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
+from app.clients.graph_config_store import _settings
+from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.oracle import (
+    _execute,
+    _fetch_all,
+    _fetch_one,
+    _int_value,
+    _json_bind,
+    _json_input_sizes,
+    _json_loads,
+)
+from app.rag.graph_build_config import GraphBuildConfig
+from app.rag.graph_search import _id
+from app.rag.graph_source_evidence import GraphSourceScope
+from app.rag.graph_type_policy import Entity, Relation, review_types
+from app.schemas.graph_governance import (
+    EditRevision,
+    EditType,
+    Governance,
+    GraphEdit,
+    PublishEdit,
+    SaveEdit,
+)
+
+
+def _target(graph: AuthorizedGraph, key: str) -> int:
+    for item in graph.nodes if key.startswith("n_") else graph.edges:
+        if _id(item, key[0], item.item_id) == key:
+            return item.item_id
+    raise KeyError
+
+
+def _check_types(
+    jobs: GraphJobs, build: str, config: GraphBuildConfig, original: AuthorizedGraph
+) -> None:
+    # 端点を変える訂正が、読めない関係を含む厳格な型制約を壊さないよう全件確認する。
+    total = _fetch_one(
+        jobs.conn,
+        """SELECT
+        (SELECT COUNT(*) FROM rag_kb_graph_nodes WHERE knowledge_base_id=:kb AND build_id=:job)
+        +(SELECT COUNT(*) FROM rag_kb_graph_edges WHERE knowledge_base_id=:kb AND build_id=:job)
+        AS n FROM dual""",
+        {"kb": jobs.kb_id, "job": build},
+    )
+    if not total or _int_value(total["n"]) != len(original.nodes) + len(original.edges):
+        raise BuildConflict
+    graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000))
+    if graph.partial or len(graph.nodes) != len(original.nodes):
+        raise BuildConflict
+    scope = GraphSourceScope(None, jobs.kb_id, build, "published", "published", 1)
+    review = review_types(
+        scope,
+        config,
+        [Entity(scope, n.item_id, n.type_name) for n in graph.nodes],
+        [Relation(scope, e.item_id, e.type_name, e.source_id, e.target_id) for e in graph.edges],
+    )
+    if not all(d.allowed for d in (*review.entities.values(), *review.relations.values())):
+        raise BuildConflict
+
+
+def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) -> Governance:
+    if not jobs.active:
+        raise KeyError
+    head = _head(jobs.conn, jobs.kb_id)
+    if not head:
+        raise KeyError
+    config = _settings(head).config
+    latest = _settings(
+        {
+            "revision": head["latest_revision"],
+            "config_json": head["latest_json"],
+            "config_digest": head["latest_digest"],
+        }
+    ).config
+    build = str(head["build_id"])
+    if request and (request.build_id != build or request.item_id != key):
+        raise BuildConflict
+    graph = _read(jobs.conn, jobs.kb_id, {}, _Budget(2000), original=True)
+    target = _target(graph, key)
+    kind = key[0]
+    args: dict[str, object] = {"kb": jobs.kb_id, "job": build, "kind": kind, "item": target}
+    rows = _fetch_all(
+        jobs.conn,
+        """SELECT revision,state,actor_uuid,
+        SYS_EXTRACT_UTC(created_at) AS created_at,edit_json
+        FROM rag_kb_graph_edits WHERE knowledge_base_id=:kb AND build_id=:job
+            AND item_kind=:kind AND item_id=:item
+        ORDER BY revision DESC FETCH FIRST 50 ROWS ONLY""",
+        args,
+    )
+    history = [
+        EditRevision.model_validate({**r, "edit": _json_loads(r["edit_json"])}) for r in rows
+    ]
+    revision = history[0].revision if history else 0
+    draft = history[0].edit if history and history[0].state == "REVIEW" else None
+    active = _fetch_one(
+        jobs.conn,
+        """SELECT edit_json FROM rag_kb_graph_edits
+        WHERE knowledge_base_id=:kb AND build_id=:job AND item_kind=:kind AND item_id=:item
+            AND state='PUBLISHED' ORDER BY revision DESC FETCH FIRST 1 ROW ONLY""",
+        args,
+    )
+    published = GraphEdit.model_validate(_json_loads(active["edit_json"])) if active else None
+    mapped = config.entity_mappings if kind == "n" else config.relation_mappings
+    aliases = {m.source for m in mapped}
+    definitions = config.entity_types if kind == "n" else config.relation_types
+    types = [EditType(id=t.id, name=t.name) for t in definitions if t.id not in aliases]
+    if request is None:
+        return Governance(
+            build_id=build,
+            revision=revision,
+            publication=latest.publication,
+            item_id=key,
+            kind="node" if kind == "n" else "edge",
+            types=types,
+            published=published,
+            draft=draft,
+            history=history,
+        )
+    jobs._writing()
+    if request.expected_revision != revision:
+        raise BuildConflict
+    edit = request.edit if isinstance(request, SaveEdit) else draft
+    if (
+        not edit
+        or (kind == "n" and edit.hidden)
+        or (kind == "e" and (edit.name or edit.aliases))
+        or (edit.type_id and edit.type_id not in {t.id for t in types})
+        or len(set(edit.aliases)) != len(edit.aliases)
+    ):
+        raise BuildConflict
+    state = (
+        "REVIEW"
+        if isinstance(request, SaveEdit) and latest.publication == "manual"
+        else "PUBLISHED"
+    )
+    _execute(
+        jobs.conn,
+        """INSERT INTO rag_kb_graph_edits
+        (knowledge_base_id,build_id,item_kind,item_id,revision,state,actor_uuid,edit_json)
+        VALUES (:kb,:job,:kind,:item,:rev,:state,:actor,:payload)""",
+        {
+            **args,
+            "rev": revision + 1,
+            "state": state,
+            "actor": jobs.actor,
+            "payload": _json_bind(edit.model_dump(mode="json")),
+        },
+        input_sizes=_json_input_sizes("payload"),
+    )
+    if (
+        config.mode == "strict"
+        and state == "PUBLISHED"
+        and (
+            edit.type_id != (published.type_id if published else None)
+            or (published and published.hidden and not edit.hidden)
+        )
+    ):
+        _check_types(jobs, build, config, graph)
+    return governance(jobs, key)

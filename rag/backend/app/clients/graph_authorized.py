@@ -24,6 +24,7 @@ from app.clients.oracle import (
     _with_tenant_bind,
 )
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
+from app.schemas.graph_governance import GraphEdit
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,7 @@ class _Item:
 class AuthorizedNode(_Item):
     title: str
     color_role: str
+    aliases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,9 @@ def _head(connection: OracleConnectionProtocol, kb: str) -> dict[str, object] | 
     return _fetch_one(
         connection,
         f"""SELECT k.name,h.build_id,h.generation,
+        (SELECT COUNT(*) FROM rag_kb_graph_edits changes
+         WHERE changes.knowledge_base_id=h.knowledge_base_id AND changes.build_id=h.build_id
+           AND changes.state='PUBLISHED') AS edit_count,
         c.revision,c.config_json,c.config_digest,latest.revision AS latest_revision,
         latest.config_json AS latest_json,latest.config_digest AS latest_digest
         FROM rag_knowledge_bases k
@@ -167,8 +172,12 @@ def _rows(
             COUNT(r.chunk_id) OVER (PARTITION BY g.{kind}_id) AS visible_count,
             JSON_VALUE(g.{kind}_json,'$.type_id') AS type_id,
             JSON_VALUE(g.{kind}_json,'$.type_name') AS type_name,
-            e.row_id,e.chunk_pk,e.element_ids,e.text_sha256,r.*
+            e.row_id,e.chunk_pk,e.element_ids,e.text_sha256,correction.edit_json,r.*
         FROM rag_kb_graph_{kind}s g
+        OUTER APPLY (SELECT edit_json FROM rag_kb_graph_edits v
+            WHERE v.knowledge_base_id=g.knowledge_base_id AND v.build_id=g.build_id
+            AND v.item_kind='{"e" if edge else "n"}' AND v.item_id=g.{kind}_id
+            AND v.state='PUBLISHED' ORDER BY v.revision DESC FETCH FIRST 1 ROW ONLY) correction
         CROSS APPLY JSON_TABLE(g.{kind}_json,'$.evidence[*]' COLUMNS (
             seq FOR ORDINALITY, row_id NUMBER PATH '$.row_id',chunk_pk NUMBER PATH '$.chunk_pk',
             doc VARCHAR2(256) PATH '$.document_id', ver VARCHAR2(256) PATH '$.chunk_set_id',
@@ -209,7 +218,12 @@ class _Budget:
 
 
 def _read(
-    connection: OracleConnectionProtocol, kb: str, filters: Mapping[str, str], budget: _Budget
+    connection: OracleConnectionProtocol,
+    kb: str,
+    filters: Mapping[str, str],
+    budget: _Budget,
+    *,
+    original: bool = False,
 ) -> AuthorizedGraph:
     head = _head(connection, kb)
     if not head:
@@ -226,6 +240,9 @@ def _read(
             }
         )
         roles.update(latest.display.for_types(latest.config))
+    type_names = {
+        t.id: t.name for t in (*settings.config.entity_types, *settings.config.relation_types)
+    }
     build = str(head["build_id"])
     nodes: dict[int, AuthorizedNode] = {}
     edges = []
@@ -246,6 +263,14 @@ def _read(
                 continue
             type_id = str(row["type_id"]) if row["type_id"] else None
             type_name = str(row["type_name"]) if row["type_name"] else None
+            edit = GraphEdit()
+            if not original and row.get("edit_json") is not None:
+                edit = GraphEdit.model_validate(_json_loads(row["edit_json"]))
+                if edit.hidden:
+                    continue
+                if edit.type_id:
+                    type_id = edit.type_id
+                    type_name = type_names[type_id]
             name = str(head["name"])
             if not edge and row["title"]:
                 nodes[key] = AuthorizedNode(
@@ -256,8 +281,9 @@ def _read(
                     type_id,
                     type_name,
                     refs,
-                    str(row["title"]),
+                    edit.name or str(row["title"]),
                     roles.get(type_id or "", "primary"),
+                    tuple(edit.aliases),
                 )
             elif edge:
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])
@@ -266,7 +292,12 @@ def _read(
                         AuthorizedEdge(kb, name, build, key, type_id, type_name, refs, src, tgt)
                     )
     current = _head(connection, kb)
-    if not current or current["generation"] != head["generation"] or current["build_id"] != build:
+    if (
+        not current
+        or current["generation"] != head["generation"]
+        or current["build_id"] != build
+        or current.get("edit_count") != head.get("edit_count")
+    ):
         return AuthorizedGraph((), (), True)
     return AuthorizedGraph(tuple(nodes.values()), tuple(edges), False)
 

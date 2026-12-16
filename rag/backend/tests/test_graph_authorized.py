@@ -176,3 +176,18 @@ def test_sql_filters_member_source_tenant_and_version_before_budget(
     assert "NVL(member_doc.duplicate_of_document_id,member_doc.document_id)" in sql
     assert "r.chunk_set_id=e.ver" in sql and "s.is_active=1" in sql
     assert sql.index("visible_count=ref_count") < sql.index("FETCH FIRST :row_limit")
+
+
+def test_hidden_edge_and_revision_during_read(db: Mock) -> None:
+    db.rows.side_effect = [
+        [_row(1, edit_json={"name": "訂正", "aliases": ["別名"]}), _row(2)],
+        [_row(11, source_id=1, target_id=2, edit_json={"hidden": True})],
+    ]
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
+    assert graph.nodes[0].title == "訂正" and graph.nodes[0].aliases == ("別名",)
+    assert not graph.edges
+    head = db.head.return_value
+    db.head.side_effect = [dict(head, edit_count=1), dict(head, edit_count=2)]
+    db.rows.side_effect = [[_row(1)], []]
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
+    assert not graph.nodes and graph.partial

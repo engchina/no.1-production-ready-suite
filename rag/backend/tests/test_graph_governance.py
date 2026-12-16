@@ -1,0 +1,109 @@
+"""Graph 修正の公開境界、版の照合と対象範囲。"""
+
+from datetime import UTC, datetime
+from unittest.mock import Mock
+
+import pytest
+
+from app.clients import graph_governance as store
+from app.clients.graph_authorized import AuthorizedGraph, AuthorizedNode, Evidence
+from app.clients.graph_job_store import BuildConflict
+from app.rag.graph_build_config import GraphBuildConfig, GraphDisplayConfig
+from app.rag.graph_search import _id, search_graph
+from app.schemas.graph_config import GraphConfigData
+from app.schemas.graph_governance import GraphEdit, PublishEdit, SaveEdit
+from app.schemas.graph_search import GraphSearchRequest
+from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+
+
+@pytest.mark.parametrize(("method", "suffix"), [("GET", ""), ("POST", ""), ("POST", "/publish")])
+def test_only_managers_can_review(method: str, suffix: str) -> None:
+    endpoint = "/knowledge-bases/{knowledge_base_id}/graph/governance" + suffix
+    assert permission_for_route(method, endpoint) == frozenset({KNOWLEDGE_BASES_MANAGE})
+
+
+def _node() -> AuthorizedNode:
+    evidence = Evidence("doc", "v", "c", "原文", (), 1, 1)
+    return AuthorizedNode(
+        "kb", "合成 KB", "b", 1, None, None, (evidence,), "修正名", "primary", ("別名",)
+    )
+
+
+def test_alias_is_searchable_without_replacing_the_source() -> None:
+    graph = AuthorizedGraph((_node(),), (), False)
+    result = search_graph(graph, GraphSearchRequest(question="別名", mode="entity"))
+    assert result.nodes[0].label == "修正名"
+    assert result.evidence[0].text == "原文"
+
+
+@pytest.fixture
+def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    state = Mock()
+    config = GraphConfigData(
+        config=GraphBuildConfig(schema_version=1, mode="automatic", publication="manual"),
+        display=GraphDisplayConfig(),
+        revision=1,
+        display_revision=0,
+    )
+    head = {
+        "revision": 1,
+        "config_json": config.model_dump_json(),
+        "config_digest": config.config.digest,
+        "latest_revision": 1,
+        "latest_json": config.model_dump_json(),
+        "latest_digest": config.config.digest,
+        "build_id": "b",
+    }
+    monkeypatch.setattr(store, "_head", Mock(return_value=head))
+    monkeypatch.setattr(store, "_read", Mock(return_value=AuthorizedGraph((_node(),), (), False)))
+    monkeypatch.setattr(store, "_fetch_all", state.revisions)
+    monkeypatch.setattr(store, "_fetch_one", state.visible)
+    monkeypatch.setattr(store, "_execute", state.insert)
+    state.visible.return_value = None
+    state.revisions.return_value = []
+    state.jobs.kb_id = "kb"
+    state.key = _id(_node(), "n", 1)
+    return state
+
+
+def test_only_the_current_draft_can_be_approved(db: Mock) -> None:
+    row = {
+        "revision": 1,
+        "created_at": datetime.now(UTC),
+        "actor_uuid": "a",
+        "state": "REVIEW",
+        "edit_json": {"name": "下書き"},
+    }
+    db.revisions.return_value = [row]
+    details = store.governance(db.jobs, db.key)
+    assert details.draft and not details.published
+    stale = PublishEdit(item_id=db.key, build_id="b", expected_revision=0)
+    with pytest.raises(BuildConflict):
+        store.governance(db.jobs, db.key, stale)
+    db.insert.assert_not_called()
+    store.governance(db.jobs, db.key, stale.model_copy(update={"expected_revision": 1}))
+    args = db.insert.call_args.args[2]
+    assert args["state"] == "PUBLISHED" and args["rev"] == 2 and args["item"] == 1
+
+
+def test_edit_does_not_publish_or_accept_another_build(db: Mock) -> None:
+    request = SaveEdit(
+        item_id=db.key, build_id="other", expected_revision=0, edit=GraphEdit(name="下書き")
+    )
+    with pytest.raises(BuildConflict):
+        store.governance(db.jobs, db.key, request)
+    with pytest.raises(KeyError):
+        store.governance(db.jobs, _id(_node(), "n", 9))
+    db.insert.assert_not_called()
+    store.governance(db.jobs, db.key, request.model_copy(update={"build_id": "b"}))
+    assert db.insert.call_args.args[2]["state"] == "REVIEW"
+
+
+@pytest.mark.parametrize(
+    "edit", [GraphEdit(type_id="unknown"), GraphEdit(hidden=True), GraphEdit(aliases=["a", "a"])]
+)
+def test_invalid_edit_is_not_written(db: Mock, edit: GraphEdit) -> None:
+    request = SaveEdit(item_id=db.key, build_id="b", expected_revision=0, edit=edit)
+    with pytest.raises(BuildConflict):
+        store.governance(db.jobs, db.key, request)
+    db.insert.assert_not_called()
