@@ -1,0 +1,298 @@
+"""公開中の各 KB を現在読める原文で絞る。順位付けや経路探索にはこの結果だけを渡す。"""
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from hashlib import sha256
+from itertools import groupby
+
+from rag_parser_core.extraction import is_derived_content
+
+from app.clients.graph_config_store import _settings
+from app.clients.oracle import (
+    OracleConnectionProtocol,
+    _classification_where,
+    _document_chunk_view_from_row,
+    _fetch_all,
+    _fetch_one,
+    _int_value,
+    _json_loads,
+    _oracle_access_predicate_sql,
+    _oracle_knowledge_base_access_predicate_sql,
+    _oracle_search_answer_profile_access_predicates,
+    _with_search_answer_profile_scope_bind,
+    _with_tenant_bind,
+)
+from app.rag.search_answer_profile_config import parse_search_answer_profile_config
+
+
+@dataclass(frozen=True)
+class Evidence:
+    document_id: str
+    chunk_set_id: str
+    chunk_id: str
+    text: str
+    element_ids: tuple[str, ...]
+    row_id: int
+    chunk_pk: int
+
+
+@dataclass(frozen=True)
+class _Item:
+    knowledge_base_id: str
+    knowledge_base_name: str
+    build_id: str
+    item_id: int
+    type_id: str | None
+    type_name: str | None
+    evidence: tuple[Evidence, ...]
+
+
+@dataclass(frozen=True)
+class AuthorizedNode(_Item):
+    title: str
+    color_role: str
+
+
+@dataclass(frozen=True)
+class AuthorizedEdge(_Item):
+    source_id: int
+    target_id: int
+
+
+@dataclass(frozen=True)
+class AuthorizedGraph:
+    nodes: tuple[AuthorizedNode, ...]
+    edges: tuple[AuthorizedEdge, ...]
+    partial: bool
+
+
+def get_profile_scope(connection: OracleConnectionProtocol, profile_id: str) -> dict[str, str]:
+    access = " AND ".join(_oracle_search_answer_profile_access_predicates(alias="p"))
+    profile = _fetch_one(
+        connection,
+        f"""SELECT p.profile_config,p.tenant_id_hash
+        FROM rag_search_answer_profiles p WHERE p.search_answer_profile_id=:profile_id
+        AND p.status='ACTIVE' AND {access}""",
+        _with_search_answer_profile_scope_bind(_with_tenant_bind({"profile_id": profile_id})),
+    )
+    if profile is None:
+        raise KeyError
+    config = parse_search_answer_profile_config(_json_loads(profile["profile_config"]))
+    ids = config.normalized_knowledge_base_ids()
+    if not ids:
+        return {}
+    rows = _fetch_all(
+        connection,
+        f"""SELECT k.knowledge_base_id,k.name FROM rag_knowledge_bases k
+        JOIN JSON_TABLE(:ids,'$[*]' COLUMNS (kb VARCHAR2(256) PATH '$')) x
+            ON k.knowledge_base_id=x.kb
+        WHERE k.status='ACTIVE' AND DECODE(k.tenant_id_hash,:tenant,1,0)=1
+        AND {_oracle_knowledge_base_access_predicate_sql(alias="k")}""",
+        _with_tenant_bind({"ids": json.dumps(ids), "tenant": profile["tenant_id_hash"]}),
+    )
+    names = {str(r["knowledge_base_id"]): str(r["name"]) for r in rows}
+    return {key: names[key] for key in ids if key in names}
+
+
+def _head(connection: OracleConnectionProtocol, kb: str) -> dict[str, object] | None:
+    return _fetch_one(
+        connection,
+        f"""SELECT k.name,h.build_id,h.generation,
+        c.revision,c.config_json,c.config_digest,latest.revision AS latest_revision,
+        latest.config_json AS latest_json,latest.config_digest AS latest_digest
+        FROM rag_knowledge_bases k
+        JOIN rag_kb_graph_heads h ON h.knowledge_base_id=k.knowledge_base_id
+        JOIN rag_kb_graph_builds b ON b.knowledge_base_id=h.knowledge_base_id
+            AND b.build_id=h.build_id AND b.state='PUBLISHED'
+        JOIN rag_kb_graph_configs c ON c.knowledge_base_id=b.knowledge_base_id
+            AND c.revision=b.config_revision
+        CROSS APPLY (SELECT revision,config_json,config_digest FROM rag_kb_graph_configs
+            WHERE knowledge_base_id=k.knowledge_base_id
+            ORDER BY revision DESC FETCH FIRST 1 ROW ONLY) latest
+        WHERE k.knowledge_base_id=:kb AND k.status='ACTIVE'
+        AND {_oracle_knowledge_base_access_predicate_sql(alias="k")}""",
+        _with_tenant_bind({"kb": kb}),
+    )
+
+
+def _rows(
+    connection: OracleConnectionProtocol,
+    kb: str,
+    build: str,
+    filters: Mapping[str, str],
+    *,
+    edge: bool,
+    remaining: int,
+) -> list[dict[str, object]]:
+    # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
+    clauses, binds = _classification_where(filters)
+    kind = "edge" if edge else "node"
+    extra = (
+        "g.source_id,g.target_id"
+        if edge
+        else "JSON_VALUE(g.node_json,'$.title' RETURNING VARCHAR2(4000)) AS title"
+    )
+    return _fetch_all(
+        connection,
+        f"""
+        WITH readable AS (
+            SELECT c.document_id,c.chunk_set_id,c.chunk_id,c.chunk_text,
+                c.chunk_index,c.metadata_json
+            FROM rag_knowledge_bases k
+            JOIN rag_documents d ON DECODE(d.tenant_id_hash,k.tenant_id_hash,1,0)=1
+            JOIN rag_chunk_sets s ON s.document_id=d.document_id
+                AND DECODE(s.tenant_id_hash,k.tenant_id_hash,1,0)=1
+                AND s.status='INDEXED' AND s.is_active=1
+            JOIN rag_chunks c ON c.document_id=s.document_id AND c.chunk_set_id=s.chunk_set_id
+                AND DECODE(c.tenant_id_hash,k.tenant_id_hash,1,0)=1
+            WHERE k.knowledge_base_id=:kb AND k.status='ACTIVE'
+                AND {_oracle_knowledge_base_access_predicate_sql(alias="k")}
+                AND d.status='INDEXED' AND d.superseded_by_document_id IS NULL
+                AND {_oracle_access_predicate_sql(alias="d")} AND {" AND ".join(clauses)}
+                AND EXISTS (SELECT 1 FROM rag_document_recipes r
+                    WHERE r.document_id=d.document_id AND r.recipe_id=s.recipe_id)
+                AND EXISTS (SELECT 1 FROM rag_document_knowledge_bases m
+                    JOIN rag_documents member_doc ON member_doc.document_id=m.document_id
+                    WHERE m.knowledge_base_id=k.knowledge_base_id
+                    AND DECODE(m.tenant_id_hash,k.tenant_id_hash,1,0)=1
+                    AND DECODE(member_doc.tenant_id_hash,k.tenant_id_hash,1,0)=1
+                    AND NVL(member_doc.duplicate_of_document_id,member_doc.document_id)
+                        =d.document_id
+                    AND member_doc.superseded_by_document_id IS NULL
+                    AND {_oracle_access_predicate_sql(alias="member_doc")})
+        ), checked AS (
+        SELECT g.{kind}_id AS item_id,{extra},e.seq,
+            COUNT(*) OVER (PARTITION BY g.{kind}_id) AS ref_count,
+            COUNT(r.chunk_id) OVER (PARTITION BY g.{kind}_id) AS visible_count,
+            JSON_VALUE(g.{kind}_json,'$.type_id') AS type_id,
+            JSON_VALUE(g.{kind}_json,'$.type_name') AS type_name,
+            e.row_id,e.chunk_pk,e.element_ids,e.text_sha256,r.*
+        FROM rag_kb_graph_{kind}s g
+        CROSS APPLY JSON_TABLE(g.{kind}_json,'$.evidence[*]' COLUMNS (
+            seq FOR ORDINALITY, row_id NUMBER PATH '$.row_id',chunk_pk NUMBER PATH '$.chunk_pk',
+            doc VARCHAR2(256) PATH '$.document_id', ver VARCHAR2(256) PATH '$.chunk_set_id',
+            cid VARCHAR2(256) PATH '$.chunk_id', element_ids CLOB FORMAT JSON PATH '$.element_ids',
+            text_sha256 VARCHAR2(64) PATH '$.text_sha256')) e
+        LEFT JOIN readable r ON r.document_id=e.doc AND r.chunk_set_id=e.ver AND r.chunk_id=e.cid
+        WHERE g.knowledge_base_id=:kb AND g.build_id=:job
+        )
+        SELECT * FROM checked WHERE visible_count=ref_count
+        ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY""",
+        _with_tenant_bind({"kb": kb, "job": build, "row_limit": remaining, **binds}),
+    )
+
+
+def _evidence(row: dict[str, object]) -> Evidence | None:
+    if not row["document_id"] or not row["chunk_text"]:
+        return None
+    chunk = _document_chunk_view_from_row(row)
+    version = str(row["chunk_set_id"])
+    row_id, pk = _int_value(row["row_id"]), _int_value(row["chunk_pk"])
+    if (
+        row_id <= 0
+        or pk <= 0
+        or is_derived_content(chunk.content_kind, chunk.metadata)
+        or chunk.metadata.get("chunk_set_id", version) != version
+        or sha256(chunk.text.encode()).hexdigest() != row["text_sha256"]
+        or json.loads(str(row["element_ids"])) != list(chunk.element_ids)
+    ):
+        return None
+    return Evidence(
+        chunk.document_id, version, chunk.chunk_id, chunk.text, tuple(chunk.element_ids), row_id, pk
+    )
+
+
+@dataclass
+class _Budget:
+    remaining: int
+
+
+def _read(
+    connection: OracleConnectionProtocol, kb: str, filters: Mapping[str, str], budget: _Budget
+) -> AuthorizedGraph:
+    head = _head(connection, kb)
+    if not head:
+        return AuthorizedGraph((), (), True)
+    settings = _settings(head)
+    roles = settings.display.for_types(settings.config)
+    # 再構築前でも、残っている型の表示だけは最新版に合わせる。
+    if head["latest_revision"] != settings.revision:
+        latest = _settings(
+            {
+                "revision": head["latest_revision"],
+                "config_json": head["latest_json"],
+                "config_digest": head["latest_digest"],
+            }
+        )
+        roles.update(latest.display.for_types(latest.config))
+    build = str(head["build_id"])
+    nodes: dict[int, AuthorizedNode] = {}
+    edges = []
+    for edge in (False, True):
+        if budget.remaining <= 0:
+            break
+        rows = _rows(connection, kb, build, filters, edge=edge, remaining=budget.remaining)
+        budget.remaining -= len(rows)
+        for key, group in groupby(rows, lambda r: _int_value(r["item_id"])):
+            items = list(group)
+            row = items[0]
+            # FETCH が複数の出典の途中で切れた場合は、その項目全体を使わない。
+            if len(items) != _int_value(row["ref_count"]):
+                continue
+            refs = tuple(ref for r in items if (ref := _evidence(r)) is not None)
+            # 集約した名前や型には非公開の出典が混在し得る。一部しか読めない場合は隠す。
+            if not refs or len(refs) != len(items):
+                continue
+            type_id = str(row["type_id"]) if row["type_id"] else None
+            type_name = str(row["type_name"]) if row["type_name"] else None
+            name = str(head["name"])
+            if not edge and row["title"]:
+                nodes[key] = AuthorizedNode(
+                    kb,
+                    name,
+                    build,
+                    key,
+                    type_id,
+                    type_name,
+                    refs,
+                    str(row["title"]),
+                    roles.get(type_id or "", "primary"),
+                )
+            elif edge:
+                src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])
+                if src in nodes and tgt in nodes:
+                    edges.append(
+                        AuthorizedEdge(kb, name, build, key, type_id, type_name, refs, src, tgt)
+                    )
+    current = _head(connection, kb)
+    if not current or current["generation"] != head["generation"] or current["build_id"] != build:
+        return AuthorizedGraph((), (), True)
+    return AuthorizedGraph(tuple(nodes.values()), tuple(edges), False)
+
+
+def load_authorized_graph(
+    connection: OracleConnectionProtocol,
+    *,
+    knowledge_base_ids: Sequence[str],
+    filters: Mapping[str, str] | None = None,
+    max_evidence_rows: int = 2000,
+) -> AuthorizedGraph:
+    """呼び出し側がプロファイルと要求の積集合を渡す。空なら検索範囲を拡げない。"""
+    nodes: list[AuthorizedNode] = []
+    edges: list[AuthorizedEdge] = []
+    partial = False
+    budget = _Budget(max_evidence_rows)
+    for kb in dict.fromkeys(knowledge_base_ids):
+        if budget.remaining <= 0:
+            break
+        try:
+            graph = _read(connection, kb, filters or {}, budget)
+        except (ValueError, RuntimeError):
+            # 壊れた設定や出典を含む KB だけを外す。権限条件を外して再試行しない。
+            partial = True
+            continue
+        nodes.extend(graph.nodes)
+        edges.extend(graph.edges)
+        partial |= graph.partial
+    return AuthorizedGraph(tuple(nodes), tuple(edges), partial or budget.remaining <= 0)

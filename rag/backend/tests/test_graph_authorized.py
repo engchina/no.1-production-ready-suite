@@ -1,0 +1,142 @@
+"""公開中の KB と読める原文の積集合。順位付けより前に不可視の経路を落とす。"""
+
+from hashlib import sha256
+from unittest.mock import Mock
+
+import pytest
+
+from app.clients import graph_authorized as auth
+from app.rag.graph_build_config import EntityType, GraphBuildConfig, GraphDisplayConfig
+from app.schemas.graph_config import GraphConfigData
+
+
+def _row(item_id: int, **changes: object) -> dict[str, object]:
+    return {
+        "item_id": item_id,
+        "ref_count": 1,
+        "type_id": None,
+        "type_name": "合成型",
+        "title": "合成名",
+        "document_id": "d",
+        "chunk_set_id": "v",
+        "chunk_id": "c",
+        "chunk_text": "合成原文",
+        "chunk_index": 0,
+        "element_ids": "[]",
+        "metadata_json": {},
+        "row_id": 1,
+        "chunk_pk": 1,
+        "text_sha256": sha256("合成原文".encode()).hexdigest(),
+        **changes,
+    }
+
+
+@pytest.fixture
+def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    data = Mock()
+    config = GraphConfigData(
+        config=GraphBuildConfig(schema_version=1, mode="automatic"),
+        display=GraphDisplayConfig(),
+        revision=1,
+        display_revision=1,
+    )
+    data.head.return_value = {
+        "name": "合成 KB",
+        "build_id": "b",
+        "generation": 1,
+        "revision": 1,
+        "latest_revision": 1,
+        "config_json": config.model_dump_json(),
+        "config_digest": config.config.digest,
+    }
+    monkeypatch.setattr(auth, "_head", data.head)
+    monkeypatch.setattr(auth, "_rows", data.rows)
+    return data
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"document_id": None},
+        {"chunk_text": "変更後"},
+        {"metadata_json": {"nav_summary": True}},
+        {"element_ids": '["unmatched"]'},
+        {"metadata_json": {"chunk_set_id": "other"}},
+        {"chunk_pk": None},
+    ],
+)
+def test_hidden_or_changed_source_hides_aggregate_and_incident_edges(
+    db: Mock, changed: dict[str, object]
+) -> None:
+    db.rows.side_effect = [
+        [_row(1), _row(2, ref_count=2), _row(2, ref_count=2, **changed), _row(3)],
+        [
+            _row(11, source_id=1, target_id=2),
+            _row(12, source_id=2, target_id=3),
+            _row(13, source_id=1, target_id=3),
+            _row(14, source_id=1, target_id=3, **changed),
+        ],
+    ]
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a", "a"])
+    assert not graph.partial
+    assert [n.item_id for n in graph.nodes] == [1, 3]
+    assert [e.item_id for e in graph.edges] == [13]
+    assert graph.edges[0].evidence[0].text == "合成原文"
+    assert db.rows.call_count == 2
+
+
+def test_empty_scope_does_not_query(db: Mock) -> None:
+    assert auth.load_authorized_graph(Mock(), knowledge_base_ids=[]) == auth.AuthorizedGraph(
+        (), (), False
+    )
+    db.head.assert_not_called()
+
+
+def test_each_kb_keeps_its_identity_and_excludes_stale_or_missing_versions(db: Mock) -> None:
+    head = db.head.return_value
+    db.head.side_effect = [head, head, None, head, {**head, "generation": 2}, head, head]
+    db.rows.side_effect = [[_row(1)], []] * 3
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a", "missing", "moved", "b"])
+    assert graph.partial
+    assert [(n.knowledge_base_id, n.item_id) for n in graph.nodes] == [("a", 1), ("b", 1)]
+
+
+def test_inaccessible_profile_never_degrades_to_global_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(auth, "_fetch_one", Mock(return_value=None))
+    all_rows = Mock()
+    monkeypatch.setattr(auth, "_fetch_all", all_rows)
+    with pytest.raises(KeyError):
+        auth.get_profile_scope(Mock(), "missing")
+    all_rows.assert_not_called()
+
+
+def test_color_changes_without_rebuilding_the_published_graph(db: Mock) -> None:
+    entity = EntityType(id="entity", name="実体")
+    current = GraphConfigData(
+        config=GraphBuildConfig(schema_version=1, mode="guided", entity_types=(entity,)),
+        display=GraphDisplayConfig(roles=(("entity", "detail"),)),
+        revision=2,
+        display_revision=1,
+    )
+    db.head.return_value.update(
+        latest_revision=2,
+        latest_digest=current.config.digest,
+        latest_json=current.model_dump_json(),
+    )
+    db.rows.side_effect = [[_row(1, type_id="entity")], []]
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
+    assert graph.nodes[0].color_role == "detail"
+    assert graph.nodes[0].build_id == "b"
+
+
+def test_budget_is_shared_and_a_split_item_is_never_visible(db: Mock) -> None:
+    db.rows.side_effect = [[_row(1)], [], [_row(2), _row(3, ref_count=2)]]
+    graph = auth.load_authorized_graph(
+        Mock(), knowledge_base_ids=["a", "b", "c"], max_evidence_rows=3
+    )
+    assert graph.partial
+    assert [(n.knowledge_base_id, n.item_id) for n in graph.nodes] == [("a", 1), ("b", 2)]
+    assert [c.kwargs["remaining"] for c in db.rows.call_args_list] == [3, 2, 2]
+    assert db.head.call_count == 4
