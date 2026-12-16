@@ -10,6 +10,7 @@ import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
 import type { GovernanceItem } from "./GraphGovernance";
 import { GraphExport } from "./GraphExport";
+import { connector, directionLabel, isDirected } from "./direction";
 import { combine, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
@@ -27,7 +28,7 @@ function kind(n: Node) {
 }
 function relation(e: Edge) {
   if (e.same_identity) return "same-identity";
-  return encodeURIComponent(JSON.stringify([e.kb_id, e.type_id, e.type_name]));
+  return encodeURIComponent(JSON.stringify([e.kb_id, e.type_id, e.type_name, isDirected(e)]));
 }
 function typeLabel(n: Node | Edge) {
   if ("same_identity" in n && n.same_identity) return t("graph.sameIdentity");
@@ -68,7 +69,9 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
     const keys = new Map(edges.map((e) => [relation(e), e]));
     const names = [...keys.values()].map((e) => e.type_name);
     return [...keys].map(([id, e]) => ({
-      id, label: e.same_identity ? t("graph.sameIdentity") : names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
+      id, label: e.same_identity ? t("graph.sameIdentity") :
+        [names.indexOf(e.type_name) !== names.lastIndexOf(e.type_name) ? typeLabel(e) : e.type_name ?? t("graph.relations"),
+          directionLabel(e)].join(" · "),
       labelled: false,
     }));
   }, [edges]);
@@ -77,9 +80,9 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
     matched: Object.keys(n.ranks).length > 0, expandable: !busy && result.nodes.length < 300, expanded: layers.additions.has(n.id),
   })), [nodes, busy, layers, result.nodes.length]);
   const drawnEdges = useMemo(() => edges.map((e) => ({
-    id: e.id, source: e.source, target: e.target, kind: relation(e), undirected: e.same_identity,
+    id: e.id, source: e.source, target: e.target, kind: relation(e), undirected: !isDirected(e),
     // 選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
-    title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(e.same_identity ? " ↔ " : " → "),
+    title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(connector(e)),
     notice: (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))
       ? compactName(e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations")) : undefined,
     strong: result.paths.some((p) => p.edges.includes(e.id)),
@@ -115,7 +118,7 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
     return e.same_identity ? [byId.get(e.source)?.kb_name, byId.get(e.target)?.kb_name].join(" ↔ ") : e.kb_name;
   }
   function edgeLabel(e: Edge) {
-    return [byId.get(e.source)?.label, e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(e.same_identity ? " ↔ " : " → ");
+    return [byId.get(e.source)?.label, e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(connector(e));
   }
   function row(id: string, name: string, subtitle: string, key = id) {
     return <Button type="button" key={key} variant="ghost" wrap className="w-full justify-start whitespace-normal break-all text-left"
@@ -154,8 +157,10 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
               }}>{t("wiki.graph.focusSelection")}</Button>}
             </div>
           </>}
+          {edge && <p>{directionLabel(edge)}</p>}
           {edge?.manual && <p className="font-semibold">{t("graph.edge.manual")}</p>}
-          {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, edge.same_identity ? byId.get(id)?.kb_name ?? edgeScope(edge) : t(i ? "graph.to" : "graph.from"), id + i))}
+          {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, edge.same_identity ? byId.get(id)?.kb_name ?? edgeScope(edge) :
+            isDirected(edge) ? t(i ? "graph.to" : "graph.from") : t("graph.edge.endpoint"), id + i))}
           {!edge?.same_identity && <div className="border-t border-border pt-3 text-xs text-fg-muted">
             <p>{t("graph.version")}</p><p className="font-mono">{item.build_id}</p>
           </div>}
