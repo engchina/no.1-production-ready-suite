@@ -13,7 +13,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { largeCircle: false, otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -49,6 +49,13 @@ async function setupGraphSearch(page: Page) {
       ...(i === 0 && scenario.undirected ? { directed: false, manual: true } : {}),
       ...(i === 5 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["s_" + "2".repeat(64)] } : {}),
     })).filter((_, i) => i < 5 || (i === 5 ? second : more));
+    if (scenario.largeCircle) {
+      while (nodes.length < 300) {
+        const id = "extra" + nodes.length;
+        nodes.push({ ...nodes[1], id, label: id });
+        edges.push({ ...edges[0], id: "edge" + id, target: id });
+      }
+    }
     if (scenario.manyKinds) for (let i = 0; i < 24; i++) {
       nodes.push({ ...nodes[0], id: "t" + i, label: "合成ノード " + i, type_name: "分類項目 " + i });
       edges.push({ ...edges[0], id: "r" + i, target: "t" + i, type_name: "関係分類 " + i });
@@ -1298,4 +1305,40 @@ test("関係の照合情報がないときは新たな確認を禁止する", as
   await expect(dialog.getByText(/確認に必要な情報を取得できません/)).toBeVisible();
   await expect(dialog.locator("#review-decision")).toHaveCount(0);
   expect(writes).toHaveLength(0);
+});
+
+test("大きい円形の図を収めた後も手動で縮める下限を守る", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario, calls } = await setupGraphSearch(page);
+  scenario.largeCircle = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  const canvas = page.getByTestId("semantic-graph-canvas");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "300");
+  await page.getByTestId("semantic-graph-layout").click();
+  await page.getByRole("option", { name: "円形", exact: true }).click();
+  const zoom = async () => Number(await canvas.getAttribute("data-graph-zoom"));
+  const fit = page.getByRole("button", { name: "図全体を収める", exact: true });
+  await expect.poll(zoom).toBeGreaterThanOrEqual(0.65);
+  await fit.click();
+  await expect(canvas).toHaveAttribute("data-graph-contained", "true");
+  const overview = await zoom();
+  expect(overview).toBeGreaterThan(0);
+  expect(overview).toBeLessThan(0.1);
+  await page.getByRole("button", { name: "拡大", exact: true }).click();
+  await expect.poll(zoom).toBeGreaterThan(overview);
+  const back = page.getByRole("button", { name: "前の表示に戻る" });
+  await back.click();
+  await expect.poll(zoom).toBeGreaterThanOrEqual(0.65);
+  await fit.click();
+  await page.getByRole("button", { name: "自動配置に戻す" }).click();
+  await expect.poll(zoom).toBeGreaterThanOrEqual(0.65);
+  await back.click();
+  await expect.poll(zoom).toBe(overview);
+  await back.click();
+  await expect.poll(zoom).toBeGreaterThanOrEqual(0.65);
+  await canvas.focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("-");
+  await expect.poll(zoom).toBe(0.1);
+  expect(calls).toHaveLength(1);
 });

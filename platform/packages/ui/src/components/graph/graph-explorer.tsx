@@ -269,6 +269,17 @@ const LABEL_MIN_PX = 7;
  */
 const OPEN_MIN_ZOOM = 0.65;
 
+/** 明示した全体表示とその履歴だけは、手動の下限より小さい縮尺を復元できる。 */
+function applyViewport(cy: Core, viewport: GraphViewport) {
+  cy.minZoom(Math.min(GRAPH_OVERVIEW_MIN_ZOOM, viewport.zoom));
+  cy.viewport({ zoom: viewport.zoom, pan: { x: viewport.x, y: viewport.y } });
+}
+
+/** 全体表示でも節点の直径を画面上で 3px 以上、選択中は 5px 以上にする。 */
+function overviewPadding(zoom: number) {
+  return { overviewPad: 1.5 / zoom, selectedPad: 2.5 / zoom };
+}
+
 /**
  * 画布の見た目（C 案）。中くらいの円、名前は円の下に 2 行まで（座標の 13px。読める縮尺の下限 0.8 で 10px 前後）。
  * 種類 = 塗りと大きさ、選択 = 太い枠、検索の一致 = 外側の輪。関係は矢印つきで、`dashed` の種類は点線、
@@ -312,12 +323,16 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
         height: kind.size,
         "background-color": colors.fills.get(kind.id) ?? colors.line,
         "border-color": colors.lines.get(kind.id) ?? colors.line,
+        "overlay-color": colors.lines.get(kind.id) ?? colors.line,
         shape: kind.shape ?? "ellipse",
         ...(kind.dashed ? { "border-style": "dashed" as const } : {}),
       },
     })),
     { selector: "node[tone = \"warning\"]", style: { "border-color": colors.warning, "border-width": 3 } },
     { selector: "node[tone = \"danger\"]", style: { "border-color": colors.danger, "border-width": 3, "border-style": "double" } },
+    // 全体表示の点が 1px 未満になるときも、種類の色を残す。座標と当たり判定は変えない。
+    { selector: "node.overview", style: { "overlay-opacity": 0.9, "overlay-shape": "ellipse", "overlay-padding": "data(overviewPad)" } },
+    { selector: "node.overview:selected", style: { "overlay-color": colors.accent, "overlay-padding": "data(selectedPad)" } },
     { selector: "node.matched", style: { "underlay-color": colors.match, "underlay-opacity": 0.4, "underlay-padding": 6, "underlay-shape": "ellipse" } },
     { selector: "node:selected", style: { "border-color": colors.accent, "border-width": 4, "border-style": "solid" } },
     // 複数選択のモードでは矢印キーで移っても選択は変わらないので、いまのノードを破線の外枠で示す（#6317）。
@@ -504,13 +519,13 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
    * 範囲を画布に合わせる。`ids` を省くと図の全体。縮尺の下限の既定は読める縮尺（選択に合わせる・展開の後）。
    * 余白は、画布に重ねた操作の行（広い画面は上、狭い画面は下）の分を空ける。
    */
-  const fitTo = useCallback((ids?: readonly string[], maxZoom = 1, minZoom = GRAPH_READABLE_MIN_ZOOM, centered = false) => {
+  const fitTo = useCallback((ids?: readonly string[], maxZoom = 1, minZoom: number | "overview" = GRAPH_READABLE_MIN_ZOOM, centered = false) => {
     const cy = cyRef.current;
     if (!cy || !cy.width() || !cy.height()) return;
     const visible = cy.elements().not(".hidden");
     const target = ids ? visible.filter((element) => ids.includes(element.id())) : visible;
     if (!target.length) return;
-    const box = target.boundingBox({ includeLabels: true });
+    const box = target.boundingBox({ includeLabels: true, includeOverlays: false });
     const padding = { top: 32, right: 32, bottom: 32, left: 32 };
     const bar = controls.current;
     if (bar && bar.offsetTop < cy.height() / 2) padding.top = bar.offsetTop + bar.offsetHeight + 8;
@@ -519,19 +534,20 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       bounds: { x: box.x1, y: box.y1, width: box.w, height: box.h },
       frame: { width: cy.width(), height: cy.height() },
       padding,
-      minZoom,
+      // 全体表示では、最も長い辺に 1px しか残らない場合でも収まる正の下限にする。
+      minZoom: minZoom === "overview" ? 1 / Math.max(1, box.w, box.h) : minZoom,
       maxZoom,
       align: centered ? { x: "center", y: "center" } : undefined,
     });
-    cy.viewport({ zoom: viewport.zoom, pan: { x: viewport.x, y: viewport.y } });
+    applyViewport(cy, viewport);
   }, []);
   /**
    * 図の全体に合わせる。初期表示・自動配置に戻すは、節点の名前を読める縮尺（`OPEN_MIN_ZOOM`）より縮めない（全体が収まらない図は
    * 中央を表示し、残りは動かして見る。名前の無い丸だけの図にしない。#5973）。`overview`（「全体表示」）は
-   * 手で縮める下限まで縮めて全体を収める（#5953）。
+   * 手動の縮小の下限によらず全体を収める（#5953、#6717）。
    */
   const fitAll = useCallback((overview = false) => {
-    fitTo(undefined, 1, overview ? GRAPH_OVERVIEW_MIN_ZOOM : OPEN_MIN_ZOOM, true);
+    fitTo(undefined, 1, overview ? "overview" : OPEN_MIN_ZOOM, true);
     const cy = cyRef.current;
     allFitted.current = cy ? { ...cy.pan(), zoom: cy.zoom(), overview } : null;
   }, [fitTo]);
@@ -558,6 +574,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     const lit = origin.union(origin.nodes().connectedEdges().not(".hidden"));
     cy.batch(() => {
       cy.elements().removeClass("faded quiet unreadable parallel");
+      if (zoom < GRAPH_OVERVIEW_MIN_ZOOM) cy.nodes().data(overviewPadding(zoom));
+      cy.nodes().toggleClass("overview", zoom < GRAPH_OVERVIEW_MIN_ZOOM);
       const labelled = edges.filter("[?text]");
       labelled.edges().filter((edge) => edge.parallelEdges().intersection(labelled).length > 1).addClass("parallel");
       if (origin.length) cy.elements().not(lit.union(lit.edges().connectedNodes())).addClass("faded");
@@ -627,11 +645,19 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       const cy = cyRef.current;
       if (!cy || cy.destroyed()) return undefined;
       const ids = cy.elements().not(".hidden").map((item) => item.id());
-      const image = png ? cy.png({
-        output: "blob", full: true, maxWidth: 4096, maxHeight: 4096,
-        bg: getComputedStyle(frame.current ?? cy.container()!).backgroundColor,
-      }) : undefined;
-      return { ids, image };
+      if (!png) return { ids };
+      // PNG は画面と異なる縮尺で描く。画面専用の点を拡大して出力しない。
+      const overview = cy.nodes(".overview");
+      try {
+        overview.removeClass("overview");
+        const image = cy.png({
+          output: "blob", full: true, maxWidth: 4096, maxHeight: 4096,
+          bg: getComputedStyle(frame.current ?? cy.container()!).backgroundColor,
+        });
+        return { ids, image };
+      } finally {
+        overview.addClass("overview");
+      }
     },
   }), [centerOn, fitAll, fitTo, remember, selectOnly]);
 
@@ -704,8 +730,14 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     // 文字を出す・隠すの境の縮尺をまたいだときだけ、文字の出し方を付け直す。
     let textScale = "";
     cy.on("zoom", () => {
-      const next = `${cy.zoom() * EDGE_FONT_SIZE < LABEL_MIN_PX}:${cy.zoom() * NODE_FONT_SIZE < LABEL_MIN_PX}`;
-      if (next === textScale) return;
+      // 全体表示から通常の縮尺に戻した後は、ホイールやボタンで従来の下限を越えない。
+      if (cy.zoom() >= GRAPH_OVERVIEW_MIN_ZOOM && cy.minZoom() < GRAPH_OVERVIEW_MIN_ZOOM) cy.minZoom(GRAPH_OVERVIEW_MIN_ZOOM);
+      const overview = cy.zoom() < GRAPH_OVERVIEW_MIN_ZOOM;
+      const next = `${overview}:${cy.zoom() * EDGE_FONT_SIZE < LABEL_MIN_PX}:${cy.zoom() * NODE_FONT_SIZE < LABEL_MIN_PX}`;
+      if (next === textScale) {
+        if (overview) cy.nodes().data(overviewPadding(cy.zoom()));
+        return;
+      }
       textScale = next;
       emphasize();
     });
@@ -1043,7 +1075,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     const viewport = history.at(-1);
     if (!cy || !viewport) return;
     setHistory(history.slice(0, -1));
-    cy.viewport({ zoom: viewport.zoom, pan: { x: viewport.x, y: viewport.y } });
+    applyViewport(cy, viewport);
   }
 
   function closeMenu() {
