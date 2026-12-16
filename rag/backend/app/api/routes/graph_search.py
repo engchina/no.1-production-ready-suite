@@ -368,7 +368,13 @@ async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
     policy = policy_for(keys)
     failure = "unavailable" if policy else "disabled"
     try:
-        outcome = await generate(graph, request, policy) if policy else None
+        outcome = (
+            await generate(
+                graph, request, policy, still_current=lambda conn: load(conn) == (keys, graph)
+            )
+            if policy
+            else None
+        )
     except TimeoutError:
         outcome = None
         failure = "timeout"

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import closing
 from functools import lru_cache
 from threading import Event
@@ -60,14 +61,33 @@ def capable(conn: OracleConnectionProtocol, kb: str) -> bool:
         return False
 
 
-def _reserve(conn: OracleConnectionProtocol, policy: SelectAIPolicy, deadline: float) -> bool:
+def _reserve(
+    conn: OracleConnectionProtocol,
+    policy: SelectAIPolicy,
+    deadline: float,
+    *,
+    validate: Callable[[], bool],
+) -> bool:
     if policy_for([policy.knowledge_base_id]) != policy:
         return False
-    return reserve_plan_call(conn, get_settings().graph_select_ai_hourly_calls, deadline)
+    limit = get_settings().graph_select_ai_hourly_calls
+
+    def current() -> bool:
+        return (
+            validate()
+            and policy_for([policy.knowledge_base_id]) == policy
+            and get_settings().graph_select_ai_hourly_calls == limit
+        )
+
+    return reserve_plan_call(conn, limit, deadline, validate=current)
 
 
 async def generate(
-    graph: AuthorizedGraph, request: GraphSearchRequest, policy: SelectAIPolicy
+    graph: AuthorizedGraph,
+    request: GraphSearchRequest,
+    policy: SelectAIPolicy,
+    *,
+    still_current: Callable[[OracleConnectionProtocol], bool],
 ) -> SelectAIResult | None:
     seconds = get_settings().graph_select_ai_timeout_seconds
     deadline = monotonic() + seconds
@@ -75,7 +95,7 @@ async def generate(
     reserved = Event()
 
     def reserve(conn: OracleConnectionProtocol) -> bool:
-        if not _reserve(conn, policy, deadline):
+        if not _reserve(conn, policy, deadline, validate=lambda: still_current(conn)):
             return False
         reserved.set()
         return monotonic() < deadline

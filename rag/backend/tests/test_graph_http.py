@@ -177,9 +177,14 @@ def test_plan_rechecks_access(
     monkeypatch.setattr(api, "policy_for", lambda keys: policy)
 
     async def generate(
-        graph: AuthorizedGraph, request: Any, config: object
+        graph: AuthorizedGraph,
+        request: Any,
+        config: object,
+        *,
+        still_current: Callable[[Any], bool],
     ) -> SelectAIResult | None:
         assert config is policy
+        assert still_current(Mock())
         if change == "permission":
             monkeypatch.setattr(api, "get_profile_scope", lambda c, p: {})
         if change == "generation":
