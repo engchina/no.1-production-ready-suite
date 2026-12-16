@@ -75,6 +75,7 @@ async def test_heartbeat_during_model_and_no_replay(harness: Mock) -> None:
     harness.jobs.heartbeat.side_effect = heartbeat
     harness.extract.side_effect = lambda *args, **kw: renewed.wait(3)
     assert await _build(harness) == "REVIEW" and renewed.is_set()
+    assert harness.authorize.await_count == 2
     harness.extract.assert_called_once()
     harness.jobs.finish.assert_called_once_with(
         "build", "token", failed=False, failure_code=BuildFailure.BUILD_FAILED
@@ -227,3 +228,25 @@ async def test_input_access_conflict_does_not_claim_document_change(
         "build", "token", failed=True, failure_code=BuildFailure.INPUT_CHECK_FAILED
     )
     harness.extract.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [False, True])
+async def test_last_model_call_is_followed_by_another_grant_check(
+    harness: Mock, error: bool
+) -> None:
+    async def authorized() -> bool:
+        if not harness.extract.called:
+            return True
+        if error:
+            raise RuntimeError
+        return False
+
+    harness.authorize.side_effect = authorized
+    harness.jobs.finish.return_value.state = "FAILED"
+    assert await _build(harness) == "FAILED"
+    harness.extract.assert_called_once()
+    harness.jobs.finish.assert_called_once_with(
+        "build", "token", failed=True, failure_code=BuildFailure.ACCESS_OR_LEASE
+    )
+    harness.reclaim.assert_called_once()

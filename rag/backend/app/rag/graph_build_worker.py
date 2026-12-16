@@ -98,6 +98,13 @@ async def run_graph_build(
             except asyncio.CancelledError:
                 await asyncio.gather(task, return_exceptions=True)
                 raise
+            # 長い外部処理の間に実行権限が変わる。手動公開でも審査待ちにする前に確かめる。
+            try:
+                if not await authorize():
+                    raise PermissionError
+            except Exception:
+                failure_code = BuildFailure.ACCESS_OR_LEASE
+                raise
             failed = False
         else:
             failure_code = BuildFailure.ACCESS_OR_LEASE
