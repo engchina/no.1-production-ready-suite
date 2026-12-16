@@ -25,9 +25,15 @@ _tasks: set[asyncio.Task[None]] = set()
 _log = logging.getLogger(__name__)
 
 
-def publish_review(jobs: GraphJobs, build_id: str) -> GraphBuild:
+def publish_review(
+    jobs: GraphJobs, build_id: str, restore_unmatched: str | None = None
+) -> GraphBuild:
     return publish(
-        jobs.conn, knowledge_base_id=jobs.kb_id, build_id=build_id, load_inputs=load_graph_inputs
+        jobs.conn,
+        knowledge_base_id=jobs.kb_id,
+        build_id=build_id,
+        load_inputs=load_graph_inputs,
+        restore_unmatched=restore_unmatched,
     )
 
 
