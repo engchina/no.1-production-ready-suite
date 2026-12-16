@@ -1,16 +1,12 @@
 """ページを切り替えるたびに同じ認可範囲で検索し直す。結果や原文は保存しない。"""
 
 import contextlib
-import hmac
-import json
-from hashlib import sha256
-from itertools import chain
 
 from fastapi import HTTPException
-from fastapi.encoders import jsonable_encoder
 
 from app.clients.graph_authorized import AuthorizedGraph
 from app.rag.graph_search import search_graph
+from app.rag.graph_snapshot import snapshot_digest
 from app.rag.request_context import current_audit_request_context
 from app.rag.signed_url import (
     SignedTokenError,
@@ -132,20 +128,7 @@ def page(
         len(graph.nodes),
         len(graph.edges),
     ]
-    signature = hmac.new(key, digestmod=sha256)
-
-    def update(value: object) -> None:
-        signature.update(
-            json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
-        )
-        signature.update(b"\n")
-
-    update(payload)
-    # 全件の原文を一つの JSON に複製せず、認可後の各項目を順に処理する。
-    for item in chain(graph.nodes, graph.edges):
-        update(jsonable_encoder(item))
-    update(result.model_dump())
-    digest = signature.hexdigest()
+    digest = snapshot_digest(key, graph, payload, result)
     number = 0
     if request.cursor:
         try:

@@ -224,6 +224,24 @@ async def kb_alias_documents(knowledge_base_id: str) -> ApiResponse[AliasDocumen
 async def _explore(
     request: GraphSearchRequest, operation: Operation, kb: str | None = None
 ) -> ApiResponse[GraphDisplayResult]:
+    if (request.select_ai_start_id is None) != (request.select_ai_start_token is None):
+        raise HTTPException(422, "表示した候補から起点を選び直してください。")
+    if request.select_ai_start_id is not None and (
+        kb is not None
+        or operation != "search"
+        or request.mode != "question"
+        or request.strategy != "select_ai"
+        or not request.profile_id
+        or not request.kb_ids
+        or len(request.kb_ids) != 1
+        or request.cursor
+        or request.source_id
+        or request.target_id
+        or request.node_id
+    ):
+        raise HTTPException(
+            422, "起点を選ぶには一つのナレッジベースで Select AI の質問を実行してください。"
+        )
     if request.alias_document_id:
         if kb and request.kb_ids is None:
             request = request.model_copy(update={"kb_ids": [kb]})
@@ -235,7 +253,12 @@ async def _explore(
         response.data.fingerprints = fingerprints(response.data)
         response.data.elapsed_ms = int((monotonic() - started) * 1000)
     return ApiResponse(
-        data=GraphDisplayResult(**dict(response.data), source_labels=response.data._source_labels)
+        data=GraphDisplayResult(
+            **dict(response.data),
+            source_labels=response.data._source_labels,
+            select_ai_start_ids=response.data._select_ai_start_ids,
+            select_ai_start_token=response.data._select_ai_start_token,
+        )
         if response.data is not None
         else None,
         error_messages=response.error_messages,

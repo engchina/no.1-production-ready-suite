@@ -11,6 +11,7 @@ import { t } from "@/lib/i18n";
 import type { GovernanceItem } from "./GraphGovernance";
 import { GraphSource, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources } from "./GraphFilters";
+import { GraphStartChoice, type StartChoice } from "./GraphStartChoice";
 import { GraphReferences } from "./GraphReferences";
 import { GraphExport } from "./GraphExport";
 import { connector, directionLabel, isDirected } from "./direction";
@@ -42,12 +43,14 @@ type Props = {
   scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
+  start?: StartChoice;
+  startSubmitted?: boolean;
   pathRequest?: Extract<Search, { op: "paths" }>;
   onPage: (cursor: string, view: string) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ start, startSubmitted, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -271,8 +274,9 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
       className="border-b border-border px-3 py-1"
       onPrevious={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}
       onNext={(cursor) => onPage(cursor, view)} />
-    {result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
-      >{t(`graph.reason.${result.fallback_reason}`)}</Banner>}
+    {start && question ? <GraphStartChoice start={start} question={question} narrow={narrow}
+      nodes={byId} evidence={result.evidence} headings={sourceLabels.headings} /> : result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
+      >{t(startSubmitted && result.fallback_reason === "changed" ? "graph.start.expired" : `graph.reason.${result.fallback_reason}`)}</Banner>}
     {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
     {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
     {(layers.limitReached || loaded.nodes.length >= 300) && <Banner severity="warning" title={t("graph.max")} />}
