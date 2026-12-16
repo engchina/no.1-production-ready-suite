@@ -55,6 +55,7 @@ def _menu_permission(code: str, group: str, label: str) -> PermissionDefinition:
 
 MENU_SEARCH = "menu.search"
 MENU_WIKI_SEARCH = "menu.wiki_search"
+MENU_GRAPH_SEARCH = "menu.graph_search"
 MENU_CHAT = "menu.chat"
 # 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
 MENU_HISTORY = "menu.history"
@@ -123,6 +124,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_CHAT, _GROUP_USE, "チャット"),
     _menu_permission(MENU_SEARCH, _GROUP_USE, "RAG 検索"),
     _menu_permission(MENU_WIKI_SEARCH, _GROUP_USE, "Wiki 検索"),
+    _menu_permission(MENU_GRAPH_SEARCH, _GROUP_USE, "Graph 検索"),
     _permission(
         MENU_HISTORY,
         _GROUP_USE,
@@ -345,6 +347,15 @@ _BV = "/search-answer-profiles/{search_answer_profile_id}"
 
 # (METHOD, route template) → 許可する権限（いずれか）。`/api` は付けない。
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
+    ("GET", "/graph/profiles/{profile_id}/scope"): _any(MENU_GRAPH_SEARCH),
+    **{
+        ("POST", prefix + path): _any(permission)
+        for prefix, permission in (
+            ("/graph", MENU_GRAPH_SEARCH),
+            (f"{_KB}/graph", MENU_KNOWLEDGE_BASES),
+        )
+        for path in ("/search", "/neighbors", "/paths")
+    },
     ("GET", "/wiki-search/profiles-for-kb/{kb_id}"): _any(MENU_WIKI_SEARCH),
     # 記録した Wiki 検索の処理の経過（Wiki 検索の画面と同じ権限。#6247）。
     ("GET", "/wiki-search/runs/{run_id}/trace"): _any(MENU_WIKI_SEARCH),
@@ -483,7 +494,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", f"{_KB}/documents"): _any(MENU_KNOWLEDGE_BASES),
     ("DELETE", f"{_KB}/documents/{{document_id}}"): _any(MENU_KNOWLEDGE_BASES),
     # ---- 検索・回答プロファイル ----
-    ("GET", "/search-answer-profiles"): _SEARCH_ANSWER_PROFILE_READ | _any(MENU_WIKI_SEARCH),
+    ("GET", "/search-answer-profiles"): _SEARCH_ANSWER_PROFILE_READ
+    | _any(MENU_WIKI_SEARCH, MENU_GRAPH_SEARCH),
     ("POST", "/search-answer-profiles"): _any(SEARCH_ANSWER_PROFILES_MANAGE),
     # 実体の索引を持つ文書の数（拡張の開閉の案内。#1388）。
     # プロファイルとガイドが継承するシステム設定の窓口（読み取りだけ。#2683）。

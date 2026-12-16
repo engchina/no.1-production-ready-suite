@@ -18,6 +18,7 @@ from app.api.routes import (
     feedback,
     figures,
     graph_config,
+    graph_search,
     health,
     history,
     knowledge_bases,
@@ -46,6 +47,8 @@ api_router = APIRouter(
     dependencies=[Depends(authorize_api_request), Depends(reject_removed_profile_fields)]
 )
 api_router.include_router(health.router, tags=["health"])
+api_router.include_router(graph_search.router, tags=["graph"])
+api_router.include_router(graph_search.kb_router, tags=["knowledge-bases"])
 api_router.include_router(
     knowledge_graph_builds.router, prefix="/knowledge-bases", tags=["knowledge-bases"]
 )
