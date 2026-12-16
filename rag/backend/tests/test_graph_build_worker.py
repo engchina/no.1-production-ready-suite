@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from app.clients import graph_build_inputs as source
+from app.clients.graph_candidate import CandidateError
 from app.clients.graph_job_store import BuildConflict
 from app.rag import graph_build_worker as worker
 
@@ -172,3 +173,15 @@ def test_loader_rejects_revision_change_after_read(monkeypatch: pytest.MonkeyPat
     with pytest.raises(BuildConflict):
         source.load_graph_inputs(Mock(), knowledge_base_id="kb", build_id="build", lease_token="x")
     store.return_value.preview.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_creation_unknown_is_diagnosable_without_payload(
+    harness: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    harness.extract.side_effect = CandidateError("creation_unknown", "private-name")
+    harness.reclaim.side_effect = RuntimeError("private-message")
+    harness.jobs.finish.return_value.state = "FAILED"
+    assert await _build(harness) == "FAILED"
+    assert "creation_unknown" in caplog.text and "RuntimeError" in caplog.text
+    assert "private" not in caplog.text
