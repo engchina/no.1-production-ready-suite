@@ -17,6 +17,7 @@ from app.api.routes import (
     evaluation_testsets,
     feedback,
     figures,
+    graph_config,
     health,
     history,
     knowledge_bases,
@@ -70,6 +71,7 @@ api_router.include_router(
     prefix="/search-answer-profiles",
     tags=["search-answer-profiles"],
 )
+api_router.include_router(graph_config.router, prefix="/knowledge-bases", tags=["knowledge-bases"])
 api_router.include_router(wiki.router, prefix="/knowledge-bases", tags=["knowledge-bases"])
 api_router.include_router(wiki_graph.router, prefix="/knowledge-bases", tags=["knowledge-bases"])
 api_router.include_router(wiki_search.profile_router, prefix="/wiki-search", tags=["wiki-search"])
