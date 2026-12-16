@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
-from app.clients.graph_job_store import GraphJobs
+from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.oracle import _fetch_all, _fetch_one, _int_value, _json_loads
 from app.rag.graph_search import Item, _id
 from app.schemas.graph_governance import GraphEdit, SaveEdit
@@ -99,6 +99,18 @@ def _edits(
 
 
 def rematch(jobs: GraphJobs) -> Preview:
+    return _match(jobs, set())
+
+
+def review_ids(jobs: GraphJobs) -> set[str]:
+    """旧版の修正や識別子は渡さず、現在も両版で根拠を読める項目だけを示す。"""
+    keys: set[str] = set()
+    if _match(jobs, keys).partial:
+        raise BuildConflict
+    return keys
+
+
+def _match(jobs: GraphJobs, review: set[str]) -> Preview:
     if not jobs.active or not (head := _head(jobs.conn, jobs.kb_id)):
         raise KeyError
     current = str(head["build_id"])
@@ -135,7 +147,10 @@ def rematch(jobs: GraphJobs) -> Preview:
     for fp in shared:
         key, item_id, label = right[fp]
         edit = prior.get(left[fp][0])
-        if edit and not edit.merge_into and not edit.identifier and key not in existing:
+        if not edit or key in existing:
+            continue
+        review.add(item_id)
+        if not edit.merge_into and not edit.identifier:
             empty.items.append(
                 Match(
                     label=label,

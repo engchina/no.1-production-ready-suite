@@ -90,7 +90,9 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         SimpleNamespace(state="REVIEW", config_revision=2),
         SimpleNamespace(state="PUBLISHED"),
     ]
-    jobs.preview.return_value = snapshot
+    final_snapshot = SimpleNamespace(**vars(snapshot))
+    final_snapshot.generation += 1
+    jobs.preview.side_effect = [snapshot, final_snapshot]
 
     def stub(attr: str, value: object = None) -> Mock:
         mock = Mock(return_value=value)
@@ -102,6 +104,7 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     graph = stub("_graph_exists", True)
     stub("_verify")
     inherit = stub("carry_hidden")
+    replay = stub("carry_edits")
     stub("_fetch_one").side_effect = [candidate, {"confirmed": 1}]
     stub("_fetch_all").side_effect = [[stored], refs, entities, edges]
     write = stub("_executemany")
@@ -118,6 +121,7 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 def test_only_verified_types_endpoints_and_evidence_are_written(setup: SimpleNamespace) -> None:
     assert setup.call() == "PUBLISHED"
+    setup.replay.assert_called_once_with(setup.jobs, "job", 1, setup.config)
     node_call, edge_call = setup.write.call_args_list
     nodes, edges = node_call.args[2], edge_call.args[2]
     assert [v["item"] for v in nodes] == [1, 2]
@@ -179,6 +183,7 @@ def test_partial_update_is_rolled_back(setup: SimpleNamespace) -> None:
     setup.update.side_effect = [1, 0]
     with pytest.raises(BuildConflict):
         setup.call()
+    setup.replay.assert_not_called()
     setup.jobs._event.assert_not_called()
     assert setup.control.call_args.args[1] == "ROLLBACK TO graph_publish"
 
@@ -201,6 +206,7 @@ def test_no_approved_entities_does_not_erase_existing_graph(setup: SimpleNamespa
 def test_first_publication_initializes_the_head(setup: SimpleNamespace) -> None:
     setup.snapshot.generation = setup.candidate["expected_generation"] = 0
     assert setup.call() == "PUBLISHED"
+    setup.replay.assert_not_called()
     assert setup.update.call_count == 1
     assert "INSERT INTO rag_kb_graph_heads" in setup.control.call_args.args[1]
     assert setup.control.call_args.args[2] == {"kb": "kb", "job": "job", "actor": "publisher"}
@@ -221,6 +227,7 @@ def test_only_current_publication_can_be_replayed(
             setup.call()
     setup.write.assert_not_called()
     setup.update.assert_not_called()
+    setup.replay.assert_not_called()
     setup.jobs._event.assert_not_called()
 
 
@@ -234,4 +241,16 @@ def test_unresolved_hidden_relations_rollback_head_and_materialized_data(
         setup.call()
     setup.inherit.assert_called_once_with(setup.jobs, "job", 1, None)
     assert "ROLLBACK TO graph_publish" in setup.control.call_args.args[1]
+    setup.replay.assert_not_called()
+    setup.jobs._event.assert_not_called()
+
+
+def test_source_change_during_replay_rolls_back_the_entire_publication(
+    setup: SimpleNamespace,
+) -> None:
+    setup.final_snapshot.manifest_digest = "changed"
+    with pytest.raises(BuildConflict):
+        setup.call()
+    setup.replay.assert_called_once()
+    assert setup.control.call_args.args[1] == "ROLLBACK TO graph_publish"
     setup.jobs._event.assert_not_called()
