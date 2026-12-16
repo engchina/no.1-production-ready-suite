@@ -97,8 +97,9 @@ export interface GraphExplorerEdge {
 }
 
 /** 線の上の文字（`labelled` の種類の名前を「・」で並べる。まとめた線は見えている種類だけ）。 */
-function edgeText(kinds: readonly string[], labelled: ReadonlySet<string>, names: ReadonlyMap<string, string>): string {
-  return kinds.filter((kind) => labelled.has(kind)).map((kind) => names.get(kind) ?? "").filter(Boolean).join("・");
+function edgeText(kinds: readonly string[], labelled: ReadonlySet<string>, names: ReadonlyMap<string, string>, notice?: string): string {
+  const text = kinds.filter((kind) => labelled.has(kind)).map((kind) => names.get(kind) ?? "").filter(Boolean).join("・");
+  return [notice, text].filter(Boolean).join(" · ");
 }
 
 export interface GraphExplorerOption {
@@ -755,7 +756,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         else additions.push({ group: "nodes", data, position: seeds.get(node.id) });
       }
       for (const edge of drawn) {
-        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], notice: edge.notice ?? "", text: (edge.notice ?? "") + edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel) };
+        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], notice: edge.notice ?? "", text: edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel, edge.notice) };
         const element = cy.getElementById(edge.id);
         if (element.length) element.data(data);
         else additions.push({ group: "edges", data });
@@ -811,7 +812,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         const kinds: string[] = edge.data("kinds") ?? [edge.data("kind")];
         const shown = kinds.filter((kind) => !hiddenEdgeKinds.has(kind));
         edge.toggleClass("hidden", !shown.length);
-        if (kinds.length > 1) edge.data("text", edge.data("notice") + edgeText(shown, labelledKinds, edgeLabel));
+        if (kinds.length > 1) edge.data("text", edgeText(shown, labelledKinds, edgeLabel, edge.data("notice")));
       });
     });
     // 見えている辺の数で、辺の文字の出し方（すべて / 選んだ節点の辺だけ）が変わる。

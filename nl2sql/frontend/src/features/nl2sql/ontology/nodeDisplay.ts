@@ -92,8 +92,9 @@ export function ontologyNodeKindLabel(kind: OntologyNodeKind): string {
 }
 
 /** 選択の枠と重なっても要確認の状態を見分けられるよう、文字でも示す。 */
-export function graphValidationMark(status: OntologyValidationStatus | undefined): string {
-  return status === "blocked" || status === "warning" ? `⚠ ${validationStatusLabel(status)} · ` : "";
+export function graphValidationMark(status: OntologyValidationStatus | undefined, label = ""): string {
+  const notice = status === "blocked" || status === "warning" ? `⚠ ${validationStatusLabel(status)}` : "";
+  return [notice, label].filter(Boolean).join(" · ");
 }
 
 function validationStatusLabel(status: OntologyValidationStatus | undefined): string {

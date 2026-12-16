@@ -122,7 +122,7 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
       return {
         id: node.id,
         kind: kindOf(node.kind),
-        label: graphValidationMark(node.validation_status) + display.primaryLabel,
+        label: graphValidationMark(node.validation_status, display.primaryLabel),
         title: display.ariaLabel,
         matched: matched.has(node.id),
         expandable: owners.has(node.id),

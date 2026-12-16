@@ -194,14 +194,14 @@ const OntologyNodeCard = memo(function OntologyNodeCard({
     ...(stats?.joinCount ? [t("nl2sql.ontology.nodeStats.joins", { count: stats.joinCount })] : []),
   ] : [];
   const hoverTitle = [
-    graphValidationMark(node.validation_status) + display.primaryLabel,
+    graphValidationMark(node.validation_status, display.primaryLabel),
     display.secondaryLabel,
     node.description_ja || node.description || "",
   ]
     .filter(Boolean)
     .join("\n");
   if (data.point) {
-    const label = data.group?.label ?? graphValidationMark(node.validation_status) + display.primaryLabel;
+    const label = data.group?.label ?? graphValidationMark(node.validation_status, display.primaryLabel);
     return (
       <GraphPointNode label={label} caption={data.group ? undefined : statLabels.join(" · ")}
         count={data.group?.remaining} selected={selected} matched={searchMatched}
@@ -220,7 +220,7 @@ const OntologyNodeCard = memo(function OntologyNodeCard({
     <GraphNodeCard
       icon={Icon}
       kindLabel={display.kindLabel}
-      primary={graphValidationMark(node.validation_status) + display.primaryLabel}
+      primary={graphValidationMark(node.validation_status, display.primaryLabel)}
       secondary={display.secondaryLabel}
       stats={statLabels}
       fill={kindOf(node.kind) === "physical" || node.kind === "column" ? cssVar("--color-graph-default") : nodeFill(node)}
@@ -880,8 +880,8 @@ function OntologyFlow({
         selected,
         members: bundleCount ? members.map((item) => item.id) : undefined,
         className: bundleCount ? "graph-edge-count" : undefined,
-        label: notice + (bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? edge.relationship_name_ja : persistentLabel ?? "") || undefined,
-        ariaLabel: `${notice}${bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : edge.relationship_name_ja}${
+        label: [notice, bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? edge.relationship_name_ja : persistentLabel].filter(Boolean).join(" · ") || undefined,
+        ariaLabel: `${notice ? notice + " · " : ""}${bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : edge.relationship_name_ja}${
           grounded ? t("nl2sql.ontology.edgeGroundedSuffix") : ""
         }`,
         markerEnd: GRAPH_EDGE_MARKER,
