@@ -31,7 +31,7 @@ export type Build = {
   config_revision: number;
   state: "QUEUED" | "RUNNING" | "CANCELLING" | "REVIEW" | "PUBLISHED" | "FAILED" | "CANCELLED" | "STALE";
   attempt: number;
-  actor_uuid: string;
+  actor_display_name: string | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
