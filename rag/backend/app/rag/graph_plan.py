@@ -15,6 +15,7 @@ from app.clients.graph_plan_quota import reserve_plan_call
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_call_timeout import applied_call_timeout, db_call_timeout
 from app.config import get_settings
+from app.rag.graph_search import search_graph
 from app.rag.graph_select_ai import (
     SelectAIPolicy,
     SelectAIResult,
@@ -93,9 +94,29 @@ async def generate(
     deadline = monotonic() + seconds
 
     reserved = Event()
+    binding_lost = False
+
+    def bound(conn: OracleConnectionProtocol) -> bool:
+        # DB 管理者が同名の Profile を付け替えると、アプリ側の設定や公開版だけでは検出できない。
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return False
+        try:
+            # 辞書の照合は SQL 1 件とし、DB 呼び出しごとの上限を最長 1 秒にする。
+            with db_call_timeout(min(1.0, remaining)), applied_call_timeout(conn):
+                return _ready(conn, policy)
+        except Exception:
+            return False
 
     def reserve(conn: OracleConnectionProtocol) -> bool:
-        if not _reserve(conn, policy, deadline, validate=lambda: still_current(conn)):
+        def validate() -> bool:
+            nonlocal binding_lost
+            if not still_current(conn):
+                return False
+            binding_lost = not bound(conn)
+            return not binding_lost
+
+        if not _reserve(conn, policy, deadline, validate=validate):
             return False
         reserved.set()
         return monotonic() < deadline
@@ -107,13 +128,18 @@ async def generate(
             db_call_timeout(seconds),
             applied_call_timeout(conn),
         ):
-            return select_ai_search(
-                conn,
-                graph,
-                request.model_copy(update={"strategy": "auto"}),
-                policy=policy,
-                reserve=lambda: reserve(conn),
+            query = request.model_copy(update={"strategy": "auto"})
+            outcome = select_ai_search(
+                conn, graph, query, policy=policy, reserve=lambda: reserve(conn)
             )
+            if binding_lost:
+                # 予約拒否時のキーワード検索は再実行しない。
+                return SelectAIResult(outcome.result, "unavailable", outcome.model_calls)
+            if outcome.fallback_reason is None and not bound(conn):
+                return SelectAIResult(
+                    search_graph(graph, query), "unavailable", outcome.model_calls
+                )
+            return outcome
 
     try:
         return await asyncio.wait_for(asyncio.to_thread(once), seconds)

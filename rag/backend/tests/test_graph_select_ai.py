@@ -376,7 +376,20 @@ def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) ->
     assert result is (generate.return_value if case == "success" else None)
 
 
-@pytest.mark.parametrize("change", ["none", "profile", "build", "source", "policy"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "none",
+        "profile",
+        "build",
+        "source",
+        "policy",
+        "binding",
+        "after",
+        "binding_error",
+        "after_error",
+    ],
+)
 async def test_recheck_under_quota_lock(monkeypatch: pytest.MonkeyPatch, change: str) -> None:
     from fastapi import HTTPException
 
@@ -433,6 +446,22 @@ async def test_recheck_under_quota_lock(monkeypatch: pytest.MonkeyPatch, change:
     monkeypatch.setattr(quota, "_execute_count", take)
     monkeypatch.setattr(ai, "_ready", lambda *_: True)
     generate = Mock(return_value=_SQL)
+
+    def check_binding(c: object, policy: ai.SelectAIPolicy) -> bool:
+        assert c is conn and policy == _POLICY
+        if not generate.called:
+            assert events == ["locked", "checked"]
+            assert 0 < conn.call_timeout <= 1000
+            assert not take.called
+            stage = "binding"
+        else:
+            assert conn.commit.called and take.called
+            stage = "after"
+        if change == stage + "_error":
+            raise TimeoutError
+        return change != stage
+
+    monkeypatch.setattr(plan, "_ready", check_binding)
     monkeypatch.setattr(ai, "_generate", generate)
     req = GraphSearchRequest(
         profile_id="p", kb_ids=["kb"], strategy="select_ai", question="起点からの経路"
@@ -444,10 +473,17 @@ async def test_recheck_under_quota_lock(monkeypatch: pytest.MonkeyPatch, change:
     else:
         response = await api._plan(req)
         assert response.data
-        assert response.data.fallback_reason == (None if change == "none" else "changed")
+        if change.startswith(("binding", "after")):
+            assert response.data.fallback_reason == "unavailable"
+            assert response.data.strategy == "keyword"
+            assert response.data._generation_calls == int(change.startswith("after"))
+        else:
+            assert response.data.fallback_reason == (None if change == "none" else "changed")
         assert events == ["locked", "checked"]
-    assert take.call_count == conn.commit.call_count == generate.call_count == int(change == "none")
-    assert conn.rollback.call_count == int(change != "none")
+    called = change == "none" or change.startswith("after")
+    assert take.call_count == conn.commit.call_count == generate.call_count == int(called)
+    assert conn.rollback.call_count == int(not called)
+    assert conn.call_timeout == 0
 
 
 @pytest.mark.parametrize("code", ["ORA-00054", "ORA-30006"])
