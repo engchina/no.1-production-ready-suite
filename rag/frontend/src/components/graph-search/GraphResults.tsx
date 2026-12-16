@@ -14,7 +14,7 @@ import { GraphFilters, allSources, filterSources } from "./GraphFilters";
 import { GraphReferences } from "./GraphReferences";
 import { GraphExport } from "./GraphExport";
 import { connector, directionLabel, isDirected } from "./direction";
-import { combine, publishedAssessment, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
+import { combine, layoutPath, publishedAssessment, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { GraphAnswerPanel } from "./GraphAnswerPanel";
@@ -297,7 +297,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
           <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               layouts={{ labels: layoutLabels, defaultMode: "hierarchy",
-                path: result.strategy === "traversal" ? paths[0]?.nodes : undefined,
+                path: layoutPath(result.strategy, paths, edges),
                 preferenceKey: owner ? `rag.${profileId ? "graph" : "kb-graph"}.${owner}` : undefined }}
               nodeKinds={types} edgeKinds={edgeKinds} edgeFilter={{ hidden: hiddenKinds, onChange: changeKinds }} labels={labels} selectedIds={selected} onSelectionChange={choose}
               onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}

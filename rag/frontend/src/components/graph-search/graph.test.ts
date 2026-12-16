@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sourceHeadings } from "./GraphSource";
 import { selectedQuote } from "./AssessmentFields";
-import { publishedAssessment, collapse, combine, expand, publishedDescription, type Result } from "./graph";
+import { publishedAssessment, collapse, combine, expand, layoutPath, publishedDescription, type Result } from "./graph";
 
 function result(...ids: string[]): Result {
   return {
@@ -167,4 +167,26 @@ it.each(["a", "b"])("端点 %s だけの訂正でも古い関係の確認と条�
     expect(publishedAssessment(merged, edge)).toBeUndefined();
     expect(merged.assessments).toEqual({ cd: review });
   }
+});
+
+describe("たどった経路の配置", () => {
+  const edges = [["a", "b"], ["c", "b"], ["b", "d"]].map(([source, target], index) =>
+    ({ ...result(source).nodes[0], id: String(index), source, target }));
+  const short = { nodes: ["a", "b"], edges: ["0"] };
+  const first = { nodes: ["a", "b", "c"], edges: ["0", "1"] };
+  const second = { nodes: ["a", "b", "d"], edges: ["0", "2"] };
+  const paths = [short, first, second];
+  it("Select AI は逆向きの線を含む最長の経路を返却順で選ぶ", () => {
+    expect(layoutPath("select_ai", paths, edges)).toEqual(first.nodes);
+    expect(layoutPath("select_ai", paths, edges.slice(0, 1))).toEqual(short.nodes);
+    expect(layoutPath("select_ai", paths, [])).toBeUndefined();
+    expect(layoutPath("select_ai", [{ ...first, edges: second.edges }, short], edges)).toEqual(short.nodes);
+    expect(layoutPath("select_ai", [{ ...first, nodes: ["a", "b", "a"] }], edges)).toBeUndefined();
+  });
+  it("通常の経路探索では先頭を維持し、関連度検索と切り替え後の結果は使わない", () => {
+    expect(layoutPath("traversal", paths, edges)).toEqual(short.nodes);
+    for (const mode of ["keyword", "hybrid", "browse"] as const) {
+      expect(layoutPath(mode, paths, edges)).toBeUndefined();
+    }
+  });
 });

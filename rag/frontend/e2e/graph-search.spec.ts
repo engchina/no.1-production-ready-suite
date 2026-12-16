@@ -14,7 +14,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { sourceName: "", largeCircle: false, otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { planned: false, sourceName: "", largeCircle: false, otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -105,6 +105,11 @@ async function setupGraphSearch(page: Page) {
     const source_labels = scenario.sourceName ? Object.fromEntries(evidence.map((ref, i) => [
       ref.id, { file_name: scenario.sourceName, chunk_index: i },
     ])) : undefined;
+    if (scenario.planned && body.strategy === "select_ai") {
+      return ok({ nodes, edges, evidence, fingerprints, partial: false, truncated: false,
+        paths: [{ nodes: ["n0", "n1"], edges: ["e0"] }, { nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }],
+        strategy: "select_ai", fallback_reason: null });
+    }
     return ok({ source_labels, assessments, description_ranges: scenario.description ? { n0: range, e0: range } : {}, next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : scenario.identity && second ? [...edges, identity] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
         ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
@@ -1659,4 +1664,27 @@ test("経路の一時障害は経路だけを再試行し、失効時は端点�
   await retry.click();
   await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
   expect(calls.at(-1)).toEqual(calls[0]);
+});
+
+test("Select AI の経路順から手動で配置を変更しても再検索しない", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  Object.assign(scenario.kbs[0], { select_ai: true });
+  scenario.planned = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: "ナレッジベース A" }).click();
+  await page.locator("#graph-strategy").click();
+  await page.getByRole("option", { name: "Select AI", exact: true }).click();
+  await page.locator("#graph-input").fill("企画部の担当者が作る資料は何ですか");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  const layout = page.getByTestId("semantic-graph-layout");
+  await expect(layout).toContainText("経路順");
+  await layout.click();
+  await page.getByRole("option", { name: "円形", exact: true }).click();
+  await expect(layout).toContainText("円形");
+  await layout.click();
+  await page.getByRole("option", { name: "経路順", exact: true }).click();
+  await expect(layout).toContainText("経路順");
+  expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
 });
