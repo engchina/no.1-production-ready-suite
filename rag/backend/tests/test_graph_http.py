@@ -177,6 +177,8 @@ def test_plan_rechecks_access(
     from app.rag.graph_search import search_graph
     from app.rag.graph_select_ai import SelectAIResult
 
+    store = AsyncMock()
+    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
     policy = object()
     monkeypatch.setattr(api, "policy_for", lambda keys: policy)
 
@@ -200,7 +202,9 @@ def test_plan_rechecks_access(
         if change == "unavailable":
             return None
         return SelectAIResult(
-            search_graph(graph, request), "budget" if change == "budget" else None, 1
+            search_graph(graph, request),
+            "budget" if change == "budget" else None,
+            int(change != "budget"),
         )
 
     monkeypatch.setattr(api, "generate", generate)
@@ -212,6 +216,11 @@ def test_plan_rechecks_access(
         assert response.status_code == 404
         return
     data = response.json()["data"]
+    diagnostics = store.save_run.await_args.args[0]["stages"]["conditions"]["diagnostics"]
+    assert diagnostics["generation_calls"] == (
+        None if change in ("timeout", "unavailable") else int(change != "budget")
+    )
+    assert "diagnostics" not in data
     assert data["strategy"] == ("select_ai" if change == "none" else "keyword")
     assert (
         data["fallback_reason"]
@@ -266,8 +275,12 @@ def test_vector_request(client: TestClient, monkeypatch: pytest.MonkeyPatch, cas
             raise TimeoutError
         return [[1.0, 0.0]]
 
+    store = AsyncMock()
+    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
     fake = AsyncMock(side_effect=embed)
-    monkeypatch.setattr(api, "OciGenAiClient", lambda settings: Mock(embed=fake))
+    monkeypatch.setattr(
+        api, "OciGenAiClient", lambda settings: Mock(embed=fake, embedding_requests=1)
+    )
     monkeypatch.setattr(
         graph_vectors,
         "sources",
@@ -311,6 +324,8 @@ def test_vector_request(client: TestClient, monkeypatch: pytest.MonkeyPatch, cas
         "start": 0,
         "end": 4,
     }
+    diagnostics = store.save_run.await_args.args[0]["stages"]["conditions"]["diagnostics"]
+    assert diagnostics["embedding_calls"] == (None if case == "error" else fake.await_count)
     assert data["strategy"] == ("hybrid" if case == "ok" else "keyword")
     assert (
         data["fallback_reason"]
@@ -657,3 +672,47 @@ def test_history_rechecks_graph_paths_and_evidence(
     monkeypatch.setattr(api, "get_profile_scope", Mock(return_value={"a": "A"}))
     stages["graph_proof"]["paths"][0]["edges"] = ["missing"]
     assert client.get(url).status_code == 404
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_graph_details_hide_admin_metrics(monkeypatch: pytest.MonkeyPatch, admin: bool) -> None:
+    from tests.security_support import enable_production_auth, login
+    from tests.test_run_history import _capture, _row, client
+
+    auth = enable_production_auth(monkeypatch)
+    role = auth.create_role(["menu.history"])
+    auth.create_user("viewer", [role], system_admin=admin)
+    viewer = login(client, "viewer")
+    diag = {
+        "seeds": 4,
+        "duplicate_refs": 2,
+        "stops": ["seeds", "fanout"],
+        "generation_calls": None,
+        "embedding_calls": 0,
+    }
+    metrics = {
+        "mode": "question",
+        "strategy": "keyword",
+        "nodes": 2,
+        "edges": 1,
+        "evidence": 1,
+        "paths": 1,
+        "max_hops": 1,
+        "truncated": True,
+        "partial": False,
+        "diagnostics": diag,
+    }
+    row = {
+        **_row("run-graph", surface="graph"),
+        "question_full": "合成の質問",
+        "error_type": None,
+        "stages_json": {"conditions": metrics},
+        "citations_json": None,
+    }
+    _capture(monkeypatch, [[row], []])
+    detail = client.get("/api/history/runs/run-graph", headers=viewer)
+    assert detail.status_code == 200, detail.text
+    data = detail.json()["data"]
+    assert data["graph_diagnostics"] == (diag if admin else None)
+    assert "diagnostics" not in data["graph_search"]
+    assert admin or "duplicate_refs" not in detail.text

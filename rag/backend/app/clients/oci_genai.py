@@ -103,6 +103,8 @@ class OciGenAiClient:
     ) -> None:
         self._settings = settings or get_settings()
         self._inference_client = inference_client
+        # Graph 検索では一問専用のクライアントを使う。キャッシュ・評価の再生は数えない。
+        self.embedding_requests = 0
         self._regional_clients: dict[tuple[str, str, str], GenerativeAiInferenceClientProtocol] = {}
         self._sdk_call_runner = sdk_call_runner or _run_sdk_call_in_thread
         self._embedding_cache: OrderedDict[str, list[float]] = OrderedDict()
@@ -366,7 +368,9 @@ class OciGenAiClient:
 
     def _embed_text_vectors(self, details: object, span: Any) -> list[list[float]]:
         """OCI の embedding を 1 回呼び、埋め込みの値だけを返す（#2574 の記録の単位）。"""
-        response = self._client("embedding").embed_text(details)
+        client = self._client("embedding")
+        self.embedding_requests += 1
+        response = client.embed_text(details)
         span.set_call_output(lambda: oci_call_snapshot(response.data))
         vectors = getattr(response.data, "embeddings", None)
         if not isinstance(vectors, list):

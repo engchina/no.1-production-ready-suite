@@ -18,6 +18,7 @@ from app.schemas.graph_search import (
     GraphPath,
     GraphSearchRequest,
     GraphSearchResult,
+    GraphStop,
     Operation,
 )
 
@@ -186,6 +187,10 @@ class VectorRanking:
     k: int
 
 
+class _IdentityLimit(TimeoutError):
+    """同一と確認済みの実体を結ぶ組の数が訪問の予算を超えた。"""
+
+
 @dataclass
 class _Index:
     nodes: dict[str, GraphNode] = field(default_factory=dict)
@@ -328,7 +333,9 @@ class _Index:
             for i, (left, first) in enumerate(pairs):
                 for right, second in pairs[i + 1 :]:
                     remaining -= 1
-                    if remaining < 0 or monotonic() >= deadline:
+                    if remaining < 0:
+                        raise _IdentityLimit
+                    if monotonic() >= deadline:
                         raise TimeoutError
                     a, b = self.nodes[left], self.nodes[right]
                     link = "i_" + hashlib.sha256((left + right).encode()).hexdigest()
@@ -468,7 +475,14 @@ class _Selection:
     edges: dict[str, GraphEdge] = field(default_factory=dict)
     evidence: dict[str, GraphEvidence] = field(default_factory=dict)
 
-    def add(self, index: _Index, path: GraphPath, limit: int, limits: SearchLimits) -> bool:
+    def add(
+        self,
+        index: _Index,
+        path: GraphPath,
+        limit: int,
+        limits: SearchLimits,
+        stops: set[GraphStop],
+    ) -> bool:
         # 経路・端点・根拠が一緒に収まる場合だけ採用する。
         nodes = {key: index.nodes[key] for key in path.nodes}
         edges = {key: index.edges[key] for key in path.edges}
@@ -477,11 +491,15 @@ class _Selection:
             for item in (*nodes.values(), *edges.values())
             for ref in item.evidence_ids
         }
-        if (
-            len(self.nodes.keys() | nodes.keys()) > limit
-            or len(self.edges.keys() | edges.keys()) > limit
-            or len(self.evidence.keys() | refs.keys()) > limits.evidence
-        ):
+        exceeded: set[GraphStop] = set()
+        if len(self.nodes.keys() | nodes.keys()) > limit:
+            exceeded.add("nodes")
+        if len(self.edges.keys() | edges.keys()) > limit:
+            exceeded.add("edges")
+        if len(self.evidence.keys() | refs.keys()) > limits.evidence:
+            exceeded.add("evidence")
+        if exceeded:
+            stops.update(exceeded)
             return False
         self.nodes.update(nodes)
         self.edges.update(edges)
@@ -521,13 +539,17 @@ def search_graph(
             result.strategy = request.strategy
         else:
             seeds = index.seeds(request, operation, deadline)
-    except TimeoutError:
+    except TimeoutError as exc:
+        # どちらの上限でも、不完全な索引には続きのページを発行しない。
         result._timed_out = True
+        result._stops.add("visits" if isinstance(exc, _IdentityLimit) else "time")
         result.truncated = True
         return result
     selected = _Selection()
     limit = request.limit
-    result.truncated = len(seeds) > limit
+    result._seed_count = len(seeds)
+    if len(seeds) > limit:
+        result._stops.add("seeds")
     queue = deque(GraphPath(nodes=[key], edges=[]) for key in seeds[:limit])
     # 候補で全枠を使い切る前に、上位の起点から到達する経路にも枠を残す。
     deferred: deque[GraphPath] = deque()
@@ -542,42 +564,43 @@ def search_graph(
         expired = monotonic() >= deadline
         if expired or visits >= limits.visits:
             result._timed_out = expired
-            result.truncated = True
+            result._stops.add("time" if expired else "visits")
             break
         visits += 1
         path = queue.popleft()
         here = path.nodes[-1]
         if operation != "paths" or here == request.target_id:
-            if not selected.add(index, path, limit, limits):
-                result.truncated = True
+            if not selected.add(index, path, limit, limits, result._stops):
                 continue
             if path.edges:
                 result.paths.append(path)
                 if len(result.paths) >= limit:
-                    result.truncated |= bool(queue or deferred) or (
+                    if bool(queue or deferred) or (
                         operation != "paths"
                         and len(path.edges) < request.max_hops
                         and any(n not in path.nodes for n, _ in index.adjacent.get(here, ()))
-                    )
+                    ):
+                        result._stops.add("paths")
                     break
             if operation == "paths":
                 continue
         if len(path.edges) >= request.max_hops or browse:
             continue
         links = index.adjacent.get(here, [])
-        result.truncated |= len(links) > limits.fanout
+        if len(links) > limits.fanout:
+            result._stops.add("fanout")
         for target, link in links[: limits.fanout]:
             if target in path.nodes:
                 continue
             if len(queue) + visits >= limits.visits:
-                result.truncated = True
+                result._stops.add("visits")
                 break
             queue.append(GraphPath(nodes=path.nodes + [target], edges=path.edges + [link]))
     if browse:
         for edge in index.edges.values():
             if monotonic() >= deadline:
                 result._timed_out = True
-                result.truncated = True
+                result._stops.add("time")
                 break
             if edge.source not in selected.nodes or edge.target not in selected.nodes:
                 continue
@@ -586,9 +609,10 @@ def search_graph(
                 GraphPath(nodes=[edge.source, edge.target], edges=[edge.id]),
                 limit,
                 limits,
+                result._stops,
             ):
-                result.truncated = True
                 break
+    result.truncated = bool(result._stops)
     result.nodes = list(selected.nodes.values())
     result.edges = list(selected.edges.values())
     result.evidence = list(selected.evidence.values())

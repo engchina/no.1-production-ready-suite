@@ -59,9 +59,10 @@ def test_never_join_by_name_or_partial_proof() -> None:
     request = GraphSearchRequest(mode="browse")
     assert not search_graph(AuthorizedGraph((a, b), (), True), request).edges
     assert not search_graph(AuthorizedGraph((a, b, _node("b", num=2)), (), False), request).edges
-    assert search_graph(
+    limited = search_graph(
         AuthorizedGraph((a, b, _node("c")), (), False), request, limits=SearchLimits(visits=1)
-    ).truncated
+    )
+    assert limited.truncated and limited._stops == {"visits"}
 
 
 def test_save_rejects_unconfirmed_duplicate_and_wrong_offsets(

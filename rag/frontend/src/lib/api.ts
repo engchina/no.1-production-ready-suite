@@ -5353,6 +5353,11 @@ export interface RunDetail extends RunSummary {
   /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。チャット・古い記録は null。 */
   search_conditions?: RunSearchConditions | null;
   graph_proof_available?: boolean;
+  graph_diagnostics?: {
+    seeds: number | null; duplicate_refs: number;
+    generation_calls: number | null; embedding_calls: number | null;
+    stops: ("seeds" | "time" | "visits" | "fanout" | "nodes" | "edges" | "evidence" | "paths")[];
+  } | null;
   graph_search?: {
     mode: "question" | "entity"; strategy: GraphExecutedStrategy; nodes: number; edges: number;
     requested_strategy?: GraphRequestedStrategy | null;
