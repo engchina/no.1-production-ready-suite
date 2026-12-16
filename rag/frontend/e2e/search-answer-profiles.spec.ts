@@ -191,6 +191,7 @@ for (const viewport of [
       "業務ガイドを使用する",
       // Wiki の検索の経路（#4941）。KB の自動構築とは別の指定。
       "Wiki を使用する",
+      "グラフ検索を使用する",
     ]);
     await expect(settings.getByRole("heading", { name: "検索インデックス" })).toHaveCount(0);
     // 品質評価は検索・回答プロファイルで上書きしない(評価はグローバル設定だけで決まる。#301)。

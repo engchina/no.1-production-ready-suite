@@ -1,10 +1,10 @@
 ---
 title: "検索・回答の能力の一覧（必須 / 任意と縮退）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: rag
 created: 2026-10-25
-updated: 2026-11-24
+updated: 2026-12-16
 ---
 
 # 検索・回答の能力の一覧（必須 / 任意と縮退）
@@ -84,6 +84,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 | 能力 | (a) | (b) 使えない・失敗のとき | (c) 記録 | (d) 精密に見せるか | コード |
 |---|---|---|---|---|---|
 | 実体の拡張（#1362） | 任意（全体設定 `RAG_ENTITY_EXPANSION_ENABLED`。既定 on。#5187。上限 `RAG_ENTITY_EXPANSION_MAX_CHUNKS` は既定 3・1〜10。足した根拠は rerank にかけず、rerank と起点の選択の後に最後の根拠へ合わせる。#5097・#5162） | 読めない・DB の呼出し 1 回の上限（`RAG_DB_CALL_TIMEOUT_SECONDS`。既定 60 秒。#5381）を超えた → 足さずに続ける | `DS`（`entity_expansion`） | 見せない | `rag/backend/app/rag/answer_engine.py::AnswerEngine._entity_expansion` |
+| 原文の明示参照を二段まで辿る（#6490） | 任意（検索・回答プロファイルの `query.graph_search_enabled`。参照の拡張が有効な場合のみ） | 探索に失敗したら経路を追加せず通常の参照の読取を続ける | `DS`（`reference_graph`） | 確認できた経路と未確認の参照を回答の根拠に表示する | `rag/backend/app/rag/answer_engine.py::AnswerEngine._graph_expansion` |
 | 交差参照の参照先の解決・読み込み（#1280・#1400。番号つきの参照は番号で定位した節を、文字数が回答のモデルの入力の上限の 1/2 以下なら全体、超えれば子の節に縮めて読む（超える葉の節は読まず `section_reads` に残す。設定は無い。#5817）。文書全体への参照は目次から回答のモデルが選んだ章節だけを読み、選べない・目次の選択が無効なら読まない。#5263・#5348） | 任意（`RAG_REFERENCE_EXPANSION_ENABLED`。文書全体への参照の目次の選択は `RAG_REFERENCE_OUTLINE_SELECTION_ENABLED`、目次を渡す参照先の文書の数は `RAG_REFERENCE_OUTLINE_SELECTION_MAX_DOCUMENTS`（既定 3。根拠の並びで先の文書から。超えた参照先は `outline_document_limit`。#5817）。目次の字数と選んだ章節の大きさは回答のモデルの入力の上限の 1/2 で、超える章節は子の章節に縮める（起点の文書の選択と同じ。#5816）。目次の行の書き出しの字数は `RAG_OUTLINE_LEAD_CHARS`。#5345。足した参照先は実体の拡張と同じ規則で合わせる。#5162） | 解決・読み込みの失敗 → その参照を辿らない / 足さない。目次・章節の選択・章節の読み込みの失敗 → その参照先を読まない（理由を `document_reads` の `skip_reason` に残す。#5348） | `DS`（`reference_resolve`・`reference_load`・`reference_outline`・`reference_section_select`・`reference_section_read`）・`DX`（`reference_expansion.searches`・`document_reads`・`section_reads`・`section_selections`） | 見せない | `rag/backend/app/rag/answer_engine.py::AnswerEngine._reference_expansion` |
 | 起点の文書の目次から選んだ章節（#5324） | 任意（全体設定 `RAG_OUTLINE_SELECTION_ENABLED`。既定 on（#5362）。Rerank で選んだ起点の文書のうち（#5389）章節の木を持つ文書の目次を回答のモデルに 1 回だけ渡し、選んだ章節を読む。対象の文書の数は `RAG_OUTLINE_SELECTION_MAX_DOCUMENTS`。目次の字数と選んだ章節の大きさは参照先と同じ回答のモデルの入力の上限の 1/2（#5816）。足した根拠は実体の拡張と同じ規則で合わせる。#5162） | 回答の期限の残りが選択と読取の予約より少ない・目次・章節の選択・章節の読み込みの失敗 → 足さずに続ける（今の経路で回答する） | `DS`（`outline_load`・`outline_section_select`・`outline_section_read`）・`DX`（`outline_selection`） | 見せない | `rag/backend/app/rag/answer_engine.py::AnswerEngine._outline_selection` |
 | 参照先の文書の先読み | 任意 | 失敗 → 辿るときに 1 つずつ照合する | `DS`（`reference_prefetch`） | 見せない | `rag/backend/app/rag/answer_engine.py::AnswerEngine._prefetch_reference_documents` |
@@ -135,6 +136,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 | `runtime_terms` | 登録用語の照合に失敗し、全文検索の文に語を足さずに続行 | `rag/packages/rag_engine/rag_engine/generation/answering.py::_prepare_term_context` |
 | `query_overflow` | 全文検索の超限補完に使う語の抽出（失敗は未検索として保存し、既存根拠を維持する） | `rag/packages/rag_engine/rag_engine/retrieval/query_overflow.py::search_overflow_requests` |
 | `entity_expansion` | 実体の拡張 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._entity_expansion` |
+| `reference_graph` | 原文の参照経路の探索 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._graph_expansion` |
 | `reference_resolve` | 参照先の解決 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._reference_expansion` |
 | `reference_load` | 参照先の chunk の読み込み | `rag/backend/app/rag/answer_engine.py::AnswerEngine._reference_expansion` |
 | `reference_outline` | 文書全体への参照の参照先の目次（読めなければその参照先を読まない。#5263・#5348） | `rag/backend/app/rag/answer_engine.py::AnswerEngine._plan_document_reads` |

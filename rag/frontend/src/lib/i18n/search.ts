@@ -111,6 +111,7 @@ export const searchJa = {
   "search.answerDetails.degraded.step.runtime_terms": "登録用語の照合",
   "search.answerDetails.degraded.step.query_overflow": "全文検索の語の補完",
   "search.answerDetails.degraded.step.entity_expansion": "実体からの根拠の追加",
+  "search.answerDetails.degraded.step.reference_graph": "原文の参照経路の探索",
   "search.answerDetails.degraded.step.reference_resolve": "参照先の特定",
   "search.answerDetails.degraded.step.reference_load": "参照先の本文の読み込み",
   "search.answerDetails.degraded.step.reference_outline": "参照先の文書の目次の読み込み",
