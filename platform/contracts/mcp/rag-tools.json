@@ -1715,6 +1715,1813 @@
       }
     },
     {
+      "name": "rag_graph_find_paths",
+      "description": "二つの実体を結ぶ経路と関係を調べます。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "search_answer_profile_id": {
+            "description": "探索する検索・回答プロファイルの ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Search Answer Profile Id",
+            "type": "string"
+          },
+          "knowledge_base_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "対象を絞るときの KB の ID。省略時はプロファイルの参照先。",
+            "title": "Knowledge Base Ids"
+          },
+          "source_id": {
+            "description": "起点のノード ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Id",
+            "type": "string"
+          },
+          "target_id": {
+            "description": "終点のノード ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Target Id",
+            "type": "string"
+          },
+          "direction": {
+            "default": "both",
+            "enum": [
+              "both",
+              "out",
+              "in"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "max_hops": {
+            "default": 2,
+            "maximum": 4,
+            "minimum": 1,
+            "title": "Max Hops",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "search_answer_profile_id",
+          "source_id",
+          "target_id"
+        ],
+        "title": "Paths",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "outputSchema": {
+        "$defs": {
+          "GraphEdge": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "target": {
+                "title": "Target",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "source",
+              "target"
+            ],
+            "title": "GraphEdge",
+            "type": "object"
+          },
+          "GraphEvidence": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "document_id": {
+                "title": "Document Id",
+                "type": "string"
+              },
+              "chunk_set_id": {
+                "title": "Chunk Set Id",
+                "type": "string"
+              },
+              "chunk_id": {
+                "title": "Chunk Id",
+                "type": "string"
+              },
+              "element_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Element Ids",
+                "type": "array"
+              },
+              "text": {
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "build_id",
+              "document_id",
+              "chunk_set_id",
+              "chunk_id",
+              "element_ids",
+              "text"
+            ],
+            "title": "GraphEvidence",
+            "type": "object"
+          },
+          "GraphNode": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "color_role": {
+                "enum": [
+                  "primary",
+                  "detail",
+                  "group",
+                  "technical"
+                ],
+                "title": "Color Role",
+                "type": "string"
+              },
+              "ranks": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Ranks",
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "label",
+              "color_role",
+              "ranks"
+            ],
+            "title": "GraphNode",
+            "type": "object"
+          },
+          "GraphPath": {
+            "properties": {
+              "nodes": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Nodes",
+                "type": "array"
+              },
+              "edges": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Edges",
+                "type": "array"
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "title": "GraphPath",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "default": 47,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/$defs/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/$defs/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/$defs/GraphPath"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/GraphEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Next Offset"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "Result",
+        "type": "object"
+      }
+    },
+    {
+      "name": "rag_graph_get_entity",
+      "description": "特定の実体とその原文の ID を確認します。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "search_answer_profile_id": {
+            "description": "探索する検索・回答プロファイルの ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Search Answer Profile Id",
+            "type": "string"
+          },
+          "knowledge_base_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "対象を絞るときの KB の ID。省略時はプロファイルの参照先。",
+            "title": "Knowledge Base Ids"
+          },
+          "node_id": {
+            "description": "探索結果のノード ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "search_answer_profile_id",
+          "node_id"
+        ],
+        "title": "Entity",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "outputSchema": {
+        "$defs": {
+          "GraphEdge": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "target": {
+                "title": "Target",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "source",
+              "target"
+            ],
+            "title": "GraphEdge",
+            "type": "object"
+          },
+          "GraphEvidence": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "document_id": {
+                "title": "Document Id",
+                "type": "string"
+              },
+              "chunk_set_id": {
+                "title": "Chunk Set Id",
+                "type": "string"
+              },
+              "chunk_id": {
+                "title": "Chunk Id",
+                "type": "string"
+              },
+              "element_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Element Ids",
+                "type": "array"
+              },
+              "text": {
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "build_id",
+              "document_id",
+              "chunk_set_id",
+              "chunk_id",
+              "element_ids",
+              "text"
+            ],
+            "title": "GraphEvidence",
+            "type": "object"
+          },
+          "GraphNode": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "color_role": {
+                "enum": [
+                  "primary",
+                  "detail",
+                  "group",
+                  "technical"
+                ],
+                "title": "Color Role",
+                "type": "string"
+              },
+              "ranks": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Ranks",
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "label",
+              "color_role",
+              "ranks"
+            ],
+            "title": "GraphNode",
+            "type": "object"
+          },
+          "GraphPath": {
+            "properties": {
+              "nodes": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Nodes",
+                "type": "array"
+              },
+              "edges": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Edges",
+                "type": "array"
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "title": "GraphPath",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "default": 47,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/$defs/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/$defs/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/$defs/GraphPath"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/GraphEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Next Offset"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "Result",
+        "type": "object"
+      }
+    },
+    {
+      "name": "rag_graph_get_evidence",
+      "description": "関係や実体の根拠となる原文を読みます。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "search_answer_profile_id": {
+            "description": "探索する検索・回答プロファイルの ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Search Answer Profile Id",
+            "type": "string"
+          },
+          "knowledge_base_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "対象を絞るときの KB の ID。省略時はプロファイルの参照先。",
+            "title": "Knowledge Base Ids"
+          },
+          "evidence_id": {
+            "description": "ノードまたは関係の evidence_ids に含まれる ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "description": "原文の続きを読むときの next_offset。",
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "search_answer_profile_id",
+          "evidence_id"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "outputSchema": {
+        "$defs": {
+          "GraphEdge": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "target": {
+                "title": "Target",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "source",
+              "target"
+            ],
+            "title": "GraphEdge",
+            "type": "object"
+          },
+          "GraphEvidence": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "document_id": {
+                "title": "Document Id",
+                "type": "string"
+              },
+              "chunk_set_id": {
+                "title": "Chunk Set Id",
+                "type": "string"
+              },
+              "chunk_id": {
+                "title": "Chunk Id",
+                "type": "string"
+              },
+              "element_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Element Ids",
+                "type": "array"
+              },
+              "text": {
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "build_id",
+              "document_id",
+              "chunk_set_id",
+              "chunk_id",
+              "element_ids",
+              "text"
+            ],
+            "title": "GraphEvidence",
+            "type": "object"
+          },
+          "GraphNode": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "color_role": {
+                "enum": [
+                  "primary",
+                  "detail",
+                  "group",
+                  "technical"
+                ],
+                "title": "Color Role",
+                "type": "string"
+              },
+              "ranks": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Ranks",
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "label",
+              "color_role",
+              "ranks"
+            ],
+            "title": "GraphNode",
+            "type": "object"
+          },
+          "GraphPath": {
+            "properties": {
+              "nodes": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Nodes",
+                "type": "array"
+              },
+              "edges": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Edges",
+                "type": "array"
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "title": "GraphPath",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "default": 47,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/$defs/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/$defs/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/$defs/GraphPath"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/GraphEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Next Offset"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "Result",
+        "type": "object"
+      }
+    },
+    {
+      "name": "rag_graph_neighbors",
+      "description": "起点に直接つながる実体と関係を調べます。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "search_answer_profile_id": {
+            "description": "探索する検索・回答プロファイルの ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Search Answer Profile Id",
+            "type": "string"
+          },
+          "knowledge_base_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "対象を絞るときの KB の ID。省略時はプロファイルの参照先。",
+            "title": "Knowledge Base Ids"
+          },
+          "node_id": {
+            "description": "探索結果のノード ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          },
+          "direction": {
+            "default": "both",
+            "enum": [
+              "both",
+              "out",
+              "in"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "maximum": 30,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "search_answer_profile_id",
+          "node_id"
+        ],
+        "title": "Neighbors",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "outputSchema": {
+        "$defs": {
+          "GraphEdge": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "target": {
+                "title": "Target",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "source",
+              "target"
+            ],
+            "title": "GraphEdge",
+            "type": "object"
+          },
+          "GraphEvidence": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "document_id": {
+                "title": "Document Id",
+                "type": "string"
+              },
+              "chunk_set_id": {
+                "title": "Chunk Set Id",
+                "type": "string"
+              },
+              "chunk_id": {
+                "title": "Chunk Id",
+                "type": "string"
+              },
+              "element_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Element Ids",
+                "type": "array"
+              },
+              "text": {
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "build_id",
+              "document_id",
+              "chunk_set_id",
+              "chunk_id",
+              "element_ids",
+              "text"
+            ],
+            "title": "GraphEvidence",
+            "type": "object"
+          },
+          "GraphNode": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "color_role": {
+                "enum": [
+                  "primary",
+                  "detail",
+                  "group",
+                  "technical"
+                ],
+                "title": "Color Role",
+                "type": "string"
+              },
+              "ranks": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Ranks",
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "label",
+              "color_role",
+              "ranks"
+            ],
+            "title": "GraphNode",
+            "type": "object"
+          },
+          "GraphPath": {
+            "properties": {
+              "nodes": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Nodes",
+                "type": "array"
+              },
+              "edges": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Edges",
+                "type": "array"
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "title": "GraphPath",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "default": 47,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/$defs/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/$defs/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/$defs/GraphPath"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/GraphEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Next Offset"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "Result",
+        "type": "object"
+      }
+    },
+    {
+      "name": "rag_graph_search",
+      "description": "質問や名前から公開された Graph の実体と関係を探します。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "search_answer_profile_id": {
+            "description": "探索する検索・回答プロファイルの ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Search Answer Profile Id",
+            "type": "string"
+          },
+          "knowledge_base_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "対象を絞るときの KB の ID。省略時はプロファイルの参照先。",
+            "title": "Knowledge Base Ids"
+          },
+          "query": {
+            "description": "利用者の質問または実体の名前。",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "mode": {
+            "default": "question",
+            "enum": [
+              "question",
+              "entity"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "maximum": 30,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "max_hops": {
+            "default": 2,
+            "maximum": 4,
+            "minimum": 0,
+            "title": "Max Hops",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "search_answer_profile_id",
+          "query"
+        ],
+        "title": "Search",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "outputSchema": {
+        "$defs": {
+          "GraphEdge": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "target": {
+                "title": "Target",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "source",
+              "target"
+            ],
+            "title": "GraphEdge",
+            "type": "object"
+          },
+          "GraphEvidence": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "document_id": {
+                "title": "Document Id",
+                "type": "string"
+              },
+              "chunk_set_id": {
+                "title": "Chunk Set Id",
+                "type": "string"
+              },
+              "chunk_id": {
+                "title": "Chunk Id",
+                "type": "string"
+              },
+              "element_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Element Ids",
+                "type": "array"
+              },
+              "text": {
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "build_id",
+              "document_id",
+              "chunk_set_id",
+              "chunk_id",
+              "element_ids",
+              "text"
+            ],
+            "title": "GraphEvidence",
+            "type": "object"
+          },
+          "GraphNode": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kb_id": {
+                "title": "Kb Id",
+                "type": "string"
+              },
+              "kb_name": {
+                "title": "Kb Name",
+                "type": "string"
+              },
+              "build_id": {
+                "title": "Build Id",
+                "type": "string"
+              },
+              "type_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Id"
+              },
+              "type_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Type Name"
+              },
+              "evidence_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Evidence Ids",
+                "type": "array"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "color_role": {
+                "enum": [
+                  "primary",
+                  "detail",
+                  "group",
+                  "technical"
+                ],
+                "title": "Color Role",
+                "type": "string"
+              },
+              "ranks": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Ranks",
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "kb_id",
+              "kb_name",
+              "build_id",
+              "type_id",
+              "type_name",
+              "evidence_ids",
+              "label",
+              "color_role",
+              "ranks"
+            ],
+            "title": "GraphNode",
+            "type": "object"
+          },
+          "GraphPath": {
+            "properties": {
+              "nodes": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Nodes",
+                "type": "array"
+              },
+              "edges": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Edges",
+                "type": "array"
+              }
+            },
+            "required": [
+              "nodes",
+              "edges"
+            ],
+            "title": "GraphPath",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "default": 47,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/$defs/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/$defs/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/$defs/GraphPath"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/GraphEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Next Offset"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "Result",
+        "type": "object"
+      }
+    },
+    {
       "name": "rag_grep",
       "title": "文書の中の語の検索（字のとおり）",
       "description": "文書の本文から、語を字のとおりに含む行を探し、文書・章節（section_id）と前後 2 行を返します。意味の検索では当たりにくい語がどこにあるかを確かめるときに、document_ids で文書を絞ってから使います。見つけた行の章節は、section_id を rag_read_section に渡して読みます。",

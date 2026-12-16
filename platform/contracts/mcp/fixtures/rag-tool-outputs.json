@@ -475,6 +475,125 @@
       ],
       "truncated": false,
       "next_step": null
+    },
+    "rag_graph_search": {
+      "schema_version": 47,
+      "nodes": [
+        {
+          "id": "n_a",
+          "label": "合成項目",
+          "kb_id": "kb-a",
+          "kb_name": "合成資料",
+          "build_id": "build-a",
+          "type_id": null,
+          "type_name": null,
+          "color_role": "primary",
+          "evidence_ids": [
+            "s_a"
+          ],
+          "ranks": {}
+        }
+      ],
+      "edges": [],
+      "paths": [],
+      "evidence": null,
+      "next_offset": null,
+      "partial": false,
+      "truncated": false
+    },
+    "rag_graph_get_entity": {
+      "schema_version": 47,
+      "nodes": [
+        {
+          "id": "n_a",
+          "label": "合成項目",
+          "kb_id": "kb-a",
+          "kb_name": "合成資料",
+          "build_id": "build-a",
+          "type_id": null,
+          "type_name": null,
+          "color_role": "primary",
+          "evidence_ids": [
+            "s_a"
+          ],
+          "ranks": {}
+        }
+      ],
+      "edges": [],
+      "paths": [],
+      "evidence": null,
+      "next_offset": null,
+      "partial": false,
+      "truncated": false
+    },
+    "rag_graph_neighbors": {
+      "schema_version": 47,
+      "nodes": [
+        {
+          "id": "n_a",
+          "label": "合成項目",
+          "kb_id": "kb-a",
+          "kb_name": "合成資料",
+          "build_id": "build-a",
+          "type_id": null,
+          "type_name": null,
+          "color_role": "primary",
+          "evidence_ids": [
+            "s_a"
+          ],
+          "ranks": {}
+        }
+      ],
+      "edges": [],
+      "paths": [],
+      "evidence": null,
+      "next_offset": null,
+      "partial": false,
+      "truncated": false
+    },
+    "rag_graph_find_paths": {
+      "schema_version": 47,
+      "nodes": [
+        {
+          "id": "n_a",
+          "label": "合成項目",
+          "kb_id": "kb-a",
+          "kb_name": "合成資料",
+          "build_id": "build-a",
+          "type_id": null,
+          "type_name": null,
+          "color_role": "primary",
+          "evidence_ids": [
+            "s_a"
+          ],
+          "ranks": {}
+        }
+      ],
+      "edges": [],
+      "paths": [],
+      "evidence": null,
+      "next_offset": null,
+      "partial": false,
+      "truncated": false
+    },
+    "rag_graph_get_evidence": {
+      "schema_version": 47,
+      "nodes": [],
+      "edges": [],
+      "paths": [],
+      "evidence": {
+        "id": "s_a",
+        "kb_id": "kb-a",
+        "build_id": "build-a",
+        "document_id": "doc-a",
+        "chunk_set_id": "v",
+        "chunk_id": "a",
+        "element_ids": [],
+        "text": "合成項目の説明です。"
+      },
+      "next_offset": null,
+      "partial": false,
+      "truncated": false
     }
   }
 }

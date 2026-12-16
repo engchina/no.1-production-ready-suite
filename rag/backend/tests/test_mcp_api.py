@@ -64,6 +64,11 @@ ALL_TOOLS = [
     "rag_read_document",
     "rag_read_section",
     "rag_grep",
+    "rag_graph_search",
+    "rag_graph_get_entity",
+    "rag_graph_neighbors",
+    "rag_graph_find_paths",
+    "rag_graph_get_evidence",
 ]
 
 
@@ -3041,3 +3046,67 @@ def test_unclassified_search_failure_stays_internal_error(
     assert result["isError"] is True
     assert result["structuredContent"]["error_code"] == "MCP_TOOL_INTERNAL_ERROR"
     assert "内部の文" not in json.dumps(result, ensure_ascii=False)
+
+
+def test_graph_tools_check_scope_on_every_read(
+    auth: ProductionAuth, monkeypatch: MonkeyPatch
+) -> None:
+    from app.clients.graph_authorized import (
+        AuthorizedEdge,
+        AuthorizedGraph,
+        AuthorizedNode,
+        Evidence,
+    )
+    from app.mcp import graph_tools as graph
+
+    user = auth.user_with_permissions("graph", ["menu.graph_search"])
+    headers = _token(user.user_uuid)
+    tools = _tool_names(headers)
+    assert [name for name in tools if name.startswith("rag_graph_")] == ALL_TOOLS[-5:]
+    assert "rag_search" not in tools
+    refs = (Evidence("doc", "v", "c", "合成原文" * 3000, (), 1, 1),)
+    nodes = tuple(
+        AuthorizedNode("kb", "KB", "job", i, None, None, refs, title, "primary")
+        for i, title in enumerate(["合成項目", "関連項目"], 1)
+    )
+    edge = AuthorizedEdge("kb", "KB", "job", 1, None, None, refs, 1, 2)
+    visible = AuthorizedGraph(nodes, (edge,), False)
+
+    class Fake:
+        async def _run_transaction(self, operation: Any) -> Any:
+            return operation(self)
+
+    monkeypatch.setattr(graph, "OracleClient", Fake)
+    monkeypatch.setattr(graph, "get_profile_scope", lambda conn, p: {"kb": "KB"})
+    monkeypatch.setattr(graph, "load_authorized_graph", lambda *a, **kw: visible)
+    args = {"search_answer_profile_id": "p"}
+
+    def call(name: str, **kwargs: Any) -> dict[str, Any]:
+        response = _call("rag_graph_" + name, {**args, **kwargs}, headers)
+        assert not response["isError"], response
+        return dict(response["structuredContent"])
+
+    from unittest.mock import AsyncMock, Mock
+
+    guard = AsyncMock(return_value=Mock(allowed=False, backend_degraded=False))
+    monkeypatch.setattr(graph, "check_question_text", guard)
+    for degraded, code in ((False, 422), (True, 503)):
+        guard.return_value = Mock(allowed=False, backend_degraded=degraded)
+        denied = _call("rag_graph_search", {**args, "query": "合成項目"}, headers)
+        assert denied["structuredContent"]["status"] == code
+    guard.return_value = Mock(allowed=True, backend_degraded=False, sanitized_text="合成項目")
+    result = call("search", query="xxxx")
+    assert len(result["nodes"]) == 2 and len(result["edges"]) == 1
+    assert "合成原文" not in str(result)
+    link = result["edges"][0]
+    start = link["source"]
+    assert len(call("get_entity", node_id=start)["nodes"]) == 1
+    assert len(call("neighbors", node_id=start)["edges"]) == 1
+    assert len(call("find_paths", source_id=start, target_id=link["target"])["paths"]) == 1
+    key = link["evidence_ids"][0]
+    first = call("get_evidence", evidence_id=key)
+    second = call("get_evidence", evidence_id=key, offset=first["next_offset"])
+    assert first["evidence"]["text"] + second["evidence"]["text"] == refs[0].text
+    visible = AuthorizedGraph((), (), False)
+    assert call("get_evidence", evidence_id=key)["evidence"] is None
+    assert not call("get_entity", node_id=start)["nodes"]
