@@ -106,6 +106,9 @@ def test_revoked_during_read_and_limits(
     monkeypatch.setattr(store, "_read", Mock(side_effect=TimeoutError))
     page = store.quality(Mock(kb_id="kb"), "isolated", PAGE)
     assert all(m.count is None and m.reason == "LIMIT" for m in page.metrics) and not page.items
+    monkeypatch.setattr(store, "_read", Mock(return_value=AuthorizedGraph((), (), True)))
+    with pytest.raises(BuildConflict):
+        store.sources(Mock(kb_id="kb"), _id(graph.nodes[0], "n", 1), PAGE)
     monkeypatch.setattr(store, "_head", Mock(return_value=None))
     assert all(
         m.reason == "NO_PUBLICATION" for m in store.quality(Mock(kb_id="kb"), "nodes", PAGE).metrics

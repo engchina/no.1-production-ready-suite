@@ -147,7 +147,7 @@ def quality(jobs: GraphJobs, category: Category, paging: OffsetParams) -> Qualit
 
 def sources(jobs: GraphJobs, item_id: str, paging: OffsetParams) -> SourcePage:
     view = _view(jobs)
-    if view.reason == "LIMIT":
+    if view.reason in ("LIMIT", "UNVERIFIABLE"):
         raise BuildConflict
     index, item = view.locate(item_id)
     page = paginate_slice([index.evidence[key] for key in item.evidence_ids], paging)
