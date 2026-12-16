@@ -24,6 +24,7 @@ from app.clients.extraction_revision_store import oracle_extraction_revision_sch
 from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
 from app.clients.graph_edit_schema import GRAPH_EDIT_SCHEMA
 from app.clients.graph_limit_schema import GRAPH_LIMIT_SCHEMA
+from app.clients.graph_plan_quota import GRAPH_PLAN_QUOTA_SCHEMA
 from app.clients.graph_publication_schema import GRAPH_PUBLICATION_SCHEMA
 from app.clients.graph_trial_schema import GRAPH_TRIAL_SCHEMA
 from app.clients.language_pack_release_store import language_pack_release_statements
@@ -434,6 +435,11 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
         ),
         OracleSchemaSection(
             name="graph_limits", table_name="rag_global_graph_policy", sql=GRAPH_LIMIT_SCHEMA
+        ),
+        OracleSchemaSection(
+            name="graph_plan_calls",
+            table_name="rag_global_graph_plan_calls",
+            sql=GRAPH_PLAN_QUOTA_SCHEMA,
         ),
         # 文書全体の要約（#4793）。文書を参照する。
         OracleSchemaSection(
@@ -1479,6 +1485,13 @@ END;
             name="20261216_6587_graph_limits",
             table_name="rag_global_graph_policy",
             sql=_create_missing_objects_sql(GRAPH_LIMIT_SCHEMA, "Graph の制限"),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261217_6611_graph_plan_calls",
+            table_name="rag_global_graph_plan_calls",
+            sql=_create_missing_objects_sql(GRAPH_PLAN_QUOTA_SCHEMA, "Select AI の実行枠"),
         )
     )
     return sections

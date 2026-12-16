@@ -2,23 +2,19 @@
 
 import asyncio
 import logging
-from collections import deque
 from contextlib import closing
 from functools import lru_cache
-from threading import Lock
 from time import monotonic
 
 from pydantic import ValidationError
 
 from app.clients.graph_authorized import AuthorizedGraph, _head
+from app.clients.graph_plan_quota import reserve_plan_call
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_call_timeout import applied_call_timeout, db_call_timeout
 from app.config import get_settings
 from app.rag.graph_select_ai import SelectAIPolicy, SelectAIResult, _ready, select_ai_search
 from app.schemas.graph_search import GraphSearchRequest
-
-_lock = Lock()
-_calls: deque[float] = deque()
 
 
 @lru_cache(maxsize=1)
@@ -53,19 +49,10 @@ def capable(conn: OracleConnectionProtocol, kb: str) -> bool:
         return False
 
 
-def _reserve(policy: SelectAIPolicy, deadline: float) -> bool:
-    # 失敗も 1 回に含める。予約はプロセス単位で、再起動をまたぐ総額の保証ではない。
+def _reserve(conn: OracleConnectionProtocol, policy: SelectAIPolicy, deadline: float) -> bool:
     if policy_for([policy.knowledge_base_id]) != policy:
         return False
-    limit = get_settings().graph_select_ai_hourly_calls
-    with _lock:
-        now = monotonic()
-        while _calls and _calls[0] <= now - 3600:
-            _calls.popleft()
-        if now >= deadline or len(_calls) >= limit:
-            return False
-        _calls.append(now)
-        return True
+    return reserve_plan_call(conn, get_settings().graph_select_ai_hourly_calls, deadline)
 
 
 async def generate(
@@ -86,7 +73,7 @@ async def generate(
                 graph,
                 request.model_copy(update={"strategy": "auto"}),
                 policy=policy,
-                reserve=lambda: _reserve(policy, deadline),
+                reserve=lambda: _reserve(conn, policy, deadline),
             )
 
     try:
