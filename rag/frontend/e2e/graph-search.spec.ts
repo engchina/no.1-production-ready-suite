@@ -926,3 +926,35 @@ test("種類が多い場合も図の高さを保ち、凡例の最後までキ�
   await expect(full).toBeFocused();
   await expectNoPageOverflow(page);
 });
+test("全画面の一覧と経路では右の詳細と下端をそろえ、長い結果だけをスクロールする", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.many = true;
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 1080 });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "全体を表示" }).click();
+  const full = root.getByTestId("graph-fullscreen");
+  await full.click();
+  await expect(root.locator("[data-graph-screen]")).toBeVisible();
+  for (const title of ["一覧", "経路"]) {
+    await root.getByRole("tab", { name: title, exact: true }).click();
+    await expect(root.locator("#graph-type")).toBeVisible();
+    const list = root.locator(".pr-graph-workspace [data-list-scroll-region]");
+    await expect.poll(() => list.evaluate((el) => Math.abs(window.innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(48);
+    if (!isMobile) {
+      const details = root.locator(".pr-graph-inspector");
+      await expect.poll(() => details.evaluate((el) => Math.abs(window.innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(36);
+    }
+    await list.focus();
+    await list.press("End");
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect(full).toBeInViewport();
+  }
+  await full.click();
+  await expect(root.locator("[data-graph-screen]")).toHaveCount(0);
+  await expect(full).toBeFocused();
+  const list = root.locator(".pr-graph-workspace [data-list-scroll-region]");
+  await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThan(480);
+  await expectNoPageOverflow(page);
+});

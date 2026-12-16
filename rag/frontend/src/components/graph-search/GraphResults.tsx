@@ -36,14 +36,14 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
-  scope: Scope; onStale: () => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode;
+  scope: Scope; onStale: () => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   onPage: (cursor: string, view: string) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -179,7 +179,11 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
     </div>
   </>;
   const open = !narrow && inspector;
-  return <Card className="min-w-0 overflow-hidden" aria-busy={busy}>
+  // 一覧と経路には画布がないため、全画面のときだけ残りの高さを左右に配分する。
+  const fill = full && view !== "graph";
+  const column = fill ? "flex min-h-0 flex-1 flex-col" : "";
+  const region = fill ? "min-h-36 flex-1 max-h-none md:max-h-none" : undefined;
+  return <Card className={`min-w-0 overflow-hidden ${column}`} aria-busy={busy}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={setView} items={[
         { id: "graph", label: t("wiki.search.graph"), icon: Network }, { id: "list", label: t("wiki.search.list"), icon: List },
@@ -206,13 +210,13 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
     {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
     {(layers.limitReached || result.nodes.length >= 300) && <Banner severity="warning" title={t("graph.max")} />}
     {!result.nodes.length ? <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
-      <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
-        <div className="min-h-0 min-w-0 space-y-2 overflow-auto p-3">
+      <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
+        <div className={`min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
             <span>{t("graph.stats", { nodes: nodes.length, edges: edges.length, evidence: visibleEvidence.size })}</span>
             <span>{t("graph.method", { method: t(`graph.${result.strategy}`) })}</span>
           </div>
-          <div className="pr-graph-tools flex flex-wrap items-center gap-2">
+          <div className={`flex flex-wrap items-center gap-2 ${fill ? "shrink-0" : "pr-graph-tools"}`}>
             <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
               options={[{ value: "", label: t("graph.all") }, ...types.map((v) => ({ value: v.id, label: v.label }))]}
               onValueChange={(value) => { setFilter(value); choose([]); }} />
@@ -229,13 +233,13 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
               onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
               onRemove={(ids) => { setHidden(new Set([...hidden, ...ids])); choose([]); }} />
           </TabPanel>
-          <TabPanel idPrefix="graph-results" id="list" value={view}>
-            <ListScrollRegion label={t("wiki.search.list")}>
+          <TabPanel idPrefix="graph-results" id="list" value={view} className={column}>
+            <ListScrollRegion className={region} label={t("wiki.search.list")}>
               {nodes.map((n) => row(n.id, n.label, typeLabel(n)))}
               {edges.map((e) => row(e.id, edgeLabel(e), edgeScope(e)))}
             </ListScrollRegion>
           </TabPanel>
-          <TabPanel idPrefix="graph-results" id="paths" value={view} className="space-y-3">
+          <TabPanel idPrefix="graph-results" id="paths" value={view} className={`space-y-3 ${column}`}>
             <div className="flex flex-wrap items-end gap-2">
               <SelectField id="graph-from" width="sm" label={t("graph.from")} value={from} options={endpoints} onValueChange={setFrom} />
               <SelectField id="graph-to" width="sm" label={t("graph.to")} value={to} options={endpoints} onValueChange={setTo} />
@@ -244,7 +248,7 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
                 disabled={!byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
             </div>
             {!paths.length && <p className="text-sm text-fg-muted">{t("graph.emptyPaths")}</p>}
-            {!!paths.length && <ListScrollRegion label={t("graph.paths")}>
+            {!!paths.length && <ListScrollRegion className={region} label={t("graph.paths")}>
             {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-3">
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>
               {p.edges.map((id) => {
@@ -255,7 +259,7 @@ export function GraphResults({ scope, onStale, answerLimit, profileId, question,
             </ListScrollRegion>}
           </TabPanel>
         </div>
-        {open && <aside className={`pr-graph-inspector border-l border-border ${view === "graph" ? "" : "min-h-72 max-h-[75dvh]"}`} aria-label={t("graph.details")}>
+        {open && <aside className={`pr-graph-inspector border-l border-border ${view === "graph" || fill ? "" : "min-h-72 max-h-[75dvh]"}`} aria-label={t("graph.details")}>
           <div className="flex items-center justify-between border-b border-border px-3 py-1">
             <strong className="text-sm">{t("graph.details")}</strong>
             <Button size="sm" variant="ghost" iconOnly icon={X} aria-label={t("wiki.search.closeDetail")} onClick={() => setInspector(false)} />
