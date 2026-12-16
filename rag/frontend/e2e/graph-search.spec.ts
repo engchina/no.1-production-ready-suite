@@ -734,11 +734,15 @@ test("文書内の別名は選んだ KB でだけ使い、文書が見えなく�
   await search.click();
   await expect.poll(() => calls.at(-1)?.body).toMatchObject({ alias_document_id: "doc-a", kb_ids: ["kb-A"] });
   await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
-  docs.items = [];
+  docs.items = [{ id: "doc-b", name: "合成の文書 B" }];
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await expect(page.getByText(/別名を参照できません/)).toBeVisible();
   await expect(search).toBeDisabled();
   await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "文書の指定を解除" })).toBeVisible();
+  await page.locator("#graph-alias-doc").click();
+  await page.getByRole("option", { name: /合成の文書 B/ }).click();
+  await expect(search).toBeEnabled();
   await toggle.click();
   await search.click();
   await expect.poll(() => calls.length).toBe(2);

@@ -179,6 +179,7 @@ export const graphJa = {
   "graph.alias.context": "文書内の別名を使う",
   "graph.alias.choose": "別名の参照元",
   "graph.alias.hint": "選んだ文書だけで使われる別名も検索します。検索先はこのナレッジベース全体です。",
+  "graph.alias.clear": "文書の指定を解除",
   "graph.alias.none": "文書を指定しない",
   "graph.alias.unavailable": "文書内の別名を参照できません。文書を選び直すか、指定を解除してください。",
   "graph.alias.partial": "別名を参照できる文書の一部を表示しています。",

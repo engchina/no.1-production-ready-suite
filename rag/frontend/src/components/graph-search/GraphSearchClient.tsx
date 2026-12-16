@@ -85,7 +85,8 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
       ? "/api/graph/alias-documents?" + new URLSearchParams({ profile_id: scope.profileId, kb_id: scope.kbId! })
       : `/api/knowledge-bases/${encodeURIComponent(scope.kbId!)}/graph/alias-documents`, { signal }),
   });
-  const invalidDoc = !!documentId && (!documents.isSuccess || documents.isFetching ||
+  const checkingDoc = !!documentId && documents.isFetching;
+  const invalidDoc = !!documentId && (!documents.isSuccess ||
     !documents.data.items.some((item) => item.id === documentId));
   const [expired, setExpired] = useState(false);
   const [layers, setLayers] = useState<Layers>();
@@ -129,7 +130,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
     search.reset();
   }
   function submit(browse: boolean) {
-    if (search.isPending || (!browse && (invalidDoc || !query.trim()))) return;
+    if (search.isPending || invalidDoc || checkingDoc || (!browse && !query.trim())) return;
     search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy: browse ? "auto" : strategy,
       ...(!browse && documentId && { alias_document_id: documentId }) });
     if (["vector", "hybrid", "select_ai"].includes(strategy)) setStrategy("auto");
@@ -157,13 +158,22 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
             {t("graph.alias.context")}
           </Button>}
           {kb && <Button variant="secondary" disabled={search.isPending} onClick={() => edit({})}>{t("graph.changeList")}</Button>}
-          <Button type="button" variant="secondary" icon={Network} disabled={search.isPending || invalidDoc} onClick={() => submit(true)}>{t("graph.browse")}</Button>
+          <Button type="button" variant="secondary" icon={Network} disabled={search.isPending || invalidDoc || checkingDoc} onClick={() => submit(true)}>{t("graph.browse")}</Button>
         </div>
-        {useAliases && (documents.isFetching ? <Skeleton className="h-10" /> :
-          documents.isError || invalidDoc ? <Banner severity="warning" title={t("graph.alias.unavailable")} /> :
+        {useAliases && !documents.isFetching && (documents.isError || invalidDoc) && <>
+          <Banner severity="warning" title={t("graph.alias.unavailable")} />
+          <div className="flex flex-wrap gap-2">
+            {invalidDoc && <Button variant="secondary" disabled={search.isPending} onClick={() => changeDocument("")}>
+              {t("graph.alias.clear")}
+            </Button>}
+            <Button variant="secondary" onClick={() => void documents.refetch()}>{t("common.retry")}</Button>
+          </div>
+        </>}
+        {useAliases && !documents.isError && (documents.isFetching ? <Skeleton className="h-10" /> :
             !documents.data?.items.length ? <p className="text-sm">{t("graph.alias.noDocs")}</p> : <>
               <SelectField id="graph-alias-doc" label={t("graph.alias.choose")} value={documentId} disabled={search.isPending}
-                options={[{ value: "", label: t("graph.alias.none") }, ...documents.data.items.map((item, i) => ({
+                options={[...(invalidDoc ? [{ value: documentId, label: t("graph.select"), disabled: true }] : []),
+                  { value: "", label: t("graph.alias.none") }, ...documents.data.items.map((item, i) => ({
                   value: item.id, label: t("graph.choice", { index: i + 1, label: item.name }),
                 }))]} onValueChange={changeDocument} />
               <p className="text-xs text-fg-muted">{t("graph.alias.hint")}</p>
@@ -172,7 +182,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         {(strategy === "sql" || strategy === "pgq") && <p className="text-sm text-fg-muted">{t("graph.fixedHint")}</p>}
         {(strategy === "vector" || strategy === "hybrid") && <Banner severity="warning" title={t("graph.embeddingCost")} />}
         {strategy === "select_ai" && <Banner severity="warning" title={t("graph.cost")} />}
-        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={invalidDoc || !query.trim()}
+        <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={invalidDoc || checkingDoc || !query.trim()}
           onClick={() => submit(false)}>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden width="full" rows={2} maxLength={4096}
             value={query} placeholder={t("graph.input")} onChange={(e) => setQuery(e.target.value)}
