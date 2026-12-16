@@ -851,6 +851,11 @@ class ReferenceOracle:
         }
         return {title: rows for title, rows in found.items() if rows}
 
+    async def retrieval_alias_declarations(
+        self, filters: dict[str, str], *, document_id: str, chunk_set_id: str
+    ) -> list[RetrievedChunk]:
+        return []
+
     async def retrieval_section_paths(self, filters: dict[str, str]) -> list[tuple[str, str, int]]:
         self.section_calls.append(dict(filters))
         document_id = filters.get("document_id")
