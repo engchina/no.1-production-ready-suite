@@ -13,7 +13,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { undirected: false, timeout: false, identity: false, many: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -49,6 +49,10 @@ async function setupGraphSearch(page: Page) {
       ...(i === 0 && scenario.undirected ? { directed: false, manual: true } : {}),
       ...(i === 5 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["s_" + "2".repeat(64)] } : {}),
     })).filter((_, i) => i < 5 || (i === 5 ? second : more));
+    if (scenario.manyKinds) for (let i = 0; i < 24; i++) {
+      nodes.push({ ...nodes[0], id: "t" + i, label: "合成ノード " + i, type_name: "分類項目 " + i });
+      edges.push({ ...edges[0], id: "r" + i, target: "t" + i, type_name: "関係分類 " + i });
+    }
     const identity = { ...source, id: "same", source: "n2", target: "n6", type_id: null,
       type_name: null, same_identity: true, evidence_ids: ["s_" + "1".repeat(64), "s_" + "2".repeat(64)] };
     const evidence = [{ id: "s_" + "1".repeat(64), kb_id: "kb-A", build_id: "build-a", document_id: "doc-A", chunk_set_id: "v1", chunk_id: "01",
@@ -893,4 +897,32 @@ test("旧版の根拠のない別名は残せるが、改名や重複は再確�
   await dialog.locator("#edit-aliases").fill("新別名");
   await expect(dialog.getByText(/原文にこの別名が見つかりません/)).toBeVisible();
   await expect(save).toBeDisabled();
+});
+
+test("種類が多い場合も図の高さを保ち、凡例の最後までキーボードで操作できる", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.manyKinds = true;
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1366, height: 768 });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "全体を表示" }).click();
+  const surface = root.locator(".pr-graph-surface");
+  const height = () => surface.evaluate((el) => el.getBoundingClientRect().height);
+  await expect.poll(height).toBeGreaterThanOrEqual(isMobile ? 360 : 720);
+  const full = root.getByTestId("graph-fullscreen");
+  await full.click();
+  await expect(root.locator("[data-graph-screen]")).toBeVisible();
+  const toggle = root.locator(".pr-graph-tools-toggle");
+  if (await toggle.isVisible()) await toggle.click();
+  const last = root.getByTestId("semantic-graph-edge-kinds").getByRole("button").last();
+  await last.focus();
+  await expect(last).toBeInViewport();
+  await last.press("Space");
+  await expect(last).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(height).toBeGreaterThan(240);
+  await expect(full).toBeInViewport();
+  await full.click();
+  await expect(full).toBeFocused();
+  await expectNoPageOverflow(page);
 });
