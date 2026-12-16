@@ -7,6 +7,7 @@ from typing import Protocol
 
 from app.clients.graph_candidate import CandidateError, _verify
 from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, _graph_exists, _source
+from app.clients.graph_hidden import carry_hidden
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.oracle import (
     OracleConnectionProtocol,
@@ -208,7 +209,9 @@ def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs
         )
 
 
-def _publish(jobs: GraphJobs, build_id: str, load_inputs: Loader) -> GraphBuild:
+def _publish(
+    jobs: GraphJobs, build_id: str, load_inputs: Loader, restore: str | None
+) -> GraphBuild:
     conn = jobs.conn
     binds = {"kb": jobs.kb_id, "job": build_id}
     build = jobs.get(build_id)
@@ -298,6 +301,8 @@ def _publish(jobs: GraphJobs, build_id: str, load_inputs: Loader) -> GraphBuild:
             VALUES (:kb,:job,1,:actor)""",
             {**binds, "actor": jobs.actor},
         )
+    if current.generation:
+        carry_hidden(jobs, build_id, current.generation, restore)
     jobs._event(build_id, "PUBLISHED")
     return jobs.get(build_id)
 
@@ -308,12 +313,13 @@ def publish(
     knowledge_base_id: str,
     build_id: str,
     load_inputs: Loader,
+    restore_unmatched: str | None = None,
 ) -> GraphBuild:
     """現在の利用者が読める KB 全体を検査し、公開失敗時は部分的な書き込みも残さない。"""
     jobs = GraphJobs(connection, knowledge_base_id, write=True)
     _execute(connection, "SAVEPOINT graph_publish", {})
     try:
-        return _publish(jobs, build_id, load_inputs)
+        return _publish(jobs, build_id, load_inputs, restore_unmatched)
     except Exception as exc:
         _execute(connection, "ROLLBACK TO graph_publish", {})
         if isinstance(exc, (CandidateError, CandidateUnconfirmed, ValueError)):

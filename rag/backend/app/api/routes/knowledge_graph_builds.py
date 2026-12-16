@@ -1,13 +1,15 @@
 """KB の管理者による Graph の全件構築確認、履歴、取り消し。"""
 
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pr_backend_core.api import OffsetParams, offset_params
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.clients.graph_dispatch import prepare, reconcile
+from app.clients.graph_hidden import HiddenReview
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_overview import overview
 from app.clients.oracle import OracleClient
@@ -29,6 +31,8 @@ async def _run[T](
         )
     except KeyError as exc:
         raise HTTPException(404, "ナレッジベースまたは構築履歴が見つかりません。") from exc
+    except HiddenReview:
+        raise
     except BuildConflict as exc:
         raise HTTPException(
             409, "構築を進められません。最新の対象と状態を確認してください。"
@@ -84,9 +88,42 @@ async def start_build(
     return ApiResponse(data=build)
 
 
+class RestoreConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    restore_unmatched: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class HiddenReviewRequired(BaseModel):
+    state: Literal["REVIEW"] = "REVIEW"
+    build_id: str
+    restore_confirmation: str
+    incomplete: bool
+    all_hidden: bool
+
+
 @router.post("/builds/{build_id}/publish")
-async def publish_build(knowledge_base_id: str, build_id: str) -> ApiResponse[GraphBuild]:
-    return await _run(knowledge_base_id, lambda jobs: publish_review(jobs, build_id), write=True)
+async def publish_build(
+    knowledge_base_id: str, build_id: str, confirmation: RestoreConfirmation | None = None
+) -> ApiResponse[GraphBuild | HiddenReviewRequired]:
+    token = confirmation.restore_unmatched if confirmation else None
+    try:
+        response = await _run(
+            knowledge_base_id, lambda jobs: publish_review(jobs, build_id, token), write=True
+        )
+    except HiddenReview as exc:
+        if token:
+            raise HTTPException(
+                409, "確認後に状態が変わりました。もう一度公開内容を確認してください。"
+            ) from exc
+        return ApiResponse(
+            data=HiddenReviewRequired(
+                build_id=build_id,
+                restore_confirmation=exc.confirmation,
+                incomplete=exc.incomplete,
+                all_hidden=exc.all_hidden,
+            )
+        )
+    return ApiResponse(data=response.data)
 
 
 @router.post("/builds/{build_id}/cancel")

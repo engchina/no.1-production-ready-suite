@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from hashlib import sha256
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
@@ -15,6 +15,7 @@ from app.schemas.graph_governance import GraphEdit, SaveEdit
 
 
 class Match(BaseModel):
+    target_id: int = Field(exclude=True)
     label: str
     request: SaveEdit
 
@@ -138,6 +139,7 @@ def rematch(jobs: GraphJobs) -> Preview:
             empty.items.append(
                 Match(
                     label=label,
+                    target_id=key[1],
                     request=SaveEdit(
                         build_id=current,
                         item_id=item_id,

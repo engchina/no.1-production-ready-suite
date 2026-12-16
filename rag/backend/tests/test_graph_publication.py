@@ -101,6 +101,7 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     stub("_source", "marker")
     graph = stub("_graph_exists", True)
     stub("_verify")
+    inherit = stub("carry_hidden")
     stub("_fetch_one").side_effect = [candidate, {"confirmed": 1}]
     stub("_fetch_all").side_effect = [[stored], refs, entities, edges]
     write = stub("_executemany")
@@ -220,4 +221,17 @@ def test_only_current_publication_can_be_replayed(
             setup.call()
     setup.write.assert_not_called()
     setup.update.assert_not_called()
+    setup.jobs._event.assert_not_called()
+
+
+def test_unresolved_hidden_relations_rollback_head_and_materialized_data(
+    setup: SimpleNamespace,
+) -> None:
+    from app.clients.graph_hidden import HiddenReview
+
+    setup.inherit.side_effect = HiddenReview("new")
+    with pytest.raises(HiddenReview):
+        setup.call()
+    setup.inherit.assert_called_once_with(setup.jobs, "job", 1, None)
+    assert "ROLLBACK TO graph_publish" in setup.control.call_args.args[1]
     setup.jobs._event.assert_not_called()
