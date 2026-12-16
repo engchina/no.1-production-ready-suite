@@ -104,6 +104,12 @@ describe("Tabs でペインの中の見方を切り替える（#396）", () => {
     expect(nextTabId(enabled, "prepared", "Home")).toBe("original");
   });
 
+  it("keepMounted を指定したパネルは非選択時に内容を隠して残す", () => {
+    const html = renderToStaticMarkup(<TabPanel id="graph" value="list" keepMounted>図</TabPanel>);
+    expect(html).toContain('hidden=""');
+    expect(html).toContain(">図</div>");
+  });
+
   it("TabPanel は選択中のタブと aria-labelledby で結ばれ、選択中のときだけ描く", () => {
     const html = renderToStaticMarkup(
       <>

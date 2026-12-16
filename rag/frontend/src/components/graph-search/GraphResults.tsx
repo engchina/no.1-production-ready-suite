@@ -51,6 +51,8 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
   const [view, setView] = useState(initialView ?? (layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" : "graph"));
+  // 一覧や経路で開いたときは、図を初めて表示するまで画布を作らない。
+  const [graphOpened, setGraphOpened] = useState(view === "graph");
   const [selected, setSelected] = useState<string[]>([]);
   const [inspector, setInspector] = useState(true);
   const [sheet, setSheet] = useState(false);
@@ -229,7 +231,10 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const region = fill ? "min-h-36 flex-1 max-h-none md:max-h-none" : undefined;
   return <Card className={`min-w-0 overflow-hidden ${column}`} aria-busy={busy}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
-      <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={setView} items={[
+      <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
+        if (next === "graph") setGraphOpened(true);
+        setView(next);
+      }} items={[
         { id: "graph", label: t("wiki.search.graph"), icon: Network }, { id: "list", label: t("wiki.search.list"), icon: List },
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
@@ -271,7 +276,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
             {!!hidden.size && <Button variant="secondary" size="sm" onClick={() => setHidden(new Set())}>{t("graph.restore")}</Button>}
           </div>
           {!nodes.length && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
-          <TabPanel idPrefix="graph-results" id="graph" value={view}>
+          <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               layouts={{ labels: layoutLabels, defaultMode: "hierarchy",
                 path: result.strategy === "traversal" ? paths[0]?.nodes : undefined,

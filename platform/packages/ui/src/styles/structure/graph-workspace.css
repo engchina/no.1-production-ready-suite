@@ -1,3 +1,4 @@
+/* 非選択のタブに残した画布は、一覧や経路の高さと操作欄に影響させない。 */
 /* 図と同じ行の詳細は、件数で行を伸ばさず、タブの下をスクロールする。 */
 .pr-graph-inspector {
   display: flex;
@@ -7,17 +8,17 @@
   flex: 1;
   overflow: hidden;
 }
-.pr-graph-workspace:has(.pr-graph-surface) > .pr-graph-inspector {
+.pr-graph-workspace:has(.pr-graph-surface:where(:not([hidden] *))) > .pr-graph-inspector {
   contain: size;
   align-self: stretch;
 }
 @media (min-width: 80rem) {
   /* ツールバーと凡例が折り返しても、行の残りを画布に配分する。 */
-  .pr-graph-workspace:has(.pr-graph-surface) {
+  .pr-graph-workspace:has(.pr-graph-surface:where(:not([hidden] *))) {
     min-height: clamp(38rem, calc(100dvh - 9rem), 84rem);
     align-items: stretch;
   }
-  .pr-graph-workspace :is(div, section):has(.pr-graph-surface) {
+  .pr-graph-workspace :is(div, section):has(.pr-graph-surface:where(:not([hidden] *))) {
     display: flex;
     flex-direction: column;
     flex: 1 0 auto;
@@ -79,14 +80,14 @@
   max-height: 35dvh;
   overflow: auto;
 }
-[data-graph-screen] :is(div, section, article):has(.pr-graph-surface):not(.pr-graph-workspace) {
+[data-graph-screen] :is(div, section, article):has(.pr-graph-surface:where(:not([hidden] *))):not(.pr-graph-workspace) {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   flex: 1 1 0%;
 }
-[data-graph-screen] .pr-graph-workspace:has(.pr-graph-surface) {
+[data-graph-screen] .pr-graph-workspace:has(.pr-graph-surface:where(:not([hidden] *))) {
   flex: 1 1 0%;
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
@@ -100,7 +101,7 @@
 [data-graph-screen] .pr-graph-inspector { overflow-y: auto; }
 [data-graph-screen] .pr-graph-tools-toggle { display: none; }
 @media (max-height: 44rem), (width < 48rem) {
-  [data-graph-screen]:has(.pr-graph-surface) .pr-graph-tools-toggle { display: inline-flex; }
+  [data-graph-screen]:has(.pr-graph-surface:where(:not([hidden] *))) .pr-graph-tools-toggle { display: inline-flex; }
   [data-graph-screen]:not([data-tools-open]) .pr-graph-tools,
   [data-graph-screen] .pr-graph-workspace :has(> .pr-graph-tools) > p,
   [data-graph-screen] .pr-graph-hint { display: none; }
