@@ -4,10 +4,10 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pr_backend_core.oracle_errors import oracle_error_codes
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.clients.oracle import OracleConnectionProtocol, _fetch_one
 from app.rag.graph_search import AuthorizedGraph, _id, search_graph
@@ -17,6 +17,23 @@ _Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{0,127}$
 Reason = Literal[
     "timeout", "disabled", "scope", "unavailable", "budget", "generation", "plan", "start"
 ]
+
+
+class SourceBinding(BaseModel):
+    """管理者がグラフの定義とは別に確認した表・ビューと列の組。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+    vertex_object: _Identifier
+    edge_object: _Identifier
+    vertex_key: _Identifier
+    source_column: _Identifier
+    destination_column: _Identifier
+
+    @model_validator(mode="after")
+    def distinct_ends(self) -> Self:
+        if self.source_column == self.destination_column:
+            raise ValueError("始点と終点には別の列を指定してください。")
+        return self
 
 
 class SelectAIPolicy(BaseModel):
@@ -35,6 +52,18 @@ class SelectAIPolicy(BaseModel):
     node_type_id: str = Field(min_length=1)
     edge_type_id: str = Field(min_length=1)
     max_hops: int = Field(default=2, ge=1, le=2)
+    binding: SourceBinding | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+def parse_policy(raw: str) -> SelectAIPolicy:
+    # 同じキーの後勝ちで管理者の指定を消さない。照合の省略はキー自体がない場合だけ。
+    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        values = dict(pairs)
+        if len(pairs) != len(values) or ("binding" in values and values["binding"] is None):
+            raise ValueError("設定の重複または空の対応指定があります。")
+        return values
+
+    return SelectAIPolicy.model_validate(json.loads(raw, object_pairs_hook=unique))
 
 
 class TraversalPlan(BaseModel):
@@ -83,11 +112,12 @@ def parse_plan(sql: str, policy: SelectAIPolicy) -> TraversalPlan | None:
 
 
 def _ready(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool:
+    binding = policy.binding
     # 利用者が指定したオブジェクトや、別の表が混ざるプロファイルは使わない。
     row = _fetch_one(
         connection,
         """WITH elements AS (
-          SELECT e.element_name, e.element_kind, e.object_owner, l.label_name
+          SELECT e.element_name, e.element_kind, e.object_owner, e.object_name, l.label_name
           FROM user_pg_elements e
           LEFT JOIN user_pg_element_labels l
             ON l.graph_name=e.graph_name AND l.element_name=e.element_name
@@ -103,6 +133,8 @@ def _ready(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool
             ON lp.graph_name=k.graph_name AND lp.label_name=v.label_name
             AND lp.property_name=d.property_name AND lp.data_type='NUMBER'
           WHERE v.element_kind='VERTEX' AND v.label_name=:vertex_label AND v.object_owner=USER
+            AND (:vertex_object IS NULL OR
+                 (v.object_name=:vertex_object AND k.column_name=:vertex_key))
             AND (SELECT COUNT(*) FROM user_pg_keys x
                  WHERE x.graph_name=k.graph_name AND x.element_name=k.element_name)=1
         )
@@ -123,8 +155,17 @@ def _ready(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool
             JOIN vertex_key v ON v.element_name=r.vertex_tab_name
                 AND v.column_name=r.vertex_col_name
             WHERE e.element_kind='EDGE' AND e.label_name=:edge_label AND e.object_owner=USER
-              AND r.edge_end IN ('SOURCE','DESTINATION')
-            GROUP BY e.element_name HAVING COUNT(DISTINCT r.edge_end)=2
+              AND (:edge_object IS NULL OR e.object_name=:edge_object)
+            GROUP BY e.element_name
+            HAVING COUNT(DISTINCT CASE WHEN r.edge_end IN ('SOURCE','DESTINATION')
+                                       THEN r.edge_end END)=2
+              AND (:edge_object IS NULL OR (
+                COUNT(*)=2
+                AND COUNT(CASE WHEN r.edge_end='SOURCE' AND r.edge_col_name=:source_column
+                               THEN 1 END)=1
+                AND COUNT(CASE WHEN r.edge_end='DESTINATION' AND r.edge_col_name=:destination_column
+                               THEN 1 END)=1
+              ))
         )
         AND NOT EXISTS (SELECT 1 FROM user_cloud_ai_profile_attributes x
             WHERE x.profile_id=p.profile_id AND x.attribute_name NOT IN
@@ -136,6 +177,11 @@ def _ready(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool
             "vertex_label": policy.vertex_label,
             "edge_label": policy.edge_label,
             "id_column": policy.id_column,
+            "vertex_object": binding.vertex_object if binding else None,
+            "edge_object": binding.edge_object if binding else None,
+            "vertex_key": binding.vertex_key if binding else None,
+            "source_column": binding.source_column if binding else None,
+            "destination_column": binding.destination_column if binding else None,
         },
     )
     return bool(

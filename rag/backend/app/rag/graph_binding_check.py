@@ -4,7 +4,7 @@ from contextlib import closing
 
 from app.clients.oracle import OracleClient, OracleConnectionProtocol, _fetch_one
 from app.config import get_settings
-from app.rag.graph_select_ai import SelectAIPolicy, _ready
+from app.rag.graph_select_ai import SelectAIPolicy, _ready, parse_policy
 
 
 def matches_publication(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool:
@@ -44,11 +44,11 @@ def matches_publication(connection: OracleConnectionProtocol, policy: SelectAIPo
 
 def main() -> int:
     try:
-        policy = SelectAIPolicy.model_validate_json(
-            get_settings().graph_select_ai_policy_json or ""
-        )
+        policy = parse_policy(get_settings().graph_select_ai_policy_json or "")
         with closing(OracleClient().open_dedicated_connection()) as conn:
             if matches_publication(conn, policy):
+                if policy.binding is None:
+                    print("元の表・ビュー名と端点の列名は未指定のため照合していません。")
                 print("公開表と属性グラフの頂点番号・辺の向き・件数が一致しました。")
                 return 0
     except Exception:
