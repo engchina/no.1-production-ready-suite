@@ -21,6 +21,7 @@ from app.clients.entity_store import oracle_entity_schema_sql
 from app.clients.evaluation_testset_store import oracle_evaluation_testset_schema_sql
 from app.clients.evaluation_workbook_store import oracle_evaluation_source_workbook_schema_sql
 from app.clients.extraction_revision_store import oracle_extraction_revision_schema_sql
+from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
 from app.clients.language_pack_release_store import language_pack_release_statements
 from app.clients.native_hybrid_schema import (
     NATIVE_SCOPE_COVER_INDEX_SQL,
@@ -414,6 +415,9 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
         # 案内の、別の文書への参照（#5784）。Wiki の案内を参照する。
         OracleSchemaSection(
             name="wiki_references", table_name="rag_wiki_references", sql=REFERENCE_SCHEMA
+        ),
+        OracleSchemaSection(
+            name="graph_builds", table_name="rag_kb_graph_configs", sql=GRAPH_BUILD_SCHEMA
         ),
         # 文書全体の要約（#4793）。文書を参照する。
         OracleSchemaSection(
@@ -1417,6 +1421,13 @@ END;
                 "該当の行の CONTENT を export してください。削除後は復元できず、ほかの編集欄へは"
                 "写しません。"
             ),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261216_6494_graph_builds",
+            table_name="rag_kb_graph_configs",
+            sql=_create_missing_objects_sql(GRAPH_BUILD_SCHEMA, "Graph の構築"),
         )
     )
     return sections
