@@ -7,6 +7,7 @@ import pytest
 
 from app.clients import graph_rematch as matches
 from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, AuthorizedNode, Evidence
+from app.clients.graph_job_store import BuildConflict
 from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
 
 
@@ -64,12 +65,16 @@ def test_ambiguity_is_not_resolved_by_read_limits(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(matches, "_read", Mock(return_value=replace(_graph("new"), partial=True)))
     result = matches.rematch(Mock())
     assert not result.items and result.partial
+    with pytest.raises(BuildConflict):
+        matches.review_ids(Mock())
     assert permission_for_route(
         "GET", "/knowledge-bases/{knowledge_base_id}/graph/governance/rematch"
     ) == frozenset({KNOWLEDGE_BASES_MANAGE})
 
 
-@pytest.mark.parametrize("case", ["published", "existing", "changed_config", "expired", "limit"])
+@pytest.mark.parametrize(
+    "case", ["published", "existing", "changed_config", "expired", "limit", "merge"]
+)
 def test_only_prior_published_edits_can_be_suggested(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -124,12 +129,20 @@ def test_only_prior_published_edits_can_be_suggested(
     ) -> dict[tuple[str, int], GraphEdit]:
         assert published == (build == "old")
         if ("n", 1) in keys and (published or case == "existing"):
+            if case == "merge":
+                return {("n", 1): GraphEdit(merge_into="n_" + "a" * 64)}
             return {("n", 1): GraphEdit(name="確認済み")}
         return {}
 
     monkeypatch.setattr(matches, "_edits", edits)
     result = matches.rematch(Mock())
     assert result.partial == (case == "limit")
+    if case in ("published", "merge"):
+        from app.rag.graph_search import _id
+
+        assert matches.review_ids(Mock()) == {_id(_graph("new").nodes[0], "n", 1)}
+    elif case != "limit":
+        assert not matches.review_ids(Mock())
     if case == "published":
         assert len(result.items) == 1
         save = result.items[0].request

@@ -9,6 +9,7 @@ from app.clients.graph_candidate import CandidateError, _verify
 from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, _graph_exists, _source
 from app.clients.graph_hidden import carry_hidden
 from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.graph_replay import carry_edits
 from app.clients.oracle import (
     OracleConnectionProtocol,
     _execute,
@@ -303,6 +304,16 @@ def _publish(
         )
     if current.generation:
         carry_hidden(jobs, build_id, current.generation, restore)
+        carry_edits(jobs, build_id, current.generation, inputs.config)
+        # 前版との照合中にも所属・原文への権限や構築条件は変わり得る。
+        latest = jobs.preview()
+        if (
+            latest.generation != current.generation + 1
+            or latest.config_revision != current.config_revision
+            or latest.manifest_digest != current.manifest_digest
+            or latest.blocked_document_ids
+        ):
+            raise BuildConflict
     jobs._event(build_id, "PUBLISHED")
     return jobs.get(build_id)
 
