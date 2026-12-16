@@ -16,7 +16,8 @@ from app.schemas.document import DocumentChunkView
 
 @dataclass(frozen=True, slots=True)
 class GraphSourceScope:
-    tenant_id_hash: str
+    # テナント指定のない KB の NULL は他のテナントと一致しない。
+    tenant_id_hash: str | None
     knowledge_base_id: str
     build_id: str
     owner: str
@@ -25,10 +26,10 @@ class GraphSourceScope:
 
     def __post_init__(self) -> None:
         if (
-            not all(
+            (self.tenant_id_hash is not None and not self.tenant_id_hash.strip())
+            or not all(
                 item.strip()
                 for item in (
-                    self.tenant_id_hash,
                     self.knowledge_base_id,
                     self.build_id,
                     self.owner,

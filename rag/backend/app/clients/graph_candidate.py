@@ -1,11 +1,12 @@
 """専用接続で KB の原文から未公開の候補を作る。DDL は暗黙にコミットする。"""
 
 import json
-import secrets
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, reserve_candidate
 from app.rag.graph_build_config import GraphBuildConfig
 from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope, verify_graph_fragment
 from app.schemas.document import DocumentChunkView
@@ -125,24 +126,31 @@ def _verify(
 def build_candidate(
     connection: Any,
     *,
-    tenant_id_hash: str,
+    tenant_id_hash: str | None,
     knowledge_base_id: str,
     build_id: str,
-    versions: Mapping[str, str],
+    lease_token: str,
+    versions: Mapping[tuple[str, str], int],
     chunks: Sequence[DocumentChunkView],
     config: GraphBuildConfig,
     generation: Mapping[str, Any],
     embedding: Mapping[str, Any],
 ) -> Candidate:
     """権限・費用を検査した worker が解決済みのモデル設定と KB 全体の原文を渡す。"""
-    name = "RAG_G_" + secrets.token_hex(10).upper()
-    source = name + "_S"
+    # 同じ文書に複数の有効な解析結果がある。文書だけをキーにすると原文を落とす。
+    keys: list[tuple[str, str]] = []
+    for chunk in chunks:
+        version = chunk.metadata.get("chunk_set_id")
+        if not isinstance(version, str) or not version.strip():
+            raise CandidateError("manifest", "")
+        keys.append((chunk.document_id, version))
     if (
         not versions
-        or {c.document_id for c in chunks} != set(versions)
-        or len({(c.document_id, c.chunk_id) for c in chunks}) != len(chunks)
+        or any(type(n) is not int or n <= 0 for n in versions.values())
+        or Counter(keys) != versions
+        or len({(key, c.chunk_id) for key, c in zip(keys, chunks, strict=True)}) != len(chunks)
     ):
-        raise CandidateError("manifest", name)
+        raise CandidateError("manifest", "")
     params: dict[str, Any] = {
         "chunk_params": dict(
             by="characters", max="400", overlap="0", split="recursively", normalize="none"
@@ -154,20 +162,31 @@ def build_candidate(
     if config.entity_type_list is not None:
         params["entity_type_list"] = config.entity_type_list
     payload = json.dumps(params, ensure_ascii=False)
-    with connection.cursor() as cursor:
+    with (
+        reserve_candidate(
+            connection,
+            tenant_id_hash=tenant_id_hash,
+            knowledge_base_id=knowledge_base_id,
+            build_id=build_id,
+            lease_token=lease_token,
+        ) as reservation,
+        connection.cursor() as cursor,
+    ):
+        name = reservation.name
+        source = name + "_S"
         cursor.execute("SELECT user FROM dual")
         # 単一の原文表から新規構築した場合のみを対象にする。
         scope = GraphSourceScope(
             tenant_id_hash, knowledge_base_id, build_id, cursor.fetchone()[0], source, 1
         )
         rows = [
-            GraphSourceRow.capture(scope, i, versions[c.document_id], c)
-            for i, c in enumerate(chunks, 1)
+            GraphSourceRow.capture(scope, i, keys[i - 1][1], c) for i, c in enumerate(chunks, 1)
         ]
         cursor.execute(f"""CREATE TABLE {source} (id NUMBER PRIMARY KEY, content CLOB NOT NULL,
             document_id VARCHAR2(256) NOT NULL, chunk_set_id VARCHAR2(256) NOT NULL,
             chunk_id VARCHAR2(256) NOT NULL, element_ids CLOB NOT NULL,
             text_sha256 CHAR(64) NOT NULL)""")
+        reservation.record_source()
         requested = False
         created = False
         try:
@@ -187,6 +206,7 @@ def build_candidate(
                 ],
             )
             connection.commit()
+            reservation.check_lease()
             requested = True
             cursor.execute(
                 """BEGIN dbms_ai_graphrag.create_knowledge_graph(
@@ -196,20 +216,14 @@ def build_candidate(
                 [name, source, payload],
             )
             created = True
-            return _verify(cursor, name, scope, rows, chunks)
+            result = _verify(cursor, name, scope, rows, chunks)
+            reservation.check_lease()
+            return result
         except Exception as exc:
             if requested and not created:
                 # 応答がなくても DB 側で作成済みの可能性がある。原文表も照合のため残す。
                 raise CandidateError("creation_unknown", name) from None
-            try:
-                connection.rollback()
-                if created:
-                    cursor.execute(
-                        "BEGIN dbms_ai_graphrag.drop_knowledge_graph(kg_name=>:1); END;", [name]
-                    )
-                cursor.execute(f"DROP TABLE {source} PURGE")
-            except Exception:
-                raise CandidateError("cleanup", name) from None
-            if isinstance(exc, CandidateError):
+            # 終了状態と原文表の所有権を再確認できる回収処理だけが削除する。
+            if isinstance(exc, (CandidateError, CandidateUnconfirmed)):
                 raise
             raise CandidateError("oracle", name) from None
