@@ -141,12 +141,17 @@ function Editor({ data, name, url, reload, onPublish }: {
   const invalid = needsDecision || (!!latest && (!sources.length || !validQuote(sources, latest.condition))) || badAliases || !validIdentity(value) || (node && !validAliasProofs(sources, value, initial));
   const write = useMutation({
     retry: false,
-    mutationFn: (op: "save" | "publish") => request<RecordData>(url + (op === "publish" ? "/publish" : ""), {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ build_id: source.build_id, item_id: source.item_id, expected_revision: source.revision,
-        ...(op === "save" ? { edit: { ...value, assessment: record ?? undefined },
-          ...(record && { assess: true, assessment_context: source.assessment_context }), expected_publication: source.publication } : {}) }),
-    }),
+    // 確定した操作を保留すると、画面を離れた後にも再接続で公開される。
+    networkMode: "always",
+    mutationFn: async (op: "save" | "publish") => {
+      if (!navigator.onLine) throw new ApiError(0, [t("graph.writeOffline")]);
+      return request<RecordData>(url + (op === "publish" ? "/publish" : ""), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ build_id: source.build_id, item_id: source.item_id, expected_revision: source.revision,
+          ...(op === "save" ? { edit: { ...value, assessment: record ?? undefined },
+            ...(record && { assess: true, assessment_context: source.assessment_context }), expected_publication: source.publication } : {}) }),
+      });
+    },
     onSuccess: (result) => {
       void cache.invalidateQueries({ queryKey: ["kb-graph-quality", url] });
       setOffset(null);

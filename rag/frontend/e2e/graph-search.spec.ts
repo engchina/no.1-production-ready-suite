@@ -834,6 +834,31 @@ async function roleEditor(page: Page, role: string) {
   return { dialog, writes };
 }
 
+for (const role of ["edit", "publish"] as const) {
+  const name = role === "edit" ? "下書きに保存" : "下書きを公開";
+  test(`訂正の「${name}」をオフラインで確定し、閉じてから再接続しても送信しない`, { tag: "@responsive" }, async ({ page }) => {
+    const { writes, dialog } = await roleEditor(page, role);
+    if (role === "edit") await dialog.locator("#edit-name").fill("合成組織 B");
+    await dialog.getByRole("button", { name }).click();
+    const confirm = page.getByRole("alertdialog").getByRole("button", { name });
+    await expect(confirm).toBeVisible();
+    await page.context().setOffline(true);
+    try {
+      await page.waitForFunction(() => !navigator.onLine);
+      await confirm.click();
+      await expect(dialog.getByText(/オフラインです/)).toBeVisible();
+      expect(writes).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      await page.context().setOffline(false);
+    }
+    await page.waitForFunction(() => navigator.onLine);
+    await expect(page.getByTestId("kb-published-graph")).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+}
+
 test("編集担当者の訂正は自動公開の設定でも下書きと伝え、公開を要求しない", { tag: "@responsive" }, async ({ page }) => {
   const { writes, dialog } = await roleEditor(page, "edit");
   await expect(dialog.getByRole("button", { name: "下書きを公開" })).toHaveCount(0);
