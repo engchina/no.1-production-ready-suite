@@ -67,6 +67,9 @@ SYSTEM_ACCESS_ENTRY_POINTS: dict[str, tuple[str, ...]] = {
 
 # 範囲の条件の context に import が届くが、system の context を作らない入口と理由。
 OTHER_ENTRY_POINTS: dict[str, str] = {
+    "app.rag.graph_binding_check": (
+        "配備時に専用接続の固定 SQL で指定の公開版の番号と向きを照合する。範囲の条件を通らない"
+    ),
     "app.main": "API。要求ごとに middleware と認証の dependency が利用者の context を作る",
     "app.rag.legacy_export": "旧テーブルを生の接続で書き出すだけ（範囲の条件を通らない）",
     "app.rag.search_answer_profile_retired_fields": (
