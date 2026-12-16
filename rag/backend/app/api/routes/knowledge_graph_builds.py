@@ -8,10 +8,12 @@ from pr_backend_core.api import OffsetParams, offset_params
 
 from app.clients.graph_dispatch import prepare, reconcile
 from app.clients.graph_job_store import BuildConflict, GraphJobs
+from app.clients.graph_overview import overview
 from app.clients.oracle import OracleClient
 from app.rag.graph_dispatch import cleanup, publish_review, schedule
 from app.schemas.common import ApiResponse, Page
 from app.schemas.graph_jobs import BuildConfirmation, FullBuild, GraphBuild, GraphEstimate
+from app.schemas.graph_overview import GraphOverview
 
 router = APIRouter(prefix="/{knowledge_base_id}/graph")
 
@@ -78,3 +80,8 @@ async def cancel_build(knowledge_base_id: str, build_id: str) -> ApiResponse[Gra
     if result.data and result.data.state == "CANCELLED" and result.data.started_at:
         await cleanup(knowledge_base_id, build_id)
     return result
+
+
+@router.get("/overview")
+async def graph_overview(knowledge_base_id: str) -> ApiResponse[GraphOverview]:
+    return await _run(knowledge_base_id, overview)
