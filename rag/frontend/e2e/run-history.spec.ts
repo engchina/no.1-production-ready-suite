@@ -53,7 +53,7 @@ function sinceAgeMs(since: string | null | undefined) {
 interface RunRow {
   answer_diagnostics?: unknown;
   run_id: string;
-  surface: "search" | "chat" | "wiki";
+  surface: "search" | "chat" | "wiki" | "graph";
   search_answer_profile_id: string | null;
   search_answer_profile_name: string | null;
   question: string | null;
@@ -85,6 +85,7 @@ interface RunRow {
   withheld_evidence_count?: number;
   /** 詳細だけの項目（RAG 検索の件数と絞り込み。「RAG 検索で開く」が画面に戻す。#3309）。 */
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
+  graph_search?: { mode: string; strategy: string; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
   /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
   wiki_run_id?: string | null;
@@ -899,6 +900,29 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
 
     await page.goto("/history/run-missing");
     await expect(page.getByText("実行が見つかりません。")).toBeVisible();
+  });
+
+  test("Graph 検索の種類と集計を確認し、原文を再表示しない", { tag: "@responsive" }, async ({ page }) => {
+    await mockLocalAuth(page);
+    const { listRequests } = await mockRuns(page, [run(2), run(4, {
+      run_id: "run-graph", surface: "graph", question: "合成の部署と担当者のつながりを確認",
+      answer_generated: false, citations: [], citation_count: 0,
+      graph_search: { mode: "question", strategy: "keyword", nodes: 5, edges: 6, evidence: 2,
+        paths: 3, max_hops: 2, partial: false, truncated: true },
+    })]);
+    await page.goto("/history");
+    await expect(page.getByTestId("run-history")).toContainText("合成の部署");
+    await chooseFilter(page, "種類", "Graph 検索");
+    await expect.poll(() => listRequests().at(-1)?.get("surface")).toBe("graph");
+    const links = page.getByTestId("run-history").getByRole("link");
+    await expect(links).toHaveCount(1);
+    await links.first().click();
+    const summary = page.getByTestId("run-history-summary");
+    await expect(summary.locator('[data-run-fact="graphRange"] dd')).toContainText("エンティティ 5 件");
+    await expect(summary.locator('[data-run-fact="graphPaths"] dd')).toHaveText("3 件 ・ 最長 2 ホップ");
+    await expect(page.getByTestId("run-history-graph")).toBeVisible();
+    await expect(page.getByTestId("run-history-evidence")).toHaveCount(0);
+    await expectNoPageOverflow(page);
   });
 
   test("Wiki 検索: 種類で絞れ、詳細に範囲・件数・上位の原文を出し、Wiki の原文からのチャットは元の Wiki 検索へ移れる（Issue 6128）", async ({ page }, testInfo) => {

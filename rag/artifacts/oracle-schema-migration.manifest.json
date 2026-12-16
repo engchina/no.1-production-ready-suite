@@ -967,10 +967,17 @@
       "sha256": "264d89f9c373bc10aa24dc8907c5748e01ca7033bfc08c59f4ad9a3556ac1604",
       "statement_count": 1,
       "table_name": "rag_kb_graph_edits"
+    },
+    {
+      "destructive": false,
+      "name": "20261216_6573_run_history_graph_surface",
+      "sha256": "b1c6652763e7971258778f299ea2601f4aa9ec0cb59bb83baad9456e9d32923e",
+      "statement_count": 1,
+      "table_name": "rag_run_history"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "0b33bb898907a5d75c993f5e07bb075cf3cbba5a6b8de71f6baa8c217f2b3614",
-  "statement_count": 203
+  "sha256": "b8c77bfe0ecb75fad5aaac6bbe6ff151f4b256bfc6daf0fd3584571393c3f306",
+  "statement_count": 204
 }

@@ -13,7 +13,7 @@ from app.schemas.common import JsonValue
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk, StorageFailure
 
-RunSurface = Literal["search", "chat", "wiki"]
+RunSurface = Literal["search", "chat", "wiki", "graph"]
 RunStatus = Literal["success", "blocked", "error"]
 
 
@@ -87,6 +87,20 @@ class RunWikiSearch(BaseModel):
     total: int | None = None
 
 
+class RunGraphSearch(BaseModel):
+    """検索の集計だけを残す。原文、名前、構築 ID は記録しない。"""
+
+    mode: Literal["question", "entity"]
+    strategy: str
+    nodes: int
+    edges: int
+    evidence: int
+    paths: int
+    max_hops: int
+    truncated: bool
+    partial: bool
+
+
 class RunDetail(RunSummary):
     """実行の詳細（質問の全文・回答・根拠・回答の診断・処理の段・フィードバック）。"""
 
@@ -114,6 +128,7 @@ class RunDetail(RunSummary):
     feedback: list[RunFeedback] = Field(default_factory=list)
     # RAG 検索の実行の条件（#3309）。チャットの実行と、この機能より前の記録は None。
     search_conditions: RunSearchConditions | None = None
+    graph_search: RunGraphSearch | None = None
     # Wiki 検索の実行の範囲と件数（#6128）。ほかの実行は None。
     wiki_search: RunWikiSearch | None = None
     # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。

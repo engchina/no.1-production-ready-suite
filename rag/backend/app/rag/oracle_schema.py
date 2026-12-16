@@ -1452,7 +1452,36 @@ END;
             sql=_create_missing_objects_sql(GRAPH_EDIT_SCHEMA, "Graph の修正履歴"),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261216_6573_run_history_graph_surface",
+            table_name="rag_run_history",
+            sql=run_history_graph_surface_migration_sql(),
+        )
+    )
     return sections
+
+
+def run_history_graph_surface_migration_sql() -> str:
+    """新しい制約を先に有効にし、途中で止まっても制約がない時間を作らない。"""
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY' AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_NEW';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history ADD CONSTRAINT rag_run_history_surface_new '
+            || 'CHECK (surface IN (''search'', ''chat'', ''wiki'', ''graph''))';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY' AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_CK';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history DROP CONSTRAINT rag_run_history_surface_ck';
+    END IF;
+    EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history RENAME CONSTRAINT rag_run_history_surface_new '
+        || 'TO rag_run_history_surface_ck';
+END;
+/"""
 
 
 def wiki_page_embeddings_migration_sql() -> str:

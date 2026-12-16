@@ -41,7 +41,7 @@ from app.schemas.search import (
 
 logger = logging.getLogger(__name__)
 
-RunSurface = Literal["search", "chat", "wiki"]
+RunSurface = Literal["search", "chat", "wiki", "graph"]
 RunStatus = Literal["success", "blocked", "error"]
 
 # RAG 検索の画面が送る絞り込みの条件（文書の分類・基準日・抽出項目の値）。実行の詳細の

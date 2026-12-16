@@ -470,7 +470,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
   const extraFacts: RunFact[] = [
     { id: "modelCalls", label: t("history.detail.modelCalls"), value: usageView.modelCalls, tabular: Boolean(run.usage && run.usage.measurement !== "unmeasured" && Number.isFinite(run.usage.requests)) },
     ...(modelTokens ? [{ id: "modelTokens", label: t("history.detail.modelTokens"), value: modelTokens, tabular: true }] : []),
-    ...(run.surface === "wiki"
+    ...(run.surface === "graph" ? graphFacts(run) : run.surface === "wiki"
       ? wikiFacts(run)
       : [{ id: "citations", label: t("history.detail.citations"), value: formatNumber(run.citation_count), tabular: Number.isFinite(run.citation_count) }]),
   ];
@@ -622,7 +622,13 @@ function RunDetailView({ run }: { run: RunDetail }) {
         />
       }
       evidence={
-        succeeded && run.surface === "wiki" ? (
+        succeeded && run.surface === "graph" ? (
+          <RunDetailSection title={t("history.graph.summary")} testId="run-history-graph">
+            <p className="text-sm text-fg-muted">{t("history.graph.note")}</p>
+            {run.graph_search?.partial && <p className="text-sm">{t("graph.partial")}</p>}
+            {run.graph_search?.truncated && <p className="text-sm">{t("graph.truncated")}</p>}
+          </RunDetailSection>
+        ) : succeeded && run.surface === "wiki" ? (
           <WikiHitsSection run={run} withheld={withheld} />
         ) : succeeded ? (
           <RunDetailSection
@@ -664,6 +670,21 @@ function RunDetailView({ run }: { run: RunDetail }) {
       }
     />
   );
+}
+
+function graphFacts(run: RunDetail): RunFact[] {
+  const data = run.graph_search;
+  if (!data) return [];
+  return [
+    { id: "graphMode", label: t("graph.mode"), value: t(data.mode === "question" ? "graph.question" : "graph.entity") },
+    { id: "graphStrategy", label: t("graph.strategy"), value: data.strategy === "keyword" ? t("graph.keyword") : data.strategy },
+    { id: "graphRange", label: t("history.graph.range"), value: t("graph.stats", {
+      nodes: data.nodes, edges: data.edges, evidence: data.evidence,
+    }) },
+    { id: "graphPaths", label: t("history.graph.paths"), value: t("history.graph.distance", {
+      count: data.paths, hops: data.max_hops,
+    }) },
+  ];
 }
 
 /** Wiki 検索の実行の概要の項目（KB の範囲・該当した原文の数。#6128）。 */

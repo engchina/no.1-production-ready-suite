@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable
-from time import monotonic
+from time import monotonic, perf_counter
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request
@@ -19,6 +19,7 @@ from app.clients.graph_adjacency import adjacency, pgq_available
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
+from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
@@ -26,9 +27,11 @@ from app.rag.graph_pages import page
 from app.rag.graph_plan import capable, generate, policy_for
 from app.rag.graph_search import search_graph
 from app.rag.input_guardrail import check_question_text
+from app.rag.observability import new_trace_id
 from app.rag.pipeline import BASIC_FLOW
 from app.rag.rate_limit import enforce_rate_limit
 from app.rag.request_context import current_audit_request_context
+from app.rag.run_history import RunRecorder
 from app.schemas.common import ApiResponse
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult, Operation
 from app.schemas.search import SearchRequest, SearchResponse
@@ -157,6 +160,57 @@ async def _retrieve(
     if operation == "paths" and not (request.source_id and request.target_id):
         raise HTTPException(422, "起点と終点を選択してください。")
 
+    if operation != "search" or request.mode == "browse" or request.cursor:
+        return await _execute_search(request, operation, kb)
+
+    # 質問の安全確認を通した検索だけを記録する。図を開く、展開するなどの操作は含めない。
+    started = perf_counter()
+    run_id = new_trace_id()
+    recorder = RunRecorder(
+        surface="graph", settings=get_settings(), store=RunHistoryStore(OracleClient())
+    )
+    try:
+        response = await _execute_search(request, operation, kb)
+    except HTTPException as exc:
+        # 存在を伏せたプロファイルの ID は履歴に持ち込まない。
+        if exc.status_code >= 500:
+            await recorder.record(
+                run_id=run_id,
+                question=request.question,
+                search_answer_profile_id=None,
+                answer_generated=False,
+                status="error",
+                error=exc,
+                elapsed_ms=(perf_counter() - started) * 1000,
+            )
+        raise
+    result = response.data
+    if result is not None:
+        recorder.conditions = {
+            "mode": request.mode,
+            "strategy": result.strategy,
+            "nodes": len(result.nodes),
+            "edges": len(result.edges),
+            "evidence": len(result.evidence),
+            "paths": len(result.paths),
+            "max_hops": max((len(path.edges) for path in result.paths), default=0),
+            "partial": result.partial,
+            "truncated": result.truncated,
+        }
+        await recorder.record(
+            run_id=run_id,
+            question=request.question,
+            search_answer_profile_id=request.profile_id,
+            answer_generated=False,
+            status="success",
+            elapsed_ms=(perf_counter() - started) * 1000,
+        )
+    return response
+
+
+async def _execute_search(
+    request: GraphSearchRequest, operation: Operation, kb: str | None
+) -> ApiResponse[GraphSearchResult]:
     if request.cursor and request.strategy in ("vector", "hybrid", "select_ai"):
         raise HTTPException(422, "この検索方法では続きを取得できません。")
     if request.strategy in ("vector", "hybrid"):
