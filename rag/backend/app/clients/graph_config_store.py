@@ -21,6 +21,22 @@ from app.rag.graph_build_config import (
 from app.rag.request_context import current_audit_request_context
 from app.schemas.graph_config import GraphConfigData, GraphConfigUpdate
 from app.schemas.graph_transfer import GraphTransferPreview, GraphTransferRequest, compare_settings
+from app.security.permissions import GRAPH_DISPLAY, GRAPH_EDIT, GRAPH_PUBLISH
+
+
+def _authorize_update(
+    current: GraphConfigData, update: GraphConfigUpdate, actions: frozenset[str]
+) -> None:
+    if GRAPH_EDIT not in actions and (not current.revision or update.config != current.config):
+        raise PermissionError
+    if update.config.publication != current.config.publication and GRAPH_PUBLISH not in actions:
+        raise PermissionError
+    if GRAPH_DISPLAY not in actions:
+        # 型の削除に伴う色の除去と、新しい型の初期色だけを許可する。
+        old = current.display.for_types(current.config)
+        colors = update.display.for_types(update.config)
+        if any(role != old.get(key, "primary") for key, role in colors.items()):
+            raise PermissionError
 
 
 class GraphConfigConflict(Exception):
@@ -116,6 +132,7 @@ class GraphConfigStore:
                 current.display_revision,
             ):
                 raise GraphConfigConflict
+            _authorize_update(current, update, current_audit_request_context().graph_actions)
             candidate = next_config_revision(
                 kb_id,
                 update.config,

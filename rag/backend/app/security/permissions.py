@@ -103,6 +103,20 @@ MENU_SECURITY_PERMISSIONS = "menu.security_permissions"
 
 SEARCH_ANSWER_PROFILES_MANAGE = "rag.search_answer_profiles.manage"
 KNOWLEDGE_BASES_MANAGE = "rag.knowledge_bases.manage"
+GRAPH_EDIT = "rag.graph.edit"
+GRAPH_DISPLAY = "rag.graph.display"
+GRAPH_BUILD = "rag.graph.build"
+GRAPH_PUBLISH = "rag.graph.publish"
+GRAPH_SUGGEST = "rag.graph.suggest"
+GRAPH_PREVIEW = "rag.graph.preview"
+GRAPH_ACTIONS = (
+    GRAPH_EDIT,
+    GRAPH_DISPLAY,
+    GRAPH_BUILD,
+    GRAPH_PUBLISH,
+    GRAPH_SUGGEST,
+    GRAPH_PREVIEW,
+)
 FEEDBACK_MANAGE = "rag.feedback.manage"
 SYSTEM_TABLES_MANAGE = "rag.system_tables.manage"
 
@@ -200,7 +214,43 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "ナレッジベース管理",
         "ナレッジベースの作成・アーカイブと、すべてのナレッジベースの利用ができます"
         "（ナレッジベースの対象範囲の制限を受けません）。",
-        implies=(MENU_KNOWLEDGE_BASES,),
+        implies=(MENU_KNOWLEDGE_BASES, *GRAPH_ACTIONS),
+    ),
+    *(
+        _permission(
+            code,
+            _GROUP_MANAGE,
+            label,
+            "「ナレッジベース」の画面と対象の KB の利用権限が必要です。" + description,
+        )
+        for code, label, description in (
+            (
+                GRAPH_EDIT,
+                "Graph の編集",
+                "抽出設定と訂正を保存できます。公開権限がなければ、訂正は下書きになります。",
+            ),
+            (GRAPH_DISPLAY, "Graph の色の設定", "エンティティの種類ごとの表示色を変更できます。"),
+            (
+                GRAPH_BUILD,
+                "Graph の構築",
+                "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。",
+            ),
+            (
+                GRAPH_PUBLISH,
+                "Graph の公開",
+                "構築結果と訂正の公開ができます。公開方式の変更には編集権限も必要です。",
+            ),
+            (
+                GRAPH_SUGGEST,
+                "Graph の提案",
+                "AI に種類の提案を依頼できます。料金がかかる場合があります。",
+            ),
+            (
+                GRAPH_PREVIEW,
+                "Graph の試し抽出",
+                "選んだ文書から試しに抽出できます。料金がかかる場合があります。",
+            ),
+        )
     ),
     _permission(
         FEEDBACK_MANAGE,
@@ -349,13 +399,13 @@ _BV = "/search-answer-profiles/{search_answer_profile_id}"
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/graph/answer"): _any(MENU_GRAPH_SEARCH),
     ("GET", "/graph/alias-documents"): _any(MENU_GRAPH_SEARCH),
-    ("GET", f"{_KB}/graph/alias-documents"): _any(KNOWLEDGE_BASES_MANAGE),
+    ("GET", f"{_KB}/graph/alias-documents"): _any(*GRAPH_ACTIONS),
     ("GET", "/graph/profiles/{profile_id}/scope"): _any(MENU_GRAPH_SEARCH),
     **{
-        ("POST", prefix + path): _any(permission)
-        for prefix, permission in (
-            ("/graph", MENU_GRAPH_SEARCH),
-            (f"{_KB}/graph", KNOWLEDGE_BASES_MANAGE),
+        ("POST", prefix + path): permissions
+        for prefix, permissions in (
+            ("/graph", _any(MENU_GRAPH_SEARCH)),
+            (f"{_KB}/graph", _any(*GRAPH_ACTIONS)),
         )
         for path in ("/search", "/neighbors", "/paths", "/export")
     },
@@ -470,19 +520,19 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/knowledge-bases/count"): _KNOWLEDGE_BASE_READ,
     ("POST", "/knowledge-bases"): _any(KNOWLEDGE_BASES_MANAGE),
     ("GET", _KB): _KNOWLEDGE_BASE_READ,
-    ("GET", f"{_KB}/graph/overview"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/governance"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/governance/rematch"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/governance/changes"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/governance/quality"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/governance/quality/sources"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/governance"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/governance/edges"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/governance/publish"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/config"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/config/export"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/config/preview"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("PUT", f"{_KB}/graph/config"): _any(KNOWLEDGE_BASES_MANAGE),
+    ("GET", f"{_KB}/graph/overview"): _any(*GRAPH_ACTIONS),
+    ("GET", f"{_KB}/graph/governance"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/governance/rematch"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/governance/changes"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/governance/quality"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/governance/quality/sources"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("POST", f"{_KB}/graph/governance"): _any(GRAPH_EDIT),
+    ("POST", f"{_KB}/graph/governance/edges"): _any(GRAPH_EDIT),
+    ("POST", f"{_KB}/graph/governance/publish"): _any(GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/config"): _any(*GRAPH_ACTIONS),
+    ("GET", f"{_KB}/graph/config/export"): _any(GRAPH_EDIT),
+    ("POST", f"{_KB}/graph/config/preview"): _any(GRAPH_EDIT),
+    ("PUT", f"{_KB}/graph/config"): _any(GRAPH_EDIT, GRAPH_DISPLAY),
     ("PATCH", _KB): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
     ("PUT", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
@@ -496,16 +546,16 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_KB}/wiki/graph/search"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/units/{{unit_id}}"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/units/{{unit_id}}/relations"): _any(MENU_KNOWLEDGE_BASES),
-    ("GET", f"{_KB}/graph/trial-documents"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/trial-estimates"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/suggestions"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/previews"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/estimates"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/builds"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/builds/{{build_id}}"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/builds"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/builds/{{build_id}}/publish"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/builds/{{build_id}}/cancel"): _any(KNOWLEDGE_BASES_MANAGE),
+    ("GET", f"{_KB}/graph/trial-documents"): _any(GRAPH_SUGGEST, GRAPH_PREVIEW),
+    ("POST", f"{_KB}/graph/trial-estimates"): _any(GRAPH_SUGGEST, GRAPH_PREVIEW),
+    ("POST", f"{_KB}/graph/suggestions"): _any(GRAPH_SUGGEST),
+    ("POST", f"{_KB}/graph/previews"): _any(GRAPH_PREVIEW),
+    ("POST", f"{_KB}/graph/estimates"): _any(GRAPH_BUILD),
+    ("GET", f"{_KB}/graph/builds"): _any(GRAPH_BUILD, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/builds/{{build_id}}"): _any(GRAPH_BUILD, GRAPH_PUBLISH),
+    ("POST", f"{_KB}/graph/builds"): _any(GRAPH_BUILD),
+    ("POST", f"{_KB}/graph/builds/{{build_id}}/publish"): _any(GRAPH_PUBLISH),
+    ("POST", f"{_KB}/graph/builds/{{build_id}}/cancel"): _any(GRAPH_BUILD),
     # KB ごとの項目抽出の定義（#548）。
     ("GET", f"{_KB}/extraction-fields"): _any(MENU_KNOWLEDGE_BASES),
     ("PUT", f"{_KB}/extraction-fields"): _any(MENU_KNOWLEDGE_BASES),

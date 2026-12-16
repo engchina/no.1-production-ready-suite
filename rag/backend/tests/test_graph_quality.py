@@ -14,7 +14,7 @@ from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, Author
 from app.clients.graph_job_store import BuildConflict
 from app.rag.graph_search import _id
 from app.schemas.graph_governance import ChangedItem, Changes
-from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+from app.security.permissions import GRAPH_EDIT, GRAPH_PUBLISH, permission_for_route
 
 PAGE = OffsetParams(limit=25, offset=0)
 BASE = "/knowledge-bases/{knowledge_base_id}/graph/governance/quality"
@@ -122,7 +122,9 @@ def test_require_management_and_validate_parameters() -> None:
     app.include_router(router)
     with TestClient(app) as client:
         for suffix in ("", "/sources"):
-            assert permission_for_route("GET", BASE + suffix) == frozenset({KNOWLEDGE_BASES_MANAGE})
+            assert permission_for_route("GET", BASE + suffix) == frozenset(
+                {GRAPH_EDIT, GRAPH_PUBLISH}
+            )
         path = BASE.format(knowledge_base_id="kb")
         for query in ("?limit=101", "?offset=-1", "?category=unknown", "/sources?item_id=bad"):
             assert client.get(path + query).status_code == 422

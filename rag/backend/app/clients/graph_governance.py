@@ -20,6 +20,7 @@ from app.rag.graph_build_config import GraphBuildConfig
 from app.rag.graph_search import _id, verified_source
 from app.rag.graph_source_evidence import GraphSourceScope
 from app.rag.graph_type_policy import Entity, Relation, review_types
+from app.rag.request_context import current_audit_request_context
 from app.schemas.graph_governance import (
     ChangedItem,
     Changes,
@@ -34,6 +35,7 @@ from app.schemas.graph_governance import (
     RelationChoice,
     SaveEdit,
 )
+from app.security.permissions import GRAPH_PUBLISH
 
 
 def _target(graph: AuthorizedGraph, key: str) -> int:
@@ -331,7 +333,11 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
             _check_merge(jobs, key, edit, graph)
     state = (
         "REVIEW"
-        if isinstance(request, SaveEdit) and latest.publication == "manual"
+        if isinstance(request, SaveEdit)
+        and (
+            latest.publication == "manual"
+            or GRAPH_PUBLISH not in current_audit_request_context().graph_actions
+        )
         else "PUBLISHED"
     )
     if kind == "e" and state == "PUBLISHED":

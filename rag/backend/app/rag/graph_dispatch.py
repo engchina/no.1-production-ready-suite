@@ -18,7 +18,7 @@ from app.rag.request_context import (
 )
 from app.schemas.graph_jobs import GraphBuild
 from app.security.domain import as_principal
-from app.security.permissions import KNOWLEDGE_BASES_MANAGE
+from app.security.permissions import GRAPH_BUILD, GRAPH_PUBLISH, MENU_KNOWLEDGE_BASES
 from app.security.service import get_security_service
 
 _tasks: set[asyncio.Task[None]] = set()
@@ -37,17 +37,20 @@ def publish_review(
     )
 
 
-async def _authorized(actor: str) -> bool:
+async def _authorized(actor: str, action: str = GRAPH_BUILD) -> bool:
     context = current_audit_request_context()
     if context.user_uuid != actor:
         return False
     settings = get_settings()
     if settings.local_debug_enabled:
         return True
+    # 受付後に付与された公開権限で、審査を予定していた候補を自動公開しない。
+    if action not in context.graph_actions:
+        return False
     principal = as_principal(
         await asyncio.to_thread(get_security_service().principal_for_worker, actor)
     )
-    if KNOWLEDGE_BASES_MANAGE not in principal.permissions:
+    if not {action, MENU_KNOWLEDGE_BASES} <= principal.permissions:
         return False
     fresh = audit_request_context_for_principal(
         {},
@@ -87,7 +90,12 @@ async def _dispatch(kb: str, build: GraphBuild, policy: Execution) -> None:
                 embedding=policy.embedding,
                 authorize=authorize,
             )
-        if result.state == "REVIEW" and policy.automatic and await authorize():
+        if (
+            result.state == "REVIEW"
+            and policy.automatic
+            and await authorize()
+            and await _authorized(build.actor_uuid, GRAPH_PUBLISH)
+        ):
             await db._run_transaction(
                 lambda c: publish_review(GraphJobs(c, kb, write=True), build.build_id)
             )

@@ -13,7 +13,7 @@ from app.mcp.file_selection import FileSelection
 from app.rag.graph_aliases import for_save, rebind, verified
 from app.rag.graph_search import _id
 from app.schemas.graph_governance import AliasProof, GraphEdit
-from app.security.permissions import KNOWLEDGE_BASES_MANAGE, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
+from app.security.permissions import GRAPH_ACTIONS, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 from tests.test_graph_http import client as client
 
 SOURCE = Evidence("d", "v", "c", "🍎略称", (), 1, 1, "合成文書")
@@ -76,9 +76,9 @@ def test_document_choices_and_lookup_are_scoped(
     monkeypatch.setattr(api, "load_authorized_graph", Mock(return_value=GRAPH))
     endpoint = "/graph/alias-documents"
     assert ROUTE_PERMISSIONS["GET", endpoint] == {MENU_GRAPH_SEARCH}
-    assert ROUTE_PERMISSIONS["GET", "/knowledge-bases/{knowledge_base_id}" + endpoint] == {
-        KNOWLEDGE_BASES_MANAGE
-    }
+    assert ROUTE_PERMISSIONS["GET", "/knowledge-bases/{knowledge_base_id}" + endpoint] == frozenset(
+        GRAPH_ACTIONS
+    )
     url = endpoint + "?profile_id=p&kb_id=a"
     expected = {"items": [{"id": "d", "name": "合成文書"}], "partial": False}
     assert client.get(url).json()["data"] == expected

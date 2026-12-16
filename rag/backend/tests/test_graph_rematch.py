@@ -8,7 +8,7 @@ import pytest
 from app.clients import graph_rematch as matches
 from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, AuthorizedNode, Evidence
 from app.clients.graph_job_store import BuildConflict
-from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+from app.security.permissions import GRAPH_EDIT, GRAPH_PUBLISH, permission_for_route
 
 
 def _graph(build: str) -> AuthorizedGraph:
@@ -69,7 +69,7 @@ def test_ambiguity_is_not_resolved_by_read_limits(monkeypatch: pytest.MonkeyPatc
         matches.review_ids(Mock())
     assert permission_for_route(
         "GET", "/knowledge-bases/{knowledge_base_id}/graph/governance/rematch"
-    ) == frozenset({KNOWLEDGE_BASES_MANAGE})
+    ) == frozenset({GRAPH_EDIT, GRAPH_PUBLISH})
 
 
 @pytest.mark.parametrize(

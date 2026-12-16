@@ -12,7 +12,7 @@ from app.rag.request_context import (
     set_audit_request_context,
 )
 from app.schemas.graph_overview import GraphOverview, PublishedGraph, member_digests
-from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+from app.security.permissions import GRAPH_ACTIONS, permission_for_route
 
 
 def _row(member: str, version: str = "v1", source: str = "doc") -> dict[str, object]:
@@ -27,7 +27,7 @@ def _row(member: str, version: str = "v1", source: str = "doc") -> dict[str, obj
 def test_management_only_and_order_independent_manifest() -> None:
     assert permission_for_route(
         "GET", "/knowledge-bases/{knowledge_base_id}/graph/overview"
-    ) == frozenset({KNOWLEDGE_BASES_MANAGE})
+    ) == frozenset(GRAPH_ACTIONS)
     rows = [_row("a"), _row("b"), _row("a", "v2")]
     previous = member_digests(rows)
     assert len(previous) == 2
