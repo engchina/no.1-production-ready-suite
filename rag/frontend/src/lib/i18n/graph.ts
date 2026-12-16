@@ -156,6 +156,8 @@ export const graphJa = {
   "graph.emptyEvidence": "表示できる原文がありません。",
   "graph.emptyRelations": "表示中の関係はありません。",
   "graph.choose": "図または一覧でエンティティや関係を選んでください。",
+  "graph.descriptionQuote": "公開済みの説明（原文から引用）",
+  "graph.descriptionUnavailable": "現在の原文と一致する公開済みの説明はありません。",
   "graph.details": "詳細",
   "graph.source": "文書 {document} ・ チャンク {chunk}",
   "graph.open": "詳細を表示",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collapse, combine, expand, type Result } from "./graph";
+import { collapse, combine, expand, publishedDescription, type Result } from "./graph";
 
 function result(...ids: string[]): Result {
   return {
@@ -40,5 +40,51 @@ describe("Graph の隣接の展開", () => {
       ["b", result("b", "c")], ["a", result("a", "b")], ["d", result("d", "b")],
     ]) };
     expect(combine(collapse(layers, "a")).nodes.map((n) => n.id)).toEqual(["a", "d", "b", "c"]);
+  });
+});
+
+describe("根拠のある説明", () => {
+  function sample(): Result {
+    const graph = result("a", "b");
+    graph.nodes[0].evidence_ids = ["s"];
+    graph.edges = [{ ...graph.nodes[0], id: "e", source: "a", target: "b" }];
+    graph.evidence = [{ id: "s", kb_id: "a", build_id: "1", text: "𠮷の原文", document_id: "d", chunk_set_id: "v", chunk_id: "c", element_ids: [] }];
+    graph.fingerprints = { a: "node", e: "edge" };
+    const range = { source_id: "s", start: 2, end: 4 };
+    graph.description_ranges = { a: range, e: range };
+    return graph;
+  }
+
+  it("Unicode の位置から同じ版の項目と関係を読み、別の項目や版には転用しない", () => {
+    const data = sample();
+    expect(publishedDescription(data, data.nodes[0])?.text).toBe("原文");
+    expect(publishedDescription(data, data.edges[0])?.text).toBe("原文");
+    expect(publishedDescription(data, { ...data.nodes[0], evidence_ids: [] })).toBeUndefined();
+    expect(publishedDescription(data, { ...data.nodes[0], kb_id: "other" })).toBeUndefined();
+    expect(publishedDescription(data, { ...data.nodes[0], build_id: "other" })).toBeUndefined();
+    expect(publishedDescription({ ...data, partial: true }, data.nodes[0])).toBeUndefined();
+    data.description_ranges!.a.end = 5;
+    expect(publishedDescription(data, data.nodes[0])).toBeUndefined();
+  });
+
+  it("照合値が同じでも、撤回した説明を折りたたみで戻さない", () => {
+    const original = sample();
+    const revision = sample();
+    revision.description_ranges = { a: { source_id: "s", start: 0, end: 1 } };
+    const layers = expand({ base: original, additions: new Map() }, "a", revision);
+    for (const data of [combine(layers), combine(collapse(layers, "a"))]) {
+      expect(publishedDescription(data, data.nodes[0])?.text).toBe("𠮷");
+      expect(publishedDescription(data, data.edges[0])).toBeUndefined();
+    }
+    expect(publishedDescription(original, original.edges[0])?.text).toBe("原文");
+  });
+
+  it("別の枝が同じ ID の別の原文を返しても古い位置を転用しない", () => {
+    const branch = result("b");
+    branch.evidence = [{ ...sample().evidence[0], text: "別の資料" }];
+    const data = combine({ base: sample(), additions: new Map([["b", branch]]) });
+    expect(data.description_ranges).toEqual({});
+    const layers = expand({ base: sample(), additions: new Map() }, "b", branch);
+    expect(combine(collapse(layers, "b")).description_ranges).toEqual({});
   });
 });
