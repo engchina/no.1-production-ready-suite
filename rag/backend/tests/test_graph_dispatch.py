@@ -114,9 +114,11 @@ def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.
     jobs = Mock(created_build_id="new", kb_id="kb")
     jobs.enqueue.return_value.build_id = "new"
     request = confirmation(accept_unknown_cost=True, policy_digest=policy.digest)
-    assert gate.prepare(jobs, request)[1] == policy
+    assert gate.prepare(jobs, request) == (jobs.get.return_value, policy)
+    jobs.get.assert_called_once_with("new")
     jobs.created_build_id = None
-    assert gate.prepare(jobs, request)[1] is None
+    assert gate.prepare(jobs, request) == (jobs.enqueue.return_value, None)
+    jobs.get.assert_called_once_with("new")
     write.assert_called_once()
     reserve.assert_called_once()
 
