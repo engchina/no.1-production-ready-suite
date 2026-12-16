@@ -236,7 +236,7 @@ test("訂正画面で統合先を確認して分離し、裏付けた識別子�
       item_id: "n0", kind: "node", build_id: "build-a", revision: writes.length, publication: "automatic",
       draft: null, published: writes.at(-1)?.edit ?? null, history: [], types: [],
       merge_choices: [{ label: "合成部門 B", item_id: candidate, excerpt: "合成の部門に関する原文" }],
-      identifier_sources: [{ source_id: source, text: "📌 番号 DIV-021" }],
+      identifier_sources: [{ source_id: source, text: "📌 番号 DIV 021" }],
     }) });
   });
   await page.goto("/knowledge-bases/kb-A");
@@ -277,13 +277,15 @@ test("訂正画面で統合先を確認して分離し、裏付けた識別子�
   await dialog.locator("#identity-namespace").fill("synthetic.division");
   await dialog.locator("#identity-value").fill("not-in-source");
   await expect(save).toBeDisabled();
-  await dialog.locator("#identity-value").fill("DIV-021");
+  await dialog.locator("#identity-value").fill("");
+  await dialog.locator("#identity-value").pressSequentially("DIV 021");
+  await expect(dialog.locator("#identity-value")).toHaveValue("DIV 021");
   await expect(save).toBeDisabled();
   await dialog.getByText("強調した識別子がこの対象を一意に示すことを確認しました").click();
   await expectNoPageOverflow(page);
-  await submit("DIV-021");
+  await submit("DIV 021");
   expect(writes[2].edit.identifier).toEqual({
-    namespace: "synthetic.division", value: "DIV-021", start: 5, source_id: source, confirmed: true,
+    namespace: "synthetic.division", value: "DIV 021", start: 5, source_id: source, confirmed: true,
   });
 });
 

@@ -17,7 +17,7 @@ export function identitySummary(options: IdentityOptions, value: Identity) {
 }
 
 export function validIdentity({ identifier: proof }: Identity) {
-  return !proof || (proof.confirmed && proof.start >= 0 && !!proof.value && /^[a-z][a-z0-9._-]{0,63}$/.test(proof.namespace));
+  return !proof || (proof.confirmed && proof.start >= 0 && !!proof.value && proof.value === proof.value.trim() && /^[a-z][a-z0-9._-]{0,63}$/.test(proof.namespace));
 }
 
 export function IdentityFields({ options, value, onChange }: {
@@ -66,7 +66,7 @@ export function IdentityFields({ options, value, onChange }: {
             {selected.text.slice(match + proof.value.length)}</> : selected?.text}
         </blockquote>
         <TextField width="full" id="identity-value" maxLength={256} label={t("graph.code")}
-          value={proof.value} onChange={(e) => update({ ...proof, value: e.target.value.trim() })} />
+          value={proof.value} onChange={(e) => update({ ...proof, value: e.target.value })} onBlur={() => { if (proof.value !== proof.value.trim()) update({ ...proof, value: proof.value.trim() }); }} />
         {proof.value && match < 0 && <Banner severity="warning" title={t("graph.noCode")} />}
         {ambiguous && <p className="text-xs text-fg-muted">{t("graph.firstCode")}</p>}
         <label className="flex items-center justify-between gap-2">{t("graph.codeConfirm")}
