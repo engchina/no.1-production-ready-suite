@@ -28,6 +28,7 @@ export const navJa = {
   "nav.upload.sidebar": "文書アップロード",
   "nav.fileList": "文書インデックス",
   "nav.knowledgeBases": "ナレッジベース",
+  "nav.graphSearch": "Graph 検索",
   "nav.wikiSearch": "Wiki 検索",
   "nav.search": "RAG 検索",
   "nav.history": "実行履歴",
