@@ -185,6 +185,10 @@ test("表示中の図を照合して出力し、権限の失効時は図を閉�
     expect(calls.at(-1)?.body).toMatchObject({ profile_id: "p-A", format });
     expect(JSON.stringify(calls.at(-1)?.body)).not.toContain("研修計画");
   }
+  await page.route("**/graph/export", (route) => route.fulfill({ status: 503, json: apiEnvelope(null) }), { times: 1 });
+  await download.click();
+  await expect(page.getByText(/出力できませんでした/)).toBeVisible();
+  await expect(canvas).toBeVisible();
   scenario.error = true;
   await download.click();
   await expect(page.getByText(/出力対象を確認できませんでした/)).toBeVisible();

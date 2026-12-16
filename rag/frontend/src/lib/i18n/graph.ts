@@ -53,5 +53,7 @@ export const graphJa = {
   "graph.complete": "検索結果の省略はありません。",
   "graph.format": "出力形式",
   "graph.export": "表示範囲を出力",
+  "graph.exportLimit": "出力できるのはエンティティと関係を合わせて 1,800 件、原文 2,000 件までです。表示範囲を絞ってください。",
+  "graph.exportRetry": "出力できませんでした。しばらくしてから、もう一度お試しください。",
   "graph.exportFailed": "出力対象を確認できませんでした。もう一度検索してください。",
 } as const;
