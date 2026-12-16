@@ -677,6 +677,11 @@ def _verify_schema(schema: str, variables: str) -> None:
         ["and:", f'- "{ALLOWED_ACCESS}"', f'- "{IP_OR_CIDR}"'],
         context="ACL IP/CIDR visibility",
     )
+    _require_all(
+        _schema_variable(schema, "adb_private_endpoint_public_access_cidr_blocks"),
+        ["required: false", f'- "{PRIVATE_ACCESS}"'],
+        context="private endpoint public access ACL visibility",
+    )
     workload = _schema_variable(schema, "adb_workload")
     _require_all(
         workload,
@@ -804,7 +809,10 @@ def _verify_terraform(variables: str, adb: str, compute: str, locals_source: str
             f'var.adb_network_access_type == "{ALLOWED_ACCESS}"',
             f'var.adb_network_access_type == "{EVERYWHERE_ACCESS}"',
             "subnet_id                                      = local.adb_private_endpoint_enabled ? var.adb_subnet_id : null",
-            "whitelisted_ips                                = local.adb_secure_acl_enabled ? local.adb_whitelisted_ips : null",
+            "whitelisted_ips                                = local.adb_whitelisted_ips",
+            # プライベート・エンドポイントの ADB の公開アクセスの ACL（#6488）。空なら null（公開アクセスなし）。
+            "adb_private_endpoint_public_access_entries = local.adb_private_endpoint_enabled ? [",
+            "length(local.adb_private_endpoint_public_access_entries) > 0 ? local.adb_private_endpoint_public_access_entries",
             "compartment_id                                 = var.adb_compartment_ocid",
             'try(trimspace(self.id) != "", false)',
             'try(trimspace(self.compartment_id) != "", false)',
