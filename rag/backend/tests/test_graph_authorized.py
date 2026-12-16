@@ -420,3 +420,84 @@ def test_tiny_budget_does_not_open_every_kb(db: Mock) -> None:
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=list("dcba"), max_evidence_rows=1)
     assert graph.partial and [n.knowledge_base_id for n in graph.nodes] == ["b"]
     assert {c.args[1] for c in db.head.call_args_list} == {"a", "b"}
+
+
+@pytest.mark.parametrize("scope", ["A", None])
+async def test_source_labels_only_reach_the_current_display(
+    db: Mock, monkeypatch: pytest.MonkeyPatch, scope: str | None
+) -> None:
+    from collections.abc import Callable
+    from dataclasses import replace
+
+    from app.api.routes import graph_search as routes
+    from app.rag import graph_run_proof
+    from app.rag.graph_export import ExportScope, fingerprints, select_export
+    from app.rag.graph_search import search_graph
+    from app.schemas.common import ApiResponse
+    from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
+
+    async def read(
+        operation: Callable[[Mock], GraphSearchResult],
+    ) -> ApiResponse[GraphSearchResult]:
+        return ApiResponse(data=operation(db))
+
+    monkeypatch.setattr(routes, "_read", read)
+    monkeypatch.setattr(routes, "_resolve", lambda *_: ["A"])
+    a = _row(
+        1,
+        direct_member=1,
+        document_name="合成.txt",
+        chunk_index=0,
+        metadata_json={"chunk_index": 45},
+    )
+    b = _row(2, direct_member=0, document_name="複製.txt", chunk_id="other")
+    rows = [[a, b], []]
+    db.rows.side_effect = rows * 3
+    req = GraphSearchRequest(mode="browse", profile_id=None if scope else "p")
+    graph = auth.load_authorized_graph(db, knowledge_base_ids=["A"])
+    plain = search_graph(graph, req)
+    response = await routes._explore(req, "search", scope)
+    assert response.data
+    presented = response.data
+    key = next(e.id for e in presented.evidence if e.chunk_id == "c")
+    assert response.model_dump()["data"]["source_labels"] == {
+        key: {"file_name": "合成.txt", "chunk_index": 0}
+    }
+    assert "複製.txt" not in response.model_dump_json()
+    assert fingerprints(plain) == presented.fingerprints
+    proof = graph_run_proof.capture(presented)
+    assert proof == graph_run_proof.capture(plain)
+    restored = graph_run_proof.restore(graph, proof)
+    exported = select_export(graph, ExportScope(format="json", items=presented.fingerprints))
+    for transient in (plain, restored, exported, routes._details(graph, plain)):
+        assert "合成.txt" not in transient.model_dump_json()
+        assert "source_labels" not in transient.model_dump()
+    assert not routes._details(replace(graph, partial=True), plain)._source_labels
+    assert not routes._details(graph, plain.model_copy(update={"evidence": []}))._source_labels
+    for field in ("text", "id", "kb_id", "build_id", "document_id", "chunk_set_id", "chunk_id"):
+        mismatch = [ref.model_copy(update={field: "changed"}) for ref in plain.evidence]
+        assert not routes._details(
+            graph, plain.model_copy(update={"evidence": mismatch})
+        )._source_labels
+    db.rows.side_effect = [*rows, [{**a, "direct_member": 0}, b], []]
+    with pytest.raises(KeyError):
+        await routes._explore(req, "search", scope)
+
+
+def test_inconsistent_position_or_duplicate_membership_does_not_guess_a_label(db: Mock) -> None:
+    from app.api.routes import graph_search as routes
+    from app.rag.graph_search import search_graph
+    from app.schemas.graph_search import GraphSearchRequest
+
+    a = _row(1, direct_member=1, document_name="合成.txt", chunk_index=0)
+    for other in ({"chunk_index": 2}, {"direct_member": 0}, {"document_name": "別名.txt"}):
+        db.rows.side_effect = [[a, {**a, "item_id": 2, **other}], []]
+        graph = auth.load_authorized_graph(db, knowledge_base_ids=["A"])
+        plain = search_graph(graph, GraphSearchRequest(mode="browse"))
+        assert plain.evidence and not routes._details(graph, plain)._source_labels
+    assert auth._label({"direct_member": 0, "document_name": "別名.txt", "chunk_index": 1}) is None
+    for bad in (None, -1, 2**53, "1", False, 0.5):
+        for path in ("dir/file.txt", r"dir\file.txt", "", "a\nb"):
+            assert (
+                auth._label({"direct_member": 1, "document_name": path, "chunk_index": bad}) is None
+            )
