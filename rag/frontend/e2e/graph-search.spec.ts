@@ -794,3 +794,39 @@ test("原文の参照がない場合と取得失敗を区別し、閉じた後�
   await expect(page.getByText(/原文 2 の「別紙」/)).toHaveCount(0);
   expect(calls).toBe(3);
 });
+
+test("原文の失効後に遅れて届いた検索結果を破棄し、次の検索だけを表示する", async ({ page }) => {
+  const open = await openGraphEvidence(page);
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => { resume = resolve; });
+  await page.route("**/api/graph/references", (route) =>
+    route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません。"] } }));
+  await page.route("**/api/graph/search", async (route) => {
+    await paused;
+    await route.fallback();
+  }, { times: 1 });
+  const search = page.getByRole("button", { name: "検索", exact: true });
+  const sheet = await page.getByRole("dialog").isVisible();
+  if (sheet) await page.keyboard.press("Escape");
+  const sent = page.waitForRequest("**/api/graph/search");
+  await search.click();
+  await sent;
+  if (sheet) {
+    await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+    await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  }
+  await open.click();
+  const expired = page.getByText(/原文の版や閲覧範囲/);
+  await expect(expired).toBeVisible();
+  const late = page.waitForResponse("**/api/graph/search");
+  resume();
+  await (await late).finished();
+  await expect(search).toBeEnabled();
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(expired).toBeVisible();
+  const list = page.getByRole("tab", { name: "一覧", exact: true });
+  await expect(list).toHaveCount(0);
+  await search.click();
+  await expect(list).toBeVisible();
+  await expect(expired).toHaveCount(0);
+});
