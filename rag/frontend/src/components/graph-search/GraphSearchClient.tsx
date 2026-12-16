@@ -14,6 +14,7 @@ import { isSubmitEnter } from "@/lib/keyboard";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { useAllSearchAnswerProfiles } from "@/lib/queries";
 import { collapse, expand, searchGraph, type Layers, type Scope, type Search as Operation } from "./graph";
+import { GraphGovernance, type GovernanceItem } from "./GraphGovernance";
 import { GraphResults } from "./GraphResults";
 
 export function GraphSearchClient() {
@@ -68,6 +69,8 @@ export function PublishedGraph({ id, name }: { id: string; name: string }) {
 
 function GraphWorkspace({ scope }: { scope: Scope }) {
   const screen = useGraphFullscreen();
+  const [editing, edit] = useState<{ item?: GovernanceItem }>();
+  const kb = scope.profileId ? undefined : scope.kbId;
   const [showForm, setShowForm] = useState(false);
   const [mode, setMode] = useState<"question" | "entity">("question");
   const [strategy, setStrategy] = useState<"auto" | "keyword">("auto");
@@ -107,6 +110,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
             options={([ "question", "entity" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
           <SelectField id="graph-strategy" width="sm" label={t("graph.strategy")} value={strategy} onValueChange={setStrategy}
             options={([ "auto", "keyword" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
+          {kb && <Button variant="secondary" disabled={search.isPending} onClick={() => edit({})}>{t("graph.changeList")}</Button>}
           <Button type="button" variant="secondary" icon={Network} disabled={search.isPending} onClick={() => submit(true)}>{t("graph.browse")}</Button>
         </div>
         <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={!query.trim()}
@@ -120,7 +124,10 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
     {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => search.mutate(search.variables.op === "search" || !lastSearch ? search.variables : lastSearch)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults key={generation} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+        onEdit={kb ? (item) => edit({ item }) : undefined}
         onSearch={(input) => { if (!search.isPending) search.mutate(input); }}
         onCollapse={(id) => setLayers(collapse(layers, id))} />}
+    {kb && editing && <GraphGovernance kbId={kb} item={editing.item} onClose={() => edit(undefined)}
+      onPublish={() => setLayers(undefined)} />}
   </section>;
 }

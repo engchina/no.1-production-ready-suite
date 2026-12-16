@@ -148,3 +148,71 @@ test("Wiki の権限だけでは Graph 検索を開けない", async ({ page }) 
   await expect(page.locator("#graph-input")).toHaveCount(0);
   expect(calls).toEqual([]);
 });
+
+test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "@responsive" }, async ({ page }) => {
+  await setupGraphSearch(page);
+  const writes: Record<string, unknown>[] = [];
+  const base = { item_id: "n0", kind: "node", build_id: "build-a", revision: 0, publication: "manual",
+    draft: null, published: null, history: [], types: [{ id: "t1", name: "組織" }] };
+  await page.route("**/graph/governance**", (route) => {
+    const req = route.request();
+    if (req.method() === "GET") return route.fulfill({ json: apiEnvelope(base) });
+    writes.push(req.postDataJSON());
+    const draft = writes[0].edit;
+    const result = writes.length === 1 ? { draft } : { published: draft };
+    return route.fulfill({ json: apiEnvelope({ ...base, ...result, revision: writes.length }) });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "全体を表示" }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await page.getByRole("button", { name: "訂正と履歴" }).click();
+  const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
+  await dialog.locator("#edit-name").fill("新しい企画部");
+  await dialog.locator("#edit-aliases").fill("企画\n担当部門");
+  await dialog.getByRole("button", { name: "下書きに保存" }).click();
+  await expectNoPageOverflow(page);
+  expect(writes).toHaveLength(0);
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await dialog.getByRole("button", { name: "下書きに保存" }).click();
+  await dialog.getByRole("button", { name: "実行", exact: true }).click();
+  await expect(dialog.getByText("下書きを保存しました。")).toBeVisible();
+  expect(writes).toMatchObject([{ item_id: "n0", build_id: "build-a", expected_revision: 0, expected_publication: "manual",
+    edit: { name: "新しい企画部", aliases: ["企画", "担当部門"] } }]);
+  await dialog.getByRole("button", { name: "下書きを公開" }).click();
+  await dialog.getByRole("button", { name: "実行", exact: true }).click();
+  await expect(dialog.getByText(/公開しました。閉じて/)).toBeVisible();
+  expect(writes[1]).toEqual({ build_id: "build-a", item_id: "n0", expected_revision: 1 });
+  await page.keyboard.press("Escape");
+  await expect(root.getByRole("tab", { name: "一覧" })).toHaveCount(0);
+});
+
+test("非表示の関係を訂正一覧から開き直し、競合時に古い訂正を再送しない", async ({ page }) => {
+  await setupGraphSearch(page);
+  const row = { item_id: "e0", kind: "edge", label: "所属", revision: 1, hidden: true, has_draft: false };
+  let writes = 0;
+  await page.route("**/graph/governance**", (route) => {
+    const req = route.request();
+    if (req.url().endsWith("/changes")) return route.fulfill({ json: apiEnvelope({ items: [row], partial: false }) });
+    if (req.method() === "GET") return route.fulfill({ json: apiEnvelope({ ...row, build_id: "build-a",
+      publication: "automatic", types: [], history: [], published: { aliases: [], name: null, description: null, type_id: null, hidden: true } }) });
+    expect(req.postDataJSON()).toMatchObject({ expected_publication: "automatic", edit: { hidden: false } });
+    writes++;
+    return route.fulfill({ status: 409, json: { data: null, error_messages: ["訂正の競合"], warning_messages: [] } });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "訂正した項目" }).click();
+  const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
+  await dialog.getByRole("button", { name: /非表示.*所属/ }).click();
+  await expect(dialog.locator("#edit-name")).toHaveCount(0);
+  await dialog.getByRole("switch").click();
+  await dialog.getByRole("button", { name: "保存して公開" }).click();
+  await dialog.getByRole("button", { name: "実行", exact: true }).click();
+  await dialog.getByRole("button", { name: "再試行" }).click();
+  await expect(dialog.getByRole("switch")).toBeChecked();
+  expect(writes).toBe(1);
+});

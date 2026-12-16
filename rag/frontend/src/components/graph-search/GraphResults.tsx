@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/StateViews";
 import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
+import type { GovernanceItem } from "./GraphGovernance";
 import { combine, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
 const labels = explorerLabels(t("graph.title"));
@@ -28,10 +29,11 @@ function typeLabel(n: Node | Edge) {
 
 type Props = {
   layers: Layers; busy: boolean; action: ReactNode;
+  onEdit?: (item: GovernanceItem) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Props) {
+export function GraphResults({ layers, busy, action, onEdit, onSearch, onCollapse }: Props) {
   const owner = useAuth().user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
@@ -119,6 +121,11 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
       <TabPanel idPrefix="graph-inspector" id="detail" value={tab}>
         {item ? <div className="space-y-3 break-all">
           <div><p className="text-xs text-fg-muted">{typeLabel(item)}</p><strong>{node?.label ?? (edge && edgeLabel(edge))}</strong></div>
+          {onEdit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
+            setSheet(false);
+            onEdit({ item_id: item.id, build_id: item.build_id, kind: "label" in item ? "node" : "edge",
+              label: "label" in item ? item.label : edgeLabel(item) });
+          }}>{t("graph.corrections")}</Button>}
           {node && <>
             {node.ranks.keyword != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.keyword })}</p>}
             {view !== "paths" && directionField}
