@@ -21,6 +21,7 @@ from typing import Protocol
 from pr_backend_core.observability.call_details import withhold_call_details
 
 from app.rag.chat_attachments import ATTACHMENT_DOCUMENT_PREFIX
+from app.rag.graph_history import verified_documents
 from app.rag.request_context import current_audit_request_context
 from app.schemas.search import RetrievedChunk
 
@@ -32,7 +33,9 @@ class _ReadableDocuments(Protocol):
 
 
 def _is_attachment(citation: RetrievedChunk) -> bool:
-    return citation.document_id.startswith(ATTACHMENT_DOCUMENT_PREFIX)
+    return "graph_origin" not in citation.metadata and citation.document_id.startswith(
+        ATTACHMENT_DOCUMENT_PREFIX
+    )
 
 
 async def readable_document_ids(
@@ -49,7 +52,10 @@ async def readable_document_ids(
     )
     if not document_ids:
         return set()
-    return await oracle.accessible_document_ids(document_ids)
+    readable = await oracle.accessible_document_ids(document_ids)
+    return await verified_documents(
+        oracle, readable, (row for group in citation_groups for row in group)
+    )
 
 
 def visible_citations(
@@ -189,6 +195,7 @@ async def withhold_saved_answer(
         citation.document_id for citation in citations if not _is_attachment(citation)
     } | referenced_document_ids(diagnostics)
     readable = await oracle.accessible_document_ids(sorted(document_ids)) if document_ids else set()
+    readable = await verified_documents(oracle, readable, citations)
     kept, withheld = visible_citations(citations, readable)
     return (
         kept,

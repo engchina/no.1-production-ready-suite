@@ -38,6 +38,7 @@ class GraphAnswer:
     per_document: int
     fingerprint: str
     chunks: list[RetrievedChunk]
+    source_ids: dict[str, str]
 
     async def recheck(self, oracle: OracleClient) -> None:
         current = await graph_answer(
@@ -87,7 +88,14 @@ def _read(
         [ref.model_dump() for ref in result.evidence],
     ]
     fingerprint = sha256(json.dumps(proof, ensure_ascii=False).encode()).hexdigest()
-    return GraphAnswer(request, depth, per_document, fingerprint, chunks)
+    return GraphAnswer(
+        request,
+        depth,
+        per_document,
+        fingerprint,
+        chunks,
+        {ref.chunk_id: ref.id for ref in result.evidence},
+    )
 
 
 def _originals(
