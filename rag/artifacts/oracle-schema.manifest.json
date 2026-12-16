@@ -219,6 +219,12 @@
       "table_name": "rag_wiki_references"
     },
     {
+      "name": "graph_builds",
+      "sha256": "85761540c9d0f832c4dc399fc990790253940b6f2d597f2fe8912df00bd4c9ef",
+      "statement_count": 9,
+      "table_name": "rag_kb_graph_configs"
+    },
+    {
       "name": "document_summaries",
       "sha256": "cf94515fccb6f6b8938b79c658af9716cf379bd83f83dd37d047c47058c53cb8",
       "statement_count": 1,
@@ -273,8 +279,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "87c5974ea7da2106b76a04600f7582e47ce6e4bd32e457cb1e68efe8f5221522",
-  "statement_count": 164,
+  "sha256": "28ce51b3c02afa79309084e33c4bbb70c75418b301d0de93332dca9bd121af79",
+  "statement_count": 173,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",
