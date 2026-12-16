@@ -57,7 +57,7 @@ describe("根拠のある説明", () => {
 
   it("Unicode の位置から同じ版の項目と関係を読み、別の項目や版には転用しない", () => {
     const data = sample();
-    expect(publishedDescription(data, data.nodes[0])?.text).toBe("原文");
+    expect(publishedDescription(data, data.nodes[0])).toMatchObject({ before: "𠮷の", text: "原文", after: "" });
     expect(publishedDescription(data, data.edges[0])?.text).toBe("原文");
     expect(publishedDescription(data, { ...data.nodes[0], evidence_ids: [] })).toBeUndefined();
     expect(publishedDescription(data, { ...data.nodes[0], kb_id: "other" })).toBeUndefined();

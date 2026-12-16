@@ -33,7 +33,7 @@ export function publishedDescription(result: Result, item: Item) {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) return;
   const chars = Array.from(source.text);
   if (end > chars.length) return;
-  return { text: chars.slice(start, end).join(""), source };
+  return { before: chars.slice(0, start).join(""), text: chars.slice(start, end).join(""), after: chars.slice(end).join(""), source };
 }
 
 export type Direction = "both" | "out" | "in";

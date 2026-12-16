@@ -100,7 +100,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const edge = edges.find((e) => e.id === selected[0]);
   const item = node ?? edge;
   const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : edges;
-  const description = item && publishedDescription(result, item);
+  const description = item && !edge?.same_identity && publishedDescription(result, item);
   const evidence = result.evidence.filter((e) => item?.evidence_ids.includes(e.id));
   function changeKinds(next: ReadonlySet<string>) {
     setHiddenKinds(next);
@@ -190,7 +190,8 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
       <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <p className="break-all text-xs text-fg-muted">{t("graph.source", { document: e.document_id, chunk: e.chunk_id })}</p>
-          <p className="whitespace-pre-wrap">{e.text}</p>
+          <p className="whitespace-pre-wrap">{description && description.source === e
+            ? <>{description.before}<mark>{description.text}</mark>{description.after}</> : e.text}</p>
           <GraphChatButton profileId={profileId} evidence={e} question={question} />
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
