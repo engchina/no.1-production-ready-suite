@@ -26,7 +26,10 @@ _log = logging.getLogger(__name__)
 
 
 def publish_review(
-    jobs: GraphJobs, build_id: str, restore_unmatched: str | None = None
+    jobs: GraphJobs,
+    build_id: str,
+    restore_unmatched: str | None = None,
+    acknowledge_drafts: str | None = None,
 ) -> GraphBuild:
     return publish(
         jobs.conn,
@@ -34,6 +37,7 @@ def publish_review(
         build_id=build_id,
         load_inputs=load_graph_inputs,
         restore_unmatched=restore_unmatched,
+        acknowledge_drafts=acknowledge_drafts,
     )
 
 
