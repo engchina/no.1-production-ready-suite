@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { collapse, combine, expand, publishedDescription, type Result } from "./graph";
+import { selectedQuote } from "./AssessmentFields";
+import { publishedAssessment, collapse, combine, expand, publishedDescription, type Result } from "./graph";
 
 function result(...ids: string[]): Result {
   return {
@@ -87,4 +88,30 @@ describe("根拠のある説明", () => {
     const layers = expand({ base: sample(), additions: new Map() }, "b", branch);
     expect(combine(collapse(layers, "b")).description_ranges).toEqual({});
   });
+});
+
+it("条件の位置を絵文字と改行を含む原文のコードポイントで数える", () => {
+  const source = { source_id: "evidence", text: "📕\r\n甲のとき" };
+  expect(selectedQuote(source, 3, 7)).toEqual({ source_id: "evidence", start: 3, value: "甲のとき" });
+  expect(selectedQuote(source, 0, 1)).toBeNull();
+  expect(selectedQuote(source, 0, 3)?.value).toBe("📕\r\n");
+});
+
+it("確認の取り消しや条件の変更を折りたたんだ後に復元しない", () => {
+  const layer = result("a", "b");
+  const edge = { ...layer.nodes[0], id: "rel", source: "a", target: "b", evidence_ids: ["ref"] };
+  layer.edges = [edge];
+  layer.evidence = [{ id: "ref", kb_id: "a", build_id: "1", document_id: "d", chunk_id: "c", chunk_set_id: "cs", element_ids: [], text: "📕条件" }];
+  layer.fingerprints = { rel: "fp" };
+  layer.assessments = { rel: { status: "verified", condition: { source_id: "ref", start: 1, end: 3 } } };
+  expect(publishedAssessment(layer, edge)?.condition?.text).toBe("条件");
+  expect(publishedAssessment({ ...layer, partial: true }, edge)).toBeUndefined();
+  expect(publishedAssessment({ ...layer, evidence: [] }, edge)).toBeUndefined();
+  expect(publishedAssessment(layer, { ...edge, same_identity: true })).toBeUndefined();
+  const base = { base: layer, additions: new Map() };
+  const next = expand(base, "a", { ...layer, assessments: {} });
+  expect(publishedAssessment(combine(next), edge)).toBeUndefined();
+  expect(publishedAssessment(combine(collapse(next, "a")), edge)).toBeUndefined();
+  const changed = expand(base, "a", { ...layer, evidence: [{ ...layer.evidence[0], text: "別の文" }], assessments: {} });
+  expect(publishedAssessment(combine(collapse(changed, "a")), edge)).toBeUndefined();
 });

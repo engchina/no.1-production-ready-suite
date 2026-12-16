@@ -12,7 +12,7 @@ import type { GovernanceItem } from "./GraphGovernance";
 import { GraphFilters, allSources, filterSources } from "./GraphFilters";
 import { GraphExport } from "./GraphExport";
 import { connector, directionLabel, isDirected } from "./direction";
-import { combine, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
+import { combine, publishedAssessment, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { GraphAnswerPanel } from "./GraphAnswerPanel";
@@ -66,9 +66,19 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const types = useMemo(() => [...new Map(loaded.nodes.map((n) => [kind(n), {
     id: kind(n), label: typeLabel(n), size: 40, ...graphRoleColors[n.color_role],
   }])).values()], [loaded]);
-  const nodes = useMemo(() => result.nodes.filter((n) => !hidden.has(n.id) && (!filter || kind(n) === filter)), [result, hidden, filter]);
+  const candidates = useMemo(() => result.nodes.filter((n) => !hidden.has(n.id) && (!filter || kind(n) === filter)), [result, hidden, filter]);
+  const assessments = useMemo(() => new Map(result.edges.map((edge) => [edge.id, publishedAssessment(result, edge)])), [result]);
+  const matching = useMemo(() => !sources.status ? result.edges : result.edges.filter((edge) =>
+    !edge.same_identity && (assessments.get(edge.id)?.status ?? "unknown") === sources.status), [result, sources.status, assessments]);
+  const nodes = useMemo(() => {
+    if (!sources.status) return candidates;
+    const allowed = new Set(candidates.map((n) => n.id));
+    const ids = new Set(matching.filter((e) => allowed.has(e.source) && allowed.has(e.target)
+      && !hiddenKinds.has(relation(e))).flatMap((e) => [e.source, e.target]));
+    return candidates.filter((n) => ids.has(n.id));
+  }, [sources.status, candidates, matching, hiddenKinds]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-  const graphEdges = useMemo(() => result.edges.filter((e) => byId.has(e.source) && byId.has(e.target)), [result, byId]);
+  const graphEdges = useMemo(() => matching.filter((e) => byId.has(e.source) && byId.has(e.target)), [matching, byId]);
   const edges = useMemo(() => graphEdges.filter((e) => !hiddenKinds.has(relation(e))), [graphEdges, hiddenKinds]);
   const edgeKinds = useMemo(() => {
     const keys = new Map(loaded.edges.map((e) => [relation(e), e]));
@@ -99,6 +109,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const node = byId.get(selected[0]);
   const edge = edges.find((e) => e.id === selected[0]);
   const item = node ?? edge;
+  const condition = edge && assessments.get(edge.id)?.condition;
   const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : edges;
   const description = item && !edge?.same_identity && publishedDescription(result, item);
   const evidence = result.evidence.filter((e) => item?.evidence_ids.includes(e.id));
@@ -128,7 +139,8 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
     setSheet(false);
   }
   function edgeScope(e: Edge) {
-    return e.same_identity ? [byId.get(e.source)?.kb_name, byId.get(e.target)?.kb_name].join(" ↔ ") : e.kb_name;
+    if (e.same_identity) return [byId.get(e.source)?.kb_name, byId.get(e.target)?.kb_name].join(" ↔ ");
+    return [e.kb_name, t(`graph.review.${assessments.get(e.id)?.status ?? "unknown"}`)].join(" · ");
   }
   function edgeLabel(e: Edge) {
     return [byId.get(e.source)?.label, e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations"), byId.get(e.target)?.label].join(connector(e));
@@ -176,6 +188,12 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
             </div>
           </>}
           {edge && <p>{directionLabel(edge)}</p>}
+          {edge && !edge.same_identity && <p>{t("graph.review.filter")} · {t(`graph.review.${assessments.get(edge.id)?.status ?? "unknown"}`)}</p>}
+          {condition && <div className="space-y-1">
+            <strong>{t("graph.review.condition")}</strong>
+            <p className="whitespace-pre-wrap">{condition.text}</p>
+            <p className="text-xs text-fg-muted">{t("graph.source", { document: condition.source.document_id, chunk: condition.source.chunk_id })}</p>
+          </div>}
           {edge?.manual && <p className="font-semibold">{t("graph.edge.manual")}</p>}
           {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, edge.same_identity ? byId.get(id)?.kb_name ?? edgeScope(edge) :
             isDirected(edge) ? t(i ? "graph.to" : "graph.from") : t("graph.edge.endpoint"), id + i))}
@@ -190,7 +208,8 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
       <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <p className="break-all text-xs text-fg-muted">{t("graph.source", { document: e.document_id, chunk: e.chunk_id })}</p>
-          <p className="whitespace-pre-wrap">{description && description.source === e
+          <p className="whitespace-pre-wrap">{condition && condition.source === e
+            ? <>{condition.before}<mark>{condition.text}</mark>{condition.after}</> : description && description.source === e
             ? <>{description.before}<mark>{description.text}</mark>{description.after}</> : e.text}</p>
           <GraphChatButton profileId={profileId} evidence={e} question={question} />
         </article>) : t("graph.emptyEvidence")}

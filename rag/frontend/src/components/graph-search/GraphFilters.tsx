@@ -4,8 +4,8 @@ import { useState } from "react";
 import { t } from "@/lib/i18n";
 import type { Result } from "./graph";
 
-export type SourceFilter = { kb: string; document: string; chunk: string };
-export const allSources = { kb: "", document: "", chunk: "" };
+export type SourceFilter = { kb: string; document: string; chunk: string; status: string };
+export const allSources = { kb: "", document: "", chunk: "", status: "" };
 type Evidence = Result["evidence"][number];
 const docKey = (ref: Evidence) => JSON.stringify([ref.kb_id, ref.build_id, ref.document_id]);
 
@@ -54,7 +54,7 @@ export function GraphFilters({ result, value, onChange, kinds, hidden, onHidden 
         <p className="text-sm text-fg-muted">{t("graph.filterHint")}</p>
         <SelectField id="graph-source-kb" label={t("graph.sourceKB")} width="full" value={value.kb}
           options={[all, ...Array.from(names, ([value, label]) => ({ value, label }))]}
-          onValueChange={(kb) => onChange({ ...allSources, kb })} />
+          onValueChange={(kb) => onChange({ ...allSources, kb, status: value.status })} />
         <SelectField id="graph-source-document" label={t("graph.sourceDoc")} width="full" value={value.document}
           options={[all, ...Array.from(docs, ([value, label]) => ({ value, label }))]}
           onValueChange={(document) => onChange({ ...value, document, chunk: "" })} />
@@ -66,6 +66,10 @@ export function GraphFilters({ result, value, onChange, kinds, hidden, onHidden 
           onValueChange={(chunk) => onChange({ ...value, chunk })} />
         {value.chunk && <p className="break-all text-xs text-fg-muted">{current
           ? t("graph.source", { document: current.document_id, chunk: current.chunk_id }) : t("graph.sourceMissing")}</p>}
+        <SelectField id="graph-review-status" label={t("graph.review.filter")} width="full" value={value.status}
+          options={[all, ...(["verified", "unverified", "unknown"] as const).map((status) =>
+            ({ value: status, label: t(`graph.review.${status}`) }))]}
+          onValueChange={(status) => onChange({ ...value, status })} />
         <p className="text-sm font-semibold">{t("graph.visibleRelations")}</p>
         <div className="flex flex-wrap gap-2">
           {kinds.map(({ id, label }) => <ToggleChip key={id} selected={!hidden.has(id)}
