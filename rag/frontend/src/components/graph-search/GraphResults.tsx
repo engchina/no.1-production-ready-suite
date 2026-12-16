@@ -69,7 +69,7 @@ export function GraphResults({ layers, busy, action, onEdit, onSearch, onCollaps
     matched: Object.keys(n.ranks).length > 0, expandable: !busy && result.nodes.length < 300, expanded: layers.additions.has(n.id),
   })), [nodes, busy, layers, result.nodes.length]);
   const drawnEdges = useMemo(() => edges.map((e) => ({
-    id: e.id, source: e.source, target: e.target, kind: relation(e),
+    id: e.id, source: e.source, target: e.target, kind: relation(e), undirected: e.same_identity,
     // 選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
     title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(e.same_identity ? " ↔ " : " → "),
     notice: (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))

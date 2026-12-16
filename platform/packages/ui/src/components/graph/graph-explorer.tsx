@@ -89,6 +89,8 @@ export interface GraphExplorerEdge {
   notice?: string;
   /** 太い線（文書をまたぐ関連など）。 */
   strong?: boolean;
+  /** 向きのない関係だけ終点の矢印を消す。 */
+  undirected?: boolean;
   /**
    * 同じ 2 点の間の複数の関係を 1 本にまとめた線の種類（`kind` を含む）。文字は見えている種類の名前を「・」で並べ、
    * 種類の絞り込みではすべてを隠したときだけ線を隠す。凡例にはどの種類も出す。
@@ -338,6 +340,7 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
       selector: `edge[kind = ${JSON.stringify(kind.id)}]`,
       style: { "line-style": "dashed" as const },
     })),
+    { selector: "edge[?undirected]", style: { "target-arrow-shape": "none" } },
     { selector: "edge[?strong]", style: { width: 2.5 } },
     { selector: "edge:selected", style: { "line-color": colors.accent, "target-arrow-color": colors.accent, width: 3.5, color: colors.fg } },
     // 文字つきの辺が多い図で、選んだ・ホバーした節点につながらない辺（太い線にせず、薄くして、文字を出さない）。
@@ -778,7 +781,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         else additions.push({ group: "nodes", data, position: seeds.get(node.id) });
       }
       for (const edge of drawn) {
-        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], notice: edge.notice ?? "", text: edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel, edge.notice) };
+        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), undirected: Boolean(edge.undirected), kinds: edge.kinds ?? [edge.kind], notice: edge.notice ?? "", text: edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel, edge.notice) };
         const element = cy.getElementById(edge.id);
         if (element.length) element.data(data);
         else additions.push({ group: "edges", data });
