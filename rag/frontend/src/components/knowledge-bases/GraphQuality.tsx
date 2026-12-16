@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ListChecks, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
+import { directionLabel } from "@/components/graph-search/direction";
 import { GraphGovernance, type GovernanceItem } from "@/components/graph-search/GraphGovernance";
 import type { Result } from "@/components/graph-search/graph";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -18,7 +19,7 @@ import { graphPath } from "./kb-graph";
 
 type Category = "nodes" | "edges" | "duplicates" | "unclassified_nodes" | "unclassified_edges" | "missing_evidence" | "isolated" | "pending";
 type Metric = { category: Category; count: number | null; reason: "NO_PUBLICATION" | "LIMIT" | "UNVERIFIABLE" | null };
-type Row = GovernanceItem & { type_name: string | null; evidence_count: number };
+type Row = GovernanceItem & { directed?: boolean; type_name: string | null; evidence_count: number };
 type Quality = { build_id: string | null; category: Category; metrics: Metric[]; items: Row[]; offset: number; limit: number };
 type Sources = { build_id: string; items: Result["evidence"]; total: number; offset: number; limit: number };
 type Props = { id: string; onPublish: () => void };
@@ -88,6 +89,11 @@ function QualityList({ id, onPublish }: Props) {
   </div>;
 }
 
+function qualityType(row: Row) {
+  const name = row.type_name ?? t("graph.quality.noType");
+  return row.kind === "edge" ? [name, directionLabel(row)].join(" · ") : name;
+}
+
 function Records({ id, editing, setEditing, url, build, items, label, refresh, onPublish }: Props & {
   editing: boolean; setEditing: (next: boolean) => void;
   url: string; build: string; items: Row[]; label: string; refresh: () => void;
@@ -103,7 +109,7 @@ function Records({ id, editing, setEditing, url, build, items, label, refresh, o
           <Button type="button" wrap variant="ghost" className="w-full justify-start break-all text-left" onClick={() => setSelected(r.item_id)}>
             {r.label}
           </Button> },
-        { key: "type", header: t("graph.kind"), className: "break-all", render: (r) => r.type_name ?? t("graph.quality.noType") },
+        { key: "type", header: t("graph.kind"), className: "break-all", render: (r) => qualityType(r) },
         { key: "count", header: t("graph.evidence"), className: "tnum", render: (r) => formatNumber(r.evidence_count) },
       ]} />
     {row && (editing ? <GraphGovernance kbId={id} item={{ ...row, build_id: build }} onPublish={onPublish}
@@ -136,7 +142,7 @@ function SourceSheet({ kbId, row, build, url, close, edit, refresh }: {
               <Button variant="secondary" onClick={refresh}>{t("graph.quality.refresh")}</Button></> :
             <>
               <h3 className="font-semibold">{row.label}</h3>
-              <p>{t(row.kind === "node" ? "graph.entity" : "graph.relations")} · {row.type_name ?? t("graph.quality.noType")}</p>
+              <p>{t(row.kind === "node" ? "graph.entity" : "graph.relations")} · {qualityType(row)}</p>
               <Button variant="secondary" onClick={edit}>{t("graph.corrections")}</Button>
               {!data.items.length && <p>{t("graph.emptyEvidence")}</p>}
               {data.items.map((item) => <article key={item.id} className="space-y-2 border-t border-border pt-3">

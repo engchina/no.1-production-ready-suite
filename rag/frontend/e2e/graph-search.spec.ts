@@ -13,7 +13,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { identity: false, many: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { undirected: false, identity: false, many: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -46,6 +46,7 @@ async function setupGraphSearch(page: Page) {
     })).filter((_, i) => i < 6 || (i < 8 ? second : more));
     const edges = [[0, 1], [1, 2], [1, 3], [2, 4], [5, 3], [6, 7], [0, 8]].map(([a, b], i) => ({
       ...source, id: "e" + i, source: "n" + a, target: "n" + b, type_id: null, type_name: ["所属", "作成", "提出", "参照", "承認", "参照", "開催"][i],
+      ...(i === 0 && scenario.undirected ? { directed: false, manual: true } : {}),
       ...(i === 5 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["s_" + "2".repeat(64)] } : {}),
     })).filter((_, i) => i < 5 || (i === 5 ? second : more));
     const identity = { ...source, id: "same", source: "n2", target: "n6", type_id: null,
@@ -532,7 +533,7 @@ test("識別子が一致しても両方の所属先と根拠を残す", { tag: "
   await expectNoPageOverflow(page);
 });
 
-async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" | "missing" | "conflict" | "empty" | "self" = "manual") {
+async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" | "missing" | "conflict" | "empty" | "self" | "undirected" = "manual") {
   await setupGraphSearch(page);
   const writes: Record<string, unknown>[] = [];
   const proof = "s_" + "a".repeat(64);
@@ -554,7 +555,7 @@ async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" |
         { label: "対象外の組織", item_id: "n_" + "c".repeat(64), excerpt: "ほかの組織", allowed_type_ids: [] },
         { label: "合成部署", item_id: "n_" + "d".repeat(64), excerpt: "合成の部署", allowed_type_ids: null },
       ],
-      relation_types: mode === "automatic" ? [] : [{ id: "approve", name: "承認" }, { id: "contains", name: "包含" }],
+      relation_types: mode === "automatic" ? [] : [{ id: "approve", name: "承認", directed: mode !== "undirected" }, { id: "contains", name: "包含" }],
       identifier_sources: mode === "missing" ? [] : [{ source_id: proof, text }],
     }) });
   });
@@ -693,3 +694,28 @@ for (const mode of ["empty", "self"] as const) {
     await expect(add).toHaveCount(0);
   });
 }
+
+test("無向の関係は片方向の矢印と始点・終点を使わずに表示する", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.undirected = true;
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "全体を表示" }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await expect(page.getByRole("button", { name: /担当者 A → 作成 → 研修計画/ })).toBeVisible();
+  await page.getByRole("button", { name: /企画部 — 所属 — 担当者 A/ }).click();
+  await expect(page.getByText("無向", { exact: true })).toBeVisible();
+  await expect(page.getByText("手動で追加した関係", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /関係する対象/ })).toHaveCount(2);
+});
+
+test("無向の種類で関係を追加する前に原文と向きのない表示を確認する", async ({ page }) => {
+  const { dialog, fill, review, writes } = await setupEdge(page, "undirected");
+  await fill();
+  await expect(dialog.getByText(/この関係に向きはありません/)).toBeVisible();
+  await review.click();
+  await expect(dialog).toContainText("企画部 — 承認 — 月次報告 · 無向");
+  await expect(dialog).not.toContainText("→");
+  expect(writes).toEqual([]);
+});

@@ -9,14 +9,15 @@ import { request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
-import { GraphEdgeForm, edgeSummary, type EdgeOptions } from "./GraphEdgeForm";
+import { directionLabel } from "./direction";
+import { GraphEdgeForm, type EditType, edgeSummary, type EdgeOptions } from "./GraphEdgeForm";
 import { IdentityFields, identitySummary, validIdentity, type Identity } from "./IdentityFields";
 
 type Edit = Identity & { name: string | null; type_id: string | null; description: string | null; aliases: string[]; hidden: boolean };
 export type GovernanceItem = { item_id: string; label: string; kind: "node" | "edge"; build_id?: string };
 type RecordData = EdgeOptions & {
   item_id: string; build_id: string; revision: number; kind: GovernanceItem["kind"]; publication: "manual" | "automatic";
-  types: { id: string; name: string }[]; published: Edit | null; draft: Edit | null;
+  types: EditType[]; published: Edit | null; draft: Edit | null;
   history: { revision: number; state: "REVIEW" | "PUBLISHED"; actor_display_name: string | null; created_at: string; edit: Edit }[];
 };
 type Changes = { items: (GovernanceItem & { hidden: boolean; has_draft: boolean; revision: number })[]; partial: boolean };
@@ -111,7 +112,7 @@ function Editor({ data, name, url, reload, onPublish }: {
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
   if (adding) return <GraphEdgeForm source={source} name={source.published?.name || name} url={url}
     close={() => setAdding(false)} reload={reload} onPublish={onPublish} />;
-  const relation = source.types.find((type) => type.id === value.type_id)?.name;
+  const relation = source.types.find((type) => type.id === value.type_id);
   const summary = edgeSummary(source, relation);
   if (source.manual && (!source.source_label || !source.target_label || !source.relation_label ||
     (value.type_id && !relation) || !source.identifier_sources?.length)) {
@@ -130,6 +131,7 @@ function Editor({ data, name, url, reload, onPublish }: {
     const approved = await ask({
       title: t(draft ? "graph.confirmDraft" : value.hidden ? "graph.confirmHide" : "graph.confirmLive"),
       description: [
+        !node && !summary && directionLabel(relation ?? source),
         summary,
         node && t("graph.editName") + "　" + (value.name || t("graph.inheritType")),
         t("graph.kind") + "　" + (source.types.find((type) => type.id === value.type_id)?.name || t("graph.inheritType")),
@@ -145,6 +147,7 @@ function Editor({ data, name, url, reload, onPublish }: {
   }
   return <>
     <p className="text-fg-muted">{t(manual ? "graph.editManual" : "graph.editAuto")}</p>
+    {!node && !summary && <p>{directionLabel(relation ?? source)}</p>}
     {summary && <p className="whitespace-pre-wrap">{summary}</p>}
     {node && !confirm && !source.entities_only && source.relation_choices?.some((n) => n.item_id !== source.item_id) && <Button variant="secondary"
       disabled={dirty || write.isPending} onClick={() => setAdding(true)}>{t("graph.edge.add")}</Button>}
@@ -166,7 +169,7 @@ function Editor({ data, name, url, reload, onPublish }: {
       value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />}
     <SelectField width="full" id="edit-type" label={t("graph.kind")} disabled={!source.types.length}
       value={edit.type_id ?? ""} onValueChange={(id) => setEdit({ ...edit, type_id: id || null })}
-      options={[{ value: "", label: t("graph.inheritType") }, ...source.types.map((type) => ({ value: type.id, label: type.name }))]} />
+      options={[{ value: "", label: t("graph.inheritType") }, ...source.types.map((type) => ({ value: type.id, label: node ? type.name : [type.name, directionLabel(type)].join(" · ") }))]} />
     <TextareaField width="full" id="edit-description" label={t("graph.editDescription")}
       rows={3} maxLength={2000} value={edit.description ?? ""} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
     {node ? <TextareaField width="full" id="edit-aliases" label={t("graph.editAliases")}

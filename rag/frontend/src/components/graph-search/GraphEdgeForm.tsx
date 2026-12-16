@@ -5,18 +5,23 @@ import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { request } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { connector, directionLabel, isDirected } from "./direction";
 import type { IdentityOptions } from "./IdentityFields";
+
+export type EditType = { id: string; name: string; directed?: boolean };
 
 export type EdgeOptions = IdentityOptions & {
   build_id: string; item_id: string; publication: "automatic" | "manual";
-  manual?: boolean; relation_label?: string | null; source_label?: string | null; target_label?: string | null;
+  manual?: boolean; directed?: boolean; relation_label?: string | null; source_label?: string | null; target_label?: string | null;
   relation_choices?: (NonNullable<IdentityOptions["merge_choices"]>[number] & { allowed_type_ids?: string[] | null })[];
-  relation_types?: { id: string; name: string }[]; entities_only?: boolean;
+  relation_types?: EditType[]; entities_only?: boolean;
 };
 
-export function edgeSummary(source: EdgeOptions, relation?: string) {
+export function edgeSummary(source: EdgeOptions, relation?: EditType) {
   if (!source.manual) return null;
-  return [t("graph.edge.manual"), [source.source_label, relation ?? source.relation_label, source.target_label].join(" → "),
+  const direction = relation ?? source;
+  return [t("graph.edge.manual"), directionLabel(direction),
+    [source.source_label, relation?.name ?? source.relation_label, source.target_label].join(connector(direction)),
     t("graph.edge.proof"),
     ...(source.identifier_sources ?? []).map((s) => s.text)].filter(Boolean).join("\n");
 }
@@ -37,7 +42,9 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
   const evidence = sources.find((s) => s.source_id === proof);
   const allowed = to?.allowed_type_ids;
   const compatible = allowed == null ? types : types.filter((type) => allowed.includes(type.id));
-  const relation = types.length ? compatible.find((type) => type.id === kind)?.name : kind.trim();
+  const selected = compatible.find((type) => type.id === kind);
+  const relation = types.length ? selected?.name : kind.trim();
+  const direction = selected ?? {};
   const valid = !source.entities_only && !!to && !!evidence?.text.trim() && !!relation;
   const write = useMutation({
     retry: false,
@@ -68,7 +75,7 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
     {!review && <p>{t("graph.from")} · {name}</p>}
     {!targets.length || !sources.length ? <Banner severity="warning" title={t("graph.edge.empty")} /> :
       review ? <>
-        <p className="font-semibold">{name} → {relation} → {to?.label}</p>
+        <p className="font-semibold">{[name, relation, to?.label].join(connector(direction))} · {directionLabel(direction)}</p>
         {excerpt}
         <h4 className="font-semibold">{t("graph.edge.proof")}</h4>
         <p className="whitespace-pre-wrap">{evidence?.text}</p>
@@ -85,7 +92,7 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
           }))]} />
         {excerpt}
         {types.length ? <SelectField id="edge-type" width="full" label={t("graph.edge.type")} disabled={!to || !compatible.length} value={kind} onValueChange={setKind}
-          options={[{ value: "", label: t("graph.edge.pickType") }, ...compatible.map((type) => ({ value: type.id, label: type.name }))]} /> :
+          options={[{ value: "", label: t("graph.edge.pickType") }, ...compatible.map((type) => ({ value: type.id, label: [type.name, directionLabel(type)].join(" · ") }))]} /> :
           <TextField id="edge-label" width="full" label={t("graph.edge.name")} maxLength={256}
             value={kind} onChange={(event) => setKind(event.target.value)} />}
         {to && types.length > 0 && !compatible.length &&
@@ -95,7 +102,7 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
             value: s.source_id, label: t("graph.edge.excerpt", { index: i + 1, text: Array.from(s.text).slice(0, 60).join("") }),
           }))]} />
         {evidence && <p className="whitespace-pre-wrap">{evidence.text}</p>}
-        <p className="text-fg-muted">{t("graph.edge.hint")}</p>
+        <p className="text-fg-muted">{t(isDirected(direction) ? "graph.edge.hint" : "graph.edge.undirectedHint")}</p>
       </>}
     <div className="flex flex-wrap gap-2">
       {review ? <Button icon={Check} disabled={!valid} loading={write.isPending} onClick={() => write.mutate()}>
