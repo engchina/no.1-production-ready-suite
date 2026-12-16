@@ -290,3 +290,25 @@ def test_conflict_limit_does_not_return_hidden_or_unbounded_items() -> None:
     )
     assert limited and len(items) == 100
     assert all(not item.candidates for item in items)
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_candidate_edits_do_not_prove_the_identity_of_the_old_item(count: int) -> None:
+    from app.clients.graph_conflicts import conflicts
+    from app.schemas.graph_governance import GraphEdit
+
+    old = _graph("old")
+    current = _graph("new")
+    nodes = tuple(replace(current.nodes[0], item_id=i + 5, type_name="別型") for i in range(count))
+    current = replace(current, nodes=nodes, edges=())
+    items, limited = conflicts(
+        old,
+        current,
+        {("n", 1): GraphEdit(name="旧い訂正")},
+        {("n", 5): GraphEdit(name="新しい訂正")},
+        {},
+        changed=False,
+    )
+    assert not limited
+    assert [c.has_revision for c in items[0].candidates] == [True] + [False] * (count - 1)
+    assert "訂正" not in items[0].model_dump_json()

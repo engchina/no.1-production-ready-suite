@@ -16,6 +16,7 @@ type Reason = Literal["MISSING", "AMBIGUOUS", "CONFIG_CHANGED", "MANUAL_REVIEW",
 class Candidate(BaseModel):
     item_id: str
     label: str
+    has_revision: bool
 
 
 class Conflict(BaseModel):
@@ -29,7 +30,7 @@ def labels(graph: AuthorizedGraph) -> dict[Key, str]:
     names = {n.item_id: n.title for n in graph.nodes}
     result: dict[Key, str] = {("n", key): title for key, title in names.items()}
     for e in graph.edges:
-        result["e", e.item_id] = f"{names[e.source_id]} → {names[e.target_id]}"
+        result["e", e.item_id] = f"{names[e.source_id]} ／ {names[e.target_id]}"
     return result
 
 
@@ -74,6 +75,7 @@ def conflicts(
             ):
                 continue
         # 同名というだけでは修正を移さない。現在の出典を開いて手動で確認する。
+        # 同名の別項目に訂正があっても、この競合が解決されたとは限らない。
         choices = [target] if target else by_name[key[0], label]
         reason: Reason
         if changed:
@@ -96,7 +98,8 @@ def conflicts(
                 label=label[:256],
                 reason=reason,
                 candidates=[
-                    Candidate(item_id=ids[k], label=current[k][:256]) for k in choices[:10]
+                    Candidate(item_id=ids[k], label=current[k][:256], has_revision=k in existing)
+                    for k in choices[:10]
                 ],
             )
         )
