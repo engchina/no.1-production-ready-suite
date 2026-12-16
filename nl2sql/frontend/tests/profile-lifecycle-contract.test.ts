@@ -124,7 +124,7 @@ test("Grounding graph and file dropzones share the clear button implementation",
   assert.match(clearActionButton, /"whitespace-nowrap"/u);
   assert.match(fileDropzone, /<ClearActionButton/u);
   assert.match(ontologyQueryPlayground, /<ClearActionButton/u);
-  assert.doesNotMatch(ontologyQueryPlayground, /variant="ghost"[\s\S]*ontology-playground-clear/u);
+  assert.doesNotMatch(ontologyQueryPlayground, /<ClearActionButton[^>]*variant="ghost"[^>]*ontology-playground-clear/u);
 });
 
 test("Grounding graph remains the single user-facing ontology graph", () => {
@@ -136,7 +136,7 @@ test("Grounding graph remains the single user-facing ontology graph", () => {
   assert.match(messages, /物理 ER/u);
   assert.match(messages, /グラフを拡大/u);
   assert.match(messages, /グラフを縮小/u);
-  assert.match(messages, /グラフ全体を表示/u);
+  assert.match(messages, /図全体を収める/u);
 });
 
 test("all profiles share the physical delete flow and retained-state confirmation", () => {

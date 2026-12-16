@@ -921,8 +921,8 @@ export function OntologyQueryPlayground({
         <div {...screen.attributes} aria-label={t("ontologyPlayground.title")} className="grid min-w-0 gap-3">
           <div className="pr-graph-screen-bar">
             {screen.full && <strong className="truncate">{profileName}</strong>}
-            {screen.full && <Button size="sm" variant="secondary" aria-expanded={showQuestion} onClick={() => setShowQuestion(!showQuestion)}>{t("ontologyPlayground.questionLabel")}</Button>}
-            {!narrow && <Button size="sm" variant="ghost" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>}
+            {screen.full && <Button type="button" size="sm" variant="secondary" aria-expanded={showQuestion} onClick={() => setShowQuestion(!showQuestion)}>{t("ontologyPlayground.questionLabel")}</Button>}
+            {!narrow && <Button type="button" size="sm" variant="ghost" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>}
             {screen.action}
           </div>
           <div className="pr-graph-question" hidden={screen.full && !showQuestion}>

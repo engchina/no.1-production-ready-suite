@@ -421,7 +421,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
       {screen.full && (
         <div className="pr-graph-screen-bar">
           <strong className="truncate">{scopeName}</strong>
-          {manual && <Button variant="secondary" size="sm" aria-expanded={showQuestion} onClick={() => setShowQuestion(!showQuestion)}>{t("nav.wikiSearch")}</Button>}
+          {manual && <Button variant="secondary" size="sm" aria-expanded={showQuestion} onClick={() => setShowQuestion(!showQuestion)}>{t("wiki.search.questionToggle")}</Button>}
           {screen.action}
         </div>
       )}

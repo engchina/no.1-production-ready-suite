@@ -272,7 +272,7 @@ function SqlOntologyGroundingPanel({
           <div {...screen.attributes} aria-label={t("nl2sql.interpretation.graphTitle")} className="@container min-w-0">
             <div className="pr-graph-screen-bar">
               {screen.full && <strong className="truncate" title={originalQuestion}>{profileName} · {originalQuestion}</strong>}
-              <Button size="sm" variant="ghost" onClick={() => screen.full && narrow ? setSheet(true) : setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>
+              <Button type="button" aria-expanded={screen.full && narrow ? sheet : !collapsed} size="sm" variant="ghost" onClick={() => screen.full && narrow ? setSheet(true) : setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>
               {screen.action}
             </div>
             <div data-collapsed={collapsed || (screen.full && narrow) || undefined} className="pr-graph-workspace grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
