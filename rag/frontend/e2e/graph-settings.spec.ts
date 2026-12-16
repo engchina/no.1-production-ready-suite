@@ -655,3 +655,17 @@ test("再構築後の確認で候補の権限を失うと原文も訂正ボタ�
   await expect(sheet.getByRole("button", { name: "品質情報を更新" })).toBeVisible();
   await expect(sheet.getByText(/合成の根拠|同名の組織|訂正と履歴/)).toHaveCount(0);
 });
+
+test("再構築後の一覧を取得できない場合は閉じずに再試行する", async ({ page }) => {
+  const { open, sheet, response } = await setupConflicts(page);
+  await page.route("**/graph/governance/rematch", (route) => route.fulfill({
+    status: 409, json: { data: null, error_messages: ["照合が更新されました。"], warning_messages: [] },
+  }));
+  await open.click();
+  const retry = sheet.getByRole("button", { name: "再試行" });
+  await expect(retry).toBeVisible();
+  await page.unroute("**/graph/governance/rematch");
+  await page.route("**/graph/governance/rematch", (route) => route.fulfill({ json: apiEnvelope(response) }));
+  await retry.click();
+  await expect(sheet.getByRole("button", { name: /候補 2 の原文/ })).toBeVisible();
+});
