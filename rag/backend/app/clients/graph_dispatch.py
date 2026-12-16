@@ -20,6 +20,7 @@ from app.clients.oracle import (
 )
 from app.config import get_settings
 from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate
+from app.schemas.graph_trials import Operation
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,7 @@ class Execution:
         }
 
 
-def execution(jobs: GraphJobs) -> Execution | None:
+def execution(jobs: GraphJobs, *, trial: Operation | None = None) -> Execution | None:
     settings = get_settings()
     credential = settings.graph_credential_name.strip()
     model = settings.graph_generation_model.strip()
@@ -45,7 +46,7 @@ def execution(jobs: GraphJobs) -> Execution | None:
     if not (settings.graph_allow_unknown_cost and credential and model and embed and jobs.active):
         return None
     row = _fetch_one(jobs.conn, _read_sql(), _with_tenant_bind({"kb_id": jobs.kb_id}))
-    if not row or not row["revision"]:
+    if not row or (trial is None and not row["revision"]):
         return None
     config = _settings(row).config
     if config.extraction_model_ref not in (None, model) or config.embedding_model_ref not in (
@@ -54,6 +55,13 @@ def execution(jobs: GraphJobs) -> Execution | None:
     ):
         return None
     try:
+        if trial == "suggestions" and not _fetch_one(
+            jobs.conn,
+            """SELECT 1 AS available FROM all_objects WHERE object_type='PACKAGE'
+            AND object_name='DBMS_VECTOR_CHAIN' AND status='VALID' FETCH FIRST 1 ROW ONLY""",
+            {},
+        ):
+            return None
         ready = _fetch_one(
             jobs.conn,
             """SELECT 1 AS ready FROM user_credentials

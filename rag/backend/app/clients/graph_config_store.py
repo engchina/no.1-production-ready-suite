@@ -45,7 +45,7 @@ def _settings(row: dict[str, object]) -> GraphConfigData:
 
 
 def _read_sql() -> str:
-    return f"""SELECT c.revision, c.config_digest,
+    return f"""SELECT kb.tenant_id_hash, c.revision, c.config_digest,
         c.config_json
         FROM rag_knowledge_bases kb
         OUTER APPLY (
