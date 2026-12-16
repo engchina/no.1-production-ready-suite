@@ -21,11 +21,20 @@ class VerifiedIdentifier(BaseModel):
     confirmed: bool = Field(strict=True)
 
 
+class AliasProof(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: Label
+    scope: Literal["kb", "document"]
+    source_id: str = Field(strict=True, pattern=r"^s_[0-9a-f]{64}$")
+    start: int = Field(strict=True, ge=0, lt=10**9)
+
+
 class GraphEdit(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: Label | None = None
     type_id: Label | None = None
     description: str | None = Field(default=None, min_length=1, max_length=2000)
+    alias_proofs: list[AliasProof] = Field(default_factory=list, max_length=32)
     aliases: list[Label] = Field(default_factory=list, max_length=32)
     hidden: bool = Field(default=False, strict=True)
     merge_into: ItemKey | None = None
@@ -82,6 +91,7 @@ class RelationChoice(MergeChoice):
 
 
 class IdentifierSource(BaseModel):
+    document_id: str | None = None
     source_id: str
     text: str
 

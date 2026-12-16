@@ -151,9 +151,62 @@ def _verify_snapshot(
         raise KeyError
 
 
+class AliasDocument(BaseModel):
+    id: str
+    name: str
+
+
+class AliasDocuments(BaseModel):
+    items: list[AliasDocument]
+    partial: bool
+
+
+def _alias_documents(
+    conn: OracleConnectionProtocol, request: GraphSearchRequest, kb: str | None
+) -> AliasDocuments:
+    keys = _resolve(conn, request, kb)
+    if len(keys) != 1:
+        raise KeyError
+    graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+    names: dict[str, str] = {}
+    for node in graph.nodes:
+        local = {doc for doc, _ in node.document_aliases}
+        for source in node.evidence:
+            if source.document_id in local:
+                names[source.document_id] = source.document_name or source.document_id
+    _verify_snapshot(conn, request, kb, keys, graph)
+    return AliasDocuments(
+        items=[
+            AliasDocument(id=k, name=v) for k, v in sorted(names.items(), key=lambda pair: pair[1])
+        ],
+        partial=graph.partial,
+    )
+
+
+@router.get("/alias-documents")
+async def alias_documents(
+    profile_id: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)
+    ],
+    kb_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)],
+) -> ApiResponse[AliasDocuments]:
+    request = GraphSearchRequest(profile_id=profile_id, kb_ids=[kb_id])
+    return await _read(lambda conn: _alias_documents(conn, request, None))
+
+
+@kb_router.get("/alias-documents")
+async def kb_alias_documents(knowledge_base_id: str) -> ApiResponse[AliasDocuments]:
+    return await _read(lambda conn: _alias_documents(conn, GraphSearchRequest(), knowledge_base_id))
+
+
 async def _explore(
     request: GraphSearchRequest, operation: Operation, kb: str | None = None
 ) -> ApiResponse[GraphSearchResult]:
+    if request.alias_document_id:
+        if kb and request.kb_ids is None:
+            request = request.model_copy(update={"kb_ids": [kb]})
+        if not request.kb_ids or len(request.kb_ids) != 1:
+            raise HTTPException(422, "文書内の別名を使うにはナレッジベースを一つ指定してください。")
     started = monotonic()
     response = await _retrieve(request, operation, kb)
     if response.data is not None:

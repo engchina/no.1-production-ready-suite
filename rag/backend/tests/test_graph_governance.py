@@ -13,15 +13,21 @@ from app.rag.graph_search import _id, search_graph
 from app.schemas.graph_config import GraphConfigData
 from app.schemas.graph_governance import GraphEdit, PublishEdit, SaveEdit
 from app.schemas.graph_search import GraphSearchRequest
-from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+from app.security.permissions import GRAPH_EDIT, GRAPH_PUBLISH, permission_for_route
 
 
 @pytest.mark.parametrize(
     ("method", "suffix"), [("GET", "/changes"), ("GET", ""), ("POST", ""), ("POST", "/publish")]
 )
-def test_only_managers_can_review(method: str, suffix: str) -> None:
+def test_review_read_and_write_are_separate(method: str, suffix: str) -> None:
     endpoint = "/knowledge-bases/{knowledge_base_id}/graph/governance" + suffix
-    assert permission_for_route(method, endpoint) == frozenset({KNOWLEDGE_BASES_MANAGE})
+    assert permission_for_route(method, endpoint) == frozenset(
+        {GRAPH_EDIT, GRAPH_PUBLISH}
+        if method == "GET"
+        else {GRAPH_PUBLISH}
+        if suffix
+        else {GRAPH_EDIT}
+    )
 
 
 def _node() -> AuthorizedNode:
@@ -166,7 +172,15 @@ def test_strict_correction_must_preserve_relation_endpoints(
         ("automatic", "automatic"),
     ],
 )
-def test_mode_switch_cannot_change_the_confirmed_action(db: Mock, shown: str, actual: str) -> None:
+@pytest.mark.parametrize("can_publish", [True, False])
+def test_mode_switch_cannot_change_the_confirmed_action(
+    db: Mock, shown: str, actual: str, can_publish: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        store,
+        "current_audit_request_context",
+        lambda: Mock(graph_actions={GRAPH_PUBLISH} if can_publish else set()),
+    )
     head = db.head
     assert head
     config = GraphConfigData.model_validate_json(str(head["latest_json"]))
@@ -186,7 +200,7 @@ def test_mode_switch_cannot_change_the_confirmed_action(db: Mock, shown: str, ac
     if shown == actual:
         store.governance(db.jobs, db.key, request)
         assert db.insert.call_args.args[2]["state"] == (
-            "REVIEW" if actual == "manual" else "PUBLISHED"
+            "REVIEW" if actual == "manual" or not can_publish else "PUBLISHED"
         )
         return
     with pytest.raises(BuildConflict):
@@ -262,4 +276,17 @@ def test_cannot_merge_edge_into_an_entity(db: Mock, monkeypatch: pytest.MonkeyPa
     )
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, key, action)
+    db.insert.assert_not_called()
+
+
+def test_new_alias_without_source_is_not_saved(db: Mock) -> None:
+    request = SaveEdit(
+        expected_publication="manual",
+        item_id=db.key,
+        build_id="b",
+        expected_revision=0,
+        edit=GraphEdit(aliases=["新しい呼称"]),
+    )
+    with pytest.raises(BuildConflict):
+        store.governance(db.jobs, db.key, request)
     db.insert.assert_not_called()

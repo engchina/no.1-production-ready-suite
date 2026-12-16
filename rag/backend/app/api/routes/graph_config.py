@@ -55,7 +55,7 @@ async def update_graph_config(
     except ArchivedKnowledgeBase as exc:
         raise HTTPException(409, "アーカイブ済みナレッジベースは変更できません。") from exc
     except PermissionError as exc:
-        raise HTTPException(403, "操作する利用者を確認できません。") from exc
+        raise HTTPException(403, "この設定を変更する権限がありません。") from exc
 
 
 _MAX_TRANSFER_BYTES = 1024 * 1024

@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from itertools import groupby
 
@@ -23,6 +23,7 @@ from app.clients.oracle import (
     _with_search_answer_profile_scope_bind,
     _with_tenant_bind,
 )
+from app.rag.graph_aliases import verified
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
 from app.schemas.graph_governance import GraphEdit, VerifiedIdentifier
 
@@ -36,6 +37,7 @@ class Evidence:
     element_ids: tuple[str, ...]
     row_id: int
     chunk_pk: int
+    document_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,7 @@ class AuthorizedNode(_Item):
     identifier: VerifiedIdentifier | None = None
     tenant_id_hash: str | None = None
     normalize_mention: bool = False
+    document_aliases: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -180,7 +183,7 @@ def _rows(
         f"""
         WITH readable AS (
             SELECT c.document_id,c.chunk_set_id,c.chunk_id,c.chunk_text,
-                c.chunk_index,c.metadata_json
+                c.chunk_index,c.metadata_json,d.file_name AS document_name
             FROM rag_knowledge_bases k
             JOIN rag_documents d ON DECODE(d.tenant_id_hash,k.tenant_id_hash,1,0)=1
             JOIN rag_chunk_sets s ON s.document_id=d.document_id
@@ -245,7 +248,14 @@ def _evidence(row: dict[str, object]) -> Evidence | None:
     ):
         return None
     return Evidence(
-        chunk.document_id, version, chunk.chunk_id, chunk.text, tuple(chunk.element_ids), row_id, pk
+        chunk.document_id,
+        version,
+        chunk.chunk_id,
+        chunk.text,
+        tuple(chunk.element_ids),
+        row_id,
+        pk,
+        str(row.get("document_name") or ""),
     )
 
 
@@ -326,7 +336,7 @@ def _read(
                     refs,
                     edit.name or str(row["title"]),
                     roles.get(type_id or "", "primary"),
-                    tuple(edit.aliases),
+                    (),
                     edit.merge_into,
                     edit.identifier,
                     str(head["tenant_id_hash"]) if head.get("tenant_id_hash") else None,
@@ -337,6 +347,21 @@ def _read(
                         and row.get("edit_json") is None
                     ),
                 )
+                if edit.alias_proofs:
+                    node = nodes[key]
+                    try:
+                        docs = verified(node, edit)
+                    except ValueError:
+                        continue
+                    nodes[key] = replace(
+                        node,
+                        aliases=tuple(p.value for p in edit.alias_proofs if p.scope == "kb"),
+                        document_aliases=tuple(
+                            (docs[p.value], p.value)
+                            for p in edit.alias_proofs
+                            if p.scope == "document"
+                        ),
+                    )
             elif edge:
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])
                 if src in nodes and tgt in nodes:

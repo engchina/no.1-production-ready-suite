@@ -12,6 +12,7 @@ from app.clients.graph_conflicts import Conflict, conflicts, labels
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_manual_replay import Manual, collect
 from app.clients.oracle import _fetch_all, _fetch_one, _int_value, _json_loads
+from app.rag.graph_aliases import rebind
 from app.rag.graph_search import Item, _id
 from app.schemas.graph_governance import GraphEdit, SaveEdit
 
@@ -188,12 +189,21 @@ def _match(
             "config_digest": head["latest_digest"],
         }
     ).config.publication
+    old_nodes = {n.item_id: n for n in old.nodes}
+    new_nodes = {n.item_id: n for n in now.nodes}
     for fp in shared:
         key, item_id, label = right[fp]
         edit = prior.get(left[fp][0])
         if not edit or key in existing:
             continue
         review.add(item_id)
+        if edit.alias_proofs:
+            if key[0] != "n":
+                continue
+            try:
+                edit = rebind(old_nodes[left[fp][0][1]], new_nodes[key[1]], edit)
+            except ValueError:
+                continue
         if not edit.merge_into and not edit.identifier:
             empty.items.append(
                 Match(

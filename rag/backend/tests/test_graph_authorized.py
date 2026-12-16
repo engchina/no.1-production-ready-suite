@@ -184,7 +184,8 @@ def test_hidden_edge_and_revision_during_read(db: Mock) -> None:
         [_row(11, source_id=1, target_id=2, edit_json={"hidden": True})],
     ]
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
-    assert graph.nodes[0].title == "訂正" and graph.nodes[0].aliases == ("別名",)
+    # 旧形式の別名は訂正画面には残すが、出典が確定するまでは検索に使わない。
+    assert graph.nodes[0].title == "訂正" and graph.nodes[0].aliases == ()
     assert not graph.edges
     head = db.head.return_value
     db.head.side_effect = [dict(head, edit_count=1), dict(head, edit_count=2)]
@@ -260,3 +261,34 @@ def test_normalization_uses_the_published_config_and_respects_splits(
     assert [n.normalize_mention for n in graph.nodes] == [enabled, False]
     original = auth._read(Mock(), "a", {}, auth._Budget(20), original=True)
     assert not any(n.normalize_mention for n in original.nodes)
+
+
+def test_proven_aliases_are_separated_and_checked_again(db: Mock) -> None:
+    from app.rag.graph_search import _id
+
+    db.rows.side_effect = [[_row(1)], []]
+    node = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"]).nodes[0]
+    key = _id(node, "s", "d", "v", "c")
+    edit = {
+        "aliases": ["合成", "原文"],
+        "alias_proofs": [
+            {"value": "合成", "scope": "kb", "source_id": key, "start": 0},
+            {"value": "原文", "scope": "document", "source_id": key, "start": 2},
+        ],
+    }
+    db.rows.side_effect = [[_row(1, edit_json=edit)], []]
+    node = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"]).nodes[0]
+    assert node.aliases == ("合成",) and node.document_aliases == (("d", "原文"),)
+    db.rows.side_effect = [
+        [
+            _row(
+                1,
+                edit_json=edit,
+                chunk_text="更新本文",
+                text_sha256=sha256("更新本文".encode()).hexdigest(),
+            )
+        ],
+        [],
+    ]
+    node = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"]).nodes[0]
+    assert not node.aliases and not node.document_aliases

@@ -17,6 +17,7 @@ class GraphSearchRequest(BaseModel):
         default=None, min_length=1, max_length=1024, pattern=r"^[A-Za-z0-9._-]+$"
     )
     profile_id: _Key | None = None
+    alias_document_id: _Key | None = None
     kb_ids: list[_Key] | None = None
     mode: Literal["question", "entity", "browse"] = "question"
     question: str = Field(default="", max_length=4096)
