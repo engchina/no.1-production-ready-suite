@@ -1,7 +1,7 @@
 """Graph の専用接続での中断・応答喪失・再試行の検査。"""
 
 import json
-from typing import Any
+from typing import Any, TypedDict
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,7 +9,14 @@ import pytest
 from app.clients import graph_candidate_cleanup as cleanup
 from app.rag.request_context import AuditRequestContext
 
-SCOPE = {"tenant_id_hash": "tenant", "knowledge_base_id": "kb", "build_id": "build"}
+
+class _Scope(TypedDict):
+    tenant_id_hash: str
+    knowledge_base_id: str
+    build_id: str
+
+
+SCOPE: _Scope = {"tenant_id_hash": "tenant", "knowledge_base_id": "kb", "build_id": "build"}
 NAME = "RAG_G_" + "A" * 20
 
 
