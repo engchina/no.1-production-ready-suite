@@ -338,6 +338,19 @@ const nodePickerOverflowGraph = {
   edges: [],
 };
 
+async function openInspector(page: Page) {
+  const open = page.getByTestId("ontology-open-inspector");
+  if ((page.viewportSize()?.width ?? 0) < 1280 && !await page.getByTestId("ontology-playground-inspector").isVisible()) await open.click();
+  return page.getByTestId("ontology-playground-inspector");
+}
+
+async function closeInspector(page: Page) {
+  if ((page.viewportSize()?.width ?? 0) < 1280) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("ontology-playground-inspector")).toBeHidden();
+  }
+}
+
 async function expectNoHorizontalScroll(page: Page) {
   const size = await page.evaluate(() => ({
     width: document.documentElement.clientWidth,
@@ -637,7 +650,15 @@ for (const theme of ["light", "dark"]) {
       // 狭い画面は画布の外を指で送れるよう、画面の高さの 65% に抑える。
       const canvasRem = await canvas.evaluate(el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(document.documentElement).fontSize));
       const viewportSize = page.viewportSize()!;
-      expect(canvasRem).toBeCloseTo(viewportSize.width < 640 ? (viewportSize.height * 0.65) / 14 : 56, 0);
+      if (viewportSize.width < 640) {
+        expect(canvasRem).toBeCloseTo((viewportSize.height * 0.65) / 14, 0);
+      } else {
+        // ツールバーが折り返す幅でも、画布は右欄の下端までの残りを使う。
+        const inspector = page.getByTestId("ontology-playground-inspector");
+        await expect(inspector).toBeVisible();
+        expect(canvasRem).toBeGreaterThan(50);
+        expect(Math.abs(bottom(await canvas.boundingBox()) - bottom(await inspector.boundingBox()))).toBeLessThan(1);
+      }
       await expectReadableFit(playground);
       await playground.getByRole("button", { name: "グラフを拡大", exact: true }).click();
       const fit = playground.getByRole("button", { name: "グラフ全体を表示", exact: true });
@@ -770,6 +791,7 @@ test("グラフはカード表示 + 検索 + 詳細ノードの折畳ができ�
   await expect(entity.locator(".graph-overview-node")).toHaveCSS("background-color", "rgb(23, 58, 94)");
   await customer.focus();
   await customer.press("Enter");
+  await closeInspector(page);
   await playground.getByRole("button", { name: "選択を中心に表示" }).click();
   await expect(entity).toHaveCSS(
     "background-color",
@@ -992,12 +1014,13 @@ test("質問接地グラフで選択した物理オブジェクトの ER 詳細�
   const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
   await playground.scrollIntoViewIfNeeded();
   await openCardGraph(page, playground);
-  await expect(playground.getByTestId("ontology-er-details-panel")).toHaveCount(0);
+  await expect(page.getByTestId("ontology-er-details-panel")).toHaveCount(0);
 
-  await expect(playground.getByTestId("ontology-inspector-node-picker")).toBeVisible();
-  await playground.getByTestId("ontology-inspector-node-employee-business").click();
+  await openInspector(page);
+  await expect(page.getByTestId("ontology-inspector-node-picker")).toBeVisible();
+  await page.getByTestId("ontology-inspector-node-employee-business").click();
 
-  const details = playground.getByTestId("ontology-er-details-panel");
+  const details = page.getByTestId("ontology-er-details-panel");
   await expect(details).toBeVisible();
   await expect(details.getByRole("heading", { name: "ER 詳細" })).toBeVisible();
   await expect(details.getByTestId("ontology-er-detail-object-name")).toContainText("ADMIN.EMPLOYEE");
@@ -1025,11 +1048,13 @@ test("質問接地グラフで選択した物理オブジェクトの ER 詳細�
   if (process.env.GRAPH_ACCEPTANCE_DIR) {
     await details.screenshot({ path: process.env.GRAPH_ACCEPTANCE_DIR + "/physical-keys-" + info.project.name + ".png" });
   }
+  await closeInspector(page);
   await expect(playground.getByTestId("ontology-node-card-employee-table")).toContainText("列 4");
   await expect(playground.getByTestId("ontology-node-card-employee-table")).toContainText("Join 1");
 
   await playground.getByTestId("ontology-graph-details-toggle").check();
   await expect(playground.getByTestId("ontology-node-card-employee-department-id")).toBeVisible();
+  await openInspector(page);
   await expect(details).toBeVisible();
   await expectNoHorizontalScroll(page);
 });
@@ -1089,10 +1114,12 @@ test("質問を接地すると分類とグラフ強調が表示され、入力�
   await expect(result).toContainText("注文する");
   await expect(playground.getByTestId("ontology-playground-ready-state")).toHaveCount(0);
   await expect(ontologyViewTab(playground, "接地パス")).toHaveAttribute("aria-selected", "true");
-  await expect(playground.getByTestId("ontology-grounding-path-panel")).toContainText("接地パス");
-  await expect(playground.getByTestId("ontology-grounding-path-panel")).toContainText("顧客");
-  await expect(playground.getByTestId("ontology-grounding-path-panel")).toContainText("注文");
-  await expect(playground.getByTestId("ontology-inspector-relationships")).toContainText("注文する");
+  await expect(page.getByTestId("ontology-grounding-path-panel")).toContainText("接地パス");
+  await expect(page.getByTestId("ontology-grounding-path-panel")).toContainText("顧客");
+  await expect(page.getByTestId("ontology-grounding-path-panel")).toContainText("注文");
+  await page.getByTestId("ontology-playground-inspector").getByRole("tab", { name: /関係一覧/ }).click();
+  await expect(page.getByTestId("ontology-inspector-relationships")).toContainText("注文する");
+  await closeInspector(page);
 
   const metricCard = playground
     .locator(".react-flow__node", { hasText: "売上合計" })
@@ -1110,9 +1137,11 @@ test("質問を接地すると分類とグラフ強調が表示され、入力�
   // 質問を消すと全体の表示（Cytoscape の探索の画布。#5922）に戻る。
   await expect(ontologyViewTab(playground, "全体")).toHaveAttribute("aria-selected", "true");
   await expect(playground.getByTestId("ontology-concept-graph-canvas")).toBeVisible();
-  await expect(playground.getByTestId("ontology-selection-details-panel")).toContainText(
+  await openInspector(page);
+  await expect(page.getByTestId("ontology-selection-details-panel")).toContainText(
     "グラフのノードか関係の線を選ぶと"
   );
+  await closeInspector(page);
   await expect(playground.getByTestId("ontology-playground-clear")).toBeVisible();
   await expect(playground.getByTestId("ontology-playground-clear")).toBeDisabled();
 
@@ -1123,6 +1152,7 @@ test("質問を接地すると分類とグラフ強調が表示され、入力�
   await playground.getByTestId("ontology-playground-run").click();
   await expect(playground.getByTestId("ontology-playground-result")).toContainText("関係の一致");
   await expect(metricCard).toHaveCSS("opacity", "0.35");
+  await closeInspector(page);
   await playground.getByTestId("ontology-playground-clear").focus();
   await page.screenshot({ path: testInfo.outputPath("grounding-clear.png") });
   await playground.getByTestId("ontology-playground-clear").press("Enter");
@@ -1132,41 +1162,38 @@ test("質問を接地すると分類とグラフ強調が表示され、入力�
   // 質問を消すと全体の表示（Cytoscape の探索の画布。#5922）に戻る。
   await expect(ontologyViewTab(playground, "全体")).toHaveAttribute("aria-selected", "true");
   await expect(playground.getByTestId("ontology-concept-graph-canvas")).toBeVisible();
-  await expect(playground.getByTestId("ontology-selection-details-panel")).toContainText(
+  await openInspector(page);
+  await expect(page.getByTestId("ontology-selection-details-panel")).toContainText(
     "グラフのノードか関係の線を選ぶと"
   );
+  await closeInspector(page);
   await expect(playground.getByTestId("ontology-playground-clear")).toBeVisible();
   await expect(playground.getByTestId("ontology-playground-clear")).toBeDisabled();
   await expectNoHorizontalScroll(page);
 });
 
-test("選択候補一覧は標準の最大表示件数で縦スクロールする", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("選択候補一覧は右欄の高さを使い、長い名前でも行を切らない", { tag: "@responsive" }, async ({ page }) => {
   await mockApi(page, { ontologyGraph: nodePickerOverflowGraph });
   await page.goto("/ontology-build?profile=default");
   await page.getByRole("button", { name: "情報を取得", exact: true }).click();
 
   const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
   await playground.scrollIntoViewIfNeeded();
-  const nodePicker = playground.getByTestId("ontology-inspector-node-picker");
+  await openInspector(page);
+  const nodePicker = page.getByTestId("ontology-inspector-node-picker");
   await expect(nodePicker).toBeVisible();
   const scrollRegion = nodePicker.getByTestId("ontology-inspector-node-picker-scroll-region");
   await expect(scrollRegion).toHaveAttribute("role", "region");
   await expect(scrollRegion).toHaveAttribute("aria-label", "選択候補");
   await expect(scrollRegion.getByRole("button")).toHaveCount(12);
-  await expect(playground.getByTestId("ontology-inspector-node-picker-node-13")).toHaveCount(0);
+  await expect(page.getByTestId("ontology-inspector-node-picker-node-13")).toHaveCount(0);
 
-  const metrics = await scrollRegion.evaluate((el) => ({
-    clientHeight: el.clientHeight,
-    scrollHeight: el.scrollHeight,
-    overflowY: getComputedStyle(el).overflowY,
-    maxHeightPx: Number.parseFloat(getComputedStyle(el).maxHeight),
-    remPx: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
-  }));
-  const expectedVisibleRows = testInfo.project.name === "mobile-375" ? 5 : 8;
-  expect(metrics.overflowY).toBe("auto");
-  expect(metrics.maxHeightPx).toBeCloseTo(expectedVisibleRows * 3.5 * metrics.remPx, 0);
-  expect(metrics.clientHeight).toBeLessThanOrEqual(metrics.maxHeightPx + 1);
-  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+  const body = page.getByTestId("ontology-inspector-scroll");
+  await expect(body).toHaveCSS("overflow-y", "auto");
+  await expect(scrollRegion).toHaveCSS("overflow-y", "visible");
+  const metrics = await body.evaluate((el) => ({ height: el.clientHeight, total: el.scrollHeight }));
+  expect(metrics.height).toBeGreaterThan(0);
+  expect(metrics.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   // 行は中身の高さになる。領域の上限で行が縮むと、折り返した名前が行の下端で切れる（#5962）。
   const clippedRows = await scrollRegion.getByRole("button").evaluateAll((rows) =>
     rows.filter((row) => row.scrollHeight > row.clientHeight + 1).map((row) => row.textContent),
@@ -1176,10 +1203,8 @@ test("選択候補一覧は標準の最大表示件数で縦スクロールす�
   expect(rowHeights[0]).toBeGreaterThan(rowHeights[1] + 10);
   await scrollRegion.focus();
   await expect(scrollRegion).toBeFocused();
-  await scrollRegion.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
-  expect(await scrollRegion.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  expect(await body.evaluate((el) => el.scrollTop)).toBeCloseTo(metrics.total - metrics.height, 0);
   await expectNoHorizontalScroll(page);
 });
 
@@ -1207,7 +1232,8 @@ test("Ontology グラフはデスクトップとモバイルで主要ノード�
 
   const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
   await playground.scrollIntoViewIfNeeded();
-  await expect(playground.getByTestId("ontology-playground-inspector")).toBeVisible();
+  await expect(await openInspector(page)).toBeVisible();
+  await closeInspector(page);
   await openCardGraph(page, playground);
   await expect(playground.locator(".react-flow")).toBeVisible();
   await expect(playground.locator(".react-flow__node")).toHaveCount(3);
@@ -1433,6 +1459,7 @@ test("schema→表エッジは縦 smoothstep で貫通せず、並行エッジ�
   // 詳細倍率では並行する関係を個別に表示する。
   await playground.locator('.react-flow__node[data-id="employee-table"]').focus();
   await playground.locator('.react-flow__node[data-id="employee-table"]').press("Enter");
+  await closeInspector(page);
   await playground.getByRole("button", { name: "選択を中心に表示" }).click();
   // 同一ノードペア間の並行(horizontal)エッジは専用エッジ型の弧で分離される
   const parallelPaths: string[] = [];
@@ -1455,7 +1482,9 @@ test("Join 条件を持たない関係カードは空枠ではなく物理対応
   const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
   await playground.scrollIntoViewIfNeeded();
 
-  const containsCard = playground.getByTestId("ontology-inspector-relationship-contains-employee");
+  const inspector = await openInspector(page);
+  await inspector.getByRole("tab", { name: /関係一覧/ }).click();
+  const containsCard = page.getByTestId("ontology-inspector-relationship-contains-employee");
   await containsCard.scrollIntoViewIfNeeded();
   await expect(containsCard).toBeVisible();
   // contains は構造上 Join 条件を持たないので、物理対応名へ縮退する。
@@ -1465,7 +1494,7 @@ test("Join 条件を持たない関係カードは空枠ではなく物理対応
   );
 
   // ハイフンだけの空枠(旧フォールバック)が残っていないこと。
-  const details = playground.getByTestId("ontology-inspector-relationship-detail");
+  const details = page.getByTestId("ontology-inspector-relationship-detail");
   for (const text of await details.allInnerTexts()) {
     expect(text.trim()).not.toBe("-");
   }
@@ -1473,6 +1502,7 @@ test("Join 条件を持たない関係カードは空枠ではなく物理対応
   // 選んだ関係カードは、他の画面の選択と同じ淡い accent の面と枠で示し、押下状態を読み上げる（#5522）。
   await expect(containsCard).toHaveAttribute("aria-pressed", "false");
   await containsCard.click();
+  await inspector.getByRole("button", { name: "関係一覧に戻る" }).click();
   await expect(containsCard).toHaveAttribute("aria-pressed", "true");
   await expect(containsCard).toHaveAttribute("data-surface-tint", "accent");
   const accentSubtle = await containsCard.evaluate((element) => {
@@ -1773,6 +1803,7 @@ test("ノード種別は共有バッジで長い日本語名を欠けずに表�
   const object = playground.locator('.react-flow__node[data-id="object"]');
   await object.focus();
   await page.keyboard.press("Enter");
+  await closeInspector(page);
   await expect(object).toBeFocused();
 });
 
@@ -1855,10 +1886,12 @@ test("線をクリックすると関係の詳細をノードと同じ詳細の�
   await playground.scrollIntoViewIfNeeded();
   await openCardGraph(page, playground);
 
-  const details = playground.getByTestId("ontology-selection-details-panel");
+  await openInspector(page);
+  const details = page.getByTestId("ontology-selection-details-panel");
   await expect(details.getByRole("heading", { name: "詳細", exact: true })).toBeVisible();
   await expect(details).toContainText("グラフのノードか関係の線を選ぶと");
 
+  await closeInspector(page);
   const edge = playground.locator('.react-flow__edge[data-id="project-department"]');
   await expect(edge).toHaveCount(1);
   await clickOntologyEdge(page, edge);
@@ -1885,10 +1918,10 @@ test("線をクリックすると関係の詳細をノードと同じ詳細の�
   await expect(edgeDetails).not.toContainText("中間のオブジェクト型");
   await expect(edgeDetails).not.toContainText("有効期間");
   // グラフの上（質問の欄の下）には出さない。
-  await expect(playground.getByText("逆向きの名前（Inverse Name）")).toHaveCount(1);
+  await expect(page.getByText("逆向きの名前（Inverse Name）")).toHaveCount(1);
   await expect(playground.getByRole("region", { name: "リンク型（Link Type）" })).toHaveCount(0);
 
-  // 詳細のパネルは、ノードの詳細と同じ所（desktop は右、375px はグラフの上）にある。
+  // 詳細のパネルは、ノードの詳細と同じ所（desktop は右、375px は下部シート）にある。
   const graphBox = await playground.getByTestId("ontology-playground-graph-region").boundingBox();
   const detailsBox = await details.boundingBox();
   expect(graphBox).not.toBeNull();
@@ -1896,13 +1929,14 @@ test("線をクリックすると関係の詳細をノードと同じ詳細の�
   if ((page.viewportSize()?.width ?? 0) >= 1280) {
     expect(detailsBox!.x).toBeGreaterThanOrEqual(graphBox!.x + graphBox!.width);
   } else {
-    expect(detailsBox!.y + detailsBox!.height).toBeLessThanOrEqual(graphBox!.y);
+    await expect(page.getByRole("dialog").getByTestId("ontology-edge-details")).toBeVisible();
   }
   await expectNoHorizontalScroll(page);
   await details.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("edge-details.png") });
 
   // ノードのクリックは今どおりノードの詳細を出す。
+  await closeInspector(page);
   await playground.getByTestId("ontology-node-card-project").click();
   await expect(details.getByRole("heading", { name: "ノード詳細", exact: true })).toBeVisible();
   await expect(details.getByTestId("ontology-edge-details")).toHaveCount(0);
@@ -1968,4 +2002,47 @@ test("256 節点の全体は探索の画布で隣接 12 件から始め、Enter 
   await expect(area.getByTestId("ontology-group-point")).toHaveCount(0);
   await ontologyViewTab(area, "全体").click();
   await expect(area.getByTestId("ontology-concept-graph-canvas")).toBeVisible();
+});
+
+test("確認欄は図と下端が揃い、絞り込み・戻り先を保ち、明示したときだけ全体へ移る", { tag: "@responsive" }, async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/ontology-build?profile=default");
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  const area = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+  await openGraphIfCollapsed(page, area);
+  await ontologyViewTab(area, "物理 ER").click();
+  const inspector = await openInspector(page);
+  const tabs = inspector.getByRole("tablist");
+  const detail = tabs.getByRole("tab", { name: "詳細" });
+  await expect(detail).toHaveAttribute("aria-selected", "true");
+  if (page.viewportSize()!.width >= 1280) {
+    const surface = area.getByTestId("ontology-graph-canvas");
+    await expect.poll(async () => Math.abs(await surface.evaluate(el => el.getBoundingClientRect().bottom)
+      - await inspector.evaluate(el => el.getBoundingClientRect().bottom))).toBeLessThan(1);
+  }
+  await inspector.getByTestId("ontology-inspector-node-e1").click();
+  await detail.focus();
+  await detail.press("ArrowRight");
+  await expect(tabs.getByRole("tab", { name: /関係一覧/ })).toHaveAttribute("aria-selected", "true");
+  const filter = inspector.getByRole("checkbox", { name: /顧客/ });
+  await filter.check();
+  const cards = inspector.getByTestId("ontology-inspector-relationship-list").getByRole("button");
+  await expect(cards).toHaveCount(relationshipRows.filter(row => [row.source_node_id, row.target_node_id].includes("e1")).length);
+  const body = inspector.getByTestId("ontology-inspector-scroll");
+  await cards.last().scrollIntoViewIfNeeded();
+  const position = await body.evaluate(el => el.scrollTop);
+  expect(position).toBeGreaterThan(0);
+  await cards.last().click();
+  await expect(inspector.getByText("現在の図にはこの関係が表示されていません。")).toBeVisible();
+  await inspector.getByRole("button", { name: "関係一覧に戻る" }).click();
+  await expect(filter).toBeChecked();
+  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBe(position);
+  await cards.last().click();
+  await inspector.getByRole("button", { name: "全体で表示" }).click();
+  await expect(ontologyViewTab(area, "全体")).toHaveAttribute("aria-selected", "true");
+  await expect(area.getByTestId("ontology-concept-graph-canvas")).toBeVisible();
+  if (page.viewportSize()!.width < 1280) await expect(inspector).toBeHidden();
+  await openInspector(page);
+  await expect(inspector.getByRole("button", { name: "関係一覧に戻る" })).toBeVisible();
+  await expect(inspector.getByText("現在の図にはこの関係が表示されていません。")).toHaveCount(0);
 });

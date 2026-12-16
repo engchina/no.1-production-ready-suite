@@ -46,7 +46,7 @@ export function GraphCanvasFrame({
   ...props
 }: ComponentProps<"div"> & { compact?: boolean }) {
   // 画布の中の指の操作は図の移動になるので、狭い画面では画布の外を指で送れる高さに抑える。
-  return <div {...props} className={cn("relative min-h-80 overflow-hidden rounded-md border border-border bg-surface-sunken", compact ? "h-[26rem]" : "h-[56rem] max-sm:h-[65dvh]", className)} />;
+  return <div {...props} className={cn("pr-graph-surface relative min-h-80 overflow-hidden rounded-md border border-border bg-surface-sunken", compact ? "h-[26rem]" : "h-[56rem] max-sm:h-[65dvh]", className)} />;
 }
 
 /** 縮尺による描画の変更を画布で一度だけ購読する。pan ではノードを再描画しない。 */

@@ -68,12 +68,9 @@ export function groundedRelationshipRows(
   );
 }
 
-/** 関係一覧(閲覧用): 接地一致があればそれを、なければ全件を表示する。 */
-export function browseRelationshipRows(
-  graph: OntologyGraph,
-  grounded: OntologyRelationshipRow[]
-): OntologyRelationshipRow[] {
-  return grounded.length > 0 ? grounded : ontologyRelationshipRows(graph);
+/** 閲覧用の全関係。質問の一致は接地パスだけに反映する。 */
+export function browseRelationshipRows(graph: OntologyGraph): OntologyRelationshipRow[] {
+  return ontologyRelationshipRows(graph);
 }
 
 function relationshipLabel(edge: OntologyEdge): string {
