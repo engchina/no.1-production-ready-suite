@@ -244,3 +244,38 @@ def test_undirected_does_not_restore_invisible_endpoints_or_change_directed_edge
     graph.edges[0].directed = False
     graph.nodes = graph.nodes[1:]
     assert not search_graph(graph, Request(mode="browse")).edges
+
+
+@pytest.mark.parametrize(
+    ("limits", "stop"),
+    [
+        (SearchLimits(seconds=0), "time"),
+        (SearchLimits(visits=1), "visits"),
+        (SearchLimits(fanout=1), "fanout"),
+        (SearchLimits(evidence=0), "evidence"),
+    ],
+)
+def test_diagnostic_reasons_remain_private(limits: SearchLimits, stop: str) -> None:
+    graph = _graph()
+    result = search_graph(
+        graph,
+        Request(node_id=_ids(graph)["始点"], direction="out"),
+        operation="neighbors",
+        limits=limits,
+    )
+    assert stop in result._stops
+    assert "_stops" not in result.model_dump()
+    assert "_seed_count" not in result.model_dump()
+
+
+def test_diagnostic_counts_only_authorized_candidates_and_returned_references() -> None:
+    from app.api.routes.graph_search import _diagnostics
+
+    result = search_graph(_graph(), Request(question="分岐", limit=1))
+    assert result._seed_count == 2 and "seeds" in result._stops
+    result = search_graph(_graph(hidden=(3,)), Request(question="分岐"))
+    metrics = _diagnostics(result)
+    assert metrics.seeds == 1 and len(result.evidence) == 1
+    assert metrics.duplicate_refs == len(result.nodes) + len(result.edges) - 1
+    assert metrics.embedding_calls == metrics.generation_calls == 0
+    assert "共有する合成" not in metrics.model_dump_json()

@@ -35,6 +35,7 @@ from app.rag.request_context import current_audit_request_context
 from app.rag.run_history import RunRecorder
 from app.schemas.common import ApiResponse
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult, Operation
+from app.schemas.history import GraphDiagnostics
 from app.schemas.search import SearchRequest, SearchResponse
 from app.security.dependencies import current_principal
 from app.security.permissions import MENU_CHAT, MENU_GRAPH_SEARCH
@@ -270,6 +271,7 @@ async def _retrieve(
             "max_hops": max((len(path.edges) for path in result.paths), default=0),
             "partial": result.partial,
             "truncated": result.truncated,
+            "diagnostics": _diagnostics(result).model_dump(),
         }
         await recorder.record(
             run_id=run_id,
@@ -280,6 +282,18 @@ async def _retrieve(
             elapsed_ms=(perf_counter() - started) * 1000,
         )
     return response
+
+
+def _diagnostics(result: GraphSearchResult) -> GraphDiagnostics:
+    # 先頭ページに表示する各実体・関係からの参照を数える。KB と版をまたいで同一視しない。
+    refs = [ref for item in (*result.nodes, *result.edges) for ref in item.evidence_ids]
+    return GraphDiagnostics(
+        seeds=result._seed_count,
+        duplicate_refs=len(refs) - len(set(refs)),
+        stops=sorted(result._stops),
+        generation_calls=result._generation_calls,
+        embedding_calls=result._embedding_calls,
+    )
 
 
 async def _execute_search(
@@ -390,7 +404,13 @@ async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
         _verify_snapshot(conn, request, None, current_keys, current)
         return result
 
-    return await _read(finalize)
+    response = await _read(finalize)
+    if response.data is not None:
+        # 専用スレッドの結果が返らなければ予約の有無から呼出回数を推測しない。
+        response.data._generation_calls = (
+            outcome.model_calls if outcome is not None else (None if policy else 0)
+        )
+    return response
 
 
 async def _semantic(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
@@ -411,12 +431,15 @@ async def _semantic(request: GraphSearchRequest) -> ApiResponse[GraphSearchResul
     assert initial.data is not None
     keys, graph, targets = initial.data
     vector: list[float] = []
+    calls: int | None = 0
     if targets:
         try:
-            vector = (
-                await OciGenAiClient(settings).embed([request.question], input_type="SEARCH_QUERY")
-            )[0]
+            client = OciGenAiClient(settings)
+            vector = (await client.embed([request.question], input_type="SEARCH_QUERY"))[0]
+            calls = client.embedding_requests
         except Exception:
+            # タイムアウトした SDK の処理はまだ継続していることがある。
+            calls = None
             vector = []
 
     def fallback(conn: OracleConnectionProtocol) -> GraphSearchResult:
@@ -468,9 +491,12 @@ async def _semantic(request: GraphSearchRequest) -> ApiResponse[GraphSearchResul
         return result
 
     try:
-        return await _read(finalize)
+        response = await _read(finalize)
     except (DatabaseReadFailedError, DatabaseReadTimeoutError, DatabaseUnavailableError):
-        return await _read(fallback)
+        response = await _read(fallback)
+    if response.data is not None:
+        response.data._embedding_calls = calls
+    return response
 
 
 async def _export(body: ExportScope, kb: str | None = None) -> ApiResponse[GraphSearchResult]:

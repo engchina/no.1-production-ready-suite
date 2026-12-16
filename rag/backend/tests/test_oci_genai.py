@@ -256,7 +256,8 @@ async def test_oci_embed_uses_generative_ai_embedding_request() -> None:
     vectors = await client.embed(["検索 query"], input_type="SEARCH_QUERY")
 
     assert vectors == [[1.0, 0.0, 0.0]]
-    assert sdk.embed_calls == 1
+    assert await client.embed(["検索 query"], input_type="SEARCH_QUERY") == vectors
+    assert client.embedding_requests == sdk.embed_calls == 1
     request = sdk.last_embed_request
     assert request is not None
     assert request.inputs == ["検索 query"]

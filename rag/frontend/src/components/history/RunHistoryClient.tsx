@@ -468,9 +468,11 @@ function RunDetailView({ run }: { run: RunDetail }) {
   // 2 つ以上のモデルを呼んだ実行はモデルごとの token を出す。
   const modelTokens = runModelTokensView(run.usage, (values) => t("history.detail.modelTokensValue", values));
   const extraFacts: RunFact[] = [
-    { id: "modelCalls", label: t("history.detail.modelCalls"), value: usageView.modelCalls, tabular: Boolean(run.usage && run.usage.measurement !== "unmeasured" && Number.isFinite(run.usage.requests)) },
+    ...(run.surface === "graph" && seesAllUsers && run.graph_diagnostics && !run.usage ? [] : [
+      { id: "modelCalls", label: t("history.detail.modelCalls"), value: usageView.modelCalls, tabular: Boolean(run.usage && run.usage.measurement !== "unmeasured" && Number.isFinite(run.usage.requests)) },
+    ]),
     ...(modelTokens ? [{ id: "modelTokens", label: t("history.detail.modelTokens"), value: modelTokens, tabular: true }] : []),
-    ...(run.surface === "graph" ? graphFacts(run) : run.surface === "wiki"
+    ...(run.surface === "graph" ? graphFacts(run, seesAllUsers) : run.surface === "wiki"
       ? wikiFacts(run)
       : [{ id: "citations", label: t("history.detail.citations"), value: formatNumber(run.citation_count), tabular: Number.isFinite(run.citation_count) }]),
   ];
@@ -625,6 +627,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
         succeeded && run.surface === "graph" ? (
           <RunDetailSection title={t("history.graph.summary")} testId="run-history-graph">
             <p className="text-sm text-fg-muted">{t("history.graph.note")}</p>
+            {seesAllUsers && run.graph_diagnostics && <p className="text-sm text-fg-muted">{t("history.graph.billing")}</p>}
             {run.graph_search?.partial && <p className="text-sm">{t("graph.partial")}</p>}
             {run.graph_search?.truncated && <p className="text-sm">{t("graph.truncated")}</p>}
           </RunDetailSection>
@@ -672,7 +675,21 @@ function RunDetailView({ run }: { run: RunDetail }) {
   );
 }
 
-function graphFacts(run: RunDetail): RunFact[] {
+function graphDiagnostics(data: NonNullable<RunDetail["graph_diagnostics"]>): RunFact[] {
+  const calls = (n: number | null) => n == null ? t("history.graph.unknown") : t("history.graph.callCount", { n });
+  return [
+    { id: "graphSeeds", label: t("history.graph.seeds"), value: data.seeds == null
+      ? t("history.graph.unknown") : t("history.graph.count", { n: data.seeds }) },
+    { id: "graphDuplicates", label: t("history.graph.duplicates"), value: t("history.graph.count", { n: data.duplicate_refs }) },
+    { id: "graphCalls", label: t("history.graph.calls"), wide: true, value: t("history.graph.attempts", {
+      generation: calls(data.generation_calls), embedding: calls(data.embedding_calls),
+    }) },
+    ...(data.stops.length ? [{ id: "graphStops", label: t("history.graph.stops"), wide: true,
+      value: data.stops.map((reason) => t(`history.graph.stop.${reason}`)).join("、") }] : []),
+  ];
+}
+
+function graphFacts(run: RunDetail, admin: boolean): RunFact[] {
   const data = run.graph_search;
   if (!data) return [];
   const requested = data.requested_strategy;
@@ -694,6 +711,7 @@ function graphFacts(run: RunDetail): RunFact[] {
     { id: "graphPaths", label: t("history.graph.paths"), value: t("history.graph.distance", {
       count: data.paths, hops: data.max_hops,
     }) },
+    ...(admin && run.graph_diagnostics ? graphDiagnostics(run.graph_diagnostics) : []),
     ...(data.fallback_reason ? [{
       id: "graphReason", label: t("history.graph.reason"), value: t(`graph.reason.${data.fallback_reason}`), wide: true,
     }] : []),

@@ -92,7 +92,15 @@ class GraphEvidence(BaseModel):
     text: str
 
 
+GraphStop = Literal["seeds", "time", "visits", "fanout", "nodes", "edges", "evidence", "paths"]
+
+
 class GraphSearchResult(BaseModel):
+    # 公開応答、ページ署名、エクスポートには含めない。実行履歴専用の集計。
+    _seed_count: int | None = None
+    _stops: set[GraphStop] = set()
+    _generation_calls: int | None = 0
+    _embedding_calls: int | None = 0
     _timed_out: bool = False
     fingerprints: dict[str, str] = Field(default_factory=dict)
     elapsed_ms: int = 0

@@ -85,6 +85,7 @@ interface RunRow {
   withheld_evidence_count?: number;
   /** 詳細だけの項目（RAG 検索の件数と絞り込み。「RAG 検索で開く」が画面に戻す。#3309）。 */
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
+  graph_diagnostics?: { seeds: number; duplicate_refs: number; generation_calls: number | null; embedding_calls: number; stops: string[] };
   graph_search?: { mode: string; strategy: string; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
   /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
@@ -914,11 +915,16 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
         run_id: "run-graph", surface: "graph", question: "合成の質問",
         answer_generated: false, citations: [], citation_count: 0,
         graph_search: { mode: "question", strategy: "keyword", nodes: 5, edges: 6, evidence: 2,
-          paths: 3, max_hops: 2, partial: false, truncated: false, requested_strategy: requested, fallback_reason: reason },
+          paths: 3, max_hops: 2, partial: false, truncated: true, requested_strategy: requested, fallback_reason: reason },
+        graph_diagnostics: { seeds: 7, duplicate_refs: 9, generation_calls: null, embedding_calls: 0, stops: ["time", "fanout"] },
       })]);
       await page.goto("/history/run-graph");
       const summary = page.getByTestId("run-history-summary");
       await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText(`${method} → キーワード`);
+      await expect(summary.locator('[data-run-fact="graphSeeds"] dd')).toHaveText("7 件");
+      await expect(summary.locator('[data-run-fact="graphDuplicates"] dd')).toHaveText("9 件");
+      await expect(summary.locator('[data-run-fact="graphCalls"] dd')).toHaveText("Select AI 不明 ・ 埋め込み 0 回");
+      await expect(summary.locator('[data-run-fact="graphStops"] dd')).toHaveText("制限時間、分岐数の上限");
       const why = summary.locator('[data-run-fact="graphReason"] dd');
       if (reason) await expect(why).toContainText(message);
       else await expect(why).toHaveCount(0);

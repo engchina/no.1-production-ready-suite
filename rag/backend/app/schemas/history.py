@@ -10,7 +10,7 @@ from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, Field
 
 from app.schemas.common import JsonValue
-from app.schemas.graph_search import ExecutedStrategy, FallbackReason, RequestedStrategy
+from app.schemas.graph_search import ExecutedStrategy, FallbackReason, GraphStop, RequestedStrategy
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk, StorageFailure
 
@@ -104,6 +104,16 @@ class RunGraphSearch(BaseModel):
     partial: bool
 
 
+class GraphDiagnostics(BaseModel):
+    """先頭ページの集計。呼び出し回数にモデル提供元の課金額や処理結果は含めない。"""
+
+    seeds: int | None
+    duplicate_refs: int
+    stops: list[GraphStop]
+    generation_calls: int | None
+    embedding_calls: int | None
+
+
 class RunDetail(RunSummary):
     """実行の詳細（質問の全文・回答・根拠・回答の診断・処理の段・フィードバック）。"""
 
@@ -132,6 +142,7 @@ class RunDetail(RunSummary):
     # RAG 検索の実行の条件（#3309）。チャットの実行と、この機能より前の記録は None。
     search_conditions: RunSearchConditions | None = None
     graph_search: RunGraphSearch | None = None
+    graph_diagnostics: GraphDiagnostics | None = None
     # Wiki 検索の実行の範囲と件数（#6128）。ほかの実行は None。
     wiki_search: RunWikiSearch | None = None
     # Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。

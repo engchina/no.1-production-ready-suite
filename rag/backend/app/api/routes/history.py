@@ -161,6 +161,13 @@ async def get_run(run_id: str) -> ApiResponse[RunDetail]:
         ),
         "usage": parse_run_usage(stages.get("usage")),
         "graph_search": stages.get("conditions") if row.get("surface") == "graph" else None,
+        "graph_diagnostics": (
+            stages["conditions"].get("diagnostics")
+            if row.get("surface") == "graph"
+            and current_audit_request_context().all_users_visible
+            and isinstance(stages.get("conditions"), dict)
+            else None
+        ),
         "wiki_search": (
             _wiki_search(stages.get("conditions")) if row.get("surface") == "wiki" else None
         ),
