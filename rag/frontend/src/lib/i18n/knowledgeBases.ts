@@ -183,6 +183,8 @@ export const knowledgeBasesJa = {
   "knowledgeBases.graph.requireEntity": "エンティティ型を 1 件以上追加してください。",
   "knowledgeBases.graph.entitiesOnly": "厳密な抽出で関係型を指定しない場合、エンティティだけが公開されます。",
   "knowledgeBases.graph.inspect": "抽出内容を確認",
+  "knowledgeBases.graph.inspectionLoading": "抽出内容を読み込んでいます。",
+  "knowledgeBases.graph.inspectionMasked": "型の条件から外れた項目です。名称または原文を確認できないため、内容を表示できません。",
   "knowledgeBases.graph.inspection": "公開前の抽出内容",
   "knowledgeBases.graph.inspectionHint": "今回抽出した内容と型の判定です。項目を開くと原文を確認できます。公開時の訂正や非表示の引き継ぎはまだ反映されていません。",
   "knowledgeBases.graph.inspectionError": "抽出内容を確認できません。構築履歴を更新してください。",

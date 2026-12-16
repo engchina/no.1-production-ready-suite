@@ -32,13 +32,16 @@ def _read(jobs: GraphJobs, build_id: str) -> GraphInspection:
     titles = {
         entity.key: str(item["entity_title"] or "").strip()
         for entity, item in zip(entities, raw, strict=True)
+        if refs.get(("N", entity.key))
     }
 
     def item(
         kind: str, key: int, title: str, name: str | None, decision: Decision
-    ) -> InspectionItem:
+    ) -> InspectionItem | None:
         links = refs.get((kind, key))
         if not links or not title:
+            if not decision.allowed:
+                return None
             raise BuildConflict
         # 原文の並びと抽出元の行番号が異なる場合も、版と識別子で照合する。
         first = min(links, key=lambda ref: _int_value(ref["row_id"]))
@@ -62,7 +65,7 @@ def _read(jobs: GraphJobs, build_id: str) -> GraphInspection:
         entity_count=len(entities),
         relation_count=len(relations),
         entities=[
-            item("N", e.key, titles[e.key], e.type_name, review.entities[e.key])
+            item("N", e.key, titles.get(e.key, ""), e.type_name, review.entities[e.key])
             for e in sorted(entities, key=lambda e: e.key)[:_SAMPLE]
         ],
         relations=[

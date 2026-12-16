@@ -19,5 +19,5 @@ class GraphInspection(BaseModel):
     build_id: str
     entity_count: int
     relation_count: int
-    entities: list[InspectionItem]
-    relations: list[InspectionItem]
+    entities: list[InspectionItem | None]
+    relations: list[InspectionItem | None]

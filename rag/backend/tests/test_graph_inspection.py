@@ -65,6 +65,7 @@ def candidate(monkeypatch: pytest.MonkeyPatch) -> Mock:
 def test_read_only_sample_preserves_sources_and_types(candidate: Mock) -> None:
     result = inspection.inspect_build(candidate, "build")
     assert (result.entity_count, len(result.entities)) == (21, 20)
+    assert result.entities[0] and result.relations[0]
     assert result.entities[0].title == "合成 1"
     assert result.entities[0].source_count == 2
     assert result.entities[0].excerpt == "1" * 1000
@@ -95,11 +96,11 @@ def test_change_invalidates_preview(candidate: Mock, change: str) -> None:
     if change == "source":
         candidate.preview.return_value.manifest_digest = "next"
     if change in ("missing", "replaced"):
-        links = candidate.refs["E", 1]
+        links = candidate.refs["N", 1]
         if change == "missing":
             links.clear()
         else:
-            links[0]["chunk_set_id"] = "other"
+            links[1]["chunk_set_id"] = "other"
     if change == "late":
         candidate.check.side_effect = [
             candidate.check.return_value,
@@ -107,3 +108,17 @@ def test_change_invalidates_preview(candidate: Mock, change: str) -> None:
         ]
     with pytest.raises(BuildConflict):
         inspection.inspect_build(candidate, "build")
+
+
+def test_excluded_without_evidence_keeps_position_but_hides_text(candidate: Mock) -> None:
+    candidate.refs.pop(("E", 1))
+    result = inspection.inspect_build(candidate, "build")
+    assert result.relations == [None]
+    assert result.entities[0] and result.entities[0].title == "合成 1"
+    assert "未定義" not in result.model_dump_json()
+
+
+def test_unsupported_endpoint_name_is_hidden(candidate: Mock) -> None:
+    candidate.refs.pop(("N", 21))
+    result = inspection.inspect_build(candidate, "build")
+    assert result.relations[0] and result.relations[0].title == "合成 1 → …"

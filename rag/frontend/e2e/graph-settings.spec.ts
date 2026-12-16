@@ -849,8 +849,8 @@ test("公開待ちの抽出内容と原文は明示して開き、再確認で�
     if (reads === 3) return route.fulfill({ status: 409, json: { data: null, error_messages: ["確認期限切れ"], warning_messages: [] } });
     return route.fulfill({ json: apiEnvelope({
       build_id: reads === 2 ? "changed" : "candidate-a",
-      entity_count: 21, entities: [item], relation_count: 1,
-      relations: [{ ...item, title: "担当部門 → 研修計画", reason: "endpoint_type", type_name: "担当", excerpt: "関係の原文 B" }],
+      entity_count: 21, entities: [item], relation_count: 2,
+      relations: [{ ...item, title: "担当部門 → 研修計画", reason: "endpoint_type", type_name: "担当", excerpt: "関係の原文 B" }, null],
     }) });
   });
   await root.getByRole("tab", { name: "構築履歴" }).click();
@@ -866,6 +866,7 @@ test("公開待ちの抽出内容と原文は明示して開き、再確認で�
   await expect(dialog.getByText(/先頭部分だけ/)).toBeVisible();
   await dialog.getByRole("tab", { name: /関係/ }).click();
   await expect(dialog.getByText(/端点の型が条件/)).toBeVisible();
+  await expect(dialog.getByText(/名称または原文を確認/)).toBeVisible();
   await dialog.getByText("担当部門 → 研修計画").click();
   await expect(dialog.getByText("関係の原文 B")).toBeVisible();
   await expectNoPageOverflow(page);

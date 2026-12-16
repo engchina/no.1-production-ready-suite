@@ -20,8 +20,8 @@ type Inspection = {
   build_id: string;
   entity_count: number;
   relation_count: number;
-  entities: Item[];
-  relations: Item[];
+  entities: (Item | null)[];
+  relations: (Item | null)[];
 };
 
 export function GraphInspection({ id, build, disabled }: { id: string; build: string; disabled: boolean }) {
@@ -55,7 +55,7 @@ function InspectionContents({ id, build }: { id: string; build: string }) {
   return <>
     {query.isError ? <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.inspectionError")}
       onRetry={() => void query.refetch()} retrying={query.isFetching} /> :
-      query.isFetching || !data ? <TimedLoadingState operationKey={url} label={t("knowledgeBases.graph.loading")}>
+      query.isFetching || !data ? <TimedLoadingState operationKey={url} label={t("knowledgeBases.graph.inspectionLoading")}>
         <ListSkeleton rows={3} /></TimedLoadingState> : <>
         <p className="px-4 py-3 text-sm text-fg-muted">{t("knowledgeBases.graph.inspectionHint")}</p>
         <Tabs idPrefix={prefix} value={tab} onChange={(next) => setTab(next === "relations" ? "relations" : "entities")} ariaLabel={t("knowledgeBases.graph.inspection")} items={[
@@ -69,13 +69,15 @@ function InspectionContents({ id, build }: { id: string; build: string }) {
   </>;
 }
 
-function Items({ items, total }: { items: Item[]; total: number }) {
+function Items({ items, total }: { items: (Item | null)[]; total: number }) {
   if (!items.length) return <EmptyState title={t("knowledgeBases.graph.inspectionEmpty")} />;
   return <div className="space-y-2 break-words">
     {items.length < total && <p className="text-fg-muted">
       {t("knowledgeBases.graph.inspectionSample", { count: items.length, total })}
     </p>}
-    {items.map((item, index) => <Disclosure key={index} summary={item.title}
+    {items.map((item, index) => !item ?
+      <p key={index} className="text-fg-muted">{t("knowledgeBases.graph.inspectionMasked")}</p> :
+      <Disclosure key={index} summary={item.title}
       description={[item.type_name || t("knowledgeBases.graph.trial.untyped"),
         t(`knowledgeBases.graph.inspectionReason.${item.reason ?? "allowed"}`)].join(" ・ ")}>
       <p className="mb-2 text-xs text-fg-muted">{t("knowledgeBases.graph.inspectionSource", {
