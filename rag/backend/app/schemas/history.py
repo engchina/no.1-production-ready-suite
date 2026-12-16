@@ -10,6 +10,7 @@ from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, Field
 
 from app.schemas.common import JsonValue
+from app.schemas.graph_search import ExecutedStrategy, FallbackReason, RequestedStrategy
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk, StorageFailure
 
@@ -91,7 +92,9 @@ class RunGraphSearch(BaseModel):
     """検索の集計だけを残す。原文、名前、構築 ID は記録しない。"""
 
     mode: Literal["question", "entity"]
-    strategy: str
+    strategy: ExecutedStrategy
+    requested_strategy: RequestedStrategy | None = None
+    fallback_reason: FallbackReason | None = None
     nodes: int
     edges: int
     evidence: int

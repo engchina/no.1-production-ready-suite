@@ -261,6 +261,8 @@ async def _retrieve(
         recorder.conditions = {
             "mode": request.mode,
             "strategy": result.strategy,
+            "requested_strategy": request.strategy,
+            "fallback_reason": result.fallback_reason,
             "nodes": len(result.nodes),
             "edges": len(result.edges),
             "evidence": len(result.evidence),
@@ -364,7 +366,12 @@ async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
     assert snapshot.data is not None
     keys, graph = snapshot.data
     policy = policy_for(keys)
-    outcome = await generate(graph, request, policy) if policy else None
+    failure = "unavailable" if policy else "disabled"
+    try:
+        outcome = await generate(graph, request, policy) if policy else None
+    except TimeoutError:
+        outcome = None
+        failure = "timeout"
 
     def finalize(conn: OracleConnectionProtocol) -> GraphSearchResult:
         # モデルを待つ間に所属・原文・公開版が変わった場合は、古い結果を返さない。
@@ -378,7 +385,7 @@ async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
                 )
             return outcome.result.model_copy(update={"strategy": "select_ai"})
         else:
-            reason = "unavailable" if policy else "disabled"
+            reason = failure
         result = search_graph(current, request).model_copy(update={"fallback_reason": reason})
         _verify_snapshot(conn, request, None, current_keys, current)
         return result

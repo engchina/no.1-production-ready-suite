@@ -85,7 +85,7 @@ interface RunRow {
   withheld_evidence_count?: number;
   /** 詳細だけの項目（RAG 検索の件数と絞り込み。「RAG 検索で開く」が画面に戻す。#3309）。 */
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
-  graph_search?: { mode: string; strategy: string; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
+  graph_search?: { mode: string; strategy: string; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
   /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
   wiki_run_id?: string | null;
@@ -902,6 +902,30 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(page.getByText("実行が見つかりません。")).toBeVisible();
   });
 
+  for (const [requested, method, reason, message] of [
+    ["select_ai", "Select AI", "budget", "呼び出し回数の上限"],
+    ["select_ai", "Select AI", "timeout", "待ち時間を超えました"],
+    ["vector", "ベクトル", "embedding", "質問をベクトルに変換"],
+    ["auto", "自動", null, ""],
+  ] as const) {
+    test(`Graph 検索で指定した方法と実際の方法を区別する ${reason ?? requested}`, { tag: "@responsive" }, async ({ page }) => {
+      await mockLocalAuth(page);
+      await mockRuns(page, [run(4, {
+        run_id: "run-graph", surface: "graph", question: "合成の質問",
+        answer_generated: false, citations: [], citation_count: 0,
+        graph_search: { mode: "question", strategy: "keyword", nodes: 5, edges: 6, evidence: 2,
+          paths: 3, max_hops: 2, partial: false, truncated: false, requested_strategy: requested, fallback_reason: reason },
+      })]);
+      await page.goto("/history/run-graph");
+      const summary = page.getByTestId("run-history-summary");
+      await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText(`${method} → キーワード`);
+      const why = summary.locator('[data-run-fact="graphReason"] dd');
+      if (reason) await expect(why).toContainText(message);
+      else await expect(why).toHaveCount(0);
+      await expectNoPageOverflow(page);
+    });
+  }
+
   test("Graph 検索の種類と集計を確認し、原文を再表示しない", { tag: "@responsive" }, async ({ page }) => {
     await mockLocalAuth(page);
     const { listRequests } = await mockRuns(page, [run(2), run(4, {
@@ -918,6 +942,8 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(links).toHaveCount(1);
     await links.first().click();
     const summary = page.getByTestId("run-history-summary");
+    await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText("キーワード");
+    await expect(summary.locator('[data-run-fact="graphReason"]')).toHaveCount(0);
     await expect(summary.locator('[data-run-fact="graphRange"] dd')).toContainText("エンティティ 5 件");
     await expect(summary.locator('[data-run-fact="graphPaths"] dd')).toHaveText("3 件 ・ 最長 2 ホップ");
     await expect(page.getByTestId("run-history-graph")).toBeVisible();

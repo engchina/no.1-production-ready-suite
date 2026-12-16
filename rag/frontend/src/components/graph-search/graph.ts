@@ -1,4 +1,4 @@
-import { request } from "@/lib/api";
+import { request, type GraphExecutedStrategy, type GraphRequestedStrategy, type GraphFallbackReason } from "@/lib/api";
 
 export type Scope = { answerLimit?: number; name: string; selectAi?: boolean; vector?: boolean; profileId?: string; kbId?: string };
 type Item = {
@@ -20,12 +20,12 @@ export type Result = {
   }[];
   paths: { nodes: string[]; edges: string[] }[];
   partial: boolean; truncated: boolean; page?: number; previous_cursor?: string | null; next_cursor?: string | null;
-  strategy: "keyword" | "traversal" | "browse" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
-  fallback_reason?: "budget" | "scope" | "generation" | "unavailable" | "start" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible" | null;
+  strategy: GraphExecutedStrategy;
+  fallback_reason?: GraphFallbackReason | null;
 };
 export type Direction = "both" | "out" | "in";
 export type Search = { cursor?: string } & (
-  | { op: "search"; alias_document_id?: string; mode: "question" | "entity" | "browse"; question: string; strategy: "auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai" }
+  | { op: "search"; alias_document_id?: string; mode: "question" | "entity" | "browse"; question: string; strategy: GraphRequestedStrategy }
   | { op: "neighbors"; node_id: string; direction: Direction }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction });
 

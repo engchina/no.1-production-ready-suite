@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
+from pr_backend_core.oracle_errors import oracle_error_codes
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.clients.oracle import OracleConnectionProtocol, _fetch_one
@@ -13,7 +14,9 @@ from app.rag.graph_search import AuthorizedGraph, _id, search_graph
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
 
 _Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{0,127}$")]
-Reason = Literal["disabled", "scope", "unavailable", "budget", "generation", "plan", "start"]
+Reason = Literal[
+    "timeout", "disabled", "scope", "unavailable", "budget", "generation", "plan", "start"
+]
 
 
 class SelectAIPolicy(BaseModel):
@@ -110,6 +113,27 @@ def _generate(connection: OracleConnectionProtocol, profile: str, question: str)
     return str(row["candidate"]) if row else ""
 
 
+def timed_out(error: Exception) -> bool:
+    return isinstance(error, TimeoutError) or bool(
+        {"DPY-4024", "DPI-1067"}.intersection(oracle_error_codes(error))
+    )
+
+
+def compatible(graph: AuthorizedGraph, policy: SelectAIPolicy) -> bool:
+    """画面の候補と生成直前の判定は、同じ認可済みの版と型だけを見る。"""
+    return (
+        not graph.partial
+        and bool(graph.nodes)
+        and bool(graph.edges)
+        and all(
+            item.knowledge_base_id == policy.knowledge_base_id and item.build_id == policy.build_id
+            for item in (*graph.nodes, *graph.edges)
+        )
+        and all(n.type_id == policy.node_type_id for n in graph.nodes)
+        and all(e.type_id == policy.edge_type_id for e in graph.edges)
+    )
+
+
 def select_ai_search(
     connection: OracleConnectionProtocol,
     graph: AuthorizedGraph,
@@ -127,17 +151,10 @@ def select_ai_search(
     if not policy or not policy.enabled or request.strategy != "auto":
         return fallback("disabled")
     if (
-        graph.partial
-        or not graph.nodes
+        not compatible(graph, policy)
         or request.mode != "question"
         or not request.question
         or not request.max_hops
-        or any(
-            item.knowledge_base_id != policy.knowledge_base_id or item.build_id != policy.build_id
-            for item in (*graph.nodes, *graph.edges)
-        )
-        or any(n.type_id != policy.node_type_id for n in graph.nodes)
-        or any(e.type_id != policy.edge_type_id for e in graph.edges)
     ):
         return fallback("scope")
     # 生成前に、同じ要求の名前で一致した起点候補を固定する。生成結果から候補を増やさない。
@@ -171,8 +188,8 @@ def select_ai_search(
     calls = 1
     try:
         sql = _generate(connection, policy.profile, prompt)
-    except Exception:
-        return fallback("generation")
+    except Exception as exc:
+        return fallback("timeout" if timed_out(exc) else "generation")
     plan = parse_plan(sql, policy)
     if (
         not plan

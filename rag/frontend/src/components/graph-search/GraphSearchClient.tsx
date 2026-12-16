@@ -146,7 +146,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={(value) => { setMode(value); setStrategy("auto"); }}
             options={([ "question", "entity" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
-          <SelectField id="graph-strategy" width="sm" label={t("graph.strategy")} value={strategy} onValueChange={setStrategy}
+          <SelectField id="graph-strategy" width="md" label={t("graph.strategy")} value={strategy} onValueChange={setStrategy}
             options={[{ value: "auto", label: t("graph.auto") }, { value: "keyword", label: t("graph.keyword") },
               { value: "sql", label: t("graph.sql") }, { value: "pgq", label: t("graph.pgq") },
               ...(scope.vector && mode === "question" ? [
