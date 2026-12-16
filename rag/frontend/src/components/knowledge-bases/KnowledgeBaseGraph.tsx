@@ -3,7 +3,7 @@ import {
   Switch, TabPanel, Tabs, TimedLoadingState,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, Network, RotateCcw, Save, Settings2 } from "lucide-react";
+import { History, Network, Play, RotateCcw, Save, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -11,6 +11,7 @@ import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
+import { GraphBuildPanel } from "./GraphBuildPanel";
 import { GraphHistory } from "./GraphHistory";
 import { GraphTypes } from "./GraphTypes";
 import { graphPath, saveGraphSettings, validationError, type GraphSettings } from "./kb-graph";
@@ -74,6 +75,7 @@ function GraphWorkspace({ id, editable }: { id: string; editable: boolean }) {
   return <>
     <Tabs idPrefix="kb-graph" ariaLabel={t("knowledgeBases.graph.title")} value={tab} onChange={setTab} items={[
       { id: "settings", label: title, icon: Settings2 },
+      { id: "build", label: t("knowledgeBases.graph.build"), icon: Play },
       { id: "history", label: t("knowledgeBases.graph.history"), icon: History },
     ]} />
     <TabPanel idPrefix="kb-graph" id="settings" value={tab}>
@@ -122,6 +124,12 @@ function GraphWorkspace({ id, editable }: { id: string; editable: boolean }) {
         </>}
       </div>}
     </TabPanel>
-    <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} /></TabPanel>
+    <TabPanel idPrefix="kb-graph" id="build" value={tab}>
+      {!editable ? <Banner severity="warning" title={t("knowledgeBases.graph.archived")} /> :
+        dirty || save.isPending ? <Banner severity="warning" title={t("knowledgeBases.graph.saveFirst")} /> :
+        !query.data || query.isError || denied ? <Banner severity="warning" title={t("knowledgeBases.graph.checkSettings")} /> :
+          <GraphBuildPanel id={id} settings={query.data} onStarted={() => setTab("history")} />}
+    </TabPanel>
+    <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} editable={editable && !denied} /></TabPanel>
   </>;
 }
