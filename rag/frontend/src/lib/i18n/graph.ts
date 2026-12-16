@@ -114,4 +114,12 @@ export const graphJa = {
   "graph.editSaved": "公開しました。閉じてから図をもう一度表示してください。",
   "graph.editHistory": "訂正履歴",
   "graph.editedBy": "第 {revision} 版 ・ 更新者 {actor}",
+  "graph.diagnostics": "検索の詳細",
+  "graph.metrics": "表示中の経路 {paths} 件 ・ 最長 {hops} ホップ ・ サーバー処理 {ms} ミリ秒",
+  "graph.complete": "検索結果の省略はありません。",
+  "graph.format": "出力形式",
+  "graph.export": "表示範囲を出力",
+  "graph.exportLimit": "出力できるのはエンティティと関係を合わせて 1,800 件、原文 2,000 件までです。表示範囲を絞ってください。",
+  "graph.exportRetry": "出力できませんでした。しばらくしてから、もう一度お試しください。",
+  "graph.exportFailed": "出力対象を確認できませんでした。もう一度検索してください。",
 } as const;

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "./fixtures/test";
 import { apiEnvelope, dbUser, expectNoPageOverflow, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
 
@@ -12,7 +13,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { empty: false, error: false, partial: false, kbs };
+  const scenario = { many: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -55,8 +56,17 @@ async function setupGraphSearch(page: Page) {
       nodes.push({ ...nodes[0], id: "n9", label: "追加資料" });
       edges.push({ ...edges[0], id: "e9", target: "n9" });
     }
-    return ok({ next_cursor: more && !body.cursor ? "continue" : null, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
-      paths: scenario.empty ? [] : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
+    if (scenario.many) for (let i = 0; i < 50; i++) edges.push({ ...edges[1], id: "extra-" + i });
+    if (path.endsWith("/export")) {
+      const visible = [...nodes, ...edges].filter((item) => Object.hasOwn(body.items, item.id));
+      const refs = new Set(visible.flatMap((row) => row.evidence_ids));
+      return ok({ nodes: nodes.filter((n) => visible.includes(n)), edges: edges.filter((e) => visible.includes(e)),
+        paths: [], evidence: evidence.filter((ref) => refs.has(ref.id)), strategy: "browse", partial: false, truncated: false });
+    }
+    const fingerprints = Object.fromEntries([...nodes, ...edges].map((item) => [item.id, "a".repeat(64)]));
+    return ok({ next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
+      paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
+        ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
       fallback_reason: body.strategy === "select_ai" ? "start" : null,
       strategy: path.endsWith("search") ? body.mode === "browse" ? "browse" : "keyword" : "traversal" });
   });
@@ -81,7 +91,7 @@ test("検索範囲を越えて同名のエンティティを統合せず、根�
   await expect(page.getByText(/研修計画は月次報告を/)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "経路", exact: true }).click();
-  await expect(page.getByText("経路 1")).toBeVisible();
+  await expect(page.getByText("経路 1", { exact: true })).toBeVisible();
   for (const [id, label] of [["graph-from", "企画部"], ["graph-to", "申請書"]]) {
     await page.locator("#" + id).click();
     await page.getByRole("option", { name: new RegExp(label) }).click();
@@ -371,4 +381,59 @@ test("選択した原文だけで回答を生成し、選び直したら回答�
   await expectNoPageOverflow(page);
   await sheet.getByRole("checkbox").first().uncheck();
   await expect(answer).toHaveCount(0);
+});
+
+test("表示中の図を照合して出力し、権限の失効時は図を閉じる", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario, calls } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  const canvas = page.getByTestId("semantic-graph-canvas");
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+  const download = page.getByRole("button", { name: "表示範囲を出力" });
+  if (!await download.isVisible()) await page.locator(".pr-graph-tools-toggle").click();
+  await page.getByRole("button", { name: "検索の詳細", exact: true }).click();
+  await expect(page.getByRole("dialog").getByText(/52 ミリ秒/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  for (const format of ["png", "csv", "json"]) {
+    await page.locator("#graph-export").click();
+    await page.getByRole("option", { name: format.toUpperCase() }).click();
+    const downloaded = page.waitForEvent("download");
+    await download.click();
+    const file = await downloaded;
+    expect(file.suggestedFilename()).toBe("graph." + format);
+    const bytes = await readFile(await file.path());
+    if (format === "png") expect(bytes.subarray(1, 4).toString()).toBe("PNG");
+    if (format === "csv") expect(bytes.toString()).toContain("研修計画");
+    if (format === "json") expect(JSON.parse(bytes.toString()).nodes).toHaveLength(8);
+    expect(calls.at(-1)?.body).toMatchObject({ profile_id: "p-A", format });
+    expect(JSON.stringify(calls.at(-1)?.body)).not.toContain("研修計画");
+  }
+  await page.route("**/graph/export", (route) => route.fulfill({ status: 503, json: apiEnvelope(null) }), { times: 1 });
+  await download.click();
+  await expect(page.getByText(/出力できませんでした/)).toBeVisible();
+  await expect(canvas).toBeVisible();
+  await page.route("**/graph/export", (route) => route.fulfill({ json: apiEnvelope({ nodes: [], edges: [] }) }), { times: 1 });
+  await download.click();
+  await expect(canvas).toHaveCount(0);
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await expect(canvas).toBeVisible();
+  if (!await download.isVisible()) await page.locator(".pr-graph-tools-toggle").click();
+  scenario.error = true;
+  await download.click();
+  await expect(page.getByText(/出力対象を確認できませんでした/)).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("経路が多いときは検索条件を残して一覧だけを送れる", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.many = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  await page.getByRole("tab", { name: "経路", exact: true }).click();
+  const list = page.getByRole("region", { name: "経路", exact: true });
+  await expect(list.getByText("経路 50")).toBeAttached();
+  expect(await list.evaluate((node) => node.scrollHeight > node.clientHeight && node.clientHeight < 1100)).toBe(true);
 });

@@ -9,7 +9,8 @@ import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
 import type { GovernanceItem } from "./GraphGovernance";
-import { combine, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
+import { GraphExport } from "./GraphExport";
+import { combine, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { GraphAnswerPanel } from "./GraphAnswerPanel";
@@ -32,14 +33,14 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
-  answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode;
+  scope: Scope; onStale: () => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode;
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   onPage: (cursor: string, view: string) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ answerLimit, profileId, question, layers, busy, action, onEdit, initialView, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -204,6 +205,8 @@ export function GraphResults({ answerLimit, profileId, question, layers, busy, a
             <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
               options={[{ value: "", label: t("graph.all") }, ...types.map((v) => ({ value: v.id, label: v.label }))]}
               onValueChange={(value) => { setFilter(value); choose([]); }} />
+            <GraphExport scope={scope} camera={camera} result={result} graph={view === "graph"}
+              ids={view === "paths" ? [...new Set(paths.flatMap((p) => [...p.nodes, ...p.edges]))] : [...nodes, ...edges].map((item) => item.id)} onStale={onStale} busy={busy} />
             {!!hidden.size && <Button variant="secondary" size="sm" onClick={() => setHidden(new Set())}>{t("graph.restore")}</Button>}
           </div>
           <TabPanel idPrefix="graph-results" id="graph" value={view}>
@@ -230,6 +233,7 @@ export function GraphResults({ answerLimit, profileId, question, layers, busy, a
                 disabled={!byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
             </div>
             {!paths.length && <p className="text-sm text-fg-muted">{t("graph.emptyPaths")}</p>}
+            {!!paths.length && <ListScrollRegion label={t("graph.paths")}>
             {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-3">
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>
               {p.edges.map((id) => {
@@ -237,6 +241,7 @@ export function GraphResults({ answerLimit, profileId, question, layers, busy, a
                 return e && row(e.id, edgeLabel(e), e.kb_name);
               })}
             </div>)}
+            </ListScrollRegion>}
           </TabPanel>
         </div>
         {open && <aside className={`pr-graph-inspector border-l border-border ${view === "graph" ? "" : "min-h-72 max-h-[75dvh]"}`} aria-label={t("graph.details")}>

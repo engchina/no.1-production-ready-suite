@@ -176,6 +176,8 @@ export interface GraphExplorerHandle {
   centerNode: (id: string) => void;
   /** 図の全体を画布に収める。 */
   fit: () => void;
+  /** 表示中の要素と任意の画像を一度に取得する。ファイルへの保存と出力権限の照合は呼び出し側で行う。 */
+  snapshot: (png: boolean) => { ids: string[]; image?: Blob } | undefined;
 }
 
 export interface GraphExplorerProps {
@@ -609,6 +611,16 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     },
     centerNode: (id: string) => { selectOnly(id); remember(); fitTo([id]); },
     fit: () => { remember(); fitAll(true); },
+    snapshot: (png: boolean) => {
+      const cy = cyRef.current;
+      if (!cy || cy.destroyed()) return undefined;
+      const ids = cy.elements().not(".hidden").map((item) => item.id());
+      const image = png ? cy.png({
+        output: "blob", full: true, maxWidth: 4096, maxHeight: 4096,
+        bg: getComputedStyle(frame.current ?? cy.container()!).backgroundColor,
+      }) : undefined;
+      return { ids, image };
+    },
   }), [centerOn, fitAll, fitTo, remember, selectOnly]);
 
   // 画布を作る（1 度だけ）。
