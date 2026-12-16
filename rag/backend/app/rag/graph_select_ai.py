@@ -10,12 +10,30 @@ from pr_backend_core.oracle_errors import oracle_error_codes
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.clients.oracle import OracleConnectionProtocol, _fetch_one
+from app.config import get_settings
 from app.rag.graph_search import AuthorizedGraph, _id, search_graph
+from app.rag.graph_snapshot import snapshot_digest
+from app.rag.request_context import current_audit_request_context
+from app.rag.signed_url import (
+    SignedTokenError,
+    SignedUrlUnavailableError,
+    issue_signed_token,
+    signing_key,
+    verify_signed_token,
+)
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
 
 _Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{0,127}$")]
 Reason = Literal[
-    "timeout", "disabled", "scope", "unavailable", "budget", "generation", "plan", "start"
+    "changed",
+    "timeout",
+    "disabled",
+    "scope",
+    "unavailable",
+    "budget",
+    "generation",
+    "plan",
+    "start",
 ]
 
 
@@ -220,6 +238,66 @@ def compatible(graph: AuthorizedGraph, policy: SelectAIPolicy) -> bool:
     )
 
 
+def _start_key() -> bytes:
+    return signing_key(
+        get_settings().app_service_token_secret,
+        info=b"rag.graph.start",
+        unavailable_message="起点を再指定できません。",
+    )
+
+
+def start_current(request: GraphSearchRequest) -> bool:
+    """辞書照合や利用枠のロックを待つ間に切れた確認で生成しない。"""
+    if request.select_ai_start_id is None:
+        return request.select_ai_start_token is None
+    try:
+        verify_signed_token(_start_key(), request.select_ai_start_token or "", version="gs1")
+        return True
+    except (SignedTokenError, SignedUrlUnavailableError):
+        return False
+
+
+def _start_confirmation(
+    graph: AuthorizedGraph,
+    request: GraphSearchRequest,
+    policy: SelectAIPolicy,
+    roots: GraphSearchResult,
+) -> str | None:
+    """初回の実体と原文、質問、閲覧者、配備設定が変われば再指定を受け付けない。"""
+    context = current_audit_request_context()
+    if (
+        not context.user_uuid
+        or request.kb_ids != [policy.knowledge_base_id]
+        or not request.profile_id
+    ):
+        return None
+    try:
+        key = _start_key()
+        token = request.select_ai_start_token
+        claims = verify_signed_token(key, token, version="gs1") if token else None
+        scope = snapshot_digest(
+            key,
+            graph,
+            [
+                context.tenant_id_hash,
+                context.user_uuid,
+                policy.model_dump(),
+                request.model_dump(exclude={"select_ai_start_id", "select_ai_start_token"}),
+                graph.partial,
+                len(graph.nodes),
+                len(graph.edges),
+            ],
+            roots,
+        )
+        if claims is not None:
+            return token if claims.get("scope") == scope else None
+        if request.select_ai_start_id is not None:
+            return None
+        return issue_signed_token(key, version="gs1", claims={"scope": scope})[0]
+    except (SignedTokenError, SignedUrlUnavailableError):
+        return None
+
+
 def select_ai_search(
     connection: OracleConnectionProtocol,
     graph: AuthorizedGraph,
@@ -248,12 +326,32 @@ def select_ai_search(
         graph, request.model_copy(update={"mode": "entity", "max_hops": 0}), named_roots_only=True
     )
     allowed = {node.id for node in roots.nodes if "entity" in node.ranks}
-    candidates = [node.item_id for node in graph.nodes if _id(node, "n", node.item_id) in allowed]
-    if roots.truncated or len(candidates) != 1 or not 0 < candidates[0] < 10**18:
+    if roots.truncated or not allowed:
         return fallback("start")
     # 経路には起点と到達先が必要。1 件の表示枠には収まらないので予約しない。
     if request.limit < 2:
         return fallback("scope")
+    if request.select_ai_start_id is not None:
+        if request.select_ai_start_id not in allowed:
+            return fallback("start")
+        if len(allowed) < 2 or not _start_confirmation(graph, request, policy, roots):
+            return fallback("changed")
+        # 他の一致候補への置き換えも、生成した計画との照合で拒否する。
+        allowed = {request.select_ai_start_id}
+    elif len(allowed) > 1:
+        outcome = fallback("start")
+        # 画面に出ていない実体の識別子は追加しない。絞り込んだ検索のときだけ再指定できる。
+        if request.kb_ids == [policy.knowledge_base_id] and request.profile_id:
+            choices = [node.id for node in outcome.result.nodes if node.id in allowed]
+            if len(choices) == len(allowed):
+                token = _start_confirmation(graph, request, policy, roots)
+                if token:
+                    outcome.result._select_ai_start_ids = choices
+                    outcome.result._select_ai_start_token = token
+        return outcome
+    candidates = [node.item_id for node in graph.nodes if _id(node, "n", node.item_id) in allowed]
+    if len(candidates) != 1 or not 0 < candidates[0] < 10**18:
+        return fallback("start")
     # 同名の候補の選択はモデルに任せない。原文・周辺の実体・アクセス範囲も渡さない。
     prompt = f"""## Step 1: 質問から経路を読み取る
 質問にある起点の {policy.id_column} は {candidates[0]} です。関係の向きと段数を読み取ってください。
@@ -270,6 +368,8 @@ def select_ai_search(
         return fallback("unavailable")
     if not ready:
         return fallback("unavailable")
+    if not start_current(request):
+        return fallback("changed")
     try:
         approved = reserve is not None and reserve() is True
     except Exception as exc:

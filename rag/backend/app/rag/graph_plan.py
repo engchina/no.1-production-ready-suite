@@ -21,6 +21,7 @@ from app.rag.graph_select_ai import (
     compatible,
     parse_policy,
     select_ai_search,
+    start_current,
     timed_out,
 )
 from app.schemas.graph_search import GraphSearchRequest
@@ -94,6 +95,7 @@ async def generate(
 
     reserved = Event()
     binding_lost = False
+    expired = False
 
     def bound(conn: OracleConnectionProtocol) -> bool:
         # DB 管理者が同名の Profile を付け替えると、アプリ側の設定や公開版だけでは検出できない。
@@ -109,11 +111,12 @@ async def generate(
 
     def reserve(conn: OracleConnectionProtocol) -> bool:
         def validate() -> bool:
-            nonlocal binding_lost
+            nonlocal binding_lost, expired
             if not still_current(conn):
                 return False
             binding_lost = not bound(conn)
-            return not binding_lost
+            expired = not start_current(request)
+            return not binding_lost and not expired
 
         if not _reserve(conn, policy, deadline, validate=validate):
             return False
@@ -131,6 +134,8 @@ async def generate(
             outcome = select_ai_search(
                 conn, graph, query, policy=policy, reserve=lambda: reserve(conn)
             )
+            if expired:
+                return SelectAIResult(outcome.result, "changed", outcome.model_calls)
             if binding_lost:
                 # 予約拒否時のキーワード検索は再実行しない。
                 return SelectAIResult(outcome.result, "unavailable", outcome.model_calls)
