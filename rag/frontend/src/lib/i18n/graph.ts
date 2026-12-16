@@ -140,6 +140,8 @@ export const graphJa = {
   "graph.reason.budget": "呼び出し回数の上限または制限時間に達しました。",
   "graph.reason.generation": "経路を生成できませんでした。",
   "graph.reason.start": "起点を一つに絞れませんでした。名称を具体的に入力してください。",
+  "graph.reason.start_invalid": "起点の有効期限が切れたか、指定した起点を確認できませんでした。AI は呼び出していません。Select AI を選び直して検索してください。",
+  "graph.reason.start_mismatch": "AI が生成した経路の起点が指定と異なるため、経路を採用しませんでした。生成には料金がかかる場合があります。",
   "graph.reason.plan": "生成した経路の条件を確認できませんでした。",
   "graph.reason.changed": "検索中に対象が変わったため、現在の範囲で検索し直しました。",
   "graph.auto": "自動（現在はキーワード）",

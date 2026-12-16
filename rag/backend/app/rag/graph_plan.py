@@ -135,7 +135,7 @@ async def generate(
                 conn, graph, query, policy=policy, reserve=lambda: reserve(conn)
             )
             if expired:
-                return SelectAIResult(outcome.result, "changed", outcome.model_calls)
+                return SelectAIResult(outcome.result, "start_invalid", outcome.model_calls)
             if binding_lost:
                 # 予約拒否時のキーワード検索は再実行しない。
                 return SelectAIResult(outcome.result, "unavailable", outcome.model_calls)

@@ -905,6 +905,10 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
   });
 
   for (const [requested, method, reason, message] of [
+    ["select_ai", "Select AI", "start_mismatch", "生成には料金がかかる場合があります"],
+    ["select_ai", "Select AI", "start_invalid", "AI は呼び出していません"],
+    ["select_ai", "Select AI", "start", "経路の起点を確認できませんでした。"],
+    ["select_ai", "Select AI", "changed", "検索時の条件を確認できなかったため"],
     ["select_ai", "Select AI", "budget", "呼び出し回数の上限"],
     ["select_ai", "Select AI", "timeout", "待ち時間を超えました"],
     ["vector", "ベクトル", "embedding", "質問をベクトルに変換"],

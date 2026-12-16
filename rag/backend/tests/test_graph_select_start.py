@@ -80,7 +80,8 @@ async def test_only_matching_and_displayed_choices_reach_the_screen(
 
 
 @pytest.mark.parametrize(
-    "chosen,generated,reason", [(0, 1, None), (1, 2, None), (1, 1, "start"), (0, 2, "start")]
+    "chosen,generated,reason",
+    [(0, 1, None), (1, 2, None), (1, 1, "start_mismatch"), (0, 2, "start_mismatch")],
 )
 def test_generated_plan_cannot_substitute_another_matching_node(
     monkeypatch: pytest.MonkeyPatch,
@@ -156,7 +157,7 @@ def test_stale_or_incomplete_selection_does_not_reserve(
     outcome = _search(
         graph, _POLICY, reserve, select_ai_start_id=selected, select_ai_start_token=token, **args
     )
-    assert outcome.model_calls == 0 and outcome.fallback_reason in ("scope", "start")
+    assert outcome.model_calls == 0 and outcome.fallback_reason in ("scope", "start_invalid")
     assert not outcome.result._select_ai_start_ids
     check.assert_not_called()
     reserve.assert_not_called()
@@ -259,7 +260,7 @@ def test_changed_snapshot_cannot_be_charged(case: str, monkeypatch: pytest.Monke
     outcome = _search(
         graph, _POLICY, reserve, select_ai_start_id=ids[0], select_ai_start_token=token, **args
     )
-    assert not outcome.model_calls and outcome.fallback_reason == "changed"
+    assert not outcome.model_calls and outcome.fallback_reason == "start_invalid"
     assert not outcome.result._select_ai_start_ids and outcome.result._select_ai_start_token is None
     reserve.assert_not_called()
 
@@ -312,7 +313,7 @@ async def test_confirmation_expiring_while_waiting_does_not_reserve(
         _POLICY,
         still_current=lambda _: True,
     )
-    assert outcome and outcome.fallback_reason == "changed" and not outcome.model_calls
+    assert outcome and outcome.fallback_reason == "start_invalid" and not outcome.model_calls
     assert execute.called == (stage == "lock")
     insert.assert_not_called()
     generate.assert_not_called()

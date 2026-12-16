@@ -14,7 +14,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { sourceName: "", largeCircle: false, otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, timeout: false, identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { sourceName: "", largeCircle: false, otherCondition: false, missingCondition: false, assessed: false, description: false, multiSource: false, undirected: false, planReason: "start", identity: false, many: false, manyKinds: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -108,7 +108,7 @@ async function setupGraphSearch(page: Page) {
     return ok({ source_labels, assessments, description_ranges: scenario.description ? { n0: range, e0: range } : {}, next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : scenario.identity && second ? [...edges, identity] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
         ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
-      fallback_reason: body.strategy === "select_ai" ? (scenario.timeout ? "timeout" : "start") : null,
+      fallback_reason: body.strategy === "select_ai" ? scenario.planReason : null,
       strategy: path.endsWith("search") ? body.mode === "browse" ? "browse" : "keyword" : "traversal" });
   });
   return { calls, scenario };
@@ -252,25 +252,31 @@ test("Select AI は対象を一つに絞った質問だけで一度使う", asyn
   expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
 });
 
-test("生成の時間切れでは自動で再試行せず、料金の可能性を伝える", async ({ page }) => {
-  const { calls, scenario } = await setupGraphSearch(page);
-  scenario.timeout = true;
-  Object.assign(scenario.kbs[0], { select_ai: true });
-  await page.goto("/graph-search");
-  await selectSearchAnswerProfile(page, "検索設定 A");
-  await page.locator("#graph-kb").click();
-  await page.getByRole("option", { name: "ナレッジベース A" }).click();
-  const method = page.locator("#graph-strategy");
-  await expect(method).toContainText("自動（現在はキーワード）");
-  await method.click();
-  await page.getByRole("option", { name: "Select AI" }).click();
-  await page.locator("#graph-input").fill("合成の質問");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
-  await expect(page.getByText(/待ち時間を超えました。生成が続き/)).toBeVisible();
-  await expect(page.getByRole("region", { name: "Graph 検索", exact: true }).getByText(/検索方法：キーワード/)).toBeVisible();
-  await expect(method).toContainText("自動（現在はキーワード）");
-  expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
-});
+for (const [reason, message] of [
+  ["timeout", /待ち時間を超えました。生成が続き/],
+  ["start_mismatch", /起点が指定と異なる.*生成には料金がかかる場合があります/],
+  ["start_invalid", /起点の有効期限が切れた.*AI は呼び出していません/],
+] as const) {
+  test(`Select AI の切り替え理由を示して自動で再試行しない ${reason}`, { tag: "@responsive" }, async ({ page }) => {
+    const { calls, scenario } = await setupGraphSearch(page);
+    scenario.planReason = reason;
+    Object.assign(scenario.kbs[0], { select_ai: true });
+    await page.goto("/graph-search");
+    await selectSearchAnswerProfile(page, "検索設定 A");
+    await page.locator("#graph-kb").click();
+    await page.getByRole("option", { name: "ナレッジベース A" }).click();
+    const method = page.locator("#graph-strategy");
+    await expect(method).toContainText("自動（現在はキーワード）");
+    await method.click();
+    await page.getByRole("option", { name: "Select AI" }).click();
+    await page.locator("#graph-input").fill("合成の質問");
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Graph 検索", exact: true }).getByText(/検索方法：キーワード/)).toBeVisible();
+    await expect(method).toContainText("自動（現在はキーワード）");
+    expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
+  });
+}
 
 test("固定の SQL と SQL/PGQ ではモデルを選ばず検索する", async ({ page }) => {
   const { calls } = await setupGraphSearch(page);

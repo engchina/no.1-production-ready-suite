@@ -25,7 +25,6 @@ from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
 
 _Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{0,127}$")]
 Reason = Literal[
-    "changed",
     "timeout",
     "disabled",
     "scope",
@@ -34,6 +33,8 @@ Reason = Literal[
     "generation",
     "plan",
     "start",
+    "start_invalid",
+    "start_mismatch",
 ]
 
 
@@ -327,15 +328,17 @@ def select_ai_search(
     )
     allowed = {node.id for node in roots.nodes if "entity" in node.ranks}
     if roots.truncated or not allowed:
-        return fallback("start")
+        return fallback("start_invalid" if request.select_ai_start_id is not None else "start")
     # 経路には起点と到達先が必要。1 件の表示枠には収まらないので予約しない。
     if request.limit < 2:
         return fallback("scope")
     if request.select_ai_start_id is not None:
-        if request.select_ai_start_id not in allowed:
-            return fallback("start")
-        if len(allowed) < 2 or not _start_confirmation(graph, request, policy, roots):
-            return fallback("changed")
+        if (
+            request.select_ai_start_id not in allowed
+            or len(allowed) < 2
+            or not _start_confirmation(graph, request, policy, roots)
+        ):
+            return fallback("start_invalid")
         # 他の一致候補への置き換えも、生成した計画との照合で拒否する。
         allowed = {request.select_ai_start_id}
     elif len(allowed) > 1:
@@ -369,7 +372,7 @@ def select_ai_search(
     if not ready:
         return fallback("unavailable")
     if not start_current(request):
-        return fallback("changed")
+        return fallback("start_invalid")
     try:
         approved = reserve is not None and reserve() is True
     except Exception as exc:
@@ -393,7 +396,8 @@ def select_ai_search(
         return fallback("plan")
     root = _id(graph.nodes[0], "n", plan.root)
     if root not in allowed:
-        return fallback("start")
+        # 生成前の候補不足と区別し、呼び出し済みであることを伝える。
+        return fallback("start_mismatch")
     traversal = request.model_copy(
         update={"node_id": root, "direction": plan.direction, "max_hops": plan.hops}
     )

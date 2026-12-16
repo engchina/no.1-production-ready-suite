@@ -5326,7 +5326,7 @@ export interface StorageFailure {
 
 export type GraphExecutedStrategy = "keyword" | "traversal" | "browse" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
 export type GraphRequestedStrategy = "auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
-export type GraphFallbackReason = "timeout" | "budget" | "scope" | "generation" | "unavailable" | "start" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible";
+export type GraphFallbackReason = "timeout" | "budget" | "scope" | "generation" | "unavailable" | "start" | "start_invalid" | "start_mismatch" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible";
 
 export interface RunDetail extends RunSummary {
   /** 安全な失敗分類。古い記録では未記録。例外本文は含まない。 */
