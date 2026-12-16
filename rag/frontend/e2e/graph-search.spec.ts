@@ -1589,3 +1589,60 @@ test("Graph 検索で対象を一つに絞っても、配置は公開済み Grap
   await show(true, "階層");
   await show(false, "階層");
 });
+
+test("経路が空なら旧ラベルを消し、同じ端点で方向を変えて再検索できる", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("合成の質問");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("tab", { name: "経路", exact: true }).click();
+  for (const [id, label] of [["graph-from", "企画部"], ["graph-to", "研修計画"], ["graph-direction", "入る関係"]]) {
+    await page.locator("#" + id).click();
+    await page.getByRole("option", { name: new RegExp(label) }).first().click();
+  }
+  const run = page.getByRole("button", { name: "経路を検索", exact: true });
+  const retry = page.getByText(/同じ 2 点の経路を再検索/);
+  scenario.empty = true;
+  await run.click();
+  await expect(retry).toBeVisible();
+  await expect(page.getByText(/企画部|研修計画/)).toHaveCount(0);
+  await expect(page.locator("#graph-direction")).toContainText("入る関係");
+  await expectNoPageOverflow(page);
+  await page.locator("#graph-direction").click();
+  await page.getByRole("option", { name: "出る関係" }).click();
+  scenario.empty = false;
+  await run.click();
+  await expect(page.getByText("経路 1", { exact: true })).toBeVisible();
+  expect(calls.map((call) => call.path)).toEqual(["/api/graph/search", "/api/graph/paths", "/api/graph/paths"]);
+  expect(calls[2].body).toEqual({ ...calls[1].body, direction: "out" });
+  expect(calls[1].body).toMatchObject({ direction: "in", source_id: "n0", target_id: "n2" });
+  scenario.empty = true;
+  await run.click();
+  await expect(retry).toBeVisible();
+  await selectSearchAnswerProfile(page, "検索設定 B");
+  await expect(run).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+});
+
+test("経路の再検索で権限を失った場合は旧結果と再試行操作を残さない", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("合成の質問");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("tab", { name: "経路", exact: true }).click();
+  for (const [id, label] of [["graph-from", "企画部"], ["graph-to", "研修計画"]]) {
+    await page.locator("#" + id).click();
+    await page.getByRole("option", { name: new RegExp(label) }).first().click();
+  }
+  const run = page.getByRole("button", { name: "経路を検索", exact: true });
+  scenario.empty = true;
+  await run.click();
+  await expect(page.getByText(/同じ 2 点の経路を再検索/)).toBeVisible();
+  scenario.error = true;
+  await run.click();
+  await expect(page.getByText("対象がありません。")).toBeVisible();
+  await expect(run).toHaveCount(0);
+  await expect(page.getByText(/企画部|研修計画/)).toHaveCount(0);
+});

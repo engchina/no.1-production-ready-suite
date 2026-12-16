@@ -213,10 +213,10 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
       </CardContent>
     </Card>}
     {expired && <Banner severity="warning" title={t(expired === "references" ? "graph.references.stale" : "graph.exportFailed")} />}
-    {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
+    {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.op === "paths" || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
-        initialView={pageView}
+        initialView={pageView} pathRequest={baseInput?.op === "paths" ? baseInput : undefined}
         onPage={(cursor, view) => {
           if (baseInput && !search.isPending) {
             setPageView(view);

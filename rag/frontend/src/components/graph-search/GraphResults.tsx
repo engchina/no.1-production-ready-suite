@@ -42,11 +42,12 @@ type Props = {
   scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
+  pathRequest?: Extract<Search, { op: "paths" }>;
   onPage: (cursor: string, view: string) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -58,9 +59,9 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const [inspector, setInspector] = useState(true);
   const [sheet, setSheet] = useState(false);
   const [tab, setTab] = useState("detail");
-  const [direction, setDirection] = useState<Direction>("both");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [direction, setDirection] = useState<Direction>(pathRequest?.direction ?? "both");
+  const [from, setFrom] = useState(pathRequest?.source_id ?? "");
+  const [to, setTo] = useState(pathRequest?.target_id ?? "");
   const [filter, setFilter] = useState("");
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(new Set());
@@ -231,6 +232,22 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const fill = full && view !== "graph";
   const column = fill ? "flex min-h-0 flex-1 flex-col" : "";
   const region = fill ? "min-h-36 flex-1 max-h-none md:max-h-none" : undefined;
+  // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
+  if (pathRequest && !loaded.nodes.length) {
+    return <Card className="min-w-0 space-y-3 overflow-auto p-4" aria-busy={busy}>
+      <div className="flex items-start justify-between gap-2">
+        <p role="status">{t("graph.retryPathHint")}</p>
+        {action}
+      </div>
+      {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
+      {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
+      <div className="flex flex-wrap items-end gap-2">
+        {directionField}
+        <Button type="button" icon={Route} loading={busy}
+          onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
+      </div>
+    </Card>;
+  }
   return <Card className={`min-w-0 overflow-hidden ${column}`} aria-busy={busy}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
