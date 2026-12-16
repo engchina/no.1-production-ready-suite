@@ -149,11 +149,13 @@ def select_ai_search(
     # 同名の候補の選択はモデルに任せない。原文・周辺の実体・アクセス範囲も渡さない。
     prompt = f"""## Step 1: 質問から経路を読み取る
 質問にある起点の {policy.id_column} は {candidates[0]} です。関係の向きと段数を読み取ってください。
-質問: {json.dumps(request.question, ensure_ascii=False)}
 
-## Step 2: 到達先の識別子を求める
-起点自身を含め、指定の方向にたどれる実体の {policy.id_column} だけを重複なく求めてください。
-段数の指定がないときは最大 {min(request.max_hops, policy.max_hops)} 段とします。"""
+## Step 2: 利用者の質問
+{json.dumps(request.question, ensure_ascii=False)}
+
+## Step 3: 到達先の識別子を求める
+- 起点自身を含め、指定の方向にたどれる実体の {policy.id_column} だけを重複なく求めてください。
+- 段数の指定がないときは最大 {min(request.max_hops, policy.max_hops)} 段とします。"""
     try:
         ready = _ready(connection, policy)
     except Exception:
