@@ -343,6 +343,15 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expect.poll(() => graphZoom(canvas)).toBeGreaterThanOrEqual(0.65);
   await canvas.scrollIntoViewIfNeeded();
   await shot(page, info, "wiki-graph");
+  const callsBeforeLayout = control.calls.length;
+  for (const label of ["階層", "円形", "力学"]) {
+    await page.getByTestId("wiki-graph-layout").click();
+    await expect(page.getByRole("option", { name: "経路順" })).toHaveCount(0);
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await expect(page.getByTestId("wiki-graph-layout")).toContainText(label);
+    expect(await graphCount(canvas, "nodes")).toBe(14);
+  }
+  expect(control.calls).toHaveLength(callsBeforeLayout);
   await expectOpensReadable(page, canvas);
   await page.getByRole("button", { name: "全体表示", exact: true }).click();
   await expect.poll(() => graphContained(canvas)).toBe("true");
@@ -634,6 +643,11 @@ test("関係の多い図は全体が画布に収まり、辺の文字は選ん�
   await expect.poll(() => graphCount(canvas, "edges")).toBe(17);
   await expect.poll(() => edgeLabels(canvas)).toBe("all");
   await shot(page, info, "kb-dense-one-kind");
+  await page.getByTestId("wiki-graph-layout").click();
+  await page.getByRole("option", { name: "階層", exact: true }).click();
+  await expect.poll(() => graphCount(canvas, "edges")).toBe(17);
+  await expect.poll(() => edgeLabels(canvas)).toBe("all");
+  await expect(area.getByTestId("wiki-graph-edge-kinds-reference")).toHaveAttribute("aria-pressed", "false");
   // 「一覧」の関係の数は、図に出ている関係（絞り込みの前の全部）の数。
   await page.getByRole("tab", { name: "一覧" }).click();
   await expect(area.getByText("全 25 件")).toBeVisible();
