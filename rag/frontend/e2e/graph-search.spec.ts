@@ -1342,3 +1342,64 @@ test("大きい円形の図を収めた後も手動で縮める下限を守る",
   await expect.poll(zoom).toBe(0.1);
   expect(calls).toHaveLength(1);
 });
+
+test("図から一覧と経路に移っても固定位置と視野を保ち、再検索で破棄する", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const { calls } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  const browse = page.getByRole("button", { name: "全体を表示", exact: true });
+  await browse.click();
+  const canvas = page.getByTestId("semantic-graph-canvas");
+  const menu = page.getByTestId("semantic-graph-selection-menu");
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+  const snapshot = () => canvas.evaluate((el) => {
+    const cy = (el.firstElementChild as HTMLElement & { _cyreg: { cy: import("cytoscape").Core } })._cyreg?.cy;
+    if (!cy || cy.destroyed()) return null;
+    return {
+      zoom: cy.zoom(),
+      center: [(cy.width() / 2 - cy.pan().x) / cy.zoom(), (cy.height() / 2 - cy.pan().y) / cy.zoom()],
+      fixed: cy.nodes(":locked").map((node) => ({ id: node.id(), position: node.position() })),
+    };
+  });
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+  await canvas.press("ArrowRight");
+  if (isMobile) await page.keyboard.press("Escape");
+  await menu.click();
+  await page.getByRole("menuitem", { name: "位置を固定", exact: true }).click();
+  await canvas.press("+");
+  const before = await snapshot();
+  expect(before?.fixed).toHaveLength(1);
+  for (const label of ["一覧", "経路"]) {
+    await tab(label).click();
+    await expect(canvas).toBeHidden();
+    await expect(page.getByRole("tabpanel", { name: label, exact: true })).toBeVisible();
+    await tab("関係図").click();
+    await expect(canvas).toBeVisible();
+    await expect.poll(snapshot).toEqual(before);
+  }
+  expect(calls).toHaveLength(1);
+  await browse.click();
+  await expect.poll(async () => (await snapshot())?.fixed.length).toBe(0);
+  expect(calls).toHaveLength(2);
+});
+
+
+test("非表示のグラフの高さと表示設定を一覧や経路に適用しない", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  const canvas = page.getByTestId("semantic-graph-canvas");
+  await expect(canvas).toBeVisible();
+  if (isMobile) await page.getByTestId("graph-fullscreen").first().click();
+  for (const name of ["一覧", "経路"]) {
+    await page.getByRole("tab", { name, exact: true }).click();
+    await expect(canvas).toBeHidden();
+    if (isMobile) {
+      await expect(page.locator(".pr-graph-tools-toggle")).toBeHidden();
+    } else {
+      const workspace = page.locator(".pr-graph-workspace");
+      await expect.poll(() => workspace.evaluate((el) => getComputedStyle(el).minHeight)).toBe("0px");
+    }
+  }
+});

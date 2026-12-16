@@ -745,6 +745,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     // 見えたとき・全画面・詳細の開閉）。
     let previousSize = { width: container.clientWidth, height: container.clientHeight };
     cy.on("resize", () => {
+      // 非表示のタブでは最後に見えていた寸法を保ち、戻ったときに中心を補正する。
+      if (!container.clientWidth || !container.clientHeight) return;
       const before = previousSize;
       previousSize = { width: container.clientWidth, height: container.clientHeight };
       const target = edgeFit.current;

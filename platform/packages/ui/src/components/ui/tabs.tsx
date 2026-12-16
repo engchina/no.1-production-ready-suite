@@ -259,24 +259,27 @@ export function Tabs({ items, value, onChange, ariaLabel, idPrefix = "pr", class
   );
 }
 
-/** Tabs の中身。`id` は Tabs の item.id と一致させる。選択中のときだけ描画する。 */
+/** Tabs の中身。`id` は Tabs の item.id と一致させる。既定では選択中のときだけ描画し、keepMounted のときは非選択時に隠す。 */
 export function TabPanel({
   id,
   value,
   idPrefix = "pr",
   className,
+  keepMounted = false,
   children,
 }: {
   id: string;
   value: string;
   idPrefix?: string;
   className?: string;
+  keepMounted?: boolean;
   children?: ReactNode;
 }) {
-  if (id !== value) return null;
+  if (!keepMounted && id !== value) return null;
   return (
     <div
       role="tabpanel"
+      hidden={id !== value}
       id={`${idPrefix}-panel-${id}`}
       aria-labelledby={`${idPrefix}-tab-${id}`}
       tabIndex={0}
