@@ -237,3 +237,51 @@ def test_plan_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
     assert plan._reserve(_POLICY, 3602)
     settings.graph_select_ai_policy_json = "{}"
     assert not plan._reserve(_POLICY, 3602)
+
+
+def test_capability_checks_published_build_and_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.rag import graph_plan as plan
+
+    conn = Mock()
+    monkeypatch.setattr(plan, "policy_for", lambda keys: _POLICY)
+    head = Mock(
+        side_effect=[
+            None,
+            {"build_id": "old"},
+            {"build_id": "v"},
+            {"build_id": "v"},
+            RuntimeError(),
+        ]
+    )
+    monkeypatch.setattr(plan, "_head", head)
+    ready = Mock(side_effect=[False, True])
+    monkeypatch.setattr(plan, "_ready", ready)
+    assert [plan.capable(conn, "kb") for _ in range(5)] == [False, False, False, True, False]
+    assert ready.call_count == 2
+
+
+@pytest.mark.parametrize("case", ["success", "timeout", "connect"])
+def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    import asyncio
+
+    from app.rag import graph_plan as plan
+
+    conn = Mock(call_timeout=0)
+    connect = Mock(return_value=conn, side_effect=RuntimeError() if case == "connect" else None)
+    monkeypatch.setattr(plan, "OracleClient", lambda: Mock(open_dedicated_connection=connect))
+    monkeypatch.setattr(
+        plan, "get_settings", lambda: SimpleNamespace(graph_select_ai_timeout_seconds=1)
+    )
+    generate = Mock(side_effect=TimeoutError() if case == "timeout" else None)
+    monkeypatch.setattr(plan, "select_ai_search", generate)
+    req = GraphSearchRequest(question="合成", strategy="select_ai")
+    result = asyncio.run(plan.generate(Mock(), req, _POLICY))
+    connect.assert_called_once()
+    if case == "connect":
+        generate.assert_not_called()
+    else:
+        generate.assert_called_once()
+        assert generate.call_args.args[2].strategy == "auto"
+        conn.close.assert_called_once()
+        assert conn.call_timeout == 0
+    assert result is (generate.return_value if case == "success" else None)

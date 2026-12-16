@@ -1,8 +1,10 @@
 """管理者が指定した公開版に対してだけ、専用接続で計画を一度生成する。"""
 
 import asyncio
+import logging
 from collections import deque
 from contextlib import closing
+from functools import lru_cache
 from threading import Lock
 from time import monotonic
 
@@ -19,6 +21,15 @@ _lock = Lock()
 _calls: deque[float] = deque()
 
 
+@lru_cache(maxsize=1)
+def _parse(raw: str) -> SelectAIPolicy | None:
+    try:
+        return SelectAIPolicy.model_validate_json(raw)
+    except ValidationError:
+        logging.getLogger(__name__).warning("graph_select_ai_invalid_policy")
+        return None
+
+
 def policy_for(keys: list[str]) -> SelectAIPolicy | None:
     settings = get_settings()
     if (
@@ -27,11 +38,8 @@ def policy_for(keys: list[str]) -> SelectAIPolicy | None:
         or not settings.graph_select_ai_policy_json
     ):
         return None
-    try:
-        policy = SelectAIPolicy.model_validate_json(settings.graph_select_ai_policy_json)
-    except ValidationError:
-        return None
-    return policy if policy.enabled and keys == [policy.knowledge_base_id] else None
+    policy = _parse(settings.graph_select_ai_policy_json)
+    return policy if policy and policy.enabled and keys == [policy.knowledge_base_id] else None
 
 
 def capable(conn: OracleConnectionProtocol, kb: str) -> bool:
