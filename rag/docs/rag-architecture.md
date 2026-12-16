@@ -1,10 +1,10 @@
 ---
 title: "RAG アーキテクチャ"
-version: 1.3.0
+version: 1.4.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-09
+updated: 2026-12-16
 ---
 
 # RAG アーキテクチャ
@@ -12,6 +12,14 @@ updated: 2026-12-09
 このリポジトリは、data ingestion、chunking、indexing、hybrid retrieval、reranking、evaluation、observability、guardrails、deployment best practices をカバーする production-ready RAG reference implementation です。Backend は OCI Enterprise AI / OCI Generative AI / Oracle AI Database を直接使い、local / oci の実行モード切り替えは持ちません。
 
 回答は回答フロー（`app/rag/answer_engine.py`・`packages/rag_engine`。#594）だけが行う。Oracle Developer Day 2026 の AIDB RAG / Memory Engineering 手法と回答フローの対応は、下の「[AIDB Memory Engineering の手法と回答フローの対応](#aidb-memory-engineering-の手法と回答フローの対応)」に書く。回答は `依頼 → 入口の安全チェック → 検索範囲の確定（検索・回答プロファイル）→ 検索文の確定 → hybrid 検索（RRF）→ Rerank と切り → 根拠の拡張（拡張の経路だけ）→ 文脈の補完（章節・親・前後）→ 回答の生成と構造の検査 → 回答側の安全チェック` の順に扱い、単純な vector 類似 chunk 投入に戻さない。質問の言い換え・分解と、LLM による根拠の十分性の判定・補正検索はしない（主検索は 1 回。#4749・#5159）。
+
+## 原文の参照経路（#6490）
+
+検索・回答プロファイルでグラフ検索（`query.graph_search_enabled`）を有効にすると、参照の拡張時に最上位の原文を起点に明示された参照を二段まで辿る。既定は無効。Wiki の設定とは独立している。文書の索引を再利用し、検索時に範囲内の原文を読む。取り込み直しや専用のグラフの作成は不要。
+
+- 同じ版の略称の宣言と、原文の構造で特定できる項を使う。複数の候補が残る場合は未確認とする。循環を除き、読取数・文字数・残り時間に上限を設ける。通常の参照の読取と件数を共有する。
+- 検索範囲・有効な版・原文を再確認し、確認できない経路を採用しない。経路の候補は通常の参照のキャッシュから分ける。
+- 回答の根拠から原文を開ける。履歴でも現在見られる根拠だけを起点からつなぐ。途中の根拠が見えない場合はその先を表示しない。辿った原文の数と、回答のモデルが実際に引用した数は別に確認する。
 
 ## パイプライン
 

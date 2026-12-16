@@ -1373,6 +1373,80 @@ class OracleClient:
             if row.get("file_name") and row.get("section_path")
         ]
 
+    async def retrieval_alias_declarations(
+        self, filters: dict[str, str], *, document_id: str, chunk_set_id: str
+    ) -> list[RetrievedChunk]:
+        """参照元と同じ版の明示的な略記の候補を通常の権限と期間で読む。"""
+        from app.rag.reference_graph import MAX_DECLARATIONS, declaration_patterns
+
+        prefixes = sorted({prefix for prefix, _ in declaration_patterns()})
+        if not chunk_set_id or not prefixes:
+            return []
+        if any(
+            filters.get(k) and filters[k] != v
+            for k, v in (("document_id", document_id), ("chunk_set_id", chunk_set_id))
+        ):
+            return []
+        where_sql, binds = _oracle_retrieval_where(
+            {
+                **{k: v for k, v in filters.items() if k != "chunk_set_id"},
+                "document_id": document_id,
+            }
+        )
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+                SELECT c.document_id,c.chunk_id,c.chunk_text,c.metadata_json,c.chunk_index,
+                       c.chunk_set_id,d.file_name,d.category_name,
+                       d.superseded_by_document_id,0 AS score
+                FROM rag_chunks c JOIN rag_documents d ON d.document_id=c.document_id
+                WHERE {where_sql}
+                  AND c.chunk_set_id=:source_version
+                  AND EXISTS (
+                    SELECT 1 FROM JSON_TABLE(:patterns,'$[*]'
+                      COLUMNS (prefix VARCHAR2(4000) PATH '$')) p
+                    WHERE INSTR(c.chunk_text,p.prefix)>0
+                  )
+                ORDER BY c.chunk_index,c.chunk_id FETCH FIRST :row_limit ROWS ONLY
+            """,
+                where_sql=where_sql,
+            ),
+            {
+                **binds,
+                "source_version": chunk_set_id,
+                "patterns": json.dumps(prefixes),
+                "row_limit": MAX_DECLARATIONS + 1,
+            },
+        )
+        return [_retrieved_chunk_from_row(row) for row in rows]
+
+    async def graph_sources_current(
+        self, filters: dict[str, str], sources: Sequence[RetrievedChunk]
+    ) -> bool:
+        """表示中の版と原文を検索の権限・基準日で再確認する。"""
+        where, binds = _oracle_retrieval_where(
+            {k: v for k, v in filters.items() if k != "chunk_set_id"}
+        )
+        expected = {
+            r.chunk_id: (r.document_id, r.metadata.get("chunk_set_id"), r.text) for r in sources
+        }
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT c.chunk_id,c.document_id,c.chunk_set_id,c.chunk_text
+            FROM rag_chunks c JOIN rag_documents d ON d.document_id=c.document_id
+            WHERE {where_sql} AND c.chunk_id IN (
+                SELECT x.id FROM JSON_TABLE(:ids,'$[*]' COLUMNS (id VARCHAR2(4000) PATH '$')) x
+            )
+        """,
+                where_sql=where,
+            ),
+            {**binds, "ids": json.dumps(list(expected))},
+        )
+        return {
+            str(r["chunk_id"]): (r["document_id"], r["chunk_set_id"], r["chunk_text"]) for r in rows
+        } == expected
+
     async def retrieval_reference_chunks(
         self,
         filters: dict[str, str],

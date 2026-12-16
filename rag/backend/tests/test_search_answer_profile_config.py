@@ -67,6 +67,7 @@ def test_query_has_only_the_applied_fields() -> None:
         "max_anchors_per_document",
         "support_guide_enabled",
         "wiki_search_enabled",
+        "graph_search_enabled",
     }
 
 
@@ -103,6 +104,7 @@ def test_saved_persona_is_ignored_on_load_and_dropped_on_save() -> None:
         "max_anchors_per_document": 5,
         "support_guide_enabled": None,
         "wiki_search_enabled": None,
+        "graph_search_enabled": None,
     }
 
 
@@ -178,3 +180,19 @@ def test_wiki_search_is_off_unless_the_profile_turns_it_on() -> None:
         resolved, _ = resolve_search_answer_profile_settings(settings, reloaded)
         assert resolved.rag_wiki_search_enabled is (enabled is True)
     assert get_settings().rag_wiki_search_enabled is False
+
+
+def test_graph_search_is_opt_in_and_independent_of_wiki() -> None:
+    settings = get_settings().model_copy(update={"rag_graph_search_enabled": True})
+    queries: list[dict[str, bool | None]] = [
+        {},
+        {"graph_search_enabled": None},
+        {"graph_search_enabled": False},
+        {"graph_search_enabled": True},
+    ]
+    for query in queries:
+        config = parse_search_answer_profile_config({"query": query})
+        reloaded = parse_search_answer_profile_config(dump_search_answer_profile_config(config))
+        resolved, _ = resolve_search_answer_profile_settings(settings, reloaded)
+        assert resolved.rag_graph_search_enabled is (query.get("graph_search_enabled") is True)
+        assert not resolved.rag_wiki_search_enabled

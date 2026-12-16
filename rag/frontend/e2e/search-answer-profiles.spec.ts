@@ -21,7 +21,7 @@ import {
 } from "./_helpers";
 
 /** 検索・回答プロファイルの query が持つ欄（ほかの欄は backend が検証エラーにする。#4784）。 */
-const PROFILE_QUERY_FIELDS = ["max_anchors_per_document", "support_guide_enabled", "wiki_search_enabled"];
+const PROFILE_QUERY_FIELDS = ["max_anchors_per_document", "support_guide_enabled", "wiki_search_enabled", "graph_search_enabled"];
 
 // #3719: 空・単一ページでも表示し、3一覧のページ操作と作業状態を確かめる。
 for (const [tab, paginationId, kind] of [
@@ -191,6 +191,7 @@ for (const viewport of [
       "業務ガイドを使用する",
       // Wiki の検索の経路（#4941）。KB の自動構築とは別の指定。
       "Wiki を使用する",
+      "グラフ検索を使用する",
     ]);
     await expect(settings.getByRole("heading", { name: "検索インデックス" })).toHaveCount(0);
     // 品質評価は検索・回答プロファイルで上書きしない(評価はグローバル設定だけで決まる。#301)。
@@ -406,6 +407,29 @@ test("Wiki の使用は既定 OFF の単一スイッチで保存・再表示す�
     await expect(toggle).toHaveAttribute("aria-checked", String(enabled));
     await expect(panel.getByText(/^(ON|OFF)$/)).toHaveCount(0);
     await panel.screenshot({ path: testInfo.outputPath(`wiki-search-${enabled ? "on" : "off"}.png`) });
+    await expectNoPageOverflow(page);
+  }
+});
+
+test("グラフ検索は既定 OFF の単一スイッチで保存・再表示する (#6490)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  let body = null as Record<string, unknown> | null;
+  await mockDefaultSearchAnswerProfile(page, (value) => { body = value; });
+  await page.goto("/search-answer-profiles?id=bv-default");
+  const panel = page.getByTestId("search-answer-profile-graph-search");
+  const toggle = panel.getByRole("switch", { name: "グラフ検索を使用する" });
+  const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(toggle).toHaveAccessibleDescription(/2 段階までたどり/);
+  await expect(toggle).toHaveAccessibleDescription(/Wiki がなくても使えます/);
+  await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の設定の検証用");
+  for (const enabled of [true, false]) {
+    await toggle.click();
+    await save.click();
+    await expect.poll(() => (body?.config as { query?: { graph_search_enabled?: boolean } })?.query?.graph_search_enabled).toBe(enabled);
+    await page.reload();
+    await expect(toggle).toHaveAttribute("aria-checked", String(enabled));
+    await expect(panel.getByText(/^(ON|OFF)$/)).toHaveCount(0);
+    await panel.screenshot({ path: testInfo.outputPath(`graph-search-${enabled ? "on" : "off"}.png`) });
     await expectNoPageOverflow(page);
   }
 });

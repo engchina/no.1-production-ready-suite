@@ -103,7 +103,11 @@ def test_only_retired_fields_are_removed_and_kept_values_do_not_change() -> None
     assert config.model_dump(mode="json") == {
         **_KEPT_PROFILE,
         # 後で足した欄（#4941・#5848）は既定のまま読める。
-        "query": {**_KEPT_PROFILE["query"], "wiki_search_enabled": None},
+        "query": {
+            **_KEPT_PROFILE["query"],
+            "wiki_search_enabled": None,
+            "graph_search_enabled": None,
+        },
         "question_suffix": "",
         "answer_instruction": "",
     }

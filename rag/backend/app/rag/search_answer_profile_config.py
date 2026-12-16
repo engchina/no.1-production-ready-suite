@@ -240,6 +240,10 @@ def resolve_search_answer_profile_settings(
     if settings.rag_wiki_search_enabled != wiki_enabled:
         settings = settings.model_copy(update={"rag_wiki_search_enabled": wiki_enabled})
         applied = True
+    graph_enabled = config.query.graph_search_enabled is True
+    if settings.rag_graph_search_enabled != graph_enabled:
+        settings = settings.model_copy(update={"rag_graph_search_enabled": graph_enabled})
+        applied = True
     if apply_answer_model and config.answer_model_id:
         settings = settings.model_copy(
             update={"oci_enterprise_ai_default_text_model": config.answer_model_id}

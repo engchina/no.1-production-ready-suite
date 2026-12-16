@@ -194,7 +194,7 @@ _KINDS = {"chapter", "section", "jsection", "article", "appendix", "title", "doc
 # ---- 抽出 ----
 
 
-def extract_references(text: str) -> list[ReferenceSpec]:
+def extract_references(text: str, *, keep_paragraphs: bool = False) -> list[ReferenceSpec]:
     """本文から参照の表記を抜き出す(重複は除き、最大 ``MAX_REFERENCES_PER_CHUNK`` 件)。
 
     日本語は「参照」「に定める」「のとおり」などの手がかりの語の直前に並んだ表記だけを拾う
@@ -217,7 +217,10 @@ def extract_references(text: str) -> list[ReferenceSpec]:
             resolved.append(spec)
     unique: dict[tuple[str, str, str], ReferenceSpec] = {}
     for spec in resolved:
-        unique.setdefault((spec.kind, spec.key, spec.document_title or ""), spec)
+        key = spec.key
+        if keep_paragraphs and spec.kind == "article":
+            key += ":" + spec.label
+        unique.setdefault((spec.kind, key, spec.document_title or ""), spec)
     return list(unique.values())[:MAX_REFERENCES_PER_CHUNK]
 
 

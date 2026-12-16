@@ -1214,6 +1214,8 @@ export interface KnowledgeBaseQueryConfig {
   support_guide_enabled?: boolean | null;
   /** Wiki の検索の経路の使用（#4941）。未指定・null は OFF。KB の自動構築の指定とは独立。 */
   wiki_search_enabled?: boolean | null;
+  /** 原文の参照を二段まで辿る（#6490）。未指定・null は OFF。Wiki とは独立。 */
+  graph_search_enabled?: boolean | null;
 }
 
 /**

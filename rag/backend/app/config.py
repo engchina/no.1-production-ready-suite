@@ -1291,6 +1291,7 @@ class Settings(
         le=12000,
         description="Wiki の埋め込みの入力に添える原文の文字数。引用に使う原文は切らない。",
     )
+    rag_graph_search_enabled: bool = Field(default=False, description="明示参照を二段まで辿る。")
     # チャットは公開済み Wiki の索引順位と同じ文書の依存から、現在の原文を取得する（#5733）。
     rag_wiki_search_enabled: bool = Field(
         default=False,

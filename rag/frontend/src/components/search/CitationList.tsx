@@ -11,6 +11,7 @@ import type { RetrievedChunk } from "@/lib/api";
 import type { CitationCardOptions } from "./CitationCard";
 import { citationEvidenceItem, EVIDENCE_LABELS } from "./citation-evidence";
 import { CitationSourceSheet } from "./CitationSourceSheet";
+import { ReferencePaths } from "./ReferencePaths";
 
 /**
  * 回答の根拠（チャット・RAG 検索・回答の記録・実行の詳細で共通。#2097）。「AI に渡した N 件 ／ 回答で引用 M 件 …」の
@@ -42,6 +43,7 @@ export function AnswerCitations({
   const preview = cardProps?.preview ?? true;
   return (
     <>
+      <ReferencePaths citations={citations} open={preview ? source.open : undefined} />
       <AnswerEvidence
         items={citations.map(citationEvidenceItem)}
         idPrefix={idPrefix}

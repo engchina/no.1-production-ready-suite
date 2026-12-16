@@ -119,6 +119,7 @@ _QUERY_FIELD_MAP: dict[str, str] = {
     "support_guide_enabled": "rag_support_guide_enabled",
     # Wiki の検索の経路の使用(#4941)。未指定・None は OFF。KB の構築の指定とは独立。
     "wiki_search_enabled": "rag_wiki_search_enabled",
+    "graph_search_enabled": "rag_graph_search_enabled",
 }
 
 # 外部 parser adapter backend -> その有効化 feature flag(Settings フィールド名)。
@@ -308,6 +309,7 @@ class KnowledgeBaseQueryConfig(BaseModel):
     support_guide_enabled: bool | None = None
     # Wiki の検索の経路の使用(#4941)。未指定・null は OFF。KB の背景構築の指定とは独立する。
     wiki_search_enabled: bool | None = None
+    graph_search_enabled: bool | None = None
 
 
 class KnowledgeBaseAdapterConfig(BaseModel):
