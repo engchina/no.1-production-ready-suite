@@ -400,6 +400,8 @@ def test_manifest_matches_ddl_and_excludes_shared_auth_tables() -> None:
         "AGENT_RUNTIME_ARTIFACTS",
         # Run の成果物のファイルの中身（#5837）。
         "AGENT_RUNTIME_ARTIFACT_FILES",
+        # 外部の MCP クライアントがファイルを取る短い URL の記録（#6486）。
+        "AGENT_RUNTIME_FILE_LINKS",
         "AGENT_CONTROL_PLANE_ITEMS",
         # 利用状況・フィードバックの集計に使う Run の事実（#794）。
         "AGENT_RUN_FACTS",
@@ -447,7 +449,7 @@ def test_manifest_matches_ddl_and_excludes_shared_auth_tables() -> None:
     # ない）。006 の checksum を変えないよう RUNTIME_STATEMENTS とは別に持ち、未初期化の DB は
     # 正本の DDL の同じ CREATE TABLE で作る。
     migration_018 = next(item for item in MIGRATIONS if item.name.startswith("20261125_018"))
-    assert migration_018 is MIGRATIONS[-5]
+    assert migration_018 is MIGRATIONS[-6]
     assert migration_018.statements == RUNTIME_ARTIFACT_FILE_STATEMENTS
     assert not migration_018.destructive and not migration_018.rewrites
     [artifact_files] = migration_018.statements
@@ -494,11 +496,11 @@ def test_manifest_matches_ddl_and_excludes_shared_auth_tables() -> None:
     # 回答の対応の手がかり（#5859。「根拠を使わずに答えた」のシグナル）も列を足すだけで、最新の
     # 形の CREATE TABLE にもある。
     migration_019 = next(item for item in MIGRATIONS if item.name.startswith("20261126_019"))
-    assert migration_019 is MIGRATIONS[-4]
-    assert MIGRATIONS[-3].name.endswith("answer_file_review")
+    assert migration_019 is MIGRATIONS[-5]
+    assert MIGRATIONS[-4].name.endswith("answer_file_review")
     # 資料の選び直しの版の状態の表（020 が作った）は #6057 で使わなくなり、021 が消す（承認を
     # 求める）。正本の DDL と管理対象から外し、台帳の無い schema に残った表は廃止した表として扱う。
-    migration_021 = MIGRATIONS[-2]
+    migration_021 = MIGRATIONS[-3]
     assert migration_021.name == "20261130_021_retire_answer_reviews" and migration_021.destructive
     assert migration_021.statements == (
         "DROP TABLE AGENT_ANSWER_REVIEWS CASCADE CONSTRAINTS PURGE",
@@ -952,13 +954,24 @@ def test_cli_connects_without_tns_retry(
     assert seen == [True]
 
 
+def test_file_link_migration_only_adds_the_table() -> None:
+    """migration 023 は短い URL の記録の表と期限の索引を足すだけ（データを消さない。#6486）。"""
+    from app.system_schema import RUNTIME_FILE_LINK_STATEMENTS
+
+    migration = MIGRATIONS[-1]
+    assert migration.name == "20261216_023_runtime_file_links"
+    assert migration.statements == RUNTIME_FILE_LINK_STATEMENTS
+    assert not migration.destructive and not migration.rewrites
+    assert all(statement.lstrip().startswith("CREATE") for statement in migration.statements)
+
+
 def test_clarification_rounds_migration_turns_saved_zero_into_three() -> None:
     """migration 022 の置き換えで、保存済みの業務 Agent の下書きと各版の確認の上限 0 が 3 になり、
     ほかの値は変わらない（#6455）。"""
     from app.features.agent.runtime import AgentProfile
     from app.system_schema import _CLARIFICATION_ROUNDS_022
 
-    migration = MIGRATIONS[-1]
+    migration = next(item for item in MIGRATIONS if item.name.startswith("20261214_022"))
     assert migration.name == "20261214_022_clarification_max_rounds"
     assert not migration.destructive and migration.rewrites == frozenset({"runtime"})
     [statement] = migration.statements

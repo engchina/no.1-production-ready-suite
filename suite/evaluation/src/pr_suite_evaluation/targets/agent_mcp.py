@@ -57,7 +57,9 @@ MAX_OBSERVATION_PAGES = 1000
 # 6: Run が作ったファイルの一覧 files を足した（#5837。評価では読まない）。
 # 7: files[] にファイルを取る署名つきの URL download_url・expires_at を足した（#6484。評価では
 # 読まない）。
-RUN_OUTPUT_SCHEMA_VERSION = 7
+# 8: download_url を短い ID の URL にし、取れないときの status を 404・410 にした（#6486。評価では
+# 読まない）。
+RUN_OUTPUT_SCHEMA_VERSION = 8
 # 5: ツールの呼び出しに RAG の縮退（degraded_steps・guardrail_degraded・zero_evidence_stage）を、
 # 根拠に table_binding を足した（#3546）。
 # 7: 根拠の table_binding を削除した（#4668）。

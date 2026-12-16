@@ -275,6 +275,25 @@ RUNTIME_ARTIFACT_FILE_STATEMENTS: tuple[str, ...] = (
     """,
 )
 
+# 外部の MCP クライアントがファイルを取る短い URL の記録（#6486。`mcp_file_url`）。ID は sha256
+# だけを持ち、期限は epoch 秒。期限を過ぎた記録は、記録を足すときに消す（期限の索引）。
+RUNTIME_FILE_LINK_STATEMENTS: tuple[str, ...] = (
+    """
+    CREATE TABLE AGENT_RUNTIME_FILE_LINKS (
+        CHECKPOINT_KEY VARCHAR2(128) NOT NULL,
+        LINK_HASH VARCHAR2(64) NOT NULL,
+        RUN_ID VARCHAR2(200) NOT NULL,
+        ARTIFACT_ID VARCHAR2(128) NOT NULL,
+        KEY_ID VARCHAR2(128) NOT NULL,
+        SUBJECT VARCHAR2(128) NOT NULL,
+        EXPIRES_AT NUMBER(19) NOT NULL,
+        CONSTRAINT PK_AGENT_RUNTIME_FILE_LINKS PRIMARY KEY (CHECKPOINT_KEY, LINK_HASH)
+    )
+    """,
+    "CREATE INDEX AGENT_RUNTIME_FILE_LINKS_EXPIRES_IX "
+    "ON AGENT_RUNTIME_FILE_LINKS (CHECKPOINT_KEY, EXPIRES_AT)",
+)
+
 # migration 006 が作った Run の保存先の形（checksum に入るため固定する。行の表は 016 が作る）。
 _RUNTIME_STATEMENTS_006: tuple[str, ...] = (
     _RUNTIME_CHECKPOINTS_TABLE_006,
@@ -488,6 +507,7 @@ DOMAIN_STATEMENTS: tuple[str, ...] = (
     *BASE_STATEMENTS,
     *RUNTIME_STATEMENTS,
     *RUNTIME_ARTIFACT_FILE_STATEMENTS,
+    *RUNTIME_FILE_LINK_STATEMENTS,
     *CONTROL_PLANE_STATEMENTS,
     *RUN_FACTS_STATEMENTS,
 )
@@ -808,6 +828,13 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
         ),
         rewrites=frozenset({RUNTIME_DATA}),
     ),
+    MigrationArtifact(
+        "20261216_023_runtime_file_links",
+        "store the short links that MCP clients use to fetch run files (#6486)",
+        # 表を足すだけ（データは消さない）。適用の前は、MCP の応答の files[].download_url が null に
+        # なり、画面からのダウンロードを案内する。
+        RUNTIME_FILE_LINK_STATEMENTS,
+    ),
 )
 
 # ---- manifest -----------------------------------------------------------------
@@ -826,6 +853,7 @@ MANAGED_TABLES: tuple[str, ...] = (
     "AGENT_RUNTIME_APPROVALS",
     "AGENT_RUNTIME_ARTIFACTS",
     "AGENT_RUNTIME_ARTIFACT_FILES",
+    "AGENT_RUNTIME_FILE_LINKS",
     "AGENT_CONTROL_PLANE_ITEMS",
     "AGENT_RUN_FACTS",
 )
@@ -838,6 +866,7 @@ MANAGED_INDEXES: tuple[str, ...] = (
     "AGENT_RUNTIME_STEPS_ERROR_CODE_IX",
     "AGENT_RUNTIME_APPROVALS_RUN_STATUS_IX",
     "AGENT_RUNTIME_ARTIFACTS_RUN_KIND_IX",
+    "AGENT_RUNTIME_FILE_LINKS_EXPIRES_IX",
     "AGENT_RUN_FACTS_CREATED_IX",
     "AGENT_RUN_FACTS_AGENT_CREATED_IX",
     "AGENT_RUN_FACTS_RATED_IX",
@@ -1280,6 +1309,7 @@ __all__ = [
     "CONTROL_STATEMENTS",
     "DOMAIN_STATEMENTS",
     "RUNTIME_ARTIFACT_FILE_STATEMENTS",
+    "RUNTIME_FILE_LINK_STATEMENTS",
     "RUNTIME_STATEMENTS",
     "RUN_FACTS_ANSWER_BASIS_STATEMENTS",
     "RUN_FACTS_DATA_TOOL_STATEMENTS",

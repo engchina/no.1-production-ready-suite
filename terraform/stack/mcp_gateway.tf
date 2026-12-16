@@ -9,6 +9,9 @@
 #   Compute の公開 port）と IAM policy は terraform/README.md「MCP の入口の API Gateway」。既存の NSG は
 #   mcp_gateway_nsg_ids で付けられる。
 # - Compute の cloud-init には何も書かない（後から切り替えても Compute は作り直されない）。
+# - 転送する要求に、その製品の Gateway の公開の URL を header（X-Prs-Mcp-Public-Url）で付ける
+#   （呼び出し元が付けた同じ header は上書きする）。Agent は MCP の応答で返すファイルの URL のホストを
+#   これで Gateway にする（Compute へ直接来た呼び出しは PLATFORM_PUBLIC_BASE_URL のまま。#6486）。
 locals {
   mcp_gateway_deployed_products = local.product_enabled
   # カンマ区切りの入力（#6034）を分け、配備した製品だけを残す。
@@ -66,6 +69,17 @@ resource "oci_apigateway_deployment" "mcp" {
         # Streamable HTTP の MCP（POST の要求・GET の通知の stream・DELETE のセッションの終了）。
         path    = "/${routes.value}/api/mcp"
         methods = ["GET", "POST", "DELETE"]
+        request_policies {
+          header_transformations {
+            set_headers {
+              items {
+                name      = "X-Prs-Mcp-Public-Url"
+                values    = ["https://${oci_apigateway_gateway.mcp[0].hostname}${local.mcp_gateway_path_prefix}/${routes.value}/api/mcp"]
+                if_exists = "OVERWRITE"
+              }
+            }
+          }
+        }
         backend {
           type                    = "HTTP_BACKEND"
           url                     = "${local.mcp_gateway_backend_base}/${routes.value}/api/mcp"

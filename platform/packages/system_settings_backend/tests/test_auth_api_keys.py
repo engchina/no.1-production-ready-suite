@@ -236,7 +236,7 @@ def test_each_user_can_hold_a_limited_number_of_keys() -> None:
 
 
 def test_principal_for_api_key_checks_the_current_key_without_its_secret() -> None:
-    """署名つきの URL（#6484）が、発行したキーの今の状態で利用者を組み立て直す。"""
+    """Agent の MCP のファイルの URL（#6484）が、発行したキーの今の状態で利用者を組み立て直す。"""
     service, store = _service()
     user = _user(service, store, "searcher", "menu.search")
     record, _ = _create(service, user)

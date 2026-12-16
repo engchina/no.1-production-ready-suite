@@ -7,6 +7,7 @@
 - 版の列が無い DB（migration 015 の前）は `versioned=False`（head の SELECT が ORA-00904）。
 - 行の表が無い DB は `entities_table=False`（行の SELECT が ORA-00942）。
 - 成果物のファイル（`AGENT_RUNTIME_ARTIFACT_FILES`。#5837）は `files` の dict で再現する。
+- ファイルの短い URL の記録（`AGENT_RUNTIME_FILE_LINKS`。#6486）は `links` の dict で再現する。
 """
 
 from __future__ import annotations
@@ -59,6 +60,9 @@ class CheckpointTable:
     entities_table: bool = True
     # 成果物のファイルの表が無い DB（migration 018 の前。SQL が ORA-00942）。
     files_table: bool = True
+    # ファイルの短い URL の記録（#6486。(CHECKPOINT_KEY, LINK_HASH) → (Run, 成果物, キー, 利用者,
+    # 期限)）。
+    links: dict[tuple[str, str], tuple[Any, ...]] = field(default_factory=dict)
     # 実行した SQL の種類（書き込みの量の確認。"head_update" / "entity_merge" など）。
     calls: list[str] = field(default_factory=list)
 
@@ -177,6 +181,25 @@ class CheckpointTable:
                 params.get("writer_id"),
             )
             return CheckpointResult(rowcount=1)
+        if "AGENT_RUNTIME_FILE_LINKS" in normalized:
+            self.calls.append("link_" + normalized.split()[0].lower())
+            link_key = (str(params["checkpoint_key"]), str(params.get("link_hash", "")))
+            if normalized.startswith("DELETE"):
+                expired = [
+                    item
+                    for item, row in self.links.items()
+                    if item[0] == link_key[0] and row[4] < params["cutoff"]
+                ]
+                for item in expired:
+                    del self.links[item]
+                return CheckpointResult(rowcount=len(expired))
+            if normalized.startswith("INSERT"):
+                self.links[link_key] = tuple(
+                    params[name] for name in ("run_id", "artifact_id", "key_id", "subject")
+                ) + (params["expires_at"],)
+                return CheckpointResult(rowcount=1)
+            link_row = self.links.get(link_key)
+            return CheckpointResult(row=link_row, rowcount=int(link_row is not None))
         if "AGENT_RUNTIME_ARTIFACT_FILES" in normalized:
             self.calls.append("file_" + normalized.split()[0].lower())
             if not self.files_table:

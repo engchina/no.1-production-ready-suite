@@ -56,6 +56,7 @@ from app.features.agent import (
     artifact_file_store,
     call_abort,
     external_writes,
+    mcp_file_url,
     run_claim,
     source_handles,
     storage_backend,
@@ -1683,6 +1684,8 @@ class AgentRuntimeRepositoryContract(Protocol):
         self, run_id: str, *, file_name: str, mime_type: str, data: bytes
     ) -> Artifact: ...
     def read_artifact_file(self, run_id: str, artifact_id: str) -> ArtifactFile: ...
+    def save_file_link(self, hashed: str, link: mcp_file_url.FileLink) -> None: ...
+    def file_link(self, hashed: str) -> mcp_file_url.FileLink | None: ...
     def iter_events(
         self,
         run_id: str,
@@ -1877,6 +1880,8 @@ class AgentRuntimeRepository:
         # 成果物のファイルの中身（#5837。(Run, 成果物) → バイト列）。Run の JSON と分けて持ち、
         # snapshot に書かない（memory / file は再起動で消える。Oracle は表に持ち、ここは使わない）。
         self._artifact_files: dict[tuple[str, str], bytes] = {}
+        # ファイルの短い URL の記録（#6486。ID の sha256 → 記録）。memory / file は再起動で消える。
+        self._file_links: dict[str, mcp_file_url.FileLink] = {}
         self._approvals: dict[str, ApprovalRequest] = {}
         self._agents: dict[str, AgentProfile] = {
             agent.id: _ensure_versioned(agent) for agent in _builtin_agents()
@@ -2320,6 +2325,21 @@ class AgentRuntimeRepository:
 
     def _discard_artifact_file(self, run_id: str, artifact_id: str) -> None:
         self._artifact_files.pop((run_id, artifact_id), None)
+
+    # ---- ファイルの短い URL の記録（#6486。規則は `mcp_file_url`） ----
+
+    def save_file_link(self, hashed: str, link: mcp_file_url.FileLink) -> None:
+        """記録を足す（残す間も過ぎた記録は消す）。"""
+        cutoff = int(time.time()) - mcp_file_url.FILE_LINK_PURGE_AFTER_SECONDS
+        with self._lock:
+            self._file_links = {
+                key: kept for key, kept in self._file_links.items() if kept.expires_at >= cutoff
+            }
+            self._file_links[hashed] = link
+
+    def file_link(self, hashed: str) -> mcp_file_url.FileLink | None:
+        with self._lock:
+            return self._file_links.get(hashed)
 
     def storage_health(self) -> RuntimeStorageHealth:
         with self._lock:
@@ -4899,6 +4919,19 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
                 cursor, self._oracle_checkpoint_key, run_id, artifact_id
             )
             connection.commit()
+
+    # ファイルの短い URL の記録（#6486）は `AGENT_RUNTIME_FILE_LINKS` に持つ（別のプロセスも引く）。
+
+    def save_file_link(self, hashed: str, link: mcp_file_url.FileLink) -> None:
+        with self._connect_oracle() as connection, connection.cursor() as cursor:
+            mcp_file_url.insert_link(
+                cursor, self._oracle_checkpoint_key, hashed, link, int(time.time())
+            )
+            connection.commit()
+
+    def file_link(self, hashed: str) -> mcp_file_url.FileLink | None:
+        with self._connect_oracle() as connection, connection.cursor() as cursor:
+            return mcp_file_url.read_link(cursor, self._oracle_checkpoint_key, hashed)
 
     def trace_body_namespace(self) -> str | None:
         return self._oracle_checkpoint_key
