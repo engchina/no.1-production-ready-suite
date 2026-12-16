@@ -1,0 +1,213 @@
+"""有界の経路候補のみ採用し、原文や生成文を実行文へ流さない。"""
+
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from pydantic import ValidationError
+
+from app.rag import graph_select_ai as ai
+from app.schemas.graph_search import GraphSearchRequest
+
+_SQL = """SELECT DISTINCT found FROM GRAPH_TABLE("OWNER"."DEMO"
+    MATCH (s IS "ITEM") -[e IS "LINK"]->{0,2} (t IS "ITEM")
+    WHERE s."ID" = 1 COLUMNS (t."ID" AS found))"""
+
+_POLICY = ai.SelectAIPolicy(
+    enabled=True,
+    profile="MODEL",
+    owner="OWNER",
+    graph="DEMO",
+    vertex_label="ITEM",
+    edge_label="LINK",
+    id_column="ID",
+    knowledge_base_id="kb",
+    build_id="v",
+    node_type_id="node",
+    edge_type_id="edge",
+)
+
+
+def _graph() -> SimpleNamespace:
+    def item(key: int, kind: str, **attrs: object) -> SimpleNamespace:
+        evidence = SimpleNamespace(
+            document_id="d", chunk_set_id="v", chunk_id=str(key), text="合成本文", element_ids=()
+        )
+        return SimpleNamespace(
+            knowledge_base_id="kb",
+            knowledge_base_name="合成",
+            build_id="v",
+            item_id=key,
+            type_id=kind,
+            type_name=kind,
+            evidence=(evidence,),
+            **attrs,
+        )
+
+    nodes = [
+        item(i, "node", title=name, color_role="primary")
+        for i, name in enumerate(("起点", "中間", "終点"), 1)
+    ]
+    edges = [item(i, "edge", source_id=i, target_id=i + 1) for i in [1, 2]]
+    return SimpleNamespace(nodes=nodes, edges=edges, partial=False)
+
+
+@pytest.fixture
+def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    mock = Mock(side_effect=[{"objects": '[{"owner":"OWNER","name":"DEMO"}]'}, {"candidate": _SQL}])
+    monkeypatch.setattr(ai, "_fetch_one", mock)
+    return mock
+
+
+def _search(
+    graph: SimpleNamespace,
+    policy: ai.SelectAIPolicy | None = _POLICY,
+    reserve: Mock | None = None,
+    **overrides: object,
+) -> ai.SelectAIResult:
+    request = GraphSearchRequest.model_validate({"question": "起点からの経路", **overrides})
+    return ai.select_ai_search(Mock(), graph, request, policy=policy, reserve=reserve)
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("OWNER", "OTHER"),
+        ("DEMO", "demo"),
+        ("ITEM", "OTHER"),
+        ("LINK", "OTHER"),
+        ("ID", "OTHER"),
+        ("{0,2}", "{1,2}"),
+        ("{0,2}", "{0,3}"),
+        ("{0,2}", "*"),
+        ("WHERE", "OR"),
+        ("= 1", "= 0"),
+        ("= 1", "= 1 OR 1=1"),
+        ("DISTINCT", ""),
+        ("t.", "s."),
+        ("s.", "e."),
+        ("AS found", "AS other"),
+        ("SELECT", "/* x */ SELECT"),
+        ("]->", "]-"),
+        ("-[", "<-["),
+        ("e IS", "t IS"),
+        ("found))", "found)); SELECT 1"),
+    ],
+)
+def test_full_plan_only(old: str, new: str) -> None:
+    assert ai.parse_plan(_SQL.replace(old, new), _POLICY) is None
+
+
+def test_plan_direction_and_hard_limits() -> None:
+    reverse = _SQL.replace("-[", "<-[").replace("]->", "]-").replace("{0,2}", "{0,1}")
+    assert ai.parse_plan(reverse, _POLICY) == ai.TraversalPlan(root=1, hops=1, direction="in")
+    assert ai.parse_plan(_SQL, _POLICY.model_copy(update={"max_hops": 1})) is None
+    assert not ai.parse_plan(_SQL + " " * 8192, _POLICY)
+    with pytest.raises(ValidationError):
+        ai.SelectAIPolicy.model_validate({**_POLICY.model_dump(), "max_hops": 3})
+
+
+def test_bound_generation_only_and_verified_traversal(db: Mock) -> None:
+    reserve = Mock(return_value=True)
+    outcome = _search(_graph(), reserve=reserve)
+    assert outcome.fallback_reason is None and outcome.model_calls == 1
+    assert [n.label for n in outcome.result.nodes] == ["起点", "中間", "終点"]
+    assert [len(p.edges) for p in outcome.result.paths] == [1, 2]
+    reserve.assert_called_once_with()
+    assert db.call_count == 2
+    assert all(_SQL not in call.args[1] for call in db.call_args_list)
+    assert "action=>'showsql'" in db.call_args.args[1]
+    params = db.call_args.args[2]
+    assert params["profile_name"] == "MODEL"
+    assert "起点からの経路" in params["question"] and "ID は 1" in params["question"]
+    assert "合成本文" not in params["question"] and "中間" not in params["question"]
+
+
+def test_hidden_middle_cannot_be_reached(db: Mock) -> None:
+    graph = _graph()
+    graph.nodes.pop(1)
+    result = _search(graph, reserve=Mock(return_value=True))
+    assert result.fallback_reason is None
+    assert [n.label for n in result.result.nodes] == ["起点"]
+    assert not result.result.paths
+
+
+@pytest.mark.parametrize(
+    "option", ["disabled", "scope", "partial", "missing", "build", "type", "keyword", "hops"]
+)
+def test_unavailable_never_reserves_or_calls_db(db: Mock, option: str) -> None:
+    graph = _graph()
+    policy: ai.SelectAIPolicy | None = _POLICY
+    args: dict[str, object] = {}
+    if option == "disabled":
+        policy = None
+    elif option == "scope":
+        graph.edges[0].knowledge_base_id = "foreign"
+    elif option == "partial":
+        graph.partial = True
+    elif option == "missing":
+        graph.nodes.pop(0)
+    elif option == "build":
+        graph.nodes[0].build_id = "old"
+    elif option == "type":
+        graph.edges[0].type_id = "other"
+    elif option == "keyword":
+        args["strategy"] = "keyword"
+    else:
+        args["max_hops"] = 0
+    reserve = Mock(return_value=True)
+    if option == "build":
+        for item in graph.nodes + graph.edges:
+            item.build_id = "old"
+    result = _search(graph, policy, reserve, **args)
+    assert result.fallback_reason and result.model_calls == 0
+    reserve.assert_not_called()
+    db.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "reserve", [None, Mock(return_value=False), Mock(side_effect=RuntimeError)]
+)
+def test_reservation_required(db: Mock, reserve: Mock | None) -> None:
+    outcome = _search(_graph(), reserve=reserve)
+    assert outcome.fallback_reason == "budget" and outcome.model_calls == 0
+    assert db.call_count == 1
+
+
+@pytest.mark.parametrize("objects", ["[]", "not-json", '[{"owner":"OWNER","name":"OTHER"}]'])
+def test_profile_scope_mismatch_skips_generation(db: Mock, objects: str) -> None:
+    db.side_effect = [{"objects": objects}]
+    outcome = _search(_graph(), reserve=Mock(return_value=True))
+    assert outcome.fallback_reason == "unavailable" and outcome.model_calls == 0
+
+
+@pytest.mark.parametrize(
+    "response,reason",
+    [
+        ({"candidate": _SQL.replace("= 1", "= 2")}, "start"),
+        ({"candidate": _SQL + " extra"}, "plan"),
+        (RuntimeError("応答不明"), "generation"),
+    ],
+)
+def test_rejects_unmatched_starts_and_invalid_candidate_without_retry(
+    db: Mock, response: object, reason: str
+) -> None:
+    db.side_effect = [{"objects": '[{"owner":"OWNER","name":"DEMO"}]'}, response]
+    result = _search(_graph(), reserve=Mock(return_value=True))
+    assert result.fallback_reason == reason and result.model_calls == 1
+    assert result.result.strategy == "keyword" and db.call_count == 2
+
+
+@pytest.mark.parametrize("params", [{"direction": "in"}, {"max_hops": 1}])
+def test_request_limits_cannot_be_widened_by_model(db: Mock, params: dict[str, object]) -> None:
+    result = _search(_graph(), _POLICY, Mock(return_value=True), **params)
+    assert result.fallback_reason == "plan" and result.model_calls == 1
+
+
+@pytest.mark.parametrize("limit", [1, 30])
+def test_ambiguous_name_never_selects_an_arbitrary_root(db: Mock, limit: int) -> None:
+    graph = _graph()
+    graph.nodes[1].title = graph.nodes[0].title
+    result = _search(graph, reserve=Mock(return_value=True), limit=limit)
+    assert result.fallback_reason == "start" and not result.model_calls
+    db.assert_not_called()

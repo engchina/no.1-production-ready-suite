@@ -1,0 +1,189 @@
+"""Select AI の候補から一種類の経路計画だけを取り出す。生成文は実行しない。"""
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.clients.oracle import OracleConnectionProtocol, _fetch_one
+from app.rag.graph_search import AuthorizedGraph, _id, search_graph
+from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
+
+_Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{0,127}$")]
+Reason = Literal["disabled", "scope", "unavailable", "budget", "generation", "plan", "start"]
+
+
+class SelectAIPolicy(BaseModel):
+    """管理側で対応を確認した一つの公開版とプロパティグラフの設定。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+    enabled: bool = False
+    profile: _Identifier
+    owner: _Identifier
+    graph: _Identifier
+    vertex_label: _Identifier
+    edge_label: _Identifier
+    id_column: _Identifier
+    knowledge_base_id: str = Field(min_length=1)
+    build_id: str = Field(min_length=1)
+    node_type_id: str = Field(min_length=1)
+    edge_type_id: str = Field(min_length=1)
+    max_hops: int = Field(default=2, ge=1, le=2)
+
+
+class TraversalPlan(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+    root: int = Field(gt=0, lt=10**18)
+    hops: int = Field(ge=1, le=2)
+    direction: Literal["out", "in"]
+
+
+@dataclass(frozen=True)
+class SelectAIResult:
+    result: GraphSearchResult
+    fallback_reason: Reason | None
+    model_calls: int
+
+
+def parse_plan(sql: str, policy: SelectAIPolicy) -> TraversalPlan | None:
+    """単一の GRAPH_TABLE、整数起点、ラベル付き片方向、起点を含む有界探索に限定する。"""
+    if len(sql) > 8192 or not sql.isascii():
+        return None
+    alias = r"[a-zA-Z][a-zA-Z0-9_]{0,127}"
+    graph = f'"{policy.owner}"\\."{policy.graph}"'
+    vertex = f'"{policy.vertex_label}"'
+    edge = f'"{policy.edge_label}"'
+    column = f'"{policy.id_column}"'
+    pattern = (
+        rf"SELECT DISTINCT (?P<projection>{alias}) FROM GRAPH_TABLE *\( *{graph} "
+        rf"MATCH *\( *(?P<src>{alias}) IS {vertex} *\) *"
+        rf"(?P<left><-|-) *"
+        rf"\[ *(?P<edge>{alias}) IS {edge} *\] *(?P<right>->|-) *"
+        rf"\{{ *0 *, *(?P<hops>[12]) *\}} *\( *(?P<dst>{alias}) IS {vertex} *\) "
+        rf"WHERE (?P=src)\.{column} *= *(?P<root>[1-9][0-9]{{0,17}}) "
+        rf"COLUMNS *\( *(?P=dst)\.{column} AS (?P=projection) *\) *\)"
+    )
+    match = re.fullmatch(pattern, " ".join(sql.split()), re.ASCII)
+    if not match or len({match[k].upper() for k in ("src", "edge", "dst")}) != 3:
+        return None
+    arrows = match["left"], match["right"]
+    if arrows not in {("-", "->"), ("<-", "-")} or int(match["hops"]) > policy.max_hops:
+        return None
+    return TraversalPlan(
+        root=int(match["root"]),
+        hops=int(match["hops"]),
+        direction="out" if arrows[0] == "-" else "in",
+    )
+
+
+def _ready(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool:
+    # 利用者が指定したオブジェクトや、別の表が混ざるプロファイルは使わない。
+    row = _fetch_one(
+        connection,
+        """SELECT a.attribute_value AS objects
+        FROM user_cloud_ai_profiles p
+        JOIN user_cloud_ai_profile_attributes a ON a.profile_id=p.profile_id
+        JOIN user_property_graphs g ON g.graph_name=:graph_name
+        WHERE p.profile_name=:profile_name AND p.status='ENABLED'
+        AND USER=:owner_name AND SYS_CONTEXT('USERENV','CURRENT_SCHEMA')=USER
+        AND a.attribute_name='object_list'
+        AND NOT EXISTS (SELECT 1 FROM user_cloud_ai_profile_attributes x
+            WHERE x.profile_id=p.profile_id AND x.attribute_name NOT IN
+            ('provider','credential_name','region','model','object_list'))""",
+        {"profile_name": policy.profile, "graph_name": policy.graph, "owner_name": policy.owner},
+    )
+    return bool(
+        row and json.loads(str(row["objects"])) == [{"owner": policy.owner, "name": policy.graph}]
+    )
+
+
+def _generate(connection: OracleConnectionProtocol, profile: str, question: str) -> str:
+    row = _fetch_one(
+        connection,
+        """SELECT DBMS_CLOUD_AI.GENERATE(
+        prompt=>:question,profile_name=>:profile_name,action=>'showsql') AS candidate FROM dual""",
+        {"question": question, "profile_name": profile},
+    )
+    return str(row["candidate"]) if row else ""
+
+
+def select_ai_search(
+    connection: OracleConnectionProtocol,
+    graph: AuthorizedGraph,
+    request: GraphSearchRequest,
+    *,
+    policy: SelectAIPolicy | None = None,
+    reserve: Callable[[], bool] | None = None,
+) -> SelectAIResult:
+    """一回分の費用が承認された場合だけ生成し、現在の検索候補の範囲で探索する。"""
+    calls = 0
+
+    def fallback(reason: Reason) -> SelectAIResult:
+        return SelectAIResult(search_graph(graph, request), reason, calls)
+
+    if not policy or not policy.enabled or request.strategy != "auto":
+        return fallback("disabled")
+    if (
+        graph.partial
+        or not graph.nodes
+        or request.mode != "question"
+        or not request.question
+        or not request.max_hops
+        or any(
+            item.knowledge_base_id != policy.knowledge_base_id or item.build_id != policy.build_id
+            for item in (*graph.nodes, *graph.edges)
+        )
+        or any(n.type_id != policy.node_type_id for n in graph.nodes)
+        or any(e.type_id != policy.edge_type_id for e in graph.edges)
+    ):
+        return fallback("scope")
+    # 生成前に、同じ要求の名前で一致した起点候補を固定する。生成結果から候補を増やさない。
+    roots = search_graph(graph, request.model_copy(update={"mode": "entity", "max_hops": 0}))
+    allowed = {node.id for node in roots.nodes if "entity" in node.ranks}
+    candidates = [node.item_id for node in graph.nodes if _id(node, "n", node.item_id) in allowed]
+    if roots.truncated or len(candidates) != 1 or not 0 < candidates[0] < 10**18:
+        return fallback("start")
+    # 同名の候補の選択はモデルに任せない。原文・周辺の実体・アクセス範囲も渡さない。
+    prompt = f"""## Step 1: 質問から経路を読み取る
+質問にある起点の {policy.id_column} は {candidates[0]} です。関係の向きと段数を読み取ってください。
+
+## Step 2: 利用者の質問
+{json.dumps(request.question, ensure_ascii=False)}
+
+## Step 3: 到達先の識別子を求める
+- 起点自身を含め、指定の方向にたどれる実体の {policy.id_column} だけを重複なく求めてください。
+- 段数の指定がないときは最大 {min(request.max_hops, policy.max_hops)} 段とします。"""
+    try:
+        ready = _ready(connection, policy)
+    except Exception:
+        return fallback("unavailable")
+    if not ready:
+        return fallback("unavailable")
+    try:
+        approved = reserve is not None and reserve() is True
+    except Exception:
+        return fallback("budget")
+    if not approved:
+        return fallback("budget")
+    calls = 1
+    try:
+        sql = _generate(connection, policy.profile, prompt)
+    except Exception:
+        return fallback("generation")
+    plan = parse_plan(sql, policy)
+    if (
+        not plan
+        or plan.hops > request.max_hops
+        or request.direction not in ("both", plan.direction)
+    ):
+        return fallback("plan")
+    root = _id(graph.nodes[0], "n", plan.root)
+    if root not in allowed:
+        return fallback("start")
+    traversal = request.model_copy(
+        update={"node_id": root, "direction": plan.direction, "max_hops": plan.hops}
+    )
+    return SelectAIResult(search_graph(graph, traversal, operation="neighbors"), None, calls)
