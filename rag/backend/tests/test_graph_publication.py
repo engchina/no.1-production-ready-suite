@@ -195,3 +195,29 @@ def test_no_approved_entities_does_not_erase_existing_graph(setup: SimpleNamespa
     with pytest.raises(BuildConflict):
         setup.call()
     setup.write.assert_not_called()
+
+
+def test_first_publication_initializes_the_head(setup: SimpleNamespace) -> None:
+    setup.snapshot.generation = setup.candidate["expected_generation"] = 0
+    assert setup.call() == "PUBLISHED"
+    assert setup.update.call_count == 1
+    assert "INSERT INTO rag_kb_graph_heads" in setup.control.call_args.args[1]
+    assert setup.control.call_args.args[2] == {"kb": "kb", "job": "job", "actor": "publisher"}
+
+
+@pytest.mark.parametrize("current", [True, False])
+def test_only_current_publication_can_be_replayed(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, current: bool
+) -> None:
+    setup.jobs.get.side_effect = [SimpleNamespace(state="PUBLISHED")]
+    monkeypatch.setattr(
+        publication, "_fetch_one", Mock(return_value={"generation": 1} if current else None)
+    )
+    if current:
+        assert setup.call() == "PUBLISHED"
+    else:
+        with pytest.raises(BuildConflict):
+            setup.call()
+    setup.write.assert_not_called()
+    setup.update.assert_not_called()
+    setup.jobs._event.assert_not_called()
