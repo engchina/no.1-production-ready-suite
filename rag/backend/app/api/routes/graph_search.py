@@ -5,8 +5,15 @@ from collections.abc import Callable
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.api.errors import (
+    DatabaseReadFailedError,
+    DatabaseReadTimeoutError,
+    DatabaseUnavailableError,
+)
+from app.clients import graph_vectors
 from app.clients.graph_adjacency import adjacency, pgq_available
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
+from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
@@ -27,6 +34,7 @@ class ScopeItem(BaseModel):
 
 
 class GraphScope(BaseModel):
+    vector: bool = False
     knowledge_bases: list[ScopeItem]
 
 
@@ -48,10 +56,11 @@ async def _read[T](operation: Callable[[OracleConnectionProtocol], T]) -> ApiRes
 async def profile_scope(profile_id: str) -> ApiResponse[GraphScope]:
     return await _read(
         lambda conn: GraphScope(
+            vector=get_settings().graph_vector_enabled,
             knowledge_bases=[
                 ScopeItem(id=key, name=name, select_ai=capable(conn, key))
                 for key, name in get_profile_scope(conn, profile_id).items()
-            ]
+            ],
         )
     )
 
@@ -91,6 +100,10 @@ async def _explore(
     if operation == "paths" and not (request.source_id and request.target_id):
         raise HTTPException(422, "起点と終点を選択してください。")
 
+    if request.strategy in ("vector", "hybrid"):
+        if kb is not None or operation != "search" or request.mode != "question":
+            raise HTTPException(422, "検索・回答プロファイルの質問で指定してください。")
+        return await _semantic(request)
     if request.strategy == "select_ai":
         if kb is not None or operation != "search" or request.mode != "question":
             raise HTTPException(422, "検索・回答プロファイルの質問で指定してください。")
@@ -183,3 +196,77 @@ async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
         return search_graph(current, request).model_copy(update={"fallback_reason": reason})
 
     return await _read(finalize)
+
+
+async def _semantic(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
+    settings = get_settings()
+    model = settings.oci_genai_embedding_model.strip()
+
+    def load(
+        conn: OracleConnectionProtocol,
+    ) -> tuple[list[str], AuthorizedGraph, tuple[graph_vectors.VectorSource, ...]]:
+        keys = _resolve(conn, request, None)
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+        targets = graph_vectors.sources(conn, graph, model) if settings.graph_vector_enabled else ()
+        if keys != _resolve(conn, request, None):
+            raise KeyError
+        return keys, graph, targets
+
+    initial = await _read(load)
+    assert initial.data is not None
+    keys, graph, targets = initial.data
+    vector: list[float] = []
+    if targets:
+        try:
+            vector = (
+                await OciGenAiClient(settings).embed([request.question], input_type="SEARCH_QUERY")
+            )[0]
+        except Exception:
+            vector = []
+
+    def fallback(conn: OracleConnectionProtocol) -> GraphSearchResult:
+        # ベクトル表の読取に失敗した接続の結果を再利用しない。
+        allowed = _resolve(conn, request, None)
+        visible = load_authorized_graph(conn, knowledge_base_ids=allowed)
+        if allowed != _resolve(conn, request, None):
+            raise KeyError
+        return search_graph(visible, request).model_copy(update={"fallback_reason": "vector_read"})
+
+    def finalize(conn: OracleConnectionProtocol) -> GraphSearchResult:
+        current_keys, current, live = load(conn)
+        if not get_settings().graph_vector_enabled:
+            reason = "disabled"
+        elif (
+            current_keys != keys
+            or current != graph
+            or targets != live
+            or model != get_settings().oci_genai_embedding_model.strip()
+        ):
+            reason = "changed"
+        elif not targets:
+            reason = "incompatible"
+        elif not vector:
+            reason = "embedding"
+        else:
+            try:
+                ranking = graph_vectors.ranks(
+                    conn,
+                    current,
+                    targets,
+                    vector,
+                    dimension=settings.oci_genai_embedding_dim,
+                    minimum=settings.rag_min_similarity,
+                    limit=settings.rag_retrieval_query_limit,
+                    weights=settings.rag_rrf_method_ratio,
+                    k=settings.rag_rrf_k,
+                )
+            except (ValueError, OverflowError):
+                reason = "incompatible"
+            else:
+                return search_graph(current, request, ranking=ranking)
+        return search_graph(current, request).model_copy(update={"fallback_reason": reason})
+
+    try:
+        return await _read(finalize)
+    except (DatabaseReadFailedError, DatabaseReadTimeoutError, DatabaseUnavailableError):
+        return await _read(fallback)

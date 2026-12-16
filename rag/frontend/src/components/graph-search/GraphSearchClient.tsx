@@ -23,7 +23,7 @@ export function GraphSearchClient() {
   const profile = profiles.data?.items.find((p) => p.id === profileId);
   const scope = useQuery({
     queryKey: ["graph-scope", profileId], enabled: !!profile, retry: false, refetchOnWindowFocus: "always",
-    queryFn: ({ signal }) => request<{ knowledge_bases: { id: string; name: string; select_ai?: boolean }[] }>(
+    queryFn: ({ signal }) => request<{ vector?: boolean; knowledge_bases: { id: string; name: string; select_ai?: boolean }[] }>(
       `/api/graph/profiles/${encodeURIComponent(profileId)}/scope`, { signal }),
   });
   const kbs = scope.data?.knowledge_bases ?? [];
@@ -51,8 +51,8 @@ export function GraphSearchClient() {
               onValueChange={setKb} />)}
         {profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />}
       </CardContent></Card>
-      {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, selectAi, kbs.map((k) => k.id)])}
-        scope={{ profileId, selectAi, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
+      {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, selectAi, scope.data.vector, kbs.map((k) => k.id)])}
+        scope={{ profileId, selectAi, vector: scope.data.vector, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
     </PageBody>
   </>;
 }
@@ -71,7 +71,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   const screen = useGraphFullscreen();
   const [showForm, setShowForm] = useState(false);
   const [mode, setMode] = useState<"question" | "entity">("question");
-  const [strategy, setStrategy] = useState<"auto" | "keyword" | "sql" | "pgq" | "select_ai">("auto");
+  const [strategy, setStrategy] = useState<"auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai">("auto");
   const [query, setQuery] = useState("");
   const [layers, setLayers] = useState<Layers>();
   const [lastSearch, setLastSearch] = useState<Operation>();
@@ -93,11 +93,11 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   });
   const usePlan = scope.selectAi && mode === "question";
   const previous = search.variables?.op === "search" ? search.variables : lastSearch;
-  const paid = previous?.op === "search" && previous.strategy === "select_ai";
+  const paid = previous?.op === "search" && ["vector", "hybrid", "select_ai"].includes(previous.strategy);
   function submit(browse: boolean) {
     if (search.isPending || (!browse && !query.trim())) return;
     search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy: browse ? "auto" : strategy });
-    if (strategy === "select_ai") setStrategy("auto");
+    if (["vector", "hybrid", "select_ai"].includes(strategy)) setStrategy("auto");
   }
   return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className="min-w-0 space-y-3">
     {screen.full && <div className="pr-graph-screen-bar">
@@ -113,10 +113,14 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
           <SelectField id="graph-strategy" width="sm" label={t("graph.strategy")} value={strategy} onValueChange={setStrategy}
             options={[{ value: "auto", label: t("graph.auto") }, { value: "keyword", label: t("graph.keyword") },
               { value: "sql", label: t("graph.sql") }, { value: "pgq", label: t("graph.pgq") },
+              ...(scope.vector && mode === "question" ? [
+                { value: "vector" as const, label: t("graph.vector") },
+                { value: "hybrid" as const, label: t("graph.hybrid") }] : []),
               ...(usePlan ? [{ value: "select_ai" as const, label: t("graph.select_ai") }] : [])]} />
           <Button type="button" variant="secondary" icon={Network} disabled={search.isPending} onClick={() => submit(true)}>{t("graph.browse")}</Button>
         </div>
         {(strategy === "sql" || strategy === "pgq") && <p className="text-sm text-fg-muted">{t("graph.fixedHint")}</p>}
+        {(strategy === "vector" || strategy === "hybrid") && <Banner severity="warning" title={t("graph.embeddingCost")} />}
         {strategy === "select_ai" && <Banner severity="warning" title={t("graph.cost")} />}
         <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={!query.trim()}
           onClick={() => submit(false)}>{t("search.button")}</Button>}>

@@ -194,3 +194,22 @@ test("固定の SQL と SQL/PGQ ではモデルを選ばず検索する", async 
     await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
   }
 });
+
+test("ベクトルと併用検索は質問ごとに選び直す", async ({ page }) => {
+  const { calls } = await setupGraphSearch(page);
+  await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({ json: apiEnvelope({
+    vector: true, knowledge_bases: [{ id: "kb-A", name: "ナレッジベース A" }],
+  }) }));
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("合成の質問");
+  for (const [name, value] of [["ベクトル", "vector"], ["ベクトル＋キーワード", "hybrid"]]) {
+    await page.locator("#graph-strategy").click();
+    await page.getByRole("option", { name, exact: true }).click();
+    await expect(page.getByText(/埋め込みモデルに送ります/)).toBeVisible();
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await expect.poll(() => calls.at(-1)?.body.strategy).toBe(value);
+    await expect(page.getByText(/埋め込みモデルに送ります/)).toHaveCount(0);
+    await expect(page.locator("#graph-strategy")).toContainText("自動");
+  }
+});

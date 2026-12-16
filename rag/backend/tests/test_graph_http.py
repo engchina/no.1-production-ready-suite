@@ -218,3 +218,69 @@ def test_fixed_sql_paths(client: TestClient, monkeypatch: pytest.MonkeyPatch) ->
         result = client.post("/graph/search", json=body).json()["data"]
         assert result["strategy"] == method and result["nodes"]
         assert client.post("/graph/search", json={**body, "mode": "browse"}).status_code == 422
+
+
+@pytest.mark.parametrize("case", ["off", "bad_model", "revoked", "error", "db", "revoked_db", "ok"])
+def test_vector_request(client: TestClient, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    from app.clients import graph_vectors
+    from app.config import get_settings
+    from app.rag.graph_search import VectorRanking
+
+    settings = get_settings().model_copy(update={"graph_vector_enabled": case != "off"})
+    monkeypatch.setattr(api, "get_settings", lambda: settings)
+    monkeypatch.setattr(
+        api,
+        "check_question_text",
+        AsyncMock(return_value=Mock(allowed=True, sanitized_text="合成a", backend_degraded=False)),
+    )
+
+    async def embed(texts: list[str], input_type: str) -> list[list[float]]:
+        assert texts == ["合成a"] and input_type == "SEARCH_QUERY"
+        if case == "revoked":
+            monkeypatch.setattr(api, "get_profile_scope", lambda c, p: {})
+        if case == "error":
+            raise TimeoutError
+        return [[1.0, 0.0]]
+
+    fake = AsyncMock(side_effect=embed)
+    monkeypatch.setattr(api, "OciGenAiClient", lambda settings: Mock(embed=fake))
+    monkeypatch.setattr(
+        graph_vectors,
+        "sources",
+        Mock(
+            return_value=()
+            if case == "bad_model"
+            else (graph_vectors.VectorSource("a", "build", "g"),)
+        ),
+    )
+    rank = Mock(return_value=VectorRanking({}, {}, (1.0, 1.0), 60))
+    if case in ("db", "revoked_db"):
+
+        def fail(*args: Any, **kwargs: Any) -> None:
+            if case == "revoked_db":
+                monkeypatch.setattr(api, "get_profile_scope", lambda c, p: {})
+            raise RuntimeError("ベクトルを読み取れません")
+
+        rank.side_effect = fail
+    monkeypatch.setattr(graph_vectors, "ranks", rank)
+    result = client.post(
+        "/graph/search",
+        json={"profile_id": "p", "question": "送信しない値", "strategy": "hybrid", "kb_ids": ["a"]},
+    )
+    assert fake.await_count == int(case not in ("off", "bad_model"))
+    assert rank.call_count == int(case in ("ok", "db", "revoked_db"))
+    if case in ("revoked", "revoked_db"):
+        assert result.status_code == 404
+        return
+    data = result.json()["data"]
+    assert data["strategy"] == ("hybrid" if case == "ok" else "keyword")
+    assert (
+        data["fallback_reason"]
+        == {
+            "off": "disabled",
+            "bad_model": "incompatible",
+            "error": "embedding",
+            "db": "vector_read",
+            "ok": None,
+        }[case]
+    )
