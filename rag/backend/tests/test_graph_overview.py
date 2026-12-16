@@ -106,3 +106,43 @@ def test_old_publication_with_no_snapshot_distinguishes_unknown_from_zero(
     assert result.publication == "manual" and result.change_reasons == ["CONFIG", "MANIFEST"]
     assert result.published is not None and result.published.node_count is None
     assert result.changed_count is None
+
+
+def test_saved_snapshot_returns_additions_and_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    jobs = Mock()
+
+    def preview(*, capture: list[dict[str, object]] | None = None) -> object:
+        if capture is not None:
+            capture.extend([_row("a"), _row("b")])
+        return snapshot
+
+    snapshot = Mock(
+        document_count=2, ready_count=2, generation=1, config_revision=1, manifest_digest="current"
+    )
+    jobs.preview.side_effect = preview
+    config = Mock(revision=1)
+    config.config.publication = "manual"
+    monkeypatch.setattr(service, "_settings", Mock(return_value=config))
+    monkeypatch.setattr(
+        service,
+        "_fetch_one",
+        Mock(
+            side_effect=[
+                {"revision": 1},
+                None,
+                {
+                    "build_id": "b",
+                    "generation": 1,
+                    "config_revision": 1,
+                    "published_at": datetime.now(UTC),
+                    "usage_json": {"member_digests": member_digests([_row("a")])},
+                    "manifest_digest": "old",
+                },
+                {"nodes": 2, "edges": 1},
+            ]
+        ),
+    )
+    result = service.overview(jobs)
+    assert result.change_reasons == ["MEMBERSHIP"] and result.added_count == 1
+    assert result.published and result.published.document_count == 1
+    assert (result.published.node_count, result.published.edge_count) == (2, 1)
