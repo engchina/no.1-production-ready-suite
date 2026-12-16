@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from itertools import groupby
 
@@ -24,8 +24,10 @@ from app.clients.oracle import (
     _with_tenant_bind,
 )
 from app.rag.graph_aliases import verified
+from app.rag.graph_search import _id
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
 from app.schemas.graph_governance import GraphEdit, VerifiedIdentifier
+from app.schemas.graph_search import DescriptionRange
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,7 @@ class _Item:
     type_id: str | None
     type_name: str | None
     evidence: tuple[Evidence, ...]
+    description_range: DescriptionRange | None = field(default=None, kw_only=True, repr=False)
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,21 @@ class AuthorizedGraph:
     nodes: tuple[AuthorizedNode, ...]
     edges: tuple[AuthorizedEdge, ...]
     partial: bool
+
+
+def _description(item: _Item, edit: GraphEdit) -> DescriptionRange | None:
+    # 自由記述の訂正には出典の指定がない。完全一致する原文の範囲だけを返す。
+    if not edit.description or not edit.description.strip():
+        return None
+    for ref in item.evidence:
+        start = ref.text.find(edit.description)
+        if start >= 0:
+            return DescriptionRange(
+                source_id=_id(item, "s", ref.document_id, ref.chunk_set_id, ref.chunk_id),
+                start=start,
+                end=start + len(edit.description),
+            )
+    return None
 
 
 def get_profile_scope(
@@ -347,6 +365,10 @@ def _read(
                         and row.get("edit_json") is None
                     ),
                 )
+                if edit.description:
+                    nodes[key] = replace(
+                        nodes[key], description_range=_description(nodes[key], edit)
+                    )
                 if edit.alias_proofs:
                     node = nodes[key]
                     try:
@@ -381,6 +403,10 @@ def _read(
                             mapping=row.get("edge_origin") == "mapping",
                         )
                     )
+                    if edit.description:
+                        edges[-1] = replace(
+                            edges[-1], description_range=_description(edges[-1], edit)
+                        )
     current = _head(connection, kb)
     if (
         not current

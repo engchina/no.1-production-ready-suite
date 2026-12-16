@@ -26,7 +26,7 @@ from app.db_read_failures import read_or_raise
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_pages import page
 from app.rag.graph_plan import capable, generate, policy_for
-from app.rag.graph_search import search_graph
+from app.rag.graph_search import _id, search_graph
 from app.rag.input_guardrail import check_question_text
 from app.rag.observability import new_trace_id
 from app.rag.pipeline import BASIC_FLOW
@@ -282,6 +282,25 @@ async def _retrieve(
     return response
 
 
+def _details(graph: AuthorizedGraph, result: GraphSearchResult) -> GraphSearchResult:
+    # 詳細は閲覧画面だけに添える。順位、回答、エクスポートには渡さない。
+    if graph.partial or result.partial:
+        return result
+    visible = {row.id: row for row in (*result.nodes, *result.edges)}
+    sources = {ref.id for ref in result.evidence}
+    ranges = {}
+    for kind, items in (("n", graph.nodes), ("e", graph.edges)):
+        for item in items:
+            span = getattr(item, "description_range", None)
+            if span is None:
+                continue
+            key = _id(item, kind, item.item_id)
+            row = visible.get(key)
+            if row and span.source_id in row.evidence_ids and span.source_id in sources:
+                ranges[key] = span
+    return result.model_copy(update={"description_ranges": ranges})
+
+
 async def _execute_search(
     request: GraphSearchRequest, operation: Operation, kb: str | None
 ) -> ApiResponse[GraphSearchResult]:
@@ -313,7 +332,7 @@ async def _execute_search(
         if fixed:
             result = result.model_copy(update={"strategy": request.strategy})
         _verify_snapshot(conn, request, kb, keys, snapshot)
-        return result
+        return _details(snapshot, result)
 
     return await _read(run)
 
@@ -379,16 +398,15 @@ async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
         if current_keys != keys or current != graph or policy != policy_for(current_keys):
             reason = "changed"
         elif outcome is not None:
+            result = _details(current, outcome.result)
             if outcome.fallback_reason:
-                return outcome.result.model_copy(
-                    update={"fallback_reason": outcome.fallback_reason}
-                )
-            return outcome.result.model_copy(update={"strategy": "select_ai"})
+                return result.model_copy(update={"fallback_reason": outcome.fallback_reason})
+            return result.model_copy(update={"strategy": "select_ai"})
         else:
             reason = failure
         result = search_graph(current, request).model_copy(update={"fallback_reason": reason})
         _verify_snapshot(conn, request, None, current_keys, current)
-        return result
+        return _details(current, result)
 
     return await _read(finalize)
 
@@ -427,7 +445,7 @@ async def _semantic(request: GraphSearchRequest) -> ApiResponse[GraphSearchResul
             update={"fallback_reason": "vector_read"}
         )
         _verify_snapshot(conn, request, None, allowed, visible)
-        return result
+        return _details(visible, result)
 
     def finalize(conn: OracleConnectionProtocol) -> GraphSearchResult:
         current_keys, current, live = load(conn)
@@ -462,10 +480,10 @@ async def _semantic(request: GraphSearchRequest) -> ApiResponse[GraphSearchResul
             else:
                 result = search_graph(current, request, ranking=ranking)
                 _verify_snapshot(conn, request, None, current_keys, current)
-                return result
+                return _details(current, result)
         result = search_graph(current, request).model_copy(update={"fallback_reason": reason})
         _verify_snapshot(conn, request, None, current_keys, current)
-        return result
+        return _details(current, result)
 
     try:
         return await _read(finalize)

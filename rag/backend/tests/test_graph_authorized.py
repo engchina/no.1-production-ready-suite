@@ -292,3 +292,53 @@ def test_proven_aliases_are_separated_and_checked_again(db: Mock) -> None:
     ]
     node = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"]).nodes[0]
     assert not node.aliases and not node.document_aliases
+
+
+@pytest.mark.parametrize("scope", ["A", None])
+async def test_published_description_ranges_are_exclusive_to_current_ui_results(
+    db: Mock, monkeypatch: pytest.MonkeyPatch, scope: str | None
+) -> None:
+    from collections.abc import Callable
+
+    from app.api.routes import graph_search as routes
+    from app.rag.graph_search import search_graph
+    from app.schemas.common import ApiResponse
+    from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
+
+    raw = "𠮷の合成原文"
+    node = _row(
+        1,
+        chunk_text=raw,
+        text_sha256=sha256(raw.encode()).hexdigest(),
+        edit_json={"description": "合成原文"},
+    )
+    other = _row(2, chunk_id="other", edit_json={"description": "出典にない記述"})
+    edge = _row(3, chunk_id="edge", source_id=1, target_id=2, edit_json={"description": "原文"})
+
+    async def read(
+        operation: Callable[[Mock], GraphSearchResult],
+    ) -> ApiResponse[GraphSearchResult]:
+        return ApiResponse(data=operation(db))
+
+    monkeypatch.setattr(routes, "_read", read)
+    monkeypatch.setattr(routes, "_resolve", lambda *_: ["A"])
+    db.rows.side_effect = [[node, other], [edge]] * 3
+    req = GraphSearchRequest(mode="browse", profile_id=None if scope else "p")
+    graph = auth.load_authorized_graph(db, knowledge_base_ids=["A"])
+    plain = search_graph(graph, req)
+    assert not plain.description_ranges
+    result = (await routes._explore(req, "search", scope)).data
+    assert result is not None
+    assert "出典にない記述" not in result.model_dump_json()
+    assert set(result.description_ranges) == {result.nodes[0].id, result.edges[0].id}
+    sources = {ref.id: ref.text for ref in result.evidence}
+    for span in result.description_ranges.values():
+        assert sources[span.source_id][span.start : span.end] in ("合成原文", "原文")
+    assert result.description_ranges[result.nodes[0].id].start == 2
+    assert not routes._details(graph, plain.model_copy(update={"evidence": []})).description_ranges
+    assert not routes._details(graph, plain.model_copy(update={"partial": True})).description_ranges
+
+    # 読み出し中に訂正が取り消された場合、名前と型が同じでも旧版を返さない。
+    db.rows.side_effect = [[node, other], [edge], [{**node, "edit_json": None}, other], [edge]]
+    with pytest.raises(KeyError):
+        await routes._explore(req, "search", scope)
