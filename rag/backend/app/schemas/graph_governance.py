@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+MAPPING_ACTOR = "graph-relation-map"
 ItemKey = Annotated[str, StringConstraints(pattern=r"^[ne]_[0-9a-f]{64}$")]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 
@@ -93,6 +94,7 @@ class Governance(BaseModel):
     kind: Literal["node", "edge"]
     manual: bool = False
     directed: bool = True
+    ai_suggested: bool = False
     relation_label: str | None = None
     source_label: str | None = None
     target_label: str | None = None

@@ -105,9 +105,16 @@ def overview(jobs: GraphJobs) -> GraphOverview:
             """SELECT
             (SELECT COUNT(*) FROM rag_kb_graph_nodes
               WHERE knowledge_base_id=:kb AND build_id=:id) AS nodes,
-            (SELECT COUNT(*) FROM rag_kb_graph_edges
-              WHERE knowledge_base_id=:kb AND build_id=:id
-                AND NOT JSON_EXISTS(edge_json,'$.review')) AS edges
+            (SELECT COUNT(*) FROM rag_kb_graph_edges g
+              WHERE g.knowledge_base_id=:kb AND g.build_id=:id
+                AND NOT JSON_EXISTS(g.edge_json,'$.review')
+                AND (NOT JSON_EXISTS(g.edge_json,'$.suggestion') OR (
+                  SELECT CASE WHEN JSON_VALUE(e.edit_json,'$.type_id') IS NOT NULL
+                       AND JSON_VALUE(e.edit_json,'$.hidden')='false' THEN 1 ELSE 0 END
+                  FROM rag_kb_graph_edits e WHERE e.knowledge_base_id=g.knowledge_base_id
+                    AND e.build_id=g.build_id AND e.item_kind='e' AND e.item_id=g.edge_id
+                    AND e.state='PUBLISHED' ORDER BY e.revision DESC FETCH FIRST 1 ROW ONLY
+                )=1)) AS edges
             FROM dual""",
             {"kb": kb, "id": published.build_id},
         )

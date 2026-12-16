@@ -7,6 +7,8 @@ from typing import Literal
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field
 
+RELATION_MAPPING_LIMIT = 24
+
 BuildState = Literal[
     "QUEUED", "RUNNING", "CANCELLING", "REVIEW", "PUBLISHED", "FAILED", "CANCELLED", "STALE"
 ]
@@ -28,6 +30,11 @@ class GraphBuild(BaseModel):
     error_code: str | None
     actual_amount: float | None
     currency: str | None
+    relation_mapping_calls: Literal[0, 1] = 0
+    relation_mapping_status: Literal[
+        "NOT_REQUESTED", "NO_CANDIDATES", "PROPOSED", "NO_MATCH", "FAILED", "REDACTED"
+    ] = "NOT_REQUESTED"
+    relation_mapping_proposed: int = 0
 
 
 class FullBuild(BaseModel):
@@ -38,6 +45,7 @@ class FullBuild(BaseModel):
 
 class BuildConfirmation(FullBuild):
     policy_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    accept_relation_mapping: bool = Field(default=False, strict=True)
     accept_unknown_cost: bool = Field(default=False, strict=True)
     request_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
     manifest_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -53,6 +61,8 @@ class GraphEstimate(BaseModel):
     manifest_digest: str
     generation: int
     policy_digest: str | None = None
+    relation_mapping_max_candidates: int = Field(default=0, ge=0, le=RELATION_MAPPING_LIMIT)
+    relation_mapping_max_calls: Literal[0, 1] = 0
     extraction_model: str | None = None
     embedding_model: str | None = None
     input_characters: int | None = None

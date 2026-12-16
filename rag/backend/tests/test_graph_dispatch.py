@@ -51,7 +51,12 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(graph_limits, "database_ready", ready)
     jobs = Mock(kb_id="kb", active=True)
     config = SimpleNamespace(
-        extraction_model_ref=None, embedding_model_ref=None, publication="manual", digest="d"
+        extraction_model_ref=None,
+        embedding_model_ref=None,
+        publication="manual",
+        digest="d",
+        map_relations=True,
+        relation_types=(),
     )
     fetch = Mock(return_value={"revision": 1})
     monkeypatch.setattr(gate, "get_settings", lambda: settings)
@@ -63,6 +68,17 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     first = gate.execution(jobs)
     assert first and not first.automatic
     assert "dummy_credential" not in str(first.summary())
+    config.relation_types = ("r",)
+    fetch.side_effect = [{"revision": 1}, None]
+    assert gate.execution(jobs) is None
+    fetch.side_effect = None
+    mapped = gate.execution(jobs)
+    assert mapped and mapped.relation_mapping_max_calls == 1 and mapped.digest != first.digest
+    trial = gate.execution(jobs, trial="suggestions")
+    assert trial and not trial.relation_mapping_max_calls
+    assert trial.summary()["relation_mapping_max_candidates"] == 0
+    assert mapped.summary()["relation_mapping_max_candidates"] == 24
+    config.relation_types = ()
     settings.graph_generation_model = "m3"
     second = gate.execution(jobs)
     assert second and second.digest != first.digest
