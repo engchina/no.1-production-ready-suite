@@ -115,6 +115,7 @@ from app.rag.cross_references import (
     expand_abbreviation_specs,
     extract_references,
     is_file_name_reference,
+    may_have_article_alias,
     reference_targets,
     resolve_reference_specs,
     same_document_title,
@@ -327,6 +328,9 @@ class _SearchState:
     entity_attempts: dict[tuple[str, ...], dict[str, object]] = field(default_factory=dict)
     # 取込で参照先を解決していない chunk の参照先(#1382。chunk_id ごと)と、その解決に使う
     # 文書の見出しの列((document_id, chunk_set_id) ごと。1 回の回答で 1 回だけ読む)。
+    reference_declarations: dict[tuple[str, str, str], list[RetrievedChunk]] = field(
+        default_factory=dict
+    )
     query_reference_targets: dict[str, list[ReferenceTarget]] = field(default_factory=dict)
     reference_section_indexes: dict[tuple[str, str], SectionIndex] = field(default_factory=dict)
     # 他の文書への参照の文書名に合う文書((範囲, 文書名の比較形) ごと。当たり方の順。#1400)。
@@ -2341,19 +2345,14 @@ class AnswerEngine:
         reserve = _reference_generation_reserve_seconds(self._settings)
         # 再確認に失敗した候補が通常の参照のキャッシュに残らないようにする。
         candidate = _SearchState(deadline=state.deadline)
-        declarations: dict[tuple[str, str], list[RetrievedChunk]] = {}
 
         async def links(source: RetrievedChunk) -> list[ReferenceTarget]:
             targets = await self._anchor_reference_targets(scope, candidate, source)
             version = str(source.metadata.get("chunk_set_id") or "")
             if not version or not any(t.kind != "document" for t in targets):
                 return targets
-            key = (source.document_id, version)
-            if key not in declarations:
-                declarations[key] = await self._oracle.retrieval_alias_declarations(
-                    scope, document_id=source.document_id, chunk_set_id=version
-                )
-            return bind_declarations(source, targets, declarations[key])
+            rows = await self._reference_declarations(scope, candidate, source)
+            return bind_declarations(source, targets, rows)
 
         async def read(source: RetrievedChunk, target: ReferenceTarget) -> list[RetrievedChunk]:
             if not source.metadata.get("chunk_set_id"):
@@ -2989,6 +2988,37 @@ class AnswerEngine:
         for key in keys:
             state.reference_document_rows[(scope_key, key)] = found.get(key, [])
 
+    async def _reference_declarations(
+        self, scope: dict[str, str], state: _SearchState, anchor: RetrievedChunk
+    ) -> list[RetrievedChunk]:
+        version = str(anchor.metadata.get("chunk_set_id") or "")
+        if not version:
+            return []
+        key = (json.dumps(scope, sort_keys=True), anchor.document_id, version)
+        if key not in state.reference_declarations:
+            if _reference_deadline_short(
+                state, _reference_generation_reserve_seconds(self._settings)
+            ):
+                raise TimeoutError("略称の確認に必要な時間がありません。")
+            state.reference_declarations[key] = await self._oracle.retrieval_alias_declarations(
+                scope, document_id=anchor.document_id, chunk_set_id=version
+            )
+        return state.reference_declarations[key]
+
+    async def _bind_declared_targets(
+        self,
+        scope: dict[str, str],
+        state: _SearchState,
+        anchor: RetrievedChunk,
+        targets: list[ReferenceTarget],
+    ) -> list[ReferenceTarget]:
+        if not any(t.declared_alias for t in targets):
+            return targets
+        from app.rag.reference_graph import bind_marked
+
+        rows = await self._reference_declarations(scope, state, anchor)
+        return bind_marked(anchor, targets, rows)
+
     async def _anchor_reference_targets(
         self, scope: dict[str, str], state: _SearchState, anchor: RetrievedChunk
     ) -> list[ReferenceTarget]:
@@ -3001,11 +3031,16 @@ class AnswerEngine:
         印のある chunk でも、本文の文書名だけの参照(#1400)が印に無ければ足す(#1400 より前の取込)。
         """
         metadata = anchor.metadata
-        if (
-            REFERENCE_TARGETS_KEY in metadata
-            and metadata.get(REFERENCE_RESOLUTION_VERSION_KEY) == REFERENCE_RESOLUTION_VERSION
+        if REFERENCE_TARGETS_KEY in metadata and (
+            metadata.get(REFERENCE_RESOLUTION_VERSION_KEY) == REFERENCE_RESOLUTION_VERSION
+            or (
+                metadata.get(REFERENCE_RESOLUTION_VERSION_KEY) == "unique-v3"
+                and not may_have_article_alias(anchor.text)
+            )
         ):
-            stored = reference_targets(metadata)
+            stored = await self._bind_declared_targets(
+                scope, state, anchor, reference_targets(metadata)
+            )
             extra = _document_name_targets(anchor, stored)
             if extra:
                 # 本文から足した参照がある起点(診断の resolved_at は query)。
@@ -3014,7 +3049,34 @@ class AnswerEngine:
         if anchor.chunk_id in state.query_reference_targets:
             return state.query_reference_targets[anchor.chunk_id]
         specs = [] if is_derived_chunk(anchor) else extract_references(anchor.text)
-        if not specs and not is_derived_chunk(anchor):
+        # 古い版では番号が自分の節に当たると、取込で参照自体が消えていることがある。
+        if any(spec.kind == "article" for spec in specs) and may_have_article_alias(anchor.text):
+            from app.rag.reference_graph import MAX_DECLARATIONS, visible_declarations
+
+            rows = await self._reference_declarations(scope, state, anchor)
+            aliases = visible_declarations(anchor, rows)
+            # 章節・ページなどの条件は同じ版の中で宣言行だけを隠し得る。
+            partial = (
+                len(rows) > MAX_DECLARATIONS
+                or not metadata.get("chunk_set_id")
+                or not scope.keys().isdisjoint(
+                    {
+                        "chunk_set_id",
+                        "section_path",
+                        "section_title",
+                        "source_acl",
+                        "content_kind",
+                        "content_kinds",
+                        "document_version",
+                        "page_number_min",
+                        "page_number_max",
+                        PAGE_RANGES_FILTER_KEY,
+                    }
+                )
+            )
+            if aliases or partial:
+                specs = extract_references(anchor.text, aliases=frozenset(aliases), partial=partial)
+        elif not specs and not is_derived_chunk(anchor):
             # 旧記録の解決先は信用せず、元の参照表記から現在の同版・同範囲で再検証する。
             specs = [target.spec for target in reference_targets(metadata)]
         targets: list[ReferenceTarget] = []
@@ -3025,10 +3087,15 @@ class AnswerEngine:
             chunk_set_id = str(metadata.get("chunk_set_id") or "")
             key = (anchor.document_id, chunk_set_id)
             same_document = any(
-                not spec.document_title or same_document_title(spec.document_title, file_name)
+                not spec.declared_alias
+                and (not spec.document_title or same_document_title(spec.document_title, file_name))
                 for spec in specs
             )
             if same_document and key not in state.reference_section_indexes:
+                if _reference_deadline_short(
+                    state, _reference_generation_reserve_seconds(self._settings)
+                ):
+                    raise TimeoutError("参照先の確認に必要な時間がありません。")
                 filters = {**scope, "document_id": anchor.document_id}
                 if chunk_set_id:
                     filters["chunk_set_id"] = chunk_set_id
@@ -3043,6 +3110,7 @@ class AnswerEngine:
                 citing_path=split_section_path(metadata.get("section_path")),
                 document_title=file_name,
             )
+        targets = await self._bind_declared_targets(scope, state, anchor, targets)
         state.query_reference_targets[anchor.chunk_id] = targets
         return targets
 
