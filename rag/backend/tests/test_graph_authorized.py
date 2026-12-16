@@ -100,7 +100,7 @@ def test_empty_scope_does_not_query(db: Mock) -> None:
 
 def test_each_kb_keeps_its_identity_and_excludes_stale_or_missing_versions(db: Mock) -> None:
     head = db.head.return_value
-    db.head.side_effect = [head, head, None, head, {**head, "generation": 2}, head, head]
+    db.head.side_effect = [head, head, head, head, None, head, {**head, "generation": 2}]
     db.rows.side_effect = [[_row(1)], []] * 3
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a", "missing", "moved", "b"])
     assert graph.partial
@@ -138,14 +138,14 @@ def test_color_changes_without_rebuilding_the_published_graph(db: Mock) -> None:
 
 
 def test_budget_is_shared_and_a_split_item_is_never_visible(db: Mock) -> None:
-    db.rows.side_effect = [[_row(1)], [], [_row(2), _row(3, ref_count=2)]]
+    db.rows.side_effect = [[_row(1)], [_row(2)], [_row(3, ref_count=2)]]
     graph = auth.load_authorized_graph(
         Mock(), knowledge_base_ids=["a", "b", "c"], max_evidence_rows=3
     )
     assert graph.partial
     assert [(n.knowledge_base_id, n.item_id) for n in graph.nodes] == [("a", 1), ("b", 2)]
-    assert [c.kwargs["remaining"] for c in db.rows.call_args_list] == [3, 2, 2]
-    assert db.head.call_count == 4
+    assert [c.kwargs["remaining"] for c in db.rows.call_args_list] == [1, 1, 1]
+    assert db.head.call_count == 6
 
 
 @pytest.mark.parametrize("edge", [True, False])
@@ -363,3 +363,60 @@ def test_both_endpoints_use_one_bound_list_before_row_limit(
     assert "100000" not in sql and sql.count(":visible_nodes_json") == 1
     for predicate in ("src.id=g.source_id", "tgt.id=g.target_id"):
         assert sql.index(predicate) < sql.index("FETCH FIRST :row_limit")
+
+
+@pytest.mark.parametrize("keys", ["ab", "ba", "cba", "baac"])
+def test_share_and_resume_at_the_next_source(db: Mock, keys: str) -> None:
+    used = 0
+    samples = {
+        "a": [
+            _row(1, seq=1),
+            _row(2, seq=1, ref_count=2),
+            _row(2, seq=2, ref_count=2, chunk_id="other"),
+            _row(3, seq=1),
+        ],
+        "b": [_row(1, seq=1)],
+        "c": [],
+    }
+
+    def fetch(
+        _: object,
+        kb: str,
+        *args: object,
+        remaining: int,
+        edge: bool,
+        after: tuple[int, int] | None,
+        **kwargs: object,
+    ) -> list[dict[str, object]]:
+        nonlocal used
+        if edge:
+            return []
+        rows = [
+            r
+            for r in samples[kb]
+            if not after or (int(str(r["item_id"])), int(str(r["seq"]))) > after
+        ][:remaining]
+        used += len(rows)
+        return rows
+
+    db.rows.side_effect = fetch
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=list(keys), max_evidence_rows=4)
+    assert graph.partial and used == 4
+    assert [(n.knowledge_base_id, n.item_id) for n in graph.nodes] == [("a", 1), ("a", 2), ("b", 1)]
+    assert [e.chunk_id for e in graph.nodes[1].evidence] == ["c", "other"]
+
+
+def test_change_while_the_unused_budget_is_returned_drops_the_projection(db: Mock) -> None:
+    head = db.head.return_value
+    db.head.side_effect = [head, head, head, {**head, "generation": 2}]
+    db.rows.side_effect = [[_row(1, seq=1), _row(2, seq=1)], [], [], [_row(3, seq=1)], []]
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a", "b"], max_evidence_rows=4)
+    assert graph.partial and not graph.nodes
+    assert db.rows.call_args_list[3].kwargs["after"] == (2, 1)
+
+
+def test_tiny_budget_does_not_open_every_kb(db: Mock) -> None:
+    db.rows.side_effect = [[], [], [_row(1, seq=1)]]
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=list("dcba"), max_evidence_rows=1)
+    assert graph.partial and [n.knowledge_base_id for n in graph.nodes] == ["b"]
+    assert {c.args[1] for c in db.head.call_args_list} == {"a", "b"}
