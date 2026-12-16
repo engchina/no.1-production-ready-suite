@@ -1,5 +1,5 @@
 import { conceptKinds, conceptGraph, conceptGraphHas } from "./conceptModel";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useImperativeHandle, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWorkspaceState } from "@/components/WorkspaceState";
 import {
   AlertTriangle,
@@ -44,7 +44,7 @@ import {
   type OntologyGraphSemanticLane,
   type OntologyGraphSemanticLaneId,
 } from "./graphLayout";
-import { cssVar, edgeStroke, nodeFill, nodeFillVar, nodeStroke } from "./graphPalette";
+import { cssVar, edgeStroke, graphStatusEdge, kindOf, nodeFill, nodeFillVar, nodeStroke } from "./graphPalette";
 import {
   cardinalityShortLabel,
   isOntologyContainmentEdge,
@@ -55,7 +55,7 @@ import {
   ontologyGraphWithDetailVisibility,
   type OntologyGraphViewMode,
 } from "./graphView";
-import { ontologyNodeDisplay, ontologyNodeKindLabel, ontologyNodeSearchValues } from "./nodeDisplay";
+import { graphValidationMark, ontologyNodeDisplay, ontologyNodeKindLabel, ontologyNodeSearchValues } from "./nodeDisplay";
 import { ontologyRelationshipKindLabel } from "./relationshipKind";
 import { OntologyConceptExplorer } from "./OntologyConceptExplorer";
 import type { GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
@@ -65,6 +65,11 @@ import { collapsedListLabels } from "@/lib/pagination-labels";
 interface OntologyGraphCanvasProps {
   graph: OntologyGraph;
   workspaceKey?: string;
+  onSearchNode?: (id: string) => void;
+  onRestoreSelection?: (node: string | null, edge: string | null, members?: readonly string[]) => void;
+  locateControls?: Ref<{ reveal: () => void }>;
+  revealEdge?: { id: string } | null;
+  onEdgeVisibility?: (shown: boolean) => void;
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
   selectedMembers?: readonly string[];
@@ -194,14 +199,14 @@ const OntologyNodeCard = memo(function OntologyNodeCard({
     ...(stats?.joinCount ? [t("nl2sql.ontology.nodeStats.joins", { count: stats.joinCount })] : []),
   ] : [];
   const hoverTitle = [
-    display.primaryLabel,
+    graphValidationMark(node.validation_status, display.primaryLabel),
     display.secondaryLabel,
     node.description_ja || node.description || "",
   ]
     .filter(Boolean)
     .join("\n");
   if (data.point) {
-    const label = data.group?.label ?? display.primaryLabel;
+    const label = data.group?.label ?? graphValidationMark(node.validation_status, display.primaryLabel);
     return (
       <GraphPointNode label={label} caption={data.group ? undefined : statLabels.join(" · ")}
         count={data.group?.remaining} selected={selected} matched={searchMatched}
@@ -220,10 +225,11 @@ const OntologyNodeCard = memo(function OntologyNodeCard({
     <GraphNodeCard
       icon={Icon}
       kindLabel={display.kindLabel}
-      primary={display.primaryLabel}
+      primary={graphValidationMark(node.validation_status, display.primaryLabel)}
       secondary={display.secondaryLabel}
       stats={statLabels}
-      fill={nodeFill(node)}
+      fill={kindOf(node.kind) === "physical" || node.kind === "column" ? cssVar("--color-graph-default") : nodeFill(node)}
+      iconFill={nodeFill(node)}
       stroke={highlighted ? cssVar("--color-accent-fg") : nodeStroke(node, false)}
       emphasized={emphasizedBorder}
       radius={nodeShape(node)}
@@ -339,6 +345,7 @@ function LaneOverlays({ lanes }: { lanes: OntologyGraphSemanticLane[] }) {
 function OntologyFlow({
   graph,
   workspaceKey = "canvas",
+  onSearchNode, onRestoreSelection, locateControls, revealEdge, onEdgeVisibility,
   selectedNodeId,
   selectedEdgeId,
   selectedMembers,
@@ -411,7 +418,8 @@ function OntologyFlow({
     switchingView.current = true;
     const saved = cameras.current.get(nextMode);
     setPositionOverrides(saved?.positions ?? new Map());
-    if (saved?.edge && !saved.node) onSelectEdge?.(saved.edge, saved.members);
+    if (onRestoreSelection) onRestoreSelection(saved?.node ?? null, saved?.edge ?? null, saved?.members);
+    else if (saved?.edge && !saved.node) onSelectEdge?.(saved.edge, saved.members);
     else onSelectNode?.(saved?.node ?? null);
     setInternalViewMode(nextMode);
     onViewModeChange?.(nextMode);
@@ -456,6 +464,11 @@ function OntologyFlow({
       ...searchMatchedNodeIds,
     ]);
     if (selectedNodeId) forcedDetails.add(selectedNodeId);
+    const located = scopedGraph.edges.find((item) => item.id === revealEdge?.id);
+    if (located) {
+      forcedDetails.add(located.source_node_id);
+      forcedDetails.add(located.target_node_id);
+    }
     const withDetails = ontologyGraphWithDetailVisibility(
       scopedGraph,
       showDetails || detailCount === 0,
@@ -474,6 +487,7 @@ function OntologyFlow({
     };
   }, [
     scopedGraph,
+    revealEdge,
     highlightNodeIds,
     searchMatchedNodeIds,
     selectedNodeId,
@@ -498,7 +512,17 @@ function OntologyFlow({
   }, [filteredGraph.edges, highlightNodeIds, highlightEdgeIds, searchMatchedNodeIds, selectedNodeId, selectedEdgeId, query]);
   const explorer = useRef<GraphExplorerHandle>(null);
   const conceptView = currentViewMode === "all";
-
+  const displayed = visibleGraph.edges.some((edge) => edge.id === selectedEdgeId);
+  useEffect(() => {
+    if (!conceptView) onEdgeVisibility?.(displayed);
+  }, [conceptView, displayed, onEdgeVisibility]);
+  // 一覧から明示的に移動したときだけ、種類と凡例による絞り込みを解除する。
+  useImperativeHandle(locateControls, () => ({
+    reveal() {
+      setConceptKind("");
+      setDisabledLegendGroups(new Set());
+    },
+  }), [setConceptKind]);
   const semanticLayout = useMemo(
     () =>
       layoutOntologyGraphSemanticMatrix(visibleGraph, {
@@ -613,9 +637,9 @@ function OntologyFlow({
     const nodeId = orderedSearchMatches[next];
     const position = effectivePositions.get(nodeId);
     if (!position) return;
-    onSelectNode?.(nodeId);
+    (onSearchNode ?? onSelectNode)?.(nodeId);
     if (conceptView) {
-      explorer.current?.focusNode(nodeId);
+      explorer.current?.focusNode(nodeId, { notify: !onSearchNode });
       return;
     }
     void flow.setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
@@ -862,6 +886,8 @@ function OntologyFlow({
         hoverDimActive &&
         edge.source_node_id !== hoveredNodeId &&
         edge.target_node_id !== hoveredNodeId;
+      const statusEdge = graphStatusEdge(drawn, edge);
+      const notice = graphValidationMark(statusEdge.validation_status);
       return {
         id: edge.id,
         source: edge.source_node_id,
@@ -877,17 +903,17 @@ function OntologyFlow({
         selected,
         members: bundleCount ? members.map((item) => item.id) : undefined,
         className: bundleCount ? "graph-edge-count" : undefined,
-        label: bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? edge.relationship_name_ja : persistentLabel || undefined,
-        ariaLabel: `${bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : edge.relationship_name_ja}${
+        label: [notice, bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? edge.relationship_name_ja : persistentLabel].filter(Boolean).join(" · ") || undefined,
+        ariaLabel: `${notice ? notice + " · " : ""}${bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : edge.relationship_name_ja}${
           grounded ? t("nl2sql.ontology.edgeGroundedSuffix") : ""
         }`,
         markerEnd: GRAPH_EDGE_MARKER,
         // hover/選択中のエッジラベルは他エッジより前面に出す
         ...(showFullLabel ? { zIndex: 1000 } : {}),
         style: graphEdgeStyle({
-          stroke: edgeStroke(edge),
+          stroke: edgeStroke(statusEdge),
           emphasized: highlighted || selected,
-          width: edge.validation_status === "blocked" ? 2 : mappingEdge ? 1 : 1.25,
+          width: statusEdge.validation_status === "blocked" ? 2 : mappingEdge ? 1 : 1.25,
           // 「対応」(maps_to)は点線で FK join の実線と区別。proposed の点線は従来どおり優先
           dash: edge.review_status === "proposed" ? "5 4" : mappingEdge ? "4 3" : undefined,
           opacity: emphasis.active && !highlighted ? 0.3 : hoverDimmed ? 0.35 : 1,
@@ -962,6 +988,8 @@ function OntologyFlow({
         <div data-testid="ontology-graph-canvas" data-graph-view="explorer">
           <OntologyConceptExplorer
             ref={explorer}
+            onEdgeVisibility={onEdgeVisibility}
+            revealEdge={revealEdge}
             graph={visibleGraph}
             matched={new Set([...emphasis.searchNodes, ...emphasis.highlightNodes])}
             pinned={explorerPinned}

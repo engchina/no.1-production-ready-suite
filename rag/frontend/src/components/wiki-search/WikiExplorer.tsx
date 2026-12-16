@@ -234,6 +234,11 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   const nodes = graph.state.nodes;
   const hitRows: WikiGraphNode[] = useMemo(() => (hits.data?.items ?? []).map((hit) => unitNode(hit)), [hits.data]);
   // 選択は図の節点。Wiki 検索は、図に無い原文（検索結果の行・詳細から開いた関係の相手）も詳細に出せる。
+  // 親は範囲・検索の実行・質問ごとに再マウントする。ページを移っても取得済みの一致を残す。
+  const [hitIds, setHitIds] = useState<ReadonlySet<string>>(() => new Set());
+  if (searchMode && !hits.isPlaceholderData && hitRows.some((row) => !hitIds.has(row.id))) {
+    setHitIds(new Set([...hitIds, ...hitRows.map((row) => row.id)]));
+  }
   const known = (id: string) => nodes.get(id) ?? (inspected?.id === id ? inspected : undefined) ?? (searchMode ? hitRows.find((row) => row.id === id) : undefined);
   const selectedNodes = selection.map((id) => known(id) ?? (id.startsWith("more:") ? moreNode(id) : undefined)).filter((node): node is WikiGraphNode => Boolean(node));
   const selectedEdge = selection.length === 1 ? graph.state.edges.get(selection[0]) : undefined;
@@ -389,7 +394,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
     // 読み込み中は画布の形の Skeleton（凡例の行と画布）。
     <div className="grid gap-2" aria-hidden data-testid="wiki-graph-skeleton">
       <Skeleton className="h-9 w-2/3 max-w-[32rem]" />
-      <Skeleton className="h-[40rem] w-full max-sm:h-[65dvh]" />
+      <Skeleton className="pr-graph-surface h-[40rem] w-full max-sm:h-[65dvh]" />
     </div>
   ) : !searchMode && sample.isError && !sample.data ? (
     <ApiErrorState error={sample.error} fallback={t("wiki.graph.error")} onRetry={() => void sample.refetch()} />
@@ -427,6 +432,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
             onOpen={(id) => { choose([id]); setInspector(true); if (narrow) setSheet(true); }}
             toolbar={toolbar}
             markPicked={searchMode}
+            hitIds={searchMode ? hitIds : undefined}
           />
         </>
       )}
@@ -621,7 +627,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
           </div>
         )}
         <div
-          className="wiki-explorer-split"
+          className={view === "graph" ? "wiki-explorer-split pr-graph-workspace" : "wiki-explorer-split"}
           data-view={view}
           data-inspector={showInspector ? "open" : "closed"}
           data-mode={knowledgeBase ? "embedded" : "standalone"}
@@ -633,7 +639,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
             <TabPanel id="list" value={view} idPrefix="wiki-view">{listPanel}</TabPanel>
           </div>
           {showInspector && (
-            <aside aria-label={t("wiki.search.detail")} className="wiki-explorer-detail bg-surface">
+            <aside aria-label={t("wiki.search.detail")} className={`wiki-explorer-detail bg-surface ${view === "graph" ? "pr-graph-inspector" : ""}`}>
               <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
                 <strong className="text-sm font-semibold">{t("wiki.search.detail")}</strong>
                 <div className="flex items-center gap-0.5">

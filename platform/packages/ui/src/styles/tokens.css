@@ -37,6 +37,7 @@
 @import "./structure/fixed-split-pane.css";
 @import "./structure/touch-target.css";
 @import "./structure/tabs.css";
+@import "./structure/graph-workspace.css";
 @import "./structure/icon-line.css";
 @import "./structure/form-grid.css";
 @import "./structure/empty-state.css";

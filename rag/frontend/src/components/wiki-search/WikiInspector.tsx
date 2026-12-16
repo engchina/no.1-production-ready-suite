@@ -37,7 +37,7 @@ export function RelationInspector({ scope, edge, edges, nodes, onPick }: { scope
     retry: false,
   });
   return (
-    <div className="grid gap-3 p-3" data-testid="wiki-edge-detail">
+    <div className="grid min-h-0 gap-3 overflow-y-auto overscroll-contain p-3" data-testid="wiki-edge-detail">
       <p className="text-xs text-fg-muted">{t("wiki.graph.relation")}</p>
       <h3 className="text-base font-semibold">{group.map(edgeName).join("・")}</h3>
       <dl className="grid min-w-0 gap-2 text-sm">

@@ -48,6 +48,12 @@
 .wiki-source-prose {
   max-width: 65ch;
 }
+/* 1 列のときは下に並ぶ詳細自身の高さを確保する。 */
+@container (width < 54rem) {
+  .wiki-explorer-split[data-view="graph"] > .wiki-explorer-detail.pr-graph-inspector {
+    contain: none;
+  }
+}
 @container (min-width: 54rem) {
   .wiki-explorer-split[data-inspector="open"][data-view="results"] {
     grid-template-columns: minmax(20rem, 27rem) minmax(0, 1fr);
@@ -89,9 +95,13 @@
   .wiki-explorer-split[data-inspector="open"][data-view="graph"],
   .wiki-explorer-split[data-inspector="open"][data-view="list"] {
     grid-template-columns: minmax(0, 1fr) minmax(19rem, 22rem);
+  }
+  .wiki-explorer-split[data-inspector="open"][data-view="list"] {
     align-items: start;
   }
-  .wiki-explorer-split[data-inspector="open"][data-view="graph"] > .wiki-explorer-detail,
+  .wiki-explorer-split[data-inspector="open"][data-view="graph"] > .wiki-explorer-detail {
+    margin-bottom: 0.75rem;
+  }
   .wiki-explorer-split[data-inspector="open"][data-view="list"] > .wiki-explorer-detail {
     max-height: 46rem;
   }

@@ -46,7 +46,7 @@ export function GraphCanvasFrame({
   ...props
 }: ComponentProps<"div"> & { compact?: boolean }) {
   // 画布の中の指の操作は図の移動になるので、狭い画面では画布の外を指で送れる高さに抑える。
-  return <div {...props} className={cn("relative min-h-80 overflow-hidden rounded-md border border-border bg-surface-sunken", compact ? "h-[26rem]" : "h-[56rem] max-sm:h-[65dvh]", className)} />;
+  return <div {...props} className={cn("pr-graph-surface relative min-h-80 overflow-hidden rounded-md border border-border bg-surface-sunken", compact ? "h-[26rem]" : "h-[56rem] max-sm:h-[65dvh]", className)} />;
 }
 
 /** 縮尺による描画の変更を画布で一度だけ購読する。pan ではノードを再描画しない。 */
@@ -416,7 +416,7 @@ export function GraphNodeHandles() {
  * 種類 = 塗り、状態 = 枠のチャネルを分け、色は製品が `--color-graph-*` などのトークンで渡す。
  */
 export function GraphNodeCard({
-  icon: Icon, kindLabel, primary, secondary, stats = [], fill = "var(--color-graph-default)", stroke = "var(--color-graph-line)",
+  icon: Icon, iconFill, kindLabel, primary, secondary, stats = [], fill = "var(--color-graph-default)", stroke = "var(--color-graph-line)",
   emphasized = false, radius = "8px", selected, matched = false, dimmed = false, kindLabelTestId, className, style, ...props
 }: ComponentProps<"div"> & {
   icon: LucideIcon;
@@ -424,6 +424,8 @@ export function GraphNodeCard({
   primary: string;
   secondary?: string | null;
   stats?: string[];
+  /** 物理表など、カードの地を中立色に保ったまま種類を示すときの印の塗り。 */
+  iconFill?: string;
   fill?: string;
   stroke?: string;
   emphasized?: boolean;
@@ -464,7 +466,7 @@ export function GraphNodeCard({
       {/* グラフの節点の印の箱（名前と種類の 2 行のまとまりの中央。文字の 1 行目にそろえる規則の例外。#2371）。 */}
       <span
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-        style={{ background: "color-mix(in srgb, currentColor 12%, transparent)" }}
+        style={{ background: iconFill ?? "color-mix(in srgb, currentColor 12%, transparent)" }}
         data-icon-align-skip=""
       >
         <Icon size={16} aria-hidden="true" />

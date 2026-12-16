@@ -4100,15 +4100,24 @@ test("意味層の概念と結合の詳細を図内検索とキーボードで�
   const panel = await openUnifiedGraph(page);
   await panel.getByTestId("ontology-graph-search").fill("APP.A");
   await panel.getByTestId("ontology-graph-search-next").click();
-  await expect(panel.getByTestId("ontology-node-details")).toContainText("有効、保留");
+  const mobile = testInfo.project.name !== "desktop";
+  if (mobile) await page.getByTestId("ontology-open-inspector").click();
+  await expect(page.getByTestId("ontology-node-details")).toContainText("有効、保留");
+  if (mobile) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("ontology-playground-inspector")).toBeHidden();
+  }
   const canvas = panel.getByTestId("ontology-concept-graph-canvas");
   await canvas.focus();
   await canvas.press("e");
-  const details = panel.getByTestId("ontology-edge-details");
+  const details = page.getByTestId("ontology-edge-details");
   await expect(details).toContainText("APP.A.ID = APP.B.A_ID");
   await expect(details).toContainText("確認済み");
   await expect(details).not.toContainText("未検証");
-  await expect(panel.getByTestId("ontology-inspector-relationships")).toContainText("実データ確認済み");
+  const inspector = page.getByTestId("ontology-playground-inspector");
+  await inspector.getByRole("tab", { name: /関係一覧/ }).click();
+  await expect(inspector.getByTestId("ontology-inspector-relationships")).toContainText("実データ確認済み");
+  await inspector.getByRole("tab", { name: "詳細", exact: true }).click();
   await expect(details).toContainText("異なるキーの含有率 100%");
   await expect(details).toContainText("名前と説明が対応");
   await details.scrollIntoViewIfNeeded();

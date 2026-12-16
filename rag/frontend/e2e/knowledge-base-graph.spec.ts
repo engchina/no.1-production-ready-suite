@@ -333,7 +333,20 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(14);
   await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("選んだ原文 3");
   await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("原文 10");
-  // 凡例の「選んだ原文」と「原文」の印は違う色（塗り）。図では大きさと外側の輪でも区別する。
+  if (info.project.name === "desktop") {
+    const inspector = page.locator("aside.pr-graph-inspector");
+    await expect(inspector).toBeVisible();
+    await expect.poll(() => inspector.evaluate((el) => {
+      const surface = el.closest(".pr-graph-workspace")!.querySelector(".pr-graph-surface")!;
+      return Math.abs(surface.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+    })).toBeLessThan(1);
+  }
+  // 別ページで選んだ原文も同じ検索に一致している。
+  await expect.poll(() => canvas.locator(":scope > div").first().evaluate((el) => {
+    const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): { length: number } } } })._cyreg.cy;
+    return cy.nodes('[kind = "picked"].matched').length;
+  })).toBe(3);
+  // 凡例の「選んだ原文」と「原文」の印は違う色（塗り）。図では大きさとチェックでも区別する。
   const swatch = (kind: string) => page.getByTestId("wiki-graph-kind-" + kind).locator("span[aria-hidden]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(await swatch("picked")).not.toBe(await swatch("unit"));
   // 関係は、選んだ原文ごとに 1 回だけ読む（取り切る。#5916）。
@@ -343,6 +356,15 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expect.poll(() => graphZoom(canvas)).toBeGreaterThanOrEqual(0.65);
   await canvas.scrollIntoViewIfNeeded();
   await shot(page, info, "wiki-graph");
+  const callsBeforeLayout = control.calls.length;
+  for (const label of ["階層", "円形", "力学"]) {
+    await page.getByTestId("wiki-graph-layout").click();
+    await expect(page.getByRole("option", { name: "経路順" })).toHaveCount(0);
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await expect(page.getByTestId("wiki-graph-layout")).toContainText(label);
+    expect(await graphCount(canvas, "nodes")).toBe(14);
+  }
+  expect(control.calls).toHaveLength(callsBeforeLayout);
   await expectOpensReadable(page, canvas);
   await page.getByRole("button", { name: "全体表示", exact: true }).click();
   await expect.poll(() => graphContained(canvas)).toBe("true");
@@ -634,6 +656,11 @@ test("関係の多い図は全体が画布に収まり、辺の文字は選ん�
   await expect.poll(() => graphCount(canvas, "edges")).toBe(17);
   await expect.poll(() => edgeLabels(canvas)).toBe("all");
   await shot(page, info, "kb-dense-one-kind");
+  await page.getByTestId("wiki-graph-layout").click();
+  await page.getByRole("option", { name: "階層", exact: true }).click();
+  await expect.poll(() => graphCount(canvas, "edges")).toBe(17);
+  await expect.poll(() => edgeLabels(canvas)).toBe("all");
+  await expect(area.getByTestId("wiki-graph-edge-kinds-reference")).toHaveAttribute("aria-pressed", "false");
   // 「一覧」の関係の数は、図に出ている関係（絞り込みの前の全部）の数。
   await page.getByRole("tab", { name: "一覧" }).click();
   await expect(area.getByText("全 25 件")).toBeVisible();
@@ -914,6 +941,19 @@ test("関係の詳細の長い名前は欄の幅で折り返し、画面に横�
   expect(await edgeDetail.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expectNoPageOverflow(page);
   await shot(page, info, "wiki-edge-long-names");
+  if (info.project.name === "desktop") {
+    const compact = await page.addStyleTag({ content: ".wiki-explorer-detail { max-height: 12rem }" });
+    await expect.poll(() => edgeDetail.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    })).toBeGreaterThan(0);
+    await compact.evaluate((el) => { el.parentNode?.removeChild(el); });
+    // 768px 以上でも 54rem に満たなければ、1 列の下段に詳細を置く。
+    const stacked = await page.addStyleTag({ content: "html { font-size: 16px !important } .wiki-explorer-shell { width: 800px }" });
+    await expect.poll(() => edgeDetail.evaluate((el) => el.clientHeight)).toBeGreaterThan(120);
+    await expect(page.locator("aside.pr-graph-inspector")).toHaveCSS("contain", "none");
+    await stacked.evaluate((el) => { el.parentNode?.removeChild(el); });
+  }
   // 短い名前の端は 1 行の高さのまま。
   const short = edgeDetail.getByRole("button", { name: /^合成の原文 1（/ });
   expect((await short.boundingBox())!.height).toBeLessThanOrEqual(info.project.name === "mobile" ? 44 : 32);
@@ -1352,4 +1392,79 @@ test("題名がファイル名のままの原文単位でも、詳細の見出�
   await expect(panel.getByRole("button", { name, exact: true })).toBeVisible();
   // 関係の行はボタンの 1 回だけ（下の文書名の行は出さない）。見出しと合わせて 2 回。
   await expect(panel.getByText(name)).toHaveCount(2);
+});
+
+test("固定した点は放射状・階層・力学の配置と再配置で動かず、メニューで解除できる", { tag: "@responsive" }, async ({ page }) => {
+  await data(page);
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const canvas = canvasOf(page);
+  await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThan(5);
+  await page.getByTestId("wiki-graph-kind-picked").click();
+  const menu = page.getByTestId("wiki-graph-selection-menu");
+  const selected = () => canvas.locator(":scope > div").first().evaluate((el) => {
+    type Node = { id(): string; locked(): boolean; position(): { x: number; y: number } };
+    const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): Node[] } } })._cyreg.cy;
+    return cy.nodes(":selected").map((node) => ({ id: node.id(), locked: node.locked(), ...node.position() }));
+  });
+  await menu.click();
+  await page.getByRole("menuitem", { name: "位置を固定" }).click();
+  const pinned = await selected();
+  expect(pinned).toHaveLength(1);
+  expect(pinned[0].locked).toBe(true);
+  for (const label of ["放射状", "階層", "力学"]) {
+    await page.getByTestId("wiki-graph-layout").click();
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await expect(page.getByTestId("wiki-graph-layout")).toContainText(label);
+    expect(await selected()).toEqual(pinned);
+    await page.getByRole("button", { name: "自動配置に戻す" }).click();
+    expect(await selected()).toEqual(pinned);
+  }
+  await menu.click();
+  await page.getByRole("menuitem", { name: "位置の固定を解除" }).click();
+  expect((await selected())[0].locked).toBe(false);
+});
+
+test("自動テーマの図は OS の変更で塗りと輪を更新し、選択と位置を保つ", { tag: "@responsive" }, async ({ page }) => {
+  await data(page);
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const canvas = canvasOf(page);
+  await expect.poll(() => graphCount(canvas, "nodes")).toBeGreaterThan(5);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.evaluate(() => {
+    document.documentElement.classList.remove("light", "dark");
+    document.documentElement.dataset.theme = "auto";
+  });
+  await page.getByTestId("wiki-graph-kind-picked").click();
+  const status = () => canvas.locator(":scope > div").first().evaluate((el) => {
+    type Node = {
+      data(name: string): string;
+      position(): { x: number; y: number };
+      selected(): boolean;
+      hasClass(name: string): boolean;
+      style(key: string): string;
+    };
+    const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): Node[] } } })._cyreg.cy;
+    const node = cy.nodes('[kind = "picked"]')[0];
+    return {
+      checked: node.data("display").startsWith("✓"),
+      selected: node.selected(),
+      matched: node.hasClass("matched"),
+      fill: node.style("background-color"),
+      ring: node.style("underlay-color"),
+      position: node.position(),
+    };
+  });
+  await expect.poll(status).toMatchObject({ checked: true, selected: true, matched: true });
+  const light = await status();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(async () => (await status()).fill).not.toBe(light.fill);
+  const dark = await status();
+  expect(dark.ring).not.toBe(light.ring);
+  expect(dark).toMatchObject({ selected: true, matched: true, position: light.position });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(status).toEqual(light);
 });

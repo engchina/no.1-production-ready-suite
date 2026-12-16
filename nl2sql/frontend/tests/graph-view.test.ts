@@ -127,3 +127,13 @@ test("mapping/join エッジ判定は kind と join_conditions で決まる", ()
   );
   assert.equal(isOntologyJoinEdge({ id: "e", source_node_id: "a", target_node_id: "b", relationship_name_ja: "含む", kind: "contains" }), false);
 });
+
+test("束の代表以外にある警告とブロックも線と読み上げに反映する", () => {
+  const { graphStatusEdge, edgeStroke } = require("../src/features/nl2sql/ontology/graphPalette.ts") as typeof import("../src/features/nl2sql/ontology/graphPalette.ts");
+  const first = { ...graph.edges[0], validation_status: "passed" as const };
+  const warning = { ...first, validation_status: "warning" as const };
+  const blocked = { ...first, validation_status: "blocked" as const };
+  assert.equal(graphStatusEdge([first, warning, blocked], first), blocked);
+  assert.equal(graphStatusEdge([first, warning], first), warning);
+  assert.equal(edgeStroke(graphStatusEdge([first], first)), "var(--color-graph-line)");
+});

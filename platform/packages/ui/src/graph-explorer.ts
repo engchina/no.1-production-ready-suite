@@ -19,3 +19,5 @@ export { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphReadableViewport
 export { normalizeGraphSearch } from "./lib/graph-search";
 export { DEFAULT_GRAPH_PAN_LABELS, GraphPanButtons, type GraphPanDirection, type GraphPanLabels } from "./components/graph/graph-pan-buttons";
 export { GRAPH_PAN_STEP_RATIO, graphPanOffset } from "./lib/graph-viewport";
+export type { ExplorerLayout, ExplorerLayouts } from "./lib/explorer-layout";
+export { graphRoleColors } from "./lib/graph-colors";

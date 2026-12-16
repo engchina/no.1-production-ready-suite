@@ -27,6 +27,8 @@ import {
   type GraphDirection,
 } from "../../lib/graph-explorer-model";
 import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphPanOffset, graphReadableViewport, type GraphViewport } from "../../lib/graph-viewport";
+import { explorerPositions, readLayout, validPath, type ExplorerLayout, type ExplorerLayouts } from "../../lib/explorer-layout";
+import { SelectField } from "../ui/select-field";
 import { Button } from "../ui/button";
 import { GraphLegend, GraphLegendSwatch } from "./graph-legend";
 import { GraphPanButtons, type GraphPanLabels } from "./graph-pan-buttons";
@@ -83,6 +85,8 @@ export interface GraphExplorerEdge {
   kind: string;
   /** 読み上げの文（起点・終点・種類）。 */
   title?: string;
+  /** 種類の前に表示する検証結果。 */
+  notice?: string;
   /** 太い線（文書をまたぐ関連など）。 */
   strong?: boolean;
   /**
@@ -93,8 +97,9 @@ export interface GraphExplorerEdge {
 }
 
 /** 線の上の文字（`labelled` の種類の名前を「・」で並べる。まとめた線は見えている種類だけ）。 */
-function edgeText(kinds: readonly string[], labelled: ReadonlySet<string>, names: ReadonlyMap<string, string>): string {
-  return kinds.filter((kind) => labelled.has(kind)).map((kind) => names.get(kind) ?? "").filter(Boolean).join("・");
+function edgeText(kinds: readonly string[], labelled: ReadonlySet<string>, names: ReadonlyMap<string, string>, notice?: string): string {
+  const text = kinds.filter((kind) => labelled.has(kind)).map((kind) => names.get(kind) ?? "").filter(Boolean).join("・");
+  return [notice, text].filter(Boolean).join(" · ");
 }
 
 export interface GraphExplorerOption {
@@ -163,7 +168,7 @@ export interface GraphExplorerLabels {
 
 export interface GraphExplorerHandle {
   /** ノードを選び、画面に入っていなければ中心へ動かす（縮尺は読める大きさ以上）。 */
-  focusNode: (id: string) => void;
+  focusNode: (id: string, options?: { notify?: boolean }) => void;
   /**
    * ノードを選び、見えているかに関わらず中心に置いて、読める縮尺にする（#6055）。ツールバーの「選択を中心に表示」と
    * 同じ動き。詳細の「選択を中心に表示」のように、利用者が中心へ寄せることを求めた操作に使う。
@@ -174,12 +179,16 @@ export interface GraphExplorerHandle {
 }
 
 export interface GraphExplorerProps {
+  layouts?: ExplorerLayouts;
   nodes: readonly GraphExplorerNode[];
   edges: readonly GraphExplorerEdge[];
   nodeKinds: readonly GraphExplorerNodeKind[];
   edgeKinds: readonly GraphExplorerEdgeKind[];
   labels: GraphExplorerLabels;
   selectedIds?: readonly string[];
+  /** 一覧で選んだ辺を、選択を変更せずに表示する。再度移動するときは新しいオブジェクトを渡す。 */
+  revealEdge?: { id: string } | null;
+  onSelectedEdgeVisibility?: (visible: boolean) => void;
   onSelectionChange?: (ids: string[]) => void;
   /** 隣接を展開する（ダブルクリック・Enter・メニュー）。`kinds` は「関係の種類を選んで展開」で選んだ種類。 */
   onExpand?: (id: string, kinds?: readonly string[]) => void;
@@ -392,6 +401,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   edgeKinds,
   labels,
   selectedIds,
+  revealEdge, onSelectedEdgeVisibility,
   onSelectionChange,
   onExpand,
   onCollapse,
@@ -401,6 +411,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   onConnect,
   expandOptions,
   toolbar,
+  layouts,
   layoutKey = "",
   compact = false,
   className,
@@ -412,6 +423,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const controls = useRef<HTMLDivElement>(null);
   const hovered = useRef<string | null>(null);
   /** 全体を収めたときの表示。利用者が動かすまでは、画布の大きさが変わったとき・ノードを足したときに収め直す。 */
+  const edgeFit = useRef<{ ids: string[]; view: GraphViewport } | null>(null);
   const allFitted = useRef<(GraphViewport & { overview: boolean }) | null>(null);
   const cyRef = useRef<Core | null>(null);
   const laidOut = useRef<string | null>(null);
@@ -430,7 +442,34 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const menuButton = useRef<HTMLButtonElement>(null);
   const [menuButtonFocused, setMenuButtonFocused] = useState(false);
 
+  const layoutId = useId();
+  const layoutLabelsResolved = layouts?.labels;
+  const storageKey = layouts?.preferenceKey ? "graph.layout." + layouts.preferenceKey : undefined;
+  const [choice, setChoice] = useState(() => ({ key: storageKey, mode: readLayout(storageKey) }));
+  const preferred = choice.key === storageKey ? choice.mode : readLayout(storageKey);
+  const [radial, setRadial] = useState<{ key: string; id: string }>();
+  const [pathOverride, setPathOverride] = useState<string>();
+  const applied = useRef("");
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const selectedNodes = selection.filter((id) => nodeById.has(id));
+  const center = radial?.key === layoutKey && nodeById.has(radial.id) ? radial.id : undefined;
+  const usableEdges = useMemo(() => edges.filter((edge) =>
+    (edge.kinds ?? [edge.kind]).some((kind) => !hiddenEdgeKinds.has(kind))), [edges, hiddenEdgeKinds]);
+  const path = layouts?.path && validPath(layouts.path, [...nodeById.keys()], usableEdges) ? layouts.path : undefined;
+  const pathKey = JSON.stringify([layoutKey, path]);
+  const modes = (["force", "hierarchy", "radial", "circle", "path"] as const)
+    .filter((value) => value === "force" || ((!layouts?.modes || layouts.modes.includes(value)) && (value !== "path" || path)));
+  const mode: ExplorerLayout = !layouts ? "force" : path && modes.includes("path") && pathOverride !== pathKey
+    ? "path" : modes.includes(preferred) && (preferred !== "radial" || center) ? preferred : "force";
+  const signature = JSON.stringify([mode, mode === "radial" && center, mode === "path" && path]);
+  function changeLayout(next: ExplorerLayout) {
+    setPathOverride(next === "path" ? undefined : pathKey);
+    if (next === "path") return;
+    if (next === "radial") setRadial({ key: layoutKey, id: selectedNodes[0] });
+    setChoice({ key: storageKey, mode: next });
+    try { if (storageKey) localStorage.setItem(storageKey, next); } catch { /* 画面内の選択は保つ。 */ }
+  }
+
   // Cytoscape の購読は作り直さないので、最新の値とコールバックを読む。
   const multiText = { ...DEFAULT_GRAPH_MULTI_SELECT_LABELS, ...labels.multiSelect };
   const latest = useRef({ onSelectionChange, onExpand, nodeById, labels, nodeKinds, multiText });
@@ -562,7 +601,12 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   }, [describe]);
 
   useImperativeHandle(ref, () => ({
-    focusNode: (id: string) => { selectOnly(id); centerOn(id); },
+    focusNode: (id: string, options?: { notify?: boolean }) => {
+      // 呼び出し元が選択を更新済みの場合、図内検索の移動で詳細を開き直さない。
+      syncingSelection.current = options?.notify === false;
+      try { selectOnly(id); } finally { syncingSelection.current = false; }
+      centerOn(id);
+    },
     centerNode: (id: string) => { selectOnly(id); remember(); fitTo([id]); },
     fit: () => { remember(); fitAll(true); },
   }), [centerOn, fitAll, fitTo, remember, selectOnly]);
@@ -642,7 +686,13 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     });
     // 全体を収めたまま（利用者が動かしていない）なら、画布の大きさが変わったときに収め直す（隠れていた画布が
     // 見えたとき・全画面・詳細の開閉）。
-    cy.on("resize", () => { if (stillFitted()) fitAll(allFitted.current?.overview); });
+    cy.on("resize", () => {
+      const target = edgeFit.current;
+      if (target && target.view.zoom === cy.zoom() && target.view.x === cy.pan().x && target.view.y === cy.pan().y) {
+        fitTo(target.ids, 1, GRAPH_OVERVIEW_MIN_ZOOM, true);
+        target.view = { ...cy.pan(), zoom: cy.zoom() };
+      } else if (stillFitted()) fitAll(allFitted.current?.overview);
+    });
     // 要素の増減は、反映の effect の終わりで出す（追加の batch の中で範囲を測ると、名前の大きさが決まる前の
     // 範囲が cache に残り、最初の配置が名前を含まない大きさで計算される）。
     cy.on("viewport layoutstop", report);
@@ -666,7 +716,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       cy.destroy();
       cyRef.current = null;
     };
-  }, [describe, emphasize, fitAll, report, stillFitted]);
+  }, [describe, emphasize, fitAll, fitTo, report, stillFitted]);
 
   // テーマ（ライト・ダーク・OS 追従）が変わったら色を解き直す。
   useEffect(() => {
@@ -677,8 +727,26 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     apply();
     const observer = new MutationObserver(apply);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
-    return () => observer.disconnect();
+    // 自動テーマでは OS だけが変わり、html の属性は変化しない。
+    const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", apply);
+    return () => {
+      scheme.removeEventListener("change", apply);
+      observer.disconnect();
+    };
   }, [nodeKinds, edgeKinds]);
+
+  const arrange = useCallback((cy: Core, existing?: ReadonlyMap<string, { x: number; y: number }>) => {
+    const fixed = new Map(existing);
+    cy.nodes(":locked").forEach((node) => { fixed.set(node.id(), { ...node.position() }); });
+    if (fixed.size === cy.nodes().length) return;
+    if (mode === "force") {
+      cy.layout(layoutOptions(cy, fixed.size ? [...fixed].map(([nodeId, position]) => ({ nodeId, position })) : undefined)).run();
+    } else {
+      const positions = explorerPositions(mode, cy.nodes().map((node) => node.id()), usableEdges, fixed, center, path);
+      cy.nodes().positions((node) => positions.get(node.id())!);
+    }
+  }, [mode, usableEdges, center, path]);
 
   // 要素の差分を反映し、足したノードだけを配置する（既存のノードは動かさない）。
   useEffect(() => {
@@ -704,7 +772,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         else additions.push({ group: "nodes", data, position: seeds.get(node.id) });
       }
       for (const edge of drawn) {
-        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], text: edgeText(edge.kinds ?? [edge.kind], labelledKinds, edgeLabel) };
+        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], notice: edge.notice ?? "", text: edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel, edge.notice) };
         const element = cy.getElementById(edge.id);
         if (element.length) element.data(data);
         else additions.push({ group: "edges", data });
@@ -716,16 +784,16 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       laidOut.current = layoutKey;
       return;
     }
-    if (fresh || existing.size === 0) {
+    if (fresh || existing.size === 0 || applied.current !== signature) {
+      applied.current = signature;
       laidOut.current = layoutKey;
-      cy.layout(layoutOptions(cy)).run();
+      arrange(cy);
       setHistory([]);
       fitAll();
       return;
     }
     if (!added.length) return;
-    const fixed = [...existing].map(([nodeId, position]) => ({ nodeId, position }));
-    cy.layout(layoutOptions(cy, fixed)).run();
+    arrange(cy, existing);
     // 全体に合わせたまま（利用者が動かしていない）なら、足した後も同じ合わせ方にする。全体が収まれば、足した
     // ノードも画面の中にある。名前を読める縮尺で収まらない図は中央を表示するので、足したノードが外なら下で合わせる。
     if (stillFitted()) {
@@ -747,7 +815,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       // 展開では拡大しない（今の縮尺を上限にして、足したノードが入るように動かす。読める縮尺より縮めない）。
       fitTo([...added, ...anchors], cy.zoom(), Math.min(cy.zoom(), GRAPH_READABLE_MIN_ZOOM));
     }
-  }, [nodes, edges, edgeKinds, layoutKey, nodeById, fitAll, fitTo, remember, stillFitted]);
+  }, [nodes, edges, edgeKinds, layoutKey, nodeById, fitAll, fitTo, remember, stillFitted, hiddenEdgeKinds, signature, arrange]);
 
   // 関係の種類の絞り込み。
   useEffect(() => {
@@ -760,13 +828,40 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         const kinds: string[] = edge.data("kinds") ?? [edge.data("kind")];
         const shown = kinds.filter((kind) => !hiddenEdgeKinds.has(kind));
         edge.toggleClass("hidden", !shown.length);
-        if (kinds.length > 1) edge.data("text", edgeText(shown, labelledKinds, edgeLabel));
+        if (kinds.length > 1) edge.data("text", edgeText(shown, labelledKinds, edgeLabel, edge.data("notice")));
       });
     });
     // 見えている辺の数で、辺の文字の出し方（すべて / 選んだ節点の辺だけ）が変わる。
     emphasize();
     report();
   }, [hiddenEdgeKinds, nodes, edges, edgeKinds, emphasize, report]);
+
+  const selectedEdgeShown = selectedIds?.length === 1 && usableEdges.some((edge) => edge.id === selectedIds[0]);
+  useEffect(() => {
+    onSelectedEdgeVisibility?.(selectedEdgeShown);
+  }, [onSelectedEdgeVisibility, selectedEdgeShown]);
+  const revealed = useRef<typeof revealEdge>(null);
+  useEffect(() => {
+    if (!revealEdge) { edgeFit.current = null; return; }
+    if (revealed.current === revealEdge) return;
+    const target = edges.find((edge) => edge.id === revealEdge.id);
+    if (!target) return;
+    const frameId = requestAnimationFrame(() => {
+      if (!usableEdges.includes(target)) {
+        const shown = new Set(hiddenEdgeKinds);
+        shown.delete(target.kinds?.[0] ?? target.kind);
+        setHiddenEdgeKinds(shown);
+        return;
+      }
+      revealed.current = revealEdge;
+      remember();
+      const ids = [target.source, target.target, target.id];
+      fitTo(ids, 1, GRAPH_OVERVIEW_MIN_ZOOM, true);
+      const cy = cyRef.current;
+      if (cy) edgeFit.current = { ids, view: { ...cy.pan(), zoom: cy.zoom() } };
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [edges, usableEdges, revealEdge, hiddenEdgeKinds, remember, fitTo]);
 
   // 複数選択のモードでは、押す（タップ）たびに選択に加える・外す（Cytoscape の additive）。モードを切り替えても今の選択は残す。
   useEffect(() => {
@@ -904,7 +999,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     const cy = cyRef.current;
     if (!cy || !cy.nodes().length) return;
     remember();
-    cy.layout(layoutOptions(cy)).run();
+    arrange(cy);
     fitAll();
   }
 
@@ -946,7 +1041,6 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     cy.nodes(`[kind = ${JSON.stringify(kind)}]`).not(".hidden").select();
   }
 
-  const selectedNodes = selection.filter((id) => nodeById.has(id));
   const menuNode = menu ? nodeById.get(menu.id) : undefined;
   const menuTargets = menu && selectedNodes.includes(menu.id) ? selectedNodes : menu ? [menu.id] : [];
   const options = menuNode && expandOptions ? expandOptions(menuNode.id) : [];
@@ -955,6 +1049,12 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     ...(options.length && onExpand ? [{ id: "expand-kind", label: labels.expandByKind, submenu: true, run: () => setMenu({ ...menu!, submenu: true }) }] : []),
     ...(menuNode.expanded && onCollapse ? [{ id: "collapse", label: labels.collapse, run: () => onCollapse(menuNode.id) }] : []),
     ...(onOpen ? [{ id: "details", label: labels.details, run: () => onOpen(menuNode.id) }] : []),
+    ...(layoutLabelsResolved ? [{ id: "pin", label: cyRef.current?.getElementById(menuNode.id).locked() ? layoutLabelsResolved.unpin : layoutLabelsResolved.pin,
+      run: () => {
+        const node = cyRef.current?.getElementById(menuNode.id);
+        if (node?.locked()) node.unlock();
+        else node?.lock();
+      } }] : []),
     { id: "center", label: labels.center, run: () => { remember(); cyRef.current?.center(cyRef.current.getElementById(menuNode.id)); } },
     ...(onRemove ? [{ id: "remove", label: menuTargets.length > 1 ? labels.removeSelected(menuTargets.length) : labels.remove, run: () => onRemove(menuTargets) }] : []),
     ...(onKeepOnly ? [{ id: "keep", label: labels.keepSelected, run: () => onKeepOnly(menuTargets) }] : []),
@@ -984,7 +1084,15 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
 
   return (
     <div className={cn("grid min-w-0 gap-2", className)} data-testid={testId}>
-      {toolbar && <div className="flex min-w-0 flex-wrap items-center gap-2">{toolbar}</div>}
+      {(toolbar || layouts) && <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {toolbar}
+        {layoutLabelsResolved && <SelectField<ExplorerLayout> id={layoutId} size="sm" width="sm" labelPlacement="inline"
+          label={layoutLabelsResolved.label} value={mode} onValueChange={changeLayout} disabled={!nodes.length}
+          options={modes.map((value) => ({ value, label: layoutLabelsResolved[value],
+            disabled: value === "radial" && selectedNodes.length !== 1,
+            disabledReason: value === "radial" ? layoutLabelsResolved.needsCenter : undefined }))}
+          data-testid={testId ? `${testId}-layout` : undefined} />}
+      </div>}
       {(legendKinds.length > 0 || presentEdgeKinds.length > 0) && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {legendKinds.length > 0 && (
@@ -1013,7 +1121,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
           )}
         </div>
       )}
-      <div ref={frame} className={cn("relative min-h-80 overflow-hidden rounded-md border border-border bg-surface-sunken", compact ? "h-[26rem]" : "h-[40rem] max-sm:h-[65dvh]")}>
+      <div ref={frame} className={cn("pr-graph-surface relative min-h-80 overflow-hidden rounded-md border border-border bg-surface-sunken", compact ? "h-[26rem]" : "h-[40rem] max-sm:h-[65dvh]")}>
         <div
           ref={focusTarget}
           role="application"
