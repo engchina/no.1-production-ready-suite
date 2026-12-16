@@ -189,6 +189,8 @@ export interface GraphExplorerProps {
   edges: readonly GraphExplorerEdge[];
   nodeKinds: readonly GraphExplorerNodeKind[];
   edgeKinds: readonly GraphExplorerEdgeKind[];
+  /** 一覧や詳細と凡例の表示状態を共有する場合だけ渡す。 */
+  edgeFilter?: { hidden: ReadonlySet<string>; onChange: (hidden: ReadonlySet<string>) => void };
   labels: GraphExplorerLabels;
   selectedIds?: readonly string[];
   /** 一覧で選んだ辺を、選択を変更せずに表示する。再度移動するときは新しいオブジェクトを渡す。 */
@@ -408,6 +410,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   edges,
   nodeKinds,
   edgeKinds,
+  edgeFilter,
   labels,
   selectedIds,
   revealEdge, onSelectedEdgeVisibility,
@@ -437,7 +440,9 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const cyRef = useRef<Core | null>(null);
   const laidOut = useRef<string | null>(null);
   const syncingSelection = useRef(false);
-  const [hiddenEdgeKinds, setHiddenEdgeKinds] = useState<ReadonlySet<string>>(() => new Set());
+  const [localHidden, setLocalHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const hiddenEdgeKinds = edgeFilter?.hidden ?? localHidden;
+  const setHiddenEdgeKinds = edgeFilter?.onChange ?? setLocalHidden;
   const [history, setHistory] = useState<GraphViewport[]>([]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [hover, setHover] = useState<{ text: string; x: number; y: number } | null>(null);
@@ -889,7 +894,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       if (cy) edgeFit.current = { ids, view: { ...cy.pan(), zoom: cy.zoom() } };
     });
     return () => cancelAnimationFrame(frameId);
-  }, [edges, usableEdges, revealEdge, hiddenEdgeKinds, remember, fitTo]);
+  }, [edges, usableEdges, revealEdge, hiddenEdgeKinds, setHiddenEdgeKinds, remember, fitTo]);
 
   // 複数選択のモードでは、押す（タップ）たびに選択に加える・外す（Cytoscape の additive）。モードを切り替えても今の選択は残す。
   useEffect(() => {
@@ -1143,11 +1148,11 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
                 label: kind.label,
                 marker: <span aria-hidden="true" className={cn("w-5 shrink-0 border-t-2", kind.dashed && "border-dashed")} style={{ borderColor: "var(--color-graph-line)" }} />,
               }))}
-              disabledIds={hiddenEdgeKinds} onToggle={(id) => setHiddenEdgeKinds((old) => {
-                const next = new Set(old);
+              disabledIds={hiddenEdgeKinds} onToggle={(id) => {
+                const next = new Set(hiddenEdgeKinds);
                 if (next.has(id)) next.delete(id); else next.add(id);
-                return next;
-              })} />
+                setHiddenEdgeKinds(next);
+              }} />
           )}
         </div>
       )}

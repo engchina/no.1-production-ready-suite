@@ -47,6 +47,12 @@ export async function revalidate(scope: Scope, result: Result, ids: string[], fo
   const returned = [...current.nodes, ...current.edges];
   if (returned.length !== visible.size || returned.some((item) => !visible.delete(item.id))) throw new ExportChanged();
   const authorized = new Set(ids);
-  return { ...current, partial: current.partial || result.partial, truncated: result.truncated,
+  // 再照合した結果のうち、出典の絞り込みで表示した原文だけを渡す。
+  const visibleSources = new Set(result.evidence.map((ref) => ref.id));
+  function restrict<T extends { evidence_ids: string[] }>(item: T) {
+    return { ...item, evidence_ids: item.evidence_ids.filter((id) => visibleSources.has(id)) };
+  }
+  return { ...current, nodes: current.nodes.map(restrict), edges: current.edges.map(restrict),
+    evidence: current.evidence.filter((ref) => visibleSources.has(ref.id)), partial: current.partial || result.partial, truncated: result.truncated,
     paths: result.paths.filter((path) => [...path.nodes, ...path.edges].every((id) => authorized.has(id))) };
 }

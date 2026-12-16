@@ -9,6 +9,7 @@ import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
 import type { GovernanceItem } from "./GraphGovernance";
+import { GraphFilters, allSources, filterSources } from "./GraphFilters";
 import { GraphExport } from "./GraphExport";
 import { connector, directionLabel, isDirected } from "./direction";
 import { combine, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
@@ -58,15 +59,19 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const [to, setTo] = useState("");
   const [filter, setFilter] = useState("");
   const [hidden, setHidden] = useState<Set<string>>(new Set());
-  const result = useMemo(() => combine(layers), [layers]);
-  const types = useMemo(() => [...new Map(result.nodes.map((n) => [kind(n), {
+  const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(new Set());
+  const [sources, setSources] = useState(allSources);
+  const loaded = useMemo(() => combine(layers), [layers]);
+  const result = useMemo(() => filterSources(loaded, sources), [loaded, sources]);
+  const types = useMemo(() => [...new Map(loaded.nodes.map((n) => [kind(n), {
     id: kind(n), label: typeLabel(n), size: 40, ...graphRoleColors[n.color_role],
-  }])).values()], [result]);
+  }])).values()], [loaded]);
   const nodes = useMemo(() => result.nodes.filter((n) => !hidden.has(n.id) && (!filter || kind(n) === filter)), [result, hidden, filter]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-  const edges = useMemo(() => result.edges.filter((e) => byId.has(e.source) && byId.has(e.target)), [result, byId]);
+  const graphEdges = useMemo(() => result.edges.filter((e) => byId.has(e.source) && byId.has(e.target)), [result, byId]);
+  const edges = useMemo(() => graphEdges.filter((e) => !hiddenKinds.has(relation(e))), [graphEdges, hiddenKinds]);
   const edgeKinds = useMemo(() => {
-    const keys = new Map(edges.map((e) => [relation(e), e]));
+    const keys = new Map(loaded.edges.map((e) => [relation(e), e]));
     const names = [...keys.values()].map((e) => e.type_name);
     return [...keys].map(([id, e]) => ({
       id, label: e.same_identity ? t("graph.sameIdentity") :
@@ -74,25 +79,32 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
           directionLabel(e)].join(" · "),
       labelled: false,
     }));
-  }, [edges]);
+  }, [loaded]);
   const drawnNodes = useMemo(() => nodes.map((n) => ({
     id: n.id, kind: kind(n), label: n.label, title: [n.label, typeLabel(n)].join(" · "),
-    matched: Object.keys(n.ranks).length > 0, expandable: !busy && result.nodes.length < 300, expanded: layers.additions.has(n.id),
-  })), [nodes, busy, layers, result.nodes.length]);
-  const drawnEdges = useMemo(() => edges.map((e) => ({
+    matched: Object.keys(n.ranks).length > 0, expandable: !busy && loaded.nodes.length < 300, expanded: layers.additions.has(n.id),
+  })), [nodes, busy, layers, loaded.nodes.length]);
+  const paths = useMemo(() => {
+    const visibleEdges = new Set(edges.map((e) => e.id));
+    return result.paths.filter((p) => p.nodes.every((id) => byId.has(id)) && p.edges.every((id) => visibleEdges.has(id)));
+  }, [result.paths, edges, byId]);
+  const drawnEdges = useMemo(() => graphEdges.map((e) => ({
     id: e.id, source: e.source, target: e.target, kind: relation(e), undirected: !isDirected(e),
     // 選択に関係する線だけに短い型名を出す。出典と完全な名前は凡例、詳細、読み上げに残す。
     title: [byId.get(e.source)?.label, typeLabel(e), byId.get(e.target)?.label].join(connector(e)),
     notice: (selected.includes(e.id) || selected.includes(e.source) || selected.includes(e.target))
       ? compactName(e.same_identity ? t("graph.sameIdentity") : e.type_name || t("graph.relations")) : undefined,
-    strong: result.paths.some((p) => p.edges.includes(e.id)),
-  })), [edges, result, byId, selected]);
+    strong: paths.some((p) => p.edges.includes(e.id)),
+  })), [graphEdges, paths, byId, selected]);
   const node = byId.get(selected[0]);
   const edge = edges.find((e) => e.id === selected[0]);
   const item = node ?? edge;
   const connected = node ? edges.filter((e) => e.source === node.id || e.target === node.id) : edges;
   const evidence = result.evidence.filter((e) => item?.evidence_ids.includes(e.id));
-  const paths = result.paths.filter((p) => p.nodes.every((id) => byId.has(id)));
+  function changeKinds(next: ReadonlySet<string>) {
+    setHiddenKinds(next);
+    if (edge && next.has(relation(edge))) choose([]);
+  }
   const visibleEvidence = new Set([...nodes, ...edges].flatMap((item) => item.evidence_ids));
   const endpoints = [empty, ...nodes.map((n) => ({ value: n.id, label: [n.label, n.kb_name].join(" · ") }))];
   function choose(ids: string[]) {
@@ -104,7 +116,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
     }
   }
   function expand(id: string, cursor?: string) {
-    if (busy || result.nodes.length >= 300) return;
+    if (busy || loaded.nodes.length >= 300) return;
     setSheet(false);
     onSearch({ op: "neighbors", node_id: id, direction, cursor });
   }
@@ -146,9 +158,9 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
             {node.ranks.keyword != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.keyword })}</p>}
             {view !== "paths" && directionField}
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" disabled={busy || result.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
+              <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
               {layers.additions.get(node.id)?.expandedDirection === direction && layers.additions.get(node.id)?.next_cursor &&
-                <Button size="sm" variant="secondary" disabled={busy || result.nodes.length >= 300}
+                <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300}
                   onClick={() => expand(node.id, layers.additions.get(node.id)?.next_cursor ?? undefined)}>{t("graph.moreNeighbors")}</Button>}
               {layers.additions.has(node.id) && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onCollapse(node.id)}>{t("wiki.graph.collapse")}</Button>}
               <Button size="sm" variant="secondary" onClick={() => path(selected.filter((id) => byId.has(id)))}>{t("graph.findPath")}</Button>
@@ -208,8 +220,8 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
       >{t(`graph.reason.${result.fallback_reason}`)}</Banner>}
     {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
     {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
-    {(layers.limitReached || result.nodes.length >= 300) && <Banner severity="warning" title={t("graph.max")} />}
-    {!result.nodes.length ? <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
+    {(layers.limitReached || loaded.nodes.length >= 300) && <Banner severity="warning" title={t("graph.max")} />}
+    {!loaded.nodes.length ? <EmptyState title={t("graph.noResult")} hint={t("graph.noResultHint")} /> :
       <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
         <div className={`min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
           <div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
@@ -220,16 +232,19 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
             <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
               options={[{ value: "", label: t("graph.all") }, ...types.map((v) => ({ value: v.id, label: v.label }))]}
               onValueChange={(value) => { setFilter(value); choose([]); }} />
+            <GraphFilters result={loaded} value={sources} onChange={(value) => { setSources(value); choose([]); }}
+              kinds={edgeKinds} hidden={hiddenKinds} onHidden={changeKinds} />
             <GraphExport scope={scope} camera={camera} result={result} graph={view === "graph"}
               ids={view === "paths" ? [...new Set(paths.flatMap((p) => [...p.nodes, ...p.edges]))] : [...nodes, ...edges].map((item) => item.id)} onStale={onStale} busy={busy} />
             {!!hidden.size && <Button variant="secondary" size="sm" onClick={() => setHidden(new Set())}>{t("graph.restore")}</Button>}
           </div>
+          {!nodes.length && <p role="status" className="text-sm text-fg-muted">{t("graph.noneMatching")}</p>}
           <TabPanel idPrefix="graph-results" id="graph" value={view}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               layouts={{ labels: layoutLabels, defaultMode: "hierarchy",
                 path: result.strategy === "traversal" ? paths[0]?.nodes : undefined,
                 preferenceKey: owner ? `rag.graph.${owner}` : undefined }}
-              nodeKinds={types} edgeKinds={edgeKinds} labels={labels} selectedIds={selected} onSelectionChange={choose}
+              nodeKinds={types} edgeKinds={edgeKinds} edgeFilter={{ hidden: hiddenKinds, onChange: changeKinds }} labels={labels} selectedIds={selected} onSelectionChange={choose}
               onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
               onRemove={(ids) => { setHidden(new Set([...hidden, ...ids])); choose([]); }} />
           </TabPanel>
