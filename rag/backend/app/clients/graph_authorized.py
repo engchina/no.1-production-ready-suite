@@ -23,6 +23,7 @@ from app.clients.oracle import (
     _with_search_answer_profile_scope_bind,
     _with_tenant_bind,
 )
+from app.clients.oracle_read_stats import read_lobs_as_values
 from app.rag.graph_aliases import verified
 from app.rag.graph_search import _id
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
@@ -155,6 +156,8 @@ def _head(connection: OracleConnectionProtocol, kb: str) -> dict[str, object] | 
     )
 
 
+# 原文と要素位置の CLOB を行ごとに取得する往復を避ける。
+@read_lobs_as_values()
 def _rows(
     connection: OracleConnectionProtocol,
     kb: str,
