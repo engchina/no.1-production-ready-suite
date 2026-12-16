@@ -192,3 +192,27 @@ def test_mode_switch_cannot_change_the_confirmed_action(db: Mock, shown: str, ac
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, db.key, request)
     db.insert.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_history_shows_names_and_omits_deleted_accounts(
+    db: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.api.routes import graph_governance as routes
+    from app.schemas.common import ApiResponse
+
+    db.revisions.return_value = [
+        dict(
+            revision=i,
+            created_at=datetime.now(UTC),
+            actor_uuid=user,
+            state="REVIEW",
+            edit_json={"name": "修正"},
+        )
+        for i, user in [(2, "active"), (1, "deleted")]
+    ]
+    monkeypatch.setattr(routes, "user_display_names", lambda _: {"active": "管理者"})
+    response = await routes._names(ApiResponse(data=store.governance(db.jobs, db.key)))
+    assert response.data
+    assert [item.actor_display_name for item in response.data.history] == ["管理者", None]
+    assert "actor_uuid" not in response.model_dump_json()
