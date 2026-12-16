@@ -315,18 +315,52 @@ test("準備不足や競合を検出すると再確認まで開始できない",
   await expect(start).toBeDisabled();
 });
 
+async function openPublishedGraph(page: Page) {
+  const graph = page.getByTestId("kb-published-graph");
+  let reads = 0;
+  await page.route("**/api/knowledge-bases/kb-a/graph/search", (route) => {
+    reads++;
+    return route.fulfill({ json: apiEnvelope({
+      nodes: [{ id: "n", kb_id: "kb-a", kb_name: "A", build_id: "old", label: "旧版の項目", ranks: {},
+        type_id: null, type_name: "属性", color_role: "detail", evidence_ids: [] }],
+      edges: [], paths: [], evidence: [], strategy: "browse", partial: false, truncated: false,
+    }) });
+  });
+  await graph.locator("summary").click();
+  await graph.getByRole("button", { name: "全体を表示" }).click();
+  await graph.getByRole("tab", { name: "一覧", exact: true }).click();
+  const old = graph.getByText("旧版の項目");
+  await expect(old).toBeVisible();
+  return { old, reads: () => reads };
+}
+
+test("履歴の更新で自動公開を確認したら旧版の図だけを消す", { tag: "@responsive" }, async ({ page }) => {
+  const { root, scenario } = await setupActions(page, "RUNNING");
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  const { old, reads } = await openPublishedGraph(page);
+  scenario.state = "PUBLISHED";
+  await root.getByRole("button", { name: "履歴を更新" }).click();
+  await expect(root.getByText("公開済み")).toBeVisible();
+  await expect(old).toHaveCount(0);
+  expect(reads()).toBe(1);
+});
+
 test("確認待ちの履歴から明示的に公開すると履歴を再取得する", { tag: "@responsive" }, async ({ page }) => {
   const { root, calls } = await setupActions(page, "REVIEW");
   await root.getByRole("tab", { name: "構築履歴" }).click();
+  const { old, reads } = await openPublishedGraph(page);
   const publish = root.getByRole("button", { name: "公開する" });
   await publish.click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(calls).toEqual([]);
+  await expect(old).toBeVisible();
   await publish.click();
   await page.getByRole("alertdialog").getByRole("button", { name: "公開する" }).click();
   await expect(root.getByText("公開済み")).toBeVisible();
   await expect(publish).toHaveCount(0);
+  await expect(old).toHaveCount(0);
+  expect(reads()).toBe(1);
   await expectNoPageOverflow(page);
   expect(calls).toEqual([{ path: "builds/candidate-a/publish", body: {} }]);
 });
@@ -336,6 +370,7 @@ test("再構築で非表示を引き継げないときは再表示に同意す�
   scenario.hidden = true;
   await root.getByRole("tab", { name: "構築履歴" }).click();
   const dialog = page.getByRole("alertdialog");
+  const { old, reads } = await openPublishedGraph(page);
   const allow = dialog.getByRole("button", { name: "再表示を許可して公開する" });
   for (const accepted of [false, true]) {
     scenario.incomplete = accepted;
@@ -350,9 +385,12 @@ test("再構築で非表示を引き継げないときは再表示に同意す�
       await expect(dialog).toHaveCount(0);
       await expect(root.getByText("確認待ち", { exact: true })).toBeVisible();
       expect(calls).toHaveLength(1);
+      await expect(old).toBeVisible();
     }
   }
   await expect(root.getByText("公開済み")).toBeVisible();
+  await expect(old).toHaveCount(0);
+  expect(reads()).toBe(1);
   expect(calls.map(({ body }) => body)).toEqual([{}, {}, { restore_unmatched: "b".repeat(64) }]);
 });
 

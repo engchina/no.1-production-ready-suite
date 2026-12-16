@@ -31,17 +31,19 @@ const publications = [
   { value: "manual" as const, label: t("knowledgeBases.graph.manualPublish") },
 ];
 
-export function KnowledgeBaseGraph({ id, editable, count }: { id: string; editable: boolean; count: number }) {
+type WorkspaceProps = { id: string; editable: boolean; onPublished: (build: string) => void };
+
+export function KnowledgeBaseGraph({ id, editable, count, onPublished }: WorkspaceProps & { count: number }) {
   const [visited, setVisited] = useState(false);
   const canManage = useAuth().hasPermission(CAPABILITY_PERMISSIONS.knowledgeBasesManage);
   if (!canManage) return null;
   return <Disclosure icon={Network} summary={t("knowledgeBases.graph.title")} data-testid="knowledge-base-graph-settings"
     description={t("knowledgeBases.graph.scope", { count })} onOpenChange={(open) => { if (open) setVisited(true); }}>
-    {visited && <GraphWorkspace id={id} editable={editable} />}
+    {visited && <GraphWorkspace id={id} editable={editable} onPublished={onPublished} />}
   </Disclosure>;
 }
 
-function GraphWorkspace({ id, editable }: { id: string; editable: boolean }) {
+function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
   const [tab, setTab] = useState("settings");
   const cache = useQueryClient();
   const key = ["kb-graph-settings", id];
@@ -138,6 +140,6 @@ function GraphWorkspace({ id, editable }: { id: string; editable: boolean }) {
         !query.data || query.isError || denied ? <Banner severity="warning" title={t("knowledgeBases.graph.checkSettings")} /> :
           <GraphBuildPanel id={id} settings={query.data} onStarted={() => setTab("history")} />}
     </TabPanel>
-    <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} editable={editable && !denied} /></TabPanel>
+    <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} editable={editable && !denied} onPublished={onPublished} /></TabPanel>
   </>;
 }

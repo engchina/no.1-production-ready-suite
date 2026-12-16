@@ -5,7 +5,7 @@ import {
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Upload, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { request } from "@/lib/api";
@@ -29,7 +29,7 @@ type PublishReview = {
 
 type Action = "publish" | "cancel";
 
-export function GraphHistory({ id, editable }: { id: string; editable: boolean }) {
+export function GraphHistory({ id, editable, onPublished }: { id: string; editable: boolean; onPublished: (build: string) => void }) {
   const confirm = useConfirm();
   const cache = useQueryClient();
   const action = useMutation({
@@ -37,7 +37,8 @@ export function GraphHistory({ id, editable }: { id: string; editable: boolean }
     mutationFn: async ({ buildId, operation }: { buildId: string; operation: Action }) => {
       const path = `builds/${encodeURIComponent(buildId)}/${operation}`;
       const result = await graphPost<Build | PublishReview>(id, path);
-      if (operation !== "publish" || result.state !== "REVIEW" || !("restore_confirmation" in result)) return;
+      if (operation !== "publish") return;
+      if (result.state !== "REVIEW" || !("restore_confirmation" in result)) return result;
       if (result.build_id !== buildId) throw new Error(t("knowledgeBases.graph.actionError"));
       const accepted = await confirm({
         title: t("knowledgeBases.graph.restoreTitle"),
@@ -46,7 +47,10 @@ export function GraphHistory({ id, editable }: { id: string; editable: boolean }
         confirmLabel: t("knowledgeBases.graph.restoreApprove"),
         tone: "danger", dismissOnOverlay: false,
       });
-      if (accepted) await graphPost<Build>(id, path, { restore_unmatched: result.restore_confirmation });
+      if (accepted) return graphPost<Build>(id, path, { restore_unmatched: result.restore_confirmation });
+    },
+    onSuccess: (build) => {
+      if (build?.state === "PUBLISHED") onPublished(build.build_id);
     },
     onSettled: () => cache.invalidateQueries({ queryKey: ["kb-graph-history", id] }),
   });
@@ -68,6 +72,15 @@ export function GraphHistory({ id, editable }: { id: string; editable: boolean }
     refetchInterval: ({ state }) => state.data?.items.some((b) =>
       ["RUNNING", "QUEUED", "CANCELLING"].includes(b.state)) ? 5000 : false,
   });
+  // 自動公開も履歴で遷移を確認した時点で反映する。過去の公開行を開いただけでは図を消さない。
+  const previous = useRef<Build[]>([]);
+  useEffect(() => {
+    if (!query.data) return;
+    const published = query.data.items.find((build) => build.state === "PUBLISHED" &&
+      previous.current.some((row) => row.build_id === build.build_id && row.state !== "PUBLISHED"));
+    previous.current = query.data.items;
+    if (published) onPublished(published.build_id);
+  }, [query.data, onPublished]);
   if (query.isPending) return <TimedLoadingState operationKey={`graph-history-${id}`} label={t("knowledgeBases.graph.historyLoading")}>
     <ListSkeleton rows={3} /></TimedLoadingState>;
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.historyError")} onRetry={() => void query.refetch()} />;

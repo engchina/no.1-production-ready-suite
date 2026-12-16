@@ -63,6 +63,7 @@ import { KnowledgeBaseExtractionFields } from "./KnowledgeBaseExtractionFields";
  */
 export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId: string }) {
   const detail = useKnowledgeBase(knowledgeBaseId);
+  const [publishedBuild, setPublishedBuild] = useState<string>();
   const navigate = useNavigate();
   const backToList = (options?: { replace?: boolean }) =>
     navigate(APP_ROUTES.knowledgeBases, { replace: options?.replace });
@@ -119,8 +120,8 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
 
       {/* Wiki の背景構築の指定（#4941）と、カードの最下部の Wiki の図（#5502）。 */}
       <KnowledgeBaseWiki key={`wiki-${kb.id}`} id={kb.id} name={kb.name} editable={isActive} />
-      <KnowledgeBaseGraph key={`graph-${kb.id}`} id={kb.id} editable={isActive} count={kb.document_count} />
-      {isActive && <PublishedGraph key={kb.id} id={kb.id} name={kb.name} />}
+      <KnowledgeBaseGraph key={`graph-${kb.id}`} id={kb.id} editable={isActive} count={kb.document_count} onPublished={setPublishedBuild} />
+      {isActive && <PublishedGraph key={kb.id} id={kb.id} name={kb.name} publishedBuild={publishedBuild} />}
     </KnowledgeBaseEditor>
   );
 }

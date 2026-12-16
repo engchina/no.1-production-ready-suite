@@ -58,13 +58,13 @@ export function GraphSearchClient() {
   </>;
 }
 
-export function PublishedGraph({ id, name }: { id: string; name: string }) {
+export function PublishedGraph({ id, name, publishedBuild }: { id: string; name: string; publishedBuild?: string }) {
   const [open, setOpen] = useState(false);
   const auth = useAuth();
   if (!auth.hasPermission(CAPABILITY_PERMISSIONS.knowledgeBasesManage)) return null;
   return <Disclosure icon={Network} summary={t("graph.published")} description={t("graph.publishedHint")}
     data-testid="kb-published-graph" open={open} onOpenChange={setOpen}>
-    {open && <GraphWorkspace key={id} scope={{ kbId: id, name }} />}
+    {open && <GraphWorkspace key={JSON.stringify([id, publishedBuild])} scope={{ kbId: id, name }} />}
   </Disclosure>;
 }
 
