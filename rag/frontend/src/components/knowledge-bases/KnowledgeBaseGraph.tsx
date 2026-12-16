@@ -15,6 +15,7 @@ import { GraphBuildPanel } from "./GraphBuildPanel";
 import { GraphHistory } from "./GraphHistory";
 import { GraphOverview } from "./GraphOverview";
 import { GraphTransfer } from "./GraphTransfer";
+import { GraphTrials } from "./GraphTrials";
 import { GraphTypes } from "./GraphTypes";
 import { graphPath, saveGraphSettings, validationError, type GraphSettings } from "./kb-graph";
 
@@ -91,6 +92,8 @@ function GraphWorkspace({ id, editable }: { id: string; editable: boolean }) {
           }} />
       ) : <div className="min-w-0 space-y-4">
         <GraphOverview id={id} revision={query.data?.revision ?? data.revision} />
+        {editable && <GraphTrials key={`trial-${id}-${data.revision}-${data.display_revision}`}
+          id={id} current={data} dirty={dirty || save.isPending || conflict} onApply={change} />}
         {editable && <GraphTransfer key={JSON.stringify([id, data.revision, data.display_revision])}
           id={id} current={data} dirty={dirty || save.isPending || conflict} onApply={change} />}
         <div className="flex flex-wrap items-end gap-3">
