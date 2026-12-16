@@ -858,6 +858,10 @@ function OntologyFlow({
       const persistentLabel = isOntologyJoinEdge(edge)
         ? cardinalityShortLabel(edge.cardinality)
         : "";
+      // 横に並ぶ表の間は余白が狭い。接地・選択時も短い多重度か Join を置き、全文は読み上げと詳細に残す。
+      const relationLabel = !overview && handles?.orientation === "horizontal" && isOntologyJoinEdge(edge)
+        ? persistentLabel || t("nl2sql.interpretation.graphMatchedJoins")
+        : edge.relationship_name_ja;
       const mappingEdge = isOntologyMappingEdge(edge);
       const pairKey = pairKeyOf(edge);
       const parallelCount = pairCounts.get(pairKey) ?? 1;
@@ -910,7 +914,7 @@ function OntologyFlow({
         selected,
         members: bundleCount ? members.map((item) => item.id) : undefined,
         className: bundleCount ? "graph-edge-count" : undefined,
-        label: [notice, bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? edge.relationship_name_ja : persistentLabel].filter(Boolean).join(" · ") || undefined,
+        label: [notice, bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : showFullLabel ? relationLabel : persistentLabel].filter(Boolean).join(" · ") || undefined,
         ariaLabel: `${notice ? notice + " · " : ""}${bundleCount ? t("nl2sql.ontology.graphBundle", { count: bundleCount }) : edge.relationship_name_ja}${
           grounded ? t("nl2sql.ontology.edgeGroundedSuffix") : ""
         }`,

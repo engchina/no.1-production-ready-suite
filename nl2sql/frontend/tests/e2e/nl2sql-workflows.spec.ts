@@ -7455,6 +7455,19 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
     "部署とプロジェクトの Join"
   );
 
+  // 接地した Join の長い名前で両端の表を隠さない。全文は一覧と関係の詳細で確認できる。
+  for (const target of ["employee", "project"]) {
+    const join = panel.locator(`.react-flow__edge[data-id="department-${target}-join"]`);
+    await expect(join.locator(".react-flow__edge-text")).toHaveText("Join");
+    await expect.poll(async () => {
+      const label = await join.locator(".react-flow__edge-textbg").boundingBox();
+      const cards = await Promise.all(["department", target].map((id) =>
+        page.getByTestId(`ontology-node-card-${id}-table`).boundingBox()
+      ));
+      return label && cards.every((card) => card &&
+        (label.x + label.width <= card.x || card.x + card.width <= label.x));
+    }).toBe(true);
+  }
   const graphSearch = panel.getByTestId("ontology-graph-search");
   await expectLegacyOntologyControls(page, panel);
   await panel.screenshot({ path: testInfo.outputPath("sql-ontology-controls-restored.png") });
