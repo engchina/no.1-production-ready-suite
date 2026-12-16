@@ -222,7 +222,9 @@ def test_fixed_sql_paths(client: TestClient, monkeypatch: pytest.MonkeyPatch) ->
         assert client.post("/graph/search", json={**body, "mode": "browse"}).status_code == 422
 
 
-@pytest.mark.parametrize("case", ["off", "bad_model", "revoked", "error", "db", "revoked_db", "ok"])
+@pytest.mark.parametrize(
+    "case", ["off", "bad_model", "revoked", "error", "db", "revoked_db", "during_rank", "ok"]
+)
 def test_vector_request(client: TestClient, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     from app.clients import graph_vectors
     from app.config import get_settings
@@ -264,14 +266,23 @@ def test_vector_request(client: TestClient, monkeypatch: pytest.MonkeyPatch, cas
             raise RuntimeError("ベクトルを読み取れません")
 
         rank.side_effect = fail
+    if case == "during_rank":
+
+        def revoke(*args: Any, **kwargs: Any) -> VectorRanking:
+            monkeypatch.setattr(
+                api, "load_authorized_graph", Mock(return_value=AuthorizedGraph((), (), False))
+            )
+            return VectorRanking({}, {}, (1.0, 1.0), 60)
+
+        rank.side_effect = revoke
     monkeypatch.setattr(graph_vectors, "ranks", rank)
     result = client.post(
         "/graph/search",
         json={"profile_id": "p", "question": "送信しない値", "strategy": "hybrid", "kb_ids": ["a"]},
     )
     assert fake.await_count == int(case not in ("off", "bad_model"))
-    assert rank.call_count == int(case in ("ok", "db", "revoked_db"))
-    if case in ("revoked", "revoked_db"):
+    assert rank.call_count == int(case in ("ok", "db", "revoked_db", "during_rank"))
+    if case in ("revoked", "revoked_db", "during_rank"):
         assert result.status_code == 404
         return
     data = result.json()["data"]
@@ -487,3 +498,31 @@ def test_archived_kb_denied_before_loading_an_unpublished_kb_is_empty(
     monkeypatch.setattr(api, "GraphJobs", Mock(return_value=Mock(active=True)))
     result = client.post(url, json={"mode": "browse"})
     assert result.status_code == 200 and result.json()["data"]["nodes"] == []
+
+
+@pytest.mark.parametrize("operation", ["search", "neighbors", "paths", "export"])
+@pytest.mark.parametrize("profile", [True, False])
+def test_source_changed_during_read(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, operation: str, profile: bool
+) -> None:
+    from dataclasses import replace
+
+    prefix = "/graph/" if profile else "/knowledge-bases/a/graph/"
+    scope = {"profile_id": "p", "kb_ids": ["a"]} if profile else {}
+    page = client.post(prefix + "search", json={**scope, "mode": "browse"}).json()["data"]
+    key = page["nodes"][0]["id"]
+    body = {
+        "search": {"mode": "browse"},
+        "neighbors": {"node_id": key},
+        "paths": {"source_id": key, "target_id": key},
+        "export": {"format": "json", "items": page["fingerprints"]},
+    }[operation]
+    node = _node("a")
+    changed = replace(node, evidence=(replace(node.evidence[0], text="更新後"),))
+    monkeypatch.setattr(
+        api,
+        "load_authorized_graph",
+        Mock(side_effect=[AuthorizedGraph((n,), (), False) for n in (node, changed)]),
+    )
+    result = client.post(prefix + operation, json={**scope, **body})
+    assert result.status_code == 404 and "合成原文" not in result.text

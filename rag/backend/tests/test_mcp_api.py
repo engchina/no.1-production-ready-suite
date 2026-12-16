@@ -3130,3 +3130,13 @@ def test_graph_tools_check_scope_on_every_read(
     visible = AuthorizedGraph((), (), False)
     assert call("get_evidence", evidence_id=key)["evidence"] is None
     assert not call("get_entity", node_id=start)["nodes"]
+
+    # 原文を切り出した後に所属が解除された場合、切り出し済みの文字列も返さない。
+    monkeypatch.setattr(
+        graph,
+        "load_authorized_graph",
+        Mock(side_effect=[AuthorizedGraph(nodes, (edge,), False), visible]),
+    )
+    denied = _call("rag_graph_get_evidence", {**args, "evidence_id": key}, headers)
+    assert denied["structuredContent"]["status"] == 404
+    assert "合成原文" not in str(denied)
