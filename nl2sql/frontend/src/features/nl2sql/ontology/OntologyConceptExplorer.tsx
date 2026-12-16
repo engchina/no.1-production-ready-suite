@@ -76,6 +76,8 @@ interface Props {
   pinned: ReadonlySet<string>;
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
+  revealEdge?: { id: string } | null;
+  onEdgeVisibility?: (shown: boolean) => void;
   onSelectNode?: (id: string | null) => void;
   onSelectEdge?: (id: string, members?: readonly string[]) => void;
   toolbar?: ReactNode;
@@ -88,7 +90,7 @@ interface Props {
  * 「選択したノードだけ残す」などで減らせる。物理 ER と接地の経路は React Flow のまま。
  */
 export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(function OntologyConceptExplorer(
-  { graph, matched, pinned, selectedNodeId, selectedEdgeId, onSelectNode, onSelectEdge, toolbar, layoutKey },
+  { graph, matched, pinned, revealEdge, onEdgeVisibility, selectedNodeId, selectedEdgeId, onSelectNode, onSelectEdge, toolbar, layoutKey },
   ref,
 ) {
   const owner = useAuth().user?.user_uuid;
@@ -105,10 +107,9 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
     for (const id of removed) if (!pinned.has(id)) ids.delete(id);
     const nodes = graph.nodes.filter((n) => ids.has(n.id));
     const edges = graph.edges.filter((e) => ids.has(e.source_node_id) && ids.has(e.target_node_id)
-      && (extraEdges.has(e.id) || showsRelation(e.source_node_id, e.target_node_id, groupKind(e))));
+      && (revealEdge?.id === e.id || extraEdges.has(e.id) || showsRelation(e.source_node_id, e.target_node_id, groupKind(e))));
     return { nodes, edges, ids };
-  }, [graph, groups, limits, pinned, removed, extraEdges]);
-
+  }, [graph, groups, limits, pinned, removed, extraEdges, revealEdge]);
   const more = groups.flatMap((group) => {
     if (!visible.ids.has(group.owner)) return [];
     const remaining = group.neighbors.filter((id) => !visible.ids.has(id)).length;
@@ -191,6 +192,8 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
         preferenceKey: owner ? `nl2sql.concept.${owner}` : undefined,
       }}
       ref={ref}
+      revealEdge={revealEdge}
+      onSelectedEdgeVisibility={onEdgeVisibility}
       testId="ontology-concept-graph"
       nodes={nodes}
       edges={edges}

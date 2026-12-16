@@ -9,7 +9,7 @@ export function ontologyViewTabs(scope: Locator) {
 
 /** 概念図の表示の切り替えのタブ（「接地パス」「全体」「物理 ER」）。 */
 export function ontologyViewTab(scope: Locator, name: OntologyViewTabName) {
-  return scope.getByRole("tab", { name, exact: true });
+  return ontologyViewTabs(scope).getByRole("tab", { name, exact: true });
 }
 
 /** 両画面で、表示の切り替え（共有の Tabs）のキーボード操作と、凡例・ズームの compact な外観を検証する。 */

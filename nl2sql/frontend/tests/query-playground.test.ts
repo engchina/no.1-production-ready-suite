@@ -195,9 +195,11 @@ test("接地一致時の接地パス行はハイライト辺のみ", () => {
   );
 });
 
-test("関係一覧は接地なしなら全件へフォールバックする", () => {
+test("関係一覧は接地の有無にかかわらず全件を表示する", () => {
   const grounded = groundedRelationshipRows(graph, answerOntologyQuestion(graph, "天気は?"));
-  const rows = browseRelationshipRows(graph, grounded);
+  assert.equal(grounded.length, 0);
+  const rows = browseRelationshipRows(graph);
+  assert.ok(rows.length > groundedRelationshipRows(graph, answerOntologyQuestion(graph, "顧客と注文")).length);
   assert.ok(rows.length >= 3);
 });
 

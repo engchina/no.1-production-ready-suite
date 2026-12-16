@@ -333,6 +333,14 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   await expect.poll(() => graphCount(canvas, "nodes")).toBe(14);
   await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("選んだ原文 3");
   await expect(page.getByTestId("wiki-graph-node-kinds")).toContainText("原文 10");
+  if (info.project.name === "desktop") {
+    const inspector = page.locator("aside.pr-graph-inspector");
+    await expect(inspector).toBeVisible();
+    await expect.poll(() => inspector.evaluate((el) => {
+      const surface = el.closest(".pr-graph-workspace")!.querySelector(".pr-graph-surface")!;
+      return Math.abs(surface.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+    })).toBeLessThan(1);
+  }
   // 別ページで選んだ原文も同じ検索に一致している。
   await expect.poll(() => canvas.locator(":scope > div").first().evaluate((el) => {
     const cy = (el as unknown as { _cyreg: { cy: { nodes(selector: string): { length: number } } } })._cyreg.cy;

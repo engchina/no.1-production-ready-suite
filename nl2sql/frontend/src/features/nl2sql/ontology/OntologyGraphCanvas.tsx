@@ -1,5 +1,5 @@
 import { conceptKinds, conceptGraph, conceptGraphHas } from "./conceptModel";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useImperativeHandle, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWorkspaceState } from "@/components/WorkspaceState";
 import {
   AlertTriangle,
@@ -65,6 +65,11 @@ import { collapsedListLabels } from "@/lib/pagination-labels";
 interface OntologyGraphCanvasProps {
   graph: OntologyGraph;
   workspaceKey?: string;
+  onSearchNode?: (id: string) => void;
+  onRestoreSelection?: (node: string | null, edge: string | null, members?: readonly string[]) => void;
+  locateControls?: Ref<{ reveal: () => void }>;
+  revealEdge?: { id: string } | null;
+  onEdgeVisibility?: (shown: boolean) => void;
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
   selectedMembers?: readonly string[];
@@ -340,6 +345,7 @@ function LaneOverlays({ lanes }: { lanes: OntologyGraphSemanticLane[] }) {
 function OntologyFlow({
   graph,
   workspaceKey = "canvas",
+  onSearchNode, onRestoreSelection, locateControls, revealEdge, onEdgeVisibility,
   selectedNodeId,
   selectedEdgeId,
   selectedMembers,
@@ -412,7 +418,8 @@ function OntologyFlow({
     switchingView.current = true;
     const saved = cameras.current.get(nextMode);
     setPositionOverrides(saved?.positions ?? new Map());
-    if (saved?.edge && !saved.node) onSelectEdge?.(saved.edge, saved.members);
+    if (onRestoreSelection) onRestoreSelection(saved?.node ?? null, saved?.edge ?? null, saved?.members);
+    else if (saved?.edge && !saved.node) onSelectEdge?.(saved.edge, saved.members);
     else onSelectNode?.(saved?.node ?? null);
     setInternalViewMode(nextMode);
     onViewModeChange?.(nextMode);
@@ -457,6 +464,11 @@ function OntologyFlow({
       ...searchMatchedNodeIds,
     ]);
     if (selectedNodeId) forcedDetails.add(selectedNodeId);
+    const located = scopedGraph.edges.find((item) => item.id === revealEdge?.id);
+    if (located) {
+      forcedDetails.add(located.source_node_id);
+      forcedDetails.add(located.target_node_id);
+    }
     const withDetails = ontologyGraphWithDetailVisibility(
       scopedGraph,
       showDetails || detailCount === 0,
@@ -475,6 +487,7 @@ function OntologyFlow({
     };
   }, [
     scopedGraph,
+    revealEdge,
     highlightNodeIds,
     searchMatchedNodeIds,
     selectedNodeId,
@@ -499,7 +512,17 @@ function OntologyFlow({
   }, [filteredGraph.edges, highlightNodeIds, highlightEdgeIds, searchMatchedNodeIds, selectedNodeId, selectedEdgeId, query]);
   const explorer = useRef<GraphExplorerHandle>(null);
   const conceptView = currentViewMode === "all";
-
+  const displayed = visibleGraph.edges.some((edge) => edge.id === selectedEdgeId);
+  useEffect(() => {
+    if (!conceptView) onEdgeVisibility?.(displayed);
+  }, [conceptView, displayed, onEdgeVisibility]);
+  // 一覧から明示的に移動したときだけ、種類と凡例による絞り込みを解除する。
+  useImperativeHandle(locateControls, () => ({
+    reveal() {
+      setConceptKind("");
+      setDisabledLegendGroups(new Set());
+    },
+  }), [setConceptKind]);
   const semanticLayout = useMemo(
     () =>
       layoutOntologyGraphSemanticMatrix(visibleGraph, {
@@ -614,9 +637,9 @@ function OntologyFlow({
     const nodeId = orderedSearchMatches[next];
     const position = effectivePositions.get(nodeId);
     if (!position) return;
-    onSelectNode?.(nodeId);
+    (onSearchNode ?? onSelectNode)?.(nodeId);
     if (conceptView) {
-      explorer.current?.focusNode(nodeId);
+      explorer.current?.focusNode(nodeId, { notify: !onSearchNode });
       return;
     }
     void flow.setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
@@ -965,6 +988,8 @@ function OntologyFlow({
         <div data-testid="ontology-graph-canvas" data-graph-view="explorer">
           <OntologyConceptExplorer
             ref={explorer}
+            onEdgeVisibility={onEdgeVisibility}
+            revealEdge={revealEdge}
             graph={visibleGraph}
             matched={new Set([...emphasis.searchNodes, ...emphasis.highlightNodes])}
             pinned={explorerPinned}

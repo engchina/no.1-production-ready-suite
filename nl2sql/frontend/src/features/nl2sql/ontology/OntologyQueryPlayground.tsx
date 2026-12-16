@@ -1,24 +1,23 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useId, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { useValuesChanged } from "@/lib/render-sync";
 import {
   MessageSquareText,
-  Network,
   Route,
   Search,
   ServerCog,
 } from "lucide-react";
 
 import {
+  Tabs, TabPanel, SideSheet, useMediaQuery,
   apiErrorMessage,
   Button,
   Banner,
   EmptyState,
   StatusBadge,
   ClearActionButton,
-  DisclosureChevron,
+  Disclosure, DisclosureChevron,
   ProcessingIndicator,
   INFORMATION_LIST_ROW_CLASS,
-  INFORMATION_LIST_SCROLL_CLASS,
   INFORMATION_TABLE_FOCUS_CLASS,
   FieldActionRow,
   TextareaField,
@@ -364,8 +363,10 @@ function RelationshipCard({
 function OntologyGroundingPathPanel({
   graph,
   result,
-  rows,
+  rows, onSelectNode, onSelectEdge,
 }: {
+  onSelectNode: (id: string) => void;
+  onSelectEdge: (id: string) => void;
   graph: OntologyGraph;
   result: PlaygroundResult | null;
   rows: OntologyRelationshipRow[];
@@ -376,7 +377,7 @@ function OntologyGroundingPathPanel({
     [nodeById, result]
   );
   return (
-    <section className="grid gap-3 rounded-md border border-border bg-surface p-3" data-testid="ontology-grounding-path-panel">
+    <section className="grid min-w-0 gap-3 p-3" data-testid="ontology-grounding-path-panel">
       <div className="flex items-center gap-2">
         <Route size={16} className="text-accent-fg" aria-hidden="true" />
         <h3 className="text-sm font-semibold text-fg">
@@ -405,26 +406,26 @@ function OntologyGroundingPathPanel({
               {highlightedNodes.map((node) => {
                 const display = ontologyNodeDisplay(node);
                 return (
-                  <span
+                  <button type="button" onClick={() => onSelectNode(node.id)}
                     key={node.id}
                     className="rounded-md border border-border bg-surface px-2 py-1 text-xs leading-5 text-fg"
                     title={display.ariaLabel}
                   >
                     {display.kindLabel}: {display.primaryLabel}
-                  </span>
+                  </button>
                 );
               })}
             </div>
           ) : null}
           {rows.length > 0 ? (
             <div className="grid gap-2">
-              {rows.slice(0, 5).map((row) => (
-                <div key={row.edge_id} className="rounded-md border border-border bg-surface px-3 py-2">
-                  <p className="text-sm font-semibold text-fg">{row.relationship_label}</p>
-                  <p className="mt-1 text-xs leading-5 text-fg-muted">
+              {rows.map((row) => (
+                <button type="button" onClick={() => onSelectEdge(row.edge_id)} key={row.edge_id} className="text-left rounded-md border border-border bg-surface px-3 py-2">
+                  <strong className="block text-sm">{row.relationship_label}</strong>
+                  <span className="mt-1 block text-xs leading-5 text-fg-muted">
                     {row.source_label} → {row.target_label}
-                  </p>
-                </div>
+                  </span>
+                </button>
               ))}
             </div>
           ) : null}
@@ -458,6 +459,7 @@ function OntologyDetailsPanel({
   );
   return (
     <OntologySelectionDetailsPanel
+      embedded
       graph={graph}
       node={node}
       edge={edge}
@@ -473,7 +475,7 @@ function OntologyDetailsPanel({
             {/* 行の track は中身の高さにする（auto-rows-max）。高さの上限がある grid の auto の行は、行に指定した
                 最小の高さまで縮み、折り返した名前の 2 行目が行の下端で切れる（#5962）。 */}
             <div
-              className={`grid min-w-0 auto-rows-max content-start gap-1.5 pr-1 ${INFORMATION_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
+              className={`grid min-w-0 auto-rows-max content-start gap-1.5 pr-1 ${INFORMATION_TABLE_FOCUS_CLASS}`}
               role="region"
               aria-label={t("ontologyPlayground.inspector.nodePicker")}
               tabIndex={0}
@@ -514,20 +516,11 @@ function OntologyRelationshipListPanel({
   onSelectEdge: (edgeId: string) => void;
 }) {
   return (
-    <section className="grid gap-3 rounded-md border border-border bg-surface p-3" data-testid="ontology-inspector-relationships">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
-          <Network size={16} className="text-accent-fg" aria-hidden="true" />
-          {t("ontologyPlayground.inspector.relationships")}
-        </h3>
-      </div>
+    <section className="grid min-w-0 gap-3 p-3" data-testid="ontology-inspector-relationships">
       {rows.length === 0 ? (
         <Banner severity="info">{t("ontologyPlayground.inspector.relationshipsEmpty")}</Banner>
       ) : (
-        // 件数はツールバーの ListCount、一覧は高い行の一覧の高さで止める（#4636）。
-        <>
-        <ListToolbar count={{ total: rows.length, labels: listCountLabels() }} testId="ontology-inspector-relationships-toolbar" />
-        <ListScrollRegion size="card" label={listScrollLabel(t("ontologyPlayground.inspector.relationships"))} className="grid gap-2" testId="ontology-inspector-relationship-list">
+        <div className="grid min-w-0 gap-2" data-testid="ontology-inspector-relationship-list">
           {rows.map((row) => (
             <RelationshipCard
               key={row.edge_id}
@@ -536,8 +529,7 @@ function OntologyRelationshipListPanel({
               onSelect={onSelectEdge}
             />
           ))}
-        </ListScrollRegion>
-        </>
+        </div>
       )}
     </section>
   );
@@ -584,12 +576,41 @@ export function OntologyQueryPlayground({
   // 古いサーバ検索応答が新しい状態を上書きしないための世代カウンタ
   const serverSearchSeqRef = useRef(0);
 
+  const narrow = useMediaQuery("(width < 80rem)", false);
+  const tabsId = useId();
+  const [sheet, setSheet] = useState(false);
+  const [tab, setTab] = useState("details");
+  const [returnTab, setReturnTab] = useState<string | null>(null);
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [filtered, setFiltered] = useState(false);
+  const locateControls = useRef<{ reveal: () => void }>(null);
+  const [locate, setLocate] = useState<{ id: string } | null>(null);
+  const [edgeVisible, setEdgeVisible] = useState(false);
+  const scroll = useRef<Record<string, number>>({});
+  const inspectorBody = useRef<HTMLDivElement>(null);
+  const switchTab = (next: string) => {
+    if (inspectorBody.current) scroll.current[tab] = inspectorBody.current.scrollTop;
+    setTab(next);
+  };
+  useLayoutEffect(() => {
+    if (inspectorBody.current) inspectorBody.current.scrollTop = scroll.current[tab] ?? 0;
+  }, [tab, sheet, narrow]);
+  const resetInspector = () => {
+    setAnchor(null);
+    setFiltered(false);
+    setReturnTab(null);
+    setSheet(false);
+    setTab("details");
+    setSelectedMembers(undefined);
+    setLocate(null);
+  };
   const hasGraph = Boolean(graph && graph.nodes.length > 0);
   const graphRevisionId = graph?.revision?.id ?? graph?.revision_id ?? "";
 
   // revision が変わったレンダーで結果と選択を消す（effect で setState しない）。古い検索応答は effect で捨てる。
-  const revisionChanged = useValuesChanged([graphRevisionId]);
+  const revisionChanged = useValuesChanged([profileId, graphRevisionId]);
   if (revisionChanged) {
+    resetInspector();
     setResult(null);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
@@ -597,21 +618,41 @@ export function OntologyQueryPlayground({
   }
   useEffect(() => {
     serverSearchSeqRef.current += 1;
-  }, [graphRevisionId]);
+    scroll.current = {};
+  }, [profileId, graphRevisionId]);
 
   // グラフ・一覧で選んだノードと線（関係）は、同じ詳細のパネルに出すので片方だけを選ぶ（#1788）。
   // 質問の接地の直後だけは、最初に一致したノードと関係を両方選び、パネルはノードを出す。
-  const selectNode = (nodeId: string | null) => {
+  const openDetail = (fromList: boolean) => {
+    setReturnTab(fromList && tab !== "details" ? tab : null);
+    switchTab("details");
+    scroll.current.details = 0;
+    if (tab === "details") inspectorBody.current?.scrollTo(0, 0);
+    if (narrow) setSheet(true);
+    if (fromList) requestAnimationFrame(() => inspectorBody.current?.focus({ preventScroll: true }));
+  };
+  const selectNode = (nodeId: string | null, fromList = false) => {
+    if (nodeId) {
+      setAnchor(nodeId);
+      scroll.current.relationships = 0;
+      openDetail(fromList);
+    }
+    setLocate(null);
+    setSelectedMembers(undefined);
     setSelectedNodeId(nodeId);
     setSelectedEdgeId(null);
   };
-  const selectEdge = (edgeId: string | null, members?: readonly string[]) => {
+  const selectEdge = (edgeId: string | null, members?: readonly string[], fromList = false) => {
+    if (edgeId) openDetail(fromList);
+    setLocate(null);
     setSelectedMembers(members);
     setSelectedEdgeId(edgeId);
     setSelectedNodeId(null);
   };
 
   const resetGroundingState = ({ clearQuestion = false }: { clearQuestion?: boolean } = {}) => {
+    resetInspector();
+    scroll.current = {};
     if (clearQuestion) setQuestion("");
     setResult(null);
     setSelectedNodeId(null);
@@ -626,7 +667,7 @@ export function OntologyQueryPlayground({
     if (!value.trim()) resetGroundingState();
   };
 
-  const runQuestion = () => {
+  const runQuestion = (openPath = true) => {
     const normalizedQuestion = question.trim();
     if (!graph || !normalizedQuestion) {
       resetGroundingState();
@@ -634,6 +675,16 @@ export function OntologyQueryPlayground({
     }
     const nextResult = answerOntologyQuestion(graph, normalizedQuestion);
     setResult(nextResult);
+    setAnchor(nextResult.highlightNodeIds[0] ?? null);
+    setFiltered(false);
+    scroll.current.relationships = 0;
+    setReturnTab(null);
+    setLocate(null);
+    setSelectedMembers(undefined);
+    switchTab("path");
+    scroll.current.path = 0;
+    if (tab === "path") inspectorBody.current?.scrollTo(0, 0);
+    if (narrow && openPath) setSheet(true);
     setGraphViewMode("grounding");
     setSelectedNodeId(nextResult.highlightNodeIds[0] ?? null);
     setSelectedEdgeId(nextResult.highlightEdgeIds[0] ?? null);
@@ -647,7 +698,7 @@ export function OntologyQueryPlayground({
     const normalizedQuestion = question.trim();
     if (!graph || !canServerSearch || !normalizedQuestion) return;
     // 即時判定を未実行ならまず実行して比較の土台を揃える
-    if (!result) runQuestion();
+    if (!result) runQuestion(false);
     const seq = ++serverSearchSeqRef.current;
     setServerSearch({ status: "loading" });
     try {
@@ -723,12 +774,73 @@ export function OntologyQueryPlayground({
     [graph, result]
   );
   const browseRows = useMemo(
-    () => (graph ? browseRelationshipRows(graph, groundedRows) : []),
-    [graph, groundedRows]
+    () => (graph ? browseRelationshipRows(graph) : []),
+    [graph]
   );
   const erDetails = useMemo(
     () => (graph ? deriveOntologyErDetails(graph, selectedNodeId) : null),
     [graph, selectedNodeId]
+  );
+
+  const anchorNode = graph?.nodes.find((item) => item.id === anchor);
+  const shownRows = useMemo(() => filtered && anchorNode
+    ? browseRows.filter((row) => row.source_node_id === anchorNode.id || row.target_node_id === anchorNode.id)
+    : browseRows, [filtered, anchorNode, browseRows]);
+  const fromRelationship = (id: string) => selectEdge(id, undefined, true);
+  const inspector = graph && (
+    <aside className="pr-graph-inspector rounded-md border border-border bg-surface"
+      aria-label={t("ontologyPlayground.inspector.title")} data-testid="ontology-playground-inspector">
+      <Tabs idPrefix={tabsId} value={tab} onChange={switchTab} className="shrink-0 px-2"
+        ariaLabel={t("ontologyPlayground.inspector.title")}
+        items={[
+          { id: "details", label: t("ontologyPlayground.inspector.details") },
+          { id: "relationships", label: t("ontologyPlayground.inspector.relationships"), count: shownRows.length },
+          { id: "path", label: t("ontologyPlayground.inspector.groundingPath") },
+        ]} />
+      <div ref={inspectorBody} data-testid="ontology-inspector-scroll" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
+        <TabPanel idPrefix={tabsId} id="details" value={tab}>
+          {returnTab && <Button type="button" size="sm" variant="secondary" onClick={() => {
+            switchTab(returnTab);
+            document.getElementById(tabsId + "-tab-" + returnTab)?.focus({ preventScroll: true });
+          }}>{t(returnTab === "path" ? "ontologyPlayground.inspector.backPath" : "ontologyPlayground.inspector.backList")}</Button>}
+          {selectedEdge && !selectedNode && (
+            <div className="grid gap-2 p-3">
+              {!edgeVisible && <p className="text-sm text-fg-muted">{t("ontologyPlayground.inspector.outside")}</p>}
+              <Button type="button" size="sm" variant="secondary" onClick={() => {
+                locateControls.current?.reveal();
+                setLocate({ id: selectedEdge.id });
+                setGraphViewMode("all");
+                setMobileGraphOpen(true);
+                setSheet(false);
+                if (narrow) requestAnimationFrame(() => document.getElementById("ontology-playground-graph-region")?.scrollIntoView({ block: "center" }));
+              }}>{t("ontologyPlayground.inspector.locate")}</Button>
+            </div>
+          )}
+          <OntologyDetailsPanel graph={graph} node={selectedNode} edge={selectedEdge} members={selectedMembers}
+            onSelectEdge={selectEdge} onSelectNode={(id) => selectNode(id, true)} />
+          {erDetails && <Disclosure key={selectedNodeId} defaultOpen summary={t("ontologyPlayground.inspector.physical")}>
+            <OntologyErDetailsPanel details={erDetails} />
+          </Disclosure>}
+        </TabPanel>
+        <TabPanel idPrefix={tabsId} id="relationships" value={tab}>
+          <div className="grid gap-2 px-3 pt-3 text-sm">
+            <p role="status">{t("ontologyPlayground.inspector.scope", { total: browseRows.length, count: shownRows.length })}</p>
+            {anchorNode && <label className="flex items-center gap-2">
+              <input type="checkbox" checked={filtered} onChange={(event) => {
+                setFiltered(event.target.checked);
+                inspectorBody.current?.scrollTo(0, 0);
+              }} />
+              {t("ontologyPlayground.inspector.related", { name: ontologyNodeDisplay(anchorNode).primaryLabel })}
+            </label>}
+          </div>
+          <OntologyRelationshipListPanel rows={shownRows} selectedEdgeId={selectedEdgeId} onSelectEdge={fromRelationship} />
+        </TabPanel>
+        <TabPanel idPrefix={tabsId} id="path" value={tab}>
+          <OntologyGroundingPathPanel graph={graph} result={result} rows={groundedRows}
+            onSelectNode={(id) => selectNode(id, true)} onSelectEdge={fromRelationship} />
+        </TabPanel>
+      </div>
+    </aside>
   );
 
   return (
@@ -910,13 +1022,13 @@ export function OntologyQueryPlayground({
             />
           ) : null}
           {graph ? (
-            <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)] xl:items-start">
+            <div className="pr-graph-workspace grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
               {/* oxlint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
-              <section className="order-2 grid gap-2 xl:order-1" aria-label={t("ontologyPlayground.graphSection")}>
+              <section className="grid min-w-0 content-start gap-2" aria-label={t("ontologyPlayground.graphSection")}>
                 <div className="flex items-center justify-between gap-2 xl:hidden">
-                  <h3 className="text-sm font-semibold text-fg">
-                    {t("ontologyPlayground.graphSection")}
-                  </h3>
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setSheet(true)} data-testid="ontology-open-inspector">
+                    {t("ontologyPlayground.inspector.open")}
+                  </Button>
                   <Button
                     type="button"
                     variant="secondary"
@@ -948,7 +1060,7 @@ export function OntologyQueryPlayground({
                         testId="ontology-query-playground-graph-loading"
                       >
                         <Skeleton className={`${CONTROL_HEIGHT_CLASS.lg} w-full`} />
-                        <Skeleton className="h-[56rem] max-sm:h-[65dvh]" />
+                        <Skeleton className="pr-graph-surface h-[56rem] max-sm:h-[65dvh]" />
                       </TimedLoadingState>
                     }
                   >
@@ -964,32 +1076,32 @@ export function OntologyQueryPlayground({
                       highlightEdgeIds={highlightEdgeIds}
                       viewMode={graphViewMode}
                       onViewModeChange={setGraphViewMode}
+                      onSearchNode={(id) => {
+                        setSelectedNodeId(id);
+                        setSelectedEdgeId(null);
+                        setAnchor(id);
+                        setLocate(null);
+                      }}
+                      onRestoreSelection={(node, edge, members) => {
+                        setSelectedNodeId(node);
+                        if (node) setAnchor(node);
+                        setSelectedEdgeId(edge);
+                        setSelectedMembers(members);
+                        setLocate(null);
+                      }}
+                      locateControls={locateControls}
+                      revealEdge={locate}
+                      onEdgeVisibility={setEdgeVisible}
                     />
                   </Suspense>
                 </div>
               </section>
-              <aside
-                // oxlint-disable-next-line design-system/ui-tokens -- 上と同じ（図と選択の詳細の並べ替え）。
-                className="order-1 grid gap-3 xl:order-2"
-                aria-label={t("ontologyPlayground.inspector.title")}
-                data-testid="ontology-playground-inspector"
-              >
-                <OntologyGroundingPathPanel graph={graph} result={result} rows={groundedRows} />
-                <OntologyDetailsPanel
-                  graph={graph}
-                  node={selectedNode}
-                  edge={selectedEdge}
-                  members={selectedMembers}
-                  onSelectEdge={selectEdge}
-                  onSelectNode={selectNode}
-                />
-                {erDetails ? <OntologyErDetailsPanel details={erDetails} /> : null}
-                <OntologyRelationshipListPanel
-                  rows={browseRows}
-                  selectedEdgeId={selectedEdgeId}
-                  onSelectEdge={selectEdge}
-                />
-              </aside>
+              {narrow ? (
+                <SideSheet side="bottom" open={sheet} onClose={() => setSheet(false)} initialFocus="dialog"
+                  title={t("ontologyPlayground.inspector.title")} closeLabel={t("ontologyPlayground.inspector.close")} bodyClassName="p-0">
+                  {sheet && inspector}
+                </SideSheet>
+              ) : inspector}
             </div>
           ) : null}
         </div>

@@ -197,6 +197,7 @@ export function OntologySelectionDetailsPanel({
   node,
   edge,
   emptyContent,
+  embedded = false,
   members,
   sqlMatches,
   onSelectEdge,
@@ -206,6 +207,7 @@ export function OntologySelectionDetailsPanel({
   node: OntologyNode | null;
   edge: OntologyEdge | null;
   emptyContent?: ReactNode;
+  embedded?: boolean;
   members?: readonly string[];
   sqlMatches?: readonly string[];
   onSelectEdge?: (id: string, members?: readonly string[]) => void;
@@ -225,12 +227,12 @@ export function OntologySelectionDetailsPanel({
       : t("ontologyPlayground.inspector.details");
   return (
     <section
-      className="grid gap-3 rounded-md border border-border bg-surface p-3"
+      className={embedded ? "grid min-w-0 gap-3 p-3" : "grid gap-3 rounded-md border border-border bg-surface p-3"}
       aria-labelledby={titleId}
       data-testid={testId}
       data-selection-kind={node ? "node" : edge ? "edge" : "none"}
     >
-      <div className="flex items-center gap-2">
+      <div className={embedded && !node && !edge ? "sr-only" : "flex items-center gap-2"}>
         <Info size={16} className="text-accent-fg" aria-hidden="true" />
         <h3 id={titleId} className="text-sm font-semibold text-fg">
           {title}

@@ -1,0 +1,30 @@
+/* 図と同じ行の詳細は、件数で行を伸ばさず、タブの下をスクロールする。 */
+.pr-graph-inspector {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.pr-graph-workspace:has(.pr-graph-surface) > .pr-graph-inspector {
+  contain: size;
+  align-self: stretch;
+}
+@media (min-width: 80rem) {
+  /* ツールバーと凡例が折り返しても、行の残りを画布に配分する。 */
+  .pr-graph-workspace:has(.pr-graph-surface) {
+    min-height: clamp(38rem, calc(100dvh - 9rem), 84rem);
+    align-items: stretch;
+  }
+  .pr-graph-workspace :is(div, section):has(.pr-graph-surface) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+    min-width: 0;
+  }
+  .pr-graph-workspace .pr-graph-surface {
+    height: auto;
+    flex: 1 0 20rem;
+  }
+}
