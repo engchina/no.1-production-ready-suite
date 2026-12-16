@@ -57,6 +57,7 @@ class AuthorizedNode(_Item):
     merge_into: str | None = None
     identifier: VerifiedIdentifier | None = None
     tenant_id_hash: str | None = None
+    normalize_mention: bool = False
 
 
 @dataclass(frozen=True)
@@ -310,6 +311,12 @@ def _read(
                     edit.merge_into,
                     edit.identifier,
                     str(head["tenant_id_hash"]) if head.get("tenant_id_hash") else None,
+                    # 空の訂正も管理者による分離になり得る。下書きと表示設定は判定に使わない。
+                    normalize_mention=(
+                        not original
+                        and settings.config.normalize_entities
+                        and row.get("edit_json") is None
+                    ),
                 )
             elif edge:
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])

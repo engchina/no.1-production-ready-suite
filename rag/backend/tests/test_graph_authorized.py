@@ -236,3 +236,27 @@ def test_direction_uses_published_type_and_current_edit(db: Mock) -> None:
         (False, True),
         (True, False),
     ]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_normalization_uses_the_published_config_and_respects_splits(
+    db: Mock, enabled: bool
+) -> None:
+    head = db.head.return_value
+    for revision, active, prefix in [(1, enabled, "config_"), (2, not enabled, "latest_")]:
+        data = GraphConfigData(
+            config=GraphBuildConfig(schema_version=1, mode="automatic", normalize_entities=active),
+            display=GraphDisplayConfig(),
+            revision=revision,
+            display_revision=1,
+        )
+        head.update(
+            {prefix + "json": data.model_dump_json(), prefix + "digest": data.config.digest}
+        )
+    head["latest_revision"] = 2
+    rows = [_row(1), _row(2, edit_json={"merge_into": None})]
+    db.rows.side_effect = [rows, []] * 2
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
+    assert [n.normalize_mention for n in graph.nodes] == [enabled, False]
+    original = auth._read(Mock(), "a", {}, auth._Budget(20), original=True)
+    assert not any(n.normalize_mention for n in original.nodes)
