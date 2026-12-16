@@ -8,6 +8,7 @@ import pytest
 from app.clients import graph_governance as store
 from app.clients.graph_authorized import AuthorizedGraph, AuthorizedNode, Evidence
 from app.clients.graph_job_store import BuildConflict
+from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_search import SearchLimits, _id, search_graph
 from app.schemas.graph_governance import GraphEdit, VerifiedIdentifier
 from app.schemas.graph_search import GraphSearchRequest
@@ -87,3 +88,21 @@ def test_save_rejects_unconfirmed_duplicate_and_wrong_offsets(
     exists.return_value = {"in_use": 1}
     with pytest.raises(BuildConflict):
         store._check_identity(Mock(), key, GraphEdit(identifier=a.identifier), graph)
+
+
+@pytest.mark.parametrize("fmt", ["json", "csv", "png"])
+def test_export_rechecks_both_sides_of_identity(fmt: str) -> None:
+    a, b = _node("a"), _node("b")
+    graph = AuthorizedGraph((a, b), (), False)
+    result = search_graph(graph, GraphSearchRequest(mode="browse"), operation="search")
+    scope = ExportScope.model_validate(
+        {"profile_id": "p", "format": fmt, "items": fingerprints(result)}
+    )
+    assert len(result.edges) == 1 and result.edges[0].id.startswith("i_")
+    exported = select_export(graph, scope)
+    assert exported.edges[0].same_identity
+    assert {exported.edges[0].kb_id, exported.edges[0].peer_kb_id} == {"a", "b"}
+    assert {r.kb_id for r in exported.evidence} == {"a", "b"}
+    for nodes in ((a,), (b,), (a, replace(b, identifier=None)), (replace(a, build_id="new"), b)):
+        with pytest.raises(ExportChanged):
+            select_export(AuthorizedGraph(nodes, (), False), scope)

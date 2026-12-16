@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from app.rag.graph_search import AuthorizedGraph, SearchLimits, _Index
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
 
-_Id = Annotated[str, StringConstraints(pattern=r"^[ne]_[0-9a-f]{64}$")]
+_Id = Annotated[str, StringConstraints(pattern=r"^[nei]_[0-9a-f]{64}$")]
 _Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 

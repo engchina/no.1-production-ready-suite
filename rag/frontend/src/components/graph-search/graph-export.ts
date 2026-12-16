@@ -15,18 +15,18 @@ export function csvCell(input: string) {
 export function exportData(data: Result, format: "json" | "csv") {
   const nodes = data.nodes.map(({ id, kb_id, kb_name, build_id, type_id, type_name, label, evidence_ids }) =>
     ({ id, kb_id, kb_name, build_id, type_id, type_name, label, evidence_ids }));
-  const edges = data.edges.map(({ id, kb_id, kb_name, build_id, type_id, type_name, source, target, evidence_ids }) =>
-    ({ id, kb_id, kb_name, build_id, type_id, type_name, source, target, evidence_ids }));
+  const edges = data.edges.map(({ id, kb_id, kb_name, build_id, type_id, type_name, source, target, evidence_ids, same_identity, peer_kb_id, peer_build_id }) =>
+    ({ id, kb_id, kb_name, build_id, type_id, type_name, source, target, evidence_ids, same_identity, peer_kb_id, peer_build_id }));
   const evidence = data.evidence.map(({ id, kb_id, build_id, document_id, chunk_set_id, chunk_id, element_ids, text }) =>
     ({ id, kb_id, build_id, document_id, chunk_set_id, chunk_id, element_ids, text }));
   if (format === "json") return new Blob([JSON.stringify({ nodes, edges, evidence,
     paths: data.paths.map((p) => ({ nodes: p.nodes, edges: p.edges })), partial: data.partial, truncated: data.truncated }, null, 2)],
   { type: "application/json" });
   const rows = [
-    ["kind", "id", "kb_id", "kb_name", "build_id", "type_name", "name", "source", "target", "evidence_ids", "document_id", "chunk_set_id", "chunk_id", "text"],
-    ...nodes.map((n) => [t("graph.entity"), n.id, n.kb_id, n.kb_name, n.build_id, n.type_name ?? "", n.label, "", "", n.evidence_ids.join(" "), "", "", "", ""]),
-    ...edges.map((e) => [t("graph.relations"), e.id, e.kb_id, e.kb_name, e.build_id, e.type_name ?? "", "", e.source, e.target, e.evidence_ids.join(" "), "", "", "", ""]),
-    ...evidence.map((e) => [t("graph.evidence"), e.id, e.kb_id, "", e.build_id, "", "", "", "", "", e.document_id, e.chunk_set_id, e.chunk_id, e.text]),
+    ["kind", "id", "kb_id", "kb_name", "build_id", "type_name", "name", "source", "target", "evidence_ids", "document_id", "chunk_set_id", "chunk_id", "text", "same_identity", "peer_kb_id", "peer_build_id"],
+    ...nodes.map((n) => [t("graph.entity"), n.id, n.kb_id, n.kb_name, n.build_id, n.type_name ?? "", n.label, "", "", n.evidence_ids.join(" "), "", "", "", "", "", "", ""]),
+    ...edges.map((e) => [t("graph.relations"), e.id, e.kb_id, e.kb_name, e.build_id, e.type_name ?? "", "", e.source, e.target, e.evidence_ids.join(" "), "", "", "", "", String(!!e.same_identity), e.peer_kb_id ?? "", e.peer_build_id ?? ""]),
+    ...evidence.map((e) => [t("graph.evidence"), e.id, e.kb_id, "", e.build_id, "", "", "", "", "", e.document_id, e.chunk_set_id, e.chunk_id, e.text, "", "", ""]),
   ];
   return new Blob(["\uFEFF", rows.map((row) => row.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
 }
