@@ -35,7 +35,7 @@ function failureReason(code: string | null | undefined): string {
 }
 
 /** KB ごとの Wiki の背景構築の指定と、所属文書の構築状態（#4941・#5466）と、最下部の Wiki の図（#5502）。 */
-export function KnowledgeBaseWiki({ id, editable }: { id: string; editable: boolean }) {
+export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: string; editable: boolean }) {
   const cache = useQueryClient();
   // 文書ごとの状態は server 側で名前の順にページングする。表示件数とページは KB ごとに保つ。
   const paging = useClientListPaging("knowledgeBases.wikiDocumentsPaging", id);
@@ -105,7 +105,7 @@ export function KnowledgeBaseWiki({ id, editable }: { id: string; editable: bool
         {total > 0 && data.documents ? <WikiDocuments page={data.documents} paging={paging} expanded={failed > 0 || retryStatus != null} /> : null}
       </> : null}
       {/* Wiki の図はカードの最下部に常に置く。構築の状態の読み込みと別に、開いたときだけ読む（#5502）。 */}
-      <KnowledgeBaseGraphView knowledgeBaseId={id} />
+      <KnowledgeBaseGraphView knowledgeBaseId={id} name={name} />
     </CardContent>
   </Card>;
 }

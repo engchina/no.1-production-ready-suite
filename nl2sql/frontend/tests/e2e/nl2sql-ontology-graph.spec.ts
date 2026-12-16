@@ -661,7 +661,7 @@ for (const theme of ["light", "dark"]) {
       }
       await expectReadableFit(playground);
       await playground.getByRole("button", { name: "グラフを拡大", exact: true }).click();
-      const fit = playground.getByRole("button", { name: "グラフ全体を表示", exact: true });
+      const fit = playground.getByRole("button", { name: "図全体を収める", exact: true });
       await fit.focus();
       await page.keyboard.press("Enter");
       await expectReadableFit(playground);
@@ -712,7 +712,7 @@ test("グラフ操作部は旧版の外観でモード・凡例・ズーム・�
   const zoomedTransform = await viewport.getAttribute("style");
   await playground.getByRole("button", { name: "グラフを縮小", exact: true }).click();
   await expect.poll(() => viewport.getAttribute("style")).not.toBe(zoomedTransform);
-  await playground.getByRole("button", { name: "グラフ全体を表示", exact: true }).click();
+  await playground.getByRole("button", { name: "図全体を収める", exact: true }).click();
   await expect(playground.getByTestId("ontology-graph-reset-layout")).toBeDisabled();
 
   const search = playground.getByTestId("ontology-graph-search");
@@ -739,7 +739,7 @@ test("グラフ操作部は旧版の外観でモード・凡例・ズーム・�
   await page.setViewportSize({ width: screenshotWidth, height: 1200 });
   await canvas.evaluate(element => element.scrollIntoView({ block: "center" }));
   await expect(canvas.locator(".react-flow__node").first()).toBeVisible();
-  await playground.getByRole("button", { name: "グラフ全体を表示", exact: true }).click();
+  await playground.getByRole("button", { name: "図全体を収める", exact: true }).click();
   await expectReadableFit(playground);
   await canvas.screenshot({ path: testInfo.outputPath("ontology-controls-restored.png") });
 });
@@ -1172,7 +1172,7 @@ test("質問を接地すると分類とグラフ強調が表示され、入力�
   await expectNoHorizontalScroll(page);
 });
 
-test("選択候補一覧は右欄の高さを使い、長い名前でも行を切らない", { tag: "@responsive" }, async ({ page }) => {
+test("選択候補一覧は右欄の高さを使い、長い名前でも行を切らない", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockApi(page, { ontologyGraph: nodePickerOverflowGraph });
   await page.goto("/ontology-build?profile=default");
   await page.getByRole("button", { name: "情報を取得", exact: true }).click();
@@ -1191,9 +1191,22 @@ test("選択候補一覧は右欄の高さを使い、長い名前でも行を�
   const body = page.getByTestId("ontology-inspector-scroll");
   await expect(body).toHaveCSS("overflow-y", "auto");
   await expect(scrollRegion).toHaveCSS("overflow-y", "visible");
-  const metrics = await body.evaluate((el) => ({ height: el.clientHeight, total: el.scrollHeight }));
-  expect(metrics.height).toBeGreaterThan(0);
-  expect(metrics.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  if (testInfo.project.name === "desktop") {
+    await expect(playground.getByTestId("ontology-graph-canvas")).toBeVisible();
+  }
+  await expect.poll(() => body.evaluate((el) => el.clientHeight)).toBeGreaterThan(0);
+  // 通常画面は画布の最小高を保つので、短い窓ではページを縦に送る（#6500）。
+  if (testInfo.project.name === "desktop") {
+    const surface = playground.locator(".pr-graph-surface").first();
+    await expect.poll(() => surface.evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(718);
+    const inspector = page.getByTestId("ontology-playground-inspector");
+    await expect.poll(async () => Math.abs(
+      (await inspector.evaluate(el => el.getBoundingClientRect().bottom)) -
+      (await surface.evaluate(el => el.getBoundingClientRect().bottom))
+    )).toBeLessThan(1);
+  } else {
+    expect(await body.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(page.viewportSize()!.height);
+  }
   // 行は中身の高さになる。領域の上限で行が縮むと、折り返した名前が行の下端で切れる（#5962）。
   const clippedRows = await scrollRegion.getByRole("button").evaluateAll((rows) =>
     rows.filter((row) => row.scrollHeight > row.clientHeight + 1).map((row) => row.textContent),
@@ -1203,8 +1216,11 @@ test("選択候補一覧は右欄の高さを使い、長い名前でも行を�
   expect(rowHeights[0]).toBeGreaterThan(rowHeights[1] + 10);
   await scrollRegion.focus();
   await expect(scrollRegion).toBeFocused();
-  await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  expect(await body.evaluate((el) => el.scrollTop)).toBeCloseTo(metrics.total - metrics.height, 0);
+  // 遅延読込の画布が確定した後の寸法で末尾まで移動できることを確認する。
+  await expect.poll(() => body.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollHeight - el.clientHeight - el.scrollTop;
+  })).toBeCloseTo(0, 0);
   await expectNoHorizontalScroll(page);
 });
 
@@ -1992,7 +2008,7 @@ test("256 節点の全体は探索の画布で隣接 12 件から始め、Enter 
   await expect(menu.getByRole("menuitem", { name: "選択したノードだけ残す" })).toBeVisible();
   await page.keyboard.press("Escape");
   // 全体表示は図の全体を画布に収める（探索の画布は手で縮める下限まで縮めてよい。#5953。表のカードの図は読める縮尺のまま）。
-  await area.getByRole("button", { name: "グラフ全体を表示", exact: true }).click();
+  await area.getByRole("button", { name: "図全体を収める", exact: true }).click();
   await expect.poll(contained).toBe("true");
   expect(await count("graphZoom")).toBeGreaterThanOrEqual(0.1);
   if (process.env.GRAPH_ACCEPTANCE_DIR) await canvas.screenshot({ path: process.env.GRAPH_ACCEPTANCE_DIR + "/" + info.project.name + "-ontology-256.png" });
@@ -2045,4 +2061,24 @@ test("確認欄は図と下端が揃い、絞り込み・戻り先を保ち、�
   await openInspector(page);
   await expect(inspector.getByRole("button", { name: "関係一覧に戻る" })).toBeVisible();
   await expect(inspector.getByText("現在の図にはこの関係が表示されていません。")).toHaveCount(0);
+});
+
+test("全画面は図の折りたたみ状態と区別し、画布を下端まで広げる", { tag: "@responsive" }, async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/ontology-build?profile=default");
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  const button = page.getByTestId("graph-fullscreen");
+  const graph = page.getByTestId("ontology-playground-graph-region");
+  await expect(graph).toBeAttached();
+  const visible = await graph.isVisible();
+  await button.click();
+  await expect(page.locator("[data-graph-screen]")).toBeVisible();
+  await expect(graph).toBeVisible();
+  const surface = graph.locator(".pr-graph-surface").first();
+  await expect(surface).toBeVisible();
+  await expect.poll(() => surface.evaluate(el => Math.abs(innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(36);
+  await button.click();
+  await expect(page.locator("[data-graph-screen]")).toHaveCount(0);
+  await expect(graph).toBeVisible({ visible });
+  await expect(button).toBeFocused();
 });

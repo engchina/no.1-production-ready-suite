@@ -383,6 +383,7 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 | `GraphCanvasControls`（React Flow）・`GraphExplorer`（Cytoscape） | 図の表示の範囲を動かす（パン） | 操作の行の移動のボタン（`GraphPanButtons`。左・上・下・右。1 回で画布の 25%。前の表示に戻るの履歴に残す）・拡大 / 縮小・全体表示・選択を中心に表示 |
 | `GraphExplorer`（Cytoscape） | 背景のドラッグの範囲選択（と、修飾キー + クリックの複数選択）で、任意の複数のノードを選ぶ | 操作の行の先頭の「複数選択」（`aria-pressed` の切り替え）。オンの間は、修飾キーなしのクリック・タップでノードを選択に加える・外す（Cytoscape の `selectionType: "additive"`）。凡例の種類は今の選択に加え、右クリックのメニューは押したノードを加えて開く。キーボードは矢印で選択を変えずに移り（いまのノードを破線の外枠で示す）、Space で加える・外す。オフに戻しても今の選択は残す（#6317） |
 | 図と詳細（#6498） | 図と並べて情報を読む | `pr-graph-workspace` の画布（`pr-graph-surface`）で高さを決め、右欄（`pr-graph-inspector`）の下端を揃える。共有の Tabs を固定し内容をスクロールする。狭い画面は SideSheet の bottom。Wiki・KB 内 Wiki・Graph 検索・KB Graph・NL2SQL で共用し、各機能の内容と権限は分離する。一覧からの明示的な移動は `revealEdge` に渡し、選択と戻り先を変えない。 |
+| 図の全画面（#6500） | 図を広げて探索する | 検索し直しても残る外枠に `useGraphFullscreen` の attributes と accessible name を渡し、右上に action を置く。通常の画布はデスクトップで 720px 以上、スマートフォンの縦向きで 65svh（360px 以上）。全画面では上の操作を除いた残りを使う。ブラウザーが全画面を許可しない場合もページ内で広げる。 |
 | `GraphExplorer`（#6492） | 配置の切り替え・位置の固定 | `layouts` 指定時に共通の `SelectField` で力学・階層・放射状・円形を選ぶ。放射状は中心を 1 点選んでから使う。経路順は呼び出し元が渡した順序付きの経路の辺がすべて見える場合だけ。位置を固定する操作と解除はノードのメニューに置く。展開時は既存の位置を保ち、再配置でも固定点を動かさない。保存するのは利用者・製品・画面ごとの配置名だけ。経路と中心の ID は保存しない。 |
 | `GraphCanvasControls`・`GraphExplorer` | ノードの位置を動かす | 位置は内容・保存の結果を変えない見え方の調整なので、配置し直す（`relayout` / `reset`）と選択を中心に表示で代える（位置そのものを決める操作は持たない） |
 | `FileDropzone`・`ChatComposerAttachmentArea`・RAG の `Dropzone`・`EvaluationRequestUpload` | ファイルを置く | 領域（またはボタン）を押してファイルの選択を開く |

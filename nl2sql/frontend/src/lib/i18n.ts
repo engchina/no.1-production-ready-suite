@@ -1119,7 +1119,7 @@ const nl2sqlJa = {
   "nl2sql.ontology.relationships": "関連一覧",
   "nl2sql.ontology.graph": "グラフ",
   "nl2sql.ontology.graphOptional": "グラフ表示",
-  "nl2sql.ontology.graphFit": "グラフ全体を表示",
+  "nl2sql.ontology.graphFit": "図全体を収める",
   "nl2sql.ontology.graphFocusSelection": "選択を中心に表示",
   "nl2sql.ontology.graphPreviousView": "前の表示に戻る",
   "nl2sql.ontology.graphGroupOut": "{name} → {relation}（{count} 件）",

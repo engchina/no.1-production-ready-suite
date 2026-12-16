@@ -230,7 +230,7 @@ const graphContained = (canvas: Locator) => canvas.evaluate((el) => (el as HTMLE
 async function expectOpensReadable(page: Page, canvas: Locator) {
   await expect.poll(() => graphZoom(canvas)).toBeGreaterThanOrEqual(0.65);
   if ((await graphContained(canvas)) === "true") return;
-  await page.getByRole("button", { name: "全体表示", exact: true }).click();
+  await page.getByRole("button", { name: "図全体を収める", exact: true }).click();
   await expect.poll(() => graphContained(canvas)).toBe("true");
   expect(await graphZoom(canvas)).toBeLessThan(0.65);
 }
@@ -366,7 +366,7 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
   }
   expect(control.calls).toHaveLength(callsBeforeLayout);
   await expectOpensReadable(page, canvas);
-  await page.getByRole("button", { name: "全体表示", exact: true }).click();
+  await page.getByRole("button", { name: "図全体を収める", exact: true }).click();
   await expect.poll(() => graphContained(canvas)).toBe("true");
   // 「一覧」は図と同じノード（「さらに展開」の点は含まない）。選んだ原文は種類で分かる。
   await page.getByRole("tab", { name: "一覧" }).click();
@@ -1089,7 +1089,7 @@ test("「複数選択」をオンにすると、修飾キーもドラッグも�
   // 配置が落ち着いてから、全体を収めて押す（操作の行・端に重ならない位置）。
   let last = await at(neighbor);
   await expect.poll(async () => { const next = await at(neighbor); const same = Math.hypot(next.x - last.x, next.y - last.y) < 0.5; last = next; return same; }).toBe(true);
-  await page.getByRole("button", { name: "全体表示", exact: true }).click();
+  await page.getByRole("button", { name: "図全体を収める", exact: true }).click();
   // 広い画面は選んだ原文を選んだ状態で開くので、選択を外してから始める（Escape）。
   await canvas.focus();
   await page.keyboard.press("Escape");
@@ -1467,4 +1467,24 @@ test("自動テーマの図は OS の変更で塗りと輪を更新し、選択�
   expect(dark).toMatchObject({ selected: true, matched: true, position: light.position });
   await page.emulateMedia({ colorScheme: "light" });
   await expect.poll(status).toEqual(light);
+});
+
+test("全画面が許可されなくても図と一覧を切り替え、元の操作に戻れる", { tag: "@responsive" }, async ({ page }) => {
+  await page.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error()); });
+  await data(page);
+  await begin(page);
+  await rowCheckbox(page, 1).check();
+  await page.getByRole("tab", { name: "関係図" }).click();
+  const button = page.getByTestId("graph-fullscreen");
+  const surface = page.locator(".pr-graph-surface").first();
+  await expect(surface).toBeVisible();
+  await button.click();
+  const full = page.locator('[data-graph-screen="page"]');
+  await expect(full).toBeVisible();
+  await expect.poll(() => surface.evaluate(el => innerHeight - el.getBoundingClientRect().bottom)).toBeLessThan(180);
+  await full.getByRole("tab", { name: "一覧" }).click();
+  await full.getByRole("tab", { name: "関係図" }).click();
+  await page.keyboard.press("Escape");
+  await expect(full).toHaveCount(0);
+  await expect(button).toBeFocused();
 });
