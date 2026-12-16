@@ -87,3 +87,14 @@ async def test_empty_post_retains_review_and_stale_confirmation_conflicts(
     with pytest.raises(HTTPException) as err:
         await api.publish_build("kb", "new", api.RestoreConfirmation(restore_unmatched="b" * 64))
     assert err.value.status_code == 409
+
+
+def test_exhausted_evidence_budget_requires_a_separate_warning(db: Mock) -> None:
+    with pytest.raises(hidden.HiddenReview) as mismatch:
+        hidden.carry_hidden(db.jobs, "new", 1, None)
+    db.preview.partial = True
+    with pytest.raises(hidden.HiddenReview) as incomplete:
+        hidden.carry_hidden(db.jobs, "new", 1, mismatch.value.confirmation)
+    assert incomplete.value.all_hidden and incomplete.value.incomplete
+    assert incomplete.value.confirmation != mismatch.value.confirmation
+    db.execute.assert_not_called()

@@ -10,9 +10,13 @@ from app.schemas.graph_governance import GraphEdit
 
 
 class HiddenReview(BuildConflict):
-    def __init__(self, confirmation: str) -> None:
+    def __init__(
+        self, confirmation: str, *, incomplete: bool = False, all_hidden: bool = False
+    ) -> None:
         super().__init__()
         self.confirmation = confirmation
+        self.incomplete = incomplete
+        self.all_hidden = all_hidden
 
 
 def carry_hidden(jobs: GraphJobs, build_id: str, generation: int, restore: str | None) -> None:
@@ -54,10 +58,11 @@ def carry_hidden(jobs: GraphJobs, build_id: str, generation: int, restore: str |
             _int_value(row["revision_sum"]),
             count,
             identifiers,
+            preview.partial,
         ]
         confirmation = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
         if restore != confirmation:
-            raise HiddenReview(confirmation)
+            raise HiddenReview(confirmation, incomplete=preview.partial, all_hidden=not identifiers)
         jobs._event(build_id, "HIDDEN_RESTORE_CONFIRMED")
     elif restore is not None:
         raise BuildConflict

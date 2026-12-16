@@ -80,6 +80,8 @@ class HiddenReviewRequired(BaseModel):
     state: Literal["REVIEW"] = "REVIEW"
     build_id: str
     restore_confirmation: str
+    incomplete: bool
+    all_hidden: bool
 
 
 @router.post("/builds/{build_id}/publish")
@@ -97,7 +99,12 @@ async def publish_build(
                 409, "確認後に状態が変わりました。もう一度公開内容を確認してください。"
             ) from exc
         return ApiResponse(
-            data=HiddenReviewRequired(build_id=build_id, restore_confirmation=exc.confirmation)
+            data=HiddenReviewRequired(
+                build_id=build_id,
+                restore_confirmation=exc.confirmation,
+                incomplete=exc.incomplete,
+                all_hidden=exc.all_hidden,
+            )
         )
     return ApiResponse(data=response.data)
 
