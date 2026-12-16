@@ -208,7 +208,12 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
     mapped = config.entity_mappings if kind == "n" else config.relation_mappings
     aliases = {m.source for m in mapped}
     definitions = config.entity_types if kind == "n" else config.relation_types
-    types = [EditType(id=t.id, name=t.name) for t in definitions if t.id not in aliases]
+    directions = {t.id: t.directed for t in config.relation_types}
+    types = [
+        EditType(id=t.id, name=t.name, directed=directions.get(t.id, True))
+        for t in definitions
+        if t.id not in aliases
+    ]
     if request is None:
         visible = {_id(n, "n", n.item_id) for n in graph.nodes}
         for value in [published, draft, *(row.edit for row in history)]:
@@ -264,13 +269,19 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
                         **choice.model_dump(), allowed_type_ids=allowed_by_type.get(n.type_id)
                     )
                 )
+        current_type = (draft or published or GraphEdit()).type_id
         return Governance(
+            directed=directions.get(current_type, True)
+            if current_type
+            else (edge.directed if edge else True),
             relation_choices=relations,
-            relation_label=edge.type_name if edge else None,
+            relation_label=next((t.name for t in types if t.id == current_type), edge.type_name)
+            if edge
+            else None,
             source_label=endpoints.get(edge.source_id) if edge else None,
             target_label=endpoints.get(edge.target_id) if edge else None,
             relation_types=[
-                EditType(id=t.id, name=t.name)
+                EditType(id=t.id, name=t.name, directed=t.directed)
                 for t in config.relation_types
                 if t.id not in {m.source for m in config.relation_mappings}
             ],
@@ -367,15 +378,15 @@ def changes_for_graph(jobs: GraphJobs, graph: AuthorizedGraph, *, partial: bool)
         return Changes(items=[], partial=partial)
     names = {n.item_id: n.title for n in graph.nodes}
     labels = {("n", n.item_id): (_id(n, "n", n.item_id), n.title) for n in graph.nodes}
+    edges = {e.item_id: e for e in graph.edges}
     for e in graph.edges:
-        labels["e", e.item_id] = (
-            _id(e, "e", e.item_id),
-            f"{names[e.source_id]} → {names[e.target_id]}",
-        )
+        labels["e", e.item_id] = (_id(e, "e", e.item_id), "")
     rows = _fetch_all(
         jobs.conn,
         """SELECT e.item_kind,e.item_id, MAX(e.revision) AS revision,
         MAX(e.state) KEEP (DENSE_RANK LAST ORDER BY e.revision) AS last_state,
+        MAX(JSON_VALUE(e.edit_json,'$.type_id'))
+            KEEP (DENSE_RANK LAST ORDER BY e.revision) AS latest_type,
         MAX(CASE WHEN e.state='PUBLISHED' THEN JSON_VALUE(e.edit_json,'$.hidden') END)
         KEEP (DENSE_RANK LAST ORDER BY CASE WHEN e.state='PUBLISHED' THEN e.revision ELSE 0 END)
         AS hidden
@@ -386,10 +397,23 @@ def changes_for_graph(jobs: GraphJobs, graph: AuthorizedGraph, *, partial: bool)
         GROUP BY e.item_kind,e.item_id ORDER BY MAX(e.created_at) DESC,e.item_kind,e.item_id""",
         {"kb": jobs.kb_id, "job": graph.nodes[0].build_id, "ids": json.dumps(list(labels))},
     )
+    directions: dict[str, bool] = {}
+    if any(r["item_kind"] == "e" and r.get("latest_type") for r in rows):
+        head = _head(jobs.conn, jobs.kb_id)
+        if not head or head["build_id"] != graph.nodes[0].build_id:
+            raise BuildConflict
+        directions = {t.id: t.directed for t in _settings(head).config.relation_types}
     items = []
     for row in rows:
         kind = str(row["item_kind"])
-        key, label = labels[kind, _int_value(row["item_id"])]
+        num = _int_value(row["item_id"])
+        key, label = labels[kind, num]
+        if kind == "e":
+            edge = edges[num]
+            directed = directions.get(str(row.get("latest_type") or ""), edge.directed)
+            label = (" → " if directed else " ↔ ").join(
+                (names[edge.source_id], names[edge.target_id])
+            )
         items.append(
             ChangedItem(
                 item_id=key,

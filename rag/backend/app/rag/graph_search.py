@@ -96,6 +96,73 @@ def verified_source(node: Item, proof: VerifiedIdentifier) -> bool:
     )
 
 
+def _duplicate_mentions(
+    nodes: dict[str, Node], edges: Sequence[Edge], manual: dict[str, str], deadline: float
+) -> dict[str, str]:
+    """全出典の同じ一箇所に由来する重複だけを、認可済みの範囲内でまとめる。"""
+    groups: dict[tuple[object, ...], list[str]] = defaultdict(list)
+    for key, node in nodes.items():
+        if monotonic() >= deadline:
+            raise TimeoutError
+        if not node.title.strip() or not (node.type_id or (node.type_name or "").strip()):
+            continue
+        refs = tuple(
+            sorted(
+                (
+                    r.document_id,
+                    r.chunk_set_id,
+                    r.chunk_id,
+                    r.element_ids,
+                    getattr(r, "row_id", 0),
+                    getattr(r, "chunk_pk", 0),
+                )
+                for r in node.evidence
+            )
+        )
+        groups[
+            (
+                getattr(node, "tenant_id_hash", None),
+                node.knowledge_base_id,
+                node.build_id,
+                node.type_id,
+                node.type_name,
+                node.title,
+                refs,
+            )
+        ].append(key)
+
+    protected = set(manual) | set(manual.values())
+    pairs: dict[str, str] = {}
+    for members in groups.values():
+        if len(members) < 2 or any(
+            m in protected or not getattr(nodes[m], "normalize_mention", False) for m in members
+        ):
+            continue
+        first = nodes[members[0]]
+        # 重なりのある出現も複数と数える。表記の類似や別の箇所だけでは判定できない。
+        for ref in first.evidence:
+            if monotonic() >= deadline:
+                raise TimeoutError
+            start = ref.text.find(first.title)
+            if start < 0 or ref.text.find(first.title, start + 1) >= 0:
+                break
+        else:
+            owner = min(members, key=lambda k: nodes[k].item_id)
+            pairs.update((key, owner) for key in members)
+    if not pairs:
+        return {}
+    # 実体同士の関係を自己参照にしてしまう候補群は丸ごと残す。
+    separate: set[str] = set()
+    for edge in edges:
+        if monotonic() >= deadline:
+            raise TimeoutError
+        if edge.evidence and edge.source_id != edge.target_id:
+            source_owner = pairs.get(_id(edge, "n", edge.source_id))
+            if source_owner and source_owner == pairs.get(_id(edge, "n", edge.target_id)):
+                separate.add(source_owner)
+    return {k: v for k, v in pairs.items() if k != v and v not in separate}
+
+
 def _normalize(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold().strip()
 
@@ -169,12 +236,14 @@ class _Index:
 
         identities: dict[tuple[str | None, str, str], list[tuple[str, str]]] = defaultdict(list)
         merges: dict[str, str] = {}
+        mentions: dict[str, Node] = {}
         for node in graph.nodes:
             if not include(node):
                 continue
             key = _id(node, "n", node.item_id)
             if key in self.nodes:
                 raise ValueError("実体の識別子が重複しています。")
+            mentions[key] = node
             proof = getattr(node, "identifier", None)
             if proof and not graph.partial and verified_source(node, proof):
                 identities[
@@ -197,6 +266,10 @@ class _Index:
                     evidence_ids=self._refs(node),
                 )
             )
+        if not graph.partial and any(
+            getattr(n, "normalize_mention", False) for n in mentions.values()
+        ):
+            merges.update(_duplicate_mentions(mentions, graph.edges, merges, deadline))
         # 認可済みの同じ版に両方が現れた組だけを代表の下にまとめる。原文と関係は保持する。
         for member, owner in merges.items():
             child, parent = self.nodes[member], self.nodes.get(owner)
@@ -229,13 +302,16 @@ class _Index:
                 source=source,
                 target=target,
                 manual=getattr(edge, "manual", False),
+                directed=getattr(edge, "directed", True),
                 type_id=edge.type_id,
                 type_name=edge.type_name,
                 evidence_ids=self._refs(edge),
             )
-            if request.direction != "in":
+            # 無向の関係では格納時の始点と終点に意味がない。自己ループは一度だけ数える。
+            direction = request.direction if self.edges[key].directed else "both"
+            if direction != "in":
                 self.adjacent[source].append((target, key))
-            if request.direction != "out" and (source != target or request.direction == "in"):
+            if direction != "out" and (source != target or direction == "in"):
                 self.adjacent[target].append((source, key))
         # 各 KB の原文を残し、同一性はこの要求でだけ通れる対称な関係にする。
         remaining = identity_limit
@@ -261,6 +337,7 @@ class _Index:
                         type_name=None,
                         evidence_ids=[first, second],
                         same_identity=True,
+                        directed=False,
                         peer_kb_id=b.kb_id,
                         peer_build_id=b.build_id,
                     )
@@ -288,7 +365,7 @@ class _Index:
                     continue
                 edge.vector_rank = rank
                 for endpoint in (edge.source, edge.target):
-                    if (
+                    if edge.directed and (
                         direction == "out"
                         and endpoint != edge.source
                         or direction == "in"

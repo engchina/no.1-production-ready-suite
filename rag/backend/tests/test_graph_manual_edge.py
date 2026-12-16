@@ -321,3 +321,37 @@ def test_governance_limits_endpoints_but_keeps_merge_choices(
             B.title: ["r"],
             third.title: [],
         }
+
+
+@pytest.mark.parametrize(("latest", "symbol"), [("r", "→"), ("s", "↔"), (None, "→")])
+def test_change_list_uses_latest_relation_type(
+    db: Mock, monkeypatch: pytest.MonkeyPatch, latest: str | None, symbol: str
+) -> None:
+    from app.clients import graph_governance as governance
+
+    extra = RelationType(id="s", name="相互", directed=False)
+    db.settings.return_value.config = CONFIG.model_copy(
+        update={"relation_types": (*CONFIG.relation_types, extra)}
+    )
+    monkeypatch.setattr(governance, "_head", db.head)
+    monkeypatch.setattr(governance, "_settings", db.settings)
+    monkeypatch.setattr(
+        governance,
+        "_fetch_all",
+        Mock(
+            return_value=[
+                {
+                    "item_kind": "e",
+                    "item_id": -1,
+                    "last_state": "REVIEW",
+                    "latest_type": latest,
+                    "hidden": "false",
+                    "revision": 2,
+                }
+            ]
+        ),
+    )
+    out = governance.changes_for_graph(
+        db.jobs, AuthorizedGraph((A, B), (LINK,), False), partial=False
+    )
+    assert out.items[0].label == f"{A.title} {symbol} {B.title}"

@@ -191,3 +191,72 @@ def test_hidden_edge_and_revision_during_read(db: Mock) -> None:
     db.rows.side_effect = [[_row(1)], []]
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
     assert not graph.nodes and graph.partial
+
+
+def test_direction_uses_published_type_and_current_edit(db: Mock) -> None:
+    from app.rag.graph_build_config import RelationType
+
+    settings = GraphConfigData(
+        config=GraphBuildConfig(
+            schema_version=1,
+            mode="guided",
+            entity_types=(EntityType(id="n", name="合成型"),),
+            relation_types=(
+                RelationType(id="r", name="相互", directed=False),
+                RelationType(id="s", name="一方向"),
+            ),
+        ),
+        display=GraphDisplayConfig(),
+        revision=1,
+        display_revision=1,
+    )
+    db.head.return_value.update(
+        config_json=settings.model_dump_json(), config_digest=settings.config.digest
+    )
+    db.rows.side_effect = [
+        [_row(1), _row(2)],
+        [
+            _row(1, source_id=1, target_id=2, type_id="r"),
+            _row(2, source_id=1, target_id=2, type_id="r", edit_json='{"type_id":"s"}'),
+            _row(
+                3,
+                source_id=1,
+                target_id=2,
+                type_id="s",
+                edit_json='{"type_id":"r"}',
+                edge_origin="manual",
+            ),
+            _row(4, source_id=1, target_id=2),
+        ],
+    ]
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
+    assert [(e.directed, e.manual) for e in graph.edges] == [
+        (False, False),
+        (True, False),
+        (False, True),
+        (True, False),
+    ]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_normalization_uses_the_published_config_and_respects_splits(
+    db: Mock, enabled: bool
+) -> None:
+    head = db.head.return_value
+    for revision, active, prefix in [(1, enabled, "config_"), (2, not enabled, "latest_")]:
+        data = GraphConfigData(
+            config=GraphBuildConfig(schema_version=1, mode="automatic", normalize_entities=active),
+            display=GraphDisplayConfig(),
+            revision=revision,
+            display_revision=1,
+        )
+        head.update(
+            {prefix + "json": data.model_dump_json(), prefix + "digest": data.config.digest}
+        )
+    head["latest_revision"] = 2
+    rows = [_row(1), _row(2, edit_json={"merge_into": None})]
+    db.rows.side_effect = [rows, []] * 2
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a"])
+    assert [n.normalize_mention for n in graph.nodes] == [enabled, False]
+    original = auth._read(Mock(), "a", {}, auth._Budget(20), original=True)
+    assert not any(n.normalize_mention for n in original.nodes)

@@ -57,6 +57,7 @@ class AuthorizedNode(_Item):
     merge_into: str | None = None
     identifier: VerifiedIdentifier | None = None
     tenant_id_hash: str | None = None
+    normalize_mention: bool = False
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,7 @@ class AuthorizedEdge(_Item):
     source_id: int
     target_id: int
     manual: bool = False
+    directed: bool = True
 
 
 @dataclass(frozen=True)
@@ -257,6 +259,7 @@ def _read(
             }
         )
         roles.update(latest.display.for_types(latest.config))
+    directions = {r.id: r.directed for r in settings.config.relation_types}
     type_names = {
         t.id: t.name for t in (*settings.config.entity_types, *settings.config.relation_types)
     }
@@ -308,6 +311,12 @@ def _read(
                     edit.merge_into,
                     edit.identifier,
                     str(head["tenant_id_hash"]) if head.get("tenant_id_hash") else None,
+                    # 空の訂正も管理者による分離になり得る。下書きと表示設定は判定に使わない。
+                    normalize_mention=(
+                        not original
+                        and settings.config.normalize_entities
+                        and row.get("edit_json") is None
+                    ),
                 )
             elif edge:
                 src, tgt = _int_value(row["source_id"]), _int_value(row["target_id"])
@@ -324,6 +333,7 @@ def _read(
                             src,
                             tgt,
                             row.get("edge_origin") == "manual",
+                            directions.get(type_id, True) if type_id else True,
                         )
                     )
     current = _head(connection, kb)
