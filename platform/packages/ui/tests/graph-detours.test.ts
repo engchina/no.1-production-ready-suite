@@ -40,6 +40,15 @@ describe("中間ノードを迂回する辺", () => {
       cy.add({ data: { id: "ca", source: "c", target: "a" } });
       routeDetours(cy);
       expect(cy.edges(".detour").length).toBe(0);
+      cy.getElementById("ca").addClass("hidden");
+      routeDetours(cy);
+      expect(direct.hasClass("detour")).toBe(true);
+      direct.addClass("hidden");
+      routeDetours(cy);
+      expect(direct.hasClass("detour")).toBe(false);
+      direct.removeClass("hidden");
+      routeDetours(cy);
+      expect(direct.hasClass("detour")).toBe(true);
     } finally { cy.destroy(); }
   });
 });
