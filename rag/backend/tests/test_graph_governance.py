@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
+from pr_backend_core.api import OffsetParams
 
 from app.clients import graph_governance as store
 from app.clients.graph_authorized import AuthorizedGraph, AuthorizedNode, Evidence
@@ -355,3 +356,35 @@ def test_assessment_needs_an_explicit_action_and_current_endpoints(
     read.side_effect = [graph, graph, replace(graph, edges=())]
     with pytest.raises(BuildConflict):
         store.governance(db.jobs, key)
+
+
+def test_history_pages_keep_current_draft_and_require_current_revision(db: Mock) -> None:
+    def row(revision: int) -> dict[str, object]:
+        return {
+            "revision": revision,
+            "state": "REVIEW" if revision == 51 else "PUBLISHED",
+            "history_total": 51,
+            "actor_uuid": "a",
+            "created_at": datetime.now(UTC),
+            "edit_json": {"name": f"修正 {revision}"},
+        }
+
+    db.revisions.return_value = [row(51), row(1)]
+    page = OffsetParams(limit=50, offset=50)
+    result = store.governance(db.jobs, db.key, paging=page, expected_revision=51)
+    assert result.revision == result.history_total == 51
+    assert result.draft and result.draft.name == "修正 51"
+    assert [h.revision for h in result.history] == [1]
+    binds = db.revisions.call_args.args[2]
+    assert binds["first_pos"] == 50 and binds["last_pos"] == 100
+    for expected in (None, 50):
+        with pytest.raises(BuildConflict):
+            store.governance(db.jobs, db.key, paging=page, expected_revision=expected)
+    db.revisions.return_value = [row(51)]
+    assert not store.governance(
+        db.jobs, db.key, paging=OffsetParams(limit=50, offset=100), expected_revision=51
+    ).history
+    db.jobs.active = False
+    with pytest.raises(KeyError):
+        store.governance(db.jobs, db.key, paging=page, expected_revision=51)
+    db.insert.assert_not_called()

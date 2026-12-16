@@ -1,11 +1,12 @@
-import { Banner, Button, SelectField, SideSheet, Skeleton, Switch, TextareaField, TextField, useMediaQuery } from "@production-ready/ui";
+import { Banner, Button, OffsetPagination, SelectField, SideSheet, Skeleton, Switch, TextareaField, TextField, useMediaQuery } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deletedUserLabel } from "@production-ready/system-settings";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { ApiErrorState } from "@/components/StateViews";
-import { request } from "@/lib/api";
+import { ApiError, request } from "@/lib/api";
+import { paginationLabels } from "@/lib/pagination-labels";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
@@ -23,6 +24,7 @@ type RecordData = EdgeOptions & {
   assessment_context?: string | null;
   item_id: string; build_id: string; revision: number; kind: GovernanceItem["kind"]; publication: "manual" | "automatic";
   types: EditType[]; published: Edit | null; draft: Edit | null;
+  history_total?: number;
   history: { revision: number; state: "REVIEW" | "PUBLISHED"; actor_display_name: string | null; created_at: string; edit: Edit }[];
 };
 type Changes = { items: (GovernanceItem & { hidden: boolean; has_draft: boolean; revision: number })[]; partial: boolean };
@@ -86,6 +88,24 @@ function Editor({ data, name, url, reload, onPublish }: {
   const ask = useConfirm();
   const cache = useQueryClient();
   const [source, setSource] = useState(data);
+  // 最初の表示を含め、ページを移動するたびに同じ公開版と訂正の版を照合する。
+  const [offset, setOffset] = useState<number | null>(null);
+  const total = source.history_total ?? source.history.length;
+  const page = useQuery({
+    queryKey: [url, source.item_id, source.build_id, source.revision, offset],
+    enabled: offset !== null, retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({
+        item_id: source.item_id, expected_revision: String(source.revision), offset: String(offset), limit: "50",
+      });
+      const result = await request<RecordData>(url + "?" + params, { signal });
+      if (result.item_id !== source.item_id || result.build_id !== source.build_id || result.kind !== source.kind ||
+        result.revision !== source.revision || result.history_total !== total ||
+        result.history.length !== Math.min(50, total - (offset ?? 0))) throw new ApiError(409, [t("graph.editStale")]);
+      return result;
+    },
+  });
+  const viewed = offset === null ? source : page.data;
   const initial = source.draft ?? source.published ?? empty;
   const [edit, setEdit] = useState(initial);
   const [reviewState, setReview] = useState(() => initialReview(initial.assessment));
@@ -127,6 +147,7 @@ function Editor({ data, name, url, reload, onPublish }: {
     }),
     onSuccess: (result) => {
       void cache.invalidateQueries({ queryKey: ["kb-graph-quality", url] });
+      setOffset(null);
       setSource(result);
       setConfirm(undefined);
       const saved = result.draft ?? result.published ?? empty;
@@ -136,6 +157,7 @@ function Editor({ data, name, url, reload, onPublish }: {
       if (!result.draft) onPublish();
     },
   });
+  if (offset !== null && page.isError) return <ApiErrorState error={page.error} fallback={t("graph.editStale")} onRetry={page.error instanceof ApiError && page.error.status === 409 ? reload : () => void page.refetch()} />;
   if (write.isError) return <ApiErrorState error={write.error} fallback={t("graph.editStale")} onRetry={reload} />;
   if (adding && access.edit) return <GraphEdgeForm source={source} name={source.published?.name || name} url={url}
     close={() => setAdding(false)} reload={reload} onPublish={onPublish} />;
@@ -228,13 +250,16 @@ function Editor({ data, name, url, reload, onPublish }: {
       {access.publish && source.draft && <Button disabled={dirty || changedReview || invalid || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
     </div>}
     <h4 className="border-t border-border pt-3 font-semibold">{t("graph.editHistory")}</h4>
-    {!source.history.length && <p>{t("graph.noChanges")}</p>}
-    {source.history.map((entry) => <article key={entry.revision} className="space-y-1 border-b border-border pb-2">
+    {total > 50 && <OffsetPagination total={total} offset={offset ?? 0} count={Math.min(50, total - (offset ?? 0))}
+      limit={50} ariaLabel={t("graph.editHistory")} labels={paginationLabels()}
+      disabled={page.isFetching || write.isPending} onPageChange={(_, next) => setOffset(next)} />}
+    {!total && <p>{t("graph.noChanges")}</p>}
+    {page.isFetching || !viewed ? <Skeleton className="h-32" /> : viewed.history.map((entry) => <article key={entry.revision} className="space-y-1 border-b border-border pb-2">
       <p>{t(entry.state === "REVIEW" ? "graph.editDraft" : "graph.editLive")} · {formatDateTime(entry.created_at)}</p>
       <p className="text-xs text-fg-muted">{t("graph.editedBy", { actor: entry.actor_display_name?.trim() || deletedUserLabel(), revision: entry.revision })}</p>
-      {!node && <p className="whitespace-pre-wrap break-all">{t("graph.review.previous")} · {assessmentText(sources, entry.edit.assessment)}</p>}
-      <p>{[entry.edit.name, source.types.find((type) => type.id === entry.edit.type_id)?.name,
-        entry.edit.description, entry.edit.aliases.length > 0 && aliasSummary(sources, entry.edit), (entry.edit.merge_into || entry.edit.identifier) && identitySummary(source, entry.edit), entry.edit.hidden && t("graph.hideRelation")].filter(Boolean).join(" · ") || t("graph.inheritType")}</p>
+      {!node && <p className="whitespace-pre-wrap break-all">{t("graph.review.previous")} · {assessmentText(viewed.identifier_sources ?? [], entry.edit.assessment)}</p>}
+      <p>{[entry.edit.name, viewed.types.find((type) => type.id === entry.edit.type_id)?.name,
+        entry.edit.description, entry.edit.aliases.length > 0 && aliasSummary(viewed.identifier_sources ?? [], entry.edit), (entry.edit.merge_into || entry.edit.identifier) && identitySummary(viewed, entry.edit), entry.edit.hidden && t("graph.hideRelation")].filter(Boolean).join(" · ") || t("graph.inheritType")}</p>
     </article>)}
   </>;
 }
