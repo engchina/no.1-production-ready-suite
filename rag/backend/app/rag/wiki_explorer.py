@@ -15,6 +15,7 @@ from app.clients.wiki_graph_index import section_id
 from app.clients.wiki_graph_store import WikiGraphStore
 from app.clients.wiki_store import WikiStore
 from app.config import Settings, get_settings
+from app.rag.graph_answer import GraphHandoff
 from app.rag.request_context import current_audit_request_context
 from app.rag.search_answer_profile_config import resolve_search_answer_profile_settings
 from app.rag.span_display import ANSWER_STEP_KIND
@@ -66,7 +67,7 @@ def require_selection_within_limit(count: int, settings: Settings) -> None:
 
 
 class WikiHandoffOptions(TypedDict, total=False):
-    wiki_handoff: WikiHandoff
+    wiki_handoff: WikiHandoff | GraphHandoff
 
 
 @dataclass

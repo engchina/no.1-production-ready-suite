@@ -11,6 +11,10 @@ import { t } from "@/lib/i18n";
 import type { GovernanceItem } from "./GraphGovernance";
 import { combine, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
+import { MENU_PERMISSIONS } from "@/lib/permissions";
+import { GraphAnswerPanel } from "./GraphAnswerPanel";
+import { GraphChatButton } from "./GraphChatButton";
+
 const labels = explorerLabels(t("graph.title"));
 const empty = { value: "", label: t("graph.select") };
 function compactName(name: string) {
@@ -28,15 +32,16 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
-  layers: Layers; busy: boolean; action: ReactNode;
+  answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode;
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
   onPage: (cursor: string, view: string) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ layers, busy, action, onEdit, initialView, onPage, onSearch, onCollapse }: Props) {
-  const owner = useAuth().user?.user_uuid;
+export function GraphResults({ answerLimit, profileId, question, layers, busy, action, onEdit, initialView, onPage, onSearch, onCollapse }: Props) {
+  const auth = useAuth();
+  const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
   const [view, setView] = useState(initialView ?? (layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" : "graph"));
@@ -156,6 +161,7 @@ export function GraphResults({ layers, busy, action, onEdit, initialView, onPage
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <p className="break-all text-xs text-fg-muted">{t("graph.source", { document: e.document_id, chunk: e.chunk_id })}</p>
           <p className="whitespace-pre-wrap">{e.text}</p>
+          <GraphChatButton profileId={profileId} evidence={e} question={question} />
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
     </div>
@@ -168,6 +174,10 @@ export function GraphResults({ layers, busy, action, onEdit, initialView, onPage
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
       <div className="ml-auto flex items-center gap-1">
+        {profileId && !!answerLimit && auth.hasPermission(MENU_PERMISSIONS.chat) &&
+          <GraphAnswerPanel key={JSON.stringify([profileId, question, answerLimit, [...visibleEvidence]])}
+            profileId={profileId} question={question} limit={answerLimit} narrow={narrow} disabled={busy}
+            evidence={result.evidence.filter((ref) => visibleEvidence.has(ref.id))} />}
         {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
           onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
         {action}

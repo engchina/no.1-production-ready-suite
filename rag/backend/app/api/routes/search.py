@@ -56,6 +56,7 @@ from app.rag.approved_faq_answer import APPROVED_FAQ_NOT_FOUND_MESSAGE, selected
 from app.rag.audit import record_rag_search_audit
 from app.rag.diagnostics import build_search_diagnostics
 from app.rag.extraction_field_adapter import load_field_schema, resolve_field_definitions
+from app.rag.graph_answer import select_graph_sources
 from app.rag.input_guardrail import check_search_question
 from app.rag.model_call_record import defer_model_calls, reset_deferred_model_calls
 from app.rag.observability import (
@@ -123,6 +124,7 @@ from app.rag.trace_store import (
     run_trace_source,
     trace_snapshot,
 )
+from app.rag.wiki_explorer import WikiHandoffOptions
 from app.schemas.common import ApiResponse, Page
 from app.schemas.search import (
     AnswerRecordDetail,
@@ -902,6 +904,7 @@ async def _run_search_with_timeout(
     scope: AnswerScope | None = None,
     deadline: float | None = None,
     attachment_conversation_id: str | None = None,
+    graph_sources: tuple[str, ...] | None = None,
 ) -> SearchResponse:
     """検索・回答の pipeline を回答生成の上限（`rag_answer_timeout_seconds`。#375）付きで実行する。
 
@@ -925,6 +928,13 @@ async def _run_search_with_timeout(
         guide_preview=guide_preview,
         interactive=interactive,
     )
+    graph_handoff: WikiHandoffOptions = {}
+    if graph_sources is not None and query_guardrail.allowed:
+        if not request.search_answer_profile_id:
+            raise HTTPException(422, "検索・回答プロファイルを選択してください。")
+        graph_handoff["wiki_handoff"] = await select_graph_sources(
+            OracleClient(), request.search_answer_profile_id, graph_sources, request.filters
+        )
     started_at = perf_counter()
     trace_id = new_trace_id()
     if guide_preview is not None:
@@ -951,6 +961,7 @@ async def _run_search_with_timeout(
                 attachment_conversation_id=attachment_conversation_id,
                 answer_notice=current_answer_notice,
                 flow=flow,
+                **graph_handoff,
             ).run(
                 request,
                 trace_id=trace_id,

@@ -20,6 +20,8 @@ export const EVIDENCE_LABELS = evidenceLabels();
 export function citationEvidenceItem(chunk: RetrievedChunk): EvidenceListItem {
   const recipeSlot = integerMetadataValue(chunk.metadata.recipe_slot_no);
   const tags: EvidenceTag[] = [];
+  const graph = chunk.metadata.graph_origin;
+  if (graph === "selected" || graph === "retrieved") tags.push({ id: "graph", value: t(graph === "selected" ? "graph.selected" : "graph.retrieved"), tone: "info" });
   const origin = chunk.metadata.wiki_handoff_origin;
   if (origin === "selected" || origin === "additional") tags.push({ id: "wiki_handoff", value: t(origin === "selected" ? "wiki.search.selectedOrigin" : "wiki.search.additionalOrigin"), tone: "info" });
   if (recipeSlot) tags.push({ id: "recipe", value: t("documents.recipes.name", { slot: recipeSlot }), icon: Layers });

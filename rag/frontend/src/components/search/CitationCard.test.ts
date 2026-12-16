@@ -139,3 +139,13 @@ describe("citationEvidenceItem の章節・内容種別のチップ（issue 5303
     expect(item.chips).toEqual([]);
   });
 });
+
+it("Graph で選んだ原文と自動で取得した原文を区別し、未知の値は表示しない", () => {
+  const source = (graph_origin: string) => citationEvidenceItem({
+    document_id: "d", chunk_id: "c", text: "原文", score: 1,
+    file_name: null, category_name: null, rerank_score: null, metadata: { graph_origin },
+  }).tags?.find((tag) => tag.id === "graph")?.value;
+  expect(source("selected")).toBe("Graph で選択");
+  expect(source("retrieved")).toBe("Graph 検索");
+  expect(source("unknown")).toBeUndefined();
+});

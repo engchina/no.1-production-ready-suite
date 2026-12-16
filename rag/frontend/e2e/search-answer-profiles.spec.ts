@@ -420,7 +420,7 @@ test("グラフ検索は既定 OFF の単一スイッチで保存・再表示す
   const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(toggle).toHaveAccessibleDescription(/2 段階までたどり/);
-  await expect(toggle).toHaveAccessibleDescription(/Wiki がなくても使えます/);
+  await expect(toggle).toHaveAccessibleDescription(/公開中の Graph があれば/);
   await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の設定の検証用");
   for (const enabled of [true, false]) {
     await toggle.click();

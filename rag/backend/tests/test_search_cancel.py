@@ -152,3 +152,21 @@ async def test_search_that_finishes_is_not_recorded_as_cancelled(
     assert cast(Any, result) == "answer"
     assert flow.llm_calls == 3
     assert audits == []
+
+
+async def test_graph_answer_passes_only_checked_selection_to_pipeline(
+    monkeypatch: MonkeyPatch, audits: list[dict[str, Any]]
+) -> None:
+    from unittest.mock import ANY, AsyncMock, Mock
+
+    flow = _Flow()
+    flow.release.set()
+    pipeline = Mock(wraps=_pipeline(flow))
+    selection = AsyncMock()
+    monkeypatch.setattr(search_route, "select_graph_sources", selection)
+    monkeypatch.setattr(search_route, "RagPipeline", pipeline)
+    request = SearchRequest(query="合成の質問", search_answer_profile_id="p")
+    ids = ("s_" + "1" * 64, "s_" + "2" * 64)
+    await search_route._run_search_with_timeout(request, flow=BASIC_FLOW, graph_sources=ids)
+    selection.assert_awaited_once_with(ANY, "p", ids, request.filters)
+    assert pipeline.call_args.kwargs["wiki_handoff"] is selection.return_value

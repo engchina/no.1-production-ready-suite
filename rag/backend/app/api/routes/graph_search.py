@@ -1,15 +1,17 @@
 """検索・回答プロファイルの探索と KB 詳細の探索は権限も対象も分ける。"""
 
 from collections.abc import Callable
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.errors import (
     DatabaseReadFailedError,
     DatabaseReadTimeoutError,
     DatabaseUnavailableError,
 )
+from app.api.routes.search import _run_search_with_timeout, _search_run_recorder
 from app.clients import graph_vectors
 from app.clients.graph_adjacency import adjacency, pgq_available
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
@@ -21,8 +23,13 @@ from app.rag.graph_pages import page
 from app.rag.graph_plan import capable, generate, policy_for
 from app.rag.graph_search import search_graph
 from app.rag.input_guardrail import check_question_text
+from app.rag.pipeline import BASIC_FLOW
+from app.rag.rate_limit import enforce_rate_limit
 from app.schemas.common import ApiResponse
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult, Operation
+from app.schemas.search import SearchRequest, SearchResponse
+from app.security.dependencies import current_principal
+from app.security.permissions import MENU_CHAT, MENU_GRAPH_SEARCH
 
 router = APIRouter(prefix="/graph")
 kb_router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph")
@@ -34,8 +41,39 @@ class ScopeItem(BaseModel):
     name: str
 
 
+class AnswerInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    profile_id: str = Field(min_length=1, max_length=128)
+    question: str = Field(min_length=1, max_length=4096)
+    source_ids: list[Annotated[str, StringConstraints(pattern=r"^s_[0-9a-f]{64}$")]] = Field(
+        min_length=1, max_length=200
+    )
+
+
+@router.post("/answer")
+async def answer(http_request: Request, request: AnswerInput) -> ApiResponse[SearchResponse]:
+    principal = current_principal(http_request)
+    if not all(principal.has_permission(p) for p in (MENU_GRAPH_SEARCH, MENU_CHAT)):
+        raise HTTPException(403, "Graph 検索とチャットの権限が必要です。")
+    settings = get_settings()
+    if not settings.rag_chat_enabled:
+        raise HTTPException(404, "チャットは無効です。")
+    enforce_rate_limit("search", http_request)
+    keys = tuple(request.source_ids)
+    if len(set(keys)) != len(keys) or len(keys) > settings.rag_search_top_k_default:
+        raise HTTPException(422, "選んだ原文の件数を確認してください。")
+    search = SearchRequest(
+        query=request.question, search_answer_profile_id=request.profile_id, generate_answer=True
+    )
+    result = await _run_search_with_timeout(
+        search, flow=BASIC_FLOW, run_recorder=_search_run_recorder(search), graph_sources=keys
+    )
+    return ApiResponse(data=result)
+
+
 class GraphScope(BaseModel):
     vector: bool = False
+    answer_limit: int
     knowledge_bases: list[ScopeItem]
 
 
@@ -58,6 +96,9 @@ async def profile_scope(profile_id: str) -> ApiResponse[GraphScope]:
     return await _read(
         lambda conn: GraphScope(
             vector=get_settings().graph_vector_enabled,
+            answer_limit=get_settings().rag_search_top_k_default
+            if get_settings().rag_chat_enabled
+            else 0,
             knowledge_bases=[
                 ScopeItem(id=key, name=name, select_ai=capable(conn, key))
                 for key, name in get_profile_scope(conn, profile_id).items()

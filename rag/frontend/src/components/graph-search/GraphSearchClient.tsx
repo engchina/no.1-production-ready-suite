@@ -24,7 +24,7 @@ export function GraphSearchClient() {
   const profile = profiles.data?.items.find((p) => p.id === profileId);
   const scope = useQuery({
     queryKey: ["graph-scope", profileId], enabled: !!profile, retry: false, refetchOnWindowFocus: "always",
-    queryFn: ({ signal }) => request<{ vector?: boolean; knowledge_bases: { id: string; name: string; select_ai?: boolean }[] }>(
+    queryFn: ({ signal }) => request<{ answer_limit?: number; vector?: boolean; knowledge_bases: { id: string; name: string; select_ai?: boolean }[] }>(
       `/api/graph/profiles/${encodeURIComponent(profileId)}/scope`, { signal }),
   });
   const kbs = scope.data?.knowledge_bases ?? [];
@@ -52,8 +52,8 @@ export function GraphSearchClient() {
               onValueChange={setKb} />)}
         {profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />}
       </CardContent></Card>
-      {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, selectAi, scope.data.vector, kbs.map((k) => k.id)])}
-        scope={{ profileId, selectAi, vector: scope.data.vector, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
+      {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, selectAi, scope.data.vector, scope.data.answer_limit, kbs.map((k) => k.id)])}
+        scope={{ profileId, answerLimit: scope.data.answer_limit, selectAi, vector: scope.data.vector, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
     </PageBody>
   </>;
 }
@@ -146,7 +146,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
     </Card>}
     {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
-      layers && <GraphResults key={generation} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+      layers && <GraphResults key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView}
         onPage={(cursor, view) => {
           if (baseInput && !search.isPending) {
