@@ -10,12 +10,13 @@ import type { IdentityOptions } from "./IdentityFields";
 export type EdgeOptions = IdentityOptions & {
   build_id: string; item_id: string; publication: "automatic" | "manual";
   manual?: boolean; relation_label?: string | null; source_label?: string | null; target_label?: string | null;
-  relation_choices?: IdentityOptions["merge_choices"]; relation_types?: { id: string; name: string }[]; entities_only?: boolean;
+  relation_choices?: (NonNullable<IdentityOptions["merge_choices"]>[number] & { allowed_type_ids?: string[] | null })[];
+  relation_types?: { id: string; name: string }[]; entities_only?: boolean;
 };
 
-export function edgeSummary(source: EdgeOptions) {
+export function edgeSummary(source: EdgeOptions, relation?: string) {
   if (!source.manual) return null;
-  return [t("graph.edge.manual"), [source.source_label, source.relation_label, source.target_label].join(" → "),
+  return [t("graph.edge.manual"), [source.source_label, relation ?? source.relation_label, source.target_label].join(" → "),
     t("graph.evidence"),
     ...(source.identifier_sources ?? []).map((s) => s.text)].filter(Boolean).join("\n");
 }
@@ -34,7 +35,9 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
   const sources = source.identifier_sources ?? [];
   const to = targets.find((n) => n.item_id === target);
   const evidence = sources.find((s) => s.source_id === proof);
-  const relation = types.length ? types.find((type) => type.id === kind)?.name : kind.trim();
+  const allowed = to?.allowed_type_ids;
+  const compatible = allowed == null ? types : types.filter((type) => allowed.includes(type.id));
+  const relation = types.length ? compatible.find((type) => type.id === kind)?.name : kind.trim();
   const valid = !source.entities_only && !!to && !!evidence?.text.trim() && !!relation;
   const write = useMutation({
     retry: false,
@@ -68,16 +71,21 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
         <Banner severity="warning" title={t(manual ? "graph.confirmDraft" : "graph.edge.confirmLive")} />
       </> : <>
         {source.choices_partial && <Banner severity="warning" title={t("graph.edge.partial")} />}
-        <SelectField id="edge-target" width="full" label={t("graph.to")} value={target} onValueChange={setTarget}
+        <SelectField id="edge-target" width="full" label={t("graph.to")} value={target} onValueChange={(id) => {
+          setTarget(id);
+          if (types.length && id !== target) setKind("");
+        }}
           options={[{ value: "", label: t("graph.edge.pickTarget") }, ...targets.map((n) => ({
             value: n.item_id, label: targets.some((other) => other.item_id !== n.item_id && other.label === n.label)
               ? [n.label, n.excerpt].filter(Boolean).join(" · ") : n.label,
           }))]} />
         {to && <p className="text-fg-muted">{to.excerpt}</p>}
-        {types.length ? <SelectField id="edge-type" width="full" label={t("graph.edge.type")} value={kind} onValueChange={setKind}
-          options={[{ value: "", label: t("graph.edge.pickType") }, ...types.map((type) => ({ value: type.id, label: type.name }))]} /> :
+        {types.length ? <SelectField id="edge-type" width="full" label={t("graph.edge.type")} disabled={!to || !compatible.length} value={kind} onValueChange={setKind}
+          options={[{ value: "", label: t("graph.edge.pickType") }, ...compatible.map((type) => ({ value: type.id, label: type.name }))]} /> :
           <TextField id="edge-label" width="full" label={t("graph.edge.name")} maxLength={256}
             value={kind} onChange={(event) => setKind(event.target.value)} />}
+        {to && types.length > 0 && !compatible.length &&
+          <Banner severity="warning" title={t("graph.edge.incompatible")} />}
         <SelectField id="edge-source" width="full" label={t("graph.evidence")} value={proof} onValueChange={setProof}
           options={[{ value: "", label: t("graph.edge.pickSource") }, ...sources.map((s, i) => ({
             value: s.source_id, label: t("graph.edge.excerpt", { index: i + 1, text: Array.from(s.text).slice(0, 60).join("") }),

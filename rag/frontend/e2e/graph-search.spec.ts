@@ -532,7 +532,7 @@ test("識別子が一致しても両方の所属先と根拠を残す", { tag: "
   await expectNoPageOverflow(page);
 });
 
-async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" | "missing" | "conflict" = "manual") {
+async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" | "missing" | "conflict" | "empty" | "self" = "manual") {
   await setupGraphSearch(page);
   const writes: Record<string, unknown>[] = [];
   const proof = "s_" + "a".repeat(64);
@@ -549,8 +549,12 @@ async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" |
       item_id: post ? "e1" : "n0", kind: post ? "edge" : "node", build_id: "build-a", revision: writes.length, publication,
       draft: null, published: null, history: [], types: [], entities_only: mode === "entities",
       manual: post, source_label: "企画部", target_label: "月次報告", relation_label: "承認",
-      relation_choices: [{ label: "月次報告", item_id: target, excerpt: "合成データの報告書" }],
-      relation_types: mode === "automatic" ? [] : [{ id: "approve", name: "承認" }],
+      relation_choices: mode === "empty" ? [] : mode === "self" ? [{ label: "企画部", item_id: "n0", excerpt: "" }] : [
+        { label: "月次報告", item_id: target, excerpt: "合成データの報告書", allowed_type_ids: mode === "automatic" ? [] : ["approve"] },
+        { label: "対象外の組織", item_id: "n_" + "c".repeat(64), excerpt: "ほかの組織", allowed_type_ids: [] },
+        { label: "合成部署", item_id: "n_" + "d".repeat(64), excerpt: "合成の部署", allowed_type_ids: null },
+      ],
+      relation_types: mode === "automatic" ? [] : [{ id: "approve", name: "承認" }, { id: "contains", name: "包含" }],
       identifier_sources: mode === "missing" ? [] : [{ source_id: proof, text }],
     }) });
   });
@@ -558,6 +562,10 @@ async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" |
   const root = page.getByTestId("kb-published-graph");
   await root.locator("summary").click();
   await root.getByRole("button", { name: "全体を表示" }).click();
+  if (mode === "automatic") {
+    await root.getByTestId("graph-fullscreen").click();
+    await expect(root.locator("[data-graph-screen]")).toBeVisible();
+  }
   await page.getByRole("tab", { name: "一覧", exact: true }).click();
   await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
   await page.getByRole("button", { name: "訂正と履歴" }).click();
@@ -630,10 +638,10 @@ test("手動の関係を公開する前に方向と根拠を再確認する", { 
     const req = route.request();
     if (req.url().endsWith("/changes")) return route.fulfill({ json: apiEnvelope({ items: [row], partial: false }) });
     if (req.method() === "POST") writes.push(req.postDataJSON());
-    const edit = { aliases: [], name: null, description: null, type_id: null, hidden: false };
+    const edit = { aliases: [], name: null, description: null, type_id: "approve", hidden: false };
     return route.fulfill({ json: apiEnvelope({ ...row, build_id: "build-a", revision: 1 + writes.length, publication: "manual",
-      types: [], history: [], published: writes.length ? edit : null, draft: writes.length ? null : edit,
-      manual: true, source_label: "合成の担当部署", relation_label: "承認", target_label: "合成の申請",
+      types: [{ id: "approve", name: "承認" }], history: [], published: writes.length ? edit : null, draft: writes.length ? null : edit,
+      manual: true, source_label: "合成の担当部署", relation_label: "確認", target_label: "合成の申請",
       identifier_sources: [{ source_id: "s_" + "a".repeat(64), text: proof }],
     }) });
   });
@@ -647,8 +655,39 @@ test("手動の関係を公開する前に方向と根拠を再確認する", { 
   await dialog.getByRole("button", { name: "下書きを公開" }).click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm).toContainText("合成の担当部署 → 承認 → 合成の申請");
+  await expect(confirm).not.toContainText("合成の担当部署 → 確認 → 合成の申請");
   await expect(confirm).toContainText(proof);
   await confirm.getByRole("button", { name: "下書きを公開" }).click();
   await expect(dialog.getByText(/公開しました/)).toBeVisible();
   expect(writes).toEqual([{ build_id: "build-a", item_id: "e0", expected_revision: 1 }]);
 });
+
+test("手動の関係は終点の変更で種類を解除し、追加できない組み合わせを示す", async ({ page }) => {
+  const { dialog, fill, review, writes } = await setupEdge(page);
+  await fill();
+  await expect(review).toBeEnabled();
+  await dialog.locator("#edge-type").click();
+  await expect(page.getByRole("option", { name: "承認" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "包含" })).toHaveCount(0);
+  await page.getByRole("option", { name: "承認" }).click();
+  await dialog.locator("#edge-target").click();
+  await page.getByRole("option", { name: "対象外の組織" }).click();
+  await expect(dialog.getByText(/この始点と終点に合う/)).toBeVisible();
+  await expect(dialog.locator("#edge-type")).toBeDisabled();
+  await expect(dialog.locator("#edge-label")).toHaveCount(0);
+  await expect(review).toBeDisabled();
+  await dialog.locator("#edge-target").click();
+  await page.getByRole("option", { name: "合成部署" }).click();
+  await expect(review).toBeDisabled();
+  await dialog.locator("#edge-type").click();
+  await expect(page.getByRole("option", { name: "包含" })).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+for (const mode of ["empty", "self"] as const) {
+  test("手動の関係は有効な終点がない場合に追加の入口を出さない " + mode, async ({ page }) => {
+    const { dialog, add } = await setupEdge(page, mode);
+    await expect(dialog.getByLabel("訂正後の名前")).toBeVisible();
+    await expect(add).toHaveCount(0);
+  });
+}

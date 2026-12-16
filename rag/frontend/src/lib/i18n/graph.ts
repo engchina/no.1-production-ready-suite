@@ -38,6 +38,7 @@ export const graphJa = {
   "graph.edge.pickTarget": "終点を選択",
   "graph.edge.type": "関係の種類",
   "graph.edge.pickType": "種類を選択",
+  "graph.edge.incompatible": "この始点と終点に合う関係の種類がありません。別の終点を選んでください。",
   "graph.edge.name": "関係名",
   "graph.edge.pickSource": "始点の原文を選択",
   "graph.edge.excerpt": "{index} · {text}",
