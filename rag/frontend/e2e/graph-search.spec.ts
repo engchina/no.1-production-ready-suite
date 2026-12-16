@@ -280,6 +280,7 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   await setupGraphSearch(page);
   const writes: Record<string, unknown>[] = [];
   const base = { item_id: "n0", kind: "node", build_id: "build-a", revision: 0, publication: "manual",
+    identifier_sources: [{ source_id: "s_" + "f".repeat(64), document_id: "doc-A", text: "📘企画の担当部門は企画部です。" }],
     draft: null, published: null, history: [], types: [{ id: "t1", name: "組織" }] };
   await page.route("**/graph/governance**", (route) => {
     const req = route.request();
@@ -302,6 +303,13 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
   await dialog.locator("#edit-name").fill("新しい企画部");
   await dialog.locator("#edit-aliases").fill("企画\n担当部門");
+  await expect(dialog.getByRole("button", { name: "下書きに保存" })).toBeDisabled();
+  await dialog.locator("#alias-source-0").click();
+  await page.getByRole("option", { name: /原文 1・2 文字目/ }).click();
+  await dialog.locator("#alias-source-1").click();
+  await page.getByRole("option", { name: /原文 1・5 文字目/ }).click();
+  await dialog.locator("#alias-scope-1").click();
+  await page.getByRole("option", { name: "このナレッジベース全体" }).click();
   await dialog.getByRole("button", { name: "下書きに保存" }).click();
   await expectNoPageOverflow(page);
   expect(writes).toHaveLength(0);
@@ -310,7 +318,10 @@ test("KB の訂正は下書きと公開を分け、古い図を消す", { tag: "
   await page.getByRole("alertdialog").getByRole("button", { name: "下書きに保存" }).click();
   await expect(dialog.getByText("下書きを保存しました。")).toBeVisible();
   expect(writes).toMatchObject([{ item_id: "n0", build_id: "build-a", expected_revision: 0, expected_publication: "manual",
-    edit: { name: "新しい企画部", aliases: ["企画", "担当部門"] } }]);
+    edit: { name: "新しい企画部", aliases: ["企画", "担当部門"], alias_proofs: [
+      { value: "企画", source_id: "s_" + "f".repeat(64), start: 1, scope: "document" },
+      { value: "担当部門", source_id: "s_" + "f".repeat(64), start: 4, scope: "kb" },
+    ] } }]);
   await dialog.getByRole("button", { name: "下書きを公開" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "下書きを公開" }).click();
   await expect(dialog.getByText(/公開しました。閉じて/)).toBeVisible();
@@ -693,3 +704,91 @@ for (const mode of ["empty", "self"] as const) {
     await expect(add).toHaveCount(0);
   });
 }
+
+async function setupAliasSearch(page: Page) {
+  const { calls } = await setupGraphSearch(page);
+  const docs = { items: [{ id: "doc-a", name: "合成の文書 A" }], partial: false };
+  const reads: string[] = [];
+  await page.route("**/graph/alias-documents**", (route) => {
+    reads.push(route.request().url());
+    return route.fulfill({ json: apiEnvelope(docs) });
+  });
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  const toggle = page.getByRole("button", { name: "文書内の別名を使う" });
+  await expect(page.locator("#graph-input")).toBeVisible();
+  await expect(toggle).toHaveCount(0);
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: "ナレッジベース A" }).click();
+  await toggle.click();
+  await page.locator("#graph-alias-doc").click();
+  await page.getByRole("option", { name: /合成の文書 A/ }).click();
+  return { calls, reads, docs, toggle };
+}
+
+test("文書内の別名は選んだ KB でだけ使い、文書が見えなくなれば検索を止める", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, reads, docs, toggle } = await setupAliasSearch(page);
+  expect(reads[0]).toContain("/api/graph/alias-documents?profile_id=p-A&kb_id=kb-A");
+  await page.locator("#graph-input").fill("担当部門");
+  const search = page.getByRole("button", { name: "検索", exact: true });
+  await search.click();
+  await expect.poll(() => calls.at(-1)?.body).toMatchObject({ alias_document_id: "doc-a", kb_ids: ["kb-A"] });
+  await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  docs.items = [];
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByText(/別名を参照できません/)).toBeVisible();
+  await expect(search).toBeDisabled();
+  await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
+  await toggle.click();
+  await search.click();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls.at(-1)?.body).not.toHaveProperty("alias_document_id");
+});
+
+test("KB では選んだ文書の別名を検索し、全体表示に引き継がない", { tag: "@responsive" }, async ({ page }) => {
+  const { calls } = await setupGraphSearch(page);
+  await page.route("**/api/knowledge-bases/kb-A/graph/alias-documents", (route) => route.fulfill({
+    json: apiEnvelope({ items: [{ id: "doc-b", name: "合成の文書 B" }], partial: true }),
+  }));
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "文書内の別名を使う" }).click();
+  await expect(root.getByText(/文書の一部を表示しています/)).toBeVisible();
+  await root.locator("#graph-alias-doc").click();
+  await page.getByRole("option", { name: /合成の文書 B/ }).click();
+  await root.locator("#graph-input").fill("担当部門");
+  await root.getByRole("button", { name: "検索", exact: true }).click();
+  await expect.poll(() => calls.at(-1)?.body).toMatchObject({ alias_document_id: "doc-b" });
+  await root.getByRole("button", { name: "全体を表示", exact: true }).click();
+  await expect.poll(() => calls.at(-1)?.body).toMatchObject({ mode: "browse" });
+  expect(calls.at(-1)?.body).not.toHaveProperty("alias_document_id");
+});
+
+test("旧版の根拠のない別名は残せるが、改名や重複は再確認が必要", async ({ page }) => {
+  await setupGraphSearch(page);
+  const row = { item_id: "n0", kind: "node", label: "組織", revision: 1, hidden: false, has_draft: false };
+  await page.route("**/graph/governance**", (route) => {
+    if (route.request().url().endsWith("/changes")) return route.fulfill({ json: apiEnvelope({ items: [row], partial: false }) });
+    return route.fulfill({ json: apiEnvelope({ ...row, build_id: "build-a", publication: "manual", draft: null,
+      published: { aliases: ["旧別名"], name: null, description: null, type_id: null, hidden: false },
+      types: [], history: [], identifier_sources: [],
+    }) });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "訂正した項目" }).click();
+  const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
+  await dialog.getByRole("button", { name: /組織/ }).click();
+  await expect(dialog.getByText(/根拠が未設定/)).toBeVisible();
+  await dialog.locator("#edit-name").fill("新しい名前");
+  const save = dialog.getByRole("button", { name: "下書きに保存" });
+  await expect(save).toBeEnabled();
+  await dialog.locator("#edit-aliases").fill("旧別名\n旧別名");
+  await expect(dialog.getByText(/重複しないように/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await dialog.locator("#edit-aliases").fill("新別名");
+  await expect(dialog.getByText(/原文にこの別名が見つかりません/)).toBeVisible();
+  await expect(save).toBeDisabled();
+});

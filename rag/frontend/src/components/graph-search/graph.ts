@@ -25,7 +25,7 @@ export type Result = {
 };
 export type Direction = "both" | "out" | "in";
 export type Search = { cursor?: string } & (
-  | { op: "search"; mode: "question" | "entity" | "browse"; question: string; strategy: "auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai" }
+  | { op: "search"; alias_document_id?: string; mode: "question" | "entity" | "browse"; question: string; strategy: "auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai" }
   | { op: "neighbors"; node_id: string; direction: Direction }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction });
 

@@ -9,10 +9,11 @@ import { request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
+import { AliasFields, aliasSummary, validAliasProofs, type Aliases } from "./AliasFields";
 import { GraphEdgeForm, edgeSummary, type EdgeOptions } from "./GraphEdgeForm";
 import { IdentityFields, identitySummary, validIdentity, type Identity } from "./IdentityFields";
 
-type Edit = Identity & { name: string | null; type_id: string | null; description: string | null; aliases: string[]; hidden: boolean };
+type Edit = Identity & Aliases & { name: string | null; type_id: string | null; description: string | null; hidden: boolean };
 export type GovernanceItem = { item_id: string; label: string; kind: "node" | "edge"; build_id?: string };
 type RecordData = EdgeOptions & {
   item_id: string; build_id: string; revision: number; kind: GovernanceItem["kind"]; publication: "manual" | "automatic";
@@ -84,13 +85,17 @@ function Editor({ data, name, url, reload, onPublish }: {
   const [confirm, setConfirm] = useState<"save" | "publish">();
   const node = source.kind === "node";
   const manual = source.publication === "manual";
+  const names = aliases.split("\n").map((s) => s.trim()).filter(Boolean);
+  const sources = source.identifier_sources ?? [];
   const value: Edit = {
     ...edit, name: edit.name?.trim() || null, description: edit.description?.trim() || null,
-    aliases: aliases.split("\n").map((s) => s.trim()).filter(Boolean),
+    aliases: names,
+    ...(edit.alias_proofs && { alias_proofs: edit.alias_proofs.filter((p) => names.includes(p.value)) }),
   };
-  const dirty = (Object.keys(empty) as (keyof Edit)[]).some((key) => JSON.stringify(initial[key] ?? null) !== JSON.stringify(value[key] ?? null));
-  const badAliases = value.aliases.length > 32 || value.aliases.some((s) => s.length > 256);
-  const invalid = badAliases || !validIdentity(value);
+  const dirty = JSON.stringify(initial.alias_proofs ?? []) !== JSON.stringify(value.alias_proofs ?? []) ||
+    (Object.keys(empty) as (keyof Edit)[]).some((key) => JSON.stringify(initial[key] ?? null) !== JSON.stringify(value[key] ?? null));
+  const badAliases = names.length > 32 || new Set(names).size !== names.length || names.some((s) => Array.from(s).length > 256);
+  const invalid = badAliases || !validIdentity(value) || (node && !validAliasProofs(sources, value, initial));
   const write = useMutation({
     retry: false,
     mutationFn: (op: "save" | "publish") => request<RecordData>(url + (op === "publish" ? "/publish" : ""), {
@@ -135,7 +140,7 @@ function Editor({ data, name, url, reload, onPublish }: {
         t("graph.kind") + "　" + (source.types.find((type) => type.id === value.type_id)?.name || t("graph.inheritType")),
         t("graph.editDescription") + "　" + (value.description || t("graph.inheritType")),
         identity,
-        node ? t("graph.editAliases") + "　" + (value.aliases.join("、") || t("graph.noAliases")) :
+        node ? t("graph.editAliases") + "　" + aliasSummary(sources, value) :
           t(value.hidden ? "graph.hideRelation" : "graph.showRelation"),
       ].filter(Boolean).join("\n"),
       confirmLabel: op === "save" ? action : t("graph.publishDraft"),
@@ -158,7 +163,7 @@ function Editor({ data, name, url, reload, onPublish }: {
       <div><dt className="text-xs text-fg-muted">{t("graph.editDescription")}</dt>
         <dd className="whitespace-pre-wrap">{value.description || t("graph.inheritType")}</dd></div>
       {node ? <div><dt className="text-xs text-fg-muted">{t("graph.editAliases")}</dt>
-        <dd className="whitespace-pre-wrap">{value.aliases.join("\n") || t("graph.noAliases")}</dd></div> :
+        <dd className="whitespace-pre-wrap">{aliasSummary(sources, value)}</dd></div> :
         <div><dt className="text-xs text-fg-muted">{t("graph.relations")}</dt>
           <dd>{t(value.hidden ? "graph.hideRelation" : "graph.showRelation")}</dd></div>}
     </dl> : <>
@@ -174,6 +179,8 @@ function Editor({ data, name, url, reload, onPublish }: {
       <label className="flex items-center justify-between gap-2">{t("graph.hideRelation")}
         <Switch checked={edit.hidden} onCheckedChange={(hidden) => setEdit({ ...edit, hidden })} />
       </label>}
+    {node && !badAliases && <AliasFields sources={sources} data={value} initial={initial}
+      update={(alias_proofs) => setEdit({ ...edit, alias_proofs })} />}
     {node && <IdentityFields options={source} value={edit} onChange={(next) => setEdit({ ...edit, ...next })} />}
     {badAliases && <Banner severity="warning" title={t("graph.invalidAliases")} />}
     </>}
@@ -186,7 +193,7 @@ function Editor({ data, name, url, reload, onPublish }: {
       </div>
     </div> : <div className="flex flex-wrap gap-2">
       <Button disabled={!dirty || invalid || write.isPending} onClick={() => void review("save")}>{action}</Button>
-      {source.draft && <Button disabled={dirty || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
+      {source.draft && <Button disabled={dirty || invalid || write.isPending} onClick={() => void review("publish")}>{t("graph.publishDraft")}</Button>}
     </div>}
     <h4 className="border-t border-border pt-3 font-semibold">{t("graph.editHistory")}</h4>
     {!source.history.length && <p>{t("graph.noChanges")}</p>}
@@ -194,7 +201,7 @@ function Editor({ data, name, url, reload, onPublish }: {
       <p>{t(entry.state === "REVIEW" ? "graph.editDraft" : "graph.editLive")} · {formatDateTime(entry.created_at)}</p>
       <p className="text-xs text-fg-muted">{t("graph.editedBy", { actor: entry.actor_display_name?.trim() || deletedUserLabel(), revision: entry.revision })}</p>
       <p>{[entry.edit.name, source.types.find((type) => type.id === entry.edit.type_id)?.name,
-        entry.edit.description, ...entry.edit.aliases, (entry.edit.merge_into || entry.edit.identifier) && identitySummary(source, entry.edit), entry.edit.hidden && t("graph.hideRelation")].filter(Boolean).join(" · ") || t("graph.inheritType")}</p>
+        entry.edit.description, entry.edit.aliases.length > 0 && aliasSummary(sources, entry.edit), (entry.edit.merge_into || entry.edit.identifier) && identitySummary(source, entry.edit), entry.edit.hidden && t("graph.hideRelation")].filter(Boolean).join(" · ") || t("graph.inheritType")}</p>
     </article>)}
   </>;
 }
