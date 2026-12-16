@@ -48,4 +48,10 @@ export const graphJa = {
   "graph.restore": "非表示の項目を戻す",
   "graph.select": "選択してください",
   "graph.max": "表示の上限に達しました。展開した項目を折りたたんでください。",
+  "graph.diagnostics": "検索の詳細",
+  "graph.metrics": "表示中の経路 {paths} 件 ・ 最長 {hops} ホップ ・ サーバー処理 {ms} ミリ秒",
+  "graph.complete": "検索結果の省略はありません。",
+  "graph.format": "出力形式",
+  "graph.export": "表示範囲を出力",
+  "graph.exportFailed": "出力対象を確認できませんでした。もう一度検索してください。",
 } as const;

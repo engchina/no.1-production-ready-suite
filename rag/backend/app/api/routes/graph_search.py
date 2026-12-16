@@ -1,6 +1,8 @@
 """検索・回答プロファイルの探索と KB 詳細の探索は権限も対象も分ける。"""
 
+import logging
 from collections.abc import Callable
+from time import monotonic
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -9,8 +11,10 @@ from app.clients.graph_authorized import get_profile_scope, load_authorized_grap
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
+from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_search import search_graph
 from app.rag.input_guardrail import check_question_text
+from app.rag.request_context import current_audit_request_context
 from app.schemas.common import ApiResponse
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult, Operation
 
@@ -74,6 +78,7 @@ def _resolve(
 async def _explore(
     request: GraphSearchRequest, operation: Operation, kb: str | None = None
 ) -> ApiResponse[GraphSearchResult]:
+    started = monotonic()
     if operation == "search" and request.mode != "browse" and not request.question.strip():
         raise HTTPException(422, "質問またはエンティティ名を入力してください。")
     if operation == "search" and request.mode != "browse":
@@ -92,6 +97,8 @@ async def _explore(
         keys = _resolve(conn, request, kb)
         graph = load_authorized_graph(conn, knowledge_base_ids=keys)
         result = search_graph(graph, request, operation=operation)
+        result.fingerprints = fingerprints(result)
+        result.elapsed_ms = int((monotonic() - started) * 1000)
         # 複数 KB を読み出す間にプロファイルから外された場合は結果を破棄する。
         if keys != _resolve(conn, request, kb):
             raise KeyError
@@ -134,3 +141,47 @@ async def kb_paths(
     knowledge_base_id: str, request: GraphSearchRequest
 ) -> ApiResponse[GraphSearchResult]:
     return await _explore(request, "paths", knowledge_base_id)
+
+
+async def _export(body: ExportScope, kb: str | None = None) -> ApiResponse[GraphSearchResult]:
+    request = GraphSearchRequest(profile_id=body.profile_id, kb_ids=body.kb_ids)
+
+    def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
+        keys = _resolve(conn, request, kb)
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+        try:
+            result = select_export(graph, body)
+        except ExportChanged as exc:
+            raise HTTPException(409, "表示している図を読み直してください。") from exc
+        if keys != _resolve(conn, request, kb):
+            raise KeyError
+        return result
+
+    success = False
+    try:
+        response = await _read(run)
+        success = True
+        return response
+    finally:
+        context = current_audit_request_context()
+        logging.getLogger(__name__).info(
+            "graph_export request_id=%s user_id_hash=%s scope=%s format=%s count=%d authorized=%s",
+            context.request_id,
+            context.user_id_hash,
+            "kb" if kb else "profile",
+            body.format,
+            len(body.items),
+            success,
+        )
+
+
+@router.post("/export")
+async def export_graph(request: ExportScope) -> ApiResponse[GraphSearchResult]:
+    return await _export(request)
+
+
+@kb_router.post("/export")
+async def export_kb_graph(
+    knowledge_base_id: str, request: ExportScope
+) -> ApiResponse[GraphSearchResult]:
+    return await _export(request, knowledge_base_id)

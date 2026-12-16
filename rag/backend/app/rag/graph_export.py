@@ -1,0 +1,71 @@
+"""再認可した項目と原文から出力対象を組み直す。表示時のデータは受け取らない。"""
+
+import hashlib
+import json
+from time import monotonic
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.rag.graph_search import AuthorizedGraph, SearchLimits, _Index
+from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
+
+_Id = Annotated[str, StringConstraints(pattern=r"^[ne]_[0-9a-f]{64}$")]
+_Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class ExportScope(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    profile_id: str | None = Field(default=None, min_length=1, max_length=128)
+    kb_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] | None = Field(
+        default=None, min_length=1, max_length=200
+    )
+    format: Literal["json", "csv", "png"]
+    items: dict[_Id, _Digest] = Field(min_length=1, max_length=1800)
+
+
+class ExportChanged(Exception):
+    pass
+
+
+def fingerprints(result: GraphSearchResult) -> dict[str, str]:
+    evidence = {
+        ref.id: hashlib.sha256(ref.model_dump_json().encode()).hexdigest()
+        for ref in result.evidence
+    }
+    hashes = {}
+    for item in (*result.nodes, *result.edges):
+        # 順位は検索語に依存する。名前、型、色、両端と原文は表示時と一致する必要がある。
+        encoded = json.dumps(
+            [
+                item.model_dump(exclude={"ranks", "vector_rank"}),
+                [evidence[key] for key in item.evidence_ids],
+            ],
+            sort_keys=True,
+        )
+        hashes[item.id] = hashlib.sha256(encoded.encode()).hexdigest()
+    return hashes
+
+
+def select_export(graph: AuthorizedGraph, scope: ExportScope) -> GraphSearchResult:
+    index = _Index()
+    index.load(graph, GraphSearchRequest(kb_ids=scope.kb_ids), monotonic() + SearchLimits().seconds)
+    nodes = [item for key, item in index.nodes.items() if key in scope.items]
+    edges = [link for key, link in index.edges.items() if key in scope.items]
+    if not nodes or len(nodes) > 300 or len(nodes) + len(edges) != len(scope.items):
+        raise ExportChanged
+    if any(e.source not in scope.items or e.target not in scope.items for e in edges):
+        raise ExportChanged
+    refs = dict.fromkeys(key for item in (*nodes, *edges) for key in item.evidence_ids)
+    if len(refs) > 2000:
+        raise ExportChanged
+    result = GraphSearchResult(
+        nodes=nodes,
+        edges=edges,
+        evidence=[index.evidence[key] for key in refs],
+        strategy="browse",
+        partial=graph.partial,
+    )
+    if fingerprints(result) != scope.items:
+        raise ExportChanged
+    return result

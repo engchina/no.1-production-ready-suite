@@ -64,6 +64,8 @@ class GraphEvidence(BaseModel):
 
 
 class GraphSearchResult(BaseModel):
+    fingerprints: dict[str, str] = Field(default_factory=dict)
+    elapsed_ms: int = 0
     nodes: list[GraphNode] = Field(default_factory=list)
     edges: list[GraphEdge] = Field(default_factory=list)
     paths: list[GraphPath] = Field(default_factory=list)

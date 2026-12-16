@@ -10,6 +10,7 @@ export type Node = Item & {
 };
 export type Edge = Item & { source: string; target: string };
 export type Result = {
+  fingerprints?: Record<string, string>; elapsed_ms?: number;
   nodes: Node[];
   edges: Edge[];
   evidence: {
@@ -44,6 +45,8 @@ export function combine({ base, additions }: Layers) {
   const nodes = new Map(base.nodes.map((n) => [n.id, n]));
   const edges = new Map(base.edges.map((e) => [e.id, e]));
   const evidence = new Map(base.evidence.map((e) => [e.id, e]));
+  const fingerprints = { ...base.fingerprints };
+  let elapsed = base.elapsed_ms;
   let truncated = base.truncated, partial = base.partial;
   // Map の走査中に末尾に加わるノードも調べる。各 ID は一度だけ走査し、枝の追加順に依存しない。
   for (const parent of nodes.keys()) {
@@ -52,10 +55,12 @@ export function combine({ base, additions }: Layers) {
     for (const node of branch.nodes) nodes.set(node.id, node);
     for (const edge of branch.edges) edges.set(edge.id, edge);
     for (const item of branch.evidence) evidence.set(item.id, item);
+    Object.assign(fingerprints, branch.fingerprints);
+    if (branch.elapsed_ms != null) elapsed = (elapsed ?? 0) + branch.elapsed_ms;
     truncated ||= branch.truncated;
     partial ||= branch.partial;
   }
-  return { ...base, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
+  return { ...base, fingerprints, elapsed_ms: elapsed, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
 }
 
 export function collapse(previous: Layers, id: string): Layers {

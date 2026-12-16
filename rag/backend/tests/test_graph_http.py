@@ -44,7 +44,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(app)
 
 
-@pytest.mark.parametrize("operation", ["search", "neighbors", "paths"])
+@pytest.mark.parametrize("operation", ["search", "neighbors", "paths", "export"])
 def test_routes_have_separate_permissions(operation: str) -> None:
     assert ROUTE_PERMISSIONS["POST", "/graph/" + operation] == {MENU_GRAPH_SEARCH}
     assert ROUTE_PERMISSIONS["POST", "/knowledge-bases/{knowledge_base_id}/graph/" + operation] == {
@@ -132,3 +132,30 @@ def test_graph_question_is_checked_before_lookup(
     load.return_value = {"a": "A"}
     result = client.post("/graph/search", json={"profile_id": "p", "question": "xxxx"})
     assert result.json()["data"]["nodes"][0]["label"] == "合成a"
+
+
+def test_export_rechecks_content_and_scope(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = {"profile_id": "p", "mode": "browse"}
+    data = client.post("/graph/search", json=payload).json()["data"]
+    node = data["nodes"][0]
+    item = {node["id"]: data["fingerprints"][node["id"]]}
+    body = {"profile_id": "p", "format": "json", "items": item}
+    exported = client.post("/graph/export", json=body).json()["data"]
+    assert exported["nodes"] == [node]
+    assert len(exported["evidence"]) == 1
+    assert client.post("/graph/export", json={**body, "text": "x"}).status_code == 422
+    assert client.post("/graph/export", json={**body, "kb_ids": ["b"]}).status_code == 409
+    url = "/knowledge-bases/a/graph/export"
+    assert client.post(url, json=body).status_code == 422
+    assert client.post(url, json={"format": "png", "items": item}).status_code == 200
+    monkeypatch.setattr(api, "get_profile_scope", lambda c, p: {"b": "B"})
+    assert client.post("/graph/export", json=body).status_code == 409
+    from dataclasses import replace
+
+    changed = replace(_node("a"), title="変更後")
+    monkeypatch.setattr(
+        api, "load_authorized_graph", lambda *a, **kw: AuthorizedGraph((changed,), (), False)
+    )
+    assert client.post(url, json={"format": "csv", "items": item}).status_code == 409

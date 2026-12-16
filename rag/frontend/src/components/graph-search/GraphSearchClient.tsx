@@ -72,6 +72,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   const [mode, setMode] = useState<"question" | "entity">("question");
   const [strategy, setStrategy] = useState<"auto" | "keyword">("auto");
   const [query, setQuery] = useState("");
+  const [expired, setExpired] = useState(false);
   const [layers, setLayers] = useState<Layers>();
   const [lastSearch, setLastSearch] = useState<Operation>();
   const [generation, setGeneration] = useState(0);
@@ -80,6 +81,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
     retry: false,
     onError: () => setLayers(undefined),
     onSuccess: (result, input) => {
+      setExpired(false);
       setShowForm(false);
       if (input.op === "search") setLastSearch(input);
       if (input.op === "neighbors" && layers) {
@@ -117,9 +119,10 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         </FieldActionRow>
       </CardContent>
     </Card>}
+    {expired && <Banner severity="warning" title={t("graph.exportFailed")} />}
     {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => search.mutate(search.variables.op === "search" || !lastSearch ? search.variables : lastSearch)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
-      layers && <GraphResults key={generation} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+      layers && <GraphResults scope={scope} onStale={() => { setLayers(undefined); setExpired(true); }} key={generation} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         onSearch={(input) => { if (!search.isPending) search.mutate(input); }}
         onCollapse={(id) => setLayers(collapse(layers, id))} />}
   </section>;

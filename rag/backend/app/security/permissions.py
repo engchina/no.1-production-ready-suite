@@ -354,7 +354,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
             ("/graph", MENU_GRAPH_SEARCH),
             (f"{_KB}/graph", KNOWLEDGE_BASES_MANAGE),
         )
-        for path in ("/search", "/neighbors", "/paths")
+        for path in ("/search", "/neighbors", "/paths", "/export")
     },
     ("GET", "/wiki-search/profiles-for-kb/{kb_id}"): _any(MENU_WIKI_SEARCH),
     # 記録した Wiki 検索の処理の経過（Wiki 検索の画面と同じ権限。#6247）。
