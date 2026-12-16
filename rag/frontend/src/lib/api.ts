@@ -5324,6 +5324,10 @@ export interface StorageFailure {
   error_code: string | null;
 }
 
+export type GraphExecutedStrategy = "keyword" | "traversal" | "browse" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
+export type GraphRequestedStrategy = "auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
+export type GraphFallbackReason = "timeout" | "budget" | "scope" | "generation" | "unavailable" | "start" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible";
+
 export interface RunDetail extends RunSummary {
   /** 安全な失敗分類。古い記録では未記録。例外本文は含まない。 */
   failure_diagnosis?: FailureDiagnosis | null;
@@ -5349,7 +5353,9 @@ export interface RunDetail extends RunSummary {
   /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。チャット・古い記録は null。 */
   search_conditions?: RunSearchConditions | null;
   graph_search?: {
-    mode: "question" | "entity"; strategy: string; nodes: number; edges: number;
+    mode: "question" | "entity"; strategy: GraphExecutedStrategy; nodes: number; edges: number;
+    requested_strategy?: GraphRequestedStrategy | null;
+    fallback_reason?: GraphFallbackReason | null;
     evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean;
   } | null;
   /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */

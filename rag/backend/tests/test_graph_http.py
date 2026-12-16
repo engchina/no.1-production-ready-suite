@@ -395,6 +395,8 @@ def test_graph_runs_only_store_checked_questions_and_metrics(
         assert record["surface"] == "graph" and record["question"] == "合成"
         assert record["search_answer_profile_id"] == payload.get("profile_id")
         assert record["stages"]["conditions"]["nodes"] == (2 if payload else 1)
+        assert record["stages"]["conditions"]["requested_strategy"] == "auto"
+        assert record["stages"]["conditions"]["fallback_reason"] is None
         assert not record["citations"] and "合成原文" not in str(record)
     assert store.save_run.await_count == 2
     check.return_value = Mock(allowed=False, backend_degraded=False)
@@ -405,7 +407,36 @@ def test_graph_runs_only_store_checked_questions_and_metrics(
     assert store.save_run.await_count == 2
 
 
-def test_graph_run_filter_and_aggregate_detail(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("strategy", "reason"),
+    [("select_ai", "budget"), ("select_ai", "timeout"), ("vector", "embedding"), ("sql", None)],
+)
+def test_graph_run_records_method_only(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, strategy: str, reason: str | None
+) -> None:
+    store = AsyncMock()
+    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
+    executed = "keyword" if reason else "sql"
+    response = api.ApiResponse(
+        data=api.GraphSearchResult.model_validate(
+            {"strategy": executed, "fallback_reason": reason, "fingerprints": {"A": "非公開"}}
+        )
+    )
+    monkeypatch.setattr(api, "_execute_search", AsyncMock(return_value=response))
+    client.post(
+        "/graph/search", json={"profile_id": "p", "question": "合成", "strategy": strategy}
+    ).raise_for_status()
+    record = store.save_run.await_args.args[0]
+    metrics = record["stages"]["conditions"]
+    assert metrics["requested_strategy"] == strategy and metrics["strategy"] == executed
+    assert metrics["fallback_reason"] == reason
+    assert "非公開" not in str(record)
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_graph_run_filter_and_aggregate_detail(
+    monkeypatch: pytest.MonkeyPatch, legacy: bool
+) -> None:
     from tests.security_support import enable_production_auth, login
     from tests.test_run_history import _capture, _row, client
 
@@ -429,6 +460,8 @@ def test_graph_run_filter_and_aggregate_detail(monkeypatch: pytest.MonkeyPatch) 
         "truncated": False,
         "partial": False,
     }
+    if not legacy:
+        metrics.update(requested_strategy="select_ai", fallback_reason="budget")
     _capture(
         monkeypatch,
         [
@@ -447,7 +480,7 @@ def test_graph_run_filter_and_aggregate_detail(monkeypatch: pytest.MonkeyPatch) 
     detail = client.get("/api/history/runs/run-graph", headers=viewer)
     assert detail.status_code == 200, detail.text
     data = detail.json()["data"]
-    assert data["graph_search"] == metrics
+    assert data["graph_search"] == {"requested_strategy": None, "fallback_reason": None, **metrics}
     assert data["wiki_search"] is None
     assert data["citations"] == []
 

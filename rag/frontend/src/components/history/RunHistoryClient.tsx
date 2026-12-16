@@ -675,15 +675,28 @@ function RunDetailView({ run }: { run: RunDetail }) {
 function graphFacts(run: RunDetail): RunFact[] {
   const data = run.graph_search;
   if (!data) return [];
+  const requested = data.requested_strategy;
+  const executed = t(`graph.${data.strategy}`);
+  const changed = requested && requested !== data.strategy;
   return [
+    {
+      id: "graphStrategy",
+      label: changed ? t("history.graph.methods") : t("history.graph.executed"),
+      value: changed ? t("history.graph.transition", {
+        requested: requested === "auto" ? t("history.graph.auto") : t(`graph.${requested}`),
+        executed,
+      }) : executed,
+    },
     { id: "graphMode", label: t("graph.mode"), value: t(data.mode === "question" ? "graph.question" : "graph.entity") },
-    { id: "graphStrategy", label: t("graph.strategy"), value: data.strategy === "keyword" ? t("graph.keyword") : data.strategy },
     { id: "graphRange", label: t("history.graph.range"), value: t("graph.stats", {
       nodes: data.nodes, edges: data.edges, evidence: data.evidence,
     }) },
     { id: "graphPaths", label: t("history.graph.paths"), value: t("history.graph.distance", {
       count: data.paths, hops: data.max_hops,
     }) },
+    ...(data.fallback_reason ? [{
+      id: "graphReason", label: t("history.graph.reason"), value: t(`graph.reason.${data.fallback_reason}`), wide: true,
+    }] : []),
   ];
 }
 

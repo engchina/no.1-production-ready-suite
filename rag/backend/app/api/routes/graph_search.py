@@ -208,6 +208,8 @@ async def _retrieve(
         recorder.conditions = {
             "mode": request.mode,
             "strategy": result.strategy,
+            "requested_strategy": request.strategy,
+            "fallback_reason": result.fallback_reason,
             "nodes": len(result.nodes),
             "edges": len(result.edges),
             "evidence": len(result.evidence),

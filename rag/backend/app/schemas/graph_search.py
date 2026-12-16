@@ -6,6 +6,25 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.rag.graph_build_config import ColorRole
 
+RequestedStrategy = Literal["auto", "keyword", "sql", "pgq", "vector", "hybrid", "select_ai"]
+ExecutedStrategy = Literal[
+    "keyword", "traversal", "browse", "sql", "pgq", "vector", "hybrid", "select_ai"
+]
+FallbackReason = Literal[
+    "disabled",
+    "scope",
+    "unavailable",
+    "timeout",
+    "budget",
+    "generation",
+    "plan",
+    "start",
+    "changed",
+    "embedding",
+    "vector_read",
+    "incompatible",
+]
+
 _Key = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 Operation = Literal["search", "neighbors", "paths"]
 
@@ -20,7 +39,7 @@ class GraphSearchRequest(BaseModel):
     kb_ids: list[_Key] | None = None
     mode: Literal["question", "entity", "browse"] = "question"
     question: str = Field(default="", max_length=4096)
-    strategy: Literal["auto", "keyword", "sql", "pgq", "vector", "hybrid", "select_ai"] = "auto"
+    strategy: RequestedStrategy = "auto"
     max_hops: int = Field(default=2, ge=0, le=4, strict=True)
     limit: int = Field(default=30, ge=1, le=100, strict=True)
     direction: Literal["both", "out", "in"] = "both"
@@ -84,23 +103,5 @@ class GraphSearchResult(BaseModel):
     next_cursor: str | None = None
     previous_cursor: str | None = None
     page: int = 1
-    strategy: Literal[
-        "keyword", "traversal", "browse", "sql", "pgq", "vector", "hybrid", "select_ai"
-    ]
-    fallback_reason: (
-        Literal[
-            "disabled",
-            "scope",
-            "unavailable",
-            "timeout",
-            "budget",
-            "generation",
-            "plan",
-            "start",
-            "changed",
-            "embedding",
-            "vector_read",
-            "incompatible",
-        ]
-        | None
-    ) = None
+    strategy: ExecutedStrategy
+    fallback_reason: FallbackReason | None = None
