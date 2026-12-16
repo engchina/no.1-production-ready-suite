@@ -1678,6 +1678,7 @@ export interface ConversationUpdateBody {
 }
 
 export interface ChatMessageRequestBody {
+  graph_source_id?: string;
   wiki_sources?: {unit_id: string; source_hash: string}[];
   /**
    * 選んだ原文の使い方（#5981）。only（既定）= 選んだ原文と、その文書の先頭の chunk だけを根拠にする（検索しない）。

@@ -140,7 +140,7 @@ from app.rag.entity_expansion import (
     expansion_metadata,
     plan_entity_expansion,
 )
-from app.rag.graph_answer import GraphAnswer, graph_answer
+from app.rag.graph_answer import GraphAnswer, GraphHandoff, graph_answer
 from app.rag.loop_calls import submit_to_loop
 from app.rag.reference_sections import OUTLINE_SELECTION_KEY, SKIP_SECTION_OVER_LIMIT
 from app.rag.step_details import step_details_payload
@@ -759,7 +759,7 @@ class AnswerEngine:
         entity_store: EntityExpansionStore | None = None,
         attachment_chunks: Sequence[RetrievedChunk] = (),
         selected_chunks: Sequence[RetrievedChunk] = (),
-        wiki_handoff: WikiHandoff | None = None,
+        wiki_handoff: WikiHandoff | GraphHandoff | None = None,
         degraded: DegradedSteps | None = None,
         materialize_images: bool = True,
         expand: bool = True,
@@ -859,6 +859,8 @@ class AnswerEngine:
             )
         if state.graph_answer:
             await state.graph_answer.recheck(self._oracle)
+        if isinstance(self._wiki_handoff, GraphHandoff):
+            await self._wiki_handoff.recheck(self._oracle, request.filters)
         outcome = _outcome_from_result(result, state)
         from rag_parser_core.language import current_pack
 
@@ -926,7 +928,15 @@ class AnswerEngine:
                 "unresolved_count": sum(1 for hit in hits if not hit["source_chunk_ids"]),
                 "chunks": hits[:_REFERENCE_DIAGNOSTICS_LIMIT],
             }
-        if self._wiki_handoff:
+        graph_ids = {c.chunk_id for c in state.graph_answer.chunks} if state.graph_answer else set()
+        manual_graph = isinstance(self._wiki_handoff, GraphHandoff)
+        for citation in outcome.citations:
+            citation.metadata.pop("graph_origin", None)
+            if manual_graph:
+                citation.metadata["graph_origin"] = "selected"
+            elif citation.chunk_id in graph_ids:
+                citation.metadata["graph_origin"] = "retrieved"
+        if self._wiki_handoff and not manual_graph:
             selected_ids = {chunk.chunk_id for chunk in self._wiki_handoff.chunks}
             for citation in outcome.citations:
                 citation.metadata["wiki_handoff_origin"] = (
@@ -1073,7 +1083,13 @@ class AnswerEngine:
             for chunk in self._wiki_handoff.chunks:
                 state.chunks.setdefault(chunk.chunk_id, chunk)
                 selected_sources.append(
-                    _stored_child(chunk, rrf_score=0.0, retrieval_channels={"wiki"})
+                    _stored_child(
+                        chunk,
+                        rrf_score=0.0,
+                        retrieval_channels={
+                            "graph" if isinstance(self._wiki_handoff, GraphHandoff) else "wiki"
+                        },
+                    )
                 )
         for chunk in self._selected_chunks:
             if chunk.chunk_id not in state.chunks:

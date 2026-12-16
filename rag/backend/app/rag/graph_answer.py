@@ -1,8 +1,11 @@
 """公開 Graph を手掛かりに、回答の候補となる現在の原文を読み直す。"""
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
+
+from fastapi import HTTPException
 
 from app.clients.graph_authorized import get_profile_scope, load_authorized_graph
 from app.clients.oracle import (
@@ -16,7 +19,7 @@ from app.clients.oracle import (
     _retrieved_chunk_from_row,
 )
 from app.rag.candidate_cap import candidate_fetch_limit, cap_candidates_per_document
-from app.rag.graph_search import search_graph
+from app.rag.graph_search import find_source, search_graph
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
 from app.schemas.search import RetrievedChunk, SearchRequest
 
@@ -116,3 +119,45 @@ async def graph_answer(
     oracle: OracleClient, request: SearchRequest, *, depth: int, per_document: int
 ) -> GraphAnswer | None:
     return await oracle._run_transaction(lambda conn: _read(conn, request, depth, per_document))
+
+
+@dataclass(frozen=True)
+class GraphHandoff:
+    """Graph で指定された原文だけで回答する。ブラウザーの本文・版・所属は使わない。"""
+
+    profile_id: str
+    source_id: str
+    chunks: tuple[RetrievedChunk, ...]
+    only: bool = True
+    run_id: None = None
+    read_window: None = None
+
+    async def recheck(self, oracle: OracleClient, filters: Mapping[str, str]) -> None:
+        other = await select_graph_source(oracle, self.profile_id, self.source_id, filters)
+        if other.chunks[0].text != self.chunks[0].text:
+            raise HTTPException(409, "選んだ原文を確認できません。")
+
+
+async def select_graph_source(
+    oracle: OracleClient, profile_id: str, source_id: str, filters: Mapping[str, str]
+) -> GraphHandoff:
+    def read(conn: OracleConnectionProtocol) -> GraphHandoff:
+        if not filters.get("knowledge_base_id") or filters.keys() - _SUPPORTED:
+            raise KeyError
+        # 自動検索が無効でも、明示的な選択は Graph 検索と同じ範囲で使える。
+        scope = get_profile_scope(conn, profile_id)
+        keys = sorted(set(scope).intersection(_filter_id_values(filters["knowledge_base_id"])))
+        if not keys:
+            raise KeyError
+        narrowed = {**filters, "knowledge_base_id": ",".join(keys)}
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys, filters=narrowed)
+        result = GraphSearchResult(strategy="browse", evidence=[find_source(graph, source_id)])
+        chunks = _originals(conn, result, narrowed)
+        return GraphHandoff(profile_id, source_id, tuple(chunks))
+
+    try:
+        return await oracle._run_transaction(read)
+    except (GraphSourcesChanged, KeyError, ValueError) as exc:
+        raise HTTPException(
+            409, "選んだ原文を確認できません。Graph 検索で選び直してください。"
+        ) from exc

@@ -368,3 +368,15 @@ def search_graph(
     result.edges = list(selected.edges.values())
     result.evidence = list(selected.evidence.values())
     return result
+
+
+def find_source(graph: AuthorizedGraph, source_id: str) -> GraphEvidence:
+    """認可済み部分グラフに今も含まれる版の原文だけを返す。"""
+    for items in (graph.nodes, graph.edges):
+        for item in items:
+            for ref in item.evidence:
+                if _id(item, "s", ref.document_id, ref.chunk_set_id, ref.chunk_id) == source_id:
+                    index = _Index()
+                    index._refs(item)
+                    return index.evidence[source_id]
+    raise KeyError

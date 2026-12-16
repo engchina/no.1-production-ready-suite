@@ -10,6 +10,8 @@ import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
 import { combine, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
+import { GraphChatButton } from "./GraphChatButton";
+
 const labels = explorerLabels(t("graph.title"));
 const empty = { value: "", label: t("graph.select") };
 function compactName(name: string) {
@@ -27,11 +29,11 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
-  layers: Layers; busy: boolean; action: ReactNode;
+  profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Props) {
+export function GraphResults({ profileId, question, layers, busy, action, onSearch, onCollapse }: Props) {
   const owner = useAuth().user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
@@ -144,6 +146,7 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <p className="break-all text-xs text-fg-muted">{t("graph.source", { document: e.document_id, chunk: e.chunk_id })}</p>
           <p className="whitespace-pre-wrap">{e.text}</p>
+          <GraphChatButton profileId={profileId} evidence={e} question={question} />
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
     </div>

@@ -241,6 +241,7 @@ class ChatMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=8000)
     # Wiki 検索で選んだ原文（#5880）。数の上限は設定（`RAG_WIKI_SELECTION_MAX_UNITS`）で、route が
     # 検証する。
+    graph_source_id: str | None = Field(default=None, pattern=r"^s_[a-f0-9]{64}$")
     wiki_sources: list[WikiSourceRef] = Field(default_factory=list, max_length=200)
     # 選んだ原文の使い方（#5981）。`only` = 選んだ原文だけを根拠にする（検索しない）、`mix` = 選んだ
     # 原文に検索の結果を足す。`wiki_sources` が無いときは使わない。

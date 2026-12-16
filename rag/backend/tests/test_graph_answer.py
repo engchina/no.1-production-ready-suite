@@ -168,3 +168,42 @@ async def test_engine_fuses_once_before_rerank_and_preserves_regular_sources(
         assert state.retrieval_stages[0]["selected_ids"] == ["chunk1", "chunk2"]
     else:
         assert set(state.chunks) == {"chunk1"}
+
+
+async def test_selected_version_is_reread_and_not_subject_to_automatic_switch(db: Mock) -> None:
+    from fastapi import HTTPException
+
+    from app.rag.graph_search import _id
+    from app.schemas.chat import ChatMessageRequest
+
+    source_id = _id(db.load.return_value.nodes[0], "s", "doc1", "v", "chunk1")
+    request = ChatMessageRequest(content="合成", graph_source_id=source_id)
+    assert request.graph_source_id == source_id
+    filters = _request().filters
+    selected = await ga.select_graph_source(db, "profile", source_id, filters)
+    assert selected.only and [c.text for c in selected.chunks] == ["原文1"]
+    db.scope.assert_called_once_with(db.conn, "profile")
+    await selected.recheck(db, filters)
+    for scope in (
+        {},
+        {"knowledge_base_id": "B"},
+        {"knowledge_base_id": "A", "document_id": "doc2"},
+    ):
+        with pytest.raises(HTTPException) as error:
+            await selected.recheck(db, scope)
+        assert error.value.status_code == 409
+    db.rows.return_value[1]["chunk_text"] = "変更"
+    with pytest.raises(HTTPException):
+        await selected.recheck(db, filters)
+    db.rows.return_value[1]["chunk_text"] = "原文1"
+    db.scope.return_value = {}
+    with pytest.raises(HTTPException):
+        await selected.recheck(db, filters)
+
+
+async def test_unknown_source_does_not_trigger_original_reads(db: Mock) -> None:
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException):
+        await ga.select_graph_source(db, "profile", "s_" + "0" * 64, _request().filters)
+    db.rows.assert_not_called()

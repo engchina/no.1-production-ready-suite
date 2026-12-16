@@ -18,6 +18,7 @@ const MAX_JSON_CHARS = 200_000;
 export type WorkspaceField =
   | "wiki.search"
   | "chat.wikiSources"
+  | "chat.graphSource"
   | "search.query"
   | "search.searchAnswerProfileId"
   | "search.classification"

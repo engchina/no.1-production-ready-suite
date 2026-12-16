@@ -33,7 +33,7 @@ async function setupGraphSearch(page: Page) {
     if (scenario.error) return route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません。"], warning_messages: [] } });
     const second = !!body.profile_id && !body.kb_ids;
     const more = path.endsWith("/neighbors");
-    const source = { kb_id: kbs[0].id, kb_name: kbs[0].name, build_id: "build-a", evidence_ids: ["ev-1"] };
+    const source = { kb_id: kbs[0].id, kb_name: kbs[0].name, build_id: "build-a", evidence_ids: ["s_" + "1".repeat(64)] };
     const nodes = ["企画部", "担当者 A", "研修計画", "申請書", "運用手順", "承認者", "研修計画", "月次報告", "開催予定"].map((label, i) => ({
       ...source, id: "n" + i, label, ranks: i === 0 && body.mode === "question" ? { keyword: 1 } : {}, type_id: null, type_name: ["部署", "担当者", "資料", "資料", "資料", "担当者", "資料", "資料", "日程"][i],
       color_role: ["primary", "detail", "group", "group", "group", "detail", "technical", "technical", "technical"][i],
@@ -43,7 +43,7 @@ async function setupGraphSearch(page: Page) {
       ...source, id: "e" + i, source: "n" + a, target: "n" + b, type_id: null, type_name: ["所属", "作成", "提出", "参照", "承認", "参照", "開催"][i],
       ...(i === 5 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["ev-2"] } : {}),
     })).filter((_, i) => i < 5 || (i === 5 ? second : more));
-    const evidence = [{ id: "ev-1", kb_id: "kb-A", build_id: "build-a", document_id: "doc-A", chunk_set_id: "v1", chunk_id: "01",
+    const evidence = [{ id: "s_" + "1".repeat(64), kb_id: "kb-A", build_id: "build-a", document_id: "doc-A", chunk_set_id: "v1", chunk_id: "01",
       element_ids: ["01"], text: "企画部の担当者 A は研修計画を作成し、申請書を提出します。" },
     { id: "ev-2", kb_id: "kb-B", build_id: "build-b", document_id: "doc-B", chunk_set_id: "v2", chunk_id: "02",
       element_ids: ["02"], text: "研修計画は月次報告を参照します。" }].slice(0, second ? 2 : 1);
@@ -146,4 +146,26 @@ test("Wiki の権限だけでは Graph 検索を開けない", async ({ page }) 
   await expect(page.getByRole("link", { name: "Graph 検索" })).toHaveCount(0);
   await expect(page.locator("#graph-input")).toHaveCount(0);
   expect(calls).toEqual([]);
+});
+
+test("Graph の原文を新しいチャットに持ち込み、解除できる", { tag: "@responsive" }, async ({ page }) => {
+  await setupGraphSearch(page);
+  await page.route("**/api/chat/conversations**", (route) => route.fulfill({
+    json: apiEnvelope({ items: [], total: 0, offset: 0, limit: 25 }),
+  }));
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  await page.getByRole("button", { name: "この原文でチャットに質問" }).click();
+  await expect(page).toHaveURL(/chat[?]search_answer_profile_id=p-A/);
+  const source = page.getByTestId("chat-graph-source");
+  await expect(source.getByText("Graph で選んだ原文だけを使用")).toBeVisible();
+  await expect(page.getByTestId("chat-wiki-sources")).toHaveCount(0);
+  await expectNoPageOverflow(page);
+  await source.getByRole("button", { name: /doc-A.*を外す/ }).click();
+  await expect(source).toHaveCount(0);
 });

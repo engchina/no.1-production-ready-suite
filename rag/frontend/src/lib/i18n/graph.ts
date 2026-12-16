@@ -1,4 +1,9 @@
 export const graphJa = {
+  "graph.askChat": "この原文でチャットに質問",
+  "graph.transferError": "選んだ原文を保存できません。ブラウザーの設定を確認してください。",
+  "graph.only": "Graph で選んだ原文だけを使用",
+  "graph.selected": "Graph で選択",
+  "graph.retrieved": "Graph 検索",
   "graph.subtitle": "検索・回答プロファイルの範囲で、エンティティのつながりと根拠の原文を調べます。",
   "graph.published": "公開中の Graph",
   "graph.publishedHint": "このナレッジベースで公開しているエンティティと関係を調べます。",

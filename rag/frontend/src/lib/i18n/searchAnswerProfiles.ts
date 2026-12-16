@@ -21,7 +21,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.field.guideEnabledHelper":
     "ON にすると、チャット・品質評価・MCP で、質問に合う業務ガイドの条件と手順に沿って回答します（RAG 検索では使いません）。",
   "searchAnswerProfiles.field.graphSearch": "グラフ検索を使用する",
-  "searchAnswerProfiles.field.graphSearchHelper": "検索した原文に明記された参照を 2 段階までたどり、関連する原文を根拠に加えます。Wiki がなくても使えます。",
+  "searchAnswerProfiles.field.graphSearchHelper": "原文に明記された参照を 2 段階までたどります。公開中の Graph があれば、関連する原文も回答の根拠の候補に加えます。",
   "searchAnswerProfiles.field.wikiSearch": "Wiki を使用する",
   "searchAnswerProfiles.field.wikiSearchHelper":
     "ON にすると、チャット・品質評価・MCP の rag_chat で、公開済み Wiki の関連する原文を回答の根拠に加えます（RAG 検索では使いません）。",

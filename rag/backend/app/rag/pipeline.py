@@ -127,6 +127,7 @@ from app.schemas.search import (
 )
 
 if TYPE_CHECKING:
+    from app.rag.graph_answer import GraphHandoff
     from app.rag.wiki_explorer import WikiHandoff, WikiHandoffOptions
 
 logger = logging.getLogger(__name__)
@@ -444,7 +445,7 @@ class RagPipeline:
         run_recorder: RunRecorder | None = None,
         answer_notice: AnswerNoticeSource | None = None,
         attachment_conversation_id: str | None = None,
-        wiki_handoff: "WikiHandoff | None" = None,
+        wiki_handoff: "WikiHandoff | GraphHandoff | None" = None,
         history_question_prepared: bool = False,
         prepared_history_rewrite: PreparedHistoryRewrite | None = None,
         materialize_images: bool = True,

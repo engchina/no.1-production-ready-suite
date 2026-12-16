@@ -86,6 +86,7 @@ _EVIDENCE_KEYS = (
     "wiki_origin",
     "wiki_rank",
     "wiki_handoff_origin",
+    "graph_origin",
     # 文書の版（処理レシピ・古い版の印）。
     "recipe_id",
     "recipe_slot_no",
