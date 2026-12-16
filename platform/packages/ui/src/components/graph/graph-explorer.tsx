@@ -445,8 +445,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const layoutId = useId();
   const layoutLabelsResolved = layouts?.labels;
   const storageKey = layouts?.preferenceKey ? "graph.layout." + layouts.preferenceKey : undefined;
-  const [choice, setChoice] = useState(() => ({ key: storageKey, mode: readLayout(storageKey) }));
-  const preferred = choice.key === storageKey ? choice.mode : readLayout(storageKey);
+  const [choice, setChoice] = useState(() => ({ key: storageKey, mode: readLayout(storageKey, layouts?.defaultMode) }));
+  const preferred = choice.key === storageKey ? choice.mode : readLayout(storageKey, layouts?.defaultMode);
   const [radial, setRadial] = useState<{ key: string; id: string }>();
   const [pathOverride, setPathOverride] = useState<string>();
   const applied = useRef("");
