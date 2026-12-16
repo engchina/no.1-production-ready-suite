@@ -5,7 +5,7 @@ import json
 from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
 from app.clients.graph_job_store import BuildConflict, GraphJobs
-from app.clients.graph_manual_edge import release_edge, stage_edge
+from app.clients.graph_manual_edge import allowed_types, release_edge, stage_edge
 from app.clients.oracle import (
     _execute,
     _fetch_all,
@@ -30,6 +30,7 @@ from app.schemas.graph_governance import (
     IdentifierSource,
     MergeChoice,
     PublishEdit,
+    RelationChoice,
     SaveEdit,
 )
 
@@ -245,21 +246,24 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
             actual = next((n for n in current.nodes if n.item_id == target), None)
             if not actual:
                 raise BuildConflict
-            relations = [
-                MergeChoice(
+            allowed_by_type: dict[str | None, list[str]] = {}
+            for n in current.nodes:
+                if n.item_id == target or n.merge_into or not n.evidence:
+                    continue
+                choice = MergeChoice(
                     item_id=_id(n, "n", n.item_id), label=n.title, excerpt=n.evidence[0].text[:90]
                 )
-                for n in current.nodes
-                if n.item_id != target and not n.merge_into and n.evidence
-            ]
-            same = {
-                _id(n, "n", n.item_id)
-                for n in current.nodes
-                if (n.type_id, n.type_name) == (actual.type_id, actual.type_name)
-            }
-            choices = [r for r in relations if r.item_id in same]
-            if actual.merge_into:
-                relations = []
+                if (n.type_id, n.type_name) == (actual.type_id, actual.type_name):
+                    choices.append(choice)
+                if actual.merge_into or config.entities_only:
+                    continue
+                if config.relation_types and n.type_id not in allowed_by_type:
+                    allowed_by_type[n.type_id] = allowed_types(config, actual.type_id, n.type_id)
+                relations.append(
+                    RelationChoice(
+                        **choice.model_dump(), allowed_type_ids=allowed_by_type.get(n.type_id)
+                    )
+                )
         return Governance(
             relation_choices=relations,
             relation_label=edge.type_name if edge else None,

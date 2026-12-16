@@ -170,6 +170,7 @@ def test_search_and_vector(monkeypatch: pytest.MonkeyPatch) -> None:
         k=60,
     )
     fetch.assert_called_once()
+    assert json.loads(fetch.call_args.args[2]["allowed"]) == [1, 2]
 
 
 @pytest.mark.parametrize("mode", ["automatic", "manual"])
@@ -261,3 +262,62 @@ def test_review_evidence_only_available_for_management(monkeypatch: pytest.Monke
             assert ("$.review" in sql) == original
     finally:
         reset_audit_request_context(token)
+
+
+def test_type_options_follow_the_same_direction_and_mappings_as_validation() -> None:
+    from app.rag.graph_build_config import TypeMapping
+
+    alias = EntityType(id="alias", name="別名")
+    mapped = CONFIG.relation_types[0].model_copy(update={"source_types": ("alias",)})
+    old = RelationType(id="old", name="旧関係")
+    config = CONFIG.model_copy(
+        update={
+            "entity_types": (*CONFIG.entity_types, alias),
+            "entity_mappings": (TypeMapping(source="alias", target="x"),),
+            "relation_types": (mapped, old),
+            "relation_mappings": (TypeMapping(source="old", target="r"),),
+        }
+    )
+    assert store.allowed_types(config, "x", "y") == ["r"]
+    assert store.allowed_types(config, "y", "x") == []
+    assert store.allowed_types(config, None, "y") == []
+    assert store._check(config, A, B, "r", None, ()) == "合成関係"
+    with pytest.raises(BuildConflict):
+        store._check(config, A, B, "old", None, ())
+
+
+@pytest.mark.parametrize("entities_only", [True, False])
+def test_governance_limits_endpoints_but_keeps_merge_choices(
+    db: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    entities_only: bool,
+) -> None:
+    from app.clients import graph_governance as governance
+
+    config = CONFIG
+    if entities_only:
+        config = CONFIG.model_copy(update={"mode": "strict", "relation_types": ()})
+    db.settings.return_value.config = config
+    db.head.return_value = {
+        "build_id": "b",
+        "latest_revision": 1,
+        "latest_json": "{}",
+        "latest_digest": "d",
+    }
+    third = replace(A, item_id=3, title="合成 C")
+    db.read.return_value = AuthorizedGraph((A, B, third), (), False)
+    monkeypatch.setattr(governance, "_settings", db.settings)
+    monkeypatch.setattr(governance, "_head", db.head)
+    monkeypatch.setattr(governance, "_read", db.read)
+    monkeypatch.setattr(governance, "_fetch_all", Mock(return_value=[]))
+    monkeypatch.setattr(governance, "_fetch_one", Mock(return_value=None))
+    out = governance.governance(db.jobs, REQUEST.source)
+    assert [option.label for option in out.merge_choices] == [third.title]
+    assert out.entities_only == entities_only
+    if entities_only:
+        assert not out.relation_choices
+    else:
+        assert {option.label: option.allowed_type_ids for option in out.relation_choices} == {
+            B.title: ["r"],
+            third.title: [],
+        }
