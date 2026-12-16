@@ -337,7 +337,6 @@ def search_graph(
     operation: Operation = "search",
     limits: SearchLimits = SearchLimits(),
     ranking: VectorRanking | None = None,
-    fail_on_timeout: bool = False,
 ) -> GraphSearchResult:
     """認可後に順位を付け、経路ごとに閉路を除外する。別の経路の同一根拠は一度だけ返す。"""
     browse = operation == "search" and request.mode == "browse"
@@ -364,8 +363,7 @@ def search_graph(
         else:
             seeds = index.seeds(request, operation, deadline)
     except TimeoutError:
-        if fail_on_timeout:
-            raise
+        result._timed_out = True
         result.truncated = True
         return result
     selected = _Selection()
@@ -383,9 +381,8 @@ def search_graph(
         if not queue:
             queue.append(deferred.popleft())
         expired = monotonic() >= deadline
-        if expired and fail_on_timeout:
-            raise TimeoutError
         if expired or visits >= limits.visits:
+            result._timed_out = expired
             result.truncated = True
             break
         visits += 1
@@ -420,8 +417,7 @@ def search_graph(
     if browse:
         for edge in index.edges.values():
             if monotonic() >= deadline:
-                if fail_on_timeout:
-                    raise TimeoutError
+                result._timed_out = True
                 result.truncated = True
                 break
             if edge.source not in selected.nodes or edge.target not in selected.nodes:

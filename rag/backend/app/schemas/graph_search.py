@@ -68,6 +68,7 @@ class GraphEvidence(BaseModel):
 
 
 class GraphSearchResult(BaseModel):
+    _timed_out: bool = False
     nodes: list[GraphNode] = Field(default_factory=list)
     edges: list[GraphEdge] = Field(default_factory=list)
     paths: list[GraphPath] = Field(default_factory=list)

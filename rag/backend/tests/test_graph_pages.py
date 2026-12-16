@@ -108,9 +108,9 @@ def test_timeout_does_not_issue_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
     from itertools import count
 
     monkeypatch.setattr("app.rag.graph_search.monotonic", count(0, 5).__next__)
-    with pytest.raises(HTTPException) as first:
-        pages.page(_graph(), req, "search", ["k"], secret=secret)
-    assert first.value.status_code == 503
+    result = pages.page(_graph(), req, "search", ["k"], secret=secret)
+    assert result.truncated and not result.next_cursor
+    assert "_timed_out" not in result.model_dump()
     with pytest.raises(HTTPException) as exc:
         pages.page(
             _graph(), req.model_copy(update={"cursor": cursor}), "search", ["k"], secret=secret

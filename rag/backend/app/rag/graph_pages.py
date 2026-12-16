@@ -109,11 +109,12 @@ def page(
         return search_graph(graph, request, operation=operation)
 
     expanded = request.model_copy(update={"limit": _MAX})
-    try:
-        result = search_graph(graph, expanded, operation=operation, fail_on_timeout=True)
-    except TimeoutError as exc:
-        # 走査が時間で中断した結果はページ間で再現できない。
-        raise HTTPException(503, "検索が時間内に完了しませんでした。") from exc
+    result = search_graph(graph, expanded, operation=operation)
+    if result._timed_out:
+        # 初回は取得済みの分だけを返す。途中で打ち切った順位から続きを発行しない。
+        if request.cursor:
+            raise HTTPException(503, "検索が時間内に完了しませんでした。")
+        return _split(result, request.limit)[0]
     if (
         not request.cursor
         and max(len(result.nodes), len(result.edges), len(result.paths)) <= request.limit
