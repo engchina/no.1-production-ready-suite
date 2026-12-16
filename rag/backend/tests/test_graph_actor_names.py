@@ -1,6 +1,7 @@
 """構築履歴の作成者 UUID を公開せず、表示名だけを返す。"""
 
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -31,3 +32,8 @@ async def test_history_names(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [row.actor_display_name for row in items] == ["合成の管理者", None]
     assert all("actor_uuid" not in row.model_dump() for row in items)
     assert items[0].actor_uuid == "actor"
+    items[0].actor_display_name = None
+    transaction = AsyncMock(return_value=items[0])
+    monkeypatch.setattr(api, "OracleClient", lambda: Mock(_run_transaction=transaction))
+    cancelled = await api.cancel_build("kb", "build")
+    assert cancelled.data and cancelled.data.actor_display_name == "合成の管理者"

@@ -29,6 +29,8 @@ async def _run[T](
         raise HTTPException(
             409, "構築を進められません。最新の対象と状態を確認してください。"
         ) from exc
+    if isinstance(result, GraphBuild):
+        await _display_names([result])
     return ApiResponse(data=result)
 
 
@@ -58,10 +60,7 @@ async def list_builds(
 
 @router.get("/builds/{build_id}")
 async def read_build(knowledge_base_id: str, build_id: str) -> ApiResponse[GraphBuild]:
-    response = await _run(knowledge_base_id, lambda jobs: jobs.get(build_id))
-    if response.data:
-        await _display_names([response.data])
-    return response
+    return await _run(knowledge_base_id, lambda jobs: jobs.get(build_id))
 
 
 @router.post("/builds")
