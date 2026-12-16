@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.clients.graph_authorized import AuthorizedGraph, _Budget, _head, _read
 from app.clients.graph_config_store import _settings
+from app.clients.graph_conflicts import Conflict, conflicts, labels
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_manual_replay import Manual, collect
 from app.clients.oracle import _fetch_all, _fetch_one, _int_value, _json_loads
@@ -25,6 +26,8 @@ class Preview(BaseModel):
     build_id: str
     items: list[Match]
     partial: bool
+    conflicts: list[Conflict] = Field(default_factory=list)
+    review_incomplete: bool = False
 
 
 type Key = tuple[str, int]
@@ -105,6 +108,14 @@ def rematch(jobs: GraphJobs, *, manual: list[Manual] | None = None) -> Preview:
     return _match(jobs, set(), manual)
 
 
+def inspect_rematch(jobs: GraphJobs) -> Preview:
+    """画面への応答直前に前版と現行版の権限と出典をもう一度確認する。"""
+    preview = _match(jobs, set(), None, inspect=True)
+    if preview != _match(jobs, set(), None, inspect=True):
+        raise BuildConflict
+    return preview
+
+
 def review_ids(jobs: GraphJobs) -> set[str]:
     """旧版の修正や識別子は渡さず、現在も両版で根拠を読める項目だけを示す。"""
     keys: set[str] = set()
@@ -113,7 +124,9 @@ def review_ids(jobs: GraphJobs) -> set[str]:
     return keys
 
 
-def _match(jobs: GraphJobs, review: set[str], manual: list[Manual] | None) -> Preview:
+def _match(
+    jobs: GraphJobs, review: set[str], manual: list[Manual] | None, *, inspect: bool = False
+) -> Preview:
     if not jobs.active or not (head := _head(jobs.conn, jobs.kb_id)):
         raise KeyError
     current = str(head["build_id"])
@@ -127,7 +140,10 @@ def _match(jobs: GraphJobs, review: set[str], manual: list[Manual] | None) -> Pr
             AND b.expected_generation=:generation - 2""",
         {"kb": jobs.kb_id, "generation": head["generation"]},
     )
-    if not previous or previous["config_digest"] != head["config_digest"]:
+    if not previous:
+        return empty
+    changed = previous["config_digest"] != head["config_digest"]
+    if changed and not inspect:
         return empty
     before = str(previous["build_id"])
     budget, prior_budget = _Budget(2001), _Budget(2001)
@@ -141,11 +157,28 @@ def _match(jobs: GraphJobs, review: set[str], manual: list[Manual] | None) -> Pr
     keys = [left[fp][0] for fp in shared]
     if manual is not None:
         keys.extend(("e", e.item_id) for e in old.edges if e.manual)
-    prior = _edits(jobs, before, keys, published=True)
+    prior = _edits(jobs, before, list(labels(old)) if inspect else keys, published=True)
     if manual is not None:
         endpoints = {left[fp][0][1]: right[fp][0][1] for fp in shared if left[fp][0][0] == "n"}
         collect(old, now, endpoints, prior, review, manual)
-    existing = _edits(jobs, current, [right[fp][0] for fp in shared], published=False)
+    existing = _edits(
+        jobs,
+        current,
+        list(labels(now)) if inspect else [right[fp][0] for fp in shared],
+        published=False,
+    )
+    if inspect:
+        empty.conflicts, limited = conflicts(
+            old,
+            now,
+            prior,
+            existing,
+            {left[fp][0]: right[fp][0] for fp in shared},
+            changed=changed,
+        )
+        empty.review_incomplete = limited
+        if changed:
+            return empty
     publication = _settings(
         {
             "revision": head["latest_revision"],
