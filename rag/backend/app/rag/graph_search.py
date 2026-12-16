@@ -125,6 +125,7 @@ class _Index:
     edges: dict[str, GraphEdge] = field(default_factory=dict)
     evidence: dict[str, GraphEvidence] = field(default_factory=dict)
     aliases: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    projected: dict[str, str] = field(default_factory=dict)
     adjacent: dict[str, list[tuple[str, str]]] = field(default_factory=lambda: defaultdict(list))
 
     def _refs(self, item: Item) -> list[str]:
@@ -196,7 +197,6 @@ class _Index:
                     evidence_ids=self._refs(node),
                 )
             )
-        projected: dict[str, str] = {}
         # 認可済みの同じ版に両方が現れた組だけを代表の下にまとめる。原文と関係は保持する。
         for member, owner in merges.items():
             child, parent = self.nodes[member], self.nodes.get(owner)
@@ -207,7 +207,7 @@ class _Index:
                 != (parent.kb_id, parent.build_id, parent.type_id, parent.type_name)
             ):
                 continue
-            projected[member] = owner
+            self.projected[member] = owner
             self.aliases[owner] += (child.label, *self.aliases.pop(member))
             parent.evidence_ids = list(dict.fromkeys(parent.evidence_ids + child.evidence_ids))
             del self.nodes[member]
@@ -215,7 +215,7 @@ class _Index:
             if not include(edge):
                 continue
             source, target = _id(edge, "n", edge.source_id), _id(edge, "n", edge.target_id)
-            source, target = projected.get(source, source), projected.get(target, target)
+            source, target = self.projected.get(source, source), self.projected.get(target, target)
             if source not in self.nodes or target not in self.nodes:
                 continue
             key = _id(edge, "e", edge.item_id)
@@ -273,9 +273,12 @@ class _Index:
     ) -> list[str]:
         # 関係が近い場合は、指定した向きでその関係をたどれる端点を候補にする。
         keys = set(seeds)
-        for key, rank in ranking.nodes.items():
+        # 元の実体の順位を認可済みの代表に寄せ、最も高い順位だけを一度使う。
+        for original, rank in ranking.nodes.items():
+            key = self.projected.get(original, original)
             if key in self.nodes:
-                self.nodes[key].ranks["vector"] = rank
+                ranks = self.nodes[key].ranks
+                ranks["vector"] = min(ranks.get("vector", rank), rank)
                 keys.add(key)
         if hops:
             for key, rank in ranking.edges.items():

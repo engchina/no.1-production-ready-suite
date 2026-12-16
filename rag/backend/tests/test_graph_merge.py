@@ -8,7 +8,7 @@ import pytest
 from app.clients import graph_governance as store
 from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, AuthorizedNode, Evidence
 from app.clients.graph_job_store import BuildConflict
-from app.rag.graph_search import _id, search_graph
+from app.rag.graph_search import VectorRanking, _id, search_graph
 from app.schemas.graph_governance import GraphEdit
 from app.schemas.graph_search import GraphSearchRequest
 
@@ -65,3 +65,26 @@ def test_validate_target_again_at_publication(case: str, monkeypatch: pytest.Mon
     else:
         with pytest.raises(BuildConflict):
             store._check_merge(Mock(), key, edit, graph)
+
+
+@pytest.mark.parametrize("hybrid", [False, True])
+def test_vector_rank_follows_visible_representative(hybrid: bool) -> None:
+    graph = _graph()
+    a, b, c = graph.nodes
+    owner, member = _id(a, "n", 1), _id(b, "n", 2)
+    merged = replace(b, merge_into=owner)
+    view = replace(graph, nodes=(a, merged, c))
+    req = GraphSearchRequest(
+        strategy="hybrid" if hybrid else "vector", question="unrelated", max_hops=0
+    )
+    rank = VectorRanking({member: 2}, {}, (1.0, 1.0), 60)
+    result = search_graph(view, req, ranking=rank)
+    assert [(n.id, n.ranks["vector"]) for n in result.nodes] == [(owner, 2)]
+    assert len(result.evidence) == 2
+    for ranks in ({member: 2, owner: 4}, {owner: 4, member: 2}, {owner: 1, member: 2}):
+        both = search_graph(view, req, ranking=replace(rank, nodes=ranks))
+        assert [(n.id, n.ranks["vector"]) for n in both.nodes] == [(owner, min(ranks.values()))]
+
+    for separate in (graph, replace(view, nodes=(merged, c))):
+        assert [n.id for n in search_graph(separate, req, ranking=rank).nodes] == [member]
+    assert not search_graph(replace(view, nodes=(a, c)), req, ranking=rank).nodes
