@@ -161,6 +161,8 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
         {action}
       </div>
     </div>
+    {result.fallback_reason && <Banner severity="info" title={t("graph.fallback")}
+      >{t(`graph.reason.${result.fallback_reason}`)}</Banner>}
     {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
     {result.truncated && <Banner severity="warning" title={t("graph.truncated")} />}
     {(layers.limitReached || result.nodes.length >= 300) && <Banner severity="warning" title={t("graph.max")} />}

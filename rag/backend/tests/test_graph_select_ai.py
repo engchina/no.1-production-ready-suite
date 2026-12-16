@@ -211,3 +211,29 @@ def test_ambiguous_name_never_selects_an_arbitrary_root(db: Mock, limit: int) ->
     result = _search(graph, reserve=Mock(return_value=True), limit=limit)
     assert result.fallback_reason == "start" and not result.model_calls
     db.assert_not_called()
+
+
+def test_plan_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.rag import graph_plan as plan
+
+    settings = SimpleNamespace(
+        graph_select_ai_hourly_calls=0, graph_select_ai_policy_json=_POLICY.model_dump_json()
+    )
+    monkeypatch.setattr(plan, "get_settings", lambda: settings)
+    monkeypatch.setattr(plan, "_calls", deque())
+    monkeypatch.setattr(plan, "monotonic", lambda: 1)
+    assert not plan.policy_for(["kb"])
+    settings.graph_select_ai_hourly_calls = 2
+    assert plan.policy_for(["kb"]) == _POLICY
+    assert not plan.policy_for(["kb", "other"])
+    assert not plan.policy_for(["other"])
+    assert not plan._reserve(_POLICY, 1)
+    with ThreadPoolExecutor(4) as pool:
+        assert sum(pool.map(lambda _: plan._reserve(_POLICY, 10), range(12))) == 2
+    monkeypatch.setattr(plan, "monotonic", lambda: 3601)
+    assert plan._reserve(_POLICY, 3602)
+    settings.graph_select_ai_policy_json = "{}"
+    assert not plan._reserve(_POLICY, 3602)

@@ -17,7 +17,7 @@ class GraphSearchRequest(BaseModel):
     kb_ids: list[_Key] | None = None
     mode: Literal["question", "entity", "browse"] = "question"
     question: str = Field(default="", max_length=4096)
-    strategy: Literal["auto", "keyword"] = "auto"
+    strategy: Literal["auto", "keyword", "select_ai"] = "auto"
     max_hops: int = Field(default=2, ge=0, le=4, strict=True)
     limit: int = Field(default=30, ge=1, le=100, strict=True)
     direction: Literal["both", "out", "in"] = "both"
@@ -71,4 +71,10 @@ class GraphSearchResult(BaseModel):
     partial: bool = False
     truncated: bool = False
     next_cursor: None = None
-    strategy: Literal["keyword", "traversal", "browse"]
+    strategy: Literal["keyword", "traversal", "browse", "select_ai"]
+    fallback_reason: (
+        Literal[
+            "disabled", "scope", "unavailable", "budget", "generation", "plan", "start", "changed"
+        ]
+        | None
+    ) = None

@@ -49,6 +49,7 @@ async function setupGraphSearch(page: Page) {
       element_ids: ["02"], text: "研修計画は月次報告を参照します。" }].slice(0, second ? 2 : 1);
     return ok({ nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
+      fallback_reason: body.strategy === "select_ai" ? "start" : null,
       strategy: path.endsWith("search") ? body.mode === "browse" ? "browse" : "keyword" : "traversal" });
   });
   return { calls, scenario };
@@ -147,4 +148,34 @@ test("Wiki の権限だけでは Graph 検索を開けない", async ({ page }) 
   await expect(page.getByRole("link", { name: "Graph 検索" })).toHaveCount(0);
   await expect(page.locator("#graph-input")).toHaveCount(0);
   expect(calls).toEqual([]);
+});
+
+test("Select AI は対象を一つに絞った質問だけで一度使う", async ({ page }) => {
+  const { calls, scenario } = await setupGraphSearch(page);
+  Object.assign(scenario.kbs[0], { select_ai: true });
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  const select = page.locator("#graph-strategy");
+  const option = page.getByRole("option", { name: "Select AI" });
+  await select.click();
+  await expect(option).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: "ナレッジベース A" }).click();
+  await select.click();
+  await option.click();
+  await expect(page.getByText(/料金がかかる場合/)).toBeVisible();
+  await page.locator("#graph-input").fill("合成の質問");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(page.getByText(/起点を一つに/)).toBeVisible();
+  expect(calls[0].body).toMatchObject({ strategy: "select_ai", kb_ids: ["kb-A"] });
+  await expect(page.getByText(/料金がかかる場合/)).toHaveCount(0);
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect.poll(() => calls.at(-1)?.body.strategy).toBe("auto");
+  await select.click();
+  await option.click();
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  await expect.poll(() => calls.at(-1)?.body.mode).toBe("browse");
+  expect(calls.at(-1)?.body.strategy).toBe("auto");
+  expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
 });

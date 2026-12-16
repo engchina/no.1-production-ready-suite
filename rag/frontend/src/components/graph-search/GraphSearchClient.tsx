@@ -23,12 +23,13 @@ export function GraphSearchClient() {
   const profile = profiles.data?.items.find((p) => p.id === profileId);
   const scope = useQuery({
     queryKey: ["graph-scope", profileId], enabled: !!profile, retry: false, refetchOnWindowFocus: "always",
-    queryFn: ({ signal }) => request<{ knowledge_bases: { id: string; name: string }[] }>(
+    queryFn: ({ signal }) => request<{ knowledge_bases: { id: string; name: string; select_ai?: boolean }[] }>(
       `/api/graph/profiles/${encodeURIComponent(profileId)}/scope`, { signal }),
   });
   const kbs = scope.data?.knowledge_bases ?? [];
   const kb = kbs.find((item) => item.id === kbId);
   const unavailable = !!kbId && !kb;
+  const selectAi = !!(kb ?? (kbs.length === 1 ? kbs[0] : undefined))?.select_ai;
   const valid = profiles.isSuccess && profile && scope.isSuccess && kbs.length > 0 && !unavailable;
   return <>
     <PageHeader wide title={t("nav.graphSearch")} subtitle={t("graph.subtitle")} />
@@ -50,8 +51,8 @@ export function GraphSearchClient() {
               onValueChange={setKb} />)}
         {profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />}
       </CardContent></Card>
-      {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, kbs.map((k) => k.id)])}
-        scope={{ profileId, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
+      {valid && <GraphWorkspace key={JSON.stringify([profileId, kb?.id, selectAi, kbs.map((k) => k.id)])}
+        scope={{ profileId, selectAi, kbId: kb?.id, name: [profile.name, kb?.name].filter(Boolean).join(" / ") }} />}
     </PageBody>
   </>;
 }
@@ -70,7 +71,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   const screen = useGraphFullscreen();
   const [showForm, setShowForm] = useState(false);
   const [mode, setMode] = useState<"question" | "entity">("question");
-  const [strategy, setStrategy] = useState<"auto" | "keyword">("auto");
+  const [strategy, setStrategy] = useState<"auto" | "keyword" | "select_ai">("auto");
   const [query, setQuery] = useState("");
   const [layers, setLayers] = useState<Layers>();
   const [lastSearch, setLastSearch] = useState<Operation>();
@@ -90,9 +91,13 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
       }
     },
   });
+  const usePlan = scope.selectAi && mode === "question";
+  const previous = search.variables?.op === "search" ? search.variables : lastSearch;
+  const paid = previous?.op === "search" && previous.strategy === "select_ai";
   function submit(browse: boolean) {
     if (search.isPending || (!browse && !query.trim())) return;
-    search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy });
+    search.mutate({ op: "search", mode: browse ? "browse" : mode, question: browse ? "" : query.trim(), strategy: browse ? "auto" : strategy });
+    if (strategy === "select_ai") setStrategy("auto");
   }
   return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className="min-w-0 space-y-3">
     {screen.full && <div className="pr-graph-screen-bar">
@@ -103,12 +108,14 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
     {(!screen.full || showForm || !layers?.base.nodes.length) && <Card className="pr-graph-question">
       <CardContent className="space-y-3 pt-4">
         <div className="flex flex-wrap items-end gap-3">
-          <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={setMode}
+          <SelectField id="graph-mode-input" width="sm" label={t("graph.mode")} value={mode} onValueChange={(value) => { setMode(value); setStrategy("auto"); }}
             options={([ "question", "entity" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
           <SelectField id="graph-strategy" width="sm" label={t("graph.strategy")} value={strategy} onValueChange={setStrategy}
-            options={([ "auto", "keyword" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
+            options={[{ value: "auto", label: t("graph.auto") }, { value: "keyword", label: t("graph.keyword") },
+              ...(usePlan ? [{ value: "select_ai" as const, label: t("graph.select_ai") }] : [])]} />
           <Button type="button" variant="secondary" icon={Network} disabled={search.isPending} onClick={() => submit(true)}>{t("graph.browse")}</Button>
         </div>
+        {strategy === "select_ai" && <Banner severity="warning" title={t("graph.cost")} />}
         <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={!query.trim()}
           onClick={() => submit(false)}>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden width="full" rows={2} maxLength={4096}
@@ -117,7 +124,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         </FieldActionRow>
       </CardContent>
     </Card>}
-    {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={() => search.mutate(search.variables.op === "search" || !lastSearch ? search.variables : lastSearch)} /> :
+    {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults key={generation} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         onSearch={(input) => { if (!search.isPending) search.mutate(input); }}

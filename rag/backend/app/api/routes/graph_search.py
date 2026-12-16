@@ -5,10 +5,11 @@ from collections.abc import Callable
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.clients.graph_authorized import get_profile_scope, load_authorized_graph
+from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
+from app.rag.graph_plan import capable, generate, policy_for
 from app.rag.graph_search import search_graph
 from app.rag.input_guardrail import check_question_text
 from app.schemas.common import ApiResponse
@@ -19,6 +20,7 @@ kb_router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph")
 
 
 class ScopeItem(BaseModel):
+    select_ai: bool = False
     id: str
     name: str
 
@@ -46,7 +48,7 @@ async def profile_scope(profile_id: str) -> ApiResponse[GraphScope]:
     return await _read(
         lambda conn: GraphScope(
             knowledge_bases=[
-                ScopeItem(id=key, name=name)
+                ScopeItem(id=key, name=name, select_ai=capable(conn, key))
                 for key, name in get_profile_scope(conn, profile_id).items()
             ]
         )
@@ -87,6 +89,11 @@ async def _explore(
         raise HTTPException(422, "起点を選択してください。")
     if operation == "paths" and not (request.source_id and request.target_id):
         raise HTTPException(422, "起点と終点を選択してください。")
+
+    if request.strategy == "select_ai":
+        if kb is not None or operation != "search" or request.mode != "question":
+            raise HTTPException(422, "検索・回答プロファイルの質問で指定してください。")
+        return await _plan(request)
 
     def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
         keys = _resolve(conn, request, kb)
@@ -134,3 +141,35 @@ async def kb_paths(
     knowledge_base_id: str, request: GraphSearchRequest
 ) -> ApiResponse[GraphSearchResult]:
     return await _explore(request, "paths", knowledge_base_id)
+
+
+async def _plan(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
+    def load(conn: OracleConnectionProtocol) -> tuple[list[str], AuthorizedGraph]:
+        keys = _resolve(conn, request, None)
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+        if keys != _resolve(conn, request, None):
+            raise KeyError
+        return keys, graph
+
+    snapshot = await _read(load)
+    assert snapshot.data is not None
+    keys, graph = snapshot.data
+    policy = policy_for(keys)
+    outcome = await generate(graph, request, policy) if policy else None
+
+    def finalize(conn: OracleConnectionProtocol) -> GraphSearchResult:
+        # モデルを待つ間に所属・原文・公開版が変わった場合は、古い結果を返さない。
+        current_keys, current = load(conn)
+        if current_keys != keys or current != graph or policy != policy_for(current_keys):
+            reason = "changed"
+        elif outcome is not None:
+            if outcome.fallback_reason:
+                return outcome.result.model_copy(
+                    update={"fallback_reason": outcome.fallback_reason}
+                )
+            return outcome.result.model_copy(update={"strategy": "select_ai"})
+        else:
+            reason = "unavailable" if policy else "disabled"
+        return search_graph(current, request).model_copy(update={"fallback_reason": reason})
+
+    return await _read(finalize)

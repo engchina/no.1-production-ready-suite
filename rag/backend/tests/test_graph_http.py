@@ -55,8 +55,8 @@ def test_routes_have_separate_permissions(operation: str) -> None:
 
 def test_scope_and_selection(client: TestClient) -> None:
     assert client.get("/graph/profiles/p/scope").json()["data"]["knowledge_bases"] == [
-        {"id": "a", "name": "A"},
-        {"id": "b", "name": "B"},
+        {"id": "a", "name": "A", "select_ai": False},
+        {"id": "b", "name": "B", "select_ai": False},
     ]
     payload = {"mode": "browse", "profile_id": "p"}
     for selection, expected in (
@@ -132,3 +132,74 @@ def test_graph_question_is_checked_before_lookup(
     load.return_value = {"a": "A"}
     result = client.post("/graph/search", json={"profile_id": "p", "question": "xxxx"})
     assert result.json()["data"]["nodes"][0]["label"] == "合成a"
+
+
+def test_plan_only_on_explicit_profile_question(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generate = AsyncMock()
+    monkeypatch.setattr(api, "generate", generate)
+    monkeypatch.setattr(api, "policy_for", lambda keys: None)
+    payload = {"profile_id": "p", "question": "合成a"}
+    for strategy in ("auto", "keyword", "select_ai"):
+        data = client.post("/graph/search", json={**payload, "strategy": strategy}).json()["data"]
+        assert data["strategy"] == "keyword"
+        assert data["fallback_reason"] == ("disabled" if strategy == "select_ai" else None)
+    assert (
+        client.post(
+            "/graph/search", json={**payload, "mode": "browse", "strategy": "select_ai"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/knowledge-bases/a/graph/search", json={"question": "合成a", "strategy": "select_ai"}
+        ).status_code
+        == 422
+    )
+    generate.assert_not_awaited()
+
+
+@pytest.mark.parametrize("change", ["none", "permission", "generation", "timeout", "budget"])
+def test_plan_rechecks_access(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    from app.rag.graph_search import search_graph
+    from app.rag.graph_select_ai import SelectAIResult
+
+    policy = object()
+    monkeypatch.setattr(api, "policy_for", lambda keys: policy)
+
+    async def generate(
+        graph: AuthorizedGraph, request: Any, config: object
+    ) -> SelectAIResult | None:
+        assert config is policy
+        if change == "permission":
+            monkeypatch.setattr(api, "get_profile_scope", lambda c, p: {})
+        if change == "generation":
+            monkeypatch.setattr(
+                api, "load_authorized_graph", lambda c, **kwargs: AuthorizedGraph((), (), False)
+            )
+        if change == "timeout":
+            return None
+        return SelectAIResult(
+            search_graph(graph, request), "budget" if change == "budget" else None, 1
+        )
+
+    monkeypatch.setattr(api, "generate", generate)
+    response = client.post(
+        "/graph/search",
+        json={"profile_id": "p", "kb_ids": ["a"], "strategy": "select_ai", "question": "合成a"},
+    )
+    if change == "permission":
+        assert response.status_code == 404
+        return
+    data = response.json()["data"]
+    assert data["strategy"] == ("select_ai" if change == "none" else "keyword")
+    assert (
+        data["fallback_reason"]
+        == {"none": None, "generation": "changed", "timeout": "unavailable", "budget": "budget"}[
+            change
+        ]
+    )
+    assert bool(data["nodes"]) == (change != "generation")

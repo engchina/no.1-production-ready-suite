@@ -1,6 +1,6 @@
 import { request } from "@/lib/api";
 
-export type Scope = { name: string; profileId?: string; kbId?: string };
+export type Scope = { name: string; selectAi?: boolean; profileId?: string; kbId?: string };
 type Item = {
   id: string; kb_id: string; kb_name: string; build_id: string;
   type_id: string | null; type_name: string | null; evidence_ids: string[];
@@ -18,11 +18,12 @@ export type Result = {
   }[];
   paths: { nodes: string[]; edges: string[] }[];
   partial: boolean; truncated: boolean;
-  strategy: "keyword" | "traversal" | "browse";
+  strategy: "keyword" | "traversal" | "browse" | "select_ai";
+  fallback_reason?: "budget" | "scope" | "generation" | "unavailable" | "start" | "plan" | "disabled" | "changed" | null;
 };
 export type Direction = "both" | "out" | "in";
 export type Search =
-  | { op: "search"; mode: "question" | "entity" | "browse"; question: string; strategy: "auto" | "keyword" }
+  | { op: "search"; mode: "question" | "entity" | "browse"; question: string; strategy: "auto" | "keyword" | "select_ai" }
   | { op: "neighbors"; node_id: string; direction: Direction }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction };
 
@@ -34,7 +35,7 @@ export function searchGraph(scope: Scope, { op, ...input }: Search) {
   return request<Result>(`${base}/${op}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...profile, ...input, max_hops, limit }),
-  });
+  }, "strategy" in input && input.strategy === "select_ai" ? { timeoutMs: 270_000 } : {});
 }
 
 export type Layers = { base: Result; additions: Map<string, Result>; limitReached?: boolean };
