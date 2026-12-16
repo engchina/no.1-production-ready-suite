@@ -2,15 +2,22 @@
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Literal, Self
 
 from pr_backend_core.oracle_errors import oracle_error_codes
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.clients.oracle import OracleConnectionProtocol, _fetch_one
-from app.rag.graph_search import AuthorizedGraph, _id, search_graph
+from app.rag.graph_search import AuthorizedGraph, Item, _id, search_graph
 from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult
 
 _Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{0,127}$")]
@@ -36,6 +43,38 @@ class SourceBinding(BaseModel):
         return self
 
 
+class TypeProjection(BaseModel):
+    """管理者が一つの物理ラベルに対応付けた業務型。未分類は明示した場合だけ受け付ける。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+    node_type_ids: tuple[str, ...] | Literal["unclassified"]
+    edge_type_ids: tuple[str, ...] | Literal["unclassified"]
+
+    @field_validator("node_type_ids", "edge_type_ids", mode="before")
+    @classmethod
+    def validate_ids(cls, value: object) -> object:
+        if not isinstance(value, (list, tuple)):
+            return value
+        if not value or any(not isinstance(x, str) or not x or x.strip() != x for x in value):
+            raise ValueError("対応する型の識別子を指定してください。")
+        if len(set(value)) != len(value):
+            raise ValueError("型の識別子が重複しています。")
+        return tuple(value)
+
+    @model_validator(mode="after")
+    def single_edge_type(self) -> Self:
+        if self.edge_type_ids != "unclassified" and len(self.edge_type_ids) != 1:
+            raise ValueError("関係の型は一種類に限定してください。")
+        return self
+
+    @staticmethod
+    def matches(expected: tuple[str, ...] | Literal["unclassified"], items: Sequence[Item]) -> bool:
+        if expected == "unclassified":
+            # 型 ID がなくても、抽出時の型名だけを持つ未対応の項目がある。
+            return all(item.type_id is None and item.type_name is None for item in items)
+        return {item.type_id for item in items} == set(expected)
+
+
 class SelectAIPolicy(BaseModel):
     """管理側で対応を確認した一つの公開版とプロパティグラフの設定。"""
 
@@ -49,10 +88,28 @@ class SelectAIPolicy(BaseModel):
     id_column: _Identifier
     knowledge_base_id: str = Field(min_length=1)
     build_id: str = Field(min_length=1)
-    node_type_id: str = Field(min_length=1)
-    edge_type_id: str = Field(min_length=1)
+    node_type_id: str | None = Field(
+        default=None, min_length=1, exclude_if=lambda value: value is None
+    )
+    edge_type_id: str | None = Field(
+        default=None, min_length=1, exclude_if=lambda value: value is None
+    )
+    projection: TypeProjection | None = Field(default=None, exclude_if=lambda value: value is None)
     max_hops: int = Field(default=2, ge=1, le=2)
     binding: SourceBinding | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def validate_types(self) -> Self:
+        if self.projection is None:
+            if (
+                not self.node_type_id
+                or not self.edge_type_id
+                or "projection" in self.model_fields_set
+            ):
+                raise ValueError("頂点と関係の型を指定してください。")
+        elif self.binding is None or {"node_type_id", "edge_type_id"} & self.model_fields_set:
+            raise ValueError("型の対応には元の表と列を指定し、従来の型指定を外してください。")
+        return self
 
 
 def parse_policy(raw: str) -> SelectAIPolicy:
@@ -207,16 +264,26 @@ def timed_out(error: Exception) -> bool:
 
 def compatible(graph: AuthorizedGraph, policy: SelectAIPolicy) -> bool:
     """画面の候補と生成直前の判定は、同じ認可済みの版と型だけを見る。"""
-    return (
-        not graph.partial
-        and bool(graph.nodes)
-        and bool(graph.edges)
-        and all(
-            item.knowledge_base_id == policy.knowledge_base_id and item.build_id == policy.build_id
+    if (
+        graph.partial
+        or not graph.nodes
+        or not graph.edges
+        or any(
+            item.knowledge_base_id != policy.knowledge_base_id or item.build_id != policy.build_id
             for item in (*graph.nodes, *graph.edges)
         )
-        and all(n.type_id == policy.node_type_id for n in graph.nodes)
-        and all(e.type_id == policy.edge_type_id for e in graph.edges)
+    ):
+        return False
+    projection = policy.projection
+    if projection is None:
+        return all(n.type_id == policy.node_type_id for n in graph.nodes) and all(
+            e.type_id == policy.edge_type_id for e in graph.edges
+        )
+    # 未分類と分類済みの混在、設定外の型、許可範囲の縮小で型が欠けた場合は生成しない。
+    return (
+        all(getattr(e, "directed", None) is True for e in graph.edges)
+        and projection.matches(projection.node_type_ids, graph.nodes)
+        and projection.matches(projection.edge_type_ids, graph.edges)
     )
 
 
