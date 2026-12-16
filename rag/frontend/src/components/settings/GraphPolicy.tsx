@@ -11,7 +11,7 @@ import { t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 
 export const graphPolicyKey = ["graph-policy"] as const;
-const path = "/api/settings/graph";
+const path = "/api/settings/graph-policy";
 const limits = {
   max_concurrent: [1, 64], max_daily_runs: [1, 1_000_000], timeout_seconds: [60, 86400],
   max_documents: [1, 1_000_000], max_characters: [1, 1_000_000_000], max_daily_characters: [1, 1_000_000_000_000],
