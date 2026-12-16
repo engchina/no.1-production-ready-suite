@@ -1,10 +1,10 @@
 ---
 title: "外部の MCP クライアントから RAG / NL2SQL / Agent を使う（API キー）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-10-14
-updated: 2026-11-29
+updated: 2026-12-16
 ---
 
 # 外部の MCP クライアントから RAG / NL2SQL / Agent を使う（API キー）
@@ -41,6 +41,7 @@ MCP クライアント ─ https://<gateway のホスト名>/suite/<製品>/api/
 - Terraform の stack で作る（`deploy_mcp_gateway = true`。route は配備した製品の `/<製品>/api/mcp` だけ）。要る IAM policy・セキュリティ・リストの規則（送信元 → Gateway の 443、Gateway のサブネット → Compute の公開の port）・入力は [terraform/README.md](../../terraform/README.md)「MCP の入口の API Gateway」。stack を使わずに作るときも同じ形にする（backend は `HTTP_BACKEND`・`isSslVerifyDisabled: true`・`readTimeoutInSeconds` 300。`Authorization` ヘッダーはそのまま Suite へ渡る）。
 - URL は output の `mcp_gateway_urls`（`https://<gateway のホスト名>/suite/<製品>/api/mcp`）。
 - 応答の待ちは 300 秒まで（API Gateway の上限）。ただし **AIDP の Remote MCP server はツールの呼び出しを約 30 秒で打ち切る**（2026-11 に確認。`nl2sql_query` が 38 秒かかった呼び出しは AIDP の側で時間切れになり、PR の側では完了していた）。長くかかるツールは `wait_seconds` を 20 前後にし、続きを読むツールで受ける（`nl2sql_query` → `nl2sql_get_job`、`agent_chat` → `agent_get_run`）。AIDP の Agent の指示に書いておくとよい。
+- Agent の実行が作ったファイルの URL（`files[].download_url`。#6484）は、MCP の入口の `GET /agent/api/mcp?file_token=…` なので、Gateway の同じ route で届く。URL の起点は Gateway を知らないので、`agent/backend/.env` の `AGENT_MCP_PUBLIC_URL` に `mcp_gateway_urls` の agent の URL（`https://<gateway のホスト名>/suite/agent/api/mcp`）を書いて Agent の backend を再起動する（書かなければ `PLATFORM_PUBLIC_BASE_URL` の URL になり、Gateway の外の呼び出し元からは届かないことがある）。
 - キーは用途を絞って発行する（使える製品と有効期限。1 つのキーで RAG・NL2SQL・Agent を呼ぶなら、使える製品に 3 つとも入れる。発行の後に使える製品は変えられない）。AIDP の Remote MCP server は Bearer トークンを Agent の定義に平文で持ち（Workbench の REST API で読める）、Playground・Deploy では `sessionvariables.cred.mcp.<ツール名>.bearer` のセッション変数でも受け取る。使い終わったら Suite の側でキーを消す。
 
 AIDP の Agent での設定（Agent Flow の画面）:
@@ -84,7 +85,7 @@ AIDP の Agent での設定（Agent Flow の画面）:
 |---|---|
 | `agent_list` | 使える業務 Agent（ID・名前・説明・使うスキル）。質問に合う業務 Agent を選ぶ |
 | `agent_chat` | 業務 Agent に質問する（`thread_id` で会話を続ける）。`wait_seconds`（既定 50 秒、最大 300 秒）まで回答を待ち、終わらなければ `in_progress=true` と `run_id` を返す |
-| `agent_get_run` | Run の状態・回答の対応（`outcome`。RAG の回答のツール〔`rag_chat`・`rag_search`〕と同じ語彙。完了した Run だけ）・回答・根拠（`sources`。RAG の `document_id` / `chunk_id` と引用の印 `cited`。今の権限で見られない根拠は除いて数を `withheld_evidence_count` に。#3240。本文は既定で全文で、応答の予算に入らない根拠は `text_omitted`、1 件の上限を超える根拠は境界で切って `truncated`・`next_offset`。#3321）・回答前の確認（`confirmation`）・使ったツール・実行が作ったファイルの一覧（`files`。名前・形式・大きさだけで、中身は返さない。ダウンロードは Agent の画面の実行の詳細から。#5837）。まだ終わっていなければ `wait_seconds`（既定 30 秒）まで待つ。出力は `agent_chat` / `agent_answer_confirmation` と同じ形（`schema_version` 6） |
+| `agent_get_run` | Run の状態・回答の対応（`outcome`。RAG の回答のツール〔`rag_chat`・`rag_search`〕と同じ語彙。完了した Run だけ）・回答・根拠（`sources`。RAG の `document_id` / `chunk_id` と引用の印 `cited`。今の権限で見られない根拠は除いて数を `withheld_evidence_count` に。#3240。本文は既定で全文で、応答の予算に入らない根拠は `text_omitted`、1 件の上限を超える根拠は境界で切って `truncated`・`next_offset`。#3321）・回答前の確認（`confirmation`）・使ったツール・実行が作ったファイルの一覧（`files`。名前・形式・大きさと、ファイルを取る署名つきの URL `download_url`・期限 `expires_at`。URL は認証の header・Cookie なしで `GET` する。期限は既定 15 分で、過ぎたら `agent_get_run` で取り直す。#5837・#6484）。まだ終わっていなければ `wait_seconds`（既定 30 秒）まで待つ。出力は `agent_chat` / `agent_answer_confirmation` と同じ形（`schema_version` 7） |
 | `agent_answer_confirmation` | 回答前の確認に答える（`action=answer` で確認事項ごとに選択肢の ID か自由入力）か、確認せずに回答させる（`action=skip`） |
 | `agent_cancel_run` | 実行（`run_id`）を止める（承認・回答前の確認の待ちも閉じる）。冪等で、終わった Run はエラーにせず `result`（`cancelled` / `already_cancelled` / `already_finished`）と取消の後の `status` を返す。止められるのは画面の取消と同じ人（実行した利用者・会話の持ち主・system_admin）。Run を作らないので直近 24 時間の Run の数に数えない（#3240） |
 | `agent_get_run_observation` | 評価・監査の機械が読む実行（`run_id`）の観測（#3240）。Run の情報（業務 Agent の公開の版 `agent_version`・`trace_id`・`created_at` / `finished_at`）、モデルの利用量（`usage`。OpenTelemetry の `gen_ai.usage.*` の名前）、ツールの呼び出しの経過（`tool_calls`。状態・失敗の分類 `error_code`・根拠の数・旧版も検索したか `include_superseded`・NL2SQL の状態と行の数だけ。引数・SQL・行・エラーの文は出さない）、調べた根拠の全件（`evidence`。読み取りのツールで読んだ chunk を含み、初めて現れた順 `rank`・RAG の検索の順位 `retrieval_rank`・引用 `cited` / `answer_use`・RAG と同じ名前の場所 `locator`）。根拠の本文は生成に渡した本文そのもの（切らない）で、件数（`limit`。既定 20・最大 100）と 1 ページの合計の予算でページに分け（続きは `next_cursor` を `cursor` に渡す）、1 件で予算を超える根拠は本文を省いて `text_omitted`（`rag_read_source` で読む）。根拠は呼ぶたびに今の権限で確かめ直し、見られない根拠は除いて数を `withheld_evidence_count` に返す。読めるのは `agent_get_run` と同じ人 |

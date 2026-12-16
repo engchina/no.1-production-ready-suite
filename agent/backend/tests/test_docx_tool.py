@@ -55,7 +55,7 @@ from app.features.agent.docx_tool import (
     MAX_FILES_PER_RUN,
     MAX_WRITTEN_ROWS,
 )
-from app.features.agent.mcp_server import FILES_DOWNLOAD_MESSAGE, run_output
+from app.features.agent.mcp_server import FILES_SCREEN_MESSAGE, run_output
 from app.features.agent.runtime import (
     AgentProfile,
     RunCreateRequest,
@@ -755,9 +755,16 @@ def test_mcp_run_output_lists_the_file_without_its_content(run_id: str) -> None:
     output = run_output(completed)
 
     assert [item.model_dump() for item in output.files] == [
-        {"file_name": "合成の報告.docx", "mime_type": DOCX_MIME_TYPE, "size_bytes": len(data)}
+        {
+            "file_name": "合成の報告.docx",
+            "mime_type": DOCX_MIME_TYPE,
+            "size_bytes": len(data),
+            # URL は API キーで呼んだ MCP の応答だけ（#6484）。
+            "download_url": None,
+            "expires_at": None,
+        }
     ]
-    assert output.message.endswith(FILES_DOWNLOAD_MESSAGE)
+    assert output.message.endswith(FILES_SCREEN_MESSAGE)
     text = output.model_dump_json()
     assert base64.b64encode(data).decode("ascii")[:64] not in text and artifact.id not in text
 

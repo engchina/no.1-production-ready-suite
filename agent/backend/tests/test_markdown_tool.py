@@ -28,7 +28,7 @@ from app.features.agent.artifact_file_store import (
 from app.features.agent.docx_tool import DOCX_CREATE_TOOL
 from app.features.agent.file_tool_support import FILE_LIMIT_CODE
 from app.features.agent.markdown_tool import MARKDOWN_CREATE_INPUT_SCHEMA, MARKDOWN_CREATE_TOOL
-from app.features.agent.mcp_server import FILES_DOWNLOAD_MESSAGE, run_output
+from app.features.agent.mcp_server import FILES_SCREEN_MESSAGE, run_output
 from app.features.agent.runtime import RunState, RunStatus, runtime_repository
 from app.features.agent.skills import MARKDOWN_CREATE_SKILL_ID, skill_registry
 from app.features.agent.tool_arguments import INVALID_ARGUMENTS_CODE
@@ -212,9 +212,12 @@ def test_mcp_run_output_lists_the_file_without_its_content(run_id: str) -> None:
             "file_name": "合成の手順.md",
             "mime_type": MARKDOWN_MIME_TYPE,
             "size_bytes": len(CONTENT.encode("utf-8")),
+            # URL は API キーで呼んだ MCP の応答だけ（#6484）。
+            "download_url": None,
+            "expires_at": None,
         }
     ]
-    assert output.message.endswith(FILES_DOWNLOAD_MESSAGE)
+    assert output.message.endswith(FILES_SCREEN_MESSAGE)
     assert "合成の段落" not in output.model_dump_json()
 
 

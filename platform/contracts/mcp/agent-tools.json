@@ -196,7 +196,7 @@
             "type": "object"
           },
           "RunFileOutput": {
-            "description": "Run が作ったファイル（#5837。名前・形式・大きさだけ。中身は MCP では返さない）。",
+            "description": "Run が作ったファイル（#5837。中身は MCP の応答に載せず、署名つきの URL で取る。#6484）。",
             "properties": {
               "file_name": {
                 "title": "File Name",
@@ -210,6 +210,33 @@
                 "minimum": 0,
                 "title": "Size Bytes",
                 "type": "integer"
+              },
+              "download_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "ファイルを取る URL。認証の header・Cookie なしで GET する。expires_at を過ぎたら使えないので、agent_get_run で取り直す。取れない構成では null。",
+                "title": "Download Url"
+              },
+              "expires_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "download_url の期限。",
+                "title": "Expires At"
               }
             },
             "required": [
@@ -361,7 +388,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -460,7 +487,7 @@
             "type": "integer"
           },
           "files": {
-            "description": "この実行が作ったファイル（名前・形式・大きさ）。中身は返さない。Agent の画面でこの実行の詳細を開くとダウンロードできる。",
+            "description": "この実行が作ったファイル。完了した実行だけ。",
             "items": {
               "$ref": "#/$defs/RunFileOutput"
             },
@@ -739,7 +766,7 @@
             "type": "object"
           },
           "RunFileOutput": {
-            "description": "Run が作ったファイル（#5837。名前・形式・大きさだけ。中身は MCP では返さない）。",
+            "description": "Run が作ったファイル（#5837。中身は MCP の応答に載せず、署名つきの URL で取る。#6484）。",
             "properties": {
               "file_name": {
                 "title": "File Name",
@@ -753,6 +780,33 @@
                 "minimum": 0,
                 "title": "Size Bytes",
                 "type": "integer"
+              },
+              "download_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "ファイルを取る URL。認証の header・Cookie なしで GET する。expires_at を過ぎたら使えないので、agent_get_run で取り直す。取れない構成では null。",
+                "title": "Download Url"
+              },
+              "expires_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "download_url の期限。",
+                "title": "Expires At"
               }
             },
             "required": [
@@ -904,7 +958,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1003,7 +1057,7 @@
             "type": "integer"
           },
           "files": {
-            "description": "この実行が作ったファイル（名前・形式・大きさ）。中身は返さない。Agent の画面でこの実行の詳細を開くとダウンロードできる。",
+            "description": "この実行が作ったファイル。完了した実行だけ。",
             "items": {
               "$ref": "#/$defs/RunFileOutput"
             },
@@ -1061,7 +1115,7 @@
     {
       "name": "agent_get_run",
       "title": "実行の結果の取得",
-      "description": "agent_chat の run_id で、状態・回答・根拠・回答前の確認を返す。まだ終わっていなければ wait_seconds まで待つ。",
+      "description": "agent_chat の run_id で、状態・回答・根拠・回答前の確認・作成したファイルを返す。まだ終わっていなければ wait_seconds まで待つ。",
       "inputSchema": {
         "properties": {
           "run_id": {
@@ -1192,7 +1246,7 @@
             "type": "object"
           },
           "RunFileOutput": {
-            "description": "Run が作ったファイル（#5837。名前・形式・大きさだけ。中身は MCP では返さない）。",
+            "description": "Run が作ったファイル（#5837。中身は MCP の応答に載せず、署名つきの URL で取る。#6484）。",
             "properties": {
               "file_name": {
                 "title": "File Name",
@@ -1206,6 +1260,33 @@
                 "minimum": 0,
                 "title": "Size Bytes",
                 "type": "integer"
+              },
+              "download_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "ファイルを取る URL。認証の header・Cookie なしで GET する。expires_at を過ぎたら使えないので、agent_get_run で取り直す。取れない構成では null。",
+                "title": "Download Url"
+              },
+              "expires_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "download_url の期限。",
+                "title": "Expires At"
               }
             },
             "required": [
@@ -1357,7 +1438,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1456,7 +1537,7 @@
             "type": "integer"
           },
           "files": {
-            "description": "この実行が作ったファイル（名前・形式・大きさ）。中身は返さない。Agent の画面でこの実行の詳細を開くとダウンロードできる。",
+            "description": "この実行が作ったファイル。完了した実行だけ。",
             "items": {
               "$ref": "#/$defs/RunFileOutput"
             },

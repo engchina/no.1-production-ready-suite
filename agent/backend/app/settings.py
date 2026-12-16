@@ -358,6 +358,12 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # 超えるファイルは保存せず、ツールのエラーにする。会話の添付の上限（共通の
     # PLATFORM_CHAT_ATTACHMENT_MAX_BYTES）とは別に決める。
     agent_artifact_file_max_bytes: int = Field(default=20 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
+    # 外部の MCP クライアントが成果物のファイルを取る署名つきの URL（#6484。`mcp_file_url`）の期限
+    # （秒。既定 15 分）と、URL の起点にする MCP の入口の公開の URL（例: API Gateway の
+    # `https://<gateway>/suite/agent/api/mcp`）。空なら PLATFORM_PUBLIC_BASE_URL の
+    # `/agent/api/mcp`、それも空なら要求を受けた URL。
+    agent_mcp_file_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+    agent_mcp_public_url: str = ""
 
     @property
     def oracle_driver_mode(self) -> str:

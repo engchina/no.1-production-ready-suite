@@ -34,6 +34,7 @@ import json
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -55,6 +56,8 @@ from pr_backend_core.source_text import (
     SOURCE_TEXT_RESPONSE_BUDGET_TOKENS as PLATFORM_SOURCE_TEXT_RESPONSE_BUDGET_TOKENS,
 )
 from pr_backend_core.token_estimate import estimate_input_tokens
+from pr_system_settings.auth.api_keys import normalize_public_base_url
+from pr_system_settings.auth.errors import SecurityApiError
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_CODE,
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
@@ -69,7 +72,7 @@ from app.features.agent.answer_evidence import (
     answer_evidence,
 )
 from app.features.agent.answer_outcome import ANSWER_OUTCOMES
-from app.features.agent.artifact_file_store import FILE_ARTIFACT_KIND
+from app.features.agent.artifact_file_store import FILE_ARTIFACT_KIND, attachment_disposition
 from app.features.agent.confirmation import (
     MAX_ITEMS,
     SOURCE_AGENT,
@@ -79,6 +82,13 @@ from app.features.agent.confirmation import (
 )
 from app.features.agent.evidence_access import unreadable_documents
 from app.features.agent.guardrails import GuardrailBlockedError
+from app.features.agent.mcp_file_url import (
+    FILE_TOKEN_QUERY,
+    FileUrlTokenError,
+    download_url,
+    issue_file_token,
+    verify_file_token,
+)
 from app.features.agent.run_facts import run_answer_outcome, run_finished_at
 from app.features.agent.run_observation import (
     ObservedEvidenceItem,
@@ -111,8 +121,10 @@ from app.features.agent.runtime import (
 )
 from app.features.agent.skill_export import export_skill
 from app.features.agent.skills import skill_registry
+from app.security.dependencies import local_debug_principal
 from app.security.domain import Principal
 from app.security.permissions import ADMIN, RUNS_OPERATE, RUNS_VIEW
+from app.security.service import get_security_service
 from app.settings import get_settings
 
 MCP_SERVER_NAME = "production-ready-agent"
@@ -130,8 +142,9 @@ wait_poll_seconds = 0.5
 # 根拠の ID・引用の印・見られない根拠の数を足して 3、#3321 で根拠の本文を 400 文字の先頭から全文と
 # 応答の予算・境界での切り詰めにし、truncated・text_omitted・text_length・excerpt_range・
 # header_range・next_offset・sources_text_omitted を足して 4、#4714 で最終検証の項目を外して 5、
-# #5837 で Run が作ったファイルの一覧 files を足して 6）。
-RUN_OUTPUT_SCHEMA_VERSION = 6
+# #5837 で Run が作ったファイルの一覧 files を足して 6、#6484 でファイルを取る署名つきの URL
+# files[].download_url・expires_at を足して 7）。
+RUN_OUTPUT_SCHEMA_VERSION = 7
 # agent_list・agent_skill_export の出力の形の版（3 製品の MCP の出力に版を持たせる。#3240）。
 LIST_OUTPUT_SCHEMA_VERSION = 1
 SKILL_EXPORT_SCHEMA_VERSION = 1
@@ -428,18 +441,33 @@ AnswerOutcomeValue = Literal[
 
 
 class RunFileOutput(BaseModel):
-    """Run が作ったファイル（#5837。名前・形式・大きさだけ。中身は MCP では返さない）。"""
+    """Run が作ったファイル（#5837。中身は MCP の応答に載せず、署名つきの URL で取る。#6484）。"""
 
     file_name: str
     mime_type: str
     size_bytes: int = Field(ge=0)
+    download_url: str | None = Field(
+        default=None,
+        description=(
+            "ファイルを取る URL。認証の header・Cookie なしで GET する。expires_at を過ぎたら"
+            "使えないので、agent_get_run で取り直す。取れない構成では null。"
+        ),
+    )
+    expires_at: datetime | None = Field(default=None, description="download_url の期限。")
 
 
-# 作ったファイルの受け取り方（MCP では中身を返さない。#5837）。Run の応答の message に足す。
+# 作ったファイルの受け取り方（#5837・#6484）。Run の応答の message に足す。
 FILES_DOWNLOAD_MESSAGE = (
-    "作成したファイル（files）は、Agent の画面でこの実行の詳細を開くとダウンロードできます"
-    "（MCP ではファイルの中身を返しません）。"
+    "作成したファイル（files）は、download_url を GET すると取得できます"
+    "（認証の header は不要。期限 expires_at を過ぎたら agent_get_run で取り直してください）。"
 )
+# URL を返せないとき（API キーで呼んでいない・署名の鍵が無い構成）の受け取り方。
+FILES_SCREEN_MESSAGE = (
+    "作成したファイル（files）は、Agent の画面でこの実行の詳細を開くとダウンロードできます。"
+)
+# 署名つきの URL のファイルの取得の失敗（存在・理由を漏らさないよう、拒否はまとめて 404）。
+FILE_URL_EXPIRED_MESSAGE = "ファイルの URL の期限が切れました。agent_get_run で取り直してください。"
+FILE_URL_INVALID_MESSAGE = "ファイルが見つかりません。"
 
 
 class RunOutput(BaseModel):
@@ -476,10 +504,7 @@ class RunOutput(BaseModel):
     )
     files: list[RunFileOutput] = Field(
         default_factory=list,
-        description=(
-            "この実行が作ったファイル（名前・形式・大きさ）。中身は返さない。Agent の画面で"
-            "この実行の詳細を開くとダウンロードできる。"
-        ),
+        description="この実行が作ったファイル。完了した実行だけ。",
     )
     # 使ったツールの名前（Agent の中の名前。例: rag__rag_search）。
     tools_used: list[str] = Field(default_factory=list)
@@ -1015,10 +1040,15 @@ def _failure_message(run: RunState) -> str:
     return "業務 Agent の実行に失敗しました。"
 
 
-def _run_files(run: RunState) -> list[RunFileOutput]:
+# 成果物の ID → ファイルを取る URL と期限（URL を返せなければ None）。
+FileLink = Callable[[str], tuple[str, datetime] | None]
+
+
+def _run_files(run: RunState, file_link: FileLink | None = None) -> list[RunFileOutput]:
     """Run が作ったファイルの一覧（成果物の記録から。中身は読まない）。
 
     画面と同じく、完了した Run のファイルだけを返す（`delivered_artifacts`。#5950）。
+    `file_link` があれば、ファイルを取る署名つきの URL と期限を付ける（#6484）。
     """
     files: list[RunFileOutput] = []
     for artifact in delivered_artifacts(run.status, run.artifacts):
@@ -1026,22 +1056,30 @@ def _run_files(run: RunState) -> list[RunFileOutput]:
         if artifact.kind != FILE_ARTIFACT_KIND:
             continue
         size = content.get("size_bytes")
+        link = file_link(artifact.id) if file_link is not None else None
         files.append(
             RunFileOutput(
                 file_name=str(content.get("file_name") or artifact.name),
                 mime_type=str(content.get("mime_type") or ""),
                 size_bytes=size if isinstance(size, int) and size >= 0 else 0,
+                download_url=link[0] if link is not None else None,
+                expires_at=link[1] if link is not None else None,
             )
         )
     return files
 
 
 def run_output(
-    run: RunState, *, include_notice: bool = False, withheld_evidence_count: int = 0
+    run: RunState,
+    *,
+    include_notice: bool = False,
+    withheld_evidence_count: int = 0,
+    file_link: FileLink | None = None,
 ) -> RunOutput:
     """Run の応答。`include_notice` なら、完了した回答の注意書きを付ける（#2405）。
 
     `withheld_evidence_count` は、見る人の今の権限で見られないため除いた根拠の数（#3252）。
+    `file_link` は、作ったファイルを取る署名つきの URL を作る（#6484。`_file_link`）。
     """
     confirmation = _pending_confirmation(run)
     tools_used: list[str] = []
@@ -1081,10 +1119,11 @@ def run_output(
             "実行しています。agent_get_run（wait_seconds）で続きを読んでください。"
             "止めるときは agent_cancel_run を使います。"
         )
-    files = _run_files(run)
+    files = _run_files(run, file_link)
     if files:
-        # ファイルの受け取り方は、モデルの回答の文に頼らずここで足す（#5837）。
-        message = f"{message}{FILES_DOWNLOAD_MESSAGE}"
+        # ファイルの受け取り方は、モデルの回答の文に頼らずここで足す（#5837・#6484）。
+        linked = all(item.download_url is not None for item in files)
+        message = f"{message}{FILES_DOWNLOAD_MESSAGE if linked else FILES_SCREEN_MESSAGE}"
     output = RunOutput(
         run_id=run.id,
         agent_id=run.agent_id,
@@ -1337,6 +1376,54 @@ def called_with_api_key(request: Request) -> bool:
     return getattr(request.state, "api_key", None) is not None
 
 
+def _mcp_public_url(request: Request) -> str:
+    """ファイルの URL の起点にする MCP の入口の URL（#6484）。
+
+    `AGENT_MCP_PUBLIC_URL`（API Gateway の URL など）、無ければ共通の `PLATFORM_PUBLIC_BASE_URL` の
+    `/agent/api/mcp`（API キーの画面の接続先と同じ形）、それも無ければ要求を受けた URL（Host header
+    から作られる。設定の無いローカルの開発のため）。X-Forwarded-Host は使わない（呼び出し元が
+    変えられ、Gateway が元の Host を渡すかも定まらない。配備は PLATFORM_PUBLIC_BASE_URL を書く）。
+    """
+    settings = get_settings()
+    configured = settings.agent_mcp_public_url.strip().rstrip("/")
+    if configured:
+        return configured
+    base = normalize_public_base_url(settings.app_public_base_url)
+    if base:
+        return f"{base}/agent/api/mcp"
+    return str(request.url.replace(query="", fragment="")).rstrip("/")
+
+
+def _file_link(request: Request, run_id: str) -> FileLink | None:
+    """API キーで呼んだ呼び出し元に、Run のファイルを取る署名つきの URL を作る（#6484）。
+
+    トークンは Run・成果物・キー・キーの持ち主に縛る。キーで呼んでいない（URL を渡す相手の
+    キーが無い）なら None（画面のダウンロードを案内する）。
+    """
+    record = getattr(request.state, "api_key", None)
+    principal = getattr(request.state, "principal", None)
+    if record is None or not isinstance(principal, Principal):
+        return None
+    settings = get_settings()
+    mcp_url = _mcp_public_url(request)
+
+    def link(artifact_id: str) -> tuple[str, datetime] | None:
+        issued = issue_file_token(
+            settings.app_service_token_secret,
+            run_id=run_id,
+            artifact_id=artifact_id,
+            key_id=str(record.key_id),
+            subject=principal.user_uuid,
+            ttl_seconds=int(settings.agent_mcp_file_url_ttl_seconds),
+        )
+        if issued is None:
+            return None
+        token, expires_at = issued
+        return download_url(mcp_url, token), datetime.fromtimestamp(expires_at, UTC)
+
+    return link
+
+
 async def _wait(run_id: str, wait_seconds: int) -> RunState:
     deadline = time.monotonic() + wait_seconds
     while True:
@@ -1421,6 +1508,7 @@ def build_agent_mcp_server(request: Request) -> McpServer:
         return run_output(
             await _wait(run.id, arguments.wait_seconds),
             include_notice=called_with_api_key(request),
+            file_link=_file_link(request, run.id),
         )
 
     async def get_run(arguments: AgentGetRunInput) -> RunOutput:
@@ -1433,6 +1521,7 @@ def build_agent_mcp_server(request: Request) -> McpServer:
             checked,
             include_notice=called_with_api_key(request),
             withheld_evidence_count=withheld,
+            file_link=_file_link(request, checked.id),
         )
 
     async def get_run_observation(arguments: AgentGetRunObservationInput) -> RunObservation:
@@ -1505,6 +1594,7 @@ def build_agent_mcp_server(request: Request) -> McpServer:
         return run_output(
             await _wait(target.id, arguments.wait_seconds),
             include_notice=called_with_api_key(request),
+            file_link=_file_link(request, target.id),
         )
 
     async def cancel_run(arguments: AgentCancelRunInput) -> CancelRunOutput:
@@ -1609,7 +1699,8 @@ def build_agent_mcp_server(request: Request) -> McpServer:
                 name="agent_get_run",
                 title="実行の結果の取得",
                 description=(
-                    "agent_chat の run_id で、状態・回答・根拠・回答前の確認を返す。"
+                    "agent_chat の run_id で、状態・回答・根拠・回答前の確認・作成したファイルを"
+                    "返す。"
                     "まだ終わっていなければ wait_seconds まで待つ。"
                 ),
                 input_model=AgentGetRunInput,
@@ -1682,6 +1773,86 @@ def has_any_permission_for(request: Request) -> Callable[[frozenset[str]], bool]
     if not isinstance(principal, Principal):
         return lambda _permissions: False
     return principal.has_any_permission
+
+
+def _file_not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail=FILE_URL_INVALID_MESSAGE)
+
+
+@router.get("/mcp", response_class=Response)
+async def download_run_file(request: Request) -> Response:
+    """署名つきの URL（`RunOutput.files[].download_url`）で Run のファイルを返す（#6484）。
+
+    Cookie・API キーは要らない（権限 manifest の公開の `GET /mcp`）。トークンの署名と期限に加えて、
+    取得のたびに確かめ直す: 発行したキーが今も有効（削除・期限切れでない・使える製品・持ち主が
+    有効。`principal_for_api_key`）で持ち主がトークンの利用者と同じ、持ち主が今も Run を読む権限
+    （`_READ`）を持ち、Run を読めて
+    業務 Agent がキーの範囲の中（`_readable_run`）、成果物がその Run のファイルで、Run が完了して
+    渡せる（`delivered_artifacts`）。合わなければ 404（期限切れの URL だけ 403、キーの呼び出しの
+    回数の上限は 429）。トークンは保存・記録しない。
+    `file_token` の無い `GET` は MCP の SSE の stream を持たないので 405。
+    """
+    token = request.query_params.get(FILE_TOKEN_QUERY, "")
+    if not token:
+        raise HTTPException(status_code=405, detail="Method Not Allowed", headers={"Allow": "POST"})
+    settings = get_settings()
+    try:
+        claims = verify_file_token(settings.app_service_token_secret, token)
+    except FileUrlTokenError as exc:
+        if exc.expired:
+            raise HTTPException(status_code=403, detail=FILE_URL_EXPIRED_MESSAGE) from None
+        raise _file_not_found() from None
+    # local（`local_debug_enabled`）の素通りの利用者は使わず、キーの持ち主として判定し直す。
+    try:
+        principal, record = await run_in_threadpool(
+            partial(
+                get_security_service().principal_for_api_key,
+                claims.key_id,
+                local_principal=local_debug_principal,
+                local_enabled=settings.local_debug_enabled,
+            )
+        )
+    except SecurityApiError as exc:
+        # キーの削除・期限切れ・製品・持ち主の無効（401 / 403）は、ほかの拒否と同じ 404（期限切れの
+        # URL の 403 と区別する）。呼び出しの回数の上限（429）・migration の未適用（409）などは、
+        # 原因が見えるようにそのまま返す。
+        if exc.status_code in {401, 403}:
+            raise _file_not_found() from None
+        raise
+    # キーの持ち主がトークンの利用者で、今も Run を読む権限（`agent_get_run` と同じ `_READ`）を
+    # 持つこと。URL を出した後にロールを外されたら、期限の内でも取れない。
+    if principal.user_uuid != claims.subject or not principal.has_any_permission(set(_READ)):
+        raise _file_not_found()
+    request.state.principal = principal
+    request.state.api_key = record
+    try:
+        run = _readable_run(request, claims.run_id)
+    except McpToolError:
+        raise _file_not_found() from None
+    held = next(
+        (
+            item
+            for item in delivered_artifacts(run.status, run.artifacts)
+            if item.id == claims.artifact_id and item.kind == FILE_ARTIFACT_KIND
+        ),
+        None,
+    )
+    if held is None:
+        raise _file_not_found()
+    try:
+        file = await run_in_threadpool(runtime_repository.read_artifact_file, run.id, held.id)
+    except KeyError:
+        raise _file_not_found() from None
+    return Response(
+        file.data,
+        media_type=file.mime_type,
+        headers={
+            "Content-Disposition": attachment_disposition(file.file_name),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
 
 
 @router.post("/mcp", response_class=Response)
