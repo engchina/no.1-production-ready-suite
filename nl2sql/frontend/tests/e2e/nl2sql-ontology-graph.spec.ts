@@ -794,6 +794,7 @@ test("グラフはカード表示 + 検索 + 詳細ノードの折畳ができ�
     "background-color",
     "rgb(36, 43, 53)"
   );
+  await expect(playground.getByTestId("ontology-node-card-c1").locator("[data-icon-align-skip]").first()).toHaveCSS("background-color", "rgb(23, 71, 63)");
   await playground.getByTestId("ontology-graph-details-toggle").uncheck();
 
   // 検索は一致ノードを強調し、非一致を減光する(opacity)
