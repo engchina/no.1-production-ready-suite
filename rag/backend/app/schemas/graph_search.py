@@ -110,7 +110,16 @@ class AssessmentDetail(BaseModel):
     condition: DescriptionRange | None = None
 
 
+class SourceLabel(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    file_name: str | None
+    chunk_index: int | None = Field(ge=0)
+
+
 class GraphSearchResult(BaseModel):
+    # 画面の応答に変換するまでは署名・履歴・ツールに含めない。
+    _source_labels: dict[str, SourceLabel] = {}
+
     assessments: dict[str, AssessmentDetail] = Field(default_factory=dict)
     description_ranges: dict[str, DescriptionRange] = Field(default_factory=dict)
     # 公開応答、ページ署名、エクスポートには含めない。実行履歴専用の集計。
@@ -132,3 +141,7 @@ class GraphSearchResult(BaseModel):
     page: int = 1
     strategy: ExecutedStrategy
     fallback_reason: FallbackReason | None = None
+
+
+class GraphDisplayResult(GraphSearchResult):
+    source_labels: dict[str, SourceLabel] = Field(default_factory=dict)

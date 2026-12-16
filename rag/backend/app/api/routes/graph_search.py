@@ -36,7 +36,12 @@ from app.rag.rate_limit import enforce_rate_limit
 from app.rag.request_context import current_audit_request_context
 from app.rag.run_history import RunRecorder
 from app.schemas.common import ApiResponse
-from app.schemas.graph_search import GraphSearchRequest, GraphSearchResult, Operation
+from app.schemas.graph_search import (
+    GraphDisplayResult,
+    GraphSearchRequest,
+    GraphSearchResult,
+    Operation,
+)
 from app.schemas.history import GraphDiagnostics
 from app.schemas.search import SearchRequest, SearchResponse
 from app.security.dependencies import current_principal
@@ -218,7 +223,7 @@ async def kb_alias_documents(knowledge_base_id: str) -> ApiResponse[AliasDocumen
 
 async def _explore(
     request: GraphSearchRequest, operation: Operation, kb: str | None = None
-) -> ApiResponse[GraphSearchResult]:
+) -> ApiResponse[GraphDisplayResult]:
     if request.alias_document_id:
         if kb and request.kb_ids is None:
             request = request.model_copy(update={"kb_ids": [kb]})
@@ -229,7 +234,13 @@ async def _explore(
     if response.data is not None:
         response.data.fingerprints = fingerprints(response.data)
         response.data.elapsed_ms = int((monotonic() - started) * 1000)
-    return response
+    return ApiResponse(
+        data=GraphDisplayResult(**dict(response.data), source_labels=response.data._source_labels)
+        if response.data is not None
+        else None,
+        error_messages=response.error_messages,
+        warning_messages=response.warning_messages,
+    )
 
 
 async def _retrieve(
@@ -338,7 +349,30 @@ def _details(graph: AuthorizedGraph, result: GraphSearchResult) -> GraphSearchRe
             and detail.condition.source_id in sources
         ):
             assessments[key] = detail
-    return result.model_copy(update={"description_ranges": ranges, "assessments": assessments})
+    display = result.model_copy(update={"description_ranges": ranges, "assessments": assessments})
+    if not getattr(graph, "labels", None):
+        return display
+    # 同じ原文でも KB と公開版をまたいで名称を流用しない。ページ外の出典は渡さない。
+    evidence = {ref.id: ref for ref in result.evidence}
+    labels = {}
+    for entry in (*graph.nodes, *graph.edges):
+        for source in entry.evidence:
+            ids = (source.document_id, source.chunk_set_id, source.chunk_id)
+            key = _id(entry, "s", *ids)
+            ref = evidence.get(key)
+            identity = (entry.knowledge_base_id, entry.build_id, *ids)
+            label = graph.labels.get(identity)
+            if (
+                label
+                and ref
+                and (ref.kb_id, ref.build_id, ref.document_id, ref.chunk_set_id, ref.chunk_id)
+                == identity
+                and ref.text == source.text
+                and tuple(ref.element_ids) == source.element_ids
+            ):
+                labels[key] = label
+    display._source_labels = labels
+    return display
 
 
 def _diagnostics(result: GraphSearchResult) -> GraphDiagnostics:
@@ -390,38 +424,38 @@ async def _execute_search(
 
 
 @router.post("/search")
-async def search(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
+async def search(request: GraphSearchRequest) -> ApiResponse[GraphDisplayResult]:
     return await _explore(request, "search")
 
 
 @router.post("/neighbors")
-async def neighbors(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
+async def neighbors(request: GraphSearchRequest) -> ApiResponse[GraphDisplayResult]:
     return await _explore(request, "neighbors")
 
 
 @router.post("/paths")
-async def paths(request: GraphSearchRequest) -> ApiResponse[GraphSearchResult]:
+async def paths(request: GraphSearchRequest) -> ApiResponse[GraphDisplayResult]:
     return await _explore(request, "paths")
 
 
 @kb_router.post("/search")
 async def kb_search(
     knowledge_base_id: str, request: GraphSearchRequest
-) -> ApiResponse[GraphSearchResult]:
+) -> ApiResponse[GraphDisplayResult]:
     return await _explore(request, "search", knowledge_base_id)
 
 
 @kb_router.post("/neighbors")
 async def kb_neighbors(
     knowledge_base_id: str, request: GraphSearchRequest
-) -> ApiResponse[GraphSearchResult]:
+) -> ApiResponse[GraphDisplayResult]:
     return await _explore(request, "neighbors", knowledge_base_id)
 
 
 @kb_router.post("/paths")
 async def kb_paths(
     knowledge_base_id: str, request: GraphSearchRequest
-) -> ApiResponse[GraphSearchResult]:
+) -> ApiResponse[GraphDisplayResult]:
     return await _explore(request, "paths", knowledge_base_id)
 
 

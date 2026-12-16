@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from hashlib import sha256
 from itertools import groupby
 
@@ -28,7 +29,7 @@ from app.rag.graph_aliases import verified
 from app.rag.graph_search import _id
 from app.rag.search_answer_profile_config import parse_search_answer_profile_config
 from app.schemas.graph_governance import GraphEdit, VerifiedIdentifier
-from app.schemas.graph_search import AssessmentDetail, DescriptionRange
+from app.schemas.graph_search import AssessmentDetail, DescriptionRange, SourceLabel
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,31 @@ class AuthorizedGraph:
     nodes: tuple[AuthorizedNode, ...]
     edges: tuple[AuthorizedEdge, ...]
     partial: bool
+    # 出典の表示は画面専用。各項目の署名に使う Evidence は変更しない。
+    labels: dict[tuple[str, str, str, str, str], SourceLabel | None] = field(
+        default_factory=dict, kw_only=True, repr=False
+    )
+
+
+def _label(row: Mapping[str, object]) -> SourceLabel | None:
+    if row.get("direct_member") != 1:
+        return None
+    raw = row.get("document_name")
+    name = raw.strip() if isinstance(raw, str) else ""
+    if "/" in name or "\\" in name or not name.isprintable():
+        name = ""
+    position = row.get("chunk_index")
+    index = None
+    if (
+        isinstance(position, (int, Decimal))
+        and not isinstance(position, bool)
+        and 0 <= position < 2**53
+        and int(position) == position
+    ):
+        index = int(position)
+    if not name and index is None:
+        return None
+    return SourceLabel(file_name=name or None, chunk_index=index)
 
 
 def _description(item: _Item, edit: GraphEdit) -> DescriptionRange | None:
@@ -243,7 +269,7 @@ def _rows(
         f"""
         WITH {endpoints} readable AS (
             SELECT c.document_id,c.chunk_set_id,c.chunk_id,c.chunk_text,
-                c.chunk_index,c.metadata_json,d.file_name AS document_name
+                c.chunk_index,c.metadata_json,d.file_name AS document_name,member_info.direct_member
             FROM rag_knowledge_bases k
             JOIN rag_documents d ON DECODE(d.tenant_id_hash,k.tenant_id_hash,1,0)=1
             JOIN rag_chunk_sets s ON s.document_id=d.document_id
@@ -251,13 +277,10 @@ def _rows(
                 AND s.status='INDEXED' AND s.is_active=1
             JOIN rag_chunks c ON c.document_id=s.document_id AND c.chunk_set_id=s.chunk_set_id
                 AND DECODE(c.tenant_id_hash,k.tenant_id_hash,1,0)=1
-            WHERE k.knowledge_base_id=:kb AND k.status='ACTIVE'
-                AND {_oracle_knowledge_base_access_predicate_sql(alias="k")}
-                AND d.status='INDEXED' AND d.superseded_by_document_id IS NULL
-                AND {_oracle_access_predicate_sql(alias="d")} AND {" AND ".join(clauses)}
-                AND EXISTS (SELECT 1 FROM rag_document_recipes r
-                    WHERE r.document_id=d.document_id AND r.recipe_id=s.recipe_id)
-                AND EXISTS (SELECT 1 FROM rag_document_knowledge_bases m
+            CROSS APPLY (
+                SELECT CASE WHEN COUNT(*)=1 AND COUNT(member_doc.duplicate_of_document_id)=0
+                         THEN 1 ELSE 0 END AS direct_member
+                FROM rag_document_knowledge_bases m
                     JOIN rag_documents member_doc ON member_doc.document_id=m.document_id
                     WHERE m.knowledge_base_id=k.knowledge_base_id
                     AND DECODE(m.tenant_id_hash,k.tenant_id_hash,1,0)=1
@@ -265,7 +288,15 @@ def _rows(
                     AND NVL(member_doc.duplicate_of_document_id,member_doc.document_id)
                         =d.document_id
                     AND member_doc.superseded_by_document_id IS NULL
-                    AND {_oracle_access_predicate_sql(alias="member_doc")})
+                    AND {_oracle_access_predicate_sql(alias="member_doc")}
+                HAVING COUNT(*)>0
+            ) member_info
+            WHERE k.knowledge_base_id=:kb AND k.status='ACTIVE'
+                AND {_oracle_knowledge_base_access_predicate_sql(alias="k")}
+                AND d.status='INDEXED' AND d.superseded_by_document_id IS NULL
+                AND {_oracle_access_predicate_sql(alias="d")} AND {" AND ".join(clauses)}
+                AND EXISTS (SELECT 1 FROM rag_document_recipes r
+                    WHERE r.document_id=d.document_id AND r.recipe_id=s.recipe_id)
         ), checked AS (
         SELECT g.{kind}_id AS item_id,{extra},e.seq,
             COUNT(*) OVER (PARTITION BY g.{kind}_id) AS ref_count,
@@ -376,6 +407,7 @@ def _projection(
     if previous_build and not original:
         raise ValueError
     build = previous_build or str(head["build_id"])
+    labels: dict[tuple[str, str, str, str, str], SourceLabel | None] = {}
     nodes: dict[int, AuthorizedNode] = {}
     edges = []
     for edge in (False, True):
@@ -424,6 +456,11 @@ def _projection(
                 if edit.type_id:
                     type_id = edit.type_id
                     type_name = type_names[type_id]
+            for ref, source in zip(refs, items, strict=True):
+                identity = (kb, build, ref.document_id, ref.chunk_set_id, ref.chunk_id)
+                label = _label(source)
+                if labels.setdefault(identity, label) != label:
+                    labels[identity] = None
             name = str(head["name"])
             if not edge and row["title"]:
                 nodes[key] = AuthorizedNode(
@@ -504,7 +541,7 @@ def _projection(
     ):
         yield AuthorizedGraph((), (), True)
         return
-    yield AuthorizedGraph(tuple(nodes.values()), tuple(edges), False)
+    yield AuthorizedGraph(tuple(nodes.values()), tuple(edges), False, labels=labels)
 
 
 def load_authorized_graph(
@@ -555,4 +592,5 @@ def load_authorized_graph(
         tuple(node for kb in keys for node in graphs[kb].nodes),
         tuple(edge for kb in keys for edge in graphs[kb].edges),
         remaining <= 0 or any(graph.partial for graph in graphs.values()),
+        labels={key: label for graph in graphs.values() for key, label in graph.labels.items()},
     )
