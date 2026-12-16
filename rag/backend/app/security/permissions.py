@@ -352,7 +352,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
         ("POST", prefix + path): _any(permission)
         for prefix, permission in (
             ("/graph", MENU_GRAPH_SEARCH),
-            (f"{_KB}/graph", MENU_KNOWLEDGE_BASES),
+            (f"{_KB}/graph", KNOWLEDGE_BASES_MANAGE),
         )
         for path in ("/search", "/neighbors", "/paths")
     },
