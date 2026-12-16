@@ -174,3 +174,70 @@ def test_expired_trial_is_checked_for_recovery(monkeypatch: pytest.MonkeyPatch) 
     assert "lease_until<=SYSTIMESTAMP" in expire.call_args.args[1]
     assert read.call_args.args[2] == {"kb": "kb", "actor": "actor"}
     assert "CANDIDATE_RECLAIMED" in read.call_args.args[1]
+
+
+@pytest.mark.parametrize("trial", [False, True])
+def test_cleanup_locks_only_selected_ledger(monkeypatch: pytest.MonkeyPatch, trial: bool) -> None:
+    from app.clients import graph_candidate_cleanup as cleanup
+
+    monkeypatch.setattr(cleanup, "current_audit_request_context", lambda: Mock(user_uuid="actor"))
+    fetch = Mock(return_value={"graph_name": "g"})
+    monkeypatch.setattr(cleanup, "_fetch_one", fetch)
+    job = cleanup._Job(Mock(), None, "kb", "id", trial)
+    assert job.lock() == "g"
+    sql = fetch.call_args.args[1]
+    assert ("FROM rag_kb_graph_trials b" in sql) == trial
+    assert ("FROM rag_kb_graph_builds b" in sql) != trial
+    assert ("'DONE','FAILED'" in sql) == trial
+    assert ("'FAILED','CANCELLED','STALE'" in sql) != trial
+    assert job.recorded("CANDIDATE_RESERVED")
+    assert ("FROM rag_kb_graph_trial_events" in fetch.call_args.args[1]) == trial
+    assert job.lock("lease") == "g"
+    assert "b.lease_until>SYSTIMESTAMP" in fetch.call_args.args[1]
+
+
+def test_first_suggestion_requires_capability_without_saved_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.clients import graph_dispatch as gate
+
+    settings = Mock(
+        graph_allow_unknown_cost=True,
+        graph_credential_name="example",
+        graph_generation_model="generation",
+        oci_genai_embedding_model="embedding",
+        graph_generation_region="ap-osaka-1",
+        oci_genai_embedding_region="ap-osaka-1",
+    )
+    jobs = Mock(active=True, kb_id="kb")
+    monkeypatch.setattr(gate, "get_settings", lambda: settings)
+    fetch = Mock(
+        side_effect=[
+            {"revision": None},
+            {"revision": None},
+            None,
+            {"revision": None},
+            {"available": 1},
+            {"ready": 1},
+        ]
+    )
+    monkeypatch.setattr(gate, "_fetch_one", fetch)
+    assert gate.execution(jobs) is None
+    assert gate.execution(jobs, trial="suggestions") is None
+    assert "DBMS_VECTOR_CHAIN" in fetch.call_args.args[1]
+    assert gate.execution(jobs, trial="suggestions") is not None
+
+
+def test_running_trial_blocks_full_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.clients import graph_job_store as jobs
+
+    monkeypatch.setattr(jobs, "current_audit_request_context", lambda: Mock(user_uuid="actor"))
+    fetch = Mock(side_effect=[{"status": "ACTIVE"}, {"rev": 1, "generation": 0, "busy": 1}])
+    monkeypatch.setattr(jobs, "_fetch_one", fetch)
+    monkeypatch.setattr(jobs, "_fetch_all", Mock(return_value=[]))
+    estimate = Mock()
+    monkeypatch.setattr(jobs, "estimate", estimate)
+    jobs.GraphJobs(Mock(), "kb").preview(available=True)
+    sql = fetch.call_args.args[1]
+    assert "FROM rag_kb_graph_trials" in sql and "lease_until>SYSTIMESTAMP" in sql
+    assert estimate.call_args.kwargs["busy"] is True
