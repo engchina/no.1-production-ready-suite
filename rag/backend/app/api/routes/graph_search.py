@@ -5,6 +5,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.clients.graph_adjacency import adjacency, pgq_available
 from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.config import get_settings
@@ -98,7 +99,16 @@ async def _explore(
     def run(conn: OracleConnectionProtocol) -> GraphSearchResult:
         keys = _resolve(conn, request, kb)
         graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+        fixed = request.strategy in ("sql", "pgq")
+        if fixed:
+            if operation != "search" or request.mode == "browse":
+                raise HTTPException(422, "質問またはエンティティの検索で指定してください。")
+            if request.strategy == "pgq" and not pgq_available(conn):
+                raise HTTPException(503, "SQL/PGQ を利用できません。検索方法を変更してください。")
+            graph = adjacency(conn, graph, "pgq" if request.strategy == "pgq" else "sql")
         result = search_graph(graph, request, operation=operation)
+        if fixed:
+            result = result.model_copy(update={"strategy": request.strategy})
         # 複数 KB を読み出す間にプロファイルから外された場合は結果を破棄する。
         if keys != _resolve(conn, request, kb):
             raise KeyError

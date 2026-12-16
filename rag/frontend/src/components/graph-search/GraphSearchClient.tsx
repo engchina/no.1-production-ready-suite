@@ -71,7 +71,7 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   const screen = useGraphFullscreen();
   const [showForm, setShowForm] = useState(false);
   const [mode, setMode] = useState<"question" | "entity">("question");
-  const [strategy, setStrategy] = useState<"auto" | "keyword" | "select_ai">("auto");
+  const [strategy, setStrategy] = useState<"auto" | "keyword" | "sql" | "pgq" | "select_ai">("auto");
   const [query, setQuery] = useState("");
   const [layers, setLayers] = useState<Layers>();
   const [lastSearch, setLastSearch] = useState<Operation>();
@@ -112,9 +112,11 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
             options={([ "question", "entity" ] as const).map((value) => ({ value, label: t(`graph.${value}`) }))} />
           <SelectField id="graph-strategy" width="sm" label={t("graph.strategy")} value={strategy} onValueChange={setStrategy}
             options={[{ value: "auto", label: t("graph.auto") }, { value: "keyword", label: t("graph.keyword") },
+              { value: "sql", label: t("graph.sql") }, { value: "pgq", label: t("graph.pgq") },
               ...(usePlan ? [{ value: "select_ai" as const, label: t("graph.select_ai") }] : [])]} />
           <Button type="button" variant="secondary" icon={Network} disabled={search.isPending} onClick={() => submit(true)}>{t("graph.browse")}</Button>
         </div>
+        {(strategy === "sql" || strategy === "pgq") && <p className="text-sm text-fg-muted">{t("graph.fixedHint")}</p>}
         {strategy === "select_ai" && <Banner severity="warning" title={t("graph.cost")} />}
         <FieldActionRow actions={<Button type="button" icon={Search} loading={search.isPending} disabled={!query.trim()}
           onClick={() => submit(false)}>{t("search.button")}</Button>}>

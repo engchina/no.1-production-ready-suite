@@ -203,3 +203,18 @@ def test_plan_rechecks_access(
         ]
     )
     assert bool(data["nodes"]) == (change != "generation")
+
+
+def test_fixed_sql_paths(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = {"profile_id": "p", "question": "合成a"}
+    ready = Mock(return_value=False)
+    monkeypatch.setattr(api, "pgq_available", ready)
+    monkeypatch.setattr(api, "generate", AsyncMock(side_effect=AssertionError))
+    for method in ("sql", "pgq"):
+        body = {**payload, "strategy": method}
+        if method == "pgq":
+            assert client.post("/graph/search", json=body).status_code == 503
+            ready.return_value = True
+        result = client.post("/graph/search", json=body).json()["data"]
+        assert result["strategy"] == method and result["nodes"]
+        assert client.post("/graph/search", json={**body, "mode": "browse"}).status_code == 422

@@ -18,12 +18,12 @@ export type Result = {
   }[];
   paths: { nodes: string[]; edges: string[] }[];
   partial: boolean; truncated: boolean;
-  strategy: "keyword" | "traversal" | "browse" | "select_ai";
+  strategy: "keyword" | "traversal" | "browse" | "sql" | "pgq" | "select_ai";
   fallback_reason?: "budget" | "scope" | "generation" | "unavailable" | "start" | "plan" | "disabled" | "changed" | null;
 };
 export type Direction = "both" | "out" | "in";
 export type Search =
-  | { op: "search"; mode: "question" | "entity" | "browse"; question: string; strategy: "auto" | "keyword" | "select_ai" }
+  | { op: "search"; mode: "question" | "entity" | "browse"; question: string; strategy: "auto" | "keyword" | "sql" | "pgq" | "select_ai" }
   | { op: "neighbors"; node_id: string; direction: Direction }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction };
 

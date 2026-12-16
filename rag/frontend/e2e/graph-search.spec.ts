@@ -179,3 +179,18 @@ test("Select AI は対象を一つに絞った質問だけで一度使う", asyn
   expect(calls.at(-1)?.body.strategy).toBe("auto");
   expect(calls.filter((call) => call.body.strategy === "select_ai")).toHaveLength(1);
 });
+
+test("固定の SQL と SQL/PGQ ではモデルを選ばず検索する", async ({ page }) => {
+  const { calls } = await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("合成の質問");
+  for (const [label, strategy] of [["固定 SQL", "sql"], ["固定 SQL/PGQ", "pgq"]]) {
+    await page.locator("#graph-strategy").click();
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await expect(page.getByText(/AI は呼び出しません/)).toBeVisible();
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await expect.poll(() => calls.at(-1)?.body.strategy).toBe(strategy);
+    await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
+  }
+});
