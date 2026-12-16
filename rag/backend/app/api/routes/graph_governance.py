@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.routes.knowledge_graph_builds import _run
 from app.clients.graph_governance import changes, create_edge, governance
 from app.clients.graph_quality import quality, sources
-from app.clients.graph_rematch import Preview, rematch
+from app.clients.graph_rematch import Preview, inspect_rematch
 from app.schemas.common import ApiResponse
 from app.schemas.graph_governance import (
     MAPPING_ACTOR,
@@ -76,7 +76,7 @@ async def list_changes(knowledge_base_id: str) -> ApiResponse[Changes]:
 
 @router.get("/rematch")
 async def preview_previous(knowledge_base_id: str) -> ApiResponse[Preview]:
-    return await _run(knowledge_base_id, rematch, write=True)
+    return await _run(knowledge_base_id, inspect_rematch, write=True)
 
 
 @router.get("/quality")

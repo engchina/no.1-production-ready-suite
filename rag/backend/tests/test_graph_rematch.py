@@ -8,6 +8,7 @@ import pytest
 from app.clients import graph_rematch as matches
 from app.clients.graph_authorized import AuthorizedEdge, AuthorizedGraph, AuthorizedNode, Evidence
 from app.clients.graph_job_store import BuildConflict
+from app.rag.graph_search import _id
 from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
 
 
@@ -150,3 +151,164 @@ def test_only_prior_published_edits_can_be_suggested(
         assert save.build_id == "new" and save.edit.name == "確認済み"
     else:
         assert result.items == []
+
+
+@pytest.mark.parametrize(
+    "case,reason",
+    [
+        ("duplicate", "AMBIGUOUS"),
+        ("removed", "MISSING"),
+        ("changed", "REVALIDATE"),
+        ("config", "CONFIG_CHANGED"),
+        ("identifier", "MANUAL_REVIEW"),
+        ("superseded", None),
+        ("invisible", None),
+        ("unreadable_owner", None),
+        ("resolved", None),
+        ("same", None),
+        ("over_limit", "AMBIGUOUS"),
+    ],
+)
+def test_inspection_does_not_apply_conflicts_or_reveal_old_edits(
+    case: str, reason: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.schemas.graph_governance import GraphEdit, VerifiedIdentifier
+
+    head = dict(
+        build_id="new",
+        generation=2,
+        config_digest="a",
+        latest_json="{}",
+        latest_revision=2,
+        latest_digest="a",
+    )
+    monkeypatch.setattr(matches, "_head", Mock(return_value=head))
+    monkeypatch.setattr(
+        matches,
+        "_fetch_one",
+        Mock(
+            return_value={
+                "build_id": "old",
+                "config_digest": "b" if case == "config" else "a",
+            }
+        ),
+    )
+    config = Mock()
+    config.config.publication = "manual"
+    monkeypatch.setattr(matches, "_settings", Mock(return_value=config))
+    old = _graph("old")
+    current = _graph("new")
+    item = current.nodes[0]
+    if case in {"duplicate", "over_limit"}:
+        count = 12 if case == "over_limit" else 2
+        current = AuthorizedGraph(
+            tuple(replace(item, item_id=i + 10) for i in range(count)), (), False
+        )
+    if case == "removed":
+        current = AuthorizedGraph((), (), False)
+    if case == "changed":
+        current = AuthorizedGraph((replace(item, type_name="別型"),), (), False)
+    if case == "invisible":
+        old = AuthorizedGraph((), (), False)
+    if case == "superseded":
+        current = AuthorizedGraph((), (), False)
+        old = AuthorizedGraph((), (), False)
+    monkeypatch.setattr(matches, "_read", Mock(side_effect=[current, old] * 2))
+    edit = GraphEdit(name="以前の修正")
+    if case == "unreadable_owner":
+        edit.merge_into = "n_" + "5" * 64
+    if case == "identifier":
+        edit.identifier = VerifiedIdentifier(
+            namespace="test", value="旧番号", source_id="s_" + "0" * 64, start=0, confirmed=True
+        )
+
+    def edits(
+        jobs: object, build: str, keys: list[tuple[str, int]], *, published: bool
+    ) -> dict[tuple[str, int], GraphEdit]:
+        if ("n", 1) in keys and (published or case == "resolved"):
+            return {("n", 1): edit}
+        return {}
+
+    monkeypatch.setattr(matches, "_edits", edits)
+    result = matches.inspect_rematch(Mock())
+    assert bool(result.items) == (case == "same")
+    assert [item.reason for item in result.conflicts] == ([reason] if reason else [])
+    assert result.review_incomplete == (case == "over_limit")
+    if case != "same":
+        assert (
+            "以前の修正" not in result.model_dump_json()
+            and "旧番号" not in result.model_dump_json()
+        )
+    if reason:
+        targets = result.conflicts[0].candidates
+        assert (
+            len(targets) == min(len(current.nodes), 10)
+            if case in {"duplicate", "over_limit"}
+            else len(targets) == int(case != "removed")
+        )
+        assert {t.item_id for t in targets} <= {_id(n, "n", n.item_id) for n in current.nodes}
+
+
+def test_returning_conflicts_rechecks_the_visible_sources(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = matches.Preview(build_id="v", items=[], partial=False)
+    after = matches.Preview(build_id="v", items=[], partial=True)
+    monkeypatch.setattr(matches, "_match", Mock(side_effect=[before, after]))
+    with pytest.raises(BuildConflict):
+        matches.inspect_rematch(Mock())
+
+
+def test_manual_relation_replayed_or_needing_revalidation() -> None:
+    from app.clients.graph_conflicts import conflicts
+    from app.schemas.graph_governance import GraphEdit
+
+    old, current = _graph("old"), _graph("current")
+    edge = replace(old.edges[0], item_id=-1, manual=True)
+    old = replace(old, edges=(edge,))
+    current = replace(current, edges=(replace(edge, build_id="current"),))
+    edits = {("e", -1): GraphEdit(description="手動")}
+    matched = {("n", 1): ("n", 1), ("n", 2): ("n", 2)}
+    assert conflicts(old, current, edits, edits, matched, changed=False) == ([], False)
+    results, limited = conflicts(old, current, edits, {}, matched, changed=False)
+    assert not limited and results[0].reason == "REVALIDATE"
+    assert results[0].candidates[0].item_id == _id(current.edges[0], "e", -1)
+
+
+def test_conflict_limit_does_not_return_hidden_or_unbounded_items() -> None:
+    from app.clients.graph_conflicts import conflicts
+    from app.schemas.graph_governance import GraphEdit
+
+    old = _graph("old")
+    nodes = tuple(replace(old.nodes[0], item_id=i) for i in range(101))
+    old = replace(old, nodes=nodes, edges=())
+    items, limited = conflicts(
+        old,
+        AuthorizedGraph((), (), False),
+        {("n", n.item_id): GraphEdit() for n in nodes},
+        {},
+        {},
+        changed=False,
+    )
+    assert limited and len(items) == 100
+    assert all(not item.candidates for item in items)
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_candidate_edits_do_not_prove_the_identity_of_the_old_item(count: int) -> None:
+    from app.clients.graph_conflicts import conflicts
+    from app.schemas.graph_governance import GraphEdit
+
+    old = _graph("old")
+    current = _graph("new")
+    nodes = tuple(replace(current.nodes[0], item_id=i + 5, type_name="別型") for i in range(count))
+    current = replace(current, nodes=nodes, edges=())
+    items, limited = conflicts(
+        old,
+        current,
+        {("n", 1): GraphEdit(name="旧い訂正")},
+        {("n", 5): GraphEdit(name="新しい訂正")},
+        {},
+        changed=False,
+    )
+    assert not limited
+    assert [c.has_revision for c in items[0].candidates] == [True] + [False] * (count - 1)
+    assert "訂正" not in items[0].model_dump_json()
