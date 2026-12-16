@@ -86,17 +86,57 @@ def _ready(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool
     # 利用者が指定したオブジェクトや、別の表が混ざるプロファイルは使わない。
     row = _fetch_one(
         connection,
-        """SELECT a.attribute_value AS objects
+        """WITH elements AS (
+          SELECT e.element_name, e.element_kind, e.object_owner, l.label_name
+          FROM user_pg_elements e
+          LEFT JOIN user_pg_element_labels l
+            ON l.graph_name=e.graph_name AND l.element_name=e.element_name
+          WHERE e.graph_name=:graph_name
+        ), vertex_key AS (
+          SELECT v.element_name, k.column_name
+          FROM elements v JOIN user_pg_keys k
+            ON k.graph_name=:graph_name AND k.element_name=v.element_name
+          JOIN user_pg_prop_definitions d
+            ON d.graph_name=k.graph_name AND d.element_name=k.element_name
+            AND d.column_name=k.column_name AND d.property_name=:id_column
+          JOIN user_pg_label_properties lp
+            ON lp.graph_name=k.graph_name AND lp.label_name=v.label_name
+            AND lp.property_name=d.property_name AND lp.data_type='NUMBER'
+          WHERE v.element_kind='VERTEX' AND v.label_name=:vertex_label AND v.object_owner=USER
+            AND (SELECT COUNT(*) FROM user_pg_keys x
+                 WHERE x.graph_name=k.graph_name AND x.element_name=k.element_name)=1
+        )
+        SELECT a.attribute_value AS objects
         FROM user_cloud_ai_profiles p
         JOIN user_cloud_ai_profile_attributes a ON a.profile_id=p.profile_id
         JOIN user_property_graphs g ON g.graph_name=:graph_name
+        JOIN user_objects o ON o.object_name=g.graph_name
+          AND o.object_type='PROPERTY GRAPH' AND o.status='VALID'
         WHERE p.profile_name=:profile_name AND p.status='ENABLED'
         AND USER=:owner_name AND SYS_CONTEXT('USERENV','CURRENT_SCHEMA')=USER
         AND a.attribute_name='object_list'
+        AND (SELECT COUNT(*) FROM elements)=2
+        AND EXISTS (
+            SELECT 1 FROM elements e
+            JOIN user_pg_edge_relationships r
+              ON r.graph_name=:graph_name AND r.edge_tab_name=e.element_name
+            JOIN vertex_key v ON v.element_name=r.vertex_tab_name
+                AND v.column_name=r.vertex_col_name
+            WHERE e.element_kind='EDGE' AND e.label_name=:edge_label AND e.object_owner=USER
+              AND r.edge_end IN ('SOURCE','DESTINATION')
+            GROUP BY e.element_name HAVING COUNT(DISTINCT r.edge_end)=2
+        )
         AND NOT EXISTS (SELECT 1 FROM user_cloud_ai_profile_attributes x
             WHERE x.profile_id=p.profile_id AND x.attribute_name NOT IN
             ('provider','credential_name','region','model','object_list'))""",
-        {"profile_name": policy.profile, "graph_name": policy.graph, "owner_name": policy.owner},
+        {
+            "profile_name": policy.profile,
+            "graph_name": policy.graph,
+            "owner_name": policy.owner,
+            "vertex_label": policy.vertex_label,
+            "edge_label": policy.edge_label,
+            "id_column": policy.id_column,
+        },
     )
     return bool(
         row and json.loads(str(row["objects"])) == [{"owner": policy.owner, "name": policy.graph}]
