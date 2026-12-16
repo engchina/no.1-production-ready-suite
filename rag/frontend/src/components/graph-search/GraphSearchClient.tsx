@@ -75,6 +75,8 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   const [query, setQuery] = useState("");
   const [layers, setLayers] = useState<Layers>();
   const [lastSearch, setLastSearch] = useState<Operation>();
+  const [pageView, setPageView] = useState<string>();
+  const [baseInput, setBaseInput] = useState<Operation>();
   const [generation, setGeneration] = useState(0);
   const search = useMutation({
     mutationFn: (input: Operation) => searchGraph(scope, input),
@@ -83,9 +85,17 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
     onSuccess: (result, input) => {
       setShowForm(false);
       if (input.op === "search") setLastSearch(input);
-      if (input.op === "neighbors" && layers) {
-        setLayers(expand(layers, input.node_id, result));
+      if (input.op === "neighbors" && layers && (!input.cursor || layers.additions.has(input.node_id))) {
+        const updated = expand(layers, input.node_id, result, input.direction, input.cursor);
+        if (updated.base === result) {
+          setBaseInput(input);
+          setPageView(undefined);
+          setGeneration((n) => n + 1);
+        }
+        setLayers(updated);
       } else {
+        if (!input.cursor) setPageView(undefined);
+        setBaseInput(input);
         setLayers({ base: result, additions: new Map() });
         setGeneration((n) => n + 1);
       }
@@ -130,9 +140,16 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         </FieldActionRow>
       </CardContent>
     </Card>}
-    {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid ? undefined : () => search.mutate(previous ?? search.variables)} /> :
+    {search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
       layers && <GraphResults key={generation} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+        initialView={pageView}
+        onPage={(cursor, view) => {
+          if (baseInput && !search.isPending) {
+            setPageView(view);
+            search.mutate({ ...baseInput, cursor });
+          }
+        }}
         onSearch={(input) => { if (!search.isPending) search.mutate(input); }}
         onCollapse={(id) => setLayers(collapse(layers, id))} />}
   </section>;

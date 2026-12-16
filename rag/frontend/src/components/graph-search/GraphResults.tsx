@@ -28,14 +28,16 @@ function typeLabel(n: Node | Edge) {
 
 type Props = {
   layers: Layers; busy: boolean; action: ReactNode;
+  initialView?: string;
+  onPage: (cursor: string, view: string) => void;
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Props) {
+export function GraphResults({ layers, busy, action, initialView, onPage, onSearch, onCollapse }: Props) {
   const owner = useAuth().user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
   const narrow = useMediaQuery("(max-width: 64rem)");
-  const [view, setView] = useState(layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" : "graph");
+  const [view, setView] = useState(initialView ?? (layers.base.strategy === "traversal" && layers.base.paths.length ? "paths" : "graph"));
   const [selected, setSelected] = useState<string[]>([]);
   const [inspector, setInspector] = useState(true);
   const [sheet, setSheet] = useState(false);
@@ -88,10 +90,10 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
       if (narrow) setSheet(true);
     }
   }
-  function expand(id: string) {
+  function expand(id: string, cursor?: string) {
     if (busy || result.nodes.length >= 300) return;
     setSheet(false);
-    onSearch({ op: "neighbors", node_id: id, direction });
+    onSearch({ op: "neighbors", node_id: id, direction, cursor });
   }
   function path(ids: readonly string[]) {
     setFrom(ids[0] ?? "");
@@ -124,6 +126,9 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
             {view !== "paths" && directionField}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" disabled={busy || result.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
+              {layers.additions.get(node.id)?.expandedDirection === direction && layers.additions.get(node.id)?.next_cursor &&
+                <Button size="sm" variant="secondary" disabled={busy || result.nodes.length >= 300}
+                  onClick={() => expand(node.id, layers.additions.get(node.id)?.next_cursor ?? undefined)}>{t("graph.moreNeighbors")}</Button>}
               {layers.additions.has(node.id) && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onCollapse(node.id)}>{t("wiki.graph.collapse")}</Button>}
               <Button size="sm" variant="secondary" onClick={() => path(selected.filter((id) => byId.has(id)))}>{t("graph.findPath")}</Button>
               {view === "graph" && <Button size="sm" variant="secondary" icon={Focus} onClick={() => {
@@ -161,6 +166,14 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
         {action}
       </div>
     </div>
+    {(layers.base.previous_cursor || layers.base.next_cursor) && <nav aria-label={t("graph.pages")}
+      className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-3 py-1">
+      <Button variant="secondary" size="sm" disabled={busy || !layers.base.previous_cursor}
+        onClick={() => layers.base.previous_cursor && onPage(layers.base.previous_cursor, view)}>{t("graph.previousPage")}</Button>
+      <span className="text-xs text-fg-muted" aria-live="polite">{t("graph.page", { number: layers.base.page ?? 1 })}</span>
+      <Button variant="secondary" size="sm" disabled={busy || !layers.base.next_cursor}
+        onClick={() => layers.base.next_cursor && onPage(layers.base.next_cursor, view)}>{t("graph.nextPage")}</Button>
+    </nav>}
     {result.fallback_reason && <Banner severity="info" title={t(result.fallback_reason === "embedding" || result.fallback_reason === "incompatible" ? "graph.vectorFallback" : "graph.fallback")}
       >{t(`graph.reason.${result.fallback_reason}`)}</Banner>}
     {result.partial && <Banner severity="warning" title={t("graph.partial")} />}
@@ -185,7 +198,7 @@ export function GraphResults({ layers, busy, action, onSearch, onCollapse }: Pro
                 path: result.strategy === "traversal" ? paths[0]?.nodes : undefined,
                 preferenceKey: owner ? `rag.graph.${owner}` : undefined }}
               nodeKinds={types} edgeKinds={edgeKinds} labels={labels} selectedIds={selected} onSelectionChange={choose}
-              onExpand={expand} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
+              onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
               onRemove={(ids) => { setHidden(new Set([...hidden, ...ids])); choose([]); }} />
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="list" value={view}>

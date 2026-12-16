@@ -17,6 +17,7 @@ from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
+from app.rag.graph_pages import page
 from app.rag.graph_plan import capable, generate, policy_for
 from app.rag.graph_search import search_graph
 from app.rag.input_guardrail import check_question_text
@@ -100,6 +101,8 @@ async def _explore(
     if operation == "paths" and not (request.source_id and request.target_id):
         raise HTTPException(422, "起点と終点を選択してください。")
 
+    if request.cursor and request.strategy in ("vector", "hybrid", "select_ai"):
+        raise HTTPException(422, "この検索方法では続きを取得できません。")
     if request.strategy in ("vector", "hybrid"):
         if kb is not None or operation != "search" or request.mode != "question":
             raise HTTPException(422, "検索・回答プロファイルの質問で指定してください。")
@@ -119,7 +122,9 @@ async def _explore(
             if request.strategy == "pgq" and not pgq_available(conn):
                 raise HTTPException(503, "SQL/PGQ を利用できません。検索方法を変更してください。")
             graph = adjacency(conn, graph, "pgq" if request.strategy == "pgq" else "sql")
-        result = search_graph(graph, request, operation=operation)
+        result = page(
+            graph, request, operation, keys, secret=get_settings().app_service_token_secret
+        )
         if fixed:
             result = result.model_copy(update={"strategy": request.strategy})
         # 複数 KB を読み出す間にプロファイルから外された場合は結果を破棄する。

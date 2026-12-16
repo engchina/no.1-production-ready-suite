@@ -13,6 +13,9 @@ Operation = Literal["search", "neighbors", "paths"]
 class GraphSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
+    cursor: str | None = Field(
+        default=None, min_length=1, max_length=1024, pattern=r"^[A-Za-z0-9._-]+$"
+    )
     profile_id: _Key | None = None
     kb_ids: list[_Key] | None = None
     mode: Literal["question", "entity", "browse"] = "question"
@@ -71,7 +74,9 @@ class GraphSearchResult(BaseModel):
     evidence: list[GraphEvidence] = Field(default_factory=list)
     partial: bool = False
     truncated: bool = False
-    next_cursor: None = None
+    next_cursor: str | None = None
+    previous_cursor: str | None = None
+    page: int = 1
     strategy: Literal[
         "keyword", "traversal", "browse", "sql", "pgq", "vector", "hybrid", "select_ai"
     ]

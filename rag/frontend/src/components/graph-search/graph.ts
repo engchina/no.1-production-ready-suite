@@ -10,6 +10,7 @@ export type Node = Item & {
 };
 export type Edge = Item & { source: string; target: string };
 export type Result = {
+  expandedDirection?: Direction;
   nodes: Node[];
   edges: Edge[];
   evidence: {
@@ -17,15 +18,15 @@ export type Result = {
     chunk_id: string; element_ids: string[]; text: string;
   }[];
   paths: { nodes: string[]; edges: string[] }[];
-  partial: boolean; truncated: boolean;
+  partial: boolean; truncated: boolean; page?: number; previous_cursor?: string | null; next_cursor?: string | null;
   strategy: "keyword" | "traversal" | "browse" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
   fallback_reason?: "budget" | "scope" | "generation" | "unavailable" | "start" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible" | null;
 };
 export type Direction = "both" | "out" | "in";
-export type Search =
+export type Search = { cursor?: string } & (
   | { op: "search"; mode: "question" | "entity" | "browse"; question: string; strategy: "auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai" }
   | { op: "neighbors"; node_id: string; direction: Direction }
-  | { op: "paths"; source_id: string; target_id: string; direction: Direction };
+  | { op: "paths"; source_id: string; target_id: string; direction: Direction });
 
 export function searchGraph(scope: Scope, { op, ...input }: Search) {
   const base = scope.profileId ? "/api/graph" : `/api/knowledge-bases/${encodeURIComponent(scope.kbId!)}/graph`;
@@ -67,13 +68,22 @@ export function collapse(previous: Layers, id: string): Layers {
   return { base: previous.base, additions };
 }
 
-export function expand(previous: Layers, id: string, result: Result): Layers {
+export function expand(previous: Layers, id: string, result: Result, direction?: Direction, cursor?: string): Layers {
   const versions = new Map(result.nodes.map((node) => [node.kb_id, node.build_id]));
   if (result.partial || !result.nodes.some((node) => node.id === id)
     || combine(previous).nodes.some((node) => versions.has(node.kb_id) && versions.get(node.kb_id) !== node.build_id)) {
     return { base: result, additions: new Map() };
   }
-  const additions = new Map(previous.additions).set(id, result);
+  const prior = previous.additions.get(id);
+  const branch = { ...result, expandedDirection: direction };
+  if (cursor && prior?.next_cursor === cursor && prior.expandedDirection === direction) {
+    const merged = combine({ base: prior, additions: new Map([[id, result]]) });
+    branch.nodes = merged.nodes;
+    branch.edges = merged.edges;
+    branch.evidence = merged.evidence;
+    branch.paths = [...prior.paths, ...result.paths];
+  }
+  const additions = new Map(previous.additions).set(id, branch);
   if (combine({ ...previous, additions }).nodes.length > 300) {
     return { ...previous, limitReached: true };
   }

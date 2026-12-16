@@ -47,7 +47,11 @@ async function setupGraphSearch(page: Page) {
       element_ids: ["01"], text: "企画部の担当者 A は研修計画を作成し、申請書を提出します。" },
     { id: "ev-2", kb_id: "kb-B", build_id: "build-b", document_id: "doc-B", chunk_set_id: "v2", chunk_id: "02",
       element_ids: ["02"], text: "研修計画は月次報告を参照します。" }].slice(0, second ? 2 : 1);
-    return ok({ nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
+    if (more && body.cursor === "continue") {
+      nodes.push({ ...nodes[0], id: "n9", label: "追加資料" });
+      edges.push({ ...edges[0], id: "e9", target: "n9" });
+    }
+    return ok({ next_cursor: more && !body.cursor ? "continue" : null, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
       fallback_reason: body.strategy === "select_ai" ? "start" : null,
       strategy: path.endsWith("search") ? body.mode === "browse" ? "browse" : "keyword" : "traversal" });
@@ -117,6 +121,11 @@ test("KB の中ではプロファイルを渡さずに閲覧し、隣接の展�
   expect(calls.at(-1)?.body).toMatchObject({ node_id: "n0", max_hops: 1 });
   const detail = root.getByRole("button", { name: "詳細を表示" });
   if (await detail.isVisible()) await detail.click();
+  await page.getByRole("button", { name: "隣接の続きを表示" }).click();
+  await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+  expect(calls.at(-1)?.body).toMatchObject({ cursor: "continue", node_id: "n0" });
+  if (await detail.isVisible()) await detail.click();
+  await expect(page.getByRole("button", { name: "隣接の続きを表示" })).toHaveCount(0);
   await page.getByRole("button", { name: "展開を折りたたむ" }).click();
   await expect(canvas).toHaveAttribute("data-graph-nodes", "6");
   await page.keyboard.press("Escape");
@@ -212,4 +221,29 @@ test("ベクトルと併用検索は質問ごとに選び直す", async ({ page 
     await expect(page.getByText(/埋め込みモデルに送ります/)).toHaveCount(0);
     await expect(page.locator("#graph-strategy")).toContainText("自動");
   }
+});
+
+test("表示の続きを取得し、範囲が変わると前の原文を消す", async ({ page }) => {
+  await setupGraphSearch(page);
+  await page.route("**/api/graph/search", (route) => {
+    const body = route.request().postDataJSON();
+    if (body.cursor === "back") return route.fulfill({ status: 409, json: { data: null, error_messages: ["表示範囲が変わりました。"] } });
+    const number = body.cursor === "second" ? 2 : 1;
+    return route.fulfill({ json: apiEnvelope({
+      page: number, next_cursor: number === 1 ? "second" : null, previous_cursor: number === 1 ? null : "back",
+      nodes: [{ id: "n" + number, label: "合成 " + number, kb_id: "kb-A", kb_name: "A", build_id: "v",
+        type_name: "資料", color_role: "primary", ranks: {}, evidence_ids: [] }],
+      evidence: [], paths: [], edges: [], strategy: "browse", truncated: false, partial: false,
+    }) });
+  });
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  const controls = page.getByRole("navigation", { name: "検索結果のページ切り替え" });
+  await expect(controls.getByText("1 ページ目")).toBeVisible();
+  await controls.getByText("次のページ").click();
+  await expect(controls.getByText("2 ページ目")).toBeVisible();
+  await controls.getByText("前のページ").click();
+  await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
+  await expect(controls).toHaveCount(0);
 });
