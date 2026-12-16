@@ -160,6 +160,7 @@ from app.schemas.search import (
 T = TypeVar("T")
 
 if TYPE_CHECKING:
+    from app.rag.reference_graph import Walk
     from app.rag.wiki_explorer import WikiHandoff
 
 logger = logging.getLogger(__name__)
@@ -2389,16 +2390,15 @@ class AnswerEngine:
             self._entity_store = EntityStore(self._oracle)
         return self._entity_store
 
-    async def _graph_expansion(
+    async def walk_explicit_references(
         self,
-        request: SearchRequest,
+        scope: dict[str, str],
         state: _SearchState,
         root: RetrievedChunk,
-    ) -> list[RetrievedChunk]:
-        """最上位の原文だけを起点にする。全経路で同じ読取上限を共有する。"""
+    ) -> Walk:
+        """呼出元で認可した起点から読む。返却前の版・範囲の再確認は呼出元で行う。"""
         from app.rag.reference_graph import bind_declarations, walk_references
 
-        scope = _reference_scope(request.filters)
         reserve = _reference_generation_reserve_seconds(self._settings)
         # 再確認に失敗した候補が通常の参照のキャッシュに残らないようにする。
         candidate = _SearchState(deadline=state.deadline)
@@ -2421,7 +2421,7 @@ class AnswerEngine:
                 return []
             return await self._reference_target_chunks(scope, candidate, source, target)
 
-        result = await walk_references(
+        return await walk_references(
             root,
             links,
             read,
@@ -2431,6 +2431,16 @@ class AnswerEngine:
             ),
             self._outline_limit_chars(),
         )
+
+    async def _graph_expansion(
+        self,
+        request: SearchRequest,
+        state: _SearchState,
+        root: RetrievedChunk,
+    ) -> list[RetrievedChunk]:
+        """最上位の原文だけを起点にする。全経路で同じ読取上限を共有する。"""
+        scope = _reference_scope(request.filters)
+        result = await self.walk_explicit_references(scope, state, root)
         state.reference_read_targets += result.reads
         state.retrieval_stages.append(
             {
