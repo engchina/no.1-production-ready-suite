@@ -13,7 +13,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { many: false, empty: false, error: false, partial: false, kbs };
+  const scenario = { identity: false, many: false, empty: false, error: false, partial: false, kbs };
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
   }) }));
@@ -48,6 +48,8 @@ async function setupGraphSearch(page: Page) {
       ...source, id: "e" + i, source: "n" + a, target: "n" + b, type_id: null, type_name: ["所属", "作成", "提出", "参照", "承認", "参照", "開催"][i],
       ...(i === 5 ? { kb_id: kbs[1].id, kb_name: kbs[1].name, build_id: "build-b", evidence_ids: ["s_" + "2".repeat(64)] } : {}),
     })).filter((_, i) => i < 5 || (i === 5 ? second : more));
+    const identity = { ...source, id: "same", source: "n2", target: "n6", type_id: null,
+      type_name: null, same_identity: true, evidence_ids: ["s_" + "1".repeat(64), "s_" + "2".repeat(64)] };
     const evidence = [{ id: "s_" + "1".repeat(64), kb_id: "kb-A", build_id: "build-a", document_id: "doc-A", chunk_set_id: "v1", chunk_id: "01",
       element_ids: ["01"], text: "企画部の担当者 A は研修計画を作成し、申請書を提出します。" },
     { id: "s_" + "2".repeat(64), kb_id: "kb-B", build_id: "build-b", document_id: "doc-B", chunk_set_id: "v2", chunk_id: "02",
@@ -64,7 +66,7 @@ async function setupGraphSearch(page: Page) {
         paths: [], evidence: evidence.filter((ref) => refs.has(ref.id)), strategy: "browse", partial: false, truncated: false });
     }
     const fingerprints = Object.fromEntries([...nodes, ...edges].map((item) => [item.id, "a".repeat(64)]));
-    return ok({ next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
+    return ok({ next_cursor: more && !body.cursor ? "continue" : null, fingerprints, elapsed_ms: 52, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : scenario.identity && second ? [...edges, identity] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
         ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: false,
       fallback_reason: body.strategy === "select_ai" ? "start" : null,
@@ -436,4 +438,84 @@ test("経路が多いときは検索条件を残して一覧だけを送れる",
   const list = page.getByRole("region", { name: "経路", exact: true });
   await expect(list.getByText("経路 50")).toBeAttached();
   expect(await list.evaluate((node) => node.scrollHeight > node.clientHeight && node.clientHeight < 1100)).toBe(true);
+});
+
+test("訂正画面で統合先を確認して分離し、裏付けた識別子だけを保存する", { tag: "@responsive" }, async ({ page }) => {
+  await setupGraphSearch(page);
+  const writes: { edit: { merge_into: string | null; identifier: unknown } }[] = [];
+  const source = "s_" + "a".repeat(64);
+  const candidate = "n_" + "b".repeat(64);
+  await page.route("**/graph/governance**", (route) => {
+    if (route.request().method() === "POST") writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: apiEnvelope({
+      item_id: "n0", kind: "node", build_id: "build-a", revision: writes.length, publication: "automatic",
+      draft: null, published: writes.at(-1)?.edit ?? null, history: [], types: [],
+      merge_choices: [{ label: "合成部門 B", item_id: candidate, excerpt: "合成の部門に関する原文" }],
+      identifier_sources: [{ source_id: source, text: "📌 番号 DIV 021" }],
+    }) });
+  });
+  await page.goto("/knowledge-bases/kb-A");
+  const root = page.getByTestId("kb-published-graph");
+  await root.locator("summary").click();
+  await root.getByRole("button", { name: "全体を表示" }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await page.getByRole("button", { name: "訂正と履歴" }).click();
+  const dialog = page.getByRole("dialog", { name: "訂正と履歴" });
+  await dialog.getByText("エンティティの統合と識別子").click();
+  const save = dialog.getByRole("button", { name: /保存して公開/ });
+  const submit = async (summary: string) => {
+    await save.click();
+    const confirm = page.getByRole("alertdialog");
+    await expect(confirm).toContainText(summary);
+    await confirm.getByRole("button", { name: /保存して公開/ }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(save).toBeDisabled();
+  };
+  await dialog.locator("#identity-owner").click();
+  await page.getByRole("option", { name: /合成部門 B/ }).click();
+  // 全画面では共通ダイアログの代わりに図の中で統合先を再確認する。
+  await root.evaluate((el) => el.setAttribute("data-graph-screen", ""));
+  await save.click();
+  await expect(dialog.locator("dl")).toContainText("合成部門 B");
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  expect(writes).toHaveLength(0);
+  await root.evaluate((el) => el.removeAttribute("data-graph-screen"));
+  await dialog.getByText("エンティティの統合と識別子").click();
+  await submit("合成部門 B");
+  expect(writes[0].edit.merge_into).toBe(candidate);
+  await dialog.locator("#identity-owner").click();
+  await page.getByRole("option", { name: /統合しない/ }).click();
+  await submit("個別に表示");
+  expect(writes[1].edit.merge_into).toBeNull();
+  await dialog.getByText("原文で確認した識別子を登録する").click();
+  await dialog.locator("#identity-namespace").fill("synthetic.division");
+  await dialog.locator("#identity-value").fill("not-in-source");
+  await expect(save).toBeDisabled();
+  await dialog.locator("#identity-value").fill("");
+  await dialog.locator("#identity-value").pressSequentially("DIV 021");
+  await expect(dialog.locator("#identity-value")).toHaveValue("DIV 021");
+  await expect(save).toBeDisabled();
+  await dialog.getByText("強調した識別子がこの対象を一意に示すことを確認しました").click();
+  await expectNoPageOverflow(page);
+  await submit("DIV 021");
+  expect(writes[2].edit.identifier).toEqual({
+    namespace: "synthetic.division", value: "DIV 021", start: 5, source_id: source, confirmed: true,
+  });
+});
+
+test("識別子が一致しても両方の所属先と根拠を残す", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.identity = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("研修計画");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(page.getByTestId("semantic-graph-canvas")).toHaveAttribute("data-graph-nodes", "8");
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /ナレッジベース A ↔ ナレッジベース B.*同一の対象/ }).click();
+  await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  await expect(page.getByText(/企画部の担当者 A は/)).toBeVisible();
+  await expect(page.getByText(/研修計画は月次報告/)).toBeVisible();
+  await expectNoPageOverflow(page);
 });

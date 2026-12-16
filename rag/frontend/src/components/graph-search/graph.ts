@@ -8,7 +8,7 @@ type Item = {
 export type Node = Item & {
   label: string; color_role: "primary" | "detail" | "group" | "technical"; ranks: Record<string, number>;
 };
-export type Edge = Item & { source: string; target: string };
+export type Edge = Item & { same_identity?: boolean; source: string; target: string };
 export type Result = {
   expandedDirection?: Direction;
   fingerprints?: Record<string, string>; elapsed_ms?: number;
