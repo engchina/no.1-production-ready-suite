@@ -30,9 +30,11 @@ type PublishReview = {
 
 type Action = "publish" | "cancel";
 
-export function GraphHistory({ id, editable, onPublished }: { id: string; editable: boolean; onPublished: (build: string) => void }) {
+export function GraphHistory({ id, archived, denied, onPublished }: { id: string; archived: boolean; denied: boolean; onPublished: (build: string) => void }) {
   const confirm = useConfirm();
   const access = useGraphPermissions(id);
+  const canPublish = (row: Build) => !denied && !archived && access.publish && row.state === "REVIEW";
+  const canCancel = (row: Build) => !denied && access.build && ["QUEUED", "RUNNING", "REVIEW"].includes(row.state);
   const cache = useQueryClient();
   const action = useMutation({
     retry: false,
@@ -59,7 +61,7 @@ export function GraphHistory({ id, editable, onPublished }: { id: string; editab
   async function execute(row: Build, operation: Action) {
     const accepted = await confirm({
       title: t(`knowledgeBases.graph.${operation}Title`),
-      description: t(`knowledgeBases.graph.${operation}Hint`, { date: formatDateTime(row.created_at), revision: row.config_revision }),
+      description: t(archived && operation === "cancel" ? "knowledgeBases.graph.cancelArchivedHint" : `knowledgeBases.graph.${operation}Hint`, { date: formatDateTime(row.created_at), revision: row.config_revision }),
       confirmLabel: t(`knowledgeBases.graph.${operation}`),
       tone: operation === "cancel" ? "danger" : "warning", dismissOnOverlay: false,
     });
@@ -100,10 +102,10 @@ export function GraphHistory({ id, editable, onPublished }: { id: string; editab
             { key: "created", rowHeader: true, header: t("knowledgeBases.graph.requested"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.created_at) },
             { key: "state", header: t("knowledgeBases.graph.state"), render: (row) => <>
               <StatusBadge variant={status[row.state]} icon label={t(`knowledgeBases.graph.state.${row.state}`)} />
-              {editable && ["QUEUED", "RUNNING", "REVIEW"].includes(row.state) && <div className="mt-2 flex flex-wrap gap-2">
-                {access.publish && row.state === "REVIEW" && <Button type="button" icon={Upload} disabled={action.isPending}
+              {(canPublish(row) || canCancel(row)) && <div className="mt-2 flex flex-wrap gap-2">
+                {canPublish(row) && <Button type="button" icon={Upload} disabled={action.isPending}
                   onClick={() => void execute(row, "publish")}>{t("knowledgeBases.graph.publish")}</Button>}
-                {access.build && <Button type="button" variant="secondary" icon={X} disabled={action.isPending}
+                {canCancel(row) && <Button type="button" variant="secondary" icon={X} disabled={action.isPending}
                   onClick={() => void execute(row, "cancel")}>{t("knowledgeBases.graph.cancel")}</Button>}
               </div>}
               {row.error_code && <p className="break-all font-mono text-xs text-fg-muted">{row.error_code}</p>}

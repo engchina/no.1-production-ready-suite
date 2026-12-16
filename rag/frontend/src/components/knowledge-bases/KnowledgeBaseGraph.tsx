@@ -141,6 +141,6 @@ function GraphWorkspace({ id, editable, onPublished }: WorkspaceProps) {
         !query.data || query.isError || denied ? <Banner severity="warning" title={t("knowledgeBases.graph.checkSettings")} /> :
           <GraphBuildPanel id={id} settings={query.data} onStarted={() => setTab("history")} />}
     </TabPanel>}
-    {access.history && <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} editable={editable && !denied} onPublished={onPublished} /></TabPanel>}
+    {access.history && <TabPanel idPrefix="kb-graph" id="history" value={tab}><GraphHistory id={id} archived={!editable} denied={denied} onPublished={onPublished} /></TabPanel>}
   </>;
 }
