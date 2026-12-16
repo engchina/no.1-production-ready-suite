@@ -9,6 +9,7 @@ import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
 import type { GovernanceItem } from "./GraphGovernance";
+import { GraphSource, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources } from "./GraphFilters";
 import { GraphReferences } from "./GraphReferences";
 import { GraphExport } from "./GraphExport";
@@ -65,6 +66,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(new Set());
   const [sources, setSources] = useState(allSources);
   const loaded = useMemo(() => combine(layers), [layers]);
+  const sourceLabels = useMemo(() => sourceHeadings(loaded), [loaded]);
   const result = useMemo(() => filterSources(loaded, sources), [loaded, sources]);
   const types = useMemo(() => [...new Map(loaded.nodes.map((n) => [kind(n), {
     id: kind(n), label: typeLabel(n), size: 40, ...graphRoleColors[n.color_role],
@@ -170,7 +172,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
           {!edge?.same_identity && (description ? <div className="space-y-1">
             <p className="font-semibold">{t("graph.descriptionQuote")}</p>
             <p className="whitespace-pre-wrap">{description.text}</p>
-            <p className="text-xs text-fg-muted">{t("graph.source", { document: description.source.document_id, chunk: description.source.chunk_id })}</p>
+            <GraphSource heading={sourceLabels.headings.get(description.source.id)} source={description.source} />
           </div> : <p className="text-xs text-fg-muted">{t("graph.descriptionUnavailable")}</p>)}
           {onEdit && !edge?.same_identity && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
             setSheet(false);
@@ -198,7 +200,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
           {condition && <div className="space-y-1">
             <strong>{t("graph.review.condition")}</strong>
             <p className="whitespace-pre-wrap">{condition.text}</p>
-            <p className="text-xs text-fg-muted">{t("graph.source", { document: condition.source.document_id, chunk: condition.source.chunk_id })}</p>
+            <GraphSource heading={sourceLabels.headings.get(condition.source.id)} source={condition.source} />
           </div>}
           {edge?.manual && <p className="font-semibold">{t("graph.edge.manual")}</p>}
           {edge && [edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id, edge.same_identity ? byId.get(id)?.kb_name ?? edgeScope(edge) :
@@ -213,7 +215,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
       </TabPanel>
       <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
-          <p className="break-all text-xs text-fg-muted">{t("graph.source", { document: e.document_id, chunk: e.chunk_id })}</p>
+          <GraphSource heading={sourceLabels.headings.get(e.id)} source={e} />
           <p className="whitespace-pre-wrap">{condition && condition.source === e
             ? <>{condition.before}<mark>{condition.text}</mark>{condition.after}</> : description && description.source === e
             ? <>{description.before}<mark>{description.text}</mark>{description.after}</> : e.text}</p>
@@ -269,7 +271,7 @@ export function GraphResults({ full, scope, onStale, answerLimit, profileId, que
             <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
               options={[{ value: "", label: t("graph.all") }, ...types.map((v) => ({ value: v.id, label: v.label }))]}
               onValueChange={(value) => { setFilter(value); choose([]); }} />
-            <GraphFilters result={loaded} value={sources} onChange={(value) => { setSources(value); choose([]); }}
+            <GraphFilters result={loaded} labels={sourceLabels} value={sources} onChange={(value) => { setSources(value); choose([]); }}
               kinds={edgeKinds} hidden={hiddenKinds} onHidden={changeKinds} />
             <GraphExport scope={scope} camera={camera} result={result} graph={view === "graph"}
               ids={view === "paths" ? [...new Set(paths.flatMap((p) => [...p.nodes, ...p.edges]))] : [...nodes, ...edges].map((item) => item.id)} onStale={onStale} busy={busy} />
