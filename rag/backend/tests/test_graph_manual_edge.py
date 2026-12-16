@@ -170,3 +170,94 @@ def test_search_and_vector(monkeypatch: pytest.MonkeyPatch) -> None:
         k=60,
     )
     fetch.assert_called_once()
+
+
+@pytest.mark.parametrize("mode", ["automatic", "manual"])
+def test_review_only_becomes_readable_after_publication(
+    db: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.clients import graph_governance as governance
+    from app.schemas.graph_governance import PublishEdit
+
+    db.settings.return_value.config = CONFIG.model_copy(update={"publication": mode})
+    head = {"build_id": "b", "latest_revision": 1, "latest_json": "{}", "latest_digest": "d"}
+    db.head.return_value = head
+    db.jobs.actor = "actor"
+    monkeypatch.setattr(governance, "_settings", db.settings)
+    monkeypatch.setattr(governance, "_head", db.head)
+
+    def read(*args: object, original: bool = False, **kwargs: object) -> AuthorizedGraph:
+        return AuthorizedGraph((A, B), (LINK,) if original and db.execute.called else (), False)
+
+    monkeypatch.setattr(governance, "_read", read)
+    monkeypatch.setattr(store, "_read", read)
+    records: list[dict[str, object]] = []
+
+    def insert(conn: object, sql: str, args: dict[str, object], **kwargs: object) -> None:
+        records.insert(
+            0,
+            {
+                "revision": args["rev"],
+                "state": args["state"],
+                "actor_uuid": args["actor"],
+                "created_at": datetime.now(UTC),
+                "edit_json": args["payload"],
+            },
+        )
+
+    monkeypatch.setattr(governance, "_execute", insert)
+    monkeypatch.setattr(governance, "_fetch_all", Mock(return_value=records))
+    monkeypatch.setattr(
+        governance,
+        "_fetch_one",
+        lambda *_: next((r for r in records if r["state"] == "PUBLISHED"), None),
+    )
+    result = governance.create_edge(
+        db.jobs, REQUEST.model_copy(update={"expected_publication": mode})
+    )
+    assert result.manual and result.source_label == A.title and result.target_label == B.title
+    assert [r.text for r in result.identifier_sources] == [REF.text]
+    if mode == "manual":
+        assert not result.published and result.draft and db.execute.call_count == 1
+        assert records[0]["state"] == "REVIEW"
+        result = governance.governance(
+            db.jobs,
+            result.item_id,
+            PublishEdit(build_id="b", item_id=result.item_id, expected_revision=1),
+        )
+    assert result.published and not result.draft and records[0]["state"] == "PUBLISHED"
+    assert len(result.history) == (2 if mode == "manual" else 1)
+    assert db.execute.call_count == 2
+    assert "UPDATE rag_kb_graph_edges" in db.execute.call_args.args[1]
+
+
+def test_review_evidence_only_available_for_management(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.clients import graph_authorized as auth
+    from app.rag.request_context import (
+        AuditRequestContext,
+        reset_audit_request_context,
+        set_audit_request_context,
+    )
+
+    query = Mock(return_value=[])
+    monkeypatch.setattr(auth, "_fetch_all", query)
+    monkeypatch.setattr(
+        auth,
+        "_head",
+        Mock(return_value={"build_id": "b", "generation": 1, "latest_revision": 1, "name": "A"}),
+    )
+    config = Mock(revision=1, config=CONFIG)
+    monkeypatch.setattr(auth, "_settings", Mock(return_value=config))
+    token = set_audit_request_context(AuditRequestContext(user_uuid="actor"))
+    try:
+        for original in (False, True):
+            auth._read(Mock(), "kb", {}, auth._Budget(50), original=original)
+            sql = query.call_args.args[1]
+            assert "g.edge_json" in sql and "$.evidence[*]" in sql
+            assert ("$.review" in sql) == original
+    finally:
+        reset_audit_request_context(token)
