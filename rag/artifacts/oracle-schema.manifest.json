@@ -231,6 +231,12 @@
       "table_name": "rag_kb_graph_nodes"
     },
     {
+      "name": "graph_limits",
+      "sha256": "3fe371bc6adf623f9388bdaae170ef9f6a0bc2c86ec4170656f62fdb964caa7c",
+      "statement_count": 3,
+      "table_name": "rag_global_graph_policy"
+    },
+    {
       "name": "document_summaries",
       "sha256": "cf94515fccb6f6b8938b79c658af9716cf379bd83f83dd37d047c47058c53cb8",
       "statement_count": 1,
@@ -285,8 +291,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "e985a9264a520f0fa8513ac29468ff1c9d6035c423d52bf72ae5cbe3552d793a",
-  "statement_count": 177,
+  "sha256": "94a79aee6c6c9355a019dc8e40339079910fe334d9e7a9656ef3de38dd0cb29c",
+  "statement_count": 180,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",

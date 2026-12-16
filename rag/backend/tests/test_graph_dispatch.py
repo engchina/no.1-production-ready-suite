@@ -1,5 +1,6 @@
 """費用の確認、再送と再認可。合成設定だけを使いモデルは呼び出さない。"""
 
+import asyncio
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -129,6 +130,7 @@ def test_expiration_does_not_retry(monkeypatch: pytest.MonkeyPatch, state: str) 
         (False, True, "REVIEW", False),
         (True, False, "REVIEW", False),
         (True, True, "CANCELLED", False),
+        (True, True, "TIMEOUT", False),
     ],
 )
 async def test_dispatch(
@@ -145,12 +147,25 @@ async def test_dispatch(
     db = Mock()
     db._run_transaction = transaction
     job = Mock(actor_uuid="actor", build_id="job")
-    approved = gate.Execution(policy.generation, policy.embedding, automatic, policy.digest)
+    approved = gate.Execution(
+        policy.generation,
+        policy.embedding,
+        automatic,
+        policy.digest,
+        0 if state == "TIMEOUT" else 60,
+    )
     monkeypatch.setattr(worker, "OracleClient", lambda: db)
     monkeypatch.setattr(worker, "GraphJobs", Mock())
     monkeypatch.setattr(worker, "execution", lambda _: approved)
     monkeypatch.setattr(worker, "_authorized", AsyncMock(return_value=authorized))
-    run = AsyncMock(return_value=Mock(state=state))
+
+    async def slow_build(*args: Any, **kwargs: Any) -> Mock:
+        await asyncio.sleep(0)
+        return Mock(state="REVIEW")
+
+    run = AsyncMock(
+        side_effect=slow_build if state == "TIMEOUT" else None, return_value=Mock(state=state)
+    )
     publish, fail = Mock(), Mock()
     monkeypatch.setattr(worker, "run_graph_build", run)
     monkeypatch.setattr(worker, "publish_review", publish)
@@ -158,4 +173,4 @@ async def test_dispatch(
     await worker._dispatch("kb", job, approved)
     assert publish.called == published
     assert run.called == authorized
-    assert fail.called != authorized
+    assert fail.called == (not authorized or state == "TIMEOUT")
