@@ -12,6 +12,8 @@ import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { GraphHistory } from "./GraphHistory";
+import { GraphOverview } from "./GraphOverview";
+import { GraphTransfer } from "./GraphTransfer";
 import { GraphTypes } from "./GraphTypes";
 import { graphPath, saveGraphSettings, validationError, type GraphSettings } from "./kb-graph";
 
@@ -86,6 +88,9 @@ function GraphWorkspace({ id, editable }: { id: string; editable: boolean }) {
             void query.refetch().then((result) => { if (result.isSuccess) save.reset(); });
           }} />
       ) : <div className="min-w-0 space-y-4">
+        <GraphOverview id={id} revision={query.data?.revision ?? data.revision} />
+        {editable && <GraphTransfer key={JSON.stringify([id, data.revision, data.display_revision])}
+          id={id} current={data} dirty={dirty || save.isPending || conflict} onApply={change} />}
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id="graph-mode" label={t("knowledgeBases.graph.mode")} width="md" options={modes}
             disabled={disabled} value={data.config.mode} onValueChange={(mode) => change({ ...data, config: { ...data.config, mode } })} />

@@ -21,11 +21,33 @@ async function setupGraph(page: Page, options: { conflict?: boolean; readOnly?: 
     : { revision: 3, display_revision: 1, config, display: { roles: [] } };
   const requests: string[] = [];
   const changes: Record<string, unknown>[] = [];
+  const scenario = { stale: false, countsVisible: true, previews: [] as Record<string, unknown>[] };
+  await page.route("**/api/knowledge-bases?**", (route) => route.fulfill({ json: apiEnvelope({
+    items: [kb, { ...kb, id: "kb-b", name: "ナレッジベース B" }], total: 2, offset: 0, limit: 50, has_next: false,
+  }) }));
   await page.route("**/api/knowledge-bases/kb-a**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
     if (path.includes("/graph/")) requests.push(req.method());
+    if (path.endsWith("/overview")) return ok({
+      published: options.initial ? null : { build_id: "build-a", generation: 2, config_revision: 2, published_at: now,
+        document_count: 2, node_count: scenario.countsVisible ? 12 : null, edge_count: scenario.countsVisible ? 0 : null },
+      active_build: null, document_count: 3, ready_count: 3, added_count: 1, removed_count: 0, changed_count: 1,
+      change_reasons: options.initial ? [] : ["MEMBERSHIP", "CONTENT", "CONFIG"], publication: "automatic",
+    });
+    if (path.endsWith("/config/export")) return ok({ config, display: { roles: [] } });
+    if (path.endsWith("/config/preview")) {
+      scenario.previews.push(req.postDataJSON());
+      return ok({
+        update: { expected_revision: scenario.stale ? 4 : 3, expected_display_revision: 1,
+          config: { ...config, publication: "manual", entity_types: [{ ...config.entity_types[0], name: "部署" },
+            { id: "entity-b", name: "担当者", description: null, examples: [] }] }, display: { roles: [] } },
+        changed_fields: ["publication", "entity_types"],
+        entity_types: { added: ["担当者"], removed: [], changed: ["部署"] },
+        relation_types: { added: [], removed: [], changed: [] },
+      });
+    }
     if (path.endsWith("/config")) {
       if (req.method() === "PUT") {
         const body = req.postDataJSON();
@@ -54,7 +76,7 @@ async function setupGraph(page: Page, options: { conflict?: boolean; readOnly?: 
   await page.route("**/api/documents**", (route) => route.fulfill({ json: apiEnvelope({ items: [], total: 0, offset: 0, limit: 25 }) }));
   await page.goto("/knowledge-bases/kb-a");
   await expect(page.getByRole("heading", { level: 1, name: kb.name })).toBeVisible();
-  return { root: page.getByTestId("knowledge-base-graph-settings"), requests, changes };
+  return { root: page.getByTestId("knowledge-base-graph-settings"), requests, changes, scenario };
 }
 
 test("Graph の型と色を版付きで保存し、履歴と切り替えても編集を保つ", { tag: "@responsive" }, async ({ page }) => {
@@ -141,4 +163,54 @@ test("保存の権限が失われた場合は共通の権限エラー画面に�
   await root.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("この機能を利用する権限がありません")).toBeVisible();
   await expect(root).toHaveCount(0);
+});
+
+test("公開中の版と変更点を併記し、別の KB の設定は確認して編集にだけ反映する", { tag: "@responsive" }, async ({ page }) => {
+  const { root, changes, scenario } = await setupGraph(page);
+  await root.locator("summary").first().click();
+  await expect(root.getByText("第 2 版を公開中")).toBeVisible();
+  await expect(root.getByText(/追加 1 件、除外 0 件、更新 1 件/)).toBeVisible();
+  await expect(root.getByText("0 件", { exact: true })).toBeVisible();
+  await root.locator("summary").filter({hasText: "設定の取り込みと書き出し"}).click();
+  await root.locator("#graph-transfer").click();
+  await page.getByRole("option", { name: "コピー元のナレッジベース" }).click();
+  await root.locator("#graph-copy-source").click();
+  await expect(page.getByRole("option", { name: "ナレッジベース A" })).toHaveCount(0);
+  await page.getByRole("option", { name: "ナレッジベース B" }).click();
+  await root.getByRole("button", { name: "変更点を確認" }).click();
+  await expect(root.getByText(/追加 1 件 担当者/)).toBeVisible();
+  await expectNoPageOverflow(page);
+  expect(scenario.previews).toEqual([{ source_knowledge_base_id: "kb-b" }]);
+  await root.getByRole("button", { name: "編集画面に反映" }).click();
+  expect(changes).toHaveLength(0);
+  await expect(root.getByRole("textbox", { name: /型の名前/ }).first()).toHaveValue("部署");
+  await expect(root.getByText(/編集内容を保存するか破棄/)).toBeVisible();
+  await root.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(root.getByText("Graph の設定を保存しました。")).toBeVisible();
+  expect(changes).toMatchObject([{ expected_revision: 3, expected_display_revision: 1, config: { publication: "manual" } }]);
+});
+
+test("非公開の件数は不明と表示し、JSON の構文エラーと版の競合では設定を変えない", async ({ page }) => {
+  const { root, scenario, changes } = await setupGraph(page);
+  scenario.countsVisible = false;
+  await root.locator("summary").first().click();
+  await expect(root.getByText("不明", { exact: true })).toHaveCount(2);
+  await root.locator("summary").filter({hasText: "設定の取り込みと書き出し"}).click();
+  const download = page.waitForEvent("download");
+  await root.getByRole("button", { name: "保存済みの設定を書き出す" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("graph-settings.json");
+  const input = root.locator("#graph-settings-file");
+  await input.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{") });
+  const preview = root.getByRole("button", { name: "変更点を確認" });
+  await preview.click();
+  await expect(root.getByText(/JSON の形式とファイル/)).toBeVisible();
+  expect(scenario.previews).toHaveLength(0);
+  scenario.stale = true;
+  await input.setInputFiles(await file.path());
+  await preview.click();
+  await expect(root.getByText(/確認中に設定が更新/)).toBeVisible();
+  await expect(root.getByRole("button", { name: "編集画面に反映" })).toHaveCount(0);
+  expect(scenario.previews).toMatchObject([{ settings: { config: { schema_version: 1 }, display: { roles: [] } } }]);
+  expect(changes).toHaveLength(0);
 });
