@@ -13,6 +13,7 @@ import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
+import { GraphReviewNotice, isOutdatedReview } from "./GraphReviewNotice";
 import { GraphInspection } from "./GraphInspection";
 import { graphCost, GraphUsage } from "./GraphUsage";
 import { graphPath, graphPost, type Build } from "./kb-graph";
@@ -111,11 +112,17 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
     <ListSkeleton rows={3} /></TimedLoadingState>;
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.historyError")} onRetry={() => void query.refetch()} />;
   const { items, total } = query.data;
+  const outdated = action.variables?.operation === "publish" && isOutdatedReview(action.error);
+  const candidate = outdated && items.find((row) => row.build_id === action.variables?.buildId && canPublish(row));
   return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] justify-items-start gap-3">
-    <Button type="button" variant="secondary" icon={RefreshCw} loading={query.isFetching} onClick={() => void query.refetch()}>
+    <Button type="button" variant="secondary" icon={RefreshCw} loading={query.isFetching} onClick={() => {
+      if (action.isError) action.reset();
+      void query.refetch();
+    }}>
       {t("knowledgeBases.graph.refresh")}
     </Button>
-    {action.isError && <Banner severity="danger" title={action.variables?.operation === "publish" &&
+    {candidate && <GraphReviewNotice canCancel={canCancel(candidate)} />}
+    {action.isError && !outdated && <Banner severity="danger" title={action.variables?.operation === "publish" &&
       action.error instanceof ApiError && action.error.status === 409
       ? t("knowledgeBases.graph.publishConflict") : t("knowledgeBases.graph.actionError")} />}
     {total === 0 ? <EmptyState title={t("knowledgeBases.graph.noHistory")} /> :
@@ -127,7 +134,7 @@ export function GraphHistory({ id, archived, denied, onPublished }: { id: string
             { key: "state", header: t("knowledgeBases.graph.state"), render: (row) => <>
               <StatusBadge variant={status[row.state]} icon label={t(`knowledgeBases.graph.state.${row.state}`)} />
               {(canPublish(row) || canCancel(row)) && <div className="mt-2 flex flex-wrap gap-2">
-                {canPublish(row) && <GraphInspection key={row.build_id} id={id} build={row.build_id} disabled={action.isPending} />}
+                {canPublish(row) && <GraphInspection key={row.build_id} id={id} build={row.build_id} canCancel={canCancel(row)} disabled={action.isPending} />}
                 {canPublish(row) && <Button type="button" icon={Upload} disabled={action.isPending}
                   onClick={() => void execute(row, "publish")}>{t("knowledgeBases.graph.publish")}</Button>}
                 {canCancel(row) && <Button type="button" variant="secondary" icon={X} disabled={action.isPending}
