@@ -18,6 +18,15 @@ describe("Graph の隣接の展開", () => {
     expect(combine(expand(folded, "a", result("a", "b"))).nodes.map((n) => n.id)).toEqual(["a", "b"]);
   });
 
+  it("隣接の続きを開いても前のページの照合値と診断情報を失わない", () => {
+    const first = expand({ base: result("a"), additions: new Map() }, "a",
+      { ...result("a", "b"), fingerprints: { a: "1", b: "2" }, elapsed_ms: 7, truncated: true, next_cursor: "more" }, "both");
+    const next = expand(first, "a",
+      { ...result("a", "c"), fingerprints: { a: "1", c: "3" }, elapsed_ms: 8, next_cursor: null }, "both", "more");
+    expect(combine(next)).toMatchObject({ fingerprints: { a: "1", b: "2", c: "3" }, elapsed_ms: 15, truncated: true });
+    expect(next.additions.get("a")?.next_cursor).toBeNull();
+  });
+
   it("展開を上限で止めても検索結果を切り詰めた扱いにはしない", () => {
     const layers = { base: result("a"), additions: new Map([["a", result("a", "b")]]) };
     const next = expand(layers, "b", result("b", ...Array.from({ length: 300 }, (_, i) => String(i))));

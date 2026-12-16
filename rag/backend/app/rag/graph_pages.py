@@ -3,11 +3,11 @@
 import contextlib
 import hmac
 import json
-from dataclasses import asdict
 from hashlib import sha256
 from itertools import chain
 
 from fastapi import HTTPException
+from fastapi.encoders import jsonable_encoder
 
 from app.clients.graph_authorized import AuthorizedGraph
 from app.rag.graph_search import search_graph
@@ -143,7 +143,7 @@ def page(
     update(payload)
     # 全件の原文を一つの JSON に複製せず、認可後の各項目を順に処理する。
     for item in chain(graph.nodes, graph.edges):
-        update(asdict(item))
+        update(jsonable_encoder(item))
     update(result.model_dump())
     digest = signature.hexdigest()
     number = 0

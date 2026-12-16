@@ -86,6 +86,10 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
     branch.nodes = merged.nodes;
     branch.edges = merged.edges;
     branch.evidence = merged.evidence;
+    branch.fingerprints = merged.fingerprints;
+    branch.elapsed_ms = merged.elapsed_ms;
+    branch.truncated = merged.truncated;
+    branch.partial = merged.partial;
     branch.paths = [...prior.paths, ...result.paths];
   }
   const additions = new Map(previous.additions).set(id, branch);

@@ -37,7 +37,7 @@ async function setupGraphSearch(page: Page) {
     });
     if (scenario.error) return route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません。"], warning_messages: [] } });
     const second = !!body.profile_id && !body.kb_ids;
-    const more = path.endsWith("/neighbors");
+    const more = path.endsWith("/neighbors") || (path.endsWith("/export") && !!body.items.n8);
     const source = { kb_id: kbs[0].id, kb_name: kbs[0].name, build_id: "build-a", evidence_ids: ["s_" + "1".repeat(64)] };
     const nodes = ["企画部", "担当者 A", "研修計画", "申請書", "運用手順", "承認者", "研修計画", "月次報告", "開催予定"].map((label, i) => ({
       ...source, id: "n" + i, label, ranks: i === 0 && body.mode === "question" ? { keyword: 1 } : {}, type_id: null, type_name: ["部署", "担当者", "資料", "資料", "資料", "担当者", "資料", "資料", "日程"][i],
@@ -54,7 +54,12 @@ async function setupGraphSearch(page: Page) {
       element_ids: ["01"], text: "企画部の担当者 A は研修計画を作成し、申請書を提出します。" },
     { id: "s_" + "2".repeat(64), kb_id: "kb-B", build_id: "build-b", document_id: "doc-B", chunk_set_id: "v2", chunk_id: "02",
       element_ids: ["02"], text: "研修計画は月次報告を参照します。" }].slice(0, second ? 2 : 1);
-    if (more && body.cursor === "continue") {
+    if (more && (body.cursor === "continue" || body.items?.n9)) {
+      // 続きのページでは最初のページだけにある点と線を返さない。
+      if (body.cursor === "continue") {
+        nodes.pop();
+        edges.pop();
+      }
       nodes.push({ ...nodes[0], id: "n9", label: "追加資料" });
       edges.push({ ...edges[0], id: "e9", target: "n9" });
     }
@@ -140,6 +145,13 @@ test("KB の中ではプロファイルを渡さずに閲覧し、隣接の展�
   await page.getByRole("button", { name: "隣接の続きを表示" }).click();
   await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
   expect(calls.at(-1)?.body).toMatchObject({ cursor: "continue", node_id: "n0" });
+  const download = root.getByRole("button", { name: "表示範囲を出力" });
+  if (!await download.isVisible()) await root.locator(".pr-graph-tools-toggle").click();
+  const downloaded = page.waitForEvent("download");
+  await download.click();
+  const data = JSON.parse(await readFile(await (await downloaded).path(), "utf8"));
+  expect(data.nodes).toEqual(expect.arrayContaining([expect.objectContaining({ id: "n8" }), expect.objectContaining({ id: "n9" })]));
+  expect(data.edges).toEqual(expect.arrayContaining([expect.objectContaining({ id: "e6" }), expect.objectContaining({ id: "e9" })]));
   if (await detail.isVisible()) await detail.click();
   await expect(page.getByRole("button", { name: "隣接の続きを表示" })).toHaveCount(0);
   await page.getByRole("button", { name: "展開を折りたたむ" }).click();
