@@ -112,7 +112,9 @@ export function combine({ base, additions }: Layers) {
   }
   for (const id of Object.keys(assessments)) {
     const layer = owners.get(id);
-    if (!layer || edges.get(id)?.evidence_ids.some((key) =>
+    const edge = edges.get(id);
+    if (!layer || !edge || [edge.source, edge.target].some((key) =>
+      layer.fingerprints?.[key] !== fingerprints[key]) || edge.evidence_ids.some((key) =>
       layer.evidence.find((ref) => ref.id === key)?.text !== evidence.get(key)?.text)) delete assessments[id];
   }
   return { ...base, assessments, description_ranges, fingerprints, elapsed_ms: elapsed, nodes: [...nodes.values()], edges: [...edges.values()], evidence: [...evidence.values()], truncated, partial };
@@ -139,8 +141,12 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
     if (!layer.description_ranges && !layer.assessments) return layer;
     const assessments = { ...layer.assessments };
     for (const key of Object.keys(assessments)) {
-      const changed = layer.edges.find((e) => e.id === key)?.evidence_ids.some((id) =>
-        originals.has(id) && layer.evidence.find((ref) => ref.id === id)?.text !== originals.get(id));
+      // 片方向の展開では端点しか返らないことがある。以前の枝を閉じても訂正前の確認を戻さない。
+      const edge = layer.edges.find((e) => e.id === key);
+      const changed = !edge || [edge.source, edge.target].some((id) =>
+        updated.has(id) && (!result.fingerprints?.[id] || result.fingerprints[id] !== layer.fingerprints?.[id]))
+        || edge.evidence_ids.some((id) =>
+          originals.has(id) && layer.evidence.find((ref) => ref.id === id)?.text !== originals.get(id));
       if (changed) delete assessments[key];
       else if (updated.has(key)) {
         const next = result.assessments?.[key];
