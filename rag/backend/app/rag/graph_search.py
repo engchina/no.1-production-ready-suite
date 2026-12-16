@@ -204,13 +204,22 @@ class _Index:
         terms = _terms(question)
         ranking = []
         matched: dict[str, int] = {}
+        # 複数の原文すべてに出る断片だけでは質問との関連を判断しない。
+        common = terms.copy() if req.mode == "question" and len(self.evidence) > 1 else set()
+        for evidence in self.evidence.values():
+            if not common:
+                break
+            if monotonic() >= deadline:
+                raise TimeoutError
+            common.intersection_update(_terms(_normalize(evidence.text)))
 
         def score(text: str) -> int:
             return len(terms & _terms(text)) + int(question in text)
 
         def matches(ref: str) -> int:
             if ref not in matched:
-                matched[ref] = score(_normalize(self.evidence[ref].text))
+                text = _normalize(self.evidence[ref].text)
+                matched[ref] = len((terms - common) & _terms(text)) + int(question in text)
             return matched[ref]
 
         for key, node in self.nodes.items():
@@ -234,10 +243,15 @@ class _Index:
                 level = 3
             else:
                 continue
+            if level < 2:
+                node.ranks["entity"] = 1
             ranking.append((level, -overlap, key))
         keys = [key for _, _, key in sorted(ranking)]
         for rank, key in enumerate(keys, 1):
-            self.nodes[key].ranks["keyword"] = rank
+            ranks = self.nodes[key].ranks
+            ranks["keyword"] = rank
+            if "entity" in ranks:
+                ranks["entity"] = rank
         return keys
 
 
@@ -296,7 +310,8 @@ def search_graph(
     # 候補で全枠を使い切る前に、上位の起点から到達する経路にも枠を残す。
     deferred: deque[GraphPath] = deque()
     if operation == "search" and not browse and request.max_hops:
-        while len(queue) > max(1, limit // (1 + request.max_hops)):
+        direct = sum("entity" in index.nodes[key].ranks for key in seeds[:limit])
+        while len(queue) > max(1, direct, limit // (1 + request.max_hops)):
             deferred.appendleft(queue.pop())
     visits = 0
     while queue or deferred:
