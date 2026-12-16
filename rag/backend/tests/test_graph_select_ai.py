@@ -187,6 +187,8 @@ def test_profile_scope_mismatch_skips_generation(db: Mock, objects: str) -> None
         ({"candidate": _SQL.replace("= 1", "= 2")}, "start"),
         ({"candidate": _SQL + " extra"}, "plan"),
         (RuntimeError("応答不明"), "generation"),
+        (TimeoutError(), "timeout"),
+        (RuntimeError("DPY-4024: call timeout exceeded"), "timeout"),
     ],
 )
 def test_rejects_unmatched_starts_and_invalid_candidate_without_retry(
@@ -287,10 +289,42 @@ def test_capability_checks_published_build_and_profile(monkeypatch: pytest.Monke
         ]
     )
     monkeypatch.setattr(plan, "_head", head)
+    load = Mock(return_value=_graph())
+    monkeypatch.setattr(plan, "load_authorized_graph", load)
     ready = Mock(side_effect=[False, True])
     monkeypatch.setattr(plan, "_ready", ready)
     assert [plan.capable(conn, "kb") for _ in range(5)] == [False, False, False, True, False]
     assert ready.call_count == 2
+    load.assert_called_once_with(conn, knowledge_base_ids=["kb"])
+
+
+@pytest.mark.parametrize("case", ["node", "edge", "partial", "empty", "version", "other"])
+def test_capability_requires_current_authorized_types(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    from app.rag import graph_plan as plan
+
+    graph = _graph()
+    if case == "partial":
+        graph.partial = True
+    elif case == "empty":
+        graph.edges = []
+    elif case == "version":
+        graph.nodes[0].build_id = "old"
+    elif case == "node":
+        graph.nodes[0].type_id = "other"
+    elif case == "edge":
+        graph.edges[0].type_id = None
+    monkeypatch.setattr(plan, "policy_for", lambda keys: _POLICY if keys == ["kb"] else None)
+    monkeypatch.setattr(plan, "_head", lambda *_: {"build_id": "v"})
+    monkeypatch.setattr(plan, "_ready", lambda *_: True)
+    loader = Mock(return_value=graph)
+    monkeypatch.setattr(plan, "load_authorized_graph", loader)
+    reserve = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(plan, "reserve_plan_call", reserve)
+    assert not plan.capable(Mock(), "other" if case == "other" else "kb")
+    assert loader.call_count == int(case != "other")
+    reserve.assert_not_called()
 
 
 @pytest.mark.parametrize("case", ["success", "timeout", "connect"])
@@ -308,7 +342,12 @@ def test_generation_never_retries(monkeypatch: pytest.MonkeyPatch, case: str) ->
     generate = Mock(side_effect=TimeoutError() if case == "timeout" else None)
     monkeypatch.setattr(plan, "select_ai_search", generate)
     req = GraphSearchRequest(question="合成", strategy="select_ai")
-    result = asyncio.run(plan.generate(Mock(), req, _POLICY))
+    if case == "timeout":
+        with pytest.raises(TimeoutError):
+            asyncio.run(plan.generate(Mock(), req, _POLICY))
+        result = None
+    else:
+        result = asyncio.run(plan.generate(Mock(), req, _POLICY))
     connect.assert_called_once()
     if case == "connect":
         generate.assert_not_called()

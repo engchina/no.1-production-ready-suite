@@ -21,7 +21,7 @@ export type Result = {
   paths: { nodes: string[]; edges: string[] }[];
   partial: boolean; truncated: boolean; page?: number; previous_cursor?: string | null; next_cursor?: string | null;
   strategy: "keyword" | "traversal" | "browse" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
-  fallback_reason?: "budget" | "scope" | "generation" | "unavailable" | "start" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible" | null;
+  fallback_reason?: "timeout" | "budget" | "scope" | "generation" | "unavailable" | "start" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible" | null;
 };
 export type Direction = "both" | "out" | "in";
 export type Search = { cursor?: string } & (

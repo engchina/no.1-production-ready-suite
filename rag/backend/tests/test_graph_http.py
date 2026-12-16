@@ -162,7 +162,9 @@ def test_plan_only_on_explicit_profile_question(
     generate.assert_not_awaited()
 
 
-@pytest.mark.parametrize("change", ["none", "permission", "generation", "timeout", "budget"])
+@pytest.mark.parametrize(
+    "change", ["none", "permission", "generation", "timeout", "unavailable", "budget"]
+)
 def test_plan_rechecks_access(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
@@ -183,6 +185,8 @@ def test_plan_rechecks_access(
                 api, "load_authorized_graph", lambda c, **kwargs: AuthorizedGraph((), (), False)
             )
         if change == "timeout":
+            raise TimeoutError
+        if change == "unavailable":
             return None
         return SelectAIResult(
             search_graph(graph, request), "budget" if change == "budget" else None, 1
@@ -200,9 +204,13 @@ def test_plan_rechecks_access(
     assert data["strategy"] == ("select_ai" if change == "none" else "keyword")
     assert (
         data["fallback_reason"]
-        == {"none": None, "generation": "changed", "timeout": "unavailable", "budget": "budget"}[
-            change
-        ]
+        == {
+            "none": None,
+            "generation": "changed",
+            "timeout": "timeout",
+            "unavailable": "unavailable",
+            "budget": "budget",
+        }[change]
     )
     assert bool(data["nodes"]) == (change != "generation")
 

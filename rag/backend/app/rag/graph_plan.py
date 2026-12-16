@@ -8,12 +8,19 @@ from time import monotonic
 
 from pydantic import ValidationError
 
-from app.clients.graph_authorized import AuthorizedGraph, _head
+from app.clients.graph_authorized import AuthorizedGraph, _head, load_authorized_graph
 from app.clients.graph_plan_quota import reserve_plan_call
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_call_timeout import applied_call_timeout, db_call_timeout
 from app.config import get_settings
-from app.rag.graph_select_ai import SelectAIPolicy, SelectAIResult, _ready, select_ai_search
+from app.rag.graph_select_ai import (
+    SelectAIPolicy,
+    SelectAIResult,
+    _ready,
+    compatible,
+    select_ai_search,
+    timed_out,
+)
 from app.schemas.graph_search import GraphSearchRequest
 
 
@@ -44,7 +51,10 @@ def capable(conn: OracleConnectionProtocol, kb: str) -> bool:
         return False
     try:
         head = _head(conn, kb)
-        return bool(head and head["build_id"] == policy.build_id and _ready(conn, policy))
+        if not head or head["build_id"] != policy.build_id or not _ready(conn, policy):
+            return False
+        # policy_for が指定した単一の KB だけを読む。生成や料金枠の予約はしない。
+        return compatible(load_authorized_graph(conn, knowledge_base_ids=[kb]), policy)
     except Exception:
         return False
 
@@ -78,5 +88,7 @@ async def generate(
 
     try:
         return await asyncio.wait_for(asyncio.to_thread(once), seconds)
-    except Exception:
+    except Exception as exc:
+        if timed_out(exc):
+            raise TimeoutError from exc
         return None

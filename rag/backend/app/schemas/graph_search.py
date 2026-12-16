@@ -92,6 +92,7 @@ class GraphSearchResult(BaseModel):
             "disabled",
             "scope",
             "unavailable",
+            "timeout",
             "budget",
             "generation",
             "plan",
