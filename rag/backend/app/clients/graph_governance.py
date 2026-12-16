@@ -271,13 +271,14 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
                     )
                 )
         current_type = (draft or published or GraphEdit()).type_id
+        suggested = bool(edge and edge.mapping and draft and history[0].actor_uuid == MAPPING_ACTOR)
         return Governance(
             directed=directions.get(current_type, True)
             if current_type
             else (edge.directed if edge else True),
             relation_choices=relations,
             relation_label=next((t.name for t in types if t.id == current_type), edge.type_name)
-            if edge
+            if edge and not suggested
             else None,
             source_label=endpoints.get(edge.source_id) if edge else None,
             target_label=endpoints.get(edge.target_id) if edge else None,
@@ -287,9 +288,7 @@ def governance(jobs: GraphJobs, key: str, request: PublishEdit | None = None) ->
                 if t.id not in {m.source for m in config.relation_mappings}
             ],
             manual=bool(edge and edge.manual),
-            ai_suggested=bool(
-                edge and edge.mapping and draft and history[0].actor_uuid == MAPPING_ACTOR
-            ),
+            ai_suggested=suggested,
             entities_only=config.entities_only,
             merge_choices=choices,
             identifier_sources=sources,
