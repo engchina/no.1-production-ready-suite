@@ -96,3 +96,40 @@ async def test_only_initial_review_requests_explain_mismatch(
     with pytest.raises(HTTPException) as conflict:
         await routes.inspect_candidate("kb", "build")
     assert conflict.value.status_code == 409 and not hasattr(conflict.value, "code")
+
+
+@pytest.mark.parametrize("worker", [True, False])
+@pytest.mark.parametrize("manifest_change", [True, False])
+def test_input_changes_are_explained_only_for_review(
+    monkeypatch: pytest.MonkeyPatch, observed: GraphEstimate, worker: bool, manifest_change: bool
+) -> None:
+    jobs = Mock(kb_id="kb")
+    jobs.preview.return_value = observed.model_copy(update={"config_revision": 3})
+    monkeypatch.setattr(inputs, "GraphJobs", Mock(return_value=jobs))
+    row = {
+        "source_id": "d",
+        "member_id": "d",
+        "chunk_set_id": "v",
+        "fingerprint": "sha",
+        "chunk_count": 1,
+    }
+    task = {
+        "tenant_id_hash": None,
+        "config_revision": 2,
+        "expected_generation": 1,
+        "manifest_digest": "old" if manifest_change else observed.manifest_digest,
+    }
+    monkeypatch.setattr(inputs, "_fetch_one", Mock(return_value=task))
+    monkeypatch.setattr(inputs, "_fetch_all", Mock(return_value=[row]))
+    monkeypatch.setattr(inputs, "_settings", Mock(return_value=Mock(revision=2)))
+    originals = Mock(return_value=({}, []))
+    monkeypatch.setattr(inputs, "_originals", originals)
+    with pytest.raises(BuildConflict) as result:
+        inputs.load_graph_inputs(
+            Mock(),
+            knowledge_base_id="kb",
+            build_id="build",
+            lease_token="lease" if worker else None,
+        )
+    assert type(result.value) is (BuildConflict if worker else inputs.ReviewOutdated)
+    assert originals.called is not manifest_change
