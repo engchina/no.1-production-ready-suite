@@ -27,6 +27,7 @@ from app.rag import graph_run_proof
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_pages import page
 from app.rag.graph_plan import capable, generate, policy_for
+from app.rag.graph_references import ReferenceInput, ReferencePreview, preview_references
 from app.rag.graph_search import _id, search_graph
 from app.rag.input_guardrail import check_question_text
 from app.rag.observability import new_trace_id
@@ -56,6 +57,20 @@ class AnswerInput(BaseModel):
     question: str = Field(min_length=1, max_length=4096)
     source_ids: list[Annotated[str, StringConstraints(pattern=r"^s_[0-9a-f]{64}$")]] = Field(
         min_length=1, max_length=200
+    )
+
+
+@router.post("/references")
+async def references(
+    http_request: Request, request: ReferenceInput
+) -> ApiResponse[ReferencePreview]:
+    enforce_rate_limit("search", http_request)
+    return ApiResponse(
+        data=await read_or_raise(
+            lambda: preview_references(request),
+            timeout_seconds=get_settings().db_read_timeout_seconds,
+            log_label="graph_references",
+        )
     )
 
 

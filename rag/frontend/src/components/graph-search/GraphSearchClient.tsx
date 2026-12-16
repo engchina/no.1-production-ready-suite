@@ -4,7 +4,7 @@ import {
 } from "@production-ready/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Network, Search } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
@@ -88,17 +88,22 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
   const checkingDoc = !!documentId && documents.isFetching;
   const invalidDoc = !!documentId && (!documents.isSuccess ||
     !documents.data.items.some((item) => item.id === documentId));
-  const [expired, setExpired] = useState(false);
+  const [expired, setExpired] = useState<false | "references" | "export">(false);
   const [layers, setLayers] = useState<Layers>();
   const [lastSearch, setLastSearch] = useState<Operation>();
   const [pageView, setPageView] = useState<string>();
   const [baseInput, setBaseInput] = useState<Operation>();
   const [generation, setGeneration] = useState(0);
+  const revision = useRef(0);
   const search = useMutation({
     mutationFn: (input: Operation) => searchGraph(scope, input),
     retry: false,
-    onError: () => setLayers(undefined),
-    onSuccess: (result, input) => {
+    onMutate: () => revision.current,
+    onError: (_error, _input, started) => {
+      if (started === revision.current) setLayers(undefined);
+    },
+    onSuccess: (result, input, started) => {
+      if (started !== revision.current) return;
       setExpired(false);
       setShowForm(false);
       if (input.op === "search") setLastSearch(input);
@@ -118,6 +123,16 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
       }
     },
   });
+  function invalidate(reason: false | "references" | "export") {
+    // 失効や公開の前に開始した検索・隣接展開・ページ移動の応答で古い図を復元しない。
+    revision.current += 1;
+    search.reset();
+    setLayers(undefined);
+    setLastSearch(undefined);
+    setBaseInput(undefined);
+    setPageView(undefined);
+    setExpired(reason);
+  }
   const usePlan = scope.selectAi && mode === "question";
   const previous = search.variables?.op === "search" ? search.variables : lastSearch;
   const paid = previous?.op === "search" && ["vector", "hybrid", "select_ai"].includes(previous.strategy);
@@ -190,10 +205,10 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         </FieldActionRow>
       </CardContent>
     </Card>}
-    {expired && <Banner severity="warning" title={t("graph.exportFailed")} />}
+    {expired && <Banner severity="warning" title={t(expired === "references" ? "graph.references.stale" : "graph.exportFailed")} />}
     {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
-      layers && <GraphResults full={screen.full} scope={scope} onStale={() => { setLayers(undefined); setExpired(true); }} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+      layers && <GraphResults full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView}
         onPage={(cursor, view) => {
           if (baseInput && !search.isPending) {
@@ -205,6 +220,6 @@ function GraphWorkspace({ scope }: { scope: Scope }) {
         onSearch={(input) => { if (!search.isPending) search.mutate(input); }}
         onCollapse={(id) => setLayers(collapse(layers, id))} />)}
     {kb && editing && <GraphGovernance kbId={kb} item={editing.item} onClose={() => edit(undefined)}
-      onPublish={() => setLayers(undefined)} />}
+      onPublish={() => invalidate(false)} />}
   </section>;
 }

@@ -1033,3 +1033,120 @@ test("公開済みの説明を表示する際に新しい検索を行わない",
   expect(calls).toHaveLength(1);
   await expectNoPageOverflow(page);
 });
+
+async function openGraphEvidence(page: Page) {
+  await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  return page.getByRole("button", { name: "原文の参照先を確認" });
+}
+
+const preview = {
+  sources: [
+    { index: 0, file_name: "合成資料 A", section_path: "第 1 節", text: "手続は第 2 節を参照します。" },
+    { index: 1, file_name: "合成資料 A", section_path: "第 2 節", text: "提出方法は別紙を参照します。" },
+    { index: 2, file_name: "合成資料 B", section_path: "別紙", text: "申請書は担当者に提出します。" },
+  ],
+  edges: [{ source: 0, target: 1, label: "第 2 節" }, { source: 1, target: 2, label: "別紙" }],
+  unresolved: [{ source: 1, label: "付録" }], truncated: true,
+};
+
+test("原文で指定した参照を 2 段だけ開き、再確認で権限を失うと消す", { tag: "@responsive" }, async ({ page }) => {
+  const open = await openGraphEvidence(page);
+  const calls: unknown[] = [];
+  await page.route("**/api/graph/references", (route) => {
+    calls.push(route.request().postDataJSON());
+    return calls.length === 1 ? route.fulfill({ json: apiEnvelope(preview) })
+      : route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません。"] } });
+  });
+  await expect(open).toBeVisible();
+  expect(calls).toHaveLength(0);
+  await open.focus();
+  await page.keyboard.press("Enter");
+  const second = page.getByText(/原文 2 の「別紙」/);
+  await expect(second).toBeVisible();
+  expect(calls).toEqual([{ profile_id: "p-A", kb_id: "kb-A", source_id: "s_" + "1".repeat(64) }]);
+  await second.click();
+  await expect(page.getByText("申請書は担当者に提出します。")).toBeVisible();
+  await expect(page.getByText(/「付録」の参照先を確認できませんでした/)).toBeVisible();
+  await expect(page.getByText("参照経路の一部を確認できませんでした。")).toBeVisible();
+  await expectNoPageOverflow(page);
+  await page.getByRole("button", { name: "参照先を閉じる" }).click();
+  await expect(second).toHaveCount(0);
+  await open.click();
+  await expect(page.getByText(/原文の版や閲覧範囲/)).toBeVisible();
+  await expect(page.getByText(/企画部の担当者 A は/)).toHaveCount(0);
+  await expect(page.getByTestId("semantic-graph-canvas")).toHaveCount(0);
+});
+
+test("原文の参照がない場合と取得失敗を区別し、閉じた後の古い応答を捨てる", { tag: "@responsive" }, async ({ page }) => {
+  const open = await openGraphEvidence(page);
+  let calls = 0;
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => { resume = resolve; });
+  await page.route("**/api/graph/references", async (route) => {
+    calls++;
+    if (calls === 1) {
+      await paused;
+      return route.fulfill({ json: apiEnvelope(preview) });
+    }
+    if (calls === 2) return route.fulfill({ status: 500, json: { data: null, error_messages: [] } });
+    return route.fulfill({ json: apiEnvelope({ sources: [preview.sources[0]], edges: [], unresolved: [], truncated: false }) });
+  });
+  await open.click();
+  await expect.poll(() => calls).toBe(1);
+  const close = page.getByRole("button", { name: "参照先を閉じる" });
+  await close.click();
+  await open.click();
+  await expect(page.getByText(/参照先を取得できませんでした/)).toBeVisible();
+  await close.click();
+  await open.click();
+  await expect(page.getByText(/この原文に明記された参照先はありません/)).toBeVisible();
+  resume();
+  await page.getByRole("tab", { name: "詳細", exact: true }).click();
+  await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  await expect(open).toBeVisible();
+  await expect(page.getByText(/原文 2 の「別紙」/)).toHaveCount(0);
+  expect(calls).toBe(3);
+});
+
+test("原文の失効後に遅れて届いた検索結果を破棄し、次の検索だけを表示する", async ({ page }) => {
+  const open = await openGraphEvidence(page);
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => { resume = resolve; });
+  await page.route("**/api/graph/references", (route) =>
+    route.fulfill({ status: 404, json: { data: null, error_messages: ["対象がありません。"] } }));
+  await page.route("**/api/graph/search", async (route) => {
+    await paused;
+    await route.fallback();
+  }, { times: 1 });
+  const search = page.getByRole("button", { name: "検索", exact: true });
+  const sheet = await page.getByRole("dialog").isVisible();
+  if (sheet) await page.keyboard.press("Escape");
+  const sent = page.waitForRequest("**/api/graph/search");
+  await search.click();
+  await sent;
+  if (sheet) {
+    await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+    await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  }
+  await open.click();
+  const expired = page.getByText(/原文の版や閲覧範囲/);
+  await expect(expired).toBeVisible();
+  const late = page.waitForResponse("**/api/graph/search");
+  resume();
+  await (await late).finished();
+  await expect(search).toBeEnabled();
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(expired).toBeVisible();
+  const list = page.getByRole("tab", { name: "一覧", exact: true });
+  await expect(list).toHaveCount(0);
+  await search.click();
+  await expect(list).toBeVisible();
+  await expect(expired).toHaveCount(0);
+});
