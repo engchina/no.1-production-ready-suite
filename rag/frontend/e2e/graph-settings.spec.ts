@@ -835,3 +835,57 @@ test("アーカイブ後も公開済みの履歴に取消を表示しない", as
   await expect(root.getByRole("button", { name: "取り消す" })).toHaveCount(0);
   expect(calls).toEqual([]);
 });
+
+test("公開待ちの抽出内容と原文は明示して開き、再確認できなければ残さない", { tag: "@responsive" }, async ({ page }) => {
+  const { root, calls } = await setupActions(page, "REVIEW", "publish");
+  const item = {
+    title: "合成の担当部門", type_name: "部門", reason: null, excerpt: "合成の原文 A",
+    source_row: 2, source_count: 3, excerpt_truncated: true,
+  };
+  let reads = 0;
+  await page.route("**/graph/builds/candidate-a/inspection", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    reads++;
+    if (reads === 3) return route.fulfill({ status: 409, json: { data: null, error_messages: ["確認期限切れ"], warning_messages: [] } });
+    return route.fulfill({ json: apiEnvelope({
+      build_id: reads === 2 ? "changed" : "candidate-a",
+      entity_count: 21, entities: [item], relation_count: 1,
+      relations: [{ ...item, title: "担当部門 → 研修計画", reason: "endpoint_type", type_name: "担当", excerpt: "関係の原文 B" }],
+    }) });
+  });
+  await root.getByRole("tab", { name: "構築履歴" }).click();
+  const open = root.getByRole("button", { name: "抽出内容を確認" });
+  await expect(open).toBeVisible();
+  expect(reads).toBe(0);
+  await open.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "公開前の抽出内容" });
+  await expect(dialog.getByText(/全 21 件のうち先頭の 1 件/)).toBeVisible();
+  await dialog.getByText("合成の担当部門").click();
+  await expect(dialog.getByText("合成の原文 A")).toBeVisible();
+  await expect(dialog.getByText(/原文番号 2/)).toBeVisible();
+  await expect(dialog.getByText(/先頭部分だけ/)).toBeVisible();
+  await dialog.getByRole("tab", { name: /関係/ }).click();
+  await expect(dialog.getByText(/端点の型が条件/)).toBeVisible();
+  await dialog.getByText("担当部門 → 研修計画").click();
+  await expect(dialog.getByText("関係の原文 B")).toBeVisible();
+  await expectNoPageOverflow(page);
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  for (const attempt of [2, 3]) {
+    await open.click();
+    await expect(dialog.getByText(/抽出内容を確認できません|確認期限切れ/).first()).toBeVisible();
+    await expect(dialog.getByText("合成の担当部門")).toHaveCount(0);
+    expect(reads).toBe(attempt);
+    await page.keyboard.press("Escape");
+  }
+  expect(calls).toEqual([]);
+});
+
+for (const [state, role, archived] of [["REVIEW", "build", false], ["REVIEW", "publish", true], ["PUBLISHED", "publish", false]] as const) {
+  test(`公開待ちと公開権限を満たさないと抽出内容を開けない ${state} ${role} ${archived}`, async ({ page }) => {
+    const { root } = await setupActions(page, state, role, archived);
+    await root.getByRole("tab", { name: "構築履歴" }).click();
+    await expect(root.getByRole("table")).toBeVisible();
+    await expect(root.getByRole("button", { name: "抽出内容を確認" })).toHaveCount(0);
+  });
+}

@@ -555,6 +555,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_KB}/graph/builds"): _any(GRAPH_BUILD, GRAPH_PUBLISH),
     ("GET", f"{_KB}/graph/builds/{{build_id}}"): _any(GRAPH_BUILD, GRAPH_PUBLISH),
     ("POST", f"{_KB}/graph/builds"): _any(GRAPH_BUILD),
+    ("GET", f"{_KB}/graph/builds/{{build_id}}/inspection"): _any(GRAPH_PUBLISH),
     ("POST", f"{_KB}/graph/builds/{{build_id}}/publish"): _any(GRAPH_PUBLISH),
     ("POST", f"{_KB}/graph/builds/{{build_id}}/cancel"): _any(GRAPH_BUILD),
     # KB ごとの項目抽出の定義（#548）。
