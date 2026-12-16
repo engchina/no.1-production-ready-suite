@@ -694,6 +694,11 @@ class Settings(
     )
 
     # --- OCI Generative AI（埋め込み / リランク）---
+    graph_allow_unknown_cost: bool = False
+    graph_credential_name: str = ""
+    graph_generation_model: str = ""
+    graph_generation_region: GenAiRegion = DEFAULT_GENAI_REGION
+
     oci_genai_embedding_region: GenAiRegion = DEFAULT_GENAI_REGION
     oci_genai_rerank_region: GenAiRegion = DEFAULT_GENAI_REGION
     oci_genai_embedding_model: str = Field(default="cohere.embed-v4.0")

@@ -57,6 +57,7 @@ class GraphJobs:
     """KB と要求者をトランザクション内で確認する。リースの時刻には DB を使う。"""
 
     def __init__(self, conn: OracleConnectionProtocol, kb_id: str, *, write: bool = False) -> None:
+        self.created_build_id: str | None = None
         self.conn = conn
         self.kb_id = kb_id
         self.write = write
@@ -193,6 +194,7 @@ class GraphJobs:
                 "gen": current.generation,
             },
         )
+        self.created_build_id = build_id
         self._event(build_id, "QUEUED")
         return self.get(build_id)
 
