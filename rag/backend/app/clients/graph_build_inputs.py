@@ -18,7 +18,7 @@ from app.clients.oracle import (
 )
 from app.rag.graph_build_config import GraphBuildConfig
 from app.schemas.document import DocumentChunkView
-from app.schemas.graph_jobs import estimate
+from app.schemas.graph_jobs import GraphEstimate, estimate
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,39 @@ def _originals(
     if not expected or counts != expected or originals.keys() != expected.keys():
         raise BuildConflict
     return dict(originals), chunks
+
+
+class ReviewOutdated(BuildConflict):
+    """公開待ちのまま現在の対象または設定の版と一致しないことを再確認した。"""
+
+
+def _check_review(jobs: GraphJobs, build_id: str, observed: GraphEstimate) -> None:
+    # 索引作成中や確認中の取り消しは再構築が必要とは限らない。
+    if observed.blocked_document_ids:
+        return
+    latest = GraphJobs(jobs.conn, jobs.kb_id).preview()
+    if (
+        latest.blocked_document_ids
+        or latest.manifest_digest != observed.manifest_digest
+        or not latest.config_revision
+    ):
+        return
+    # 公開待ち以外や権限を失った場合に旧版の差を判別させない。
+    task = _fetch_one(
+        jobs.conn,
+        f"""SELECT b.manifest_digest,b.config_revision,b.expected_generation
+            FROM rag_kb_graph_builds b
+            JOIN rag_knowledge_bases k ON k.knowledge_base_id=b.knowledge_base_id
+            WHERE b.knowledge_base_id=:kb AND b.build_id=:id AND b.state='REVIEW'
+              AND k.status='ACTIVE' AND {_oracle_knowledge_base_access_predicate_sql(alias="k")}""",
+        _with_tenant_bind({"kb": jobs.kb_id, "id": build_id}),
+    )
+    if task and (
+        latest.manifest_digest != task["manifest_digest"]
+        or latest.config_revision > _int_value(task["config_revision"])
+        or latest.generation > _int_value(task["expected_generation"])
+    ):
+        raise ReviewOutdated
 
 
 def load_graph_inputs(
@@ -93,6 +126,8 @@ def load_graph_inputs(
         available=True,
     )
     if not snapshot.can_start or snapshot.manifest_digest != task["manifest_digest"]:
+        if lease_token is None:
+            _check_review(jobs, build_id, snapshot)
         raise BuildConflict
     expected = {
         (str(r["source_id"]), str(r["chunk_set_id"])): _int_value(r["chunk_count"])
@@ -116,5 +151,7 @@ def load_graph_inputs(
         or current.generation != snapshot.generation
         or current.manifest_digest != snapshot.manifest_digest
     ):
+        if lease_token is None:
+            _check_review(jobs, build_id, current)
         raise BuildConflict
     return GraphInputs(tenant, versions, chunks, settings.config)
