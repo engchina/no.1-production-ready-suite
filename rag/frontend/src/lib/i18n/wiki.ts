@@ -172,7 +172,7 @@ export const wikiJa = {
   "wiki.graph.to": "関係の終点",
   "wiki.graph.zoomIn": "拡大",
   "wiki.graph.zoomOut": "縮小",
-  "wiki.graph.fitView": "全体表示",
+  "wiki.graph.fitView": "図全体を収める",
   "wiki.graph.layout.label": "配置",
   "wiki.graph.layout.force": "力学",
   "wiki.graph.layout.hierarchy": "階層",

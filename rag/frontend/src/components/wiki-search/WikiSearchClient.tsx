@@ -14,6 +14,7 @@ import {
   PageBody,
   PageHeader,
   SelectedSources,
+  useGraphFullscreen,
   SelectField,
   TextareaField,
 } from "@production-ready/ui";
@@ -87,7 +88,9 @@ function isSearch(value: unknown): value is SearchState {
 function inputsOnly(state: SearchState): SearchState {
   return { ...initial, profileId: state.profileId, kb: state.kb, query: state.query };
 }
-export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string }) {
+export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: string; kbName?: string }) {
+  const screen = useGraphFullscreen();
+  const [showQuestion, setShowQuestion] = useState(false);
   const auth = useAuth();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -177,6 +180,7 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
     // 始めた処理の経過を終える読み出しが走らない。
     if (!scope.id || noKbs || isSearching || (manual && (!available.isSuccess || !state.query.trim()))) return;
     void client.invalidateQueries({ queryKey: ["wiki-explorer", scope, state.query.trim() ? "search" : "docs"], refetchType: "none" });
+    if (screen.full) setShowQuestion(false);
     patch({ submitted: state.query.trim(), root: "", selectedUnit: "", offset: 0, appliedKb: state.kb,
       ...(scope.kind === "profile" && scope.kb !== state.kb ? { items: [] } : {}) });
     recordNext.current = manual;
@@ -313,9 +317,10 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
         />
       </div>
     ) : undefined;
+  const scopeName = manual ? profiles.data?.items.find((item) => item.id === profileId)?.name : kbName;
   const inputs = (
     <div className="space-y-3">
-      {manual && (
+      {manual && !screen.full && (
         <div className="flex flex-wrap items-center gap-2">
           {/* ナレッジベースの範囲はプロファイルを狭める条件なので、プロファイルの欄のすぐ右に置く（#6132）。 */}
           <div className="min-w-0 flex-1 basis-60 sm:max-w-[var(--searchable-field-max-width)]">
@@ -412,9 +417,16 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
     );
   }
   return (
-    <section className="space-y-3">
+    <section {...screen.attributes} aria-label={t("nav.wikiSearch")} className="space-y-3">
+      {screen.full && (
+        <div className="pr-graph-screen-bar">
+          <strong className="truncate">{scopeName}</strong>
+          {manual && <Button variant="secondary" size="sm" aria-expanded={showQuestion} onClick={() => setShowQuestion(!showQuestion)}>{t("nav.wikiSearch")}</Button>}
+          {screen.action}
+        </div>
+      )}
       {/* ナレッジベース詳細は図の上の欄でナレッジベースの中を検索する（#5922）。質問の欄は Wiki 検索だけ。 */}
-      {manual && (
+      {manual && (!screen.full || showQuestion) && (
         <Card>
           <CardContent className="pt-3">{inputs}</CardContent>
         </Card>
@@ -438,10 +450,12 @@ export function WikiWorkspace({ knowledgeBaseId }: { knowledgeBaseId?: string })
           </CardContent>
         </Card>
       ) : showResults ? (
-        <div ref={resultsRef} className="scroll-mt-24 space-y-3">
+        <div ref={resultsRef} className="wiki-screen-results scroll-mt-24 space-y-3">
           {/* 処理の経過は、RAG 検索と同じく結果の上の同じ場所に、実行中も終わった後も出す（#6247）。 */}
-          {processView}
+          {(!screen.full || showQuestion || processRunning) && processView}
           <WikiExplorer
+            full={screen.full}
+            fullscreenAction={!screen.full && screen.action}
             key={JSON.stringify([scope, run, state.submitted])}
             scope={scope}
             kbs={availableKbs}

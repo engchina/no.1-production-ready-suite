@@ -115,3 +115,20 @@
     grid-template-columns: minmax(0, 1fr) minmax(22rem, 26rem);
   }
 }
+
+[data-graph-screen] .wiki-screen-results,
+[data-graph-screen] .wiki-screen-results > :has(> .wiki-explorer-shell) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+[data-graph-screen] .wiki-explorer-split[data-view="graph"] > .wiki-explorer-detail {
+  margin-bottom: 0.75rem;
+}
+@media (max-height: 44rem), (width < 48rem) {
+  [data-graph-screen]:has(.pr-graph-surface) .wiki-selected-footer {
+    max-height: 15svh;
+    overflow-y: auto;
+  }
+}

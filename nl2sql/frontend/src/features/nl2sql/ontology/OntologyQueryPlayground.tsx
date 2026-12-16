@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 import {
-  Tabs, TabPanel, SideSheet, useMediaQuery,
+  Tabs, TabPanel, SideSheet, useMediaQuery, useGraphFullscreen,
   apiErrorMessage,
   Button,
   Banner,
@@ -71,6 +71,7 @@ export const ONTOLOGY_SCHEMA_REFRESH_PLAYGROUND = "ontology-playground";
 export interface OntologyQueryPlaygroundProps {
   graph: OntologyGraph | null;
   /** サーバ検索(実際の SQL 生成と同じ ontology-context 検索)に使う profile。 */
+  profileName?: string;
   profileId?: string;
   warningsJa?: string[];
   loadState?: "not_loaded" | "loading" | "error" | "ready";
@@ -541,6 +542,7 @@ function OntologyRelationshipListPanel({
  */
 export function OntologyQueryPlayground({
   graph,
+  profileName,
   profileId = "",
   warningsJa = [],
   loadState = "ready",
@@ -578,6 +580,9 @@ export function OntologyQueryPlayground({
 
   const narrow = useMediaQuery("(width < 80rem)", false);
   const tabsId = useId();
+  const screen = useGraphFullscreen();
+  const [showQuestion, setShowQuestion] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [tab, setTab] = useState("details");
   const [returnTab, setReturnTab] = useState<string | null>(null);
@@ -628,6 +633,7 @@ export function OntologyQueryPlayground({
     switchTab("details");
     scroll.current.details = 0;
     if (tab === "details") inspectorBody.current?.scrollTo(0, 0);
+    setCollapsed(false);
     if (narrow) setSheet(true);
     if (fromList) requestAnimationFrame(() => inspectorBody.current?.focus({ preventScroll: true }));
   };
@@ -684,6 +690,7 @@ export function OntologyQueryPlayground({
     switchTab("path");
     scroll.current.path = 0;
     if (tab === "path") inspectorBody.current?.scrollTo(0, 0);
+    if (openPath) setCollapsed(false);
     if (narrow && openPath) setSheet(true);
     setGraphViewMode("grounding");
     setSelectedNodeId(nextResult.highlightNodeIds[0] ?? null);
@@ -911,7 +918,14 @@ export function OntologyQueryPlayground({
           hint={t("ontologyPlayground.emptyHint")}
         />
       ) : (
-        <div className="grid gap-3">
+        <div {...screen.attributes} aria-label={t("ontologyPlayground.title")} className="grid min-w-0 gap-3">
+          <div className="pr-graph-screen-bar">
+            {screen.full && <strong className="truncate">{profileName}</strong>}
+            {screen.full && <Button size="sm" variant="secondary" aria-expanded={showQuestion} onClick={() => setShowQuestion(!showQuestion)}>{t("ontologyPlayground.questionLabel")}</Button>}
+            {!narrow && <Button size="sm" variant="ghost" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>}
+            {screen.action}
+          </div>
+          <div className="pr-graph-question" hidden={screen.full && !showQuestion}>
           <form
             className="space-y-1.5"
             onSubmit={(event) => {
@@ -1021,8 +1035,9 @@ export function OntologyQueryPlayground({
               onSelectNode={selectNode}
             />
           ) : null}
+          </div>
           {graph ? (
-            <div className="pr-graph-workspace grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
+            <div data-collapsed={collapsed || undefined} className="pr-graph-workspace grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
               {/* oxlint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
               <section className="grid min-w-0 content-start gap-2" aria-label={t("ontologyPlayground.graphSection")}>
                 <div className="flex items-center justify-between gap-2 xl:hidden">
@@ -1033,6 +1048,7 @@ export function OntologyQueryPlayground({
                     type="button"
                     variant="secondary"
                     size="sm"
+                    hidden={screen.full}
                     onClick={() => setMobileGraphOpen((current) => !current)}
                     aria-expanded={mobileGraphOpen}
                     aria-controls="ontology-playground-graph-region"
@@ -1047,7 +1063,7 @@ export function OntologyQueryPlayground({
                 </div>
                 <div
                   id="ontology-playground-graph-region"
-                  className={mobileGraphOpen ? "block" : "hidden xl:block"}
+                  className={screen.full || mobileGraphOpen ? "block" : "hidden xl:block"}
                   data-testid="ontology-playground-graph-region"
                 >
                   <Suspense
@@ -1097,11 +1113,11 @@ export function OntologyQueryPlayground({
                 </div>
               </section>
               {narrow ? (
-                <SideSheet side="bottom" open={sheet} onClose={() => setSheet(false)} initialFocus="dialog"
+                <SideSheet inGraphScreen side="bottom" open={sheet} onClose={() => setSheet(false)} initialFocus="dialog"
                   title={t("ontologyPlayground.inspector.title")} closeLabel={t("ontologyPlayground.inspector.close")} bodyClassName="p-0">
                   {sheet && inspector}
                 </SideSheet>
-              ) : inspector}
+              ) : !collapsed && inspector}
             </div>
           ) : null}
         </div>

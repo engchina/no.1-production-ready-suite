@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Maximize, Minimize, Network, PanelRight, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Eraser, GitFork, Info, List, Network, PanelRight, Search, X } from "lucide-react";
 import type { GraphExplorerHandle } from "@production-ready/ui/graph-explorer";
 import {
   Button,
@@ -22,7 +22,6 @@ import {
   TabPanel,
   Tabs,
   staleContentClass,
-  useMediaQuery,
   usePagination,
 } from "@production-ready/ui";
 import { DataLoadFailure } from "@/components/DataLoadStates";
@@ -43,6 +42,8 @@ export interface WikiRunUpdate {
   phase: "streaming" | "done" | "error";
 }
 interface Props {
+  full: boolean;
+  fullscreenAction: ReactNode;
   scope: WikiScope;
   question: string;
   kbs: WikiKb[];
@@ -98,7 +99,7 @@ function hitMatchLabel(vectorRank: number | null | undefined, keywordRank: numbe
  *   `selection_limit`）、「関係図」と「一覧」は選んだ原文とその次の段だけを出す。関係の照会は、図（関係図・一覧）を
  *   開いている間だけ行う（検索結果のタブにいる間は呼ばない。#5966）。
  */
-export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded, onRun, processShown = false, onRetrySearch }: Props) {
+export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, picks, toggle, unpick, selectionLimit, initialSelection, onSelectUnit, initialOffset, onOffset, searchButtonBusy = false, footer, takeRecord, onRecorded, onRun, processShown = false, onRetrySearch }: Props) {
   const base = ["wiki-explorer", scope] as const;
   const searchMode = Boolean(question.trim());
   const knowledgeBase = scope.kind === "kb";
@@ -106,7 +107,6 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   const camera = useRef<GraphExplorerHandle>(null);
   const resultsListRef = useRef<HTMLUListElement>(null);
   const [narrow, setNarrow] = useState(false);
-  const wideScreen = useMediaQuery("(min-width: 768px)", false);
   const [view, setView] = useState(searchMode ? "results" : "graph");
   const [offset, setOffset] = useState(initialOffset);
   const [pageSize, setPageSize] = useState<number>(WIKI_GRAPH_SETTINGS.resultPage);
@@ -114,8 +114,6 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   const [selection, setSelection] = useState<string[]>(initialSelection ? [initialSelection] : []);
   const [inspector, setInspector] = useState(true);
   const [sheet, setSheet] = useState(false);
-  const [full, setFull] = useState(false);
-  const [fullError, setFullError] = useState(false);
   const [find, setFind] = useState("");
   const [cursor, setCursor] = useState(0);
   // 図に無いが詳細に出している原文（Wiki 検索の検索結果の行・詳細の関係の相手。図には足さない）。
@@ -140,11 +138,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
     observer.observe(panel);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    const sync = () => setFull(document.fullscreenElement === box.current);
-    document.addEventListener("fullscreenchange", sync);
-    return () => document.removeEventListener("fullscreenchange", sync);
-  }, []);
+
 
   // 最後の読み出しが記録する検索だったか（失敗の「再試行」をどちらでやり直すかを決める）。
   const recordedSearch = useRef(false);
@@ -307,14 +301,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
     onOffset(next);
     setSelection([]);
   }
-  async function toggleFull() {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await box.current?.requestFullscreen();
-    } catch {
-      setFullError(true);
-    }
-  }
+
 
   // 「一覧」はいま図にある節点（名前の順）。図を置き換えたときだけ 1 ページ目へ戻す。
   const rows = useMemo(() => wikiGraphRows(graph.state), [graph.state]);
@@ -401,9 +388,9 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
   ) : (
     <div className="grid gap-2">
       {!searchMode && sample.data && sample.data.total > 0 && (
-        <p className="text-xs text-fg-muted">{t("wiki.graph.sampleHint", { count: sample.data.documents.length, total: sample.data.total })}</p>
+        <p className="pr-graph-hint text-xs text-fg-muted">{t("wiki.graph.sampleHint", { count: sample.data.documents.length, total: sample.data.total })}</p>
       )}
-      {searchMode && <p className="text-xs text-fg-muted">{t("wiki.search.figureHint", { count: WIKI_GRAPH_SETTINGS.selectedNeighbors })}</p>}
+      {searchMode && <p className="pr-graph-hint text-xs text-fg-muted">{t("wiki.search.figureHint", { count: WIKI_GRAPH_SETTINGS.selectedNeighbors })}</p>}
       {graph.failure && <DataLoadFailure error={graph.failure.error} fallback={t("wiki.graph.expandError")} onRetry={graph.failure.retry} />}
       {found.isError && <DataLoadFailure error={found.error} fallback={t("wiki.graph.searchError")} onRetry={() => void found.refetch()} />}
       {!nodes.size && !searchMode && sample.data?.total === 0 ? (
@@ -601,7 +588,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
 
   return (
     <Card>
-      <div ref={box} className={`wiki-explorer-shell flex min-w-0 flex-col bg-surface ${full ? "h-full overflow-auto" : ""}`}>
+      <div ref={box} className={`wiki-explorer-shell flex min-w-0 flex-col bg-surface ${full ? "min-h-0 flex-1 overflow-auto" : ""}`}>
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 pt-2">
           <h2 className="font-semibold">{title}</h2>
           <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -615,9 +602,7 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
             {!narrow && !inspector && (
               <Button variant="ghost" size="sm" iconOnly icon={PanelRight} aria-label={t("wiki.search.openDetail")} onClick={() => setInspector(true)} />
             )}
-            {(wideScreen || full) && !fullError && (
-              <Button variant="ghost" size="sm" iconOnly icon={full ? Minimize : Maximize} aria-label={t(full ? "wiki.search.shrink" : "wiki.search.full")} onClick={() => void toggleFull()} />
-            )}
+            {fullscreenAction}
           </div>
         </header>
         {workingLabel && !(narrow && sheet) && !(processShown && mainQuery.isFetching) && (
@@ -664,12 +649,12 @@ export function WikiExplorer({ scope, question, kbs, picks, toggle, unpick, sele
           </div>
         )}
         {footer && (
-          <div className="shrink-0 border-t border-border bg-surface px-3 py-2.5">
+          <div className="wiki-selected-footer shrink-0 border-t border-border bg-surface px-3 py-2.5">
             {footer}
           </div>
         )}
         {narrow && (
-          <SideSheet side="bottom" open={sheet} onClose={() => setSheet(false)} initialFocus="dialog" title={t("wiki.search.detail")}
+          <SideSheet inGraphScreen side="bottom" open={sheet} onClose={() => setSheet(false)} initialFocus="dialog" title={t("wiki.search.detail")}
             closeLabel={t("wiki.search.closeDetail")} bodyClassName="p-0">
             {sheet && detail}
           </SideSheet>

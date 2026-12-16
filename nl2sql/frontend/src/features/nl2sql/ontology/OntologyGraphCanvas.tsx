@@ -370,12 +370,19 @@ function OntologyFlow({
   }, []);
   useEffect(() => {
     if (!canvasElement) return;
+    let previous: DOMRectReadOnly | undefined;
     const observer = new ResizeObserver(([entry]) => {
+      const size = entry.contentRect;
+      if (previous?.width && previous.height && size.width && size.height) {
+        const view = flow.getViewport();
+        void flow.setViewport({ ...view, x: view.x + (size.width - previous.width) / 2, y: view.y + (size.height - previous.height) / 2 });
+      }
+      previous = size;
       setCanvasVisible(entry.contentRect.width > 0 && entry.contentRect.height > 0);
     });
     observer.observe(canvasElement);
     return () => observer.disconnect();
-  }, [canvasElement]);
+  }, [canvasElement, flow]);
   const stateKey = `ontology-graph:${workspaceKey}:${graph.revision?.id ?? graph.revision_id ?? "current"}`;
   const [search, setSearch] = useWorkspaceState(`${stateKey}:search`, "");
   const [storedConceptKind, setConceptKind] = useWorkspaceState(`${stateKey}:concept`, "");
@@ -937,7 +944,7 @@ function OntologyFlow({
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       {/* ツールバーはキャンバス外(上部)に置き、フィット時にノードと重ならないようにする。
           高さはツールバーの全部品を lg（40px、タッチ端末は 44px）にそろえる（画面幅ではなく入力方式で決める。#613）。 */}
-      <div className="flex flex-wrap items-end gap-2" data-testid="ontology-graph-toolbar">
+      <div className="pr-graph-tools flex flex-wrap items-end gap-2" data-testid="ontology-graph-toolbar">
         <label className="grid min-w-0 max-w-full gap-1 text-xs text-fg-muted max-sm:w-full">{t("markdownOntology.kindFilter")}
           {/* oxlint-disable-next-line design-system/restricted-syntax -- #631: グラフに無い種類を選べない選択肢（<option disabled>）で示すため、SelectField で表せない */}
           <select aria-label={t("markdownOntology.kindFilter")} className={fieldControlClassName({ size: "lg", width: "md", className: "min-w-0" })} value={conceptKind} onChange={e=>setConceptKind(e.target.value)}>

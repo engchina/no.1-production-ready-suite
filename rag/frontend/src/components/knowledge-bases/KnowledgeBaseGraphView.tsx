@@ -4,7 +4,7 @@ import { Disclosure } from "@production-ready/ui";
 import { WikiWorkspace } from "@/components/wiki-search/WikiSearchClient";
 import { t } from "@/lib/i18n";
 
-export function KnowledgeBaseGraphView({ knowledgeBaseId }: { knowledgeBaseId: string }) {
+export function KnowledgeBaseGraphView({ knowledgeBaseId, name }: { knowledgeBaseId: string; name: string }) {
   const [open, setOpen] = useState(() => window.location.hash === "#wiki-graph");
   useEffect(() => {
     if (window.location.hash === "#wiki-graph") document.getElementById("wiki-graph")?.scrollIntoView({ block: "start" });
@@ -21,7 +21,7 @@ export function KnowledgeBaseGraphView({ knowledgeBaseId }: { knowledgeBaseId: s
     >
       {open && (
         <div id="wiki-graph">
-          <WikiWorkspace key={knowledgeBaseId} knowledgeBaseId={knowledgeBaseId} />
+          <WikiWorkspace kbName={name} key={knowledgeBaseId} knowledgeBaseId={knowledgeBaseId} />
         </div>
       )}
     </Disclosure>

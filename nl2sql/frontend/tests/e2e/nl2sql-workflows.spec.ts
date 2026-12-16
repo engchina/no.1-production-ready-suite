@@ -7498,7 +7498,17 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
   await expect(details.getByTestId("ontology-edge-details")).toHaveCount(0);
 
   const camera = () => canvas.locator(".react-flow__viewport").evaluate(el => (el as HTMLElement).style.transform);
-  await canvas.getByRole("button", { name: "グラフ全体を表示", exact: true }).click();
+  await canvas.getByRole("button", { name: "図全体を収める", exact: true }).click();
+  const fullscreen = panel.getByTestId("graph-fullscreen");
+  await fullscreen.click();
+  const expanded = page.locator("[data-graph-screen]");
+  await expect(expanded).toBeVisible();
+  await expect(expanded.getByTestId("nl2sql-sql-grounding-graph")).toBeVisible();
+  await expect(expanded.getByRole("button", { name: "SQL を実行" })).toHaveCount(0);
+  await expect.poll(() => canvas.evaluate(el => Math.abs(innerHeight - el.getBoundingClientRect().bottom))).toBeLessThan(36);
+  await fullscreen.click();
+  await expect(expanded).toHaveCount(0);
+  await expect(fullscreen).toBeFocused();
   const groundingCamera = await camera();
   if (process.env.GRAPH_ACCEPTANCE_DIR) {
     await canvas.screenshot({ path: process.env.GRAPH_ACCEPTANCE_DIR + "/sql-grounding-" + testInfo.project.name + ".png" });

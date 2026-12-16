@@ -74,6 +74,8 @@ export interface SideSheetProps {
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
+  /** ブラウザーの全画面で表示中の図に属するシート。 */
+  inGraphScreen?: boolean;
   "data-testid"?: string;
 }
 
@@ -95,6 +97,7 @@ export function SideSheet({
   children,
   className,
   bodyClassName,
+  inGraphScreen = false,
   "data-testid": testId,
 }: SideSheetProps) {
   const generatedId = useId();
@@ -208,6 +211,6 @@ export function SideSheet({
         ) : null}
       </div>
     </>,
-    document.body
+    (inGraphScreen && document.querySelector<HTMLElement>("[data-graph-screen]")) || document.body
   );
 }

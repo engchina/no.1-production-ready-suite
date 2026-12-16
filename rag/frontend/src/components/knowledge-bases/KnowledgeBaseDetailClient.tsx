@@ -116,7 +116,7 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
       <KnowledgeBaseExtractionFields knowledgeBaseId={kb.id} editable={isActive} />
 
       {/* Wiki の背景構築の指定（#4941）と、カードの最下部の Wiki の図（#5502）。 */}
-      <KnowledgeBaseWiki key={`wiki-${kb.id}`} id={kb.id} editable={isActive} />
+      <KnowledgeBaseWiki key={`wiki-${kb.id}`} id={kb.id} name={kb.name} editable={isActive} />
     </KnowledgeBaseEditor>
   );
 }

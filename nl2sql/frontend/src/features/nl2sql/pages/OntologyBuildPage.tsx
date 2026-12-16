@@ -445,6 +445,7 @@ export function OntologyBuildPage() {
               onMarkdownStateChange={handleMarkdownStateChange}
             />
             <OntologyQueryPlayground
+              profileName={selectedProfileSummary?.name}
               key={selectedProfileId}
               graph={ontologyGraph}
               profileId={selectedProfileId}

@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import { FileText, ListOrdered, Network, Play } from "lucide-react";
 
 import {
-  CopyButton,
+  CopyButton, useGraphFullscreen, useMediaQuery, SideSheet,
   Button,
   Banner,
   Disclosure,
@@ -135,27 +135,40 @@ function UnmatchedList({ values }: { values: string[] }) {
 }
 
 function SqlOntologyGroundingPanel({
+  profileName, originalQuestion,
   sqlGraph,
   profileId,
   ontologyGraph,
   notPublished = false,
 }: {
+  profileName: string;
+  originalQuestion: string;
   sqlGraph: SqlSemanticGraph | null;
   profileId: string;
   ontologyGraph?: OntologyGraph | null;
   /** 業務プロファイルに公開されたオントロジーが無く、接地確認をしていない(失敗ではない。#1168)。 */
   notPublished?: boolean;
 }) {
+  const screen = useGraphFullscreen();
+  const narrow = useMediaQuery("(width < 60rem)", false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  function showDetails() {
+    setCollapsed(false);
+    if (narrow && screen.full) setSheet(true);
+  }
   const [graphViewMode, setGraphViewMode] = useState<OntologyGraphViewMode>("grounding");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [selectedMembers, setSelectedMembers] = useState<readonly string[]>();
   // ノードと線（関係）は同じ詳細のパネルに出すので、片方を選んだら他方を外す（#1788）。
   const selectNode = (nodeId: string | null) => {
+    if (nodeId) showDetails();
     setSelectedNodeId(nodeId);
     setSelectedEdgeId(null);
   };
   const selectEdge = (edgeId: string | null, members?: readonly string[]) => {
+    if (edgeId) showDetails();
     setSelectedMembers(members);
     setSelectedEdgeId(edgeId);
     setSelectedNodeId(null);
@@ -177,6 +190,25 @@ function SqlOntologyGroundingPanel({
   ];
 
   if (!sqlGraph) return null;
+  const details = ontologyGraph && (
+    <>
+                <OntologySelectionDetailsPanel
+                  graph={ontologyGraph}
+                  node={selectedNode}
+                  edge={selectedEdge}
+                  members={selectedMembers}
+                  sqlMatches={grounding.highlightEdgeIds}
+                  onSelectEdge={selectEdge}
+                  testId="nl2sql-sql-grounding-details"
+                  emptyContent={
+                    <p className="text-sm leading-6 text-fg-muted">
+                      {t("ontologyPlayground.inspector.nodeEmpty")}
+                    </p>
+                  }
+                />
+                {erDetails ? <OntologyErDetailsPanel details={erDetails} /> : null}
+    </>
+  );
 
   return (
     <section
@@ -237,8 +269,13 @@ function SqlOntologyGroundingPanel({
             </Banner>
           ) : null}
           {/* 選んだノード・線の詳細は、オントロジー構築の接地確認と同じく、広い幅ではグラフの右、狭い幅ではグラフの上に出す（#1788）。 */}
-          <div className="@container min-w-0">
-            <div className="grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] @4xl:items-start">
+          <div {...screen.attributes} aria-label={t("nl2sql.interpretation.graphTitle")} className="@container min-w-0">
+            <div className="pr-graph-screen-bar">
+              {screen.full && <strong className="truncate" title={originalQuestion}>{profileName} · {originalQuestion}</strong>}
+              <Button size="sm" variant="ghost" onClick={() => screen.full && narrow ? setSheet(true) : setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>
+              {screen.action}
+            </div>
+            <div data-collapsed={collapsed || (screen.full && narrow) || undefined} className="pr-graph-workspace grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
               {/* oxlint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
               <div className="order-2 min-w-0 overflow-hidden @4xl:order-1" data-testid="nl2sql-sql-grounding-graph">
                 <Suspense
@@ -269,22 +306,13 @@ function SqlOntologyGroundingPanel({
                 </Suspense>
               </div>
               {/* oxlint-disable-next-line design-system/ui-tokens -- 上と同じ（図と選択の詳細の並べ替え）。 */}
-              <div className="order-1 grid min-w-0 gap-3 @4xl:order-2">
-                <OntologySelectionDetailsPanel
-                  graph={ontologyGraph}
-                  node={selectedNode}
-                  edge={selectedEdge}
-                  members={selectedMembers}
-                  sqlMatches={grounding.highlightEdgeIds}
-                  onSelectEdge={selectEdge}
-                  testId="nl2sql-sql-grounding-details"
-                  emptyContent={
-                    <p className="text-sm leading-6 text-fg-muted">
-                      {t("ontologyPlayground.inspector.nodeEmpty")}
-                    </p>
-                  }
-                />
-                {erDetails ? <OntologyErDetailsPanel details={erDetails} /> : null}
+              <div hidden={collapsed || (screen.full && narrow)} className="pr-sql-graph-detail order-1 min-w-0 space-y-3 @4xl:order-2">
+                {screen.full && narrow ? (
+                  <SideSheet inGraphScreen side="bottom" open={sheet} onClose={() => setSheet(false)}
+                    title={t("ontologyPlayground.inspector.title")} closeLabel={t("ontologyPlayground.inspector.close")}>
+                    {sheet && details}
+                  </SideSheet>
+                ) : !collapsed && details}
               </div>
             </div>
           </div>
@@ -358,6 +386,8 @@ function InterpretationArtifactPanel({
         <SqlOntologyGroundingPanel
           sqlGraph={sqlGraph}
           profileId={effectiveProfileId}
+          profileName={artifact.question.profile_name}
+          originalQuestion={artifact.question.original_question}
           ontologyGraph={artifact.ontology_graph ?? null}
           notPublished={artifact.ontology_grounding_skip_reason === "no_published_ontology"}
         />

@@ -686,12 +686,18 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     });
     // 全体を収めたまま（利用者が動かしていない）なら、画布の大きさが変わったときに収め直す（隠れていた画布が
     // 見えたとき・全画面・詳細の開閉）。
+    let previousSize = { width: container.clientWidth, height: container.clientHeight };
     cy.on("resize", () => {
+      const before = previousSize;
+      previousSize = { width: container.clientWidth, height: container.clientHeight };
       const target = edgeFit.current;
       if (target && target.view.zoom === cy.zoom() && target.view.x === cy.pan().x && target.view.y === cy.pan().y) {
         fitTo(target.ids, 1, GRAPH_OVERVIEW_MIN_ZOOM, true);
         target.view = { ...cy.pan(), zoom: cy.zoom() };
       } else if (stillFitted()) fitAll(allFitted.current?.overview);
+      else if (before.width && before.height && previousSize.width && previousSize.height) {
+        cy.panBy({ x: (previousSize.width - before.width) / 2, y: (previousSize.height - before.height) / 2 });
+      }
     });
     // 要素の増減は、反映の effect の終わりで出す（追加の batch の中で範囲を測ると、名前の大きさが決まる前の
     // 範囲が cache に残り、最初の配置が名前を含まない大きさで計算される）。
@@ -973,8 +979,10 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       return;
     }
     if (event.key === "Escape") {
-      if (menu) setMenu(null);
-      else cy.elements(":selected").unselect();
+      if (menu) {
+        event.preventDefault();
+        setMenu(null);
+      } else if (!event.currentTarget.closest("[data-graph-screen]")) cy.elements(":selected").unselect();
       return;
     }
     if (event.key === "+" || event.key === "=") { event.preventDefault(); zoomBy(1.2); }
@@ -1084,7 +1092,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
 
   return (
     <div className={cn("grid min-w-0 gap-2", className)} data-testid={testId}>
-      {(toolbar || layouts) && <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {(toolbar || layouts) && <div className="pr-graph-tools flex min-w-0 flex-wrap items-center gap-2">
         {toolbar}
         {layoutLabelsResolved && <SelectField<ExplorerLayout> id={layoutId} size="sm" width="sm" labelPlacement="inline"
           label={layoutLabelsResolved.label} value={mode} onValueChange={changeLayout} disabled={!nodes.length}
@@ -1094,7 +1102,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
           data-testid={testId ? `${testId}-layout` : undefined} />}
       </div>}
       {(legendKinds.length > 0 || presentEdgeKinds.length > 0) && (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="pr-graph-tools flex min-w-0 flex-wrap items-center gap-2">
           {legendKinds.length > 0 && (
             <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs text-fg-muted" role="group" aria-label={labels.nodeKinds} data-testid={testId ? `${testId}-node-kinds` : undefined}>
               {legendKinds.map((kind) => (
