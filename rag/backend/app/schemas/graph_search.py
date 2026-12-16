@@ -47,6 +47,7 @@ class GraphNode(_Item):
 
 class GraphEdge(_Item):
     vector_rank: int | None = None
+    manual: bool = False
     same_identity: bool = False
     peer_kb_id: str | None = None
     peer_build_id: str | None = None

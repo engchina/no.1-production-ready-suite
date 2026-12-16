@@ -1902,6 +1902,11 @@
                 "default": null,
                 "title": "Vector Rank"
               },
+              "manual": {
+                "default": false,
+                "title": "Manual",
+                "type": "boolean"
+              },
               "same_identity": {
                 "default": false,
                 "title": "Same Identity",
@@ -2341,6 +2346,11 @@
                 ],
                 "default": null,
                 "title": "Vector Rank"
+              },
+              "manual": {
+                "default": false,
+                "title": "Manual",
+                "type": "boolean"
               },
               "same_identity": {
                 "default": false,
@@ -2788,6 +2798,11 @@
                 ],
                 "default": null,
                 "title": "Vector Rank"
+              },
+              "manual": {
+                "default": false,
+                "title": "Manual",
+                "type": "boolean"
               },
               "same_identity": {
                 "default": false,
@@ -3245,6 +3260,11 @@
                 ],
                 "default": null,
                 "title": "Vector Rank"
+              },
+              "manual": {
+                "default": false,
+                "title": "Manual",
+                "type": "boolean"
               },
               "same_identity": {
                 "default": false,
@@ -3708,6 +3728,11 @@
                 ],
                 "default": null,
                 "title": "Vector Rank"
+              },
+              "manual": {
+                "default": false,
+                "title": "Manual",
+                "type": "boolean"
               },
               "same_identity": {
                 "default": false,

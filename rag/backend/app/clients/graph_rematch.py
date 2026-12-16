@@ -55,6 +55,8 @@ def _unique(graph: AuthorizedGraph) -> dict[str, tuple[Key, str, str]]:
         if counts[nodes[n.item_id]] == 1
     }
     for edge in graph.edges:
+        if edge.manual:
+            continue
         source, target = nodes[edge.source_id], nodes[edge.target_id]
         if counts[source] != 1 or counts[target] != 1:
             continue

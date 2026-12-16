@@ -7,11 +7,18 @@ from pr_backend_core.api import OffsetParams, offset_params
 from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.knowledge_graph_builds import _run
-from app.clients.graph_governance import changes, governance
+from app.clients.graph_governance import changes, create_edge, governance
 from app.clients.graph_quality import quality, sources
 from app.clients.graph_rematch import Preview, rematch
 from app.schemas.common import ApiResponse
-from app.schemas.graph_governance import Changes, Governance, ItemKey, PublishEdit, SaveEdit
+from app.schemas.graph_governance import (
+    Changes,
+    CreateEdge,
+    Governance,
+    ItemKey,
+    PublishEdit,
+    SaveEdit,
+)
 from app.schemas.graph_quality import Category, QualityPage, SourcePage
 from app.security.user_names import user_display_names
 
@@ -41,6 +48,13 @@ async def save(knowledge_base_id: str, request: SaveEdit) -> ApiResponse[Governa
         await _run(
             knowledge_base_id, lambda jobs: governance(jobs, request.item_id, request), write=True
         )
+    )
+
+
+@router.post("/edges")
+async def register_edge(knowledge_base_id: str, request: CreateEdge) -> ApiResponse[Governance]:
+    return await _names(
+        await _run(knowledge_base_id, lambda jobs: create_edge(jobs, request), write=True)
     )
 
 
