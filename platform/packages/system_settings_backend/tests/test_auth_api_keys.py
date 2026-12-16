@@ -235,6 +235,45 @@ def test_each_user_can_hold_a_limited_number_of_keys() -> None:
 # ---- 認証 --------------------------------------------------------------------------
 
 
+def test_principal_for_api_key_checks_the_current_key_without_its_secret() -> None:
+    """署名つきの URL（#6484）が、発行したキーの今の状態で利用者を組み立て直す。"""
+    service, store = _service()
+    user = _user(service, store, "searcher", "menu.search")
+    record, _ = _create(service, user)
+    expired, _ = _create(service, user, name="expired")
+    other_product, _ = _create(service, user, name="agent", products=["agent"])
+    store_records: Any = service.api_key_store
+    store_records._records[expired.key_id] = replace(
+        expired, expires_at=datetime.now(UTC) - timedelta(minutes=1)
+    )
+
+    principal, found = service.principal_for_api_key(
+        record.key_id, local_principal=_local_principal, local_enabled=False
+    )
+
+    assert (principal.user_uuid, found.key_id) == (user.user_uuid, record.key_id)
+    assert principal.session_id == f"api-key:{record.key_id}"
+    # 最後に使った日時は、キーで呼んだ MCP の呼び出しだけが変える。
+    stored = service.api_key_store.get(record.key_id)
+    assert stored is not None and stored.last_used_at is None
+    for key_id, status in (
+        ("0123456789abcdef", 401),
+        (expired.key_id, 401),
+        (other_product.key_id, 403),
+    ):
+        with pytest.raises(SecurityApiError) as denied:
+            service.principal_for_api_key(
+                key_id, local_principal=_local_principal, local_enabled=False
+            )
+        assert denied.value.status_code == status, key_id
+    service.revoke_api_key(record.key_id, actor=user)
+    with pytest.raises(SecurityApiError) as revoked:
+        service.principal_for_api_key(
+            record.key_id, local_principal=_local_principal, local_enabled=False
+        )
+    assert revoked.value.code == API_KEY_INVALID_CODE
+
+
 def test_authenticate_uses_current_role_permissions_and_records_last_used() -> None:
     service, store = _service()
     user = _user(service, store, "searcher", "menu.search")

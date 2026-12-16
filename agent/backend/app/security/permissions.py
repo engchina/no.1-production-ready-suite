@@ -313,15 +313,20 @@ def roles_for_permissions(codes: Iterable[str]) -> set[str]:
 
 # ---- API の権限 manifest ----
 
-# 公開 path。`/ready/database` は画面の DB ゲートがログイン前に使う（接続先・資格情報は返さない。
-# #325）。外部 Runtime の Binding の MCP（`/mcp/{binding_id}`）は #754 で削除した。
-PUBLIC_API_PATHS = frozenset({"/health", "/ready", "/ready/database", "/auth/login"})
 # 外部の MCP クライアントの API キー（`Authorization: Bearer prak_…`。#1874。共通の
 # `PLATFORM_API_KEYS`、使える製品に agent）で認証する path。MCP の入口だけ。ほかの API にキーを
 # 付けたら 401（画面用の Cookie / CSRF の API を機械から呼ばせない）。権限はツールごとに判定する
 # （`features/agent/mcp_server.py`）。
 MCP_API_PATH = "/mcp"
 API_KEY_API_PATHS = frozenset({MCP_API_PATH})
+# API キーで認証し、権限はツールごとに判定する操作（`POST /mcp`。認証は飛ばさない）。
+API_KEY_API_OPERATIONS = frozenset({("POST", MCP_API_PATH)})
+# 公開 path。`/ready/database` は画面の DB ゲートがログイン前に使う（接続先・資格情報は返さない。
+# #325）。外部 Runtime の Binding の MCP（`/mcp/{binding_id}`）は #754 で削除した。
+# `/mcp` が公開なのは `GET` だけ（下の `OPEN_API_OPERATIONS`）。`GET /mcp?file_token=…` は、
+# MCP の応答が返した署名つきの URL で成果物のファイルを取る（#6484。認可はトークンと、発行した
+# キーの今の状態で `mcp_server.download_run_file` が確かめる）。
+PUBLIC_API_PATHS = frozenset({"/health", "/ready", "/ready/database", "/auth/login", MCP_API_PATH})
 # ログインだけで使える（メニュー権限を要しない）path。自分の API キーの発行・一覧・削除（#1874）。
 LOGIN_ONLY_API_PATHS = frozenset({"/account/api-keys", "/account/api-keys/{key_id}"})
 AUTHENTICATED_WITHOUT_PERMISSION = frozenset({"/auth/me", "/auth/logout", "/auth/password/change"})
@@ -336,8 +341,9 @@ OPEN_API_OPERATIONS = frozenset(
         ("GET", "/auth/me"),
         ("POST", "/auth/logout"),
         ("POST", "/auth/password/change"),
-        # MCP（#1874）。キーの利用者として認証し、ツールごとに利用者の権限で判定する。
-        ("POST", MCP_API_PATH),
+        # MCP の署名つきの URL のファイルの取得（#6484）。Cookie・API キーなしで、トークンで
+        # 判定する。
+        ("GET", MCP_API_PATH),
         ("GET", "/account/api-keys"),
         ("POST", "/account/api-keys"),
         ("DELETE", "/account/api-keys/{key_id}"),
@@ -611,7 +617,7 @@ def permission_for_route(method: str, route_path: str) -> frozenset[str] | None:
     `UNCLASSIFIED_PERMISSION`（拒否）。
     """
     method = method.upper()
-    if (method, route_path) in OPEN_API_OPERATIONS:
+    if (method, route_path) in OPEN_API_OPERATIONS | API_KEY_API_OPERATIONS:
         return None
     exact = ROUTE_PERMISSIONS.get((method, route_path))
     if exact is not None:

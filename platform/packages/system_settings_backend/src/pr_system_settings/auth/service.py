@@ -1074,6 +1074,39 @@ class AuthService:
         record = self._api_key_call(lambda: self.api_key_store.get(key_id))
         if record is None or not token_matches(record, token):
             raise SecurityApiError(401, API_KEY_INVALID_MESSAGE, code=API_KEY_INVALID_CODE)
+        return self._api_key_principal(
+            record, local_principal=local_principal, local_enabled=local_enabled, touch=True
+        )
+
+    def principal_for_api_key(
+        self,
+        key_id: str,
+        *,
+        local_principal: Callable[[], Principal],
+        local_enabled: bool,
+    ) -> tuple[Principal, ApiKeyRecord]:
+        """キーの ID から、キーの今の状態で利用者を組み立てる（キーの秘密は確かめない）。
+
+        署名つきの URL（Agent の MCP のファイルの取得。#6484）のように、キーで認証した呼び出しが
+        発行した別の資格情報を読むときに、そのキーが今も有効か（削除・期限切れ・製品・利用者）を
+        確かめ直すために使う。呼び出しの回数の上限は同じく数え、最後に使った日時は変えない。
+        """
+        record = self._api_key_call(lambda: self.api_key_store.get(key_id))
+        if record is None:
+            raise SecurityApiError(401, API_KEY_INVALID_MESSAGE, code=API_KEY_INVALID_CODE)
+        return self._api_key_principal(
+            record, local_principal=local_principal, local_enabled=local_enabled, touch=False
+        )
+
+    def _api_key_principal(
+        self,
+        record: ApiKeyRecord,
+        *,
+        local_principal: Callable[[], Principal],
+        local_enabled: bool,
+        touch: bool,
+    ) -> tuple[Principal, ApiKeyRecord]:
+        key_id = record.key_id
         now = _now()
         if record.expired(now):
             raise SecurityApiError(401, API_KEY_EXPIRED_MESSAGE, code=API_KEY_INVALID_CODE)
@@ -1086,10 +1119,11 @@ class AuthService:
                 code=API_KEY_PRODUCT_FORBIDDEN_CODE,
             )
         self._limit_api_key_calls(record)
-        try:
-            self.api_key_store.touch_last_used(key_id, now=now)
-        except Exception:  # noqa: BLE001 - 最後に使った日時の保存は認証を止めない
-            logger.warning("security_api_key_last_used_not_saved", extra={"key_id": key_id})
+        if touch:
+            try:
+                self.api_key_store.touch_last_used(key_id, now=now)
+            except Exception:  # noqa: BLE001 - 最後に使った日時の保存は認証を止めない
+                logger.warning("security_api_key_last_used_not_saved", extra={"key_id": key_id})
         if record.owner_user_uuid == LOCAL_DEBUG_USER_UUID:
             if not local_enabled:
                 raise SecurityApiError(401, API_KEY_INVALID_MESSAGE, code=API_KEY_INVALID_CODE)
