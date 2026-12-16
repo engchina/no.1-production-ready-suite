@@ -595,6 +595,8 @@ for (const mode of ["manual", "automatic"] as const) {
     await fill();
     await review.click();
     await expect(dialog).toContainText("企画部 → 承認 → 月次報告");
+    await expect(dialog.getByRole("heading", { name: "終点の原文抜粋" })).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "関係の根拠となる原文" })).toBeVisible();
     await expect(dialog).toContainText(text);
     await dialog.getByRole("button", { name: "キャンセル" }).click();
     expect(writes).toEqual([]);

@@ -17,7 +17,7 @@ export type EdgeOptions = IdentityOptions & {
 export function edgeSummary(source: EdgeOptions, relation?: string) {
   if (!source.manual) return null;
   return [t("graph.edge.manual"), [source.source_label, relation ?? source.relation_label, source.target_label].join(" → "),
-    t("graph.evidence"),
+    t("graph.edge.proof"),
     ...(source.identifier_sources ?? []).map((s) => s.text)].filter(Boolean).join("\n");
 }
 
@@ -59,14 +59,18 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
     <p className="whitespace-pre-wrap">{edgeSummary(write.data)}</p>
     <Button variant="secondary" onClick={close}>{t("graph.edge.back")}</Button>
   </>;
+  const excerpt = to?.excerpt && <div className="space-y-1">
+    <h4 className="font-semibold">{t("graph.edge.targetExcerpt")}</h4>
+    <p>{to.excerpt}</p>
+  </div>;
   return <>
     <h4 className="font-semibold">{t("graph.edge.add")}</h4>
     {!review && <p>{t("graph.from")} · {name}</p>}
     {!targets.length || !sources.length ? <Banner severity="warning" title={t("graph.edge.empty")} /> :
       review ? <>
         <p className="font-semibold">{name} → {relation} → {to?.label}</p>
-        <p>{to?.excerpt}</p>
-        <h4 className="font-semibold">{t("graph.evidence")}</h4>
+        {excerpt}
+        <h4 className="font-semibold">{t("graph.edge.proof")}</h4>
         <p className="whitespace-pre-wrap">{evidence?.text}</p>
         <Banner severity="warning" title={t(manual ? "graph.confirmDraft" : "graph.edge.confirmLive")} />
       </> : <>
@@ -79,14 +83,14 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
             value: n.item_id, label: targets.some((other) => other.item_id !== n.item_id && other.label === n.label)
               ? [n.label, n.excerpt].filter(Boolean).join(" · ") : n.label,
           }))]} />
-        {to && <p className="text-fg-muted">{to.excerpt}</p>}
+        {excerpt}
         {types.length ? <SelectField id="edge-type" width="full" label={t("graph.edge.type")} disabled={!to || !compatible.length} value={kind} onValueChange={setKind}
           options={[{ value: "", label: t("graph.edge.pickType") }, ...compatible.map((type) => ({ value: type.id, label: type.name }))]} /> :
           <TextField id="edge-label" width="full" label={t("graph.edge.name")} maxLength={256}
             value={kind} onChange={(event) => setKind(event.target.value)} />}
         {to && types.length > 0 && !compatible.length &&
           <Banner severity="warning" title={t("graph.edge.incompatible")} />}
-        <SelectField id="edge-source" width="full" label={t("graph.evidence")} value={proof} onValueChange={setProof}
+        <SelectField id="edge-source" width="full" label={t("graph.edge.proof")} value={proof} onValueChange={setProof}
           options={[{ value: "", label: t("graph.edge.pickSource") }, ...sources.map((s, i) => ({
             value: s.source_id, label: t("graph.edge.excerpt", { index: i + 1, text: Array.from(s.text).slice(0, 60).join("") }),
           }))]} />
