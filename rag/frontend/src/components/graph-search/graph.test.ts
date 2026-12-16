@@ -115,3 +115,27 @@ it("確認の取り消しや条件の変更を折りたたんだ後に復元し�
   const changed = expand(base, "a", { ...layer, evidence: [{ ...layer.evidence[0], text: "別の文" }], assessments: {} });
   expect(publishedAssessment(combine(collapse(changed, "a")), edge)).toBeUndefined();
 });
+
+it.each(["a", "b"])("端点 %s だけの訂正でも古い関係の確認と条件を全ての枝から外す", (id) => {
+  const layer = result("a", "b", "c", "d");
+  const edge = { ...layer.nodes[0], id: "ab", source: "a", target: "b", evidence_ids: ["ref"] };
+  layer.edges = [edge, { ...edge, id: "cd", source: "c", target: "d" }];
+  layer.evidence = [{ id: "ref", kb_id: "a", build_id: "1", document_id: "d", chunk_id: "c", chunk_set_id: "cs", element_ids: [], text: "条件" }];
+  layer.fingerprints = { a: "a1", b: "b1", c: "c1", d: "d1", ab: "ab1", cd: "cd1" };
+  const review = { status: "verified" as const, condition: { source_id: "ref", start: 0, end: 2 } };
+  layer.assessments = { ab: review, cd: review };
+  const layers = { base: layer, additions: new Map([["c", layer]]) };
+  const branch = result(id);
+  branch.fingerprints = { [id]: id + "1" };
+  expect(combine(expand(layers, id, branch)).assessments?.ab).toEqual(review);
+  branch.nodes[0].label = "訂正後";
+  branch.fingerprints = { [id]: id + "2" };
+  expect(combine({ base: layer, additions: new Map([[id, branch]]) }).assessments).toEqual({ cd: review });
+  const next = expand(layers, id, branch, id === "a" ? "in" : "out");
+  const folded = collapse(next, id);
+  for (const state of [next, folded, collapse(folded, "c")]) {
+    const merged = combine(state);
+    expect(publishedAssessment(merged, edge)).toBeUndefined();
+    expect(merged.assessments).toEqual({ cd: review });
+  }
+});
