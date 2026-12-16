@@ -9323,7 +9323,7 @@ class OracleClient:
                                 _oracle_knowledge_base_access_predicate_sql()
                             ),
                         ),
-                        _knowledge_base_binds(updated),
+                        _with_tenant_bind(_knowledge_base_binds(updated)),
                     )
             return _to_knowledge_base_detail(updated)
 
@@ -9362,7 +9362,7 @@ class OracleClient:
                 """,
                     knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(),
                 ),
-                _knowledge_base_binds(archived),
+                _with_tenant_bind(_knowledge_base_binds(archived)),
             )
             return _to_knowledge_base_detail(archived)
 
