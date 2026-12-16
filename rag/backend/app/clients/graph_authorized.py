@@ -1,7 +1,7 @@
 """公開中の各 KB を現在読める原文で絞る。順位付けや経路探索にはこの結果だけを渡す。"""
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from itertools import groupby
@@ -168,6 +168,7 @@ def _rows(
     remaining: int,
     node_ids: Sequence[int] = (),
     review: bool = False,
+    after: tuple[int, int] | None = None,
 ) -> list[dict[str, object]]:
     # 権限を持つ所属文書から正本を求める。複製が複数あっても原文の行を増やさない。
     clauses, binds = _classification_where(filters)
@@ -179,6 +180,11 @@ def _rows(
                 "COLUMNS (doc_id VARCHAR2(256) PATH '$')) files WHERE files.doc_id=d.document_id)"
             )
             binds[key] = filters[key]
+    # 続きの条件は全出典の可視性を確認した後にだけ適用する。
+    resume = ""
+    if after:
+        resume = "AND (item_id>:last_id OR (item_id=:last_id AND seq>:last_seq))"
+        binds["last_id"], binds["last_seq"] = after
     kind = "edge" if edge else "node"
     endpoints = joins = ""
     if edge:
@@ -272,7 +278,7 @@ def _rows(
         LEFT JOIN readable r ON r.document_id=e.doc AND r.chunk_set_id=e.ver AND r.chunk_id=e.cid
         WHERE g.knowledge_base_id=:kb AND g.build_id=:job
         )
-        SELECT * FROM checked WHERE visible_count=ref_count
+        SELECT * FROM checked WHERE visible_count=ref_count {resume}
         ORDER BY item_id,seq FETCH FIRST :row_limit ROWS ONLY""",
         _with_tenant_bind({"kb": kb, "job": build, "row_limit": remaining, **binds}),
     )
@@ -319,9 +325,26 @@ def _read(
     original: bool = False,
     previous_build: str | None = None,
 ) -> AuthorizedGraph:
+    # 管理系の単一 KB 読み取りは追加配分をせず、一度で完結する。
+    stream = _projection(
+        connection, kb, filters, budget, original=original, previous_build=previous_build
+    )
+    return next(graph for graph in stream if graph is not None)
+
+
+def _projection(
+    connection: OracleConnectionProtocol,
+    kb: str,
+    filters: Mapping[str, str],
+    budget: _Budget,
+    *,
+    original: bool = False,
+    previous_build: str | None = None,
+) -> Iterator[AuthorizedGraph | None]:
     head = _head(connection, kb)
     if not head:
-        return AuthorizedGraph((), (), True)
+        yield AuthorizedGraph((), (), True)
+        return
     settings = _settings(head)
     roles = settings.display.for_types(settings.config)
     # 再構築前でも、残っている型の表示だけは最新版に合わせる。
@@ -346,17 +369,28 @@ def _read(
     for edge in (False, True):
         if budget.remaining <= 0:
             break
-        rows = _rows(
-            connection,
-            kb,
-            build,
-            filters,
-            edge=edge,
-            remaining=budget.remaining,
-            node_ids=tuple(nodes),
-            review=original,
-        )
-        budget.remaining -= len(rows)
+        rows: list[dict[str, object]] = []
+        after = None
+        while budget.remaining > 0:
+            batch = _rows(
+                connection,
+                kb,
+                build,
+                filters,
+                edge=edge,
+                remaining=budget.remaining,
+                node_ids=tuple(nodes),
+                review=original,
+                after=after,
+            )
+            rows.extend(batch)
+            budget.remaining -= len(batch)
+            if budget.remaining:
+                break
+            # 別の KB が使わなかった分だけ次の出典から再開する。版と出典の照合は分割しない。
+            yield None
+            if budget.remaining:
+                after = (_int_value(batch[-1]["item_id"]), _int_value(batch[-1]["seq"]))
         for key, group in groupby(rows, lambda r: _int_value(r["item_id"])):
             items = list(group)
             row = items[0]
@@ -455,8 +489,9 @@ def _read(
         or current["build_id"] != head["build_id"]
         or current.get("edit_count") != head.get("edit_count")
     ):
-        return AuthorizedGraph((), (), True)
-    return AuthorizedGraph(tuple(nodes.values()), tuple(edges), False)
+        yield AuthorizedGraph((), (), True)
+        return
+    yield AuthorizedGraph(tuple(nodes.values()), tuple(edges), False)
 
 
 def load_authorized_graph(
@@ -467,20 +502,44 @@ def load_authorized_graph(
     max_evidence_rows: int = 2000,
 ) -> AuthorizedGraph:
     """呼び出し側がプロファイルと要求の積集合を渡す。空なら検索範囲を拡げない。"""
-    nodes: list[AuthorizedNode] = []
-    edges: list[AuthorizedEdge] = []
-    partial = False
-    budget = _Budget(max_evidence_rows)
-    for kb in dict.fromkeys(knowledge_base_ids):
-        if budget.remaining <= 0:
-            break
-        try:
-            graph = _read(connection, kb, filters or {}, budget)
-        except (ValueError, RuntimeError):
-            # 壊れた設定や出典を含む KB だけを外す。権限条件を外して再試行しない。
-            partial = True
-            continue
-        nodes.extend(graph.nodes)
-        edges.extend(graph.edges)
-        partial |= graph.partial
-    return AuthorizedGraph(tuple(nodes), tuple(edges), partial or budget.remaining <= 0)
+    # 順序が異なる画面・回答・MCP で読取範囲を揃える。余りも同じ順に配る。
+    keys = sorted(set(knowledge_base_ids))
+    budgets = {kb: _Budget(0) for kb in keys}
+    streams = {kb: _projection(connection, kb, filters or {}, budgets[kb]) for kb in keys}
+    graphs: dict[str, AuthorizedGraph] = {}
+    remaining = max_evidence_rows
+    active = keys
+    paused: set[str] = set()
+    while active:
+        share, extra = divmod(max(0, remaining), len(active))
+        # 枠より KB が多い場合は、未読の KB を追加配分より優先する。
+        pending: list[str] = []
+        waiting: list[str] = []
+        for index, kb in enumerate(active):
+            budget = budgets[kb]
+            budget.remaining = share + int(index < extra)
+            if not budget.remaining:
+                if extra:
+                    waiting.append(kb)
+                    continue
+                if kb not in paused:
+                    graphs[kb] = AuthorizedGraph((), (), True)
+                    continue
+            remaining -= budget.remaining
+            try:
+                graph = next(streams[kb])
+            except (ValueError, RuntimeError):
+                # 壊れた設定や出典を含む KB だけを外す。権限条件を外して再試行しない。
+                graph = AuthorizedGraph((), (), True)
+            remaining += budget.remaining
+            if graph is None:
+                paused.add(kb)
+                pending.append(kb)
+            else:
+                graphs[kb] = graph
+        active = waiting + pending
+    return AuthorizedGraph(
+        tuple(node for kb in keys for node in graphs[kb].nodes),
+        tuple(edge for kb in keys for edge in graphs[kb].edges),
+        remaining <= 0 or any(graph.partial for graph in graphs.values()),
+    )
