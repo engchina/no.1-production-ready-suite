@@ -29,6 +29,7 @@ export const graphJa = {
   "graph.quality.note.missing_evidence": "根拠の原文が不足している項目",
   "graph.quality.note.isolated": "ほかのエンティティとつながっていない項目",
   "graph.quality.note.pending": "訂正の下書きや再構築後に確認が必要な項目",
+  "graph.edge.suggested": "AI が提案した関係の型です。まだ確定していません。原文と両端の対象を確認してください。",
   "graph.edge.manual": "手動で追加した関係",
   "graph.edge.add": "関係を追加",
   "graph.edge.back": "始点の訂正に戻る",

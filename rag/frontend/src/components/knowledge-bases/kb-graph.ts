@@ -31,6 +31,9 @@ export type Build = {
   config_revision: number;
   state: "QUEUED" | "RUNNING" | "CANCELLING" | "REVIEW" | "PUBLISHED" | "FAILED" | "CANCELLED" | "STALE";
   attempt: number;
+  relation_mapping_status?: "NOT_REQUESTED" | "NO_CANDIDATES" | "PROPOSED" | "NO_MATCH" | "FAILED" | "REDACTED";
+  relation_mapping_calls?: 0 | 1;
+  relation_mapping_proposed?: number | null;
   actor_display_name: string | null;
   created_at: string;
   started_at: string | null;

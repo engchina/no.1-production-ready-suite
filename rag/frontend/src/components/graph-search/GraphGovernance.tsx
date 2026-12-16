@@ -113,7 +113,7 @@ function Editor({ data, name, url, reload, onPublish }: {
     close={() => setAdding(false)} reload={reload} onPublish={onPublish} />;
   const relation = source.types.find((type) => type.id === value.type_id)?.name;
   const summary = edgeSummary(source, relation);
-  if (source.manual && (!source.source_label || !source.target_label || !source.relation_label ||
+  if ((source.manual || source.ai_suggested) && (!source.source_label || !source.target_label || (source.manual && !source.relation_label) ||
     (value.type_id && !relation) || !source.identifier_sources?.length)) {
     return <Banner severity="warning" title={t("graph.edge.unavailable")} />;
   }

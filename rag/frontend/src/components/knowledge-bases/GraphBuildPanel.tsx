@@ -16,6 +16,7 @@ type Estimate = {
   config_revision: number;
   generation: number;
   manifest_digest: string;
+  relation_mapping_max_calls?: 0 | 1;
   policy_digest: string | null;
   extraction_model: string | null;
   embedding_model: string | null;
@@ -27,6 +28,7 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
   id: string; settings: GraphSettings; onStarted: () => void;
 }) {
   const cache = useQueryClient();
+  const [mappingConsent, setMappingConsent] = useState<string | null>(null);
   const [consent, setConsent] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ["kb-graph-estimate", id, settings.revision],
@@ -39,19 +41,26 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
   });
   const start = useMutation({
     retry: false,
-    mutationFn: ({ request_key, config_revision, generation, manifest_digest, policy_digest }: Estimate & { request_key: string }) =>
-      graphPost<Build>(id, "builds", { request_key, config_revision, generation, manifest_digest, policy_digest, accept_unknown_cost: true }),
+    mutationFn: ({ request_key, config_revision, generation, manifest_digest, policy_digest, relation_mapping_max_calls }: Estimate & { request_key: string }) =>
+      graphPost<Build>(id, "builds", {
+        request_key, config_revision, generation, manifest_digest, policy_digest, accept_unknown_cost: true,
+        ...(relation_mapping_max_calls === 1 && { accept_relation_mapping: true }),
+      }),
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: ["kb-graph-history", id] });
       toast.success(t("knowledgeBases.graph.accepted"));
       onStarted();
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) setConsent(null);
+      if (error instanceof ApiError && error.status === 409) {
+        setConsent(null);
+        setMappingConsent(null);
+      }
     },
   });
   const refresh = () => {
     start.reset();
+    setMappingConsent(null);
     setConsent(null);
     void cache.invalidateQueries({ queryKey: ["kb-graph-settings", id] });
     void query.refetch();
@@ -62,6 +71,8 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
   const data = query.data;
   const stale = data.config_revision !== settings.revision || (start.error instanceof ApiError && start.error.status === 409);
   const reason = data.blocking_reason ?? (!data.can_start || !data.policy_digest ? "WORKER_UNAVAILABLE" : null);
+  const needsMapping = data.relation_mapping_max_calls === 1;
+  const mappingChecked = mappingConsent === data.request_key;
   const checked = consent === data.request_key;
   const { config } = settings;
   const summary = [
@@ -90,10 +101,18 @@ export function GraphBuildPanel({ id, settings, onStarted }: {
             onChange={(event) => setConsent(event.target.checked ? data.request_key : null)} />
           {t("knowledgeBases.graph.consent")}
         </label>
+        {needsMapping && <div className="space-y-2">
+          <Banner severity="warning" title={t("knowledgeBases.graph.mappingNotice")} />
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={mappingChecked} disabled={query.isFetching || start.isPending}
+              onChange={(event) => setMappingConsent(event.target.checked ? data.request_key : null)} />
+            {t("knowledgeBases.graph.mappingConsent")}
+          </label>
+        </div>}
         {start.isError && <Banner severity="danger" title={t("knowledgeBases.graph.startError")} />}
       </>}
     <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" icon={Play} disabled={!checked || stale || !!reason || query.isFetching} loading={start.isPending}
+      <Button type="button" icon={Play} disabled={!checked || (needsMapping && !mappingChecked) || stale || !!reason || query.isFetching} loading={start.isPending}
         onClick={() => start.mutate(data)}>{t("knowledgeBases.graph.start")}</Button>
       <Button type="button" icon={RefreshCw} variant="secondary" disabled={start.isPending} loading={query.isFetching}
         onClick={refresh}>{t("knowledgeBases.graph.recheck")}</Button>

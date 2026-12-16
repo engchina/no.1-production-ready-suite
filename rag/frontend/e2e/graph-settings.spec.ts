@@ -82,14 +82,14 @@ async function setupGraph(page: Page, options: { conflict?: boolean; readOnly?: 
 async function setupActions(page: Page, state = "QUEUED") {
   const { root } = await setupGraph(page);
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { state, hidden: false, incomplete: false, error: 0, reason: "", revision: 3 };
+  const scenario = { state, mapping: undefined as 0 | 1 | undefined, redacted: false, hidden: false, incomplete: false, error: 0, reason: "", revision: 3 };
   await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.split("/graph/")[1];
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
     if (req.method() === "POST") calls.push({ path, body: req.postDataJSON() });
     if (path === "estimates") return ok({
-      document_count: 3, ready_count: scenario.reason === "INCOMPLETE" ? 2 : 3, blocked_document_ids: [],
+      relation_mapping_max_calls: scenario.mapping, document_count: 3, ready_count: scenario.reason === "INCOMPLETE" ? 2 : 3, blocked_document_ids: [],
       config_revision: scenario.revision, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
       extraction_model: "model-extract-a", embedding_model: "model-embed-b", estimated_amount: null,
       input_characters: 12345, can_start: !scenario.reason, blocking_reason: scenario.reason || null,
@@ -104,6 +104,7 @@ async function setupActions(page: Page, state = "QUEUED") {
     }
     if (path.endsWith("/publish")) scenario.state = "PUBLISHED";
     const build = { build_id: "candidate-a", state: scenario.state, created_at: "2026-06-15T00:00:00Z", config_revision: 3,
+      ...(scenario.mapping && { relation_mapping_status: scenario.redacted ? "REDACTED" : "PROPOSED", relation_mapping_proposed: 2, relation_mapping_calls: 1 }),
       attempt: 1, actor_uuid: "actor-a", actual_amount: null, currency: null, started_at: null, finished_at: null, error_code: null };
     return ok(req.method() === "POST" ? build : { items: [build], total: 1 });
   });
@@ -284,6 +285,48 @@ test("構築設定が未保存なら確認要求も送らない", async ({ page 
   await build.click();
   await expect(root.getByText(/構築設定の変更を保存/)).toBeVisible();
   expect(calls).toEqual([]);
+});
+
+test("関係の型の提案には別途同意し、再確認で同意を取り直す", { tag: "@responsive" }, async ({ page }) => {
+  const { root, scenario, calls, build, start, check } = await setupActions(page, "PUBLISHED");
+  scenario.mapping = 1;
+  await build.click();
+  const extra = root.getByRole("checkbox", { name: /最大 1 回モデルを呼び出す/ });
+  await expect(root.getByText(/最大 24 件/)).toBeVisible();
+  await check.check();
+  await expect(start).toBeDisabled();
+  await extra.check();
+  await expect(start).toBeEnabled();
+  await root.getByRole("button", { name: "対象を再確認" }).click();
+  await expect(check).not.toBeChecked();
+  await expect(extra).not.toBeChecked();
+  await extra.check();
+  await expect(start).toBeDisabled();
+  expect(calls.some((call) => call.path === "builds")).toBe(false);
+  await check.check();
+  await start.click();
+  await expect(root.getByText("追加呼び出し 1 回・提案 2 件")).toBeVisible();
+  expect(calls.filter((call) => call.path === "builds").map((call) => call.body)).toEqual([
+    expect.objectContaining({ accept_unknown_cost: true, accept_relation_mapping: true }),
+  ]);
+  await expectNoPageOverflow(page);
+  scenario.redacted = true;
+  await root.getByRole("button", { name: "履歴を更新" }).click();
+  await expect(root.getByText(/原文または閲覧権限/)).toBeVisible();
+  await expect(root.getByText("追加呼び出し 1 回", { exact: true })).toBeVisible();
+  await expect(root.getByText("提案あり")).toHaveCount(0);
+  await expect(root.getByText(/提案 2 件/)).toHaveCount(0);
+});
+
+test("追加呼び出しがない場合は提案への同意を送らない", async ({ page }) => {
+  const { root, scenario, calls, build, start, check } = await setupActions(page);
+  scenario.mapping = 0;
+  await build.click();
+  await check.check();
+  await expect(root.getByRole("checkbox", { name: /最大 1 回モデルを呼び出す/ })).toHaveCount(0);
+  await start.click();
+  await expect(root.getByText("待機中")).toBeVisible();
+  expect(calls.find((call) => call.path === "builds")!.body).not.toHaveProperty("accept_relation_mapping");
 });
 
 test("準備不足や競合を検出すると再確認まで開始できない", async ({ page }) => {
