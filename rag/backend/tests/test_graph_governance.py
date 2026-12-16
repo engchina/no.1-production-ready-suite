@@ -216,3 +216,50 @@ async def test_history_shows_names_and_omits_deleted_accounts(
     assert response.data
     assert [item.actor_display_name for item in response.data.history] == ["管理者", None]
     assert "actor_uuid" not in response.model_dump_json()
+
+
+def test_implicit_owner_retained_explicit_null_splits(
+    db: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from dataclasses import replace
+
+    owner = replace(_node(), item_id=2)
+    key = _id(owner, "n", 2)
+    db.visible.return_value = {"edit_json": {"merge_into": key}}
+    details = store.governance(db.jobs, db.key)
+    assert details.published and not details.published.merge_into
+    monkeypatch.setattr(
+        store, "_read", Mock(return_value=AuthorizedGraph((_node(), owner), (), False))
+    )
+    monkeypatch.setattr(store, "_not_representative", Mock())
+    for edit, expected in [(GraphEdit(name="訂正"), key), (GraphEdit(merge_into=None), None)]:
+        action = SaveEdit(
+            build_id="b",
+            item_id=db.key,
+            expected_revision=0,
+            expected_publication="manual",
+            edit=edit,
+        )
+        store.governance(db.jobs, db.key, action)
+        assert json.loads(db.insert.call_args.args[2]["payload"])["merge_into"] == expected
+
+
+def test_cannot_merge_edge_into_an_entity(db: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.clients.graph_authorized import AuthorizedEdge
+
+    edge = AuthorizedEdge("kb", "合成 KB", "b", 3, None, None, _node().evidence, 1, 1)
+    monkeypatch.setattr(
+        store, "_read", Mock(return_value=AuthorizedGraph((_node(),), (edge,), False))
+    )
+    key = _id(edge, "e", 3)
+    action = SaveEdit(
+        build_id="b",
+        item_id=key,
+        expected_revision=0,
+        expected_publication="manual",
+        edit=GraphEdit(merge_into=db.key),
+    )
+    with pytest.raises(BuildConflict):
+        store.governance(db.jobs, key, action)
+    db.insert.assert_not_called()

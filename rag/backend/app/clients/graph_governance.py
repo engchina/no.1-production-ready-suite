@@ -77,7 +77,7 @@ def _check_merge(jobs: GraphJobs, key: str, edit: GraphEdit, original: Authorize
     ):
         raise BuildConflict
     if not edit.merge_into:
-        _all_nodes(jobs, base.build_id, len(nodes))
+        _not_representative(jobs, base.build_id, key)
         return
     target = nodes.get(edit.merge_into)
     if (
@@ -88,18 +88,22 @@ def _check_merge(jobs: GraphJobs, key: str, edit: GraphEdit, original: Authorize
         or any(n.merge_into == key for n in graph.nodes)
     ):
         raise BuildConflict
-    _all_nodes(jobs, base.build_id, len(nodes))
+    _not_representative(jobs, base.build_id, key)
 
 
-def _all_nodes(jobs: GraphJobs, build: str, visible: int) -> None:
-    # 読み取れない実体からの既存の統合を、見えている範囲だけで上書きしない。
-    count = _fetch_one(
+def _not_representative(jobs: GraphJobs, build: str, key: str) -> None:
+    # 認可済みの部分だけを見て、非公開の項目から参照されている代表を付け替えない。
+    conflict = _fetch_one(
         jobs.conn,
-        """SELECT COUNT(*) AS n FROM rag_kb_graph_nodes
-        WHERE knowledge_base_id=:kb AND build_id=:job""",
-        {"kb": jobs.kb_id, "job": build},
+        """SELECT 1 AS in_use FROM (
+           SELECT edit_json, ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY revision DESC) AS rn
+           FROM rag_kb_graph_edits
+           WHERE knowledge_base_id=:kb AND build_id=:job AND item_kind='n' AND state='PUBLISHED'
+        ) WHERE rn=1 AND JSON_VALUE(edit_json,'$.merge_into')=:owner_key
+        FETCH FIRST 1 ROW ONLY""",
+        {"kb": jobs.kb_id, "job": build, "owner_key": key},
     )
-    if not count or _int_value(count["n"]) != visible:
+    if conflict:
         raise BuildConflict
 
 

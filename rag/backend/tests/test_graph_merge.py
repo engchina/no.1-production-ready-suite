@@ -57,7 +57,7 @@ def test_validate_target_again_at_publication(case: str, monkeypatch: pytest.Mon
     active = replace(graph, nodes=(a, b, c))
     monkeypatch.setattr(store, "_read", Mock(return_value=active))
     monkeypatch.setattr(
-        store, "_fetch_one", Mock(return_value={"n": 4 if case == "restricted" else 3})
+        store, "_fetch_one", Mock(return_value={"in_use": 1} if case == "restricted" else None)
     )
     edit = GraphEdit(merge_into={"self": key, "unknown": _id(a, "n", 9)}.get(case, owner))
     if case == "allowed":
