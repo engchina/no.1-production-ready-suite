@@ -94,8 +94,8 @@ class TypeProjection(BaseModel):
         return {item.type_id for item in items} == set(expected)
 
 
-class SelectAIPolicy(BaseModel):
-    """管理側で対応を確認した一つの公開版とプロパティグラフの設定。"""
+class GraphPlanPolicy(BaseModel):
+    """Select AI の出力形式と DB の辞書で照合する設定。"""
 
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
     enabled: bool = False
@@ -105,6 +105,24 @@ class SelectAIPolicy(BaseModel):
     vertex_label: _Identifier
     edge_label: _Identifier
     id_column: _Identifier
+    max_hops: int = Field(default=2, ge=1, le=2)
+    binding: SourceBinding | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @classmethod
+    def from_json(cls, raw: str) -> Self:
+        # 同じキーの後勝ちで管理者の指定を消さない。照合の省略はキー自体がない場合だけ。
+        def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+            values = dict(pairs)
+            if len(pairs) != len(values) or ("binding" in values and values["binding"] is None):
+                raise ValueError("設定の重複または空の対応指定があります。")
+            return values
+
+        return cls.model_validate(json.loads(raw, object_pairs_hook=unique))
+
+
+class SelectAIPolicy(GraphPlanPolicy):
+    """管理側で対応を確認した一つの公開版とプロパティグラフの設定。"""
+
     knowledge_base_id: str = Field(min_length=1)
     build_id: str = Field(min_length=1)
     node_type_id: str | None = Field(
@@ -114,8 +132,6 @@ class SelectAIPolicy(BaseModel):
         default=None, min_length=1, exclude_if=lambda value: value is None
     )
     projection: TypeProjection | None = Field(default=None, exclude_if=lambda value: value is None)
-    max_hops: int = Field(default=2, ge=1, le=2)
-    binding: SourceBinding | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_types(self) -> Self:
@@ -132,14 +148,7 @@ class SelectAIPolicy(BaseModel):
 
 
 def parse_policy(raw: str) -> SelectAIPolicy:
-    # 同じキーの後勝ちで管理者の指定を消さない。照合の省略はキー自体がない場合だけ。
-    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
-        values = dict(pairs)
-        if len(pairs) != len(values) or ("binding" in values and values["binding"] is None):
-            raise ValueError("設定の重複または空の対応指定があります。")
-        return values
-
-    return SelectAIPolicy.model_validate(json.loads(raw, object_pairs_hook=unique))
+    return SelectAIPolicy.from_json(raw)
 
 
 class TraversalPlan(BaseModel):
@@ -156,7 +165,7 @@ class SelectAIResult:
     model_calls: int
 
 
-def parse_plan(sql: str, policy: SelectAIPolicy) -> TraversalPlan | None:
+def parse_plan(sql: str, policy: GraphPlanPolicy) -> TraversalPlan | None:
     """単一の GRAPH_TABLE、整数起点、ラベル付き片方向、起点を含む有界探索に限定する。"""
     if len(sql) > 8192 or not sql.isascii():
         return None
@@ -187,7 +196,7 @@ def parse_plan(sql: str, policy: SelectAIPolicy) -> TraversalPlan | None:
     )
 
 
-def _ready(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool:
+def _ready(connection: OracleConnectionProtocol, policy: GraphPlanPolicy) -> bool:
     binding = policy.binding
     # 利用者が指定したオブジェクトや、別の表が混ざるプロファイルは使わない。
     # 辞書ビューの結合を一度に展開すると、ハードパースだけで照合の上限を超え得る。

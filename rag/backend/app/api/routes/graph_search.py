@@ -24,6 +24,7 @@ from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag import graph_run_proof
+from app.rag.graph_citations import CitationQuestion, CitationResult, ManualCitation, citations
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_pages import page
 from app.rag.graph_plan import capable, generate, policy_for
@@ -694,3 +695,19 @@ async def export_kb_graph(
     knowledge_base_id: str, request: ExportScope
 ) -> ApiResponse[GraphSearchResult]:
     return await _export(request, knowledge_base_id)
+
+
+@router.post("/citations")
+async def search_citations(
+    http_request: Request, request: ManualCitation | CitationQuestion
+) -> ApiResponse[CitationResult]:
+    enforce_rate_limit("search", http_request)
+    settings = get_settings()
+    timeout = settings.db_read_timeout_seconds
+    if isinstance(request, CitationQuestion):
+        timeout += settings.graph_select_ai_timeout_seconds
+    return ApiResponse(
+        data=await read_or_raise(
+            lambda: citations(request), timeout_seconds=timeout, log_label="graph_citations"
+        )
+    )

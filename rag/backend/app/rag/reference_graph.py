@@ -218,6 +218,8 @@ async def walk_references(
     expired: Callable[[], bool],
     max_reads: int,
     max_chars: int,
+    *,
+    published_ids: frozenset[str] | None = None,
 ) -> Walk:
     result = Walk()
     queue = deque([(root, 0)])
@@ -238,7 +240,11 @@ async def walk_references(
             label = link.label
             edge = {"source": source.chunk_id, "label": label}
             rows = paragraph_rows(source, link, await read(source, link))
-            if not rows:
+            # 項の解決前に候補を減らすと、別の項を一意の参照先と誤認する。
+            # 一部しか公開されていない節は、途中まで読んで次の段に進まない。
+            if not rows or (
+                published_ids is not None and any(r.chunk_id not in published_ids for r in rows)
+            ):
                 result.unresolved.append(edge)
                 continue
             fresh = [r for r in rows if r.chunk_id not in seen]

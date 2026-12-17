@@ -25,6 +25,7 @@ class ReferenceInput(BaseModel):
 
 
 class ReferenceSource(BaseModel):
+    kb_id: str | None = None
     index: int
     file_name: str | None
     section_path: str | None
