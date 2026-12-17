@@ -78,7 +78,6 @@
     "date": "2026-12-17",
     "scope": "graph",
     "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "c90b5a8140c43d751b14de5a6b51d6b6708d662cb89466e31e6b862bc0ed475c",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "87ffa4e6f81ec5d4ecd94c9d4e767c3e0c93813fb01097526ca82b4c8853adb8"
     }
   },
@@ -139,10 +138,18 @@
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-dark-mobile-linux.png": "7d9010ca5c8d306ef6400ff5b5d0d635d4d767fe9e4535729e894ede682d661b",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/navigation-dark-desktop-linux.png": "b7b9ee55e2d1bf69bcd685b4e1185f32025af8408695b013256904ea44be990e",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/navigation-dark-mobile-linux.png": "d310f0f5b110683d048cb130a55b2c7960ad3499b2ffde9665c5c21231b93215",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "5ecf2e32b68ec333b7be7b414d78d4df0f74378efc5ce22f56fb2d4c177fd556",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "00a0221c3ceb740c4cb6a95496e149e8296aece2bda4a0fe287c04cf7d865d79",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "4d16e755e9ab58ea7643a522cd67b29e2e82f0b98c0177303eb4e537a9f2b916",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "bff0526177dc11798b68f1c97b15242628223ac137914be7fdd924b8487ab264"
+    }
+  },
+  {
+    "issue": 6869,
+    "date": "2026-12-17",
+    "scope": "Graph 検索のデスクトップ表示（高精細描画）",
+    "files": {
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "57b9a8c2f5518d1842d8a499889e0388ea4a2926dcb2284c975164abddd2eb19",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "c8be1ce4a542a89a0f984e7a94b1effcc524a8e190c28fe2530ea61e47137f4c"
     }
   }
 ]

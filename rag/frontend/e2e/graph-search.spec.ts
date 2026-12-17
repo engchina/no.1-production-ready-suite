@@ -2562,14 +2562,14 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
       await page.mouse.move(0, 0);
       await canvas.evaluate(waitForGraphViewport);
       // 初回の描画倍率が異なると、同じ座標でも節点と文字のテクスチャが異なる。
-      // デスクトップでは等倍の初期表示を経てから、全体が収まる従来の倍率に合わせる。
+      // 最終倍率より高い 1.2 倍で描き、拡大時の高精細な再描画が撮影と競合するのを防ぐ。
       if (!isMobile) {
         await canvas.evaluate((el) => {
           type Core = { zoom(value: number): void; center(): void; forceRender(): void };
           const host = el.firstElementChild as HTMLElement & { _cyreg?: { cy: Core } };
           const cy = host?._cyreg?.cy;
           if (!cy) throw new Error("図の描画先が見つかりません");
-          cy.zoom(1);
+          cy.zoom(1.2);
           cy.center();
           cy.forceRender();
         });
