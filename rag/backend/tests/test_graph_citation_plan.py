@@ -77,6 +77,31 @@ async def test_requires_literal_selected_heading(
     service.generate.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "資料A 第2節は対象外です。",
+        "資料A 第2節への言及があります。",
+        "資料A 第2節の2を参照してください。",
+        "資料A 第1節と資料A 第2節を参照してください。",
+    ],
+)
+async def test_forwards_full_question_and_respects_abstention(service: Mock, question: str) -> None:
+    # 意味の判定は実モデルで別途検証する。ここでは入力と見送り時の契約を確かめる。
+    service.generate.return_value = "SELECT 0 FROM DUAL"
+    result = await plan.choose(
+        "p", ["a", "b"], question, ["資料A 第1節", "資料A 第2節"], still_current=service.current
+    )
+    assert result is None
+    service.generate.assert_called_once()
+    prompt = service.generate.call_args.args[2]
+    rules, data = prompt.split("## Step 2:")
+    assert all(term in rules for term in ("取得", "一つだけ", "言及", "除外", "完全一致", "識別子"))
+    assert service.generate.return_value in rules
+    assert json.loads(data.split("質問: ")[1].splitlines()[0]) == question
+    service.conn.cursor.assert_not_called()
+
+
 async def test_uses_only_position_after_rechecking(service: Mock) -> None:
     assert await _choose(service) == 1
     service.reserve.assert_called_once()
