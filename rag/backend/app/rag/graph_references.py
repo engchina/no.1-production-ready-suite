@@ -41,11 +41,14 @@ class ReferenceEdge(Unresolved):
     target: int
 
 
-class ReferencePreview(BaseModel):
-    sources: list[ReferenceSource]
+class ReferencePath(BaseModel):
     edges: list[ReferenceEdge]
     unresolved: list[Unresolved]
     truncated: bool
+
+
+class ReferencePreview(ReferencePath):
+    sources: list[ReferenceSource]
 
 
 class _Reader(OracleClient):
