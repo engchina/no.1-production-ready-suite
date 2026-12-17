@@ -11,8 +11,7 @@ from fastapi.testclient import TestClient
 from app.api.routes import graph_search as api
 from app.rag import graph_citation_plan, graph_citation_scope
 from app.rag import graph_citations as service
-from app.rag.graph_citation_scope import Candidate
-from app.rag.graph_references import ReferencePreview
+from app.rag.graph_citation_scope import Candidate, CitationPreview, CitationSource
 from app.security.permissions import MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 
 URL = "/graph/citations"
@@ -35,7 +34,21 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
         catalog=Mock(return_value=(ROOT,)),
         choose=AsyncMock(return_value=0),
         walk=AsyncMock(
-            return_value=ReferencePreview(sources=[], edges=[], unresolved=[], truncated=False)
+            return_value=CitationPreview(
+                sources=[
+                    CitationSource(
+                        kb_id=ROOT.kb_id,
+                        source_id=ROOT.source_id,
+                        index=0,
+                        file_name=None,
+                        section_path=None,
+                        text="原文",
+                    )
+                ],
+                edges=[],
+                unresolved=[],
+                truncated=False,
+            )
         ),
     )
     monkeypatch.setattr(service, "OracleClient", lambda: Mock(_run_transaction=transaction))
@@ -119,3 +132,11 @@ def test_changed_before_response(case: Mock) -> None:
     case.catalog.side_effect = [(ROOT,), (ROOT,), ()]
     assert case.client.post(URL, json=AUTO).status_code == 404
     case.walk.assert_awaited_once()
+
+
+@pytest.mark.parametrize("request_body", [AUTO, MANUAL])
+def test_citation_source_key_is_returned(case: Mock, request_body: dict[str, Any]) -> None:
+    response = case.client.post(URL, json=request_body)
+    assert response.status_code == 200
+    source = response.json()["data"]["sources"][0]
+    assert (source["kb_id"], source["source_id"]) == (ROOT.kb_id, ROOT.source_id)
