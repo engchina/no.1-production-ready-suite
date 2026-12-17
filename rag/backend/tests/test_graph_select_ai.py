@@ -541,6 +541,7 @@ async def test_recheck_under_quota_lock(
             stage = "binding"
         else:
             assert conn.commit.called and take.called
+            assert 0 < conn.call_timeout <= 1000
             stage = "after"
         if change == stage + "_error":
             raise TimeoutError

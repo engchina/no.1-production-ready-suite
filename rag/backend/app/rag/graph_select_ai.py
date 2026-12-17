@@ -190,6 +190,8 @@ def parse_plan(sql: str, policy: SelectAIPolicy) -> TraversalPlan | None:
 def _ready(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool:
     binding = policy.binding
     # 利用者が指定したオブジェクトや、別の表が混ざるプロファイルは使わない。
+    # 辞書ビューの結合を一度に展開すると、ハードパースだけで照合の上限を超え得る。
+    # OFFSET 0 ROWS で対象を絞る副問合せの境界を残し、行数は制限しない。
     row = _fetch_one(
         connection,
         """WITH elements AS (
@@ -200,34 +202,37 @@ def _ready(connection: OracleConnectionProtocol, policy: SelectAIPolicy) -> bool
           WHERE e.graph_name=:graph_name
         ), vertex_key AS (
           SELECT v.element_name, k.column_name
-          FROM elements v JOIN user_pg_keys k
-            ON k.graph_name=:graph_name AND k.element_name=v.element_name
-          JOIN user_pg_prop_definitions d
-            ON d.graph_name=k.graph_name AND d.element_name=k.element_name
-            AND d.column_name=k.column_name AND d.property_name=:id_column
-          JOIN user_pg_label_properties lp
-            ON lp.graph_name=k.graph_name AND lp.label_name=v.label_name
-            AND lp.property_name=d.property_name AND lp.data_type='NUMBER'
+          FROM elements v
+          JOIN (SELECT element_name, column_name FROM user_pg_keys
+                WHERE graph_name=:graph_name OFFSET 0 ROWS) k
+            ON k.element_name=v.element_name
+          JOIN (SELECT element_name, column_name FROM user_pg_prop_definitions
+                WHERE graph_name=:graph_name AND property_name=:id_column OFFSET 0 ROWS) d
+            ON d.element_name=k.element_name AND d.column_name=k.column_name
+          JOIN (SELECT label_name FROM user_pg_label_properties
+                WHERE graph_name=:graph_name AND property_name=:id_column
+                  AND data_type='NUMBER' OFFSET 0 ROWS) lp ON lp.label_name=v.label_name
           WHERE v.element_kind='VERTEX' AND v.label_name=:vertex_label AND v.object_owner=USER
             AND (:vertex_object IS NULL OR
                  (v.object_name=:vertex_object AND k.column_name=:vertex_key))
             AND (SELECT COUNT(*) FROM user_pg_keys x
-                 WHERE x.graph_name=k.graph_name AND x.element_name=k.element_name)=1
+                 WHERE x.graph_name=:graph_name AND x.element_name=k.element_name)=1
         )
         SELECT a.attribute_value AS objects
-        FROM user_cloud_ai_profiles p
+        FROM (SELECT profile_id FROM user_cloud_ai_profiles
+              WHERE profile_name=:profile_name AND status='ENABLED' OFFSET 0 ROWS) p
         JOIN user_cloud_ai_profile_attributes a ON a.profile_id=p.profile_id
-        JOIN user_property_graphs g ON g.graph_name=:graph_name
-        JOIN user_objects o ON o.object_name=g.graph_name
-          AND o.object_type='PROPERTY GRAPH' AND o.status='VALID'
-        WHERE p.profile_name=:profile_name AND p.status='ENABLED'
-        AND USER=:owner_name AND SYS_CONTEXT('USERENV','CURRENT_SCHEMA')=USER
+        WHERE USER=:owner_name AND SYS_CONTEXT('USERENV','CURRENT_SCHEMA')=USER
         AND a.attribute_name='object_list'
+        AND EXISTS (SELECT 1 FROM user_property_graphs g WHERE g.graph_name=:graph_name)
+        AND EXISTS (SELECT 1 FROM user_objects o WHERE o.object_name=:graph_name
+          AND o.object_type='PROPERTY GRAPH' AND o.status='VALID')
         AND (SELECT COUNT(*) FROM elements)=2
         AND EXISTS (
             SELECT 1 FROM elements e
-            JOIN user_pg_edge_relationships r
-              ON r.graph_name=:graph_name AND r.edge_tab_name=e.element_name
+            JOIN (SELECT edge_tab_name, vertex_tab_name, vertex_col_name, edge_end, edge_col_name
+                  FROM user_pg_edge_relationships
+                  WHERE graph_name=:graph_name OFFSET 0 ROWS) r ON r.edge_tab_name=e.element_name
             JOIN vertex_key v ON v.element_name=r.vertex_tab_name
                 AND v.column_name=r.vertex_col_name
             WHERE e.element_kind='EDGE' AND e.label_name=:edge_label AND e.object_owner=USER

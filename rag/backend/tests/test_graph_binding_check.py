@@ -25,6 +25,22 @@ def test_structure_mismatch_stops_before_reservation(monkeypatch: pytest.MonkeyP
         "user_pg_elements" in sql and "user_pg_keys" in sql and "user_pg_edge_relationships" in sql
     )
     assert "user_pg_prop_definitions" in sql and "user_pg_label_properties" in sql
+    normalized = " ".join(sql.split())
+    assert "profile_name=:profile_name AND status='ENABLED'" in normalized
+    assert "FROM user_property_graphs g WHERE g.graph_name=:graph_name" in normalized
+    assert (
+        "o.object_name=:graph_name AND o.object_type='PROPERTY GRAPH' AND o.status='VALID'"
+        in normalized
+    )
+    for view in (
+        "user_pg_keys",
+        "user_pg_prop_definitions",
+        "user_pg_label_properties",
+        "user_pg_edge_relationships",
+    ):
+        assert f"FROM {view} WHERE graph_name=:graph_name" in normalized
+    assert "property_name=:id_column AND data_type='NUMBER'" in normalized
+    assert "WHERE x.graph_name=:graph_name AND x.element_name=k.element_name)=1" in normalized
     assert "DBMS_CLOUD_AI.GENERATE" not in sql
     assert (params["vertex_label"], params["edge_label"], params["id_column"]) == (
         "ITEM",
