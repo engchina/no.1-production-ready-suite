@@ -2854,7 +2854,7 @@ test("構築の 4 段は日本語だけで表示し、失敗は実際の段に�
   await phases.screenshot({ path: testInfo.outputPath("ontology-build-statuses.png") });
 });
 
-test("グラフは業務概念・属性・結合で絞り込み、検索・選択・定義詳細を利用できる", async ({ page }, testInfo) => {
+test("グラフは業務概念・属性・結合で絞り込み、検索・選択・定義詳細を利用できる @responsive", async ({ page }, testInfo) => {
   await mockApi(page); await unifiedGraphFixture(page);
   await page.goto("/ontology-build?profile=default"); await loadOntologyBuildWorkspace(page);
   const panel = await openUnifiedGraph(page);
@@ -2862,6 +2862,7 @@ test("グラフは業務概念・属性・結合で絞り込み、検索・選�
   // 旧方式の 13 種類と主要・補助の分け方は出さない（#6458）。
   await expect(category.locator("optgroup")).toHaveCount(0);
   await expect(category.locator("option")).toHaveText(["すべての種類", "業務概念", "属性", "結合"]);
+  const mobile = testInfo.project.name === "mobile-375";
   for (const kind of unifiedKinds) {
     await category.selectOption(kind);
     await expect(category).toHaveValue(kind);
@@ -2870,14 +2871,18 @@ test("グラフは業務概念・属性・結合で絞り込み、検索・選�
       await expect.poll(()=>panel.getByTestId("ontology-concept-graph-canvas").evaluate(el=>Number((el as HTMLElement).dataset.graphNodes ?? 0))).toBeGreaterThan(0);
       await panel.getByTestId("ontology-graph-search").fill(`API_${kind}`);
       await panel.getByTestId("ontology-graph-search-next").click();
-      await expect(panel.getByText(`説明_${kind}`,{exact:true}).last()).toBeVisible();
-      await panel.getByTestId("ontology-graph-search").clear();
+      if (mobile) await page.getByTestId("ontology-open-inspector").click();
+      await expect(page.getByTestId("ontology-playground-inspector").getByText(`説明_${kind}`,{exact:true}).last()).toBeVisible();
     } else {
       await panel.getByTestId("ontology-graph-search").fill("API_joins");
       await panel.getByRole("button",{name:"定義_joins",exact:true}).click();
-      await expect(panel.getByText("関係の業務説明",{exact:true}).last()).toBeVisible();
-      await panel.getByTestId("ontology-graph-search").clear();
+      await expect(page.getByTestId("ontology-playground-inspector").getByText("関係の業務説明",{exact:true}).last()).toBeVisible();
     }
+    if (mobile) {
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("ontology-playground-inspector")).toBeHidden();
+    }
+    await panel.getByTestId("ontology-graph-search").clear();
   }
   await category.selectOption("");
   await category.selectOption("property");
