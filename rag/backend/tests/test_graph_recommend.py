@@ -125,7 +125,7 @@ def test_same_location_keeps_document_and_number(case: Mock, reverse: bool) -> N
     assert [len(group) for group in payload["documents"]] == [1, 1]
     assert [
         (c["number"], c["heading"], c["text"]) for group in payload["documents"] for c in group
-    ] == [(n, headings[i], f"本文 {i}") for n, i in enumerate([1, 0] if reverse else [0, 1], 1)]
+    ] == [(n, headings[i], f"本文 {i}") for n, i in enumerate([1, 0], 1)]
 
 
 def test_same_heading_in_two_documents_of_one_kb(case: Mock) -> None:
@@ -150,19 +150,21 @@ def test_separated_sources_in_same_document_share_group(
     order = [2, 0, 1] if reverse else [1, 0, 2]
     case.data["source_ids"] = [case.ids[i] for i in order]
     # 複数の起点を同じ文書内でも文書をまたいでも維持し、未選択の参照先を足さない。
-    groups = [[1, 3], [2]]
-    choices = [[n for n in group if order[n - 1] in selected] for group in groups]
+    groups = [[1], [2, 3]]
+    model_order = [0, 2, 1]
+    choices = [[n for n in group if model_order[n - 1] in selected] for group in groups]
     case.generate.return_value = {"proposal": json.dumps({"choices": choices})}
     preview = case.client.post(PREVIEW, json=case.data).json()["data"]
     body = dict(**case.data, confirm_cost=True, token=preview["token"])
+    assert [c["source_id"] for c in preview["candidates"]] == case.data["source_ids"]
     response = case.client.post(URL, json=body)
     assert response.status_code == 200
     assert response.json()["data"]["source_ids"] == [case.ids[i] for i in order if i in selected]
     case.generate.assert_called_once()
     prompt = case.generate.call_args.args[2]["prompt"]
     payload = json.loads(prompt.removeprefix(rec._PROMPT))
-    assert [[c["number"] for c in group] for group in payload["documents"]] == [[1, 3], [2]]
-    assert payload["allowed_numbers"] == [[1, 3], [2]]
+    assert [[c["number"] for c in group] for group in payload["documents"]] == groups
+    assert payload["allowed_numbers"] == groups
 
 
 @pytest.mark.parametrize("choices", [[2, 1], [1], []])
@@ -423,3 +425,35 @@ def test_effort_change_requires_preview(case: Mock, before: str, after: str) -> 
     assert case.client.post(URL, json=body).status_code == 409
     case.reserve.assert_not_called()
     case.generate.assert_not_called()
+
+
+def test_model_numbers_are_stable_even_for_identical_passages() -> None:
+    candidates = [
+        rec.Candidate(
+            source_id=key,
+            kb_id="kb",
+            heading="見出し",
+            text=text,
+            entities=[],
+            relations=[],
+        )
+        for key, text in [("a", "短文"), ("b", "長い原文"), ("c", "短文"), ("d", "短文")]
+    ]
+    for order, groups in [
+        ([0, 1, 2, 3], [[1, 2], [3], [4]]),
+        ([3, 1, 2, 0], [[1], [2, 4], [3]]),
+    ]:
+        visible = [candidates[i] for i in order]
+        numbers, model_groups = rec._model_order(visible, groups)
+        assert [visible[i - 1].source_id for i in numbers] == ["c", "d", "b", "a"]
+        assert model_groups == [[1], [2], [3, 4]]
+
+
+def test_model_order_does_not_accept_number_from_another_document(case: Mock) -> None:
+    case.data["source_ids"] = [case.ids[1], case.ids[0], case.ids[2]]
+    preview = case.client.post(PREVIEW, json=case.data).json()["data"]
+    body = dict(**case.data, confirm_cost=True, token=preview["token"])
+    # 画面の先頭にあった文書の番号を、モデルの先頭の文書には使えない。
+    case.generate.return_value = {"proposal": '{"choices":[[3],[]]}'}
+    assert case.client.post(URL, json=body).status_code == 503
+    case.generate.assert_called_once()
