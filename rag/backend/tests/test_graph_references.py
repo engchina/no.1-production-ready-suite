@@ -68,6 +68,7 @@ def test_only_selected_source_and_two_hops(setup: tuple[TestClient, dict[str, st
     assert ROUTE_PERMISSIONS["POST", URL] == {MENU_GRAPH_SEARCH}
     data = client.post(URL, json=payload).json()["data"]
     assert [s["index"] for s in data["sources"]] == [0, 1, 2]
+    assert all("source_id" not in s for s in data["sources"])
     assert data["edges"] == [
         {"source": 0, "target": 1, "label": "第2章"},
         {"source": 1, "target": 2, "label": "参照"},

@@ -62,6 +62,7 @@ async def test_two_hops(fixture: Mock) -> None:
     ]
     result = await scope.walk("p", ["A", "B"], candidates[0])
     assert [r.kb_id for r in result.sources] == ["A", "B", "B"]
+    assert [r.source_id for r in result.sources] == [item.source_id for item in candidates]
     assert [(e.source, e.target) for e in result.edges] == [(0, 1), (1, 2)]
     assert fixture.current.await_args.args[0] == {"knowledge_base_id": "A,B"}
 
@@ -76,7 +77,8 @@ async def test_shared_source(fixture: Mock) -> None:
     assert [k for k, _ in first.origins] == ["A", "B"]
     _, source = first.origins[1]
     selected = scope.manual(candidates, "B", source)
-    assert (await scope.walk("p", ["A", "B"], selected)).sources[0].kb_id == "B"
+    first_source = (await scope.walk("p", ["A", "B"], selected)).sources[0]
+    assert (first_source.kb_id, first_source.source_id) == ("B", source)
     with pytest.raises(KeyError):
         scope.manual(candidates, "A", source)
     fixture.load.return_value = replace(
@@ -136,3 +138,15 @@ async def test_unpublished_target_stops_only_its_path(
     assert len(result.sources) == expected
     assert len(result.edges) == expected - 1
     assert [link.source for link in result.unresolved] == [expected - 1]
+
+
+async def test_truncated_body_is_not_selectable(
+    fixture: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.rag.graph_references._MAX_TEXT", 3)
+    root = scope.catalog(Mock(), ["A", "B"])[0]
+    result = await scope.walk("p", ["A", "B"], root)
+    assert result.truncated
+    assert len(result.sources) == 1
+    assert len(result.sources[0].text) == 3
+    assert result.sources[0].source_id is None
