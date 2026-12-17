@@ -1,1 +1,37 @@
-[]
+[
+  {
+    "issue": 6855,
+    "date": "2026-12-17",
+    "reason": "説明を含むカード型の選択肢の寸法を維持する",
+    "file": "platform/scripts/frontend-debt.json",
+    "hash": "0eee4890048e2922e561eee7ba075722d2c0517c348066f8b4af47ddbec306db"
+  },
+  {
+    "issue": 6855,
+    "date": "2026-12-17",
+    "reason": "説明を含むカード型の選択肢の寸法を維持する",
+    "file": "platform/scripts/frontend-debt.json",
+    "hash": "6d0f7711811d181ed10fd999bf91130618c75d7f99c0e6c66a298a5e39b31555"
+  },
+  {
+    "issue": 6855,
+    "date": "2026-12-17",
+    "reason": "説明を含むカード型の選択肢の寸法を維持する",
+    "file": "platform/scripts/frontend-debt.json",
+    "hash": "afb35df9ef516c622a2fde3e13455e13476df8493cb3d790948d7e0eb3cf2c16"
+  },
+  {
+    "issue": 6855,
+    "date": "2026-12-17",
+    "reason": "既存の参照先の強調色を維持する",
+    "file": "platform/scripts/frontend-debt.json",
+    "hash": "a788a116939f0482d808706e2baf835afbc895522c35110e4ea65456bd497f86"
+  },
+  {
+    "issue": 6855,
+    "date": "2026-12-17",
+    "reason": "既存の参照先の強調色を維持する",
+    "file": "platform/scripts/frontend-debt.json",
+    "hash": "9a918e1b07912ddd1d86abe03c9415f7323104d3af40ac3c88ebca1cfb31ccc6"
+  }
+]

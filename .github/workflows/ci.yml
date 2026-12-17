@@ -622,7 +622,11 @@ jobs:
         run: node platform/scripts/check-frontend-exceptions.mjs "$BASE_SHA"
 
       - name: Check visual approvals and report validation
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          node platform/scripts/check-ui-contracts.test.mjs
+          node platform/scripts/check-ui-contracts.mjs
           node platform/scripts/check-layout-report.test.mjs
           node platform/scripts/check-visual-approvals.mjs
 

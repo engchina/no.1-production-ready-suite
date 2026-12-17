@@ -131,6 +131,7 @@ function ActionButton({ action, menuItem = false, onInvoked }: { action: PageHea
   return (
     <Button
       {...actionLook(action.kind, menuItem)}
+      data-header-action={menuItem ? undefined : action.kind === "utility" ? "secondary" : action.kind}
       role={menuItem ? "menuitem" : undefined}
       icon={action.icon}
       iconOnly={!menuItem && !action.label}

@@ -4,13 +4,23 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-17
 ---
 
 # UI の品質の基準と確かめ方の対応表
 
 > 扱う範囲: 3 製品と共通の画面が満たす品質の基準（アクセシビリティ・操作・狭い画面・状態・文言・統一）ごとに、規則の正本・確かめ方・抜けを 1 行で対応させる表（#6302）。規則の本文は書かない（各行の正本にある）。
 > 使い方: UI の Issue を書くとき・UI の PR をレビューするときに、触る行を選んで `完了条件` と `検証結果` に書く（[ui.md](../../../docs/agents/ui.md)「UI の作業の流れ」）。月次の巡回（[ui-audit](../../scripts/ui-audit/audit.mjs)）の結果でこの表を直す。
+
+## 規約と検査の対応（#6855）
+
+[チェックリスト](./ui-checklist.json) は design-system と ux-contracts 配下の Markdown の確認欄に対応する。変更時は同じ PR で項目と検査先を更新する。
+`automated` は項目全体、`partial` は一部だけを検査する。`manual` はこの表で機械検査の対応を確認できていない項目で、人の確認を続ける。
+`node platform/scripts/check-ui-contracts.mjs` は項目の抜け・検査先の消失を調べる。検査の実行結果は ESLint・Stylelint・単体テスト・3 製品のブラウザー検査で判定する。
+
+- ボタンの役割は [操作の規約](./decisions-controls.md) と共有部品の操作種別を使う。表示名だけから破壊的操作と判定しない。
+- 色・枠・寸法の上書きは [ESLint](./button-contract.mjs) と Stylelint で検出する。動的な値や外部のスタイルは静的検査だけでは判定できない。
+- [表示の検査](../../packages/ui/e2e/button-contract.ts) はヘッダー・フォーム・削除確認の配置と高さ、枠の 4 辺、通常時の背景と文字の色を調べる。幅と高さの変化や操作中の挙動は個別の検査でも確認する。
 
 ## 確かめ方の種類
 

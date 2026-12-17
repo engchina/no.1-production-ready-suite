@@ -47,6 +47,15 @@ describe("PageHeader（lg 未満）", () => {
 
   const buttonTexts = () => Array.from(host.querySelectorAll("button")).map((button) => button.textContent);
 
+  it("ヘッダーの主操作は右端、補助操作は枠付きで、役割を検査できる", () => {
+    act(() => root.render(<PageHeader title="操作" actions={[save, back]} />));
+    const actions = Array.from(host.querySelectorAll<HTMLElement>("[data-header-action]"));
+    expect(actions.map((el) => el.dataset.headerAction)).toEqual(["secondary", "primary"]);
+    expect(actions[0].classList.contains("border-border-control")).toBe(true);
+    expect(actions[1].classList.contains("bg-accent-emphasis")).toBe(true);
+    for (const action of actions) expect(action.className).toContain("--button-height-md");
+  });
+
   it("メニューに入るのが 1 つだけなら畳まず、「一覧へ戻る」を 1 タップで押せる", () => {
     act(() => root.render(<PageHeader title="検索・回答プロファイル" actions={[back, save]} />));
     expect(host.querySelector('[data-testid="page-actions-more"]')).toBeNull();

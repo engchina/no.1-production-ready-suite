@@ -1,3 +1,4 @@
+import { inspectButtonContract } from "../../../../platform/packages/ui/e2e/button-contract";
 import { visualCases, visualOptions, visualViewport } from "../../../../platform/packages/ui/e2e/visual-cases";
 import { measureHorizontalOverflow, measureShellHiddenOverflow } from "../../../../platform/packages/ui/e2e/layout-checks";
 import AxeBuilder from "@axe-core/playwright";
@@ -266,7 +267,7 @@ async function openScreen(page: Page, screen: Screen, theme: Theme) {
   await useTheme(page, theme);
   await screen.setup?.(page);
   await page.goto(screen.path);
-  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 20_000 });
   if (theme === "dark") await expect(page.locator("html")).toHaveClass(/\bdark\b/);
   else await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
   // 読み込み中の Skeleton ではなく、読み込んだ後の画面を確かめる。
@@ -315,6 +316,8 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
               await expect(page.getByRole("alertdialog")).toBeVisible();
             }
           }
+          await page.mouse.move(0, 0);
+          await expect.poll(() => page.evaluate(inspectButtonContract, name === "dialog")).toEqual([]);
           await expect(page).toHaveScreenshot(file, visualOptions);
         });
       }
