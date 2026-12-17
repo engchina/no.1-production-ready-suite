@@ -445,3 +445,23 @@ def test_missing_proof_never_publishes(
     store.governance(db.jobs, db.key, ready)
     attach.assert_called_once_with(db.jobs, edge, cfg, proof)
     assert db.insert.call_args.args[2]["state"] == "REVIEW"
+
+
+@pytest.mark.parametrize(("strict", "directed"), [(True, True), (True, False), (False, True)])
+def test_reference_proposal_needs_strict_directed_choice(
+    db: Mock, monkeypatch: pytest.MonkeyPatch, strict: bool, directed: bool
+) -> None:
+    from dataclasses import replace
+
+    from app.rag.graph_build_config import EntityType, RelationType
+
+    cfg = GraphBuildConfig(
+        schema_version=1,
+        mode="strict" if strict else "guided",
+        entity_types=(EntityType(id="x", name="項目"),),
+        relation_types=(RelationType(id="r", name="関連", directed=directed),),
+    )
+    graph = AuthorizedGraph((_node(), replace(_node(), item_id=2)), (), False)
+    monkeypatch.setattr(store, "_read", Mock(return_value=graph))
+    monkeypatch.setattr(store, "_settings", Mock(return_value=Mock(config=cfg)))
+    assert store.governance(db.jobs, db.key).reference_suggestions is (strict and directed)

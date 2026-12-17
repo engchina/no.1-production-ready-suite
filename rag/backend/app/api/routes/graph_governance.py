@@ -10,6 +10,9 @@ from app.api.routes.knowledge_graph_builds import _run
 from app.clients.graph_governance import changes, create_edge, governance
 from app.clients.graph_quality import quality, sources
 from app.clients.graph_rematch import Preview, inspect_rematch
+from app.config import get_settings
+from app.db_read_failures import read_or_raise
+from app.rag.graph_reference_suggestions import ReferenceSuggestions, SuggestionInput, suggest
 from app.schemas.common import ApiResponse
 from app.schemas.graph_governance import (
     MAPPING_ACTOR,
@@ -60,6 +63,19 @@ async def save(knowledge_base_id: str, request: SaveEdit) -> ApiResponse[Governa
     return await _names(
         await _run(
             knowledge_base_id, lambda jobs: governance(jobs, request.item_id, request), write=True
+        )
+    )
+
+
+@router.post("/reference-suggestions")
+async def reference_suggestions(
+    knowledge_base_id: str, request: SuggestionInput
+) -> ApiResponse[ReferenceSuggestions]:
+    return ApiResponse(
+        data=await read_or_raise(
+            lambda: suggest(knowledge_base_id, request),
+            timeout_seconds=get_settings().db_read_timeout_seconds,
+            log_label="graph_reference_suggestions",
         )
     )
 

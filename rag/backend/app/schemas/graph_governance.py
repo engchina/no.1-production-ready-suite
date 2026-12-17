@@ -133,6 +133,7 @@ class Governance(BaseModel):
     kind: Literal["node", "edge"]
     manual: bool = False
     directed: bool = True
+    reference_suggestions: bool = False
     ai_suggested: bool = False
     relation_label: str | None = None
     source_label: str | None = None
