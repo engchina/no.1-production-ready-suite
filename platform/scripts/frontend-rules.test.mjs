@@ -14,7 +14,19 @@ const cwd = resolve(root, "platform");
 test("製品の直下の設定とサブディレクトリもコミット時に検査する", () => {
   const hooks = readFileSync(resolve(root, ".pre-commit-config.yaml"), "utf8");
   const pattern = new RegExp(hooks.match(/- id: frontend-lint\n(?:[^\n]+\n)*? +files: (.+)/)[1]);
-  for (const product of ["rag", "agent", "nl2sql"]) {
+  test("除外の適用範囲・否定パターン・入れ子の条件を照合する", () => {
+  const read = (input) => exceptions("agent/frontend/eslint.config.js", input);
+  const local = '{ ignores: ["**/*.js"], files: ["test/**"] }';
+  const global = '{ ignores: ["**/*.js"] }';
+  assert.equal(additions(read(local), read(global)).length, 1);
+  const keep = 'globalIgnores(["src/**/*", "!src/index.js"])';
+  assert.equal(additions(read(keep), read('globalIgnores(["src/**/*"])')).length, 1);
+  assert.equal(additions(read(keep), read('globalIgnores(["!src/index.js", "src/**/*"])')).length, 1);
+  const rule = '{ files: [["src/**", "**/*.ts"]], rules: { example: "off" } }';
+  assert.equal(additions(read(rule), read(rule.replace("]]", '], "lib/**"]'))).length, 1);
+});
+
+for (const product of ["rag", "agent", "nl2sql"]) {
     for (const file of ["vite.config.ts", "eslint.config.mjs", "lint/plugin.mjs", "src/a.css"]) {
       assert.match(product + "/frontend/" + file, pattern);
     }

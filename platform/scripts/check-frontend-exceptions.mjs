@@ -23,6 +23,7 @@ const lintConfig = /(?:^|\/)(?:(?:eslint|stylelint)\.config\.[cm]?[jt]s|(?:adher
 function configExceptions(input, record) {
   const scopes = [{}];
   const disabled = [];
+  const exclusions = [];
   const tokens = input.match(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[\w@/.-]+|[^\s]/g)
     ?.filter((token) => !token.startsWith("//") && !token.startsWith("/*")) ?? [];
   for (const [index, token] of tokens.entries()) {
@@ -32,21 +33,33 @@ function configExceptions(input, record) {
     if (!global && tokens[index + 1] !== ":") continue;
     const key = token.replace(/^["']|["']$/g, "");
     const start = index + 2;
-    // 文字列内の角括弧やカンマも glob の一部として扱う。
-    if (global || ["ignores", "ignorePatterns", "excludedFiles", "ignoreFiles"].includes(key)) {
+    const scope = scopes.at(-1);
+    if (!global && !["name", "ignores"].includes(key)) scope.local = true;
+    if (global || ["files", "ignores", "ignorePatterns", "excludedFiles", "ignoreFiles"].includes(key)) {
+      // files の AND 条件は配列が入れ子になる。glob 内の角括弧は文字列の一部。
+      let end = start;
       if (tokens[start] === "[") {
-        for (let i = start + 1; i < tokens.length && tokens[i] !== "]"; i++) {
-          if (tokens[i] !== ",") record(key, tokens[i]);
+        let depth = 1;
+        while (depth && ++end < tokens.length) {
+          if (tokens[end] === "[") depth++;
+          if (tokens[end] === "]") depth--;
         }
-      } else if (tokens[start]) record(key, tokens[start]);
+      }
+      const values = tokens.slice(start, end + 1);
+      if (key === "files") scope.files = values;
+      else exclusions.push({ key, values, scope });
       continue;
-    }
-    if (key === "files") {
-      const end = tokens[start] === "[" ? tokens.indexOf("]", start) : start;
-      scopes.at(-1).files = tokens.slice(start, end + 1);
     }
     const value = tokens[tokens[start] === "[" ? start + 1 : start];
     if (['"off"', "'off'", "0", "null"].includes(value)) disabled.push({ key, scopes: [...scopes] });
+  }
+  for (const { key, values, scope } of exclusions) {
+    const patterns = values.filter((v) => !["[", "]", ","].includes(v));
+    // 否定パターンの削除や順番の変更でも除外が広がるため、順序ごと比較する。
+    const ordered = patterns.some((v) => /^["']!/.test(v));
+    for (const pattern of ordered ? [patterns] : patterns) {
+      record(key, scope.files ?? [], Boolean(scope.local), pattern);
+    }
   }
   for (const entry of disabled) record(entry.key, entry.scopes.flatMap((scope) => scope.files ?? []));
 }
