@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 from contextlib import closing
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ from typing import Annotated
 
 from fastapi import HTTPException
 from pr_backend_core.oci_genai_regions import genai_endpoint
+from pr_backend_core.oracle_errors import oracle_error_codes
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.clients import graph_limits
@@ -39,6 +41,7 @@ from app.schemas.graph_search import GraphSearchResult
 
 _Key = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^[^,]+$")]
 _Source = Annotated[str, StringConstraints(pattern=r"^s_[0-9a-f]{64}$")]
+_log = logging.getLogger(__name__)
 _PROMPT = (
     Path(__file__)
     .with_name("templates")
@@ -209,7 +212,9 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
         for group in groups
     ]
     prompt = _PROMPT + json.dumps(
-        dict(question=request.question, documents=documents), ensure_ascii=False
+        dict(documents=documents, question=request.question, allowed_numbers=groups),
+        separators=(",", ":"),
+        ensure_ascii=False,
     )
     if len(prompt.encode()) > 30000:
         raise HTTPException(422, "送信量が上限を超えています。原文を減らしてください。")
@@ -261,21 +266,28 @@ async def preview(request: Selection) -> Preview:
     )
 
 
+class _InvalidProposal(ValueError):
+    """診断には固定の分類だけを渡し、モデルの出力を残さない。"""
+
+
 def _choices(raw: str, groups: list[list[int]]) -> list[int]:
-    pairs = json.loads(raw, object_pairs_hook=tuple)
-    if not raw.lstrip().startswith("{") or len(pairs) != 1 or pairs[0][0] != "choices":
-        raise ValueError
+    try:
+        pairs = json.loads(raw, object_pairs_hook=tuple)
+    except (ValueError, RecursionError):
+        raise _InvalidProposal("invalid_json") from None
+    if not isinstance(pairs, tuple) or len(pairs) != 1 or pairs[0][0] != "choices":
+        raise _InvalidProposal("invalid_object")
     selections = pairs[0][1]
     if not isinstance(selections, list) or len(selections) != len(groups):
-        raise ValueError
+        raise _InvalidProposal("document_count")
     numbers: list[int] = []
     for selected, group in zip(selections, groups, strict=True):
-        if (
-            not isinstance(selected, list)
-            or not all(type(n) is int and n in group for n in selected)
-            or len(set(selected)) != len(selected)
-        ):
-            raise ValueError
+        if not isinstance(selected, list) or not all(type(n) is int for n in selected):
+            raise _InvalidProposal("invalid_numbers")
+        if not all(n in group for n in selected):
+            raise _InvalidProposal("outside_document")
+        if len(set(selected)) != len(selected):
+            raise _InvalidProposal("duplicate_number")
         numbers.extend(selected)
     return sorted(numbers)
 
@@ -293,9 +305,10 @@ def _generate(conn: OracleConnectionProtocol, plan: _Plan) -> list[int]:
         "SELECT dbms_vector_chain.utl_to_generate_text(:prompt,json(:params)) proposal FROM dual",
         {"prompt": plan.prompt, "params": json.dumps(params)},
     )
-    if not row or not isinstance(row["proposal"], str):
-        raise ValueError
-    return _choices(row["proposal"], plan.groups)
+    proposal = row.get("proposal") if row else None
+    if not isinstance(proposal, str) or not proposal.strip():
+        raise _InvalidProposal("missing_output")
+    return _choices(proposal, plan.groups)
 
 
 async def recommend(request: Confirmation) -> Recommendation:
@@ -331,7 +344,10 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
         raise HTTPException(422, "質問の内容を確認してください。")
     cancelled = Event()
 
+    stage = "connection"
+
     def once() -> Recommendation:
+        nonlocal stage
         with (
             closing(OracleClient().open_dedicated_connection()) as conn,
             db_call_timeout(max(0.001, deadline - monotonic())),
@@ -350,6 +366,7 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
                 current()
                 return verify() == scope
 
+            stage = "reservation"
             if not reserve_recommend_call(
                 conn,
                 plan.limit,
@@ -361,7 +378,9 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
             if cancelled.is_set() or monotonic() >= deadline or verify() != scope:
                 raise HTTPException(409, _CHANGED)
             with db_call_timeout(max(0.001, deadline - monotonic())), applied_call_timeout(conn):
+                stage = "generation"
                 choices = _generate(conn, plan)
+            stage = "revalidation"
             current()
             return Recommendation(source_ids=[request.source_ids[i - 1] for i in choices])
 
@@ -370,6 +389,18 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
     except HTTPException:
         raise
     except Exception as exc:
+        # 質問、原文、生成内容や DB の例外メッセージはログに含めない。
+        reason = str(exc) if isinstance(exc, _InvalidProposal) else stage
+        _log.warning(
+            "Graph の原文推薦に失敗しました。%s",
+            reason,
+            extra={
+                "event": "graph_recommend_failed",
+                "oracle_error_codes": []
+                if isinstance(exc, _InvalidProposal)
+                else oracle_error_codes(exc),
+            },
+        )
         raise HTTPException(
             503, "推薦を取得できませんでした。料金が発生した可能性があります。"
         ) from exc

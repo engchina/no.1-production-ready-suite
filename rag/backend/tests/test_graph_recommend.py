@@ -149,6 +149,7 @@ def test_separated_sources_in_same_document_share_group(case: Mock) -> None:
     prompt = case.generate.call_args.args[2]["prompt"]
     payload = json.loads(prompt.removeprefix(rec._PROMPT))
     assert [[c["number"] for c in group] for group in payload["documents"]] == [[1, 3], [2]]
+    assert payload["allowed_numbers"] == [[1, 3], [2]]
 
 
 @pytest.mark.parametrize("choices", [[2, 1], [1], []])
@@ -326,3 +327,62 @@ def test_scope_offers_only_available_recommendation(
     assert response.json()["data"]["source_recommendation"] is (missing == "none")
     case.generate.assert_not_called()
     case.reserve.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("output", "reason"),
+    [
+        (None, "missing_output"),
+        ("", "missing_output"),
+        ("機密の生成結果 ORA-00001", "invalid_json"),
+        ('{"unknown":[]}', "invalid_object"),
+        ('{"choices":[[]]}', "document_count"),
+        ('{"choices":[[true],[]]}', "invalid_numbers"),
+        ('{"choices":[[2],[]]}', "outside_document"),
+        ('{"choices":[[1,1],[]]}', "duplicate_number"),
+        (RuntimeError("機密の例外 ORA-20000 DRG-50857"), "generation"),
+    ],
+)
+def test_failed_recommendation_records_only_category(
+    case: Mock, caplog: pytest.LogCaptureFixture, output: str | Exception | None, reason: str
+) -> None:
+    if isinstance(output, Exception):
+        case.generate.side_effect = output
+    else:
+        case.generate.return_value = {"proposal": output}
+    response = case.client.post(URL, json=confirmed(case))
+    assert response.status_code == 503
+    assert not response.json().get("data")
+    case.reserve.assert_called_once()
+    case.generate.assert_called_once()
+    records = [r for r in caplog.records if r.name == rec.__name__]
+    assert len(records) == 1
+    assert records[0].args == (reason,)
+    assert records[0].exc_info is None
+    assert vars(records[0])["event"] == "graph_recommend_failed"
+    assert vars(records[0])["oracle_error_codes"] == (
+        ["ORA-20000", "DRG-50857"] if reason == "generation" else []
+    )
+    for value in ("機密", "本文 0", "質問", "test_cred", *case.data["source_ids"]):
+        assert value not in records[0].getMessage()
+        assert value not in response.text
+
+
+@pytest.mark.parametrize("stage", ["reservation", "revalidation"])
+def test_database_failure_does_not_retry(
+    case: Mock, caplog: pytest.LogCaptureFixture, stage: str
+) -> None:
+    body = confirmed(case)
+    if stage == "reservation":
+        case.reserve.side_effect = RuntimeError("機密")
+    else:
+
+        def fail_after_generation(*args: Any) -> dict[str, str]:
+            case.load.side_effect = RuntimeError("機密")
+            return {"proposal": '{"choices":[[],[]]}'}
+
+        case.generate.side_effect = fail_after_generation
+    assert case.client.post(URL, json=body).status_code == 503
+    case.reserve.assert_called_once()
+    assert case.generate.call_count == int(stage == "revalidation")
+    assert [r.args for r in caplog.records if r.name == rec.__name__] == [(stage,)]
