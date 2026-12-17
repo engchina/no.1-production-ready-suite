@@ -101,27 +101,34 @@ fi
 [ "$(SUITE_TLS_PUBLIC_IP=198.51.100.7 suite_tls_detect_public_ip)" = "198.51.100.7" ] || fail "明示した公開 IP"
 printf '198.51.100.8\n' > "${SUITE_TLS_PROPS_DIR}/public_ip.txt"
 [ "$(suite_tls_detect_public_ip)" = "198.51.100.8" ] || fail "props の公開 IP"
-# 既定の問い合わせ先は既存の製品（No.1-RAG / No.1-SQL-Assist）と同じ akamai を先に、checkip.amazonaws.com を 1 つだけ。
-[ "${SUITE_TLS_PUBLIC_IP_URLS}" = "http://whatismyip.akamai.com/ https://checkip.amazonaws.com" ] \
+# 公開 IPv4 は Akamai、ipify、ifconfig.me の順に問い合わせる。
+[ "${SUITE_TLS_PUBLIC_IP_URLS}" = "http://whatismyip.akamai.com/ https://api.ipify.org https://ifconfig.me/ip" ] \
   || fail "公開 IP の問い合わせ先: ${SUITE_TLS_PUBLIC_IP_URLS}"
-# 公開 IP がある Compute では、問い合わせの結果が IPv4 でなければ次へ進み、どれも取れなければ失敗（private IP だけにする）。
+# 公開 IP がある Compute では、問い合わせの結果が IPv4 でなければ失敗（private IP だけにする）。
 rm -f "${SUITE_TLS_PROPS_DIR}/public_ip.txt"
 printf 'true\n' > "${SUITE_TLS_PROPS_DIR}/assign_public_ip.txt"
 fake_bin="${task_dir}/fake-bin"
 mkdir -p "${fake_bin}"
 cat > "${fake_bin}/curl" <<'CURL'
 #!/usr/bin/env bash
-for arg in "$@"; do
-  case "${arg}" in
-    http://whatismyip.akamai.com/) printf '<html>blocked</html>'; exit 0 ;;
-    https://checkip.amazonaws.com) printf '198.51.100.9\n'; exit 0 ;;
-  esac
-done
-exit 7
+url="${!#}"
+echo "${url}" >> "${CALLS}"
+case "${url}" in
+  http://whatismyip.akamai.com/) printf '%s\n' "${AKAMAI:-198.51.100.9}" ;;
+  https://api.ipify.org) printf '%s\n' "${IPIFY:-198.51.100.10}" ;;
+  https://ifconfig.me/ip) printf '%s\n' "${IFCONFIG:-198.51.100.11}" ;;
+  *) exit 7 ;;
+esac
 CURL
 chmod +x "${fake_bin}/curl"
-[ "$(PATH="${fake_bin}:${PATH}" suite_tls_detect_public_ip)" = "198.51.100.9" ] || fail "akamai の後に checkip.amazonaws.com を試さない"
-if PATH="${fake_bin}:${PATH}" SUITE_TLS_PUBLIC_IP_URLS="http://whatismyip.akamai.com/" suite_tls_detect_public_ip >/dev/null 2>&1; then
+export CALLS="${task_dir}/calls"
+[ "$(PATH="${fake_bin}:${PATH}" suite_tls_detect_public_ip)" = "198.51.100.9" ] || fail "Akamai"
+[ "$(wc -l < "${CALLS}")" -eq 1 ] || fail "Akamai の成功後も照会した"
+[ "$(PATH="${fake_bin}:${PATH}" AKAMAI=invalid suite_tls_detect_public_ip)" = "198.51.100.10" ] || fail "ipify"
+: > "${CALLS}"
+[ "$(PATH="${fake_bin}:${PATH}" AKAMAI=invalid IPIFY=invalid suite_tls_detect_public_ip)" = "198.51.100.11" ] || fail "ifconfig.me"
+[ "$(paste -sd ' ' "${CALLS}")" = "${SUITE_TLS_PUBLIC_IP_URLS}" ] || fail "公開 IP の照会順"
+if PATH="${fake_bin}:${PATH}" AKAMAI=invalid IPIFY=invalid IFCONFIG=invalid suite_tls_detect_public_ip >/dev/null 2>&1; then
   fail "IPv4 でない応答を公開 IP にした"
 fi
 if SUITE_TLS_PUBLIC_IP="not-an-ip" suite_tls_detect_public_ip >/dev/null 2>&1; then
