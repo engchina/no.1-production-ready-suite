@@ -98,11 +98,9 @@ const HISTORY_PAGINATION_CLASS = "shrink-0 border-t border-border pt-2";
 
 function HistoryPagination({ pagination, testId }: { pagination: ChatHistoryPagination; testId?: string }) {
   if (pagination.type === "cursor") {
-    const { type: _type, ...props } = pagination;
-    return <CursorPagination {...props} testId={testId} className={HISTORY_PAGINATION_CLASS} />;
+    return <CursorPagination {...pagination} testId={testId} className={HISTORY_PAGINATION_CLASS} />;
   }
-  const { type: _type, ...props } = pagination;
-  return <OffsetPagination {...props} testId={testId} className={HISTORY_PAGINATION_CLASS} />;
+  return <OffsetPagination {...pagination} testId={testId} className={HISTORY_PAGINATION_CLASS} />;
 }
 
 export function ChatHistoryList({

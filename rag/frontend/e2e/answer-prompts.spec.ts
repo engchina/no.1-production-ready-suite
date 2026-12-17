@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./fixtures/test";
 import { mockEditableStage } from "./_feature-prompt-helpers";
-import { DEFAULT_STAGES, FLOW_STAGES, type StageFixture } from "./_prompt-stage-fixtures";
+import { DEFAULT_STAGES, type StageFixture } from "./_prompt-stage-fixtures";
 import { expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers";
 
 // 回答プロンプトの画面（#595）。回答の各工程の指示を出す。編集できるのは生成の「役割と回答の書き方」と
@@ -92,18 +92,6 @@ for (const viewport of [
     await expect(loading).toHaveCount(0);
     await expect(await openRoleField(page)).toBeVisible();
   });
-}
-
-for (const viewport of [
-  { name: "desktop", width: 1280, height: 900 },
-  { name: "mobile", width: 375, height: 900 },
-]) {
-}
-
-for (const viewport of [
-  { name: "desktop", width: 1280, height: 900 },
-  { name: "mobile", width: 375, height: 900 },
-]) {
 }
 
 for (const viewport of [

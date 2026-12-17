@@ -1,3 +1,4 @@
+import { withoutFields } from "./_fixture-fields";
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, type Route, test } from "./fixtures/test";
 
@@ -607,7 +608,7 @@ async function mockSupportGuides(page: Page) {
     ],
     issues: [],
   };
-  const { draft: _draft, published: _published, revisions: _revisions, issues: _issues, ...summary } = detail;
+  const summary = withoutFields(detail, "draft", "published", "revisions", "issues");
   await page.route("**/api/knowledge-bases**", (route) =>
     fulfillDocumentInspection(route, { json: apiEnvelope({ items: [], total: 0, limit: 50, offset: 0, has_next: false }) })
   );

@@ -919,7 +919,7 @@ export interface RequirementApplyRequest {
   base_version: number;
 }
 
-export interface QuerySessionIntentPatchRequest extends GraphPatch {}
+export type QuerySessionIntentPatchRequest = GraphPatch;
 
 export interface QuerySessionGenerateSqlRequest {
   base_version: number;

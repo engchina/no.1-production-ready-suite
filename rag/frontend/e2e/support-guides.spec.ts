@@ -1,3 +1,4 @@
+import { withoutFields } from "./_fixture-fields";
 import { editThreeLineProse } from "./_multiline-prose";
 import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page, type Route, test } from "./fixtures/test";
@@ -152,15 +153,7 @@ class SupportGuideApi {
   }
 
   summary(guide: Guide) {
-    const {
-      draft: _draft,
-      published: _published,
-      revisions: _revisions,
-      max_published_revisions: _max,
-      issues: _issues,
-      ...rest
-    } = this.detail(guide);
-    return rest;
+    return withoutFields(this.detail(guide), "draft", "published", "revisions", "max_published_revisions", "issues");
   }
 
   publish(guide: Guide, rollbackFrom: number | null = null) {

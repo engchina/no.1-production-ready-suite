@@ -13,7 +13,7 @@ export function ReferencePaths({ citations, open }: { citations: RetrievedChunk[
     const row = citations[index];
     const name = String(row.metadata.xml_tree_citation_label || [row.file_name, row.metadata.section_path].filter(Boolean).join(" / ") || row.chunk_id);
     return open ? (
-      <Button variant="ghost" size="sm" wrap className="min-w-0 text-left text-accent-fg underline [overflow-wrap:anywhere]" onClick={() => open(index)}>
+      <Button variant="ghost" size="sm" wrap tone="accent" className="min-w-0 text-left underline [overflow-wrap:anywhere]" onClick={() => open(index)}>
         {name}
       </Button>
     ) : <span className="[overflow-wrap:anywhere]">{name}</span>;

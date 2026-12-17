@@ -418,7 +418,7 @@ test("Wiki 検索は検索結果の一覧から始まり、選んだ原文とそ
 test("上限に達すると、選んでいない行のチェックボックスと詳細の「質問に追加」を押せなくして理由を出す", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
   // 上限は backend が返す値（合成では 3 件）。
-  const control = await data(page, { calls: [], limit: 3 });
+  await data(page, { calls: [], limit: 3 });
   await begin(page);
   const list = results(page);
   for (const n of [1, 2, 3]) await rowCheckbox(page, n).check();

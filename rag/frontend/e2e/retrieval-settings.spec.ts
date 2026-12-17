@@ -162,26 +162,6 @@ async function mockAnsweringSettings(page: Page, saved: unknown[] = [], initial:
   });
 }
 
-for (const viewport of [
-  { name: "desktop", width: 1280, height: 900, collapse: false },
-  { name: "mobile", width: 375, height: 900, collapse: true },
-]) {
-  for (const theme of ["light", "dark"] as const) {
-  }
-}
-
-for (const viewport of [
-  { name: "desktop", width: 1280, height: 900, collapse: false },
-  { name: "mobile", width: 375, height: 812, collapse: true },
-]) {
-}
-
-for (const viewport of [
-  { name: "desktop", width: 1280, height: 900, collapse: false },
-  { name: "mobile", width: 375, height: 812, collapse: true },
-]) {
-}
-
 test("回答の検索と生成の既定を読み込めないときは、その欄だけに理由を出す (#593)", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 760 });
   await mockRetrievalCards(page);

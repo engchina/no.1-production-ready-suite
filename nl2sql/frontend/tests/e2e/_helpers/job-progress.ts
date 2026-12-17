@@ -358,7 +358,8 @@ export function withJobProgress<T extends object>(turn: T): T {
     ? (mock.progress_events as Record<string, unknown>[])
     : turnProgressEvents(turn);
   if (!mockTraces.get(mock.job_id)?.pinned) recordMockTrace(mock.job_id, events);
-  const { progress_events: _events, ...rest } = turn as T & { progress_events?: unknown };
+  const rest: T & { progress_events?: unknown } = { ...turn };
+  delete rest.progress_events;
   return { ...rest, trace_id: events.length > 0 ? jobProgressTraceId(mock.job_id) : "" } as unknown as T;
 }
 

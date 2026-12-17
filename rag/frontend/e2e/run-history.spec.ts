@@ -1,3 +1,4 @@
+import { withoutFields } from "./_fixture-fields";
 import { expectRunValueTypography } from "../../../platform/packages/ui/e2e/run-value-typography";
 import { findLoadingStandardViolations } from "../../../platform/packages/ui/e2e/loading-checks";
 import recoveryGeneratedTrace from "./fixtures/recovery-generated-trace.json";
@@ -244,7 +245,7 @@ async function mockRuns(page: Page, rows: RunRow[], { gated = false } = {}) {
     const detailMatch = url.pathname.match(/^\/api\/history\/runs\/(.+)$/);
     if (detailMatch) {
       const found = rows.find((item) => item.run_id === decodeURIComponent(detailMatch[1]));
-      const { progress_events: _trace, ...body } = found ? detail(found) : { progress_events: null };
+      const body = found ? withoutFields(detail(found), "progress_events") : {};
       await route.fulfill(
         found
           ? { json: apiEnvelope(body) }

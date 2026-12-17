@@ -6715,7 +6715,7 @@ test("DeepSec 条件グループ: OR・括弧・関連条件・草稿復元と�
   await page.route("**/api/security/deepsec/scope-profiles", route => fulfill(route, [{ id: "hr", name: "人事", object_scope_version: 1, objects: ["HR.EMPLOYEES", "HR.DEPARTMENTS"] }]));
   await page.route("**/api/security/deepsec/relations?*", route => fulfill(route, { profile_id: "hr", object_scope_version: 1, objects: ["HR.DEPARTMENTS"], relations: [{ id: "HR.FK_DEPT", source: "FOREIGN_KEY", version: "fk-v1", target: "HR.DEPARTMENTS", join_keys: [{ source_column: "DEPARTMENT_CODE", target_column: "CODE" }] }] }));
   await page.route("**/api/security/deepsec/target-objects/HR/DEPARTMENTS?*", route => fulfill(route, { owner: "HR", name: "DEPARTMENTS", object_type: "TABLE", comment: "部署", columns: [{ column_name: "CODE", data_type: "VARCHAR2", logical_name: "", nullable: false, comment: "" }, { column_name: "LOCATION", data_type: "VARCHAR2", logical_name: "", nullable: true, comment: "" }] }));
-  let submitted: Record<string, any> | null = null;
+  let submitted: ScopeSubmission | undefined;
   await page.route("**/api/security/deepsec/data-entitlements/review-a/preview", route => {
     submitted = route.request().postDataJSON();
     return fulfill(route, { role_id: role.role_id, version: 1, data_entitlements: submitted!.data_entitlements.map((item: object) => ({ ...item, sql: ["SELECT 1"], checksum: "expression" })), cleanup_sql: [], checksum: "expression" });
@@ -6780,10 +6780,10 @@ test("DeepSec 関連条件: 候補の読込・失敗再試行と手動複合キ�
   });
   await page.route("**/api/security/deepsec/relations?*", route => fulfill(route, { profile_id: "hr", object_scope_version: 1, objects: ["HR.DEPARTMENTS"], relations: [] }));
   await page.route("**/api/security/deepsec/target-objects/HR/DEPARTMENTS?*", route => fulfill(route, { owner: "HR", name: "DEPARTMENTS", object_type: "TABLE", comment: "", columns: ["CODE", "TENANT", "LOCATION"].map(column_name => ({ column_name, data_type: "VARCHAR2", nullable: false, logical_name: "", comment: "" })) }));
-  let submitted: any;
+  let submitted: ScopeSubmission | undefined;
   await page.route("**/api/security/deepsec/data-entitlements/review-a/preview", route => {
     submitted = route.request().postDataJSON();
-    return fulfill(route, { role_id: "review-a", version: 1, data_entitlements: submitted.data_entitlements, cleanup_sql: [], checksum: "manual" });
+    return fulfill(route, { role_id: "review-a", version: 1, data_entitlements: submitted!.data_entitlements, cleanup_sql: [], checksum: "manual" });
   });
   await page.goto("/settings/security/deepsec");
   await page.getByRole("tab", { name: "データ権限", exact: true }).click();
@@ -6823,7 +6823,7 @@ test("DeepSec 関連条件: 候補の読込・失敗再試行と手動複合キ�
   await page.getByText("ロール全体の SQL プレビュー", { exact: true }).click();
   await page.getByTestId("security-deepsec-sql-preview-generate").click();
   await expect.poll(() => submitted?.data_entitlements[0].scope_expression.root.children[1].join_keys.length).toBe(2);
-  expect(submitted.data_entitlements[0].scope_expression.root.children[1]).toMatchObject({ relation_source: "MANUAL", join_keys: [{ source_column: "DEPARTMENT_CODE", target_column: "CODE" }, { source_column: "DISPLAY_NAME", target_column: "TENANT" }] });
+  expect(submitted!.data_entitlements[0].scope_expression.root.children[1]).toMatchObject({ relation_source: "MANUAL", join_keys: [{ source_column: "DEPARTMENT_CODE", target_column: "CODE" }, { source_column: "DISPLAY_NAME", target_column: "TENANT" }] });
   await expectNoPageHorizontalScroll(page);
 });
 
@@ -6969,10 +6969,10 @@ test("DeepSec 修正回帰: 関連 VIEW と TABLE の実種別で列と送信内
       return fulfill(route, { owner: "HR", name, object_type: type, comment: "", columns: ["CODE", "LOCATION"].map(column_name => ({ column_name, data_type: "VARCHAR2", nullable: false, logical_name: "", comment: "" })) });
     });
   }
-  let submitted: any;
+  let submitted: ScopeSubmission | undefined;
   await page.route("**/api/security/deepsec/data-entitlements/review-a/preview", route => {
     submitted = route.request().postDataJSON();
-    return fulfill(route, { role_id: "review-a", version: 1, data_entitlements: submitted.data_entitlements, cleanup_sql: [], checksum: "view" });
+    return fulfill(route, { role_id: "review-a", version: 1, data_entitlements: submitted!.data_entitlements, cleanup_sql: [], checksum: "view" });
   });
   await page.goto("/settings/security/deepsec");
   await page.getByRole("tab", { name: "データ権限", exact: true }).click();
@@ -6990,7 +6990,7 @@ test("DeepSec 修正回帰: 関連 VIEW と TABLE の実種別で列と送信内
     await page.getByText("ロール全体の SQL プレビュー", { exact: true }).click();
     await page.getByTestId("security-deepsec-sql-preview-generate").click();
     await expect.poll(() => submitted?.data_entitlements[0].scope_expression.root.children[1].target_object).toBe(target.split(".")[1]);
-    expect(submitted.data_entitlements[0].scope_expression.root.children[1].target_type).toBe(target.endsWith("_VIEW") ? "VIEW" : "TABLE");
+    expect(submitted!.data_entitlements[0].scope_expression.root.children[1].target_type).toBe(target.endsWith("_VIEW") ? "VIEW" : "TABLE");
   }
   await expectNoPageHorizontalScroll(page);
   await page.screenshot({ path: testInfo.outputPath("related-object-types.png"), fullPage: true });
@@ -7484,13 +7484,13 @@ test("DeepSec 関連テーブル条件は引用名の表を Profile の候補か
       ],
     });
   });
-  let submitted: any = null;
+  let submitted: ScopeSubmission | undefined;
   await page.route("**/api/security/deepsec/data-entitlements/role-quoted-relation/preview", (route) => {
     submitted = route.request().postDataJSON();
     return fulfill(route, {
       role_id: quotedRole.role_id,
-      version: submitted.version,
-      data_entitlements: submitted.data_entitlements.map((item: object) => ({ ...item, sql: ["SELECT 1"], checksum: "quoted" })),
+      version: submitted!.version,
+      data_entitlements: submitted!.data_entitlements.map((item: object) => ({ ...item, sql: ["SELECT 1"], checksum: "quoted" })),
       cleanup_sql: [],
       checksum: "quoted",
     });
@@ -7540,7 +7540,7 @@ test("DeepSec 関連テーブル条件は引用名の表を Profile の候補か
   await page.getByText("ロール全体の SQL プレビュー", { exact: true }).click();
   await page.getByTestId("security-deepsec-sql-preview-generate").click();
   await expect.poll(() => submitted?.data_entitlements?.[0]?.scope_expression?.root?.children?.length).toBe(2);
-  const entitlement = submitted.data_entitlements[0];
+  const entitlement = submitted!.data_entitlements[0];
   expect(entitlement).toMatchObject({ target_owner: "SALES", target_object: '"Mixed_Case"', resource_code: 'SALES."Mixed_Case"' });
   expect(entitlement.scope_expression.root.children[1]).toMatchObject({
     profile_id: "sales-quoted",
@@ -7717,3 +7717,16 @@ test("DeepSec と権限管理は 1280 / 1920 / 375px・ライト / ダークで�
     }
   }
 });
+
+type ScopeSubmission = {
+  version: number;
+  data_entitlements: { scope_expression: { root: { operator: string; children: ScopeChild[] } } }[];
+};
+
+type ScopeChild = {
+  children: ScopeChild[];
+  join_keys: unknown[];
+  condition: unknown;
+  target_type: string;
+  target_object: string;
+};

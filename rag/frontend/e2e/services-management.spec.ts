@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./fixtures/test";
-import { expectedControlHeight, expectNoPageOverflow, mockLocalAuth } from "./_helpers";
+import { expectNoPageOverflow, mockLocalAuth } from "./_helpers";
 
 type ServiceStatus =
   | "running"

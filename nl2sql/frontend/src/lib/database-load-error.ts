@@ -107,7 +107,6 @@ export function confirmDatabaseUnavailable(
   const generation = ++probeGeneration;
   // 確認の全体（2 回の要求と本文の読み取り）に上限を付ける。fetch が signal を見ない場合も上限で打ち切る。
   const signal = AbortSignal.timeout(timeoutMs);
-  let probe: Promise<DatabaseOperationalFailure | null>;
   const checked = (async () => {
     try {
       const response = await fetchReadiness(appPath(DATABASE_READINESS_PATH), {
@@ -160,7 +159,7 @@ export function confirmDatabaseUnavailable(
     if (signal.aborted) resolve(null);
     else signal.addEventListener("abort", () => resolve(null), { once: true });
   });
-  probe = Promise.race([checked, timedOut]).finally(() => {
+  const probe: Promise<DatabaseOperationalFailure | null> = Promise.race([checked, timedOut]).finally(() => {
     if (inFlightProbe === probe) inFlightProbe = null;
   });
 

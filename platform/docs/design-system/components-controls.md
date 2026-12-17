@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: ボタンと操作の部品"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-09
+updated: 2026-12-17
 ---
 
 # 共有 UI の部品の参照: ボタンと操作の部品
@@ -20,9 +20,10 @@ import * as React from "react";
 import type { LucideIcon } from "lucide-react";
 
 /** variant="danger"（赤塗り）と tone="danger"（赤文字）の同時指定は禁止（赤地に赤文字になる）。 */
+// tone="accent" は variant="ghost" で参照先を開くボタンの文字を強調するときに使う。
 export type ButtonVariantToneProps =
   | { variant: "danger"; tone?: "default" }
-  | { variant?: "primary" | "secondary" | "ghost"; tone?: "default" | "danger" };
+  | { variant?: "primary" | "secondary" | "ghost"; tone?: "default" | "danger" | "accent" };
 
 export type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & ButtonVariantToneProps & {
   size?: "sm" | "md" | "lg";
@@ -38,10 +39,11 @@ export type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & Button
   /** マウス環境でも 44px にする。製品では使わない（adherence の lint が検出する。#613）。packages/ui の閉じる・メニューのボタンだけ。 */
   touchTarget?: boolean;
   /**
-   * 長いラベルを切らずに、置いた枠の幅で折り返す（#6054）。高さは内容に合わせて伸び、1 行のときは size の高さのまま。左寄せ。
+   * "option" は説明文付きの選択カード用。高さを 64px 以上にして、左上にそろえて複数行を表示する。
+   * true は長いラベルを切らずに、置いた枠の幅で折り返す（#6054）。高さは内容に合わせて伸び、1 行のときは size の高さのまま。左寄せ。
    * 押すと移る先の名前（文書・条の名前など）のように、切ると残りを読む手段が無いラベルに使う。操作の名前には使わない。
    */
-  wrap?: boolean;
+  wrap?: boolean | "option";
   /** true で先頭アイコンがスピナーに置き換わる。ラベルは変えない。aria-disabled でフォーカスを保つ。 */
   loading?: boolean;
   pressed?: boolean;

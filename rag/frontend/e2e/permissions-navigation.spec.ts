@@ -14,7 +14,6 @@ import {
 // 権限によるナビ・ルート・ページ内操作の出し分け（#214）。
 // backend は implies を展開済みの permissions を返す。frontend は一覧に含まれるかだけを見る。
 
-const modifier = process.platform === "darwin" ? "Meta" : "Control";
 
 const KNOWLEDGE_BASE = {
   id: "kb-1",

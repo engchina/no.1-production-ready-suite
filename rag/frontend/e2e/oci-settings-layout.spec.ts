@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "./fixtures/test";
-import { expectMainScrollEndsAtContent, expectNoPageOverflow, LOCAL_AUTH_ME } from "./_helpers";
+import { expectNoPageOverflow, LOCAL_AUTH_ME } from "./_helpers";
 import { expectToastPlacement, overlaps, pageEndToastReserve } from "./_toast-placement";
 import { expectFileDropzoneKeepsText } from "../../../platform/packages/system-settings/e2e/file-dropzone-layout";
 

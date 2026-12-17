@@ -81,10 +81,10 @@ export function seedGraphPositions(
 
 /** 全角を 1、半角を 0.55 とした文字の幅（名前の行の長さの見積もり）。 */
 function charWidth(char: string): number {
-  return /[\u0000-ɏ -⁯｡-ﾟ]/u.test(char) ? 0.55 : 1;
+  return char.charCodeAt(0) <= 0x024f || /[\u2000-\u206f｡-ﾟ]/u.test(char) ? 0.55 : 1;
 }
 
-const BREAK_AFTER = /[\s　、。，．・／/_\-–—:：;；)）\]】」』]/u;
+const BREAK_AFTER = /[\s、。，．・／/_\-–—:：;；)）\]】」』]/u;
 
 /**
  * 節点の名前を `maxLines` 行に折り返す。1 行の幅は全角 `perLine` 字ぶん。語の切れ目（空白・句読点・記号）で

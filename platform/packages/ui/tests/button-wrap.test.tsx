@@ -21,3 +21,16 @@ describe("Button の wrap（#6054）", () => {
     expect(plain).not.toContain("h-auto");
   });
 });
+
+it("説明付きの選択カードでは高さ64px以上と複数行の左寄せを保つ", () => {
+  const option = classes(renderToStaticMarkup(<Button variant="secondary" wrap="option">説明付きの選択肢</Button>));
+  expect(option).toEqual(expect.arrayContaining(["h-auto", "min-h-[64px]", "items-start", "py-3", "whitespace-normal", "text-left"]));
+  expect(option).not.toContain("h-[var(--button-height-md)]");
+});
+
+it("参照先を開く ghost ボタンだけに強調色を指定できる", () => {
+  const reference = classes(renderToStaticMarkup(<Button variant="ghost" tone="accent">参照先</Button>));
+  const plain = classes(renderToStaticMarkup(<Button variant="ghost">戻る</Button>));
+  expect(reference).toContain("text-accent-fg");
+  expect(plain).not.toContain("text-accent-fg");
+});

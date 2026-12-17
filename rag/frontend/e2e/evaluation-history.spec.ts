@@ -1,3 +1,4 @@
+import { withoutFields } from "./_fixture-fields";
 /**
  * 品質評価の過去の評価の一覧と URL での再表示（#4811）。合成の評価で、新しい browser context から
  * 一覧と URL の両方で保存済みの結果を開けること、見えない ID では中身を出さないことを確かめる。
@@ -90,7 +91,7 @@ function summary(job: SyntheticJob) {
 }
 
 function detail(job: SyntheticJob) {
-  const { case_count: _count, passed: _passed, compare_passed: _comparePassed, ...rest } = summary(job);
+  const rest = withoutFields(summary(job), "case_count", "passed", "compare_passed");
   return {
     ...rest,
     kind: "run",
