@@ -166,7 +166,12 @@ def test_lease_rechecked_before_model_and_return(db: MagicMock) -> None:
     res.record_source.assert_called_once_with()
     assert res.check_lease.call_count == 2
     db.reserve.assert_called_once_with(
-        db, tenant_id_hash="tenant", knowledge_base_id="kb", build_id="b", lease_token="lease"
+        db,
+        tenant_id_hash="tenant",
+        knowledge_base_id="kb",
+        build_id="b",
+        lease_token="lease",
+        trial=False,
     )
 
 

@@ -32,9 +32,9 @@ from app.clients.wiki_store import WIKI_PAGE_FROM, WIKI_PUBLISHED_SQL
 from app.rag.wiki_models import WikiPage
 
 
-def graph_scope(kb_id: str) -> tuple[str, dict[str, object]]:
+def graph_scope(kb_id: str, filters: dict[str, str] | None = None) -> tuple[str, dict[str, object]]:
     """図に出す案内の条件（``WIKI_PAGE_FROM`` の別名）。KB の所属・利用者の権限は検索と同じ判定。"""
-    where, binds = _oracle_retrieval_where({"knowledge_base_id": kb_id})
+    where, binds = _oracle_retrieval_where({**(filters or {}), "knowledge_base_id": kb_id})
     return f"({where}) AND {WIKI_PUBLISHED_SQL}", binds
 
 
@@ -409,12 +409,20 @@ class WikiGraphStore:
             for uid in in_scope
         }
 
-    async def search(self, kb_id: str, query: str, *, offset: int, limit: int) -> dict[str, Any]:
+    async def search(
+        self,
+        kb_id: str,
+        query: str,
+        *,
+        offset: int,
+        limit: int,
+        filters: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """原文単位の見出し・章節・案内の部分一致（文書の名前と文書の順）。"""
         text = unicodedata.normalize("NFKC", query).strip().casefold()
         if not text:
             return {"items": [], "total": 0, "offset": offset}
-        where, binds = graph_scope(kb_id)
+        where, binds = graph_scope(kb_id, filters)
         rows = await self.oracle._fetch_all(
             f"""SELECT matched.*,COUNT(*) OVER () AS total_count FROM (
                 SELECT p.unit_id,p.document_id,d.file_name,c.chunk_index,

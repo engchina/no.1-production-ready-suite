@@ -37,7 +37,8 @@ describe("実行履歴の表示の対応表", () => {
   });
 
   it("種類の絞り込みに Wiki 検索を出す", () => {
-    expect(RUN_SURFACE_FILTERS).toEqual(["all", "chat", "search", "wiki"]);
+    expect(RUN_SURFACE_FILTERS).toEqual(["all", "chat", "search", "wiki", "graph"]);
+    expect(runSurfaceLabel("graph")).toBe("Graph 検索");
     expect(runSurfaceLabel("wiki")).toBe("Wiki 検索");
     expect(runSurfaceLabel("chat")).toBe("チャット");
     expect(runSurfaceLabel("search")).toBe("RAG 検索");

@@ -11,6 +11,7 @@
 - `rag_recommend_search_answer_profile`（`menu.search`）: 質問から検索・回答プロファイルを推薦する
   （`app.rag.profile_recommendation`。使えるプロファイルの参照先を 1 回 hybrid 検索し、当たった
   資料と名前・説明で決める。LLM は呼ばない。候補が割れたら推薦を null にして候補を返す。#1850）
+- `rag_wiki_search`（`menu.wiki_search`）: 公開済みの Wiki から文書と章節を探し、原文を返す。
 - `rag_search`（`menu.search`）: `search._run_search_with_timeout`。根拠は `evidence`（場所・版・
   回答に使ったか・切り詰めの有無。#1219）で返す。
 - `rag_read_source`（`menu.search`）: 根拠の本文の続きと親の本文を読む（検索と同じ見え方の
@@ -108,12 +109,16 @@ from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleClient
 from app.clients.section_map_store import GrepChunkRow, SectionChunkRow, SectionMapStore
 from app.config import get_settings
+from app.mcp import MCP_OUTPUT_SCHEMA_VERSION as MCP_OUTPUT_SCHEMA_VERSION
+from app.mcp.file_selection import FileSelection as FileSelection
+from app.mcp.graph_tools import graph_tools
 from app.mcp.profile_scope import (
     ProfileScope,
     check_profile,
     check_search,
     within_profile_scope,
 )
+from app.mcp.wiki_tools import wiki_search_tool
 from app.rag.answer_failure import ANSWER_API_FAILED_ERROR_CODE, describe_answer_api_failure
 from app.rag.answer_threads import answer_deadline
 from app.rag.answer_timeout import answer_timeout_message, answer_timeout_seconds
@@ -313,7 +318,7 @@ MCP_SERVER_NAME = "production-ready-rag"
 #     guide を外した（rag_chat だけが持つ。#5352）。
 # （版を変えない追加）根拠の場所の source_line_start・source_line_end を、頁の無いテキストの原本
 #     （テキスト・Markdown など）の根拠にも入れた。出力の形は変えない（#5536）。
-MCP_OUTPUT_SCHEMA_VERSION = 47
+# Graph の読み取り専用ツールの追加は既存の応答を変えない。
 # rag_validate_answer の判定の診断（監査が写した原文・返した根拠の ID。#4058）の上限の文字数。
 CLAIM_DIAGNOSTIC_CHARS = 200
 # 根拠の本文の 1 件の上限と、応答の根拠の合計の予算（token の見積もり。3 製品で共通の規則。
@@ -551,19 +556,6 @@ class RecommendSearchAnswerProfileInput(BaseModel):
         if not ids:
             raise ValueError("profile_ids に検索・回答プロファイルの id を指定してください。")
         return ids
-
-
-class FileSelection(BaseModel):
-    """この質問で利用者が確認した資料の範囲。"""
-
-    include: list[str] = Field(default_factory=list, description="この資料の中で根拠を探す。")
-    exclude: list[str] = Field(default_factory=list, description="今回の検索から除く文書 ID。")
-    required: list[str] = Field(
-        default_factory=list,
-        max_length=50,
-        description="検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
-    )
-    candidates_only: bool = Field(default=False, description="回答を作らず資料の候補を返す。")
 
 
 class SearchInput(BaseModel):
@@ -4535,5 +4527,7 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 output_model=GrepOutput,
                 permissions=(ANSWER_READ_PERMISSIONS,),
             ),
+            wiki_search_tool(http_request),
+            *graph_tools(http_request),
         ],
     )

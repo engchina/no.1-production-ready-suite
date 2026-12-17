@@ -6,14 +6,21 @@ import pytest
 from pydantic import ValidationError
 
 from app.clients.graph_job_store import BuildConflict, GraphJobs
-from app.clients.oracle import OracleClient, OracleConnectionProtocol, _execute, _fetch_one
+from app.clients.oracle import (
+    OracleClient,
+    OracleConnectionProtocol,
+    _execute,
+    _fetch_one,
+    _json_loads,
+)
 from app.rag.request_context import (
     AuditRequestContext,
     reset_audit_request_context,
     set_audit_request_context,
 )
 from app.schemas.graph_jobs import BuildConfirmation, FullBuild, estimate
-from app.security.permissions import KNOWLEDGE_BASES_MANAGE, permission_for_route
+from app.schemas.graph_overview import member_digests
+from app.security.permissions import GRAPH_BUILD, GRAPH_PUBLISH, permission_for_route
 
 
 def _row(member: str = "a", version: str | None = "v") -> dict[str, object]:
@@ -97,7 +104,9 @@ def test_scope_and_capability_are_not_input(field: str) -> None:
 )
 def test_management_permission(method: str, suffix: str) -> None:
     path = "/knowledge-bases/{knowledge_base_id}/graph/" + suffix
-    assert permission_for_route(method, path) == frozenset({KNOWLEDGE_BASES_MANAGE})
+    assert permission_for_route(method, path) == frozenset(
+        {GRAPH_BUILD, GRAPH_PUBLISH} if method == "GET" else {GRAPH_BUILD}
+    )
 
 
 def _check(conn: OracleConnectionProtocol) -> None:
@@ -212,7 +221,29 @@ def _check(conn: OracleConnectionProtocol) -> None:
         key = fourth.build_id
         review_token = store.claim(key, seconds=60)
         assert review_token
+        _execute(
+            conn,
+            """UPDATE rag_kb_graph_builds SET usage_json=JSON(
+            '{"accept_unknown_cost":true,"policy_digest":"synthetic"}')
+            WHERE knowledge_base_id=:kb AND build_id=:id""",
+            {"kb": kb, "id": key},
+        )
+        before: list[dict[str, object]] = []
+        store.preview(capture=before)
+        assert before
         assert store.finish(key, review_token).state == "REVIEW"
+        saved = _fetch_one(
+            conn,
+            """SELECT usage_json FROM rag_kb_graph_builds
+            WHERE knowledge_base_id=:kb AND build_id=:id""",
+            {"kb": kb, "id": key},
+        )
+        assert saved
+        assert _json_loads(saved["usage_json"]) == {
+            "accept_unknown_cost": True,
+            "policy_digest": "synthetic",
+            "member_digests": member_digests(before),
+        }
         assert store.cancel(key).state == "CANCELLED"
         assert not _fetch_one(
             conn, "SELECT 1 FROM rag_kb_graph_heads WHERE knowledge_base_id=:kb", b

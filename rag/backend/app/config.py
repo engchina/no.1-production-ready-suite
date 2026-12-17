@@ -694,6 +694,11 @@ class Settings(
     )
 
     # --- OCI Generative AI（埋め込み / リランク）---
+    graph_allow_unknown_cost: bool = False
+    graph_credential_name: str = ""
+    graph_generation_model: str = ""
+    graph_generation_region: GenAiRegion = DEFAULT_GENAI_REGION
+
     oci_genai_embedding_region: GenAiRegion = DEFAULT_GENAI_REGION
     oci_genai_rerank_region: GenAiRegion = DEFAULT_GENAI_REGION
     oci_genai_embedding_model: str = Field(default="cohere.embed-v4.0")
@@ -1291,6 +1296,10 @@ class Settings(
         le=12000,
         description="Wiki の埋め込みの入力に添える原文の文字数。引用に使う原文は切らない。",
     )
+    graph_vector_enabled: bool = False
+    graph_select_ai_policy_json: str = ""
+    graph_select_ai_hourly_calls: int = Field(default=0, ge=0, le=10000)
+    graph_select_ai_timeout_seconds: int = Field(default=180, ge=1, le=240)
     rag_graph_search_enabled: bool = Field(default=False, description="明示参照を二段まで辿る。")
     # チャットは公開済み Wiki の索引順位と同じ文書の依存から、現在の原文を取得する（#5733）。
     rag_wiki_search_enabled: bool = Field(

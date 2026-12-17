@@ -55,6 +55,7 @@ def _menu_permission(code: str, group: str, label: str) -> PermissionDefinition:
 
 MENU_SEARCH = "menu.search"
 MENU_WIKI_SEARCH = "menu.wiki_search"
+MENU_GRAPH_SEARCH = "menu.graph_search"
 MENU_CHAT = "menu.chat"
 # 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
 MENU_HISTORY = "menu.history"
@@ -102,6 +103,20 @@ MENU_SECURITY_PERMISSIONS = "menu.security_permissions"
 
 SEARCH_ANSWER_PROFILES_MANAGE = "rag.search_answer_profiles.manage"
 KNOWLEDGE_BASES_MANAGE = "rag.knowledge_bases.manage"
+GRAPH_EDIT = "rag.graph.edit"
+GRAPH_DISPLAY = "rag.graph.display"
+GRAPH_BUILD = "rag.graph.build"
+GRAPH_PUBLISH = "rag.graph.publish"
+GRAPH_SUGGEST = "rag.graph.suggest"
+GRAPH_PREVIEW = "rag.graph.preview"
+GRAPH_ACTIONS = (
+    GRAPH_EDIT,
+    GRAPH_DISPLAY,
+    GRAPH_BUILD,
+    GRAPH_PUBLISH,
+    GRAPH_SUGGEST,
+    GRAPH_PREVIEW,
+)
 FEEDBACK_MANAGE = "rag.feedback.manage"
 SYSTEM_TABLES_MANAGE = "rag.system_tables.manage"
 
@@ -123,6 +138,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_CHAT, _GROUP_USE, "チャット"),
     _menu_permission(MENU_SEARCH, _GROUP_USE, "RAG 検索"),
     _menu_permission(MENU_WIKI_SEARCH, _GROUP_USE, "Wiki 検索"),
+    _menu_permission(MENU_GRAPH_SEARCH, _GROUP_USE, "Graph 検索"),
     _permission(
         MENU_HISTORY,
         _GROUP_USE,
@@ -198,7 +214,43 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "ナレッジベース管理",
         "ナレッジベースの作成・アーカイブと、すべてのナレッジベースの利用ができます"
         "（ナレッジベースの対象範囲の制限を受けません）。",
-        implies=(MENU_KNOWLEDGE_BASES,),
+        implies=(MENU_KNOWLEDGE_BASES, *GRAPH_ACTIONS),
+    ),
+    *(
+        _permission(
+            code,
+            _GROUP_MANAGE,
+            label,
+            "「ナレッジベース」の画面と対象の KB の利用権限が必要です。" + description,
+        )
+        for code, label, description in (
+            (
+                GRAPH_EDIT,
+                "Graph の編集",
+                "抽出設定と訂正を保存できます。公開権限がなければ、訂正は下書きになります。",
+            ),
+            (GRAPH_DISPLAY, "Graph の色の設定", "エンティティの種類ごとの表示色を変更できます。"),
+            (
+                GRAPH_BUILD,
+                "Graph の構築",
+                "構築の見積もり・開始・取り消しができます。公開には別の権限が必要です。",
+            ),
+            (
+                GRAPH_PUBLISH,
+                "Graph の公開",
+                "構築結果と訂正の公開ができます。公開方式の変更には編集権限も必要です。",
+            ),
+            (
+                GRAPH_SUGGEST,
+                "Graph の提案",
+                "AI に種類の提案を依頼できます。料金がかかる場合があります。",
+            ),
+            (
+                GRAPH_PREVIEW,
+                "Graph の試し抽出",
+                "選んだ文書から試しに抽出できます。料金がかかる場合があります。",
+            ),
+        )
     ),
     _permission(
         FEEDBACK_MANAGE,
@@ -345,6 +397,19 @@ _BV = "/search-answer-profiles/{search_answer_profile_id}"
 
 # (METHOD, route template) → 許可する権限（いずれか）。`/api` は付けない。
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
+    ("POST", "/graph/references"): _any(MENU_GRAPH_SEARCH),
+    ("POST", "/graph/answer"): _any(MENU_GRAPH_SEARCH),
+    ("GET", "/graph/alias-documents"): _any(MENU_GRAPH_SEARCH),
+    ("GET", f"{_KB}/graph/alias-documents"): _any(*GRAPH_ACTIONS),
+    ("GET", "/graph/profiles/{profile_id}/scope"): _any(MENU_GRAPH_SEARCH),
+    **{
+        ("POST", prefix + path): permissions
+        for prefix, permissions in (
+            ("/graph", _any(MENU_GRAPH_SEARCH)),
+            (f"{_KB}/graph", _any(*GRAPH_ACTIONS)),
+        )
+        for path in ("/search", "/neighbors", "/paths", "/export")
+    },
     ("GET", "/wiki-search/profiles-for-kb/{kb_id}"): _any(MENU_WIKI_SEARCH),
     # 記録した Wiki 検索の処理の経過（Wiki 検索の画面と同じ権限。#6247）。
     ("GET", "/wiki-search/runs/{run_id}/trace"): _any(MENU_WIKI_SEARCH),
@@ -456,8 +521,19 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/knowledge-bases/count"): _KNOWLEDGE_BASE_READ,
     ("POST", "/knowledge-bases"): _any(KNOWLEDGE_BASES_MANAGE),
     ("GET", _KB): _KNOWLEDGE_BASE_READ,
-    ("GET", f"{_KB}/graph/config"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("PUT", f"{_KB}/graph/config"): _any(KNOWLEDGE_BASES_MANAGE),
+    ("GET", f"{_KB}/graph/overview"): _any(*GRAPH_ACTIONS),
+    ("GET", f"{_KB}/graph/governance"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/governance/rematch"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/governance/changes"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/governance/quality"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/governance/quality/sources"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
+    ("POST", f"{_KB}/graph/governance"): _any(GRAPH_EDIT),
+    ("POST", f"{_KB}/graph/governance/edges"): _any(GRAPH_EDIT),
+    ("POST", f"{_KB}/graph/governance/publish"): _any(GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/config"): _any(*GRAPH_ACTIONS),
+    ("GET", f"{_KB}/graph/config/export"): _any(GRAPH_EDIT),
+    ("POST", f"{_KB}/graph/config/preview"): _any(GRAPH_EDIT),
+    ("PUT", f"{_KB}/graph/config"): _any(GRAPH_EDIT, GRAPH_DISPLAY),
     ("PATCH", _KB): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
     ("PUT", f"{_KB}/wiki"): _any(MENU_KNOWLEDGE_BASES),
@@ -471,11 +547,17 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_KB}/wiki/graph/search"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/units/{{unit_id}}"): _any(MENU_KNOWLEDGE_BASES),
     ("GET", f"{_KB}/wiki/graph/units/{{unit_id}}/relations"): _any(MENU_KNOWLEDGE_BASES),
-    ("POST", f"{_KB}/graph/estimates"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/builds"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("GET", f"{_KB}/graph/builds/{{build_id}}"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/builds"): _any(KNOWLEDGE_BASES_MANAGE),
-    ("POST", f"{_KB}/graph/builds/{{build_id}}/cancel"): _any(KNOWLEDGE_BASES_MANAGE),
+    ("GET", f"{_KB}/graph/trial-documents"): _any(GRAPH_SUGGEST, GRAPH_PREVIEW),
+    ("POST", f"{_KB}/graph/trial-estimates"): _any(GRAPH_SUGGEST, GRAPH_PREVIEW),
+    ("POST", f"{_KB}/graph/suggestions"): _any(GRAPH_SUGGEST),
+    ("POST", f"{_KB}/graph/previews"): _any(GRAPH_PREVIEW),
+    ("POST", f"{_KB}/graph/estimates"): _any(GRAPH_BUILD),
+    ("GET", f"{_KB}/graph/builds"): _any(GRAPH_BUILD, GRAPH_PUBLISH),
+    ("GET", f"{_KB}/graph/builds/{{build_id}}"): _any(GRAPH_BUILD, GRAPH_PUBLISH),
+    ("POST", f"{_KB}/graph/builds"): _any(GRAPH_BUILD),
+    ("GET", f"{_KB}/graph/builds/{{build_id}}/inspection"): _any(GRAPH_PUBLISH),
+    ("POST", f"{_KB}/graph/builds/{{build_id}}/publish"): _any(GRAPH_PUBLISH),
+    ("POST", f"{_KB}/graph/builds/{{build_id}}/cancel"): _any(GRAPH_BUILD),
     # KB ごとの項目抽出の定義（#548）。
     ("GET", f"{_KB}/extraction-fields"): _any(MENU_KNOWLEDGE_BASES),
     ("PUT", f"{_KB}/extraction-fields"): _any(MENU_KNOWLEDGE_BASES),
@@ -483,7 +565,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", f"{_KB}/documents"): _any(MENU_KNOWLEDGE_BASES),
     ("DELETE", f"{_KB}/documents/{{document_id}}"): _any(MENU_KNOWLEDGE_BASES),
     # ---- 検索・回答プロファイル ----
-    ("GET", "/search-answer-profiles"): _SEARCH_ANSWER_PROFILE_READ | _any(MENU_WIKI_SEARCH),
+    ("GET", "/search-answer-profiles"): _SEARCH_ANSWER_PROFILE_READ
+    | _any(MENU_WIKI_SEARCH, MENU_GRAPH_SEARCH),
     ("POST", "/search-answer-profiles"): _any(SEARCH_ANSWER_PROFILES_MANAGE),
     # 実体の索引を持つ文書の数（拡張の開閉の案内。#1388）。
     # プロファイルとガイドが継承するシステム設定の窓口（読み取りだけ。#2683）。
@@ -570,6 +653,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # RAG 検索の回答に選べるモデル（既定のテキストモデルと Vision モデル。#675）。
     ("GET", "/search/models"): _any(MENU_SEARCH),
     # ---- 実行履歴（#1890）----
+    ("GET", "/graph/runs/{run_id}/evidence"): _any(MENU_HISTORY),
     ("GET", "/history/runs"): _any(MENU_HISTORY),
     ("GET", "/history/runs/{run_id}"): _any(MENU_HISTORY),
     ("GET", "/history/runs/{run_id}/trace"): _any(MENU_HISTORY),
@@ -629,6 +713,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/oci/key-file"): _any(MENU_SETTINGS_OCI),
     # 文書ワークスペースは VLM の設定有無を表示に使う。
     ("GET", "/settings/model"): _any(MENU_SETTINGS_MODEL, MENU_UPLOAD, MENU_FILE_LIST),
+    ("GET", "/settings/graph-policy"): _any(MENU_SETTINGS_MODEL),
+    ("PATCH", "/settings/graph-policy"): _any(MENU_SETTINGS_MODEL),
     ("PATCH", "/settings/model"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),

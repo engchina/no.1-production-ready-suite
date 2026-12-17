@@ -1147,3 +1147,36 @@ def test_builtin_connection_auth_mode_cannot_be_changed() -> None:
         assert after.audience() == "rag"
     finally:
         runtime_config_store.upsert_mcp_server("rag", timeout_seconds=before.timeout_seconds)
+
+
+def test_graph_exploration_uses_run_file_scope_for_all_read_tools() -> None:
+    from app.features.agent import data_scope
+    from app.features.agent.file_scope import DocumentScope, scoped_arguments, visible_schema
+
+    contract = json.loads((CONTRACTS / "rag-tools.json").read_text(encoding="utf-8"))
+    graph = [t for t in contract["tools"] if t["name"].startswith("rag_graph_")]
+    assert len(graph) == 5
+    scope = DocumentScope(excluded=frozenset({"B"}), only=frozenset({"A"}), required=())
+    for tool in graph:
+        schema = tool["inputSchema"]
+        assert "file_selection" not in visible_schema(schema)["properties"]
+        forged = {"file_selection": {"include": ["B"]}}
+        sent, blocked = scoped_arguments(schema, forged, scope)
+        assert not blocked
+        assert sent["file_selection"] == {"include": ["A"], "exclude": ["B"], "required": []}
+        assert scoped_arguments(schema, forged, None) == ({}, False)
+        fn = mcp_function_name("rag", tool["name"])
+        single = {"rag": data_scope.AgentDataScope(profile_ids=["p"])}
+        hidden = data_scope.scoped_input_schema(fn, schema, single)
+        assert "search_answer_profile_id" not in hidden["properties"]
+        assert "search_answer_profile_id" not in hidden["required"]
+        applied = data_scope.enforce(fn, {"knowledge_base_ids": []}, single)
+        assert applied and applied.arguments == {
+            "knowledge_base_ids": [],
+            "search_answer_profile_id": "p",
+        }
+        multiple = {
+            "rag": data_scope.AgentDataScope(profile_ids=["p", "q"], default_profile_id="p")
+        }
+        rejected = data_scope.enforce(fn, {"search_answer_profile_id": "other"}, multiple)
+        assert rejected and rejected.error

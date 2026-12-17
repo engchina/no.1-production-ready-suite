@@ -5288,3 +5288,216 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261216_6520_graph_publication
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_KB_GRAPH_NODES';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_kb_graph_nodes ( '
+            || 'knowledge_base_id VARCHAR2(64) NOT NULL, '
+            || 'build_id VARCHAR2(64) NOT NULL, '
+            || 'node_id NUMBER NOT NULL, '
+            || 'node_json JSON NOT NULL, '
+            || 'CONSTRAINT pk_rag_kb_graph_nodes PRIMARY KEY (knowledge_base_id, build_id, node_id), '
+            || 'CONSTRAINT fk_rag_kb_graph_nodes_build FOREIGN KEY (knowledge_base_id, build_id) '
+            || 'REFERENCES rag_kb_graph_builds (knowledge_base_id, build_id) ON DELETE CASCADE '
+            || ')';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_KB_GRAPH_EDGES';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_kb_graph_edges ( '
+            || 'knowledge_base_id VARCHAR2(64) NOT NULL, '
+            || 'build_id VARCHAR2(64) NOT NULL, '
+            || 'edge_id NUMBER NOT NULL, '
+            || 'source_id NUMBER NOT NULL, '
+            || 'target_id NUMBER NOT NULL, '
+            || 'edge_json JSON NOT NULL, '
+            || 'CONSTRAINT pk_rag_kb_graph_edges PRIMARY KEY (knowledge_base_id, build_id, edge_id), '
+            || 'CONSTRAINT fk_rag_kb_graph_edge_source FOREIGN KEY (knowledge_base_id, build_id, source_id) '
+            || 'REFERENCES rag_kb_graph_nodes (knowledge_base_id, build_id, node_id) ON DELETE CASCADE, '
+            || 'CONSTRAINT fk_rag_kb_graph_edge_target FOREIGN KEY (knowledge_base_id, build_id, target_id) '
+            || 'REFERENCES rag_kb_graph_nodes (knowledge_base_id, build_id, node_id) ON DELETE CASCADE '
+            || ')';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'IX_RAG_KB_GRAPH_EDGE_SOURCE';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE INDEX ix_rag_kb_graph_edge_source '
+            || 'ON rag_kb_graph_edges (knowledge_base_id, build_id, source_id)';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'IX_RAG_KB_GRAPH_EDGE_TARGET';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE INDEX ix_rag_kb_graph_edge_target '
+            || 'ON rag_kb_graph_edges (knowledge_base_id, build_id, target_id)';
+    END IF;
+END;
+/
+
+-- migration: 20261216_6545_graph_edits
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_KB_GRAPH_EDITS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_kb_graph_edits ( '
+            || 'knowledge_base_id VARCHAR2(64) NOT NULL, '
+            || 'build_id VARCHAR2(64) NOT NULL, '
+            || 'item_kind CHAR(1) NOT NULL, '
+            || 'item_id NUMBER NOT NULL, '
+            || 'revision NUMBER(15) NOT NULL, '
+            || 'state VARCHAR2(16) NOT NULL, '
+            || 'actor_uuid VARCHAR2(64) NOT NULL, '
+            || 'created_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, '
+            || 'edit_json JSON NOT NULL, '
+            || 'CONSTRAINT pk_rag_kb_graph_edits PRIMARY KEY '
+            || '(knowledge_base_id, build_id, item_kind, item_id, revision), '
+            || 'CONSTRAINT fk_rag_kb_graph_edit_build FOREIGN KEY (knowledge_base_id, build_id) '
+            || 'REFERENCES rag_kb_graph_builds (knowledge_base_id, build_id) ON DELETE CASCADE, '
+            || 'CONSTRAINT ck_rag_kb_graph_edit_state CHECK (state IN (''PUBLISHED'',''REVIEW'')), '
+            || 'CONSTRAINT ck_rag_kb_graph_edit_kind CHECK (item_kind IN (''n'',''e'')), '
+            || 'CONSTRAINT ck_rag_kb_graph_edit_revision CHECK (revision>0) '
+            || ')';
+    END IF;
+END;
+/
+
+-- migration: 20261216_6573_run_history_graph_surface
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY' AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_NEW';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history ADD CONSTRAINT rag_run_history_surface_new '
+            || 'CHECK (surface IN (''search'', ''chat'', ''wiki'', ''graph''))';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY' AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_CK';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history DROP CONSTRAINT rag_run_history_surface_ck';
+    END IF;
+    EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history RENAME CONSTRAINT rag_run_history_surface_new '
+        || 'TO rag_run_history_surface_ck';
+END;
+/
+
+-- migration: 20261216_6576_graph_trials
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_KB_GRAPH_TRIALS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_kb_graph_trials ( '
+            || 'knowledge_base_id VARCHAR2(64) NOT NULL, '
+            || 'build_id VARCHAR2(64) NOT NULL, '
+            || 'actor_uuid VARCHAR2(64) NOT NULL, '
+            || 'request_key VARCHAR2(128) NOT NULL, '
+            || 'operation VARCHAR2(16) NOT NULL, '
+            || 'usage_json JSON NOT NULL, '
+            || 'state VARCHAR2(16) NOT NULL, '
+            || 'graph_name VARCHAR2(128), '
+            || 'lease_token VARCHAR2(64), '
+            || 'lease_until TIMESTAMP WITH TIME ZONE, '
+            || 'started_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, '
+            || 'finished_at TIMESTAMP WITH TIME ZONE, '
+            || 'CONSTRAINT pk_rag_kb_graph_trial PRIMARY KEY (knowledge_base_id, build_id), '
+            || 'CONSTRAINT uq_rag_kb_graph_trial_request UNIQUE (knowledge_base_id, request_key), '
+            || 'CONSTRAINT uq_rag_kb_graph_trial_name UNIQUE (graph_name), '
+            || 'CONSTRAINT fk_rag_kb_graph_trial_kb FOREIGN KEY (knowledge_base_id) '
+            || 'REFERENCES rag_knowledge_bases (knowledge_base_id) ON DELETE CASCADE, '
+            || 'CONSTRAINT ck_rag_kb_graph_trial_operation CHECK (operation IN (''suggestions'',''previews'')), '
+            || 'CONSTRAINT ck_rag_kb_graph_trial_state CHECK ( '
+            || '(state=''RUNNING'' AND finished_at IS NULL '
+            || 'AND lease_until IS NOT NULL AND lease_token IS NOT NULL) '
+            || 'OR (state IN (''DONE'',''FAILED'') AND finished_at IS NOT NULL '
+            || 'AND lease_until IS NULL AND lease_token IS NULL)) '
+            || ')';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'UX_RAG_KB_GRAPH_TRIAL_ACTIVE';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE UNIQUE INDEX ux_rag_kb_graph_trial_active ON rag_kb_graph_trials ( '
+            || 'CASE WHEN state=''RUNNING'' THEN knowledge_base_id END '
+            || ')';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_KB_GRAPH_TRIAL_EVENTS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_kb_graph_trial_events ( '
+            || 'knowledge_base_id VARCHAR2(64) NOT NULL, '
+            || 'build_id VARCHAR2(64) NOT NULL, '
+            || 'event_no NUMBER(18) NOT NULL, '
+            || 'actor_uuid VARCHAR2(64) NOT NULL, '
+            || 'step_code VARCHAR2(128) NOT NULL, '
+            || 'created_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, '
+            || 'CONSTRAINT pk_rag_kb_graph_trial_events PRIMARY KEY (knowledge_base_id, build_id, event_no), '
+            || 'CONSTRAINT fk_rag_kb_graph_trial_events FOREIGN KEY (knowledge_base_id, build_id) '
+            || 'REFERENCES rag_kb_graph_trials (knowledge_base_id, build_id) ON DELETE CASCADE '
+            || ')';
+    END IF;
+END;
+/
+
+-- migration: 20261216_6587_graph_limits
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_GLOBAL_GRAPH_POLICY';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_global_graph_policy ( '
+            || 'policy_id NUMBER(1) NOT NULL, '
+            || 'revision NUMBER(18) NOT NULL, '
+            || 'policy_json JSON NOT NULL, '
+            || 'updated_by VARCHAR2(64) NOT NULL, '
+            || 'updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, '
+            || 'CONSTRAINT pk_rag_global_graph_policy PRIMARY KEY (policy_id), '
+            || 'CONSTRAINT ck_rag_global_graph_policy CHECK (policy_id=1 AND revision>0) '
+            || ')';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_GLOBAL_GRAPH_RESERVATIONS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_global_graph_reservations ( '
+            || 'knowledge_base_id VARCHAR2(64) NOT NULL, '
+            || 'build_id VARCHAR2(64) NOT NULL, '
+            || 'operation VARCHAR2(16) NOT NULL, '
+            || 'revision NUMBER(18) NOT NULL, '
+            || 'document_count NUMBER(18) NOT NULL, '
+            || 'input_characters NUMBER(18) NOT NULL, '
+            || 'reserved_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL, '
+            || 'released_at TIMESTAMP WITH TIME ZONE, '
+            || 'CONSTRAINT pk_rag_global_graph_reservations PRIMARY KEY (knowledge_base_id,build_id), '
+            || 'CONSTRAINT ck_rag_global_graph_reservations CHECK '
+            || '(operation IN (''build'',''suggestions'',''previews'') AND input_characters>0 '
+            || 'AND document_count>0) '
+            || ')';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'IX_RAG_GLOBAL_GRAPH_RESERVATIONS_TIME';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE INDEX ix_rag_global_graph_reservations_time ON rag_global_graph_reservations (reserved_at)';
+    END IF;
+END;
+/
+
+-- migration: 20261217_6611_graph_plan_calls
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_GLOBAL_GRAPH_PLAN_CALLS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_global_graph_plan_calls ( '
+            || 'reserved_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL '
+            || ')';
+    END IF;
+END;
+/

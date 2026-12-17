@@ -14,6 +14,7 @@ SOURCE_TOOLS = frozenset(
     {
         "rag_search",
         "rag_chat",
+        "rag_wiki_search",
         "rag_outline",
         "rag_read_document",
         "rag_read_section",

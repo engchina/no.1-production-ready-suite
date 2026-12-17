@@ -59,6 +59,9 @@ SUITE_AGENT_LONG_API_TIMEOUT_SECONDS=1560
 SUITE_RAG_LONG_API_PATHS=(
   'search'
   'search/stream'
+  'graph/answer'
+  'knowledge-bases/[^/]+/graph/suggestions'
+  'knowledge-bases/[^/]+/graph/previews'
   'search-answer-profiles/[^/]+/support-guides/[^/]+/try'
   'evaluation/run'
   'chat/conversations/[^/]+/messages/stream'

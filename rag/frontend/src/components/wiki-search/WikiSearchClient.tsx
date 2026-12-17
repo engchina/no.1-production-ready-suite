@@ -236,6 +236,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
   function chat() {
     if (!canChat || !chatProfile || !items.length) return;
     const draft: WikiDraft = { profileId: chatProfile, items, knowledgeBaseId, selectionLimit, ...(manual && state.runId ? { runId: state.runId } : {}) };
+    removeWorkspace("chat.graphSource");
     writeWorkspace("chat.wikiSources", draft);
     writeWorkspace("chat.composer", state.submitted);
     for (const f of ["chat.conversationId", "chat.faqChoice", "chat.clarifyChoice"] as const)

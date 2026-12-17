@@ -98,16 +98,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 処理の経過の span を共通の span の表に書く書き手（process ごと。fork の後に始める。
         # #3226）。
         start_trace_span_writer(settings)
+        from app.rag.graph_retention import run_graph_retention
         from app.rag.native_index_maintenance import run_native_maintenance_loop
 
         maintenance_stop = asyncio.Event()
         # 取込を止めた環境でも文書の削除・更新は行われる。leaseで多重実行を防ぐ。
         maintenance_task = asyncio.create_task(run_native_maintenance_loop(maintenance_stop))
+        graph_task = asyncio.create_task(run_graph_retention(maintenance_stop))
         # Wiki の背景構築（#4941）。構築を有効にした KB が無ければ何もしない。
         from app.rag.wiki_jobs import wiki_jobs
 
         wiki_stop = asyncio.Event()
         wiki_task = asyncio.create_task(wiki_jobs.run_forever(wiki_stop))
+        # 期限切れの構築と試行は再送せず、専用の接続で処理する。
+        from app.rag.graph_expiration import run_graph_expiration
+
+        expiration_task = asyncio.create_task(run_graph_expiration(maintenance_stop))
         worker_task: asyncio.Task[None] | None = None
         worker_stop: asyncio.Event | None = None
         if (
@@ -166,6 +172,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             with suppress(asyncio.CancelledError):
                 await wiki_task
             await wiki_jobs.shutdown()
+            with suppress(asyncio.CancelledError):
+                await expiration_task
             # このプロセスで作成中のチャットの回答を打ち切り、中断として保存する（#1175）。
             await get_chat_answer_run_service().shutdown()
             if worker_task is not None:
@@ -175,6 +183,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     await worker_task
             with suppress(asyncio.CancelledError):
                 await maintenance_task
+            with suppress(asyncio.CancelledError):
+                await graph_task
             # 待っている span を書いてから接続の pool を閉じる。
             stop_trace_span_writer()
             close_trace_exporter()

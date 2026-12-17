@@ -1,5 +1,6 @@
 """Graph の手動構築。呼び出しごとに一つの Oracle トランザクションで扱う。"""
 
+from enum import StrEnum
 from uuid import uuid4
 
 from pr_backend_core.api import paginate
@@ -11,27 +12,86 @@ from app.clients.oracle import (
     _fetch_all,
     _fetch_one,
     _int_value,
+    _json_bind,
+    _json_input_sizes,
     _oracle_access_predicate_sql,
     _oracle_knowledge_base_access_predicate_sql,
     _with_tenant_bind,
 )
 from app.rag.request_context import current_audit_request_context
 from app.schemas.common import Page
-from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate, estimate
+from app.schemas.graph_jobs import (
+    BuildConfirmation,
+    GraphBuild,
+    GraphBuildUsage,
+    GraphEstimate,
+    estimate,
+)
+from app.schemas.graph_overview import member_digests
 
-_COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,created_at,started_at,
-              finished_at,error_code,actual_amount,currency"""
+_COLUMNS = """build_id,state,config_revision,attempt,actor_uuid,manifest_digest,
+              SYS_EXTRACT_UTC(created_at) AS created_at,
+              SYS_EXTRACT_UTC(started_at) AS started_at,
+              SYS_EXTRACT_UTC(finished_at) AS finished_at,error_code,actual_amount,currency,
+              JSON_VALUE(usage_json,'$.document_count' RETURNING NUMBER) AS document_count,
+              JSON_VALUE(usage_json,'$.input_characters' RETURNING NUMBER) AS input_characters,
+              JSON_VALUE(usage_json,'$.accept_unknown_cost') AS accepted_unknown_cost,
+              JSON_VALUE(usage_json,'$.extraction_model') AS extraction_model,
+              JSON_VALUE(usage_json,'$.embedding_model') AS embedding_model,
+              JSON_VALUE(usage_json,'$.relation_mapping_calls' RETURNING NUMBER)
+                AS relation_mapping_calls,
+              NVL(JSON_VALUE(usage_json,'$.relation_mapping_status'),'NOT_REQUESTED')
+                AS relation_mapping_status,
+              JSON_VALUE(usage_json,'$.relation_mapping_proposed' RETURNING NUMBER)
+                AS relation_mapping_proposed"""
 _ACTIVE = "state IN ('QUEUED','RUNNING','CANCELLING','REVIEW')"
+
+
+class BuildFailure(StrEnum):
+    """構築履歴に記録してよい固定の理由。例外の本文やオブジェクト名は受け取らない。"""
+
+    BUILD_FAILED = "BUILD_FAILED"
+    INPUT_CHECK_FAILED = "INPUT_CHECK_FAILED"
+    MANIFEST = "MANIFEST"
+    ORACLE = "ORACLE"
+    CREATION_UNKNOWN = "CREATION_UNKNOWN"
+    ACCESS_OR_LEASE = "ACCESS_OR_LEASE"
 
 
 class BuildConflict(Exception):
     """確認のやり直しが必要、または状態が変わった。"""
 
 
+def _graph_manifest_sql() -> str:
+    # 重複文書は所属と正本の両方で認可する。対象外を WHERE で落とすと、
+    # 一部しか読めない KB が全件準備済みに見えるため、外部結合で欠落を検出する。
+    return f"""SELECT d.document_id AS member_id,
+                src.document_id AS source_id,src.content_sha256 AS fingerprint,
+                s.chunk_set_id,s.chunk_count
+            FROM rag_document_knowledge_bases m
+            JOIN rag_knowledge_bases kb ON kb.knowledge_base_id=m.knowledge_base_id
+            LEFT JOIN rag_documents d ON d.document_id=m.document_id
+                AND DECODE(d.tenant_id_hash,kb.tenant_id_hash,1,0)=1
+                AND DECODE(m.tenant_id_hash,kb.tenant_id_hash,1,0)=1
+                AND {_oracle_access_predicate_sql(alias="d")}
+            LEFT JOIN rag_documents src
+                ON src.document_id=NVL(d.duplicate_of_document_id,d.document_id)
+                AND DECODE(src.tenant_id_hash,kb.tenant_id_hash,1,0)=1
+                AND {_oracle_access_predicate_sql(alias="src")}
+            LEFT JOIN rag_chunk_sets s ON s.document_id=src.document_id
+                AND src.status='INDEXED' AND src.superseded_by_document_id IS NULL
+                AND s.status='INDEXED' AND s.is_active=1 AND s.chunk_count>0
+                AND DECODE(s.tenant_id_hash,kb.tenant_id_hash,1,0)=1
+                AND EXISTS (SELECT 1 FROM rag_document_recipes r WHERE r.recipe_id=s.recipe_id
+                    AND r.document_id=s.document_id)
+            WHERE m.knowledge_base_id=:kb"""
+
+
 class GraphJobs:
     """KB と要求者をトランザクション内で確認する。リースの時刻には DB を使う。"""
 
     def __init__(self, conn: OracleConnectionProtocol, kb_id: str, *, write: bool = False) -> None:
+        self.created_build_id: str | None = None
         self.conn = conn
         self.kb_id = kb_id
         self.write = write
@@ -54,6 +114,35 @@ class GraphJobs:
         if not self.write:
             raise RuntimeError("書き込みには KB のロックが必要です。")
 
+    def _views(self, rows: list[dict[str, object]]) -> list[GraphBuild]:
+        # 本文・提案・原文のハッシュを含む JSON 全体は取得しない。
+        builds = [GraphBuild.model_validate(r) for r in rows]
+        if not builds:
+            return builds
+        digest = None
+        if self.active:
+            try:
+                manifest = _fetch_all(
+                    self.conn, _graph_manifest_sql(), _with_tenant_bind({"kb": self.kb_id})
+                )
+                digest = estimate(
+                    self.kb_id, manifest, revision=0, generation=0, busy=False, available=False
+                ).manifest_digest
+            except KeyError:
+                pass
+        for build, row in zip(builds, rows, strict=True):
+            if digest and digest == row.get("manifest_digest"):
+                if any(row.get(field) is not None for field in GraphBuildUsage.model_fields):
+                    build.usage = GraphBuildUsage.model_validate(row)
+                    continue
+                if build.relation_mapping_status != "NOT_REQUESTED":
+                    continue
+            # 未記録と失効を区別せず、回数からも対象外の関係の有無を推測させない。
+            build.relation_mapping_status = "REDACTED"
+            build.relation_mapping_calls = None
+            build.relation_mapping_proposed = None
+        return builds
+
     def history(self, limit: int, offset: int) -> Page[GraphBuild]:
         count = _fetch_one(
             self.conn,
@@ -69,7 +158,7 @@ class GraphJobs:
             {"kb": self.kb_id, "row_offset": offset, "row_limit": limit},
         )
         return paginate(
-            [GraphBuild.model_validate(r) for r in rows],
+            self._views(rows),
             total=_int_value(count["n"]) if count else 0,
             limit=limit,
             offset=offset,
@@ -84,9 +173,11 @@ class GraphJobs:
         )
         if not row:
             raise KeyError
-        return GraphBuild.model_validate(row)
+        return self._views([row])[0]
 
-    def preview(self, *, available: bool = False) -> GraphEstimate:
+    def preview(
+        self, *, available: bool = False, capture: list[dict[str, object]] | None = None
+    ) -> GraphEstimate:
         if not self.active:
             raise BuildConflict
         snapshot = _fetch_one(
@@ -95,38 +186,21 @@ class GraphJobs:
             (SELECT MAX(revision) FROM rag_kb_graph_configs WHERE knowledge_base_id=:kb) AS rev,
             (SELECT generation FROM rag_kb_graph_heads WHERE knowledge_base_id=:kb) AS generation,
             (SELECT COUNT(*) FROM rag_kb_graph_builds
-                WHERE knowledge_base_id=:kb AND {_ACTIVE}) AS busy
+                WHERE knowledge_base_id=:kb AND {_ACTIVE}) +
+            (SELECT COUNT(*) FROM rag_kb_graph_trials
+                WHERE knowledge_base_id=:kb AND state='RUNNING'
+                AND lease_until>SYSTIMESTAMP) AS busy
             FROM dual""",
             {"kb": self.kb_id},
         )
         if snapshot is None:
             raise KeyError
-        # 重複文書は所属と正本の両方で認可する。対象外を WHERE で落とすと、
-        # 一部しか読めない KB が全件準備済みに見えるため、外部結合で欠落を検出する。
         rows = _fetch_all(
             self.conn,
-            f"""SELECT d.document_id AS member_id,
-                src.document_id AS source_id,src.content_sha256 AS fingerprint,s.chunk_set_id
-            FROM rag_document_knowledge_bases m
-            JOIN rag_knowledge_bases kb ON kb.knowledge_base_id=m.knowledge_base_id
-            LEFT JOIN rag_documents d ON d.document_id=m.document_id
-                AND DECODE(d.tenant_id_hash,kb.tenant_id_hash,1,0)=1
-                AND DECODE(m.tenant_id_hash,kb.tenant_id_hash,1,0)=1
-                AND {_oracle_access_predicate_sql(alias="d")}
-            LEFT JOIN rag_documents src
-                ON src.document_id=NVL(d.duplicate_of_document_id,d.document_id)
-                AND DECODE(src.tenant_id_hash,kb.tenant_id_hash,1,0)=1
-                AND {_oracle_access_predicate_sql(alias="src")}
-            LEFT JOIN rag_chunk_sets s ON s.document_id=src.document_id
-                AND src.status='INDEXED' AND src.superseded_by_document_id IS NULL
-                AND s.status='INDEXED' AND s.is_active=1 AND s.chunk_count>0
-                AND DECODE(s.tenant_id_hash,kb.tenant_id_hash,1,0)=1
-                AND EXISTS (SELECT 1 FROM rag_document_recipes r WHERE r.recipe_id=s.recipe_id
-                    AND r.document_id=s.document_id)
-            WHERE m.knowledge_base_id=:kb""",
+            _graph_manifest_sql(),
             _with_tenant_bind({"kb": self.kb_id}),
         )
-        return estimate(
+        result = estimate(
             self.kb_id,
             rows,
             revision=_int_value(snapshot["rev"]),
@@ -134,6 +208,10 @@ class GraphJobs:
             busy=bool(snapshot["busy"]),
             available=available,
         )
+
+        if capture is not None:
+            capture.extend(rows)
+        return result
 
     def _event(self, build_id: str, step: str) -> None:
         _execute(
@@ -188,6 +266,7 @@ class GraphJobs:
                 "gen": current.generation,
             },
         )
+        self.created_build_id = build_id
         self._event(build_id, "QUEUED")
         return self.get(build_id)
 
@@ -209,7 +288,7 @@ class GraphJobs:
         self._event(build_id, step)
         return self.get(build_id)
 
-    def _current(self, build_id: str) -> bool:
+    def _current(self, build_id: str, *, capture: list[dict[str, object]] | None = None) -> bool:
         """取得と終了の両方で確認する。書き込み枠を占めているのはこの要求自身。"""
         row = _fetch_one(
             self.conn,
@@ -221,7 +300,7 @@ class GraphJobs:
         if not row or not self.active:
             return False
         try:
-            current = self.preview()
+            current = self.preview(capture=capture)
         except KeyError:
             return False
         return (
@@ -295,13 +374,22 @@ class GraphJobs:
             )
         )
 
-    def finish(self, build_id: str, token: str, *, failed: bool = False) -> GraphBuild:
+    def finish(
+        self,
+        build_id: str,
+        token: str,
+        *,
+        failed: bool = False,
+        failure_code: BuildFailure = BuildFailure.BUILD_FAILED,
+    ) -> GraphBuild:
         """公開は別の操作。取消要求を優先し、古い作業者は終了状態を変更できない。"""
         self._writing()
+        rows: list[dict[str, object]] = []
         changed = _execute_count(
             self.conn,
             """UPDATE rag_kb_graph_builds SET
             state=CASE WHEN state='CANCELLING' THEN 'CANCELLED' ELSE :step END,
+            error_code=CASE WHEN state='RUNNING' AND :step='FAILED' THEN :failure_code END,
             finished_at=CASE WHEN state='CANCELLING' OR :step<>'REVIEW' THEN SYSTIMESTAMP END,
             lease_token=NULL,lease_until=NULL
             WHERE knowledge_base_id=:kb AND build_id=:id AND actor_uuid=:actor
@@ -312,12 +400,29 @@ class GraphJobs:
                 "id": build_id,
                 "actor": self.actor,
                 "token": token,
-                "step": "FAILED" if failed else ("REVIEW" if self._current(build_id) else "STALE"),
+                "failure_code": BuildFailure(failure_code).value,
+                "step": "FAILED"
+                if failed
+                else ("REVIEW" if self._current(build_id, capture=rows) else "STALE"),
             },
         )
         if not changed:
             raise BuildConflict
         result = self.get(build_id)
+        if result.state == "REVIEW":
+            _execute(
+                self.conn,
+                """UPDATE rag_kb_graph_builds
+                SET usage_json=JSON_MERGEPATCH(NVL(usage_json,JSON('{}')),
+                    JSON(:payload) RETURNING JSON ERROR ON ERROR)
+                WHERE knowledge_base_id=:kb AND build_id=:id AND state='REVIEW'""",
+                {
+                    "kb": self.kb_id,
+                    "id": build_id,
+                    "payload": _json_bind({"member_digests": member_digests(rows)}),
+                },
+                input_sizes=_json_input_sizes("payload"),
+            )
         self._event(build_id, result.state)
         return result
 

@@ -999,3 +999,64 @@ def test_concurrent_runs_of_different_users_keep_their_own_subject_and_scope(
                 repository._approvals.pop(approval.id, None)
         with contextlib.suppress(KeyError, ValueError):
             runtime_repository.delete_agent(other_agent_id)
+
+
+def test_wiki_search_uses_the_run_profile_scope() -> None:
+    name = "rag__rag_wiki_search"
+    key = "search_answer_profile_id"
+    scopes = {"rag": _scope("p")}
+    schema = {"properties": {key: {"type": "string"}, "query": {"type": "string"}}}
+    assert set(scoped_input_schema(name, schema, scopes)["properties"]) == {"query"}
+    fixed = data_scope.enforce(name, {"query": "質問", key: "outside"}, scopes)
+    assert fixed and fixed.arguments == {"query": "質問", key: "p"}
+    many = {"rag": _scope("a", "b", default="b")}
+    filled = data_scope.enforce(name, {"query": "質問"}, many)
+    assert filled and filled.arguments[key] == "b"
+    denied = data_scope.enforce(name, {key: "outside"}, many)
+    assert denied and denied.error
+
+
+def test_rag_lookup_guidance_only_compares_exposed_builtin_entries() -> None:
+    origins = {
+        ("rag", "rag_wiki_search"): "renamed_wiki",
+        ("external", "rag_search"): "external__rag_search",
+        ("rag", "rag_graph_neighbors"): "rag__rag_graph_neighbors",
+    }
+    assert builtin_runtime.rag_lookup_instructions(origins, []) == ""
+    origins["rag", "rag_chat"] = "rag__rag_chat"
+    instructions = builtin_runtime.rag_lookup_instructions(origins, ["rag__rag_chat"])
+    assert "renamed_wiki" in instructions and "rag_wiki_search" not in instructions
+    assert "rag__rag_chat" in instructions
+    assert instructions.count("そのまま利用者に返ります") == 1
+    assert "rag_search" not in instructions and "rag_graph" not in instructions
+
+    origins["rag", "rag_search"] = "rag__rag_search"
+    origins["rag", "rag_graph_search"] = "rag__rag_graph_search"
+    compared = builtin_runtime.rag_lookup_instructions(origins, [])
+    for name in ("renamed_wiki", "rag__rag_chat", "rag__rag_graph_search", "rag__rag_search"):
+        assert compared.count(name) == 1
+    assert "external__rag_search" not in compared
+
+
+def test_rag_lookup_guidance_does_not_choose_or_repeat_tools(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+) -> None:
+    _agent(rag=_scope("p"))
+    model = _script(
+        monkeypatch,
+        [function_call("rag__rag_search", {"query": "資料"}, call_id="search")],
+        [assistant_message("資料を確認しました。")],
+    )
+    run = runtime_repository.get_run(_run("資料の構成を調べて"))
+    assert run.status == RunStatus.COMPLETED
+    assert len(mcp.calls_of("rag_search")) == 1
+    for tool in ("rag_wiki_search", "rag_chat", "rag_graph_search"):
+        assert not mcp.calls_of(tool)
+    text = str(model.calls[0].system_instructions)
+    guidance = text.split("# 資料の調べ方", 1)[1].split("\n\n# データの範囲", 1)[0]
+    assert "## Step 1:" in guidance and "## Step 2:" in guidance
+    for tool in ("rag_search", "rag_chat"):
+        assert f"rag__{tool}" in _tools(model)
+        assert guidance.count(f"rag__{tool}") == 1
+    assert "rag_wiki_search" not in guidance and "rag_graph_search" not in guidance
+    assert "そのまま利用者に返ります" not in guidance

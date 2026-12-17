@@ -293,7 +293,7 @@ CREATE TABLE rag_run_history (
     stages_json               JSON,
     citations_json            JSON,
     created_at                TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT rag_run_history_surface_ck CHECK (surface IN ('search', 'chat', 'wiki')),
+    CONSTRAINT rag_run_history_surface_ck CHECK (surface IN ('search', 'chat', 'wiki', 'graph')),
     CONSTRAINT rag_run_history_status_ck CHECK (status IN ('success', 'blocked', 'error')),
     CONSTRAINT rag_run_history_verification_ck
         CHECK (verification IS NULL OR verification IN ('verified', 'partial', 'unverified'))
@@ -1411,6 +1411,132 @@ CREATE TABLE rag_kb_graph_build_events (
         REFERENCES rag_kb_graph_builds (knowledge_base_id, build_id) ON DELETE CASCADE,
     CONSTRAINT ck_rag_kb_graph_event_counts CHECK (event_no > 0 AND completed_count >= 0
         AND (total_count IS NULL OR completed_count <= total_count))
+);
+
+-- section: graph_publication
+CREATE TABLE rag_kb_graph_nodes (
+    knowledge_base_id VARCHAR2(64) NOT NULL,
+    build_id VARCHAR2(64) NOT NULL,
+    node_id NUMBER NOT NULL,
+    node_json JSON NOT NULL,
+    CONSTRAINT pk_rag_kb_graph_nodes PRIMARY KEY (knowledge_base_id, build_id, node_id),
+    CONSTRAINT fk_rag_kb_graph_nodes_build FOREIGN KEY (knowledge_base_id, build_id)
+        REFERENCES rag_kb_graph_builds (knowledge_base_id, build_id) ON DELETE CASCADE
+);
+
+CREATE TABLE rag_kb_graph_edges (
+    knowledge_base_id VARCHAR2(64) NOT NULL,
+    build_id VARCHAR2(64) NOT NULL,
+    edge_id NUMBER NOT NULL,
+    source_id NUMBER NOT NULL,
+    target_id NUMBER NOT NULL,
+    edge_json JSON NOT NULL,
+    CONSTRAINT pk_rag_kb_graph_edges PRIMARY KEY (knowledge_base_id, build_id, edge_id),
+    CONSTRAINT fk_rag_kb_graph_edge_source FOREIGN KEY (knowledge_base_id, build_id, source_id)
+        REFERENCES rag_kb_graph_nodes (knowledge_base_id, build_id, node_id) ON DELETE CASCADE,
+    CONSTRAINT fk_rag_kb_graph_edge_target FOREIGN KEY (knowledge_base_id, build_id, target_id)
+        REFERENCES rag_kb_graph_nodes (knowledge_base_id, build_id, node_id) ON DELETE CASCADE
+);
+CREATE INDEX ix_rag_kb_graph_edge_source
+    ON rag_kb_graph_edges (knowledge_base_id, build_id, source_id);
+CREATE INDEX ix_rag_kb_graph_edge_target
+    ON rag_kb_graph_edges (knowledge_base_id, build_id, target_id);
+
+-- section: graph_edits
+CREATE TABLE rag_kb_graph_edits (
+    knowledge_base_id VARCHAR2(64) NOT NULL,
+    build_id VARCHAR2(64) NOT NULL,
+    item_kind CHAR(1) NOT NULL,
+    item_id NUMBER NOT NULL,
+    revision NUMBER(15) NOT NULL,
+    state VARCHAR2(16) NOT NULL,
+    actor_uuid VARCHAR2(64) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
+    edit_json JSON NOT NULL,
+    CONSTRAINT pk_rag_kb_graph_edits PRIMARY KEY
+        (knowledge_base_id, build_id, item_kind, item_id, revision),
+    CONSTRAINT fk_rag_kb_graph_edit_build FOREIGN KEY (knowledge_base_id, build_id)
+        REFERENCES rag_kb_graph_builds (knowledge_base_id, build_id) ON DELETE CASCADE,
+    CONSTRAINT ck_rag_kb_graph_edit_state CHECK (state IN ('PUBLISHED','REVIEW')),
+    CONSTRAINT ck_rag_kb_graph_edit_kind CHECK (item_kind IN ('n','e')),
+    CONSTRAINT ck_rag_kb_graph_edit_revision CHECK (revision>0)
+);
+
+-- section: graph_trials
+
+CREATE TABLE rag_kb_graph_trials (
+    knowledge_base_id VARCHAR2(64) NOT NULL,
+    build_id VARCHAR2(64) NOT NULL,
+    actor_uuid VARCHAR2(64) NOT NULL,
+    request_key VARCHAR2(128) NOT NULL,
+    operation VARCHAR2(16) NOT NULL,
+    usage_json JSON NOT NULL,
+    state VARCHAR2(16) NOT NULL,
+    graph_name VARCHAR2(128),
+    lease_token VARCHAR2(64),
+    lease_until TIMESTAMP WITH TIME ZONE,
+    started_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
+    finished_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT pk_rag_kb_graph_trial PRIMARY KEY (knowledge_base_id, build_id),
+    CONSTRAINT uq_rag_kb_graph_trial_request UNIQUE (knowledge_base_id, request_key),
+    CONSTRAINT uq_rag_kb_graph_trial_name UNIQUE (graph_name),
+    CONSTRAINT fk_rag_kb_graph_trial_kb FOREIGN KEY (knowledge_base_id)
+        REFERENCES rag_knowledge_bases (knowledge_base_id) ON DELETE CASCADE,
+    CONSTRAINT ck_rag_kb_graph_trial_operation CHECK (operation IN ('suggestions','previews')),
+    CONSTRAINT ck_rag_kb_graph_trial_state CHECK (
+        (state='RUNNING' AND finished_at IS NULL
+            AND lease_until IS NOT NULL AND lease_token IS NOT NULL)
+        OR (state IN ('DONE','FAILED') AND finished_at IS NOT NULL
+            AND lease_until IS NULL AND lease_token IS NULL))
+);
+
+CREATE UNIQUE INDEX ux_rag_kb_graph_trial_active ON rag_kb_graph_trials (
+    CASE WHEN state='RUNNING' THEN knowledge_base_id END
+);
+
+CREATE TABLE rag_kb_graph_trial_events (
+    knowledge_base_id VARCHAR2(64) NOT NULL,
+    build_id VARCHAR2(64) NOT NULL,
+    event_no NUMBER(18) NOT NULL,
+    actor_uuid VARCHAR2(64) NOT NULL,
+    step_code VARCHAR2(128) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
+    CONSTRAINT pk_rag_kb_graph_trial_events PRIMARY KEY (knowledge_base_id, build_id, event_no),
+    CONSTRAINT fk_rag_kb_graph_trial_events FOREIGN KEY (knowledge_base_id, build_id)
+        REFERENCES rag_kb_graph_trials (knowledge_base_id, build_id) ON DELETE CASCADE
+);
+
+-- section: graph_limits
+CREATE TABLE rag_global_graph_policy (
+    policy_id NUMBER(1) NOT NULL,
+    revision NUMBER(18) NOT NULL,
+    policy_json JSON NOT NULL,
+    updated_by VARCHAR2(64) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
+    CONSTRAINT pk_rag_global_graph_policy PRIMARY KEY (policy_id),
+    CONSTRAINT ck_rag_global_graph_policy CHECK (policy_id=1 AND revision>0)
+);
+
+CREATE TABLE rag_global_graph_reservations (
+    knowledge_base_id VARCHAR2(64) NOT NULL,
+    build_id VARCHAR2(64) NOT NULL,
+    operation VARCHAR2(16) NOT NULL,
+    revision NUMBER(18) NOT NULL,
+    document_count NUMBER(18) NOT NULL,
+    input_characters NUMBER(18) NOT NULL,
+    reserved_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
+    released_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT pk_rag_global_graph_reservations PRIMARY KEY (knowledge_base_id,build_id),
+    CONSTRAINT ck_rag_global_graph_reservations CHECK
+        (operation IN ('build','suggestions','previews') AND input_characters>0
+         AND document_count>0)
+);
+
+CREATE INDEX ix_rag_global_graph_reservations_time ON rag_global_graph_reservations (reserved_at);
+
+-- section: graph_plan_calls
+CREATE TABLE rag_global_graph_plan_calls (
+    reserved_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL
 );
 
 -- section: document_summaries

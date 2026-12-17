@@ -83,6 +83,7 @@ from app.rag.chat_question_token import (
     read_question_context,
 )
 from app.rag.file_review import ensure_selection_within_limit, scoped_filters
+from app.rag.graph_answer import GraphHandoff, select_graph_source
 from app.rag.history_question import HistoryConfirmation, HistoryIntent
 from app.rag.input_guardrail import combine_question_results
 from app.rag.model_call_record import (
@@ -149,7 +150,7 @@ from app.schemas.chat import (
 from app.schemas.common import ApiResponse, Page
 from app.schemas.search import RetrievedChunk, SearchRequest, SearchResponse
 from app.security.dependencies import current_principal
-from app.security.permissions import MENU_WIKI_SEARCH
+from app.security.permissions import MENU_GRAPH_SEARCH, MENU_WIKI_SEARCH
 from app.security.user_names import display_names_by_user_hash
 
 router = APIRouter()
@@ -569,6 +570,16 @@ async def stream_message(
     ensure_answer_models_registered(request.model_ids, settings)
     oracle = OracleClient()
     conversation = await _load_sendable_conversation(oracle, conversation_id)
+    if request.graph_source_id:
+        if not current_principal(http_request).has_permission(MENU_GRAPH_SEARCH):
+            raise HTTPException(403, "Graph 検索を利用する権限がありません。")
+        if (
+            request.wiki_sources
+            or request.wiki_run_id
+            or request.approved_faq_id
+            or request.file_scope
+        ):
+            raise HTTPException(422, "Graph で選んだ原文は単独で指定してください。")
     if request.wiki_sources and not current_principal(http_request).has_permission(
         MENU_WIKI_SEARCH
     ):
@@ -914,7 +925,7 @@ class PreparedChatTurn:
     query_guardrail: GuardrailResult
     history: list[ChatTurn]
     user_message: StoredMessage
-    wiki_handoff: WikiHandoff | None = None
+    wiki_handoff: WikiHandoff | GraphHandoff | None = None
     # 利用者が確認の質問で選んだ条件と対象範囲(#717)。
     scope: AnswerScope | None = None
     history_question_prepared: bool = False
@@ -1164,7 +1175,11 @@ async def _prepare_chat_turn(
             for turn in history
         ]
     now = datetime.now(UTC)
-    wiki_handoff = None
+    wiki_handoff: WikiHandoff | GraphHandoff | None = None
+    if request.graph_source_id and query_guardrail.allowed:
+        wiki_handoff = await select_graph_source(
+            oracle, search_answer_profile_id, request.graph_source_id, effective_request.filters
+        )
     if request.wiki_sources and query_guardrail.allowed:
         wiki_read_started = time_ns()
         explorer = await WikiExplorer.for_profile(oracle, search_answer_profile_id)

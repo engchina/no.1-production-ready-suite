@@ -296,9 +296,11 @@ from app.features.agent.support_task import (
     RAG_ANSWER_TOOLS,
     RAG_APPROVED_FAQ_TOOLS,
     RAG_BUDGET_TOOLS,
+    RAG_CHAT,
     RAG_READ_DOCUMENT,
     RAG_READ_SECTION,
     RAG_READ_SOURCE,
+    RAG_SEARCH,
     SKIP_CLARIFICATION_ARGUMENT,
     SupportTaskBudget,
     adjusted_search_limits,
@@ -2907,6 +2909,43 @@ def exposed_mcp_origins(tools: Sequence[FunctionTool]) -> dict[tuple[str, str], 
     return origins
 
 
+def rag_lookup_instructions(
+    origins: Mapping[tuple[str, str], str], final_names: Collection[str]
+) -> str:
+    """組み込み RAG の複数の入口を使えるときだけ、公開名で役割を示す。"""
+    purposes = {
+        RAG_SEARCH: "資料に書かれた事実について、基本の検索で回答と根拠を得る。",
+        "rag_wiki_search": "文書の構成を調べたり、関連する章節の原文を並べて読んだりする。",
+        "rag_graph_search": "対象同士のつながりをたどり、関係や経路を調べる。",
+        RAG_CHAT: "登録済みの Q&A や業務ガイドの条件を踏まえた回答を得る。",
+    }
+    choices = [
+        (name, purpose)
+        for tool, purpose in purposes.items()
+        if (name := origins.get((data_scope.RAG_CONNECTION_ID, tool)))
+    ]
+    if len(choices) < 2:
+        return ""
+    lines = [
+        "# 資料の調べ方",
+        "## Step 1: 必要な根拠に合う入口を選ぶ",
+        "業務の指示とスキルの手順を守り、利用者が何を確かめたいかで選んでください。",
+    ]
+    for name, purpose in choices:
+        note = "回答が確定すると、そのまま利用者に返ります。" if name in final_names else ""
+        lines.append(f"- {name}: {purpose}{note}")
+    lines.extend(
+        [
+            "",
+            "## Step 2: 得られた根拠と質問を照らし合わせる",
+            "- 原文と出典を確かめ、条件や例外を含めて答えられれば、調査を終えてください。",
+            "- 足りない点があれば、同じ調査を繰り返さず、不足を補う資料や関係を調べてください。",
+            "- 確認できない点は、確認できた事実と分けて伝えてください。",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def build_function_tools(
     run_id: str,
     tool_names: list[str],
@@ -3338,6 +3377,8 @@ def build_sdk_agent(
         else frozenset()
     )
     composed = compose_instructions(instructions, skill_ids, exposed, origins)
+    if guidance := rag_lookup_instructions(origins, final_names):
+        composed += "\n\n" + guidance
     # データの範囲の案内（#1378。強制は tool handler がする）。
     scope_text = data_scope.scope_instructions(data_scopes, exposed)
     if scope_text:

@@ -2004,6 +2004,44 @@ async def test_oracle_client_updates_knowledge_base_metadata() -> None:
     assert "retrieval_config" not in update.parameters
 
 
+@pytest.mark.parametrize("archive", [False, True])
+@pytest.mark.parametrize("limited", [False, True])
+async def test_knowledge_base_write_binds_include_requested_scope(
+    archive: bool, limited: bool
+) -> None:
+    """事前の取得と同じテナント・KB の範囲を実際の UPDATE にも渡す。"""
+    rows = [[dict(_oracle_knowledge_base_row(), tenant_id_hash="a" * 64)]]
+    pool = FakeOraclePool(
+        execute_results=rows if archive else [[{"knowledge_base_id": "kb-1"}], *rows]
+    )
+    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+    token = set_audit_request_context(
+        AuditRequestContext(
+            tenant_id_hash="a" * 64,
+            allowed_knowledge_base_ids=frozenset({"kb-2", "kb-1"}) if limited else None,
+        )
+    )
+    try:
+        if archive:
+            await client.archive_knowledge_base("kb-1")
+        else:
+            await client.update_knowledge_base("kb-1", description="変更後")
+    finally:
+        reset_audit_request_context(token)
+    update = next(c for c in pool.connection.calls if "UPDATE rag_knowledge_bases" in c.statement)
+    assert update.parameters["knowledge_base_id"] == "kb-1"
+    assert update.parameters["tenant_id_hash"] == "a" * 64
+    if limited:
+        assert (
+            "knowledge_base_id IN (:access_knowledge_base_id_0, :access_knowledge_base_id_1)"
+            in update.statement
+        )
+        assert update.parameters["access_knowledge_base_id_0"] == "kb-1"
+        assert update.parameters["access_knowledge_base_id_1"] == "kb-2"
+    else:
+        assert "access_knowledge_base_id_" not in update.statement
+
+
 async def test_oracle_client_protects_default_knowledge_base() -> None:
     """DEFAULT は改名もアーカイブもできない。"""
     update_pool = FakeOraclePool(

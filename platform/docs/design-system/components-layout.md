@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # 共有 UI の部品の参照: ページの骨格
@@ -134,6 +134,14 @@ Playwright では、`data-testid` の `nav-drawer-bar` / `nav-drawer-trigger` / 
 - 単体テストは `packages/ui/tests/components.test.tsx`（役割・選択・無効の理由・キー操作）、実ブラウザは RAG の `e2e/document-workspace-file-processing.spec.ts`（「処理前/処理後と抽出エクスポートの形式は共有の Tabs で…」）。
 
 ---
+
+## Tabs — 変更（#6716）同じ対象の表示位置を保つ
+
+`TabPanel` は通常、選択を外すと中身を破棄します。図の固定位置や視野など、作り直すと失われる状態を同じ結果の中で保つ場合だけ `keepMounted` を指定します。パネルの `id` は固定し、`value` に選択中のタブを渡します。
+
+- 非選択のパネルは `hidden` で残ります。初回の描画に費用がかかる場合は、初めて開くまで呼び出し側で描画を待ちます。
+- 非表示でも購読や副作用は続きます。寸法がゼロの間は視野を更新せず、親の高さや操作欄の表示条件から非表示の図を除きます。
+- 検索結果や閲覧範囲が変わったら、前の対象を破棄します。非表示にするだけで閲覧を制限することはできません。
 
 ## Tabs — 変更（#542）: エラーのあるタブ
 

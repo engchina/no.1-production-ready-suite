@@ -64,6 +64,12 @@ ALL_TOOLS = [
     "rag_read_document",
     "rag_read_section",
     "rag_grep",
+    "rag_wiki_search",
+    "rag_graph_search",
+    "rag_graph_get_entity",
+    "rag_graph_neighbors",
+    "rag_graph_find_paths",
+    "rag_graph_get_evidence",
 ]
 
 
@@ -3041,3 +3047,199 @@ def test_unclassified_search_failure_stays_internal_error(
     assert result["isError"] is True
     assert result["structuredContent"]["error_code"] == "MCP_TOOL_INTERNAL_ERROR"
     assert "内部の文" not in json.dumps(result, ensure_ascii=False)
+
+
+def test_graph_tools_check_scope_on_every_read(
+    auth: ProductionAuth, monkeypatch: MonkeyPatch
+) -> None:
+    from app.clients.graph_authorized import (
+        AuthorizedEdge,
+        AuthorizedGraph,
+        AuthorizedNode,
+        Evidence,
+    )
+    from app.mcp import graph_tools as graph
+
+    user = auth.user_with_permissions("graph", ["menu.graph_search"])
+    headers = _token(user.user_uuid)
+    tools = _tool_names(headers)
+    assert [name for name in tools if name.startswith("rag_graph_")] == ALL_TOOLS[-5:]
+    assert "rag_search" not in tools
+    refs = (Evidence("doc", "v", "c", "合成原文" * 3000, (), 1, 1),)
+    nodes = tuple(
+        AuthorizedNode("kb", "KB", "job", i, None, None, refs, title, "primary")
+        for i, title in enumerate(["合成項目", "関連項目"], 1)
+    )
+    edge = AuthorizedEdge("kb", "KB", "job", 1, None, None, refs, 1, 2)
+    visible = AuthorizedGraph(nodes, (edge,), False)
+
+    class Fake:
+        async def _run_transaction(self, operation: Any) -> Any:
+            return operation(self)
+
+    monkeypatch.setattr(graph, "OracleClient", Fake)
+    monkeypatch.setattr(graph, "get_profile_scope", lambda conn, p: {"kb": "KB"})
+    monkeypatch.setattr(graph, "load_authorized_graph", lambda *a, **kw: visible)
+    args = {"search_answer_profile_id": "p"}
+
+    def call(name: str, **kwargs: Any) -> dict[str, Any]:
+        response = _call("rag_graph_" + name, {**args, **kwargs}, headers)
+        assert not response["isError"], response
+        return dict(response["structuredContent"])
+
+    from unittest.mock import AsyncMock, Mock
+
+    guard = AsyncMock(return_value=Mock(allowed=False, backend_degraded=False))
+    monkeypatch.setattr(graph, "check_question_text", guard)
+    for degraded, code in ((False, 422), (True, 503)):
+        guard.return_value = Mock(allowed=False, backend_degraded=degraded)
+        denied = _call("rag_graph_search", {**args, "query": "合成項目"}, headers)
+        assert denied["structuredContent"]["status"] == code
+    guard.return_value = Mock(allowed=True, backend_degraded=False, sanitized_text="合成項目")
+    result = call("search", query="xxxx")
+    assert len(result["nodes"]) == 2 and len(result["edges"]) == 1
+    assert "合成原文" not in str(result)
+    link = result["edges"][0]
+    start = link["source"]
+    assert len(call("get_entity", node_id=start)["nodes"]) == 1
+    assert len(call("neighbors", node_id=start)["edges"]) == 1
+    assert len(call("find_paths", source_id=start, target_id=link["target"])["paths"]) == 1
+    key = link["evidence_ids"][0]
+    first = call("get_evidence", evidence_id=key)
+    second = call("get_evidence", evidence_id=key, offset=first["next_offset"])
+    assert first["evidence"]["text"] + second["evidence"]["text"] == refs[0].text
+    for selection in (
+        {"include": ["other"]},
+        {"exclude": ["doc"]},
+        {"include": ["doc"], "exclude": ["doc"]},
+    ):
+        assert not call("search", query="合成項目", file_selection=selection)["nodes"]
+        assert not call("neighbors", node_id=start, file_selection=selection)["nodes"]
+        assert not call("get_entity", node_id=start, file_selection=selection)["nodes"]
+        assert not call(
+            "find_paths", source_id=start, target_id=link["target"], file_selection=selection
+        )["paths"]
+        assert call("get_evidence", evidence_id=key, file_selection=selection)["evidence"] is None
+    assert call("get_evidence", evidence_id=key, file_selection={"include": ["doc"]})["evidence"]
+    from dataclasses import replace
+
+    # 片方の出典を外したら、集約した実体もその端点を持つ関係も探索から除く。
+    mixed = replace(nodes[1], evidence=(*refs, replace(refs[0], document_id="other")))
+    visible = AuthorizedGraph((nodes[0], mixed), (edge,), False)
+    filtered = call("search", query="合成項目", file_selection={"exclude": ["other"]})
+    assert len(filtered["nodes"]) == 1 and not filtered["edges"]
+    visible = AuthorizedGraph((), (), False)
+    assert call("get_evidence", evidence_id=key)["evidence"] is None
+    assert not call("get_entity", node_id=start)["nodes"]
+
+    # 原文を切り出した後に所属が解除された場合、切り出し済みの文字列も返さない。
+    monkeypatch.setattr(
+        graph,
+        "load_authorized_graph",
+        Mock(side_effect=[AuthorizedGraph(nodes, (edge,), False), visible]),
+    )
+    denied = _call("rag_graph_get_evidence", {**args, "evidence_id": key}, headers)
+    assert denied["structuredContent"]["status"] == 404
+    assert "合成原文" not in str(denied)
+
+
+def test_wiki_mcp_permission_guard_and_originals(
+    auth: ProductionAuth, monkeypatch: MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from app.mcp import wiki_tools as wiki
+    from app.rag.wiki_explorer import WikiExplorer
+    from app.schemas.search import RetrievedChunk
+
+    user = auth.user_with_permissions("wiki", ["menu.wiki_search"])
+    headers = _token(user.user_uuid)
+    name = "rag_wiki_search"
+    args: dict[str, Any] = {"search_answer_profile_id": "p", "query": "質問"}
+    assert name in _tool_names(headers)
+    assert "rag_graph_search" not in _tool_names(headers)
+    other = auth.user_with_permissions("other", ["menu.search", "menu.graph_search"])
+    denied = _call(name, args, _token(other.user_uuid))
+    assert denied["structuredContent"]["error_code"] == "MCP_TOOL_FORBIDDEN"
+    rate = Mock()
+    guard = AsyncMock()
+    monkeypatch.setattr(wiki, "enforce_rate_limit", rate)
+    monkeypatch.setattr(wiki, "check_question_text", guard)
+    profile = AsyncMock()
+    monkeypatch.setattr(WikiExplorer, "for_profile", profile)
+    for degraded, status in ((True, 503), (False, 422)):
+        guard.return_value = Mock(allowed=False, backend_degraded=degraded)
+        assert _call(name, args, headers)["structuredContent"]["status"] == status
+    assert rate.call_count == 2
+    profile.assert_not_called()
+    guard.return_value = Mock(allowed=True, backend_degraded=False, sanitized_text="確認済み")
+    scope = profile.return_value
+    scope.ids = "kb"
+    uid = "1" * 64
+    scope.search.return_value = Mock(
+        items=[Mock(id=uid, document_id="doc", excerpt="案内のみ")], total=2
+    )
+    unit = Mock(
+        unit_id=uid,
+        document_id="doc",
+        source_hash="2" * 64,
+        section_path=["項目"],
+        source_chunk_ids=["c"],
+    )
+    scope.graph.pages_by_unit.return_value = {
+        uid: {"page": Mock(unit=unit), "document_name": "資料"}
+    }
+    chunk = RetrievedChunk(
+        document_id="doc", chunk_id="c", text="確認した原文", score=0, metadata={"extra": "非公開"}
+    )
+    scope.selected.return_value = [chunk]
+    selected = {**args, "file_selection": {"include": ["doc"], "exclude": ["other"]}}
+    response = _call(name, selected, headers)
+    assert not response["isError"], response
+    data = response["structuredContent"]
+    item = data["items"][0]
+    assert item["document_id"] == "doc" and item["path"] == ["項目"]
+    assert item["chunks"] == [{"chunk_id": "c", "text": "確認した原文", "truncated": False}]
+    assert data["next_offset"] == 1 and not data["truncated"]
+    assert "案内のみ" not in str(response) and "非公開" not in str(response)
+    filters = {"include_document_ids": '["doc"]', "exclude_document_ids": '["other"]'}
+    scope.search.assert_awaited_once_with("確認済み", 0, 5, filters=filters)
+    assert scope.selected.await_args.args[1] == filters
+    for files in ({"include": ["other"]}, {"exclude": ["doc"]}):
+        assert (
+            _call(name, {**args, "file_selection": files}, headers)["structuredContent"]["status"]
+            == 409
+        )
+    scope.selected.return_value = []
+    assert _call(name, args, headers)["structuredContent"]["status"] == 409
+    scope.selected.return_value = [chunk.model_copy(update={"text": "長" * 9000})]
+    data = _call(name, args, headers)["structuredContent"]
+    assert data["truncated"] and data["items"][0]["chunks"][0]["truncated"]
+    monkeypatch.setattr(wiki, "SOURCE_TEXT_RESPONSE_BUDGET_TOKENS", 1)
+    data = _call(name, args, headers)["structuredContent"]
+    assert data["truncated"] and not data["items"]
+    # 2 件目の途中で予算に達したら、単位の先頭から次のページで読める。
+    second = "3" * 64
+    unit2 = Mock(
+        unit_id=second,
+        document_id="doc",
+        source_hash="4" * 64,
+        section_path=["続き"],
+        source_chunk_ids=["c2", "c3"],
+    )
+    scope.graph.pages_by_unit.return_value[second] = {
+        "page": Mock(unit=unit2),
+        "document_name": "資料",
+    }
+    scope.search.return_value.items.append(Mock(id=second, document_id="doc"))
+    scope.selected.return_value = [
+        chunk,
+        chunk.model_copy(update={"chunk_id": "c2"}),
+        chunk.model_copy(update={"chunk_id": "c3"}),
+    ]
+    monkeypatch.setattr(wiki, "estimate_input_tokens", Mock(side_effect=[1, 1, 2]))
+    data = _call(name, args, headers)["structuredContent"]
+    assert [item["unit_id"] for item in data["items"]] == [uid]
+    assert data["next_offset"] == 1 and data["truncated"]
+    profile.side_effect = [scope, Mock(ids="other")]
+    assert _call(name, args, headers)["structuredContent"]["status"] == 409

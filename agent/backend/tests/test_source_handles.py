@@ -272,3 +272,35 @@ def test_grep_results_use_short_ids_for_the_reading_tools() -> None:
         "document_ids": ["doc-a"],
         "text": "語",
     }
+
+
+def test_wiki_references_only_register_verified_original_text() -> None:
+    from app.features.agent.answer_references import evidence_items
+
+    tool = "rag_wiki_search"
+    assert tool in handles.SOURCE_TOOLS
+    output = {
+        "items": [
+            {
+                "document_id": "d",
+                "document_name": "資料",
+                "path": ["章"],
+                "chunks": [
+                    {"chunk_id": "c", "text": "本文", "truncated": True},
+                    {"chunk_id": "empty", "text": ""},
+                    {"chunk_id": "bad", "document_id": "x", "text": "別文書"},
+                ],
+            }
+        ]
+    }
+    [item] = evidence_items(tool, output)
+    assert item["locator"] == {"section_path": ["章"]}
+    assert item["excerpt"] == "本文" and item["truncated"]
+    metadata: dict[str, Any] = {}
+    handles.register_output(metadata, "rag", output, tool=tool)
+    unit = handles.encode_output(metadata, "rag", output)["items"][0]
+    assert unit["document_id"] == "doc://1"
+    valid, empty, wrong = unit["chunks"]
+    assert valid["citation"] == "[[cite:1]]" and valid["chunk_id"] == "chunk://1"
+    assert "citation" not in empty and "citation" not in wrong
+    assert handles.render_citations(metadata, valid["citation"]) == "【根拠: c】"

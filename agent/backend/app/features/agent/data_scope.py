@@ -88,6 +88,13 @@ _PROFILE_ARGUMENTS: dict[str, dict[str, str]] = {
     RAG_CONNECTION_ID: {
         "rag_search": "search_answer_profile_id",
         "rag_chat": "search_answer_profile_id",
+        "rag_wiki_search": "search_answer_profile_id",
+        # Graph はプロファイルを必ず使い、KB 指定はその中で絞るだけ。空の一覧も保持する。
+        "rag_graph_search": "search_answer_profile_id",
+        "rag_graph_get_entity": "search_answer_profile_id",
+        "rag_graph_neighbors": "search_answer_profile_id",
+        "rag_graph_find_paths": "search_answer_profile_id",
+        "rag_graph_get_evidence": "search_answer_profile_id",
     },
 }
 # RAG の、ナレッジベースを直接指定できるツール（範囲を設定したら使わない）。

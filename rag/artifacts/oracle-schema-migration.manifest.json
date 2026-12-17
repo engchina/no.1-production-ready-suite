@@ -953,10 +953,52 @@
       "sha256": "bc33f726817717536213fe6ea3868d11b66be2b4935a821b7cce9f435476200a",
       "statement_count": 1,
       "table_name": "rag_kb_graph_configs"
+    },
+    {
+      "destructive": false,
+      "name": "20261216_6520_graph_publication",
+      "sha256": "f34b9abc883f582578da25eabf137343e1e0ed7f2bd6e6ab29e989fe2f6ac81a",
+      "statement_count": 1,
+      "table_name": "rag_kb_graph_nodes"
+    },
+    {
+      "destructive": false,
+      "name": "20261216_6545_graph_edits",
+      "sha256": "264d89f9c373bc10aa24dc8907c5748e01ca7033bfc08c59f4ad9a3556ac1604",
+      "statement_count": 1,
+      "table_name": "rag_kb_graph_edits"
+    },
+    {
+      "destructive": false,
+      "name": "20261216_6573_run_history_graph_surface",
+      "sha256": "b1c6652763e7971258778f299ea2601f4aa9ec0cb59bb83baad9456e9d32923e",
+      "statement_count": 1,
+      "table_name": "rag_run_history"
+    },
+    {
+      "destructive": false,
+      "name": "20261216_6576_graph_trials",
+      "sha256": "55b073dd613ad874ac45ba5188126d0551c4613db7222740dab000f4b439da79",
+      "statement_count": 1,
+      "table_name": "rag_kb_graph_trials"
+    },
+    {
+      "destructive": false,
+      "name": "20261216_6587_graph_limits",
+      "sha256": "9597269008bd1828134c91fffd0afde6dff0abf6d2965e2488b1a7961c07840d",
+      "statement_count": 1,
+      "table_name": "rag_global_graph_policy"
+    },
+    {
+      "destructive": false,
+      "name": "20261217_6611_graph_plan_calls",
+      "sha256": "66be7bc980d0dce20c585d0a165fea30905a87bb246bd81e4fab84d3b571234f",
+      "statement_count": 1,
+      "table_name": "rag_global_graph_plan_calls"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "65b93ffb787d2c2d823a7e868b0a412a61d7614b9983dc1f7be9c409cc587b26",
-  "statement_count": 201
+  "sha256": "55fdb8c46a2aec87759301d8aa53d6ee42b11bb96b40a86283a77d0ae40d6367",
+  "statement_count": 207
 }

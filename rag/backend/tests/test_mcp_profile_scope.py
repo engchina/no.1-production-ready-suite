@@ -538,3 +538,34 @@ def test_public_mcp_resolves_profile_question_language_before_answer_preparation
     assert current_pack().words("question_cues", "subquestion_reference_followers") != ("理屈",)
     assert RecordingPipeline.captured_settings is not None
     assert RecordingPipeline.captured_settings.rag_language_pack_overrides == config.language_pack
+
+
+@pytest.mark.parametrize(
+    ("name", "fields"),
+    [
+        ("search", {"query": "合成"}),
+        ("get_entity", {"node_id": "n"}),
+        ("neighbors", {"node_id": "n"}),
+        ("find_paths", {"source_id": "n", "target_id": "m"}),
+        ("get_evidence", {"evidence_id": "s"}),
+    ],
+)
+def test_graph_checks_signed_profile_and_kb(
+    auth: ProductionAuth, name: str, fields: dict[str, str]
+) -> None:
+    user = auth.user_with_permissions(
+        "graph",
+        ["menu.graph_search"],
+        search_answer_profile_ids=["bv-1", "bv-2"],
+        knowledge_base_ids=["kb-1", "kb-3"],
+    )
+    scoped = _headers(user.user_uuid, ["bv-1"])
+    tool = "rag_graph_" + name
+    _forbidden(_call(tool, {**fields, "search_answer_profile_id": "bv-2"}, scoped))
+    _forbidden(
+        _call(
+            tool,
+            {**fields, "search_answer_profile_id": "bv-1", "knowledge_base_ids": ["kb-3"]},
+            scoped,
+        )
+    )

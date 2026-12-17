@@ -22,6 +22,11 @@ from app.clients.evaluation_testset_store import oracle_evaluation_testset_schem
 from app.clients.evaluation_workbook_store import oracle_evaluation_source_workbook_schema_sql
 from app.clients.extraction_revision_store import oracle_extraction_revision_schema_sql
 from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
+from app.clients.graph_edit_schema import GRAPH_EDIT_SCHEMA
+from app.clients.graph_limit_schema import GRAPH_LIMIT_SCHEMA
+from app.clients.graph_plan_quota import GRAPH_PLAN_QUOTA_SCHEMA
+from app.clients.graph_publication_schema import GRAPH_PUBLICATION_SCHEMA
+from app.clients.graph_trial_schema import GRAPH_TRIAL_SCHEMA
 from app.clients.language_pack_release_store import language_pack_release_statements
 from app.clients.native_hybrid_schema import (
     NATIVE_SCOPE_COVER_INDEX_SQL,
@@ -418,6 +423,23 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
         ),
         OracleSchemaSection(
             name="graph_builds", table_name="rag_kb_graph_configs", sql=GRAPH_BUILD_SCHEMA
+        ),
+        OracleSchemaSection(
+            name="graph_publication", table_name="rag_kb_graph_nodes", sql=GRAPH_PUBLICATION_SCHEMA
+        ),
+        OracleSchemaSection(
+            name="graph_edits", table_name="rag_kb_graph_edits", sql=GRAPH_EDIT_SCHEMA
+        ),
+        OracleSchemaSection(
+            name="graph_trials", table_name="rag_kb_graph_trials", sql=GRAPH_TRIAL_SCHEMA
+        ),
+        OracleSchemaSection(
+            name="graph_limits", table_name="rag_global_graph_policy", sql=GRAPH_LIMIT_SCHEMA
+        ),
+        OracleSchemaSection(
+            name="graph_plan_calls",
+            table_name="rag_global_graph_plan_calls",
+            sql=GRAPH_PLAN_QUOTA_SCHEMA,
         ),
         # 文書全体の要約（#4793）。文書を参照する。
         OracleSchemaSection(
@@ -1430,7 +1452,71 @@ END;
             sql=_create_missing_objects_sql(GRAPH_BUILD_SCHEMA, "Graph の構築"),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261216_6520_graph_publication",
+            table_name="rag_kb_graph_nodes",
+            sql=_create_missing_objects_sql(GRAPH_PUBLICATION_SCHEMA, "Graph の公開"),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261216_6545_graph_edits",
+            table_name="rag_kb_graph_edits",
+            sql=_create_missing_objects_sql(GRAPH_EDIT_SCHEMA, "Graph の修正履歴"),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261216_6573_run_history_graph_surface",
+            table_name="rag_run_history",
+            sql=run_history_graph_surface_migration_sql(),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261216_6576_graph_trials",
+            table_name="rag_kb_graph_trials",
+            sql=_create_missing_objects_sql(GRAPH_TRIAL_SCHEMA, "Graph の試行"),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261216_6587_graph_limits",
+            table_name="rag_global_graph_policy",
+            sql=_create_missing_objects_sql(GRAPH_LIMIT_SCHEMA, "Graph の制限"),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261217_6611_graph_plan_calls",
+            table_name="rag_global_graph_plan_calls",
+            sql=_create_missing_objects_sql(GRAPH_PLAN_QUOTA_SCHEMA, "Select AI の実行枠"),
+        )
+    )
     return sections
+
+
+def run_history_graph_surface_migration_sql() -> str:
+    """新しい制約を先に有効にし、途中で止まっても制約がない時間を作らない。"""
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY' AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_NEW';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history ADD CONSTRAINT rag_run_history_surface_new '
+            || 'CHECK (surface IN (''search'', ''chat'', ''wiki'', ''graph''))';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY' AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_CK';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history DROP CONSTRAINT rag_run_history_surface_ck';
+    END IF;
+    EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history RENAME CONSTRAINT rag_run_history_surface_new '
+        || 'TO rag_run_history_surface_ck';
+END;
+/"""
 
 
 def wiki_page_embeddings_migration_sql() -> str:

@@ -364,7 +364,9 @@ async def test_failure_cause_survives_recorder_oracle_and_authenticated_get(
 
 
 @pytest.mark.usefixtures("oracle_db")
-async def test_wiki_search_run_is_saved_and_filtered_on_real_oracle() -> None:
+async def test_wiki_search_run_is_saved_and_filtered_on_real_oracle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Wiki 検索の実行（surface = 'wiki'。#6128）を CHECK 制約が受け付け、種類で絞れる。"""
     from app.clients.oracle import _execute_count
 
@@ -401,6 +403,15 @@ async def test_wiki_search_run_is_saved_and_filtered_on_real_oracle() -> None:
         )
         assert [row["run_id"] for row in rows] == [run_id] and total == 1
         assert rows[0]["surface"] == "wiki"
+        # この種類をまだ読めない版に切り戻す。未対応の行はページにも総件数にも含めない。
+        with monkeypatch.context() as old:
+            old.setattr("app.clients.oracle_run_history.RUN_SURFACES", ("search", "chat"))
+            assert await store.list_runs(
+                query=run_id, surface=None, status=None, limit=1, offset=0
+            ) == ([], 0)
+            assert await store.get_run(run_id) is None
+        restored = await store.get_run(run_id)
+        assert restored is not None and restored["surface"] == "wiki"
     finally:
         await cleanup()
         reset_audit_request_context(token)

@@ -584,7 +584,7 @@ async function mockApi(page: Page, options: MockApiOptions = {}) {
 }
 
 /**
- * 範囲を合わせた表示は読める縮尺（GRAPH_READABLE_MIN_ZOOM = 0.8）を下限にする（#5520・#5908）。
+ * 初期表示は読める縮尺（GRAPH_READABLE_MIN_ZOOM = 0.8）を下限にする（#5520・#5908）。
  * 収まらない分は左上の端をそろえて動かして見るので、少なくとも 1 つのノードが画布に見えていればよい。
  */
 async function expectReadableFit(playground: Locator) {
@@ -601,6 +601,45 @@ async function expectReadableFit(playground: Locator) {
     return zoom >= 0.8 - 1e-6 && nodes.length > 0 && inside > 0;
   })).toBe(true);
 }
+
+async function expectOverview(playground: Locator) {
+  const canvas = playground.getByTestId("ontology-graph-canvas");
+  await expect.poll(() => canvas.evaluate(element => {
+    const frame = element.querySelector(".react-flow")!.getBoundingClientRect();
+    const controls = element.querySelector('[data-testid="ontology-graph-reset-layout"]')!.parentElement!.getBoundingClientRect();
+    const legend = element.querySelector('[data-testid="ontology-graph-legend"]')?.getBoundingClientRect();
+    const nodes = [...element.querySelectorAll(".react-flow__node")];
+    return !!nodes.length && nodes.every(item => {
+      const rect = item.getBoundingClientRect();
+      return rect.left >= frame.left && rect.right <= frame.right &&
+        rect.top >= controls.bottom && rect.bottom <= (legend?.top ?? frame.bottom);
+    });
+  })).toBe(true);
+}
+
+test("小さい全画面でも明示した全体表示で操作部と凡例の間に収まり、前の表示に戻せる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockApi(page, { ontologyGraph: erDetailOntologyGraph });
+  await page.goto("/ontology-build?profile=default");
+  await page.getByTestId("ontology-view-fetch").click();
+  const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+  await openCardGraph(page, playground);
+  await page.setViewportSize(testInfo.project.name === "desktop" ? { width: 844, height: 390 } : { width: 390, height: 844 });
+  await playground.getByTestId("graph-fullscreen").click();
+  await expect(page.locator("[data-graph-screen]")).toBeVisible();
+  const canvas = playground.getByTestId("ontology-graph-canvas");
+  const zoom = () => canvas.locator(".react-flow__viewport").evaluate(e => new DOMMatrix(getComputedStyle(e).transform).a);
+  await expect.poll(async () => await canvas.locator(".react-flow__viewport").evaluate(async el => {
+    const start = getComputedStyle(el).transform;
+    await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    return getComputedStyle(el).transform === start;
+  })).toBe(true);
+  const before = await zoom();
+  const fit = playground.getByRole("button", { name: "図全体を収める", exact: true });
+  await fit.press("Enter");
+  await expectOverview(playground);
+  await playground.getByRole("button", { name: "前の表示に戻る", exact: true }).click();
+  await expect.poll(zoom).toBeCloseTo(before, 3);
+});
 
 for (const theme of ["light", "dark"]) {
   for (const width of [1280, 1920]) {
@@ -664,7 +703,7 @@ for (const theme of ["light", "dark"]) {
       const fit = playground.getByRole("button", { name: "図全体を収める", exact: true });
       await fit.focus();
       await page.keyboard.press("Enter");
-      await expectReadableFit(playground);
+      await expectOverview(playground);
       await canvas.screenshot({ path: testInfo.outputPath(`fit-labels-${theme}-${width}.png`) });
       await expect(canvas.locator(".react-flow__attribution")).toHaveCount(0);
       await filter.selectOption("business_entity");
@@ -740,7 +779,7 @@ test("グラフ操作部は旧版の外観でモード・凡例・ズーム・�
   await canvas.evaluate(element => element.scrollIntoView({ block: "center" }));
   await expect(canvas.locator(".react-flow__node").first()).toBeVisible();
   await playground.getByRole("button", { name: "図全体を収める", exact: true }).click();
-  await expectReadableFit(playground);
+  await expectOverview(playground);
   await canvas.screenshot({ path: testInfo.outputPath("ontology-controls-restored.png") });
 });
 

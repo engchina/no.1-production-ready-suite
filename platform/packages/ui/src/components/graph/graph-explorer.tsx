@@ -27,6 +27,7 @@ import {
   type GraphDirection,
 } from "../../lib/graph-explorer-model";
 import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphPanOffset, graphReadableViewport, type GraphViewport } from "../../lib/graph-viewport";
+import { routeDetours } from "../../lib/graph-detours";
 import { explorerPositions, readLayout, validPath, type ExplorerLayout, type ExplorerLayouts } from "../../lib/explorer-layout";
 import { SelectField } from "../ui/select-field";
 import { Button } from "../ui/button";
@@ -89,6 +90,8 @@ export interface GraphExplorerEdge {
   notice?: string;
   /** 太い線（文書をまたぐ関連など）。 */
   strong?: boolean;
+  /** 向きのない関係だけ終点の矢印を消す。 */
+  undirected?: boolean;
   /**
    * 同じ 2 点の間の複数の関係を 1 本にまとめた線の種類（`kind` を含む）。文字は見えている種類の名前を「・」で並べ、
    * 種類の絞り込みではすべてを隠したときだけ線を隠す。凡例にはどの種類も出す。
@@ -176,6 +179,8 @@ export interface GraphExplorerHandle {
   centerNode: (id: string) => void;
   /** 図の全体を画布に収める。 */
   fit: () => void;
+  /** 表示中の要素と任意の画像を一度に取得する。ファイルへの保存と出力権限の照合は呼び出し側で行う。 */
+  snapshot: (png: boolean) => { ids: string[]; image?: Blob } | undefined;
 }
 
 export interface GraphExplorerProps {
@@ -184,6 +189,8 @@ export interface GraphExplorerProps {
   edges: readonly GraphExplorerEdge[];
   nodeKinds: readonly GraphExplorerNodeKind[];
   edgeKinds: readonly GraphExplorerEdgeKind[];
+  /** 一覧や詳細と凡例の表示状態を共有する場合だけ渡す。 */
+  edgeFilter?: { hidden: ReadonlySet<string>; onChange: (hidden: ReadonlySet<string>) => void };
   labels: GraphExplorerLabels;
   selectedIds?: readonly string[];
   /** 一覧で選んだ辺を、選択を変更せずに表示する。再度移動するときは新しいオブジェクトを渡す。 */
@@ -262,6 +269,17 @@ const LABEL_MIN_PX = 7;
  */
 const OPEN_MIN_ZOOM = 0.65;
 
+/** 明示した全体表示とその履歴だけは、手動の下限より小さい縮尺を復元できる。 */
+function applyViewport(cy: Core, viewport: GraphViewport) {
+  cy.minZoom(Math.min(GRAPH_OVERVIEW_MIN_ZOOM, viewport.zoom));
+  cy.viewport({ zoom: viewport.zoom, pan: { x: viewport.x, y: viewport.y } });
+}
+
+/** 全体表示でも節点の直径を画面上で 3px 以上、選択中は 5px 以上にする。 */
+function overviewPadding(zoom: number) {
+  return { overviewPad: 1.5 / zoom, selectedPad: 2.5 / zoom };
+}
+
 /**
  * 画布の見た目（C 案）。中くらいの円、名前は円の下に 2 行まで（座標の 13px。読める縮尺の下限 0.8 で 10px 前後）。
  * 種類 = 塗りと大きさ、選択 = 太い枠、検索の一致 = 外側の輪。関係は矢印つきで、`dashed` の種類は点線、
@@ -305,12 +323,16 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
         height: kind.size,
         "background-color": colors.fills.get(kind.id) ?? colors.line,
         "border-color": colors.lines.get(kind.id) ?? colors.line,
+        "overlay-color": colors.lines.get(kind.id) ?? colors.line,
         shape: kind.shape ?? "ellipse",
         ...(kind.dashed ? { "border-style": "dashed" as const } : {}),
       },
     })),
     { selector: "node[tone = \"warning\"]", style: { "border-color": colors.warning, "border-width": 3 } },
     { selector: "node[tone = \"danger\"]", style: { "border-color": colors.danger, "border-width": 3, "border-style": "double" } },
+    // 全体表示の点が 1px 未満になるときも、種類の色を残す。座標と当たり判定は変えない。
+    { selector: "node.overview", style: { "overlay-opacity": 0.9, "overlay-shape": "ellipse", "overlay-padding": "data(overviewPad)" } },
+    { selector: "node.overview:selected", style: { "overlay-color": colors.accent, "overlay-padding": "data(selectedPad)" } },
     { selector: "node.matched", style: { "underlay-color": colors.match, "underlay-opacity": 0.4, "underlay-padding": 6, "underlay-shape": "ellipse" } },
     { selector: "node:selected", style: { "border-color": colors.accent, "border-width": 4, "border-style": "solid" } },
     // 複数選択のモードでは矢印キーで移っても選択は変わらないので、いまのノードを破線の外枠で示す（#6317）。
@@ -338,11 +360,15 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
       selector: `edge[kind = ${JSON.stringify(kind.id)}]`,
       style: { "line-style": "dashed" as const },
     })),
+    { selector: "edge[?undirected]", style: { "target-arrow-shape": "none" } },
     { selector: "edge[?strong]", style: { width: 2.5 } },
     { selector: "edge:selected", style: { "line-color": colors.accent, "target-arrow-color": colors.accent, width: 3.5, color: colors.fg } },
     // 文字つきの辺が多い図で、選んだ・ホバーした節点につながらない辺（太い線にせず、薄くして、文字を出さない）。
     { selector: "edge.quiet", style: { width: 1.5, opacity: 0.5, "text-opacity": 0, "text-background-opacity": 0 } },
     // 同じ組に文字つきの辺が複数あるときは、文字をそれぞれの曲線に沿わせる（水平のままだと、縦に近い辺で重なる。#5959）。
+    { selector: "edge.detour", style: {
+      "curve-style": "unbundled-bezier", "control-point-distances": "data(detour)", "control-point-weights": 0.5,
+    } },
     { selector: "edge.parallel", style: { "text-rotation": "autorotate" as const } },
     { selector: ".unreadable", style: { "text-opacity": 0, "text-background-opacity": 0 } },
     { selector: ".faded", style: { opacity: 0.2 } },
@@ -399,6 +425,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   edges,
   nodeKinds,
   edgeKinds,
+  edgeFilter,
   labels,
   selectedIds,
   revealEdge, onSelectedEdgeVisibility,
@@ -428,7 +455,9 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const cyRef = useRef<Core | null>(null);
   const laidOut = useRef<string | null>(null);
   const syncingSelection = useRef(false);
-  const [hiddenEdgeKinds, setHiddenEdgeKinds] = useState<ReadonlySet<string>>(() => new Set());
+  const [localHidden, setLocalHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const hiddenEdgeKinds = edgeFilter?.hidden ?? localHidden;
+  const setHiddenEdgeKinds = edgeFilter?.onChange ?? setLocalHidden;
   const [history, setHistory] = useState<GraphViewport[]>([]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [hover, setHover] = useState<{ text: string; x: number; y: number } | null>(null);
@@ -445,8 +474,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const layoutId = useId();
   const layoutLabelsResolved = layouts?.labels;
   const storageKey = layouts?.preferenceKey ? "graph.layout." + layouts.preferenceKey : undefined;
-  const [choice, setChoice] = useState(() => ({ key: storageKey, mode: readLayout(storageKey) }));
-  const preferred = choice.key === storageKey ? choice.mode : readLayout(storageKey);
+  const [choice, setChoice] = useState(() => ({ key: storageKey, mode: readLayout(storageKey, layouts?.defaultMode) }));
+  const preferred = choice.key === storageKey ? choice.mode : readLayout(storageKey, layouts?.defaultMode);
   const [radial, setRadial] = useState<{ key: string; id: string }>();
   const [pathOverride, setPathOverride] = useState<string>();
   const applied = useRef("");
@@ -490,13 +519,13 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
    * 範囲を画布に合わせる。`ids` を省くと図の全体。縮尺の下限の既定は読める縮尺（選択に合わせる・展開の後）。
    * 余白は、画布に重ねた操作の行（広い画面は上、狭い画面は下）の分を空ける。
    */
-  const fitTo = useCallback((ids?: readonly string[], maxZoom = 1, minZoom = GRAPH_READABLE_MIN_ZOOM, centered = false) => {
+  const fitTo = useCallback((ids?: readonly string[], maxZoom = 1, minZoom: number | "overview" = GRAPH_READABLE_MIN_ZOOM, centered = false) => {
     const cy = cyRef.current;
     if (!cy || !cy.width() || !cy.height()) return;
     const visible = cy.elements().not(".hidden");
     const target = ids ? visible.filter((element) => ids.includes(element.id())) : visible;
     if (!target.length) return;
-    const box = target.boundingBox({ includeLabels: true });
+    const box = target.boundingBox({ includeLabels: true, includeOverlays: false });
     const padding = { top: 32, right: 32, bottom: 32, left: 32 };
     const bar = controls.current;
     if (bar && bar.offsetTop < cy.height() / 2) padding.top = bar.offsetTop + bar.offsetHeight + 8;
@@ -505,19 +534,21 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       bounds: { x: box.x1, y: box.y1, width: box.w, height: box.h },
       frame: { width: cy.width(), height: cy.height() },
       padding,
-      minZoom,
+      // 全体表示では、最も長い辺に 1px しか残らない場合でも収まる正の下限にする。
+      minZoom: minZoom === "overview" ? 1 / Math.max(1, box.w, box.h) : minZoom,
       maxZoom,
+      nodeCenters: centered && !ids && minZoom !== "overview" ? visible.nodes().map((node) => node.position()) : undefined,
       align: centered ? { x: "center", y: "center" } : undefined,
     });
-    cy.viewport({ zoom: viewport.zoom, pan: { x: viewport.x, y: viewport.y } });
+    applyViewport(cy, viewport);
   }, []);
   /**
    * 図の全体に合わせる。初期表示・自動配置に戻すは、節点の名前を読める縮尺（`OPEN_MIN_ZOOM`）より縮めない（全体が収まらない図は
-   * 中央を表示し、残りは動かして見る。名前の無い丸だけの図にしない。#5973）。`overview`（「全体表示」）は
-   * 手で縮める下限まで縮めて全体を収める（#5953）。
+   * 中央に節点が見えなければ最寄りの節点に寄せ、残りは動かして見る。名前の無い丸だけの図にしない。#5973）。`overview`（「全体表示」）は
+   * 手動の縮小の下限によらず全体を収める（#5953、#6717）。
    */
   const fitAll = useCallback((overview = false) => {
-    fitTo(undefined, 1, overview ? GRAPH_OVERVIEW_MIN_ZOOM : OPEN_MIN_ZOOM, true);
+    fitTo(undefined, 1, overview ? "overview" : OPEN_MIN_ZOOM, true);
     const cy = cyRef.current;
     allFitted.current = cy ? { ...cy.pan(), zoom: cy.zoom(), overview } : null;
   }, [fitTo]);
@@ -544,6 +575,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     const lit = origin.union(origin.nodes().connectedEdges().not(".hidden"));
     cy.batch(() => {
       cy.elements().removeClass("faded quiet unreadable parallel");
+      if (zoom < GRAPH_OVERVIEW_MIN_ZOOM) cy.nodes().data(overviewPadding(zoom));
+      cy.nodes().toggleClass("overview", zoom < GRAPH_OVERVIEW_MIN_ZOOM);
       const labelled = edges.filter("[?text]");
       labelled.edges().filter((edge) => edge.parallelEdges().intersection(labelled).length > 1).addClass("parallel");
       if (origin.length) cy.elements().not(lit.union(lit.edges().connectedNodes())).addClass("faded");
@@ -609,6 +642,24 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     },
     centerNode: (id: string) => { selectOnly(id); remember(); fitTo([id]); },
     fit: () => { remember(); fitAll(true); },
+    snapshot: (png: boolean) => {
+      const cy = cyRef.current;
+      if (!cy || cy.destroyed()) return undefined;
+      const ids = cy.elements().not(".hidden").map((item) => item.id());
+      if (!png) return { ids };
+      // PNG は画面と異なる縮尺で描く。画面専用の点を拡大して出力しない。
+      const overview = cy.nodes(".overview");
+      try {
+        overview.removeClass("overview");
+        const image = cy.png({
+          output: "blob", full: true, maxWidth: 4096, maxHeight: 4096,
+          bg: getComputedStyle(frame.current ?? cy.container()!).backgroundColor,
+        });
+        return { ids, image };
+      } finally {
+        overview.addClass("overview");
+      }
+    },
   }), [centerOn, fitAll, fitTo, remember, selectOnly]);
 
   // 画布を作る（1 度だけ）。
@@ -675,12 +726,19 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       if (item) setHover({ text: item.title ?? item.label, x: p.x, y: p.y + node.renderedOuterHeight() / 2 + 4 });
     });
     cy.on("mouseout", "node", () => { hovered.current = null; emphasize(); setHover(null); });
+    cy.on("dragfree", "node", () => routeDetours(cy));
     cy.on("pan zoom drag", () => { setMenu(null); setHover(null); });
     // 文字を出す・隠すの境の縮尺をまたいだときだけ、文字の出し方を付け直す。
     let textScale = "";
     cy.on("zoom", () => {
-      const next = `${cy.zoom() * EDGE_FONT_SIZE < LABEL_MIN_PX}:${cy.zoom() * NODE_FONT_SIZE < LABEL_MIN_PX}`;
-      if (next === textScale) return;
+      // 全体表示から通常の縮尺に戻した後は、ホイールやボタンで従来の下限を越えない。
+      if (cy.zoom() >= GRAPH_OVERVIEW_MIN_ZOOM && cy.minZoom() < GRAPH_OVERVIEW_MIN_ZOOM) cy.minZoom(GRAPH_OVERVIEW_MIN_ZOOM);
+      const overview = cy.zoom() < GRAPH_OVERVIEW_MIN_ZOOM;
+      const next = `${overview}:${cy.zoom() * EDGE_FONT_SIZE < LABEL_MIN_PX}:${cy.zoom() * NODE_FONT_SIZE < LABEL_MIN_PX}`;
+      if (next === textScale) {
+        if (overview) cy.nodes().data(overviewPadding(cy.zoom()));
+        return;
+      }
       textScale = next;
       emphasize();
     });
@@ -688,6 +746,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     // 見えたとき・全画面・詳細の開閉）。
     let previousSize = { width: container.clientWidth, height: container.clientHeight };
     cy.on("resize", () => {
+      // 非表示のタブでは最後に見えていた寸法を保ち、戻ったときに中心を補正する。
+      if (!container.clientWidth || !container.clientHeight) return;
       const before = previousSize;
       previousSize = { width: container.clientWidth, height: container.clientHeight };
       const target = edgeFit.current;
@@ -745,13 +805,14 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const arrange = useCallback((cy: Core, existing?: ReadonlyMap<string, { x: number; y: number }>) => {
     const fixed = new Map(existing);
     cy.nodes(":locked").forEach((node) => { fixed.set(node.id(), { ...node.position() }); });
-    if (fixed.size === cy.nodes().length) return;
+    if (fixed.size === cy.nodes().length) return routeDetours(cy);
     if (mode === "force") {
       cy.layout(layoutOptions(cy, fixed.size ? [...fixed].map(([nodeId, position]) => ({ nodeId, position })) : undefined)).run();
     } else {
       const positions = explorerPositions(mode, cy.nodes().map((node) => node.id()), usableEdges, fixed, center, path);
       cy.nodes().positions((node) => positions.get(node.id())!);
     }
+    routeDetours(cy);
   }, [mode, usableEdges, center, path]);
 
   // 要素の差分を反映し、足したノードだけを配置する（既存のノードは動かさない）。
@@ -778,7 +839,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         else additions.push({ group: "nodes", data, position: seeds.get(node.id) });
       }
       for (const edge of drawn) {
-        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), kinds: edge.kinds ?? [edge.kind], notice: edge.notice ?? "", text: edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel, edge.notice) };
+        const data = { id: edge.id, source: edge.source, target: edge.target, kind: edge.kind, strong: Boolean(edge.strong), undirected: Boolean(edge.undirected), kinds: edge.kinds ?? [edge.kind], notice: edge.notice ?? "", text: edgeText((edge.kinds ?? [edge.kind]).filter((kind) => !hiddenEdgeKinds.has(kind)), labelledKinds, edgeLabel, edge.notice) };
         const element = cy.getElementById(edge.id);
         if (element.length) element.data(data);
         else additions.push({ group: "edges", data });
@@ -837,6 +898,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         if (kinds.length > 1) edge.data("text", edgeText(shown, labelledKinds, edgeLabel, edge.data("notice")));
       });
     });
+    routeDetours(cy);
     // 見えている辺の数で、辺の文字の出し方（すべて / 選んだ節点の辺だけ）が変わる。
     emphasize();
     report();
@@ -867,7 +929,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       if (cy) edgeFit.current = { ids, view: { ...cy.pan(), zoom: cy.zoom() } };
     });
     return () => cancelAnimationFrame(frameId);
-  }, [edges, usableEdges, revealEdge, hiddenEdgeKinds, remember, fitTo]);
+  }, [edges, usableEdges, revealEdge, hiddenEdgeKinds, setHiddenEdgeKinds, remember, fitTo]);
 
   // 複数選択のモードでは、押す（タップ）たびに選択に加える・外す（Cytoscape の additive）。モードを切り替えても今の選択は残す。
   useEffect(() => {
@@ -1016,7 +1078,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     const viewport = history.at(-1);
     if (!cy || !viewport) return;
     setHistory(history.slice(0, -1));
-    cy.viewport({ zoom: viewport.zoom, pan: { x: viewport.x, y: viewport.y } });
+    applyViewport(cy, viewport);
   }
 
   function closeMenu() {
@@ -1102,7 +1164,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
           data-testid={testId ? `${testId}-layout` : undefined} />}
       </div>}
       {(legendKinds.length > 0 || presentEdgeKinds.length > 0) && (
-        <div className="pr-graph-tools flex min-w-0 flex-wrap items-center gap-2">
+        <div className="pr-graph-tools pr-graph-kind-list flex min-w-0 flex-wrap items-center gap-2">
           {legendKinds.length > 0 && (
             <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs text-fg-muted" role="group" aria-label={labels.nodeKinds} data-testid={testId ? `${testId}-node-kinds` : undefined}>
               {legendKinds.map((kind) => (
@@ -1121,11 +1183,11 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
                 label: kind.label,
                 marker: <span aria-hidden="true" className={cn("w-5 shrink-0 border-t-2", kind.dashed && "border-dashed")} style={{ borderColor: "var(--color-graph-line)" }} />,
               }))}
-              disabledIds={hiddenEdgeKinds} onToggle={(id) => setHiddenEdgeKinds((old) => {
-                const next = new Set(old);
+              disabledIds={hiddenEdgeKinds} onToggle={(id) => {
+                const next = new Set(hiddenEdgeKinds);
                 if (next.has(id)) next.delete(id); else next.add(id);
-                return next;
-              })} />
+                setHiddenEdgeKinds(next);
+              }} />
           )}
         </div>
       )}

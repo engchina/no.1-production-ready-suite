@@ -52,7 +52,7 @@
     },
     {
       "name": "run_history",
-      "sha256": "dfa98fba460c04a21b500dfa216aa251f7ab05135cda1de9ab253dbab6b54e39",
+      "sha256": "8aadc2b0790336b74b6f7446a1aa2d1576f8034211fc65d17f1aa5965775d76e",
       "statement_count": 4,
       "table_name": "rag_run_history"
     },
@@ -225,6 +225,36 @@
       "table_name": "rag_kb_graph_configs"
     },
     {
+      "name": "graph_publication",
+      "sha256": "5ca75d73b4272710acd837372582d6d91ac2c9749e6d0661544d64c1d250382d",
+      "statement_count": 4,
+      "table_name": "rag_kb_graph_nodes"
+    },
+    {
+      "name": "graph_edits",
+      "sha256": "542cadbeed121d5ae26d20b4f2da3a459dd192d935f46abd4fe7ba81dcdd1628",
+      "statement_count": 1,
+      "table_name": "rag_kb_graph_edits"
+    },
+    {
+      "name": "graph_trials",
+      "sha256": "157dd78bae67bb8fa820e20fdc25b418b438004826948932ea596972bbdc01b9",
+      "statement_count": 3,
+      "table_name": "rag_kb_graph_trials"
+    },
+    {
+      "name": "graph_limits",
+      "sha256": "3fe371bc6adf623f9388bdaae170ef9f6a0bc2c86ec4170656f62fdb964caa7c",
+      "statement_count": 3,
+      "table_name": "rag_global_graph_policy"
+    },
+    {
+      "name": "graph_plan_calls",
+      "sha256": "c48485a8fcac8bde1dc6639cd93ad3c1ef13886eb6ade62061e8f18b375cc976",
+      "statement_count": 1,
+      "table_name": "rag_global_graph_plan_calls"
+    },
+    {
       "name": "document_summaries",
       "sha256": "cf94515fccb6f6b8938b79c658af9716cf379bd83f83dd37d047c47058c53cb8",
       "statement_count": 1,
@@ -279,8 +309,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "28ce51b3c02afa79309084e33c4bbb70c75418b301d0de93332dca9bd121af79",
-  "statement_count": 173,
+  "sha256": "8506a78b9c10983e67ddf73377cbbc03e561414b8439aaed9d52eab9d2810113",
+  "statement_count": 185,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",

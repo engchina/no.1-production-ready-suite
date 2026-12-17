@@ -53,7 +53,7 @@ function sinceAgeMs(since: string | null | undefined) {
 interface RunRow {
   answer_diagnostics?: unknown;
   run_id: string;
-  surface: "search" | "chat" | "wiki";
+  surface: "search" | "chat" | "wiki" | "graph";
   search_answer_profile_id: string | null;
   search_answer_profile_name: string | null;
   question: string | null;
@@ -85,6 +85,9 @@ interface RunRow {
   withheld_evidence_count?: number;
   /** 詳細だけの項目（RAG 検索の件数と絞り込み。「RAG 検索で開く」が画面に戻す。#3309）。 */
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
+  graph_proof_available?: boolean;
+  graph_diagnostics?: { seeds: number; duplicate_refs: number; generation_calls: number | null; embedding_calls: number; stops: string[] };
+  graph_search?: { mode: string; strategy: string; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
   /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
   wiki_run_id?: string | null;
@@ -899,6 +902,64 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
 
     await page.goto("/history/run-missing");
     await expect(page.getByText("実行が見つかりません。")).toBeVisible();
+  });
+
+  for (const [requested, method, reason, message] of [
+    ["select_ai", "Select AI", "start_mismatch", "生成には料金がかかる場合があります"],
+    ["select_ai", "Select AI", "start_invalid", "AI は呼び出していません"],
+    ["select_ai", "Select AI", "start", "経路の起点を確認できませんでした。"],
+    ["select_ai", "Select AI", "changed", "検索時の条件を確認できなかったため"],
+    ["select_ai", "Select AI", "budget", "呼び出し回数の上限"],
+    ["select_ai", "Select AI", "timeout", "待ち時間を超えました"],
+    ["vector", "ベクトル", "embedding", "質問をベクトルに変換"],
+    ["auto", "自動", null, ""],
+  ] as const) {
+    test(`Graph 検索で指定した方法と実際の方法を区別する ${reason ?? requested}`, { tag: "@responsive" }, async ({ page }) => {
+      await mockLocalAuth(page);
+      await mockRuns(page, [run(4, {
+        run_id: "run-graph", surface: "graph", question: "合成の質問",
+        answer_generated: false, citations: [], citation_count: 0,
+        graph_search: { mode: "question", strategy: "keyword", nodes: 5, edges: 6, evidence: 2,
+          paths: 3, max_hops: 2, partial: false, truncated: true, requested_strategy: requested, fallback_reason: reason },
+        graph_diagnostics: { seeds: 7, duplicate_refs: 9, generation_calls: null, embedding_calls: 0, stops: ["time", "fanout"] },
+      })]);
+      await page.goto("/history/run-graph");
+      const summary = page.getByTestId("run-history-summary");
+      await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText(`${method} → キーワード`);
+      await expect(summary.locator('[data-run-fact="graphSeeds"] dd')).toHaveText("7 件");
+      await expect(summary.locator('[data-run-fact="graphDuplicates"] dd')).toHaveText("9 件");
+      await expect(summary.locator('[data-run-fact="graphCalls"] dd')).toHaveText("Select AI 不明 ・ 埋め込み 0 回");
+      await expect(summary.locator('[data-run-fact="graphStops"] dd')).toHaveText("制限時間、分岐数の上限");
+      const why = summary.locator('[data-run-fact="graphReason"] dd');
+      if (reason) await expect(why).toContainText(message);
+      else await expect(why).toHaveCount(0);
+      await expectNoPageOverflow(page);
+    });
+  }
+
+  test("Graph 検索の種類と集計を確認し、原文を再表示しない", { tag: "@responsive" }, async ({ page }) => {
+    await mockLocalAuth(page);
+    const { listRequests } = await mockRuns(page, [run(2), run(4, {
+      run_id: "run-graph", surface: "graph", question: "合成の部署と担当者のつながりを確認",
+      answer_generated: false, citations: [], citation_count: 0,
+      graph_search: { mode: "question", strategy: "keyword", nodes: 5, edges: 6, evidence: 2,
+        paths: 3, max_hops: 2, partial: false, truncated: true },
+    })]);
+    await page.goto("/history");
+    await expect(page.getByTestId("run-history")).toContainText("合成の部署");
+    await chooseFilter(page, "種類", "Graph 検索");
+    await expect.poll(() => listRequests().at(-1)?.get("surface")).toBe("graph");
+    const links = page.getByTestId("run-history").getByRole("link");
+    await expect(links).toHaveCount(1);
+    await links.first().click();
+    const summary = page.getByTestId("run-history-summary");
+    await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText("キーワード");
+    await expect(summary.locator('[data-run-fact="graphReason"]')).toHaveCount(0);
+    await expect(summary.locator('[data-run-fact="graphRange"] dd')).toContainText("エンティティ 5 件");
+    await expect(summary.locator('[data-run-fact="graphPaths"] dd')).toHaveText("3 件 ・ 最長 2 ホップ");
+    await expect(page.getByTestId("run-history-graph")).toBeVisible();
+    await expect(page.getByTestId("run-history-evidence")).toHaveCount(0);
+    await expectNoPageOverflow(page);
   });
 
   test("Wiki 検索: 種類で絞れ、詳細に範囲・件数・上位の原文を出し、Wiki の原文からのチャットは元の Wiki 検索へ移れる（Issue 6128）", async ({ page }, testInfo) => {
@@ -2459,4 +2520,41 @@ test("読取省略と保存欠落を空の記録も含めて履歴の経過と�
       }
     }
   }
+});
+
+test("Graph 履歴の原文は開くたびに照合し、失効後は表示しない", { tag: "@responsive" }, async ({ page }) => {
+  await mockLocalAuth(page);
+  await mockRuns(page, [run(4, {
+    run_id: "run-proof", surface: "graph", question: "合成の担当部署を確認",
+    answer_generated: false, citations: [], citation_count: 0, graph_proof_available: true,
+    graph_search: { mode: "question", strategy: "keyword", nodes: 2, edges: 1, evidence: 1,
+      paths: 1, max_hops: 1, partial: false, truncated: false },
+  })]);
+  let calls = 0;
+  await page.route("**/api/graph/runs/run-proof/evidence", (route) => {
+    if (calls++) return route.fulfill({ status: 404, json: { data: null, error_messages: ["対象なし"] } });
+    return route.fulfill({ json: apiEnvelope({
+      nodes: ["企画部", "担当者 A"].map((label, i) => ({ label, id: String(i), kb_id: "a", kb_name: "合成資料", evidence_ids: ["s"] })),
+      edges: [{ id: "e", source: "0", target: "1", type_name: "担当", evidence_ids: ["s"] }],
+      paths: [{ nodes: ["0", "1"], edges: ["e"] }],
+      evidence: [{ id: "s", kb_id: "a", document_id: "d".repeat(64), chunk_id: "c".repeat(64), text: "合成の担当者 A は企画部に所属します。" }],
+    }) });
+  });
+  await page.goto("/history/run-proof");
+  const load = page.getByRole("button", { name: "経路と原文を確認" });
+  await expect(load).toBeVisible();
+  expect(calls).toBe(0);
+  await load.click();
+  const details = page.getByTestId("graph-history-proof");
+  await expect(details).toContainText("↓ 担当 [1]");
+  await details.getByRole("button", { name: "原文 1 を表示" }).first().click();
+  await expect(details.locator("summary").filter({ hasText: "合成資料" })).toBeFocused();
+  await expect(details.getByText(/合成の担当者 A は/)).toBeVisible();
+  await expectNoPageOverflow(page);
+  await page.getByRole("button", { name: "経路と原文を閉じる" }).click();
+  await expect(details).toHaveCount(0);
+  await load.click();
+  await expect(page.getByText(/閲覧範囲または公開内容が変わった/)).toBeVisible();
+  await expect(details).toHaveCount(0);
+  expect(calls).toBe(2);
 });

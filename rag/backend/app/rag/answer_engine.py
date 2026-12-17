@@ -141,6 +141,7 @@ from app.rag.entity_expansion import (
     expansion_metadata,
     plan_entity_expansion,
 )
+from app.rag.graph_answer import GraphAnswer, GraphHandoff, graph_answer
 from app.rag.loop_calls import submit_to_loop
 from app.rag.reference_sections import OUTLINE_SELECTION_KEY, SKIP_SECTION_OVER_LIMIT
 from app.rag.step_details import step_details_payload
@@ -160,6 +161,7 @@ from app.schemas.search import (
 T = TypeVar("T")
 
 if TYPE_CHECKING:
+    from app.rag.reference_graph import Walk
     from app.rag.wiki_explorer import WikiHandoff
 
 logger = logging.getLogger(__name__)
@@ -265,6 +267,8 @@ class _SearchState:
     """
 
     original_retrieval_query: str = ""
+    graph_checked: bool = False
+    graph_answer: GraphAnswer | None = None
     chunks: dict[str, RetrievedChunk] = field(default_factory=dict)
     context_reads: dict[str, list[RetrievedChunk]] = field(default_factory=dict)
     retrieval_stages: list[dict[str, Any]] = field(default_factory=list)
@@ -761,7 +765,7 @@ class AnswerEngine:
         entity_store: EntityExpansionStore | None = None,
         attachment_chunks: Sequence[RetrievedChunk] = (),
         selected_chunks: Sequence[RetrievedChunk] = (),
-        wiki_handoff: WikiHandoff | None = None,
+        wiki_handoff: WikiHandoff | GraphHandoff | None = None,
         degraded: DegradedSteps | None = None,
         materialize_images: bool = True,
         expand: bool = True,
@@ -859,6 +863,10 @@ class AnswerEngine:
                 overrides,
                 step_callback,
             )
+        if state.graph_answer:
+            await state.graph_answer.recheck(self._oracle)
+        if isinstance(self._wiki_handoff, GraphHandoff):
+            await self._wiki_handoff.recheck(self._oracle, request.filters)
         outcome = _outcome_from_result(result, state)
         from rag_parser_core.language import current_pack
 
@@ -926,7 +934,13 @@ class AnswerEngine:
                 "unresolved_count": sum(1 for hit in hits if not hit["source_chunk_ids"]),
                 "chunks": hits[:_REFERENCE_DIAGNOSTICS_LIMIT],
             }
-        if self._wiki_handoff:
+        manual_graph = isinstance(self._wiki_handoff, GraphHandoff)
+        _mark_graph_origins(
+            outcome.citations,
+            state.graph_answer,
+            self._wiki_handoff if isinstance(self._wiki_handoff, GraphHandoff) else None,
+        )
+        if self._wiki_handoff and not manual_graph:
             selected_ids = {chunk.chunk_id for chunk in self._wiki_handoff.chunks}
             for citation in outcome.citations:
                 citation.metadata["wiki_handoff_origin"] = (
@@ -1047,6 +1061,9 @@ class AnswerEngine:
                 if self._wiki_handoff:
                     handoff = self._wiki_handoff
                     run_async(lambda: handoff.recheck(self._oracle, request.filters))
+                if state.graph_answer:
+                    graph = state.graph_answer
+                    run_async(lambda: graph.recheck(self._oracle))
                 if state.wiki_pages:
                     run_async(
                         lambda: self._wiki_retriever().current_sources(
@@ -1070,7 +1087,13 @@ class AnswerEngine:
             for chunk in self._wiki_handoff.chunks:
                 state.chunks.setdefault(chunk.chunk_id, chunk)
                 selected_sources.append(
-                    _stored_child(chunk, rrf_score=0.0, retrieval_channels={"wiki"})
+                    _stored_child(
+                        chunk,
+                        rrf_score=0.0,
+                        retrieval_channels={
+                            "graph" if isinstance(self._wiki_handoff, GraphHandoff) else "wiki"
+                        },
+                    )
                 )
         for chunk in self._selected_chunks:
             if chunk.chunk_id not in state.chunks:
@@ -1447,6 +1470,45 @@ class AnswerEngine:
                     None,
                 )
                 raise RuntimeError("すべての検索一覧の取得に失敗しました。") from cause
+        # プロファイル付きの主検索だけで原文を合流させる。明示参照と Wiki は別に扱う。
+        if (
+            not state.graph_checked
+            and self._expand
+            and self._settings.rag_graph_search_enabled
+            and request.search_answer_profile_id
+            and not page_ranges
+        ):
+            state.graph_checked = True
+            remaining = state.deadline.remaining() if state.deadline is not None else None
+            timeout = (
+                remaining - _reference_generation_reserve_seconds(self._settings)
+                if remaining is not None
+                else None
+            )
+            try:
+                if timeout is not None and timeout <= 0:
+                    raise TimeoutError
+                async with asyncio.timeout(timeout):
+                    state.graph_answer = await graph_answer(
+                        self._oracle, request, depth=depth, per_document=per_document
+                    )
+            except Exception as exc:
+                state.record_degraded("graph", exc)
+            if state.graph_answer:
+                for rank, hit in enumerate(state.graph_answer.chunks, 1):
+                    state.add_search_hit(hit)
+                    state.retrieval_channels.setdefault(hit.chunk_id, set()).add("graph")
+                    fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + 1 / (k + rank)
+                    chunk = state.chunks[hit.chunk_id]
+                    state.chunks[hit.chunk_id] = chunk.model_copy(
+                        update={
+                            "metadata": {
+                                **chunk.metadata,
+                                "rrf_score": fused[hit.chunk_id],
+                                "rrf_k": k,
+                            }
+                        }
+                    )
         if len(state.search_log) < _ZERO_EVIDENCE_SEARCH_LOG_LIMIT:
             state.search_log.append(
                 {
@@ -2333,16 +2395,15 @@ class AnswerEngine:
             self._entity_store = EntityStore(self._oracle)
         return self._entity_store
 
-    async def _graph_expansion(
+    async def walk_explicit_references(
         self,
-        request: SearchRequest,
+        scope: dict[str, str],
         state: _SearchState,
         root: RetrievedChunk,
-    ) -> list[RetrievedChunk]:
-        """最上位の原文だけを起点にする。全経路で同じ読取上限を共有する。"""
+    ) -> Walk:
+        """呼出元で認可した起点から読む。返却前の版・範囲の再確認は呼出元で行う。"""
         from app.rag.reference_graph import bind_declarations, walk_references
 
-        scope = _reference_scope(request.filters)
         reserve = _reference_generation_reserve_seconds(self._settings)
         # 再確認に失敗した候補が通常の参照のキャッシュに残らないようにする。
         candidate = _SearchState(deadline=state.deadline)
@@ -2360,7 +2421,7 @@ class AnswerEngine:
                 return []
             return await self._reference_target_chunks(scope, candidate, source, target)
 
-        result = await walk_references(
+        return await walk_references(
             root,
             links,
             read,
@@ -2370,6 +2431,16 @@ class AnswerEngine:
             ),
             self._outline_limit_chars(),
         )
+
+    async def _graph_expansion(
+        self,
+        request: SearchRequest,
+        state: _SearchState,
+        root: RetrievedChunk,
+    ) -> list[RetrievedChunk]:
+        """最上位の原文だけを起点にする。全経路で同じ読取上限を共有する。"""
+        scope = _reference_scope(request.filters)
+        result = await self.walk_explicit_references(scope, state, root)
         state.reference_read_targets += result.reads
         state.retrieval_stages.append(
             {
@@ -6045,3 +6116,24 @@ def evaluate_answer_record(
         },
     }
     return score_answer_evaluation(evaluation, settings=settings)
+
+
+def _mark_graph_origins(
+    citations: list[RetrievedChunk], graph: GraphAnswer | None, handoff: GraphHandoff | None
+) -> None:
+    graph_ids = {c.chunk_id for c in graph.chunks} if graph else set()
+    for citation in citations:
+        for proof_key in ("graph_origin", "graph_source_id", "graph_profile_id"):
+            citation.metadata.pop(proof_key, None)
+        if isinstance(handoff, GraphHandoff) and citation.chunk_id in handoff.chunk_sources:
+            citation.metadata.update(
+                graph_origin="selected",
+                graph_profile_id=handoff.profile_id,
+                graph_source_id=handoff.chunk_sources[citation.chunk_id],
+            )
+        elif graph and citation.chunk_id in graph_ids:
+            citation.metadata.update(
+                graph_origin="retrieved",
+                graph_profile_id=graph.request.search_answer_profile_id,
+                graph_source_id=graph.source_ids[citation.chunk_id],
+            )

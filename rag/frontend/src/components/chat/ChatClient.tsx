@@ -56,6 +56,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, type FileScopeActions } from "@/components/feedback/file-scope";
 import { ExcludedSources, MessageText, RadioOptionGroup, SelectedSources, fileScopeLabel } from "@production-ready/ui";
+import { useGraphDraft } from "@/components/graph-search/GraphChatButton";
 import { isWikiDraft, WIKI_RETURN_STATE, wikiSelectionLimit, type WikiDraft, type WikiSourceMode } from "@/components/wiki-search/wiki-api";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations } from "@/components/search/CitationList";
@@ -854,11 +855,12 @@ export function ChatClient() {
   const modelLabels = new Map(compareModels.map((model) => [model.model_id, model.display_name]));
 
   const [composer, setComposer] = useWorkspaceState("chat.composer", "");
+  const graphDraft = useGraphDraft(searchAnswerProfileId);
   const [wikiDraft, setWikiDraft] = useWorkspaceState<WikiDraft | null>("chat.wikiSources", null,
     (value): value is WikiDraft | null => value === null || isWikiDraft(value));
   // 選べる数の上限は Wiki 検索が渡した値（backend の `selection_limit`）。超える分は送らない（backend は 422 にする）。
   const wikiLimit = wikiSelectionLimit(wikiDraft?.selectionLimit);
-  const wikiItems = auth.hasPermission(MENU_PERMISSIONS.wikiSearch) && wikiDraft?.profileId === searchAnswerProfileId ? wikiDraft.items.slice(0, wikiLimit) : [];
+  const wikiItems = !graphDraft.active && auth.hasPermission(MENU_PERMISSIONS.wikiSearch) && wikiDraft?.profileId === searchAnswerProfileId ? wikiDraft.items.slice(0, wikiLimit) : [];
   // 選んだ原文（とその文書の先頭の chunk）だけを根拠にする（既定）か、通常の検索の結果に足すか。次の 1 問だけに効く
   // （送ると選んだ原文と一緒に消える。#5981）。
   const wikiMode: WikiSourceMode = wikiDraft?.mode ?? "only";
@@ -1052,6 +1054,7 @@ export function ChatClient() {
 
   function selectConversation(id: string) {
     setWikiDraft(null);
+    graphDraft.clear();
     // lg 未満のシートは、会話を選んだら閉じる（開閉ボタンへフォーカスを戻す）。
     history.closeSheet();
     conversationSelectionVersionRef.current += 1;
@@ -1068,6 +1071,7 @@ export function ChatClient() {
 
   async function startNewConversation() {
     setWikiDraft(null);
+    graphDraft.clear();
     if (!searchAnswerProfileId || createConversation.isPending) return;
     const selectionVersion = ++conversationSelectionVersionRef.current;
     setCreateError(null);
@@ -1206,7 +1210,7 @@ export function ChatClient() {
     // Q&A の照会は会話の履歴で補完した質問で行うので、先に会話を確定する（#5107）。
     const conversationId = await ensureConversation(controller);
     if (!conversationId || controller.signal.aborted) return;
-    if (wikiItems.length) {
+    if (graphDraft.active || wikiItems.length) {
       await clarifyOrDeliver(content, controller);
       return;
     }
@@ -1415,6 +1419,7 @@ export function ChatClient() {
     const handlers: ChatStreamHandlers = {
       onStart: ({ user_message, columns }) => {
         setWikiDraft(null);
+        graphDraft.clear();
         started = true;
         // 送った会話は一覧の先頭へ移るので、1 ページ目に戻して選択中の行を見せる（#403）。
         setConversationOffset(0);
@@ -1517,6 +1522,7 @@ export function ChatClient() {
         model_ids: [],
         client_message_id: clientMessageId,
         // 資料を選んだ送り直しは、Wiki で選んだ原文を付けない（検索の範囲はその資料で決まる）。
+        ...(graphDraft.active && !fileScope ? { graph_source_id: graphDraft.active.id } : {}),
         ...(wikiItems.length && !fileScope ? { wiki_sources: wikiItems.map(item => item.source), wiki_source_mode: wikiMode, ...(wikiDraft?.runId ? { wiki_run_id: wikiDraft.runId } : {}) } : {}),
         ...(fileScope ? { file_scope: fileScope } : {}),
         ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
@@ -1761,7 +1767,7 @@ export function ChatClient() {
                   compact
                   items={searchAnswerProfiles}
                   value={searchAnswerProfileId}
-                  onChange={(id) => { if (id !== searchAnswerProfileId) setWikiDraft(null); setSearchAnswerProfileId(id); }}
+                  onChange={(id) => { if (id !== searchAnswerProfileId) { setWikiDraft(null); graphDraft.clear(); } setSearchAnswerProfileId(id); }}
                 />
                 {searchAnswerProfileWithoutKnowledgeBases && searchAnswerProfileId ? (
                   <Banner
@@ -1918,7 +1924,7 @@ export function ChatClient() {
                         onValueChange={(mode) => setWikiDraft(previous => previous && ({ ...previous, mode }))}
                       />
                     </div>
-                  ) : undefined}
+                  ) : graphDraft.options(answerInProgress || sending, () => composerRef.current?.focus())}
                   textareaRef={composerRef}
                   value={composer}
                   onValueChange={setComposer}
@@ -1981,7 +1987,7 @@ export function ChatClient() {
             ) : !searchAnswerProfileId ? (
               <EmptyState title={t("chat.searchAnswerProfile.required")} />
             ) : turns.length === 0 && !liveTurn && !pendingChoice ? (
-              wikiItems.length ? (
+              graphDraft.active || wikiItems.length ? (
                 // Wiki で選んだ原文の欄がある間は入力欄の領域が高く、会話の領域が狭い（375px では 1 行分）。空の案内は
                 // 文字だけにし（アイコンと上下の余白を持たない）、狭い画面では補足の行も出さず、途中から切れないようにする（#5981）。
                 <div className="grid gap-1 text-center sm:py-10" data-testid="chat-empty-compact">

@@ -15,6 +15,7 @@ from app.clients.wiki_graph_index import section_id
 from app.clients.wiki_graph_store import WikiGraphStore
 from app.clients.wiki_store import WikiStore
 from app.config import Settings, get_settings
+from app.rag.graph_answer import GraphHandoff
 from app.rag.request_context import current_audit_request_context
 from app.rag.search_answer_profile_config import resolve_search_answer_profile_settings
 from app.rag.span_display import ANSWER_STEP_KIND
@@ -66,7 +67,7 @@ def require_selection_within_limit(count: int, settings: Settings) -> None:
 
 
 class WikiHandoffOptions(TypedDict, total=False):
-    wiki_handoff: WikiHandoff
+    wiki_handoff: WikiHandoff | GraphHandoff
 
 
 @dataclass
@@ -115,18 +116,24 @@ class WikiExplorer:
     def graph(self) -> WikiGraphStore:
         return WikiGraphStore(self.oracle)
 
-    async def search(self, question: str, offset: int, limit: int) -> WikiSearchHits:
+    async def search(
+        self, question: str, offset: int, limit: int, *, filters: dict[str, str] | None = None
+    ) -> WikiSearchHits:
         """意味（ベクトル）とキーワードの順位を融合する（検索方法は選ばせない。#6127）。"""
         ids = self.ids
         hits: dict[str, WikiSearchHit] = {}
         depth = self.settings.rag_retrieval_query_limit
         with _stage("Wiki: キーワードの検索"):
-            keywords = await self.graph.search(ids, question, offset=0, limit=depth)
+            keywords = await self.graph.search(
+                ids, question, offset=0, limit=depth, filters=filters
+            )
         for rank, item in enumerate(keywords["items"], 1):
             hits[item["id"]] = WikiSearchHit(**item, keyword_rank=rank)
         store = WikiStore(self.oracle)
         with _stage("Wiki: 目録の読み込み"):
-            scope = await store.resolve({"knowledge_base_id": ids}, require_build_enabled=False)
+            scope = await store.resolve(
+                {**(filters or {}), "knowledge_base_id": ids}, require_build_enabled=False
+            )
         if scope.sources:
             with _stage("Wiki: 質問のベクトル化"):
                 vector = (

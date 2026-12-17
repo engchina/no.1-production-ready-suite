@@ -1678,6 +1678,7 @@ export interface ConversationUpdateBody {
 }
 
 export interface ChatMessageRequestBody {
+  graph_source_id?: string;
   wiki_sources?: {unit_id: string; source_hash: string}[];
   /**
    * 選んだ原文の使い方（#5981）。only（既定）= 選んだ原文と、その文書の先頭の chunk だけを根拠にする（検索しない）。
@@ -5256,7 +5257,7 @@ export interface SupportGuideProcessPreviewData {
 
 // --- 実行履歴（チャット・RAG 検索の実行。#1890） ---
 /** 実行の種類（wiki = Wiki 検索の検索ボタンの 1 回。#6128）。 */
-export type RunSurface = "search" | "chat" | "wiki";
+export type RunSurface = "search" | "chat" | "wiki" | "graph";
 export type RunStatus = "success" | "blocked" | "error";
 
 /** 実行履歴の「実行者」の絞り込み（すべて / 自分が実行 / 他の人が実行。#1954）。 */
@@ -5323,6 +5324,10 @@ export interface StorageFailure {
   error_code: string | null;
 }
 
+export type GraphExecutedStrategy = "keyword" | "traversal" | "browse" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
+export type GraphRequestedStrategy = "auto" | "keyword" | "sql" | "pgq" | "vector" | "hybrid" | "select_ai";
+export type GraphFallbackReason = "timeout" | "budget" | "scope" | "generation" | "unavailable" | "start" | "start_invalid" | "start_mismatch" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible";
+
 export interface RunDetail extends RunSummary {
   /** 安全な失敗分類。古い記録では未記録。例外本文は含まない。 */
   failure_diagnosis?: FailureDiagnosis | null;
@@ -5347,6 +5352,18 @@ export interface RunDetail extends RunSummary {
   feedback: RunFeedback[];
   /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。チャット・古い記録は null。 */
   search_conditions?: RunSearchConditions | null;
+  graph_proof_available?: boolean;
+  graph_diagnostics?: {
+    seeds: number | null; duplicate_refs: number;
+    generation_calls: number | null; embedding_calls: number | null;
+    stops: ("seeds" | "time" | "visits" | "fanout" | "nodes" | "edges" | "evidence" | "paths")[];
+  } | null;
+  graph_search?: {
+    mode: "question" | "entity"; strategy: GraphExecutedStrategy; nodes: number; edges: number;
+    requested_strategy?: GraphRequestedStrategy | null;
+    fallback_reason?: GraphFallbackReason | null;
+    evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean;
+  } | null;
   /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */
   wiki_search?: RunWikiSearch | null;
   /** Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。 */

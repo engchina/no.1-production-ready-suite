@@ -321,6 +321,7 @@ def test_manifest_key_assignments() -> None:
     )
     assert _perm("GET", "/search-answer-profiles") == {
         "menu.wiki_search",
+        "menu.graph_search",
         "menu.search",
         "menu.chat",
         "menu.feedback",

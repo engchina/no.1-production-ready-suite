@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { FileKey } from "lucide-react";
+import { useMemo, type ComponentProps } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { SidebarAccountSection } from "@production-ready/system-settings";
 
@@ -15,6 +16,19 @@ import { APP_ROUTES } from "@/lib/routes";
 import { useUiStore } from "@/lib/ui-store";
 import { visibleNavSections } from "./nav-config";
 
+// 別製品の画面なので RAG のルートに登録せず、認証と権限の確認は移動先に任せる。
+const credentialPath = "/nl2sql/settings/select-ai-credential";
+
+function SidebarLink({ to, ...props }: ComponentProps<typeof Link>) {
+  if (to !== credentialPath) return <Link to={to} {...props} />;
+  const url = new URL(credentialPath, window.location.origin);
+  if (import.meta.env.DEV && url.port === "3000") {
+    url.port = "3001";
+    url.pathname = "/settings/select-ai-credential";
+  }
+  return <a {...props} href={url.href} target="_blank" rel="noopener noreferrer" />;
+}
+
 /**
  * RAG コンソールのサイドナビ。
  * 構造・挙動は共有 UI パッケージの <Sidebar> に集約し、ここでは RAG 固有の
@@ -23,7 +37,7 @@ import { visibleNavSections } from "./nav-config";
  */
 export function Sidebar() {
   const { pathname } = useLocation();
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebarCollapsed = useUiStore((state) => state.toggleSidebarCollapsed);
   const collapsedSections = useUiStore((state) => state.collapsedSections);
@@ -38,14 +52,26 @@ export function Sidebar() {
         title: t(section.titleKey),
         collapsible: section.collapsible,
         defaultCollapsed: section.defaultCollapsed,
-        items: section.items.map((item) => ({
-          href: item.href,
-          label: t(item.labelKey),
-          sidebarLabel: item.sidebarLabelKey ? t(item.sidebarLabelKey) : undefined,
-          icon: item.icon,
-        })),
+        items: section.items.flatMap((item) => {
+          const link = {
+            href: item.href,
+            label: t(item.labelKey),
+            sidebarLabel: item.sidebarLabelKey ? t(item.sidebarLabelKey) : undefined,
+            icon: item.icon,
+          };
+          if (item.href !== APP_ROUTES.settingsAnswerNotice || !user?.is_system_admin) return [link];
+          return [
+            link,
+            {
+              href: credentialPath,
+              label: t("nav.settingsSelectAiCredential"),
+              sidebarLabel: t("nav.settingsSelectAiCredential.sidebar"),
+              icon: FileKey,
+            },
+          ];
+        }),
       })),
-    [hasPermission]
+    [hasPermission, user?.is_system_admin]
   );
 
   const labels: SidebarLabels = {
@@ -81,7 +107,7 @@ export function Sidebar() {
       onToggleCollapsed={toggleSidebarCollapsed}
       collapsedSections={collapsedSections}
       onSetSectionCollapsed={setSectionCollapsed}
-      linkComponent={Link}
+      linkComponent={SidebarLink}
       labels={labels}
       footer={footer}
     />

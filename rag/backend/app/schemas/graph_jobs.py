@@ -1,16 +1,30 @@
 """KB 全体を対象にした Graph 構築の確認と公開前の状態（D-6494）。"""
 
 import json
-from datetime import datetime
 from hashlib import sha256
 from typing import Literal
 
+from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field
+
+RELATION_MAPPING_LIMIT = 24
 
 BuildState = Literal[
     "QUEUED", "RUNNING", "CANCELLING", "REVIEW", "PUBLISHED", "FAILED", "CANCELLED", "STALE"
 ]
-Blocked = Literal["NO_CONFIG", "EMPTY", "INCOMPLETE", "BUSY", "WORKER_UNAVAILABLE"]
+Blocked = Literal[
+    "NO_CONFIG", "EMPTY", "INCOMPLETE", "BUSY", "WORKER_UNAVAILABLE", "RESOURCE_LIMIT"
+]
+
+
+class GraphBuildUsage(BaseModel):
+    """受付時に記録した入力規模と使用予定のモデル。請求済みの金額やトークン数ではない。"""
+
+    document_count: int | None = None
+    input_characters: int | None = None
+    accepted_unknown_cost: bool | None = None
+    extraction_model: str | None = None
+    embedding_model: str | None = None
 
 
 class GraphBuild(BaseModel):
@@ -18,13 +32,20 @@ class GraphBuild(BaseModel):
     state: BuildState
     config_revision: int
     attempt: int
-    actor_uuid: str
-    created_at: datetime
-    started_at: datetime | None
-    finished_at: datetime | None
+    actor_uuid: str = Field(exclude=True)
+    actor_display_name: str | None = None
+    created_at: UtcDatetime
+    started_at: UtcDatetime | None
+    finished_at: UtcDatetime | None
     error_code: str | None
     actual_amount: float | None
     currency: str | None
+    usage: GraphBuildUsage | None = None
+    relation_mapping_calls: Literal[0, 1] | None = None
+    relation_mapping_status: Literal[
+        "NOT_REQUESTED", "NO_CANDIDATES", "PROPOSED", "NO_MATCH", "FAILED", "REDACTED"
+    ] = "NOT_REQUESTED"
+    relation_mapping_proposed: int | None = None
 
 
 class FullBuild(BaseModel):
@@ -34,6 +55,9 @@ class FullBuild(BaseModel):
 
 
 class BuildConfirmation(FullBuild):
+    policy_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    accept_relation_mapping: bool = Field(default=False, strict=True)
+    accept_unknown_cost: bool = Field(default=False, strict=True)
     request_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
     manifest_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
     config_revision: int = Field(strict=True, gt=0, lt=10**18)
@@ -47,6 +71,12 @@ class GraphEstimate(BaseModel):
     config_revision: int
     manifest_digest: str
     generation: int
+    policy_digest: str | None = None
+    relation_mapping_max_candidates: int = Field(default=0, ge=0, le=RELATION_MAPPING_LIMIT)
+    relation_mapping_max_calls: Literal[0, 1] = 0
+    extraction_model: str | None = None
+    embedding_model: str | None = None
+    input_characters: int | None = None
     estimated_amount: None = None
     blocking_reason: Blocked | None
 

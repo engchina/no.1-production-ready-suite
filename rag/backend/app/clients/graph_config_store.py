@@ -20,6 +20,23 @@ from app.rag.graph_build_config import (
 )
 from app.rag.request_context import current_audit_request_context
 from app.schemas.graph_config import GraphConfigData, GraphConfigUpdate
+from app.schemas.graph_transfer import GraphTransferPreview, GraphTransferRequest, compare_settings
+from app.security.permissions import GRAPH_DISPLAY, GRAPH_EDIT, GRAPH_PUBLISH
+
+
+def _authorize_update(
+    current: GraphConfigData, update: GraphConfigUpdate, actions: frozenset[str]
+) -> None:
+    if GRAPH_EDIT not in actions and (not current.revision or update.config != current.config):
+        raise PermissionError
+    if update.config.publication != current.config.publication and GRAPH_PUBLISH not in actions:
+        raise PermissionError
+    if GRAPH_DISPLAY not in actions:
+        # 型の削除に伴う色の除去と、新しい型の初期色だけを許可する。
+        old = current.display.for_types(current.config)
+        colors = update.display.for_types(update.config)
+        if any(role != old.get(key, "primary") for key, role in colors.items()):
+            raise PermissionError
 
 
 class GraphConfigConflict(Exception):
@@ -45,7 +62,7 @@ def _settings(row: dict[str, object]) -> GraphConfigData:
 
 
 def _read_sql() -> str:
-    return f"""SELECT c.revision, c.config_digest,
+    return f"""SELECT kb.status,kb.tenant_id_hash,c.revision, c.config_digest,
         c.config_json
         FROM rag_knowledge_bases kb
         OUTER APPLY (
@@ -64,6 +81,29 @@ class GraphConfigStore:
     async def get(self, kb_id: str) -> GraphConfigData | None:
         row = await self.oracle._fetch_one(_read_sql(), _with_tenant_bind({"kb_id": kb_id}))
         return _settings(row) if row else None
+
+    async def preview(
+        self, kb_id: str, request: GraphTransferRequest
+    ) -> GraphTransferPreview | None:
+        def operation(connection: OracleConnectionProtocol) -> GraphTransferPreview | None:
+            def read(key: str) -> dict[str, object] | None:
+                return _fetch_one(connection, _read_sql(), _with_tenant_bind({"kb_id": key}))
+
+            target = read(kb_id)
+            if not target:
+                return None
+            if target["status"] != "ACTIVE":
+                raise ArchivedKnowledgeBase
+            source = request.settings
+            if source is None:
+                assert request.source_knowledge_base_id
+                row = read(request.source_knowledge_base_id)
+                if not row or row["tenant_id_hash"] != target["tenant_id_hash"]:
+                    return None
+                source = _settings(row)
+            return compare_settings(_settings(target), source)
+
+        return await self.oracle._run_transaction(operation)
 
     async def save(self, kb_id: str, update: GraphConfigUpdate) -> GraphConfigData | None:
         actor = current_audit_request_context().user_uuid
@@ -92,6 +132,7 @@ class GraphConfigStore:
                 current.display_revision,
             ):
                 raise GraphConfigConflict
+            _authorize_update(current, update, current_audit_request_context().graph_actions)
             candidate = next_config_revision(
                 kb_id,
                 update.config,

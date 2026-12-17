@@ -67,6 +67,9 @@ SYSTEM_ACCESS_ENTRY_POINTS: dict[str, tuple[str, ...]] = {
 
 # 範囲の条件の context に import が届くが、system の context を作らない入口と理由。
 OTHER_ENTRY_POINTS: dict[str, str] = {
+    "app.rag.graph_binding_check": (
+        "配備時に専用接続の固定 SQL で指定の公開版の番号と向きを照合する。範囲の条件を通らない"
+    ),
     "app.main": "API。要求ごとに middleware と認証の dependency が利用者の context を作る",
     "app.rag.legacy_export": "旧テーブルを生の接続で書き出すだけ（範囲の条件を通らない）",
     "app.rag.search_answer_profile_retired_fields": (
@@ -85,7 +88,9 @@ API_LIFESPAN_TASKS: dict[str, str] = {
     "start_trace_span_writer": "処理の経過の span を書くだけ（読まない）",
     "run_forever": "in-process の取込の worker（IngestionQueueWorker）。system の context に入る",
     "run_native_maintenance_loop": "原生索引の整理要求を読むworker。system の context に入る",
+    "run_graph_retention": "Graph の旧版を回収する。system の context に入る",
     "get_evaluation_job_service": "停止で自分の lease の評価の job を失敗にする（更新だけ）",
+    "run_graph_expiration": "Graph の試行を回収する。system の context に入る",
     "get_chat_answer_run_service": "停止で作成中の回答を取り消す（各 run は要求の context のまま）",
 }
 
