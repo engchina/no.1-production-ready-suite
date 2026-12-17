@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 from fastapi import HTTPException
 
-from app.clients.graph_authorized import get_profile_scope, load_authorized_graph
+from app.clients.graph_authorized import AuthorizedGraph, get_profile_scope, load_authorized_graph
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oracle import OracleConnectionProtocol
 from app.config import get_settings
@@ -48,9 +48,12 @@ def _heading(chunk: RetrievedChunk) -> str:
     return ""
 
 
-def _entries(conn: OracleConnectionProtocol, keys: list[str]) -> dict[str, _Entry]:
+def _entries(
+    conn: OracleConnectionProtocol, keys: list[str], *, graph: AuthorizedGraph | None = None
+) -> dict[str, _Entry]:
     filters = _filters(keys)
-    graph = load_authorized_graph(conn, knowledge_base_ids=keys)
+    if graph is None:
+        graph = load_authorized_graph(conn, knowledge_base_ids=keys)
     if graph.partial:
         raise HTTPException(422, "公開済みの原文を確認できる範囲に絞ってください。")
     index = _Index()

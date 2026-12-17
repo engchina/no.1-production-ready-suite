@@ -70,6 +70,7 @@ def test_each_role_needs_the_menu_and_only_the_selected_kb(
     assert client.get(url.replace("kb-a", "kb-b"), headers=headers).status_code == 404
     for path, action in [
         ("governance", GRAPH_EDIT),
+        ("governance/reference-suggestions", GRAPH_EDIT),
         ("governance/publish", GRAPH_PUBLISH),
         ("builds", GRAPH_BUILD),
         ("suggestions", GRAPH_SUGGEST),

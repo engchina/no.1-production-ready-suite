@@ -529,6 +529,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_KB}/graph/governance/quality"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
     ("GET", f"{_KB}/graph/governance/quality/sources"): _any(GRAPH_EDIT, GRAPH_PUBLISH),
     ("POST", f"{_KB}/graph/governance"): _any(GRAPH_EDIT),
+    ("POST", f"{_KB}/graph/governance/reference-suggestions"): _any(GRAPH_EDIT),
     ("POST", f"{_KB}/graph/governance/edges"): _any(GRAPH_EDIT),
     ("POST", f"{_KB}/graph/governance/publish"): _any(GRAPH_PUBLISH),
     ("GET", f"{_KB}/graph/config"): _any(*GRAPH_ACTIONS),

@@ -343,6 +343,16 @@ def governance(
                 if t.id not in {m.source for m in config.relation_mappings}
             ],
             manual=bool(edge and edge.manual),
+            reference_suggestions=(
+                config.mode == "strict"
+                and bool(sources)
+                and budget.remaining > 0
+                and any(
+                    directions.get(type_id, False)
+                    for choice in relations
+                    for type_id in choice.allowed_type_ids or ()
+                )
+            ),
             ai_suggested=suggested,
             entities_only=config.entities_only,
             merge_choices=choices,

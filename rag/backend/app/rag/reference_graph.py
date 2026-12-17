@@ -220,6 +220,7 @@ async def walk_references(
     max_chars: int,
     *,
     published_ids: frozenset[str] | None = None,
+    direct_only: bool = False,
 ) -> Walk:
     result = Walk()
     queue = deque([(root, 0)])
@@ -255,10 +256,13 @@ async def walk_references(
                 result.stopped = True
                 continue
             max_chars -= size
+            # 提案ではラベルごとの候補をすべて残す。先に見た項や起点自体を
+            # 除くと、複数の項を含む参照が一件に見えてしまう。本文だけは共有する。
+            for row in rows if direct_only else fresh:
+                result.edges.append({**edge, "target": row.chunk_id})
             for row in fresh:
                 seen.add(row.chunk_id)
-                result.edges.append({**edge, "target": row.chunk_id})
                 result.rows.append(row)
-                if depth == 0:
+                if depth == 0 and not direct_only:
                     queue.append((row, 1))
     return result

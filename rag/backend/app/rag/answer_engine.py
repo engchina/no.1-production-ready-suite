@@ -2402,6 +2402,7 @@ class AnswerEngine:
         root: RetrievedChunk,
         *,
         published_ids: frozenset[str] | None = None,
+        direct_only: bool = False,
     ) -> Walk:
         """呼出元で認可した起点から読む。返却前の版・範囲の再確認は呼出元で行う。"""
         from app.rag.reference_graph import bind_declarations, walk_references
@@ -2433,6 +2434,7 @@ class AnswerEngine:
             ),
             self._outline_limit_chars(),
             published_ids=published_ids,
+            direct_only=direct_only,
         )
 
     async def _graph_expansion(
