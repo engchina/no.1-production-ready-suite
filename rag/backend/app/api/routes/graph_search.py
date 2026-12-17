@@ -23,7 +23,7 @@ from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
-from app.rag import graph_run_proof
+from app.rag import graph_citation_plan, graph_run_proof
 from app.rag.graph_citations import CitationQuestion, CitationResult, ManualCitation, citations
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_pages import page
@@ -53,6 +53,7 @@ kb_router = APIRouter(prefix="/knowledge-bases/{knowledge_base_id}/graph")
 
 
 class ScopeItem(BaseModel):
+    citation_select_ai: bool = False
     select_ai: bool = False
     id: str
     name: str
@@ -103,6 +104,7 @@ async def answer(http_request: Request, request: AnswerInput) -> ApiResponse[Sea
 
 
 class GraphScope(BaseModel):
+    citation_select_ai: bool = False
     vector: bool = False
     answer_limit: int
     knowledge_bases: list[ScopeItem]
@@ -124,18 +126,26 @@ async def _read[T](operation: Callable[[OracleConnectionProtocol], T]) -> ApiRes
 
 @router.get("/profiles/{profile_id}/scope")
 async def profile_scope(profile_id: str) -> ApiResponse[GraphScope]:
-    return await _read(
-        lambda conn: GraphScope(
-            vector=get_settings().graph_vector_enabled,
-            answer_limit=get_settings().rag_search_top_k_default
-            if get_settings().rag_chat_enabled
-            else 0,
+    def load(conn: OracleConnectionProtocol) -> GraphScope:
+        scope = get_profile_scope(conn, profile_id)
+        enabled = graph_citation_plan.capable_scope(conn, profile_id, list(scope))
+        settings = get_settings()
+        return GraphScope(
+            citation_select_ai=bool(enabled) and enabled == scope.keys(),
+            vector=settings.graph_vector_enabled,
+            answer_limit=settings.rag_search_top_k_default if settings.rag_chat_enabled else 0,
             knowledge_bases=[
-                ScopeItem(id=key, name=name, select_ai=capable(conn, key))
-                for key, name in get_profile_scope(conn, profile_id).items()
+                ScopeItem(
+                    id=key,
+                    name=name,
+                    select_ai=capable(conn, key),
+                    citation_select_ai=enabled == {key},
+                )
+                for key, name in scope.items()
             ],
         )
-    )
+
+    return await _read(load)
 
 
 def _resolve(
