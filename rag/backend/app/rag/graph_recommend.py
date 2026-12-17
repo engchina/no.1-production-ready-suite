@@ -184,7 +184,29 @@ class _Plan:
     groups: list[list[int]]
     prompt: str
     scope: str
+    input_numbers: list[int]
     low_effort: bool = False
+
+
+def _model_order(
+    candidates: list[Candidate], groups: list[list[int]]
+) -> tuple[list[int], list[list[int]]]:
+    """選択順によらない文書別の連番と、確認画面の番号との対応を作る。"""
+
+    def key(number: int) -> tuple[int, str, str, str]:
+        item = candidates[number - 1]
+        return -len(item.text), item.heading, item.text, item.source_id
+
+    # 候補が少ない文書から並べ、各文書では長い原文を先に置く。候補は削らない。
+    ordered = [sorted(group, key=key) for group in groups]
+    ordered.sort(key=lambda group: (len(group), [key(i) for i in group]))
+    input_numbers: list[int] = []
+    model_groups = []
+    for group in ordered:
+        start = len(input_numbers) + 1
+        input_numbers.extend(group)
+        model_groups.append(list(range(start, start + len(group))))
+    return input_numbers, model_groups
 
 
 def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
@@ -205,11 +227,10 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
         candidates, groups = _candidates(conn, request)
     except (KeyError, GraphSourcesChanged, ValueError) as exc:
         raise HTTPException(409, _CHANGED) from exc
+    input_numbers, groups = _model_order(candidates, groups)
+    ordered = [candidates[i - 1] for i in input_numbers]
     documents = [
-        [
-            dict(number=i, **candidates[i - 1].model_dump(exclude={"kb_id", "source_id"}))
-            for i in group
-        ]
+        [dict(number=i, **ordered[i - 1].model_dump(exclude={"kb_id", "source_id"})) for i in group]
         for group in groups
     ]
     prompt = _PROMPT + json.dumps(
@@ -227,6 +248,7 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
             request.profile_id,
             request.kb_ids,
             request.source_ids,
+            input_numbers,
             revision,
             policy.model_dump(),
             credential,
@@ -246,6 +268,7 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
         groups,
         prompt,
         scope,
+        input_numbers,
         low_effort,
     )
 
@@ -389,7 +412,8 @@ async def _recommend(request: Confirmation, deadline: float) -> Recommendation:
                 choices = _generate(conn, plan)
             stage = "revalidation"
             current()
-            return Recommendation(source_ids=[request.source_ids[i - 1] for i in choices])
+            selected = sorted(plan.input_numbers[i - 1] for i in choices)
+            return Recommendation(source_ids=[request.source_ids[i - 1] for i in selected])
 
     try:
         return await asyncio.to_thread(once)
