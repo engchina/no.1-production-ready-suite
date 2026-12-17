@@ -59,6 +59,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       .map((name) => read(dir + "/" + name))
   );
   console.log(checkContracts(records, sources.join("\n")));
+  for (const contract of ["page-contract", "accessibility-contract"]) {
+    assert.ok(read("platform/packages/ui/e2e/" + contract + ".ts").includes("await page.evaluate(inspectThemeParity, undefined)"), contract);
+  }
+  const notifications = read("nl2sql/frontend/tests/e2e/toast-pause.spec.ts");
+  for (const call of [
+    "expect(source).toBeFocused()", "expect(icons.size).toBe(4)", 'region.getByRole(label === "エラー通知" ? "alert" : "status")',
+    'expect(close).toHaveCSS("cursor", "pointer")', "el.getAnimations().length", "expect(box?.width).toBeGreaterThanOrEqual(44)",
+    "expect(box?.height).toBeGreaterThanOrEqual(44)",
+  ]) assert.ok(notifications.includes(call), "通知の検査がありません " + call);
+  const loading = read("nl2sql/frontend/tests/e2e/button-loading-focus.spec.ts");
+  for (const call of [
+    "const idle = await save.evaluate(loadingButtonBox, false)",
+    "expect(await save.evaluate(loadingButtonBox, true)).toEqual(idle)",
+    "expect(await save.evaluate(loadingButtonBox, false)).toEqual(idle)",
+    'await page.keyboard.press("Space")', 'await save.click({ force: true })',
+    'await page.getByLabel("名前").press("Enter")', 'await expect(submits).toHaveText("1")',
+  ]) assert.ok(loading.includes(call), "処理中のボタンの検査がありません " + call);
   for (const dir of ["agent/frontend/e2e", "rag/frontend/e2e", "nl2sql/frontend/tests/e2e"]) {
     const spec = read(dir + "/a11y.nightly.spec.ts");
     assert.ok(spec.includes("expect(await page.evaluate(inspectInteraction, name)).toEqual([])"), dir);

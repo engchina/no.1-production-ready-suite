@@ -24,11 +24,19 @@
   {
     "id": "UI-003",
     "requirement": "`.dark` に色値の手書き宣言が1つも残っていない",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/stylelint.config.mjs",
         "selector-disallowed-list"
+      ],
+      [
+        "platform/stylelint.config.mjs",
+        "\"suite/dark-theme-declaration\": true"
+      ],
+      [
+        "platform/scripts/theme-css.mjs",
+        "root.walkDecls"
       ]
     ]
   },
@@ -40,17 +48,25 @@
       [
         "platform/packages/ui/e2e/page-contract.ts",
         "枠線"
+      ],
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "sample(\"一覧の検索欄\""
       ]
     ]
   },
   {
     "id": "UI-005",
     "requirement": "ダークで card / popover / dialog の背景色が**それぞれ異なる**",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/packages/ui/e2e/accessibility-contract.ts",
         "new Set(colors)"
+      ],
+      [
+        "platform/packages/ui/tests/tokens-css.test.ts",
+        "new Set(surfaces).size"
       ]
     ]
   },
@@ -70,11 +86,15 @@
   {
     "id": "UI-008",
     "requirement": "`class=\"light\"` / `class=\"dark\"` の旧 API が引き続き動く",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/packages/ui/tests/tokens-css.test.ts",
         "テーマ class"
+      ],
+      [
+        "platform/packages/ui/e2e/theme-contract.ts",
+        "テーマ class の互換性"
       ]
     ]
   },
@@ -90,6 +110,10 @@
       [
         "platform/packages/ui/e2e/page-contract.ts",
         "[data-data-table] table"
+      ],
+      [
+        "platform/packages/ui/e2e/theme-contract.ts",
+        "css.fontSize"
       ]
     ]
   },
@@ -105,6 +129,10 @@
       [
         "platform/packages/ui/e2e/page-contract.ts",
         "ルート"
+      ],
+      [
+        "platform/packages/ui/e2e/theme-contract.ts",
+        "rects(el.getClientRects())"
       ]
     ]
   },
@@ -212,7 +240,7 @@
   {
     "id": "UI-020",
     "requirement": "`loading` にしてもボタンの幅とラベルが変わらない",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/packages/ui/tests/action-components.test.tsx",
@@ -221,13 +249,21 @@
       [
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "処理中もラベル"
+      ],
+      [
+        "platform/packages/ui/e2e/button-contract.ts",
+        "loadingButtonBox"
+      ],
+      [
+        "platform/scripts/check-ui-contracts.mjs",
+        "save.evaluate(loadingButtonBox, true)"
       ]
     ]
   },
   {
     "id": "UI-021",
     "requirement": "Enter で押したボタンが `loading` になってもフォーカスがボタンに残り（`aria-disabled` / `aria-busy`）、完了後もボタンのまま。`loading` 中の Enter / Space / クリック / 入力欄の Enter で二重に送信しない",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/packages/ui/tests/button-loading-focus.test.tsx",
@@ -236,6 +272,14 @@
       [
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "document.activeElement).toBe(save)"
+      ],
+      [
+        "platform/packages/ui/e2e/button-contract.ts",
+        "loadingButtonBox"
+      ],
+      [
+        "platform/scripts/check-ui-contracts.mjs",
+        "save.evaluate(loadingButtonBox, true)"
       ]
     ]
   },
@@ -437,6 +481,10 @@
       [
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "必須欄のエラー"
+      ],
+      [
+        "platform/packages/system-settings/tests/required-fields.test.tsx",
+        "name.getAttribute(\"aria-required\")"
       ]
     ]
   },
@@ -573,6 +621,10 @@
       [
         "platform/packages/ui/e2e/button-contract.ts",
         "height"
+      ],
+      [
+        "platform/packages/ui/e2e/theme-contract.ts",
+        "r.width, r.height"
       ]
     ]
   },
@@ -600,7 +652,7 @@
   {
     "id": "UI-053",
     "requirement": "`loading` 中は `aria-disabled=\"true\"` + `aria-busy=\"true\"`（共通 `Button` 済み）。Enter → loading → 完了でフォーカスがボタンに残り、`loading` 中の Enter / Space / クリック / 入力欄の Enter で二重に送信しない。",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/packages/ui/tests/button-loading-focus.test.tsx",
@@ -609,6 +661,14 @@
       [
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "run).toHaveBeenCalledTimes"
+      ],
+      [
+        "platform/packages/ui/e2e/button-contract.ts",
+        "loadingButtonBox"
+      ],
+      [
+        "platform/scripts/check-ui-contracts.mjs",
+        "save.evaluate(loadingButtonBox, true)"
       ]
     ]
   },
@@ -672,6 +732,10 @@
       [
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "svg[aria-hidden=\"true\"]"
+      ],
+      [
+        "platform/scripts/check-ui-contracts.mjs",
+        "expect(icons.size).toBe(4)"
       ]
     ]
   },
@@ -683,13 +747,17 @@
       [
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "tone === \"danger\" ? \"alert\""
+      ],
+      [
+        "platform/scripts/check-ui-contracts.mjs",
+        "region.getByRole(label === \"エラー通知\""
       ]
     ]
   },
   {
     "id": "UI-060",
     "requirement": "Toast はフォーカスを奪わない。ConfirmDialog はフォーカストラップ + `Esc` で閉じる。",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/packages/ui/tests/interaction-contract.test.tsx",
@@ -702,6 +770,10 @@
       [
         "platform/packages/ui/e2e/interaction-contract.ts",
         "keyboard.press(\"Escape\")"
+      ],
+      [
+        "platform/scripts/check-ui-contracts.mjs",
+        "expect(source).toBeFocused()"
       ]
     ]
   },
@@ -713,6 +785,10 @@
       [
         "platform/packages/ui/tests/interaction-contract.test.tsx",
         "aria-describedby"
+      ],
+      [
+        "platform/packages/system-settings/tests/required-fields.test.tsx",
+        "expect(document.activeElement).toBe(name)"
       ]
     ]
   },
@@ -728,6 +804,10 @@
       [
         "platform/packages/ui/tests/page-contract.test.tsx",
         "コントラストの境界"
+      ],
+      [
+        "platform/packages/ui/e2e/page-contract.ts",
+        "label: \"入力例\""
       ]
     ]
   },
@@ -739,6 +819,10 @@
       [
         "platform/packages/ui/e2e/accessibility-contract.ts",
         "css.animationDuration"
+      ],
+      [
+        "platform/scripts/check-ui-contracts.mjs",
+        "el.getAnimations().length"
       ]
     ]
   },
@@ -750,6 +834,10 @@
       [
         "platform/packages/ui/e2e/button-contract.ts",
         "touch ? 44"
+      ],
+      [
+        "platform/scripts/check-ui-contracts.mjs",
+        "expect(box?.width).toBeGreaterThanOrEqual(44)"
       ]
     ]
   },

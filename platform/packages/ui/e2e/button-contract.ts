@@ -86,3 +86,16 @@ export function inspectButtonContract(requireDeleteDialog: boolean) {
     probe.remove();
   }
 }
+
+// 同じボタンを処理前・処理中・完了後に測る。フォーカスを失う要素の置き換えも検出する。
+export function loadingButtonBox(el: Element, busy: boolean) {
+  if (!(el instanceof HTMLButtonElement) || document.activeElement !== el || el.disabled) {
+    throw new Error("操作中のボタンがフォーカスを保っていません");
+  }
+  for (const key of ["aria-disabled", "aria-busy"]) {
+    if (el.getAttribute(key) !== (busy ? "true" : null)) throw new Error("処理状態と一致しません " + key);
+  }
+  const { width, height } = el.getBoundingClientRect();
+  if (!(width > 0 && height > 0 && el.innerText.trim())) throw new Error("ボタンの寸法またはラベルがありません");
+  return { width, height, label: el.innerText };
+}

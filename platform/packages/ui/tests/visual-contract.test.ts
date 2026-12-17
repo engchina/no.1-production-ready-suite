@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { inspectThemeParity } from "../e2e/theme-contract";
 import { afterEach, expect, it, vi } from "vitest";
 import { checkAccountTabs } from "../e2e/accessibility-contract";
-import { inspectButtonContract } from "../e2e/button-contract";
+import { inspectButtonContract, loadingButtonBox } from "../e2e/button-contract";
 import { checkKeyboard, inspectInteraction } from "../e2e/interaction-contract";
 import { inspectPage } from "../e2e/page-contract";
 
@@ -93,4 +94,62 @@ it("選択・フォーカス・下線が正しくても URL が元のタブの�
     keyboard: { press }, emulateMedia: async () => {}, evaluate: async (fn, arg) => fn(arg),
   })).rejects.toThrow("URL");
   expect(press).toHaveBeenCalledTimes(1);
+});
+
+it("処理中にフォーカスを失う、状態が欠ける、ボタンの幅やラベルが変わる場合を見分ける", () => {
+  const button = document.createElement("button");
+  document.body.append(button);
+  button.textContent = "保存";
+  button.focus();
+  const box = vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 40));
+  const idle = loadingButtonBox(button, false);
+  button.setAttribute("aria-busy", "true");
+  expect(() => loadingButtonBox(button, true)).toThrow("aria-disabled");
+  button.setAttribute("aria-disabled", "true");
+  expect(loadingButtonBox(button, true)).toEqual(idle);
+  box.mockReturnValue(new DOMRect(0, 0, 101, 40));
+  expect(loadingButtonBox(button, true)).not.toEqual(idle);
+  box.mockReturnValue(new DOMRect(0, 0, 100, 40));
+  button.textContent = "保存中";
+  expect(loadingButtonBox(button, true)).not.toEqual(idle);
+  button.blur();
+  expect(() => loadingButtonBox(button, true)).toThrow("フォーカス");
+});
+
+it("明暗での位置、文字の太さ、旧 class の不一致を検出し、失敗時も元のテーマを復元する", () => {
+  const root = document.documentElement;
+  root.setAttribute("class", "keep light");
+  root.dataset.theme = "auto";
+  const el = document.createElement("div");
+  document.body.append(el);
+  let delta = 0;
+  let attributeDelta = 0;
+  let bold = false;
+  let broken = false;
+  vi.spyOn(el, "getClientRects").mockImplementation(() =>
+    [new DOMRect(root.classList.contains("dark") ? delta : root.dataset.theme === "dark" ? attributeDelta : 0, 0, 100, 40)] as unknown as DOMRectList);
+  vi.stubGlobal("getComputedStyle", () => {
+    const dark = root.dataset.theme === "dark" || (!broken && root.classList.contains("dark"));
+    return { colorScheme: dark ? "dark" : "light", color: dark ? "white" : "black",
+      backgroundColor: dark ? "black" : "white", fontWeight: dark && bold ? "600" : "400" };
+  });
+  try {
+    expect(inspectThemeParity).not.toThrow();
+    attributeDelta = 1;
+    expect(inspectThemeParity).toThrow("data-theme=dark");
+    attributeDelta = 0;
+    delta = 1;
+    expect(inspectThemeParity).toThrow("配置");
+    delta = 0;
+    bold = true;
+    expect(inspectThemeParity).toThrow("書体");
+    bold = false;
+    broken = true;
+    expect(inspectThemeParity).toThrow("互換性");
+    expect(root.className).toBe("keep light");
+    expect(root.dataset.theme).toBe("auto");
+  } finally {
+    root.removeAttribute("class");
+    root.removeAttribute("data-theme");
+  }
 });

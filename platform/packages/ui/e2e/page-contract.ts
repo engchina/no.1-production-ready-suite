@@ -1,3 +1,4 @@
+import { inspectThemeParity } from "./theme-contract";
 import { FONT_SANS_PREFIX } from "./font-checks";
 import { findObscuredFocus, type KeyboardPage } from "./focus-checks";
 import { measureHorizontalOverflow, measureShellHiddenOverflow } from "./layout-checks";
@@ -76,6 +77,13 @@ export function inspectPage({ name, product, font }: { name: string; product: st
     if (border) pairs.push({ label: label + " 枠線", fg: css.borderTopColor, bg, minimum: 3 });
   };
   sample("本文", card, card);
+  if (name === "list") {
+    const input = one("#api-key-search");
+    sample("一覧の検索欄", input, input, true);
+    const hint = getComputedStyle(input, "::placeholder");
+    if (hint.opacity !== "1") issues.push("入力例の不透明度が 1 ではありません");
+    pairs.push({ label: "入力例", fg: hint.color, bg: getComputedStyle(input).backgroundColor, minimum: 4.5 });
+  }
   if (name === "form") {
     const choice = one('[data-testid="appearance-theme-toggle"] button[aria-pressed="false"]');
     sample("未選択のボタン", choice, choice, true);
@@ -90,6 +98,7 @@ export function inspectPage({ name, product, font }: { name: string; product: st
 
 // スクリーンショットを撮影した後で画面幅を変える。別のテストへは持ち越さない。
 export async function checkPageContract(page: Page, name: string, product: string, mobile: boolean) {
+  await page.evaluate(inspectThemeParity, undefined);
   if (name !== "form" && name !== "list" && name !== "dialog") return;
   if (name === "form" || name === "list") {
     const before = page.url();
