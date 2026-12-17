@@ -93,6 +93,50 @@ def batch(
     )
 
 
+@pytest.mark.parametrize("first", ["甲部", "乙品"])
+def test_repeated_endpoint_in_one_verified_chunk(first: str) -> None:
+    text = first + "前" * 1300 + _TEXT
+    proposed = batch(text=text)
+    assert proposed is not None
+    assert proposed.items[0]["text"] == "前" * 160 + _TEXT
+    assert proposed.verify(json.dumps({"matches": [{"item": 1, "type": 1, "quote": _TEXT}]})) == {
+        1: 1
+    }
+    replay = batch(text=text)
+    assert replay is not None and replay.digest == proposed.digest
+
+
+def test_excerpt_preserves_existing_context_and_never_joins_distant_mentions() -> None:
+    text = "前" * 200 + _TEXT + "後" * 1300
+    assert mapper._excerpt(text, "甲部", "乙品") == text[40:1240]
+    exact = "乙品" + "中" * 1196 + "甲部"
+    assert mapper._excerpt("前" * 300 + exact, "甲部", "乙品") == exact
+    assert batch(text="乙品" + "中" * 1197 + "甲部") is None
+    assert mapper._excerpt("甲" * 1201 + "乙", "甲" * 1201, "乙") is None
+
+
+def test_review_uses_original_item_numbers(monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs, raw, entities, relations, refs = sample(size=2)
+    text = "甲部" + "前" * 1300 + _TEXT
+    inputs.chunks.append(inputs.chunks[0].model_copy(update={"chunk_id": "other", "text": text}))
+    refs["E", 10][0].update(
+        chunk_id="other", row_id=2, text_sha256=sha256(text.encode()).hexdigest()
+    )
+    review = review_types(_SCOPE, inputs.config, entities, relations)
+    args = (_SCOPE, inputs, raw, entities, relations, refs, review)
+    old = mapper._batch(*args, extract=mapper._legacy_excerpt)
+    new = mapper._batch(*args)
+    assert old and old.edges == [11]
+    assert new and new.edges == [10, 11]
+    usage = {"relation_mapping_pairs": [[1, 1]], "relation_mapping_digest": old.digest}
+    monkeypatch.setattr(mapper, "_fetch_one", Mock(return_value={"usage_json": usage}))
+    assert mapper.approved_proposals(Mock(), *args) == {11: "r"}
+    usage["relation_mapping_digest"] = new.digest
+    assert mapper.approved_proposals(Mock(), *args) == {10: "r"}
+    usage["relation_mapping_digest"] = "0" * 64
+    assert mapper.approved_proposals(Mock(), *args) == {}
+
+
 def test_scope_and_limits() -> None:
     assert batch(known=True) is None
     assert batch(reverse=True) is None
