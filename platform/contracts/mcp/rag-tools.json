@@ -7920,6 +7920,202 @@
         "title": "SearchOutput",
         "type": "object"
       }
+    },
+    {
+      "name": "rag_wiki_search",
+      "title": "Wiki の検索",
+      "description": "文書の構成を把握したり、関連する章節をまとめて読んだりするときに使います。Wiki から章節の階層、文書 ID、原文を返します。回答は作りません。続きの候補は next_offset を offset に指定します。truncated が true のときは原文の一部が省かれています。",
+      "inputSchema": {
+        "$defs": {
+          "FileSelection": {
+            "description": "この質問で利用者が確認した資料の範囲。",
+            "properties": {
+              "include": {
+                "description": "この資料の中で根拠を探す。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Include",
+                "type": "array"
+              },
+              "exclude": {
+                "description": "今回の検索から除く文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Exclude",
+                "type": "array"
+              },
+              "required": {
+                "description": "検索の範囲は絞らずに、必ず根拠に渡す文書 ID。",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "title": "Required",
+                "type": "array"
+              },
+              "candidates_only": {
+                "default": false,
+                "description": "回答を作らず資料の候補を返す。",
+                "title": "Candidates Only",
+                "type": "boolean"
+              }
+            },
+            "title": "FileSelection",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "search_answer_profile_id": {
+            "description": "検索・回答プロファイルの ID。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Search Answer Profile Id",
+            "type": "string"
+          },
+          "query": {
+            "description": "利用者の質問。",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 25,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "file_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FileSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "search_answer_profile_id",
+          "query"
+        ],
+        "title": "WikiQuery",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "outputSchema": {
+        "$defs": {
+          "Source": {
+            "properties": {
+              "chunk_id": {
+                "title": "Chunk Id",
+                "type": "string"
+              },
+              "text": {
+                "title": "Text",
+                "type": "string"
+              },
+              "truncated": {
+                "title": "Truncated",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "chunk_id",
+              "text",
+              "truncated"
+            ],
+            "title": "Source",
+            "type": "object"
+          },
+          "Unit": {
+            "properties": {
+              "unit_id": {
+                "title": "Unit Id",
+                "type": "string"
+              },
+              "document_id": {
+                "title": "Document Id",
+                "type": "string"
+              },
+              "document_name": {
+                "title": "Document Name",
+                "type": "string"
+              },
+              "path": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Path",
+                "type": "array"
+              },
+              "chunks": {
+                "items": {
+                  "$ref": "#/$defs/Source"
+                },
+                "title": "Chunks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "unit_id",
+              "document_id",
+              "document_name",
+              "path",
+              "chunks"
+            ],
+            "title": "Unit",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "default": 47,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Unit"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Next Offset"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "WikiResult",
+        "type": "object"
+      }
     }
   ],
   "errors": [

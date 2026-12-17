@@ -3218,5 +3218,28 @@ def test_wiki_mcp_permission_guard_and_originals(
     monkeypatch.setattr(wiki, "SOURCE_TEXT_RESPONSE_BUDGET_TOKENS", 1)
     data = _call(name, args, headers)["structuredContent"]
     assert data["truncated"] and not data["items"]
+    # 2 件目の途中で予算に達したら、単位の先頭から次のページで読める。
+    second = "3" * 64
+    unit2 = Mock(
+        unit_id=second,
+        document_id="doc",
+        source_hash="4" * 64,
+        section_path=["続き"],
+        source_chunk_ids=["c2", "c3"],
+    )
+    scope.graph.pages_by_unit.return_value[second] = {
+        "page": Mock(unit=unit2),
+        "document_name": "資料",
+    }
+    scope.search.return_value.items.append(Mock(id=second, document_id="doc"))
+    scope.selected.return_value = [
+        chunk,
+        chunk.model_copy(update={"chunk_id": "c2"}),
+        chunk.model_copy(update={"chunk_id": "c3"}),
+    ]
+    monkeypatch.setattr(wiki, "estimate_input_tokens", Mock(side_effect=[1, 1, 2]))
+    data = _call(name, args, headers)["structuredContent"]
+    assert [item["unit_id"] for item in data["items"]] == [uid]
+    assert data["next_offset"] == 1 and data["truncated"]
     profile.side_effect = [scope, Mock(ids="other")]
     assert _call(name, args, headers)["structuredContent"]["status"] == 409

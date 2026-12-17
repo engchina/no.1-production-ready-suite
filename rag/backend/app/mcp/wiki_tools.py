@@ -114,14 +114,14 @@ async def _search(args: WikiQuery, question: str) -> WikiResult:
             item.chunks.append(Source(chunk_id=key, text=window.text, truncated=window.truncated))
             if estimate_input_tokens(result.model_dump_json()) > SOURCE_TEXT_RESPONSE_BUDGET_TOKENS:
                 item.chunks.pop()
-                if not item.chunks:
+                # 先頭以外の単位は途中で切らず、次のページで読み直せるようにする。
+                if len(result.items) > 1 or not item.chunks:
                     result.items.pop()
+                result.next_offset = args.offset + len(result.items) if result.items else None
                 result.truncated = True
-                break
+                return result
             if window.truncated:
                 result.truncated = True
-        if not item.chunks:
-            break
     end = args.offset + len(result.items)
     result.next_offset = end if result.items and end < hits.total else None
     return result
