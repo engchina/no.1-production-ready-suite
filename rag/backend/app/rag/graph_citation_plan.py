@@ -91,8 +91,12 @@ async def choose(
         or not 1 <= len(headings) <= 200
         or sum(map(len, headings)) > 12000
         or not all(title.strip() for title in headings)
-        or len(set(map(_compact, headings))) != len(headings)
     ):
+        return None
+    # 生成後の照合を通る候補がなければ、見出しを送らず生成枠も使わない。
+    compact_question = _compact(question)
+    titles = [_compact(title) for title in headings]
+    if len(set(titles)) != len(titles) or not any(title in compact_question for title in titles):
         return None
     prompt = _prompt(policy, question, headings)
     if len(prompt.encode()) > 30000:
@@ -139,7 +143,7 @@ async def choose(
                 return None
             # 選択された見出しの写しだけを検査する。別の起点を文字列検索で補わない。
             index = plan.root - 1
-            if _compact(headings[index]) not in _compact(question):
+            if titles[index] not in compact_question:
                 return None
             return index if current(conn) else None
 

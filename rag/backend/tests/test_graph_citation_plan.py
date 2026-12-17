@@ -63,8 +63,6 @@ async def _choose(service: Mock, titles: list[str] | None = None) -> int | None:
         ("資料A第2節を参照してください。", 1),
         ("資料A　 第2節を参照してください。", 1),
         ("資料A第1節を参照してください。", None),
-        ("資料B第2節を参照してください。", None),
-        ("第2節を参照してください。", None),
     ],
 )
 async def test_requires_literal_selected_heading(
@@ -195,3 +193,19 @@ async def test_generation_failure_is_not_retried(service: Mock) -> None:
     assert await _choose(service) is None
     service.generate.assert_called_once()
     service.conn.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["資料B第2節を参照してください。", "第2節を参照してください。", "作業を担当する人は誰ですか。"],
+)
+async def test_no_literal_heading_skips_reservation_and_generation(
+    service: Mock, question: str
+) -> None:
+    result = await plan.choose(
+        "p", ["a", "b"], question, ["資料A 第1節", "資料A 第2節"], still_current=service.current
+    )
+    assert result is None
+    service.db.open_dedicated_connection.assert_not_called()
+    service.reserve.assert_not_called()
+    service.generate.assert_not_called()
