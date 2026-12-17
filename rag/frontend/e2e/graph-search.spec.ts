@@ -2050,16 +2050,20 @@ for (const action of ["確認待ちの保存", "公開", "原文の指定"] as c
   });
 }
 
+const citationSources = preview.sources.map((source) => ({
+  ...source, kb_id: source.index === 2 ? "kb-B" : "kb-A", source_id: "s_" + String(source.index + 1).repeat(64),
+}));
+
 test("検索範囲全体で原文を選ぶ前に送信と料金を確認し、変更後は再確認する", { tag: "@responsive" }, async ({ page }) => {
-  const { scenario } = await setupGraphSearch(page);
+  const { scenario, calls } = await setupGraphSearch(page);
   await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({
-    json: apiEnvelope({ citation_select_ai: true, knowledge_bases: scenario.kbs }),
+    json: apiEnvelope({ citation_select_ai: true, answer_limit: 1, knowledge_bases: scenario.kbs }),
   }));
   const sent: unknown[] = [];
   await page.route("**/api/graph/citations", (route) => {
     sent.push(route.request().postDataJSON());
     return route.fulfill({ json: apiEnvelope({ ...preview, strategy: "select_ai",
-      sources: preview.sources.map((s) => ({ ...s, kb_id: s.index === 2 ? "kb-B" : "kb-A" })) }) });
+      sources: citationSources }) });
   });
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
@@ -2084,12 +2088,76 @@ test("検索範囲全体で原文を選ぶ前に送信と料金を確認し、�
   expect(sent).toEqual([{ profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], question: "合成資料 A 第 2 節", confirm_cost: true }]);
   await page.getByRole("tab", { name: /一覧/ }).click();
   await expect(page.getByRole("article").filter({ hasText: "ナレッジベース B" })).toContainText("申請書");
+  await page.getByRole("button", { name: "回答を作成", exact: true }).press("Enter");
+  const panel = page.getByRole("dialog", { name: "選んだ原文から回答を作成" });
+  await expect(panel.getByRole("textbox")).toHaveValue("合成資料 A 第 2 節");
+  const generate = panel.getByRole("button", { name: "選んだ原文で回答を生成" });
+  await expect(generate).toBeDisabled();
+  await panel.getByRole("checkbox", { name: /ナレッジベース B.*合成資料 B.*別紙/ }).press("Space");
+  await expect(panel.getByRole("checkbox").first()).toBeDisabled();
+  expect(calls).toHaveLength(0);
+  await generate.click();
+  await expect(panel.getByText(/月次報告も参照します/)).toBeVisible();
+  expect(calls).toEqual([{ path: "/api/graph/answer", body: {
+    profile_id: "p-A", question: "合成資料 A 第 2 節", source_ids: [citationSources[2].source_id],
+  } }]);
   await expectNoPageOverflow(page);
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "検索に戻る" }).click();
   await expect(page.locator("#graph-strategy")).toContainText("自動");
   await expect(field).toHaveValue("合成資料 A 第 2 節");
   expect(sent).toHaveLength(1);
 });
+
+test("手動の参照図で選択回答が拒否されたら再送しない", { tag: "@responsive" }, async ({ page }) => {
+  await openGraphEvidence(page);
+  await page.route("**/api/graph/citations", (route) => route.fulfill({
+    json: apiEnvelope({ ...preview, strategy: "manual", sources: citationSources }),
+  }));
+  const sent: unknown[] = [];
+  await page.route("**/api/graph/answer", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 403, json: { ...apiEnvelope(null), error_messages: ["回答を利用できません。"] } });
+  });
+  await page.getByRole("button", { name: "この原文から参照図を開く" }).click();
+  await expect(page.getByTestId("citation-graph")).toBeVisible();
+  await page.getByRole("button", { name: "回答を作成", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "選んだ原文から回答を作成" });
+  await expect(panel.getByRole("textbox")).toHaveValue("研修計画の担当者は誰ですか");
+  await panel.getByRole("textbox").fill("  提出方法は？  ");
+  await panel.getByRole("checkbox").nth(1).check();
+  expect(sent).toHaveLength(0);
+  await panel.getByRole("button", { name: "選んだ原文で回答を生成" }).click();
+  await expect(page.getByRole("heading", { name: "この機能を利用する権限がありません" })).toBeVisible();
+  expect(sent).toEqual([{ profile_id: "p-A", question: "提出方法は？", source_ids: [citationSources[1].source_id] }]);
+});
+
+for (const reason of ["識別子なし", "形式不正", "識別子重複", "回答無効", "権限なし"]) {
+  test("参照図の回答を表示しない " + reason, async ({ page }) => {
+    const { scenario } = await setupGraphSearch(page);
+    if (reason === "権限なし") await mockAuthUser(page, dbUser({
+      permissions: ["menu.graph_search"], allowed_search_answer_profile_ids: ["p-A"], allowed_knowledge_base_ids: ["kb-A", "kb-B"],
+    }));
+    await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({
+      json: apiEnvelope({ citation_select_ai: true, answer_limit: reason === "回答無効" ? 0 : 2, knowledge_bases: scenario.kbs }),
+    }));
+    const source_id = reason === "識別子なし" ? null : reason === "形式不正" ? "s_bad" :
+      reason === "識別子重複" ? citationSources[0].source_id : citationSources[1].source_id;
+    await page.route("**/api/graph/citations", (route) => route.fulfill({
+      json: apiEnvelope({ ...preview, strategy: "select_ai",
+        sources: citationSources.map((s) => s.index === 1 ? { ...s, source_id } : s) }),
+    }));
+    await page.goto("/graph-search");
+    await selectSearchAnswerProfile(page, "検索設定 A");
+    await page.locator("#graph-strategy").click();
+    await page.getByRole("option", { name: /原文の参照図/ }).click();
+    await page.locator("#graph-input").fill("合成資料 A 第 1 節");
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("button", { name: "料金を確認して送信" }).click();
+    await expect(page.getByTestId("citation-graph")).toBeVisible();
+    await expect(page.getByRole("button", { name: "回答を作成", exact: true })).toHaveCount(0);
+  });
+}
 
 test("原文から参照図を開くときは質問を送らず、失効した結果を残さない", { tag: "@responsive" }, async ({ page }) => {
   await openGraphEvidence(page);
