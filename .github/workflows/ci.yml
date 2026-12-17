@@ -613,7 +613,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          # イベントの比較元が検証するマージ結果の親より古い場合も取得する（#6879）。
+          fetch-depth: 0
 
       - name: Verify frontend exception changes
         if: github.event_name == 'pull_request'

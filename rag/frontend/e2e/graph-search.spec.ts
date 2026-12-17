@@ -2546,8 +2546,13 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
       });
       await page.evaluate(seedVisualLayout);
       await page.getByRole("button", { name: "検索", exact: true }).click();
-      await page.getByTestId("graph-fullscreen").first().click();
       const canvas = page.getByTestId("semantic-graph-canvas");
+      // 通常表示の初回描画と全画面への拡大が競合すると、節点の初期描画倍率が変わる。
+      if (!isMobile) {
+        await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+        await canvas.evaluate(waitForGraphViewport);
+      }
+      await page.getByTestId("graph-fullscreen").first().click();
       await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
       await canvas.focus();
       await canvas.press("Enter");
@@ -2556,6 +2561,20 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.mouse.move(0, 0);
       await canvas.evaluate(waitForGraphViewport);
+      // 初回の描画倍率が異なると、同じ座標でも節点と文字のテクスチャが異なる。
+      // デスクトップでは等倍の初期表示を経てから、全体が収まる従来の倍率に合わせる。
+      if (!isMobile) {
+        await canvas.evaluate((el) => {
+          type Core = { zoom(value: number): void; center(): void; forceRender(): void };
+          const host = el.firstElementChild as HTMLElement & { _cyreg?: { cy: Core } };
+          const cy = host?._cyreg?.cy;
+          if (!cy) throw new Error("図の描画先が見つかりません");
+          cy.zoom(1);
+          cy.center();
+          cy.forceRender();
+        });
+        await canvas.evaluate(waitForGraphViewport);
+      }
       await canvas.evaluate(stabilizeGraph);
       await expect(page).toHaveScreenshot(`graph-${theme}.png`, visualOptions);
     });
