@@ -86,14 +86,21 @@
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-dark-mobile-linux.png": "720caa1e500be8070065bc1f197cebc130621951317585a8ffa0a450ad638dcb",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-light-desktop-linux.png": "ebb3e93d96844e6d60a7cd225dac166ffa98cd37b0509f2f71f6146733f0742e",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-light-mobile-linux.png": "dcdfca61ae4f9fd817e112d6a6944e0cc4e69fe3e29fb23b88f26ba760ffd910",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "76e5634380ba709d8bdb2fa1fa6bf95aa627fc013b0af69ef44b53f31298b87e",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "195acb4214d0d7ca9d94076a9bacad2a229116b9cb9dcb611efc3c7b79720c25",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "b134d7caf6801e3d94bf8038a36d9d34dbb83648fad446c71345b59c72973661",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "a66d89b1eb38e318c5ff785eb097a329751960b514a618a7b9505a3541eb219c",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-desktop-linux.png": "c244d71fb83f5067ead21fcd3fc1f28e54c0f5ef7634eabcabf8ef6eaf958185",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "27958b4f6222e0cf65c1adad42d856018fa4d6e320bd0ac2346c7ddd219b292f",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "fae71c3977422f6e0b91ea90d0226cd7c9aa1938a443ef1b665db9d54ffbe75d",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "331b68fc056635f403619c8219bd5d76ca2ead6684365bda36f432aec308a901"
+    }
+  },
+  {
+    "issue": 6869,
+    "date": "2026-12-17",
+    "scope": "Graph 検索のデスクトップ表示（高精細描画）",
+    "files": {
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "37d77a72a9e093a91eb3a5cc1dcad64fe085255f6ecf4ddae2dee896e964d741",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "3e9b251d3374bda9bda456adcf73c948b9d2c780d099a9e7e30646358df760c0"
     }
   }
 ]
