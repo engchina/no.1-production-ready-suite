@@ -131,7 +131,7 @@ function GraphWorkspace({ scope, citeAi, names = new Map<string, string>() }: { 
       setShowForm(false);
       if (input.op === "search") setLastSearch(input);
       if (input.op === "neighbors" && layers && (!input.cursor || layers.additions.has(input.node_id))) {
-        const updated = expand(layers, input.node_id, result, input.direction, input.cursor);
+        const updated = expand(layers, input.node_id, result, input.direction, input.cursor, input.prefer_new_evidence);
         if (updated.base === result) {
           setBaseInput(input);
           setPageView(undefined);

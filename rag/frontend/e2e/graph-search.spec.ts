@@ -2334,3 +2334,49 @@ for (const status of [422, 503]) {
     expect(attempts).toBe(1);
   });
 }
+
+for (const inKnowledgeBase of [false, true]) {
+  test("別の原文を優先する展開だけが 2 段と同じ方向を続きにも指定する " + (inKnowledgeBase ? "公開図" : "検索"), { tag: "@responsive" }, async ({ page, isMobile }) => {
+    const { calls } = await setupGraphSearch(page);
+    if (inKnowledgeBase) {
+      await page.goto("/knowledge-bases/kb-A");
+      const root = page.getByTestId("kb-published-graph");
+      await root.locator("summary").click();
+      await root.getByRole("button", { name: "全体を表示" }).click();
+    } else {
+      await page.goto("/graph-search");
+      await selectSearchAnswerProfile(page, "検索設定 A");
+      await page.getByRole("button", { name: "全体を表示" }).click();
+    }
+    const canvas = page.getByTestId("semantic-graph-canvas");
+    const initial = inKnowledgeBase ? 6 : 8;
+    await expect(canvas).toHaveAttribute("data-graph-nodes", String(initial));
+    await page.getByRole("tab", { name: "一覧", exact: true }).click();
+    const item = page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ });
+    await item.click();
+    const direction = page.locator("#graph-direction");
+    await direction.click();
+    await page.getByRole("option", { name: "出る関係" }).click();
+    await page.getByRole("button", { name: "別の原文を優先して 2 段展開" }).click();
+    const path = inKnowledgeBase ? "/api/knowledge-bases/kb-A/graph/neighbors" : "/api/graph/neighbors";
+    const body = { node_id: "n0", direction: "out", max_hops: 2, limit: 20, prefer_new_evidence: true,
+      ...(!inKnowledgeBase && { profile_id: "p-A" }) };
+    await expect.poll(() => calls.at(-1)).toEqual({ path, body });
+    if (isMobile) await item.click();
+    const more = page.getByRole("button", { name: "2 段展開の続きを表示" });
+    await expect(more).toBeVisible();
+    await direction.click();
+    await page.getByRole("option", { name: "入る関係" }).click();
+    await expect(more).toHaveCount(0);
+    await direction.click();
+    await page.getByRole("option", { name: "出る関係" }).click();
+    await more.click();
+    await expect.poll(() => calls.at(-1)).toEqual({ path, body: { ...body, cursor: "continue" } });
+    if (isMobile) await item.click();
+    await page.getByRole("button", { name: "隣接を展開", exact: true }).click();
+    await expect.poll(() => calls.at(-1)?.body.max_hops).toBe(1);
+    expect(calls.at(-1)?.body).not.toHaveProperty("prefer_new_evidence");
+    expect(calls.at(-1)?.body).not.toHaveProperty("cursor");
+    await expectNoPageOverflow(page);
+  });
+}

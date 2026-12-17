@@ -118,6 +118,7 @@ export function GraphResults({ onSuggest, onCite, start, full, scope, onStale, a
     strong: paths.some((p) => p.edges.includes(e.id)),
   })), [graphEdges, paths, byId, selected]);
   const node = byId.get(selected[0]);
+  const branch = node && layers.additions.get(node.id);
   const edge = edges.find((e) => e.id === selected[0]);
   const item = node ?? edge;
   const condition = edge && publishedAssessment(result, edge)?.condition;
@@ -139,10 +140,10 @@ export function GraphResults({ onSuggest, onCite, start, full, scope, onStale, a
       if (narrow) setSheet(true);
     }
   }
-  function expand(id: string, cursor?: string) {
+  function expand(id: string, preferNewEvidence = false, cursor?: string) {
     if (busy || loaded.nodes.length >= 300) return;
     setSheet(false);
-    onSearch({ op: "neighbors", node_id: id, direction, cursor });
+    onSearch({ op: "neighbors", node_id: id, direction, cursor, ...(preferNewEvidence ? { prefer_new_evidence: true } : {}) });
   }
   function path(ids: readonly string[]) {
     setFrom(ids[0] ?? "");
@@ -189,9 +190,11 @@ export function GraphResults({ onSuggest, onCite, start, full, scope, onStale, a
             {view !== "paths" && directionField}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300} onClick={() => expand(node.id)}>{t("wiki.graph.expandNeighbors")}</Button>
-              {layers.additions.get(node.id)?.expandedDirection === direction && layers.additions.get(node.id)?.next_cursor &&
+              <Button size="sm" wrap variant="secondary" disabled={busy || loaded.nodes.length >= 300}
+                onClick={() => expand(node.id, true)}>{t("graph.expandEvidence")}</Button>
+              {branch?.expandedDirection === direction && branch.next_cursor &&
                 <Button size="sm" variant="secondary" disabled={busy || loaded.nodes.length >= 300}
-                  onClick={() => expand(node.id, layers.additions.get(node.id)?.next_cursor ?? undefined)}>{t("graph.moreNeighbors")}</Button>}
+                  onClick={() => expand(node.id, branch.preferNewEvidence, branch.next_cursor ?? undefined)}>{t(branch.preferNewEvidence ? "graph.moreEvidence" : "graph.moreNeighbors")}</Button>}
               {layers.additions.has(node.id) && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onCollapse(node.id)}>{t("wiki.graph.collapse")}</Button>}
               <Button size="sm" variant="secondary" onClick={() => path(selected.filter((id) => byId.has(id)))}>{t("graph.findPath")}</Button>
               {view === "graph" && <Button size="sm" variant="secondary" icon={Focus} onClick={() => {
