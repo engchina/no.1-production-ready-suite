@@ -98,6 +98,29 @@ def confirmed(case: Mock) -> dict[str, Any]:
     return dict(**case.data, confirm_cost=True, token=preview["token"])
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_same_location_keeps_document_and_number(case: Mock, reverse: bool) -> None:
+    headings = ["文書甲 第四節", "文書乙 第四節"]
+    for row, heading in zip(case.rows[:2], headings, strict=True):
+        row.metadata["xml_tree_citation_label"] = heading
+    if reverse:
+        case.data["source_ids"].reverse()
+    question = "第四節の内容は何ですか。"
+    case.data["question"] = question
+    case.guard.return_value.sanitized_text = question
+    preview = case.client.post(PREVIEW, json=case.data).json()["data"]
+    case.generate.assert_not_called()
+    body = dict(**case.data, confirm_cost=True, token=preview["token"])
+    result = case.client.post(URL, json=body).json()["data"]
+    assert result["source_ids"] == case.data["source_ids"]
+    prompt = case.generate.call_args.args[2]["prompt"]
+    payload = json.loads(prompt.removeprefix(rec._PROMPT))
+    assert payload["question"] == question
+    assert [(c["number"], c["heading"], c["text"]) for c in payload["candidates"]] == [
+        (n, headings[i], f"本文 {i}") for n, i in enumerate([1, 0] if reverse else [0, 1], 1)
+    ]
+
+
 @pytest.mark.parametrize("choices", [[2, 1], [1], []])
 def test_only_selected_sources(case: Mock, choices: list[int]) -> None:
     for url in (URL, PREVIEW):
