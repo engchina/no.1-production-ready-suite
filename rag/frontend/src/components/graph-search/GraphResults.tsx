@@ -18,6 +18,7 @@ import { connector, directionLabel, isDirected } from "./direction";
 import { combine, layoutPath, publishedAssessment, publishedDescription, type Scope, type Direction, type Edge, type Layers, type Node, type Search } from "./graph";
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
+import { GraphRecommendation } from "./GraphRecommendation";
 import { GraphAnswerPanel } from "./GraphAnswerPanel";
 import { GraphChatButton } from "./GraphChatButton";
 
@@ -40,8 +41,9 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
+  recommendKbIds?: string[];
   onSuggest?: (source: { id: string; kb_id: string }) => void;
-  onCite?: (source: { id: string; kb_id: string }) => void;
+  onCite?: (source: { id: string; kb_id: string }, manualQuestion?: string) => void;
   scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
@@ -51,7 +53,7 @@ type Props = {
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ onSuggest, onCite, start, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ recommendKbIds, onSuggest, onCite, start, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -267,7 +269,12 @@ export function GraphResults({ onSuggest, onCite, start, full, scope, onStale, a
         { id: "graph", label: t("wiki.search.graph"), icon: Network }, { id: "list", label: t("wiki.search.list"), icon: List },
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
-      <div className="ml-auto flex items-center gap-1">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+        {profileId && recommendKbIds?.length && onCite && !busy && auth.hasPermission(MENU_PERMISSIONS.chat) ?
+          <GraphRecommendation key={JSON.stringify([owner, profileId, recommendKbIds, question, [...visibleEvidence]])}
+            profileId={profileId} kbIds={recommendKbIds} question={question} narrow={narrow} onCite={onCite}
+            onStale={() => onStale("references")} headings={sourceLabels.headings}
+            evidence={result.evidence.filter((ref) => visibleEvidence.has(ref.id) && recommendKbIds.includes(ref.kb_id))} /> : null}
         {profileId && !!answerLimit && auth.hasPermission(MENU_PERMISSIONS.chat) &&
           <GraphAnswerPanel key={JSON.stringify([profileId, question, answerLimit, [...visibleEvidence]])}
             profileId={profileId} question={question} limit={answerLimit} narrow={narrow} disabled={busy}
