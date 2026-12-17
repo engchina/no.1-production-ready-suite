@@ -44,6 +44,29 @@ def policy_for(profile_id: str, keys: list[str]) -> CitationPolicy | None:
     return policy
 
 
+def capable_scope(
+    conn: OracleConnectionProtocol, profile_id: str, keys: list[str]
+) -> frozenset[str]:
+    """認可済みの全体または単独の KB で許可された一組だけを返す。予約・生成はしない。"""
+    if not keys:
+        return frozenset()
+    policy = policy_for(profile_id, keys)
+    if policy is None and len(keys) > 1:
+        for key in keys:
+            policy = policy_for(profile_id, [key])
+            if policy is not None:
+                break
+    if policy is not None:
+        # 管理設定は一組だけ。全体と単独の指定が同じ場合も辞書を二度読まない。
+        try:
+            if _ready(conn, policy):
+                return frozenset(policy.knowledge_base_ids)
+        except Exception:
+            # 辞書を確認できない場合も、通常の検索や手動選択は利用できる。
+            return frozenset()
+    return frozenset()
+
+
 def _prompt(policy: CitationPolicy, question: str, headings: list[str]) -> str:
     items = [{"id": i, "title": heading} for i, heading in enumerate(headings, 1)]
     template = (

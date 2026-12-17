@@ -2049,3 +2049,88 @@ for (const action of ["確認待ちの保存", "公開", "原文の指定"] as c
     expect(writes).toEqual([]);
   });
 }
+
+test("検索範囲全体で原文を選ぶ前に送信と料金を確認し、変更後は再確認する", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({
+    json: apiEnvelope({ citation_select_ai: true, knowledge_bases: scenario.kbs }),
+  }));
+  const sent: unknown[] = [];
+  await page.route("**/api/graph/citations", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: apiEnvelope({ ...preview, strategy: "select_ai",
+      sources: preview.sources.map((s) => ({ ...s, kb_id: s.index === 2 ? "kb-B" : "kb-A" })) }) });
+  });
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-strategy").click();
+  await page.getByRole("option", { name: /原文の参照図/ }).click();
+  const field = page.locator("#graph-input");
+  await field.fill("合成資料 A 第 1 節");
+  const submit = page.getByRole("button", { name: "検索", exact: true });
+  await submit.click();
+  const confirm = page.getByRole("button", { name: "料金を確認して送信" });
+  await expect(confirm).toBeVisible();
+  await expect(page.getByText("対象のナレッジベース（2 件）")).toBeVisible();
+  await field.fill("合成資料 A 第 2 節");
+  await expect(confirm).toHaveCount(0);
+  await submit.click();
+  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+  await submit.click();
+  await confirm.click();
+  await expect(page.getByTestId("citation-graph")).toBeVisible();
+  expect(sent).toEqual([{ profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], question: "合成資料 A 第 2 節", confirm_cost: true }]);
+  await page.getByRole("tab", { name: /一覧/ }).click();
+  await expect(page.getByRole("article").filter({ hasText: "ナレッジベース B" })).toContainText("申請書");
+  await expectNoPageOverflow(page);
+  await page.getByRole("button", { name: "検索に戻る" }).click();
+  await expect(page.locator("#graph-strategy")).toContainText("自動");
+  await expect(field).toHaveValue("合成資料 A 第 2 節");
+  expect(sent).toHaveLength(1);
+});
+
+test("原文から参照図を開くときは質問を送らず、失効した結果を残さない", { tag: "@responsive" }, async ({ page }) => {
+  await openGraphEvidence(page);
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/graph/citations", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 404, json: apiEnvelope(null) });
+  });
+  await page.getByRole("button", { name: "この原文から参照図を開く" }).click();
+  await expect(page.getByText(/原文の版や閲覧範囲が変わった/)).toBeVisible();
+  expect(sent).toEqual([{ profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], kb_id: "kb-A", source_id: "s_" + "1".repeat(64) }]);
+  await expect(page.getByTestId("citation-graph")).toHaveCount(0);
+});
+
+test("参照図の未送信と送信後の失敗を区別し、自動で再送しない", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({
+    json: apiEnvelope({ citation_select_ai: true, knowledge_bases: scenario.kbs }),
+  }));
+  let count = 0;
+  await page.route("**/api/graph/citations", (route) => {
+    count++;
+    return route.fulfill({ status: count === 1 ? 422 : 404, json: apiEnvelope(null) });
+  });
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  for (const n of [0, 1, 2]) {
+    await page.locator("#graph-strategy").click();
+    await page.getByRole("option", { name: /原文の参照図/ }).click();
+    await page.locator("#graph-input").fill("合成資料の第 1 節");
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.evaluate((online) => Object.defineProperty(navigator, "onLine", { configurable: true, value: online }), n > 0);
+    await page.getByRole("button", { name: "料金を確認して送信" }).click();
+    const warning = page.getByText(/料金が発生した可能性/);
+    if (n === 0) {
+      await expect(page.getByText(/オフラインのため送信しませんでした/)).toBeVisible();
+      await expect(warning).toHaveCount(0);
+    } else {
+      await expect(warning).toBeVisible();
+    }
+    await page.getByRole("button", { name: "検索に戻る" }).click();
+    expect(count).toBe(n);
+  }
+});
