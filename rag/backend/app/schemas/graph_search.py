@@ -58,6 +58,10 @@ class GraphSearchRequest(BaseModel):
         repr=False,
         exclude_if=lambda value: value is None,
     )
+    # 既定の検索条件で発行済みのページ署名を変えない。
+    prefer_new_evidence: bool = Field(
+        default=False, strict=True, exclude_if=lambda value: not value
+    )
     node_id: _Key | None = None
     source_id: _Key | None = None
     target_id: _Key | None = None
