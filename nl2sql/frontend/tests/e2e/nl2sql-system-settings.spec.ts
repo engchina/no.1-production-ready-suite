@@ -3079,6 +3079,9 @@ test("外観設定でダーク/ライト/自動テーマを切り替えられる
   await expect.poll(bgVar).toBe(hexToRgb("#f7f8fa"));
   expect(await sidebarBg()).toBe(hexToRgb("#11253f"));
 
+  expect(await tokenVar("--color-fg-secondary")).toBe(hexToRgb("#526175"));
+  expect(await tokenVar("--color-border-control")).toBe(hexToRgb("#75849a"));
+  expect(await tokenVar("--color-accent-fg")).toBe(hexToRgb("#1666ae"));
   const toggle = page.getByTestId("appearance-theme-toggle");
   await toggle.getByRole("button", { name: "ダーク" }).click();
   await expect(html).toHaveClass(/dark/);
@@ -3087,7 +3090,7 @@ test("外観設定でダーク/ライト/自動テーマを切り替えられる
   expect(await sidebarBg()).toBe(hexToRgb("#111d2b"));
   expect(await tokenVar("--color-fg")).toBe(hexToRgb("#f4f7fb"));
   expect(await tokenVar("--color-fg-muted")).toBe(hexToRgb("#d2dcea"));
-  expect(await tokenVar("--color-border-control")).toBe(hexToRgb("#74849b"));
+  expect(await tokenVar("--color-border-control")).toBe(hexToRgb("#8190a5"));
   expect(await tokenVar("--color-accent-emphasis")).toBe(hexToRgb("#2568b4"));
   await expect(toggle.getByRole("button", { name: "ダーク" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "外観と証明書" })).toHaveCSS(

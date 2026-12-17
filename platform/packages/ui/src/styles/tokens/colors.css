@@ -42,7 +42,7 @@
   --color-canvas:           light-dark(var(--neutral-50),  var(--neutral-950));
   --color-surface:          light-dark(var(--neutral-0),   var(--neutral-900));
   --color-surface-raised:   light-dark(var(--neutral-0),   var(--neutral-850));  /* popover, dropdown, toast */
-  --color-surface-overlay:  light-dark(var(--neutral-0),   var(--neutral-855));  /* dialog, command palette */
+  --color-surface-overlay:  light-dark(var(--neutral-0),   var(--neutral-800));  /* dialog, command palette */
   --color-surface-sunken:   light-dark(var(--neutral-50),  var(--neutral-930));  /* 表頭, 入力の窪み, 処理中の枠 */
   --color-surface-hover:    light-dark(var(--neutral-100), var(--neutral-790));
   --color-surface-disabled: light-dark(var(--neutral-100), var(--neutral-845));
@@ -50,12 +50,12 @@
   /* ── 文字 (foreground) ────────────────────────────────────────────────
      旧 --muted は「面」に見える名前で文字色だった。fg- 接頭辞で解消。 */
   --color-fg:          light-dark(var(--neutral-875), var(--neutral-65));
-  --color-fg-muted:    light-dark(var(--neutral-600), var(--neutral-240)); /* 副次テキスト。4.5:1 以上 */
+  --color-fg-muted:    light-dark(var(--neutral-677), var(--neutral-240)); /* 副次テキスト。4.5:1 以上 */
   --color-fg-subtle:   light-dark(var(--neutral-400), var(--neutral-520)); /* 装飾グリフのみ。文章に使わない */
   --color-fg-disabled: light-dark(var(--neutral-500), var(--neutral-450)); /* 3:1 以上を維持（旧 #9ca3af は 2.5:1 で不可） */
   --color-fg-heading:     light-dark(var(--neutral-875), var(--neutral-0));
-  --color-fg-placeholder: light-dark(var(--neutral-600), var(--neutral-315));
-  --color-fg-secondary:   light-dark(var(--neutral-400), var(--neutral-240));
+  --color-fg-placeholder: light-dark(var(--neutral-677), var(--neutral-315));
+  --color-fg-secondary:   light-dark(var(--neutral-677), var(--neutral-240));
   --color-fg-on-accent:   var(--neutral-0);
   --color-fg-on-emphasis: var(--neutral-0);
 
@@ -64,9 +64,9 @@
         --color-border          コントラスト要件なし（カード縁・表の罫線）
         --color-border-control  WCAG 1.4.11 で 3:1 必須（入力・secondary ボタン）
      旧 --control-border は --border のエイリアスで 1.25:1 ＝不適合だった。 */
-  --color-border:         light-dark(var(--neutral-200), var(--neutral-685));
+  --color-border:         light-dark(var(--neutral-210), var(--neutral-685));
   --color-border-strong:  light-dark(var(--neutral-300), var(--neutral-675));
-  --color-border-control: light-dark(var(--neutral-500), var(--neutral-530)); /* 通常の地と面で 3:1 以上 */
+  --color-border-control: light-dark(var(--neutral-525), var(--neutral-520)); /* 通常の地と面で 3:1 以上 */
 
   /* ── アクセント ───────────────────────────────────────────────────────
         -fg        canvas 上の文字・アイコン
@@ -74,7 +74,7 @@
         -muted     選択色（押下・選択中）
         -subtle    淡い色（hover・候補行） */
   /* アクセントの文字を淡青面に載せるときは -fg-strong（深い同系色）を使う。 */
-  --color-accent-fg:             light-dark(var(--blue-500), var(--blue-235));
+  --color-accent-fg:             light-dark(var(--blue-620), var(--blue-235));
   --color-accent-fg-strong:      light-dark(var(--blue-650), var(--blue-235));
   --color-accent-emphasis:       light-dark(var(--blue-500), var(--blue-610));
   --color-accent-emphasis-hover: light-dark(color-mix(in srgb, var(--color-accent-emphasis) 88%, #000), var(--blue-550));
@@ -141,9 +141,9 @@
     --color-surface:         light-dark(var(--neutral-0), var(--neutral-795));
     --color-surface-raised:  light-dark(var(--neutral-0), var(--neutral-775));
     --color-surface-sunken:  light-dark(var(--neutral-50), var(--neutral-895));
-    --color-border:          light-dark(var(--neutral-200), var(--neutral-680));
-    --color-border-control:  light-dark(var(--neutral-500), var(--neutral-505));
-    --color-fg-muted:        light-dark(var(--neutral-600), var(--neutral-240));
+    --color-border:          light-dark(var(--neutral-210), var(--neutral-680));
+    --color-border-control:  light-dark(var(--neutral-525), var(--neutral-505));
+    --color-fg-muted:        light-dark(var(--neutral-677), var(--neutral-240));
   }
   :where([role="alertdialog"]) {
     --color-danger-emphasis: light-dark(var(--red-700), var(--red-640));

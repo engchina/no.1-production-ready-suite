@@ -10247,7 +10247,7 @@ test("dark theme keeps the SQL workbench text, controls and active states legibl
   const dark = {
     heading: "rgb(255, 255, 255)",
     foreground: "rgb(244, 247, 251)",
-    controlBorder: "rgb(116, 132, 155)",
+    controlBorder: "rgb(129, 144, 165)",
     accentForeground: "rgb(168, 207, 255)",
     sidebarAccent: "rgb(35, 85, 141)",
     sidebarCurrent: "rgb(227, 239, 255)",
