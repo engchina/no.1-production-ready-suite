@@ -5501,3 +5501,18 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261217_6846_graph_rec_calls
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tables WHERE table_name = 'RAG_GLOBAL_GRAPH_REC_CALLS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'CREATE TABLE rag_global_graph_rec_calls ( '
+            || 'token_hash VARCHAR2(64) PRIMARY KEY, '
+            || 'reserved_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL '
+            || ')';
+    END IF;
+END;
+/

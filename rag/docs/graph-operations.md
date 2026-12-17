@@ -22,8 +22,8 @@ Graph は、文書から抽出した実体と関係をたどり、根拠とな�
 ## データベースと権限を準備する
 
 1. [共通の配備・更新手順](./deployment.md) に従い、既存の構築と試行が終わったことを確認します。更新中は新規の開始を止めます。旧版で Select AI を使っていた場合は全ワーカーで停止し、最後の呼び出しから 1 時間以上空けて再開します。旧プロセスのメモリー上の消費数は新しい表に移りません。
-2. RAG のシステムテーブルで「作成・更新」を実行します。中断時は同じ操作を繰り返せます。[構築](./deployment/updates/6494-kb-graph-build.md)、[公開](./deployment/updates/6520-graph-publication.md)、[修正](./deployment/updates/6545-graph-edits.md)、[試行](./deployment/updates/6576-graph-trials.md)、[Select AI の実行枠](./deployment/updates/6611-graph-plan-quota.md) の手順と、検索履歴の Graph 対応（#6573）、共通の構築枠（#6587）を含む[移行一覧](../backend/app/rag/oracle_schema.py)を確認します。この操作だけで抽出は始まりません。
-3. アプリケーション用の Oracle AI Database ユーザーで、次の件数が 12 であることと、システムテーブルの状態が正常であることを確認します。件数だけでは索引、制約、移行の完了は判定できません。
+2. RAG のシステムテーブルで「作成・更新」を実行します。中断時は同じ操作を繰り返せます。[構築](./deployment/updates/6494-kb-graph-build.md)、[公開](./deployment/updates/6520-graph-publication.md)、[修正](./deployment/updates/6545-graph-edits.md)、[試行](./deployment/updates/6576-graph-trials.md)、[Select AI の実行枠](./deployment/updates/6611-graph-plan-quota.md)、[原文による推薦の実行枠](./deployment/updates/6846-graph-recommend-quota.md) の手順と、検索履歴の Graph 対応（#6573）、共通の構築枠（#6587）を含む[移行一覧](../backend/app/rag/oracle_schema.py)を確認します。この操作だけで抽出は始まりません。
+3. アプリケーション用の Oracle AI Database ユーザーで、次の件数が 13 であることと、システムテーブルの状態が正常であることを確認します。件数だけでは索引、制約、移行の完了は判定できません。
 
 ```sql
 SELECT COUNT(*) AS graph_tables
@@ -33,7 +33,7 @@ WHERE table_name IN (
   'RAG_KB_GRAPH_BUILD_EVENTS','RAG_KB_GRAPH_NODES','RAG_KB_GRAPH_EDGES',
   'RAG_KB_GRAPH_EDITS','RAG_KB_GRAPH_TRIALS','RAG_KB_GRAPH_TRIAL_EVENTS',
   'RAG_GLOBAL_GRAPH_POLICY','RAG_GLOBAL_GRAPH_RESERVATIONS',
-  'RAG_GLOBAL_GRAPH_PLAN_CALLS'
+  'RAG_GLOBAL_GRAPH_PLAN_CALLS', 'RAG_GLOBAL_GRAPH_REC_CALLS'
 );
 ```
 
@@ -120,6 +120,16 @@ WHERE graph_name='RAG_PUBLISHED_GRAPH';
 3. 先ほどの確認 SQL が 1 行を返すことを確認します。合成 KB の同じ質問を固定 SQL と SQL/PGQ で検索し、両端、向き、原文と閲覧制限を比較します。未作成で SQL/PGQ を指定すると 503 で拒否されます。
 
 この定義は公開用の実体表・関係表に対して共有され、KB と版を含む複合キーを持ちます。定義自体に利用者ごとのアクセス制限はありません。[アプリケーションの固定 SQL](../backend/app/clients/graph_adjacency.py)が許可済みの版・関係・端点と照合します。データベースからの直接参照用に一般公開しないでください。
+
+### 選択した原文から起点を推薦する
+
+既定は無効です。Graph 検索とチャットの両方の権限が必要です。Select AI の設定や実行枠は使いません。
+
+1. [推薦の実行枠の表](./deployment/updates/6846-graph-recommend-quota.md)を用意します。チャットを有効にし、共通の署名鍵と Graph の資格証明、生成モデル、リージョン、`DBMS_VECTOR_CHAIN` の実行権限を確認します。Graph の費用設定で金額不明の利用を許可し、金額のハード上限がない場合に限ります。この設定は構築にも関わるため、既存の費用制限を確認してください。
+2. 全ワーカーの `RAG_GRAPH_RECOMMEND_HOURLY_CALLS` に直近 1 時間の最大呼び出し数を設定します。0 に戻すと停止します。回数は同じデータベーススキーマで共有します。予約後の失敗や時間切れも 1 回です。
+3. Graph 検索で検索・回答プロファイルを選び、表示した原文から 1〜20 件を選びます。`POST /api/graph/citations/recommend/preview` は現在の公開版から選択内容を読み直します。送信量は指示を含む UTF-8 で 30,000 バイトまでです。超えたら件数を減らします。
+4. 質問、各原文の本文と見出し、実体名、関係の両端の名前、生成モデルとリージョンを確認します。明示的に送信すると `POST /api/graph/citations/recommend` が質問の安全チェックを行い、確認した内容を生成モデルに送ります。候補は一時的な番号で渡します。確認は同じ利用者・同じ内容で 5 分間、1 回限りです。変更や期限切れのときは改めて確認します。
+5. 推薦が 1 件でも原文を読み、自分で起点を選んで参照図を開きます。複数なら適用条件を見比べます。該当なしの場合は原文を選び直すか質問を補足します。推薦だけで回答の作成や関係の保存は行いません。
 
 ### Select AI の事前設定
 

@@ -23,7 +23,7 @@ from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
-from app.rag import graph_citation_plan, graph_run_proof
+from app.rag import graph_citation_plan, graph_recommend, graph_run_proof
 from app.rag.graph_citations import CitationQuestion, CitationResult, ManualCitation, citations
 from app.rag.graph_cross_kb_suggestions import Suggestions, suggest
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
@@ -104,7 +104,43 @@ async def answer(http_request: Request, request: AnswerInput) -> ApiResponse[Sea
     return ApiResponse(data=result)
 
 
+def _recommend_access(http_request: Request) -> bool:
+    principal = current_principal(http_request)
+    return all(principal.has_permission(p) for p in (MENU_GRAPH_SEARCH, MENU_CHAT))
+
+
+def _require_recommend_access(http_request: Request) -> None:
+    if not _recommend_access(http_request) or not get_settings().rag_chat_enabled:
+        raise HTTPException(403, "Graph 検索とチャットの権限が必要です。")
+    if not get_settings().graph_recommend_hourly_calls:
+        raise HTTPException(404, "原文による候補の推薦は無効です。")
+    enforce_rate_limit("search", http_request)
+
+
+@router.post("/citations/recommend/preview")
+async def recommend_preview(
+    http_request: Request, request: graph_recommend.Selection
+) -> ApiResponse[graph_recommend.Preview]:
+    _require_recommend_access(http_request)
+    return ApiResponse(
+        data=await read_or_raise(
+            lambda: graph_recommend.preview(request),
+            timeout_seconds=get_settings().db_read_timeout_seconds,
+            log_label="graph_recommend_preview",
+        )
+    )
+
+
+@router.post("/citations/recommend")
+async def recommend_sources(
+    http_request: Request, request: graph_recommend.Confirmation
+) -> ApiResponse[graph_recommend.Recommendation]:
+    _require_recommend_access(http_request)
+    return ApiResponse(data=await graph_recommend.recommend(request))
+
+
 class GraphScope(BaseModel):
+    source_recommendation: bool = False
     citation_select_ai: bool = False
     vector: bool = False
     answer_limit: int
@@ -126,12 +162,16 @@ async def _read[T](operation: Callable[[OracleConnectionProtocol], T]) -> ApiRes
 
 
 @router.get("/profiles/{profile_id}/scope")
-async def profile_scope(profile_id: str) -> ApiResponse[GraphScope]:
+async def profile_scope(profile_id: str, http_request: Request) -> ApiResponse[GraphScope]:
     def load(conn: OracleConnectionProtocol) -> GraphScope:
         scope = get_profile_scope(conn, profile_id)
         enabled = graph_citation_plan.capable_scope(conn, profile_id, list(scope))
         settings = get_settings()
         return GraphScope(
+            source_recommendation=bool(scope)
+            and settings.graph_recommend_hourly_calls > 0
+            and _recommend_access(http_request)
+            and graph_recommend.enabled(conn),
             citation_select_ai=bool(enabled) and enabled == scope.keys(),
             vector=settings.graph_vector_enabled,
             answer_limit=settings.rag_search_top_k_default if settings.rag_chat_enabled else 0,
