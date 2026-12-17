@@ -46,8 +46,13 @@
   {
     "id": "UI-005",
     "requirement": "ダークで card / popover / dialog の背景色が**それぞれ異なる**",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "new Set(colors)"
+      ]
+    ]
   },
   {
     "id": "UI-006",
@@ -112,8 +117,21 @@
   {
     "id": "UI-012",
     "requirement": "アイコンサイズが 14 / 16 / 20 / 24 の4値のみ",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "アイコンの寸法"
+      ],
+      [
+        "platform/packages/ui/tests/action-group-contract.test.tsx",
+        "共有ボタンのアイコン"
+      ],
+      [
+        "platform/packages/ui/tests/action-group-contract.test.tsx",
+        "TEXT_ICON_SIZE"
+      ]
+    ]
   },
   {
     "id": "UI-013",
@@ -161,8 +179,13 @@
   {
     "id": "UI-017",
     "requirement": "並べる要素がある検索欄・ファイル選択欄が、1 本で行全体に伸びていない（toolbar は比率で配分）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "findFieldsOffWidthScale(page)"
+      ]
+    ]
   },
   {
     "id": "UI-018",
@@ -178,8 +201,13 @@
   {
     "id": "UI-019",
     "requirement": "同じボタングループ内でアイコンの有無が混在していない",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "同じ操作グループ"
+      ]
+    ]
   },
   {
     "id": "UI-020",
@@ -236,8 +264,17 @@
   {
     "id": "UI-024",
     "requirement": "ヘッダーの操作のグループ（危険操作 / ページツール / 作業開始）の境界に区切り線がある",
-    "status": "manual",
-    "checks": []
+    "status": "automated",
+    "checks": [
+      [
+        "platform/packages/ui/tests/action-group-contract.test.tsx",
+        "危険操作、補助操作、作業開始"
+      ],
+      [
+        "platform/packages/ui/tests/page-header-compact.test.tsx",
+        "危険操作の直前だけ"
+      ]
+    ]
   },
   {
     "id": "UI-025",
@@ -326,8 +363,21 @@
   {
     "id": "UI-034",
     "requirement": "Windows ハイコントラストモードでボタン・入力・アクティブ nav が消えない",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "強制カラーで操作"
+      ],
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "現在地の背景"
+      ],
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "input[type=\"search\"]#api-key-search"
+      ]
+    ]
   },
   {
     "id": "UI-035",
@@ -338,8 +388,25 @@
   {
     "id": "UI-036",
     "requirement": "ドラッグでする操作（分割線・図のパン・図の範囲選択・ファイルの投入）が、ドラッグしないクリック・ボタンでもできる（WCAG 2.2 の 2.5.7。`packages/ui/tests/drag-alternatives.test.tsx`。components-layout.md「ドラッグの代わりの操作」。#6303）",
-    "status": "manual",
-    "checks": []
+    "status": "automated",
+    "checks": [
+      [
+        "platform/packages/ui/tests/drag-alternatives.test.tsx",
+        "FixedSplitPane の divider"
+      ],
+      [
+        "platform/packages/ui/tests/drag-alternatives.test.tsx",
+        "図の移動のボタン"
+      ],
+      [
+        "platform/packages/ui/tests/drag-alternatives.test.tsx",
+        "範囲選択と修飾キー"
+      ],
+      [
+        "platform/packages/system-settings/tests/file-picker-alternative.test.tsx",
+        "ドラッグしなくても"
+      ]
+    ]
   },
   {
     "id": "UI-037",
@@ -376,7 +443,7 @@
   {
     "id": "UI-040",
     "requirement": "タブが ← → / Home / End で操作できる",
-    "status": "partial",
+    "status": "automated",
     "checks": [
       [
         "platform/packages/ui/tests/page-contract.test.tsx",
@@ -385,6 +452,10 @@
       [
         "platform/packages/ui/tests/page-contract.test.tsx",
         "End"
+      ],
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "await page.keyboard.press(key)"
       ]
     ]
   },
@@ -413,6 +484,10 @@
       [
         "platform/packages/ui/e2e/layout-checks.ts",
         "findToolbarMisalignment"
+      ],
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "findToolbarFieldWidthMismatch(page)"
       ]
     ]
   },
@@ -424,6 +499,10 @@
       [
         "platform/packages/ui/e2e/layout-checks.ts",
         "findToolbarFieldWidthMismatch"
+      ],
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "findToolbarMisalignment(page)"
       ]
     ]
   },
@@ -441,14 +520,28 @@
   {
     "id": "UI-046",
     "requirement": "強制カラーモードで、選んだタブだけに下線（`Highlight`）が出る",
-    "status": "manual",
-    "checks": []
+    "status": "automated",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "active.borderBottomColor === colors.color"
+      ],
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "other.borderBottomColor === colors.backgroundColor"
+      ]
+    ]
   },
   {
     "id": "UI-047",
     "requirement": "検索欄が `TextField`（手書きの検索欄の adherence の lint の違反 0 件）で、高さが隣の操作部品と同じトークン。クリアボタンに Tab で届き、押すと入力欄にフォーカスが戻る",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "検索欄の消去ボタン"
+      ]
+    ]
   },
   {
     "id": "UI-048",
@@ -641,8 +734,13 @@
   {
     "id": "UI-063",
     "requirement": "`prefers-reduced-motion` で出現 / 消滅のアニメーションを無効にする。",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/accessibility-contract.ts",
+        "css.animationDuration"
+      ]
+    ]
   },
   {
     "id": "UI-064",
@@ -658,8 +756,13 @@
   {
     "id": "UI-065",
     "requirement": "一覧の絞り込みの検索欄が `SearchField`（adherence の lint が `type=\"search\"` の `TextField` / `<input>` を検出する）",
-    "status": "manual",
-    "checks": []
+    "status": "partial",
+    "checks": [
+      [
+        "platform/docs/design-system/adherence.oxlintrc.json",
+        "一覧の絞り込みの検索欄は SearchField"
+      ]
+    ]
   },
   {
     "id": "UI-066",

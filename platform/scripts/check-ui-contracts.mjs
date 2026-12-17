@@ -63,6 +63,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     assert.ok(spec.includes("expect(await page.evaluate(inspectInteraction, name)).toEqual([])"), dir);
     const product = { agent: "Agent", rag: "RAG", nl2sql: "NL2SQL" }[dir.split("/")[0]];
     assert.ok(spec.includes(`await checkPageContract(page, name, "${product}", isMobile)`), dir);
+    for (const call of ["checkFieldLayout(page)", "checkAccountTabs(page)", 'checkMedia(page, name, theme, "")',
+      "checkMedia(page, name, theme, menu)", "page.evaluate(menuSurface)"]) {
+      assert.ok(spec.includes("await " + call), dir + " の検査がありません " + call);
+    }
     assert.ok(spec.includes("await checkKeyboard(page, name)"), dir);
     assert.ok(spec.includes('await expect(page.getByRole("alertdialog")).toHaveCount(0)'), dir);
     assert.ok(spec.includes('expect.poll(() => page.evaluate(inspectButtonContract, name === "dialog")).toEqual([])'), dir);
