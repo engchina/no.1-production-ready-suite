@@ -155,6 +155,12 @@ def test_prompt_only_offers_accepted_traversals(
     )
     prompt = db.call_args.args[2]["question"]
     assert "起点からの経路\\nSELECT 1" in prompt
+    if direction == "both":
+        assert "関係の向きと段数" in prompt and "段数だけ" not in prompt
+    else:
+        assert "段数だけ" in prompt and "関係の向きと段数" not in prompt
+        arrow = '-[e IS "LINK"]->' if direction == "out" else '<-[e IS "LINK"]-'
+        assert f"矢印 {arrow} を保ち" in prompt
     candidates = [line for line in prompt.splitlines() if line.startswith("SELECT ")]
     assert [ai.parse_plan(sql, policy) for sql in candidates] == [
         ai.TraversalPlan.model_validate({"root": 1, "direction": d, "hops": hops}) for d in expected
@@ -177,6 +183,7 @@ def test_automatic_direction_uses_visible_non_loop_edges_only(
     graph.edges[1].evidence = ()
     result = _search(graph, reserve=Mock(return_value=True))
     prompt = db.call_args.args[2]["question"]
+    assert ("段数だけ" in prompt) == (len(expected) == 1)
     plans = [
         ai.parse_plan(line, _POLICY) for line in prompt.splitlines() if line.startswith("SELECT ")
     ]
