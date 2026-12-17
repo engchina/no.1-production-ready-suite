@@ -48,12 +48,15 @@ export function graphReadableViewport({
   minZoom = GRAPH_READABLE_MIN_ZOOM,
   maxZoom = 1,
   align = {},
+  nodeCenters,
 }: {
   bounds: GraphRect;
   frame: GraphNodeDimensions;
   padding?: GraphViewportPadding;
   minZoom?: number;
   maxZoom?: number;
+  /** 探索図の初期表示で、節点が一つも見えないときに使う。 */
+  nodeCenters?: readonly GraphPoint[];
   align?: { x?: GraphViewportAlign; y?: GraphViewportAlign };
 }): GraphViewport {
   const padding = typeof paddingInput === "number" ? { top: paddingInput, right: paddingInput, bottom: paddingInput, left: paddingInput } : paddingInput;
@@ -65,11 +68,31 @@ export function graphReadableViewport({
     if (length * zoom <= roomLength || side === "center") return before + roomLength / 2 - (start + length / 2) * zoom;
     return side === "end" ? before + roomLength - (start + length) * zoom : before - start * zoom;
   };
-  return {
+  const view = {
     x: place(bounds.x, bounds.width, padding.left, room.width, align.x ?? "start"),
     y: place(bounds.y, bounds.height, padding.top, room.height, align.y ?? "start"),
     zoom,
   };
+  if (!nodeCenters?.length || fit >= zoom) return view;
+
+  // 円の内側など、余白を除いた領域に線しか見えない場合だけ最寄りの節点に寄せる。
+  const cx = padding.left + room.width / 2;
+  const cy = padding.top + room.height / 2;
+  let distance = Infinity;
+  let nearest = view;
+  for (const node of nodeCenters) {
+    const x = cx - node.x * zoom;
+    const y = cy - node.y * zoom;
+    const dx = x - view.x;
+    const dy = y - view.y;
+    if (Math.abs(dx) <= room.width / 2 && Math.abs(dy) <= room.height / 2) return view;
+    const squared = dx * dx + dy * dy;
+    if (squared < distance) {
+      distance = squared;
+      nearest = { x, y, zoom };
+    }
+  }
+  return nearest;
 }
 
 /** 移動のボタン 1 回で動かす量（画布の幅・高さに対する割合）。 */

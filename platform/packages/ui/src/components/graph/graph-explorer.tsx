@@ -537,6 +537,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       // 全体表示では、最も長い辺に 1px しか残らない場合でも収まる正の下限にする。
       minZoom: minZoom === "overview" ? 1 / Math.max(1, box.w, box.h) : minZoom,
       maxZoom,
+      nodeCenters: centered && !ids && minZoom !== "overview" ? visible.nodes().map((node) => node.position()) : undefined,
       align: centered ? { x: "center", y: "center" } : undefined,
     });
     applyViewport(cy, viewport);
