@@ -98,6 +98,33 @@ def evidence_items(
             if isinstance(item, dict)
             and (not original_only or item.get("origin", "source") == "source")
         ]
+    elif tool == "rag_wiki_search":
+        # 案内や見出しは引用せず、文書ごとに照合済みの原文だけを根拠にする。
+        items = []
+        units = output.get("items")
+        for unit in units if isinstance(units, list) else []:
+            if not isinstance(unit, dict):
+                continue
+            sources = unit.get("chunks")
+            for source in sources if isinstance(sources, list) else []:
+                if not isinstance(source, dict):
+                    continue
+                document_id = unit.get("document_id")
+                text = source.get("text")
+                if source.get("document_id", document_id) != document_id:
+                    continue
+                if not isinstance(text, str) or not text.strip():
+                    continue
+                items.append(
+                    {
+                        "document_id": document_id,
+                        "chunk_id": source.get("chunk_id"),
+                        "file_name": unit.get("document_name"),
+                        "locator": {"section_path": unit.get("path")},
+                        "excerpt": text,
+                        "truncated": source.get("truncated", False),
+                    }
+                )
     elif tool == RAG_READ_SOURCE:
         items = [
             {**output, "excerpt": output.get("text") if isinstance(output.get("text"), str) else ""}

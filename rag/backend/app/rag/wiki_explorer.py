@@ -116,18 +116,24 @@ class WikiExplorer:
     def graph(self) -> WikiGraphStore:
         return WikiGraphStore(self.oracle)
 
-    async def search(self, question: str, offset: int, limit: int) -> WikiSearchHits:
+    async def search(
+        self, question: str, offset: int, limit: int, *, filters: dict[str, str] | None = None
+    ) -> WikiSearchHits:
         """意味（ベクトル）とキーワードの順位を融合する（検索方法は選ばせない。#6127）。"""
         ids = self.ids
         hits: dict[str, WikiSearchHit] = {}
         depth = self.settings.rag_retrieval_query_limit
         with _stage("Wiki: キーワードの検索"):
-            keywords = await self.graph.search(ids, question, offset=0, limit=depth)
+            keywords = await self.graph.search(
+                ids, question, offset=0, limit=depth, filters=filters
+            )
         for rank, item in enumerate(keywords["items"], 1):
             hits[item["id"]] = WikiSearchHit(**item, keyword_rank=rank)
         store = WikiStore(self.oracle)
         with _stage("Wiki: 目録の読み込み"):
-            scope = await store.resolve({"knowledge_base_id": ids}, require_build_enabled=False)
+            scope = await store.resolve(
+                {**(filters or {}), "knowledge_base_id": ids}, require_build_enabled=False
+            )
         if scope.sources:
             with _stage("Wiki: 質問のベクトル化"):
                 vector = (

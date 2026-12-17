@@ -594,6 +594,28 @@
       "next_offset": null,
       "partial": false,
       "truncated": false
+    },
+    "rag_wiki_search": {
+      "schema_version": 47,
+      "items": [
+        {
+          "unit_id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "document_id": "doc-a",
+          "document_name": "合成資料",
+          "path": [
+            "章"
+          ],
+          "chunks": [
+            {
+              "chunk_id": "doc-a:set-a:1",
+              "text": "合成した原文。",
+              "truncated": false
+            }
+          ]
+        }
+      ],
+      "next_offset": null,
+      "truncated": false
     }
   }
 }

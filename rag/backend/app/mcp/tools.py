@@ -11,6 +11,7 @@
 - `rag_recommend_search_answer_profile`（`menu.search`）: 質問から検索・回答プロファイルを推薦する
   （`app.rag.profile_recommendation`。使えるプロファイルの参照先を 1 回 hybrid 検索し、当たった
   資料と名前・説明で決める。LLM は呼ばない。候補が割れたら推薦を null にして候補を返す。#1850）
+- `rag_wiki_search`（`menu.wiki_search`）: 公開済みの Wiki から文書と章節を探し、原文を返す。
 - `rag_search`（`menu.search`）: `search._run_search_with_timeout`。根拠は `evidence`（場所・版・
   回答に使ったか・切り詰めの有無。#1219）で返す。
 - `rag_read_source`（`menu.search`）: 根拠の本文の続きと親の本文を読む（検索と同じ見え方の
@@ -117,6 +118,7 @@ from app.mcp.profile_scope import (
     check_search,
     within_profile_scope,
 )
+from app.mcp.wiki_tools import wiki_search_tool
 from app.rag.answer_failure import ANSWER_API_FAILED_ERROR_CODE, describe_answer_api_failure
 from app.rag.answer_threads import answer_deadline
 from app.rag.answer_timeout import answer_timeout_message, answer_timeout_seconds
@@ -4525,6 +4527,7 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 output_model=GrepOutput,
                 permissions=(ANSWER_READ_PERMISSIONS,),
             ),
+            wiki_search_tool(http_request),
             *graph_tools(http_request),
         ],
     )
