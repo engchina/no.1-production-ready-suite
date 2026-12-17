@@ -549,6 +549,20 @@ def search_graph(
     if named_roots_only:
         # 計画の起点は名称か別名で一致した全候補から決める。部分一致で表示枠を使わない。
         seeds = [key for key in seeds if "entity" in index.nodes[key].ranks]
+        # 認可、同一実体の集約、根拠の照合が済んだ探索用の隣接表で判断する。
+        if request.direction == "both":
+            for root in seeds[: request.limit]:
+                incoming = outgoing = False
+                for other, key in index.adjacent.get(root, ()):
+                    if other == root:
+                        continue
+                    edge = index.edges[key]
+                    incoming |= not edge.directed or edge.target == root
+                    outgoing |= not edge.directed or edge.source == root
+                    if incoming and outgoing:
+                        break
+                if incoming != outgoing:
+                    result._only_direction[root] = "in" if incoming else "out"
     selected = _Selection()
     limit = request.limit
     result._seed_count = len(seeds)

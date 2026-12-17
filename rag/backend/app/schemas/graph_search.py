@@ -132,6 +132,7 @@ class SourceLabel(BaseModel):
 
 class GraphSearchResult(BaseModel):
     # 画面の応答に変換するまでは署名・履歴・ツールに含めない。
+    _only_direction: dict[str, Literal["in", "out"]] = {}
     _source_labels: dict[str, SourceLabel] = {}
     _select_ai_start_ids: list[str] = []
     _select_ai_start_token: str | None = None

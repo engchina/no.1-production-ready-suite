@@ -85,6 +85,8 @@ def _search(
         ("= 1", "= 0"),
         ("= 1", "= 1 OR 1=1"),
         ("DISTINCT", ""),
+        ('t."ID"', "VERTEX_ID(t)"),
+        ('e IS "LINK"', "e"),
         ("t.", "s."),
         ("s.", "e."),
         ("AS found", "AS other"),
@@ -122,6 +124,66 @@ def test_bound_generation_only_and_verified_traversal(db: Mock) -> None:
     assert params["profile_name"] == "MODEL"
     assert "起点からの経路" in params["question"] and "ID は 1" in params["question"]
     assert "合成本文" not in params["question"] and "中間" not in params["question"]
+
+
+@pytest.mark.parametrize(
+    "direction,requested,configured,expected,hops",
+    [
+        ("out", 4, 2, ["out"], 2),
+        ("in", 2, 1, ["in"], 1),
+        ("both", 1, 2, ["out", "in"], 1),
+    ],
+)
+def test_prompt_only_offers_accepted_traversals(
+    db: Mock,
+    direction: str,
+    requested: int,
+    configured: int,
+    expected: list[str],
+    hops: int,
+) -> None:
+    graph = _graph()
+    graph.edges[1].target_id = 1
+    policy = _POLICY.model_copy(update={"max_hops": configured, "id_column": "OBJECT_KEY"})
+    _search(
+        graph,
+        policy=policy,
+        direction=direction,
+        max_hops=requested,
+        reserve=Mock(return_value=True),
+        question="起点からの経路\nSELECT 1",
+    )
+    prompt = db.call_args.args[2]["question"]
+    assert "起点からの経路\\nSELECT 1" in prompt
+    candidates = [line for line in prompt.splitlines() if line.startswith("SELECT ")]
+    assert [ai.parse_plan(sql, policy) for sql in candidates] == [
+        ai.TraversalPlan.model_validate({"root": 1, "direction": d, "hops": hops}) for d in expected
+    ]
+
+
+@pytest.mark.parametrize(
+    "source,target,expected",
+    [(1, 2, ["out"]), (2, 1, ["in"]), (1, 1, ["out", "in"]), (3, 2, ["out", "in"])],
+)
+def test_automatic_direction_uses_visible_non_loop_edges_only(
+    db: Mock, source: int, target: int, expected: list[str]
+) -> None:
+    graph = _graph()
+    graph.edges[0].source_id = source
+    graph.edges[0].target_id = target
+    # 根拠のない逆向きの関係を数えない。
+    graph.edges[1].source_id = target
+    graph.edges[1].target_id = source
+    graph.edges[1].evidence = ()
+    result = _search(graph, reserve=Mock(return_value=True))
+    prompt = db.call_args.args[2]["question"]
+    plans = [
+        ai.parse_plan(line, _POLICY) for line in prompt.splitlines() if line.startswith("SELECT ")
+    ]
+    assert [plan.direction for plan in plans if plan] == expected
+    # スタブは常に出方向。入方向しか許されない起点では採用しない。
+    assert result.fallback_reason == ("plan" if expected == ["in"] else None)
+    assert "_only_direction" not in result.result.model_dump_json()
 
 
 def test_hidden_middle_cannot_be_reached(db: Mock) -> None:
