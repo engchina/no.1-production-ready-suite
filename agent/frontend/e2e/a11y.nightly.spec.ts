@@ -304,16 +304,6 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
     }
   });
 
-  test("SCREENS はサイドナビの全項目と同じ", async ({ page }) => {
-    await page.goto("/chat");
-    const sidebar = await openSidebarNav(page);
-    await expandSidebarSections(sidebar);
-    const hrefs = await sidebar
-      .locator("nav a[href]")
-      .evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
-    expect(hrefs).toEqual(SCREENS.map(pathOf));
-  });
-
   for (const theme of THEMES) {
     for (const screen of SCREENS) {
       test(`${pathOf(screen)}（${theme}）に WCAG 2.2 A / AA の serious / critical の違反が無い`, async ({ page, mockApi }, testInfo) => {
@@ -331,16 +321,36 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
       });
     }
   }
-  // #1728: 通知（Toast）の決まった置き場所（desktop は画面の右下、375px は上端のバー）が、主操作（PageHeader の
-  // ページの操作・FormActionBar・ObjectActionBar・チャットの入力欄と送信・ページの末尾の操作・表の行メニュー。#5354）と重ならない。
-  // 通知は本文より上に重なるので、重なると操作が隠れる（WCAG 2.2 の 2.4.11 Focus Not Obscured の考え方）。
-  // 通知を出してから末尾までスクロールして確かめ、通知が無いときはページの末尾に通知の分の余白が無いことも確かめる（#5388）。
-  for (const screen of [...SCREENS, ...NON_NAV_SCREENS]) {
-    test(`${screen.path} の主操作は通知の置き場所と重ならない`, { tag: "@responsive" }, async ({ page, mockApi }) => {
-      await openScreen(page, mockApi, screen, "light");
-      await checkFieldLayout(page);
-      await expectMainActionsClearOfToast(page);
-      if (screen.path === "/account?tab=password") await checkAccountTabs(page);
+
+  test.describe("配置の網羅性", () => {
+    // 夜間の分割実行でも配置の失敗を再試行で隠さない（D-6852）。
+    test.describe.configure({ retries: 0 });
+
+    test("SCREENS はサイドナビの全項目と同じ", async ({ page }, testInfo) => {
+      testInfo.annotations.push({
+        type: "layout-paths",
+        description: JSON.stringify([...SCREENS, ...NON_NAV_SCREENS].map(({ path }) => path)),
+      });
+      await page.goto("/chat");
+      const sidebar = await openSidebarNav(page);
+      await expandSidebarSections(sidebar);
+      const hrefs = await sidebar
+        .locator("nav a[href]")
+        .evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
+      expect(hrefs).toEqual(SCREENS.map(pathOf));
     });
-  }
+
+    // #1728: 通知（Toast）の決まった置き場所（desktop は画面の右下、375px は上端のバー）が、主操作（PageHeader の
+    // ページの操作・FormActionBar・ObjectActionBar・チャットの入力欄と送信・ページの末尾の操作・表の行メニュー。#5354）と重ならない。
+    // 通知は本文より上に重なるので、重なると操作が隠れる（WCAG 2.2 の 2.4.11 Focus Not Obscured の考え方）。
+    // 通知を出してから末尾までスクロールして確かめ、通知が無いときはページの末尾に通知の分の余白が無いことも確かめる（#5388）。
+    for (const screen of [...SCREENS, ...NON_NAV_SCREENS]) {
+      test(`${screen.path} の主操作は通知の置き場所と重ならない`, { tag: "@responsive" }, async ({ page, mockApi }) => {
+        await openScreen(page, mockApi, screen, "light");
+        await checkFieldLayout(page);
+        await expectMainActionsClearOfToast(page);
+        if (screen.path === "/account?tab=password") await checkAccountTabs(page);
+      });
+    }
+  });
 });

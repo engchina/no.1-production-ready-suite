@@ -16,12 +16,54 @@ export function additions(previous, current) {
   });
 }
 
+const lintConfig = /(?:^|\/)(?:(?:eslint|stylelint)\.config\.[cm]?[jt]s|(?:adherence)?\.oxlintrc\.json)$|^platform\/docs\/design-system\/eslint\.mjs$/;
+
+// CI の依存インストール前に実行するため、変更された設定を import しない。
+// 静的な設定の入れ子をたどる。files が rules の後にあっても、同じ設定内の無効化にだけ結び付ける。
+function disabledRules(input, record) {
+  const scopes = [{}];
+  const disabled = [];
+  const tokens = input.match(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[\w@/.-]+|[^\s]/g)
+    ?.filter((token) => !token.startsWith("//") && !token.startsWith("/*")) ?? [];
+  for (const [index, token] of tokens.entries()) {
+    if (token === "{") scopes.push({});
+    if (token === "}" && scopes.length > 1) scopes.pop();
+    if (tokens[index + 1] !== ":") continue;
+    const key = token.replace(/^["']|["']$/g, "");
+    const start = index + 2;
+    if (key === "files") {
+      const end = tokens[start] === "[" ? tokens.indexOf("]", start) : start;
+      scopes.at(-1).files = tokens.slice(start, end + 1);
+    }
+    const value = tokens[tokens[start] === "[" ? start + 1 : start];
+    if (['"off"', "'off'", "0", "null"].includes(value)) disabled.push({ key, scopes: [...scopes] });
+  }
+  for (const entry of disabled) record(entry.key, entry.scopes.flatMap((scope) => scope.files ?? []));
+}
+
 export function exceptions(path, input) {
   if (path === "platform/scripts/frontend-debt.json") {
     return JSON.parse(input).map(({ path, rule, hash }) => JSON.stringify([path, rule, hash]));
   }
-  const directive = /(?:eslint|stylelint|oxlint)-disable\b|@ts-(?:ignore|nocheck)\b/;
-  return input.split(/\r?\n/).filter((line) => directive.test(line)).map((line) => JSON.stringify([path, line.trim()]));
+  const result = [];
+  const record = (...parts) => result.push(JSON.stringify([path, ...parts]));
+  const lines = input.split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
+    const directive = line.match(/(?:eslint|stylelint|oxlint)-disable(?:-next-line|-line)?\b|@ts-(?:ignore|nocheck|expect-error)\b/);
+    if (!directive) continue;
+    // 次行だけを除外する指示の付け替えは、同じファイル内でも別の承認が必要。
+    if (/next-line|@ts-(?:ignore|expect-error)/.test(directive[0])) record(line.trim(), lines[index + 1]?.trim());
+    else record(line.trim());
+  }
+  // 複数行のルール上書きもコメント単位で記録する。
+  for (const [comment] of input.matchAll(/\/\*\s*eslint\s+[\s\S]*?\*\//g)) record(comment);
+  if (lintConfig.test(path)) {
+    disabledRules(input, record);
+    for (const [, key, list] of input.matchAll(/["']?(ignores|ignorePatterns|excludedFiles)["']?\s*:\s*\[([^\]]*)\]/g)) {
+      for (const item of list.split(",")) if (item.trim()) record(key, item.trim());
+    }
+  }
+  return result;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -35,7 +77,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const approvals = additions(tracked.has(register) ? entries(base) : [], entries("HEAD")).map((record) => JSON.parse(record));
   const missing = [];
   for (const file of changed) {
-    if (file !== "platform/scripts/frontend-debt.json" &&
+    if (file !== "platform/scripts/frontend-debt.json" && !lintConfig.test(file) &&
       !/^(?:(?:agent|nl2sql|rag)\/frontend|platform\/packages\/(?:ui|system-settings))\/.*\.(?:[cm]?[jt]sx?|css)$/.test(file)) continue;
     const previous = tracked.has(file) ? exceptions(file, git("show", base + ":" + file)) : [];
     const current = exceptions(file, git("show", "HEAD:" + file));

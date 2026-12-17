@@ -88,6 +88,22 @@ jobs:
           # 手動の実行で worker の数を変えて測る（#1593）。schedule では空で、CI_WORKERS になる。
           E2E_WORKERS: ${{ inputs.workers }}
 
+      # 配置の対象は分割をまたぐので、対象の結果だけを保存して最後に製品ごとに照合する。
+      - name: Extract layout results
+        run: >-
+          node ../../platform/scripts/check-layout-report.mjs --extract
+          playwright-report/results.json ${{ matrix.shard }} ${{ matrix.total }}
+          > "${{ runner.temp }}/${{ matrix.product }}-${{ matrix.shard }}.json"
+
+      - name: Upload layout results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: layout-${{ matrix.product }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.product }}-${{ matrix.shard }}.json
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
       # flaky と失敗のテストの一覧（playwright.config.ts の CI の json reporter の結果。#1591）。
       - name: Summarize flaky tests
         if: ${{ !cancelled() }}
@@ -123,3 +139,32 @@ jobs:
           name: nightly-${{ matrix.product }}-playwright-${{ matrix.shard }}
           path: ${{ matrix.product }}/frontend/test-results
           retention-days: 7
+
+  layout-coverage:
+    name: Verify nightly layout coverage
+    needs: e2e
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Download layout results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --pattern 'layout-*' --dir "$RUNNER_TEMP/layout"
+
+      - name: Verify all menus and screenshots
+        run: |
+          for product in rag nl2sql agent; do
+            node platform/scripts/check-layout-report.mjs --merge "$product" "$RUNNER_TEMP/layout"/layout-"$product"-*/"$product"-*.json
+          done

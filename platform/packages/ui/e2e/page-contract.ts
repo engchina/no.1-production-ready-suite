@@ -60,7 +60,18 @@ export function inspectPage({ name, product, font }: { name: string; product: st
   check("本文の右端", card.getBoundingClientRect().right, body.getBoundingClientRect().right - parseFloat(gutter));
   const sample = (label: string, element: HTMLElement, surface: HTMLElement, border = false) => {
     const css = getComputedStyle(element);
-    const bg = getComputedStyle(surface).backgroundColor;
+    for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+      if (Number(getComputedStyle(node).opacity) !== 1) {
+        issues.push(label + " 透過した要素のコントラストは測定できません");
+        return;
+      }
+    }
+    const background = getComputedStyle(surface);
+    if (background.backgroundImage !== "none") {
+      issues.push(label + " 背景画像上のコントラストは測定できません");
+      return;
+    }
+    const bg = background.backgroundColor;
     pairs.push({ label, fg: css.color, bg, minimum: 4.5 });
     if (border) pairs.push({ label: label + " 枠線", fg: css.borderTopColor, bg, minimum: 3 });
   };

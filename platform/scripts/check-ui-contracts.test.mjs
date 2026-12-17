@@ -21,3 +21,26 @@ test("同じ件数でも既存の検査を解除・降格できない", () => {
   assert.throws(() => retainChecks([example], [{ ...example, status: "manual", checks: [] }]));
   assert.throws(() => retainChecks([example], [{ ...example, checks: [["platform/scripts/example", "other"]] }]));
 });
+
+test("規約の総数と検査を保ったまま手動の項目と入れ替えても拒否する", () => {
+  const manual = { id: "UI-002", status: "manual", requirement: "配置", checks: [] };
+  const swapped = [{ ...example, requirement: manual.requirement }, { ...manual, requirement: example.requirement }];
+  assert.throws(() => retainChecks([example, manual], swapped), /UI-001/);
+});
+
+test("ボタンの大きさと連結したクラスの上書きを検出し、配置は許す", async () => {
+  const { default: plugin } = await import("../docs/design-system/button-contract.mjs");
+  const found = [];
+  const rule = plugin.rules.appearance.create({ report: ({ data }) => found.push(data.value) });
+  rule.JSXOpeningElement({
+    name: { name: "Button" },
+    attributes: [{
+      type: "JSXAttribute", name: { name: "className" },
+      value: { type: "JSXExpressionContainer", expression: {
+        type: "BinaryExpression", operator: "+", left: { type: "Literal", value: "ml-auto sm:size-10! bg-red-500 " },
+        right: { type: "Identifier", name: "suffix" },
+      } },
+    }],
+  });
+  assert.deepEqual(found, ["sm:size-10!", "bg-red-500"]);
+});
