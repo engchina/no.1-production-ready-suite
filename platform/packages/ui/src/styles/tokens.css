@@ -56,6 +56,10 @@
   --color-surface-hover: var(--color-surface-hover);
   --color-surface-disabled: var(--color-surface-disabled);
   --color-fg: var(--color-fg);
+  --color-sidebar-indicator: var(--sidebar-indicator);
+  --color-fg-heading: var(--color-fg-heading);
+  --color-fg-secondary: var(--color-fg-secondary);
+  --color-fg-placeholder: var(--color-fg-placeholder);
   --color-fg-muted: var(--color-fg-muted);
   --color-fg-subtle: var(--color-fg-subtle);
   --color-fg-disabled: var(--color-fg-disabled);

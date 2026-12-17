@@ -114,3 +114,23 @@
 @container (min-width: 56rem) {
   .pr-graph-workspace > .pr-sql-graph-detail { contain: size; overflow: auto; }
 }
+
+/* 全画面の操作部と詳細を画布から区別する。強制カラーとキーボードの輪郭は共通部品に任せる。 */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-graph-screen] .pr-graph-inspector {
+    background-color: var(--color-graph-inspector);
+  }
+  [data-graph-screen] [role="tab"][aria-selected="true"]:enabled {
+    color: var(--color-graph-tab);
+    border-bottom-color: var(--color-graph-tab-line);
+  }
+  [data-graph-screen] [role="tab"][aria-selected="false"]:enabled:not(:hover) {
+    color: var(--color-graph-tab-muted);
+  }
+  [data-graph-screen] .pr-graph-legend button[aria-pressed="true"]:not(:focus-visible) {
+    background-color: var(--color-graph-legend-bg);
+    color: var(--color-graph-legend-fg);
+    border-color: var(--color-graph-legend-border);
+    box-shadow: inset 0 0 0 1px var(--color-graph-legend-ring);
+  }
+}

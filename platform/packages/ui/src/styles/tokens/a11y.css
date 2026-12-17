@@ -25,6 +25,9 @@
     --color-surface-disabled: Canvas;
 
     --color-fg:          CanvasText;
+    --color-fg-heading: CanvasText;
+    --color-fg-secondary: CanvasText;
+    --color-fg-placeholder: CanvasText;
     --color-fg-muted:    CanvasText;
     --color-fg-subtle:   CanvasText;
     --color-fg-disabled: GrayText;
@@ -65,6 +68,9 @@
      [data-surface-tint] は含める: 淡い色の面が文字を 1 段深くした値（colors.css）を、ここでさらに強める。 */
   :root, [data-theme], [data-surface-tint], [data-surface-tint-hover]:hover {
     --color-fg-muted:       light-dark(var(--neutral-700), var(--neutral-100));
+    --color-fg-heading: var(--color-fg);
+    --color-fg-secondary: var(--color-fg-muted);
+    --color-fg-placeholder: var(--color-fg-muted);
     --color-fg-subtle:      light-dark(var(--neutral-600), var(--neutral-350));
     --color-fg-disabled:    light-dark(var(--neutral-600), var(--neutral-400));
     --color-border:         light-dark(var(--neutral-400), var(--neutral-600));

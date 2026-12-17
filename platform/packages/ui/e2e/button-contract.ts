@@ -11,7 +11,7 @@ export function inspectButtonContract(requireDeleteDialog: boolean) {
   };
   const probe = document.createElement("span");
   probe.style.cssText = "position:fixed;visibility:hidden;transition:none;pointer-events:none";
-  document.body.append(probe);
+
   function color(token: string) {
     if (!token) return "rgba(0, 0, 0, 0)";
     const value = getComputedStyle(probe).getPropertyValue("--color-" + token);
@@ -20,6 +20,9 @@ export function inspectButtonContract(requireDeleteDialog: boolean) {
     return getComputedStyle(probe).color;
   }
   function verify(el: HTMLElement, role: keyof typeof colors, height: number) {
+    // ボタン自身の上書きを正解にせず、配置された面の意味色と比較する。
+    const surface = el.closest('[role="dialog"], [role="alertdialog"]') ?? document.body;
+    if (probe.parentElement !== surface) surface.append(probe);
     const css = getComputedStyle(el);
     const expect = (key: string, actual: string, expected: string) => {
       if (actual !== expected) issues.push(role + " " + key + ": " + actual + " / " + expected);

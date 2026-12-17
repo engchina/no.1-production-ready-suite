@@ -220,6 +220,8 @@ export interface GraphExplorerProps {
 }
 
 interface ResolvedColors {
+  dark?: boolean;
+  selected?: string;
   fills: Map<string, string>;
   lines: Map<string, string>;
   line: string;
@@ -242,7 +244,11 @@ function resolveColors(host: HTMLElement, kinds: readonly GraphExplorerNodeKind[
     probe.style.color = `var(${token})`;
     return getComputedStyle(probe).color;
   };
+  const scheme = getComputedStyle(host).colorScheme;
+  const dark = scheme === "dark" || (scheme === "light dark" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   const colors: ResolvedColors = {
+    dark: dark && !window.matchMedia("(forced-colors: active)").matches,
+    selected: read("--color-graph-selected"),
     fills: new Map(kinds.map((kind) => [kind.id, read(kind.color)])),
     lines: new Map(kinds.map((kind) => [kind.id, read(kind.lineColor)])),
     line: read("--color-graph-line"),
@@ -334,7 +340,7 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
     { selector: "node.overview", style: { "overlay-opacity": 0.9, "overlay-shape": "ellipse", "overlay-padding": "data(overviewPad)" } },
     { selector: "node.overview:selected", style: { "overlay-color": colors.accent, "overlay-padding": "data(selectedPad)" } },
     { selector: "node.matched", style: { "underlay-color": colors.match, "underlay-opacity": 0.4, "underlay-padding": 6, "underlay-shape": "ellipse" } },
-    { selector: "node:selected", style: { "border-color": colors.accent, "border-width": 4, "border-style": "solid" } },
+    { selector: "node:selected", style: { "border-color": colors.dark ? colors.selected ?? colors.accent : colors.accent, "border-width": 4, "border-style": "solid" } },
     // 複数選択のモードでは矢印キーで移っても選択は変わらないので、いまのノードを破線の外枠で示す（#6317）。
     { selector: "node.active", style: { "outline-color": colors.accent, "outline-width": 2, "outline-style": "dashed", "outline-offset": 4 } },
     {
@@ -371,7 +377,9 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
     } },
     { selector: "edge.parallel", style: { "text-rotation": "autorotate" as const } },
     { selector: ".unreadable", style: { "text-opacity": 0, "text-background-opacity": 0 } },
-    { selector: ".faded", style: { opacity: 0.2 } },
+    // 暗い画布では選択範囲外の名前と線も読み取れる濃さを保つ。
+    { selector: "node.faded", style: { opacity: colors.dark ? 0.74 : 0.2 } },
+    { selector: "edge.faded", style: { opacity: colors.dark ? 0.85 : 0.2 } },
     { selector: ".hidden", style: { display: "none" } },
   ] as StylesheetJson;
 }
@@ -795,8 +803,11 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
     // 自動テーマでは OS だけが変わり、html の属性は変化しない。
     const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const forced = window.matchMedia("(forced-colors: active)");
+    forced.addEventListener("change", apply);
     scheme.addEventListener("change", apply);
     return () => {
+      forced.removeEventListener("change", apply);
       scheme.removeEventListener("change", apply);
       observer.disconnect();
     };

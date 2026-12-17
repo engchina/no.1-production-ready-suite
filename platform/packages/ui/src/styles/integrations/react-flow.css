@@ -187,3 +187,9 @@
   transform-origin: center;
   scale: var(--graph-inverse-zoom);
 }
+
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-graph-screen] .react-flow__controls {
+    background-color: light-dark(transparent, var(--color-surface-raised));
+  }
+}

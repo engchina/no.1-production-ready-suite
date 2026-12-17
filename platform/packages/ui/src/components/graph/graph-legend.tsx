@@ -25,7 +25,7 @@ export function GraphLegend({
 }) {
   const inline = placement === "inline";
   return (
-    <div className={cn("rounded-md border border-border bg-surface px-2 py-1.5", inline ? "min-w-0" : "absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] shadow-sm")} role="group" aria-label={label} data-testid={testId}>
+    <div className={cn("pr-graph-legend rounded-md border border-border bg-surface px-2 py-1.5", inline ? "min-w-0" : "absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] shadow-sm")} role="group" aria-label={label} data-testid={testId}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-fg-muted">
         {inline ? <span aria-hidden="true">{label}</span> : null}
         {items.map((item) => <Button type="button" size="sm" variant="ghost" key={item.id}
