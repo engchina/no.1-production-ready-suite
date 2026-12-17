@@ -7,12 +7,14 @@ import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { connector, directionLabel, isDirected } from "./direction";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
+import { GraphReferencePicker, type Candidate } from "./GraphReferencePicker";
 import type { IdentityOptions } from "./IdentityFields";
 
 export type EditType = { id: string; name: string; directed?: boolean };
 
 export type EdgeOptions = IdentityOptions & {
   build_id: string; item_id: string; publication: "automatic" | "manual";
+  reference_suggestions?: boolean;
   ai_suggested?: boolean;
   requires_proof?: boolean;
   proof_sources?: IdentityOptions["identifier_sources"];
@@ -34,6 +36,8 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
   source: EdgeOptions; name: string; url: string; close: () => void; reload: () => void; onPublish: () => void;
 }) {
   const cache = useQueryClient();
+  const [reference, setReference] = useState<Candidate>();
+  const [finding, setFinding] = useState(false);
   const [target, setTarget] = useState("");
   const [proof, setProof] = useState("");
   const [kind, setKind] = useState("");
@@ -77,7 +81,24 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
     <p className="whitespace-pre-wrap">{edgeSummary(write.data)}</p>
     <Button variant="secondary" onClick={close}>{t("graph.edge.back")}</Button>
   </>;
-  const excerpt = to?.excerpt && <div className="space-y-1">
+  if (finding && source.reference_suggestions) return <>
+    <h4 className="font-semibold">{t("graph.refs.open")}</h4>
+    <p>{t("graph.from")} · {name}</p>
+    <GraphReferencePicker source={source} url={url} cancel={() => setFinding(false)}
+      choose={(item, type) => {
+        setReference(item);
+        setTarget(item.target);
+        setKind(type);
+        setProof(item.source_id);
+        setFinding(false);
+        setReview(true);
+      }} />
+  </>;
+  const excerpt = reference ? <div className="space-y-1">
+    <h4 className="font-semibold">{reference.target_title}</h4>
+    <p>{t("graph.refs.quote", { text: reference.quote })}</p>
+    <p lang={resolveContentLang(undefined, reference.target_text)} className="whitespace-pre-wrap">{reference.target_text}</p>
+  </div> : to?.excerpt && <div className="space-y-1">
     <h4 className="font-semibold">{t("graph.edge.targetExcerpt")}</h4>
     <p>{to.excerpt}</p>
   </div>;
@@ -93,6 +114,7 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
           <p lang={resolveContentLang(undefined, evidence?.text ?? "")} className="whitespace-pre-wrap">{evidence?.text}</p>}
         <Banner severity="warning" title={t(manual ? "graph.confirmDraft" : "graph.edge.confirmLive")} />
       </> : <>
+        {source.reference_suggestions && <Button variant="secondary" onClick={() => setFinding(true)}>{t("graph.refs.open")}</Button>}
         {source.choices_partial && <Banner severity="warning" title={t("graph.edge.partial")} />}
         <SelectField id="edge-target" width="full" label={t("graph.to")} value={target} onValueChange={(id) => {
           setTarget(id);
@@ -121,7 +143,7 @@ export function GraphEdgeForm({ source, name, url, close, reload, onPublish }: {
       {review ? <Button icon={Check} disabled={!valid} loading={write.isPending} onClick={() => write.mutate()}>
         {t(manual ? "graph.saveDraft" : "graph.saveLive")}
       </Button> : <Button disabled={!valid} onClick={() => setReview(true)}>{t("graph.edge.review")}</Button>}
-      <Button variant="secondary" disabled={write.isPending} onClick={() => review ? setReview(false) : close()}>{t("common.cancel")}</Button>
+      <Button variant="secondary" disabled={write.isPending} onClick={() => { setReference(undefined); if (review) setReview(false); else close(); }}>{t("common.cancel")}</Button>
     </div>
   </>;
 }
