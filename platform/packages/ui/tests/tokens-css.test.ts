@@ -221,6 +221,13 @@ describe("tokens CSS", () => {
     };
     const tintBlock = colors.match(/\[data-surface-tint\] \{([^}]*)\}/)?.[1] ?? "";
 
+    it("暗いテーマではカード・ポップオーバー・ダイアログの実際の RGB が互いに異なる", () => {
+      const surfaces = ["surface", "surface-raised", "surface-overlay"].map((role) =>
+        rgb(lightDark(colors, "color-" + role).dark).join(",")
+      );
+      expect(new Set(surfaces).size).toBe(3);
+    });
+
     it("暗い面で見出し・本文・補足・入力例は 7:1、操作の輪郭は 3:1 を保つ", () => {
       const dark = (role: string) => rgb(lightDark(colors, "color-" + role).dark);
       for (const bg of ["canvas", "surface", "surface-sunken", "surface-raised", "surface-overlay"]) {

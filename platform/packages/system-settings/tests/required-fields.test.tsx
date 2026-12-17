@@ -128,6 +128,20 @@ describe("RoleManagementPage の必須の欄", () => {
     );
     expect(document.activeElement?.id).toBe("security-role-code");
     expect(createRole).not.toHaveBeenCalled();
+
+    // 先頭の不備を直した後は、残った不正な欄にフォーカスと説明を移す。
+    const name = host.querySelector<HTMLInputElement>("#security-role-name")!;
+    expect(name.getAttribute("aria-required")).toBe("true");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(code?.getAttribute("aria-invalid")).toBe("true");
+    await act(async () => setInputValue(code!, "TEST_ROLE"));
+    await submitForm("security-roles-form-heading");
+    expect(document.activeElement).toBe(name);
+    expect(fieldError("security-role-code")).toBeNull();
+    expect(code?.getAttribute("aria-invalid")).not.toBe("true");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(fieldError("security-role-name")?.getAttribute("role")).toBe("alert");
+    expect(createRole).not.toHaveBeenCalled();
   });
 });
 

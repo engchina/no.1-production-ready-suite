@@ -146,3 +146,22 @@ for (const scope of process.argv.slice(2)) {
     assert.equal(table.length > 0, scope !== "platform/packages/ui");
   });
 }
+
+test("共有 UI の暗いテーマで手書きの色と寸法の上書きを検出する", async () => {
+  const check = async (code) => {
+    const report = await stylelint.lint({
+      cwd, code, codeFilename: resolve(cwd, "packages/ui/src/styles/example.css"),
+      configFile: resolve(cwd, "stylelint.config.mjs"),
+    });
+    return report.results[0].warnings.map((warning) => warning.rule);
+  };
+  assert.deepEqual(await check(":root.dark { color-scheme: dark; --sidebar-fg: var(--neutral-65); }"), []);
+  assert.deepEqual(await check(".dark-panel { padding: 1rem; }"), []);
+  for (const code of [
+    '@media (prefers-color-scheme: dark) { [data-theme="auto"] { --sidebar-fg: #fff; } }',
+    ":root.dark { --sidebar-fg: var(--neutral-65, red); }",
+    '.dark { @media (width > 1px) { .label { color: #fff; } } }',
+    '[data-theme="dark"] .panel { margin: 1px; }',
+    ".x:is(.dark,.y) { background: rgb(1 2 3); }",
+  ]) assert.ok((await check(code)).includes("suite/dark-theme-declaration"), code);
+});

@@ -20,6 +20,34 @@ async function openFixture(page: Page, theme: "light" | "dark") {
 }
 
 for (const theme of ["light", "dark"] as const) {
+  test(`${theme}: 通知の役割・アイコン・フォーカスと動きの抑制`, { tag: "@responsive" }, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openFixture(page, theme);
+    const region = page.getByRole("region", { name: "通知", exact: true });
+    const icons = new Set<string>();
+    for (const label of ["成功通知", "情報通知", "警告通知", "エラー通知"]) {
+      const source = page.getByRole("button", { name: label, exact: true });
+      await source.focus();
+      await page.keyboard.press("Enter");
+      const card = region.getByRole(label === "エラー通知" ? "alert" : "status");
+      await expect(card).toBeVisible();
+      await expect(region).toHaveAttribute("aria-live", "polite");
+      await expect(source).toBeFocused();
+      const icon = card.locator('svg[aria-hidden="true"]').first();
+      await expect(icon).toBeVisible();
+      icons.add(await icon.innerHTML());
+      expect(await card.evaluate((el) => el.getAnimations().length)).toBe(0);
+      const close = card.getByRole("button", { name: "閉じる" });
+      await expect(close).toHaveCSS("cursor", "pointer");
+      const box = await close.boundingBox();
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+      await close.click();
+      await expect(card).toHaveCount(0);
+    }
+    expect(icons.size).toBe(4);
+  });
+
   test(`${theme}: 通知はホバー・フォーカス中に止まり、danger は閉じるボタンでも消せる`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     const mobile = testInfo.project.name === "mobile-375";
     await openFixture(page, theme);

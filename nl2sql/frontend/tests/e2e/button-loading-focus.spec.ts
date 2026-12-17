@@ -1,3 +1,4 @@
+import { loadingButtonBox } from "../../../../platform/packages/ui/e2e/button-contract";
 import { expect, test, type Page } from "./_helpers/test";
 import { FIXTURE_BASE_URL } from "./_helpers/web-server";
 
@@ -29,6 +30,8 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByLabel("名前").fill("売上");
     await page.keyboard.press("Tab");
     await expect(save).toBeFocused();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const idle = await save.evaluate(loadingButtonBox, false);
     await page.keyboard.press("Enter");
     await expect(submits).toHaveText("1");
     await expect(save).toHaveAttribute("aria-busy", "true");
@@ -36,6 +39,8 @@ for (const theme of ["light", "dark"] as const) {
     await expect(save).not.toHaveAttribute("disabled", /.*/);
     await expect(save).toBeDisabled(); // Playwright は aria-disabled も無効と判定する
     await expect(save).toBeFocused();
+
+    expect(await save.evaluate(loadingButtonBox, true)).toEqual(idle);
 
     // loading 中の Enter / Space / クリックは送信しない。
     await page.keyboard.press("Enter");
@@ -71,6 +76,8 @@ for (const theme of ["light", "dark"] as const) {
     await expect(save).toBeEnabled();
     await expect(save).toBeFocused();
     expect(await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))).toBe("save");
+
+    expect(await save.evaluate(loadingButtonBox, false)).toEqual(idle);
 
     // 完了後は再び送信できる。
     await page.keyboard.press("Enter");

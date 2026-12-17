@@ -22,6 +22,7 @@ function ToastPause() {
             <Button variant="secondary" onClick={() => toast.success("保存しました")}>成功通知</Button>
             <Button variant="secondary" onClick={() => toast.success("合成の完了通知", { action: { label: "結果を開く", onClick: () => setOpened(true) } })}>操作付き通知</Button>
             {opened ? <span>合成の結果を開きました</span> : null}
+            <Button variant="secondary" onClick={() => toast.info("処理を開始しました")}>情報通知</Button>
             <Button variant="secondary" onClick={() => toast.warning("接続が不安定です")}>警告通知</Button>
             <Button variant="secondary" onClick={() => toast.error("保存できませんでした", { description: "もう一度お試しください。" })}>
               エラー通知

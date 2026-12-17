@@ -1,3 +1,4 @@
+import { inspectThemeParity } from "./theme-contract";
 import {
   findFieldsOffWidthScale, findToolbarFieldWidthMismatch, findToolbarMisalignment,
   type EvaluatePage,
@@ -60,6 +61,7 @@ export function inspectControls({ name, theme, menu }: { name: string; theme: st
 }
 
 export async function checkMedia(page: MediaPage, name: string, theme: string, menu: string) {
+  if (name === "navigation") await page.evaluate(inspectThemeParity, undefined);
   if (name === "list") {
     await page.evaluate(() => document.querySelector<HTMLInputElement>("#api-key-search")!.focus(), undefined);
     await page.keyboard.press("a");

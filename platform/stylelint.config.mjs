@@ -1,11 +1,15 @@
+import themeCSS from "./scripts/theme-css.mjs";
+
 // 色の原値は共通のトークンで管理する。製品は参照だけを行う。
 export default {
+  plugins: [themeCSS],
   rules: {
     "color-no-invalid-hex": true,
     "block-no-empty": true,
     "declaration-block-no-duplicate-properties": [true, { ignore: ["consecutive-duplicates-with-different-values"] }],
   },
   overrides: [
+    { files: ["packages/ui/src/**/*.css"], rules: { "suite/dark-theme-declaration": true } },
     {
       files: ["../*/frontend/src/**/*.css", "packages/system-settings/src/**/*.css"],
       rules: {
