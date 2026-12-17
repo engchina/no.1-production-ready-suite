@@ -1,7 +1,7 @@
 """明示的に許可された構築でだけ、抽出済みの関係の型を一度提案する。"""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -30,13 +30,14 @@ _PROMPT = (Path(__file__).parents[1] / "rag/templates/graph_relation_map.txt").r
     encoding="utf-8"
 )
 _MAX_BYTES = 30000
+_EXCERPT_SIZE = 1200
 
 
 class _Match(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     item: int = Field(ge=1, le=RELATION_MAPPING_LIMIT)
     type: int = Field(ge=1)
-    quote: str = Field(min_length=1, max_length=1200)
+    quote: str = Field(min_length=1, max_length=_EXCERPT_SIZE)
 
 
 class _Answer(BaseModel):
@@ -71,6 +72,31 @@ class _Batch:
         return result
 
 
+def _excerpt(text: str, source: str, target: str) -> str | None:
+    """同じ原文で両端を含む最初の範囲を探し、従来の前文を可能な限り残す。"""
+    if max(len(source), len(target)) > _EXCERPT_SIZE:
+        return None
+    left, right = text.find(source), text.find(target)
+    while left >= 0 and right >= 0:
+        # 後ろの名前の末尾から遡れる限界より前の出現は、以降のどの組にも使えない。
+        earliest = max(left + len(source), right + len(target)) - _EXCERPT_SIZE
+        if left < earliest:
+            left = text.find(source, earliest)
+        elif right < earliest:
+            right = text.find(target, earliest)
+        else:
+            start = max(0, earliest, min(left, right) - 160)
+            return text[start : start + _EXCERPT_SIZE]
+    return None
+
+
+def _legacy_excerpt(text: str, source: str, target: str) -> str | None:
+    """旧版で作った審査待ちの提案を、当時の項目番号で照合するためだけに使う。"""
+    start = max(0, min(text.find(source), text.find(target)) - 160)
+    excerpt = text[start : start + _EXCERPT_SIZE]
+    return excerpt if source in excerpt and target in excerpt else None
+
+
 def _batch(
     scope: GraphSourceScope,
     inputs: "Inputs",
@@ -79,6 +105,8 @@ def _batch(
     relations: list[Relation],
     refs: dict[tuple[str, int], list[dict[str, object]]],
     review: TypeReview,
+    *,
+    extract: Callable[[str, str, str], str | None] = _excerpt,
 ) -> _Batch | None:
     config = inputs.config
     if not config.map_relations or not config.relation_types or review.scope != scope:
@@ -126,9 +154,8 @@ def _batch(
             )
             if not text or sha256(text.encode()).hexdigest() != ref["text_sha256"]:
                 continue
-            start = max(0, min(text.find(a), text.find(b)) - 160)
-            excerpt = text[start : start + 1200]
-            if a not in excerpt or b not in excerpt:
+            excerpt = extract(text, a, b)
+            if excerpt is None:
                 continue
             item = {
                 "item": len(items) + 1,
@@ -188,12 +215,15 @@ def approved_proposals(
     usage = _json_loads(row["usage_json"])
     batch = _batch(scope, inputs, raw, entities, relations, refs, review)
     pairs = usage.get("relation_mapping_pairs")
-    if (
-        not batch
-        or batch.digest != usage.get("relation_mapping_digest")
-        or not isinstance(pairs, list)
-    ):
+    expected = usage.get("relation_mapping_digest")
+    if not isinstance(pairs, list) or not isinstance(expected, str):
         return {}
+    if not batch or batch.digest != expected:
+        batch = _batch(
+            scope, inputs, raw, entities, relations, refs, review, extract=_legacy_excerpt
+        )
+        if not batch or batch.digest != expected:
+            return {}
     proposals: dict[int, str] = {}
     for pair in pairs:
         if not isinstance(pair, list) or len(pair) != 2 or any(type(n) is not int for n in pair):
