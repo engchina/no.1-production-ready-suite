@@ -11,9 +11,10 @@ import { GraphAnswerPanel } from "./GraphAnswerPanel";
 import { t } from "@/lib/i18n";
 
 export type CitationResult = {
-  strategy: "manual" | "select_ai";
-  sources: { source_id?: string | null; kb_id?: string | null; index: number; file_name: string | null; section_path: string | null; text: string }[];
-  edges: { source: number; target: number; label: string }[];
+  strategy: "manual" | "select_ai" | "suggestions";
+  counts?: { ambiguous: number; unresolved: number };
+  sources: { source_id?: string | null; kb_id?: string | null; index: number; heading?: string; file_name: string | null; section_path: string | null; text: string }[];
+  edges: { source: number; target: number; label: string; start?: number; end?: number }[];
   unresolved: { source: number; label: string }[];
   truncated: boolean;
 };
@@ -33,9 +34,9 @@ const number = (index: number) => t("graph.references.number", { number: index +
 
 function citationGraph(data: CitationResult, names: Map<string, string>) {
   // 同じ文書・節に複数の原文があっても、応答内の番号で区別する。
-  const nodes = data.sources.map(({ kb_id, index, file_name, section_path, text }) => {
+  const nodes = data.sources.map(({ kb_id, index, file_name, section_path, heading: alternate, text }) => {
     const kb = kb_id ? names.get(kb_id) || kb_id : "";
-    const heading = [kb, file_name, section_path].filter(Boolean).join(" · ");
+    const heading = [kb, file_name, section_path || alternate].filter(Boolean).join(" · ");
     const label = [number(index), kb].filter(Boolean).join(" ");
     return {
       id: String(index), kind: index === 0 ? "origin" : "linked", index, heading, text,
@@ -43,8 +44,8 @@ function citationGraph(data: CitationResult, names: Map<string, string>) {
       title: [number(index), heading].filter(Boolean).join(" · "),
     };
   });
-  const edges = data.edges.map(({ source, target, label }, index) => ({
-    id: "edge-" + index, source: String(source), target: String(target), kind: "reference",
+  const edges = data.edges.map(({ source, target, label, start, end }, index) => ({
+    id: "edge-" + index, start, end, source: String(source), target: String(target), kind: "reference",
     title: t("graph.references.step", { source: number(source), target: number(target), label }),
   }));
   return { nodes, edges };
@@ -76,6 +77,8 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
   const edge = edges.find((item) => item.id === selected[0]);
   const originals = (edge ? [edge.source, edge.target] : selected)
     .flatMap((id) => nodes.filter((node) => node.id === id));
+  const passage = data.counts && edge && edge.start !== undefined && edge.end !== undefined
+    ? Array.from(data.sources[0].text) : undefined;
   const open = !narrow && inspector;
   const fill = full && view === "list";
   const column = fill ? "flex min-h-0 flex-1 flex-col" : "";
@@ -101,13 +104,15 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
         {originals.map((item) => <article key={item.id} className="space-y-2 border-b border-border pb-3 last:border-0">
           <strong>{item.index === 0 ? t("graph.references.start", { name: number(0) }) : number(item.index)}</strong>
           <p lang={resolveContentLang(undefined, item.heading)} className="text-xs text-fg-muted">{item.heading}</p>
-          <p lang={resolveContentLang(undefined, item.text)} className="whitespace-pre-wrap leading-relaxed">{item.text}</p>
+          <p lang={resolveContentLang(undefined, item.text)} className="whitespace-pre-wrap leading-relaxed">{passage && edge && item.index === 0
+            ? <>{passage.slice(0, edge.start).join("")}<mark>{passage.slice(edge.start, edge.end).join("")}</mark>{passage.slice(edge.end).join("")}</>
+            : item.text}</p>
         </article>)}
       </TabPanel>
       <TabPanel idPrefix="citation-detail" id="relations" value={tab} className="space-y-2">
         {edges.map((item) => <Button type="button" key={item.id} variant="ghost" data-surface-tint-hover="neutral"
           wrap className="w-full justify-start whitespace-normal text-left" onClick={() => choose([item.id])}>
-          {item.title}
+          {data.counts ? [item.title, nodes.find((node) => node.id === item.target)?.heading].filter(Boolean).join(" · ") : item.title}
         </Button>)}
         {data.unresolved.map(({ source, label }, index) => <p key={index} className="text-fg-muted">
           {t("graph.references.unresolved", { source: number(source), label })}
@@ -138,12 +143,14 @@ export function GraphCitationResults({ data, names, full, onBack, profileId, ans
         <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
           <span>{t("graph.citationResult.stats", { sources: nodes.length, edges: edges.length })}</span>
           <span>{t(`graph.citationResult.${data.strategy}`)}</span>
+          {data.counts && <span role="status">{t("graph.suggest.counts", data.counts)}</span>}
           {!!data.unresolved.length && <Button type="button" variant="secondary" size="sm" onClick={() => {
             setTab("relations");
             if (narrow) setSheet(true);
             else setInspector(true);
           }}>{t("graph.citationResult.unresolved", { count: data.unresolved.length })}</Button>}
         </div>
+        {data.counts && !edges.length && <Banner severity="info" title={t("graph.suggest.empty")} />}
         {data.truncated && <Banner severity="warning" title={t("graph.citationResult.truncated")} />}
         <TabPanel idPrefix="citation-results" id="graph" value={view} keepMounted>
           <GraphExplorer testId="citation-graph" nodes={nodes} edges={edges} nodeKinds={nodeKinds} edgeKinds={edgeKinds}

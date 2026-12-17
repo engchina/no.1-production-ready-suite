@@ -2261,3 +2261,76 @@ test("参照図の未送信と送信後の失敗を区別し、自動で再送�
     expect(count).toBe(n);
   }
 });
+
+test("他のナレッジベースへの参照候補を開き引用箇所と両方の原文を照合する", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  await openGraphEvidence(page);
+  const sent: unknown[] = [];
+  const source = { kb_id: "kb-A", source_id: "s_" + "1".repeat(64), file_name: "合成資料 A", section_path: null, heading: "提出方法", text: "📘別紙を参照" };
+  const target = { ...source, kb_id: "kb-B", source_id: "s_" + "2".repeat(64), file_name: "合成資料 B", heading: "別紙", text: "担当者に提出します。" };
+  await page.route("**/api/graph/citations/suggestions", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: apiEnvelope({ source, items: [{ target, quote: "別紙", start: 1, end: 3 }], ambiguous: 2, unresolved: 1 }) });
+  });
+  await page.getByRole("button", { name: "他のナレッジベースへの参照候補" }).click();
+  await expect(page.getByTestId("citation-graph")).toBeVisible();
+  await expect(page.getByText("複数該当 2 件 · 未解決 1 件")).toBeVisible();
+  expect(sent).toEqual([{ profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], kb_id: "kb-A", source_id: source.source_id }]);
+  if (isMobile) await page.getByRole("button", { name: "詳細を表示" }).click();
+  await page.getByRole("tab", { name: /^関係\s*1/ }).click();
+  await page.getByRole("button", { name: /「別紙」.*ナレッジベース B/ }).click();
+  await expect(page.locator("mark")).toHaveText("別紙");
+  await expect(page.getByText(target.text, { exact: true })).toBeVisible();
+  await expectNoPageOverflow(page);
+  if (isMobile) await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "検索に戻る" }).click();
+  await expect(page.getByTestId("citation-graph")).toHaveCount(0);
+});
+
+test("他のナレッジベースへの候補がない場合と閲覧範囲の失効を区別する", async ({ page }) => {
+  await openGraphEvidence(page);
+  const source = { kb_id: "kb-A", source_id: "s_" + "1".repeat(64), heading: "見出し", text: "原文" };
+  await page.route("**/api/graph/citations/suggestions", (route) => route.fulfill({
+    json: apiEnvelope({ source, items: [], ambiguous: 1, unresolved: 0 }),
+  }));
+  await page.getByRole("button", { name: "他のナレッジベースへの参照候補" }).click();
+  await expect(page.getByText(/参照先を一つに特定できた箇所はありません/)).toBeVisible();
+  await page.getByRole("button", { name: "検索に戻る" }).click();
+  await page.route("**/api/graph/citations/suggestions", (route) => route.fulfill({ status: 404, json: apiEnvelope(null) }));
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  await page.getByRole("button", { name: "他のナレッジベースへの参照候補" }).click();
+  await expect(page.getByText(/原文の版や閲覧範囲が変わった/)).toBeVisible();
+  await expect(page.getByTestId("citation-graph")).toHaveCount(0);
+});
+
+test("対象を一つに絞ったときは他のナレッジベースの候補を照会しない", async ({ page }) => {
+  await setupGraphSearch(page);
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-kb").click();
+  await page.getByRole("option", { name: "ナレッジベース A" }).click();
+  await page.locator("#graph-input").fill("担当部署");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("tab", { name: "一覧", exact: true }).click();
+  await page.getByRole("button", { name: /部署.*ナレッジベース A.*企画部/ }).click();
+  await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  await expect(page.getByRole("button", { name: "この原文から参照図を開く" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "他のナレッジベースへの参照候補" })).toHaveCount(0);
+});
+
+for (const status of [422, 503]) {
+  test("他のナレッジベースへの参照候補の失敗で課金の案内を出さない " + status, async ({ page }) => {
+    await openGraphEvidence(page);
+    let attempts = 0;
+    await page.route("**/api/graph/citations/suggestions", (route) => {
+      attempts++;
+      return route.fulfill({ status, json: apiEnvelope(null) });
+    });
+    await page.getByRole("button", { name: "他のナレッジベースへの参照候補" }).click();
+    await expect(page.getByText(status === 422 ? /参照候補の確認上限/ : /参照候補を取得できませんでした/)).toBeVisible();
+    await expect(page.getByText(/料金が発生した可能性/)).toHaveCount(0);
+    await page.getByRole("button", { name: "検索に戻る" }).click();
+    expect(attempts).toBe(1);
+  });
+}

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, request } from "@/lib/api";
+import { suggestionGraph, type CitationSuggestions } from "./citationSuggestions";
 import type { CitationResult } from "./GraphCitationResults";
 
 export type CitationOrigin = { id: string; kb_id: string };
 type View =
   | { kind: "loading" }
-  | { kind: "failed"; reason: "offline" | "stale" | "manualFailed" | "unavailable" | "failed" }
+  | { kind: "failed"; reason: "offline" | "stale" | "manualFailed" | "suggestLimit" | "suggestFailed" | "unavailable" | "failed" }
   | { kind: "result"; data: CitationResult; question?: string };
 
 export function useGraphCitations(profileId: string | undefined, names: Map<string, string>, stale: () => void) {
@@ -14,7 +15,7 @@ export function useGraphCitations(profileId: string | undefined, names: Map<stri
   useEffect(() => () => active.current?.abort(), []);
 
   // 画面で確認した範囲を固定し、通信の失敗や再接続で自動送信しない。
-  async function open(origin: string | CitationOrigin) {
+  async function open(origin: string | CitationOrigin, suggest = false) {
     if (active.current || !profileId || !names.size) return;
     if (!navigator.onLine) {
       setView({ kind: "failed", reason: "offline" });
@@ -25,15 +26,18 @@ export function useGraphCitations(profileId: string | undefined, names: Map<stri
     setView({ kind: "loading" });
     const question = typeof origin === "string" ? origin : undefined;
     try {
-      const data = await request<CitationResult>("/api/graph/citations", {
+      const init = {
         method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           profile_id: profileId, kb_ids: [...names.keys()],
           ...(typeof origin === "string" ? { question, confirm_cost: true } : { kb_id: origin.kb_id, source_id: origin.id }),
         }),
-      }, { timeoutMs: 270_000 });
+      };
+      const data = suggest && typeof origin !== "string"
+        ? suggestionGraph(await request<CitationSuggestions>("/api/graph/citations/suggestions", init), origin, names)
+        : await request<CitationResult>("/api/graph/citations", init, { timeoutMs: 270_000 });
       if (controller.signal.aborted) return;
-      if (!data.sources.length || data.sources.some((source) => !source.kb_id || !names.has(source.kb_id))) {
+      if (!data?.sources.length || data.sources.some((source) => !source.kb_id || !names.has(source.kb_id))) {
         setView(question ? { kind: "failed", reason: "stale" } : undefined);
         stale();
         return;
@@ -46,7 +50,9 @@ export function useGraphCitations(profileId: string | undefined, names: Map<stri
         stale();
         return;
       }
-      setView({ kind: "failed", reason: !question ? "manualFailed" :
+      setView({ kind: "failed", reason: suggest
+        ? error instanceof ApiError && error.status === 422 ? "suggestLimit" : "suggestFailed"
+        : !question ? "manualFailed" :
         error instanceof ApiError && error.status === 422 ? "unavailable" : "failed" });
     } finally {
       active.current = null;

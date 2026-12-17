@@ -40,6 +40,7 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
+  onSuggest?: (source: { id: string; kb_id: string }) => void;
   onCite?: (source: { id: string; kb_id: string }) => void;
   scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   onEdit?: (item: GovernanceItem) => void;
@@ -50,7 +51,7 @@ type Props = {
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ onCite, start, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ onSuggest, onCite, start, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -227,6 +228,8 @@ export function GraphResults({ onCite, start, full, scope, onStale, answerLimit,
             profileId={profileId} evidence={e} onStale={() => onStale("references")} />}
           {onCite && tab === "evidence" && <Button size="sm" variant="secondary" icon={Network} disabled={busy}
             onClick={() => onCite(e)}>{t("graph.cite.open")}</Button>}
+          {onSuggest && tab === "evidence" && <Button size="sm" variant="secondary" wrap icon={Route} disabled={busy}
+            onClick={() => onSuggest(e)}>{t("graph.suggest.open")}</Button>}
           <GraphChatButton profileId={profileId} evidence={e} question={question} />
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
