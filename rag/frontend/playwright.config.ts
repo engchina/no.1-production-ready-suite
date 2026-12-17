@@ -1,3 +1,4 @@
+import "../../platform/scripts/e2e-impact/font-rendering";
 import { defineConfig, devices } from "@playwright/test";
 
 import { ciRetries, ciWorkers } from "../../platform/scripts/e2e-impact/ci-run";

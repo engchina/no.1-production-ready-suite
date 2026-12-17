@@ -613,6 +613,18 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify frontend exception changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node platform/scripts/check-frontend-exceptions.mjs "$BASE_SHA"
+
+      - name: Check visual approvals and report validation
+        run: |
+          node platform/scripts/check-layout-report.test.mjs
+          node platform/scripts/check-visual-approvals.mjs
 
       - name: Check docs
         run: python3 scripts/check-docs.py check
@@ -1395,6 +1407,32 @@ jobs:
           node ../../platform/scripts/frontend-rules.test.mjs rag/frontend
           npm --prefix ../../platform run lint:css
 
+      # 通常の影響分析では除いている夜間 spec から、配置と承認済み画像だけを選ぶ。
+      - name: Install browsers for layout checks
+        uses: ./.github/actions/playwright-browsers
+        with:
+          working-directory: rag/frontend
+
+      - name: Verify menu coverage, layout and screenshots
+        env:
+          E2E_NIGHTLY_ONLY: run
+          E2E_MOBILE_SCOPE: all
+          E2E_RETRIES: "0"
+          PLAYWRIGHT_WEB_SERVER: dev
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/layout-report.json
+        run: |
+          npx playwright test a11y.nightly.spec.ts graph-search.spec.ts knowledge-base-graph.spec.ts --grep '図の画像比較|SCREENS は|主操作は通知の置き場所|画像確認' --update-snapshots=none --retries=0 --reporter=line,json
+          node ../../platform/scripts/check-layout-report.mjs rag test-results/layout-report.json
+
+      - name: Upload layout failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rag-layout-evidence
+          path: rag/frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
       # e2e の spec・fixture・playwright.config.ts の型検査（tsconfig.e2e.json。Playwright は実行時に型を検査しない。#1591）。
       - name: Type check (e2e)
         run: npm run typecheck:e2e
@@ -1496,6 +1534,32 @@ jobs:
           node ../../platform/scripts/frontend-rules.test.mjs nl2sql/frontend
           npm --prefix ../../platform run lint:css
           node_modules/.bin/oxlint --deny-warnings
+
+      # 通常の影響分析では除いている夜間 spec から、配置と承認済み画像だけを選ぶ。
+      - name: Install browsers for layout checks
+        uses: ./.github/actions/playwright-browsers
+        with:
+          working-directory: nl2sql/frontend
+
+      - name: Verify menu coverage, layout and screenshots
+        env:
+          E2E_NIGHTLY_ONLY: run
+          E2E_MOBILE_SCOPE: all
+          E2E_RETRIES: "0"
+          PLAYWRIGHT_WEB_SERVER: dev
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/layout-report.json
+        run: |
+          npx playwright test a11y.nightly.spec.ts nl2sql-ontology-graph.spec.ts --grep '図の画像比較|SCREENS は|主操作は通知の置き場所|画像確認' --update-snapshots=none --retries=0 --reporter=line,json
+          node ../../platform/scripts/check-layout-report.mjs nl2sql test-results/layout-report.json
+
+      - name: Upload layout failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nl2sql-layout-evidence
+          path: nl2sql/frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
       # `tsc -p tsconfig.test.json`（tsconfig.json を extends し、src と tests を含む）で型検査してから node --test を実行する。
       - name: Logic tests
@@ -1739,6 +1803,32 @@ jobs:
           npm run lint
           node ../../platform/scripts/frontend-rules.test.mjs agent/frontend
           npm --prefix ../../platform run lint:css
+
+      # 通常の影響分析では除いている夜間 spec から、配置と承認済み画像だけを選ぶ。
+      - name: Install browsers for layout checks
+        uses: ./.github/actions/playwright-browsers
+        with:
+          working-directory: agent/frontend
+
+      - name: Verify menu coverage, layout and screenshots
+        env:
+          E2E_NIGHTLY_ONLY: run
+          E2E_MOBILE_SCOPE: all
+          E2E_RETRIES: "0"
+          PLAYWRIGHT_WEB_SERVER: dev
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/layout-report.json
+        run: |
+          npx playwright test a11y.nightly.spec.ts --grep 'SCREENS は|主操作は通知の置き場所|画像確認' --update-snapshots=none --retries=0 --reporter=line,json
+          node ../../platform/scripts/check-layout-report.mjs agent test-results/layout-report.json
+
+      - name: Upload layout failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-layout-evidence
+          path: agent/frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
       # e2e の spec・fixture・playwright.config.ts の型検査（tsconfig.e2e.json。Playwright は実行時に型を検査しない。#1591）。
       - name: Type check (e2e)
