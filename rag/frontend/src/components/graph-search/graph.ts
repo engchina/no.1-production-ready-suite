@@ -15,6 +15,7 @@ export type Result = {
   assessments?: Record<string, { status: "verified" | "unverified"; condition: Span | null }>;
   description_ranges?: Record<string, Span>;
   expandedDirection?: Direction;
+  preferNewEvidence?: boolean;
   fingerprints?: Record<string, string>; elapsed_ms?: number;
   nodes: Node[];
   edges: Edge[];
@@ -55,7 +56,7 @@ function quote(result: Result, item: Item, span?: Span) {
 export type Direction = "both" | "out" | "in";
 export type Search = { cursor?: string } & (
   | { op: "search"; alias_document_id?: string; mode: "question" | "entity" | "browse"; question: string; strategy: GraphRequestedStrategy }
-  | { op: "neighbors"; node_id: string; direction: Direction }
+  | { op: "neighbors"; node_id: string; direction: Direction; prefer_new_evidence?: true }
   | { op: "paths"; source_id: string; target_id: string; direction: Direction });
 
 export type Start = { select_ai_start_id: string; select_ai_start_token: string };
@@ -66,7 +67,8 @@ export function searchGraph(scope: Scope, { op, ...input }: Search, start?: Star
   const kb = "strategy" in input && input.strategy === "select_ai" ? scope.planKbId : scope.kbId;
   const profile = scope.profileId ? { profile_id: scope.profileId, kb_ids: kb ? [kb] : undefined } : {};
   const limits = { search: [2, 50], neighbors: [1, 20], paths: [4, 50] };
-  const [max_hops, limit] = limits[op];
+  const [defaultHops, limit] = limits[op];
+  const max_hops = "prefer_new_evidence" in input && input.prefer_new_evidence ? 2 : defaultHops;
   return request<Response>(`${base}/${op}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...profile, ...input, ...start, max_hops, limit }),
@@ -139,7 +141,7 @@ export function collapse(previous: Layers, id: string): Layers {
   return { base: previous.base, additions };
 }
 
-export function expand(previous: Layers, id: string, result: Result, direction?: Direction, cursor?: string): Layers {
+export function expand(previous: Layers, id: string, result: Result, direction?: Direction, cursor?: string, preferNewEvidence = false): Layers {
   const versions = new Map(result.nodes.map((node) => [node.kb_id, node.build_id]));
   if (result.partial || !result.nodes.some((node) => node.id === id)
     || combine(previous).nodes.some((node) => versions.has(node.kb_id) && versions.get(node.kb_id) !== node.build_id)) {
@@ -191,8 +193,8 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
   const base = refresh(previous.base);
   const additions = new Map([...previous.additions].map(([key, layer]) => [key, refresh(layer)]));
   const prior = additions.get(id);
-  const branch = { ...result, expandedDirection: direction };
-  if (cursor && prior?.next_cursor === cursor && prior.expandedDirection === direction) {
+  const branch = { ...result, expandedDirection: direction, preferNewEvidence };
+  if (cursor && prior?.next_cursor === cursor && prior.expandedDirection === direction && !!prior.preferNewEvidence === preferNewEvidence) {
     const merged = combine({ base: prior, additions: new Map([[id, result]]) });
     branch.nodes = merged.nodes;
     branch.edges = merged.edges;
@@ -207,7 +209,12 @@ export function expand(previous: Layers, id: string, result: Result, direction?:
     branch.paths = [...prior.paths, ...result.paths];
   }
   const next = { base, additions: new Map(additions).set(id, branch) };
-  if (combine(next).nodes.length > 300) return { base, additions, limitReached: true };
+  const visible = combine(next).nodes;
+  if (visible.length > 300) return { base, additions, limitReached: true };
+  if (prior) {
+    const reachable = new Set(visible.map((node) => node.id));
+    for (const parent of next.additions.keys()) if (!reachable.has(parent)) next.additions.delete(parent);
+  }
   return next;
 }
 

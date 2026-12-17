@@ -12,6 +12,26 @@ function result(...ids: string[]): Result {
 }
 
 describe("Graph の隣接の展開", () => {
+  it("展開方法を戻しても到達できなくなった枝と続きは復活しない", () => {
+    const first = expand({ base: result("a"), additions: new Map() }, "a", result("a", "b", "c"), "out", undefined, true);
+    const child = expand(first, "c", { ...result("c", "d"), next_cursor: "more" });
+    const short = expand(child, "a", result("a", "b"), "out");
+    expect(short.additions.has("c")).toBe(false);
+    const back = expand(short, "a", result("a", "b", "c"), "out", undefined, true);
+    expect(combine(back).nodes.map((n) => n.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("方向が同じでも隣接展開と原文優先の続きは混ぜない", () => {
+    const first = expand({ base: result("a"), additions: new Map() }, "a",
+      { ...result("a", "b"), next_cursor: "more" }, "out", undefined, true);
+    const next = expand(first, "a", result("a", "c"), "out", "more", true);
+    expect(combine(next).nodes.map((n) => n.id)).toEqual(["a", "b", "c"]);
+    expect(next.additions.get("a")?.preferNewEvidence).toBe(true);
+    const reset = expand(first, "a", result("a", "d"), "out", "more");
+    expect(combine(reset).nodes.map((n) => n.id)).toEqual(["a", "d"]);
+    expect(reset.additions.get("a")?.preferNewEvidence).toBe(false);
+  });
+
   it("折りたたむ枝の下だけにある展開を破棄し、再展開しても勝手に復元しない", () => {
     const layers = { base: result("a"), additions: new Map([["b", result("b", "c")], ["a", result("a", "b")]]) };
     expect(combine(layers).nodes.map((n) => n.id)).toEqual(["a", "b", "c"]);

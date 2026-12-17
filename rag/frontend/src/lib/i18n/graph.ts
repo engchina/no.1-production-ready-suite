@@ -153,6 +153,8 @@ export const graphJa = {
   "graph.subtitle": "検索・回答プロファイルの範囲で、エンティティのつながりと根拠の原文を調べます。",
   "graph.published": "公開中の Graph",
   "graph.publishedHint": "このナレッジベースで公開しているエンティティと関係を調べます。",
+  "graph.expandEvidence": "別の原文を優先して 2 段展開",
+  "graph.moreEvidence": "2 段展開の続きを表示",
   "graph.moreNeighbors": "隣接の続きを表示",
   "graph.pages": "検索結果のページ切り替え",
   "graph.title": "エンティティと関係",
