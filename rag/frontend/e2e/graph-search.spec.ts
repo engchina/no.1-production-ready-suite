@@ -1520,7 +1520,16 @@ test("Select AI に対応する対象がなければ案内しない", async ({ p
   await selectSearchAnswerProfile(page, "検索設定 A");
   await expect(page.locator("#graph-input")).toBeVisible();
   await page.locator("#graph-kb").click();
-  await expect(page.getByText(/Select AI/)).toHaveCount(0);
+  // 別製品の認証情報へのリンクとは分けて、検索画面とポータルの選択肢を確認する。
+  const main = page.getByRole("main");
+  await expect(main.locator("#graph-input")).toBeVisible();
+  await expect(main.getByText(/Select AI/)).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "ナレッジベース B" })).toBeVisible();
+  await expect(page.getByRole("option").filter({ hasText: /Select AI/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.locator("#graph-strategy").click();
+  await expect(page.getByRole("option", { name: /^自動/ })).toBeVisible();
+  await expect(page.getByRole("option").filter({ hasText: /Select AI/ })).toHaveCount(0);
 });
 
 test("訂正履歴の 51 件目と先頭を移動しても編集中の値は変えず、版が変われば伏せる", { tag: "@responsive" }, async ({ page }) => {
