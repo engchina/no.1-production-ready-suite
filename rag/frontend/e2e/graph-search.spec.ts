@@ -2410,3 +2410,115 @@ for (const inKnowledgeBase of [false, true]) {
     await expectNoPageOverflow(page);
   });
 }
+
+async function recommendSetup(page: Page, mode = "one") {
+  const { scenario } = await setupGraphSearch(page);
+  const candidates = ["A", "B"].map((key, i) => ({
+    source_id: "s_" + String(i + 1).repeat(64), kb_id: "kb-" + key,
+    heading: ["研修計画の作成", "研修計画の参照"][i],
+    text: ["企画部の担当者 A は研修計画を作成し、申請書を提出します。", "研修計画は月次報告を参照します。"][i],
+    entities: i ? ["研修計画", "月次報告"] : ["担当者 A", "研修計画"],
+    relations: i ? [["研修計画", "月次報告"]] : [["担当者 A", "研修計画"]],
+  }));
+  const ids = candidates.map((v) => v.source_id);
+  const previews: unknown[] = [];
+  const paid: unknown[] = [];
+  const manual: unknown[] = [];
+  const token = "synthetic-confirmation";
+  await page.route("**/api/graph/profiles/*/scope", (route) => route.fulfill({
+    json: apiEnvelope({ source_recommendation: mode !== "off", answer_limit: 2, knowledge_bases: scenario.kbs }),
+  }));
+  await page.route("**/api/graph/citations/recommend/preview", (route) => {
+    const body = route.request().postDataJSON();
+    previews.push(body);
+    return route.fulfill({ json: apiEnvelope({ token, model: "合成モデル", region: "合成リージョン", question: body.question,
+      candidates: mode === "stale" ? [{ ...candidates[0], text: "別の版" }, candidates[1]] : candidates }) });
+  });
+  await page.route("**/api/graph/citations/recommend", (route) => {
+    paid.push(route.request().postDataJSON());
+    if (mode === "error") return route.fulfill({ status: 503, json: apiEnvelope(null) });
+    return route.fulfill({ json: apiEnvelope({ source_ids: mode === "none" ? [] : mode === "multiple" ? ids : [ids[0]] }) });
+  });
+  await page.route("**/api/graph/citations", (route) => {
+    manual.push(route.request().postDataJSON());
+    return route.fulfill({ json: apiEnvelope({ ...preview, strategy: "manual", sources: citationSources }) });
+  });
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(page.getByRole("button", { name: "回答を作成", exact: true })).toBeVisible();
+  const open = page.getByRole("button", { name: "起点の提案", exact: true });
+  const sheet = page.getByRole("dialog", { name: "参照図の起点を探す" });
+  const check = sheet.getByRole("button", { name: "送信内容を確認" });
+  const confirm = sheet.getByRole("button", { name: "料金を確認して提案を依頼" });
+  const boxes = sheet.getByRole("checkbox");
+  async function select() {
+    await open.click();
+    await expect(check).toBeDisabled();
+    await expect(boxes).toHaveCount(2);
+    await boxes.first().check();
+    await boxes.last().check();
+  }
+  return { open, select, sheet, check, confirm, previews, paid, manual, ids, token };
+}
+
+for (const mode of ["one", "none", "multiple"]) {
+  test("起点の提案は確認後に一度だけ送り、原文は手動で選ぶ " + mode, { tag: "@responsive" }, async ({ page }) => {
+    const { select, sheet, check, confirm, previews, paid, manual, ids, token } = await recommendSetup(page, mode);
+    await select();
+    const question = "申請書の提出者は誰ですか";
+    await sheet.getByRole("textbox").fill(question);
+    await check.click();
+    await expect(confirm).toBeVisible();
+    await expect(sheet.getByText(/合成モデル.*合成リージョン/)).toBeVisible();
+    await expect(sheet.getByText(/関係の両端.*担当者 A/)).toBeVisible();
+    const body = { profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], source_ids: ids, question };
+    expect(previews).toEqual([body]);
+    expect(paid).toEqual([]);
+    await expectNoPageOverflow(page);
+    await confirm.click();
+    await expect(sheet.getByText(mode === "none" ? /候補はありません/ : mode === "multiple" ? /候補が複数/ : /候補が 1 件/)).toBeVisible();
+    expect(paid).toEqual([{ ...body, token, confirm_cost: true }]);
+    expect(manual).toEqual([]);
+    await sheet.getByRole("button", { name: "この原文から参照図を開く" }).last().click();
+    await expect(page.getByTestId("citation-graph")).toBeVisible();
+    await expect(page.getByText(question, { exact: true })).toBeVisible();
+    expect(manual).toEqual([{ profile_id: "p-A", kb_ids: ["kb-A", "kb-B"], kb_id: "kb-B", source_id: ids[1] }]);
+  });
+}
+
+test("起点の提案は無効な場合に表示しない", async ({ page }) => {
+  const { open } = await recommendSetup(page, "off");
+  await expect(open).toHaveCount(0);
+});
+
+test("起点の提案は原文が変わると破棄する", async ({ page }) => {
+  const { select, check, paid } = await recommendSetup(page, "stale");
+  await select();
+  await check.click();
+  await expect(page.getByText(/原文の版や閲覧範囲が変わった/)).toBeVisible();
+  expect(paid).toEqual([]);
+});
+
+test("起点の提案で編集、オフライン、失敗後に自動送信しない", async ({ page }) => {
+  const { select, check, sheet, confirm, paid } = await recommendSetup(page, "error");
+  await select();
+  await check.click();
+  await sheet.getByRole("button", { name: "質問と原文を選び直す" }).click();
+  await expect(confirm).toHaveCount(0);
+  await check.click();
+  await expect(confirm).toBeVisible();
+  await page.context().setOffline(true);
+  try {
+    await confirm.click();
+    await expect(sheet.getByText(/オフラインのため/)).toBeVisible();
+  } finally {
+    await page.context().setOffline(false);
+  }
+  expect(paid).toEqual([]);
+  await confirm.click();
+  await expect(sheet.getByText(/提案を取得できませんでした/)).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect(paid).toHaveLength(1);
+});

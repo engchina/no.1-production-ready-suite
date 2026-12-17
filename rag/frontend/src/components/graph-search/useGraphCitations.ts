@@ -15,7 +15,7 @@ export function useGraphCitations(profileId: string | undefined, names: Map<stri
   useEffect(() => () => active.current?.abort(), []);
 
   // 画面で確認した範囲を固定し、通信の失敗や再接続で自動送信しない。
-  async function open(origin: string | CitationOrigin, suggest = false) {
+  async function open(origin: string | CitationOrigin, suggest = false, manualQuestion?: string) {
     if (active.current || !profileId || !names.size) return;
     if (!navigator.onLine) {
       setView({ kind: "failed", reason: "offline" });
@@ -42,7 +42,7 @@ export function useGraphCitations(profileId: string | undefined, names: Map<stri
         stale();
         return;
       }
-      setView({ kind: "result", data, question });
+      setView({ kind: "result", data, question: question ?? manualQuestion });
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof ApiError && [401, 403, 404, 409].includes(error.status)) {
