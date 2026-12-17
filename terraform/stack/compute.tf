@@ -39,7 +39,7 @@ resource "oci_core_instance" "suite" {
   }
   display_name = var.instance_display_name
   instance_options {
-    are_legacy_imds_endpoints_disabled = "false"
+    are_legacy_imds_endpoints_disabled = true
   }
   metadata = {
     "user_data"           = local.cloud_init_user_data

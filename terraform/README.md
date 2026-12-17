@@ -774,6 +774,13 @@ project と policy は Terraform state の管理外です。stack の更新・�
 
 ### Compute・Nginx・HTTPS（3 製品で共通。#1316）
 
+主 Compute、踏み台、PAF はインスタンス・メタデータの取得に IMDSv2 だけを許可します。
+既存環境では、更新前に [OCI の移行手順](https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/gettingmetadata.htm) に従い、
+イメージ、エージェント、追加したスクリプトの対応を確認し、`InstanceMetadataRequests` メトリックで IMDSv1 の利用状況を調べてください。
+旧版への依存を解消してから、更新したスタックの plan で対象と差分を確認し、適用後に各インスタンスの設定を確認します。
+アプリケーションの更新だけでは既存の Compute の設定は変わりません。
+
+
 - 3 製品を入れる Compute は 1 台です（bastion の Compute は別。下の「bastion の Compute」）。既定は **4 OCPU / 32 GB / boot volume 200 GB**。RAG の CPU の parser（Docling）が最も多く使うので、
   文書の取込が多いときは OCPU とメモリを上げてください。
 - root の filesystem（`/`）は、最初の起動で boot volume いっぱいに広げます（#1984）。Oracle Linux 9 の image の root（LVM の
