@@ -110,9 +110,7 @@
     "date": "2026-12-17",
     "scope": "graph",
     "files": {
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "103f974cd1675bff2086f4296b1da4472b5b630ed2319018b66296807027e4b3",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-mobile-linux.png": "0eed686cf749e6d9422fdd3e98c691d8f0c1d2b3c6946147b86a9bb79917bdae",
-      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "c90b5a8140c43d751b14de5a6b51d6b6708d662cb89466e31e6b862bc0ed475c",
       "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-mobile-linux.png": "87ffa4e6f81ec5d4ecd94c9d4e767c3e0c93813fb01097526ca82b4c8853adb8"
     }
   },
@@ -136,6 +134,15 @@
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-mobile-375-linux.png": "b997ad49c51de89ebd7cec056e47a30dca58a602d1ba1b25099588cb2f010b58",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-desktop-linux.png": "c2404b71c3c063e2486ae93e44bcc884aa8ee5cc02715e3a7d17be642f031b10",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-mobile-375-linux.png": "e4b86b7d9f0b90d2a0c8eddf737df266ae60af6c9dab335a9507954b25352af1"
+    }
+  },
+  {
+    "issue": 6869,
+    "date": "2026-12-17",
+    "scope": "Graph 検索のデスクトップ表示（高精細描画）",
+    "files": {
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-light-desktop-linux.png": "57b9a8c2f5518d1842d8a499889e0388ea4a2926dcb2284c975164abddd2eb19",
+      "rag/frontend/e2e/graph-search.spec.ts-snapshots/graph-dark-desktop-linux.png": "3107ac55eef6a8cf5733540d32bc5ac6b4a11ce845714616ea6276bf99f629b7"
     }
   }
 ]

@@ -60,6 +60,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   console.log(checkContracts(records, sources.join("\n")));
   for (const dir of ["agent/frontend/e2e", "rag/frontend/e2e", "nl2sql/frontend/tests/e2e"]) {
     const spec = read(dir + "/a11y.nightly.spec.ts");
+    assert.ok(spec.includes("expect(await page.evaluate(inspectInteraction, name)).toEqual([])"), dir);
+    assert.ok(spec.includes("await checkKeyboard(page, name)"), dir);
+    assert.ok(spec.includes('await expect(page.getByRole("alertdialog")).toHaveCount(0)'), dir);
     assert.ok(spec.includes('expect.poll(() => page.evaluate(inspectButtonContract, name === "dialog")).toEqual([])'), dir);
   }
 }

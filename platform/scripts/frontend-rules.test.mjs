@@ -55,7 +55,11 @@ for (const scope of process.argv.slice(2)) {
     assert.deepEqual(await lint("export const f = (n: number) => n >= 3 && n <= 3 && Math.min(5, Math.max(0, n));"), []);
     if (scope !== "platform/packages/ui") {
       assert.deepEqual(await lint('export const View = () => <Button variant="secondary" size="sm" className="w-full text-left" />;'), []);
+      for (const props of ['iconOnly aria-label="更新"', 'iconOnly={false}', 'iconOnly aria-label={label}', 'iconOnly {...props}']) {
+        assert.deepEqual(await lint(`export const View = () => <Button ${props} />;`), []);
+      }
       for (const props of [
+        'iconOnly', 'iconOnly={true} aria-label="  "', 'iconOnly aria-label={null}', 'iconOnly aria-label={undefined}',
         'className="border-4 border-dashed"', 'className="bg-red-500"', 'className="text-danger-fg"',
         'className={cn("gap-2", selected && "hover:bg-danger-emphasis")}', 'className="rounded-none"',
         'style={{ borderStyle: "dashed" }}', 'style={{ color: "red" }}',

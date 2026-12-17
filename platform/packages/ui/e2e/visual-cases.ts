@@ -27,6 +27,8 @@ export async function stabilizeGraph(root: Element, integralScale = false) {
     height(): number;
     viewport(options: { zoom: number; pan: { x: number; y: number } }): void;
     forceRender(): void;
+    on(event: "render", fn: () => void): void;
+    off(event: "render", fn: () => void): void;
   };
   const host = root.firstElementChild as HTMLElement & { _cyreg?: { cy: Core } };
   const cy = host?._cyreg?.cy;
@@ -48,7 +50,22 @@ export async function stabilizeGraph(root: Element, integralScale = false) {
   cy.viewport({ zoom, pan: { x: (cy.width() - width * zoom) / 2, y: (cy.height() - height * zoom) / 2 } });
   // 固定前の自動配置に由来する線の迂回情報を、ドラッグ完了時と同じ処理で更新する。
   nodes[0].emit("dragfree");
-  cy.forceRender();
+  // DOM の寸法が同じでも拡縮後のテクスチャは複数フレームに分けて描き直される。
+  // 初回描画を確認し、描画が止まるまで待つ。期待画像は待機条件に使わない。
+  const start = performance.now();
+  let renderedAt = 0;
+  const onRender = () => { renderedAt = performance.now(); };
+  cy.on("render", onRender);
+  try {
+    cy.forceRender();
+    while (performance.now() - start < 5000) {
+      await new Promise(requestAnimationFrame);
+      if (renderedAt && performance.now() - renderedAt >= 550) return;
+    }
+    throw new Error("図の描画が安定しません");
+  } finally {
+    cy.off("render", onRender);
+  }
 }
 
 // 初回の拡縮や遅延した再配置が終わるまで待つ。停止しなければ検査を失敗させる。
