@@ -43,6 +43,7 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
     settings = Mock(
         rag_chat_enabled=True,
         graph_recommend_hourly_calls=2,
+        graph_recommend_low_effort_model="",
         graph_credential_name="test_cred",
         app_service_token_secret="k" * 64,
         db_read_timeout_seconds=30,
@@ -386,3 +387,27 @@ def test_database_failure_does_not_retry(
     case.reserve.assert_called_once()
     assert case.generate.call_count == int(stage == "revalidation")
     assert [r.args for r in caplog.records if r.name == rec.__name__] == [(stage,)]
+
+
+@pytest.mark.parametrize("configured", ["", "other", "test", "test-v2"])
+def test_effort_only_for_configured_generation_model(case: Mock, configured: str) -> None:
+    case.settings.graph_recommend_low_effort_model = configured
+    response = case.client.post(URL, json=confirmed(case))
+    assert response.status_code == 200
+    case.generate.assert_called_once()
+    params = json.loads(case.generate.call_args.args[2]["params"])
+    assert params["model"] == "test"
+    expected: dict[str, Any] = {"maxTokens": 1400}
+    if configured == "test":
+        expected["reasoningEffort"] = "LOW"
+    assert params["chatRequest"] == expected
+
+
+@pytest.mark.parametrize("before,after", [("", "test"), ("test", "")])
+def test_effort_change_requires_preview(case: Mock, before: str, after: str) -> None:
+    case.settings.graph_recommend_low_effort_model = before
+    body = confirmed(case)
+    case.settings.graph_recommend_low_effort_model = after
+    assert case.client.post(URL, json=body).status_code == 409
+    case.reserve.assert_not_called()
+    case.generate.assert_not_called()
