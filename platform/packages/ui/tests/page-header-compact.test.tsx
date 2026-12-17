@@ -72,6 +72,15 @@ describe("PageHeader（lg 未満）", () => {
     expect(buttonTexts()).toEqual(["その他の操作", "保存"]);
   });
 
+  it("狭い画面のメニューでは危険操作の直前だけに区切りを置く", () => {
+    const remove: PageHeaderAction = { id: "remove", kind: "danger", label: "削除", onClick: noop };
+    act(() => root.render(<PageHeader title="操作" actions={[save, remove, reload, back]} />));
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="page-actions-more"]')!.click());
+    const items = document.querySelectorAll('[role="menu"] [role="menuitem"], [role="menu"] [role="separator"]');
+    expect(Array.from(items, (item) => item.getAttribute("role"))).toEqual(["menuitem", "menuitem", "separator", "menuitem"]);
+    expect(items[3].textContent).toBe("削除");
+  });
+
   it("actionsLabel を渡さなければ既定の「ページ操作」を足す", () => {
     act(() => root.render(<PageHeader title="検索・回答プロファイル" actions={[back, reload, save]} />));
     const trigger = host.querySelector('[data-testid="page-actions-more"]') as HTMLButtonElement;

@@ -1,5 +1,6 @@
 import { inspectButtonContract } from "../../../platform/packages/ui/e2e/button-contract";
 import { checkPageContract } from "../../../platform/packages/ui/e2e/page-contract";
+import { checkAccountTabs, checkFieldLayout, checkMedia, menuSurface } from "../../../platform/packages/ui/e2e/accessibility-contract";
 import { checkKeyboard, inspectInteraction } from "../../../platform/packages/ui/e2e/interaction-contract";
 import { visualCases, visualOptions, visualViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import { measureHorizontalOverflow, measureShellHiddenOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
@@ -272,13 +273,17 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
           const file = `${name}-${theme}.png`;
           if (name === "navigation") {
             await expect(await openSidebarNav(page)).toHaveScreenshot(file, visualOptions);
+            await checkMedia(page, name, theme, "");
             return;
           }
+          let menu = "";
           if (name === "dialog" || name === "list") {
             const actions = page.getByTestId(/^api-key-row-actions-.+-trigger$/).first();
             await expect(actions).toBeVisible();
             if (name === "dialog") {
               await actions.click();
+              await expect(page.getByRole("menu")).toBeVisible();
+              menu = await page.evaluate(menuSurface);
               await page.getByRole("menuitem", { name: "削除" }).click();
               await expect(page.getByRole("alertdialog")).toBeVisible();
             }
@@ -288,6 +293,7 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
           expect(await page.evaluate(inspectInteraction, name)).toEqual([]);
           await expect(page).toHaveScreenshot(file, visualOptions);
           await checkPageContract(page, name, "Agent", isMobile);
+          if (name !== "chat") await checkMedia(page, name, theme, menu);
           await checkKeyboard(page, name);
           if (name === "dialog") {
             await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -332,7 +338,9 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
   for (const screen of [...SCREENS, ...NON_NAV_SCREENS]) {
     test(`${screen.path} の主操作は通知の置き場所と重ならない`, { tag: "@responsive" }, async ({ page, mockApi }) => {
       await openScreen(page, mockApi, screen, "light");
+      await checkFieldLayout(page);
       await expectMainActionsClearOfToast(page);
+      if (screen.path === "/account?tab=password") await checkAccountTabs(page);
     });
   }
 });
