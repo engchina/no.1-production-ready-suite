@@ -1,4 +1,9 @@
 export const graphJa = {
+  "graph.refs.open": "原文から参照先を探す",
+  "graph.refs.lookup": "候補を表示",
+  "graph.refs.summary": "この起点の候補 {count} 件 · 原文内の未解決 {unresolved} 件、複数該当 {ambiguous} 件、登録済み {existing} 件",
+  "graph.refs.quote": "参照箇所「{text}」",
+  "graph.refs.choose": "この参照先で追加内容を確認",
   "graph.cite.limit": "参照図を開くには、対象のナレッジベースを絞ってください。",
   "graph.cite.open": "この原文から参照図を開く",
   "graph.cite.strategy": "原文の参照図（Select AI）",

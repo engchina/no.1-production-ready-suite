@@ -630,7 +630,7 @@ test("識別子が一致しても両方の所属先と根拠を残す", { tag: "
   await expectNoPageOverflow(page);
 });
 
-async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" | "missing" | "conflict" | "empty" | "self" | "undirected" = "manual") {
+async function setupEdge(page: Page, mode: "references" | "manual" | "automatic" | "entities" | "missing" | "conflict" | "empty" | "self" | "undirected" = "manual") {
   await setupGraphSearch(page);
   const writes: Record<string, unknown>[] = [];
   const proof = "s_" + "a".repeat(64);
@@ -647,6 +647,7 @@ async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" |
       item_id: post ? "e1" : "n0", kind: post ? "edge" : "node", build_id: "build-a", revision: writes.length, publication,
       draft: null, published: null, history: [], types: [], entities_only: mode === "entities",
       manual: post, requires_proof: post && writes.at(-1)?.defer_proof === true, source_label: "企画部", target_label: "月次報告", relation_label: "承認",
+      reference_suggestions: mode === "references",
       relation_choices: mode === "empty" ? [] : mode === "self" ? [{ label: "企画部", item_id: "n0", excerpt: "" }] : [
         { label: "月次報告", item_id: target, excerpt: "合成データの報告書", allowed_type_ids: mode === "automatic" ? [] : ["approve"] },
         { label: "対象外の組織", item_id: "n_" + "c".repeat(64), excerpt: "ほかの組織", allowed_type_ids: [] },
@@ -686,6 +687,47 @@ async function setupEdge(page: Page, mode: "manual" | "automatic" | "entities" |
   }
   return { root, dialog, add, review, writes, text, fill, target, proof, publication };
 }
+
+test("直接参照の候補は起点で絞り、個別の確認後にだけ保存する", { tag: "@responsive" }, async ({ page }) => {
+  const { dialog, add, writes, proof, target } = await setupEdge(page, "references");
+  const lookups: unknown[] = [];
+  await page.route("**/governance/reference-suggestions", (route) => {
+    lookups.push(route.request().postDataJSON());
+    const entry = { source: "n0", source_id: proof, target, target_source_id: "s_" + "b".repeat(64),
+      target_title: "月次報告", target_text: "報告書は毎月提出します。", quote: "月次報告" };
+    return route.fulfill({ json: apiEnvelope({ items: [entry, { ...entry, source: "other", target_title: "別の起点" }],
+      unresolved: 1, ambiguous: 0, existing: 0 }) });
+  });
+  await add.click();
+  await dialog.getByRole("button", { name: "原文から参照先を探す" }).click();
+  const lookup = dialog.getByRole("button", { name: "候補を表示" });
+  await expect(lookup).toBeDisabled();
+  await dialog.locator("#reference-proof").click();
+  await page.getByRole("option", { name: /企画部は月次報告/ }).click();
+  await dialog.locator("#reference-kind").click();
+  await page.getByRole("option", { name: "承認" }).click();
+  await lookup.click();
+  const choose = dialog.getByRole("button", { name: "この参照先で追加内容を確認" });
+  await expect(choose).toHaveCount(1);
+  await expect(dialog).not.toContainText("別の起点");
+  expect(lookups).toEqual([{ build_id: "build-a", source_id: proof, type_id: "approve" }]);
+  await expectNoPageOverflow(page);
+  await dialog.locator("#reference-kind").click();
+  await page.getByRole("option", { name: "包含" }).click();
+  await expect(choose).toHaveCount(0);
+  await dialog.locator("#reference-kind").click();
+  await page.getByRole("option", { name: "承認" }).click();
+  await lookup.click();
+  await choose.click();
+  await expect(dialog).toContainText("報告書は毎月提出します。");
+  await expect(dialog).not.toContainText("合成データの報告書");
+  await expect(dialog).toContainText("企画部 → 承認 → 月次報告");
+  expect(writes).toEqual([]);
+  await dialog.getByRole("button", { name: "下書きに保存" }).click();
+  await expect(dialog.getByText(/下書きを保存しました/)).toBeVisible();
+  expect(writes).toEqual([{ build_id: "build-a", source: "n0", target, source_id: proof, type_id: "approve",
+    expected_publication: "manual", confirmed: true }]);
+});
 
 for (const mode of ["manual", "automatic"] as const) {
   test("手動の関係を両端と原文を確かめて保存する " + mode, { tag: "@responsive" }, async ({ page }) => {
