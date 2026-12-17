@@ -5007,7 +5007,22 @@ def _stored_child(
     if location := _sheet_location(chunk.metadata):
         # 表計算の根拠の場所(#1221)。回答の本文の出典を「シート・セル範囲」にする(#1224)。
         metadata["sheet_location"] = location
+    # 保存済みの任意の文字列を出典の別表記として渡さない。
+    metadata.pop("xml_tree_position", None)
     if xml_tree_location := _xml_tree_location_labels(chunk.metadata):
+        if (
+            xml_tree_location[0] == xml_tree_location[1]
+            and chunk.metadata.get("source_parser") == "xml_tree_json"
+            and chunk.metadata.get("xml_tree_unit_kind") == "paragraph"
+        ):
+            metadata["xml_tree_position"] = {
+                key: chunk.metadata.get(key)
+                for key in (
+                    "xml_tree_parent_num",
+                    "xml_tree_paragraph_num",
+                    "xml_tree_label_aliases",
+                )
+            }
         # XML ツリー JSON の段落の根拠(#2024)。回答の本文の出典を引用ラベルにする(ページの
         # 無い原本なので「p.1」にしない)。親(単位)の場所は単位のラベル。
         metadata["location_label"], metadata["parent_location_label"] = xml_tree_location

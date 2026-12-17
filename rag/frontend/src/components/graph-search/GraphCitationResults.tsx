@@ -1,0 +1,154 @@
+import {
+  Banner, Button, Card, ListScrollRegion, resolveContentLang, SideSheet, TabPanel, Tabs, useMediaQuery,
+} from "@production-ready/ui";
+import { GraphExplorer, graphRoleColors } from "@production-ready/ui/graph-explorer";
+import { ArrowLeft, List, Network, PanelRightOpen, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { explorerLabels, layoutLabels } from "@/components/graph-labels";
+import { t } from "@/lib/i18n";
+
+export type CitationResult = {
+  strategy: "manual" | "select_ai";
+  sources: { kb_id?: string | null; index: number; file_name: string | null; section_path: string | null; text: string }[];
+  edges: { source: number; target: number; label: string }[];
+  unresolved: { source: number; label: string }[];
+  truncated: boolean;
+};
+
+type Props = { data: CitationResult; names: Map<string, string>; full: boolean; onBack: () => void };
+
+const labels = explorerLabels(t("graph.citationResult.title"));
+const nodeKinds = [
+  { id: "origin", label: t("graph.citationResult.origin"), size: 48, ...graphRoleColors.primary },
+  { id: "linked", label: t("graph.citationResult.linked"), size: 40, ...graphRoleColors.detail },
+];
+const edgeKinds = [{ id: "reference", label: t("graph.citationResult.reference"), labelled: false }];
+const number = (index: number) => t("graph.references.number", { number: index + 1 });
+
+function citationGraph(data: CitationResult, names: Map<string, string>) {
+  // 同じ文書・節に複数の原文があっても、応答内の番号で区別する。
+  const nodes = data.sources.map(({ kb_id, index, file_name, section_path, text }) => {
+    const kb = kb_id ? names.get(kb_id) || kb_id : "";
+    const heading = [kb, file_name, section_path].filter(Boolean).join(" · ");
+    const label = [number(index), kb].filter(Boolean).join(" ");
+    return {
+      id: String(index), kind: index === 0 ? "origin" : "linked", index, heading, text,
+      label: label.length > 36 ? Array.from(label).slice(0, 35).join("") + "…" : label,
+      title: [number(index), heading].filter(Boolean).join(" · "),
+    };
+  });
+  const edges = data.edges.map(({ source, target, label }, index) => ({
+    id: "edge-" + index, source: String(source), target: String(target), kind: "reference",
+    title: t("graph.references.step", { source: number(source), target: number(target), label }),
+  }));
+  return { nodes, edges };
+}
+
+export function GraphCitationResults({ data, names, full, onBack }: Props) {
+  const narrow = useMediaQuery("(max-width: 64rem)");
+  const [view, setView] = useState("graph");
+  const [selected, setSelected] = useState<string[]>(["0"]);
+  const [inspector, setInspector] = useState(true);
+  const [sheet, setSheet] = useState(false);
+  const [tab, setTab] = useState("original");
+  const { nodes, edges } = useMemo(() => citationGraph(data, names), [data, names]);
+  const edge = edges.find((item) => item.id === selected[0]);
+  const originals = (edge ? [edge.source, edge.target] : selected)
+    .flatMap((id) => nodes.filter((node) => node.id === id));
+  const open = !narrow && inspector;
+  const fill = full && view === "list";
+  const column = fill ? "flex min-h-0 flex-1 flex-col" : "";
+  const region = fill ? "min-h-36 flex-1 max-h-none md:max-h-none" : undefined;
+  function choose(ids: string[]) {
+    setSelected(ids);
+    if (ids.length) {
+      setTab("original");
+      setInspector(true);
+      if (narrow) setSheet(true);
+    }
+  }
+
+  const detail = <>
+    <Tabs idPrefix="citation-detail" ariaLabel={t("graph.details")} value={tab} onChange={setTab} items={[
+      { id: "original", label: t("graph.citationResult.original") },
+      { id: "relations", label: t("graph.relations"), count: edges.length },
+    ]} />
+    <div key={JSON.stringify([tab, selected])} className="min-h-0 flex-1 overflow-auto p-3 text-sm [overflow-wrap:anywhere]">
+      <TabPanel idPrefix="citation-detail" id="original" value={tab} className="space-y-3">
+        {edge && <strong>{edge.title}</strong>}
+        {!originals.length && <p className="text-fg-muted">{t("graph.choose")}</p>}
+        {originals.map((item) => <article key={item.id} className="space-y-2 border-b border-border pb-3 last:border-0">
+          <strong>{item.index === 0 ? t("graph.references.start", { name: number(0) }) : number(item.index)}</strong>
+          <p lang={resolveContentLang(undefined, item.heading)} className="text-xs text-fg-muted">{item.heading}</p>
+          <p lang={resolveContentLang(undefined, item.text)} className="whitespace-pre-wrap leading-relaxed">{item.text}</p>
+        </article>)}
+      </TabPanel>
+      <TabPanel idPrefix="citation-detail" id="relations" value={tab} className="space-y-2">
+        {edges.map((item) => <Button type="button" key={item.id} variant="ghost" data-surface-tint-hover="neutral"
+          wrap className="w-full justify-start whitespace-normal text-left" onClick={() => choose([item.id])}>
+          {item.title}
+        </Button>)}
+        {data.unresolved.map(({ source, label }, index) => <p key={index} className="text-fg-muted">
+          {t("graph.references.unresolved", { source: number(source), label })}
+        </p>)}
+        {!edges.length && !data.unresolved.length && !data.truncated && <p>{t("graph.references.empty")}</p>}
+        {data.truncated && <p>{t("graph.citationResult.truncated")}</p>}
+      </TabPanel>
+    </div>
+  </>;
+
+  return <Card className={`min-w-0 overflow-hidden ${column}`}>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border px-3">
+      <Tabs idPrefix="citation-results" ariaLabel={t("graph.citationResult.title")} value={view} onChange={setView} items={[
+        { id: "graph", label: t("wiki.search.graph"), icon: Network },
+        { id: "list", label: t("wiki.search.list"), icon: List, count: nodes.length },
+      ]} />
+      <div className="ml-auto flex items-center gap-1">
+        {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
+          onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
+        <Button type="button" variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>{t("graph.citationResult.back")}</Button>
+      </div>
+    </div>
+    <div className={`pr-graph-workspace grid min-h-0 min-w-0 flex-1 overflow-auto ${fill ? "grid-rows-1" : ""} ${open ? "grid-cols-[minmax(0,1fr)_22rem]" : "grid-cols-1"}`}>
+      <div className={`min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+          <span>{t("graph.citationResult.stats", { sources: nodes.length, edges: edges.length })}</span>
+          <span>{t(`graph.citationResult.${data.strategy}`)}</span>
+          {!!data.unresolved.length && <Button type="button" variant="secondary" size="sm" onClick={() => {
+            setTab("relations");
+            if (narrow) setSheet(true);
+            else setInspector(true);
+          }}>{t("graph.citationResult.unresolved", { count: data.unresolved.length })}</Button>}
+        </div>
+        {data.truncated && <Banner severity="warning" title={t("graph.citationResult.truncated")} />}
+        <TabPanel idPrefix="citation-results" id="graph" value={view} keepMounted>
+          <GraphExplorer testId="citation-graph" nodes={nodes} edges={edges} nodeKinds={nodeKinds} edgeKinds={edgeKinds}
+            layouts={{ labels: layoutLabels, defaultMode: "hierarchy" }} labels={labels}
+            selectedIds={selected} onSelectionChange={choose} onOpen={(id) => choose([id])} />
+        </TabPanel>
+        <TabPanel idPrefix="citation-results" id="list" value={view} className={column}>
+          <ListScrollRegion size="card" label={t("wiki.search.list")} className={region}>
+            {nodes.map((item) => <article key={item.id} className="space-y-1 border-b border-border p-3 text-sm [overflow-wrap:anywhere]">
+              <Button type="button" variant="ghost" data-surface-tint-hover="neutral" wrap
+                className="w-full justify-start whitespace-normal text-left" onClick={() => choose([item.id])}>
+                <span className="min-w-0">{item.index === 0 ? t("graph.references.start", { name: number(0) }) : number(item.index)}
+                  <span lang={resolveContentLang(undefined, item.heading)} className="block text-xs font-normal text-fg-muted">{item.heading}</span>
+                </span>
+              </Button>
+              <p lang={resolveContentLang(undefined, item.text)} className="whitespace-pre-wrap leading-relaxed">{item.text}</p>
+            </article>)}
+          </ListScrollRegion>
+        </TabPanel>
+      </div>
+      {open && <aside className={`pr-graph-inspector border-l border-border ${view === "graph" || fill ? "" : "min-h-72 max-h-[75dvh]"}`} aria-label={t("graph.details")}>
+        <div className="flex items-center justify-between border-b border-border px-3 py-1">
+          <strong className="text-sm">{t("graph.details")}</strong>
+          <Button size="sm" variant="ghost" iconOnly icon={X} aria-label={t("wiki.search.closeDetail")} onClick={() => setInspector(false)} />
+        </div>
+        {detail}
+      </aside>}
+    </div>
+    {narrow && <SideSheet inGraphScreen side="bottom" title={t("graph.details")} closeLabel={t("wiki.search.closeDetail")}
+      open={sheet} onClose={() => setSheet(false)} initialFocus="dialog">{sheet && detail}</SideSheet>}
+  </Card>;
+}
