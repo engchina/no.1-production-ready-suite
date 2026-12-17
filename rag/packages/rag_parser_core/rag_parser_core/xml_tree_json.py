@@ -629,6 +629,30 @@ def _paragraph_lines(paragraph: object) -> tuple[list[str], bool]:
     return lines, has_table
 
 
+def paragraph_location_alias(location: object, metadata: Mapping[str, object]) -> str | None:
+    """単一段落の略記に対応する、番号から再現できた位置だけを返す。"""
+    aliases = metadata.get("xml_tree_label_aliases")
+    if not isinstance(aliases, str):
+        return None
+    labels = []
+    for key, tag in (("xml_tree_parent_num", "Article"), ("xml_tree_paragraph_num", "Paragraph")):
+        num = metadata.get(key)
+        if not isinstance(num, str) or not all(part.isdecimal() for part in num.split("_")):
+            return None
+        try:
+            label = numbered_label(num, _unit_suffix(tag), arabic=True)
+        except ValueError:
+            return None
+        if not label:
+            return None
+        labels.append(label)
+    parent, paragraph = labels
+    if location != parent:
+        return None
+    full = parent + paragraph
+    return full if full in aliases.splitlines() else None
+
+
 def _paragraph_label(
     parent_label: str,
     parent_label_arabic: str,

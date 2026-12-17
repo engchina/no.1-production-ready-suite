@@ -222,3 +222,27 @@ def test_children_do_not_repeat_the_wiki_relations_of_their_block():
         "wiki_relations": [relation],
         "children": [{"wiki_relations": [other]}],
     }
+
+
+def test_final_prompt_never_copies_unverified_location_strings():
+    record = make_record(1, ["分類"])
+    record.metadata.update(
+        location_label="第2条",
+        paragraph_location_alias="任意の位置情報",
+        xml_tree_position={
+            "xml_tree_parent_num": "2",
+            "xml_tree_paragraph_num": "1",
+            "xml_tree_label_aliases": "任意の位置情報",
+        },
+    )
+    ctx = AnswerContext(records=[record], text=record.text)
+    spans = _grounded_spans("説明", ctx, (), None)
+    prompt = _grounded_prompt("説明", spans, ctx, (), None, None)
+    assert "任意の位置情報" not in prompt
+    assert "paragraph_location_alias" not in prompt
+    record.metadata["xml_tree_position"]["xml_tree_label_aliases"] += "\n第2条第1項"
+    spans = _grounded_spans("説明", ctx, (), None)
+    prompt = _grounded_prompt("説明", spans, ctx, (), None, None)
+    assert "任意の位置情報" not in prompt
+    assert prompt.count("第2条第1項") == 1
+    assert spans[0]["text"] == record.text

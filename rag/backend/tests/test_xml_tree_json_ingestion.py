@@ -322,3 +322,70 @@ def test_enqueue_guard_blocks_json_with_docling() -> None:
             IngestionJobPhase.PREPROCESS,
         )
     )
+
+
+def test_answer_source_preserves_verified_paragraph_location_only_once() -> None:
+    from rag_engine.retrieval.source_context import prompt_source_context_text, source_context
+
+    from app.rag.answer_engine import _SearchState, _stored_parents
+
+    chunks = build_parent_child_chunks(_extraction(), source_name="sample.json")
+    for label, expected in (
+        ("第1条", "第1条第1項"),
+        ("第7条の2", "第7条の2第1項"),
+        ("第7条第1項", None),
+    ):
+        original = next(c for c in chunks if c.metadata["xml_tree_label_arabic"] == label)
+        chunk = RetrievedChunk(
+            document_id="doc-1",
+            chunk_id="chunk-1",
+            text=original.text,
+            score=1,
+            file_name="sample.json",
+            metadata=original.metadata,
+        )
+        child = _stored_child(chunk, rrf_score=0)
+        assert child.text == original.text
+        assert child.metadata["location_label"] == label
+        assert source_context(child).get("paragraph_location_alias") == expected
+        state = _SearchState()
+        state.chunks[chunk.chunk_id] = chunk
+        (parent,) = _stored_parents([child], state)
+        context = source_context(parent)
+        context["children"] = [source_context(child)]
+        shown = prompt_source_context_text(context)
+        assert shown.count("paragraph_location_alias") == int(expected is not None)
+        if expected:
+            assert shown.count(expected) == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"source_parser": "other"},
+        {"xml_tree_label_aliases": "信頼できない別名"},
+        {"xml_tree_label_aliases": "第1条第2項"},
+        {"xml_tree_parent_num": "2"},
+        {"xml_tree_paragraph_num": "1:9"},
+        {"xml_tree_paragraph_num": None},
+        {"xml_tree_parent_label_arabic": "第3条"},
+    ],
+)
+def test_answer_omits_unverified_location_alias(change: dict[str, object]) -> None:
+    from rag_engine.retrieval.source_context import source_context
+
+    chunks = build_parent_child_chunks(_extraction(), source_name="sample.json")
+    original = next(c for c in chunks if c.metadata["xml_tree_label_arabic"] == "第1条")
+    chunk = RetrievedChunk(
+        document_id="doc-1",
+        chunk_id="chunk-1",
+        text=original.text,
+        score=1,
+        file_name="sample.json",
+        metadata={
+            **original.metadata,
+            **change,
+            "engine_metadata_json": '{"paragraph_location_alias":"信頼できない別名"}',
+        },
+    )
+    assert "paragraph_location_alias" not in source_context(_stored_child(chunk, rrf_score=0))
