@@ -115,6 +115,16 @@
 .graph-point-node .react-flow__handle-right { right: calc(50% - var(--point-size) / 2); }
 .graph-point-node .react-flow__handle-top { top: calc(50% - var(--point-size) / 2); }
 .graph-point-node .react-flow__handle-bottom { bottom: calc(50% - var(--point-size) / 2); }
+/* ダークでは非選択のカードや点の説明まで半透明にしない。選択は枠で示す。 */
+:root, [data-theme] { --graph-label-opacity: initial; }
+[data-theme="dark"], :root.dark { --graph-label-opacity: 1; }
+@media (prefers-color-scheme: dark) {
+  [data-theme="auto"] { --graph-label-opacity: 1; }
+}
+[data-graph-dimmed] { opacity: var(--graph-label-opacity, 0.35); }
+.graph-card-secondary { opacity: var(--graph-label-opacity, 0.7); }
+.graph-card-stat { opacity: var(--graph-label-opacity, 0.75); }
+
 .graph-overview-node { display: none; }
 [data-graph-overview] [data-graph-detail-only] { visibility: hidden; }
 [data-graph-overview] [data-graph-card] {

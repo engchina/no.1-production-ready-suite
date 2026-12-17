@@ -221,11 +221,11 @@ describe("tokens CSS", () => {
     };
     const tintBlock = colors.match(/\[data-surface-tint\] \{([^}]*)\}/)?.[1] ?? "";
 
-    it("暗い面で見出し・本文・補足・入力例は 4.5:1、操作の輪郭は 3:1 を保つ", () => {
+    it("暗い面で見出し・本文・補足・入力例は 7:1、操作の輪郭は 3:1 を保つ", () => {
       const dark = (role: string) => rgb(lightDark(colors, "color-" + role).dark);
       for (const bg of ["canvas", "surface", "surface-sunken", "surface-raised", "surface-overlay"]) {
         for (const fg of ["fg-heading", "fg", "fg-secondary", "fg-placeholder", "fg-muted"]) {
-          expect(contrast(dark(fg), dark(bg)), fg + " on " + bg).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(dark(fg), dark(bg)), fg + " on " + bg).toBeGreaterThanOrEqual(7);
         }
       }
       for (const bg of ["surface", "surface-sunken", "surface-raised"]) {
@@ -246,7 +246,9 @@ describe("tokens CSS", () => {
       const sidebar = (key: string) => rgb(direct?.match(new RegExp("--" + key + ":\\s*var\\(--([\\w-]+)\\)"))?.[1] ?? "");
       expect(contrast(sidebar("sidebar-indicator"), sidebar("color-sidebar"))).toBeGreaterThanOrEqual(3);
       expect(contrast(sidebar("sidebar-current"), sidebar("sidebar-accent"))).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(sidebar("sidebar-secondary"), sidebar("color-sidebar"))).toBeGreaterThanOrEqual(4.5);
+      for (const fg of ["sidebar-secondary", "sidebar-muted", "sidebar-fg"]) {
+        expect(contrast(sidebar(fg), sidebar("color-sidebar"))).toBeGreaterThanOrEqual(7);
+      }
     });
 
     // 淡い面の地。ライトのアクセントだけは強調色と面を混ぜる。ダークは選択とホバーの専用色を使う。
@@ -295,7 +297,7 @@ describe("tokens CSS", () => {
     const toneOf = (surface: Surface) => (surface === "surface-hover" ? "neutral" : surface.split("-")[0]);
 
     it("[data-surface-tint] は副次・アクセントの文字を深くし、他の系統の success / warning を深い値にする", () => {
-      expect(tintBlock).toMatch(/--color-fg-muted:\s*light-dark\(var\(--neutral-650\), var\(--neutral-360\)\);/);
+      expect(tintBlock).toMatch(/--color-fg-muted:\s*light-dark\(var\(--neutral-650\), var\(--neutral-240\)\);/);
       expect(tintBlock).toMatch(/--color-accent-fg:\s*var\(--color-accent-fg-strong\);/);
       expect(colors).toMatch(/--color-accent-fg-strong:\s*light-dark\(var\(--blue-650\), var\(--blue-235\)\);/);
       expect(colors).toMatch(

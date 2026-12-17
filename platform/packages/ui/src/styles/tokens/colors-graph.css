@@ -12,7 +12,7 @@
   --color-graph-sql:     light-dark(#e2e8f0, #303b4b);
   --color-graph-term:    light-dark(#ccfbf1, #194a50);
   --color-graph-default: light-dark(#f8fafc, #303b4b);
-  --color-graph-fg:      light-dark(#0f172a, #e1e9f2);
+  --color-graph-fg:      light-dark(#0f172a, var(--neutral-65));
   --color-graph-line:    light-dark(#94a3b8, #8496ac);
   /* 種別の塗りと同じ系統の濃い枠（Cytoscape の探索の画布。#5922）。 */
   --color-graph-entity-line:  light-dark(#3b82f6, #80b3eb);
@@ -23,10 +23,10 @@
   --color-graph-selected: light-dark(var(--color-accent-fg), var(--blue-260));
   --color-graph-inspector: light-dark(var(--color-surface), #1c232d);
   --color-graph-tab: light-dark(var(--color-accent-fg-strong), var(--blue-400));
-  --color-graph-tab-muted: light-dark(var(--color-fg-muted), #b1bece);
+  --color-graph-tab-muted: light-dark(var(--color-fg-muted), var(--neutral-240));
   --color-graph-tab-line: light-dark(var(--color-accent-emphasis), var(--blue-400));
   --color-graph-legend-bg: light-dark(var(--color-accent-muted), #223449);
-  --color-graph-legend-fg: light-dark(var(--color-fg), #dce8f5);
+  --color-graph-legend-fg: light-dark(var(--color-fg), var(--neutral-65));
   --color-graph-legend-border: light-dark(var(--color-accent-fg), #597ea4);
   --color-graph-legend-ring: light-dark(var(--color-accent-fg), #7195ba);
 }

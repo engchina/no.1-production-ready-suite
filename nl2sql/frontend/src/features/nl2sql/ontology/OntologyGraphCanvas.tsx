@@ -212,7 +212,8 @@ const OntologyNodeCard = memo(function OntologyNodeCard({
         count={data.group?.remaining} selected={selected} matched={searchMatched}
         fill={data.group ? "var(--color-graph-metric)" : nodeFill(node)}
         stroke={highlighted ? cssVar("--color-accent-fg") : nodeStroke(node, false)}
-        style={{ width: NODE_WIDTH, height: NODE_HEIGHT, opacity: dimmed ? 0.35 : 1 }}
+        style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
+        data-graph-dimmed={dimmed || undefined}
         title={data.group ? label : [display.kindLabel, hoverTitle].filter(Boolean).join("\n")}
         data-testid={data.group ? "ontology-group-point" : `ontology-node-card-${node.id}`}
         data-ontology-node-kind={data.group ? undefined : node.kind}

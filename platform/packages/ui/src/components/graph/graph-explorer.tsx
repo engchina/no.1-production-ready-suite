@@ -355,7 +355,7 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
         label: "data(text)",
         "font-size": EDGE_FONT_SIZE,
         "font-family": colors.font,
-        color: colors.fgMuted,
+        color: colors.dark ? colors.fg : colors.fgMuted,
         "text-background-color": colors.surface,
         "text-background-opacity": 1,
         "text-background-padding": "2px",
@@ -377,9 +377,9 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
     } },
     { selector: "edge.parallel", style: { "text-rotation": "autorotate" as const } },
     { selector: ".unreadable", style: { "text-opacity": 0, "text-background-opacity": 0 } },
-    // 暗い画布では選択範囲外の名前と線も読み取れる濃さを保つ。
-    { selector: "node.faded", style: { opacity: colors.dark ? 0.74 : 0.2 } },
-    { selector: "edge.faded", style: { opacity: colors.dark ? 0.85 : 0.2 } },
+    // 暗い画布では塗りと線だけを薄くし、文字とその下地の濃さは保つ。
+    { selector: "node.faded", style: colors.dark ? { "background-opacity": 0.74 } : { opacity: 0.2 } },
+    { selector: "edge.faded", style: colors.dark ? { "line-opacity": 0.85 } : { opacity: 0.2 } },
     { selector: ".hidden", style: { display: "none" } },
   ] as StylesheetJson;
 }

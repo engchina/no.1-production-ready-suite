@@ -10243,27 +10243,35 @@ test("dark theme keeps the SQL workbench text, controls and active states legibl
     .getByRole("complementary", { name: "サイドナビゲーション" })
     .getByRole("link", { name: "SQL 生成", exact: true });
 
-  // 期待値は packages/ui tokens/colors.css + palette.css の dark 側:
-  // --color-fg = neutral-100 #f2f4f7 / 入力の輪郭 --color-border-control = neutral-650 #5d6878 (3:1, WCAG 1.4.11)
-  await expect(heading).toHaveCSS("color", "rgb(242, 244, 247)");
-  await expect(question).toHaveCSS("border-color", "rgb(93, 104, 120)");
-  // エンジン選択は primary 塗りではなく「primary 枠線 + 前景色維持」の選択スタイル
-  // (1 画面 primary 1 つ: button spec §0.2)。dark でも枠線が primary 色で判別できる。
+  // コンポーネントの実測値から独立して、承認したダーク用の役割ごとの色を検証する。
+  const dark = {
+    heading: "rgb(255, 255, 255)",
+    foreground: "rgb(244, 247, 251)",
+    controlBorder: "rgb(116, 132, 155)",
+    accentForeground: "rgb(168, 207, 255)",
+    sidebarAccent: "rgb(35, 85, 141)",
+    sidebarCurrent: "rgb(227, 239, 255)",
+    disabledSurface: "rgb(34, 42, 54)",
+    disabledForeground: "rgb(148, 163, 184)",
+    focusRing: "rgb(147, 197, 253)",
+  };
+  await expect(heading).toHaveCSS("color", dark.heading);
+  await expect(question).toHaveCSS("border-color", dark.controlBorder);
+  // 選択したエンジンは枠線で示し、文字は本文色を保つ（button spec §0.2）。
   await expect(selectedEngine).toHaveAttribute("aria-pressed", "true");
-  await expect(selectedEngine).toHaveCSS("border-color", "rgb(105, 173, 255)");
-  await expect(selectedEngine).toHaveCSS("color", "rgb(242, 244, 247)");
+  await expect(selectedEngine).toHaveCSS("border-color", dark.accentForeground);
+  await expect(selectedEngine).toHaveCSS("color", dark.foreground);
   // 375px ではナビがドロワー（#367）。開いて現在地の色を確かめ、閉じてから本文を操作する。
   await openSidebarNav(page);
-  // 現在地は濃い塗り（暗い面の --color-accent-emphasis = blue-600 #286abd）と白い文字（#6239）。
-  await expect(activeQueryLink).toHaveCSS("background-color", "rgb(40, 106, 189)");
-  await expect(activeQueryLink).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(activeQueryLink).toHaveCSS("background-color", dark.sidebarAccent);
+  await expect(activeQueryLink).toHaveCSS("color", dark.sidebarCurrent);
   await closeSidebarNav(page);
   await expect(executeButton).toBeDisabled();
-  await expect(executeButton).toHaveCSS("background-color", "rgb(37, 43, 52)");
-  await expect(executeButton).toHaveCSS("color", "rgb(116, 127, 142)");
+  await expect(executeButton).toHaveCSS("background-color", dark.disabledSurface);
+  await expect(executeButton).toHaveCSS("color", dark.disabledForeground);
 
   await question.focus();
-  await expect(question).toHaveCSS("border-color", "rgb(124, 187, 255)");
+  await expect(question).toHaveCSS("border-color", dark.focusRing);
   await expectNoHorizontalScroll(page);
   await page.screenshot({
     path: testInfo.outputPath(`nl2sql-dark-workbench-${testInfo.project.name}.png`),

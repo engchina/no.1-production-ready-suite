@@ -31,7 +31,7 @@ it("対称な辺だけ始点と終点に矢印を付けず、選択後も保つ"
 it("テーマ変更時に選択を保ったまま暗い画布の非選択範囲を読みやすくする", () => {
   const color = "#123456";
   const style = (dark: boolean) => graphExplorerStyle({
-    fills: new Map(), lines: new Map(), line: color, fg: color, fgMuted: color,
+    fills: new Map(), lines: new Map(), line: color, fg: color, fgMuted: "#334455",
     surface: color, accent: color, match: color, warning: color, danger: color, font: "sans-serif",
     selected: "#abcdef", dark,
   }, [], []);
@@ -48,8 +48,15 @@ it("テーマ変更時に選択を保ったまま暗い画布の非選択範囲�
       cy.style(style(dark));
       expect(cy.$id("a").selected()).toBe(true);
       expect(cy.$id("a").style("border-color")).toBe(dark ? "rgb(171,205,239)" : "rgb(18,52,86)");
-      expect(Number(cy.$id("b").style("opacity"))).toBe(dark ? 0.74 : 0.2);
-      expect(Number(cy.$id("ab").style("opacity"))).toBe(dark ? 0.85 : 0.2);
+      for (const id of ["b", "ab"]) {
+        expect(Number(cy.$id(id).style("opacity"))).toBe(dark ? 1 : 0.2);
+        expect(Number(cy.$id(id).style("text-opacity"))).toBe(1);
+      }
+      expect(cy.$id("ab").style("color")).toBe(dark ? "rgb(18,52,86)" : "rgb(51,68,85)");
+      expect(cy.$id("b").style("font-weight")).toBe("500");
+      expect(cy.$id("ab").style("font-weight")).toBe("normal");
+      expect(Number(cy.$id("b").style("background-opacity"))).toBe(dark ? 0.74 : 1);
+      expect(Number(cy.$id("ab").style("line-opacity"))).toBe(dark ? 0.85 : 1);
     }
   } finally {
     cy.destroy();
