@@ -1,0 +1,78 @@
+// D-6852。実行時の製品名や外部データに依存しない共通の画像比較条件。
+export const visualCases = [
+  { name: "navigation", path: "/chat" },
+  { name: "chat", path: "/chat" },
+  { name: "form", path: "/settings/appearance" },
+  { name: "list", path: "/settings/security/api-keys" },
+  { name: "dialog", path: "/settings/security/api-keys" },
+] as const;
+
+export const visualOptions = {
+  animations: "disabled",
+  scale: "device",
+  threshold: 0,
+  maxDiffPixels: 0,
+} as const;
+
+export function visualViewport(isMobile: boolean) {
+  return isMobile ? { width: 375, height: 812 } : { width: 1440, height: 900 };
+}
+
+// 自動配置そのものは各製品の操作テストで確認する。画像比較用に節点の順序と位置を固定する。
+export async function stabilizeGraph(root: Element, integralScale = false) {
+  type Core = {
+    stop(): void;
+    nodes(): Array<{ id(): string; stop(): void; emit(event: string): void; position(p: { x: number; y: number }): void }>;
+    width(): number;
+    height(): number;
+    viewport(options: { zoom: number; pan: { x: number; y: number } }): void;
+    forceRender(): void;
+  };
+  const host = root.firstElementChild as HTMLElement & { _cyreg?: { cy: Core } };
+  const cy = host?._cyreg?.cy;
+  if (!cy) throw new Error("図の描画先が見つかりません");
+  cy.stop();
+  const nodes = Array.from(cy.nodes()).sort((a, b) => a.id().localeCompare(b.id(), "en"));
+  if (!nodes.length) throw new Error("図に節点がありません");
+  const columns = Math.ceil(Math.sqrt(nodes.length));
+  nodes.forEach((node, i) => {
+    node.stop();
+    node.position({ x: (i % columns) * 200, y: Math.floor(i / columns) * 140 + (i % columns) ** 2 * 4 });
+  });
+  // ラベルの実測値や曲線の外接矩形に拡大率が左右されないよう、配置枠を基準にする。
+  const width = (columns - 1) * 200;
+  const height = (Math.ceil(nodes.length / columns) - 1) * 140 + (columns - 1) ** 2 * 4;
+  const available = Math.min(1.2, cy.width() / (width + 168), cy.height() / (height + 160));
+  // 小さな図では等倍か半分の倍率でサブピクセル描画の揺れを避ける。
+  const zoom = integralScale && available >= 0.5 ? Math.floor(available * 2) / 2 : available;
+  cy.viewport({ zoom, pan: { x: (cy.width() - width * zoom) / 2, y: (cy.height() - height * zoom) / 2 } });
+  // 固定前の自動配置に由来する線の迂回情報を、ドラッグ完了時と同じ処理で更新する。
+  nodes[0].emit("dragfree");
+  cy.forceRender();
+}
+
+// 初回の拡縮や遅延した再配置が終わるまで待つ。停止しなければ検査を失敗させる。
+export async function waitForGraphViewport(root: Element) {
+  const start = performance.now();
+  let last = "";
+  let since = start;
+  while (performance.now() - start < 5000) {
+    await new Promise(requestAnimationFrame);
+    const rect = root.getBoundingClientRect();
+    const key = [rect.x, rect.y, rect.width, rect.height, getComputedStyle(root).transform].join();
+    if (key !== last) {
+      last = key;
+      since = performance.now();
+    } else if (performance.now() - since >= 550) return;
+  }
+  throw new Error("画布の位置が安定しません");
+}
+
+export function seedVisualLayout() {
+  // 初期の力学配置でも乱数列を揃え、固定位置へ移す前の線と描画キャッシュの差を防ぐ。
+  let seed = 6852;
+  Math.random = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}

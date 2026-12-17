@@ -1,3 +1,6 @@
+import { visualCases, visualOptions, visualViewport } from "../../../platform/packages/ui/e2e/visual-cases";
+import { mockPreprocessSettings } from "./fixtures/preprocess";
+import { measureHorizontalOverflow, measureShellHiddenOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 import AxeBuilder from "@axe-core/playwright";
 
 import { expect, test, type Page, type TestInfo } from "./fixtures/test";
@@ -376,7 +379,7 @@ const SCREENS: Screen[] = [
   { path: "/search-answer-profiles" },
   { path: "/settings/pipeline" },
   { path: "/settings/language-pack" },
-  { path: "/settings/preprocess" },
+  { path: "/settings/preprocess", setup: mockPreprocessSettings },
   { path: "/settings/parser-adapters" },
   { path: "/settings/chunking" },
   {
@@ -504,7 +507,7 @@ async function openScreen(page: Page, screen: Screen, theme: Theme) {
   await useTheme(page, theme);
   await screen.setup?.(page);
   await page.goto(screen.path);
-  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 20_000 });
   if (theme === "dark") await expect(page.locator("html")).toHaveClass(/\bdark\b/);
   else await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
   // 読み込み中の Skeleton ではなく、読み込んだ後の画面を確かめる。描画の失敗（RenderErrorBoundary）は mock の不足。
@@ -512,6 +515,10 @@ async function openScreen(page: Page, screen: Screen, theme: Theme) {
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByText(/^(この項目|「.+」)を表示できません$/)).toHaveCount(0);
   await screen.act?.(page);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+  const shell = await measureShellHiddenOverflow(page);
+  expect(Math.max(shell.horizontal, shell.vertical)).toBeLessThanOrEqual(1);
 }
 
 async function openAndCheck(page: Page, testInfo: TestInfo, screen: Screen, theme: Theme) {
@@ -528,6 +535,36 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
     await mockHistoryAndApiKeys(page);
   });
 
+  test.describe("画像確認", () => {
+    test.use({ deviceScaleFactor: 2 });
+    test.describe.configure({ retries: 0 });
+    for (const { name, path } of visualCases) {
+      for (const theme of THEMES) {
+        test(`${name} ${theme}`, { tag: "@responsive" }, async ({ page, isMobile }) => {
+          await page.setViewportSize(visualViewport(isMobile));
+          const screen = SCREENS.find((candidate) => pathOf(candidate) === path);
+          if (!screen) throw new Error(`検査対象がありません: ${path}`);
+          await openScreen(page, screen, theme);
+          const file = `${name}-${theme}.png`;
+          if (name === "navigation") {
+            await expect(await openSidebarNav(page)).toHaveScreenshot(file, visualOptions);
+            return;
+          }
+          if (name === "dialog" || name === "list") {
+            const actions = page.getByTestId(/^api-key-row-actions-.+-trigger$/).first();
+            await expect(actions).toBeVisible();
+            if (name === "dialog") {
+              await actions.click();
+              await page.getByRole("menuitem", { name: "削除" }).click();
+              await expect(page.getByRole("alertdialog")).toBeVisible();
+            }
+          }
+          await expect(page).toHaveScreenshot(file, visualOptions);
+        });
+      }
+    }
+  });
+
   test("SCREENS はサイドナビの全項目と同じ", async ({ page }) => {
     await page.goto("/chat?search_answer_profile_id=bv-1");
     const sidebar = await openSidebarNav(page);
@@ -535,7 +572,12 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
     const hrefs = await sidebar
       .locator("nav a[href]")
       .evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
-    expect(hrefs).toEqual(SCREENS.map(pathOf));
+    // 別製品へのリンクも順序を確認する。移動先の画面は NL2SQL の SCREENS で検査する。
+    const expected = SCREENS.map(pathOf);
+    const notice = expected.indexOf("/settings/answer-notice");
+    expect(notice).toBeGreaterThanOrEqual(0);
+    expected.splice(notice + 1, 0, "/nl2sql/settings/select-ai-credential");
+    expect(hrefs).toEqual(expected);
   });
 
   for (const theme of THEMES) {

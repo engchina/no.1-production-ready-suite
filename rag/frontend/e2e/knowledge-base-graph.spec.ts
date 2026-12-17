@@ -1,3 +1,4 @@
+import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitForGraphViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import { expect, test, type Locator, type Page, type TestInfo } from "./fixtures/test";
 import {
   apiEnvelope as ok,
@@ -123,7 +124,7 @@ function paged<T>(items: T[]) {
   return { items, total: items.length, offset: 0, limit: 50, has_next: false };
 }
 /** `hits` は検索の結果の差し替え（記録する配信 `…/search/stream` と記録しない `…/search` の両方に効く）。 */
-type Controls = { failRelations?: boolean; failSample?: boolean; dense?: boolean; limit?: number; hits?: ReturnType<typeof unit>[]; calls: URL[] };
+type Controls = { relations?: typeof related; failRelations?: boolean; failSample?: boolean; dense?: boolean; limit?: number; hits?: ReturnType<typeof unit>[]; calls: URL[] };
 async function data(page: Page, controls: Controls = { calls: [] }) {
   const links = controls.dense ? denseDocLinks() : docLinks;
   await mockLocalAuth(page);
@@ -198,7 +199,7 @@ async function data(page: Page, controls: Controls = { calls: [] }) {
     }
     if (end === "relations") {
       if (controls.failRelations) return r.fulfill({ status: 503, json: { detail: "一時的な失敗" } });
-      const all = parts.at(-2) === hash(1) ? related : [];
+      const all = parts.at(-2) === hash(1) ? (controls.relations ?? related) : [];
       return finish({ ...slice(all), counts: {}, preview: [], has_more: all.length > offset + limit });
     }
     const index = parseInt(end!, 16) - 1;
@@ -1496,4 +1497,45 @@ test("全画面が許可されなくても図と一覧を切り替え、元の�
   await page.keyboard.press("Escape");
   await expect(full).toHaveCount(0);
   await expect(button).toBeFocused();
+});
+
+test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
+  test.use({ deviceScaleFactor: 2, reducedMotion: "reduce" });
+  test.describe.configure({ retries: 0 });
+  for (const theme of ["light", "dark"] as const) {
+    test(`wiki ${theme}`, async ({ page, isMobile }) => {
+      await page.setViewportSize(visualViewport(isMobile));
+      await page.addInitScript((value) => {
+        localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        Element.prototype.requestFullscreen = () => Promise.reject(new Error());
+      }, theme);
+      await data(page, { calls: [], relations: related.slice(0, 5) });
+      await begin(page);
+      // Canvas が初回の代替書体を保持しないよう、節点と線の文字を描画前に読み込む。
+      await page.evaluate(async () => {
+        const family = getComputedStyle(document.body).fontFamily;
+        for (const weight of [400, 500, 600, 700]) {
+          await document.fonts.load(weight + " 14px " + family, "合成の原文 123456 参照 例外 ✓");
+        }
+        await document.fonts.ready;
+      });
+      await page.evaluate(seedVisualLayout);
+      await rowCheckbox(page, 1).check();
+      await page.getByRole("tab", { name: "関係図" }).click();
+      await page.getByTestId("graph-fullscreen").click();
+      const canvas = page.locator("[data-graph-explorer]").first();
+      await expect.poll(() => graphCount(canvas, "nodes")).toBe(6);
+      await canvas.evaluate((el, id) => {
+        const host = el.firstElementChild as HTMLElement & { _cyreg: { cy: import("cytoscape").Core } };
+        host._cyreg.cy.getElementById(id).select();
+      }, hash(1));
+      await expect.poll(() => page.locator("html").evaluate((el) => getComputedStyle(el).colorScheme)).toBe(theme);
+      await expect(page.locator("[data-graph-screen]")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.mouse.move(0, 0);
+      await canvas.evaluate(waitForGraphViewport);
+      await canvas.evaluate(stabilizeGraph, true);
+      await expect(page).toHaveScreenshot(`wiki-${theme}.png`, visualOptions);
+    });
+  }
 });

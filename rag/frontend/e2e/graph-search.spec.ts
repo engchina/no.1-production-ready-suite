@@ -1,3 +1,4 @@
+import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitForGraphViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "./fixtures/test";
@@ -2521,4 +2522,36 @@ test("起点の提案で編集、オフライン、失敗後に自動送信し�
   await expect(sheet.getByText(/提案を取得できませんでした/)).toBeVisible();
   await expect(confirm).toHaveCount(0);
   expect(paid).toHaveLength(1);
+});
+
+test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
+  test.use({ deviceScaleFactor: 2, reducedMotion: "reduce" });
+  test.describe.configure({ retries: 0 });
+  for (const theme of ["light", "dark"] as const) {
+    test(`graph ${theme}`, async ({ page, isMobile }) => {
+      await page.setViewportSize(visualViewport(isMobile));
+      await page.addInitScript((value) => {
+        localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        Element.prototype.requestFullscreen = () => Promise.reject(new Error());
+      }, theme);
+      await setupGraphSearch(page);
+      await page.goto("/graph-search");
+      await selectSearchAnswerProfile(page, "検索設定 A");
+      await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+      await page.evaluate(seedVisualLayout);
+      await page.getByRole("button", { name: "検索", exact: true }).click();
+      await page.getByTestId("graph-fullscreen").first().click();
+      const canvas = page.getByTestId("semantic-graph-canvas");
+      await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+      await canvas.focus();
+      await canvas.press("Enter");
+      await expect.poll(() => page.locator("html").evaluate((el) => getComputedStyle(el).colorScheme)).toBe(theme);
+      await expect(page.locator("[data-graph-screen]")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.mouse.move(0, 0);
+      await canvas.evaluate(waitForGraphViewport);
+      await canvas.evaluate(stabilizeGraph);
+      await expect(page).toHaveScreenshot(`graph-${theme}.png`, visualOptions);
+    });
+  }
 });

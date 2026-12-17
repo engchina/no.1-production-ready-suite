@@ -1,3 +1,5 @@
+import { visualCases, visualOptions, visualViewport } from "../../../../platform/packages/ui/e2e/visual-cases";
+import { measureHorizontalOverflow, measureShellHiddenOverflow } from "../../../../platform/packages/ui/e2e/layout-checks";
 import AxeBuilder from "@axe-core/playwright";
 
 import { expect, test, type Page, type TestInfo } from "./_helpers/test";
@@ -271,6 +273,10 @@ async function openScreen(page: Page, screen: Screen, theme: Theme) {
   // mock の無い API は 503 で、TanStack Query の再試行（既定 3 回）を終えてから失敗の表示になる。
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 });
   await screen.act?.(page);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+  const shell = await measureShellHiddenOverflow(page);
+  expect(Math.max(shell.horizontal, shell.vertical)).toBeLessThanOrEqual(1);
 }
 
 async function openAndCheck(page: Page, testInfo: TestInfo, screen: Screen, theme: Theme) {
@@ -283,6 +289,36 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
     await mockFallbackApi(page);
     await mockMainScreens(page);
     await mockApiKeys(page);
+  });
+
+  test.describe("画像確認", () => {
+    test.use({ deviceScaleFactor: 2 });
+    test.describe.configure({ retries: 0 });
+    for (const { name, path } of visualCases) {
+      for (const theme of THEMES) {
+        test(`${name} ${theme}`, { tag: "@responsive" }, async ({ page, isMobile }) => {
+          await page.setViewportSize(visualViewport(isMobile));
+          const screen = SCREENS.find((candidate) => pathOf(candidate) === path);
+          if (!screen) throw new Error(`検査対象がありません: ${path}`);
+          await openScreen(page, screen, theme);
+          const file = `${name}-${theme}.png`;
+          if (name === "navigation") {
+            await expect(await openSidebarNav(page)).toHaveScreenshot(file, visualOptions);
+            return;
+          }
+          if (name === "dialog" || name === "list") {
+            const actions = page.getByTestId(/^api-key-row-actions-.+-trigger$/).first();
+            await expect(actions).toBeVisible();
+            if (name === "dialog") {
+              await actions.click();
+              await page.getByRole("menuitem", { name: "削除" }).click();
+              await expect(page.getByRole("alertdialog")).toBeVisible();
+            }
+          }
+          await expect(page).toHaveScreenshot(file, visualOptions);
+        });
+      }
+    }
   });
 
   test("SCREENS はサイドナビの全項目と同じ", async ({ page }) => {

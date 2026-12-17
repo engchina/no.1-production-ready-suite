@@ -1,3 +1,4 @@
+import { stabilizeGraph, visualOptions, visualViewport, waitForGraphViewport } from "../../../../platform/packages/ui/e2e/visual-cases";
 import { expectLocalUiFonts } from "./_helpers/local-fonts";
 import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
@@ -2120,4 +2121,58 @@ test("全画面は図の折りたたみ状態と区別し、画布を下端ま�
   await expect(page.locator("[data-graph-screen]")).toHaveCount(0);
   await expect(graph).toBeVisible({ visible });
   await expect(button).toBeFocused();
+});
+
+test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
+  test.use({ deviceScaleFactor: 2, reducedMotion: "reduce" });
+  test.describe.configure({ retries: 0 });
+  for (const theme of ["light", "dark"] as const) {
+    test(`ontology ${theme}`, async ({ page, isMobile }) => {
+      await page.setViewportSize(visualViewport(isMobile));
+      await page.addInitScript((value) => {
+        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        Element.prototype.requestFullscreen = () => Promise.reject(new Error());
+      }, theme);
+      await mockApi(page);
+      await page.goto("/ontology-build?profile=default");
+      await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+      const area = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+      await openGraphIfCollapsed(page, area);
+      await ontologyViewTab(area, "全体").click();
+      await page.getByTestId("graph-fullscreen").click();
+      await expect(area.locator("[data-graph-explorer]").first()).toBeVisible();
+      await expect(await openInspector(page)).toBeVisible();
+      await expect.poll(() => page.locator("html").evaluate((el) => getComputedStyle(el).colorScheme)).toBe(theme);
+      await expect(page.locator("[data-graph-screen]")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.mouse.move(0, 0);
+      await area.locator("[data-graph-explorer]").first().evaluate(waitForGraphViewport);
+      await area.locator("[data-graph-explorer]").first().evaluate(stabilizeGraph);
+      await expect(page).toHaveScreenshot(`ontology-${theme}.png`, visualOptions);
+    });
+    test(`er ${theme}`, async ({ page, isMobile }) => {
+      await page.setViewportSize(visualViewport(isMobile));
+      await page.addInitScript((value) => {
+        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        Element.prototype.requestFullscreen = () => Promise.reject(new Error());
+      }, theme);
+      await mockApi(page, { ontologyGraph: erDetailOntologyGraph });
+      await page.goto("/ontology-build?profile=default");
+      await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+      const area = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+      await openGraphIfCollapsed(page, area);
+      await ontologyViewTab(area, "物理 ER").click();
+      await page.getByTestId("graph-fullscreen").click();
+      await expect(area.locator(".react-flow__node").first()).toBeVisible();
+      await area.locator(".react-flow__viewport").evaluate(waitForGraphViewport);
+      await area.getByRole("button", { name: "図全体を収める", exact: true }).click();
+      await expect(await openInspector(page)).toBeVisible();
+      await expect.poll(() => page.locator("html").evaluate((el) => getComputedStyle(el).colorScheme)).toBe(theme);
+      await expect(page.locator("[data-graph-screen]")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.mouse.move(0, 0);
+      await area.locator(".react-flow__viewport").evaluate(waitForGraphViewport);
+      await expect(page).toHaveScreenshot(`er-${theme}.png`, visualOptions);
+    });
+  }
 });
