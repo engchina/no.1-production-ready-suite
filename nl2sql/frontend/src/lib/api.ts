@@ -216,8 +216,7 @@ let inFlightPersistenceRecovery: Promise<boolean> | null = null;
 
 function recoverPersistenceForSafeRead(): Promise<boolean> {
   if (inFlightPersistenceRecovery) return inFlightPersistenceRecovery;
-  let recovery: Promise<boolean>;
-  recovery = (async () => {
+  const recovery: Promise<boolean> = (async () => {
     const headers = new Headers({
       Accept: "application/json",
       ...csrfHeader("POST"),

@@ -135,26 +135,6 @@ async function mockUploadPage(
   );
 }
 
-function ingestionJob(id: string, documentFileName: string | null, status = "QUEUED") {
-  return {
-    id,
-    document_id: `doc-${id}`,
-    document_file_name: documentFileName,
-    recipe_id: null,
-    recipe_revision: null,
-    status,
-    phase: "PREPROCESS",
-    parser_profile: "local_text_structure",
-    quality_warnings: [],
-    skip_reason: null,
-    error_message: null,
-    attempt_count: 0,
-    max_attempts: 3,
-    queued_at: "2026-06-16T00:00:00Z",
-    started_at: null,
-    finished_at: null,
-  };
-}
 
 function textFile(name: string, size: number) {
   return { name, mimeType: "text/plain", buffer: Buffer.alloc(size, "a") };

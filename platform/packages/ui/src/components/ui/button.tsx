@@ -51,16 +51,21 @@ export const buttonVariants = cva(
        * 押すと移る先の名前（文書・条の名前など）のように、切ると残りを読む手段が無いラベルに使う。
        */
       wrap: {
+        option: "h-auto min-h-[64px] items-start justify-start whitespace-normal py-3 text-left [&>span]:whitespace-normal",
         true: "h-auto justify-start whitespace-normal py-1.5 text-left [overflow-wrap:anywhere] [&>span]:overflow-visible! [&>span]:whitespace-normal!",
         false: "",
       },
       /** secondary / ghost を破壊的な操作に使うときの文字色（塗りの danger より控えめ）。 */
       tone: {
+        accent: "",
         default: "",
         danger: "text-danger-fg hover:enabled:not-aria-disabled:bg-danger-subtle hover:enabled:not-aria-disabled:text-danger-fg",
       },
     },
-    compoundVariants: [{ variant: "secondary", tone: "danger", className: "border-danger-fg" }],
+    compoundVariants: [
+      { variant: "secondary", tone: "danger", className: "border-danger-fg" },
+      { variant: "ghost", tone: "accent", className: "text-accent-fg" },
+    ],
     defaultVariants: { variant: "primary", size: "md", iconOnly: false, touchTarget: false, wrap: false, tone: "default" },
   }
 );
@@ -106,11 +111,12 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
      */
     touchTarget?: boolean;
     /**
+     * option は説明文を添えた選択カード用。
      * 長いラベルを切らずに、置いた枠の幅で折り返す（#6054）。高さは内容に合わせて伸び、1 行のときは `size` の
      * 高さのまま。左寄せになる。押すと移る先の名前（文書・条の名前など）のように、切ると残りを読む手段が無い
      * ラベルに使う。操作の名前（「保存」「検索」など）には使わない。
      */
-    wrap?: boolean;
+    wrap?: boolean | "option";
     /**
      * true で先頭アイコンがスピナーに置き換わる（ラベル・幅は変わらない）。`icon` と一緒に使う。
      * ネイティブの `disabled` は付けず、`aria-disabled="true"` と `aria-busy="true"` を付けてクリック・submit を止める。

@@ -140,7 +140,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
     finally { setBusy(""); }
   }
   async function dataValidation() {
-    let cases: unknown = [];
+    let cases: unknown;
     try { cases = acceptance.trim() ? JSON.parse(acceptance) : []; if (!Array.isArray(cases)) throw new Error(); }
     catch {setAcceptanceError(t("ontologyUi.jsonError")); return;}
     setAcceptanceError("");

@@ -21,7 +21,7 @@ export function GraphRunEvidence({ runId }: { runId: string }) {
   const prefix = useId();
   const [expanded, setExpanded] = useState<string>();
   function labels(refs: string[]) {
-    return refs.map((id) => <Button key={id} size="sm" variant="ghost" className="text-accent-fg"
+    return refs.map((id) => <Button key={id} size="sm" variant="ghost" tone="accent"
       aria-label={t("history.graph.openSource", { number: sources.get(id) ?? "" })}
       onClick={() => {
         setExpanded(id);

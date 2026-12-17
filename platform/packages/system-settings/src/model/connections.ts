@@ -346,14 +346,13 @@ export function normalizeModelSettings(
           has_api_key: enterprise.has_api_key ?? false,
         },
       ];
-  const {
-    endpoint: _endpoint,
-    project_ocid: _project,
-    api_key: _apiKey,
-    has_api_key: _hasApiKey,
-    clear_api_key: _clearApiKey,
-    ...rest
-  } = enterprise;
+  // 旧形式の接続情報をトップレベルに残さない。
+  const rest = { ...enterprise };
+  delete rest.endpoint;
+  delete rest.project_ocid;
+  delete rest.api_key;
+  delete rest.has_api_key;
+  delete rest.clear_api_key;
   return {
     enterprise_ai: {
       ...rest,

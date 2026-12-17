@@ -42,7 +42,7 @@ function normalizeQuestionSlotLabel(value: string) {
     .normalize("NFKC")
     .trim()
     .toLowerCase()
-    .replace(/[\s　（）()・/／]/gu, "");
+    .replace(/[\s（）()・/／]/gu, "");
 }
 
 const QUESTION_SLOT_LABEL_KEYS = new Map(

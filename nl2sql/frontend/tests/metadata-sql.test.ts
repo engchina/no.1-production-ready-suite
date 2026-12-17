@@ -62,8 +62,8 @@ test("buildMetadataInputTexts builds structure, keys, sampling status and annota
   assert.match(texts.sampleText, /STATUS: A, B \[ALL\]/);
   // 個人情報の列は値を出さず、採らなかった理由を出す。
   assert.match(texts.sampleText, /EMAIL: \[pii:email\]/);
-  assert.match(texts.annotationText, /\(TABLE\)  ALIASES='orders'/);
-  assert.match(texts.annotationText, /STATUS  DESCRIPTION='注文の状態'/);
+  assert.match(texts.annotationText, /\(TABLE\) {2}ALIASES='orders'/);
+  assert.match(texts.annotationText, /STATUS {2}DESCRIPTION='注文の状態'/);
 });
 
 test("sampleSummary and samplingRows describe each column", () => {

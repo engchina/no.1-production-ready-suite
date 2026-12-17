@@ -467,13 +467,13 @@ test("フィードバック履歴は表示件数を変えると 1 ページ目�
 
 test("フィードバック履歴はページ送りの取得の間、前のページを出したまま処理中を示す (#1764)", { tag: "@responsive" }, async ({ page }) => {
   let release: (() => void) | undefined;
-  let gate: Promise<void> | undefined;
-  await mockFeedbackApi(page, { items: () => manyFeedbackItems(26), feedbackGate: () => gate });
+  const gate: { pending?: Promise<void> } = {};
+  await mockFeedbackApi(page, { items: () => manyFeedbackItems(26), feedbackGate: () => gate.pending });
   await page.goto("/feedback-management?tab=appFeedback");
   const rows = page.getByTestId("feedback-history-row");
   await expect(rows).toHaveCount(25);
 
-  gate = new Promise<void>((resolve) => { release = resolve; });
+  gate.pending = new Promise<void>((resolve) => { release = resolve; });
   const pagination = page.getByTestId("app-feedback-pagination");
   await pagination.getByRole("button", { name: "次へ" }).click();
   const processing = page.getByTestId("app-feedback-load-processing");

@@ -52,8 +52,7 @@ export function EngineSelector({
                (button spec §0.2/§6)、選択状態は枠線 + チェックアイコンで表現する。
                説明文を含むカード型の選択肢なので、操作部品の高さの段（#613）ではなく内容の高さにする。 */
             // アイコンとチェックは名前の 1 行目の中心にそろえる（items-start + 名前と同じ文字の大きさの行の高さの箱。#2371）。
-            // eslint-disable-next-line design-system/restricted-syntax
-            <Button className="h-auto min-h-[64px] items-start justify-start whitespace-normal py-3 text-left [&>span]:whitespace-normal"
+            <Button wrap="option"
               key={option.value}
               type="button"
               variant="secondary"

@@ -3325,7 +3325,7 @@ test("レビュー補完: OCI config 反映・namespace 取得・保存の actio
 
 test("レビュー補完: モデル追加・既定のモデル 2 つ・Vision・削除確認を保存 payload まで確認する", { tag: "@responsive" }, async ({ page }) => {
   let persisted = modelSettingsFixture();
-  const writes: Array<Record<string, any>> = [];
+  const writes: Array<{ enterprise_ai: { default_vision_model_id: string; default_text_model_id: string; models: unknown[] } }> = [];
   await page.route("**/api/settings/model", async (route) => {
     if (route.request().method() === "PATCH") {
       const payload = route.request().postDataJSON();

@@ -1,4 +1,3 @@
-import generatedAnswers from "./fixtures/derived-answer-generated.json";
 import { inspectTraceStep } from "../../../platform/packages/ui/e2e/trace-explorer";
 import {timelineSnapshot, timelineTypography} from "../../../platform/packages/ui/e2e/timeline-snapshot";
 import { findIconTextMisalignment } from "../../../platform/packages/ui/e2e/layout-checks";
@@ -3407,9 +3406,6 @@ test("初回の会話作成に失敗しても質問を残し、再送信で会�
   expect(creates).toBe(2);
 });
 
-for (const legacy of [false, true]) {
-}
-
 // #3949: 会話の作成中は草稿を保ち、送信と作成完了の後始末を競合させない。
 for (const outcome of ["success", "failure"] as const) {
   test(`新しい会話の作成中は入力を保ち送信しない (${outcome})`, async ({ page }, testInfo) => {
@@ -3522,22 +3518,6 @@ for (const outcome of ["success", "failure"] as const) {
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(chatComposer(page)).toHaveValue("合成の質問 B");
   });
-}
-
-
-for (const savedFormat of [false, true]) {
-}
-
-
-for (const withWarning of [false, true]) {
-}
-
-for (const generated of generatedAnswers) {
-}
-
-// 結論の説明（#4393）は Markdown（段落・箇条書き・コードの囲み）を含む。説明の中の行を回答の項目・根拠の行として
-// 読まず、共通の Markdown の部品で描き、コードは枠の中だけで横にスクロールする。
-for (const theme of ["light", "dark"] as const) {
 }
 
 test("保存済みチャットの0spanでも書込欠落を隠さない", {tag:"@responsive"}, async ({page}, testInfo) => {
