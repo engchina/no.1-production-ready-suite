@@ -40,6 +40,7 @@ function typeLabel(n: Node | Edge) {
 }
 
 type Props = {
+  onCite?: (source: { id: string; kb_id: string }) => void;
   scope: Scope; onStale: (reason?: "references") => void; answerLimit?: number; profileId?: string; question?: string; layers: Layers; busy: boolean; action: ReactNode; full: boolean;
   onEdit?: (item: GovernanceItem) => void;
   initialView?: string;
@@ -49,7 +50,7 @@ type Props = {
   onSearch: (operation: Search) => void; onCollapse: (id: string) => void;
 };
 
-export function GraphResults({ start, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
+export function GraphResults({ onCite, start, full, scope, onStale, answerLimit, profileId, question, layers, busy, action, onEdit, initialView, pathRequest, onPage, onSearch, onCollapse }: Props) {
   const auth = useAuth();
   const owner = auth.user?.user_uuid;
   const camera = useRef<GraphExplorerHandle>(null);
@@ -224,6 +225,8 @@ export function GraphResults({ start, full, scope, onStale, answerLimit, profile
             ? <>{description.before}<mark>{description.text}</mark>{description.after}</> : e.text}</p>
           {profileId && tab === "evidence" && <GraphReferences key={JSON.stringify([profileId, item?.id, e.id, e.build_id])}
             profileId={profileId} evidence={e} onStale={() => onStale("references")} />}
+          {onCite && tab === "evidence" && <Button size="sm" variant="secondary" icon={Network} disabled={busy}
+            onClick={() => onCite(e)}>{t("graph.cite.open")}</Button>}
           <GraphChatButton profileId={profileId} evidence={e} question={question} />
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>

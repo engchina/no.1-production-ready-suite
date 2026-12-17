@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 
 from fastapi import HTTPException
+from pydantic import Field
 
 from app.clients.graph_authorized import get_profile_scope, load_authorized_graph
 from app.clients.oci_genai import OciGenAiClient
@@ -11,12 +12,20 @@ from app.config import get_settings
 from app.rag.answer_engine import AnswerEngine, _SearchState
 from app.rag.derived_evidence import is_derived_chunk
 from app.rag.graph_answer import GraphSourcesChanged, _originals
-from app.rag.graph_references import ReferencePreview, _preview, _Reader
+from app.rag.graph_references import ReferencePath, ReferenceSource, _preview, _Reader
 from app.rag.graph_search import _Index
 from app.schemas.graph_search import GraphSearchResult
 from app.schemas.search import RetrievedChunk
 
 _MAX_SOURCES = 200
+
+
+class CitationSource(ReferenceSource):
+    source_id: str | None = Field(default=None, pattern=r"^s_[0-9a-f]{64}$")
+
+
+class CitationPreview(ReferencePath):
+    sources: list[CitationSource]
 
 
 @dataclass(frozen=True)
@@ -109,7 +118,7 @@ def manual(candidates: tuple[Candidate, ...], kb_id: str, source_id: str) -> Can
     raise KeyError
 
 
-async def walk(profile_id: str, keys: list[str], candidate: Candidate) -> ReferencePreview:
+async def walk(profile_id: str, keys: list[str], candidate: Candidate) -> CitationPreview:
     """起点選択後と応答前に、プロファイルと公開版、原文を確認する。"""
     db = _Reader()
 
@@ -153,12 +162,18 @@ async def walk(profile_id: str, keys: list[str], candidate: Candidate) -> Refere
         ):
             raise KeyError
         preview = _preview(root, path, db.truncated)
+        sources = []
         for source in preview.sources:
-            source.kb_id = (
-                candidate.kb_id
-                if source.index == 0
-                else entries[rows[source.index].chunk_id].candidate.kb_id
+            row = rows[source.index]
+            origin = candidate if source.index == 0 else entries[row.chunk_id].candidate
+            # 本文を切り詰めた場合、未表示部分を含む原文を回答に渡さない。
+            sources.append(
+                CitationSource(
+                    **source.model_dump(exclude={"kb_id"}),
+                    kb_id=origin.kb_id,
+                    source_id=origin.source_id if source.text == row.text else None,
+                )
             )
-        return preview
+        return CitationPreview(**preview.model_dump(exclude={"sources"}), sources=sources)
     except KeyError as exc:
         raise HTTPException(404, "対象が見つかりません。") from exc

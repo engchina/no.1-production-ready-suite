@@ -9,7 +9,7 @@ from app.clients.graph_authorized import get_profile_scope
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
 from app.config import get_settings
 from app.rag import graph_citation_plan, graph_citation_scope
-from app.rag.graph_references import ReferenceInput, ReferencePreview
+from app.rag.graph_references import ReferenceInput
 from app.rag.input_guardrail import check_question_text
 
 _Key = Annotated[
@@ -29,7 +29,7 @@ class CitationQuestion(BaseModel):
     confirm_cost: bool = Field(strict=True)
 
 
-class CitationResult(ReferencePreview):
+class CitationResult(graph_citation_scope.CitationPreview):
     strategy: Literal["manual", "select_ai"]
 
 

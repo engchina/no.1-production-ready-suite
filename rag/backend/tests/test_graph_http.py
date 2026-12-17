@@ -1,5 +1,6 @@
 """合成した二つの KB で公開先の経路と認可の境界を検証する。"""
 
+import json
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -11,6 +12,8 @@ from fastapi.testclient import TestClient
 
 from app.api.routes import graph_search as api
 from app.clients.graph_authorized import AuthorizedGraph, AuthorizedNode, Evidence
+from app.config import get_settings
+from app.rag import graph_citation_plan as plan
 from app.rag.graph_search import _id
 from app.schemas.common import ApiResponse
 from app.schemas.graph_search import DescriptionRange, GraphSearchResult
@@ -61,10 +64,64 @@ def test_routes_have_separate_permissions(operation: str) -> None:
     assert ROUTE_PERMISSIONS["GET", "/graph/profiles/{profile_id}/scope"] == {MENU_GRAPH_SEARCH}
 
 
+@pytest.mark.parametrize(
+    ("visible", "configured", "ready", "full", "single", "checks"),
+    [
+        ("ab", "ba", True, True, "", 1),
+        ("ab", "b", True, False, "b", 1),
+        ("a", "a", True, True, "a", 1),
+        ("a", "ab", True, False, "", 0),
+        ("abc", "ab", True, False, "", 0),
+        ("", "a", True, False, "", 0),
+        ("ab", "ab", False, False, "", 1),
+        ("ab", "a", None, False, "", 1),
+    ],
+)
+def test_citation_scope(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    visible: str,
+    configured: str,
+    ready: bool | None,
+    full: bool,
+    single: str,
+    checks: int,
+) -> None:
+    settings = get_settings()
+    policy = dict(
+        enabled=True,
+        profile_id="p",
+        knowledge_base_ids=list(configured),
+        owner="OWNER",
+        graph="DEMO",
+        profile="MODEL",
+    )
+    monkeypatch.setattr(settings, "graph_select_ai_hourly_calls", 1)
+    monkeypatch.setattr(settings, "graph_citation_policy_json", json.dumps(policy))
+    allowed = Mock(return_value={key: key.upper() for key in visible})
+    monkeypatch.setattr(api, "get_profile_scope", allowed)
+    check = Mock(return_value=ready, side_effect=RuntimeError if ready is None else None)
+    monkeypatch.setattr(plan, "_ready", check)
+    reserve, generate = Mock(), Mock()
+    monkeypatch.setattr(plan, "reserve_plan_call", reserve)
+    monkeypatch.setattr(plan, "_generate", generate)
+    data = client.get("/graph/profiles/p/scope").json()["data"]
+    assert data["citation_select_ai"] is full
+    assert [item["id"] for item in data["knowledge_bases"] if item["citation_select_ai"]] == list(
+        single
+    )
+    allowed.assert_called_once()
+    assert check.call_count == checks
+    reserve.assert_not_called()
+    generate.assert_not_called()
+
+
 def test_scope_and_selection(client: TestClient) -> None:
-    assert client.get("/graph/profiles/p/scope").json()["data"]["knowledge_bases"] == [
-        {"id": "a", "name": "A", "select_ai": False},
-        {"id": "b", "name": "B", "select_ai": False},
+    data = client.get("/graph/profiles/p/scope").json()["data"]
+    assert data["citation_select_ai"] is False
+    assert data["knowledge_bases"] == [
+        {"id": "a", "name": "A", "select_ai": False, "citation_select_ai": False},
+        {"id": "b", "name": "B", "select_ai": False, "citation_select_ai": False},
     ]
     payload = {"mode": "browse", "profile_id": "p"}
     for selection, expected in (
