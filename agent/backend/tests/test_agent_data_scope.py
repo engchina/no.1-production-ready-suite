@@ -999,3 +999,18 @@ def test_concurrent_runs_of_different_users_keep_their_own_subject_and_scope(
                 repository._approvals.pop(approval.id, None)
         with contextlib.suppress(KeyError, ValueError):
             runtime_repository.delete_agent(other_agent_id)
+
+
+def test_wiki_search_uses_the_run_profile_scope() -> None:
+    name = "rag__rag_wiki_search"
+    key = "search_answer_profile_id"
+    scopes = {"rag": _scope("p")}
+    schema = {"properties": {key: {"type": "string"}, "query": {"type": "string"}}}
+    assert set(scoped_input_schema(name, schema, scopes)["properties"]) == {"query"}
+    fixed = data_scope.enforce(name, {"query": "質問", key: "outside"}, scopes)
+    assert fixed and fixed.arguments == {"query": "質問", key: "p"}
+    many = {"rag": _scope("a", "b", default="b")}
+    filled = data_scope.enforce(name, {"query": "質問"}, many)
+    assert filled and filled.arguments[key] == "b"
+    denied = data_scope.enforce(name, {key: "outside"}, many)
+    assert denied and denied.error
