@@ -30,7 +30,7 @@ def run(*command, data=None):
 
 
 # 主 Compute（platform/deploy/suite-tls.sh の SUITE_TLS_PUBLIC_IP_URLS）と同じ照会先。
-PUBLIC_IP_URLS = ("http://whatismyip.akamai.com/", "https://checkip.amazonaws.com")
+PUBLIC_IP_URLS = ("http://whatismyip.akamai.com/",)
 
 
 def public_ip():

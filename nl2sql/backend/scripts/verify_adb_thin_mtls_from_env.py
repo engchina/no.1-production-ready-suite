@@ -29,7 +29,6 @@ WALLET_REQUIRED_FILES = ("tnsnames.ora", "ewallet.pem")
 PUBLIC_IP_ENDPOINTS = (
     "https://api.ipify.org",
     "https://ifconfig.me/ip",
-    "https://checkip.amazonaws.com",
 )
 
 
