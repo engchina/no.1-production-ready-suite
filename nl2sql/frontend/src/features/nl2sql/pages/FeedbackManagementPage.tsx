@@ -1462,7 +1462,7 @@ export function FeedbackManagementPage() {
                             <span>{t("feedbackManagement.appFeedback.copyUserContent")}</span>
                           </Button>
                         </div>
-                        {/* oxlint-disable-next-line design-system/restricted-syntax -- ラベルの行に「利用者コメントを反映」ボタンを並べるため、ラベルと入力を分けて置く（TextareaField のラベルには要素を並べられない） */}
+                        {/* eslint-disable-next-line design-system/restricted-syntax -- ラベルの行に「利用者コメントを反映」ボタンを並べるため、ラベルと入力を分けて置く（TextareaField のラベルには要素を並べられない） */}
                         <textarea
                           ref={adminFeedbackContentRef}
                           id="app-feedback-admin-content"

@@ -696,9 +696,14 @@ jobs:
           npm run typecheck -w @production-ready/system-settings
 
       # 共通のシステム設定・ユーザー / ロール管理の画面にも、3 製品と同じデザインシステム遵守ルールを掛ける（#1891）。
-      # 共有 UI 自身には、製品と共通の規則（design-system/ui-tokens）だけを掛ける（packages/ui/.oxlintrc.json。#5522）。
+      # 共有 UI はトークンの検査、システム設定は製品と同じ検査を行う。
       - name: Lint (ui / system-settings / design system adherence)
-        run: npm run lint
+        run: |
+          npm run lint
+          node scripts/frontend-rules.test.mjs platform/packages/ui platform/packages/system-settings
+          npm run lint:css
+          (cd packages/ui && ../../node_modules/.bin/oxlint --deny-warnings src)
+          (cd packages/system-settings && ../../node_modules/.bin/oxlint --deny-warnings src)
 
       - name: Unit tests
         run: |
@@ -1385,7 +1390,10 @@ jobs:
       # デザインシステム遵守ルール（../../platform/docs/design-system/adherence.oxlintrc.json を ESLint に渡す）。
       # NL2SQL / Agent と同じく CI で実行する（#1099。以前は lint を実行せず、main の失敗を検出できなかった）。
       - name: Lint
-        run: npm run lint
+        run: |
+          npm run lint
+          node ../../platform/scripts/frontend-rules.test.mjs rag/frontend
+          npm --prefix ../../platform run lint:css
 
       # e2e の spec・fixture・playwright.config.ts の型検査（tsconfig.e2e.json。Playwright は実行時に型を検査しない。#1591）。
       - name: Type check (e2e)
@@ -1481,10 +1489,13 @@ jobs:
         with:
           frontend: nl2sql/frontend
 
-      # デザインシステム遵守ルール（frontend/.oxlintrc.json が ../../platform の
-      # docs/design-system/adherence.oxlintrc.json を extends）と oxlint 既定の correctness ルール。
+      # 移行中は旧検査と ESLint を両方実行し、検出漏れを防ぐ。
       - name: Lint
-        run: npm run lint
+        run: |
+          npm run lint
+          node ../../platform/scripts/frontend-rules.test.mjs nl2sql/frontend
+          npm --prefix ../../platform run lint:css
+          node_modules/.bin/oxlint --deny-warnings
 
       # `tsc -p tsconfig.test.json`（tsconfig.json を extends し、src と tests を含む）で型検査してから node --test を実行する。
       - name: Logic tests
@@ -1724,7 +1735,10 @@ jobs:
           frontend: agent/frontend
 
       - name: Lint
-        run: npm run lint
+        run: |
+          npm run lint
+          node ../../platform/scripts/frontend-rules.test.mjs agent/frontend
+          npm --prefix ../../platform run lint:css
 
       # e2e の spec・fixture・playwright.config.ts の型検査（tsconfig.e2e.json。Playwright は実行時に型を検査しない。#1591）。
       - name: Type check (e2e)

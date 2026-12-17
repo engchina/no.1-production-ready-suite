@@ -453,7 +453,6 @@ export function GraphNodeCard({
         // 検索一致は枠と区別できるリングで示す
         boxShadow: matched
           ? // グラフ座標系のリング幅（ズームに追従する幾何値）なので px で指定する。
-            // oxlint-disable-next-line design-system/restricted-syntax
             "0 0 0 3px color-mix(in srgb, var(--color-warning-fg) 65%, transparent)"
           : undefined,
         ...style,

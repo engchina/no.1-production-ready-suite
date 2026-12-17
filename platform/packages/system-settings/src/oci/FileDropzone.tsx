@@ -256,7 +256,7 @@ export function FileDropzone({
             aria-hidden="true"
           >
             {loading ? (
-              // oxlint-disable-next-line design-system/restricted-syntax -- 欄の中の読み込みの印（経過時間は欄の下の ProcessingIndicator が出す）。
+              // eslint-disable-next-line design-system/restricted-syntax -- 欄の中の読み込みの印（経過時間は欄の下の ProcessingIndicator が出す）。
               <Spinner size={16} />
             ) : (
               <Icon size={16} />

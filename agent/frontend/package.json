@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3002",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "node ../../platform/scripts/frontend-lint.mjs",
     "build": "tsc --noEmit && vite build",
     "start": "vite preview --host 0.0.0.0 --port 3002",
     "typecheck": "tsc --noEmit",

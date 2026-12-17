@@ -1038,7 +1038,6 @@ export function OntologyQueryPlayground({
           </div>
           {graph ? (
             <div data-collapsed={collapsed || undefined} className="pr-graph-workspace grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
-              {/* oxlint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
               <section className="grid min-w-0 content-start gap-2" aria-label={t("ontologyPlayground.graphSection")}>
                 <div className="flex items-center justify-between gap-2 xl:hidden">
                   <Button type="button" size="sm" variant="secondary" onClick={() => setSheet(true)} data-testid="ontology-open-inspector">

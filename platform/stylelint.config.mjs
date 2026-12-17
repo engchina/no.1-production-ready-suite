@@ -1,0 +1,29 @@
+// 色の原値は共通のトークンで管理する。製品は参照だけを行う。
+export default {
+  rules: {
+    "color-no-invalid-hex": true,
+    "block-no-empty": true,
+    "declaration-block-no-duplicate-properties": [true, { ignore: ["consecutive-duplicates-with-different-values"] }],
+  },
+  overrides: [
+    {
+      files: ["../*/frontend/src/**/*.css", "packages/system-settings/src/**/*.css"],
+      rules: {
+        "color-no-hex": true,
+        "function-disallowed-list": ["/^(?:rgba?|hsla?|hwb|(?:ok)?l(?:ab|ch)|color)$/i"],
+        "declaration-no-important": true,
+        "selector-disallowed-list": ["/\\.dark(?![\\w-])/"],
+        "property-disallowed-list": ["/^--(?:color|font|space|radius|shadow|z)-/"],
+      },
+    },
+    {
+      files: ["../*/frontend/src/**/*.css", "packages/system-settings/src/**/*.css"],
+      excludedFiles: ["../*/frontend/src/fonts*.css"],
+      rules: {
+        "declaration-property-value-allowed-list": {
+          "/^(?:font-family|font-size|box-shadow|border-radius|z-index)$/": ["/^(?:var\\(|none$|0$|auto$|inherit$|initial$|unset$)/"],
+        },
+      },
+    },
+  ],
+};
