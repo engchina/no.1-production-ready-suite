@@ -208,7 +208,7 @@ function GraphWorkspace({ scope, citeAi, names = new Map<string, string>() }: { 
       {view.kind === "failed" && <>
         <Banner severity="warning" title={view.reason === "offline" ? t("graph.searchOffline") :
           view.reason === "stale" ? t("graph.references.stale") : t(`graph.cite.${view.reason}`)} />
-        {view.reason !== "manualFailed" && view.reason !== "offline" && <p className="text-sm">{t("graph.cite.sent")}</p>}
+        {(view.reason === "failed" || view.reason === "stale" || view.reason === "unavailable") && <p className="text-sm">{t("graph.cite.sent")}</p>}
         <Button variant="secondary" onClick={citation.close}>{t("graph.citationResult.back")}</Button>
       </>}
       {view.kind === "result" && <>
@@ -290,7 +290,12 @@ function GraphWorkspace({ scope, citeAi, names = new Map<string, string>() }: { 
     {expired && <Banner severity="warning" title={t(expired === "references" ? "graph.references.stale" : "graph.exportFailed")} />}
     {!invalidDoc && (search.isError ? <ApiErrorState error={search.error} fallback={t("graph.error")} onRetry={paid || search.variables.cursor ? undefined : () => search.mutate(previous ?? search.variables)} /> :
       search.isPending && !layers ? <TimedLoadingState operationKey="graph-search" label={t("graph.searching")}><Skeleton className="h-48 w-full" /></TimedLoadingState> :
-      layers && <GraphResults onCite={scope.profileId && names.size <= 200 ? (source) => { setConfirm(false); void citation.open(source); } : undefined} start={start} full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
+      layers && <GraphResults
+        onSuggest={scope.profileId && names.size > 1 && names.size <= 200 ? (source) => {
+          setConfirm(false);
+          void citation.open(source, true);
+        } : undefined}
+        onCite={scope.profileId && names.size <= 200 ? (source) => { setConfirm(false); void citation.open(source); } : undefined} start={start} full={screen.full} scope={scope} onStale={(reason) => invalidate(reason ?? "export")} key={generation} answerLimit={scope.answerLimit} profileId={scope.profileId} question={lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined} layers={layers} busy={search.isPending} action={screen.full ? null : screen.action}
         initialView={pageView} pathRequest={baseInput?.op === "paths" ? baseInput : undefined}
         onPage={(cursor, view) => {
           if (baseInput && !search.isPending) {
