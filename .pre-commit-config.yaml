@@ -40,6 +40,13 @@ repos:
 
       # 文書の先頭の項目・リンク・大きさ・目次（#6139。CI の Docs check と同じ検査）。
       # Markdown を変えない commit でも、文書がリンクするファイルを消す・改名するとリンクが切れるので、毎回動かす（約 1 秒）。
+      - id: frontend-lint
+        name: ESLint / Stylelint
+        entry: bash .github/scripts/pre-commit-frontend.sh
+        language: system
+        require_serial: true
+        files: ^((rag|nl2sql|agent)/frontend/(src|e2e|tests|scripts)/|platform/packages/(ui|system-settings)/src/).+\.(css|[cm]?[jt]sx?)$
+
       - id: check-docs
         name: check-docs (文書の先頭の項目・リンク・大きさ・目次)
         description: 文書の先頭の項目・切れたリンク・行数・目次からの参照を検査する

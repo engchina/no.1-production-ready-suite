@@ -3,9 +3,8 @@ import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
-import adherence from "../../platform/docs/design-system/adherence.oxlintrc.json" with { type: "json" };
+import { correctness, designRules } from "../../platform/docs/design-system/eslint.mjs";
 
-const { rules: adherenceRules } = adherence.overrides[0];
 
 // Agent の全画面は画面幅いっぱい（共有 PageHeader / PageBody の `wide`）で統一する（#28、NL2SQL #566 と同じ基準）。
 // PageHeader と PageBody の wide がずれると 1920px 以上でタイトルと本文の左端がずれるため、
@@ -25,6 +24,7 @@ const pageWidthRules = [
 export default tseslint.config(
   { ignores: ["dist", "node_modules", "playwright-report", "test-results"] },
   js.configs.recommended,
+  correctness,
   ...tseslint.configs.recommended,
   {
     files: ["**/*.{js,mjs,cjs,ts,tsx}"],
@@ -48,17 +48,6 @@ export default tseslint.config(
   },
   {
     files: ["src/**/*.{ts,tsx}"],
-    rules: {
-      // adherence のセレクタを残したまま、全画面 wide の検査を末尾に足す（同じルール名で上書きしない）。
-      // packages/ui と共通の規則（design-system/ui-tokens。#5522）と一覧の高さ（design-system/list-height。#4636）も
-      // 同じ no-restricted-syntax に足す（先頭の "error" を除いたセレクタ）。
-      "no-restricted-syntax": [
-        ...adherenceRules["design-system/restricted-syntax"],
-        ...adherenceRules["design-system/ui-tokens"].slice(1),
-        ...adherenceRules["design-system/list-height"].slice(1),
-        ...pageWidthRules,
-      ],
-      "no-restricted-imports": adherenceRules["no-restricted-imports"],
-    },
+    rules: designRules(pageWidthRules),
   },
 );

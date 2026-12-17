@@ -276,7 +276,7 @@ function SqlOntologyGroundingPanel({
               {screen.action}
             </div>
             <div data-collapsed={collapsed || (screen.full && narrow) || undefined} className="pr-graph-workspace grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
-              {/* oxlint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
+              {/* eslint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
               <div className="order-2 min-w-0 overflow-hidden @4xl:order-1" data-testid="nl2sql-sql-grounding-graph">
                 <Suspense
                   fallback={
@@ -305,7 +305,7 @@ function SqlOntologyGroundingPanel({
                   />
                 </Suspense>
               </div>
-              {/* oxlint-disable-next-line design-system/ui-tokens -- 上と同じ（図と選択の詳細の並べ替え）。 */}
+              {/* eslint-disable-next-line design-system/ui-tokens -- 上と同じ（図と選択の詳細の並べ替え）。 */}
               <div hidden={collapsed || (screen.full && narrow)} className="pr-sql-graph-detail order-1 min-w-0 space-y-3 @4xl:order-2">
                 {screen.full && narrow ? (
                   <SideSheet inGraphScreen side="bottom" open={sheet} onClose={() => setSheet(false)}

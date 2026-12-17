@@ -327,7 +327,7 @@ function LaneOverlays({ lanes }: { lanes: OntologyGraphSemanticLane[] }) {
           data-testid={`ontology-graph-lane-${lane.id}`}
           style={{
             // React Flow のビューポート座標（ズームに追従する幾何値）なので px で指定する。
-            // oxlint-disable-next-line design-system/restricted-syntax
+            // eslint-disable-next-line design-system/restricted-syntax
             transform: `translate(18px, ${lane.y + 2}px)`,
             height: lane.height,
             width: 176,
@@ -974,7 +974,7 @@ function OntologyFlow({
           高さはツールバーの全部品を lg（40px、タッチ端末は 44px）にそろえる（画面幅ではなく入力方式で決める。#613）。 */}
       <div className="pr-graph-tools flex flex-wrap items-end gap-2" data-testid="ontology-graph-toolbar">
         <label className="grid min-w-0 max-w-full gap-1 text-xs text-fg-muted max-sm:w-full">{t("markdownOntology.kindFilter")}
-          {/* oxlint-disable-next-line design-system/restricted-syntax -- #631: グラフに無い種類を選べない選択肢（<option disabled>）で示すため、SelectField で表せない */}
+          {/* eslint-disable-next-line design-system/restricted-syntax -- #631: グラフに無い種類を選べない選択肢（<option disabled>）で示すため、SelectField で表せない */}
           <select aria-label={t("markdownOntology.kindFilter")} className={fieldControlClassName({ size: "lg", width: "md", className: "min-w-0" })} value={conceptKind} onChange={e=>setConceptKind(e.target.value)}>
             <option value="">{t("markdownOntology.allConcepts")}</option>
             {conceptKinds.map(kind=>{const exists=conceptGraphHas(graph, kind); return <option key={kind} value={kind} disabled={!exists}>{kind === "joins" ? ontologyRelationshipKindLabel(kind) : ontologyNodeKindLabel(kind)}{exists?"":` · ${t("markdownOntology.noConcept")}`}</option>;})}

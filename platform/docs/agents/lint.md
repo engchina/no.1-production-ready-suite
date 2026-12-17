@@ -47,3 +47,11 @@ export default [
 - `packages/ui` にも当てはまる規則（部品の実装でも守る値の規則）は `design-system/ui-tokens` に、部品を使う側の規則は `design-system/restricted-syntax` に足す。ESLint の製品（RAG / Agent）は両方を `no-restricted-syntax` に並べる。
 - 製品固有のルールは各製品の設定に足してよいが、同じルール名（`design-system/restricted-syntax` / `no-restricted-syntax`）は上書きしない（adherence のセレクタが消える）。
 - class の規則は文字列リテラルを見るので、class ではない文（英語の文の中の `rounded` など）も検出する。class 以外の文字列に当たったら、文を言い換えるか、その行だけ `oxlint-disable-next-line` / `eslint-disable-next-line` に理由を添える（規則を外さない）。
+
+## ESLint への移行（D-6852）
+
+3 製品と共有 2 パッケージの `npm run lint` は各パッケージから `platform/scripts/frontend-lint.mjs` を呼ぶ。共通設定は `platform/docs/design-system/eslint.mjs`。移行中は CI で従来の Oxlint も実行する。CSS は `platform/` で `npm run lint:css`。各製品の frontend と platform で事前に `npm ci` を実行する。
+
+`platform/scripts/frontend-debt.json` は移行前からの違反をパス・規則・重大度と診断文と該当行のハッシュで照合する。同じ違反が複数あれば件数分の記録を使う。解消すると古い記録がエラーになるので該当する行を削除する。履歴を一括で作り直さない。追加は利用者による確認が必要。
+
+共通の検出例は repo 直下で `node platform/scripts/frontend-rules.test.mjs rag/frontend agent/frontend nl2sql/frontend platform/packages/ui platform/packages/system-settings` を実行する。

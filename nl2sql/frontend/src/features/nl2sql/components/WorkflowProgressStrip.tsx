@@ -124,7 +124,7 @@ function StepIcon({
   spinning: boolean;
 }) {
   if (spinning) {
-    // oxlint-disable-next-line design-system/restricted-syntax -- 工程の状態の印（経過時間は帯の ProcessingIndicator が出す）。
+    // eslint-disable-next-line design-system/restricted-syntax -- 工程の状態の印（経過時間は帯の ProcessingIndicator が出す）。
     return <Spinner size={14} />;
   }
   if (status === "done") return <Check size={14} aria-hidden="true" />;
@@ -195,7 +195,7 @@ export function WorkflowProgressStrip({
             aria-hidden="true"
             data-icon-align-skip=""
           >
-            {/* oxlint-disable-next-line design-system/restricted-syntax -- 帯の見出しの状態の印（経過時間は帯の ProcessingIndicator が出す）。 */}
+            {/* eslint-disable-next-line design-system/restricted-syntax -- 帯の見出しの状態の印（経過時間は帯の ProcessingIndicator が出す）。 */}
             {spinnerTarget === "header" ? <Spinner size={20} /> : toneIcon(tone)}
           </span>
           <div className="min-w-0">
@@ -289,7 +289,7 @@ export function WorkflowProgressStrip({
                 */}
                 {/* 開いた枠は ring で描く（枠線の幅で見出しの位置をずらさない）。見出しは 1 行目に合わせて上から並べ、
                     1 行のときは最小の高さの中央に来るよう上下の余白を行の高さから決める（#2371）。 */}
-                {/* oxlint-disable-next-line design-system/restricted-syntax -- 上の説明のとおり工程表の行。 */}
+                {/* eslint-disable-next-line design-system/restricted-syntax -- 上の説明のとおり工程表の行。 */}
                 <details
                   className="group/disclosure min-w-0 rounded-md px-1 py-1 ring-1 ring-transparent open:bg-surface-sunken open:ring-border sm:px-2"
                   open={step.open}

@@ -11,9 +11,15 @@
     "build": "npm run build -w @production-ready/ui && npm run build -w @production-ready/system-settings",
     "test": "npm run test -w @production-ready/ui && npm run build -w @production-ready/ui && npm run test -w @production-ready/system-settings",
     "typecheck": "npm run typecheck -w @production-ready/ui && npm run build -w @production-ready/ui && npm run typecheck -w @production-ready/system-settings",
-    "lint": "npm run lint -w @production-ready/ui && npm run lint -w @production-ready/system-settings"
+    "lint": "npm run lint -w @production-ready/ui && npm run lint -w @production-ready/system-settings",
+    "lint:css": "stylelint --config stylelint.config.mjs --max-warnings 0 \"packages/*/src/**/*.css\" \"../{rag,agent,nl2sql}/frontend/src/**/*.css\""
   },
   "devDependencies": {
-    "oxlint": "1.87.0"
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "oxlint": "1.87.0",
+    "stylelint": "^18.2.0",
+    "typescript-eslint": "^8.74.0"
   }
 }
