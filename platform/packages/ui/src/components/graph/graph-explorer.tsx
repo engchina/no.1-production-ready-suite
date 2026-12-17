@@ -537,13 +537,14 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
       // 全体表示では、最も長い辺に 1px しか残らない場合でも収まる正の下限にする。
       minZoom: minZoom === "overview" ? 1 / Math.max(1, box.w, box.h) : minZoom,
       maxZoom,
+      nodeCenters: centered && !ids && minZoom !== "overview" ? visible.nodes().map((node) => node.position()) : undefined,
       align: centered ? { x: "center", y: "center" } : undefined,
     });
     applyViewport(cy, viewport);
   }, []);
   /**
    * 図の全体に合わせる。初期表示・自動配置に戻すは、節点の名前を読める縮尺（`OPEN_MIN_ZOOM`）より縮めない（全体が収まらない図は
-   * 中央を表示し、残りは動かして見る。名前の無い丸だけの図にしない。#5973）。`overview`（「全体表示」）は
+   * 中央に節点が見えなければ最寄りの節点に寄せ、残りは動かして見る。名前の無い丸だけの図にしない。#5973）。`overview`（「全体表示」）は
    * 手動の縮小の下限によらず全体を収める（#5953、#6717）。
    */
   const fitAll = useCallback((overview = false) => {

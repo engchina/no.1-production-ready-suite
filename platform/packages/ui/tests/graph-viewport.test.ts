@@ -57,3 +57,27 @@ describe("graphReadableViewport", () => {
     expect(viewport.y).toBe(20);
   });
 });
+
+describe("探索図の初期表示 (#6795)", () => {
+  const options = {
+    bounds: { x: 0, y: 0, width: 1200, height: 1200 },
+    frame: { width: 360, height: 600 },
+    align: { x: "center", y: "center" },
+    padding: { left: 20, right: 20, top: 20, bottom: 100 },
+    minZoom: 0.65,
+  } as const;
+  const centered = graphReadableViewport(options);
+
+  it("中央が空なら、読み取り用の縮尺のまま最寄りの節点を操作部の外に表示する", () => {
+    const node = { x: 600, y: 1030 };
+    const view = graphReadableViewport({ ...options, nodeCenters: [{ x: 0, y: 600 }, node] });
+    expect(view.zoom).toBe(0.65);
+    expect(view.x + node.x * view.zoom).toBeCloseTo(180);
+    expect(view.y + node.y * view.zoom).toBeCloseTo(260);
+  });
+
+  it("画面に節点がある場合や節点の指定がない場合は位置を変えない", () => {
+    expect(graphReadableViewport({ ...options, nodeCenters: [{ x: 0, y: 600 }, { x: 680, y: 690 }] })).toEqual(centered);
+    expect(graphReadableViewport({ ...options, nodeCenters: [] })).toEqual(centered);
+  });
+});
