@@ -2400,6 +2400,8 @@ class AnswerEngine:
         scope: dict[str, str],
         state: _SearchState,
         root: RetrievedChunk,
+        *,
+        published_ids: frozenset[str] | None = None,
     ) -> Walk:
         """呼出元で認可した起点から読む。返却前の版・範囲の再確認は呼出元で行う。"""
         from app.rag.reference_graph import bind_declarations, walk_references
@@ -2430,6 +2432,7 @@ class AnswerEngine:
                 0, self._settings.rag_reference_expansion_max_targets - state.reference_read_targets
             ),
             self._outline_limit_chars(),
+            published_ids=published_ids,
         )
 
     async def _graph_expansion(
