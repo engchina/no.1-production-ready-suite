@@ -13,6 +13,7 @@
   --neutral-100:  #f2f4f7;
   --neutral-110:  #f1f5f9;
   --neutral-200:  #e3e6ea;
+  --neutral-210:  #d9e0e8;
   --neutral-225:  #d5e0ef;
   --neutral-240:  #d2dcea;
   --neutral-300:  #cfd5dd;
@@ -24,11 +25,13 @@
   --neutral-500:  #8893a3;
   --neutral-505:  #8596ad;
   --neutral-520:  #8190a5;
+  --neutral-525:  #75849a;
   --neutral-530:  #74849b;
   --neutral-550:  #747f8e;
   --neutral-600:  #6b7280;
   --neutral-650:  #5d6878;
   --neutral-675:  #536278;
+  --neutral-677:  #526175;
   --neutral-680:  #475971;
   --neutral-685:  #45556c;
   --neutral-700:  #4a5260;
@@ -65,6 +68,7 @@
   --blue-550: #296ebd;
   --blue-600: #286abd;
   --blue-610: #2568b4;
+  --blue-620:  #1666ae;
   --blue-650: #155a97; /* NEW — 淡青面上の文字 5.8:1 / 白上 7.2:1 */
   --blue-675: #205990;
   --blue-690: #23558d;

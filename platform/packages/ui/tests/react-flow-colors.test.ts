@@ -11,10 +11,9 @@ describe("React Flow の配色をトークンに結び付ける（#1137）", () 
     [...css.matchAll(/(--xy-[a-z-]+):\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()])
   );
 
-  it("ダークでは強調範囲外の文字を透過せず、位置を変えずに枠を破線にする", () => {
-    expect(css).toContain("--graph-muted-frame: solid");
-    expect(css.match(/--graph-label-opacity: 1; --graph-muted-frame: dashed;/g)).toHaveLength(2);
-    expect(css).toContain("[data-graph-dimmed] { --graph-frame: var(--graph-muted-frame); opacity: var(--graph-label-opacity, 0.35); }");
+  it("明暗とも強調範囲外の文字を透過せず、位置を変えずに枠を破線にする", () => {
+    expect(css).toContain("[data-graph-dimmed] { --graph-frame: dashed; }");
+    expect(css).not.toMatch(/(?:\[data-graph-dimmed\]|\.graph-card-(?:stat|secondary))\s*\{[^}]*opacity:/);
     expect(css).toContain("var(--graph-frame, solid) var(--point-stroke)");
   });
 

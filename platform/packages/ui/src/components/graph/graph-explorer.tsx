@@ -334,6 +334,8 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
         ...(kind.dashed ? { "border-style": "dashed" as const } : {}),
       },
     })),
+    // 範囲外でも危険の二重枠と選択中の実線を優先する。種類に破線がある図は点線で区別する。
+    { selector: "node.faded", style: { "background-opacity": 0.74, "border-style": nodeKinds.some((kind) => kind.dashed) ? "dotted" : "dashed" } },
     { selector: "node[tone = \"warning\"]", style: { "border-color": colors.warning, "border-width": 3 } },
     { selector: "node[tone = \"danger\"]", style: { "border-color": colors.danger, "border-width": 3, "border-style": "double" } },
     // 全体表示の点が 1px 未満になるときも、種類の色を残す。座標と当たり判定は変えない。
@@ -377,9 +379,8 @@ export function graphExplorerStyle(colors: ResolvedColors, nodeKinds: readonly G
     } },
     { selector: "edge.parallel", style: { "text-rotation": "autorotate" as const } },
     { selector: ".unreadable", style: { "text-opacity": 0, "text-background-opacity": 0 } },
-    // 暗い画布では塗りと線だけを薄くし、文字とその下地の濃さは保つ。
-    { selector: "node.faded", style: colors.dark ? { "background-opacity": 0.74 } : { opacity: 0.2 } },
-    { selector: "edge.faded", style: colors.dark ? { "line-opacity": 0.85 } : { opacity: 0.2 } },
+    // 明暗とも塗りと線だけを薄くし、文字とその下地の濃さは保つ。
+    { selector: "edge.faded", style: { "line-opacity": 0.9 } },
     { selector: ".hidden", style: { display: "none" } },
   ] as StylesheetJson;
 }

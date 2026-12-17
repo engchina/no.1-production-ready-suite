@@ -115,15 +115,8 @@
 .graph-point-node .react-flow__handle-right { right: calc(50% - var(--point-size) / 2); }
 .graph-point-node .react-flow__handle-top { top: calc(50% - var(--point-size) / 2); }
 .graph-point-node .react-flow__handle-bottom { bottom: calc(50% - var(--point-size) / 2); }
-/* ダークでは非選択のカードや点の説明まで半透明にしない。強調範囲の外を同じ太さの破線で示す。 */
-:root, [data-theme] { --graph-label-opacity: initial; --graph-muted-frame: solid; }
-[data-theme="dark"], :root.dark { --graph-label-opacity: 1; --graph-muted-frame: dashed; }
-@media (prefers-color-scheme: dark) {
-  [data-theme="auto"] { --graph-label-opacity: 1; --graph-muted-frame: dashed; }
-}
-[data-graph-dimmed] { --graph-frame: var(--graph-muted-frame); opacity: var(--graph-label-opacity, 0.35); }
-.graph-card-secondary { opacity: var(--graph-label-opacity, 0.7); }
-.graph-card-stat { opacity: var(--graph-label-opacity, 0.75); }
+/* 強調範囲の外でも名前と説明を読めるよう、枠の太さを変えずに破線で区別する。 */
+[data-graph-dimmed] { --graph-frame: dashed; }
 
 .graph-overview-node { display: none; }
 [data-graph-overview] [data-graph-detail-only] { visibility: hidden; }

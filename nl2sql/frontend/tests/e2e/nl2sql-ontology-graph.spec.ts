@@ -1167,7 +1167,8 @@ test("質問を接地すると分類とグラフ強調が表示され、入力�
     .locator(".react-flow__node", { hasText: "売上合計" })
     .locator("div")
     .first();
-  await expect(metricCard).toHaveCSS("opacity", "0.35");
+  await expect(metricCard).toHaveCSS("opacity", "1");
+  await expect(metricCard).toHaveCSS("border-top-style", "dashed");
   await expect(playground.getByTestId("ontology-playground-clear")).toBeVisible();
   await expectQuestionActionLayoutWithClear(page, playground);
   await expectNoHorizontalScroll(page);
@@ -1193,7 +1194,8 @@ test("質問を接地すると分類とグラフ強調が表示され、入力�
   await expectQuestionActionLayoutWithClear(page, playground);
   await playground.getByTestId("ontology-playground-run").click();
   await expect(playground.getByTestId("ontology-playground-result")).toContainText("関係の一致");
-  await expect(metricCard).toHaveCSS("opacity", "0.35");
+  await expect(metricCard).toHaveCSS("opacity", "1");
+  await expect(metricCard).toHaveCSS("border-top-style", "dashed");
   await closeInspector(page);
   await playground.getByTestId("ontology-playground-clear").focus();
   await page.screenshot({ path: testInfo.outputPath("grounding-clear.png") });
