@@ -382,15 +382,24 @@ def _plan_prompt(policy: SelectAIPolicy, request: GraphSearchRequest, root: int)
             f'COLUMNS (t."{policy.id_column}" AS found))'
         )
     templates = "\n".join(choices)
+    if request.direction == "both":
+        task = "質問から関係の向きと段数を読み取ってください。"
+        output = "下の候補から片方向の SQL を一つだけ返してください。"
+    else:
+        edge_direction = "に入る" if request.direction == "in" else "から出る"
+        task = f"起点 s {edge_direction}辺をたどります。質問から段数だけを読み取ってください。"
+        output = (
+            f"下の SQL の矢印 {directions[request.direction]} を保ち、SQL だけを返してください。"
+        )
     bound = f"段数の指定がなければ上限は {limit} 段です。"
-    return f"""## Step 1: 質問に合う経路を選ぶ
-起点の {policy.id_column} は {root} です。質問から関係の向きと段数を読み取ってください。
+    return f"""## Step 1: 探索条件を確認する
+起点の {policy.id_column} は {root} です。{task}
 
 ## Step 2: 利用者の質問
 {json.dumps(request.question, ensure_ascii=False)}
 
 ## Step 3: 起点自身と到達先の識別列を返す
-- 下の候補から片方向の SQL を一つだけ返してください。
+- {output}
 - {bound}質問がそれより短い経路を指定した場合だけ段数の上限を下げてください。
 - ラベルと列名を保ち、到達先の属性 t."{policy.id_column}" をそのまま使ってください。
 
