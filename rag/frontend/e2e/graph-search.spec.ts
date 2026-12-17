@@ -2538,6 +2538,12 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
       await page.goto("/graph-search");
       await selectSearchAnswerProfile(page, "検索設定 A");
       await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+      // 初回描画で代替フォントが残らないよう、合成データの節点名を先に読み込む。
+      await page.evaluate(async () => {
+        const family = getComputedStyle(document.body).fontFamily;
+        await document.fonts.load("500 14px " + family, "企画部 担当者 A 研修計画 申請書 運用手順 承認者 月次報告 開催予定");
+        await document.fonts.ready;
+      });
       await page.evaluate(seedVisualLayout);
       await page.getByRole("button", { name: "検索", exact: true }).click();
       await page.getByTestId("graph-fullscreen").first().click();

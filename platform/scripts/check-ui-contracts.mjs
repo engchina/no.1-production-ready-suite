@@ -1,7 +1,7 @@
 // 規約の追加・変更時は担当者が検査方法を明示し、未対応を自動化済みに数えない。
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -52,7 +52,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       retainChecks(JSON.parse(git("show", base + ":" + file)), records);
     }
   }
-  console.log(checkContracts(records, read("platform/docs/design-system/README.md")));
+  const sources = ["platform/docs/design-system", "platform/docs/ux-contracts"].flatMap((dir) =>
+    readdirSync(resolve(root, dir), { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".md"))
+      .map((name) => read(dir + "/" + name))
+  );
+  console.log(checkContracts(records, sources.join("\n")));
   for (const dir of ["agent/frontend/e2e", "rag/frontend/e2e", "nl2sql/frontend/tests/e2e"]) {
     const spec = read(dir + "/a11y.nightly.spec.ts");
     assert.ok(spec.includes('expect.poll(() => page.evaluate(inspectButtonContract, name === "dialog")).toEqual([])'), dir);

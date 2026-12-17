@@ -14,7 +14,7 @@ updated: 2026-12-17
 
 ## 規約と検査の対応（#6855）
 
-[チェックリスト](./ui-checklist.json) は [README](./README.md) の確認欄に対応する。変更時は同じ PR で項目と検査先を更新する。
+[チェックリスト](./ui-checklist.json) は design-system と ux-contracts 配下の Markdown の確認欄に対応する。変更時は同じ PR で項目と検査先を更新する。
 `automated` は項目全体、`partial` は一部だけを検査する。`manual` はこの表で機械検査の対応を確認できていない項目で、人の確認を続ける。
 `node platform/scripts/check-ui-contracts.mjs` は項目の抜け・検査先の消失を調べる。検査の実行結果は ESLint・Stylelint・単体テスト・3 製品のブラウザー検査で判定する。
 
