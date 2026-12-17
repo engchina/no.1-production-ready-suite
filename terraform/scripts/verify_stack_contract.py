@@ -1598,9 +1598,24 @@ def _verify_boundaries(sources: dict[str, str]) -> None:
             raise AssertionError(f"legacy ADB network input remains: {legacy}")
 
 
+def _verify_imdsv2(source: str) -> None:
+    """fmt 済みの各 Compute で旧エンドポイントの無効化を確かめる。"""
+    source = re.sub(r"/\*.*?\*/", " ", source, flags=re.DOTALL)
+    instances = re.finditer(r'(?ms)^resource "oci_core_instance" "([^"]+)" \{(.*?)^\}', source)
+    for instance in instances:
+        if not re.search(
+            r"(?m)^  instance_options \{\s+are_legacy_imds_endpoints_disabled\s*=\s*true\s+\}",
+            instance.group(2),
+        ):
+            raise AssertionError(f"oci_core_instance.{instance.group(1)} must disable IMDSv1")
+
+
 def verify(package_path: Path) -> None:
     with zipfile.ZipFile(package_path) as archive:
         _verify_package_entries(archive)
+        for name in archive.namelist():
+            if name.endswith(".tf"):
+                _verify_imdsv2(archive.read(name).decode())
         sources = {
             name: archive.read(name).decode()
             for name in (

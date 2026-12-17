@@ -35,7 +35,7 @@ resource "oci_core_instance" "bastion" {
   }
   display_name = var.bastion_display_name
   instance_options {
-    are_legacy_imds_endpoints_disabled = "false"
+    are_legacy_imds_endpoints_disabled = true
   }
   metadata = {
     "user_data"                = base64encode(file("${path.module}/cloud_init/bastion.sh"))
