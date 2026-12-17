@@ -1834,6 +1834,32 @@ async function startCandidates(page: Page, single = false, shared?: "ranges" | "
     run: page.getByRole("button", { name: "この起点で Select AI を実行" }) };
 }
 
+test("Select AI の起点を選ぶ前に原文と出典を比較しても自動送信しない", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, submit, open, sheet, run } = await startCandidates(page, true);
+  await submit();
+  await open.click();
+  const compare = sheet.locator("summary").filter({ hasText: "原文を見比べる" });
+  await expect(sheet.getByText(/春の研修計画/)).toHaveCount(0);
+  await compare.press("Enter");
+  await expect(sheet.getByText(/質問に条件を追加/)).toBeVisible();
+  const rows = sheet.getByRole("article");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText(/1 · 研修計画.*資料 1\.md.*春の研修計画/);
+  await expect(rows.nth(1)).toContainText(/2 · 研修計画.*資料 2\.md.*秋の研修計画/);
+  await expect(sheet.getByText(/企画部に所属します/)).toHaveCount(0);
+  await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
+  await expect(run).toBeDisabled();
+  await expectNoPageOverflow(page);
+  const second = sheet.getByRole("radio").nth(1);
+  await second.check();
+  await compare.click();
+  await expect(second).toBeChecked();
+  await expect(rows).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  expect(calls).toHaveLength(1);
+});
+
 test("Select AI の起点は原文を見比べ、同じ質問と文書で明示的に実行する", { tag: "@responsive" }, async ({ page }) => {
   const { calls, state, submit, open, sheet, run, ids } = await startCandidates(page);
   await submit();
@@ -1944,6 +1970,10 @@ test("同名同型の起点が同じ原文にある場合、選択に合わせ�
   const { calls, submit, open, sheet } = await startCandidates(page, false, "ranges");
   await submit();
   await open.click();
+  const compare = sheet.locator("summary").filter({ hasText: "原文を見比べる" });
+  await compare.click();
+  await expect(sheet.getByRole("article").locator("mark")).toHaveText(["春の起点", "秋の起点"]);
+  await compare.click();
   const radios = sheet.getByRole("radio");
   await radios.first().check();
   await expect(sheet.locator("mark")).toHaveText("春の起点");
