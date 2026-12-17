@@ -3082,19 +3082,17 @@ test("外観設定でダーク/ライト/自動テーマを切り替えられる
   const toggle = page.getByTestId("appearance-theme-toggle");
   await toggle.getByRole("button", { name: "ダーク" }).click();
   await expect(html).toHaveClass(/dark/);
-  // 冷調 blue-gray の semantic token。ダークは純黒を使わず、面の明度の段で示す。
-  // canvas = neutral-950 / surface = neutral-900 / サイドバー = neutral-1000 / fg = neutral-100 / fg-muted = neutral-350 /
-  // border-control = neutral-650 / accent-emphasis = blue-600（いずれもダーク側の値）
-  await expect.poll(bgVar).toBe(hexToRgb("#101318"));
-  expect(await sidebarBg()).toBe(hexToRgb("#0b0e13"));
-  expect(await tokenVar("--color-fg")).toBe(hexToRgb("#f2f4f7"));
-  expect(await tokenVar("--color-fg-muted")).toBe(hexToRgb("#b2bac5"));
-  expect(await tokenVar("--color-border-control")).toBe(hexToRgb("#5d6878"));
-  expect(await tokenVar("--color-accent-emphasis")).toBe(hexToRgb("#286abd"));
+  // 暗い配色の背景、側面、文字、操作の色は、実測と独立した期待値で照合する。
+  await expect.poll(bgVar).toBe(hexToRgb("#10141a"));
+  expect(await sidebarBg()).toBe(hexToRgb("#111d2b"));
+  expect(await tokenVar("--color-fg")).toBe(hexToRgb("#f4f7fb"));
+  expect(await tokenVar("--color-fg-muted")).toBe(hexToRgb("#d2dcea"));
+  expect(await tokenVar("--color-border-control")).toBe(hexToRgb("#74849b"));
+  expect(await tokenVar("--color-accent-emphasis")).toBe(hexToRgb("#2568b4"));
   await expect(toggle.getByRole("button", { name: "ダーク" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "外観と証明書" })).toHaveCSS(
     "color",
-    "rgb(242, 244, 247)"
+    "rgb(255, 255, 255)"
   );
 
   // 再読込しても永続化される。

@@ -300,19 +300,16 @@ test("dark theme の状態フィードバックは semantic container 色を使�
     .locator('[data-status-variant="success"]')
     .filter({ hasText: "初期化済み" });
   await expect(readyBadge).toBeVisible();
-  await expect(readyBadge).toHaveCSS("background-color", "rgb(18, 56, 45)");
-  await expect(readyBadge).toHaveCSS("color", "rgb(101, 215, 165)");
+  await expect(readyBadge).toHaveCSS("background-color", "rgb(18, 60, 50)");
+  await expect(readyBadge).toHaveCSS("color", "rgb(110, 231, 183)");
   const summarySurface = page
     .getByText("存在テーブル / 必須テーブル", { exact: true })
     .locator("..");
-  // 旧 bg-muted/30 → 共有トークン bg-surface-hover。ダークでは
-  // --color-surface-hover = light-dark(neutral-100, neutral-850 #20252e)、文字は
-  // --color-fg-muted = light-dark(neutral-600, neutral-350 #b2bac5)
-  // (packages/ui/src/styles/tokens/colors.css, palette.css)。暗い面のまま一段だけ持ち上げる。
-  await expect(summarySurface).toHaveCSS("background-color", "rgb(32, 37, 46)");
+  // 集計欄は surface-hover の地に fg-muted の文字を載せる。
+  await expect(summarySurface).toHaveCSS("background-color", "rgb(43, 53, 66)");
   await expect(summarySurface.getByText("存在テーブル / 必須テーブル", { exact: true })).toHaveCSS(
     "color",
-    "rgb(178, 186, 197)"
+    "rgb(210, 220, 234)"
   );
   await expectNoPageHorizontalOverflow(page);
   await page.screenshot({

@@ -28,8 +28,8 @@ body {
   color: var(--color-fg-heading);
 }
 
-/* 編集欄だけを一段沈める。選択欄・コード表示と無効状態の面は変えない。 */
-:where(input, textarea).pr-field-control.bg-surface:enabled:not([readonly], [data-surface]) {
+/* 編集欄だけを一段沈める。親がすでに沈んだ面なら通常の入力面を保つ。選択欄・コード表示と無効状態の面は変えない。 */
+:where(input, textarea).pr-field-control.bg-surface:enabled:not([readonly], [data-surface], :where(.bg-surface-sunken > *)) {
   background-color: light-dark(var(--color-surface), var(--color-surface-sunken));
 }
 
