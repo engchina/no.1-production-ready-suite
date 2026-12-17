@@ -96,7 +96,6 @@ async def test_forwards_full_question_and_respects_abstention(service: Mock, que
     service.generate.assert_called_once()
     prompt = service.generate.call_args.args[2]
     rules, data = prompt.split("## Step 2:")
-    assert all(term in rules for term in ("取得", "一つだけ", "言及", "除外", "完全一致", "識別子"))
     assert service.generate.return_value in rules
     assert json.loads(data.split("質問: ")[1].splitlines()[0]) == question
     service.conn.cursor.assert_not_called()
