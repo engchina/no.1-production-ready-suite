@@ -366,6 +366,38 @@ def _start_confirmation(
         return None
 
 
+def _plan_prompt(policy: SelectAIPolicy, request: GraphSearchRequest, root: int) -> str:
+    """辞書で照合するラベルと識別列を使い、受け付ける経路の形を示す。"""
+    limit = min(request.max_hops, policy.max_hops)
+    edge = f'[e IS "{policy.edge_label}"]'
+    directions = {"out": f"-{edge}->", "in": f"<-{edge}-"}
+    choices = []
+    for direction, arrow in directions.items():
+        if request.direction not in ("both", direction):
+            continue
+        choices.append(
+            f'SELECT DISTINCT found FROM GRAPH_TABLE("{policy.owner}"."{policy.graph}" '
+            f'MATCH (s IS "{policy.vertex_label}") {arrow}{{0,{limit}}} '
+            f'(t IS "{policy.vertex_label}") WHERE s."{policy.id_column}" = {root} '
+            f'COLUMNS (t."{policy.id_column}" AS found))'
+        )
+    templates = "\n".join(choices)
+    bound = f"段数の指定がなければ上限は {limit} 段です。"
+    return f"""## Step 1: 質問に合う経路を選ぶ
+起点の {policy.id_column} は {root} です。質問から関係の向きと段数を読み取ってください。
+
+## Step 2: 利用者の質問
+{json.dumps(request.question, ensure_ascii=False)}
+
+## Step 3: 起点自身と到達先の識別列を返す
+- 下の候補から片方向の SQL を一つだけ返してください。
+- {bound}質問がそれより短い経路を指定した場合だけ段数の上限を下げてください。
+- ラベルと列名を保ち、到達先の属性 t."{policy.id_column}" をそのまま使ってください。
+
+### SQL の候補
+{templates}"""
+
+
 def select_ai_search(
     connection: OracleConnectionProtocol,
     graph: AuthorizedGraph,
@@ -423,15 +455,11 @@ def select_ai_search(
     if len(candidates) != 1 or not 0 < candidates[0] < 10**18:
         return fallback("start")
     # 同名の候補の選択はモデルに任せない。原文・周辺の実体・アクセス範囲も渡さない。
-    prompt = f"""## Step 1: 質問から経路を読み取る
-質問にある起点の {policy.id_column} は {candidates[0]} です。関係の向きと段数を読み取ってください。
-
-## Step 2: 利用者の質問
-{json.dumps(request.question, ensure_ascii=False)}
-
-## Step 3: 到達先の識別子を求める
-- 起点自身を含め、指定の方向にたどれる実体の {policy.id_column} だけを重複なく求めてください。
-- 段数の指定がないときは最大 {min(request.max_hops, policy.max_hops)} 段とします。"""
+    # 署名と権限の確認には元の検索条件を使い、計画だけを絞る。
+    direction = roots._only_direction.get(next(iter(allowed)), request.direction)
+    prompt = _plan_prompt(
+        policy, request.model_copy(update={"direction": direction}), candidates[0]
+    )
     try:
         ready = _ready(connection, policy)
     except Exception:
@@ -455,11 +483,7 @@ def select_ai_search(
     except Exception as exc:
         return fallback("timeout" if timed_out(exc) else "generation")
     plan = parse_plan(sql, policy)
-    if (
-        not plan
-        or plan.hops > request.max_hops
-        or request.direction not in ("both", plan.direction)
-    ):
+    if not plan or plan.hops > request.max_hops or direction not in ("both", plan.direction):
         return fallback("plan")
     root = _id(graph.nodes[0], "n", plan.root)
     if root not in allowed:

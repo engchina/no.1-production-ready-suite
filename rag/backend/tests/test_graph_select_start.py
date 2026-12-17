@@ -317,3 +317,44 @@ async def test_confirmation_expiring_while_waiting_does_not_reserve(
     assert execute.called == (stage == "lock")
     insert.assert_not_called()
     generate.assert_not_called()
+
+
+def test_only_visible_confirmed_root_constrains_direction(monkeypatch: pytest.MonkeyPatch) -> None:
+    graph, ids = _graph_and_ids()
+    graph.edges.pop()
+    monkeypatch.setattr(ai, "_ready", lambda *_: True)
+    generate = Mock(return_value=_SQL.replace("= 1", "= 2"))
+    monkeypatch.setattr(ai, "_generate", generate)
+    args = _input()
+    token = _token(graph)
+    outcome = _search(
+        graph,
+        _POLICY,
+        Mock(return_value=True),
+        select_ai_start_id=ids[1],
+        select_ai_start_token=token,
+        **args,
+    )
+    # 確認した二番目の実体は入方向だけ。先頭の実体の出方向を流用しない。
+    assert outcome.fallback_reason == "plan"
+    prompt = generate.call_args.args[2]
+    assert '<-[e IS "LINK"]-' in prompt and "]->" not in prompt
+    assert prompt.count("SELECT DISTINCT") == 1
+
+    graph.nodes[2].title = "起点"
+    args["limit"] = 2
+    reserve = Mock(side_effect=AssertionError)
+    limited = _search(graph, _POLICY, reserve, **args)
+    assert limited.fallback_reason == "start" and not limited.result._select_ai_start_token
+    assert not limited.result._select_ai_start_ids
+    refused = _search(
+        graph,
+        _POLICY,
+        reserve,
+        select_ai_start_id=ids[2],
+        select_ai_start_token=token,
+        **args,
+    )
+    assert refused.fallback_reason == "start_invalid"
+    reserve.assert_not_called()
+    generate.assert_called_once()
