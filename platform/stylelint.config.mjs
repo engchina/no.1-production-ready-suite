@@ -9,11 +9,12 @@ export default {
     {
       files: ["../*/frontend/src/**/*.css", "packages/system-settings/src/**/*.css"],
       rules: {
+        // 製品のスタイルシートから共有ボタンを一括変更しない。
+        "selector-disallowed-list": ["/\\.dark(?![\\w-])/", "/(?:^|[\\s>+~,(])button(?![\\w-])/i", "/\\[data-pr-button/"],
         "color-no-hex": true,
         "function-disallowed-list": ["/^(?:rgba?|hsla?|hwb|(?:ok)?l(?:ab|ch)|color)$/i"],
         "declaration-no-important": true,
-        "selector-disallowed-list": ["/\\.dark(?![\\w-])/"],
-        "property-disallowed-list": ["/^--(?:color|font|space|radius|shadow|z)-/"],
+        "property-disallowed-list": ["/^--(?:button|control|color|font|space|radius|shadow|z)-/"],
       },
     },
     {

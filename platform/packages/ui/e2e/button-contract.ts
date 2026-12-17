@@ -1,0 +1,78 @@
+// 3 製品が同じ CSS を実際に描画しているか、呼び出し側の役割と照合する。
+// Playwright がブラウザーに転送するため外側の変数に依存しない。
+export function inspectButtonContract(requireDeleteDialog: boolean) {
+  const issues: string[] = [];
+  const touch = matchMedia("(pointer: coarse)").matches;
+  const colors = {
+    primary: ["accent-emphasis", "fg-on-accent", ""],
+    secondary: ["surface", "fg", "border-control"],
+    danger: ["danger-emphasis", "fg-on-emphasis", ""],
+    ghost: ["", "fg", ""],
+  };
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:fixed;visibility:hidden;transition:none;pointer-events:none";
+  document.body.append(probe);
+  function color(token: string) {
+    if (!token) return "rgba(0, 0, 0, 0)";
+    const value = getComputedStyle(probe).getPropertyValue("--color-" + token);
+    if (!value.trim()) throw new Error("未定義の色: " + token);
+    probe.style.color = value;
+    return getComputedStyle(probe).color;
+  }
+  function verify(el: HTMLElement, role: keyof typeof colors, height: number) {
+    const css = getComputedStyle(el);
+    const expect = (key: string, actual: string, expected: string) => {
+      if (actual !== expected) issues.push(role + " " + key + ": " + actual + " / " + expected);
+    };
+    expect("height", css.height, (touch ? 44 : height) + "px");
+    const inactive = el.matches(":disabled,[aria-disabled=true]");
+    const [bg, fg, border] = inactive && role !== "ghost"
+      ? ["surface-disabled", "fg-disabled", "border"] : colors[role];
+    if (!el.matches(":hover, :active")) {
+      expect("background", css.backgroundColor, color(bg));
+      expect("text", css.color, color(inactive ? "fg-disabled" : fg));
+    }
+    for (const side of ["top", "right", "bottom", "left"]) {
+      for (const [property, value] of [["width", "1px"], ["style", "solid"], ["color", color(border)]]) {
+        const key = "border-" + side + "-" + property;
+        expect(key, css.getPropertyValue(key), value);
+      }
+    }
+  }
+  try {
+    const visible = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector))
+      .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
+    for (const el of visible("[data-form-action-kind]")) {
+      const kind = el.dataset.formActionKind;
+      if (kind === "primary" || kind === "secondary") verify(el, kind, 40);
+      else issues.push("フォームの操作種別が不明です");
+    }
+    for (const group of visible("[data-page-header-actions]")) {
+      const buttons = Array.from(group.querySelectorAll<HTMLElement>("[data-header-action]"))
+        .filter((el) => el.getClientRects().length);
+      let primary = false;
+      for (const el of buttons) {
+        const kind = el.dataset.headerAction;
+        if (kind === "primary") primary = true;
+        else if (primary) issues.push("主操作はヘッダーの右端に置いてください");
+        if (kind === "utility") verify(el, "secondary", 36);
+        else if (kind === "primary" || kind === "secondary" || kind === "danger") verify(el, kind, 36);
+        else issues.push("ヘッダーの操作種別が不明です");
+      }
+    }
+    if (requireDeleteDialog) {
+      const actions = visible('[role="alertdialog"] button');
+      if (actions.length !== 2) issues.push("削除の確認と取消のボタンが必要です");
+      else {
+        verify(actions[0], "secondary", 32);
+        verify(actions[1], "danger", 32);
+        if (actions[0].getBoundingClientRect().right > actions[1].getBoundingClientRect().left) {
+          issues.push("取消と確定の配置が不正です");
+        }
+      }
+    }
+    return issues;
+  } finally {
+    probe.remove();
+  }
+}

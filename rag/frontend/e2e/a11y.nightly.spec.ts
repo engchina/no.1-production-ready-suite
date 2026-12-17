@@ -1,3 +1,4 @@
+import { inspectButtonContract } from "../../../platform/packages/ui/e2e/button-contract";
 import { visualCases, visualOptions, visualViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import { mockPreprocessSettings } from "./fixtures/preprocess";
 import { measureHorizontalOverflow, measureShellHiddenOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
@@ -559,6 +560,8 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
               await expect(page.getByRole("alertdialog")).toBeVisible();
             }
           }
+          await page.mouse.move(0, 0);
+          await expect.poll(() => page.evaluate(inspectButtonContract, name === "dialog")).toEqual([]);
           await expect(page).toHaveScreenshot(file, visualOptions);
         });
       }

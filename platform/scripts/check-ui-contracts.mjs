@@ -1,0 +1,60 @@
+// 規約の追加・変更時は担当者が検査方法を明示し、未対応を自動化済みに数えない。
+import { execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const read = (path) => readFileSync(resolve(root, path), "utf8");
+export function checkContracts(records, source, load = read) {
+  const lines = [...source.matchAll(/^[ \t]*[-*] \[[ xX]\] (.+)$/gm)].map((match) => match[1]);
+  assert.ok(lines.length > 0);
+  assert.deepEqual(records.map((r) => r.requirement).sort(), lines.sort(), "設計規約と対応表が一致しません");
+  assert.equal(new Set(records.map((r) => r.id)).size, records.length);
+  const count = { automated: 0, partial: 0, manual: 0 };
+  for (const { id, status, checks } of records) {
+    assert.match(id, /^UI-\d{3}$/);
+    assert.ok(Object.hasOwn(count, status));
+    count[status]++;
+    assert.equal(checks.length === 0, status === "manual", id);
+    for (const [file, marker] of checks) {
+      assert.match(file, /^platform\/(?:(?:scripts|packages|docs)\/|stylelint\.config\.mjs$)/);
+      assert.ok(!file.split("/").includes(".."));
+      assert.ok(marker && load(file).includes(marker), id + " の検査が見つかりません: " + file);
+    }
+  }
+  return count;
+}
+
+// 同数の別規約で置き換えても既存の検査が消えれば失敗にする。
+export function retainChecks(before, after) {
+  const priority = ["manual", "partial", "automated"];
+  const next = new Map(after.map((item) => [item.id, item]));
+  for (const item of before) {
+    const current = next.get(item.id);
+    assert.ok(current, item.id + " が削除されました");
+    assert.ok(priority.indexOf(current.status) >= priority.indexOf(item.status), item.id + " の検査範囲が減っています");
+    for (const [file, marker] of item.checks) {
+      assert.ok(current.checks.some(([path, name]) => path === file && name === marker), item.id + " の検査が外れました");
+    }
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const file = "platform/docs/design-system/ui-checklist.json";
+  const records = JSON.parse(read(file));
+  const base = process.env.BASE_SHA;
+  if (base) {
+    assert.match(base, /^[a-f0-9]{40}$/);
+    const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    if (git("ls-tree", "--name-only", base, "--", file).trim()) {
+      retainChecks(JSON.parse(git("show", base + ":" + file)), records);
+    }
+  }
+  console.log(checkContracts(records, read("platform/docs/design-system/README.md")));
+  for (const dir of ["agent/frontend/e2e", "rag/frontend/e2e", "nl2sql/frontend/tests/e2e"]) {
+    const spec = read(dir + "/a11y.nightly.spec.ts");
+    assert.ok(spec.includes('expect.poll(() => page.evaluate(inspectButtonContract, name === "dialog")).toEqual([])'), dir);
+  }
+}

@@ -20,6 +20,8 @@ for (const product of ["rag", "agent", "nl2sql"]) {
     };
     assert.deepEqual(await lint(".x { color: var(--color-fg); font-size: var(--font-size-sm); }"), []);
     for (const [code, rule] of [
+      [".panel button:hover { border: 3px dashed; }", "selector-disallowed-list"],
+      [".x { --button-height-md: 10px; }", "property-disallowed-list"],
       [".x { color: #fff; }", "color-no-hex"],
       [".x { color: rgb(1 2 3); }", "function-disallowed-list"],
       [".x { --color-fg: red; }", "property-disallowed-list"],
@@ -51,6 +53,18 @@ for (const scope of process.argv.slice(2)) {
       assert.ok((await lint(`export const f = (n: number) => ${expression};`)).some((m) => m.ruleId === id), id);
     }
     assert.deepEqual(await lint("export const f = (n: number) => n >= 3 && n <= 3 && Math.min(5, Math.max(0, n));"), []);
+    if (scope !== "platform/packages/ui") {
+      assert.deepEqual(await lint('export const View = () => <Button variant="secondary" size="sm" className="w-full text-left" />;'), []);
+      for (const props of [
+        'className="border-4 border-dashed"', 'className="bg-red-500"', 'className="text-danger-fg"',
+        'className={cn("gap-2", selected && "hover:bg-danger-emphasis")}', 'className="rounded-none"',
+        'style={{ borderStyle: "dashed" }}', 'style={{ color: "red" }}',
+      ]) {
+        assert.ok((await lint(`export const View = () => <Button ${props} />;`)).some((m) => m.ruleId === "buttons/appearance"), props);
+      }
+      assert.ok((await lint('import { Button as Action } from "@production-ready/ui"; export const View = () => <Action className="border-2" />;'))
+        .some((m) => m.ruleId === "buttons/appearance"));
+    }
     const table = await lint("export const View = () => <table />;");
     assert.equal(table.length > 0, scope !== "platform/packages/ui");
   });

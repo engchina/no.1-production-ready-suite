@@ -2,10 +2,11 @@
 import adherence from "./adherence.oxlintrc.json" with { type: "json" };
 import designSystem from "./design-system-plugin.mjs";
 
+import buttons from "./button-contract.mjs";
 import ranges from "./range-checks.mjs";
 
 export const correctness = {
-  plugins: { ranges },
+  plugins: { ranges, buttons },
   rules: {
     "no-eval": "error",
     "no-caller": "error",
@@ -19,6 +20,7 @@ export const correctness = {
 const { rules } = adherence.overrides[0];
 export function designRules(extra = []) {
   return {
+    "buttons/appearance": "error",
     "no-restricted-syntax": [
       ...rules["design-system/restricted-syntax"],
       ...rules["design-system/ui-tokens"].slice(1),
@@ -44,7 +46,7 @@ export function migratedConfig({ tsconfigRootDir, js, ts, globals, hooks, compon
       files: ["src/**/*.{ts,tsx}"],
       plugins: { "design-system": designSystem, ...(hooks && { "react-hooks": hooks }) },
       rules: {
-        ...(componentLibrary ? { "design-system/ui-tokens": rules["design-system/ui-tokens"] } : rules),
+        ...(componentLibrary ? { "design-system/ui-tokens": rules["design-system/ui-tokens"] } : { ...rules, "buttons/appearance": "error" }),
         ...hooks?.configs.recommended.rules,
       },
     },

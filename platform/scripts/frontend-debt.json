@@ -333,5 +333,30 @@
     "path": "rag/frontend/e2e/upload-review.spec.ts",
     "rule": "@typescript-eslint/no-unused-vars",
     "hash": "d177953671bc30916fc8b64ed31be35da7d8f983ae1692bf9ac54859fa0d3223"
+  },
+  {
+    "path": "nl2sql/frontend/src/features/nl2sql/components/EngineSelector.tsx",
+    "rule": "buttons/appearance",
+    "hash": "592645edaf11347cef7d658af5bfb8ef166d6bf84c6bf9094abbb6d68633f62f"
+  },
+  {
+    "path": "nl2sql/frontend/src/features/nl2sql/components/EngineSelector.tsx",
+    "rule": "buttons/appearance",
+    "hash": "f399be225a0345f85743c11c06eaee681efecfac4b7ae26f7831cb17aaa49872"
+  },
+  {
+    "path": "nl2sql/frontend/src/features/nl2sql/components/EngineSelector.tsx",
+    "rule": "buttons/appearance",
+    "hash": "9ad4bac2332403527a0a238e0211b09d06e4274d46a8142d7dbb1bf1867f4fb0"
+  },
+  {
+    "path": "rag/frontend/src/components/history/GraphRunEvidence.tsx",
+    "rule": "buttons/appearance",
+    "hash": "89b2e550eb5c8c97fab29e690189bbeab822dbee37f3dfe0b105af70644d9540"
+  },
+  {
+    "path": "rag/frontend/src/components/search/ReferencePaths.tsx",
+    "rule": "buttons/appearance",
+    "hash": "33a1a91bc05110c7f2c89f147df9d0dbd879fccba5da8a05e2d4facd5b96f049"
   }
 ]
