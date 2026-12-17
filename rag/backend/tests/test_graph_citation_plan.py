@@ -63,8 +63,6 @@ async def _choose(service: Mock, titles: list[str] | None = None) -> int | None:
         ("資料A第2節を参照してください。", 1),
         ("資料A　 第2節を参照してください。", 1),
         ("資料A第1節を参照してください。", None),
-        ("資料B第2節を参照してください。", None),
-        ("第2節を参照してください。", None),
     ],
 )
 async def test_requires_literal_selected_heading(
@@ -75,6 +73,30 @@ async def test_requires_literal_selected_heading(
     )
     assert result == expected
     service.generate.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "資料A 第2節は対象外です。",
+        "資料A 第2節への言及があります。",
+        "資料A 第2節の2を参照してください。",
+        "資料A 第1節と資料A 第2節を参照してください。",
+    ],
+)
+async def test_forwards_full_question_and_respects_abstention(service: Mock, question: str) -> None:
+    # 意味の判定は実モデルで別途検証する。ここでは入力と見送り時の契約を確かめる。
+    service.generate.return_value = "SELECT 0 FROM DUAL"
+    result = await plan.choose(
+        "p", ["a", "b"], question, ["資料A 第1節", "資料A 第2節"], still_current=service.current
+    )
+    assert result is None
+    service.generate.assert_called_once()
+    prompt = service.generate.call_args.args[2]
+    rules, data = prompt.split("## Step 2:")
+    assert service.generate.return_value in rules
+    assert json.loads(data.split("質問: ")[1].splitlines()[0]) == question
+    service.conn.cursor.assert_not_called()
 
 
 async def test_uses_only_position_after_rechecking(service: Mock) -> None:
@@ -195,3 +217,19 @@ async def test_generation_failure_is_not_retried(service: Mock) -> None:
     assert await _choose(service) is None
     service.generate.assert_called_once()
     service.conn.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["資料B第2節を参照してください。", "第2節を参照してください。", "作業を担当する人は誰ですか。"],
+)
+async def test_no_literal_heading_skips_reservation_and_generation(
+    service: Mock, question: str
+) -> None:
+    result = await plan.choose(
+        "p", ["a", "b"], question, ["資料A 第1節", "資料A 第2節"], still_current=service.current
+    )
+    assert result is None
+    service.db.open_dedicated_connection.assert_not_called()
+    service.reserve.assert_not_called()
+    service.generate.assert_not_called()
