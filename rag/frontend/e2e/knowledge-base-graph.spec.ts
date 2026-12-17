@@ -1160,6 +1160,8 @@ test("「複数選択」をオンにすると、修飾キーもドラッグも�
   // オフに戻すと、押したノードだけを選ぶ（今までどおり）。
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  // 照会後に操作欄が再配置されるので、画布の寸法が安定してから座標を読む。
+  await host.evaluate(waitForGraphViewport);
   const currentFrame = (await host.boundingBox())!;
   const one = await at(picked);
   if (phone) await page.touchscreen.tap(currentFrame.x + one.x, currentFrame.y + one.y);
@@ -1201,7 +1203,9 @@ test("関係の読み込みの表示が消えて図が上へ動いた後も、�
     // x・y は画面の上の位置（図の枠の左上から）、model は図の中の位置（図の全体を動かしても変わらない）。
     return { id: node.id(), ...node.renderedPosition(), model: { ...node.position() }, pan: { ...cy.pan() }, zoom: cy.zoom(), selected: node.selected() };
   }, id);
-  // 配置が落ち着くまで待つ（同じ位置が続く）。
+  // 連続する2回の取得が同一フレーム内で終わることがある。読み込み表示が消えた後の
+  // 画布の移動とリサイズが収まってから、ドラッグ前の節点と表示位置を記録する。
+  await host.evaluate(waitForGraphViewport);
   let settled = await nodeAt();
   await expect.poll(async () => { const next = await nodeAt(settled.id); const same = Math.hypot(next.x - settled.x, next.y - settled.y) < 0.5; settled = next; return same; }).toBe(true);
   const frame = (await host.boundingBox())!;
