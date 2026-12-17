@@ -14,7 +14,7 @@ type Props = {
   profileId: string;
   question?: string;
   limit: number;
-  evidence: Result["evidence"];
+  evidence: (Result["evidence"][number] | { id: string; text: string })[];
   headings: ReadonlyMap<string, string>;
   narrow: boolean;
   disabled: boolean;
@@ -47,7 +47,8 @@ export function GraphAnswerPanel({ profileId, question, limit, evidence, heading
               const checked = selected.includes(ref.id);
               const heading = headings.get(ref.id);
               return <div key={ref.id} data-surface-tint-hover="neutral" className="grid min-w-0 gap-1 p-3 text-sm hover:bg-surface-hover">
-                <GraphSource heading={heading} source={ref} />
+                {"document_id" in ref ? <GraphSource heading={heading} source={ref} /> :
+                  <span className="break-all text-xs text-fg-muted">{heading}</span>}
                 <label className="flex min-w-0 items-start gap-2">
                   <input type="checkbox" className="mt-1" checked={checked}
                     disabled={busy || (!checked && selected.length >= limit)}

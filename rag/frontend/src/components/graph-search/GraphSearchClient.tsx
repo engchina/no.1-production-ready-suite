@@ -213,7 +213,9 @@ function GraphWorkspace({ scope, citeAi, names = new Map<string, string>() }: { 
       </>}
       {view.kind === "result" && <>
         {view.question && <p lang={resolveContentLang(undefined, view.question)} className="line-clamp-2 break-words text-sm" title={view.question}>{view.question}</p>}
-        <GraphCitationResults data={view.data} names={names} full={screen.full} onBack={citation.close} />
+        <GraphCitationResults data={view.data} names={names} full={screen.full} onBack={citation.close}
+          profileId={scope.profileId} answerLimit={scope.answerLimit} question={view.question ??
+            (lastSearch?.op === "search" && lastSearch.mode === "question" ? lastSearch.question : undefined)} />
       </>}
     </section>;
   }
