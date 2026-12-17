@@ -41,6 +41,7 @@ def fixture(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(scope, "_Reader", lambda: reader)
     graph = AuthorizedGraph((node("B", last, 2), node("A", root, 1), node("B", mid, 1)), (), False)
     hooks = Mock(
+        reader=reader,
         load=Mock(return_value=graph),
         originals=Mock(return_value=[last, root, mid]),
         allowed=Mock(return_value={"A": "a", "B": "b"}),
