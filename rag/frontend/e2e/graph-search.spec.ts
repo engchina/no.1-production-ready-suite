@@ -693,6 +693,8 @@ test("直接参照の候補は起点で絞り、個別の確認後にだけ保�
   const lookups: unknown[] = [];
   await page.route("**/governance/reference-suggestions", (route) => {
     lookups.push(route.request().postDataJSON());
+    if (lookups.length === 2) return route.fulfill({ status: 409, json: { data: null, error_messages: ["競合"], warning_messages: [] } });
+    if (lookups.length === 3) return route.fulfill({ json: apiEnvelope({ items: [], unresolved: 0, ambiguous: 1, existing: 0 }) });
     const entry = { source: "n0", source_id: proof, target, target_source_id: "s_" + "b".repeat(64),
       target_title: "月次報告", target_text: "報告書は毎月提出します。", quote: "月次報告" };
     return route.fulfill({ json: apiEnvelope({ items: [entry, { ...entry, source: "other", target_title: "別の起点" }],
@@ -717,6 +719,21 @@ test("直接参照の候補は起点で絞り、個別の確認後にだけ保�
   await expect(choose).toHaveCount(0);
   await dialog.locator("#reference-kind").click();
   await page.getByRole("option", { name: "承認" }).click();
+  await lookup.click();
+  await expect(dialog).toContainText("競合");
+  await expect(choose).toHaveCount(0);
+  await lookup.click();
+  await expect(dialog).toContainText("この起点の候補 0 件");
+  await expect(dialog).toContainText("複数該当 1 件");
+  await expect(choose).toHaveCount(0);
+  await lookup.click();
+  await expect(choose).toBeVisible();
+  await dialog.locator("#reference-proof").click();
+  await page.getByRole("option", { name: "始点の原文を選択" }).click();
+  await expect(choose).toHaveCount(0);
+  await expect(lookup).toBeDisabled();
+  await dialog.locator("#reference-proof").click();
+  await page.getByRole("option", { name: /企画部は月次報告/ }).click();
   await lookup.click();
   await choose.click();
   await expect(dialog).toContainText("報告書は毎月提出します。");
