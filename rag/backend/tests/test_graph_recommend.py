@@ -28,6 +28,9 @@ PREVIEW = URL + "/preview"
 @pytest.fixture
 def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
     rows = [chunk("a", "第一章"), chunk("b", "第二章"), chunk("c", "第三章")]
+    other = chunk("d", "第二章")
+    other.document_id = "other-doc"
+    rows.append(other)
     nodes = []
     for i, row in enumerate(rows):
         row.text = f"本文 {i}"
@@ -58,7 +61,8 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
         scope=Mock(return_value={"A": "甲", "B": "乙"}),
         load=Mock(return_value=AuthorizedGraph(tuple(nodes), (), False)),
         rows=rows,
-        generate=Mock(return_value={"proposal": '{"choices":[2,1]}'}),
+        ids=ids,
+        generate=Mock(return_value={"proposal": '{"choices":[[1],[2]]}'}),
         reserve=Mock(side_effect=lambda *a, **kw: kw["validate"]()),
     )
     state.user.has_permission.return_value = True
@@ -72,7 +76,7 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(rec, "check_question_text", state.guard)
     monkeypatch.setattr(rec, "get_profile_scope", state.scope)
     monkeypatch.setattr(rec, "load_authorized_graph", state.load)
-    monkeypatch.setattr(rec, "_originals", lambda *args: rows[:2])
+    monkeypatch.setattr(rec, "_originals", lambda *args: rows)
     monkeypatch.setattr(graph_limits, "policy", lambda *args: (1, policy))
     monkeypatch.setattr(rec, "reserve_recommend_call", state.reserve)
     monkeypatch.setattr(rec, "_fetch_one", state.generate)
@@ -116,16 +120,44 @@ def test_same_location_keeps_document_and_number(case: Mock, reverse: bool) -> N
     prompt = case.generate.call_args.args[2]["prompt"]
     payload = json.loads(prompt.removeprefix(rec._PROMPT))
     assert payload["question"] == question
-    assert [(c["number"], c["heading"], c["text"]) for c in payload["candidates"]] == [
-        (n, headings[i], f"本文 {i}") for n, i in enumerate([1, 0] if reverse else [0, 1], 1)
-    ]
+    assert "synthetic-doc" not in prompt
+    assert [len(group) for group in payload["documents"]] == [1, 1]
+    assert [
+        (c["number"], c["heading"], c["text"]) for group in payload["documents"] for c in group
+    ] == [(n, headings[i], f"本文 {i}") for n, i in enumerate([1, 0] if reverse else [0, 1], 1)]
+
+
+def test_same_heading_in_two_documents_of_one_kb(case: Mock) -> None:
+    case.data["source_ids"] = [case.ids[1], case.ids[3]]
+    case.data["kb_ids"] = ["B"]
+    case.generate.return_value = {"proposal": '{"choices":[[],[2]]}'}
+    preview = case.client.post(PREVIEW, json=case.data).json()["data"]
+    body = dict(**case.data, confirm_cost=True, token=preview["token"])
+    result = case.client.post(URL, json=body).json()["data"]
+    assert result["source_ids"] == [case.ids[3]]
+    prompt = case.generate.call_args.args[2]["prompt"]
+    assert "other-doc" not in prompt
+    groups = json.loads(prompt.removeprefix(rec._PROMPT))["documents"]
+    assert [[c["heading"] for c in group] for group in groups] == [["第二章"], ["第二章"]]
+
+
+def test_separated_sources_in_same_document_share_group(case: Mock) -> None:
+    case.data["source_ids"] = [case.ids[1], case.ids[0], case.ids[2]]
+    preview = case.client.post(PREVIEW, json=case.data).json()["data"]
+    body = dict(**case.data, confirm_cost=True, token=preview["token"])
+    assert case.client.post(URL, json=body).status_code == 200
+    prompt = case.generate.call_args.args[2]["prompt"]
+    payload = json.loads(prompt.removeprefix(rec._PROMPT))
+    assert [[c["number"] for c in group] for group in payload["documents"]] == [[1, 3], [2]]
 
 
 @pytest.mark.parametrize("choices", [[2, 1], [1], []])
 def test_only_selected_sources(case: Mock, choices: list[int]) -> None:
     for url in (URL, PREVIEW):
         assert ("POST", url) in ROUTE_PERMISSIONS
-    case.generate.return_value = {"proposal": json.dumps({"choices": choices})}
+    case.generate.return_value = {
+        "proposal": json.dumps({"choices": [[n] if n in choices else [] for n in (1, 2)]})
+    }
     response = case.client.post(URL, json=confirmed(case))
     assert response.status_code == 200, response.text
     assert response.json()["data"] == {
@@ -204,7 +236,7 @@ def test_no_generation_after_change(case: Mock, change: str) -> None:
 def test_change_during_generation(case: Mock) -> None:
     def revoke(*args: Any) -> dict[str, str]:
         case.scope.return_value = {}
-        return {"proposal": '{"choices":[1]}'}
+        return {"proposal": '{"choices":[[1],[]]}'}
 
     case.generate.side_effect = revoke
     response = case.client.post(URL, json=confirmed(case))
@@ -216,24 +248,28 @@ def test_change_during_generation(case: Mock) -> None:
     "raw",
     [
         '{"choices":{}}',
-        '{"choices":[true]}',
-        '{"choices":[1,1]}',
-        '{"choices":[0]}',
-        '{"choices":[3]}',
-        '{"choices":[1.0]}',
-        '{"choices":[],"choices":[1]}',
-        '{"choices":[],"extra":1}',
+        '{"choices":[[1]]}',
+        '{"choices":[[2],[1]]}',
+        '{"choices":[1,2]}',
+        '{"choices":[[],[],[]]}',
+        '{"choices":[[true],[]]}',
+        '{"choices":[[1,1],[]]}',
+        '{"choices":[[0],[]]}',
+        '{"choices":[[3],[]]}',
+        '{"choices":[[1.0],[]]}',
+        '{"choices":[[],[]],"choices":[[1],[]]}',
+        '{"choices":[[],[]],"extra":1}',
         "[]",
         "説明",
     ],
 )
 def test_invalid_output(raw: str) -> None:
     with pytest.raises(ValueError):
-        rec._choices(raw, 2)
+        rec._choices(raw, [[1], [2]])
 
 
 def test_malformed_model_result_is_not_an_empty_answer(case: Mock) -> None:
-    case.generate.return_value = {"proposal": '{"choices":[4]}'}
+    case.generate.return_value = {"proposal": '{"choices":[[4],[]]}'}
     assert case.client.post(URL, json=confirmed(case)).status_code == 503
     case.generate.assert_called_once()
 

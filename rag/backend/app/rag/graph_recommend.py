@@ -107,7 +107,9 @@ def enabled(conn: OracleConnectionProtocol) -> bool:
         return False
 
 
-def _candidates(conn: OracleConnectionProtocol, request: Selection) -> list[Candidate]:
+def _candidates(
+    conn: OracleConnectionProtocol, request: Selection
+) -> tuple[list[Candidate], list[list[int]]]:
     keys = request.kb_ids
     if len(set(keys)) != len(keys) or len(set(request.source_ids)) != len(request.source_ids):
         raise HTTPException(422, "同じ対象を複数回指定できません。")
@@ -123,7 +125,9 @@ def _candidates(conn: OracleConnectionProtocol, request: Selection) -> list[Cand
         for c in _originals(conn, GraphSearchResult(strategy="browse", evidence=refs), filters)
     }
     titles = {(n.knowledge_base_id, n.build_id, n.item_id): n.title for n in graph.nodes}
-    candidates = []
+    candidates: list[Candidate] = []
+    # 送信範囲に限った連番で所属だけを示し、文書 ID は送らない。
+    documents: dict[tuple[str, str], list[int]] = {}
     for ref in refs:
         chunk = chunks[ref.chunk_id]
         if (
@@ -153,6 +157,7 @@ def _candidates(conn: OracleConnectionProtocol, request: Selection) -> list[Cand
                 and any(e.chunk_id == ref.chunk_id for e in r.evidence)
             }
         )
+        documents.setdefault((kb, ref.document_id), []).append(len(candidates) + 1)
         candidates.append(
             Candidate(
                 source_id=ref.id,
@@ -163,7 +168,7 @@ def _candidates(conn: OracleConnectionProtocol, request: Selection) -> list[Cand
                 relations=relations,
             )
         )
-    return candidates
+    return candidates, list(documents.values())
 
 
 @dataclass(frozen=True)
@@ -173,6 +178,7 @@ class _Plan:
     credential: str
     limit: int
     candidates: list[Candidate]
+    groups: list[list[int]]
     prompt: str
     scope: str
 
@@ -192,15 +198,18 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
     ):
         raise HTTPException(403, _DISABLED)
     try:
-        candidates = _candidates(conn, request)
+        candidates, groups = _candidates(conn, request)
     except (KeyError, GraphSourcesChanged, ValueError) as exc:
         raise HTTPException(409, _CHANGED) from exc
-    data = [
-        dict(number=i, **c.model_dump(exclude={"kb_id", "source_id"}))
-        for i, c in enumerate(candidates, 1)
+    documents = [
+        [
+            dict(number=i, **candidates[i - 1].model_dump(exclude={"kb_id", "source_id"}))
+            for i in group
+        ]
+        for group in groups
     ]
     prompt = _PROMPT + json.dumps(
-        dict(question=request.question, candidates=data), ensure_ascii=False
+        dict(question=request.question, documents=documents), ensure_ascii=False
     )
     if len(prompt.encode()) > 30000:
         raise HTTPException(422, "送信量が上限を超えています。原文を減らしてください。")
@@ -226,6 +235,7 @@ def _plan(conn: OracleConnectionProtocol, request: Selection) -> _Plan:
         credential,
         settings.graph_recommend_hourly_calls,
         candidates,
+        groups,
         prompt,
         scope,
     )
@@ -251,17 +261,22 @@ async def preview(request: Selection) -> Preview:
     )
 
 
-def _choices(raw: str, count: int) -> list[int]:
+def _choices(raw: str, groups: list[list[int]]) -> list[int]:
     pairs = json.loads(raw, object_pairs_hook=tuple)
     if not raw.lstrip().startswith("{") or len(pairs) != 1 or pairs[0][0] != "choices":
         raise ValueError
-    numbers = pairs[0][1]
-    if (
-        not isinstance(numbers, list)
-        or not all(type(n) is int and 1 <= n <= count for n in numbers)
-        or len(set(numbers)) != len(numbers)
-    ):
+    selections = pairs[0][1]
+    if not isinstance(selections, list) or len(selections) != len(groups):
         raise ValueError
+    numbers: list[int] = []
+    for selected, group in zip(selections, groups, strict=True):
+        if (
+            not isinstance(selected, list)
+            or not all(type(n) is int and n in group for n in selected)
+            or len(set(selected)) != len(selected)
+        ):
+            raise ValueError
+        numbers.extend(selected)
     return sorted(numbers)
 
 
@@ -280,7 +295,7 @@ def _generate(conn: OracleConnectionProtocol, plan: _Plan) -> list[int]:
     )
     if not row or not isinstance(row["proposal"], str):
         raise ValueError
-    return _choices(row["proposal"], len(plan.candidates))
+    return _choices(row["proposal"], plan.groups)
 
 
 async def recommend(request: Confirmation) -> Recommendation:
