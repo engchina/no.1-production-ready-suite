@@ -14,6 +14,7 @@ from app.rag.derived_evidence import is_derived_chunk
 from app.rag.graph_answer import GraphSourcesChanged, _originals
 from app.rag.graph_references import ReferencePath, ReferenceSource, _preview, _Reader
 from app.rag.graph_search import _Index
+from app.rag.reference_graph import Walk
 from app.schemas.graph_search import GraphSearchResult
 from app.schemas.search import RetrievedChunk
 
@@ -121,7 +122,9 @@ def manual(candidates: tuple[Candidate, ...], kb_id: str, source_id: str) -> Can
     raise KeyError
 
 
-async def walk(profile_id: str, keys: list[str], candidate: Candidate) -> CitationPreview:
+async def walk_current(
+    profile_id: str, keys: list[str], candidate: Candidate, *, direct_only: bool = False
+) -> tuple[dict[str, _Entry], RetrievedChunk, Walk, bool]:
     """起点選択後と応答前に、プロファイルと公開版、原文を確認する。"""
     db = _Reader()
 
@@ -148,7 +151,7 @@ async def walk(profile_id: str, keys: list[str], candidate: Candidate) -> Citati
             get_settings(), oracle=db, genai=OciGenAiClient(), materialize_images=False
         )
         path = await engine.walk_explicit_references(
-            filters, _SearchState(), root, published_ids=frozenset(entries)
+            filters, _SearchState(), root, published_ids=frozenset(entries), direct_only=direct_only
         )
         rows = [root, *path.rows]
         for row in rows:
@@ -164,19 +167,25 @@ async def walk(profile_id: str, keys: list[str], candidate: Candidate) -> Citati
             or await db._run_transaction(load) != entries
         ):
             raise KeyError
-        preview = _preview(root, path, db.truncated)
-        sources = []
-        for source in preview.sources:
-            row = rows[source.index]
-            origin = candidate if source.index == 0 else entries[row.chunk_id].candidate
-            # 本文を切り詰めた場合、未表示部分を含む原文を回答に渡さない。
-            sources.append(
-                CitationSource(
-                    **source.model_dump(exclude={"kb_id"}),
-                    kb_id=origin.kb_id,
-                    source_id=origin.source_id if source.text == row.text else None,
-                )
-            )
-        return CitationPreview(**preview.model_dump(exclude={"sources"}), sources=sources)
+        return entries, root, path, db.truncated
     except KeyError as exc:
         raise HTTPException(404, "対象が見つかりません。") from exc
+
+
+async def walk(profile_id: str, keys: list[str], candidate: Candidate) -> CitationPreview:
+    entries, root, path, truncated = await walk_current(profile_id, keys, candidate)
+    rows = [root, *path.rows]
+    preview = _preview(root, path, truncated)
+    sources = []
+    for source in preview.sources:
+        row = rows[source.index]
+        origin = candidate if source.index == 0 else entries[row.chunk_id].candidate
+        # 本文を切り詰めた場合、未表示部分を含む原文を回答に渡さない。
+        sources.append(
+            CitationSource(
+                **source.model_dump(exclude={"kb_id"}),
+                kb_id=origin.kb_id,
+                source_id=origin.source_id if source.text == row.text else None,
+            )
+        )
+    return CitationPreview(**preview.model_dump(exclude={"sources"}), sources=sources)

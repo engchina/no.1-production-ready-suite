@@ -25,6 +25,7 @@ from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag import graph_citation_plan, graph_run_proof
 from app.rag.graph_citations import CitationQuestion, CitationResult, ManualCitation, citations
+from app.rag.graph_cross_kb_suggestions import Suggestions, suggest
 from app.rag.graph_export import ExportChanged, ExportScope, fingerprints, select_export
 from app.rag.graph_pages import page
 from app.rag.graph_plan import capable, generate, policy_for
@@ -719,5 +720,19 @@ async def search_citations(
     return ApiResponse(
         data=await read_or_raise(
             lambda: citations(request), timeout_seconds=timeout, log_label="graph_citations"
+        )
+    )
+
+
+@router.post("/citations/suggestions")
+async def cross_kb_suggestions(
+    http_request: Request, request: ManualCitation
+) -> ApiResponse[Suggestions]:
+    enforce_rate_limit("search", http_request)
+    return ApiResponse(
+        data=await read_or_raise(
+            lambda: suggest(request),
+            timeout_seconds=get_settings().db_read_timeout_seconds,
+            log_label="graph_cross_kb_suggestions",
         )
     )

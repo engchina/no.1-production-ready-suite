@@ -399,6 +399,7 @@ _BV = "/search-answer-profiles/{search_answer_profile_id}"
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/graph/references"): _any(MENU_GRAPH_SEARCH),
     ("POST", "/graph/citations"): _any(MENU_GRAPH_SEARCH),
+    ("POST", "/graph/citations/suggestions"): _any(MENU_GRAPH_SEARCH),
     ("POST", "/graph/answer"): _any(MENU_GRAPH_SEARCH),
     ("GET", "/graph/alias-documents"): _any(MENU_GRAPH_SEARCH),
     ("GET", f"{_KB}/graph/alias-documents"): _any(*GRAPH_ACTIONS),
