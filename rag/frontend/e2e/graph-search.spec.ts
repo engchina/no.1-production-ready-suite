@@ -2546,8 +2546,13 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
       });
       await page.evaluate(seedVisualLayout);
       await page.getByRole("button", { name: "検索", exact: true }).click();
-      await page.getByTestId("graph-fullscreen").first().click();
       const canvas = page.getByTestId("semantic-graph-canvas");
+      // 通常表示の初回描画と全画面への拡大が競合すると、節点の初期描画倍率が変わる。
+      if (!isMobile) {
+        await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
+        await canvas.evaluate(waitForGraphViewport);
+      }
+      await page.getByTestId("graph-fullscreen").first().click();
       await expect(canvas).toHaveAttribute("data-graph-nodes", "8");
       await canvas.focus();
       await canvas.press("Enter");
