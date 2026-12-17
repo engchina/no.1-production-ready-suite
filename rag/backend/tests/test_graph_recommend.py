@@ -142,11 +142,23 @@ def test_same_heading_in_two_documents_of_one_kb(case: Mock) -> None:
     assert [[c["heading"] for c in group] for group in groups] == [["第二章"], ["第二章"]]
 
 
-def test_separated_sources_in_same_document_share_group(case: Mock) -> None:
-    case.data["source_ids"] = [case.ids[1], case.ids[0], case.ids[2]]
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("selected", [{1, 2}, {1, 0, 2}, {2}])
+def test_separated_sources_in_same_document_share_group(
+    case: Mock, reverse: bool, selected: set[int]
+) -> None:
+    order = [2, 0, 1] if reverse else [1, 0, 2]
+    case.data["source_ids"] = [case.ids[i] for i in order]
+    # 複数の起点を同じ文書内でも文書をまたいでも維持し、未選択の参照先を足さない。
+    groups = [[1, 3], [2]]
+    choices = [[n for n in group if order[n - 1] in selected] for group in groups]
+    case.generate.return_value = {"proposal": json.dumps({"choices": choices})}
     preview = case.client.post(PREVIEW, json=case.data).json()["data"]
     body = dict(**case.data, confirm_cost=True, token=preview["token"])
-    assert case.client.post(URL, json=body).status_code == 200
+    response = case.client.post(URL, json=body)
+    assert response.status_code == 200
+    assert response.json()["data"]["source_ids"] == [case.ids[i] for i in order if i in selected]
+    case.generate.assert_called_once()
     prompt = case.generate.call_args.args[2]["prompt"]
     payload = json.loads(prompt.removeprefix(rec._PROMPT))
     assert [[c["number"] for c in group] for group in payload["documents"]] == [[1, 3], [2]]
