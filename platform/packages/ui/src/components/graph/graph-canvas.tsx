@@ -446,7 +446,7 @@ export function GraphNodeCard({
       style={{
         width: GRAPH_NODE_CARD_SIZE.width,
         minHeight: GRAPH_NODE_CARD_SIZE.height,
-        border: `${emphasized || selected ? 2 : 1}px solid ${selected ? "var(--color-accent-fg)" : stroke}`,
+        border: `${emphasized || selected ? 2 : 1}px var(--graph-frame, solid) ${selected ? "var(--color-accent-fg)" : stroke}`,
         borderRadius: radius,
         background: fill,
         color: "var(--color-graph-fg)",
