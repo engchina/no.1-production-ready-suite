@@ -69,6 +69,8 @@ export const navJa = {
   "nav.settingsSystemTables": "システムテーブル管理",
   "nav.settingsSystemTables.sidebar": "システムテーブル",
   "nav.settingsHuggingface": "HuggingFace 設定",
+  "nav.settingsSelectAiCredential": "Select AI Credential（NL2SQL を新しいタブで開く）",
+  "nav.settingsSelectAiCredential.sidebar": "Select AI Credential",
   "nav.settingsHuggingface.sidebar": "HuggingFace",
   "nav.settingsServices": "サービス管理",
   "nav.settingsServices.sidebar": "サービス",
