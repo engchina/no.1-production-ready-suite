@@ -186,6 +186,8 @@ export const graphJa = {
   "graph.reason.timeout": "Select AI の待ち時間を超えました。生成が続き、料金がかかる場合があります。",
   "graph.reason.budget": "呼び出し回数の上限または制限時間に達しました。",
   "graph.reason.generation": "経路を生成できませんでした。",
+  "graph.start.compare": "原文を見比べる",
+  "graph.start.clarify": "対象を一つに絞れないときは、この画面を閉じて質問に条件を追加してください。",
   "graph.start.info": "起点の候補が複数あるため、AI を使わずに検索しました。",
   "graph.start.open": "起点を選ぶ（{count} 件）",
   "graph.start.title": "Select AI の起点を選ぶ",

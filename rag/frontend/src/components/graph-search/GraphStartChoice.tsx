@@ -1,4 +1,4 @@
-import { Banner, Button, RadioOptionGroup, resolveContentLang, SideSheet } from "@production-ready/ui";
+import { Banner, Button, Disclosure, RadioOptionGroup, resolveContentLang, SideSheet } from "@production-ready/ui";
 import { Route } from "lucide-react";
 import { useRef, useState } from "react";
 import { t } from "@/lib/i18n";
@@ -17,9 +17,19 @@ type Props = {
   headings: ReadonlyMap<string, string>;
 };
 
+function OriginalText({ source, quote }: {
+  source: Result["evidence"][number];
+  quote: ReturnType<typeof publishedDescription>;
+}) {
+  return <p lang={resolveContentLang(undefined, source.text)} className="whitespace-pre-wrap break-all">
+    {quote?.source === source ? <>{quote.before}<mark>{quote.text}</mark>{quote.after}</> : source.text}
+  </p>;
+}
+
 export function GraphStartChoice({ start, question, narrow, nodes, result, edgeLabel, headings }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [compare, setCompare] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
   // 表示中の同じ KB・公開版の原文で全候補を照合できる場合だけ再送を許す。
   const options = [...new Set(start.ids)].flatMap((id, index) => {
@@ -55,12 +65,24 @@ export function GraphStartChoice({ start, question, narrow, nodes, result, edgeL
     } />
     <SideSheet inGraphScreen side={narrow ? "bottom" : "right"} size="md" open={open}
       title={t("graph.start.title")} closeLabel={t("graph.start.close")} initialFocus="dialog" returnFocusRef={trigger}
-      onClose={() => { setOpen(false); setChoice(null); }}>
+      onClose={() => { setOpen(false); setChoice(null); setCompare(false); }}>
       {open && <div className="grid min-w-0 gap-4 text-sm">
         <div className="space-y-1">
           <p className="font-semibold">{t("graph.question")}</p>
           <p lang={resolveContentLang(undefined, question)} className="whitespace-pre-wrap break-all">{question}</p>
         </div>
+        <Disclosure summary={t("graph.start.compare")} open={compare} onOpenChange={setCompare}>
+          {compare && <>
+            <p className="text-fg-muted">{t("graph.start.clarify")}</p>
+            {options.map((option) => <article key={option.value} className="space-y-2 border-t border-border pt-3">
+              <h3 className="font-semibold">{option.label}</h3>
+              {option.sources.map((ref) => <div key={ref.id} className="space-y-1">
+                <GraphSource heading={headings.get(ref.id)} source={ref} />
+                <OriginalText source={ref} quote={option.quote} />
+              </div>)}
+            </article>)}
+          </>}
+        </Disclosure>
         <RadioOptionGroup legend={t("graph.start.legend")} required helper={t("graph.start.help")}
           options={options} value={choice} onValueChange={setChoice} />
         {selected && <div className="min-w-0 space-y-2">
@@ -79,9 +101,7 @@ export function GraphStartChoice({ start, question, narrow, nodes, result, edgeL
               <p className="font-semibold">{t("graph.descriptionQuote")}</p>
               <p lang={resolveContentLang(undefined, quote.text)} className="whitespace-pre-wrap break-all">{quote.text}</p>
             </>}
-            <p lang={resolveContentLang(undefined, ref.text)} className="whitespace-pre-wrap break-all">
-              {quote?.source === ref ? <>{quote.before}<mark>{quote.text}</mark>{quote.after}</> : ref.text}
-            </p>
+            <OriginalText source={ref} quote={quote} />
           </div>)}
         </div>}
         <Banner severity="warning" title={t("graph.start.cost")} action={
